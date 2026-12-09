@@ -55,6 +55,21 @@ func _tap(c: Control) -> void:
 		ev.global_position = c.global_position + Vector2(4, 4)
 		c.gui_input.emit(ev)
 
+# A tap as the window gives it: routed by the GUI to whatever is under the point.
+func _press(at: Vector2) -> void:
+	var mm := InputEventMouseMotion.new()
+	mm.position = at
+	mm.global_position = at
+	root.push_input(mm)
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.position = at
+		ev.global_position = at
+		root.push_input(ev)
+		await process_frame
+
 func _fits(mv: Control) -> bool:
 	return mv._bar.get_child(0).get_combined_minimum_size().x <= mv.size.x - 20 * load("res://ui/kit.gd").S + 1
 
@@ -162,6 +177,17 @@ func _run() -> void:
 	names = _names(mv)
 	ok("back on the tablet: no •••, everything back", not ("•••" in names) and "All targets" in names and "Ask" in names and _fits(mv), names)
 	ok("one bar after all that", _bars(mv) == 1, _bars(mv))
+
+	# + Token: a tap on a monster's picture adds it, as a tap on its name does (2026-12-09: the
+	# picture's holder stopped the tap, so only the name worked).
+	await mv._open_picker()
+	await _frames()
+	var cells: Array = mv._picker.find_children("*", "VBoxContainer", true, false).filter(func(c): return c.has_meta("group") and c.is_visible_in_tree())
+	var before: int = mv._tokens().size()
+	if cells.size():
+		await _press(cells[0].get_child(0).get_global_rect().get_center())
+		await _frames()
+	ok("+ Token: a tap on a monster's picture adds it", cells.size() > 0 and mv._tokens().size() == before + 1, [cells.size(), before, mv._tokens().size()])
 
 	net.fight = {}
 	net.stop()

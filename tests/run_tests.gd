@@ -792,6 +792,14 @@ func _initialize() -> void:
 	var fkit := Fight.turn_kit({"features": [{"name": "Extra Attack"}, {"name": "Cunning Action"}, {"name": "Action Surge"}]}, {"speeds": [{"type": "walk", "value": 25}, {"type": "fly", "value": 60}]})
 	eq("fight: the turn kit from the sheet", [fkit.attacks, fkit.walk, fkit.fly, fkit.cunning, fkit.surge], [2, 25, 60, true, true])
 	eq("fight: Extra Attack (2) is three attacks", Fight.turn_kit({"features": [{"name": "Extra Attack (2)"}]}, {}).attacks, 3)
+	# A chip in the turn order stops its tap: Attack ▾ on the monster's row opened the row's pop-up too
+	# (seen driving the DM's screen, 2026-12-09); K.on_tap alone leaves it PASS.
+	var tu_chip = TurnUI.new()
+	tu_chip.t = load("res://ui/themes.gd").get_theme("obsidian")
+	var chip_c: Control = tu_chip._chip("Attack ▾", func(): pass)
+	eq("fight: a turn-order chip keeps its tap to itself", chip_c.mouse_filter, Control.MOUSE_FILTER_STOP)
+	chip_c.free()
+	tu_chip.free()
 	eq("fight: move left, with Dash and flying", [TurnUI.move_left({"moved": 10, "dash": 1}, fkit), TurnUI.move_left({"moved": 10, "mode": "fly"}, fkit)], [[40, 50], [50, 60]])
 	eq("target: weapon reach and range", [TargetPick.attack_reach({"kind": "weapon", "notes": "Martial"}), TargetPick.attack_reach({"kind": "weapon", "notes": "Martial, Reach"}),
 		TargetPick.attack_reach({"kind": "weapon", "notes": "Simple, Range (80/320)"}), TargetPick.attack_reach({"kind": "spell", "notes": "120 ft."})], [5, 10, 80, 120])

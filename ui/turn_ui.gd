@@ -350,8 +350,10 @@ func _hp(e: Dictionary) -> String:
 func _chip(text: String, fn: Callable, main := false, size := 13.0) -> Control:
 	var p := K.P({"fill": Color(t.accent, 0.92) if main else Color(t.bg.fill2, 0.95), "radius": 14,
 		"border": Color(t.accent, 0.5), "bw": 1.0}, K.L(text, t.fb, size, t.bg.fill2 if main else t.text, HORIZONTAL_ALIGNMENT_CENTER), [10, 5, 10, 5])
-	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(p, fn)
+	# After on_tap (it sets PASS): a chip inside a row that taps too (Attack ▾ on the monster's
+	# row) is the only one tapped; the row's pop-up opened with it (seen 2026-12-09).
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	return p
 
 func _panel(content: Control, pad := [8, 6, 8, 6]) -> Control:

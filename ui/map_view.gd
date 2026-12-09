@@ -1878,6 +1878,7 @@ func _fill_picker(gr: GridContainer, keys: Array) -> void:
 	for key in keys:
 		var pic := Control.new()
 		pic.custom_minimum_size = Vector2(52, 52) * K.S
+		pic.mouse_filter = Control.MOUSE_FILTER_PASS  # a tap on the picture adds it too, not only its name (2026-12-09)
 		pic.add_child(K.framed(monster_pic(key), 52, "circle", t) if monster_pic(key) != null else K.portrait(monster_name(key), 52, t, null, ""))
 		var cr := _cr_of(key)
 		if cr >= 0:
