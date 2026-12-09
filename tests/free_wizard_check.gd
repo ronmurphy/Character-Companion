@@ -17,6 +17,7 @@ const AskChat := preload("res://ui/ask_chat.gd")
 const AgentSetup := preload("res://ui/agent_setup.gd")
 const AgentLink := preload("res://core/agent_link.gd")
 const Themes := preload("res://ui/themes.gd")
+const Api := preload("res://core/api_link.gd")
 
 const GKEY := "AIzaSyD3m0-k3y_f0r_t3st1ng_0nly_abcdk3Qf"
 const NEWKEY := "AQ.Ab8RN6Kq_t3st-k3y.f0r1Ch3ck1ngZz9"
@@ -306,6 +307,55 @@ func _run() -> void:
 	await _frames()
 	ok("…Gemini again: its key from before offered, no browser", s._free.page == "gemini" and "Your key from before" in _texts(s) and FreeKeys.opened == [FreeKeys.GEMINI_KEYS], [s._free.page, FreeKeys.opened])
 	s.queue_free()
+	await _frames()
+
+	# ---- the model chooser (the user's pick, 2026-12-08: A in the settings, D in Ask) ----
+	Prefs.set_models("gemini", [])
+	ok("chooser: no list yet, the three from Google's docs", Prefs.speeds("gemini").map(func(x): return x.model) == ["gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-4-hydrogen"], Prefs.speeds("gemini"))
+	Prefs.set_models("gemini", ["gemini-3.1-flash-lite", "gemini-3.9-flash-lite", "gemini-flash-latest", "gemini-3.8-flash"])
+	ok("chooser: the newest stand-in for a gone model, one not there left out", Prefs.speeds("gemini").map(func(x): return x.model) == ["gemini-3.9-flash-lite", "gemini-flash-latest"], Prefs.speeds("gemini"))
+	Prefs.set_models("gemini", ["gemini-flash-latest"])
+	ok("chooser: one model, nothing to choose", Prefs.speeds("gemini").is_empty() and Prefs.speeds("openrouter").is_empty())
+	var lst := {"models": [{"name": "models/gemini-3.5-flash-lite"}, {"name": "models/gemini-flash-latest"}, {"name": "models/gemini-4-hydrogen"}, {"name": "models/embed-9", "supportedGenerationMethods": ["embedContent"]}]}
+	ok("a new key starts on the quickest, its list kept", FreeKeys._first_model(lst) == "gemini-3.5-flash-lite" and Prefs.models_known("gemini").size() == 3, Prefs.models_known("gemini"))
+	FreeKeys.use_key("gemini", GKEY, "gemini-3.5-flash-lite")
+	ok("in use: Quickest, said in Ask's status line", Prefs.speed_now().get("label", "") == "Quickest" and Api.ready_line() == "gemini-3.5-flash-lite · Quickest ▾", Api.ready_line())
+	FreeKeys.use_key("gemini", GKEY, "gemini-2.0-own")
+	ok("a model of its own: no speed, just its name", Prefs.speed_now().is_empty() and Api.ready_line() == "gemini-2.0-own · API key", Api.ready_line())
+	var hist := [{"role": "user", "content": "Q1"}, {"role": "assistant", "content": null, "tool_calls": [{"id": "c1"}], "extra_content": {"google": {"thought_signature": "sig"}}},
+		{"role": "tool", "tool_call_id": "c1", "content": "the table"}, {"role": "assistant", "content": "A1"}, {"role": "user", "content": "Q2"},
+		{"role": "assistant", "content": [{"type": "thinking", "thinking": "hmm"}, {"type": "text", "text": "A2"}]}, {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "r"}]}]
+	ok("another model gets the words only", Api.plain(hist) == [{"role": "user", "content": "Q1"}, {"role": "assistant", "content": "A1"}, {"role": "user", "content": "Q2"}, {"role": "assistant", "content": "A2"}], Api.plain(hist))
+	# A: under Gemini in the settings.
+	FreeKeys.use_key("gemini", GKEY, "gemini-3.5-flash-lite")
+	Prefs.set_models("gemini", ["gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-4-hydrogen"])
+	var s2 = AgentSetup.new()
+	s2.t = t
+	s2.present = func(c): return c
+	root.add_child(s2)
+	await _frames()
+	var w2 := _texts(s2)
+	ok("settings: the three under Gemini, Quickest said", ["MODEL", "Quickest", "Balanced", "Smartest", "Flash-Lite", "Gemini 4"].all(func(w): return w in w2) and w2.any(func(w): return w.begins_with("gemini-3.5-flash-lite: answers in seconds")), w2)
+	_tap_text(s2, "Balanced")
+	await _frames()
+	ok("…Balanced tapped: in use, and said", Prefs.api_target().model == "gemini-flash-latest" and _texts(s2).any(func(w): return w.begins_with("gemini-flash-latest: more careful")), [Prefs.api_target().model, _texts(s2)])
+	s2.queue_free()
+	# D: a tap on the model's name in Ask.
+	var host2 := Host.new()
+	host2.size = Vector2(412, 900)
+	root.add_child(host2)
+	var chat2 = AskChat.new().setup({"id": "speed-check", "identity": {"name": "Wren"}, "meta": {"rules": "2024"}}, t, host2)
+	host2.add_child(chat2)
+	await _frames()
+	chat2._speed_menu()
+	await _frames()
+	var w3 := _texts(chat2)
+	ok("Ask: the model's name opens the three", "The wizard's model" in w3 and "⚡ Quickest" in w3 and "Flash · slower" in w3 and "Agent settings ›" in w3, w3)
+	_tap_text(chat2, "⚡ Quickest")
+	await _frames()
+	ok("…Quickest tapped: in use, the menu shut, the chat told, the status changed", Prefs.api_target().model == "gemini-3.5-flash-lite" and not ("The wizard's model" in _texts(chat2))
+		and desk_note(chat2).begins_with("The wizard is on gemini-3.5-flash-lite now (quickest)") and str(chat2.desk().status_text) == "gemini-3.5-flash-lite · Quickest ▾", [desk_note(chat2), chat2.desk().status_text])
+	host2.queue_free()
 	await _frames()
 
 	FreeKeys.opened = null

@@ -46,6 +46,15 @@ static func for_desk(d, tree: SceneTree) -> Node:
 func _who() -> String:
 	return "Claude" if _target.get("provider") == "anthropic" else str(_target.get("model", "The agent"))
 
+# The status between answers: the model, and its speed when it's one of the chooser's (a tap on
+# it in Ask changes it: ui/ask_chat.gd).
+static func ready_line() -> String:
+	var t := Prefs.api_target()
+	var sp := Prefs.speed_now()
+	if sp.is_empty():
+		return "%s · API key" % ("Claude" if t.provider == "anthropic" else str(t.model))
+	return "%s · %s ▾" % [t.model, sp.label]
+
 func start() -> void:
 	_target = Prefs.api_target()
 	if _target.key == "":
@@ -58,10 +67,36 @@ func start() -> void:
 	# same provider and model (another model may not take the first one's thinking blocks).
 	if _history.is_empty() and Memory.history_provider(desk.ch) == _target.provider + "/" + _target.model:
 		_history = Memory.load_history(desk.ch)
+	# Another model of the same provider (the chooser): the questions and answers go on, without
+	# the tool calls and thinking only the first model may read back.
+	elif _history.is_empty() and Memory.history_provider(desk.ch).get_slice("/", 0) == _target.provider:
+		_history = plain(Memory.load_history(desk.ch))
 	_sheet_seen = ""
 	state = "ready"
-	desk.ready_text = "%s · API key" % _who()
+	desk.ready_text = ready_line()
 	desk.set_status(desk.ready_text)
+
+# A conversation as words only: the questions and the answers' text, no tool calls, results or
+# thinking (another model can't take the first one's thought signatures or thinking blocks).
+static func plain(history: Array) -> Array:
+	var out := []
+	for m in history:
+		if not (m is Dictionary):
+			continue
+		var role := str(m.get("role", ""))
+		var c = m.get("content")
+		var words := ""
+		if c is String:
+			words = c
+		elif c is Array:
+			if role == "user" and c.any(func(b): return b is Dictionary and str(b.get("type", "")) == "tool_result"):
+				continue
+			for b in c:
+				if b is Dictionary and str(b.get("type", "")) == "text":
+					words += ("\n\n" if words != "" else "") + str(b.get("text", ""))
+		if role in ["user", "assistant"] and words.strip_edges() != "":
+			out.append({"role": role, "content": words})
+	return out
 
 func stop() -> void:
 	if is_instance_valid(_http):
@@ -177,7 +212,8 @@ func _send() -> void:
 		# Gemini's Flash thinks at "medium" by itself: 65 to 71 seconds a step on the user's phone
 		# (2026-12-08). "low" is its quickest level that every Gemini 3 and 4 model takes
 		# ("minimal" is an error on gemini-3.8-flash).
-		if _target.provider == "gemini":
+		# Flash-Lite thinks least by itself ("minimal"); asking for "low" would be more.
+		if _target.provider == "gemini" and not str(_target.model).contains("flash-lite"):
 			body["reasoning_effort"] = "low"
 	if is_instance_valid(_http):
 		_http.queue_free()

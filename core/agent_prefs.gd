@@ -42,6 +42,65 @@ const PROVIDERS := {
 	"openrouter": {"label": "OpenRouter", "base": "https://openrouter.ai/api/v1", "model": "openrouter/free", "context": 64000, "free": true},
 }
 
+# The model chooser (the user's pick, 2026-12-08: A and D of mockups/shots/app/wizard-model-options.jpg,
+# after Flash took over a minute a step: "this api flash is too slow"): a provider's quickest,
+# balanced and smartest models, under the provider in the settings and behind the model's name in
+# Ask. Gemini's from Google's docs (2026-12-08): 3.5 Flash-Lite is the "Fastest" and thinks least
+# by itself; Flash (the alias) thinks at low (core/api_link.gd); Gemini 4 Hydrogen is free and the
+# most careful. Those a key can't use are left out (models_known), the newest of a kind standing
+# in when the named one is gone ("pattern").
+const SPEEDS := {
+	"gemini": [
+		{"label": "Quickest", "model": "gemini-3.5-flash-lite", "pattern": "^gemini-(\\d+(?:\\.\\d+)?)-flash-lite$", "short": "Flash-Lite", "speed": "seconds",
+			"note": "answers in seconds, a little less careful. Good for rules, hit points and the fight."},
+		{"label": "Balanced", "model": "gemini-flash-latest", "pattern": "^gemini-(\\d+(?:\\.\\d+)?)-flash$", "short": "Flash", "speed": "slower",
+			"note": "more careful, slower: on the free tier it can take a minute."},
+		{"label": "Smartest", "model": "gemini-4-hydrogen", "pattern": "", "short": "Gemini 4", "speed": "slowest",
+			"note": "the most careful, and the slowest."}],
+}
+
+# The provider's choices, each with the model this key will use; [] when there's nothing to choose.
+static func speeds(provider: String) -> Array:
+	var known := models_known(provider)
+	var out := []
+	for sp in SPEEDS.get(provider, []):
+		var m := str(sp.model)
+		if not known.is_empty() and not (m in known):
+			m = ""
+			var best := -1.0
+			if str(sp.pattern) != "":
+				var re := RegEx.create_from_string(str(sp.pattern))
+				for n in known:
+					var r := re.search(str(n))
+					if r != null and float(r.get_string(1)) > best:
+						best = float(r.get_string(1))
+						m = str(n)
+		if m != "":
+			var x: Dictionary = sp.duplicate()
+			x.model = m
+			out.append(x)
+	return out if out.size() > 1 else []
+
+# The choice in use now ({} when the model isn't one of them).
+static func speed_now() -> Dictionary:
+	var t := api_target()
+	if str(get_all().kind) != "api":
+		return {}
+	for sp in speeds(t.provider):
+		if sp.model == t.model:
+			return sp
+	return {}
+
+# The models a provider's key can use, as its list said (saved when the key is checked).
+static func models_known(provider: String) -> Array:
+	var v = _cf().get_value("models", provider, [])
+	return v if v is Array else []
+
+static func set_models(provider: String, names: Array) -> void:
+	var cf := _cf()
+	cf.set_value("models", provider, names)
+	cf.save(PATH)
+
 static func _cf() -> ConfigFile:
 	var cf := ConfigFile.new()
 	cf.load(PATH)

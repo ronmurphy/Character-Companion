@@ -62,6 +62,8 @@ var _auto := false       # the app is scrolling, not the player
 var _latest: Control     # "↓ Latest", shown when something new came while scrolled up
 var _queued := false
 var _desk: RefCounted
+var _status_row: Control
+var _speed_box: Control  # the model chooser, open under the status line
 
 func setup(c: Dictionary, theme: Dictionary, h: Control) -> VBoxContainer:
 	ch = c
@@ -131,6 +133,8 @@ func _build() -> void:
 	d.changed.connect(sdot.queue_redraw)  # let go of by itself when the dot is freed
 	var status_row := K.HB(6, [K.center_v(sdot), status])
 	add_child(status_row)
+	_status_row = status_row
+	K.on_tap(status_row, _speed_menu)
 	var rule := K.line(Color(t.accent, 0.35))
 	add_child(rule)
 	scroll = ScrollContainer.new()
@@ -841,7 +845,64 @@ func show_agent_setup() -> void:
 	a.changed.connect(func(): AgentLink.reset_all(get_tree()))
 	dim.tree_exited.connect(func():
 		if is_instance_valid(self):
+			_sync_ready()  # a model picked there shows at once
 			refresh())  # a new name shows in "Ask <name>" at once
+
+func _sync_ready() -> void:
+	var d = desk()
+	if str(AgentLink.Prefs.value("kind", "none")) == "api" and not d.busy:
+		d.ready_text = AgentLink.Api.ready_line()
+		d.set_status(d.ready_text)
+
+# ---------- the model chooser (the user's pick D, 2026-12-08) ----------
+
+# A tap on the status line (the model's name, "gemini-3.5-flash-lite · Quickest ▾"): the same
+# choices as under the provider in the agent settings, for a switch in the middle of a game.
+func _speed_menu() -> void:
+	if is_instance_valid(_speed_box):
+		_speed_box.queue_free()
+		_speed_box = null
+		return
+	var Prefs = AgentLink.Prefs
+	if str(Prefs.value("kind", "none")) != "api":
+		return
+	var sps: Array = Prefs.speeds(Prefs.api_target().provider)
+	if sps.is_empty():
+		return
+	var now: Dictionary = Prefs.speed_now()
+	var v := K.VB(2, [K.L("The wizard's model", t.fb, 12, t.text2)])
+	for sp in sps:
+		var on: bool = not now.is_empty() and now.model == sp.model
+		var row := K.HB(8, [K.L(("⚡ " if sp.label == "Quickest" else "") + str(sp.label), t.fb, 15, t.accent if on else t.text), K.expand(K.gap(0)),
+			K.center_v(K.L("%s · %s" % [sp.short, sp.speed], t.fb, 12, t.text2))])
+		var p := K.P({"fill": Color(t.accent, 0.15) if on else Color(0, 0, 0, 0), "radius": 8}, row, [10, 8, 10, 8])
+		K.on_tap(p, _pick_speed.bind(sp))
+		v.add_child(p)
+	var more := K.L("Agent settings ›", t.fb, 12, t.accent)
+	K.on_tap(more, _speed_settings)
+	v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, more, [10, 4, 10, 0]))
+	_speed_box = K.P({"fill": t.bg.fill2, "radius": 12, "border": Color(t.accent, 0.7), "bw": 1.2}, v, [8, 8, 8, 8])
+	add_child(_speed_box)
+	move_child(_speed_box, _status_row.get_index() + 1)
+
+func _pick_speed(sp: Dictionary) -> void:
+	if is_instance_valid(_speed_box):
+		_speed_box.queue_free()
+		_speed_box = null
+	if _model_now() == str(sp.model):
+		return
+	AgentLink.set_model(get_tree(), str(sp.model), desk())
+	desk().say("note", "The wizard is on %s now (%s): %s It remembers this chat." % [sp.model, str(sp.label).to_lower(), sp.note])
+	refresh()
+
+func _model_now() -> String:
+	return str(AgentLink.Prefs.api_target().model)
+
+func _speed_settings() -> void:
+	if is_instance_valid(_speed_box):
+		_speed_box.queue_free()
+		_speed_box = null
+	show_agent_setup()
 
 # ---------- one line after a Yes ----------
 
@@ -855,6 +916,9 @@ func one_line() -> void:
 	for c in full:
 		if is_instance_valid(c):
 			c.visible = false
+	if is_instance_valid(_speed_box):
+		_speed_box.queue_free()
+		_speed_box = null
 	line_text.text = "Done: " + last
 	line.visible = true
 

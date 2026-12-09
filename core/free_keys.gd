@@ -82,7 +82,7 @@ static func check(parent: Node, provider: String, key: String, cb: Callable) -> 
 		if result != HTTPRequest.RESULT_SUCCESS or code >= 500 or code == 0:
 			cb.call("unknown", "")
 		elif code == 200:
-			cb.call("ok", pick_gemini_model(JSON.parse_string(body.get_string_from_utf8())) if provider == "gemini" else "")
+			cb.call("ok", _first_model(JSON.parse_string(body.get_string_from_utf8())) if provider == "gemini" else "")
 		elif code in [400, 401, 403]:
 			cb.call("refused", "")
 		else:
@@ -96,18 +96,51 @@ static func check(parent: Node, provider: String, key: String, cb: Callable) -> 
 		http.queue_free()
 		cb.call("unknown", "")
 
+# A Gemini key's first model: the list is kept for the chooser (Prefs.speeds), and the quickest
+# comes first (the user, 2026-12-08: "this api flash is too slow").
+static func _first_model(d) -> String:
+	var names := gemini_names(d)
+	if names.is_empty():
+		return pick_gemini_model(d)
+	Prefs.set_models("gemini", names)
+	var sp := Prefs.speeds("gemini")
+	return str(sp[0].model) if sp.size() else pick_gemini_model(d)
+
+# The models in Gemini's list that can chat (generateContent), without "models/".
+static func gemini_names(d) -> Array:
+	var names := []
+	if not (d is Dictionary) or not (d.get("models") is Array):
+		return names
+	for m in d.models:
+		if m is Dictionary:
+			var ways = m.get("supportedGenerationMethods", ["generateContent"])
+			if ways is Array and "generateContent" in ways:
+				names.append(str(m.get("name", "")).trim_prefix("models/"))
+	return names
+
+# The list again, for a key set up before the chooser (no free question used): cb.call() after.
+static func refresh_models(parent: Node, provider: String, cb: Callable) -> void:
+	if provider != "gemini" or Prefs.api_key("gemini") == "":
+		return
+	var http := HTTPRequest.new()
+	http.timeout = 20.0
+	parent.add_child(http)
+	http.request_completed.connect(func(result: int, code: int, _h, body: PackedByteArray):
+		http.queue_free()
+		if result == HTTPRequest.RESULT_SUCCESS and code == 200:
+			var names := gemini_names(JSON.parse_string(body.get_string_from_utf8()))
+			if names.size():
+				Prefs.set_models("gemini", names)
+				cb.call())
+	if http.request(GEMINI_MODELS, PackedStringArray(["x-goog-api-key: " + Prefs.api_key("gemini")])) != OK:
+		http.queue_free()
+
 # From Gemini's list of models: "gemini-flash-latest" if it's there (Google gives two weeks'
 # notice before it moves), else the newest plain Flash ("gemini-3.8-flash"), else "".
 static func pick_gemini_model(d) -> String:
 	if not (d is Dictionary) or not (d.get("models") is Array):
 		return ""
-	var names := []
-	for m in d.models:
-		if m is Dictionary:
-			var n := str(m.get("name", "")).trim_prefix("models/")
-			var ways = m.get("supportedGenerationMethods", ["generateContent"])
-			if ways is Array and "generateContent" in ways:
-				names.append(n)
+	var names := gemini_names(d)
 	if "gemini-flash-latest" in names:
 		return "gemini-flash-latest"
 	var best := ""

@@ -49,3 +49,12 @@ static func reset_all(tree: SceneTree) -> void:
 		if str(n.name).begins_with("AgentLink_") or str(n.name).begins_with("AgentApi_") or str(n.name).begins_with("AgentRelay_"):
 			n.stop()
 			n.queue_free()
+
+# The model chooser (ui/free_wizard.gd, ui/ask_chat.gd): this model from the next question on.
+# The running links stop; the next one goes on with the same conversation (core/api_link.gd plain).
+static func set_model(tree: SceneTree, model: String, desk = null) -> void:
+	Prefs.set_values({"model": model})
+	reset_all(tree)
+	if desk != null:
+		desk.ready_text = Api.ready_line()
+		desk.set_status(desk.ready_text)

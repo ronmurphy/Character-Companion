@@ -30,6 +30,7 @@ var _sheet_dim: Control
 var _sheet_box: VBoxContainer
 var _field := {}  # provider -> LineEdit
 var _login_seen: Node
+var _asked_models := false  # the key's model list asked for once (a key set up before the chooser)
 
 func _ready() -> void:
 	add_theme_constant_override("separation", int(10 * K.S))
@@ -62,6 +63,8 @@ func _fill_pick(box: VBoxContainer) -> void:
 	if FreeKeys.in_use("gemini"):
 		g_sub = "in use · " + FreeKeys.masked(Prefs.api_key("gemini"))
 	box.add_child(_big("G", "Google Gemini", g_sub, _gemini, FreeKeys.in_use("gemini")))
+	if FreeKeys.in_use("gemini"):
+		box.add_child(_speeds("gemini"))
 	var o_sub := "free models · a free OpenRouter account"
 	if FreeKeys.in_use("openrouter"):
 		o_sub = "in use · free models"
@@ -85,6 +88,33 @@ func _big(letters: String, title: String, sub: String, fn: Callable, on := false
 	var card := K.P({"fill": Color(t.accent, 0.10 if on else 0.05), "radius": 12, "border": Color(t.accent, 0.8 if on else 0.55), "bw": 1.2 if on else 1.0}, row, [12, 10, 12, 10])
 	K.on_tap(card, fn)
 	return card
+
+# The model chooser under the provider in use (the user's pick A, 2026-12-08, of
+# mockups/shots/app/wizard-model-options.jpg): Quickest, Balanced, Smartest. The same choices are
+# behind the model's name in Ask (ui/ask_chat.gd).
+func _speeds(provider: String) -> Control:
+	if Prefs.models_known(provider).is_empty() and not _asked_models:
+		_asked_models = true
+		FreeKeys.refresh_models(self, provider, _build)
+	var sps := Prefs.speeds(provider)
+	if sps.is_empty():
+		return K.gap(0)
+	var now := Prefs.speed_now()
+	var row := K.HB(6)
+	for sp in sps:
+		var on: bool = not now.is_empty() and now.model == sp.model
+		var st := {"fill": Color(t.accent, 0.18) if on else Color(0, 0, 0, 0), "radius": 10, "border": Color(t.accent, 0.7) if on else Color(t.text2, 0.4), "bw": 1.2 if on else 1.0}
+		var c := K.P(st, K.VB(1, [K.L(sp.label, t.fb, 13, t.accent if on else t.text, HORIZONTAL_ALIGNMENT_CENTER), K.L(sp.short, t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), [8, 6, 8, 6])
+		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		K.on_tap(c, _pick_speed.bind(sp.model))
+		row.add_child(c)
+	var note := "%s: %s" % [now.model, now.note] if not now.is_empty() else "Pick how the wizard answers: quicker, or more careful."
+	return K.P({"fill": Color(0, 0, 0, 0)}, K.VB(6, [K.L("MODEL", t.fb, 11, t.text2), row,
+		K.L(note, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]), [6, 2, 6, 4])
+
+func _pick_speed(model: String) -> void:
+	load("res://core/agent_link.gd").set_model(get_tree(), model)
+	_build()
 
 # ---------- Gemini ----------
 
