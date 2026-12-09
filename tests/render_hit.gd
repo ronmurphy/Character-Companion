@@ -32,7 +32,11 @@ func _run() -> void:
 	for c in root.get_node("HitCards/Box").get_children():
 		c.free()
 	var t: Dictionary = load("res://ui/themes.gd").get_theme("obsidian")
-	HitCard.react(self, t, {"who": "Tamsin Vale", "name": "Hellish Rebuke", "effect": "rebuke", "dmg": 11, "type": "fire", "target": "Goblin 1", "lines": ["→ Goblin 1 · DC 13 Dexterity save", "11 fire · 3d10 (4, 2, 5) · half on a save"]}, null)
+	# The goblin on the table's map: the app rolls its save, a green check on that button (2026-12-09).
+	net.shared_file = "render-map.jpg"
+	ch["maps"] = [{"map": "user://render-map.jpg", "tokens": [{"id": "g1", "name": "Goblin 1", "art": "goblin", "c": 3, "r": 3}]}]
+	seed(7)
+	HitCard.react(self, t, {"who": "Tamsin Vale", "name": "Hellish Rebuke", "effect": "rebuke", "dmg": 11, "type": "fire", "dc": 13, "save": "Dexterity", "target": "Goblin 1", "target_id": "g1", "lines": ["→ Goblin 1 · DC 13 Dexterity save", "11 fire · 3d10 (4, 2, 5) · half on a save"]}, net)
 	HitCard.react(self, t, {"who": "Tamsin Vale", "name": "Shield", "effect": "shield", "misses": true, "lines": ["AC 17 → 22 · Goblin 1 rolled 19: it misses"]}, null)
 	await _shot(args[1].path_join("hit-dm.png"))
 	quit()

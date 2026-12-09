@@ -173,6 +173,18 @@ static func full(c: Control) -> Control:
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return c
 
+# How much of the top of the screen the phone's status bar (and camera hole) covers, in the
+# viewport's units: the app draws under it (the sheet keeps 30 clear). 0 on a computer.
+static func safe_top(vp: Viewport) -> float:
+	if not OS.has_feature("mobile") or vp == null:
+		return 0.0
+	var win := DisplayServer.window_get_size()
+	var safe := DisplayServer.get_display_safe_area()
+	if win.y <= 0:
+		return 0.0
+	var px := float(safe.position.y)
+	return maxf(0.0, px * vp.get_visible_rect().size.y / float(win.y))
+
 static func line(col: Color, h := 1.0) -> Control:
 	var r := ColorRect.new()
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE

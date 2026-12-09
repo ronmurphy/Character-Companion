@@ -319,7 +319,8 @@ func _exit_tree() -> void:
 	get_tree().call_group("cc_turn_ui", "fold_for_map", false)
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+	# Not while a question is up over it (who's it for, who's in it): Back cancels that one.
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and get_tree().get_nodes_in_group("cc_modal").is_empty():
 		close()
 
 # In a fight the turn strip sits over the bottom of the screen: the map and its hint stay above it.

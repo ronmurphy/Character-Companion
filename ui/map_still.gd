@@ -118,20 +118,31 @@ func _fit() -> void:
 const RINGS := ["#d94f4f", "#4f8fd9", "#4fb36b", "#d9a84f", "#9b5fd0", "#e07bb5", "#5fc9c9", "#e0e0e0"]
 
 # Each token's ring colour: its own (a player's, one the DM picked), else one from the list; one
-# too like an earlier token's (two reds) takes the list's next colour unlike them all.
+# too like an earlier token's (two reds) takes the list's next colour unlike them all. Nobody's is
+# gold here: gold is what's ticked (the review, 2026-12-09: an Ogre's gold ring looked picked).
 func _rings() -> Array:
 	var out := []
+	var gold: Color = t.accent if t.has("accent") else Color("#d9a84f")
 	for tk in toks:
 		var c := str(tk.get("color", "")) if tk is Dictionary else ""
 		var col := Color(c) if c != "" else Color(RINGS[out.size() % RINGS.size()])
-		if out.any(func(o): return _near(o, col)):
+		if _near(col, gold) or out.any(func(o): return _near(o, col)):
 			for k in RINGS.size():
 				var p := Color(RINGS[(out.size() + k) % RINGS.size()])
-				if not out.any(func(o): return _near(o, p)):
+				if not _near(p, gold) and not out.any(func(o): return _near(o, p)):
 					col = p
 					break
 		out.append(col)
 	return out
+
+# A token's ring on this picture, for the list under it: the same colour beside the same name (the
+# user, 2026-12-09: "the list needs the same ring colors").
+func ring_for(id: String) -> Color:
+	var rings := _rings()
+	for i in toks.size():
+		if toks[i] is Dictionary and str(toks[i].get("id", "")) == id:
+			return rings[i]
+	return Color(1, 1, 1, 0.5)
 
 static func _near(a: Color, b: Color) -> bool:
 	return Vector3(a.r - b.r, a.g - b.g, a.b - b.b).length() < 0.22
@@ -381,6 +392,7 @@ static func ask_area(tree: SceneTree, theme: Dictionary, ch: Dictionary, spec: D
 		return {"skip": true}
 	var p = load("res://ui/map_still.gd").new()
 	p.t = theme
+	p._modal = true
 	p._ask_area(tree, net, pic, chosen, spec)
 	tree.root.add_child(p)
 	var r: Dictionary = await p.done
@@ -390,6 +402,24 @@ var _rows: Array = []  # [{tk, ally, far}]
 var _cast: Control
 var _cast_l: Label
 var _sent := false
+var _modal := false  # the question (not the picture in it): Back and Escape cancel it
+var _quit_back := true
+
+# The phone's Back cancels the question (the user, 2026-12-09: stuck in Burning Hands' list, they
+# had to leave the table), instead of closing the app; a map under it stays (ui/table_map.gd).
+func _enter_tree() -> void:
+	if _modal:
+		add_to_group("cc_modal")
+		_quit_back = get_tree().quit_on_go_back
+		get_tree().quit_on_go_back = false
+
+func _exit_tree() -> void:
+	if _modal:
+		get_tree().quit_on_go_back = _quit_back
+
+func _notification(what: int) -> void:
+	if _modal and what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_finish({"cancel": true})
 
 func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dictionary) -> void:
 	K.full(self)
@@ -448,16 +478,20 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 	add_child(card)
 	_count(chosen)
 	# Laid out on this screen's size (and again if the phone turns): the list takes what's left
-	# under the picture.
+	# under the picture. Again whenever what's in it changes size: the first time, before the title
+	# had wrapped to the card's width (a word a line), the card came out taller than the screen and
+	# Cancel and Cast were under its bottom edge (the user's phone, 2026-12-09).
 	var place := func():
 		if not is_instance_valid(card) or size.x <= 0:
 			return
 		var cw := minf(460 * K.S, size.x - 20 * K.S)
+		var top := 40 * K.S
 		pic.custom_minimum_size.y = clampf(size.y * 0.36, 160 * K.S, 420 * K.S)
-		card.custom_minimum_size = Vector2(cw, size.y - 70 * K.S)
+		card.custom_minimum_size = Vector2(cw, size.y - top - 30 * K.S)
 		card.size = card.custom_minimum_size
-		card.position = Vector2((size.x - cw) / 2.0, 40 * K.S)
+		card.position = Vector2((size.x - cw) / 2.0, top)
 	resized.connect(place)
+	card.minimum_size_changed.connect(place, CONNECT_DEFERRED)
 	place.call_deferred()
 
 func _button(text: String, main: bool, fn: Callable) -> Control:
@@ -495,9 +529,12 @@ func _area_row(row: Dictionary, chosen: Dictionary, pic: Control) -> Control:
 	var far := ("%d ft away" % int(row.far)) if int(row.far) >= 0 else ""
 	if row.ally:
 		far = "you" if row.get("me", false) else "ally" + ((" · %d ft" % int(row.far)) if int(row.far) >= 0 else "")
-	var r := K.P({"fill": Color(t.text2, 0.08), "radius": 10}, K.HB(12, [K.center_v(box),
-		K.expand(K.L(str(tk.get("name", "?")), t.fb, 16, t.text)),
-		K.center_v(K.L(far, t.fb, 13, t.accent if row.ally else t.text2))]), [12, 10, 12, 10])
+	# Its face in its ring's colour, as on the picture above (the user, 2026-12-09: "no monster
+	# token faces, no colors to show who is who").
+	var face: Control = load("res://ui/target_pick.gd").token_face(tk, str(tk.get("name", "?")).left(1).to_upper(), pic.ring_for(id) if pic.has_method("ring_for") else Color(1, 1, 1, 0.5))
+	var r := K.P({"fill": Color(t.text2, 0.08), "radius": 10}, K.HB(12, [K.center_v(box), K.center_v(face),
+		K.expand(K.center_v(K.L(str(tk.get("name", "?")), t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))),
+		K.center_v(K.L(far, t.fb, 13, t.accent if row.ally else t.text2))]), [12, 5, 12, 5])
 	r.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(r, func():
 		if chosen.has(id):
@@ -525,7 +562,8 @@ func _result(chosen: Dictionary, me: Dictionary, spec: Dictionary) -> Dictionary
 		"origin": mid, "mid": mid, "from": from, "area": {}, "picked": true}
 
 func _unhandled_input(ev: InputEvent) -> void:
-	if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+	if _modal and ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
 		_finish({"cancel": true})
 
 func _finish(r: Dictionary) -> void:

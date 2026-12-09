@@ -68,11 +68,18 @@ static func _timer(holder: Control, t: Dictionary, col: Color, secs: float) -> C
 	holder.set_meta("tween", tw)
 	return bar
 
-static func _button(t: Dictionary, title: String, sub: String, col: Color, fn: Callable) -> Control:
+# tick: what the app rolled, a green check before it (the user, 2026-12-09: the buttons are for the
+# DM to agree with the roll or overrule it).
+static func _button(t: Dictionary, title: String, sub: String, col: Color, fn: Callable, tick := false) -> Control:
 	var v := K.VB(0, [K.L(title, t.fb, 15, col)])
 	if sub != "":
 		v.add_child(K.L(sub, t.fb, 11, t.text2))
-	var b := K.P({"fill": Color(col, 0.16), "radius": 12, "border": col, "bw": 1.5}, v, [12, 6, 12, 6])
+	var inner: Control = v
+	if tick:
+		var g := K.glyph("check", t.success, 18)
+		g.name = "Rolled"
+		inner = K.HB(6, [K.center_v(g), K.expand(v)])
+	var b := K.P({"fill": Color(col, 0.16), "radius": 12, "border": t.success if tick else col, "bw": 2.5 if tick else 1.5}, inner, [12, 6, 12, 6])
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	K.on_tap(b, fn)
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -275,16 +282,45 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> void:
 		holder.queue_free()
 	match str(r.get("effect", "")):
 		"rebuke":
+			# The app rolls the monster's save from its stat block (d20 + its bonus against the
+			# player's DC), as it does for a player's spell: the line says the roll, a green check
+			# marks that button, the DM taps it or overrules it with the other (the user,
+			# 2026-12-09). Its resistances count. A token with no stat block: the DM's call, as before.
+			var M = load("res://core/monsters.gd")
+			var tk: Dictionary = net.table_token(str(r.get("target_id", ""))) if net != null else {}
+			var st: Dictionary = M.stats(str(tk.get("art", "")))
+			var typ := str(r.get("type", ""))
 			var n := int(r.get("dmg", 0))
+			var nh := n / 2
+			if not st.is_empty():
+				var full: Array = M.after_defences(st, n, typ)
+				n = int(full[0])
+				nh = int(M.after_defences(st, nh, typ)[0])
+				if str(full[1]) != "":
+					v.add_child(K.L(str(full[1]), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			var saved = null
+			var dc := int(r.get("dc", 0))
+			var rolled := ""
+			if not st.is_empty() and dc > 0:
+				var d := randi_range(1, 20)
+				var b: int = M.save_bonus(st, str(r.get("save", "")))
+				saved = d + b >= dc
+				rolled = "%s's %s save: d20 (%d) %s = %d vs DC %d" % [str(r.get("target", "It")), str(r.get("save", "")).substr(0, 3).to_upper(), d, ("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, dc]
+				var said := K.L("%s: %s" % [rolled, "saved" if saved else "failed"], t.fb, 13, t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+				said.name = "RebukeRoll"
+				v.add_child(said)
+			v.move_child(row, -1)
 			var why := "%s (%s)" % [str(r.name), str(r.get("who", ""))]
+			var dm_call := func(is_saved: bool) -> String:
+				return "" if saved == null or saved == is_saved else " (the DM's call: it rolled %s)" % ("a save" if saved else "a fail")
 			row.add_child(_button(t, "Failed: %d" % n, "", t.danger, func():
 				if net != null:
-					net.hurt_token(str(r.get("target_id", "")), n, why, str(r.get("type", "")))
-				done.call("%s failed the save: %d %s" % [str(r.get("target", "")), n, str(r.get("type", ""))])))
-			row.add_child(_button(t, "Saved: %d" % (n / 2), "", t.accent, func():
+					net.hurt_token(str(r.get("target_id", "")), n, why, typ)
+				done.call("%s failed the save: %d %s%s" % [str(r.get("target", "")), n, typ, dm_call.call(false)]), saved == false))
+			row.add_child(_button(t, "Saved: %d" % nh, "", t.accent, func():
 				if net != null:
-					net.hurt_token(str(r.get("target_id", "")), n / 2, why, str(r.get("type", "")))
-				done.call("%s saved: %d %s" % [str(r.get("target", "")), n / 2, str(r.get("type", ""))])))
+					net.hurt_token(str(r.get("target_id", "")), nh, why, typ)
+				done.call("%s saved: %d %s%s" % [str(r.get("target", "")), nh, typ, dm_call.call(true)]), saved == true))
 		"shield":
 			if r.get("misses", false):
 				row.add_child(_button(t, "Undo the damage", "it misses now", t.accent, func():

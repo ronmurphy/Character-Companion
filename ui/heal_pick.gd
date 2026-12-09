@@ -26,6 +26,21 @@ var _list: VBoxContainer = null
 var _btn: Control = null
 var _btn_label: Label = null
 var _mine := ""  # your initials, as on your token
+var _pic = null  # the still picture of the map above the list (a phone held upright)
+var _quit_back := true
+
+# The phone's Back is "not now" (Cancel), not closing the app; a map under it stays.
+func _enter_tree() -> void:
+	add_to_group("cc_modal")
+	_quit_back = get_tree().quit_on_go_back
+	get_tree().quit_on_go_back = false
+
+func _exit_tree() -> void:
+	get_tree().quit_on_go_back = _quit_back
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_finish({"cancel": true})
 
 # The spell's reach in feet: Touch 5, Self 0 (you only), else its range (60 when it says none).
 static func reach_of(sp: Dictionary) -> int:
@@ -82,6 +97,7 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 		if pic != null:
 			pic.custom_minimum_size = Vector2(0, clampf(tree.root.get_visible_rect().size.y * 0.28, 140 * K.S, 340 * K.S))
 			v.add_child(pic)
+			_pic = pic
 	var list := K.VB(6)
 	_list = list
 	_targets = list_t
@@ -135,7 +151,9 @@ func _row(tg: Dictionary, on := false) -> Control:
 	var kind := str(tg.kind)
 	var ft := int(tg.get("ft", -1))
 	var near: bool = kind == "me" or (ft >= 0 and ft <= _reach)
-	var face: Control = TargetPick.token_face(tg.get("tk", {}) if tg.get("tk") is Dictionary else {}, "?" if kind == "other" else (_mine if kind == "me" else str(tg.name).left(1).to_upper()))
+	var tk0: Dictionary = tg.get("tk", {}) if tg.get("tk") is Dictionary else {}
+	var face: Control = TargetPick.token_face(tk0, "?" if kind == "other" else (_mine if kind == "me" else str(tg.name).left(1).to_upper()),
+		TargetPick.ring_color(_pic, tk0) if not tk0.is_empty() else Color(1, 1, 1, 0.5))
 	var mid := K.VB(2, [K.L(str(tg.name), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
 	var sub := ""
 	match kind:

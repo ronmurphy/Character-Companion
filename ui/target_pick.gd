@@ -19,6 +19,21 @@ var _map = null
 var _net = null
 var _mine := -1  # my token's index in _toks
 var _toks: Array = []
+var _pic = null  # the still picture of the map above the list (a phone held upright)
+var _quit_back := true
+
+# The phone's Back is "not now" (Cancel), not closing the app; a map under it stays.
+func _enter_tree() -> void:
+	add_to_group("cc_modal")
+	_quit_back = get_tree().quit_on_go_back
+	get_tree().quit_on_go_back = false
+
+func _exit_tree() -> void:
+	get_tree().quit_on_go_back = _quit_back
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_finish({"cancel": true})
 
 # Feet an attack reaches: a weapon's notes say "Range (80/320)" or "Reach"; melee is 5 ft.
 static func attack_reach(a: Dictionary) -> int:
@@ -162,6 +177,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 		if pic != null:
 			pic.custom_minimum_size = Vector2(0, clampf(tree.root.get_visible_rect().size.y * 0.3, 150 * K.S, 360 * K.S))
 			v.add_child(pic)
+			_pic = pic
 	var list := K.VB(6)
 	for row in rows:
 		var cur: bool = str(row.tk.id) == now
@@ -203,8 +219,11 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	tree.process_frame.connect(place, CONNECT_ONE_SHOT)
 	return true
 
-# A token's face as on the map: its picture in a circle, else its colour (ui/heal_pick.gd too).
-static func token_face(tk: Dictionary, initial := "") -> Control:
+# A token's face as on the map: its picture in a circle, else its colour (ui/heal_pick.gd and
+# ui/map_still.gd's area list too). ring: its ring's colour on the map or the still picture above
+# the list (the user, 2026-12-09: "the list needs the same ring colors"); the faint white rim
+# when it has none.
+static func token_face(tk: Dictionary, initial := "", ring := Color(1, 1, 1, 0.5)) -> Control:
 	var tex: Texture2D = load("res://ui/map_view.gd").monster_pic(str(tk.get("art", "")))
 	return K.drawn(Vector2(40, 40), func(c: Control):
 		var at := c.size / 2.0
@@ -225,13 +244,26 @@ static func token_face(tk: Dictionary, initial := "") -> Control:
 				var fs := int(16 * K.S)
 				var w := f.get_string_size(initial, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 				c.draw_string(f, at + Vector2(-w / 2.0, fs * 0.36), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
-		c.draw_arc(at, r, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.2 * K.S, true))
+		if ring.a < 0.9:
+			c.draw_arc(at, r, 0, TAU, 32, ring, 1.2 * K.S, true)
+		else:
+			c.draw_arc(at, r - 0.5 * K.S, 0, TAU, 40, Color(0, 0, 0, 0.7), 4.5 * K.S, true)  # as the map: a dark edge
+			c.draw_arc(at, r - 0.5 * K.S, 0, TAU, 40, ring, 2.8 * K.S, true))
+
+# The colour a token's ring has where the player sees it: the still picture's (each its own, as
+# drawn above the list), else the map's own (its colour; a picture's rim).
+static func ring_color(pic, tk: Dictionary) -> Color:
+	if pic != null and is_instance_valid(pic) and pic.has_method("ring_for"):
+		return pic.ring_for(str(tk.get("id", "")))
+	if str(tk.get("color", "")) != "":
+		return Color(str(tk.color))
+	return Color(load("res://ui/map_view.gd").COLORS[0])  # the map's own when none was picked
 
 # One monster: its face, name, how far, "in reach" (or "in range") outlined.
 func _row(row: Dictionary, reach: int, current: bool) -> Control:
 	var tk: Dictionary = row.tk
 	var near: bool = int(row.far) <= reach
-	var face := token_face(tk)
+	var face := token_face(tk, str(tk.get("name", "?")).left(1).to_upper(), ring_color(_pic, tk))
 	var mid := K.VB(2, [K.L(str(tk.get("name", "")), t.fb, 15, t.text)])
 	if current:
 		mid.add_child(K.L("your target now", t.fb, 12, t.accent))
@@ -252,7 +284,7 @@ func _out_row(row: Dictionary, what: String, ft: int) -> Control:
 	# Wrapped and clipped, so a narrow phone (360 wide) never pushes the card past the screen.
 	var mid := K.VB(2, [K.L(str(tk.get("name", "")), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
 		K.L("your target · %d square%s" % [far, "" if far == 1 else "s"], t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
-	var top := K.HB(10, [K.center_v(token_face(tk)), K.expand(K.center_v(mid)), K.center_v(K.L("out of reach", t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_RIGHT))])
+	var top := K.HB(10, [K.center_v(token_face(tk, str(tk.get("name", "?")).left(1).to_upper(), ring_color(_pic, tk))), K.expand(K.center_v(mid)), K.center_v(K.L("out of reach", t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_RIGHT))])
 	var said := K.L("%s reaches %s. Did you move your token?" % [("Your " + what) if what != "" else "It", reach_words(ft)], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	var move := _btn("Move first")
 	K.on_tap(move, _finish.bind({"cancel": true, "move": true}))

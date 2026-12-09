@@ -1132,12 +1132,32 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 	var v := K.VB(3, [head, bar, K.HB(8, [K.expand(txt), reset])])
 	var p := K.P({"fill": Color(t.bg.fill, 0.9), "radius": 12, "border": Color("#5a96e6"), "bw": 1.5}, v, [10, 5, 10, 6])
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
-	# No map (the sheet only): a tap spends the rest of the movement, or gives it back.
+	# No map on screen (the sheet only): a tap brings the map up to walk your token, which counts the
+	# feet (the user, 2026-12-09: a tap on Gwark's phone spent all his movement and he hadn't moved);
+	# a phone held upright gets the pegboard with your peg picked up, as Move first does. A table
+	# with no map at all: a tap spends the rest of the movement, or gives it back.
 	if _map == null:
 		K.on_tap(p, func():
+			if str(net.shared_file) != "" and _walk_on_map():
+				return
 			tu.moved = 0 if int(tu.get("moved", 0)) > 0 else allowed
 			net.turn_changed.emit())
 	return p
+
+# The map, to walk your token on: beside the sheet (a tablet showing Spells) or the pegboard
+# (ui/table_map.gd). False when there's no sheet to open it from.
+func _walk_on_map() -> bool:
+	var sh = _sheet()
+	if sh == null or not sh.is_inside_tree():
+		return false
+	var p = sh.get_parent()
+	while p != null and not p.has_method("show_map_for_area"):
+		p = p.get_parent()
+	if p != null:
+		p.show_map_for_area()
+		return true
+	load("res://ui/table_map.gd").move_now(sh, t)
+	return true
 
 func _reset_move() -> void:
 	var tu: Dictionary = net.my_turn()
