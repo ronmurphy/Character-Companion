@@ -255,8 +255,10 @@ func _guest(net) -> void:
 	if Card.showing(self) != null:
 		_tap(Card.showing(self).find_child("OnMySheet", true, false))
 	await _wait(func(): return Card.showing(self) == null, 2000)
+	gch.currency["gp"] = 10  # they spent 5 of the 12 gp meanwhile
 	net.log_put({"k": "fight", "text": "got 2"})
-	ok("Take back in the DM's list: off again", await _wait(func(): return int(gch.identity.xp) == 6500 and int(gch.currency.get("gp", 0)) == 3, 15000), [gch.identity, gch.currency])
+	ok("Take back in the DM's list: off again, the coins they have", await _wait(func(): return int(gch.identity.xp) == 6500 and int(gch.currency.get("gp", 0)) == 0, 15000), [gch.identity, gch.currency])
+	ok("the history says what was already spent", net.combat_log.any(func(e): return str(e.get("text", "")) == "Old Snag had already used some of it: 2 gp."), net.combat_log.map(func(e): return e.get("text", "")))
 	# Away for a moment: a reward comes meanwhile, and arrives when we're back.
 	net.stop()
 	await _wait(func(): return false, 2500)

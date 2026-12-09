@@ -1165,6 +1165,8 @@ func _reward_back_in(mid: String) -> void:
 				short.append("%d %s" % [-left, name])
 		said.append(name if q == 1 else "%d × %s" % [q, name])
 	_saved()
+	if short.size() and role != "":
+		_fight_log("%s had already used some of it: %s." % [char_name(ch), ", ".join(short)])  # the DM's history says so
 	if is_inside_tree():
 		get_tree().call_group("cc_sheets", "outside_hit", 0)
 		var text := "The DM took back the spoils: " + (", ".join(said) if said.size() else "nothing was left to take") + "."
