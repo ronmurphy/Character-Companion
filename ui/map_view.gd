@@ -2286,6 +2286,9 @@ func _table_menu() -> void:
 						tag.tooltip_text = "DM last time"
 				v.add_child(K.HB(8, [who, K.center_v(tag)]))
 			v.add_child(K.L("The DM adds monsters and moves any token; the others move their own. Not on the list? This device is %s." % (TableNet.my_address() if TableNet.my_address() != "" else "not on a Wi-Fi"), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			if net.history != null and str(net.history.path) != "":
+				# Where the play history goes (the Friday DM's ask, 2026-12-08), as it happens.
+				v.add_child(K.L("The play history is saved as you play, in %s" % net.history.shown(str(net.history.path)), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 			if net.is_dm():
 				v.add_child(small.call("Clear all targets (the fight is over)", _clear_targets, false))
 				v.add_child(_house_rules(net, row, small))

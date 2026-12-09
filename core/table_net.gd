@@ -1128,6 +1128,14 @@ func make_dm(device: String) -> void:
 	changed.emit()
 	map_changed.emit()
 
+# The play history, written as it happens while hosting or as the DM (core/play_history.gd).
+var history: Node
+
+func _ready() -> void:
+	history = load("res://core/play_history.gd").new()
+	history.name = "History"
+	add_child(history)
+
 static func get_net(tree: SceneTree) -> Node:
 	var n = tree.root.get_node_or_null("TableNet")
 	if n == null:
