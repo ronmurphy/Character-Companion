@@ -125,7 +125,16 @@ func _new_chat() -> Control:
 	return c
 
 func _drawer_w() -> float:
-	return size.x - 16 * K.S if size.x < 640 * K.S else minf(400 * K.S, maxf(320 * K.S, size.x * 0.42))
+	var w := size.x - 16 * K.S if size.x < 640 * K.S else minf(400 * K.S, maxf(320 * K.S, size.x * 0.42))
+	return minf(w, _right() - 8 * K.S)
+
+# The drawer's right edge: the screen's, or beside the DM's column when it's down the right (the
+# user, 2026-12-09: the chat slides out beside it, not over the card).
+func _right() -> float:
+	var col := _column()
+	if col.size.x > 0 and col.position.x - global_position.x > size.x / 2.0:
+		return col.position.x - global_position.x - 8 * K.S
+	return size.x - 8 * K.S
 
 # Where the drawer's top edge goes: under the map's top bar, and under a turn bar across the top.
 func _top() -> float:
@@ -133,7 +142,7 @@ func _top() -> float:
 	if is_instance_valid(mv) and is_instance_valid(mv._bar):
 		top = maxf(top, mv._bar.get_global_rect().end.y - global_position.y + 6 * K.S)
 	var w := _drawer_w()
-	var over := Rect2(global_position + Vector2(size.x - w, 0), Vector2(w, size.y))
+	var over := Rect2(global_position + Vector2(_right() - w, 0), Vector2(w, size.y))
 	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
 		var low: float = tu.covered_bottom(over)
 		if low > -INF:
@@ -143,7 +152,7 @@ func _top() -> float:
 # The lowest the drawer may reach: above the hat, the keyboard and a strip along the bottom.
 func _bottom() -> float:
 	var b := size.y - 8 * K.S
-	if is_instance_valid(_hat) and _hat.position.x + _hat.size.x > size.x - _drawer_w() - 8 * K.S and _hat.position.y > size.y * 0.4:
+	if is_instance_valid(_hat) and _hat.position.x + _hat.size.x > _right() - _drawer_w() and _hat.position.y > size.y * 0.4:
 		b = minf(b, _hat.position.y - 8 * K.S)  # the hat is under the drawer: it stops above it
 	b = minf(b, size.y - _kb_h() - 8 * K.S)
 	return b
@@ -155,7 +164,7 @@ func _place() -> void:
 		return
 	var w := _drawer_w()
 	_card.custom_minimum_size.x = w
-	_card.position = Vector2(size.x - w - 8 * K.S, _top())
+	_card.position = Vector2(_right() - w, _top())
 	_card.size = Vector2(w, 0)
 	if is_instance_valid(chat):
 		chat.fit()

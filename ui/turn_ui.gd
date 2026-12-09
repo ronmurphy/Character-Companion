@@ -473,6 +473,12 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 		under.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		under.custom_minimum_size.x = 300 * K.S
 		return _panel(K.VB(6, [hb, under]))
+	var hurt := [] if sheet_only else _hurt_start(f)
+	if not hurt.is_empty():
+		var line := _hurt_line(f, hurt)
+		line.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		line.custom_minimum_size.x = 320 * K.S
+		return _panel(K.VB(6, [hb, line]))
 	return _panel(hb)
 
 # ---------- the DM: who the monster on its turn attacks ----------
@@ -617,9 +623,68 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 	_scroll = sc
 	_inner = rows
 	v.add_child(sc)
+	var hurt := _hurt_start(f)
+	if not hurt.is_empty():
+		v.add_child(_hurt_line(f, hurt))
 	if net.is_dm():
 		v.add_child(_chip("Begin ›" if int(f.get("round", 0)) == 0 else "Next turn ›", func(): net.fight_op({"op": "next"}), true, 14))
 	return _panel(v, [10, 8, 10, 10])
+
+# ---------- the DM, before Begin: monsters still hurt from before ----------
+# B (the user's pick, 2026-12-09: mockups/shots/app/dm-full-hp-options.png): "Bandit and Goblin
+# start hurt" with Full HP, above Begin; asked once at the start ("after that don't show again"):
+# Full HP or Keep answers it, and Begin keeps them as they are.
+
+var _hp_asked := ""  # the fight (its id) whose question was answered
+
+# The monsters in this fight, up but under their full HP: [{id, name, hp, max}].
+func _hurt_start(f: Dictionary) -> Array:
+	if not net.is_dm() or _map == null or not is_instance_valid(_map) or int(f.get("round", 0)) != 0 or _hp_asked == str(f.get("id", "")):
+		return []
+	var ids := {}
+	for e in f.get("list", []):
+		ids[str(e.get("id", ""))] = true
+	var out := []
+	for tk in _map._tokens():
+		if not ids.has(str(tk.get("id", ""))) or tk.get("me", false) or str(tk.get("owner", "")) != "" or not tk.has("hp"):
+			continue
+		var mx := int(tk.get("hp_max", load("res://core/monsters.gd").stats(str(tk.get("art", ""))).get("hp", 0)))
+		if int(tk.hp) > 0 and int(tk.hp) < mx:
+			out.append({"id": str(tk.id), "name": str(tk.get("name", "")), "hp": int(tk.hp), "max": mx})
+	return out
+
+func _hurt_line(f: Dictionary, hurt: Array) -> Control:
+	var names: Array = hurt.map(func(x): return str(x.name))
+	var who: String = ("%d monsters" % names.size()) if names.size() > 3 else (names[0] if names.size() == 1 else ", ".join(names.slice(0, -1)) + " and " + str(names[-1]))
+	var title := K.L("%s start%s hurt" % [who, "s" if names.size() == 1 else ""], t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	var sub := K.L(" · ".join(hurt.map(func(x): return "%s %d/%d" % [x.name, x.hp, x.max])), t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+	var fid := str(f.get("id", ""))
+	var full := _chip("Full HP", func(): _full_hp(fid, hurt), true, 12)
+	full.tooltip_text = "Every monster here back to its full hit points"
+	var keep := _chip("Keep", func():
+		_hp_asked = fid
+		_dirty = true, false, 12)
+	keep.tooltip_text = "They start the fight as hurt as they are"
+	var box := K.P({"fill": Color(t.accent, 0.16), "radius": 10, "border": Color(t.accent, 0.8), "bw": 1.0},
+		K.HB(6, [K.expand(K.VB(1, [title, sub])), K.center_v(full), K.center_v(keep)]), [10, 6, 6, 6])
+	box.mouse_filter = Control.MOUSE_FILTER_STOP
+	return box
+
+func _full_hp(fid: String, hurt: Array) -> void:
+	_hp_asked = fid
+	if _map != null and is_instance_valid(_map):
+		for x in hurt:
+			for tk in _map._tokens():
+				if str(tk.get("id", "")) == str(x.id):
+					tk["hp_max"] = int(x.max)
+					tk["hp"] = int(x.max)
+		_map._changed()
+		if _map._sel >= 0:
+			_map._show_token_bar()
+		_map._canvas.queue_redraw()
+		var names: Array = hurt.map(func(x): return str(x.name))
+		net.log_put({"k": "fight", "text": "%s back to full HP for the fight." % ", ".join(names), "at": Time.get_unix_time_from_system()})
+	_dirty = true
 
 func _end_fight(why := "") -> void:
 	var body := [K.L(why, t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})] if why != "" else []

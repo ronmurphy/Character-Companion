@@ -69,7 +69,7 @@ func _run() -> void:
 	var f := FileAccess.open(DmHome.PATH, FileAccess.WRITE)
 	f.store_string(JSON.stringify({"id": "dm", "kind": "dm", "identity": {"name": "Dungeon Master"},
 		"maps": [{"map": dir.path_join("m.jpg"), "at": "2026-12-11 20:00:00", "grid": {"across": 8, "down": 6}, "tokens": [
-			{"name": "Goblin", "art": "goblin", "c": 3, "r": 2, "id": "g1", "hp": 7, "target": "e1"},
+			{"name": "Goblin", "art": "goblin", "c": 3, "r": 2, "id": "g1", "hp": 2, "target": "e1"},
 			{"name": "Bandit", "art": "bandit", "c": 5, "r": 3, "id": "b1", "hp": 11, "target": "g1"},
 			{"name": "Eri", "c": 6, "r": 4, "id": "e1", "owner": "dev-eri", "color": "#c05050"},
 			{"name": "Cuprum", "c": 1, "r": 1, "id": "p1", "owner": "dev-cu", "color": "#56bea8"}]}]}))
@@ -97,6 +97,25 @@ func _run() -> void:
 	for x in mv._tokens():
 		aims[str(x.get("id", ""))] = str(x.get("target", ""))
 	ok("Fight!: the Goblin no longer aims at Eri (not at the table); the Bandit's aim is kept", aims.get("g1") == "" and aims.get("b1") == "g1", aims)
+
+	# Before Begin: "Goblin starts hurt" (2 of 7 HP, from before), Full HP or Keep; asked once.
+	await _frames(6)
+	ok("before Begin: the turn order says the Goblin starts hurt", is_instance_valid(tu._tracker) and "Goblin starts hurt" in _labels(tu._tracker) and "Goblin 2/7" in _labels(tu._tracker), _labels(tu._tracker) if is_instance_valid(tu._tracker) else "no list")
+	var full: Control = null
+	for l in tu._tracker.find_children("*", "Label", true, false):
+		if l.text == "Full HP":
+			full = l
+	while full != null and not (full is PanelContainer):
+		full = full.get_parent()
+	if full != null:
+		_tap(full)
+	await _frames(6)
+	var gob: Dictionary = mv._tokens().filter(func(x): return str(x.get("id", "")) == "g1")[0]
+	ok("Full HP: the Goblin is at 7/7, the line is gone", int(gob.get("hp", 0)) == 7 and not ("Goblin starts hurt" in _labels(tu._tracker)), [gob.get("hp"), _labels(tu._tracker)])
+	gob["hp"] = 3  # hurt again before Begin: not asked again
+	tu._dirty = true
+	await _frames(6)
+	ok("asked once: hurt again, no line", not ("Goblin starts hurt" in _labels(tu._tracker)), _labels(tu._tracker))
 	# The player isn't really at this table (no device): their place in the fight, as joining gives it.
 	net.fight.list.push_front({"id": "p1", "name": "Cuprum", "dev": "dev-cu", "init": 30, "d": 20, "conds": []})
 	net.fight_op({"op": "next"})  # Begin: the highest (the player, 30) goes first
@@ -204,6 +223,14 @@ func _run() -> void:
 		await _frames(4)
 	var hat: Rect2 = ask._hat.get_global_rect() if ask != null and is_instance_valid(ask._hat) else Rect2()
 	ok("dock right: the wizard's hat is beside the column, not on the card", hat.size.x > 0 and hat.end.x <= col.position.x and hat.end.y > col.end.y - 200, [hat, col])
+	# The wizard's chat slides out beside the column, not over the card.
+	if ask != null:
+		ask.open_chat()
+		await _frames(6)
+	var chat_r: Rect2 = ask._card.get_global_rect() if ask != null and ask.is_open() else Rect2()
+	ok("dock right: the wizard's chat opens beside the column", chat_r.size.x > 200 and chat_r.end.x <= col.position.x and chat_r.position.y < 200, [chat_r, col])
+	if ask != null:
+		ask.close_chat()
 	if ask != null and is_instance_valid(ask._hat):
 		ask._hat.queue_free()
 	DmDock.set_mode("card", "left")
@@ -227,7 +254,39 @@ func _run() -> void:
 	await _frames(6)
 	mv.phone = false
 
+	# Outside a fight: a card opened on a token near the left edge moves the map just enough that
+	# the card doesn't hide it (the zoom kept); one away from the column doesn't move it.
 	net.fight = {}
+	DmDock.set_mode("card", "left")
+	mv._fit(true)
+	await _frames(6)
+	var gi := -1
+	for i in mv._tokens().size():
+		if str(mv._tokens()[i].get("id", "")) == "g1":
+			gi = i
+	mv._tokens()[gi]["c"] = 0
+	var sc0: float = mv._scale
+	mv._sel = gi
+	mv._show_token_bar()
+	mv._canvas.queue_redraw()
+	await _frames(6)
+	await create_timer(0.4).timeout
+	col = mv.column_rect()
+	var gat: Vector2 = mv._token_pos(gi, mv._tokens()[gi], mv._bench())
+	ok("no fight: the card opened on a token at the edge, the map moved it out from under the card", col.size.x > 0 and gat.x > col.end.x and is_equal_approx(mv._scale, sc0), [gat, col, mv._scale, sc0])
+	var off0: Vector2 = mv._off
+	mv._sel = -1
+	mv._show_token_bar()
+	await _frames(4)
+	for i in mv._tokens().size():
+		if str(mv._tokens()[i].get("id", "")) == "b1":
+			mv._sel = i
+	mv._show_token_bar()
+	mv._canvas.queue_redraw()
+	await _frames(6)
+	await create_timer(0.4).timeout
+	ok("no fight: a card on a token away from the column leaves the map where it is", mv._off.is_equal_approx(off0), [mv._off, off0])
+
 	net.stop()
 	tu.queue_free()
 	home.queue_free()

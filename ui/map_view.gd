@@ -279,7 +279,10 @@ var _glide: Tween
 
 func _follow_column() -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
-	var col := column_rect() if net != null and net.in_fight() else Rect2()
+	var fight: bool = net != null and net.in_fight()
+	if not fight:
+		_peek_card()
+	var col := column_rect() if fight else Rect2()
 	col = Rect2(col.position.x, 0, col.size.x, 0)
 	if size != _col_for:
 		_col_for = size
@@ -303,6 +306,29 @@ func _follow_column() -> void:
 		off.x += now.get_center().x - was.get_center().x
 		off.x = clampf(off.x, now.position.x, now.end.x - mw) if mw <= now.size.x else clampf(off.x, now.end.x - mw, now.position.x)
 	_glide_to(sc, off)
+
+# Outside a fight a card opens in the column too (the user, 2026-12-09, yes to the map moving
+# there as well): the map glides sideways, the zoom kept, only when the token just tapped would be
+# under the card, so it isn't sliding at every tap. Once per token picked.
+var _peeked := -2
+
+func _peek_card() -> void:
+	var col := column_rect()
+	if col.size.x <= 0 or _sel < 0 or _sel >= _tokens().size() or _tex == null:
+		_peeked = -2
+		return
+	if _peeked == _sel:
+		return
+	_peeked = _sel
+	var bench := _bench()
+	if bench.has(_sel):
+		return  # the bench stays beside the column by itself
+	var at := _token_pos(_sel, _tokens()[_sel], bench)
+	var sq: float = _grid()[1].x * _scale
+	if at.x + sq * 0.5 < col.position.x or at.x - sq * 0.5 > col.end.x:
+		return
+	var dx := (col.end.x + sq * 1.5 - at.x) if col.position.x < size.x / 2.0 else (col.position.x - sq * 1.5 - at.x)
+	_glide_to(_scale, _off + Vector2(dx, 0))
 
 func _stop_glide() -> void:
 	if _glide != null and _glide.is_valid():
