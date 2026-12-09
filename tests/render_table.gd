@@ -467,7 +467,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 		toks[2]["hp"] = 0
 		toks[3]["name"] = "Sela"
 		toks[3]["owner"] = "y"
-		if spec == "fightpick":
+		if spec in ["fightpick", "fightpickfar"]:
 			for k in 6:
 				toks.append({"name": "Bandit %d" % (k + 1), "art": "bandit"})
 		for i in toks.size():
@@ -635,15 +635,23 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			ap.safe = {"t3": true}
 			ap._build_bar()
 			tb.map_view.refresh()
-		if spec == "fightpick":
+		if spec in ["fightpick", "fightpickfar"]:
 			# My turn, a crowd of monsters: the list starts below the round counter (the user, 2026-12-07).
+			# fightpickfar: my target, the Goblin, 4 squares off and my Mace reaches 1 (the red row).
 			f.cur = "t0"
+			if spec == "fightpickfar":
+				toks[1].c = 13
+				toks[1].r = 9
+				toks[0]["target"] = "t1"
 			net.shared_file = load("res://core/map_photo.gd").map_file(tb.map_view.current())
 			root.size = vp.size
 			for i in 3:
 				await process_frame
 			var tp = load("res://ui/target_pick.gd").new()
-			tp.setup(self, load("res://ui/themes.gd").get_theme("obsidian"), "Fire Bolt · 120 ft.", 120)
+			if spec == "fightpickfar":
+				tp.setup(self, load("res://ui/themes.gd").get_theme("obsidian"), "Mace", 5, 5)
+			else:
+				tp.setup(self, load("res://ui/themes.gd").get_theme("obsidian"), "Fire Bolt · 120 ft.", 120)
 			vp.add_child(tp)
 			tp.size = Vector2(vp.size)
 		if spec == "fightlistpick":

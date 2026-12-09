@@ -26,7 +26,7 @@ func _run() -> void:
 	if OS.get_environment("SIZE") != "":
 		var p := OS.get_environment("SIZE").split("x")
 		sz = Vector2i(int(p[0]), int(p[1]))
-	for spec in ["sheetturn", "pad", "actions", "pick", "slotask", "down", "stable", "pickpic", "areapic", "bonus", "bonusstep", "healpick"]:
+	for spec in ["sheetturn", "pad", "actions", "pick", "pickfar", "slotask", "down", "stable", "pickpic", "areapic", "bonus", "bonusstep", "healpick"]:
 		if only.size() and not (spec in only):
 			continue
 		# down: at 0 HP on my turn, 1 success and 1 fail: the Hit Points card and the strip's death save.
@@ -65,14 +65,21 @@ func _run() -> void:
 		if spec == "actions":
 			await process_frame
 			ui._attack_list()
-		if spec == "pick":
+		if spec in ["pick", "pickfar"]:
+			# pickfar: my target, the Goblin, 4 squares off; my Mace reaches 1 (the red row, pick B).
 			net.shared_file = "render-map.jpg"
 			ch["maps"] = [{"map": "user://render-map.jpg", "tokens": [{"id": "a", "name": "Tamsin Vale", "me": true, "c": 3, "r": 3, "target": "b"},
-				{"id": "b", "name": "Goblin", "art": "goblin", "c": 4, "r": 3}, {"id": "d", "name": "Ogre", "art": "ogre", "c": 9, "r": 1},
+				{"id": "b", "name": "Goblin", "art": "goblin", "c": 7 if spec == "pickfar" else 4, "r": 3}, {"id": "d", "name": "Ogre", "art": "ogre", "c": 9, "r": 1},
 				{"id": "e", "name": "Hell Hound", "art": "hell-hound", "c": 5, "r": 7}, {"id": "c", "name": "Sela", "owner": "y", "c": 2, "r": 2}]}]
 			await process_frame
+			root.size = vp.size  # the picker sizes itself to the screen, as on a real phone
+			for k in 2:
+				await process_frame
 			var tp = load("res://ui/target_pick.gd").new()
-			tp.setup(self, ui.t, "Fire Bolt · 120 ft.", 120)
+			if spec == "pickfar":
+				tp.setup(self, ui.t, "Mace", 5, 5)
+			else:
+				tp.setup(self, ui.t, "Fire Bolt · 120 ft.", 120)
 			vp.add_child(tp)
 			tp.size = Vector2(vp.size)
 		if spec in ["pickpic", "areapic"]:

@@ -54,11 +54,13 @@ static func wanted(tree: SceneTree) -> bool:
 	var net = tree.root.get_node_or_null("TableNet")
 	return net != null and net.role != "" and net.is_my_turn() and not net.is_dm()
 
-static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int) -> Dictionary:
+# max_ft: how far it reaches at all (a bow's long range); your target further than that gets the
+# out-of-reach row. {id, name}, {cancel}, {cancel, move} (Move first), or {skip}.
+static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_ft := -1) -> Dictionary:
 	if not wanted(tree):
 		return {"skip": true}
 	var p = load("res://ui/target_pick.gd").new()
-	if not p.setup(tree, theme, what, reach_ft):
+	if not p.setup(tree, theme, what, reach_ft, max_ft):
 		p.free()
 		return {"skip": true}
 	tree.root.add_child(p)
@@ -122,7 +124,7 @@ static func gap(a: Dictionary, b: Dictionary) -> int:
 	var dy := maxi(0, maxi(int(b.get("r", 0)) - (int(a.get("r", 0)) + na - 1), int(a.get("r", 0)) - (int(b.get("r", 0)) + nb - 1)))
 	return maxi(dx, dy)
 
-func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int) -> bool:
+func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_ft := -1) -> bool:
 	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
 	_find(tree)
 	if _mine < 0:
@@ -160,7 +162,11 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int) -> b
 			v.add_child(pic)
 	var list := K.VB(6)
 	for row in rows:
-		list.add_child(_row(row, reach, str(row.tk.id) == now))
+		var cur: bool = str(row.tk.id) == now
+		if cur and int(row.far) > maxi(1, (max_ft if max_ft > 0 else reach_ft) / 5):
+			list.add_child(_out_row(row, what, max_ft if max_ft > 0 else reach_ft))
+		else:
+			list.add_child(_row(row, reach, cur))
 	if rows.is_empty():
 		list.add_child(K.L("No monsters on the map.", t.fb, 13, t.text2))
 	var sc := ScrollContainer.new()
@@ -234,6 +240,38 @@ func _row(row: Dictionary, reach: int, current: bool) -> Control:
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(p, _pick.bind(str(tk.get("id", ""))))
 	return p
+
+# Your target, out of reach (the user's pick B, 2026-12-09, mockups/shots/app/reach-ask-options.png):
+# its row in red, "Your Mace reaches 1 square. Did you move your token?", Move first (nothing
+# rolled; the sheet brings the map up) and Attack anyway. The others in the list, as ever.
+func _out_row(row: Dictionary, what: String, ft: int) -> Control:
+	var tk: Dictionary = row.tk
+	var far := int(row.far)
+	# Wrapped and clipped, so a narrow phone (360 wide) never pushes the card past the screen.
+	var mid := K.VB(2, [K.L(str(tk.get("name", "")), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+		K.L("your target now · %d square%s" % [far, "" if far == 1 else "s"], t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	var top := K.HB(10, [K.center_v(token_face(tk)), K.expand(K.center_v(mid)), K.center_v(K.L("out of reach", t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_RIGHT))])
+	var said := K.L("%s reaches %s. Did you move your token?" % [("Your " + what) if what != "" else "It", reach_words(ft)], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	var move := _btn("Move first")
+	K.on_tap(move, _finish.bind({"cancel": true, "move": true}))
+	var anyway := _btn("Attack anyway")
+	K.on_tap(anyway, _pick.bind(str(tk.get("id", ""))))
+	var p := K.P({"fill": Color(t.danger, 0.08), "radius": 10, "border": Color(t.danger, 0.6), "bw": 1.5},
+		K.VB(8, [top, said, K.HB(8, [K.expand(move), K.expand(anyway)])]), [10, 8, 10, 10])
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	p.set_meta("out_of_reach", str(tk.get("id", "")))
+	return p
+
+func _btn(text: String) -> Control:
+	var b := K.P({"fill": Color(t.accent, 0.08), "radius": 12, "border": Color(t.accent, 0.7), "bw": 1.5}, K.L(text, t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 8, 12, 8])
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.custom_minimum_size.y = 40 * K.S
+	return b
+
+# "1 square", "2 squares" (melee, a reach weapon), else feet ("120 ft", a bow's "600 ft").
+static func reach_words(ft: int) -> String:
+	var n := maxi(1, ft / 5)
+	return ("%d square%s" % [n, "" if n == 1 else "s"]) if n <= 2 else "%d ft" % ft
 
 # Aim my token (the map's own aim when it's on screen: it knows host from guest), then answer.
 # By id, found again now: tokens may have come or gone while the list was open (review, 2026-12-07).

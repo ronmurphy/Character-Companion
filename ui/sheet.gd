@@ -2312,7 +2312,12 @@ func _aim_first(what: String, reach_ft: int, max_ft := -1) -> String:
 	var tg: Dictionary = get_tree().root.get_node("TableNet").my_target()
 	if not tg.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) and TargetPick.can_reach(get_tree(), str(tg.get("id", "")), max_ft if max_ft > 0 else reach_ft):
 		return " → " + str(tg.get("name", ""))
-	var r: Dictionary = await TargetPick.ask(get_tree(), t, what, reach_ft)
+	var r: Dictionary = await TargetPick.ask(get_tree(), t, what, reach_ft, max_ft)
+	if r.get("move", false):
+		# Move first (your target out of reach): nothing rolled; the map up where there is one.
+		_toast(what, "Move your token on the map, then attack again.", "")
+		_bring_map()
+		return "-"
 	if r.has("cancel"):
 		return "-"
 	return (" → " + str(r.name)) if str(r.get("name", "")) != "" else ""

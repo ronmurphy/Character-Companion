@@ -332,6 +332,23 @@ func _run() -> void:
 			var far: int = TP.gap(tt.toks[tt.mine], net.table_token(str(foe[0].id)))
 			ok("Reach: measured as the picker does; a bow reaches; a missing token never holds an attack back",
 				[TP.can_reach(self, str(foe[0].id), 5), TP.can_reach(self, str(foe[0].id), 5 * (far + 1)), TP.can_reach(self, "nobody", 5)] == [far <= 1, true, true], [far, tt.toks[tt.mine]])
+			# The picker for a sword (5 ft): the target out of reach gets its red row (the user's pick B,
+			# 2026-12-09) with Move first and Attack anyway; a bow's long range reaches it: no red row.
+			for c in [[5, far > 1], [5 * (far + 1), false]]:
+				var tpk = TP.new()
+				var made: bool = tpk.setup(self, {}, "Mace", c[0], c[0])
+				root.add_child(tpk)
+				await process_frame
+				var outs: Array = tpk.find_children("*", "PanelContainer", true, false).filter(func(n): return n.has_meta("out_of_reach"))
+				var labels: Array = tpk.find_children("*", "Label", true, false).map(func(n): return n.text)
+				ok("Picker at %d ft: %s" % [c[0], "the red row, Move first, Attack anyway" if c[1] else "no red row"],
+					made and outs.size() == (1 if c[1] else 0) and (not c[1] or ("Move first" in labels and "Attack anyway" in labels and "out of reach" in labels)), [far, labels])
+				if c[1] and outs.size():
+					# A 360-wide phone: the card is 336 wide, 304 inside its padding.
+					var wmin: float = outs[0].get_combined_minimum_size().x
+					ok("Picker: the red row fits a 360-wide phone (%d of 304)" % int(wmin), wmin <= 304.0, wmin)
+				tpk.queue_free()
+				await process_frame
 		var came := []
 		net.attack_came.connect(func(r): came.append(r))
 		net.send_attack({"who": "Snag", "attack": "Greataxe", "to": str(foe[0].name), "to_id": str(foe[0].id), "dmg": 9, "type": "slashing", "roll": 17})

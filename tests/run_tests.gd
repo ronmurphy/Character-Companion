@@ -858,6 +858,7 @@ func _initialize() -> void:
 	var TP = load("res://ui/target_pick.gd")
 	eq("an attack's furthest reach: a longbow's long range, a dagger's thrown range, melee, a reach weapon",
 		[TP.attack_reach_max({"notes": "Ammunition, Range (150/600), Heavy"}), TP.attack_reach_max({"notes": "Finesse, Light, Thrown, Range (20/60)"}), TP.attack_reach_max({"notes": "Versatile"}), TP.attack_reach_max({"notes": "Heavy, Reach, Two-Handed"})], [600, 60, 5, 10])
+	eq("out of reach, said: a sword's square, a reach weapon's two, a bow's feet", [TP.reach_words(5), TP.reach_words(10), TP.reach_words(600), TP.reach_words(120)], ["1 square", "2 squares", "600 ft", "120 ft"])
 	var me_t := {"c": 2, "r": 2}
 	eq("the last target still in reach: beside me for a sword, 3 squares off for a sword, 3 squares off for a bow, beside a Large ogre",
 		[TP.reaches(me_t, {"c": 3, "r": 3}, 5), TP.reaches(me_t, {"c": 5, "r": 2}, 5), TP.reaches(me_t, {"c": 5, "r": 2}, 600), TP.reaches(me_t, {"c": 3, "r": 1, "size": "L"}, 5)], [true, false, true, true])
