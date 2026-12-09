@@ -207,7 +207,9 @@ func _header() -> Control:
 	K.on_tap(rest, _rest_menu)
 	var table := TableButton.new().setup(t, ch, self, _map_saved, _sheet)
 	table.hit_h = hit
-	return K.HB(2, [portrait, K.gap(0, 8), K.expand(sub), K.center_v(K.VB(0, [table, rest]))])
+	# The envelope (a note by familiar, ui/note_write.gd), at a table only.
+	var env: Control = load("res://ui/note_write.gd").envelope(t, self)
+	return K.HB(2, [portrait, K.gap(0, 8), K.expand(sub), K.center_v(env), K.gap(0, 6), K.center_v(K.VB(0, [table, rest]))])
 
 # ---------- status: conditions, concentration, inspiration, advantage on the next roll ----------
 # The user's pick (2026-12-06): A, a row of pills under hit points, each with an x to end it

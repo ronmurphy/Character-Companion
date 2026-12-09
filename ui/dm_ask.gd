@@ -105,6 +105,9 @@ func open_chat() -> void:
 	if is_instance_valid(mv) and mv.get_node_or_null("CombatLog") != null:
 		load("res://ui/combat_log.gd").toggle(mv)
 		mv._rebuild_bar()
+	if is_instance_valid(mv) and mv.get_node_or_null("NotesLog") != null:
+		load("res://ui/notes_log.gd").toggle(mv)  # the DM's notes too: one drawer at a time
+		mv._rebuild_bar()
 	_unread = false
 	_badge_show()
 	chat = _new_chat()
@@ -293,6 +296,8 @@ func _column() -> Rect2:
 
 func _log_card() -> Control:
 	var lg: Node = mv.get_node_or_null("CombatLog") if is_instance_valid(mv) else null
+	if lg == null and is_instance_valid(mv):
+		lg = mv.get_node_or_null("NotesLog")  # the DM's notes open on the same edge
 	if lg == null or lg.is_queued_for_deletion() or lg.get_child_count() == 0:
 		return null
 	return lg.get_child(0) as Control

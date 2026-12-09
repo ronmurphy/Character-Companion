@@ -1353,7 +1353,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["All targets", "Ask", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+const LEAVE := ["All targets", "Notes", "Ask", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
 	"Ruler", "Fit", "Back to my token", "History", "DM"]
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
@@ -1429,11 +1429,25 @@ func _top_bar(rec: Dictionary) -> Control:
 		# The combat history (ui/combat_log.gd): everyone's, the DM's Undo.
 		var open_log := get_node_or_null("CombatLog") != null
 		var hist := func():
+			if get_node_or_null("NotesLog") != null:
+				load("res://ui/notes_log.gd").toggle(self)  # one drawer at a time
 			load("res://ui/combat_log.gd").toggle(self)
 			if get_node_or_null("CombatLog") != null and on_history.is_valid():
 				on_history.call()  # the DM's wizard's chat shuts: one drawer at a time
 			_rebuild_bar()
 		_item(items, _chip(K.L("History", t.fb, 13, t.bg.fill2 if open_log else t.text), hist, open_log), "History", "the fight so far", hist, open_log)
+	if netb != null and netb.role != "" and netb.is_dm():
+		# Notes passed by familiar (ui/notes_log.gd): the DM's count of the ones not read yet.
+		var open_notes := get_node_or_null("NotesLog") != null
+		var unread: int = netb.notes_unread()
+		_notes_seen = unread
+		var nts := func():
+			load("res://ui/notes_log.gd").toggle(self)
+			if get_node_or_null("NotesLog") != null and on_history.is_valid():
+				on_history.call()  # the wizard's chat shuts: one drawer at a time
+			_rebuild_bar()
+		var nl := K.L("Notes" + (" · %d" % unread if unread else ""), t.fb, 13, t.bg.fill2 if open_notes else (t.accent if unread else t.text))
+		_item(items, _chip(nl, nts, open_notes), "Notes", "notes passed by familiar", nts, open_notes)
 	if on_ask.is_valid():
 		# The DM's wizard (ui/dm_ask.gd): on puts its hat on the map and opens its chat; again puts it away.
 		var in_bar: Control = ask_bar.call() if ask_bar.is_valid() and ask_tap.is_valid() else null
@@ -2429,6 +2443,18 @@ func _net_hook(net) -> void:
 		net.fight_changed.connect(_net_fight_changed)
 		net.turn_changed.connect(_net_fight_changed)
 		net.combat_changed.connect(_area_landed)
+		net.notes_changed.connect(_net_notes_changed)
+
+# A note passed: the DM's Notes count on the bar.
+var _notes_seen := -1
+func _net_notes_changed() -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or not net.is_dm():
+		return
+	var n: int = net.notes_unread()
+	if n != _notes_seen:
+		_notes_seen = n
+		_rebuild_bar()
 
 # The fight changed (whose turn, the order) or this player's turn did (moved, Dash): the glow and
 # the order numbers; the top bar's Fight chip.

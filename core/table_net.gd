@@ -881,6 +881,105 @@ func _fix(id: String, back: int, why: String) -> void:
 	log_put({"id": id, "k": "hit", "back": int(e.get("back", 0)) + n, "undone": int(rec.hp_lost) + int(rec.temp_lost) == 0, "why": why, "hp": hp})
 	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM gave back %d HP%s" % [n, (" (%s)" % why) if why != "" else ""], "HP %d" % hp)
 
+# ---------- notes carried by familiars ----------
+# The user's design (2026-12-08 and 12-09, mockups/shots/app/familiar-notes-options.png, A): a note
+# to one player, the DM or everyone; on their screen a familiar crosses, drops it, and it opens
+# (ui/familiar_note.gd). Through the host, like heals; a note for a device that's away waits until
+# it's back. The DM is told of every note (a copy, read with a tap: "often the DM won't"); the DM's
+# note to everyone opens at once, ahead of any other. Not in the combat history: notes are private.
+signal notes_changed  # a note came or went: the DM's list (ui/notes_log.gd), the bar's count
+
+const FAMILIARS := ["raven", "owl", "bat", "cat", "rat", "frog"]  # ui/familiars.gd draws them
+const NOTE_MAX := 1000
+var notes: Array = []  # this device's: received, sent ("mine") and, on the DM's, the copies; oldest first
+var _note_wait := {}  # the host: device → messages waiting for it to come back
+
+# to: a player's device id, "all" or "dm"; fam: who carries it ("" = one at random). Its id, or "".
+func send_note(to: String, text: String, fam := "") -> String:
+	text = text.strip_edges().substr(0, NOTE_MAX)
+	if text == "" or role == "" or to == "":
+		return ""
+	var n := {"id": new_id(), "from_dev": device_id(), "from": char_name(ch), "to": to, "to_name": note_to_name(to),
+		"text": text, "fam": fam if fam in FAMILIARS else FAMILIARS[randi() % FAMILIARS.size()],
+		"at": Time.get_unix_time_from_system(), "dm": is_dm()}
+	notes.append(n.merged({"mine": true, "read": true}))
+	notes_changed.emit()
+	if role == "guest":
+		_queue(_out, {"t": "note", "n": n})
+	else:
+		_note_host(device_id(), n)
+	return str(n.id)
+
+# "everyone", "the DM", or the player's character's name.
+func note_to_name(to: String) -> String:
+	if to == "all":
+		return "everyone"
+	if to == "dm" or (to != "" and to == dm_device()):
+		return "the DM"
+	for pl in players():
+		if str(pl.get("id", "")) == to:
+			return str(pl.get("name", "?"))
+	return "?"
+
+# Unread copies of other people's notes (the DM's count on the bar).
+func notes_unread() -> int:
+	return notes.filter(func(x): return x.get("copy", false) and not x.get("read", false)).size()
+
+func note_read(id: String) -> void:
+	for x in notes:
+		if str(x.get("id", "")) == id and not x.get("read", false):
+			x["read"] = true
+			notes_changed.emit()
+
+# The host: a note from `from` (checked) to each of its devices, and a copy to the DM.
+func _note_host(from: String, n: Dictionary) -> void:
+	n = {"id": str(n.get("id", "")).substr(0, 40), "from_dev": from, "from": str(n.get("from", "?")).substr(0, 60),
+		"to": str(n.get("to", "")).substr(0, 40), "to_name": str(n.get("to_name", "")).substr(0, 60),
+		"text": str(n.get("text", "")).substr(0, NOTE_MAX), "fam": str(n.get("fam", "")) if str(n.get("fam", "")) in FAMILIARS else "raven",
+		"at": float(n.get("at", Time.get_unix_time_from_system())), "dm": from == dm_device() and from != ""}
+	if n.id == "" or n.text == "":
+		return
+	var dm := dm_device()
+	var devs := []
+	if n.to == "all":
+		for pl in players():
+			if str(pl.get("id", "")) != from:
+				devs.append(str(pl.id))
+	elif n.to == "dm":
+		devs.append(dm)
+	else:
+		devs.append(n.to)
+	for d in devs:
+		if d != "" and d != from:
+			_note_to(d, n, false)
+	if dm != "" and dm != from and not (dm in devs):
+		_note_to(dm, n, true)
+
+func _note_to(device: String, n: Dictionary, copy: bool) -> void:
+	if device == device_id():
+		_note_in(n, copy)
+		return
+	var m := {"t": "note_in", "n": n, "copy": copy}
+	for id in peers:
+		if peers[id].state == "in" and str(peers[id].device) == device:
+			_send_to(peers[id], m)
+			return
+	if not _note_wait.has(device):
+		_note_wait[device] = []
+	_note_wait[device].append(m)  # away: it waits for them
+
+func _note_in(n: Dictionary, copy: bool) -> void:
+	for x in notes:
+		if str(x.get("id", "")) == str(n.get("id", "")):
+			return  # twice (back after a drop): once
+	var x := n.duplicate()
+	x["copy"] = copy
+	x["read"] = false
+	notes.append(x)
+	notes_changed.emit()
+	if not copy and is_inside_tree():
+		load("res://ui/familiar_note.gd").came(get_tree(), x, self)
+
 # ---------- the fight: turn order, initiative, conditions (core/fight.gd) ----------
 # The user, 2026-12-07: the DM starts it, everyone rolls initiative (the app's dice or their own),
 # the tracker shows whose turn and each one's conditions; it works the same for a player who only
@@ -1375,6 +1474,9 @@ func let_in(id: int, yes: bool, as_dm := false) -> void:
 	_send_players()
 	if as_dm:
 		make_dm(str(p.device))
+	for nm in _note_wait.get(str(p.device), []):
+		_send_to(p, nm)  # notes that came while they were away
+	_note_wait.erase(str(p.device))
 	map_changed.emit()
 	changed.emit()
 
@@ -1664,6 +1766,10 @@ func _host_message(id: int, m: Dictionary) -> void:
 				_take_sheet(str(p.device), m)
 				_sheet_to_dm(str(p.device), m)
 				sheets_changed.emit()
+		"note":
+			# A player's (or the DM's) note by familiar: on to whoever it's for (send_note).
+			if p.state == "in" and m.get("n") is Dictionary:
+				_note_host(str(p.device), m.n)
 		"relay":
 			if p.state != "in" or not (m.get("m") is Dictionary):
 				return
@@ -2113,6 +2219,9 @@ func _guest_message(m: Dictionary) -> void:
 		"relayed":
 			if m.get("m") is Dictionary:
 				_combat_in(str(m.get("from", "")), m.m)
+		"note_in":
+			if m.get("n") is Dictionary:
+				_note_in(m.n, m.get("copy", false) == true)
 		"log":
 			if m.get("e") is Dictionary and str(m.e.get("id", "")) != "":
 				_log_merge(m.e)

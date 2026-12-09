@@ -220,6 +220,10 @@ func _do(line: String) -> void:
 				net.let_in(x.id, true)
 		"move":
 			net.move_mine(net.shared_file, int(a[0]), int(a[1]))
+		"note":
+			# A note by familiar, as typed in Ask: note dm|all|NAME TEXT (ui/note_write.gd command).
+			var typed := "/all " + " ".join(a.slice(1)) if a.size() and a[0] == "all" else "/msg " + " ".join(a)
+			say(load("res://ui/note_write.gd").command(self, typed))
 		"aim":
 			if a.is_empty() or a[0] == "off":
 				net.aim_mine(net.shared_file, "")
@@ -361,6 +365,7 @@ func _write_state() -> void:
 		"hp": "%d/%d" % [int(c.hitPoints.current), int(c.hitPoints.max)], "temp": Play._state(ch).get("tempHp", 0), "effects": Effects.active(ch),
 		"found": net.found.values().map(func(x): return {"name": x.get("name", ""), "ip": x.get("ip", ""), "players": x.get("players", 0)}),
 		"waiting": net.waiting().map(func(x): return x.get("char", "")),
+		"notes": net.notes.map(func(x): return "%s%s → %s: %s" % ["(copy) " if x.get("copy", false) else "", str(x.get("from", "")), str(x.get("to_name", x.get("to", ""))), str(x.get("text", ""))]),
 		"players": net.players(), "map": net.shared_file,
 		"tokens": _rec().get("tokens", []).map(func(x): return {"name": x.get("name", ""), "c": x.get("c", 0), "r": x.get("r", 0), "id": x.get("id", ""), "me": x.get("me", false), "target": x.get("target", "")}),
 		"history": net.combat_log.slice(maxi(0, net.combat_log.size() - 8)),

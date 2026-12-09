@@ -799,6 +799,12 @@ func send() -> void:
 		return
 	if text == "":
 		return
+	# /msg and /all: a note by familiar (ui/note_write.gd), not a question for the wizard.
+	var sent: String = load("res://ui/note_write.gd").command(get_tree(), text)
+	if sent != "":
+		field.text = ""
+		desk().say("note", sent)
+		return
 	field.text = ""
 	_follow = true
 	var d = desk()
