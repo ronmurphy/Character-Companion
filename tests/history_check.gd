@@ -47,8 +47,10 @@ func _run() -> void:
 		if tk.get("id", "") == "gob1":
 			tk.c = 3
 	net.tokens_changed(rec)
-	await _wait(0.8)
-	var t_mid: float = (Time.get_ticks_msec() - int(net.history._t0)) / 1000.0
+	await _wait(1.0)
+	# A moment between the goblin's walk (recorded at the next look, within 0.5 s) and what comes
+	# next (times are kept to a tenth of a second, so not right at the edge: it failed there once).
+	var t_mid: float = (Time.get_ticks_msec() - int(net.history._t0)) / 1000.0 - 0.25
 	rec.tokens.append({"name": "Wolf", "art": "wolf", "c": 1, "r": 1, "id": "wolf1"})
 	net.tokens_changed(rec)
 	net.log_put({"id": "hit1", "k": "hit", "who": "Tamsin Vale", "dmg": 5})

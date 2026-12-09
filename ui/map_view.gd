@@ -87,7 +87,23 @@ func _ready() -> void:
 	refresh()
 
 # The maps changed (one saved, or fetched from the computer): show the chosen one again.
+# Once at a time: sharing the map (net.share) says "the map changed", which asks for this again while
+# it runs; that one waits and runs after (the user's screenshot, 2026-12-08: a second bar behind).
+var _refreshing := false
+var _refresh_again := false
+
 func refresh() -> void:
+	if _refreshing:
+		_refresh_again = true
+		return
+	_refreshing = true
+	_refresh_body()
+	_refreshing = false
+	if _refresh_again:
+		_refresh_again = false
+		refresh()
+
+func _refresh_body() -> void:
 	for c in get_children():
 		if c != _canvas and c != area_place and c != _fx_layer:  # placing an area spell, and the effects, stay
 			c.queue_free()
@@ -104,8 +120,7 @@ func refresh() -> void:
 		net.share(rec)
 	_load(rec)
 	_fit(false)
-	_bar = _top_bar(rec)
-	add_child(_bar)
+	_put_bar()
 	if rec.is_empty():
 		add_child(_empty())
 	_token_bar = Control.new()
@@ -1196,11 +1211,18 @@ func _layer_note(text: String) -> void:
 func _rebuild_bar() -> void:
 	if not is_inside_tree() or not is_instance_valid(_bar):
 		return
-	var at := _bar.get_index()
-	_bar.queue_free()
+	_put_bar(_bar.get_index())
+
+# The top bar, built again; every older one goes, so there's only ever one on the map.
+func _put_bar(at := -1) -> void:
+	for c in get_children():
+		if c.has_meta("cc_bar"):
+			c.queue_free()
 	_bar = _top_bar(current())
+	_bar.set_meta("cc_bar", true)
 	add_child(_bar)
-	move_child(_bar, at)
+	if at >= 0:
+		move_child(_bar, at)
 
 func _changed() -> void:
 	MP.touch(current())
@@ -2185,10 +2207,7 @@ func _net_changed() -> void:
 		_table_menu()
 	elif _table_open:
 		_table_menu()
-	if is_instance_valid(_bar):
-		_bar.queue_free()
-	_bar = _top_bar(current())
-	add_child(_bar)
+	_put_bar(_bar.get_index() if is_instance_valid(_bar) else -1)
 
 # A player's sheet changed (their hit points): the DM's open card shows it, unless a roll is being typed.
 # Someone showed or hid arrows: redraw now, the button lit or not, and again when a player's

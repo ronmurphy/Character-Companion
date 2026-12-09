@@ -30,6 +30,7 @@ CMD[history]="CC_TABLE_PORTS=400 CC_HISTORY_DIR=\$D/history CC_TABLE_CFG=\$D/t.c
 CMD[theme]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/theme_check.gd"
 CMD[riders]="CC_MY_SPELLS=\$D/my_spells.json CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/rider_check.gd"
 CMD[dm_ask]="CC_TABLE_PORTS=500 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_ask_check.gd -- \$D"
+CMD[map_bar]="CC_TABLE_PORTS=600 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/map_bar_check.gd -- \$D"
 CMD[dm_profile]="CC_TABLE_PORTS=200 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/table_dm_profile_check.gd -- \$D"
 CMD[two_device]="(CC_REPORT_DIR=\$D/reports CC_TABLE_PORTS=100 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_net_check.gd -- host \$D > \$D/host.txt 2>&1 &
 	sleep 2; CC_TABLE_PORTS=100 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/table_net_check.gd -- guest \$D; r=\$?; wait; exit \$r)"

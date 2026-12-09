@@ -2,7 +2,8 @@
 #   on (the tablet, a fight on: Ask lit, the chat in the drawer, the hat), hat (the chat shut, an
 #   answer waiting: the gold dot), history (History opened: the chat shut, the hat stays), off (put
 #   away), home (the DM screen on a phone, with "Ask the wizard"), page (its chat on a page), kb (the
-#   tablet with a pretend keyboard up: the drawer stays above it).
+#   tablet with a pretend keyboard up: the drawer stays above it), host (Host on the DM screen, then
+#   Ask: one bar, nothing behind it).
 # Needs a window (godot-offscreen.sh); its own table ports and chat folder, so it never meets a real
 # table or the app's own chats:
 #   CC_TABLE_PORTS=500 CC_AGENT_FILES=OUT/agent_files godot --path app -s res://tests/render_dm_ask.gd -- OUT MAP_JPG [SHOT...]
@@ -71,6 +72,11 @@ func _run() -> void:
 		var tu: Control = null
 		if shot == "page":
 			c._ask_page()
+		elif shot == "host":
+			net.role = ""
+			c._host()  # Host on the DM screen: the map opens and shares itself (one bar, 2026-12-08)
+			await _frames(3)
+			c.get_node("DmAsk").toggle_on()
 		elif not phone:
 			c._open_map()
 			net.role = ""
