@@ -1353,7 +1353,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["All targets", "Notes", "Send a note", "Ask", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+const LEAVE := ["All targets", "Notes", "Rewards", "Send a note", "Ask", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
 	"Ruler", "Fit", "Back to my token", "History", "DM"]
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
@@ -1431,6 +1431,8 @@ func _top_bar(rec: Dictionary) -> Control:
 		var hist := func():
 			if get_node_or_null("NotesLog") != null:
 				load("res://ui/notes_log.gd").toggle(self)  # one drawer at a time
+			if get_node_or_null("RewardsLog") != null:
+				load("res://ui/rewards_log.gd").toggle(self)
 			load("res://ui/combat_log.gd").toggle(self)
 			if get_node_or_null("CombatLog") != null and on_history.is_valid():
 				on_history.call()  # the DM's wizard's chat shuts: one drawer at a time
@@ -1448,6 +1450,17 @@ func _top_bar(rec: Dictionary) -> Control:
 			_rebuild_bar()
 		var nl := K.L("Notes" + (" · %d" % unread if unread else ""), t.fb, 13, t.bg.fill2 if open_notes else (t.accent if unread else t.text))
 		_item(items, _chip(nl, nts, open_notes), "Notes", "notes passed by familiar", nts, open_notes)
+		# Rewards after a fight (ui/rewards_log.gd): shown while one waits to be given out.
+		var waiting: int = netb.rewards_open().size()
+		var open_rw := get_node_or_null("RewardsLog") != null
+		if waiting > 0 or open_rw:
+			var rws := func():
+				load("res://ui/rewards_log.gd").toggle(self)
+				if get_node_or_null("RewardsLog") != null and on_history.is_valid():
+					on_history.call()  # the wizard's chat shuts: one drawer at a time
+				_rebuild_bar()
+			var rl := K.L("Rewards" + (" · %d" % waiting if waiting else ""), t.fb, 13, t.bg.fill2 if open_rw else t.accent)
+			_item(items, _chip(rl, rws, open_rw), "Rewards", "XP and loot from the fights", rws, open_rw)
 	elif netb != null and netb.role != "":
 		# A player's envelope (ui/note_write.gd): the sheet's is out of sight while the phone is on its side.
 		var nw := load("res://ui/note_write.gd")
@@ -2481,6 +2494,28 @@ func _net_hook(net) -> void:
 		net.turn_changed.connect(_net_fight_changed)
 		net.combat_changed.connect(_area_landed)
 		net.notes_changed.connect(_net_notes_changed)
+		net.rewards_ready.connect(_rewards_ready)
+		net.rewards_changed.connect(_rewards_changed)
+
+# A fight ended: the DM's Rewards drawer opens by itself (ui/rewards_log.gd).
+func _rewards_ready(_id: String) -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or not net.is_dm() or not is_visible_in_tree():
+		return
+	load("res://ui/rewards_log.gd").toggle(self, true)
+	if on_history.is_valid() and get_node_or_null("RewardsLog") != null:
+		on_history.call()
+	_rebuild_bar()
+
+var _rewards_seen := -1
+func _rewards_changed() -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or not net.is_dm():
+		return
+	var n: int = net.rewards_open().size()
+	if n != _rewards_seen:
+		_rewards_seen = n
+		_rebuild_bar()
 
 # A note passed: the DM's Notes count on the bar.
 var _notes_seen := -1

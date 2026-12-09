@@ -13,7 +13,8 @@ extends RefCounted
 const Monsters := preload("res://core/monsters.gd")
 
 static func new_fight() -> Dictionary:
-	return {"on": true, "id": Crypto.new().generate_random_bytes(4).hex_encode(), "round": 0, "cur": "", "list": []}
+	return {"on": true, "id": Crypto.new().generate_random_bytes(4).hex_encode(), "round": 0, "cur": "", "list": [],
+		"at": Time.get_unix_time_from_system()}  # when it began: the rewards count the hits after it
 
 static func entry(f: Dictionary, id: String) -> Dictionary:
 	for e in f.get("list", []):

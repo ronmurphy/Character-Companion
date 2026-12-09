@@ -1,6 +1,7 @@
 # Pictures of notes by familiar (needs a window: ~/.config/plasmallm/tools/godot-offscreen.sh):
 #   fam OUT.png            the six familiars, two moments each (1400x700)
 #   write OUT.png BG.jpg   the Send a note panel over it (705x1568)
+#   reward OUT.png BG.jpg  a player's Spoils of the fight card over a phone's screen (705x1568)
 #   note OUT.png BG.jpg    a note from Gwark arriving over a phone's screen, then opened (705x1568):
 #                          OUT-fly.png while the raven crosses, OUT.png opened
 extends SceneTree
@@ -60,6 +61,19 @@ func _run() -> void:
 		w._refresh()
 		await _save(a[1])
 		net.role = ""
+	elif a[0] == "reward":
+		var bg := TextureRect.new()
+		bg.texture = ImageTexture.create_from_image(Image.load_from_file(a[2]))
+		bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg.stretch_mode = TextureRect.STRETCH_SCALE
+		K.full(bg)
+		root.add_child(bg)
+		var c := {"identity": {"name": "Eri", "xp": 6933}, "classes": [{"name": "Wizard", "level": 5}], "display": {"theme": "obsidian"}, "meta": {"source": "dndbeyond"}}
+		load("res://ui/reward_card.gd").came(self, {"id": "x", "from": "Dungeon Master", "at": Time.get_unix_time_from_system(), "way": "split", "xp": 83,
+			"coins": {"gp": 4, "sp": 2, "cp": 4}, "items": [{"name": "Potion of Healing", "qty": 1}], "foes": ["Goblin 1", "Goblin 2", "Wolf", "Orc"],
+			"loot_coins": "12 gp 7 sp"}, {"ch": c})
+		await _frames(20)
+		await _save(a[1])
 	else:
 		pass  # the app's own scale (the window is stretched to a phone's size)
 		var bg := TextureRect.new()

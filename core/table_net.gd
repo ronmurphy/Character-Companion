@@ -881,6 +881,144 @@ func _fix(id: String, back: int, why: String) -> void:
 	log_put({"id": id, "k": "hit", "back": int(e.get("back", 0)) + n, "undone": int(rec.hp_lost) + int(rec.temp_lost) == 0, "why": why, "hp": hp})
 	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM gave back %d HP%s" % [n, (" (%s)" % why) if why != "" else ""], "HP %d" % hp)
 
+# ---------- rewards (core/rewards.gd) ----------
+# When a fight ends, the DM's device makes a record of it: who fought, what was beaten, who did the
+# damage (ui/rewards_log.gd, the DM's drawer, opens by itself). Give out sends each player in it their
+# XP, coins and items, through the host like notes; on their device they go onto the sheet and a
+# card shows them (ui/reward_card.gd). Kept on the DM's profile (state.rewards) until given out.
+signal rewards_changed
+signal rewards_ready(id: String)  # a fight ended: the DM's map opens the drawer
+const Rewards := preload("res://core/rewards.gd")
+
+func rewards() -> Array:
+	if not (ch.get("state") is Dictionary):
+		ch["state"] = {}
+	if not (ch.state.get("rewards") is Array):
+		ch.state["rewards"] = []
+	return ch.state.rewards
+
+func rewards_open() -> Array:
+	return rewards().filter(func(r): return r is Dictionary and not r.get("given", false))
+
+func reward(id: String) -> Dictionary:
+	for r in rewards():
+		if r is Dictionary and str(r.get("id", "")) == id:
+			return r
+	return {}
+
+# The DM changed a record (ticks, the way, loot): saved, and the drawer redrawn.
+func reward_changed() -> void:
+	_saved()
+	rewards_changed.emit()
+
+func _fight_over(was: Dictionary) -> void:
+	if role == "" or not is_dm() or ch.is_empty():
+		return
+	var r: Dictionary = Rewards.from_fight(was, combat_log, table_tokens(), Time.get_unix_time_from_system())
+	if r.who.is_empty() or (r.foes.is_empty() and r.extra.is_empty()):
+		return  # no players, or nothing fought
+	var list := rewards()
+	list.append(r)
+	while list.size() > 30:
+		list.pop_front()
+	reward_changed()
+	rewards_ready.emit(str(r.id))
+
+# Give out a record: each player in it gets their part. True when sent.
+func give_reward(id: String) -> bool:
+	var r := reward(id)
+	if r.is_empty() or r.get("given", false) or role == "" or not is_dm():
+		return false
+	var all: Dictionary = Rewards.parts(r)
+	var foes: Array = r.foes.filter(func(f): return f.get("on", false)).map(func(f): return str(f.name))
+	for dev in all:
+		var part: Dictionary = all[dev]
+		var m := {"id": str(r.id) + ":" + str(dev), "from": char_name(ch), "at": Time.get_unix_time_from_system(), "title": str(r.get("title", "")),
+			"way": str(r.way), "xp": int(part.xp), "coins": part.coins, "items": part.items, "foes": foes,
+			"loot_coins": Rewards.coins_text(_loot_coins(r))}
+		if role == "guest":
+			_queue(_out, {"t": "reward", "to": str(dev), "r": m})
+		else:
+			_reward_to(str(dev), m)
+	r["given"] = true
+	r["given_at"] = Time.get_unix_time_from_system()
+	var bits := []
+	for dev in all:
+		var who := str(r.who.filter(func(w): return str(w.dev) == str(dev))[0].name)
+		bits.append("%s %d XP" % [who, int(all[dev].xp)] if str(r.way) != "milestone" else who)
+	_fight_log("Rewards given out: " + ", ".join(bits) + ".")
+	reward_changed()
+	return true
+
+static func _loot_coins(r: Dictionary) -> Dictionary:
+	var c := {}
+	for l in r.get("loot", []):
+		if l.get("coins") is Dictionary and str(l.get("to", "party")) == "party":
+			Rewards.add_coins(c, l.coins)
+	return c
+
+func _reward_to(device: String, r: Dictionary) -> void:
+	if device == device_id():
+		_reward_in(r)
+		return
+	var m := {"t": "reward_in", "r": r}
+	for id in peers:
+		if peers[id].state == "in" and str(peers[id].device) == device:
+			_send_to(peers[id], m)
+			return
+	if not _note_wait.has(device):
+		_note_wait[device] = []
+	_note_wait[device].append(m)  # away: it waits for them, like a note
+
+# A player: their XP, coins and items onto the sheet, once; then the card.
+func _reward_in(r: Dictionary) -> void:
+	if ch.is_empty() or is_dm_profile(ch):
+		return
+	if not (ch.get("state") is Dictionary):
+		ch["state"] = {}
+	var got: Array = ch.state.get("rewards_got", []) if ch.state.get("rewards_got") is Array else []
+	var id := str(r.get("id", ""))
+	if id == "" or id in got:
+		return
+	got.append(id)
+	ch.state["rewards_got"] = got.slice(maxi(0, got.size() - 60))
+	var Play = load("res://core/play.gd")
+	var SRD = load("res://core/srd_items.gd")
+	var was_xp: int = Rewards.xp_of(ch)
+	var xp := maxi(0, int(r.get("xp", 0)))
+	if xp > 0:
+		if not (ch.get("identity") is Dictionary):
+			ch["identity"] = {}
+		ch.identity["xp"] = was_xp + xp
+	var coins: Dictionary = r.get("coins", {}) if r.get("coins") is Dictionary else {}
+	for k in Rewards.COINS:
+		if int(coins.get(k, 0)) > 0:
+			Play.receive(ch, int(coins[k]), k)
+	for it in (r.get("items", []) if r.get("items") is Array else []):
+		var name := str(it.get("name", "")).strip_edges().substr(0, 80)
+		if name == "":
+			continue
+		var q := clampi(int(it.get("qty", 1)), 1, 999)
+		var have := {}
+		for x in (ch.get("items", []) if ch.get("items") is Array else []):
+			if x is Dictionary and str(x.get("name", "")).to_lower() == name.to_lower() and not (x.get("charges") is Dictionary) and not x.get("isContainer", false):
+				have = x
+				break
+		if not have.is_empty():
+			Play.set_quantity(ch, str(have.get("id", "")), int(float(have.get("quantity", 1))) + q)  # more of what they have
+			continue
+		var d := {"name": name}
+		for e in SRD.all():
+			if str(e.name).to_lower() == name.to_lower():
+				d = e.duplicate(true)
+		d["quantity"] = q
+		Play.add_item(ch, d)
+	_saved()
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		r["was_xp"] = was_xp
+		load("res://ui/reward_card.gd").came(get_tree(), r, self)
+
 # ---------- notes carried by familiars ----------
 # The user's design (2026-12-08 and 12-09, mockups/shots/app/familiar-notes-options.png, A): a note
 # to one player, the DM or everyone; on their screen a familiar crosses, drops it, and it opens
@@ -1036,8 +1174,10 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 		"end":
 			if not dm_ok or not in_fight():
 				return
+			var was := fight
 			fight = {}
 			_fight_log("The fight is over.")
+			_fight_over(was)
 		"next":
 			if not in_fight() or not (dm_ok or (str(fight.get("cur", "")) != "" and from == str(Fight.entry(fight, str(fight.cur)).get("dev", "-")))):
 				return
@@ -1770,6 +1910,10 @@ func _host_message(id: int, m: Dictionary) -> void:
 			# A player's (or the DM's) note by familiar: on to whoever it's for (send_note).
 			if p.state == "in" and m.get("n") is Dictionary:
 				_note_host(str(p.device), m.n)
+		"reward":
+			# The DM gives out a player's XP and loot (give_reward); it waits for a player who's away.
+			if p.state == "in" and str(p.device) == dm_device() and m.get("r") is Dictionary:
+				_reward_to(str(m.get("to", "")), m.r)
 		"relay":
 			if p.state != "in" or not (m.get("m") is Dictionary):
 				return
@@ -2222,6 +2366,9 @@ func _guest_message(m: Dictionary) -> void:
 		"note_in":
 			if m.get("n") is Dictionary:
 				_note_in(m.n, m.get("copy", false) == true)
+		"reward_in":
+			if m.get("r") is Dictionary:
+				_reward_in(m.r)
 		"log":
 			if m.get("e") is Dictionary and str(m.e.get("id", "")) != "":
 				_log_merge(m.e)
@@ -2229,9 +2376,12 @@ func _guest_message(m: Dictionary) -> void:
 			combat_log = m.get("list", []) if m.get("list") is Array else []
 			combat_changed.emit()
 		"fight":
+			var was := fight
 			fight = m.get("f", {}) if m.get("f") is Dictionary else {}
 			_conds_sent = ""
 			fight_changed.emit()
+			if was.get("on", false) == true and not in_fight() and str(was.get("id", "")) != str(fight.get("id", "-")):
+				_fight_over(was)  # a DM who isn't the host: its rewards
 		"pics":
 			pics = m.get("pics", {}) if m.get("pics") is Dictionary else {}
 			map_changed.emit()

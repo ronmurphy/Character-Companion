@@ -186,6 +186,9 @@ func _header() -> Control:
 			txt += " (%s)" % short_subclass(str(c.subclass))
 		cls.append(txt)
 	var sub_text := "%s · %s · %s" % [_species(id), " / ".join(cls), U.dg(ch, "meta").get("rules", "")]
+	var xp: int = load("res://core/rewards.gd").xp_of(ch)
+	if xp > 0:
+		sub_text += " · %s XP" % load("res://ui/reward_card.gd")._n(xp)  # the DM's rewards add to it
 	var sub := K.VB(0, [K.L(str(id.get("name", "?")), t.fh, 25, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
 		K.L(sub_text, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
 	sub.alignment = BoxContainer.ALIGNMENT_CENTER

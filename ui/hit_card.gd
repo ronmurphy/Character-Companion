@@ -286,7 +286,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) ->
 	var typ := str(r.get("type", ""))
 	var s := {"who": str(r.get("who", "A player")), "to": str(tk.get("name", r.get("to", "it"))), "art": str(tk.get("art", "")),
 		"what": str(r.get("attack", "")), "type": typ, "id": id, "why": "%s (%s)" % [str(r.get("attack", "")), str(r.get("who", ""))],
-		"missing": tk.is_empty(), "applied": 0, "kind": "plain", "how": "", "log_id": TableNet.new_id()}
+		"missing": tk.is_empty(), "applied": 0, "kind": "plain", "how": "", "log_id": TableNet.new_id(), "dev": str(r.get("dev", ""))}
 	var full: Array = M.after_defences(st, n, typ)
 	s["note"] = full[1]
 	var lands := true
@@ -460,7 +460,8 @@ static func _dm_log(net, s: Dictionary) -> void:
 	else:
 		e.merge({"k": "hit", "from": s.why, "to": s.to, "art": s.art, "type": s.type, "monster": true, "undone": false,
 			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on, "saved": s.kind == "save" and not o.on,
-			"how": s.how, "note": s.note if int(s.applied) > 0 else ""})
+			"how": s.how, "note": s.note if int(s.applied) > 0 else "",
+			"by_dev": str(s.get("dev", "")), "to_id": str(s.get("id", ""))})  # for the rewards' "most damage"
 		if not s.missing:
 			e.merge({"hp": int(s.hp), "hp_max": int(s.hp_max), "down": int(s.hp) <= 0})
 		if not s.has("logged"):

@@ -18,6 +18,8 @@ static func toggle(mv) -> void:
 	var net = TableNet.running(mv.get_tree())
 	if net == null:
 		return
+	if mv.get_node_or_null("RewardsLog") != null:
+		load("res://ui/rewards_log.gd").toggle(mv)  # one drawer at a time
 	var log_ = mv.get_node_or_null("CombatLog")
 	if log_ != null:
 		load("res://ui/combat_log.gd").toggle(mv)  # one drawer at a time
