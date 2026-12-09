@@ -1,12 +1,12 @@
 # Token art for the SRD creatures
 
-Pictures still to make for the map's tokens: **215** of the app's 334 free-rules (SRD 5.1) creatures have no
-picture of their own yet. They're listed below in **11 sheets of 20**, the most useful first (low challenge
-ratings first: what a table at levels 1 to 10 meets most).
+**Sheets 01 to 08 are done** (the user's, cut into `art/monsters/` on 2026-12-09): 160 creatures. Still to make:
+**55** of the app's 334 free-rules (SRD 5.1) creatures, in **Sheets 09 to 11** below.
 
-The last 46 (from Brass Dragon Wyrmling in Sheet 09 on) can wait: each borrows a near picture in the
-app until its own is made. A werewolf's wolf form shows the wolf, a swarm of rats shows a rat, and a dragon
-shows another age of the same colour (the young dragons on Sheet 06 give every colour one).
+The first 9 (Planetar to Tarrasque, at the start of Sheet 09) show a plain token until they're made. The other 46
+can wait: each borrows a near picture in the app until its own is made. A werewolf's wolf
+form shows the wolf, a swarm of rats shows a rat, and a dragon shows another age of the same colour (the
+young dragons on Sheet 06 give every colour one).
 
 Made by Claude from `data/srd_monsters.json` and `art/monsters/`, 2026-12-09.
 
@@ -57,7 +57,7 @@ I'll send one sheet's list at a time.
 
 ## The sheets
 
-### Sheet 01
+### Sheet 01 (done)
 
 ```
 Sheet 01: 20 creatures from the free fantasy rules (SRD 5.1).
@@ -69,7 +69,7 @@ Row 4: Grimlock: a blind grey humanoid with no eyes · Blink Dog: a lean yellow-
 
 Cut: `commoner awakened-shrub homunculus lemure shrieker giant-fire-beetle quipper sea-horse weasel merfolk noble tribal-warrior stirge acolyte drow grimlock blink-dog dretch flying-sword pseudodragon`
 
-### Sheet 02
+### Sheet 02 (done)
 
 ```
 Sheet 02: 20 creatures from the free fantasy rules (SRD 5.1).
@@ -81,7 +81,7 @@ Row 4: Shadow: a living shadow with pale glowing eyes · Warhorse Skeleton: the 
 
 Cut: `sprite steam-mephit violet-fungus deep-gnome-svirfneblin scout thug cockatrice darkmantle dust-mephit gray-ooze ice-mephit magma-mephit magmin rust-monster satyr shadow warhorse-skeleton worg swarm-of-beetles swarm-of-insects`
 
-### Sheet 03
+### Sheet 03 (done)
 
 ```
 Sheet 03: 20 creatures from the free fantasy rules (SRD 5.1).
@@ -93,7 +93,7 @@ Row 4: Ankheg: a giant burrowing insect with big mandibles · Awakened Tree: a t
 
 Cut: `duergar spy animated-armor death-dog dryad hippogriff specter swarm-of-quippers bandit-captain berserker cult-fanatic druid priest wererat-human wererat-hybrid ankheg awakened-tree azer centaur ettercap`
 
-### Sheet 04
+### Sheet 04 (done)
 
 ```
 Sheet 04: 20 creatures from the free fantasy rules (SRD 5.1).
@@ -105,7 +105,7 @@ Row 4: Werewolf, Hybrid Form: a wolf-man · Bearded Devil: a devil with a beard 
 
 Cut: `gelatinous-cube ghast gibbering-mouther grick griffon merrow mimic ochre-jelly pegasus rug-of-smothering sea-hag will-o-wisp knight veteran werewolf-human werewolf-hybrid bearded-devil doppelganger manticore nightmare`
 
-### Sheet 05
+### Sheet 05 (done)
 
 ```
 Sheet 05: 20 creatures from the free fantasy rules (SRD 5.1).
@@ -117,7 +117,7 @@ Row 4: Barbed Devil: a devil covered in sharp barbs · Bulette: a huge armoured 
 
 Cut: `phase-spider winter-wolf wereboar-human wereboar-hybrid weretiger-human weretiger-hybrid black-pudding chuul couatl lamia succubus-incubus gladiator half-red-dragon-veteran werebear-human werebear-hybrid barbed-devil bulette flesh-golem gorgon night-hag`
 
-### Sheet 06
+### Sheet 06 (done)
 
 ```
 Sheet 06: 20 creatures from the free fantasy rules (SRD 5.1).
@@ -129,7 +129,7 @@ Row 4: Chimera: a lion with a goat's head and a dragon's head, and wings · Drid
 
 Cut: `otyugh roper salamander shambling-mound unicorn xorn young-brass-dragon young-white-dragon young-black-dragon young-copper-dragon young-bronze-dragon young-blue-dragon young-silver-dragon young-gold-dragon mage chimera drider invisible-stalker vrock oni`
 
-### Sheet 07
+### Sheet 07 (done)
 
 ```
 Sheet 07: 20 creatures from the free fantasy rules (SRD 5.1).
@@ -141,7 +141,7 @@ Row 4: Glabrezu: a dog-headed demon with four arms, two with pincers · Treant: 
 
 Cut: `shield-guardian stone-giant giant-ape assassin chain-devil cloaker frost-giant hezrou hydra spirit-naga tyrannosaurus-rex bone-devil clay-golem cloud-giant fire-giant glabrezu treant aboleth deva guardian-naga`
 
-### Sheet 08
+### Sheet 08 (done)
 
 ```
 Sheet 08: 20 creatures from the free fantasy rules (SRD 5.1).

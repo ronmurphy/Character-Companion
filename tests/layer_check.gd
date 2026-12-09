@@ -76,8 +76,8 @@ func _initialize() -> void:
 	var pic := func(k): return MapView.monster_pic(k).resource_path.get_file() if MapView.monster_pic(k) != null else ""
 	ok("pictures: its own, else a near one stands in (a dragon's other age, a werewolf's wolf), else none",
 		pic.call("goblin") == "goblin.png" and pic.call("adult-red-dragon") == "young-red-dragon.png" and pic.call("werewolf-wolf") == "wolf.png"
-		and pic.call("swarm-of-rats") == "rat.png" and pic.call("adult-blue-dragon") == "" and pic.call("plain") == "",
-		[pic.call("adult-red-dragon"), pic.call("werewolf-wolf"), pic.call("adult-blue-dragon")])
+		and pic.call("swarm-of-rats") == "rat.png" and pic.call("adult-blue-dragon") == "young-blue-dragon.png" and pic.call("tarrasque") == "" and pic.call("plain") == "",
+		[pic.call("adult-red-dragon"), pic.call("werewolf-wolf"), pic.call("adult-blue-dragon"), pic.call("tarrasque")])
 	ok("a plain token's search: \"Owl 2\" → owl", MapView.search_word("Owl 2") == "owl" and MapView.search_word("Bandit Captain") == "bandit captain")
 	var owl := {"id": "ow", "name": "Owl 2", "color": "#9b5fd0", "c": 3, "r": 3, "hp": 1, "hp_max": 1}
 	rec.tokens.append(owl)
