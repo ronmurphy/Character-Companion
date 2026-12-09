@@ -226,11 +226,22 @@ func _hat_at() -> Vector2:
 		var top: float = tu.covered_top(area)
 		if top < INF and at.y + s > top - global_position.y:
 			at.y = top - global_position.y - s - 10 * K.S
+	# The DM's column down the right (ui/dm_dock.gd): the hat waits beside it, off the card.
+	var col := _column()
+	if col.size.x > 0 and at.x + s > col.position.x - global_position.x and at.x < col.end.x - global_position.x:
+		at.x = col.position.x - global_position.x - s - 12 * K.S
 	# History open (its drawer runs down the right edge): the hat waits beside it.
 	var log_card := _log_card()
 	if log_card != null and at.x + s > log_card.global_position.x - global_position.x:
 		at.x = log_card.global_position.x - global_position.x - s - 12 * K.S
 	return at
+
+# The DM's column, global (empty when there's none).
+func _column() -> Rect2:
+	if not is_instance_valid(mv) or not mv.has_method("column_rect"):
+		return Rect2()
+	var c: Rect2 = mv.column_rect()
+	return Rect2(mv.global_position + c.position, c.size) if c.size.x > 0 else Rect2()
 
 func _log_card() -> Control:
 	var lg: Node = mv.get_node_or_null("CombatLog") if is_instance_valid(mv) else null
@@ -359,6 +370,7 @@ func _page() -> void:
 # ---------- the keyboard ----------
 
 var _log_was := false
+var _col_was := Rect2()
 
 func _process(_d: float) -> void:
 	var kb := _kb_h()
@@ -374,8 +386,10 @@ func _process(_d: float) -> void:
 		if f != Tools.dm_map_file:
 			Tools.dm_map_file = f  # the table tool reads this map off a table
 	var log_now := _log_card() != null
-	if log_now != _log_was:
+	var col_now := _column()
+	if log_now != _log_was or col_now != _col_was:
 		_log_was = log_now
+		_col_was = col_now
 		_place()
 
 # The on-screen keyboard's height in this view's pixels (0 when it's down).

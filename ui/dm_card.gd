@@ -86,13 +86,45 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	col.add_child(more)
 	return col
 
-# The card's head: the name (any token's: it renames it), the look button and ×.
+# The card's head: the name (any token's: its pencil renames it), the look button and ×.
 static func head(mv, field: LineEdit, look: Control, close: Control) -> Control:
+	var t: Dictionary = mv.t
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	field.custom_minimum_size.x = 0
-	field.add_theme_font_override("font", mv.t.fh)
+	field.add_theme_font_override("font", t.fh)
 	field.add_theme_font_size_override("font_size", int(18 * K.S))
-	var h := K.HB(6, [field])
+	# The name as a heading; the pencil turns it into a box to type in (a stray tap on the name
+	# brought a tablet's keyboard up: the review, 2026-12-09). Done typing, it's a heading again.
+	var name_l := K.L(field.text, t.fh, 18, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_l.custom_minimum_size.x = 0
+	var hold := [null]  # the pencil, for `editing` (made before it: the chip takes its one tap handler)
+	var editing := func(on: bool):
+		if not is_instance_valid(field):
+			return
+		if not on:
+			var x := field.text.strip_edges()
+			name_l.text = x if x != "" else name_l.text
+			field.text = name_l.text
+		field.visible = on
+		name_l.visible = not on
+		if is_instance_valid(hold[0]):
+			hold[0].visible = not on
+		if on:
+			field.grab_focus()
+			field.select_all()
+	var pencil: Control = mv._chip(K.drawn(Vector2(14, 14), func(c: Control):
+		var a := Vector2(c.size.x * 0.15, c.size.y * 0.85)
+		var b := Vector2(c.size.x * 0.85, c.size.y * 0.15)
+		var d := (b - a).normalized()
+		var p := Vector2(-d.y, d.x) * 2.4 * K.S
+		c.draw_line(a + d * 4.5 * K.S, b, t.text2, 4.0 * K.S)
+		c.draw_colored_polygon(PackedVector2Array([a, a + d * 4.5 * K.S + p, a + d * 4.5 * K.S - p]), t.text2)), editing.bind(true))
+	pencil.tooltip_text = "Rename"
+	hold[0] = pencil
+	field.focus_exited.connect(editing.bind(false))
+	field.visible = false
+	var h := K.HB(6, [name_l, field, K.center_v(pencil)])
 	if look != null:
 		h.add_child(K.center_v(look))
 	if close != null:

@@ -5,6 +5,7 @@
 # turn it is, a player's too; Token ▾ drops the look beside the card ("Colour" beside its colours);
 # the card pops out and floats, and docks right with the turn order; a window too short, or a phone,
 # has no column (the card floats; a phone's turn order folds to its bar while a card is open).
+# At Fight!, aims at a player who isn't at the table are dropped.
 # Its own ports and prefs: CC_TABLE_PORTS=700 CC_TABLE_CFG=DIR/t.cfg CC_AGENT_FILES=DIR/agent_files godot --headless --path app -s res://tests/dm_column_check.gd -- DIR
 extends SceneTree
 
@@ -27,6 +28,15 @@ func _frames(n := 4) -> void:
 
 func _labels(n: Node) -> Array:
 	return n.find_children("*", "Label", true, false).filter(func(l): return l.is_visible_in_tree()).map(func(l): return l.text)
+
+# A tap as a finger gives it: down and up on the control.
+func _tap(c: Control) -> void:
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.global_position = c.get_global_rect().get_center()
+		c.gui_input.emit(ev)
 
 func _resize(home: Control, w: float, h: float) -> void:
 	home.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -52,14 +62,16 @@ func _run() -> void:
 	DmDock.PREFS = dir.path_join("app.cfg")  # never the app's own
 	DmHome.PATH = dir.path_join("dm.json")
 	load("res://core/monsters.gd").dir = dir.path_join("mon")
+	DirAccess.make_dir_recursive_absolute(dir.path_join("mon"))
 	var img := Image.create(240, 160, false, Image.FORMAT_RGB8)
 	img.fill(Color(0.4, 0.35, 0.3))
 	img.save_jpg(dir.path_join("m.jpg"))
 	var f := FileAccess.open(DmHome.PATH, FileAccess.WRITE)
 	f.store_string(JSON.stringify({"id": "dm", "kind": "dm", "identity": {"name": "Dungeon Master"},
 		"maps": [{"map": dir.path_join("m.jpg"), "at": "2026-12-11 20:00:00", "grid": {"across": 8, "down": 6}, "tokens": [
-			{"name": "Goblin", "art": "goblin", "c": 3, "r": 2, "id": "g1", "hp": 7},
-			{"name": "Bandit", "art": "bandit", "c": 5, "r": 3, "id": "b1", "hp": 11},
+			{"name": "Goblin", "art": "goblin", "c": 3, "r": 2, "id": "g1", "hp": 7, "target": "e1"},
+			{"name": "Bandit", "art": "bandit", "c": 5, "r": 3, "id": "b1", "hp": 11, "target": "g1"},
+			{"name": "Eri", "c": 6, "r": 4, "id": "e1", "owner": "dev-eri", "color": "#c05050"},
 			{"name": "Cuprum", "c": 1, "r": 1, "id": "p1", "owner": "dev-cu", "color": "#56bea8"}]}]}))
 	f.close()
 	var home: Control = DmHome.new().setup(load("res://core/storage.gd").new(dir.path_join("chars")))
@@ -80,6 +92,11 @@ func _run() -> void:
 	# The fight: everyone has initiative (the player's typed by the DM), Begin.
 	mv._start_fight()
 	await _frames()
+	# Aims left from last session on a player who isn't here tonight are dropped; the rest kept.
+	var aims := {}
+	for x in mv._tokens():
+		aims[str(x.get("id", ""))] = str(x.get("target", ""))
+	ok("Fight!: the Goblin no longer aims at Eri (not at the table); the Bandit's aim is kept", aims.get("g1") == "" and aims.get("b1") == "g1", aims)
 	# The player isn't really at this table (no device): their place in the fight, as joining gives it.
 	net.fight.list.push_front({"id": "p1", "name": "Cuprum", "dev": "dev-cu", "init": 30, "d": 20, "conds": []})
 	net.fight_op({"op": "next"})  # Begin: the highest (the player, 30) goes first
@@ -96,10 +113,33 @@ func _run() -> void:
 	ok("three in the fight: the turn order takes only what it needs (well under half)", tr.size.y < col.size.y * 0.4 and tr.size.y > 100 and tr.size.y <= tu._tracker.get_combined_minimum_size().y + 2, [tr.size.y, tu._tracker.get_combined_minimum_size().y, col.size.y])
 	ok("the card fills the column under it", cr.position.y >= tr.end.y and cr.position.y - tr.end.y < 12 and absf(cr.end.y - col.end.y) < 2 and absf(cr.position.x - col.position.x) < 2, [cr, tr, col])
 	ok("the map's own part is beside the column (Fit fits there)", mv._view_area().position.x >= col.end.x, [mv._view_area(), col])
+	await create_timer(0.4).timeout  # the glide
+	var ts: Vector2 = Vector2(mv._tex.get_size()) * mv._scale
+	ok("the fight's column came: the whole map glided out from under it, still whole", mv._off.x >= col.end.x - 1 and mv._off.x + ts.x <= mv.size.x + 1, [mv._off, ts, col])
 
 	# A monster's turn: its card follows.
 	await _turn_to(net, "g1")
 	ok("Next turn to the Goblin opens its card", mv._sel >= 0 and str(mv._tokens()[mv._sel].get("id", "")) == "g1" and "Monster card" in _labels(mv._card_node), _labels(mv._card_node) if is_instance_valid(mv._card_node) else "no card")
+
+	# The name is a heading, not a box to type in (a stray tap brought the keyboard up); its pencil
+	# makes it one, and what's typed renames the token.
+	var name_box: LineEdit = null
+	var pencil: Control = null
+	for c in mv._card_node.find_children("*", "", true, false):
+		if c is LineEdit and c.text == "Goblin":
+			name_box = c
+		if c is Control and c.tooltip_text == "Rename":
+			pencil = c
+	ok("the Goblin's name is a heading, its box hidden, a pencil beside it", name_box != null and not name_box.visible and pencil != null and "Goblin" in _labels(mv._card_node), [name_box, pencil])
+	if pencil != null:
+		_tap(pencil)
+		await _frames()
+	ok("the pencil opens the box to type in", name_box != null and name_box.visible and name_box.has_focus() and not pencil.visible, [name_box.visible if name_box else null])
+	if name_box != null:
+		name_box.text = "Goblin boss"
+		name_box.text_submitted.emit("Goblin boss")
+		await _frames()
+	ok("typed and sent: renamed, a heading again", str(mv._tokens()[mv._sel].get("name", "")) == "Goblin boss" and name_box != null and not name_box.visible and "Goblin boss" in _labels(mv._card_node) and pencil.visible, [mv._tokens()[mv._sel].get("name"), _labels(mv._card_node)])
 
 	# Token ▾: the look beside the card, "Colour" beside its colours.
 	var look: Control = null
@@ -143,8 +183,11 @@ func _run() -> void:
 	ok("popped out: the turn order may have the whole column", float(tu._dock.get("max_h", 0)) > col.size.y * 0.9, tu._dock)
 
 	# Dock right: the card goes back in, and the column (the turn order too) is down the right.
+	mv._zoom(2.0, mv.size / 2)  # zoomed in: the zoom is kept when the column moves
+	var zoomed: float = mv._scale
 	mv._dock_mode("right", "card")
 	await _frames(8)
+	await create_timer(0.4).timeout
 	col = mv.column_rect()
 	tr = tu._tracker.get_global_rect() if is_instance_valid(tu._tracker) else Rect2()
 	cr = mv._card_node.get_global_rect()
@@ -152,7 +195,17 @@ func _run() -> void:
 	ok("dock right: the turn order went too", tr.position.x > 1000, tr)
 	ok("dock right: the card is under it", absf(cr.position.x - col.position.x) < 2 and cr.position.y >= tr.end.y, [cr, tr])
 	ok("dock right: the map's part is left of it", mv._view_area().end.x <= col.position.x, [mv._view_area(), col])
+	ok("dock right, zoomed in: the zoom is kept, the map fills the part beside the column", is_equal_approx(mv._scale, zoomed) and mv._off.x <= mv._view_area().position.x + 1 and mv._off.x + mv._tex.get_width() * mv._scale >= col.position.x - 1, [mv._scale, zoomed, mv._off, col])
 	ok("the choice is kept on the device", DmDock.side() == "right" and not DmDock.floats("card"), [DmDock.side(), DmDock.floats("card")])
+	# The wizard's hat (bottom right by default) waits beside a column down the right, off the card.
+	var ask: Control = home.get_node_or_null("DmAsk")
+	if ask != null:
+		ask._show_hat()
+		await _frames(4)
+	var hat: Rect2 = ask._hat.get_global_rect() if ask != null and is_instance_valid(ask._hat) else Rect2()
+	ok("dock right: the wizard's hat is beside the column, not on the card", hat.size.x > 0 and hat.end.x <= col.position.x and hat.end.y > col.end.y - 200, [hat, col])
+	if ask != null and is_instance_valid(ask._hat):
+		ask._hat.queue_free()
 	DmDock.set_mode("card", "left")
 
 	# A window too short for the column: no column; the card floats (no dock buttons).

@@ -12,16 +12,24 @@ const W := 330.0  # the column's width, in units
 const MIN_H := 700.0  # the window's height (units) the column needs
 const STRIP_H := 30.0
 
+# Read on every draw of the map (the bench beside the column), so kept in memory once read: only
+# this file writes these keys. Writing loads the file again, so others' keys in it are kept.
+static var _memo := {}
+
 static func pref(key: String, def: String) -> String:
-	var cf := ConfigFile.new()
-	cf.load(PREFS)
-	return str(cf.get_value("app", key, def))
+	var k := PREFS + "|" + key
+	if not _memo.has(k):
+		var cf := ConfigFile.new()
+		cf.load(PREFS)
+		_memo[k] = cf.get_value("app", key) if cf.has_section_key("app", key) else null
+	return def if _memo[k] == null else str(_memo[k])
 
 static func set_pref(key: String, v: String) -> void:
 	var cf := ConfigFile.new()
 	cf.load(PREFS)
 	cf.set_value("app", key, v)
 	cf.save(PREFS)
+	_memo[PREFS + "|" + key] = v
 
 static func side() -> String:
 	return "right" if pref("dm_side", "left") == "right" else "left"

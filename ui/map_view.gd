@@ -195,6 +195,7 @@ func _signature() -> String:
 
 func _fit(force := true) -> void:
 	_fit_for = size
+	_stop_glide()
 	if _tex == null or size.x < 1:
 		return
 	var k := MP.map_file(current())
@@ -231,10 +232,12 @@ var _auto_view := false  # the view is the app's (centred on you), not yet moved
 
 # The part of the map view that shows the map: under the bar, beside a floating sheet.
 func _view_area() -> Rect2:
+	# The DM's column (ui/dm_dock.gd): the map's part is beside it (Fit fits there; the bar centres there).
+	return _area_beside(column_rect() if is_inside_tree() else Rect2())
+
+func _area_beside(col: Rect2) -> Rect2:
 	var top := 50 * K.S  # under the bar
 	var r := fit_area if fit_area.size.x > 0 else Rect2(Vector2.ZERO, size)
-	# The DM's column (ui/dm_dock.gd): the map's part is beside it (Fit fits there; the bar centres there).
-	var col := column_rect() if is_inside_tree() else Rect2()
 	if col.size.x > 0:
 		if col.position.x < size.x / 2.0:
 			r = Rect2(col.end.x + 4 * K.S, r.position.y, r.end.x - col.end.x - 4 * K.S, r.size.y)
@@ -266,6 +269,56 @@ func center_me() -> void:
 	_keep()
 	_canvas.queue_redraw()
 
+# The DM's column in a fight: when it comes, goes or changes sides, the map glides sideways out
+# from under it (the user saw the Bandit half under it, 2026-12-09). A whole map stays whole (as big
+# as fits beside the column); a zoomed-in one keeps its zoom and what was in the middle. Not for a
+# card opened outside a fight: the map would slide at every tap on a token.
+var _col_was := Rect2()  # the fight's column, across only, when last looked at
+var _col_for := Vector2.ZERO  # ...at this size (a resize has its own fit)
+var _glide: Tween
+
+func _follow_column() -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	var col := column_rect() if net != null and net.in_fight() else Rect2()
+	col = Rect2(col.position.x, 0, col.size.x, 0)
+	if size != _col_for:
+		_col_for = size
+		_col_was = col
+		return
+	if col == _col_was:
+		return
+	var was := _area_beside(_col_was)
+	var now := _area_beside(col)
+	_col_was = col
+	if _tex == null or was.size.x < 1 or now.size.x < 1:
+		return
+	var ts := Vector2(_tex.get_size())
+	var sc := _scale
+	var off := _off
+	if absf(_scale - minf(was.size.x / ts.x, was.size.y / ts.y)) < _scale * 0.002:
+		sc = minf(now.size.x / ts.x, now.size.y / ts.y)
+		off = Vector2(now.position.x + (now.size.x - ts.x * sc) / 2, _off.y if is_equal_approx(sc, _scale) else now.position.y)
+	else:
+		var mw := ts.x * _scale
+		off.x += now.get_center().x - was.get_center().x
+		off.x = clampf(off.x, now.position.x, now.end.x - mw) if mw <= now.size.x else clampf(off.x, now.end.x - mw, now.position.x)
+	_glide_to(sc, off)
+
+func _stop_glide() -> void:
+	if _glide != null and _glide.is_valid():
+		_glide.kill()
+
+func _glide_to(sc: float, off: Vector2) -> void:
+	_stop_glide()
+	var s0 := _scale
+	var o0 := _off
+	_glide = create_tween()
+	_glide.tween_method(func(k: float):
+		_scale = lerpf(s0, sc, k)
+		_off = o0.lerp(off, k)
+		_keep()
+		_canvas.queue_redraw(), 0.0, 1.0, 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
 func set_fit_area(r: Rect2) -> void:
 	if r != fit_area:
 		fit_area = r
@@ -282,6 +335,7 @@ func _zoom(f: float, at: Vector2) -> void:
 	if _tex == null:
 		return
 	_auto_view = false
+	_stop_glide()
 	var ns := clampf(_scale * f, _min_scale(), _min_scale() * 20.0)
 	_off = at - (at - _off) * (ns / _scale)
 	_scale = ns
@@ -388,6 +442,7 @@ func _draw_map() -> void:
 static var PERF := [0, 0, 0, 0]  # debug: draw µs, draws, input µs, inputs
 
 func _draw_map_inner() -> void:
+	_follow_column()
 	_dim_layer_chips()
 	var c := _canvas
 	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(t.bg.fill, 1.0))
@@ -1019,6 +1074,7 @@ func _on_input_inner(ev: InputEvent) -> void:
 			if _pinch > 0 and sp > 0:
 				_zoom(sp / _pinch, _mid())
 			_pinch = sp
+			_stop_glide()
 			_off += _mid() - before
 			_keep()
 			_canvas.queue_redraw()
@@ -1042,6 +1098,7 @@ func _on_input_inner(ev: InputEvent) -> void:
 	elif ev is InputEventMagnifyGesture:
 		_zoom(ev.factor, ev.position)
 	elif ev is InputEventPanGesture:
+		_stop_glide()
 		_off -= ev.delta * 8 * K.S
 		_keep()
 		_canvas.queue_redraw()
@@ -1099,6 +1156,7 @@ func _move(p: Vector2, rel: Vector2) -> void:
 	if _drag_token >= 0:
 		_drag_to = _square_at(p) - _grab
 	else:
+		_stop_glide()
 		_off += rel
 		_auto_view = false
 	_canvas.queue_redraw()
@@ -2247,6 +2305,7 @@ func turn_used(h: float) -> void:
 	if absf(h - _turn_used) > 0.5:
 		_turn_used = h
 		_lay_card()
+	_canvas.queue_redraw()  # the column may have come or gone (_follow_column)
 
 func _card_rect() -> Rect2:
 	var col := column_rect()

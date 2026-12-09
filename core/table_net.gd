@@ -510,6 +510,20 @@ static func drop_aims(toks: Array, tk: Dictionary) -> void:
 	tk["aims_was"] = {"own": str(tk.get("target", "")), "at": at}
 	tk["target"] = ""
 
+# At Fight!: a token still aiming at someone who isn't in the fight (a player who didn't come
+# tonight, aimed at last session) aims at nobody (the review, 2026-12-09: the Goblin's "Target: Eri").
+# True when one was cleared.
+func _clear_absent_aims() -> bool:
+	var here := {}
+	for e in fight.get("list", []):
+		here[str(e.get("id", ""))] = true
+	var changed := false
+	for tk in host_rec().get("tokens", []):
+		if tk is Dictionary and str(tk.get("target", "")) != "" and not here.has(str(tk.target)):
+			tk["target"] = ""
+			changed = true
+	return changed
+
 # Back up from 0 HP: the arrows it had (its own, and those at it) come back, unless one was aimed
 # elsewhere since or its token has gone.
 static func restore_aims(toks: Array, tk: Dictionary) -> void:
@@ -915,6 +929,10 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 				return
 			var toks: Array = _tokens_for_guests(host_rec()) if role == "host" else tokens
 			fight = Fight.start(toks, device_id())
+			if role == "host" and _clear_absent_aims():
+				_saved()
+				_send_tokens()
+				map_changed.emit()
 			_fight_log("The fight begins: roll for initiative!")
 		"end":
 			if not dm_ok or not in_fight():
