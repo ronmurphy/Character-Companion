@@ -416,7 +416,7 @@ func _heal_fix_in(id: String) -> void:
 	get_tree().call_group("cc_sheets", "outside_hit", 0)
 	turn_changed.emit()
 	log_put({"id": id, "undone": true, "hp": int(c.hitPoints.current), "hp_max": int(c.hitPoints.max)})
-	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back %s: now %d / %d HP" % [str(e.get("what", "a heal")), int(c.hitPoints.current), int(c.hitPoints.max)], "−%d HP" % got)
+	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back %s: now %d / %d HP" % [str(e.get("what", "a heal")), int(c.hitPoints.current), int(c.hitPoints.max)], "−%d HP" % got, true)
 
 # ---------- the table's own rules (the DM's switches) ----------
 # The user, 2026-12-08: "we treat a potion as a bonus action, but only 1 bonus action potion per
@@ -1170,7 +1170,7 @@ func _reward_back_in(mid: String) -> void:
 		var text := "The DM took back the spoils: " + (", ".join(said) if said.size() else "nothing was left to take") + "."
 		if short.size():
 			text += " Already gone: %s." % ", ".join(short)
-		load("res://ui/hit_card.gd").note(get_tree(), ch, text, ("XP %d" % Rewards.xp_of(ch)) if xp > 0 else "")
+		load("res://ui/hit_card.gd").note(get_tree(), ch, text, ("XP %d" % Rewards.xp_of(ch)) if xp > 0 else "", true)
 
 static func _loot_coins(r: Dictionary) -> Dictionary:
 	var c := {}

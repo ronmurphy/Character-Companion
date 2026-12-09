@@ -214,17 +214,19 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 	return gold
 
 # A short note on this device ("The DM gave back 5 HP (Shield)").
-static func note(tree: SceneTree, ch: Dictionary, text: String, big := "") -> void:
+# took: something taken back off the sheet (a heal, the spoils): gold, not good news's green.
+static func note(tree: SceneTree, ch: Dictionary, text: String, big := "", took := false) -> void:
 	var t := _theme(ch)
+	var col: Color = t.accent if took else t.success
 	var holder := K.VB(0)
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_layer(tree).add_child(holder)
 	var v := K.HB(12, [K.expand(K.center_v(K.L(text, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))])
 	if big != "":
-		v.add_child(K.center_v(K.L(big, t.fh, 20, t.success)))
+		v.add_child(K.center_v(K.L(big, t.fh, 20, col)))
 	var inner := K.VB(6, [v])
-	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": t.success, "bw": 2.0, "shadow": true}, inner, [14, 10, 14, 10])
-	inner.add_child(_timer(holder, t, t.success, SHOW_S))
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": col, "bw": 2.0, "shadow": true}, inner, [14, 10, 14, 10])
+	inner.add_child(_timer(holder, t, col, SHOW_S))
 	K.on_tap(card, holder.queue_free)
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	holder.add_child(card)

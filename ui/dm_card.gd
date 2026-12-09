@@ -679,7 +679,12 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	var at := far
 	if not ranged:
 		at = mini(far, reach)  # a melee attack walks into reach first (_close_in)
-	var ex := {"adv_more": [], "foe_near": false}
+	var ex := {"adv_more": [], "dis_more": [], "foe_near": false}
+	var rng := RegEx.create_from_string("range (\\d+)/(\\d+) ft").search(desc)
+	if ranged and rng != null and far * MP.feet(mv.current()) > int(rng.get_string(1)):
+		# Past its normal range: disadvantage (and past the long range it can't reach at all).
+		var long_ := far * MP.feet(mv.current()) > int(rng.get_string(2))
+		ex.dis_more.append("%s is more than %s ft. away%s" % [who, rng.get_string(2) if long_ else rng.get_string(1), ": out of its range" if long_ else " (long range)"])
 	var bench: Dictionary = mv._bench()
 	var pack: bool = (st.get("traits", []) as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == "Pack Tactics")
 	for i in toks.size():

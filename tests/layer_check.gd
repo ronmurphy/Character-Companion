@@ -131,6 +131,12 @@ func _initialize() -> void:
 	eri_t.c = 11
 	ok("a player next to the archer: the bow at disadvantage", int(DmCard.adv_rules(mv, gob, gstat, bow).mode) == -1 and int(DmCard.adv_rules(mv, gob, gstat, scim).mode) == 0,
 		[DmCard.adv_rules(mv, gob, gstat, bow), DmCard.adv_rules(mv, gob, gstat, scim)])
+	eri_t.c = 27  # 17 squares, 85 ft.: past the shortbow's 80 ft.
+	var r_far: Dictionary = DmCard.adv_rules(mv, gob, gstat, bow)
+	ok("past its normal range: disadvantage, said", int(r_far.mode) == -1 and "Eri is more than 80 ft. away (long range)" in r_far.dis, r_far)
+	eri_t.c = 26
+	ok("16 squares (80 ft.): no long range", int(DmCard.adv_rules(mv, gob, gstat, bow).mode) == 0, DmCard.adv_rules(mv, gob, gstat, bow))
+	eri_t.c = 11
 	box = DmCard._adv_box(mv, gob, gstat, [scim], st)
 	ok("nothing to say: only the plain switch, Normal picked", box != null and box.get_node_or_null("Adv_0") != null and box.find_children("AdvBox", "", true, false).is_empty())
 	# Pack Tactics: another wolf next to Eri.
