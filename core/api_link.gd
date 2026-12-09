@@ -28,6 +28,7 @@ var _wrote := false          # some text was shown in this answer already
 var _open_calls: Array = []
 var _last_prompt_tokens := 0  # tool calls asked for but not answered yet
 var _t_send := 0
+var _sheet_seen := ""  # the sheet (or the DM's table) last put in a question: its hash
 
 static func supported() -> bool:
 	return true
@@ -57,6 +58,7 @@ func start() -> void:
 	# same provider and model (another model may not take the first one's thinking blocks).
 	if _history.is_empty() and Memory.history_provider(desk.ch) == _target.provider + "/" + _target.model:
 		_history = Memory.load_history(desk.ch)
+	_sheet_seen = ""
 	state = "ready"
 	desk.ready_text = "%s · API key" % _who()
 	desk.set_status(desk.ready_text)
@@ -69,6 +71,7 @@ func stop() -> void:
 # A fresh chat (core/agent_journal.gd): an empty conversation.
 func fresh() -> void:
 	_history = []
+	_sheet_seen = ""
 	Memory.forget_history(desk.ch)
 	desk.context_used = 0
 
@@ -96,8 +99,25 @@ func prompt(text: String) -> void:
 	_wrote = false
 	desk.set_busy(true)
 	desk.set_status("Thinking…")
-	_history.append({"role": "user", "content": text})
+	_history.append({"role": "user", "content": _with_sheet(text)})
 	_send()
+
+# One trip instead of two (the user, 2026-12-08, after two minutes for one answer: "we need a
+# MUCH faster agent"): the sheet, or the DM's table, goes with the question whenever it changed
+# since the model last saw it, so it needn't call `sheet` or `table` before it can answer.
+func _with_sheet(text: String) -> String:
+	var sh := Tools.sheet_text(desk.ch)
+	if str(sh.hash()) == _sheet_seen:
+		return text
+	_sheet_seen = str(sh.hash())
+	var dm := Tools.is_dm(desk.ch)
+	var who := "[The app asks]" if text.begins_with("[Sent automatically by the Character Companion app") else ("[The DM asks]" if dm else "[The player asks]")
+	return "%s\n%s\n\n%s\n%s" % ["[The table now, from the app]" if dm else "[The character's sheet now, from the app]", sh, who, text]
+
+func _system() -> String:
+	var dm := Tools.is_dm(desk.ch)
+	return Tools.system_prompt(desk.ch) + "\n\n" + ("Answer quickly: whenever the table changed since you last saw it, the app puts it in the DM's message, marked [The table now, from the app] (the map's tokens, the fight, the players in short). The latest copy is current: answer from it without calling `table` first. Call `table` only when something may have changed during your answer, and `party` with a name for a player's whole sheet." if dm
+		else "Answer quickly: whenever the sheet changed since you last saw it, the app puts it in the player's message, marked [The character's sheet now, from the app]. The latest copy is current: answer from it without calling `sheet` first. Call `sheet` only when something changed during your answer (a change the player accepted), and `details` for a spell's or feature's full text.")
 
 func _fail(msg: String) -> void:
 	state = "failed"
@@ -115,7 +135,10 @@ func _done(note: String) -> void:
 	var bytes := JSON.stringify(_history).length()
 	desk.context_size = int(_target.get("context", 128000))
 	desk.context_used = maxi(_last_prompt_tokens, int(desk.context_size * maxf(float(bytes) / Memory.CHAT_BYTES, float(_history.size()) / Memory.CHAT_MAX)))
+	var n := _history.size()
 	_history = Memory.trim(_history)
+	if _history.size() < n:
+		_sheet_seen = ""  # the oldest questions went, maybe with the last copy of the sheet
 	Memory.save_history(desk.ch, _history, str(_target.get("provider", "")) + "/" + str(_target.get("model", "")))
 	desk.end_turn()
 	state = "ready"
@@ -137,7 +160,7 @@ func _send() -> void:
 		var tools := []
 		for t in Tools.list_for(desk.ch):
 			tools.append({"name": t.name, "description": t.description, "input_schema": t.inputSchema})
-		body = {"model": _target.model, "max_tokens": 16000, "system": Tools.system_prompt(desk.ch),
+		body = {"model": _target.model, "max_tokens": 16000, "system": _system(),
 			"tools": tools, "messages": _history, "output_config": {"effort": "medium"},
 			"fallbacks": "default", "cache_control": {"type": "ephemeral"}}  # caches tools + system + history
 	else:
@@ -150,7 +173,12 @@ func _send() -> void:
 			if _target.provider == "gemini" and (t.inputSchema.get("properties", {}) as Dictionary).is_empty():
 				fn.erase("parameters")
 			tools.append({"type": "function", "function": fn})
-		body = {"model": _target.model, "messages": [{"role": "system", "content": Tools.system_prompt(desk.ch)}] + _history, "tools": tools}
+		body = {"model": _target.model, "messages": [{"role": "system", "content": _system()}] + _history, "tools": tools}
+		# Gemini's Flash thinks at "medium" by itself: 65 to 71 seconds a step on the user's phone
+		# (2026-12-08). "low" is its quickest level that every Gemini 3 and 4 model takes
+		# ("minimal" is an error on gemini-3.8-flash).
+		if _target.provider == "gemini":
+			body["reasoning_effort"] = "low"
 	if is_instance_valid(_http):
 		_http.queue_free()
 	_http = HTTPRequest.new()
@@ -182,6 +210,10 @@ func _on_reply(result: int, code: int, _h: PackedStringArray, raw: PackedByteArr
 		_done(_explain(code, msg))
 		return
 	var use: Dictionary = d.get("usage", {}) if d.get("usage") is Dictionary else {}
+	# Where the time went: thinking shows as the total beyond the question and the answer.
+	var det = use.get("completion_tokens_details", {})
+	print("CCAPI usage: in %d, out %d, total %d, thinking %d" % [int(use.get("input_tokens", use.get("prompt_tokens", 0))), int(use.get("output_tokens", use.get("completion_tokens", 0))),
+		int(use.get("total_tokens", 0)), int(det.get("reasoning_tokens", 0)) if det is Dictionary else 0])
 	desk.tokens += int(use.get("input_tokens", use.get("prompt_tokens", 0))) + int(use.get("output_tokens", use.get("completion_tokens", 0))) + int(use.get("cache_read_input_tokens", 0)) + int(use.get("cache_creation_input_tokens", 0))
 	_last_prompt_tokens = int(use.get("input_tokens", use.get("prompt_tokens", 0))) + int(use.get("cache_read_input_tokens", 0)) + int(use.get("cache_creation_input_tokens", 0)) + int(use.get("output_tokens", use.get("completion_tokens", 0)))
 	var calls := []  # [{id, name, input}]

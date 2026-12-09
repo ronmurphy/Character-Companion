@@ -69,6 +69,21 @@ func _run() -> void:
 		eq("brief (%s): the name, the character, the edition" % how, b.contains(me) and b.contains(str(ch.identity.name).split(" ")[0]) and b.contains("2014 rules"), true)
 		eq("brief (%s): changes with Yes/No, Notes included" % how, b.contains("Yes and No") and b.contains("Notes"), true)
 		eq("brief (%s): files" % how, b.contains("files") or b.contains("Files"), true)
+	# A player's wizard keeps the DM's secrets (the user, 2026-12-08); the DM's says them freely.
+	for how in ["tools", "relay", "relay_tools"]:
+		eq("brief (%s): the DM's secrets kept" % how, Tools.system_prompt(ch, how, "/F").contains("The DM's secrets") and Tools.system_prompt(ch, how, "/F").contains("hit points"), true)
+	var dmch := {"id": "links-dm", "kind": "dm", "identity": {"name": "Dungeon Master"}}
+	eq("brief (DM): no secrets rule", Tools.system_prompt(dmch).contains("The DM's secrets"), false)
+	var bug := {"code": 200, "url": "https://api.open5e.com/v2/creatures/?name__icontains=bugbear&limit=6", "body": JSON.stringify({"results": [{"key": "srd_bugbear", "name": "Bugbear", "hit_points": 27, "armor_class": 16}]})}
+	var none := {"code": 200, "url": "https://api.open5e.com/v2/spells/?name__icontains=bugbear&limit=6", "body": JSON.stringify({"results": []})}
+	var pd = AgentDesk.new()
+	pd.ch = ch
+	var dd = AgentDesk.new()
+	dd.ch = dmch
+	var job := {"tool": "rules_lookup", "query": "bugbear"}
+	eq("rules_lookup (player): a monster comes with the app's note", str(Tools.web_result(pd, job, [bug, none]).content[0].text).begins_with("[From the app: this chat is a player's"), true)
+	eq("rules_lookup (DM): no note", str(Tools.web_result(dd, job, [bug, none]).content[0].text).contains("[From the app"), false)
+	eq("rules_lookup (player): no monster, no note", str(Tools.web_result(pd, {"tool": "rules_lookup", "query": "fireball"}, [none]).content[0].text).contains("[From the app"), false)
 	eq("brief (relay): the change block and the folder", Tools.system_prompt(ch, "relay", "/F").contains("```change") and Tools.system_prompt(ch, "relay", "/F").contains("/F"), true)
 	eq("context size typed: 32k, 32, 32000, 1M, blank", [Prefs.context_tokens("32k", 1), Prefs.context_tokens("32", 1), Prefs.context_tokens("32000", 1), Prefs.context_tokens("1M", 1), Prefs.context_tokens("", 7)], [32000, 32000, 32000, 1000000, 7])
 	Memory.rename(ch, "Testwise")
@@ -88,7 +103,7 @@ func _run() -> void:
 	# ---- the API-key link, both providers ----
 	_port = 18000 + randi() % 2000
 	_srv.listen(_port, "127.0.0.1")
-	for provider in ["anthropic", "openai"]:
+	for provider in ["anthropic", "openai", "gemini"]:
 		Prefs.set_values({"kind": "api", "provider": provider, "base_url": "http://127.0.0.1:%d" % _port, "model": "test-model"})
 		Prefs.set_api_key("test-key")
 		Memory.forget_history(ch)
@@ -179,6 +194,7 @@ func _api_round(ch: Dictionary, provider: String) -> void:
 		_script = [{"choices": [{"message": {"role": "assistant", "content": "Adding it.", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "propose_change", "arguments": JSON.stringify(op)}}]}}]},
 			{"choices": [{"message": {"role": "assistant", "content": "Saved in your notes."}}]},
 			{"choices": [{"message": {"role": "assistant", "content": "I remember."}}]}]
+	_script.append(_script[-1].duplicate(true))  # the question after that
 	_bodies.clear()
 	var d = AgentDesk.new()
 	d.ch = ch
@@ -201,6 +217,9 @@ func _api_round(ch: Dictionary, provider: String) -> void:
 	var auth := str(_bodies[0].head)
 	eq("api (%s): the key sent the provider's way" % provider, auth.contains("x-api-key: test-key") if provider == "anthropic" else auth.contains("Bearer test-key"), true)
 	eq("api (%s): the name in the instructions" % provider, str(_bodies[0].body).contains("Testwise"), true)
+	var q1 := str(JSON.parse_string(_bodies[0].body).messages[-1].content)
+	eq("api (%s): the sheet goes with the first question" % provider, q1.begins_with("[The character's sheet now, from the app]\n") and q1.contains("Tamsin") and q1.ends_with("[The player asks]\nput a note in"), true)
+	eq("api (%s): Gemini thinks at its lowest level" % provider, JSON.parse_string(_bodies[0].body).get("reasoning_effort", ""), "low" if provider == "gemini" else "")
 	link.queue_free()
 	# After a restart: a fresh link has the conversation.
 	var link2 = Api.new()
@@ -212,6 +231,14 @@ func _api_round(ch: Dictionary, provider: String) -> void:
 		_serve()
 		await process_frame
 	eq("api (%s): resumed with the earlier conversation" % provider, str(_bodies[-1].body).contains("put a note in"), true)
+	eq("api (%s): after a restart, the sheet again" % provider, str(_bodies[-1].body).count("[The character's sheet now, from the app]\\n"), 2)
+	link2.prompt("and now?")
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 15000 and (d.busy or link2.state == "busy"):
+		_serve()
+		await process_frame
+	var b3 := str(_bodies[-1].body)
+	eq("api (%s): the same sheet isn't sent twice" % provider, b3.contains("and now?") and b3.count("[The character's sheet now, from the app]\\n") == 2, true)
 	link2.queue_free()
 
 # The journal with the API link (openai shape): an answer, then the journal button.
