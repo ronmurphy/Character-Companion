@@ -914,7 +914,7 @@ func _attacks_card() -> Control:
 # ---------- rolls (a plain result for now; the 3D dice tray comes later) ----------
 
 func _roll_attack(a: Dictionary) -> void:
-	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a))
+	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
 		return
 	var h: Array = await _hit_roll(int(a.toHit), "%s to hit" % a.name)
@@ -923,7 +923,7 @@ func _roll_attack(a: Dictionary) -> void:
 	Play.count_use(ch, "a:" + str(a.name))
 	_changed_quiet()
 	_turn_used("attack")
-	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "miss": h[2] == 1, "ms": Time.get_ticks_msec()}
+	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "miss": h[2] == 1, "ms": Time.get_ticks_msec(), "turn": _my_turn_key()}
 	_toast("%s to hit%s" % [a.name, at], h[3] + [[h[0], hit_col()]], [[str(h[1]), hit_col()]])
 
 # d20 + bonus for an attack: ["Hit: d20 (14) + 5 = 19  natural 20!", 19, the d20, lines before it].
@@ -980,7 +980,7 @@ var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
 # The rail's attack: the to-hit and the damage in one message, each in its own colour. A
 # natural 20 rolls the damage dice twice (a critical hit); a natural 1 misses.
 func rail_attack(a: Dictionary) -> void:
-	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a))
+	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
 		return
 	var h: Array = await _hit_roll(int(a.toHit), a.name)
@@ -1020,7 +1020,7 @@ func _skill_btn(sk: Dictionary, size := 15.0) -> Control:
 
 func _roll_damage(a: Dictionary) -> void:
 	var lh := _last_hit
-	var recent: bool = str(lh.get("name", "")) == str(a.name) and Time.get_ticks_msec() - int(lh.get("ms", 0)) < 90000
+	var recent := hit_goes_with(lh, str(a.name), Time.get_ticks_msec(), _my_turn_key())
 	var dm: Array = await _damage_roll(a, recent and lh.get("crit", false))
 	var rr: Dictionary = await _rider_roll(a, recent and lh.get("crit", false))
 	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]), dmg_col()]] + _rider_right(rr))
@@ -1029,6 +1029,22 @@ func _roll_damage(a: Dictionary) -> void:
 	_last_hit = {}
 
 var _last_hit := {}  # the last attack roll from the sheet: its damage, tapped next, goes with it
+
+# Does the last to-hit roll go with this damage? The same attack, rolled in the last 90 s or on this
+# same turn of yours in a fight (the review, 2026-12-07: "does 17 hit?", a talk with the DM, then the
+# damage tapped later reached the DM without its roll).
+static func hit_goes_with(lh: Dictionary, attack: String, now_ms: int, turn_key: String) -> bool:
+	if lh.is_empty() or str(lh.get("name", "")) != attack:
+		return false
+	var same_turn: bool = turn_key != "" and str(lh.get("turn", "")) == turn_key
+	return same_turn or now_ms - int(lh.get("ms", 0)) < 90000
+
+# "fight:round:whose turn" while it's this player's turn in a fight, else "".
+func _my_turn_key() -> String:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net == null or not net.is_my_turn():
+		return ""
+	return "%s:%d:%s" % [str(net.fight.get("id", "")), int(net.fight.get("round", 0)), str(net.fight.get("cur", ""))]
 
 static func _dmg_type(a: Dictionary) -> String:
 	var d := str(a.get("damage", ""))
@@ -2286,13 +2302,15 @@ func _bring_map() -> void:
 
 # On your turn in a fight: "Who are you attacking?" first (ui/target_pick.gd; the user,
 # 2026-12-07). " → Goblin" for the roll's title, "" (no question, or nobody), "-" tapped away.
-func _aim_first(what: String, reach_ft: int) -> String:
+func _aim_first(what: String, reach_ft: int, max_ft := -1) -> String:
 	if not is_inside_tree() or not TargetPick.wanted(get_tree()):
 		return ""
-	# Still standing from the last attack: the same target, no question (the user, 2026-12-07).
+	# Still standing from the last attack and still in reach: the same target, no question (the user,
+	# 2026-12-07). Out of reach (you moved, or a bow's target and now a dagger: the review,
+	# 2026-12-07), the question again. A ranged weapon reaches to its long range (max_ft).
 	# Another one: tap its token, or "Target: … · change" in the turn strip's Attack list.
 	var tg: Dictionary = get_tree().root.get_node("TableNet").my_target()
-	if not tg.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0):
+	if not tg.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) and TargetPick.can_reach(get_tree(), str(tg.get("id", "")), max_ft if max_ft > 0 else reach_ft):
 		return " → " + str(tg.get("name", ""))
 	var r: Dictionary = await TargetPick.ask(get_tree(), t, what, reach_ft)
 	if r.has("cancel"):

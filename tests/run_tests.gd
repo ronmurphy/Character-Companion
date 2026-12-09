@@ -849,6 +849,18 @@ func _initialize() -> void:
 	ap = Fight.approach(Vector2i(0, 0), 1, Rect2i(4, 0, 1, 1), 1, [], [Rect2i(1, 0, 1, 1)], 10, 1, 10)
 	eq("approach: passes through a friend in a corridor", [ap.reached, ap.path], [true, [Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0)]])
 	eq("approach: already in reach: no step", Fight.approach(Vector2i(0, 0), 1, Rect2i(1, 1, 1, 1), 1, [], [], 0, 0, 6).path.size(), 0)
+	var lh_t := {"name": "Longsword", "roll": 17, "ms": 1000, "turn": "f1:2:eri"}
+	eq("damage goes with its to-hit: 30 s later; 3 minutes later on the same turn; not on the next turn; not another weapon",
+		[Sheet.hit_goes_with(lh_t, "Longsword", 31000, ""), Sheet.hit_goes_with(lh_t, "Longsword", 181000, "f1:2:eri"),
+		Sheet.hit_goes_with(lh_t, "Longsword", 181000, "f1:3:eri"), Sheet.hit_goes_with(lh_t, "Dagger", 2000, "f1:2:eri")], [true, true, false, false])
+	eq("damage goes with its to-hit: out of a fight, 90 s at most; nothing rolled yet",
+		[Sheet.hit_goes_with({"name": "Longsword", "ms": 1000, "turn": ""}, "Longsword", 92000, ""), Sheet.hit_goes_with({}, "Longsword", 1000, "")], [false, false])
+	var TP = load("res://ui/target_pick.gd")
+	eq("an attack's furthest reach: a longbow's long range, a dagger's thrown range, melee, a reach weapon",
+		[TP.attack_reach_max({"notes": "Ammunition, Range (150/600), Heavy"}), TP.attack_reach_max({"notes": "Finesse, Light, Thrown, Range (20/60)"}), TP.attack_reach_max({"notes": "Versatile"}), TP.attack_reach_max({"notes": "Heavy, Reach, Two-Handed"})], [600, 60, 5, 10])
+	var me_t := {"c": 2, "r": 2}
+	eq("the last target still in reach: beside me for a sword, 3 squares off for a sword, 3 squares off for a bow, beside a Large ogre",
+		[TP.reaches(me_t, {"c": 3, "r": 3}, 5), TP.reaches(me_t, {"c": 5, "r": 2}, 5), TP.reaches(me_t, {"c": 5, "r": 2}, 600), TP.reaches(me_t, {"c": 3, "r": 1, "size": "L"}, 5)], [true, false, true, true])
 	var tpad = RollPad.new().setup({}, "Initiative", "total", 0)
 	eq("roll pad: a total (the DM typing initiative) takes 1 to 99", [tpad.lo, tpad.hi], [1, 99])
 	tpad.free()

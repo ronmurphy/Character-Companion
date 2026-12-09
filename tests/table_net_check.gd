@@ -323,6 +323,15 @@ func _run() -> void:
 		ok("the guest knows the host's id (conditions it passes on are let in)", net.host_device != "" and net.host_device != net.device_id(), net.host_device)
 		ok("Target: my token aims at it, back from the host", await _wait(func(): return net.table_tokens().any(func(x): return str(x.get("owner", "")) == "bbbb" and str(x.get("target", "")) == str(foe[0].id)), 8000), net.table_tokens())
 		ok("Target: my_target() finds it, for sending my damage to the DM", str(net.my_target().get("id", "")) == str(foe[0].id), net.my_target())
+		# Out of reach, the attack asks again (ui/sheet.gd _aim_first): my token is found on the table's
+		# copy, and the reach is measured between the two tokens.
+		var TP = load("res://ui/target_pick.gd")
+		var tt: Dictionary = TP.table_toks(self)
+		ok("Reach: my token found among the table's tokens", tt.mine >= 0 and str(tt.toks[tt.mine].get("owner", "")) == "bbbb", tt)
+		if tt.mine >= 0:
+			var far: int = TP.gap(tt.toks[tt.mine], net.table_token(str(foe[0].id)))
+			ok("Reach: measured as the picker does; a bow reaches; a missing token never holds an attack back",
+				[TP.can_reach(self, str(foe[0].id), 5), TP.can_reach(self, str(foe[0].id), 5 * (far + 1)), TP.can_reach(self, "nobody", 5)] == [far <= 1, true, true], [far, tt.toks[tt.mine]])
 		var came := []
 		net.attack_came.connect(func(r): came.append(r))
 		net.send_attack({"who": "Snag", "attack": "Greataxe", "to": str(foe[0].name), "to_id": str(foe[0].id), "dmg": 9, "type": "slashing", "roll": 17})

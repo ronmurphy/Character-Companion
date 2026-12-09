@@ -30,6 +30,12 @@ static func attack_reach(a: Dictionary) -> int:
 		return int(m.get_string(1))
 	return 10 if str(a.get("notes", "")).contains("Reach") else 5
 
+# Feet an attack can reach at all: a ranged weapon's long range ("Range (80/320)": 320, with
+# disadvantage past 80), else attack_reach.
+static func attack_reach_max(a: Dictionary) -> int:
+	var m := RegEx.create_from_string("Range \\(\\d+/(\\d+)").search(str(a.get("notes", "")))
+	return int(m.get_string(1)) if m != null else attack_reach(a)
+
 # A spell: its range in feet (Touch 5), or -1 when it needs no target picked (Self, or healing).
 static func spell_reach(sp: Dictionary) -> int:
 	var c: Dictionary = sp.get("computed", {}) if sp.get("computed") is Dictionary else {}
@@ -61,18 +67,45 @@ static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int)
 
 # The table's tokens: the map's on screen when there is one, else the net's copy.
 func _find(tree: SceneTree) -> void:
-	_net = tree.root.get_node_or_null("TableNet")
+	var f := table_toks(tree)
+	_net = f.net
+	_map = f.map
+	_toks = f.toks
+	_mine = f.mine
+
+# {net, map (or null), toks, mine: my token's index or -1}.
+static func table_toks(tree: SceneTree) -> Dictionary:
+	var net = tree.root.get_node_or_null("TableNet")
+	var map = null
+	var toks: Array = []
 	for m in tree.get_nodes_in_group("cc_maps"):
 		if m.is_inside_tree() and m.has_method("_table_map") and m._table_map(m.current()):
-			_map = m
-			_toks = m._tokens()
+			map = m
+			toks = m._tokens()
 			break
-	if _map == null and _net != null:
-		_toks = _net.table_tokens()
-	for i in _toks.size():
-		var tk: Dictionary = _toks[i]
-		if tk.get("me", false) or (str(tk.get("owner", "")) != "" and str(tk.owner) == _net.device_id()):
-			_mine = i
+	if map == null and net != null:
+		toks = net.table_tokens()
+	var mine := -1
+	for i in toks.size():
+		var tk: Dictionary = toks[i]
+		if tk.get("me", false) or (net != null and str(tk.get("owner", "")) != "" and str(tk.owner) == net.device_id()):
+			mine = i
+	return {"net": net, "map": map, "toks": toks, "mine": mine}
+
+# Whether a token is within reach_ft of mine (as the list outlines it).
+static func reaches(me: Dictionary, tg: Dictionary, reach_ft: int) -> bool:
+	return gap(me, tg) <= maxi(1, reach_ft / 5)
+
+# Whether my token reaches the token with this id; true when either isn't on the map, so a missing
+# token never holds an attack back.
+static func can_reach(tree: SceneTree, target_id: String, reach_ft: int) -> bool:
+	var f := table_toks(tree)
+	if f.mine < 0:
+		return true
+	for tk in f.toks:
+		if tk is Dictionary and str(tk.get("id", "")) == target_id:
+			return reaches(f.toks[f.mine], tk, reach_ft)
+	return true
 
 # Not a player's: a monster or NPC the DM put down (with a picture or without).
 static func _monster(tk: Dictionary) -> bool:
