@@ -11,6 +11,7 @@ const Web := preload("res://core/web.gd")
 const AgentTools := preload("res://core/agent_tools.gd")
 const AgentPrefs := preload("res://core/agent_prefs.gd")
 const Fight := preload("res://core/fight.gd")
+const TokenCopy := preload("res://core/token_copy.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const TurnUI := preload("res://ui/turn_ui.gd")
@@ -787,6 +788,30 @@ func _initialize() -> void:
 	eq("fight: removing whose turn it is passes the turn on", Fight.entry(fgt, str(fgt.cur)).is_empty(), false)
 	eq("fight: tokens added and removed follow", Fight.follow_tokens(fgt, [{"id": "g1", "name": "Snag", "owner": "devG"}, {"id": "m2", "name": "Orc", "art": "orc"}], "devH"), true)
 	eq("fight: …the orc in, the others out", fgt.list.map(func(x): return x.id).has("m2") and fgt.list.size() == 2, true)
+	# Copies at full HP (core/token_copy.gd; the DM's request, 2026-12-09).
+	var cpn := [0]
+	var nid := func():
+		cpn[0] += 1
+		return "c%d" % cpn[0]
+	var gob := {"id": "go", "name": "Goblin", "art": "goblin", "c": 5, "r": 5, "hp": 2, "hp_max": 7, "color": "#aa3333", "target": "e1", "conds": ["Prone"]}
+	var ctoks := [gob, {"id": "e1", "name": "Sela", "owner": "devE", "c": 9, "r": 9}]
+	var cps := TokenCopy.copies(ctoks, gob, 3, 20, 20, nid)
+	eq("copy: three, to the right, below-right and below (a 2 × 2 block)", cps.map(func(x): return Vector2i(x.c, x.r)), [Vector2i(6, 5), Vector2i(6, 6), Vector2i(5, 6)])
+	eq("copy: named on, full HP, same look, nothing carried over", [cps.map(func(x): return x.name), cps[0].has("hp"), cps[0].hp_max, cps[0].color, cps[0].art, cps[0].has("target"), cps[0].has("conds"), cps[0].join_as],
+		[["Goblin 2", "Goblin 3", "Goblin 4"], false, 7, "#aa3333", "goblin", false, false, "go"])
+	ctoks.append({"id": "x", "name": "Goblin 2", "art": "goblin", "c": 6, "r": 5})
+	var cps2 := TokenCopy.copies(ctoks, ctoks[2], 1, 20, 20, nid)
+	eq("copy: a taken square is skipped; Goblin 2's copy is Goblin 3", [Vector2i(cps2[0].c, cps2[0].r), cps2[0].name], [Vector2i(7, 5), "Goblin 3"])
+	eq("copy: no more than the map holds", TokenCopy.copies([{"id": "k", "name": "Kobold", "art": "kobold", "c": 0, "r": 0}], {"id": "k", "name": "Kobold", "art": "kobold", "c": 0, "r": 0}, 10, 3, 2, nid).size(), 5)
+	var ogre := {"id": "og", "name": "Ogre", "art": "ogre", "c": 2, "r": 2}
+	eq("copy: a Large ogre's copy goes two squares over", TokenCopy.copies([ogre], ogre, 1, 20, 20, nid).map(func(x): return Vector2i(x.c, x.r)), [Vector2i(4, 2)])
+	eq("copy: a player's token isn't copied", [TokenCopy.copies(ctoks, ctoks[1], 2, 20, 20, nid).size(), TokenCopy.can_copy({"id": "m", "me": true})], [0, false])
+	var cf := Fight.start([{"id": "go", "name": "Goblin", "art": "goblin"}, {"id": "or", "name": "Orc", "art": "orc"}], "devH")
+	Fight.set_init(cf, "go", 12, 10)
+	Fight.set_init(cf, "or", 18, 15)
+	Fight.follow_tokens(cf, [{"id": "go", "name": "Goblin", "art": "goblin"}, {"id": "or", "name": "Orc", "art": "orc"},
+		{"id": "c1", "name": "Goblin 2", "art": "goblin", "join_as": "go"}, {"id": "c2", "name": "Goblin 3", "art": "goblin", "join_as": "go"}], "devH")
+	eq("copy: in a fight, copies act on the goblin's initiative, right after it", [cf.list.map(func(x): return x.id), Fight.entry(cf, "c2").init], [["or", "go", "c1", "c2"], 12])
 	eq("fight: sheet conditions keep their rounds", [Fight.sheet_conds(fgt, "g1", ["Poisoned", "Prone"]), Fight.entry(fgt, "g1").conds.size()], [true, 2])
 	eq("fight: a diagonal is one square", Fight.squares_between(Vector2i(0, 0), Vector2i(3, 2)), 3)
 	var fkit := Fight.turn_kit({"features": [{"name": "Extra Attack"}, {"name": "Cunning Action"}, {"name": "Action Surge"}]}, {"speeds": [{"type": "walk", "value": 25}, {"type": "fly", "value": 60}]})

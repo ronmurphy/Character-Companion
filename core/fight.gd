@@ -72,7 +72,7 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String) -> boo
 			ids[str(tk.id)] = tk
 			var e := entry(f, str(tk.id))
 			if e.is_empty():
-				_insert(f, entry_for(tk, host_dev))
+				_join(f, entry_for(tk, host_dev), str(tk.get("join_as", "")))
 				changed = true
 			elif str(e.name) != str(tk.get("name", e.name)):
 				e.name = str(tk.get("name", e.name))
@@ -82,6 +82,24 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String) -> boo
 			remove(f, str(e.id))
 			changed = true
 	return changed
+
+# A copy of a monster (core/token_copy.gd) joins on its original's initiative, right after it and
+# its copies before it (the rules: one roll for a group of the same monster); without its original
+# in the fight, or before the original's roll, it takes its own.
+static func _join(f: Dictionary, e: Dictionary, as_id: String) -> void:
+	var o := entry(f, as_id) if as_id != "" else {}
+	if o.is_empty() or o.init == null or str(e.dev) != "":
+		_insert(f, e)
+		return
+	e.init = o.init
+	e.d = o.d
+	e.tie = o.tie
+	e["with"] = as_id
+	var l: Array = f.list
+	var at := index_of(f, as_id) + 1
+	while at < l.size() and str(l[at].get("with", "")) == as_id:
+		at += 1
+	l.insert(at, e)
 
 # Put an entry in its place: after everyone with a higher initiative (ties: the higher Dex);
 # waiting ones (no roll yet) go last.
