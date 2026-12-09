@@ -1400,7 +1400,13 @@ func _down(p: Vector2) -> void:
 
 func _move(p: Vector2, rel: Vector2) -> void:
 	if _held:
-		return  # the menu is open: the finger lifting off isn't a drag
+		# The menu opened, and the finger goes on moving: a slow drag after all. The menu shuts
+		# and the token (or the map) moves as it would have.
+		if p.distance_to(_press_at) < 24 * K.S:
+			return
+		_close_pop()
+		_down(_press_at)
+		_hold_stop()
 	if not _moved and p.distance_to(_press_at) < 10 * K.S:
 		return
 	_moved = true

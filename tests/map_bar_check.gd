@@ -300,6 +300,22 @@ func _menu_checks(mv: Control, net) -> void:
 		await _press(cells[0].get_child(0).get_global_rect().get_center())
 		await _frames()
 	ok("menu: Add a token here puts it on the square held", toks.size() == before + 1 and Vector2i(toks[-1].c, toks[-1].r) == sq, [toks.size(), toks[-1] if toks.size() else {}])
+	# A slow drag: held still long enough for the menu, then moved on: the menu shuts, the token moves.
+	await _click(mv, at, MOUSE_BUTTON_LEFT, true)
+	await create_timer(0.7).timeout
+	await _frames()
+	var had_menu: bool = _menu_rows(mv).size() > 0
+	var to: Vector2 = mv._square_center(Vector2i(3, 4))
+	for k in 4:
+		var mm := InputEventMouseMotion.new()
+		mm.button_mask = MOUSE_BUTTON_MASK_LEFT
+		mm.position = at.lerp(to, (k + 1) / 4.0)
+		mm.relative = (to - at) / 4.0
+		mv._on_input(mm)
+	await _click(mv, to, MOUSE_BUTTON_LEFT, false)
+	var gt: Dictionary = toks.filter(func(x): return str(x.get("id", "")) == "gm")[0]
+	ok("menu: held, then moved on: the menu shuts and the token moves", had_menu and _menu_rows(mv).is_empty() and Vector2i(gt.c, gt.r) == Vector2i(3, 4), [had_menu, _menu_rows(mv), gt.c, gt.r])
+	at = mv._token_pos(toks.find(gt), gt, {})
 	await _click(mv, at)
 	await _menu_tap(mv, "Menu_Remove")
 	ok("menu: Remove takes the token off", not toks.any(func(x): return str(x.get("id", "")) == "gm"))
