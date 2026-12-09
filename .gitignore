@@ -1,0 +1,15 @@
+# Godot's cache (rebuilt on open; also holds the Android signing details)
+.godot/
+*.tmp
+
+# Builds: they go on a release page, not in the code
+*.apk
+*.aab
+*.x86_64
+*.exe
+*.pck
+
+# Local test characters (D&D Beyond's, with text from books outside the free rules): never published
+samples/
+# The wizard pack (named wizards and their portraits): this computer's builds only, never published
+packs/

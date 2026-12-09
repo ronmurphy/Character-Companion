@@ -1,0 +1,82 @@
+# What happened at the table, on top of every screen (the user, 2026-12-06: "we need some kind of a
+# message on the screen if the host drops"). It shows core/table_net.gd's `alert`:
+#   lost   the host went quiet: trying to get back in, with Leave
+#   ended  the host ended the table, with OK
+#   left   (host) a player left or dropped off, for a few seconds
+#   back   back at the table / a player is back, for a few seconds
+#   hostaway  the host's screen went off or it's in another app: waiting, with Leave
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const Themes := preload("res://ui/themes.gd")
+const TableNet := preload("res://core/table_net.gd")
+
+var theme_id := "obsidian"
+var _shown := -1
+var _card: Control
+
+func _ready() -> void:
+	add_to_group("cc_banner")
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+# The open character's theme (the list and the DM screen: obsidian); a message showing is redrawn.
+func apply_theme(id: String) -> void:
+	theme_id = id
+	_shown = -1
+
+func _process(_d: float) -> void:
+	var net = TableNet.running(get_tree())
+	var n: int = int(net.alert.get("n", 0)) if net != null and not net.alert.is_empty() else 0
+	if n != _shown:
+		_shown = n
+		_build(net.alert if n else {})
+
+func _build(a: Dictionary) -> void:
+	if is_instance_valid(_card):
+		_card.queue_free()
+	if a.is_empty():
+		return
+	var t := Themes.get_theme(theme_id)
+	var kind := str(a.kind)
+	var bad := kind in ["lost", "ended", "hostaway"]
+	var dot := K.drawn(Vector2(10, 10), func(c: Control):
+		c.draw_circle(c.size / 2, c.size.x / 2, t.danger if bad else t.accent))
+	var row := K.HB(10, [K.center_v(dot)])
+	var msg := K.L(str(a.text), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	msg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	msg.custom_minimum_size.x = 200 * K.S
+	row.add_child(msg)
+	var net = TableNet.running(get_tree())
+	if kind in ["lost", "hostaway"]:
+		row.add_child(K.center_v(_button("Leave", t, func():
+			if net != null:
+				net.stop()
+				net.dismiss())))
+	elif kind == "ended":
+		row.add_child(K.center_v(_button("OK", t, func():
+			if net != null:
+				net.dismiss())))
+	_card = K.P({"fill": Color(t.bg.fill2, 0.97), "radius": 14, "border": Color(t.danger if bad else t.accent, 0.7), "bw": 1.5, "shadow": true},
+		row, [14, 10, 12, 10])
+	_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	# A tap on a passing message closes it.
+	if not bad:
+		K.on_tap(_card, func():
+			if net != null:
+				net.dismiss())
+	var holder := MarginContainer.new()
+	holder.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	holder.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	holder.add_theme_constant_override("margin_top", int(10 * K.S))
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card.custom_minimum_size.x = minf(440 * K.S, get_viewport_rect().size.x - 24 * K.S)
+	holder.add_child(_card)
+	add_child(holder)
+	_card = holder
+
+func _button(text: String, t: Dictionary, fn: Callable) -> Control:
+	var b := K.P({"fill": Color(t.accent, 0.9), "radius": 14}, K.L(text, t.fb, 13, t.bg.fill), [12, 5, 12, 5])
+	K.on_tap(b, fn)
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	return b

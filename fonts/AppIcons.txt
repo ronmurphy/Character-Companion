@@ -1,0 +1,34 @@
+# The app's icon font (fonts/AppIcons.ttf): one Nerd Font glyph name per line, "key name".
+# Rebuild after changing the list (from app/):
+#   python3 tools/make_icons.py
+# The key is what the app calls it (K.glyph("eye_off", ...)). Glyphs: Material Design Icons
+# (Pictogrammers), Apache 2.0, from a Nerd Font; see AppIcons-LICENSE.txt.
+adv md-chevron_double_up
+dis md-chevron_double_down
+inspiration md-star
+concentration md-bullseye
+exhaustion md-battery_low
+Blinded md-eye_off
+Charmed md-heart
+Deafened md-ear_hearing_off
+Frightened md-ghost
+Grappled md-hand_back_right
+Incapacitated md-account_cancel
+Invisible md-incognito
+Paralyzed md-lightning_bolt
+Petrified md-grave_stone
+Poisoned md-bottle_tonic_skull
+Prone md-arrow_collapse_down
+Restrained md-handcuffs
+Stunned md-star_four_points_outline
+Unconscious md-sleep
+voice_on md-volume_high
+voice_off md-volume_off
+pin md-pin
+pin_off md-pin_outline
+center md-crosshairs_gps
+rage md-fire
+effect md-flash
+check md-check_bold
+missed md-shield_half_full
+skull md-skull

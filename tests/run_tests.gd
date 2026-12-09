@@ -1,0 +1,867 @@
+# Checks the importer + engine against D&D Beyond's own PDF numbers (port of tests/check-viewer.js).
+# Run: godot --headless --path app -s res://tests/run_tests.gd
+extends SceneTree
+
+const U := preload("res://core/util.gd")
+const Rules := preload("res://core/engine.gd")
+const ImportDDB := preload("res://core/import_ddb.gd")
+const SRDItems := preload("res://core/srd_items.gd")
+const AgentDesk := preload("res://core/agent_desk.gd")
+const Web := preload("res://core/web.gd")
+const AgentTools := preload("res://core/agent_tools.gd")
+const AgentPrefs := preload("res://core/agent_prefs.gd")
+const Fight := preload("res://core/fight.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
+const TargetPick := preload("res://ui/target_pick.gd")
+const TurnUI := preload("res://ui/turn_ui.gd")
+const SHORT := {"str": "STR", "dex": "DEX", "con": "CON", "int": "INT", "wis": "WIS", "cha": "CHA"}
+
+var pass_n := 0
+var fail_n := 0
+
+func eq(label: String, got, want) -> void:
+	var g := U.ns(got) if (got is float or got is int) else str(got)
+	var w := U.ns(want) if (want is float or want is int) else str(want)
+	if g == w:
+		pass_n += 1
+	else:
+		fail_n += 1
+		print("FAIL %s: got %s, want %s" % [label, g, w])
+
+func load_json(path: String):
+	return JSON.parse_string(FileAccess.get_file_as_string(path))
+
+func find_by(arr: Array, key: String, val):
+	for x in arr:
+		if x.get(key) == val:
+			return x
+	return null
+
+func _initialize() -> void:
+	var root := ProjectSettings.globalize_path("res://").path_join("..")
+	var key: Dictionary = load_json(root.path_join("tests/answer-key-100000001.json"))
+	var raw = load_json(root.path_join("samples/ddb-100000001.json"))
+	eq("detected as D&D Beyond", ImportDDB.is_ddb(raw), true)
+	var ch := ImportDDB.convert(raw)
+	# Round trip through JSON text, as the app stores it.
+	ch = JSON.parse_string(JSON.stringify(ch))
+	var s := Rules.compute(ch)
+
+	for a in key.abilities:
+		eq(a + " score", s.abilities[a].score, key.abilities[a].score)
+		eq(a + " mod", U.signed(s.abilities[a].mod), key.abilities[a].mod)
+	for a in key.saves:
+		eq(a + " save", U.signed(s.saves[a].total), key.saves[a])
+	for k in key.skills:
+		eq("skill " + k, U.signed(find_by(s.skills, "id", k).total), key.skills[k])
+	for k in key.passives:
+		eq("passive " + k, find_by(s.passives, "id", k).total, key.passives[k])
+	eq("AC", s.armorClass.total, key.ac)
+	eq("initiative", U.signed(s.initiative.total), key.initiative)
+	eq("prof bonus", U.signed(s.profBonus), key.profBonus)
+	eq("max HP", s.hitPoints.max, key.maxHp)
+	eq("current HP", s.hitPoints.current, key.currentHp)
+	eq("walk speed", find_by(s.speeds, "type", "walk").value, key.speed)
+	var dv = find_by(s.senses, "name", "Darkvision")
+	eq("darkvision", dv.value if dv != null else null, key.darkvision)
+	eq("weight carried", s.weight.carried, key.weightCarried)
+	eq("capacity", s.weight.capacity, key.capacity)
+	eq("rules", ch.meta.rules, key.rules)
+	for want in key.attacks:
+		var got = find_by(s.attacks, "name", want.name)
+		if got == null:
+			fail_n += 1
+			print("FAIL missing attack " + want.name)
+			continue
+		eq(want.name + " to hit", U.signed(got.toHit), want.toHit)
+		eq(want.name + " damage", str(got.damage).strip_edges(), want.damage)
+	eq("attack count", s.attacks.size(), key.attacks.size())
+	for want in key.spells:
+		var got = find_by(s.spells, "name", want.name)
+		if got == null:
+			fail_n += 1
+			print("FAIL missing spell " + want.name)
+			continue
+		if want.has("range"):
+			eq(want.name + " range", got.computed.rangeText, want.range)
+		if want.has("toHit"):
+			eq(want.name + " to hit", U.signed(got.computed.toHit), want.toHit)
+		if want.has("save"):
+			eq(want.name + " save", "%s %d" % [SHORT[got.save], got.computed.dc], want.save)
+		if want.has("source"):
+			eq(want.name + " source", got.source, want.source)
+	eq("spell count", s.spells.size(), key.spells.size())
+	var pact: Dictionary = ch.spellSlots.pact
+	eq("pact slots", "%d/%d/%d" % [pact.level, pact.max, pact.used], "%d/%d/%d" % [key.pactSlots.level, key.pactSlots.max, key.pactSlots.used])
+	eq("spell DC", s.casting[0].dc, key.spellDc)
+	eq("spell attack", U.signed(s.casting[0].attack), key.spellAttack)
+
+	# Prepared spells: a class that prepares (spellPrepareType) marks its whole list "known",
+	# so only D&D Beyond's prepared flag counts; cantrips stay ready.
+	var prep_raw = JSON.parse_string(JSON.stringify(raw))
+	var prep_d: Dictionary = prep_raw.get("data", prep_raw)
+	prep_d.classes[0].definition["spellPrepareType"] = 1
+	prep_d.classSpells[0].spells[1]["prepared"] = true
+	var prep_names := []
+	for sp in ImportDDB.convert(prep_raw).spells:
+		if sp.prepared and sp.source == "Warlock":
+			prep_names.append("%s %d" % [sp.name, sp.level])
+	eq("prepared when the class prepares", ", ".join(prep_names.filter(func(x): return not x.ends_with(" 0"))), "Cure Wounds 1")
+	eq("known = ready for a class that knows", s.spells.filter(func(x): return x.source == "Warlock" and not x.prepared).size(), 0)
+
+	# The URL → character id parser for "fetch by link"
+	var Fetch = load("res://core/ddb_fetch.gd")
+	if Fetch != null:
+		eq("id from builder URL", Fetch.parse_id("https://www.dndbeyond.com/characters/100000001/builder/whats-next"), "100000001")
+		eq("id from sheet URL", Fetch.parse_id("dndbeyond.com/characters/100000001"), "100000001")
+		eq("id from share URL", Fetch.parse_id("https://www.dndbeyond.com/profile/someone/characters/100000001"), "100000001")
+		eq("id alone", Fetch.parse_id(" 100000001 "), "100000001")
+		eq("API URL", Fetch.parse_id("https://character-service.dndbeyond.com/character/v5/character/100000001"), "100000001")
+		eq("not a character", Fetch.parse_id("https://www.dndbeyond.com/spells/2618"), "")
+
+	# Storage: save, list, re-import keeps the theme, atomic write leaves no temp file
+	var Storage = load("res://core/storage.gd")
+	var tmpdir := OS.get_cache_dir().path_join("dndv-test-%d" % Time.get_ticks_usec())
+	var st = Storage.new(tmpdir)
+	eq("save", st.save(ch.duplicate(true)), OK)
+	var listed: Array = st.list()
+	eq("list count", listed.size(), 1)
+	eq("list name", listed[0].name if listed.size() else "", str(ch.identity.name))  # the sample's own
+	var saved: Dictionary = st.get_character(ch.id)
+	saved.display.theme = "hearthstone"
+	st.save(saved)
+	var reimport: Dictionary = ImportDDB.convert(raw)
+	st.save(reimport)
+	eq("re-import keeps theme", st.get_character(ch.id).display.theme, "hearthstone")
+	eq("no temp file left", FileAccess.file_exists(st.path_for(ch.id) + ".tmp"), false)
+	eq("backup kept", FileAccess.file_exists(st.path_for(ch.id) + ".bak"), true)
+	# An empty feat spell from D&D Beyond (Snag's sheet, 2026-12-07): dropped on load and on import.
+	var nameless: Dictionary = st.get_character(ch.id)
+	var n_spells: int = nameless.spells.size()
+	nameless.spells.append({"name": null, "level": 0, "source": "Feat", "prepared": true})
+	st.save(nameless)
+	eq("a nameless spell is dropped on load", st.get_character(ch.id).spells.size(), n_spells)
+	var raw2: Dictionary = raw.duplicate(true)
+	raw2.data.spells["feat"] = U.ag(raw2.data.spells, "feat") + [{"definition": null, "componentId": 1}]
+	eq("and on import", ImportDDB.convert(raw2).spells.size(), n_spells)
+	st.remove(ch.id)
+	eq("removed from the list", st.list().size(), 0)
+	eq("backup kept after remove", FileAccess.file_exists(st.path_for(ch.id) + ".bak"), true)
+	for f in DirAccess.get_files_at(tmpdir):
+		DirAccess.remove_absolute(tmpdir.path_join(f))
+	DirAccess.remove_absolute(tmpdir)
+
+	# Play: hit points, uses, rests
+	var Play = load("res://core/play.gd")
+	var pc: Dictionary = ch.duplicate(true)
+	eq("hit dice text", Play.hit_dice_text(pc), "4 of 4 d8")
+	var tr: Array = Play.trackers(pc)
+	eq("trackers", ", ".join(tr.map(func(t): return "%s %d/%d" % [t.name, t.max - t.used, t.max])),
+		"Pact slots · lv 2 0/2, Healing Light 4/5, Misty Step 1/1")
+	Play.set_temp(pc, 5)
+	Play.damage(pc, 7)
+	var hp: Dictionary = Rules.compute(pc).hitPoints
+	eq("damage soaks temp first", "%d/%d temp %d" % [hp.current, hp.max, hp.temp], "16/31 temp 0")
+	Play.damage(pc, 100)
+	eq("HP stops at 0", Rules.compute(pc).hitPoints.current, 0)
+	Play.heal(pc, 10)
+	eq("heal", Rules.compute(pc).hitPoints.current, 10)
+	# Death saves (5e): down, a hit while down, a crit, stable, a 20, killed outright.
+	var dc: Dictionary = ch.duplicate(true)
+	var dmax := int(Rules.compute(dc).hitPoints.max)
+	Play.heal(dc, 999)
+	Play.set_death_saves(dc, 2, 2)  # stale counts from before: going down starts again
+	Play.damage(dc, dmax - 1)
+	eq("death: up at 1 HP", Play.death_state(dc), "")
+	Play.damage(dc, 1)
+	eq("death: down, saves start again", "%s %s" % [Play.death_state(dc), Play.death_saves(dc)], "down { \"success\": 0, \"fail\": 0 }")
+	eq("death: 10 is a success", Play.death_save(dc, 10).said, "a success")
+	eq("death: 9 is a fail", Play.death_save(dc, 9).said, "a fail")
+	Play.damage(dc, 3)
+	eq("death: a hit while down is a fail", Play.death_saves(dc).fail, 2)
+	var r1: Dictionary = Play.death_save(dc, 1)
+	eq("death: a 1 is two fails: dead", "%s %s" % [r1.said, r1.state], "two fails: dead dead")
+	Play.heal(dc, 4)
+	eq("death: healing clears the saves", "%s %s" % [Play.death_state(dc), Play.death_saves(dc)], " { \"success\": 0, \"fail\": 0 }")
+	Play.damage(dc, 4)
+	Play.death_save(dc, 12)
+	Play.death_save(dc, 3)
+	Play.death_save(dc, 15)
+	var r3: Dictionary = Play.death_save(dc, 18)
+	eq("death: third success: stable, fails cleared", "%s %d/%d" % [r3.state, r3.success, r3.fail], "stable 3/0")
+	Play.damage(dc, 2, true)
+	eq("death: a crit while stable starts again with two fails", "%s %s" % [Play.death_state(dc), Play.death_saves(dc)], "down { \"success\": 0, \"fail\": 2 }")
+	var r20: Dictionary = Play.death_save(dc, 20)
+	eq("death: a 20 is up with 1 HP", "%s %d %s" % [r20.said, Rules.compute(dc).hitPoints.current, Play.death_state(dc)], "up with 1 HP 1 ")
+	Play.damage(dc, 1 + dmax)
+	eq("death: killed outright (max HP left over)", Play.death_state(dc), "dead")
+	Play.set_used(pc, "res:0", 99)
+	eq("used clamps to max", pc.resources[0].used, 5)
+	Play.set_used(pc, "spell:%d" % pc.spells.find(pc.spells.filter(func(x): return x.get("uses") != null)[0]), 1)
+	pc.classes[0].hitDiceUsed = 3
+	Play.short_rest(pc)
+	eq("short rest: pact back", pc.spellSlots.pact.used, 0)
+	eq("short rest: long-rest use stays", pc.resources[0].used, 5)
+	Play.long_rest(pc)
+	var after: Dictionary = Rules.compute(pc)
+	eq("long rest: full HP", after.hitPoints.current, 31)
+	eq("long rest: uses back", pc.resources[0].used, 0)
+	eq("long rest: half hit dice back", Play.hit_dice_text(pc), "3 of 4 d8")
+
+	# Casting: a slot spell spends the lowest slot left, or the one asked for
+	var cc: Dictionary = ch.duplicate(true)
+	cc.spellSlots["standard"] = [{"level": 1, "max": 2, "used": 0}, {"level": 2, "max": 1, "used": 0}]
+	cc.spellSlots.pact = null
+	var cw: int = cc.spells.find(cc.spells.filter(func(x): return x.level == 1 and x.get("uses") == null)[0])
+	var cu: int = cc.spells.find(cc.spells.filter(func(x): return x.get("uses") != null)[0])
+	eq("cast options", ", ".join(Play.cast_options(cc, cw).map(func(o): return "%d:%d" % [o.level, o.left])), "1:2, 2:1")
+	eq("cast at lowest", Play.cast(cc, cw), 1)
+	eq("cast upcast", Play.cast(cc, cw, 2), 2)
+	eq("cast again", Play.cast(cc, cw), 1)
+	eq("cast with none left", Play.cast(cc, cw), -1)
+	eq("cast a spell with uses", "%d %d" % [Play.cast(cc, cu), cc.spells[cu].uses.used], "%d 1" % int(cc.spells[cu].level))
+	var pw: Dictionary = ch.duplicate(true)
+	pw.spellSlots.pact.used = 0
+	eq("pact slot casts at pact level", "%d %d" % [Play.cast(pw, cw), pw.spellSlots.pact.used], "2 1")
+
+	# Refresh from D&D Beyond: the build comes from the download, the play state stays
+	var Refresh = load("res://core/refresh.gd")
+	var old_ch: Dictionary = ch.duplicate(true)
+	old_ch["display"] = {"theme": "walnut"}
+	Play.damage(old_ch, 9)
+	old_ch.spellSlots.pact.used = 1
+	old_ch.resources[0].used = 2
+	old_ch.state["notes"] = {"mine": "Owes the guild 20 gp", "backstory": "My own version"}
+	var fresh: Dictionary = JSON.parse_string(JSON.stringify(ImportDDB.convert(raw)))
+	fresh.classes[0].level = 5
+	fresh.items.append({"name": "Rope", "quantity": 1})
+	var gone_spell: String = fresh.spells.pop_back().name
+	var merged: Dictionary = Refresh.merge(old_ch, fresh)
+	eq("refresh keeps damage taken", merged.state.damage, old_ch.state.damage)
+	eq("refresh keeps slots, uses, theme", "%d %d %s" % [merged.spellSlots.pact.used, merged.resources[0].used, merged.display.theme], "1 2 walnut")
+	eq("refresh keeps the player's notes", "%s | %s" % [merged.state.notes.mine, merged.state.notes.backstory], "Owes the guild 20 gp | My own version")
+	var diff: Array = Refresh.changes(old_ch, merged)
+	eq("refresh lists changes", " | ".join(diff.map(func(r): return "%s: %s" % r).filter(func(x): return not x.begins_with("Max HP"))), "Level: Warlock 4 → Warlock 5 | Removed spells: %s | New gear: Rope" % gone_spell)
+	eq("no changes", Refresh.changes(old_ch, old_ch).size(), 0)
+	var now := int(Time.get_unix_time_from_datetime_string("2026-12-05T01:00:00"))
+	eq("ago", ", ".join(["2026-12-05T00:59:30Z", "2026-12-05T00:50:00Z", "2026-12-04T20:00:00Z", "2026-12-03T22:00:00Z", "2026-11-30T01:00:00Z"].map(func(x): return Refresh.ago(x, now))), "just now, 10 min ago, 5 h ago, yesterday, 5 days ago")
+
+	# Portraits: the link is imported; pictures are recognised by their first bytes
+	var Portraits = load("res://core/portraits.gd")
+	eq("avatar link imported", str(ch.identity.get("avatarUrl", "")).begins_with("https://www.dndbeyond.com/avatars/"), true)
+	eq("avatar sized url", Portraits.sized_url("https://x.test/a.jpeg?width=150&height=150"), "https://x.test/a.jpeg?width=300&height=300&fit=crop&quality=95")
+	var pimg := Image.create(8, 8, false, Image.FORMAT_RGB8)
+	pimg.fill(Color.ORANGE)
+	eq("portrait png/jpg/junk", "%s %s %s" % [Portraits.image_from_bytes(pimg.save_png_to_buffer()) != null, Portraits.image_from_bytes(pimg.save_jpg_to_buffer()) != null, Portraits.image_from_bytes("<html>not a picture</html>".to_utf8_buffer()) != null], "true true false")
+
+	var ptmp := OS.get_cache_dir().path_join("dndv-portrait-test-%d" % Time.get_ticks_usec())
+	Portraits.dir = ptmp
+	var big := Image.create(1200, 900, false, Image.FORMAT_RGB8)
+	eq("big portrait scaled to 400", "%s %s" % [Portraits.save_bytes("x", big.save_png_to_buffer()), Portraits.texture("x").get_size()], "true (400.0, 300.0)")
+	DirAccess.remove_absolute(Portraits.path_for("x"))
+	DirAccess.remove_absolute(ptmp)
+	Portraits.dir = "user://portraits"
+
+	# Opening a file: ours, D&D Beyond's, or neither
+	var Roster = load("res://ui/roster.gd")
+	eq("open our file", Roster.read_character_file("res://samples/sample.dndv.json").character.get("id"), "ddb-100000001")
+	eq("open a D&D Beyond file", Roster.read_character_file(root.path_join("samples/ddb-100000001.json")).character.get("id"), "ddb-100000001")
+	var saved_back: Dictionary = JSON.parse_string(JSON.stringify(ch))
+	eq("refresh id from a saved file", Roster.source_id(saved_back), "100000001")
+	eq("refresh id is a valid link", Fetch.parse_id(Roster.source_id(saved_back)), "100000001")
+	var smp: Dictionary = ch.duplicate(true)
+	smp.meta["sample"] = true
+	var smp_list: Control = Roster.new()
+	var smp_card: Control = smp_list._card(smp, {"theme": "obsidian", "name": "Tamsin Vale"})
+	eq("sample has no Refresh", smp_card.get_meta("inner").get_child(0).get_child_count(), 1)
+	smp_card.free()
+	smp_list.free()
+	eq("open a non-character", Roster.read_character_file("res://project.godot").error != "", true)
+
+	var Sheet = load("res://ui/sheet.gd")
+	var fb := {"level": 3, "damage": {"dice": "8d6", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d6"}]}}
+	eq("upcast dice", "%s, %s, %s" % [Sheet.dice_at(fb, "8d6", 3), Sheet.dice_at(fb, "8d6", 5), Sheet.dice_at({"level": 1, "damage": {"dice": "1d4 + 1", "scaling": "slot-level", "steps": []}}, "1d4+1", 3)], "8d6, 10d6, 1d4+1")
+	eq("Magic Missile darts", "%s, %s, %d" % [Sheet.upcast_note({"name": "Magic Missile", "level": 1}, 1), Sheet.upcast_note({"name": "Magic Missile", "level": 1}, 3), Sheet.upcast_note({"name": "Fireball", "level": 3}, 4).length()], "3 darts, 5 darts, 0")
+	eq("range without the area", "%s | %s | %s" % [Rules.range_text({"origin": "Ranged", "feet": 150, "aoeType": "Sphere", "aoeValue": 20}, false), Rules.area_text({"origin": "Ranged", "feet": 150, "aoeType": "Sphere", "aoeValue": 20}), Rules.range_text({"origin": "Self", "aoeType": "Cone", "aoeValue": 15})], "150 ft. | 20 ft. Sphere | Self (15 ft. Cone)")
+
+	# Rituals and the prepared limit (a 2014 wizard 5 with Int 16: 5 + 3 = 8)
+	var wz := {"meta": {"rules": "2014"}, "abilities": {"int": {"base": 16}}, "classes": [{"name": "Wizard", "level": 5, "spellcasting": {"ability": "int"}}], "spells": [
+		{"name": "Find Familiar", "level": 1, "source": "Wizard", "ritual": true, "prepared": false},
+		{"name": "Augury", "level": 2, "source": "Cleric", "ritual": true, "prepared": false},
+		{"name": "Detect Magic", "level": 1, "source": "Cleric", "ritual": true, "prepared": true},
+		{"name": "Light", "level": 0, "source": "Wizard", "ritual": false, "prepared": true}]}
+	for k in 9:
+		wz.spells.append({"name": "S%d" % k, "level": 1, "source": "Wizard", "prepared": k < 8})
+	wz.spells.append({"name": "Always", "level": 1, "source": "Wizard", "prepared": true, "alwaysPrepared": true})
+	var qc := {"spells": [{"name": "Magic Missile", "level": 1, "prepared": true}],
+		"spellSlots": {"standard": [{"level": 1, "max": 2, "used": 0}, {"level": 2, "max": 1, "used": 0}]}}
+	var qlv := []
+	for k in 3:
+		var ql: int = Play.quick_level(qc, 0)
+		qlv.append(ql)
+		if ql > 0:
+			Play.cast(qc, 0, ql)
+	eq("plain Cast never takes a higher slot by itself", "%s, level 2 left %d" % [str(qlv), 1 - int(qc.spellSlots.standard[1].used)], "[1, 1, -1], level 2 left 1")
+	eq("ritual: wizard unprepared, cleric needs it prepared", "%s %s %s %s" % [Play.can_ritual(wz, 0), Play.can_ritual(wz, 1), Play.can_ritual(wz, 2), Play.can_ritual(wz, 3)], "true false true false")
+	var lim: Array = Play.prepare_limits(wz, Rules.compute(wz))
+	eq("prepared limit 2014 wizard", "%s %d of %d" % [lim[0].className, lim[0].count, lim[0].max], "Wizard 8 of 8")
+	wz.meta.rules = "2024"
+	eq("prepared limit 2024 wizard 5", Play.prepare_limits(wz, Rules.compute(wz))[0].max, 9)
+	wz.meta.rules = "2014"
+	wz.classes = [{"name": "Paladin", "level": 5, "spellcasting": {"ability": "cha"}}, {"name": "Warlock", "level": 2, "spellcasting": {"ability": "cha"}}]
+	eq("prepared limit paladin, none for warlock", Play.prepare_limits(wz, Rules.compute(wz)).map(func(l): return "%s %d" % [l.className, l.max]), ["Paladin 2"])
+	eq("refresh only from D&D Beyond, not the sample", "%s %s %s" % [Refresh.can_refresh({"meta": {"source": "dndbeyond", "sourceId": 5.0}}), Refresh.can_refresh({"meta": {"source": "dndbeyond", "sourceId": 5.0, "sample": true}}), Refresh.can_refresh({"meta": {"source": "file"}})], "true false false")
+
+	# ---------- gear ----------
+	var g := {"identity": {"size": "Medium"}, "abilities": {"str": {"base": 8}}, "currency": {"pp": 3, "gp": 10, "ep": 0, "sp": 45, "cp": 12},
+		"gearRules": {"encumbrance": "variant", "coinWeight": false},
+		"items": [{"id": "1", "name": "Bag of Holding", "weight": 15.0, "quantity": 1, "isContainer": true, "contentsWeight": 0.0, "containerId": null},
+			{"id": "2", "name": "Fine clothes", "weight": 6.0, "quantity": 1, "containerId": "1"},
+			{"id": "3", "name": "Rope", "weight": 10.0, "quantity": 3, "containerId": null},
+			{"id": "4", "name": "Wand", "weight": 1.0, "quantity": 1, "containerId": null, "requiresAttunement": false,
+				"charges": {"max": 7, "used": 6, "reset": "dawn", "resetText": "regains 1d6 + 1 expended charges daily at dawn"}},
+			{"id": "5", "name": "A", "attuned": true}, {"id": "6", "name": "B", "attuned": true}, {"id": "7", "name": "C"}, {"id": "8", "name": "D"}]}
+	var gw: Dictionary = Rules.carrying(g, 8)
+	eq("weight: bag contents don't count", "%s of %s, %s" % [U.ns(gw.carried), U.ns(gw.capacity), gw.status], "46 of 120, encumbered")
+	g.state = {"coinWeight": true}
+	eq("weight: coins at 50 to a pound when switched on", Rules.carrying(g, 8).coins, 1.4)
+	eq("attunement stops at three", "%s %s %d" % [Play.set_attuned(g, "7", true), Play.set_attuned(g, "8", true), Play.attuned_count(g)], "true false 3")
+	eq("can't put a bag inside what's inside it", "%s %s" % [Play.move_item(g, "1", "2"), Play.move_item(g, "3", "1")], "false true")
+	var rg: Array = Play.recharge_items(g, true)
+	var wl: int = 7 - int(g.items[3].charges.used)
+	var cloak: Dictionary = {}
+	for e in SRDItems.all():
+		if e.name == "Cloak of Protection":
+			cloak = e
+	var ac_before: int = Rules.compute(ch).armorClass.total
+	var cid: String = Play.add_item(ch, cloak.merged({"equipped": true}))
+	var ac_unattuned: int = Rules.compute(ch).armorClass.total
+	Play.set_attuned(ch, cid, true)
+	eq("an added Cloak of Protection: +1 AC once attuned", "%d %d" % [ac_unattuned - ac_before, Rules.compute(ch).armorClass.total - ac_before], "0 1")
+	Play.remove_item(ch, cid)
+	var pot: String = Play.add_item(ch, {"name": "Potion of Healing", "quantity": 2})
+	Play.damage(ch, 10)
+	var hp0: int = Rules.compute(ch).hitPoints.current
+	var pr: Dictionary = Play.use_item(ch, pot, 1, true)
+	var healed: int = Rules.compute(ch).hitPoints.current - hp0
+	eq("drink a Potion of Healing: 2d4 + 2 healed, one fewer", "%s %s %d" % [healed >= 4 and healed <= 10, healed == int(pr.total), int(Play.item(ch, pot).quantity)], "true true 1")
+	Play.remove_item(ch, pot)
+	var wd: String = Play.add_item(ch, {"name": "Wand of Magic Missiles", "charges": 7})
+	var wr: Dictionary = Play.use_item(ch, wd, 2)
+	eq("wand: 2 charges, 4 darts of 1d4 + 1", "%s %s %d, message +%ds" % [str(wr.text).begins_with("4 darts"), int(wr.total) >= 8 and int(wr.total) <= 20, int(Play.item(ch, wd).charges.used), wr.extra], "true true 2, message +1s")
+	Play.remove_item(ch, wd)
+	eq("dawn recharge rolls 1d6 + 1", "%s %s" % [wl >= 3 and wl <= 7, rg[0].ends_with("(1d6 + 1)")], "true true")
+	eq("pay 25 gp in gold only: not enough gold", "%s %s" % [Play.pay(g, 25, "gp", "exact"), g.currency.gp], "false 10")
+	eq("pay 25 gp with change: gold, then breaks platinum, silver kept", "%s %s" % [Play.pay(g, 25, "gp"), JSON.stringify(g.currency)], 'true {"cp":12,"ep":0,"gp":5,"pp":1,"sp":45}')
+	eq("pay 3 gp in gold only", "%s %s" % [Play.pay(g, 3, "gp", "exact"), g.currency.gp], "true 2")
+	eq("can't pay more than you have", "%s %d" % [Play.pay(g, 100, "pp"), Play.coins_cp(g)], "false 1662")
+	# Refresh: the app's change kept unless D&D Beyond changed the same thing; own items kept.
+	var base := {"items": {"9": {"equipped": false, "attuned": false, "quantity": 1.0, "used": 0, "containerId": null}}, "currency": {"pp": 0, "gp": 50, "ep": 0, "sp": 0, "cp": 0}}
+	var old_c := {"state": {}, "ddbBase": base, "currency": {"pp": 0, "gp": 30, "ep": 0, "sp": 0, "cp": 0},
+		"items": [{"id": "9", "name": "Staff", "equipped": true, "quantity": 1.0}, {"id": "own-1", "name": "Bandit's map", "quantity": 1}]}
+	var new_c := {"state": {}, "ddbBase": base.duplicate(true), "currency": {"pp": 0, "gp": 50, "ep": 0, "sp": 7, "cp": 0}, "items": [{"id": "9", "name": "Staff", "equipped": false, "quantity": 1.0}]}
+	var mg: Dictionary = Refresh.merge(old_c, new_c)
+	eq("refresh keeps the app's equip, coins and own items", "%s %d %d %d" % [mg.items[0].equipped, mg.items.size(), mg.currency.gp, mg.currency.sp], "true 2 30 7")
+	new_c.items[0].quantity = 2.0
+	new_c.ddbBase.items["9"].quantity = 2.0
+	old_c.state["gearRemoved"] = ["9"]
+	var oldc := {"meta": {"source": "dndbeyond"}, "currency": {"gp": 5}, "items": [{"id": "9", "name": "Staff", "equipped": false, "quantity": 1.0}]}
+	Play.ensure_ddb_base(oldc)
+	oldc.items[0].equipped = true
+	eq("a character from before today keeps its gear changes too", Refresh.merge(oldc, {"state": {}, "ddbBase": {"items": {"9": {"equipped": false, "attuned": false, "quantity": 1.0, "used": 0, "containerId": null}}, "currency": {"gp": 5}}, "currency": {"gp": 5}, "items": [{"id": "9", "name": "Staff", "equipped": false, "quantity": 1.0}]}).items[0].equipped, true)
+	eq("an item removed in the app comes back when D&D Beyond changes it", Refresh.merge(old_c, new_c).items.size(), 2)
+
+	# The agent only asks; the player's Yes applies it (the user's rule).
+	var agc := ImportDDB.convert(raw)
+	agc["id"] = "agent-test"
+	agc.currency = {"pp": 0, "gp": 20, "ep": 0, "sp": 0, "cp": 0}
+	var adk = AgentDesk.for_character(agc)
+	var ahp: int = Rules.compute(agc).hitPoints.current
+	var amx: int = Rules.compute(agc).hitPoints.max
+	var apr: Dictionary = adk.propose([{"op": "damage", "amount": 7}, {"op": "coins", "amount": 5, "coin": "gp"}, {"op": "add_item", "name": "Torch", "quantity": 2}], "Arrow trap, and the torches")
+	eq("a proposal changes nothing until Yes", "%s %d %d" % [apr.ok, Rules.compute(agc).hitPoints.current, agc.currency.gp], "true %d 20" % ahp)
+	eq("the proposal says what changes", ", ".join(apr.lines), "HP %d / %d → %d / %d, Gold 20 → 15, Add Torch ×2" % [ahp, amx, ahp - 7, amx])
+	eq("it asks the player", apr.question, "Should I make that change for you?")
+	eq("typed yes/no only counts as the whole message", "%s|%s|%s|%s" % [adk.typed_answer("Yes!"), adk.typed_answer("No thanks."), adk.typed_answer("yes but what about my AC"), adk.typed_answer("Don’t")], "yes|no||no")
+	eq("Yes applies it", "%s %d %d" % [adk.answer(apr.id, true), Rules.compute(agc).hitPoints.current, agc.currency.gp], "applied %d 15" % (ahp - 7))
+	eq("an answered proposal can't be applied twice", "%s %d" % [adk.answer(apr.id, true), agc.currency.gp], "applied 15")
+	var ap2: Dictionary = adk.propose([{"op": "heal", "amount": 3}])
+	eq("No leaves it", "%s %d" % [adk.answer(ap2.id, false), Rules.compute(agc).hitPoints.current], "rejected %d" % (ahp - 7))
+	var ap3: Dictionary = adk.propose([{"op": "heal", "amount": 3}])
+	Play.damage(agc, 1)
+	eq("a change made meanwhile makes it stale", "%s %d" % [adk.answer(ap3.id, true), Rules.compute(agc).hitPoints.current], "stale %d" % (ahp - 8))
+	eq("no typed answer without one question waiting", adk.typed_answer("yes"), "")
+	eq("can't pay more than there is", adk.propose([{"op": "coins", "amount": 500}]).get("error"), "not_enough")
+	eq("unknown things are refused", "%s %s" % [adk.propose([{"op": "remove_item", "item": "Vorpal Sword"}]).error, adk.propose([{"op": "delete_character"}]).error], "not_found unknown_op")
+	eq("the same desk for the same character", AgentDesk.for_character(agc) == adk, true)
+
+	# The agent's web tools: DuckDuckGo's results page, a page as Markdown, the SRD through Open5e.
+	var ddg := """<div class="result results_links results_links_deep result--ad "><a class="result__a" href="//duckduckgo.com/y.js?ad=1">Buy dice</a></div>
+<div class="result results_links web-result "><h2 class="result__title"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Frules%2Fgrapple%3Fa%3D1&amp;rut=abc">Grapple &amp; Shove <b>Rules</b></a></h2>
+<a class="result__snippet" href="x">How to <b>grapple</b> in 5e.</a></div>
+<div class="result results_links web-result "><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2F5e.tools%2Fbook.html&amp;rut=x">5etools</a></div>"""
+	var sr: Array = Web.parse_search(ddg)
+	eq("search: ads and unlicensed book sites left out", sr.size(), 1)
+	eq("search: the real link, title and snippet", "%s | %s | %s" % [sr[0].url, sr[0].title, sr[0].snippet], "https://example.org/rules/grapple?a=1 | Grapple & Shove Rules | How to grapple in 5e.")
+	eq("search as Markdown", Web.search_markdown("grapple", sr).split("\n")[2], "1. [Grapple & Shove Rules](https://example.org/rules/grapple?a=1)")
+	var page := """<html><head><title>Cover &ndash; Rules</title><style>p{}</style></head><body><nav><a href="/">Home</a></nav>
+<main><h1>Cover</h1><p>Walls give <b>half cover</b> (+2 AC) &amp; more. See <a href="/rules/dex">Dexterity saves</a>.</p>
+<ul><li>Half: +2</li><li>Three-quarters: +5</li></ul><script>alert(1)</script>""" + "<p>Filler text.</p>".repeat(40) + """</main><footer>© site</footer></body></html>"""
+	var pm: Dictionary = Web.html_to_markdown(page, "https://example.org/rules/cover")
+	eq("page: title", pm.title, "Cover – Rules")
+	eq("page: heading, bold, links made whole", pm.markdown.split("\n\n").slice(0, 2), ["# Cover", "Walls give **half cover** (+2 AC) & more. See [Dexterity saves](https://example.org/rules/dex)."])
+	eq("page: lists, no scripts, menus or footers", "%s|%s|%s|%s" % [pm.markdown.contains("- Half: +2\n- Three-quarters: +5"), pm.markdown.contains("alert"), pm.markdown.contains("Home"), pm.markdown.contains("©")], "true|false|false|false")
+	eq("page: cut when long", Web.html_to_markdown(page, "", 120).cut, true)
+	eq("relative links", "%s %s" % [Web.absolute("b.html", "https://x.org/a/c.html"), Web.absolute("//cdn.x.org/i", "https://x.org/")], "https://x.org/a/b.html https://cdn.x.org/i")
+	eq("entities", Web.entities("&#39;a&#x27; &lt;b&gt; &frac12; &zork;"), "'a' <b> ½ &zork;")
+	eq("pages on this computer or the home network aren't read", [Web.refuse("http://127.0.0.1:8080/mcp") != "", Web.refuse("http://192.168.1.5/") != "", Web.refuse("http://localhost/") != "", Web.refuse("file:///etc/passwd") != "", Web.refuse("https://example.org/") == "", Web.refuse("https://5e.tools/x") != ""], [true, true, true, true, true, true])
+	var o5 := JSON.stringify({"results": [
+		{"key": "srd_fireball", "name": "Fireball", "document": "srd", "level": 3, "desc": "A bright streak (2014).", "url": "https://api.open5e.com/v2/spells/srd_fireball/"},
+		{"key": "srd-2024_delayed-blast-fireball", "name": "Delayed Blast Fireball", "document": {"key": "srd-2024", "name": "System Reference Document 5.2"}, "level": 7, "desc": "…", "url": "https://api.open5e.com/v2/spells/srd-2024_delayed-blast-fireball/"},
+		{"key": "srd-2024_fireball", "name": "Fireball", "document": {"key": "srd-2024", "name": "System Reference Document 5.2"}, "level": 3, "school": {"name": "Evocation"}, "concentration": false, "damage_roll": "8d6", "desc": "A bright streak flashes (2024).", "url": "https://api.open5e.com/v2/spells/srd-2024_fireball/"}]})
+	var rm := Web.rules_markdown("fireball", [o5], "2024")
+	eq("SRD: the player's edition first, with its facts and link", rm.split("\n").slice(2, 6), ["### Fireball (SRD 5.2)", "damage roll: 8d6 · level: 3 · school: Evocation", "A bright streak flashes (2024).", "Source: SRD 5.2, https://open5e.com/spells/srd-2024_fireball"])
+	eq("SRD: the other edition next, the rest listed", "%s|%s" % [rm.contains("### Fireball (SRD 5.1)"), rm.contains("- Also: Delayed Blast Fireball (SRD 5.2)")], "true|true")
+	eq("SRD: the edition-first order flips for 2014", Web.rules_markdown("fireball", [o5], "2014").split("\n")[2], "### Fireball (SRD 5.1)")
+	eq("Open5e addresses", Web.rules_urls("fire ball", "spell"), ["https://api.open5e.com/v2/spells/?name__icontains=fire%20ball&document__key__in=srd-2014,srd-2024,core&limit=6"])
+	eq("the web tools wait for the network", AgentTools.run(adk, "web_search", {"query": "cover"}).has("web"), true)
+	eq("an ACP command line", AgentPrefs.split_command("npx -y \"my agent\" --flag ''"), ["npx", "-y", "my agent", "--flag", ""])
+
+	# Notes, checks and the agent's own files.
+	var np: Dictionary = adk.propose([{"op": "note", "page": "My notes", "text": "Owes Snag 5 gp."}], "Remember the debt")
+	eq("a note is asked first", "%s|%s" % [np.ok, ", ".join(np.lines)], "true|Write My notes: “Owes Snag 5 gp.”")
+	adk.answer(np.id, true)
+	var np2: Dictionary = adk.propose([{"op": "note", "page": "mine", "text": "Paid back."}])
+	eq("adding to a note shows only what's added", ", ".join(np2.lines), "Add to My notes: “Paid back.”")
+	adk.answer(np2.id, true)
+	eq("the note reads back", AgentTools.notes(agc, "my notes"), "My notes:\nOwes Snag 5 gp.\n\nPaid back.")
+	var ck: String = AgentTools.run(adk, "check", {"what": "Wisdom save", "mode": "advantage"}).content[0].text
+	eq("a check uses the sheet's bonus", ck.begins_with("Wisdom saving throw: d20 (") and ck.contains("Advantage: ") and ck.contains("this roll's own") and ck.contains("%s %d = " % ["+" if Rules.compute(agc).saves.wis.total >= 0 else "−", absi(Rules.compute(agc).saves.wis.total)]), true)
+	# The agent's check follows the sheet's status rules; its status ops go through Yes/No.
+	var sp2: Dictionary = adk.propose([{"op": "condition", "name": "poisoned"}, {"op": "next_roll", "mode": "advantage"}])
+	eq("status ops read as changes", sp2.lines.has("Conditions none → Poisoned") and sp2.lines.has("Next roll normal → advantage"), true)
+	adk.answer(sp2.id, true)
+	var ck2: String = AgentTools.run(adk, "check", {"what": "Stealth"}).content[0].text
+	eq("a check uses conditions and the one-roll mark", ck2.contains("one-roll advantage (used up now)") and ck2.contains("Poisoned (while on)") and ck2.contains("cancel out"), true)
+	eq("…and the mark is used up", Play.next_roll(agc), "")
+	eq("the sheet text has the status", AgentTools.status_text(agc).begins_with("Status: Poisoned (Disadvantage"), true)
+	var sp3: Dictionary = adk.propose([{"op": "condition", "name": "Poisoned", "on": false}, {"op": "concentrate", "spell": "flaming sphere"}])
+	adk.answer(sp3.id, true)
+	eq("concentrate finds the spell by name", Play.concentration(agc), "Flaming Sphere")
+	var sp4: Dictionary = adk.propose([{"op": "damage", "amount": 7}])
+	adk.answer(sp4.id, true)
+	eq("the desk keeps the damage for the concentration save", adk.last_damage, 7)
+	eq("an unknown check is an error", AgentTools.run(adk, "check", {"what": "Juggling"}).get("isError", false), true)
+	eq("files: write, append, read, list", "%s|%s|%s" % [AgentTools.files(agc, "write", "loot.md", "- rope").content[0].text, AgentTools.files(agc, "append", "loot.md", "\n- lamp").content[0].text, AgentTools.files(agc, "read", "loot.md").content[0].text], "Saved loot.md (6 bytes).|Saved loot.md (13 bytes).|- rope\n- lamp")
+	eq("files: no paths outside the folder", "%s %s" % [AgentTools.files(agc, "read", "../../app.cfg").get("isError", false), AgentTools.files(agc, "write", ".hidden", "x").get("isError", false)], "true true")
+	AgentTools.files(agc, "delete", "loot.md")
+	eq("files: delete", AgentTools.files(agc, "list", "").content[0].text, "No files yet.")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(AgentTools.files_dir(agc)))
+
+	# A portrait offer: checked bytes, asked first, saved only on Yes.
+	var oimg := Image.create(8, 8, false, Image.FORMAT_RGB8)
+	oimg.fill(Color.RED)
+	var pjob := {"tool": "set_portrait", "url": "https://example.org/tamsin.png", "note": ""}
+	eq("not a picture is refused", AgentTools.web_result(adk, pjob, [{"code": 200, "body": "<html>", "bytes": "<html>".to_utf8_buffer()}]).get("isError", false), true)
+	var opw: Dictionary = AgentTools.web_result(adk, pjob, [{"code": 200, "body": "", "bytes": oimg.save_png_to_buffer()}])
+	eq("a picture becomes a question", "%s|%s" % [opw.has("wait"), ", ".join(adk.proposals[opw.wait].lines)], "true|Portrait → from example.org")
+	var PortraitsT = load("res://core/portraits.gd")
+	var had := FileAccess.file_exists(PortraitsT.path_for(str(agc.id)))
+	adk.answer(opw.wait, true)
+	eq("Yes saves it", FileAccess.file_exists(PortraitsT.path_for(str(agc.id))) and not had, true)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PortraitsT.path_for(str(agc.id))))
+
+	# The agent's Markdown in the chat.
+	var MD = load("res://ui/markdown.gd")
+	var lc := Color("#336699")
+	eq("Markdown: bold, italics, code", MD.to_bbcode("**Half cover** gives *+2* to `AC`", lc), "[b]Half cover[/b] gives [i]+2[/i] to [code]AC[/code]")
+	eq("Markdown: links and bare addresses", MD.to_bbcode("See [SRD 5.2](https://open5e.com/x) or https://example.org/a.", lc), "See [url=https://open5e.com/x][color=#336699][u]SRD 5.2[/u][/color][/url] or [url=https://example.org/a][color=#336699][u]https://example.org/a[/u][/color][/url].")
+	eq("Markdown: lists, headings, no BBCode of its own", MD.to_bbcode("## Cover\n- Half: +2\n2. [color=red]x[/color]", lc), "[b]Cover[/b]\n•  Half: +2\n2.  [lb]color=red[rb]x[lb]/color[rb]")
+	eq("Markdown: not a link without http", MD.to_bbcode("[x](javascript:alert(1)) a*b*c 2*3*4", lc), "[lb]x[rb](javascript:alert(1)) a*b*c 2*3*4")
+
+	# Through my computer: what the agent may do on the computer (only files in ~/CharacterCompanion).
+	var PL = load("res://core/plasma_link.gd")
+	var cb := "/home/x/Documents/Character Companion"
+	var preq := func(kind: String, path: String) -> Dictionary:
+		return {"toolCall": {"kind": kind, "locations": [{"path": path}], "rawInput": {"file_path": path}}}
+	eq("folder: write in a character's folder", PL.inside(preq.call("edit", cb + "/sela/notes.md"), cb), true)
+	eq("folder: read another character's", PL.inside(preq.call("read", cb + "/snag/loot.md"), cb), true)
+	eq("folder: not outside", PL.inside(preq.call("edit", "/home/x/.bashrc"), cb), false)
+	eq("folder: not a look-alike folder", PL.inside(preq.call("edit", cb + "Evil/x.md"), cb), false)
+	eq("folder: no ..", PL.inside(preq.call("edit", cb + "/sela/../../.ssh/k"), cb), false)
+	eq("folder: no commands", PL.inside({"toolCall": {"kind": "execute", "rawInput": {"command": "ls " + cb}}}, cb), false)
+	# Protocol 34: the app's own tools for the agent on the computer.
+	var AT = load("res://core/agent_tools.gd")
+	var rtl: Array = AT.relay_list()
+	eq("relay tools: the chosen eleven", rtl.size(), 11)
+	eq("relay tools: no screenshot or files", rtl.filter(func(x): return x.name in ["screenshot", "files", "web_fetch", "journal_write"]).size(), 0)
+	eq("relay tools: a change waits 10 minutes", rtl.filter(func(x): return x.name == "propose_change")[0]._meta["io.github.plasmallm/longest_ms"], 600000)
+	eq("relay tools: valid names", rtl.filter(func(x): return not RegEx.create_from_string("^[A-Za-z0-9_-]{1,40}$").search(x.name)).size(), 0)
+	eq("relay tools: readme under 4000", AT.relay_readme().length() < 4000, true)
+	eq("relay tools: list under 256 KB", JSON.stringify(rtl).length() < 256000, true)
+	# Reading aloud (core/agent_voice.gd).
+	var VO = load("res://core/agent_voice.gd")
+	eq("voice: links read as their text, no address", VO.plain("Source: [SRD 5.2 · Grapple](https://x.org/a) and https://y.com/b"), "Source: SRD 5.2 · Grapple and")
+	eq("voice: no stars, bullets or headings", VO.plain("## Yes\n\n- **one hand** free\n1. `DC` 13"), "Yes\none hand free\nDC 13")
+	eq("voice: code left out", VO.plain("Roll:\n```\n1d20+5\n```\nDone."), "Roll:\nDone.")
+	eq("voice: long text in pieces", VO._parts("Ab. ".repeat(1200)).size() > 1, true)
+	eq("voice: a tool for every link", AT.list().filter(func(x): return x.name == "voice").size(), 1)
+	eq("voice: through my computer too", AT.RELAY_TOOLS.has("voice"), true)
+	# Voice on turns short answers on; off puts them back (the player's prefs kept as they were).
+	var PF = load("res://core/agent_prefs.gd")
+	var pkeep := FileAccess.get_file_as_string(PF.PATH) if FileAccess.file_exists(PF.PATH) else ""
+	PF.set_values({"voice": false, "short": false})
+	VO.set_on(true)
+	eq("voice on: short answers on", PF.value("short"), true)
+	eq("voice on: the agent is told", AT.system_prompt({"identity": {"name": "X"}}, "tools").contains("reads your answers aloud"), true)
+	VO.set_on(false)
+	eq("voice off: short answers back off", PF.value("short"), false)
+	PF.set_values({"short": true})
+	VO.set_on(true)
+	VO.set_on(false)
+	eq("voice off: short answers stay on if they were", PF.value("short"), true)
+	if pkeep != "":
+		var pf := FileAccess.open(PF.PATH, FileAccess.WRITE)
+		pf.store_string(pkeep)
+		pf.close()
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PF.PATH))
+	var vm := {"text": "First part.\n\nSecond"}
+	VO.feed(vm)
+	eq("voice: off, nothing kept to say later", vm._said, vm.text.length())
+	var pcc := func(n: String, title := "x", srv = null) -> Dictionary:
+		var c := {"toolName": n}
+		if srv != null:
+			c["mcpServer"] = {"name": srv}
+		return {"toolCall": {"title": title, "_meta": {"claudeCode": c}}}
+	eq("permission: never by title alone", PL.is_app_tool({"toolCall": {"title": "mcp__characters__check"}}), false)
+	eq("permission: a command named like a tool", PL.is_app_tool(pcc.call("Bash", "mcp__characters__roll && rm -rf ~")), false)
+	eq("permission: our tool by Claude's name", PL.is_app_tool(pcc.call("mcp__characters__sheet")), true)
+	eq("permission: and its server", PL.is_app_tool(pcc.call("mcp__characters__sheet", "x", "characters")), true)
+	eq("permission: another server's", PL.is_app_tool(pcc.call("mcp__characters__sheet", "x", "tablet")), false)
+	eq("permission: not the tablet", PL.is_app_tool(pcc.call("mcp__tablet__tap")), false)
+	eq("permission: not an unlisted tool", PL.is_app_tool(pcc.call("mcp__characters__files")), false)
+	eq("permission: nothing after the name", PL.is_app_tool(pcc.call("mcp__characters__roll2")), false)
+	eq("which character: its own folder", PL.which_character(cb + "/snag", cb, cb + "/snag"), "")
+	eq("which character: the shared folder", PL.which_character(cb, cb, cb + "/snag"), "")
+	eq("which character: another one", PL.which_character(cb + "/sela/", cb, cb + "/snag"), "sela")
+	eq("prompt: relay with tools has no change blocks", AT.system_prompt({}, "relay_tools", cb).contains("Don't write change blocks"), true)
+	eq("prompt: relay without tools has change blocks", AT.system_prompt({}, "relay", cb).contains("```change"), true)
+
+	# Which model thinks: start on Sonnet, and the note after an approved switch.
+	var mopts := [{"id": "model", "category": "model", "currentValue": "opus",
+		"options": [{"value": "opus", "name": "Opus"}, {"value": "sonnet", "name": "Sonnet"}]}]
+	eq("model: Opus chat goes to Sonnet", PL.sonnet_pick(mopts), {"id": "model", "value": "sonnet"})
+	mopts[0].currentValue = "sonnet"
+	eq("model: already Sonnet, nothing sent", PL.sonnet_pick(mopts), {})
+	eq("model: grouped options", PL.sonnet_pick([{"id": "m", "category": "model", "currentValue": "default",
+		"options": [{"group": "g", "options": [{"value": "default", "name": "Default"}, {"value": "claude-sonnet-5-5", "name": "Sonnet 5.5"}]}]}]), {"id": "m", "value": "claude-sonnet-5-5"})
+	eq("model: no model option", PL.sonnet_pick([]), {})
+	var hopts := [{"id": "model", "category": "model", "currentValue": "haiku",
+		"options": [{"value": "opus", "name": "Opus"}, {"value": "sonnet", "name": "Sonnet"}, {"value": "haiku", "name": "Haiku"}]}]
+	eq("model: Haiku kept when the wizard chooses", PL.sonnet_pick(hopts, true), {})
+	eq("model: Haiku back to Sonnet when it may not", PL.sonnet_pick(hopts, false), {"id": "model", "value": "sonnet"})
+	hopts[0].currentValue = "opus"
+	eq("model: never stays on Opus", PL.sonnet_pick(hopts, true), {"id": "model", "value": "sonnet"})
+	eq("switch note: down a model", PL.switch_note({"target": "Haiku 5.5", "current": "Sonnet 5.5"}, "Morwen"), "Morwen has opted for the efficient answer… (Haiku 5.5)")
+	eq("switch note: up a model", PL.switch_note({"target": "Opus 5.5 at High", "current": "Sonnet 5.5 at Medium"}, "Morwen"), "Morwen chose the intelligent answer… (Opus 5.5 at High)")
+	eq("switch note: effort only", PL.switch_note({"target": "Sonnet 5.5 at Low", "current": "Sonnet 5.5 at High"}, "Morwen"), "Morwen has opted for the efficient answer… (Sonnet 5.5 at Low)")
+	eq("folder: no paths, no", PL.inside({"toolCall": {"kind": "edit"}}, cb), false)
+	eq("folder: one path outside spoils it", PL.inside({"toolCall": {"kind": "edit", "locations": [{"path": cb + "/a.md"}, {"path": "/etc/x"}]}}, cb), false)
+	eq("folder: no home known, no", PL.inside(preq.call("edit", "/Documents/Character Companion/a.md"), "/Documents/Character Companion"), false)
+	# Change blocks in the agent's answer: hidden from the chat, turned into Yes/No cards.
+	var araw := "Added it.\n```change\n{\"note\": \"test\", \"ops\": [{\"op\": \"note\", \"page\": \"My notes\", \"text\": \"test\", \"append\": true}]}\n```"
+	eq("change block: hidden", PL.visible_part(araw), "Added it.\n")
+	eq("change block: start held back", PL.visible_part("Added it. ``"), "Added it. ")
+	eq("change block: plain code shown", PL.visible_part("Use `x` or ```py"), "Use `x` or ```py")
+	var blocks: Array = PL.change_blocks(araw)
+	eq("change block: read", "%d %s %s" % [blocks.size(), blocks[0].note, blocks[0].ops[0].op], "1 test note")
+	eq("change block: bad JSON left out", PL.change_blocks("```change\n{oops\n```").size(), 0)
+	# A streamed answer with a change block: the chat shows the words, then a Yes/No card.
+	var rdk = AgentDesk.new()
+	rdk.ch = agc.duplicate(true)
+	var rl = PL.new()
+	rl.desk = rdk
+	rl.state = "busy"
+	var half := araw.length() / 2
+	for piece in [araw.substr(0, 12), araw.substr(12, half - 12), araw.substr(half)]:
+		rl._chunk(piece)
+	rl._finish_turn()
+	var whos := []
+	for m in rdk.messages:
+		whos.append(str(m.who) + (":" + str(m.text).strip_edges() if m.who == "agent" else ""))
+	eq("change block: words then a card", ", ".join(whos), "agent:Added it., change")
+	eq("change block: Yes writes the note", "%s %s" % [rdk.answer(rl._asked[0], true) if rl._asked.size() else "none", AgentDesk.note_text(rdk.ch, "mine").contains("test")], "applied true")
+	rl.free()
+
+	# The agent's name: one from the pool (the pack's, or "Wizard"), another on request.
+	var APr = load("res://core/agent_prefs.gd")
+	eq("name: from the pool", APr.wizards().has(APr.random_name()), true)
+	var other_ok := true
+	var first := str(APr.wizards()[0])
+	for i in 30:
+		if APr.wizards().size() > 1 and APr.random_name(first) == first:
+			other_ok = false
+	eq("name: another is another", other_ok, true)
+
+	# A map from a photo (core/map_photo.gd): edges → corners, the homography, the grid.
+	var MP = load("res://core/map_photo.gd")
+	var cs := [Vector2(345, 635), Vector2(1590, 640), Vector2(1768, 1447), Vector2(45, 1305)]
+	var back: Array = MP.corners_from_edges(MP.edges_from_corners(cs))
+	eq("map: edges give the corners back", back.size() == 4 and back[2].distance_to(cs[2]) < 0.01 and back[0].distance_to(cs[0]) < 0.01, true)
+	# Edges given by any two points along them, past the corners (a covered corner).
+	var e := [[cs[0].lerp(cs[1], 0.3), cs[0].lerp(cs[1], 0.6)], [cs[1].lerp(cs[2], 0.2), cs[1].lerp(cs[2], 0.5)],
+		[cs[2].lerp(cs[3], 0.4), cs[2].lerp(cs[3], 0.9)], [cs[3].lerp(cs[0], 0.1), cs[3].lerp(cs[0], 0.7)]]
+	eq("map: hidden corner from two edges", MP.corners_from_edges(e)[2].distance_to(cs[2]) < 0.01, true)
+	eq("map: parallel edges", MP.corners_from_edges([[Vector2(0, 0), Vector2(1, 0)], [Vector2(0, 1), Vector2(1, 1)], [Vector2(0, 2), Vector2(1, 2)], [Vector2(0, 3), Vector2(1, 3)]]), [])
+	var hm: PackedFloat64Array = MP.uv_matrix(cs, Vector2(2048, 1536))
+	var ok_h := true
+	for i in 4:
+		var uv: Vector2 = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)][i]
+		if MP.apply(hm, uv).distance_to(Vector2(cs[i].x / 2048.0, cs[i].y / 1536.0)) > 1e-6:
+			ok_h = false
+	eq("map: homography maps the corners", ok_h, true)
+	eq("map: degenerate homography", MP.homography([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO], [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]).size(), 0)
+	eq("map: convex", MP.is_convex(cs), true)
+	eq("map: twisted", MP.is_convex([cs[0], cs[2], cs[1], cs[3]]), false)
+	eq("map: out size", MP.out_size(1.5), Vector2i(2048, 1365))
+	var sq: Dictionary = MP.default_grid(1.5)
+	eq("map: default grid", MP.grid_counts(sq), Vector2i(36, 24))
+	eq("map: grid count", MP.grid_counts(MP.grid_with_count(sq, 33, true)), Vector2i(33, 24))
+	eq("map: file name", MP.base_name("Sela: the/Bold", Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 12, "day": 5, "hour": 20, "minute": 14, "second": 0}) - Time.get_time_zone_from_system().bias * 60), "Sela- the-Bold 2026-12-05 2014")
+	var chm := {}
+	MP.add_map(chm, "/p.jpg", "/m.jpg", cs, Vector2(2048, 1536), sq)
+	eq("map: record", [chm.maps.size(), chm.maps[0].grid.across, chm.maps[0].corners[0]], [1, 36, [0.1685, 0.4134]])
+
+	var bc: Array = MP.parse_border("Here you go.\nCORNERS 0.1685,0.4134 0.7764,0.4167 0.8633,0.9421 0.022,0.8496\nThe notebook covers the bottom-right corner; 6 figures.", Vector2(2048, 1536))
+	eq("map: agent's corners", bc.size() == 4 and bc[2].distance_to(cs[2]) < 1.0, true)
+	eq("map: agent's note", MP.border_note("CORNERS 0.1,0.1 0.9,0.1 0.9,0.9 0.1,0.9\nNothing covered; 2 figures."), "Nothing covered; 2 figures.")
+	eq("map: no corners", MP.parse_border("I couldn't open it.", Vector2(100, 100)), [])
+	eq("map: twisted corners refused", MP.parse_border("CORNERS 0.1,0.1 0.9,0.9 0.9,0.1 0.1,0.9", Vector2(100, 100)), [])
+	# The agent counts the grid and finds the figures (option A, 2026-12-05).
+	var reply := "CORNERS 0.1,0.1 0.9,0.1 0.9,0.9 0.1,0.9\nGRID 36 x 24\nFIGURE 0.5,0.5 0.48,0.4,0.52,0.51 pink wizard\nFIGURE 0.2,0.8 0.18,0.7,0.22,0.81 \"Grey knight\"\nThe box hides the bottom-left corner."
+	eq("map: grid counted", MP.parse_grid(reply), Vector2i(36, 24))
+	eq("map: grid unknown", MP.parse_grid("GRID ?"), Vector2i.ZERO)
+	var figs: Array = MP.parse_figures(reply, Vector2(1000, 1000))
+	eq("map: figures read", figs.map(func(f): return [f.name, f.base]), [["pink wizard", Vector2(500, 500)], ["Grey knight", Vector2(200, 800)]])
+	eq("map: note without the lines", MP.border_note(reply), "The box hides the bottom-left corner.")
+	var sq2 := {"x": 0.0, "y": 0.0, "w": 0.1, "h": 0.1}
+	var onmap: Dictionary = MP.figure_on_map(figs[0], [Vector2(100, 100), Vector2(900, 100), Vector2(900, 900), Vector2(100, 900)], sq2)
+	eq("map: figure's base on the map", onmap.base.snapped(Vector2(0.001, 0.001)), Vector2(0.5, 0.5))
+	eq("map: figure's square", MP.square_of(onmap.base, sq2), Vector2i(5, 5))
+	var toks: Array = MP.figure_tokens([onmap], sq2)
+	eq("map: token from a figure", [toks[0].name, toks[0].color, toks[0].c, toks[0].r], ["Pink wizard", "#e07bb5", 5, 5])
+	var fimg := Image.create(100, 100, false, Image.FORMAT_RGB8)
+	fimg.fill(Color(0.4, 0.3, 0.2))
+	fimg.fill_rect(Rect2i(45, 45, 10, 10), Color.MAGENTA)
+	var cleaned: Image = MP.erase_figures(fimg, [{"box": Rect2(0.45, 0.45, 0.1, 0.1)}], sq2)
+	eq("map: figure erased", Vector3(cleaned.get_pixel(50, 50).r, cleaned.get_pixel(50, 50).g, cleaned.get_pixel(50, 50).b).distance_to(Vector3(fimg.get_pixel(10, 10).r, fimg.get_pixel(10, 10).g, fimg.get_pixel(10, 10).b)) < 0.02, true)
+	eq("map: the original kept", fimg.get_pixel(50, 50) == Color.MAGENTA, true)
+	var cnt := "GRID 48 x 27\nFIRST 0.031,0.052\nFairly sure; the bottom row is half hidden."
+	eq("map count: first crossing", MP.parse_first(cnt), Vector2(0.031, 0.052))
+	var gq: Dictionary = MP.grid_from_count({"x": 0.0, "y": 0.0, "w": 0.1, "h": 0.1}, MP.parse_grid(cnt), MP.parse_first(cnt))
+	eq("map count: squares", MP.grid_counts(gq), Vector2i(48, 27))
+	eq("map count: lined up with the crossing", [snappedf(gq.x, 0.0001), snappedf(gq.y, 0.0001)], [snappedf(fposmod(0.031, 1.0 / 48), 0.0001), snappedf(fposmod(0.052, 1.0 / 27), 0.0001)])
+	eq("map count: a guess", [MP.parse_grid("GRID 37 21 ?"), MP.grid_is_guess("GRID 37 21 ?"), MP.grid_is_guess(cnt)], [Vector2i(37, 21), true, false])
+	eq("map count: the note", MP.border_note(cnt), "Fairly sure; the bottom row is half hidden.")
+	eq("map count: prompt names the file", MP.count_prompt("the file \"map to count.jpg\"").contains("map to count.jpg"), true)
+	# The same maps on every device: send what the computer lacks, fetch what this one lacks.
+	var here := [{"map": "/phone/Maps/A 2026-12-05 2029 map.jpg", "photo": "/phone/Maps/A.jpg", "at": "2026-12-05 20:29:00", "grid": {"across": 36}},
+		{"map": "/phone/Maps/A 2026-12-01 1900 map.jpg", "photo": "", "at": "2026-12-01 19:00:00"}]
+	var there := [{"file": "A 2026-12-01 1900 map.jpg", "at": "2026-12-01 19:00:00"}, {"file": "A 2026-12-03 2100 map.jpg", "at": "2026-12-03 21:00:00"}]
+	var plan: Dictionary = MP.sync_plan(here, there)
+	eq("map sync: send", plan.send.map(func(r): return MP.map_file(r)), ["A 2026-12-05 2029 map.jpg"])
+	eq("map sync: fetch", plan.fetch.map(func(r): return MP.map_file(r)), ["A 2026-12-03 2100 map.jpg"])
+	eq("map sync: list newest first", plan.list.map(func(r): return r.file), ["A 2026-12-05 2029 map.jpg", "A 2026-12-03 2100 map.jpg", "A 2026-12-01 1900 map.jpg"])
+	eq("map sync: no device paths in the list", plan.list[0].has("map") or plan.list[0].has("photo"), false)
+	eq("map sync: grid kept", plan.list[0].grid.across, 36)
+	var chs := {"maps": here.duplicate(true)}
+	MP.take_shared(chs, plan.fetch[0], "/tablet/Maps/A 2026-12-03 2100 map.jpg")
+	MP.take_shared(chs, plan.fetch[0], "/tablet/Maps/A 2026-12-03 2100 map.jpg")
+	eq("map sync: fetched map in date order, once", chs.maps.map(func(r): return r.map.get_file()), ["A 2026-12-05 2029 map.jpg", "A 2026-12-03 2100 map.jpg", "A 2026-12-01 1900 map.jpg"])
+	eq("map sync: a map taken off this device isn't fetched again", MP.sync_plan(here, there, ["A 2026-12-03 2100 map.jpg"]).fetch.size(), 0)
+	eq("map sync: then only the fetch is left", MP.sync_plan(here, plan.list).send.size() + MP.sync_plan(here, plan.list).fetch.size(), 1)
+
+	# The rail's quick actions: 2 attacks + 3 spells; taps reorder, pins come first.
+	var rch: Dictionary = ch.duplicate(true)
+	rch.erase("state")
+	var rs := Rules.compute(rch)
+	var picks: Array = Play.rail_picks(rch, rs)
+	print("rail picks: ", picks.map(func(p): return p.key))
+	eq("rail: 2 attacks first", picks.slice(0, 2).map(func(p): return p.kind), ["attack", "attack"])
+	eq("rail: no unarmed while weapons hit harder", picks.any(func(p): return p.key == "a:Unarmed Strike"), false)
+	eq("rail: up to 3 spells", picks.filter(func(p): return p.kind == "spell").size() <= 3, true)
+	eq("rail: avg dice", Play.avg_dice("2d6+3"), 10.0)
+	var dagger: String = "a:" + str(rs.attacks.filter(func(a): return a.kind == "weapon")[-1].name)
+	for k in 3:
+		Play.count_use(rch, dagger)
+	eq("rail: most tapped attack first", Play.rail_picks(rch, rs)[0].key, dagger)
+	Play.set_pin(rch, "a:Unarmed Strike", true)
+	eq("rail: pinned first", Play.rail_picks(rch, rs)[0].key, "a:Unarmed Strike")
+	eq("rail: pinned keeps 2 others", Play.rail_picks(rch, rs).filter(func(p): return p.kind == "attack").size(), 2)
+	Play.set_pin(rch, "s:Misty Step", true)
+	eq("rail: pinned utility spell shown", Play.rail_picks(rch, rs).any(func(p): return p.key == "s:Misty Step"), true)
+	Play.set_pin(rch, "a:Unarmed Strike", false)
+	eq("rail: unpinned", Play.is_pinned(rch, "a:Unarmed Strike"), false)
+
+	# Status: conditions, exhaustion, concentration, the one-roll advantage.
+	var sch: Dictionary = ch.duplicate(true)
+	sch.erase("state")
+	sch.meta.rules = "2014"
+	eq("status: nothing at first", Play.d20_effects(sch, "attack").dis, [])
+	Play.set_condition(sch, "Poisoned", true)
+	eq("status: poisoned → attacks at disadvantage", Play.d20_effects(sch, "attack").dis, ["Poisoned"])
+	eq("status: poisoned → checks too", Play.d20_effects(sch, "check", "wis").dis, ["Poisoned"])
+	eq("status: poisoned → saves not", Play.d20_effects(sch, "save", "con").dis, [])
+	Play.set_condition(sch, "Invisible", true)
+	var rr: Dictionary = Play.roll_d20(sch, "attack")
+	eq("status: invisible + poisoned cancel, one d20", [rr.mode, rr.dice.size()], ["", 1])
+	Play.set_condition(sch, "Poisoned", false)
+	rr = Play.roll_d20(sch, "attack")
+	eq("status: invisible → advantage, two d20s, keeps the higher", [rr.mode, rr.dice.size(), rr.d == maxi(rr.dice[0], rr.dice[1])], ["adv", 2, true])
+	eq("status: the line shows both", rr.line.contains("%d and %d" % [rr.dice[0], rr.dice[1]]), true)
+	Play.set_condition(sch, "Invisible", false)
+	Play.set_next_roll(sch, "dis")
+	rr = Play.roll_d20(sch, "save", "dex")
+	eq("status: next roll disadvantage keeps the lower", [rr.mode, rr.d == mini(rr.dice[0], rr.dice[1])], ["dis", true])
+	eq("status: next roll used up", Play.next_roll(sch), "")
+	eq("status: says the one-roll one was used up", rr.line.contains("one-roll disadvantage (used up now)"), true)
+	Play.set_condition(sch, "Prone", true)
+	rr = Play.roll_d20(sch, "attack")
+	eq("status: a condition keeps it, said as lasting", [rr.mode, rr.line.contains("Prone (while on)"), rr.line.contains("one-roll")], ["dis", true, false])
+	Play.set_condition(sch, "Prone", false)
+	Play.set_condition(sch, "Restrained", true)
+	eq("status: restrained → DEX saves at disadvantage", Play.d20_effects(sch, "save", "dex").dis, ["Restrained"])
+	Play.set_condition(sch, "Restrained", false)
+	Play.concentrate(sch, "Hex")
+	eq("status: casting another ends the first", Play.concentrate(sch, "Bless"), "Hex")
+	eq("status: stunned → STR/DEX saves fail", Play.d20_effects(sch, "save", "str").fail, "")
+	eq("status: stunned ends concentration", Play.set_condition(sch, "Stunned", true), "Bless")
+	eq("status: stunned → STR/DEX saves fail", Play.d20_effects(sch, "save", "dex").fail, "Stunned")
+	eq("status: concentration DC", [Play.concentration_dc(sch, 9), Play.concentration_dc(sch, 30)], [10, 15])
+	Play.set_exhaustion(sch, 3)
+	eq("status: exhaustion 3 (2014) → attacks at disadvantage", Play.d20_effects(sch, "attack").dis, ["Exhaustion 3"])
+	eq("status: exhaustion not a condition pill", Play.conditions(sch), ["Stunned"])
+	sch.meta.rules = "2024"
+	eq("status: exhaustion 3 (2024) → −6", [Play.d20_effects(sch, "attack").minus, Play.d20_effects(sch, "attack").dis], [6, []])
+	Play.set_condition(sch, "Invisible", true)
+	eq("status: 2024 invisible → advantage on initiative", Play.d20_effects(sch, "init").adv, ["Invisible"])
+	Play.set_condition(sch, "Poisoned", true)
+	Play.skip_once(sch, "Poisoned")
+	eq("status: not this time leaves it out", Play.d20_effects(sch, "attack").dis, [])
+	rr = Play.roll_d20(sch, "attack")
+	eq("status: …for one roll only", Play.d20_effects(sch, "attack").dis, ["Poisoned"])
+	Play.set_condition(sch, "Poisoned", false)
+	Play.set_condition(sch, "Invisible", false)
+	Play.long_rest(sch)
+	eq("status: a long rest removes one exhaustion level", Play.exhaustion(sch), 2)
+	Play.set_exhaustion(sch, 0)
+	eq("status: exhaustion cleared", Play.exhaustion(sch), 0)
+
+	eq("short subclass",", ".join(["School of Evocation", "The Celestial", "Life Domain", "Hunter", "Path of the Berserker"].map(Sheet.short_subclass)), "Evocation, Celestial, Life, Hunter, Berserker")
+
+	# The fight (core/fight.gd): the turn order, rounds, conditions counting down.
+	var ftoks := [{"id": "g1", "name": "Snag", "owner": "devG"}, {"id": "e1", "name": "Sela", "owner": "devE"},
+		{"id": "m1", "name": "Goblin", "art": "goblin"}, {"id": "h1", "name": "Host", "me": true}]
+	var fgt := Fight.start(ftoks, "devH")
+	eq("fight: everyone in", fgt.list.size(), 4)
+	eq("fight: the monster rolled, players wait", [Fight.entry(fgt, "m1").init != null, Fight.entry(fgt, "g1").init, Fight.waiting(fgt).size()], [true, null, 3])
+	eq("fight: the host's own token is the host's", Fight.entry(fgt, "h1").dev, "devH")
+	Fight.set_init(fgt, "g1", 30)
+	Fight.set_init(fgt, "e1", 2)
+	Fight.set_init(fgt, "h1", 2)
+	eq("fight: highest first, waiting none", [fgt.list[0].id, Fight.waiting(fgt).size()], ["g1", 0])
+	var fnx := Fight.next(fgt)
+	eq("fight: the first Next starts round 1 with the top", [fgt.round, fgt.cur, fnx.new_round], [1, "g1", true])
+	Fight.set_cond(fgt, "g1", "Prone", true, 1)
+	Fight.set_cond(fgt, "g1", "Poisoned", true)
+	fnx = Fight.next(fgt)
+	eq("fight: Prone for 1 round wears off at the end of the turn", [fnx.expired.map(func(x): return x.n), Fight.entry(fgt, "g1").conds.size()], [["Prone"], 1])
+	var forder := []
+	for k in 6:
+		forder.append(fgt.cur)
+		Fight.next(fgt)
+	eq("fight: round 2 comes after the last", fgt.round >= 2, true)
+	eq("fight: a monster at 0 HP is skipped", Fight.next(fgt, ["m1"]).has("expired") and fgt.cur != "m1", true)
+	Fight.remove(fgt, str(fgt.cur))
+	eq("fight: removing whose turn it is passes the turn on", Fight.entry(fgt, str(fgt.cur)).is_empty(), false)
+	eq("fight: tokens added and removed follow", Fight.follow_tokens(fgt, [{"id": "g1", "name": "Snag", "owner": "devG"}, {"id": "m2", "name": "Orc", "art": "orc"}], "devH"), true)
+	eq("fight: …the orc in, the others out", fgt.list.map(func(x): return x.id).has("m2") and fgt.list.size() == 2, true)
+	eq("fight: sheet conditions keep their rounds", [Fight.sheet_conds(fgt, "g1", ["Poisoned", "Prone"]), Fight.entry(fgt, "g1").conds.size()], [true, 2])
+	eq("fight: a diagonal is one square", Fight.squares_between(Vector2i(0, 0), Vector2i(3, 2)), 3)
+	var fkit := Fight.turn_kit({"features": [{"name": "Extra Attack"}, {"name": "Cunning Action"}, {"name": "Action Surge"}]}, {"speeds": [{"type": "walk", "value": 25}, {"type": "fly", "value": 60}]})
+	eq("fight: the turn kit from the sheet", [fkit.attacks, fkit.walk, fkit.fly, fkit.cunning, fkit.surge], [2, 25, 60, true, true])
+	eq("fight: Extra Attack (2) is three attacks", Fight.turn_kit({"features": [{"name": "Extra Attack (2)"}]}, {}).attacks, 3)
+	eq("fight: move left, with Dash and flying", [TurnUI.move_left({"moved": 10, "dash": 1}, fkit), TurnUI.move_left({"moved": 10, "mode": "fly"}, fkit)], [[40, 50], [50, 60]])
+	eq("target: weapon reach and range", [TargetPick.attack_reach({"kind": "weapon", "notes": "Martial"}), TargetPick.attack_reach({"kind": "weapon", "notes": "Martial, Reach"}),
+		TargetPick.attack_reach({"kind": "weapon", "notes": "Simple, Range (80/320)"}), TargetPick.attack_reach({"kind": "spell", "notes": "120 ft."})], [5, 10, 80, 120])
+	eq("target: spells that ask and those that don't", [
+		TargetPick.spell_reach({"attack": "ranged", "computed": {"range": {"origin": "Ranged", "feet": 120}, "damage": {}}}),
+		TargetPick.spell_reach({"computed": {"range": {"origin": "Touch"}, "damage": {}}}),
+		TargetPick.spell_reach({"healing": "1d8", "computed": {"range": {"origin": "Touch"}, "damage": null}}),
+		TargetPick.spell_reach({"computed": {"range": {"origin": "Self", "aoeType": "Cone"}, "damage": {}}}),
+		TargetPick.spell_reach({"computed": {"range": {"origin": "Touch"}, "damage": null}})], [120, 5, -1, -1, -1])
+	eq("target: squares between tokens (an ogre is 2 x 2)", [TargetPick.gap({"c": 0, "r": 0}, {"c": 1, "r": 1}), TargetPick.gap({"c": 0, "r": 0}, {"c": 3, "r": 0, "art": "ogre"})], [1, 3])
+	var tcc := {"spells": [{"name": "Shield", "level": 1}, {"name": "Fire Bolt", "level": 0}], "spellSlots": {"standard": [{"level": 1, "max": 2, "used": 2}]}}
+	eq("cast: can it be cast (slots spent, cantrip)", [Play.can_cast(tcc, 0), Play.can_cast(tcc, 1)], [false, true])
+	# A melee monster walks into reach: around a player in the way, through a friend, never stopping on anyone.
+	var ap := Fight.approach(Vector2i(0, 0), 1, Rect2i(5, 0, 1, 1), 1, [], [], 10, 10, 10)
+	eq("approach: straight to the side of its target", [ap.reached, ap.path.size(), ap.path[-1]], [true, 4, Vector2i(4, 0)])
+	ap = Fight.approach(Vector2i(0, 1), 1, Rect2i(6, 1, 1, 1), 1, [Rect2i(1, 0, 1, 3)], [Rect2i(1, 0, 1, 3)], 10, 10, 10)
+	eq("approach: round a foe in the way, not through it", [ap.reached, ap.path.any(func(q): return q.x == 1 and q.y <= 2)], [true, false])
+	ap = Fight.approach(Vector2i(0, 0), 1, Rect2i(3, 0, 1, 1), 1, [], [Rect2i(2, 0, 1, 1)], 10, 1, 10)
+	eq("approach: through a friend, but not stopping on it", [ap.reached, ap.path.size()], [false, 1])
+	ap = Fight.approach(Vector2i(0, 0), 1, Rect2i(20, 0, 1, 1), 1, [], [], 30, 10, 6)
+	eq("approach: too far: as far as its speed goes", [ap.reached, ap.path.size(), ap.path[-1]], [false, 6, Vector2i(6, 0)])
+	ap = Fight.approach(Vector2i(0, 0), 2, Rect2i(6, 0, 1, 1), 1, [], [], 10, 10, 10)
+	eq("approach: an ogre (2 x 2) stops with its edge beside", [ap.reached, ap.path[-1]], [true, Vector2i(4, 0)])
+	# Area spells (core/area.gd, the user's pick A 2026-12-07): the shape from the sheet, else the spell's words.
+	var Ar = load("res://core/area.gd")
+	var fbl := {"name": "Fireball", "level": 3, "school": "Evocation", "range": {"origin": "Ranged", "feet": 150, "aoeType": "Sphere", "aoeValue": 20},
+		"description": "A bright streak flashes... in a 20-foot-radius sphere ... takes 8d6 fire damage on a failed save, or half as much damage on a successful one."}
+	eq("area: Fireball from the sheet: a 20-ft sphere, 150 ft", [Ar.of_spell(fbl).shape, Ar.of_spell(fbl).size, Ar.of_spell(fbl).range], ["sphere", 20, 150])
+	eq("area: from the words when the sheet has none", [Ar.of_spell({"range": "Self", "description": "Each creature in a 15-foot cone must make"}).shape, Ar.of_spell({"range": {"feet": 0}, "description": "A stroke of lightning forming a line 100 feet long and 5 feet wide"}).get("width", 0)], ["cone", 5])
+	eq("area: Fire Bolt has none", Ar.of_spell({"range": {"feet": 120, "aoeType": null}, "description": "You hurl a mote of fire"}), {})
+	var at := Vector2(10, 10)  # a grid corner
+	var toks_ar := [{"c": 9, "r": 9}, {"c": 13, "r": 9}, {"c": 14, "r": 9}, {"c": 6, "r": 6}, {"c": 12, "r": 12, "size": "Large"}]
+	eq("area: 20 ft from a corner: 4 squares out counts, 5 doesn't; a big token by any square", Ar.in_sphere(toks_ar, at, 20, 5, func(tk): return 2 if tk.has("size") else 1), [0, 1, 4])
+	eq("area: Sculpt Spells: 1 + the spell's level, evocation only", [Ar.sculpt_max({"features": [{"name": "Sculpt Spells"}]}, fbl, 3), Ar.sculpt_max({"features": [{"name": "Sculpt Spells"}]}, fbl, 5), Ar.sculpt_max({"features": []}, fbl, 3), Ar.sculpt_max({"features": [{"name": "Sculpt Spells"}]}, {"school": "Conjuration"}, 3)], [4, 6, 0, 0])
+	# Cones, lines and cubes (core/area.gd covers): a square counts when its middle is inside.
+	var cone_a := {"shape": "cone", "size": 15, "at": Vector2(1, 0.5), "dir": Vector2(1, 0)}  # from a caster at (0,0), facing east
+	var cone_sq := []
+	for ccx in range(0, 5):
+		for rry in range(-3, 4):
+			if Ar.covers(cone_a, ccx, rry, 5):
+				cone_sq.append(Vector2i(ccx, rry))
+	eq("area: a 15-ft cone east: 1, 1 then 3 squares wide, not the caster's", cone_sq, [Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, -1), Vector2i(3, 0), Vector2i(3, 1)])
+	var line_a := {"shape": "line", "size": 100, "width": 5, "at": Vector2(1, 0.5), "dir": Vector2(1, 0)}
+	eq("area: a 100-ft line: 20 squares in a row, not beside it", [Ar.covers(line_a, 1, 0, 5), Ar.covers(line_a, 20, 0, 5), Ar.covers(line_a, 21, 0, 5), Ar.covers(line_a, 5, 1, 5)], [true, true, false, false])
+	var diag_a := {"shape": "line", "size": 30, "width": 5, "at": Vector2(1, 1), "dir": Vector2(1, 1).normalized()}
+	eq("area: a diagonal line takes the diagonal squares", [Ar.covers(diag_a, 1, 1, 5), Ar.covers(diag_a, 3, 3, 5), Ar.covers(diag_a, 2, 1, 5)], [true, true, false])
+	eq("area: Thunderwave's 15-ft cube touches the caster on the side asked, never over them", [Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(6, 4)), Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(1, 4))], [Rect2(6, 4, 3, 3), Rect2(2, 4, 3, 3)])
+	var back_a: Dictionary = Ar.from_entry(Ar.to_entry(cone_a))
+	eq("area: a cone as plain numbers and back (the history)", [back_a.shape, back_a.at, back_a.dir], ["cone", Vector2(1, 0.5), Vector2(1, 0)])
+	# The DM's card for a player's damage (ui/hit_card.gd player_attack): the monster's save and defences.
+	var MonS = load("res://core/monsters.gd")
+	eq("monster save: its stat block's, else the ability's modifier", [MonS.save_bonus({"saves": "CON +6, INT +8, WIS +6", "abilities": [21, 9, 15, 18, 15, 18]}, "wis"), MonS.save_bonus({"abilities": [11, 12, 12, 10, 10, 10]}, "dex"), MonS.save_bonus({"abilities": [7, 15, 9, 8, 7, 8]}, "wis")], [6, 1, -2])
+	eq("monster defences: immune, resists, vulnerable, none", [MonS.after_defences({"immune": "fire"}, 9, "fire"), MonS.after_defences({"resist": "lightning, thunder, bludgeoning, piercing, and slashing from nonmagical weapons"}, 9, "thunder"), MonS.after_defences({"vulnerable": "fire"}, 9, "Fire"), MonS.after_defences({"resist": "cold"}, 9, "fire")], [[0, "immune to fire"], [4, "resists thunder"], [18, "vulnerable to fire"], [9, ""]])
+	eq("monster defences: a weapon's slashing against 'from nonmagical weapons' is the DM's call", MonS.after_defences({"resist": "lightning, thunder, bludgeoning, piercing, and slashing from nonmagical weapons"}, 9, "slashing"), [9, ""])
+	ap = Fight.approach(Vector2i(0, 0), 1, Rect2i(4, 0, 1, 1), 1, [], [Rect2i(1, 0, 1, 1)], 10, 1, 10)
+	eq("approach: passes through a friend in a corridor", [ap.reached, ap.path], [true, [Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0)]])
+	eq("approach: already in reach: no step", Fight.approach(Vector2i(0, 0), 1, Rect2i(1, 1, 1, 1), 1, [], [], 0, 0, 6).path.size(), 0)
+	var tpad = RollPad.new().setup({}, "Initiative", "total", 0)
+	eq("roll pad: a total (the DM typing initiative) takes 1 to 99", [tpad.lo, tpad.hi], [1, 99])
+	tpad.free()
+	eq("roll pad: dice ranges", [RollPad.dice_range("d20"), RollPad.dice_range("2d6"), RollPad.dice_range("1d8 + 1d4")], [Vector2i(1, 20), Vector2i(2, 12), Vector2i(2, 12)])
+
+	print("%d passed, %d failed" % [pass_n, fail_n])
+	# The test character's agent folder (the chat log core/agent_desk.gd keeps).
+	for tid in ["agent-test"]:
+		var dir := ProjectSettings.globalize_path("user://agent_files/" + tid)
+		var da := DirAccess.open(dir)
+		if da:
+			da.include_hidden = true
+			for f in da.get_files():
+				DirAccess.remove_absolute(dir.path_join(f))
+			DirAccess.remove_absolute(dir)
+	quit(1 if fail_n > 0 else 0)

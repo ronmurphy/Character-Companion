@@ -1,0 +1,2509 @@
+# Play together in the room (the user's pick, 2026-12-06, option C of
+# mockups/shots/app/host-join-options.png): one device hosts a table on the Wi-Fi, the others
+# find it in a list and ask to join, and the host taps "Let in". No internet, no accounts.
+#
+# Finding: a joining device asks "who's hosting?" by UDP broadcast on DISCOVER_PORT every second;
+# a host answers it directly (unicast). Android needs the multicast lock for the broadcast to come
+# in (export permission change_wifi_multicast_state; Godot takes the lock itself).
+# Playing: TCP on GAME_PORT, one JSON message per line. The host is the authority: it sends the
+# map it shows (record + picture, once) and every token change; a guest moves only its own token
+# ("owner" its device id) and sends just that.
+#   guest → host: hello {device, name, char, frame, pic (base64 JPEG, small)}; move {file, c, r}; bye
+#   host → guest: wait; welcome {table}; no; players {list}; map {rec, data (base64)}; tokens {file, tokens};
+#                 pics {device → base64 JPEG}; bye
+#   both ways: ping every 3 s (a sleeping phone or a host gone quiet is noticed in ~12 s);
+#   guest → host: me {frame, pic} when the player changes their frame or portrait.
+#   both ways: away (going to the background: screen off, another app), here (back).
+# Android stops the app's code in the background, so a device says "away" as it goes; the host
+# keeps an away player's spot (their token stays, marked) and they come straight back on waking.
+# A guest that loses the host keeps trying to get back in; the host lets a device it let in
+# before straight back in (kept in CFG). What happened shows in `alert` (ui/table_banner.gd).
+# Each player's portrait and frame go on their token (the user, 2026-12-06: "keep the player chosen
+# frame"); the host passes the portraits of the players at the table on to everyone.
+# Nothing here goes off the Wi-Fi.
+extends Node
+
+# Tests move every port up by CC_TABLE_PORTS (e.g. 100), so they never find a real table on the
+# laptop (2026-12-06: a test joined the user's live table).
+static var _shift: int = int(OS.get_environment("CC_TABLE_PORTS")) if OS.get_environment("CC_TABLE_PORTS").is_valid_int() else 0
+static var DISCOVER_PORT: int = 47231 + _shift
+static var GAME_PORT: int = 47232 + _shift
+static var ANSWER_PORT: int = 47233 + _shift  # a joining device hears the answers here
+const APP := "charcompanion-table"
+const VERSION := 8  # 8: the fight (turn order, initiative, conditions); 7: hits, reactions, the combat history (2026-12-07); 2: ping, me, pics; 3: the DM, token ids (2026-12-06); 4: the DM's maps (2026-12-07); 5: the players' sheets to the DM; 6: targets (aim)
+const LINE_MAX := 64 * 1024 * 1024  # a map picture in one line, base64
+const SEND_PER_FRAME := 512 * 1024
+const CFG := "user://table.cfg"
+const MP := preload("res://core/map_photo.gd")
+
+signal changed  # the table's state changed: redraw the Play together sheet and the bar
+signal sheets_changed  # the DM got a player's sheet, or a change to one
+signal map_changed  # the shared map or its tokens changed: redraw the map, save the character
+signal aims_shown  # someone showed (or hid) attack arrows for the whole table
+
+# Arrows shown at the table (the user's pick, 2026-12-07: option C of
+# mockups/shots/app/target-arrows-buttons-options.png): a token's id (a player's "My target",
+# for 5 s), "all" (the DM's "All targets", until hidden), or "" for none. Same on every device.
+const AIM_SHOW_MS := 5000
+var aim_show := ""
+var aim_show_until := 0  # ticks ms; 0 = until hidden
+
+var role := ""  # "" | "host" | "guest"
+var status := ""  # one line for the sheet ("Asking Tamsin's table…", "Couldn't reach it")
+var table_name := ""
+var ch: Dictionary  # this device's character (its maps hold the shared one)
+var save_cb := Callable()  # saves ch after a remote change
+
+# Host
+var _server: TCPServer
+var _udp: PacketPeerUDP  # host: answers; guest: asks and hears answers
+var peers := {}  # id → {tcp, buf, out, device, name, char, state: "waiting"|"in"}
+var _next_peer := 1
+var shared_file := ""  # the map shared (its file name)
+
+# Guest
+var found := {}  # "ip:port" → {name, device, players, ip, port, at}
+var _tcp: StreamPeerTCP
+var _buf := PackedByteArray()
+var _out: Array = []
+var _ask_at := 0
+var maps_dir := ""  # where a guest keeps the host's map ("" = MP.maps_dir(); tests use their own)
+
+# Both: the portraits of the players at the table, device → base64 JPEG, and as textures.
+var pics := {}
+var _pic_tex := {}
+const PIC_SIDE := 128
+const PING_MS := 3000
+const HOST_QUIET_MS := 12000  # a guest gives the host up after this long without a word
+const GUEST_QUIET_MS := 15000  # the host gives a guest up
+const RETRY_MS := 3000
+const AWAY_SAID_MS := 30 * 60 * 1000  # a player who said "away" keeps their spot this long
+const AWAY_QUIET_MS := 3 * 60 * 1000  # one who just went quiet (the user, 2026-12-06: less noise)
+const KNOWN_DAYS := 7  # a device let in comes straight back in for a week
+
+# Host: players away (asleep, another app, gone quiet), device → {char, name, until, said}.
+var away := {}
+var _host_away := false  # guest: the host said it went to the background
+var _paused_at := 0
+
+# A message for the screen (ui/table_banner.gd): {kind, text, n, until (ms, 0 = until closed)}.
+var alert := {}
+var _alert_n := 0
+var _ping_at := 0
+var _heard := 0  # guest: when the host last said anything
+var _retry := {}  # guest: {ip, port, at} while trying to get back to a lost table
+var _sent_me := {}
+# The DM (the user, 2026-12-06: "the DM isn't always the host"; the host makes someone DM). The DM
+# adds monsters and moves any token. Host: the DM's device ("" = the host); guest: from the host.
+var dm := ""
+var _dm := ""  # what this device last told the table about its frame and portrait
+var _me_check_at := 0
+
+# ---------- the players' sheets, for the DM only ----------
+# The user, 2026-12-07: the DM sees each player's sheet (AC, hit points, later Send damage). A
+# player's device sends its whole sheet to the host once, then only the parts that changed; the
+# host keeps them and passes them on to the DM, and to nobody else. The DM's profile has no sheet.
+var sheets := {}  # device → the player's character, without its maps (on the host, and on the DM)
+var _sheet_sent := {}  # this device's sheet as last sent: key → hash
+var _sheet_check_at := 0
+const SHEET_SKIP := ["maps", "maps_removed", "meta", "ddbBase"]
+
+static func sheet_of(c: Dictionary) -> Dictionary:
+	var out := {}
+	for k in c:
+		if not (k in SHEET_SKIP):
+			out[k] = c[k]
+	return out
+
+# The sheet behind a token (its owner's device), or {}: for the DM's card.
+func sheet_for(device: String) -> Dictionary:
+	if device == "" or not is_dm():
+		return {}
+	if device == device_id():
+		return {} if is_dm_profile(ch) else sheet_of(ch)
+	return sheets.get(device, {})
+
+func _take_sheet(device: String, m: Dictionary) -> void:
+	if device == "":
+		return
+	if m.get("full") is Dictionary:
+		sheets[device] = m.full
+		return
+	var sh: Dictionary = sheets.get(device, {})
+	if m.get("set") is Dictionary:
+		for k in m.set:
+			sh[k] = m.set[k]
+	if m.get("gone") is Array:
+		for k in m.gone:
+			sh.erase(str(k))
+	sheets[device] = sh
+
+func _dm_peer() -> Dictionary:
+	if role != "host" or dm == "":
+		return {}
+	for id in peers:
+		if peers[id].state == "in" and str(peers[id].device) == dm:
+			return peers[id]
+	return {}
+
+# Host: a sheet (or a change to one) goes on to the DM when the DM is a guest, not back to its owner.
+func _sheet_to_dm(device: String, m: Dictionary) -> void:
+	var p := _dm_peer()
+	if p.is_empty() or str(p.device) == device:
+		return
+	var out := {"t": "sheet", "device": device}
+	for k in ["full", "set", "gone"]:
+		if m.has(k):
+			out[k] = m[k]
+	_send_to(p, out)
+
+# Host: a new DM (a guest) gets every sheet, the host's own too.
+func _all_sheets_to_dm() -> void:
+	var p := _dm_peer()
+	if p.is_empty():
+		return
+	for d in sheets:
+		if d != str(p.device):
+			_send_to(p, {"t": "sheet", "device": d, "full": sheets[d]})
+	if not is_dm_profile(ch) and not ch.is_empty():
+		_send_to(p, {"t": "sheet", "device": device_id(), "full": sheet_of(ch)})
+		_sheet_sent = _sheet_hashes()
+
+func _sheet_hashes() -> Dictionary:
+	var out := {}
+	var sh := sheet_of(ch)
+	for k in sh:
+		out[k] = JSON.stringify(sh[k]).hash()
+	return out
+
+# Every 2 seconds: this device's sheet changed (hit points, a spell slot)? The parts that did go.
+func _check_sheet() -> void:
+	var now := Time.get_ticks_msec()
+	if now - _sheet_check_at < 2000 or ch.is_empty() or is_dm_profile(ch):
+		return
+	_sheet_check_at = now
+	var guest_ok := role == "guest" and _tcp != null and status.begins_with("At ") and not is_dm()
+	var host_ok := role == "host" and not _dm_peer().is_empty()
+	if not guest_ok and not host_ok:
+		return
+	var hs := _sheet_hashes()
+	if hs == _sheet_sent:
+		return
+	var m := {"t": "sheet"}
+	if _sheet_sent.is_empty():
+		m["full"] = sheet_of(ch)
+	else:
+		var sh := sheet_of(ch)
+		var set_ := {}
+		for k in hs:
+			if _sheet_sent.get(k) != hs[k]:
+				set_[k] = sh[k]
+		var gone := []
+		for k in _sheet_sent:
+			if not hs.has(k):
+				gone.append(k)
+		m["set"] = set_
+		m["gone"] = gone
+	_sheet_sent = hs
+	if guest_ok:
+		_queue(_out, m)
+	else:
+		_sheet_to_dm(device_id(), m)
+
+# ---------- the fight: damage the DM sends, reactions, the combat history ----------
+# The user, 2026-12-07: the DM's damage goes straight onto the player's sheet (not disputed); the
+# player sees a card for 4 seconds (8 with a reaction to tap); only the DM can undo. Everyone sees
+# the combat history; the host keeps it and passes each line on.
+# Messages to one device go through the host: a guest sends "relay" {to, m}; the host hands it on
+# as "relayed" {from, m} (or takes it itself). Only the DM's "hit" and "hit_fix" are taken.
+signal react_came(r: Dictionary)  # the DM: a player used a reaction (ui/hit_card.gd shows it)
+signal combat_changed  # the combat history changed
+const LOG_MAX := 300
+var combat_log: Array = []  # {id, k: "hit" | "react" | "down", ...}, oldest first
+var _hits := {}  # this device's hits taken, by id: {hp_lost, temp_lost} (for the DM's Undo)
+
+# The DM: damage on a player's character (their device). h: {from, from_id, art, to, attack,
+# roll, ac, crit, dmg, type, dice}. Returns its id.
+func send_hit(device: String, h: Dictionary) -> String:
+	if not is_dm() or device == "":
+		return ""
+	h["id"] = new_id()
+	h["to_dev"] = device
+	log_put({"id": h.id, "k": "hit", "from": str(h.get("from", "")), "from_id": str(h.get("from_id", "")), "art": str(h.get("art", "")), "to": str(h.get("to", "")), "to_dev": device,
+		"attack": str(h.get("attack", "")), "dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "roll": int(h.get("roll", 0)), "ac": int(h.get("ac", 0)), "at": Time.get_unix_time_from_system()})
+	_route(device, {"t": "hit", "h": h})
+	return str(h.id)
+
+# A player's area spell caught another player (or the caster): a hit with a saving throw, which
+# their device rolls (take_hit: save_ab, dc, half). In the history like the DM's hits, so the DM
+# can Undo it.
+func send_area_hit(device: String, h: Dictionary) -> void:
+	if device == "":
+		return
+	h["id"] = new_id()
+	h["to_dev"] = device
+	h["area"] = true
+	log_put({"id": h.id, "k": "hit", "from": str(h.get("from", "")), "to": str(h.get("to", "")), "to_dev": device, "area": true,
+		"attack": str(h.get("attack", "")), "dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "at": Time.get_unix_time_from_system()})
+	_route(device, {"t": "hit", "h": h})
+
+# An area spell's damage (ui/sheet.gd _send_area): the monsters' to the DM (one card), the
+# players' to their devices, sent now. Each device waits `secs` for the effect to play out only
+# when its map is showing it (fx_wait; last night's downside: the DM waited 3.6 s with no map).
+func area_after(secs: float, attacks: Array, hits: Array) -> void:
+	for r in attacks:
+		r["fx_wait"] = secs
+		send_attack(r)
+	for x in hits:
+		x.h["fx_wait"] = secs
+		send_area_hit(str(x.dev), x.h)
+
+# Whether a map is on this device's screen (where an area spell's effect plays).
+func map_showing() -> bool:
+	if not is_inside_tree():
+		return false
+	for m in get_tree().get_nodes_in_group("cc_maps"):
+		if m.is_inside_tree() and m.is_visible_in_tree() and m.size.x > 0:
+			return true
+	return false
+
+# An area spell's effect playing on this screen first (area_after).
+func _fx_wait(x: Dictionary) -> void:
+	var secs := float(x.get("fx_wait", 0.0))
+	if secs > 0.0 and map_showing():
+		await get_tree().create_timer(secs).timeout
+
+# The DM: give back some of a hit's damage (back < 0: all of it, an Undo). why: "Shield", "Undo"…
+func fix_hit(id: String, back: int, why := "") -> void:
+	var e := log_entry(id)
+	if not is_dm() or e.is_empty():
+		return
+	_route(str(e.get("to_dev", "")), {"t": "hit_fix", "id": id, "back": back, "why": why})
+
+# A player heals another player (Healing Light, a potion given; ui/turn_ui.gd _bonus_go), or
+# gives them something to remember (Bardic Inspiration: n 0, text): their device applies it and
+# shows a card, and everyone sees it in the history. g: {from, to, what, n, text}. A heal of your
+# own (Second Wind, a potion drunk) is only a line in the history: heal_said.
+func send_heal(device: String, g: Dictionary) -> String:
+	g["id"] = new_id()
+	g["from_dev"] = device_id()
+	log_put({"id": g.id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
+		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "at": Time.get_unix_time_from_system()})
+	if device == device_id():
+		_heal_in(g)
+	else:
+		_route(device, {"t": "heal", "g": g})
+	return str(g.id)
+
+# Your own heal (Second Wind, a potion drunk, a spell on yourself): a line in the history, with
+# what it gave (got), so "Not used after all" and the DM's Undo can take it back. Its id.
+# saves: your death saves before it, when it got you up from 0 HP (an Undo gives them back).
+func heal_said(what: String, n: int, hp: int, hp_max: int, got := -1, saves := []) -> String:
+	var id := new_id()
+	var e := {"id": id, "k": "heal", "who": char_name(ch), "to": char_name(ch), "what": what, "n": n, "got": got if got >= 0 else n,
+		"hp": hp, "hp_max": hp_max, "to_dev": device_id(), "at": Time.get_unix_time_from_system()}
+	if saves.size() == 2:
+		e["saves"] = saves
+	log_put(e)
+	return id
+
+# A heal for a player who's away from the table (not connected): nothing can reach their device,
+# so the caster says it out loud and the history keeps it (the user, 2026-12-08: the verbal
+# "X gets back +N HP" is logged). Its id.
+func heal_told(device: String, g: Dictionary) -> String:
+	var id := new_id()
+	log_put({"id": id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
+		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "told": true, "at": Time.get_unix_time_from_system()})
+	return id
+
+# A heal for a creature on the table's map (an NPC, a familiar, a monster): the DM's device keeps
+# the tokens' hit points, so it goes there (_heal_tok_in). g: {from, to (its name), what, n}. Its id.
+# The DM's device away (or no DM yet): nothing can take it, so the history says "not delivered"
+# (dm_away) and the caster tells the DM; back at the table, the DM's "Heal it" gives it (late_heal).
+func send_heal_token(tok_id: String, g: Dictionary) -> String:
+	g["id"] = new_id()
+	g["tok"] = tok_id
+	var e := {"id": g.id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
+		"n": int(g.get("n", 0)), "tok": tok_id, "at": Time.get_unix_time_from_system()}
+	if not dm_here():
+		e["told"] = true
+		e["dm_away"] = true
+		log_put(e)
+		return str(g.id)
+	log_put(e)
+	if dm_device() == device_id():
+		_heal_tok_in(g)
+	elif dm_device() != "":
+		_route(dm_device(), {"t": "heal_tok", "g": g})
+	return str(g.id)
+
+func _heal_tok_in(g: Dictionary) -> void:
+	var r := hurt_token(str(g.get("tok", "")), -maxi(0, int(g.get("n", 0))), "%s's %s" % [str(g.get("from", "")), str(g.get("what", ""))], "", str(g.get("id", "")))
+	if r.is_empty():
+		return
+	log_put({"id": str(g.get("id", "")), "k": "heal", "got": int(r.hp) - int(r.was), "hp": int(r.hp), "hp_max": int(r.hp_max), "up": int(r.was) <= 0 and int(r.hp) > 0})
+
+# The DM, back at the table: a creature's heal that reached nobody (dm_away) goes on its token now.
+func late_heal(id: String) -> void:
+	var e := log_entry(id)
+	if not is_dm() or e.is_empty() or e.get("undone", false) or not e.get("dm_away", false) or str(e.get("tok", "")) == "":
+		return
+	log_put({"id": id, "dm_away": false, "told": false, "late": true})
+	_heal_tok_in({"id": id, "tok": str(e.tok), "n": int(e.get("n", 0)), "from": str(e.get("who", "")), "what": str(e.get("what", ""))})
+
+# Whether the DM's device can take a message now: this one, or one at the table that isn't away.
+func dm_here() -> bool:
+	if is_dm():
+		return true
+	var d := dm_device()
+	for pl in players():
+		if d != "" and str(pl.get("id", "")) == d:
+			return not pl.get("away", false)
+	return false
+
+# The DM takes a heal back (the history's Undo; the user, 2026-12-08: the DM's Undo for heals too):
+# a creature's token at once, a player's on their device, one told out loud only in the history.
+func fix_heal(id: String) -> void:
+	var e := log_entry(id)
+	if not is_dm() or e.is_empty() or e.get("undone", false):
+		return
+	if str(e.get("tok", "")) != "":
+		var r := hurt_token(str(e.tok), int(e.get("got", 0)), "Undo", "", id)
+		log_put({"id": id, "undone": true, "hp": int(r.get("hp", e.get("hp", 0))), "hp_max": int(r.get("hp_max", e.get("hp_max", 0)))})
+	elif e.get("told", false) or str(e.get("to_dev", "")) == "":
+		log_put({"id": id, "undone": true})
+	else:
+		_route(str(e.to_dev), {"t": "heal_fix", "id": id})
+
+# On the healed player's device: the hit points the heal gave go again.
+func _heal_fix_in(id: String) -> void:
+	var e := log_entry(id)
+	if ch.is_empty() or e.is_empty() or e.get("undone", false):
+		return
+	var Play = load("res://core/play.gd")
+	var Rules = load("res://core/engine.gd")
+	var got := maxi(0, int(e.get("got", 0)))
+	var c0: Dictionary = Rules.compute(ch)
+	var st: Dictionary = Play._state(ch)
+	st["damage"] = mini(int(c0.hitPoints.max), int(st.get("damage", 0) if st.get("damage") != null else 0) + got)
+	var c: Dictionary = Rules.compute(ch)
+	# It had got them up from 0 HP: back down, with the death saves they had then (the user, 2026-12-08).
+	var sv = e.get("saves")
+	if sv is Array and sv.size() == 2 and int(c.hitPoints.current) <= 0:
+		Play.set_death_saves(ch, int(sv[0]), int(sv[1]))
+	_saved()
+	get_tree().call_group("cc_sheets", "outside_hit", 0)
+	turn_changed.emit()
+	log_put({"id": id, "undone": true, "hp": int(c.hitPoints.current), "hp_max": int(c.hitPoints.max)})
+	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back %s: now %d / %d HP" % [str(e.get("what", "a heal")), int(c.hitPoints.current), int(c.hitPoints.max)], "−%d HP" % got)
+
+# ---------- the table's own rules (the DM's switches) ----------
+# The user, 2026-12-08: "we treat a potion as a bonus action, but only 1 bonus action potion per
+# turn, another potion is your action, although the dm could have a switch for that". The DM sets
+# them in the DM menu (ui/map_view.gd _table_menu); the host keeps them and passes them on with
+# the players. potion: "bonus" (the table's way) or "action" (the 2014 rules as written).
+const HOUSE_DEFAULT := {"potion": "bonus"}
+const HOUSE_CHOICES := {"potion": ["bonus", "action"]}
+var house := {}
+
+func house_rule(k: String) -> String:
+	if role != "guest" and house.is_empty():
+		var cf := ConfigFile.new()
+		cf.load(_cfg())
+		var h = cf.get_value("table", "house", {})
+		house = h.duplicate() if h is Dictionary else {}
+	return str(house.get(k, HOUSE_DEFAULT.get(k, "")))
+
+func set_house(k: String, v: String) -> void:
+	if not is_dm() or not v in HOUSE_CHOICES.get(k, []):
+		return
+	house_rule(k)
+	house[k] = v
+	if role == "guest":
+		_queue(_out, {"t": "house", "k": k, "v": v})
+	else:
+		_save_house()
+		_send_players()
+	changed.emit()
+
+func _save_house() -> void:
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	cf.set_value("table", "house", house)
+	cf.save(_cfg())
+
+func _heal_in(g: Dictionary) -> void:
+	if ch.is_empty() or is_dm_profile(ch) or not is_inside_tree():
+		return
+	var Play = load("res://core/play.gd")
+	var Rules = load("res://core/engine.gd")
+	var n := maxi(0, int(g.get("n", 0)))
+	var hp0 := int(Rules.compute(ch).hitPoints.current)
+	var ds: Dictionary = Play.death_saves(ch)  # before the heal clears them (an Undo gives them back)
+	if n > 0:
+		Play.heal(ch, n)
+	var c: Dictionary = Rules.compute(ch)
+	var hp1 := int(c.hitPoints.current)
+	_saved()
+	get_tree().call_group("cc_sheets", "outside_hit", 0)
+	turn_changed.emit()
+	var who := str(g.get("from", "Someone"))
+	var what := str(g.get("what", ""))
+	if n > 0:
+		var e := {"id": str(g.get("id", "")), "k": "heal", "got": hp1 - hp0, "hp": hp1, "hp_max": int(c.hitPoints.max), "up": hp0 <= 0 and hp1 > 0}
+		if hp0 <= 0:
+			e["saves"] = [int(ds.success), int(ds.fail)]
+		log_put(e)
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's %s: now %d / %d HP%s" % [who, what, hp1, int(c.hitPoints.max),
+			" · you're back up" if hp0 <= 0 and hp1 > 0 else ""], "+%d HP" % (hp1 - hp0))
+	else:
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s gives you %s: %s" % [who, what, str(g.get("text", ""))])
+
+# A player: a reaction to a hit, for the DM to resolve (core/reactions.gd use()).
+func send_react(r: Dictionary) -> void:
+	reaction_used = true
+	turn_changed.emit()
+	r["id"] = str(r.get("hit", "")) + ":r"
+	r["dev"] = device_id()
+	log_put({"id": r.id, "k": "react", "who": str(r.get("who", "")), "name": str(r.get("name", "")), "lines": r.get("lines", []), "hit": str(r.get("hit", "")), "at": Time.get_unix_time_from_system()})
+	if dm_device() == device_id():
+		_react_ui(r)
+	else:
+		_route(dm_device(), {"t": "react", "r": r})
+
+# A player's attack or spell on a monster (the user, 2026-12-07: Sela's Magic Missile hit the
+# bandit, but its HP stayed full): the roll goes to the DM, who says hit or miss and applies the
+# damage to the token (ui/hit_card.gd player_attack). r: {attack, to, to_id, roll, dmg, type,
+# save (a saving throw spell), crit}.
+signal attack_came(r: Dictionary)
+
+func send_attack(r: Dictionary) -> void:
+	r["id"] = new_id()
+	r["dev"] = device_id()
+	if dm_device() == device_id():
+		_attack_ui(r)
+	elif dm_device() != "":
+		_route(dm_device(), {"t": "attack", "r": r})
+
+func _attack_ui(r: Dictionary) -> void:
+	await _fx_wait(r)
+	if not is_inside_tree():
+		return
+	attack_came.emit(r)
+	if is_inside_tree():
+		var t: Dictionary = load("res://ui/themes.gd").get_theme(str(ch.get("display", {}).get("theme", "obsidian")) if ch.get("display") is Dictionary else "obsidian")
+		load("res://ui/hit_card.gd").player_attack(get_tree(), t, r, self)
+
+# The DM: a token on the table's map loses n hit points (n < 0 gives them back), whatever screen is
+# open (the review, 2026-12-07: a player's damage was lost when the DM's map wasn't showing). The
+# maps on screen hold the same token, and redraw on map_changed. Logged as a hit; a monster at 0 HP
+# is down (nobody aims at it, it aims at nobody). Returns {name, art, was, hp, hp_max}, or {}.
+# A monster down at 0 HP: nobody attacks it and it attacks nobody. Who aimed at whom is kept on it
+# (aims_was), so coming back up (an Undo, "Stays up at 1", healing) puts the arrows back.
+static func drop_aims(toks: Array, tk: Dictionary) -> void:
+	var id := str(tk.get("id", ""))
+	var at := []
+	for x in toks:
+		if x is Dictionary and id != "" and str(x.get("target", "")) == id:
+			at.append(str(x.get("id", "")))
+			x["target"] = ""
+	tk["aims_was"] = {"own": str(tk.get("target", "")), "at": at}
+	tk["target"] = ""
+
+# Back up from 0 HP: the arrows it had (its own, and those at it) come back, unless one was aimed
+# elsewhere since or its token has gone.
+static func restore_aims(toks: Array, tk: Dictionary) -> void:
+	var was = tk.get("aims_was")
+	tk.erase("aims_was")
+	if not (was is Dictionary) or int(tk.get("hp", 0)) <= 0:
+		return
+	var id := str(tk.get("id", ""))
+	var by_id := {}
+	for x in toks:
+		if x is Dictionary:
+			by_id[str(x.get("id", ""))] = x
+	var own := str(was.get("own", ""))
+	if own != "" and own != id and str(tk.get("target", "")) == "" and by_id.has(own):
+		tk["target"] = own
+	for a in was.get("at", []):
+		var x = by_id.get(str(a))
+		if x is Dictionary and x != tk and str(x.get("target", "")) == "":
+			x["target"] = id
+
+# log_id: the DM's damage card's own history line (ui/hit_card.gd _dm_log), which it keeps up to
+# date as the DM changes the call, instead of a line per change; then only "down" is logged here.
+func hurt_token(id: String, n: int, why := "", type := "", log_id := "") -> Dictionary:
+	if id == "" or n == 0 or not is_dm():
+		return {}
+	var toks := table_tokens()
+	for tk in toks:
+		if not (tk is Dictionary) or str(tk.get("id", "")) != id:
+			continue
+		var mx := int(tk.get("hp_max", load("res://core/monsters.gd").stats(str(tk.get("art", ""))).get("hp", 1)))
+		tk["hp_max"] = mx
+		var was := int(tk.get("hp", mx))
+		tk["hp"] = clampi(was - n, 0, mx)
+		var monster: bool = not tk.get("me", false) and str(tk.get("owner", "")) == ""
+		var now := Time.get_unix_time_from_system()
+		if log_id != "":
+			pass  # the card keeps its own line
+		elif n > 0:
+			log_put({"k": "hit", "from": why, "to": str(tk.get("name", "")), "art": str(tk.get("art", "")), "taken": was - int(tk.hp), "type": type, "hp": int(tk.hp), "hp_max": mx, "monster": monster, "at": now})
+		else:
+			log_put({"k": "fight", "text": "%s gets %d HP back (%s): HP %d/%d" % [str(tk.get("name", "")), int(tk.hp) - was, why, int(tk.hp), mx], "at": now})
+		if was > 0 and int(tk.hp) == 0 and monster:
+			drop_aims(toks, tk)
+			log_put({"id": (log_id + ":down") if log_id != "" else "", "k": "down", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "undone": false, "at": now})
+		elif was <= 0 and int(tk.hp) > 0 and monster:
+			restore_aims(toks, tk)
+			if log_id != "" and not log_entry(log_id + ":down").is_empty():
+				log_put({"id": log_id + ":down", "undone": true})
+		if role == "host":
+			_saved()
+			_send_tokens()
+		elif role == "guest":
+			dm_tokens(shared_file, toks)
+		map_changed.emit()
+		return {"name": str(tk.get("name", "")), "art": str(tk.get("art", "")), "was": was, "hp": int(tk.hp), "hp_max": mx}
+	return {}
+
+# A token on the table's map, by id, or {}.
+func table_token(id: String) -> Dictionary:
+	for tk in table_tokens():
+		if tk is Dictionary and id != "" and str(tk.get("id", "")) == id:
+			return tk
+	return {}
+
+# This device's player's token's target, when it's a monster or NPC: the token, or {}.
+func my_target() -> Dictionary:
+	var toks := table_tokens()
+	var aim := ""
+	for tk in toks:
+		if tk is Dictionary and (tk.get("me", false) or (str(tk.get("owner", "")) == device_id() and device_id() != "")):
+			aim = str(tk.get("target", ""))
+	if aim == "":
+		return {}
+	for tk in toks:
+		if tk is Dictionary and str(tk.get("id", "")) == aim and not tk.get("me", false) and str(tk.get("owner", "")) == "":
+			return tk
+	return {}
+
+# A player: a problem report (core/report.gd) to the host, who keeps it in a folder for the user's
+# agent. False when not at a table as a guest.
+func send_report(text: String, who: String) -> bool:
+	if role != "guest" or _tcp == null or not status.begins_with("At "):
+		return false
+	_queue(_out, {"t": "report", "who": who.substr(0, 60), "text": text})
+	# No answer in 20 s (a host with an older app ignores it): say so, so it isn't lost unseen.
+	_report_waiting = true
+	get_tree().create_timer(20.0).timeout.connect(func():
+		if _report_waiting:
+			_report_waiting = false
+			say("report", "%s didn't answer about your report: use Save as a file instead." % table_name, 8))
+	return true
+
+var _report_waiting := false
+
+func log_entry(id: String) -> Dictionary:
+	for e in combat_log:
+		if str(e.get("id", "")) == id:
+			return e
+	return {}
+
+# Add a line to the combat history, or change one (the same id): everyone gets it.
+func log_put(e: Dictionary) -> void:
+	if str(e.get("id", "")) == "":
+		e["id"] = new_id()
+	_log_merge(e)
+	if role == "guest":
+		_queue(_out, {"t": "log", "e": e})
+	elif role == "host":
+		for id in peers:
+			if peers[id].state == "in":
+				_send_to(peers[id], {"t": "log", "e": e})
+
+func _log_merge(e: Dictionary) -> void:
+	var have := log_entry(str(e.id))
+	if have.is_empty():
+		combat_log.append(e.duplicate(true))
+		if combat_log.size() > LOG_MAX:
+			combat_log = combat_log.slice(combat_log.size() - LOG_MAX)
+		# A player's death save: the DM sees the pass or fail (the user, 2026-12-07).
+		if str(e.get("k", "")) == "dsave" and is_dm() and str(e.get("dev", "")) != device_id() and is_inside_tree():
+			load("res://ui/hit_card.gd").death_card(get_tree(), _my_theme(), e)
+	else:
+		for k in e:
+			have[k] = e[k]
+	combat_changed.emit()
+
+# The DM ends the fight: the history starts again.
+func clear_log() -> void:
+	if not is_dm():
+		return
+	combat_log = []
+	combat_changed.emit()
+	if role == "guest":
+		_queue(_out, {"t": "log_clear"})
+	elif role == "host":
+		for id in peers:
+			if peers[id].state == "in":
+				_send_to(peers[id], {"t": "log_all", "list": []})
+
+# A message for one device: straight to it (the host), through the host (a guest), or this one.
+func _route(device: String, m: Dictionary) -> void:
+	if role == "guest":
+		_queue(_out, {"t": "relay", "to": device, "m": m})
+	elif role == "host" and device != device_id():
+		for id in peers:
+			if peers[id].state == "in" and str(peers[id].device) == device:
+				_send_to(peers[id], {"t": "relayed", "from": device_id(), "m": m})
+	else:
+		_combat_in(device_id(), m)
+
+func _combat_in(from: String, m: Dictionary) -> void:
+	match str(m.get("t", "")):
+		"hit":
+			# From the DM; or a player's area spell that caught this one (ui/area_place.gd), whose
+			# save this device rolls (take_hit).
+			if m.get("h") is Dictionary and (from == dm_device() or m.h.get("area", false) == true) and not ch.is_empty() and not is_dm_profile(ch):
+				_hit_in(m.h)
+		"heal":
+			# Another player's Healing Light, potion or Bardic Inspiration (send_heal).
+			if m.get("g") is Dictionary:
+				_heal_in(m.g)
+		"heal_tok":
+			# The DM: a player healed a creature on the map (send_heal_token).
+			if is_dm() and m.get("g") is Dictionary:
+				_heal_tok_in(m.g)
+		"heal_fix":
+			# The DM took back a heal this player got (fix_heal).
+			if from == dm_device():
+				_heal_fix_in(str(m.get("id", "")))
+		"save_wait":
+			# A player rolls their own save for an area spell: the DM's card shows it waiting.
+			if is_dm() and m.get("w") is Dictionary:
+				var th: Dictionary = load("res://ui/themes.gd").get_theme(str(ch.get("display", {}).get("theme", "obsidian")) if ch.get("display") is Dictionary else "obsidian")
+				load("res://ui/hit_card.gd").save_wait(get_tree(), th, m.w, self)
+		"save_num":
+			# The DM typed the number this player said: their pad closes with it.
+			if from == dm_device():
+				var pad = _save_pads.get(str(m.get("id", "")))
+				if pad != null and is_instance_valid(pad):
+					pad._finish({"n": int(m.get("n", 0)), "dm": true})
+		"fight_cond":
+			# From the DM, or from the host that keeps the fight (it passes them on in its own name).
+			if from == dm_device() or from == device_id() or (host_device != "" and from == host_device):
+				_fight_cond_in(str(m.get("n", "")), m.get("on", false) == true)
+		"hit_fix":
+			if from == dm_device():
+				_fix(str(m.get("id", "")), int(m.get("back", -1)), str(m.get("why", "")))
+		"react":
+			if is_dm() and m.get("r") is Dictionary:
+				_react_ui(m.r)
+		"attack":
+			if is_dm() and m.get("r") is Dictionary:
+				_attack_ui(m.r)
+
+func _react_ui(r: Dictionary) -> void:
+	react_came.emit(r)
+	if is_inside_tree():
+		load("res://ui/hit_card.gd").react(get_tree(), _my_theme(), r, self)
+
+func _my_theme() -> Dictionary:
+	return load("res://ui/themes.gd").get_theme(str(ch.get("display", {}).get("theme", "obsidian")) if ch.get("display") is Dictionary else "obsidian")
+
+# This player rolled a death save (ui/death_saves.gd roll; r from core/play.gd death_save): it
+# shows on their turn strip, goes in the history, and the DM's device shows it (_log_merge).
+func death_saved(r: Dictionary) -> void:
+	var tu := my_turn()
+	if not tu.is_empty():
+		tu["dsave"] = r
+	log_put({"k": "dsave", "who": char_name(ch), "dev": device_id(), "d": int(r.get("d", 0)), "said": str(r.get("said", "")),
+		"success": int(r.get("success", 0)), "fail": int(r.get("fail", 0)), "state": str(r.get("state", "")), "real": r.get("real", false) == true,
+		"at": Time.get_unix_time_from_system()})
+	_saved()
+	turn_changed.emit()
+
+# This device's character takes a hit: resistance halves it, immunity stops it, vulnerability
+# doubles it; temporary HP soaks it first (Play.damage). The card shows; the sheet redraws.
+# A hit for this character. With a save to make and real dice chosen (the roll pad; last night's
+# downside: an ally's save in a Fireball was always the app's), the player rolls it first; closing
+# the pad lets the app roll.
+func _hit_in(h: Dictionary) -> void:
+	await _fx_wait(h)
+	if not is_inside_tree():
+		return
+	var sab := str(h.get("save_ab", "")).substr(0, 3).to_lower()
+	var RollPad = load("res://ui/roll_pad.gd")
+	if sab != "" and int(h.get("dc", 0)) > 0 and is_inside_tree() and RollPad.real_dice():
+		var c: Dictionary = load("res://core/engine.gd").compute(ch)
+		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0))
+		var th: Dictionary = load("res://ui/themes.gd").get_theme(str(ch.get("display", {}).get("theme", "obsidian")) if ch.get("display") is Dictionary else "obsidian")
+		var what := str(h.get("attack", "")) if str(h.get("attack", "")) != "" else str(h.get("from", ""))
+		# The DM sees it waiting, and may type the number the player says out loud (the user's pick,
+		# 2026-12-08: A in mockups/shots/app/dm-save-wait-options.png); that closes this pad.
+		var hid := str(h.get("id", ""))
+		if dm_device() != "" and dm_device() != device_id():
+			_route(dm_device(), {"t": "save_wait", "w": {"hid": hid, "dev": device_id(), "who": str(h.get("who", "")), "what": what,
+				"to": str((ch.identity as Dictionary).get("name", h.get("to", ""))) if ch.get("identity") is Dictionary else str(h.get("to", "")),
+				"ab": sab, "dc": int(h.dc), "bonus": b, "half": h.get("half", true)}})
+		var p = RollPad.new()
+		p.setup(th, "%s save · %s" % [sab.to_upper(), what], "d20", b, "DC %d: %s on a success." % [int(h.dc), "half damage" if h.get("half", true) else "no damage"])
+		get_tree().root.add_child(p)
+		_save_pads[hid] = p
+		var r: Dictionary = await p.done
+		_save_pads.erase(hid)
+		if r.has("n"):
+			h["save_d"] = int(r.n)
+	take_hit(h)
+
+var _save_pads := {}  # hit id → the roll pad open for its save (_hit_in), for the DM's number
+
+# The DM typed the number a player said for their save (ui/hit_card.gd save_wait).
+func send_save_num(device: String, hid: String, n: int) -> void:
+	_route(device, {"t": "save_num", "id": hid, "n": n})
+
+func take_hit(h: Dictionary) -> void:
+	var Play = load("res://core/play.gd")
+	var Rules = load("res://core/engine.gd")
+	var c: Dictionary = Rules.compute(ch)
+	var st: Dictionary = Play._state(ch)
+	var hp0 := int(c.hitPoints.current)
+	var temp0 := int(st.get("tempHp", 0) if st.get("tempHp") != null else 0)
+	var dmg := maxi(0, int(h.get("dmg", 0)))
+	var ty := str(h.get("type", "")).strip_edges().capitalize()
+	var note := ""
+	# A spell with a saving throw (a player's Fireball): this character's own save, d20 + bonus.
+	var sab := str(h.get("save_ab", "")).substr(0, 3).to_lower()
+	if sab != "" and int(h.get("dc", 0)) > 0:
+		var d := int(h.get("save_d", 0))  # the player's own die (_hit_in), else the app's
+		var own := d > 0
+		if not own:
+			d = randi_range(1, 20)
+		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0))
+		var made := d + b >= int(h.dc)
+		h["save_said"] = "%s save: %s (%d) %s = %d vs DC %d%s" % [sab.to_upper(), "their d20" if own else "d20", d, ("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, int(h.dc), ": made it" if made else ": failed"]
+		if made:
+			dmg = dmg / 2 if h.get("half", true) else 0
+	var def: Dictionary = c.get("defenses", {})
+	if ty != "" and ty in def.get("immunities", []):
+		dmg = 0
+		note = "immune to " + ty.to_lower()
+	elif ty != "" and (ty in def.get("resistances", []) or Play.has_condition(ch, "Petrified")):
+		dmg = dmg / 2
+		note = "resistant to " + ty.to_lower()
+	elif ty != "" and ty in def.get("vulnerabilities", []):
+		dmg *= 2
+		note = "vulnerable to " + ty.to_lower()
+	var ds0: Dictionary = Play.death_saves(ch)
+	Play.damage(ch, dmg, h.get("crit", false) == true)
+	# If … then … (core/effects.gd): Relentless Endurance at 0 HP, not killed outright.
+	var Effects = load("res://core/effects.gd")
+	if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and dmg - hp0 < int(c.hitPoints.max):
+		var saved: String = Effects.fire(ch, "zero_hp")
+		if saved != "":
+			Play.heal(ch, 1)
+			note = (note + "; " if note != "" else "") + saved + ": 1 HP instead of 0"
+	if h.has("save_said"):
+		note = str(h.save_said) + (("; " + note) if note != "" else "")
+	var c2: Dictionary = Rules.compute(ch)
+	var hp1 := int(c2.hitPoints.current)
+	var temp1 := int(st.get("tempHp", 0) if st.get("tempHp") != null else 0)
+	var ds1: Dictionary = Play.death_saves(ch)
+	var dstate: String = Play.death_state(ch)
+	# A hit while down: its failed saves (an Undo takes them back, _fix).
+	var fails := int(ds1.fail) - int(ds0.fail) if hp0 <= 0 else 0
+	_hits[str(h.get("id", ""))] = {"hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails)}
+	h["taken"] = dmg
+	h["note"] = note
+	h["hp_was"] = hp0
+	h["hp"] = hp1
+	h["hp_max"] = int(c2.hitPoints.max)
+	h["death"] = dstate
+	h["fails"] = maxi(0, fails)
+	h["saves"] = ds1
+	_saved()
+	get_tree().call_group("cc_sheets", "outside_hit", dmg)
+	turn_changed.emit()
+	log_put({"id": str(h.get("id", "")), "k": "hit", "taken": dmg, "note": note, "hp": hp1, "hp_max": h.hp_max, "down": hp1 <= 0, "dead": dstate == "dead", "fails": maxi(0, fails)})
+	load("res://ui/hit_card.gd").hit(get_tree(), ch, h)
+
+# The DM gave some (or all) of a hit back: hit points first, then the temporary ones it soaked.
+func _fix(id: String, back: int, why: String) -> void:
+	var rec: Dictionary = _hits.get(id, {})
+	if rec.is_empty():
+		return
+	var Play = load("res://core/play.gd")
+	var Rules = load("res://core/engine.gd")
+	var all := int(rec.hp_lost) + int(rec.temp_lost)
+	var n := all if back < 0 else mini(back, all)
+	# An Undo of a hit taken while down takes back its failed death saves.
+	if back < 0 and int(rec.get("fails", 0)) > 0:
+		var ds: Dictionary = load("res://core/play.gd").death_saves(ch)
+		load("res://core/play.gd").set_death_saves(ch, int(ds.success), int(ds.fail) - int(rec.fails))
+		rec.fails = 0
+		if n <= 0:
+			_saved()
+			get_tree().call_group("cc_sheets", "outside_hit", 0)
+			turn_changed.emit()
+			log_put({"id": id, "k": "hit", "undone": true, "why": why})
+			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid the hit: its failed death save is gone", "")
+			return
+	if n <= 0:
+		return
+	var hp_back := mini(n, int(rec.hp_lost))
+	Play.heal(ch, hp_back)
+	var temp_back := mini(n - hp_back, int(rec.temp_lost))
+	if temp_back > 0:
+		var st: Dictionary = Play._state(ch)
+		Play.set_temp(ch, int(st.get("tempHp", 0) if st.get("tempHp") != null else 0) + temp_back)
+	rec.hp_lost = int(rec.hp_lost) - hp_back
+	rec.temp_lost = int(rec.temp_lost) - temp_back
+	_saved()
+	get_tree().call_group("cc_sheets", "outside_hit", 0)
+	turn_changed.emit()
+	var hp := int(Rules.compute(ch).hitPoints.current)
+	var e := log_entry(id)
+	log_put({"id": id, "k": "hit", "back": int(e.get("back", 0)) + n, "undone": int(rec.hp_lost) + int(rec.temp_lost) == 0, "why": why, "hp": hp})
+	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM gave back %d HP%s" % [n, (" (%s)" % why) if why != "" else ""], "HP %d" % hp)
+
+# ---------- the fight: turn order, initiative, conditions (core/fight.gd) ----------
+# The user, 2026-12-07: the DM starts it, everyone rolls initiative (the app's dice or their own),
+# the tracker shows whose turn and each one's conditions; it works the same for a player who only
+# uses the sheet, so every step goes through here. The host keeps the fight and sends it whole
+# after each change ("fight" {f}); anyone asks for a change with "fight_op" {op...}, which the
+# host checks (the DM does anything; a player rolls, ends their own turn, says their conditions).
+# Off a table, the device keeps its own fight (a DM with one tablet).
+signal fight_changed
+const Fight := preload("res://core/fight.gd")
+var fight := {}
+var host_device := ""  # a guest: the host's device id (in its welcome)
+var _conds_sent := ""  # this device's conditions as last told to the fight
+var _conds_at := 0
+
+func in_fight() -> bool:
+	return fight.get("on", false) == true
+
+# This device's entry in the fight (its player's token), or {}.
+func my_entry() -> Dictionary:
+	for e in fight.get("list", []):
+		if str(e.get("dev", "")) == device_id() and device_id() != "":
+			return e
+	return {}
+
+func is_my_turn() -> bool:
+	var e := my_entry()
+	return in_fight() and int(fight.get("round", 0)) > 0 and not e.is_empty() and str(fight.get("cur", "")) == str(e.id)
+
+# Ask for a change to the fight. op: {op: start|end|next|init|cond|order|remove|sheet_conds, ...}.
+# tokens: off a table, the map's tokens (for start).
+func fight_op(op: Dictionary, tokens: Array = []) -> void:
+	if role == "guest":
+		_queue(_out, {"t": "fight_op", "op": op})
+	else:
+		_fight_apply(device_id(), op, tokens)
+
+func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
+	var dm_ok := from == dm_device()
+	var o := str(op.get("op", ""))
+	var id := str(op.get("id", ""))
+	var e: Dictionary = Fight.entry(fight, id) if id != "" else {}
+	var own := not e.is_empty() and str(e.get("dev", "")) == from and from != ""
+	match o:
+		"start":
+			if not dm_ok:
+				return
+			var toks: Array = _tokens_for_guests(host_rec()) if role == "host" else tokens
+			fight = Fight.start(toks, device_id())
+			_fight_log("The fight begins: roll for initiative!")
+		"end":
+			if not dm_ok or not in_fight():
+				return
+			fight = {}
+			_fight_log("The fight is over.")
+		"next":
+			if not in_fight() or not (dm_ok or (str(fight.get("cur", "")) != "" and from == str(Fight.entry(fight, str(fight.cur)).get("dev", "-")))):
+				return
+			var said := str(op.get("said", "")).substr(0, 200)
+			if said != "":
+				_fight_log(said)
+			var r: Dictionary = Fight.next(fight, _down_ids())
+			for x in r.expired:
+				var ex: Dictionary = Fight.entry(fight, str(x.id))
+				_fight_log("%s: %s wore off." % [str(ex.get("name", "?")), str(x.n)])
+				if str(x.get("dev", "")) != "":
+					_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": false})
+			var cur: Dictionary = Fight.entry(fight, str(fight.cur))
+			_fight_log(("Round %d. " % int(fight.round) if r.new_round else "") + "%s's turn." % str(cur.get("name", "?")))
+		"init":
+			if e.is_empty() or not (dm_ok or own):
+				return
+			Fight.set_init(fight, id, int(op.get("total", 0)), int(op.get("d", 0)))
+			_fight_log("%s: initiative %d%s." % [str(e.name), int(op.get("total", 0)), " (real dice)" if op.get("real", false) else ""])
+		"cond":
+			if e.is_empty() or not (dm_ok or own):
+				return
+			var n := str(op.get("n", ""))
+			var on: bool = op.get("on", false) == true
+			Fight.set_cond(fight, id, n, on, int(op.get("left", -1)))
+			_fight_log("%s: %s %s%s." % [str(e.name), n, "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""])
+			if str(e.get("dev", "")) != "" and str(e.dev) != from:
+				_route(str(e.dev), {"t": "fight_cond", "n": n, "on": on})
+		"order":
+			if not dm_ok:
+				return
+			Fight.move_to(fight, id, int(op.get("to", 0)))
+		"remove":
+			if not dm_ok:
+				return
+			Fight.remove(fight, id)
+		"sheet_conds":
+			var names: Array = op.get("names", []) if op.get("names") is Array else []
+			var ds: Dictionary = op.get("ds", {}) if op.get("ds") is Dictionary else {}
+			var any := false
+			for x in fight.get("list", []):
+				if str(x.get("dev", "")) == from and from != "":
+					any = Fight.sheet_conds(fight, str(x.id), names.map(func(q): return str(q))) or any
+					# Its death saves, for everyone (ui/turn_ui.gd _player_death, map_view._player_down).
+					if JSON.stringify(x.get("ds", {})) != JSON.stringify(ds):
+						if ds.is_empty():
+							x.erase("ds")
+						else:
+							x["ds"] = ds
+						any = true
+			if not any:
+				return
+		_:
+			return
+	_fight_send()
+
+# Monster tokens at 0 HP: their turns are skipped.
+func _down_ids() -> Array:
+	var out := []
+	for tk in host_rec().get("tokens", []):
+		if tk is Dictionary and str(tk.get("owner", "")) == "" and not tk.get("me", false) and tk.has("hp") and int(tk.hp) <= 0:
+			out.append(str(tk.get("id", "")))
+	return out
+
+func _fight_log(text: String) -> void:
+	log_put({"k": "fight", "text": text, "at": Time.get_unix_time_from_system()})
+
+func _fight_send() -> void:
+	if role == "host":
+		for pid in peers:
+			if peers[pid].state == "in":
+				_send_to(peers[pid], {"t": "fight", "f": fight})
+	_conds_sent = ""  # say this device's conditions again (a new fight)
+	fight_changed.emit()
+
+# The host: tokens came or went; the fight follows (a monster joins rolling, a player waits).
+func _fight_follow() -> void:
+	if role == "host" and in_fight() and Fight.follow_tokens(fight, _tokens_for_guests(host_rec()), device_id()):
+		_fight_send()
+
+# This device's conditions, from its sheet, to the fight (once a second at most, when they change).
+func _fight_tick() -> void:
+	if not in_fight() or ch.is_empty() or is_dm_profile(ch) or my_entry().is_empty():
+		return
+	var now := Time.get_ticks_msec()
+	if now - _conds_at < 1000:
+		return
+	_conds_at = now
+	var Play = load("res://core/play.gd")
+	var names: Array = Play.conditions(ch)
+	# Down at 0 HP: the death saves go with them, so every player sees them (the user, 2026-12-07:
+	# "the other players should see what another player is on death saves").
+	var dstate: String = Play.death_state(ch)
+	var dsv: Dictionary = Play.death_saves(ch)
+	var ds := {"state": dstate, "success": int(dsv.success), "fail": int(dsv.fail)} if dstate != "" else {}
+	var s := JSON.stringify(names) + JSON.stringify(ds)
+	if s != _conds_sent:
+		_conds_sent = s
+		fight_op({"op": "sheet_conds", "names": names, "ds": ds})
+
+# ---------- this device's turn (the turn strip, ui/turn_ui.gd) ----------
+# What the player has used this turn (the user's pick A, 2026-12-07: mockups/shots/app/
+# turn-actions-options.png): attacks, the action, the bonus action, feet moved, from which square
+# (for Reset). It starts again when their turn comes round; the reaction comes back then too.
+# The app counts, it never stops anyone: every chip can be fixed by hand.
+signal turn_changed
+var turn := {}
+var reaction_used := false
+
+func my_turn() -> Dictionary:
+	if not is_my_turn():
+		return {}
+	var key := "%s:%d" % [str(fight.get("id", "")), int(fight.get("round", 0))]
+	if str(turn.get("key", "")) != key:
+		turn = {"key": key, "attacks": 0, "action": false, "bonus": false, "moved": 0, "dash": 0, "surge": false, "from": _my_square(), "mode": "walk", "did": []}
+		reaction_used = false
+	return turn
+
+# A step of the turn: "attack", "action" (what: Dash, Dodge…), "bonus", "reaction", "surge".
+func turn_use(kind: String, what := "") -> void:
+	if kind == "reaction":
+		reaction_used = true
+		turn_changed.emit()
+		return
+	var tu := my_turn()
+	if tu.is_empty():
+		return
+	match kind:
+		"attack":
+			tu.attacks = int(tu.attacks) + 1
+		"action":
+			tu.action = true
+			if what == "Dash":
+				tu.dash = int(tu.dash) + 1
+		"bonus":
+			tu.bonus = true
+			if what == "Dash":
+				tu.dash = int(tu.dash) + 1
+		"surge":
+			tu.surge = true
+	if what != "":
+		tu.did.append(what)
+	turn_changed.emit()
+
+func turn_moved(squares: int, feet: int) -> void:
+	var tu := my_turn()
+	if tu.is_empty():
+		return
+	tu.moved = int(tu.moved) + squares * feet
+	turn_changed.emit()
+
+# My token's square on the shared map now, [c, r], or [] (no map: a sheet-only player).
+func _my_square() -> Array:
+	for r in ch.get("maps", []):
+		if r is Dictionary and (shared_file == "" or MP.map_file(r) == shared_file):
+			for tk in r.get("tokens", []):
+				if tk is Dictionary and tk.get("me", false):
+					return [int(tk.c), int(tk.r)]
+	return []
+
+# End turn: what the player did goes in the history, and the next one's turn starts.
+func end_my_turn(summary: String) -> void:
+	if is_my_turn():
+		fight_op({"op": "next", "said": summary})
+
+# The DM (or a condition wearing off) changed this player's condition: on their sheet too.
+func _fight_cond_in(n: String, on: bool) -> void:
+	if ch.is_empty() or is_dm_profile(ch) or n == "":
+		return
+	var Play = load("res://core/play.gd")
+	if Play.has_condition(ch, n) == on:
+		return
+	Play.set_condition(ch, n, on)
+	_conds_sent = JSON.stringify(Play.conditions(ch))
+	_saved()
+	get_tree().call_group("cc_sheets", "outside_hit", 0)
+	say("cond", ("The DM put %s on you." % n) if on else ("%s is off now." % n), 4)
+
+# A token's id on a table, so the DM's changes find the same token on the host.
+static func new_id() -> String:
+	return Crypto.new().generate_random_bytes(4).hex_encode()
+
+func dm_device() -> String:
+	if role == "guest":
+		return _dm
+	return dm if dm != "" else device_id()
+
+# Whether this device is the DM: off a table everyone runs their own map.
+func is_dm() -> bool:
+	return role == "" or dm_device() == device_id()
+
+# Host: make a player at the table the DM (their device id; the host's own = back to the host).
+func make_dm(device: String) -> void:
+	if role != "host":
+		return
+	dm = "" if device == device_id() else device
+	_save_last_dm(device)
+	var who := char_name(ch)
+	for pl in players():
+		if str(pl.get("id", "")) == device:
+			who = str(pl.name)
+	_send_players()
+	_all_sheets_to_dm()  # after the list that tells them they are the DM
+	say("back", "%s is the DM now." % who, 4)
+	changed.emit()
+	map_changed.emit()
+
+static func get_net(tree: SceneTree) -> Node:
+	var n = tree.root.get_node_or_null("TableNet")
+	if n == null:
+		n = load("res://core/table_net.gd").new()
+		n.name = "TableNet"
+		tree.root.add_child(n)
+	return n
+
+static func running(tree: SceneTree) -> Node:
+	return tree.root.get_node_or_null("TableNet")
+
+# This device's id on a table (random, kept), and a name people recognise.
+static func device_id() -> String:
+	if OS.get_environment("CC_TABLE_ID") != "":  # tests: two devices on one computer
+		return OS.get_environment("CC_TABLE_ID")
+	var cf := ConfigFile.new()
+	cf.load(CFG)
+	var id := str(cf.get_value("table", "id", ""))
+	if id == "":
+		var c := Crypto.new()
+		id = c.generate_random_bytes(6).hex_encode()
+		cf.set_value("table", "id", id)
+		cf.save(CFG)
+	return id
+
+static func device_name() -> String:
+	var m := OS.get_model_name()
+	if OS.get_name() == "Android":
+		return "Tablet" if DisplayServer.screen_get_size().x >= 1600 or DisplayServer.screen_get_size().y >= 1600 else "Phone"
+	return "Computer" if m in ["", "GenericDevice"] else m
+
+# This character's portrait, small enough for a token (a few KB), as base64 JPEG; "" for none.
+static func my_pic(c: Dictionary) -> String:
+	var tex: Texture2D = load("res://core/portraits.gd").texture(str(c.get("id", "")))
+	if tex == null:
+		return ""
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		return ""
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGB8)
+	var k := float(PIC_SIDE) / maxi(img.get_width(), img.get_height())
+	if k < 1.0:
+		img.resize(maxi(1, int(img.get_width() * k)), maxi(1, int(img.get_height() * k)), Image.INTERPOLATE_LANCZOS)
+	return Marshalls.raw_to_base64(img.save_jpg_to_buffer(0.85))
+
+# The frame this character's player chose for their portrait ("" = a circle).
+static func my_frame(c: Dictionary) -> String:
+	return str(c.get("display", {}).get("frame", "")) if c.get("display") is Dictionary else ""
+
+func say(kind: String, text: String, seconds := 0.0) -> void:
+	_alert_n += 1
+	alert = {"kind": kind, "text": text, "n": _alert_n, "until": Time.get_ticks_msec() + int(seconds * 1000) if seconds > 0 else 0}
+	changed.emit()
+
+func dismiss() -> void:
+	alert = {}
+	changed.emit()
+
+# The devices this host let in before (they come straight back in), device → character.
+static func _cfg() -> String:
+	return OS.get_environment("CC_TABLE_CFG") if OS.get_environment("CC_TABLE_CFG") != "" else CFG  # tests: their own
+
+static func _known() -> Dictionary:
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	var k = cf.get_value("table", "known", {})
+	var out := {}
+	if k is Dictionary:
+		var now := Time.get_unix_time_from_system()
+		for d in k:
+			if k[d] is Dictionary and now - float(k[d].get("at", 0)) < KNOWN_DAYS * 86400:
+				out[d] = k[d]
+	return out
+
+# The host's "Forget players": everyone asks again next time.
+static func forget_known() -> void:
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	cf.set_value("table", "known", {})
+	cf.save(_cfg())
+
+# Who was DM last time this device hosted (the user, 2026-12-06: they take turns every few months;
+# the host sees it marked, and makes them DM again with one tap).
+static func last_dm() -> String:
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	return str(cf.get_value("table", "last_dm", ""))
+
+static func _save_last_dm(device: String) -> void:
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	cf.set_value("table", "last_dm", device)
+	cf.save(_cfg())
+
+static func _remember(device: String, who: String) -> void:
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	var k = _known()
+	k[device] = {"who": who, "at": Time.get_unix_time_from_system()}
+	cf.set_value("table", "known", k)
+	cf.save(_cfg())
+
+# This device's frame and portrait as last told: the portrait file's time stands for the picture.
+func _me_now() -> Dictionary:
+	var pp: String = load("res://core/portraits.gd").path_for(str(ch.get("id", "")))
+	return {"frame": my_frame(ch), "pic_at": FileAccess.get_modified_time(pp) if FileAccess.file_exists(pp) else 0}
+
+# The player changed their frame or portrait: the table sees it (the user, 2026-12-06).
+func _check_me() -> void:
+	var now := Time.get_ticks_msec()
+	if now - _me_check_at < 2000 or ch.is_empty():
+		return
+	_me_check_at = now
+	var me := _me_now()
+	if me == _sent_me:
+		return
+	var pic_changed: bool = me.get("pic_at") != _sent_me.get("pic_at")
+	_sent_me = me
+	if role == "guest" and _tcp != null and status.begins_with("At "):
+		var m := {"t": "me", "frame": me.frame}
+		if pic_changed:
+			m["pic"] = my_pic(ch)
+		_queue(_out, m)
+	elif role == "host":
+		if pic_changed:
+			var mine := my_pic(ch)
+			if mine != "":
+				pics[device_id()] = mine
+			else:
+				pics.erase(device_id())
+			_send_pics()
+		var rec := host_rec()
+		for tk in rec.get("tokens", []):
+			if tk.get("me", false):
+				tk["frame"] = me.frame
+		_send_tokens()
+		map_changed.emit()
+
+# A player's portrait for their token (device id), or null.
+func pic_texture(device: String) -> Texture2D:
+	var b64 := str(pics.get(device, ""))
+	if b64 == "":
+		return null
+	var hit: Array = _pic_tex.get(device, [])
+	if hit.size() and hit[0] == b64:
+		return hit[1]
+	var img := Image.new()
+	var tex: Texture2D = null
+	if img.load_jpg_from_buffer(Marshalls.base64_to_raw(b64)) == OK:
+		tex = ImageTexture.create_from_image(img)
+	_pic_tex[device] = [b64, tex]
+	return tex
+
+# The DM's profile (ui/dm_home.gd, the user's pick A, 2026-12-07): a name and maps, no sheet and
+# no token. It hosts or joins a table as the DM.
+static func is_dm_profile(c: Dictionary) -> bool:
+	return str(c.get("kind", "")) == "dm"
+
+static func char_name(c: Dictionary) -> String:
+	var n := str(c.get("identity", {}).get("name", "")) if c.get("identity") is Dictionary else ""
+	return n if n != "" else "A player"
+
+# ---------- host ----------
+
+func host(c: Dictionary, save: Callable) -> String:
+	stop()
+	ch = c
+	save_cb = save
+	_server = TCPServer.new()
+	if _server.listen(GAME_PORT) != OK:
+		_server = null
+		return "Couldn't open the table (port %d is busy?)" % GAME_PORT
+	_udp = PacketPeerUDP.new()
+	if _udp.bind(DISCOVER_PORT) != OK:
+		_server.stop()
+		_server = null
+		_udp = null
+		return "Couldn't listen on the Wi-Fi (port %d is busy?)" % DISCOVER_PORT
+	role = "host"
+	alert = {}
+	_sent_me = _me_now()
+	pics = {}
+	var mine := my_pic(ch)
+	if mine != "":
+		pics[device_id()] = mine
+	table_name = "%s's table" % char_name(ch).split(" ")[0]
+	status = ""
+	changed.emit()
+	return ""
+
+func let_in(id: int, yes: bool, as_dm := false) -> void:
+	var p = peers.get(id)
+	if p == null or p.state != "waiting":
+		return
+	if not yes:
+		_send_to(p, {"t": "no"})
+		p.closing = true
+		changed.emit()
+		return
+	p.state = "in"
+	_remember(str(p.device), str(p.char))
+	_send_to(p, {"t": "welcome", "table": table_name, "host": device_id()})
+	_add_guest_token(id, p)
+	_send_map_to(p)
+	if str(p.get("pic", "")) != "":
+		pics[str(p.device)] = str(p.pic)
+	_send_pics()
+	_send_tokens()  # their token comes onto the others' maps
+	if aims_now() != "":
+		_send_to(p, {"t": "show_aim", "who": aim_show, "ms": maxi(0, aim_show_until - Time.get_ticks_msec()) if aim_show_until > 0 else 0})
+	if combat_log.size():
+		_send_to(p, {"t": "log_all", "list": combat_log})
+	if in_fight():
+		_fight_follow()
+		_send_to(p, {"t": "fight", "f": fight})
+	_send_players()
+	if as_dm:
+		make_dm(str(p.device))
+	map_changed.emit()
+	changed.emit()
+
+# The map the host shows is the one shared (ui/map_view.gd calls this as it changes).
+func share(rec: Dictionary) -> void:
+	if role != "host" or rec.is_empty():
+		return
+	var f := MP.map_file(rec)
+	if f == shared_file:
+		return
+	shared_file = f
+	_add_host_token(rec)
+	for id in peers:
+		if peers[id].state == "in":
+			_add_guest_token(id, peers[id])
+	for id in peers:
+		if peers[id].state == "in":
+			_send_map_to(peers[id])
+	map_changed.emit()
+
+func host_rec() -> Dictionary:
+	for r in ch.get("maps", []):
+		if r is Dictionary and MP.map_file(r) == shared_file:
+			return r
+	return {}
+
+# The host's own tokens changed (moved, added, renamed, removed): everyone gets the list.
+func tokens_changed(rec: Dictionary) -> void:
+	if role == "host" and MP.map_file(rec) == shared_file:
+		_send_tokens()
+
+# The host's own token, as a guest gets one (the user, 2026-12-06: Sela had none on her table).
+func _add_host_token(rec: Dictionary) -> void:
+	if is_dm_profile(ch):
+		return  # the DM has no token
+	if not (rec.get("tokens") is Array):
+		rec["tokens"] = []
+	if rec.tokens.any(func(x): return x is Dictionary and x.get("me", false)):
+		return
+	var taken := {}
+	for tk in rec.tokens:
+		taken[Vector2i(int(tk.c), int(tk.r))] = true
+	var sq := Vector2i(0, 0)
+	while taken.has(sq):
+		sq.x += 1
+	rec.tokens.append({"name": char_name(ch), "color": load("res://ui/map_view.gd").COLORS[0], "c": sq.x, "r": sq.y, "me": true, "frame": my_frame(ch), "id": new_id()})
+	MP.touch(rec)
+	_saved()
+
+func _add_guest_token(id: int, p: Dictionary) -> void:
+	var rec := host_rec()
+	if rec.is_empty() or p.get("as_dm", false):
+		return
+	if not (rec.get("tokens") is Array):
+		rec["tokens"] = []
+	for tk in rec.tokens:
+		if str(tk.get("owner", "")) == str(p.device):
+			# The same device back: its token, named for the character it plays now, in its frame.
+			if (str(p.char) != "" and str(tk.get("name", "")) != str(p.char)) or str(tk.get("frame", "")) != str(p.get("frame", "")):
+				if str(p.char) != "":
+					tk.name = str(p.char)
+				tk["frame"] = str(p.get("frame", ""))
+				_saved()
+			return
+	var cols: Array = load("res://ui/map_view.gd").COLORS
+	var taken := {}
+	for tk in rec.tokens:
+		taken[Vector2i(int(tk.c), int(tk.r))] = true
+	var sq := Vector2i(0, 0)
+	while taken.has(sq):
+		sq.x += 1
+	rec.tokens.append({"name": str(p.char), "color": cols[(rec.tokens.size() + 1) % cols.size()], "c": sq.x, "r": sq.y, "owner": str(p.device), "frame": str(p.get("frame", "")), "id": new_id()})
+	_saved()
+
+# Whether a token's player is at the table now (the user, 2026-12-06: a player's token stays
+# hidden until they join). Tokens of no player (monsters, the host's own) always are.
+func present(tk: Dictionary) -> bool:
+	var o := str(tk.get("owner", ""))
+	if o == "" or tk.get("me", false) or o == device_id():
+		return true
+	if away.has(o):
+		return true
+	for id in peers:
+		if peers[id].state == "in" and str(peers[id].device) == o:
+			return not peers[id].get("as_dm", false)  # back as the DM: their old token stays hidden
+	return false
+
+# Host: whether a player is away (their token stays, marked).
+func is_away(device: String) -> bool:
+	if away.has(device):
+		return true
+	for id in peers:
+		if peers[id].state == "in" and str(peers[id].device) == device and peers[id].get("away", false):
+			return true
+	return false
+
+func _tokens_for_guests(rec: Dictionary) -> Array:
+	var out := []
+	for tk in rec.get("tokens", []):
+		if tk is Dictionary and str(tk.get("id", "")) == "":
+			tk["id"] = new_id()
+	for tk in rec.get("tokens", []):
+		if not present(tk):
+			continue
+		var x: Dictionary = tk.duplicate()
+		if x.get("me", false):
+			x.erase("me")
+			x["owner"] = device_id()
+		if role == "host" and str(x.get("owner", "")) != "" and is_away(str(x.owner)):
+			x["away"] = true
+		elif role == "host" and str(x.get("owner", "")) == device_id() and _host_away:
+			x["away"] = true
+		out.append(x)
+	return out
+
+# A map picture to send. Only a very big one is made smaller: its longest side down to 4096 px,
+# in its own format, JPEG at 92% (the user, 2026-12-07: "we don't want to compress a large map too
+# much"). Made once per file and kept while the file is the same.
+const MAP_SEND_SIDE := 4096
+static var _send_cache := {}  # path → [modified time, bytes]
+
+static func map_bytes(path: String) -> PackedByteArray:
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.is_empty():
+		return bytes
+	var at := FileAccess.get_modified_time(path)
+	var hit: Array = _send_cache.get(path, [])
+	if hit.size() and hit[0] == at:
+		return hit[1]
+	var out := bytes
+	var img := Image.load_from_file(path)
+	if img != null and not img.is_empty() and maxi(img.get_width(), img.get_height()) > MAP_SEND_SIDE:
+		var k := float(MAP_SEND_SIDE) / maxi(img.get_width(), img.get_height())
+		img.resize(maxi(1, int(img.get_width() * k)), maxi(1, int(img.get_height() * k)), Image.INTERPOLATE_LANCZOS)
+		match path.get_extension().to_lower():
+			"png":
+				out = img.save_png_to_buffer()
+			"webp":
+				out = img.save_webp_to_buffer(true, 0.92)
+			_:
+				out = img.save_jpg_to_buffer(0.92)
+		if out.is_empty() or out.size() > bytes.size():
+			out = bytes
+	_send_cache[path] = [at, out]
+	return out
+
+func _send_map_to(p: Dictionary) -> void:
+	var rec := host_rec()
+	if rec.is_empty():
+		return
+	var bytes := map_bytes(str(rec.get("map", "")))
+	if bytes.is_empty():
+		return
+	var shared: Dictionary = MP.shared_record(rec)
+	shared["tokens"] = _tokens_for_guests(rec)
+	_send_to(p, {"t": "map", "rec": shared, "data": Marshalls.raw_to_base64(bytes)})
+
+func _send_tokens() -> void:
+	var rec := host_rec()
+	if rec.is_empty():
+		return
+	var ids := {}
+	for tk in rec.get("tokens", []):
+		if tk is Dictionary and str(tk.get("id", "")) == "":
+			tk["id"] = new_id()  # every token has one, so others can aim at it
+		if tk is Dictionary:
+			ids[str(tk.id)] = true
+	for tk in rec.get("tokens", []):
+		if tk is Dictionary and str(tk.get("target", "")) != "" and not ids.has(str(tk.target)):
+			tk["target"] = ""  # its target was removed (a goblin down): nobody to attack
+	var msg := {"t": "tokens", "file": shared_file, "tokens": _tokens_for_guests(rec), "feet": MP.feet(rec)}
+	for id in peers:
+		if peers[id].state == "in":
+			_send_to(peers[id], msg)
+	_fight_follow()
+
+# The portraits of everyone at the table, to everyone (a few KB each; sent when someone joins).
+func _send_pics() -> void:
+	var out := {}
+	for d in pics:
+		if d == device_id() or peers.values().any(func(q): return q.state == "in" and str(q.device) == d):
+			out[d] = pics[d]
+	for id in peers:
+		if peers[id].state == "in":
+			_send_to(peers[id], {"t": "pics", "pics": out})
+
+func _send_players() -> void:
+	var list := players()
+	house_rule("potion")  # the host's table rules, read from its settings the first time
+	for id in peers:
+		if peers[id].state == "in":
+			_send_to(peers[id], {"t": "players", "list": list, "dm": dm_device(), "house": house})
+
+func players() -> Array:
+	if role == "guest":
+		return _guest_players
+	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": device_id()}]
+	for id in peers:
+		if peers[id].state == "in":
+			list.append({"name": str(peers[id].char), "device": str(peers[id].name), "away": peers[id].get("away", false), "id": str(peers[id].device)})
+	for d in away:
+		list.append({"name": str(away[d].char), "device": str(away[d].name), "away": true, "id": d})
+	var who := dm_device()
+	for pl in list:
+		if str(pl.id) == who:
+			pl["dm"] = true
+	return list
+
+func waiting() -> Array:
+	var out := []
+	for id in peers:
+		if peers[id].state == "waiting" and not peers[id].get("closing", false):
+			out.append({"id": id, "char": str(peers[id].char), "device": str(peers[id].name), "dm": peers[id].get("as_dm", false)})
+	return out
+
+func _host_message(id: int, m: Dictionary) -> void:
+	var p: Dictionary = peers[id]
+	match str(m.get("t", "")):
+		"hello":
+			if int(m.get("v", 0)) != VERSION:
+				_send_to(p, {"t": "no", "why": "Update Character Companion on both devices: they're different versions."})
+				p.closing = true
+				return
+			p.device = str(m.get("device", "")).substr(0, 40)
+			p.name = str(m.get("name", "A device")).substr(0, 40)
+			p.char = str(m.get("char", "A player")).substr(0, 60)
+			var fr := str(m.get("frame", ""))
+			p.frame = fr if fr in load("res://ui/kit.gd").FRAMES else ""
+			var pic := str(m.get("pic", ""))
+			p.pic = pic if pic.length() < 200000 else ""  # a token's picture, not a photo
+			p.as_dm = m.get("dm", false) == true  # a DM's profile: no token; the host says DM or not
+			if p.state == "new":
+				# The same device on a new connection (back from sleep): the old one goes quietly.
+				for other in peers.keys():
+					if other != id and str(peers[other].device) == p.device:
+						peers[other].tcp.disconnect_from_host()
+						peers.erase(other)
+				p.state = "waiting"
+				_send_to(p, {"t": "wait", "table": table_name})
+				var was_away := away.has(p.device)
+				away.erase(p.device)
+				if p.as_dm and str(p.device) == last_dm():
+					let_in(id, true, true)  # the DM last time, back as the DM
+				elif p.as_dm and not was_away:
+					changed.emit()  # the host picks: Let in as DM, as a player, or No
+				elif _known().has(p.device) or was_away:
+					let_in(id, true)  # let in before: straight back in
+					if not was_away:
+						say("back", "%s is back at the table." % p.char, 4)
+				else:
+					changed.emit()
+		"move":
+			if p.state != "in" or str(m.get("file", "")) != shared_file:
+				return
+			var rec := host_rec()
+			for tk in rec.get("tokens", []):
+				if str(tk.get("owner", "")) == str(p.device):
+					tk.c = clampi(int(m.get("c", 0)), -2, 500)
+					tk.r = clampi(int(m.get("r", 0)), -2, 500)
+			MP.touch(rec)
+			_saved()
+			_send_tokens()
+			map_changed.emit()
+		"show_aim":
+			if p.state != "in":
+				return
+			var who := str(m.get("who", "")).substr(0, 16)
+			# "all" only from the DM; a player shows their own token's arrow.
+			if who == "all" and str(p.device) != dm_device():
+				return
+			show_aims(who)
+		"aim":
+			# A player's target (the user, 2026-12-07: "this pink ring player is targeting this
+			# monster"): the id of the token they're attacking, "" for nobody.
+			if p.state != "in" or str(m.get("file", "")) != shared_file:
+				return
+			var rec := host_rec()
+			for tk in rec.get("tokens", []):
+				if str(tk.get("owner", "")) == str(p.device):
+					tk["target"] = str(m.get("target", "")).substr(0, 16)
+			MP.touch(rec)
+			_saved()
+			_send_tokens()
+			map_changed.emit()
+		"sheet":
+			if p.state == "in" and not p.get("as_dm", false):
+				_take_sheet(str(p.device), m)
+				_sheet_to_dm(str(p.device), m)
+				sheets_changed.emit()
+		"relay":
+			if p.state != "in" or not (m.get("m") is Dictionary):
+				return
+			var to := str(m.get("to", ""))
+			if to == device_id():
+				_combat_in(str(p.device), m.m)
+			else:
+				for other in peers:
+					if peers[other].state == "in" and str(peers[other].device) == to:
+						_send_to(peers[other], {"t": "relayed", "from": str(p.device), "m": m.m})
+		"log":
+			if p.state != "in" or not (m.get("e") is Dictionary) or str(m.e.get("id", "")) == "":
+				return
+			_log_merge(m.e)
+			for other in peers:
+				if other != id and peers[other].state == "in":
+					_send_to(peers[other], {"t": "log", "e": m.e})
+		"house":
+			# The DM at someone else's table changed one of the table's rules (set_house).
+			var hk := str(m.get("k", ""))
+			if p.state == "in" and str(p.device) == dm_device() and str(m.get("v", "")) in HOUSE_CHOICES.get(hk, []):
+				house_rule(hk)
+				house[hk] = str(m.v)
+				_save_house()
+				_send_players()
+				changed.emit()
+		"log_clear":
+			if p.state == "in" and str(p.device) == dm_device():
+				combat_log = []
+				combat_changed.emit()
+				for other in peers:
+					if other != id and peers[other].state == "in":
+						_send_to(peers[other], {"t": "log_all", "list": []})
+		"fight_op":
+			if p.state == "in" and m.get("op") is Dictionary:
+				_fight_apply(str(p.device), m.op)
+		"dm_map":
+			if p.state == "in" and str(p.device) == dm_device():
+				_dm_map(m)
+		"dm_tokens":
+			if p.state == "in" and str(p.device) == dm_device() and str(m.get("file", "")) == shared_file:
+				_dm_tokens(m.get("set", []) if m.get("set") is Array else [], m.get("gone", []) if m.get("gone") is Array else [], m.get("order", []) if m.get("order") is Array else [])
+		"away":
+			p.away = true
+			_send_players()
+			_send_tokens()
+			map_changed.emit()
+			changed.emit()
+		"here":
+			p.away = false
+			_send_players()
+			_send_tokens()
+			map_changed.emit()
+			changed.emit()
+		"me":
+			if p.state != "in":
+				return
+			var fr2 := str(m.get("frame", ""))
+			p.frame = fr2 if fr2 in load("res://ui/kit.gd").FRAMES else ""
+			for tk in host_rec().get("tokens", []):
+				if str(tk.get("owner", "")) == str(p.device):
+					tk["frame"] = p.frame
+			if m.has("pic"):
+				var pic2 := str(m.get("pic", ""))
+				if pic2 != "" and pic2.length() < 200000:
+					pics[str(p.device)] = pic2
+				else:
+					pics.erase(str(p.device))
+				_send_pics()
+			_saved()
+			_send_tokens()
+			map_changed.emit()
+		"report":
+			if p.state != "in" or str(m.get("text", "")) == "":
+				return
+			var Report = load("res://core/report.gd")
+			var who := str(m.get("who", p.char))
+			var at: String = Report.save(str(m.text).substr(0, 8 * 1024 * 1024), who, Report.host_folder())
+			say("report", "%s sent a problem report%s" % [who, (": saved in " + at.get_base_dir().get_file()) if at != "" else ", but it couldn't be saved"], 10)
+			_send_to(p, {"t": "report_ok", "ok": at != ""})
+		"bye":
+			p.said_bye = true
+			_drop(id)
+
+# The DM (a guest) moved, added or renamed tokens (set) and removed some (gone): the host's list
+# follows, by id. A player's token is never added or removed this way (it comes and goes with them).
+func _dm_tokens(list: Array, gone: Array, order: Array = []) -> void:
+	var rec := host_rec()
+	if rec.is_empty():
+		return
+	if not (rec.get("tokens") is Array):
+		rec["tokens"] = []
+	var by := {}
+	for tk in rec.tokens:
+		if tk is Dictionary and str(tk.get("id", "")) != "":
+			by[str(tk.id)] = tk
+	for x in list:
+		if not (x is Dictionary):
+			continue
+		var id := str(x.get("id", "")).substr(0, 16)
+		var tk: Dictionary
+		if by.has(id):
+			tk = by[id]
+		elif str(x.get("owner", "")) == "":
+			tk = {"id": id if id != "" else new_id()}
+			rec.tokens.append(tk)
+			by[str(tk.id)] = tk
+		else:
+			continue
+		tk.c = clampi(int(x.get("c", tk.get("c", 0))), -2, 500)
+		tk.r = clampi(int(x.get("r", tk.get("r", 0))), -2, 500)
+		for k in ["name", "color", "frame", "art", "size", "target"]:
+			if x.has(k):
+				tk[k] = str(x[k]).substr(0, 60)
+		for k in ["hp", "hp_max"]:
+			if x.has(k):
+				tk[k] = clampi(int(x[k]), 0, 100000)
+	var out := gone.map(func(x): return str(x))
+	for i in range(rec.tokens.size() - 1, -1, -1):
+		var tk = rec.tokens[i]
+		if tk is Dictionary and str(tk.get("id", "")) in out and str(tk.get("owner", "")) == "" and not tk.get("me", false):
+			rec.tokens.remove_at(i)
+	if order.size():
+		# The DM's layers: the tokens in the DM's order; any the DM didn't list stay in front.
+		var pos := {}
+		for k in order.size():
+			pos[str(order[k])] = k
+		var known: Array = rec.tokens.filter(func(x): return x is Dictionary and pos.has(str(x.get("id", ""))))
+		var rest: Array = rec.tokens.filter(func(x): return not (x is Dictionary and pos.has(str(x.get("id", "")))))
+		known.sort_custom(func(a, b): return pos[str(a.id)] < pos[str(b.id)])
+		rec.tokens.assign(known + rest)
+	MP.touch(rec)
+	_saved()
+	_send_tokens()
+	map_changed.emit()
+
+# The DM (a guest) put up one of their maps: it becomes the table's, kept here as "table-<file>"
+# so it never writes over a map of the host's own (the user, 2026-12-07: "if I'm the DM, I have
+# the maps, they just have to be shared with the host").
+func _dm_map(m: Dictionary) -> void:
+	var rec = m.get("rec")
+	if not (rec is Dictionary):
+		return
+	var file := str(rec.get("file", "")).get_file()
+	if file == "" or not (file.get_extension().to_lower() in MP.PHOTO_EXT):
+		return
+	if not file.begins_with("table-"):
+		file = "table-" + file
+	var bytes := Marshalls.base64_to_raw(str(m.get("data", "")))
+	var img := Image.new()
+	if bytes.is_empty() or not (img.load_jpg_from_buffer(bytes) == OK or img.load_png_from_buffer(bytes) == OK or img.load_webp_from_buffer(bytes) == OK):
+		return
+	var dir := maps_dir if maps_dir != "" else MP.maps_dir()
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir.path_join(file)
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_buffer(bytes)
+	f.close()
+	var mine: Dictionary = rec.duplicate(true)
+	mine.erase("file")
+	mine.erase("table")
+	mine["map"] = path
+	mine["photo"] = ""
+	var toks := []
+	for tk in rec.get("tokens", []):
+		if tk is Dictionary and str(tk.get("owner", "")) == "" and not tk.get("me", false):
+			var x: Dictionary = tk.duplicate()
+			if str(x.get("id", "")) == "":
+				x["id"] = new_id()
+			toks.append(x)
+	mine["tokens"] = toks
+	if not (ch.get("maps") is Array):
+		ch["maps"] = []
+	var maps: Array = ch.maps
+	for i in maps.size():
+		if maps[i] is Dictionary and MP.map_file(maps[i]) == file:
+			maps.remove_at(i)
+			break
+	maps.push_front(mine)
+	MP.touch(mine)
+	shared_file = ""
+	share(mine)  # everyone's tokens on it, and to every device
+	_saved()
+	say("dmmap", "%s put up a map." % _dm_name(), 4)
+
+func _dm_name() -> String:
+	for id in peers:
+		if str(peers[id].device) == dm_device():
+			return str(peers[id].char)
+	return "The DM"
+
+func _drop(id: int) -> void:
+	var p = peers.get(id)
+	if p == null:
+		return
+	p.tcp.disconnect_from_host()
+	var was_in: bool = p.state == "in"
+	peers.erase(id)
+	if was_in and not p.get("said_bye", false):
+		# Asleep, another app, or gone quiet: their spot is kept a while (token stays, marked).
+		var said: bool = p.get("away", false)
+		away[str(p.device)] = {"char": str(p.char), "name": str(p.name), "until": Time.get_ticks_msec() + (AWAY_SAID_MS if said else AWAY_QUIET_MS)}
+		if not said:
+			say("left", "%s (%s) went quiet. Keeping their spot for a few minutes." % [p.char, p.name], 6)
+		_send_players()
+		_send_tokens()
+		map_changed.emit()
+		changed.emit()
+		return
+	_send_players()
+	if was_in:
+		say("left", "%s (%s) left the table." % [p.char, p.name], 6)
+		_send_tokens()  # their token goes from the others' maps
+		map_changed.emit()
+	changed.emit()
+
+func _answer_finders() -> void:
+	while _udp != null and _udp.get_available_packet_count() > 0:
+		var pkt := _udp.get_packet().get_string_from_utf8()
+		var ip := _udp.get_packet_ip()
+		var port := _udp.get_packet_port()
+		var q = JSON.parse_string(pkt)
+		if not (q is Dictionary) or q.get("app") != APP or q.get("ask") != true:
+			continue
+		var ans := {"app": APP, "v": VERSION, "id": device_id(), "name": table_name, "device": device_name(), "players": players().size(), "port": GAME_PORT}
+		_udp.set_dest_address(ip, port)
+		_udp.put_packet(JSON.stringify(ans).to_utf8_buffer())
+
+# ---------- guest ----------
+
+var _guest_players: Array = []
+var _join_at := {}
+var _table_id := ""  # the host's device id, to find its table again if its address changes
+
+func look(c: Dictionary, save: Callable) -> void:
+	if role == "host":
+		stop()
+	ch = c
+	save_cb = save
+	if _udp == null:
+		_udp = PacketPeerUDP.new()
+		_udp.set_broadcast_enabled(true)
+		# A fixed port for the answers, so a computer's firewall can let them in (ANSWER_PORT).
+		if _udp.bind(ANSWER_PORT) != OK:
+			_udp.bind(0)
+	_ask_at = 0
+
+func join(ip: String, port := GAME_PORT) -> void:
+	_retry = {}
+	alert = {}
+	_table_id = ""
+	for k in found:
+		if str(found[k].ip) == ip:
+			_table_id = str(found[k].get("id", ""))
+	_connect(ip, port)
+
+func _connect(ip: String, port: int) -> void:
+	_tcp = StreamPeerTCP.new()
+	if _tcp.connect_to_host(ip, port) != OK:
+		_tcp = null
+		status = "Couldn't reach %s" % ip
+		changed.emit()
+		return
+	_buf = PackedByteArray()
+	_out = []
+	_join_at = {"ip": ip, "port": port, "at": Time.get_ticks_msec(), "sent": false}
+	_heard = Time.get_ticks_msec()
+	role = "guest"
+	if _retry.is_empty():
+		status = "Asking to join…"
+	changed.emit()
+
+# Shows arrows for everyone: a guest asks the host, the host tells every device (itself too).
+func show_aims(who: String) -> void:
+	if role == "guest" and _tcp != null:
+		_queue(_out, {"t": "show_aim", "who": who})
+	elif role == "host":
+		for id in peers:
+			if peers[id].state == "in":
+				_send_to(peers[id], {"t": "show_aim", "who": who})
+		_set_aim_show(who)
+
+func _set_aim_show(who: String, ms := AIM_SHOW_MS) -> void:
+	aim_show = who
+	aim_show_until = 0 if who == "all" or who == "" else Time.get_ticks_msec() + ms
+	aims_shown.emit()
+	if role == "host" and aim_show_until > 0:
+		# The host says when the 5 seconds are up, so every screen hides it together (each
+		# device's own timer is only the fallback, a little later).
+		var until := aim_show_until
+		get_tree().create_timer(ms / 1000.0).timeout.connect(func():
+			if aim_show == who and aim_show_until == until:
+				show_aims(""))
+
+# What's shown now ("" once a player's 5 seconds are up).
+func aims_now() -> String:
+	if aim_show != "" and aim_show_until > 0 and Time.get_ticks_msec() > aim_show_until:
+		aim_show = ""
+	return aim_show
+
+func aim_mine(file: String, target: String) -> void:
+	if role == "guest" and _tcp != null:
+		_queue(_out, {"t": "aim", "file": file, "target": target})
+
+# The shared map's tokens as this device has them (host or guest), [] off a table.
+func table_tokens() -> Array:
+	var rec := host_rec()
+	return rec.get("tokens", []) if rec.get("tokens") is Array else []
+
+# This device's player aims their token at another (ui/target_pick.gd with no map on screen):
+# a guest asks the host; the host changes its own map and tells everyone.
+func aim_my_token(target: String) -> void:
+	if role == "guest":
+		# Set here too, at once: the attack rolled right after (in the same frame) is sent to the
+		# DM with it, before the host's echo comes back (review, 2026-12-07).
+		for tk in table_tokens():
+			if tk is Dictionary and (tk.get("me", false) or str(tk.get("owner", "")) == device_id()):
+				tk["target"] = target.substr(0, 16)
+		aim_mine(shared_file, target)
+		return
+	if role != "host":
+		return
+	var rec := host_rec()
+	for tk in rec.get("tokens", []):
+		if tk is Dictionary and tk.get("me", false):
+			tk["target"] = target.substr(0, 16)
+	MP.touch(rec)
+	_saved()
+	_send_tokens()
+	map_changed.emit()
+
+func move_mine(file: String, c: int, r: int) -> void:
+	if role == "guest" and _tcp != null:
+		_queue(_out, {"t": "move", "file": file, "c": c, "r": r})
+
+# The DM at someone else's table: what changed since the host's last list goes to the host (the
+# user, 2026-12-06: "the DM's device says what happened"), so two moves at once both count.
+var _seen_order := []  # the ids in the host's order as last heard or sent
+var _seen_toks := {}  # id → the token as the host last said, or as this DM last sent it
+
+func dm_tokens(file: String, toks: Array) -> void:
+	if role != "guest" or _tcp == null or not is_dm():
+		return
+	var set_ := []
+	var ids := {}
+	for tk in toks:
+		if not (tk is Dictionary):
+			continue
+		var x: Dictionary = tk.duplicate()
+		x.erase("me")
+		x.erase("away")
+		if str(x.get("id", "")) == "":
+			x["id"] = new_id()
+			tk["id"] = x.id
+		ids[str(x.id)] = true
+		if _seen_toks.get(str(x.id)) != x:
+			set_.append(x)
+			_seen_toks[str(x.id)] = x
+	var gone := []
+	for id in _seen_toks.keys():
+		if not ids.has(id):
+			gone.append(id)
+			_seen_toks.erase(id)
+	# The order is the layers (Raise / Lower): sent when it changed.
+	var order := []
+	for tk in toks:
+		if tk is Dictionary:
+			order.append(str(tk.get("id", "")))
+	var m := {"t": "dm_tokens", "file": file, "set": set_, "gone": gone}
+	if order != _seen_order:
+		m["order"] = order
+		_seen_order = order
+	if set_.size() or gone.size() or m.has("order"):
+		_queue(_out, m)
+
+# The DM at someone else's table puts up one of their own maps, with their monsters on it.
+func dm_share(rec: Dictionary) -> bool:
+	if role != "guest" or _tcp == null or not is_dm() or rec.is_empty():
+		return false
+	var bytes := map_bytes(str(rec.get("map", "")))
+	if bytes.is_empty():
+		return false
+	var shared: Dictionary = MP.shared_record(rec)
+	shared.erase("table")
+	var toks := []
+	for tk in rec.get("tokens", []):
+		if tk is Dictionary and str(tk.get("owner", "")) == "" and not tk.get("me", false):
+			var x: Dictionary = tk.duplicate()
+			if str(x.get("id", "")) == "":
+				x["id"] = new_id()
+			toks.append(x)
+	shared["tokens"] = toks
+	_queue(_out, {"t": "dm_map", "rec": shared, "data": Marshalls.raw_to_base64(bytes)})
+	say("dmmap", "Putting the map up for the table…", 6)
+	changed.emit()
+	return true
+
+func _guest_message(m: Dictionary) -> void:
+	match str(m.get("t", "")):
+		"wait":
+			table_name = str(m.get("table", "the table"))
+			status = "Waiting for %s to let you in…" % table_name
+		"report_ok":
+			_report_waiting = false
+			if m.get("ok", false):
+				load("res://core/report.gd").logs_reported()  # it arrived: the old logs can go
+			say("report", "Your report reached %s. Thank you!" % table_name if m.get("ok", false) else "%s couldn't save your report: try Save as a file." % table_name, 6)
+		"welcome":
+			_sheet_sent = {}  # the whole sheet again
+			_sheet_check_at = 0
+			table_name = str(m.get("table", "the table"))
+			host_device = str(m.get("host", ""))
+			status = "At %s" % table_name
+			if not _retry.is_empty():
+				say("back", "Back at %s." % table_name, 4)
+			elif alert.get("kind", "") in ["lost", "ended"]:
+				alert = {}
+			_retry = {}
+		"no":
+			status = str(m.get("why", "The host said no."))
+			_leave_quietly()
+		"players":
+			_guest_players = m.get("list", []) if m.get("list") is Array else []
+			if m.get("house") is Dictionary:
+				house = m.house.duplicate()  # the table's rules, the DM's (set_house)
+			var was := _dm
+			_dm = str(m.get("dm", ""))
+			if was != _dm and not is_dm():
+				sheets = {}  # not the DM any more: the players' sheets go
+				sheets_changed.emit()  # at once, from an open card too
+			if was != _dm:
+				map_changed.emit()  # the DM's bar comes or goes
+		"map":
+			_got_map(m)
+		"sheet":
+			if is_dm():
+				_take_sheet(str(m.get("device", "")), m)
+				sheets_changed.emit()
+		"tokens":
+			_got_tokens(str(m.get("file", "")), m.get("tokens", []), int(m.get("feet", 0)))
+		"show_aim":
+			# Its own timer a second behind the host's "", in case that never comes.
+			var ms := int(m.get("ms", AIM_SHOW_MS))
+			_set_aim_show(str(m.get("who", "")), (ms if ms > 0 else AIM_SHOW_MS) + 1000)
+		"relayed":
+			if m.get("m") is Dictionary:
+				_combat_in(str(m.get("from", "")), m.m)
+		"log":
+			if m.get("e") is Dictionary and str(m.e.get("id", "")) != "":
+				_log_merge(m.e)
+		"log_all":
+			combat_log = m.get("list", []) if m.get("list") is Array else []
+			combat_changed.emit()
+		"fight":
+			fight = m.get("f", {}) if m.get("f") is Dictionary else {}
+			_conds_sent = ""
+			fight_changed.emit()
+		"pics":
+			pics = m.get("pics", {}) if m.get("pics") is Dictionary else {}
+			map_changed.emit()
+		"bye":
+			status = "%s ended the table." % table_name
+			_retry = {}
+			say("ended", "%s ended the table. Your map and tokens stay on this device." % table_name)
+			_leave_quietly()
+		"ping":
+			return
+		"away":
+			_host_away = true
+			say("hostaway", "%s is paused: the host's screen is off or in another app. Waiting for it…" % table_name)
+		"here":
+			_host_away = false
+			_heard = Time.get_ticks_msec()
+			if alert.get("kind", "") == "hostaway":
+				alert = {}
+	changed.emit()
+
+func _got_map(m: Dictionary) -> void:
+	var rec = m.get("rec")
+	if not (rec is Dictionary):
+		return
+	var file := str(rec.get("file", "")).get_file()
+	if file == "" or not (file.get_extension().to_lower() in MP.PHOTO_EXT):
+		return
+	var dir := maps_dir if maps_dir != "" else MP.maps_dir()
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir.path_join(file)
+	var bytes := Marshalls.base64_to_raw(str(m.get("data", "")))
+	if bytes.size() > 0:
+		var img := Image.new()
+		var ok := img.load_jpg_from_buffer(bytes) == OK or img.load_png_from_buffer(bytes) == OK or img.load_webp_from_buffer(bytes) == OK
+		if not ok:
+			return
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		if f == null:
+			return
+		f.store_buffer(bytes)
+		f.close()
+	var mine: Dictionary = rec.duplicate(true)
+	mine.erase("file")
+	mine["map"] = path
+	mine["table"] = table_name
+	mine["tokens"] = _mark_mine(rec.get("tokens", []))
+	_remember_seen(mine.tokens)
+	if not (ch.get("maps") is Array):
+		ch["maps"] = []
+	var maps: Array = ch.maps
+	for i in maps.size():
+		if maps[i] is Dictionary and MP.map_file(maps[i]) == file:
+			maps.remove_at(i)
+			break
+	maps.push_front(mine)
+	shared_file = file
+	_saved()
+	map_changed.emit()
+
+func _got_tokens(file: String, toks, feet := 0) -> void:
+	if not (toks is Array):
+		return
+	for r in ch.get("maps", []):
+		if r is Dictionary and MP.map_file(r) == file:
+			r["tokens"] = _mark_mine(toks)
+			_remember_seen(r.tokens)
+			if feet > 0 and r.get("grid") is Dictionary:
+				r.grid["feet"] = feet  # the host changed the square size
+			MP.touch(r)
+			_saved()
+			map_changed.emit()
+			return
+
+func _remember_seen(toks: Array) -> void:
+	_seen_toks = {}
+	_seen_order = toks.map(func(tk): return str(tk.get("id", "")) if tk is Dictionary else "")
+	for tk in toks:
+		var x: Dictionary = tk.duplicate()
+		x.erase("me")
+		x.erase("away")
+		if str(x.get("id", "")) != "":
+			_seen_toks[str(x.id)] = x
+
+func _mark_mine(toks: Array) -> Array:
+	var out := []
+	var me := device_id()
+	for tk in toks:
+		if not (tk is Dictionary):
+			continue
+		var x: Dictionary = tk.duplicate()
+		x.erase("me")
+		if str(x.get("owner", "")) == me:
+			x["me"] = true
+		out.append(x)
+	return out
+
+# At a table, a token this device may move: the DM any, a player their own.
+func may_move(tk: Dictionary, rec: Dictionary) -> bool:
+	if role == "" or MP.map_file(rec) != shared_file or (role == "guest" and not rec.has("table")):
+		return true
+	if is_dm():
+		return true
+	return tk.get("me", false) or str(tk.get("owner", "")) == device_id()
+
+# The host went quiet or the connection broke (not "bye"): keep trying to get back in, with
+# the map and tokens as they were; the banner says so and offers Leave.
+func _lost() -> void:
+	_host_away = false
+	if _tcp != null:
+		_tcp.disconnect_from_host()
+	_tcp = null
+	if _udp == null:
+		_udp = PacketPeerUDP.new()
+		_udp.set_broadcast_enabled(true)
+		if _udp.bind(ANSWER_PORT) != OK:
+			_udp.bind(0)
+	if _retry.is_empty():
+		_retry = {"ip": str(_join_at.get("ip", "")), "port": int(_join_at.get("port", GAME_PORT))}
+		say("lost", "Lost %s. Trying to get back in…" % (table_name if table_name != "" else "the table"))
+	_retry["at"] = Time.get_ticks_msec()
+	status = "Lost %s, trying again…" % (table_name if table_name != "" else "the table")
+	changed.emit()
+
+func _leave_quietly() -> void:
+	if _tcp != null:
+		_tcp.disconnect_from_host()
+	_tcp = null
+	role = ""
+	if not fight.is_empty():
+		fight = {}  # the table ended: its fight too (the tracker and turn strip go)
+		fight_changed.emit()
+
+# The panel closed without joining: stop asking the Wi-Fi.
+func stop_looking() -> void:
+	if role == "" and _udp != null:
+		_udp.close()
+		_udp = null
+		found.clear()
+
+# ---------- both ----------
+
+func stop() -> void:
+	if role == "host":
+		for id in peers.keys():
+			_send_to(peers[id], {"t": "bye"})
+			_flush(peers[id].tcp, peers[id].out, 1 << 30)
+			peers[id].tcp.disconnect_from_host()
+		peers.clear()
+		if _server != null:
+			_server.stop()
+		_server = null
+	elif role == "guest" and _tcp != null:
+		_queue(_out, {"t": "bye"})
+		_flush(_tcp, _out, 1 << 30)
+		_tcp.disconnect_from_host()
+		_tcp = null
+	if _udp != null:
+		_udp.close()
+	_udp = null
+	role = ""
+	status = ""
+	_retry = {}
+	away = {}
+	_host_away = false
+	if alert.get("kind", "") in ["lost", "back", "left", "hostaway"]:
+		alert = {}
+	pics = {}
+	shared_file = ""
+	found.clear()
+	_guest_players = []
+	dm = ""
+	_dm = ""
+	aim_show = ""
+	sheets = {}
+	_sheet_sent = {}
+	if in_fight():
+		fight = {}
+		fight_changed.emit()
+	changed.emit()
+
+# Saves ch after a remote change (a hit, a token moved, a condition). The callback is the screen's
+# that opened the table (the map); when that screen has gone since (the sheet was opened again),
+# ch is saved straight to the device instead (the tablet, 2026-12-07: "Trying to call a lambda with
+# an invalid instance" on every hit and move, so Report a problem came up at every launch, and the
+# hits weren't saved).
+func _saved() -> void:
+	var oid := save_cb.get_object_id() if save_cb.is_valid() else 0
+	if save_cb.is_valid() and (oid == 0 or is_instance_id_valid(oid)):
+		save_cb.call()
+	elif is_dm_profile(ch):
+		var f := FileAccess.open(load("res://ui/dm_home.gd").PATH, FileAccess.WRITE)
+		if f != null:
+			f.store_string(JSON.stringify(ch, "\t"))
+			f.close()
+	elif str(ch.get("id", "")) != "":
+		load("res://core/storage.gd").new().save(ch)
+
+func _send_to(p: Dictionary, m: Dictionary) -> void:
+	_queue(p.out, m)
+
+static func _queue(out: Array, m: Dictionary) -> void:
+	var b := (JSON.stringify(m) + "\n").to_utf8_buffer()
+	var i := 0
+	while i < b.size():
+		out.append(b.slice(i, i + 65536))
+		i += 65536
+
+static func _flush(tcp: StreamPeerTCP, out: Array, budget: int) -> void:
+	tcp.poll()
+	if tcp.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+		return
+	while out.size() and budget > 0:
+		var part: PackedByteArray = out[0]
+		var r: Array = tcp.put_partial_data(part)
+		if r[0] != OK:
+			return
+		var n: int = r[1]
+		budget -= n
+		if n < part.size():
+			out[0] = part.slice(n)
+			return
+		out.pop_front()
+
+# Reads what came in; returns the whole lines (parsed), keeps the rest in buf.
+static func _read(tcp: StreamPeerTCP, holder: Dictionary) -> Array:
+	var msgs := []
+	var n := tcp.get_available_bytes()
+	if n > 0:
+		var r: Array = tcp.get_partial_data(n)
+		if r[0] == OK:
+			holder.buf.append_array(r[1])
+	while true:
+		var nl: int = holder.buf.find(10)
+		if nl < 0:
+			if holder.buf.size() > LINE_MAX:
+				holder.buf = PackedByteArray()
+			break
+		var line: String = holder.buf.slice(0, nl).get_string_from_utf8()
+		holder.buf = holder.buf.slice(nl + 1)
+		var m = JSON.parse_string(line)
+		if m is Dictionary:
+			msgs.append(m)
+	return msgs
+
+func _process(_d: float) -> void:
+	var now0 := Time.get_ticks_msec()
+	if not alert.is_empty() and int(alert.until) > 0 and now0 > int(alert.until):
+		dismiss()
+	if role != "":
+		_check_me()
+		_check_sheet()
+		_fight_tick()
+	var ping := now0 - _ping_at > PING_MS
+	if ping:
+		_ping_at = now0
+	if role == "host":
+		_answer_finders()
+		for d in away.keys():
+			if now0 > int(away[d].until):
+				say("left", "%s (%s) didn't come back. Their token is in \"Not here\"." % [away[d].char, away[d].name], 6)
+				away.erase(d)
+				_send_players()
+				_send_tokens()
+				map_changed.emit()
+		while _server != null and _server.is_connection_available():
+			var tcp := _server.take_connection()
+			var id := _next_peer
+			_next_peer += 1
+			peers[id] = {"tcp": tcp, "buf": PackedByteArray(), "out": [], "device": "", "name": "", "char": "", "state": "new", "at": Time.get_ticks_msec()}
+		for id in peers.keys():
+			var p: Dictionary = peers[id]
+			p.tcp.poll()
+			var st: int = p.tcp.get_status()
+			if st == StreamPeerTCP.STATUS_ERROR or st == StreamPeerTCP.STATUS_NONE:
+				_drop(id)
+				continue
+			if st != StreamPeerTCP.STATUS_CONNECTED:
+				continue
+			var got := _read(p.tcp, p)
+			if got.size() or not p.has("heard"):
+				p.heard = now0
+			for m in got:
+				_host_message(id, m)
+			if not peers.has(id):
+				continue
+			if ping and p.state == "in":
+				_send_to(p, {"t": "ping"})
+			if p.state == "in" and now0 - int(p.heard) > GUEST_QUIET_MS:
+				_drop(id)  # asleep or gone: their token goes to "Not here"
+				continue
+			if not peers.has(id):
+				continue
+			_flush(p.tcp, p.out, SEND_PER_FRAME)
+			if p.get("closing", false) and p.out.is_empty():
+				_drop(id)
+			elif p.state == "new" and Time.get_ticks_msec() - int(p.at) > 10000:
+				_drop(id)  # connected but never said hello
+	elif _udp != null and (role == "" or (role == "guest" and not _retry.is_empty())):
+		# Looking: ask every second, keep the answers seen in the last 5 s.
+		var now := Time.get_ticks_msec()
+		if now - _ask_at > 1000:
+			_ask_at = now
+			# Tests ask one address (CC_TABLE_ASK), as a firewall may keep broadcasts out.
+			_udp.set_dest_address(OS.get_environment("CC_TABLE_ASK") if OS.get_environment("CC_TABLE_ASK") != "" else "255.255.255.255", DISCOVER_PORT)
+			_udp.put_packet(JSON.stringify({"app": APP, "ask": true}).to_utf8_buffer())
+			var stale := false
+			for k in found.keys():
+				if now - int(found[k].at) > 5000:
+					found.erase(k)
+					stale = true
+			if stale:
+				changed.emit()
+		while _udp.get_available_packet_count() > 0:
+			var pkt := _udp.get_packet().get_string_from_utf8()
+			var ip := _udp.get_packet_ip()
+			var a = JSON.parse_string(pkt)
+			if not (a is Dictionary) or a.get("app") != APP or a.has("ask"):
+				continue
+			var key := "%s:%d" % [ip, int(a.get("port", GAME_PORT))]
+			var isnew := not found.has(key)
+			found[key] = {"name": str(a.get("name", "A table")).substr(0, 60), "device": str(a.get("device", "")).substr(0, 40),
+				"players": int(a.get("players", 1)), "ip": ip, "port": int(a.get("port", GAME_PORT)), "at": now, "v": int(a.get("v", 0)), "id": str(a.get("id", ""))}
+			# Trying to get back to a table whose address changed (the laptop restarted): follow it.
+			if not _retry.is_empty() and _table_id != "" and str(a.get("id", "")) == _table_id and ip != str(_retry.ip):
+				_retry.ip = ip
+				_retry.port = int(a.get("port", GAME_PORT))
+			if isnew:
+				changed.emit()
+	if role == "guest" and _tcp != null:
+		_tcp.poll()
+		var st := _tcp.get_status()
+		if st == StreamPeerTCP.STATUS_CONNECTED:
+			if not _join_at.get("sent", false):
+				_join_at.sent = true
+				_sent_me = _me_now()
+				_queue(_out, {"t": "hello", "v": VERSION, "device": device_id(), "name": device_name(), "char": char_name(ch), "frame": my_frame(ch), "pic": my_pic(ch), "dm": is_dm_profile(ch)})
+			var holder := {"buf": _buf}
+			var got := _read(_tcp, holder)
+			if got.size():
+				_heard = now0
+			for m in got:
+				_guest_message(m)
+			_buf = holder.buf
+			if _tcp != null:
+				if ping:
+					_queue(_out, {"t": "ping"})
+				_flush(_tcp, _out, SEND_PER_FRAME)
+				# Waiting to be let in, the host says nothing: only a table we're at goes quiet.
+				if status.begins_with("At ") and not _host_away and now0 - _heard > HOST_QUIET_MS:
+					_lost()
+		elif st == StreamPeerTCP.STATUS_ERROR or (st == StreamPeerTCP.STATUS_NONE and _join_at.get("sent", false)):
+			if status.begins_with("At ") or not _retry.is_empty():
+				_lost()
+			else:
+				status = "Lost the connection to %s" % (table_name if table_name != "" else "the table")
+				_leave_quietly()
+				changed.emit()
+		elif st == StreamPeerTCP.STATUS_CONNECTING and now0 - int(_join_at.get("at", 0)) > 8000:
+			if not _retry.is_empty():
+				_lost()
+			else:
+				status = "Couldn't reach %s" % str(_join_at.get("ip", "the table"))
+				_leave_quietly()
+				changed.emit()
+	if role == "guest" and _tcp == null and not _retry.is_empty() and now0 - int(_retry.get("at", 0)) > RETRY_MS:
+		_retry["at"] = now0
+		_connect(str(_retry.ip), int(_retry.port))
+
+# Android pauses the app with the screen off or another app in front, and its code stops: say
+# so first, so the table keeps this spot; on waking, get back in at once.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		_paused_at = Time.get_ticks_msec()
+		if role == "guest" and _tcp != null and status.begins_with("At "):
+			_queue(_out, {"t": "away"})
+			_flush(_tcp, _out, 1 << 30)
+		elif role == "host":
+			_host_away = true
+			for id in peers:
+				if peers[id].state == "in":
+					_send_to(peers[id], {"t": "away"})
+					_flush(peers[id].tcp, peers[id].out, 1 << 30)
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		var now := Time.get_ticks_msec()
+		var long := _paused_at > 0 and now - _paused_at > 5000
+		_paused_at = 0
+		if role == "guest":
+			_heard = now
+			if _tcp != null and status.begins_with("At "):
+				if long or _tcp.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+					# The connection may have died while asleep: a fresh one, straight back in.
+					_tcp.disconnect_from_host()
+					_tcp = null
+					_retry = {"ip": str(_join_at.get("ip", "")), "port": int(_join_at.get("port", GAME_PORT)), "at": 0}
+				else:
+					_queue(_out, {"t": "here"})
+		elif role == "host":
+			_host_away = false
+			for id in peers:
+				peers[id].heard = now  # nobody went quiet: this device was asleep
+				if peers[id].state == "in":
+					_send_to(peers[id], {"t": "here"})
+			_send_tokens()
+
+# This device's address on the Wi-Fi, for typing in by hand when a router hides the list.
+static func my_address() -> String:
+	for a in IP.get_local_addresses():
+		if a.begins_with("192.168.") or a.begins_with("10.") or (a.begins_with("172.") and int(a.split(".")[1]) >= 16 and int(a.split(".")[1]) <= 31):
+			return a
+	return ""

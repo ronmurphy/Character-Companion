@@ -1,0 +1,171 @@
+# Reactions a character could take when hit (the user, 2026-12-07: "I forget they exist and never
+# use the reactions"). The hit card (ui/hit_card.gd) shows them in gold for 8 seconds; a tap spends
+# the slot or use, rolls what can be rolled, and sends it to the DM, who resolves it.
+# Known ones say what they do; anything else that's a reaction and talks about being hit or taking
+# damage gets a plain button that tells the DM. Homebrew can't be planned for, and needn't be.
+extends RefCounted
+
+const U := preload("res://core/util.gd")
+const Play := preload("res://core/play.gd")
+const Rules := preload("res://core/engine.gd")
+
+# What each known reaction does. effect:
+#   rebuke: damage back at the attacker, a save for half (dice: at the lowest level; up: per level above)
+#   shield: +5 AC against the attack, which may now miss (the DM undoes the damage)
+#   halve: half the damage (the DM gives the rest back)
+#   tell: the DM is told, with a roll when there is one
+const KNOWN := {
+	"Hellish Rebuke": {"effect": "rebuke", "dice": "2d10", "up": "1d10", "type": "fire", "save": "Dexterity"},
+	"Shield": {"effect": "shield"},
+	"Absorb Elements": {"effect": "halve", "types": ["acid", "cold", "fire", "lightning", "thunder"]},
+	"Uncanny Dodge": {"effect": "halve"},
+	"Wrath of the Storm": {"effect": "rebuke", "dice": "2d8", "type": "lightning or thunder", "save": "Dexterity"},
+	"Deflect Missiles": {"effect": "tell", "roll": "1d10", "why": "ranged weapon attacks: the damage drops by the roll + DEX + monk level"},
+	"Deflect Attacks": {"effect": "tell", "roll": "1d10", "why": "the damage drops by the roll + DEX + monk level"},
+	"Parry": {"effect": "tell", "why": "the damage drops by a superiority die + DEX"},
+	"Warding Flare": {"effect": "tell", "why": "disadvantage on the attack, if it isn't too late"},
+	"Defensive Duelist": {"effect": "tell", "why": "proficiency bonus to AC against this attack"},
+	"Slow Fall": {"effect": "skip"},
+	"Stone's Endurance": {"effect": "reduce", "roll": "1d12", "plus": "con"},
+}
+# Reactions that aren't about being hit: never on the hit card (the DM's call for a roll and
+# Reactions button cover them, the user, 2026-12-07).
+const NOT_HIT := ["Counterspell", "Feather Fall", "Silvery Barbs", "Opportunity Attack", "Protection", "Sentinel",
+	"Interception", "Cutting Words", "Soul of Vengeance", "Slow Fall", "Gift of Alacrity", "Zephyr Strike"]
+
+static func _hit_words(text: String) -> bool:
+	var s := text.to_lower()
+	return "reaction" in s and ("you are hit" in s or "hits you" in s or "you take damage" in s or "damages you" in s or "you are damaged" in s or "taking damage" in s)
+
+# The reactions this character could take now, for this hit: [{name, effect, kind: "spell" |
+# "feature", i (the spell's index), cost (a short text), ...KNOWN's fields}]. Spells need a slot
+# (or a use) left; features with uses need one left. dmg_type: the hit's ("" if unknown).
+static func for_hit(ch: Dictionary, dmg_type := "") -> Array:
+	var out := []
+	var seen := {}
+	var spells: Array = U.ag(ch, "spells")
+	for i in spells.size():
+		var sp: Dictionary = spells[i]
+		var name := str(sp.get("name", ""))
+		if seen.has(name) or name in NOT_HIT or not ("reaction" in str(sp.get("castingTime", "")).to_lower()):
+			continue
+		if not sp.get("prepared", false):
+			continue  # prepared, always prepared, known (D&D Beyond's import works it out)
+		var k: Dictionary = KNOWN.get(name, {})
+		if k.is_empty() and not _hit_words(str(sp.get("description", ""))):
+			continue
+		if k.get("effect", "") == "skip" or not _type_ok(k, dmg_type):
+			continue
+		var lv := Play.quick_level(ch, i)
+		if lv < 0:
+			continue  # no slot or use left
+		var e := k.duplicate()
+		if e.is_empty():
+			e = {"effect": "tell", "why": ""}
+		e["name"] = name
+		e["kind"] = "spell"
+		e["i"] = i
+		e["level"] = lv
+		e["cost"] = _spell_cost(ch, i, lv)
+		out.append(e)
+		seen[name] = true
+	for f in U.ag(ch, "features"):
+		var name := str(f.get("name", ""))
+		if seen.has(name) or name in NOT_HIT:
+			continue
+		var k: Dictionary = KNOWN.get(name, {})
+		if k.is_empty() and not _hit_words(str(f.get("description", ""))):
+			continue
+		if k.get("effect", "") in ["skip", "rebuke"] and name != "Wrath of the Storm" or not _type_ok(k, dmg_type):
+			continue
+		var res := _resource(ch, name)
+		if not res.is_empty() and int(U.num(res.get("used"))) >= int(U.num(res.get("max"))):
+			continue
+		var e := k.duplicate()
+		if e.is_empty():
+			e = {"effect": "tell", "why": ""}
+		e["name"] = name
+		e["kind"] = "feature"
+		e["cost"] = ("1 use · %d left" % (int(U.num(res.max)) - int(U.num(res.get("used"))))) if not res.is_empty() else "your reaction"
+		out.append(e)
+		seen[name] = true
+	return out
+
+static func _type_ok(k: Dictionary, dmg_type: String) -> bool:
+	if not k.has("types") or dmg_type == "":
+		return true
+	return dmg_type.to_lower() in k.types
+
+static func _resource(ch: Dictionary, name: String) -> Dictionary:
+	for r in U.ag(ch, "resources"):
+		if str(r.get("name", "")) == name and U.num(r.get("max")) > 0:
+			return r
+	return {}
+
+static func _spell_cost(ch: Dictionary, i: int, lv: int) -> String:
+	var sp: Dictionary = U.ag(ch, "spells")[i]
+	if sp.get("uses") is Dictionary and U.num(sp.uses.get("max")) > 0:
+		return "1 use"
+	if lv == 0:
+		return "free"
+	for o in Play.cast_options(ch, i):
+		if o.level == lv and o.left > 0:
+			return "1 pact slot" if o.pact else "1 level %d slot" % lv
+	return "1 slot"
+
+# The player tapped it: the slot or use is spent, and what it does is worked out for the DM.
+# hit: the hit as sent ({from, attack, roll, ac, dmg, type, taken}). Returns the message for the
+# DM: {name, effect, lines: [text…], ...}: rebuke {dmg, type, dc, save, dice}; shield {ac, new_ac,
+# misses}; halve {back}; tell {roll}.
+static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
+	var c: Dictionary = Rules.compute(ch)
+	var who := str(U.dg(ch, "identity").get("name", "A player"))
+	var out := {"name": r.name, "effect": r.effect, "who": who, "hit": str(hit.get("id", "")), "lines": []}
+	if r.kind == "spell":
+		Play.cast(ch, int(r.i), int(r.get("level", -1)))
+	else:
+		var res := _resource(ch, str(r.name))
+		if not res.is_empty():
+			res["used"] = int(U.num(res.get("used"))) + 1
+	match str(r.effect):
+		"rebuke":
+			var lv := maxi(1, int(r.get("level", 1)))
+			var expr := str(r.dice)
+			if r.has("up") and lv > 1:
+				var base := expr.split("d")
+				expr = "%dd%s" % [int(base[0]) + (lv - 1), base[1]]
+			var roll := Play.roll(expr)
+			var dc := 0
+			for sc in U.ag(c, "casting"):
+				dc = maxi(dc, int(U.num(sc.get("dc"))))
+			if dc <= 0:
+				dc = 13  # no spellcasting class (a feature): the DM can correct it
+			out.merge({"dmg": int(roll.total), "type": r.type, "dc": dc, "save": r.save, "dice": str(roll.text), "target": str(hit.get("from", "")), "target_id": str(hit.get("from_id", ""))})
+			out.lines = ["→ %s · DC %d %s save" % [hit.get("from", "the attacker"), dc, r.save], "%d %s · %s · half on a save" % [int(roll.total), r.type, roll.text]]
+		"shield":
+			var ac := int(c.armorClass.total)
+			var roll := int(hit.get("roll", 0))
+			out["ac"] = ac
+			out["new_ac"] = ac + 5
+			out["misses"] = roll > 0 and roll < ac + 5 and not hit.get("crit", false)
+			out.lines = ["AC %d → %d" % [ac, ac + 5] + ((" · %s rolled %d: %s" % [hit.get("from", "it"), roll, "it misses" if out.misses else "it still hits"]) if roll > 0 else "")]
+		"halve":
+			var taken := int(hit.get("taken", hit.get("dmg", 0)))
+			out["back"] = taken - taken / 2
+			out.lines = ["Half the damage: %d back of %d" % [out.back, taken]]
+		"reduce":
+			# Stone's Endurance: the damage drops by 1d12 + CON.
+			var taken := int(hit.get("taken", hit.get("dmg", 0)))
+			var roll := Play.roll(str(r.roll))
+			var plus := int(U.dg(U.dg(c, "abilities"), str(r.get("plus", ""))).get("mod", 0)) if r.has("plus") else 0
+			out["back"] = mini(taken, int(roll.total) + plus)
+			out["effect"] = "halve"  # the DM's card: Give back N
+			out.lines = ["%s %s %d = %d off (of %d)" % [roll.text, "+" if plus >= 0 else "−", absi(plus), int(roll.total) + plus, taken]]
+		_:
+			if r.has("roll"):
+				var roll := Play.roll(str(r.roll))
+				out["roll"] = int(roll.total)
+				out.lines.append("%s = %d" % [roll.text, int(roll.total)])
+			if str(r.get("why", "")) != "":
+				out.lines.append(str(r.why))
+	return out

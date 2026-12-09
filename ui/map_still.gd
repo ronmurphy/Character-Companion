@@ -1,0 +1,536 @@
+# The table's map as a still picture, for a phone held upright (no map there: the sheet and its
+# questions only; the user, 2026-12-08). The map's picture with the tokens as they stand and each
+# one's name over it; pinch (or the mouse wheel) to zoom, drag to look around. Nothing on it moves
+# or is picked: it's for seeing who's where (the user's pick A in
+# mockups/shots/app/portrait-map-pick-options.png), the list beside it does the choosing. The
+# sheet's Map button shows it full screen (ui/table_map.gd).
+#   var pic = MapStill.make(net, ch, t, picked)   # null without a table map; picked: id → true, shown in gold
+#   pic.renew(net)   # the tokens (and map) as they are now, the view kept
+# ask_area(): "Fireball · who's in it?" — the picture, the names to tick, Cancel / Cast on N.
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const MP := preload("res://core/map_photo.gd")
+const Monsters := preload("res://core/monsters.gd")
+const Themes := preload("res://ui/themes.gd")
+
+signal done(r: Dictionary)
+signal tapped(at: Vector2i, tk: Dictionary)  # a tap (not a drag): the square, and the token there ({} for none)
+
+var t: Dictionary
+var tex: Texture2D
+var g0 := Vector2.ZERO  # the grid's corner on the picture, px
+var sq := Vector2(64, 64)  # a square on the picture, px
+var toks: Array = []  # a copy, as they stood when it opened (renew() takes them again)
+var picked: Dictionary = {}  # token id → true: drawn in gold (the list's ticks)
+var _scale := 1.0
+var _off := Vector2.ZERO
+var _fit_for := Vector2.ZERO
+var _touch := {}  # finger → where
+var _pinch := 0.0
+var _drag_from = null
+var _tap_at = null  # where a press began, while it may still be a tap
+var _tap_far := false  # it moved (a drag) or became a pinch: not a tap
+# Moving your token (the Map screen, ui/table_map.gd): the squares lit, and a line at the top.
+var lit: Dictionary = {}  # Vector2i → true
+var lit_fly := false  # flying: paler, as on the map sideways
+var banner := ""
+
+static func make(net, ch: Dictionary, theme: Dictionary, chosen: Dictionary = {}) -> Control:
+	if net == null:
+		return null
+	var p = load("res://ui/map_still.gd").new()
+	p.t = theme
+	p.picked = chosen
+	p.clip_contents = true
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	if not p.renew(net):
+		p.free()
+		return null
+	return p
+
+var _map_key := ""  # the map file and when it was written: a new map is loaded and fitted again
+
+# The table's map and tokens as they are now (the open Map screen follows the table, ui/table_map.gd);
+# false when the table has no map. Zoom and where it looks stay, unless the map itself changed.
+func renew(net) -> bool:
+	var rec: Dictionary = net.host_rec()
+	var path := str(rec.get("map", ""))
+	if path == "" or not FileAccess.file_exists(path):
+		return false
+	var key := "%s@%d" % [path, FileAccess.get_modified_time(path)]
+	if key != _map_key or tex == null:
+		var img := Image.load_from_file(path)
+		if img == null or img.is_empty():
+			return false
+		img.generate_mipmaps()
+		tex = ImageTexture.create_from_image(img)
+		_map_key = key
+		_fit_for = Vector2.ZERO  # fitted again on this map
+	var ts := Vector2(tex.get_size())
+	var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+	if float(g.get("w", 0)) > 0:
+		g0 = Vector2(float(g.get("x", 0)) * ts.x, float(g.get("y", 0)) * ts.y)
+		sq = Vector2(float(g.w) * ts.x, float(g.get("h", g.w)) * ts.y)
+	toks = (rec.get("tokens", []) as Array).duplicate(true)
+	if _fit_for == Vector2.ZERO and size.x > 0:
+		_fit()
+	queue_redraw()
+	return true
+
+func _ready() -> void:
+	resized.connect(func():
+		if size != _fit_for:
+			_fit()
+		queue_redraw())
+
+func _span(tk: Dictionary) -> int:
+	return Monsters.squares(Monsters.token_size(tk))
+
+func _at(tk: Dictionary) -> Vector2:  # the token's middle on the picture, px
+	var n := _span(tk)
+	return g0 + (Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2(n, n) * 0.5) * sq
+
+# Opens on the tokens: all of them in view with a little room around, not the whole map.
+func _fit() -> void:
+	_fit_for = size
+	if size.x <= 0 or tex == null:
+		return
+	var box := Rect2()
+	var first := true
+	for tk in toks:
+		if tk is Dictionary and tk.has("c"):
+			var p := _at(tk)
+			if first:
+				box = Rect2(p, Vector2.ZERO)
+				first = false
+			else:
+				box = box.expand(p)
+	if first:
+		box = Rect2(Vector2.ZERO, Vector2(tex.get_size()))
+	box = box.grow_individual(sq.x * 2.5, sq.y * 3.5, sq.x * 2.5, sq.y * 2.0)  # room for the names around them
+	_scale = minf(size.x / box.size.x, size.y / box.size.y)
+	_off = size / 2.0 - box.get_center() * _scale
+
+# How the names show (the review, 2026-12-08: side by side they ran into each other, "Khe Owl lk").
+# The user's pick, 2026-12-08 (option C): each token's ring its own colour, its name's label the
+# same colour, and a name that would cover another name or a token moves beside it, with a line.
+const RINGS := ["#d94f4f", "#4f8fd9", "#4fb36b", "#d9a84f", "#9b5fd0", "#e07bb5", "#5fc9c9", "#e0e0e0"]
+
+# Each token's ring colour: its own (a player's, one the DM picked), else one from the list; one
+# too like an earlier token's (two reds) takes the list's next colour unlike them all.
+func _rings() -> Array:
+	var out := []
+	for tk in toks:
+		var c := str(tk.get("color", "")) if tk is Dictionary else ""
+		var col := Color(c) if c != "" else Color(RINGS[out.size() % RINGS.size()])
+		if out.any(func(o): return _near(o, col)):
+			for k in RINGS.size():
+				var p := Color(RINGS[(out.size() + k) % RINGS.size()])
+				if not out.any(func(o): return _near(o, p)):
+					col = p
+					break
+		out.append(col)
+	return out
+
+static func _near(a: Color, b: Color) -> bool:
+	return Vector3(a.r - b.r, a.g - b.g, a.b - b.b).length() < 0.22
+
+func _draw() -> void:
+	if tex == null:
+		return
+	draw_rect(Rect2(Vector2.ZERO, size), Color(t.bg.fill, 1.0))
+	draw_set_transform(_off, 0.0, Vector2(_scale, _scale))
+	draw_texture(tex, Vector2.ZERO)
+	draw_set_transform(Vector2.ZERO)
+	# The squares you can reach: the map sideways' blue (paler flying), so both look alike.
+	var cell := sq * _scale
+	var lc := Color(0.62, 0.8, 1.0) if lit_fly else Color(0.35, 0.6, 0.95)
+	for q in lit:
+		var o: Vector2 = _off + (g0 + Vector2(q) * sq) * _scale
+		var r := Rect2(o + Vector2.ONE * 2.0, cell - Vector2.ONE * 4.0)
+		draw_rect(r, Color(lc, 0.16 if lit_fly else 0.24))
+		draw_rect(r, Color(lc, 0.6), false, 1.5 * K.S)
+	var f: Font = t.fb
+	var fs := int(12 * K.S)
+	var names := []  # [token's middle, its radius, name, its colour, picked]
+	var rings := _rings()
+	var i := -1
+	for tk in toks:
+		i += 1
+		if not (tk is Dictionary and tk.has("c")):
+			continue
+		var at: Vector2 = _off + _at(tk) * _scale
+		var r: float = maxf(sq.x * _scale * 0.42 * _span(tk), 8 * K.S)
+		var on := picked.has(str(tk.get("id", "")))
+		var pts := PackedVector2Array()
+		var uvs := PackedVector2Array()
+		for k in 28:
+			var a := TAU * k / 28.0
+			pts.append(at + Vector2(cos(a), sin(a)) * r)
+			uvs.append(Vector2(0.5, 0.45) + Vector2(cos(a), sin(a)) * 0.5)
+		draw_colored_polygon(pts, Color(0, 0, 0, 0.4))
+		var pic: Texture2D = load("res://ui/map_view.gd").monster_pic(str(tk.get("art", ""))) if str(tk.get("art", "")) != "" else null
+		var col := Color(str(tk.get("color", "#9a9aa6")))
+		if pic != null:
+			draw_colored_polygon(pts, Color.WHITE, uvs, pic)
+		else:
+			draw_colored_polygon(pts, col)
+			var ini := _initials(str(tk.get("name", "")))
+			var isz := int(maxf(8, r * 0.8))
+			var iw := f.get_string_size(ini, HORIZONTAL_ALIGNMENT_LEFT, -1, isz).x
+			draw_string(f, at + Vector2(-iw / 2.0, isz * 0.36), ini, HORIZONTAL_ALIGNMENT_LEFT, -1, isz, Color(0.08, 0.08, 0.1) if col.get_luminance() > 0.55 else Color.WHITE)
+		if tk.has("hp") and int(tk.hp) <= 0:
+			draw_colored_polygon(pts, Color(0.05, 0.05, 0.07, 0.55))
+		var ring := pts.duplicate()
+		ring.append(pts[0])
+		var rc: Color = rings[i]
+		if not on:
+			draw_polyline(ring, Color(0, 0, 0, 0.7), 5.0 * K.S, true)  # dark edge: the colour shows on any map
+			draw_polyline(ring, rc, 3.0 * K.S, true)
+		else:
+			draw_polyline(ring, t.accent, 3.0 * K.S, true)
+		names.append([at, r, str(tk.get("name", "?")), rc, on])
+	# The names last, over every token, each where it meets no other name (top ones first).
+	var placed := []
+	var faces := []  # the tokens: a name over another token hides it
+	for n in names:
+		faces.append(Rect2(n[0] - Vector2(n[1], n[1]), Vector2(n[1], n[1]) * 2.0))
+	names.sort_custom(func(x, y): return x[0].y < y[0].y or (x[0].y == y[0].y and x[0].x < y[0].x))
+	var th := fs * 1.45
+	for n in names:
+		var at: Vector2 = n[0]
+		var r: float = n[1]
+		var tw := f.get_string_size(str(n[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 12 * K.S
+		var box := Rect2(at + Vector2(-tw / 2.0, -r - th - 3 * K.S), Vector2(tw, th))
+		var tries := [box, Rect2(at + Vector2(-tw / 2.0, r + 3 * K.S), box.size),
+			Rect2(at + Vector2(-r - 4 * K.S - tw, -th / 2.0), box.size), Rect2(at + Vector2(r + 4 * K.S, -th / 2.0), box.size)]
+		for k in range(1, 4):
+			tries.append(Rect2(box.position - Vector2(0, (th + 3 * K.S) * k), box.size))
+		var best := box
+		var least := INF
+		for c in tries:
+			var hit := 0.0
+			for o in placed:
+				var x: Rect2 = (o as Rect2).grow(2 * K.S).intersection(c)
+				hit += x.get_area()
+			for o in faces:
+				if not (o as Rect2).has_point(at):
+					hit += (o as Rect2).intersection(c).get_area() * 0.8
+			if hit < least - 0.5:
+				least = hit
+				best = c
+			if hit <= 0.0:
+				break
+		var moved := best != box
+		box = best
+		placed.append(box)
+		var on: bool = n[4]
+		var bg: Color = t.accent if on else Color(n[3], 0.95)
+		var fg: Color = Color(t.bg.fill) if on else (Color(0.08, 0.08, 0.1) if bg.get_luminance() > 0.5 else Color.WHITE)
+		if moved:
+			# Not right above its token: a thin line to it.
+			var to := at + (box.get_center() - at).normalized() * r
+			draw_line(Vector2(clampf(to.x, box.position.x, box.end.x), clampf(to.y, box.position.y, box.end.y)), to, bg, 1.5 * K.S, true)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bg
+		sb.set_corner_radius_all(int(6 * K.S))
+		if not on:
+			sb.border_color = Color(0, 0, 0, 0.6)
+			sb.set_border_width_all(int(1 * K.S))
+		draw_style_box(sb, box)
+		draw_string(f, Vector2(box.position.x + 6 * K.S, box.position.y + th * 0.72), str(n[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, fg)
+	_draw_banner()
+
+# The line at the top while moving ("Walk · 20 ft left · tap a lit square").
+func _draw_banner() -> void:
+	if banner == "":
+		return
+	var f: Font = t.fb
+	var fs := int(14 * K.S)
+	var tw := f.get_string_size(banner, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var h := fs * 1.9
+	var box := Rect2(Vector2((size.x - tw) / 2.0 - 12 * K.S, 8 * K.S), Vector2(tw + 24 * K.S, h))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(t.bg.fill, 0.92)
+	sb.border_color = t.accent
+	sb.set_border_width_all(int(1.5 * K.S))
+	sb.set_corner_radius_all(int(h / 2.0))
+	draw_style_box(sb, box)
+	draw_string(f, Vector2(box.position.x + 12 * K.S, box.position.y + h * 0.66), banner, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, t.text)
+
+# The square under a point on the picture, and the token there ({} for none).
+func square_at(p: Vector2) -> Vector2i:
+	var q := ((p - _off) / _scale - g0) / sq
+	return Vector2i(floori(q.x), floori(q.y))
+
+func token_at(p: Vector2) -> Dictionary:
+	var best := {}
+	var bd := INF
+	for tk in toks:
+		if not (tk is Dictionary and tk.has("c")):
+			continue
+		var d := (_off + _at(tk) * _scale).distance_to(p)
+		var r: float = maxf(sq.x * _scale * 0.5 * _span(tk), 14 * K.S)  # a finger's room on a small token
+		if d <= r and d < bd:
+			bd = d
+			best = tk
+	return best
+
+# The view on these squares (a token's reach): all of them, with a square's room around.
+func show_squares(a: Vector2i, b: Vector2i) -> void:
+	if size.x <= 0 or tex == null:
+		return
+	var box := Rect2(g0 + Vector2(a) * sq, Vector2(b - a + Vector2i.ONE) * sq).grow_individual(sq.x, sq.y * 1.6, sq.x, sq.y)
+	_scale = clampf(minf(size.x / box.size.x, size.y / box.size.y), 0.05, 6.0)
+	_off = size / 2.0 - box.get_center() * _scale
+	queue_redraw()
+
+static func _initials(name: String) -> String:
+	var parts := name.strip_edges().split(" ", false)
+	if parts.is_empty():
+		return "?"
+	if parts.size() == 1:
+		return parts[0].substr(0, 1).to_upper() + parts[0].substr(1, 1)
+	return (parts[0].substr(0, 1) + parts[-1].substr(0, 1)).to_upper()
+
+# ---------- pinch, wheel and drag: only the view changes ----------
+
+func _zoom(by: float, about: Vector2) -> void:
+	var fit := minf(size.x / maxf(1.0, tex.get_size().x), size.y / maxf(1.0, tex.get_size().y))
+	var ns := clampf(_scale * by, fit * 0.8, 6.0)
+	_off = about - (about - _off) * (ns / _scale)
+	_scale = ns
+	queue_redraw()
+
+func _gui_input(ev: InputEvent) -> void:
+	if tex == null:
+		return  # the question around the picture, not the picture
+	var mobile := OS.has_feature("mobile")  # a touch there comes as a mouse event too: one of them
+	if ev is InputEventScreenTouch and mobile:
+		if ev.pressed:
+			_touch[ev.index] = ev.position
+			_tap_press(ev.position, _touch.size() > 1)
+		else:
+			_touch.erase(ev.index)
+			if _touch.is_empty():
+				_tap_release(ev.position)
+		_pinch = 0.0
+		accept_event()
+	elif ev is InputEventScreenDrag and mobile:
+		var was: Vector2 = _touch.get(ev.index, ev.position)
+		_touch[ev.index] = ev.position
+		if _tap_at != null and ev.position.distance_to(_tap_at) > 12 * K.S:
+			_tap_far = true
+		if _touch.size() >= 2:
+			var ps: Array = _touch.values()
+			var d: float = (ps[0] as Vector2).distance_to(ps[1])
+			if _pinch > 0.0:
+				_zoom(d / _pinch, ((ps[0] as Vector2) + (ps[1] as Vector2)) / 2.0)
+			_pinch = d
+		else:
+			_off += ev.position - was
+			queue_redraw()
+		accept_event()
+	elif ev is InputEventMouseButton and not mobile:
+		if ev.button_index == MOUSE_BUTTON_WHEEL_UP and ev.pressed:
+			_zoom(1.15, ev.position)
+		elif ev.button_index == MOUSE_BUTTON_WHEEL_DOWN and ev.pressed:
+			_zoom(1.0 / 1.15, ev.position)
+		elif ev.button_index == MOUSE_BUTTON_LEFT:
+			_drag_from = ev.position if ev.pressed else null
+			if ev.pressed:
+				_tap_press(ev.position, false)
+			else:
+				_tap_release(ev.position)
+		accept_event()
+	elif ev is InputEventMouseMotion and not mobile and _drag_from != null:
+		if _tap_at != null and ev.position.distance_to(_tap_at) > 12 * K.S:
+			_tap_far = true
+		_off += ev.position - (_drag_from as Vector2)
+		_drag_from = ev.position
+		queue_redraw()
+		accept_event()
+	elif ev is InputEventMagnifyGesture:
+		_zoom(ev.factor, ev.position)
+		accept_event()
+
+# A tap is a press and release close together with one finger; a drag or a pinch isn't.
+func _tap_press(p: Vector2, second_finger: bool) -> void:
+	if second_finger:
+		_tap_far = true
+		return
+	_tap_at = p
+	_tap_far = false
+
+func _tap_release(p: Vector2) -> void:
+	if _tap_at != null and not _tap_far and p.distance_to(_tap_at) < 12 * K.S:
+		tapped.emit(square_at(p), token_at(p))
+	_tap_at = null
+
+# ---------- "who's in it?" for an area spell, on a phone held upright ----------
+
+# spec: core/area.gd of_spell (+ title). Returns like ui/area_place.gd: {monsters, allies, safe,
+# feet, origin, mid, from, area: {}} — mid the middle of those picked, so the spell still bursts
+# on the other screens' maps — or {cancel}, or {skip} (no table map here).
+static func ask_area(tree: SceneTree, theme: Dictionary, ch: Dictionary, spec: Dictionary) -> Dictionary:
+	var net = tree.root.get_node_or_null("TableNet")
+	var chosen := {}
+	var pic: Control = make(net, ch, theme, chosen)
+	if pic == null:
+		return {"skip": true}
+	var p = load("res://ui/map_still.gd").new()
+	p.t = theme
+	p._ask_area(tree, net, pic, chosen, spec)
+	tree.root.add_child(p)
+	var r: Dictionary = await p.done
+	return r
+
+var _rows: Array = []  # [{tk, ally, far}]
+var _cast: Control
+var _cast_l: Label
+var _sent := false
+
+func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dictionary) -> void:
+	K.full(self)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.05, 0.55)
+	K.full(dim)
+	add_child(dim)
+	var me: Dictionary = {}
+	for tk in pic.toks:
+		if tk is Dictionary and (tk.get("me", false) or (str(tk.get("owner", "")) != "" and str(tk.owner) == net.device_id())):
+			me = tk
+	var TP = load("res://ui/target_pick.gd")
+	for tk in pic.toks:
+		if not (tk is Dictionary) or str(tk.get("id", "")) == "" or (tk.has("hp") and int(tk.hp) <= 0):
+			continue
+		var ally: bool = not TP._monster(tk)
+		_rows.append({"tk": tk, "ally": ally, "me": is_same(tk, me), "far": TP.gap(me, tk) * 5 if not me.is_empty() else -1})
+	_rows.sort_custom(func(x, y):
+		if x.ally != y.ally:
+			return not x.ally  # the monsters first
+		return x.far < y.far)
+	# The one you're aiming at is in it to start with.
+	var aim := str(me.get("target", ""))
+	if aim != "":
+		chosen[aim] = true
+	var title := str(spec.get("title", ""))
+	var cut := title.find(" · ")
+	var head := (title.substr(0, cut) if cut >= 0 else title) + " · who's in it?"
+	var v := K.VB(8, [K.L(head, t.fh, 19, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	if cut >= 0:
+		v.add_child(K.L(title.substr(cut + 3), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var frame := K.P({"fill": Color(0, 0, 0, 0), "radius": 10, "border": Color(t.text2, 0.4), "bw": 1.5}, pic, [0, 0, 0, 0])
+	v.add_child(frame)
+	v.add_child(K.L("Pinch to zoom, drag to look around.", t.fb, 12, t.text2))
+	var list := K.VB(6)
+	for row in _rows:
+		list.add_child(_area_row(row, chosen, pic))
+	if _rows.is_empty():
+		list.add_child(K.L("Nobody on the map.", t.fb, 13, t.text2))
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	K.slim_scrollbar(sc, t)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(list)
+	v.add_child(sc)
+	var cancel := _button("Cancel", false, func(): _finish({"cancel": true}))
+	_cast = _button("Cast on 0", true, func():
+		if chosen.is_empty():
+			return
+		_finish(_result(chosen, me, spec)))
+	v.add_child(K.HB(10, [K.expand(cancel), K.expand(_cast)]))
+	var card := K.P(t.sheet, v, [16, 14, 16, 12])
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(card)
+	_count(chosen)
+	# Laid out on this screen's size (and again if the phone turns): the list takes what's left
+	# under the picture.
+	var place := func():
+		if not is_instance_valid(card) or size.x <= 0:
+			return
+		var cw := minf(460 * K.S, size.x - 20 * K.S)
+		pic.custom_minimum_size.y = clampf(size.y * 0.36, 160 * K.S, 420 * K.S)
+		card.custom_minimum_size = Vector2(cw, size.y - 70 * K.S)
+		card.size = card.custom_minimum_size
+		card.position = Vector2((size.x - cw) / 2.0, 40 * K.S)
+	resized.connect(place)
+	place.call_deferred()
+
+func _button(text: String, main: bool, fn: Callable) -> Control:
+	var l := K.L(text, t.fb, 16, Color(t.bg.fill) if main else t.text2, HORIZONTAL_ALIGNMENT_CENTER)
+	if main:
+		_cast_l = l
+	var b := K.P({"fill": t.accent if main else Color(0, 0, 0, 0), "radius": 12, "border": t.accent if main else t.text2, "bw": 1.5}, l, [12, 10, 12, 10])
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(b, fn)
+	return b
+
+# The Cast button says how many: "Cast on 2"; dim with nobody ticked.
+func _count(chosen: Dictionary) -> void:
+	if not is_instance_valid(_cast):
+		return
+	if is_instance_valid(_cast_l):
+		_cast_l.text = ("Cast on %d" % chosen.size()) if chosen.size() else "Tick who's in it"
+	_cast.modulate.a = 1.0 if chosen.size() else 0.5
+
+func _area_row(row: Dictionary, chosen: Dictionary, pic: Control) -> Control:
+	var tk: Dictionary = row.tk
+	var id := str(tk.get("id", ""))
+	var box := K.drawn(Vector2(24, 24), func(c: Control):
+		var on := chosen.has(id)
+		var r := Rect2(Vector2.ZERO, c.size).grow(-1.0)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = t.accent if on else Color(0, 0, 0, 0)
+		sb.border_color = t.accent if on else t.text2
+		sb.set_border_width_all(int(2 * K.S))
+		sb.set_corner_radius_all(int(5 * K.S))
+		c.draw_style_box(sb, r)
+		if on:
+			var s := c.size
+			c.draw_polyline(PackedVector2Array([s * Vector2(0.22, 0.52), s * Vector2(0.42, 0.72), s * Vector2(0.78, 0.28)]), Color(t.bg.fill), 2.5 * K.S, true))
+	var far := ("%d ft away" % int(row.far)) if int(row.far) >= 0 else ""
+	if row.ally:
+		far = "you" if row.get("me", false) else "ally" + ((" · %d ft" % int(row.far)) if int(row.far) >= 0 else "")
+	var r := K.P({"fill": Color(t.text2, 0.08), "radius": 10}, K.HB(12, [K.center_v(box),
+		K.expand(K.L(str(tk.get("name", "?")), t.fb, 16, t.text)),
+		K.center_v(K.L(far, t.fb, 13, t.accent if row.ally else t.text2))]), [12, 10, 12, 10])
+	r.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(r, func():
+		if chosen.has(id):
+			chosen.erase(id)
+		else:
+			chosen[id] = true
+		box.queue_redraw()
+		pic.queue_redraw()
+		_count(chosen))
+	return r
+
+func _result(chosen: Dictionary, me: Dictionary, spec: Dictionary) -> Dictionary:
+	var mons := []
+	var allies := []
+	var mid := Vector2.ZERO
+	for row in _rows:
+		if chosen.has(str(row.tk.get("id", ""))):
+			(allies if row.ally else mons).append(row.tk)
+			mid += Vector2(float(row.tk.get("c", 0)) + 0.5, float(row.tk.get("r", 0)) + 0.5)
+	mid /= maxf(1.0, float(mons.size() + allies.size()))
+	var from = null
+	if not me.is_empty() and not spec.get("from_self", false) and not (str(spec.get("shape", "")) in ["cone", "line"]):
+		from = Vector2(float(me.get("c", 0)) + 0.5, float(me.get("r", 0)) + 0.5)
+	return {"monsters": mons, "allies": allies, "safe": {}, "feet": int(spec.get("size", 20)), "shape": "sphere",
+		"origin": mid, "mid": mid, "from": from, "area": {}, "picked": true}
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+		_finish({"cancel": true})
+
+func _finish(r: Dictionary) -> void:
+	if _sent:
+		return
+	_sent = true
+	queue_free()
+	done.emit(r)

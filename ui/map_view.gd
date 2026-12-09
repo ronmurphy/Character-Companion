@@ -1,0 +1,2322 @@
+# The battle map on a tablet (mockups/shots/app/tablet-map-options.png, the user's pick
+# 2026-12-05: docked → a Map tab beside Spells; floating → the map fills the screen behind the
+# sheet; rail → the map beside a wider rail). One of the character's saved maps (ch.maps, made
+# by ui/map_photo.gd, the same on every device through core/plasma_link.gd sync_maps), with
+# tokens that snap to its squares. Drag the map to move it, pinch (or the mouse wheel) to zoom;
+# drag a token to move it, tap it for Rename and Remove.
+# A token: {name, color ("#rrggbb"), c, r (the square, from the grid's first square), me?}.
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const MP := preload("res://core/map_photo.gd")
+const U := preload("res://core/util.gd")
+const Portraits := preload("res://core/portraits.gd")
+const TableNet := preload("res://core/table_net.gd")
+const SpellFx := preload("res://ui/fx/spell_fx.gd")
+const Area := preload("res://core/area.gd")
+const Monsters := preload("res://core/monsters.gd")
+const DmCard := preload("res://ui/dm_card.gd")
+const Fight := preload("res://core/fight.gd")
+const TablePanel := preload("res://ui/table_panel.gd")
+
+const COLORS := ["#d94f4f", "#4f8fd9", "#4fb36b", "#d9a84f", "#9b5fd0", "#e07bb5", "#5fc9c9", "#e0e0e0"]
+
+var ch: Dictionary
+var t: Dictionary
+signal tapped(tk: Dictionary)  # a tap (not a drag) on the map: the token tapped, or {}
+var on_save: Callable    # the record changed (tokens): save the character
+var on_new: Callable     # "Map from a photo"
+var on_sync: Callable    # on_sync(done(sent, fetched, err)): maps from the computer, or invalid
+var on_back: Callable    # the DM's screen (ui/dm_home.gd): a ‹ chip first in the bar, or invalid
+
+var _which := ""  # the map shown (its file name); "" = the newest
+var _tex: Texture2D
+var _tex_path := ""
+var _scale := 1.0
+var _off := Vector2.ZERO
+var _fit_for := Vector2.ZERO
+var _canvas: Control
+var _bar: Control
+var _token_bar: Control
+var _sel := -1
+var _touch := {}  # finger index → position
+var _press_at := Vector2.ZERO
+var _moved := false
+var _drag_token := -1
+var _drag_to := Vector2i.ZERO
+var _pinch := 0.0
+var _status := ""
+var _peek := false  # the DM at someone else's table, looking at a map of their own (not shown to the others)
+var _remove_armed := ""  # the map file whose Remove was tapped once
+
+static var _cache := {}  # path → Texture2D (a map is a 2048 px JPEG: load it once)
+static var _views := {}  # map file → [scale, offset, view size]: kept when the sheet is redrawn
+var _sig := ""
+
+func setup(character: Dictionary, theme: Dictionary) -> Control:
+	ch = character
+	t = theme
+	return self
+
+func _ready() -> void:
+	add_to_group("cc_maps")  # ui/target_pick.gd finds the map on screen here
+	clip_contents = true
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_canvas = Control.new()
+	_canvas.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # the map's mipmaps (_load_tex)
+	K.full(_canvas)
+	_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
+	_canvas.draw.connect(_draw_map)
+	_canvas.gui_input.connect(_on_input)
+	add_child(_canvas)
+	# Whoever can add tokens gets the picker built while the splash is still up, so + Token opens
+	# at once (the user, 2026-12-07).
+	get_tree().create_timer(0.4).timeout.connect(func():
+		if is_inside_tree() and not is_instance_valid(_picker) and _runs_tokens(current()):
+			_picker = _build_picker())
+	resized.connect(func():
+		if _fit_for != size:
+			_fit(false)
+		_canvas.queue_redraw())
+	var net = TableNet.running(get_tree())
+	if net != null:
+		_net_hook(net)
+	refresh()
+
+# The maps changed (one saved, or fetched from the computer): show the chosen one again.
+func refresh() -> void:
+	for c in get_children():
+		if c != _canvas and c != area_place and c != _fx_layer:  # placing an area spell, and the effects, stay
+			c.queue_free()
+	# The card stays open through a refresh (a player's move, an echo from the host), found by id.
+	var keep_id := str(_tokens()[_sel].get("id", "")) if _sel >= 0 and _sel < _tokens().size() else ""
+	var keep_map := _which
+	_sel = -1
+	_sig = _signature()
+	var net = TableNet.running(get_tree())
+	if net != null and net.role == "guest" and not (_peek and net.is_dm()) and net.shared_file != "" and _which != net.shared_file and maps().any(func(r): return MP.map_file(r) == net.shared_file):
+		_which = net.shared_file  # a guest sees the table's map
+	var rec := current()
+	if net != null and net.role == "host" and not _peek:
+		net.share(rec)
+	_load(rec)
+	_fit(false)
+	_bar = _top_bar(rec)
+	add_child(_bar)
+	if rec.is_empty():
+		add_child(_empty())
+	_token_bar = Control.new()
+	add_child(_token_bar)
+	_canvas.queue_redraw()
+	if keep_id != "" and _which == keep_map:
+		var toks := _tokens()
+		for i in toks.size():
+			if str(toks[i].get("id", "")) == keep_id:
+				_sel = i
+				_show_token_bar()
+				break
+	if is_inside_tree():
+		_monster_turn.call_deferred(net)  # a monster's turn that came while this map was hidden
+
+func maps() -> Array:
+	return (ch.get("maps", []) as Array).filter(func(r): return r is Dictionary and _exists(str(r.get("map", ""))))
+
+# Whether a map's file is there, asked of the disk at most every 2 s: drawing asks dozens of
+# times a frame, and on a tablet's shared storage each ask is slow (the tablet, 2026-12-07:
+# 100 ms a frame, 4 frames a second while panning).
+var _seen := {}  # path → [msec, exists]
+func _exists(p: String) -> bool:
+	var now := Time.get_ticks_msec()
+	var hit: Array = _seen.get(p, [])
+	if hit.is_empty() or now - int(hit[0]) > 2000:
+		hit = [now, FileAccess.file_exists(p)]
+		_seen[p] = hit
+	return hit[1]
+
+func current() -> Dictionary:
+	var ms := maps()
+	for r in ms:
+		if MP.map_file(r) == _which:
+			return r
+	return ms[0] if ms.size() else {}
+
+func _load(rec: Dictionary) -> void:
+	var p := str(rec.get("map", ""))
+	if p == _tex_path:
+		return
+	_tex_path = p
+	_tex = null
+	if p == "":
+		return
+	if _cache.has(p):
+		_tex = _cache[p]
+		return
+	var img := Image.load_from_file(p)
+	if img != null and not img.is_empty():
+		# Mipmaps: smaller copies the graphics chip reads when the map is zoomed out, instead of
+		# the whole picture every frame (slow tablets, 2026-12-07); smoother to look at too.
+		# A debug build skips them when user://nomip exists (to measure the difference).
+		if not (OS.is_debug_build() and FileAccess.file_exists("user://nomip")):
+			img.generate_mipmaps()
+		_tex = ImageTexture.create_from_image(img)
+		_cache[p] = _tex
+
+# ---------- the view: fit, zoom, move ----------
+
+# Only when the maps or their tokens changed (the other half of the table view saved
+# something else, like hit points, and tells this one).
+func refresh_if_changed() -> void:
+	if _signature() != _sig:
+		refresh()
+
+func _signature() -> String:
+	return str(hash(JSON.stringify(ch.get("maps", [])))) + _which
+
+func _fit(force := true) -> void:
+	_fit_for = size
+	if _tex == null or size.x < 1:
+		return
+	var k := MP.map_file(current())
+	# A phone reuses only a view it saved itself (the sheet's other map view shares _views).
+	var theirs: bool = start_on_me and _views.has(k) and not (_views[k].size() > 3 and _views[k][3] == get_instance_id())
+	if not force and _views.has(k) and _views[k][2] == size and not theirs:
+		_scale = _views[k][0]
+		_off = _views[k][1]
+		return
+	var mine: bool = _views.has(k) and _views[k].size() > 3 and _views[k][3] == get_instance_id()
+	if not force and start_on_me and mine and not _auto_view:
+		# A phone's rail came out or went, or it turned: the same view, kept centred.
+		_scale = _views[k][0]
+		_off = _views[k][1] + (size - _views[k][2]) / 2.0
+		_keep()
+		return
+	var ts := Vector2(_tex.get_size())
+	var r := _view_area()
+	_scale = minf(r.size.x / ts.x, r.size.y / ts.y)
+	# A phone opens on your own token, a little closer (the user, 2026-12-06); after that the
+	# map stays where the player puts it until they tap the centre button.
+	if start_on_me and not force and _my_token() >= 0:
+		center_me()
+		return
+	# Up against the bar (no empty band above it), centred across.
+	_off = Vector2(r.position.x + (r.size.x - ts.x * _scale) / 2, r.position.y)
+	_keep()
+
+# Floating: the part of the screen the sheet doesn't cover, so the map fits beside it.
+var fit_area := Rect2()
+var phone := false  # a phone: the DM card is a panel down the right (ui/dm_card.gd)
+var start_on_me := false  # a phone: a map first shown opens on your own token
+var _auto_view := false  # the view is the app's (centred on you), not yet moved by the player
+
+# The part of the map view that shows the map: under the bar, beside a floating sheet.
+func _view_area() -> Rect2:
+	var top := 50 * K.S  # under the bar
+	var r := fit_area if fit_area.size.x > 0 else Rect2(Vector2.ZERO, size)
+	return Rect2(r.position.x, maxf(r.position.y, top), r.size.x, r.end.y - maxf(r.position.y, top))
+
+func _my_token() -> int:
+	var toks := _tokens()
+	for i in toks.size():
+		if toks[i].get("me", false):
+			return i
+	return -1
+
+# Your own token in the middle, a little zoomed in from the whole map (not a lot).
+func center_me() -> void:
+	var i := _my_token()
+	if _tex == null or i < 0:
+		return
+	var r := _view_area()
+	var ts := Vector2(_tex.get_size())
+	var whole := minf(r.size.x / ts.x, r.size.y / ts.y)
+	_scale = clampf(whole * 1.8, _min_scale(), _min_scale() * 20.0)
+	_off = Vector2.ZERO
+	var tk: Dictionary = _tokens()[i]
+	var at := _square_center(Vector2i(int(tk.c), int(tk.r)))  # with _off at zero: map position
+	_off = r.get_center() - at
+	_auto_view = true
+	_keep()
+	_canvas.queue_redraw()
+
+func set_fit_area(r: Rect2) -> void:
+	if r != fit_area:
+		fit_area = r
+		_fit()
+		_canvas.queue_redraw()
+
+func _keep() -> void:
+	_views[MP.map_file(current())] = [_scale, _off, size, get_instance_id()]
+
+func _min_scale() -> float:
+	return 0.5 * minf(size.x / maxf(1, _tex.get_width()), size.y / maxf(1, _tex.get_height())) if _tex else 0.1
+
+func _zoom(f: float, at: Vector2) -> void:
+	if _tex == null:
+		return
+	_auto_view = false
+	var ns := clampf(_scale * f, _min_scale(), _min_scale() * 20.0)
+	_off = at - (at - _off) * (ns / _scale)
+	_scale = ns
+	_keep()
+	_canvas.queue_redraw()
+
+# The grid in map pixels: [origin, square size].
+func _grid() -> Array:
+	var g: Dictionary = current().get("grid", {})
+	if _tex == null or float(g.get("w", 0)) <= 0:
+		return [Vector2.ZERO, Vector2(64, 64)]
+	var ts := Vector2(_tex.get_size())
+	return [Vector2(float(g.x) * ts.x, float(g.y) * ts.y), Vector2(float(g.w) * ts.x, float(g.h) * ts.y)]
+
+func _square_at(screen: Vector2) -> Vector2i:
+	var g := _grid()
+	var p: Vector2 = ((screen - _off) / _scale - g[0]) / g[1]
+	return Vector2i(floori(p.x), floori(p.y))
+
+func _square_center(sq: Vector2i) -> Vector2:
+	var g := _grid()
+	return _off + (g[0] + (Vector2(sq) + Vector2(0.5, 0.5)) * g[1]) * _scale
+
+func _tokens() -> Array:
+	var rec := current()
+	if not (rec.get("tokens") is Array):
+		rec["tokens"] = []
+	return rec.tokens
+
+func _token_at(screen: Vector2) -> int:
+	var toks := _tokens()
+	var r: float = _grid()[1].x * _scale * 0.5
+	var bench := _bench()
+	for i in range(toks.size() - 1, -1, -1):
+		var rr := r * (1 if bench.has(i) else _span(toks[i]))
+		if _token_pos(i, toks[i], bench).distance_to(screen) <= maxf(rr, 18 * K.S):
+			return i
+	return -1
+
+# Squares a token covers on a side (a young dragon 2, a hill giant 3), and where its middle is
+# when its top left square is sq.
+func _span(tk: Dictionary) -> int:
+	return Monsters.squares(Monsters.token_size(tk))
+
+func _span_center(sq: Vector2i, n: int) -> Vector2:
+	return _square_center(sq) + _grid()[1] * _scale * (n - 1) * 0.5
+
+func _token_r(tk: Dictionary, sq: float) -> float:
+	var n := _span(tk)
+	if n == 1:
+		return sq * (0.3 if Monsters.token_size(tk).begins_with("T") else 0.42)
+	return sq * n * 0.47
+
+# The tokens of players not at the table, on the host's view (the user, 2026-12-06: "moved to the
+# side of the map", so a faded one isn't taken for something on it). index → its place in the strip.
+func _bench() -> Dictionary:
+	var out := {}
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or net.role != "host":
+		return out
+	var toks := _tokens()
+	for i in toks.size():
+		if not net.present(toks[i]):
+			out[i] = out.size()
+	return out
+
+func _bench_r() -> float:
+	return maxf(_grid()[1].x * _scale * 0.42, 14 * K.S)
+
+# The strip beside the map's left edge (the floating sheet often covers the right): outside it
+# when there's room, else just inside.
+func _bench_x() -> float:
+	var r := _bench_r()
+	return _off.x - r * 1.5 if _off.x > r * 2.8 else maxf(_off.x, 0.0) + r * 1.5
+
+# How many fit down the strip before it wraps to another column (a phone held sideways is short,
+# and its corner portrait sits at the bottom left).
+func _bench_rows() -> int:
+	var r := _bench_r()
+	var top := maxf(_off.y, 52 * K.S)
+	return maxi(1, int((size.y - top - r * 1.6 - 100 * K.S) / (r * 2.5)))
+
+func _token_pos(i: int, tk: Dictionary, bench: Dictionary) -> Vector2:
+	if bench.has(i) and i != _drag_token:
+		var r := _bench_r()
+		var n: int = bench[i]
+		var rows := _bench_rows()
+		return Vector2(_bench_x() + (n / rows) * r * 2.5, maxf(_off.y, 52 * K.S) + r * 2.4 + (n % rows) * r * 2.5)
+	return _span_center(Vector2i(int(tk.c), int(tk.r)), _span(tk))
+
+# ---------- drawing ----------
+
+func _draw_map() -> void:
+	var _t0 := Time.get_ticks_usec()
+	_draw_map_inner()
+	PERF[0] += Time.get_ticks_usec() - _t0
+	PERF[1] += 1
+
+static var PERF := [0, 0, 0, 0]  # debug: draw µs, draws, input µs, inputs
+
+func _draw_map_inner() -> void:
+	_dim_layer_chips()
+	var c := _canvas
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(t.bg.fill, 1.0))
+	if _tex == null:
+		return
+	var ts := Vector2(_tex.get_size())
+	c.draw_texture_rect(_tex, Rect2(_off, ts * _scale), false)
+	# The grid, faintly, so tokens are seen to sit in squares.
+	var g := _grid()
+	var sq: Vector2 = g[1] * _scale
+	if sq.x >= 10 * K.S:
+		var o: Vector2 = _off + g[0] * _scale
+		var col := Color(1, 1, 1, 0.16)
+		var x0 := o.x - floorf((o.x - _off.x) / sq.x) * sq.x
+		var x := x0
+		while x <= _off.x + ts.x * _scale + 0.5:
+			c.draw_line(Vector2(x, _off.y), Vector2(x, _off.y + ts.y * _scale), col, 1.0)
+			x += sq.x
+		var y := o.y - floorf((o.y - _off.y) / sq.y) * sq.y
+		while y <= _off.y + ts.y * _scale + 0.5:
+			c.draw_line(Vector2(_off.x, y), Vector2(_off.x + ts.x * _scale, y), col, 1.0)
+			y += sq.y
+	var toks := _tokens()
+	_draw_reach(c, toks, sq.x)
+	# The host sees a missing player's token in a strip beside the map; the others don't get it.
+	var bench := _bench()
+	var net_host = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net_host != null and net_host.role != "host":
+		net_host = null
+	if not bench.is_empty():
+		var r := _bench_r()
+		var top := maxf(_off.y, 52 * K.S)
+		var rows := _bench_rows()
+		var cols := ceili(float(bench.size()) / rows)
+		var box := Rect2(_bench_x() - r * 1.35, top, r * 2.7 + (cols - 1) * r * 2.5, r * 1.6 + mini(bench.size(), rows) * r * 2.5)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(Color(t.bg.fill2), 0.88)
+		sb.set_corner_radius_all(int(10 * K.S))
+		sb.border_color = Color(t.text2, 0.3)
+		sb.set_border_width_all(maxi(1, int(K.S)))
+		c.draw_style_box(sb, box)
+		var f: Font = t.fn
+		var fs := int(10 * K.S)
+		var w := f.get_string_size("Not here", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		c.draw_string(f, Vector2(box.get_center().x - w / 2, top + r * 0.95), "Not here", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, t.text2)
+	_tok_drawn.clear()
+	for i in toks.size():
+		var tk: Dictionary = toks[i]
+		var at := _span_center(_drag_to, _span(tk)) if i == _drag_token else _token_pos(i, tk, bench)
+		var r2 := _bench_r() if bench.has(i) and i != _drag_token else _token_r(tk, sq.x)
+		_draw_token(c, tk, at, r2, i == _sel or i == _drag_token, 0.75 if bench.has(i) and i != _drag_token else 1.0)
+		if not bench.has(i):
+			_tok_drawn.append([tk, at, r2])
+		# Away (screen off, another app): the token stays, with a small "z" on it.
+		var o := str(tk.get("owner", ""))
+		if not bench.has(i) and (tk.get("away", false) or (net_host != null and o != "" and net_host.is_away(o))):
+			var br := maxf(r2 * 0.42, 7 * K.S)
+			var bc := at + Vector2(r2 * 0.78, -r2 * 0.78)
+			c.draw_circle(bc, br, Color(0.1, 0.1, 0.16, 0.95))
+			c.draw_arc(bc, br, 0, TAU, 24, Color(1, 1, 1, 0.8), 1.2 * K.S, true)
+			_text_mid(c, t.fb, bc + Vector2(0, br * 1.3 * 0.34), "z", br * 1.3, Color(0.8, 0.85, 1.0))
+
+	_draw_targets(c, toks, bench, sq.x)
+	_draw_order(c, toks, bench, sq.x)
+	_draw_ruler(c)
+	if area_place != null and is_instance_valid(area_place):
+		area_place.draw_on(c)
+	_draw_bursts(c)
+
+# ---------- area spells (ui/area_place.gd places one; the burst shows where one landed) ----------
+
+var area_place = null  # placing an area spell: it takes the taps and drags
+var _bursts: Array = []  # [{at, feet, t0, from (or null), fx, rect}]: spells landing (ui/fx/spell_fx.gd)
+var _burst_seen := {}
+var _fx_layer: Control  # the effects' shader rects, over the tokens, under the bars
+var _fx_top: Control  # over the effects: the tokens caught in one, see-through, so they aren't lost in the fire
+var _tok_drawn: Array = []  # [token, where, radius] as last drawn on the map
+
+# A new "area" line in the table's history (core/table_net.gd): the bead flies from the caster,
+# then the spell's effect burns over the area (the user, 2026-12-08), on every screen.
+func _area_landed() -> void:
+	var net = TableNet.running(get_tree())
+	if net == null:
+		return
+	var now := Time.get_unix_time_from_system()
+	for e in net.combat_log:
+		if str(e.get("k", "")) == "area" and not _burst_seen.has(str(e.id)):
+			_burst_seen[str(e.id)] = true
+			if now - float(e.get("at", 0)) < 8.0 and (e.has("c") or e.has("mx")):
+				var from = Vector2(float(e.fc), float(e.fr)) if e.has("fc") else null
+				var area: Dictionary = Area.from_entry(e)
+				var mid := Vector2(float(e.mx), float(e.my)) if e.has("mx") else Vector2(float(e.get("c", 0)), float(e.get("r", 0)))
+				_bursts.append({"at": mid, "area": area, "feet": int(e.get("feet", 20)), "t0": Time.get_ticks_msec(), "from": from,
+					"fx": str(e.get("fx", "")), "has": area.shape == "sphere" and SpellFx.shader(str(e.get("fx", ""))) != null})
+	if _bursts.size():
+		set_process(true)
+
+func _fx_rect(b: Dictionary) -> ColorRect:
+	if b.get("rect") is ColorRect and is_instance_valid(b.rect):
+		return b.rect
+	if not is_instance_valid(_fx_layer):
+		_fx_layer = Control.new()
+		_fx_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_fx_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_child(_fx_layer)
+		move_child(_fx_layer, _canvas.get_index() + 1)
+	var r := ColorRect.new()
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var m := ShaderMaterial.new()
+	m.shader = SpellFx.shader(str(b.fx))
+	m.set_shader_parameter("seed", randf() * 10.0)
+	m.set_shader_parameter("life", SpellFx.LIFE)
+	m.set_shader_parameter("octaves", 3 if OS.has_feature("mobile") else 5)  # lighter on a phone or tablet
+	r.material = m
+	_fx_layer.add_child(r)
+	if not is_instance_valid(_fx_top):
+		_fx_top = Control.new()
+		_fx_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_fx_top.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_fx_top.draw.connect(_draw_fx_top)
+		_fx_layer.add_child(_fx_top)
+	_fx_layer.move_child(_fx_top, -1)
+	b["rect"] = r
+	return r
+
+# The tokens under a burning effect, drawn again over it: faint while the fire is bright, then
+# whole again as it dies down, with their rim always clear (last night's downside: the fire hid
+# them for 3 seconds).
+func _draw_fx_top() -> void:
+	var now := Time.get_ticks_msec()
+	for td in _tok_drawn:
+		var at: Vector2 = td[1]
+		var rt: float = td[2]
+		var a := 0.0
+		for b in _bursts:
+			if not (b.get("rect") is ColorRect and is_instance_valid(b.rect)) or not b.rect.visible:
+				continue
+			var rr: Rect2 = Rect2(b.rect.position, b.rect.size)
+			if at.distance_to(rr.get_center()) > rr.size.x / 2.4 + rt:
+				continue
+			var age := float(now - int(b.t0)) / 1000.0 - (SpellFx.FLY if b.from != null else 0.0)
+			# 0.55 while it burns, up to 1.0 over its last second.
+			a = maxf(a, 0.55 + 0.45 * clampf((age - (SpellFx.LIFE - 1.0)) / 1.0, 0.0, 1.0))
+		if a > 0.0:
+			_draw_token(_fx_top, td[0], at, rt, false, a)
+
+# Redraws while a burst plays, then stops.
+func _process(_d: float) -> void:
+	if _bursts.is_empty():
+		set_process(false)
+		if is_instance_valid(_fx_top):
+			_fx_top.queue_redraw()  # clears the last tokens it drew
+		return
+	_canvas.queue_redraw()
+	if is_instance_valid(_fx_top):
+		_fx_top.queue_redraw()
+
+func _draw_bursts(c: Control) -> void:
+	var now := Time.get_ticks_msec()
+	var g := _grid()
+	var keep := []
+	for b in _bursts:
+		var el := float(now - int(b.t0)) / 1000.0
+		var fly: float = SpellFx.FLY if b.from != null else 0.0
+		var at: Vector2 = _off + (g[0] + b.at * g[1]) * _scale
+		var r: float = float(b.feet) / MP.feet(current()) * g[1].x * _scale
+		var has_fx: bool = b.get("has", false)
+		var age := el - fly
+		if age > (SpellFx.LIFE + 0.8 if has_fx else 1.3):
+			if b.get("rect") is ColorRect and is_instance_valid(b.rect):
+				b.rect.queue_free()
+			continue
+		keep.append(b)
+		if age < 0.0:
+			# The bead: an arc from the caster, a short trail behind it.
+			var a0: Vector2 = _off + (g[0] + b.from * g[1]) * _scale
+			var hgt := a0.distance_to(at) * 0.18
+			for k in 10:
+				var f := clampf(el / fly - k * 0.03, 0.0, 1.0)
+				var pp := a0.lerp(at, f) + Vector2(0, -sin(f * PI) * hgt)
+				c.draw_circle(pp, maxf(1.0, (11.0 - k) * K.S), Color(1, 0.55, 0.15, 0.55 - k * 0.05))
+			var f0 := clampf(el / fly, 0.0, 1.0)
+			var pos := a0.lerp(at, f0) + Vector2(0, -sin(f0 * PI) * hgt)
+			c.draw_circle(pos, 13 * K.S, Color(1, 0.6, 0.2, 0.6))
+			c.draw_circle(pos, 8 * K.S, Color(1, 0.95, 0.8))
+		elif has_fx:
+			var rect := _fx_rect(b)
+			rect.size = Vector2(r, r) * 2.4
+			rect.position = at - rect.size / 2.0
+			(rect.material as ShaderMaterial).set_shader_parameter("age", age)
+		elif str(b.area.get("shape", "sphere")) != "sphere":
+			# A cone, a line or a cube: the shape flashes and fades (its own effect comes later).
+			var f := clampf(age / 1.3, 0.0, 1.0)
+			var pts := PackedVector2Array()
+			for q in Area.outline(b.area, MP.feet(current())):
+				pts.append(_off + (g[0] + q * g[1]) * _scale)
+			if pts.size() >= 3:
+				c.draw_colored_polygon(pts, Color(1.0, 0.6, 0.2, 0.55 * (1.0 - f)))
+				pts.append(pts[0])
+				c.draw_polyline(pts, Color(1.0, 0.85, 0.4, 1.0 - f), (5.0 - 3.0 * f) * K.S, true)
+		else:
+			var f := clampf(age / 1.3, 0.0, 1.0)
+			c.draw_circle(at, r * (0.3 + 0.7 * f), Color(1.0, 0.55, 0.15, 0.45 * (1.0 - f)))
+			for k in 3:
+				var rk := r * clampf(f * 1.25 - k * 0.18, 0.05, 1.0)
+				c.draw_arc(at, rk, 0, TAU, 64, Color(1.0, 0.75 - k * 0.2, 0.3, (1.0 - f) * 0.9), (6 - k * 1.5) * K.S, true)
+	_bursts = keep
+
+# ---------- the fight on the map (core/fight.gd, ui/turn_ui.gd) ----------
+
+var _ruler_on := false
+var _ruler: Array = []  # [from square, to square] while measuring
+var _fight_chip_on := false
+
+# Your turn: the squares you can still reach glow (the user's table: a diagonal step is one
+# square). Blue walking, paler flying. Walls aren't known: the glow is a guide.
+func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or not net.is_my_turn():
+		return
+	var i := _my_token()
+	if i < 0:
+		return
+	var tu: Dictionary = net.my_turn()
+	var kit: Dictionary = Fight.turn_kit(ch, _computed()) if _reach_kit.is_empty() else _reach_kit
+	_reach_kit = kit
+	var ml: Array = load("res://ui/turn_ui.gd").move_left(tu, kit)
+	var n := int(ml[0]) / maxi(1, MP.feet(current()))
+	if n <= 0:
+		return
+	var tk: Dictionary = toks[i]
+	var at := Vector2i(int(tk.c), int(tk.r))
+	var fly := str(tu.get("mode", "walk")) == "fly"
+	var col := Color(0.62, 0.8, 1.0, 0.16) if fly else Color(0.35, 0.6, 0.95, 0.22)
+	var g := _grid()
+	var side: Vector2 = g[1] * _scale
+	for dx in range(-n, n + 1):
+		for dy in range(-n, n + 1):
+			if dx == 0 and dy == 0:
+				continue
+			var q := at + Vector2i(dx, dy)
+			var ctr := _square_center(q)
+			c.draw_rect(Rect2(ctr - side / 2.0 + Vector2.ONE, side - Vector2.ONE * 2), col)
+	var o := _square_center(at - Vector2i(n, n)) - side / 2.0
+	c.draw_rect(Rect2(o, side * (2 * n + 1)), Color(col, 0.7), false, 2.0 * K.S)
+
+var _reach_kit := {}
+var _computed_cache := {}
+func _computed() -> Dictionary:
+	if _computed_cache.is_empty():
+		_computed_cache = load("res://core/engine.gd").compute(ch)
+	return _computed_cache
+
+# In a fight: each token's place in the turn order, small at its top left (the user's idea,
+# 2026-12-06: mockups/shots/app/turn-order-players.png), and a gold ring on whose turn it is.
+func _draw_order(c: Control, toks: Array, bench: Dictionary, sqx: float) -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or not net.in_fight():
+		return
+	var cur := str(net.fight.get("cur", ""))
+	for i in toks.size():
+		if bench.has(i):
+			continue
+		var tk: Dictionary = toks[i]
+		var id := str(tk.get("id", ""))
+		var place: int = Fight.place(net.fight, id)
+		if place <= 0:
+			continue
+		var at := _token_pos(i, tk, bench)
+		var r := _token_r(tk, sqx)
+		if id == cur and int(net.fight.get("round", 0)) > 0:
+			c.draw_arc(at, r + 4 * K.S, 0, TAU, 40, t.accent, 3.0 * K.S, true)
+		var br := maxf(r * 0.36, 8 * K.S)
+		var bc := at + Vector2(-r * 0.8, -r * 0.8)
+		c.draw_circle(bc, br, Color(0.08, 0.08, 0.1, 0.95))
+		c.draw_arc(bc, br, 0, TAU, 24, t.accent if id == cur else Color(1, 1, 1, 0.7), 1.3 * K.S, true)
+		_text_mid(c, t.fn, bc + Vector2(0, br * 1.25 * 0.36), str(place), br * 1.25, t.accent if id == cur else Color.WHITE)
+
+# The ruler (the user's idea, 2026-12-07): drag from square to square; the feet show on the line.
+func _draw_ruler(c: Control) -> void:
+	if not _ruler_on or _ruler.size() != 2:
+		return
+	var a := _square_center(_ruler[0])
+	var b := _square_center(_ruler[1])
+	var n := Fight.squares_between(_ruler[0], _ruler[1])
+	c.draw_line(a, b, Color(0, 0, 0, 0.6), 6 * K.S, true)
+	c.draw_line(a, b, Color(1, 0.85, 0.3), 3 * K.S, true)
+	c.draw_circle(a, 5 * K.S, Color(1, 0.85, 0.3))
+	c.draw_circle(b, 5 * K.S, Color(1, 0.85, 0.3))
+	var txt := "%d ft" % (n * MP.feet(current()))
+	var fs := int(16 * K.S)
+	var f: Font = t.fb
+	var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var lp := b + Vector2(12, -14) * K.S
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.08, 0.1, 0.9)
+	sb.set_corner_radius_all(int(8 * K.S))
+	c.draw_style_box(sb, Rect2(lp - Vector2(8 * K.S, fs), Vector2(w + 16 * K.S, fs * 1.5)))
+	c.draw_string(f, lp + Vector2(0, -fs * 0.05), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 0.85, 0.3))
+
+# Where ui/turn_ui.gd puts the tracker and the turn strip: the map's part of the screen, under
+# its top bar, beside a floating sheet. Global coordinates.
+func turn_area() -> Rect2:
+	var r := _view_area()
+	var top := r.position.y
+	if is_instance_valid(_bar):
+		top = maxf(top, _bar.get_global_rect().end.y - global_position.y + 4 * K.S)
+	return Rect2(global_position + Vector2(r.position.x, top), Vector2(r.size.x, r.end.y - top))
+
+# Reset (the user, 2026-12-07: "oh, no wait…"): your token back where your turn started.
+func turn_reset_token(c: int, r: int) -> void:
+	var i := _my_token()
+	if i < 0:
+		return
+	var tk: Dictionary = _tokens()[i]
+	tk.c = c
+	tk.r = r
+	_changed()
+	_canvas.queue_redraw()
+
+# The DM starts the fight: every token on the map joins; monsters roll, players are asked.
+func _start_fight() -> void:
+	var net = TableNet.get_net(get_tree())
+	for tk in _tokens():
+		if str(tk.get("id", "")) == "":
+			tk["id"] = TableNet.new_id()
+	net.fight_op({"op": "start"}, _tokens().map(func(x):
+		var y: Dictionary = x.duplicate()
+		if y.get("me", false):
+			y.erase("me")
+			y["owner"] = net.device_id()
+		return y))
+	_rebuild_bar()
+
+# Who's attacking whom (the user's pick, 2026-12-07: option D of
+# mockups/shots/app/combat-target-markers-options.png): a dot on a target's rim for each token
+# aiming at it, red for a monster, a player's own colour for a player; the token you tap shows
+# arrows, to its target and from whoever is aiming at it.
+func _draw_targets(c: Control, toks: Array, bench: Dictionary, sqx: float) -> void:
+	var at_id := {}
+	for i in toks.size():
+		if not bench.has(i) and str(toks[i].get("id", "")) != "":
+			at_id[str(toks[i].id)] = i
+	var on := {}  # target index → [attacker index]
+	for i in toks.size():
+		var aim := str(toks[i].get("target", ""))
+		if bench.has(i) or aim == "" or not at_id.has(aim) or at_id[aim] == i:
+			continue
+		var j: int = at_id[aim]
+		if not on.has(j):
+			on[j] = []
+		on[j].append(i)
+	var pos := func(i: int) -> Vector2:
+		return _span_center(_drag_to, _span(toks[i])) if i == _drag_token else _token_pos(i, toks[i], bench)
+	# The arrows first, under the dots: the tapped token's, and those shown to the whole table.
+	var shown := _aims_shown()
+	var sel_ok := _sel >= 0 and _sel < toks.size() and not bench.has(_sel)
+	for j in on:
+		for i in on[j]:
+			if (sel_ok and (i == _sel or j == _sel)) or shown == "all" or (shown != "" and str(toks[i].get("id", "")) == shown):
+				_arrow(c, pos.call(i), _token_r(toks[i], sqx), pos.call(j), _token_r(toks[j], sqx), aim_color(toks[i]))
+	if shown != "":
+		_aim_banner(c, toks, shown)
+	for j in on:
+		var r := maxf(_token_r(toks[j], sqx), 9 * K.S)
+		var ctr: Vector2 = pos.call(j)
+		var n: int = on[j].size()
+		# Big enough to see on a zoomed-out phone (the user, 2026-12-07).
+		var pr := clampf(r * 0.26, (7.0 if phone else 5.0) * K.S, 11 * K.S)
+		var step := minf(0.55, PI * 0.9 / maxf(1, n - 1)) if n > 1 else 0.0
+		for k in n:
+			var ang := -PI / 2 + (k - (n - 1) / 2.0) * step
+			var pp := ctr + Vector2(cos(ang), sin(ang)) * (r + pr * 0.4)
+			# A player's dot has a white rim, a monster's a dark one (a red player isn't a monster).
+			var monster := _is_monster(toks[on[j][k]])
+			c.draw_circle(pp, pr + 1.5 * K.S, Color(0, 0, 0, 0.85) if monster else Color(1, 1, 1, 0.95))
+			c.draw_circle(pp, pr, aim_color(toks[on[j][k]]))
+
+func _aims_shown() -> String:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or net.role == "" or not _table_map(current()):
+		return ""
+	return net.aims_now()
+
+# "Sela is attacking Tiamat" (or the DM's "Everyone's targets") at the bottom of every screen,
+# above a token's card when one is open, so nobody wonders why arrows appeared.
+func _aim_banner(c: Control, toks: Array, shown: String) -> void:
+	var text := "Everyone's targets, shown by the DM"
+	var col: Color = t.accent
+	if shown != "all":
+		var me := {}
+		for tk in toks:
+			if str(tk.get("id", "")) == shown:
+				me = tk
+		if me.is_empty():
+			return
+		col = aim_color(me)
+		var target := ""
+		for tk in toks:
+			if str(tk.get("id", "")) != "" and str(tk.id) == str(me.get("target", "")):
+				target = str(tk.get("name", ""))
+		text = "%s is attacking %s" % [me.get("name", ""), target] if target != "" else "%s isn't attacking anyone" % me.get("name", "")
+	var f: Font = t.fb
+	var fs := int(16 * K.S)
+	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var bottom := size.y - 16 * K.S
+	if is_instance_valid(_card_node) and _card_node.is_visible_in_tree():
+		bottom = minf(bottom, _card_node.get_global_rect().position.y - get_global_rect().position.y - 8 * K.S)
+	var cx := size.x / 2.0
+	if avoid.size.x > 0:
+		cx = avoid.position.x / 2.0 if avoid.position.x > size.x - avoid.end.x else (avoid.end.x + size.x) / 2.0
+	var box := Rect2(cx - w / 2 - 18 * K.S, bottom - 38 * K.S, w + 36 * K.S, 38 * K.S)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(Color(t.bg.fill2), 0.94)
+	sb.set_corner_radius_all(int(12 * K.S))
+	sb.border_color = col
+	sb.set_border_width_all(maxi(2, int(2 * K.S)))
+	c.draw_style_box(sb, box)
+	c.draw_string(f, Vector2(box.position.x + 18 * K.S, box.position.y + 25 * K.S), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, t.text)
+
+# A monster's marks are red; a player's (or a plain token's) are their token's colour.
+func aim_color(tk: Dictionary) -> Color:
+	if _is_monster(tk):
+		return Color("eb5046")
+	return Color(str(tk.get("color", COLORS[0])))
+
+# Nobody attacks the token with this id any more (removed, or a monster down at 0 HP).
+func untarget(id: String) -> void:
+	if id == "":
+		return
+	for x in _tokens():
+		if str(x.get("target", "")) == id:
+			x["target"] = ""
+
+func _is_monster(tk: Dictionary) -> bool:
+	return str(tk.get("art", "")) != "" and not tk.get("me", false) and str(tk.get("owner", "")) == ""
+
+func _arrow(c: Control, a: Vector2, ra: float, b: Vector2, rb: float, col: Color) -> void:
+	var d := b - a
+	if d.length() < ra + rb + 6 * K.S:
+		return
+	var u := d.normalized()
+	# A little to its own right, so two tokens attacking each other show two lines, not one.
+	var side := Vector2(-u.y, u.x) * 5 * K.S
+	var s0 := a + u * (ra + 2 * K.S) + side
+	var e0 := b - u * (rb + 5 * K.S) + side
+	var w := 3.0 * K.S
+	c.draw_line(s0, e0, Color(0, 0, 0, 0.7), w + 3 * K.S, true)
+	c.draw_line(s0, e0, col, w, true)
+	var px := Vector2(-u.y, u.x)
+	var hl := 10 * K.S
+	c.draw_colored_polygon(PackedVector2Array([e0 + u * 3 * K.S, e0 - u * hl + px * hl * 0.7, e0 - u * hl - px * hl * 0.7]), col)
+
+# Aims token i at token j (-1: at nobody). Your own token at someone else's table goes through the
+# host; the rest is the map's own change (the host's, the DM's, or a map of your own).
+func aim(i: int, j: int) -> void:
+	var toks := _tokens()
+	if i < 0 or i >= toks.size():
+		return
+	var id := ""
+	if j >= 0 and j < toks.size():
+		if str(toks[j].get("id", "")) == "" and not _guest_map(current()):
+			toks[j]["id"] = TableNet.new_id()
+		id = str(toks[j].get("id", ""))
+	toks[i]["target"] = id
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net != null and _guest_map(current()) and not net.is_dm() and toks[i].get("me", false):
+		net.aim_mine(MP.map_file(current()), id)
+	else:
+		_changed()
+	_canvas.queue_redraw()
+
+func _draw_token(c: Control, tk: Dictionary, at: Vector2, r: float, on: bool, fade := 1.0) -> void:
+	r = maxf(r, 9 * K.S)
+	# In its player's frame (the user, 2026-12-06: it helps tell people apart; the DM picks one
+	# for a monster, a shield for "its defence is up").
+	var shape := _token_frame(tk)
+	var pts := K.frame_points(shape, at, r)
+	var shadow := K.frame_points(shape, at + Vector2(0, r * 0.12), r * 1.04)
+	c.draw_colored_polygon(shadow, Color(0, 0, 0, 0.45 * fade))  # its shadow on the map
+	var tex := _token_pic(tk)
+	var col := Color(str(tk.get("color", COLORS[0])))
+	if tex != null:
+		# Cover: the picture's centred square, a little toward the top (faces sit high).
+		var ts := Vector2(tex.get_size())
+		var side := minf(ts.x, ts.y)
+		var o := Vector2((ts.x - side) / 2.0, (ts.y - side) * 0.25)
+		var uvs := PackedVector2Array()
+		for q in pts:
+			uvs.append((o + (Vector2(0.5, 0.5) + (q - at) / (2.0 * r)) * side) / ts)
+		c.draw_colored_polygon(pts, Color(1, 1, 1, fade), uvs, tex)
+	else:
+		c.draw_colored_polygon(pts, Color(col, fade))
+		_text_mid(c, t.fb, at + Vector2(0, r * 0.9 * 0.36), _initials(str(tk.get("name", ""))), r * 0.9, Color(_ink(col), fade))
+	# A monster down at 0 HP: darkened, with a skull, so the DM sees it at a glance.
+	var down := _is_monster(tk) and tk.has("hp") and int(tk.hp) <= 0
+	# A player down at 0 HP (death saves): darkened, a skull once dead. Your own token, and every
+	# player's on the DM's map (it has their sheets).
+	var pdown := "" if _is_monster(tk) else _player_down(tk)
+	if pdown == "down" or pdown == "stable":
+		c.draw_colored_polygon(pts, Color(0.05, 0.05, 0.07, 0.55 * fade))
+		col = Color(0.45, 0.45, 0.45)
+	down = down or pdown == "dead"
+	if down:
+		c.draw_colored_polygon(pts, Color(0.05, 0.05, 0.07, 0.5 * fade))
+		var rq := _font_px(r)
+		c.draw_set_transform(at, 0.0, Vector2.ONE * (r / rq))
+		K.draw_glyph(c, "skull", Color(0.93, 0.9, 0.85, 0.95 * fade), rq / K.S, 0.78, Vector2.ZERO)
+		c.draw_set_transform(Vector2.ZERO)
+		col = Color(0.45, 0.45, 0.45)
+	var ring := pts.duplicate()
+	ring.append(pts[0])
+	# The rim in the token's colour when it shows a portrait, so people still match the colours.
+	var rim: Color = t.accent if on else (Color(col, 0.95 * fade) if tex != null else Color(1, 1, 1, 0.9 * fade))
+	c.draw_polyline(ring, rim, (3.0 if on else (2.0 if tex != null else 1.5)) * K.S, true)
+
+# A player's token: "" (up), "down", "stable" or "dead": yours from your sheet; another player's
+# from the fight (every player sees it), else on the DM's device from their sheet. Worked out again only when that sheet's damage or saves change: tokens are
+# drawn every frame.
+var _pdown := {}  # "me" or the owner's device → [the sheet's damage and saves, the state]
+
+func _player_down(tk: Dictionary) -> String:
+	var key := "me" if tk.get("me", false) else str(tk.get("owner", ""))
+	if key == "":
+		return ""
+	var sh: Dictionary = {}
+	if key == "me":
+		sh = ch if not TableNet.is_dm_profile(ch) else {}
+	elif is_inside_tree():
+		var net = TableNet.running(get_tree())
+		if net != null and net.in_fight():
+			# In a fight every player's device tells the others (core/table_net.gd _fight_tick).
+			for e in net.fight.get("list", []):
+				if str(e.get("dev", "")) == key:
+					return str(e.ds.get("state", "")) if e.get("ds") is Dictionary else ""
+		if net != null and net.is_dm():
+			sh = net.sheet_for(key)
+	if sh.is_empty():
+		return ""
+	var st = sh.get("state")
+	var sig := (str(st.get("damage", 0)) + "/" + str(st.get("deathSaves", ""))) if st is Dictionary else ""
+	var had = _pdown.get(key)
+	if had is Array and had[0] == sig:
+		return had[1]
+	var out: String = load("res://core/play.gd").death_state(sh)
+	_pdown[key] = [sig, out]
+	return out
+
+# The token's frame: its own (a monster's, or a player's from the table), else your own choice
+# for your token.
+func _token_frame(tk: Dictionary) -> String:
+	var fr := str(tk.get("frame", ""))
+	if fr == "" and tk.get("me", false):
+		fr = TableNet.my_frame(ch)
+	return fr if fr in K.FRAMES else "circle"
+
+func _token_pic(tk: Dictionary) -> Texture2D:
+	if str(tk.get("art", "")) != "":
+		return monster_pic(str(tk.art))
+	if tk.get("me", false):
+		return Portraits.texture(str(ch.get("id", "")))
+	var o := str(tk.get("owner", ""))
+	var net = TableNet.running(get_tree()) if o != "" and is_inside_tree() else null
+	return net.pic_texture(o) if net != null else null
+
+# Text whose size follows the zoom is drawn at one of a few font sizes, scaled to the exact size:
+# the engine keeps a copy of the font for every size it draws, and a pinch passes through
+# hundreds (the tablet, 2026-12-07: 61 MB to 405 MB while zooming).
+const FONT_PX := [8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 80, 96, 128, 160]
+
+static func _font_px(px: float) -> int:
+	for q in FONT_PX:
+		if q >= px:
+			return q
+	return FONT_PX[-1]
+
+# Centred on base.x, with its baseline at base.y.
+static func _text_mid(c: CanvasItem, f: Font, base: Vector2, txt: String, px: float, col: Color) -> void:
+	var q := _font_px(px)
+	var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, q).x
+	c.draw_set_transform(base, 0.0, Vector2.ONE * (px / q))
+	c.draw_string(f, Vector2(-w / 2, 0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, q, col)
+	c.draw_set_transform(Vector2.ZERO)
+
+static func _initials(name: String) -> String:
+	var parts := name.strip_edges().split(" ", false)
+	if parts.is_empty():
+		return "?"
+	if parts.size() == 1:
+		return parts[0].substr(0, 1).to_upper() + parts[0].substr(1, 1)  # "Kh" for tamsin
+	return (parts[0].substr(0, 1) + parts[-1].substr(0, 1)).to_upper()
+
+static func _ink(bg: Color) -> Color:
+	return Color(0.08, 0.08, 0.1) if bg.get_luminance() > 0.55 else Color.WHITE
+
+# ---------- touch and mouse ----------
+
+func _on_input(ev: InputEvent) -> void:
+	var _t0 := Time.get_ticks_usec()
+	_on_input_inner(ev)
+	PERF[2] += Time.get_ticks_usec() - _t0
+	PERF[3] += 1
+
+func _on_input_inner(ev: InputEvent) -> void:
+	# Touches come as touches; the mouse copies Android makes of them are skipped.
+	if ev is InputEventMouse and ev.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if ev is InputEventScreenTouch:
+		if ev.pressed:
+			_touch[ev.index] = ev.position
+			if _touch.size() == 1:
+				_down(ev.position)
+			else:
+				_drag_token = -1  # a second finger: zooming, not moving a token
+				_moved = true
+				_pinch = _spread()
+		else:
+			_touch.erase(ev.index)
+			if _touch.is_empty():
+				_up(ev.position)
+			_pinch = _spread()
+	elif ev is InputEventScreenDrag:
+		var before := _mid()
+		_touch[ev.index] = ev.position
+		if _touch.size() >= 2:
+			var sp := _spread()
+			if _pinch > 0 and sp > 0:
+				_zoom(sp / _pinch, _mid())
+			_pinch = sp
+			_off += _mid() - before
+			_keep()
+			_canvas.queue_redraw()
+		else:
+			_move(ev.position, ev.relative)
+	elif ev is InputEventMouseButton:
+		match ev.button_index:
+			MOUSE_BUTTON_LEFT:
+				if ev.pressed:
+					_down(ev.position)
+				else:
+					_up(ev.position)
+			MOUSE_BUTTON_WHEEL_UP:
+				if ev.pressed:
+					_zoom(1.12, ev.position)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				if ev.pressed:
+					_zoom(1.0 / 1.12, ev.position)
+	elif ev is InputEventMouseMotion and ev.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		_move(ev.position, ev.relative)
+	elif ev is InputEventMagnifyGesture:
+		_zoom(ev.factor, ev.position)
+	elif ev is InputEventPanGesture:
+		_off -= ev.delta * 8 * K.S
+		_keep()
+		_canvas.queue_redraw()
+
+func _spread() -> float:
+	var ps: Array = _touch.values()
+	return ps[0].distance_to(ps[1]) if ps.size() >= 2 else 0.0
+
+func _mid() -> Vector2:
+	var ps: Array = _touch.values()
+	if ps.is_empty():
+		return Vector2.ZERO
+	var m := Vector2.ZERO
+	for p in ps:
+		m += p
+	return m / ps.size()
+
+var _grab := Vector2i.ZERO
+var avoid := Rect2()  # a floating sheet over the map (ui/table.gd): cards go beside it
+var card_state := {}  # the DM card's target and last roll, by token id (ui/dm_card.gd)
+
+func _down(p: Vector2) -> void:
+	_press_at = p
+	_moved = false
+	if area_place != null and is_instance_valid(area_place):
+		area_place.press(p)
+		_drag_token = -1
+		return
+	if _ruler_on:
+		_ruler = [_square_at(p), _square_at(p)]
+		_drag_token = -1
+		_canvas.queue_redraw()
+		return
+	_drag_token = _token_at(p)
+	var net = TableNet.running(get_tree())
+	if _drag_token >= 0 and net != null and not net.may_move(_tokens()[_drag_token], current()):
+		_drag_token = -1  # at someone else's table: only your own token moves
+	if _drag_token >= 0:
+		var tk: Dictionary = _tokens()[_drag_token]
+		_drag_to = Vector2i(int(tk.c), int(tk.r))
+		# Which of a big token's squares was taken hold of, so it moves under the finger.
+		var n := _span(tk)
+		_grab = (_square_at(p) - _drag_to).clamp(Vector2i.ZERO, Vector2i(n - 1, n - 1)) if not _bench().has(_drag_token) else Vector2i.ZERO
+
+func _move(p: Vector2, rel: Vector2) -> void:
+	if not _moved and p.distance_to(_press_at) < 10 * K.S:
+		return
+	_moved = true
+	if area_place != null and is_instance_valid(area_place) and area_place.drag(p):
+		return
+	if _ruler_on and _ruler.size() == 2:
+		_ruler[1] = _square_at(p)
+		_canvas.queue_redraw()
+		return
+	if _drag_token >= 0:
+		_drag_to = _square_at(p) - _grab
+	else:
+		_off += rel
+		_auto_view = false
+	_canvas.queue_redraw()
+
+# A token dragged to a square: moved there, the turn's feet counted, the table told.
+func _drop(tk: Dictionary, to: Vector2i) -> void:
+	var was := Vector2i(int(tk.c), int(tk.r))
+	tk.c = to.x
+	tk.r = to.y
+	var netm = TableNet.running(get_tree())
+	if tk.get("me", false) and netm != null and netm.is_my_turn():
+		netm.turn_moved(Fight.squares_between(was, to), MP.feet(current()))
+	elif is_turn_of(tk):
+		monster_turn.moved = int(monster_turn.moved) + Fight.squares_between(was, to)
+	_changed()
+	_canvas.queue_redraw()
+
+func _up(p: Vector2) -> void:
+	if area_place != null and is_instance_valid(area_place):
+		if not _moved or area_place._grab:
+			area_place.release(p)
+		return
+	if _ruler_on:
+		if not _moved:
+			_ruler = []  # a tap clears the line; the ruler stays on until its chip is tapped
+		_canvas.queue_redraw()
+		return
+	if _drag_token >= 0 and _moved:
+		var tk: Dictionary = _tokens()[_drag_token]
+		if Vector2i(int(tk.c), int(tk.r)) != _drag_to:
+			var netm = TableNet.running(get_tree())
+			var to := _drag_to
+			if tk.get("me", false) and netm != null and netm.in_fight() and not netm.is_my_turn() and not netm.is_dm():
+				# Your own token in a fight, on someone else's turn: asked first (it stays on its square till then).
+				TablePanel.ask_off_turn(self, t, func():
+					if not is_inside_tree():
+						return
+					for x in _tokens():  # found again: the host's list may have come in meanwhile
+						if x.get("me", false):
+							_drop(x, to)
+							return)
+			else:
+				_drop(tk, to)
+		# A drag only moves: the card opens on a deliberate tap (the user, 2026-12-07).
+		_sel = _drag_token if _sel == _drag_token else -1
+	elif not _moved:
+		_sel = _token_at(p)
+		tapped.emit(_tokens()[_sel] if _sel >= 0 else {})
+	_drag_token = -1
+	_canvas.queue_redraw()  # a move waiting for "It's not your turn": back on its square meanwhile
+	_keep()
+	_show_token_bar()
+	_canvas.queue_redraw()
+
+# Layers (the user, 2026-12-07: hell hounds at a hill giant's feet): the later in the list, the
+# higher it's drawn. Raise moves the token just over the next token up that it overlaps (one on
+# the far side of the map changes nothing you'd see), Lower just under the next one down; held,
+# they send it to the very top or bottom. Nothing it overlaps that way says so instead.
+func _layer(step: int, all := false) -> void:
+	var toks := _tokens()
+	if _sel < 0 or _sel >= toks.size():
+		return
+	var j := -1
+	var i := _sel + step
+	while i >= 0 and i < toks.size():
+		if _overlaps(_sel, i):
+			j = i
+			if not all:
+				break
+		i += step
+	if j < 0:
+		_layer_note("Already on top of what it touches" if step > 0 else "Already under what it touches")
+		return
+	var tk = toks[_sel]
+	toks.remove_at(_sel)
+	toks.insert(j, tk)
+	_sel = j
+	_changed()
+	_show_token_bar()
+	_canvas.queue_redraw()
+
+# Whether Raise (1) or Lower (-1) would move the selected token: a token it overlaps that way.
+var _layer_chips := []
+
+# Again on every redraw of the map, so a token moved beside it by someone else counts.
+func _dim_layer_chips() -> void:
+	if _layer_chips.size() == 2 and is_instance_valid(_layer_chips[0]) and is_instance_valid(_layer_chips[1]):
+		_layer_chips[0].modulate.a = 1.0 if _can_layer(1) else 0.4
+		_layer_chips[1].modulate.a = 1.0 if _can_layer(-1) else 0.4
+
+func _can_layer(step: int) -> bool:
+	var toks := _tokens()
+	if _sel < 0 or _sel >= toks.size():
+		return false
+	var i := _sel + step
+	while i >= 0 and i < toks.size():
+		if _overlaps(_sel, i):
+			return true
+		i += step
+	return false
+
+# Whether two tokens on the map cover a square in common (or touch, so a hound beside a giant's
+# foot counts). Tokens waiting on the bench don't overlap anything.
+func _overlaps(ia: int, ib: int) -> bool:
+	var bench := _bench()
+	if bench.has(ia) or bench.has(ib):
+		return false
+	var toks := _tokens()
+	var a: Dictionary = toks[ia]
+	var b: Dictionary = toks[ib]
+	var ra := Rect2i(int(a.get("c", 0)), int(a.get("r", 0)), _span(a), _span(a)).grow(1)
+	var rb := Rect2i(int(b.get("c", 0)), int(b.get("r", 0)), _span(b), _span(b))
+	return ra.intersects(rb)
+
+# Says it in the top bar for a few seconds, rebuilding only the bar (refresh() would close the
+# card and fit the map again).
+func _layer_note(text: String) -> void:
+	_status = text
+	_rebuild_bar()
+	var tw := create_tween()
+	tw.tween_interval(3.0)
+	tw.tween_callback(func():
+		if _status == text:
+			_status = ""
+			_rebuild_bar())
+
+func _rebuild_bar() -> void:
+	if not is_inside_tree() or not is_instance_valid(_bar):
+		return
+	var at := _bar.get_index()
+	_bar.queue_free()
+	_bar = _top_bar(current())
+	add_child(_bar)
+	move_child(_bar, at)
+
+func _changed() -> void:
+	MP.touch(current())
+	if on_save.is_valid():
+		on_save.call()
+	var net = TableNet.running(get_tree())
+	if net != null and net.role == "host":
+		net.tokens_changed(current())
+	elif net != null and _guest_map(current()) and net.is_dm():
+		net.dm_tokens(MP.map_file(current()), _tokens())
+	elif net != null and _guest_map(current()):
+		for tk in _tokens():
+			if tk.get("me", false):
+				net.move_mine(MP.map_file(current()), int(tk.c), int(tk.r))
+
+# ---------- the bar: which map, add a token, from the computer ----------
+
+func _chip(content: Control, fn: Callable, primary := false) -> Control:
+	var p := K.P({"fill": Color(t.accent, 0.9) if primary else Color(t.bg.fill2, 0.92), "radius": 16,
+		"border": Color(t.accent, 0.5), "bw": 1.0}, content, [12, 6, 12, 6])
+	K.on_tap(p, fn)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	return p
+
+func _top_bar(rec: Dictionary) -> Control:
+	var kids := []
+	if on_back.is_valid():
+		kids.append(_chip(K.L("‹", t.fb, 16, t.accent), on_back))
+	if not rec.is_empty():
+		var g: Dictionary = rec.get("grid", {})
+		var label := "%s · %d × %d%s" % [_when(rec), int(g.get("across", 0)), int(g.get("down", 0)), " · DM checked" if g.get("checked", false) else ""]
+		kids.append(_chip(K.HB(6, [K.L(label, t.fb, 13, t.text), K.center_v(K.icon("chevron_down", t.accent, 11))]), _maps_menu))
+		if _runs_tokens(rec):
+			if _table_map(rec):
+				kids.append(_chip(K.L("DM", t.fb, 13, t.bg.fill2), _table_menu, true))
+				var neta = TableNet.running(get_tree())
+				if neta.is_dm():
+					var all_on: bool = neta.aims_now() == "all"
+					kids.append(_chip(K.L("All targets", t.fb, 13, t.bg.fill2 if all_on else t.accent), func():
+						neta.show_aims("" if neta.aims_now() == "all" else "all"), all_on))
+			kids.append(_chip(K.L("+ Token", t.fb, 13, t.accent), _add_token))
+			var netf = TableNet.running(get_tree()) if is_inside_tree() else null
+			var dm_here: bool = (netf != null and netf.role != "" and netf.is_dm()) or TableNet.is_dm_profile(ch)
+			_fight_chip_on = netf != null and netf.in_fight()
+			if dm_here and not _fight_chip_on:
+				var fc := _chip(K.L("Fight!", t.fb, 13, t.bg.fill2), _start_fight, true)
+				fc.tooltip_text = "Start a fight: everyone rolls initiative"
+				kids.append(fc)
+		var ru := _chip(K.L("Ruler", t.fb, 13, t.bg.fill2 if _ruler_on else t.text2), func():
+			_ruler_on = not _ruler_on
+			_ruler = []
+			_rebuild_bar()
+			_canvas.queue_redraw(), _ruler_on)
+		ru.tooltip_text = "Drag on the map to measure; tap Ruler again to stop"
+		kids.append(ru)
+		kids.append(_chip(K.L("Fit", t.fb, 13, t.text2), func():
+			_fit()
+			_canvas.queue_redraw()))
+		if _my_token() >= 0:
+			var me_b := _chip(K.center(K.glyph("center", t.accent, 15)), center_me)
+			me_b.tooltip_text = "Back to my token"
+			kids.append(me_b)
+			var netm = TableNet.running(get_tree()) if is_inside_tree() else null
+			var my_id := str(_tokens()[_my_token()].get("id", ""))
+			if netm != null and netm.role != "" and _table_map(rec) and my_id != "":
+				var mine_on: bool = netm.aims_now() == my_id
+				var mt := _chip(K.L("My target", t.fb, 13, t.bg.fill2 if mine_on else t.text), func():
+					netm.show_aims("" if netm.aims_now() == my_id else my_id), mine_on)
+				mt.tooltip_text = "Shows your arrow on everyone's screen for 5 seconds"
+				kids.append(mt)
+	var netb = TableNet.running(get_tree()) if is_inside_tree() else null
+	if netb != null and netb.role == "guest" and netb.is_dm() and not rec.is_empty() and not rec.has("table"):
+		kids.append(_chip(K.L("Show to the table", t.fb, 13, t.bg.fill2), func():
+			if netb.dm_share(current()):
+				_peek = false, true))
+	elif netb != null and netb.role == "host" and not rec.is_empty() and MP.map_file(rec) != netb.shared_file:
+		kids.append(_chip(K.L("Show to the table", t.fb, 13, t.bg.fill2), func():
+			_peek = false
+			refresh(), true))
+	if netb != null and netb.role != "":
+		# The combat history (ui/combat_log.gd): everyone's, the DM's Undo.
+		var open_log := get_node_or_null("CombatLog") != null
+		kids.append(_chip(K.L("History", t.fb, 13, t.bg.fill2 if open_log else t.text), func():
+			load("res://ui/combat_log.gd").toggle(self)
+			_rebuild_bar(), open_log))
+	kids.append(_chip(K.L(_table_chip_text(), t.fb, 13, t.accent), _table_menu))
+	kids.append(K.expand(K.gap(0)))
+	if _status != "":
+		kids.append(K.center_v(K.L(_status, t.fb, 12, t.text2)))
+	if on_sync.is_valid():
+		kids.append(_chip(K.HB(6, [K.center_v(K.icon("refresh", t.accent, 13)), K.L("Get maps", t.fb, 13, t.text)]), _sync))
+	var bar := MarginContainer.new()
+	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	for side in ["left", "right", "top"]:
+		bar.add_theme_constant_override("margin_" + side, int(10 * K.S))
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hb := K.HB(8, kids)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(hb)
+	return bar
+
+# A map taken off the list: "Get maps" doesn't bring it back, and its picture goes when no
+# character (nor the DM's screen) still has it.
+func _forget_map(r: Dictionary) -> void:
+	if not (ch.get("maps_removed") is Array):
+		ch["maps_removed"] = []
+	var file := MP.map_file(r)
+	if not (file in ch.maps_removed):
+		ch.maps_removed.append(file)
+	var path := str(r.get("map", ""))
+	if path == "" or not FileAccess.file_exists(path):
+		return
+	var others := []
+	var st = load("res://core/storage.gd").new()
+	for row in st.list():
+		var c = st.get_character(row.id)
+		if c is Dictionary and str(c.get("id", "")) != str(ch.get("id", "")):
+			others.append(c)
+	if str(ch.get("id", "")) != "dm":
+		others.append(load("res://ui/dm_home.gd").load_profile())
+	for c in others:
+		for x in c.get("maps", []):
+			if x is Dictionary and str(x.get("map", "")) == path:
+				return
+	DirAccess.remove_absolute(path)
+
+static func _when(rec: Dictionary) -> String:
+	var at := str(rec.get("at", ""))  # "2026-12-05 20:29:00", local time
+	return at.substr(0, 16) if at.length() >= 16 else "Map"
+
+func _empty() -> Control:
+	var v := K.VB(10)
+	v.add_child(K.L("No maps yet", t.fh, 22, t.text, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(K.L("Photograph the table's map at the end of a session, straighten it, and it shows here with your tokens on it.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
+	var btns := K.HB(10)
+	if on_new.is_valid():
+		btns.add_child(_chip(K.L("Map from a photo", t.fb, 15, t.bg.fill2), on_new, true))
+	if on_sync.is_valid():
+		btns.add_child(_chip(K.L("Get maps from your computer", t.fb, 15, t.text), _sync))
+	v.add_child(K.center(btns))
+	var card := K.P(t.sheet, v, [24, 20, 24, 20])
+	card.custom_minimum_size.x = 420 * K.S
+	var c := CenterContainer.new()
+	K.full(c)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(card)
+	return c
+
+func _maps_menu() -> void:
+	var ms := maps()
+	var v := K.VB(6)
+	v.add_child(K.L("Maps", t.fh, 19, t.text))
+	var net0 = TableNet.running(get_tree())
+	if net0 != null and ((net0.role == "guest" and net0.is_dm()) or net0.role == "host"):
+		v.add_child(K.L("Another map opens only on this device, until you tap Show to the table.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	for r in ms:
+		var on: bool = r == current()
+		var g: Dictionary = r.get("grid", {})
+		var n: int = (r.get("tokens", []) as Array).size() if r.get("tokens") is Array else 0
+		var row := K.HB(10, [K.expand(K.VB(0, [K.L(_when(r), t.fb, 15, t.accent if on else t.text),
+			K.L("%d × %d squares of %d ft%s" % [int(g.get("across", 0)), int(g.get("down", 0)), MP.feet(r), (", %d token%s" % [n, "" if n == 1 else "s"]) if n else ""], t.fb, 12, t.text2)])),
+			K.center_v(K.icon("check" if on else "none", t.accent, 16))])
+		var p := K.P({"fill": Color(t.accent, 0.12 if on else 0.03), "radius": 10}, row, [10, 6, 10, 6])
+		K.on_tap(p, func():
+			_close_pop()
+			# The DM at someone else's table looks at their own maps privately, then "Show to the table".
+			var net = TableNet.running(get_tree())
+			# The host too (the user, 2026-12-07): looking at a map doesn't put it up.
+			_peek = net != null and ((net.role == "guest" and net.is_dm() and not r.has("table")) or (net.role == "host" and MP.map_file(r) != net.shared_file))
+			_which = MP.map_file(r)
+			refresh())
+		v.add_child(p)
+		# The shown map's square size, changeable here (not on a table someone else hosts).
+		if on and not _guest_map(r):
+			v.add_child(feet_row(t, MP.feet(r), func(ft: int):
+				if not (r.get("grid") is Dictionary):
+					r["grid"] = {}
+				r.grid["feet"] = ft
+				_changed()))
+		# Remove a map from this list (two taps; not the one at the table now).
+		var netr = TableNet.running(get_tree())
+		if on and not (netr != null and netr.role != "" and MP.map_file(r) == netr.shared_file):
+			var armed := _remove_armed == MP.map_file(r)
+			v.add_child(K.HB(6, [K.expand(K.gap(0)), _chip(K.L("Tap again to remove it" if armed else "Remove this map", t.fb, 13, t.danger if armed else t.text2), func():
+				if _remove_armed != MP.map_file(r):
+					_remove_armed = MP.map_file(r)
+					_maps_menu()
+					return
+				_remove_armed = ""
+				(ch.maps as Array).erase(r)
+				_forget_map(r)
+				_which = ""
+				_close_pop()
+				if on_save.is_valid():
+					on_save.call()
+				refresh())]))
+	if on_new.is_valid():
+		var nw := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0},
+			K.HB(10, [K.center_v(K.icon("hex", t.accent, 18)), K.L("Map from a photo", t.fb, 15, t.text)]), [10, 8, 10, 8])
+		K.on_tap(nw, func():
+			_close_pop()
+			on_new.call())
+		v.add_child(nw)
+	_pop(v, Vector2(12, 52))
+
+# "1 square = 5 ft, or [10] ft" (the user, 2026-12-06: 5, or a number they type, 10 to start).
+# Used when a map is made (ui/map_photo.gd) and in the Maps list to change it later.
+static func feet_row(t: Dictionary, feet: int, on_change: Callable) -> Control:
+	var five := K.P({"fill": Color(t.accent, 0.12), "radius": 14, "border": Color(t.accent, 0.7), "bw": 1.0},
+		K.L("5 ft", t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
+	var field := K.field(LineEdit.new(), t, 14, 8)
+	field.text = "10" if feet == 5 else str(feet)
+	field.custom_minimum_size.x = 52 * K.S
+	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	field.max_length = 3
+	field.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	field.add_theme_font_override("font", t.fb)
+	field.add_theme_font_size_override("font_size", int(14 * K.S))
+	var other := K.P({"fill": Color(t.accent, 0.12), "radius": 14, "border": Color(t.accent, 0.7), "bw": 1.0},
+		K.HB(4, [field, K.center_v(K.L("ft", t.fb, 14, t.text))]), [8, 2, 10, 2])
+	var show := func(n: int):
+		five.modulate.a = 1.0 if n == 5 else 0.45
+		other.modulate.a = 1.0 if n != 5 else 0.45
+	show.call(feet)
+	K.on_tap(five, func():
+		field.release_focus()
+		show.call(5)
+		on_change.call(5))
+	var typed := func():
+		var n := int(field.text) if field.text.is_valid_int() else 0
+		if n >= 1 and n <= 500:
+			show.call(n)
+			on_change.call(n)
+	field.focus_entered.connect(typed)
+	field.text_changed.connect(func(_x): typed.call())
+	field.text_submitted.connect(func(_x): field.release_focus())
+	return K.HB(8, [K.center_v(K.L("1 square =", t.fb, 14, t.text2)), K.center_v(five), K.center_v(K.L("or", t.fb, 13, t.text2)), K.center_v(other), K.spacer()])
+
+var _pop_node: Control
+
+func _pop(content: Control, at: Vector2) -> void:
+	_close_pop()
+	var dim := Control.new()
+	K.full(dim)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(sc, t)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(content)
+	sc.custom_minimum_size = Vector2(300, minf(420, size.y / K.S - at.y - 20)) * K.S
+	var card := K.P(t.sheet, sc, [12, 10, 12, 10])
+	card.position = at * K.S
+	# Clear of the turn order and the strip (they sit over the map): beside a list, below a bar.
+	if is_inside_tree():
+		var pad := Vector2(24, 20) * K.S
+		var want := Rect2(global_position + card.position, sc.custom_minimum_size + pad)
+		var moved: Rect2 = load("res://ui/turn_ui.gd").avoid(get_tree(), want)
+		if moved != want:
+			card.position = moved.position - global_position
+			var room := size.y - card.position.y - 20 * K.S
+			sc.custom_minimum_size.y = maxf(120 * K.S, minf(moved.size.y - pad.y, room - pad.y))
+	# Only a press outside the card closes it: presses inside come up here too (scrolling the
+	# monster list on a phone closed it and moved the map, 2026-12-06).
+	dim.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed and not card.get_global_rect().has_point(ev.global_position):
+			_close_pop())
+	dim.add_child(card)
+	add_child(dim)
+	_pop_node = dim
+	# No taller than what's in it (a short list left a tall empty card), measured once it's in.
+	var fit := func():
+		if is_instance_valid(sc) and is_instance_valid(content):
+			sc.custom_minimum_size.y = minf(sc.custom_minimum_size.y, content.get_combined_minimum_size().y + 4 * K.S)
+			card.size = Vector2(card.size.x, 0)
+	fit.call_deferred()
+
+func _close_pop() -> void:
+	if is_instance_valid(_picker) and _picker.get_parent() != null:
+		_picker.get_parent().remove_child(_picker)  # kept for next time
+	if is_instance_valid(_pop_node):
+		_pop_node.queue_free()
+
+func _sync() -> void:
+	_status = "Asking your computer…"
+	refresh()
+	on_sync.call(func(sent: int, fetched: int, err: String):
+		if not is_inside_tree():
+			return
+		if err != "":
+			_status = err
+		elif fetched == 0 and sent == 0:
+			_status = "Up to date"
+		else:
+			_status = ("%d new" % fetched if fetched else "") + (", " if fetched and sent else "") + ("%d sent" % sent if sent else "")
+		refresh()
+		var tw := create_tween()
+		tw.tween_interval(5.0)
+		tw.tween_callback(func():
+			_status = ""
+			if is_inside_tree():
+				refresh()))
+
+# ---------- tokens ----------
+
+# Monsters with a picture (art/monsters/<key>.png, cut from the user's Gemini sheets in
+# art-source/, 2026-12-06): SRD 5.1 creatures only.
+const MONSTERS := ["goblin", "hobgoblin", "bugbear", "kobold", "orc", "gnoll", "skeleton", "zombie", "ghoul", "bandit",
+	"cultist", "guard", "wolf", "dire-wolf", "giant-rat", "giant-spider", "ogre", "troll", "owlbear", "wight",
+	"ghost", "wraith", "vampire-spawn", "mummy", "gargoyle", "harpy", "medusa", "minotaur", "basilisk", "hell-hound",
+	"imp", "quasit", "green-hag", "ettin", "hill-giant", "lizardfolk", "sahuagin", "wyvern", "young-green-dragon", "young-red-dragon"]
+# The beasts a Circle of the Moon druid can become, by CR (the user's Gemini sheets
+# art-source/moon-*.jpg, 2026-12-07; the list from the SRD 5.1). Wolf, Dire Wolf, Giant Rat and Giant
+# Spider are in MONSTERS. Their stat blocks come with Wild Shape (TASKLIST).
+const BEASTS := ["baboon", "badger", "bat", "cat", "crab", "deer", "eagle", "frog", "goat", "hawk", "hyena", "jackal",
+	"lizard", "octopus", "owl", "rat", "raven", "scorpion", "spider", "vulture",
+	"blood-hawk", "camel", "flying-snake", "giant-crab", "giant-weasel", "mastiff", "mule", "poisonous-snake", "pony",
+	"axe-beak", "boar", "constrictor-snake", "draft-horse", "elk", "giant-badger", "giant-bat", "giant-centipede", "giant-frog",
+	"giant-lizard", "giant-owl", "giant-poisonous-snake", "giant-wolf-spider", "panther", "pteranodon", "riding-horse",
+	"ape", "black-bear", "crocodile", "giant-goat", "giant-sea-horse", "giant-wasp", "reef-shark", "warhorse",
+	"brown-bear", "giant-eagle", "giant-hyena", "giant-octopus", "giant-toad", "giant-vulture", "lion", "tiger",
+	"allosaurus", "giant-boar", "giant-constrictor-snake", "giant-elk", "hunter-shark", "plesiosaurus", "polar-bear", "rhinoceros", "saber-toothed-tiger",
+	"ankylosaurus", "giant-scorpion", "killer-whale", "elephant", "giant-crocodile", "giant-shark", "triceratops", "mammoth",
+	"air-elemental", "earth-elemental", "fire-elemental", "water-elemental"]
+
+static func monster_name(key: String) -> String:
+	var n := str(Monsters.stats(key).get("name", ""))
+	return n if n != "" else key.replace("-", " ").capitalize()
+
+static func is_monster(key: String) -> bool:
+	return key != "" and key not in ["plain"] and (key in MONSTERS or key in BEASTS or not Monsters.stats(key).is_empty())
+
+static var _art_cache := {}
+
+static func monster_pic(key: String) -> Texture2D:
+	if not is_monster(key):
+		return null
+	if not _art_cache.has(key):
+		var mine := Monsters.my_pic(key)
+		_art_cache[key] = mine if mine != null else (load("res://art/monsters/%s.png" % key) if key in MONSTERS or key in BEASTS else null)
+	return _art_cache[key]
+
+# + Token: your own token first; after that, a monster from the pictures or a plain token.
+func _add_token() -> void:
+	# Your own token first, once; the DM's profile has none (the user, 2026-12-07: + Token made one).
+	if not TableNet.is_dm_profile(ch) and not _tokens().any(func(x): return x.get("me", false)):
+		_place_token("")
+		return
+	await _open_picker()
+
+# The + Token list. give_to: a plain token's id, to give it the stat block picked instead of
+# adding a token (the user, 2026-12-08: "the DM should try to use from established tokens with
+# stats preferred"); q: what the search starts with (its name).
+func _open_picker(give_to := "", q := "") -> void:
+	_give_to = give_to
+	# Built once and kept (the user, 2026-12-07: it lagged on the tablet, rebuilding ~340
+	# pictures every time). New monster files need an app restart, as the user expects.
+	if not is_instance_valid(_picker):
+		_picker = _build_picker()
+	_picker.get_meta("mode").call(give_to != "", q)
+	_pop(_picker, Vector2(12, 52))
+	# Apply the filters now: it makes the list measure itself at once (the tablet, 2026-12-07:
+	# 10 s before the list would scroll, until All was tapped).
+	# What a chip tap does, a frame later: rebuild the chips and re-filter, which makes the
+	# scroll area measure the list (applying alone changed nothing, so nothing was re-measured).
+	await get_tree().process_frame
+	if is_instance_valid(_picker) and _picker.is_inside_tree():
+		_picker.get_meta("redo").call()
+		_picker.get_meta("apply").call()
+		_picker.update_minimum_size()
+		var sc := _picker.get_parent()
+		if sc is Container:
+			sc.queue_sort()
+
+var _picker: Control
+var _give_to := ""  # the plain token the picker gives a stat block to ("": + Token adds one)
+
+# A plain token's name as a search: "Owl 2" → "owl".
+static func search_word(name: String) -> String:
+	return RegEx.create_from_string("\\s*\\d+$").sub(name.strip_edges(), "").to_lower()
+
+# The picker's choice for a plain token: its stat block (HP, AC, attacks, the DM's card) and its
+# picture; its name, place and colour stay. Damage it already took stays taken.
+func _give_stats(id: String, key: String) -> void:
+	_give_to = ""
+	for tk in _tokens():
+		if str(tk.get("id", "")) != id:
+			continue
+		var st := Monsters.stats(key)
+		tk["art"] = key
+		if st.has("hp"):
+			var lost := maxi(0, int(tk.hp_max) - int(tk.get("hp", tk.hp_max))) if int(tk.get("hp_max", 0)) > 1 else 0
+			tk["hp_max"] = int(st.hp)
+			tk["hp"] = maxi(0, int(st.hp) - lost)
+	_changed()
+	_show_token_bar()
+	_canvas.queue_redraw()
+
+# The kept picker isn't in the tree while closed: free it with the map view.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and is_instance_valid(_picker) and _picker.get_parent() == null:
+		_picker.free()
+
+func _build_picker() -> Control:
+	var title := K.L("Add a token", t.fh, 19, t.text)
+	var v := K.VB(8, [title])
+	var plain := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0},
+		K.L("A plain token (colour and initials)", t.fb, 14, t.text), [10, 8, 10, 8])
+	K.on_tap(plain, func():
+		_close_pop()
+		_place_token("plain"))
+	v.add_child(plain)
+	# Search: "gob" leaves the goblins (not focused at first, so a phone's keyboard stays down).
+	var find := K.field(LineEdit.new(), t, 14, 8)
+	find.placeholder_text = "Search"
+	find.clear_button_enabled = true
+	find.add_theme_font_override("font", t.fb)
+	find.add_theme_font_size_override("font_size", int(14 * K.S))
+	v.add_child(find)
+	# The user's pick A with D's headings (mockups/shots/app/picker-chips-options.png, 2026-12-07):
+	# one row of chips, All · Monsters · NPCs · Beasts · CR ▾; every stat block, easiest first,
+	# under CR headings while CR is Any.
+	var f := {"kind": "", "cr": 0, "q": "", "give": false}  # kind: "" all, monster, npc, creature; cr: a PICK_CR index
+	var chips := K.HB(6)
+	v.add_child(chips)
+	var cr_row := K.HB(6)
+	cr_row.visible = false
+	v.add_child(cr_row)
+	var sections := []  # [heading, grid, cr]
+	var by_cr := {}
+	for key in _picker_keys():
+		var cr := _cr_of(key)
+		if not by_cr.has(cr):
+			by_cr[cr] = []
+		by_cr[cr].append(key)
+	var crs := by_cr.keys()
+	crs.sort()
+	if crs.size() and crs[0] < 0:  # pictures with no stat block go last
+		crs.append(crs.pop_front())
+	for cr in crs:
+		var head := K.L("CR " + _cr_text(cr) if cr >= 0 else "No stat block", t.fh, 14, t.accent)
+		var gr := GridContainer.new()
+		gr.columns = 4
+		gr.add_theme_constant_override("h_separation", int(6 * K.S))
+		gr.add_theme_constant_override("v_separation", int(6 * K.S))
+		_fill_picker(gr, by_cr[cr])
+		v.add_child(head)
+		v.add_child(gr)
+		sections.append([head, gr, cr])
+	var apply := func():
+		var q := str(f.q)
+		var lo_hi: Array = PICK_CR[int(f.cr)][1]
+		for sec in sections:
+			var any := false
+			var cr_ok: bool = (int(f.cr) == 0 or (sec[2] >= lo_hi[0] and sec[2] <= lo_hi[1])) and (sec[2] >= 0 or not f.give)
+			for c in sec[1].get_children():
+				c.visible = cr_ok and (q == "" or str(c.get_meta("name")).contains(q)) and (f.kind == "" or c.get_meta("group") == f.kind)
+				any = any or c.visible
+			sec[0].visible = any and int(f.cr) == 0
+			sec[1].visible = any
+	var redo_chips := func(self_ref: Callable):
+		for c in chips.get_children():
+			c.queue_free()
+		for k in [["All", ""], ["Monsters", "monster"], ["NPCs", "npc"], ["Beasts", "creature"]]:
+			var on: bool = f.kind == k[1]
+			chips.add_child(_pick_chip(k[0], on, func():
+				f.kind = k[1]
+				self_ref.call(self_ref)
+				apply.call()))
+		# CR opens a row of ranges inside the picker (a PopupMenu couldn't be tapped on the
+		# tablet, 2026-12-07).
+		var flip := func(): cr_row.visible = not cr_row.visible
+		chips.add_child(_pick_chip("CR", int(f.cr) != 0, flip, true))
+		for c in cr_row.get_children():
+			c.queue_free()
+		for i in PICK_CR.size():
+			cr_row.add_child(_pick_chip(PICK_CR[i][0], i == int(f.cr), func():
+				f.cr = i
+				cr_row.visible = false
+				self_ref.call(self_ref)
+				apply.call()))
+	redo_chips.call(redo_chips)
+	find.text_changed.connect(func(q: String):
+		f.q = q.strip_edges().to_lower()
+		apply.call())
+	v.set_meta("apply", apply)
+	v.set_meta("redo", func(): redo_chips.call(redo_chips))
+	# Adding a token, or a stat block for a plain one (only those with stats, its name searched).
+	v.set_meta("mode", func(give: bool, q: String):
+		title.text = "Its stat block" if give else "Add a token"
+		plain.visible = not give
+		f.give = give
+		if give or find.text != "":
+			find.text = q
+			f.q = q
+		apply.call())
+	return v
+
+# CR ranges for the picker's CR chip: [label, [low, high]].
+const PICK_CR := [["Any", [-1.0, 99.0]], ["0 – ½", [0.0, 0.5]], ["1 – 4", [1.0, 4.0]], ["5 – 10", [5.0, 10.0]], ["11 +", [11.0, 99.0]]]
+
+func _pick_chip(text: String, on: bool, fn: Callable, arrow := false) -> Control:
+	var kids: Array = [K.L(text, t.fb, 13, t.bg.fill2 if on else t.text)]
+	if arrow:
+		kids.append(K.center_v(K.icon("chevron_down", t.bg.fill2 if on else t.accent, 10)))
+	var p := K.P({"fill": t.accent if on else Color(t.accent, 0.06), "radius": 14, "border": t.accent, "bw": 1.5}, K.HB(4, kids), [10, 5, 10, 5])
+	K.on_tap(p, fn)
+	return p
+
+# Every creature the picker offers: the pictures first (the classic monsters, beasts), then every
+# SRD stat block and the player's own; each once.
+func _picker_keys() -> Array:
+	var out := []
+	for k in Monsters.keys(MONSTERS) + BEASTS + Monsters.all().keys():
+		if not (k in out):
+			out.append(k)
+	return out
+
+# A creature's CR (-1: no stat block, e.g. a picture with no SRD numbers).
+static func _cr_of(key: String) -> float:
+	var st := Monsters.stats(key)
+	return float(st.cr) if st.has("cr") and st.cr != null else -1.0
+
+static func _cr_text(cr: float) -> String:
+	if cr < 0:
+		return "?"
+	for x in [[0.125, "1/8"], [0.25, "1/4"], [0.5, "1/2"]]:
+		if is_equal_approx(cr, x[0]):
+			return x[1]
+	return str(int(cr))
+
+# The picker's kind for a creature: its stat block's group, a beast picture's "creature".
+static func _group_of(key: String) -> String:
+	var g := str(Monsters.stats(key).get("group", ""))
+	if g != "":
+		return g
+	return "creature" if key in BEASTS else "monster"
+
+func _fill_picker(gr: GridContainer, keys: Array) -> void:
+	for key in keys:
+		var pic := Control.new()
+		pic.custom_minimum_size = Vector2(52, 52) * K.S
+		pic.add_child(K.framed(monster_pic(key), 52, "circle", t) if monster_pic(key) != null else K.portrait(monster_name(key), 52, t, null, ""))
+		var cr := _cr_of(key)
+		if cr >= 0:
+			var badge := K.P({"fill": Color(t.chip.fill, 0.95), "radius": 8, "border": Color(t.accent, 0.5), "bw": 1.0}, K.L(_cr_text(cr), t.fb, 10, t.accent), [4, 0, 4, 0])
+			badge.position = Vector2(34, -4) * K.S
+			badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			pic.add_child(badge)
+		var cell := K.VB(2, [K.center(pic), K.L(monster_name(key), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})])
+		cell.custom_minimum_size.x = 64 * K.S
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		K.on_tap(cell, func():
+			_close_pop()
+			if _give_to != "":
+				_give_stats(_give_to, key)
+			else:
+				_place_token(key))
+		cell.set_meta("name", monster_name(key).to_lower())
+		cell.set_meta("group", _group_of(key))
+		gr.add_child(cell)
+
+# kind: "" your own token, "plain" a coloured one, else a monster's key.
+func _place_token(kind: String) -> void:
+	var toks := _tokens()
+	var mine := kind != ""
+	var name := str(U.dg(ch, "identity").get("name", "Me")) if not mine else "Token %d" % (toks.size() + (0 if mine else 1))
+	var sq := _square_at(size / 2)
+	# The next free square from the middle of the view.
+	var taken := {}
+	for x in toks:
+		taken[Vector2i(int(x.c), int(x.r))] = true
+	while taken.has(sq):
+		sq.x += 1
+	if is_monster(kind):
+		# Goblin, Goblin 2, Goblin 3: the DM can tell them apart.
+		var base := monster_name(kind)
+		name = base
+		var n := 1
+		while toks.any(func(x): return str(x.get("name", "")) == name):
+			n += 1
+			name = "%s %d" % [base, n]
+	var tk := {"name": name, "color": COLORS[toks.size() % COLORS.size()], "c": sq.x, "r": sq.y, "id": TableNet.new_id()}
+	if is_monster(kind):
+		tk["art"] = kind
+	if not mine:
+		tk["me"] = true
+	toks.append(tk)
+	_sel = toks.size() - 1
+	_changed()
+	_show_token_bar()
+	_canvas.queue_redraw()
+
+func _swatches(tk: Dictionary) -> Control:
+	var swatches := K.HB(4)
+	if not tk.get("me", false):
+		for col in COLORS:
+			var on: bool = col == str(tk.get("color", ""))
+			var sw := K.drawn(Vector2(22, 22), func(c: Control):
+				c.draw_circle(c.size / 2, c.size.x * 0.4, Color(col))
+				if on:
+					c.draw_arc(c.size / 2, c.size.x * 0.48, 0, TAU, 24, t.accent, 2 * K.S, true))
+			K.on_tap(sw, func():
+				tk.color = col
+				_changed()
+				_show_token_bar()
+				_canvas.queue_redraw())
+			swatches.add_child(sw)
+	return swatches
+
+func _frames(tk: Dictionary) -> Control:
+	var frames := K.HB(6, [K.center_v(K.L("Frame", t.fn, 12, t.text2))])
+	for fr in K.FRAMES:
+		var on: bool = fr == _token_frame(tk)
+		var b := K.drawn(Vector2(30, 30), func(c: Control):
+			var pts := K.frame_points(fr, c.size / 2, c.size.x * 0.36)
+			c.draw_colored_polygon(pts, Color(str(tk.get("color", COLORS[0]))))
+			if on:
+				var ring := pts.duplicate()
+				ring.append(pts[0])
+				c.draw_polyline(ring, t.accent, 2.5 * K.S, true))
+		b.tooltip_text = K.FRAME_NAMES[fr]
+		K.on_tap(b, func():
+			tk["frame"] = fr
+			_changed()
+			_show_token_bar()
+			_canvas.queue_redraw())
+		frames.add_child(b)
+	return frames
+
+func _show_token_bar() -> void:
+	_sync_turn()
+	if is_instance_valid(_token_bar):
+		_token_bar.queue_free()
+	_token_bar = Control.new()
+	add_child(_token_bar)
+	if _sel < 0 or _sel >= _tokens().size():
+		return
+	var tk: Dictionary = _tokens()[_sel]
+	if not _runs_tokens(current()):
+		# The DM names and colours the table's tokens; a player taps someone else's to attack it.
+		var chip := _attack_chip(tk)
+		if chip != null:
+			_place_card(K.HB(10, [K.center_v(K.L(str(tk.get("name", "")), t.fb, 15, t.text)), chip]))
+		return
+	var field := K.field(LineEdit.new(), t, 14, 8)
+	field.text = str(tk.get("name", ""))
+	field.custom_minimum_size.x = 180 * K.S
+	field.add_theme_font_override("font", t.fb)
+	field.add_theme_font_size_override("font_size", int(15 * K.S))
+	field.text_submitted.connect(func(x: String):
+		tk.name = x.strip_edges() if x.strip_edges() != "" else tk.name
+		_changed()
+		field.release_focus()
+		_canvas.queue_redraw())
+	field.focus_exited.connect(func():
+		if is_instance_valid(field) and field.text.strip_edges() != "" and field.text.strip_edges() != str(tk.name):
+			tk.name = field.text.strip_edges()
+			_changed()
+			_canvas.queue_redraw())
+	var swatches := _swatches(tk)
+	var raise_b := K.on_hold(_chip(K.L("Raise", t.fb, 13, t.text), _layer.bind(1)), _layer.bind(1, true))
+	var lower_b := K.on_hold(_chip(K.L("Lower", t.fb, 13, t.text), _layer.bind(-1)), _layer.bind(-1, true))
+	# Dimmed when it's already on top (or under) everything it touches (the user, 2026-12-07).
+	_layer_chips = [raise_b, lower_b]
+	_dim_layer_chips()
+	var attack := _attack_chip(tk)
+	var remove := K.HB(6, ([attack] if attack != null else []) + [raise_b, lower_b,
+		_chip(K.L("Remove", t.fb, 13, t.danger), func():
+			var gone_id := str(_tokens()[_sel].get("id", ""))
+			_tokens().remove_at(_sel)
+			untarget(gone_id)  # nobody attacks a token that's gone
+			_sel = -1
+			_changed()
+			_show_token_bar()
+			_canvas.queue_redraw())])
+	raise_b.tooltip_text = "Over the next token it overlaps (a hound at a giant's feet). Hold: to the very top"
+	lower_b.tooltip_text = "Under the next token it overlaps. Hold: to the very bottom"
+	var frames: Control = null
+	# A token of no player (a monster): the DM picks its frame. A player's is their own choice.
+	if not tk.get("me", false) and str(tk.get("owner", "")) == "":
+		frames = _frames(tk)
+	var rows: Control
+	if not Monsters.stats(str(tk.get("art", ""))).is_empty():
+		# A monster with a stat block: the DM's card (the user's layout, 2026-12-06: option A of
+		# mockups/shots/app/dm-token-card-options.png).
+		rows = DmCard.build(self, tk, field, swatches, frames, remove, phone)
+		if phone:
+			# A phone: a panel down the right, the map and the monster still in view on the left
+			# (the user's pick, 2026-12-06: option 1 of mockups/shots/app/dm-card-phone-options.png).
+			var side := K.P(t.sheet, rows, [12, 8, 8, 8])
+			var w := clampf(size.x * 0.5, minf(420 * K.S, size.x - 80 * K.S), size.x - 80 * K.S)
+			side.position = Vector2(size.x - w, 0)
+			side.size = Vector2(w, size.y)
+			rows.custom_minimum_size = Vector2(w - 20 * K.S, size.y - 16 * K.S)
+			_token_bar.add_child(side)
+			K.full(_token_bar)
+			_token_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			return
+	else:
+		rows = K.VB(8, [K.HB(10, [field, K.center_v(swatches), K.center_v(remove)])])
+		if not tk.get("me", false) and str(tk.get("owner", "")) == "":
+			rows.add_child(_plain_hp_row(tk))
+		if frames != null:
+			rows.add_child(frames)
+	_place_card(rows)
+
+# A token with no stat block (a plain one, a picture with no SRD numbers): the app can't know its
+# hit points, so a heal or a hit had nothing to count from (the review, 2026-12-08). A stat block
+# first (the user: "the DM should try to use from established tokens with stats preferred"), else
+# its HP typed; once it has HP, − and + as on the DM's card.
+func _plain_hp_row(tk: Dictionary) -> Control:
+	var amt := K.field(LineEdit.new(), t, 14, 8)
+	amt.custom_minimum_size.x = 56 * K.S
+	amt.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	amt.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	amt.add_theme_font_override("font", t.fb)
+	amt.add_theme_font_size_override("font_size", int(15 * K.S))
+	var redo := func():
+		_changed()
+		_show_token_bar()
+		_canvas.queue_redraw()
+	var pick := _chip(K.L("Pick a stat block ›", t.fb, 13, t.accent), func(): _open_picker(str(tk.get("id", "")), search_word(str(tk.get("name", "")))))
+	if int(tk.get("hp_max", 0)) <= 1 and not tk.has("hp_set"):
+		amt.placeholder_text = "HP"
+		var set_it := func(_x = null):
+			var n := amt.text.to_int()
+			if n > 0:
+				tk["hp_max"] = n
+				tk["hp"] = n
+				tk["hp_set"] = true
+				redo.call()
+		amt.text_submitted.connect(set_it)
+		return K.VB(6, [K.L("No stat block: the app doesn't know its hit points.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+			K.HB(8, [K.center_v(pick), K.center_v(K.L("or its HP", t.fb, 13, t.text2)), K.center_v(amt), K.center_v(_chip(K.L("Set", t.fb, 13, t.text), set_it))])])
+	var hp := int(tk.get("hp", tk.hp_max))
+	amt.placeholder_text = "0"
+	var change := func(sign_: int):
+		var n := maxi(1, amt.text.to_int()) if amt.text.strip_edges() != "" else 1
+		DmCard.set_hp(self, tk, hp + sign_ * n)
+		redo.call()
+	return K.HB(8, [K.VB(0, [K.L("HIT POINTS", t.fb, 10, t.text2), K.HB(4, [K.L(str(hp), t.fh, 20, t.danger if hp == 0 else t.text),
+		K.center_v(K.L("/ %d" % int(tk.hp_max), t.fb, 13, t.text2))])]), K.center_v(amt),
+		K.center_v(DmCard._round(self, "−", t.danger, func(): change.call(-1))), K.center_v(DmCard._round(self, "+", t.success, func(): change.call(1))),
+		K.center_v(pick)])
+
+# "Attack Goblin 2" on someone else's token when you have a token of your own here; "Stop
+# attacking" when it's already your target.
+func _attack_chip(tk: Dictionary) -> Control:
+	var mine := _my_token()
+	if mine < 0 or tk.get("me", false):
+		return null
+	var toks := _tokens()
+	var already := str(tk.get("id", "")) != "" and str(toks[mine].get("target", "")) == str(tk.id)
+	var j := _sel
+	var c := _chip(K.L("Stop attacking" if already else "Attack it", t.fb, 13, t.text if already else t.danger), func():
+		aim(_my_token(), -1 if already else j)
+		_show_token_bar())
+	c.tooltip_text = "Your token aims at this one: a dot in your colour on it, for everyone"
+	return c
+
+# The card at the bottom, in the middle of the map that shows: beside a floating sheet, not under it.
+var _card_node: Control
+
+func _place_card(rows: Control) -> void:
+	var card := K.P(t.sheet, rows, [12, 8, 12, 8])
+	_card_node = card
+	card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var span := Vector2(0, size.x)
+	if avoid.size.x > 0:
+		span = Vector2(0, avoid.position.x) if avoid.position.x > size.x - avoid.end.x else Vector2(avoid.end.x, size.x)
+	var holder := MarginContainer.new()
+	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	holder.add_theme_constant_override("margin_bottom", int(16 * K.S))
+	holder.add_theme_constant_override("margin_left", int(span.x + 8 * K.S))
+	holder.add_theme_constant_override("margin_right", int(size.x - span.y + 8 * K.S))
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var col := VBoxContainer.new()
+	col.alignment = BoxContainer.ALIGNMENT_END
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(card)
+	holder.add_child(col)
+	_token_bar.add_child(holder)
+	K.full(_token_bar)
+	_token_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+# ---------- play together (core/table_net.gd) ----------
+# The user's pick, 2026-12-06 (option C of mockups/shots/app/host-join-options.png): host this
+# table, or pick one on the Wi-Fi and wait for the host's "Let in". The host's map is the table's.
+
+# The map shared at a table this device is at (hosting or joined).
+func _table_map(rec: Dictionary) -> bool:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or net.role == "" or rec.is_empty() or MP.map_file(rec) != net.shared_file:
+		return false
+	return net.role == "host" or rec.has("table")
+
+# Whether this device adds, names and removes the tokens of this map: its own maps always, the
+# table's only on the DM's device (the user, 2026-12-06: only the DM gets + Token).
+func _runs_tokens(rec: Dictionary) -> bool:
+	if not _table_map(rec):
+		return true
+	return TableNet.running(get_tree()).is_dm()
+
+func _guest_map(rec: Dictionary) -> bool:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	return net != null and net.role == "guest" and rec.has("table") and MP.map_file(rec) == net.shared_file
+
+func _table_chip_text() -> String:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or net.role == "":
+		return "Play together"
+	if net.role == "host":
+		var w: int = net.waiting().size()
+		return "Hosting · %d%s" % [net.players().size(), (" · %d waiting" % w) if w else ""]
+	return net.status if net.status != "" else "At the table"
+
+var _table_open := false
+
+# What the table calls to save the character it changes. A method, not a lambda: once this map is
+# gone (the sheet built again when the tablet turns), it reads as not valid, and the table saves
+# the character itself (core/table_net.gd _saved). A lambda here still looked valid and crashed a
+# death save (the tablet's log, 2026-12-07 23:21).
+func _save_for_net() -> void:
+	if on_save.is_valid():
+		on_save.call()
+
+func _net_hook(net) -> void:
+	# The newest map of the table's character saves what the table changes (the one that joined
+	# may have gone: the sheet is built again when the tablet turns).
+	if net.role != "" and is_same(net.ch, ch):
+		net.save_cb = _save_for_net
+	if not net.changed.is_connected(_net_changed):
+		net.changed.connect(_net_changed)
+		net.map_changed.connect(_net_map_changed)
+		net.sheets_changed.connect(_net_sheets_changed)
+		net.aims_shown.connect(_net_aims_shown)
+		net.fight_changed.connect(_net_fight_changed)
+		net.turn_changed.connect(_net_fight_changed)
+		net.combat_changed.connect(_area_landed)
+
+# The fight changed (whose turn, the order) or this player's turn did (moved, Dash): the glow and
+# the order numbers; the top bar's Fight chip.
+func _net_fight_changed() -> void:
+	if not is_inside_tree():
+		return
+	_canvas.queue_redraw()
+	var net = TableNet.running(get_tree())
+	var on: bool = net != null and net.in_fight()
+	if on != _fight_chip_on:
+		_rebuild_bar()
+	_monster_turn(net)
+
+# A monster's turn on the DM's map: it's picked, its card opens, and "Who is it attacking?" asks
+# straight away (the user, 2026-12-07: the same quick chooser as the card's Target). Once a turn.
+var _turn_seen := ""
+static func ask_monster_target() -> bool:
+	var cf := ConfigFile.new()
+	cf.load("user://app.cfg")
+	return str(cf.get_value("app", "ask_monster_target", "on")) == "on"
+
+var monster_turn := {}  # the monster whose turn it is: {key, id, moved (squares)}
+
+# Whether it's this token's turn in the fight (a monster's, on the DM's map).
+func is_turn_of(tk: Dictionary) -> bool:
+	_sync_turn()
+	return str(tk.get("id", "")) != "" and str(monster_turn.get("id", "")) == str(tk.id)
+
+# The monster whose turn it is, from the fight itself (not from having seen the turn change: a
+# map that was hidden then, or opened later, knows it too). A new turn starts its movement at 0
+# and clears its card (last turn's roll, "out of reach", Move / End turn).
+func _sync_turn() -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or not net.in_fight() or int(net.fight.get("round", 0)) <= 0:
+		monster_turn = {}
+		return
+	var f: Dictionary = net.fight
+	var key := "%s:%d:%s" % [str(f.get("id", "")), int(f.round), str(f.get("cur", ""))]
+	if str(monster_turn.get("key", "")) == key:
+		return
+	var e := Fight.entry(f, str(f.cur))
+	if e.is_empty() or str(e.get("dev", "")) != "":
+		monster_turn = {"key": key, "id": "", "moved": 0}
+		return
+	monster_turn = {"key": key, "id": str(e.id), "moved": 0}
+	# Cleared in place, not dropped: a Roll under way holds this very state and fills it next.
+	var st = card_state.get(str(e.id))
+	if st is Dictionary:
+		st.lines = []
+		st.typing = -1
+		for k in ["send", "sent", "blocked", "pre"]:
+			st.erase(k)
+
+# A monster's speed in squares (its stat block's walking speed, 30 ft. by default), and what's left this turn.
+func speed_squares(tk: Dictionary) -> int:
+	var m := RegEx.create_from_string("(\\d+)").search(str(Monsters.stats(str(tk.get("art", ""))).get("speed", "30")))
+	return maxi(1, (int(m.get_string(1)) if m != null else 30) / maxi(1, MP.feet(current())))
+
+func squares_left(tk: Dictionary) -> int:
+	return maxi(0, speed_squares(tk) - (int(monster_turn.get("moved", 0)) if is_turn_of(tk) else 0))
+
+# The monster at index i walks into reach of token j (core/fight.gd approach), a square at a
+# time so everyone can follow it. {moved (squares), reached, far (squares left between them)}.
+func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
+	var toks := _tokens()
+	var bench := _bench()
+	if i < 0 or j < 0 or i >= toks.size() or j >= toks.size() or bench.has(i) or bench.has(j):
+		return {"moved": 0, "reached": false, "far": -1}
+	var tk: Dictionary = toks[i]
+	var rect := func(x: Dictionary) -> Rect2i: return Rect2i(int(x.get("c", 0)), int(x.get("r", 0)), _span(x), _span(x))
+	var foes := []
+	var others := []
+	for k in toks.size():
+		if k == i or bench.has(k):
+			continue
+		others.append(rect.call(toks[k]))
+		if not _is_monster(toks[k]):
+			foes.append(rect.call(toks[k]))
+	var g: Dictionary = current().get("grid", {})
+	var res := Fight.approach(Vector2i(int(tk.c), int(tk.r)), _span(tk), rect.call(toks[j]), reach, foes, others,
+		int(g.get("across", 0)), int(g.get("down", 0)), squares_left(tk))
+	var path: Array = res.path
+	for sq in path:
+		tk.c = sq.x
+		tk.r = sq.y
+		_canvas.queue_redraw()
+		await get_tree().create_timer(0.14).timeout
+		if not is_inside_tree():
+			break
+	if path.size():
+		if is_turn_of(tk):
+			monster_turn.moved = int(monster_turn.moved) + path.size()
+		_changed()
+	return {"moved": path.size(), "reached": res.reached, "far": DmCard.gap(tk, toks[j], self)}
+
+func _monster_turn(net) -> void:
+	if net == null or not net.in_fight() or not net.is_dm() or not is_visible_in_tree() or not _table_map(current()):
+		return
+	var f: Dictionary = net.fight
+	if int(f.get("round", 0)) <= 0:
+		return
+	var key := "%s:%d:%s" % [str(f.get("id", "")), int(f.round), str(f.get("cur", ""))]
+	if key == _turn_seen:
+		return
+	_turn_seen = key
+	_sync_turn()
+	var e := Fight.entry(f, str(f.cur))
+	if e.is_empty() or str(e.get("dev", "")) != "":
+		return
+	var toks := _tokens()
+	for i in toks.size():
+		if str(toks[i].get("id", "")) == str(e.id):
+			_sel = i
+			_show_token_bar()
+			_canvas.queue_redraw()
+			# Asked only when it has nobody to attack (its target still there: the same one), and
+			# when the DM hasn't switched it off (Settings → "Ask who a monster attacks").
+			var st := DmCard._state(self, toks[i])
+			# Nobody to ask about with no players on the map (the DM alone, setting up).
+			var players := toks.any(func(x): return x.get("me", false) or str(x.get("owner", "")) != "")
+			if str(st.target) == "" and ask_monster_target() and players:
+				# In the turn order itself (the user's pick, 2026-12-07); the card's pop-up without one.
+				if get_tree().get_nodes_in_group("cc_turn_ui").any(func(tu): return tu.is_visible_in_tree() and tu.active):
+					get_tree().call_group("cc_turn_ui", "open_attack", str(e.id))
+				else:
+					DmCard._pick_target(self, st)
+			return
+
+func _net_changed() -> void:
+	if not is_inside_tree():
+		return
+	var net = TableNet.running(get_tree())
+	# Someone asks to join: the host sees it at once.
+	if net != null and net.role == "host" and net.waiting().size() and not _table_open:
+		_table_menu()
+	elif _table_open:
+		_table_menu()
+	if is_instance_valid(_bar):
+		_bar.queue_free()
+	_bar = _top_bar(current())
+	add_child(_bar)
+
+# A player's sheet changed (their hit points): the DM's open card shows it, unless a roll is being typed.
+# Someone showed or hid arrows: redraw now, the button lit or not, and again when a player's
+# 5 seconds are up.
+func _net_aims_shown() -> void:
+	if not is_inside_tree():
+		return
+	_rebuild_bar()
+	_canvas.queue_redraw()
+	var net = TableNet.running(get_tree())
+	if net != null and net.aim_show_until > 0:
+		get_tree().create_timer(maxf(0.1, (net.aim_show_until - Time.get_ticks_msec()) / 1000.0 + 0.1)).timeout.connect(func():
+			if is_inside_tree():
+				_rebuild_bar()
+				_canvas.queue_redraw())
+
+func _net_sheets_changed() -> void:
+	if is_instance_valid(_canvas):
+		_canvas.queue_redraw()  # a player down at 0 HP, or up again (_player_down)
+	if not is_inside_tree() or _sel < 0 or _sel >= _tokens().size():
+		return
+	var st: Dictionary = card_state.get(str(_tokens()[_sel].get("id", "")), {})
+	if str(st.get("target_dev", "")) == "":
+		return
+	# Only the Target chip's text changes (HP after a hit): the card stays as it is, a roll
+	# being typed included.
+	var tl = get_meta("target_label", null)
+	if tl is Label and is_instance_valid(tl):
+		tl.text = DmCard.target_text(self, st)
+	elif int(st.get("typing", -1)) < 0:
+		_show_token_bar()
+
+func _net_map_changed() -> void:
+	if not is_inside_tree():
+		return
+	var net = TableNet.running(get_tree())
+	if net != null and net.role != "" and net.shared_file != "" and not (_peek and (net.role == "host" or net.is_dm())):
+		_which = net.shared_file  # a guest sees the table's map; a host the one the DM put up
+	refresh()
+	if _table_open:
+		_table_menu()
+
+func _close_table() -> void:
+	_table_open = false
+	_close_pop()
+
+# The DM ends a fight: nobody attacks anybody, and the arrows shown go too.
+func _clear_targets() -> void:
+	for x in _tokens():
+		if str(x.get("target", "")) != "":
+			x["target"] = ""
+		x.erase("aims_was")  # a downed monster healed later doesn't take up this fight's aim
+	_changed()
+	var net = TableNet.running(get_tree())
+	if net != null and net.aims_now() != "":
+		net.show_aims("")
+	_close_pop()
+	_canvas.queue_redraw()
+
+# The DM's switches for the table's own rules (core/table_net.gd set_house). The user, 2026-12-08:
+# "we treat a potion as a bonus action, but only 1 bonus action potion per turn, another potion
+# is your action, although the dm could have a switch for that".
+func _house_rules(net, _row: Callable, small: Callable) -> Control:
+	var pot: String = net.house_rule("potion")
+	var pick := func(v: String):
+		net.set_house("potion", v)
+		_table_menu()
+	var sub := "The first potion a turn is the bonus action; another takes the Action" if pot == "bonus" else "Drinking a potion takes the Action (the 2014 rules)"
+	var words := K.VB(0, [K.L("Potions", t.fb, 15, t.text), K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	var chips := K.HB(6, [small.call("Bonus action", pick.bind("bonus"), pot == "bonus"), small.call("Action", pick.bind("action"), pot == "action"), K.expand(K.gap(0))])
+	return K.VB(4, [K.L("THE TABLE'S RULES", t.fb, 11, t.accent),
+		K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, K.VB(6, [words, chips]), [10, 6, 8, 6])])
+
+func _table_menu() -> void:
+	var net = TableNet.get_net(get_tree())
+	_net_hook(net)
+	var v := K.VB(8)
+	var row := func(name: String, sub: String, btns: Array) -> Control:
+		var r := K.HB(8, [K.expand(K.VB(0, [K.L(name, t.fb, 15, t.text), K.L(sub, t.fb, 12, t.text2)]))])
+		for b in btns:
+			r.add_child(K.center_v(b))
+		return K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, r, [10, 6, 8, 6])
+	var small := func(text: String, fn: Callable, gold := true) -> Control:
+		return _chip(K.L(text, t.fb, 13, t.bg.fill2 if gold else t.text), fn, gold)
+	match str(net.role):
+		"host":
+			v.add_child(K.L("Hosting: " + str(net.table_name), t.fh, 19, t.text))
+			for w in TablePanel.waiting(net, t):
+				v.add_child(w)
+			v.add_child(K.L("AT THE TABLE", t.fb, 11, t.accent))
+			for pl in net.players():
+				var who := K.L("● %s · %s%s%s" % [pl.name, pl.device, " · host" if pl.get("host", false) else "", " · away" if pl.get("away", false) else ""], t.fb, 14, t.text)
+				who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				var pid := str(pl.get("id", ""))
+				var tag: Control
+				if pl.get("dm", false):
+					tag = K.P({"fill": Color(t.accent, 0.9), "radius": 12}, K.L("DM", t.fb, 12, t.bg.fill2), [10, 3, 10, 3])
+				else:
+					tag = small.call("Make DM", func(): net.make_dm(pid), false)
+					if pid == TableNet.last_dm():
+						# DM last time: underlined, for the host to tap again (not made DM by itself).
+						var line := K.drawn(Vector2(10, 2), func(c: Control):
+							c.draw_line(Vector2(0, 1), Vector2(c.size.x, 1), t.accent, 1.5 * K.S))
+						tag = _chip(K.VB(1, [K.L("Make DM", t.fb, 13, t.accent), line]), func(): net.make_dm(pid))
+						tag.tooltip_text = "DM last time"
+				v.add_child(K.HB(8, [who, K.center_v(tag)]))
+			v.add_child(K.L("The DM adds monsters and moves any token; the others move their own. Not on the list? This device is %s." % (TableNet.my_address() if TableNet.my_address() != "" else "not on a Wi-Fi"), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			if net.is_dm():
+				v.add_child(small.call("Clear all targets (the fight is over)", _clear_targets, false))
+				v.add_child(_house_rules(net, row, small))
+			v.add_child(K.HB(8, [small.call("Stop hosting", func():
+				net.stop()
+				_close_table()
+				refresh(), false),
+				small.call("Forget players", func():
+					TableNet.forget_known()
+					net.say("left", "Forgotten: everyone asks to join again next time.", 4), false)]))
+		"guest":
+			v.add_child(K.L(str(net.status), t.fh, 18, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			if net.players().size():
+				v.add_child(K.L("AT THE TABLE", t.fb, 11, t.accent))
+				for pl in net.players():
+					v.add_child(K.L("● %s · %s%s%s%s" % [pl.name, pl.device, " · DM" if pl.get("dm", false) else "", " · host" if pl.get("host", false) else "", " · away" if pl.get("away", false) else ""], t.fb, 14, t.text))
+			if net.is_dm():
+				v.add_child(small.call("Clear all targets (the fight is over)", _clear_targets, false))
+				v.add_child(_house_rules(net, row, small))
+			v.add_child(small.call("Leave the table", func():
+				net.stop()
+				_close_table()
+				refresh(), false))
+		_:
+			v = TablePanel.join_list(net, ch, t, _save_for_net, func():
+				refresh()
+				_table_menu())
+	_pop(v, Vector2(12, 52))
+	_table_open = true
+	var node := _pop_node
+	node.tree_exiting.connect(func():
+		if _pop_node == node:  # closed, not redrawn
+			_table_open = false
+			net.stop_looking())

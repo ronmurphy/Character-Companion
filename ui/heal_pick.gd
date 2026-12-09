@@ -1,0 +1,197 @@
+# "Who is it for?" for a healing spell cast from the sheet (the user, 2026-12-08: "healing spells
+# needs a player or npc selector (or a famaliar, etc)"): you, the other players, and the creatures
+# on the table's map within reach (core/heal_to.gd targets), as a card like the attack's "Who are
+# you attacking?" (ui/target_pick.gd): nearest first, those in reach outlined, a still picture of
+# the map above the list on a phone held upright. "Someone else" heals someone the app doesn't
+# know (only the roll). A spell for several ("up to six creatures": Mass Healing Word) ticks rows,
+# then heals them all with one roll.
+#   var r: Dictionary = await HealPick.ask(get_tree(), t, ch, "Cure Wounds", 5, 1)
+#   r = {to: [targets]} | {cancel: true}
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const Themes := preload("res://ui/themes.gd")
+const HealTo := preload("res://core/heal_to.gd")
+const TargetPick := preload("res://ui/target_pick.gd")
+
+signal done(r: Dictionary)
+
+var t: Dictionary
+var _sent := false
+var _most := 1
+var _reach := 5
+var _picked := []  # the rows ticked (several at once)
+var _targets := []
+var _list: VBoxContainer = null
+var _btn: Control = null
+var _btn_label: Label = null
+var _mine := ""  # your initials, as on your token
+
+# The spell's reach in feet: Touch 5, Self 0 (you only), else its range (60 when it says none).
+static func reach_of(sp: Dictionary) -> int:
+	var c: Dictionary = sp.get("computed", {}) if sp.get("computed") is Dictionary else {}
+	var r = c.get("range")
+	var origin := str(r.get("origin", "")) if r is Dictionary else ""
+	if origin == "Self":
+		return 0
+	if origin == "Touch":
+		return 5
+	return int(float(r.get("feet", 0))) if r is Dictionary and r.get("feet") != null else 60
+
+# How many it heals at once: "up to six creatures" (Mass Cure Wounds, Mass Healing Word, Prayer of
+# Healing), else one.
+static func most_of(sp: Dictionary) -> int:
+	var m := RegEx.create_from_string("(?i)up to (two|three|four|five|six|\\d+) (?:creatures|willing creatures)").search(str(sp.get("description", "")))
+	if m == null:
+		return 1
+	var w := m.get_string(1).to_lower()
+	return {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}.get(w, maxi(1, int(w)))
+
+static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, reach_ft: int, most := 1) -> Dictionary:
+	var p = load("res://ui/heal_pick.gd").new()
+	p.setup(tree, theme, ch, what, reach_ft, most)
+	tree.root.add_child(p)
+	var r: Dictionary = await p.done
+	return r
+
+func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, reach_ft: int, most := 1) -> void:
+	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
+	_most = maxi(1, most)
+	var words := str(ch.get("identity", {}).get("name", "")).split(" ", false) if ch.get("identity") is Dictionary else PackedStringArray()
+	_mine = "".join(Array(words).slice(0, 2).map(func(w): return str(w).left(1).to_upper())) if words.size() else "Y"
+	_reach = reach_ft
+	var net = tree.root.get_node_or_null("TableNet")
+	var list_t: Array = HealTo.targets(net, ch, reach_ft) if reach_ft > 0 else HealTo.targets(null, ch)
+	list_t.append({"kind": "other", "id": "", "name": "Someone else", "ft": -1, "away": false, "tk": {}})
+	K.full(self)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.05, 0.45)
+	K.full(dim)
+	add_child(dim)
+	K.on_tap(dim, _finish.bind({"cancel": true}))
+	var v := K.VB(6, [K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+		K.L("Who is it for?" if _most == 1 else "Who is it for? (up to %d)" % _most, t.fh, 18, t.text)])
+	# No map on this screen (a phone held upright): the still picture of the table's map, as the attack's.
+	var map_on := false
+	for m in tree.get_nodes_in_group("cc_maps"):
+		if m.is_inside_tree() and m.has_method("_table_map") and m._table_map(m.current()):
+			map_on = true
+	if not map_on and net != null and str(net.role) != "":
+		var pic: Control = load("res://ui/map_still.gd").make(net, net.ch, t, {})
+		if pic != null:
+			pic.custom_minimum_size = Vector2(0, clampf(tree.root.get_visible_rect().size.y * 0.28, 140 * K.S, 340 * K.S))
+			v.add_child(pic)
+	var list := K.VB(6)
+	_list = list
+	_targets = list_t
+	_fill()
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(sc, t)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(list)
+	v.add_child(sc)
+	var foot := "Greyed: farther than %d ft on the map. Creatures farther away aren't listed." % reach_ft if reach_ft > 0 else "A Self spell: you only."
+	v.add_child(K.L(foot, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if _most > 1:
+		_btn_label = K.L("", t.fb, 15, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER)
+		_btn = K.P({"fill": t.accent, "radius": 10}, _btn_label, [12, 8, 12, 8])
+		_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(_btn, func():
+			if _picked.size():
+				_finish({"to": _picked.duplicate()}))
+		v.add_child(_btn)
+		_update_btn()
+	var card := K.P(t.sheet, v, [16, 12, 16, 10])
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	var vs := tree.root.get_visible_rect().size
+	var w := minf(380 * K.S, vs.x - 24 * K.S)
+	card.custom_minimum_size.x = w
+	add_child(card)
+	var place := func():
+		if is_instance_valid(card):
+			var s := get_viewport_rect().size
+			w = minf(380 * K.S, s.x - 24 * K.S)  # the screen it's on
+			card.custom_minimum_size.x = w
+			var top := maxf(12 * K.S, load("res://ui/turn_ui.gd").top_clear(get_tree(), Rect2(Vector2((s.x - w) / 2.0, 0), Vector2(w, s.y))) + 10 * K.S)
+			sc.custom_minimum_size.y = 0
+			var rest := card.get_combined_minimum_size().y
+			sc.custom_minimum_size.y = clampf(list.get_combined_minimum_size().y + 4 * K.S, 60 * K.S, maxf(60 * K.S, minf(s.y * 0.6, s.y - top - 12 * K.S - rest)))
+			card.size = Vector2(w, 0)
+			card.position = Vector2((s.x - w) / 2.0, maxf(top, (s.y - card.get_combined_minimum_size().y) / 2.0))
+	place.call_deferred()
+	tree.process_frame.connect(place, CONNECT_ONE_SHOT)
+
+# One row: the face (the token's, as on the map), the name, what's known (your HP, away), how far.
+func _fill() -> void:
+	for c in _list.get_children():
+		_list.remove_child(c)
+		c.queue_free()
+	for tg in _targets:
+		_list.add_child(_row(tg, _picked.has(tg)))
+
+func _row(tg: Dictionary, on := false) -> Control:
+	var kind := str(tg.kind)
+	var ft := int(tg.get("ft", -1))
+	var near: bool = kind == "me" or (ft >= 0 and ft <= _reach)
+	var face: Control = TargetPick.token_face(tg.get("tk", {}) if tg.get("tk") is Dictionary else {}, "?" if kind == "other" else (_mine if kind == "me" else str(tg.name).left(1).to_upper()))
+	var mid := K.VB(2, [K.L(str(tg.name), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+	var sub := ""
+	match kind:
+		"me":
+			sub = "%d / %d HP" % [int(tg.hp), int(tg.hp_max)]
+		"player":
+			sub = "away: you tell them" if tg.get("away", false) else ""
+		"token":
+			sub = "the DM keeps its HP"
+		"other":
+			sub = "only the roll"
+	if sub != "":
+		mid.add_child(K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+	var where := ""
+	if kind in ["player", "token"] and ft >= 0:
+		where = ("in reach" if _reach <= 5 else "in range") if near else "%d ft" % ft
+	var hb := K.HB(10, [K.center_v(face), K.expand(K.center_v(mid))])
+	if where != "":
+		hb.add_child(K.center_v(K.L(where, t.fb, 12, t.accent if near else t.text2, HORIZONTAL_ALIGNMENT_RIGHT)))
+	if _most > 1:
+		hb.add_child(K.center_v(K.L("✓" if on else "○", t.fb, 16, t.accent if on else t.text2)))
+	var p := K.P(_look(near, on), hb, [10, 6, 10, 6])
+	if not near and kind == "player":
+		p.modulate.a = 0.6  # out of reach: still yours to pick (the app counts, it never stops anyone)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(p, _tap.bind(tg))
+	return p
+
+func _look(near: bool, on: bool) -> Dictionary:
+	return {"fill": Color(t.accent, 0.28 if on else 0.06), "radius": 10, "border": Color(t.accent, 0.9 if near or on else 0.25), "bw": 2.0 if near or on else 1.0}
+
+func _tap(tg: Dictionary) -> void:
+	if _most <= 1:
+		_finish({"to": [tg]})
+		return
+	var i := _picked.find(tg)
+	if i >= 0:
+		_picked.remove_at(i)
+	elif _picked.size() < _most:
+		_picked.append(tg)
+	_fill()
+	_update_btn()
+
+func _update_btn() -> void:
+	if _btn_label != null:
+		_btn_label.text = "Pick who it heals" if _picked.is_empty() else "Heal %d" % _picked.size()
+		_btn.modulate.a = 1.0 if _picked.size() else 0.5
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+		_finish({"cancel": true})
+		get_viewport().set_input_as_handled()
+
+func _finish(r: Dictionary) -> void:
+	if _sent:
+		return
+	_sent = true
+	queue_free()
+	done.emit(r)

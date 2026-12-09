@@ -1,0 +1,220 @@
+# Play together with the phone held upright (ui/table_button.gd, ui/table_map.gd), two devices on
+# one computer: the guest's sheet shows Join; a tap opens the tables found, a tap on the table's
+# Join asks to come in; let in, the card closes and the button turns to ● Map; Map opens the map
+# with the tokens; the host moves a goblin and the open map follows it (the zoom kept); tapping my
+# token then a square moves it, and the host keeps it there; a long
+# press on Map asks "Leave …?" (and isn't also a tap); Leave leaves, the Map screen goes, the
+# button says Join again, and the host sees one player.
+# Always with CC_TABLE_PORTS=300 (its own ports: never a real table) and CC_TABLE_CFG=<dir>/{h,g}.cfg.
+#   CC_TABLE_ID=aaaa godot --headless --path app -s res://tests/table_phone_check.gd -- host /tmp/dir &
+#   CC_TABLE_ID=cccc CC_TABLE_ASK=127.0.0.1 godot --headless --path app -s res://tests/table_phone_check.gd -- guest /tmp/dir
+# The guest prints PASS/FAIL lines; the host stops by itself when the guest has left (or after 60 s).
+extends SceneTree
+
+const Net := preload("res://core/table_net.gd")
+const Sheet := preload("res://ui/sheet.gd")
+const TableButton := preload("res://ui/table_button.gd")
+const TableMap := preload("res://ui/table_map.gd")
+
+var _fails := 0
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func ok(what: String, good: bool, got = "") -> void:
+	print(("PASS " if good else "FAIL ") + what + ("" if good else "  got: " + str(got)))
+	if not good:
+		_fails += 1
+
+func _wait(cond: Callable, ms: int) -> bool:
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < ms:
+		if cond.call():
+			return true
+		await process_frame
+	return cond.call()
+
+func _sample_char(id: String, name: String) -> Dictionary:
+	var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://core/import_ddb.gd").convert(JSON.parse_string(FileAccess.get_file_as_string("../samples/ddb-100000001.json")))))
+	ch.merge({"id": id, "identity": {"name": name}}, true)
+	return ch
+
+func _find_all(n: Node, cond: Callable, out: Array) -> Array:
+	if cond.call(n):
+		out.append(n)
+	for c in n.get_children():
+		_find_all(c, cond, out)
+	return out
+
+func _labels(n: Node, text: String) -> Array:
+	return _find_all(n, func(x): return x is Label and x.text == text and x.is_visible_in_tree() and not x.is_queued_for_deletion(), [])
+
+# A finger's press and release on a control (K.on_tap and K.on_hold listen to gui_input).
+func _press(c: Control, down: bool) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = down
+	ev.position = Vector2(4, 4)
+	ev.global_position = c.global_position + Vector2(4, 4)
+	c.gui_input.emit(ev)
+
+func _tap(c: Control) -> void:
+	_press(c, true)
+	_press(c, false)
+
+# A tap on a square of the map picture (its middle), as a mouse makes it.
+func _tap_pic(pic: Control, q: Vector2i) -> void:
+	var p: Vector2 = pic._off + (pic.g0 + (Vector2(q) + Vector2(0.5, 0.5)) * pic.sq) * pic._scale
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.position = p
+		pic._gui_input(ev)
+
+# The button a label is on (K.P: label → margin → panel).
+func _chip(l: Label) -> Control:
+	return l.get_parent().get_parent()
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var dir: String = args[1]
+	if OS.get_environment("CC_TABLE_PORTS") == "":
+		print("FAIL set CC_TABLE_PORTS=300, so this test can't join a real table")
+		quit(1)
+		return
+	DirAccess.make_dir_recursive_absolute(dir)
+	var net = Net.get_net(self)
+	if args[0] == "host":
+		net.maps_dir = dir + "/host"
+		var img := Image.create(64, 48, false, Image.FORMAT_RGB8)
+		img.fill(Color(0.4, 0.3, 0.2))
+		img.save_jpg(dir + "/table-map.jpg")
+		var ch := _sample_char("h1", "Tamsin Vale")
+		ch["maps"] = [{"map": dir + "/table-map.jpg", "at": "2026-12-08 18:00:00", "grid": {"across": 8, "down": 6},
+			"tokens": [{"name": "Goblin", "art": "goblin", "c": 6, "r": 5, "id": "gob1"}]}]
+		print("host: ", net.host(ch, func(): pass))
+		net.share(ch.maps[0])
+		var t0 := Time.get_ticks_msec()
+		var in_at := 0
+		var moved := false
+		while Time.get_ticks_msec() - t0 < 60000:
+			await process_frame
+			for w in net.waiting():
+				print("host: letting in ", w.char)
+				net.let_in(w.id, true)
+			var n: int = net.players().size()
+			if n == 2 and in_at == 0:
+				in_at = Time.get_ticks_msec()
+			# 3 s after the guest came in (time to open its Map): the goblin moves.
+			if in_at > 0 and not moved and Time.get_ticks_msec() - in_at > 3000:
+				moved = true
+				for tk in ch.maps[0].tokens:
+					if tk.get("id", "") == "gob1":
+						tk.c = 2
+						tk.r = 1
+				net.tokens_changed(ch.maps[0])
+				print("host: the goblin moved to 2,1")
+			if moved and n == 1:
+				print("host: the guest left; its token: ", JSON.stringify(ch.maps[0].tokens.filter(func(x): return str(x.get("owner", "")) == "cccc")))
+				print("host: the guest left; players: ", n)
+				break
+		net.stop()
+		quit()
+		return
+	# guest: the sheet as a phone held upright shows it, beside nothing (as in main)
+	net.maps_dir = dir + "/guest"
+	var gch := _sample_char("g1", "Snag Bentnose")
+	gch["maps"] = []
+	var holder := Control.new()
+	root.add_child(holder)
+	holder.size = Vector2(412, 915)
+	var sh = Sheet.new().setup(gch)
+	holder.add_child(sh)
+	sh.size = holder.size
+	for k in 4:
+		await process_frame
+	var btns := _find_all(sh, func(x): return x.get_script() == TableButton, [])
+	ok("the sheet has the table button", btns.size() == 1, btns)
+	if btns.is_empty():
+		quit(1)
+		return
+	var btn: Control = btns[0]
+	ok("it says Join", btn._state == "" and _labels(btn, "Join").size() == 1)
+	_tap(btn)
+	ok("a tap opens the Join card", await _wait(func(): return _labels(sh.overlay, "Play together").size() == 1, 3000))
+	ok("the table is found and listed", await _wait(func(): return _labels(sh.overlay, "Tamsin Vale's table").size() == 1 or _labels(sh.overlay, "Tamsin's table").size() == 1, 8000), net.found)
+	var joins := _labels(sh.overlay, "Join")
+	ok("its Join", joins.size() >= 2, joins.size())  # the table's, and the address's
+	if joins.size() < 2:
+		quit(1)
+		return
+	_tap(_chip(joins[0]))
+	ok("let in", await _wait(func(): return str(net.status).begins_with("At "), 8000), net.status)
+	ok("the card closes", await _wait(func(): return btn._join == null and _labels(sh.overlay, "Play together").is_empty(), 3000))
+	ok("the button turns to ● Map", await _wait(func(): return btn._state == "in" and _labels(btn, "Map").size() == 1, 3000), btn._state)
+	ok("the map came", await _wait(func(): return gch.maps.size() == 1, 8000), gch.maps.size())
+	_tap(btn)
+	await process_frame
+	var maps := _find_all(holder, func(x): return x.get_script() == TableMap, [])
+	ok("Map opens the Map screen beside the sheet", maps.size() == 1 and maps[0].get_parent() == holder, maps)
+	if maps.is_empty():
+		quit(1)
+		return
+	var ms: Control = maps[0]
+	ok("it has the map, with the tokens", await _wait(func(): return is_instance_valid(ms._pic) and ms._pic.toks.size() >= 2, 5000),
+		ms._pic.toks if is_instance_valid(ms._pic) else "no picture")
+	ok("its title is the table's name", _labels(ms, str(net.table_name)).size() == 1, net.table_name)
+	ok("Leave on it", _labels(ms, "Leave").size() == 1)
+	var mine: Dictionary = ms._pic.picked if is_instance_valid(ms._pic) else {}
+	ok("my token in gold", mine.size() == 1 and ms._pic.toks.any(func(x): return x.get("me", false) and mine.has(str(x.get("id", "")))), mine)
+	ms._pic._scale = 1.234  # zoomed in by the player
+	var pic: Control = ms._pic
+	ok("the open map follows the goblin", await _wait(func(): return is_instance_valid(ms) and ms._pic.toks.any(func(x): return str(x.get("id", "")) == "gob1" and int(x.c) == 2 and int(x.r) == 1), 10000),
+		ms._pic.toks if is_instance_valid(ms) and is_instance_valid(ms._pic) else "gone")
+	ok("same picture, zoom kept", is_instance_valid(ms) and ms._pic == pic and is_equal_approx(pic._scale, 1.234), pic._scale if is_instance_valid(pic) else "gone")
+	# Moving my token: tap it, then a square (out of a fight: any free square).
+	var me: Dictionary = TableMap.my_token(net)
+	var from := Vector2i(int(me.get("c", 0)), int(me.get("r", 0)))
+	_tap_pic(pic, from)
+	ok("tapping my token picks it up", ms._moving and pic.banner != "", pic.banner)
+	var to := from + Vector2i(1, 0)
+	for q in [from + Vector2i(1, 0), from + Vector2i(0, 1), from + Vector2i(-1, 0), from + Vector2i(0, -1)]:
+		if ms._can_stand(net, q, me):
+			to = q
+			break
+	_tap_pic(pic, to)
+	ok("a square moves it there", int(me.c) == to.x and int(me.r) == to.y and not ms._moving and pic.banner == "", [me.c, me.r, to])
+	await _wait(func(): return false, 2500)  # the host's list comes back
+	var me2: Dictionary = TableMap.my_token(net)
+	ok("the host kept it there", int(me2.get("c", -1)) == to.x and int(me2.get("r", -1)) == to.y, me2)
+	ok("the picture shows it", pic.toks.any(func(x): return x.get("me", false) and int(x.c) == to.x and int(x.r) == to.y))
+	_tap_pic(pic, to)
+	_tap_pic(pic, to)
+	ok("tapping myself again stops, without moving", not ms._moving and int(me2.c) == to.x, [ms._moving, me2.c])
+	ms.close()
+	await process_frame
+	await process_frame
+	# Hold Map: "Leave …?", and the finger lifting isn't a tap (no Map screen).
+	_press(btn, true)
+	await _wait(func(): return false, 800)
+	_press(btn, false)
+	await process_frame
+	var q := "Leave %s?" % net.table_name
+	ok("a long press asks " + q, _labels(sh.overlay, q).size() == 1)
+	ok("and doesn't open the map too", _find_all(holder, func(x): return x.get_script() == TableMap and not x.is_queued_for_deletion(), []).is_empty())
+	var stay := _labels(sh.overlay, "Stay")
+	ok("Stay is there", stay.size() == 1)
+	var leave := _labels(sh.overlay, "Leave")
+	ok("Leave is there", leave.size() == 1)
+	if leave.is_empty():
+		quit(1)
+		return
+	_tap(_chip(leave[0]))
+	ok("Leave leaves the table", await _wait(func(): return net.role == "", 3000), net.role)
+	ok("the question goes", await _wait(func(): return _labels(sh.overlay, q).is_empty(), 2000))
+	ok("the button says Join again", await _wait(func(): return btn._state == "" and _labels(btn, "Join").size() == 1, 2000), btn._state)
+	# Turning the phone sideways frees the sheet: an open Map screen goes with it.
+	print("%d failed" % _fails)
+	await _wait(func(): return false, 1500)  # the host hears the goodbye
+	quit(1 if _fails else 0)

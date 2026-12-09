@@ -1,0 +1,123 @@
+# inApp tags (data/srd_spells.json) and the weapon-hit riders they drive (ui/sheet.gd _rider_roll):
+# Hunter's Mark adds its 1d6 only on the creature you marked (then it goes to the DM with the
+# damage), says so on another, says to move the mark when the marked one is down, and with no table
+# shows it "if it's your marked target"; a lasting Divine Favor (2024) counts on every hit in the fight
+# it was cast in, not in the next one; cantrips get nothing; a typed-in spell can be a rider, and
+# spreads to the device's file (CC_MY_SPELLS) from a character that came with it.
+#   CC_MY_SPELLS=/tmp/x.json godot --headless --path app -s res://tests/rider_check.gd
+extends SceneTree
+
+const SrdSpells := preload("res://core/srd_spells.gd")
+const Sheet := preload("res://ui/sheet.gd")
+const Play := preload("res://core/play.gd")
+
+var fails := 0
+
+func eq(what: String, cond: bool, got = "") -> void:
+	if cond:
+		print("ok   ", what)
+	else:
+		fails += 1
+		print("FAIL ", what, "  ", got)
+
+func _texts(n: Node) -> Array:
+	var out := []
+	if n is Label:
+		out.append(n.text)
+	for c in n.get_children():
+		out.append_array(_texts(c))
+	return out
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	eq("Hunter's Mark (2014): rider, mark", "rider" in SrdSpells.find("Hunter's Mark", "2014").inApp and "mark" in SrdSpells.find("Hunter's Mark", "2014").inApp)
+	eq("Hex (2024): rider, mark", "mark" in SrdSpells.find("Hex", "2024").inApp)
+	eq("Divine Favor (2024): rider, lasts (no concentration)", "lasts" in SrdSpells.find("Divine Favor", "2024").inApp)
+	eq("Divine Favor (2014): rider, by concentration", "rider" in SrdSpells.find("Divine Favor", "2014").inApp and not ("lasts" in SrdSpells.find("Divine Favor", "2014").inApp))
+	eq("Enlarge/Reduce: no rider (the target's weapons, not yours)", SrdSpells.find("Enlarge/Reduce", "2014").rider == null)
+	eq("Chromatic Orb (2024): choose", "choose" in SrdSpells.find("Chromatic Orb", "2024").inApp)
+	# A 2014 ranger with a longbow at a table, concentrating on Hunter's Mark (from D&D Beyond: no tags of its own).
+	var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://core/import_ddb.gd").convert(JSON.parse_string(FileAccess.get_file_as_string("../samples/ddb-100000001.json")))))
+	ch.spells.append({"name": "Hunter's Mark", "level": 1, "description": "<p>D&D Beyond's.</p>", "concentration": true})
+	Play.concentrate(ch, "Hunter's Mark")
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.role = "guest"
+	net.ch = ch
+	net.shared_file = "t.jpg"
+	ch["maps"] = [{"map": "user://t.jpg", "table": true, "tokens": [{"id": "me1", "name": "Tamsin", "me": true, "c": 1, "r": 1, "target": "g1"},
+		{"id": "g1", "name": "Goblin", "art": "goblin", "c": 2, "r": 1, "hp": 7}, {"id": "g2", "name": "Goblin 2", "art": "goblin", "c": 3, "r": 1, "hp": 7}]}]
+	var sh = Sheet.new().setup(ch)
+	root.add_child(sh)
+	for k in 3:
+		await process_frame
+	var bow := {"name": "Sling", "kind": "weapon"}
+	SrdSpells.set_mark(ch, "Hunter's Mark", "g1", "Goblin")
+	var r: Dictionary = await sh._rider_roll(bow, false)
+	eq("aiming at the marked Goblin: 1d6 rolled and sent to the DM", r.lines.size() == 1 and str(r.lines[0][0]).begins_with("Hunter's Mark: 1d6") and int(r.add) >= 1 and int(r.more) == 0, r)
+	r = await sh._rider_roll(bow, true)
+	eq("a critical hit rolls it twice (2d6)", str(r.lines[0][0]).begins_with("Hunter's Mark: 2d6"), r.lines)
+	ch.maps[0].tokens[0].target = "g2"
+	r = await sh._rider_roll(bow, false)
+	eq("aiming at Goblin 2: not your marked target, nothing added", r.lines.size() == 1 and str(r.lines[0][0]).begins_with("Not your marked target (Goblin)") and int(r.add) == 0, r)
+	ch.maps[0].tokens[1].hp = 0
+	# Drop ends it and draws again what shows the line (the Status card stayed stale on the tablet).
+	var redrawn := {"n": 0}
+	var row: Control = sh.conc_line_ui(13, func(): redrawn.n += 1)
+	root.add_child(row)
+	for c in row.find_children("*", "PanelContainer", true, false):
+		if _texts(c).has("Drop"):
+			var ev := InputEventMouseButton.new()
+			ev.button_index = MOUSE_BUTTON_LEFT
+			ev.pressed = true
+			c.gui_input.emit(ev)
+			ev = ev.duplicate()
+			ev.pressed = false
+			c.gui_input.emit(ev)
+	eq("Drop: concentration over, the card drawn again", Play.concentration(ch) == "" and redrawn.n == 1, [Play.concentration(ch), redrawn.n])
+	row.queue_free()
+	Play.concentrate(ch, "Hunter's Mark")
+	r = await sh._rider_roll(bow, false)
+	eq("the marked Goblin is down: move your mark", str(r.lines[0][0]).contains("is down: move your Hunter's Mark"), r.lines)
+	eq("a cantrip gets nothing", (await sh._rider_roll({"name": "Eldritch Blast", "kind": "spell"}, false)).lines.is_empty())
+	var cl := SrdSpells.conc_line(ch, net)
+	eq("the concentration line: Hunter's Mark, Goblin down, a mark spell", cl.spell == "Hunter's Mark" and cl.on == "Goblin" and cl.down and cl.mark, cl)
+	var ui: Control = sh.conc_line_ui()
+	eq("its row has Move the mark and Drop", ui != null and _texts(ui).has("Move the mark") and _texts(ui).has("Drop") and _texts(ui).any(func(x): return x.contains("Goblin is down")), _texts(ui) if ui != null else null)
+	ch.maps[0].tokens[1].hp = 7
+	eq("Goblin up again: \"on Goblin\", no Move", _texts(sh.conc_line_ui()).any(func(x): return x.contains("on Goblin")) and not _texts(sh.conc_line_ui()).has("Move the mark"))
+	ch.maps[0].tokens[1].hp = 0
+	net.role = ""
+	r = await sh._rider_roll(bow, false)
+	eq("no table: rolled, \"if it's your marked target\"", r.lines.size() == 1 and int(r.add) == 0 and int(r.more) >= 1 and sh._rider_lines(r, 5).size() == 2, r)
+	Play.end_concentration(ch)
+	eq("concentration over: no rider", (await sh._rider_roll(bow, false)).lines.is_empty())
+	# A lasting Divine Favor (2024) on a 2024 character: on in the fight it was cast in only.
+	var c24 := {"meta": {"rules": "2024"}, "spells": [{"name": "Divine Favor", "level": 1, "description": "<p>x</p>"}]}
+	SrdSpells.start_lasting(c24, "Divine Favor", "f1")
+	eq("Divine Favor rides in its fight", SrdSpells.riders_now(c24, "f1").size() == 1 and SrdSpells.riders_now(c24, "f1")[0].dice == "1d4")
+	eq("and not in the next one", SrdSpells.riders_now(c24, "f2").is_empty())
+	SrdSpells.end_lasting(c24, "Divine Favor")
+	eq("ended: gone", SrdSpells.riders_now(c24, "f1").is_empty())
+	SrdSpells.start_lasting(c24, "Divine Favor", "f1", 3, SrdSpells.rounds_of("1 minute"))
+	eq("a minute is 10 rounds: on in round 12", SrdSpells.riders_now(c24, "f1", 12).size() == 1)
+	eq("and over in round 13", SrdSpells.riders_now(c24, "f1", 13).is_empty())
+	SrdSpells.start_lasting(c24, "Divine Favor", "", 0, 10)
+	c24.state.lasting["Divine Favor"]["at"] = int(Time.get_unix_time_from_system()) - 61
+	eq("out of a fight: over after a minute", SrdSpells.riders_now(c24, "").is_empty())
+	c24.state.lasting["Divine Favor"] = "f1"  # as saved by the first build: the fight's id only
+	eq("an older save still reads", SrdSpells.riders_now(c24, "f1").size() == 1)
+	# A typed-in spell can be a rider (Ensnaring Strike), and spreads to this device's file.
+	if OS.get_environment("CC_MY_SPELLS") != "":
+		DirAccess.remove_absolute(OS.get_environment("CC_MY_SPELLS"))
+		var es := {"name": "Ensnaring Strike", "level": 1, "description": "", "concentration": true}
+		SrdSpells.apply_mine(es, {"name": "Ensnaring Strike", "dice": "1d6", "type": "piercing", "rider": true, "mark": false, "note": "Vines."})
+		eq("typed in as a rider: no roll of its own, concentration", es.get("damage") == null and es.rider.dice == "1d6" and "rider" in es.inApp and not ("lasts" in es.inApp), es)
+		var other := {"meta": {"rules": "2014"}, "spells": [es.duplicate(true)]}
+		SrdSpells.fill(other)
+		eq("a character that came with it puts it in this device's file", SrdSpells.mine().has("ensnaring strike") and SrdSpells.mine()["ensnaring strike"].rider == true, SrdSpells.mine())
+		DirAccess.remove_absolute(OS.get_environment("CC_MY_SPELLS"))
+	print("%d failed" % fails)
+	quit(1 if fails else 0)

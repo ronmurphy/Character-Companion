@@ -1,0 +1,863 @@
+# Play-time changes to a character: hit points, uses of limited resources, rests.
+# Each takes the character dictionary (our format) and changes it in place; the caller saves.
+# The same functions will back the agent proposals later ("cast Misty Step", "take 7 damage").
+extends RefCounted
+
+const U := preload("res://core/util.gd")
+const Effects := preload("res://core/effects.gd")
+const Rules := preload("res://core/engine.gd")
+const ImportDDB := preload("res://core/import_ddb.gd")
+const SRDItems := preload("res://core/srd_items.gd")
+
+# Damage: temporary HP soaks it first; current HP stops at 0. Down at 0 HP, damage is a failed
+# death save (a critical hit two); damage of your hit point maximum or more, left over once you're
+# at 0, kills outright (both editions). crit: the hit was a critical one.
+static func damage(ch: Dictionary, amount: int, crit := false) -> void:
+	var st := _state(ch)
+	var temp := int(U.num(st.get("tempHp")))
+	var soak := mini(temp, amount)
+	st["tempHp"] = temp - soak
+	var mx: int = Rules.compute(ch).hitPoints.max
+	var dmg0 := int(U.num(st.get("damage")))
+	var hp0 := maxi(0, mx - dmg0)
+	var through := amount - soak
+	st["damage"] = mini(mx, dmg0 + through)
+	if through <= 0 or mx <= 0:
+		return
+	var ds := death_saves(ch)
+	if through - hp0 >= mx:
+		set_death_saves(ch, ds.success if hp0 <= 0 else 0, 3)
+	elif hp0 <= 0:
+		# Stable (three successes) and hit: the saves start again, with this failure.
+		var was_stable := int(ds.success) >= 3
+		set_death_saves(ch, 0 if was_stable else ds.success, (0 if was_stable else ds.fail) + (2 if crit else 1))
+	elif through >= hp0:
+		set_death_saves(ch, 0, 0)  # just went down: the saves start again
+
+# Any healing brings a character at 0 HP back up: the death saves are cleared.
+static func heal(ch: Dictionary, amount: int) -> void:
+	var st := _state(ch)
+	var dmg0 := int(U.num(st.get("damage")))
+	st["damage"] = maxi(0, dmg0 - amount)
+	if int(st.damage) < dmg0 and st.get("deathSaves") is Dictionary:
+		st["deathSaves"] = {"success": 0, "fail": 0}
+
+# ---------- death saves (the user's pick, 2026-12-07: mockups/shots/app/death-saves-options.png) ----------
+# At 0 HP, a d20 at the start of each of your turns, with no bonus: 10 or more is a success, 9 or
+# less a failure; a 1 is two failures, a 20 brings you back with 1 HP. Three successes: stable (no
+# more saves, still at 0 HP until healed; kept as 3 successes, 0 failures). Three failures: dead.
+# Damage while stable starts the saves again.
+
+static func death_saves(ch: Dictionary) -> Dictionary:
+	var ds = _state(ch).get("deathSaves")
+	if not (ds is Dictionary):
+		return {"success": 0, "fail": 0}
+	return {"success": clampi(int(U.num(ds.get("success"))), 0, 3), "fail": clampi(int(U.num(ds.get("fail"))), 0, 3)}
+
+static func set_death_saves(ch: Dictionary, success: int, fail: int) -> void:
+	_state(ch)["deathSaves"] = {"success": clampi(success, 0, 3), "fail": clampi(fail, 0, 3)}
+
+# "" (above 0 HP), "down" (rolling death saves), "stable" or "dead".
+static func death_state(ch: Dictionary) -> String:
+	if ch.is_empty() or int(Rules.compute(ch).hitPoints.current) > 0:
+		return ""
+	var ds := death_saves(ch)
+	if int(ds.fail) >= 3:
+		return "dead"
+	if int(ds.success) >= 3:
+		return "stable"
+	return "down"
+
+# A death save rolled (d: the d20). Returns {d, said ("a success", "two fails", "up with 1 HP"…),
+# success, fail, state}.
+static func death_save(ch: Dictionary, d: int) -> Dictionary:
+	var ds := death_saves(ch)
+	var said := ""
+	if d >= 20:
+		heal(ch, 1)
+		said = "up with 1 HP"
+	elif d <= 1:
+		set_death_saves(ch, ds.success, ds.fail + 2)
+		said = "two fails"
+	elif d >= 10:
+		# The third success: stable, and the failures are cleared (both editions).
+		set_death_saves(ch, ds.success + 1, ds.fail if ds.success + 1 < 3 else 0)
+		said = "a success"
+	else:
+		set_death_saves(ch, ds.success, ds.fail + 1)
+		said = "a fail"
+	var now := death_saves(ch)
+	var st := death_state(ch)
+	if st == "stable":
+		said += ": stable"
+	elif st == "dead":
+		said += ": dead"
+	return {"d": d, "said": said, "success": now.success, "fail": now.fail, "state": st}
+
+# "2 successes, 1 fail", for the history and the DM.
+static func death_count(success: int, fail: int) -> String:
+	return "%d success%s, %d fail%s" % [success, "" if success == 1 else "es", fail, "" if fail == 1 else "s"]
+
+static func set_temp(ch: Dictionary, amount: int) -> void:
+	_state(ch)["tempHp"] = maxi(0, amount)
+
+# Every tracker with uses, in the order the sheet shows them. Each entry:
+# {key, name, sub, max, used, reset, kind}. `key` finds it again for set_used().
+static func trackers(ch: Dictionary) -> Array:
+	var out := []
+	var slots := U.dg(ch, "spellSlots")
+	var pact = slots.get("pact")
+	if pact is Dictionary and U.num(pact.get("max")) > 0:
+		out.append({"key": "pact", "name": "Pact slots · lv %d" % int(U.num(pact.level)), "max": int(U.num(pact.max)),
+			"used": int(U.num(pact.get("used"))), "reset": "short", "kind": "slot"})
+	for s in U.ag(slots, "standard"):
+		if U.num(s.get("max")) > 0:
+			out.append({"key": "slot:%d" % int(U.num(s.level)), "name": "Level %d slots" % int(U.num(s.level)), "max": int(U.num(s.max)),
+				"used": int(U.num(s.get("used"))), "reset": "long", "kind": "slot"})
+	var res := U.ag(ch, "resources")
+	for i in res.size():
+		var r: Dictionary = res[i]
+		out.append({"key": "res:%d" % i, "name": str(r.get("name")), "max": int(U.num(r.get("max"))), "used": int(U.num(r.get("used"))),
+			"reset": str(r.get("reset", "long")), "kind": "resource"})
+	var spells := U.ag(ch, "spells")
+	for i in spells.size():
+		var u = spells[i].get("uses")
+		if u is Dictionary and U.num(u.get("max")) > 0:
+			out.append({"key": "spell:%d" % i, "name": str(spells[i].get("name")), "sub": str(spells[i].get("source", "")),
+				"max": int(U.num(u.max)), "used": int(U.num(u.get("used"))), "reset": str(u.get("reset", "long")), "kind": "spell"})
+	return out
+
+static func _target(ch: Dictionary, key: String):
+	var parts := key.split(":")
+	match parts[0]:
+		"pact":
+			return U.dg(ch, "spellSlots").get("pact")
+		"slot":
+			for s in U.ag(U.dg(ch, "spellSlots"), "standard"):
+				if int(U.num(s.level)) == int(parts[1]):
+					return s
+		"res":
+			return U.ag(ch, "resources")[int(parts[1])]
+		"spell":
+			return U.ag(ch, "spells")[int(parts[1])].get("uses")
+	return null
+
+static func set_used(ch: Dictionary, key: String, used: int) -> void:
+	var t = _target(ch, key)
+	if t is Dictionary:
+		t["used"] = clampi(used, 0, int(U.num(t.get("max"))))
+
+# Short rest: pact slots and short-rest uses come back. Returns what items regained.
+static func short_rest(ch: Dictionary) -> Array:
+	Effects.rest(ch, false)
+	for t in trackers(ch):
+		if t.reset == "short" or t.key == "pact":
+			set_used(ch, t.key, 0)
+	return recharge_items(ch, false)
+
+# Long rest: all hit points, every slot and use (dawn ones too), and half the hit dice
+# (at least one), largest dice first. Temporary HP and death saves are cleared.
+static func long_rest(ch: Dictionary) -> Array:
+	Effects.rest(ch, true)
+	for t in trackers(ch):
+		set_used(ch, t.key, 0)
+	var regained := recharge_items(ch, true)
+	var st := _state(ch)
+	st["damage"] = 0
+	st["tempHp"] = 0
+	st["deathSaves"] = {"success": 0, "fail": 0}
+	# A long rest removes one level of exhaustion (both editions).
+	if exhaustion(ch) > 0:
+		set_exhaustion(ch, exhaustion(ch) - 1)
+	var classes := U.ag(ch, "classes").duplicate()
+	var total := 0
+	for c in classes:
+		total += int(U.num(c.get("level")))
+	var back := maxi(1, total / 2)
+	classes.sort_custom(func(a, b): return U.num(a.get("hitDie")) > U.num(b.get("hitDie")))
+	for c in classes:
+		var used := int(U.num(c.get("hitDiceUsed")))
+		var n := mini(used, back)
+		c["hitDiceUsed"] = used - n
+		back -= n
+	return regained
+
+# The slots a spell can be cast with, lowest first: [{level, left, key}]. A pact slot
+# casts at the pact level. Empty for cantrips and for spells with their own uses.
+static func cast_options(ch: Dictionary, i: int) -> Array:
+	var sp: Dictionary = U.ag(ch, "spells")[i]
+	var lv := int(U.num(sp.get("level")))
+	if lv == 0 or sp.get("uses") is Dictionary or sp.get("usesSlot") == false:
+		return []
+	var out := []
+	var slots := U.dg(ch, "spellSlots")
+	for sl in U.ag(slots, "standard"):
+		if int(U.num(sl.level)) >= lv and U.num(sl.get("max")) > 0:
+			out.append({"level": int(U.num(sl.level)), "left": int(U.num(sl.max)) - int(U.num(sl.get("used"))), "key": "slot:%d" % int(U.num(sl.level)), "pact": false})
+	var pact = slots.get("pact")
+	if pact is Dictionary and U.num(pact.get("max")) > 0 and int(U.num(pact.level)) >= lv:
+		out.append({"level": int(U.num(pact.level)), "left": int(U.num(pact.max)) - int(U.num(pact.get("used"))), "key": "pact", "pact": true})
+	out.sort_custom(func(a, b): return a.level < b.level or (a.level == b.level and not a.pact))
+	return out
+
+# Cast spell i: spends one of its own uses, or a slot. at_level = -1 takes the lowest slot
+# with one left; otherwise a slot of exactly that level. Returns the level cast at,
+# 0 for a cantrip or a spell with uses, or -1 when nothing is left.
+static func cast(ch: Dictionary, i: int, at_level := -1) -> int:
+	var sp: Dictionary = U.ag(ch, "spells")[i]
+	var lv := int(U.num(sp.get("level")))
+	var u = sp.get("uses")
+	if u is Dictionary and U.num(u.get("max")) > 0:
+		if int(U.num(u.get("used"))) >= int(U.num(u.max)):
+			return -1
+		u["used"] = int(U.num(u.get("used"))) + 1
+		return lv
+	if lv == 0 or sp.get("usesSlot") == false:
+		return 0
+	for o in cast_options(ch, i):
+		if o.left > 0 and (at_level < 0 or o.level == at_level):
+			set_used(ch, o.key, int(U.num(_target(ch, o.key).get("used"))) + 1)
+			return o.level
+	return -1
+
+# Whether cast(ch, i, at_level) would work, spending nothing (the target is asked first).
+static func can_cast(ch: Dictionary, i: int, at_level := -1) -> bool:
+	var sp: Dictionary = U.ag(ch, "spells")[i]
+	var u = sp.get("uses")
+	if u is Dictionary and U.num(u.get("max")) > 0:
+		return int(U.num(u.get("used"))) < int(U.num(u.max))
+	if int(U.num(sp.get("level"))) == 0 or sp.get("usesSlot") == false:
+		return true
+	return cast_options(ch, i).any(func(o): return o.left > 0 and (at_level < 0 or o.level == at_level))
+
+# The slot level a plain "Cast" uses: the lowest level the spell can be cast at, never a
+# higher one without asking. -1 when that level's slots are all spent (pick a higher slot
+# by hand), 0 when the spell needs no slot.
+static func quick_level(ch: Dictionary, i: int) -> int:
+	var sp: Dictionary = U.ag(ch, "spells")[i]
+	if sp.get("uses") is Dictionary and U.num(sp.uses.get("max")) > 0:
+		return int(U.num(sp.get("level"))) if int(U.num(sp.uses.get("used"))) < int(U.num(sp.uses.max)) else -1
+	var opts := cast_options(ch, i)
+	if opts.is_empty():
+		return 0
+	for o in opts:
+		if o.level == opts[0].level and o.left > 0:
+			return o.level
+	return -1
+
+# Can spell i be cast as a ritual (no slot, 10 minutes longer)? A wizard can from the
+# spellbook even when it isn't prepared; other classes need it prepared.
+static func can_ritual(ch: Dictionary, i: int) -> bool:
+	var sp: Dictionary = U.ag(ch, "spells")[i]
+	if not sp.get("ritual") or int(U.num(sp.get("level"))) == 0:
+		return false
+	return sp.get("prepared", false) or str(sp.get("source", "")) == "Wizard"
+
+# How many spells each preparing class may have prepared: [{className, count, max}].
+# 2014: wizard, cleric and druid level + modifier; paladin half level (down), artificer half
+# level (up) + modifier; at least 1. 2024 rules use the class tables.
+const PREP_2024 := {
+	"Wizard": [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 18, 19, 21, 22, 23, 24, 25],
+	"Cleric": [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 17, 18, 18, 19, 20, 21, 22],
+	"Druid": [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 17, 18, 18, 19, 20, 21, 22],
+	"Paladin": [2, 3, 4, 5, 6, 6, 7, 7, 9, 9, 10, 10, 11, 11, 12, 12, 14, 14, 15, 15],
+	"Ranger": [2, 3, 4, 5, 6, 6, 7, 7, 9, 9, 10, 10, 11, 11, 12, 12, 14, 14, 15, 15],
+}
+
+static func prepare_limits(ch: Dictionary, computed: Dictionary) -> Array:
+	var out := []
+	var r2024: bool = str(U.dg(ch, "meta").get("rules", "2014")) == "2024"
+	for c in U.ag(ch, "classes"):
+		if not (c.get("spellcasting") is Dictionary):
+			continue
+		var name := str(c.get("name", ""))
+		var lv := int(U.num(c.get("level")))
+		var ab := str(c.spellcasting.get("ability", ""))
+		var mod: int = computed.abilities[ab].mod if computed.abilities.has(ab) else 0
+		var mx := -1
+		if r2024:
+			if PREP_2024.has(name):
+				mx = PREP_2024[name][clampi(lv, 1, 20) - 1]
+		else:
+			match name:
+				"Wizard", "Cleric", "Druid": mx = maxi(1, lv + mod)
+				"Paladin": mx = maxi(1, lv / 2 + mod)
+				"Artificer": mx = maxi(1, (lv + 1) / 2 + mod)
+		if mx < 0:
+			continue
+		var n := 0
+		for sp in U.ag(ch, "spells"):
+			if str(sp.get("source", "")) == name and int(U.num(sp.get("level"))) > 0 and sp.get("prepared") and not sp.get("alwaysPrepared", false):
+				n += 1
+		out.append({"className": name, "count": n, "max": mx})
+	return out
+
+static func set_prepared(ch: Dictionary, i: int, on: bool) -> void:
+	var sp: Dictionary = U.ag(ch, "spells")[i]
+	if not sp.get("alwaysPrepared", false) and int(U.num(sp.get("level"))) > 0:
+		sp["prepared"] = on
+
+# "4 of 4 d8" style summary of hit dice left, per die size.
+static func hit_dice_text(ch: Dictionary) -> String:
+	var by := {}
+	for c in U.ag(ch, "classes"):
+		var d := int(U.num(c.get("hitDie")))
+		var e: Array = by.get(d, [0, 0])
+		by[d] = [e[0] + int(U.num(c.get("level"))) - int(U.num(c.get("hitDiceUsed"))), e[1] + int(U.num(c.get("level")))]
+	var out := []
+	for d in by:
+		out.append("%d of %d d%d" % [by[d][0], by[d][1], d])
+	return ", ".join(out)
+
+static func _state(ch: Dictionary) -> Dictionary:
+	if not (ch.get("state") is Dictionary):
+		ch["state"] = {}
+	return ch.state
+
+# ---------- gear ----------
+
+# Characters downloaded before the Gear tab could change things have no ddbBase (what D&D
+# Beyond said). Their gear is still exactly D&D Beyond's, so record it now. True if added.
+static func ensure_ddb_base(ch: Dictionary) -> bool:
+	if ch.get("ddbBase") is Dictionary or U.dg(ch, "meta").get("source") != "dndbeyond":
+		return false
+	var items := {}
+	for it in U.ag(ch, "items"):
+		items[str(it.get("id"))] = ImportDDB.item_base(it)
+	ch["ddbBase"] = {"items": items, "currency": U.dg(ch, "currency").duplicate()}
+	return true
+# Items are found by id (ids stay put when the list is sorted or an item is removed).
+
+static func item(ch: Dictionary, id: String):
+	for it in U.ag(ch, "items"):
+		if str(it.get("id")) == id:
+			return it
+	return null
+
+const ATTUNE_MAX := 3
+
+static func attuned_count(ch: Dictionary) -> int:
+	return U.ag(ch, "items").filter(func(i): return U.truthy(i.get("attuned"))).size()
+
+static func set_equipped(ch: Dictionary, id: String, on: bool) -> void:
+	var it = item(ch, id)
+	if it is Dictionary:
+		it["equipped"] = on
+
+# Attune or end attunement. False when all three slots are taken (nothing changes).
+static func set_attuned(ch: Dictionary, id: String, on: bool) -> bool:
+	var it = item(ch, id)
+	if not (it is Dictionary):
+		return false
+	if on and not U.truthy(it.get("attuned")) and attuned_count(ch) >= ATTUNE_MAX:
+		return false
+	it["attuned"] = on
+	return true
+
+static func set_charges_used(ch: Dictionary, id: String, used: int) -> void:
+	var it = item(ch, id)
+	if it is Dictionary and it.get("charges") is Dictionary:
+		it.charges["used"] = clampi(used, 0, int(U.num(it.charges.get("max"))))
+
+static func set_quantity(ch: Dictionary, id: String, q: int) -> void:
+	var it = item(ch, id)
+	if it is Dictionary:
+		it["quantity"] = maxi(0, q)
+
+# Put an item in a container (its id), or on the character (null). Not into itself or
+# into something inside it.
+static func move_item(ch: Dictionary, id: String, container) -> bool:
+	var it = item(ch, id)
+	if not (it is Dictionary):
+		return false
+	var c = container
+	var seen := 0
+	while c != null and seen < 8:
+		if str(c) == id:
+			return false
+		var box = item(ch, str(c))
+		c = box.get("containerId") if box is Dictionary else null
+		seen += 1
+	it["containerId"] = container
+	return true
+
+# Remove an item (and empty a container onto the character). A D&D Beyond item is
+# remembered as removed, so a refresh doesn't bring it back unless D&D Beyond changes it.
+static func remove_item(ch: Dictionary, id: String) -> void:
+	var items := U.ag(ch, "items")
+	for it in items:
+		if str(it.get("containerId")) == id:
+			it["containerId"] = null
+	for i in items.size():
+		if str(items[i].get("id")) == id:
+			items.remove_at(i)
+			break
+	if not id.begins_with("own-"):
+		var st := _state(ch)
+		var gone: Array = st.get("gearRemoved", [])
+		if not gone.has(id):
+			gone.append(id)
+		st["gearRemoved"] = gone
+
+# Add the player's own item: {name, quantity, weight, containerId, magic, requiresAttunement,
+# charges (max, 0 for none), description, equipped}. Returns its id.
+static func add_item(ch: Dictionary, d: Dictionary) -> String:
+	var id := "own-%d-%d" % [Time.get_unix_time_from_system(), randi() % 100000]
+	var mx := int(U.num(d.get("charges")))
+	var it := {"id": id, "name": str(d.get("name", "Item")), "quantity": maxi(1, int(U.num(U.orv(d.get("quantity"), 1)))),
+		"weight": maxf(0.0, U.num(d.get("weight"))), "equipped": U.truthy(d.get("equipped")), "attuned": false,
+		"requiresAttunement": U.truthy(d.get("requiresAttunement")), "magic": U.truthy(d.get("magic")), "rarity": null,
+		"containerId": d.get("containerId"), "isContainer": U.truthy(d.get("isContainer")), "contentsWeight": U.num(d.get("contentsWeight", 1.0)),
+		"type": str(U.orv(d.get("type"), "Own")), "description": str(U.orv(d.get("description"), "")), "modifiers": d.get("modifiers", []).duplicate(true),
+		"charges": {"max": mx, "used": 0, "reset": "dawn", "resetText": str(U.orv(d.get("resetText"), ""))} if mx > 0 else null, "own": true}
+	if d.get("weapon") is Dictionary:
+		it["weapon"] = d.weapon
+	if d.get("armor") is Dictionary:
+		it["armor"] = d.armor
+	U.ag(ch, "items").append(it)
+	if not ch.get("items") is Array:
+		ch["items"] = [it]
+	return id
+
+# Item charges back on a rest: short-rest ones on any rest; long-rest and dawn ones on a long
+# rest. A dawn item whose text says how many ("regains 1d6 + 1") rolls that; else all of them.
+# Returns ["Wand of Magic Missiles: +5 (1d6 + 1)", …].
+static func recharge_items(ch: Dictionary, long: bool) -> Array:
+	var out := []
+	for it in U.ag(ch, "items"):
+		var c = it.get("charges")
+		if not (c is Dictionary) or int(U.num(c.get("used"))) == 0:
+			continue
+		var r := str(c.get("reset", "other"))
+		if not (r == "short" or (long and (r == "long" or r == "dawn"))):
+			continue
+		var used := int(U.num(c.used))
+		var back := used
+		var how := ""
+		if r == "dawn":
+			var m := RegEx.create_from_string("(\\d+)d(\\d+)(?:\\s*\\+\\s*(\\d+))?").search(str(c.get("resetText", "")) + " " + str(it.get("description", "")))
+			if m != null:
+				back = int(m.get_string(3)) if m.get_string(3) != "" else 0
+				for k in int(m.get_string(1)):
+					back += randi_range(1, int(m.get_string(2)))
+				how = " (%s)" % m.get_string(0)
+		back = mini(back, used)
+		c["used"] = used - back
+		out.append("%s: +%d%s" % [it.get("name"), back, how])
+	return out
+
+# ---------- coins ----------
+
+const COINS := ["pp", "gp", "ep", "sp", "cp"]
+const COIN_CP := {"pp": 1000, "gp": 100, "ep": 50, "sp": 10, "cp": 1}
+
+static func coins_cp(ch: Dictionary) -> int:
+	var n := 0
+	for k in COINS:
+		n += int(U.num(U.dg(ch, "currency").get(k))) * COIN_CP[k]
+	return n
+
+static func coins_count(ch: Dictionary) -> int:
+	var n := 0
+	for k in COINS:
+		n += int(U.num(U.dg(ch, "currency").get(k)))
+	return n
+
+static func set_coin(ch: Dictionary, k: String, n: int) -> void:
+	if not (ch.get("currency") is Dictionary):
+		ch["currency"] = {}
+	ch.currency[k] = maxi(0, n)
+
+static func receive(ch: Dictionary, n: int, k: String) -> void:
+	set_coin(ch, k, int(U.num(U.dg(ch, "currency").get(k))) + maxi(0, n))
+
+# Pay n coins of kind k. Two ways, as players like:
+# "exact": only coins of that kind (false if there aren't enough of them);
+# "change": that kind first, then the smallest larger coin that covers the rest (change comes
+# back in gp, sp and cp), and only then smaller coins. False when there isn't enough money.
+# Nothing changes when it returns false.
+static func pay(ch: Dictionary, n: int, k: String, mode := "change") -> bool:
+	var cur := U.dg(ch, "currency")
+	var have := {}
+	for c in COINS:
+		have[c] = int(U.num(cur.get(c)))
+	n = maxi(0, n)
+	if mode == "exact":
+		if have[k] < n:
+			return false
+		set_coin(ch, k, have[k] - n)
+		return true
+	var need := n * int(COIN_CP[k])
+	if need > coins_cp(ch):
+		return false
+	var take: int = mini(have[k], n)
+	have[k] -= take
+	need -= take * int(COIN_CP[k])
+	for c in ["cp", "sp", "ep", "gp", "pp"]:  # break larger coins, smallest kind first
+		if need <= 0:
+			break
+		if COIN_CP[c] <= COIN_CP[k]:
+			continue
+		var use := mini(have[c], ceili(float(need) / COIN_CP[c]))
+		have[c] -= use
+		need -= use * int(COIN_CP[c])
+	for c in ["pp", "gp", "ep", "sp", "cp"]:  # then smaller coins, largest first
+		if need <= 0:
+			break
+		if COIN_CP[c] >= COIN_CP[k]:
+			continue
+		var use := mini(have[c], ceili(float(need) / COIN_CP[c]))
+		have[c] -= use
+		need -= use * int(COIN_CP[c])
+	var change := -need
+	for c in ["gp", "sp", "cp"]:
+		have[c] += change / int(COIN_CP[c])
+		change %= int(COIN_CP[c])
+	for c in COINS:
+		set_coin(ch, c, have[c])
+	return true
+
+# Roll a dice expression like "2d4+2" or "1d4 + 1": {total, text "2d4+2 (3, 1) + 2"}.
+static func roll(expr: String) -> Dictionary:
+	var m := RegEx.create_from_string("(\\d+)d(\\d+)\\s*([+-]\\s*\\d+)?").search(expr)
+	if m == null:
+		return {"total": expr.to_int(), "text": expr}
+	var n := int(m.get_string(1))
+	var die := int(m.get_string(2))
+	var bonus := int(m.get_string(3).replace(" ", "")) if m.get_string(3) != "" else 0
+	var rolls := []
+	var sum := bonus
+	for i in n:
+		var r := randi_range(1, die)
+		rolls.append(str(r))
+		sum += r
+	var txt := "%dd%d (%s)" % [n, die, ", ".join(rolls)]
+	if bonus != 0:
+		txt += " %s %d" % ["+" if bonus > 0 else "−", absi(bonus)]
+	return {"total": sum, "text": txt}
+
+# Use an item: spends `charges` charges (items with charges) or one of it (consumables), and
+# rolls what it does. heal_me: a healing roll is added to the character's hit points.
+# Returns {ok, title, text, total} for the roll message; ok false when nothing was left.
+static func use_item(ch: Dictionary, id: String, charges := 1, heal_me := false) -> Dictionary:
+	var it = item(ch, id)
+	if not (it is Dictionary):
+		return {"ok": false}
+	var c = it.get("charges")
+	var nm := str(it.get("name", "Item"))
+	if c is Dictionary and U.num(c.get("max")) > 0:
+		var left := int(U.num(c.max)) - int(U.num(c.get("used")))
+		charges = clampi(charges, 1, left)
+		if left <= 0:
+			return {"ok": false, "title": nm, "text": "No charges left."}
+		c["used"] = int(U.num(c.get("used"))) + charges
+	else:
+		if int(U.num(it.get("quantity"))) <= 0:
+			return {"ok": false, "title": nm, "text": "None left."}
+		it["quantity"] = int(U.num(it.get("quantity"))) - 1
+		charges = 1
+	var u: Dictionary = SRDItems.use_of(it)
+	var title := nm + (" · %d charge%s" % [charges, "s" if charges > 1 else ""] if c is Dictionary else "")
+	if u.is_empty():
+		var rest := "%d charges left" % (int(U.num(c.max)) - int(U.num(c.used))) if c is Dictionary else "%d left" % int(U.num(it.quantity))
+		return {"ok": true, "title": title, "text": "Used. " + rest + ".", "total": "", "extra": charges - 1}
+	var parts := []
+	var total := 0
+	var count := int(u.get("count", 1)) + (charges - 1 if u.has("each") else 0)
+	for i in count:
+		var r := roll(str(u.roll))
+		total += int(r.total)
+		parts.append(r.text if count == 1 else "%s = %d" % [r.text, r.total])
+	var text := ""
+	if count > 1:
+		text = "%d %ss, %s each:\n%s" % [count, u.each, u.roll, "\n".join(parts)]
+	else:
+		text = parts[0]
+	if u.kind == "heal":
+		if heal_me:
+			heal(ch, total)
+			var hp: Dictionary = Rules.compute(ch).hitPoints
+			text += "\nHealed %d: now %d / %d HP" % [total, hp.current, hp.max]
+		else:
+			text += " hit points"
+	else:
+		text += " %s damage" % u.get("type", "")
+		if u.has("note"):
+			text += " (%s)" % u.note
+	# How much more than one plain use this was (extra darts, extra charges), for how long
+	# the roll message stays up.
+	var extra := count - int(u.get("count", 1)) if u.has("each") else charges - 1
+	return {"ok": true, "title": title, "text": text, "total": total, "extra": maxi(0, extra)}
+
+# ---------- the rail's quick actions (tablet, sheet folded) ----------
+# Keys: "a:<attack name>" for a weapon or unarmed attack, "s:<spell name>" for a spell.
+# state.railUses counts taps (rail and sheet); state.railPins are the player's own picks.
+
+const RAIL_ATTACKS := 2
+const RAIL_SPELLS := 3
+
+static func count_use(ch: Dictionary, key: String) -> void:
+	var st := _state(ch)
+	if not (st.get("railUses") is Dictionary):
+		st["railUses"] = {}
+	st.railUses[key] = int(U.num(st.railUses.get(key))) + 1
+
+static func rail_pins(ch: Dictionary) -> Array:
+	var p = _state(ch).get("railPins")
+	return p if p is Array else []
+
+static func is_pinned(ch: Dictionary, key: String) -> bool:
+	return key in rail_pins(ch)
+
+static func set_pin(ch: Dictionary, key: String, on: bool) -> void:
+	var pins := rail_pins(ch).duplicate()
+	pins.erase(key)
+	if on:
+		pins.append(key)
+	_state(ch)["railPins"] = pins
+
+# The average of "2d6+3" (a guess at what hits hardest before anything was tapped).
+static func avg_dice(expr: String) -> float:
+	var m := RegEx.create_from_string("(\\d+)d(\\d+)\\s*([+-]\\s*\\d+)?").search(expr)
+	if m == null:
+		return float(expr.to_int())
+	return int(m.get_string(1)) * (int(m.get_string(2)) + 1) / 2.0 + (int(m.get_string(3).replace(" ", "")) if m.get_string(3) != "" else 0)
+
+static func _spell_avg(sp: Dictionary) -> float:
+	var dm = sp.get("computed", {}).get("damage")
+	if dm is Dictionary:
+		return avg_dice(str(dm.get("dice", ""))) + U.num(dm.get("bonus"))
+	if sp.get("healing") != null:
+		return avg_dice(str(sp.healing)) * 0.8
+	return 0.0
+
+# What the rail shows: pinned ones first, then the most tapped, then the hardest hitting,
+# up to 2 attacks and 3 spells (more when more are pinned).
+# [{kind: "attack", key, a: attack} | {kind: "spell", key, i: index into s.spells}]
+static func rail_picks(ch: Dictionary, s: Dictionary) -> Array:
+	var uses = _state(ch).get("railUses")
+	if not (uses is Dictionary):
+		uses = {}
+	var pins := rail_pins(ch)
+	var atk := []
+	for a in U.ag(s, "attacks"):
+		if a.get("kind") != "spell":
+			atk.append({"kind": "attack", "key": "a:" + str(a.name), "a": a, "avg": avg_dice(str(a.get("damage", ""))) - (5.0 if a.get("kind") == "unarmed" else 0.0)})
+	var spl := []
+	var spells := U.ag(s, "spells")
+	for i in spells.size():
+		var sp: Dictionary = spells[i]
+		var key := "s:" + str(sp.name)
+		var avg := _spell_avg(sp)
+		var castable: bool = int(U.num(sp.get("level"))) == 0 or sp.get("prepared", false)
+		if key in pins or (castable and (avg > 0 or int(U.num(uses.get(key))) > 0)):
+			spl.append({"kind": "spell", "key": key, "i": i, "avg": avg + (0.0 if int(U.num(sp.get("level"))) == 0 else 0.5)})
+	var order := func(list: Array, n: int) -> Array:
+		list.sort_custom(func(x, y):
+			var px: int = pins.find(x.key)
+			var py: int = pins.find(y.key)
+			if (px >= 0) != (py >= 0):
+				return px >= 0
+			if px >= 0:
+				return px < py
+			var ux := int(U.num(uses.get(x.key)))
+			var uy := int(U.num(uses.get(y.key)))
+			if ux != uy:
+				return ux > uy
+			return x.avg > y.avg)
+		var pinned := list.filter(func(x): return x.key in pins).size()
+		return list.slice(0, maxi(n, pinned))
+	return order.call(atk, RAIL_ATTACKS) + order.call(spl, RAIL_SPELLS)
+
+# ---------- status: conditions, exhaustion, concentration, inspiration, the next roll ----------
+# state.conditions [{name, level}] (as D&D Beyond's; Exhaustion has a level), state.inspiration,
+# state.concentration (a spell's name, "" when none), state.nextRoll ("adv", "dis" or "").
+
+const CONDITIONS := ["Blinded", "Charmed", "Deafened", "Frightened", "Grappled", "Incapacitated", "Invisible",
+	"Paralyzed", "Petrified", "Poisoned", "Prone", "Restrained", "Stunned", "Unconscious"]
+# These end concentration (each is or includes Incapacitated).
+const INCAPACITATING := ["Incapacitated", "Paralyzed", "Petrified", "Stunned", "Unconscious"]
+# One line each, from the SRD's conditions (both editions agree on these parts).
+const CONDITION_RULES := {
+	"Blinded": "Can't see. Your attacks have disadvantage; attacks against you have advantage.",
+	"Charmed": "Can't attack the charmer. The charmer has advantage on social checks with you.",
+	"Deafened": "Can't hear; fails any check that needs hearing.",
+	"Frightened": "Disadvantage on checks and attacks while the source of your fear is in sight. Can't move closer to it.",
+	"Grappled": "Speed 0.",
+	"Incapacitated": "No actions or reactions. Concentration ends.",
+	"Invisible": "Your attacks have advantage; attacks against you have disadvantage.",
+	"Paralyzed": "Incapacitated, can't move or speak. Fails STR and DEX saves. Hits within 5 ft are critical.",
+	"Petrified": "Turned to stone, incapacitated. Fails STR and DEX saves. Resistance to all damage.",
+	"Poisoned": "Disadvantage on attack rolls and ability checks.",
+	"Prone": "Your attacks have disadvantage. Crawl, or stand up for half your speed.",
+	"Restrained": "Speed 0. Your attacks and DEX saves have disadvantage; attacks against you have advantage.",
+	"Stunned": "Incapacitated. Fails STR and DEX saves. Attacks against you have advantage.",
+	"Unconscious": "Incapacitated, prone, drops what it holds. Fails STR and DEX saves. Hits within 5 ft are critical.",
+}
+
+static func conditions(ch: Dictionary) -> Array:
+	return U.ag(_state(ch), "conditions").filter(func(c): return str(c.get("name")) != "Exhaustion").map(func(c): return str(c.get("name")))
+
+static func has_condition(ch: Dictionary, name: String) -> bool:
+	return name in conditions(ch)
+
+# Add or end a condition. Returns the spell whose concentration it ended ("" if none).
+static func set_condition(ch: Dictionary, name: String, on: bool) -> String:
+	var st := _state(ch)
+	var list: Array = U.ag(st, "conditions").filter(func(c): return str(c.get("name")) != name)
+	if on:
+		list.append({"name": name, "level": null})
+	st["conditions"] = list
+	if on and name in INCAPACITATING:
+		return end_concentration(ch)
+	return ""
+
+static func exhaustion(ch: Dictionary) -> int:
+	for c in U.ag(_state(ch), "conditions"):
+		if str(c.get("name")) == "Exhaustion":
+			return int(U.num(c.get("level")))
+	return 0
+
+static func set_exhaustion(ch: Dictionary, level: int) -> void:
+	var st := _state(ch)
+	var list: Array = U.ag(st, "conditions").filter(func(c): return str(c.get("name")) != "Exhaustion")
+	if level > 0:
+		list.append({"name": "Exhaustion", "level": clampi(level, 1, 6)})
+	st["conditions"] = list
+
+static func exhaustion_rule(ch: Dictionary, level: int) -> String:
+	if level <= 0:
+		return "No exhaustion."
+	if _rules(ch) == "2024":
+		return "Level %d: −%d on every d20 test, speed −%d ft.%s A long rest removes a level." % [level, 2 * level, 5 * level, " Level 6 is death." if level >= 6 else ""]
+	var parts := ["disadvantage on ability checks", "speed halved", "disadvantage on attacks and saves", "hit point maximum halved", "speed 0", "death"]
+	return "Level %d: %s. A long rest removes a level." % [level, ", ".join(parts.slice(0, level))]
+
+static func inspiration(ch: Dictionary) -> bool:
+	return U.truthy(_state(ch).get("inspiration"))
+
+static func set_inspiration(ch: Dictionary, on: bool) -> void:
+	_state(ch)["inspiration"] = on
+
+static func concentration(ch: Dictionary) -> String:
+	return str(U.orv(_state(ch).get("concentration"), ""))
+
+# Start concentrating on a spell. Returns the spell it replaces ("" if none or the same).
+static func concentrate(ch: Dictionary, spell: String) -> String:
+	var was := concentration(ch)
+	_state(ch)["concentration"] = spell
+	return was if was != spell else ""
+
+static func end_concentration(ch: Dictionary) -> String:
+	var was := concentration(ch)
+	_state(ch)["concentration"] = ""
+	return was
+
+# The CON save after taking damage while concentrating: DC 10 or half the damage, whichever is
+# higher (2024 caps it at 30).
+static func concentration_dc(ch: Dictionary, dmg: int) -> int:
+	var dc := maxi(10, dmg / 2)
+	return mini(dc, 30) if _rules(ch) == "2024" else dc
+
+static func next_roll(ch: Dictionary) -> String:
+	return str(U.orv(_state(ch).get("nextRoll"), ""))
+
+static func set_next_roll(ch: Dictionary, mode: String) -> void:
+	_state(ch)["nextRoll"] = mode
+
+static func _rules(ch: Dictionary) -> String:
+	return str(U.dg(ch, "meta").get("rules", "2014"))
+
+# What changes a d20 roll: kind "attack", "check" or "save"; ab the ability ("dex"…, or "").
+# {adv: [why…], dis: [why…], minus: n (2024 exhaustion), fail: why (a save that fails on its own)}.
+# kind "init" (initiative) counts as a DEX check, and 2024's Invisible gives it advantage.
+# Conditions in state.skipOnce ("doesn't apply this time") are left out of the next roll.
+# extra: "adv" or "dis" asked for this roll alone (the agent's check mode).
+static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "") -> Dictionary:
+	var adv := []
+	var dis := []
+	var skip: Array = U.ag(_state(ch), "skipOnce")
+	var conds := conditions(ch).filter(func(c): return not (c in skip))
+	if kind == "init":
+		kind = "check"
+		ab = "dex"
+		if "Invisible" in conds and _rules(ch) == "2024":
+			adv.append("Invisible")
+	adv.append_array(Effects.adv_for(ch, kind, ab))  # Rage: STR checks and saves
+	for c in conds:
+		match c:
+			"Blinded", "Prone":
+				if kind == "attack": dis.append(c)
+			"Poisoned", "Frightened":
+				if kind in ["attack", "check"]: dis.append(c)
+			"Restrained":
+				if kind == "attack" or (kind == "save" and ab == "dex"): dis.append(c)
+			"Invisible":
+				if kind == "attack": adv.append(c)
+	var fail := ""
+	if kind == "save" and ab in ["str", "dex"]:
+		for c in ["Paralyzed", "Petrified", "Stunned", "Unconscious"]:
+			if c in conds:
+				fail = c
+				break
+	var ex := exhaustion(ch) if not ("Exhaustion" in skip) else 0
+	var minus := 0
+	if ex > 0:
+		if _rules(ch) == "2024":
+			minus = 2 * ex
+		elif kind == "check" or (ex >= 3 and kind in ["attack", "save"]):
+			dis.append("Exhaustion %d" % ex)
+	match next_roll(ch):
+		"adv": adv.append("next roll")
+		"dis": dis.append("next roll")
+	match extra:
+		"adv": adv.append("asked for")
+		"dis": dis.append("asked for")
+	return {"adv": adv, "dis": dis, "minus": minus, "fail": fail, "skipped": skip}
+
+# "Doesn't apply this time": leave a condition (or "Exhaustion") out of the next d20 roll.
+static func skip_once(ch: Dictionary, name: String) -> void:
+	var st := _state(ch)
+	var skip: Array = U.ag(st, "skipOnce").duplicate()
+	if not (name in skip):
+		skip.append(name)
+	st["skipOnce"] = skip
+
+# Roll a d20 with what changes it. Spends the one-roll advantage or disadvantage.
+# {d (the die that counts), dice [one or two], mode ("adv", "dis", ""), why, minus, fail, line}
+# line: "Advantage (Invisible): 14 and 7, keeps 14" when two dice were rolled, else "".
+static func roll_d20(ch: Dictionary, kind: String, ab := "", extra := "") -> Dictionary:
+	var fx := d20_effects(ch, kind, ab, extra)
+	var next_mode := next_roll(ch)
+	if next_roll(ch) != "":
+		set_next_roll(ch, "")
+	_state(ch).erase("skipOnce")
+	var d1 := randi_range(1, 20)
+	var d2 := randi_range(1, 20)
+	var a: bool = fx.adv.size() > 0
+	var b: bool = fx.dis.size() > 0
+	var out := {"d": d1, "dice": [d1], "mode": "", "why": "", "minus": fx.minus, "fail": fx.fail, "line": "",
+		"skipped": ", ".join(fx.skipped)}
+	if a and b:
+		out.why = _why(fx.adv + fx.dis, next_mode)
+		out.line = "Advantage and disadvantage cancel out, so one d20. From " + out.why
+	elif a or b:
+		out.mode = "adv" if a else "dis"
+		out.d = maxi(d1, d2) if a else mini(d1, d2)
+		out.dice = [d1, d2]
+		out.why = _why(fx.adv if a else fx.dis, next_mode)
+		out.line = "%s: %d and %d, keeps %d. From %s" % ["Advantage" if a else "Disadvantage", d1, d2, out.d, out.why]
+	return out
+
+# Says which causes last and which was used up, so a condition that keeps giving
+# disadvantage isn't mistaken for the one-roll one (the user, 2026-12-06).
+static func _why(list: Array, mode: String) -> String:
+	var parts := []
+	var lasting := list.filter(func(x): return not x in ["next roll", "asked for"])
+	if lasting.size():
+		parts.append(", ".join(lasting) + " (while on)")
+	if "asked for" in list:
+		parts.append("this roll's own")
+	if "next roll" in list:
+		parts.append("the one-roll %s (used up now)" % ("advantage" if mode == "adv" else "disadvantage"))
+	return " and ".join(parts)

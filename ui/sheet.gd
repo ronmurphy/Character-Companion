@@ -1,0 +1,4218 @@
+# The character sheet, table-first (mockups/shots/5-mine-table-first-obsidian.png): what a
+# player uses every turn on the first screen, the rest in tabs along the bottom.
+# Built from the character file (our format) and Rules.compute(); play changes go through
+# core/play.gd and are saved straight away.
+extends Control
+
+signal back_requested
+signal refresh_requested(ch: Dictionary)  # main goes to the list and refreshes from D&D Beyond there
+signal play_changed  # something was saved (HP, slots, gear, notes): the table view refreshes the other half
+
+const K := preload("res://ui/kit.gd")
+const Themes := preload("res://ui/themes.gd")
+const Rules := preload("res://core/engine.gd")
+const Play := preload("res://core/play.gd")
+const Effects := preload("res://core/effects.gd")
+const U := preload("res://core/util.gd")
+const Portraits := preload("res://core/portraits.gd")
+const Refresh := preload("res://core/refresh.gd")
+const SRD := preload("res://core/srd_items.gd")
+const AgentDesk := preload("res://core/agent_desk.gd")
+const Voice := preload("res://core/agent_voice.gd")
+const AgentLink := preload("res://core/agent_link.gd")
+const AgentPrefs := preload("res://core/agent_prefs.gd")
+const AgentMemory := preload("res://core/agent_memory.gd")
+const AgentJournal := preload("res://core/agent_journal.gd")
+const AgentSetup := preload("res://ui/agent_setup.gd")
+const Markdown := preload("res://ui/markdown.gd")
+const MapPhoto := preload("res://ui/map_photo.gd")
+const MapCore := preload("res://core/map_photo.gd")
+const MapView := preload("res://ui/map_view.gd")
+const Area := preload("res://core/area.gd")
+const AreaPlace := preload("res://ui/area_place.gd")
+const MapStill := preload("res://ui/map_still.gd")
+const TableButton := preload("res://ui/table_button.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
+const SpellFx := preload("res://ui/fx/spell_fx.gd")
+const TargetPick := preload("res://ui/target_pick.gd")
+const HealPick := preload("res://ui/heal_pick.gd")
+const HealTo := preload("res://core/heal_to.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
+const DeathSaves := preload("res://ui/death_saves.gd")
+const AgentToolsMap := preload("res://core/agent_tools.gd")
+
+const TABS := ["Sheet", "Spells", "Skills", "Features", "Gear", "Notes"]
+
+var ch: Dictionary
+var storage  # core/storage.gd, or null (pictures, tests)
+var t: Dictionary
+var s: Dictionary
+var tab := "Sheet"
+# Table view (tablets, wide windows): the big area beside the sheet panel is a sheet in
+# "area" mode (its tabs along the top, no name header); `top_margin` is the space above
+# the header (30 on a phone for the status bar, less inside a panel).
+var area := false
+const AREA_TABS := ["Map", "Spells", "Skills", "Features", "Gear", "Notes"]
+var top_margin := 30.0
+var table_button := true  # Join / ● Map above Rest; not in the table view, whose map has Play together
+const AREA_MAX_W := 820.0
+var scroll: ScrollContainer
+var overlay: Control
+var _scroll_keep := {}
+var _bg: Control
+var _bg_theme := ""
+
+func setup(character: Dictionary, store = null) -> Control:
+	ch = character
+	storage = store
+	if Play.ensure_ddb_base(ch) and storage != null:
+		storage.save(ch)
+	# Spells with no text (a PDF imported before the app had the free rules' spells): filled now.
+	if SrdSpells.fill(ch) > 0 and storage != null:
+		storage.save(ch)
+	return self
+
+func _ready() -> void:
+	K.full(self)
+	add_to_group("cc_sheets")  # the DM's damage arrives through core/table_net.gd take_hit
+	rebuild()
+
+# The DM's damage (or a hit given back) changed this character from outside: redraw, save,
+# and the concentration check as after a − tap. The table view's area sheet only redraws.
+func outside_hit(dmg: int) -> void:
+	if not is_inside_tree():
+		return
+	if area:
+		rebuild()
+		return
+	_changed()
+	if dmg > 0:
+		_conc_hit(dmg)
+
+func rebuild() -> void:
+	if scroll:
+		_scroll_keep[tab] = scroll.scroll_vertical
+	t = Themes.get_theme(str(U.dg(ch, "display").get("theme", "obsidian")))
+	s = Rules.compute(ch)
+	# Keep the background (the costliest part) unless the theme changed.
+	for c in get_children():
+		if c != _bg or _bg_theme != t.id:
+			c.queue_free()
+	if _bg_theme != t.id or not is_instance_valid(_bg):
+		_bg = K.background(t)
+		_bg_theme = t.id
+		add_child(_bg)
+	var m := MarginContainer.new()
+	K.full(m)
+	m.mouse_filter = Control.MOUSE_FILTER_PASS
+	# In the table view's area the content stays a readable width, centred.
+	var side := 16.0
+	if area and size.x > 0.0 and tab != "Map":
+		side = maxf(16.0, (size.x / K.S - AREA_MAX_W) / 2.0)
+	m.add_theme_constant_override("margin_left", int(side * K.S))
+	m.add_theme_constant_override("margin_right", int(side * K.S))
+	m.add_theme_constant_override("margin_top", int(top_margin * K.S))
+	add_child(m)
+	var vb := K.VB(10)
+	m.add_child(vb)
+	if area:
+		vb.add_child(_area_tabs())
+	else:
+		vb.add_child(_header())
+	scroll = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	K.slim_scrollbar(scroll, t)
+	scroll.gui_input.connect(_swipe_input)
+	vb.add_child(scroll)
+	if tab == "Map":
+		# The battle map takes the whole area, unscrolled (the docked table view).
+		scroll.visible = false
+		scroll.size_flags_vertical = Control.SIZE_FILL
+		var mv := map_view()
+		mv.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		vb.add_child(mv)
+	var page := K.VB(10)
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(page)
+	match tab:
+		"Sheet": _page_sheet(page)
+		"Spells": _page_spells(page)
+		"Skills": _page_skills(page)
+		"Features": _page_features(page)
+		"Gear": _page_gear(page)
+		"Notes": _page_notes(page)
+		"Map": pass
+	page.add_child(K.gap(12))
+	if not area:
+		vb.add_child(_bottom_nav())
+	if not area:
+		_ask_pill()
+		if storage != null:
+			_swipe_hint.call_deferred()
+	overlay = Control.new()
+	K.full(overlay)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(overlay)
+	var keep: int = _scroll_keep.get(tab, 0)
+	if keep > 0:
+		(func(): scroll.scroll_vertical = keep).call_deferred()
+	if _ask_reopen:
+		_ask_reopen = false
+		_ask_open(false)
+
+func _changed() -> void:
+	if storage != null:
+		storage.save(ch)
+	rebuild()
+	play_changed.emit()
+
+# The area's tabs, along its top (table view).
+func _area_tabs() -> Control:
+	var seg := K.HB(0)
+	for name in AREA_TABS:
+		var on: bool = name == tab
+		var c := K.P({"fill": Color(t.accent, 0.18) if on else Color(0, 0, 0, 0), "radius": 12}, K.L(name, t.fb, 15, t.accent if on else t.text2), [14, 7, 14, 7])
+		K.on_tap(c, _go.bind(name))
+		seg.add_child(c)
+	return K.HB(8, [K.P(t.chip, seg, [2, 2, 2, 2]), K.expand(K.gap(0))])
+
+# ---------- header ----------
+
+func _header() -> Control:
+	var id := U.dg(ch, "identity")
+	var cls := []
+	for c in U.ag(ch, "classes"):
+		var txt := "%s %d" % [c.get("name"), int(U.num(c.get("level")))]
+		if U.truthy(c.get("subclass")):
+			txt += " (%s)" % short_subclass(str(c.subclass))
+		cls.append(txt)
+	var sub_text := "%s · %s · %s" % [_species(id), " / ".join(cls), U.dg(ch, "meta").get("rules", "")]
+	var sub := K.VB(0, [K.L(str(id.get("name", "?")), t.fh, 25, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+		K.L(sub_text, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+	sub.alignment = BoxContainer.ALIGNMENT_CENTER
+	K.on_tap(sub, _menu)
+	var portrait := K.on_tap(_portrait_frame(58 * K.portrait_scale), func(): back_requested.emit())
+	if not table_button:
+		var rest1 := K.on_tap(K.P(t.chip, K.L("Rest", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 6, 12, 6]), _rest_menu)
+		return K.HB(12, [portrait, K.expand(sub), K.center_v(rest1)])
+	# Join, then ● Map, above Rest (the user's pick B, 2026-12-08): playing together with the phone
+	# upright. Rest sits by the class line. Each one's tap area is half the header's height and a
+	# little wider than it looks (two small buttons stacked were hard to hit), the header no taller.
+	var hit := maxf(30.0, 58.0 * K.portrait_scale / 2.0)
+	var chip := K.P(t.chip, K.L("Rest", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 4, 12, 4])
+	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var rest := MarginContainer.new()
+	rest.add_theme_constant_override("margin_left", int(10 * K.S))
+	rest.custom_minimum_size.y = hit * K.S
+	rest.add_child(chip)
+	K.on_tap(rest, _rest_menu)
+	var table := TableButton.new().setup(t, ch, self, _map_saved, _sheet)
+	table.hit_h = hit
+	return K.HB(2, [portrait, K.gap(0, 8), K.expand(sub), K.center_v(K.VB(0, [table, rest]))])
+
+# ---------- status: conditions, concentration, inspiration, advantage on the next roll ----------
+# The user's pick (2026-12-06): A, a row of pills under hit points, each with an x to end it
+# and "+ Status" to add; advantage or disadvantage for the next roll also rings the portrait
+# (B's idea), and two d20s show both numbers.
+
+var _status_flow: HFlowContainer
+var _rings := []  # the portrait rings (header and the table's rail) to redraw
+
+func _status_row() -> Control:
+	_status_flow = HFlowContainer.new()
+	_status_flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	_status_flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	_fill_status(_status_flow)
+	return _status_flow
+
+func _fill_status(flow: HFlowContainer) -> void:
+	for c in flow.get_children():
+		c.queue_free()
+	for st in status_list():
+		flow.add_child(_status_chip(st, 34))
+	var add := K.P({"fill": t.chip.fill, "radius": 17}, K.L("+", t.fb, 20, t.text2, HORIZONTAL_ALIGNMENT_CENTER), 0)
+	add.custom_minimum_size = Vector2(34, 34) * K.S
+	add.tooltip_text = "Add a status"
+	K.on_tap(add, _status_menu)
+	flow.add_child(add)
+
+# What's on, in the row's order: [{key (the icon), name (the tooltip), col, info (a tap), badge}].
+# Advantage and disadvantage can't both be on, so at most 18; 9 fit across a phone.
+func status_list() -> Array:
+	var out := []
+	match Play.next_roll(ch):
+		"adv": out.append({"key": "adv", "name": "Advantage on the next roll", "col": t.success, "info": _next_info})
+		"dis": out.append({"key": "dis", "name": "Disadvantage on the next roll", "col": t.danger, "info": _next_info})
+	if Play.inspiration(ch):
+		out.append({"key": "inspiration", "name": "Heroic Inspiration" if _rules() == "2024" else "Inspiration", "col": t.accent, "info": _insp_info})
+	var conc := Play.concentration(ch)
+	if conc != "":
+		out.append({"key": "concentration", "name": "Concentrating on " + conc, "col": t.success, "info": _conc_info})
+	for n in Effects.active(ch):
+		out.append({"key": str(Effects.TOGGLES.get(n, {}).get("icon", "effect")), "name": "Raging" if n == "Rage" else n, "col": FX_COL, "info": _fx_info.bind(n)})
+	# A lasting spell (Divine Favor in 5.2): on until ended or the fight it was cast in is over.
+	for n in SrdSpells.lasting_active(ch, _fight_id(), _fight_round()):
+		out.append({"key": "effect", "name": str(n), "col": FX_COL, "info": _lasting_info.bind(str(n))})
+	for c in Play.conditions(ch):
+		out.append({"key": c, "name": c, "col": cond_col(c), "info": _cond_info.bind(c)})
+	var ex := Play.exhaustion(ch)
+	if ex > 0:
+		out.append({"key": "exhaustion", "name": "Exhaustion level %d" % ex, "col": cond_col("Exhaustion"), "info": _exh_info, "badge": str(ex)})
+	return out
+
+# A condition's colour by how bad it is (the user's pick, B): red can't act, orange hindered,
+# purple charmed, blue helps you.
+const COND_ORANGE := Color("#d68c46")
+const FX_COL := Color("#e8743b")  # Rage and other abilities in play (core/effects.gd)
+const COND_PURPLE := Color("#aa7dd2")
+const COND_BLUE := Color("#6496dc")
+func cond_col(c: String) -> Color:
+	if c in Play.INCAPACITATING:
+		return t.danger
+	match c:
+		"Charmed": return COND_PURPLE
+		"Invisible": return COND_BLUE
+	return COND_ORANGE
+
+# A round status chip, `sz` units: its icon (and a level badge), the full name on mouse-over,
+# a tap opens what it means (with End it / Remove effect).
+func _status_chip(st: Dictionary, sz: float, tap := true) -> Control:
+	var col: Color = st.col
+	var p := K.P({"fill": Color(col, 0.16), "radius": sz / 2.0, "border": Color(col, 0.75), "bw": 1.4}, null, 0)
+	p.custom_minimum_size = Vector2(sz, sz) * K.S
+	var g := K.glyph(str(st.key), col, sz, 0.56)
+	p.add_child(g)
+	if st.get("badge"):
+		var b := K.P({"fill": col, "radius": 7}, K.L(str(st.badge), t.fb, 10, t.card.fill, HORIZONTAL_ALIGNMENT_CENTER), [4, 0, 4, 0])
+		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var m := Control.new()
+		m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		m.add_child(b)
+		b.position = Vector2(sz - 12, sz - 14) * K.S
+		p.add_child(m)
+	p.tooltip_text = str(st.name)
+	if tap:
+		K.on_tap(p, st.info)
+	else:
+		p.mouse_filter = Control.MOUSE_FILTER_PASS
+	return p
+
+func _exh_info() -> void:
+	var ex := Play.exhaustion(ch)
+	_info_sheet("Exhaustion %d" % ex, cond_col("Exhaustion"), Play.exhaustion_rule(ch, ex) + "\n\nNot this time leaves it out of your next d20 roll only.",
+		[["One level less", t.text, _status_set.bind("exh", ex - 1)], ["Not this time", t.text, func():
+			Play.skip_once(ch, "Exhaustion")
+			_status_saved()], ["Remove effect", t.text, _status_set.bind("exh", 0)]])
+
+# Change one thing: "next" (""/"adv"/"dis"), "insp" (bool), "conc" (a spell or ""), "cond:<name>"
+# (bool), "exh" (0–6). Saved; the row, the rings and the other views follow.
+func _status_set(what: String, val, quiet := false) -> void:
+	var ended := ""
+	match what:
+		"next": Play.set_next_roll(ch, val)
+		"insp": Play.set_inspiration(ch, val)
+		"conc":
+			if val == "":
+				Play.end_concentration(ch)
+			else:
+				Play.concentrate(ch, val)
+		"exh": Play.set_exhaustion(ch, val)
+		_:
+			if what.begins_with("cond:"):
+				ended = Play.set_condition(ch, what.substr(5), val)
+			elif what.begins_with("fx:"):
+				var said := Effects.set_on(ch, what.substr(3), val)
+				if said != "" and not quiet:
+					_toast(what.substr(3), said, "")
+	_status_saved()
+	if ended != "" and not quiet:
+		_toast(what.substr(5), "%s ends: you can't keep concentrating while %s." % [ended, what.substr(5).to_lower()], "")
+
+func _status_saved() -> void:
+	_changed_quiet()
+	if is_instance_valid(_status_flow):
+		_fill_status(_status_flow)
+	_redraw_rings()
+	play_changed.emit()
+
+# A one-roll advantage or disadvantage was used up by a roll.
+func _roll_spent() -> void:
+	_status_saved()
+
+func _redraw_rings() -> void:
+	_rings = _rings.filter(func(r): return is_instance_valid(r))
+	for r in _rings:
+		r.queue_redraw()
+
+# The portrait's ring while the next roll has advantage (the success colour) or disadvantage
+# (the danger colour), with a small ADV or DIS tag. Lies over a portrait of `size`.
+func adv_ring(size: float) -> Control:
+	var c := K.drawn(Vector2(size, size), func(c: Control):
+		var mode := Play.next_roll(ch)
+		if mode == "":
+			return
+		var col: Color = t.success if mode == "adv" else t.danger
+		var r := size * K.S / 2.0
+		# A soft glow outside the ring (the user liked the idea, 2026-12-06).
+		for g in 5:
+			c.draw_arc(Vector2(r, r), r + (3.0 + g * 2.0) * K.S, 0, TAU, 64, Color(col, 0.28 * (1.0 - g / 5.0)), 2.5 * K.S, true)
+		c.draw_arc(Vector2(r, r), r + 1.0 * K.S, 0, TAU, 64, col, 3.0 * K.S, true)
+		var tag := "ADV" if mode == "adv" else "DIS"
+		var fs := int(10 * K.S)
+		var tw: float = t.fb.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var box := Rect2(Vector2(-4 * K.S, -2 * K.S), Vector2(tw + 10 * K.S, 16 * K.S))
+		c.draw_style_box(_tag_box(col), box)
+		c.draw_string(t.fb, box.position + Vector2(5 * K.S, 12 * K.S), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, t.card.fill))
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rings.append(c)
+	return c
+
+func _tag_box(col: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(int(6 * K.S))
+	return sb
+
+# ---------- the Status sheet: everything to add or end ----------
+
+func _status_menu() -> void:
+	var v := K.VB(10)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(sc, t)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
+	sc.custom_minimum_size.y = minf(560 * K.S, size.y * 0.75)
+	_sheet(sc)
+	_fill_status_menu(v)
+
+func _fill_status_menu(v: VBoxContainer) -> void:
+	for c in v.get_children():
+		c.queue_free()
+	var again := func(what: String, val):
+		_status_set(what, val)
+		_fill_status_menu(v)
+	v.add_child(K.L("Status", t.fh, 20, t.text))
+	# The next roll
+	v.add_child(K.L("NEXT ROLL", t.fb, 11, t.text2))
+	var nr := Play.next_roll(ch)
+	v.add_child(_chip_flow([
+		_toggle("Advantage", nr == "adv", t.success, again.bind("next", "" if nr == "adv" else "adv"), "adv"),
+		_toggle("Disadvantage", nr == "dis", t.danger, again.bind("next", "" if nr == "dis" else "dis"), "dis")]))
+	v.add_child(_small("For one d20 roll (an attack, check or save), then it ends. Conditions add their own when they apply. Both at once cancel out."))
+	# Inspiration
+	var insp := Play.inspiration(ch)
+	v.add_child(K.L("INSPIRATION", t.fb, 11, t.text2))
+	v.add_child(_chip_flow([_toggle("Heroic Inspiration" if _rules() == "2024" else "Inspiration", insp, t.accent, again.bind("insp", not insp), "inspiration")]))
+	# Concentration: the concentration spells the character can cast
+	var conc := Play.concentration(ch)
+	v.add_child(K.L("CONCENTRATING ON", t.fb, 11, t.text2))
+	var cline := conc_line_ui(14, _fill_status_menu.bind(v))
+	if cline != null:
+		v.add_child(cline)
+	var opts := []
+	for sp in s.spells:
+		if sp.get("concentration") and (int(sp.level) == 0 or sp.prepared):
+			opts.append(_toggle(str(sp.name), conc == str(sp.name), t.success, again.bind("conc", "" if conc == str(sp.name) else str(sp.name)), "concentration"))
+	if conc != "" and not opts.any(func(o): return o.get_meta("label", "") == conc):
+		opts.push_front(_toggle(conc, true, t.success, again.bind("conc", ""), "concentration"))
+	if opts.is_empty():
+		v.add_child(_small("No concentration spells prepared. Casting one starts it here."))
+	else:
+		v.add_child(_chip_flow(opts))
+	# Abilities in play: Rage and the like, while on (core/effects.gd), for those who have them.
+	var fx := Effects.toggles(ch)
+	if fx.size():
+		v.add_child(K.L("ABILITIES IN PLAY", t.fb, 11, t.text2))
+		v.add_child(_chip_flow(fx.map(func(n): return _toggle(n, Effects.is_on(ch, n), FX_COL, again.bind("fx:" + n, not Effects.is_on(ch, n)), str(Effects.TOGGLES[n].get("icon", "effect"))))))
+		v.add_child(_small("While on, the app counts it: resistances when the DM's damage comes, advantage on rolls, extra damage. A rest ends it."))
+	# Conditions
+	v.add_child(K.L("CONDITIONS", t.fb, 11, t.text2))
+	var have := Play.conditions(ch)
+	var conds := []
+	for c in Play.CONDITIONS:
+		var tg := _toggle(c, c in have, cond_col(c), again.bind("cond:" + c, not (c in have)), c)
+		K.on_hold(tg, _cond_info.bind(c))
+		conds.append(tg)
+	v.add_child(_chip_flow(conds))
+	v.add_child(_small("Tap to add or end one; hold one for what it does."))
+	# Exhaustion
+	var ex := Play.exhaustion(ch)
+	v.add_child(K.HB(6, [K.center_v(K.glyph("exhaustion", t.text2, 14, 0.85)), K.L("EXHAUSTION", t.fb, 11, t.text2)]))
+	var lv := []
+	for i in 7:
+		var b := _toggle(str(i), i == ex, t.accent if i == 0 else cond_col("Exhaustion"), again.bind("exh", i))
+		b.custom_minimum_size.x = 40 * K.S
+		lv.append(b)
+	v.add_child(_chip_flow(lv))
+	v.add_child(_small(Play.exhaustion_rule(ch, ex)))
+
+func _rules() -> String:
+	return str(U.dg(ch, "meta").get("rules", "2014"))
+
+func _small(text: String) -> Control:
+	return K.L(text, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+
+func _chip_flow(kids: Array) -> Control:
+	var f := HFlowContainer.new()
+	f.add_theme_constant_override("h_separation", int(6 * K.S))
+	f.add_theme_constant_override("v_separation", int(6 * K.S))
+	for k in kids:
+		f.add_child(k)
+	return f
+
+# A chip that's on (filled in its colour) or off (plain); a tap calls fn.
+func _toggle(text: String, on: bool, col: Color, fn: Callable, icon := "") -> Control:
+	var row := K.HB(5)
+	if icon != "":
+		row.add_child(K.center_v(K.glyph(icon, col if on else t.text2, 17, 0.85)))
+	row.add_child(K.L(text, t.fb, 14, col if on else t.text, HORIZONTAL_ALIGNMENT_CENTER))
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var p := K.P({"fill": Color(col, 0.18) if on else t.chip.fill, "radius": 15, "border": col if on else Color(0, 0, 0, 0), "bw": 1.2}, row, [12, 7, 12, 7])
+	p.set_meta("label", text)
+	K.on_tap(p, fn)
+	return p
+
+# ---------- what each pill means ----------
+
+func _info_sheet(title: String, col: Color, text: String, buttons: Array) -> void:
+	var v := K.VB(10)
+	v.add_child(K.L(title, t.fh, 20, col))
+	v.add_child(K.L(text, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	# Three buttons: the first gets its own row (the long "Roll CON save +2"), the rest share one.
+	var first := K.HB(10)
+	var row := K.HB(10)
+	if buttons.size() > 2:
+		v.add_child(first)
+	v.add_child(row)
+	var holder := _sheet(v)
+	for i in buttons.size():
+		var b: Array = buttons[i]
+		var fn: Callable = b[2]
+		(first if buttons.size() > 2 and i == 0 else row).add_child(_button(b[0], t.roll_btn, b[1], func():
+			holder.queue_free()
+			fn.call()))
+
+func _cond_info(c: String) -> void:
+	var eg: String = {"Frightened": " (the source of your fear is out of sight, say)", "Invisible": " (the target can see you, say)"}.get(c, "")
+	_info_sheet(c, t.danger, str(Play.CONDITION_RULES.get(c, "")) + "\n\nNot this time leaves it out of your next d20 roll only%s." % eg,
+		[["Not this time", t.text, func():
+			Play.skip_once(ch, c)
+			_status_saved()], ["Remove effect", t.text, _status_set.bind("cond:" + c, false)]])
+
+func _next_info() -> void:
+	var adv := Play.next_roll(ch) == "adv"
+	_info_sheet("Advantage" if adv else "Disadvantage", t.success if adv else t.danger,
+		"Your next d20 roll (an attack, check or save) rolls two d20s and keeps the %s. The message shows both." % ("higher" if adv else "lower"),
+		[["End it", t.text, _status_set.bind("next", "")]])
+
+func _insp_info() -> void:
+	if _rules() == "2024":
+		_info_sheet("Heroic Inspiration", t.accent, "Spend it to reroll any one die right after rolling it; you must use the new roll.",
+			[["Reroll my last d20", t.accent, _heroic_reroll], ["Remove", t.text, _status_set.bind("insp", false)]])
+	else:
+		_info_sheet("Inspiration", t.accent, "Spend it for advantage on one attack roll, saving throw or ability check.",
+			[["Use it", t.accent, func():
+				Play.set_inspiration(ch, false)
+				_status_set("next", "adv")], ["Remove", t.text, _status_set.bind("insp", false)]])
+
+# 2024: spend Heroic Inspiration to reroll the d20 just rolled (within 2 minutes); the new roll stands.
+func _heroic_reroll() -> void:
+	if _last_d20.is_empty() or Time.get_ticks_msec() - int(_last_d20.ms) > 120000:
+		_toast("Heroic Inspiration", "Roll first, then use it to reroll that d20. It's still yours.", "")
+		return
+	_status_set("insp", false)
+	var nd := randi_range(1, 20)
+	var total: int = nd + int(_last_d20.bonus) - int(_last_d20.minus)
+	_toast("Heroic Inspiration", [["The d20 (%d) rerolled: %d" % [_last_d20.d, nd], t.accent],
+		["d20 (%d) %s %d%s = %d%s" % [nd, "+" if _last_d20.bonus >= 0 else "−", absi(_last_d20.bonus), " − %d exhaustion" % _last_d20.minus if _last_d20.minus > 0 else "", total, "  natural 20!" if nd == 20 else ("  natural 1" if nd == 1 else "")], t.text]], [[str(total), t.accent]])
+	_last_d20 = {}
+
+func _fx_info(n: String) -> void:
+	_info_sheet("Raging" if n == "Rage" else n, FX_COL, Effects.text(ch, n), [["End it", t.text, _status_set.bind("fx:" + n, false)]])
+
+func _conc_info() -> void:
+	var conc := Play.concentration(ch)
+	var mk := SrdSpells.mark_of(ch, conc)
+	var btns := [["End it", t.text, _status_set.bind("conc", "")]]
+	if "mark" in SrdSpells.tags(ch, conc):
+		btns.push_front(["Move the mark" if not mk.is_empty() else "Mark someone", t.accent, move_mark])
+	_info_sheet("Concentrating on " + conc + ((" (%s)" % mk.name) if not mk.is_empty() else ""), t.success,
+		"It ends if you cast another concentration spell, become incapacitated, or fail the CON save after taking damage (DC 10, or half the damage if higher). Tap − on your hit points and the app asks for the save.",
+		btns)
+
+# ---------- the concentration check after damage ----------
+# The − button takes 1 at a time, so taps up to 2.5 s apart add up before the check is asked
+# (the user, 2026-12-06: a longer wait).
+
+var _conc_dmg := 0
+var _conc_gen := 0  # only the last tap's wait asks
+
+# A tree timer, not a child Timer: every − tap rebuilds the sheet, which frees its children.
+func _conc_hit(dmg: int) -> void:
+	if Play.concentration(ch) == "" or not is_inside_tree():
+		return
+	_conc_dmg += dmg
+	_conc_gen += 1
+	var gen := _conc_gen
+	get_tree().create_timer(2.5).timeout.connect(func():
+		if gen == _conc_gen:
+			_conc_ask())
+
+func _conc_ask() -> void:
+	var dmg := _conc_dmg
+	_conc_dmg = 0
+	var conc := Play.concentration(ch)
+	if conc == "" or dmg <= 0:
+		return
+	if int(Rules.compute(ch).hitPoints.current) <= 0:
+		_status_set("conc", "")
+		_toast(conc, "%s ends: you dropped to 0 hit points." % conc, "")
+		return
+	var dc := Play.concentration_dc(ch, dmg)
+	var bonus := int(s.saves.con.total)
+	_info_sheet("Concentration check", t.success,
+		"You took %d damage while keeping %s.\nCON save, DC %d (half the damage, at least 10)." % [dmg, conc, dc],
+		[["Roll CON save " + U.signed(bonus), t.success, _conc_roll.bind(dc, bonus)],
+		["Lost it", t.danger, _status_set.bind("conc", "")], ["Kept it", t.text, func(): pass]])
+
+func _conc_roll(dc: int, bonus: int) -> void:
+	var conc := Play.concentration(ch)
+	var r: Array = await _d20("save", "con", bonus, "Concentration save")
+	if r.is_empty():
+		return
+	var kept: bool = int(r[1]) >= dc
+	var lines: Array = r[3] + [[r[0], t.text], ["DC %d: %s" % [dc, ("you keep " + conc) if kept else (conc + " ends")], t.success if kept else t.danger]]
+	if not kept:
+		_status_set("conc", "")
+	_toast("Concentration save", lines, [[str(r[1]), t.success if kept else t.danger]])
+
+# ---------- portrait ----------
+
+# "Portrait" is reached from a row in the name-tap menu and from a pencil badge on the portrait
+# (the user's pick: A plus the badge, so players can see it's there).
+
+func _portrait_frame(size: float) -> Control:
+	var f := K.portrait(str(U.dg(ch, "identity").get("name", "?")), size, t, Portraits.texture(str(ch.get("id", ""))), _frame())
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(size, size) * K.S
+	holder.add_child(f)
+	holder.add_child(adv_ring(size))
+	# The badge is 22 dp to see; its touch area is 40 dp, and it stops the tap reaching the
+	# portrait (which goes back to the list).
+	var b := K.P({"fill": t.card.fill, "radius": 11, "border": Color(t.accent, 0.8), "bw": 1.2}, K.icon("pencil", t.accent, 11), [5, 5, 5, 5])
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hit := Control.new()
+	hit.custom_minimum_size = Vector2(40, 40) * K.S
+	hit.size = hit.custom_minimum_size
+	hit.position = Vector2(size - 29, size - 29) * K.S
+	b.position = Vector2(9, 9) * K.S
+	hit.add_child(b)
+	K.on_tap(hit, _menu)  # the full menu: Portrait row and art themes (the user's pick, B)
+	hit.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.add_child(hit)
+	return holder
+
+# The Portrait sheet: a large preview, your own picture, D&D Beyond's, the initials.
+func _portrait_menu() -> void:
+	var v := K.VB(10)
+	v.add_child(K.L("Portrait", t.fh, 20, t.text))
+	var holder := _sheet(v)
+	v.add_child(K.center(_big_portrait()))
+	var mode := str(U.dg(ch, "display").get("portrait", ""))
+	var rows := [["Choose a picture", "From your phone's photos or files", true, _choose_picture.bind(holder)]]
+	if U.truthy(U.dg(ch, "identity").get("avatarUrl")):
+		rows.append(["Use D&D Beyond's picture", "The one on the character's D&D Beyond sheet", mode in ["own", "initials"], _portrait_mode.bind("", holder)])
+	rows.append(["Use the initials", "No picture", mode != "initials", _portrait_mode.bind("initials", holder)])
+	rows.append(["Ask the agent for a portrait", "Coming with the agent link", false, Callable()])
+	for r in rows:
+		var on: bool = r[2]
+		var row := K.HB(10, [K.expand(K.VB(0, [K.L(r[0], t.fb, 16, t.text if on else t.text2), K.L(r[1], t.fb, 12, t.text2)])), K.center_v(K.icon("chevron", t.accent if on else Color(t.text2, 0.4), 14))])
+		var p := K.P({"fill": Color(t.accent, 0.06 if on else 0.0), "radius": 10, "border": Color(t.accent, 0.35 if on else 0.12), "bw": 1.0}, row, [12, 8, 10, 8])
+		if on and r[3].is_valid():
+			K.on_tap(p, r[3])
+		v.add_child(p)
+
+# Long press on an attack or a spell: put it on the rail's quick actions (tablet, sheet
+# folded), or take it off. Pinned ones come first there, before the most used.
+func _pin_menu(key: String, name: String) -> void:
+	var v := K.VB(10)
+	v.add_child(K.L(name, t.fh, 20, t.text))
+	var holder := _sheet(v)
+	var on := Play.is_pinned(ch, key)
+	var row := K.HB(10, [K.expand(K.VB(0, [K.L("Take it off the rail" if on else "Pin it to the rail", t.fb, 16, t.text),
+		K.L("The quick actions beside the map when the sheet is folded (tablet)", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
+		K.center_v(K.icon("chevron", t.accent, 14))])
+	var p := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, row, [12, 8, 10, 8])
+	K.on_tap(p, func():
+		holder.queue_free()
+		Play.set_pin(ch, key, not on)
+		_changed())
+	v.add_child(p)
+
+func _big_portrait() -> Control:
+	return K.portrait(str(U.dg(ch, "identity").get("name", "?")), 112, t, Portraits.texture(str(ch.get("id", ""))), _frame())
+
+func _set_display(key: String, val) -> void:
+	if not (ch.get("display") is Dictionary):
+		ch["display"] = {}
+	ch.display[key] = val
+
+func _portrait_mode(mode: String, holder: Control) -> void:
+	holder.queue_free()
+	var id := str(ch.get("id", ""))
+	if mode == "initials":
+		Portraits.remove(id)
+	elif mode == "":
+		Portraits.remove(id)
+		var dl := Portraits.new()
+		add_child(dl)
+		dl.finished.connect(func(_i, ok):
+			dl.queue_free()
+			if not ok:
+				_toast("Portrait", "Couldn't download the D&D Beyond picture.", "")
+			rebuild())
+		dl.fetch(id, str(ch.identity.avatarUrl))
+	_set_display("portrait", mode)
+	_changed()
+
+func _choose_picture(holder: Control) -> void:
+	holder.queue_free()
+	var fd := FileDialog.new()
+	fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.use_native_dialog = true
+	fd.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Pictures"])
+	fd.title = "Choose a portrait"
+	add_child(fd)
+	fd.file_selected.connect(func(path: String):
+		fd.queue_free()
+		if Portraits.save_bytes(str(ch.get("id", "")), FileAccess.get_file_as_bytes(path)):
+			_set_display("portrait", "own")
+			_changed()
+		else:
+			_toast("Portrait", "That file isn't a picture the app can read (PNG, JPEG or WebP).", ""))
+	fd.canceled.connect(fd.queue_free)
+	fd.popup_centered_ratio(0.9)
+
+# "School of Evocation" → "Evocation", so the header line keeps the rules year on a phone.
+static func short_subclass(name: String) -> String:
+	for pre in ["The ", "School of ", "Path of the ", "Path of ", "College of ", "Circle of the ", "Circle of ", "Oath of the ", "Oath of ", "Way of the ", "Way of "]:
+		if name.begins_with(pre):
+			return name.trim_prefix(pre)
+	return name.trim_suffix(" Domain")
+
+func _species(id: Dictionary) -> String:
+	var sp := str(U.orv(id.get("species"), ""))
+	return sp.replace(" (Variant)", "")
+
+# ---------- Sheet tab ----------
+
+func _page_sheet(page: VBoxContainer) -> void:
+	page.add_child(_hp_card())
+	page.add_child(_status_row())
+	page.add_child(_chips())
+	page.add_child(_abilities())
+	var tr := _trackers_card()
+	if tr:
+		page.add_child(tr)
+	page.add_child(_attacks_card())
+
+func _hp_card() -> Control:
+	var hp: Dictionary = s.hitPoints
+	var hpnum := K.HB(4, [K.L(str(hp.current), t.fn, 40, t.text), K.center_v(K.L("/ %d" % hp.max, t.fn, 20, t.text2))])
+	if hp.temp > 0:
+		hpnum.add_child(K.center_v(K.P({"fill": Color(t.success, 0.18), "radius": 8}, K.L("+%d temp" % hp.temp, t.fb, 13, t.success), [8, 2, 8, 2])))
+	var info := "Temp %d  ·  Hit dice %s" % [hp.temp, Play.hit_dice_text(ch)]
+	var dstate: String = Play.death_state(ch) if int(hp.current) <= 0 and int(hp.max) > 0 else ""
+	var label := K.L("HIT POINTS" + ({"down": " · DOWN", "stable": " · STABLE", "dead": " · DEAD"}.get(dstate, "")), t.fb, 11, t.text2 if dstate == "" else (t.success if dstate == "stable" else t.danger))
+	var col := K.VB(4, [label, hpnum,
+		K.bar(float(hp.current) / maxf(1, hp.max), Color(t.text2, 0.2), t.danger, 8), K.L(info, t.fb, 12, t.text2)])
+
+	K.on_tap(col, _breakdown.bind("Hit points", "%d max" % hp.max, hp.parts))
+	var minus := K.P(t.round_btn_red, K.L("−", t.fn, 28, t.danger, HORIZONTAL_ALIGNMENT_CENTER), 0)
+	minus.custom_minimum_size = Vector2(52, 52) * K.S
+	var plus := K.P(t.round_btn_green, K.L("+", t.fn, 28, t.success, HORIZONTAL_ALIGNMENT_CENTER), 0)
+	plus.custom_minimum_size = Vector2(52, 52) * K.S
+	K.on_tap(minus, _hp_step.bind(-1))
+	K.on_tap(plus, _hp_step.bind(1))
+	var inner: Control = K.HB(10, [K.expand(col), K.center_v(minus), K.center_v(plus)])
+	if dstate != "":
+		inner = K.VB(8, [inner, _death_row(dstate)])  # its own line: a phone is too narrow beside the buttons
+		if dstate != "down":
+			inner.add_child(K.L(DeathSaves.after_text(dstate), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	return _hl(K.P(t.card, inner, [16, 12, 12, 12]), ["HP", "Temp HP"])
+
+# Down at 0 HP (the user's pick, 2026-12-07, C): the death saves on the Hit Points card. A tap on
+# a circle fixes a mistake (it fills up to that one, or empties the last one); Roll rolls one.
+func _death_row(state: String) -> Control:
+	var ds: Dictionary = Play.death_saves(ch)
+	var tap := func(kind: String, i: int):
+		var cur: Dictionary = Play.death_saves(ch)
+		var n := int(cur[kind])
+		var to := i if n == i + 1 else i + 1
+		if kind == "success":
+			Play.set_death_saves(ch, to, int(cur.fail))
+		else:
+			Play.set_death_saves(ch, int(cur.success), to)
+		_changed()
+	var row := K.HB(10, [K.center_v(K.L("Death saves", t.fb, 12, t.text2)), K.center_v(DeathSaves.pips(t, int(ds.success), int(ds.fail), 20.0, tap))])
+	if state == "down":
+		var b := K.P({"fill": t.danger, "radius": 10}, K.L("Roll", t.fb, 14, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [14, 4, 14, 4])
+		K.on_tap(b, _roll_death)
+		b.mouse_filter = Control.MOUSE_FILTER_STOP
+		row.add_child(K.center_v(b))
+	return row
+
+func _roll_death() -> void:
+	var r: Dictionary = await DeathSaves.roll(get_tree(), t, ch, RollPad.real_dice(), _changed)
+	if r.is_empty():
+		return
+	var said := str(r.get("said", ""))
+	var good := said.begins_with("a success") or said.begins_with("up")
+	var lines := [[said.substr(0, 1).to_upper() + said.substr(1), t.success if good else t.danger]]
+	if str(r.get("state", "")) == "down":
+		lines.append(["Still at 0 HP and unconscious", t.text2])
+	_toast("Death save%s" % (" (your die)" if r.get("real", false) else ""), lines, [[str(int(r.get("d", 0))), t.success if good else t.danger]])
+
+func _hp_step(d: int) -> void:
+	if d < 0:
+		Play.damage(ch, -d)
+		_conc_hit(-d)
+	else:
+		Play.heal(ch, d)
+	_changed()
+
+func _chips() -> Control:
+	var walk = s.speeds.filter(func(x): return x.type == "walk")
+	var chips := [["AC", str(s.armorClass.total), "Armor class", s.armorClass.parts],
+		["INIT", U.signed(s.initiative.total), "Initiative", s.initiative.parts],
+		["SPEED", str(walk[0].value if walk.size() else 0), "Speed", _speed_parts()],
+		["PROF", U.signed(s.profBonus), "Proficiency bonus", [{"label": "Character level %d" % s.level, "value": s.profBonus}]]]
+	if s.casting.size() > 0:
+		var cst: Dictionary = s.casting[0]
+		var am: int = s.abilities[cst.ability].mod
+		var ab: String = Rules.SHORT[cst.ability]
+		chips.append(["SPELL DC", str(cst.dc), "Spell save DC (%s)" % cst.className,
+			[{"label": "Base", "value": 8, "plain": true}, {"label": "Proficiency", "value": s.profBonus}, {"label": ab + " modifier", "value": am}]])
+		chips.append(["SPELL", U.signed(cst.attack), "Spell attack (%s)" % cst.className,
+			[{"label": "Proficiency", "value": s.profBonus}, {"label": ab + " modifier", "value": am}]])
+	var row := K.HB(6)
+	for c in chips:
+		var pc := K.P(t.chip, K.VB(0, [K.L(c[0], t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER), K.L(c[1], t.fn, 21, t.text, HORIZONTAL_ALIGNMENT_CENTER)]), [2, 7, 2, 7])
+		pc.add_child(K.corner_dot(Color(t.accent, 0.8)))
+		# Initiative and spell attack roll on a tap; every chip shows its breakdown when held
+		# (or right-clicked). The rest have nothing to roll, so a tap shows it too.
+		var show := _breakdown.bind(c[2], c[1], c[3])
+		match c[0]:
+			"INIT": K.on_tap(pc, _roll_check.bind("Initiative", int(s.initiative.total), "init", "dex"))
+			"SPELL": K.on_tap(pc, _roll_check.bind("Spell attack", int(s.casting[0].attack), "attack"))
+			_: K.on_tap(pc, show)
+		K.on_hold(pc, show)
+		if c[0] == "AC":
+			_hl(pc, ["AC"])
+		row.add_child(K.expand(pc))
+	return row
+
+func _speed_parts() -> Array:
+	var out := []
+	for sp in s.speeds:
+		out.append({"label": str(sp.type).capitalize(), "value": "%d ft." % sp.value, "plain": true})
+	return out
+
+func _abilities() -> Control:
+	var row := K.HB(6)
+	for a in Rules.ABILS:
+		var ab: Dictionary = s.abilities[a]
+		var sv: Dictionary = s.saves[a]
+		var prof: bool = sv.get("prof", false)
+		var save := K.HB(3, [K.L("save " + U.signed(sv.total), t.fb, 11, t.accent if prof else t.text2)])
+		save.alignment = BoxContainer.ALIGNMENT_CENTER
+		if prof:
+			save.add_child(K.center_v(K.icon("dot", t.accent, 7)))
+		# A tap on the save line rolls the saving throw (its own touch area, the card's width).
+		var save_hit := K.P({"fill": Color(t.accent, 0.07), "radius": 6}, save, [0, 4, 0, 4])
+		K.on_tap(save_hit, _roll_check.bind(Rules.FULL[a].capitalize() + " saving throw", int(sv.total), "save", a))
+		K.on_hold(save_hit, _ability_breakdown.bind(a))
+		save_hit.mouse_filter = Control.MOUSE_FILTER_STOP
+		var col := K.VB(0, [K.L(Rules.SHORT[a], t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_CENTER), K.L(U.signed(ab.mod), t.fn, 24, t.text, HORIZONTAL_ALIGNMENT_CENTER),
+			K.L(str(ab.score), t.fn, 13, t.text2, HORIZONTAL_ALIGNMENT_CENTER), K.gap(2), save_hit])
+		var pc := K.P(t.abil_card_prof if prof else t.abil_card, col, [3, 8, 3, 6])
+		# Tap: an ability check. Hold (or right-click): the breakdown.
+		K.on_tap(pc, _roll_check.bind(Rules.FULL[a].capitalize() + " check", int(ab.mod), "check", a))
+		K.on_hold(pc, _ability_breakdown.bind(a))
+		row.add_child(K.expand(pc))
+	var hint := K.L("Tap to roll · hold or right-click for the details", t.fb, 11, Color(t.text2, 0.8), HORIZONTAL_ALIGNMENT_CENTER)
+	return K.VB(4, [row, hint])
+
+func _trackers_card() -> Control:
+	var trs: Array = Play.trackers(ch)
+	if trs.is_empty():
+		return null
+	var g := GridContainer.new()
+	g.columns = 3
+	g.mouse_filter = Control.MOUSE_FILTER_PASS
+	g.add_theme_constant_override("h_separation", int(10 * K.S))
+	g.add_theme_constant_override("v_separation", int(12 * K.S))
+	for tr in trs:
+		var left: int = tr.max - tr.used
+		var on: Color = t.success if tr.kind == "resource" else t.accent
+		var reset: String = {"short": "short rest", "long": "long rest", "dawn": "dawn"}.get(tr.reset, "")
+		var col := K.VB(4, [K.L(str(tr.name).to_upper(), t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+		if tr.max <= 8:
+			var r := 7.0 if tr.max <= 5 else 5.0
+			var p := K.pips(tr.max, left, on, on, r, "diamond" if tr.kind == "spell" else "circle")
+			p.gui_input.connect(_pip_input.bind(p, tr, r))
+			col.add_child(p)
+		else:
+			col.add_child(K.L("%d / %d" % [left, tr.max], t.fn, 18, t.text))
+		col.add_child(K.L("%d of %d%s" % [left, tr.max, (" · " + reset) if reset != "" else ""], t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+		g.add_child(_hl(K.expand(col), [str(tr.name)]))
+	return K.P(t.card, g, [14, 10, 10, 10])
+
+# Tap a pip: tapping a filled one spends down to it, an empty one gets back up to it.
+func _pip_input(ev: InputEvent, p: Control, tr: Dictionary, r: float) -> void:
+	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed:
+		p.set_meta("down_at", ev.global_position)
+	if not (ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and not ev.pressed):
+		return
+	# A swipe or a scroll that ends on the pips isn't a tap.
+	if not p.has_meta("down_at") or ev.global_position.distance_to(p.get_meta("down_at")) > 12 * K.S:
+		return
+	p.remove_meta("down_at")
+	var i := clampi(int(ev.position.x / ((r * 2 + 6) * K.S)), 0, tr.max - 1)
+	var left: int = tr.max - tr.used
+	left = i if i < left else i + 1
+	Play.set_used(ch, tr.key, tr.max - left)
+	_changed()
+
+func _attacks_card() -> Control:
+	var v := K.VB(8)
+	v.add_child(K.HB(8, [K.expand(K.L("Attacks", t.fh, 18, t.accent)), K.L("tap a bonus to roll", t.fb, 12, t.text2)]))
+	var first := true
+	for a in s.attacks:
+		if not first:
+			v.add_child(K.line(Color(t.text2, 0.18)))
+		first = false
+		var kind: String = {"weapon": "Weapon", "unarmed": "Melee", "spell": "Cantrip"}.get(a.kind, "")
+		var note := str(a.get("notes", ""))
+		var rm := RegEx.create_from_string("Range \\(([^)]*)\\)").search(note)
+		var sub: String = kind + (" · " + rm.get_string(1) + " ft" if rm else (" · " + note if a.kind == "spell" else ""))
+		var name_col := K.VB(0, [K.L(a.name, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+		var hit := K.P(t.roll_btn, K.HB(5, [K.icon("d20", t.accent, 15), K.L(U.signed(a.toHit), t.fn, 17, t.text)]), [9, 5, 10, 5])
+		hit.custom_minimum_size.x = 72 * K.S  # same width for +2 and +11, so the column lines up
+		K.on_tap(hit, _roll_attack.bind(a))
+		var dmg_parts := str(a.damage).strip_edges().split(" ", false, 1)
+		var dmg := K.VB(0, [K.L(dmg_parts[0], t.fn, 16, t.text, HORIZONTAL_ALIGNMENT_RIGHT),
+			K.L(dmg_parts[1].to_lower() if dmg_parts.size() > 1 else "", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_RIGHT)])
+		dmg.custom_minimum_size = Vector2(74, 0) * K.S
+		K.on_tap(dmg, _roll_damage.bind(a))
+		if a.kind != "spell":
+			K.on_hold(name_col, _pin_menu.bind("a:" + str(a.name), str(a.name)))
+		v.add_child(K.HB(10, [K.expand(name_col), K.center_v(hit), dmg]))
+	return K.P(t.card, v, [14, 12, 14, 12])
+
+# ---------- rolls (a plain result for now; the 3D dice tray comes later) ----------
+
+func _roll_attack(a: Dictionary) -> void:
+	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a))
+	if at == "-":
+		return
+	var h: Array = await _hit_roll(int(a.toHit), "%s to hit" % a.name)
+	if h.is_empty():
+		return
+	Play.count_use(ch, "a:" + str(a.name))
+	_changed_quiet()
+	_turn_used("attack")
+	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "miss": h[2] == 1, "ms": Time.get_ticks_msec()}
+	_toast("%s to hit%s" % [a.name, at], h[3] + [[h[0], hit_col()]], [[str(h[1]), hit_col()]])
+
+# d20 + bonus for an attack: ["Hit: d20 (14) + 5 = 19  natural 20!", 19, the d20, lines before it].
+# Advantage or disadvantage (conditions, or the one set for the next roll) rolls two d20s;
+# the line before says both numbers and why.
+func _hit_roll(bonus: int, title := "Attack") -> Array:
+	var r: Array = await _d20("attack", "", bonus, title)
+	if r.is_empty():
+		return []
+	return ["Hit: " + r[0], r[1], r[2], r[3]]
+
+# A d20 roll: [text "d20 (14) + 5 = 19", total, the d20 that counts, lines [[text, Color]...]
+# to show before it (advantage, disadvantage, exhaustion, an automatic fail)].
+# With real dice (Settings → Dice), the number pad asks what the d20 showed (ui/roll_pad.gd);
+# advantage says to roll two and keep the higher. [] when the player tapped away (no roll).
+func _d20(kind: String, ab: String, bonus: int, title := "") -> Array:
+	var had := Play.next_roll(ch) != ""
+	var r := Play.roll_d20(ch, kind, ab)
+	if RollPad.real_dice():
+		var note := ""
+		if r.mode != "":
+			note = "%s: roll two d20s and keep the %s. (%s)" % ["Advantage" if r.mode == "adv" else "Disadvantage", "higher" if r.mode == "adv" else "lower", r.why]
+		var got: Dictionary = await RollPad.ask(get_tree(), t, title if title != "" else kind.capitalize(), "d20", bonus - int(r.minus), note)
+		if got.has("cancel"):
+			if had:
+				Play.set_next_roll(ch, "adv" if r.mode == "adv" else "dis")  # not used after all
+			return []
+		if got.has("n"):
+			r.d = int(got.n)
+			r.dice = [r.d]
+			r.line = ("%s (%s): you kept %d" % ["Advantage" if r.mode == "adv" else "Disadvantage", r.why, r.d]) if r.mode != "" else ""
+			r["real"] = true
+	if had:
+		_roll_spent()
+	var d: int = r.d
+	var pre := []
+	if r.line != "":
+		pre.append([r.line, t.success if r.mode == "adv" else (t.danger if r.mode == "dis" else t.text2)])
+	var dice_txt := ("d20 (%s)" if not r.get("real", false) else "your d20 (%s)") % (str(d) if r.dice.size() == 1 else "%d, %d" % [r.dice[0], r.dice[1]])
+	var total: int = d + bonus - int(r.minus)
+	var txt := "%s %s %d" % [dice_txt, "+" if bonus >= 0 else "−", absi(bonus)]
+	if r.minus > 0:
+		txt += " − %d exhaustion" % r.minus
+	txt += " = %d%s" % [total, "  natural 20!" if d == 20 else ("  natural 1" if d == 1 else "")]
+	if r.fail != "":
+		pre.append(["Fails on its own (%s)" % r.fail, t.danger])
+	if r.skipped != "":
+		pre.append(["Left out this time: " + r.skipped, t.text2])
+	_last_d20 = {"d": d, "bonus": bonus, "minus": int(r.minus), "ms": Time.get_ticks_msec()}
+	return [txt, total, d, pre]
+
+var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
+
+# The rail's attack: the to-hit and the damage in one message, each in its own colour. A
+# natural 20 rolls the damage dice twice (a critical hit); a natural 1 misses.
+func rail_attack(a: Dictionary) -> void:
+	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a))
+	if at == "-":
+		return
+	var h: Array = await _hit_roll(int(a.toHit), a.name)
+	if h.is_empty():
+		return
+	Play.count_use(ch, "a:" + str(a.name))
+	_changed_quiet()
+	_turn_used("attack")
+	if h[2] == 1:
+		_toast(a.name + at, h[3] + [[h[0], hit_col()], ["A miss, no damage.", t.text2]], [[str(h[1]), hit_col()]])
+		return
+	var dm: Array = await _damage_roll(a, h[2] == 20)
+	var rr: Dictionary = await _rider_roll(a, h[2] == 20)
+	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false)
+	_toast(a.name + at, h[3] + [[h[0], hit_col()], ["Damage: " + dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])),
+		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dm[1]), dmg_col()]] + _rider_right(rr))
+
+# A d20 check, save or attack (a skill, an ability, initiative, the spell attack): d20 + bonus,
+# with advantage or disadvantage when something gives it.
+func _roll_check(title: String, bonus: int, kind := "check", ab := "") -> void:
+	var r: Array = await _d20(kind, ab, bonus, title)
+	if r.is_empty():
+		return
+	if kind == "init":
+		_initiative_rolled(r)
+	var col: Color = hit_col() if kind == "attack" else t.text
+	_toast(title, r[3] + [[r[0], col]], [[str(r[1]), t.accent]])
+
+# The themed d20 button with a skill's bonus; a tap rolls the check.
+func _skill_btn(sk: Dictionary, size := 15.0) -> Control:
+	var pr: bool = U.num(sk.prof) >= 1
+	var b := K.P(t.roll_btn, K.HB(4, [K.center_v(K.icon("d20", t.accent, 13)), K.L(U.signed(sk.total), t.fn, size, t.accent if pr else t.text)]), [8, 4, 8, 4])
+	b.custom_minimum_size.x = 64 * K.S
+	K.on_tap(b, _roll_check.bind(sk.name + " check", int(sk.total), "check", str(sk.get("ability", ""))))
+	K.on_hold(b, _breakdown.bind(sk.name, U.signed(sk.total), sk.parts))
+	return K.center_v(b)
+
+func _roll_damage(a: Dictionary) -> void:
+	var lh := _last_hit
+	var recent: bool = str(lh.get("name", "")) == str(a.name) and Time.get_ticks_msec() - int(lh.get("ms", 0)) < 90000
+	var dm: Array = await _damage_roll(a, recent and lh.get("crit", false))
+	var rr: Dictionary = await _rider_roll(a, recent and lh.get("crit", false))
+	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]), dmg_col()]] + _rider_right(rr))
+	if not (recent and lh.get("miss", false)):
+		_send_attack(str(a.name), int(lh.roll) if recent else -1, recent and lh.get("crit", false), int(dm[1]) + int(rr.add), _dmg_type(a), false)
+	_last_hit = {}
+
+var _last_hit := {}  # the last attack roll from the sheet: its damage, tapped next, goes with it
+
+static func _dmg_type(a: Dictionary) -> String:
+	var d := str(a.get("damage", ""))
+	return d.get_slice(" ", 1).to_lower() if d.contains(" ") else ""
+
+# The roll and damage go to the DM when this player's token aims at a monster (core/table_net.gd
+# send_attack): the DM's device works out hit or miss and the monster's HP goes down at once
+# (ui/hit_card.gd player_attack). roll -1: no attack roll. extra: a save's {save_ab, dc, half}.
+func _send_attack(what: String, roll: int, crit: bool, dmg: int, type: String, save: bool, extra := {}) -> void:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net == null or net.role == "" or net.is_dm() or dmg <= 0:
+		return
+	var tg: Dictionary = net.my_target()
+	if tg.is_empty():
+		return
+	var r := {"who": str(U.dg(ch, "identity").get("name", "")), "attack": what, "to": str(tg.get("name", "")), "to_id": str(tg.get("id", "")),
+		"dmg": dmg, "type": type, "crit": crit, "save": save}
+	r.merge(extra)
+	if roll >= 0:
+		r["roll"] = roll
+	net.send_attack(r)
+
+# The area bar's first line: "Fireball · 8d6 fire · DEX DC 14, half on a save".
+func _area_title(sp: Dictionary) -> String:
+	var bits := [str(sp.name), str(sp.computed.damage.get("text", "")).to_lower()]
+	var sv := str(U.orv(sp.get("save"), ""))
+	if sv != "":
+		bits.append("%s DC %d%s" % [sv.substr(0, 3).to_upper(), int(U.orv(sp.computed.get("dc"), 0)), ", half on a save" if str(sp.get("description", "")).contains("half as much") else ""])
+	return " · ".join(bits.filter(func(x): return str(x) != ""))
+
+# An area spell that landed (ui/area_place.gd): the same damage roll for everyone in it. Each
+# monster goes to the DM (one card, a row each: ui/hit_card.gd); a player in it rolls their own
+# save on their device (core/table_net.gd send_area_hit), unless Sculpt Spells keeps them safe.
+func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: Dictionary) -> void:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net == null or net.role == "" or dmg <= 0:
+		return
+	var who := str(U.dg(ch, "identity").get("name", ""))
+	var names := []
+	var attacks := []
+	for tk in place.monsters:
+		var r := {"who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "to_id": str(tk.get("id", "")), "dmg": dmg, "type": type, "crit": false, "save": not how.is_empty()}
+		r.merge(how)
+		attacks.append(r)
+		names.append(str(tk.get("name", "")))
+	var kept := []
+	var hits := []
+	for tk in place.allies:
+		if place.safe.has(str(tk.get("id", ""))):
+			kept.append(str(tk.get("name", "")))
+			continue
+		var dev: String = str(net.device_id()) if tk.get("me", false) else str(tk.get("owner", ""))
+		var h := {"from": "%s's %s" % [who, sp.name], "who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "dmg": dmg, "type": type}
+		h.merge(how)
+		hits.append({"dev": dev, "h": h})
+		names.append(str(tk.get("name", "")))
+	# The effect plays on every screen first (ui/map_view.gd _area_landed); the damage after it.
+	# A shaped effect (a cone's, a line's) comes Wednesday: for now those get the plain flash.
+	var a: Dictionary = place.get("area", {})
+	var fx := SpellFx.pick(str(sp.name), type) if str(a.get("shape", "sphere")) == "sphere" else ""
+	var e := {"k": "area", "who": who, "name": str(sp.name), "in": names, "safe": kept, "fx": fx, "at": Time.get_unix_time_from_system()}
+	e.merge(Area.to_entry(a) if not a.is_empty() else {"shape": "sphere", "feet": int(place.feet), "c": float(place.origin.x), "r": float(place.origin.y)})
+	if place.get("mid") is Vector2:
+		e["mx"] = place.mid.x
+		e["my"] = place.mid.y
+	if place.get("from") is Vector2:
+		e["fc"] = place.from.x
+		e["fr"] = place.from.y
+	net.log_put(e)
+	net.area_after(SpellFx.delay(fx, place.get("from") is Vector2), attacks, hits)
+
+# An attack's damage: ["1d8 (6) + 3 = 9 piercing", 9]. crit: the dice twice.
+# The fight's id ("" out of one): a lasting spell belongs to the fight it was cast in.
+func _fight_id() -> String:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	return str(net.fight.get("id", "")) if net != null and net.in_fight() else ""
+
+func _fight_round() -> int:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	return int(net.fight.get("round", 0)) if net != null and net.in_fight() else -1
+
+# Move the mark of the spell you concentrate on (Hunter's Mark, Hex): pick again; on your turn in a
+# fight it takes your bonus action. From the concentration line, the opened spell, the Status card.
+func move_mark() -> void:
+	var conc := Play.concentration(ch)
+	var reach := 90
+	for sp in s.spells:
+		if str(sp.name) == conc:
+			reach = TargetPick.spell_reach(sp)
+	var had := not SrdSpells.mark_of(ch, conc).is_empty()
+	var who := await _pick_mark(conc, reach)
+	if who == "":
+		return
+	var netb = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if netb != null and had and netb.is_my_turn():
+		netb.turn_use("bonus", "Bonus: move " + conc)
+	_changed()
+
+# The concentration line (the user, 2026-12-08: on the turn strip and in the Status card):
+# "◎ Concentrating: Hunter's Mark on Goblin" with Drop, and Move the mark when the marked one is
+# down (or nobody is marked yet). null when not concentrating.
+func conc_line_ui(size := 13.0, after := Callable()) -> Control:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var cl := SrdSpells.conc_line(ch, net)
+	if cl.is_empty():
+		return null
+	var text := "Concentrating: " + str(cl.spell)
+	if str(cl.on) != "":
+		text += (" · %s is down" if cl.down else " on %s") % str(cl.on)
+	var row := K.HB(8, [K.center_v(K.glyph("concentration", t.success, size + 6, 0.8)),
+		K.expand(K.L(text, t.fb, size, t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))])
+	var chip := func(label: String, fn: Callable, gold: bool) -> Control:
+		var c := K.P({"fill": Color(t.accent, 0.9) if gold else Color(0, 0, 0, 0), "radius": 12, "border": t.accent if gold else t.text2, "bw": 1.2},
+			K.L(label, t.fb, size, t.bg.fill2 if gold else t.text2), [10, 4, 10, 4])
+		c.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(c, fn)
+		return K.center_v(c)
+	# `after`: what shows the line draws itself again (the Status card, the turn strip; the
+	# tablet, 2026-12-08: Drop ended it but the open card still showed it).
+	var then := func():
+		if after.is_valid():
+			after.call()
+	if cl.mark and net != null and net.role != "" and (cl.down or str(cl.on) == ""):
+		row.add_child(chip.call("Move the mark" if cl.down else "Mark someone", func():
+			await move_mark()
+			then.call(), true))
+	row.add_child(chip.call("Drop", func():
+		_status_set("conc", "")
+		then.call(), false))
+	return row
+
+# Who a mark spell is on: the target picker at a table ("" without one, or cancelled).
+func _pick_mark(spell: String, reach_ft: int) -> String:
+	if not is_inside_tree() or not TargetPick.wanted(get_tree()):
+		return ""
+	var r: Dictionary = await TargetPick.ask(get_tree(), t, "%s · who is it on?" % spell, reach_ft)
+	if r.has("cancel") or str(r.get("id", "")) == "":
+		return ""
+	SrdSpells.set_mark(ch, spell, str(r.id), str(r.get("name", "")))
+	_changed_quiet()
+	return str(r.get("name", ""))
+
+# Spells that add to your weapon hits (Hunter's Mark, Hex, Divine Favor), each on its own line
+# under the weapon's damage (the user's pick B, 2026-12-08). A marked one counts only on its
+# creature: aiming at it, its dice go to the DM with the damage; at another, it says so; with no
+# target known (no table), "if it's your marked target". {lines, add (sent to the DM), more (only if)}.
+func _rider_roll(a: Dictionary, crit: bool) -> Dictionary:
+	var out := {"lines": [], "add": 0, "more": 0}
+	if not (str(a.get("kind", "")) in ["weapon", "unarmed"]):
+		return out
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var aim: Dictionary = net.my_target() if net != null and net.role != "" else {}
+	for rd in SrdSpells.riders_now(ch, _fight_id(), _fight_round()):
+		var sure := true
+		if rd.mark:
+			var mk := SrdSpells.mark_of(ch, str(rd.name))
+			if not mk.is_empty() and not aim.is_empty():
+				if str(aim.get("id", "")) != str(mk.id):
+					var down := false
+					for tk in net.table_tokens():
+						if tk is Dictionary and str(tk.get("id", "")) == str(mk.id) and tk.has("hp") and int(tk.hp) <= 0:
+							down = true
+					out.lines.append([("%s is down: move your %s from the spell (a bonus action)" % [mk.name, rd.name]) if down
+						else ("Not your marked target (%s): no %s" % [mk.name, rd.name]), t.text2])
+					continue
+			else:
+				sure = false  # no table, or nobody marked yet: the player knows
+		var m := RegEx.create_from_string("^(\\d+)d(\\d+)").search(str(rd.dice))
+		var dice := ("%dd%s" % [int(m.get_string(1)) * 2, m.get_string(2)]) if crit and m != null else str(rd.dice)
+		var r: Array = await _roll_text_real(dice, "%s (%s)" % [rd.name, a.name])
+		if r.is_empty():
+			continue
+		out.lines.append(["%s: %s%s" % [rd.name, r[0], (" " + str(rd.type)) if rd.get("type") != null else ""], t.accent])
+		if sure:
+			out.add += int(r[1])
+		else:
+			out.more += int(r[1])
+	return out
+
+# The lines a weapon roll shows for its riders, and the number on the right.
+func _rider_lines(rr: Dictionary, dmg: int) -> Array:
+	var lines: Array = rr.lines.duplicate()
+	if int(rr.more) > 0:
+		lines.append(["%d with it, if it's your marked target" % (dmg + int(rr.add) + int(rr.more)), t.text2])
+	return lines
+
+func _rider_right(rr: Dictionary) -> Array:
+	var n := int(rr.add) + int(rr.more)
+	return [[" +%d" % n, t.accent]] if n > 0 else []
+
+func _damage_roll(a: Dictionary, crit: bool) -> Array:
+	var m := RegEx.create_from_string("(\\d+)d(\\d+)\\s*([+-]\\s*\\d+)?").search(str(a.damage))
+	var typ := str(a.damage).get_slice(" ", 1).to_lower() if str(a.damage).contains(" ") else ""
+	if m == null:
+		return [str(a.damage), int(str(a.damage).to_int())]
+	var n := int(m.get_string(1)) * (2 if crit else 1)
+	var die := int(m.get_string(2))
+	var bonus := int(m.get_string(3).replace(" ", "")) if m.get_string(3) != "" else 0
+	var real: Array = await _real_dice("%dd%d" % [n, die], bonus, "%s damage%s" % [a.name, " (critical: dice twice)" if crit else ""])
+	if real.size():
+		return ["%s%s%s" % [real[0], " " + typ if typ != "" else "", "  critical!" if crit else ""], real[1]]
+	var rolls := []
+	var sum := bonus
+	for i in n:
+		var r := randi_range(1, die)
+		rolls.append(str(r))
+		sum += r
+	var txt := "%dd%d (%s)" % [n, die, ", ".join(rolls)]
+	if bonus != 0:
+		txt += " %s %d" % ["+" if bonus > 0 else "−", absi(bonus)]
+	return ["%s = %d%s%s" % [txt, sum, " " + typ if typ != "" else "", "  critical!" if crit else ""], sum]
+
+var _toast_node: Control
+var toast_host: Control  # the table puts roll messages over the map when the sheet is folded
+
+# Roll colours, the theme's own: the to-hit and its roll in one, damage and its roll in
+# another, so the two numbers are never mixed up (the user, 2026-12-05).
+func hit_col() -> Color:
+	return t.accent
+func dmg_col() -> Color:
+	return t.danger
+func heal_col() -> Color:
+	return t.success
+
+# A roll message: up for `seconds` (4 for one roll; item uses add 1 per extra dart or charge,
+# the user's rule), then it fades. detail: a String, or lines [[text, Color], ...]; total: a
+# value, or parts [[text, Color], ...] shown side by side.
+func _toast(title: String, detail, total, seconds := 4.0) -> void:
+	if is_instance_valid(_toast_node):
+		_toast_node.queue_free()
+	var words := K.VB(2, [K.L(title, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+	if detail is Array:
+		for ln in detail:
+			words.add_child(K.L(str(ln[0]), t.fn, 15, ln[1], HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	else:
+		words.add_child(K.L(str(detail), t.fn, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var big := K.HB(0)
+	if total is Array:
+		for part in total:
+			big.add_child(K.L(str(part[0]), t.fn, 34, part[1]))
+	else:
+		big.add_child(K.L(str(total), t.fn, 34, t.accent))
+	var v := K.HB(14, [words, K.center_v(big)])
+	var card := K.P(t.sheet, v, [16, 10, 16, 10])
+	var host: Control = toast_host if is_instance_valid(toast_host) and toast_host.is_visible_in_tree() else overlay
+	var w: float = host.size.x if host != overlay else size.x
+	var holder := MarginContainer.new()
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	holder.add_theme_constant_override("margin_left", maxi(int(14 * K.S), K.sheet_side(w, 520)))
+	holder.add_theme_constant_override("margin_right", maxi(int(14 * K.S), K.sheet_side(w, 520)))
+	var lift := (24 if host != overlay else 72) * K.S
+	# Above the turn strip in a fight (ui/turn_ui.gd), not under it (the user, 2026-12-07).
+	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+		var top: float = tu.covered_top(host.get_global_rect())
+		var bottom: float = host.get_global_rect().end.y
+		if top < bottom:
+			lift = maxf(lift, bottom - top + 8 * K.S)
+	holder.add_theme_constant_override("margin_bottom", int(lift))
+	holder.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	holder.add_child(card)
+	host.add_child(holder)
+	_toast_node = holder
+	K.on_tap(card, holder.queue_free)
+	var tw := holder.create_tween()
+	tw.tween_interval(seconds)
+	tw.tween_property(holder, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(holder.queue_free)
+
+# ---------- bottom sheets: breakdown, rest, menu ----------
+
+# A sheet that slides up from the bottom; tap outside to close.
+var _lift_raise := 0.0  # px: the one-line chat sits above the tab row
+var _lift: MarginContainer  # the open pop-up's holder, lifted above the on-screen keyboard
+
+# Keep the open pop-up above the on-screen keyboard (phones); as in roster.gd.
+var _kb_was := -1.0
+var _kb_fake := -1.0  # tests: a pretend keyboard height
+func _process(_d: float) -> void:
+	if not is_instance_valid(_lift):
+		return
+	var kb := _kb_h()
+	if kb != _kb_was:
+		_kb_was = kb
+		_ask_fit()  # the chat shrinks so its box stays above the keyboard
+	var want := int(maxf(8 * K.S + _lift_raise + float(_lift.get_meta("over_strip", 0.0)), kb + 8 * K.S))
+	if _lift.get_theme_constant("margin_bottom") != want:
+		_lift.add_theme_constant_override("margin_bottom", want)
+
+# The on-screen keyboard's height in this view's pixels (0 when it's down).
+func _kb_h() -> float:
+	if _kb_fake >= 0.0:
+		return _kb_fake
+	var kb := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
+	return kb * get_viewport_rect().size.y / maxf(1.0, DisplayServer.window_get_size().y)
+
+func _sheet(content: Control) -> Control:
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.05, 0.55)
+	K.full(dim)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(dim)
+	var card := K.P(t.sheet, content, [20, 16, 20, 22])
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	var holder := MarginContainer.new()
+	holder.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	holder.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	holder.add_theme_constant_override("margin_left", K.sheet_side(size.x))
+	holder.add_theme_constant_override("margin_right", K.sheet_side(size.x))
+	holder.add_theme_constant_override("margin_bottom", int(8 * K.S))
+	holder.add_child(card)
+	dim.add_child(holder)
+	# Above the turn strip when it's over this screen (the tablet, 2026-12-07: "Cast it with a
+	# higher slot?" opened with its buttons under the strip).
+	var over_strip := func():
+		if is_instance_valid(holder) and is_inside_tree():
+			var area := overlay.get_global_rect()
+			var top := INF
+			for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+				top = minf(top, tu.covered_top(area))
+			if top < INF and top < area.end.y:
+				holder.set_meta("over_strip", area.end.y - top)  # _process keeps it (with the keyboard's lift)
+	over_strip.call_deferred()
+	# A sheet over another (the journal menu over Ask) gives the lift back when it closes, so the
+	# one under it still rises over the keyboard and folds to one line after a Yes.
+	var under := _lift
+	_lift = holder
+	dim.tree_exiting.connect(func():
+		if _lift == holder:
+			_lift = under if is_instance_valid(under) else null)
+	K.on_tap(dim, dim.queue_free)
+	dim.modulate.a = 0.0
+	var tw := dim.create_tween()
+	tw.tween_property(dim, "modulate:a", 1.0, 0.15)
+	return dim
+
+func _breakdown(title: String, total: String, parts: Array) -> void:
+	var v := K.VB(8)
+	v.add_child(K.HB(8, [K.expand(K.L(title, t.fh, 20, t.text)), K.L(total, t.fn, 30, t.accent)]))
+	v.add_child(K.line(Color(t.accent, 0.35)))
+	for p in parts:
+		var val = p.get("value")
+		var txt: String = str(val) if (val is String or p.get("plain", false)) else U.signed(val)
+		if (val is float or val is int) and p.get("plain", false):
+			txt = U.ns(val)
+		v.add_child(K.HB(8, [K.expand(K.L(str(p.get("label", "")), t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})), K.L(txt, t.fn, 16, t.text)]))
+	if parts.is_empty():
+		v.add_child(K.L("No parts recorded for this number.", t.fb, 14, t.text2))
+	_sheet(v)
+
+func _ability_breakdown(a: String) -> void:
+	var ab: Dictionary = s.abilities[a]
+	var sv: Dictionary = s.saves[a]
+	var v := K.VB(8)
+	v.add_child(K.HB(8, [K.expand(K.L(str(Rules.FULL[a]).capitalize(), t.fh, 20, t.text)), K.L("%d (%s)" % [ab.score, U.signed(ab.mod)], t.fn, 26, t.accent)]))
+	v.add_child(K.line(Color(t.accent, 0.35)))
+	for p in ab.parts:
+		var val = p.get("value")
+		v.add_child(K.HB(8, [K.expand(K.L(str(p.label), t.fb, 15, t.text2)), K.L(U.ns(val) if p.get("plain", false) else str(val), t.fn, 16, t.text)]))
+	v.add_child(K.gap(4))
+	v.add_child(K.HB(8, [K.expand(K.L("Saving throw" + (" (proficient)" if sv.get("prof", false) else ""), t.fh, 17, t.text)), K.L(U.signed(sv.total), t.fn, 20, t.accent)]))
+	for p in sv.parts:
+		v.add_child(K.HB(8, [K.expand(K.L(str(p.label), t.fb, 15, t.text2)), K.L(U.signed(p.value), t.fn, 16, t.text)]))
+	_sheet(v)
+
+func _button(text: String, style: Dictionary, col: Color, fn: Callable) -> Control:
+	var b := K.P(style, K.L(text, t.fb, 17, col, HORIZONTAL_ALIGNMENT_CENTER), [0, 12, 0, 12])
+	K.on_tap(b, fn)
+	return K.expand(b)
+
+func _rest_menu() -> void:
+	var v := K.VB(10)
+	var holder: Control
+	v.add_child(K.L("Take a rest", t.fh, 20, t.text))
+	v.add_child(K.L("Short rest: pact slots and short-rest uses come back.\nLong rest: all hit points, slots and uses, and half your hit dice.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var row := K.HB(10)
+	v.add_child(row)
+	holder = _sheet(v)
+	row.add_child(_button("Short rest", t.roll_btn, t.text, _do_rest.bind(false, holder)))
+	row.add_child(_button("Long rest", t.roll_btn, t.text, _do_rest.bind(true, holder)))
+
+func _do_rest(long: bool, holder: Control) -> void:
+	holder.queue_free()
+	var regained: Array = Play.long_rest(ch) if long else Play.short_rest(ch)
+	_changed()
+	if regained.size():
+		_toast("Long rest" if long else "Short rest", "Items regained charges:\n" + "\n".join(regained), "")
+
+# Tap the name: the character's art theme.
+func _menu() -> void:
+	var v := K.VB(10)
+	# Scrolls when it's taller than most of the screen (small phones; the frame grid made it longer).
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(sc, t)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
+	var holder := _sheet(sc)
+	# The Portrait row
+	var prow := K.HB(12, [K.portrait(str(U.dg(ch, "identity").get("name", "?")), 40, t, Portraits.texture(str(ch.get("id", ""))), _frame()),
+		K.expand(K.VB(0, [K.L("Portrait", t.fb, 17, t.text), K.L("Your own picture, D&D Beyond's, or initials", t.fb, 12, t.text2)])), K.center_v(K.icon("chevron", t.accent, 14))])
+	var pp := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, prow, [10, 8, 10, 8])
+	K.on_tap(pp, func(): holder.queue_free(); _portrait_menu())
+	v.add_child(pp)
+	if Refresh.can_refresh(ch):
+		var checked := str(U.dg(ch, "meta").get("checkedAt", U.dg(ch, "meta").get("importedAt", "")))
+		var rrow := K.HB(12, [K.center(K.icon("refresh", t.accent, 22)),
+			K.expand(K.VB(0, [K.L("Refresh from D&D Beyond", t.fb, 17, t.text), K.L("Checked %s. Keeps your hit points and slots." % Refresh.ago(checked), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
+			K.center_v(K.icon("chevron", t.accent, 14))])
+		var rp := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, rrow, [10, 8, 10, 8])
+		K.on_tap(rp, func(): holder.queue_free(); refresh_requested.emit(ch))
+		v.add_child(rp)
+	# A battle map from a photo of the table's map (the players photograph it at the end of a session).
+	var mrow := K.HB(12, [K.center(K.icon("hex", t.accent, 22)),
+		K.expand(K.VB(0, [K.L("Map from a photo", t.fb, 17, t.text), K.L("Take or choose a photo of the table's map, then straighten it", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
+		K.center_v(K.icon("chevron", t.accent, 14))])
+	var mp := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, mrow, [10, 8, 10, 8])
+	K.on_tap(mp, func(): holder.queue_free(); _open_map_photo())
+	v.add_child(mp)
+	v.add_child(K.gap(2))
+	v.add_child(K.L("Art theme for this character", t.fh, 20, t.text))
+	for id in Themes.IDS:
+		var th: Dictionary = Themes.get_theme(id)
+		var sw := K.HB(4)
+		for c in [th.bg.fill, th.card.fill, th.accent, th.text]:
+			sw.add_child(K.P({"fill": c, "radius": 7, "border": Color(t.text2, 0.4), "bw": 1.0}, K.gap(14, 14), 0))
+		var on: bool = id == t.id
+		var rowc := K.HB(12, [sw, K.expand(K.L(th.name, th.fh, 17, t.text)), K.icon("check" if on else "none", t.accent, 18)])
+		var row := K.P({"fill": Color(t.accent, 0.12 if on else 0.0), "radius": 10, "border": Color(t.accent, 0.5 if on else 0.15), "bw": 1.0}, rowc, [10, 8, 10, 8])
+		K.on_tap(row, _set_theme.bind(id, holder))
+		v.add_child(row)
+	# The frame around the character's portrait (the user, 2026-12-05: the frame is a player's
+	# option, beside the theme; the agent's picture has its own, tapped in Ask).
+	var tex := Portraits.texture(str(ch.get("id", "")))
+	if tex != null:
+		v.add_child(K.gap(2))
+		v.add_child(K.L("Portrait frame", t.fh, 20, t.text))
+		var cur := _frame()
+		v.add_child(_frame_grid(func(shape): return K.portrait(str(U.dg(ch, "identity").get("name", "?")), 46, t, tex, shape), cur,
+			func(shape): _set_frame(shape, holder)))
+	sc.custom_minimum_size.y = minf(v.get_combined_minimum_size().y, size.y * 0.8)
+
+func _open_map_photo() -> void:
+	var mp: Control = MapPhoto.new().setup(ch, t)
+	mp.saved.connect(func(rec: Dictionary):
+		_changed()
+		_toast("Map saved", "In Documents/CharacterCompanion/Maps:\n" + str(rec.map).get_file(), "")
+		# To the computer now if connected (else when the chat next starts), for the other devices.
+		var link = AgentLink.running(desk(), get_tree())
+		if link != null and link.has_method("sync_maps"):
+			link.sync_maps())
+	# The agent finds the border when it can read the photo on a computer: through Plasma LLM
+	# (sent over Tailscale) or an agent on this computer. Not with an API key: that would send
+	# the picture through the chat (the user: files never go through the agent).
+	if AgentLink.set_up() and str(AgentPrefs.value("kind", "none")) in ["relay", "claude", "acp"]:
+		mp.ask_border = _map_ask_border
+		mp.ask_count = _map_ask_count
+		mp.agent_name = AgentMemory.name_of(ch)
+	var root: Node = get_tree().current_scene if get_tree().current_scene != null else self
+	root.add_child(mp)
+
+# Asks the agent about a map picture: the border in the table photo, or the squares in the
+# straightened map. done(reply_text, error_text).
+func _map_ask_border(img: Image, done: Callable) -> void:
+	_map_ask(img, "map photo.jpg", "find the map's border and the figures in a photo", MapCore.border_prompt, done)
+
+func _map_ask_count(img: Image, done: Callable) -> void:
+	_map_ask(img, "map to count.jpg", "count the squares on the straightened map", MapCore.count_prompt, done)
+
+# The picture goes to the agent's computer over Tailscale (relay: put_file), or into this
+# device's agent folder for an agent here; only its name goes in the prompt (never the picture:
+# files don't go through the chat). One file per kind, replaced each time, so copies don't pile up.
+func _map_ask(img: Image, name: String, what: String, prompt_fn: Callable, done: Callable) -> void:
+	var d = desk()
+	var link = AgentLink.for_desk(d, get_tree())
+	if link == null:
+		done.call("", AgentLink.why_not())
+		return
+	if d.busy:
+		done.call("", "%s is still answering something else. Try again in a moment." % AgentMemory.name_of(ch))
+		return
+	var bytes: PackedByteArray = MapCore.agent_copy(img)
+	var where: String
+	var local := ""
+	if str(AgentPrefs.value("kind", "")) == "relay":
+		if link.state not in ["ready", "busy"]:
+			link.start()
+			var t0 := Time.get_ticks_msec()
+			while is_inside_tree() and link.state == "connecting" and Time.get_ticks_msec() - t0 < 30000:
+				await get_tree().process_frame
+			if link.state not in ["ready", "busy"]:
+				done.call("", link.error if str(link.error) != "" else "Your computer didn't answer.")
+				return
+		var res := []
+		link.put_file(name, bytes, func(e: String): res.append(e))
+		while res.is_empty() and is_inside_tree():
+			await get_tree().process_frame
+		if res.is_empty() or res[0] != "":
+			done.call("", "Couldn't send the picture to your computer: " + (res[0] if res.size() else "gone"))
+			return
+		where = "the file \"%s\" in the character's folder (%s)" % [name, link.char_dir()]
+	else:
+		local = AgentToolsMap.files_dir(ch).path_join(name)
+		var f := FileAccess.open(local, FileAccess.WRITE)
+		if f == null:
+			done.call("", "Couldn't keep a copy of the picture for the agent.")
+			return
+		f.store_buffer(bytes)
+		f.close()
+		where = "the file " + ProjectSettings.globalize_path(local)
+	var n_before: int = d.messages.size()
+	d.turn_ended.connect(func():
+		var txt := ""
+		for i in range(n_before, d.messages.size()):
+			if d.messages[i].get("who") == "agent":
+				txt = str(d.messages[i].text)
+		if local != "":
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(local))
+		done.call(txt, "" if txt != "" else "No answer came back."), CONNECT_ONE_SHOT)
+	d.say("app", "Asked %s to %s" % [AgentMemory.name_of(ch), what])
+	link.prompt(prompt_fn.call(where))
+
+# The character's portrait frame ("circle" until the player picks one).
+func _frame() -> String:
+	var f := str(U.dg(ch, "display").get("frame", "circle"))
+	return f if f in K.FRAMES else "circle"
+
+func _set_frame(shape: String, holder: Control) -> void:
+	holder.queue_free()
+	_set_display_key("frame", shape)
+	_changed()
+
+func _set_display_key(key: String, val) -> void:
+	if not (ch.get("display") is Dictionary):
+		ch["display"] = {}
+	ch.display[key] = val
+
+# The six frame shapes as a 3-column grid of pictures, the chosen one marked; a tap calls pick(shape).
+func _frame_grid(pic: Callable, cur: String, pick: Callable) -> Control:
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", int(10 * K.S))
+	grid.add_theme_constant_override("v_separation", int(10 * K.S))
+	for shape in K.FRAMES:
+		var on: bool = shape == cur
+		var cell := K.P({"fill": Color(t.accent, 0.12 if on else 0.0), "radius": 10, "border": Color(t.accent, 0.5 if on else 0.15), "bw": 1.0},
+			K.VB(4, [K.center(pic.call(shape)), K.L(K.FRAME_NAMES[shape], t.fb, 12, t.text if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), [8, 8, 8, 6])
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		K.on_tap(cell, pick.bind(shape))
+		grid.add_child(cell)
+	return grid
+
+func _set_theme(id: String, holder: Control) -> void:
+	holder.queue_free()
+	if not (ch.get("display") is Dictionary):
+		ch["display"] = {}
+	ch.display["theme"] = id
+	_changed()
+	# Everything else on screen follows at once: the turn order and its pop-ups, the table's
+	# messages (the user, 2026-12-08: the chosen theme didn't carry over to them).
+	get_tree().call_group("cc_turn_ui", "apply_theme", id)
+	get_tree().call_group("cc_banner", "apply_theme", id)
+
+# ---------- bottom navigation ----------
+
+func _bottom_nav() -> Control:
+	var hb := K.HB(0)
+	for name in TABS:
+		var on: bool = name == tab
+		var lab := K.L(name, t.fb, 13, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER)
+		var col := K.VB(6, [K.line(t.accent if on else Color(0, 0, 0, 0), 2.5), lab, K.gap(8)])
+		K.on_tap(col, _go.bind(name))
+		hb.add_child(K.expand(col))
+	# The nav runs edge to edge: the theme's top highlight becomes a plain line along the top
+	# (the shader's highlight would also run down the sides).
+	var style: Dictionary = t.nav.duplicate()
+	var top: Color = style.get("top_hi", Color(0, 0, 0, 0))
+	style.erase("top_hi")
+	var nav := K.P(style, hb, [0, 0, 0, 6])
+	_nav = nav
+	var wrap := MarginContainer.new()
+	wrap.mouse_filter = Control.MOUSE_FILTER_PASS
+	wrap.add_theme_constant_override("margin_left", int(-16 * K.S))
+	wrap.add_theme_constant_override("margin_right", int(-16 * K.S))
+	wrap.add_child(K.VB(0, [K.line(top, 1.0), nav]))
+	return wrap
+
+func _go(name: String) -> void:
+	if name != tab:
+		_scroll_keep[tab] = scroll.scroll_vertical
+		tab = name
+		scroll = null
+		rebuild()
+
+# ---------- the other tabs (first pass: plain themed lists) ----------
+
+func _card(title: String, rows: Array) -> Control:
+	var v := K.VB(8, [K.L(title, t.fh, 18, t.accent)])
+	for i in rows.size():
+		if i > 0:
+			v.add_child(K.line(Color(t.text2, 0.18)))
+		v.add_child(rows[i])
+	return K.P(t.card, v, [14, 12, 14, 12])
+
+func _row(left: String, sub: String, right: String, right_col = null) -> Control:
+	var lc := K.VB(0, [K.L(left, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+	if sub != "":
+		lc.add_child(K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+	return K.HB(10, [K.expand(lc), K.center_v(K.L(right, t.fn, 16, right_col if right_col != null else t.text, HORIZONTAL_ALIGNMENT_RIGHT))])
+
+static func plain(html) -> String:
+	var txt := str(html if html != null else "")
+	txt = RegEx.create_from_string("<br\\s*/?>|</p>|</li>").sub(txt, "\n", true)
+	txt = RegEx.create_from_string("<[^>]+>").sub(txt, "", true)
+	for pair in [["&nbsp;", " "], ["&amp;", "&"], ["&lt;", "<"], ["&gt;", ">"], ["&rsquo;", "’"], ["&ldquo;", "“"], ["&rdquo;", "”"], ["&mdash;", "—"], ["\r", ""]]:
+		txt = txt.replace(pair[0], pair[1])
+	return RegEx.create_from_string("\\n{3,}").sub(txt, "\n\n", true).strip_edges()
+
+# ---------- Spells: level cards with their slots, Cast on each row, tap a row to open it ----------
+
+var spell_view := "ready"  # "ready", "book" (every spell, unprepared ones dimmed) or "rituals"
+var show_spent := false  # the opened spell also shows its spent slot levels
+var open_spell := -1       # index in ch.spells of the row opened in place
+
+func _page_spells(page: VBoxContainer) -> void:
+	if s.spells.is_empty():
+		page.add_child(_card("Spells", [K.L("No spells.", t.fb, 14, t.text2)]))
+		return
+	var n_ready := 0
+	for sp in s.spells:
+		if sp.prepared:
+			n_ready += 1
+	var n_rit := 0
+	for i in s.spells.size():
+		if Play.can_ritual(ch, i):
+			n_rit += 1
+	# One segmented bar of views (the user's pick, B): Ready and Spellbook when some spells
+	# aren't prepared, Rituals when any spell can be cast as one. "Book" when there are three.
+	var filters := []
+	if n_ready < s.spells.size() or n_rit > 0:
+		filters.append(["ready", "Ready", n_ready])
+	if n_ready < s.spells.size():
+		filters.append(["book", "Book" if n_rit > 0 else "Spellbook", s.spells.size()])
+	if n_rit > 0:
+		filters.append(["rituals", "Rituals", n_rit])
+	var bar := K.HB(8)
+	if filters.size() > 1:
+		var seg := K.HB(0)
+		for f in filters:
+			var on: bool = f[0] == spell_view
+			var st: Dictionary = {"fill": Color(t.accent, 0.18) if on else Color(0, 0, 0, 0), "radius": 12}
+			var c := K.P(st, K.HB(5, [K.L(f[1], t.fb, 14, t.accent if on else t.text2), K.L(str(f[2]), t.fn, 12, t.text2)]), [10, 6, 10, 6])
+			K.on_tap(c, _set_spell_view.bind(f[0]))
+			seg.add_child(c)
+		bar.add_child(K.P(t.chip, seg, [2, 2, 2, 2]))
+	bar.add_child(K.spacer())
+	if s.casting.size() > 0:
+		bar.add_child(K.center_v(K.L("DC %d · %s" % [s.casting[0].dc, U.signed(s.casting[0].attack)], t.fn, 14, t.text2)))
+	page.add_child(bar)
+	if spell_view == "book":
+		for lim in Play.prepare_limits(ch, s):
+			var over: bool = lim.count > lim.max
+			var txt := "%d of %d prepared" % [lim.count, lim.max]
+			if Play.prepare_limits(ch, s).size() > 1:
+				txt = lim.className + ": " + txt
+			if over:
+				txt += " · %d too many. Tap a diamond to unprepare." % (lim.count - lim.max)
+			else:
+				txt += " · tap a diamond to prepare or unprepare"
+			page.add_child(K.L(txt, t.fb, 13, t.danger if over else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var by := {}
+	for i in s.spells.size():
+		if spell_view == "ready" and not s.spells[i].prepared:
+			continue
+		if spell_view == "rituals" and not Play.can_ritual(ch, i):
+			continue
+		by.get_or_add(int(s.spells[i].level), []).append(i)
+	var levels := by.keys()
+	levels.sort()
+	for lv in levels:
+		var v := K.VB(8, [_spell_level_head(lv)])
+		for i in by[lv]:
+			v.add_child(K.line(Color(t.text2, 0.18)))
+			v.add_child(_spell_open(i) if i == open_spell else _spell_row(i))
+		page.add_child(K.P(t.card, v, [14, 12, 14, 12]))
+
+func _set_spell_view(v: String) -> void:
+	spell_view = v
+	rebuild()
+
+# "Level 2" with that level's slots as tappable diamonds (and the pact slots at their level).
+func _spell_level_head(lv: int) -> Control:
+	var hb := K.HB(8, [K.expand(K.L("Cantrips" if lv == 0 else "Level %d" % lv, t.fh, 18, t.accent))])
+	if lv == 0:
+		hb.add_child(K.center_v(K.L("at will", t.fb, 12, t.text2)))
+	if spell_view == "rituals":
+		hb.add_child(K.center_v(K.L("no slot · +10 min", t.fb, 12, t.text2)))
+		return hb
+	for tr in Play.trackers(ch):
+		if (tr.key == "slot:%d" % lv) or (tr.key == "pact" and int(U.num(U.dg(ch, "spellSlots").pact.level)) == lv):
+			var left: int = tr.max - tr.used
+			if tr.key == "pact":
+				hb.add_child(K.center_v(K.L("pact", t.fb, 12, t.text2)))
+			var p := K.pips(tr.max, left, t.accent, Color(t.accent, 0.7), 6.0, "diamond")
+			p.gui_input.connect(_pip_input.bind(p, tr, 6.0))
+			hb.add_child(K.center_v(p))
+			hb.add_child(K.center_v(K.L("%d/%d" % [left, tr.max], t.fn, 13, t.text2)))
+			_hl(hb, [str(tr.name)])
+	return hb
+
+func _spell_meta(sp: Dictionary) -> String:
+	var meta := []
+	var u = sp.get("uses")
+	if u is Dictionary and U.num(u.get("max")) > 0:
+		meta.append("%d/%d left" % [int(u.max) - int(U.num(u.get("used"))), int(u.max)])
+	meta.append_array([str(sp.castingTime), str(sp.computed.get("rangeOnly", sp.computed.rangeText))])
+	if sp.get("concentration"):
+		meta.append("conc.")
+	if sp.get("ritual"):
+		meta.append("ritual")
+	return " · ".join(meta)
+
+func _spell_numbers(sp: Dictionary) -> String:
+	var cmp: Dictionary = sp.computed
+	var right := ""
+	if sp.get("attack") != null and int(sp.level) > 0:  # a cantrip's to-hit is on its d20 button
+		right = U.signed(cmp.toHit)
+	elif sp.get("save") != null:
+		right = "%s %d" % [Rules.SHORT[sp.save], cmp.dc]
+	if cmp.damage != null:
+		right += ("  " if right != "" else "") + str(cmp.damage.dice) + (U.signed(cmp.damage.bonus) if cmp.damage.bonus else "")
+	elif sp.get("healing") != null:
+		right += ("  " if right != "" else "") + str(sp.healing)
+	return right
+
+func _spell_row(i: int, opened := false) -> Control:
+	var sp: Dictionary = s.spells[i]
+	var dim: bool = not sp.prepared and spell_view != "rituals"
+	var col: Color = Color(t.text, 0.45) if dim else t.text
+	# The prepared mark; in the spellbook view a tap prepares or unprepares the spell.
+	var mark := K.center(K.pips(1, 1 if sp.prepared else 0, t.accent, Color(t.text2, 0.6), 5.0, "diamond"))
+	mark.custom_minimum_size = Vector2(22, 36) * K.S
+	if spell_view == "book" and int(sp.level) > 0 and not sp.get("alwaysPrepared", false):
+		K.on_tap(mark, _toggle_prepared.bind(i))
+	var lc := K.VB(0, [K.L(sp.name, t.fb, 16, col, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+		K.L(_spell_meta(sp), t.fb, 12, Color(t.text2, 0.5 if dim else 1.0), HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+	var body := K.HB(8, [K.expand(lc), K.center_v(K.L(_spell_numbers(sp), t.fn, 15, col, HORIZONTAL_ALIGNMENT_RIGHT))])
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	K.on_tap(body, _open_spell.bind(-1 if opened else i))
+	K.on_hold(body, _pin_menu.bind("s:" + str(sp.name), str(sp.name)))
+	return K.HB(6, [mark, body, K.center_v(_spell_button(i))])
+
+# Cast (a slot or a use), the d20 for an attack cantrip, or an empty space so rows line up.
+func _spell_button(i: int) -> Control:
+	var sp: Dictionary = s.spells[i]
+	var b: Control
+	if int(sp.level) == 0:
+		if sp.get("attack") != null:
+			b = K.P(t.roll_btn, K.HB(4, [K.icon("d20", t.accent, 14), K.L(U.signed(sp.computed.toHit), t.fn, 15, t.text)]), [8, 5, 8, 5])
+			K.on_tap(b, _cast.bind(i, -1))
+		else:
+			b = Control.new()
+			b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	elif spell_view == "rituals":
+		b = K.P(t.roll_btn, K.L("Ritual", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [8, 6, 8, 6])
+		K.on_tap(b, _cast.bind(i, -1, true))
+	else:
+		var ready: bool = sp.prepared and Play.quick_level(ch, i) >= 0
+		b = K.P(t.roll_btn if ready else t.chip, K.L("Cast", t.fb, 14, t.accent if ready else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [8, 6, 8, 6])
+		K.on_tap(b, _quick_cast.bind(i))
+	b.custom_minimum_size.x = 64 * K.S
+	return b
+
+# The row's Cast: the spell's own slot level only. When those are spent it opens the spell
+# so a higher slot is picked on purpose (casting Magic Missile kept taking level 2 and 3 slots).
+func _quick_cast(i: int) -> void:
+	var lv := Play.quick_level(ch, i)
+	if not s.spells[i].prepared or lv >= 0:
+		_cast(i, lv if lv > 0 and ch.spells[i].get("uses") == null else -1)
+		return
+	_open_spell(i)  # the opened card says no slots of its level are left
+
+# The row opened in place: facts, the start of the description, Cast at each slot level.
+func _spell_open(i: int) -> Control:
+	var sp: Dictionary = s.spells[i]
+	var v := K.VB(8, [_spell_row(i, true)])
+	var facts := []
+	for f in [sp.computed.get("areaText", ""), sp.get("school"), str(sp.get("components", "")).split(" (")[0], sp.get("duration"), sp.get("source")]:
+		if U.truthy(f):
+			facts.append(str(f))
+	v.add_child(K.L(" · ".join(facts), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var desc := plain(sp.get("description"))
+	v.add_child(K.L(desc.left(200) + ("…" if desc.length() > 200 else ""), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	# Not in the free rules: the player types in what it does (the user's pick A, 2026-12-08,
+	# mockups/shots/app/spell-gaps-options.png); typed in before: they can change it.
+	# A mark spell you concentrate on: who it's on, and Move the mark (when it drops: a bonus action).
+	if "mark" in SrdSpells.tags(ch, str(sp.name)) and Play.concentration(ch) == str(sp.name):
+		var mk := SrdSpells.mark_of(ch, str(sp.name))
+		var mv := K.P({"fill": Color(0, 0, 0, 0), "radius": 12, "border": t.accent, "bw": 1.2}, K.L("Move the mark" if not mk.is_empty() else "Pick who it's on", t.fb, 14, t.accent), [10, 6, 10, 6])
+		K.on_tap(mv, move_mark)
+		v.add_child(K.HB(10, [K.expand(K.L(("Marked: " + str(mk.name)) if not mk.is_empty() else "Nobody marked yet", t.fb, 14, t.text)), K.center_v(mv)]))
+	var srd := str(ch.spells[i].get("srd", "-"))
+	if srd in ["", "mine"]:
+		var add := K.P({"fill": Color(0, 0, 0, 0), "radius": 12, "border": t.accent, "bw": 1.5},
+			K.L("+ Add what it does" if srd == "" else "Change what it does", t.fb, 15, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [10, 8, 10, 8])
+		K.on_tap(add, _spell_basics.bind(i))
+		v.add_child(add)
+	# The level buttons wrap onto more rows (a high-level wizard has up to nine).
+	var hb := HFlowContainer.new()
+	hb.add_theme_constant_override("h_separation", int(8 * K.S))
+	hb.add_theme_constant_override("v_separation", int(8 * K.S))
+	# Spent levels are left out (a rest brings them back), unless "show spent" was tapped.
+	var spent := 0
+	for o in Play.cast_options(ch, i):
+		if o.left == 0 and not show_spent:
+			spent += 1
+			continue
+		var can: bool = o.left > 0 and sp.prepared
+		var lab := ("Pact · lv %d" if o.pact else "lv %d") % o.level
+		var dice := upcast_note(sp, o.level)
+		if dice == "":
+			dice = _dice_at(sp, o.level) if sp.computed.damage != null and _upcast_known(sp, o.level) else ""
+		# The slot's diamonds under each level, filled for the slots left, so a player sees
+		# they're about to spend their only level 3 slot.
+		var bv := K.VB(1, [K.L(lab, t.fb, 13, t.accent if can else t.text2, HORIZONTAL_ALIGNMENT_CENTER)])
+		if dice != "":
+			bv.add_child(K.L(dice, t.fn, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
+		var mx: int = o.left
+		for tr in Play.trackers(ch):
+			if tr.key == o.key:
+				mx = tr.max
+		bv.add_child(K.center(K.pips(mx, o.left, t.accent, Color(t.accent if can else t.text2, 0.6), 4.0, "diamond")))
+		var b := K.P(t.roll_btn if can else t.chip, bv, [10, 5, 10, 5])
+		K.on_tap(b, _cast.bind(i, o.level))
+		hb.add_child(b)
+	if Play.can_ritual(ch, i):
+		var rb := K.P(t.roll_btn, K.VB(0, [K.L("Ritual", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_CENTER),
+			K.L("no slot", t.fn, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), [10, 5, 10, 5])
+		K.on_tap(rb, _cast.bind(i, -1, true))
+		hb.add_child(rb)
+	var note: Control = null  # under the level buttons when the spell's own slots are spent
+	if sp.prepared and Play.quick_level(ch, i) < 0:
+		var higher := false
+		for o in Play.cast_options(ch, i):
+			higher = higher or (o.level > int(sp.level) and o.left > 0)
+		note = K.L("No level %d slots left. Tap a higher level to cast it with a bigger slot." % int(sp.level) if higher else "No slots left. A rest brings them back.",
+			t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	var more := K.P({"fill": Color(0, 0, 0, 0), "radius": 10}, K.L("More", t.fb, 14, t.accent), [8, 10, 8, 10])
+	K.on_tap(more, _text_sheet.bind(sp.name, "%s · %s · %s\n%s\n\n%s" % [sp.castingTime, sp.computed.rangeText, sp.get("duration", ""), sp.get("components", ""), desc]))
+	hb.add_child(more)
+	if spent > 0 or show_spent:
+		var sw := K.P({"fill": Color(0, 0, 0, 0), "radius": 10}, K.L("Hide spent" if show_spent else "Spent (%d)" % spent, t.fb, 13, t.text2), [6, 10, 6, 10])
+		K.on_tap(sw, func():
+			show_spent = not show_spent
+			rebuild())
+		hb.add_child(sw)
+	v.add_child(hb)
+	if note:
+		v.add_child(note)
+	return K.P({"fill": Color(t.accent, 0.07), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, v, [8, 6, 8, 8])
+
+func _open_spell(i: int) -> void:
+	if i != open_spell:
+		show_spent = false  # each spell opens with its spent levels hidden
+	open_spell = i
+	rebuild()
+
+func _toggle_prepared(i: int) -> void:
+	Play.set_prepared(ch, i, not ch.spells[i].get("prepared", false))
+	_changed()
+
+# "Chromatic Orb · which type?": a chip each, the last one first; a tap answers ("" when closed).
+func _ask_type(name: String, picks: Array, last: String) -> String:
+	var order := picks.duplicate()
+	if last in order:
+		order.erase(last)
+		order.push_front(last)
+	var v := K.VB(10, [K.L("%s · which type?" % name, t.fh, 20, t.text)])
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(8 * K.S))
+	flow.add_theme_constant_override("v_separation", int(8 * K.S))
+	v.add_child(flow)
+	v.add_child(K.L("Your last pick first. A tap rolls it.", t.fb, 13, t.text2))
+	var holder := _sheet(v)
+	var got := {"t": ""}
+	for p in order:
+		var c := K.P({"fill": Color(0, 0, 0, 0), "radius": 16}, K.L(str(p).capitalize(), t.fb, 16, t.text), [14, 8, 14, 8])
+		c.add_theme_stylebox_override("panel", _chip_box(p == last))
+		K.on_tap(c, func():
+			got.t = str(p)
+			holder.queue_free())
+		flow.add_child(c)
+	await holder.tree_exited
+	return got.t
+
+func _lasting_info(n: String) -> void:
+	var rd := SrdSpells.rider_of(ch, n)
+	_info_sheet(n, FX_COL, ("Your weapon hits deal an extra %s%s. " % [rd.dice, (" " + str(rd.type)) if rd.get("type") != null else ""] if not rd.is_empty() else "")
+		+ "On for its duration (a minute: 10 rounds), or until you end it.", [["End it", t.danger, func():
+			SrdSpells.end_lasting(ch, n)
+			_changed()], ["Keep it", t.text, func(): pass]])
+
+# ---------- a spell the free rules haven't got: what it does, typed in ----------
+
+const DMG_TYPES := ["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"]
+
+# A row of chips to pick one (or none) from: pick holds the value under `key`.
+func _pick_row(opts: Array, pick: Dictionary, key: String) -> HFlowContainer:
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var chips := []
+	for o in opts:  # [label, value]
+		var c := K.P({"fill": Color(t.accent, 0.0), "radius": 14, "border": t.text2, "bw": 1.2}, K.L(str(o[0]), t.fb, 13, t.text2), [10, 4, 10, 4])
+		chips.append([c, o[1]])
+		flow.add_child(c)
+	var paint := func():
+		for x in chips:
+			x[0].add_theme_stylebox_override("panel", _chip_box(pick.get(key) == x[1]))
+	for x in chips:
+		K.on_tap(x[0], func():
+			pick[key] = x[1]
+			paint.call())
+	paint.call()
+	return flow
+
+# A text box in the theme: the sheet's fill, a quiet edge, gold when typing in it.
+func _edit_style(le: LineEdit) -> void:
+	K.field(le, t, 15, 8)
+
+func _chip_box(on: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(t.accent, 0.22) if on else Color(0, 0, 0, 0)
+	sb.border_color = t.accent if on else Color(t.text2, 0.6)
+	sb.set_border_width_all(int(1.5 * K.S))
+	sb.set_corner_radius_all(int(14 * K.S))
+	return sb
+
+func _spell_basics(i: int) -> void:
+	var sp: Dictionary = ch.spells[i]
+	var dm = sp.get("damage")
+	var rd0 = sp.get("rider")
+	if rd0 is Dictionary:
+		dm = rd0  # a rider's dice are shown as its damage
+	var pick := {"type": dm.get("type") if dm is Dictionary else null, "save": sp.get("save"), "attack": sp.get("attack"), "all": true,
+		"rider": rd0 is Dictionary, "mark": "mark" in (sp.get("inApp", []) if sp.get("inApp") is Array else [])}
+	var edit := func(text: String, hint: String) -> LineEdit:
+		var le := LineEdit.new()
+		le.text = text
+		le.placeholder_text = hint
+		le.add_theme_font_override("font", t.fb)
+		le.add_theme_font_size_override("font_size", int(15 * K.S))
+		le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_edit_style(le)
+		return le
+	var dice: LineEdit = edit.call(str(dm.get("dice", "")) if dm is Dictionary else "", "Damage dice, e.g. 1d6")
+	var heal: LineEdit = edit.call(str(sp.get("healing", "")) if sp.get("healing") != null else "", "Healing dice, if it heals")
+	var plain_note := plain(sp.get("description")).replace("Typed in by you: the free rules haven't got this spell.", "").replace(SrdSpells.NOT_FREE, "").strip_edges()
+	var note: LineEdit = edit.call(plain_note, "A short note: what it does")
+	var lab := func(x: String) -> Control: return K.L(x, t.fb, 13, t.text2)
+	var v := K.VB(8)
+	v.add_child(K.L("%s: what it does" % sp.name, t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(K.L("The free rules haven't got it, so the app needs you: at least its damage dice.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(dice)
+	v.add_child(lab.call("Damage type"))
+	v.add_child(_pick_row([["None", null]] + DMG_TYPES.map(func(x): return [x.capitalize(), x]), pick, "type"))
+	v.add_child(lab.call("Save"))
+	v.add_child(_pick_row([["None", null], ["STR", "str"], ["DEX", "dex"], ["CON", "con"], ["INT", "int"], ["WIS", "wis"], ["CHA", "cha"]], pick, "save"))
+	v.add_child(lab.call("Spell attack"))
+	v.add_child(_pick_row([["None", null], ["Melee", "melee"], ["Ranged", "ranged"]], pick, "attack"))
+	v.add_child(lab.call("In the app (Hunter's Mark, Ensnaring Strike…)"))
+	v.add_child(_pick_row([["A roll of its own", false], ["Adds its dice to my weapon hits", true]], pick, "rider"))
+	v.add_child(_pick_row([["On anyone I hit", false], ["Only on one creature I mark", true]], pick, "mark"))
+	v.add_child(heal)
+	v.add_child(note)
+	v.add_child(_pick_row([["For all my characters (this device)", true], ["Only this one", false]], pick, "all"))
+	var err := K.L("", t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	v.add_child(err)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(sc, t)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var outer := K.VB(10, [sc])
+	sc.add_child(v)
+	sc.custom_minimum_size.y = minf(560.0, size.y / K.S * 0.62) * K.S
+	var row := K.HB(10)
+	outer.add_child(row)
+	var holder := _sheet(outer)
+	var dice_ok := func(x: String) -> bool:
+		return x == "" or RegEx.create_from_string("^\\d+d\\d+\\s*([+-]\\s*\\d+)?$").search(x) != null
+	row.add_child(_button("Cancel", t.roll_btn, t.text2, holder.queue_free))
+	row.add_child(_button("Save", t.roll_btn, t.accent, func():
+		var d := dice.text.strip_edges().replace(" ", "")
+		var h := heal.text.strip_edges().replace(" ", "")
+		if not dice_ok.call(d) or not dice_ok.call(h):
+			err.text = "Dice like 1d6, 2d8 or 1d4+1, please."
+			return
+		if d == "" and h == "" and pick.save == null and pick.attack == null:
+			err.text = "At least its damage dice (or healing, a save or an attack)."
+			return
+		var e := {"name": str(sp.name), "dice": d, "type": pick.type if d != "" else null, "save": pick.save, "attack": pick.attack, "healing": h, "note": note.text.strip_edges(),
+			"rider": pick.rider and d != "", "mark": pick.rider and pick.mark}
+		SrdSpells.apply_mine(ch.spells[i], e)
+		if pick.all:
+			SrdSpells.save_mine(e)
+		holder.queue_free()
+		_changed()))
+
+# Damage dice with a slot of level lv: a slot-level step adds its dice per level above the spell's.
+static func dice_at(sp: Dictionary, base: String, lv: int) -> String:
+	var dm := U.dg(sp, "damage")
+	var steps: Array = U.ag(dm, "steps")
+	var up := lv - int(U.num(sp.get("level")))
+	# The free rules' dice at each slot, when a level up doesn't add the same dice (core/srd_spells.gd).
+	var slots = dm.get("slots")
+	if up > 0 and slots is Dictionary and slots.has(str(lv)):
+		var bm := RegEx.create_from_string("^\\d+d\\d+").search(base)
+		return str(slots[str(lv)]) + (base.substr(bm.get_end()) if bm != null else "")
+	if up <= 0 or steps.is_empty() or str(dm.get("scaling", "")) != "slot-level":
+		return base
+	var re := RegEx.create_from_string("^(\\d+)d(\\d+)")
+	var b := re.search(base)
+	var st := re.search(str(steps[0].get("dice", "")))
+	if b == null or st == null or b.get_string(2) != st.get_string(2) or int(U.num(steps[0].get("level"))) != 1:
+		return base
+	return "%dd%s" % [int(b.get_string(1)) + up * int(st.get_string(1)), b.get_string(2)] + base.substr(b.get_end())
+
+# What a higher slot adds when it isn't extra damage dice: Magic Missile's darts.
+# Spells whose higher slots add darts or rays, each with its own roll: [count at the spell's level, word].
+const MULTI := {"Magic Missile": [3, "darts"], "Scorching Ray": [3, "rays"]}
+
+static func upcast_note(sp: Dictionary, lv: int) -> String:
+	var m = MULTI.get(str(sp.get("name", "")))
+	return "%d %s" % [darts(sp, lv), m[1]] if m != null else ""
+
+static func darts(sp: Dictionary, lv: int) -> int:
+	var m = MULTI.get(str(sp.get("name", "")), [1, ""])
+	return int(m[0]) + maxi(0, lv - int(U.num(sp.get("level"))))
+
+# The damage at slot lv is known: the spell's own level, or it adds dice per level.
+func _upcast_known(sp: Dictionary, lv: int) -> bool:
+	var sl = U.dg(sp, "damage").get("slots")
+	return lv <= int(sp.level) or str(U.dg(sp, "damage").get("scaling", "")) != "slot-level" or not U.ag(U.dg(sp, "damage"), "steps").is_empty() or (sl is Dictionary and sl.has(str(lv)))
+
+func _dice_at(sp: Dictionary, lv: int) -> String:
+	var dm: Dictionary = sp.computed.damage
+	return dice_at(sp, str(dm.dice) + (U.signed(dm.bonus) if dm.bonus else ""), lv)
+
+# Cast: spend the slot or use, then show the attack and damage rolls.
+func _cast(i: int, at_level: int, ritual := false) -> void:
+	var sp: Dictionary = s.spells[i]
+	if ritual:
+		_toast(sp.name + " · ritual", "No slot spent. It takes 10 minutes longer to cast (%s + 10 minutes)." % sp.castingTime, "")
+		return
+	if int(sp.level) > 0 and not sp.prepared:
+		_toast(sp.name, "Not prepared. Prepare it in the spellbook first.", "")
+		return
+	# An area spell at a table (the user's pick, 2026-12-07: A in
+	# mockups/shots/app/area-spell-options.png): placed on the map first; Cancel casts nothing.
+	var place := {}
+	if sp.computed.damage != null and _area_wanted() and Play.can_cast(ch, i, at_level):
+		var area := Area.of_spell(sp)
+		if not area.is_empty():
+			area["title"] = _area_title(sp)
+			await _bring_map()
+			place = await AreaPlace.ask(get_tree(), t, area, Area.sculpt_max(ch, sp, at_level))
+			if place.has("skip"):
+				# No map on this screen (a phone held upright): who's in it, from a still picture of
+				# the table's map and a list to tick (the user's pick A, 2026-12-08).
+				place = await MapStill.ask_area(get_tree(), t, ch, area)
+			if place.has("cancel"):
+				return
+	# A healing spell: who it's for first (ui/heal_pick.gd: you, a player, a creature on the map);
+	# tapping away casts nothing (the user, 2026-12-08).
+	var heal_to := []
+	if HealTo.spell_expr(ch, sp, -1, s.abilities) != "" and Play.can_cast(ch, i, at_level) and is_inside_tree():
+		var hr: Dictionary = await HealPick.ask(get_tree(), t, ch, str(sp.name), HealPick.reach_of(sp), HealPick.most_of(sp))
+		if hr.has("cancel"):
+			return
+		heal_to = hr.get("to", [])
+	# On your turn at a table: who it's aimed at first (ui/target_pick.gd); tapping away casts nothing.
+	var at := ""
+	if Play.can_cast(ch, i, at_level) and not place.has("origin"):
+		var reach := TargetPick.spell_reach(sp)
+		if reach > 0:
+			at = await _aim_first(str(sp.name), reach)
+			if at == "-":
+				return
+	var got := Play.cast(ch, i, at_level)
+	if got < 0:
+		var what := "uses" if ch.spells[i].get("uses") is Dictionary else ("level %d slots" % at_level if at_level > 0 else "slots")
+		_toast(sp.name, "No %s left. A rest brings them back." % what, "")
+		return
+	Play.count_use(ch, "s:" + str(sp.name))
+	# The turn strip: a bonus-action spell uses the bonus action, a reaction one the reaction, else the action.
+	var ct := str(sp.get("castingTime", "")).to_lower()
+	var netc = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if netc != null and not ct.contains("minute") and not ct.contains("hour"):
+		if ct.contains("bonus"):
+			netc.turn_use("bonus", "Bonus: " + str(sp.name))
+		elif ct.contains("reaction"):
+			netc.turn_use("reaction")
+		else:
+			netc.turn_use("action", str(sp.name))
+	# Damage of a type you pick (Chromatic Orb, Dragon's Breath): asked first, your last pick first
+	# (the user's pick A, 2026-12-08). The pick goes with the roll and to the DM.
+	var picks = U.dg(ch.spells[i], "damage").get("choose")
+	if not (picks is Array) and sp.computed.damage != null:
+		# D&D Beyond's own Chromatic Orb has no list: the free rules' (by name) say which types.
+		picks = U.dg(SrdSpells.find(str(sp.name), str(U.dg(ch, "meta").get("rules", "2014"))), "damage").get("choose")
+	if picks is Array and picks.size() and sp.computed.damage != null:
+		var typ := await _ask_type(str(sp.name), picks, str(ch.spells[i].get("lastType", "")))
+		if typ != "":
+			sp.computed.damage["type"] = typ
+			ch.spells[i]["lastType"] = typ
+			_changed_quiet()
+	# Each line [text, colour]: the to-hit in the hit colour, damage in the damage colour.
+	var lines := []
+	var hit_total = null
+	var dmg_total = null
+	var multi: bool = sp.computed.damage != null and upcast_note(sp, got) != ""
+	if sp.get("attack") != null and not multi:
+		var h: Array = await _hit_roll(int(sp.computed.toHit), "%s to hit" % sp.name)
+		if h.is_empty():
+			h = ["Hit: not rolled", 0, 0, []]  # no number then: the DM would read 0 as a miss
+		else:
+			hit_total = h[1]
+		lines.append_array(h[3])
+		lines.append([h[0], hit_col()])
+	if multi:
+		# Magic Missile, Scorching Ray: each dart or ray rolls its own damage; each ray also its own attack.
+		var n := darts(sp, maxi(got, int(sp.level)))
+		var word: String = MULTI[sp.name][1]
+		var dice := _dice_at(sp, int(sp.level))
+		var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
+		var each := []
+		var hits := []
+		var sum := 0
+		for k in n:
+			var r: Array = _roll_text(dice)
+			if sp.get("attack") != null:
+				# Each ray is its own attack; a one-roll advantage counts for all of them.
+				var keep := Play.next_roll(ch)
+				var h: Array = await _hit_roll(int(sp.computed.toHit), "%s, attack %d" % [sp.name, k + 1])
+				if h.is_empty():
+					h = ["Hit: —", 0, 0, []]
+				Play.set_next_roll(ch, keep)
+				var d: int = h[2]
+				if h[3].size() and hits.is_empty():
+					lines.append_array(h[3])
+				hits.append("%d%s" % [h[1], " (nat 20)" if d == 20 else (" (nat 1)" if d == 1 else "")])
+			each.append(str(r[1]))
+			sum += int(r[1])
+		if sp.get("attack") != null:
+			lines.append(["Hit: " + ", ".join(hits), hit_col()])
+			lines.append(["Damage: %s each: %s = %d %s if all hit" % [dice, " + ".join(each), sum, typ], dmg_col()])
+		else:
+			lines.append(["Damage: %d %s, %s each: %s = %d %s" % [n, word, dice, " + ".join(each), sum, typ], dmg_col()])
+		dmg_total = sum
+	elif sp.computed.damage != null:
+		var r: Array = await _roll_text_real(_dice_at(sp, maxi(got, int(sp.level))), "%s damage" % sp.name)
+		lines.append(["Damage: %s %s" % [r[0], str(U.orv(sp.computed.damage.get("type"), "")).to_lower()], dmg_col()])
+		dmg_total = r[1]
+	elif heal_to.size() or HealTo.spell_expr(ch, sp, -1, s.abilities) != "":
+		var r: Array = await _roll_text_real(HealTo.spell_expr(ch, sp, got, s.abilities), "%s healing" % sp.name)
+		lines.append(["Heals " + r[0], heal_col()])
+		dmg_total = r[1]
+		# To whoever it's for: you at once, a player's device, the DM's for a creature (core/heal_to.gd).
+		var neth = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+		for tg in heal_to:
+			lines.append([str(HealTo.give(neth, ch, tg, int(r[1]), str(sp.name)).line), heal_col() if str(tg.kind) == "me" else t.text])
+	if multi and sp.get("attack") != null:
+		Play.set_next_roll(ch, "")
+	if sp.get("concentration"):
+		var was := Play.concentrate(ch, str(sp.name))
+		lines.append(["Concentrating on %s%s" % [sp.name, " (%s ends)" % was if was != "" else ""], t.success])
+	# inApp tags (the user's idea, 2026-12-08): a mark asks who it's on (its dice only on that one);
+	# a lasting one (Divine Favor in 5.2) stays on until it's ended or this fight is over.
+	var tg := SrdSpells.tags(ch, str(sp.name))
+	if "mark" in tg:
+		var who := await _pick_mark(str(sp.name), TargetPick.spell_reach(sp))
+		if who != "":
+			lines.append(["Marked: " + who, t.accent])
+	if "lasts" in tg:
+		var rounds := SrdSpells.rounds_of(str(sp.get("duration", "")))
+		SrdSpells.start_lasting(ch, str(sp.name), _fight_id(), maxi(0, _fight_round()), rounds)
+		lines.append(["%s is on for %s, or until you end it" % [sp.name, str(sp.get("duration", "")).to_lower() if str(sp.get("duration", "")) != "" else "1 minute"], t.success])
+	var head: String = sp.name + at + (" · level %d slot" % got if got > 0 and int(sp.level) > 0 and ch.spells[i].get("uses") == null else "")
+	if lines.is_empty():
+		lines.append(["Cast." if int(sp.level) == 0 else "Slot spent.", t.text])
+	if int(sp.level) > 0 or sp.get("concentration"):
+		_changed()
+	else:
+		_changed_quiet()
+	var dcol: Color = heal_col() if sp.computed.damage == null else dmg_col()
+	var total := []
+	if hit_total != null:
+		total.append([str(hit_total), hit_col()])
+	if dmg_total != null:
+		if total.size():
+			total.append([" / ", t.text2])
+		total.append([str(dmg_total), dcol])
+	_toast(head, lines, total)
+	if sp.computed.damage != null and dmg_total != null:
+		var saves: bool = sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
+		var how := {}
+		if saves:
+			# The DM's device rolls the monster's save against this DC; half on a save when the spell says so.
+			how = {"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": str(sp.get("description", "")).contains("half as much")}
+		if place.has("origin"):
+			_send_area(sp, place, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how if saves else {})
+		else:
+			_send_attack(str(sp.name), int(hit_total) if hit_total != null else -1, false, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
+
+# The rail's spell: cast at its own lowest level, as the row's Cast does; when that level is
+# spent it says so (the sheet may be folded away, so it can't open the spell).
+# The table (ui/table.gd) slides the folded sheet out, so a pop-up from the rail can be seen.
+var reveal := Callable()
+
+func show_from_rail(fn: Callable) -> void:
+	if reveal.is_valid():
+		reveal.call()
+	fn.call()
+
+func rail_cast(i: int) -> void:
+	var lv := Play.quick_level(ch, i)
+	if s.spells[i].prepared or int(s.spells[i].level) == 0:
+		if lv < 0:
+			# Its own level is spent: offer the lowest higher slots left (the user, 2026-12-06).
+			var higher := Play.cast_options(ch, i).filter(func(o): return o.level > int(s.spells[i].level) and o.left > 0)
+			if higher.is_empty():
+				_toast(s.spells[i].name, "No slots left. A rest brings them back.", "")
+				return
+			var btns := []
+			for o in higher.slice(0, 2):
+				btns.append([("Pact slot, level %d (%d left)" if o.pact else "Level %d slot (%d left)") % [o.level, o.left], t.accent, _cast.bind(i, o.level)])
+			btns.append(["Not now", t.text, func(): pass])
+			show_from_rail(_info_sheet.bind(s.spells[i].name, t.accent,
+				"No level %d slots left. Cast it with a higher slot?" % int(s.spells[i].level), btns))
+			return
+	_cast(i, lv if lv > 0 and ch.spells[i].get("uses") == null else -1)
+
+# Placing an area spell: at a table, as a player, on your turn in a fight or any time outside one
+# (last night's downside: a Fireball to open a fight went to one target).
+func _area_wanted() -> bool:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	return net != null and net.role != "" and not net.is_dm() and (net.is_my_turn() or not net.in_fight())
+
+# An area spell is placed on the table's map, so the map comes up first (last night's downside: a
+# sheet slid out over the map, or the Spells tab in the area, fell back to one target). Only the
+# table view (sideways, tablets): a phone held upright is the sheet and messages only (the user,
+# 2026-12-08), so there it goes to one target as before.
+func _bring_map() -> void:
+	if not is_inside_tree():
+		return
+	var p := get_parent()
+	while p != null and not p.has_method("show_map_for_area"):
+		p = p.get_parent()
+	if p == null:
+		return
+	p.show_map_for_area()
+	for k in 3:
+		await get_tree().process_frame
+
+# On your turn in a fight: "Who are you attacking?" first (ui/target_pick.gd; the user,
+# 2026-12-07). " → Goblin" for the roll's title, "" (no question, or nobody), "-" tapped away.
+func _aim_first(what: String, reach_ft: int) -> String:
+	if not is_inside_tree() or not TargetPick.wanted(get_tree()):
+		return ""
+	# Still standing from the last attack: the same target, no question (the user, 2026-12-07).
+	# Another one: tap its token, or "Target: … · change" in the turn strip's Attack list.
+	var tg: Dictionary = get_tree().root.get_node("TableNet").my_target()
+	if not tg.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0):
+		return " → " + str(tg.get("name", ""))
+	var r: Dictionary = await TargetPick.ask(get_tree(), t, what, reach_ft)
+	if r.has("cancel"):
+		return "-"
+	return (" → " + str(r.name)) if str(r.get("name", "")) != "" else ""
+
+# The turn strip counts what the player does (core/table_net.gd my_turn): an attack from the sheet.
+func _turn_used(kind: String) -> void:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net != null:
+		net.turn_use(kind)
+
+# Initiative from the sheet answers the DM's call (sheet-only players too): r = _d20's.
+func _initiative_rolled(r: Array) -> void:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net == null or not net.in_fight():
+		return
+	var e: Dictionary = net.my_entry()
+	if not e.is_empty() and e.get("init") == null:
+		net.fight_op({"op": "init", "id": str(e.id), "total": int(r[1]), "d": int(r[2]), "real": RollPad.real_dice()})
+
+# With real dice: what the dice showed (the number pad), plus the bonus: ["2d6 (yours: 7) + 3 = 10", 10],
+# or [] with the app's dice (or the player tapped away: the app rolls then).
+func _real_dice(dice: String, bonus: int, title: String) -> Array:
+	if not RollPad.real_dice():
+		return []
+	var got: Dictionary = await RollPad.ask(get_tree(), t, title, dice, bonus)
+	if not got.has("n"):
+		return []
+	var txt := "%s (yours: %d)" % [dice, int(got.n)]
+	if bonus != 0:
+		txt += " %s %d" % ["+" if bonus > 0 else "−", absi(bonus)]
+	return ["%s = %d" % [txt, int(got.total)], int(got.total)]
+
+func _roll_text_real(expr: String, title: String) -> Array:
+	var m := RegEx.create_from_string("(\\d+)d(\\d+)\\s*([+-]\\s*\\d+)?").search(expr)
+	if m != null:
+		var real: Array = await _real_dice("%sd%s" % [m.get_string(1), m.get_string(2)], int(m.get_string(3).replace(" ", "")) if m.get_string(3) != "" else 0, title)
+		if real.size():
+			return real
+	return _roll_text(expr)
+
+# Rolls "2d6+3" → ["2d6 (4, 1) + 3 = 8", 8].
+func _roll_text(expr: String) -> Array:
+	var m := RegEx.create_from_string("(\\d+)d(\\d+)\\s*([+-]\\s*\\d+)?").search(expr)
+	if m == null:
+		return [expr, expr.to_int()]
+	var n := int(m.get_string(1))
+	var die := int(m.get_string(2))
+	var bonus := int(m.get_string(3).replace(" ", "")) if m.get_string(3) != "" else 0
+	var rolls := []
+	var sum := bonus
+	for k in n:
+		var r := randi_range(1, die)
+		rolls.append(str(r))
+		sum += r
+	var txt := "%dd%d (%s)" % [n, die, ", ".join(rolls)]
+	if bonus != 0:
+		txt += " %s %d" % ["+" if bonus > 0 else "−", absi(bonus)]
+	return ["%s = %d" % [txt, sum], sum]
+
+# Skills (the user's pick, C): passives on top, proficient skills large, the rest in two
+# columns. Every number is a d20 button that rolls the check; the name shows the breakdown.
+func _page_skills(page: VBoxContainer) -> void:
+	page.add_child(_passive_chips())
+	var pro := []
+	var rest := []
+	for sk in s.skills:
+		if U.num(sk.prof) >= 1:
+			var lc := K.expand(K.VB(0, [K.L(sk.name, t.fb, 16, t.text), K.L("%s · %s" % [Rules.SHORT[sk.ability], "expertise" if U.num(sk.prof) >= 2 else "proficient"], t.fb, 12, t.text2)]))
+			K.on_tap(lc, _breakdown.bind(sk.name, U.signed(sk.total), sk.parts))
+			pro.append(K.HB(8, [lc, _skill_btn(sk)]))
+		else:
+			var nm := K.expand(K.L(sk.name, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+			K.on_tap(nm, _breakdown.bind(sk.name, U.signed(sk.total), sk.parts))
+			rest.append(K.HB(4, [nm, _skill_btn(sk, 13)]))
+	if pro.size():
+		page.add_child(_card("Proficient", pro))
+	page.add_child(K.P(t.card, K.VB(8, [K.L("Everything else" if pro.size() else "Skills", t.fh, 18, t.accent), _grid(2, rest)]), [14, 12, 14, 12]))
+
+func _grid(cols: int, kids: Array) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = cols
+	g.add_theme_constant_override("h_separation", int(10 * K.S))
+	g.add_theme_constant_override("v_separation", int(8 * K.S))
+	for k in kids:
+		k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		g.add_child(k)
+	return g
+
+func _passive_chips() -> Control:
+	var hb := K.HB(8)
+	for p in s.passives:
+		var nm := str(p.get("name", p.id)).replace("Passive ", "")
+		var c := K.P(t.chip, K.VB(0, [K.L(str(p.total), t.fn, 20, t.text, HORIZONTAL_ALIGNMENT_CENTER),
+			K.L("passive " + nm.to_lower(), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), [6, 6, 6, 6])
+		K.on_tap(c, _breakdown.bind(str(p.get("name", p.id)), str(p.total), p.parts))
+		hb.add_child(K.expand(c))
+	return hb
+
+# Features (the user's pick, B): limited uses pinned on top with their diamonds, then a card
+# per species, class (all levels together) and background, each feature with a few lines.
+func _page_features(page: VBoxContainer) -> void:
+	var used := []
+	for f in U.ag(ch, "features"):
+		var u := _feat_uses(f)
+		if u:
+			used.append(K.HB(8, [K.expand(K.VB(0, [K.L(str(f.name), t.fb, 16, t.text), K.L(str(f.get("source", "")), t.fb, 12, t.text2)])), K.center_v(u)]))
+	if used.size():
+		page.add_child(_card("Limited uses", used))
+	for g in _feat_groups():
+		var rows := []
+		for f in g[1]:
+			if _feat_uses(f):
+				continue
+			var d := plain(f.get("description")).replace("\n", " ")
+			var v := K.VB(2, [K.L(str(f.name), t.fb, 15, t.text)])
+			if d != "":
+				v.add_child(K.L(d.left(150) + ("…" if d.length() > 150 else ""), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			K.on_tap(v, _text_sheet.bind(str(f.name), plain(f.get("description"))))
+			rows.append(v)
+		if rows.size():
+			page.add_child(_card(g[0], rows))
+	if U.ag(ch, "features").is_empty():
+		page.add_child(_card("Features", [K.L("No features.", t.fb, 14, t.text2)]))
+
+# [[title, [features]]] in the character's order; a class's levels ("Wizard 2") share one card.
+func _feat_groups() -> Array:
+	var order := []
+	var by := {}
+	for f in U.ag(ch, "features"):
+		if str(f.get("kind", "")) == "class" and str(f.get("name", "")) == "Hit Points":
+			continue  # D&D Beyond's filler; hit points and hit dice are on the Sheet tab
+		var src := str(f.get("source", "Other"))
+		var key := src.split(" ")[0] if str(f.get("kind", "")) == "class" else src
+		if not by.has(key):
+			order.append(key)
+		by.get_or_add(key, []).append(f)
+	var out := []
+	for k in order:
+		out.append([k, by[k]])
+	return out
+
+# The uses of a feature that has a tracker (Arcane Recovery): tappable diamonds and "0/1 long".
+func _feat_uses(f: Dictionary) -> Control:
+	for tr in Play.trackers(ch):
+		if tr.kind == "resource" and tr.name == str(f.name):
+			var p := K.pips(tr.max, tr.max - tr.used, t.accent, Color(t.accent, 0.7), 6.0, "diamond")
+			p.gui_input.connect(_pip_input.bind(p, tr, 6.0))
+			return K.HB(6, [K.center_v(p), K.center_v(K.L("%d/%d %s" % [tr.max - tr.used, tr.max, tr.reset], t.fn, 12, t.text2))])
+	return null
+
+# ---------- Gear (the user's pick, D): a compact table grouped by where things are ----------
+# Equipped, Carried, then one group per container; a tap on a heading folds it. The box at
+# the start of a row equips or unequips in one tap; a tap on the rest opens the item.
+# Coins and Add are buttons on top that open pop-ups (the user's idea).
+
+func _gear_groups() -> Array:
+	var items := U.ag(ch, "items")
+	var ids := {}
+	for it in items:
+		ids[str(it.get("id"))] = true
+	var eq := []
+	var carried := []
+	var boxes := []
+	for it in items:
+		if U.truthy(it.get("equipped")):
+			eq.append(it)
+		elif it.get("containerId") == null or not ids.has(str(it.containerId)):
+			carried.append(it)
+		if U.truthy(it.get("isContainer")):
+			boxes.append(it)
+	var out := [{"key": "eq", "title": "Equipped", "items": eq}, {"key": "carried", "title": "Carried", "items": carried}]
+	for b in boxes:
+		var inside := items.filter(func(i): return not U.truthy(i.get("equipped")) and str(i.get("containerId")) == str(b.id))
+		out.append({"key": "box:" + str(b.id), "title": str(b.name), "items": inside, "box": b})
+	return out
+
+func _page_gear(page: VBoxContainer) -> void:
+	var top := K.HB(8, [_coins_chip()])
+	var needs := U.ag(ch, "items").filter(func(i): return U.truthy(i.get("requiresAttunement")) or U.truthy(i.get("attuned")))
+	if needs.size():
+		var n := Play.attuned_count(ch)
+		top.add_child(K.P(t.chip, K.HB(6, [K.center_v(K.L("Attuned", t.fb, 12, t.text2)),
+			K.center_v(K.pips(Play.ATTUNE_MAX, n, t.accent, Color(t.accent, 0.7), 5.0, "diamond")),
+			K.center_v(K.L("%d/%d" % [n, Play.ATTUNE_MAX], t.fn, 12, t.text2))]), [10, 6, 10, 6]))
+	top.add_child(K.expand(K.gap(0)))
+	var add := K.P(t.roll_btn, K.HB(5, [K.center_v(K.icon("plus", t.accent, 12)), K.L("Add", t.fb, 14, t.accent)]), [12, 6, 14, 6])
+	K.on_tap(add, _add_pop)
+	top.add_child(add)
+	page.add_child(top)
+
+	var v := K.VB(0)
+	v.add_child(K.HB(8, [K.gap(0, 30), K.expand(K.L("ITEM", t.fb, 11, t.text2)), _gear_col(K.L("QTY", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 34),
+		_gear_col(K.L("LB", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 38)]))
+	v.add_child(K.gap(6))
+	var folded: Dictionary = U.dg(ch, "display").get("gearFolded", {})
+	for g in _gear_groups():
+		var box = g.get("box")
+		if g.key == "carried" and g.items.is_empty():
+			continue
+		var w := 0.0
+		for it in g.items:
+			w += Rules.counted_weight(ch, it)
+		var right := _lb(w)
+		if box is Dictionary and U.num(box.get("contentsWeight", 1.0)) == 0.0:
+			right = "weightless"
+		var shut: bool = folded.get(g.key, false)
+		# Containers reset a child's rotation, so the arrow is drawn pointing right or down.
+		var arrow := K.drawn(Vector2(10, 10), func(c: Control):
+			var z := c.size
+			var pts := PackedVector2Array([Vector2(z.x * 0.35, z.y * 0.2), Vector2(z.x * 0.7, z.y * 0.5), Vector2(z.x * 0.35, z.y * 0.8)]) if shut \
+				else PackedVector2Array([Vector2(z.x * 0.2, z.y * 0.35), Vector2(z.x * 0.5, z.y * 0.7), Vector2(z.x * 0.8, z.y * 0.35)])
+			c.draw_polyline(pts, t.accent, 1.6 * K.S, true))
+		var head := K.HB(8, [K.center_v(arrow), K.expand(K.L(g.title, t.fh, 15, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})),
+			K.center_v(K.L(("%d · " % g.items.size() if shut else "") + right, t.fn, 13, t.accent))])
+		var hp := K.P({"fill": Color(t.accent, 0.08), "radius": 6}, head, [8, 6, 8, 6])
+		K.on_tap(hp, _fold_gear.bind(g.key))
+		v.add_child(hp)
+		if not shut:
+			if g.items.is_empty():
+				v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, K.L("Empty" if box is Dictionary else "Nothing yet. Tap a box below to equip.", t.fb, 13, t.text2), [38, 8, 6, 8]))
+			for it in g.items:
+				v.add_child(_gear_row(it))
+				v.add_child(K.line(Color(t.text2, 0.12)))
+		v.add_child(K.gap(6))
+	if U.ag(ch, "items").is_empty():
+		v.add_child(K.L("No items yet. Tap Add to put in what you carry.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(K.gap(8))
+	v.add_child(_weight_footer())
+	page.add_child(K.P(t.card, v, [10, 12, 10, 12]))
+
+func _gear_col(c: Control, w: float) -> Control:
+	c.custom_minimum_size.x = w * K.S
+	return c
+
+func _lb(x: float) -> String:
+	return "–" if x <= 0.0 else U.ns(round(x * 100.0) / 100.0)
+
+func _gear_row(it: Dictionary) -> Control:
+	var id := str(it.get("id"))
+	var on := U.truthy(it.get("equipped"))
+	var st := {"fill": Color(t.accent, 0.2) if on else Color(0, 0, 0, 0), "radius": 7, "border": t.accent if on else Color(t.text2, 0.6), "bw": 1.3}
+	var box := K.P(st, K.icon("check", t.accent if on else Color(0, 0, 0, 0), 11), [3, 3, 3, 3])
+	# The equip box: one tap. Its touch area is the row's height and 40 dp wide.
+	var hit := CenterContainer.new()
+	hit.custom_minimum_size = Vector2(30, 0) * K.S
+	hit.add_child(box)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	K.on_tap(hit, _toggle_equip.bind(id))
+	hit.mouse_filter = Control.MOUSE_FILTER_STOP
+	var name_bits := [K.L(str(it.get("name", "?")), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})]
+	name_bits[0].size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_bits[0].size_flags_stretch_ratio = 1.0
+	if U.truthy(it.get("attuned")):
+		name_bits.append(K.center_v(K.pips(1, 1, t.accent, t.accent, 3.5, "diamond")))
+	elif U.truthy(it.get("requiresAttunement")):
+		name_bits.append(K.center_v(K.pips(1, 0, t.accent, Color(t.accent, 0.6), 3.5, "diamond")))
+	var c = it.get("charges")
+	if c is Dictionary and U.num(c.get("max")) > 0:
+		name_bits.append(K.center_v(K.L("%d/%d" % [int(U.num(c.max)) - int(U.num(c.get("used"))), int(U.num(c.max))], t.fn, 11, t.accent)))
+	var nm := K.HB(5, name_bits)
+	var q := int(U.num(it.get("quantity")))
+	var row := K.HB(8, [hit, K.expand(nm), _gear_col(K.L(str(q), t.fn, 14, t.text if q > 0 else t.danger, HORIZONTAL_ALIGNMENT_RIGHT), 34),
+		_gear_col(K.L(_lb(U.num(it.get("weight")) * q), t.fn, 14, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 38)])
+	var rp := K.P({"fill": Color(0, 0, 0, 0)}, row, [0, 7, 6, 7])
+	K.on_tap(rp, _item_pop.bind(id))
+	var nmk := str(it.get("name", "?"))
+	return _hl(rp, ["item:" + nmk, "equipped:" + nmk, "attuned:" + nmk])
+
+func _toggle_equip(id: String) -> void:
+	var it = Play.item(ch, id)
+	if it is Dictionary:
+		Play.set_equipped(ch, id, not U.truthy(it.get("equipped")))
+		_changed()
+
+func _fold_gear(key: String) -> void:
+	var f: Dictionary = U.dg(ch, "display").get("gearFolded", {}).duplicate()
+	if f.get(key, false):
+		f.erase(key)
+	else:
+		f[key] = true
+	_set_display("gearFolded", f)
+	_changed()
+
+func _weight_footer() -> Control:
+	var w: Dictionary = s.weight
+	var cap := float(w.capacity)
+	var carried := float(w.carried)
+	var bad: bool = w.status in ["over", "heavy"]
+	var warn: bool = w.status == "encumbered"
+	var col: Color = t.danger if bad else (Color("#d9a441") if warn else t.accent)
+	var frac := clampf(carried / maxf(1.0, cap), 0.0, 1.0)
+	var bar := K.drawn(Vector2(0, 8), func(cc: Control):
+		var a := StyleBoxFlat.new()
+		a.bg_color = Color(t.text2, 0.18)
+		a.set_corner_radius_all(int(4 * K.S))
+		cc.draw_style_box(a, Rect2(Vector2.ZERO, cc.size))
+		var b := StyleBoxFlat.new()
+		b.bg_color = col
+		b.set_corner_radius_all(int(4 * K.S))
+		cc.draw_style_box(b, Rect2(Vector2.ZERO, Vector2(maxf(cc.size.x * frac, 8 * K.S), cc.size.y)))
+		if w.rule == "variant":
+			for at in [w.encumberedAt, w.heavyAt]:
+				var x: float = cc.size.x * float(at) / maxf(1.0, cap)
+				cc.draw_line(Vector2(x, -2 * K.S), Vector2(x, cc.size.y + 2 * K.S), Color(t.text, 0.5), 1.0 * K.S))
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var strength: int = s.abilities.str.score
+	var msg := ""
+	match str(w.status):
+		"over": msg = "Over capacity. You can only push, drag or lift up to %s lb." % U.ns(w.pushDragLift)
+		"heavy": msg = "Heavily encumbered (over %s lb): speed −20 ft, disadvantage on Strength, Dexterity and Constitution rolls." % U.ns(w.heavyAt)
+		"encumbered": msg = "Encumbered (over %s lb): speed −10 ft." % U.ns(w.encumberedAt)
+		_:
+			if w.rule == "none":
+				msg = "Encumbrance is off for this character (D&D Beyond setting)."
+			else:
+				msg = "Not encumbered · Strength %d carries up to %s lb" % [strength, U.ns(cap)]
+				if w.rule == "variant":
+					msg += " (slowed past %s)" % U.ns(w.encumberedAt)
+	if w.countCoins and float(w.coins) > 0.0:
+		msg += " · coins %s lb" % U.ns(w.coins)
+	var ok_icon := K.center_v(K.icon("check" if w.status == "ok" else "dot", t.success if w.status == "ok" else col, 12))
+	return K.P({"fill": Color(0, 0, 0, 0)}, K.VB(6, [
+		K.HB(8, [K.expand(K.L("Carrying", t.fb, 13, t.text2)), K.L("%s of %s lb" % [U.ns(carried), U.ns(cap)], t.fn, 15, col if (bad or warn) else t.text)]),
+		bar, K.HB(6, [ok_icon, K.expand(K.L(msg, t.fb, 12, col if (bad or warn) else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))])]), [6, 4, 6, 0])
+
+# ---------- coins chip and pop-ups ----------
+
+func _money_text(cp: int) -> String:
+	if cp >= 100:
+		return "%s gp" % U.ns(cp / 100)
+	if cp >= 10:
+		return "%d sp" % (cp / 10)
+	return "%d cp" % cp
+
+func _coins_chip() -> Control:
+	var c := K.P(t.chip, K.HB(6, [_coin_dot(Color("#e0b74f")), K.L(_money_text(Play.coins_cp(ch)), t.fn, 14, t.text),
+		K.center_v(K.icon("chevron", t.text2, 10))]), [10, 6, 10, 6])
+	K.on_tap(c, _coins_pop)
+	return _hl(c, AgentDesk.COIN_NAMES.values())
+
+func _coin_dot(col: Color, r := 6.0) -> Control:
+	return K.center_v(K.drawn(Vector2(r * 2, r * 2), func(c: Control):
+		c.draw_circle(c.size / 2, r * K.S, col)
+		c.draw_arc(c.size / 2, (r - 1.5) * K.S, 0, TAU, 24, Color(1, 1, 1, 0.35), 1.0 * K.S, true)))
+
+var _pop_v: VBoxContainer       # the open gear pop-up's content
+var _pop_build: Callable        # fills _pop_v again after a change
+var _gear_dirty := false        # the page under the pop-up needs rebuilding when it closes
+
+func _gear_pop(build: Callable) -> void:
+	_pop_v = K.VB(10)
+	_pop_build = build
+	build.call(_pop_v)
+	var dim := _sheet(_pop_v)
+	dim.tree_exiting.connect(func():
+		if _gear_dirty:
+			_gear_dirty = false
+			rebuild.call_deferred())
+
+func _pop_redraw() -> void:
+	if not is_instance_valid(_pop_v):
+		return
+	for c in _pop_v.get_children():
+		_pop_v.remove_child(c)
+		c.queue_free()
+	_pop_build.call(_pop_v)
+
+func _gear_save() -> void:
+	_gear_dirty = true
+	if storage != null:
+		storage.save(ch)
+	play_changed.emit()
+
+func _close_pop() -> void:
+	if is_instance_valid(_pop_v):
+		var n: Node = _pop_v
+		while n != null and not (n is ColorRect and n.get_parent() == overlay):
+			n = n.get_parent()
+		if n != null:
+			n.queue_free()
+
+func _field(text: String, placeholder := "", w := 0.0, numeric := false) -> LineEdit:
+	var le := LineEdit.new()
+	le.text = text
+	le.placeholder_text = placeholder
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = t.field.fill
+	sb.border_color = t.field.border
+	sb.set_border_width_all(int(maxf(1, t.field.bw * K.S)))
+	sb.set_corner_radius_all(int(t.field.radius * K.S))
+	sb.set_content_margin_all(9 * K.S)
+	for st in ["normal", "focus", "read_only"]:
+		le.add_theme_stylebox_override(st, sb)
+	le.add_theme_font_override("font", t.fn if numeric else t.fb)
+	le.add_theme_font_size_override("font_size", int(16 * K.S))
+	le.add_theme_color_override("font_color", t.text)
+	le.add_theme_color_override("font_placeholder_color", Color(t.text2, 0.7))
+	le.add_theme_color_override("caret_color", t.accent)
+	if numeric:
+		le.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		le.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	if w > 0.0:
+		le.custom_minimum_size.x = w * K.S
+	else:
+		le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return le
+
+func _step_btn(sym: String, fn: Callable) -> Control:
+	var b := K.P(t.roll_btn, K.L(sym, t.fn, 18, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [0, 4, 0, 4])
+	b.custom_minimum_size = Vector2(40, 0) * K.S
+	K.on_tap(b, fn)
+	return b
+
+func _small_btn(text: String, fn: Callable, col = null) -> Control:
+	var b := K.P(t.roll_btn, K.L(text, t.fb, 15, t.accent if col == null else col, HORIZONTAL_ALIGNMENT_CENTER), [14, 8, 14, 8])
+	K.on_tap(b, fn)
+	return b
+
+func _choice(text: String, on: bool, fn: Callable) -> Control:
+	var st := {"fill": Color(t.accent, 0.18) if on else Color(0, 0, 0, 0), "radius": 12, "border": Color(t.accent, 0.6) if on else Color(t.text2, 0.4), "bw": 1.0}
+	var c := K.P(st, K.L(text, t.fb, 13, t.accent if on else t.text2), [10, 6, 10, 6])
+	K.on_tap(c, fn)
+	return c
+
+func _check(text: String, on: bool, fn: Callable) -> Control:
+	var st := {"fill": Color(t.accent, 0.2) if on else Color(0, 0, 0, 0), "radius": 7, "border": t.accent if on else Color(t.text2, 0.6), "bw": 1.3}
+	var row := K.HB(6, [K.center_v(K.P(st, K.icon("check", t.accent if on else Color(0, 0, 0, 0), 11), [3, 3, 3, 3])), K.center_v(K.L(text, t.fb, 13, t.text))])
+	var hold := K.P({"fill": Color(0, 0, 0, 0)}, row, [0, 4, 4, 4])
+	K.on_tap(hold, fn)
+	return hold
+
+func _title_row(title: String, right: String) -> Control:
+	return K.HB(8, [K.expand(K.L(title, t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})), K.center_v(K.L(right, t.fn, 13, t.text2))])
+
+# ----- Coins -----
+
+const COIN_ROWS := [["pp", "Platinum", "#cfd6df"], ["gp", "Gold", "#e0b74f"], ["ep", "Electrum", "#b9c27a"], ["sp", "Silver", "#b8bec8"], ["cp", "Copper", "#c47a4a"]]
+var _pay_kind := "gp"
+var _pay_msg := ""
+
+func _coins_pop() -> void:
+	_pay_msg = ""
+	_gear_pop(_coins_build)
+
+func _coins_build(v: VBoxContainer) -> void:
+	var cp := Play.coins_cp(ch)
+	var worth := "worth %s gp" % U.ns(round(cp) / 100.0)
+	var worth_lab := K.L(worth, t.fn, 13, t.text2)
+	v.add_child(K.HB(8, [K.expand(K.L("Coins", t.fh, 20, t.text)), K.center_v(worth_lab)]))
+	v.add_child(K.line(Color(t.accent, 0.35)))
+	var cur := U.dg(ch, "currency")
+	for row in COIN_ROWS:
+		var k: String = row[0]
+		var n := int(U.num(cur.get(k)))
+		var le := _field(str(n), "0", 80, true)
+		le.text_changed.connect(func(txt: String):
+			Play.set_coin(ch, k, txt.to_int())
+			worth_lab.text = "worth %s gp" % U.ns(round(Play.coins_cp(ch)) / 100.0)
+			_gear_dirty = true)
+		le.focus_exited.connect(_gear_save)
+		le.text_submitted.connect(func(_x): _gear_save())
+		v.add_child(K.HB(10, [_coin_dot(Color(row[2]), 9), K.expand(K.center_v(K.VB(0, [K.L(row[1], t.fb, 15, t.text), K.L(k, t.fb, 11, t.text2)]))),
+			_step_btn("−", _coin_step.bind(k, -1)), le, _step_btn("+", _coin_step.bind(k, 1))]))
+	v.add_child(K.line(Color(t.text2, 0.18)))
+	v.add_child(K.L("Pay or receive", t.fb, 12, t.text2))
+	var amt := _field("", "amount", 0, true)
+	var kinds := K.HB(4)
+	for row in COIN_ROWS:
+		kinds.add_child(_choice(row[0], _pay_kind == row[0], func(): _pay_kind = row[0]; _pop_redraw()))
+	v.add_child(K.HB(8, [amt, kinds]))
+	var msg_lab := K.L(_pay_msg, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	msg_lab.visible = _pay_msg != ""
+	# Two ways to pay (the user's call: players differ): only that coin, or let the app make change.
+	v.add_child(K.HB(8, [_small_btn("Pay in " + _pay_kind, func(): _pay(amt.text.to_int(), "exact")), _small_btn("Pay with change", func(): _pay(amt.text.to_int(), "change")),
+		_small_btn("Receive", func(): _pay(amt.text.to_int(), ""))]))
+	v.add_child(msg_lab)
+	var on: bool = U.dg(ch, "state").get("coinWeight", U.dg(ch, "gearRules").get("coinWeight", false))
+	v.add_child(_check("Coins have weight (50 to a pound): %s lb" % U.ns(round(Play.coins_count(ch) / 50.0 * 100.0) / 100.0), on, func():
+		Play._state(ch)["coinWeight"] = not on
+		_gear_save()
+		_pop_redraw()))
+
+func _coin_step(k: String, d: int) -> void:
+	Play.set_coin(ch, k, int(U.num(U.dg(ch, "currency").get(k))) + d)
+	_gear_save()
+	_pop_redraw()
+
+func _pay(n: int, mode: String) -> void:
+	if n <= 0:
+		_pay_msg = "Type an amount first."
+	elif mode == "":
+		Play.receive(ch, n, _pay_kind)
+		_pay_msg = "Received %d %s." % [n, _pay_kind]
+	elif Play.pay(ch, n, _pay_kind, mode):
+		_pay_msg = "Paid %d %s%s." % [n, _pay_kind, " with change" if mode == "change" else ""]
+	else:
+		_pay_msg = ("Not enough %s. Try Pay with change." % _pay_kind) if mode == "exact" and Play.coins_cp(ch) >= n * int(Play.COIN_CP[_pay_kind]) else "Not enough money for %d %s." % [n, _pay_kind]
+	_gear_save()
+	_pop_redraw()
+
+# ----- Add an item -----
+
+var _add := {}  # the form: name, quantity, weight, where, magic, attune, charges, notes, pick
+
+func _add_pop() -> void:
+	_add = {"name": "", "quantity": 1, "weight": "", "where": "carried", "magic": false, "attune": false, "charges": "", "notes": "", "pick": {}}
+	_gear_pop(_add_build)
+
+func _where_choices(current: String, skip_id: String, fn: Callable) -> Control:
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var opts := [["eq", "Equipped"], ["carried", "Carried"]]
+	for it in U.ag(ch, "items"):
+		if U.truthy(it.get("isContainer")) and str(it.id) != skip_id and not _inside(str(it.id), skip_id):
+			opts.append(["box:" + str(it.id), str(it.name)])
+	for o in opts:
+		flow.add_child(_choice(o[1], current == o[0], fn.bind(o[0])))
+	return flow
+
+# Is item `id` inside `outer` (at any depth)?
+func _inside(id: String, outer: String) -> bool:
+	if outer == "":
+		return false
+	var it = Play.item(ch, id)
+	var seen := 0
+	while it is Dictionary and it.get("containerId") != null and seen < 8:
+		if str(it.containerId) == outer:
+			return true
+		it = Play.item(ch, str(it.containerId))
+		seen += 1
+	return false
+
+func _add_build(v: VBoxContainer) -> void:
+	v.add_child(_title_row("Add an item", "found, bought, made"))
+	v.add_child(K.line(Color(t.accent, 0.35)))
+	v.add_child(K.L("Name", t.fb, 12, t.text2))
+	var name_le := _field(_add.name, "Longsword, rope, a strange key…")
+	v.add_child(name_le)
+	var sugg := K.VB(4)
+	v.add_child(sugg)
+	var fill_sugg := func(txt: String):
+		for c in sugg.get_children():
+			c.queue_free()
+		if _add.pick.get("name", "") == txt:
+			return
+		for e in SRD.search(txt, 3):
+			var c := K.P(t.chip, K.VB(0, [K.L(e.name, t.fb, 14, t.text), K.L(e.line, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})]), [10, 6, 10, 6])
+			K.on_tap(c, func():
+				_add.pick = e
+				_add.name = e.name
+				_add.weight = U.ns(e.weight)
+				_add.magic = e.get("magic", false)
+				_add.attune = e.get("requiresAttunement", false)
+				_add.charges = str(e.get("charges", "")) if int(U.num(e.get("charges"))) > 0 else ""
+				_pop_redraw())
+			sugg.add_child(c)
+	name_le.text_changed.connect(func(txt: String):
+		_add.name = txt
+		if _add.pick.get("name", "") != txt:
+			_add.pick = {}
+		fill_sugg.call(txt))
+	fill_sugg.call(_add.name)
+	var qty := _field(str(_add.quantity), "1", 52, true)
+	qty.text_changed.connect(func(txt: String): _add.quantity = maxi(1, txt.to_int()))
+	var wt := _field(str(_add.weight), "0", 0, true)
+	wt.text_changed.connect(func(txt: String): _add.weight = txt)
+	v.add_child(K.HB(12, [K.VB(6, [K.L("Quantity", t.fb, 12, t.text2), K.HB(6, [_step_btn("−", func(): _add.quantity = maxi(1, int(_add.quantity) - 1); _pop_redraw()), qty,
+		_step_btn("+", func(): _add.quantity = int(_add.quantity) + 1; _pop_redraw())])]), K.expand(K.VB(6, [K.L("Weight each (lb)", t.fb, 12, t.text2), wt]))]))
+	v.add_child(K.L("Where", t.fb, 12, t.text2))
+	v.add_child(_where_choices(_add.where, "", func(w: String): _add.where = w; _pop_redraw()))
+	var chg := _field(str(_add.charges), "–", 50, true)
+	chg.text_changed.connect(func(txt: String): _add.charges = txt)
+	v.add_child(K.HB(14, [_check("Magic", _add.magic, func(): _add.magic = not _add.magic; _pop_redraw()),
+		_check("Attunement", _add.attune, func(): _add.attune = not _add.attune; _pop_redraw()),
+		K.HB(6, [K.center_v(K.L("Charges", t.fb, 13, t.text)), chg])]))
+	var notes := _field(_add.notes, "Notes (where you found it, what it does)")
+	notes.text_changed.connect(func(txt: String): _add.notes = txt)
+	v.add_child(notes)
+	var where_name := "Carried"
+	if _add.where == "eq":
+		where_name = "Equipped"
+	elif str(_add.where).begins_with("box:"):
+		var b = Play.item(ch, str(_add.where).substr(4))
+		where_name = str(b.name) if b is Dictionary else "Carried"
+	v.add_child(K.HB(8, [K.expand(K.gap(0)), _small_btn("Add to " + where_name, _do_add)]))
+
+func _do_add() -> void:
+	var nm := str(_add.name).strip_edges()
+	if nm == "":
+		return
+	var d := {"name": nm, "quantity": int(_add.quantity), "weight": str(_add.weight).to_float(), "magic": _add.magic,
+		"requiresAttunement": _add.attune, "charges": str(_add.charges).to_int(), "description": _add.notes,
+		"equipped": _add.where == "eq", "containerId": str(_add.where).substr(4) if str(_add.where).begins_with("box:") else null}
+	var pick: Dictionary = _add.pick
+	if pick.get("name", "") == nm:
+		for k in ["weapon", "armor", "isContainer", "contentsWeight", "resetText", "type", "modifiers"]:
+			if pick.has(k):
+				d[k] = pick[k]
+	Play.add_item(ch, d)
+	_gear_save()
+	_close_pop()
+
+# ----- One item -----
+
+var _item_id := ""
+var _confirm_remove := false
+
+var _item_spend := 1  # charges to spend on the next use
+
+func _item_pop(id: String) -> void:
+	_item_id = id
+	_item_spend = 1
+	_confirm_remove = false
+	_gear_pop(_item_build)
+
+func _item_build(v: VBoxContainer) -> void:
+	var it = Play.item(ch, _item_id)
+	if not (it is Dictionary):
+		return
+	var sub := []
+	sub.append(str(U.orv(it.get("type"), "item")).to_lower())
+	if it.get("rarity") != null:
+		sub.append(str(it.rarity).to_lower())
+	if U.num(it.get("weight")) > 0:
+		sub.append("%s lb each" % U.ns(it.weight))
+	v.add_child(K.VB(0, [K.L(str(it.name), t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(" · ".join(sub), t.fb, 12, t.text2)]))
+	v.add_child(K.line(Color(t.accent, 0.35)))
+	var c = it.get("charges")
+	var use: Dictionary = SRD.use_of(it)
+	if c is Dictionary and U.num(c.get("max")) > 0:
+		var mx := int(U.num(c.max))
+		var left := mx - int(U.num(c.get("used")))
+		var how := str(c.get("resetText", ""))
+		if how == "":
+			how = {"short": "back on a short rest", "long": "back on a long rest", "dawn": "back at dawn (long rest)"}.get(str(c.get("reset")), "")
+		v.add_child(K.HB(10, [K.expand(K.VB(4, [K.L("Charges" + (" · " + how if how != "" else ""), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+			K.HB(8, [K.center_v(K.pips(mx, left, t.accent, Color(t.accent, 0.7), 8.0 if mx <= 10 else 5.0, "diamond")), K.center_v(K.L("%d/%d" % [left, mx], t.fn, 13, t.text2))])])),
+			K.center_v(_step_btn("+", func(): Play.set_charges_used(ch, _item_id, int(U.num(c.used)) - 1); _gear_save(); _pop_redraw()))]))
+		_item_spend = clampi(_item_spend, 1, maxi(1, left))
+		var row := K.HB(8)
+		if use.has("each") and left > 1:
+			# How many charges: more charges, more darts.
+			row.add_child(_step_btn("−", func(): _item_spend = maxi(1, _item_spend - 1); _pop_redraw()))
+			row.add_child(K.center_v(K.L("%d charge%s · %d %ss" % [_item_spend, "s" if _item_spend > 1 else "", int(use.count) + _item_spend - 1, use.each], t.fn, 13, t.text)))
+			row.add_child(_step_btn("+", func(): _item_spend = mini(left, _item_spend + 1); _pop_redraw()))
+		row.add_child(K.expand(K.gap(0)))
+		if left > 0:
+			row.add_child(_small_btn("Use %d" % _item_spend, _use_item.bind(false)))
+		else:
+			row.add_child(K.center_v(K.L("No charges left", t.fb, 13, t.danger)))
+		v.add_child(row)
+	elif SRD.is_consumable(it):
+		var row := K.HB(8)
+		var q := int(U.num(it.get("quantity")))
+		if use.is_empty():
+			row.add_child(K.center_v(K.L("Used up one at a time", t.fb, 12, t.text2)))
+		else:
+			row.add_child(K.center_v(K.L("%s %s%s" % [use.roll, "hit points" if use.kind == "heal" else str(use.get("type", "")) + " damage", (" · " + use.note) if use.has("note") else ""], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))
+		row.add_child(K.expand(K.gap(0)))
+		if q <= 0:
+			row.add_child(K.center_v(K.L("None left", t.fb, 13, t.danger)))
+		else:
+			if use.get("kind", "") == "heal":
+				row.add_child(_small_btn("Drink", _use_item.bind(true)))
+			row.add_child(_small_btn("Use one", _use_item.bind(false)))
+		v.add_child(row)
+	if U.truthy(it.get("requiresAttunement")) or U.truthy(it.get("attuned")):
+		var att := U.truthy(it.get("attuned"))
+		var note := K.L("Attuned" if att else "%d of %d slots used" % [Play.attuned_count(ch), Play.ATTUNE_MAX], t.fb, 12, t.text2)
+		v.add_child(K.HB(8, [_choice("End attunement" if att else "Attune", att, func():
+			if not Play.set_attuned(ch, _item_id, not att):
+				note.text = "All %d attunement slots are taken. End one first." % Play.ATTUNE_MAX
+				note.label_settings.font_color = t.danger
+				return
+			_gear_save()
+			_pop_redraw()), K.center_v(note)]))
+	var where := "eq" if U.truthy(it.get("equipped")) else ("carried" if it.get("containerId") == null or not (Play.item(ch, str(it.containerId)) is Dictionary) else "box:" + str(it.containerId))
+	v.add_child(K.L("Where", t.fb, 12, t.text2))
+	v.add_child(_where_choices(where, _item_id, _move_to))
+	var q := int(U.num(it.get("quantity")))
+	var qf := _field(str(q), "0", 60, true)
+	qf.text_changed.connect(func(txt: String): Play.set_quantity(ch, _item_id, txt.to_int()); _gear_dirty = true)
+	qf.focus_exited.connect(_gear_save)
+	v.add_child(K.HB(8, [K.center_v(K.L("Quantity", t.fb, 12, t.text2)), K.expand(K.gap(0)),
+		_step_btn("−", func(): Play.set_quantity(ch, _item_id, q - 1); _gear_save(); _pop_redraw()), qf,
+		_step_btn("+", func(): Play.set_quantity(ch, _item_id, q + 1); _gear_save(); _pop_redraw())]))
+	var body := plain(it.get("description"))
+	if body != "":
+		v.add_child(K.line(Color(t.text2, 0.18)))
+		var lab := K.L(body, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		lab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var sc := ScrollContainer.new()
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		sc.custom_minimum_size = Vector2(0, mini(220, 40 + body.length() / 3)) * K.S
+		sc.add_child(lab)
+		v.add_child(sc)
+	var own: bool = str(it.id).begins_with("own-")
+	if _confirm_remove:
+		v.add_child(K.L("Remove %s from %s's gear?" % [it.name, U.dg(ch, "identity").get("name", "the character")], t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(K.HB(8, [_small_btn("Remove", func(): Play.remove_item(ch, _item_id); _gear_save(); _close_pop(), t.danger),
+			_small_btn("Keep it", func(): _confirm_remove = false; _pop_redraw()), K.expand(K.gap(0))]))
+	else:
+		var rm := K.L("Remove", t.fb, 14, t.danger)
+		var rmp := K.P({"fill": Color(0, 0, 0, 0)}, rm, [0, 6, 12, 6])
+		K.on_tap(rmp, func(): _confirm_remove = true; _pop_redraw())
+		v.add_child(K.HB(8, [rmp, K.expand(K.gap(0)), K.center_v(K.L("your own item" if own else "from D&D Beyond", t.fb, 11, t.text2))]))
+
+# Use the open item: a charge (or several) or one of it, and show what it rolled.
+func _use_item(heal_me: bool) -> void:
+	var r: Dictionary = Play.use_item(ch, _item_id, _item_spend, heal_me)
+	if not r.get("ok", false):
+		return
+	_gear_save()
+	# Rebuild now (not when the pop-up closes) so the roll message lands on the new page.
+	_gear_dirty = false
+	_close_pop()
+	rebuild()
+	_toast(str(r.title), str(r.text), str(r.total), 4.0 + int(r.get("extra", 0)))
+
+func _move_to(where: String) -> void:
+	if where == "eq":
+		Play.set_equipped(ch, _item_id, true)
+	else:
+		Play.set_equipped(ch, _item_id, false)
+		Play.move_item(ch, _item_id, where.substr(4) if where.begins_with("box:") else null)
+	_gear_save()
+	_pop_redraw()
+
+# Notes (the user's pick, B): a chip per section, the picked one below as text you can edit.
+# Edits are kept in state.notes, so a refresh from D&D Beyond doesn't overwrite them.
+const NOTE_KEYS := AgentDesk.NOTE_PAGES
+var note_tab := ""
+
+func note_text(k: String) -> String:
+	var mine := U.dg(U.dg(ch, "state"), "notes")
+	if mine.has(k):
+		return str(mine[k])
+	return plain(U.dg(ch, "text").get(k))
+
+func _page_notes(page: VBoxContainer) -> void:
+	if note_tab == "":
+		note_tab = "mine" if note_text("mine") != "" else "backstory"
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var title := ""
+	for kv in NOTE_KEYS:
+		var on: bool = kv[0] == note_tab
+		if on:
+			title = kv[1]
+		var empty := note_text(kv[0]) == ""
+		var c := K.P({"fill": Color(t.accent, 0.18), "radius": 14, "border": Color(t.accent, 0.7), "bw": 1.2} if on else t.chip,
+			K.L(kv[1], t.fb, 13, t.accent if on else Color(t.text2, 0.55 if empty else 1.0)), [10, 5, 10, 5])
+		K.on_tap(c, _set_note_tab.bind(kv[0]))
+		flow.add_child(c)
+	page.add_child(flow)
+	var te := TextEdit.new()
+	te.text = note_text(note_tab)
+	te.placeholder_text = "Write here. It's kept on this device." if note_tab == "mine" else "Nothing yet. Tap to write."
+	te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	te.custom_minimum_size = Vector2(0, 300) * K.S
+	te.scroll_fit_content_height = false
+	_style_text(te)
+	# Kept in memory as you type and written to disk a second after the last key (and on
+	# leaving the field), so nothing is lost when the tab or character changes.
+	te.text_changed.connect(_save_note.bind(te, note_tab, false))
+	te.focus_exited.connect(_save_note.bind(te, note_tab, true))
+	var head := K.HB(8, [K.expand(K.L(title, t.fh, 18, t.accent)), K.center_v(K.icon("pencil", t.text2, 13))])
+	page.add_child(K.P(t.card, K.VB(8, [head, te]), [14, 12, 14, 12]))
+	if note_tab != "mine" and U.dg(U.dg(ch, "state"), "notes").has(note_tab) and plain(U.dg(ch, "text").get(note_tab)) != note_text(note_tab):
+		page.add_child(K.L("Edited here. A refresh from D&D Beyond keeps your version.", t.fb, 12, t.text2))
+
+func _style_text(te: TextEdit) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(t.field.fill, 0.5)
+	sb.border_color = Color(t.field.border, 0.6)
+	sb.set_border_width_all(int(maxf(1, t.field.bw * K.S)))
+	sb.set_corner_radius_all(int(t.field.radius * K.S))
+	sb.set_content_margin_all(10 * K.S)
+	for st in ["normal", "focus", "read_only"]:
+		te.add_theme_stylebox_override(st, sb)
+	te.add_theme_font_override("font", t.fb)
+	te.add_theme_font_size_override("font_size", int(15 * K.S))
+	te.add_theme_color_override("font_color", t.text)
+	te.add_theme_color_override("font_placeholder_color", Color(t.text2, 0.7))
+	te.add_theme_color_override("caret_color", t.accent)
+	te.add_theme_color_override("background_color", Color(0, 0, 0, 0))
+
+func _set_note_tab(k: String) -> void:
+	var f := get_viewport().gui_get_focus_owner()
+	if f is TextEdit:
+		f.release_focus()  # saves the open section first
+	note_tab = k
+	rebuild()
+
+var _note_timer: SceneTreeTimer
+
+func _save_note(te: TextEdit, k: String, now: bool) -> void:
+	if te.text != note_text(k):
+		_put_note(k, te.text)
+	if now:
+		_note_timer = null
+		if storage != null:
+			storage.save(ch)
+		play_changed.emit()
+		return
+	var tm := get_tree().create_timer(1.0)
+	_note_timer = tm
+	var who: WeakRef = weakref(self)
+	var store = storage
+	var c := ch
+	tm.timeout.connect(func():
+		# Saved even when the sheet has closed meanwhile; skipped when a newer key came.
+		var me: Object = who.get_ref()
+		if (me == null or me.get("_note_timer") == tm) and store != null:
+			store.save(c))
+
+func _put_note(k: String, text: String) -> void:
+	var st := U.dg(ch, "state")
+	if not (ch.get("state") is Dictionary):
+		ch["state"] = st
+	if not (st.get("notes") is Dictionary):
+		st["notes"] = {}
+	st.notes[k] = text
+
+func _text_sheet(title: String, body: String) -> void:
+	var lab := K.L(body, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.custom_minimum_size = Vector2(0, mini(420, 60 + body.length() / 2)) * K.S
+	lab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(lab)
+	_sheet(K.VB(8, [K.L(title, t.fh, 20, t.text), K.line(Color(t.accent, 0.35)), sc]))
+
+
+# ---------- swipe between tabs ----------
+# A quick sideways swipe over the page (a quarter of its width, mostly sideways) goes to the
+# next or previous tab. Taps and scrolls are untouched; text boxes keep their own drags.
+
+var _swipe_at := Vector2.INF
+var _swipe_ms := 0
+
+func _swipe_input(ev: InputEvent) -> void:
+	if not (ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT):
+		return
+	if ev.pressed:
+		_swipe_at = ev.global_position
+		_swipe_ms = Time.get_ticks_msec()
+		return
+	if _swipe_at == Vector2.INF:
+		return
+	var d: Vector2 = ev.global_position - _swipe_at
+	_swipe_at = Vector2.INF
+	if absf(d.x) < size.x * 0.25 or absf(d.x) < absf(d.y) * 2.0 or Time.get_ticks_msec() - _swipe_ms > 700:
+		return
+	var tabs: Array = AREA_TABS if area else TABS
+	var i := tabs.find(tab)
+	var j := i + (1 if d.x < 0 else -1)
+	if i < 0 or j < 0 or j >= tabs.size():
+		return
+	_go(tabs[j])
+	tab_swiped.emit(tabs[j])
+	_slide_in(-1.0 if d.x < 0 else 1.0)
+
+# The new page slides in from the side the finger came from.
+func _slide_in(dir: float) -> void:
+	await get_tree().process_frame
+	var pg: Control = scroll.get_child(0) if scroll and scroll.get_child_count() else null
+	if pg == null:
+		return
+	pg.position.x = -dir * size.x * 0.35
+	pg.modulate.a = 0.3
+	var tw := pg.create_tween().set_parallel()
+	tw.tween_property(pg, "position:x", 0.0, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(pg, "modulate:a", 1.0, 0.2)
+
+# ---------- highlights ----------
+# Numbers and rows the agent can change carry the names of what they show (core/agent_desk.gd
+# snapshot names), so a Yes can light them up.
+
+func _hl(c: Control, keys: Array) -> Control:
+	var old: Array = c.get_meta("hl", [])
+	c.set_meta("hl", old + keys)
+	return c
+
+func _hl_find(n: Node, keys: Array, out: Array) -> void:
+	if n is Control and n.has_meta("hl"):
+		for k in n.get_meta("hl"):
+			if k in keys:
+				out.append(n)
+				break
+	for c in n.get_children():
+		_hl_find(c, keys, out)
+
+# Lights up what changed, where it can be seen on the page now. Returns how many.
+func highlight(keys: Array, seconds := 5.0) -> int:
+	if scroll == null or not is_instance_valid(overlay):
+		return 0
+	var found := []
+	_hl_find(scroll, keys, found)
+	var view := scroll.get_global_rect()
+	var n := 0
+	for c in found:
+		var r: Rect2 = (c as Control).get_global_rect()
+		if not view.intersects(r):
+			continue
+		n += 1
+		var glow := K.drawn(Vector2.ZERO, func(g: Control):
+			var a := 0.55 + 0.45 * sin(Time.get_ticks_msec() / 160.0)
+			g.draw_rect(Rect2(Vector2.ZERO, g.size), Color(t.accent, 0.12 * a))
+			g.draw_rect(Rect2(Vector2.ZERO, g.size), Color(t.accent, a), false, 2.0 * K.S)
+			g.queue_redraw())
+		glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		glow.position = r.position - global_position - Vector2(4, 4) * K.S
+		glow.size = r.size + Vector2(8, 8) * K.S
+		overlay.add_child(glow)
+		var tw := glow.create_tween()
+		tw.tween_interval(seconds - 0.5)
+		tw.tween_property(glow, "modulate:a", 0.0, 0.5)
+		tw.tween_callback(glow.queue_free)
+	return n
+
+# ---------- Ask: the agent's chat ----------
+# A small "Ask" pill just above the tab row, bottom right by default (most people use their
+# right thumb). While the page scrolls it slides down over the tab row, out of the middle of
+# the screen where people look; when the scrolling stops it slides back up, freeing the tabs.
+# Drag it sideways to move it to the other side (remembered); a drag up or down scrolls the
+# page. A tap opens the chat as a sheet that starts short and grows with the conversation.
+# The agent can only ask to change the character: its change shows with "Should I make that
+# change for you?" and Yes / No, and only the player's answer applies it (core/agent_desk.gd).
+# After a Yes the chat shrinks to one line for 5 seconds while the changed numbers light up.
+# (The user's design, 2026-12-05.)
+
+const PREFS := "user://app.cfg"
+const PILL := Vector2(78, 38)
+const HL_SECONDS := 5.0
+var _nav: Control
+var _pill: Control
+var _pill_side := "right"
+var _pill_low := false  # down over the tab row while scrolling
+var _pill_up_ms := -10000
+var _pill_drag := false
+var _pill_down := Vector2.INF
+var _pill_dx := 0.0
+var _tuck_timer: Timer
+var _ask_reopen := false
+var _ask_dim: ColorRect
+var _ask_list: VBoxContainer
+var _ask_scroll: ScrollContainer
+var _ask_field: LineEdit
+var _ask_full: Array = []  # the chat's parts hidden while it's one line
+var _ask_line: Control  # the one line
+var _ask_line_text: Label
+var _ask_status: Label
+var _ask_title: Label
+
+# The agent's picture in the Ask header: the wizard pack's picture for each name the app picks
+# (core/agent_prefs.gd wizard_pic; one picture without the pack), none for a name the player typed. ASK_FACE: "lead" (before the title, the user's
+# pick, 2026-12-05), "gap" or "circle" (between the title and the buttons, not used).
+var ASK_FACE := "lead"
+var _ask_face_box: Control
+const ASK_FACE_SIZE := 46.0
+
+# The agent's picture: the one the player chose (display.agent_pic), else the one for its name,
+# else its initials (a typed name). A tap opens the picker: picture and frame.
+func _agent_pic() -> String:
+	var chosen := str(U.dg(ch, "display").get("agent_pic", ""))
+	if chosen != "":
+		return AgentLink.Prefs.wizard_pic(chosen)
+	var me := AgentMemory.name_of(ch)
+	# One of the pool's names: its picture; a name the player typed: its initials.
+	return AgentLink.Prefs.wizard_pic(me) if me in AgentLink.Prefs.wizards() else ""
+
+func _agent_frame() -> String:
+	var f := str(U.dg(ch, "display").get("agent_frame", "circle"))
+	return f if f in K.FRAMES else "circle"
+
+func _ask_face() -> Control:
+	if not AgentLink.set_up():
+		return null
+	var p := _agent_pic()
+	var face: Control = K.framed(load(p), ASK_FACE_SIZE, _agent_frame(), t) if p != "" else K.monogram(AgentMemory.name_of(ch), ASK_FACE_SIZE, t)
+	face.mouse_filter = Control.MOUSE_FILTER_STOP
+	face.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	K.on_tap(face, _agent_face_menu)
+	return face
+
+# Tapping the agent's picture in Ask: choose its picture (any of the wizards, whatever its name)
+# and its frame. Closing it redraws the Ask header.
+func _agent_face_menu() -> void:
+	var v := K.VB(10)
+	var holder := [null]
+	var me := AgentMemory.name_of(ch)
+	v.add_child(K.L("%s's picture" % me, t.fh, 20, t.text))
+	var cur := _agent_pic().get_file().get_basename()
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", int(8 * K.S))
+	grid.add_theme_constant_override("v_separation", int(8 * K.S))
+	for w in AgentLink.Prefs.wizards():
+		var id := str(w).to_lower()
+		var on := id == cur
+		var pic := K.framed(load(AgentLink.Prefs.wizard_pic(id)), 50, _agent_frame(), t)
+		var cell := K.P({"fill": Color(t.accent, 0.14 if on else 0.0), "radius": 10, "border": Color(t.accent, 0.7 if on else 0.0), "bw": 1.5}, K.center(pic), [3, 3, 3, 3])
+		cell.tooltip_text = str(w)
+		K.on_tap(cell, func():
+			_set_display_key("agent_pic", id)
+			_changed_quiet()
+			holder[0].queue_free()
+			_agent_face_menu())
+		grid.add_child(cell)
+	v.add_child(K.center(grid))
+	v.add_child(K.L("Frame", t.fh, 18, t.text))
+	var p := _agent_pic()
+	v.add_child(_frame_grid(func(shape): return K.framed(load(p), 46, shape, t) if p != "" else K.monogram(me, 46, t), _agent_frame(), func(shape):
+		_set_display_key("agent_frame", shape)
+		_changed_quiet()
+		holder[0].queue_free()
+		_agent_face_menu()))
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(sc, t)
+	sc.add_child(v)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.custom_minimum_size.y = minf(v.get_combined_minimum_size().y, size.y * 0.8)
+	holder[0] = _sheet(sc)
+	holder[0].tree_exited.connect(_ask_face_refresh)
+
+# Saved, without redrawing the whole sheet under the chat.
+func _changed_quiet() -> void:
+	if storage != null:
+		storage.save(ch)
+
+func _ask_face_refresh() -> void:
+	if not is_instance_valid(_ask_face_box):
+		return
+	for c in _ask_face_box.get_children():
+		c.queue_free()
+	var f := _ask_face()
+	if f != null:
+		_ask_face_box.add_child(f)
+
+func _ask_title_text() -> String:
+	return "Ask " + AgentMemory.name_of(ch) if AgentLink.set_up() else "Ask"
+var _ask_send_lbl: Label
+var _ask_keys: Array = []
+var _ask_rows: Array = []    # one {key, node} per chat message, so a redraw remakes only what changed
+var _ask_tail: Control       # after the messages: the first-time hint, or "…" while answering
+var _ask_follow := true      # keep the newest in view (off once the player scrolls up)
+var _ask_auto := false       # the app is scrolling, not the player
+var _ask_latest: Control     # "↓ Latest", shown when something new came while scrolled up
+var _ask_queued := false
+var _desk: RefCounted
+
+signal tab_swiped(name: String)
+
+func desk() -> RefCounted:
+	if _desk == null:
+		_desk = AgentDesk.for_character(ch)
+	if not _desk.maps_synced.is_connected(_maps_synced):
+		_desk.maps_synced.connect(_maps_synced)
+	return _desk
+
+# Maps came from the computer (another device's): keep them. In the table view the panel's
+# sheet saves and tells the area (play_changed); the area's own sheet leaves it to that one.
+func _maps_synced(n: int) -> void:
+	if area:
+		return
+	_changed()
+	_toast("Maps from your computer", "%d map%s new or changed on your other devices." % [n, "" if n == 1 else "s"], "")
+
+# The battle map (ui/map_view.gd), wired to this sheet: save, a new map, maps from the computer.
+func map_view() -> Control:
+	if t.is_empty():  # asked before this sheet was first drawn (the table view)
+		t = Themes.get_theme(str(U.dg(ch, "display").get("theme", "obsidian")))
+	var mv: Control = MapView.new().setup(ch, t)
+	mv.on_save = _map_saved
+	mv.on_new = _open_map_photo
+	if str(AgentPrefs.value("kind", "")) == "relay" and AgentLink.set_up():
+		mv.on_sync = _map_sync
+	return mv
+
+var _map_sync_timer: SceneTreeTimer
+
+# A token moved: saved now, and sent to the computer a few seconds after the last change.
+func _map_saved() -> void:
+	_changed_quiet()
+	play_changed.emit()
+	var link = AgentLink.running(desk(), get_tree())
+	if link == null or not link.has_method("sync_maps") or link.state not in ["ready", "busy"]:
+		return
+	var tm := get_tree().create_timer(4.0)
+	_map_sync_timer = tm
+	tm.timeout.connect(func():
+		if _map_sync_timer == tm and is_instance_valid(link):
+			link.sync_maps())
+
+# "Get maps": connects to Plasma LLM on the computer if need be (Tailscale), then syncs.
+func _map_sync(done: Callable) -> void:
+	var link = AgentLink.for_desk(desk(), get_tree())
+	if link == null or not link.has_method("sync_maps"):
+		done.call(0, 0, "Maps travel through Plasma LLM on your computer (agent settings: Through my computer).")
+		return
+	if link.state not in ["ready", "busy"]:
+		link.start()
+		var t0 := Time.get_ticks_msec()
+		while is_inside_tree() and link.state == "connecting" and Time.get_ticks_msec() - t0 < 30000:
+			await get_tree().process_frame
+		if link.state not in ["ready", "busy"]:
+			done.call(0, 0, link.error if str(link.error) != "" else "Your computer didn't answer.")
+			return
+	link.sync_maps(done)
+
+# The agent's dot (Ask pill and chat): grey when none is set up, amber while connecting, red when
+# it couldn't connect, green otherwise (set up, or connected).
+func _agent_dot() -> Color:
+	if not AgentLink.set_up():
+		return Color(t.text2, 0.7)
+	var n = AgentLink.running(desk(), get_tree())
+	if n != null:
+		match str(n.state):
+			"connecting", "starting": return Color("#e0a030")
+			"failed": return t.danger
+	return t.success
+
+func _ask_pill() -> void:
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	_pill_side = str(cf.get_value("app", "ask_side", "right"))
+	var pdot := K.drawn(Vector2(8, 8), func(c: Control): c.draw_circle(c.size / 2, 4 * K.S, _agent_dot()))
+	desk().changed.connect(pdot.queue_redraw)
+	var dot := K.center_v(pdot)
+	var body := K.HB(6, [dot, K.center_v(K.L("Ask", t.fb, 15, t.accent))])
+	body.alignment = BoxContainer.ALIGNMENT_CENTER
+	_pill = K.P({"fill": t.sheet.fill, "radius": 19, "border": Color(t.accent, 0.7), "bw": 1.3, "shadow": true, "shadow_a": 0.5, "shadow_size": 10}, body, [0, 0, 0, 0])
+	_pill.size = PILL * K.S
+	_pill.mouse_filter = Control.MOUSE_FILTER_STOP
+	_pill.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_pill.gui_input.connect(_pill_input)
+	add_child(_pill)
+	_tuck_timer = Timer.new()
+	_tuck_timer.one_shot = true
+	_tuck_timer.wait_time = 0.6
+	_tuck_timer.timeout.connect(_pill_up)
+	_pill.add_child(_tuck_timer)
+	scroll.get_v_scroll_bar().value_changed.connect(func(_v: float): _pill_down_low())
+	_pill_low = false
+	_pill_place.call_deferred()
+	if not resized.is_connected(_pill_resized):
+		resized.connect(_pill_resized)
+
+# Where the pill rests: on its side, just above the tab row; or, low, over the tab row.
+func _pill_rest(low := false) -> Vector2:
+	var w := size.x / K.S
+	var nav_top := size.y / K.S - 58.0
+	var nav_h := 58.0
+	# The tab row is always at the bottom: measure from there (its position can lag a resize).
+	if is_instance_valid(_nav) and _nav.size.y > 0.0:
+		nav_h = _nav.size.y / K.S + 1.0
+		nav_top = size.y / K.S - nav_h
+	var y := nav_top + (nav_h - PILL.y) / 2.0 if low else nav_top - PILL.y - 10.0
+	var x := w - PILL.x - 12.0 if _pill_side == "right" else 12.0
+	return Vector2(x, y) * K.S
+
+func _pill_resized() -> void:
+	_pill_place.call_deferred()
+
+func _pill_place() -> void:
+	if is_instance_valid(_pill) and not _pill_drag:
+		_pill.position = _pill_rest(_pill_low)
+
+func _pill_input(ev: InputEvent) -> void:
+	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+		if ev.pressed:
+			_pill_down = ev.global_position
+			_pill_dx = ev.global_position.x - _pill.global_position.x
+		else:
+			if _pill_drag:
+				_pill_drag = false
+				var mid := _pill.position.x + _pill.size.x / 2
+				_pill_side = "left" if mid < size.x / 2 else "right"
+				if storage != null:  # pictures and tests never touch the app's settings
+					var cf := ConfigFile.new()
+					cf.load(PREFS)
+					cf.set_value("app", "ask_side", _pill_side)
+					cf.save(PREFS)
+				var tw := _pill.create_tween()
+				tw.tween_property(_pill, "position", _pill_rest(_pill_low), 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			elif _pill_down != Vector2.INF and ev.global_position.distance_to(_pill_down) < 12 * K.S:
+				# Over the tab row (or just back from it), a tap was meant for the tab under it.
+				if _pill_low or Time.get_ticks_msec() - _pill_up_ms < 300:
+					_tap_tab_at(ev.global_position)
+				else:
+					_ask_open()
+			_pill_down = Vector2.INF
+		_pill.accept_event()
+	elif ev is InputEventMouseMotion and _pill_down != Vector2.INF:
+		var d: Vector2 = ev.global_position - _pill_down
+		if not _pill_drag and absf(d.x) >= 12 * K.S and absf(d.x) > absf(d.y):
+			_pill_drag = true
+		if _pill_drag:
+			_pill.position.x = clampf(ev.global_position.x - _pill_dx - global_position.x, 0.0, size.x - _pill.size.x)
+		elif absf(d.y) >= 12 * K.S and scroll:
+			# Up or down: the page scrolls, as if the finger were on it.
+			scroll.scroll_vertical -= int(ev.relative.y)
+			_pill_down = Vector2(_pill_down.x, -1e9)  # never a tap now
+		_pill.accept_event()
+
+# Scrolling: the pill slides down over the tab row; it comes back up when the scrolling stops.
+func _pill_down_low() -> void:
+	if not is_instance_valid(_pill) or _pill_drag:
+		return
+	if not _pill_low:
+		_pill_low = true
+		_pill.pivot_offset = _pill.size / 2
+		var tw := _pill.create_tween().set_parallel()
+		tw.tween_property(_pill, "position", _pill_rest(true), 0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(_pill, "scale", Vector2(0.8, 0.8), 0.15)
+	_tuck_timer.start()
+
+func _pill_up() -> void:
+	if is_instance_valid(_pill) and not _pill_drag:
+		_pill_low = false
+		_pill_up_ms = Time.get_ticks_msec()
+		var tw := _pill.create_tween().set_parallel()
+		tw.tween_property(_pill, "position", _pill_rest(), 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(_pill, "scale", Vector2.ONE, 0.2)
+
+func _ask_max_h() -> float:
+	# With the keyboard up, what's left above it, less the header, status and box (~190).
+	var room := (size.y - _kb_h()) / K.S - 190.0
+	return clampf(minf(size.y / K.S * 0.58, room), 80.0, 620.0)
+
+# The chat: a sheet over the tab (tap outside or × to close).
+func _ask_open(fade := true) -> void:
+	var d = desk()
+	var v := K.VB(10)
+	var close := K.P({"fill": Color(0, 0, 0, 0)}, K.icon("close", t.text2, 14), [8, 6, 2, 6])
+	var gear := K.P({"fill": Color(0, 0, 0, 0)}, K.icon("gear", t.text2, 16), [8, 4, 4, 4])
+	K.on_tap(gear, show_agent_setup)
+	var book := K.P({"fill": Color(0, 0, 0, 0)}, K.icon("book", t.text2, 18), [8, 4, 4, 4])
+	K.on_tap(book, _ask_journal_menu)
+	var voice := _ask_voice_button(d)
+	# "Ask Wizard": the agent's name in the title (the user, 2026-12-05), "Ask" before one is set up.
+	_ask_title = K.L(_ask_title_text(), t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+	var face := _ask_face()
+	match ASK_FACE if face != null else "":
+		"lead":
+			_ask_face_box = K.HB(0, [face])
+			v.add_child(K.HB(10, [K.center_v(_ask_face_box), K.expand(_ask_title), K.center_v(voice), K.center_v(book), K.center_v(gear), K.center_v(close)]))
+		"gap", "circle":
+			_ask_title.clip_text = false  # the name in full; the picture follows it
+			_ask_title.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+			v.add_child(K.HB(8, [_ask_title, K.gap(6), K.center_v(face), K.expand(K.gap(0)), K.center_v(voice), K.center_v(book), K.center_v(gear), K.center_v(close)]))
+		_:
+			v.add_child(K.HB(8, [K.expand(_ask_title), K.center_v(voice), K.center_v(book), K.center_v(gear), K.center_v(close)]))
+	_ask_status = K.L(str(d.status_text), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	_ask_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL  # wraps instead of widening the sheet
+	var sdot := K.drawn(Vector2(8, 8), func(c: Control): c.draw_circle(c.size / 2, 4 * K.S, _agent_dot()))
+	d.changed.connect(sdot.queue_redraw)  # let go of by itself when the dot is freed
+	var status := K.HB(6, [K.center_v(sdot), _ask_status])
+	v.add_child(status)
+	var rule := K.line(Color(t.accent, 0.35))
+	v.add_child(rule)
+	_ask_scroll = ScrollContainer.new()
+	_ask_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(_ask_scroll, t)
+	_ask_list = K.VB(12)
+	_ask_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ask_scroll.add_child(_ask_list)
+	_ask_rows = []
+	_ask_tail = null
+	_ask_follow = true
+	_ask_scroll.get_v_scroll_bar().value_changed.connect(_ask_scrolled)
+	v.add_child(_ask_scroll)
+	_ask_latest = K.P({"fill": t.sheet.fill, "radius": 14, "border": Color(t.accent, 0.6), "bw": 1.0},
+		K.HB(6, [K.center_v(K.icon("chevron_down", t.accent, 12)), K.center_v(K.L("Latest", t.fb, 13, t.accent))]), [12, 4, 12, 4])
+	K.on_tap(_ask_latest, func():
+		_ask_follow = true
+		_ask_latest.visible = false
+		_ask_fit())
+	_ask_latest.visible = false
+	v.add_child(K.HB(0, [K.expand(K.gap(0)), _ask_latest, K.expand(K.gap(0))]))
+	_ask_field = _field("", "Ask about %s, a rule, a spell…" % str(U.dg(ch, "identity").get("name", "your character")).split(" ")[0])
+	_ask_field.text_submitted.connect(func(_x: String): _ask_send())
+	# Connect once the player starts typing, so the first answer doesn't wait for it (and just
+	# opening Ask doesn't open a chat on the computer).
+	_ask_field.text_changed.connect(func(txt: String):
+		if txt.strip_edges() != "" and AgentLink.set_up() and AgentLink.running(desk(), get_tree()) == null:
+			AgentLink.for_desk(desk(), get_tree()).start())
+	_ask_send_lbl = K.L("↑", t.fn, 18, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER)
+	var send := K.P({"fill": t.accent, "radius": 19}, K.center(_ask_send_lbl), [0, 6, 0, 6])
+	send.custom_minimum_size = Vector2(42, 0) * K.S
+	K.on_tap(send, _ask_send)
+	var input := K.HB(8, [_ask_field, send])
+	v.add_child(input)
+	# The one-line form, shown for a few seconds after a Yes.
+	_ask_line_text = K.L("", t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+	_ask_line = K.HB(8, [K.center_v(K.L("✓", t.fb, 15, t.success)), K.expand(_ask_line_text), K.center_v(K.icon("chevron", t.accent, 12))])
+	_ask_line.visible = false
+	v.add_child(_ask_line)
+	_ask_full = [v.get_child(0), status, rule, _ask_scroll, input]
+	var dim := _sheet(v)
+	_ask_dim = dim
+	K.on_tap(close, dim.queue_free)
+	K.on_tap(_ask_line, _ask_full_size)
+	if not fade:
+		dim.modulate.a = 1.0
+	if not d.changed.is_connected(_ask_queue):
+		d.changed.connect(_ask_queue)
+		d.applied.connect(_ask_applied)
+		d.status_used.connect(_status_saved)
+	dim.tree_exiting.connect(func():
+		# A redraw after a Yes reopens the chat first; only the latest chat lets go.
+		if _ask_dim == dim and d.changed.is_connected(_ask_queue):
+			d.changed.disconnect(_ask_queue)
+			d.applied.disconnect(_ask_applied)
+			d.status_used.disconnect(_status_saved))
+	_ask_draw()
+
+# The answer being read aloud: a light band behind it and a gold bar on its left. While voice
+# is on every answer keeps that room on the left, so the words don't move as one lights up.
+func _ask_lit(c: Control, lit: bool) -> Control:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(t.accent, 0.08) if lit else Color(0, 0, 0, 0)
+	sb.border_color = Color(t.accent, 0.85)
+	sb.border_width_left = int(3 * K.S) if lit else 0
+	sb.set_corner_radius_all(int(6 * K.S))
+	sb.content_margin_left = 12 * K.S
+	sb.content_margin_right = 6 * K.S
+	sb.content_margin_top = 4 * K.S
+	sb.content_margin_bottom = 4 * K.S
+	p.add_theme_stylebox_override("panel", sb)
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.add_child(c)
+	return p
+
+# The speaker in the Ask header (the user, 2026-12-06): on, every answer is read aloud as it
+# arrives; off stops it, mid-sentence too. The agent's voice tool flips the same switch.
+func _ask_voice_button(d) -> Control:
+	var b := K.drawn(Vector2(34, 30), func(c: Control):
+		var lit := Voice.on()
+		if lit:
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = Color(t.accent, 0.16)
+			sb.border_color = t.accent
+			sb.set_border_width_all(maxi(1, int(1.2 * K.S)))
+			sb.set_corner_radius_all(int(9 * K.S))
+			c.draw_style_box(sb, Rect2(Vector2.ZERO, c.size))
+		K.draw_glyph(c, "voice_on" if lit else "voice_off", t.accent if lit else t.text2, 18))
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.tooltip_text = "Read answers aloud"
+	d.changed.connect(b.queue_redraw)  # the voice tool changed it
+	K.on_tap(b, func():
+		if not Voice.on() and not Voice.available():
+			d.say("note", "This device has no text-to-speech voice to read aloud with. On a phone: Android's settings, Text-to-speech output, then pick or install a voice.")
+			return
+		Voice.set_on(not Voice.on())
+		b.queue_redraw()
+		d.changed.emit())  # the answers make room for the reading mark, or give it back
+	return b
+
+# The desk changed (often: every bit of a streamed answer). Redraw at most every 60 ms.
+func _ask_queue() -> void:
+	if _ask_queued:
+		return
+	_ask_queued = true
+	get_tree().create_timer(0.06).timeout.connect(func():
+		_ask_queued = false
+		_ask_draw())
+
+# Redraws only the messages that changed (while the agent writes, just its last message), so a
+# long chat stays quick. The words are never folded; what's around them is (finished changes,
+# rolls, the app's own lines), and a tap opens them.
+func _ask_draw() -> void:
+	if not is_instance_valid(_ask_list):
+		return
+	var d = desk()
+	if is_instance_valid(_ask_status):
+		var use: String = d.usage_text()
+		var st := str(d.status_text)
+		_ask_status.text = st + ("   ·   " + use if use != "" else "")
+	if is_instance_valid(_ask_title):
+		_ask_title.text = _ask_title_text()
+		_ask_status.get_parent().get_child(0).queue_redraw()
+	if is_instance_valid(_ask_send_lbl):
+		_ask_send_lbl.text = "■" if d.busy else "↑"
+	_clock24 = bool(AgentLink.Prefs.value("clock24", false))
+	var grew := false
+	for i in d.messages.size():
+		var m: Dictionary = d.messages[i]
+		m["_div"] = _ask_divider(d.messages[i - 1] if i > 0 else {}, m)
+		var key := _ask_key(m)
+		if i < _ask_rows.size():
+			if _ask_rows[i].key == key:
+				continue
+			var old: Control = _ask_rows[i].node
+			var node := _ask_row_timed(m)
+			_ask_list.add_child(node)
+			_ask_list.move_child(node, old.get_index())
+			_ask_list.remove_child(old)
+			old.queue_free()
+			_ask_rows[i] = {"key": key, "node": node}
+		else:
+			var node := _ask_row_timed(m)
+			_ask_list.add_child(node)
+			_ask_rows.append({"key": key, "node": node})
+		grew = true
+	while _ask_rows.size() > d.messages.size():
+		var r: Dictionary = _ask_rows.pop_back()
+		_ask_list.remove_child(r.node)
+		r.node.queue_free()
+		grew = true
+	var tail := "hint" if d.messages.is_empty() else ("busy" if d.busy else "")
+	if not is_instance_valid(_ask_tail) and tail != "" or is_instance_valid(_ask_tail) and str(_ask_tail.get_meta("kind", "")) != tail:
+		if is_instance_valid(_ask_tail):
+			_ask_list.remove_child(_ask_tail)
+			_ask_tail.queue_free()
+		_ask_tail = null
+		if tail == "hint":
+			_ask_tail = K.L("Ask about this character, a rule, a spell or an item. The agent can read the sheet and roll dice. When it wants to change something, it asks you first, and only your Yes changes it.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		elif tail == "busy":
+			_ask_tail = K.L("…", t.fn, 20, t.accent)
+		if _ask_tail != null:
+			_ask_tail.set_meta("kind", tail)
+			_ask_list.add_child(_ask_tail)
+		grew = true
+	elif is_instance_valid(_ask_tail):
+		_ask_list.move_child(_ask_tail, -1)
+	if grew:
+		if not _ask_follow and is_instance_valid(_ask_latest):
+			_ask_latest.visible = true
+		_ask_fit.call_deferred()
+
+# What a message looks like, in short: when it changes, its row is made again.
+func _ask_key(m: Dictionary) -> String:
+	var k := "%s|%d|%d|%s|%s|%d|%s" % [m.who, str(m.get("text", "")).length(), str(m.get("text", "")).hash(), m.get("open", false), m.get("shown", false), str(m.get("detail", "")).length(), m.get("_div", "")]
+	if m.has("proposal"):
+		k += "|" + str(desk().proposals[m.proposal].status)
+	if m.has("sources"):
+		k += "|%d" % m.sources.size()
+	if m.has("answer"):  # the consent card, once answered
+		k += "|answered:%s" % m.answer
+	if m.who == "agent" and (Voice.on() or Voice.reading(m)):
+		k += "|reading" if Voice.reading(m) else "|voice"
+	if m.who == "agent" and _ask_long(m):
+		k += "|latest" if is_same(m, _ask_last_agent()) else "|older"
+	return k
+
+# A long answer (the user, 2026-12-05: "many people will see the long text and think they need
+# to clear and restart", which skips the journal): older ones show their first lines and
+# "Show all"; the newest answer always stays open.
+const ASK_LONG_LINES := 12  # longer than this folds (the preview shows about five)
+
+func _ask_long(m: Dictionary) -> bool:
+	return _ask_lines(str(m.get("text", ""))) > ASK_LONG_LINES
+
+# How many lines the words take at the chat's real width (the tablet's is wider): each
+# paragraph measured with the answer's font, blank lines counted.
+func _ask_lines(tx: String) -> int:
+	var n := 0
+	var cpl := _ask_cpl()
+	for para in tx.split("\n"):
+		n += maxi(1, ceili(para.replace("**", "").length() / cpl))
+	return n
+
+# Characters a line, from the chat's width and the font's average letter.
+var _cpl_cache := Vector2(-1, 45)
+func _ask_cpl() -> float:
+	var w := _ask_list.size.x if is_instance_valid(_ask_list) and _ask_list.size.x > 50 else size.x - 2 * (K.sheet_side(size.x) + 40 * K.S)
+	if w != _cpl_cache.x:
+		var sample := "the quick brown fox jumps over the lazy dog, Counterspell 17 "
+		var avg: float = t.fb.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1, int(15 * K.S)).x / sample.length()
+		_cpl_cache = Vector2(w, maxf(20.0, floorf(w / maxf(1.0, avg) * 0.95)))
+	return _cpl_cache.y
+
+func _ask_last_agent():
+	var ms: Array = desk().messages
+	for i in range(ms.size() - 1, -1, -1):
+		if str(ms[i].who) == "agent":
+			return ms[i]
+	return null
+
+# ---------- times in the chat ----------
+# The log keeps when each message came ("at", local time). The chat shows a divider with the
+# time when 20 minutes or more passed, or a new day began (the user's pick, 2026-12-05, of four:
+# mockups/shots/app/ask-times-options.png).
+const ASK_GAP := 20 * 60
+
+static func _ask_unix(at: String) -> int:
+	return Time.get_unix_time_from_datetime_string(at.replace(" ", "T")) if at.length() >= 16 else 0
+
+static var _clock24 := false  # the player's setting (agent settings), read at each _ask_draw
+
+static func _ask_clock(at: String) -> String:
+	if at.length() < 16:
+		return ""
+	if _clock24:
+		return at.substr(11, 5)
+	var h := int(at.substr(11, 2))
+	return "%d:%s %s" % [(h + 11) % 12 + 1, at.substr(14, 2), "AM" if h < 12 else "PM"]
+
+# "7:15 PM" today, "Yesterday, 9:30 PM", or "Dec 3, 9:30 PM".
+static func _ask_when(at: String) -> String:
+	var today := Time.get_date_string_from_system()
+	var day := at.substr(0, 10)
+	if day == today:
+		return _ask_clock(at)
+	var yest := Time.get_date_string_from_unix_time(Time.get_unix_time_from_datetime_string(today + "T12:00:00") - 86400)
+	if day == yest:
+		return "Yesterday, " + _ask_clock(at)
+	var months := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+	return "%s %d, %s" % [months[clampi(int(at.substr(5, 2)) - 1, 0, 11)], int(at.substr(8, 2)), _ask_clock(at)]
+
+func _ask_divider(prev: Dictionary, m: Dictionary) -> String:
+	var at := str(m.get("at", ""))
+	if at == "":
+		return ""
+	var pat := str(prev.get("at", ""))
+	if pat == "" or pat.substr(0, 10) != at.substr(0, 10) or _ask_unix(at) - _ask_unix(pat) >= ASK_GAP:
+		return _ask_when(at)
+	return ""
+
+func _ask_row_timed(m: Dictionary) -> Control:
+	var row := _ask_row(m)
+	if str(m.get("_div", "")) == "":
+		return row
+	var div := K.HB(10, [K.expand(K.center_v(K.line(Color(t.text2, 0.25)))), K.L(str(m._div), t.fb, 12, t.text2), K.expand(K.center_v(K.line(Color(t.text2, 0.25))))])
+	return K.VB(10, [div, row])
+
+func _ask_row(m: Dictionary) -> Control:
+	var d = desk()
+	match str(m.who):
+		"me":
+			var p := K.P({"fill": Color(t.accent, 0.16), "radius": 14, "border": Color(t.accent, 0.4), "bw": 1.0}, K.L(str(m.text), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), [12, 8, 12, 8])
+			p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			return K.HB(0, [K.gap(0, 56), p])
+		"agent":
+			var md: Control = Markdown.label(str(m.text), t.fb, 15, t.text, t.accent)
+			if _ask_long(m) and not is_same(m, _ask_last_agent()):
+				md = _ask_preview(m, md)
+			if Voice.on() or Voice.reading(m):
+				md = _ask_lit(md, Voice.reading(m))
+			if not m.has("sources"):
+				return md
+			var row := K.HB(6)
+			for src in m.sources:
+				row.add_child(K.P(t.chip, K.HB(6, [K.center_v(K.icon("link", t.accent, 12)), K.L(str(src.get("title", "Source")), t.fb, 12, t.accent)]), [10, 5, 10, 5]))
+			row.add_child(K.expand(K.gap(0)))
+			return K.VB(8, [md, row])
+		"change":
+			var pr: Dictionary = d.proposals[m.proposal]
+			if pr.status == "pending":
+				return _ask_change(pr)
+			if m.get("open", false):
+				return _ask_toggle(m, _ask_change(pr), true)
+			var done: bool = pr.status == "applied"
+			var line := ("Done: " if done else "Not changed: ") + ", ".join(pr.lines)
+			return _ask_folded(m, K.icon("check" if done else "close", t.success if done else t.text2, 13), line, t.text if done else t.text2)
+		"consent":
+			# Protocol 34: may the agent on the computer use the app's tools? Asked once (core/plasma_link.gd).
+			var v := K.VB(6, [K.L("THE AGENT ON YOUR COMPUTER", t.fb, 10, t.accent),
+				K.L(str(m.text), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+			if m.has("answer"):
+				v.add_child(K.L("✓ Yes, it may" if m.answer else "Not allowed", t.fb, 14, t.success if m.answer else t.text2))
+			else:
+				var pick := func(yes: bool):
+					m["answer"] = yes
+					d.tools_answer.emit(yes)
+					d.changed.emit()
+				v.add_child(K.HB(8, [_small_btn("Yes", pick.bind(true)), _small_btn("No", pick.bind(false), t.text2), K.expand(K.gap(0))]))
+			var on := not m.has("answer")
+			return K.P({"fill": Color(t.accent, 0.07 if on else 0.03), "radius": 12, "border": Color(t.accent, 0.5 if on else 0.2), "bw": 1.2}, v, [12, 10, 12, 10])
+		"roll":
+			if m.has("short") and not m.get("open", false):
+				return _ask_folded(m, K.icon("d20", t.accent, 14), str(m.short), t.accent, t.fn)
+			var full := K.HB(8, [K.center_v(K.icon("d20", t.accent, 14)), K.expand(K.L(str(m.text), t.fn, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))])
+			return _ask_toggle(m, full, true) if m.has("short") else full
+		"past":
+			# An answered change from before the app restarted (the log's words for it).
+			var yes := str(m.text).begins_with("Yes")
+			if m.get("open", false):
+				return _ask_toggle(m, K.L(str(m.text), t.fb, 14, t.text if yes else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), true)
+			return _ask_folded(m, K.icon("check" if yes else "close", t.success if yes else t.text2, 13), str(m.text), t.text if yes else t.text2)
+		"app":
+			# The app's own lines (the journal, a fresh start): small, folded to one line.
+			var head := K.HB(6, [K.expand(K.gap(0)), K.center_v(K.icon("book", t.text2, 13)), K.center_v(K.L(str(m.text), t.fb, 13, t.text2))])
+			if m.has("detail"):
+				head.add_child(K.center_v(K.icon("chevron_down" if m.get("open", false) else "chevron", t.text2, 11)))
+			head.add_child(K.expand(K.gap(0)))
+			if not m.has("detail"):
+				return head
+			var v := K.VB(6, [head])
+			if m.get("open", false):
+				v.add_child(K.P({"fill": Color(t.text2, 0.06), "radius": 10, "border": Color(t.text2, 0.25), "bw": 1.0},
+					Markdown.label(str(m.detail), t.fb, 13, t.text2, t.accent), [12, 8, 12, 8]))
+			return _ask_toggle(m, v)
+	return K.L(str(m.text), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
+
+# An older long answer: its first lines, and "Show all" (open: "Show less" under it).
+func _ask_preview(m: Dictionary, md: Control) -> Control:
+	var open: bool = m.get("shown", false)
+	# Only "Show all" / "Show less" answers a tap, so reading (or a link) never folds it by accident.
+	var more := K.P({"fill": Color(0, 0, 0, 0)}, K.HB(6, [K.center_v(K.L("Show less" if open else "Show all", t.fb, 13, t.accent)), K.center_v(K.icon("chevron_down" if not open else "chevron", t.accent, 11))]), [0, 6, 16, 6])
+	more.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	K.on_tap(more, func():
+		desk().set_open(m, not open)
+		_ask_draw())
+	var more_row := K.HB(0, [more, K.expand(K.gap(0))])
+	if open:
+		return K.VB(2, [md, more_row])
+	# Folded: the answer's first lines (about five), whole lines, cut with "…".
+	return K.VB(2, [Markdown.label(_ask_preview_text(str(m.text)), t.fb, 15, t.text2, t.accent), more_row])
+
+func _ask_preview_text(tx: String) -> String:
+	var out := []
+	var lines := 0
+	var cpl := _ask_cpl()
+	for para in tx.split("\n"):
+		var n := maxi(1, ceili(para.replace("**", "").length() / cpl))
+		if lines + n <= 5:
+			out.append(para)
+			lines += n
+			continue
+		var room := int((5 - lines) * cpl)
+		if room >= cpl and para.strip_edges() != "":
+			var cut := para.substr(0, room)
+			var sp := cut.rfind(" ")
+			cut = (cut.substr(0, sp) if sp > room / 2 else cut).rstrip(" ,;:.")
+			if cut.count("**") % 2 == 1:
+				cut += "**"  # a bold word cut in half stays bold, not "**word"
+			out.append(cut + "…")
+		else:
+			while out.size() and str(out[-1]).strip_edges() == "":
+				out.pop_back()
+			if out.size():
+				out[-1] = str(out[-1]).rstrip(" .") + "…"
+		break
+	while out.size() and str(out[-1]).strip_edges() == "":
+		out.pop_back()
+	return "\n".join(out)
+
+
+# One folded line: an icon, the text cut to the width, and a chevron. A tap opens it.
+func _ask_folded(m: Dictionary, icon: Control, text: String, col: Color, font: Font = null) -> Control:
+	var row := K.HB(8, [K.center_v(icon), K.expand(K.L(text, t.fb if font == null else font, 14, col, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})), K.center_v(K.icon("chevron", t.text2, 11))])
+	return _ask_toggle(m, row)
+
+# A tap opens or folds it again. Open, it shows a small down arrow (tap to fold).
+func _ask_toggle(m: Dictionary, c: Control, sign := false) -> Control:
+	if sign:
+		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var arrow := K.VB(0, [K.icon("chevron_down", t.text2, 12)])  # at the top right
+		c = K.HB(6, [c, arrow])
+	var hold := K.P({"fill": Color(0, 0, 0, 0)}, c, [0, 2, 0, 2])
+	hold.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	K.on_tap(hold, func():
+		desk().set_open(m, not m.get("open", false))
+		_ask_draw())
+	return hold
+
+# The player scrolled: keep following the newest only while they're at the bottom.
+func _ask_scrolled(v: float) -> void:
+	if _ask_auto or not is_instance_valid(_ask_scroll):
+		return
+	var bar := _ask_scroll.get_v_scroll_bar()
+	_ask_follow = v >= bar.max_value - bar.page - 24 * K.S
+	if _ask_follow and is_instance_valid(_ask_latest):
+		_ask_latest.visible = false
+
+# The chat starts short and grows with the conversation, up to a bit over half the screen;
+# then it scrolls, newest at the bottom (unless the player scrolled up to reread).
+func _ask_fit() -> void:
+	if not is_instance_valid(_ask_scroll):
+		return
+	await get_tree().process_frame
+	if not is_instance_valid(_ask_scroll):
+		return
+	var want := _ask_list.get_combined_minimum_size().y / K.S
+	_ask_scroll.custom_minimum_size.y = clampf(want, 60.0, _ask_max_h()) * K.S
+	await get_tree().process_frame
+	if is_instance_valid(_ask_scroll) and _ask_follow:
+		_ask_auto = true
+		_ask_scroll.scroll_vertical = int(_ask_scroll.get_v_scroll_bar().max_value)
+		_ask_auto = false
+
+# The journal button in the Ask header.
+func _ask_journal_menu() -> void:
+	var relay := str(AgentLink.Prefs.value("kind", "")) == "relay"
+	var v := K.VB(12)
+	v.add_child(K.L("Journal", t.fh, 20, t.text))
+	var holder := [null]  # the menu's sheet, closed by a choice
+	var item := func(title: String, about: String, fn: Callable) -> Control:
+		var c := K.P({"fill": Color(t.accent, 0.06), "radius": 12, "border": Color(t.accent, 0.35), "bw": 1.0},
+			K.VB(3, [K.L(title, t.fb, 15, t.accent), K.L(about, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]), [12, 10, 12, 10])
+		K.on_tap(c, func():
+			if is_instance_valid(holder[0]):
+				holder[0].queue_free()
+			fn.call())
+		return c
+	var n: int = AgentJournal.entries(ch).size()
+	v.add_child(item.call("Journal & start fresh", "%s writes down what this chat covered and what's next, then carries on in the same chat, cleared, so it stays short. %s" % [AgentMemory.name_of(ch), "On your computer, Plasma LLM also shortens long chats by itself." if relay else "This also happens by itself when the chat gets long."], func(): AgentJournal.begin(desk(), get_tree())))
+	v.add_child(item.call("Reread the journal", "%s reads its latest entries again, then carries on with what's next, or says it's ready." % AgentMemory.name_of(ch), func(): AgentJournal.reread(desk(), get_tree())))
+	var see := K.L("See the entries yourself" if n else "No entries yet", t.fb, 13, t.accent if n else t.text2)
+	if n:
+		K.on_tap(see, func():
+			if is_instance_valid(holder[0]):
+				holder[0].queue_free()
+			_ask_journal_read())
+	v.add_child(K.HB(0, [K.expand(K.gap(0)), see]))
+	holder[0] = _sheet(v)
+
+func _ask_journal_read() -> void:
+	# Through Plasma LLM (protocol 31): its journal for this character's folder, which also has
+	# what the agent saved there by itself; the app's own journal.md otherwise.
+	var link = AgentLink.running(desk(), get_tree()) if str(AgentLink.Prefs.value("kind", "")) == "relay" else null
+	if link != null and link.has_method("journal"):
+		link.journal(50, func(es: Array): _ask_journal_show(es if es.size() else AgentJournal.entries(ch)))
+		return
+	_ask_journal_show(AgentJournal.entries(ch))
+
+func _ask_journal_show(es: Array) -> void:
+	var v := K.VB(10)
+	v.add_child(K.L("Journal", t.fh, 20, t.text))
+	var list := K.VB(14)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if es.is_empty():
+		list.add_child(K.L("No entries yet. The agent writes one when the chat starts fresh.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	for i in range(es.size() - 1, -1, -1):
+		list.add_child(K.VB(4, [K.L(str(es[i].at), t.fn, 12, t.accent), Markdown.label(str(es[i].text), t.fb, 14, t.text, t.accent)]))
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(sc, t)
+	sc.add_child(list)
+	sc.custom_minimum_size.y = _ask_max_h() * K.S if es.size() else 60.0 * K.S
+	v.add_child(sc)
+	_sheet(v)
+
+# A change the agent asks for: what would change, then the question with Yes and No.
+func _ask_change(p: Dictionary) -> Control:
+	var v := K.VB(6, [K.L("CHANGE", t.fb, 10, t.accent)])
+	if str(p.note) != "":
+		v.add_child(K.L(str(p.note), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	for line in p.lines:
+		v.add_child(K.L(str(line), t.fn, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	# A portrait offer: show the picture itself (it's saved only after Yes).
+	for o in p.ops:
+		if str(o.get("op", "")) == "portrait" and desk().portrait_offers.has(str(o.get("url", ""))):
+			var img: Image = Portraits.image_from_bytes(desk().portrait_offers[str(o.url)])
+			if img != null:
+				var tr := TextureRect.new()
+				tr.texture = ImageTexture.create_from_image(img)
+				tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				tr.custom_minimum_size = Vector2(120, 120) * K.S
+				v.add_child(K.HB(0, [tr, K.expand(K.gap(0))]))
+	match str(p.status):
+		"pending":
+			v.add_child(K.gap(2))
+			v.add_child(K.L(AgentDesk.QUESTION, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			v.add_child(K.HB(8, [_small_btn("Yes", _ask_answer.bind(str(p.id), true)), _small_btn("No", _ask_answer.bind(str(p.id), false), t.text2), K.expand(K.gap(0))]))
+		"applied":
+			v.add_child(K.L("✓ Done", t.fb, 14, t.success))
+		"rejected":
+			v.add_child(K.L("Not changed", t.fb, 14, t.text2))
+		"closed":
+			v.add_child(K.L("Not changed: the chat started fresh before you answered.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		"stale":
+			v.add_child(K.L("Not changed: the character changed since this was asked. The agent will need to ask again.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		_:
+			v.add_child(K.L("Not changed (%s)" % str(p.status), t.fb, 13, t.text2))
+	var on: bool = p.status == "pending"
+	return K.P({"fill": Color(t.accent, 0.07 if on else 0.03), "radius": 12, "border": Color(t.accent, 0.5 if on else 0.2), "bw": 1.2}, v, [12, 10, 12, 10])
+
+func _ask_answer(id: String, yes: bool) -> void:
+	var p = desk().proposals.get(id)
+	_ask_keys = p.keys if p != null else []
+	desk().answer(id, yes)
+
+func _ask_send() -> void:
+	if not is_instance_valid(_ask_field):
+		return
+	var text := _ask_field.text.strip_edges()
+	if text == "" and desk().busy:
+		var running = AgentLink.running(desk(), get_tree())
+		AgentJournal.cancel(desk())  # a journal being written: no fresh start
+		if running != null:
+			running.cancel()  # the ■ button stops the answer
+		return
+	if text == "":
+		return
+	_ask_field.text = ""
+	_ask_follow = true
+	var d = desk()
+	var ans: String = d.typed_answer(text)
+	d.say("me", text)
+	if ans != "":
+		var id: String = d.pending()[0]
+		_ask_keys = d.proposals[id].keys
+		d.answer(id, ans == "yes")
+		return
+	var link = AgentLink.for_desk(d, get_tree())
+	if link != null:
+		link.prompt(text)
+	else:
+		d.say("note", AgentLink.why_not())
+		show_agent_setup()
+
+# The agent settings (the same sheet as the gear on the character list).
+func show_agent_setup() -> void:
+	var a = AgentSetup.new()
+	a.t = t
+	a.ch = ch
+	var dim := _sheet(a)
+	a.close_me.connect(dim.queue_free)
+	a.changed.connect(func(): AgentLink.reset_all(get_tree()))
+	dim.tree_exited.connect(func(): _ask_draw())  # a new name shows in "Ask <name>" at once
+
+# A Yes changed the character: save, redraw the sheet under the chat, keep the chat open.
+# If a changed number is on the page, the chat shrinks to one line and gets out of the way
+# while it lights up, then comes back.
+func _ask_applied() -> void:
+	if storage != null:
+		storage.save(ch)
+	# Damage the agent applied: the concentration save, as after tapping −.
+	var dd: int = desk().last_damage
+	desk().last_damage = 0
+	if dd > 0:
+		_conc_hit(dd)
+	play_changed.emit()
+	_ask_reopen = true
+	rebuild()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if highlight(_ask_keys, HL_SECONDS) > 0:
+		_ask_one_line()
+		get_tree().create_timer(HL_SECONDS).timeout.connect(_ask_full_size)
+
+func _ask_one_line() -> void:
+	if not is_instance_valid(_ask_dim):
+		return
+	var last := ""
+	for m in desk().messages:
+		if str(m.who) == "change" and desk().proposals[m.proposal].status == "applied":
+			last = ", ".join(desk().proposals[m.proposal].lines)
+	for c in _ask_full:
+		if is_instance_valid(c):
+			c.visible = false
+	_ask_line_text.text = "Done: " + last
+	_ask_line.visible = true
+	# See-through and tap-through around the line, so the sheet is all there.
+	_ask_dim.color.a = 0.0
+	_ask_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lift_raise = _nav.size.y if is_instance_valid(_nav) else 0.0
+	if is_instance_valid(_lift):
+		_lift.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _ask_full_size() -> void:
+	if not is_instance_valid(_ask_dim) or not is_instance_valid(_ask_line) or not _ask_line.visible:
+		return
+	for c in _ask_full:
+		if is_instance_valid(c):
+			c.visible = true
+	_ask_line.visible = false
+	_ask_dim.color.a = 0.55
+	_ask_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_lift_raise = 0.0
+	if is_instance_valid(_lift):
+		_lift.mouse_filter = Control.MOUSE_FILTER_STOP
+	_ask_fit()
+
+# The tab under a point of the tab row (for a tap that landed on the lowered pill).
+func _tap_tab_at(gp: Vector2) -> void:
+	if not is_instance_valid(_nav):
+		return
+	var hb: Node = _nav.get_child(0)
+	for i in hb.get_child_count():
+		var c: Control = hb.get_child(i)
+		if gp.x >= c.global_position.x and gp.x < c.global_position.x + c.size.x and i < TABS.size():
+			_go(TABS[i])
+			return
+
+# The first time a sheet opens in the app: "Swipe to change tabs", above the tab row, once.
+func _swipe_hint() -> void:
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	if cf.get_value("app", "swipe_hint", false) or not is_instance_valid(overlay):
+		return
+	cf.set_value("app", "swipe_hint", true)
+	cf.save(PREFS)
+	show_swipe_hint()
+
+func show_swipe_hint() -> void:
+	var p := K.P({"fill": t.sheet.fill, "radius": 16, "border": Color(t.accent, 0.6), "bw": 1.0, "shadow": true, "shadow_a": 0.5},
+		K.HB(8, [K.center_v(K.L("‹", t.fn, 18, t.accent)), K.center_v(K.L("Swipe to change tabs", t.fb, 14, t.text)), K.center_v(K.L("›", t.fn, 18, t.accent))]), [14, 6, 14, 6])
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(p)
+	await get_tree().process_frame
+	if not is_instance_valid(p):
+		return
+	var nav_h := _nav.size.y if is_instance_valid(_nav) else 58 * K.S
+	p.position = Vector2((size.x - p.size.x) / 2, size.y - nav_h - p.size.y - 60 * K.S)
+	var tw := p.create_tween()
+	tw.tween_interval(3.5)
+	tw.tween_property(p, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(p.queue_free)

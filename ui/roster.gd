@@ -1,0 +1,515 @@
+# The character list (design A, mockups/shots/app/roster-a-cards.png): each character a card
+# in their own art theme, then "Add a character", which opens the add sheet (design D):
+# paste a D&D Beyond link, open a file, or try the sample.
+extends Control
+
+signal open_character(ch: Dictionary)
+signal report_requested  # the gear's Report a problem (main.gd opens it over any screen)
+signal open_dm  # the "Run the game (DM)" card (the user's pick A, 2026-12-07)
+
+const K := preload("res://ui/kit.gd")
+const Themes := preload("res://ui/themes.gd")
+const Rules := preload("res://core/engine.gd")
+const ImportDDB := preload("res://core/import_ddb.gd")
+const ImportPDF := preload("res://core/import_pdf.gd")
+const PdfText := preload("res://core/pdf_text.gd")
+const Fetch := preload("res://core/ddb_fetch.gd")
+const Refresh := preload("res://core/refresh.gd")
+const Portraits := preload("res://core/portraits.gd")
+const AgentSetup := preload("res://ui/agent_setup.gd")
+const AgentPrefs := preload("res://core/agent_prefs.gd")
+const AgentLink := preload("res://core/agent_link.gd")
+const SAMPLE := "res://samples/sample.dndv.json"
+
+var storage
+var t: Dictionary
+var overlay: Control
+var fetcher: Node
+var link: LineEdit
+var status: Label
+var busy := false
+var refreshing := ""  # the id being refreshed from D&D Beyond, or ""
+var portraits: Node    # core/portraits.gd: downloads pictures in the background
+
+func setup(store) -> Control:
+	storage = store
+	return self
+
+func _ready() -> void:
+	K.full(self)
+	fetcher = Fetch.new()
+	add_child(fetcher)
+	fetcher.finished.connect(_on_fetched)
+	portraits = Portraits.new()
+	add_child(portraits)
+	portraits.finished.connect(func(_id, ok): if ok and is_inside_tree(): rebuild())
+	resized.connect(func():
+		if _columns() != _built_cols:
+			rebuild())
+	rebuild()
+
+var _built_cols := 1
+
+# Cards across: one on a phone; on wider screens as many 380-wide cards as fit (up to 3).
+func _columns() -> int:
+	return clampi(int((size.x / K.S - 32) / 380.0), 1, 3)
+
+func rebuild() -> void:
+	# An open sheet (e.g. "What changed") survives the redraw: it moves to the new overlay.
+	var keep := []
+	if is_instance_valid(overlay):
+		for c in overlay.get_children():
+			if not c.is_queued_for_deletion():
+				overlay.remove_child(c)
+				keep.append(c)
+	for c in get_children():
+		if c != fetcher and c != portraits:
+			c.queue_free()
+	t = Themes.get_theme("obsidian")
+	_built_cols = _columns()
+	add_child(K.background(t))
+	var m := MarginContainer.new()
+	K.full(m)
+	m.mouse_filter = Control.MOUSE_FILTER_PASS
+	for side in ["left", "right"]:
+		m.add_theme_constant_override("margin_" + side, int(16 * K.S))
+	m.add_theme_constant_override("margin_top", int(30 * K.S))
+	m.add_theme_constant_override("margin_bottom", int(16 * K.S))
+	add_child(m)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.mouse_filter = Control.MOUSE_FILTER_PASS
+	K.slim_scrollbar(sc, t)
+	m.add_child(sc)
+	var v := K.VB(12)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
+	# The settings gear (design C), with a dot: green when an agent is set up.
+	var set_up := _agent_ready()
+	var gear := Control.new()
+	gear.custom_minimum_size = Vector2(34, 34) * K.S
+	var gi := K.icon("gear", t.accent, 22)
+	gi.position = Vector2(6, 6) * K.S
+	gear.add_child(gi)
+	gear.add_child(K.drawn(Vector2(34, 34), func(c: Control):
+		c.draw_circle(Vector2(29, 7) * K.S, 4.5 * K.S, t.bg.fill2)
+		c.draw_circle(Vector2(29, 7) * K.S, 3.2 * K.S, t.success if set_up else Color(t.text2, 0.8))))
+	gear.get_child(1).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gear.tooltip_text = AgentPrefs.summary()
+	K.on_tap(gear, _gear_menu)
+	v.add_child(K.HB(8, [K.expand(K.L("Your characters", t.fh, 26, t.text)), K.center_v(gear)]))
+	var rows: Array = storage.list()
+	# Wide screens (a tablet in landscape, a laptop window): the cards in a grid.
+	var cols := _columns()
+	var list: Container = v
+	if cols > 1:
+		var g := GridContainer.new()
+		g.columns = cols
+		g.add_theme_constant_override("h_separation", int(12 * K.S))
+		g.add_theme_constant_override("v_separation", int(12 * K.S))
+		v.add_child(g)
+		list = g
+	for row in rows:
+		var ch = storage.get_character(row.id)
+		if ch != null:
+			list.add_child(K.expand(_card(ch, row)))
+	# The DM card and Add a character are tiles in the same grid on a wide screen (the user's
+	# tablet, 2026-12-07: they ran the whole width beside one narrow character card).
+	list.add_child(K.expand(_dm_card()))
+	if rows.is_empty():
+		v.add_child(K.L("No characters yet. Add one from D&D Beyond, a file, or try the sample.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var add := K.HB(10, [K.center_v(K.icon("plus", t.accent, 18)), K.L("Add a character", t.fb, 16, t.accent)])
+	add.alignment = BoxContainer.ALIGNMENT_CENTER
+	var addp := K.P({"fill": Color(t.accent, 0.06), "radius": 16, "stitch": Color(t.accent, 0.7), "stitch_inset": 1.5, "dash": 9}, add, [0, 16, 0, 16])
+	K.on_tap(addp, show_add)
+	list.add_child(K.expand(addp))
+	overlay = Control.new()
+	K.full(overlay)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(overlay)
+	for c in keep:
+		overlay.add_child(c)
+
+# The DM's way in: a gold card under the characters (mockups/shots/app/dm-button-options.png, A).
+func _dm_card() -> Control:
+	var info := K.VB(2, [K.L("Run the game (DM)", t.fh, 19, t.accent),
+		K.L("Your maps and monsters. No sheet, no token.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	info.alignment = BoxContainer.ALIGNMENT_CENTER  # in the middle when the grid makes it taller
+	var badge := K.P({"fill": Color(t.accent, 0.12), "radius": 28, "border": t.accent, "bw": 2.0}, K.center(K.icon("d20", t.accent, 28)), [12, 12, 12, 12])
+	var top := K.HB(14, [K.center_v(badge), K.expand(info), K.center_v(K.icon("chevron", t.accent, 16))])
+	var card := K.P({"fill": Color(t.accent, 0.08), "radius": 16, "border": t.accent, "bw": 2.0}, top, [14, 12, 12, 12])
+	K.on_tap(card, func(): open_dm.emit())
+	return card
+
+func _card(ch: Dictionary, row: Dictionary) -> Control:
+	var th := Themes.get_theme(row.theme)
+	var s := Rules.compute(ch)
+	var sp := str(ch.get("identity", {}).get("species", "")).replace(" (Variant)", "")
+	var cls := []
+	for c in ch.get("classes", []):
+		cls.append("%s %d" % [c.get("name"), int(c.get("level", 0))])
+	var stats := K.HB(4, [K.icon("heart", th.danger, 13), K.L("%d/%d" % [s.hitPoints.current, s.hitPoints.max], th.fn, 14, th.text), K.gap(0, 6),
+		K.icon("shield", th.accent, 13), K.L(str(s.armorClass.total), th.fn, 14, th.text)])
+	var info := K.VB(2, [K.L(row.name, th.fh, 19, th.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+		K.L("%s · %s" % [sp, " / ".join(cls)], th.fb, 13, th.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), stats])
+	var top := K.HB(14, [K.center_v(K.portrait(row.name, 56 * K.portrait_scale, th, Portraits.texture(str(ch.id)), str(ch.get("display", {}).get("frame", "")) if ch.get("display") is Dictionary else "")), K.expand(info), K.center_v(K.icon("chevron", th.accent, 16))])
+	K.on_tap(top, func(): open_character.emit(ch))
+	var body := K.VB(8, [top])
+	var meta: Dictionary = ch.get("meta", {})
+	if Refresh.can_refresh(ch):
+		# The footer: when it was last checked, and Refresh.
+		var on: bool = refreshing == str(ch.id)
+		var when := "checking…" if on else "checked " + Refresh.ago(str(meta.get("checkedAt", meta.get("importedAt", ""))))
+		var btn := K.HB(5, [K.center_v(K.icon("refresh", th.accent, 14)), K.L("Refresh", th.fb, 14, th.accent if not on else th.text2)])
+		var tap := K.P({"fill": Color(0, 0, 0, 0), "radius": 8}, btn, [8, 4, 2, 4])
+		K.on_tap(tap, _refresh.bind(ch))
+		body.add_child(K.line(Color(th.text2, 0.2)))
+		body.add_child(K.HB(6, [K.expand(K.center_v(K.L("D&D Beyond · " + when, th.fb, 12, th.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))), tap]))
+	var card := K.P(th.card, body, [14, 12, 12, 8 if body.get_child_count() > 1 else 12])
+	K.on_hold(card, _ask_remove.bind(ch, row.name))
+	return card
+
+# ---------- bottom sheets ----------
+
+var _lift: MarginContainer  # the open sheet's holder, lifted above the on-screen keyboard
+
+# A sheet sliding up from the bottom over a dimmed list; tap outside to close.
+func _sheet(v: Control, tap_out := true) -> ColorRect:
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.05, 0.6)
+	K.full(dim)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(dim)
+	if tap_out:
+		K.on_tap(dim, dim.queue_free)
+	var card := K.P(t.sheet, v, [20, 18, 20, 22])
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	var holder := MarginContainer.new()
+	holder.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	holder.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	holder.add_theme_constant_override("margin_bottom", int(8 * K.S))
+	for side in ["left", "right"]:
+		holder.add_theme_constant_override("margin_" + side, K.sheet_side(size.x))
+	holder.add_child(card)
+	dim.add_child(holder)
+	_lift = holder
+	return dim
+
+# Keep the open sheet above the on-screen keyboard (phones); 0 on the laptop.
+func _process(_d: float) -> void:
+	if not is_instance_valid(_lift):
+		return
+	var kb := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
+	var win := DisplayServer.window_get_size().y
+	var scale := get_viewport_rect().size.y / maxf(1.0, win)
+	var want := int(maxf(8 * K.S, kb * scale + 8 * K.S))
+	if _lift.get_theme_constant("margin_bottom") != want:
+		_lift.add_theme_constant_override("margin_bottom", want)
+
+func _ask_remove(ch: Dictionary, name: String) -> void:
+	var v := K.VB(12)
+	v.add_child(K.L("Remove %s?" % name, t.fh, 21, t.text))
+	v.add_child(K.L("The character leaves this list. A backup copy stays in the app's folder, and you can import the character again at any time.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var row := K.HB(10)
+	v.add_child(row)
+	var dim := _sheet(v)
+	var keep := K.P(t.chip, K.L("Keep", t.fb, 17, t.text, HORIZONTAL_ALIGNMENT_CENTER), [0, 12, 0, 12])
+	K.on_tap(keep, dim.queue_free)
+	var rem := K.P({"fill": Color(t.danger, 0.16), "radius": 12, "border": Color(t.danger, 0.7), "bw": 1.2}, K.L("Remove", t.fb, 17, t.danger, HORIZONTAL_ALIGNMENT_CENTER), [0, 12, 0, 12])
+	K.on_tap(rem, _remove.bind(str(ch.id)))
+	row.add_child(K.expand(keep))
+	row.add_child(K.expand(rem))
+
+func _remove(id: String) -> void:
+	storage.remove(id)
+	rebuild()
+
+# ---------- the agent settings ----------
+
+func _agent_ready() -> bool:
+	return AgentLink.set_up()
+
+# The gear: the agent's setup, and Report a problem (the user's pick A, 2026-12-07).
+func _gear_menu() -> void:
+	var v := K.VB(10, [K.L("Settings", t.fh, 22, t.text)])
+	var dim := [null]  # a lambda keeps a copy of a plain variable, so a box it can see filled later
+	var RollPad = load("res://ui/roll_pad.gd")
+	var real: bool = RollPad.real_dice()
+	var dice_flip := func():
+		RollPad.set_real_dice(not RollPad.real_dice())
+		_gear_menu()
+	var MapV = load("res://ui/map_view.gd")
+	var ask_on: bool = MapV.ask_monster_target()
+	var ask_flip := func():
+		var cf := ConfigFile.new()
+		cf.load("user://app.cfg")
+		cf.set_value("app", "ask_monster_target", "off" if ask_on else "on")
+		cf.save("user://app.cfg")
+		_gear_menu()
+	for x in [["d20", "Dice: %s" % ("I roll real dice" if real else "the app rolls"), ("A number pad asks what your dice showed, for every roll. Tap for the app's dice." if real else "Tap if you roll your own dice: a number pad asks what they showed."), dice_flip],
+			["shield", "As DM: %s" % ("ask who a monster attacks" if ask_on else "don't ask who a monster attacks"), ("On a monster's turn with nobody to attack, \"Who is it attacking?\" opens. Tap to stop it." if ask_on else "Its card opens on its turn; you pick its target there. Tap to have it ask."), ask_flip],
+			["gear", "Agent and API key", AgentPrefs.summary(), show_agent_setup], ["file", "Report a problem", "Send the app's log to the host, or save it to email", func(): report_requested.emit()]]:
+		var row := K.HB(12, [K.center_v(K.icon(x[0], t.accent, 18)), K.expand(K.VB(0, [K.L(x[1], t.fb, 16, t.text), K.L(x[2], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(K.icon("chevron", t.text2, 14))])
+		var rp := K.P(t.chip, row, [12, 10, 12, 10])
+		var fn: Callable = x[3]
+		K.on_tap(rp, func():
+			dim[0].queue_free()
+			fn.call())
+		v.add_child(rp)
+	# Which build this is (the user, 2026-12-07: "which build was the laptop running?").
+	var stamp = JSON.parse_string(FileAccess.get_file_as_string("res://build_stamp.json")) if FileAccess.file_exists("res://build_stamp.json") else null
+	v.add_child(K.L("Build " + (str(stamp.get("built", "?")) if stamp is Dictionary else "from the editor"), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
+	dim[0] = _sheet(v)
+
+func show_agent_setup() -> void:
+	var a = AgentSetup.new()
+	a.t = t
+	var dim := _sheet(a)
+	a.close_me.connect(dim.queue_free)
+	a.changed.connect(func(): AgentLink.reset_all(get_tree()))
+	dim.tree_exited.connect(func(): if is_inside_tree(): rebuild())
+
+# ---------- the add sheet ----------
+
+func show_add() -> void:
+	var v := K.VB(12)
+	v.add_child(K.L("Add a character", t.fh, 22, t.text))
+	v.add_child(K.L("FROM D&D BEYOND", t.fb, 11, t.text2))
+	link = LineEdit.new()
+	link.placeholder_text = "dndbeyond.com/characters/…"
+	_style_field(link)
+	link.text_submitted.connect(func(_x): _on_import())
+	v.add_child(link)
+	v.add_child(K.L("Paste the character's link. It must be public: on D&D Beyond, Edit → Home → Character Privacy → Public.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var imp := K.HB(8, [K.center_v(K.icon("link", t.bg.fill2, 16)), K.L("Import", t.fb, 17, t.bg.fill2)])
+	imp.alignment = BoxContainer.ALIGNMENT_CENTER
+	var impb := K.P({"fill": t.accent, "fill2": Color(t.accent.darkened(0.12)), "radius": 12, "top_hi": Color(1, 1, 1, 0.2)}, imp, [0, 12, 0, 12])
+	K.on_tap(impb, _on_import)
+	v.add_child(impb)
+	status = K.L("", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	status.visible = false
+	v.add_child(status)
+	v.add_child(K.gap(2))
+	v.add_child(K.line(Color(t.accent, 0.3)))
+	v.add_child(K.L("OR", t.fb, 11, t.text2))
+	for x in [["file", "Open a file", "D&D Beyond's character sheet PDF, or a .json you saved", _on_file], ["star", "Try the sample", "Tamsin Vale, Warlock 4", _on_sample]]:
+		var row := K.HB(12, [K.center_v(K.icon(x[0], t.accent, 18)), K.expand(K.VB(0, [K.L(x[1], t.fb, 16, t.text), K.L(x[2], t.fb, 12, t.text2)])), K.center_v(K.icon("chevron", t.text2, 14))])
+		var rp := K.P(t.chip, row, [12, 10, 12, 10])
+		K.on_tap(rp, x[3])
+		v.add_child(rp)
+	_sheet(v)
+
+func _style_field(le: LineEdit) -> void:
+	K.field(le, t)
+
+func _say(msg: String, bad := false) -> void:
+	if is_instance_valid(status):
+		status.visible = msg != ""
+		status.text = msg
+		status.label_settings.font_color = t.danger if bad else t.text2
+
+func _on_import() -> void:
+	if busy:
+		return
+	if Fetch.parse_id(link.text) == "":
+		_say("That isn't a D&D Beyond character link. It looks like dndbeyond.com/characters/12345678.", true)
+		return
+	busy = true
+	_say("Downloading from D&D Beyond…")
+	fetcher.fetch(link.text)
+
+func _on_fetched(ch: Dictionary, err: String) -> void:
+	busy = false
+	if refreshing != "":
+		_refreshed(ch, err)
+		return
+	if err != "":
+		_say(err, true)
+		return
+	_add(ch)
+
+# ---------- refresh from D&D Beyond ----------
+
+# From the sheet's menu: refresh once the list is ready.
+# Closing the result sheet goes back to the character's sheet.
+var back_to := ""
+
+func refresh_later(ch: Dictionary) -> void:
+	back_to = str(ch.id)
+	(func(): _refresh(ch)).call_deferred()
+
+func _close_result(dim: Control) -> void:
+	dim.queue_free()
+	if back_to != "":
+		var c = storage.get_character(back_to)
+		back_to = ""
+		if c != null:
+			open_character.emit(c)
+
+func _refresh(ch: Dictionary) -> void:
+	if busy:
+		return
+	busy = true
+	refreshing = str(ch.id)
+	rebuild()
+	fetcher.fetch(source_id(ch))
+
+func _refreshed(new: Dictionary, err: String) -> void:
+	var id := refreshing
+	refreshing = ""
+	var old = storage.get_character(id)
+	if err != "" or old == null:
+		rebuild()
+		_message("Couldn't refresh", err if err != "" else "The character is no longer in the list.", false)
+		return
+	_update(old, new)
+
+# Save the new download over the old, keeping the play state, and say what changed.
+func _update(old: Dictionary, new: Dictionary) -> void:
+	var merged := Refresh.merge(old, new)
+	merged.meta["checkedAt"] = Time.get_datetime_string_from_system(true) + "Z"
+	var diff := Refresh.changes(old, merged)
+	var err = storage.save(merged)
+	_get_portrait(merged, old)
+	rebuild()
+	if err != OK:
+		_message("Couldn't save", "The update couldn't be saved (error %d)." % err, false)
+		return
+	var name := str(merged.get("identity", {}).get("name", "?"))
+	var v := K.VB(10)
+	var title := "%s was updated" % name if diff.size() else "%s is up to date" % name
+	v.add_child(K.HB(8, [K.expand(K.L(title, t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})), K.center_v(K.icon("check", t.success, 18))]))
+	v.add_child(K.L("From D&D Beyond, just now" if diff.size() else "Nothing changed on D&D Beyond.", t.fb, 13, t.text2))
+	if diff.size():
+		v.add_child(K.line(Color(t.accent, 0.35)))
+		for r in diff:
+			v.add_child(K.HB(10, [K.L(r[0], t.fb, 15, t.text2), K.expand(K.L(r[1], t.fn, 15, t.text, HORIZONTAL_ALIGNMENT_RIGHT, {"wrap": true}))]))
+		v.add_child(K.line(Color(t.text2, 0.2)))
+		var s := Rules.compute(merged)
+		v.add_child(K.L("Kept from this app: hit points (%d of %d), spell slots and uses spent, hit dice." % [s.hitPoints.current, s.hitPoints.max], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	_done_button(v)
+
+# The D&D Beyond id as digits. A saved file reads numbers back as floats (29030658.0).
+static func source_id(ch: Dictionary) -> String:
+	var v = ch.get("meta", {}).get("sourceId") if ch.get("meta") is Dictionary else null
+	if v is float or v is int:
+		return str(int(v))
+	return str(v) if v != null else ""
+
+# Download the character's picture when there's none yet, or its link changed.
+func _get_portrait(ch: Dictionary, old: Dictionary) -> void:
+	var url := avatar_url(ch)
+	# The player chose their own picture or the initials: leave it alone.
+	if url == "" or str(ch.get("display", {}).get("portrait", "")) in ["own", "initials"]:
+		return
+	if Portraits.texture(str(ch.id)) == null or url != avatar_url(old):
+		portraits.fetch(str(ch.id), url)
+
+static func avatar_url(ch: Dictionary) -> String:
+	var u = ch.get("identity", {}).get("avatarUrl") if ch.get("identity") is Dictionary else null
+	return str(u) if u != null else ""
+
+func _message(title: String, text: String, good: bool) -> void:
+	var v := K.VB(10, [K.L(title, t.fh, 20, t.text), K.L(text, t.fb, 14, t.text2 if good else t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	_done_button(v)
+
+# Done at the bottom and a close ✕ at the top right; the sheet stays until one is tapped.
+func _done_button(v: VBoxContainer) -> void:
+	var done := K.P(t.roll_btn, K.L("Done", t.fb, 17, t.text, HORIZONTAL_ALIGNMENT_CENTER), [0, 12, 0, 12])
+	v.add_child(done)
+	var dim := _sheet(v, false)
+	K.on_tap(done, _close_result.bind(dim))
+	var x := K.P({"fill": Color(t.text2, 0.12), "radius": 16}, K.icon("close", t.text2, 14), [9, 9, 9, 9])
+	K.on_tap(x, _close_result.bind(dim))
+	var top := v.get_child(0)
+	var at := top.get_index()
+	v.remove_child(top)
+	if top is HBoxContainer:
+		top.add_child(K.center_v(x))
+		v.add_child(top)
+	else:
+		top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_child(K.HB(8, [top, K.center_v(x)]))
+	v.move_child(v.get_child(v.get_child_count() - 1), at)
+
+func _on_sample() -> void:
+	var ch = JSON.parse_string(FileAccess.get_file_as_string(SAMPLE))
+	if ch is Dictionary:
+		ch.meta["sample"] = true  # no Refresh footer: it isn't the player's own character
+		_add(ch)
+	else:
+		_say("The sample is missing from this build.", true)
+
+func _on_file() -> void:
+	var fd := FileDialog.new()
+	fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.use_native_dialog = true
+	fd.filters = PackedStringArray(["*.pdf, *.json ; Character files"])
+	fd.title = "Open a character file"
+	add_child(fd)
+	fd.file_selected.connect(_on_file_chosen.bind(fd))
+	fd.canceled.connect(fd.queue_free)
+	fd.popup_centered_ratio(0.9)
+
+func _on_file_chosen(path: String, fd: Node) -> void:
+	fd.queue_free()
+	# Read beside the screen, not in its way: a PDF takes a second or two on a phone (Android's
+	# picker gives a content:// link, so the name may not say it's a PDF).
+	_say("Reading the file…")
+	var th := Thread.new()
+	th.start(read_character_file.bind(path))
+	while th.is_alive():
+		await get_tree().process_frame
+	var result: Dictionary = th.wait_to_finish()
+	_say("")
+	if result.error != "":
+		_say(result.error, true)
+	else:
+		_add(result.character)
+
+# A file is our own format, a D&D Beyond character JSON, or D&D Beyond's character sheet PDF
+# (read right here: core/pdf_text.gd, then core/import_pdf.gd); JSON and PDF are converted.
+static func read_character_file(path: String) -> Dictionary:
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.is_empty():
+		return {"error": "Couldn't read that file.", "character": {}}
+	if PdfText.Doc.find_in(bytes.slice(0, 1024), "%PDF", 0) >= 0:
+		return read_pdf(bytes, path.uri_decode().get_file())
+	var text := bytes.get_string_from_utf8()
+	var json := JSON.new()
+	var obj = json.data if json.parse(text) == OK else null
+	if obj is Dictionary and obj.get("format") == "dndv-character":
+		return {"error": "", "character": obj}
+	if ImportDDB.is_ddb(obj):
+		return {"error": "", "character": ImportDDB.convert(obj)}
+	return {"error": "That file isn't a character (neither ours nor D&D Beyond's).", "character": {}}
+
+# D&D Beyond's PDF -> a character. Its id comes from D&D Beyond's number in the file's name
+# (Name_123456789.pdf -> pdf-123456789), so a newer PDF of the same character updates it.
+static func read_pdf(bytes: PackedByteArray, file_name: String) -> Dictionary:
+	var t0 := Time.get_ticks_msec()
+	var pdf := PdfText.read(bytes)
+	print("PDF read in %d ms: %s" % [Time.get_ticks_msec() - t0, pdf.error if pdf.error != "" else "%d pages" % pdf.pages.size()])
+	if pdf.error != "":
+		return {"error": pdf.error, "character": {}}
+	var idm := RegEx.create_from_string("_(\\d{5,})\\.pdf$").search(file_name)
+	var res := ImportPDF.convert(pdf.pages, {"id": idm.get_string(1) if idm != null else "", "file": file_name})
+	if res.error != "":
+		return {"error": res.error, "character": {}}
+	return {"error": "", "character": res.character}
+
+func _add(ch: Dictionary) -> void:
+	# Already in the list: the same as a refresh, so play tracked here is kept.
+	var old = storage.get_character(str(ch.get("id", "")))
+	if old != null:
+		for c in overlay.get_children():
+			c.queue_free()
+		_update(old, ch)
+		return
+	var err = storage.save(ch)
+	if err != OK:
+		_say("Couldn't save the character (error %d)." % err, true)
+		return
+	_get_portrait(ch, {})
+	open_character.emit(storage.get_character(ch.id))

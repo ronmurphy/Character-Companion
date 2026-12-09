@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Builds app/data/srd_spells.json: every spell of the free rules, in the app's spell shape
+(core/srd_spells.gd fills a character's spells that came without their text, as a PDF import's do).
+Source: Open5e's API (https://api.open5e.com), documents srd-2014 (System Reference Document 5.1)
+and srd-2024 (System Reference Document 5.2), by Wizards of the Coast LLC, CC-BY-4.0. Only the SRD.
+  python3 -I app/tools/srd_spells.py fetch /tmp/srd          # raw-srd-2014.json, raw-srd-2024.json
+  python3 -I app/tools/srd_spells.py build /tmp/srd app/data/srd_spells.json
+Each spell: name, level, school, castingTime, range {origin, feet, aoeType, aoeValue}, components,
+duration, concentration, ritual, attack ("ranged"/"melee"/null), save ("dex"…/null), damage
+{dice, type, scaling ("slot-level"/"character-level"/null), steps [{level, dice}], slots {"5": dice}
+when a higher slot doesn't add the same dice each level, choose [types] when you pick it}, healing (dice or
+null), description (HTML: the text, then At Higher Levels), rider {dice, type} (damage it adds to
+your weapon hits while it lasts, or null), inApp [tags] (in_app: what the app does with it). Keyed
+by the name in lower case."""
+import html, json, re, sys, urllib.request
+
+DOCS = {"srd-2014": "2014", "srd-2024": "2024"}
+ABIL = {"strength": "str", "dexterity": "dex", "constitution": "con", "intelligence": "int", "wisdom": "wis", "charisma": "cha"}
+TIME = {"action": "1 action", "bonus-action": "1 bonus action", "reaction": "1 reaction"}
+
+
+def fetch(folder):
+    for doc in DOCS:
+        url = "https://api.open5e.com/v2/spells/?document__key=%s&limit=100" % doc
+        out = []
+        while url:
+            req = urllib.request.Request(url, headers={"User-Agent": "CharacterCompanion-tools/1 (SRD spell list)", "Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                d = json.load(r)
+            out += d["results"]
+            url = d.get("next")
+        json.dump(out, open("%s/raw-%s.json" % (folder, doc), "w"))
+        print(doc, len(out))
+
+
+def casting_time(v):
+    if v in TIME:
+        return TIME[v]
+    m = re.match(r"(\d+)([a-z]+)$", v)
+    return "%s %s" % (m.group(1), m.group(2)) if m else v
+
+
+def rng(s):
+    out = {"origin": None, "feet": 0, "aoeType": None, "aoeValue": None}
+    t = (s.get("range_text") or "").strip()
+    m = re.match(r"(\d+) (feet|foot|miles?)$", t)
+    if m:
+        out["origin"] = "Ranged"
+        out["feet"] = int(m.group(1)) * (5280 if m.group(2).startswith("mile") else 1)
+    elif t:
+        out["origin"] = t[:1].upper() + t[1:]
+    if s.get("shape_type"):
+        out["aoeType"] = s["shape_type"].capitalize()
+        out["aoeValue"] = s.get("shape_size")
+    return out
+
+
+def components(s):
+    c = [k for k, on in (("V", s.get("verbal")), ("S", s.get("somatic")), ("M", s.get("material"))) if on]
+    txt = ", ".join(c)
+    mat = (s.get("material_specified") or "").strip().rstrip(".")
+    if s.get("material") and mat:
+        txt += " (%s)" % (mat[:1].lower() + mat[1:])
+    return txt
+
+
+def duration(s):
+    d = (s.get("duration") or "").strip()
+    d = d[:1].upper() + d[1:]
+    return "Concentration, up to " + d[:1].lower() + d[1:] if s.get("concentration") else d
+
+
+def attack(s):
+    low = s.get("desc", "").lower()
+    if "melee spell attack" in low:
+        return "melee"
+    if s.get("attack_roll") or "ranged spell attack" in low:
+        return "ranged"
+    return None
+
+
+def save(s):
+    a = ABIL.get((s.get("saving_throw_ability") or "").lower())
+    if a:
+        return a
+    m = re.search(r"\b(strength|dexterity|constitution|intelligence|wisdom|charisma) saving throw", s.get("desc", ""), re.I)
+    return ABIL[m.group(1).lower()] if m else None
+
+
+def count(d):
+    m = re.match(r"(\d+)d(\d+)", d or "")
+    return (int(m.group(1)), m.group(2)) if m else None
+
+
+def damage(s):
+    dice = (s.get("damage_roll") or "").strip()
+    typ = (s.get("damage_types") or [None])[0]
+    types = "acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder"
+    if not dice:
+        # In the text only: "1d4 + 1 force damage" (Magic Missile), "force damage equal to 1d8"
+        # (Spiritual Weapon, 2014).
+        m = re.search(r"(\d+d\d+(?: ?\+ ?\d+)?) (%s) damage" % types, s.get("desc", ""), re.I)
+        m2 = re.search(r"\b(%s) damage equal to (\d+d\d+)" % types, s.get("desc", ""), re.I)
+        if m:
+            dice, typ = m.group(1), m.group(2).lower()
+        elif m2:
+            dice, typ = m2.group(2), m2.group(1).lower()
+        else:
+            return None
+    picks = []
+    if not typ:
+        if healing(s):
+            return None  # a roll with no damage type that heals: healing (Cure Wounds in 5.2)
+        picks = choose(s)  # a type you choose when you cast it (Chromatic Orb, Sorcerous Burst in 5.2)
+        if not picks:
+            return None  # dice that aren't damage (Resistance in 5.2 takes 1d4 off)
+    dice = dice.replace(" ", "")
+    out = {"dice": dice, "type": typ.lower() if typ else None, "scaling": None, "steps": []}
+    if picks:
+        out["choose"] = picks
+    opts = [o for o in s.get("casting_options", []) if o.get("damage_roll")]
+    base = count(dice)
+    slots = sorted((int(o["type"].rsplit("_", 1)[1]), o["damage_roll"]) for o in opts if o["type"].startswith("slot_level_"))
+    lvls = sorted((int(o["type"].rsplit("_", 1)[1]), o["damage_roll"]) for o in opts if o["type"].startswith("player_level_"))
+    if slots and base:
+        # Dice per slot level above the spell's: the first step up, if every level adds the same.
+        lv0 = int(s.get("level", 0))
+        per = None
+        for lv, d in slots:
+            c = count(d)
+            if not c or c[1] != base[1] or lv <= lv0 or (c[0] - base[0]) % (lv - lv0):
+                per = None
+                break
+            p = (c[0] - base[0]) // (lv - lv0)
+            if per is not None and p != per:
+                per = None
+                break
+            per = p
+        if per:
+            out["scaling"] = "slot-level"
+            out["steps"] = [{"level": 1, "dice": "%dd%s" % (per, base[1])}]
+        else:
+            # Not the same dice each level up: the dice at each slot (core/srd_spells.gd, ui/sheet.gd dice_at).
+            out["scaling"] = "slot-level"
+            out["slots"] = {str(lv): d.replace(" ", "") for lv, d in slots}
+    elif not slots and not lvls and base and int(s.get("level", 0)) > 0:
+        # Only in the text: "the damage increases by 1d6 for each slot level above 2nd" (Branding
+        # Smite), "by 1d8 for every two slot levels above 2nd" (Spiritual Weapon).
+        hl = s.get("higher_level") or ""
+        m = re.search(r"damage increases by (\d+)d(\d+) for (each|every two) (?:spell )?slot levels?", hl)
+        if m and m.group(2) == base[1]:
+            out["scaling"] = "slot-level"
+            if m.group(3) == "each":
+                out["steps"] = [{"level": 1, "dice": "%sd%s" % (m.group(1), m.group(2))}]
+            else:
+                lv0 = int(s["level"])
+                out["slots"] = {str(lv): "%dd%s" % (base[0] + int(m.group(1)) * ((lv - lv0) // 2), base[1]) for lv in range(lv0 + 1, 10)}
+    elif lvls:
+        # A cantrip: the dice at the character levels where they grow.
+        out["scaling"] = "character-level"
+        last = dice
+        for lv, d in lvls:
+            if d != last:
+                out["steps"].append({"level": lv, "dice": d})
+                last = d
+    return out
+
+
+TYPES = ["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"]
+
+
+def choose(s):
+    """The damage types you pick from when you cast it (Chromatic Orb, Dragon's Breath), or []."""
+    if "reduces the total damage" in s.get("desc", "").lower():
+        return []  # Resistance (5.2): the type it protects from, not damage it deals
+    for sent in re.split(r"(?<=[.])\s+", s.get("desc", "")):
+        low = sent.lower()
+        if ("choose" in low or "choice" in low) and "resistance" not in low and "reduce" not in low:
+            found = [t for t in TYPES if re.search(r"\b%s\b" % t, low)]
+            if len(found) >= 2:
+                return sorted(found, key=lambda t: low.index(t))
+    return []
+
+
+def rider(s):
+    """Damage it adds to your weapon hits while it lasts (Hunter's Mark, Divine Favor), or None.
+    Not a smite's (once, on the next hit: it rolls as the spell's damage), nor one curse of several."""
+    if "smite" in s["name"].lower() or "next time you hit" in s.get("desc", "").lower():
+        return None
+    for sent in re.split(r"(?<=[.])\s+", s.get("desc", "")):
+        low = sent.lower()
+        if not any(w in low for w in ("until the spell ends", "whenever you hit", "while these weapons", "on a hit", "attacks with", "when you hit")):
+            continue
+        # "an extra 1d6 damage … whenever you hit it with a weapon attack" (Hunter's Mark, Hex in
+        # 5.2), "attacks with them deal 1d4 extra damage" (Enlarge/Reduce, 2014).
+        m = re.search(r"(?:extra (\d+d\d+)|(\d+d\d+) extra) (?:(%s) )?damage" % "|".join(TYPES), low)
+        if m and "target's attacks" in low:
+            return None  # Enlarge/Reduce: the target's weapons (an ally's, mostly), not yours
+        if m and ("hit" in low or "attack" in low):
+            return {"dice": m.group(1) or m.group(2), "type": m.group(3)}
+    return None
+
+
+def in_app(s, dm, rd):
+    """What the app does with it, beyond rolling (the user's idea, 2026-12-08: an "inApp" line the
+    sheet doesn't show): "choose" asks the damage type when cast; "rider" adds its dice to your
+    weapon hits while it lasts; "mark" asks who it's on (Hunter's Mark, Hex: the dice only on that
+    target; when it drops, the mark can move); "lasts" stays on without concentration (Divine Favor
+    in 5.2) until it's ended or the fight is over; "concentration" as the spell says."""
+    tags = []
+    if dm and dm.get("choose"):
+        tags.append("choose")
+    if rd:
+        tags.append("rider")
+        if re.search(r"(mark|curse) a new creature|move the mark", s.get("desc", ""), re.I):
+            tags.append("mark")
+        if not s.get("concentration"):
+            tags.append("lasts")
+    if s.get("concentration"):
+        tags.append("concentration")
+    return tags
+
+
+def healing(s):
+    m = re.search(r"regains? (?:a number of )?hit points equal to (\d+d\d+)", s.get("desc", ""), re.I)
+    return m.group(1) if m else None
+
+
+def to_html(text):
+    out = []
+    for para in re.split(r"\n\s*\n", (text or "").strip()):
+        p = html.escape(para.strip(), quote=False)
+        p = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", p)
+        p = re.sub(r"(?<![\w*])[*_](?!\s)(.+?)(?<!\s)[*_](?![\w*])", r"<em>\1</em>", p)
+        p = p.replace("\n", "<br>")
+        if p:
+            out.append("<p>%s</p>" % p)
+    return "".join(out)
+
+
+def shape(s):
+    desc = to_html(s.get("desc"))
+    hl = (s.get("higher_level") or "").strip()
+    if hl:
+        desc += "<p><strong>%s</strong> %s</p>" % ("At Higher Levels." if s["document"]["key"] == "srd-2014" else "Using a Higher-Level Spell Slot.", html.escape(hl, quote=False))
+    rd = rider(s)
+    dm = damage(s)
+    if rd and dm and dm["dice"] == rd["dice"]:
+        dm = None  # its dice are the rider (Divine Favor): casting it deals nothing by itself
+    return {"name": s["name"], "level": int(s.get("level", 0)), "school": (s.get("school") or {}).get("name"),
+            "castingTime": casting_time(s.get("casting_time", "")), "range": rng(s), "components": components(s),
+            "duration": duration(s), "concentration": bool(s.get("concentration")), "ritual": bool(s.get("ritual")),
+            "attack": attack(s), "save": save(s), "damage": dm, "healing": healing(s), "description": desc,
+            "rider": rd, "inApp": in_app(s, dm, rd)}
+
+
+def build(folder, out_path):
+    data = {"_source": "System Reference Document 5.1 (2014 rules) and 5.2 (2024 rules) by Wizards of the Coast LLC, "
+                       "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Data from Open5e (https://open5e.com).",
+            "2014": {}, "2024": {}}
+    for doc, rules in DOCS.items():
+        for s in json.load(open("%s/raw-%s.json" % (folder, doc))):
+            data[rules][s["name"].lower()] = shape(s)
+    json.dump(data, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    print(out_path, {k: len(v) for k, v in data.items() if isinstance(v, dict)})
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["fetch"]:
+        fetch(sys.argv[2])
+    elif sys.argv[1:2] == ["build"]:
+        build(sys.argv[2], sys.argv[3])
+    else:
+        print(__doc__)
+        sys.exit(2)

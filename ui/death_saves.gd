@@ -1,0 +1,91 @@
+# Death saves on screen (the user's pick, 2026-12-07: mockups/shots/app/death-saves-options.png,
+# A with C's Hit Points card, and the circles top centre of the map as a reminder; the DM sees
+# every pass or fail). The rules are core/play.gd's (death_save, death_state).
+extends RefCounted
+
+const K := preload("res://ui/kit.gd")
+const Play := preload("res://core/play.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
+
+# Three success circles (green, ticked when made) and three failure circles (red, crossed).
+# tap: called with ("success" or "fail", circle 0–2) when one is tapped (the sheet's card, to fix
+# a mistake); an empty Callable: not tappable. labels: "Saves" and "Fails" before them.
+static func pips(t: Dictionary, success: int, fail: int, px := 18.0, tap := Callable(), labels := false) -> Control:
+	var row := K.HB(px * 0.3)
+	if labels:
+		row.add_child(K.center_v(K.L("Saves", t.fb, px * 0.72, t.text2)))
+	for i in 3:
+		row.add_child(_pip(t.success, i < success, true, px, tap, "success", i))
+	row.add_child(K.drawn(Vector2(px * 0.5, 1), func(_c): pass))
+	if labels:
+		row.add_child(K.center_v(K.L("Fails", t.fb, px * 0.72, t.text2)))
+	for i in 3:
+		row.add_child(_pip(t.danger, i < fail, false, px, tap, "fail", i))
+	return row
+
+static func _pip(col: Color, on: bool, tick: bool, px: float, tap: Callable, kind: String, i: int) -> Control:
+	var c := K.drawn(Vector2(px, px), func(c: Control):
+		var ctr := c.size / 2.0
+		var r := c.size.x / 2.0 - 1.0
+		if on:
+			c.draw_circle(ctr, r, col)
+			var ink := Color(0.08, 0.08, 0.1) if col.get_luminance() > 0.4 else Color(1, 1, 1, 0.95)  # dark on a light pip, light on a dark one (Vellum's)
+			var w := maxf(2.0, r * 0.28)
+			if tick:
+				c.draw_polyline(PackedVector2Array([ctr + Vector2(-r * 0.45, 0), ctr + Vector2(-r * 0.1, r * 0.38), ctr + Vector2(r * 0.5, -r * 0.4)]), ink, w, true)
+			else:
+				var q := r * 0.4
+				c.draw_line(ctr + Vector2(-q, -q), ctr + Vector2(q, q), ink, w, true)
+				c.draw_line(ctr + Vector2(-q, q), ctr + Vector2(q, -q), ink, w, true)
+		else:
+			c.draw_arc(ctr, r - 1.0, 0.0, TAU, 32, col, maxf(1.5, 2.0 * K.S), true))
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if tap.is_valid():
+		K.on_tap(c, tap.bind(kind, i))
+		c.mouse_filter = Control.MOUSE_FILTER_STOP  # after on_tap (it sets PASS): not the card's tap too
+	return c
+
+# What the state means, in a few words: "Down: death saves", "Stable", "Dead".
+static func state_text(state: String) -> String:
+	match state:
+		"stable":
+			return "Stable: no more death saves"
+		"dead":
+			return "Dead"
+	return "Down at 0 HP"
+
+# What it means now, by the rules (both editions): a success doesn't bring you up, only a 20 does.
+static func after_text(state: String) -> String:
+	match state:
+		"down":
+			return "Still at 0 HP and unconscious. Three successes: stable · three fails: dead · a 20: up with 1 HP."
+		"stable":
+			return "Unconscious at 0 HP until someone heals you, or up with 1 HP after 1d4 hours."
+		"dead":
+			return "Three failed death saves. What happens next is the DM's call."
+	return ""
+
+# Roll a death save: the app's d20, or the player's own die (real: the roll pad). The result goes
+# on the sheet, in the table's history and to the DM (core/table_net.gd death_saved). Returns the
+# result ({d, said, success, fail, state}), or {} when the roll pad was closed.
+static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, save: Callable) -> Dictionary:
+	var d := 0
+	var own := false
+	if real:
+		var r: Dictionary = await RollPad.ask(tree, t, "Death save", "d20", 0, "No bonus: 10 or more is a success. A 1 is two fails; a 20 brings you up with 1 HP.")
+		if r.has("n"):
+			d = int(r.n)
+			own = true
+		elif not r.has("app"):
+			return {}
+	if d <= 0:
+		d = randi_range(1, 20)
+	var out := Play.death_save(ch, d)
+	out["real"] = own
+	if save.is_valid():
+		save.call()
+	var net = tree.root.get_node_or_null("TableNet")
+	if net != null and net.role != "":
+		net.death_saved(out)
+	tree.call_group("cc_sheets", "outside_hit", 0)
+	return out

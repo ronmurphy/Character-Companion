@@ -1,0 +1,344 @@
+# Placing an area spell on the map (the user's pick, 2026-12-07: A in
+# mockups/shots/app/area-spell-options.png): tap where it lands, drag it to move it; who's inside
+# lights up (monsters red, allies blue); the bar says the damage, the save and who's in it, with
+# Sculpt Spells for an Evocation wizard (tap an ally to keep them safe); Cancel or Cast here.
+# Spheres land where you tap; cones and lines point from the caster toward the finger; a cube
+# from the caster (Thunderwave) sits beside them on that side, one from afar where you tap.
+# The map (ui/map_view.gd) hands its taps and drags here while this is up (area_place).
+extends Control
+
+signal done(r: Dictionary)
+
+const K := preload("res://ui/kit.gd")
+const Area := preload("res://core/area.gd")
+const MP := preload("res://core/map_photo.gd")
+
+var mv  # the map (ui/map_view.gd)
+var t: Dictionary
+var spec: Dictionary  # core/area.gd of_spell, and title (the bar's first line)
+var origin := Vector2(-1, -1)  # a sphere's middle, in squares, on a grid corner
+var aim := Vector2(-1, -1)  # where the finger points, in squares (a cone, a line, a cube)
+var safe := {}  # token id → true: kept safe (Sculpt Spells)
+var sculpt := 0  # how many may be kept safe (0: not an evoker, or not an evocation)
+var _bar: Control
+var _hid: Array = []  # the turn strip and round counter, out of the way while placing
+var _grab := false
+var _moved := false
+var _press := Vector2.ZERO
+
+# Puts the placing on the table's map on screen; {} back when it's cancelled ({cancel: true}),
+# {skip: true} when there's no map to place it on (the spell goes to the target, as before).
+static func ask(tree: SceneTree, theme: Dictionary, spec_: Dictionary, sculpt_max: int) -> Dictionary:
+	var map = null
+	for m in tree.get_nodes_in_group("cc_maps"):
+		if m.is_inside_tree() and m.is_visible_in_tree() and m.has_method("_table_map") and m._table_map(m.current()):
+			map = m
+			break
+	if map == null or not (str(spec_.get("shape", "")) in ["sphere", "cone", "cube", "line"]):
+		return {"skip": true}
+	var p = load("res://ui/area_place.gd").new()
+	p.mv = map
+	p.t = theme
+	p.spec = spec_
+	p.sculpt = sculpt_max
+	map.add_child(p)
+	p._start()
+	var r: Dictionary = await p.done
+	return r
+
+func _start() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mv.area_place = self
+	# It starts on the player's target when there is one, else in the middle of the screen.
+	var net = get_tree().root.get_node_or_null("TableNet")
+	var tg: Dictionary = net.my_target() if net != null else {}
+	if not tg.is_empty() and tg.has("c"):
+		origin = Vector2(int(tg.c) + 1, int(tg.r) + 1)
+		aim = Vector2(float(tg.c) + 0.5, float(tg.r) + 0.5)
+	else:
+		origin = _corner(mv.size / 2.0)
+		aim = _sq(mv.size / 2.0)
+	# On a short screen (a phone on its side) the turn strip and the round counter step aside
+	# while it's placed: little map was left between them and the bar. They come back after.
+	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+		if tu.visible and mv.size.y < 560 * K.S:
+			tu.visible = false
+			_hid.append(tu)
+	_build_bar()
+	mv._canvas.queue_redraw()
+
+# ---------- the grid ----------
+
+func _sq_px() -> float:
+	return mv._grid()[1].x * mv._scale
+
+func _to_screen(sq: Vector2) -> Vector2:
+	var g: Array = mv._grid()
+	return mv._off + (g[0] + sq * g[1]) * mv._scale
+
+func _corner(screen: Vector2) -> Vector2:
+	var g: Array = mv._grid()
+	var p: Vector2 = ((screen - mv._off) / mv._scale - g[0]) / g[1]
+	return Vector2(roundf(p.x), roundf(p.y))
+
+func _sq(screen: Vector2) -> Vector2:
+	var g: Array = mv._grid()
+	return ((screen - mv._off) / mv._scale - g[0]) / g[1]
+
+func _shape() -> String:
+	return str(spec.get("shape", "sphere"))
+
+# Aimed from the caster (a cone, a line, or Thunderwave's cube "originating from you"): any drag
+# turns it; the caster isn't in it.
+func _from_self() -> bool:
+	return _shape() in ["cone", "line"] or spec.get("from_self", false) == true
+
+func _caster_index() -> int:
+	var me := _caster()
+	return mv._tokens().find(me) if not me.is_empty() else -1
+
+func _caster_mid() -> Vector2:
+	var me := _caster()
+	if me.is_empty():
+		return origin
+	return Vector2(float(me.c), float(me.r)) + Vector2.ONE * mv._span(me) * 0.5
+
+# The area now, in squares (core/area.gd covers).
+func _area() -> Dictionary:
+	var me := _caster()
+	match _shape():
+		"cone", "line":
+			var mid := _caster_mid()
+			var d := aim - mid
+			var dir := d.normalized() if d.length() > 0.01 else Vector2(1, 0)
+			var half: float = mv._span(me) * 0.5 if not me.is_empty() else 0.0
+			return {"shape": _shape(), "size": int(spec.size), "width": int(spec.get("width", 5)), "at": mid + dir * half, "dir": dir}
+		"cube":
+			var n := maxi(1, int(round(float(spec.size) / _feet())))
+			var want := aim - Vector2(n, n) / 2.0
+			if spec.get("from_self", false) and not me.is_empty():
+				return {"shape": "cube", "size": int(spec.size), "box": Area.cube_beside(Vector2i(int(me.c), int(me.r)), mv._span(me), n, want)}
+			return {"shape": "cube", "size": int(spec.size), "box": Rect2(Vector2(roundf(want.x), roundf(want.y)), Vector2(n, n))}
+	if spec.get("from_self", false) and not me.is_empty():
+		return {"shape": "sphere", "size": int(spec.size), "at": _caster_mid()}
+	return {"shape": "sphere", "size": int(spec.size), "at": origin}
+
+func _feet() -> int:
+	return MP.feet(mv.current())
+
+func _radius_px() -> float:
+	return float(spec.size) / _feet() * _sq_px()
+
+# Who's in it: [index in the map's tokens, token, is a monster].
+func _inside() -> Array:
+	var toks: Array = mv._tokens()
+	var out := []
+	for i in Area.in_area(toks, _area(), _feet(), func(tk): return mv._span(tk), _caster_index() if _from_self() else -1):
+		var tk: Dictionary = toks[i]
+		out.append([i, tk, mv._is_monster(tk) or (str(tk.get("owner", "")) == "" and not tk.get("me", false))])
+	return out
+
+func _caster() -> Dictionary:
+	var net = get_tree().root.get_node_or_null("TableNet")
+	for tk in mv._tokens():
+		if tk is Dictionary and (tk.get("me", false) or (net != null and str(tk.get("owner", "")) == net.device_id() and net.device_id() != "")):
+			return tk
+	return {}
+
+# Where the bead starts: the middle of the caster's token, in squares (null: no token).
+func _from():
+	var me := _caster()
+	return null if me.is_empty() else Vector2(float(me.c) + 0.5, float(me.r) + 0.5)
+
+func _away_ft() -> int:
+	var me := _caster()
+	return -1 if me.is_empty() else Area.feet_from(me, Area.middle(_area(), _feet()), _feet())
+
+# ---------- on the map (ui/map_view.gd calls these) ----------
+
+func draw_on(c: Control) -> void:
+	var me := _caster()
+	if not me.is_empty() and int(spec.get("range", 0)) > 0 and not _from_self():
+		var mid := _to_screen(Vector2(float(me.c) + 0.5, float(me.r) + 0.5))
+		var rr := float(spec.range) / _feet() * _sq_px()
+		c.draw_arc(mid, rr, 0, TAU, 96, Color(0.5, 0.7, 1.0, 0.55), 2.0 * K.S, true)
+	var a := _area()
+	var far := _far()
+	var edge := Color(0.6, 0.6, 0.6, 0.9) if far else Color(1.0, 0.6, 0.2, 0.95)
+	if a.shape == "sphere":
+		var at := _to_screen(a.at)
+		c.draw_circle(at, _radius_px(), Color(edge, 0.2))
+		c.draw_arc(at, _radius_px(), 0, TAU, 96, edge, 3.0 * K.S, true)
+		c.draw_circle(at, 5 * K.S, Color(1.0, 0.8, 0.5))
+	else:
+		var pts := PackedVector2Array()
+		for q in Area.outline(a, _feet()):
+			pts.append(_to_screen(q))
+		c.draw_colored_polygon(pts, Color(edge, 0.2))
+		pts.append(pts[0])
+		c.draw_polyline(pts, edge, 3.0 * K.S, true)
+	var bench: Dictionary = mv._bench()
+	for x in _inside():
+		var tk: Dictionary = x[1]
+		var col := Color("eb5046") if x[2] else (Color(0.55, 0.75, 1.0, 0.6) if safe.has(str(tk.get("id", ""))) else Color(0.45, 0.75, 1.0))
+		var p: Vector2 = mv._token_pos(x[0], tk, bench)
+		var r: float = mv._token_r(tk, _sq_px()) + 4 * K.S
+		c.draw_arc(p, r, 0, TAU, 48, col, 4.0 * K.S, true)
+
+func _far() -> bool:
+	return int(spec.get("range", 0)) > 0 and not _from_self() and _away_ft() > int(spec.range)
+
+func press(p: Vector2) -> void:
+	_press = p
+	_moved = false
+	if _from_self():
+		_grab = true  # any drag turns it
+	elif _shape() == "cube":
+		var b: Rect2 = _area().box
+		_grab = Rect2(_to_screen(b.position), _to_screen(b.end) - _to_screen(b.position)).grow(12 * K.S).has_point(p)
+	else:
+		_grab = p.distance_to(_to_screen(origin)) <= _radius_px() + 12 * K.S
+
+func _point(p: Vector2) -> bool:
+	var before := [origin, aim]
+	if _shape() == "sphere" and not _from_self():
+		origin = _corner(p)
+	else:
+		aim = _sq(p)
+	return before != [origin, aim]
+
+# True when it took the drag (moving the area); false lets the map pan.
+func drag(p: Vector2) -> bool:
+	if not _moved and p.distance_to(_press) < 10 * K.S:
+		return true
+	_moved = true
+	if not _grab:
+		return false
+	if _point(p):
+		_build_bar()
+	mv._canvas.queue_redraw()
+	return true
+
+func release(p: Vector2) -> void:
+	if not _moved:
+		_point(p)  # a tap: it lands (or points) there
+		_build_bar()
+	mv._canvas.queue_redraw()
+
+# ---------- the bar ----------
+
+func _build_bar() -> void:
+	if is_instance_valid(_bar):
+		_bar.queue_free()
+	var inside := _inside()
+	var mons := inside.filter(func(x): return x[2])
+	var allies := inside.filter(func(x): return not x[2])
+	# The spell's name, then its damage and save smaller (a long title took two lines, three on a
+	# phone: last night's downside).
+	var title := str(spec.get("title", ""))
+	var cut := title.find(" · ")
+	var v := K.VB(2, [K.L(title if cut < 0 else title.substr(0, cut), t.fh, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	if cut >= 0:
+		v.add_child(K.L(title.substr(cut + 3), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var names := mons.map(func(x): return str(x[1].get("name", "?")))
+	v.add_child(K.L(("In it: " + ", ".join(names)) if names.size() else "Tap where it lands; drag it to move it.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if allies.size():
+		var row := HFlowContainer.new()
+		row.add_theme_constant_override("h_separation", int(6 * K.S))
+		row.add_theme_constant_override("v_separation", int(6 * K.S))
+		row.add_child(K.center_v(K.L("Allies in it:" if sculpt <= 0 else "Sculpt Spells (%d of %d):" % [safe.size(), sculpt], t.fb, 13, t.accent)))
+		for x in allies:
+			var tk: Dictionary = x[1]
+			var id := str(tk.get("id", ""))
+			var kept := safe.has(id)
+			var label := "%s: %s" % [str(tk.get("name", "?")), "kept safe" if kept else "takes it"]
+			var ch := K.P({"fill": Color(0.45, 0.75, 1.0, 0.18 if kept else 0.06), "radius": 10, "border": Color(0.45, 0.75, 1.0), "bw": 1.5},
+				K.L(label, t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_CENTER), [10, 3, 10, 3])
+			if sculpt > 0 and not tk.get("me", false):
+				ch.mouse_filter = Control.MOUSE_FILTER_STOP
+				K.on_tap(ch, func():
+					if safe.has(id):
+						safe.erase(id)
+					elif safe.size() < sculpt:
+						safe[id] = true
+					_build_bar()
+					mv._canvas.queue_redraw())
+				ch.mouse_filter = Control.MOUSE_FILTER_STOP
+			row.add_child(ch)
+		v.add_child(row)
+	var far := _far()
+	if far:
+		v.add_child(K.L("Out of range: %d ft away (%d ft)" % [_away_ft(), int(spec.range)], t.fb, 13, t.danger))
+	var cancel := _btn("Cancel", false, func(): _finish({"cancel": true}))
+	var cast := _btn("Cast here", not far, func():
+		if far:
+			return
+		_finish({"origin": origin, "monsters": mons.map(func(x): return x[1]), "allies": allies.map(func(x): return x[1]),
+			"safe": safe.duplicate(), "feet": int(spec.size), "shape": str(spec.shape), "area": _area(),
+			"mid": Area.middle(_area(), _feet()), "from": null if _from_self() else _from()}))
+	var btns := K.HB(8, [cancel, cast])
+	var inner := K.HB(12, [K.expand(v), K.center_v(btns)])
+	_bar = K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 14, "border": t.accent, "bw": 2.0, "shadow": true}, inner, [14, 10, 14, 10])
+	_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_bar)
+	_place_bar()
+
+# At the top of the map, under its chips and the round counter (the turn strip is at the bottom),
+# beside a floating sheet rather than under it.
+func _place_bar() -> void:
+	if not is_instance_valid(_bar):
+		return
+	var left := 0.0
+	var right: float = mv.size.x
+	var av: Rect2 = mv.avoid
+	if av.size.x > 0:
+		if av.position.x > mv.size.x / 2.0:
+			right = minf(right, av.position.x)
+		else:
+			left = maxf(left, av.end.x)
+	var w := minf(right - left - 24 * K.S, 640 * K.S)
+	_bar.custom_minimum_size.x = w
+	_bar.reset_size()  # its wrapped lines measured at this width, not taller
+	_bar.call_deferred("reset_size")
+	var y := 56 * K.S
+	var gp: Vector2 = mv.global_position
+	var below: float = load("res://ui/turn_ui.gd").top_clear(get_tree(), Rect2(gp + Vector2(left, y), Vector2(w, 300 * K.S)))
+	if below > -INF:
+		y = maxf(y, below - gp.y + 10 * K.S)
+	_bar.position = Vector2(left + (right - left - w) / 2.0, y)
+
+func _btn(text: String, main: bool, fn: Callable) -> Control:
+	var b := K.P({"fill": t.accent if main else Color(0, 0, 0, 0), "radius": 10, "border": t.accent if main else t.text2, "bw": 1.5},
+		K.L(text, t.fb, 15, t.bg.fill2 if main else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [14, 6, 14, 6])
+	K.on_tap(b, fn)
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	return b
+
+var _over := false
+
+# Gone without an answer (the map closed, the character changed): the cast waits no longer.
+func _show_turn() -> void:
+	for tu in _hid:
+		if is_instance_valid(tu):
+			tu.visible = true
+	_hid.clear()
+
+func _exit_tree() -> void:
+	_show_turn()
+	if not _over:
+		_over = true
+		if is_instance_valid(mv) and mv.area_place == self:
+			mv.area_place = null
+		done.emit({"cancel": true})
+
+func _finish(r: Dictionary) -> void:
+	if _over:
+		return
+	_over = true
+	_show_turn()
+	if is_instance_valid(mv):
+		mv.area_place = null
+		mv._canvas.queue_redraw()
+	done.emit(r)
+	queue_free()

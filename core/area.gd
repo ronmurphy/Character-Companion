@@ -1,0 +1,204 @@
+# Area spells (the user's pick, 2026-12-07: A in mockups/shots/app/area-spell-options.png): the
+# shape and size come from the spell on the sheet (D&D Beyond's range.aoeType / aoeValue, kept by
+# core/import_ddb.gd), and from what the spell itself says when the sheet has none (the user:
+# "check what the spell itself says, it may be in the player sheet itself").
+extends RefCounted
+
+const U := preload("res://core/util.gd")
+
+# {shape: "sphere" | "cone" | "cube" | "line", size: feet (a sphere's radius, a cone's or line's
+# length, a cube's side), width: a line's width, range: feet from the caster (0: from the caster,
+# as a cone), from_self: the area starts at the caster}, or {} when the spell has no area.
+static func of_spell(sp: Dictionary) -> Dictionary:
+	var rg = sp.get("range")
+	var desc := str(sp.get("description", ""))
+	var out := {}
+	if rg is Dictionary and str(U.orv(rg.get("aoeType"), "")) != "" and int(U.num(rg.get("aoeValue"))) > 0:
+		var kind := str(rg.aoeType).to_lower()
+		var shape: String = {"sphere": "sphere", "cylinder": "sphere", "emanation": "sphere", "radius": "sphere", "cone": "cone", "cube": "cube", "square": "cube", "line": "line"}.get(kind, "")
+		if shape != "":
+			out = {"shape": shape, "size": int(U.num(rg.aoeValue)), "range": int(U.num(rg.get("feet"))),
+				"from_self": str(U.orv(rg.get("origin"), "")).to_lower() == "self"}
+	if out.is_empty():
+		out = _from_text(desc)
+		if not out.is_empty():
+			out["range"] = _range_feet(sp)
+			out["from_self"] = out.shape in ["cone", "line"] and out.range <= 0
+	if out.is_empty():
+		return {}
+	if out.shape == "line":
+		var w := RegEx.create_from_string("(\\d+) feet wide").search(desc)
+		out["width"] = int(w.get_string(1)) if w != null else 5
+	return out
+
+# "a 20-foot-radius sphere", "a 15-foot cone", "a 15-foot cube", "a line 100 feet long and 5 feet wide".
+static func _from_text(desc: String) -> Dictionary:
+	var d := desc.to_lower()
+	var m := RegEx.create_from_string("(\\d+)-foot[- ]radius").search(d)
+	if m != null:
+		return {"shape": "sphere", "size": int(m.get_string(1))}
+	m = RegEx.create_from_string("(\\d+)-foot cone").search(d)
+	if m != null:
+		return {"shape": "cone", "size": int(m.get_string(1))}
+	m = RegEx.create_from_string("(\\d+)-foot cube").search(d)
+	if m != null:
+		return {"shape": "cube", "size": int(m.get_string(1))}
+	m = RegEx.create_from_string("line (\\d+) feet long").search(d)
+	if m != null:
+		return {"shape": "line", "size": int(m.get_string(1))}
+	return {}
+
+static func _range_feet(sp: Dictionary) -> int:
+	var rg = sp.get("range")
+	if rg is Dictionary:
+		return int(U.num(rg.get("feet")))
+	var m := RegEx.create_from_string("(\\d+)\\s*(feet|ft)").search(str(rg).to_lower())
+	return int(m.get_string(1)) if m != null else 0
+
+# Is a square (its top-left corner at c, r) in a sphere centred on `origin` (in squares, on a grid
+# corner), radius `feet`? The square counts when its middle is inside (the grid's usual rule).
+static func square_in_sphere(c: int, r: int, origin: Vector2, feet: int, sq_feet: int) -> bool:
+	var mid := Vector2(c + 0.5, r + 0.5)
+	return mid.distance_to(origin) * sq_feet <= float(feet) + 0.01
+
+# The tokens a sphere covers (any of a big token's squares counts): their indexes in `toks`.
+# span: a Callable giving a token's squares on a side.
+static func in_sphere(toks: Array, origin: Vector2, feet: int, sq_feet: int, span: Callable) -> Array:
+	var out := []
+	for i in toks.size():
+		var tk = toks[i]
+		if not (tk is Dictionary) or not tk.has("c"):
+			continue
+		var n: int = span.call(tk)
+		var hit := false
+		for dx in n:
+			for dy in n:
+				if square_in_sphere(int(tk.c) + dx, int(tk.r) + dy, origin, feet, sq_feet):
+					hit = true
+		if hit:
+			out.append(i)
+	return out
+
+# ---------- every shape (the user's pick A, 2026-12-08: cone, cube and line too) ----------
+# An area on the grid, in squares: {shape, size (feet), width (a line's, feet), at (a sphere's
+# middle on a grid corner; where a cone or line starts), dir (a cone's or line's way, a unit
+# vector), box (a cube: Rect2 in squares)}. A square counts when its middle is inside, close to
+# the rules' "at least half of the square".
+static func covers(a: Dictionary, c: int, r: int, sq_feet: int) -> bool:
+	var mid := Vector2(c + 0.5, r + 0.5)
+	var reach := float(a.get("size", 0)) / sq_feet
+	match str(a.get("shape", "")):
+		"sphere":
+			return mid.distance_to(a.at) <= reach + 0.001
+		"cube":
+			return (a.box as Rect2).has_point(mid)
+		"cone", "line":
+			var v: Vector2 = mid - a.at
+			var along: float = v.dot(a.dir)
+			if along <= 0.0 or along > reach + 0.001:
+				return false
+			var across: float = absf(v.cross(a.dir))
+			if str(a.shape) == "cone":
+				return across <= along * 0.5 + 0.001  # a cone is as wide as it is far
+			return across <= float(a.get("width", 5)) / sq_feet * 0.5 + 0.001
+	return false
+
+# The tokens an area covers (any of a big token's squares counts), but not `skip` (the caster of
+# a cone, line or cube from themselves): their indexes in `toks`.
+static func in_area(toks: Array, a: Dictionary, sq_feet: int, span: Callable, skip := -1) -> Array:
+	var out := []
+	for i in toks.size():
+		var tk = toks[i]
+		if i == skip or not (tk is Dictionary) or not tk.has("c"):
+			continue
+		var n: int = span.call(tk)
+		var hit := false
+		for dx in n:
+			for dy in n:
+				if covers(a, int(tk.c) + dx, int(tk.r) + dy, sq_feet):
+					hit = true
+		if hit:
+			out.append(i)
+	return out
+
+# A cube that starts from the caster (Thunderwave): n × n squares touching the caster's token
+# (s × s from c0), on the side nearest `want` (its wished top-left corner), never over it.
+static func cube_beside(c0: Vector2i, s: int, n: int, want: Vector2) -> Rect2:
+	var best := Rect2(Vector2(c0.x + s, c0.y), Vector2(n, n))
+	var best_d := INF
+	for x in range(c0.x - n, c0.x + s + 1):
+		for y in range(c0.y - n, c0.y + s + 1):
+			# A side against the caster (the caster is on one of its faces), not just a corner.
+			var side_x := (x == c0.x - n or x == c0.x + s) and y > c0.y - n and y < c0.y + s
+			var side_y := (y == c0.y - n or y == c0.y + s) and x > c0.x - n and x < c0.x + s
+			if not (side_x or side_y):
+				continue
+			var d := Vector2(x, y).distance_to(want)
+			if d < best_d:
+				best_d = d
+				best = Rect2(Vector2(x, y), Vector2(n, n))
+	return best
+
+# The outline to draw, in squares: a polygon (sphere: none, it's a circle).
+static func outline(a: Dictionary, sq_feet: int) -> PackedVector2Array:
+	var reach := float(a.get("size", 0)) / sq_feet
+	match str(a.get("shape", "")):
+		"cube":
+			var b: Rect2 = a.box
+			return PackedVector2Array([b.position, Vector2(b.end.x, b.position.y), b.end, Vector2(b.position.x, b.end.y)])
+		"cone":
+			var side: Vector2 = Vector2(-a.dir.y, a.dir.x) * reach * 0.5
+			var far: Vector2 = a.at + a.dir * reach
+			return PackedVector2Array([a.at, far + side, far - side])
+		"line":
+			var half: Vector2 = Vector2(-a.dir.y, a.dir.x) * float(a.get("width", 5)) / sq_feet * 0.5
+			var end: Vector2 = a.at + a.dir * reach
+			return PackedVector2Array([a.at + half, end + half, end - half, a.at - half])
+	return PackedVector2Array()
+
+# The area's middle, in squares: where a spell from afar lands (the bead flies there; its range).
+static func middle(a: Dictionary, sq_feet: int) -> Vector2:
+	match str(a.get("shape", "")):
+		"cube":
+			return (a.box as Rect2).get_center()
+		"cone", "line":
+			return a.at + a.dir * float(a.size) / sq_feet * 0.5
+	return a.at
+
+# An area as plain numbers, for the table's history (it travels as JSON), and back.
+static func to_entry(a: Dictionary) -> Dictionary:
+	var e := {"shape": str(a.shape), "feet": int(a.size)}
+	match str(a.shape):
+		"cone", "line":
+			e.merge({"ax": a.at.x, "ay": a.at.y, "dx": a.dir.x, "dy": a.dir.y, "w": int(a.get("width", 5))})
+		"cube":
+			e.merge({"bx": a.box.position.x, "by": a.box.position.y, "bn": a.box.size.x})
+		_:
+			e.merge({"c": a.at.x, "r": a.at.y})
+	return e
+
+static func from_entry(e: Dictionary) -> Dictionary:
+	var a := {"shape": str(e.get("shape", "sphere")), "size": int(e.get("feet", 20))}
+	match a.shape:
+		"cone", "line":
+			a.merge({"at": Vector2(float(e.ax), float(e.ay)), "dir": Vector2(float(e.dx), float(e.dy)), "width": int(e.get("w", 5))})
+		"cube":
+			a["box"] = Rect2(Vector2(float(e.bx), float(e.by)), Vector2(float(e.bn), float(e.bn)))
+		_:
+			a["shape"] = "sphere"
+			a["at"] = Vector2(float(e.get("c", 0)), float(e.get("r", 0)))
+	return a
+
+# How far the area's middle is from the caster's token (its square's middle), in feet.
+static func feet_from(tk: Dictionary, origin: Vector2, sq_feet: int) -> int:
+	return int(round(Vector2(float(tk.c) + 0.5, float(tk.r) + 0.5).distance_to(origin) * sq_feet))
+
+# Evocation wizards (Sculpt Spells, 2nd level): when casting an evocation spell, up to 1 + its
+# level creatures are kept safe (no damage; the SRD's School of Evocation). 0: none.
+static func sculpt_max(ch: Dictionary, sp: Dictionary, level: int) -> int:
+	if str(U.orv(sp.get("school"), "")).to_lower() != "evocation":
+		return 0
+	for f in ch.get("features", []):
+		if f is Dictionary and str(f.get("name", "")).to_lower() == "sculpt spells":
+			return 1 + maxi(level, int(U.num(sp.get("level"))))
+	return 0

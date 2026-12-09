@@ -1,0 +1,305 @@
+# A fight's turn order (the user's picks, 2026-12-07: mockups/shots/app/turn-order-options.png,
+# the turn bar A or the list B, each person's choice): who's in it, their initiative, whose turn,
+# the round, and conditions with rounds left. Plain data, the same on every device: the host keeps
+# it (core/table_net.gd) and sends it whole after every change. No drawing here.
+#
+# f: {on, id, round (0 = rolling initiative, not started), cur (an entry's id, "" before the
+#     start), list: [entry...] in turn order}
+# entry: {id (the token's), name, dev (the player's device, "" for a monster), art, color,
+#         init (int, or null while waiting for the player's roll), d (the d20), tie (Dex score),
+#         conds: [{n, left (rounds; -1 = until removed)}]}
+extends RefCounted
+
+const Monsters := preload("res://core/monsters.gd")
+
+static func new_fight() -> Dictionary:
+	return {"on": true, "id": Crypto.new().generate_random_bytes(4).hex_encode(), "round": 0, "cur": "", "list": []}
+
+static func entry(f: Dictionary, id: String) -> Dictionary:
+	for e in f.get("list", []):
+		if str(e.get("id", "")) == id:
+			return e
+	return {}
+
+static func index_of(f: Dictionary, id: String) -> int:
+	var l: Array = f.get("list", [])
+	for i in l.size():
+		if str(l[i].get("id", "")) == id:
+			return i
+	return -1
+
+# A monster's initiative bonus and Dex score, from its stat block (Dex modifier).
+static func monster_dex(art: String) -> int:
+	var ab = Monsters.stats(art).get("abilities", [])
+	return int(ab[1]) if ab is Array and ab.size() > 1 else 10
+
+static func mod(score: int) -> int:
+	return floori((score - 10) / 2.0)
+
+# An entry for a token: a player's waits for their roll; a monster rolls at once (d20 + Dex).
+static func entry_for(tk: Dictionary, host_dev: String) -> Dictionary:
+	var dev := str(tk.get("owner", ""))
+	if tk.get("me", false):
+		dev = host_dev
+	var e := {"id": str(tk.get("id", "")), "name": str(tk.get("name", "")), "dev": dev, "art": str(tk.get("art", "")),
+		"color": str(tk.get("color", "")), "init": null, "d": 0, "tie": 10, "conds": []}
+	if dev == "":
+		var dex := monster_dex(str(e.art))
+		var d := randi_range(1, 20)
+		e.d = d
+		e.init = d + mod(dex)
+		e.tie = dex
+	return e
+
+# The DM starts a fight with the tokens on the map.
+static func start(tokens: Array, host_dev: String) -> Dictionary:
+	var f := new_fight()
+	for tk in tokens:
+		if tk is Dictionary and str(tk.get("id", "")) != "":
+			_insert(f, entry_for(tk, host_dev))
+	return f
+
+# Tokens added or removed on the map during the fight: new ones join (a monster rolls at once),
+# gone ones leave. True when something changed.
+static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String) -> bool:
+	if not f.get("on", false):
+		return false
+	var ids := {}
+	var changed := false
+	for tk in tokens:
+		if tk is Dictionary and str(tk.get("id", "")) != "":
+			ids[str(tk.id)] = tk
+			var e := entry(f, str(tk.id))
+			if e.is_empty():
+				_insert(f, entry_for(tk, host_dev))
+				changed = true
+			elif str(e.name) != str(tk.get("name", e.name)):
+				e.name = str(tk.get("name", e.name))
+				changed = true
+	for e in f.list.duplicate():
+		if not ids.has(str(e.id)):
+			remove(f, str(e.id))
+			changed = true
+	return changed
+
+# Put an entry in its place: after everyone with a higher initiative (ties: the higher Dex);
+# waiting ones (no roll yet) go last.
+static func _insert(f: Dictionary, e: Dictionary) -> void:
+	var l: Array = f.list
+	var at := l.size()
+	if e.init != null:
+		for i in l.size():
+			var o: Dictionary = l[i]
+			if o.init == null or int(o.init) < int(e.init) or (int(o.init) == int(e.init) and int(o.tie) < int(e.tie)):
+				at = i
+				break
+	l.insert(at, e)
+
+# A roll came in (a player's, or the DM typing one): the entry moves to its place.
+static func set_init(f: Dictionary, id: String, total: int, d := 0) -> bool:
+	var i := index_of(f, id)
+	if i < 0:
+		return false
+	var e: Dictionary = f.list[i]
+	f.list.remove_at(i)
+	e.init = total
+	e.d = d
+	_insert(f, e)
+	return true
+
+static func waiting(f: Dictionary) -> Array:
+	return f.get("list", []).filter(func(e): return e.init == null)
+
+# The DM drags an entry to another place (index).
+static func move_to(f: Dictionary, id: String, to: int) -> void:
+	var i := index_of(f, id)
+	if i < 0:
+		return
+	var e: Dictionary = f.list[i]
+	f.list.remove_at(i)
+	f.list.insert(clampi(to, 0, f.list.size()), e)
+
+static func remove(f: Dictionary, id: String) -> void:
+	var i := index_of(f, id)
+	if i < 0:
+		return
+	if str(f.cur) == id:
+		var l: Array = f.list
+		f.cur = str(l[(i + 1) % l.size()].id) if l.size() > 1 else ""
+	f.list.remove_at(i)
+
+# Who takes turns: rolled, and not a monster that's down (skip: ids of tokens at 0 HP).
+static func _turn_takers(f: Dictionary, skip: Array) -> Array:
+	return f.list.filter(func(e): return e.init != null and not (str(e.dev) == "" and str(e.id) in skip))
+
+# Next turn. The one whose turn ends counts its conditions down (those at 0 drop off). The first
+# Next starts round 1. Returns {expired: [{id, n}], new_round: bool}.
+static func next(f: Dictionary, skip: Array = []) -> Dictionary:
+	var out := {"expired": [], "new_round": false}
+	var takers := _turn_takers(f, skip)
+	if takers.is_empty():
+		return out
+	if int(f.round) == 0 or str(f.cur) == "":
+		f.round = maxi(1, int(f.round))
+		f.cur = str(takers[0].id)
+		out.new_round = true
+		return out
+	var e := entry(f, str(f.cur))
+	if not e.is_empty():
+		for c in e.conds.duplicate():
+			if int(c.left) > 0:
+				c.left = int(c.left) - 1
+				if int(c.left) == 0:
+					e.conds.erase(c)
+					out.expired.append({"id": str(e.id), "n": str(c.n), "dev": str(e.dev)})
+	# The next taker after the current one, in list order (the current may have left the list).
+	var i := index_of(f, str(f.cur))
+	var nxt := ""
+	if i >= 0:
+		for k in range(i + 1, f.list.size()):
+			if f.list[k] in takers:
+				nxt = str(f.list[k].id)
+				break
+	if nxt == "":
+		nxt = str(takers[0].id)
+		f.round = int(f.round) + 1
+		out.new_round = true
+	f.cur = nxt
+	return out
+
+# A condition on, with rounds left (-1: until removed), or off.
+static func set_cond(f: Dictionary, id: String, n: String, on: bool, left := -1) -> bool:
+	var e := entry(f, id)
+	if e.is_empty():
+		return false
+	var had := false
+	for c in e.conds.duplicate():
+		if str(c.n) == n:
+			had = true
+			if on:
+				c.left = left
+			else:
+				e.conds.erase(c)
+	if on and not had:
+		e.conds.append({"n": n, "left": left})
+	return true
+
+# A player's sheet says which conditions they have: rounds kept for those already there.
+static func sheet_conds(f: Dictionary, id: String, names: Array) -> bool:
+	var e := entry(f, id)
+	if e.is_empty():
+		return false
+	var before := JSON.stringify(e.conds)
+	var keep: Array = e.conds.filter(func(c): return str(c.n) in names)
+	for n in names:
+		if not keep.any(func(c): return str(c.n) == str(n)):
+			keep.append({"n": str(n), "left": -1})
+	e.conds = keep
+	return JSON.stringify(keep) != before
+
+# Where this entry is in the turn order, 1-based, among those who have rolled.
+static func place(f: Dictionary, id: String) -> int:
+	var n := 0
+	for e in f.get("list", []):
+		if e.init != null:
+			n += 1
+		if str(e.id) == id:
+			return n if e.init != null else 0
+	return 0
+
+# What a character may do on a turn, from the sheet: attacks per Attack action (Extra Attack),
+# speeds. {attacks, walk, fly, swim, climb, surge: Action Surge, cunning: Cunning Action}. The
+# bonus actions are core/bonus.gd's.
+static func turn_kit(ch: Dictionary, computed: Dictionary) -> Dictionary:
+	var attacks := 1
+	var surge := false
+	var cunning := false
+	for f in ch.get("features", []):
+		if not (f is Dictionary):
+			continue
+		var n := str(f.get("name", ""))
+		if n.begins_with("Extra Attack"):
+			var m := RegEx.create_from_string("\\((\\d)\\)").search(n)
+			attacks = maxi(attacks, (int(m.get_string(1)) + 1) if m != null else 2)
+		elif n == "Action Surge":
+			surge = true
+		elif n == "Cunning Action":
+			cunning = true
+	var sp := {"walk": 30, "fly": 0, "swim": 0, "climb": 0}
+	var walk_set := false
+	for s in computed.get("speeds", []):
+		if s is Dictionary and sp.has(str(s.get("type", ""))):
+			sp[str(s.type)] = int(s.get("value", 0))
+			if str(s.type) == "walk":
+				walk_set = true
+	if not walk_set:
+		sp.walk = 30
+	return {"attacks": attacks, "walk": sp.walk, "fly": sp.fly, "swim": sp.swim, "climb": sp.climb, "surge": surge, "cunning": cunning}
+
+# Squares between two squares, as the user's table counts them: a diagonal step is one square.
+static func squares_between(a: Vector2i, b: Vector2i) -> int:
+	return maxi(absi(a.x - b.x), absi(a.y - b.y))
+
+# A monster walking into reach (the user, 2026-12-07: a melee attack moves it into place first,
+# by 5e's rules: it may pass through a friend's square, not a foe's, and never stops on anyone).
+# from: its square (top-left), n: its size in squares, goal: the target's rect, reach: squares
+# (1 = side by side), foes / others: rects it may not cross / may not stop on (others = everyone
+# but itself), cols / rows: the map's squares (0: no edge), steps: how far it may go.
+# Returns {path: [Vector2i...] (each square stepped onto, not the start), reached: bool}. Out of
+# reach this turn: the path toward the target as far as it may go and still stop.
+static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Array, others: Array, cols: int, rows: int, steps: int) -> Dictionary:
+	var me := func(at: Vector2i) -> Rect2i: return Rect2i(at, Vector2i(n, n))
+	var dist := func(at: Vector2i) -> int:
+		var dx := maxi(0, maxi(goal.position.x - (at.x + n - 1), at.x - (goal.end.x - 1)))
+		var dy := maxi(0, maxi(goal.position.y - (at.y + n - 1), at.y - (goal.end.y - 1)))
+		return maxi(dx, dy)
+	var hits := func(r: Rect2i, list: Array) -> bool:
+		for o in list:
+			if r.intersects(o):
+				return true
+		return false
+	if dist.call(from) <= reach:
+		return {"path": [], "reached": true}
+	var prev := {from: from}
+	var depth := {from: 0}
+	var q := [from]
+	var best := from
+	var best_d: int = dist.call(from)
+	var found := false
+	var head := 0
+	while head < q.size():
+		var at: Vector2i = q[head]
+		head += 1
+		var stop_ok: bool = at == from or not hits.call(me.call(at), others)
+		var d: int = dist.call(at)
+		if stop_ok and d <= reach and at != from:
+			best = at
+			found = true
+			break
+		if stop_ok and (d < best_d or (d == best_d and int(depth[at]) < int(depth[best]))):
+			best = at
+			best_d = d
+		for dy in [-1, 0, 1]:
+			for dx in [-1, 0, 1]:
+				var nx := at + Vector2i(dx, dy)
+				if (dx == 0 and dy == 0) or prev.has(nx):
+					continue
+				if nx.x < 0 or nx.y < 0 or (cols > 0 and nx.x + n > cols) or (rows > 0 and nx.y + n > rows):
+					continue
+				if hits.call(me.call(nx), foes) or goal.intersects(me.call(nx)):
+					continue
+				prev[nx] = at
+				depth[nx] = int(depth[at]) + 1
+				q.append(nx)
+	var path := []
+	var cur := best
+	while cur != from:
+		path.push_front(cur)
+		cur = prev[cur]
+	if path.size() <= steps:
+		return {"path": path, "reached": found}
+	# Too far this turn: as far along as it may go, back to a square it may stop on.
+	var cut := path.slice(0, steps)
+	while cut.size() and hits.call(me.call(cut[cut.size() - 1]), others):
+		cut.pop_back()
+	return {"path": cut, "reached": false}

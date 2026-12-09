@@ -1,0 +1,213 @@
+# The app's root: opens the last character's sheet, or the character list when there is none.
+# The sheet's portrait goes back to the list.
+extends Control
+
+const Sheet := preload("res://ui/sheet.gd")
+const Roster := preload("res://ui/roster.gd")
+const Storage := preload("res://core/storage.gd")
+const Splash := preload("res://ui/splash.gd")
+const Table := preload("res://ui/table.gd")
+const TableBanner := preload("res://ui/table_banner.gd")
+const DmHome := preload("res://ui/dm_home.gd")
+const ReportSheet := preload("res://ui/report_sheet.gd")
+const Report := preload("res://core/report.gd")
+const TurnUI := preload("res://ui/turn_ui.gd")
+
+# Wider than this (in the app's units, 412 wide on a phone): the table view, with the sheet
+# in a panel beside a big area (tablets in landscape, laptop and Chromebook windows).
+const TABLE_MIN_W := 820.0
+const U := preload("res://core/util.gd")
+
+const PREFS := "user://app.cfg"
+
+var storage
+var screen: Control
+
+var current_ch = null  # the open character (null on the list)
+var _wide := false
+var banner: Control  # Play together's messages, over every screen
+var turn_ui: Control  # the fight: turn tracker, initiative, your turn (ui/turn_ui.gd), over every screen
+
+func _ready() -> void:
+	# Tablets and phones may turn to landscape: the table view (on a phone, the map with a rail
+	# that tucks into a corner: the user's pick D, 2026-12-06).
+	if OS.has_feature("mobile"):
+		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR)
+	_fit_phone()
+	_fit_desktop()
+	get_viewport().size_changed.connect(_on_resize)
+	_wide = _is_wide()
+	turn_ui = TurnUI.new()
+	add_child(turn_ui)
+	banner = TableBanner.new()
+	add_child(banner)
+	storage = Storage.new()
+	var last := _pref("last")
+	var ch = storage.get_character(last) if last != "" and last != "dm" else null
+	if last == "dm":
+		show_dm()
+	elif ch != null:
+		open_sheet(ch)
+	else:
+		show_list()
+		add_child(Splash.new().setup(""))  # a random theme over the list
+	# D's question (the user's pick, 2026-12-07): the last run logged an error or a crash.
+	var trouble := Report.last_run_trouble()
+	if trouble != "":
+		Report.mark_asked(trouble)
+		show_report("Something went wrong the last time the app ran. A report helps fix it: say what you were doing if you remember. Tap outside to skip.")
+
+func _pref(key: String) -> String:
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	return str(cf.get_value("app", key, ""))
+
+func _set_pref(key: String, val: String) -> void:
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	cf.set_value("app", key, val)
+	cf.save(PREFS)
+
+func _swap(c: Control) -> void:
+	if screen:
+		screen.queue_free()
+	screen = c
+	add_child(c)
+	if is_instance_valid(turn_ui):
+		move_child(turn_ui, -1)
+	if is_instance_valid(banner):
+		move_child(banner, -1)
+
+# A tablet: the screen's short side is at least 3.4 inches (phones are about 2.6 to 3.1).
+func _is_tablet() -> bool:
+	var px := DisplayServer.screen_get_size()
+	var dpi := maxf(1.0, DisplayServer.screen_get_dpi())
+	return minf(px.x, px.y) / dpi >= 3.4
+
+func _is_phone() -> bool:
+	return OS.has_feature("mobile") and not _is_tablet()
+
+# A phone on its side is 915 × 412 units (the same phone, turned), not 915 tall (tiny).
+func _fit_phone() -> void:
+	if not _is_phone():
+		return
+	var px := DisplayServer.window_get_size()
+	get_window().content_scale_size = Vector2i(915, 412) if px.x > px.y else Vector2i(412, 915)
+
+# Linux and Windows open in the tablet's wide layout (the user, 2026-12-07: "start off with the
+# tablet mode wide display. does not need to be full screen"): a 16:10 window, like the tablet on
+# its side, as big as fits in 85% of the screen, centred. The player can still resize it.
+func _fit_desktop() -> void:
+	if not OS.has_feature("pc") or DisplayServer.get_name() == "headless":
+		return
+	await get_tree().process_frame  # after the window first shows, or it opens at the project's size
+	var win := get_window()
+	if win.mode != Window.MODE_WINDOWED:
+		return
+	var s := DisplayServer.window_get_current_screen()
+	var area := DisplayServer.screen_get_usable_rect(s)
+	if area.size.x <= 0 or area.size.y <= 0:
+		return
+	var w := minf(area.size.x * 0.85, area.size.y * 0.85 * 1.6)
+	var size := Vector2i(int(w), int(w / 1.6))
+	win.size = size
+	win.position = area.position + (area.size - size) / 2
+
+func _is_wide() -> bool:
+	return get_viewport().get_visible_rect().size.x >= TABLE_MIN_W
+
+# Turning the tablet (or resizing the window) past the line swaps the sheet and the table view.
+func _on_resize() -> void:
+	_fit_phone()
+	var w := _is_wide()
+	if w != _wide:
+		_wide = w
+		if current_ch != null:
+			_show_character(current_ch)
+
+func open_sheet(ch: Dictionary) -> void:
+	# At a table with this character already: the table's copy, which its hits and moves go into
+	# (a second copy from the disk would miss them, and the two would overwrite each other).
+	var net = get_tree().root.get_node_or_null("TableNet")
+	if net != null and net.role != "" and net.ch is Dictionary and str(net.ch.get("id", "")) == str(ch.get("id", "")):
+		ch = net.ch
+	_set_pref("last", str(ch.id))
+	_show_character(ch)
+	# The opening screen in this character's theme, fading into the sheet: on launch and
+	# whenever a character is opened from the list (the user's wish).
+	add_child(Splash.new().setup(str(U.dg(ch, "display").get("theme", ""))))
+
+# A phone turns sideways only with a character open (the map); the list stays upright.
+# Tablets turn anywhere.
+func _turning(yes: bool) -> void:
+	if OS.has_feature("mobile"):
+		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR if yes or not _is_phone() else DisplayServer.SCREEN_PORTRAIT)
+
+func _show_character(ch: Dictionary) -> void:
+	_turning(true)
+	current_ch = ch
+	if is_instance_valid(banner):
+		banner.apply_theme(str(U.dg(ch, "display").get("theme", "obsidian")))
+	if is_instance_valid(turn_ui):
+		turn_ui.set_character(ch, str(U.dg(ch, "display").get("theme", "obsidian")))
+		turn_ui.active = true
+	var sh: Control = (Table.new() if _wide else Sheet.new()).setup(ch, storage)
+	if _wide:
+		sh.phone = _is_phone()
+	sh.back_requested.connect(show_list)
+	sh.refresh_requested.connect(func(c): show_list().refresh_later(c))
+	_swap(sh)
+
+func show_list() -> Control:
+	_turning(false)
+	current_ch = null
+	if is_instance_valid(banner):
+		banner.apply_theme("obsidian")  # the list's theme, not the last character's
+	_set_pref("last", "")
+	if is_instance_valid(turn_ui):
+		turn_ui.active = false
+	var r: Control = Roster.new().setup(storage)
+	r.open_character.connect(open_sheet)
+	r.open_dm.connect(show_dm)
+	r.report_requested.connect(show_report)
+	_swap(r)
+	return r
+
+# Report a problem (ui/report_sheet.gd), over whatever is on screen: the open character's sheet,
+# or every character on this device from the list.
+func show_report(intro := "") -> void:
+	var chars: Array = [current_ch] if current_ch != null else storage.list().map(func(r): return storage.get_character(str(r.id)))
+	var th: Dictionary = {}
+	if current_ch != null:
+		th = preload("res://ui/themes.gd").get_theme(str(U.dg(current_ch, "display").get("theme", "obsidian")))
+	add_child(ReportSheet.new().setup(th, chars, intro))
+	if is_instance_valid(banner):
+		move_child(banner, -1)
+
+# The DM's screen (ui/dm_home.gd): a name and maps, no sheet. Opens again on launch, like a character.
+func show_dm() -> void:
+	_turning(true)
+	current_ch = null
+	if is_instance_valid(banner):
+		banner.apply_theme("obsidian")
+	_set_pref("last", "dm")
+	if is_instance_valid(turn_ui):
+		turn_ui.set_character({}, "obsidian")
+		turn_ui.active = true
+	var d: Control = DmHome.new().setup(storage)
+	d.phone = _is_phone()
+	d.back_requested.connect(show_list)
+	_swap(d)
+
+# Debug builds on a phone or tablet: the frame rate in the device log every 2 s while something
+# moves ("CCFPS 58"), to measure a slow device (adb logcat -s godot).
+var _fps_at := 0
+func _process(_d: float) -> void:
+	if not OS.is_debug_build() or not OS.has_feature("mobile"):
+		set_process(false)
+		return
+	if Time.get_ticks_msec() - _fps_at > 2000:
+		_fps_at = Time.get_ticks_msec()
+		var pf: Array = preload("res://ui/map_view.gd").PERF
+		print("CCFPS %d mem %d MB proc %.1f ms draws %d calls/frame | map draw %d×%d µs, input %d×%d µs" % [Engine.get_frames_per_second(), int(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576), Performance.get_monitor(Performance.TIME_PROCESS) * 1000, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), pf[1], pf[0] / maxi(1, pf[1]), pf[3], pf[2] / maxi(1, pf[3])])
+		pf.fill(0)

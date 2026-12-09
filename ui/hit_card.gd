@@ -1,0 +1,613 @@
+# The cards a fight brings up, over whatever screen is open (the sheet, the map, the table view):
+# - a player hit by the DM: the red card for 4 seconds (the damage is already taken), with a gold
+#   "You could react" card under it and 8 seconds when the sheet has a reaction that fits (the
+#   user's pick, 2026-12-07: mockups/shots/app/reaction-card-options.png, C);
+# - the DM: a player's reaction to resolve (Failed / Saved, Undo the damage, Give back half);
+# - a short note ("The DM gave back 5 HP").
+# Hits close together join one card. Tap the red card to close it.
+extends RefCounted
+
+const K := preload("res://ui/kit.gd")
+const U := preload("res://core/util.gd")
+const Themes := preload("res://ui/themes.gd")
+const Reactions := preload("res://core/reactions.gd")
+const TableNet := preload("res://core/table_net.gd")
+const Play := preload("res://core/play.gd")
+const DeathSaves := preload("res://ui/death_saves.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
+
+const SHOW_S := 4.0
+const REACT_S := 8.0
+
+static func _layer(tree: SceneTree) -> Control:
+	var cl: CanvasLayer = tree.root.get_node_or_null("HitCards")
+	if cl == null:
+		cl = CanvasLayer.new()
+		cl.name = "HitCards"
+		cl.layer = 60
+		tree.root.add_child(cl)
+		var box := VBoxContainer.new()
+		box.name = "Box"
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_theme_constant_override("separation", int(10 * K.S))
+		cl.add_child(box)
+	var b: VBoxContainer = cl.get_node("Box")
+	# Upright (a phone's sheet): under the Hit Points box (it lands below its last line); on its side or wide: near the top, centred.
+	var vs := tree.root.get_visible_rect().size
+	var w := minf(vs.x - 24 * K.S, 520 * K.S)
+	b.position = Vector2((vs.x - w) / 2, vs.y * (0.29 if vs.y > vs.x else 0.08))
+	# Below the turn bar when it's across the top (it holds Next: the DM needs it while a card is up).
+	var below: float = load("res://ui/turn_ui.gd").top_clear(tree, Rect2(b.position, Vector2(w, 400 * K.S)))
+	if below > -INF:
+		b.position.y = maxf(b.position.y, below + 10 * K.S)
+	b.size = Vector2(w, 0)
+	b.custom_minimum_size = Vector2(w, 0)
+	return b
+
+static func _theme(ch: Dictionary) -> Dictionary:
+	return Themes.get_theme(str(U.dg(ch, "display").get("theme", "obsidian")))
+
+static func _face(h: Dictionary, t: Dictionary, size: float) -> Control:
+	var tex: Texture2D = load("res://ui/map_view.gd").monster_pic(str(h.get("art", "")))
+	return K.portrait(str(h.get("from", "?")), size, t, tex)
+
+# A thin bar that empties over `secs`, then the holder goes.
+static func _timer(holder: Control, t: Dictionary, col: Color, secs: float) -> Control:
+	var bar := K.drawn(Vector2(0, 5), func(c: Control):
+		var f: float = c.get_meta("frac", 1.0)
+		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(t.text2, 0.22))
+		c.draw_rect(Rect2(Vector2.ZERO, Vector2(c.size.x * f, c.size.y)), col))
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tw := holder.create_tween()
+	tw.tween_method(func(f: float):
+		if is_instance_valid(bar):
+			bar.set_meta("frac", f)
+			bar.queue_redraw(), 1.0, 0.0, secs)
+	tw.tween_property(holder, "modulate:a", 0.0, 0.35)
+	tw.tween_callback(holder.queue_free)
+	holder.set_meta("tween", tw)
+	return bar
+
+static func _button(t: Dictionary, title: String, sub: String, col: Color, fn: Callable) -> Control:
+	var v := K.VB(0, [K.L(title, t.fb, 15, col)])
+	if sub != "":
+		v.add_child(K.L(sub, t.fb, 11, t.text2))
+	var b := K.P({"fill": Color(col, 0.16), "radius": 12, "border": col, "bw": 1.5}, v, [12, 6, 12, 6])
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	K.on_tap(b, fn)
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	return b
+
+# ---------- the player: a hit ----------
+
+static var _open: Control  # the red card up now (hits close together join it)
+static var _open_hits: Array = []
+
+static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
+	var t := _theme(ch)
+	var box := _layer(tree)
+	var reacts := Reactions.for_hit(ch, str(h.get("type", "")))
+	if is_instance_valid(_open) and _open.get_parent() == box:
+		_open_hits.append(h)
+		_open.queue_free()
+	else:
+		_open_hits = [h]
+	var holder := K.VB(8)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.set_meta("kind", "hit")
+	box.add_child(holder)
+	_open = holder
+	var red := K.VB(6)
+	var head := K.VB(0, [K.L("%s hits you" % str(h.get("from", "Something")), t.fh, 20, t.text)])
+	var sub := []
+	if str(h.get("attack", "")) != "":
+		sub.append(str(h.attack))
+	if int(h.get("roll", 0)) > 0:
+		sub.append(("%d vs your AC %d" % [int(h.roll), int(h.ac)]) if int(h.get("ac", 0)) > 0 else "rolled %d" % int(h.roll))
+	if h.get("crit", false):
+		sub.append("critical!")
+	if sub.size():
+		head.add_child(K.L(" · ".join(sub), t.fb, 13, t.text2))
+	red.add_child(K.HB(12, [_face(h, t, 46), K.expand(K.center_v(head))]))
+	var dmg_txt := "%d %s" % [int(h.get("taken", 0)), str(h.get("type", ""))]
+	red.add_child(K.HB(14, [K.L(dmg_txt.strip_edges(), t.fh, 28, t.danger), K.center_v(K.L("HP %d → %d" % [int(h.get("hp_was", 0)), int(h.get("hp", 0))], t.fb, 15, t.text))]))
+	if str(h.get("note", "")) != "":
+		red.add_child(K.L("%d sent · %s" % [int(h.get("dmg", 0)), h.note], t.fb, 12, t.text2))
+	if _open_hits.size() > 1:
+		var all := 0
+		for x in _open_hits:
+			all += int(x.get("taken", 0))
+		for x in _open_hits.slice(0, _open_hits.size() - 1):
+			red.add_child(K.L("%s · %d %s" % [str(x.get("from", "")), int(x.get("taken", 0)), str(x.get("type", ""))], t.fb, 13, t.text2))
+		red.add_child(K.L("%d in all" % all, t.fb, 13, t.text))
+	if int(h.get("hp", 1)) <= 0:
+		var down := "You're down: death saves on your turn."
+		var sv: Dictionary = h.get("saves", {}) if h.get("saves") is Dictionary else {}
+		if str(h.get("death", "")) == "dead":
+			down = "That kills you: three failed death saves." if int(h.get("hp_was", 0)) <= 0 else "That kills you outright: the damage left over was your hit point maximum or more."
+		elif int(h.get("fails", 0)) > 0:
+			down = "Hit while down: %s. %s." % ["two failed death saves (a critical hit)" if int(h.fails) >= 2 else "a failed death save", Play.death_count(int(sv.get("success", 0)), int(sv.get("fail", 0)))]
+		red.add_child(K.L(down, t.fb, 14, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		if not sv.is_empty() and int(h.get("hp_was", 0)) <= 0:
+			red.add_child(DeathSaves.pips(t, int(sv.get("success", 0)), int(sv.get("fail", 0)), 18.0, Callable(), true))
+	var secs := REACT_S if reacts.size() else SHOW_S
+	red.add_child(_timer(holder, t, t.danger, secs))
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": t.danger, "bw": 2.0, "shadow": true}, red, [14, 12, 14, 12])
+	K.on_tap(card, holder.queue_free)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.add_child(card)
+	if reacts.size():
+		holder.add_child(_react_card(tree, ch, h, reacts, t, holder))
+
+static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: Array, t: Dictionary, holder: Control) -> Control:
+	var v := K.VB(8, [K.L("You could react", t.fh, 18, t.accent)])
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", int(8 * K.S))
+	row.add_theme_constant_override("v_separation", int(8 * K.S))
+	v.add_child(row)
+	var gold := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": t.accent, "bw": 2.0, "shadow": true}, v, [14, 10, 14, 12])
+	for r in reacts:
+		var b := _button(t, str(r.name), str(r.cost), t.accent, func():
+			var msg := Reactions.use(ch, r, h)
+			var net = TableNet.running(tree)
+			if net != null:
+				net._saved()
+				net.send_react(msg)
+			tree.call_group("cc_sheets", "outside_hit", 0)
+			for c in v.get_children():
+				c.queue_free()
+			v.add_child(K.L("%s: sent to the DM" % str(r.name), t.fh, 17, t.accent))
+			for ln in msg.get("lines", []):
+				v.add_child(K.L(str(ln), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			# A moment to read it, then the cards go.
+			var tw = holder.get_meta("tween", null)
+			if tw is Tween and tw.is_valid():
+				tw.kill()
+			var tw2 := holder.create_tween()
+			tw2.tween_interval(3.0)
+			tw2.tween_property(holder, "modulate:a", 0.0, 0.35)
+			tw2.tween_callback(holder.queue_free))
+		b.size_flags_horizontal = Control.SIZE_FILL
+		b.custom_minimum_size.x = 150 * K.S
+		row.add_child(b)
+	gold.mouse_filter = Control.MOUSE_FILTER_STOP
+	return gold
+
+# A short note on this device ("The DM gave back 5 HP (Shield)").
+static func note(tree: SceneTree, ch: Dictionary, text: String, big := "") -> void:
+	var t := _theme(ch)
+	var holder := K.VB(0)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_layer(tree).add_child(holder)
+	var v := K.HB(12, [K.expand(K.center_v(K.L(text, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))])
+	if big != "":
+		v.add_child(K.center_v(K.L(big, t.fh, 20, t.success)))
+	var inner := K.VB(6, [v])
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": t.success, "bw": 2.0, "shadow": true}, inner, [14, 10, 14, 10])
+	inner.add_child(_timer(holder, t, t.success, SHOW_S))
+	K.on_tap(card, holder.queue_free)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.add_child(card)
+
+# ---------- the DM: a player's death save ----------
+
+const DEATH_S := 6.0
+
+# "Sela · death save 14: a success", with the circles, for 6 seconds (the user, 2026-12-07: "the dm
+# should see passes or fails also"). Tap to close. e: the history entry (core/table_net.gd death_saved).
+static func death_card(tree: SceneTree, t: Dictionary, e: Dictionary) -> void:
+	var box := _layer(tree)
+	var holder := K.VB(0)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(holder)
+	var said := str(e.get("said", ""))
+	var good := said.begins_with("a success") or said.begins_with("up")
+	var col: Color = t.success if good else t.danger
+	var v := K.VB(6, [K.L("%s · death save%s" % [str(e.get("who", "A player")), " (real dice)" if e.get("real", false) else ""], t.fh, 19, t.text)])
+	v.add_child(K.HB(14, [K.L(str(int(e.get("d", 0))), t.fh, 30, col), K.center_v(K.L(said.substr(0, 1).to_upper() + said.substr(1), t.fb, 17, col))]))
+	if str(e.get("state", "")) != "":
+		v.add_child(DeathSaves.pips(t, int(e.get("success", 0)), int(e.get("fail", 0)), 20.0, Callable(), true))
+	v.add_child(_timer(holder, t, col, DEATH_S))
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": col, "bw": 2.0, "shadow": true}, v, [14, 12, 14, 12])
+	K.on_tap(card, holder.queue_free)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.add_child(card)
+
+# ---------- the DM: a player's reaction ----------
+
+# Stays up until the DM picks; several stack. Damage goes on the monster's token through
+# core/table_net.gd hurt_token, whatever screen is open.
+static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> void:
+	var box := _layer(tree)
+	var holder := K.VB(0)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(holder)
+	var v := K.VB(6, [K.L("%s reacts: %s" % [str(r.get("who", "A player")), str(r.get("name", ""))], t.fh, 19, t.accent)])
+	for ln in r.get("lines", []):
+		v.add_child(K.L(str(ln), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var row := K.HB(8)
+	v.add_child(row)
+	var done := func(result: String):
+		if net != null:
+			net.log_put({"id": str(r.get("id", "")), "k": "react", "result": result})
+		holder.queue_free()
+	match str(r.get("effect", "")):
+		"rebuke":
+			var n := int(r.get("dmg", 0))
+			var why := "%s (%s)" % [str(r.name), str(r.get("who", ""))]
+			row.add_child(_button(t, "Failed: %d" % n, "", t.danger, func():
+				if net != null:
+					net.hurt_token(str(r.get("target_id", "")), n, why, str(r.get("type", "")))
+				done.call("%s failed the save: %d %s" % [str(r.get("target", "")), n, str(r.get("type", ""))])))
+			row.add_child(_button(t, "Saved: %d" % (n / 2), "", t.accent, func():
+				if net != null:
+					net.hurt_token(str(r.get("target_id", "")), n / 2, why, str(r.get("type", "")))
+				done.call("%s saved: %d %s" % [str(r.get("target", "")), n / 2, str(r.get("type", ""))])))
+		"shield":
+			if r.get("misses", false):
+				row.add_child(_button(t, "Undo the damage", "it misses now", t.accent, func():
+					if net != null:
+						net.fix_hit(str(r.get("hit", "")), -1, str(r.name))
+					done.call("The hit misses: damage undone")))
+			row.add_child(_button(t, "It still hits" if r.get("misses", false) else "OK", "", t.text2, func(): done.call("It still hits")))
+		"halve":
+			var back := int(r.get("back", 0))
+			row.add_child(_button(t, "Give back %d" % back, "half the damage", t.accent, func():
+				if net != null:
+					net.fix_hit(str(r.get("hit", "")), back, str(r.name))
+				done.call("Half the damage: %d back" % back)))
+			row.add_child(_button(t, "Not this time", "", t.text2, func(): done.call("Not allowed this time")))
+		_:
+			row.add_child(_button(t, "Got it", "", t.accent, func(): done.call("Seen by the DM")))
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": t.accent, "bw": 2.0, "shadow": true}, v, [14, 12, 14, 12])
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.add_child(card)
+
+# ---------- the DM: a player's attack on a monster ----------
+
+const DM_S := 8.0  # the user, 2026-12-07: "for 8 seconds always, with option to ignore"
+
+# "Sela hits Bandit": the damage goes on at once, so the monster's bar drops as a player's does
+# (the user, 2026-12-07: they watched the bandit's bar after Magic Missile, and it waited for the
+# DM's tap). The app decides as the rules do: the roll against the monster's AC; a spell with a
+# saving throw rolls the monster's save (d20 + its bonus) against the caster's DC; one with neither
+# (Magic Missile) hits; immunity, resistance and vulnerability to the damage type count. The red
+# card says so for 8 seconds, with the other outcomes as buttons (it saved after all, it missed,
+# undo). It works on any screen: the token is the table's (core/table_net.gd hurt_token).
+static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> void:
+	if net == null:
+		return
+	var M = load("res://core/monsters.gd")
+	var id := str(r.get("to_id", ""))
+	var tk: Dictionary = net.table_token(id)
+	var st: Dictionary = M.stats(str(tk.get("art", "")))
+	var ac := int(tk.get("ac", st.get("ac", 0)))
+	var n := int(r.get("dmg", 0))
+	var typ := str(r.get("type", ""))
+	var s := {"who": str(r.get("who", "A player")), "to": str(tk.get("name", r.get("to", "it"))), "art": str(tk.get("art", "")),
+		"what": str(r.get("attack", "")), "type": typ, "id": id, "why": "%s (%s)" % [str(r.get("attack", "")), str(r.get("who", ""))],
+		"missing": tk.is_empty(), "applied": 0, "kind": "plain", "how": "", "log_id": TableNet.new_id()}
+	var full: Array = M.after_defences(st, n, typ)
+	s["note"] = full[1]
+	var lands := true
+	if r.has("roll"):
+		s.kind = "roll"
+		lands = r.get("crit", false) or ac <= 0 or int(r.roll) >= ac
+		s.how = ("%d%s vs AC %d" % [int(r.roll), " (natural 20)" if r.get("crit", false) else "", ac]) if ac > 0 else "rolled %d" % int(r.roll)
+		s["short"] = ("%d%s vs AC %d" % [int(r.roll), " (20)" if r.get("crit", false) else "", ac]) if ac > 0 else "rolled %d" % int(r.roll)
+		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "It misses", "k": 0, "on": false}]
+	elif r.get("save", false):
+		s.kind = "save"
+		var ab := str(r.get("save_ab", ""))
+		var dc := int(r.get("dc", 0))
+		if ab != "" and dc > 0:
+			var d := randi_range(1, 20)
+			var b: int = M.save_bonus(st, ab)
+			lands = d + b < dc
+			s.how = "%s save: d20 (%d) %s = %d vs DC %d" % [ab.substr(0, 3).to_upper(), d, ("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, dc]
+			s["short"] = "%s save %d vs DC %d" % [ab.substr(0, 3).to_upper(), d + b, dc]
+		else:
+			s.how = "roll its save; tap if it saved"
+		var half: Array = M.after_defences(st, n / 2 if r.get("half", true) else 0, typ)
+		s["options"] = [{"t": "It fails the save", "k": full[0], "on": true}, {"t": "It saved", "k": half[0], "on": false}]
+		if half[0] > 0:
+			s.options.append({"t": "Undo", "k": 0, "on": false, "undo": true})
+	else:
+		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
+	s["pick"] = 0 if lands else 1
+	var box := _layer(tree)
+	# The same player's hits close together (Scorching Ray, Extra Attack, Magic Missile at three)
+	# join the card still up: one card, a row for each hit (the user's pick, 2026-12-07: A in
+	# mockups/shots/app/dm-join-cards-options.png).
+	var holder: Control = null
+	for c in box.get_children():
+		if str(c.get_meta("kind", "")) == "dm_hit" and str(c.get_meta("who", "")) == s.who and not c.is_queued_for_deletion():
+			holder = c
+	if holder == null:
+		holder = K.VB(0)
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.set_meta("kind", "dm_hit")
+		holder.set_meta("who", s.who)
+		holder.set_meta("hits", [])
+		box.add_child(holder)
+	holder.get_meta("hits").append(s)
+	holder.set_meta("s", s)
+	_dm_apply(tree, t, net, s, holder, 0 if lands else 1)
+
+# Puts option k on (the HP moves by the difference from what's on now), then redraws the card.
+static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control, k: int) -> void:
+	if not is_instance_valid(holder):
+		return
+	var want := int(s.options[k].k)
+	var tk: Dictionary = {} if s.missing else net.table_token(s.id)
+	if not tk.is_empty():
+		var mx := int(tk.get("hp_max", load("res://core/monsters.gd").stats(s.art).get("hp", 1)))
+		var now := int(tk.get("hp", mx))
+		if not s.has("was"):
+			s["was"] = now
+		# What it would have without this card (other hits since stay), less this call's damage:
+		# a 7 on a goblin at 3 took 3, so "It misses" gives 3 back, not 7.
+		var h0 := now + int(s.get("lost", 0))
+		var to := clampi(h0 - want, 0, mx)
+		if to != now:
+			net.hurt_token(s.id, now - to, s.why, s.type, s.log_id)
+		s["lost"] = h0 - to
+		s["hp"] = int(tk.get("hp", to))
+		s["hp_max"] = mx
+	s.applied = want
+	s.pick = k
+	_dm_log(net, s)
+	_dm_redraw(tree, t, net, s, holder)
+
+static func _dm_redraw(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
+	var tw = holder.get_meta("tween") if holder.has_meta("tween") else null
+	if tw is Tween and tw.is_valid():
+		tw.kill()
+	holder.modulate.a = 1.0
+	for c in holder.get_children():
+		c.queue_free()
+	var hits: Array = holder.get_meta("hits", [s])
+	holder.add_child(_dm_card(tree, t, net, s, holder) if hits.size() <= 1 and str(s.get("kind", "")) != "wait" else _dm_group(tree, t, net, hits, holder))
+
+# A player caught in another's area spell rolls their own save with real dice (core/table_net.gd
+# _hit_in): a row in that spell's card says it's waiting, with "Type the number" for a roll said
+# out loud (the user's pick, 2026-12-08: A in mockups/shots/app/dm-save-wait-options.png). Their
+# own number, or the DM's, fills the row in and the button goes.
+static func save_wait(tree: SceneTree, t: Dictionary, w: Dictionary, net) -> void:
+	var box := _layer(tree)
+	var who := str(w.get("who", ""))
+	var holder: Control = null
+	for c in box.get_children():
+		if str(c.get_meta("kind", "")) == "dm_hit" and str(c.get_meta("who", "")) == who and not c.is_queued_for_deletion():
+			holder = c
+	if holder == null:
+		holder = K.VB(0)
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.set_meta("kind", "dm_hit")
+		holder.set_meta("who", who)
+		holder.set_meta("hits", [])
+		box.add_child(holder)
+	var s := {"kind": "wait", "who": who, "what": str(w.get("what", "")), "to": str(w.get("to", "")), "hid": str(w.get("hid", "")),
+		"dev": str(w.get("dev", "")), "ab": str(w.get("ab", "")), "dc": int(w.get("dc", 0)), "bonus": int(w.get("bonus", 0)),
+		"half": w.get("half", true), "applied": 0, "type": "", "done": false}
+	holder.get_meta("hits").append(s)
+	if not holder.has_meta("wait_cb"):
+		var cb := func(): _wait_check(tree, t, net, holder)
+		holder.set_meta("wait_cb", true)
+		net.combat_changed.connect(cb)
+		holder.tree_exiting.connect(func():
+			if net.combat_changed.is_connected(cb):
+				net.combat_changed.disconnect(cb))
+	_wait_check(tree, t, net, holder)
+	_dm_redraw(tree, t, net, holder.get_meta("s", s), holder)
+
+# A waiting save came in (its line in the history now has what they took): the row says so.
+static func _wait_check(tree: SceneTree, t: Dictionary, net, holder: Control) -> void:
+	if not is_instance_valid(holder):
+		return
+	var changed := false
+	for x in holder.get_meta("hits", []):
+		if str(x.get("kind", "")) == "wait" and not x.done:
+			var e: Dictionary = net.log_entry(str(x.hid))
+			if e.has("taken"):
+				x.done = true
+				x.applied = int(e.taken)
+				x.type = str(e.get("type", ""))
+				x["said"] = str(e.get("note", ""))
+				changed = true
+	if changed:
+		_dm_redraw(tree, t, net, holder.get_meta("s", holder.get_meta("hits")[0]), holder)
+
+static func _wait_row(tree: SceneTree, t: Dictionary, net, s: Dictionary) -> Control:
+	var wait_col: Color = t.accent
+	var ab := str(s.ab).substr(0, 3).to_upper()
+	var line := ""
+	var big := ""
+	if s.done:
+		# "DEX save: their d20 (9) + 2 = 11 vs DC 14: failed" → shorter
+		line = str(s.get("said", "")).split(";")[0].replace(" save: their d20", " save, their d20")
+		big = ("%d %s" % [int(s.applied), str(s.type).to_lower()]).strip_edges() if int(s.applied) > 0 else "No damage"
+	elif s.has("typed"):
+		line = "%s save: %d sent to their device…" % [ab, int(s.typed)]
+	else:
+		line = "Waiting for their %s save (DC %d)…" % [ab, int(s.dc)]
+	var words := K.VB(0, [K.L(str(s.to), t.fb, 15, t.text), K.L(line, t.fb, 12, wait_col if not s.done else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := K.HB(10, [K.center_v(_player_face(net, str(s.to), t, 40)), words])
+	if s.done:
+		row.add_child(K.center_v(K.L(big, t.fh, 20, t.danger if int(s.applied) > 0 else t.text2)))
+	elif not s.has("typed"):
+		row.add_child(K.center_v(_chip(t, "Type the number", t.accent, func():
+			var r: Dictionary = await RollPad.ask(tree, t, "%s's %s save" % [str(s.to), ab], "d20", int(s.bonus),
+				"The number on their d20. DC %d: %s on a success." % [int(s.dc), "half damage" if s.half else "no damage"])
+			if r.has("n") and not s.done:
+				s["typed"] = int(r.n)
+				net.send_save_num(str(s.dev), str(s.hid), int(r.n))
+				for c in _layer(tree).get_children():
+					if c.get_meta("hits", []).has(s):
+						_dm_redraw(tree, t, net, c.get_meta("s", s), c))))
+	return row
+
+# The card's one line in the history, kept up to date as the DM changes the call (a hit, a miss,
+# it saved, undone), instead of a line for each change (downside 3, 2026-12-07 21:40).
+static func _dm_log(net, s: Dictionary) -> void:
+	var o: Dictionary = s.options[s.pick]
+	var e := {"id": s.log_id}
+	if o.get("undo", false):
+		if not s.has("logged"):
+			return
+		e["undone"] = true  # the rest stays: "undone · was 7 fire"
+	else:
+		e.merge({"k": "hit", "from": s.why, "to": s.to, "art": s.art, "type": s.type, "monster": true, "undone": false,
+			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on, "saved": s.kind == "save" and not o.on,
+			"how": s.how, "note": s.note if int(s.applied) > 0 else ""})
+		if not s.missing:
+			e.merge({"hp": int(s.hp), "hp_max": int(s.hp_max), "down": int(s.hp) <= 0})
+		if not s.has("logged"):
+			e["at"] = Time.get_unix_time_from_system()
+	s["logged"] = true
+	net.log_put(e)
+
+static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> Control:
+	var o: Dictionary = s.options[s.pick]
+	var dmg := int(s.applied)
+	var title := ""
+	match str(s.kind):
+		"save":
+			title = ("%s fails the save" if o.on else ("%s saves" if not o.get("undo", false) else "Undone: %s")) % s.to
+		_:
+			title = ("%s hits %s" % [s.who, s.to]) if o.on else ("%s misses %s" % [s.who, s.to] if not o.get("undo", false) else "Undone: %s" % s.to)
+	var col: Color = t.danger if dmg > 0 else t.text2
+	var head := K.VB(0, [K.L(title, t.fh, 20, t.text)])
+	head.add_child(K.L(" · ".join([s.what, s.how].filter(func(x): return str(x) != "")), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var v := K.VB(6)
+	v.add_child(K.HB(12, [_face({"from": s.to, "art": s.art}, t, 46), K.expand(K.center_v(head))]))
+	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 else ("Miss" if s.kind == "roll" and not o.get("undo", false) else "No damage")
+	var hp_txt := ""
+	if s.missing:
+		hp_txt = "not on the map now"
+	elif dmg > 0:
+		hp_txt = "HP %d → %d" % [int(s.was), int(s.hp)]
+	else:
+		hp_txt = "HP %d / %d" % [int(s.hp), int(s.hp_max)]
+	v.add_child(K.HB(14, [K.L(big, t.fh, 28, col), K.center_v(K.L(hp_txt, t.fb, 15, t.text))]))
+	if str(s.note) != "" and dmg > 0:
+		v.add_child(K.L("%s: %s" % [s.to, s.note], t.fb, 13, t.accent))
+	if not s.missing and dmg > 0 and int(s.hp) <= 0:
+		v.add_child(K.L("%s is down." % s.to, t.fb, 14, t.danger))
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", int(8 * K.S))
+	row.add_theme_constant_override("v_separation", int(8 * K.S))
+	for k in s.options.size():
+		if k == int(s.pick):
+			continue
+		var x: Dictionary = s.options[k]
+		var label := ("%s: %d" % [x.t, int(x.k)]) if int(x.k) > 0 else str(x.t)
+		var kk: int = k
+		var b := _button(t, label, "", t.danger if int(x.k) > 0 else t.text2, func(): _dm_apply(tree, t, net, s, holder, kk))
+		b.size_flags_horizontal = Control.SIZE_FILL
+		row.add_child(b)
+	if not s.missing:
+		v.add_child(row)
+	v.add_child(_timer(holder, t, col, DM_S))
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": col, "bw": 2.0, "shadow": true}, v, [14, 12, 14, 12])
+	K.on_tap(card, holder.queue_free)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	return card
+
+# Several hits from one player: one card, a row for each (the monster, what the roll said, the
+# damage, and its own button to change the call).
+static func _dm_group(tree: SceneTree, t: Dictionary, net, hits: Array, holder: Control) -> Control:
+	var first: Dictionary = hits[0]
+	var same := hits.all(func(x): return str(x.what) == str(first.what))
+	var types := {}
+	var all := 0
+	for x in hits:
+		all += int(x.applied)
+		if int(x.applied) > 0:
+			types[str(x.type)] = true
+	var title := ("%s · %s ×%d" % [first.who, first.what, hits.size()]) if same and str(first.what) != "" else "%s · %d attacks" % [first.who, hits.size()]
+	var total := "No damage" if all <= 0 else (("%d %s in all" % [all, types.keys()[0]]).replace("  ", " ") if types.size() == 1 else "%d damage in all" % all)
+	var head := K.VB(0, [K.L(title, t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(total, t.fb, 13, t.text2)])
+	var v := K.VB(6, [K.HB(12, [_player_face(net, str(first.who), t, 46), K.expand(K.center_v(head))])])
+	var waiting := false
+	for x in hits:
+		v.add_child(K.drawn(Vector2(0, 1), func(c: Control): c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(t.text2, 0.25))))
+		if str(x.get("kind", "")) == "wait":
+			v.add_child(_wait_row(tree, t, net, x))
+			waiting = waiting or not x.done
+		else:
+			v.add_child(_dm_row(tree, t, net, x, holder, not same))
+	var col: Color = t.danger if all > 0 else t.text2
+	if not waiting:  # stays up while a save is still to come
+		v.add_child(_timer(holder, t, col, DM_S))
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": col, "bw": 2.0, "shadow": true}, v, [14, 12, 14, 12])
+	K.on_tap(card, holder.queue_free)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	return card
+
+# One hit in the joined card: the monster, what the roll said and its HP, the damage, and the
+# other calls as small buttons ("It hits: 7", "Undo").
+static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control, say_what: bool) -> Control:
+	var o: Dictionary = s.options[s.pick]
+	var dmg := int(s.applied)
+	var undo: bool = o.get("undo", false)
+	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 else ("Undone" if undo else ("Miss" if s.kind == "roll" else ("Saved" if not o.on else "No damage")))
+	var bits := []
+	if say_what and str(s.what) != "":
+		bits.append(str(s.what))
+	if str(s.get("short", "")) != "" and not undo:
+		bits.append(str(s.short))
+	var down := false
+	if s.missing:
+		bits.append("not on the map now")
+	elif dmg > 0:
+		bits.append("HP %d → %d" % [int(s.was), int(s.hp)])
+		down = int(s.hp) <= 0
+		if down:
+			bits.append("down")
+	else:
+		bits.append("HP %d / %d" % [int(s.hp), int(s.hp_max)])
+	if str(s.note) != "" and dmg > 0:
+		bits.append(str(s.note))
+	var words := K.VB(0, [K.L(str(s.to), t.fb, 15, t.text), K.L(" · ".join(bits), t.fb, 12, t.danger if down else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := K.HB(10, [K.center_v(_face({"from": s.to, "art": s.art}, t, 40)), words,
+		K.center_v(K.L(big, t.fh, 20, t.danger if dmg > 0 else t.text2))])
+	if not s.missing:
+		var btns := K.VB(4)
+		for k in s.options.size():
+			if k == int(s.pick):
+				continue
+			var x: Dictionary = s.options[k]
+			var label := ("%s: %d" % [x.t, int(x.k)]) if int(x.k) > 0 else str(x.t)
+			var kk: int = k
+			btns.add_child(_chip(t, label, t.danger if int(x.k) > 0 else t.text2, func(): _dm_apply(tree, t, net, s, holder, kk)))
+		row.add_child(K.center_v(btns))
+	return row
+
+# A row's small button.
+static func _chip(t: Dictionary, text: String, col: Color, fn: Callable) -> Control:
+	var b := K.P({"fill": Color(col, 0.14), "radius": 10, "border": col, "bw": 1.5}, K.L(text, t.fb, 13, col, HORIZONTAL_ALIGNMENT_CENTER), [10, 4, 10, 4])
+	K.on_tap(b, fn)
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	return b
+
+# The player as their token looks on the map (its colour, "Er"), or their initials.
+static func _player_face(net, who: String, t: Dictionary, size: float) -> Control:
+	var col := Color()
+	var found := false
+	for tk in net.table_tokens():
+		if tk is Dictionary and str(tk.get("name", "")) == who and str(tk.get("art", "")) == "" and str(tk.get("color", "")) != "":
+			col = Color(str(tk.color))
+			found = true
+	if not found:
+		return K.portrait(who, size, t, null)
+	var c := K.drawn(Vector2(size, size), func(c: Control):
+		c.draw_circle(c.size / 2.0, c.size.x / 2.0 - 1.0, col)
+		c.draw_arc(c.size / 2.0, c.size.x / 2.0 - 1.5, 0.0, TAU, 48, t.accent, 2.5 * K.S, true))
+	var l := K.L(who.left(2), t.fb, size * 0.38, Color(0.08, 0.08, 0.1) if col.get_luminance() > 0.55 else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	K.full(l)
+	c.add_child(l)
+	return c

@@ -1,0 +1,236 @@
+# "Who are you attacking?" for a player (the user, 2026-12-07: an attack or spell on your turn
+# shows the target picker; the same quick chooser as the DM's "Who is it attacking?" in
+# ui/dm_card.gd, the monsters nearest first, those in reach or range outlined). It sets the
+# player's token's target (the dot and arrow on the map) and tells whoever asked:
+#   var r: Dictionary = await TargetPick.ask(get_tree(), t, "Longsword", 5)
+#   r = {id, name} (id "" for nobody) | {cancel: true} | {skip: true} (no table, no fight: no question)
+# Works with the map on screen or the sheet alone (the tokens then come from core/table_net.gd).
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const Monsters := preload("res://core/monsters.gd")
+const Themes := preload("res://ui/themes.gd")
+
+signal done(r: Dictionary)
+
+var t: Dictionary
+var _sent := false
+var _map = null
+var _net = null
+var _mine := -1  # my token's index in _toks
+var _toks: Array = []
+
+# Feet an attack reaches: a weapon's notes say "Range (80/320)" or "Reach"; melee is 5 ft.
+static func attack_reach(a: Dictionary) -> int:
+	var m := RegEx.create_from_string("Range \\((\\d+)").search(str(a.get("notes", "")))
+	if m != null:
+		return int(m.get_string(1))
+	m = RegEx.create_from_string("(\\d+) ft").search(str(a.get("notes", "")))
+	if m != null and str(a.get("kind", "")) == "spell":
+		return int(m.get_string(1))
+	return 10 if str(a.get("notes", "")).contains("Reach") else 5
+
+# A spell: its range in feet (Touch 5), or -1 when it needs no target picked (Self, or healing).
+static func spell_reach(sp: Dictionary) -> int:
+	var c: Dictionary = sp.get("computed", {}) if sp.get("computed") is Dictionary else {}
+	var r = c.get("range")
+	var origin := str(r.get("origin", "")) if r is Dictionary else ""
+	if origin == "Self" or sp.get("healing") != null:
+		return -1
+	if sp.get("attack") == null and c.get("damage") == null and sp.get("save") == null and not str(sp.get("description", "")).contains("saving throw"):
+		return -1  # nothing aimed at anyone (Mage Armor, Light, Detect Magic)
+	if origin == "Touch":
+		return 5
+	return int(float(r.get("feet", 0))) if r is Dictionary and r.get("feet") != null else 60
+
+# Whether to ask at all: this device's player is in a fight at a table, on their own turn.
+static func wanted(tree: SceneTree) -> bool:
+	var net = tree.root.get_node_or_null("TableNet")
+	return net != null and net.role != "" and net.is_my_turn() and not net.is_dm()
+
+static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int) -> Dictionary:
+	if not wanted(tree):
+		return {"skip": true}
+	var p = load("res://ui/target_pick.gd").new()
+	if not p.setup(tree, theme, what, reach_ft):
+		p.free()
+		return {"skip": true}
+	tree.root.add_child(p)
+	var r: Dictionary = await p.done
+	return r
+
+# The table's tokens: the map's on screen when there is one, else the net's copy.
+func _find(tree: SceneTree) -> void:
+	_net = tree.root.get_node_or_null("TableNet")
+	for m in tree.get_nodes_in_group("cc_maps"):
+		if m.is_inside_tree() and m.has_method("_table_map") and m._table_map(m.current()):
+			_map = m
+			_toks = m._tokens()
+			break
+	if _map == null and _net != null:
+		_toks = _net.table_tokens()
+	for i in _toks.size():
+		var tk: Dictionary = _toks[i]
+		if tk.get("me", false) or (str(tk.get("owner", "")) != "" and str(tk.owner) == _net.device_id()):
+			_mine = i
+
+# Not a player's: a monster or NPC the DM put down (with a picture or without).
+static func _monster(tk: Dictionary) -> bool:
+	return not tk.get("me", false) and str(tk.get("owner", "")) == ""
+
+static func _span(tk: Dictionary) -> int:
+	return Monsters.squares(Monsters.token_size(tk))
+
+# Squares between two tokens' edges, as ui/dm_card.gd's gap.
+static func gap(a: Dictionary, b: Dictionary) -> int:
+	var na := _span(a)
+	var nb := _span(b)
+	var dx := maxi(0, maxi(int(b.get("c", 0)) - (int(a.get("c", 0)) + na - 1), int(a.get("c", 0)) - (int(b.get("c", 0)) + nb - 1)))
+	var dy := maxi(0, maxi(int(b.get("r", 0)) - (int(a.get("r", 0)) + na - 1), int(a.get("r", 0)) - (int(b.get("r", 0)) + nb - 1)))
+	return maxi(dx, dy)
+
+func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int) -> bool:
+	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
+	_find(tree)
+	if _mine < 0:
+		return false
+	var me: Dictionary = _toks[_mine]
+	var now := str(me.get("target", ""))
+	var reach := maxi(1, reach_ft / 5)
+	var rows := []
+	for i in _toks.size():
+		var tk: Dictionary = _toks[i]
+		if not _monster(tk) or str(tk.get("id", "")) == "" or (tk.has("hp") and int(tk.hp) <= 0):
+			continue
+		rows.append({"tk": tk, "i": i, "far": gap(me, tk)})
+	# The one you're already attacking first, then the nearest.
+	rows.sort_custom(func(x, y):
+		var xa: bool = str(x.tk.id) == now
+		var ya: bool = str(y.tk.id) == now
+		if xa != ya:
+			return xa
+		return x.far < y.far)
+	K.full(self)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.05, 0.45)
+	K.full(dim)
+	add_child(dim)
+	K.on_tap(dim, _finish.bind({"cancel": true}))
+	var v := K.VB(6, [K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.L("Who are you attacking?", t.fh, 18, t.text)])
+	# No map on this screen (a phone held upright): a still picture of the table's map above the
+	# list, names over the tokens, to see who's where (the user's pick A, 2026-12-08).
+	if _map == null and _net != null:
+		var pic: Control = load("res://ui/map_still.gd").make(_net, _net.ch, t, {now: true} if now != "" else {})
+		if pic != null:
+			pic.custom_minimum_size = Vector2(0, clampf(tree.root.get_visible_rect().size.y * 0.3, 150 * K.S, 360 * K.S))
+			v.add_child(pic)
+	var list := K.VB(6)
+	for row in rows:
+		list.add_child(_row(row, reach, str(row.tk.id) == now))
+	if rows.is_empty():
+		list.add_child(K.L("No monsters on the map.", t.fb, 13, t.text2))
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(sc, t)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(list)
+	var vs := tree.root.get_visible_rect().size
+	v.add_child(sc)
+	var none := K.L("Nobody in particular", t.fb, 14, t.accent)
+	none.custom_minimum_size.y = 34 * K.S
+	none.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(none, _pick.bind(""))
+	v.add_child(none)
+	var card := K.P(t.sheet, v, [16, 12, 16, 10])
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	var w := minf(380 * K.S, vs.x - 24 * K.S)
+	card.custom_minimum_size.x = w
+	add_child(card)
+	# Measured once it's in the tree (before, the rows aren't their full height yet).
+	var place := func():
+		if is_instance_valid(card):
+			var s := get_viewport_rect().size
+			# Below the round counter when it's across the top (the user, 2026-12-07: they overlapped).
+			var top := maxf(12 * K.S, load("res://ui/turn_ui.gd").top_clear(get_tree(), Rect2(Vector2((s.x - w) / 2.0, 0), Vector2(w, s.y))) + 10 * K.S)
+			sc.custom_minimum_size.y = 0
+			var rest := card.get_combined_minimum_size().y
+			sc.custom_minimum_size.y = clampf(list.get_combined_minimum_size().y + 4 * K.S, 60 * K.S, maxf(60 * K.S, minf(s.y * 0.6, s.y - top - 12 * K.S - rest)))
+			card.size = Vector2(w, 0)
+			card.position = Vector2((s.x - w) / 2.0, maxf(top, (s.y - card.get_combined_minimum_size().y) / 2.0))
+	place.call_deferred()
+	tree.process_frame.connect(place, CONNECT_ONE_SHOT)
+	return true
+
+# A token's face as on the map: its picture in a circle, else its colour (ui/heal_pick.gd too).
+static func token_face(tk: Dictionary, initial := "") -> Control:
+	var tex: Texture2D = load("res://ui/map_view.gd").monster_pic(str(tk.get("art", "")))
+	return K.drawn(Vector2(40, 40), func(c: Control):
+		var at := c.size / 2.0
+		var r := c.size.x / 2.0 - 2 * K.S
+		if tex != null:
+			var pts := K.frame_points("circle", at, r)
+			var ts := Vector2(tex.get_size())
+			var side := minf(ts.x, ts.y)
+			var o := Vector2((ts.x - side) / 2.0, (ts.y - side) * 0.25)
+			var uvs := PackedVector2Array()
+			for q in pts:
+				uvs.append((o + (Vector2(0.5, 0.5) + (q - at) / (2.0 * r)) * side) / ts)
+			c.draw_colored_polygon(pts, Color.WHITE, uvs, tex)
+		else:
+			c.draw_circle(at, r, Color(str(tk.get("color", "#888888"))))
+			if initial != "":
+				var f: Font = K.font("IBMPlexSans", 600)
+				var fs := int(16 * K.S)
+				var w := f.get_string_size(initial, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				c.draw_string(f, at + Vector2(-w / 2.0, fs * 0.36), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+		c.draw_arc(at, r, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.2 * K.S, true))
+
+# One monster: its face, name, how far, "in reach" (or "in range") outlined.
+func _row(row: Dictionary, reach: int, current: bool) -> Control:
+	var tk: Dictionary = row.tk
+	var near: bool = int(row.far) <= reach
+	var face := token_face(tk)
+	var mid := K.VB(2, [K.L(str(tk.get("name", "")), t.fb, 15, t.text)])
+	if current:
+		mid.add_child(K.L("your target now", t.fb, 12, t.accent))
+	var far := int(row.far)
+	var where := ("in reach" if reach <= 2 else "in range") if near else "%d square%s" % [far, "" if far == 1 else "s"]
+	var hb := K.HB(10, [K.center_v(face), K.expand(K.center_v(mid)), K.center_v(K.L(where, t.fb, 12, t.accent if near else t.text2, HORIZONTAL_ALIGNMENT_RIGHT))])
+	var p := K.P({"fill": Color(t.accent, 0.12 if current else 0.06), "radius": 10, "border": Color(t.accent, 0.9 if near else 0.25), "bw": 2.0 if near else 1.0}, hb, [10, 6, 10, 6])
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(p, _pick.bind(str(tk.get("id", ""))))
+	return p
+
+# Aim my token (the map's own aim when it's on screen: it knows host from guest), then answer.
+# By id, found again now: tokens may have come or gone while the list was open (review, 2026-12-07).
+func _pick(id: String) -> void:
+	var nm := ""
+	if _map != null and is_instance_valid(_map) and _map.is_inside_tree():
+		var toks: Array = _map._tokens()
+		var mine: int = _map._my_token()
+		var j := -1
+		for k in toks.size():
+			if id != "" and str(toks[k].get("id", "")) == id:
+				j = k
+				nm = str(toks[k].get("name", ""))
+		if mine >= 0:
+			_map.aim(mine, j)
+	elif _net != null:
+		for tk in _net.table_tokens():
+			if id != "" and str(tk.get("id", "")) == id:
+				nm = str(tk.get("name", ""))
+		_net.aim_my_token(id)
+	_finish({"id": id if nm != "" else "", "name": nm})
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+		_finish({"cancel": true})
+		get_viewport().set_input_as_handled()
+
+func _finish(r: Dictionary) -> void:
+	if _sent:
+		return
+	_sent = true
+	queue_free()
+	done.emit(r)

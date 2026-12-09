@@ -1,0 +1,174 @@
+# "Enter a real roll" (the user's idea and pick A, 2026-12-07: mockups/shots/app/dice-entry-options.png):
+# one box for every roll a player makes with their own dice. Whatever asks gets the number back:
+#   var r: Dictionary = await RollPad.ask(get_tree(), t, "Initiative · Snag", "d20", 2)
+#   r = {n: what the dice showed, total: n + bonus} | {app: true} (roll it for me) | {cancel: true}
+# A number pad (big keys, no phone keyboard over the screen); it shows the bonus and adds it.
+# The player's choice, the app's dice or their own, is kept on the device: real_dice().
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const Themes := preload("res://ui/themes.gd")
+const PREFS := "user://app.cfg"
+
+signal done(r: Dictionary)
+
+var t: Dictionary
+var what := "d20"
+var bonus := 0
+var lo := 1
+var hi := 20
+var _typed := ""
+var _shown: Label
+var _sum: Label
+var _ok: Control
+var _lift: MarginContainer
+var _sent := false
+
+# Whether this device rolls real dice (Settings → Dice). Saved.
+static func real_dice() -> bool:
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	return str(cf.get_value("app", "dice", "app")) == "real"
+
+static func set_real_dice(on: bool) -> void:
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	cf.set_value("app", "dice", "real" if on else "app")
+	cf.save(PREFS)
+
+# The smallest and largest total of dice like "d20", "1d8", "2d6 + 1d4" (bonuses left out).
+static func dice_range(expr: String) -> Vector2i:
+	var lo := 0
+	var hi := 0
+	for m in RegEx.create_from_string("(\\d*)d(\\d+)").search_all(expr):
+		var n := int(m.get_string(1)) if m.get_string(1) != "" else 1
+		lo += n
+		hi += n * int(m.get_string(2))
+	return Vector2i(maxi(lo, 1), maxi(hi, 1))
+
+# Ask for a real roll. note: a line under the question (advantage: "Roll two d20s, keep the higher").
+static func ask(tree: SceneTree, theme: Dictionary, title: String, dice: String, add: int, note := "") -> Dictionary:
+	var p = load("res://ui/roll_pad.gd").new()
+	p.setup(theme, title, dice, add, note)
+	tree.root.add_child(p)
+	var r: Dictionary = await p.done
+	return r
+
+func setup(theme: Dictionary, title: String, dice: String, add: int, note := "") -> Control:
+	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
+	what = dice
+	bonus = add
+	var rg := dice_range(dice) if dice != "total" else Vector2i(1, 99)  # "total": a number already added up (the DM typing initiative)
+	lo = rg.x
+	hi = rg.y
+	K.full(self)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.05, 0.55)
+	K.full(dim)
+	add_child(dim)
+	K.on_tap(dim, _finish.bind({"cancel": true}))
+	var v := K.VB(10)
+	v.add_child(K.L(title, t.fb, 14, t.text2))
+	v.add_child(K.L("What's the total?" if dice == "total" else ("What did your %s show?" % dice if dice.begins_with("d") else "What did the dice show? (%s)" % dice), t.fh, 21, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if note != "":
+		v.add_child(K.L(note, t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	_shown = K.L("", t.fn, 32, t.text, HORIZONTAL_ALIGNMENT_CENTER)
+	var box := K.P({"fill": Color(t.bg.fill, 0.9), "radius": 10, "border": t.accent, "bw": 2.0}, _shown, [12, 6, 12, 6])
+	box.custom_minimum_size.x = 120 * K.S
+	_sum = K.L("", t.fn, 26, t.accent)
+	v.add_child(K.HB(14, [box, K.center_v(_sum)]))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", int(8 * K.S))
+	grid.add_theme_constant_override("v_separation", int(8 * K.S))
+	for k in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"]:
+		var key := _key(k)
+		grid.add_child(key)
+		if k == "OK":
+			_ok = key
+	v.add_child(grid)
+	var link := K.L("Roll it for me instead", t.fb, 15, t.accent, HORIZONTAL_ALIGNMENT_CENTER)
+	link.custom_minimum_size.y = 36 * K.S
+	K.on_tap(link, _finish.bind({"app": true}))
+	v.add_child(link)
+	var card := K.P(t.sheet, v, [20, 16, 20, 14])
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_lift = MarginContainer.new()
+	_lift.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_lift.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_lift.add_theme_constant_override("margin_bottom", int(8 * K.S))
+	_lift.add_child(card)
+	add_child(_lift)
+	resized.connect(func():
+		var side := maxf(K.sheet_side(size.x), (size.x - 440 * K.S) / 2.0)
+		for s in ["left", "right"]:
+			_lift.add_theme_constant_override("margin_" + s, int(side)))
+	_show()
+	return self
+
+func _key(k: String) -> Control:
+	var main := k == "OK"
+	var l := K.L(k, t.fn if k != "⌫" else t.fb, 22, t.bg.fill2 if main else t.text, HORIZONTAL_ALIGNMENT_CENTER)
+	var p := K.P({"fill": t.accent, "radius": 10} if main else {"fill": Color(t.text, 0.1), "radius": 10, "border": Color(t.text, 0.15), "bw": 1.0}, l, [0, 10, 0, 10])
+	p.custom_minimum_size = Vector2(110, 50) * K.S
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	K.on_tap(p, _press.bind(k))
+	return p
+
+func _press(k: String) -> void:
+	match k:
+		"⌫":
+			_typed = _typed.substr(0, maxi(0, _typed.length() - 1))
+		"OK":
+			if _valid():
+				_finish({"n": int(_typed), "total": int(_typed) + bonus})
+			return
+		_:
+			if _typed.length() < 3:
+				_typed = (_typed + k).lstrip("0")
+	_show()
+
+func _valid() -> bool:
+	return _typed != "" and int(_typed) >= lo and int(_typed) <= hi
+
+func _show() -> void:
+	_shown.text = _typed if _typed != "" else "–"
+	var b := ("+ %d" % bonus) if bonus >= 0 else ("− %d" % -bonus)
+	if _typed == "":
+		_sum.text = b if bonus != 0 else ""
+		_sum.add_theme_color_override("font_color", t.text2)
+	elif not _valid():
+		_sum.text = "%s shows %d to %d" % [what if what.begins_with("d") else "it", lo, hi]
+		_sum.add_theme_color_override("font_color", t.danger)
+	else:
+		_sum.text = ("%s = %d" % [b, int(_typed) + bonus]) if bonus != 0 else "= %d" % int(_typed)
+		_sum.add_theme_color_override("font_color", t.accent)
+	if _ok:
+		_ok.modulate.a = 1.0 if _valid() else 0.45
+
+# A keyboard works too (laptops): digits, Backspace, Enter, Escape.
+func _unhandled_input(ev: InputEvent) -> void:
+	if not (ev is InputEventKey) or not ev.pressed:
+		return
+	var kc: int = ev.keycode
+	if kc >= KEY_0 and kc <= KEY_9:
+		_press(str(kc - KEY_0))
+	elif kc >= KEY_KP_0 and kc <= KEY_KP_9:
+		_press(str(kc - KEY_KP_0))
+	elif kc == KEY_BACKSPACE:
+		_press("⌫")
+	elif kc == KEY_ENTER or kc == KEY_KP_ENTER:
+		_press("OK")
+	elif kc == KEY_ESCAPE:
+		_finish({"cancel": true})
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+func _finish(r: Dictionary) -> void:
+	if _sent:
+		return
+	_sent = true
+	queue_free()
+	done.emit(r)

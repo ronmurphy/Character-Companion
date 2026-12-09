@@ -1,0 +1,277 @@
+# The Bonus action list's buttons in the turn strip (ui/turn_ui.gd; the user's pick, 2026-12-08: A):
+# each does what it says (heals, spends, marks the turn), "Not used after all" gives it back, and
+# healing for another player knows how far they are and whether they're connected.
+# Tamsin from the sample, and copies of him as a fighter, a barbarian and a rogue.
+#   godot --headless --path app -s res://tests/bonus_ui_check.gd -- ../samples/ddb-100000001.json
+extends SceneTree
+
+const Fight := preload("res://core/fight.gd")
+const Bonus := preload("res://core/bonus.gd")
+const Rules := preload("res://core/engine.gd")
+const Play := preload("res://core/play.gd")
+const Effects := preload("res://core/effects.gd")
+const HealTo := preload("res://core/heal_to.gd")
+
+var fails := 0
+var kept := []
+
+func eq(what: String, got, want) -> void:
+	if str(got) == str(want):
+		print("ok   ", what)
+	else:
+		fails += 1
+		print("FAIL ", what, ": got ", got, ", want ", want)
+
+func hp(ch: Dictionary) -> int:
+	return int(Rules.compute(ch).hitPoints.current)
+
+func opt(ch: Dictionary, kind: String) -> Dictionary:
+	for e in Bonus.options(ch, Rules.compute(ch)):
+		if str(e.kind) == kind:
+			return e
+	return {}
+
+# A row as the turn strip lists it (the table's potion rule applied).
+func uopt(ui, kind: String) -> Dictionary:
+	for e in ui._bonus_opts():
+		if str(e.kind) == kind:
+			return e
+	return {}
+
+# What this device last queued for the host (a guest's messages), as text.
+func last_sent(net) -> String:
+	return (net._out.back() as PackedByteArray).get_string_from_utf8() if net._out.size() else ""
+
+# A tap on the control showing text (a chip, a button), as a finger would. False when none shows it.
+func tap_text(n: Node, text: String) -> bool:
+	var lb := _label(n, text)
+	var c: Node = lb
+	while c is Control:
+		if (c as Control).mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND:
+			var d := InputEventMouseButton.new()
+			d.button_index = MOUSE_BUTTON_LEFT
+			d.pressed = true
+			c.gui_input.emit(d)
+			var u: InputEventMouseButton = d.duplicate()
+			u.pressed = false
+			c.gui_input.emit(u)
+			return true
+		c = c.get_parent()
+	return false
+
+func _label(n: Node, text: String) -> Label:
+	if n == null:
+		return null
+	if n is Label and (n as Label).text == text:
+		return n
+	for k in n.get_children():
+		var r := _label(k, text)
+		if r != null:
+			return r
+	return null
+
+# A sheet and a turn strip for ch, on its own turn (the goblin rolls last).
+func setup(ch: Dictionary) -> Array:
+	for n in kept:
+		n.queue_free()
+	var sh = load("res://ui/sheet.gd").new().setup(ch)
+	root.add_child(sh)
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.role = ""
+	net.ch = ch
+	net.save_cb = func(): pass
+	var f := Fight.start([{"id": "a", "name": str(ch.identity.name), "owner": net.device_id()}, {"id": "b", "name": "Goblin", "art": "goblin"}], net.device_id())
+	Fight.set_init(f, "a", 18, 14)
+	Fight.set_init(f, "b", 1, 1)
+	Fight.next(f)
+	net.fight = f
+	net.turn = {}
+	var ui = load("res://ui/turn_ui.gd").new()
+	root.add_child(ui)
+	ui.set_character(ch, "obsidian")
+	ui.active = true
+	ui.net = net
+	kept = [sh, ui]
+	await process_frame
+	return [net, ui]
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	var path: String = OS.get_cmdline_user_args()[0] if OS.get_cmdline_user_args().size() else "../samples/ddb-100000001.json"
+	var kh: Dictionary = load("res://core/import_ddb.gd").convert(JSON.parse_string(FileAccess.get_file_as_string(path)))
+	var s := await setup(kh)
+	var net = s[0]
+	var ui = s[1]
+
+	# Healing Light on yourself: 2 dice spent, healed, the turn says so, the history has it.
+	kh.state["damage"] = 13
+	var hl := opt(kh, "pool")
+	var hp0 := hp(kh)
+	ui._bsel = {"n": 2, "to": ""}
+	await ui._bonus_go(hl)
+	eq("Healing Light: 2 dice spent", Bonus.left_of(kh, str(hl.uses.key)), int(hl.uses.left) - 2)
+	eq("healed 2..12", hp(kh) - hp0 >= 2 and hp(kh) - hp0 <= 12, true)
+	eq("the bonus action is marked, by Healing Light", [net.my_turn().bonus, ui.bonus_by(net.my_turn())], [true, "Healing Light"])
+	eq("in the history", net.combat_log.filter(func(x): return x.k == "heal").size(), 1)
+	# Not used after all: both dice and the healing back.
+	ui._bonus_undo()
+	eq("Not used after all: the dice back", Bonus.left_of(kh, str(hl.uses.key)), int(hl.uses.left))
+	eq("and the healing", hp(kh), hp0)
+	# Up from 0 HP, then "Not used after all": down again, with the death saves you had (2026-12-08).
+	kh.state["damage"] = int(Rules.compute(kh).hitPoints.max)
+	Play.set_death_saves(kh, 2, 1)
+	ui._bsel = {"n": 1, "to": ""}
+	await ui._bonus_go(hl)
+	eq("healed from 0 HP: up, the saves cleared", [Play.death_state(kh), Play.death_saves(kh)], ["", {"success": 0, "fail": 0}])
+	eq("the history line keeps them", net.combat_log.back().get("saves", []), [2, 1])
+	ui._bonus_undo()
+	eq("Not used after all: down again, 2 successes and 1 failure back", [hp(kh), Play.death_saves(kh)], [0, {"success": 2, "fail": 1}])
+	kh.state["damage"] = 13
+	Play.set_death_saves(kh, 0, 0)
+
+	# A potion, the table's way (the user, 2026-12-08): the first a turn is the bonus action, a
+	# second one takes the Action; undo puts it back in the pack.
+	net.turn = {}
+	var pot := uopt(ui, "potion")
+	eq("the table's rule: a potion is the bonus action", [pot.turn, pot.note], ["bonus", ""])
+	ui._bsel = {"n": 1, "to": ""}
+	await ui._bonus_go(pot)
+	eq("potion drunk: one left, healed, the bonus action used", [str(uopt(ui, "potion").name), hp(kh) > hp0, net.my_turn().bonus, net.my_turn().action], ["Potion of Healing", true, true, false])
+	var hp1 := hp(kh)
+	var pot2 := uopt(ui, "potion")
+	eq("a second potion this turn takes the Action", [pot2.turn, pot2.note], ["action", "Your bonus action is used: another potion takes your Action"])
+	await ui._bonus_go(pot2)
+	eq("drunk: none left, the Action used too", [uopt(ui, "potion").ok, net.my_turn().action], [false, true])
+	ui._bonus_undo()
+	eq("Not used after all: that potion back, its healing gone, the Action free", [str(uopt(ui, "potion").name), hp(kh), net.my_turn().action], ["Potion of Healing", hp1, false])
+	eq("the history says it was undone", net.combat_log.back().get("undone", false), true)
+	net.house = {"potion": "action"}
+	eq("the DM's switch: a potion takes the Action", [uopt(ui, "potion").turn, uopt(ui, "potion").note], ["action", "The DM's rule: drinking takes your action"])
+	net.house = {}
+	# The Action list has the potion too (the review, 2026-12-08): drunk with the Action, the bonus
+	# action stays free; the Action list's "Not used after all" puts it back.
+	var pq := func() -> int: return int(kh.items.filter(func(i): return str(i.get("name", "")).begins_with("Potion"))[0].quantity)
+	var q0: int = pq.call()
+	net.turn = {}
+	ui._action_list()
+	eq("the Action list has the potion", tap_text(ui._pop, "Potion of Healing ›"), true)
+	await process_frame
+	eq("its step: Drink", tap_text(ui._pop, "Drink"), true)
+	for k in 5:
+		await process_frame
+	eq("drunk with the Action: one fewer, the Action used, the bonus action free", [pq.call(), net.my_turn().action, net.my_turn().bonus], [q0 - 1, true, false])
+	ui._action_list()
+	eq("the Action list's Not used after all", tap_text(ui._pop, "Not used after all"), true)
+	eq("the potion back, the Action free", [pq.call(), net.my_turn().action], [q0, false])
+	kh.items.filter(func(i): return str(i.get("name", "")).begins_with("Potion"))[0].quantity = 2
+
+	# Cure Wounds from the sheet (the user, 2026-12-08: a healing spell asks who it's for): on
+	# yourself, 1d8 + CHA (+1d8 a slot level above 1st), healed, a slot spent.
+	var sh = kept[0]
+	var ci := -1
+	for k in kh.spells.size():
+		if str(kh.spells[k].name) == "Cure Wounds":
+			ci = k
+	kh.state["damage"] = 25
+	for tr in Play.trackers(kh):
+		if str(tr.key) == "pact" or str(tr.key).begins_with("slot:"):
+			Play.set_used(kh, str(tr.key), 0)  # the sample's slots are spent
+	var hpc := hp(kh)
+	var slots0: int = Play.cast_options(kh, ci).reduce(func(a, o): return a + int(o.left), 0)
+	sh.rail_cast(ci)  # waits at "Who is it for?"
+	await process_frame
+	var pick: Array = root.get_children().filter(func(n): return n.get_script() == load("res://ui/heal_pick.gd"))
+	eq("Cure Wounds asks who it's for: you, then someone else", pick.map(func(p): return p._targets.map(func(x): return str(x.kind))), [["me", "other"]])
+	if pick.size():
+		pick[0]._tap(pick[0]._targets[0])
+	for k in 10:
+		await process_frame
+	var lvl: int = Play.quick_level(kh, ci)
+	eq("healed %dd8+3: between %d and %d" % [maxi(1, lvl), maxi(1, lvl) + 3, maxi(1, lvl) * 8 + 3], [hp(kh) - hpc >= maxi(1, lvl) + 3, hp(kh) - hpc <= maxi(1, lvl) * 8 + 3], [true, true])
+	eq("a slot spent", Play.cast_options(kh, ci).reduce(func(a, o): return a + int(o.left), 0), slots0 - 1)
+
+	# For another player: their distance on the map, greyed past the reach; away: nothing sent.
+	net.role = "guest"
+	net._guest_players = [{"name": "Tamsin Vale", "id": net.device_id()}, {"name": "Wren", "id": "y"}, {"name": "Snag", "id": "z", "away": true}, {"name": "The DM", "id": "q", "dm": true}]
+	net._dm = "q"
+	net.shared_file = "t.jpg"
+	kh["maps"] = [{"map": "user://t.jpg", "table": true, "grid": {"feet": 5, "across": 20, "down": 20}, "tokens": [
+		{"id": "a", "name": "Tamsin Vale", "me": true, "c": 2, "r": 2}, {"id": "s", "name": "Wren", "owner": "y", "c": 3, "r": 3},
+		{"id": "g", "name": "Snag", "owner": "z", "c": 16, "r": 2}, {"id": "o", "name": "Owl", "c": 2, "r": 3},
+		{"id": "gb", "name": "Goblin", "art": "goblin", "c": 12, "r": 2}]}]
+	var show := func(l: Array): return l.map(func(x): return "%s %d%s" % [x.name, x.ft, " away" if x.get("away", false) else ""])
+	eq("who a heal can go to: you, the players (all), the creatures in reach, nearest first", show.call(HealTo.targets(net, kh, 60)), ["You 0", "Wren 5", "Snag 70 away", "Owl 5", "Goblin 50"])
+	eq("a potion (5 ft): the Goblin isn't listed", show.call(HealTo.targets(net, kh, 5)), ["You 0", "Wren 5", "Snag 70 away", "Owl 5"])
+	eq("Bardic Inspiration: the players only", show.call(HealTo.targets(net, kh, 60, true)), ["Wren 5", "Snag 70 away"])
+	var logs: int = net.combat_log.size()
+	ui._bsel = {"n": 1, "to": "player:z"}
+	await ui._bonus_go(opt(kh, "pool"))
+	eq("Snag is away: a line in the history, told out loud", [net.combat_log.size() - logs, net.combat_log.back().get("told"), net.combat_log.back().get("to")], [1, true, "Snag"])
+	eq("the die is spent and the turn marked", [Bonus.left_of(kh, str(hl.uses.key)), ui.bonus_by(net.my_turn())], [int(hl.uses.left) - 1, "Healing Light to Snag"])
+	net.turn = {}
+	ui._bsel = {"n": 1, "to": "token:o"}
+	await ui._bonus_go(opt(kh, "pool"))
+	eq("the Owl (a familiar): the heal goes to the DM's device, the history says for whom", [str(net.combat_log.back().get("tok")), str(net.combat_log.back().get("to")), last_sent(net).contains("\"heal_tok\"") and last_sent(net).contains("\"to\":\"q\"")], ["o", "Owl", true])
+	# The DM's device away (the user, 2026-12-08): nothing sent; the history says "not delivered".
+	net._guest_players[3]["away"] = true
+	net.turn = {}
+	ui._bsel = {"n": 1, "to": "token:o"}
+	await ui._bonus_go(opt(kh, "pool"))
+	var le: Dictionary = net.combat_log.back()
+	eq("the DM is away: not delivered, told, nothing sent (only the history line)", [le.get("dm_away"), le.get("told"), last_sent(net).contains("\"heal_tok\"")], [true, true, false])
+	# Back at the table, the DM's "Heal it" puts it on the Owl's token.
+	net._dm = net.device_id()
+	var owl: Dictionary = net.table_token("o")
+	owl["hp"] = 1
+	owl["hp_max"] = 9
+	net.late_heal(str(le.id))
+	le = net.log_entry(str(le.id))
+	eq("the DM's Heal it: the Owl healed, the line says so", [int(net.table_token("o").get("hp", 0)) == 1 + int(le.get("got", -1)), int(le.get("got", 0)) > 0, le.get("dm_away"), le.get("late")], [true, true, false, true])
+	net.role = ""
+	kh.erase("maps")
+
+	# A fighter: Second Wind heals and spends its use; a second tap with none left does nothing.
+	var fi: Dictionary = kh.duplicate(true)
+	fi.classes = [{"name": "Fighter", "level": 5, "hitDie": 10, "subclass": null}]
+	fi.features = [{"name": "Second Wind", "description": "bonus action"}]
+	fi.resources = [{"name": "Second Wind", "max": 1, "used": 0, "reset": "short"}]
+	fi.state["damage"] = 15
+	s = await setup(fi)
+	net = s[0]
+	ui = s[1]
+	await ui._bonus_do(opt(fi, "heal"), "Use")
+	eq("Second Wind: the use spent, healed 6..15", [Bonus.left_of(fi, "res:0"), int(fi.state.damage) <= 9], [0, true])
+	eq("marked", ui.bonus_by(net.my_turn()), "Second Wind")
+	var dmg := int(fi.state.damage)
+	await ui._bonus_do(opt(fi, "heal"), "Use")
+	eq("again, none left: nothing more", [Bonus.left_of(fi, "res:0"), int(fi.state.damage)], [0, dmg])
+
+	# A barbarian: Rage on, a use spent; undo: off, the use back.
+	var ba: Dictionary = kh.duplicate(true)
+	ba.classes = [{"name": "Barbarian", "level": 5, "hitDie": 12, "subclass": null}]
+	ba.features = [{"name": "Rage", "description": "bonus action"}]
+	ba.resources = [{"name": "Rage", "max": 3, "used": 0, "reset": "long"}]
+	s = await setup(ba)
+	net = s[0]
+	ui = s[1]
+	await ui._bonus_do(opt(ba, "rage"), "Use")
+	eq("Rage on, a use spent, marked", [Effects.is_on(ba, "Rage"), Bonus.left_of(ba, "res:0"), ui.bonus_by(net.my_turn())], [true, 2, "Rage"])
+	ui._bonus_undo()
+	eq("Not used after all: Rage off, the use back", [Effects.is_on(ba, "Rage"), Bonus.left_of(ba, "res:0")], [false, 3])
+
+	# A rogue: Cunning Action's Dash doubles the move; undo takes it back.
+	var ro: Dictionary = kh.duplicate(true)
+	ro.features = [{"name": "Cunning Action", "description": "x"}]
+	ro.resources = []
+	s = await setup(ro)
+	net = s[0]
+	ui = s[1]
+	await ui._bonus_do(opt(ro, "move"), "Dash")
+	eq("Cunning Action Dash: one more move, marked", [net.my_turn().dash, ui.bonus_by(net.my_turn())], [1, "Cunning Action: Dash"])
+	ui._bonus_undo()
+	eq("Not used after all: the Dash back", net.my_turn().dash, 0)
+	print("%d failed" % fails)
+	quit(1 if fails else 0)

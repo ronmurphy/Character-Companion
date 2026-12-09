@@ -1,0 +1,248 @@
+# What a character can do with a bonus action, from the sheet, for the turn strip's Bonus action
+# list (the user's pick, 2026-12-08: A in mockups/shots/app/bonus-action-options.png; ui/turn_ui.gd
+# _bonus_list). Each entry says what it does and how many uses are left, and its button does it:
+# Second Wind heals, Rage switches on, Healing Light and potions heal you or another player.
+# The app counts, it never stops anyone: an entry with no uses left is greyed but still tappable.
+#
+# Entry: {id, name, group ("Features" | "Spells" | "Items"), line, note, btns: [labels], kind,
+#   uses: {key, max, left} or {}, ok, turn ("bonus", or "action" for a 2014 potion), and by kind:
+#   heal (roll: yourself), pool (die, most: dice from a pool, you or another player), rage,
+#   move (Dash / Disengage / Hide / Dodge), spell (spell: its index), potion (item: its id, roll),
+#   give (die: Bardic Inspiration to another player), use (spend one use), mark (nothing to spend)}.
+#   reach: feet, for one that can go to another player (Healing Light 60, a potion 5).
+extends RefCounted
+
+const U := preload("res://core/util.gd")
+const Play := preload("res://core/play.gd")
+const Effects := preload("res://core/effects.gd")
+const SRDItems := preload("res://core/srd_items.gd")
+const HealTo := preload("res://core/heal_to.gd")
+
+# The bonus actions the app knows how to do, by feature name (SRD 5.1 / 5.2 classes, plus the
+# Celestial warlock's Healing Light, the Friday table's).
+const KNOWN := ["Second Wind", "Rage", "Cunning Action", "Healing Light", "Bardic Inspiration",
+	"Flurry of Blows", "Patient Defense", "Step of the Wind"]
+
+# Words in a feature's text that make it a bonus action ("As a bonus action, you can…").
+const SNIFF := "(?i)\\b(?:as a|use a|use your|take a|spend a) bonus action\\b"
+
+static func rules(ch: Dictionary) -> String:
+	return "2024" if str(U.dg(ch, "meta").get("rules", "2014")) == "2024" else "2014"
+
+# potion: the table's rule (core/table_net.gd house_rule): "bonus" (the first potion a turn is the
+# bonus action; the user's table, 2026-12-08), "action", or "" for the rules (2014: the action).
+static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array:
+	var out := []
+	var seen := {}
+	var feats := {}
+	for f in U.ag(ch, "features"):
+		feats[str(f.get("name", ""))] = f
+	var res := {}  # resource name → tracker
+	for tr in Play.trackers(ch):
+		if tr.kind == "resource":
+			res[str(tr.name)] = tr
+	# Known features first, in a steady order.
+	for n in KNOWN:
+		if feats.has(n) or res.has(n):
+			var e := _known(ch, computed, n, res)
+			if not e.is_empty():
+				out.append(e)
+				seen[n] = true
+	# Other uses whose activation is a bonus action (D&D Beyond's, or the PDF's).
+	var rlist := U.ag(ch, "resources")
+	for i in rlist.size():
+		var r: Dictionary = rlist[i]
+		var n := str(r.get("name", ""))
+		if seen.has(n) or not str(r.get("activation", "")).to_lower().contains("bonus"):
+			continue
+		seen[n] = true
+		out.append(_entry(n, "Features", _first_line(r.get("description", feats.get(n, {}).get("description", ""))), "use", _uses(res.get(n, {}))))
+	# Features that say so in their text, or whose activation is one.
+	var re := RegEx.create_from_string(SNIFF)
+	for f in U.ag(ch, "features"):
+		var n := str(f.get("name", ""))
+		if seen.has(n) or n == "":
+			continue
+		var txt := plain(f.get("description", ""))
+		if not (str(f.get("activation", "")).to_lower().contains("bonus") or re.search(txt) != null):
+			continue
+		seen[n] = true
+		var tr: Dictionary = res.get(n, {})
+		out.append(_entry(n, "Features", _first_line(txt), "use" if not tr.is_empty() else "mark", _uses(tr)))
+	# Spells cast with a bonus action: prepared ones, cantrips, and those with their own uses.
+	var sp: Array = computed.get("spells", []) if computed.get("spells") is Array else U.ag(ch, "spells")
+	for i in sp.size():
+		var s: Dictionary = sp[i]
+		if not str(s.get("castingTime", "")).to_lower().contains("bonus"):
+			continue
+		var own: bool = s.get("uses") is Dictionary and U.num(s.uses.get("max")) > 0
+		if int(U.num(s.get("level"))) > 0 and not s.get("prepared", false) and not own:
+			continue
+		var e := _entry(str(s.get("name", "")), "Spells", _spell_line(ch, i, s), "spell", {})
+		e.btns = ["Cast"]
+		e.spell = i
+		e.ok = Play.can_cast(ch, i) if i < U.ag(ch, "spells").size() else true
+		out.append(e)
+	# Healing potions (and anything else that "regains XdY hit points").
+	var r24 := rules(ch) == "2024"
+	for it in U.ag(ch, "items"):
+		var u: Dictionary = SRDItems.use_of(it)
+		if str(u.get("kind", "")) != "heal" or it.get("charges") is Dictionary:
+			continue
+		var q := int(U.num(it.get("quantity", 1)))
+		var e := _entry("%s%s" % [str(it.get("name", "")), (" ×%d" % q) if q > 1 else ""], "Items",
+			"Heal %s · you, or a player next to you" % str(u.roll), "potion", {})
+		e.btns = ["Drink"]
+		e.item = str(it.get("id", ""))
+		e.roll = str(u.roll)
+		e.ally = true
+		e.reach = 5
+		e.ok = q > 0
+		if potion == "action" or (potion == "" and not r24):
+			e.turn = "action"
+			e.note = "2014 rules: drinking takes your action" if potion == "" else "The DM's rule: drinking takes your action"
+		out.append(e)
+	return out
+
+static func _entry(n: String, group: String, line: String, kind: String, uses: Dictionary) -> Dictionary:
+	return {"id": group.substr(0, 1).to_lower() + ":" + n, "name": n, "group": group, "line": line, "note": "", "btns": ["Use"],
+		"kind": kind, "uses": uses, "ok": uses.is_empty() or int(uses.left) > 0, "turn": "bonus", "ally": false}
+
+static func _uses(tr: Dictionary) -> Dictionary:
+	if tr.is_empty() or int(tr.get("max", 0)) <= 0:
+		return {}
+	return {"key": str(tr.key), "max": int(tr.max), "left": maxi(0, int(tr.max) - int(tr.used)), "reset": str(tr.get("reset", ""))}
+
+static func _ki(res: Dictionary) -> Dictionary:
+	for n in res:
+		var l := str(n).to_lower()
+		if l == "ki" or l.begins_with("ki ") or l.contains("focus point"):
+			return res[n]
+	return {}
+
+static func _known(ch: Dictionary, computed: Dictionary, n: String, res: Dictionary) -> Dictionary:
+	var tr: Dictionary = res.get(n, {})
+	match n:
+		"Second Wind":
+			var lv := maxi(1, Effects.class_level(ch, "Fighter"))
+			var e := _entry(n, "Features", "Heal yourself 1d10 + %d" % lv, "heal", _uses(tr))
+			e.roll = "1d10+%d" % lv
+			return e
+		"Rage":
+			var b := Effects.rage_bonus(ch)
+			var e := _entry(n, "Features", "+%d melee damage · resist bludgeoning, piercing, slashing" % b, "rage", _uses(tr))
+			if Effects.is_on(ch, "Rage"):
+				e.note = "Raging now"
+				e.ok = false
+			return e
+		"Cunning Action":
+			var e := _entry(n, "Features", "Dash, Disengage or Hide", "move", {})
+			e.btns = ["Dash", "Disengage", "Hide"]
+			return e
+		"Healing Light":
+			var cha := int(computed.get("abilities", {}).get("cha", {}).get("mod", 1)) if computed.get("abilities") is Dictionary else 1
+			var e := _entry(n, "Features", "Heal someone within 60 ft · your d6 pool", "pool", _uses(tr))
+			e.die = 6
+			e.most = maxi(1, cha)
+			e.ally = true
+			e.reach = 60
+			return e
+		"Bardic Inspiration":
+			var bl := Effects.class_level(ch, "Bard")
+			var die := 12 if bl >= 15 else (10 if bl >= 10 else (8 if bl >= 5 else 6))
+			var e := _entry(n, "Features", "Give another player a d%d to add to a roll" % die, "give", _uses(tr))
+			e.die = die
+			e.ally = true
+			e.only_ally = true
+			e.reach = 60
+			return e
+		"Flurry of Blows", "Patient Defense", "Step of the Wind":
+			var ki := _ki(res)
+			var word := "1 focus point" if rules(ch) == "2024" else "1 ki"
+			var e := _entry(n, "Features", {"Flurry of Blows": "%s: two unarmed strikes after the Attack action",
+				"Patient Defense": "%s: the Dodge action", "Step of the Wind": "%s: Dash or Disengage, jump twice as far"}[n] % word,
+				"use" if n == "Flurry of Blows" else "move", _uses(ki))
+			e.btns = {"Flurry of Blows": ["Use"], "Patient Defense": ["Dodge"], "Step of the Wind": ["Dash", "Disengage"]}[n]
+			return e
+	return {}
+
+# A spell's row: what it does, concentration, what it costs.
+static func _spell_line(ch: Dictionary, i: int, s: Dictionary) -> String:
+	var parts := []
+	var c: Dictionary = s.get("computed", {}) if s.get("computed") is Dictionary else {}
+	if c.get("damage") is Dictionary:
+		parts.append(str(c.damage.get("text", "")))
+	elif HealTo.spell_expr(ch, s) != "":
+		parts.append("Heals " + HealTo.spell_expr(ch, s))
+	elif str(c.get("rangeText", "")) != "":
+		parts.append(str(c.rangeText))
+	if s.get("concentration", false):
+		parts.append("Concentration")
+	var lv := int(U.num(s.get("level")))
+	if lv == 0:
+		parts.append("cantrip")
+	elif s.get("uses") is Dictionary and U.num(s.uses.get("max")) > 0:
+		parts.append("%d of %d left" % [int(U.num(s.uses.max)) - int(U.num(s.uses.get("used"))), int(U.num(s.uses.max))])
+	elif i < U.ag(ch, "spells").size():
+		var opts: Array = Play.cast_options(ch, i)
+		if opts.size():
+			var o: Dictionary = opts[0]
+			for x in opts:
+				if x.left > 0:
+					o = x
+					break
+			parts.append("%s (%d left)" % ["a pact slot" if o.pact else "a level %d slot" % int(o.level), int(o.left)])
+	return " · ".join(parts.filter(func(x): return str(x) != ""))
+
+# The sentence that says "bonus action" (else the first), short enough for a row.
+static func _first_line(html) -> String:
+	var t := plain(html).replace("\n", " ")
+	var pick := ""
+	for s in t.split(". "):
+		if s.to_lower().contains("bonus action"):
+			pick = s
+			break
+	if pick == "":
+		pick = t.split(". ")[0] if t != "" else ""
+	pick = pick.strip_edges().trim_suffix(".")
+	return pick if pick.length() <= 70 else pick.left(67).strip_edges() + "…"
+
+static func plain(html) -> String:
+	var t := str(html if html != null else "")
+	t = RegEx.create_from_string("(?i)<br\\s*/?>|</p>|</li>").sub(t, "\n", true)
+	t = RegEx.create_from_string("<[^>]+>").sub(t, "", true)
+	return t.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&#39;", "'").replace("&quot;", "\"").replace("&rsquo;", "'").strip_edges()
+
+# ---------- doing it ----------
+
+# Spend n of an entry's uses (none to spend: true).
+static func spend(ch: Dictionary, e: Dictionary, n := 1) -> bool:
+	var u: Dictionary = e.get("uses", {})
+	if u.is_empty():
+		return true
+	var left := left_of(ch, str(u.key))
+	if left <= 0:
+		return false
+	var mx := int(u.max)
+	Play.set_used(ch, str(u.key), mx - left + mini(n, left))
+	return true
+
+static func left_of(ch: Dictionary, key: String) -> int:
+	for tr in Play.trackers(ch):
+		if str(tr.key) == key:
+			return maxi(0, int(tr.max) - int(tr.used))
+	return 0
+
+# One of an item gone (a potion drunk or given). False when none is left.
+static func take_item(ch: Dictionary, id: String) -> bool:
+	var it = Play.item(ch, id)
+	if not (it is Dictionary) or int(U.num(it.get("quantity", 1))) <= 0:
+		return false
+	it["quantity"] = int(U.num(it.get("quantity", 1))) - 1
+	return true
+
+# How many dice a pool use may spend now: its most at once, and what's left.
+static func pool_most(ch: Dictionary, e: Dictionary) -> int:
+	var u: Dictionary = e.get("uses", {})
+	var most := int(e.get("most", 1))
+	return mini(most, left_of(ch, str(u.key))) if not u.is_empty() else most

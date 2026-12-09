@@ -1,0 +1,432 @@
+# Rules engine: derived numbers from our character format ("dndv-character" v1).
+# Pure functions, no UI. Port of viewer/index.html <script id="engine">; every number
+# carries `parts` ([{label, value}]) so the UI and agents can explain it.
+extends RefCounted
+
+const U := preload("res://core/util.gd")
+const Effects := preload("res://core/effects.gd")
+
+const ABILS := ["str", "dex", "con", "int", "wis", "cha"]
+const FULL := {"str": "strength", "dex": "dexterity", "con": "constitution", "int": "intelligence", "wis": "wisdom", "cha": "charisma"}
+const SHORT := {"str": "STR", "dex": "DEX", "con": "CON", "int": "INT", "wis": "WIS", "cha": "CHA"}
+const SKILLS := [
+	["acrobatics", "dex", "Acrobatics"], ["animal-handling", "wis", "Animal Handling"], ["arcana", "int", "Arcana"],
+	["athletics", "str", "Athletics"], ["deception", "cha", "Deception"], ["history", "int", "History"],
+	["insight", "wis", "Insight"], ["intimidation", "cha", "Intimidation"], ["investigation", "int", "Investigation"],
+	["medicine", "wis", "Medicine"], ["nature", "int", "Nature"], ["perception", "wis", "Perception"],
+	["performance", "cha", "Performance"], ["persuasion", "cha", "Persuasion"], ["religion", "int", "Religion"],
+	["sleight-of-hand", "dex", "Sleight of Hand"], ["stealth", "dex", "Stealth"], ["survival", "wis", "Survival"]]
+const SENSES := ["darkvision", "blindsight", "tremorsense", "truesight"]
+const WEAPONS := ["club", "dagger", "greatclub", "handaxe", "javelin", "light-hammer", "mace", "quarterstaff", "sickle", "spear",
+	"crossbow-light", "light-crossbow", "dart", "shortbow", "sling", "battleaxe", "flail", "glaive", "greataxe", "greatsword",
+	"halberd", "lance", "longsword", "maul", "morningstar", "pike", "rapier", "scimitar", "shortsword", "trident", "war-pick",
+	"warhammer", "whip", "blowgun", "crossbow-hand", "hand-crossbow", "crossbow-heavy", "heavy-crossbow", "longbow", "net",
+	"musket", "pistol"]
+const SPEED_SET := {"walk": "walking", "fly": "flying", "swim": "swimming", "climb": "climbing", "burrow": "burrowing"}
+
+# Modifiers that apply now: the character's own plus those of equipped (and attuned, if needed) items.
+static func active_modifiers(ch: Dictionary) -> Array:
+	var out: Array = U.ag(ch, "modifiers").duplicate()
+	for it in U.ag(ch, "items"):
+		if not U.truthy(it.get("equipped")):
+			continue
+		if U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
+			continue
+		for m in U.ag(it, "modifiers"):
+			if m.get("subType") == "magic":
+				continue  # a weapon's own +X: attacks only
+			if U.truthy(m.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
+				continue
+			var c: Dictionary = m.duplicate()
+			c["from"] = it.get("name")
+			out.append(c)
+	return out
+
+class Ctx:
+	var mods: Array
+	var pb: int
+	var abilities := {}
+
+	func find(type: String, sub = null) -> Array:
+		return mods.filter(func(m): return m.get("type") == type and (sub == null or m.get("subType") == sub))
+
+	func has(type: String, sub = null) -> bool:
+		return find(type, sub).size() > 0
+
+	func am(a) -> int:
+		return abilities[a].mod if abilities.has(a) else 0
+
+	func mval(m: Dictionary) -> float:
+		return U.num(m.get("value")) + (am(m.get("ability")) if m.get("ability") != null else 0)
+
+	func src(m: Dictionary) -> String:
+		return str(m.get("from") if m.get("from") != null else m.get("source"))
+
+	func bonus_parts(subs: Array) -> Array:
+		var parts := []
+		for sub in subs:
+			for m in find("bonus", sub):
+				parts.append({"label": src(m) + " (" + U.title(sub) + ")", "value": mval(m)})
+		return parts
+
+static func total(parts: Array) -> float:
+	var s := 0.0
+	for p in parts:
+		if p.value is int or p.value is float:
+			s += p.value
+	return s
+
+static func compute(ch: Dictionary) -> Dictionary:
+	var x := Ctx.new()
+	x.mods = active_modifiers(ch)
+	var level := 0
+	for c in U.ag(ch, "classes"):
+		level += int(U.num(c.get("level")))
+	var pb := U.prof_bonus(level)
+	x.pb = pb
+
+	# Ability scores
+	var abilities := {}
+	for a in ABILS:
+		var b: Dictionary = U.dg(ch, "abilities").get(a, {"base": 10})
+		var score := U.num(b.get("base"))
+		var parts: Array = [{"label": "Base score", "value": score, "plain": true}]
+		if U.truthy(b.get("bonus")):
+			score += U.num(b.bonus)
+			parts.append({"label": "Misc bonus", "value": U.signed(b.bonus)})
+		for m in x.find("bonus", FULL[a] + "-score"):
+			score += U.num(m.get("value"))
+			parts.append({"label": x.src(m), "value": U.signed(U.num(m.get("value")))})
+		for m in x.find("set", FULL[a] + "-score"):
+			if U.num(m.get("value")) > score:
+				score = U.num(m.get("value"))
+				parts.append({"label": "Set by " + x.src(m), "value": "= " + U.ns(m.get("value"))})
+		if b.get("override") != null:
+			score = U.num(b.override)
+			parts.append({"label": "Override", "value": "= " + U.ns(b.override)})
+		abilities[a] = {"score": int(score), "mod": U.mod_of(score), "parts": parts}
+	x.abilities = abilities
+
+	# Saving throws
+	var saves := {}
+	for a in ABILS:
+		var prof := x.has("proficiency", FULL[a] + "-saving-throws")
+		var parts: Array = [{"label": SHORT[a] + " modifier", "value": x.am(a)}]
+		if prof:
+			parts.append({"label": "Proficiency", "value": pb})
+		parts += x.bonus_parts(["saving-throws", FULL[a] + "-saving-throws"])
+		saves[a] = {"total": int(total(parts)), "prof": prof, "parts": parts}
+
+	# Skills
+	var skills := []
+	for s in SKILLS:
+		var id: String = s[0]
+		var ab: String = s[1]
+		var prof := 0.0
+		if x.has("proficiency", id):
+			prof = 1
+		if x.has("expertise", id):
+			prof = 2
+		var parts: Array = [{"label": SHORT[ab] + " modifier", "value": x.am(ab)}]
+		if prof > 0:
+			parts.append({"label": "Expertise" if prof == 2 else "Proficiency", "value": pb * int(prof)})
+		elif x.has("half-proficiency", id) or x.has("half-proficiency", "ability-checks"):
+			prof = 0.5
+			parts.append({"label": "Half proficiency", "value": floori(pb / 2.0)})
+		parts += x.bonus_parts([id, "ability-checks", FULL[ab] + "-ability-checks"])
+		skills.append({"id": id, "name": s[2], "ability": ab, "prof": prof, "total": int(total(parts)), "parts": parts,
+			"advantage": x.has("advantage", id), "disadvantage": x.has("disadvantage", id)})
+	var skill_by := {}
+	for s in skills:
+		skill_by[s.id] = s
+	var passives := []
+	for id in ["perception", "investigation", "insight"]:
+		var parts: Array = [{"label": "Base", "value": 10, "plain": true}, {"label": skill_by[id].name, "value": skill_by[id].total}]
+		parts += x.bonus_parts(["passive-" + id])
+		passives.append({"id": id, "name": "Passive " + skill_by[id].name, "total": int(total(parts)), "parts": parts})
+
+	# Initiative
+	var init_parts: Array = [{"label": "DEX modifier", "value": x.am("dex")}]
+	init_parts += x.bonus_parts(["initiative"])
+	var initiative := {"total": int(total(init_parts)), "parts": init_parts, "advantage": x.has("advantage", "initiative")}
+
+	# Hit points. TODO(tracking): current HP, temp HP and death saves become editable here.
+	var hp := U.dg(ch, "hp")
+	var st := U.dg(ch, "state")
+	var hp_parts: Array = [{"label": "Rolled/fixed HP", "value": U.num(hp.get("base")), "plain": true}]
+	if U.truthy(hp.get("bonus")):
+		hp_parts.append({"label": "Bonus HP", "value": U.num(hp.bonus)})
+	hp_parts.append({"label": "CON modifier x %d levels" % level, "value": x.am("con") * level})
+	for m in x.find("bonus", "hit-points-per-level"):
+		hp_parts.append({"label": x.src(m) + " x %d" % level, "value": x.mval(m) * level})
+	var hp_max := U.num(hp.override) if hp.get("override") != null else total(hp_parts)
+	if hp.get("override") != null:
+		hp_parts.append({"label": "Override", "value": "= " + U.ns(hp.override)})
+	var hit_points := {"max": int(hp_max), "current": int(maxf(0, hp_max - U.num(st.get("damage")))), "temp": int(U.num(st.get("tempHp"))), "parts": hp_parts}
+
+	# Armor class
+	var items := U.ag(ch, "items")
+	var equipped := items.filter(func(i): return U.truthy(i.get("equipped")))
+	var armor = null
+	var shield = null
+	for i in equipped:
+		if i.get("armor") is Dictionary:
+			if i.armor.get("type") == "shield":
+				if shield == null:
+					shield = i
+			elif armor == null:
+				armor = i
+	var ac_parts := []
+	var dex := x.am("dex")
+	if armor != null:
+		ac_parts.append({"label": "%s (%s)" % [armor.name, armor.armor.type], "value": U.num(armor.armor.ac), "plain": true})
+		if armor.armor.type == "light":
+			ac_parts.append({"label": "DEX modifier", "value": dex})
+		elif armor.armor.type == "medium":
+			ac_parts.append({"label": "DEX modifier (max 2)", "value": mini(dex, 2)})
+		ac_parts += x.bonus_parts(["armored-armor-class"])
+	else:
+		var best := {"label": "Unarmored 10 + DEX", "value": 10 + dex}
+		for m in x.find("set", "unarmored-armor-class"):
+			var v: float = 10 + dex + (x.am(m.ability) if m.get("ability") != null else 0) + U.num(m.get("value"))
+			if v > best.value:
+				best = {"label": x.src(m) + " (unarmored)", "value": v}
+		ac_parts.append({"label": best.label, "value": best.value, "plain": true})
+		ac_parts += x.bonus_parts(["unarmored-armor-class"])
+	if shield != null:
+		ac_parts.append({"label": shield.name, "value": U.num(shield.armor.ac)})
+	ac_parts += x.bonus_parts(["armor-class"])
+	var armor_class := {"total": int(total(ac_parts)), "parts": ac_parts}
+	var ov := U.dg(ch, "overrides")
+	if ov.get("ac") != null:
+		armor_class = {"total": int(U.num(ov.ac)), "parts": ac_parts + [{"label": "Override", "value": "= " + U.ns(ov.ac)}]}
+
+	# Speed and senses
+	var sp := U.dg(ch, "speeds")
+	var speeds := []
+	for k in ["walk", "fly", "swim", "climb", "burrow"]:
+		var v := U.num(sp.get(k))
+		if k == "walk":
+			for m in x.find("bonus", "speed") + x.find("bonus", "speed-walking"):
+				v += x.mval(m)
+		for m in x.find("set", "innate-speed-" + SPEED_SET[k]):
+			v = maxf(v, U.num(m.get("value")))
+		if v != 0:
+			speeds.append({"type": k, "value": int(v)})
+	var senses := []
+	for s in SENSES:
+		var v := 0.0
+		for m in x.find("set-base", s) + x.find("sense", s):
+			v = maxf(v, U.num(m.get("value")))
+		if v != 0:
+			senses.append({"name": U.title(s), "value": int(v)})
+
+	# Defenses
+	var defenses := {"resistances": _list(x, "resistance"), "immunities": _list(x, "immunity"), "vulnerabilities": _list(x, "vulnerability"), "advantages": []}
+	for r in Effects.resists(ch):  # Rage and the like, while on (core/effects.gd)
+		if not (r in defenses.resistances):
+			defenses.resistances.append(r)
+	for m in x.find("advantage"):
+		if U.truthy(m.get("restriction")):
+			defenses.advantages.append("Advantage on " + U.title(m.subType) + " " + str(m.restriction))
+
+	# Proficiencies and languages
+	var skill_ids := SKILLS.map(func(s): return s[0])
+	var prof := {"armor": [], "weapons": [], "tools": [], "languages": []}
+	for m in x.find("proficiency"):
+		var s = m.get("subType")
+		if not U.truthy(s) or s in skill_ids or s.ends_with("-saving-throws") or s.begins_with("choose"):
+			continue
+		var bucket := "tools"
+		if s.ends_with("armor") or s == "shields":
+			bucket = "armor"
+		elif s.ends_with("weapons") or s in WEAPONS:
+			bucket = "weapons"
+		if not (U.title(s) in prof[bucket]):
+			prof[bucket].append(U.title(s))
+	for m in x.find("language"):
+		if not (U.title(m.subType) in prof.languages):
+			prof.languages.append(U.title(m.subType))
+
+	# Spellcasting (per ability)
+	var casting := []
+	for c in U.ag(ch, "classes"):
+		if c.get("spellcasting") is Dictionary:
+			var ab: String = c.spellcasting.ability
+			casting.append({"className": c.name, "ability": ab, "dc": _spell_dc(x, ab), "attack": _spell_atk(x, ab)})
+	var default_ability: String = casting[0].ability if casting.size() > 0 else "cha"
+
+	var spells := []
+	for s in U.ag(ch, "spells"):
+		var ab: String = U.orv(s.get("ability"), default_ability)
+		var dmg = null
+		if s.get("damage") is Dictionary:
+			var dice = s.damage.get("dice")
+			if s.damage.get("scaling") == "character-level":
+				for step in U.ag(s.damage, "steps"):
+					if level >= U.num(step.level):
+						dice = step.dice
+			var bonus := 0.0
+			for m in x.find(U.slug(s.name), "bonus-damage"):
+				bonus += x.mval(m)
+			dmg = {"dice": dice, "bonus": int(bonus), "type": s.damage.get("type"),
+				"text": str(dice) + (U.signed(bonus) if bonus != 0 else "") + " " + U.title(s.damage.get("type"))}
+		var range_bonus := 0.0
+		for m in x.find(U.slug(s.name), "bonus-range"):
+			range_bonus += U.num(m.get("value"))
+		var rng = null
+		if s.get("range") is Dictionary:
+			rng = s.range.duplicate()
+			if U.truthy(rng.get("feet")):
+				rng.feet = U.num(rng.feet) + range_bonus
+		var out: Dictionary = s.duplicate()
+		out["computed"] = {"ability": ab, "dc": _spell_dc(x, ab), "toHit": _spell_atk(x, ab) if U.truthy(s.get("attack")) else null,
+			"damage": dmg, "range": rng, "rangeText": range_text(rng), "rangeOnly": range_text(rng, false), "areaText": area_text(rng)}
+		spells.append(out)
+
+	# Attacks: equipped weapons, unarmed strike, attack cantrips
+	var attacks := []
+	for it in equipped:
+		if not (it.get("weapon") is Dictionary):
+			continue
+		var w: Dictionary = it.weapon
+		var props: Array = U.ag(w, "properties")
+		var ab := "dex" if w.get("attack") == "ranged" else "str"
+		if "Finesse" in props and x.am("dex") > x.am("str"):
+			ab = "dex"
+		var magic := 0.0
+		for m in U.ag(it, "modifiers"):
+			if m.get("type") == "bonus" and m.get("subType") == "magic":
+				magic += U.num(m.get("value"))
+		var is_prof := _weapon_proficient(x, it)
+		var parts: Array = [{"label": SHORT[ab] + " modifier", "value": x.am(ab)}]
+		if is_prof:
+			parts.append({"label": "Proficiency", "value": pb})
+		if magic != 0:
+			parts.append({"label": "Magic", "value": magic})
+		parts += x.bonus_parts(["weapon-attacks", "ranged-weapon-attacks" if w.get("attack") == "ranged" else "melee-weapon-attacks"])
+		var dmg_bonus: float = x.am(ab) + magic
+		if ab == "str" and w.get("attack") != "ranged":
+			dmg_bonus += Effects.melee_bonus(ch)  # raging
+		var notes: Array = [U.title(w.get("category"))] + props
+		if (U.truthy(w.get("range")) and w.get("attack") == "ranged") or "Thrown" in props:
+			notes.append("Range (%s/%s)" % [U.ns(w.get("range")), U.ns(w.get("longRange"))])
+		if U.truthy(w.get("versatile")):
+			notes.append("Versatile (%s)" % w.versatile)
+		attacks.append({"name": it.name, "kind": "weapon", "toHit": int(total(parts)), "parts": parts, "proficient": is_prof,
+			"damage": str(U.orv(w.get("damage"), "")) + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), "")),
+			"notes": ", ".join(notes)})
+	var u_parts: Array = [{"label": "STR modifier", "value": x.am("str")}, {"label": "Proficiency", "value": pb}]
+	attacks.append({"name": "Unarmed Strike", "kind": "unarmed", "toHit": int(total(u_parts)), "parts": u_parts, "proficient": true,
+		"damage": "%d Bludgeoning" % maxi(0, 1 + x.am("str") + Effects.melee_bonus(ch)), "notes": ""})  # STR 8: 0, as D&D Beyond shows it
+	for s in spells:
+		if U.num(s.get("level")) == 0 and U.truthy(s.get("attack")) and s.computed.damage != null:
+			attacks.append({"name": s.name, "kind": "spell", "toHit": s.computed.toHit,
+				"parts": [{"label": "Proficiency", "value": pb}, {"label": SHORT[s.computed.ability] + " modifier", "value": x.am(s.computed.ability)}],
+				"proficient": true, "damage": s.computed.damage.text, "notes": s.computed.rangeText})
+
+	var strength: int = abilities.str.score
+	var weight := carrying(ch, strength)
+
+	return {
+		"level": level, "profBonus": pb, "abilities": abilities, "saves": saves, "skills": skills, "passives": passives,
+		"initiative": initiative, "hitPoints": hit_points, "armorClass": armor_class, "speeds": speeds, "senses": senses,
+		"defenses": defenses, "proficiencies": prof, "casting": casting, "spells": spells, "attacks": attacks,
+		"weight": weight,
+	}
+
+# How much an item weighs toward carrying: its own weight times every container it's in
+# (a Bag of Holding's contents count 0). Nested containers multiply.
+static func counted_weight(ch: Dictionary, it: Dictionary) -> float:
+	var w := U.num(it.get("weight")) * U.num(it.get("quantity"))
+	var by_id := {}
+	for i in U.ag(ch, "items"):
+		by_id[str(i.get("id"))] = i
+	var cid = it.get("containerId")
+	var seen := 0
+	while cid != null and by_id.has(str(cid)) and seen < 8:
+		var box: Dictionary = by_id[str(cid)]
+		w *= U.num(box.get("contentsWeight", 1.0))
+		cid = box.get("containerId")
+		seen += 1
+	return w
+
+const COIN_VALUE := {"pp": 1000, "gp": 100, "ep": 50, "sp": 10, "cp": 1}
+
+# Carried weight and the limits. Coins weigh 50 to a pound when the character counts them
+# (D&D Beyond's setting, or the player's own switch in state.coinWeight). Carrying capacity
+# is 15 x Strength (doubled per size above Medium, halved for Tiny). The variant rule adds
+# encumbered (over 5 x Str: speed -10 ft) and heavily encumbered (over 10 x Str: speed -20 ft,
+# disadvantage on Str/Dex/Con rolls).
+static func carrying(ch: Dictionary, strength: int) -> Dictionary:
+	var items_w := 0.0
+	for i in U.ag(ch, "items"):
+		items_w += counted_weight(ch, i)
+	var coins := 0
+	for k in COIN_VALUE:
+		coins += int(U.num(U.dg(ch, "currency").get(k)))
+	var gr := U.dg(ch, "gearRules")
+	var st := U.dg(ch, "state")
+	var count_coins: bool = st.get("coinWeight", gr.get("coinWeight", false))
+	var coin_w := coins / 50.0 if count_coins else 0.0
+	var mult := 1.0
+	match str(U.dg(ch, "identity").get("size", "Medium")):
+		"Tiny": mult = 0.5
+		"Large": mult = 2.0
+		"Huge": mult = 4.0
+		"Gargantuan": mult = 8.0
+	var cap: float = strength * 15 * mult
+	var carried: float = round((items_w + coin_w) * 100.0) / 100.0
+	var rule := str(gr.get("encumbrance", "standard"))
+	var status := "ok"
+	if rule != "none":
+		if carried > cap:
+			status = "over"
+		elif rule == "variant" and carried > strength * 10 * mult:
+			status = "heavy"
+		elif rule == "variant" and carried > strength * 5 * mult:
+			status = "encumbered"
+	return {"carried": carried, "capacity": cap, "pushDragLift": cap * 2, "coins": round(coin_w * 100.0) / 100.0, "countCoins": count_coins,
+		"rule": rule, "status": status, "encumberedAt": strength * 5 * mult, "heavyAt": strength * 10 * mult}
+
+static func _list(x: Ctx, type: String) -> Array:
+	var out := []
+	for m in x.find(type):
+		var t := U.title(m.get("subType"))
+		if not (t in out):
+			out.append(t)
+	return out
+
+static func _spell_dc(x: Ctx, ab: String) -> int:
+	var v := 8.0 + x.pb + x.am(ab)
+	for m in x.find("bonus", "spell-save-dc"):
+		v += x.mval(m)
+	return int(v)
+
+static func _spell_atk(x: Ctx, ab: String) -> int:
+	var v := float(x.pb + x.am(ab))
+	for m in x.find("bonus", "spell-attacks"):
+		v += x.mval(m)
+	return int(v)
+
+static func _weapon_proficient(x: Ctx, it: Dictionary) -> bool:
+	var w: Dictionary = it.weapon
+	if w.get("category") == "simple" and x.has("proficiency", "simple-weapons"):
+		return true
+	if w.get("category") == "martial" and x.has("proficiency", "martial-weapons"):
+		return true
+	return x.has("proficiency", U.slug(U.orv(w.get("baseType"), it.get("name"))))
+
+static func range_text(r, with_area := true) -> String:
+	if not (r is Dictionary):
+		return ""
+	var t := (U.ns(r.get("feet")) + " ft.") if r.get("origin") == "Ranged" else str(U.orv(r.get("origin"), ""))
+	if with_area and U.truthy(r.get("aoeType")):
+		t += " (%s)" % area_text(r)
+	return t
+
+# "20 ft. Sphere", or "" when the spell has no area.
+static func area_text(r) -> String:
+	if not (r is Dictionary) or not U.truthy(r.get("aoeType")):
+		return ""
+	return "%s ft. %s" % [U.ns(r.get("aoeValue")), r.aoeType]

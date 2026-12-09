@@ -1,0 +1,200 @@
+# The combat history: a drawer from the map's right edge, opened by History in the top bar
+# (mockups/shots/app/combat-history-options.png, option 1). Everyone at the table sees it (the
+# user, 2026-12-07: "good point on everyone seeing the combat history"); only the DM has Undo.
+# Newest first. The host keeps the list (core/table_net.gd combat_log) and passes each line on.
+extends RefCounted
+
+const K := preload("res://ui/kit.gd")
+const TableNet := preload("res://core/table_net.gd")
+
+static func toggle(mv) -> void:
+	var have = mv.get_node_or_null("CombatLog")
+	if have != null:
+		have.name = "CombatLogClosing"  # the bar, rebuilt now, sees it closed
+		have.queue_free()
+		return
+	var net = TableNet.running(mv.get_tree())
+	if net == null:
+		return
+	var t: Dictionary = mv.t
+	var dim := Control.new()
+	dim.name = "CombatLog"
+	K.full(dim)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var w := minf(380 * K.S, maxf(280 * K.S, mv.size.x * 0.45))
+	var top := 52.0 * K.S
+	var inner := K.VB(6)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(sc, t)
+	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(inner)
+	var card := K.P(t.sheet, sc, [14, 10, 10, 10])
+	# From the right edge, or the left when the floating sheet is over the right (tablets).
+	var at_x := func() -> float:
+		var av: Rect2 = mv.avoid
+		return 0.0 if av.size.x > 0 and av.get_center().x > mv.size.x / 2 else mv.size.x - w
+	card.position = Vector2(at_x.call(), top)
+	card.size = Vector2(w, mv.size.y - top)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.add_child(card)
+	mv.add_child(dim)
+	var fill := func(): _fill(mv, inner, net)
+	fill.call()
+	var on_log := func():
+		if is_instance_valid(inner):
+			fill.call()
+	var on_size := func():
+		if is_instance_valid(card):
+			card.position = Vector2(at_x.call(), top)
+			card.size = Vector2(w, mv.size.y - top)
+	net.combat_changed.connect(on_log)
+	mv.resized.connect(on_size)
+	dim.tree_exiting.connect(func():
+		if is_instance_valid(net) and net.combat_changed.is_connected(on_log):
+			net.combat_changed.disconnect(on_log)
+		if mv.resized.is_connected(on_size):
+			mv.resized.disconnect(on_size))
+
+static func _fill(mv, v: VBoxContainer, net) -> void:
+	var t: Dictionary = mv.t
+	for c in v.get_children():
+		c.queue_free()
+	var close := K.L("✕", t.fb, 16, t.text2)
+	K.on_tap(close, func():
+		toggle(mv)
+		mv._rebuild_bar())
+	close.mouse_filter = Control.MOUSE_FILTER_STOP
+	v.add_child(K.HB(8, [K.expand(K.L("Combat history", t.fh, 19, t.accent)), close]))
+	var dm: bool = net.is_dm()
+	if net.combat_log.is_empty():
+		v.add_child(K.L("Nothing yet. Hits the DM sends, reactions and monsters going down show here.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var list: Array = net.combat_log.duplicate()
+	list.reverse()
+	for e in list:
+		if str(e.get("k", "")) == "down" and e.get("undone", false):
+			continue  # an Undo brought it back up
+		if str(e.get("k", "")) == "hit" and e.get("area", false) and not e.has("taken"):
+			continue  # an area spell still burning on their screen: the line comes when they take it
+		v.add_child(_row(mv, e, net, dm))
+	if dm and net.combat_log.size():
+		var clear: Control = mv._chip(K.L("Clear the history (a new fight)", t.fb, 12, t.text2), func(): net.clear_log())
+		v.add_child(K.gap(6))
+		v.add_child(K.HB(0, [clear, K.expand(K.gap(0))]))
+
+static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
+	var t: Dictionary = mv.t
+	var face: Texture2D = mv.monster_pic(str(e.get("art", "")))
+	var title := ""
+	var sub := ""
+	var col: Color = t.danger
+	match str(e.get("k", "")):
+		"hit":
+			title = "%s → %s" % [str(e.get("from", "?")), str(e.get("to", "?"))]
+			var n := int(e.get("taken", e.get("dmg", 0)))
+			sub = ("%d %s" % [n, str(e.get("type", ""))]).strip_edges()
+			if e.get("miss", false):
+				sub = "missed" + ((" · " + str(e.how)) if str(e.get("how", "")) != "" else "")
+			elif e.get("saved", false):
+				sub = ("saved · " + sub) if n > 0 else "saved: no damage"
+			if n <= 0 and (e.get("miss", false) or e.get("saved", false)):
+				col = t.text2  # no damage: grey, not red
+			if str(e.get("note", "")) != "":
+				sub += " (%s)" % e.note
+			if e.has("hp") and e.has("hp_max"):
+				sub += " · HP %d/%d" % [int(e.hp), int(e.hp_max)]
+			if not e.has("taken"):
+				sub += " · sent"
+			if e.get("dead", false):
+				sub += " · dead"
+			elif int(e.get("fails", 0)) > 0:
+				sub += " · %s while down" % ("two failed death saves" if int(e.fails) >= 2 else "a failed death save")
+			elif e.get("down", false):
+				sub += " · down"
+			if e.get("undone", false):
+				sub = "undone · was " + sub
+				col = t.text2
+			elif int(e.get("back", 0)) > 0:
+				sub += " · %d given back%s" % [int(e.back), (" (%s)" % e.why) if str(e.get("why", "")) != "" else ""]
+		"react":
+			title = "%s reacts: %s" % [str(e.get("who", "?")), str(e.get("name", ""))]
+			sub = str(e.get("result", "")) if str(e.get("result", "")) != "" else " · ".join(e.get("lines", []))
+			col = t.accent
+		"heal":
+			# A heal (core/table_net.gd send_heal, heal_said): Second Wind, Healing Light, a potion.
+			var who := str(e.get("who", "?"))
+			var to := str(e.get("to", ""))
+			title = ("%s: %s" % [who, str(e.get("what", ""))]) if to == "" or to == who else ("%s → %s: %s" % [who, to, str(e.get("what", ""))])
+			var n := int(e.get("got", e.get("n", 0)))
+			if n > 0 or int(e.get("n", 0)) > 0:
+				sub = "+%d HP" % n
+				if e.get("dm_away", false):
+					# For a creature while the DM's device was away (the user, 2026-12-08).
+					sub += " · not delivered: the DM was away, tell them"
+				elif e.get("told", false):
+					# Not connected (or not in the app): said out loud (the user, 2026-12-08).
+					sub += " · told out loud" + (" (away from the table)" if to != "someone else" else "")
+				elif e.has("hp") and e.has("hp_max"):
+					sub += " · HP %d/%d" % [int(e.hp), int(e.hp_max)]
+				elif to != "" and to != who:
+					sub += " · sent"
+				if e.get("up", false):
+					sub += " · back up"
+				if e.get("late", false):
+					sub += " · given later by the DM"
+			else:
+				sub = str(e.get("text", "")) + (" · told out loud" if e.get("told", false) else "")
+			col = t.success
+			if e.get("undone", false):
+				sub = "undone · was " + sub
+				col = t.text2
+		"up":
+			title = "%s stays up" % str(e.get("who", "?"))
+			sub = "1 HP · the DM's call"
+			col = t.success
+		"fight":
+			# The turn order's lines (core/table_net.gd _fight_log): "Round 2", "Sela: 2 attacks, moved 25 ft".
+			title = str(e.get("text", ""))
+			sub = "the fight"
+			col = t.text2
+		"dsave":
+			# A player's death save (core/table_net.gd death_saved).
+			title = "%s · death save %d%s" % [str(e.get("who", "?")), int(e.get("d", 0)), " (real dice)" if e.get("real", false) else ""]
+			var said := str(e.get("said", ""))
+			sub = said
+			if str(e.get("state", "")) == "down":
+				sub += " · " + load("res://core/play.gd").death_count(int(e.get("success", 0)), int(e.get("fail", 0)))
+			col = t.success if said.begins_with("a success") or said.begins_with("up") else t.danger
+		"area":
+			# A player's area spell (ui/sheet.gd _send_area): who was in it, who was kept safe.
+			title = "%s casts %s" % [str(e.get("who", "?")), str(e.get("name", ""))]
+			var inn: Array = e.get("in", []) if e.get("in") is Array else []
+			sub = ("in it: " + ", ".join(inn)) if inn.size() else "nobody in it"
+			var kept: Array = e.get("safe", []) if e.get("safe") is Array else []
+			if kept.size():
+				sub += " · kept safe: " + ", ".join(kept)
+			col = t.accent
+		"down":
+			title = "%s is down" % str(e.get("who", "?"))
+			sub = "0 HP"
+			col = t.text2
+		_:
+			title = str(e.get("k", ""))
+	var words := K.VB(0, [K.L(title, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(sub, t.fb, 12, col, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := K.HB(8)
+	if face != null:
+		row.add_child(K.center_v(K.portrait(title, 30, t, face)))
+	row.add_child(words)
+	# Undo: the DM's, on a hit a player took that isn't undone yet.
+	if dm and str(e.get("k", "")) == "hit" and str(e.get("to_dev", "")) != "" and e.has("taken") and not e.get("undone", false):
+		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): net.fix_hit(str(e.id), -1, "Undo"))))
+	# A creature's heal that reached nobody (the DM was away): give it now, or drop it.
+	elif dm and str(e.get("k", "")) == "heal" and e.get("dm_away", false) and not e.get("undone", false):
+		row.add_child(K.center_v(mv._chip(K.L("Heal it", t.fb, 12, t.text), func(): net.late_heal(str(e.id)))))
+		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): net.fix_heal(str(e.id)))))
+	# The DM's Undo on a heal (the user, 2026-12-08): once it landed, or one told out loud.
+	elif dm and str(e.get("k", "")) == "heal" and int(e.get("n", 0)) > 0 and not e.get("undone", false) \
+			and (e.get("told", false) or (e.has("got") and (str(e.get("tok", "")) != "" or str(e.get("to_dev", "")) != ""))):
+		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): net.fix_heal(str(e.id)))))
+	return row

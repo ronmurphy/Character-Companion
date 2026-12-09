@@ -1,0 +1,1526 @@
+# The fight on screen, over every view (main.gd keeps one): the turn tracker, the call for
+# initiative, and on your turn the turn strip. The user's picks, 2026-12-07:
+# - the tracker as a bar across the top (A) or a list down the side (B) of
+#   mockups/shots/app/turn-order-options.png, each person's choice, switched on the tracker and
+#   saved on the device;
+# - the turn strip A of mockups/shots/app/turn-actions-options.png (Action with a dot per attack,
+#   Bonus action, Move with Reset, Reaction, End turn); its Action opens B's list;
+# - a player who only uses the sheet gets it all too, along the bottom (no map).
+# The fight itself is core/table_net.gd's (core/fight.gd); this only shows it and asks for changes.
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const Fight := preload("res://core/fight.gd")
+const Play := preload("res://core/play.gd")
+const Rules := preload("res://core/engine.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
+const TargetPick := preload("res://ui/target_pick.gd")
+const Themes := preload("res://ui/themes.gd")
+const Portraits := preload("res://core/portraits.gd")
+const DeathSaves := preload("res://ui/death_saves.gd")
+const Bonus := preload("res://core/bonus.gd")
+const Effects := preload("res://core/effects.gd")
+const HealTo := preload("res://core/heal_to.gd")
+const PREFS := "user://app.cfg"
+
+var t: Dictionary = {}
+var ch: Dictionary = {}  # the open character ({} for the DM's screen)
+var active := false  # main.gd: a character or the DM's screen is open (not the list)
+
+var net = null
+var _dirty := true
+var _area := Rect2()
+var _on_map := false
+var _map = null
+var _tracker: Control
+var _strip: Control
+var _pill: Control  # down at 0 HP: the death save circles, top centre of the map
+var _ds_sig := ""  # this character's hit points and death saves when last drawn
+var _ds_at := 0
+var _pdeath := {}  # this build: a player entry's {state, success, fail} (see _player_death)
+var _ask: Control
+var _pop: Control
+var _later := ""  # the fight whose initiative call the player put off ("Later")
+var _rounds := -1  # the DM's rounds for the next condition put on (-1: until removed)
+var _kit := {}
+var _scroll: ScrollContainer  # the bar's faces, or the list's rows: sized once they're measured
+var _inner: Control
+var _kit_for := ""
+
+func _ready() -> void:
+	add_to_group("cc_turn_ui")  # the sheet's roll messages go above the strip (ui/sheet.gd _toast)
+	K.full(self)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+# The top of what this covers along the bottom of the screen (the turn strip, and the tracker
+# under a sheet alone) across `over`, in global pixels; INF when nothing is there.
+func covered_top(over: Rect2) -> float:
+	var top := INF
+	for c in [_strip, _tracker]:
+		if is_instance_valid(c) and c.is_visible_in_tree():
+			var r: Rect2 = c.get_global_rect()
+			# Only what sits in the lower part (the list down the side starts near the top: not that).
+			if r.position.y > get_viewport_rect().size.y * 0.45 and r.position.x < over.end.x and r.end.x > over.position.x:
+				top = minf(top, r.position.y)
+	return top
+
+# The lowest edge of the turn bar or the strip where they sit across the top of the screen and
+# overlap `over` sideways (-INF when nothing does): pop-ups start below it (the user, 2026-12-07:
+# the target picker and the round counter overlapped). A list down the side doesn't count.
+func covered_bottom(over: Rect2) -> float:
+	var low := -INF
+	var vs := get_viewport_rect().size
+	for c in [_strip, _tracker]:
+		if is_instance_valid(c) and c.is_visible_in_tree():
+			var r: Rect2 = c.get_global_rect()
+			if r.position.y < vs.y * 0.45 and r.size.y < vs.y * 0.3 and r.position.x < over.end.x and r.end.x > over.position.x:
+				low = maxf(low, r.end.y)
+	return low
+
+# A pop-up's rect (global) moved clear of the turn order and the strip (the user, 2026-12-07: the
+# DM's "Who is it attacking?" opened under the list down the side): below a bar across the top,
+# beside a list down a side, and stopping above the strip at the bottom.
+func clear_of(want: Rect2) -> Rect2:
+	var vs := get_viewport_rect().size
+	for c in [_tracker, _strip]:
+		if not (is_instance_valid(c) and c.is_visible_in_tree()):
+			continue
+		var r: Rect2 = c.get_global_rect()
+		if not r.intersects(want):
+			continue
+		if r.position.y > vs.y * 0.45:  # the strip, or a bar at the bottom
+			want.size.y = maxf(120 * K.S, minf(want.size.y, r.position.y - 10 * K.S - want.position.y))
+		elif r.size.y < vs.y * 0.3:  # a bar across the top
+			want.position.y = r.end.y + 10 * K.S
+		elif r.get_center().x < vs.x / 2.0:  # a list down the left
+			want.position.x = r.end.x + 12 * K.S
+		else:  # down the right
+			want.position.x = r.position.x - want.size.x - 12 * K.S
+	return want
+
+static func avoid(tree: SceneTree, want: Rect2) -> Rect2:
+	for tu in tree.get_nodes_in_group("cc_turn_ui"):
+		if tu.is_inside_tree():
+			want = tu.clear_of(want)
+	return want
+
+# The same, asked of whichever turn bar is on screen (none: -INF).
+static func top_clear(tree: SceneTree, over: Rect2) -> float:
+	var low := -INF
+	for tu in tree.get_nodes_in_group("cc_turn_ui"):
+		if tu.is_inside_tree():
+			low = maxf(low, tu.covered_bottom(over))
+	return low
+
+# A condition's amber (the turn order's line): darker on a light theme (Vellum), so it reads.
+func _amber() -> Color:
+	return Color("#e0a050") if t.bg.fill.get_luminance() < 0.5 else Color("#9a5a14")
+
+# The character's theme changed (the sheet's art menu): the turn order and its pop-ups follow.
+func apply_theme(theme_id: String) -> void:
+	t = Themes.get_theme(theme_id)
+	_close_pop()
+	_dirty = true
+
+func set_character(c: Dictionary, theme_id := "") -> void:
+	ch = c
+	t = Themes.get_theme(theme_id if theme_id != "" else "obsidian")
+	_kit_for = ""
+	_close_pop()
+	_dirty = true
+
+func _pref(key: String, def: String) -> String:
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	return str(cf.get_value("app", key, def))
+
+func _set_pref(key: String, v: String) -> void:
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	cf.set_value("app", key, v)
+	cf.save(PREFS)
+
+var force_mode := ""  # renders: "bar" or "list", without touching the device's choice
+
+func list_mode() -> bool:
+	if force_mode != "":
+		return force_mode == "list"
+	return _pref("tracker", "bar") == "list"
+
+func _hook(n) -> void:
+	if n == net:
+		return
+	net = n
+	if net != null:
+		for sig in ["fight_changed", "turn_changed", "map_changed", "sheets_changed"]:
+			net.connect(sig, func(): _dirty = true)
+
+func _process(_d: float) -> void:
+	_hook(get_tree().root.get_node_or_null("TableNet"))
+	var want: bool = active and net != null and net.in_fight() and not t.is_empty()
+	if not want:
+		if get_child_count() > 0:
+			_clear()
+		return
+	var pl := _place()
+	if pl[0] != _area or pl[1] != _on_map:
+		_area = pl[0]
+		_on_map = pl[1]
+		_dirty = true
+	_map = pl[2]
+	# Hit points or death saves changed (a hit, a heal on the sheet): the strip and circles follow.
+	var now := Time.get_ticks_msec()
+	if now - _ds_at > 400 and not ch.is_empty():
+		_ds_at = now
+		var st = ch.get("state", {})
+		var sig := str(st.get("damage", 0)) + "/" + str(st.get("deathSaves", "")) if st is Dictionary else ""
+		if sig != _ds_sig:
+			_ds_sig = sig
+			_dirty = true
+			if _map != null and is_instance_valid(_map._canvas):
+				_map._canvas.queue_redraw()  # your token darkens when you're down (map_view._player_down)
+	if _dirty:
+		_dirty = false
+		_build()
+		var k := _all_down_key(net.fight)
+		if k != "" and k != _end_asked:
+			_end_wait = k
+	_check_all_down()
+
+# Where it goes: under a map's top bar (the map in view), else along the bottom of the screen
+# over the sheet, above its tabs.
+func _place() -> Array:
+	for m in get_tree().get_nodes_in_group("cc_maps"):
+		if m.is_visible_in_tree() and m.size.x > 0 and m.has_method("turn_area"):
+			return [m.turn_area(), true, m]
+	var vr := get_viewport_rect()
+	return [Rect2(Vector2(0, 0), Vector2(vr.size.x, vr.size.y - 50 * K.S)), false, null]
+
+func _clear() -> void:
+	for c in get_children():
+		c.queue_free()
+	_tracker = null
+	_strip = null
+	_pill = null
+	_ask = null
+	_pop = null
+
+func _build() -> void:
+	var keep_pop := is_instance_valid(_pop)
+	for c in get_children():
+		if c != _pop:
+			c.queue_free()
+	if not keep_pop:
+		_pop = null
+	var f: Dictionary = net.fight
+	var me: Dictionary = net.my_entry()
+	var mine: bool = net.is_my_turn()
+	var narrow := _area.size.x < 600 * K.S
+	_pdeath = {}
+	_pill = null
+	# The tracker.
+	if _on_map and list_mode():
+		_tracker = _list(f)
+		_tracker.position = _area.position + Vector2(8, 0) * K.S
+		_tracker.custom_minimum_size.x = 260 * K.S
+		_tracker.size = Vector2(260 * K.S, 0)
+	else:
+		_tracker = _bar(f, not _on_map)
+	add_child(_tracker)
+	# The call for initiative, or your turn.
+	var bottom: Control = null
+	if not me.is_empty() and me.get("init") == null and _later != str(f.get("id", "")):
+		bottom = _ask_card(me)
+	elif mine:
+		bottom = _turn_strip(narrow)
+	if bottom != null:
+		add_child(bottom)
+		_strip = bottom
+	# Down at 0 HP: the circles top centre of the map, a reminder on every turn (the user, 2026-12-07).
+	var dstate := _my_death_state()
+	if _on_map and dstate != "":
+		_pill = _death_pill(dstate)
+		add_child(_pill)
+	_layout.call_deferred()
+	get_tree().process_frame.connect(_layout, CONNECT_ONE_SHOT)
+	if _map != null and is_instance_valid(_map._canvas):
+		_map._canvas.queue_redraw()  # a player down or up again: their token (map_view._player_down)
+	if keep_pop:
+		move_child(_pop, -1)
+
+# Bars sit by their content's size: placed once it's known.
+func _layout() -> void:
+	if is_instance_valid(_scroll) and is_instance_valid(_inner):
+		var m := _inner.get_combined_minimum_size()
+		if _on_map and list_mode():
+			_scroll.custom_minimum_size = Vector2(0, minf(m.y, _area.size.y - 140 * K.S))
+		else:
+			_scroll.custom_minimum_size = Vector2(minf(m.x, _area.size.x - 240 * K.S), m.y)
+	if is_instance_valid(_tracker) and not (_on_map and list_mode()):
+		var w: float = minf(_tracker.get_combined_minimum_size().x, _area.size.x - 16 * K.S)
+		_tracker.size = Vector2(w, 0)
+		var y := _area.position.y if _on_map else _area.end.y - _tracker.get_combined_minimum_size().y - 6 * K.S
+		if not _on_map and is_instance_valid(_strip):
+			y = _area.end.y - _strip.get_combined_minimum_size().y - _tracker.get_combined_minimum_size().y - 12 * K.S
+		_tracker.position = Vector2(_area.position.x + (_area.size.x - w) / 2.0, y)
+	if is_instance_valid(_tracker) and _on_map and list_mode():
+		var room := _area.size.y - (_strip.get_combined_minimum_size().y + 14 * K.S if is_instance_valid(_strip) else 0.0)
+		_tracker.size.y = minf(_tracker.get_combined_minimum_size().y, room)
+	if is_instance_valid(_strip):
+		var sw := minf(_strip.get_combined_minimum_size().x, _area.size.x - 12 * K.S)
+		_strip.size = Vector2(sw, 0)
+		var sh := _strip.get_combined_minimum_size().y
+		_strip.position = Vector2(_area.position.x + (_area.size.x - sw) / 2.0, _area.end.y - sh - 6 * K.S)
+	# The circles: top centre, under the bar across the top (beside a list down the side).
+	if is_instance_valid(_pill):
+		var pm := _pill.get_combined_minimum_size()
+		_pill.size = pm
+		var want := Rect2(Vector2(_area.position.x + (_area.size.x - pm.x) / 2.0, _area.position.y + 6 * K.S), pm)
+		if is_instance_valid(_tracker) and not (_on_map and list_mode()):
+			want.position.y = _tracker.position.y + _tracker.get_combined_minimum_size().y + 8 * K.S
+		elif is_instance_valid(_tracker):
+			var tr := Rect2(_tracker.position, _tracker.size)
+			if tr.intersects(want):
+				want.position.x = maxf(want.position.x, tr.end.x + 12 * K.S)
+		_pill.position = want.position
+
+# ---------- faces ----------
+
+func _tex_of(e: Dictionary) -> Texture2D:
+	if str(e.get("art", "")) != "":
+		return load("res://ui/map_view.gd").monster_pic(str(e.art))
+	if str(e.get("dev", "")) != "" and str(e.dev) == net.device_id() and not ch.is_empty():
+		return Portraits.texture(str(ch.get("id", "")))
+	if str(e.get("dev", "")) != "":
+		return net.pic_texture(str(e.dev))
+	return null
+
+func _face(e: Dictionary, sz: float, on: bool, dim: bool) -> Control:
+	var tex := _tex_of(e)
+	var col := Color(str(e.get("color", "#888888"))) if str(e.get("color", "")) != "" else Color(0.5, 0.5, 0.55)
+	var name := str(e.get("name", "?"))
+	return K.drawn(Vector2(sz, sz), func(c: Control):
+		var at := c.size / 2.0
+		var r := sz * K.S / 2.0 - 2 * K.S
+		var a := 0.45 if dim else 1.0
+		if tex != null:
+			var pts := K.frame_points("circle", at, r)
+			var ts := Vector2(tex.get_size())
+			var side := minf(ts.x, ts.y)
+			var o := Vector2((ts.x - side) / 2.0, (ts.y - side) * 0.25)
+			var uvs := PackedVector2Array()
+			for q in pts:
+				uvs.append((o + (Vector2(0.5, 0.5) + (q - at) / (2.0 * r)) * side) / ts)
+			c.draw_colored_polygon(pts, Color(1, 1, 1, a), uvs, tex)
+		else:
+			c.draw_circle(at, r, Color(col, a))
+			var ini: String = load("res://ui/map_view.gd")._initials(name)
+			var fs := int(r * 0.85)
+			var w: float = t.fb.get_string_size(ini, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			c.draw_string(t.fb, at + Vector2(-w / 2, fs * 0.36), ini, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, a) if col.get_luminance() < 0.55 else Color(0.08, 0.08, 0.1, a))
+		c.draw_arc(at, r, 0, TAU, 32, t.accent if on else Color(t.text2, 0.6 * a), (3.0 if on else 1.2) * K.S, true))
+
+static func short_cond(n: String) -> String:
+	return {"Incapacitated": "Incap", "Unconscious": "Uncon", "Frightened": "Fright", "Restrained": "Restr", "Concentration": "Conc"}.get(n, n)
+
+func _cond_text(e: Dictionary) -> String:
+	var parts := []
+	for c in e.get("conds", []):
+		parts.append(short_cond(str(c.n)) + ((" %d" % int(c.left)) if int(c.get("left", -1)) > 0 else ""))
+	return " · ".join(parts)
+
+func _down(e: Dictionary) -> bool:
+	if str(e.get("dev", "")) != "":
+		return str(_player_death(e).get("state", "")) != ""
+	if _map == null:
+		return false
+	for tk in _map._tokens():
+		if str(tk.get("id", "")) == str(e.id):
+			return tk.has("hp") and int(tk.hp) <= 0
+	return false
+
+func _hp(e: Dictionary) -> String:
+	if _map == null or not net.is_dm():
+		return ""
+	for tk in _map._tokens():
+		if str(tk.get("id", "")) == str(e.id) and tk.has("hp"):
+			return "%d HP" % int(tk.hp)
+	return ""
+
+func _chip(text: String, fn: Callable, main := false, size := 13.0) -> Control:
+	var p := K.P({"fill": Color(t.accent, 0.92) if main else Color(t.bg.fill2, 0.95), "radius": 14,
+		"border": Color(t.accent, 0.5), "bw": 1.0}, K.L(text, t.fb, size, t.bg.fill2 if main else t.text, HORIZONTAL_ALIGNMENT_CENTER), [10, 5, 10, 5])
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(p, fn)
+	return p
+
+func _panel(content: Control, pad := [8, 6, 8, 6]) -> Control:
+	var p := K.P({"fill": Color(t.bg.fill2, 0.93), "radius": 14, "border": Color(t.accent, 0.3), "bw": 1.0, "shadow": true}, content, pad)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	return p
+
+func _round_text(f: Dictionary) -> String:
+	if int(f.get("round", 0)) == 0:
+		var w := Fight.waiting(f).size()
+		return "Initiative" + (" · %d to roll" % w if w > 0 else "")
+	return "Round %d" % int(f.round)
+
+# ---------- A: the bar ----------
+
+func _bar(f: Dictionary, sheet_only: bool) -> Control:
+	var hb := K.HB(8)
+	hb.add_child(K.center_v(K.L(_round_text(f), t.fb, 12, t.text2)))
+	var faces := K.HB(6)
+	var cur := str(f.get("cur", ""))
+	var small := 26.0 if sheet_only else 30.0
+	for e in f.get("list", []):
+		var on := str(e.id) == cur
+		var waiting: bool = e.get("init") == null
+		var col := K.VB(1)
+		var conds := _cond_text(e)
+		var pd := _player_death(e)
+		if not pd.is_empty() and pd.state == "down":
+			col.add_child(K.center(DeathSaves.pips(t, int(pd.success), int(pd.fail), 7.0)))
+		elif not pd.is_empty():
+			col.add_child(K.L("Stable" if pd.state == "stable" else "Dead", t.fb, 9, t.success if pd.state == "stable" else t.danger, HORIZONTAL_ALIGNMENT_CENTER))
+		else:
+			col.add_child(K.L(conds if conds != "" else " ", t.fb, 9, _amber(), HORIZONTAL_ALIGNMENT_CENTER))
+		col.add_child(K.center(_face(e, small + (8 if on else 0), on, waiting or _down(e))))
+		col.add_child(K.L("?" if waiting else str(int(e.init)), t.fn, 10, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER))
+		col.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(col, _detail.bind(str(e.id)))
+		faces.add_child(col)
+	var sc := ScrollContainer.new()
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	sc.add_child(faces)
+	sc.mouse_filter = Control.MOUSE_FILTER_PASS
+	_scroll = sc
+	_inner = faces
+	hb.add_child(sc)
+	if net.is_dm():
+		hb.add_child(K.center_v(_chip("Begin ›" if int(f.get("round", 0)) == 0 else "Next ›", func(): net.fight_op({"op": "next"}), true)))
+	var m := {} if sheet_only else _monster_now()
+	if not m.is_empty():
+		hb.add_child(K.center_v(_attack_chip(m)))
+	if not sheet_only:
+		var sw := _chip("≡", func():
+			_set_pref("tracker", "list")
+			_dirty = true)
+		sw.tooltip_text = "Show the turn order as a list"
+		hb.add_child(K.center_v(sw))
+	if net.is_dm():
+		hb.add_child(K.center_v(_chip("End", _end_fight)))
+	if not m.is_empty() and _atk_open == str(m.e.id):
+		var under := _attack_rows(m)
+		under.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		under.custom_minimum_size.x = 300 * K.S
+		return _panel(K.VB(6, [hb, under]))
+	return _panel(hb)
+
+# ---------- the DM: who the monster on its turn attacks ----------
+# A, with B's labels (the user's pick, 2026-12-07: mockups/shots/app/attack-button-options.png):
+# an Attack button on the monster's row in the list, or beside Next on the bar; the players open
+# right there, nearest first, "in reach" outlined, else how far. Nothing else covers it.
+
+var _atk_open := ""  # the monster whose choice is open
+
+# The DM, on a monster's turn, with the map on screen: {e: its entry, tk: its token}, or {}.
+func _monster_now() -> Dictionary:
+	if not net.is_dm() or not _on_map or _map == null or not is_instance_valid(_map):
+		return {}
+	var e := Fight.entry(net.fight, str(net.fight.get("cur", "")))
+	if e.is_empty() or str(e.get("dev", "")) != "":
+		return {}
+	for tk in _map._tokens():
+		if str(tk.get("id", "")) == str(e.id):
+			return {"e": e, "tk": tk}
+	return {}
+
+# The map opens it when a monster's turn starts with nobody to attack.
+func open_attack(id: String) -> void:
+	_atk_open = id
+	_dirty = true
+
+func _attack_chip(m: Dictionary) -> Control:
+	var open := _atk_open == str(m.e.id)
+	var c := _chip("Attack ▴" if open else "Attack ▾", func():
+		_atk_open = "" if open else str(m.e.id)
+		_dirty = true, not open, 12)
+	c.tooltip_text = "Who is it attacking?"
+	return c
+
+func _attack_rows(m: Dictionary) -> Control:
+	var DmCard = load("res://ui/dm_card.gd")
+	var me: Dictionary = m.tk
+	var reach: int = DmCard.reach_squares(load("res://core/monsters.gd").stats(str(me.get("art", ""))))
+	var toks: Array = _map._tokens()
+	var bench: Dictionary = _map._bench()
+	var now := str(me.get("target", ""))
+	var rows := []
+	for i in toks.size():
+		var tk: Dictionary = toks[i]
+		if tk.get("me", false) or str(tk.get("owner", "")) != "":
+			rows.append({"tk": tk, "far": -1 if bench.has(i) else DmCard.gap(me, tk, _map)})
+	rows.sort_custom(func(x, y): return (x.far if x.far >= 0 else 9999) < (y.far if y.far >= 0 else 9999))
+	var v := K.VB(4, [K.L("Who is it attacking?", t.fb, 12, t.accent)])
+	for r in rows:
+		var tk: Dictionary = r.tk
+		var near: bool = r.far >= 0 and r.far <= reach
+		var where := "in reach" if near else ("away" if r.far < 0 else "%d sq" % r.far)
+		var mp = _map
+		var face := K.drawn(Vector2(24, 24), func(c: Control): mp._draw_token(c, tk, c.size / 2.0, c.size.x / 2.0 - 1 * K.S, false))
+		var cur: bool = str(tk.get("id", "")) == now and now != ""
+		var hb := K.HB(8, [K.center_v(face), K.expand(K.center_v(K.L(str(tk.get("name", "")) + ("  · now" if cur else ""), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))),
+			K.center_v(K.L(where, t.fb, 11, t.accent if near else t.text2, HORIZONTAL_ALIGNMENT_RIGHT))])
+		var p := K.P({"fill": Color(t.accent, 0.14 if cur else 0.04), "radius": 8, "border": Color(t.accent, 0.9 if near else 0.25), "bw": 1.5 if near else 1.0}, hb, [8, 4, 8, 4])
+		p.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(p, _aim_monster.bind(str(me.get("id", "")), str(tk.get("id", ""))))
+		v.add_child(p)
+	if rows.is_empty():
+		v.add_child(K.L("No players on the map.", t.fb, 12, t.text2))
+	var none := K.L("Nobody", t.fb, 12, t.text2)
+	none.mouse_filter = Control.MOUSE_FILTER_STOP
+	none.custom_minimum_size.y = 26 * K.S
+	K.on_tap(none, _aim_monster.bind(str(me.get("id", "")), ""))
+	v.add_child(none)
+	return v
+
+# Aims the monster (by id: tokens may have moved since), as its card's picker does.
+func _aim_monster(id: String, at: String) -> void:
+	if _map != null and is_instance_valid(_map):
+		var toks: Array = _map._tokens()
+		var i := -1
+		var j := -1
+		for k in toks.size():
+			if str(toks[k].get("id", "")) == id:
+				i = k
+			if at != "" and str(toks[k].get("id", "")) == at:
+				j = k
+		if i >= 0:
+			_map.aim(i, j)
+			if _map._sel == i:
+				_map._show_token_bar()
+			_map._canvas.queue_redraw()
+	_atk_open = ""
+	_dirty = true
+
+# ---------- B: the list ----------
+
+func _list(f: Dictionary) -> Control:
+	var v := K.VB(4)
+	var sw := _chip("▭", func():
+		_set_pref("tracker", "bar")
+		_dirty = true)
+	sw.tooltip_text = "Show the turn order as a bar"
+	var head := K.HB(6, [K.expand(K.L(_round_text(f), t.fh, 16, t.accent)), sw])
+	if net.is_dm():
+		head.add_child(_chip("End", _end_fight))
+	v.add_child(head)
+	var rows := K.VB(3)
+	var cur := str(f.get("cur", ""))
+	var m := _monster_now()
+	for e in f.get("list", []):
+		var on := str(e.id) == cur
+		var waiting: bool = e.get("init") == null
+		var info := K.VB(0)
+		info.add_child(K.L(str(e.name), t.fb, 14, t.text if not _down(e) else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+		var sub := _cond_text(e)
+		var hp := _hp(e)
+		var pd := _player_death(e)
+		if not pd.is_empty():
+			# A player down at 0 HP: their death saves (the DM sees every pass or fail).
+			var dl := K.HB(6, [K.center_v(K.L("Stable" if pd.state == "stable" else ("Dead" if pd.state == "dead" else "Down"), t.fb, 11, t.danger if pd.state != "stable" else t.success))])
+			if pd.state == "down":
+				dl.add_child(K.center_v(DeathSaves.pips(t, int(pd.success), int(pd.fail), 11.0)))
+			info.add_child(dl)
+		elif sub != "" or hp != "":
+			info.add_child(K.L(" · ".join([hp, sub].filter(func(x): return x != "")), t.fb, 11, _amber() if sub != "" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+		var num := K.L("?" if waiting else str(int(e.init)), t.fn, 15, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER)
+		num.custom_minimum_size.x = 26 * K.S
+		var line := K.HB(8, [K.center_v(num), K.center_v(_face(e, 28, on, waiting or _down(e))), K.expand(info)])
+		var atk := on and not m.is_empty() and str(m.e.id) == str(e.id)
+		if atk:
+			line.add_child(K.center_v(_attack_chip(m)))
+		var row := K.P({"fill": Color(t.accent, 0.18) if on else Color(t.text, 0.04), "radius": 10, "border": Color(t.accent, 0.7) if on else Color(0, 0, 0, 0), "bw": 1.0},
+			line, [6, 4, 8, 4])
+		row.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(row, _detail.bind(str(e.id)))
+		rows.add_child(row)
+		if atk and _atk_open == str(e.id):
+			rows.add_child(_attack_rows(m))
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(sc, t)
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(rows)
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll = sc
+	_inner = rows
+	v.add_child(sc)
+	if net.is_dm():
+		v.add_child(_chip("Begin ›" if int(f.get("round", 0)) == 0 else "Next turn ›", func(): net.fight_op({"op": "next"}), true, 14))
+	return _panel(v, [10, 8, 10, 10])
+
+func _end_fight(why := "") -> void:
+	var body := [K.L(why, t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})] if why != "" else []
+	_popup("End the fight?", body, [["End it", func():
+		_close_pop()
+		net.fight_op({"op": "end"})], ["Not yet", _close_pop]])
+
+# The DM: when every monster in the fight is down, "End the fight?" comes up once (the user's
+# suggestion, 2026-12-07), after the damage card has gone (an Undo there would bring one back).
+# "Not yet" keeps it away until a monster joins or gets up and they're all down again.
+var _end_asked := ""  # the fight and its monsters when last asked
+var _end_wait := ""  # all down: waiting for the cards to go
+
+func _all_down_key(f: Dictionary) -> String:
+	if not net.is_dm() or not net.in_fight():
+		return ""
+	var mons: Array = f.get("list", []).filter(func(e): return str(e.get("dev", "")) == "")
+	if mons.is_empty():
+		return ""
+	var toks: Array = net.table_tokens()
+	if toks.is_empty() and _map != null:
+		toks = _map._tokens()
+	var ids := []
+	for e in mons:
+		var tk: Dictionary = {}
+		for x in toks:
+			if x is Dictionary and str(x.get("id", "")) == str(e.id):
+				tk = x
+				break
+		if tk.is_empty() or not tk.has("hp") or int(tk.hp) > 0:
+			return ""
+		ids.append(str(e.id))
+	return str(f.get("id", "")) + ":" + ",".join(ids)
+
+func _check_all_down() -> void:
+	if _end_wait == "":
+		return
+	var cards = get_tree().root.get_node_or_null("HitCards/Box")
+	if (cards != null and cards.get_child_count() > 0) or is_instance_valid(_pop):
+		return
+	var key := _all_down_key(net.fight)
+	if key == _end_wait:
+		_end_asked = key
+		_end_fight("Every monster is down.")
+	_end_wait = ""
+
+# ---------- one creature: conditions, place, initiative ----------
+
+func _detail(id: String) -> void:
+	var e: Dictionary = Fight.entry(net.fight, id)
+	if e.is_empty():
+		return
+	var dm: bool = net.is_dm()
+	var own: bool = str(e.get("dev", "")) == net.device_id()
+	var body := []
+	var line := "Waiting for their initiative roll" if e.get("init") == null else "Initiative %d%s · %s in the order" % [int(e.init), (" (d20 %d)" % int(e.d)) if int(e.get("d", 0)) > 0 else "", _nth(Fight.place(net.fight, id))]
+	body.append(K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var have := {}
+	for c in e.get("conds", []):
+		have[str(c.n)] = int(c.get("left", -1))
+	if have.is_empty():
+		body.append(K.L("No conditions.", t.fb, 13, t.text2))
+	if dm:
+		var rr := HFlowContainer.new()
+		rr.add_theme_constant_override("h_separation", int(6 * K.S))
+		rr.add_child(K.center_v(K.L("Rounds:", t.fb, 12, t.text2)))
+		for n in [-1, 1, 2, 3, 10]:
+			rr.add_child(_chip("until removed" if n < 0 else str(n), func():
+				_rounds = n
+				_detail(id), _rounds == n, 12))
+		body.append(rr)
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", int(6 * K.S))
+		flow.add_theme_constant_override("v_separation", int(6 * K.S))
+		for n in Play.CONDITIONS:
+			var on := have.has(n)
+			var label: String = n + ((" · %d" % have[n]) if on and int(have[n]) > 0 else "")
+			flow.add_child(_chip(label, func():
+				net.fight_op({"op": "cond", "id": id, "n": n, "on": not on, "left": _rounds})
+				_close_pop(), on, 12))
+		body.append(flow)
+	else:
+		var flow2 := HFlowContainer.new()
+		flow2.add_theme_constant_override("h_separation", int(6 * K.S))
+		for n in have:
+			flow2.add_child(_chip(n + ((" · %d rounds" % have[n]) if int(have[n]) > 0 else ""), func(): pass, false, 12))
+		body.append(flow2)
+	var btns := []
+	if own and e.get("init") == null:
+		btns.append(["Roll initiative", func():
+			_close_pop()
+			_later = ""
+			_dirty = true])
+	if dm:
+		var i: int = Fight.index_of(net.fight, id)
+		btns.append(["Earlier", func():
+			net.fight_op({"op": "order", "id": id, "to": maxi(0, i - 1)})
+			_close_pop()])
+		btns.append(["Later", func():
+			net.fight_op({"op": "order", "id": id, "to": i + 1})
+			_close_pop()])
+		btns.append(["Set initiative", func():
+			_close_pop()
+			var r: Dictionary = await RollPad.ask(get_tree(), t, "Initiative · %s" % str(e.name), "total", 0, "Their d20 plus their bonus, added up.")
+			if r.has("n"):
+				net.fight_op({"op": "init", "id": id, "total": int(r.n), "d": 0})])
+		btns.append(["Take out of the fight", func():
+			net.fight_op({"op": "remove", "id": id})
+			_close_pop()])
+	_popup(str(e.name), body, btns)
+
+static func _nth(n: int) -> String:
+	if n <= 0:
+		return "not yet"
+	var suf := "th"
+	if n % 100 < 11 or n % 100 > 13:
+		suf = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+	return "%d%s" % [n, suf]
+
+# side: a small word at the title's right ("one per turn"). dock: on an upright screen (a phone
+# held upright) the card sits at the bottom edge, full width, in thumb reach.
+func _popup(title: String, body: Array, btns: Array, first_main := true, side := "", dock := false) -> void:
+	_close_pop()
+	var dim := Control.new()
+	K.full(dim)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.35)
+	K.full(shade)
+	dim.add_child(shade)
+	K.on_tap(shade, _close_pop)
+	var v := K.VB(10)
+	if side != "":
+		v.add_child(K.HB(8, [K.expand(K.L(title, t.fh, 20, t.accent)), K.center_v(K.L(side, t.fb, 12, t.text2))]))
+	else:
+		v.add_child(K.L(title, t.fh, 20, t.accent))
+	for b in body:
+		v.add_child(b)
+	if btns.size():
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", int(8 * K.S))
+		flow.add_theme_constant_override("v_separation", int(8 * K.S))
+		for b in btns:
+			flow.add_child(_chip(b[0], b[1], first_main and b == btns[0], 14))
+		v.add_child(flow)
+	var card := K.P(t.sheet, v, [18, 14, 18, 16])
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	var vs0 := get_viewport_rect().size
+	var low := dock and vs0.y > vs0.x * 1.15
+	var w := minf(460 * K.S, vs0.x - 24 * K.S) if not low else vs0.x - 16 * K.S
+	card.custom_minimum_size.x = w
+	dim.add_child(card)
+	add_child(dim)
+	_pop = dim
+	var place := func():
+		if is_instance_valid(card):
+			var vs := get_viewport_rect().size
+			card.size = Vector2(w, 0)
+			var h := card.get_combined_minimum_size().y
+			card.position = Vector2((vs.x - w) / 2.0, maxf(12 * K.S, vs.y - h - 10 * K.S if low else (vs.y - h) / 2.0))
+	place.call_deferred()
+
+func _close_pop() -> void:
+	if is_instance_valid(_pop):
+		_pop.queue_free()
+	_pop = null
+
+# ---------- the call for initiative ----------
+
+func _ask_card(me: Dictionary) -> Control:
+	var c: Dictionary = Rules.compute(ch) if not ch.is_empty() else {}
+	var bonus := int(c.get("initiative", {}).get("total", 0)) if c.get("initiative") is Dictionary else 0
+	var adv: bool = c.get("initiative", {}).get("advantage", false) if c.get("initiative") is Dictionary else false
+	var v := K.VB(8)
+	v.add_child(K.L("Roll for initiative!", t.fh, 19, t.accent))
+	v.add_child(K.L("%s: d20 %s %d%s" % [str(me.name), "+" if bonus >= 0 else "−", absi(bonus), " with advantage" if adv else ""], t.fb, 14, t.text))
+	var real := RollPad.real_dice()
+	var app_roll := func():
+		var r := Play.roll_d20(ch, "init", "dex")
+		var total := int(r.d) + bonus - int(r.minus)
+		net.fight_op({"op": "init", "id": str(me.id), "total": total, "d": int(r.d)})
+		net.say("init", "Initiative: d20 (%s) %s %d = %d" % [", ".join(r.dice.map(func(x): return str(x))), "+" if bonus >= 0 else "−", absi(bonus), total], 5)
+	var pad_roll := func():
+		var r: Dictionary = await RollPad.ask(get_tree(), t, "Initiative · %s" % str(me.name), "d20", bonus, "Roll two d20s and keep the higher (advantage)." if adv else "")
+		if r.has("n"):
+			net.fight_op({"op": "init", "id": str(me.id), "total": int(r.total), "d": int(r.n), "real": true})
+		elif r.has("app"):
+			app_roll.call()
+	var later := func():
+		_later = str(net.fight.get("id", ""))
+		_dirty = true
+	var row := K.HB(8)
+	if real:
+		row.add_child(_chip("Enter my roll", pad_roll, true, 15))
+		row.add_child(_chip("Roll it for me", app_roll, false, 15))
+	else:
+		row.add_child(_chip("Roll d20 %s %d" % ["+" if bonus >= 0 else "−", absi(bonus)], app_roll, true, 15))
+		row.add_child(_chip("I rolled real dice", pad_roll, false, 15))
+	row.add_child(_chip("Later", later, false, 15))
+	v.add_child(row)
+	return _panel(v, [16, 12, 16, 14])
+
+# ---------- your turn: the strip ----------
+
+func _turn_kit() -> Dictionary:
+	var id := str(ch.get("id", ""))
+	if _kit_for != id or _kit.is_empty():
+		_kit = Fight.turn_kit(ch, Rules.compute(ch)) if not ch.is_empty() else Fight.turn_kit({}, {})
+		_kit_for = id
+	return _kit
+
+# How far the player may still move this turn, in feet, in the mode chosen (walk or fly).
+static func move_left(tu: Dictionary, kit: Dictionary) -> Array:
+	var speed := int(kit.get(str(tu.get("mode", "walk")), 0))
+	if speed <= 0:
+		speed = int(kit.get("walk", 30))
+	var allowed := speed * (1 + int(tu.get("dash", 0)))
+	return [maxi(0, allowed - int(tu.get("moved", 0))), allowed]
+
+var _folded := false  # a phone with the sheet only: the strip folded to one line (tap its title)
+var _fold_was := false
+
+# The upright Map screen (ui/table_map.gd) folds the strip while it's open, so the map keeps its
+# room on your turn; its title still opens it. As it was again when the map closes.
+func fold_for_map(on: bool) -> void:
+	if on:
+		_fold_was = _folded
+		_folded = true
+	else:
+		_folded = _fold_was
+	_dirty = true
+var _narrow := false
+
+func _turn_strip(narrow: bool) -> Control:
+	_narrow = narrow
+	var dstate := _my_death_state()
+	if dstate != "":
+		return _death_strip(narrow, dstate)
+	var tu: Dictionary = net.my_turn()
+	var title := K.L("%s's turn  %s" % [str(net.my_entry().get("name", "Your")), ("▴ open" if _folded else "▾ fold") if not _on_map else ""], t.fb, 12, t.accent)
+	if not _on_map:
+		title.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(title, func():
+			_folded = not _folded
+			_dirty = true)
+	if _folded and not _on_map:
+		var e2 := _chip("End turn", _end_turn, true, 14)
+		return _panel(K.HB(10, [K.expand(K.center_v(title)), e2]), [12, 6, 8, 6])
+	var kit := _turn_kit()
+	var flow: Container = HFlowContainer.new() if narrow else K.HB(8)
+	flow.add_theme_constant_override("h_separation", int(8 * K.S))
+	flow.add_theme_constant_override("v_separation", int(8 * K.S))
+	# Action: a dot per attack (Extra Attack: two); another action done shows its name.
+	var attacks := int(kit.attacks) * (2 if tu.get("surge", false) else 1)
+	var used := int(tu.get("attacks", 0))
+	var others: Array = tu.get("did", []).filter(func(x): return x != "" and not x.begins_with("Bonus:"))
+	var act_sub: Control
+	if used == 0 and tu.get("action", false):
+		act_sub = K.L(", ".join(others) if others.size() else "Used", t.fb, 15, t.text2)
+	else:
+		act_sub = K.HB(6, [K.L("%d attack%s" % [attacks, "" if attacks == 1 else "s"], t.fb, 15, t.text), K.center_v(K.pips(attacks, attacks - mini(used, attacks), t.accent, Color(t.text2, 0.5), 5.0))])
+	var all_used: bool = (used >= attacks) or (used == 0 and tu.get("action", false) and not tu.get("surge", false))
+	flow.add_child(_tile("Action", act_sub, t.accent, all_used, _action_list))
+	# The Bonus action tile: the one thing to do, "N ready", "Used: X", or "None" (nothing on the
+	# sheet gives one; it still opens the list).
+	var bonus_used: bool = tu.get("bonus", false)
+	var bopts: Array = _bonus_opts().filter(func(x): return x.ok)
+	var bn := "Used: " + bonus_by(tu) if bonus_used else ("None" if bopts.is_empty() else (str(bopts[0].name).split(" ×")[0] if bopts.size() == 1 else "%d ready" % bopts.size()))
+	flow.add_child(_tile("Bonus action", K.L(bn, t.fb, 15, t.text if not bonus_used and bopts.size() else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), BONUS_COL, bonus_used or bopts.is_empty(), _bonus_list))
+	flow.add_child(_move_tile(tu, kit))
+	var ru: bool = net.reaction_used
+	flow.add_child(_tile("Reaction", K.L("Used" if ru else "Ready", t.fb, 15, t.text if not ru else t.text2), Color("#6cc08a"), ru, func():
+		net.reaction_used = not net.reaction_used
+		net.turn_changed.emit()))
+	var end := K.P({"fill": t.accent, "radius": 12, "top_hi": Color(1, 1, 1, 0.2)}, K.L("End turn", t.fb, 16, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [16, 10, 16, 10])
+	end.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(end, _end_turn)
+	flow.add_child(K.center_v(end) if not narrow else end)
+	var v := K.VB(4, [title, flow])
+	# Concentrating: the line under the title (the user, 2026-12-08), with Drop and Move the mark.
+	var shc = _sheet()
+	if shc != null and shc.has_method("conc_line_ui"):
+		var cl = shc.conc_line_ui(12, func(): _dirty = true)
+		if cl != null:
+			v.add_child(cl)
+			v.move_child(cl, 1)
+	if narrow:
+		flow.custom_minimum_size.x = _area.size.x - 40 * K.S
+	return _panel(v, [10, 6, 10, 8])
+
+# ---------- down at 0 HP: death saves (the user's pick, 2026-12-07: A with C's Hit Points card,
+# mockups/shots/app/death-saves-options.png; the circles also top centre of the map) ----------
+
+# This device's character: "" (up), "down", "stable" or "dead". The DM's screen: "".
+func _my_death_state() -> String:
+	if ch.is_empty() or net == null or net.is_dm_profile(ch) or net.my_entry().is_empty():
+		return ""
+	return Play.death_state(ch)
+
+# A player in the turn order who is down: {state, success, fail}, or {} (up, or a monster). Yours
+# from your sheet; another player's from the fight (their device sends it), else the DM's copy
+# of their sheet.
+func _player_death(e: Dictionary) -> Dictionary:
+	var dev := str(e.get("dev", ""))
+	if dev == "" or net == null:
+		return {}
+	var id := str(e.get("id", ""))
+	if _pdeath.has(id):
+		return _pdeath[id]
+	var sh: Dictionary = {}
+	if dev == net.device_id():
+		sh = ch if not ch.is_empty() and not net.is_dm_profile(ch) else {}
+	elif e.get("ds") is Dictionary and not e.ds.is_empty():
+		# Another player's, as their device told the fight: every player sees it.
+		_pdeath[id] = {"state": str(e.ds.get("state", "down")), "success": int(e.ds.get("success", 0)), "fail": int(e.ds.get("fail", 0))}
+		return _pdeath[id]
+	elif net.is_dm():
+		sh = net.sheet_for(dev)
+	var out := {}
+	if not sh.is_empty():
+		var st: String = Play.death_state(sh)
+		if st != "":
+			var ds: Dictionary = Play.death_saves(sh)
+			out = {"state": st, "success": int(ds.success), "fail": int(ds.fail)}
+	_pdeath[id] = out
+	return out
+
+# Your turn while down: unconscious, so no action, bonus action, move or reaction; a death save
+# instead. End turn is always there (the app never stops anyone).
+func _death_strip(narrow: bool, state: String) -> Control:
+	var tu: Dictionary = net.my_turn()
+	var ds: Dictionary = Play.death_saves(ch)
+	var who := str(net.my_entry().get("name", "Your"))
+	var col: Color = t.success if state == "stable" else t.danger
+	var title := K.L("%s's turn · %s" % [who, DeathSaves.state_text(state)], t.fb, 12, col)
+	var rolled: Dictionary = tu.get("dsave", {}) if tu.get("dsave") is Dictionary else {}
+	var row: Container = HFlowContainer.new() if narrow else K.HB(12)
+	row.add_theme_constant_override("h_separation", int(12 * K.S))
+	row.add_theme_constant_override("v_separation", int(8 * K.S))
+	row.add_child(K.center_v(DeathSaves.pips(t, int(ds.success), int(ds.fail), 18.0, Callable(), true)))
+	var inner := K.VB(4, [K.L("Death save", t.fb, 11, t.text2), row])
+	if state == "down" and rolled.is_empty():
+		var real := RollPad.real_dice()
+		row.add_child(K.center_v(_red_btn("Enter my roll" if real else "Roll d20", _roll_death.bind(real), true)))
+		row.add_child(K.center_v(_red_btn("Roll it for me" if real else "Real dice", _roll_death.bind(not real), false)))
+		inner.add_child(K.L("No bonus. 10 or more: a success · a 1: two fails · a 20: up with 1 HP", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": narrow}))
+	elif not rolled.is_empty():
+		var good := str(rolled.get("said", "")).begins_with("a success")
+		row.add_child(K.center_v(K.L("%d: %s" % [int(rolled.get("d", 0)), str(rolled.get("said", ""))], t.fh, 18, t.success if good else t.danger)))
+		inner.add_child(K.L(DeathSaves.after_text(state), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": narrow}))
+	else:
+		inner.add_child(K.L(DeathSaves.after_text(state), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": narrow}))
+	var tile := K.P({"fill": Color(t.bg.fill, 0.97).lerp(Color(col, 0.97), 0.1), "radius": 12, "border": col, "bw": 1.5}, inner, [12, 6, 12, 8])
+	# End turn: bright once the save is rolled (or there's none to roll).
+	var ready := not rolled.is_empty() or state != "down"
+	var end := K.P({"fill": t.accent if ready else Color(t.bg.fill, 0.97).lerp(Color(t.accent, 0.97), 0.3), "radius": 12, "top_hi": Color(1, 1, 1, 0.2) if ready else Color(0, 0, 0, 0)},
+		K.L("End turn", t.fb, 16, t.bg.fill2 if ready else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [16, 10, 16, 10])
+	end.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(end, _end_turn)
+	var flow: Container = K.VB(8, [tile, end]) if narrow else K.HB(10, [tile, K.center_v(end)])
+	if narrow:
+		tile.custom_minimum_size.x = _area.size.x - 40 * K.S
+	return _panel(K.VB(4, [title, flow]), [10, 6, 10, 8])
+
+func _red_btn(text: String, fn: Callable, main: bool) -> Control:
+	var p := K.P({"fill": t.danger if main else Color(t.danger, 0.12), "radius": 10, "border": t.danger, "bw": 1.5},
+		K.L(text, t.fb, 15, t.bg.fill2 if main else t.danger, HORIZONTAL_ALIGNMENT_CENTER), [14, 6, 14, 6])
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(p, fn)
+	return p
+
+func _roll_death(real: bool) -> void:
+	var r: Dictionary = await DeathSaves.roll(get_tree(), t, ch, real, Callable())
+	if str(r.get("said", "")).begins_with("up"):
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "Death save: a 20! You're up with 1 HP.", "1 HP")
+	_dirty = true
+
+# The reminder top centre of the map while down: the circles (stable or dead: the word).
+func _death_pill(state: String) -> Control:
+	var ds: Dictionary = Play.death_saves(ch)
+	var col: Color = t.success if state == "stable" else t.danger
+	var row := K.HB(10, [K.center_v(K.L(DeathSaves.state_text(state), t.fb, 13, col))])
+	if state == "down":
+		row.add_child(K.center_v(DeathSaves.pips(t, int(ds.success), int(ds.fail), 16.0, Callable(), true)))
+	var p := K.P({"fill": Color(t.bg.fill2, 0.94), "radius": 14, "border": Color(col, 0.8), "bw": 1.5}, row, [12, 5, 12, 5])
+	_no_mouse(p)  # the map under it still takes taps
+	return p
+
+static func _no_mouse(c: Control) -> void:
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for k in c.get_children():
+		if k is Control:
+			_no_mouse(k)
+
+func _tile(title: String, sub: Control, col: Color, done: bool, fn: Callable) -> Control:
+	var v := K.VB(2, [K.L(title, t.fb, 11, t.text2), sub])
+	var p := K.P({"fill": Color(t.bg.fill, 0.9), "radius": 12, "border": Color(col, 0.35) if done else col, "bw": 1.5}, v, [10, 5, 10, 6])
+	p.custom_minimum_size.x = (104 if _narrow else 118) * K.S
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(p, fn)
+	return p
+
+func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
+	var ml := move_left(tu, kit)
+	var left: int = ml[0]
+	var allowed: int = ml[1]
+	var head := K.HB(6, [K.expand(K.L("Move", t.fb, 11, t.text2))])
+	if int(kit.fly) > 0:
+		for m in ["walk", "fly"]:
+			var on: bool = str(tu.get("mode", "walk")) == m
+			var l := K.L(m.capitalize(), t.fb, 11, t.accent if on else t.text2)
+			l.mouse_filter = Control.MOUSE_FILTER_STOP
+			K.on_tap(l, func():
+				tu.mode = m
+				net.turn_changed.emit())
+			head.add_child(l)
+	var bar := K.bar(float(left) / maxf(1.0, allowed), Color(t.text2, 0.22), Color("#5a96e6"), 14.0)
+	bar.custom_minimum_size.x = (96 if _narrow else 150) * K.S
+	var txt := K.L("%d of %d ft left" % [left, allowed], t.fb, 12, t.text)
+	var reset := K.L("↺ Reset", t.fb, 12, t.accent if int(tu.get("moved", 0)) > 0 else Color(t.text2, 0.5))
+	reset.mouse_filter = Control.MOUSE_FILTER_STOP
+	reset.tooltip_text = "Back to where your turn started, with all your movement"
+	K.on_tap(reset, _reset_move)
+	var v := K.VB(3, [head, bar, K.HB(8, [K.expand(txt), reset])])
+	var p := K.P({"fill": Color(t.bg.fill, 0.9), "radius": 12, "border": Color("#5a96e6"), "bw": 1.5}, v, [10, 5, 10, 6])
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	# No map (the sheet only): a tap spends the rest of the movement, or gives it back.
+	if _map == null:
+		K.on_tap(p, func():
+			tu.moved = 0 if int(tu.get("moved", 0)) > 0 else allowed
+			net.turn_changed.emit())
+	return p
+
+func _reset_move() -> void:
+	var tu: Dictionary = net.my_turn()
+	if tu.is_empty():
+		return
+	if _map != null and tu.get("from") is Array and tu.from.size() == 2:
+		_map.turn_reset_token(int(tu.from[0]), int(tu.from[1]))
+	tu.moved = 0
+	net.turn_changed.emit()
+
+# B's list, from the Action chip: what an action can be. Attack takes a dot (the sheet's attack
+# rolls do too); the others use the action.
+func _action_list() -> void:
+	var kit := _turn_kit()
+	var tu: Dictionary = net.my_turn()
+	var body := [K.L("Attack or cast a spell: you pick what with, then who. Rolls from your sheet count here too.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var mark := func(kind: String, what: String):
+		net.turn_use(kind, what)
+		_close_pop()
+	flow.add_child(_chip("Attack ›", _attack_list, true, 14))
+	flow.add_child(_chip("Cast a spell ›", _spell_list.bind("action"), true, 14))
+	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search", "Use an object"]:
+		flow.add_child(_chip(a, mark.bind("action", a), false, 14))
+	if kit.surge and not tu.get("surge", false):
+		flow.add_child(_chip("Action Surge: one more action", mark.bind("surge", "Action Surge"), false, 14))
+	# A potion with your Action (the review, 2026-12-08: a second potion was only in the Bonus list):
+	# the same step as the Bonus list's, for you or a player next to you.
+	for e in _bonus_opts():
+		if str(e.kind) == "potion" and e.ok:
+			var pe: Dictionary = e.duplicate()
+			pe.turn = "action"
+			pe.note = "With your Action"
+			pe["from_action"] = true
+			flow.add_child(_chip("%s ›" % str(e.name).split(" ×")[0], _bonus_do.bind(pe, "Drink"), false, 14))
+	body.append(flow)
+	var undo := ["Not used after all", func():
+		var said := ""
+		var bu = tu.get("bonus_undo")
+		if bu is Dictionary and str(bu.get("turn", "")) == "action":
+			said = _bonus_undo()  # a potion drunk with the Action: back in the pack, its healing gone
+		tu.attacks = 0
+		tu.action = false
+		tu.did = tu.did.filter(func(x): return x.begins_with("Bonus:"))
+		tu.dash = 0
+		net.turn_changed.emit()
+		_close_pop()
+		if said != "":
+			_bonus_toast("Not used after all", said)]
+	_popup("Your action", body, [undo] if int(tu.get("attacks", 0)) > 0 or tu.get("action", false) else [])
+
+# ---------- the bonus action (the user's pick, 2026-12-08: A in
+# mockups/shots/app/bonus-action-options.png; on an upright screen the card sits at the bottom) ----------
+
+const BONUS_COL := Color("#c88ce0")
+var _bsel := {}  # the second step's picks: {n: dice, to: device ("" = you)}
+
+# What a bonus action was used for this turn ("" if none).
+static func bonus_by(tu: Dictionary) -> String:
+	if str(tu.get("bonus_by", "")) != "":
+		return str(tu.bonus_by)
+	for d in tu.get("did", []):
+		if str(d).begins_with("Bonus: "):
+			return str(d).trim_prefix("Bonus: ")
+	return "a bonus action" if tu.get("bonus", false) else ""
+
+# The Bonus action list's rows, with the table's potion rule (the user, 2026-12-08: "we treat a
+# potion as a bonus action, but only 1 bonus action potion per turn, another potion is your
+# action"): once the bonus action is used, a potion takes the Action.
+func _bonus_opts() -> Array:
+	if ch.is_empty():
+		return []
+	var opts: Array = Bonus.options(ch, Rules.compute(ch), net.house_rule("potion") if net != null else "")
+	var tu: Dictionary = net.my_turn() if net != null else {}
+	for e in opts:
+		if str(e.kind) == "potion" and str(e.turn) == "bonus" and tu.get("bonus", false):
+			e.turn = "action"
+			e.note = "Your bonus action is used: another potion takes your Action"
+	return opts
+
+func _bonus_list() -> void:
+	var tu: Dictionary = net.my_turn()
+	var opts: Array = _bonus_opts()
+	var body := []
+	if tu.get("bonus", false):
+		body.append(K.L("Used: %s. One bonus action a turn; a second is the DM's call." % bonus_by(tu), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	elif opts.is_empty():
+		body.append(K.L("Nothing on your sheet gives you a bonus action. A spell, a feature or a potion would show here.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var list := K.VB(6)
+	var group := ""
+	for e in opts:
+		if str(e.group) != group:
+			group = str(e.group)
+			list.add_child(K.L(group.to_upper(), t.fb, 11, t.text2))
+		list.add_child(_bonus_row(e))
+	if opts.size() > 4:
+		# A long list scrolls inside the card, so the buttons stay on the screen.
+		var sc := ScrollContainer.new()
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		sc.custom_minimum_size.y = minf(get_viewport_rect().size.y * 0.55, (opts.size() * 70 + 60) * K.S)
+		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc.add_child(list)
+		body.append(sc)
+	elif opts.size():
+		body.append(list)
+	var btns := [["Something else", func():
+		net.turn_use("bonus", "Bonus: other")
+		_close_pop()]]
+	if tu.get("bonus", false):
+		btns.push_front(["Not used after all", func():
+			var said := _bonus_undo()
+			tu.bonus = false
+			tu.erase("bonus_by")
+			tu.did = tu.did.filter(func(x): return not str(x).begins_with("Bonus: "))
+			net.turn_changed.emit()
+			_close_pop()
+			if said != "":
+				_bonus_toast("Not used after all", said)])
+	btns.append(["Close", _close_pop])
+	_popup("Your bonus action", body, btns, false, "one per turn", true)
+
+# A row: the name with its uses as dots, what it does, and the button that does it.
+func _bonus_row(e: Dictionary) -> Control:
+	var ok: bool = e.get("ok", true)
+	var head := K.HB(8, [K.L(str(e.name), t.fb, 16, t.text if ok else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+	var u: Dictionary = e.get("uses", {})
+	if not u.is_empty():
+		if int(u.max) <= 8:
+			head.add_child(K.center_v(K.pips(int(u.max), int(u.left), BONUS_COL, Color(t.text2, 0.5), 5.0)))
+		else:
+			head.add_child(K.center_v(K.L("%d of %d left" % [int(u.left), int(u.max)], t.fb, 13, t.text2)))
+	var words := K.VB(2, [head])
+	if str(e.line) != "":
+		words.add_child(K.L(str(e.line), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if str(e.get("note", "")) != "":
+		words.add_child(K.L(str(e.note), t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var chips := K.HB(6)
+	for b in e.btns:
+		chips.add_child(K.center_v(_chip(str(b), _bonus_do.bind(e, str(b)), ok, 14)))
+	var stripe := ColorRect.new()
+	stripe.color = BONUS_COL if ok else Color(BONUS_COL, 0.35)
+	stripe.custom_minimum_size = Vector2(3 * K.S, 0)
+	var inner: Control
+	if e.btns.size() > 1:
+		words.add_child(chips)  # several buttons (Dash, Disengage, Hide): under the words
+		inner = K.HB(10, [stripe, words])
+	else:
+		inner = K.HB(10, [stripe, words, K.center_v(chips)])
+	return K.P({"fill": Color(t.bg.fill, 0.9), "radius": 10}, inner, [8, 8, 10, 8])
+
+# A row's button. Healing that could go to someone else, and Bardic Inspiration, ask first.
+func _bonus_do(e: Dictionary, b: String) -> void:
+	var sh = _sheet()
+	var no_left := func():
+		var u: Dictionary = e.get("uses", {})
+		var back: String = {"short": "a short or long rest brings", "long": "a long rest brings"}.get(str(u.get("reset", "")), "a rest brings")
+		_bonus_toast(str(e.name), "None left: %s %s back." % [back, "them" if int(u.get("max", 1)) > 1 else "it"])
+	match str(e.kind):
+		"spell":
+			_close_pop()
+			if sh != null:
+				sh.rail_cast(int(e.spell))  # the cast marks the bonus action (sheet._cast)
+			return
+		"pool", "potion", "give":
+			if (str(e.kind) != "potion" and Bonus.left_of(ch, str(e.uses.get("key", ""))) <= 0) or (str(e.kind) == "potion" and not e.ok):
+				no_left.call()
+				return
+			_bsel = {"n": mini(2, Bonus.pool_most(ch, e)) if str(e.kind) == "pool" else 1, "to": "" if not e.get("only_ally", false) else "?"}  # to: _tg_key
+			_bonus_step(e)
+			return
+	if not e.ok and str(e.kind) != "rage":
+		no_left.call()
+		return
+	var said := ""
+	var key := str(e.get("uses", {}).get("key", ""))
+	var undo := {"what": str(e.name), "key": key, "n": 1 if key != "" and Bonus.left_of(ch, key) > 0 else 0}
+	match str(e.kind):
+		"rage":
+			var r: String = Effects.set_on(ch, "Rage", true)
+			if r.begins_with("No "):
+				_bonus_toast("Rage", r)
+				return
+			said = "Raging: +%d melee damage, resistance to bludgeoning, piercing and slashing." % Effects.rage_bonus(ch) + ((" " + r) if r != "" else "")
+			undo.rage = true
+			_bonus_mark("bonus", "Rage")
+		"heal":
+			Bonus.spend(ch, e)
+			var r: Array = await _heal_roll(str(e.roll), str(e.name))
+			var g: Dictionary = HealTo.give(net, ch, {"kind": "me", "name": "You"}, int(r[1]), str(e.name))
+			undo.healed = int(g.get("healed", 0))
+			undo.saves = g.get("saves", [])
+			undo.log = str(g.get("id", ""))
+			said = "%s · %s" % [str(r[0]), str(g.line)]
+			_bonus_mark("bonus", str(e.name))
+		"move":
+			Bonus.spend(ch, e)
+			if b == "Hide" and sh != null:
+				# Hide is a Stealth check: the sheet rolls it (advantage and all), for the DM.
+				var sk: Array = Rules.compute(ch).get("skills", []).filter(func(x): return str(x.get("name", "")) == "Stealth")
+				if sk.size():
+					sh._roll_check("Stealth", int(sk[0].get("total", sk[0].get("bonus", 0))), "check", "dex")
+			if b == "Dash":
+				undo.dash = true
+				net.turn_use("bonus", "Dash")
+				tu_set_by(str(e.name) + ": Dash")
+			else:
+				_bonus_mark("bonus", "%s: %s" % [str(e.name), b])
+			said = {"Dash": "Your movement this turn doubles.", "Disengage": "No opportunity attacks against you this turn.",
+				"Hide": "Your Stealth check is the DM's to compare.", "Dodge": "Attacks against you have disadvantage until your next turn."}.get(b, "")
+			if b == "Hide":
+				_close_pop()
+				_bonus_undo_keep(undo)
+				_bonus_saved()
+				return  # the Stealth roll's own message shows
+		_:
+			Bonus.spend(ch, e)
+			_bonus_mark("bonus", str(e.name))
+			var u: Dictionary = e.get("uses", {})
+			said = ("Used: %d of %d left." % [Bonus.left_of(ch, str(u.key)), int(u.max)]) if not u.is_empty() else "Marked as your bonus action."
+	_close_pop()
+	_bonus_undo_keep(undo)
+	_bonus_saved()
+	_bonus_toast(str(e.name), said)
+
+func tu_set_by(what: String) -> void:
+	var tu: Dictionary = net.my_turn()
+	if not tu.is_empty():
+		tu["bonus_by"] = what
+
+func _bonus_mark(kind: String, what: String) -> void:
+	net.turn_use(kind, ("Bonus: " + what) if kind == "bonus" else what)
+	if kind == "bonus":
+		tu_set_by(what)
+
+func _bonus_saved() -> void:
+	net._saved()
+	get_tree().call_group("cc_sheets", "outside_hit", 0)
+	_kit = {}
+	_dirty = true
+
+func _bonus_toast(title: String, text: String) -> void:
+	var sh = _sheet()
+	if sh != null:
+		sh._toast(title, text, "", 5.0)
+	else:
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s: %s" % [title, text])
+
+# A heal target's key for the step's picks (core/heal_to.gd targets): "" for you, else kind:id.
+static func _tg_key(tg: Dictionary) -> String:
+	return "" if str(tg.get("kind", "me")) == "me" else "%s:%s" % [str(tg.kind), str(tg.get("id", ""))]
+
+# The second step: how many dice (a pool), and who it's for.
+func _bonus_step(e: Dictionary) -> void:
+	var body := []
+	var kind := str(e.kind)
+	if kind == "pool":
+		var most := Bonus.pool_most(ch, e)
+		body.append(K.L("How many d%d? (up to %d at once, %d left)" % [int(e.die), most, Bonus.left_of(ch, str(e.uses.key))], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		var row := K.HB(8)
+		for k in range(1, most + 1):
+			row.add_child(_pick_chip(str(k), int(_bsel.n) == k, func():
+				_bsel.n = k
+				_bonus_step(e)))
+		body.append(row)
+	elif kind == "potion":
+		body.append(K.L("Heals %s.%s" % [str(e.roll), (" " + str(e.note) + ".") if str(e.get("note", "")) != "" else ""], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	elif kind == "give":
+		body.append(K.L(str(e.line) + ".", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	body.append(K.L("Who is it for?", t.fb, 13, t.text2))
+	var who := HFlowContainer.new()
+	who.add_theme_constant_override("h_separation", int(8 * K.S))
+	who.add_theme_constant_override("v_separation", int(8 * K.S))
+	# You, the players (greyed past the reach, or away), the creatures in reach: an NPC, a familiar
+	# (the user, 2026-12-08).
+	var tgs: Array = HealTo.targets(net, ch, int(e.get("reach", 9999)), e.get("only_ally", false))
+	var far := false
+	var others := 0
+	for tg in tgs:
+		var tk := str(tg.kind)
+		var ft := int(tg.get("ft", -1))
+		var label := "You %d/%d" % [int(tg.hp), int(tg.hp_max)] if tk == "me" else str(tg.name) + (" · %d ft" % ft if ft >= 0 else "") + (" (away)" if tg.get("away", false) else "")
+		var key := _tg_key(tg)
+		var c := _pick_chip(label, str(_bsel.to) == key, func():
+			_bsel.to = key
+			_bonus_step(e))
+		if tk != "me":
+			others += 1
+		if tk == "player" and (ft > int(e.get("reach", 9999)) or tg.get("away", false)):
+			c.modulate.a = 0.5  # out of reach, or not connected: still yours to pick
+			far = far or ft > int(e.get("reach", 9999))
+		who.add_child(c)
+	body.append(who)
+	if others == 0:
+		body.append(K.L("Nobody else is at the table.", t.fb, 12, t.text2))
+	elif far:
+		body.append(K.L("Greyed: more than %d ft away on the map." % int(e.get("reach", 0)), t.fb, 12, t.text2))
+	var go_word := ""
+	match kind:
+		"pool":
+			go_word = "Roll %dd%d" % [int(_bsel.n), int(e.die)]
+		"potion":
+			go_word = "Drink" if str(_bsel.to) == "" else "Give it"
+		"give":
+			go_word = "Give it"
+	var btns := []
+	if str(_bsel.to) != "?":
+		btns.append([go_word, _bonus_go.bind(e)])
+	btns.append(["Back", _action_list if e.get("from_action", false) else _bonus_list])
+	_popup(str(e.name), body, btns, true, "", true)
+
+# A healing roll: the player's own dice when they use real ones (the sheet's roll pad), else the
+# app's. [text, total].
+func _heal_roll(expr: String, title: String) -> Array:
+	var sh = _sheet()
+	if sh != null:
+		return await sh._roll_text_real(expr, title)
+	var r: Dictionary = Play.roll(expr)
+	return ["%s = %d" % [str(r.text), int(r.total)], int(r.total)]
+
+func _pick_chip(text: String, on: bool, fn: Callable) -> Control:
+	var p := K.P({"fill": Color(BONUS_COL, 0.9) if on else Color(t.bg.fill2, 0.95), "radius": 14,
+		"border": BONUS_COL if on else Color(t.text2, 0.5), "bw": 1.0}, K.L(text, t.fb, 14, t.bg.fill2 if on else t.text, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(p, fn)
+	return p
+
+func _bonus_go(e: Dictionary) -> void:
+	var kind := str(e.kind)
+	var key := str(_bsel.get("to", ""))
+	var tg := {"kind": "me", "name": "You"} if key == "" else {}
+	for x in HealTo.targets(net, ch, 999999, e.get("only_ally", false)):
+		if key != "" and _tg_key(x) == key:
+			tg = x
+	if tg.is_empty():
+		_bonus_toast(str(e.name), "They've gone from the table: pick again.")
+		_bonus_step(e)
+		return
+	var to_name := "" if str(tg.kind) == "me" else str(tg.name)
+	var away: bool = tg.get("away", false) == true
+	_close_pop()
+	var what := str(e.name).split(" ×")[0]
+	var undo := {"what": what, "turn": str(e.get("turn", "bonus")), "ally": to_name}
+	if kind == "give":
+		var u0 := Bonus.left_of(ch, str(e.uses.get("key", "")))
+		if not Bonus.spend(ch, e):
+			return
+		undo.key = str(e.uses.key)
+		undo.n = u0 - Bonus.left_of(ch, str(e.uses.key))
+		var gift := "a d%d to add to one ability check, attack roll or saving throw in the next 10 minutes" % int(e.die)
+		var g := {"from": net.char_name(ch), "to": to_name, "what": what, "n": 0, "text": gift}
+		if away:
+			net.heal_told(str(tg.id), g)  # said out loud; the history keeps it
+		else:
+			net.send_heal(str(tg.id), g)
+		_bonus_mark("bonus", "%s to %s" % [what, to_name])
+		_bonus_undo_keep(undo)
+		_bonus_saved()
+		_bonus_toast(what, ("Sent to %s: a d%d." if not away else "%s is away from the table: tell them, a d%d (it's in the history).") % [to_name, int(e.die)])
+		return
+	var expr := str(e.roll) if kind == "potion" else "%dd%d" % [int(_bsel.n), int(e.die)]
+	if kind == "potion":
+		if not Bonus.take_item(ch, str(e.item)):
+			return
+		undo.item = str(e.item)
+	else:
+		var u0 := Bonus.left_of(ch, str(e.uses.get("key", "")))
+		Bonus.spend(ch, e, int(_bsel.n))
+		undo.key = str(e.uses.key)
+		undo.n = u0 - Bonus.left_of(ch, str(e.uses.key))
+	var r: Array = await _heal_roll(expr, what)
+	# You at once, a player's device, the DM's for a creature, or told out loud (core/heal_to.gd).
+	var g: Dictionary = HealTo.give(net, ch, tg, int(r[1]), what)
+	undo.healed = int(g.get("healed", 0))
+	undo.saves = g.get("saves", [])
+	if str(tg.kind) == "me":
+		undo.log = str(g.get("id", ""))
+	_bonus_mark(str(e.get("turn", "bonus")), what if to_name == "" else "%s to %s" % [what, to_name])
+	_bonus_undo_keep(undo)
+	_bonus_saved()
+	_bonus_toast(what, "%s · %s" % [str(r[0]), str(g.line)])
+
+# What the last bonus action spent, for "Not used after all": the uses, the potion, your own
+# healing, Rage. Healing that went to another player stays theirs (the DM can fix it).
+func _bonus_undo_keep(undo: Dictionary) -> void:
+	var tu: Dictionary = net.my_turn()
+	if not tu.is_empty():
+		tu["bonus_undo"] = undo
+
+func _bonus_undo() -> String:
+	var tu: Dictionary = net.my_turn()
+	var u: Dictionary = tu.get("bonus_undo", {}) if tu.get("bonus_undo") is Dictionary else {}
+	tu.erase("bonus_undo")
+	var back := []
+	if str(u.get("key", "")) != "" and int(u.get("n", 0)) > 0:
+		for tr in Play.trackers(ch):
+			if str(tr.key) == str(u.key):
+				Play.set_used(ch, str(u.key), maxi(0, int(tr.used) - int(u.n)))
+				back.append("the use" if int(u.n) == 1 else "%d uses" % int(u.n))
+	if str(u.get("item", "")) != "":
+		var it = Play.item(ch, str(u.item))
+		if it is Dictionary:
+			it["quantity"] = int(it.get("quantity", 0)) + 1
+			back.append("the potion")
+	if int(u.get("healed", 0)) > 0:
+		var st: Dictionary = Play._state(ch)
+		st["damage"] = int(st.get("damage", 0) if st.get("damage") != null else 0) + int(u.healed)
+		back.append("the %d HP healed" % int(u.healed))
+		var sv = u.get("saves")
+		if sv is Array and sv.size() == 2 and int(Rules.compute(ch).hitPoints.current) <= 0:
+			Play.set_death_saves(ch, int(sv[0]), int(sv[1]))  # back down: the death saves you had
+			back.append("your death saves")
+	if str(u.get("log", "")) != "":
+		net.log_put({"id": str(u.log), "undone": true})  # the history says so too
+	if u.get("rage", false):
+		Effects.set_on(ch, "Rage", false)
+		back.append("Rage is off")
+	if u.get("dash", false):
+		tu.dash = maxi(0, int(tu.get("dash", 0)) - 1)
+		var i: int = tu.did.find("Dash")
+		if i >= 0:
+			tu.did.remove_at(i)
+		back.append("the Dash")
+	if str(u.get("turn", "")) == "action":
+		tu.action = false
+		tu.did = tu.did.filter(func(x): return str(x) != str(u.get("what", "")))
+	if back.is_empty():
+		return ""
+	_bonus_saved()
+	return "Given back: " + ", ".join(back) + "." + (" %s keeps what was sent." % str(u.ally) if str(u.get("ally", "")) != "" else "")
+
+# The open character's sheet (ui/sheet.gd): its rolls do the attack or spell, target and all.
+func _sheet():
+	var any = null
+	for sh in get_tree().get_nodes_in_group("cc_sheets"):
+		if not (sh.s is Dictionary) or sh.s.is_empty():
+			continue
+		if is_same(sh.ch, ch):
+			return sh
+		if any == null:
+			any = sh
+	return any
+
+# "Attack with…": the sheet's attacks; a tap asks who (ui/target_pick.gd), then rolls.
+func _attack_list() -> void:
+	var sh = _sheet()
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	if sh != null:
+		for a in sh.s.get("attacks", []):
+			var go := func(x: Dictionary):
+				_close_pop()
+				sh.rail_attack(x)
+			flow.add_child(_chip("%s · %s" % [str(a.name), ("+%d" if int(a.toHit) >= 0 else "%d") % int(a.toHit)], go.bind(a), true, 14))
+	var just := func():
+		net.turn_use("attack", "")
+		_close_pop()
+	var body: Array = [flow]
+	var tg: Dictionary = net.my_target()
+	var tl := K.L("Target: %s  ·  change" % str(tg.get("name", "")) if not tg.is_empty() else "Target: you pick when you attack", t.fb, 14, t.accent)
+	tl.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(tl, func():
+		_close_pop()
+		await TargetPick.ask(get_tree(), t, "Your target", 5)
+		_attack_list())
+	body.push_front(tl)
+	_popup("Attack with…", body, [["Just mark one (rolled at the table)", just]], false)
+
+# The spells castable as an action (or a bonus action): prepared ones and cantrips. [[index, spell]]
+func _spells(kind: String) -> Array:
+	var sh = _sheet()
+	var out := []
+	if sh == null:
+		return out
+	var list: Array = sh.s.get("spells", [])
+	for i in list.size():
+		var sp: Dictionary = list[i]
+		var ct := str(sp.get("castingTime", "")).to_lower()
+		var bonus := ct.contains("bonus")
+		if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") or bonus != (kind == "bonus"):
+			continue
+		if int(sp.get("level", 0)) > 0 and not sp.get("prepared", false):
+			continue
+		out.append([i, sp])
+	return out
+
+func _spell_index(n: String) -> int:
+	for x in _spells("bonus"):
+		if str(x[1].name) == n:
+			return int(x[0])
+	return -1
+
+func _spell_list(kind: String) -> void:
+	var sh = _sheet()
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	for x in _spells(kind):
+		var sp: Dictionary = x[1]
+		var lv := int(sp.get("level", 0))
+		var go := func(i: int):
+			_close_pop()
+			sh.rail_cast(i)
+		var c := _chip(str(sp.name) + ("" if lv == 0 else "  · " + _nth(lv)), go.bind(int(x[0])), false, 14)
+		if lv > 0 and Play.quick_level(ch, int(x[0])) < 0 and Play.cast_options(ch, int(x[0])).filter(func(o): return o.left > 0).is_empty():
+			c.modulate.a = 0.45  # no slots left
+		flow.add_child(c)
+	if flow.get_child_count() == 0:
+		flow.add_child(K.L("No prepared spells cast with %s." % ("a bonus action" if kind == "bonus" else "an action"), t.fb, 13, t.text2))
+	var just := func():
+		net.turn_use("bonus" if kind == "bonus" else "action", "Bonus: a spell" if kind == "bonus" else "Cast a spell")
+		_close_pop()
+	_popup("Cast a spell" + (" (bonus action)" if kind == "bonus" else ""), [flow], [["Just mark it", just]], false)
+
+# End turn: a line for the history ("Snag: 2 attacks, moved 25 ft, Second Wind"), then Next.
+func _end_turn() -> void:
+	var tu: Dictionary = net.my_turn()
+	var parts := []
+	if int(tu.get("attacks", 0)) > 0:
+		parts.append("%d attack%s" % [int(tu.attacks), "" if int(tu.attacks) == 1 else "s"])
+	for d in tu.get("did", []):
+		parts.append(str(d).trim_prefix("Bonus: "))
+	if int(tu.get("moved", 0)) > 0:
+		parts.append("moved %d ft" % int(tu.moved))
+	if tu.get("dsave") is Dictionary:
+		parts.append("death save %d, %s" % [int(tu.dsave.get("d", 0)), str(tu.dsave.get("said", ""))])
+	var who := str(net.my_entry().get("name", "?"))
+	net.end_my_turn("%s ends their turn%s." % [who, (": " + ", ".join(parts)) if parts.size() else ""])

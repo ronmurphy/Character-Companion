@@ -1,0 +1,678 @@
+# Renders the table view (tablets in landscape, wide windows) for a D&D Beyond character,
+# landscape tablet size (1465 x 915 units, as a 1920 x 1200 tablet shows the app), 1.5x.
+# Needs a window: godot --path app -s res://tests/render_table.gd -- <D&D Beyond JSON> <out dir> <spec>...
+# spec: float | left | right | folded | slid (folded on the left with Spells slid out) | wide (docked left, 560 wide) | list (the character list, wide) | coins (docked right, Gear in the area, Coins open)
+# phone | phonerail | phoneslid: a phone on its side (915 × 412), the rail tucked away / out / with Spells.
+# tablehost | tablejoin: floating, with the map, the Play together panel (made-up people).
+# tablelost: a player's view when the host went quiet (ui/table_banner.gd).
+# tableaway: hosting with the panel shut; a missing player's token in the "Not here" strip.
+# railstatus: folded, with a few statuses (icons under the portrait).
+# railhigher: Fireball's level used up ("0 · n higher", the higher-slot choice). railchip: a status chip tapped.
+# railroll | railcast: folded, the rail's first attack / first spell tapped (its message over the map).
+# mappick: + Token's monster pictures, and monster tokens on the map.
+# fightdown | fightdownlist | fightdowndm | fightstable (the third success rolled): down at 0 HP: my turn's death save (bar; list after a roll), the DM's view.
+# fightbar | fightlist | fightturn | fightask | fightdm | fightphone | fightlistturn: a fight (ui/turn_ui.gd), made up:
+#   the tracker as a bar or a list, my turn (the strip, the glow), the call for initiative, the
+#   DM's card for a goblin (conditions), a phone on its side on my turn.
+# mapfloat | mapdock | maprail: with the map in the MAP env (a JPEG) and a few tokens; floating, or docked with the Map tab.
+# (While the screen is locked, run it through ~/.config/plasmallm/tools/godot-offscreen.sh.)
+extends SceneTree
+const K := preload("res://ui/kit.gd")
+const ImportDDB := preload("res://core/import_ddb.gd")
+const Table := preload("res://ui/table.gd")
+const Roster := preload("res://ui/roster.gd")
+const Storage := preload("res://core/storage.gd")
+const Play := preload("res://core/play.gd")
+
+func _initialize() -> void:
+	OS.low_processor_usage_mode = false  # draw every frame: renders wait for one
+	K.S = 1.5
+	_run.call_deferred()
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var raw = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
+	for spec in args.slice(2):
+		var ch: Dictionary = JSON.parse_string(JSON.stringify(ImportDDB.convert(raw)))
+		ch["display"] = {"theme": "obsidian"}
+		var vp := SubViewport.new()
+		vp.size = Vector2i(int(1465 * K.S), int(915 * K.S))
+		if spec.begins_with("phone"):
+			vp.size = Vector2i(int(915 * K.S), int(412 * K.S))  # a phone on its side
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		root.add_child(vp)
+		if spec == "list":
+			# Its own folder next to the pictures, never the app's real characters.
+			var st = Storage.new(args[1].path_join("list-chars"))
+			st.save(ch)
+			var ch2: Dictionary = ch.duplicate(true)
+			ch2.id = "ddb-2"
+			ch2.identity.name = "Snag"
+			st.save(ch2)
+			var ch3: Dictionary = ch.duplicate(true)
+			ch3.id = "ddb-3"
+			ch3.identity.name = "Tamsin Vale"
+			st.save(ch3)
+			var ro = Roster.new().setup(st)
+			vp.add_child(ro)
+			ro.size = Vector2(vp.size)
+			for i in 12:
+				await process_frame
+			await RenderingServer.frame_post_draw
+			vp.get_texture().get_image().save_png(args[1] + "/table-list.png")
+			for id in [str(ch.id), "ddb-2", "ddb-3"]:
+				st.remove(id)
+			vp.queue_free()
+			await process_frame
+			continue
+		if spec.begins_with("fightphone"):
+			vp.size = Vector2i(int(915 * K.S), int(412 * K.S))
+		if spec.begins_with("map") or spec.begins_with("rail") or spec.begins_with("table") or spec.begins_with("phone") or spec.begins_with("fight"):
+			ch["maps"] = [{"map": OS.get_environment("MAP"), "photo": "", "at": "2026-12-05 20:30:00",
+				"grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 0.05, "across": 30, "down": 20},
+				"tokens": [{"name": "Snag", "me": true, "c": 20, "r": 3}, {"name": "Pink", "color": "#e07bb5", "c": 23, "r": 1},
+					{"name": "Grey", "color": "#e0e0e0", "c": 26, "r": 3}, {"name": "Blue", "color": "#4f8fd9", "c": 23, "r": 5}]},
+				{"map": OS.get_environment("MAP"), "photo": "", "at": "2026-11-28 22:10:00", "grid": {"w": 0.05, "h": 0.05, "across": 20, "down": 20}}]
+		if spec in ["railstatus", "railchip"]:
+			Play.set_inspiration(ch, true)
+			Play.concentrate(ch, "Hex")
+			Play.set_condition(ch, "Poisoned", true)
+			Play.set_condition(ch, "Prone", true)
+			Play.set_exhaustion(ch, 2)
+			Play.set_next_roll(ch, "adv")
+		var tb = Table.new().setup(ch)
+		tb.phone = spec.begins_with("phone") or spec.begins_with("fightphone")
+		vp.add_child(tb)
+		tb.size = Vector2(vp.size)
+		for i in 3:
+			await process_frame
+		if tb.phone:
+			# phone: the rail tucked away; phonerail: out; phoneslid: out, with Spells slid out.
+			tb.rail_open = spec != "phone"
+			tb.slid = spec == "phoneslid"
+			if tb.slid:
+				tb.panel_sheet.tab = "Spells"
+				tb.panel_sheet.rebuild()
+			tb._layout()
+			for i in 12:
+				await process_frame
+			if spec in ["phonecard", "phonecardlook"]:
+				# The DM on a phone taps the dragon: its card down the right; a roll at Snag.
+				var mv = tb.map_view
+				mv._place_token("young-red-dragon")
+				var toks: Array = mv._tokens()
+				toks[-1].c = 16
+				toks[-1].r = 3
+				mv.refresh()
+				mv._sel = toks.size() - 1
+				var st: Dictionary = mv.DmCard._state(mv, toks[-1])
+				var gw: int = toks.find(toks.filter(func(x): return str(x.get("name", "")) == "Snag")[0]) if toks.any(func(x): return str(x.get("name", "")) == "Snag") else -1
+				mv.aim(toks.size() - 1, gw)
+				st = mv.DmCard._state(mv, toks[-1])
+				st["look"] = spec == "phonecardlook"
+				seed(3)
+				st.lines = mv.DmCard._roll(mv.Monsters.stats("young-red-dragon"), mv.Monsters.stats("young-red-dragon").actions[1], mv, st)
+				mv._show_token_bar()
+				for i in 6:
+					await process_frame
+			if spec == "phone":
+				var mv = tb.map_view
+				var me_at: Vector2 = mv._square_center(Vector2i(int(mv._tokens()[mv._my_token()].c), int(mv._tokens()[mv._my_token()].r)))
+				print("PHONE START: my token ", "IN THE MIDDLE" if me_at.distance_to(mv._view_area().get_center()) < 4 else "ELSEWHERE (FAIL) %s vs %s" % [me_at, mv._view_area().get_center()])
+				# A real tap on the corner portrait brings the rail out (the user's phone, 2026-12-06).
+				var at: Vector2 = tb._phone_pic.get_global_rect().get_center()
+				for down in [true, false]:
+					var ev := InputEventMouseButton.new()
+					ev.button_index = MOUSE_BUTTON_LEFT
+					ev.pressed = down
+					ev.position = at
+					ev.global_position = at
+					vp.push_input(ev)
+					await process_frame
+				print("PHONE TAP: rail ", "OPENS" if tb.rail_open else "STAYS SHUT (FAIL)")
+				tb.set_rail(false)
+				for i in 4:
+					await process_frame
+			await RenderingServer.frame_post_draw
+			if spec.begins_with("fight"):
+				await _fight(spec, tb, vp, ch)
+				for k in 12:
+					await process_frame
+				await RenderingServer.frame_post_draw
+			vp.get_texture().get_image().save_png(args[1] + "/table-%s.png" % spec)
+			vp.queue_free()
+			await process_frame
+			continue
+		tb.float_rect = Rect2(1465 - 400 - 32, 24, 400, 760)
+		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightdmhit", "fightdmray", "fightdmwait", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
+		tb.panel_w = 560.0 if spec == "wide" else 400.0
+		tb.folded = spec in ["folded", "slid", "maprail", "railroll", "railcast", "railstatus", "railhigher", "railchip"]
+		tb.slid = false
+		tb._layout()
+		if spec == "mapdock":
+			tb.area_sheet.tab = "Map"
+			tb.area_sheet.rebuild()
+			await process_frame
+			tb.map_view.refresh()
+		if spec in ["tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"]:
+			# Play together: the panel, with made-up people (no network: the table node is paused).
+			await process_frame
+			var net = load("res://core/table_net.gd").get_net(self)
+			net.process_mode = Node.PROCESS_MODE_DISABLED
+			if spec not in ["tablejoin", "tablelost"]:
+				net.role = "host"
+				net.table_name = "Tamsin's table"
+				net.ch = ch
+				net.peers = {1: {"tcp": StreamPeerTCP.new(), "buf": PackedByteArray(), "out": [], "device": "x", "name": "Tablet", "char": "Snag Bentnose", "state": "waiting"},
+					2: {"tcp": StreamPeerTCP.new(), "buf": PackedByteArray(), "out": [], "device": "y", "name": "Phone", "char": "Sela", "state": "in"}}
+				# Blue's player (y) is in; Grey's isn't here, so the host sees Grey faded.
+				if spec == "tabledm":
+					net.dm = "y"  # Sela is the DM: the host's bar has no + Token
+					net.peers[1]["device"] = "x"
+				if spec == "tablehost":
+					net._save_last_dm("y")  # Sela was DM last time: her button underlined
+				if spec == "tableaway":
+					net.peers.erase(1)  # nobody waiting, so the panel stays shut
+					# Frames and a portrait on tokens: Pink a monster in a shield, Blue (y, in) a
+					# player in a d20 with a made-up portrait.
+					var img := Image.create(96, 128, false, Image.FORMAT_RGB8)
+					for yy in 128:
+						for xx in 96:
+							img.set_pixel(xx, yy, Color(0.2 + xx / 200.0, 0.3, 0.5 + yy / 300.0))
+					net.pics = {"y": Marshalls.raw_to_base64(img.save_jpg_to_buffer())}
+					net.peers[2]["frame"] = "hex"
+				var toks: Array = tb.map_view._tokens()
+				toks[3]["owner"] = "y"
+				toks[2]["owner"] = "gone"
+				for i in 4:
+					toks[i].c = 10 + i * 2  # out from under the sheet
+					toks[i].r = 10
+				if spec == "tableaway":
+					toks[1]["frame"] = "shield"
+				tb.map_view.refresh()
+			else:
+				net.role = ""
+				net.peers = {}
+				net.found = {"a": {"name": "Tamsin's table", "device": "Computer", "players": 2, "ip": "192.168.1.20", "port": 47232, "at": 0}}
+			if spec == "tablelost":
+				# A player's view when the host went quiet: the banner over everything.
+				net.role = "guest"
+				net.peers = {}
+				net.table_name = "Snag's table"
+				net.say("lost", "Lost Snag's table. Trying to get back in…")
+				var bn = load("res://ui/table_banner.gd").new()
+				vp.add_child(bn)
+				bn.size = Vector2(vp.size)
+			elif spec != "tableaway":
+				tb.map_view._table_menu()
+			tb.map_view._net_changed()  # the bar's chip as it would be
+			if spec == "tablejoin" and net._udp != null:
+				net._udp.close()
+				net._udp = null
+		if spec in ["mapcard", "mapcardphone"]:
+			# The DM taps the ettin: its card; Roll on the battleaxe with Snag as the target.
+			await process_frame
+			var mv = tb.map_view
+			mv._place_token("ettin")
+			var toks: Array = mv._tokens()
+			toks[-1].c = 8
+			toks[-1].r = 4
+			toks[-1]["hp"] = 61
+			mv._sel = toks.size() - 1
+			var st: Dictionary = mv.DmCard._state(mv, toks[-1])
+			var gw: int = toks.find(toks.filter(func(x): return str(x.get("name", "")) == "Snag")[0]) if toks.any(func(x): return str(x.get("name", "")) == "Snag") else -1
+			mv.aim(toks.size() - 1, gw)
+			st = mv.DmCard._state(mv, toks[-1])
+			seed(7)
+			st.lines = mv.DmCard._roll(mv.Monsters.stats("ettin"), mv.Monsters.stats("ettin").actions[1], mv, st)
+			mv.refresh()
+			mv._sel = toks.size() - 1
+			if spec == "mapcardphone":
+				tb.size = Vector2(900, 700)  # a phone-sized map: one column
+				mv.size = Vector2(900, 700)
+				mv.avoid = Rect2()
+			mv._show_token_bar()
+		if spec == "mapdown":
+			# A goblin at 0 HP: darkened with a skull; its card has Down / Stays up at 1.
+			await process_frame
+			var mv = tb.map_view
+			mv._place_token("goblin")
+			mv._place_token("goblin")
+			var toks: Array = mv._tokens()
+			mv.DmCard.set_hp(mv, toks[-2], 0)
+			mv._sel = toks.size() - 2
+			mv.refresh()
+			mv._sel = toks.size() - 2
+			mv._show_token_bar()
+		if spec in ["mapplain", "mapplainhp", "mapplainpick"]:
+			# A plain token (no stat block) named Owl: its card asks for a stat block or its HP (the
+			# user, 2026-12-08); mapplainhp: HP typed; mapplainpick: the stat block list, "owl" searched.
+			await process_frame
+			var mv = tb.map_view
+			mv._place_token("plain")
+			var toks: Array = mv._tokens()
+			toks[-1].name = "Owl"
+			toks[-1].c = 6
+			toks[-1].r = 4
+			if spec == "mapplainhp":
+				toks[-1]["hp_max"] = 5
+				toks[-1]["hp"] = 3
+				toks[-1]["hp_set"] = true
+			mv._sel = toks.size() - 1
+			mv.refresh()
+			mv._sel = toks.size() - 1
+			mv._show_token_bar()
+			if spec == "mapplainpick":
+				await mv._open_picker(str(toks[-1].id), mv.search_word("Owl"))
+		if spec == "maptarget":
+			# The hill giant's Target list: three players at different distances (reach 10 ft.).
+			await process_frame
+			var mv = tb.map_view
+			var toks: Array = mv._tokens()
+			for p in [["Brin", "#c86ec8", 9, 5], ["Sela", "#6a8ce6", 14, 7], ["Mossy", "#dcaa46", 4, 12]]:
+				toks.append({"name": p[0], "color": p[1], "c": p[2], "r": p[3], "id": p[0]})
+			mv._place_token("hill-giant")
+			toks[-1].c = 6
+			toks[-1].r = 5
+			mv._sel = toks.size() - 1
+			mv.refresh()
+			mv._sel = toks.size() - 1
+			mv._show_token_bar()
+			mv.DmCard._pick_target(mv, mv.DmCard._state(mv, toks[-1]))
+		if spec in ["maptargets", "maparrows", "maparrowsall", "maphistory"]:
+			# Who's attacking whom: three goblins on Snag, Sela (mine) on Goblin 2, Pink on Goblin 1;
+			# Sela tapped, so her arrow shows.
+			await process_frame
+			var mv = tb.map_view
+			var toks: Array = mv._tokens()
+			var find := func(n: String) -> int:
+				for i in toks.size():
+					if str(toks[i].get("name", "")) == n:
+						return i
+				return -1
+			var gw: int = find.call("Snag")
+			toks[gw].c = 10
+			toks[gw].r = 6
+			for k in 3:
+				mv._place_token("goblin")
+				toks[-1].c = [9, 12, 10][k]
+				toks[-1].r = [4, 5, 9][k]
+				mv.aim(toks.size() - 1, gw)
+			var me: int = mv._my_token()
+			toks[me].c = 15
+			toks[me].r = 8
+			mv.aim(me, toks.size() - 2)
+			var pk: int = find.call("Pink")
+			if pk >= 0:
+				toks[pk].c = 6
+				toks[pk].r = 5
+				mv.aim(pk, toks.size() - 3)
+			if spec != "maptargets":
+				# At a table (paused: no network): Sela's "My target", or the DM's "All targets".
+				var net = load("res://core/table_net.gd").get_net(self)
+				net.process_mode = Node.PROCESS_MODE_DISABLED
+				net.role = "host"
+				net.ch = ch
+				net.shared_file = mv.MP.map_file(mv.current())
+				for tk in toks:
+					if str(tk.get("id", "")) == "":
+						tk["id"] = net.new_id()
+				net.aim_show = "all" if spec == "maparrowsall" else str(toks[me].id)
+			mv.refresh()
+			mv._sel = me if spec == "maptargets" else -1
+			mv._show_token_bar()
+			mv._canvas.queue_redraw()
+			if spec == "maphistory":
+				# The combat history, as the DM sees it: hits sent and taken, a reaction, one undone.
+				var net = load("res://core/table_net.gd").get_net(self)
+				net.aim_show = ""
+				net.combat_log = [
+					{"id": "a", "k": "hit", "from": "Goblin 1", "art": "goblin", "to": "Snag", "to_dev": "y", "dmg": 5, "taken": 5, "type": "slashing", "hp": 30, "hp_max": 35},
+					{"id": "b", "k": "hit", "from": "Goblin 2", "art": "goblin", "to": "Sela", "to_dev": "z", "dmg": 4, "taken": 4, "type": "piercing", "hp": 14, "hp_max": 31},
+					{"id": "b:r", "k": "react", "who": "Sela", "name": "Hellish Rebuke", "result": "Goblin 2 failed the save: 11 fire"},
+					{"id": "c", "k": "hit", "from": "Hellish Rebuke (Sela)", "to": "Goblin 2", "art": "goblin", "taken": 11, "hp": 0, "hp_max": 7, "monster": true},
+					{"id": "d", "k": "down", "who": "Goblin 2", "art": "goblin"},
+					{"id": "e", "k": "hit", "from": "Goblin 3", "art": "goblin", "to": "Snag", "to_dev": "y", "dmg": 6, "taken": 3, "note": "resistant to slashing", "type": "slashing", "hp": 27, "hp_max": 35, "undone": true},
+					{"id": "f", "k": "hit", "from": "Goblin 1", "art": "goblin", "to": "Snag", "to_dev": "y", "dmg": 7, "type": "slashing"},
+					# The DM's damage card's own lines (ui/hit_card.gd _dm_log): a miss, a save, a hit undone (its down line hidden).
+					{"id": "g", "k": "hit", "from": "Fire Bolt (Sela)", "to": "Orc", "art": "orc", "type": "fire", "monster": true, "taken": 0, "miss": true, "how": "9 vs AC 13", "hp": 15, "hp_max": 15},
+					{"id": "h", "k": "hit", "from": "Sacred Flame (Snag)", "to": "Orc", "art": "orc", "type": "radiant", "monster": true, "taken": 0, "saved": true, "hp": 15, "hp_max": 15},
+					{"id": "i", "k": "hit", "from": "Magic Missile (Sela)", "to": "Goblin 1", "art": "goblin", "type": "force", "monster": true, "taken": 10, "hp": 0, "hp_max": 7, "down": true, "undone": true},
+					{"id": "i:down", "k": "down", "who": "Goblin 1", "art": "goblin", "undone": true},
+					# Heals (2026-12-08): to a player, one told out loud (away), a creature on the map, one undone.
+					{"id": "j", "k": "heal", "who": "Tamsin Vale", "to": "Snag", "what": "Healing Light", "n": 7, "got": 7, "hp": 34, "hp_max": 35, "to_dev": "y"},
+					{"id": "k", "k": "heal", "who": "Tamsin Vale", "to": "Sela", "what": "Cure Wounds", "n": 9, "to_dev": "z", "told": true},
+					{"id": "l", "k": "heal", "who": "Tamsin Vale", "to": "Owl", "what": "Potion of Healing", "n": 6, "got": 1, "hp": 1, "hp_max": 1, "tok": "ow"},
+					{"id": "m", "k": "heal", "who": "Tamsin Vale", "to": "Tamsin Vale", "what": "Second Wind", "n": 8, "got": 8, "hp": 31, "hp_max": 31, "to_dev": "x", "undone": true}]
+				load("res://ui/combat_log.gd").toggle(mv)
+				mv._rebuild_bar()
+		if spec == "mapsizes":
+			# Sizes from the SRD: an imp (Tiny), a goblin, an ettin and a dragon (Large), a hill giant (Huge).
+			await process_frame
+			var mv = tb.map_view
+			for k in ["imp", "goblin", "ettin", "young-red-dragon", "hill-giant"]:
+				mv._place_token(k)
+			var toks: Array = mv._tokens()
+			var at := [[6, 12], [8, 12], [10, 12], [13, 12], [6, 15]]
+			for i in 5:
+				toks[toks.size() - 5 + i].c = at[i][0]
+				toks[toks.size() - 5 + i].r = at[i][1]
+			mv._sel = -1
+			mv._show_token_bar()
+			mv.refresh()
+		if spec == "mappick":
+			# + Token with your own token there: the monster pictures; two goblins on the map.
+			await process_frame
+			tb.map_view._place_token("goblin")
+			tb.map_view._place_token("goblin")
+			tb.map_view._place_token("young-red-dragon")
+			tb.map_view._sel = -1
+			tb.map_view._show_token_bar()
+			tb.map_view._add_token()
+			for i in 3:
+				await process_frame
+			# A press inside the list (as a scroll starts) keeps it; one outside closes it.
+			var card: Control = tb.map_view._pop_node.get_child(0)
+			var press := func(at: Vector2):
+				for down in [true, false]:
+					var ev := InputEventMouseButton.new()
+					ev.button_index = MOUSE_BUTTON_LEFT
+					ev.pressed = down
+					ev.position = at
+					ev.global_position = at
+					vp.push_input(ev)
+					await process_frame
+			# A scroll: press, drag up 80 px, let go (no tap: it moved).
+			var from := card.get_global_rect().position + Vector2(40, card.size.y - 30)
+			for k in 3:
+				var ev
+				if k == 1:
+					ev = InputEventMouseMotion.new()
+					ev.button_mask = MOUSE_BUTTON_MASK_LEFT
+					ev.relative = Vector2(0, -80)
+				else:
+					ev = InputEventMouseButton.new()
+					ev.button_index = MOUSE_BUTTON_LEFT
+					ev.pressed = k == 0
+				ev.position = from + (Vector2(0, -80) if k > 0 else Vector2.ZERO)
+				ev.global_position = ev.position
+				vp.push_input(ev)
+				await process_frame
+			print("PICKER: a scroll inside ", "KEEPS IT" if is_instance_valid(tb.map_view._pop_node) and not tb.map_view._pop_node.is_queued_for_deletion() else "CLOSES IT (FAIL)")
+			await press.call(Vector2(vp.size) - Vector2(300, 100))
+			await process_frame
+			print("PICKER: a press outside ", "CLOSES IT" if not is_instance_valid(tb.map_view._pop_node) or tb.map_view._pop_node.is_queued_for_deletion() else "KEEPS IT (FAIL)")
+			tb.map_view._add_token()
+			if OS.get_environment("PICK_FIND") != "":  # PICK_FIND=bear: the search, both headings
+				await process_frame
+				var le: LineEdit = tb.map_view._pop_node.find_children("*", "LineEdit", true, false)[0]
+				le.text = OS.get_environment("PICK_FIND")
+				le.text_changed.emit(le.text)
+		if spec.begins_with("fight") and not tb.phone:
+			await _fight(spec, tb, vp, ch)
+		if spec == "mapfloat":
+			await process_frame
+			tb.map_view._sel = 1  # Pink, a monster: its menu has the frames
+			tb.map_view._show_token_bar()
+		if spec == "railhigher":
+			# Fireball's level (3) used up: the rail says "0 · n higher" and offers a higher slot.
+			await process_frame
+			for sl in ch.spellSlots.standard:
+				if int(sl.level) == 3:
+					sl.used = sl.max
+			ch.spellSlots.standard.append({"level": 4, "max": 2, "used": 0})  # made up: a higher slot to offer
+			tb._layout()
+			await process_frame
+			var fb := Play.rail_picks(ch, tb.panel_sheet.s).filter(func(p): return p.kind == "spell" and int(tb.panel_sheet.s.spells[p.i].level) == 3)
+			if fb.size():
+				tb.panel_sheet.rail_cast(fb[0].i)
+		if spec == "railchip":
+			await process_frame
+			var sts: Array = tb.panel_sheet.status_list()
+			tb.panel_sheet.show_from_rail(sts[0].info)
+		if spec in ["railroll", "railcast"]:
+			await process_frame
+			var picks: Array = Play.rail_picks(ch, tb.panel_sheet.s)
+			if spec == "railroll":
+				tb.panel_sheet.rail_attack(picks[0].a)
+			else:
+				tb.panel_sheet.rail_cast(picks.filter(func(p): return p.kind == "spell")[0].i)
+		if spec == "slid":
+			tb._rail_tab("Spells")
+		if spec == "coins":
+			tb.area_sheet.tab = "Gear"
+			tb.area_sheet.rebuild()
+			await process_frame
+			tb.area_sheet._coins_pop()
+		for i in 12:
+			await process_frame
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(args[1] + "/table-%s.png" % spec)
+		vp.queue_free()
+		await process_frame
+	quit()
+
+# A made-up fight on the map (ui/turn_ui.gd) for the fight* specs.
+func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
+		await process_frame
+		var net = load("res://core/table_net.gd").get_net(self)
+		net.process_mode = Node.PROCESS_MODE_DISABLED
+		net.role = ""
+		net.ch = ch
+		var toks: Array = tb.map_view._tokens()
+		toks[1]["art"] = "goblin"
+		toks[1]["name"] = "Goblin"
+		toks[2]["art"] = "orc"
+		toks[2]["name"] = "Orc"
+		toks[2]["hp"] = 0
+		toks[3]["name"] = "Sela"
+		toks[3]["owner"] = "y"
+		if spec == "fightpick":
+			for k in 6:
+				toks.append({"name": "Bandit %d" % (k + 1), "art": "bandit"})
+		for i in toks.size():
+			toks[i]["id"] = "t%d" % i
+			if spec != "fightphone":
+				toks[i].c = 9 + i * 2
+				toks[i].r = 9 + (i % 2) * 2
+		var Fight = load("res://core/fight.gd")
+		var f: Dictionary = Fight.start(toks.map(func(x):
+			var y: Dictionary = x.duplicate()
+			if y.get("me", false):
+				y.erase("me")
+				y["owner"] = net.device_id()
+			return y), net.device_id())
+		Fight.set_init(f, "t3", 17, 15)
+		Fight.set_init(f, "t1", 12, 10)
+		Fight.set_init(f, "t2", 6, 4)
+		if spec != "fightask":
+			Fight.set_init(f, "t0", 19, 16)
+			Fight.next(f)
+			f.round = 2
+		if spec in ["fightbar", "fightlist", "fightdm"]:
+			f.cur = "t3"
+		if spec in ["fightmonster", "fightdmhit", "fightdmray", "fightdmwait", "fightlistpick", "fightlistatk", "fightbaratk"]:
+			f.cur = "t1"
+		Fight.set_cond(f, "t1", "Prone", true, 1)
+		Fight.set_cond(f, "t3", "Blessed", true, 8)
+		Fight.set_cond(f, "t1", "Frightened", true)
+		# Down at 0 HP (the user's pick, 2026-12-07): my turn with 1 success and 1 fail; the list
+		# after a roll; the DM's screen with Sela down and her roll's card.
+		var PlayR = load("res://core/play.gd")
+		if spec in ["fightdown", "fightdownlist", "fightstable"]:
+			if not (ch.get("state") is Dictionary):
+				ch["state"] = {}
+			ch.state["damage"] = int(load("res://core/engine.gd").compute(ch).hitPoints.max)
+			PlayR.set_death_saves(ch, 3 if spec == "fightstable" else (2 if spec == "fightdownlist" else 1), 0 if spec == "fightstable" else 1)
+		if spec == "fightdowndm":
+			var sela: Dictionary = ch.duplicate(true)
+			if not (sela.get("state") is Dictionary):
+				sela["state"] = {}
+			sela.state["damage"] = int(load("res://core/engine.gd").compute(sela).hitPoints.max)
+			PlayR.set_death_saves(sela, 2, 1)
+			net.sheets["y"] = sela
+			f.cur = "t3"
+		net.fight = f
+		var ui = load("res://ui/turn_ui.gd").new()
+		ui.force_mode = "list" if spec in ["fightlist", "fightlistturn", "fightlistpick", "fightlistatk", "fightdownlist", "fightdowndm"] else "bar"
+		vp.add_child(ui)
+		ui.size = Vector2(vp.size)
+		ui.set_character(ch, "obsidian")
+		ui.active = true
+		if spec in ["fightturn", "fightphone", "fightlistturn"]:
+			var tu: Dictionary = net.my_turn()
+			tu.attacks = 1
+			tu.moved = 10
+			tu.from = [toks[0].c, toks[0].r]
+			tb.map_view._ruler_on = spec == "fightturn"
+			tb.map_view._ruler = [Vector2i(int(toks[0].c), int(toks[0].r)), Vector2i(int(toks[1].c), int(toks[1].r))]
+		if spec == "fightdm":
+			net.dm = ""
+			for i in 3:
+				await process_frame
+			ui._rounds = 1
+			ui._detail("t1")
+		if spec == "fightmonster":
+			# The goblin's turn: Scimitar on Sela, 3 squares off: it walks up, rolls, and the card
+			# offers Move (what's left) or End turn.
+			var mv = tb.map_view
+			toks[1].c = 9
+			toks[1].r = 9
+			toks[3].c = 13
+			toks[3].r = 9
+			mv.monster_turn = {"key": "x", "id": "t1", "moved": 0}
+			mv.aim(1, 3)
+			var st: Dictionary = mv.DmCard._state(mv, toks[1])
+			var sc: Dictionary = mv.Monsters.stats("goblin").actions.filter(func(a): return str(a.name) == "Scimitar")[0]
+			var near: Dictionary = await mv.DmCard._close_in(mv, toks[1], sc, st)
+			seed(3)
+			st.lines = near.lines + mv.DmCard._roll(mv.Monsters.stats("goblin"), sc, mv, st)
+			if st.has("send"):
+				st.send["dm_call"] = "miss"
+			mv._sel = 1
+			mv._show_token_bar()
+		if spec in ["fightdmhit", "fightdmray", "fightdmwait"]:
+			# The DM's screen as Sela's spells land (ui/hit_card.gd player_attack): Magic Missile can't
+			# miss, a Fire Bolt that misses, Sacred Flame with the orc's save rolled for it.
+			net.shared_file = load("res://core/map_photo.gd").map_file(tb.map_view.current())
+			toks[1]["hp"] = 7
+			toks[2]["hp"] = 15
+			root.size = vp.size  # the cards place themselves on the window
+			for i in 4:
+				await process_frame  # the round counter is up first, as at a real table
+			seed(5)
+			var HC = load("res://ui/hit_card.gd")
+			var th: Dictionary = load("res://ui/themes.gd").get_theme("obsidian")
+			if spec == "fightdmwait":
+				# Sela's Fireball: the goblin and the orc roll on the DM's card; Snag rolls his own save
+				# with real dice, so his row waits, with "Type the number" (the user's pick A, 2026-12-08).
+				for m in [["t1", 9], ["t2", 16]]:
+					HC.player_attack(self, th, {"who": "Sela", "attack": "Fireball", "to_id": m[0], "dmg": 28, "type": "fire", "save": true, "save_ab": "dex", "dc": 14, "half": true}, net)
+				HC.save_wait(self, th, {"hid": "w1", "dev": "zz", "who": "Sela", "what": "Fireball", "to": "Snag", "ab": "dex", "dc": 14, "bonus": 2, "half": true}, net)
+			elif spec == "fightdmray":
+				# Scorching Ray, three rays close together: one card, a row for each (the user's pick A).
+				for ray in [["t1", 7, 18], ["t2", 7, 9], ["t2", 6, 17]]:
+					HC.player_attack(self, th, {"who": "Sela", "attack": "Scorching Ray", "to_id": ray[0], "dmg": ray[1], "type": "fire", "roll": ray[2]}, net)
+			else:
+				HC.player_attack(self, th, {"who": "Sela", "attack": "Magic Missile", "to": "Goblin", "to_id": "t1", "dmg": 9, "type": "force", "save": false}, net)
+				HC.player_attack(self, th, {"who": "Sela", "attack": "Fire Bolt", "to": "Orc", "to_id": "t2", "dmg": 7, "type": "fire", "save": false, "roll": 9}, net)
+				HC.player_attack(self, th, {"who": "Sela", "attack": "Sacred Flame", "to": "Orc", "to_id": "t2", "dmg": 6, "type": "radiant", "save": true, "save_ab": "dex", "dc": 13, "half": false}, net)
+			root.get_node("HitCards").reparent(vp)
+			tb.map_view.refresh()
+		if spec == "fightfx":
+			# Sela's Fireball landing in the real map (ui/map_view.gd _area_landed): 1 s into the fire.
+			toks[2]["hp"] = 15
+			root.size = vp.size
+			for i in 3:
+				await process_frame
+			net.combat_log.append({"id": "fx1", "k": "area", "who": "Sela", "name": "Fireball", "in": ["Goblin", "Orc"], "c": 14.0, "r": 10.0,
+				"fc": 15.5, "fr": 11.5, "feet": 20, "fx": "fire_ball", "at": Time.get_unix_time_from_system()})
+			tb.map_view._area_landed()
+			await create_timer(1.6).timeout
+		if spec == "fightphoneslid":
+			# A phone on its side with Spells slid out over the map casts Fireball (last night's
+			# downside: it went to one target): the sheet slides back in and the map takes the placing.
+			tb.rail_open = true
+			tb.slid = true
+			tb.panel_sheet.tab = "Spells"
+			tb.panel_sheet.rebuild()
+			tb._layout()
+			root.size = vp.size
+			for i in 4:
+				await process_frame
+			net.role = "host"  # at a table (the fights here are made up off one): the map is the table's
+			net.shared_file = load("res://core/map_photo.gd").map_file(tb.map_view.current())
+			await tb.panel_sheet._bring_map()
+			print("fightphoneslid: slid ", tb.slid, " panel shown ", tb.panel.visible, " map shown ", tb.map_view.is_visible_in_tree())
+			load("res://ui/area_place.gd").ask(self, load("res://ui/themes.gd").get_theme("obsidian"),
+				{"shape": "sphere", "size": 20, "range": 150, "title": "Fireball · 8d6 fire · DEX DC 14, half on a save"}, 0)
+			await process_frame
+			tb.map_view.area_place.origin = Vector2(14, 10)
+			tb.map_view.area_place._build_bar()
+			tb.map_view.refresh()
+		if spec in ["fightarea", "fightcone", "fightline", "fightcube"]:
+			# Placing Sela's Fireball (ui/area_place.gd, the user's pick A): who's in it glows; an
+			# ally kept safe by Sculpt Spells; the bar with Cancel and Cast here.
+			toks[2]["hp"] = 15
+			root.size = vp.size
+			for i in 3:
+				await process_frame
+			var ap = load("res://ui/area_place.gd").new()
+			ap.mv = tb.map_view
+			ap.t = load("res://ui/themes.gd").get_theme("obsidian")
+			ap.sculpt = 4
+			ap.spec = {"shape": "sphere", "size": 20, "range": 150, "title": "Fireball · 8d6 fire · DEX DC 14, half on a save"}
+			if spec == "fightcone":
+				ap.spec = {"shape": "cone", "size": 15, "range": 0, "from_self": true, "title": "Burning Hands · 3d6 fire · DEX DC 14, half on a save"}
+			elif spec == "fightline":
+				ap.spec = {"shape": "line", "size": 100, "width": 5, "range": 0, "from_self": true, "title": "Lightning Bolt · 8d6 lightning · DEX DC 14, half on a save"}
+			elif spec == "fightcube":
+				ap.spec = {"shape": "cube", "size": 15, "range": 0, "from_self": true, "title": "Thunderwave · 2d8 thunder · CON DC 14, half on a save"}
+			tb.map_view.add_child(ap)
+			ap._start()
+			ap.origin = Vector2(14, 10)
+			ap.aim = {"fightcone": Vector2(11.5, 11.5), "fightline": Vector2(13.5, 9.5), "fightcube": Vector2(11.5, 11.5)}.get(spec, ap.aim)
+			ap.safe = {"t3": true}
+			ap._build_bar()
+			tb.map_view.refresh()
+		if spec == "fightpick":
+			# My turn, a crowd of monsters: the list starts below the round counter (the user, 2026-12-07).
+			f.cur = "t0"
+			net.shared_file = load("res://core/map_photo.gd").map_file(tb.map_view.current())
+			root.size = vp.size
+			for i in 3:
+				await process_frame
+			var tp = load("res://ui/target_pick.gd").new()
+			tp.setup(self, load("res://ui/themes.gd").get_theme("obsidian"), "Fire Bolt · 120 ft.", 120)
+			vp.add_child(tp)
+			tp.size = Vector2(vp.size)
+		if spec == "fightlistpick":
+			# The DM's "Who is it attacking?" with the turn order as a list down the left: beside it,
+			# not under it (the user's laptop, 2026-12-07).
+			for i in 4:
+				await process_frame
+			var mv = tb.map_view
+			mv._sel = 1
+			mv._show_token_bar()
+			mv.DmCard._pick_target(mv, mv.DmCard._state(mv, toks[1]))
+		if spec == "fightdownlist":
+			net.my_turn()["dsave"] = {"d": 14, "said": "a success", "success": 2, "fail": 1, "state": "down"}
+		if spec == "fightstable":
+			net.my_turn()["dsave"] = {"d": 16, "said": "a success: stable", "success": 3, "fail": 0, "state": "stable"}
+		if spec == "fightdowndm":
+			root.size = vp.size
+			for i in 4:
+				await process_frame
+			load("res://ui/hit_card.gd").death_card(self, load("res://ui/themes.gd").get_theme("obsidian"), {"who": "Sela", "d": 7, "said": "a fail", "success": 2, "fail": 1, "state": "down"})
+			root.get_node("HitCards").reparent(vp)
+		if spec in ["fightlistatk", "fightbaratk"]:
+			# The Attack button on the goblin's turn, opened (the user's pick A, 2026-12-07).
+			toks[1].c = 9
+			toks[1].r = 9
+			toks[0].c = 10
+			toks[0].r = 10
+			for i in 3:
+				await process_frame
+			ui.open_attack("t1")
+		tb.map_view._rebuild_bar()
+		tb.map_view._canvas.queue_redraw()

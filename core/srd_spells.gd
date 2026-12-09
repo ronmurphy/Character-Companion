@@ -1,0 +1,272 @@
+# The free rules' spells (data/srd_spells.json, made by tools/srd_spells.py) fill in a character's
+# spells that came without their text: a PDF import gives only each spell's name, level, time, range,
+# components and duration (the user, 2026-12-08: "find a way for the loaded pdf sheet or data import,
+# if missing this info, gets the info added in, and that the app can read it for spells").
+# This work includes material taken from the System Reference Document 5.1 and 5.2 ("SRD 5.1",
+# "SRD 5.2") by Wizards of the Coast LLC, available at
+# https://dnd.wizards.com/resources/systems-reference-document. The SRD is licensed under the
+# Creative Commons Attribution 4.0 International License, https://creativecommons.org/licenses/by/4.0/legalcode.
+#   SrdSpells.fill(ch) -> int   # how many spells it filled (or marked as not in the free rules)
+# Only what's missing: the text, school, damage, healing, attack, save; what the character file
+# already has (D&D Beyond's own, the PDF's numbers) stays. The rules of the character's sheet first
+# (2014 → SRD 5.1, 2024 → SRD 5.2), the other edition's if only that has it. Saved in the
+# character, so the sheet, the rolls and the agent's tools read it like any other spell.
+extends RefCounted
+
+const FILE := "res://data/srd_spells.json"
+const PDF_NO_TEXT := "The PDF lists no text for this spell"
+const NOT_FREE := "This spell isn't in the free rules (the SRD), so the app has no text for it: see your book or D&D Beyond."
+
+# The free rules name some spells without their wizard: "Someone's Hideous Laughter" is the SRD's
+# Hideous Laughter (find() drops the name). A few take another word too: by what's left after the name.
+const ALIASES := {"hand": "arcane hand", "sword": "arcane sword", "magic aura": "arcanist's magic aura"}
+
+static var _data := {}
+
+# What the player typed in for spells the free rules haven't got, for every character on this
+# device (the user, 2026-12-08: "added in to a modified_spells.json that could also be read in and
+# applied if the srd has no info"): {lower-case name: {name, damage, save, attack, healing, note}}.
+static var MINE: String = OS.get_environment("CC_MY_SPELLS") if OS.get_environment("CC_MY_SPELLS") != "" else "user://my_spells.json"  # tests: their own
+
+static func mine() -> Dictionary:
+	if not FileAccess.file_exists(MINE):
+		return {}
+	var d = JSON.parse_string(FileAccess.get_file_as_string(MINE))
+	return d if d is Dictionary else {}
+
+static func save_mine(e: Dictionary) -> void:
+	var all := mine()
+	all[str(e.name).strip_edges().to_lower()] = e
+	var f := FileAccess.open(MINE, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(all, "\t"))
+
+# The form's entry back from a typed-in spell (to put it in another device's file).
+static func entry_of(sp: Dictionary) -> Dictionary:
+	var rd = sp.get("rider")
+	var dm = sp.get("damage")
+	var src: Dictionary = rd if rd is Dictionary else (dm if dm is Dictionary else {})
+	var note := RegEx.create_from_string("<[^>]+>").sub(str(sp.get("description", "")), " ", true).replace("Typed in by you: the free rules haven't got this spell.", "").strip_edges()
+	return {"name": str(sp.get("name", "")), "dice": str(src.get("dice", "")), "type": src.get("type"), "save": sp.get("save"), "attack": sp.get("attack"),
+		"healing": str(sp.get("healing", "")) if sp.get("healing") != null else "", "note": note.xml_unescape(), "rider": rd is Dictionary,
+		"mark": "mark" in (sp.get("inApp", []) if sp.get("inApp") is Array else [])}
+
+# A spell made from what the player typed: the app's spell fields.
+static func apply_mine(sp: Dictionary, e: Dictionary) -> void:
+	var dice := str(e.get("dice", "")).strip_edges()
+	sp["damage"] = {"dice": dice, "type": e.get("type"), "scaling": null, "steps": []} if dice != "" else null
+	# "Adds its dice to my weapon hits" (Ensnaring Strike, Elemental Weapon…): a rider, not a roll of its own.
+	var tg := []
+	if e.get("rider", false) and dice != "":
+		sp["rider"] = {"dice": dice, "type": e.get("type")}
+		sp["damage"] = null
+		tg.append("rider")
+		if e.get("mark", false):
+			tg.append("mark")
+		if not sp.get("concentration", false):
+			tg.append("lasts")
+	else:
+		sp.erase("rider")
+	if sp.get("concentration", false):
+		tg.append("concentration")
+	sp["inApp"] = tg
+	var heal := str(e.get("healing", "")).strip_edges()
+	sp["healing"] = heal if heal != "" else null
+	sp["save"] = e.get("save")
+	sp["attack"] = e.get("attack")
+	var note := str(e.get("note", "")).strip_edges()
+	sp["description"] = ("<p>%s</p>" % note.xml_escape() if note != "" else "") + "<p><em>Typed in by you: the free rules haven't got this spell.</em></p>"
+	sp["srd"] = "mine"
+
+# A spell's inApp tags (tools/srd_spells.py in_app: choose, rider, mark, lasts, concentration): the
+# character's own spell's, else the free rules' by its name (a D&D Beyond import has none).
+static func tags(ch: Dictionary, name: String) -> Array:
+	for sp in ch.get("spells", []):
+		if sp is Dictionary and str(sp.get("name", "")) == name and sp.get("inApp") is Array:
+			return sp.inApp
+	var rules := str((ch.get("meta", {}) as Dictionary).get("rules", "2014")) if ch.get("meta") is Dictionary else "2014"
+	var t = find(name, rules).get("inApp")
+	return t if t is Array else []
+
+static func _st(ch: Dictionary) -> Dictionary:
+	if not (ch.get("state") is Dictionary):
+		ch["state"] = {}
+	return ch.state
+
+# Lasting spells (Divine Favor in 5.2: no concentration): on from the cast until ended, or until the
+# fight it was cast in is over. {name: the fight's id ("" out of a fight)}.
+# Its duration in rounds of 6 seconds ("1 minute" → 10, "1 hour" → 600), 10 when it doesn't say.
+static func rounds_of(duration: String) -> int:
+	var m := RegEx.create_from_string("(\\d+)\\s*(round|minute|hour)").search(duration.to_lower())
+	if m == null:
+		return 10
+	return int(m.get_string(1)) * {"round": 1, "minute": 10, "hour": 600}[m.get_string(2)]
+
+# From the cast: the fight it's in and its round (out of a fight: the clock), for `rounds` rounds.
+static func start_lasting(ch: Dictionary, name: String, fight_id: String, round := 0, rounds := 10) -> void:
+	if not (_st(ch).get("lasting") is Dictionary):
+		ch.state["lasting"] = {}
+	ch.state.lasting[name] = {"fight": fight_id, "round": round, "at": int(Time.get_unix_time_from_system()), "rounds": rounds}
+
+static func end_lasting(ch: Dictionary, name: String) -> void:
+	if _st(ch).get("lasting") is Dictionary:
+		ch.state.lasting.erase(name)
+
+# On now: cast in this fight and its rounds not run out (round -1: not counted); out of a fight,
+# its minutes not run out.
+static func lasting_active(ch: Dictionary, fight_id: String, round := -1) -> Array:
+	var l = _st(ch).get("lasting")
+	if not (l is Dictionary):
+		return []
+	var now := int(Time.get_unix_time_from_system())
+	return l.keys().filter(func(n):
+		var e = l[n]
+		if not (e is Dictionary):
+			return str(e) == fight_id  # as first saved: the fight's id only
+		if str(e.get("fight", "")) != fight_id:
+			return false
+		if fight_id != "":
+			return round < 0 or round - int(e.get("round", 0)) < int(e.get("rounds", 10))
+		return now - int(e.get("at", now)) < int(e.get("rounds", 10)) * 6)
+
+# The creature a mark spell (Hunter's Mark, Hex) is on: {spell, id, name}, or {} (none, or that
+# spell isn't on any more).
+static func set_mark(ch: Dictionary, spell: String, id: String, name: String) -> void:
+	_st(ch)["mark"] = {"spell": spell, "id": id, "name": name}
+
+static func mark_of(ch: Dictionary, spell: String) -> Dictionary:
+	var m = _st(ch).get("mark")
+	return m if m is Dictionary and str(m.get("spell", "")) == spell and str(m.get("id", "")) != "" else {}
+
+# The spells riding on your weapon hits now: the one you concentrate on, and lasting ones cast in
+# this fight. [{name, dice, type, mark (true: only on the marked creature)}]
+static func riders_now(ch: Dictionary, fight_id: String, round := -1) -> Array:
+	var out := []
+	var conc := str(_st(ch).get("concentration", ""))
+	for name in ([conc] if conc != "" else []) + lasting_active(ch, fight_id, round):
+		var r := rider_of(ch, str(name))
+		if r.is_empty():
+			continue
+		r["mark"] = "mark" in tags(ch, str(name))
+		out.append(r)
+	return out
+
+# The concentration line (the turn strip, the Status card; the user, 2026-12-08): {spell, on (the
+# marked creature's name, or ""), down (it's at 0 HP: move the mark), mark (a mark spell)}, or {}.
+static func conc_line(ch: Dictionary, net) -> Dictionary:
+	var conc := str(_st(ch).get("concentration", ""))
+	if conc == "":
+		return {}
+	var mk := mark_of(ch, conc)
+	var down := false
+	if not mk.is_empty() and net != null and net.role != "":
+		for tk in net.table_tokens():
+			if tk is Dictionary and str(tk.get("id", "")) == str(mk.id) and tk.has("hp") and int(tk.hp) <= 0:
+				down = true
+	return {"spell": conc, "on": str(mk.get("name", "")), "down": down, "mark": "mark" in tags(ch, conc)}
+
+# What a spell adds to your weapon hits while you concentrate on it (Hunter's Mark: {dice, type,
+# name}), or {}: from the spell on the sheet, else the free rules by its name.
+static func rider_of(ch: Dictionary, name: String) -> Dictionary:
+	if name == "":
+		return {}
+	var r = null
+	for sp in ch.get("spells", []):
+		if sp is Dictionary and str(sp.get("name", "")) == name and sp.get("rider") is Dictionary:
+			r = sp.rider
+	if r == null:
+		var rules := str((ch.get("meta", {}) as Dictionary).get("rules", "2014")) if ch.get("meta") is Dictionary else "2014"
+		r = find(name, rules).get("rider")
+	if not (r is Dictionary) or str(r.get("dice", "")) == "":
+		return {}
+	return {"dice": str(r.dice), "type": r.get("type"), "name": name}
+
+static func data() -> Dictionary:
+	if _data.is_empty():
+		var d = JSON.parse_string(FileAccess.get_file_as_string(FILE))
+		_data = d if d is Dictionary else {"2014": {}, "2024": {}}
+	return _data
+
+# A spell with no text of its own (a PDF import's, or none at all).
+static func needs(sp: Dictionary) -> bool:
+	var d := str(sp.get("description", "") if sp.get("description") != null else "")
+	return d.strip_edges() == "" or d.contains(PDF_NO_TEXT)
+
+# The free rules' spell for a name ({} when they haven't got it), from the edition asked first.
+static func find(name: String, rules: String) -> Dictionary:
+	var key := name.strip_edges().to_lower().replace("’", "'")
+	var keys := [key]
+	# "Someone's Spell" → "Spell" (the SRD drops the names of wizards it doesn't own).
+	var m := RegEx.create_from_string("^[a-z]+'s (.+)$").search(key)
+	if m != null:
+		keys.append(m.get_string(1))
+		if ALIASES.has(m.get_string(1)):
+			keys.append(ALIASES[m.get_string(1)])
+	var order := ["2024", "2014"] if rules == "2024" else ["2014", "2024"]
+	for ed in order:
+		var book: Dictionary = data().get(ed, {})
+		for k in keys:
+			if book.has(k):
+				var e: Dictionary = (book[k] as Dictionary).duplicate(true)
+				e["srd"] = "5.2" if ed == "2024" else "5.1"
+				e["edition"] = ed
+				return e
+	return {}
+
+static func fill(ch: Dictionary) -> int:
+	var spells = ch.get("spells")
+	if not (spells is Array):
+		return 0
+	# A character's typed-in spells this device's file hasn't got (it came from another device):
+	# into the file, so this device's other characters get them too.
+	if spells.any(func(sp): return sp is Dictionary and str(sp.get("srd", "")) == "mine"):
+		var have := mine()
+		for sp in spells:
+			if sp is Dictionary and str(sp.get("srd", "")) == "mine" and not have.has(str(sp.get("name", "")).to_lower()):
+				save_mine(entry_of(sp))
+	# Spells marked as not in the free rules: what the player typed for them on this device.
+	var n0 := 0
+	if spells.any(func(sp): return sp is Dictionary and str(sp.get("srd", "-")) == ""):
+		var my := mine()
+		for sp in spells:
+			if sp is Dictionary and str(sp.get("srd", "-")) == "" and my.has(str(sp.get("name", "")).to_lower()):
+				apply_mine(sp, my[str(sp.name).to_lower()])
+				n0 += 1
+	if not spells.any(func(sp): return sp is Dictionary and needs(sp)):
+		return n0  # nothing else to do: the file isn't even read
+	var rules := str((ch.get("meta", {}) as Dictionary).get("rules", "2014")) if ch.get("meta") is Dictionary else "2014"
+	var n := n0
+	var my := {}
+	for sp in spells:
+		if not (sp is Dictionary) or not needs(sp):
+			continue
+		n += 1
+		var e := find(str(sp.get("name", "")), rules)
+		if e.is_empty():
+			if my.is_empty():
+				my = mine()
+			if my.has(str(sp.get("name", "")).to_lower()):
+				apply_mine(sp, my[str(sp.name).to_lower()])
+				continue
+			sp["description"] = "<p>%s</p>" % NOT_FREE
+			sp["srd"] = ""
+			continue
+		var other := str(e.edition) != (rules if rules in ["2014", "2024"] else "2014")
+		sp["description"] = ("<p><em>From the %s free rules: your sheet's rules have no text for it.</em></p>" % e.edition if other else "") + str(e.description)
+		sp["srd"] = e.srd
+		for k in ["school", "damage", "healing", "attack", "save", "rider", "inApp"]:
+			if sp.get(k) == null and e.get(k) != null:
+				sp[k] = e[k]
+		# A ritual or concentration the PDF didn't mark.
+		if e.get("ritual", false):
+			sp["ritual"] = true
+		if e.get("concentration", false):
+			sp["concentration"] = true
+		var dm = sp.get("damage")
+		if dm is Dictionary and dm.get("scaling") == null and e.get("damage") is Dictionary and str(e.damage.get("type", "")) == str(dm.get("type", "")).to_lower():
+			# The PDF's cantrip damage (from its attacks) is today's dice: the free rules say how it grows.
+			dm["scaling"] = e.damage.get("scaling")
+			dm["steps"] = (e.damage.get("steps", []) as Array).duplicate(true)
+			if e.damage.get("slots") is Dictionary:
+				dm["slots"] = (e.damage.slots as Dictionary).duplicate()
+	return n

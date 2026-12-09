@@ -1,0 +1,72 @@
+#!/bin/bash
+# Every headless check at once, side by side (shards), leaving 2 threads free for the user (the
+# user, 2026-12-07: "just leave 2 threads, or 1 core, on the laptop for me").
+#   tests/all.sh            all of them; prints one line each, and the failures' output
+#   tests/all.sh dice hit   only those whose name has one of the words
+# Each check gets its own folder in /tmp, deleted afterwards. The two table checks use their own
+# ports (CC_TABLE_PORTS 100, 200 and 300), so they never meet a real table or each other.
+# Not here: the renders (they need a window: godot-offscreen.sh), the *_live checks (the internet or
+# an agent) and the relay checks (Plasma LLM's relay).
+cd "$(dirname "$0")/.." || exit 1
+JOBS=$(( $(nproc) - 2 )); [ "$JOBS" -lt 1 ] && JOBS=1
+TMP=$(mktemp -d /tmp/cc-tests.XXXXXX)
+SAMPLE=../samples/ddb-100000001.json
+G="timeout 240 godot --headless --path ."
+
+declare -A CMD
+CMD[unit]="$G -s res://tests/run_tests.gd"
+CMD[dice]="$G -s res://tests/dice_check.gd"
+CMD[hit]="$G -s res://tests/hit_check.gd -- $SAMPLE"
+CMD[layer]="$G -s res://tests/layer_check.gd -- \$D"
+CMD[links]="$G -s res://tests/links_check.gd"
+CMD[mcp]="$G -s res://tests/mcp_check.gd"
+CMD[bonus]="$G -s res://tests/bonus_check.gd -- $SAMPLE"
+CMD[bonus_ui]="$G -s res://tests/bonus_ui_check.gd -- $SAMPLE"
+CMD[pdf]="$G -s res://tests/pdf_check.gd -- ../samples"
+CMD[pdf_text]="$G -s res://tests/pdf_text_check.gd -- ../samples"
+CMD[srd_spells]="CC_MY_SPELLS=\$D/my_spells.json $G -s res://tests/srd_spells_check.gd -- ../samples"
+CMD[theme]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/theme_check.gd"
+CMD[riders]="CC_MY_SPELLS=\$D/my_spells.json CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/rider_check.gd"
+CMD[dm_profile]="CC_TABLE_PORTS=200 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/table_dm_profile_check.gd -- \$D"
+CMD[two_device]="(CC_REPORT_DIR=\$D/reports CC_TABLE_PORTS=100 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_net_check.gd -- host \$D > \$D/host.txt 2>&1 &
+	sleep 2; CC_TABLE_PORTS=100 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/table_net_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
+CMD[phone_table]="(CC_TABLE_PORTS=300 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_phone_check.gd -- host \$D > \$D/host.txt 2>&1 &
+	sleep 2; CC_TABLE_PORTS=300 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=cccc $G -s res://tests/table_phone_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
+
+pick=()
+for k in "${!CMD[@]}"; do
+	if [ $# -eq 0 ]; then pick+=("$k"); else for w in "$@"; do [[ "$k" == *"$w"* ]] && pick+=("$k") && break; done; fi
+done
+
+run() {
+	local k=$1 D="$TMP/$1"
+	mkdir -p "$D"
+	local t0=$SECONDS
+	eval "D=$D; ${CMD[$k]}" > "$TMP/$k.log" 2>&1
+	local r=$?
+	echo "$r $((SECONDS - t0))" > "$TMP/$k.result"
+}
+
+start=$SECONDS
+for k in "${pick[@]}"; do
+	while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
+	run "$k" &
+done
+wait
+
+bad=0
+for k in $(printf '%s\n' "${pick[@]}" | sort); do
+	read -r r secs < "$TMP/$k.result"
+	summary=$(grep -E "passed|[0-9]+ failed" "$TMP/$k.log" | tail -1)
+	[ -z "$summary" ] && summary="$(grep -c '^PASS' "$TMP/$k.log") passed"
+	if [ "$r" = 0 ]; then
+		printf "ok    %-11s %3ss  %s\n" "$k" "$secs" "$summary"
+	else
+		bad=$((bad + 1))
+		printf "FAIL  %-11s %3ss  exit %s  %s\n" "$k" "$secs" "$r" "$summary"
+		grep -E "FAIL|SCRIPT ERROR|ERROR" "$TMP/$k.log" | head -20 | sed 's/^/      /'
+	fi
+done
+echo "$(( ${#pick[@]} - bad )) of ${#pick[@]} checks ok in $((SECONDS - start)) s ($JOBS at a time)"
+rm -rf "$TMP"
+[ "$bad" = 0 ]

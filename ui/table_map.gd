@@ -1,0 +1,340 @@
+# The table's map on a phone held upright, full screen over the sheet (the sheet's ● Map button,
+# ui/table_button.gd; the user's pick B, 2026-12-08). On top: the table's name, who's at it, Leave
+# (or Stop hosting) and ‹ back to the sheet; the host also sees who asks to join. Under it, the map
+# as a picture (ui/map_still.gd) with every token and its name, yours in gold, following the table
+# while it's open: pinch to zoom, drag to look around. Tap your token, then a lit square, to move it
+# (the user's pick A, 2026-12-08, mockups/shots/app/portrait-move-options.png): a simple mode for
+# the upright phone; the map sideways stays the full one.
+#   TableMap.open(sheet, t)   # beside the sheet, under the turn order and the table's messages
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const TableNet := preload("res://core/table_net.gd")
+const TablePanel := preload("res://ui/table_panel.gd")
+const MapStill := preload("res://ui/map_still.gd")
+const MP := preload("res://core/map_photo.gd")
+const Fight := preload("res://core/fight.gd")
+const Rules := preload("res://core/engine.gd")
+
+const GREEN := Color("#58c25f")  # the dot: at the table
+
+var t: Dictionary
+var _top: VBoxContainer  # the table's name, who's there, Leave
+var _body: Control  # the map's frame, or "no map yet"
+var _pic: Control  # the picture (ui/map_still.gd), null without a map
+var _key := ""
+var _margin: MarginContainer
+var _lift := -1.0  # how far the turn strip reaches up over the bottom (a fight)
+var _quit_on_back := true
+
+static func open(sheet: Control, theme: Dictionary) -> Control:
+	var m = load("res://ui/table_map.gd").new()
+	m.t = theme
+	var parent := sheet.get_parent()
+	parent.add_child(m)
+	parent.move_child(m, sheet.get_index() + 1)
+	# Gone with the sheet (the phone turned sideways, the list opened). Its own method, so the
+	# link goes when the screen does (a lambda kept it and logged an error later).
+	sheet.tree_exiting.connect(m.close, CONNECT_ONE_SHOT)
+	return m
+
+func _ready() -> void:
+	K.full(self)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(K.background(t))
+	# Back (Android) comes back to the sheet here, instead of closing the app.
+	_quit_on_back = get_tree().quit_on_go_back
+	get_tree().quit_on_go_back = false
+	get_tree().call_group("cc_turn_ui", "fold_for_map", true)  # the map keeps its room on your turn
+	var m := MarginContainer.new()
+	_margin = m
+	K.full(m)
+	m.add_theme_constant_override("margin_left", int(12 * K.S))
+	m.add_theme_constant_override("margin_right", int(12 * K.S))
+	m.add_theme_constant_override("margin_top", int(30 * K.S))
+	m.add_theme_constant_override("margin_bottom", int(14 * K.S))
+	add_child(m)
+	var v := K.VB(10)
+	m.add_child(v)
+	_top = K.VB(8)
+	v.add_child(_top)
+	_body = K.VB(6)
+	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(_body)
+	var net = TableNet.running(get_tree())
+	if net != null:
+		net.changed.connect(_on_changed)
+		net.map_changed.connect(_on_map)
+		net.turn_changed.connect(_on_turn)  # Dash while moving: more squares lit
+		net.fight_changed.connect(_on_turn)
+	_on_changed()
+	_on_map()
+
+# The top: redrawn when who's there or the table's state changes. Off the table, the screen goes.
+func _on_changed() -> void:
+	var net = TableNet.running(get_tree())
+	if net == null or net.role == "":
+		queue_free()
+		return
+	var host: bool = net.role == "host"
+	var waits: Array = net.waiting() if host else []
+	var key := "%s|%s|%s|%s|%d" % [net.role, net.status, net.table_name, TablePanel.players_line(net), waits.size()]
+	if key == _key:
+		return
+	_key = key
+	for c in _top.get_children():
+		c.queue_free()
+	var name := str(net.table_name) if str(net.table_name) != "" else "The table"
+	var at: bool = host or str(net.status).begins_with("At ")
+	var lost: bool = str(net.status).begins_with("Lost")
+	var dot_col: Color = GREEN if at else (t.danger if lost else t.accent)
+	var dot := K.drawn(Vector2(10, 10), func(c: Control): c.draw_circle(c.size / 2, c.size.x / 2, dot_col))
+	var title := K.HB(8, [K.center_v(dot), K.expand(K.L(name, t.fh, 21, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))])
+	var who := TablePanel.players_line(net)
+	var sub := who if at and who != "" else str(net.status)
+	if host:
+		sub = "Hosting" + (" · " + who if who != "" else "")
+	var words := K.VB(2, [title, K.L(sub, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	var back := TablePanel.chip(t, "‹", close, false)
+	back.tooltip_text = "Back to the sheet"
+	var leave := TablePanel.chip(t, "Stop hosting" if host else "Leave", ask_leave.bind(self, t), false)
+	_top.add_child(K.HB(10, [K.center_v(back), K.expand(words), K.center_v(leave)]))
+	for w in TablePanel.waiting(net, t) if host else []:
+		_top.add_child(w)
+
+# The map: the picture follows the tokens; a map put up (or taken down) swaps the frame.
+func _on_map() -> void:
+	var net = TableNet.running(get_tree())
+	if net == null:
+		return
+	var mine := _mine(net)
+	if is_instance_valid(_pic):
+		_pic.picked = mine
+		if _pic.renew(net):
+			return
+	for c in _body.get_children():
+		c.queue_free()
+	_pic = MapStill.make(net, net.ch, t, mine)
+	if _pic == null:
+		var msg := "The DM hasn't put a map on the table yet." if str(net.status).begins_with("At ") or net.role == "host" else str(net.status)
+		var l := K.L(msg, t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER  # the middle of the frame, across its width
+		var empty := K.P({"fill": Color(t.bg.fill2, 0.6), "radius": 12, "border": Color(t.text2, 0.3), "bw": 1.0}, l, [20, 20, 20, 20])
+		empty.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_body.add_child(empty)
+		return
+	_pic.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_pic.tapped.connect(_on_tap)
+	_moving = false
+	# Dash, at the map's bottom right while you move on your turn with the Action free (the
+	# strip is folded here): the same as the Action list's Dash, and more squares light at once.
+	_dash = TablePanel.chip(t, "Dash", _dash_now)
+	_dash.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_dash.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_dash.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_dash.position -= Vector2(10, 10) * K.S
+	_dash.visible = false
+	_pic.add_child(_dash)
+	var frame := K.P({"fill": Color(0, 0, 0, 0), "radius": 10, "border": Color(t.text2, 0.4), "bw": 1.5}, _pic, [0, 0, 0, 0])
+	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_body.add_child(frame)
+	_body.add_child(K.L("Tap your token (in gold) to move it. Pinch to zoom, drag to look around.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+
+# ---------- moving your token: tap it, then a lit square ----------
+
+var _moving := false
+var _reach := {}  # the squares lit: Vector2i → true
+var _free := false  # any square (out of a fight, or not your turn)
+var _dash: Control  # the Dash button on the map, while moving on your turn
+
+# Dash with your Action: your speed again this turn (the turn strip counts it the same way).
+func _dash_now() -> void:
+	var net = TableNet.running(get_tree())
+	if net == null or not net.is_my_turn():
+		return
+	net.turn_use("action", "Dash")  # turn_changed: the squares light again (_on_turn)
+	if _moving and is_instance_valid(_pic):
+		_start(net, true)  # and the view takes the bigger area in
+
+# This device's own token on the table's map (the record itself, not the picture's copy).
+static func my_token(net) -> Dictionary:
+	for tk in net.table_tokens():
+		if tk is Dictionary and (tk.get("me", false) or str(tk.get("owner", "")) == TableNet.device_id()):
+			return tk
+	return {}
+
+func _on_tap(at: Vector2i, tk: Dictionary) -> void:
+	var net = TableNet.running(get_tree())
+	var me := my_token(net) if net != null else {}
+	if me.is_empty() or not is_instance_valid(_pic):
+		return
+	var from := Vector2i(int(me.c), int(me.r))
+	if not _moving:
+		if str(tk.get("id", "")) != "" and str(tk.get("id", "")) == str(me.get("id", "")):
+			_start(net, true)
+		return
+	var go := at != from and (_reach.has(at) or (_free and _can_stand(net, at, me)))
+	_stop()  # a tap anywhere else (yourself too) stops
+	if not go:
+		return
+	if net.in_fight() and not net.is_my_turn() and not net.is_dm():
+		TablePanel.ask_off_turn(self, t, func():
+			var n = TableNet.running(get_tree()) if is_inside_tree() else null
+			var m2: Dictionary = my_token(n) if n != null else {}  # found again: the host's list may have come in
+			if not m2.is_empty():
+				_move_to(n, m2, at))
+		return
+	_move_to(net, me, at)
+
+# Picks your token up: on your turn in a fight, the squares you can still reach light up (the
+# turn's walking, Dash and flying, as the map sideways counts them) and the view takes them in.
+func _start(net, zoom: bool) -> void:
+	var me := my_token(net)
+	if me.is_empty():
+		return
+	_moving = true
+	_reach = {}
+	_free = true
+	var from := Vector2i(int(me.c), int(me.r))
+	var rec: Dictionary = net.host_rec()
+	var text := "Tap where to go · tap yourself to stop"
+	if net.in_fight() and net.is_my_turn():
+		_free = false
+		var tu: Dictionary = net.my_turn()
+		var ml: Array = load("res://ui/turn_ui.gd").move_left(tu, Fight.turn_kit(net.ch, Rules.compute(net.ch)))
+		var n := int(ml[0]) / maxi(1, MP.feet(rec))
+		var mode := str(tu.get("mode", "walk"))
+		text = "%s · %d ft left · tap a lit square" % [mode.capitalize(), int(ml[0])] if n > 0 else "No movement left this turn"
+		for dx in range(-n, n + 1):
+			for dy in range(-n, n + 1):
+				var q := from + Vector2i(dx, dy)
+				if q != from and _can_stand(net, q, me):
+					_reach[q] = true
+		if zoom and n > 0:
+			_pic.show_squares(from - Vector2i(n, n), from + Vector2i(n, n))
+		var free_action: bool = not tu.get("action", false) and int(tu.get("attacks", 0)) == 0
+		if is_instance_valid(_dash):
+			var speed := int(Fight.turn_kit(net.ch, Rules.compute(net.ch)).get(mode, 0))
+			_set_dash(free_action, "Dash · +%d ft" % speed if speed > 0 else "Dash")
+	elif net.in_fight():
+		text = "Not your turn · tap where to go"
+	_pic.lit = _reach
+	_pic.lit_fly = net.in_fight() and net.is_my_turn() and str(net.my_turn().get("mode", "walk")) == "fly"
+	_pic.banner = text
+	_pic.queue_redraw()
+
+func _set_dash(on: bool, text := "Dash") -> void:
+	if not is_instance_valid(_dash):
+		return
+	_dash.visible = on
+	var ls := _dash.find_children("*", "Label", true, false)
+	if ls.size():
+		(ls[0] as Label).text = text
+
+func _stop() -> void:
+	_moving = false
+	_reach = {}
+	_set_dash(false)
+	if is_instance_valid(_pic):
+		_pic.lit = {}
+		_pic.banner = ""
+		_pic.queue_redraw()
+
+func _on_turn() -> void:
+	var net = TableNet.running(get_tree())
+	if _moving and net != null and is_instance_valid(_pic):
+		_start(net, false)
+
+# On the map, and nobody else there (a big token covers its squares).
+func _can_stand(net, q: Vector2i, me: Dictionary) -> bool:
+	var g: Dictionary = net.host_rec().get("grid", {}) if net.host_rec().get("grid") is Dictionary else {}
+	if q.x < 0 or q.y < 0 or (int(g.get("across", 0)) > 0 and q.x >= int(g.across)) or (int(g.get("down", 0)) > 0 and q.y >= int(g.down)):
+		return false
+	for tk in net.table_tokens():
+		if not (tk is Dictionary) or is_same(tk, me) or not tk.has("c"):
+			continue
+		var n: int = _pic._span(tk) if is_instance_valid(_pic) else 1
+		if Rect2i(int(tk.c), int(tk.r), n, n).has_point(q):
+			return false
+	return true
+
+# The move, as the map sideways makes it: this device's map, the turn's feet, and the table told.
+func _move_to(net, me: Dictionary, at: Vector2i) -> void:
+	var rec: Dictionary = net.host_rec()
+	var was := Vector2i(int(me.c), int(me.r))
+	me.c = at.x
+	me.r = at.y
+	MP.touch(rec)
+	net._saved()
+	var file := MP.map_file(rec)
+	if net.role == "host":
+		net.tokens_changed(rec)
+	elif net.is_dm():
+		net.dm_tokens(file, rec.get("tokens", []))
+	else:
+		net.move_mine(file, at.x, at.y)
+	if net.is_my_turn():
+		net.turn_moved(Fight.squares_between(was, at), MP.feet(rec))
+	net.map_changed.emit()  # this picture and the sheet's map
+
+# This device's own token, drawn in gold: {id: true}.
+static func _mine(net) -> Dictionary:
+	for tk in net.table_tokens():
+		if tk is Dictionary and str(tk.get("id", "")) != "" and (tk.get("me", false) or str(tk.get("owner", "")) == TableNet.device_id()):
+			return {str(tk.id): true}
+	return {}
+
+func close() -> void:
+	if not is_queued_for_deletion():
+		queue_free()
+
+# The screen that's open beside this sheet, or null.
+static func open_by(sheet: Control) -> Control:
+	var parent := sheet.get_parent() if is_instance_valid(sheet) else null
+	if parent != null:
+		for c in parent.get_children():
+			if c.get_script() == load("res://ui/table_map.gd") and not c.is_queued_for_deletion():
+				return c
+	return null
+
+func _exit_tree() -> void:
+	get_tree().quit_on_go_back = _quit_on_back
+	get_tree().call_group("cc_turn_ui", "fold_for_map", false)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		close()
+
+# In a fight the turn strip sits over the bottom of the screen: the map and its hint stay above it.
+func _process(_d: float) -> void:
+	var area := get_global_rect()
+	var top := INF
+	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+		if tu.has_method("covered_top") and tu.is_visible_in_tree():
+			top = minf(top, tu.covered_top(area))
+	var lift := maxf(0.0, area.end.y - top) if top < INF else 0.0
+	if lift != _lift:
+		_lift = lift
+		_margin.add_theme_constant_override("margin_bottom", int(14 * K.S + lift))
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		close()
+
+# "Leave Morrow's table?" over `parent` (the Map screen, or the sheet's own layer), with Stay and
+# Leave; the host's is Stop hosting, which lets everyone go. The long press on the sheet's Map and
+# this screen's Leave both ask it.
+static func ask_leave(parent: Control, t: Dictionary) -> void:
+	var net = TableNet.running(parent.get_tree())
+	if net == null or net.role == "":
+		return
+	var host: bool = net.role == "host"
+	var name := str(net.table_name) if str(net.table_name) != "" else "the table"
+	TablePanel.ask(parent, t, ("Stop hosting %s?" if host else "Leave %s?") % name,
+		"Everyone at the table is let go. Your map and tokens stay on this device." if host else "Your map and tokens stay on this device. Join again any time.",
+		"Keep hosting" if host else "Stay", "Stop hosting" if host else "Leave", func():
+			var n = TableNet.running(parent.get_tree()) if parent.is_inside_tree() else null
+			if n != null:
+				n.stop(), true)

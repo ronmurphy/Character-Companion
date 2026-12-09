@@ -1,0 +1,99 @@
+# Renders the DM's way in (ui/dm_home.gd) to OUT: dm-list (the character list with the DM card),
+# dm-home (the DM screen), dm-map (the DM's map, with ‹), dm-fight (a fight started with nobody at
+# the table), dm-fight-down (every monster down). Needs a window (godot-offscreen.sh):
+#   godot --path app -s res://tests/render_dm_home.gd -- OUT CHARACTER_JSON MAP_JPG [SHOT...]
+extends SceneTree
+
+const K := preload("res://ui/kit.gd")
+const Roster := preload("res://ui/roster.gd")
+const DmHome := preload("res://ui/dm_home.gd")
+
+func _initialize() -> void:
+	OS.low_processor_usage_mode = false  # draw every frame: renders wait for one
+	K.S = 2.0
+	_run.call_deferred()
+
+func _run() -> void:
+	var a := OS.get_cmdline_user_args()
+	var out: String = a[0]
+	DirAccess.make_dir_recursive_absolute(out)
+	DmHome.PATH = out.path_join("dm.json")
+	if OS.get_environment("THEME") != "":
+		# THEME=crimson_ledger…: the DM's own theme, as the DM screen's Theme keeps it.
+		var f := FileAccess.open(DmHome.PATH, FileAccess.WRITE)
+		f.store_string(JSON.stringify({"id": "dm", "kind": "dm", "identity": {"name": "Dungeon Master"}, "maps": [], "display": {"theme": OS.get_environment("THEME")}}))
+		f.close()
+	load("res://core/monsters.gd").dir = out.path_join("mon")
+	var st = load("res://core/storage.gd").new(out.path_join("chars"))
+	var ch: Dictionary = Roster.read_character_file(a[1]).character
+	ch["maps"] = [{"map": a[2], "at": "2026-12-05 20:30:00", "grid": {"across": 24, "down": 16, "feet": 5},
+		"tokens": [{"name": "Goblin", "art": "goblin", "color": "#3a8a3a", "c": 5, "r": 5}, {"name": ch.identity.name, "me": true, "color": "#d94f4f", "c": 3, "r": 3}]}]
+	st.save(ch)
+	var shots := ["dm-list", "dm-home", "dm-map", "dm-monsters", "dm-fight", "dm-fight-down"]
+	if a.size() > 3:
+		shots = a.slice(3)
+	for shot in shots:
+		var vp := SubViewport.new()
+		vp.size = Vector2i(int(412 * K.S), int(915 * K.S)) if not (shot in ["dm-map"] or shot.begins_with("dm-fight")) else Vector2i(int(915 * K.S), int(412 * K.S))
+		if shot.begins_with("dm-fight"):
+			vp.size = Vector2i(int(1100 * K.S), int(700 * K.S))  # the laptop
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		root.add_child(vp)
+		var c: Control
+		if shot == "dm-list":
+			c = Roster.new().setup(st)
+		else:
+			c = DmHome.new().setup(st)
+			c.phone = shot == "dm-map"
+		c.size = Vector2(vp.size)
+		vp.add_child(c)
+		await process_frame
+		if shot == "dm-map":
+			c._open_map()
+		if shot == "dm-monsters":
+			c._monsters()
+		var tu: Control = null
+		if shot.begins_with("dm-fight"):
+			# dm-fight: the DM starts a fight with nobody at the table (the user, 2026-12-07: a bar
+			# lay over the top toolbar). dm-fight-down: every monster down: "End the fight?".
+			c._open_map()
+			root.size = vp.size
+			var net = load("res://core/table_net.gd").get_net(self)
+			net.role = ""
+			if shot.contains("host"):
+				# Hosting, with nobody in yet (dm-fight-host-bar, dm-fight-host-list).
+				net.host(c.dm, c._save)
+				net.share(c.mv.current())
+				c.mv._rebuild_bar()
+			tu = load("res://ui/turn_ui.gd").new()
+			tu.force_mode = "bar" if shot.ends_with("bar") else ("list" if shot.ends_with("list") else "")
+			vp.add_child(tu)
+			tu.size = Vector2(vp.size)
+			tu.set_character({}, DmHome.dm_theme(c.dm))  # as the app does once the DM screen is up
+			tu.active = true
+			for i in 3:
+				await process_frame
+			c.mv._start_fight()
+			if shot.contains("begin"):
+				# Begin: the first monster's turn with nobody to attack (dm-fight-host-begin-bar).
+				for i in 3:
+					await process_frame
+				net.fight_op({"op": "next"})
+			if shot == "dm-fight-down":
+				for i in 3:
+					await process_frame
+				for tk in c.mv._tokens():
+					if str(tk.get("art", "")) != "":
+						tk["hp"] = 0
+				net.map_changed.emit()
+		for i in 10:
+			await process_frame
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(out.path_join(shot + ".png"))
+		print("saved ", shot)
+		if tu != null:
+			load("res://core/table_net.gd").get_net(self).fight = {}
+			load("res://core/table_net.gd").get_net(self).stop()
+		vp.queue_free()
+		await process_frame
+	quit()
