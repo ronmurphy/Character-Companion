@@ -121,6 +121,7 @@ func _new_chat() -> Control:
 	var c: Control = AskChat.new().setup(dm, t, self)
 	c.hint = HINT
 	c.placeholder = "Ask about a monster, a rule, the party…"
+	c.free_outro = "Then ask about a monster, a rule or the fight, right here."
 	return c
 
 func _drawer_w() -> float:

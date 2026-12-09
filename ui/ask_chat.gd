@@ -22,6 +22,7 @@ const AgentLink := preload("res://core/agent_link.gd")
 const AgentMemory := preload("res://core/agent_memory.gd")
 const AgentJournal := preload("res://core/agent_journal.gd")
 const AgentSetup := preload("res://ui/agent_setup.gd")
+const FreeWizard := preload("res://ui/free_wizard.gd")
 const Markdown := preload("res://ui/markdown.gd")
 
 signal line_tapped  # the one line after a Yes: back to the whole chat
@@ -32,6 +33,7 @@ var host: Control
 # The first-time hint, and what the box says before anything is typed.
 var hint := "Ask about this character, a rule, a spell or an item. The agent can read the sheet and roll dice. When it wants to change something, it asks you first, and only your Yes changes it."
 var placeholder := ""
+var free_outro := ""  # under the free ways while no wizard is set up ("" = about this character)
 var fill := false  # the messages take all the room the host gives (the DM screen's page), not just what they need
 
 var list: VBoxContainer
@@ -407,7 +409,8 @@ func refresh() -> void:
 		list.remove_child(r.node)
 		r.node.queue_free()
 		grew = true
-	var tail := "hint" if d.messages.is_empty() else ("busy" if d.busy else "")
+	# No wizard yet: the two free ways, right here (the user's pick C, 2026-12-08).
+	var tail := "busy" if d.busy else ("free" if not AgentLink.set_up() else ("hint" if d.messages.is_empty() else ""))
 	if not is_instance_valid(_tail) and tail != "" or is_instance_valid(_tail) and str(_tail.get_meta("kind", "")) != tail:
 		if is_instance_valid(_tail):
 			list.remove_child(_tail)
@@ -417,6 +420,8 @@ func refresh() -> void:
 			_tail = K.L(hint, t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		elif tail == "busy":
 			_tail = K.L("…", t.fn, 20, t.accent)
+		elif tail == "free":
+			_tail = _free_card()
 		if _tail != null:
 			_tail.set_meta("kind", tail)
 			list.add_child(_tail)
@@ -804,13 +809,32 @@ func send() -> void:
 		link.prompt(text)
 	else:
 		d.say("note", AgentLink.why_not())
-		show_agent_setup()
+		if str(AgentLink.Prefs.value("kind", "none")) != "none":
+			show_agent_setup()  # set up, but not for this device: the settings say why
+
+# The free ways to a wizard, in the chat while none is set up: Gemini and OpenRouter, then the
+# rest in the agent settings ("Other ways ›").
+func _free_card() -> Control:
+	var f = FreeWizard.new()
+	f.t = t
+	f.intro = "Your wizard isn't set up yet. It's free with an account you may already have, and it takes a minute:"
+	f.outro = free_outro if free_outro != "" else "Then ask about %s, a rule or a spell, right here." % ("your character" if str(U.dg(ch, "identity").get("name", "")) == "" else str(U.dg(ch, "identity").get("name", "")).split(" ")[0])
+	f.other = show_agent_setup
+	f.present = _present
+	f.done.connect(_free_done)
+	return f
+
+func _free_done(provider: String) -> void:
+	AgentLink.reset_all(get_tree())
+	desk().say("note", "Your wizard is set up: %s, free. Ask away." % AgentLink.Prefs.PROVIDERS.get(provider, {}).get("label", provider))
+	refresh()
 
 # The agent settings (the same card as the gear on the character list).
 func show_agent_setup() -> void:
 	var a = AgentSetup.new()
 	a.t = t
 	a.ch = ch
+	a.present = _present
 	var dim := _present(a)
 	a.close_me.connect(dim.queue_free)
 	a.changed.connect(func(): AgentLink.reset_all(get_tree()))

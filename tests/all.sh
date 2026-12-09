@@ -11,8 +11,9 @@ cd "$(dirname "$0")/.." || exit 1
 JOBS=$(( $(nproc) - 2 )); [ "$JOBS" -lt 1 ] && JOBS=1
 TMP=$(mktemp -d /tmp/cc-tests.XXXXXX)
 SAMPLE=../samples/ddb-100000001.json
-# Each check keeps the agent's chats and names in its own folder (CC_AGENT_FILES), not the app's.
-G="CC_AGENT_FILES=\$D/agent_files timeout 240 godot --headless --path ."
+# Each check keeps the agent's chats, names and settings in its own folder (CC_AGENT_FILES,
+# CC_AGENT_CFG), not the app's.
+G="CC_AGENT_FILES=\$D/agent_files CC_AGENT_CFG=\$D/agent.cfg timeout 240 godot --headless --path ."
 
 declare -A CMD
 CMD[unit]="$G -s res://tests/run_tests.gd"
@@ -31,6 +32,7 @@ CMD[theme]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/theme_check.gd"
 CMD[riders]="CC_MY_SPELLS=\$D/my_spells.json CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/rider_check.gd"
 CMD[dm_ask]="CC_TABLE_PORTS=500 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_ask_check.gd -- \$D"
 CMD[map_bar]="CC_TABLE_PORTS=600 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/map_bar_check.gd -- \$D"
+CMD[free_wizard]="$G -s res://tests/free_wizard_check.gd"
 CMD[dm_profile]="CC_TABLE_PORTS=200 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/table_dm_profile_check.gd -- \$D"
 CMD[two_device]="(CC_REPORT_DIR=\$D/reports CC_TABLE_PORTS=100 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_net_check.gd -- host \$D > \$D/host.txt 2>&1 &
 	sleep 2; CC_TABLE_PORTS=100 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/table_net_check.gd -- guest \$D; r=\$?; wait; exit \$r)"

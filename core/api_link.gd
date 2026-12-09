@@ -143,7 +143,11 @@ func _send() -> void:
 		headers.append("Authorization: Bearer " + _target.key)
 		var tools := []
 		for t in Tools.list_for(desk.ch):
-			tools.append({"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.inputSchema}})
+			var fn := {"name": t.name, "description": t.description, "parameters": t.inputSchema}
+			# Gemini refuses an object with no properties: a tool that takes nothing sends none.
+			if _target.provider == "gemini" and (t.inputSchema.get("properties", {}) as Dictionary).is_empty():
+				fn.erase("parameters")
+			tools.append({"type": "function", "function": fn})
 		body = {"model": _target.model, "messages": [{"role": "system", "content": Tools.system_prompt(desk.ch)}] + _history, "tools": tools}
 	if is_instance_valid(_http):
 		_http.queue_free()
@@ -187,6 +191,14 @@ func _on_reply(result: int, code: int, _h: PackedStringArray, raw: PackedByteArr
 		var ch0: Dictionary = d.get("choices", [{}])[0] if d.get("choices") is Array and d.choices.size() else {}
 		var m: Dictionary = ch0.get("message", {}) if ch0.get("message") is Dictionary else {}
 		var keep := {"role": "assistant", "content": m.get("content")}
+		# Gemini wants its thought signatures back as they came, and OpenRouter its reasoning:
+		# for those, the whole message is kept.
+		if _target.provider in ["gemini", "openrouter"]:
+			keep = m.duplicate(true)
+			keep["role"] = "assistant"
+			for k in keep.keys():
+				if k != "content" and (keep[k] == null or keep[k] is Array and keep[k].is_empty()):
+					keep.erase(k)  # an empty tool_calls or a null field can be refused on the way back
 		if m.get("tool_calls") is Array and m.tool_calls.size():
 			keep["tool_calls"] = m.tool_calls
 			for tc in m.tool_calls:
@@ -214,7 +226,10 @@ func _explain(code: int, msg: String) -> String:
 	match code:
 		401, 403: return "The API key was refused (%d). Check it in the agent settings." % code
 		404: return "The API couldn't find that model or address (404). Check the model name in the agent settings. " + msg
-		429: return "The API says it's busy or the limit is reached (429). Try again in a minute."
+		429:
+			if Prefs.PROVIDERS.get(_target.get("provider", ""), {}).get("free", false):
+				return "The free allowance is used up for now (429). Try again in a minute; if today's is gone, it comes back tomorrow."
+			return "The API says it's busy or the limit is reached (429). Try again in a minute."
 		529, 503: return "The API is overloaded right now (%d). Try again in a minute." % code
 	return "The API answered with an error (%d): %s" % [code, msg.substr(0, 300)]
 

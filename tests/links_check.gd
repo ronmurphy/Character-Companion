@@ -57,7 +57,8 @@ func _cleanup(ch: Dictionary) -> void:
 
 func _run() -> void:
 	var keep := FileAccess.get_file_as_string(Prefs.PATH) if FileAccess.file_exists(Prefs.PATH) else ""
-	var keep_key := Prefs.api_key()
+	# The key file as it is (each provider has its own key in it): put back byte for byte.
+	var keep_key := FileAccess.get_file_as_bytes(Prefs.KEY_PATH) if FileAccess.file_exists(Prefs.KEY_PATH) else PackedByteArray()
 	var ch := _character("links-check")
 
 	# ---- the shared brief ----
@@ -156,7 +157,12 @@ func _run() -> void:
 		f.close()
 	else:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(Prefs.PATH))
-	Prefs.set_api_key(keep_key)
+	if keep_key.size():
+		var kf := FileAccess.open(Prefs.KEY_PATH, FileAccess.WRITE)
+		kf.store_buffer(keep_key)
+		kf.close()
+	elif FileAccess.file_exists(Prefs.KEY_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(Prefs.KEY_PATH))
 	_cleanup(ch)
 	print("all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)

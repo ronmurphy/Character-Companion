@@ -41,7 +41,7 @@ static func why_not() -> String:
 	var kind := str(Prefs.value("kind", "none"))
 	if kind in ["claude", "acp"] and not Acp.supported():
 		return "That agent runs on a computer. On a phone or tablet, use an API key (agent settings: the gear on the character list)."
-	return "No agent is set up yet. Choose one with the gear on the character list."
+	return "No wizard is set up yet: pick a free one (Google Gemini or OpenRouter), or another way in the agent settings."
 
 # After the settings change: stop every running link, so the next question uses the new setup.
 static func reset_all(tree: SceneTree) -> void:

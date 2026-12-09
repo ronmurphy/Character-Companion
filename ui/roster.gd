@@ -264,6 +264,7 @@ func _gear_menu() -> void:
 func show_agent_setup() -> void:
 	var a = AgentSetup.new()
 	a.t = t
+	a.present = _sheet  # OpenRouter's sheet, over the settings
 	var dim := _sheet(a)
 	a.close_me.connect(dim.queue_free)
 	a.changed.connect(func(): AgentLink.reset_all(get_tree()))

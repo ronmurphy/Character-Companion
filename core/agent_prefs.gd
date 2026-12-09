@@ -8,8 +8,9 @@
 # That stops someone who copies the file to another device, not someone using this device.
 extends RefCounted
 
-const PATH := "user://agent.cfg"
-const KEY_PATH := "user://agent_key.cfg"
+# Tests give their own (CC_AGENT_CFG), so they never touch the app's settings or key.
+static var PATH: String = OS.get_environment("CC_AGENT_CFG") if OS.get_environment("CC_AGENT_CFG") != "" else "user://agent.cfg"
+static var KEY_PATH: String = PATH.get_basename() + "_key.cfg"
 const KINDS := ["claude", "acp", "api", "relay"]
 # The agent's name pool: each character's agent gets one at random (core/agent_memory.gd); the
 # player can change it in the agent settings. The names and their pictures come from the wizard
@@ -34,6 +35,11 @@ static func wizard_pic(id: String) -> String:
 const PROVIDERS := {
 	"anthropic": {"label": "Anthropic (Claude)", "base": "https://api.anthropic.com", "model": "claude-sonnet-5-5", "context": 200000},
 	"openai": {"label": "OpenAI-compatible", "base": "https://api.openai.com/v1", "model": "", "context": 128000},
+	# The free ways (ui/free_wizard.gd, the user's pick C, 2026-12-08): both OpenAI-compatible.
+	# Gemini: a free key from Google AI Studio. OpenRouter: openrouter/free picks a free model that
+	# can use tools, for each request (free models only, never charged).
+	"gemini": {"label": "Google Gemini", "base": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-flash-latest", "context": 128000, "free": true},
+	"openrouter": {"label": "OpenRouter", "base": "https://openrouter.ai/api/v1", "model": "openrouter/free", "context": 64000, "free": true},
 }
 
 static func _cf() -> ConfigFile:
@@ -89,19 +95,36 @@ static func server_id() -> String:
 static func _pass() -> String:
 	return "character-companion:" + OS.get_unique_id()
 
-static func api_key() -> String:
-	var cf := ConfigFile.new()
-	if not FileAccess.file_exists(KEY_PATH) or cf.load_encrypted_pass(KEY_PATH, _pass()) != OK:
-		return ""
-	return str(cf.get_value("agent", "key", ""))
+# Each provider keeps its own key ("key_gemini"…), so going from a free key to a paid one and back
+# loses neither. "key" is from before that: the Anthropic or OpenAI-compatible key.
+static func api_key(provider := "") -> String:
+	var cf := _keys()
+	var p := provider if provider != "" else str(_cf().get_value("agent", "provider", "anthropic"))
+	var k := str(cf.get_value("agent", "key_" + p, ""))
+	if k == "" and p in ["anthropic", "openai"]:
+		k = str(cf.get_value("agent", "key", ""))
+	return k
 
-static func set_api_key(k: String) -> void:
+static func _keys() -> ConfigFile:
+	var cf := ConfigFile.new()
+	if FileAccess.file_exists(KEY_PATH) and cf.load_encrypted_pass(KEY_PATH, _pass()) != OK:
+		cf = ConfigFile.new()
+	return cf
+
+static func set_api_key(k: String, provider := "") -> void:
+	var cf := _keys()
+	var p := provider if provider != "" else str(_cf().get_value("agent", "provider", "anthropic"))
 	if k.strip_edges() == "":
+		if cf.has_section_key("agent", "key_" + p):
+			cf.erase_section_key("agent", "key_" + p)
+		if p in ["anthropic", "openai"] and cf.has_section_key("agent", "key"):
+			cf.erase_section_key("agent", "key")
+	else:
+		cf.set_value("agent", "key_" + p, k.strip_edges())
+	if not cf.has_section("agent") or cf.get_section_keys("agent").is_empty():
 		if FileAccess.file_exists(KEY_PATH):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(KEY_PATH))
 		return
-	var cf := ConfigFile.new()
-	cf.set_value("agent", "key", k.strip_edges())
 	cf.save_encrypted_pass(KEY_PATH, _pass())
 
 # The model and address to use for API mode, with the provider's defaults filled in.

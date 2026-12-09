@@ -2,6 +2,9 @@
 # Ask (Claude Code on this computer, another ACP agent, an API key, or through my computer, coming),
 # whether it may use the internet, and Test it. Opened from the gear on the character list, and
 # from Ask when no agent is set up. Put it in a bottom sheet; it emits close_me and changed.
+# On top, the free ways (ui/free_wizard.gd, the user's pick 2026-12-08): "Free, with an account of
+# your own", Google Gemini and OpenRouter; the rest under OTHER WAYS. The host may set present
+# (Callable(content) -> the dim to free) for OpenRouter's sheet.
 extends VBoxContainer
 
 signal close_me
@@ -13,9 +16,17 @@ const Acp := preload("res://core/acp_link.gd")
 const AgentDesk := preload("res://core/agent_desk.gd")
 const AgentLink := preload("res://core/agent_link.gd")
 const AgentMemory := preload("res://core/agent_memory.gd")
+const FreeWizard := preload("res://ui/free_wizard.gd")
+const FreeKeys := preload("res://core/free_keys.gd")
 
 var t: Dictionary
 var ch: Dictionary = {}  # opened from a character's Ask: its agent's name can be changed here
+var present: Callable  # shows a card over everything (OpenRouter's sheet); returns what to free
+var _free: VBoxContainer  # the free ways (kept across redraws)
+var _scroll: ScrollContainer
+var _body: VBoxContainer
+var _scroll_v := 0
+var _room := -1.0
 var _a: Dictionary
 var _cmd: LineEdit
 var _model: LineEdit
@@ -34,13 +45,26 @@ func _ready() -> void:
 	_build()
 
 func _build() -> void:
+	if is_instance_valid(_free) and _free.get_parent() != null:
+		_free.get_parent().remove_child(_free)  # kept: the rest is made again
+	if is_instance_valid(_scroll):
+		_scroll_v = _scroll.scroll_vertical  # a switch flipped near the bottom stays in view
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
 	var close := K.P({"fill": Color(0, 0, 0, 0)}, K.icon("close", t.text2, 14), [8, 6, 2, 6])
 	K.on_tap(close, close_me.emit)
 	add_child(K.HB(8, [K.expand(K.L("Agent", t.fh, 21, t.text)), K.center_v(close)]))
-	add_child(K.L("Who answers in Ask, and what it can reach.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	# The rest scrolls, in a box no taller than the screen (less the keyboard): the free card made
+	# the settings taller than a phone.
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(_scroll, t)
+	_body = K.VB(10)
+	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(_body)
+	add_child(_scroll)
+	_body.add_child(K.L("Who answers in Ask, and what it can reach.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	# This character's agent's name (from the wizard pack, picked at random; the player can change it).
 	if not ch.is_empty():
 		var cur := AgentMemory.name_of(ch)
@@ -50,23 +74,26 @@ func _build() -> void:
 			AgentMemory.rename(ch, Prefs.random_name(AgentMemory.name_of(ch)))
 			changed.emit()
 			_build())
-		add_child(K.HB(8, [K.center_v(K.L("Name", t.fb, 15, t.text)), _name, K.center_v(again)]))
-		add_child(K.L("%s's agent. Each character's agent has its own name and files." % str(ch.get("identity", {}).get("name", "This character")).split(" ")[0], t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		_body.add_child(K.HB(8, [K.center_v(K.L("Name", t.fb, 15, t.text)), _name, K.center_v(again)]))
+		_body.add_child(K.L("%s's agent. Each character's agent has its own name and files." % str(ch.get("identity", {}).get("name", "This character")).split(" ")[0], t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	_body.add_child(_free_ways())
+	_body.add_child(K.L("OTHER WAYS", t.fb, 11, t.text2))
 	var pc := Acp.supported()
 	var found := Acp.command_for("claude").size() > 0 if pc else false
-	add_child(_option("claude", "Claude Code on this computer",
+	_body.add_child(_option("claude", "Claude Code on this computer",
 		("Found · uses this computer's Claude sign-in" if found else "Not found: install Node.js, then npm install -g " + Acp.NPM_PACKAGE) if pc else "On a laptop or Chromebook only", pc))
 	var acp := _option("acp", "Another ACP agent", "Gemini CLI, Codex, Copilot… any agent that speaks ACP. It only gets this app's tools: its own are refused.", pc)
 	if _a.kind == "acp":
 		_cmd = _field(_a.acp_command, "Command, e.g. gemini --experimental-acp")
 		acp.get_meta("box").add_child(_cmd)
-	add_child(acp)
+	_body.add_child(acp)
 	var api := _option("api", "An API key", "Works on phones too, no computer needed; you pay the provider per use.", true)
-	if _a.kind == "api":
+	if _a.kind == "api" and not _free_on():
 		var box: VBoxContainer = api.get_meta("box")
 		var chips := K.HB(6)
 		for p in Prefs.PROVIDERS:
-			chips.add_child(_chip(Prefs.PROVIDERS[p].label, _a.provider == p, _set_provider.bind(p)))
+			if not Prefs.PROVIDERS[p].get("free", false):  # those are in the free card
+				chips.add_child(_chip(Prefs.PROVIDERS[p].label, _a.provider == p, _set_provider.bind(p)))
 		chips.add_child(K.expand(K.gap(0)))
 		box.add_child(chips)
 		var def: Dictionary = Prefs.PROVIDERS.get(_a.provider, Prefs.PROVIDERS.anthropic)
@@ -82,7 +109,7 @@ func _build() -> void:
 		_key.secret = true
 		box.add_child(_key)
 		box.add_child(K.L("The key is kept in the app's own storage, encrypted with this device's id: safe from someone copying the file elsewhere, not from someone using this device.", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	add_child(api)
+	_body.add_child(api)
 	var relay := _option("relay", "Through my computer", "For phones and tablets: Plasma LLM on your computer, over Tailscale (Phone access on). Uses the computer's Claude; changes need your Yes, and its files go in Documents/Character Companion there.", true)
 	if _a.kind == "relay":
 		_host = _field(_a.relay_host, "Your computer's Tailscale name, e.g. my-laptop")
@@ -91,23 +118,71 @@ func _build() -> void:
 		relay.get_meta("box").add_child(_switch_row("Let the wizard choose its own thinking",
 			"Chats start on Sonnet. On: the wizard may move to the quicker Haiku for simple lookups and back to Sonnet, and says so in the chat. Off: it stays on Sonnet.", "own_thinking"))
 		relay.get_meta("box").add_child(_tools_row())
-	add_child(relay)
+	_body.add_child(relay)
 	# The internet switch.
 	var sw := _switch(_a.internet)
 	var net := K.HB(10, [K.expand(K.VB(2, [K.L("Internet", t.fb, 15, t.text),
 		K.L("Let it look up the free rules (SRD 5.1 and 5.2), search the web with DuckDuckGo and read pages, always showing the source link.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(sw)])
 	K.on_tap(net, _flip_internet)
-	add_child(net)
+	_body.add_child(net)
 	# The user, 2026-12-05: a short-answers option, and the clock in the gear menu.
-	add_child(_switch_row("Short answers", "Ask the agent to answer in a few sentences, unless you ask it for more.", "short"))
-	add_child(_switch_row("24-hour clock", "Times in the chat as 18:40 instead of 6:40 PM.", "clock24"))
+	_body.add_child(_switch_row("Short answers", "Ask the agent to answer in a few sentences, unless you ask it for more.", "short"))
+	_body.add_child(_switch_row("24-hour clock", "Times in the chat as 18:40 instead of 6:40 PM.", "clock24"))
 	var test := K.P(t.roll_btn, K.L("Test it", t.fb, 15, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [14, 8, 14, 8])
 	K.on_tap(test, _test)
 	_test_lbl = K.L("", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
-	add_child(K.HB(10, [K.center_v(test), K.expand(K.center_v(_test_lbl))]))
+	_body.add_child(K.HB(10, [K.center_v(test), K.expand(K.center_v(_test_lbl))]))
+	_fit_scroll.call_deferred(true)
+
+
+# The free card: the two buttons, lit while one of them is the wizard. The buttons themselves
+# (_free) are kept across redraws, so a Gemini page waiting for its key stays.
+func _free_ways() -> Control:
+	if not is_instance_valid(_free):
+		_free = FreeWizard.new()
+		_free.t = t
+		_free.present = present
+		_free.done.connect(func(_p):
+			_a = Prefs.get_all()
+			changed.emit()
+			_build())
+	else:
+		if _free.get_parent() != null:
+			_free.get_parent().remove_child(_free)
+		_free.redraw.call_deferred()  # once it's back in the tree
+	var on := _free_on()
+	var head := K.VB(2, [K.L("Free, with an account of your own", t.fb, 15, t.accent),
+		K.L("No computer needed. Pick one: the browser opens, you come back with a key.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	return K.P({"fill": Color(t.accent, 0.08 if on else 0.03), "radius": 12, "border": Color(t.accent, 0.7 if on else 0.4), "bw": 1.2},
+		K.VB(10, [head, _free]), [12, 10, 12, 12])
+
+# The scrolling part's height: all of it, or what the screen has room for.
+func _fit_scroll(restore := false) -> void:
+	if not is_instance_valid(_scroll) or not is_inside_tree():
+		return
+	await get_tree().process_frame  # the cards' padding counts only once they're drawn
+	if not is_instance_valid(_scroll):
+		return
+	_room = _room_now()
+	_scroll.custom_minimum_size.y = minf(_body.get_combined_minimum_size().y, _room)
+	if restore:
+		_scroll.scroll_vertical = _scroll_v
+
+func _room_now() -> float:
+	var kb := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
+	var scale := get_viewport_rect().size.y / maxf(1.0, DisplayServer.window_get_size().y)
+	# Less the title, the sheet's own padding and a little of the screen above it.
+	return maxf(160 * K.S, get_viewport_rect().size.y - kb * scale - 150 * K.S)
+
+func _process(_dt: float) -> void:
+	if is_instance_valid(_scroll) and absf(_room_now() - _room) > 1.0:
+		_fit_scroll()
+
+func _free_on() -> bool:
+	return _a.kind == "api" and Prefs.PROVIDERS.get(_a.provider, {}).get("free", false)
 
 func _option(kind: String, title: String, sub: String, can: bool) -> Control:
-	var on: bool = _a.kind == kind
+	var on: bool = _a.kind == kind and not (kind == "api" and _free_on())
 	var dot := K.drawn(Vector2(18, 18), func(c: Control):
 		var r := 8 * K.S
 		c.draw_arc(c.size / 2, r, 0, TAU, 32, t.accent if on else Color(t.text2, 0.6), 1.5 * K.S, true)
@@ -126,6 +201,10 @@ func _option(kind: String, title: String, sub: String, can: bool) -> Control:
 			_save()
 			_a.kind = kind
 			Prefs.set_values({"kind": kind})
+			if kind == "api" and Prefs.PROVIDERS.get(_a.provider, {}).get("free", false):
+				_a.merge({"provider": "anthropic", "model": "", "base_url": ""}, true)  # a paid key, not the free one
+				Prefs.set_values({"provider": "anthropic", "model": "", "base_url": ""})
+				_a.has_key = Prefs.api_key("anthropic") != ""
 			changed.emit()
 			_build())
 	return card
@@ -200,6 +279,8 @@ func _save() -> void:
 
 func _exit_tree() -> void:
 	_save()
+	if is_instance_valid(_free) and _free.get_parent() == null:
+		_free.free()
 	if _test_desk != null:
 		var n = AgentLink.running(_test_desk, get_tree())
 		if n != null:
