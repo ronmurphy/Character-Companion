@@ -117,7 +117,7 @@ func rebuild() -> void:
 	# tablet, 2026-12-07: they ran the whole width beside one narrow character card).
 	list.add_child(K.expand(_dm_card()))
 	if rows.is_empty():
-		v.add_child(K.L("No characters yet. Add one from D&D Beyond, a file, or try the sample.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(K.L("No characters yet. Add one from D&D Beyond, a file, or try the sample." if FileAccess.file_exists(SAMPLE) else "No characters yet. Add one from D&D Beyond or a file.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var add := K.HB(10, [K.center_v(K.icon("plus", t.accent, 18)), K.L("Add a character", t.fb, 16, t.accent)])
 	add.alignment = BoxContainer.ALIGNMENT_CENTER
 	var addp := K.P({"fill": Color(t.accent, 0.06), "radius": 16, "stitch": Color(t.accent, 0.7), "stitch_inset": 1.5, "dash": 9}, add, [0, 16, 0, 16])
@@ -293,7 +293,12 @@ func show_add() -> void:
 	v.add_child(K.gap(2))
 	v.add_child(K.line(Color(t.accent, 0.3)))
 	v.add_child(K.L("OR", t.fb, 11, t.text2))
-	for x in [["file", "Open a file", "D&D Beyond's character sheet PDF, or a .json you saved", _on_file], ["star", "Try the sample", "Tamsin Vale, Warlock 4", _on_sample]]:
+	# The sample stays on the computer that builds the app (samples/ is never published), so a public
+	# build has no "Try the sample" until our own examples exist.
+	var ways := [["file", "Open a file", "D&D Beyond's character sheet PDF, or a .json you saved", _on_file]]
+	if FileAccess.file_exists(SAMPLE):
+		ways.append(["star", "Try the sample", "Tamsin Vale, Warlock 4", _on_sample])
+	for x in ways:
 		var row := K.HB(12, [K.center_v(K.icon(x[0], t.accent, 18)), K.expand(K.VB(0, [K.L(x[1], t.fb, 16, t.text), K.L(x[2], t.fb, 12, t.text2)])), K.center_v(K.icon("chevron", t.text2, 14))])
 		var rp := K.P(t.chip, row, [12, 10, 12, 10])
 		K.on_tap(rp, x[3])

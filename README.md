@@ -1,4 +1,26 @@
-# Character Companion (Godot 4.7)
+# Character Companion
+
+A D&D 5e character sheet and table app for phones, tablets and computers: import your character from
+D&D Beyond (a link or the sheet's PDF), play from a table-first sheet, roll dice, and play together
+on one Wi-Fi network with the DM's map. A wizard (an AI helper, with your own key or a free one)
+answers rules questions and keeps the sheet up to date, with your Yes for every change.
+
+## Download
+
+The newest build, always at the same links:
+
+- **Android:** [CharacterCompanion.apk](https://github.com/ronmurphy/Character-Companion/releases/latest/download/CharacterCompanion.apk).
+  Open it on the phone or tablet; Android asks once to allow installs from your browser or files app.
+- **Windows:** [CharacterCompanion-Windows.zip](https://github.com/ronmurphy/Character-Companion/releases/latest/download/CharacterCompanion-Windows.zip).
+  Unzip and run `CharacterCompanion.exe`. The app isn't signed, so Windows may say it "protected your
+  PC": choose More info, then Run anyway.
+- **Linux:** [CharacterCompanion-Linux.zip](https://github.com/ronmurphy/Character-Companion/releases/latest/download/CharacterCompanion-Linux.zip).
+  Unzip and run `CharacterCompanion.x86_64`.
+
+Every build: [Releases](https://github.com/ronmurphy/Character-Companion/releases). The build's date
+and time are in the app's Settings.
+
+## For developers (Godot 4.7)
 
 Core (no UI, runs headless):
 - `core/engine.gd`: the rules engine (our format → computed sheet, every number with its parts).
@@ -28,7 +50,7 @@ UI:
 - `ui/table.gd`: the table view for tablets in landscape and wide windows: a big area (a tab now; the map and dice later) and the sheet in a panel, floating (default), docked left or right, or folded to a rail.
 - `ui/roster.gd`: the character list (design A) and the "Add a character" sheet (link, file, sample).
 - `main.gd`: opens the last character, else the list.
-- `samples/sample.dndv.json`: the bundled sample (our format).
+- `samples/sample.dndv.json`: the sample character (our format), on the building computer only: it is never in the repo, so a public build has no "Try the sample".
 - `fonts/`: SIL OFL fonts (Google Fonts, Noto Sans Runic).
 
 Tests:
