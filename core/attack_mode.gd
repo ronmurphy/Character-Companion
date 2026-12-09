@@ -1,0 +1,76 @@
+# An attack roll's advantage or disadvantage from conditions and distance, as the free rules have it
+# (SRD 5.1 and 5.2 agree on these). Found at the live tablet test, 2026-12-09: a goblin's shortbow
+# at a prone Eri, 4 squares away, rolled one d20 (it should have had disadvantage). For the DM's
+# monster card (ui/dm_card.gd), once its look is picked (mockups/shots/app/attack-conditions-options.png).
+#   att, tgt: the attacker's and the target's conditions (names, or {n}/{name} as the fight and the
+#   sheets keep them); gap: squares between them (1 = side by side, 5 ft.); ranged: a ranged attack.
+#   who: the target's name, for the reasons. ex: {exhaustion: the attacker's level, rules: "2014" or
+#   "2024", foe_near: a ranged attacker has an enemy within 5 ft. of it}
+# Returns {mode: 1 advantage, -1 disadvantage, 0 neither (or both, which cancel), adv: [why…],
+#   dis: [why…], crit: a hit is a critical hit (paralyzed or unconscious, within 5 ft.),
+#   minus: what exhaustion takes off the roll (2024: 2 a level)}.
+extends RefCounted
+
+# The attacker's own conditions that give it disadvantage.
+const ATT_DIS := {"Blinded": "it can't see", "Frightened": "it's frightened (while it can see what scares it)",
+	"Poisoned": "it's poisoned", "Prone": "it's prone", "Restrained": "it's restrained"}
+# The target's conditions that give attacks against it advantage (Prone is by distance, below).
+const TGT_ADV := {"Blinded": "%s can't see", "Paralyzed": "%s is paralyzed", "Petrified": "%s is petrified",
+	"Restrained": "%s is restrained", "Stunned": "%s is stunned", "Unconscious": "%s is unconscious"}
+
+static func names(conds: Array) -> Array:
+	var out := []
+	for c in conds:
+		var n := str(c.get("n", c.get("name", ""))) if c is Dictionary else str(c)
+		if n != "":
+			out.append(n.strip_edges().capitalize())
+	return out
+
+static func mode(att: Array, tgt: Array, gap: int, ranged: bool, who := "the target", ex := {}) -> Dictionary:
+	var a := names(att)
+	var t := names(tgt)
+	var adv := []
+	var dis := []
+	for n in a:
+		if ATT_DIS.has(n):
+			dis.append(ATT_DIS[n])
+	if "Invisible" in a:
+		adv.append("it's invisible")
+	for n in t:
+		if TGT_ADV.has(n):
+			adv.append(TGT_ADV[n] % who)
+	if "Prone" in t and not "Unconscious" in t:
+		if gap <= 1:
+			adv.append("%s is prone, within 5 ft." % who)
+		else:
+			dis.append("%s is prone, more than 5 ft. away" % who)
+	if "Invisible" in t:
+		dis.append("%s is invisible" % who)
+	if "Dodging" in t:
+		dis.append("%s is dodging" % who)
+	if ranged and ex.get("foe_near", false) == true:
+		dis.append("an enemy is within 5 ft. of it")
+	var lvl := int(ex.get("exhaustion", 0))
+	var minus := 0
+	if lvl > 0:
+		if str(ex.get("rules", "2014")) == "2024":
+			minus = 2 * lvl  # 2024: d20 tests take 2 a level
+		elif lvl >= 3:
+			dis.append("exhaustion %d" % lvl)  # 2014: level 3 and up
+	var m := 0
+	if adv.size() and not dis.size():
+		m = 1
+	elif dis.size() and not adv.size():
+		m = -1
+	var crit: bool = gap <= 1 and ("Paralyzed" in t or "Unconscious" in t)
+	return {"mode": m, "adv": adv, "dis": dis, "crit": crit, "minus": minus}
+
+# One line for the card: "Disadvantage: Eri is prone, more than 5 ft. away." or both, cancelled.
+static func said(r: Dictionary) -> String:
+	if int(r.mode) == 1:
+		return "Advantage: %s." % "; ".join(r.adv)
+	if int(r.mode) == -1:
+		return "Disadvantage: %s." % "; ".join(r.dis)
+	if r.adv.size() and r.dis.size():
+		return "Advantage and disadvantage cancel out (%s; %s)." % ["; ".join(r.adv), "; ".join(r.dis)]
+	return ""

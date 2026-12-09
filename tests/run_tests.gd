@@ -809,6 +809,18 @@ func _initialize() -> void:
 		TargetPick.spell_reach({"healing": "1d8", "computed": {"range": {"origin": "Touch"}, "damage": null}}),
 		TargetPick.spell_reach({"computed": {"range": {"origin": "Self", "aoeType": "Cone"}, "damage": {}}}),
 		TargetPick.spell_reach({"computed": {"range": {"origin": "Touch"}, "damage": null}})], [120, 5, -1, -1, -1])
+	# A monster's attack: advantage or disadvantage from conditions (found 2026-12-09, the live test).
+	var AM = load("res://core/attack_mode.gd")
+	eq("bow at a prone target 4 squares off: disadvantage", AM.mode([], [{"n": "Prone"}], 4, true, "Eri").mode, -1)
+	eq("why", AM.said(AM.mode([], [{"n": "Prone"}], 4, true, "Eri")), "Disadvantage: Eri is prone, more than 5 ft. away.")
+	eq("scimitar at a prone target side by side: advantage", AM.mode([], ["Prone"], 1, false, "Eri").mode, 1)
+	eq("a poisoned goblin: disadvantage", AM.mode([{"name": "Poisoned"}], [], 1, false).mode, -1)
+	eq("poisoned, at a restrained target: they cancel", AM.mode(["Poisoned"], ["Restrained"], 1, false).mode, 0)
+	eq("paralyzed, side by side: advantage and a hit is a crit", [AM.mode([], ["Paralyzed"], 1, false).mode, AM.mode([], ["Paralyzed"], 1, false).crit, AM.mode([], ["Paralyzed"], 3, true).crit], [1, true, false])
+	eq("invisible target: disadvantage; invisible attacker: advantage", [AM.mode([], ["Invisible"], 1, false).mode, AM.mode(["Invisible"], [], 1, false).mode], [-1, 1])
+	eq("exhaustion 3: disadvantage in 2014, -6 in 2024", [AM.mode([], [], 1, false, "x", {"exhaustion": 3}).mode, AM.mode([], [], 1, false, "x", {"exhaustion": 3, "rules": "2024"}).minus], [-1, 6])
+	eq("a bow with an enemy within 5 ft.: disadvantage", AM.mode([], [], 3, true, "x", {"foe_near": true}).mode, -1)
+	eq("nothing: a plain roll", AM.mode([], [], 2, true).mode, 0)
 	var TN = load("res://core/table_net.gd")
 	eq("a new player's token: between the other players", TN._free_square({"grid": {"across": 10, "down": 8}, "tokens": [{"c": 4, "r": 4, "owner": "a"}, {"c": 6, "r": 4, "me": true}]}), Vector2i(5, 4))
 	eq("no players yet: by the middle, not on the goblin", TN._free_square({"grid": {"across": 10, "down": 8}, "tokens": [{"c": 5, "r": 4, "name": "Goblin"}]}), Vector2i(4, 3))
