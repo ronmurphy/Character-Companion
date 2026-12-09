@@ -47,8 +47,8 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	var line := "%s save" % ab.to_upper() + ("" if _hide else " · DC %d" % _dc)
 	if _what != "":
 		line += " · " + _what
-	v.add_child(K.L(line, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
-	v.add_child(K.L("Your %s save: %s" % [ab.to_upper(), ("+%d" % bonus) if bonus >= 0 else ("−%d" % -bonus)], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(K.L(line, t.fb, 18, t.text, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
+	v.add_child(K.L("Your %s save: %s" % [ab.to_upper(), ("+%d" % bonus) if bonus >= 0 else ("−%d" % -bonus)], t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
 	var dmg := int(h.get("dmg", 0))
 	var cf := str(h.get("cond_fail", ""))
 	var fail := []
@@ -58,7 +58,7 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 		fail.append(cf.to_lower())
 	if fail.size():
 		v.add_child(K.L("On a fail: %s.%s" % [" and ".join(fail), (" On a success: %s." % ("half" if h.get("half", true) else "nothing")) if dmg > 0 else ""],
-			t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
+			t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	# The sheet's own advantage on this save (Danger Sense, Gnome Cunning…): a reminder, not picked,
 	# since most of them only count sometimes ("against effects you can see").
 	var c: Dictionary = Rules.compute(ch) if not ch.is_empty() else {}
@@ -66,7 +66,7 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	for a in defs.get("advantages", []):
 		var s := str(a).to_lower()
 		if s.contains(str(FULL.get(ab, ab)) + " saving") or s.begins_with("advantage on saving throws"):
-			v.add_child(K.L(str(a), t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
+			v.add_child(K.L(str(a), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	_modes = K.HB(6)
 	_modes.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(_modes)
@@ -87,7 +87,7 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	_lift.add_child(card)
 	add_child(_lift)
 	resized.connect(func():
-		var side := maxf(K.sheet_side(size.x), (size.x - 460 * K.S) / 2.0)
+		var side := maxf(K.sheet_side(size.x), (size.x - 520 * K.S) / 2.0)
 		for s in ["left", "right"]:
 			_lift.add_theme_constant_override("margin_" + s, int(side)))
 	modulate.a = 0.0
@@ -109,7 +109,7 @@ func _fill_modes() -> void:
 	for i in MODES.size():
 		var on := i == _mode
 		var p := K.P({"fill": Color(t.accent, 0.85) if on else Color(t.text, 0.05), "radius": 12, "border": Color(t.accent, 0.5), "bw": 1.0},
-			K.L(MODES[i], t.fb, 12, t.bg.fill2 if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [10, 4, 10, 4])
+			K.L(MODES[i], t.fb, 14, t.bg.fill2 if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [12, 6, 12, 6])
 		p.name = "Mode_" + MODES[i]
 		K.on_tap(p, func():
 			_mode = i

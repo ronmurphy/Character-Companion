@@ -1781,10 +1781,18 @@ func _pop(content: Control, at: Vector2) -> void:
 	add_child(dim)
 	_pop_node = dim
 	# No taller than what's in it (a short list left a tall empty card), measured once it's in.
+	# Weak refs: when it's redrawn twice in a frame (a player let in), the first is gone by then
+	# ("Lambda capture … was freed", found 2026-12-09).
+	var wsc: WeakRef = weakref(sc)
+	var wcontent: WeakRef = weakref(content)
+	var wcard: WeakRef = weakref(card)
 	var fit := func():
-		if is_instance_valid(sc) and is_instance_valid(content):
-			sc.custom_minimum_size.y = minf(sc.custom_minimum_size.y, content.get_combined_minimum_size().y + 4 * K.S)
-			card.size = Vector2(card.size.x, 0)
+		var s2 = wsc.get_ref()
+		var c2 = wcontent.get_ref()
+		var k2 = wcard.get_ref()
+		if s2 != null and c2 != null and k2 != null:
+			s2.custom_minimum_size.y = minf(s2.custom_minimum_size.y, c2.get_combined_minimum_size().y + 4 * K.S)
+			k2.size = Vector2(k2.size.x, 0)
 	fit.call_deferred()
 
 func _close_pop() -> void:

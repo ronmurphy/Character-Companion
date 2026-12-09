@@ -103,6 +103,7 @@ func _ready() -> void:
 	_dmg.name = "Dmg"
 	_dmg.placeholder_text = "Damage on a fail, if any: 2d6 fire, or 10"
 	K.field(_dmg, t, 15)
+	_dmg.text_changed.connect(func(_s): _half_shown())
 	v.add_child(_dmg)
 	_half_box = K.HB(6)
 	v.add_child(_half_box)
@@ -160,6 +161,7 @@ func _fill() -> void:
 	_half_box.add_child(_chip("Half on a success" if _half else "Nothing on a success", _half, func():
 		_half = not _half
 		_fill(), "Half"))
+	_half_shown()
 	_half_box.add_child(_chip("DC hidden from them" if _hide else "They see the DC", _hide, func():
 		_hide = not _hide
 		DmDock.set_pref("save_hide_dc", "1" if _hide else "0")
@@ -182,6 +184,12 @@ func _fill() -> void:
 	var send := _chip("Ask %d to roll ›" % n, n > 0, _send, "SendCall")
 	_go.add_child(send)
 	_go.add_child(_chip("Cancel", false, close, "CancelCall"))
+
+# "Half on a success" only once there's damage to halve (found 2026-12-09: it showed for a poison cloud).
+func _half_shown() -> void:
+	var h := _half_box.get_node_or_null("Half")
+	if h != null:
+		h.visible = _dmg.text.strip_edges() != ""
 
 func _send() -> void:
 	var d := parse_dmg(_dmg.text)

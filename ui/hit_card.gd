@@ -111,8 +111,18 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	red.add_child(K.HB(12, [_face(h, t, 46), K.expand(K.center_v(head))]))
 	var dmg_txt := "%d %s" % [int(h.get("taken", 0)), str(h.get("type", ""))]
 	red.add_child(K.HB(14, [K.L(dmg_txt.strip_edges(), t.fh, 28, t.danger), K.center_v(K.L("HP %d → %d" % [int(h.get("hp_was", 0)), int(h.get("hp", 0))], t.fb, 15, t.text))]))
+	# A save with damage: made it or not, and a condition it put on, in words you can't miss (found
+	# 2026-12-09 on the tablet: "now prone" was only in the small line under it).
+	if h.has("save_made"):
+		var cp := str(h.get("cond_put", ""))
+		var said := ("Saved: %s" % ("half damage" if h.get("half", true) else "no damage")) if h.save_made == true else "Failed the save"
+		if cp != "":
+			said += ": you're %s now (it's on your sheet)" % cp.to_lower()
+		var sl := K.L(said + ".", t.fb, 15, t.success if h.save_made == true else t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		sl.name = "HitSave"
+		red.add_child(sl)
 	if str(h.get("note", "")) != "":
-		red.add_child(K.L("%d sent · %s" % [int(h.get("dmg", 0)), h.note], t.fb, 12, t.text2))
+		red.add_child(K.L("%d sent · %s" % [int(h.get("dmg", 0)), h.note], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if _open_hits.size() > 1:
 		var all := 0
 		for x in _open_hits:

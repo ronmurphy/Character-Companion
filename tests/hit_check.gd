@@ -89,6 +89,12 @@ func _initialize() -> void:
 	net._fix("h3", -1, "Undo")
 	ok("Undo: not prone any more", not Play.has_condition(ch, "Prone"))
 	ok("the log says undone", net.log_entry("h3").get("undone", false) == true, net.log_entry("h3"))
+	# With damage too: the red card says it in words (found 2026-12-09: "now prone" was only in the small line).
+	net.take_hit({"id": "h4", "from": "Rotten floorboards", "dmg": 4, "type": "bludgeoning", "save_ab": "dex", "dc": 30, "save_d": 1, "cond_fail": "Prone", "ask": true})
+	var hs: Node = root.find_child("HitSave", true, false)
+	ok("the hit card: Failed the save, prone now", hs != null and hs.text == "Failed the save: you're prone now (it's on your sheet).", hs.text if hs != null else null)
+	net._fix("h4", -1, "Undo")
+	ok("Undo: HP back and not prone", hp(ch) == full and not Play.has_condition(ch, "Prone"), [hp(ch), full])
 	# Resistance halves (rounded down), immunity stops it.
 	ch["_test_def"] = true
 	var res_before := hp(ch)

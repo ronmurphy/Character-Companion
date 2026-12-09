@@ -145,6 +145,13 @@ func _host(net, dir: String) -> void:
 	await process_frame
 	_tap(pop.find_child("Cond_Prone", true, false))
 	await process_frame
+	var half: Control = pop.find_child("Half", true, false)
+	ok("no damage typed: no Half on a success", half != null and not half.visible)
+	pop._dmg.text = "2d6 fire"
+	pop._dmg.text_changed.emit(pop._dmg.text)
+	ok("damage typed: Half on a success shows", half != null and half.visible)
+	pop._dmg.text = ""
+	pop._dmg.text_changed.emit("")
 	ok("the call: Old Snag ticked, Ask 1 to roll, the DC hidden, Prone on a fail", "Ask 1 to roll ›" in _labels(pop) and "17" in _labels(pop)
 		and "DC hidden from them" in _labels(pop) and load("res://ui/save_call.gd").hides_dc() and pop._cond == "Prone", _labels(pop))
 	_tap(pop.find_child("SendCall", true, false))
