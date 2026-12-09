@@ -976,6 +976,7 @@ func _fix(id: String, back: int, why: String) -> void:
 signal rewards_changed
 signal rewards_ready(id: String)  # a fight ended: the DM's map opens the drawer
 const Rewards := preload("res://core/rewards.gd")
+const TAKE_BACK_H := 12  # a fight given out can be taken back for this many hours (tonight)
 
 func rewards() -> Array:
 	if not (ch.get("state") is Dictionary):
@@ -986,6 +987,13 @@ func rewards() -> Array:
 
 func rewards_open() -> Array:
 	return rewards().filter(func(r): return r is Dictionary and not r.get("given", false))
+
+# Given out in the last 12 hours, newest first: each can be taken back (take_back_reward).
+func rewards_given() -> Array:
+	var now := Time.get_unix_time_from_system()
+	var out := rewards().filter(func(r): return r is Dictionary and r.get("given", false) and r.get("sent") is Dictionary and now - float(r.get("given_at", 0)) < TAKE_BACK_H * 3600)
+	out.sort_custom(func(a, b): return float(a.given_at) > float(b.given_at))
+	return out
 
 func reward(id: String) -> Dictionary:
 	for r in rewards():
@@ -1018,11 +1026,15 @@ func give_reward(id: String) -> bool:
 		return false
 	var all: Dictionary = Rewards.parts(r)
 	var foes: Array = r.foes.filter(func(f): return f.get("on", false)).map(func(f): return str(f.name))
+	var n := int(r.get("give_n", 0))  # given out again after a take back: new ids, so it arrives again
+	r["give_n"] = n + 1
+	r["sent"] = {}
 	for dev in all:
 		var part: Dictionary = all[dev]
-		var m := {"id": str(r.id) + ":" + str(dev), "from": char_name(ch), "at": Time.get_unix_time_from_system(), "title": str(r.get("title", "")),
+		var m := {"id": str(r.id) + ":" + str(dev) + (":%d" % n if n > 0 else ""), "from": char_name(ch), "at": Time.get_unix_time_from_system(), "title": str(r.get("title", "")),
 			"way": str(r.way), "xp": int(part.xp), "coins": part.coins, "items": part.items, "foes": foes,
 			"loot_coins": Rewards.coins_text(_loot_coins(r))}
+		r.sent[str(dev)] = {"id": m.id, "xp": m.xp, "coins": m.coins, "items": m.items}
 		if role == "guest":
 			_queue(_out, {"t": "reward", "to": str(dev), "r": m})
 		else:
@@ -1036,6 +1048,129 @@ func give_reward(id: String) -> bool:
 	_fight_log("Rewards given out: " + ", ".join(bits) + ".")
 	reward_changed()
 	return true
+
+# Take a record back (the user's pick, 2026-12-09: D of mockups/shots/app/rewards-undo-options.png:
+# Undo on the "Given out" message, and Take back in the Rewards list): each player's device takes
+# the XP, coins and items back off and says so; the record is open again, to fix and give out.
+func take_back_reward(id: String) -> bool:
+	var r := reward(id)
+	if r.is_empty() or not r.get("given", false) or not (r.get("sent") is Dictionary) or role == "" or not is_dm():
+		return false
+	var names := []
+	for dev in r.sent:
+		var mid := str(r.sent[dev].get("id", ""))
+		if role == "guest":
+			_queue(_out, {"t": "reward_back", "to": str(dev), "id": mid})
+		else:
+			_reward_back_to(str(dev), mid)
+		names.append(_name_in(r, str(dev)))
+	r["given"] = false
+	r.erase("given_at")
+	r.erase("sent")
+	_fight_log("Rewards taken back from %s (%s)." % [_and(names), str(r.get("title", "a fight"))])
+	reward_changed()
+	say("rewards", "Taken back from %s. It's in Rewards again, to fix and give out." % _and(names), 6)
+	rewards_ready.emit(id)  # the DM's map opens Rewards on it
+	return true
+
+static func _name_in(r: Dictionary, dev: String) -> String:
+	for w in r.get("who", []):
+		if str(w.get("dev", "")) == dev:
+			return str(w.get("name", "?"))
+	return "?"
+
+static func _and(names: Array) -> String:
+	if names.size() <= 1:
+		return "".join(names)
+	return ", ".join(names.slice(0, names.size() - 1)) + " and " + str(names[-1])
+
+# The host: a take back on to the player's device. Still waiting for them (away): the reward is
+# dropped from what waits, and nothing more is needed.
+func _reward_back_to(device: String, mid: String) -> void:
+	var waiting: Array = _note_wait.get(device, [])
+	for m in waiting.duplicate():
+		if str(m.get("t", "")) == "reward_in" and m.get("r") is Dictionary and str(m.r.get("id", "")) == mid:
+			waiting.erase(m)
+			return
+	if device == device_id():
+		_reward_back_in(mid)
+		return
+	var out := {"t": "reward_back_in", "id": mid}
+	for id in peers:
+		if peers[id].state == "in" and str(peers[id].device) == device:
+			_send_to(peers[id], out)
+			return
+	if not _note_wait.has(device):
+		_note_wait[device] = []
+	_note_wait[device].append(out)  # away: it waits for them
+
+# A player: what that reward put on the sheet comes off (coins and items as far as they're still
+# there), once; a card says so. One that never came is marked, so it doesn't come late.
+func _reward_back_in(mid: String) -> void:
+	if ch.is_empty() or is_dm_profile(ch) or mid == "":
+		return
+	if not (ch.get("state") is Dictionary):
+		ch["state"] = {}
+	var got: Array = ch.state.get("rewards_got", []) if ch.state.get("rewards_got") is Array else []
+	var parts: Dictionary = ch.state.get("rewards_parts", {}) if ch.state.get("rewards_parts") is Dictionary else {}
+	if not (mid in got):
+		got.append(mid)  # it never came: if it comes now, it's ignored
+		ch.state["rewards_got"] = got.slice(maxi(0, got.size() - 60))
+		_saved()
+		return
+	if not parts.has(mid):
+		return  # taken back already (or from before parts were kept)
+	var p: Dictionary = parts[mid]
+	parts.erase(mid)
+	ch.state["rewards_parts"] = parts
+	var Play = load("res://core/play.gd")
+	var said := []
+	var xp := int(p.get("xp", 0))
+	if xp > 0:
+		if not (ch.get("identity") is Dictionary):
+			ch["identity"] = {}
+		ch.identity["xp"] = maxi(0, Rewards.xp_of(ch) - xp)
+		said.append("−%d XP" % xp)
+	var short := []
+	var coins: Dictionary = p.get("coins", {}) if p.get("coins") is Dictionary else {}
+	var took := {}
+	for k in Rewards.COINS:
+		var n := int(coins.get(k, 0))
+		if n <= 0:
+			continue
+		var have := int(float((ch.get("currency", {}) if ch.get("currency") is Dictionary else {}).get(k, 0)))
+		Play.set_coin(ch, k, have - mini(n, have))
+		if mini(n, have) > 0:
+			took[k] = mini(n, have)
+		if have < n:
+			short.append("%d %s" % [n - have, k])
+	if not took.is_empty():
+		said.append(Rewards.coins_text(took))
+	for it in (p.get("items", []) if p.get("items") is Array else []):
+		var name := str(it.get("name", "")).strip_edges()
+		var q := maxi(1, int(it.get("qty", 1)))
+		var have := {}
+		for x in (ch.get("items", []) if ch.get("items") is Array else []):
+			if x is Dictionary and str(x.get("name", "")).to_lower() == name.to_lower() and not x.get("isContainer", false):
+				have = x
+		if have.is_empty():
+			short.append(name)
+			continue
+		var left := int(float(have.get("quantity", 1))) - q
+		if left > 0:
+			Play.set_quantity(ch, str(have.get("id", "")), left)
+		else:
+			Play.remove_item(ch, str(have.get("id", "")))
+			if left < 0:
+				short.append("%d %s" % [-left, name])
+		said.append(name if q == 1 else "%d × %s" % [q, name])
+	_saved()
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		var text := "The DM took back the spoils: " + (", ".join(said) if said.size() else "nothing was left to take") + "."
+		if short.size():
+			text += " Already gone: %s." % ", ".join(short)
+		load("res://ui/hit_card.gd").note(get_tree(), ch, text, ("XP %d" % Rewards.xp_of(ch)) if xp > 0 else "")
 
 static func _loot_coins(r: Dictionary) -> Dictionary:
 	var c := {}
@@ -1069,6 +1204,13 @@ func _reward_in(r: Dictionary) -> void:
 		return
 	got.append(id)
 	ch.state["rewards_got"] = got.slice(maxi(0, got.size() - 60))
+	# What it put on, for a take back (_reward_back_in); the last 20.
+	var parts: Dictionary = ch.state.get("rewards_parts", {}) if ch.state.get("rewards_parts") is Dictionary else {}
+	parts[id] = {"xp": maxi(0, int(r.get("xp", 0))), "coins": r.get("coins", {}) if r.get("coins") is Dictionary else {},
+		"items": r.get("items", []) if r.get("items") is Array else []}
+	while parts.size() > 20:
+		parts.erase(parts.keys()[0])
+	ch.state["rewards_parts"] = parts
 	var Play = load("res://core/play.gd")
 	var SRD = load("res://core/srd_items.gd")
 	var was_xp: int = Rewards.xp_of(ch)
@@ -1536,9 +1678,10 @@ static func my_pic(c: Dictionary) -> String:
 static func my_frame(c: Dictionary) -> String:
 	return str(c.get("display", {}).get("frame", "")) if c.get("display") is Dictionary else ""
 
-func say(kind: String, text: String, seconds := 0.0) -> void:
+func say(kind: String, text: String, seconds := 0.0, extra := {}) -> void:
 	_alert_n += 1
 	alert = {"kind": kind, "text": text, "n": _alert_n, "until": Time.get_ticks_msec() + int(seconds * 1000) if seconds > 0 else 0}
+	alert.merge(extra)
 	changed.emit()
 
 func dismiss() -> void:
@@ -2023,6 +2166,10 @@ func _host_message(id: int, m: Dictionary) -> void:
 			# The DM gives out a player's XP and loot (give_reward); it waits for a player who's away.
 			if p.state == "in" and str(p.device) == dm_device() and m.get("r") is Dictionary:
 				_reward_to(str(m.get("to", "")), m.r)
+		"reward_back":
+			# The DM takes it back (take_back_reward).
+			if p.state == "in" and str(p.device) == dm_device():
+				_reward_back_to(str(m.get("to", "")), str(m.get("id", "")))
 		"relay":
 			if p.state != "in" or not (m.get("m") is Dictionary):
 				return
@@ -2476,6 +2623,8 @@ func _guest_message(m: Dictionary) -> void:
 		"reward_in":
 			if m.get("r") is Dictionary:
 				_reward_in(m.r)
+		"reward_back_in":
+			_reward_back_in(str(m.get("id", "")))
 		"log":
 			if m.get("e") is Dictionary and str(m.e.get("id", "")) != "":
 				_log_merge(m.e)

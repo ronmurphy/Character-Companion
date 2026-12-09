@@ -12,6 +12,7 @@ const TableNet := preload("res://core/table_net.gd")
 const Rules := preload("res://core/engine.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const MP := preload("res://core/map_photo.gd")
+const AttackMode := preload("res://core/attack_mode.gd")
 
 static func mod(score) -> String:
 	var m := floori((int(score) - 10) / 2.0)
@@ -71,6 +72,9 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 		if str(a.get("name", "")) == "Multiattack":
 			col.add_child(K.L("ACTIONS · " + str(a.get("desc", "")).replace("The %s " % str(st.get("name", "")).to_lower(), "").trim_suffix("."),
 				t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var adv := _adv_box(mv, tk, st, acts, state)
+	if adv != null:
+		col.add_child(adv)
 	for i in acts.size():
 		if acts[i].has("hit") or acts[i].has("dmg"):
 			col.add_child(_attack_row(mv, tk, st, acts[i], i, state))
@@ -207,10 +211,16 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		info.append("%s %s" % [d.dice, d.type])
 	if a.has("usage"):
 		info.append(str(a.usage))
-	var row := K.HB(6, [K.expand(K.VB(0, [K.L(str(a.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
+	var names := K.VB(0, [K.L(str(a.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	var how := int(adv_for(mv, tk, st, a, state).mode) if a.has("hit") else 0
+	if how != 0:
+		var hl := K.L("Rolls with " + ADV_WORD[how], t.fb, 11, t.accent)
+		hl.name = "RollsWith"
+		names.add_child(hl)
+	var row := K.HB(6, [K.expand(names),
 		K.center_v(mv._chip(K.L("Roll", t.fb, 13, t.bg.fill2), func():
 			var near: Dictionary = await _close_in(mv, tk, a, state)
-			state.lines = near.lines + (_roll(st, a, mv, state) if near.ok else [])
+			state.lines = near.lines + (_roll(st, a, mv, state, tk) if near.ok else [])
 			if not near.ok:
 				state.erase("send")
 			state.typing = -1
@@ -233,7 +243,7 @@ static func _result(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dict
 	var t: Dictionary = mv.t
 	var result := K.VB(4)
 	if state.typing >= 0 and state.typing < acts.size():
-		result.add_child(_typed(mv, st, acts[state.typing], state))
+		result.add_child(_typed(mv, st, acts[state.typing], state, tk))
 	elif state.lines.size():
 		for ln in state.lines:
 			result.add_child(K.L(str(ln[0]), t.fb, int(ln[1]), Color(ln[2]), HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -421,7 +431,7 @@ static func versus(d: int, tot: int, ac) -> String:
 	return "  hits AC %d" % ac if tot >= int(ac) else "  misses AC %d" % ac
 
 # The app rolls: the d20 and the damage (doubled dice on a 20). Lines: [text, size, colour].
-static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary) -> Array:
+static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}) -> Array:
 	var t: Dictionary = mv.t
 	var out := []
 	var who := str(state.target)
@@ -431,11 +441,21 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary) -> Array
 	var tot := 0
 	var miss := false
 	if a.has("hit"):
-		var d := randi_range(1, 20)
+		var am := adv_for(mv, tk, st, a, state) if not tk.is_empty() else {"mode": 0}
+		var d1 := randi_range(1, 20)
+		var d2 := randi_range(1, 20)
+		var d := d1 if int(am.mode) == 0 else (maxi(d1, d2) if int(am.mode) == 1 else mini(d1, d2))
+		var dice := "%d" % d if int(am.mode) == 0 else "%d, %s: %d and %d" % [d, ADV_WORD[int(am.mode)], d1, d2]
 		crit = d == 20
 		tot = d + int(a.hit)
 		miss = d == 1 or (not crit and ti.has("ac") and tot < int(ti.ac))
-		out.append(["Hit: d20 (%d) %s = %d%s" % [d, signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot, versus(d, tot, ti.get("ac"))], 15, t.accent if crit else t.text])
+		if not miss and am.get("crit", false) and not crit:
+			crit = true  # paralyzed or unconscious, within 5 ft.: a hit is a critical hit
+			am["crit_said"] = true
+		out.append(["Hit: d20 (%s) %s = %d%s" % [dice, signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot, versus(d, tot, ti.get("ac")) if not am.get("crit_said", false) else "  critical!"], 15, t.accent if crit else t.text])
+		var why := adv_said(am)
+		if why != "":
+			out.append([why, 12, t.text2])
 	if a.has("dc"):
 		out.append(["DC %d %s saving throw" % [int(a.dc.n), str(a.dc.ab)], 15, t.text])
 	var total := 0
@@ -610,6 +630,175 @@ static func _asked_rows(mv, tk: Dictionary, state: Dictionary, net) -> Control:
 		col.add_child(flow)
 	return col
 
+# ---------- advantage and disadvantage (the user's pick, 2026-12-09: A of
+# mockups/shots/app/attack-conditions-options.png) ----------
+# The card works it out from the conditions and the distance (core/attack_mode.gd), says why and rolls
+# two d20s. The DM may set another before rolling (Faerie Fire, a ruling): kept while the target stays.
+
+const ADV_WORD := {1: "advantage", -1: "disadvantage", 0: "no advantage"}
+const NO_PICK := 9
+
+# The conditions on a token in the fight (the turn list's; a player's sheet's come in there too).
+static func _fight_conds(net, id: String) -> Array:
+	if net == null or not net.in_fight():
+		return []
+	for x in net.fight.get("list", []):
+		if str(x.get("id", "")) == id:
+			return (x.get("conds", []) as Array).map(func(c): return str(c.get("n", "")))
+	return []
+
+# What the rules say for attack a on the token's target: core/attack_mode.gd's answer, {} with no target.
+static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dictionary:
+	var aim := str(tk.get("target", ""))
+	if aim == "" or not a.has("hit") or not mv.is_inside_tree():
+		return {}
+	var toks: Array = mv._tokens()
+	var tgt: Dictionary = {}
+	for x in toks:
+		if str(x.get("id", "")) == aim:
+			tgt = x
+	if tgt.is_empty():
+		return {}
+	var net = TableNet.running(mv.get_tree())
+	var who := str(tgt.get("name", "")) if str(tgt.get("name", "")) != "" else "the target"
+	var tc: Array = _fight_conds(net, aim)
+	var dev := TableNet.device_id() if tgt.get("me", false) else str(tgt.get("owner", ""))
+	if net != null and dev != "":
+		var sh: Dictionary = net.sheet_for(dev)
+		if not sh.is_empty():
+			for n in Play.conditions(sh):
+				if not n in tc:
+					tc.append(n)
+			if int(Rules.compute(sh).hitPoints.current) <= 0 and not "Unconscious" in tc:
+				tc.append("Unconscious")  # down at 0 HP
+	var far := gap(tk, tgt, mv)
+	var desc := str(a.get("desc", ""))
+	var m := RegEx.create_from_string("reach (\\d+) ft").search(desc)
+	var reach := maxi(1, (int(m.get_string(1)) if m != null else 5) / MP.feet(mv.current()))
+	var ranged := desc.begins_with("Ranged") or (desc.begins_with("Melee or Ranged") and far > reach)
+	var at := far
+	if not ranged:
+		at = mini(far, reach)  # a melee attack walks into reach first (_close_in)
+	var ex := {"adv_more": [], "foe_near": false}
+	var bench: Dictionary = mv._bench()
+	var pack: bool = (st.get("traits", []) as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == "Pack Tactics")
+	for i in toks.size():
+		var x: Dictionary = toks[i]
+		if is_same(x, tk) or bench.has(i):
+			continue
+		var player: bool = x.get("me", false) or str(x.get("owner", "")) != ""
+		if player and ranged and gap(tk, x, mv) <= 1 and not _down(mv, net, x):
+			ex.foe_near = true  # a ranged attack with a player next to it (the target too), one who isn't down
+		if is_same(x, tgt):
+			continue
+		if pack and not player and mv._is_monster(x) and int(x.get("hp", x.get("hp_max", 1))) > 0 and gap(x, tgt, mv) <= 1 and ex.adv_more.is_empty():
+			ex.adv_more.append("Pack Tactics: %s is next to %s" % [str(x.get("name", "an ally")), who])
+	var r: Dictionary = AttackMode.mode(_fight_conds(net, str(tk.get("id", ""))), tc, at, ranged, who, ex)
+	r["who"] = who
+	r["far"] = far
+	r["ranged"] = ranged
+	r["conds"] = tc
+	return r
+
+# A player's token whose sheet says 0 HP (unconscious: no threat to an archer next to it).
+static func _down(mv, net, x: Dictionary) -> bool:
+	var dev := TableNet.device_id() if x.get("me", false) else str(x.get("owner", ""))
+	if net == null or dev == "":
+		return false
+	var sh: Dictionary = net.sheet_for(dev)
+	return not sh.is_empty() and int(Rules.compute(sh).hitPoints.current) <= 0
+
+# The DM's own pick (1, 0 or -1) while the target stays the same, else NO_PICK.
+static func _adv_dm(tk: Dictionary, state: Dictionary) -> int:
+	if state.has("adv_dm") and str(state.get("adv_on", "")) == str(tk.get("target", "")):
+		return int(state.adv_dm)
+	return NO_PICK
+
+# How attack a rolls: {mode, rules: adv_rules', dm: the DM picked it, crit}.
+static func adv_for(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Dictionary) -> Dictionary:
+	var r := adv_rules(mv, tk, st, a)
+	var dm := _adv_dm(tk, state)
+	return {"mode": dm if dm != NO_PICK else int(r.get("mode", 0)), "rules": r, "dm": dm != NO_PICK, "crit": r.get("crit", false)}
+
+# The line under the roll: why (the rules), or the DM's own call.
+static func adv_said(am: Dictionary) -> String:
+	var r: Dictionary = am.get("rules", {})
+	var said := AttackMode.said(r) if not r.is_empty() else ""
+	if am.get("dm", false):
+		if int(am.mode) == int(r.get("mode", 0)):
+			return said
+		var rm := int(r.get("mode", 0))
+		var why: Array = r.get("adv", []) if rm == 1 else (r.get("dis", []) if rm == -1 else [])
+		return "Your call: %s.%s" % [ADV_WORD[int(am.mode)], (" The rules say %s (%s)." % [ADV_WORD[rm], "; ".join(why)]) if rm != 0 else ""]
+	if r.get("crit", false):
+		said = (said + " " if said != "" else "") + "A hit within 5 ft. is a critical hit."
+	return said
+
+# Above the attacks: what the rules say and Normal / Advantage / Disadvantage, set for the DM.
+static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dictionary) -> Control:
+	var t: Dictionary = mv.t
+	var rolls := []
+	for a in acts:
+		if a.has("hit"):
+			rolls.append([str(a.name), adv_rules(mv, tk, st, a)])
+	if rolls.is_empty() or str(tk.get("target", "")) == "":
+		return null
+	var modes: Array = rolls.map(func(x): return int(x[1].get("mode", 0)))
+	var same: bool = modes.all(func(x): return x == modes[0])
+	var dm := _adv_dm(tk, state)
+	var v := K.VB(6)
+	v.name = "AdvBox"
+	var r0: Dictionary = rolls[0][1]
+	var any: bool = rolls.any(func(x): return not x[1].get("adv", []).is_empty() or not x[1].get("dis", []).is_empty() or x[1].get("crit", false))
+	# What stands: "Eri is prone, 4 squares away", then why, by attack when they differ.
+	var tc: Array = (r0.get("conds", []) as Array).filter(func(c): return AttackMode.TGT_ADV.has(str(c)) or str(c) in ["Prone", "Invisible", "Dodging"])  # only what changes an attack
+	var facts := str(r0.get("who", ""))
+	facts += (" is " + ", ".join(tc.map(func(c): return str(c).to_lower()))) if tc.size() else ""
+	facts += ", %d square%s away" % [int(r0.get("far", 0)), "" if int(r0.get("far", 0)) == 1 else "s"]
+	if any:
+		v.add_child(K.L(facts, t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		if same:
+			var why := adv_said({"mode": modes[0], "rules": r0})
+			if why != "":
+				v.add_child(K.L(why, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		else:
+			for x in rolls:
+				var w: Dictionary = x[1]
+				var reasons: Array = w.adv if int(w.mode) == 1 else (w.dis if int(w.mode) == -1 else [])
+				v.add_child(K.L("%s: %s%s" % [x[0], ADV_WORD[int(w.mode)], (" (%s)" % "; ".join(reasons)) if reasons.size() else ""], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var picked: int = dm if dm != NO_PICK else (modes[0] if same else NO_PICK)
+	var chips := K.HB(6)
+	if not any:
+		chips.add_child(K.center_v(K.L("Roll with", t.fb, 12, t.text2)))
+	for m in [0, 1, -1]:
+		var on: bool = m == picked
+		var c := K.P({"fill": Color(t.accent, 0.85) if on else Color(t.text, 0.05), "radius": 12, "border": Color(t.accent, 0.5), "bw": 1.0},
+			K.L(["Normal", "Advantage", "Disadvantage"][[0, 1, -1].find(m)], t.fb, 13, t.bg.fill2 if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [10, 4, 10, 4])
+		c.name = "Adv_%d" % m
+		c.set_meta("on", on)
+		var mm: int = m
+		K.on_tap(c, func():
+			state["adv_dm"] = mm
+			state["adv_on"] = str(tk.get("target", ""))
+			mv._show_token_bar())
+		c.mouse_filter = Control.MOUSE_FILTER_STOP
+		chips.add_child(c)
+	v.add_child(chips)
+	# The DM's own call, when it isn't the rules': "Back to the rules".
+	if dm != NO_PICK and not (same and dm == modes[0]):
+		var back := K.L("Your call. Back to the rules ›", t.fb, 12, t.accent)
+		back.name = "AdvBack"
+		K.on_tap(back, func():
+			state.erase("adv_dm")
+			mv._show_token_bar())
+		back.mouse_filter = Control.MOUSE_FILTER_STOP
+		v.add_child(back)
+	if not any and dm == NO_PICK:
+		v.remove_child(chips)
+		v.free()
+		return chips  # nothing to say: only the switch, plain
+	return K.P({"fill": Color(t.accent, 0.1), "radius": 10, "border": Color(t.accent, 0.7), "bw": 1.5}, v, [12, 8, 12, 8])
+
 # Its melee attack on its turn: it walks into reach first (the user, 2026-12-07; map_view
 # walk_into_reach, 5e's rules). {lines: shown before the roll, ok: false when it can't reach (Roll
 # again rolls anyway: a reach weapon, or the DM's call)}.
@@ -675,6 +864,7 @@ static func _turn_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		state.lines = []
 		state.erase("send")
 		state.erase("sent")
+		state.erase("adv_dm")
 		mv._sel = -1
 		mv._show_token_bar()
 		net.fight_op({"op": "next"}), true))
@@ -700,7 +890,7 @@ static func switch(t: Dictionary, opts: Array, picked: int, on_pick: Callable) -
 	return row
 
 # I rolled: boxes for the d20 and each damage roll; the app adds the bonuses as they're typed.
-static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary) -> Control:
+static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {}) -> Control:
 	var t: Dictionary = mv.t
 	var v := K.VB(6, [K.L("%s%s: type what you rolled" % [str(a.name), (" → " + str(state.target)) if str(state.target) != "" else ""], t.fb, 12, t.text2)])
 	var box := func(hint: String) -> LineEdit:
@@ -716,14 +906,18 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary) -> Cont
 	var ti := target_info(mv, state)
 	var d20: LineEdit = null
 	var crit_hint := K.L("", t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	var am := adv_for(mv, tk, st, a, state) if a.has("hit") and not tk.is_empty() else {"mode": 0}
 	if a.has("hit"):
 		d20 = box.call("d20")
+		if int(am.mode) != 0:
+			v.add_child(K.L("Roll two d20s and type the %s. %s" % ["higher" if int(am.mode) == 1 else "lower", adv_said(am)], t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		v.add_child(K.HB(8, [K.center_v(K.L("d20", t.fb, 14, t.text)), d20, K.center_v(hit_out)]))
 		var upd := func(x: String):
 			var n := x.to_int()
 			hit_out.text = ("%s = %d%s" % [signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), n + int(a.hit), versus(n, n + int(a.hit), ti.get("ac"))]) if x.strip_edges() != "" else ""
 			var dice := " and ".join((a.get("dmg", []) as Array).map(func(dm): return "%dd%d" % [split(str(dm.dice))[0] * 2, split(str(dm.dice))[1]]))
-			crit_hint.text = ("A 20: roll %s for the damage." % dice) if n == 20 else ""
+			var auto_c: bool = am.get("crit", false) and n > 1 and ti.has("ac") and n + int(a.hit) >= int(ti.ac)
+			crit_hint.text = ("A 20: roll %s for the damage." % dice) if n == 20 else (("A hit within 5 ft. of a paralyzed or unconscious creature is a critical hit: roll %s for the damage." % dice) if auto_c else "")
 		d20.text_changed.connect(upd)
 	var dmg_boxes := []
 	for dmg in a.get("dmg", []):
@@ -748,7 +942,12 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary) -> Cont
 			tot = n + int(a.hit)
 			crit = n == 20
 			miss = n == 1 or (not crit and ti.has("ac") and tot < int(ti.ac))
-			lines.append(["Hit: d20 (%d) %s = %d%s" % [n, signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot, versus(n, tot, ti.get("ac"))], 15, t.accent if crit else t.text])
+			var auto: bool = not miss and not crit and am.get("crit", false)
+			crit = crit or auto
+			lines.append(["Hit: d20 (%d%s) %s = %d%s" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot,
+				"  critical!" if auto else versus(n, tot, ti.get("ac"))], 15, t.accent if crit else t.text])
+			if adv_said(am) != "":
+				lines.append([adv_said(am), 12, t.text2])
 		var total := 0
 		var types := []
 		for b in dmg_boxes:

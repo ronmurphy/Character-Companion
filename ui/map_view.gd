@@ -1480,7 +1480,7 @@ func _top_bar(rec: Dictionary) -> Control:
 		# Rewards after a fight (ui/rewards_log.gd): shown while one waits to be given out.
 		var waiting: int = netb.rewards_open().size()
 		var open_rw := get_node_or_null("RewardsLog") != null
-		if waiting > 0 or open_rw:
+		if waiting > 0 or open_rw or netb.rewards_given().size() > 0:  # given out tonight: Take back is there
 			var rws := func():
 				load("res://ui/rewards_log.gd").toggle(self)
 				if get_node_or_null("RewardsLog") != null and on_history.is_valid():
@@ -2613,7 +2613,7 @@ func _sync_turn() -> void:
 	if st is Dictionary:
 		st.lines = []
 		st.typing = -1
-		for k in ["send", "sent", "blocked", "pre"]:
+		for k in ["send", "sent", "blocked", "pre", "adv_dm"]:  # adv_dm: the DM's own advantage pick (ui/dm_card.gd)
 			st.erase(k)
 
 # A monster's speed in squares (its stat block's walking speed, 30 ft. by default), and what's left this turn.

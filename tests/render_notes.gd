@@ -1,6 +1,8 @@
 # Pictures of notes by familiar (needs a window: ~/.config/plasmallm/tools/godot-offscreen.sh):
 #   fam OUT.png            the six familiars, two moments each (1400x700)
 #   write OUT.png BG.jpg   the Send a note panel over it (705x1568)
+#   rwlist OUT.png MAP.jpg the DM's Rewards list: given out tonight, Take back, the message's Undo (1468x918)
+#   back OUT.png BG.jpg    the DM took back the spoils: the note on a player's phone (705x1568)
 #   reward OUT.png BG.jpg  a player's Spoils of the fight card over a phone's screen (705x1568)
 #   ask OUT.png BG.jpg     the DM asks for a save, on a phone (705x1568); OUT-fail.png: a trap's save failed
 #   call OUT.png BG.jpg    the DM's Call for a save, over the DM's screen (1468x918)
@@ -102,6 +104,42 @@ func _run() -> void:
 			w._fill()
 			await _save(a[1])
 			net.role = ""
+	elif a[0] == "rwlist":
+		# The DM's Rewards list, Given out tonight (one asking first), and the "Given out" message's
+		# Undo (D of mockups/shots/app/rewards-undo-options.png), over a map (1468x918).
+		var rec := {"map": a[2], "grid": {"across": 30, "down": 20}, "tokens": []}
+		var mv = load("res://ui/map_view.gd").new().setup({"maps": [rec]}, load("res://ui/themes.gd").get_theme("obsidian"))
+		K.full(mv)
+		root.add_child(mv)
+		var net = Net.get_net(self)
+		net.ch = {"state": {}}
+		var now := Time.get_unix_time_from_system()
+		var who := [{"dev": "c", "name": "Cuprum", "on": true}, {"dev": "e", "name": "Eri", "on": true}]
+		net.rewards().append({"id": "r1", "title": "Fight · 15:02", "way": "split", "given": true, "given_at": now - 5400, "who": who, "foes": [], "loot": [],
+			"sent": {"c": {"xp": 50, "coins": {"gp": 6}, "items": []}, "e": {"xp": 50, "coins": {"gp": 6}, "items": []}}})
+		net.rewards().append({"id": "r2", "title": "Fight · 16:41", "way": "split", "given": true, "given_at": now - 60, "who": who, "foes": [], "loot": [],
+			"sent": {"c": {"xp": 250, "coins": {}, "items": []}, "e": {"xp": 250, "coins": {}, "items": [{"name": "Potion of Healing", "qty": 1}]}}})
+		await _frames()
+		mv.set_meta("rw_ask", "r1")
+		load("res://ui/rewards_log.gd").toggle(mv)
+		var bn: Control = load("res://ui/table_banner.gd").new()
+		root.add_child(bn)
+		bn.size = Vector2(root.size)  # the app's banner fills its screen
+		net.say("rewards", "Given out: XP and loot are on the players' sheets.", 15, {"reward": "r2"})
+		await _frames(10)
+		await _save(a[1])
+		net.rewards().clear()
+	elif a[0] == "back":
+		# The DM took back the spoils (core/table_net.gd _reward_back_in): the note on the player's phone.
+		var bg := TextureRect.new()
+		bg.texture = ImageTexture.create_from_image(Image.load_from_file(a[2]))
+		bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg.stretch_mode = TextureRect.STRETCH_SCALE
+		K.full(bg)
+		root.add_child(bg)
+		load("res://ui/hit_card.gd").note(self, {"display": {"theme": "obsidian"}}, "The DM took back the spoils: −250 XP, Potion of Healing.", "XP 6500")
+		await _frames(20)
+		await _save(a[1])
 	elif a[0] == "reward":
 		var bg := TextureRect.new()
 		bg.texture = ImageTexture.create_from_image(Image.load_from_file(a[2]))

@@ -14,6 +14,7 @@
 # fightbar | fightlist | fightturn | fightask | fightdm | fightphone | fightlistturn: a fight (ui/turn_ui.gd), made up:
 #   the tracker as a bar or a list, my turn (the strip, the glow), the call for initiative, the
 #   DM's card for a goblin (conditions), a phone on its side on my turn.
+# fightadv | fightadvpick: the goblin's card with Sela prone 4 squares off (the rules' way, or the DM's pick).
 # mapfloat | mapdock | maprail: with the map in the MAP env (a JPEG) and a few tokens; floating, or docked with the Map tab.
 # (While the screen is locked, run it through ~/.config/plasmallm/tools/godot-offscreen.sh.)
 extends SceneTree
@@ -144,7 +145,7 @@ func _run() -> void:
 			await process_frame
 			continue
 		tb.float_rect = Rect2(1465 - 400 - 32, 24, 400, 760)
-		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightdmhit", "fightdmray", "fightdmwait", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
+		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightadv", "fightadvpick", "fightdmhit", "fightdmray", "fightdmwait", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
 		tb.panel_w = 560.0 if spec == "wide" else 400.0
 		tb.folded = spec in ["folded", "slid", "maprail", "railroll", "railcast", "railstatus", "railhigher", "railchip"]
 		tb.slid = false
@@ -491,7 +492,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			f.round = 2
 		if spec in ["fightbar", "fightlist", "fightdm"]:
 			f.cur = "t3"
-		if spec in ["fightmonster", "fightdmhit", "fightdmray", "fightdmwait", "fightlistpick", "fightlistatk", "fightbaratk"]:
+		if spec in ["fightmonster", "fightadv", "fightadvpick", "fightdmhit", "fightdmray", "fightdmwait", "fightlistpick", "fightlistatk", "fightbaratk"]:
 			f.cur = "t1"
 		Fight.set_cond(f, "t1", "Prone", true, 1)
 		Fight.set_cond(f, "t3", "Blessed", true, 8)
@@ -532,6 +533,30 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 				await process_frame
 			ui._rounds = 1
 			ui._detail("t1")
+		if spec in ["fightadv", "fightadvpick"]:
+			# Sela is prone, 4 squares from the goblin (A of mockups/shots/app/attack-conditions-
+			# options.png): the card sets the way each attack rolls and says why; its Shortbow rolled.
+			var mv = tb.map_view
+			f.list.filter(func(e): return str(e.id) == "t1")[0].conds = []
+			var sela: Dictionary = ch.duplicate(true)
+			PlayR.set_condition(sela, "Prone", true)
+			net.sheets["y"] = sela
+			toks[1].c = 9
+			toks[1].r = 9
+			toks[3].c = 13
+			toks[3].r = 9
+			toks[0].c = 3  # Snag well away (next to the goblin, its bow would have disadvantage anyway)
+			mv.aim(1, 3)
+			mv._sync_turn()  # the goblin's turn starts (it clears the card's last roll)
+			var st: Dictionary = mv.DmCard._state(mv, toks[1])
+			if spec == "fightadvpick":
+				st["adv_dm"] = 1  # the DM's own call (Faerie Fire)
+				st["adv_on"] = "t3"
+			var bow: Dictionary = mv.Monsters.stats("goblin").actions.filter(func(a): return str(a.name) == "Shortbow")[0]
+			seed(11)
+			st.lines = mv.DmCard._roll(mv.Monsters.stats("goblin"), bow, mv, st, toks[1])
+			mv._sel = 1
+			mv._show_token_bar()
 		if spec == "fightmonster":
 			# The goblin's turn: Scimitar on Sela, 3 squares off: it walks up, rolls, and the card
 			# offers Move (what's left) or End turn.

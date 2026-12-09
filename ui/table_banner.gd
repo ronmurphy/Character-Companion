@@ -53,6 +53,15 @@ func _build(a: Dictionary) -> void:
 			if net != null:
 				net.stop()
 				net.dismiss())))
+	elif kind == "rewards" and str(a.get("reward", "")) != "":
+		# Just given out: Undo for a quick slip (the user's pick, 2026-12-09: D of
+		# mockups/shots/app/rewards-undo-options.png); later, Take back in the Rewards list.
+		var rid := str(a.reward)
+		var u := _button("Undo", t, func():
+			if net != null:
+				net.take_back_reward(rid))
+		u.name = "RewardsUndo"
+		row.add_child(K.center_v(u))
 	elif kind == "ended":
 		row.add_child(K.center_v(_button("OK", t, func():
 			if net != null:

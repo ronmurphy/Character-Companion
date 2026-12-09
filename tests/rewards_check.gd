@@ -4,7 +4,10 @@
 #     The fight ends → the DM's record (beaten foes ticked, the player's damage from the history);
 #     the DM's drawer: Most damage, loot typed in, Give out → on the player's sheet (XP, coins,
 #     the item in Gear) and the Spoils card; a second Give out does nothing; a player who isn't
-#     connected gets theirs when they're back.
+#     connected gets theirs when they're back. Taking it back (D of mockups/shots/app/rewards-undo-
+#     options.png): the "Given out" message's Undo → it all comes back off their sheet and a card
+#     says so; given out again, it comes again; Take back in the Rewards list (a question first) →
+#     off again; one taken back while it waits for a player who's away never arrives.
 #   godot --headless --path app -s res://tests/rewards_check.gd -- unit
 #   CC_TABLE_PORTS=810 CC_TABLE_CFG=/tmp/x/h.cfg CC_TABLE_ID=aaaa godot --headless --path app -s res://tests/rewards_check.gd -- host /tmp/x &
 #   CC_TABLE_PORTS=810 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=/tmp/x/g.cfg CC_TABLE_ID=bbbb godot --headless --path app -s res://tests/rewards_check.gd -- guest /tmp/x
@@ -115,7 +118,11 @@ func _host(net, dir: String) -> void:
 	net.shared_file = "m.png"
 	var t0 := Time.get_ticks_msec()
 	var step := 0
-	while Time.get_ticks_msec() - t0 < 60000 and step < 9:
+	var mv: Control = null
+	var banner: Control = load("res://ui/table_banner.gd").new()
+	root.add_child(banner)
+	var rid := ""
+	while Time.get_ticks_msec() - t0 < 90000 and step < 9:
 		await process_frame
 		for w in net.waiting():
 			net.let_in(w.id, true)
@@ -129,7 +136,7 @@ func _host(net, dir: String) -> void:
 					net.log_put({"k": "hit", "from": "Longsword (Old Snag)", "to": "Goblin 1", "by_dev": "bbbb", "to_id": "g1", "taken": 7, "monster": true, "at": Time.get_unix_time_from_system()})
 					net.hurt_token("g1", 7, "Longsword (Old Snag)", "slashing", "x1")
 					net.log_put({"k": "hit", "from": "Longsword (Old Snag)", "to": "Goblin 2", "by_dev": "bbbb", "to_id": "g2", "taken": 3, "monster": true, "at": Time.get_unix_time_from_system()})
-					var mv: Control = load("res://ui/map_view.gd").new().setup(dm, load("res://ui/themes.gd").get_theme("obsidian"))
+					mv = load("res://ui/map_view.gd").new().setup(dm, load("res://ui/themes.gd").get_theme("obsidian"))
 					root.add_child(mv)
 					await process_frame
 					net.fight_op({"op": "end"})
@@ -161,6 +168,40 @@ func _host(net, dir: String) -> void:
 					ok("given out: nothing waiting, the drawer shut", net.rewards_open().is_empty() and mv.get_node_or_null("RewardsLog") == null, net.rewards_open())
 					ok("a second Give out does nothing", not net.give_reward(str(r.id)))
 					ok("the history says so", net.combat_log.any(func(e): return str(e.get("text", "")) == "Rewards given out: Old Snag 100 XP."), net.combat_log.map(func(e): return e.get("text", "")))
+					rid = str(r.id)
+					await _wait(func(): return false, 100)
+					ok("the message has Undo", str(net.alert.get("kind", "")) == "rewards" and str(net.alert.get("reward", "")) == rid and banner.find_child("RewardsUndo", true, false) != null, net.alert)
+					ok("Rewards stays in the bar (Take back is there tonight)", mv.find_children("*", "Label", true, false).any(func(x): return x.text == "Rewards"))
+					step = 3
+			3:
+				if net.combat_log.any(func(e): return str(e.get("text", "")) == "got 1"):
+					step = 4
+					_tap(banner.find_child("RewardsUndo", true, false))
+					await process_frame
+					ok("Undo: the record is open again, and the drawer opens on it", net.rewards_open().size() == 1 and mv.get_node_or_null("RewardsLog") != null, net.rewards_open())
+					ok("the history says so", net.combat_log.any(func(e): return str(e.get("text", "")).begins_with("Rewards taken back from Old Snag")), net.combat_log.map(func(e): return e.get("text", "")))
+					await _wait(func(): return false, 100)
+					ok("the message: taken back", str(net.alert.get("text", "")).begins_with("Taken back from Old Snag."), net.alert)
+					_tap(mv.get_node("RewardsLog").find_child("GiveOut", true, false))  # fixed: given out again
+					await process_frame
+					ok("given out again", net.rewards_open().is_empty())
+			4:
+				if net.combat_log.any(func(e): return str(e.get("text", "")) == "got 2"):
+					step = 1
+					load("res://ui/rewards_log.gd").toggle(mv)
+					await process_frame
+					var dr: Node = mv.get_node_or_null("RewardsLog")
+					var labels: Array = dr.find_children("*", "Label", true, false).map(func(x): return x.text) if dr else []
+					ok("the Rewards list: given out tonight, with what it gave", "GIVEN OUT TONIGHT" in labels and labels.any(func(x): return str(x).begins_with("Old Snag 100 XP · 12 gp · 2 × Potion of Healing")), labels)
+					_tap(dr.find_child("TakeBack", true, false) if dr else null)
+					await process_frame
+					dr = mv.get_node_or_null("RewardsLog")
+					ok("Take back asks first", dr != null and dr.find_child("TakeBackYes", true, false) != null and net.rewards_open().is_empty())
+					_tap(dr.find_child("TakeBackYes", true, false) if dr else null)
+					await process_frame
+					ok("taken back: open again", net.rewards_open().size() == 1 and net.rewards_given().is_empty())
+					net.rewards().clear()  # thrown away
+					net.reward_changed()
 			1:
 				if not net.peers.values().any(func(pp): return str(pp.device) == "bbbb" and pp.state == "in") and net.rewards_open().is_empty():
 					step = 2  # the player went: a reward for them now waits
@@ -168,6 +209,11 @@ func _host(net, dir: String) -> void:
 					r2.foes[0].on = true
 					net.rewards().append(r2)
 					ok("a reward for a player who isn't connected waits", net.give_reward(str(r2.id)) and net._note_wait.get("bbbb", []).size() == 1, net._note_wait)
+					var r3: Dictionary = Rewards.from_fight({"id": "f3", "at": 0.0, "list": [{"id": "p1", "dev": "bbbb", "name": "Old Snag"}, {"id": "g8", "dev": "", "name": "Wolf", "art": "wolf"}]}, [], [], Time.get_unix_time_from_system())
+					r3.foes[0].on = true
+					net.rewards().append(r3)
+					net.give_reward(str(r3.id))
+					ok("taken back while it waits: it never goes", net._note_wait.get("bbbb", []).size() == 2 and net.take_back_reward(str(r3.id)) and net._note_wait.get("bbbb", []).size() == 1, net._note_wait)
 			2:
 				if net.combat_log.any(func(e): return str(e.get("text", "")) == "done"):
 					step = 9
@@ -197,6 +243,20 @@ func _guest(net) -> void:
 	# The same reward again (a resend): nothing twice.
 	net._reward_in({"id": str(gch.state.rewards_got[0]), "xp": 100})
 	ok("a reward that came already isn't added twice", int(gch.identity.xp) == 6600, gch.identity)
+	# The DM's Undo on the "Given out" message: it comes back off, and a card says so.
+	net.log_put({"k": "fight", "text": "got 1"})
+	ok("the DM's Undo: the XP comes back off", await _wait(func(): return int(gch.identity.xp) == 6500, 15000), gch.identity)
+	var pot2: Array = gch.items.filter(func(i): return str(i.get("name", "")) == "Potion of Healing")
+	ok("the coins and the potions too", int(gch.currency.get("gp", 0)) == 3 and pot2.size() == 1 and int(pot2[0].quantity) == 1, [gch.currency, gch.items])
+	var said: Array = root.find_children("*", "Label", true, false).map(func(x): return x.text).filter(func(x): return str(x).begins_with("The DM took back"))
+	ok("a card says so", said == ["The DM took back the spoils: −100 XP, 12 gp, 2 × Potion of Healing."], said)
+	ok("given out again: it comes again", await _wait(func(): return int(gch.identity.xp) == 6600, 15000), gch.identity)
+	await _wait(func(): return Card.showing(self) != null, 3000)
+	if Card.showing(self) != null:
+		_tap(Card.showing(self).find_child("OnMySheet", true, false))
+	await _wait(func(): return Card.showing(self) == null, 2000)
+	net.log_put({"k": "fight", "text": "got 2"})
+	ok("Take back in the DM's list: off again", await _wait(func(): return int(gch.identity.xp) == 6500 and int(gch.currency.get("gp", 0)) == 3, 15000), [gch.identity, gch.currency])
 	# Away for a moment: a reward comes meanwhile, and arrives when we're back.
 	net.stop()
 	await _wait(func(): return false, 2500)
@@ -206,7 +266,9 @@ func _guest(net) -> void:
 		t = net.found.values()[0]
 		net.join(t.ip, t.port)
 	ok("back at the table", await _wait(func(): return net.status.begins_with("At "), 8000), net.status)
-	ok("the reward that came while away arrives: 50 XP more", await _wait(func(): return int(gch.identity.xp) == 6650, 15000), gch.identity)
+	ok("the reward that came while away arrives: 50 XP more (not the one taken back)", await _wait(func(): return int(gch.identity.xp) == 6550, 15000), gch.identity)
+	await _wait(func(): return false, 1500)
+	ok("and only that one", int(gch.identity.xp) == 6550, gch.identity)
 	await _wait(func(): return Card.showing(self) != null, 3000)
 	var v2: Control = Card.showing(self)
 	var texts2: Array = v2.find_children("*", "Label", true, false).map(func(x): return x.text) if v2 else []

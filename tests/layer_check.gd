@@ -88,4 +88,63 @@ func _initialize() -> void:
 	rec.tokens.append(bear)
 	mv._give_stats("bb", "brown-bear")
 	ok("HP typed then a stat block: the damage taken stays taken", int(bear.hp) == int(bear.hp_max) - 4 and int(bear.hp_max) > 10, bear)
+	# Advantage and disadvantage on the monster's card (A of mockups/shots/app/attack-conditions-options.png):
+	# from the target's conditions (their sheet, the fight), the distance, Pack Tactics, a player next
+	# to an archer; the DM's own pick stays while the target does.
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.role = "guest"  # the DM at someone else's table (a host's map benches players who aren't in)
+	net._dm = net.device_id()
+	var eri := {"identity": {"name": "Eri"}, "classes": [{"name": "Wizard", "level": 5}], "abilities": {"dex": {"base": 14}, "con": {"base": 12}},
+		"hp": {"base": 27}, "state": {"conditions": [{"name": "Prone", "level": null}]}}
+	net.sheets["dev1"] = eri
+	var gstat: Dictionary = load("res://core/monsters.gd").stats("goblin")
+	var wstat: Dictionary = load("res://core/monsters.gd").stats("wolf")
+	var scim: Dictionary = gstat.actions.filter(func(x): return str(x.name) == "Scimitar")[0]
+	var bow: Dictionary = gstat.actions.filter(func(x): return str(x.name) == "Shortbow")[0]
+	var bite: Dictionary = wstat.actions.filter(func(x): return str(x.name) == "Bite")[0]
+	var gob := {"id": "g1", "name": "Goblin", "art": "goblin", "hp": 7, "hp_max": 7, "target": "eri", "c": 10, "r": 10}
+	var eri_t := {"id": "eri", "name": "Eri", "owner": "dev1", "c": 14, "r": 10}
+	var w1 := {"id": "w1", "name": "Wolf", "art": "wolf", "hp": 11, "hp_max": 11, "target": "eri", "c": 13, "r": 10}
+	var w2 := {"id": "w2", "name": "Wolf 2", "art": "wolf", "hp": 11, "hp_max": 11, "target": "eri", "c": 15, "r": 10}
+	rec.tokens = [gob, eri_t]
+	var st := {"target": "Eri", "lines": [], "typing": -1}
+	var r_bow: Dictionary = DmCard.adv_rules(mv, gob, gstat, bow)
+	var r_scim: Dictionary = DmCard.adv_rules(mv, gob, gstat, scim)
+	ok("prone Eri 4 squares off: the shortbow has disadvantage", int(r_bow.mode) == -1 and str(r_bow.dis) == "[\"Eri is prone, more than 5 ft. away\"]", r_bow)
+	ok("the scimitar walks up first: advantage", int(r_scim.mode) == 1 and int(r_scim.far) == 4, r_scim)
+	var box: Control = DmCard._adv_box(mv, gob, gstat, gstat.actions, st)
+	var texts: Array = box.find_children("*", "Label", true, false).map(func(x): return x.text) if box != null else []
+	ok("the box: the facts, each attack's way, no switch picked", box.find_children("Adv_*", "", true, false).all(func(c): return c.get_meta("on") == false) and "Eri is prone, 4 squares away" in texts and "Scimitar: advantage (Eri is prone, within 5 ft.)" in texts
+		and "Shortbow: disadvantage (Eri is prone, more than 5 ft. away)" in texts, texts)
+	var lines: Array = DmCard._roll(gstat, bow, mv, st, gob)
+	ok("Roll: two d20s, disadvantage, the reason under it", str(lines[1][0]).contains("disadvantage: ") and str(lines[2][0]) == "Disadvantage: Eri is prone, more than 5 ft. away.", lines)
+	# The DM's own pick: Advantage for all (Faerie Fire), until the target changes.
+	st["adv_dm"] = 1
+	st["adv_on"] = "eri"
+	ok("the DM's pick wins, said as theirs", int(DmCard.adv_for(mv, gob, gstat, bow, st).mode) == 1 and DmCard.adv_said(DmCard.adv_for(mv, gob, gstat, bow, st)).begins_with("Your call: advantage."))
+	gob.target = "w1"
+	ok("another target: the pick is forgotten", DmCard._adv_dm(gob, st) == DmCard.NO_PICK)
+	gob.target = "eri"
+	st.erase("adv_dm")
+	# Not prone, an archer with Eri next to it: disadvantage at range, the scimitar plain.
+	eri.state.conditions = []
+	eri_t.c = 11
+	ok("a player next to the archer: the bow at disadvantage", int(DmCard.adv_rules(mv, gob, gstat, bow).mode) == -1 and int(DmCard.adv_rules(mv, gob, gstat, scim).mode) == 0,
+		[DmCard.adv_rules(mv, gob, gstat, bow), DmCard.adv_rules(mv, gob, gstat, scim)])
+	box = DmCard._adv_box(mv, gob, gstat, [scim], st)
+	ok("nothing to say: only the plain switch, Normal picked", box != null and box.get_node_or_null("Adv_0") != null and box.find_children("AdvBox", "", true, false).is_empty())
+	# Pack Tactics: another wolf next to Eri.
+	rec.tokens = [w1, eri_t, w2]
+	eri_t.c = 14
+	var r_bite: Dictionary = DmCard.adv_rules(mv, w1, wstat, bite)
+	ok("Pack Tactics: Wolf 2 next to Eri", int(r_bite.mode) == 1 and "Pack Tactics: Wolf 2 is next to Eri" in r_bite.adv, r_bite)
+	w2.hp = 0
+	ok("not with Wolf 2 down", int(DmCard.adv_rules(mv, w1, wstat, bite).mode) == 0)
+	# Down at 0 HP: unconscious, a hit within 5 ft. a critical.
+	eri["hp"] = {"base": 27}
+	eri.state["damage"] = 999
+	var r_down: Dictionary = DmCard.adv_rules(mv, w1, wstat, bite)
+	ok("Eri at 0 HP: advantage, and a hit is a critical", int(r_down.mode) == 1 and r_down.crit == true, r_down)
+	net.role = ""
+	net.sheets.clear()
 	quit(failed)

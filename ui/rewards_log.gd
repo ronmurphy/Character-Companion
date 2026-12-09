@@ -73,15 +73,70 @@ static func _fill(mv, v: VBoxContainer, net) -> void:
 	close.mouse_filter = Control.MOUSE_FILTER_STOP
 	v.add_child(K.HB(8, [K.expand(K.L("Rewards", t.fh, 19, t.accent)), close]))
 	var list: Array = net.rewards_open()
+	var given: Array = net.rewards_given()
 	if list.is_empty():
-		v.add_child(K.L("Nothing waiting. When you end a fight, its rewards come here: what was beaten, the XP and the loot, for the players who were in it.",
+		v.add_child(K.L("Nothing waiting to give out." if given.size() else "Nothing waiting. When you end a fight, its rewards come here: what was beaten, the XP and the loot, for the players who were in it.",
 			t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-		return
 	list.reverse()
 	for i in list.size():
 		if i > 0:
 			v.add_child(K.gap(10))
 		_one(mv, v, net, list[i])
+	# Given out tonight: Take back, with a question first (D of mockups/shots/app/rewards-undo-options.png).
+	if given.size():
+		v.add_child(K.gap(12))
+		v.add_child(_label(t, "GIVEN OUT TONIGHT"))
+		for r in given.slice(0, 6):
+			v.add_child(_given(mv, net, r))
+
+# What a record gave: "Cuprum 250 XP · Eri 250 XP · 12 gp · Potion of Healing".
+static func given_text(r: Dictionary) -> String:
+	var bits := []
+	var coins := {}
+	var items := []
+	for dev in r.get("sent", {}):
+		var p: Dictionary = r.sent[dev]
+		bits.append("%s %d XP" % [_name_of(r, str(dev)), int(p.get("xp", 0))] if str(r.get("way", "")) != "milestone" else _name_of(r, str(dev)))
+		if p.get("coins") is Dictionary:
+			Rewards.add_coins(coins, p.coins)
+		for it in p.get("items", []):
+			items.append(str(it.get("name", "")) if int(it.get("qty", 1)) <= 1 else "%d × %s" % [int(it.qty), str(it.name)])
+	if not coins.is_empty():
+		bits.append(Rewards.coins_text(coins))
+	return " · ".join(bits + items)
+
+static func _given(mv, net, r: Dictionary) -> Control:
+	var t: Dictionary = mv.t
+	var id := str(r.id)
+	var v := K.VB(6)
+	var asking: bool = str(mv.get_meta("rw_ask", "")) == id
+	var head := K.VB(2, [K.L("%s · given out" % str(r.get("title", "A fight")), t.fb, 14, t.text), K.L(given_text(r), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	if not asking:
+		var tb: Control = mv._chip(K.L("Take back", t.fb, 13, t.text), func():
+			mv.set_meta("rw_ask", id)
+			net.rewards_changed.emit())
+		tb.name = "TakeBack"
+		v.add_child(K.HB(8, [K.expand(head), K.center_v(tb)]))
+		return _row_box(t, v, false)
+	v.add_child(K.L("Take back the %s spoils?" % str(r.get("title", "")).replace("Fight · ", ""), t.fh, 16, t.text))
+	var names: Array = (r.get("sent", {}) as Dictionary).keys().map(func(d): return _name_of(r, str(d)))
+	v.add_child(K.L("%s. It comes off %s; then you can fix it and give it out again." % [given_text(r), "their sheet" if names.size() == 1 else "their sheets"],
+		t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var no: Control = mv._chip(K.L("Not yet", t.fb, 13, t.text), func():
+		mv.remove_meta("rw_ask")
+		net.rewards_changed.emit())
+	var yes := K.P({"fill": t.danger, "radius": 14}, K.L("Take back", t.fb, 13, t.bg.fill2), [12, 5, 12, 5])
+	yes.name = "TakeBackYes"
+	yes.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(yes, func():
+		mv.remove_meta("rw_ask")
+		net.take_back_reward(id)
+		mv._rebuild_bar())
+	v.add_child(K.HB(8, [no, yes]))
+	return _row_box(t, v, true)
+
+static func _row_box(t: Dictionary, inner: Control, warn: bool) -> Control:
+	return K.P({"fill": Color(t.text, 0.05), "radius": 8, "border": Color(t.danger, 0.8) if warn else Color(0, 0, 0, 0), "bw": 1.5 if warn else 0.0}, inner, [10, 8, 10, 8])
 
 static func _label(t: Dictionary, s: String) -> Control:
 	return K.L(s, t.fb, 11, t.text2)
@@ -222,7 +277,7 @@ static func _one(mv, v: VBoxContainer, net, r: Dictionary) -> void:
 	# Give out, or keep it for later (a rest, the end of the night).
 	var give_out := func():
 		if net.give_reward(str(r.id)):
-			net.say("rewards", "Given out: XP and loot are on the players' sheets.")
+			net.say("rewards", "Given out: XP and loot are on the players' sheets.", 15, {"reward": str(r.id)})
 			if net.rewards_open().is_empty():
 				toggle(mv)
 			mv._rebuild_bar()
