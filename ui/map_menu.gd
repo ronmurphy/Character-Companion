@@ -1,0 +1,201 @@
+# The map's menu (the user's pick A, 2026-12-09: mockups/shots/app/token-menu-options.png; "A is more
+# traditional, and the pc or laptop users will most likley try to right-click right off the bat on the
+# map"): hold a token or a square, or right-click it, for a short list beside it, in words.
+#   The DM, a token: Copy at full HP ×1 ×2 ×3 ×5 (a DM's request: adding them one at a time "can be a
+#     pain"), Measure from here, Open its card, Raise / Lower, Remove.
+#   The DM, a square: Add a token here, Measure from here, Point here.
+#   A player: Measure from here and Point here; on someone else's token, Attack it.
+# The Ruler left the bar for it: the bar shows it only while measuring, to stop.
+extends RefCounted
+
+const K := preload("res://ui/kit.gd")
+const TableNet := preload("res://core/table_net.gd")
+const Monsters := preload("res://core/monsters.gd")
+const TokenCopy := preload("res://core/token_copy.gd")
+const U := preload("res://core/util.gd")
+
+const COPIES := [1, 2, 3, 5]
+static var hint_file := "user://map_menu.cfg"  # tests: their own
+
+# The menu for what's under p (the map view's own position): a token, else its square.
+static func open(mv, p: Vector2) -> void:
+	var t: Dictionary = mv.t
+	var i: int = mv._token_at(p)
+	if i >= 0 and mv._bench().has(i):
+		return  # a player not at the table, in the strip beside the map
+	_seen()
+	var sq: Vector2i = mv._square_at(p)
+	var rec: Dictionary = mv.current()
+	var dm: bool = mv._runs_tokens(rec)
+	var at_table: bool = mv._table_map(rec)
+	var v := K.VB(2)
+	v.name = "MapMenu"
+	# Beside what was held: the token's edge, or the square's.
+	var mid: Vector2 = mv._square_center(sq)
+	var half: float = mv._grid()[1].x * mv._scale / 2.0
+	mv._menu_mark = {}
+	if i < 0:
+		mv._menu_mark = {"sq": sq}
+	if i >= 0:
+		var tk: Dictionary = mv._tokens()[i]
+		mid = mv._token_pos(i, tk, {})
+		half = mv._token_r(tk, mv._grid()[1].x * mv._scale)
+		v.add_child(_title(t, tk))
+		if dm and TokenCopy.can_copy(tk):
+			v.add_child(_copy_row(mv, i))
+		var mine: bool = tk.get("me", false)
+		if not dm and not mine:
+			var j := i
+			var own: int = mv._my_token()
+			if own >= 0:
+				var already := str(tk.get("id", "")) != "" and str(mv._tokens()[own].get("target", "")) == str(tk.id)
+				v.add_child(row(mv, "Stop attacking it" if already else "Attack it", func():
+					mv.aim(mv._my_token(), -1 if already else j)
+					mv._show_token_bar(), t.text if already else t.danger))
+		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(Vector2i(int(tk.c), int(tk.r)), str(tk.get("id", ""))), null, "ruler"))
+		if not dm and mine and at_table:
+			v.add_child(row(mv, "Point here", func(): mv.point(Vector2i(int(tk.c), int(tk.r))), null, "every screen"))
+		if dm:
+			v.add_child(row(mv, "Open its card", func():
+				mv._sel = mv._tokens().find(tk)
+				mv._show_token_bar()
+				mv._canvas.queue_redraw()))
+			v.add_child(_layer_row(mv, tk))
+			v.add_child(_line(t))
+			v.add_child(row(mv, "Remove", func(): mv.remove_token(mv._tokens().find(tk)), t.danger))
+	else:
+		if dm:
+			v.add_child(row(mv, "Add a token here", func(): mv.add_token_at(sq)))
+		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(sq), null, "ruler"))
+		if at_table:
+			v.add_child(row(mv, "Point here", func(): mv.point(sq), null, "every screen"))
+	# On its right, else its left: clear of the map's edge and of a floating sheet (the card is
+	# 300 wide).
+	var w: float = 324 * K.S
+	var at := Vector2(mid.x + half + 8 * K.S, clampf(mid.y - 30 * K.S, 8 * K.S, maxf(8 * K.S, mv.size.y - 200 * K.S)))
+	var avoid: Rect2 = mv.avoid
+	if at.x + w > mv.size.x or (avoid.size.x > 0 and Rect2(at, Vector2(w, 260 * K.S)).intersects(avoid)):
+		at.x = maxf(8 * K.S, mid.x - half - 8 * K.S - w)
+	mv._pop(v, at / K.S)
+	if i < 0:
+		mv._menu_mark["pop"] = mv._pop_node
+		mv._canvas.queue_redraw()
+
+static func _title(t: Dictionary, tk: Dictionary) -> Control:
+	var hp := ""
+	var st := Monsters.stats(str(tk.get("art", "")))
+	var mx := int(tk.get("hp_max", st.get("hp", 0)))
+	if mx > 1 and not tk.get("me", false) and str(tk.get("owner", "")) == "":
+		hp = "%d / %d HP" % [int(tk.get("hp", mx)), mx]
+	var name_l := K.L(str(tk.get("name", "")), t.fh, 17, t.text)
+	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_l.clip_text = true
+	var h := K.HB(8, [K.expand(name_l)] + ([K.center_v(K.L(hp, t.fb, 12, t.text2))] if hp != "" else []))
+	return K.P({"fill": Color(0, 0, 0, 0)}, h, [8, 2, 8, 6])
+
+# One line of the menu: tapped, the menu shuts and it happens.
+static func row(mv, text: String, fn: Callable, col = null, sub := "") -> Control:
+	var t: Dictionary = mv.t
+	var parts: Array = [K.expand(K.L(text, t.fb, 15, col if col != null else t.text))]
+	if sub == "ruler":
+		parts.append(K.center_v(_ruler_icon(t)))
+	elif sub != "":
+		parts.append(K.center_v(K.L(sub, t.fb, 12, t.text2)))
+	var p := K.P({"fill": Color(t.text, 0.04), "radius": 8}, K.HB(8, parts), [10, 9, 10, 9])
+	p.name = "Menu_" + text.replace(" ", "")
+	K.on_tap(p, func():
+		mv._close_pop()
+		fn.call())
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	return p
+
+static func _ruler_icon(t: Dictionary) -> Control:
+	return K.drawn(Vector2(26, 12), func(c: Control):
+		var col: Color = t.accent
+		c.draw_rect(Rect2(Vector2(1, 1) * K.S, c.size - Vector2(2, 2) * K.S), col, false, 1.5 * K.S)
+		for k in range(1, 5):
+			var x := c.size.x * k / 5.0
+			c.draw_line(Vector2(x, 1 * K.S), Vector2(x, (5 if k % 2 else 3.5) * K.S), col, 1.0 * K.S))
+
+static func _line(t: Dictionary) -> Control:
+	return K.drawn(Vector2(10, 9), func(c: Control):
+		c.draw_line(Vector2(8 * K.S, c.size.y / 2), Vector2(c.size.x - 8 * K.S, c.size.y / 2), Color(t.text, 0.15), 1.0 * K.S))
+
+static func _copy_row(mv, i: int) -> Control:
+	var t: Dictionary = mv.t
+	var tk: Dictionary = mv._tokens()[i]
+	var chips := K.HB(6)
+	for n in COPIES:
+		var c: Control = mv._chip(K.L("×%d" % n, t.fb, 14, t.accent), func():
+			mv._close_pop()
+			copy(mv, tk, n))
+		c.name = "Copy_%d" % n
+		chips.add_child(c)
+	var box := K.VB(6, [K.L("Copy at full HP", t.fb, 15, t.text), chips])
+	return K.P({"fill": Color(t.text, 0.04), "radius": 8}, box, [10, 8, 10, 10])
+
+static func _layer_row(mv, tk: Dictionary) -> Control:
+	var t: Dictionary = mv.t
+	var b := []
+	for s in [["Raise", 1], ["Lower", -1]]:
+		var step: int = s[1]
+		var c: Control = mv._chip(K.L(s[0], t.fb, 13, t.text), func():
+			mv._close_pop()
+			var i: int = mv._tokens().find(tk)
+			var was_open: bool = mv._sel == i
+			mv._sel = i
+			mv._layer(step)
+			if not was_open:
+				mv._sel = -1
+				mv._show_token_bar())
+		c.name = "Menu_" + s[0]
+		b.append(c)
+	var h := K.HB(6, [K.expand(K.L("Move it", t.fb, 15, t.text))] + b)
+	return K.P({"fill": Color(t.text, 0.04), "radius": 8}, h, [10, 6, 10, 6])
+
+# n copies of tk at full HP beside it (core/token_copy.gd), then a note with Undo.
+static func copy(mv, tk: Dictionary, n: int) -> Array:
+	var toks: Array = mv._tokens()
+	var g: Dictionary = mv.current().get("grid", {})
+	var made := TokenCopy.copies(toks, tk, n, int(g.get("across", 0)), int(g.get("down", 0)), func(): return TableNet.new_id())
+	if made.is_empty():
+		mv.map_note("No empty square near %s for a copy." % str(tk.get("name", "it")))
+		return made
+	for c in made:
+		toks.append(c)
+	mv._changed()
+	mv._canvas.queue_redraw()
+	var names: Array = made.map(func(c): return str(c.name))
+	var who: String = (", ".join(names.slice(0, -1)) + " and " + names[-1]) if names.size() in [2, 3] else (names[0] if names.size() == 1 else "%s to %s" % [names[0], names[-1]])
+	var mx := int(tk.get("hp_max", Monsters.stats(str(tk.get("art", ""))).get("hp", 0)))
+	var text := "%s, at full HP%s." % [who, (" (%d%s)" % [mx, " each" if names.size() > 1 else ""]) if mx > 1 else ""]
+	if made.size() < n:
+		text += " No room for more beside it."
+	var ids: Array = made.map(func(c): return str(c.id))
+	mv.map_note(text, func():
+		var l: Array = mv._tokens()
+		for k in range(l.size() - 1, -1, -1):
+			if str(l[k].get("id", "")) in ids:
+				l.remove_at(k)
+		for id in ids:
+			mv.untarget(id)
+		mv._sel = -1
+		mv._changed()
+		mv._show_token_bar()
+		mv._canvas.queue_redraw())
+	return made
+
+# Until the menu has been opened once on this device, the map says where it is.
+static func seen() -> bool:
+	var cf := ConfigFile.new()
+	return cf.load(hint_file) == OK and cf.get_value("map", "menu_seen", false) == true
+
+static func _seen() -> void:
+	if seen():
+		return
+	var cf := ConfigFile.new()
+	cf.set_value("map", "menu_seen", true)
+	cf.save(hint_file)
+
+static func hint() -> String:
+	return "Hold a token or a square for more: copy, measure, point" + ("" if OS.has_feature("mobile") else " (or right-click it)")

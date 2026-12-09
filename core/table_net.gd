@@ -40,6 +40,7 @@ signal changed  # the table's state changed: redraw the Play together sheet and 
 signal sheets_changed  # the DM got a player's sheet, or a change to one
 signal map_changed  # the shared map or its tokens changed: redraw the map, save the character
 signal aims_shown  # someone showed (or hid) attack arrows for the whole table
+signal pointed(file: String, sq: Vector2i, who: String)  # someone held a square: Point here (ui/map_view.gd)
 
 # Arrows shown at the table (the user's pick, 2026-12-07: option C of
 # mockups/shots/app/target-arrows-buttons-options.png): a token's id (a player's "My target",
@@ -2134,6 +2135,10 @@ func _host_message(id: int, m: Dictionary) -> void:
 			_saved()
 			_send_tokens()
 			map_changed.emit()
+		"point":
+			if p.state != "in" or str(m.get("file", "")) != shared_file:
+				return
+			point_at(shared_file, Vector2i(int(m.get("c", 0)), int(m.get("r", 0))), str(m.get("who", "")).substr(0, 40), str(p.device))
 		"show_aim":
 			if p.state != "in":
 				return
@@ -2444,6 +2449,21 @@ func _connect(ip: String, port: int) -> void:
 		status = "Asking to join…"
 	changed.emit()
 
+# Point here (the user's pick A, 2026-12-09: mockups/shots/app/token-menu-options.png): a ring on a
+# square of the shared map on every screen for a few seconds, with who pointed. A guest asks the
+# host; the host tells every other device and shows it itself (from: the guest it came from, who
+# already shows its own).
+func point_at(file: String, sq: Vector2i, who: String, from := "") -> void:
+	var m := {"t": "point", "file": file, "c": sq.x, "r": sq.y, "who": who}
+	if role == "guest" and _tcp != null:
+		_queue(_out, m)
+	elif role == "host":
+		for id in peers:
+			if peers[id].state == "in" and str(peers[id].device) != from:
+				_send_to(peers[id], m)
+		if from != "":
+			pointed.emit(file, sq, who)
+
 # Shows arrows for everyone: a guest asks the host, the host tells every device (itself too).
 func show_aims(who: String) -> void:
 	if role == "guest" and _tcp != null:
@@ -2612,6 +2632,8 @@ func _guest_message(m: Dictionary) -> void:
 				sheets_changed.emit()
 		"tokens":
 			_got_tokens(str(m.get("file", "")), m.get("tokens", []), int(m.get("feet", 0)))
+		"point":
+			pointed.emit(str(m.get("file", "")), Vector2i(int(m.get("c", 0)), int(m.get("r", 0))), str(m.get("who", "")))
 		"show_aim":
 			# Its own timer a second behind the host's "", in case that never comes.
 			var ms := int(m.get("ms", AIM_SHOW_MS))

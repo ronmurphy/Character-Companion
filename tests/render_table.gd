@@ -15,6 +15,8 @@
 #   the tracker as a bar or a list, my turn (the strip, the glow), the call for initiative, the
 #   DM's card for a goblin (conditions), a phone on its side on my turn.
 # fightadv | fightadvpick: the goblin's card with Sela prone 4 squares off (the rules' way, or the DM's pick).
+# fightmenu | fightmenucopy | fightmenusquare: the map's menu (ui/map_menu.gd): the goblin right-clicked;
+#   after Copy ×3 (the note with Undo); an empty square's, with a ruler from the goblin and Eri's Point here.
 # mapfloat | mapdock | maprail: with the map in the MAP env (a JPEG) and a few tokens; floating, or docked with the Map tab.
 # (While the screen is locked, run it through ~/.config/plasmallm/tools/godot-offscreen.sh.)
 extends SceneTree
@@ -32,6 +34,12 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
+	# The map menu's hint: a file of the render's own, never the app's (seen: no hint over the pictures).
+	var mm = load("res://ui/map_menu.gd")
+	mm.hint_file = args[1].path_join("menu-hint.cfg")
+	var hcf := ConfigFile.new()
+	hcf.set_value("map", "menu_seen", true)
+	hcf.save(mm.hint_file)
 	var raw = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
 	for spec in args.slice(2):
 		var ch: Dictionary = JSON.parse_string(JSON.stringify(ImportDDB.convert(raw)))
@@ -145,7 +153,7 @@ func _run() -> void:
 			await process_frame
 			continue
 		tb.float_rect = Rect2(1465 - 400 - 32, 24, 400, 760)
-		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightadv", "fightadvpick", "fightdmhit", "fightdmray", "fightdmwait", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
+		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
 		tb.panel_w = 560.0 if spec == "wide" else 400.0
 		tb.folded = spec in ["folded", "slid", "maprail", "railroll", "railcast", "railstatus", "railhigher", "railchip"]
 		tb.slid = false
@@ -533,6 +541,24 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 				await process_frame
 			ui._rounds = 1
 			ui._detail("t1")
+		if spec in ["fightmenu", "fightmenucopy", "fightmenusquare"]:
+			var mv = tb.map_view
+			f.cur = "t1"
+			toks[1].c = 9
+			toks[1].r = 9
+			toks[1]["hp"] = 4
+			for i in 4:
+				await process_frame
+			var gp: Vector2 = mv._token_pos(1, toks[1], {})
+			if spec == "fightmenu":
+				mv.MapMenu.open(mv, gp)
+			elif spec == "fightmenucopy":
+				mv.MapMenu.copy(mv, toks[1], 3)
+			else:
+				mv.measure_from(Vector2i(9, 9), "t1")
+				mv._ruler = [Vector2i(9, 9), Vector2i(13, 11)]
+				mv._points.append({"sq": Vector2i(6, 12), "who": "Eri", "t0": Time.get_ticks_msec() - 600})
+				mv.MapMenu.open(mv, mv._square_center(Vector2i(5, 6)))
 		if spec in ["fightadv", "fightadvpick"]:
 			# Sela is prone, 4 squares from the goblin (A of mockups/shots/app/attack-conditions-
 			# options.png): the card sets the way each attack rolls and says why; its Shortbow rolled.

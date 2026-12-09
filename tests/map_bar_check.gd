@@ -9,6 +9,7 @@
 extends SceneTree
 
 const DmHome := preload("res://ui/dm_home.gd")
+const MapMenu := preload("res://ui/map_menu.gd")
 
 var fails := 0
 
@@ -92,6 +93,7 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	DmHome.PATH = dir.path_join("dm.json")
 	load("res://core/monsters.gd").dir = dir.path_join("mon")
+	MapMenu.hint_file = dir.path_join("menu.cfg")
 	var img := Image.create(240, 160, false, Image.FORMAT_RGB8)
 	img.fill(Color(0.4, 0.35, 0.3))
 	img.save_jpg(dir.path_join("m.jpg"))
@@ -111,6 +113,8 @@ func _run() -> void:
 	# Off a table: the DM's map.
 	home._open_map()
 	await _check(home.mv, "the DM's map, off a table")
+	var hn: Node = home.mv.get_node_or_null("MapNote")
+	ok("the map's menu: a hint until it's been opened", hn != null and hn.find_children("*", "Label", true, false).any(func(l): return l.text.begins_with("Hold a token")), hn)
 
 	# Host from the DM screen: the map opens and shares itself.
 	home._home()
@@ -149,14 +153,14 @@ func _run() -> void:
 
 	# ---- ••• ---- (on the table's map: the DM's buttons are there)
 	var names := _names(mv)
-	ok("the tablet: no •••, every button on the bar", not ("•••" in names) and ["DM", "All targets", "+ Token", "Ruler", "Fit", "History", "Ask"].all(func(n): return n in names) and _fits(mv), names)
+	ok("the tablet: no •••, every button on the bar (the Ruler is in the map's menu now)", not ("•••" in names) and ["DM", "All targets", "+ Token", "Fit", "History", "Ask"].all(func(n): return n in names) and not names.any(func(n): return n.begins_with("Ruler")) and _fits(mv), names)
 	ok("the tablet: the date with its year", names.any(func(n): return n.begins_with("2026-")), names)
 	await _resize(home, 700, 412)
 	names = _names(mv)
 	ok("a narrow phone on its side: •••, and the bar fits", "•••" in names and _fits(mv), [names, mv._bar.get_child(0).get_combined_minimum_size().x, mv.size.x])
 	ok("narrow: the date without its year", names.any(func(n): return n.begins_with("12-10 ")), names)
 	ok("narrow: the back button, the map and the table stay", "‹" in names and names.any(func(n): return n.begins_with("Hosting")), names)
-	ok("narrow: the DM's buttons go first", not ("All targets" in names) and ("Ruler" in names), names)
+	ok("narrow: the DM's buttons go first", not ("All targets" in names) and ("Fit" in names), names)
 	ok("still one bar", _bars(mv) == 1, _bars(mv))
 	var dots: Control = _chip_of(mv._bar.find_children("*", "Label", true, false).filter(func(l): return l.text == "•••")[0])
 	_tap(dots)
@@ -189,9 +193,113 @@ func _run() -> void:
 		await _frames()
 	ok("+ Token: a tap on a monster's picture adds it", cells.size() > 0 and mv._tokens().size() == before + 1, [cells.size(), before, mv._tokens().size()])
 
+	await _menu_checks(mv, net)
+
 	net.fight = {}
 	net.stop()
 	home.queue_free()
 	await _frames()
 	print("map bar: %s" % ("ok" if fails == 0 else "%d failed" % fails))
 	quit(1 if fails else 0)
+
+# The map's menu (ui/map_menu.gd; the user's pick A, 2026-12-09): right-click or hold a token or a square.
+func _click(mv: Control, at: Vector2, button := MOUSE_BUTTON_RIGHT, down := true) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	ev.pressed = down
+	ev.position = at
+	ev.global_position = mv.global_position + at
+	mv._on_input(ev)
+	await _frames()
+
+func _menu_rows(mv: Control) -> Array:
+	var pop: Control = mv._pop_node if is_instance_valid(mv._pop_node) else null
+	return [] if pop == null else pop.find_children("Menu_*", "", true, false).map(func(c): return str(c.name))
+
+func _menu_tap(mv: Control, nm: String) -> void:
+	var pop: Control = mv._pop_node
+	var c: Array = pop.find_children(nm, "", true, false) if is_instance_valid(pop) else []
+	if c.size():
+		_tap(c[0])
+	await _frames()
+
+func _menu_checks(mv: Control, net) -> void:
+	mv._close_pop()
+	var toks: Array = mv._tokens()
+	toks.append({"name": "Goblin", "art": "goblin", "c": 3, "r": 2, "id": "gm", "hp": 3})
+	mv._changed()
+	net.fight = load("res://core/fight.gd").start([], net.device_id())
+	net._fight_follow()
+	await _frames()
+	var gi: int = toks.size() - 1
+	var at: Vector2 = mv._token_pos(gi, toks[gi], {})
+	await _click(mv, at)
+	var rows := _menu_rows(mv)
+	ok("menu: right-click a monster: Copy, Measure, its card, Raise/Lower, Remove", ["Menu_Measurefromhere", "Menu_Openitscard", "Menu_Raise", "Menu_Lower", "Menu_Remove"].all(func(n): return n in rows) and mv._pop_node.find_children("Copy_3", "", true, false).size() == 1, rows)
+	ok("menu: opened once, the hint is done", MapMenu.seen())
+	var n0: int = toks.size()
+	await _menu_tap(mv, "Copy_3")
+	var made: Array = toks.slice(n0)
+	ok("menu: Copy ×3 makes three, numbered, at full HP, beside it", made.size() == 3 and made.all(func(x): return not x.has("hp") and x.join_as == "gm" and x.art == "goblin") and made.all(func(x): return load("res://core/fight.gd").squares_between(Vector2i(x.c, x.r), Vector2i(3, 2)) == 1), made)
+	net._fight_follow()
+	var ids: Array = net.fight.get("list", []).map(func(e): return str(e.id))
+	var gpos: int = ids.find("gm")
+	ok("menu: in a fight, the copies act right after it, on its initiative", gpos >= 0 and ids.slice(gpos + 1, gpos + 4) == made.map(func(x): return str(x.id)) and load("res://core/fight.gd").entry(net.fight, str(made[2].id)).init == load("res://core/fight.gd").entry(net.fight, "gm").init, ids)
+	var note: Node = mv.get_node_or_null("MapNote")
+	ok("menu: a note says who came, with Undo", note != null and note.find_children("NoteUndo", "", true, false).size() == 1 and note.find_children("*", "Label", true, false).any(func(l): return l.text.contains("at full HP (7 each)")), note)
+	if note != null and note.find_children("NoteUndo", "", true, false).size():
+		_tap(note.find_children("NoteUndo", "", true, false)[0])
+	await _frames()
+	ok("menu: Undo takes the copies back", toks.size() == n0 and not toks.any(func(x): return str(x.get("join_as", "")) == "gm"), toks.size())
+	# Hold an empty square: its own menu; lifting the finger after does nothing else.
+	var sq := Vector2i(0, 5)
+	var sp: Vector2 = mv._square_center(sq)
+	ok("menu: that square is empty", mv._token_at(sp) < 0)
+	await _click(mv, sp, MOUSE_BUTTON_LEFT, true)
+	await create_timer(0.7).timeout
+	await _frames()
+	rows = _menu_rows(mv)
+	ok("menu: holding an empty square: Add a token here, Measure, Point here", rows == ["Menu_Addatokenhere", "Menu_Measurefromhere", "Menu_Pointhere"], rows)
+	await _click(mv, sp, MOUSE_BUTTON_LEFT, false)
+	ok("menu: lifting after the hold selects nothing", mv._sel == -1 and is_instance_valid(mv._pop_node))
+	await _menu_tap(mv, "Menu_Pointhere")
+	ok("menu: Point here rings the square", mv._points.size() == 1 and mv._points[0].sq == sq, mv._points)
+	# A player's Point here reaches the host's map, with their name; a guest's map shows the host's.
+	net.peers[99] = {"state": "in", "device": "devX", "name": "X"}
+	net._host_message(99, {"t": "point", "file": net.shared_file, "c": 2, "r": 1, "who": "Eri"})
+	net.peers.erase(99)
+	ok("menu: a player's Point here shows on the DM's map, with their name", mv._points.size() == 2 and mv._points[1].sq == Vector2i(2, 1) and mv._points[1].who == "Eri", mv._points)
+	net._guest_message({"t": "point", "file": "another.jpg", "c": 1, "r": 1, "who": "Eri"})
+	ok("menu: …but not from another map", mv._points.size() == 2, mv._points.size())
+	await create_timer(3.8).timeout
+	await _frames()
+	ok("menu: the rings go after a few seconds", mv._points.is_empty(), mv._points.size())
+	await _click(mv, sp)
+	await _menu_tap(mv, "Menu_Measurefromhere")
+	ok("menu: Measure from here: the ruler on, from that square, Ruler × on the bar", mv._ruler_on and mv._ruler_fixed and mv._ruler[0] == sq and _names(mv).has("Ruler  ×"), [mv._ruler, _names(mv)])
+	var far: Vector2 = mv._square_center(Vector2i(5, 5))
+	await _click(mv, far, MOUSE_BUTTON_LEFT, true)
+	await _click(mv, far, MOUSE_BUTTON_LEFT, false)
+	ok("menu: a tap moves the end, the start stays", mv._ruler == [sq, Vector2i(5, 5)], mv._ruler)
+	var stop: Array = mv._bar.find_children("RulerStop", "", true, false)
+	if stop.size():
+		_tap(stop[0])
+	await _frames()
+	ok("menu: Ruler × stops it, and it leaves the bar", not mv._ruler_on and not _names(mv).has("Ruler  ×"), _names(mv))
+	await _click(mv, at)
+	await _menu_tap(mv, "Menu_Measurefromhere")
+	ok("menu: measuring from a token counts from it", mv._ruler_tok == "gm" and mv._ruler[0] == Vector2i(3, 2), [mv._ruler_tok, mv._ruler])
+	mv.stop_ruler()
+	# Add a token here: the + Token list, then the token on that square.
+	await _click(mv, sp)
+	await _menu_tap(mv, "Menu_Addatokenhere")
+	await _frames()
+	var cells: Array = mv._picker.find_children("*", "VBoxContainer", true, false).filter(func(c): return c.has_meta("group") and c.is_visible_in_tree()) if is_instance_valid(mv._picker) else []
+	var before: int = toks.size()
+	if cells.size():
+		await _press(cells[0].get_child(0).get_global_rect().get_center())
+		await _frames()
+	ok("menu: Add a token here puts it on the square held", toks.size() == before + 1 and Vector2i(toks[-1].c, toks[-1].r) == sq, [toks.size(), toks[-1] if toks.size() else {}])
+	await _click(mv, at)
+	await _menu_tap(mv, "Menu_Remove")
+	ok("menu: Remove takes the token off", not toks.any(func(x): return str(x.get("id", "")) == "gm"))

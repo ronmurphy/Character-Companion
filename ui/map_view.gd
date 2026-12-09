@@ -19,6 +19,7 @@ const DmCard := preload("res://ui/dm_card.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
 const Fight := preload("res://core/fight.gd")
 const TablePanel := preload("res://ui/table_panel.gd")
+const MapMenu := preload("res://ui/map_menu.gd")
 
 const COLORS := ["#d94f4f", "#4f8fd9", "#4fb36b", "#d9a84f", "#9b5fd0", "#e07bb5", "#5fc9c9", "#e0e0e0"]
 
@@ -536,6 +537,8 @@ func _draw_map_inner() -> void:
 	_draw_targets(c, toks, bench, sq.x)
 	_draw_order(c, toks, bench, sq.x)
 	_draw_ruler(c)
+	_draw_points(c)
+	_draw_menu_mark(c)
 	if area_place != null and is_instance_valid(area_place):
 		area_place.draw_on(c)
 	_draw_bursts(c)
@@ -646,6 +649,9 @@ func _draw_fx_top() -> void:
 
 # Redraws while a burst plays, then stops.
 func _process(_d: float) -> void:
+	if _bursts.is_empty() and not _points.is_empty():
+		_canvas.queue_redraw()
+		return
 	if _bursts.is_empty():
 		set_process(false)
 		if is_instance_valid(_fx_top):
@@ -710,7 +716,179 @@ func _draw_bursts(c: Control) -> void:
 
 var _ruler_on := false
 var _ruler: Array = []  # [from square, to square] while measuring
+var _ruler_fixed := false  # Measure from here: the start stays, presses move the end
+var _ruler_tok := ""  # …from this token: the line starts at its middle, counts from its nearest square
 var _fight_chip_on := false
+
+# ---------- the map's menu (ui/map_menu.gd): hold or right-click ----------
+
+var _hold_timer: Timer
+var _held := false  # the press became a hold: its lifting does nothing else
+
+func _hold_start() -> void:
+	if not is_instance_valid(_hold_timer):
+		_hold_timer = Timer.new()
+		_hold_timer.one_shot = true
+		_hold_timer.wait_time = 0.5
+		add_child(_hold_timer)
+		_hold_timer.timeout.connect(func():
+			if _moved or _touch.size() > 1 or not is_inside_tree():
+				return
+			_held = true
+			_drag_token = -1
+			_canvas.queue_redraw()
+			MapMenu.open(self, _press_at))
+	_hold_timer.start()
+
+func _hold_stop() -> void:
+	if is_instance_valid(_hold_timer):
+		_hold_timer.stop()
+
+# Measure from here: the ruler on, from a square or a token, until the bar's Ruler stops it.
+func measure_from(sq: Vector2i, tok_id := "") -> void:
+	_ruler_on = true
+	_ruler_fixed = true
+	_ruler_tok = tok_id
+	_ruler = [sq, sq]
+	_rebuild_bar()
+	_canvas.queue_redraw()
+	map_note("Drag or tap where to. Ruler on the bar stops it.", Callable(), 4.0)
+
+func stop_ruler() -> void:
+	_ruler_on = false
+	_ruler_fixed = false
+	_ruler_tok = ""
+	_ruler = []
+	_rebuild_bar()
+	_canvas.queue_redraw()
+
+# Add a token here: the + Token list, the token on this square.
+var _place_at = null  # Vector2i, or null: the middle of the view
+
+func add_token_at(sq: Vector2i) -> void:
+	_place_at = sq
+	await _open_picker()
+
+func remove_token(i: int) -> void:
+	var toks := _tokens()
+	if i < 0 or i >= toks.size():
+		return
+	_close_pop()
+	var gone_id := str(toks[i].get("id", ""))
+	toks.remove_at(i)
+	untarget(gone_id)  # nobody attacks a token that's gone
+	_sel = -1
+	_changed()
+	_show_token_bar()
+	_canvas.queue_redraw()
+
+# The square held, while its menu is open.
+var _menu_mark := {}
+
+func _draw_menu_mark(c: Control) -> void:
+	if _menu_mark.is_empty():
+		return
+	var pop = _menu_mark.get("pop")
+	if pop == null or not is_instance_valid(pop) or pop.is_queued_for_deletion():
+		_menu_mark = {}
+		return
+	var side: Vector2 = _grid()[1] * _scale
+	var r := Rect2(_square_center(_menu_mark.sq) - side / 2.0, side)
+	c.draw_rect(r, Color(t.accent, 0.3))
+	c.draw_rect(r, t.accent, false, 2.5 * K.S)
+
+# Point here: a ring on the square on every screen at the table, for a few seconds.
+const POINT_MS := 3500
+var _points: Array = []  # [{sq, who, t0}]
+
+func point(sq: Vector2i) -> void:
+	_points.append({"sq": sq, "who": "", "t0": Time.get_ticks_msec()})
+	set_process(true)
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net != null and net.role != "":
+		var who := "The DM" if TableNet.is_dm_profile(ch) or net.is_dm() else str(U.dg(ch, "identity").get("name", ""))
+		net.point_at(net.shared_file, sq, who)
+
+func _net_pointed(file: String, sq: Vector2i, who: String) -> void:
+	if not is_inside_tree() or not _table_map(current()) or MP.map_file(current()) != file:
+		return
+	_points.append({"sq": sq, "who": who, "t0": Time.get_ticks_msec()})
+	set_process(true)
+
+func _draw_points(c: Control) -> void:
+	var now := Time.get_ticks_msec()
+	var keep := []
+	var side: float = _grid()[1].x * _scale
+	for pt in _points:
+		var el := float(now - int(pt.t0)) / POINT_MS
+		if el >= 1.0:
+			continue
+		keep.append(pt)
+		var at := _square_center(pt.sq)
+		var fade := 1.0 - clampf((el - 0.75) / 0.25, 0.0, 1.0)
+		for k in 3:
+			var f := fposmod(el * 3.0 + k / 3.0, 1.0)
+			c.draw_arc(at, side * (0.3 + f * 0.9), 0, TAU, 48, Color(t.accent, (1.0 - f) * 0.9 * fade), 3.0 * K.S, true)
+		c.draw_circle(at, side * 0.12, Color(t.accent, fade))
+		if str(pt.who) != "":
+			var fs := int(14 * K.S)
+			var w: float = t.fb.get_string_size(str(pt.who), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			var lp := at + Vector2(-w / 2.0, -side * 0.9)
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = Color(0.08, 0.08, 0.1, 0.9 * fade)
+			sb.set_corner_radius_all(int(8 * K.S))
+			c.draw_style_box(sb, Rect2(lp - Vector2(8 * K.S, fs), Vector2(w + 16 * K.S, fs * 1.5)))
+			c.draw_string(t.fb, lp + Vector2(0, -fs * 0.05), str(pt.who), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(t.accent, fade))
+	_points = keep
+
+static func _let_through(c: Control) -> void:
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for k in c.get_children():
+		if k is Control:
+			_let_through(k)
+
+static var _hinted := false  # the menu's hint, once a run until it's been opened
+
+# A note over the top of the map for a few seconds, with Undo when there's something to undo.
+var _note_node: Control
+
+func map_note(text: String, undo := Callable(), secs := 10.0) -> void:
+	if is_instance_valid(_note_node):
+		_note_node.queue_free()
+	var parts: Array = [K.expand(K.L(text, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]
+	if undo.is_valid():
+		var u := _chip(K.L("Undo", t.fb, 13, t.accent), func():
+			if is_instance_valid(_note_node):
+				_note_node.queue_free()
+			undo.call())
+		u.name = "NoteUndo"
+		parts.append(K.center_v(u))
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 12, "border": t.accent, "bw": 1.5, "shadow": true}, K.HB(10, parts), [14, 8, 10, 8])
+	card.name = "MapNote"
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Over the map, clear of a floating sheet and below the fight's turn bar.
+	var full := size.x if size.x > 0 else get_viewport_rect().size.x
+	var span := Vector2(0, full)
+	if avoid.size.x > 0:
+		span = Vector2(0, avoid.position.x) if avoid.position.x > full - avoid.end.x else Vector2(avoid.end.x, full)
+	var w := minf(span.y - span.x - 24 * K.S, 520 * K.S)
+	var x := span.x + (span.y - span.x - w) / 2.0
+	var y := 56 * K.S
+	if is_inside_tree():
+		var low: float = load("res://ui/turn_ui.gd").top_clear(get_tree(), Rect2(global_position + Vector2(x, y), Vector2(w, 60 * K.S)))
+		if low > -INF:
+			y = maxf(y, low - global_position.y + 8 * K.S)
+	card.custom_minimum_size.x = w
+	card.position = Vector2(x, y)
+	if not undo.is_valid():
+		_let_through(card)  # just words: taps go on to the map under it
+	add_child(card)
+	_note_node = card
+	var wn: WeakRef = weakref(card)
+	get_tree().create_timer(secs).timeout.connect(func():
+		var n = wn.get_ref()
+		if n != null:
+			n.queue_free())
 
 # Your turn: the squares you can still reach glow (the user's table: a diagonal step is one
 # square). Blue walking, paler flying. Walls aren't known: the glow is a guide.
@@ -783,6 +961,18 @@ func _draw_ruler(c: Control) -> void:
 	var a := _square_center(_ruler[0])
 	var b := _square_center(_ruler[1])
 	var n := Fight.squares_between(_ruler[0], _ruler[1])
+	if _ruler_tok != "":
+		# From a token: its middle, counted from the nearest square it covers (a Large one's 2 × 2).
+		for tk in _tokens():
+			if str(tk.get("id", "")) == _ruler_tok:
+				var at := Vector2i(int(tk.c), int(tk.r))
+				var span := _span(tk)
+				a = _span_center(at, span)
+				n = 9999
+				for dx in span:
+					for dy in span:
+						n = mini(n, Fight.squares_between(at + Vector2i(dx, dy), _ruler[1]))
+				break
 	c.draw_line(a, b, Color(0, 0, 0, 0.6), 6 * K.S, true)
 	c.draw_line(a, b, Color(1, 0.85, 0.3), 3 * K.S, true)
 	c.draw_circle(a, 5 * K.S, Color(1, 0.85, 0.3))
@@ -1115,6 +1305,7 @@ func _on_input_inner(ev: InputEvent) -> void:
 			else:
 				_drag_token = -1  # a second finger: zooming, not moving a token
 				_moved = true
+				_hold_stop()
 				_pinch = _spread()
 		else:
 			_touch.erase(ev.index)
@@ -1142,6 +1333,10 @@ func _on_input_inner(ev: InputEvent) -> void:
 					_down(ev.position)
 				else:
 					_up(ev.position)
+			MOUSE_BUTTON_RIGHT:
+				if ev.pressed and area_place == null:
+					_hold_stop()
+					MapMenu.open(self, ev.position)
 			MOUSE_BUTTON_WHEEL_UP:
 				if ev.pressed:
 					_zoom(1.12, ev.position)
@@ -1178,12 +1373,17 @@ var card_state := {}  # the DM card's target and last roll, by token id (ui/dm_c
 func _down(p: Vector2) -> void:
 	_press_at = p
 	_moved = false
+	_held = false
+	if area_place == null or not is_instance_valid(area_place):
+		_hold_start()
 	if area_place != null and is_instance_valid(area_place):
 		area_place.press(p)
 		_drag_token = -1
 		return
 	if _ruler_on:
-		_ruler = [_square_at(p), _square_at(p)]
+		# Measuring from a token or a square (the map's menu): the line starts there, the finger
+		# moves its end; else a press starts a new line.
+		_ruler = [_ruler[0], _square_at(p)] if _ruler_fixed and _ruler.size() == 2 else [_square_at(p), _square_at(p)]
 		_drag_token = -1
 		_canvas.queue_redraw()
 		return
@@ -1199,9 +1399,12 @@ func _down(p: Vector2) -> void:
 		_grab = (_square_at(p) - _drag_to).clamp(Vector2i.ZERO, Vector2i(n - 1, n - 1)) if not _bench().has(_drag_token) else Vector2i.ZERO
 
 func _move(p: Vector2, rel: Vector2) -> void:
+	if _held:
+		return  # the menu is open: the finger lifting off isn't a drag
 	if not _moved and p.distance_to(_press_at) < 10 * K.S:
 		return
 	_moved = true
+	_hold_stop()
 	if area_place != null and is_instance_valid(area_place) and area_place.drag(p):
 		return
 	if _ruler_on and _ruler.size() == 2:
@@ -1230,12 +1433,17 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 	_canvas.queue_redraw()
 
 func _up(p: Vector2) -> void:
+	_hold_stop()
+	if _held:
+		_held = false
+		_drag_token = -1
+		return  # the hold opened the menu
 	if area_place != null and is_instance_valid(area_place):
 		if not _moved or area_place._grab:
 			area_place.release(p)
 		return
 	if _ruler_on:
-		if not _moved:
+		if not _moved and not _ruler_fixed:
 			_ruler = []  # a tap clears the line; the ruler stays on until its chip is tapped
 		_canvas.queue_redraw()
 		return
@@ -1391,6 +1599,9 @@ func _item(items: Array, node: Control, name := "", sub := "", fn := Callable(),
 
 func _top_bar(rec: Dictionary) -> Control:
 	var items := []
+	if not rec.is_empty() and not _hinted and not MapMenu.seen():
+		_hinted = true
+		map_note.call_deferred(MapMenu.hint(), Callable(), 8.0)
 	if on_back.is_valid():
 		_item(items, _chip(K.L("‹", t.fb, 16, t.accent), on_back))
 	var map_at := -1
@@ -1416,14 +1627,13 @@ func _top_bar(rec: Dictionary) -> Control:
 				var fc := _chip(K.L("Fight!", t.fb, 13, t.bg.fill2), _start_fight, true)
 				fc.tooltip_text = "Start a fight: everyone rolls initiative"
 				_item(items, fc, "Fight!", "everyone rolls initiative", _start_fight)
-		var ruler := func():
-			_ruler_on = not _ruler_on
-			_ruler = []
-			_rebuild_bar()
-			_canvas.queue_redraw()
-		var ru := _chip(K.L("Ruler", t.fb, 13, t.bg.fill2 if _ruler_on else t.text2), ruler, _ruler_on)
-		ru.tooltip_text = "Drag on the map to measure; tap Ruler again to stop"
-		_item(items, ru, "Ruler", "drag on the map to measure", ruler, _ruler_on)
+		# The ruler is in the map's menu (hold or right-click: Measure from here); the bar shows it
+		# only while measuring, to stop (the user's pick A, 2026-12-09).
+		if _ruler_on:
+			var ru := _chip(K.L("Ruler  ×", t.fb, 13, t.bg.fill2), stop_ruler, true)
+			ru.name = "RulerStop"
+			ru.tooltip_text = "Stop measuring"
+			_item(items, ru, "Ruler", "stop measuring", stop_ruler, true)
 		var fit := func():
 			_fit()
 			_canvas.queue_redraw()
@@ -1796,6 +2006,8 @@ func _pop(content: Control, at: Vector2) -> void:
 	fit.call_deferred()
 
 func _close_pop() -> void:
+	if not _menu_mark.is_empty() and is_instance_valid(_canvas):
+		_canvas.queue_redraw()  # the held square's mark goes with its menu
 	if is_instance_valid(_picker) and _picker.get_parent() != null:
 		_picker.get_parent().remove_child(_picker)  # kept for next time
 	if is_instance_valid(_pop_node):
@@ -1889,6 +2101,7 @@ static func _stand_in(key: String) -> String:
 
 # + Token: your own token first; after that, a monster from the pictures or a plain token.
 func _add_token() -> void:
+	_place_at = null  # the bar's + Token: the middle of the view
 	# Your own token first, once; the DM's profile has none (the user, 2026-12-07: + Token made one).
 	if not TableNet.is_dm_profile(ch) and not _tokens().any(func(x): return x.get("me", false)):
 		_place_token("")
@@ -2113,8 +2326,9 @@ func _place_token(kind: String) -> void:
 	var toks := _tokens()
 	var mine := kind != ""
 	var name := str(U.dg(ch, "identity").get("name", "Me")) if not mine else "Token %d" % (toks.size() + (0 if mine else 1))
-	var sq := _square_at(size / 2)
-	# The next free square from the middle of the view.
+	var sq := _square_at(size / 2) if _place_at == null else Vector2i(_place_at)
+	_place_at = null
+	# The next free square from the middle of the view (or the one held: Add a token here).
 	var taken := {}
 	for x in toks:
 		taken[Vector2i(int(x.c), int(x.r))] = true
@@ -2246,15 +2460,7 @@ func _look_parts(tk: Dictionary) -> Array:
 	lower_b.tooltip_text = "Under the next token it overlaps. Hold: to the very bottom"
 	var attack := _attack_chip(tk)
 	var remove := K.HB(6, ([attack] if attack != null else []) + [raise_b, lower_b,
-		_chip(K.L("Remove", t.fb, 13, t.danger), func():
-			_close_pop()
-			var gone_id := str(_tokens()[_sel].get("id", ""))
-			_tokens().remove_at(_sel)
-			untarget(gone_id)  # nobody attacks a token that's gone
-			_sel = -1
-			_changed()
-			_show_token_bar()
-			_canvas.queue_redraw())])
+		_chip(K.L("Remove", t.fb, 13, t.danger), func(): remove_token(_sel))])
 	# A token of no player (a monster): the DM picks its frame. A player's is their own choice.
 	var frames: Control = _frames(tk) if not tk.get("me", false) and str(tk.get("owner", "")) == "" else null
 	return [_swatches(tk), frames, remove]
@@ -2525,6 +2731,7 @@ func _net_hook(net) -> void:
 		net.map_changed.connect(_net_map_changed)
 		net.sheets_changed.connect(_net_sheets_changed)
 		net.aims_shown.connect(_net_aims_shown)
+		net.pointed.connect(_net_pointed)
 		net.fight_changed.connect(_net_fight_changed)
 		net.turn_changed.connect(_net_fight_changed)
 		net.combat_changed.connect(_area_landed)
