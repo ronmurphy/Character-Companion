@@ -29,6 +29,12 @@ var _wait := 0.0
 static func dir() -> String:
 	if OS.get_environment("CC_HISTORY_DIR") != "":
 		return OS.get_environment("CC_HISTORY_DIR")  # tests: their own
+	# A test, a render or the table bot (godot -s res://tests/…, res://tools/table_bot.gd): never the
+	# player's Documents (a render's pretend table wrote one there, 2026-12-09).
+	var args := OS.get_cmdline_args()
+	var si := args.find("-s")
+	if si >= 0 and si + 1 < args.size() and (str(args[si + 1]).begins_with("res://tests/") or str(args[si + 1]) == "res://tools/table_bot.gd"):
+		return OS.get_cache_dir().path_join("cc-test-history")
 	if OS.has_feature("mobile"):
 		return ProjectSettings.globalize_path("user://history")
 	return OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS).path_join("Companion")

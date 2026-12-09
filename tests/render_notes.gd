@@ -28,6 +28,7 @@ func _save(out: String) -> void:
 	print("saved ", out)
 
 func _run() -> void:
+	OS.set_environment("CC_HISTORY_DIR", OS.get_cache_dir().path_join("cc-render-history"))  # a pretend table's history: never in Documents
 	var a := OS.get_cmdline_user_args()
 	var font: Font = load("res://fonts/Fraunces.ttf")
 	if a[0] == "fam":
