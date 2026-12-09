@@ -28,6 +28,9 @@ var on_save: Callable    # the record changed (tokens): save the character
 var on_new: Callable     # "Map from a photo"
 var on_sync: Callable    # on_sync(done(sent, fetched, err)): maps from the computer, or invalid
 var on_back: Callable    # the DM's screen (ui/dm_home.gd): a ‹ chip first in the bar, or invalid
+var on_ask: Callable     # the DM's wizard (ui/dm_ask.gd): Ask in the bar, or invalid
+var on_history: Callable # History opened: the wizard's chat shuts (the same edge)
+var ask_on := false      # the wizard is on: Ask lit
 
 var _which := ""  # the map shown (its file name); "" = the newest
 var _tex: Texture2D
@@ -1282,7 +1285,14 @@ func _top_bar(rec: Dictionary) -> Control:
 		var open_log := get_node_or_null("CombatLog") != null
 		kids.append(_chip(K.L("History", t.fb, 13, t.bg.fill2 if open_log else t.text), func():
 			load("res://ui/combat_log.gd").toggle(self)
+			if get_node_or_null("CombatLog") != null and on_history.is_valid():
+				on_history.call()  # the DM's wizard's chat shuts: one drawer at a time
 			_rebuild_bar(), open_log))
+	if on_ask.is_valid():
+		# The DM's wizard (ui/dm_ask.gd): on puts its hat on the map and opens its chat; again puts it away.
+		var ak := _chip(K.L("Ask", t.fb, 13, t.bg.fill2 if ask_on else t.accent), on_ask, ask_on)
+		ak.tooltip_text = "Put the wizard away (or hold its hat)" if ask_on else "The wizard: its chat, and its hat on the map"
+		kids.append(ak)
 	kids.append(_chip(K.L(_table_chip_text(), t.fb, 13, t.accent), _table_menu))
 	kids.append(K.expand(K.gap(0)))
 	if _status != "":

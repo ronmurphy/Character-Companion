@@ -18,13 +18,10 @@ const Portraits := preload("res://core/portraits.gd")
 const Refresh := preload("res://core/refresh.gd")
 const SRD := preload("res://core/srd_items.gd")
 const AgentDesk := preload("res://core/agent_desk.gd")
-const Voice := preload("res://core/agent_voice.gd")
 const AgentLink := preload("res://core/agent_link.gd")
 const AgentPrefs := preload("res://core/agent_prefs.gd")
 const AgentMemory := preload("res://core/agent_memory.gd")
-const AgentJournal := preload("res://core/agent_journal.gd")
-const AgentSetup := preload("res://ui/agent_setup.gd")
-const Markdown := preload("res://ui/markdown.gd")
+const AskChat := preload("res://ui/ask_chat.gd")
 const MapPhoto := preload("res://ui/map_photo.gd")
 const MapCore := preload("res://core/map_photo.gd")
 const MapView := preload("res://ui/map_view.gd")
@@ -1317,7 +1314,8 @@ func _process(_d: float) -> void:
 	var kb := _kb_h()
 	if kb != _kb_was:
 		_kb_was = kb
-		_ask_fit()  # the chat shrinks so its box stays above the keyboard
+		if is_instance_valid(_chat):
+			_chat.fit()  # the chat shrinks so its box stays above the keyboard
 	var want := int(maxf(8 * K.S + _lift_raise + float(_lift.get_meta("over_strip", 0.0)), kb + 8 * K.S))
 	if _lift.get_theme_constant("margin_bottom") != want:
 		_lift.add_theme_constant_override("margin_bottom", want)
@@ -1572,18 +1570,7 @@ func _set_display_key(key: String, val) -> void:
 
 # The six frame shapes as a 3-column grid of pictures, the chosen one marked; a tap calls pick(shape).
 func _frame_grid(pic: Callable, cur: String, pick: Callable) -> Control:
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", int(10 * K.S))
-	grid.add_theme_constant_override("v_separation", int(10 * K.S))
-	for shape in K.FRAMES:
-		var on: bool = shape == cur
-		var cell := K.P({"fill": Color(t.accent, 0.12 if on else 0.0), "radius": 10, "border": Color(t.accent, 0.5 if on else 0.15), "bw": 1.0},
-			K.VB(4, [K.center(pic.call(shape)), K.L(K.FRAME_NAMES[shape], t.fb, 12, t.text if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), [8, 8, 8, 6])
-		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		K.on_tap(cell, pick.bind(shape))
-		grid.add_child(cell)
-	return grid
+	return K.frame_grid(t, pic, cur, pick)
 
 func _set_theme(id: String, holder: Control) -> void:
 	holder.queue_free()
@@ -3256,111 +3243,8 @@ var _pill_dx := 0.0
 var _tuck_timer: Timer
 var _ask_reopen := false
 var _ask_dim: ColorRect
-var _ask_list: VBoxContainer
-var _ask_scroll: ScrollContainer
-var _ask_field: LineEdit
-var _ask_full: Array = []  # the chat's parts hidden while it's one line
-var _ask_line: Control  # the one line
-var _ask_line_text: Label
-var _ask_status: Label
-var _ask_title: Label
-
-# The agent's picture in the Ask header: the wizard pack's picture for each name the app picks
-# (core/agent_prefs.gd wizard_pic; one picture without the pack), none for a name the player typed. ASK_FACE: "lead" (before the title, the user's
-# pick, 2026-12-05), "gap" or "circle" (between the title and the buttons, not used).
-var ASK_FACE := "lead"
-var _ask_face_box: Control
-const ASK_FACE_SIZE := 46.0
-
-# The agent's picture: the one the player chose (display.agent_pic), else the one for its name,
-# else its initials (a typed name). A tap opens the picker: picture and frame.
-func _agent_pic() -> String:
-	var chosen := str(U.dg(ch, "display").get("agent_pic", ""))
-	if chosen != "":
-		return AgentLink.Prefs.wizard_pic(chosen)
-	var me := AgentMemory.name_of(ch)
-	# One of the pool's names: its picture; a name the player typed: its initials.
-	return AgentLink.Prefs.wizard_pic(me) if me in AgentLink.Prefs.wizards() else ""
-
-func _agent_frame() -> String:
-	var f := str(U.dg(ch, "display").get("agent_frame", "circle"))
-	return f if f in K.FRAMES else "circle"
-
-func _ask_face() -> Control:
-	if not AgentLink.set_up():
-		return null
-	var p := _agent_pic()
-	var face: Control = K.framed(load(p), ASK_FACE_SIZE, _agent_frame(), t) if p != "" else K.monogram(AgentMemory.name_of(ch), ASK_FACE_SIZE, t)
-	face.mouse_filter = Control.MOUSE_FILTER_STOP
-	face.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	K.on_tap(face, _agent_face_menu)
-	return face
-
-# Tapping the agent's picture in Ask: choose its picture (any of the wizards, whatever its name)
-# and its frame. Closing it redraws the Ask header.
-func _agent_face_menu() -> void:
-	var v := K.VB(10)
-	var holder := [null]
-	var me := AgentMemory.name_of(ch)
-	v.add_child(K.L("%s's picture" % me, t.fh, 20, t.text))
-	var cur := _agent_pic().get_file().get_basename()
-	var grid := GridContainer.new()
-	grid.columns = 5
-	grid.add_theme_constant_override("h_separation", int(8 * K.S))
-	grid.add_theme_constant_override("v_separation", int(8 * K.S))
-	for w in AgentLink.Prefs.wizards():
-		var id := str(w).to_lower()
-		var on := id == cur
-		var pic := K.framed(load(AgentLink.Prefs.wizard_pic(id)), 50, _agent_frame(), t)
-		var cell := K.P({"fill": Color(t.accent, 0.14 if on else 0.0), "radius": 10, "border": Color(t.accent, 0.7 if on else 0.0), "bw": 1.5}, K.center(pic), [3, 3, 3, 3])
-		cell.tooltip_text = str(w)
-		K.on_tap(cell, func():
-			_set_display_key("agent_pic", id)
-			_changed_quiet()
-			holder[0].queue_free()
-			_agent_face_menu())
-		grid.add_child(cell)
-	v.add_child(K.center(grid))
-	v.add_child(K.L("Frame", t.fh, 18, t.text))
-	var p := _agent_pic()
-	v.add_child(_frame_grid(func(shape): return K.framed(load(p), 46, shape, t) if p != "" else K.monogram(me, 46, t), _agent_frame(), func(shape):
-		_set_display_key("agent_frame", shape)
-		_changed_quiet()
-		holder[0].queue_free()
-		_agent_face_menu()))
-	var sc := ScrollContainer.new()
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	K.slim_scrollbar(sc, t)
-	sc.add_child(v)
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.custom_minimum_size.y = minf(v.get_combined_minimum_size().y, size.y * 0.8)
-	holder[0] = _sheet(sc)
-	holder[0].tree_exited.connect(_ask_face_refresh)
-
-# Saved, without redrawing the whole sheet under the chat.
-func _changed_quiet() -> void:
-	if storage != null:
-		storage.save(ch)
-
-func _ask_face_refresh() -> void:
-	if not is_instance_valid(_ask_face_box):
-		return
-	for c in _ask_face_box.get_children():
-		c.queue_free()
-	var f := _ask_face()
-	if f != null:
-		_ask_face_box.add_child(f)
-
-func _ask_title_text() -> String:
-	return "Ask " + AgentMemory.name_of(ch) if AgentLink.set_up() else "Ask"
-var _ask_send_lbl: Label
-var _ask_keys: Array = []
-var _ask_rows: Array = []    # one {key, node} per chat message, so a redraw remakes only what changed
-var _ask_tail: Control       # after the messages: the first-time hint, or "…" while answering
-var _ask_follow := true      # keep the newest in view (off once the player scrolls up)
-var _ask_auto := false       # the app is scrolling, not the player
-var _ask_latest: Control     # "↓ Latest", shown when something new came while scrolled up
-var _ask_queued := false
+var _chat: Control  # the open chat (ui/ask_chat.gd), or null
+var ASK_FACE := "lead"  # where the agent's picture goes in the chat's header (ui/ask_chat.gd FACE)
 var _desk: RefCounted
 
 signal tab_swiped(name: String)
@@ -3425,14 +3309,7 @@ func _map_sync(done: Callable) -> void:
 # The agent's dot (Ask pill and chat): grey when none is set up, amber while connecting, red when
 # it couldn't connect, green otherwise (set up, or connected).
 func _agent_dot() -> Color:
-	if not AgentLink.set_up():
-		return Color(t.text2, 0.7)
-	var n = AgentLink.running(desk(), get_tree())
-	if n != null:
-		match str(n.state):
-			"connecting", "starting": return Color("#e0a030")
-			"failed": return t.danger
-	return t.success
+	return AskChat.dot_for(desk(), get_tree(), t)
 
 func _ask_pill() -> void:
 	var cf := ConfigFile.new()
@@ -3542,596 +3419,44 @@ func _ask_max_h() -> float:
 	var room := (size.y - _kb_h()) / K.S - 190.0
 	return clampf(minf(size.y / K.S * 0.58, room), 80.0, 620.0)
 
-# The chat: a sheet over the tab (tap outside or × to close).
+# Saved, without redrawing the whole sheet under the chat.
+func _changed_quiet() -> void:
+	if storage != null:
+		storage.save(ch)
+
+# The chat (ui/ask_chat.gd): a card over the tab (tap outside or × to close).
 func _ask_open(fade := true) -> void:
-	var d = desk()
-	var v := K.VB(10)
-	var close := K.P({"fill": Color(0, 0, 0, 0)}, K.icon("close", t.text2, 14), [8, 6, 2, 6])
-	var gear := K.P({"fill": Color(0, 0, 0, 0)}, K.icon("gear", t.text2, 16), [8, 4, 4, 4])
-	K.on_tap(gear, show_agent_setup)
-	var book := K.P({"fill": Color(0, 0, 0, 0)}, K.icon("book", t.text2, 18), [8, 4, 4, 4])
-	K.on_tap(book, _ask_journal_menu)
-	var voice := _ask_voice_button(d)
-	# "Ask Wizard": the agent's name in the title (the user, 2026-12-05), "Ask" before one is set up.
-	_ask_title = K.L(_ask_title_text(), t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
-	var face := _ask_face()
-	match ASK_FACE if face != null else "":
-		"lead":
-			_ask_face_box = K.HB(0, [face])
-			v.add_child(K.HB(10, [K.center_v(_ask_face_box), K.expand(_ask_title), K.center_v(voice), K.center_v(book), K.center_v(gear), K.center_v(close)]))
-		"gap", "circle":
-			_ask_title.clip_text = false  # the name in full; the picture follows it
-			_ask_title.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-			v.add_child(K.HB(8, [_ask_title, K.gap(6), K.center_v(face), K.expand(K.gap(0)), K.center_v(voice), K.center_v(book), K.center_v(gear), K.center_v(close)]))
-		_:
-			v.add_child(K.HB(8, [K.expand(_ask_title), K.center_v(voice), K.center_v(book), K.center_v(gear), K.center_v(close)]))
-	_ask_status = K.L(str(d.status_text), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
-	_ask_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL  # wraps instead of widening the sheet
-	var sdot := K.drawn(Vector2(8, 8), func(c: Control): c.draw_circle(c.size / 2, 4 * K.S, _agent_dot()))
-	d.changed.connect(sdot.queue_redraw)  # let go of by itself when the dot is freed
-	var status := K.HB(6, [K.center_v(sdot), _ask_status])
-	v.add_child(status)
-	var rule := K.line(Color(t.accent, 0.35))
-	v.add_child(rule)
-	_ask_scroll = ScrollContainer.new()
-	_ask_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	K.slim_scrollbar(_ask_scroll, t)
-	_ask_list = K.VB(12)
-	_ask_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ask_scroll.add_child(_ask_list)
-	_ask_rows = []
-	_ask_tail = null
-	_ask_follow = true
-	_ask_scroll.get_v_scroll_bar().value_changed.connect(_ask_scrolled)
-	v.add_child(_ask_scroll)
-	_ask_latest = K.P({"fill": t.sheet.fill, "radius": 14, "border": Color(t.accent, 0.6), "bw": 1.0},
-		K.HB(6, [K.center_v(K.icon("chevron_down", t.accent, 12)), K.center_v(K.L("Latest", t.fb, 13, t.accent))]), [12, 4, 12, 4])
-	K.on_tap(_ask_latest, func():
-		_ask_follow = true
-		_ask_latest.visible = false
-		_ask_fit())
-	_ask_latest.visible = false
-	v.add_child(K.HB(0, [K.expand(K.gap(0)), _ask_latest, K.expand(K.gap(0))]))
-	_ask_field = _field("", "Ask about %s, a rule, a spell…" % str(U.dg(ch, "identity").get("name", "your character")).split(" ")[0])
-	_ask_field.text_submitted.connect(func(_x: String): _ask_send())
-	# Connect once the player starts typing, so the first answer doesn't wait for it (and just
-	# opening Ask doesn't open a chat on the computer).
-	_ask_field.text_changed.connect(func(txt: String):
-		if txt.strip_edges() != "" and AgentLink.set_up() and AgentLink.running(desk(), get_tree()) == null:
-			AgentLink.for_desk(desk(), get_tree()).start())
-	_ask_send_lbl = K.L("↑", t.fn, 18, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER)
-	var send := K.P({"fill": t.accent, "radius": 19}, K.center(_ask_send_lbl), [0, 6, 0, 6])
-	send.custom_minimum_size = Vector2(42, 0) * K.S
-	K.on_tap(send, _ask_send)
-	var input := K.HB(8, [_ask_field, send])
-	v.add_child(input)
-	# The one-line form, shown for a few seconds after a Yes.
-	_ask_line_text = K.L("", t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
-	_ask_line = K.HB(8, [K.center_v(K.L("✓", t.fb, 15, t.success)), K.expand(_ask_line_text), K.center_v(K.icon("chevron", t.accent, 12))])
-	_ask_line.visible = false
-	v.add_child(_ask_line)
-	_ask_full = [v.get_child(0), status, rule, _ask_scroll, input]
-	var dim := _sheet(v)
+	_chat = AskChat.new().setup(ch, t, self)
+	_chat.FACE = ASK_FACE
+	_chat.line_tapped.connect(_ask_full_size)
+	var dim := _sheet(_chat)
 	_ask_dim = dim
-	K.on_tap(close, dim.queue_free)
-	K.on_tap(_ask_line, _ask_full_size)
 	if not fade:
 		dim.modulate.a = 1.0
-	if not d.changed.is_connected(_ask_queue):
-		d.changed.connect(_ask_queue)
-		d.applied.connect(_ask_applied)
-		d.status_used.connect(_status_saved)
-	dim.tree_exiting.connect(func():
-		# A redraw after a Yes reopens the chat first; only the latest chat lets go.
-		if _ask_dim == dim and d.changed.is_connected(_ask_queue):
-			d.changed.disconnect(_ask_queue)
-			d.applied.disconnect(_ask_applied)
-			d.status_used.disconnect(_status_saved))
-	_ask_draw()
 
-# The answer being read aloud: a light band behind it and a gold bar on its left. While voice
-# is on every answer keeps that room on the left, so the words don't move as one lights up.
-func _ask_lit(c: Control, lit: bool) -> Control:
-	var p := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(t.accent, 0.08) if lit else Color(0, 0, 0, 0)
-	sb.border_color = Color(t.accent, 0.85)
-	sb.border_width_left = int(3 * K.S) if lit else 0
-	sb.set_corner_radius_all(int(6 * K.S))
-	sb.content_margin_left = 12 * K.S
-	sb.content_margin_right = 6 * K.S
-	sb.content_margin_top = 4 * K.S
-	sb.content_margin_bottom = 4 * K.S
-	p.add_theme_stylebox_override("panel", sb)
-	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.add_child(c)
-	return p
+# The chat's host (ui/ask_chat.gd): its cards, its room, its ×, a Yes, the agent's picture.
+func ask_present(content: Control) -> Control:
+	return _sheet(content)
 
-# The speaker in the Ask header (the user, 2026-12-06): on, every answer is read aloud as it
-# arrives; off stops it, mid-sentence too. The agent's voice tool flips the same switch.
-func _ask_voice_button(d) -> Control:
-	var b := K.drawn(Vector2(34, 30), func(c: Control):
-		var lit := Voice.on()
-		if lit:
-			var sb := StyleBoxFlat.new()
-			sb.bg_color = Color(t.accent, 0.16)
-			sb.border_color = t.accent
-			sb.set_border_width_all(maxi(1, int(1.2 * K.S)))
-			sb.set_corner_radius_all(int(9 * K.S))
-			c.draw_style_box(sb, Rect2(Vector2.ZERO, c.size))
-		K.draw_glyph(c, "voice_on" if lit else "voice_off", t.accent if lit else t.text2, 18))
-	b.mouse_filter = Control.MOUSE_FILTER_STOP
-	b.tooltip_text = "Read answers aloud"
-	d.changed.connect(b.queue_redraw)  # the voice tool changed it
-	K.on_tap(b, func():
-		if not Voice.on() and not Voice.available():
-			d.say("note", "This device has no text-to-speech voice to read aloud with. On a phone: Android's settings, Text-to-speech output, then pick or install a voice.")
-			return
-		Voice.set_on(not Voice.on())
-		b.queue_redraw()
-		d.changed.emit())  # the answers make room for the reading mark, or give it back
-	return b
+func ask_max_h() -> float:
+	return _ask_max_h()
 
-# The desk changed (often: every bit of a streamed answer). Redraw at most every 60 ms.
-func _ask_queue() -> void:
-	if _ask_queued:
-		return
-	_ask_queued = true
-	get_tree().create_timer(0.06).timeout.connect(func():
-		_ask_queued = false
-		_ask_draw())
+func ask_close() -> void:
+	if is_instance_valid(_ask_dim):
+		_ask_dim.queue_free()
 
-# Redraws only the messages that changed (while the agent writes, just its last message), so a
-# long chat stays quick. The words are never folded; what's around them is (finished changes,
-# rolls, the app's own lines), and a tap opens them.
-func _ask_draw() -> void:
-	if not is_instance_valid(_ask_list):
-		return
-	var d = desk()
-	if is_instance_valid(_ask_status):
-		var use: String = d.usage_text()
-		var st := str(d.status_text)
-		_ask_status.text = st + ("   ·   " + use if use != "" else "")
-	if is_instance_valid(_ask_title):
-		_ask_title.text = _ask_title_text()
-		_ask_status.get_parent().get_child(0).queue_redraw()
-	if is_instance_valid(_ask_send_lbl):
-		_ask_send_lbl.text = "■" if d.busy else "↑"
-	_clock24 = bool(AgentLink.Prefs.value("clock24", false))
-	var grew := false
-	for i in d.messages.size():
-		var m: Dictionary = d.messages[i]
-		m["_div"] = _ask_divider(d.messages[i - 1] if i > 0 else {}, m)
-		var key := _ask_key(m)
-		if i < _ask_rows.size():
-			if _ask_rows[i].key == key:
-				continue
-			var old: Control = _ask_rows[i].node
-			var node := _ask_row_timed(m)
-			_ask_list.add_child(node)
-			_ask_list.move_child(node, old.get_index())
-			_ask_list.remove_child(old)
-			old.queue_free()
-			_ask_rows[i] = {"key": key, "node": node}
-		else:
-			var node := _ask_row_timed(m)
-			_ask_list.add_child(node)
-			_ask_rows.append({"key": key, "node": node})
-		grew = true
-	while _ask_rows.size() > d.messages.size():
-		var r: Dictionary = _ask_rows.pop_back()
-		_ask_list.remove_child(r.node)
-		r.node.queue_free()
-		grew = true
-	var tail := "hint" if d.messages.is_empty() else ("busy" if d.busy else "")
-	if not is_instance_valid(_ask_tail) and tail != "" or is_instance_valid(_ask_tail) and str(_ask_tail.get_meta("kind", "")) != tail:
-		if is_instance_valid(_ask_tail):
-			_ask_list.remove_child(_ask_tail)
-			_ask_tail.queue_free()
-		_ask_tail = null
-		if tail == "hint":
-			_ask_tail = K.L("Ask about this character, a rule, a spell or an item. The agent can read the sheet and roll dice. When it wants to change something, it asks you first, and only your Yes changes it.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
-		elif tail == "busy":
-			_ask_tail = K.L("…", t.fn, 20, t.accent)
-		if _ask_tail != null:
-			_ask_tail.set_meta("kind", tail)
-			_ask_list.add_child(_ask_tail)
-		grew = true
-	elif is_instance_valid(_ask_tail):
-		_ask_list.move_child(_ask_tail, -1)
-	if grew:
-		if not _ask_follow and is_instance_valid(_ask_latest):
-			_ask_latest.visible = true
-		_ask_fit.call_deferred()
+func ask_status_used() -> void:
+	_status_saved()
 
-# What a message looks like, in short: when it changes, its row is made again.
-func _ask_key(m: Dictionary) -> String:
-	var k := "%s|%d|%d|%s|%s|%d|%s" % [m.who, str(m.get("text", "")).length(), str(m.get("text", "")).hash(), m.get("open", false), m.get("shown", false), str(m.get("detail", "")).length(), m.get("_div", "")]
-	if m.has("proposal"):
-		k += "|" + str(desk().proposals[m.proposal].status)
-	if m.has("sources"):
-		k += "|%d" % m.sources.size()
-	if m.has("answer"):  # the consent card, once answered
-		k += "|answered:%s" % m.answer
-	if m.who == "agent" and (Voice.on() or Voice.reading(m)):
-		k += "|reading" if Voice.reading(m) else "|voice"
-	if m.who == "agent" and _ask_long(m):
-		k += "|latest" if is_same(m, _ask_last_agent()) else "|older"
-	return k
-
-# A long answer (the user, 2026-12-05: "many people will see the long text and think they need
-# to clear and restart", which skips the journal): older ones show their first lines and
-# "Show all"; the newest answer always stays open.
-const ASK_LONG_LINES := 12  # longer than this folds (the preview shows about five)
-
-func _ask_long(m: Dictionary) -> bool:
-	return _ask_lines(str(m.get("text", ""))) > ASK_LONG_LINES
-
-# How many lines the words take at the chat's real width (the tablet's is wider): each
-# paragraph measured with the answer's font, blank lines counted.
-func _ask_lines(tx: String) -> int:
-	var n := 0
-	var cpl := _ask_cpl()
-	for para in tx.split("\n"):
-		n += maxi(1, ceili(para.replace("**", "").length() / cpl))
-	return n
-
-# Characters a line, from the chat's width and the font's average letter.
-var _cpl_cache := Vector2(-1, 45)
-func _ask_cpl() -> float:
-	var w := _ask_list.size.x if is_instance_valid(_ask_list) and _ask_list.size.x > 50 else size.x - 2 * (K.sheet_side(size.x) + 40 * K.S)
-	if w != _cpl_cache.x:
-		var sample := "the quick brown fox jumps over the lazy dog, Counterspell 17 "
-		var avg: float = t.fb.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1, int(15 * K.S)).x / sample.length()
-		_cpl_cache = Vector2(w, maxf(20.0, floorf(w / maxf(1.0, avg) * 0.95)))
-	return _cpl_cache.y
-
-func _ask_last_agent():
-	var ms: Array = desk().messages
-	for i in range(ms.size() - 1, -1, -1):
-		if str(ms[i].who) == "agent":
-			return ms[i]
-	return null
-
-# ---------- times in the chat ----------
-# The log keeps when each message came ("at", local time). The chat shows a divider with the
-# time when 20 minutes or more passed, or a new day began (the user's pick, 2026-12-05, of four:
-# mockups/shots/app/ask-times-options.png).
-const ASK_GAP := 20 * 60
-
-static func _ask_unix(at: String) -> int:
-	return Time.get_unix_time_from_datetime_string(at.replace(" ", "T")) if at.length() >= 16 else 0
-
-static var _clock24 := false  # the player's setting (agent settings), read at each _ask_draw
-
-static func _ask_clock(at: String) -> String:
-	if at.length() < 16:
-		return ""
-	if _clock24:
-		return at.substr(11, 5)
-	var h := int(at.substr(11, 2))
-	return "%d:%s %s" % [(h + 11) % 12 + 1, at.substr(14, 2), "AM" if h < 12 else "PM"]
-
-# "7:15 PM" today, "Yesterday, 9:30 PM", or "Dec 3, 9:30 PM".
-static func _ask_when(at: String) -> String:
-	var today := Time.get_date_string_from_system()
-	var day := at.substr(0, 10)
-	if day == today:
-		return _ask_clock(at)
-	var yest := Time.get_date_string_from_unix_time(Time.get_unix_time_from_datetime_string(today + "T12:00:00") - 86400)
-	if day == yest:
-		return "Yesterday, " + _ask_clock(at)
-	var months := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-	return "%s %d, %s" % [months[clampi(int(at.substr(5, 2)) - 1, 0, 11)], int(at.substr(8, 2)), _ask_clock(at)]
-
-func _ask_divider(prev: Dictionary, m: Dictionary) -> String:
-	var at := str(m.get("at", ""))
-	if at == "":
-		return ""
-	var pat := str(prev.get("at", ""))
-	if pat == "" or pat.substr(0, 10) != at.substr(0, 10) or _ask_unix(at) - _ask_unix(pat) >= ASK_GAP:
-		return _ask_when(at)
-	return ""
-
-func _ask_row_timed(m: Dictionary) -> Control:
-	var row := _ask_row(m)
-	if str(m.get("_div", "")) == "":
-		return row
-	var div := K.HB(10, [K.expand(K.center_v(K.line(Color(t.text2, 0.25)))), K.L(str(m._div), t.fb, 12, t.text2), K.expand(K.center_v(K.line(Color(t.text2, 0.25))))])
-	return K.VB(10, [div, row])
-
-func _ask_row(m: Dictionary) -> Control:
-	var d = desk()
-	match str(m.who):
-		"me":
-			var p := K.P({"fill": Color(t.accent, 0.16), "radius": 14, "border": Color(t.accent, 0.4), "bw": 1.0}, K.L(str(m.text), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), [12, 8, 12, 8])
-			p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			return K.HB(0, [K.gap(0, 56), p])
-		"agent":
-			var md: Control = Markdown.label(str(m.text), t.fb, 15, t.text, t.accent)
-			if _ask_long(m) and not is_same(m, _ask_last_agent()):
-				md = _ask_preview(m, md)
-			if Voice.on() or Voice.reading(m):
-				md = _ask_lit(md, Voice.reading(m))
-			if not m.has("sources"):
-				return md
-			var row := K.HB(6)
-			for src in m.sources:
-				row.add_child(K.P(t.chip, K.HB(6, [K.center_v(K.icon("link", t.accent, 12)), K.L(str(src.get("title", "Source")), t.fb, 12, t.accent)]), [10, 5, 10, 5]))
-			row.add_child(K.expand(K.gap(0)))
-			return K.VB(8, [md, row])
-		"change":
-			var pr: Dictionary = d.proposals[m.proposal]
-			if pr.status == "pending":
-				return _ask_change(pr)
-			if m.get("open", false):
-				return _ask_toggle(m, _ask_change(pr), true)
-			var done: bool = pr.status == "applied"
-			var line := ("Done: " if done else "Not changed: ") + ", ".join(pr.lines)
-			return _ask_folded(m, K.icon("check" if done else "close", t.success if done else t.text2, 13), line, t.text if done else t.text2)
-		"consent":
-			# Protocol 34: may the agent on the computer use the app's tools? Asked once (core/plasma_link.gd).
-			var v := K.VB(6, [K.L("THE AGENT ON YOUR COMPUTER", t.fb, 10, t.accent),
-				K.L(str(m.text), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
-			if m.has("answer"):
-				v.add_child(K.L("✓ Yes, it may" if m.answer else "Not allowed", t.fb, 14, t.success if m.answer else t.text2))
-			else:
-				var pick := func(yes: bool):
-					m["answer"] = yes
-					d.tools_answer.emit(yes)
-					d.changed.emit()
-				v.add_child(K.HB(8, [_small_btn("Yes", pick.bind(true)), _small_btn("No", pick.bind(false), t.text2), K.expand(K.gap(0))]))
-			var on := not m.has("answer")
-			return K.P({"fill": Color(t.accent, 0.07 if on else 0.03), "radius": 12, "border": Color(t.accent, 0.5 if on else 0.2), "bw": 1.2}, v, [12, 10, 12, 10])
-		"roll":
-			if m.has("short") and not m.get("open", false):
-				return _ask_folded(m, K.icon("d20", t.accent, 14), str(m.short), t.accent, t.fn)
-			var full := K.HB(8, [K.center_v(K.icon("d20", t.accent, 14)), K.expand(K.L(str(m.text), t.fn, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))])
-			return _ask_toggle(m, full, true) if m.has("short") else full
-		"past":
-			# An answered change from before the app restarted (the log's words for it).
-			var yes := str(m.text).begins_with("Yes")
-			if m.get("open", false):
-				return _ask_toggle(m, K.L(str(m.text), t.fb, 14, t.text if yes else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), true)
-			return _ask_folded(m, K.icon("check" if yes else "close", t.success if yes else t.text2, 13), str(m.text), t.text if yes else t.text2)
-		"app":
-			# The app's own lines (the journal, a fresh start): small, folded to one line.
-			var head := K.HB(6, [K.expand(K.gap(0)), K.center_v(K.icon("book", t.text2, 13)), K.center_v(K.L(str(m.text), t.fb, 13, t.text2))])
-			if m.has("detail"):
-				head.add_child(K.center_v(K.icon("chevron_down" if m.get("open", false) else "chevron", t.text2, 11)))
-			head.add_child(K.expand(K.gap(0)))
-			if not m.has("detail"):
-				return head
-			var v := K.VB(6, [head])
-			if m.get("open", false):
-				v.add_child(K.P({"fill": Color(t.text2, 0.06), "radius": 10, "border": Color(t.text2, 0.25), "bw": 1.0},
-					Markdown.label(str(m.detail), t.fb, 13, t.text2, t.accent), [12, 8, 12, 8]))
-			return _ask_toggle(m, v)
-	return K.L(str(m.text), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
-
-# An older long answer: its first lines, and "Show all" (open: "Show less" under it).
-func _ask_preview(m: Dictionary, md: Control) -> Control:
-	var open: bool = m.get("shown", false)
-	# Only "Show all" / "Show less" answers a tap, so reading (or a link) never folds it by accident.
-	var more := K.P({"fill": Color(0, 0, 0, 0)}, K.HB(6, [K.center_v(K.L("Show less" if open else "Show all", t.fb, 13, t.accent)), K.center_v(K.icon("chevron_down" if not open else "chevron", t.accent, 11))]), [0, 6, 16, 6])
-	more.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	K.on_tap(more, func():
-		desk().set_open(m, not open)
-		_ask_draw())
-	var more_row := K.HB(0, [more, K.expand(K.gap(0))])
-	if open:
-		return K.VB(2, [md, more_row])
-	# Folded: the answer's first lines (about five), whole lines, cut with "…".
-	return K.VB(2, [Markdown.label(_ask_preview_text(str(m.text)), t.fb, 15, t.text2, t.accent), more_row])
-
-func _ask_preview_text(tx: String) -> String:
-	var out := []
-	var lines := 0
-	var cpl := _ask_cpl()
-	for para in tx.split("\n"):
-		var n := maxi(1, ceili(para.replace("**", "").length() / cpl))
-		if lines + n <= 5:
-			out.append(para)
-			lines += n
-			continue
-		var room := int((5 - lines) * cpl)
-		if room >= cpl and para.strip_edges() != "":
-			var cut := para.substr(0, room)
-			var sp := cut.rfind(" ")
-			cut = (cut.substr(0, sp) if sp > room / 2 else cut).rstrip(" ,;:.")
-			if cut.count("**") % 2 == 1:
-				cut += "**"  # a bold word cut in half stays bold, not "**word"
-			out.append(cut + "…")
-		else:
-			while out.size() and str(out[-1]).strip_edges() == "":
-				out.pop_back()
-			if out.size():
-				out[-1] = str(out[-1]).rstrip(" .") + "…"
-		break
-	while out.size() and str(out[-1]).strip_edges() == "":
-		out.pop_back()
-	return "\n".join(out)
-
-
-# One folded line: an icon, the text cut to the width, and a chevron. A tap opens it.
-func _ask_folded(m: Dictionary, icon: Control, text: String, col: Color, font: Font = null) -> Control:
-	var row := K.HB(8, [K.center_v(icon), K.expand(K.L(text, t.fb if font == null else font, 14, col, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})), K.center_v(K.icon("chevron", t.text2, 11))])
-	return _ask_toggle(m, row)
-
-# A tap opens or folds it again. Open, it shows a small down arrow (tap to fold).
-func _ask_toggle(m: Dictionary, c: Control, sign := false) -> Control:
-	if sign:
-		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var arrow := K.VB(0, [K.icon("chevron_down", t.text2, 12)])  # at the top right
-		c = K.HB(6, [c, arrow])
-	var hold := K.P({"fill": Color(0, 0, 0, 0)}, c, [0, 2, 0, 2])
-	hold.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	K.on_tap(hold, func():
-		desk().set_open(m, not m.get("open", false))
-		_ask_draw())
-	return hold
-
-# The player scrolled: keep following the newest only while they're at the bottom.
-func _ask_scrolled(v: float) -> void:
-	if _ask_auto or not is_instance_valid(_ask_scroll):
-		return
-	var bar := _ask_scroll.get_v_scroll_bar()
-	_ask_follow = v >= bar.max_value - bar.page - 24 * K.S
-	if _ask_follow and is_instance_valid(_ask_latest):
-		_ask_latest.visible = false
-
-# The chat starts short and grows with the conversation, up to a bit over half the screen;
-# then it scrolls, newest at the bottom (unless the player scrolled up to reread).
-func _ask_fit() -> void:
-	if not is_instance_valid(_ask_scroll):
-		return
-	await get_tree().process_frame
-	if not is_instance_valid(_ask_scroll):
-		return
-	var want := _ask_list.get_combined_minimum_size().y / K.S
-	_ask_scroll.custom_minimum_size.y = clampf(want, 60.0, _ask_max_h()) * K.S
-	await get_tree().process_frame
-	if is_instance_valid(_ask_scroll) and _ask_follow:
-		_ask_auto = true
-		_ask_scroll.scroll_vertical = int(_ask_scroll.get_v_scroll_bar().max_value)
-		_ask_auto = false
-
-# The journal button in the Ask header.
-func _ask_journal_menu() -> void:
-	var relay := str(AgentLink.Prefs.value("kind", "")) == "relay"
-	var v := K.VB(12)
-	v.add_child(K.L("Journal", t.fh, 20, t.text))
-	var holder := [null]  # the menu's sheet, closed by a choice
-	var item := func(title: String, about: String, fn: Callable) -> Control:
-		var c := K.P({"fill": Color(t.accent, 0.06), "radius": 12, "border": Color(t.accent, 0.35), "bw": 1.0},
-			K.VB(3, [K.L(title, t.fb, 15, t.accent), K.L(about, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]), [12, 10, 12, 10])
-		K.on_tap(c, func():
-			if is_instance_valid(holder[0]):
-				holder[0].queue_free()
-			fn.call())
-		return c
-	var n: int = AgentJournal.entries(ch).size()
-	v.add_child(item.call("Journal & start fresh", "%s writes down what this chat covered and what's next, then carries on in the same chat, cleared, so it stays short. %s" % [AgentMemory.name_of(ch), "On your computer, Plasma LLM also shortens long chats by itself." if relay else "This also happens by itself when the chat gets long."], func(): AgentJournal.begin(desk(), get_tree())))
-	v.add_child(item.call("Reread the journal", "%s reads its latest entries again, then carries on with what's next, or says it's ready." % AgentMemory.name_of(ch), func(): AgentJournal.reread(desk(), get_tree())))
-	var see := K.L("See the entries yourself" if n else "No entries yet", t.fb, 13, t.accent if n else t.text2)
-	if n:
-		K.on_tap(see, func():
-			if is_instance_valid(holder[0]):
-				holder[0].queue_free()
-			_ask_journal_read())
-	v.add_child(K.HB(0, [K.expand(K.gap(0)), see]))
-	holder[0] = _sheet(v)
-
-func _ask_journal_read() -> void:
-	# Through Plasma LLM (protocol 31): its journal for this character's folder, which also has
-	# what the agent saved there by itself; the app's own journal.md otherwise.
-	var link = AgentLink.running(desk(), get_tree()) if str(AgentLink.Prefs.value("kind", "")) == "relay" else null
-	if link != null and link.has_method("journal"):
-		link.journal(50, func(es: Array): _ask_journal_show(es if es.size() else AgentJournal.entries(ch)))
-		return
-	_ask_journal_show(AgentJournal.entries(ch))
-
-func _ask_journal_show(es: Array) -> void:
-	var v := K.VB(10)
-	v.add_child(K.L("Journal", t.fh, 20, t.text))
-	var list := K.VB(14)
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if es.is_empty():
-		list.add_child(K.L("No entries yet. The agent writes one when the chat starts fresh.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	for i in range(es.size() - 1, -1, -1):
-		list.add_child(K.VB(4, [K.L(str(es[i].at), t.fn, 12, t.accent), Markdown.label(str(es[i].text), t.fb, 14, t.text, t.accent)]))
-	var sc := ScrollContainer.new()
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	K.slim_scrollbar(sc, t)
-	sc.add_child(list)
-	sc.custom_minimum_size.y = _ask_max_h() * K.S if es.size() else 60.0 * K.S
-	v.add_child(sc)
-	_sheet(v)
-
-# A change the agent asks for: what would change, then the question with Yes and No.
-func _ask_change(p: Dictionary) -> Control:
-	var v := K.VB(6, [K.L("CHANGE", t.fb, 10, t.accent)])
-	if str(p.note) != "":
-		v.add_child(K.L(str(p.note), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	for line in p.lines:
-		v.add_child(K.L(str(line), t.fn, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	# A portrait offer: show the picture itself (it's saved only after Yes).
-	for o in p.ops:
-		if str(o.get("op", "")) == "portrait" and desk().portrait_offers.has(str(o.get("url", ""))):
-			var img: Image = Portraits.image_from_bytes(desk().portrait_offers[str(o.url)])
-			if img != null:
-				var tr := TextureRect.new()
-				tr.texture = ImageTexture.create_from_image(img)
-				tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-				tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-				tr.custom_minimum_size = Vector2(120, 120) * K.S
-				v.add_child(K.HB(0, [tr, K.expand(K.gap(0))]))
-	match str(p.status):
-		"pending":
-			v.add_child(K.gap(2))
-			v.add_child(K.L(AgentDesk.QUESTION, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-			v.add_child(K.HB(8, [_small_btn("Yes", _ask_answer.bind(str(p.id), true)), _small_btn("No", _ask_answer.bind(str(p.id), false), t.text2), K.expand(K.gap(0))]))
-		"applied":
-			v.add_child(K.L("✓ Done", t.fb, 14, t.success))
-		"rejected":
-			v.add_child(K.L("Not changed", t.fb, 14, t.text2))
-		"closed":
-			v.add_child(K.L("Not changed: the chat started fresh before you answered.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-		"stale":
-			v.add_child(K.L("Not changed: the character changed since this was asked. The agent will need to ask again.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-		_:
-			v.add_child(K.L("Not changed (%s)" % str(p.status), t.fb, 13, t.text2))
-	var on: bool = p.status == "pending"
-	return K.P({"fill": Color(t.accent, 0.07 if on else 0.03), "radius": 12, "border": Color(t.accent, 0.5 if on else 0.2), "bw": 1.2}, v, [12, 10, 12, 10])
-
-func _ask_answer(id: String, yes: bool) -> void:
-	var p = desk().proposals.get(id)
-	_ask_keys = p.keys if p != null else []
-	desk().answer(id, yes)
-
-func _ask_send() -> void:
-	if not is_instance_valid(_ask_field):
-		return
-	var text := _ask_field.text.strip_edges()
-	if text == "" and desk().busy:
-		var running = AgentLink.running(desk(), get_tree())
-		AgentJournal.cancel(desk())  # a journal being written: no fresh start
-		if running != null:
-			running.cancel()  # the ■ button stops the answer
-		return
-	if text == "":
-		return
-	_ask_field.text = ""
-	_ask_follow = true
-	var d = desk()
-	var ans: String = d.typed_answer(text)
-	d.say("me", text)
-	if ans != "":
-		var id: String = d.pending()[0]
-		_ask_keys = d.proposals[id].keys
-		d.answer(id, ans == "yes")
-		return
-	var link = AgentLink.for_desk(d, get_tree())
-	if link != null:
-		link.prompt(text)
-	else:
-		d.say("note", AgentLink.why_not())
-		show_agent_setup()
-
-# The agent settings (the same sheet as the gear on the character list).
-func show_agent_setup() -> void:
-	var a = AgentSetup.new()
-	a.t = t
-	a.ch = ch
-	var dim := _sheet(a)
-	a.close_me.connect(dim.queue_free)
-	a.changed.connect(func(): AgentLink.reset_all(get_tree()))
-	dim.tree_exited.connect(func(): _ask_draw())  # a new name shows in "Ask <name>" at once
+func ask_display(key: String, val) -> void:
+	_set_display_key(key, val)
+	_changed_quiet()
 
 # A Yes changed the character: save, redraw the sheet under the chat, keep the chat open.
 # If a changed number is on the page, the chat shrinks to one line and gets out of the way
 # while it lights up, then comes back.
-func _ask_applied() -> void:
+func ask_applied() -> void:
+	var keys: Array = _chat.keys if is_instance_valid(_chat) else []
 	if storage != null:
 		storage.save(ch)
 	# Damage the agent applied: the concentration save, as after tapping −.
@@ -4144,22 +3469,14 @@ func _ask_applied() -> void:
 	rebuild()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	if highlight(_ask_keys, HL_SECONDS) > 0:
+	if highlight(keys, HL_SECONDS) > 0:
 		_ask_one_line()
 		get_tree().create_timer(HL_SECONDS).timeout.connect(_ask_full_size)
 
 func _ask_one_line() -> void:
-	if not is_instance_valid(_ask_dim):
+	if not is_instance_valid(_ask_dim) or not is_instance_valid(_chat):
 		return
-	var last := ""
-	for m in desk().messages:
-		if str(m.who) == "change" and desk().proposals[m.proposal].status == "applied":
-			last = ", ".join(desk().proposals[m.proposal].lines)
-	for c in _ask_full:
-		if is_instance_valid(c):
-			c.visible = false
-	_ask_line_text.text = "Done: " + last
-	_ask_line.visible = true
+	_chat.one_line()
 	# See-through and tap-through around the line, so the sheet is all there.
 	_ask_dim.color.a = 0.0
 	_ask_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4168,18 +3485,14 @@ func _ask_one_line() -> void:
 		_lift.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _ask_full_size() -> void:
-	if not is_instance_valid(_ask_dim) or not is_instance_valid(_ask_line) or not _ask_line.visible:
+	if not is_instance_valid(_ask_dim) or not is_instance_valid(_chat) or not _chat.is_one_line():
 		return
-	for c in _ask_full:
-		if is_instance_valid(c):
-			c.visible = true
-	_ask_line.visible = false
+	_chat.full_size()
 	_ask_dim.color.a = 0.55
 	_ask_dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_lift_raise = 0.0
 	if is_instance_valid(_lift):
 		_lift.mouse_filter = Control.MOUSE_FILTER_STOP
-	_ask_fit()
 
 # The tab under a point of the tab row (for a tap that landed on the lowered pill).
 func _tap_tab_at(gp: Vector2) -> void:

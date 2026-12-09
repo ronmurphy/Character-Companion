@@ -82,9 +82,9 @@ static func _fill(mv, v: VBoxContainer, net) -> void:
 		v.add_child(K.gap(6))
 		v.add_child(K.HB(0, [clear, K.expand(K.gap(0))]))
 
-static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
-	var t: Dictionary = mv.t
-	var face: Texture2D = mv.monster_pic(str(e.get("art", "")))
+# A line of the history in words: [title, the line under it, its colour]. The DM's wizard reads
+# the same words (core/agent_tools.gd dm_table_text).
+static func words(e: Dictionary, t: Dictionary) -> Array:
 	var title := ""
 	var sub := ""
 	var col: Color = t.danger
@@ -180,12 +180,21 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 			col = t.text2
 		_:
 			title = str(e.get("k", ""))
-	var words := K.VB(0, [K.L(title, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(sub, t.fb, 12, col, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return [title, sub, col]
+
+static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
+	var t: Dictionary = mv.t
+	var face: Texture2D = mv.monster_pic(str(e.get("art", "")))
+	var w := words(e, t)
+	var title: String = w[0]
+	var sub: String = w[1]
+	var col: Color = w[2]
+	var wbox := K.VB(0, [K.L(title, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(sub, t.fb, 12, col, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	wbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row := K.HB(8)
 	if face != null:
 		row.add_child(K.center_v(K.portrait(title, 30, t, face)))
-	row.add_child(words)
+	row.add_child(wbox)
 	# Undo: the DM's, on a hit a player took that isn't undone yet.
 	if dm and str(e.get("k", "")) == "hit" and str(e.get("to_dev", "")) != "" and e.has("taken") and not e.get("undone", false):
 		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): net.fix_hit(str(e.id), -1, "Undo"))))

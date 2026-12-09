@@ -4,14 +4,15 @@
 #   tests/all.sh            all of them; prints one line each, and the failures' output
 #   tests/all.sh dice hit   only those whose name has one of the words
 # Each check gets its own folder in /tmp, deleted afterwards. The two table checks use their own
-# ports (CC_TABLE_PORTS 100, 200 and 300), so they never meet a real table or each other.
+# ports (CC_TABLE_PORTS 100 to 500), so they never meet a real table or each other.
 # Not here: the renders (they need a window: godot-offscreen.sh), the *_live checks (the internet or
 # an agent) and the relay checks (Plasma LLM's relay).
 cd "$(dirname "$0")/.." || exit 1
 JOBS=$(( $(nproc) - 2 )); [ "$JOBS" -lt 1 ] && JOBS=1
 TMP=$(mktemp -d /tmp/cc-tests.XXXXXX)
 SAMPLE=../samples/ddb-100000001.json
-G="timeout 240 godot --headless --path ."
+# Each check keeps the agent's chats and names in its own folder (CC_AGENT_FILES), not the app's.
+G="CC_AGENT_FILES=\$D/agent_files timeout 240 godot --headless --path ."
 
 declare -A CMD
 CMD[unit]="$G -s res://tests/run_tests.gd"
@@ -28,6 +29,7 @@ CMD[srd_spells]="CC_MY_SPELLS=\$D/my_spells.json $G -s res://tests/srd_spells_ch
 CMD[history]="CC_TABLE_PORTS=400 CC_HISTORY_DIR=\$D/history CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/history_check.gd"
 CMD[theme]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/theme_check.gd"
 CMD[riders]="CC_MY_SPELLS=\$D/my_spells.json CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/rider_check.gd"
+CMD[dm_ask]="CC_TABLE_PORTS=500 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_ask_check.gd -- \$D"
 CMD[dm_profile]="CC_TABLE_PORTS=200 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/table_dm_profile_check.gd -- \$D"
 CMD[two_device]="(CC_REPORT_DIR=\$D/reports CC_TABLE_PORTS=100 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_net_check.gd -- host \$D > \$D/host.txt 2>&1 &
 	sleep 2; CC_TABLE_PORTS=100 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/table_net_check.gd -- guest \$D; r=\$?; wait; exit \$r)"

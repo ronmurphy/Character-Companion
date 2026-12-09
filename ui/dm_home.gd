@@ -15,6 +15,7 @@ const MP := preload("res://core/map_photo.gd")
 const TableNet := preload("res://core/table_net.gd")
 const Monsters := preload("res://core/monsters.gd")
 const DmCard := preload("res://ui/dm_card.gd")
+const DmAsk := preload("res://ui/dm_ask.gd")
 
 static var PATH := "user://dm.json"  # tests use their own
 
@@ -194,6 +195,7 @@ func _home() -> void:
 	col.add_child(_row("Maps", "%d map%s on this device" % [n, "" if n == 1 else "s"], _open_map))
 	var mine: int = Monsters.all().keys().filter(func(k): return Monsters._mine.has(k)).size()
 	col.add_child(_row("Monsters", "%d in the app%s" % [Monsters.all().size() - mine, (" · %d of yours" % mine) if mine else (" · yours need file access: tap" if Monsters.blocked() else "")], _monsters))
+	col.add_child(_row("Ask the wizard", "rules, monsters, the party's sheets, a name in a hurry", _ask_page))
 	col.add_child(K.gap(8))
 	var net0 = TableNet.running(get_tree())
 	if net0 != null and net0.role != "" and TableNet.is_dm_profile(net0.ch):
@@ -248,6 +250,13 @@ func _open_map() -> void:
 	mv.phone = phone
 	K.full(mv)
 	add_child(mv)
+	add_child(DmAsk.new().setup(self, mv))  # the wizard: Ask in the bar, its hat on the map
+
+# The wizard's chat on a page of its own (ui/dm_ask.gd); its × comes back here.
+func _ask_page() -> void:
+	_clear()
+	add_child(K.background(t))
+	add_child(DmAsk.new().setup(self))
 
 func _map_photo() -> void:
 	var mp: Control = MapPhoto.new().setup(dm, t)

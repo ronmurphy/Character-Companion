@@ -461,6 +461,22 @@ static func frame_points(shape: String, c: Vector2, r: float) -> PackedVector2Ar
 				pts.append(c + Vector2(cos(a), sin(a)) * r)
 	return pts
 
+# The frame shapes as a 3-column grid of pictures, the chosen one marked; a tap calls pick(shape).
+# pic(shape) makes each picture (the portrait's, the agent's).
+static func frame_grid(t: Dictionary, pic: Callable, cur: String, pick: Callable) -> Control:
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", int(10 * S))
+	grid.add_theme_constant_override("v_separation", int(10 * S))
+	for shape in FRAMES:
+		var on: bool = shape == cur
+		var cell := P({"fill": Color(t.accent, 0.12 if on else 0.0), "radius": 10, "border": Color(t.accent, 0.5 if on else 0.15), "bw": 1.0},
+			VB(4, [center(pic.call(shape)), L(FRAME_NAMES[shape], t.fb, 12, t.text if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), [8, 8, 8, 6])
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		on_tap(cell, pick.bind(shape))
+		grid.add_child(cell)
+	return grid
+
 static func framed(tex: Texture2D, size_pt: float, shape: String, th: Dictionary) -> Control:
 	var border := Color(th.accent, 0.6)
 	return drawn(Vector2(size_pt, size_pt), func(c: Control):

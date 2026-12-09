@@ -107,7 +107,7 @@ func _handle(p: StreamPeerTCP, req: Dictionary) -> void:
 		"ping":
 			_rpc_result(p, msg.id, {})
 		"tools/list":
-			_rpc_result(p, msg.id, {"tools": Tools.list()})
+			_rpc_result(p, msg.id, {"tools": Tools.list_for(desk.ch)})
 		"tools/call":
 			var args: Dictionary = params.get("arguments", {}) if params.get("arguments") is Dictionary else {}
 			var r: Dictionary = Tools.run(desk, str(params.get("name", "")), args)

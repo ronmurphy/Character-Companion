@@ -781,11 +781,11 @@ func _mcp(id, p: Dictionary) -> void:
 	match str(p.get("method", "")):
 		"initialize":
 			_mcp_answer(id, {"protocolVersion": str(inner.get("protocolVersion", "2025-06-18")), "capabilities": {"tools": {}},
-				"serverInfo": {"name": "character-companion", "version": Tools.RELAY_TOOLS_VERSION}, "instructions": Tools.relay_readme()})
+				"serverInfo": {"name": "character-companion", "version": Tools.RELAY_TOOLS_VERSION}, "instructions": Tools.relay_readme(desk.ch)})
 		"ping":
 			_mcp_answer(id, {})
 		"tools/list":
-			_mcp_answer(id, {"tools": Tools.relay_list()})
+			_mcp_answer(id, {"tools": Tools.relay_list(desk.ch)})
 		"tools/call":
 			var name := str(inner.get("name", ""))
 			var args: Dictionary = inner.get("arguments", {}) if inner.get("arguments") is Dictionary else {}

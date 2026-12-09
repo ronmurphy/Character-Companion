@@ -133,7 +133,7 @@ func _send() -> void:
 		headers += ["x-api-key: " + _target.key, "anthropic-version: " + ANTHROPIC_VERSION,
 			"anthropic-beta: server-side-fallback-2026-07-01"]
 		var tools := []
-		for t in Tools.list():
+		for t in Tools.list_for(desk.ch):
 			tools.append({"name": t.name, "description": t.description, "input_schema": t.inputSchema})
 		body = {"model": _target.model, "max_tokens": 16000, "system": Tools.system_prompt(desk.ch),
 			"tools": tools, "messages": _history, "output_config": {"effort": "medium"},
@@ -142,7 +142,7 @@ func _send() -> void:
 		url = _target.base + "/chat/completions"
 		headers.append("Authorization: Bearer " + _target.key)
 		var tools := []
-		for t in Tools.list():
+		for t in Tools.list_for(desk.ch):
 			tools.append({"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.inputSchema}})
 		body = {"model": _target.model, "messages": [{"role": "system", "content": Tools.system_prompt(desk.ch)}] + _history, "tools": tools}
 	if is_instance_valid(_http):

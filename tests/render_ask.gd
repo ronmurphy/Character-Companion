@@ -64,8 +64,8 @@ func _run() -> void:
 			sh._swipe_input(up)
 		if spec == "live":
 			sh._ask_open(false)
-			sh._ask_field.text = OS.get_environment("ASK_Q") if OS.get_environment("ASK_Q") != "" else "I cast Shield because an arrow hit me. Can you update my sheet?"
-			sh._ask_send()
+			sh._chat.field.text = OS.get_environment("ASK_Q") if OS.get_environment("ASK_Q") != "" else "I cast Shield because an arrow hit me. Can you update my sheet?"
+			sh._chat.send()
 			var d = sh.desk()
 			var t0 := Time.get_ticks_msec()
 			var said_yes := false
@@ -74,7 +74,7 @@ func _run() -> void:
 				if d.pending().size() and not said_yes:
 					said_yes = true
 					await create_timer(1.5).timeout
-					sh._ask_answer(d.pending()[0], true)
+					sh._chat.answer(d.pending()[0], true)
 				if not d.busy and d.messages.size() > 2 and Time.get_ticks_msec() - t0 > 4000:
 					break
 			await create_timer(6.5).timeout  # the 5 s highlight, then the chat comes back
@@ -87,7 +87,7 @@ func _run() -> void:
 				var V = load("res://core/agent_voice.gd")
 				V.Prefs.set_values({"voice": true})
 				V._reading = sh.desk().messages[-1]
-				sh._ask_draw()
+				sh._chat.refresh()
 		if spec in ["fold", "open", "menu", "scrolled"]:
 			# Folding: finished changes, rolls and the app's lines are one line each; the words stay.
 			var d = sh.desk()
@@ -111,15 +111,15 @@ func _run() -> void:
 				for m in d.messages:
 					if m.who in ["roll", "change"] or m.get("text") == "Journal saved":
 						m["open"] = true
-				sh._ask_draw()
+				sh._chat.refresh()
 			if spec == "menu":
 				for i in 4:
 					await process_frame
-				sh._ask_journal_menu()
+				sh._chat.journal_menu()
 			if spec == "scrolled":
 				for i in 6:
 					await process_frame
-				sh._ask_scroll.scroll_vertical = 0
+				sh._chat.scroll.scroll_vertical = 0
 				await process_frame
 				d.say("me", "One more?")
 				d.agent_chunk("Arrived while scrolled up.")
@@ -146,7 +146,7 @@ func _run() -> void:
 			sh._menu()
 			if OS.get_environment("ASK_FACEMENU") != "":
 				sh._ask_open(false)
-				sh._agent_face_menu()
+				sh._chat._face_menu()
 			for i in 6:
 				await process_frame
 		if spec == "charmenu":
@@ -182,7 +182,7 @@ func _run() -> void:
 			for i in 8:
 				await process_frame
 			if OS.get_environment("ASK_TOP") != "":
-				sh._ask_scroll.scroll_vertical = 0
+				sh._chat.scroll.scroll_vertical = 0
 				for i in 3:
 					await process_frame
 		if spec == "longfold":
@@ -198,10 +198,10 @@ func _run() -> void:
 			sh._ask_open(false)
 			if OS.get_environment("ASK_OPEN") != "":
 				d.messages[3]["open"] = true
-				sh._ask_draw()
+				sh._chat.refresh()
 			for i in 8:
 				await process_frame
-			sh._ask_scroll.scroll_vertical = 0
+			sh._chat.scroll.scroll_vertical = 0
 			for i in 3:
 				await process_frame
 		if spec == "longstatus":
@@ -215,7 +215,7 @@ func _run() -> void:
 			d.changed.emit()
 			if OS.get_environment("ASK_KB") != "":
 				sh._kb_fake = float(OS.get_environment("ASK_KB")) * K.S
-				sh._ask_field.text = "testing something,"
+				sh._chat.field.text = "testing something,"
 			for i in 8:
 				await process_frame
 		if spec == "restored":
@@ -227,17 +227,21 @@ func _run() -> void:
 				d.say("agent", "Yes. Shield is a reaction when you're hit: +5 AC until the start of your next turn, including against that arrow, so it may miss after all. Sela has 4 level-1 slots left.", [{"title": "SRD 5.1 · Shield"}])
 				var r: Dictionary = d.propose([{"op": "cast", "spell": "Shield"}], "Cast Shield as a reaction (+5 AC until your next turn)")
 				if not r.ok:
-					d.propose([{"op": "use", "what": "Level 1 slots"}], "Cast Shield as a reaction (+5 AC until your next turn)")
+					r = d.propose([{"op": "use", "what": "Level 1 slots"}], "Cast Shield as a reaction (+5 AC until your next turn)")
+				if not r.ok:  # no Shield, no level 1 slots (a warlock): a potion instead
+					r = d.propose([{"op": "heal", "amount": 7}], "Drank a potion of healing")
+				if not r.ok:
+					printerr("render_ask: no change to ask for: ", r.get("error", ""))
 			sh._ask_open(false)
 			if spec in ["yes", "back"]:
 				for i in 4:
 					await process_frame
-				sh._ask_answer(d.pending()[0], true)
+				sh._chat.answer(d.pending()[0], true)
 			if spec == "back":
 				await create_timer(5.6).timeout
 			if spec == "typed":
-				sh._ask_field.text = "no"
-				sh._ask_send()
+				sh._chat.field.text = "no"
+				sh._chat.send()
 		for i in 14:
 			await process_frame
 		await RenderingServer.frame_post_draw
