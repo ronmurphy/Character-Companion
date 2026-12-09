@@ -5,6 +5,13 @@
 # Its changes go through the player's Yes (core/agent_desk.gd).
 # Reading the pipes: polled once a frame with get_length(), no threads (the idea comes from
 # github.com/dannroda/godot-agent, MIT, transport/agent_process.gd).
+#
+# Another ACP agent (kind "acp") is the player's own command. Codex (codex-acp, OpenAI's agent
+# with a ChatGPT sign-in, free accounts too) gets its own folder in the app's data (CODEX_HOME:
+# not the player's coding setup), read-only, low effort, and its shell, web, images and helpers
+# switched off: without that it reads the computer's files without asking (seen 2026-12-08).
+# An agent that wants a sign-in (session/new answers -32000) gets ACP's authenticate: Codex opens
+# the browser and the chat carries on after.
 extends Node
 
 const Mcp := preload("res://core/mcp_http.gd")
@@ -15,6 +22,11 @@ const Prefs := preload("res://core/agent_prefs.gd")
 const SERVER := "character"
 const ADAPTER := "claude-agent-acp"
 const NPM_PACKAGE := "@agentclientprotocol/claude-agent-acp"
+const CODEX_PACKAGE := "@agentclientprotocol/codex-acp"
+# Codex's own tools, all off (keys from openai/codex codex-rs/features/src/lib.rs); unknown keys
+# are ignored, so an older Codex is fine.
+const CODEX_OFF := ["shell_tool", "unified_exec", "code_mode", "code_mode_host", "sleep_tool", "multi_agent",
+	"apps", "plugins", "image_generation", "view_image", "browser_use", "computer_use", "tool_suggest", "goals", "in_app_browser"]
 
 var desk  # core/agent_desk.gd
 var state := "off"  # off | starting | ready | busy | failed
@@ -31,6 +43,10 @@ var _queue: Array = []  # prompts typed before the session was ready
 var _stderr_tail: Array = []
 var _last_use := 0
 var _mem := {}  # this character's chat for this agent (core/agent_memory.gd): session, brief
+var _auth_methods: Array = []  # from initialize: how the agent signs in
+var _signing_in := false  # one sign-in per start
+var _takes_system := false  # the agent takes our instructions as its system prompt (ACP systemPrompt)
+var _calls := {}  # toolCallId → the tool call as announced (Codex asks permission with the id only)
 const IDLE_MS := 15 * 60 * 1000  # an idle agent is stopped; the next question starts a new one
 
 static func supported() -> bool:
@@ -59,7 +75,39 @@ func stop() -> void:
 var kind := "claude"  # claude | acp (another agent, its command from the settings)
 
 func _who() -> String:
-	return "Claude" if kind == "claude" else str(Prefs.split_command(str(Prefs.value("acp_command", "")))[0]).get_file().get_basename().capitalize()
+	return "Claude" if kind == "claude" else agent_name(str(Prefs.value("acp_command", "")))
+
+# The agent's name from its command: "codex-acp" → "Codex", "npx -y @scope/gemini-acp" → "Gemini".
+static func agent_name(command: String) -> String:
+	var parts := Prefs.split_command(command)
+	if parts.is_empty():
+		return "The agent"
+	var exe := str(parts[0]).get_file().get_basename().to_lower()
+	if exe in ["npx", "bunx", "pnpx", "pnpm", "yarn"]:
+		for a in parts.slice(1):
+			if not str(a).begins_with("-") and str(a) != "dlx":
+				exe = str(a).get_file().get_basename().to_lower()
+				break
+	exe = exe.split("@")[0] if not exe.begins_with("@") else exe  # codex-acp@latest
+	return exe.trim_suffix("-acp").capitalize()
+
+# Is this command Codex's ACP adapter (codex-acp, or npx @agentclientprotocol/codex-acp)?
+static func is_codex(cmd: Array) -> bool:
+	if cmd.is_empty():
+		return false
+	for a in [cmd[0]] + Array(cmd[1] if cmd.size() > 1 else []):
+		if str(a).get_file().to_lower().begins_with("codex-acp"):
+			return true
+	return false
+
+# Codex's setting for this app, in its environment (its children inherit the app's).
+static func codex_env() -> Dictionary:
+	var home := ProjectSettings.globalize_path("user://agent/codex")
+	var feats := {}
+	for f in CODEX_OFF:
+		feats[f] = false
+	return {"CODEX_HOME": home, "INITIAL_AGENT_MODE": "read-only",
+		"CODEX_CONFIG": JSON.stringify({"features": feats, "web_search": "disabled", "model_reasoning_effort": "low"})}
 
 # The command to start: kind "acp" is the player's own command line; "claude" finds the
 # adapter on PATH or in ~/.local/bin, else npx fetches it.
@@ -102,7 +150,9 @@ func start() -> void:
 	kind = "acp" if str(Prefs.value("kind", "claude")) == "acp" else "claude"
 	var cmd := command_for(kind)
 	if cmd.is_empty():
-		if kind == "acp":
+		if kind == "acp" and str(Prefs.value("acp_command", "")).to_lower().contains("codex-acp"):
+			_fail("Codex's ACP adapter isn't on this computer. Install Node.js, then run: npm install -g " + CODEX_PACKAGE)
+		elif kind == "acp":
 			_fail("The agent's command wasn't found. Check it in the agent settings (the gear on the character list).")
 		else:
 			_fail("Claude Code's agent adapter wasn't found. Install Node.js, then run: npm install -g " + NPM_PACKAGE)
@@ -116,6 +166,12 @@ func start() -> void:
 		return
 	# The player's claude.ai connectors (Drive, Gmail…) are no business of a character's agent.
 	OS.set_environment("ENABLE_CLAUDEAI_MCP_SERVERS", "false")
+	if is_codex(cmd):
+		var env := codex_env()
+		DirAccess.make_dir_recursive_absolute(env.CODEX_HOME)
+		for k in env:
+			OS.set_environment(k, env[k])
+	_signing_in = false
 	var info: Dictionary = OS.execute_with_pipe(cmd[0], PackedStringArray(cmd[1]), true)
 	if info.is_empty():
 		_fail("Couldn't start " + str(cmd[0]))
@@ -132,6 +188,10 @@ func _on_initialized(_r: Dictionary, err) -> void:
 	if err != null:
 		_fail("%s didn't start: %s" % [_who(), str(err.get("message", err))])
 		return
+	_auth_methods = _r.get("authMethods", []) if _r.get("authMethods") is Array else []
+	var caps = _r.get("agentCapabilities", {})
+	var sc = caps.get("sessionCapabilities", {}) if caps is Dictionary else {}
+	_takes_system = kind != "claude" and sc is Dictionary and sc.get("systemPrompt") != null
 	# This character's chat with this agent, resumed if it has one (session/resume), so it
 	# remembers earlier questions after the app restarts.
 	_mem = Memory.chat(desk.ch, kind)
@@ -152,24 +212,34 @@ func _on_initialized(_r: Dictionary, err) -> void:
 func _session_params() -> Dictionary:
 	var cwd := ProjectSettings.globalize_path("user://agent")
 	DirAccess.make_dir_recursive_absolute(cwd)
-	return {"cwd": cwd,
+	var p := {"cwd": cwd,
 		"mcpServers": [{"type": "http", "name": SERVER, "url": _mcp.url(), "headers": [{"name": "Authorization", "value": "Bearer " + _mcp.token}]}],
 		"_meta": {"disableBuiltInTools": true, "systemPrompt": _system_prompt(),
 			# The app keeps its own journal and fresh start (core/agent_journal.gd): Claude's own
 			# compaction when idle would clash with it.
 			"claudeCode": {"options": {"settingSources": [], "allowedTools": ["mcp__" + SERVER], "strictMcpConfig": true, "settings": {"idleCompaction": false}}}}}
+	# ACP's systemPrompt (Codex has it): the instructions stay for the whole chat, as Claude's do.
+	if _takes_system:
+		p["systemPrompt"] = {"mode": "append", "content": [{"type": "text", "text": _system_prompt()}]}
+	return p
 
 func _on_session(r: Dictionary, err, resumed := false) -> void:
 	if err != null:
 		var m := str(err.get("message", err))
 		if m.to_lower().contains("auth") and kind == "claude":
 			m = "Claude Code isn't signed in on this computer. Run `claude` in a terminal once to sign in."
+		elif kind == "acp" and (int(err.get("code", 0)) == -32000 or m.to_lower().contains("auth")) and not _signing_in:
+			var way := browser_sign_in(_auth_methods)
+			if not way.is_empty():
+				_sign_in(way)
+				return
+			m = "%s isn't signed in on this computer. Sign in to it once in a terminal, then ask again." % _who()
 		_fail(m)
 		return
 	_session = str(r.get("sessionId", ""))
 	# Claude takes the instructions as its system prompt (new or resumed: it's sent both times);
 	# other agents get them with a question (wrap, in prompt).
-	if kind == "claude":
+	if kind == "claude" or _takes_system:
 		_mem["brief"] = str(_system_prompt().hash())
 	elif not resumed:
 		_mem.erase("brief")
@@ -179,6 +249,33 @@ func _on_session(r: Dictionary, err, resumed := false) -> void:
 	desk.set_status(desk.ready_text)
 	if _queue.size():
 		prompt(_queue.pop_front())
+
+# The agent's sign-in that opens the browser by itself (Codex's "chat-gpt"): not a key, not a
+# code to type, not a terminal. {} when there's none.
+static func browser_sign_in(methods: Array) -> Dictionary:
+	for m in methods:
+		if not (m is Dictionary):
+			continue
+		var id := str(m.get("id", m.get("methodId", ""))).to_lower()
+		var meta = m.get("_meta", {})
+		if str(m.get("type", "agent")) != "agent" or (meta is Dictionary and (meta.has("api-key") or meta.has("gateway"))):
+			continue
+		if id == "" or id.contains("key") or id.contains("device") or id.contains("gateway") or id.contains("vertex"):
+			continue
+		return m
+	return {}
+
+func _sign_in(way: Dictionary) -> void:
+	_signing_in = true
+	var service := str(way.get("name", _who()))
+	desk.set_status("Waiting for you to sign in…")
+	desk.say("note", "%s needs you to sign in with %s once. Your browser opens: sign in there, then come back here. Your question is answered after." % [_who(), service])
+	_request("authenticate", {"methodId": str(way.get("id", way.get("methodId", "")))}, func(_r2: Dictionary, e):
+		if e != null:
+			_fail("The sign-in didn't finish: %s. Ask again to try once more." % str(e.get("message", e)))
+			return
+		desk.set_status("Signed in · starting %s…" % _who())
+		_request("session/new", _session_params(), _on_session))
 
 func prompt(text: String) -> void:
 	if state in ["off", "failed"]:
@@ -269,7 +366,7 @@ func _process(_d: float) -> void:
 	if state == "ready" and _last_use > 0 and Time.get_ticks_msec() - _last_use > IDLE_MS:
 		stop()
 		_io = null
-		desk.set_status("Claude · resting (asks start it again)")
+		desk.set_status("%s · resting (asks start it again)" % _who())
 		return
 	if _err != null:
 		var n := _err.get_length()
@@ -290,7 +387,7 @@ func _process(_d: float) -> void:
 			nl = _rest.find(10)
 	if state in ["starting", "ready", "busy"] and _pid > 0 and not OS.is_process_running(_pid):
 		_io = null
-		_fail("Claude stopped running." + ("\n" + "\n".join(_stderr_tail.slice(-3)) if _stderr_tail.size() else ""))
+		_fail("%s stopped running." % _who() + ("\n" + "\n".join(_stderr_tail.slice(-3)) if _stderr_tail.size() else ""))
 
 func _on_line(line: String) -> void:
 	var msg = JSON.parse_string(line)
@@ -311,18 +408,38 @@ func _on_line(line: String) -> void:
 	if method == "session/update":
 		_on_update(params.get("update", {}))
 
-# The agent asks to use a tool: our own tools yes, anything else no.
+# The agent asks to use a tool: our own tools yes, anything else no. Codex sends only the call's
+# id here: what it is came with the tool_call update before.
 func _on_request(_method: String, params: Dictionary) -> Dictionary:
-	var tc: Dictionary = params.get("toolCall", {})
-	var label := (str(tc.get("title", "")) + " " + str(tc.get("rawInput", "")) + " " + JSON.stringify(tc.get("_meta", {}))).to_lower()
-	var ours := label.contains("mcp__" + SERVER) or label.contains(SERVER)
-	var want := ["allow_once", "allow_always"] if ours else ["reject_once", "reject_always"]
+	var tc: Dictionary = params.get("toolCall", {}) if params.get("toolCall") is Dictionary else {}
+	var seen = _calls.get(str(tc.get("toolCallId", "")), {})
+	if seen is Dictionary and not seen.is_empty():
+		tc = seen.merged(tc, false)  # what was announced, and what this request adds
+	var want := ["allow_once", "allow_always"] if is_ours(tc) else ["reject_once", "reject_always"]
 	for o in params.get("options", []):
 		if str(o.get("kind", "")) in want:
 			return {"outcome": {"outcome": "selected", "optionId": o.optionId}}
 	return {"outcome": {"outcome": "cancelled"}}
 
+# Is this tool call one of this app's tools? Claude: "mcp__character__…" (in its title or _meta);
+# Codex: rawInput {"server": "character", "tool": …} (seen 2026-12-08); Gemini CLI: "… (character MCP
+# Server)" (from its code, not tried).
+# A word "character" alone isn't enough: a file edit or command may have it in its text.
+static func is_ours(tc: Dictionary) -> bool:
+	var title := str(tc.get("title", "")).to_lower()
+	var raw = tc.get("rawInput")
+	if raw is Dictionary and str(raw.get("server", "")) == SERVER:
+		return true
+	var label := (title + " " + JSON.stringify(raw if raw != null else "") + " " + JSON.stringify(tc.get("_meta", {}))).to_lower()
+	if label.contains("mcp__" + SERVER + "__") or title.contains("(" + SERVER + " mcp server)"):
+		return true
+	return false
+
 func _on_update(u: Dictionary) -> void:
+	if str(u.get("sessionUpdate", "")) == "tool_call" and str(u.get("toolCallId", "")) != "":
+		if _calls.size() > 200:
+			_calls.clear()
+		_calls[str(u.toolCallId)] = {"title": u.get("title", ""), "rawInput": u.get("rawInput"), "_meta": u.get("_meta", {}), "kind": u.get("kind", "")}
 	match str(u.get("sessionUpdate", "")):
 		"agent_message_chunk":
 			var c: Dictionary = u.get("content", {})

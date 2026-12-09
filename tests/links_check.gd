@@ -155,6 +155,45 @@ func _run() -> void:
 	eq("fresh (ACP): the chat forgotten", Memory.chat(ch, "claude").is_empty(), true)
 	af.free()
 
+	# ---- another ACP agent: Codex (codex-acp) ----
+	eq("agent's name: codex-acp", Acp.agent_name("codex-acp"), "Codex")
+	eq("agent's name: a path", Acp.agent_name("/home/x/.local/bin/codex-acp --foo"), "Codex")
+	eq("agent's name: npx with a scope and version", Acp.agent_name("npx -y @agentclientprotocol/codex-acp@2.13.0"), "Codex")
+	eq("agent's name: gemini", Acp.agent_name("gemini --experimental-acp"), "Gemini")
+	eq("agent's name: nothing", Acp.agent_name(""), "The agent")
+	eq("is Codex: the command", Acp.is_codex(["/home/x/.local/bin/codex-acp", []]), true)
+	eq("is Codex: Windows", Acp.is_codex(["C:\\npm\\codex-acp.cmd", []]), true)
+	eq("is Codex: npx", Acp.is_codex(["/usr/bin/npx", ["-y", "@agentclientprotocol/codex-acp"]]), true)
+	eq("is Codex: not Gemini", Acp.is_codex(["/usr/bin/gemini", ["--experimental-acp"]]), false)
+	var cenv: Dictionary = Acp.codex_env()
+	var ccfg = JSON.parse_string(cenv.CODEX_CONFIG)
+	eq("Codex: its own folder in the app's data", str(cenv.CODEX_HOME).ends_with("agent/codex") and not str(cenv.CODEX_HOME).contains(".codex"), true)
+	eq("Codex: read-only", cenv.INITIAL_AGENT_MODE, "read-only")
+	eq("Codex: no shell, no web, low effort", [ccfg.features.shell_tool, ccfg.features.unified_exec, ccfg.web_search, ccfg.model_reasoning_effort], [false, false, "disabled", "low"])
+	# Codex's sign-in ways (from codex-acp 2.13's initialize): the browser one, not the key.
+	var ways := [{"id": "api-key", "name": "API Key", "_meta": {"api-key": {"provider": "openai"}}},
+		{"id": "chat-gpt", "name": "ChatGPT", "description": "Use ChatGPT to authenticate"},
+		{"id": "chat-gpt-device-code", "name": "ChatGPT (device code)"}]
+	eq("sign-in: the browser way", str(Acp.browser_sign_in(ways).get("id", "")), "chat-gpt")
+	eq("sign-in: none with only a key", Acp.browser_sign_in([ways[0]]).is_empty(), true)
+	eq("sign-in: Gemini CLI's Google log-in, not its key", str(Acp.browser_sign_in([{"id": "gemini-api-key", "name": "Use Gemini API key"}, {"id": "oauth-personal", "name": "Log in with Google"}]).get("id", "")), "oauth-personal")
+	# Whose tool: Codex asks with the call's id; what it is came before (codex-acp 2.13, seen).
+	eq("ours: Codex's call of the app's sheet", Acp.is_ours({"toolCallId": "exec-1", "kind": "execute", "title": "character: sheet", "rawInput": {"server": "character", "tool": "sheet", "arguments": {}}}), true)
+	eq("ours: Claude's mcp__character__ tool", Acp.is_ours({"title": "mcp__character__propose_change", "rawInput": {}}), true)
+	eq("not ours: a file edit with 'character' in it", Acp.is_ours({"kind": "edit", "title": "Edit character_notes.md", "rawInput": {"path": "/x/character_notes.md"}}), false)
+	eq("not ours: a command naming the app's server", Acp.is_ours({"kind": "execute", "title": "cat character.json", "rawInput": {"command": ["cat", "character.json"]}}), false)
+	eq("not ours: another MCP server", Acp.is_ours({"title": "drive: search", "rawInput": {"server": "drive", "tool": "search"}}), false)
+	var al = Acp.new()
+	al._on_update({"sessionUpdate": "tool_call", "toolCallId": "exec-9", "title": "character: sheet", "rawInput": {"server": "character", "tool": "sheet"}})
+	var ans: Dictionary = al._on_request("session/request_permission", {"toolCall": {"toolCallId": "exec-9", "kind": "execute", "status": "pending"},
+		"options": [{"optionId": "allow_once", "kind": "allow_once"}, {"optionId": "cancel", "kind": "reject_once"}]})
+	eq("Codex's ask by id: allowed", str(ans.outcome.get("optionId", "")), "allow_once")
+	ans = al._on_request("session/request_permission", {"toolCall": {"toolCallId": "exec-unknown", "kind": "execute"},
+		"options": [{"optionId": "allow_once", "kind": "allow_once"}, {"optionId": "cancel", "kind": "reject_once"}]})
+	eq("an ask for a call never announced: refused", str(ans.outcome.get("optionId", "")), "cancel")
+	al.free()
+	eq("sign-in: a terminal way is skipped", Acp.browser_sign_in([{"methodId": "login", "type": "terminal", "name": "Log in"}]).is_empty(), true)
+
 	# ---- the relay's change block ----
 	var rd = AgentDesk.new()
 	rd.ch = ch
