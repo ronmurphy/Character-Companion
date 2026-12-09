@@ -161,7 +161,8 @@ static func save_card(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	v.add_child(big)
 	v.add_child(K.L(str(h.get("save_said", "")), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if not made:
-		v.add_child(K.L("Your DM says what happens.", t.fb, 13, t.text))
+		var cp := str(h.get("cond_put", ""))
+		v.add_child(K.L("You're %s now: it's on your sheet." % cp.to_lower() if cp != "" else "Your DM says what happens.", t.fb, 13, t.text))
 	v.add_child(_timer(holder, t, col, SHOW_S + 2.0))
 	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": col, "bw": 2.0, "shadow": true}, v, [14, 12, 14, 12])
 	K.on_tap(card, holder.queue_free)

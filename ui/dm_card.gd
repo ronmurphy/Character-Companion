@@ -10,6 +10,7 @@ const Monsters := preload("res://core/monsters.gd")
 const Play := preload("res://core/play.gd")
 const TableNet := preload("res://core/table_net.gd")
 const Rules := preload("res://core/engine.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
 const MP := preload("res://core/map_photo.gd")
 
 static func mod(score) -> String:
@@ -533,7 +534,8 @@ static func _ask(mv, tk: Dictionary, state: Dictionary, dev: String) -> void:
 	if net == null or dev == "" or send.is_empty():
 		return
 	var ids: Array = net.call_save([dev], {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")),
-		"what": str(send.attack), "ab": str(send.dc_ab), "dc": int(send.dc_n), "dmg": int(send.dmg), "type": str(send.type), "half": true})
+		"what": str(send.attack), "ab": str(send.dc_ab), "dc": int(send.dc_n), "dmg": int(send.dmg), "type": str(send.type), "half": true,
+		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": true})
 	if not state.has("asked"):
 		state["asked"] = []
 	var who := ""
@@ -566,6 +568,21 @@ static func _asked_rows(mv, tk: Dictionary, state: Dictionary, net) -> Control:
 		else:
 			line = "%s: rolling their %s save…" % [x.to, str(send.get("dc_ab", ""))]
 		var r := K.HB(6, [K.expand(K.center_v(K.L(line, t.fb, 13, c, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))])
+		if not e.has("taken") and not undone and not x.has("typed"):
+			# They say their roll out loud: the DM types it (as the floating card's, ui/hit_card.gd save_wait).
+			var xx: Dictionary = x
+			var ty: Control = mv._chip(K.L("Type the number", t.fb, 12, t.accent), func():
+				var sh: Dictionary = net.sheet_for(str(xx.dev))
+				var ab := str(send.get("dc_ab", "")).substr(0, 3).to_lower()
+				var b := int(Rules.compute(sh).get("saves", {}).get(ab, {}).get("total", 0)) if not sh.is_empty() else 0
+				var rr: Dictionary = await RollPad.ask(mv.get_tree(), t, "%s's %s save" % [str(xx.to), ab.to_upper()], "d20", b,
+					"The number on their d20. DC %d: half damage on a success." % int(send.get("dc_n", 0)))
+				if rr.has("n") and not net.log_entry(str(xx.id)).has("taken"):
+					xx["typed"] = int(rr.n)
+					net.send_save_num(str(xx.dev), str(xx.id), int(rr.n))
+					mv._show_token_bar())
+			ty.name = "TypeNum_" + str(x.dev).validate_node_name()
+			r.add_child(K.center_v(ty))
 		if e.has("taken") and not undone:
 			var id := str(x.id)
 			r.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func():

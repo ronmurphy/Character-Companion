@@ -8,13 +8,18 @@ extends Control
 
 const K := preload("res://ui/kit.gd")
 const Play := preload("res://core/play.gd")
+const DmDock := preload("res://ui/dm_dock.gd")
 const ABS := ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
+# What a failed save can put on them (the call's "On a fail"), the common ones from traps and spells.
+const CONDS := ["Prone", "Poisoned", "Restrained", "Frightened", "Blinded", "Charmed", "Stunned", "Paralyzed"]
 
 var t: Dictionary
 var net
 var _ab := "DEX"
 var _dc := 15
 var _half := true
+var _hide := false  # the DC kept from the players (remembered: DmDock pref "save_hide_dc")
+var _cond := ""  # put on with a failed save
 var _who := {}  # device → ticked
 var _names := {}  # device → name
 var _what: LineEdit
@@ -23,6 +28,7 @@ var _abs_row: HBoxContainer
 var _dc_num: Label
 var _half_box: HBoxContainer
 var _who_flow: HFlowContainer
+var _cond_flow: HFlowContainer
 var _go: Control
 var _err: Label
 
@@ -37,6 +43,10 @@ static func open(tree: SceneTree, theme: Dictionary, table) -> Control:
 	v.name = "SaveCall"
 	tree.root.add_child(v)
 	return v
+
+# Whether the DM keeps the DC from the players (the call's switch; the monster card's ask too).
+static func hides_dc() -> bool:
+	return DmDock.pref("save_hide_dc", "0") == "1"
 
 # "2d6 fire", "d8 + 2 cold", "10", "" → {dmg, type, text}; {} when it can't be read.
 static func parse_dmg(text: String) -> Dictionary:
@@ -57,6 +67,7 @@ static func parse_dmg(text: String) -> Dictionary:
 func _ready() -> void:
 	K.full(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	_hide = hides_dc()
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.03, 0.05, 0.5)
 	K.full(dim)
@@ -93,8 +104,13 @@ func _ready() -> void:
 	_dmg.placeholder_text = "Damage on a fail, if any: 2d6 fire, or 10"
 	K.field(_dmg, t, 15)
 	v.add_child(_dmg)
-	_half_box = K.HB(0)
+	_half_box = K.HB(6)
 	v.add_child(_half_box)
+	v.add_child(K.L("ON A FAIL, ALSO", t.fb, 11, t.accent))
+	_cond_flow = HFlowContainer.new()
+	_cond_flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	_cond_flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	v.add_child(_cond_flow)
 	v.add_child(K.L("WHO ROLLS", t.fb, 11, t.accent))
 	_who_flow = HFlowContainer.new()
 	_who_flow.add_theme_constant_override("h_separation", int(6 * K.S))
@@ -131,7 +147,7 @@ func _step(sign_: String, d: int) -> Control:
 
 # The chips and the button, as picked so far (the typed fields stay as they are).
 func _fill() -> void:
-	for box in [_abs_row, _half_box, _who_flow, _go]:
+	for box in [_abs_row, _half_box, _cond_flow, _who_flow, _go]:
 		for c in box.get_children():
 			c.name = "Gone%d" % c.get_instance_id()  # the new ones take the names (Godot renames a clash)
 			c.queue_free()
@@ -141,11 +157,18 @@ func _fill() -> void:
 			_ab = ab
 			_fill(), "Ab_" + ab))
 	_dc_num.text = str(_dc)
-	_half_box.add_child(_chip("✓ Half on a success" if _half else "Half on a success", _half, func():
+	_half_box.add_child(_chip("Half on a success" if _half else "Nothing on a success", _half, func():
 		_half = not _half
 		_fill(), "Half"))
-	if not _half:
-		_half_box.add_child(K.center_v(K.L("  off: a success takes nothing", t.fb, 11, t.text2)))
+	_half_box.add_child(_chip("DC hidden from them" if _hide else "They see the DC", _hide, func():
+		_hide = not _hide
+		DmDock.set_pref("save_hide_dc", "1" if _hide else "0")
+		_fill(), "HideDc"))
+	for cn in [""] + CONDS:
+		var c: String = cn
+		_cond_flow.add_child(_chip(c if c != "" else "Nothing", _cond == c, func():
+			_cond = c
+			_fill(), "Cond_" + (c if c != "" else "None")))
 	if _who.is_empty():
 		_who_flow.add_child(K.L("Nobody at the table yet.", t.fb, 13, t.text2))
 	for dev in _who:
@@ -173,7 +196,8 @@ func _send() -> void:
 	if devs.is_empty():
 		return
 	var what := _what.text.strip_edges()
-	net.call_save(devs, {"what": what if what != "" else "The DM", "ab": _ab, "dc": _dc, "dmg": int(d.dmg), "type": str(d.type), "half": _half})
+	net.call_save(devs, {"what": what if what != "" else "The DM", "ab": _ab, "dc": _dc, "dmg": int(d.dmg), "type": str(d.type), "half": _half,
+		"hide_dc": _hide, "cond": _cond})
 	if str(d.text) != "":
 		net.say("info", "%s save, DC %d: %s damage (%s) on a fail" % [_ab, _dc, str(d.dmg), str(d.text)], 5)
 	close()

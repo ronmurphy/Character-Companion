@@ -3,8 +3,11 @@
 #   host + guest, two devices on one computer: the host is the DM, the guest a player.
 #     The dragon's Fire Breath: "Ask Old Snag to roll" on its card → the player's phone asks, the
 #     DM's card says they're rolling, the player rolls with advantage, the damage follows the save,
-#     and the card shows what they took. Then "Call for a save" (a pit trap, CON, DC 17, no damage)
-#     → the DM types the number the player says (3) → failed, nothing taken, "Failed" on the phone.
+#     and the card shows what they took (no second, floating card while the card is open; its
+#     waiting line has "Type the number"). Then "Call for a save" (a pit trap, CON, DC 17, no
+#     damage, the DC hidden, Prone on a fail) → the DM types the number the player says (3) →
+#     failed, nothing taken, Prone on their sheet, "Failed" on the phone. Then the player is away
+#     when a save is called: it waits, and comes when they're back.
 #   godot --headless --path app -s res://tests/save_call_check.gd -- unit
 #   CC_TABLE_PORTS=820 CC_TABLE_CFG=/tmp/x/h.cfg CC_TABLE_ID=aaaa godot --headless --path app -s res://tests/save_call_check.gd -- host /tmp/x &
 #   CC_TABLE_PORTS=820 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=/tmp/x/g.cfg CC_TABLE_ID=bbbb godot --headless --path app -s res://tests/save_call_check.gd -- guest /tmp/x
@@ -85,6 +88,7 @@ func _host(net, dir: String) -> void:
 		{"id": "d1", "name": "Young Red Dragon", "art": "young-red-dragon", "c": 3, "r": 1, "hp": 178, "hp_max": 178, "target": "p1"}]}
 	var dm := {"id": "dm", "kind": "dm", "identity": {"name": "Dungeon Master"}, "maps": [rec], "state": {}}
 	print("host: ", net.host(dm, func(): pass))  # never saved: nothing written outside the test
+	load("res://ui/dm_dock.gd").PREFS = dir.path_join("app.cfg")  # the DC switch remembered here, not in the app's own
 	net.shared_file = "m.png"
 	var t: Dictionary = Themes.get_theme("obsidian")
 	var t0 := Time.get_ticks_msec()
@@ -117,8 +121,10 @@ func _host(net, dir: String) -> void:
 		if e.get("ask", false) and str(e.get("to_dev", "")) == "bbbb":
 			hit = e
 	ok("asked: in the history, a DEX save at DC 17 for Old Snag", str(hit.get("save_ab", "")) == "dex" and int(hit.get("dc", 0)) == 17 and str(hit.get("attack", "")) == "Fire Breath", hit)
-	ok("the card says they're rolling", "Old Snag: rolling their DEX save…" in _labels(mv._card_node), _labels(mv._card_node))
-	ok("the DM's screen shows the save waiting", await _wait(func(): return _labels(root).any(func(x): return str(x).begins_with("Waiting for their DEX save (DC 17)")), 5000), _labels(root))
+	ok("the card says they're rolling, with Type the number", "Old Snag: rolling their DEX save…" in _labels(mv._card_node)
+		and mv._card_node.find_child("TypeNum_bbbb", true, false) != null, _labels(mv._card_node))
+	await _wait(func(): return false, 1000)  # the player's card is up by now; the DM's floating card would be too
+	ok("no second, floating card for it while the monster's card is open", not _labels(root).any(func(x): return str(x).begins_with("Waiting for their DEX save")), _labels(root))
 	ok("the player's save comes back", await _wait(func(): return net.log_entry(str(hit.get("id", ""))).has("taken"), 15000))
 	var e1: Dictionary = net.log_entry(str(hit.get("id", "")))
 	var made: bool = e1.get("saved", false)
@@ -135,7 +141,12 @@ func _host(net, dir: String) -> void:
 	await process_frame
 	_tap(pop.find_child("DcUp", true, false))
 	await process_frame
-	ok("the call: Old Snag ticked, Ask 1 to roll", "Ask 1 to roll ›" in _labels(pop) and "17" in _labels(pop), _labels(pop))
+	_tap(pop.find_child("HideDc", true, false))
+	await process_frame
+	_tap(pop.find_child("Cond_Prone", true, false))
+	await process_frame
+	ok("the call: Old Snag ticked, Ask 1 to roll, the DC hidden, Prone on a fail", "Ask 1 to roll ›" in _labels(pop) and "17" in _labels(pop)
+		and "DC hidden from them" in _labels(pop) and load("res://ui/save_call.gd").hides_dc() and pop._cond == "Prone", _labels(pop))
 	_tap(pop.find_child("SendCall", true, false))
 	await _wait(func(): return false, 200)
 	ok("the call closes", root.get_node_or_null("SaveCall") == null)
@@ -148,7 +159,23 @@ func _host(net, dir: String) -> void:
 	net.send_save_num("bbbb", str(trap.get("id", "")), 3)
 	ok("the number the DM typed decides it: failed, nothing taken", await _wait(func(): return net.log_entry(str(trap.get("id", ""))).has("taken"), 10000)
 		and int(net.log_entry(str(trap.id)).taken) == 0 and not net.log_entry(str(trap.id)).get("saved", true) and str(net.log_entry(str(trap.id)).note).contains("their d20 (3)"), net.log_entry(str(trap.get("id", ""))))
+	var note := str(net.log_entry(str(trap.get("id", ""))).get("note", ""))
+	ok("the history: no DC (hidden), and now prone", not note.contains("vs DC") and note.contains("(now prone)"), note)
 	ok("the DM's card for the trap says Failed", await _wait(func(): return "Failed" in _labels(root) and "A pit trap · CON save" in _labels(root), 3000), _labels(root))
+	# The player goes (their phone asleep): a save called now waits for them.
+	var gone := await _wait(func(): return not net.peers.values().any(func(pp): return str(pp.device) == "bbbb" and pp.state == "in"), 15000)
+	ok("the player went", gone)
+	var rock: Array = net.call_save(["bbbb"], {"what": "A falling rock", "ab": "dex", "dc": 12})
+	ok("a save called while they're away waits for them", net._note_wait.get("bbbb", []).size() == 1, net._note_wait)
+	var back := false
+	var t1 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t1 < 20000 and not back:
+		await process_frame
+		for x in net.waiting():
+			net.let_in(x.id, true)
+		back = net.peers.values().any(func(pp): return str(pp.device) == "bbbb" and pp.state == "in")
+	ok("they're back, and it went to them", back and not net._note_wait.has("bbbb"), net._note_wait)
+	ok("their roll comes back", await _wait(func(): return net.log_entry(str(rock[0]) if rock.size() else "").has("taken"), 15000))
 	net.log_put({"k": "fight", "text": "done"})
 	await _wait(func(): return false, 1500)
 
@@ -176,8 +203,25 @@ func _guest(net) -> void:
 	ok("the damage is on the sheet: 44 less 20 or 40", hp == 24 or hp == 4, hp)
 	# The trap: the DM types the number (3) while the card is up.
 	ok("the DM asks again (the trap)", await _wait(func(): return root.get_node_or_null("SaveAsk") != null, 15000))
-	ok("the trap's card: CON, DC 17, what it is, no damage line", "CON save · DC 17 · A pit trap" in _labels(root.get_node_or_null("SaveAsk")) and not _labels(root.get_node_or_null("SaveAsk")).any(func(x): return str(x).begins_with("On a fail")), _labels(root.get_node_or_null("SaveAsk")))
+	ok("the trap's card: CON and what it is, the DC hidden, prone on a fail", "CON save · A pit trap" in _labels(root.get_node_or_null("SaveAsk"))
+		and "On a fail: prone." in _labels(root.get_node_or_null("SaveAsk")), _labels(root.get_node_or_null("SaveAsk")))
 	ok("the DM's number closes it", await _wait(func(): return root.get_node_or_null("SaveAsk") == null, 15000))
 	ok("Failed, on the phone", await _wait(func(): return "Failed" in _labels(root), 3000), _labels(root))
 	ok("nothing taken", int(load("res://core/engine.gd").compute(gch).hitPoints.current) == hp)
-	await _wait(func(): return net.combat_log.any(func(e): return str(e.get("text", "")) == "done"), 10000)
+	ok("prone, on the sheet and the card", load("res://core/play.gd").has_condition(gch, "Prone") and "You're prone now: it's on your sheet." in _labels(root), _labels(root))
+	# Away for a moment (the phone asleep): the DM's next save waits, and comes when we're back.
+	await _wait(func(): return false, 500)
+	net.stop()
+	await _wait(func(): return false, 3000)
+	net.look(gch, func(): pass)
+	await _wait(func(): return net.found.size() > 0, 8000)
+	if net.found.size():
+		tb = net.found.values()[0]
+		net.join(tb.ip, tb.port)
+	ok("back at the table", await _wait(func(): return net.status.begins_with("At "), 8000), net.status)
+	ok("the save called while away comes", await _wait(func(): return root.get_node_or_null("SaveAsk") != null, 15000))
+	var rk: Control = root.get_node_or_null("SaveAsk")
+	ok("it's the falling rock, DC 12", "DEX save · DC 12 · A falling rock" in _labels(rk), _labels(rk))
+	if rk != null:
+		_tap(rk.find_child("SaveRoll", true, false))
+	await _wait(func(): return net.combat_log.any(func(e): return str(e.get("text", "")) == "done"), 20000)

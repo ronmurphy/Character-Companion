@@ -22,6 +22,7 @@ var _mode := 0  # 0 normal, 1 advantage, 2 disadvantage
 var _ab := ""
 var _bonus := 0
 var _dc := 0
+var _hide := false  # the DM keeps the DC to themselves
 var _what := ""
 var _modes: HBoxContainer = null
 var _pad: Control = null  # the roll pad while I rolled is open
@@ -32,6 +33,7 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	_ab = ab
 	_bonus = bonus
 	_dc = int(h.get("dc", 0))
+	_hide = h.get("hide_dc", false) == true
 	_what = str(h.get("attack", "")) if str(h.get("attack", "")) != "" else str(h.get("from", ""))
 	name = "SaveAsk"
 	K.full(self)
@@ -42,14 +44,20 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	add_child(dim)
 	var v := K.VB(10)
 	v.add_child(K.L("The DM asks for a save", t.fh, 22, t.accent, HORIZONTAL_ALIGNMENT_CENTER))
-	var line := "%s save · DC %d" % [ab.to_upper(), _dc]
+	var line := "%s save" % ab.to_upper() + ("" if _hide else " · DC %d" % _dc)
 	if _what != "":
 		line += " · " + _what
 	v.add_child(K.L(line, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	v.add_child(K.L("Your %s save: %s" % [ab.to_upper(), ("+%d" % bonus) if bonus >= 0 else ("−%d" % -bonus)], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
 	var dmg := int(h.get("dmg", 0))
+	var cf := str(h.get("cond_fail", ""))
+	var fail := []
 	if dmg > 0:
-		v.add_child(K.L("On a fail: %s. On a success: %s." % [("%d %s" % [dmg, str(h.get("type", ""))]).strip_edges(), "half" if h.get("half", true) else "nothing"],
+		fail.append(("%d %s" % [dmg, str(h.get("type", ""))]).strip_edges())
+	if cf != "":
+		fail.append(cf.to_lower())
+	if fail.size():
+		v.add_child(K.L("On a fail: %s.%s" % [" and ".join(fail), (" On a success: %s." % ("half" if h.get("half", true) else "nothing")) if dmg > 0 else ""],
 			t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	# The sheet's own advantage on this save (Danger Sense, Gnome Cunning…): a reminder, not picked,
 	# since most of them only count sometimes ("against effects you can see").
@@ -122,11 +130,11 @@ func _roll() -> void:
 # Their own dice: the roll pad for the number (the one kept, with two).
 func _own() -> void:
 	visible = false
-	var note := "DC %d." % _dc
+	var note := "" if _hide else "DC %d." % _dc
 	if _mode == 1:
-		note = "Roll two d20s and keep the higher. " + note
+		note = ("Roll two d20s and keep the higher. " + note).strip_edges()
 	elif _mode == 2:
-		note = "Roll two d20s and keep the lower. " + note
+		note = ("Roll two d20s and keep the lower. " + note).strip_edges()
 	_pad = RollPad.new()
 	_pad.setup(t, "%s save · %s" % [_ab.to_upper(), _what], "d20", _bonus, note)
 	get_tree().root.add_child(_pad)

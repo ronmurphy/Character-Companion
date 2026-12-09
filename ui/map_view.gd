@@ -551,6 +551,17 @@ var _tok_drawn: Array = []  # [token, where, radius] as last drawn on the map
 
 # A new "area" line in the table's history (core/table_net.gd): the bead flies from the caster,
 # then the spell's effect burns over the area (the user, 2026-12-08), on every screen.
+# Whether the monster's card open here shows this asked save (core/table_net.gd _card_shows):
+# then the DM's floating card for it isn't needed.
+func asked_open(hid: String) -> bool:
+	if not is_inside_tree() or _sel < 0 or _sel >= _tokens().size() or not is_instance_valid(_card_node) or not _card_node.is_visible_in_tree():
+		return false
+	var st: Dictionary = card_state.get(str(_tokens()[_sel].get("id", "")), {})
+	for x in st.get("asked", []):
+		if str(x.get("id", "")) == hid:
+			return true
+	return false
+
 # A save the DM asked for came back (ui/dm_card.gd _asked_rows): the monster's card shows it.
 func _asked_back() -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null

@@ -249,7 +249,8 @@ func call_save(devs: Array, c: Dictionary) -> Array:
 		var h := {"from": str(c.get("from", c.get("what", "The DM"))), "from_id": str(c.get("from_id", "")), "art": str(c.get("art", "")),
 			"to": str(names.get(str(dev), "")), "attack": str(c.get("what", "")) if c.has("from") else "",
 			"dmg": maxi(0, int(c.get("dmg", 0))), "type": str(c.get("type", "")), "save_ab": str(c.get("ab", "dex")).substr(0, 3).to_lower(),
-			"dc": int(c.get("dc", 10)), "half": c.get("half", true) == true, "ask": true, "save_only": int(c.get("dmg", 0)) <= 0}
+			"dc": int(c.get("dc", 10)), "half": c.get("half", true) == true, "ask": true, "save_only": int(c.get("dmg", 0)) <= 0,
+			"hide_dc": c.get("hide_dc", false) == true, "cond_fail": str(c.get("cond", "")), "from_card": c.get("from_card", false) == true}
 		ids.append(send_hit(str(dev), h))
 	return ids
 
@@ -687,11 +688,22 @@ func _route(device: String, m: Dictionary) -> void:
 	if role == "guest":
 		_queue(_out, {"t": "relay", "to": device, "m": m})
 	elif role == "host" and device != device_id():
-		for id in peers:
-			if peers[id].state == "in" and str(peers[id].device) == device:
-				_send_to(peers[id], {"t": "relayed", "from": device_id(), "m": m})
+		_relay_or_wait(device, device_id(), m)
 	else:
 		_combat_in(device_id(), m)
+
+# The host passes a message on to a player's device. A save the DM asked for waits for a player
+# who's away (their phone asleep), like a note, and comes when they're back (let_in).
+func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
+	var out := {"t": "relayed", "from": from, "m": m}
+	for id in peers:
+		if peers[id].state == "in" and str(peers[id].device) == to:
+			_send_to(peers[id], out)
+			return
+	if str(m.get("t", "")) == "hit" and m.get("h") is Dictionary and m.h.get("ask", false) == true:
+		if not _note_wait.has(to):
+			_note_wait[to] = []
+		_note_wait[to].append(out)
 
 func _combat_in(from: String, m: Dictionary) -> void:
 	match str(m.get("t", "")):
@@ -715,6 +727,8 @@ func _combat_in(from: String, m: Dictionary) -> void:
 		"save_wait":
 			# A player rolls their own save for an area spell: the DM's card shows it waiting.
 			if is_dm() and m.get("w") is Dictionary:
+				if m.w.get("from_card", false) and _card_shows(str(m.w.get("hid", ""))):
+					return  # asked from a monster's card that's open: it shows there (ui/dm_card.gd _asked_rows)
 				var th: Dictionary = load("res://ui/themes.gd").get_theme(str(ch.get("display", {}).get("theme", "obsidian")) if ch.get("display") is Dictionary else "obsidian")
 				load("res://ui/hit_card.gd").save_wait(get_tree(), th, m.w, self)
 		"save_num":
@@ -783,7 +797,8 @@ func _hit_in(h: Dictionary) -> void:
 			var w_what := (str(h.get("attack", "")) if str(h.get("attack", "")) != "" else sab.to_upper() + " save") if asked else what
 			_route(dm_device(), {"t": "save_wait", "w": {"hid": hid, "dev": device_id(), "who": who, "what": w_what,
 				"to": str((ch.identity as Dictionary).get("name", h.get("to", ""))) if ch.get("identity") is Dictionary else str(h.get("to", "")),
-				"ab": sab, "dc": int(h.dc), "bonus": b, "half": h.get("half", true), "only": h.get("save_only", false) == true}})
+				"ab": sab, "dc": int(h.dc), "bonus": b, "half": h.get("half", true), "only": h.get("save_only", false) == true,
+				"from_card": h.get("from_card", false) == true}})
 		var p
 		if asked:
 			p = load("res://ui/save_ask.gd").new()
@@ -802,6 +817,13 @@ func _hit_in(h: Dictionary) -> void:
 	take_hit(h)
 
 var _save_pads := {}  # hit id → the roll pad open for its save (_hit_in), for the DM's number
+
+# Whether a monster's card on this device's map shows this asked save (ui/map_view.gd asked_open).
+func _card_shows(hid: String) -> bool:
+	for mv in get_tree().get_nodes_in_group("cc_maps"):
+		if mv.has_method("asked_open") and mv.asked_open(hid):
+			return true
+	return false
 
 # The DM typed the number a player said for their save (ui/hit_card.gd save_wait).
 func send_save_num(device: String, hid: String, n: int) -> void:
@@ -828,9 +850,15 @@ func take_hit(h: Dictionary) -> void:
 		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0))
 		var made := d + b >= int(h.dc)
 		var how := str(h.get("save_how", ""))
-		h["save_said"] = "%s save: %s (%d%s) %s = %d vs DC %d%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
-			("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, int(h.dc), ": made it" if made else ": failed"]
+		h["save_said"] = "%s save: %s (%d%s) %s = %d%s%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
+			("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, "" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc), ": made it" if made else ": failed"]
 		h["save_made"] = made
+		# The DM's call put a condition on a failed save (ui/save_call.gd "On a fail, also").
+		var cf := str(h.get("cond_fail", ""))
+		if not made and cf != "" and not Play.has_condition(ch, cf):
+			Play.set_condition(ch, cf, true)  # the fight hears of it as any condition does (_fight_tick)
+			h["cond_put"] = cf
+			h["save_said"] = str(h.save_said) + " (now %s)" % cf.to_lower()
 		if made:
 			dmg = dmg / 2 if h.get("half", true) else 0
 	var def: Dictionary = c.get("defenses", {})
@@ -1966,9 +1994,7 @@ func _host_message(id: int, m: Dictionary) -> void:
 			if to == device_id():
 				_combat_in(str(p.device), m.m)
 			else:
-				for other in peers:
-					if peers[other].state == "in" and str(peers[other].device) == to:
-						_send_to(peers[other], {"t": "relayed", "from": str(p.device), "m": m.m})
+				_relay_or_wait(to, str(p.device), m.m)
 		"log":
 			if p.state != "in" or not (m.get("e") is Dictionary) or str(m.e.get("id", "")) == "":
 				return
