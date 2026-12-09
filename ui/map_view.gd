@@ -1353,7 +1353,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["All targets", "Notes", "Ask", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+const LEAVE := ["All targets", "Notes", "Send a note", "Ask", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
 	"Ruler", "Fit", "Back to my token", "History", "DM"]
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
@@ -1448,6 +1448,16 @@ func _top_bar(rec: Dictionary) -> Control:
 			_rebuild_bar()
 		var nl := K.L("Notes" + (" · %d" % unread if unread else ""), t.fb, 13, t.bg.fill2 if open_notes else (t.accent if unread else t.text))
 		_item(items, _chip(nl, nts, open_notes), "Notes", "notes passed by familiar", nts, open_notes)
+	elif netb != null and netb.role != "":
+		# A player's envelope (ui/note_write.gd): the sheet's is out of sight while the phone is on its side.
+		var nw := load("res://ui/note_write.gd")
+		var send := func():
+			if nw.at_table(netb):
+				nw.open(get_tree(), netb)
+		var env := _chip(K.center(nw.envelope_icon(t)), send)
+		env.name = "Envelope"
+		env.tooltip_text = "Send a note (a familiar carries it)"
+		_item(items, env, "Send a note", "a familiar carries it", send)
 	if on_ask.is_valid():
 		# The DM's wizard (ui/dm_ask.gd): on puts its hat on the map and opens its chat; again puts it away.
 		var in_bar: Control = ask_bar.call() if ask_bar.is_valid() and ask_tap.is_valid() else null
@@ -1765,8 +1775,9 @@ func _sync() -> void:
 
 # ---------- tokens ----------
 
-# Monsters with a picture (art/monsters/<key>.png, cut from the user's Gemini sheets in
-# art-source/, 2026-12-06): SRD 5.1 creatures only.
+# The first monsters with a picture (art/monsters/<key>.png, cut from the user's Gemini sheets in
+# art-source/, 2026-12-06): SRD 5.1 creatures only. They come first in the + Token picker. Any other
+# art/monsters/<key>.png shows too (docs/token-art lists the ones still to draw).
 const MONSTERS := ["goblin", "hobgoblin", "bugbear", "kobold", "orc", "gnoll", "skeleton", "zombie", "ghoul", "bandit",
 	"cultist", "guard", "wolf", "dire-wolf", "giant-rat", "giant-spider", "ogre", "troll", "owlbear", "wight",
 	"ghost", "wraith", "vampire-spawn", "mummy", "gargoyle", "harpy", "medusa", "minotaur", "basilisk", "hell-hound",
@@ -1799,8 +1810,34 @@ static func monster_pic(key: String) -> Texture2D:
 		return null
 	if not _art_cache.has(key):
 		var mine := Monsters.my_pic(key)
-		_art_cache[key] = mine if mine != null else (load("res://art/monsters/%s.png" % key) if key in MONSTERS or key in BEASTS else null)
+		# Any picture in art/monsters, so a new sheet's cuts show without a list to update; else a
+		# near one stands in (_stand_in).
+		var tex: Texture2D = mine
+		for k in ([key, _stand_in(key)] if mine == null else []):
+			var path := "res://art/monsters/%s.png" % k
+			if tex == null and k != "" and ResourceLoader.exists(path):
+				tex = load(path)
+		_art_cache[key] = tex
 	return _art_cache[key]
+
+# Until a creature has its own picture, a near one stands in (2026-12-09): a lycanthrope's animal
+# form, a swarm's one creature, the plain undead, and a dragon's other age of the same colour.
+const STAND_IN := {"werewolf-wolf": "wolf", "wererat-rat": "giant-rat", "wereboar-boar": "boar", "weretiger-tiger": "tiger",
+	"werebear-bear": "brown-bear", "vampire-bat": "bat", "giant-rat-diseased": "giant-rat", "swarm-of-bats": "bat",
+	"swarm-of-rats": "rat", "swarm-of-ravens": "raven", "swarm-of-spiders": "spider", "swarm-of-poisonous-snakes": "poisonous-snake",
+	"swarm-of-centipedes": "giant-centipede", "swarm-of-wasps": "giant-wasp", "ogre-zombie": "zombie", "minotaur-skeleton": "skeleton"}
+
+static func _stand_in(key: String) -> String:
+	if STAND_IN.has(key):
+		return STAND_IN[key]
+	var m := RegEx.create_from_string("^(?:(?:young|adult|ancient)-([a-z]+)-dragon|([a-z]+)-dragon-wyrmling)$").search(key)
+	if m == null:
+		return ""
+	var col := m.get_string(1) + m.get_string(2)
+	for f in ["young-%s-dragon", "adult-%s-dragon", "ancient-%s-dragon", "%s-dragon-wyrmling"]:
+		if f % col != key and ResourceLoader.exists("res://art/monsters/%s.png" % (f % col)):
+			return f % col
+	return ""
 
 # + Token: your own token first; after that, a monster from the pictures or a plain token.
 func _add_token() -> void:

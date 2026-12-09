@@ -73,6 +73,11 @@ func _initialize() -> void:
 	ok("goblin back up: its target and Snag's come back, Sela's new one stays", toks[0].target == "sela" and toks[2].target == "gob" and toks[1].target == "gob2" and not toks[0].has("aims_was"), toks)
 	# A plain token with no stat block (the user, 2026-12-08: the DM fills it in, a stat block
 	# preferred): its name searched, the stat block picked gives its HP, its name and colour stay.
+	var pic := func(k): return MapView.monster_pic(k).resource_path.get_file() if MapView.monster_pic(k) != null else ""
+	ok("pictures: its own, else a near one stands in (a dragon's other age, a werewolf's wolf), else none",
+		pic.call("goblin") == "goblin.png" and pic.call("adult-red-dragon") == "young-red-dragon.png" and pic.call("werewolf-wolf") == "wolf.png"
+		and pic.call("swarm-of-rats") == "rat.png" and pic.call("adult-blue-dragon") == "" and pic.call("plain") == "",
+		[pic.call("adult-red-dragon"), pic.call("werewolf-wolf"), pic.call("adult-blue-dragon")])
 	ok("a plain token's search: \"Owl 2\" → owl", MapView.search_word("Owl 2") == "owl" and MapView.search_word("Bandit Captain") == "bandit captain")
 	var owl := {"id": "ow", "name": "Owl 2", "color": "#9b5fd0", "c": 3, "r": 3, "hp": 1, "hp_max": 1}
 	rec.tokens.append(owl)

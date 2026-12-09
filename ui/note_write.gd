@@ -179,12 +179,14 @@ func _style(te: TextEdit) -> void:
 
 # ---------- the envelope beside Join and Rest ----------
 
-static func envelope(th: Dictionary, host: Control) -> Control:
-	var icon := K.drawn(Vector2(22, 15), func(c: Control):
+static func envelope_icon(th: Dictionary) -> Control:
+	return K.drawn(Vector2(22, 15), func(c: Control):
 		var r := Rect2(Vector2(1, 1) * K.S, c.size - Vector2(2, 2) * K.S)
 		c.draw_rect(r, th.accent, false, 1.8 * K.S)
 		c.draw_polyline(PackedVector2Array([r.position, Vector2(r.get_center().x, r.position.y + r.size.y * 0.6), Vector2(r.end.x, r.position.y)]), th.accent, 1.8 * K.S, true))
-	var chip := K.P(th.chip, K.center(icon), [10, 6, 10, 6])
+
+static func envelope(th: Dictionary, host: Control) -> Control:
+	var chip := K.P(th.chip, K.center(envelope_icon(th)), [10, 6, 10, 6])
 	chip.name = "Envelope"
 	chip.tooltip_text = "Send a note (a familiar carries it)"
 	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER

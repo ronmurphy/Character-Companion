@@ -161,8 +161,9 @@ static func clock(at: float) -> String:
 func _build_card() -> Control:
 	var who := str(n.get("from", "Someone"))
 	var kind := str(n.get("fam", "raven"))
+	var z := _z()
 	var w := minf(size.x if size.x > 0 else get_viewport_rect().size.x, 9999.0) - 32 * K.S
-	w = minf(w, 520 * K.S)
+	w = minf(w, 520 * z * K.S)
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	card.custom_minimum_size.x = w
@@ -171,35 +172,41 @@ func _build_card() -> Control:
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(bg)
 	var v := K.VB(10)
-	var seal := K.drawn(Vector2(52, 52), func(c: Control): _seal(c, who.substr(0, 1).to_upper()))
-	var title := K.L("A note from %s" % who, t.fh, 22, INK, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	var seal := K.drawn(Vector2(52, 52) * z, func(c: Control): _seal(c, who.substr(0, 1).to_upper()))
+	var title := K.L("A note from %s" % who, t.fh, 22 * z, INK, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	var to := str(n.get("to", ""))
 	var sub := "%sbrought by %s · %s" % ["to everyone · " if to == "all" else "", Fam.a(kind), clock(float(n.get("at", 0)))]
-	v.add_child(K.HB(12, [K.center_v(seal), K.expand(K.center_v(K.VB(2, [title, K.L(sub, t.fb, 13, INK2)])))]))
+	v.add_child(K.HB(12, [K.center_v(seal), K.expand(K.center_v(K.VB(2, [title, K.L(sub, t.fb, 13 * z, INK2)])))]))
 	var rule := K.drawn(Vector2(0, 2), func(c: Control): c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(PARCH_D, 0.9)))
 	v.add_child(rule)
 	var lora: Font = load("res://fonts/Lora.ttf")
-	var msg := K.L(str(n.get("text", "")), lora, 19, INK, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	var msg := K.L(str(n.get("text", "")), lora, 19 * z, INK, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	msg.name = "Text"
 	v.add_child(msg)
-	v.add_child(K.L("— %s" % who, lora, 18, INK, HORIZONTAL_ALIGNMENT_RIGHT))
-	var reply := _btn("Reply", true, _reply)
-	var keep := _btn("Keep", false, _keep)
+	v.add_child(K.L("— %s" % who, lora, 18 * z, INK, HORIZONTAL_ALIGNMENT_RIGHT))
+	var reply := _btn("Reply", true, _reply, z)
+	var keep := _btn("Keep", false, _keep, z)
 	keep.tooltip_text = "Onto your sheet's Notes (My notes)"
-	var shut := _btn("Close", false, close)
+	var shut := _btn("Close", false, close, z)
 	v.add_child(K.HB(10, [reply, keep, shut]))
 	var m := MarginContainer.new()
 	for side in ["left", "right"]:
-		m.add_theme_constant_override("margin_" + side, int(26 * K.S))
-	m.add_theme_constant_override("margin_top", int(22 * K.S))
-	m.add_theme_constant_override("margin_bottom", int(22 * K.S))
+		m.add_theme_constant_override("margin_" + side, int(26 * z * K.S))
+	m.add_theme_constant_override("margin_top", int(22 * z * K.S))
+	m.add_theme_constant_override("margin_bottom", int(22 * z * K.S))
 	m.add_child(v)
 	card.add_child(m)
 	return card
 
-func _btn(text: String, filled: bool, fn: Callable) -> Control:
+# A wide screen (the DM's laptop, a tablet) gets a bigger note, for more text (the user, 2026-12-09);
+# a phone, upright or sideways, keeps 1.
+func _z() -> float:
+	var vs := get_viewport_rect().size
+	return clampf(minf(vs.x / 560.0, vs.y / 640.0), 1.0, 1.45)
+
+func _btn(text: String, filled: bool, fn: Callable, z := 1.0) -> Control:
 	var p := K.P({"fill": Color(0.43, 0.27, 0.13) if filled else Color(0, 0, 0, 0), "radius": 18, "border": Color(0.43, 0.27, 0.13) if filled else INK2, "bw": 1.5},
-		K.L(text, t.fb, 15, PARCH if filled else INK2, HORIZONTAL_ALIGNMENT_CENTER), [18, 7, 18, 7])
+		K.L(text, t.fb, 15 * z, PARCH if filled else INK2, HORIZONTAL_ALIGNMENT_CENTER), [18 * z, 7 * z, 18 * z, 7 * z])
 	p.name = text
 	K.on_tap(p, fn)
 	p.mouse_filter = Control.MOUSE_FILTER_STOP

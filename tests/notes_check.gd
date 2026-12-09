@@ -133,6 +133,23 @@ func _guest(net, dir: String) -> void:
 	await process_frame
 	ok("the panel: Everyone, The DM; it starts on The DM", w.choices().map(func(o): return o[1]) == ["Everyone", "The DM"] and w.to == "dm", [w.choices(), w.to])
 	w.queue_free()
+	# The map view (a phone on its side): the player's envelope is in the bar, and opens the panel.
+	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
+	img.save_png(dir.path_join("m.png"))
+	var mv: Control = load("res://ui/map_view.gd").new().setup({"maps": [{"map": dir.path_join("m.png"), "grid": {"across": 8, "down": 8}, "tokens": []}]}, load("res://ui/themes.gd").get_theme("obsidian"))
+	root.add_child(mv)
+	await _wait(func(): return mv.find_child("Envelope", true, false) != null, 3000)
+	var env: Control = mv.find_child("Envelope", true, false)
+	ok("the map's bar has the player's envelope", env != null and env.is_visible_in_tree(), env)
+	if env != null:
+		_tap(env)
+	await process_frame
+	var cl: Node = root.get_node_or_null("NoteWrite")
+	ok("the map's envelope opens Send a note", cl != null and cl.get_child_count() > 0, cl)
+	if cl != null:
+		for k in cl.get_children():
+			k.queue_free()
+	mv.queue_free()
 	ok("the DM's note to everyone arrives and opens", await _wait(func(): return Note.showing(self) != null and Note.showing(self).n.text == "The bridge is out." and Note.showing(self)._open, 15000), _labels(Note.showing(self)))
 	var v: Control = Note.showing(self)
 	ok("signed by the DM, \"to everyone\"", v != null and "A note from Dungeon Master" in _labels(v) and _labels(v).any(func(s): return s.begins_with("to everyone · brought by an owl")), _labels(v))
