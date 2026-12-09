@@ -27,6 +27,7 @@ var _queue: Array = []
 var _wrote := false          # some text was shown in this answer already
 var _open_calls: Array = []
 var _last_prompt_tokens := 0  # tool calls asked for but not answered yet
+var _t_send := 0
 
 static func supported() -> bool:
 	return true
@@ -106,6 +107,7 @@ func _fail(msg: String) -> void:
 	desk.say("note", msg)
 
 func _done(note: String) -> void:
+	print("CCAPI done: round %d%s" % [_rounds, (", note: " + note.left(160)) if note != "" else ""])
 	if note != "":
 		desk.say("note", note)
 	# How full the conversation is: the last request's tokens, or how near the app's own trim it
@@ -155,16 +157,23 @@ func _send() -> void:
 	_http.timeout = 180.0
 	add_child(_http)
 	_http.request_completed.connect(_on_reply.bind(anthropic))
-	if _http.request(url, PackedStringArray(headers), HTTPClient.METHOD_POST, JSON.stringify(body)) != OK:
+	var raw_body := JSON.stringify(body)
+	_t_send = Time.get_ticks_msec()
+	# The app's log (never the key or the words): where an answer that never came stopped.
+	print("CCAPI send: %s %s, round %d, %d tools, %d KB" % [_target.provider, _target.model, _rounds, body.tools.size(), raw_body.length() / 1024])
+	if _http.request(url, PackedStringArray(headers), HTTPClient.METHOD_POST, raw_body) != OK:
 		_done("Couldn't reach " + url)
 
 func _on_reply(result: int, code: int, _h: PackedStringArray, raw: PackedByteArray, anthropic: bool) -> void:
+	print("CCAPI reply: result %d, HTTP %d, %d KB, %d ms" % [result, code, raw.size() / 1024, Time.get_ticks_msec() - _t_send])
 	if _cancelled:
 		return
 	if result != HTTPRequest.RESULT_SUCCESS:
 		_done("No answer from the API (no internet, or it took too long).")
 		return
 	var d = JSON.parse_string(raw.get_string_from_utf8())
+	if d is Array and d.size() == 1 and d[0] is Dictionary and code != 200:
+		d = d[0]  # Gemini sends its errors in a list
 	if code != 200 or not (d is Dictionary):
 		var msg := ""
 		if d is Dictionary:
@@ -223,6 +232,8 @@ func _show(t: String) -> void:
 	_wrote = true
 
 func _explain(code: int, msg: String) -> String:
+	if code == 400 and msg.contains("API key"):  # Gemini: "API key not valid"
+		return "The API key was refused (400). Check it in the agent settings."
 	match code:
 		401, 403: return "The API key was refused (%d). Check it in the agent settings." % code
 		404: return "The API couldn't find that model or address (404). Check the model name in the agent settings. " + msg
@@ -237,11 +248,13 @@ func _explain(code: int, msg: String) -> String:
 
 const STATUS := {"sheet": "Reading the sheet…", "details": "Reading the details…", "srd_items": "Looking in the SRD…",
 	"propose_change": "Asking you…", "roll": "Rolling…", "change_status": "Checking…",
-	"rules_lookup": "Looking in the SRD…", "web_search": "Searching the web…", "web_fetch": "Reading a page…"}
+	"rules_lookup": "Looking in the SRD…", "web_search": "Searching the web…", "web_fetch": "Reading a page…",
+	"table": "Reading the table…", "party": "Reading the party…", "monster": "Looking up the monster…"}
 
 func _run_tools(calls: Array, anthropic: bool) -> void:
 	_open_calls = calls
 	var answers := []
+	print("CCAPI tools: " + ", ".join(calls.map(func(c): return str(c.name))))
 	for c in calls:
 		desk.set_status(STATUS.get(c.name, "Working…"))
 		var r: Dictionary = Tools.run(desk, c.name, c.input)
