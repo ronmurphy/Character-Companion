@@ -74,6 +74,7 @@ func _run() -> void:
 		eq("brief (%s): the DM's secrets kept" % how, Tools.system_prompt(ch, how, "/F").contains("The DM's secrets") and Tools.system_prompt(ch, how, "/F").contains("hit points"), true)
 	var dmch := {"id": "links-dm", "kind": "dm", "identity": {"name": "Dungeon Master"}}
 	eq("brief (DM): no secrets rule", Tools.system_prompt(dmch).contains("The DM's secrets"), false)
+	eq("brief (DM): the token's stat block from the app first", Tools.system_prompt(dmch).contains("The map's monsters: a token's stat block is the app's"), true)
 	var bug := {"code": 200, "url": "https://api.open5e.com/v2/creatures/?name__icontains=bugbear&limit=6", "body": JSON.stringify({"results": [{"key": "srd_bugbear", "name": "Bugbear", "hit_points": 27, "armor_class": 16}]})}
 	var none := {"code": 200, "url": "https://api.open5e.com/v2/spells/?name__icontains=bugbear&limit=6", "body": JSON.stringify({"results": []})}
 	var pd = AgentDesk.new()
