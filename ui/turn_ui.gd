@@ -487,6 +487,7 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 # right there, nearest first, "in reach" outlined, else how far. Nothing else covers it.
 
 var _atk_open := ""  # the monster whose choice is open
+var _nh_open := false  # the "Not here (N)" row in that choice is open
 
 # The DM, on a monster's turn, with the map on screen: {e: its entry, tk: its token}, or {}.
 func _monster_now() -> Dictionary:
@@ -503,12 +504,14 @@ func _monster_now() -> Dictionary:
 # The map opens it when a monster's turn starts with nobody to attack.
 func open_attack(id: String) -> void:
 	_atk_open = id
+	_nh_open = false
 	_dirty = true
 
 func _attack_chip(m: Dictionary) -> Control:
 	var open := _atk_open == str(m.e.id)
 	var c := _chip("Attack ▴" if open else "Attack ▾", func():
 		_atk_open = "" if open else str(m.e.id)
+		_nh_open = false
 		_dirty = true, not open, 12)
 	c.tooltip_text = "Who is it attacking?"
 	return c
@@ -524,13 +527,15 @@ func _attack_rows(m: Dictionary) -> Control:
 	for i in toks.size():
 		var tk: Dictionary = toks[i]
 		if tk.get("me", false) or str(tk.get("owner", "")) != "":
-			rows.append({"tk": tk, "far": -1 if bench.has(i) else DmCard.gap(me, tk, _map)})
+			rows.append({"tk": tk, "far": -1 if bench.has(i) else DmCard.gap(me, tk, _map), "out": bench.has(i)})
 	rows.sort_custom(func(x, y): return (x.far if x.far >= 0 else 9999) < (y.far if y.far >= 0 else 9999))
 	var v := K.VB(4, [K.L("Who is it attacking?", t.fb, 12, t.accent)])
+	var out := []
+	var box := K.VB(4)
 	for r in rows:
 		var tk: Dictionary = r.tk
 		var near: bool = r.far >= 0 and r.far <= reach
-		var where := "in reach" if near else ("away" if r.far < 0 else "%d sq" % r.far)
+		var where := "in reach" if near else ("not here" if r.out else ("away" if r.far < 0 else "%d sq" % r.far))
 		var mp = _map
 		var face := K.drawn(Vector2(24, 24), func(c: Control): mp._draw_token(c, tk, c.size / 2.0, c.size.x / 2.0 - 1 * K.S, false))
 		var cur: bool = str(tk.get("id", "")) == now and now != ""
@@ -539,7 +544,16 @@ func _attack_rows(m: Dictionary) -> Control:
 		var p := K.P({"fill": Color(t.accent, 0.14 if cur else 0.04), "radius": 8, "border": Color(t.accent, 0.9 if near else 0.25), "bw": 1.5 if near else 1.0}, hb, [8, 4, 8, 4])
 		p.mouse_filter = Control.MOUSE_FILTER_STOP
 		K.on_tap(p, _aim_monster.bind(str(me.get("id", "")), str(tk.get("id", ""))))
-		v.add_child(p)
+		if r.out:
+			out.append(tk)
+			box.add_child(p)
+		else:
+			v.add_child(p)
+	if not out.is_empty():
+		# Players who aren't here: one "Not here (N)" row that opens in place (the user's pick).
+		box.visible = _nh_open
+		v.add_child(DmCard.not_here_row(t, _map, out, box, func(o: bool): _nh_open = o))
+		v.add_child(box)
 	if rows.is_empty():
 		v.add_child(K.L("No players on the map.", t.fb, 12, t.text2))
 	var none := K.L("Nobody", t.fb, 12, t.text2)
@@ -566,6 +580,7 @@ func _aim_monster(id: String, at: String) -> void:
 				_map._show_token_bar()
 			_map._canvas.queue_redraw()
 	_atk_open = ""
+	_nh_open = false
 	_dirty = true
 
 # ---------- B: the list ----------

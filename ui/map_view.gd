@@ -32,6 +32,8 @@ var on_back: Callable    # the DM's screen (ui/dm_home.gd): a ‹ chip first in 
 var on_ask: Callable     # the DM's wizard (ui/dm_ask.gd): Ask in the bar, or invalid
 var on_history: Callable # History opened: the wizard's chat shuts (the same edge)
 var ask_on := false      # the wizard is on: Ask lit
+var ask_bar: Callable    # the wizard's face for Ask while it's in the bar (null when its hat is on the map)
+var ask_tap: Callable    # Ask while the wizard is in the bar: its chat
 
 var _which := ""  # the map shown (its file name); "" = the newest
 var _tex: Texture2D
@@ -1434,9 +1436,18 @@ func _top_bar(rec: Dictionary) -> Control:
 		_item(items, _chip(K.L("History", t.fb, 13, t.bg.fill2 if open_log else t.text), hist, open_log), "History", "the fight so far", hist, open_log)
 	if on_ask.is_valid():
 		# The DM's wizard (ui/dm_ask.gd): on puts its hat on the map and opens its chat; again puts it away.
-		var ak := _chip(K.L("Ask", t.fb, 13, t.bg.fill2 if ask_on else t.accent), on_ask, ask_on)
-		ak.tooltip_text = "Put the wizard away (or hold its hat)" if ask_on else "The wizard: its chat, and its hat on the map"
-		_item(items, ak, "Ask", "the wizard and its hat", on_ask, ask_on)
+		var in_bar: Control = ask_bar.call() if ask_bar.is_valid() and ask_tap.is_valid() else null
+		if in_bar != null:
+			# The DM's column down the right: the wizard sits here, not on the map (ui/dm_ask.gd).
+			var ak := _chip(in_bar, ask_tap, true)
+			K.on_hold(ak, on_ask)
+			ak.mouse_filter = Control.MOUSE_FILTER_STOP
+			ak.tooltip_text = "Tap: the wizard's chat · hold: put the wizard away"
+			_item(items, ak, "Ask", "the wizard's chat", ask_tap, true)
+		else:
+			var ak := _chip(K.L("Ask", t.fb, 13, t.bg.fill2 if ask_on else t.accent), on_ask, ask_on)
+			ak.tooltip_text = "Put the wizard away (or hold its hat)" if ask_on else "The wizard: its chat, and its hat on the map"
+			_item(items, ak, "Ask", "the wizard and its hat", on_ask, ask_on)
 	_item(items, _chip(K.L(_table_chip_text(), t.fb, 13, t.accent), _table_menu))
 	if on_sync.is_valid():
 		_item(items, _chip(K.HB(6, [K.center_v(K.icon("refresh", t.accent, 13)), K.L("Get maps", t.fb, 13, t.text)]), _sync), "Get maps", "from your computer", _sync)

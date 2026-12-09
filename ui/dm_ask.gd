@@ -47,6 +47,8 @@ func _ready() -> void:
 		_page()
 		return
 	mv.on_ask = toggle_on
+	mv.ask_bar = bar_face
+	mv.ask_tap = toggle_chat
 	mv.on_history = close_chat
 	mv.ask_on = is_on()
 	mv._rebuild_bar()
@@ -131,10 +133,38 @@ func _drawer_w() -> float:
 # The drawer's right edge: the screen's, or beside the DM's column when it's down the right (the
 # user, 2026-12-09: the chat slides out beside it, not over the card).
 func _right() -> float:
-	var col := _column()
-	if col.size.x > 0 and col.position.x - global_position.x > size.x / 2.0:
-		return col.position.x - global_position.x - 8 * K.S
+	if _col_right():
+		return _column().position.x - global_position.x - 8 * K.S
 	return size.x - 8 * K.S
+
+func _col_right() -> bool:
+	var col := _column()
+	return col.size.x > 0 and col.position.x - global_position.x > size.x / 2.0
+
+# The wizard in the bar's Ask button instead of on the map (the user's pick, 2026-12-09: option B of
+# mockups/shots/app/dm-wizard-bubble-options.png): while the DM's column is down the right, the hat
+# leaves the map; Ask shows its face and dot, a tap opens the chat, a hold puts the wizard away.
+# Back on the map when the column goes left or the card pops out.
+func in_bar() -> bool:
+	return is_on() and _col_right()
+
+var _bar_dot: Control
+
+# Ask's content in the bar (map_view calls it): the face, "Ask", the dot; null when the hat is on the map.
+func bar_face() -> Control:
+	if not in_bar():
+		return null
+	var face: Control = AskChat.face_for(dm, t, 20)
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bar_dot = K.drawn(Vector2(12, 12), func(c: Control):
+		var r := 4.5 * K.S
+		c.draw_circle(c.size / 2.0, r + 1.5 * K.S, t.sheet.fill)
+		c.draw_circle(c.size / 2.0, r, t.accent if _unread else AskChat.dot_for(desk(), get_tree(), t)))
+	_bar_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hb := K.HB(6, [K.center_v(face), K.center_v(K.L("Ask", t.fb, 13, t.bg.fill2)), K.center_v(_bar_dot)])
+	hb.name = "AskInBar"
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return hb
 
 # Where the drawer's top edge goes: under the map's top bar, and under a turn bar across the top.
 func _top() -> float:
@@ -152,12 +182,21 @@ func _top() -> float:
 # The lowest the drawer may reach: above the hat, the keyboard and a strip along the bottom.
 func _bottom() -> float:
 	var b := size.y - 8 * K.S
-	if is_instance_valid(_hat) and _hat.position.x + _hat.size.x > _right() - _drawer_w() and _hat.position.y > size.y * 0.4:
+	if is_instance_valid(_hat) and _hat.visible and _hat.position.x + _hat.size.x > _right() - _drawer_w() and _hat.position.y > size.y * 0.4:
 		b = minf(b, _hat.position.y - 8 * K.S)  # the hat is under the drawer: it stops above it
 	b = minf(b, size.y - _kb_h() - 8 * K.S)
 	return b
 
+var _bar_was := false
+
 func _place() -> void:
+	var bar := in_bar()
+	if bar != _bar_was:
+		_bar_was = bar
+		if is_instance_valid(mv):
+			mv._rebuild_bar()
+	if is_instance_valid(_hat):
+		_hat.visible = not bar
 	if is_instance_valid(_hat) and not _drag:
 		_hat.position = _hat_at()
 	if not is_open():
@@ -301,6 +340,7 @@ func _show_hat() -> void:
 	_hat = stack
 	add_child(_hat)
 	_hat.position = _hat_at()
+	_hat.visible = not in_bar()
 	_badge_show()
 
 # The hat under a finger: a tap opens or shuts the chat, a drag moves it (kept), a long press (or a
@@ -350,6 +390,8 @@ func _badge_show() -> void:
 		for c in _hat.get_children():
 			if c is Control:
 				c.queue_redraw()
+	if is_instance_valid(_bar_dot):
+		_bar_dot.queue_redraw()
 
 # An answer finished while the chat was shut: the gold dot on the hat.
 func _desk_changed() -> void:

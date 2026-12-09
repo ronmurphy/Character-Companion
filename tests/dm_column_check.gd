@@ -216,23 +216,73 @@ func _run() -> void:
 	ok("dock right: the map's part is left of it", mv._view_area().end.x <= col.position.x, [mv._view_area(), col])
 	ok("dock right, zoomed in: the zoom is kept, the map fills the part beside the column", is_equal_approx(mv._scale, zoomed) and mv._off.x <= mv._view_area().position.x + 1 and mv._off.x + mv._tex.get_width() * mv._scale >= col.position.x - 1, [mv._scale, zoomed, mv._off, col])
 	ok("the choice is kept on the device", DmDock.side() == "right" and not DmDock.floats("card"), [DmDock.side(), DmDock.floats("card")])
-	# The wizard's hat (bottom right by default) waits beside a column down the right, off the card.
+	# "Who is it attacking?": players who aren't here are one "Not here (N)" row that opens in place.
+	mv._sel = 1  # the Bandit
+	load("res://ui/dm_card.gd")._pick_target(mv, {})
+	await _frames(4)
+	var nh: Control = null
+	for l in mv.find_children("*", "Label", true, false):
+		if l.is_visible_in_tree() and l.text.begins_with("Not here ("):
+			nh = l
+	ok("the attack choice: Eri (not here) is folded into a Not here row", nh != null and not ("Eri" in _labels(mv)), _labels(mv))
+	while nh != null and not (nh is PanelContainer):
+		nh = nh.get_parent()
+	if nh != null:
+		_tap(nh)
+	await _frames(4)
+	ok("the attack choice: a tap on Not here shows Eri right there", "Eri" in _labels(mv), _labels(mv))
+	mv._close_pop()
+	await _frames(2)
+	# A monster at 0 HP stays on the map: tap it, and its card's + brings it back into the fight
+	# (the user, 2026-12-09: the DM adjusts a downed enemy's HP on its card).
+	var g0 := -1
+	for i in mv._tokens().size():
+		if str(mv._tokens()[i].get("id", "")) == "g1":
+			g0 = i
+	mv._tokens()[g0]["hp"] = 0
+	mv._canvas.queue_redraw()
+	await _frames(2)
+	var gat0: Vector2 = mv._token_pos(g0, mv._tokens()[g0], mv._bench())
+	ok("a monster at 0 HP can still be tapped on the map", mv._token_at(gat0) == g0, [mv._token_at(gat0), g0])
+	mv._sel = g0
+	mv._show_token_bar()
+	await _frames(4)
+	var plus: Control = null
+	for l in mv._card_node.find_children("*", "Label", true, false):
+		if l.text == "+" and l.is_visible_in_tree():
+			plus = l.get_parent()
+	while plus != null and not (plus is PanelContainer):
+		plus = plus.get_parent()
+	if plus != null:
+		_tap(plus)
+	await _frames(4)
+	var g_e: Dictionary = {}
+	for e in net.fight.get("list", []):
+		if str(e.get("id", "")) == "g1":
+			g_e = e
+	ok("its card's + gives it 1 HP: no longer down in the turn order", int(mv._tokens()[g0].get("hp", 0)) == 1 and not g_e.is_empty() and not tu._down(g_e), [mv._tokens()[g0].get("hp"), g_e])
+	# The wizard in the bar's Ask button while the column is down the right: no hat on the map.
 	var ask: Control = home.get_node_or_null("DmAsk")
 	if ask != null:
+		ask._set_on(true)
 		ask._show_hat()
 		await _frames(4)
-	var hat: Rect2 = ask._hat.get_global_rect() if ask != null and is_instance_valid(ask._hat) else Rect2()
-	ok("dock right: the wizard's hat is beside the column, not on the card", hat.size.x > 0 and hat.end.x <= col.position.x and hat.end.y > col.end.y - 200, [hat, col])
-	# The wizard's chat slides out beside the column, not over the card.
+	ok("dock right: the wizard's hat leaves the map", ask != null and is_instance_valid(ask._hat) and not ask._hat.visible, ask._hat.visible if ask != null and is_instance_valid(ask._hat) else "no hat")
+	ok("dock right: the wizard is in the bar's Ask button", is_instance_valid(mv._bar) and mv._bar.find_child("AskInBar", true, false) != null, _labels(mv._bar) if is_instance_valid(mv._bar) else "no bar")
+	# Ask in the bar opens the chat, beside the column, not over the card.
 	if ask != null:
-		ask.open_chat()
+		mv.ask_tap.call()
 		await _frames(6)
 	var chat_r: Rect2 = ask._card.get_global_rect() if ask != null and ask.is_open() else Rect2()
-	ok("dock right: the wizard's chat opens beside the column", chat_r.size.x > 200 and chat_r.end.x <= col.position.x and chat_r.position.y < 200, [chat_r, col])
+	ok("dock right: Ask opens the wizard's chat beside the column", chat_r.size.x > 200 and chat_r.end.x <= col.position.x and chat_r.position.y < 200, [chat_r, col])
 	if ask != null:
 		ask.close_chat()
-	if ask != null and is_instance_valid(ask._hat):
-		ask._hat.queue_free()
+	# The column back on the left: the hat comes back to the map, Ask is plain again.
+	mv._dock_mode("left", "card")
+	await _frames(8)
+	ok("dock left: the wizard's hat is back on the map", ask != null and is_instance_valid(ask._hat) and ask._hat.visible and mv._bar.find_child("AskInBar", true, false) == null, [ask._hat.visible if ask != null and is_instance_valid(ask._hat) else "no hat"])
+	if ask != null:
+		ask.put_away()
 	DmDock.set_mode("card", "left")
 
 	# A window too short for the column: no column; the card floats (no dock buttons).

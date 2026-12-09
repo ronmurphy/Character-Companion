@@ -686,11 +686,22 @@ static func _pick_target(mv, state: Dictionary) -> void:
 		if tk.get("me", false):
 			dev = TableNet.device_id() if net != null else ""
 		var far := -1 if bench.has(i) or me.is_empty() else gap(me, tk, mv)
-		rows.append({"tk": tk, "dev": dev, "far": far, "i": i})
+		rows.append({"tk": tk, "dev": dev, "far": far, "i": i, "out": bench.has(i)})
 	rows.sort_custom(func(x, y): return (x.far if x.far >= 0 else 9999) < (y.far if y.far >= 0 else 9999))
 	var v := K.VB(6, [K.L("Who is it attacking?", t.fh, 18, t.text)])
+	var out := []
 	for row in rows:
-		v.add_child(_target_row(mv, state, row, reach))
+		if row.out:
+			out.append(row)
+		else:
+			v.add_child(_target_row(mv, state, row, reach))
+	if not out.is_empty():
+		var box := K.VB(6)
+		box.visible = false
+		for row in out:
+			box.add_child(_target_row(mv, state, row, reach))
+		v.add_child(not_here_row(t, mv, out.map(func(r): return r.tk), box))
+		v.add_child(box)
 	if rows.is_empty():
 		v.add_child(K.L("No players' tokens on this map.", t.fb, 13, t.text2))
 	var none := K.L("Nobody", t.fb, 13, t.text2)
@@ -712,7 +723,7 @@ static func _target_row(mv, state: Dictionary, row: Dictionary, reach: int) -> C
 	var info := target_info_for(mv, str(row.dev))
 	var mid := K.VB(4, [K.L(nm, t.fb, 15, t.text)])
 	var right := K.VB(4, [])
-	var where := "in reach" if near else ("away" if row.far < 0 else ("%d square%s" % [row.far, "" if row.far == 1 else "s"]))
+	var where := "in reach" if near else ("not here" if row.get("out", false) else ("away" if row.far < 0 else ("%d square%s" % [row.far, "" if row.far == 1 else "s"])))
 	right.add_child(K.L(where, t.fb, 12, t.accent if near else t.text2, HORIZONTAL_ALIGNMENT_RIGHT))
 	if not info.is_empty():
 		var hp: int = info.hp
@@ -732,6 +743,32 @@ static func _target_row(mv, state: Dictionary, row: Dictionary, reach: int) -> C
 		mv.aim(mv._sel, row.i)
 		mv._close_pop()
 		mv._show_token_bar())
+	return p
+
+# Players who aren't here (on the map's bench) as one row, "Not here (3)" with their faces
+# (the user's pick, 2026-12-09: "the suggested not here entry is the right answer"). A tap
+# opens them right there in the list (box), no pop-up; on_flip(open) keeps it open on a redraw.
+static func not_here_row(t: Dictionary, mv, toks: Array, box: Control, on_flip := Callable()) -> Control:
+	var lab := K.L("", t.fb, 12, t.text2)
+	var arrow := K.L("", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_RIGHT)
+	var faces := K.HB(2)
+	for tk in toks.slice(0, 5):
+		faces.add_child(K.center_v(K.drawn(Vector2(18, 18), func(c: Control):
+			mv._draw_token(c, tk, c.size / 2.0, c.size.x / 2.0 - 1 * K.S, false))))
+	var show := func():
+		lab.text = "Not here (%d)" % toks.size()
+		arrow.text = "▴" if box.visible else "›"
+		faces.visible = not box.visible
+	show.call()
+	var hb := K.HB(8, [K.center_v(lab), K.expand(faces), K.center_v(arrow)])
+	var p := K.P({"fill": Color(t.text2, 0.06), "radius": 8, "border": Color(t.text2, 0.3), "bw": 1.0}, hb, [8, 4, 8, 4])
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	p.tooltip_text = "Players on the map's Not here bench"
+	K.on_tap(p, func():
+		box.visible = not box.visible
+		show.call()
+		if on_flip.is_valid():
+			on_flip.call(box.visible))
 	return p
 
 # Squares between two tokens' edges (side by side is 1, diagonal too: 5e's 5 ft. a square),
