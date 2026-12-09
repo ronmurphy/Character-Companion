@@ -111,8 +111,7 @@ func _fill_gemini(box: VBoxContainer) -> void:
 	box.add_child(again)
 	if _found.has("gemini"):
 		box.add_child(_offer("Found a key on the clipboard", FreeKeys.masked(_found.gemini), func(): _try("gemini", _found.gemini)))
-	box.add_child(K.L("Or paste it yourself:", t.fb, 12, t.text2))
-	box.add_child(_paste_row("gemini", "Paste your key (AIza…)"))
+	box.add_child(_paste_row("gemini", "Or paste your key here (AIza…)"))  # no line above it: fits a phone's Ask
 	_status_line(box, "gemini")
 	box.add_child(K.L("Google's free allowance is small and changes; Google may use free chats to improve its products.", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 

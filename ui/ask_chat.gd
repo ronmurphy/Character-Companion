@@ -135,6 +135,7 @@ func _build() -> void:
 	add_child(rule)
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true  # a field in the chat (the free ways' key) stays in view while typing
 	K.slim_scrollbar(scroll, t)
 	list = K.VB(12)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
