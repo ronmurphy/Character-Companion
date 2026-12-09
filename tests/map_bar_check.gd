@@ -2,6 +2,9 @@
 # Ask). The DM hosts from the DM screen; the map opens and shares itself, which says "the map changed"
 # while the map is still being drawn; then Ask, History, a fight, arrows, a note and "Show to the
 # table" each change the bar. After each, the map has exactly one bar and one token bar.
+# The ••• menu (the user's pick, 2026-12-08, option B): on the tablet the bar fits as it is; on a narrow
+# phone on its side, or upright, buttons go into ••• (the DM's first) until the rest fits, the map's
+# date without its year; a button in ••• still works; back on the tablet, ••• goes.
 # Its own ports: CC_TABLE_PORTS=600 CC_AGENT_FILES=DIR/agent_files godot --headless --path app -s res://tests/map_bar_check.gd -- DIR
 extends SceneTree
 
@@ -33,6 +36,33 @@ func _bars(mv: Control) -> int:
 
 func _token_bars(mv: Control) -> int:
 	return mv.get_children().filter(func(c): return not c.is_queued_for_deletion() and c.get_class() == "Control" and c != mv._canvas and c != mv._fx_layer and c.get_script() == null).size()
+
+# The words on the bar's buttons now.
+func _names(mv: Control) -> Array:
+	return mv._bar.find_children("*", "Label", true, false).map(func(l): return l.text)
+
+func _chip_of(l: Control) -> Control:
+	var c: Node = l
+	while c != null and not (c is PanelContainer):
+		c = c.get_parent()
+	return c
+
+func _tap(c: Control) -> void:
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.global_position = c.global_position + Vector2(4, 4)
+		c.gui_input.emit(ev)
+
+func _fits(mv: Control) -> bool:
+	return mv._bar.get_child(0).get_combined_minimum_size().x <= mv.size.x - 20 * load("res://ui/kit.gd").S + 1
+
+# The DM screen fills the window (K.full); here it's let go of the window's edges and sized by hand.
+func _resize(home: Control, w: float, h: float) -> void:
+	home.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	home.size = Vector2(w, h)
+	await _frames(4)
 
 func _check(mv: Control, step: String) -> void:
 	await _frames()
@@ -101,6 +131,37 @@ func _run() -> void:
 	await _check(mv, "Show to the table")
 	ok("the other map is at the table", net.shared_file == load("res://core/map_photo.gd").map_file(mv.maps()[1]), net.shared_file)
 	ok("still one token bar", _token_bars(mv) == 1, _token_bars(mv))
+
+	# ---- ••• ---- (on the table's map: the DM's buttons are there)
+	var names := _names(mv)
+	ok("the tablet: no •••, every button on the bar", not ("•••" in names) and ["DM", "All targets", "+ Token", "Ruler", "Fit", "History", "Ask"].all(func(n): return n in names) and _fits(mv), names)
+	ok("the tablet: the date with its year", names.any(func(n): return n.begins_with("2026-")), names)
+	await _resize(home, 700, 412)
+	names = _names(mv)
+	ok("a narrow phone on its side: •••, and the bar fits", "•••" in names and _fits(mv), [names, mv._bar.get_child(0).get_combined_minimum_size().x, mv.size.x])
+	ok("narrow: the date without its year", names.any(func(n): return n.begins_with("12-10 ")), names)
+	ok("narrow: the back button, the map and the table stay", "‹" in names and names.any(func(n): return n.begins_with("Hosting")), names)
+	ok("narrow: the DM's buttons go first", not ("All targets" in names) and ("Ruler" in names), names)
+	ok("still one bar", _bars(mv) == 1, _bars(mv))
+	var dots: Control = _chip_of(mv._bar.find_children("*", "Label", true, false).filter(func(l): return l.text == "•••")[0])
+	_tap(dots)
+	await _frames()
+	var pop: Control = mv._pop_node
+	var rows: Array = pop.find_children("*", "Label", true, false).map(func(l): return l.text) if is_instance_valid(pop) else []
+	var order: Array = rows.filter(func(x): return x in mv.LEAVE)
+	ok("••• lists what left, in the order they leave, each with its line", rows.size() >= 4 and rows[0] == "All targets" and rows[1] == "everyone's arrows" and order == mv.LEAVE.filter(func(x): return x in order), rows)
+	net.show_aims("")
+	_tap(_chip_of(pop.find_children("*", "Label", true, false).filter(func(l): return l.text == "All targets")[0]))
+	await _frames()
+	ok("a button in ••• works: All targets on, the menu shut", net.aims_now() == "all" and not is_instance_valid(mv._pop_node), net.aims_now())
+	net.show_aims("")
+	await _resize(home, 412, 915)
+	names = _names(mv)
+	ok("a phone upright: ••• and the bar fits", "•••" in names and _fits(mv), [names, mv._bar.get_child(0).get_combined_minimum_size().x, mv.size.x])
+	await _resize(home, 1465, 915)
+	names = _names(mv)
+	ok("back on the tablet: no •••, everything back", not ("•••" in names) and "All targets" in names and "Ask" in names and _fits(mv), names)
+	ok("one bar after all that", _bars(mv) == 1, _bars(mv))
 
 	net.fight = {}
 	net.stop()

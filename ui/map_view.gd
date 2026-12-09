@@ -80,6 +80,8 @@ func _ready() -> void:
 	resized.connect(func():
 		if _fit_for != size:
 			_fit(false)
+		if is_instance_valid(_bar) and absf(size.x - _bar_w) > 1.0:
+			_rebuild_bar.call_deferred()  # turned, or the window: buttons in or out of •••
 		_canvas.queue_redraw())
 	var net = TableNet.running(get_tree())
 	if net != null:
@@ -1247,80 +1249,128 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	return p
 
+# When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
+# the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
+# The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
+const LEAVE := ["All targets", "Ask", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+	"Ruler", "Fit", "Back to my token", "History", "DM"]
+
+var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
+
+# One button of the bar: its chip, and its name and line in ••• if it has to leave ("" stays).
+func _item(items: Array, node: Control, name := "", sub := "", fn := Callable(), lit := false) -> void:
+	items.append({"node": node, "name": name, "sub": sub, "fn": fn, "lit": lit})
+
 func _top_bar(rec: Dictionary) -> Control:
-	var kids := []
+	var items := []
 	if on_back.is_valid():
-		kids.append(_chip(K.L("‹", t.fb, 16, t.accent), on_back))
+		_item(items, _chip(K.L("‹", t.fb, 16, t.accent), on_back))
+	var map_at := -1
+	var map_text := ""
 	if not rec.is_empty():
 		var g: Dictionary = rec.get("grid", {})
-		var label := "%s · %d × %d%s" % [_when(rec), int(g.get("across", 0)), int(g.get("down", 0)), " · DM checked" if g.get("checked", false) else ""]
-		kids.append(_chip(K.HB(6, [K.L(label, t.fb, 13, t.text), K.center_v(K.icon("chevron_down", t.accent, 11))]), _maps_menu))
+		map_text = "%s · %d × %d%s" % ["%s", int(g.get("across", 0)), int(g.get("down", 0)), " · DM checked" if g.get("checked", false) else ""]
+		map_at = items.size()
+		_item(items, _map_chip(map_text % _when(rec)))
 		if _runs_tokens(rec):
 			if _table_map(rec):
-				kids.append(_chip(K.L("DM", t.fb, 13, t.bg.fill2), _table_menu, true))
+				_item(items, _chip(K.L("DM", t.fb, 13, t.bg.fill2), _table_menu, true), "DM", "the table and its players", _table_menu)
 				var neta = TableNet.running(get_tree())
 				if neta.is_dm():
 					var all_on: bool = neta.aims_now() == "all"
-					kids.append(_chip(K.L("All targets", t.fb, 13, t.bg.fill2 if all_on else t.accent), func():
-						neta.show_aims("" if neta.aims_now() == "all" else "all"), all_on))
-			kids.append(_chip(K.L("+ Token", t.fb, 13, t.accent), _add_token))
+					var aim_all := func(): neta.show_aims("" if neta.aims_now() == "all" else "all")
+					_item(items, _chip(K.L("All targets", t.fb, 13, t.bg.fill2 if all_on else t.accent), aim_all, all_on), "All targets", "everyone's arrows", aim_all, all_on)
+			_item(items, _chip(K.L("+ Token", t.fb, 13, t.accent), _add_token), "+ Token", "a monster or a player", _add_token)
 			var netf = TableNet.running(get_tree()) if is_inside_tree() else null
 			var dm_here: bool = (netf != null and netf.role != "" and netf.is_dm()) or TableNet.is_dm_profile(ch)
 			_fight_chip_on = netf != null and netf.in_fight()
 			if dm_here and not _fight_chip_on:
 				var fc := _chip(K.L("Fight!", t.fb, 13, t.bg.fill2), _start_fight, true)
 				fc.tooltip_text = "Start a fight: everyone rolls initiative"
-				kids.append(fc)
-		var ru := _chip(K.L("Ruler", t.fb, 13, t.bg.fill2 if _ruler_on else t.text2), func():
+				_item(items, fc, "Fight!", "everyone rolls initiative", _start_fight)
+		var ruler := func():
 			_ruler_on = not _ruler_on
 			_ruler = []
 			_rebuild_bar()
-			_canvas.queue_redraw(), _ruler_on)
+			_canvas.queue_redraw()
+		var ru := _chip(K.L("Ruler", t.fb, 13, t.bg.fill2 if _ruler_on else t.text2), ruler, _ruler_on)
 		ru.tooltip_text = "Drag on the map to measure; tap Ruler again to stop"
-		kids.append(ru)
-		kids.append(_chip(K.L("Fit", t.fb, 13, t.text2), func():
+		_item(items, ru, "Ruler", "drag on the map to measure", ruler, _ruler_on)
+		var fit := func():
 			_fit()
-			_canvas.queue_redraw()))
+			_canvas.queue_redraw()
+		_item(items, _chip(K.L("Fit", t.fb, 13, t.text2), fit), "Fit", "the whole map on the screen", fit)
 		if _my_token() >= 0:
 			var me_b := _chip(K.center(K.glyph("center", t.accent, 15)), center_me)
 			me_b.tooltip_text = "Back to my token"
-			kids.append(me_b)
+			_item(items, me_b, "Back to my token", "the map moves to you", center_me)
 			var netm = TableNet.running(get_tree()) if is_inside_tree() else null
 			var my_id := str(_tokens()[_my_token()].get("id", ""))
 			if netm != null and netm.role != "" and _table_map(rec) and my_id != "":
 				var mine_on: bool = netm.aims_now() == my_id
-				var mt := _chip(K.L("My target", t.fb, 13, t.bg.fill2 if mine_on else t.text), func():
-					netm.show_aims("" if netm.aims_now() == my_id else my_id), mine_on)
+				var aim_mine := func(): netm.show_aims("" if netm.aims_now() == my_id else my_id)
+				var mt := _chip(K.L("My target", t.fb, 13, t.bg.fill2 if mine_on else t.text), aim_mine, mine_on)
 				mt.tooltip_text = "Shows your arrow on everyone's screen for 5 seconds"
-				kids.append(mt)
+				_item(items, mt, "My target", "your arrow on every screen for 5 seconds", aim_mine, mine_on)
 	var netb = TableNet.running(get_tree()) if is_inside_tree() else null
+	var show := Callable()
 	if netb != null and netb.role == "guest" and netb.is_dm() and not rec.is_empty() and not rec.has("table"):
-		kids.append(_chip(K.L("Show to the table", t.fb, 13, t.bg.fill2), func():
+		show = func():
 			if netb.dm_share(current()):
-				_peek = false, true))
+				_peek = false
 	elif netb != null and netb.role == "host" and not rec.is_empty() and MP.map_file(rec) != netb.shared_file:
-		kids.append(_chip(K.L("Show to the table", t.fb, 13, t.bg.fill2), func():
+		show = func():
 			_peek = false
-			refresh(), true))
+			refresh()
+	if show.is_valid():
+		_item(items, _chip(K.L("Show to the table", t.fb, 13, t.bg.fill2), show, true), "Show to the table", "the map you're looking at", show)
 	if netb != null and netb.role != "":
 		# The combat history (ui/combat_log.gd): everyone's, the DM's Undo.
 		var open_log := get_node_or_null("CombatLog") != null
-		kids.append(_chip(K.L("History", t.fb, 13, t.bg.fill2 if open_log else t.text), func():
+		var hist := func():
 			load("res://ui/combat_log.gd").toggle(self)
 			if get_node_or_null("CombatLog") != null and on_history.is_valid():
 				on_history.call()  # the DM's wizard's chat shuts: one drawer at a time
-			_rebuild_bar(), open_log))
+			_rebuild_bar()
+		_item(items, _chip(K.L("History", t.fb, 13, t.bg.fill2 if open_log else t.text), hist, open_log), "History", "the fight so far", hist, open_log)
 	if on_ask.is_valid():
 		# The DM's wizard (ui/dm_ask.gd): on puts its hat on the map and opens its chat; again puts it away.
 		var ak := _chip(K.L("Ask", t.fb, 13, t.bg.fill2 if ask_on else t.accent), on_ask, ask_on)
 		ak.tooltip_text = "Put the wizard away (or hold its hat)" if ask_on else "The wizard: its chat, and its hat on the map"
-		kids.append(ak)
-	kids.append(_chip(K.L(_table_chip_text(), t.fb, 13, t.accent), _table_menu))
-	kids.append(K.expand(K.gap(0)))
-	if _status != "":
-		kids.append(K.center_v(K.L(_status, t.fb, 12, t.text2)))
+		_item(items, ak, "Ask", "the wizard and its hat", on_ask, ask_on)
+	_item(items, _chip(K.L(_table_chip_text(), t.fb, 13, t.accent), _table_menu))
 	if on_sync.is_valid():
-		kids.append(_chip(K.HB(6, [K.center_v(K.icon("refresh", t.accent, 13)), K.L("Get maps", t.fb, 13, t.text)]), _sync))
+		_item(items, _chip(K.HB(6, [K.center_v(K.icon("refresh", t.accent, 13)), K.L("Get maps", t.fb, 13, t.text)]), _sync), "Get maps", "from your computer", _sync)
+	# Too wide: the map's date without its year, then buttons into ••• until the rest fits.
+	_bar_w = size.x if size.x > 0 else get_viewport_rect().size.x
+	var room := _bar_w - 20 * K.S
+	var gone := []
+	if _row_w(items, gone) > room and map_at >= 0:
+		items[map_at].node.free()
+		var when := _when(rec)  # "2026-12-11 20:00" → "12-11 20:00"
+		items[map_at].node = _map_chip(map_text % (when.substr(5) if when.length() >= 16 else when))
+	for nm in LEAVE:
+		if _row_w(items, gone) <= room:
+			break
+		for it in items:
+			if it.name == nm:
+				gone.append(it)
+	var kids := []
+	for it in items:
+		if it in gone:
+			it.node.free()
+		else:
+			kids.append(it.node)
+	# A note for a few seconds (Hidden from players, Up to date…) takes what room is left, cut short.
+	var note := K.L(_status, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_RIGHT)
+	note.clip_text = true
+	note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	note.custom_minimum_size.x = 0
+	kids.insert(kids.size() - (1 if on_sync.is_valid() and not gone.any(func(x): return x.name == "Get maps") else 0), K.center_v(K.expand(note)))
+	if gone.size():
+		var more := _chip(K.L("•••", t.fb, 13, t.accent), _more_menu.bind(gone))
+		more.tooltip_text = "More: " + ", ".join(gone.map(func(x): return x.name))
+		kids.append(more)
 	var bar := MarginContainer.new()
 	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	for side in ["left", "right", "top"]:
@@ -1330,6 +1380,62 @@ func _top_bar(rec: Dictionary) -> Control:
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(hb)
 	return bar
+
+func _map_chip(text: String) -> Control:
+	return _chip(K.HB(6, [K.L(text, t.fb, 13, t.text), K.center_v(K.icon("chevron_down", t.accent, 11))]), _maps_menu)
+
+# How wide the bar's row is without the buttons gone (and with ••• if any have gone).
+func _row_w(items: Array, gone: Array) -> float:
+	var w := 0.0
+	var n := 0
+	for it in items:
+		if not (it in gone):
+			w += _min_w(it.node)
+			n += 1
+	if gone.size():
+		w += (13 * 3 + 24 + 8) * K.S  # ••• and its gap, about
+		n += 1
+	return w + 8 * K.S * maxf(0, n - 1)
+
+# A control's least width before it's on screen: Godot leaves a chip's padding and a row's gaps out of
+# get_combined_minimum_size until a frame after it's added (a chip came out 24 short), so those are
+# added here from the chip's own style and the row's own gap.
+static func _min_w(n: Control) -> float:
+	var kids: Array = n.get_children().filter(func(c): return c is Control and c.visible)
+	var w := 0.0
+	if n is PanelContainer:
+		for c in kids:
+			w = maxf(w, _min_w(c))
+		var sb: StyleBox = n.get_theme_stylebox("panel")
+		w += sb.get_minimum_size().x if sb != null else 0.0
+	elif n is HBoxContainer:
+		for c in kids:
+			w += _min_w(c)
+		w += n.get_theme_constant("separation") * maxf(0, kids.size() - 1)
+	elif n is MarginContainer:
+		for c in kids:
+			w = maxf(w, _min_w(c))
+		w += n.get_theme_constant("margin_left") + n.get_theme_constant("margin_right")
+	elif n is Container:
+		for c in kids:
+			w = maxf(w, _min_w(c))
+	else:
+		w = n.get_combined_minimum_size().x
+	return maxf(w, n.custom_minimum_size.x)
+
+# ••• : the buttons that didn't fit, one a row with a line saying what each does; a lit one ticked.
+func _more_menu(gone: Array) -> void:
+	var v := K.VB(4)
+	for it in gone:
+		var row := K.HB(10, [K.expand(K.VB(0, [K.L(it.name, t.fb, 15, t.accent if it.lit else t.text), K.L(it.sub, t.fb, 11, t.text2)])),
+			K.center_v(K.icon("check" if it.lit else "none", t.accent, 14))])
+		var p := K.P({"fill": Color(t.accent, 0.1 if it.lit else 0.03), "radius": 10}, row, [10, 6, 10, 6])
+		var fn: Callable = it.fn
+		K.on_tap(p, func():
+			_close_pop()
+			fn.call())
+		v.add_child(p)
+	_pop(v, Vector2(maxf(12.0, size.x / K.S - 300 - 24 - 10), 52))
 
 # A map taken off the list: "Get maps" doesn't bring it back, and its picture goes when no
 # character (nor the DM's screen) still has it.
