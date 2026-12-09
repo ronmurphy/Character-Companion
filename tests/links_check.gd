@@ -190,6 +190,17 @@ func _run() -> void:
 	eq("Codex's ask by id: allowed", str(ans.outcome.get("optionId", "")), "allow_once")
 	ans = al._on_request("session/request_permission", {"toolCall": {"toolCallId": "exec-unknown", "kind": "execute"},
 		"options": [{"optionId": "allow_once", "kind": "allow_once"}, {"optionId": "cancel", "kind": "reject_once"}]})
+	# A sign-in nobody finishes: given up after ten minutes, so asking again can try once more.
+	var sd2 = AgentDesk.new()
+	sd2.ch = ch
+	al.desk = sd2
+	al.state = "starting"
+	al._io = FileAccess.open("res://project.godot", FileAccess.READ)  # something to poll
+	al.sign_in_limit = 0
+	al._sign_in_ms = 1
+	al._queue = ["How much HP?"]
+	al._process(0.0)
+	eq("sign-in given up: failed, the question dropped, a note", [al.state, al._queue.size(), str(sd2.messages[-1].text).contains("10 minutes")], ["failed", 0, true])
 	eq("an ask for a call never announced: refused", str(ans.outcome.get("optionId", "")), "cancel")
 	al.free()
 	eq("sign-in: a terminal way is skipped", Acp.browser_sign_in([{"methodId": "login", "type": "terminal", "name": "Log in"}]).is_empty(), true)

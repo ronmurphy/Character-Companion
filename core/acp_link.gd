@@ -45,6 +45,9 @@ var _last_use := 0
 var _mem := {}  # this character's chat for this agent (core/agent_memory.gd): session, brief
 var _auth_methods: Array = []  # from initialize: how the agent signs in
 var _signing_in := false  # one sign-in per start
+var _sign_in_ms := 0  # when the browser sign-in began (0: none waiting)
+const SIGN_IN_MS := 10 * 60 * 1000  # a sign-in nobody finished: give up, so the next question can try again
+var sign_in_limit := SIGN_IN_MS  # tests shorten it
 var _takes_system := false  # the agent takes our instructions as its system prompt (ACP systemPrompt)
 var _calls := {}  # toolCallId → the tool call as announced (Codex asks permission with the id only)
 const IDLE_MS := 15 * 60 * 1000  # an idle agent is stopped; the next question starts a new one
@@ -172,6 +175,7 @@ func start() -> void:
 		for k in env:
 			OS.set_environment(k, env[k])
 	_signing_in = false
+	_sign_in_ms = 0
 	var info: Dictionary = OS.execute_with_pipe(cmd[0], PackedStringArray(cmd[1]), true)
 	if info.is_empty():
 		_fail("Couldn't start " + str(cmd[0]))
@@ -267,10 +271,14 @@ static func browser_sign_in(methods: Array) -> Dictionary:
 
 func _sign_in(way: Dictionary) -> void:
 	_signing_in = true
+	_sign_in_ms = Time.get_ticks_msec()
 	var service := str(way.get("name", _who()))
 	desk.set_status("Waiting for you to sign in…")
 	desk.say("note", "%s needs you to sign in with %s once. Your browser opens: sign in there, then come back here. Your question is answered after." % [_who(), service])
 	_request("authenticate", {"methodId": str(way.get("id", way.get("methodId", "")))}, func(_r2: Dictionary, e):
+		if _sign_in_ms == 0:  # given up already
+			return
+		_sign_in_ms = 0
 		if e != null:
 			_fail("The sign-in didn't finish: %s. Ask again to try once more." % str(e.get("message", e)))
 			return
@@ -362,6 +370,11 @@ func _notify(method: String, params: Dictionary) -> void:
 
 func _process(_d: float) -> void:
 	if _io == null:
+		return
+	if _sign_in_ms > 0 and state == "starting" and Time.get_ticks_msec() - _sign_in_ms > sign_in_limit:
+		_sign_in_ms = 0
+		_queue.clear()
+		_fail("The sign-in wasn't finished in 10 minutes. Ask again to try once more.")
 		return
 	if state == "ready" and _last_use > 0 and Time.get_ticks_msec() - _last_use > IDLE_MS:
 		stop()

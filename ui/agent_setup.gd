@@ -82,7 +82,7 @@ func _build() -> void:
 	var found := Acp.command_for("claude").size() > 0 if pc else false
 	_body.add_child(_option("claude", "Claude Code on this computer",
 		("Found · uses this computer's Claude sign-in" if found else "Not found: install Node.js, then npm install -g " + Acp.NPM_PACKAGE) if pc else "On a laptop or Chromebook only", pc))
-	var acp := _option("acp", "Another ACP agent", "Codex (sign in with ChatGPT, free accounts too), Copilot… any agent that speaks ACP. It only gets this app's tools: its own are refused.", pc)
+	var acp := _option("acp", "Another ACP agent", "Codex (sign in with ChatGPT, free accounts too), Gemini CLI, Copilot… any agent that speaks ACP. Codex gets only this app's tools; other agents may still use their own to read this computer's files.", pc)
 	if _a.kind == "acp":
 		_cmd = _field(_a.acp_command, "Command, e.g. codex-acp (npm install -g @agentclientprotocol/codex-acp)")
 		acp.get_meta("box").add_child(_cmd)
