@@ -508,6 +508,8 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 	var go := func(n: int):
 		var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": str(state.target),
 			"attack": str(send.attack), "dmg": n, "type": str(send.type), "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false)}
+		if send.get("dc", false) and not send.has("roll"):
+			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		state["sent"] = net.send_hit(str(state.target_dev), h)
 		mv._show_token_bar()
 	if send.get("dc", false) and not send.has("roll"):
@@ -518,7 +520,9 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				_ask(mv, tk, state, str(state.target_dev)), true)
 			ask.name = "AskToRoll"
 			ask.tooltip_text = "Their phone asks them to roll the %s save; the damage follows" % str(send.dc_ab)
-			col.add_child(K.HB(0, [ask, K.expand(K.gap(0))]))
+			var ask_row := K.HB(0, [ask, K.expand(K.gap(0))])
+			col.add_child(ask_row)
+			col.move_child(ask_row, row.get_index())  # the main way first, "or" the DM's own call under it
 			row.add_child(K.center_v(K.L("or", t.fb, 12, t.text2)))
 		row.add_child(mv._chip(K.L("Failed: send %d ›" % int(send.dmg), t.fb, 13, t.bg.fill2 if not send.has("dc_n") else t.text), go.bind(int(send.dmg)), not send.has("dc_n")))
 		row.add_child(mv._chip(K.L("Saved: send %d ›" % (int(send.dmg) / 2), t.fb, 13, t.accent), go.bind(int(send.dmg) / 2)))
@@ -576,7 +580,7 @@ static func _asked_rows(mv, tk: Dictionary, state: Dictionary, net) -> Control:
 				var ab := str(send.get("dc_ab", "")).substr(0, 3).to_lower()
 				var b := int(Rules.compute(sh).get("saves", {}).get(ab, {}).get("total", 0)) if not sh.is_empty() else 0
 				var rr: Dictionary = await RollPad.ask(mv.get_tree(), t, "%s's %s save" % [str(xx.to), ab.to_upper()], "d20", b,
-					"The number on their d20. DC %d: half damage on a success." % int(send.get("dc_n", 0)))
+					"The number on their d20. DC %d: half damage on a success." % int(send.get("dc_n", 0)), str(xx.to))
 				if rr.has("n") and not net.log_entry(str(xx.id)).has("taken"):
 					xx["typed"] = int(rr.n)
 					net.send_save_num(str(xx.dev), str(xx.id), int(rr.n))

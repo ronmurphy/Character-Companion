@@ -47,14 +47,15 @@ static func dice_range(expr: String) -> Vector2i:
 	return Vector2i(maxi(lo, 1), maxi(hi, 1))
 
 # Ask for a real roll. note: a line under the question (advantage: "Roll two d20s, keep the higher").
-static func ask(tree: SceneTree, theme: Dictionary, title: String, dice: String, add: int, note := "") -> Dictionary:
+# whose: the DM typing a player's number ("What did Eri's d20 show?"); "" is the player's own.
+static func ask(tree: SceneTree, theme: Dictionary, title: String, dice: String, add: int, note := "", whose := "") -> Dictionary:
 	var p = load("res://ui/roll_pad.gd").new()
-	p.setup(theme, title, dice, add, note)
+	p.setup(theme, title, dice, add, note, whose)
 	tree.root.add_child(p)
 	var r: Dictionary = await p.done
 	return r
 
-func setup(theme: Dictionary, title: String, dice: String, add: int, note := "") -> Control:
+func setup(theme: Dictionary, title: String, dice: String, add: int, note := "", whose := "") -> Control:
 	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
 	what = dice
 	bonus = add
@@ -70,7 +71,7 @@ func setup(theme: Dictionary, title: String, dice: String, add: int, note := "")
 	K.on_tap(dim, _finish.bind({"cancel": true}))
 	var v := K.VB(10)
 	v.add_child(K.L(title, t.fb, 14, t.text2))
-	v.add_child(K.L("What's the total?" if dice == "total" else ("What did your %s show?" % dice if dice.begins_with("d") else "What did the dice show? (%s)" % dice), t.fh, 21, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(K.L("What's the total?" if dice == "total" else ("What did %s %s show?" % ["your" if whose == "" else whose + "'s", dice] if dice.begins_with("d") else "What did the dice show? (%s)" % dice), t.fh, 21, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if note != "":
 		v.add_child(K.L(note, t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	_shown = K.L("", t.fn, 32, t.text, HORIZONTAL_ALIGNMENT_CENTER)

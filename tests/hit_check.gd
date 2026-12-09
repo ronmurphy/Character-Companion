@@ -33,6 +33,20 @@ func _initialize() -> void:
 	ok("Hellish Rebuke offered", "Hellish Rebuke" in names, names)
 	ok("its cost is a pact slot", rs.size() > 0 and str(rs[0].cost) == "1 pact slot", rs)
 	ok("nothing that isn't about being hit", not names.any(func(n): return n in Reactions.NOT_HIT), names)
+	# The DM's call for a trap's save: no creature to rebuke; a monster's breath asked from its card: yes.
+	ok("a trap's save: no Hellish Rebuke", not Reactions.for_hit(ch, "fire", {"ask": true, "save_ab": "dex"}).any(func(x): return x.name == "Hellish Rebuke"))
+	ok("a monster's breath: Hellish Rebuke", Reactions.for_hit(ch, "fire", {"ask": true, "from_card": true, "save_ab": "dex"}).any(func(x): return x.name == "Hellish Rebuke"))
+	# Shield (put on a copy): only against an attack roll it can turn into a miss (found 2026-12-09:
+	# offered against a dragon's breath, and against a 21 on AC 12).
+	var chs: Dictionary = ch.duplicate(true)
+	chs.spells.append({"name": "Shield", "level": 1, "castingTime": "1 Reaction", "prepared": true, "description": "An invisible barrier: +5 to AC when you are hit by an attack."})
+	var ac0 := int(Rules.compute(chs).armorClass.total)
+	var has_sh := func(h: Dictionary) -> bool: return Reactions.for_hit(chs, "slashing", h).any(func(x): return x.name == "Shield")
+	ok("Shield against AC + 2", has_sh.call({"roll": ac0 + 2, "ac": ac0}))
+	ok("no Shield against AC + 5 (still hits)", not has_sh.call({"roll": ac0 + 5, "ac": ac0}))
+	ok("no Shield against a crit", not has_sh.call({"roll": ac0 + 1, "ac": ac0, "crit": true}))
+	ok("no Shield against a save", not has_sh.call({"save_ab": "dex"}) and not has_sh.call({"is_save": true}))
+	ok("Shield when the roll isn't known", has_sh.call({}))
 	# A hit: 7 slashing, straight on.
 	net.take_hit({"id": "h1", "from": "Goblin 1", "art": "goblin", "attack": "Scimitar", "dmg": 7, "type": "slashing", "roll": 19, "ac": 13})
 	ok("7 slashing taken", hp(ch) == full - 7, [full, hp(ch)])
@@ -69,6 +83,12 @@ func _initialize() -> void:
 	net._fix("h2", -1, "Undo")
 	ok("Undo: HP and temp back", hp(ch) == full and int(Play._state(ch).tempHp) == 5, [hp(ch), Play._state(ch).tempHp])
 	Play.set_temp(ch, 0)
+	# A failed save that put a condition on: Undo takes it off too (found 2026-12-09: Eri stayed prone).
+	net.take_hit({"id": "h3", "from": "A pit trap", "dmg": 0, "save_ab": "dex", "dc": 30, "save_d": 1, "cond_fail": "Prone", "save_only": true, "ask": true})
+	ok("the failed save: prone", Play.has_condition(ch, "Prone"))
+	net._fix("h3", -1, "Undo")
+	ok("Undo: not prone any more", not Play.has_condition(ch, "Prone"))
+	ok("the log says undone", net.log_entry("h3").get("undone", false) == true, net.log_entry("h3"))
 	# Resistance halves (rounded down), immunity stops it.
 	ch["_test_def"] = true
 	var res_before := hp(ch)

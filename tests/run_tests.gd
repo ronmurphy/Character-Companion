@@ -809,6 +809,9 @@ func _initialize() -> void:
 		TargetPick.spell_reach({"healing": "1d8", "computed": {"range": {"origin": "Touch"}, "damage": null}}),
 		TargetPick.spell_reach({"computed": {"range": {"origin": "Self", "aoeType": "Cone"}, "damage": {}}}),
 		TargetPick.spell_reach({"computed": {"range": {"origin": "Touch"}, "damage": null}})], [120, 5, -1, -1, -1])
+	var TN = load("res://core/table_net.gd")
+	eq("a new player's token: between the other players", TN._free_square({"grid": {"across": 10, "down": 8}, "tokens": [{"c": 4, "r": 4, "owner": "a"}, {"c": 6, "r": 4, "me": true}]}), Vector2i(5, 4))
+	eq("no players yet: by the middle, not on the goblin", TN._free_square({"grid": {"across": 10, "down": 8}, "tokens": [{"c": 5, "r": 4, "name": "Goblin"}]}), Vector2i(4, 3))
 	eq("target: squares between tokens (an ogre is 2 x 2)", [TargetPick.gap({"c": 0, "r": 0}, {"c": 1, "r": 1}), TargetPick.gap({"c": 0, "r": 0}, {"c": 3, "r": 0, "art": "ogre"})], [1, 3])
 	var tcc := {"spells": [{"name": "Shield", "level": 1}, {"name": "Fire Bolt", "level": 0}], "spellSlots": {"standard": [{"level": 1, "max": 2, "used": 2}]}}
 	eq("cast: can it be cast (slots spent, cantrip)", [Play.can_cast(tcc, 0), Play.can_cast(tcc, 1)], [false, true])

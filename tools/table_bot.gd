@@ -16,6 +16,8 @@
 #   heal <n> | temp <n>       my own HP
 #   rage <on | off>           an ability in play (core/effects.gd), by name: fx <name> <on|off>
 #   react <name>              use a reaction offered on the last hit (out.log lists them)
+#   save roll [adv|dis] | save <n>   answer the DM's call for a save (out.log says SAVE ASKED): the app
+#                             rolls it, or the number from my own d20
 #   DM only (the host made this device the DM, or it hosts):
 #   hit <player> <dmg> <type> [from…]   send damage (the player's name or a bit of it)
 #   undo <hit id | last>      give a hit back
@@ -109,6 +111,7 @@ func _run() -> void:
 			say("status: " + last_status)
 		if Engine.get_process_frames() % 10 == 0:
 			_commands()
+			_saves_asked()
 		if Time.get_ticks_msec() - _state_at > 1000:
 			_state_at = Time.get_ticks_msec()
 			_write_state()
@@ -116,6 +119,19 @@ func _run() -> void:
 	for i in 20:
 		await process_frame
 	quit()
+
+# The DM's call for a save (ui/save_ask.gd) or a save's roll pad open: say so once.
+var _seen_saves := {}
+func _saves_asked() -> void:
+	for hid in net._save_pads:
+		if _seen_saves.has(hid):
+			continue
+		_seen_saves[hid] = true
+		var p = net._save_pads[hid]
+		if p.get("_ab") != null:
+			say("SAVE ASKED (%s): %s save%s · %s · my bonus %+d · answer: save roll [adv|dis] or save N" % [hid, str(p._ab).to_upper(), "" if p._hide else " DC %d" % p._dc, p._what, p._bonus])
+		else:
+			say("SAVE PAD (%s): a roll pad for a save · answer: save N" % hid)
 
 var _seen_log := {}
 func _on_log() -> void:
@@ -127,7 +143,7 @@ func _on_log() -> void:
 		say("history: " + _short(e))
 		if str(e.get("k", "")) == "hit" and str(e.get("to_dev", "")) == Net.device_id() and e.has("taken") and not e.get("undone", false) and str(e.get("id", "")) != str(_last_hit.get("id", "")):
 			_last_hit = e.duplicate()
-			_offered = Reactions.for_hit(ch, str(e.get("type", "")))
+			_offered = Reactions.for_hit(ch, str(e.get("type", "")), e)
 			say("HIT on me: %d %s from %s · HP %s/%s · reactions: %s" % [int(e.taken), e.get("type", ""), e.get("from", "?"), e.get("hp", "?"), e.get("hp_max", "?"),
 				", ".join(_offered.map(func(r): return "%s (%s)" % [r.name, r.cost])) if _offered.size() else "none"])
 
@@ -273,6 +289,18 @@ func _do(line: String) -> void:
 			_offered = []
 			_save()
 			say("used %s: %s" % [r[0].name, " · ".join(msg.get("lines", []))])
+		"save":
+			if net._save_pads.is_empty():
+				say("no save asked")
+				return
+			var p = net._save_pads.values()[0]
+			if a.size() and str(a[0]) == "roll" and p.get("_ab") != null:
+				p._mode = {"adv": 1, "dis": 2}.get(str(a[1]) if a.size() > 1 else "", 0)
+				p._roll()
+			elif a.size() and str(a[0]).is_valid_int():
+				p._finish({"n": int(a[0])})
+			else:
+				say("save roll [adv|dis] | save N")
 		"hit":
 			if not net.is_dm():
 				say("not the DM")

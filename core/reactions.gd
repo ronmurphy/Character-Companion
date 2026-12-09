@@ -40,9 +40,21 @@ static func _hit_words(text: String) -> bool:
 # The reactions this character could take now, for this hit: [{name, effect, kind: "spell" |
 # "feature", i (the spell's index), cost (a short text), ...KNOWN's fields}]. Spells need a slot
 # (or a use) left; features with uses need one left. dmg_type: the hit's ("" if unknown).
-static func for_hit(ch: Dictionary, dmg_type := "") -> Array:
+# Only against an attack roll: no use against a save (a breath, a trap; found 2026-12-09: Shield was
+# offered against a dragon's Poison Breath).
+const ATTACK_ONLY := ["Shield", "Uncanny Dodge", "Deflect Missiles", "Deflect Attacks", "Parry", "Warding Flare", "Defensive Duelist"]
+
+# h: the hit, when known: a save (save_ab) rules out ATTACK_ONLY; the DM's call for a save that isn't
+# a monster's (a trap, a fall: ask without from_card) has no creature to rebuke.
+static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	var out := []
 	var seen := {}
+	var save: bool = str(h.get("save_ab", "")) != "" or h.get("is_save", false) == true
+	var no_creature: bool = h.get("ask", false) == true and h.get("from_card", false) != true
+	# Shield's +5 AC can't turn this hit into a miss: a crit, or the roll beats the AC by 5 or more.
+	var roll := int(h.get("roll", 0))
+	var ac := int(h.get("ac", 0))
+	var shield_late: bool = h.get("crit", false) == true or (roll > 0 and ac > 0 and roll >= ac + 5)
 	var spells: Array = U.ag(ch, "spells")
 	for i in spells.size():
 		var sp: Dictionary = spells[i]
@@ -54,7 +66,7 @@ static func for_hit(ch: Dictionary, dmg_type := "") -> Array:
 		var k: Dictionary = KNOWN.get(name, {})
 		if k.is_empty() and not _hit_words(str(sp.get("description", ""))):
 			continue
-		if k.get("effect", "") == "skip" or not _type_ok(k, dmg_type):
+		if k.get("effect", "") == "skip" or not _type_ok(k, dmg_type) or (save and name in ATTACK_ONLY) or (no_creature and k.get("effect", "") == "rebuke") or (shield_late and k.get("effect", "") == "shield"):
 			continue
 		var lv := Play.quick_level(ch, i)
 		if lv < 0:
@@ -77,6 +89,8 @@ static func for_hit(ch: Dictionary, dmg_type := "") -> Array:
 		if k.is_empty() and not _hit_words(str(f.get("description", ""))):
 			continue
 		if k.get("effect", "") in ["skip", "rebuke"] and name != "Wrath of the Storm" or not _type_ok(k, dmg_type):
+			continue
+		if (save and name in ATTACK_ONLY) or (no_creature and k.get("effect", "") == "rebuke"):
 			continue
 		var res := _resource(ch, name)
 		if not res.is_empty() and int(U.num(res.get("used"))) >= int(U.num(res.get("max"))):

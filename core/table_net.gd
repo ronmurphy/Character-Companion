@@ -232,7 +232,8 @@ func send_hit(device: String, h: Dictionary) -> String:
 	var e := {"id": h.id, "k": "hit", "from": str(h.get("from", "")), "from_id": str(h.get("from_id", "")), "art": str(h.get("art", "")), "to": str(h.get("to", "")), "to_dev": device,
 		"attack": str(h.get("attack", "")), "dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "roll": int(h.get("roll", 0)), "ac": int(h.get("ac", 0)), "at": Time.get_unix_time_from_system()}
 	if h.get("ask", false) == true:
-		e.merge({"ask": true, "save_ab": str(h.get("save_ab", "")), "dc": int(h.get("dc", 0)), "save_only": h.get("save_only", false) == true})
+		e.merge({"ask": true, "save_ab": str(h.get("save_ab", "")), "dc": int(h.get("dc", 0)), "save_only": h.get("save_only", false) == true,
+			"from_card": h.get("from_card", false) == true})
 	log_put(e)
 	_route(device, {"t": "hit", "h": h})
 	return str(h.id)
@@ -893,7 +894,7 @@ func take_hit(h: Dictionary) -> void:
 	var dstate: String = Play.death_state(ch)
 	# A hit while down: its failed saves (an Undo takes them back, _fix).
 	var fails := int(ds1.fail) - int(ds0.fail) if hp0 <= 0 else 0
-	_hits[str(h.get("id", ""))] = {"hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails)}
+	_hits[str(h.get("id", ""))] = {"hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails), "cond": str(h.get("cond_put", ""))}
 	h["taken"] = dmg
 	h["note"] = note
 	h["hp_was"] = hp0
@@ -924,6 +925,19 @@ func _fix(id: String, back: int, why: String) -> void:
 	var Rules = load("res://core/engine.gd")
 	var all := int(rec.hp_lost) + int(rec.temp_lost)
 	var n := all if back < 0 else mini(back, all)
+	# An Undo of a failed save takes off the condition it put on (found 2026-12-09: Eri stayed prone).
+	var cond := str(rec.get("cond", ""))
+	var cond_off: bool = back < 0 and cond != "" and Play.has_condition(ch, cond)
+	if cond_off:
+		Play.set_condition(ch, cond, false)  # the fight hears of it as any condition does (_fight_tick)
+		rec.cond = ""
+		if n <= 0:
+			_saved()
+			get_tree().call_group("cc_sheets", "outside_hit", 0)
+			turn_changed.emit()
+			log_put({"id": id, "k": "hit", "undone": true, "why": why})
+			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid it: you're not %s any more" % cond.to_lower(), "")
+			return
 	# An Undo of a hit taken while down takes back its failed death saves.
 	if back < 0 and int(rec.get("fails", 0)) > 0:
 		var ds: Dictionary = load("res://core/play.gd").death_saves(ch)
@@ -952,7 +966,7 @@ func _fix(id: String, back: int, why: String) -> void:
 	var hp := int(Rules.compute(ch).hitPoints.current)
 	var e := log_entry(id)
 	log_put({"id": id, "k": "hit", "back": int(e.get("back", 0)) + n, "undone": int(rec.hp_lost) + int(rec.temp_lost) == 0, "why": why, "hp": hp})
-	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM gave back %d HP%s" % [n, (" (%s)" % why) if why != "" else ""], "HP %d" % hp)
+	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM gave back %d HP%s%s" % [n, (" (%s)" % why) if why != "" else "", (": you're not %s any more" % cond.to_lower()) if cond_off else ""], "HP %d" % hp)
 
 # ---------- rewards (core/rewards.gd) ----------
 # When a fight ends, the DM's device makes a record of it: who fought, what was beaten, who did the
@@ -1494,7 +1508,11 @@ static func device_id() -> String:
 static func device_name() -> String:
 	var m := OS.get_model_name()
 	if OS.get_name() == "Android":
-		return "Tablet" if DisplayServer.screen_get_size().x >= 1600 or DisplayServer.screen_get_size().y >= 1600 else "Phone"
+		# By the screen's size in inches, not pixels (found 2026-12-09: the 1340 × 800 tablet said Phone,
+		# and a 1080 × 2400 phone would say Tablet): 7 inches across the corners or more is a tablet.
+		var px := Vector2(DisplayServer.screen_get_size())
+		var dpi := float(maxi(DisplayServer.screen_get_dpi(), 1))
+		return "Tablet" if px.length() / dpi >= 7.0 else "Phone"
 	return "Computer" if m in ["", "GenericDevice"] else m
 
 # This character's portrait, small enough for a token (a few KB), as base64 JPEG; "" for none.
@@ -1729,15 +1747,38 @@ func _add_host_token(rec: Dictionary) -> void:
 		rec["tokens"] = []
 	if rec.tokens.any(func(x): return x is Dictionary and x.get("me", false)):
 		return
-	var taken := {}
-	for tk in rec.tokens:
-		taken[Vector2i(int(tk.c), int(tk.r))] = true
-	var sq := Vector2i(0, 0)
-	while taken.has(sq):
-		sq.x += 1
+	var sq := _free_square(rec)
 	rec.tokens.append({"name": char_name(ch), "color": load("res://ui/map_view.gd").COLORS[0], "c": sq.x, "r": sq.y, "me": true, "frame": my_frame(ch), "id": new_id()})
 	MP.touch(rec)
 	_saved()
+
+# Where a new player's token goes: the free square nearest the other players' tokens, or the map's
+# middle (found 2026-12-09: at square 0,0 it hid under the DM's "Not here" panel and the dock).
+static func _free_square(rec: Dictionary) -> Vector2i:
+	var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+	var across := maxi(1, int(g.get("across", 20)))
+	var down := maxi(1, int(g.get("down", 20)))
+	var taken := {}
+	var sum := Vector2.ZERO
+	var n := 0
+	for tk in rec.get("tokens", []):
+		if not (tk is Dictionary):
+			continue
+		var at := Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0)))
+		taken[at] = true
+		if tk.get("me", false) or str(tk.get("owner", "")) != "":
+			sum += Vector2(at)
+			n += 1
+	var near := Vector2i((sum / n).round()) if n > 0 else Vector2i(across / 2, down / 2)
+	for ring in maxi(across, down):
+		for dr in range(-ring, ring + 1):
+			for dc in range(-ring, ring + 1):
+				if maxi(absi(dr), absi(dc)) != ring:
+					continue
+				var sq := near + Vector2i(dc, dr)
+				if sq.x >= 0 and sq.y >= 0 and sq.x < across and sq.y < down and not taken.has(sq):
+					return sq
+	return Vector2i.ZERO
 
 func _add_guest_token(id: int, p: Dictionary) -> void:
 	var rec := host_rec()
@@ -1755,12 +1796,7 @@ func _add_guest_token(id: int, p: Dictionary) -> void:
 				_saved()
 			return
 	var cols: Array = load("res://ui/map_view.gd").COLORS
-	var taken := {}
-	for tk in rec.tokens:
-		taken[Vector2i(int(tk.c), int(tk.r))] = true
-	var sq := Vector2i(0, 0)
-	while taken.has(sq):
-		sq.x += 1
+	var sq := _free_square(rec)
 	rec.tokens.append({"name": str(p.char), "color": cols[(rec.tokens.size() + 1) % cols.size()], "c": sq.x, "r": sq.y, "owner": str(p.device), "frame": str(p.get("frame", "")), "id": new_id()})
 	_saved()
 

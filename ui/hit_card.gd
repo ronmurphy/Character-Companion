@@ -86,7 +86,7 @@ static var _open_hits: Array = []
 static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	var t := _theme(ch)
 	var box := _layer(tree)
-	var reacts := Reactions.for_hit(ch, str(h.get("type", "")))
+	var reacts := Reactions.for_hit(ch, str(h.get("type", "")), h)
 	if is_instance_valid(_open) and _open.get_parent() == box:
 		_open_hits.append(h)
 		_open.queue_free()
@@ -472,7 +472,7 @@ static func _wait_row(tree: SceneTree, t: Dictionary, net, s: Dictionary) -> Con
 	elif not s.has("typed"):
 		row.add_child(K.center_v(_chip(t, "Type the number", t.accent, func():
 			var r: Dictionary = await RollPad.ask(tree, t, "%s's %s save" % [str(s.to), ab], "d20", int(s.bonus),
-				"The number on their d20. DC %d: %s on a success." % [int(s.dc), "half damage" if s.half else "no damage"])
+				"The number on their d20. DC %d%s." % [int(s.dc), "" if s.get("only", false) else ": %s on a success" % ("half damage" if s.half else "no damage")], str(s.to))
 			if r.has("n") and not s.done:
 				s["typed"] = int(r.n)
 				net.send_save_num(str(s.dev), str(s.hid), int(r.n))
