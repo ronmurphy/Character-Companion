@@ -144,7 +144,7 @@ func _do(line: String) -> void:
 			_mouse(a, true)
 			await process_frame
 			for i in range(1, 13):
-				var at := a.lerp(b, i / 12.0)
+				var at := _win(a.lerp(b, i / 12.0))
 				var mm := InputEventMouseMotion.new()
 				mm.position = at
 				mm.global_position = at
@@ -154,7 +154,7 @@ func _do(line: String) -> void:
 				await process_frame
 			_mouse(b, false)
 		"what":  # what a tap there lands on, and its parents' mouse filters
-			var at := Vector2(nums[0], nums[1])
+			var at := _win(Vector2(nums[0], nums[1]))
 			var mm := InputEventMouseMotion.new()
 			mm.position = at
 			mm.global_position = at
@@ -213,7 +213,13 @@ func _do(line: String) -> void:
 		_:
 			_out("  unknown command")
 
+# The app's coordinates (what texts and toks print) in the window's: they differ when the window
+# came out smaller than asked and the app is scaled to fit (seen 2026-12-09: 1247 × 779 for 1468 × 918).
+func _win(at: Vector2) -> Vector2:
+	return root.get_final_transform() * at
+
 func _mouse(at: Vector2, down: bool) -> void:
+	at = _win(at)
 	var ev := InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_LEFT
 	ev.pressed = down
@@ -224,8 +230,8 @@ func _mouse(at: Vector2, down: bool) -> void:
 
 func _tap(at: Vector2, hold_s := 0.0) -> void:
 	var mm := InputEventMouseMotion.new()
-	mm.position = at
-	mm.global_position = at
+	mm.position = _win(at)
+	mm.global_position = _win(at)
 	root.push_input(mm)
 	await process_frame
 	_mouse(at, true)

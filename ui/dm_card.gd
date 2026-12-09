@@ -48,31 +48,64 @@ static func _state(mv, tk: Dictionary) -> Dictionary:
 				state.target_dev = TableNet.device_id() if x.get("me", false) else str(x.get("owner", ""))
 	return state
 
-static func build(mv, tk: Dictionary, field: LineEdit, swatches: Control, frames: Control, remove: Control, phone: bool) -> Control:
+# The card, one column (the user's pick, 2026-12-09: mockups/shots/app/dm-dock-plan.png): it sits
+# in the DM's column, floats where the DM drags it, or floats on a phone. Head: the name (typed
+# to rename), "Token ▾" (colour, frame, layer, remove) and ×; then hit points, the numbers, the
+# attacks with the roll under them, who it attacks, its traits and the whole stat block.
+static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Control) -> Control:
 	var t: Dictionary = mv.t
 	var st := Monsters.stats(str(tk.get("art", "")))
 	var state := _state(mv, tk)
-	var hp_max := int(tk.get("hp_max", st.get("hp", 1)))
-	var hp := int(tk.get("hp", hp_max))
-	var left := K.VB(8)
+	var col := K.VB(8)
+	col.add_child(head(mv, field, look, close))
+	col.add_child(K.L("%s %s · CR %s · %s XP" % [str(st.get("size", "")), str(st.get("type", "")), cr_text(st.get("cr", 0)), _thousands(int(st.get("xp", 0)))],
+		t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	col.add_child(hp_box(mv, tk, int(tk.get("hp_max", st.get("hp", 1)))))
+	var down := _down_switch(mv, tk)
+	if down != null:
+		col.add_child(down)
+	col.add_child(_numbers(mv, st))
+	var acts: Array = st.get("actions", [])
+	for a in acts:
+		if str(a.get("name", "")) == "Multiattack":
+			col.add_child(K.L("ACTIONS · " + str(a.get("desc", "")).replace("The %s " % str(st.get("name", "")).to_lower(), "").trim_suffix("."),
+				t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	for i in acts.size():
+		if acts[i].has("hit") or acts[i].has("dmg"):
+			col.add_child(_attack_row(mv, tk, st, acts[i], i, state))
+	var result := _result(mv, tk, st, acts, state)
+	if result != null:
+		col.add_child(result)
+	var tl := K.L(target_text(mv, state), t.fb, 13, t.accent)
+	mv.set_meta("target_label", tl)  # a new sheet changes its HP in place (map_view._net_sheets_changed)
+	col.add_child(K.HB(0, [mv._chip(tl, func(): _pick_target(mv, state)), K.expand(K.gap(0))]))
+	var traits: Array = (st.get("traits", []) as Array).map(func(x): return str(x.name))
+	var more := K.L(("%s   ›  full stat block" % " · ".join(traits)) if traits.size() else "›  full stat block", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	K.on_tap(more, func(): _block(mv, st))
+	more.mouse_filter = Control.MOUSE_FILTER_STOP
+	col.add_child(more)
+	return col
+
+# The card's head: the name (any token's: it renames it), the look button and ×.
+static func head(mv, field: LineEdit, look: Control, close: Control) -> Control:
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if phone:
-		var close := K.L("×", t.fb, 24, t.text2, HORIZONTAL_ALIGNMENT_CENTER)
-		close.custom_minimum_size = Vector2(36, 36) * K.S
-		close.mouse_filter = Control.MOUSE_FILTER_STOP
-		K.on_tap(close, func():
-			mv._sel = -1
-			mv._show_token_bar()
-			mv._canvas.queue_redraw())
-		left.add_child(K.HB(6, [field, K.center_v(close)]))
-	else:
-		left.add_child(field)
-	left.add_child(K.L("%s %s · CR %s · %s XP" % [str(st.get("size", "")), str(st.get("type", "")), cr_text(st.get("cr", 0)), _thousands(int(st.get("xp", 0)))],
-		t.fb, 12, t.text2))
-	# Hit points: type an amount, then − (damage) or + (healing); empty means 1.
+	field.custom_minimum_size.x = 0
+	field.add_theme_font_override("font", mv.t.fh)
+	field.add_theme_font_size_override("font_size", int(18 * K.S))
+	var h := K.HB(6, [field])
+	if look != null:
+		h.add_child(K.center_v(look))
+	if close != null:
+		h.add_child(K.center_v(close))
+	return h
+
+# Hit points: type an amount, then − (damage) or + (healing); empty means 1.
+static func hp_box(mv, tk: Dictionary, hp_max: int) -> Control:
+	var t: Dictionary = mv.t
+	var hp := int(tk.get("hp", hp_max))
 	var amt := K.field(LineEdit.new(), t, 15, 6)
 	amt.placeholder_text = "0"
-	amt.custom_minimum_size.x = 56 * K.S
+	amt.custom_minimum_size.x = 48 * K.S
 	amt.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	amt.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	amt.add_theme_font_override("font", t.fb)
@@ -84,103 +117,88 @@ static func build(mv, tk: Dictionary, field: LineEdit, swatches: Control, frames
 		mv._changed()
 		mv._show_token_bar()
 		mv._canvas.queue_redraw()
-	var frac := float(hp) / maxf(1.0, hp_max)
-	var bar := K.drawn(Vector2(60, 8), func(c: Control):
+	var top := K.HB(4, [K.L(str(hp), t.fh, 22, t.danger if hp == 0 else t.text), K.center_v(K.L("/ %d" % hp_max, t.fb, 13, t.text2))])
+	var row := K.HB(8, [K.expand(K.VB(2, [K.L("HIT POINTS", t.fb, 10, t.text2), top, hp_bar(t, float(hp) / maxf(1.0, hp_max))])),
+		K.center_v(amt), K.center_v(_round(mv, "−", t.danger, func(): change.call(-1))), K.center_v(_round(mv, "+", t.success, func(): change.call(1)))])
+	return K.P({"fill": Color(t.bg.fill, 0.5), "radius": 10}, row, [10, 4, 8, 6])
+
+static func hp_bar(t: Dictionary, frac: float) -> Control:
+	var bar := K.drawn(Vector2(60, 6), func(c: Control):
 		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(t.text2, 0.22))
-		c.draw_rect(Rect2(Vector2.ZERO, Vector2(c.size.x * frac, c.size.y)), t.danger if frac < 0.5 else t.accent))
+		c.draw_rect(Rect2(Vector2.ZERO, Vector2(c.size.x * clampf(frac, 0, 1), c.size.y)), t.danger if frac < 0.5 else t.accent))
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var hp_row := K.HB(8, [K.VB(0, [K.L("HIT POINTS", t.fb, 10, t.text2), K.HB(4, [K.L(str(hp), t.fh, 22, t.danger if hp == 0 else t.text),
-		K.center_v(K.L("/ %d" % hp_max, t.fb, 13, t.text2))])]), K.center_v(bar), K.center_v(amt),
-		K.center_v(_round(mv, "−", t.danger, func(): change.call(-1))), K.center_v(_round(mv, "+", t.success, func(): change.call(1)))])
-	left.add_child(K.P({"fill": Color(t.bg.fill, 0.5), "radius": 10}, hp_row, [10, 4, 8, 4]))
-	# At 0: down, ticked; the DM may keep it standing at 1 HP (the user, 2026-12-07: "it may be
-	# plot that an enemy won't fall").
-	if hp == 0 and mv._is_monster(tk):
-		left.add_child(switch(t, [["Down", t.danger, "skull"], ["Stays up at 1", t.success, "Charmed"]], 0, func(_i: int):
-			tk["hp"] = 1
-			TableNet.restore_aims(mv._tokens(), tk)
-			var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
-			if net != null and net.role != "":
-				net.log_put({"k": "up", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "at": Time.get_unix_time_from_system()})
-			mv._changed()
-			mv._show_token_bar()
-			mv._canvas.queue_redraw()))
-	# AC, speed, passive Perception, and the abilities that matter most in a fight.
+	return bar
+
+# At 0: down, ticked; the DM may keep it standing at 1 HP (the user, 2026-12-07: "it may be
+# plot that an enemy won't fall").
+static func _down_switch(mv, tk: Dictionary) -> Control:
+	if int(tk.get("hp", 1)) != 0 or not mv._is_monster(tk):
+		return null
+	return switch(mv.t, [["Down", mv.t.danger, "skull"], ["Stays up at 1", mv.t.success, "Charmed"]], 0, func(_i: int):
+		tk["hp"] = 1
+		TableNet.restore_aims(mv._tokens(), tk)
+		var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+		if net != null and net.role != "":
+			net.log_put({"k": "up", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "at": Time.get_unix_time_from_system()})
+		mv._changed()
+		mv._show_token_bar()
+		mv._canvas.queue_redraw())
+
+# AC, speed, passive Perception, and the abilities that matter most in a fight, as small boxes.
+static func _numbers(mv, st: Dictionary) -> Control:
 	var ab: Array = st.get("abilities", [10, 10, 10, 10, 10, 10])
 	var pp := ""
 	var sm := RegEx.create_from_string("passive perception (\\d+)").search(str(st.get("senses", "")))
 	if sm != null:
 		pp = sm.get_string(1)
-	if phone:
-		left.add_child(K.L("AC %d  ·  Speed %s  ·  Passive %s  ·  STR %s  DEX %s  CON %s" % [int(st.get("ac", 0)), str(st.get("speed", "")).split(",")[0].replace(" ft.", ""), pp,
-			mod(ab[0]), mod(ab[1]), mod(ab[2])], t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	var stats := K.HB(6)
-	for pair in [["AC", str(int(st.get("ac", 0)))], ["SPEED", str(st.get("speed", "")).split(",")[0].replace(" ft.", "")], ["PASSIVE", pp],
-			["STR", mod(ab[0])], ["DEX", mod(ab[1])], ["CON", mod(ab[2])]]:
-		var b := K.P({"fill": Color(t.bg.fill, 0.5), "radius": 8}, K.VB(0, [K.L(pair[0], t.fb, 10, t.text2), K.L(pair[1], t.fh, 17, t.text)]), [8, 3, 8, 3])
+	return boxes(mv.t, [["AC", str(int(st.get("ac", 0)))], ["SPEED", str(st.get("speed", "")).split(",")[0].replace(" ft.", "")], ["PASSIVE", pp],
+		["STR", mod(ab[0])], ["DEX", mod(ab[1])], ["CON", mod(ab[2])]])
+
+static func boxes(t: Dictionary, pairs: Array) -> Control:
+	var row := K.HB(4)
+	for pair in pairs:
+		var b := K.P({"fill": Color(t.bg.fill, 0.5), "radius": 8}, K.VB(0, [K.L(pair[0], t.fb, 9, t.text2, HORIZONTAL_ALIGNMENT_CENTER), K.L(pair[1], t.fh, 16, t.text, HORIZONTAL_ALIGNMENT_CENTER)]), [3, 2, 3, 3])
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		stats.add_child(b)
-	if not phone:
-		left.add_child(stats)
-	# Attacks: those with a to-hit or damage. Multiattack, as a line above them.
-	var acts: Array = st.get("actions", [])
-	for a in acts:
-		if str(a.get("name", "")) == "Multiattack":
-			left.add_child(K.L("ACTIONS · " + str(a.get("desc", "")).replace("The %s " % str(st.get("name", "")).to_lower(), "").trim_suffix("."),
-				t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	var result := K.VB(4)
-	for i in acts.size():
-		var a: Dictionary = acts[i]
-		if not (a.has("hit") or a.has("dmg")):
-			continue
-		var info := []
-		if a.has("hit"):
-			info.append("%s to hit" % signed(int(a.hit)))
-		if a.has("dc"):
-			info.append("DC %d %s" % [int(a.dc.n), str(a.dc.ab)])
-		for d in a.get("dmg", []):
-			info.append("%s %s" % [d.dice, d.type])
-		if a.has("usage"):
-			info.append(str(a.usage))
-		var idx := i
-		var row := K.HB(6, [K.expand(K.VB(0, [K.L(str(a.name), t.fb, 14, t.text), K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
-			K.center_v(mv._chip(K.L("Roll", t.fb, 13, t.bg.fill2), func():
-				var near: Dictionary = await _close_in(mv, tk, a, state)
-				state.lines = near.lines + (_roll(st, a, mv, state) if near.ok else [])
-				if not near.ok:
-					state.erase("send")
+		row.add_child(b)
+	return row
+
+# An attack: its name and numbers, then Roll (the app rolls) or I rolled (the DM types the dice).
+static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: int, state: Dictionary) -> Control:
+	var t: Dictionary = mv.t
+	var info := []
+	if a.has("hit"):
+		info.append("%s to hit" % signed(int(a.hit)))
+	if a.has("dc"):
+		info.append("DC %d %s" % [int(a.dc.n), str(a.dc.ab)])
+	for d in a.get("dmg", []):
+		info.append("%s %s" % [d.dice, d.type])
+	if a.has("usage"):
+		info.append(str(a.usage))
+	var row := K.HB(6, [K.expand(K.VB(0, [K.L(str(a.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
+		K.center_v(mv._chip(K.L("Roll", t.fb, 13, t.bg.fill2), func():
+			var near: Dictionary = await _close_in(mv, tk, a, state)
+			state.lines = near.lines + (_roll(st, a, mv, state) if near.ok else [])
+			if not near.ok:
+				state.erase("send")
+			state.typing = -1
+			mv._show_token_bar(), true)),
+		K.center_v(mv._chip(K.L("I rolled", t.fb, 13, t.accent), func():
+			var near: Dictionary = await _close_in(mv, tk, a, state)
+			if not near.ok:
+				state.lines = near.lines
+				state.erase("send")
 				state.typing = -1
-				mv._show_token_bar(), true)),
-			K.center_v(mv._chip(K.L("I rolled", t.fb, 13, t.accent), func():
-				var near: Dictionary = await _close_in(mv, tk, a, state)
-				if not near.ok:
-					state.lines = near.lines
-					state.erase("send")
-					state.typing = -1
-				else:
-					state["pre"] = near.lines
-					state.typing = idx
-					state.lines = []
-				mv._show_token_bar()))])
-		left.add_child(K.P({"fill": Color(t.accent, 0.04), "radius": 8, "border": Color(t.accent, 0.3), "bw": 1.0}, row, [10, 4, 6, 4]))
-	# Traits by name, and the whole stat block.
-	var traits: Array = (st.get("traits", []) as Array).map(func(x): return str(x.name))
-	var more := K.L(("%s   ›  full stat block" % " · ".join(traits)) if traits.size() else "›  full stat block", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
-	K.on_tap(more, func(): _block(mv, st))
-	more.mouse_filter = Control.MOUSE_FILTER_STOP
-	if not phone:
-		left.add_child(more)
-	# Who it's attacking: a player's token (or any token not a monster).
-	var tl := K.L(target_text(mv, state), t.fb, 13, t.accent)
-	mv.set_meta("target_label", tl)  # a new sheet changes its HP in place (map_view._net_sheets_changed)
-	var tchip: Control = mv._chip(tl, func(): _pick_target(mv, state))
-	if not phone:
-		left.add_child(K.HB(0, [tchip, K.expand(K.gap(0))]))
-	# The right: look, then the roll.
-	var right := K.VB(10, [K.L("Colour", t.fb, 12, t.text2), swatches])
-	if frames != null:
-		right.add_child(frames)
-	right.add_child(K.HB(0, [remove, K.expand(K.gap(0))]))
+			else:
+				state["pre"] = near.lines
+				state.typing = idx
+				state.lines = []
+			mv._show_token_bar()))])
+	return K.P({"fill": Color(t.accent, 0.04), "radius": 8, "border": Color(t.accent, 0.3), "bw": 1.0}, row, [10, 4, 6, 4])
+
+# The roll under the attacks: the dice being typed, or the last roll with Send and End turn.
+static func _result(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dictionary) -> Control:
+	var t: Dictionary = mv.t
+	var result := K.VB(4)
 	if state.typing >= 0 and state.typing < acts.size():
 		result.add_child(_typed(mv, st, acts[state.typing], state))
 	elif state.lines.size():
@@ -192,39 +210,126 @@ static func build(mv, tk: Dictionary, field: LineEdit, swatches: Control, frames
 		var tr := _turn_row(mv, tk, state)
 		if tr != null:
 			result.add_child(tr)
-	if result.get_child_count():
-		right.add_child(K.P({"fill": Color(t.accent, 0.1), "radius": 10, "border": t.accent, "bw": 1.5}, result, [12, 8, 12, 8]))
-	if phone:
-		# One column: the fight first; the roll under the attacks; the look folded away.
-		left.add_child(K.HB(0, [tchip, K.expand(K.gap(0))]))
-		if result.get_child_count():
-			if result.get_parent() != null:
-				result.get_parent().remove_child(result)
-			left.add_child(K.P({"fill": Color(t.accent, 0.1), "radius": 10, "border": t.accent, "bw": 1.5}, result, [12, 8, 12, 8]))
-		left.add_child(more)
-		var look := K.L(("‹  Hide the look" if state.get("look", false) else "›  Look: colour, frame, remove"), t.fb, 13, t.accent)
-		look.mouse_filter = Control.MOUSE_FILTER_STOP
-		K.on_tap(look, func():
-			state["look"] = not state.get("look", false)
-			mv._show_token_bar())
-		left.add_child(look)
-		if state.get("look", false):
-			for c in [swatches, frames, remove]:
-				if c != null:
-					if c.get_parent() != null:
-						c.get_parent().remove_child(c)
-					left.add_child(K.HB(0, [c, K.expand(K.gap(0))]))
-		var col := left
-		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var sc := ScrollContainer.new()
-		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		K.slim_scrollbar(sc, t)
-		sc.add_child(col)
-		right.queue_free()
-		return sc
-	left.custom_minimum_size.x = 440 * K.S
-	right.custom_minimum_size.x = 290 * K.S
-	return K.HB(18, [left, right])
+	if result.get_child_count() == 0:
+		result.queue_free()
+		return null
+	return K.P({"fill": Color(t.accent, 0.1), "radius": 10, "border": t.accent, "bw": 1.5}, result, [12, 8, 12, 8])
+
+# "● Token ▾" by the name: colour, frame, Raise / Lower / Remove in a drop-down (the user's pick,
+# 2026-12-09). Its dot shows the token's colour. parts_fn() makes what goes in it.
+static func look_button(mv, tk: Dictionary, parts_fn: Callable) -> Control:
+	var t: Dictionary = mv.t
+	var colr := Color(str(tk.get("color", "#888888"))) if str(tk.get("color", "")) != "" else Color(0.55, 0.55, 0.6)
+	var dot := K.drawn(Vector2(12, 12), func(c: Control): c.draw_circle(c.size / 2, 5.5 * K.S, colr))
+	var hold := [null]  # the button, for where the drop-down opens (made after its tap)
+	var b: Control = mv._chip(K.HB(5, [K.center_v(dot), K.L("Token ▾", t.fb, 13, t.text)]), func():
+		# Each row's name beside it, as Frame is (the user, 2026-12-09), the same width so they line up.
+		var box := K.VB(10)
+		var parts: Array = parts_fn.call()  # made fresh each time: the last drop-down freed its own
+		if parts.size() and parts[0] != null and parts[0].get_child_count() > 0:
+			var lab := K.L("Colour", t.fn, 12, t.text2)
+			lab.custom_minimum_size.x = 48 * K.S
+			box.add_child(K.HB(6, [K.center_v(lab), parts[0], K.expand(K.gap(0))]))
+		for p in parts.slice(1):
+			if p != null:
+				box.add_child(K.HB(0, [p, K.expand(K.gap(0))]))
+		# Beside the card, over the map (towards the middle), level with the button: the card stays
+		# in view (2026-12-09, mockups/shots/app/dm-dock-mock-3.png).
+		var r: Rect2 = hold[0].get_global_rect()
+		var card: Rect2 = mv._card_node.get_global_rect() if is_instance_valid(mv._card_node) else r
+		var at: Vector2 = (Vector2(card.end.x + 6 * K.S, r.position.y) - mv.global_position) / K.S
+		if card.get_center().x - mv.global_position.x > mv.size.x / 2.0:
+			at.x = (card.position.x - 6 * K.S - mv.global_position.x) / K.S - 324
+		if mv.phone:
+			at = (r.position + Vector2(0, r.size.y + 6 * K.S) - mv.global_position) / K.S
+			at.x = minf(at.x, mv.size.x / K.S - 332)
+		mv._pop(box, Vector2(maxf(8, at.x), at.y))
+		mv._look_open = true)
+	hold[0] = b
+	b.tooltip_text = "Colour, frame, layer, remove"
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	return b
+
+# A player's card (the user's idea, 2026-12-09: the card follows the turn; mockups/shots/app/
+# dm-turn-card.png): what the DM needs on their turn, from their sheet at the table. Their hit
+# points are their own sheet's (damage comes by Send on a monster's card, healing by Heal).
+static func player(mv, tk: Dictionary, field: LineEdit, look: Control, close: Control) -> Control:
+	var t: Dictionary = mv.t
+	var col := K.VB(8)
+	col.add_child(head(mv, field, look, close))
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	var dev := TableNet.device_id() if tk.get("me", false) else str(tk.get("owner", ""))
+	var sh: Dictionary = net.sheet_for(dev) if net != null and net.role != "" and dev != "" else {}
+	if sh.is_empty():
+		col.add_child(K.L("Their sheet isn't at the table yet.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		return col
+	var c: Dictionary = Rules.compute(sh)
+	var cls := []
+	for k in sh.get("classes", []):
+		if k is Dictionary:
+			cls.append("%s %d" % [str(k.get("name", "")), int(k.get("level", 0))])
+	col.add_child(K.L("Player · " + " / ".join(cls), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var hp := int(c.hitPoints.current)
+	var hp_max := int(c.hitPoints.max)
+	var tmp := int(c.hitPoints.get("temp", 0))
+	var top := K.HB(4, [K.L(str(hp), t.fh, 22, t.danger if hp == 0 else t.text), K.center_v(K.L("/ %d" % hp_max + ("  ·  temp %d" % tmp if tmp > 0 else ""), t.fb, 13, t.text2))])
+	col.add_child(K.P({"fill": Color(t.bg.fill, 0.5), "radius": 10}, K.VB(2, [K.L("HIT POINTS", t.fb, 10, t.text2), top, hp_bar(t, float(hp) / maxf(1.0, hp_max))]), [10, 4, 10, 6]))
+	# Down: their death saves, as they roll them on their own device.
+	var e: Dictionary = {}
+	if net.in_fight():
+		for x in net.fight.get("list", []):
+			if str(x.get("id", "")) == str(tk.get("id", "")):
+				e = x
+	if hp == 0:
+		var ds: Dictionary = e.get("ds", {}) if e.get("ds") is Dictionary else {}
+		var state := str(ds.get("state", "down"))
+		var line := K.HB(8, [K.center_v(K.L("Stable" if state == "stable" else ("Dead" if state == "dead" else "Down: death saves on their device"), t.fb, 13, t.success if state == "stable" else t.danger))])
+		if state == "down":
+			line.add_child(K.center_v(load("res://ui/death_saves.gd").pips(t, int(ds.get("success", 0)), int(ds.get("fail", 0)), 13.0)))
+		col.add_child(K.P({"fill": Color(t.danger, 0.1), "radius": 10, "border": Color(t.danger, 0.5), "bw": 1.0}, line, [10, 6, 10, 6]))
+	var speed := 30
+	for sp in c.get("speeds", []):
+		if str(sp.get("type", "")) == "walk":
+			speed = int(sp.value)
+	var pp := 10
+	for p in c.get("passives", []):
+		if str(p.get("id", "")) == "perception":
+			pp = int(p.total)
+	var nums := [["AC", str(int(c.armorClass.total))], ["SPEED", str(speed)], ["PASSIVE", str(pp)], ["INIT", signed(int(c.initiative.total))]]
+	for cast in c.get("casting", []):
+		nums.append(["SPELL DC", str(int(cast.dc))])
+		break
+	col.add_child(boxes(t, nums))
+	# Saves: for the monsters' spells and the traps.
+	var saves := []
+	for ab in ["str", "dex", "con", "int", "wis", "cha"]:
+		var sv = c.saves.get(ab, {})
+		saves.append([ab.to_upper(), signed(int(sv.get("total", 0))) if sv is Dictionary else "?"])
+	col.add_child(K.L("SAVES", t.fb, 10, t.text2))
+	col.add_child(boxes(t, saves))
+	# Conditions on them in the fight (with rounds left).
+	var conds := []
+	for cd in e.get("conds", []):
+		conds.append(str(cd.n) + ((" · %d rounds" % int(cd.left)) if int(cd.get("left", -1)) > 0 else ""))
+	if conds.size():
+		col.add_child(K.L("CONDITIONS", t.fb, 10, t.text2))
+		col.add_child(K.L("  ·  ".join(conds), t.fb, 13, Color("#e0a050") if t.bg.fill.get_luminance() < 0.5 else Color("#9a5a14"), HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	# Who they're aiming at: that monster's AC and hit points, to call a hit; a tap opens its card.
+	var aim := str(tk.get("target", ""))
+	var toks: Array = mv._tokens()
+	for i in toks.size():
+		if aim != "" and str(toks[i].get("id", "")) == aim:
+			var m: Dictionary = toks[i]
+			var ms := Monsters.stats(str(m.get("art", "")))
+			var txt := "Aiming at: %s" % str(m.get("name", "?"))
+			if not ms.is_empty():
+				txt += " · AC %d · HP %d/%d" % [int(ms.get("ac", 0)), int(m.get("hp", ms.get("hp", 0))), int(m.get("hp_max", ms.get("hp", 0)))]
+			var at := i
+			col.add_child(K.HB(0, [mv._chip(K.L(txt + " ›", t.fb, 13, t.accent), func():
+				mv._sel = at
+				mv._show_token_bar()
+				mv._canvas.queue_redraw()), K.expand(K.gap(0))]))
+	return col
 
 # A monster down at 0 HP: nobody attacks it any more, and it attacks nobody
 # (players at 0 HP keep theirs: they make death saves and may be healed).

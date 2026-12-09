@@ -16,6 +16,7 @@ const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const Area := preload("res://core/area.gd")
 const Monsters := preload("res://core/monsters.gd")
 const DmCard := preload("res://ui/dm_card.gd")
+const DmDock := preload("res://ui/dm_dock.gd")
 const Fight := preload("res://core/fight.gd")
 const TablePanel := preload("res://ui/table_panel.gd")
 
@@ -232,6 +233,13 @@ var _auto_view := false  # the view is the app's (centred on you), not yet moved
 func _view_area() -> Rect2:
 	var top := 50 * K.S  # under the bar
 	var r := fit_area if fit_area.size.x > 0 else Rect2(Vector2.ZERO, size)
+	# The DM's column (ui/dm_dock.gd): the map's part is beside it (Fit fits there; the bar centres there).
+	var col := column_rect() if is_inside_tree() else Rect2()
+	if col.size.x > 0:
+		if col.position.x < size.x / 2.0:
+			r = Rect2(col.end.x + 4 * K.S, r.position.y, r.end.x - col.end.x - 4 * K.S, r.size.y)
+		else:
+			r.size.x = col.position.x - 4 * K.S - r.position.x
 	return Rect2(r.position.x, maxf(r.position.y, top), r.size.x, r.end.y - maxf(r.position.y, top))
 
 func _my_token() -> int:
@@ -347,7 +355,12 @@ func _bench_r() -> float:
 # when there's room, else just inside.
 func _bench_x() -> float:
 	var r := _bench_r()
-	return _off.x - r * 1.5 if _off.x > r * 2.8 else maxf(_off.x, 0.0) + r * 1.5
+	# Beside the DM's column when it's down the left (it would hide the bench).
+	var left := 0.0
+	var col := column_rect()
+	if col.size.x > 0 and col.position.x < size.x / 2.0:
+		left = col.end.x + 4 * K.S
+	return _off.x - r * 1.5 if _off.x - left > r * 2.8 else maxf(_off.x, left) + r * 1.5
 
 # How many fit down the strip before it wraps to another column (a phone held sideways is short,
 # and its corner portrait sits at the bottom left).
@@ -781,9 +794,11 @@ func _aim_banner(c: Control, toks: Array, shown: String) -> void:
 	var fs := int(16 * K.S)
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var bottom := size.y - 16 * K.S
-	if is_instance_valid(_card_node) and _card_node.is_visible_in_tree():
-		bottom = minf(bottom, _card_node.get_global_rect().position.y - get_global_rect().position.y - 8 * K.S)
 	var cx := size.x / 2.0
+	if is_instance_valid(_card_node) and _card_node.is_visible_in_tree():
+		var cr: Rect2 = _card_node.get_global_rect()
+		if cr.position.x - global_position.x < cx and cr.end.x - global_position.x > cx:
+			bottom = minf(bottom, cr.position.y - get_global_rect().position.y - 8 * K.S)
 	if avoid.size.x > 0:
 		cx = avoid.position.x / 2.0 if avoid.position.x > size.x - avoid.end.x else (avoid.end.x + size.x) / 2.0
 	var box := Rect2(cx - w / 2 - 18 * K.S, bottom - 38 * K.S, w + 36 * K.S, 38 * K.S)
@@ -1941,6 +1956,7 @@ func _swatches(tk: Dictionary) -> Control:
 					c.draw_arc(c.size / 2, c.size.x * 0.48, 0, TAU, 24, t.accent, 2 * K.S, true))
 			K.on_tap(sw, func():
 				tk.color = col
+				_look_done()
 				_changed()
 				_show_token_bar()
 				_canvas.queue_redraw())
@@ -1948,7 +1964,9 @@ func _swatches(tk: Dictionary) -> Control:
 	return swatches
 
 func _frames(tk: Dictionary) -> Control:
-	var frames := K.HB(6, [K.center_v(K.L("Frame", t.fn, 12, t.text2))])
+	var flab := K.L("Frame", t.fn, 12, t.text2)
+	flab.custom_minimum_size.x = 48 * K.S  # as wide as "Colour" above it in Token ▾ (they line up)
+	var frames := K.HB(6, [K.center_v(flab)])
 	for fr in K.FRAMES:
 		var on: bool = fr == _token_frame(tk)
 		var b := K.drawn(Vector2(30, 30), func(c: Control):
@@ -1961,6 +1979,7 @@ func _frames(tk: Dictionary) -> Control:
 		b.tooltip_text = K.FRAME_NAMES[fr]
 		K.on_tap(b, func():
 			tk["frame"] = fr
+			_look_done()
 			_changed()
 			_show_token_bar()
 			_canvas.queue_redraw())
@@ -1969,6 +1988,9 @@ func _frames(tk: Dictionary) -> Control:
 
 func _show_token_bar() -> void:
 	_sync_turn()
+	if is_inside_tree():
+		# The turn order follows: the column's split, a phone's bar while a card is open.
+		get_tree().call_group("cc_turn_ui", "mark_dirty")
 	if is_instance_valid(_token_bar):
 		_token_bar.queue_free()
 	_token_bar = Control.new()
@@ -1997,15 +2019,41 @@ func _show_token_bar() -> void:
 			tk.name = field.text.strip_edges()
 			_changed()
 			_canvas.queue_redraw())
-	var swatches := _swatches(tk)
+	# One card for every token (the user's pick, 2026-12-09: mockups/shots/app/dm-dock-plan.png and
+	# dm-turn-card.png): a monster's with its stat block, a player's from their sheet, a plain one's
+	# hit points. "Token ▾" by the name holds the look; × closes it.
+	var look := DmCard.look_button(self, tk, _look_parts.bind(tk))
+	var close := _chip(K.L("×", t.fb, 15, t.text2), func():
+		_sel = -1
+		_show_token_bar()
+		_canvas.queue_redraw())
+	close.tooltip_text = "Close the card"
+	var rows: Control
+	var title := "Token"
+	if not Monsters.stats(str(tk.get("art", ""))).is_empty():
+		rows = DmCard.build(self, tk, field, look, close)
+		title = "Monster card"
+	elif tk.get("me", false) or str(tk.get("owner", "")) != "":
+		rows = DmCard.player(self, tk, field, look, close)
+		title = "Player card"
+	else:
+		rows = K.VB(8, [DmCard.head(self, field, look, close), _plain_hp_row(tk)])
+	_place_card(rows, title)
+
+# What "Token ▾" drops down (made fresh each time it opens): colour, a monster's frame, then
+# Raise, Lower and Remove.
+func _look_parts(tk: Dictionary) -> Array:
 	var raise_b := K.on_hold(_chip(K.L("Raise", t.fb, 13, t.text), _layer.bind(1)), _layer.bind(1, true))
 	var lower_b := K.on_hold(_chip(K.L("Lower", t.fb, 13, t.text), _layer.bind(-1)), _layer.bind(-1, true))
 	# Dimmed when it's already on top (or under) everything it touches (the user, 2026-12-07).
 	_layer_chips = [raise_b, lower_b]
 	_dim_layer_chips()
+	raise_b.tooltip_text = "Over the next token it overlaps (a hound at a giant's feet). Hold: to the very top"
+	lower_b.tooltip_text = "Under the next token it overlaps. Hold: to the very bottom"
 	var attack := _attack_chip(tk)
 	var remove := K.HB(6, ([attack] if attack != null else []) + [raise_b, lower_b,
 		_chip(K.L("Remove", t.fb, 13, t.danger), func():
+			_close_pop()
 			var gone_id := str(_tokens()[_sel].get("id", ""))
 			_tokens().remove_at(_sel)
 			untarget(gone_id)  # nobody attacks a token that's gone
@@ -2013,36 +2061,9 @@ func _show_token_bar() -> void:
 			_changed()
 			_show_token_bar()
 			_canvas.queue_redraw())])
-	raise_b.tooltip_text = "Over the next token it overlaps (a hound at a giant's feet). Hold: to the very top"
-	lower_b.tooltip_text = "Under the next token it overlaps. Hold: to the very bottom"
-	var frames: Control = null
 	# A token of no player (a monster): the DM picks its frame. A player's is their own choice.
-	if not tk.get("me", false) and str(tk.get("owner", "")) == "":
-		frames = _frames(tk)
-	var rows: Control
-	if not Monsters.stats(str(tk.get("art", ""))).is_empty():
-		# A monster with a stat block: the DM's card (the user's layout, 2026-12-06: option A of
-		# mockups/shots/app/dm-token-card-options.png).
-		rows = DmCard.build(self, tk, field, swatches, frames, remove, phone)
-		if phone:
-			# A phone: a panel down the right, the map and the monster still in view on the left
-			# (the user's pick, 2026-12-06: option 1 of mockups/shots/app/dm-card-phone-options.png).
-			var side := K.P(t.sheet, rows, [12, 8, 8, 8])
-			var w := clampf(size.x * 0.5, minf(420 * K.S, size.x - 80 * K.S), size.x - 80 * K.S)
-			side.position = Vector2(size.x - w, 0)
-			side.size = Vector2(w, size.y)
-			rows.custom_minimum_size = Vector2(w - 20 * K.S, size.y - 16 * K.S)
-			_token_bar.add_child(side)
-			K.full(_token_bar)
-			_token_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			return
-	else:
-		rows = K.VB(8, [K.HB(10, [field, K.center_v(swatches), K.center_v(remove)])])
-		if not tk.get("me", false) and str(tk.get("owner", "")) == "":
-			rows.add_child(_plain_hp_row(tk))
-		if frames != null:
-			rows.add_child(frames)
-	_place_card(rows)
+	var frames: Control = _frames(tk) if not tk.get("me", false) and str(tk.get("owner", "")) == "" else null
+	return [_swatches(tk), frames, remove]
 
 # A token with no stat block (a plain one, a picture with no SRD numbers): the app can't know its
 # hit points, so a heal or a hit had nothing to count from (the review, 2026-12-08). A stat block
@@ -2100,8 +2121,45 @@ func _attack_chip(tk: Dictionary) -> Control:
 
 # The card at the bottom, in the middle of the map that shows: beside a floating sheet, not under it.
 var _card_node: Control
+var _card_rows: Control
+var _card_scroll: ScrollContainer
+var _card_float := false
+var _card_drag := {}
+var _look_open := false  # "Token ▾" is down: a colour or frame picked closes it
 
-func _place_card(rows: Control) -> void:
+func _look_done() -> void:
+	if _look_open:
+		_look_open = false
+		_close_pop()
+
+# A player tapping someone else's token: its name and Attack, along the bottom (title "").
+# The DM's card (a title): in the column, or floating (see ui/dm_dock.gd).
+func _place_card(rows: Control, title := "") -> void:
+	if title == "":
+		_place_bottom(rows)
+		return
+	_card_float = phone or not dock_ok() or DmDock.floats("card")
+	var buttons := dock_ok()
+	var mode := "float" if _card_float else DmDock.side()
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(sc, t)
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(rows)
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var card := K.P(t.sheet, K.VB(6, [DmDock.strip(t, "Drag to move" if _card_float else title, mode, _dock_mode.bind("card"),
+		func(ev: InputEvent): DmDock.drag(ev, _card_node, self, "card", _card_drag, _dock_top()), buttons), sc]), [10, 6, 8, 8])
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_card_node = card
+	_card_rows = rows
+	_card_scroll = sc
+	_token_bar.add_child(card)
+	K.full(_token_bar)
+	_token_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lay_card()
+	_lay_card.call_deferred()  # again once the rows know their width (wrapped lines)
+
+func _place_bottom(rows: Control) -> void:
 	var card := K.P(t.sheet, rows, [12, 8, 12, 8])
 	_card_node = card
 	card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -2122,6 +2180,104 @@ func _place_card(rows: Control) -> void:
 	_token_bar.add_child(holder)
 	K.full(_token_bar)
 	_token_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+# The card where it goes: the column under the turn order (filling it), or floating where it
+# was put (a phone: down the right), as tall as its rows up to the screen's height.
+func _lay_card() -> void:
+	if not is_instance_valid(_card_node) or not is_instance_valid(_card_scroll) or _card_scroll.get_parent() == null:
+		return
+	var top := _dock_top()
+	var over: float = _card_node.get_combined_minimum_size().y - _card_scroll.custom_minimum_size.y
+	var rows_h: float = _card_rows.get_combined_minimum_size().y if is_instance_valid(_card_rows) else 0.0
+	if not _card_float:
+		var r := _card_rect()
+		_card_node.position = r.position
+		_card_node.size = r.size
+		_card_scroll.custom_minimum_size = Vector2(0, maxf(60 * K.S, r.size.y - over))
+		_card_node.size = r.size
+		return
+	var w := minf(DmDock.W * K.S, size.x - 60 * K.S)
+	var room := size.y - top - 8 * K.S
+	var h := minf(rows_h + over, room)
+	_card_scroll.custom_minimum_size = Vector2(0, maxf(60 * K.S, h - over))
+	var at := DmDock.float_at("card") * K.S
+	if phone or at.x < 0:
+		at = Vector2(size.x - w - 6 * K.S, top + (0.0 if phone else 8 * K.S))
+	at = DmDock.clamp_at(at / K.S, w / K.S, size / K.S, top / K.S) * K.S
+	_card_node.size = Vector2(w, 0)
+	_card_node.position = at
+	_card_node.size = Vector2(w, minf(_card_node.get_combined_minimum_size().y, room))
+
+# ---------- the DM's column (ui/dm_dock.gd) ----------
+
+# A tablet or a computer, tall enough, on the map the DM runs (the user, 2026-12-09: "for tablet
+# mode is the trigger, not the phone rail mode, but actual tablet or PC mode").
+func dock_ok() -> bool:
+	return not phone and size.y / K.S >= DmDock.MIN_H and _runs_tokens(current())
+
+func card_shown() -> bool:
+	return is_instance_valid(_card_node) and is_instance_valid(_card_scroll) and _card_node.is_inside_tree() and _sel >= 0
+
+func _card_docked() -> bool:
+	return dock_ok() and not DmDock.floats("card") and _sel >= 0 and _sel < _tokens().size()
+
+func _turn_docked() -> bool:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	return dock_ok() and net != null and net.in_fight() and DmDock.pref("dm_tracker", "list") == "list" and not DmDock.floats("turn")
+
+# Under the map's top bar (local).
+func _dock_top() -> float:
+	var top := 50 * K.S
+	if is_instance_valid(_bar):
+		top = maxf(top, _bar.get_global_rect().end.y - global_position.y + 6 * K.S)
+	return top
+
+# The column (local), or an empty rect when nothing is docked in it.
+func column_rect() -> Rect2:
+	if not (_turn_docked() or _card_docked()):
+		return Rect2()
+	var top := _dock_top()
+	var w := DmDock.W * K.S
+	var x := 8 * K.S if DmDock.side() == "left" else size.x - w - 8 * K.S
+	return Rect2(x, top, w, size.y - top - 8 * K.S)
+
+var _turn_used := 0.0  # the docked turn order's height (ui/turn_ui.gd says)
+
+func turn_used(h: float) -> void:
+	if absf(h - _turn_used) > 0.5:
+		_turn_used = h
+		_lay_card()
+
+func _card_rect() -> Rect2:
+	var col := column_rect()
+	var y := col.position.y + (_turn_used + 6 * K.S if _turn_used > 0 else 0.0)
+	return Rect2(col.position.x, y, col.size.x, col.end.y - y)
+
+# For ui/turn_ui.gd: where its list goes on the DM's map ({}: where it always went). mode is the
+# column's side, or "float"; max_h: up to half the column while a card shares it.
+func dock_turn() -> Dictionary:
+	if not dock_ok():
+		return {}
+	var top := _dock_top()
+	if DmDock.floats("turn"):
+		var at := DmDock.float_at("turn") * K.S
+		if at.x < 0:
+			at = Vector2(8 * K.S if DmDock.side() == "left" else size.x - (DmDock.W + 8) * K.S, top)
+		at = DmDock.clamp_at(at / K.S, DmDock.W, size / K.S, top / K.S) * K.S
+		return {"mode": "float", "at": global_position + at, "w": DmDock.W * K.S, "max_h": size.y - at.y - 8 * K.S, "top": global_position.y + top}
+	var col := column_rect()
+	if col.size.x <= 0:
+		col = Rect2(8 * K.S if DmDock.side() == "left" else size.x - (DmDock.W + 8) * K.S, top, DmDock.W * K.S, size.y - top - 8 * K.S)
+	var half := _card_docked()
+	return {"mode": DmDock.side(), "at": global_position + col.position, "w": col.size.x,
+		"max_h": (col.size.y - 6 * K.S) * 0.5 if half else col.size.y, "top": global_position.y + top}
+
+# A dock button on either part: the column moves, or the part pops out or back in.
+func _dock_mode(mode: String, part: String) -> void:
+	DmDock.set_mode(part, mode)
+	_show_token_bar()
+	get_tree().call_group("cc_turn_ui", "mark_dirty")
+	_canvas.queue_redraw()
 
 # ---------- play together (core/table_net.gd) ----------
 # The user's pick, 2026-12-06 (option C of mockups/shots/app/host-join-options.png): host this
@@ -2284,9 +2440,18 @@ func _monster_turn(net) -> void:
 	_turn_seen = key
 	_sync_turn()
 	var e := Fight.entry(f, str(f.cur))
-	if e.is_empty() or str(e.get("dev", "")) != "":
+	if e.is_empty():
 		return
 	var toks := _tokens()
+	if str(e.get("dev", "")) != "":
+		# A player's turn: their card (the user's idea, 2026-12-09: the card follows the turn).
+		for i in toks.size():
+			if str(toks[i].get("id", "")) == str(e.id) or (str(toks[i].get("owner", "")) == str(e.dev) and str(e.dev) != ""):
+				_sel = i
+				_show_token_bar()
+				_canvas.queue_redraw()
+				return
+		return
 	for i in toks.size():
 		if str(toks[i].get("id", "")) == str(e.id):
 			_sel = i

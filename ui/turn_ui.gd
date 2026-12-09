@@ -22,6 +22,7 @@ const Bonus := preload("res://core/bonus.gd")
 const Effects := preload("res://core/effects.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const PREFS := "user://app.cfg"
+const DmDock := preload("res://ui/dm_dock.gd")
 
 var t: Dictionary = {}
 var ch: Dictionary = {}  # the open character ({} for the DM's screen)
@@ -145,7 +146,29 @@ var force_mode := ""  # renders: "bar" or "list", without touching the device's 
 func list_mode() -> bool:
 	if force_mode != "":
 		return force_mode == "list"
+	if _map != null and is_instance_valid(_map):
+		# A phone: while a card is open the turn order folds to its bar, so the map stays in view
+		# between them (2026-12-09, mockups/shots/app/dm-turn-card.png 3).
+		if _map.phone and _map.has_method("card_shown") and _map.card_shown():
+			return false
+		# The DM's column (a tablet or a computer): a list in it unless the DM picked the bar.
+		if _map.has_method("dock_ok") and _map.dock_ok():
+			return DmDock.pref("dm_tracker", "list") == "list"
 	return _pref("tracker", "bar") == "list"
+
+func _set_tracker(mode: String) -> void:
+	if _map != null and is_instance_valid(_map) and _map.has_method("dock_ok") and _map.dock_ok():
+		DmDock.set_pref("dm_tracker", mode)
+	else:
+		_set_pref("tracker", mode)
+	if _map != null and is_instance_valid(_map) and _map.has_method("_show_token_bar") and _map.has_method("dock_ok") and _map.dock_ok():
+		_map._show_token_bar()  # the card takes the column, or shares it again
+
+func mark_dirty() -> void:
+	_dirty = true
+
+var _dock := {}  # the DM's map: where the list goes (map_view.dock_turn), {} elsewhere
+var _tdrag := {}
 
 func _hook(n) -> void:
 	if n == net:
@@ -199,6 +222,7 @@ func _place() -> Array:
 func _clear() -> void:
 	for c in get_children():
 		c.queue_free()
+	_report_used(0.0)
 	_tracker = null
 	_strip = null
 	_pill = null
@@ -219,7 +243,22 @@ func _build() -> void:
 	_pdeath = {}
 	_pill = null
 	# The tracker.
-	if _on_map and list_mode():
+	_dock = _map.dock_turn() if _on_map and _map != null and _map.has_method("dock_turn") else {}
+	if _on_map and list_mode() and not _dock.is_empty():
+		# The DM's column, or popped out of it (ui/dm_dock.gd): a strip on top with the dock buttons.
+		var mode: String = _dock.mode
+		var strip := DmDock.strip(t, "Drag to move" if mode == "float" else "Turn order", mode, func(m: String):
+			DmDock.set_mode("turn", m)
+			_dirty = true
+			if is_instance_valid(_map):
+				_map._show_token_bar()
+				_map._canvas.queue_redraw(),
+			func(ev: InputEvent): DmDock.drag(ev, _tracker, self, "turn", _tdrag, float(_dock.top)))
+		_tracker = _list(f, strip)
+		_tracker.position = _dock.at
+		_tracker.custom_minimum_size.x = _dock.w
+		_tracker.size = Vector2(_dock.w, 0)
+	elif _on_map and list_mode():
 		_tracker = _list(f)
 		_tracker.position = _area.position + Vector2(8, 0) * K.S
 		_tracker.custom_minimum_size.x = 260 * K.S
@@ -250,7 +289,18 @@ func _build() -> void:
 
 # Bars sit by their content's size: placed once it's known.
 func _layout() -> void:
-	if is_instance_valid(_scroll) and is_instance_valid(_inner):
+	var docked: bool = _on_map and list_mode() and not _dock.is_empty() and is_instance_valid(_tracker)
+	if docked and is_instance_valid(_scroll) and is_instance_valid(_inner):
+		# As tall as its rows need, up to max_h (half the column while a card shares it): the rows scroll.
+		_scroll.custom_minimum_size = Vector2.ZERO
+		var over: float = _tracker.get_combined_minimum_size().y
+		_scroll.custom_minimum_size = Vector2(0, maxf(40 * K.S, minf(_inner.get_combined_minimum_size().y, float(_dock.max_h) - over)))
+		_tracker.position = _dock.at
+		_tracker.size = Vector2(_dock.w, 0)
+		_tracker.size = Vector2(_dock.w, minf(_tracker.get_combined_minimum_size().y, float(_dock.max_h)))
+		_report_used(_tracker.size.y if _dock.mode != "float" else 0.0)
+	elif is_instance_valid(_scroll) and is_instance_valid(_inner):
+		_report_used(0.0)
 		var m := _inner.get_combined_minimum_size()
 		if _on_map and list_mode():
 			_scroll.custom_minimum_size = Vector2(0, minf(m.y, _area.size.y - 140 * K.S))
@@ -263,7 +313,7 @@ func _layout() -> void:
 		if not _on_map and is_instance_valid(_strip):
 			y = _area.end.y - _strip.get_combined_minimum_size().y - _tracker.get_combined_minimum_size().y - 12 * K.S
 		_tracker.position = Vector2(_area.position.x + (_area.size.x - w) / 2.0, y)
-	if is_instance_valid(_tracker) and _on_map and list_mode():
+	if is_instance_valid(_tracker) and _on_map and list_mode() and not docked:
 		var room := _area.size.y - (_strip.get_combined_minimum_size().y + 14 * K.S if is_instance_valid(_strip) else 0.0)
 		_tracker.size.y = minf(_tracker.get_combined_minimum_size().y, room)
 	if is_instance_valid(_strip):
@@ -283,6 +333,11 @@ func _layout() -> void:
 			if tr.intersects(want):
 				want.position.x = maxf(want.position.x, tr.end.x + 12 * K.S)
 		_pill.position = want.position
+
+# The DM's map: how much of its column the list takes (the card goes under it).
+func _report_used(h: float) -> void:
+	if _map != null and is_instance_valid(_map) and _map.has_method("turn_used"):
+		_map.turn_used(h)
 
 # ---------- faces ----------
 
@@ -407,7 +462,7 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 		hb.add_child(K.center_v(_attack_chip(m)))
 	if not sheet_only:
 		var sw := _chip("≡", func():
-			_set_pref("tracker", "list")
+			_set_tracker("list")
 			_dirty = true)
 		sw.tooltip_text = "Show the turn order as a list"
 		hb.add_child(K.center_v(sw))
@@ -509,10 +564,12 @@ func _aim_monster(id: String, at: String) -> void:
 
 # ---------- B: the list ----------
 
-func _list(f: Dictionary) -> Control:
+func _list(f: Dictionary, strip: Control = null) -> Control:
 	var v := K.VB(4)
+	if strip != null:
+		v.add_child(strip)
 	var sw := _chip("▭", func():
-		_set_pref("tracker", "bar")
+		_set_tracker("bar")
 		_dirty = true)
 	sw.tooltip_text = "Show the turn order as a bar"
 	var head := K.HB(6, [K.expand(K.L(_round_text(f), t.fh, 16, t.accent)), sw])
