@@ -111,7 +111,7 @@ func _fill_gemini(box: VBoxContainer) -> void:
 	box.add_child(again)
 	if _found.has("gemini"):
 		box.add_child(_offer("Found a key on the clipboard", FreeKeys.masked(_found.gemini), func(): _try("gemini", _found.gemini)))
-	box.add_child(_paste_row("gemini", "Or paste your key here (AIza…)"))  # no line above it: fits a phone's Ask
+	box.add_child(_paste_row("gemini", "Or paste your key here"))  # no line above it: fits a phone's Ask
 	_status_line(box, "gemini")
 	box.add_child(K.L("Google's free allowance is small and changes; Google may use free chats to improve its products.", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 
@@ -205,8 +205,8 @@ func _login_failed(why: String) -> void:
 func _try(provider: String, key: String) -> void:
 	key = key.strip_edges()
 	var who := "Google" if provider == "gemini" else "OpenRouter"
-	if FreeKeys.which(key) != provider:
-		_say(provider, "That doesn't look like a Gemini key (they start with AIza)." if provider == "gemini" else "That doesn't look like an OpenRouter key (they start with sk-or-).", "bad")
+	if not FreeKeys.key_for(key, provider):
+		_say(provider, "That doesn't look like a key. Copy it again from Google's key page (its Copy button)." if provider == "gemini" else "That doesn't look like an OpenRouter key (they start with sk-or-).", "bad")
 		return
 	_say(provider, "Checking the key with %s…" % who, "")
 	FreeKeys.check(self, provider, key, func(res: String, model: String):
@@ -260,6 +260,8 @@ func _check_clipboard() -> void:
 func clipboard_seen(text: String) -> void:
 	var c := text.strip_edges()
 	var p := FreeKeys.which(c)
+	if p == "" and page == "gemini" and FreeKeys.key_for(c, "gemini"):
+		p = "gemini"  # a newer Google key, not starting AIza
 	if p == "" or _found.get(p, "") == c or Prefs.api_key(p) == c and FreeKeys.in_use(p):
 		return
 	if p == "gemini" and page == "gemini":

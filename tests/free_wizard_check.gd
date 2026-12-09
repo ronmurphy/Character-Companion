@@ -19,6 +19,7 @@ const AgentLink := preload("res://core/agent_link.gd")
 const Themes := preload("res://ui/themes.gd")
 
 const GKEY := "AIzaSyD3m0-k3y_f0r_t3st1ng_0nly_abcdk3Qf"
+const NEWKEY := "AQ.Ab8RN6Kq_t3st-k3y.f0r1Ch3ck1ngZz9"
 const OKEY := "sk-or-v1-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd"
 
 var fails := 0
@@ -139,6 +140,10 @@ func _run() -> void:
 	ok("an OpenRouter key is told apart", FreeKeys.which(OKEY) == "openrouter", FreeKeys.which(OKEY))
 	ok("other things aren't keys", ["", "hello", "AIza", "AIza has spaces in it and is long enough to pass", "sk-ant-api03-xyz", "https://aistudio.google.com/apikey"].all(func(x): return FreeKeys.which(x) == ""))
 	ok("masked", FreeKeys.masked(GKEY) == "AIza··········k3Qf", FreeKeys.masked(GKEY))
+	# Newer Google keys don't start AIza (the user's, 2026-12-08): anything key-shaped will do for Gemini.
+	ok("a newer Google key is a Gemini key", FreeKeys.key_for(NEWKEY, "gemini") and FreeKeys.key_for(GKEY, "gemini") and FreeKeys.which(NEWKEY) == "")
+	ok("…but not words, links, or an OpenRouter key", not ["hello there friend of mine", "abcdefghijklmnopqrstuvwxyz", "https://aistudio.google.com/apikey", OKEY, "short1"].any(func(x): return FreeKeys.key_for(x, "gemini")))
+	ok("OpenRouter still wants sk-or-", FreeKeys.key_for(OKEY, "openrouter") and not FreeKeys.key_for(NEWKEY, "openrouter"))
 	var pk := FreeKeys.pkce()
 	var h := HashingContext.new()
 	h.start(HashingContext.HASH_SHA256)
@@ -258,7 +263,11 @@ func _run() -> void:
 	ok("…a key on the clipboard is offered", "Found a key on the clipboard" in _texts(free) and FreeKeys.masked(GKEY) in _texts(free), _texts(free))
 	free._try("gemini", "not a key")
 	await _frames()
-	ok("…a wrong paste is said", _texts(free).any(func(w): return w.begins_with("That doesn't look like a Gemini key")), _texts(free))
+	ok("…a wrong paste is said", _texts(free).any(func(w): return w.begins_with("That doesn't look like a key")), _texts(free))
+	free._found.erase("gemini")
+	free.clipboard_seen(NEWKEY)
+	await _frames()
+	ok("…a newer Google key on the clipboard is offered too", "Found a key on the clipboard" in _texts(free) and FreeKeys.masked(NEWKEY) in _texts(free), _texts(free))
 	# The key in use (as after Google said yes): the chat is ready.
 	FreeKeys.use_key("gemini", GKEY)
 	free._finished("gemini")

@@ -37,6 +37,18 @@ static func which(s: String) -> String:
 		return "openrouter"
 	return ""
 
+# Could this be the provider's key? OpenRouter's always start sk-or-. Google's started AIza, but
+# newer ones don't (the user's, 2026-12-08, from the same key page), so for Gemini anything
+# key-shaped will do: one word of 20 to 200 letters, digits and - _ . with a letter and a digit.
+# Google's own check (check()) then says whether it works.
+static func key_for(s: String, provider: String) -> bool:
+	var k := s.strip_edges()
+	var w := which(k)
+	if provider == "openrouter" or w != "":
+		return w == provider
+	return k.length() >= 20 and k.length() <= 200 and RegEx.create_from_string("^[A-Za-z0-9_\\-.]+$").search(k) != null \
+		and RegEx.create_from_string("[0-9]").search(k) != null and RegEx.create_from_string("[A-Za-z]").search(k) != null
+
 static func _plain(k: String) -> bool:
 	var re := RegEx.create_from_string("^[A-Za-z0-9_\\-]+$")
 	return re.search(k) != null
