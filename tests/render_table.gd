@@ -643,6 +643,10 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 				toks[1].c = 13
 				toks[1].r = 9
 				toks[0]["target"] = "t1"
+			if OS.get_environment("REAL_MAP") != "":
+				# As a player's tablet has it: the table's map on screen (no still picture in the question).
+				net.role = "guest"
+				tb.map_view.current()["table"] = true
 			net.shared_file = load("res://core/map_photo.gd").map_file(tb.map_view.current())
 			root.size = vp.size
 			for i in 3:
@@ -654,6 +658,11 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 				tp.setup(self, load("res://ui/themes.gd").get_theme("obsidian"), "Fire Bolt · 120 ft.", 120)
 			vp.add_child(tp)
 			tp.size = Vector2(vp.size)
+			if OS.get_environment("PICK_AT") != "":  # option pictures: the card moved across (fraction of the width)
+				for k in 4:
+					await process_frame
+				var card: Control = tp.get_child(tp.get_child_count() - 1)
+				card.position.x = vp.size.x * float(OS.get_environment("PICK_AT"))
 		if spec == "fightlistpick":
 			# The DM's "Who is it attacking?" with the turn order as a list down the left: beside it,
 			# not under it (the user's laptop, 2026-12-07).

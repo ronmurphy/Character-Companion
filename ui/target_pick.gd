@@ -80,8 +80,10 @@ static func table_toks(tree: SceneTree) -> Dictionary:
 	var net = tree.root.get_node_or_null("TableNet")
 	var map = null
 	var toks: Array = []
+	# Only a map on screen counts: a tablet showing Spells or Notes in its big area gets the still
+	# picture of the map in the question, like an upright phone.
 	for m in tree.get_nodes_in_group("cc_maps"):
-		if m.is_inside_tree() and m.has_method("_table_map") and m._table_map(m.current()):
+		if m.is_inside_tree() and m.is_visible_in_tree() and m.has_method("_table_map") and m._table_map(m.current()):
 			map = m
 			toks = m._tokens()
 			break
@@ -249,7 +251,7 @@ func _out_row(row: Dictionary, what: String, ft: int) -> Control:
 	var far := int(row.far)
 	# Wrapped and clipped, so a narrow phone (360 wide) never pushes the card past the screen.
 	var mid := K.VB(2, [K.L(str(tk.get("name", "")), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
-		K.L("your target now · %d square%s" % [far, "" if far == 1 else "s"], t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+		K.L("your target · %d square%s" % [far, "" if far == 1 else "s"], t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	var top := K.HB(10, [K.center_v(token_face(tk)), K.expand(K.center_v(mid)), K.center_v(K.L("out of reach", t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_RIGHT))])
 	var said := K.L("%s reaches %s. Did you move your token?" % [("Your " + what) if what != "" else "It", reach_words(ft)], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	var move := _btn("Move first")

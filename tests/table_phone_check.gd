@@ -195,6 +195,15 @@ func _run() -> void:
 	ms.close()
 	await process_frame
 	await process_frame
+	# Move first (the attack picker, your target out of reach): the pegboard, the peg already up.
+	var mv: Control = await TableMap.move_now(sh, sh.t)
+	ok("Move first opens the Map screen with my peg picked up", is_instance_valid(mv) and mv._moving and is_instance_valid(mv._pic) and mv._pic.banner != "",
+		[mv._moving, mv._pic.banner] if is_instance_valid(mv) and is_instance_valid(mv._pic) else "no map screen")
+	ok("only one Map screen", _find_all(holder, func(x): return x.get_script() == TableMap and not x.is_queued_for_deletion(), []).size() == 1)
+	if is_instance_valid(mv):
+		mv.close()
+	await process_frame
+	await process_frame
 	# Hold Map: "Leave …?", and the finger lifting isn't a tap (no Map screen).
 	_press(btn, true)
 	await _wait(func(): return false, 800)

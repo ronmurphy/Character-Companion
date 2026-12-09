@@ -290,6 +290,22 @@ func close() -> void:
 		queue_free()
 
 # The screen that's open beside this sheet, or null.
+# Move first (ui/target_pick.gd: your target out of reach; the user, 2026-12-09: "the first move in
+# the phone mode should offer the peg board map"): the Map screen open, your peg picked up, the
+# squares you can still reach lit.
+static func move_now(sheet: Control, theme: Dictionary) -> Control:
+	var m: Control = open_by(sheet)
+	if m == null:
+		m = open(sheet, theme)
+	for k in 30:  # the picture comes with the table's map
+		if not is_instance_valid(m) or is_instance_valid(m._pic):
+			break
+		await m.get_tree().process_frame
+	var net = TableNet.running(m.get_tree()) if is_instance_valid(m) and m.is_inside_tree() else null
+	if net != null and is_instance_valid(m._pic) and not m._moving:
+		m._start(net, true)
+	return m
+
 static func open_by(sheet: Control) -> Control:
 	var parent := sheet.get_parent() if is_instance_valid(sheet) else null
 	if parent != null:

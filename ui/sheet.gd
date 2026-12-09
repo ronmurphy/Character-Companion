@@ -2314,13 +2314,26 @@ func _aim_first(what: String, reach_ft: int, max_ft := -1) -> String:
 		return " → " + str(tg.get("name", ""))
 	var r: Dictionary = await TargetPick.ask(get_tree(), t, what, reach_ft, max_ft)
 	if r.get("move", false):
-		# Move first (your target out of reach): nothing rolled; the map up where there is one.
-		_toast(what, "Move your token on the map, then attack again.", "")
-		_bring_map()
+		_move_first(what)  # nothing rolled
 		return "-"
 	if r.has("cancel"):
 		return "-"
 	return (" → " + str(r.name)) if str(r.get("name", "")) != "" else ""
+
+# Move first (your target out of reach, ui/target_pick.gd): beside a map (a tablet, a phone on its
+# side, a wide window) the map comes up to drag your token on; a phone held upright opens the
+# pegboard (ui/table_map.gd) with your peg already picked up (the user, 2026-12-09).
+func _move_first(what: String) -> void:
+	if not is_inside_tree():
+		return
+	var p := get_parent()
+	while p != null and not p.has_method("show_map_for_area"):
+		p = p.get_parent()
+	if p != null:
+		_toast(what, "Move your token on the map, then attack again.", "")
+		p.show_map_for_area()
+		return
+	await load("res://ui/table_map.gd").move_now(self, t)
 
 # The turn strip counts what the player does (core/table_net.gd my_turn): an attack from the sheet.
 func _turn_used(kind: String) -> void:
