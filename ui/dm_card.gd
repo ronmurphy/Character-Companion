@@ -454,9 +454,13 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary) -> Array
 	# What Send takes to the player (a known miss sends nothing).
 	state.erase("sent")
 	state.erase("send")
+	state.erase("asked")
 	if total > 0:
 		var types: Array = (a.get("dmg", []) as Array).map(func(dm): return str(dm.type))
 		var send := {"attack": str(a.name), "dmg": total, "type": types[0] if types.size() == 1 else " and ".join(types), "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0))}
+		if a.has("dc"):
+			send["dc_n"] = int(a.dc.n)
+			send["dc_ab"] = str(a.dc.ab)
 		if a.has("hit"):
 			send["roll"] = tot
 			send["miss"] = miss
@@ -471,6 +475,8 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 	var send: Dictionary = state.get("send", {})
 	if net == null or net.role == "" or send.is_empty():
 		return null
+	if state.has("asked"):
+		return _asked_rows(mv, tk, state, net)
 	var row := K.HB(6)
 	if state.has("sent"):  # kept after the target clears (a monster down), so Undo stays
 		var e: Dictionary = net.log_entry(str(state.sent))
@@ -504,10 +510,83 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		state["sent"] = net.send_hit(str(state.target_dev), h)
 		mv._show_token_bar()
 	if send.get("dc", false) and not send.has("roll"):
-		row.add_child(mv._chip(K.L("Failed: send %d ›" % int(send.dmg), t.fb, 13, t.bg.fill2), go.bind(int(send.dmg)), true))
+		# The save call (the user, 2026-12-09): the player's phone rolls their save; or the DM's
+		# own call, Failed or Saved, as before.
+		if send.has("dc_n"):
+			var ask: Control = mv._chip(K.L("Ask %s to roll ›" % state.target, t.fb, 13, t.bg.fill2), func():
+				_ask(mv, tk, state, str(state.target_dev)), true)
+			ask.name = "AskToRoll"
+			ask.tooltip_text = "Their phone asks them to roll the %s save; the damage follows" % str(send.dc_ab)
+			col.add_child(K.HB(0, [ask, K.expand(K.gap(0))]))
+			row.add_child(K.center_v(K.L("or", t.fb, 12, t.text2)))
+		row.add_child(mv._chip(K.L("Failed: send %d ›" % int(send.dmg), t.fb, 13, t.bg.fill2 if not send.has("dc_n") else t.text), go.bind(int(send.dmg)), not send.has("dc_n")))
 		row.add_child(mv._chip(K.L("Saved: send %d ›" % (int(send.dmg) / 2), t.fb, 13, t.accent), go.bind(int(send.dmg) / 2)))
 	else:
 		row.add_child(mv._chip(K.L("Send %d to %s ›" % [int(send.dmg), state.target], t.fb, 13, t.bg.fill2), go.bind(int(send.dmg)), true))
+	return col
+
+# "Ask Eri to roll": their phone asks for the save, the damage rolled here follows it (core/table_net.gd
+# call_save). Kept in state.asked, so the card shows each answer and asks the others too.
+static func _ask(mv, tk: Dictionary, state: Dictionary, dev: String) -> void:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	var send: Dictionary = state.get("send", {})
+	if net == null or dev == "" or send.is_empty():
+		return
+	var ids: Array = net.call_save([dev], {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")),
+		"what": str(send.attack), "ab": str(send.dc_ab), "dc": int(send.dc_n), "dmg": int(send.dmg), "type": str(send.type), "half": true})
+	if not state.has("asked"):
+		state["asked"] = []
+	var who := ""
+	for pl in net.players():
+		if str(pl.get("id", "")) == dev:
+			who = str(pl.get("name", ""))
+	state.asked.append({"id": str(ids[0]) if ids.size() else "", "dev": dev, "to": who})
+	mv._show_token_bar()
+
+# The saves asked for: each player's answer (rolling, or what they took and their roll) with Undo,
+# then "Also ask" for the others (a breath's cone, a Fireball's burst).
+static func _asked_rows(mv, tk: Dictionary, state: Dictionary, net) -> Control:
+	var t: Dictionary = mv.t
+	var send: Dictionary = state.get("send", {})
+	var col := K.VB(4)
+	var done_ := {}
+	for x in state.asked:
+		done_[str(x.dev)] = true
+		var e: Dictionary = net.log_entry(str(x.id))
+		var line := ""
+		var c: Color = t.accent
+		var undone: bool = e.get("undone", false)
+		if undone:
+			line = "%s: undone" % x.to
+			c = t.text2
+		elif e.has("taken"):
+			var said := str(e.get("note", "")).split(";")[0]  # "DEX save: their d20 (9) + 5 = 14 vs DC 17: failed"
+			line = "%s took %d %s · %s" % [x.to, int(e.taken), str(send.get("type", "")), said.substr(said.find(":") + 2) if said.find(":") >= 0 else said]
+			c = t.success if e.get("saved", false) else t.danger
+		else:
+			line = "%s: rolling their %s save…" % [x.to, str(send.get("dc_ab", ""))]
+		var r := K.HB(6, [K.expand(K.center_v(K.L(line, t.fb, 13, c, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))])
+		if e.has("taken") and not undone:
+			var id := str(x.id)
+			r.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func():
+				net.fix_hit(id, -1, "Undo")
+				mv._show_token_bar())))
+		col.add_child(r)
+	var others := []
+	for pl in net.players():
+		if not pl.get("dm", false) and not done_.has(str(pl.get("id", ""))):
+			others.append(pl)
+	if others.size():
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", int(6 * K.S))
+		flow.add_theme_constant_override("v_separation", int(6 * K.S))
+		flow.add_child(K.center_v(K.L("Also ask:", t.fb, 12, t.text2)))
+		for pl in others:
+			var dev := str(pl.get("id", ""))
+			var chip: Control = mv._chip(K.L(str(pl.get("name", "")), t.fb, 13, t.accent), func(): _ask(mv, tk, state, dev))
+			chip.name = "AlsoAsk_" + dev.validate_node_name()
+			flow.add_child(chip)
+		col.add_child(flow)
 	return col
 
 # Its melee attack on its turn: it walks into reach first (the user, 2026-12-07; map_view

@@ -551,6 +551,22 @@ var _tok_drawn: Array = []  # [token, where, radius] as last drawn on the map
 
 # A new "area" line in the table's history (core/table_net.gd): the bead flies from the caster,
 # then the spell's effect burns over the area (the user, 2026-12-08), on every screen.
+# A save the DM asked for came back (ui/dm_card.gd _asked_rows): the monster's card shows it.
+func _asked_back() -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or _sel < 0 or _sel >= _tokens().size():
+		return
+	var st: Dictionary = card_state.get(str(_tokens()[_sel].get("id", "")), {})
+	if not st.has("asked") or int(st.get("typing", -1)) >= 0:
+		return
+	var sig := ""
+	for x in st.asked:
+		var e: Dictionary = net.log_entry(str(x.id))
+		sig += "%s%d%d," % [str(x.id), int(e.has("taken")), int(e.get("undone", false))]
+	if sig != str(st.get("asked_sig", "")):
+		st["asked_sig"] = sig
+		_show_token_bar()
+
 func _area_landed() -> void:
 	var net = TableNet.running(get_tree())
 	if net == null:
@@ -2493,6 +2509,7 @@ func _net_hook(net) -> void:
 		net.fight_changed.connect(_net_fight_changed)
 		net.turn_changed.connect(_net_fight_changed)
 		net.combat_changed.connect(_area_landed)
+		net.combat_changed.connect(_asked_back)
 		net.notes_changed.connect(_net_notes_changed)
 		net.rewards_ready.connect(_rewards_ready)
 		net.rewards_changed.connect(_rewards_changed)
@@ -2716,6 +2733,14 @@ func _net_map_changed() -> void:
 	if _table_open:
 		_table_menu()
 
+# The DM: "Call for a save" for anything (a trap, a fall), outside a fight too (ui/save_call.gd).
+func _save_call_chip(net, small: Callable) -> Control:
+	var c: Control = small.call("Call for a save (a trap, a fall…)", func():
+		_close_table()
+		load("res://ui/save_call.gd").open(get_tree(), t, net))
+	c.name = "CallSave"
+	return K.HB(0, [c, K.expand(K.gap(0))])
+
 func _close_table() -> void:
 	_table_open = false
 	_close_pop()
@@ -2785,6 +2810,7 @@ func _table_menu() -> void:
 				# Where the play history goes (the Friday DM's ask, 2026-12-08), as it happens.
 				v.add_child(K.L("The play history is saved as you play, in %s" % net.history.shown(str(net.history.path)), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 			if net.is_dm():
+				v.add_child(_save_call_chip(net, small))
 				v.add_child(small.call("Clear all targets (the fight is over)", _clear_targets, false))
 				v.add_child(_house_rules(net, row, small))
 			v.add_child(K.HB(8, [small.call("Stop hosting", func():
@@ -2801,6 +2827,7 @@ func _table_menu() -> void:
 				for pl in net.players():
 					v.add_child(K.L("● %s · %s%s%s%s" % [pl.name, pl.device, " · DM" if pl.get("dm", false) else "", " · host" if pl.get("host", false) else "", " · away" if pl.get("away", false) else ""], t.fb, 14, t.text))
 			if net.is_dm():
+				v.add_child(_save_call_chip(net, small))
 				v.add_child(small.call("Clear all targets (the fight is over)", _clear_targets, false))
 				v.add_child(_house_rules(net, row, small))
 			v.add_child(small.call("Leave the table", func():

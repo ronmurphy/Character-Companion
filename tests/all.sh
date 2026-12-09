@@ -42,6 +42,9 @@ CMD[notes]="(CC_TABLE_PORTS=800 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s re
 CMD[rewards_unit]="$G -s res://tests/rewards_check.gd -- unit"
 CMD[rewards]="(CC_TABLE_PORTS=810 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/rewards_check.gd -- host \$D > \$D/host.txt 2>&1 &
 	sleep 2; CC_TABLE_PORTS=810 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/rewards_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
+CMD[save_call_unit]="$G -s res://tests/save_call_check.gd -- unit"
+CMD[save_call]="(CC_TABLE_PORTS=820 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/save_call_check.gd -- host \$D > \$D/host.txt 2>&1 &
+	sleep 2; CC_TABLE_PORTS=820 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/save_call_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[phone_table]="(CC_TABLE_PORTS=300 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_phone_check.gd -- host \$D > \$D/host.txt 2>&1 &
 	sleep 2; CC_TABLE_PORTS=300 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=cccc $G -s res://tests/table_phone_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
 

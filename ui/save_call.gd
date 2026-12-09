@@ -1,0 +1,183 @@
+# The DM calls for a saving throw from any players, for anything (the user, 2026-12-09: "the DM/
+# player suggested save roll system you suggested is good"; mockups/shots/app/batch-turns-options.png,
+# "Save call"): what it is, the ability, the DC, the damage if any ("2d6 fire" or "10", rolled
+# once for everyone), half on a success, and who. Each phone asks its player to roll (ui/save_ask.gd);
+# the DM's screen shows each save as it comes back (ui/hit_card.gd save_wait); the history keeps them.
+# From the turn list ("Call a save") and the DM's table menu (outside a fight too).
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const Play := preload("res://core/play.gd")
+const ABS := ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
+
+var t: Dictionary
+var net
+var _ab := "DEX"
+var _dc := 15
+var _half := true
+var _who := {}  # device → ticked
+var _names := {}  # device → name
+var _what: LineEdit
+var _dmg: LineEdit
+var _abs_row: HBoxContainer
+var _dc_num: Label
+var _half_box: HBoxContainer
+var _who_flow: HFlowContainer
+var _go: Control
+var _err: Label
+
+static func open(tree: SceneTree, theme: Dictionary, table) -> Control:
+	var old := tree.root.get_node_or_null("SaveCall")
+	if old != null:
+		old.name = "SaveCallGone"
+		old.queue_free()
+	var v = load("res://ui/save_call.gd").new()
+	v.t = theme
+	v.net = table
+	v.name = "SaveCall"
+	tree.root.add_child(v)
+	return v
+
+# "2d6 fire", "d8 + 2 cold", "10", "" → {dmg, type, text}; {} when it can't be read.
+static func parse_dmg(text: String) -> Dictionary:
+	var s := text.strip_edges().to_lower()
+	if s == "":
+		return {"dmg": 0, "type": "", "text": ""}
+	var m := RegEx.create_from_string("^(\\d*d\\d+(?:\\s*[+-]\\s*\\d+)?|\\d+)\\s*([a-z]*)(?:\\s+damage)?$").search(s)
+	if m == null:
+		return {}
+	var expr := m.get_string(1).replace(" ", "")
+	if expr.begins_with("d"):
+		expr = "1" + expr
+	if expr.contains("d"):
+		var r: Dictionary = Play.roll(expr)
+		return {"dmg": int(r.total), "type": m.get_string(2), "text": "%s = %d" % [str(r.text), int(r.total)]}
+	return {"dmg": int(expr), "type": m.get_string(2), "text": expr}
+
+func _ready() -> void:
+	K.full(self)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.05, 0.5)
+	K.full(dim)
+	add_child(dim)
+	K.on_tap(dim, close)
+	# Who: the players (not the DM); in a fight, those in it; away ones unticked.
+	var fighting := {}
+	if net.in_fight():
+		for e in net.fight.get("list", []):
+			if str(e.get("dev", "")) != "":
+				fighting[str(e.dev)] = true
+	for pl in net.players():
+		if pl.get("dm", false):
+			continue
+		var dev := str(pl.get("id", ""))
+		_names[dev] = str(pl.get("name", ""))
+		_who[dev] = not pl.get("away", false) and (fighting.is_empty() or fighting.has(dev))
+	var v := K.VB(10)
+	v.add_child(K.L("Call for a save", t.fh, 21, t.accent))
+	_what = LineEdit.new()
+	_what.name = "What"
+	_what.placeholder_text = "What is it? A pit trap, a falling rock…"
+	K.field(_what, t, 15)
+	v.add_child(_what)
+	_abs_row = K.HB(4)
+	v.add_child(_abs_row)
+	_dc_num = K.L("", t.fn, 24, t.text, HORIZONTAL_ALIGNMENT_CENTER)
+	_dc_num.name = "DcN"
+	_dc_num.custom_minimum_size.x = 44 * K.S
+	v.add_child(K.HB(8, [K.center_v(K.L("DC", t.fb, 15, t.text2)), K.center_v(_step("−", -1)), K.center_v(_dc_num), K.center_v(_step("+", 1)),
+		K.expand(K.gap(0)), K.center_v(K.L("10 easy · 15 medium · 20 hard", t.fb, 11, t.text2))]))
+	_dmg = LineEdit.new()
+	_dmg.name = "Dmg"
+	_dmg.placeholder_text = "Damage on a fail, if any: 2d6 fire, or 10"
+	K.field(_dmg, t, 15)
+	v.add_child(_dmg)
+	_half_box = K.HB(0)
+	v.add_child(_half_box)
+	v.add_child(K.L("WHO ROLLS", t.fb, 11, t.accent))
+	_who_flow = HFlowContainer.new()
+	_who_flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	_who_flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	v.add_child(_who_flow)
+	_err = K.L("", t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	_err.visible = false
+	v.add_child(_err)
+	_go = K.HB(8)
+	v.add_child(_go)
+	_fill()
+	var card := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 18, "border": t.accent, "bw": 1.5, "shadow": true}, v, [20, 16, 20, 16])
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.custom_minimum_size.x = minf(get_viewport_rect().size.x - 24 * K.S, 460 * K.S)
+	var center := CenterContainer.new()
+	K.full(center)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(card)
+	add_child(center)
+
+func _chip(text: String, on: bool, fn: Callable, nm := "") -> Control:
+	var p := K.P({"fill": Color(t.accent, 0.9) if on else Color(t.text, 0.05), "radius": 12, "border": Color(t.accent, 0.55), "bw": 1.0},
+		K.L(text, t.fb, 13, t.bg.fill2 if on else t.text, HORIZONTAL_ALIGNMENT_CENTER), [10, 5, 10, 5])
+	if nm != "":
+		p.name = nm
+	K.on_tap(p, fn)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	return p
+
+func _step(sign_: String, d: int) -> Control:
+	return _chip(sign_, false, func():
+		_dc = clampi(_dc + d, 1, 30)
+		_fill(), "Dc" + ("Up" if d > 0 else "Down"))
+
+# The chips and the button, as picked so far (the typed fields stay as they are).
+func _fill() -> void:
+	for box in [_abs_row, _half_box, _who_flow, _go]:
+		for c in box.get_children():
+			c.name = "Gone%d" % c.get_instance_id()  # the new ones take the names (Godot renames a clash)
+			c.queue_free()
+	for a in ABS:
+		var ab: String = a
+		_abs_row.add_child(_chip(ab, ab == _ab, func():
+			_ab = ab
+			_fill(), "Ab_" + ab))
+	_dc_num.text = str(_dc)
+	_half_box.add_child(_chip("✓ Half on a success" if _half else "Half on a success", _half, func():
+		_half = not _half
+		_fill(), "Half"))
+	if not _half:
+		_half_box.add_child(K.center_v(K.L("  off: a success takes nothing", t.fb, 11, t.text2)))
+	if _who.is_empty():
+		_who_flow.add_child(K.L("Nobody at the table yet.", t.fb, 13, t.text2))
+	for dev in _who:
+		var d: String = dev
+		_who_flow.add_child(_chip(str(_names[d]), _who[d], func():
+			_who[d] = not _who[d]
+			_fill(), "Who_" + d.validate_node_name()))
+	var n := 0
+	for dev in _who:
+		n += int(_who[dev])
+	var send := _chip("Ask %d to roll ›" % n, n > 0, _send, "SendCall")
+	_go.add_child(send)
+	_go.add_child(_chip("Cancel", false, close, "CancelCall"))
+
+func _send() -> void:
+	var d := parse_dmg(_dmg.text)
+	if d.is_empty():
+		_err.text = "The damage: dice and a type, like 2d6 fire, or a number."
+		_err.visible = true
+		return
+	var devs := []
+	for dev in _who:
+		if _who[dev]:
+			devs.append(dev)
+	if devs.is_empty():
+		return
+	var what := _what.text.strip_edges()
+	net.call_save(devs, {"what": what if what != "" else "The DM", "ab": _ab, "dc": _dc, "dmg": int(d.dmg), "type": str(d.type), "half": _half})
+	if str(d.text) != "":
+		net.say("info", "%s save, DC %d: %s damage (%s) on a fail" % [_ab, _dc, str(d.dmg), str(d.text)], 5)
+	close()
+
+func close() -> void:
+	name = "SaveCallGone"
+	queue_free()

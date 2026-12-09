@@ -1,0 +1,151 @@
+# The DM asks this player for a saving throw (the user, 2026-12-09: "the DM/player suggested save
+# roll system you suggested is good"; mockups/shots/app/batch-turns-options.png, "Save call"):
+# "The DM asks for a save", the save, its DC and what it's for, your bonus; Roll (the app's d20) or
+# I rolled (your own, typed on the roll pad). Advantage or disadvantage rolls two. The DM may type
+# the number the player says out loud instead (core/table_net.gd "save_num" calls _finish).
+#   r = {n, app?: true, how?: "advantage: 9 and 15", dm?: true}
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const Themes := preload("res://ui/themes.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
+const Rules := preload("res://core/engine.gd")
+
+signal done(r: Dictionary)
+
+const FULL := {"str": "strength", "dex": "dexterity", "con": "constitution", "int": "intelligence", "wis": "wisdom", "cha": "charisma"}
+const MODES := ["Normal", "Advantage", "Disadvantage"]
+
+var t: Dictionary
+var _sent := false
+var _mode := 0  # 0 normal, 1 advantage, 2 disadvantage
+var _ab := ""
+var _bonus := 0
+var _dc := 0
+var _what := ""
+var _modes: HBoxContainer = null
+var _pad: Control = null  # the roll pad while I rolled is open
+var _lift: MarginContainer
+
+func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: int) -> Control:
+	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
+	_ab = ab
+	_bonus = bonus
+	_dc = int(h.get("dc", 0))
+	_what = str(h.get("attack", "")) if str(h.get("attack", "")) != "" else str(h.get("from", ""))
+	name = "SaveAsk"
+	K.full(self)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.05, 0.5)
+	K.full(dim)
+	add_child(dim)
+	var v := K.VB(10)
+	v.add_child(K.L("The DM asks for a save", t.fh, 22, t.accent, HORIZONTAL_ALIGNMENT_CENTER))
+	var line := "%s save · DC %d" % [ab.to_upper(), _dc]
+	if _what != "":
+		line += " · " + _what
+	v.add_child(K.L(line, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
+	v.add_child(K.L("Your %s save: %s" % [ab.to_upper(), ("+%d" % bonus) if bonus >= 0 else ("−%d" % -bonus)], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
+	var dmg := int(h.get("dmg", 0))
+	if dmg > 0:
+		v.add_child(K.L("On a fail: %s. On a success: %s." % [("%d %s" % [dmg, str(h.get("type", ""))]).strip_edges(), "half" if h.get("half", true) else "nothing"],
+			t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
+	# The sheet's own advantage on this save (Danger Sense, Gnome Cunning…): a reminder, not picked,
+	# since most of them only count sometimes ("against effects you can see").
+	var c: Dictionary = Rules.compute(ch) if not ch.is_empty() else {}
+	var defs: Dictionary = c.get("defenses", {}) if c.get("defenses") is Dictionary else {}
+	for a in defs.get("advantages", []):
+		var s := str(a).to_lower()
+		if s.contains(str(FULL.get(ab, ab)) + " saving") or s.begins_with("advantage on saving throws"):
+			v.add_child(K.L(str(a), t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
+	_modes = K.HB(6)
+	_modes.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(_modes)
+	_fill_modes()
+	var roll := _big("Roll", true, _roll)
+	roll.name = "SaveRoll"
+	var own := _big("I rolled", false, _own)
+	own.name = "SaveOwn"
+	var row := K.HB(12, [roll, own])
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	var card := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 18, "border": t.accent, "bw": 2.0, "shadow": true}, v, [20, 16, 20, 16])
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_lift = MarginContainer.new()
+	_lift.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_lift.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_lift.add_theme_constant_override("margin_bottom", int(8 * K.S))
+	_lift.add_child(card)
+	add_child(_lift)
+	resized.connect(func():
+		var side := maxf(K.sheet_side(size.x), (size.x - 460 * K.S) / 2.0)
+		for s in ["left", "right"]:
+			_lift.add_theme_constant_override("margin_" + s, int(side)))
+	modulate.a = 0.0
+	create_tween().tween_property(self, "modulate:a", 1.0, 0.2)
+	return self
+
+func _big(text: String, main: bool, fn: Callable) -> Control:
+	var p := K.P({"fill": t.accent if main else Color(0, 0, 0, 0), "radius": 22, "border": t.accent, "bw": 1.5},
+		K.L(text, t.fb, 17, t.bg.fill2 if main else t.accent, HORIZONTAL_ALIGNMENT_CENTER), [28, 10, 28, 10])
+	p.custom_minimum_size.x = 140 * K.S
+	K.on_tap(p, fn)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	return p
+
+func _fill_modes() -> void:
+	for c in _modes.get_children():
+		c.name = "Gone%d" % c.get_instance_id()  # the new ones take the names
+		c.queue_free()
+	for i in MODES.size():
+		var on := i == _mode
+		var p := K.P({"fill": Color(t.accent, 0.85) if on else Color(t.text, 0.05), "radius": 12, "border": Color(t.accent, 0.5), "bw": 1.0},
+			K.L(MODES[i], t.fb, 12, t.bg.fill2 if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [10, 4, 10, 4])
+		p.name = "Mode_" + MODES[i]
+		K.on_tap(p, func():
+			_mode = i
+			_fill_modes())
+		p.mouse_filter = Control.MOUSE_FILTER_STOP
+		_modes.add_child(p)
+
+# The app rolls: one d20, or two kept higher (advantage) or lower (disadvantage).
+func _roll() -> void:
+	var a := randi_range(1, 20)
+	if _mode == 0:
+		_finish({"n": a, "app": true})
+		return
+	var b := randi_range(1, 20)
+	_finish({"n": maxi(a, b) if _mode == 1 else mini(a, b), "app": true,
+		"how": "%s: %d and %d" % ["advantage" if _mode == 1 else "disadvantage", a, b]})
+
+# Their own dice: the roll pad for the number (the one kept, with two).
+func _own() -> void:
+	visible = false
+	var note := "DC %d." % _dc
+	if _mode == 1:
+		note = "Roll two d20s and keep the higher. " + note
+	elif _mode == 2:
+		note = "Roll two d20s and keep the lower. " + note
+	_pad = RollPad.new()
+	_pad.setup(t, "%s save · %s" % [_ab.to_upper(), _what], "d20", _bonus, note)
+	get_tree().root.add_child(_pad)
+	var r: Dictionary = await _pad.done
+	_pad = null
+	if _sent:
+		return  # the DM typed it meanwhile
+	if r.has("n"):
+		_finish({"n": int(r.n), "how": MODES[_mode].to_lower() if _mode > 0 else ""})
+	elif r.get("app", false):
+		_roll()
+	else:
+		visible = true  # closed: back to the question
+
+func _finish(r: Dictionary) -> void:
+	if _sent:
+		return
+	_sent = true
+	if _pad != null and is_instance_valid(_pad):
+		_pad._finish({"cancel": true})
+	queue_free()
+	done.emit(r)

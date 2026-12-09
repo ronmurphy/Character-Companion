@@ -642,7 +642,13 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 	if not hurt.is_empty():
 		v.add_child(_hurt_line(f, hurt))
 	if net.is_dm():
-		v.add_child(_chip("Begin ›" if int(f.get("round", 0)) == 0 else "Next turn ›", func(): net.fight_op({"op": "next"}), true, 14))
+		var nx := _chip("Begin ›" if int(f.get("round", 0)) == 0 else "Next turn ›", func(): net.fight_op({"op": "next"}), true, 14)
+		nx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		# The save call (the user, 2026-12-09): any players, for anything (a trap, a spell the map doesn't know).
+		var sv := _chip("Call a save", func(): load("res://ui/save_call.gd").open(get_tree(), t, net), false, 14)
+		sv.name = "CallSave"
+		sv.tooltip_text = "Call for a save: their phones ask them to roll"
+		v.add_child(K.HB(6, [nx, sv]))
 	return _panel(v, [10, 8, 10, 10])
 
 # ---------- the DM, before Begin: monsters still hurt from before ----------

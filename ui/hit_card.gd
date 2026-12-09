@@ -139,6 +139,35 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	if reacts.size():
 		holder.add_child(_react_card(tree, ch, h, reacts, t, holder))
 
+# A save the DM called for with nothing to take (a trap that knocks you prone, a spell's effect):
+# what it was, the roll, and Made it or Failed (core/table_net.gd take_hit, save_only).
+static func save_card(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
+	var t := _theme(ch)
+	var box := _layer(tree)
+	var made: bool = h.get("save_made", false) == true
+	var col: Color = t.success if made else t.danger
+	var holder := K.VB(8)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.set_meta("kind", "save")
+	holder.name = "SaveResult"
+	box.add_child(holder)
+	var v := K.VB(6)
+	var head := K.VB(0, [K.L(str(h.get("attack", "")) if str(h.get("attack", "")) != "" else str(h.get("from", "The DM")), t.fh, 20, t.text)])
+	if str(h.get("attack", "")) != "":
+		head.add_child(K.L(str(h.get("from", "")), t.fb, 13, t.text2))
+	v.add_child(K.HB(12, [_face(h, t, 46), K.expand(K.center_v(head))]))
+	var big := K.L("Made it" if made else "Failed", t.fh, 28, col)
+	big.name = "SaveSaid"
+	v.add_child(big)
+	v.add_child(K.L(str(h.get("save_said", "")), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if not made:
+		v.add_child(K.L("Your DM says what happens.", t.fb, 13, t.text))
+	v.add_child(_timer(holder, t, col, SHOW_S + 2.0))
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": col, "bw": 2.0, "shadow": true}, v, [14, 12, 14, 12])
+	K.on_tap(card, holder.queue_free)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.add_child(card)
+
 static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: Array, t: Dictionary, holder: Control) -> Control:
 	var v := K.VB(8, [K.L("You could react", t.fh, 18, t.accent)])
 	var row := HFlowContainer.new()
@@ -389,7 +418,7 @@ static func save_wait(tree: SceneTree, t: Dictionary, w: Dictionary, net) -> voi
 		box.add_child(holder)
 	var s := {"kind": "wait", "who": who, "what": str(w.get("what", "")), "to": str(w.get("to", "")), "hid": str(w.get("hid", "")),
 		"dev": str(w.get("dev", "")), "ab": str(w.get("ab", "")), "dc": int(w.get("dc", 0)), "bonus": int(w.get("bonus", 0)),
-		"half": w.get("half", true), "applied": 0, "type": "", "done": false}
+		"half": w.get("half", true), "only": w.get("only", false) == true, "applied": 0, "type": "", "done": false}
 	holder.get_meta("hits").append(s)
 	if not holder.has_meta("wait_cb"):
 		var cb := func(): _wait_check(tree, t, net, holder)
@@ -414,6 +443,7 @@ static func _wait_check(tree: SceneTree, t: Dictionary, net, holder: Control) ->
 				x.applied = int(e.taken)
 				x.type = str(e.get("type", ""))
 				x["said"] = str(e.get("note", ""))
+				x["made"] = e.get("saved", false) == true
 				changed = true
 	if changed:
 		_dm_redraw(tree, t, net, holder.get_meta("s", holder.get_meta("hits")[0]), holder)
@@ -427,6 +457,8 @@ static func _wait_row(tree: SceneTree, t: Dictionary, net, s: Dictionary) -> Con
 		# "DEX save: their d20 (9) + 2 = 11 vs DC 14: failed" → shorter
 		line = str(s.get("said", "")).split(";")[0].replace(" save: their d20", " save, their d20")
 		big = ("%d %s" % [int(s.applied), str(s.type).to_lower()]).strip_edges() if int(s.applied) > 0 else "No damage"
+		if s.get("only", false):
+			big = "Made it" if s.get("made", false) else "Failed"
 	elif s.has("typed"):
 		line = "%s save: %d sent to their device…" % [ab, int(s.typed)]
 	else:
@@ -435,7 +467,7 @@ static func _wait_row(tree: SceneTree, t: Dictionary, net, s: Dictionary) -> Con
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row := K.HB(10, [K.center_v(_player_face(net, str(s.to), t, 40)), words])
 	if s.done:
-		row.add_child(K.center_v(K.L(big, t.fh, 20, t.danger if int(s.applied) > 0 else t.text2)))
+		row.add_child(K.center_v(K.L(big, t.fh, 20, t.danger if int(s.applied) > 0 or (s.get("only", false) and not s.get("made", false)) else (t.success if s.get("only", false) else t.text2))))
 	elif not s.has("typed"):
 		row.add_child(K.center_v(_chip(t, "Type the number", t.accent, func():
 			var r: Dictionary = await RollPad.ask(tree, t, "%s's %s save" % [str(s.to), ab], "d20", int(s.bonus),
@@ -527,8 +559,10 @@ static func _dm_group(tree: SceneTree, t: Dictionary, net, hits: Array, holder: 
 		all += int(x.applied)
 		if int(x.applied) > 0:
 			types[str(x.type)] = true
-	var title := ("%s · %s ×%d" % [first.who, first.what, hits.size()]) if same and str(first.what) != "" else "%s · %d attacks" % [first.who, hits.size()]
+	var title := ("%s · %s%s" % [first.who, first.what, (" ×%d" % hits.size()) if hits.size() > 1 else ""]) if same and str(first.what) != "" else "%s · %d attacks" % [first.who, hits.size()]
 	var total := "No damage" if all <= 0 else (("%d %s in all" % [all, types.keys()[0]]).replace("  ", " ") if types.size() == 1 else "%d damage in all" % all)
+	if hits.all(func(x): return x.get("only", false)):
+		total = "%s save, DC %d" % [str(first.get("ab", "")).to_upper(), int(first.get("dc", 0))]  # the DM's call for a save, nothing to take
 	var head := K.VB(0, [K.L(title, t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(total, t.fb, 13, t.text2)])
 	var v := K.VB(6, [K.HB(12, [_player_face(net, str(first.who), t, 46), K.expand(K.center_v(head))])])
 	var waiting := false

@@ -2,6 +2,8 @@
 #   fam OUT.png            the six familiars, two moments each (1400x700)
 #   write OUT.png BG.jpg   the Send a note panel over it (705x1568)
 #   reward OUT.png BG.jpg  a player's Spoils of the fight card over a phone's screen (705x1568)
+#   ask OUT.png BG.jpg     the DM asks for a save, on a phone (705x1568); OUT-fail.png: a trap's save failed
+#   call OUT.png BG.jpg    the DM's Call for a save, over the DM's screen (1468x918)
 #   note OUT.png BG.jpg    a note from Gwark arriving over a phone's screen, then opened (705x1568):
 #                          OUT-fly.png while the raven crosses, OUT.png opened
 extends SceneTree
@@ -61,6 +63,44 @@ func _run() -> void:
 		w._refresh()
 		await _save(a[1])
 		net.role = ""
+	elif a[0] == "ask" or a[0] == "call":
+		var bg := TextureRect.new()
+		bg.texture = ImageTexture.create_from_image(Image.load_from_file(a[2]))
+		bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg.stretch_mode = TextureRect.STRETCH_SCALE
+		K.full(bg)
+		root.add_child(bg)
+		var t: Dictionary = load("res://ui/themes.gd").get_theme("obsidian")
+		if a[0] == "ask":
+			var c := {"identity": {"name": "Eri"}, "classes": [{"name": "Wizard", "level": 5}], "abilities": {"dex": {"base": 14}, "con": {"base": 12}},
+				"hp": {"base": 27}, "display": {"theme": "obsidian"}}
+			var h := {"from": "Young Red Dragon", "art": "young-red-dragon", "attack": "Fire Breath", "dmg": 52, "type": "fire", "dc": 17, "half": true, "ask": true}
+			var p = load("res://ui/save_ask.gd").new()
+			p.setup(t, c, h, "dex", 2)
+			root.add_child(p)
+			await _frames(20)
+			await _save(a[1])
+			p.queue_free()
+			load("res://ui/hit_card.gd").save_card(self, c, {"from": "A pit trap", "save_made": false,
+				"save_said": "CON save: d20 (7) + 1 = 8 vs DC 13: failed"})
+			await _frames(20)
+			await _save(a[1].replace(".png", "-fail.png"))
+		else:
+			var net = Net.get_net(self)
+			net.role = "guest"  # a pretend table: the DM with three players
+			net.status = "At Brad's table"
+			net._dm = Net.device_id()
+			net._guest_players = [{"name": "Dungeon Master", "id": Net.device_id(), "dm": true}, {"name": "Eri", "id": "e"},
+				{"name": "Kheldar Silk", "id": "k"}, {"name": "Gwark", "id": "g", "away": true}]
+			var w: Control = load("res://ui/save_call.gd").open(self, t, net)
+			await _frames()
+			w._what.text = "The floor gives way: a pit trap"
+			w._dmg.text = "2d6 bludgeoning"
+			w._ab = "DEX"
+			w._dc = 13
+			w._fill()
+			await _save(a[1])
+			net.role = ""
 	elif a[0] == "reward":
 		var bg := TextureRect.new()
 		bg.texture = ImageTexture.create_from_image(Image.load_from_file(a[2]))

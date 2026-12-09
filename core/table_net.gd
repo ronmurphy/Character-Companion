@@ -229,10 +229,29 @@ func send_hit(device: String, h: Dictionary) -> String:
 		return ""
 	h["id"] = new_id()
 	h["to_dev"] = device
-	log_put({"id": h.id, "k": "hit", "from": str(h.get("from", "")), "from_id": str(h.get("from_id", "")), "art": str(h.get("art", "")), "to": str(h.get("to", "")), "to_dev": device,
-		"attack": str(h.get("attack", "")), "dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "roll": int(h.get("roll", 0)), "ac": int(h.get("ac", 0)), "at": Time.get_unix_time_from_system()})
+	var e := {"id": h.id, "k": "hit", "from": str(h.get("from", "")), "from_id": str(h.get("from_id", "")), "art": str(h.get("art", "")), "to": str(h.get("to", "")), "to_dev": device,
+		"attack": str(h.get("attack", "")), "dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "roll": int(h.get("roll", 0)), "ac": int(h.get("ac", 0)), "at": Time.get_unix_time_from_system()}
+	if h.get("ask", false) == true:
+		e.merge({"ask": true, "save_ab": str(h.get("save_ab", "")), "dc": int(h.get("dc", 0)), "save_only": h.get("save_only", false) == true})
+	log_put(e)
 	_route(device, {"t": "hit", "h": h})
 	return str(h.id)
+
+# The DM calls for a save (ui/save_call.gd, ui/dm_card.gd "Ask them to roll"): each player's phone
+# asks them to roll it (ui/save_ask.gd), and the damage, if any, follows the roll (take_hit).
+# c: {what, from?, art?, ab: "dex", dc, dmg, type, half}. Returns the hits' ids.
+func call_save(devs: Array, c: Dictionary) -> Array:
+	var ids := []
+	var names := {}
+	for pl in players():
+		names[str(pl.get("id", ""))] = str(pl.get("name", ""))
+	for dev in devs:
+		var h := {"from": str(c.get("from", c.get("what", "The DM"))), "from_id": str(c.get("from_id", "")), "art": str(c.get("art", "")),
+			"to": str(names.get(str(dev), "")), "attack": str(c.get("what", "")) if c.has("from") else "",
+			"dmg": maxi(0, int(c.get("dmg", 0))), "type": str(c.get("type", "")), "save_ab": str(c.get("ab", "dex")).substr(0, 3).to_lower(),
+			"dc": int(c.get("dc", 10)), "half": c.get("half", true) == true, "ask": true, "save_only": int(c.get("dmg", 0)) <= 0}
+		ids.append(send_hit(str(dev), h))
+	return ids
 
 # A player's area spell caught another player (or the caster): a hit with a saving throw, which
 # their device rolls (take_hit: save_ab, dc, half). In the history like the DM's hits, so the DM
@@ -749,7 +768,8 @@ func _hit_in(h: Dictionary) -> void:
 		return
 	var sab := str(h.get("save_ab", "")).substr(0, 3).to_lower()
 	var RollPad = load("res://ui/roll_pad.gd")
-	if sab != "" and int(h.get("dc", 0)) > 0 and is_inside_tree() and RollPad.real_dice():
+	var asked: bool = h.get("ask", false) == true  # the DM's call for a save: the player always rolls it
+	if sab != "" and int(h.get("dc", 0)) > 0 and is_inside_tree() and (asked or RollPad.real_dice()):
 		var c: Dictionary = load("res://core/engine.gd").compute(ch)
 		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0))
 		var th: Dictionary = load("res://ui/themes.gd").get_theme(str(ch.get("display", {}).get("theme", "obsidian")) if ch.get("display") is Dictionary else "obsidian")
@@ -758,17 +778,27 @@ func _hit_in(h: Dictionary) -> void:
 		# 2026-12-08: A in mockups/shots/app/dm-save-wait-options.png); that closes this pad.
 		var hid := str(h.get("id", ""))
 		if dm_device() != "" and dm_device() != device_id():
-			_route(dm_device(), {"t": "save_wait", "w": {"hid": hid, "dev": device_id(), "who": str(h.get("who", "")), "what": what,
+			# The DM's call: the card on the DM's screen is the trap's or the monster's ("A pit trap · DEX save ×2").
+			var who := str(h.get("from", "")) if asked else str(h.get("who", ""))
+			var w_what := (str(h.get("attack", "")) if str(h.get("attack", "")) != "" else sab.to_upper() + " save") if asked else what
+			_route(dm_device(), {"t": "save_wait", "w": {"hid": hid, "dev": device_id(), "who": who, "what": w_what,
 				"to": str((ch.identity as Dictionary).get("name", h.get("to", ""))) if ch.get("identity") is Dictionary else str(h.get("to", "")),
-				"ab": sab, "dc": int(h.dc), "bonus": b, "half": h.get("half", true)}})
-		var p = RollPad.new()
-		p.setup(th, "%s save · %s" % [sab.to_upper(), what], "d20", b, "DC %d: %s on a success." % [int(h.dc), "half damage" if h.get("half", true) else "no damage"])
+				"ab": sab, "dc": int(h.dc), "bonus": b, "half": h.get("half", true), "only": h.get("save_only", false) == true}})
+		var p
+		if asked:
+			p = load("res://ui/save_ask.gd").new()
+			p.setup(th, ch, h, sab, b)
+		else:
+			p = RollPad.new()
+			p.setup(th, "%s save · %s" % [sab.to_upper(), what], "d20", b, "DC %d: %s on a success." % [int(h.dc), "half damage" if h.get("half", true) else "no damage"])
 		get_tree().root.add_child(p)
 		_save_pads[hid] = p
 		var r: Dictionary = await p.done
 		_save_pads.erase(hid)
 		if r.has("n"):
 			h["save_d"] = int(r.n)
+			h["save_app"] = r.get("app", false) == true
+			h["save_how"] = str(r.get("how", ""))
 	take_hit(h)
 
 var _save_pads := {}  # hit id → the roll pad open for its save (_hit_in), for the DM's number
@@ -787,16 +817,20 @@ func take_hit(h: Dictionary) -> void:
 	var dmg := maxi(0, int(h.get("dmg", 0)))
 	var ty := str(h.get("type", "")).strip_edges().capitalize()
 	var note := ""
+	var only: bool = h.get("save_only", false) == true  # a save with nothing to take (a trap that knocks you prone)
 	# A spell with a saving throw (a player's Fireball): this character's own save, d20 + bonus.
 	var sab := str(h.get("save_ab", "")).substr(0, 3).to_lower()
 	if sab != "" and int(h.get("dc", 0)) > 0:
 		var d := int(h.get("save_d", 0))  # the player's own die (_hit_in), else the app's
-		var own := d > 0
-		if not own:
+		var own: bool = d > 0 and not h.get("save_app", false)
+		if d <= 0:
 			d = randi_range(1, 20)
 		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0))
 		var made := d + b >= int(h.dc)
-		h["save_said"] = "%s save: %s (%d) %s = %d vs DC %d%s" % [sab.to_upper(), "their d20" if own else "d20", d, ("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, int(h.dc), ": made it" if made else ": failed"]
+		var how := str(h.get("save_how", ""))
+		h["save_said"] = "%s save: %s (%d%s) %s = %d vs DC %d%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
+			("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, int(h.dc), ": made it" if made else ": failed"]
+		h["save_made"] = made
 		if made:
 			dmg = dmg / 2 if h.get("half", true) else 0
 	var def: Dictionary = c.get("defenses", {})
@@ -810,7 +844,11 @@ func take_hit(h: Dictionary) -> void:
 		dmg *= 2
 		note = "vulnerable to " + ty.to_lower()
 	var ds0: Dictionary = Play.death_saves(ch)
-	Play.damage(ch, dmg, h.get("crit", false) == true)
+	if only:
+		dmg = 0
+		note = ""
+	else:
+		Play.damage(ch, dmg, h.get("crit", false) == true)
 	# If … then … (core/effects.gd): Relentless Endurance at 0 HP, not killed outright.
 	var Effects = load("res://core/effects.gd")
 	if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and dmg - hp0 < int(c.hitPoints.max):
@@ -839,8 +877,15 @@ func take_hit(h: Dictionary) -> void:
 	_saved()
 	get_tree().call_group("cc_sheets", "outside_hit", dmg)
 	turn_changed.emit()
-	log_put({"id": str(h.get("id", "")), "k": "hit", "taken": dmg, "note": note, "hp": hp1, "hp_max": h.hp_max, "down": hp1 <= 0, "dead": dstate == "dead", "fails": maxi(0, fails)})
-	load("res://ui/hit_card.gd").hit(get_tree(), ch, h)
+	var e := {"id": str(h.get("id", "")), "k": "hit", "taken": dmg, "note": note, "hp": hp1, "hp_max": h.hp_max, "down": hp1 <= 0, "dead": dstate == "dead", "fails": maxi(0, fails)}
+	if h.has("save_made"):
+		e["saved"] = h.save_made == true
+		e["save_only"] = only
+	log_put(e)
+	if only:
+		load("res://ui/hit_card.gd").save_card(get_tree(), ch, h)
+	else:
+		load("res://ui/hit_card.gd").hit(get_tree(), ch, h)
 
 # The DM gave some (or all) of a hit back: hit points first, then the temporary ones it soaked.
 func _fix(id: String, back: int, why: String) -> void:

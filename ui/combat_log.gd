@@ -95,6 +95,18 @@ static func words(e: Dictionary, t: Dictionary) -> Array:
 			title = "%s → %s" % [str(e.get("from", "?")), str(e.get("to", "?"))]
 			var n := int(e.get("taken", e.get("dmg", 0)))
 			sub = ("%d %s" % [n, str(e.get("type", ""))]).strip_edges()
+			if e.get("save_only", false):
+				# The DM's call for a save with nothing to take: made it or failed, and the roll.
+				sub = ("made the save" if e.get("saved", false) else "failed the save") if e.has("taken") else "%s save, DC %d" % [str(e.get("save_ab", "")).to_upper(), int(e.get("dc", 0))]
+				col = t.success if e.get("saved", false) else t.accent
+				if str(e.get("note", "")) != "":
+					sub += " (%s)" % e.note
+				if not e.has("taken"):
+					sub += " · rolling"
+				if e.get("undone", false):
+					sub = "undone · was " + sub
+					col = t.text2
+				return [title, sub, col]
 			if e.get("miss", false):
 				sub = "missed" + ((" · " + str(e.how)) if str(e.get("how", "")) != "" else "")
 			elif e.get("saved", false):
