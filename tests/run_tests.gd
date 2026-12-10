@@ -949,6 +949,58 @@ func _initialize() -> void:
 		Wl.clean_rooms([{"id": "a", "pts": [[0, 0], [2, 0], [2, 2]], "shown": true}, {"pts": [[0, 0], [1, 1]]}, {"pts": [[0, 0], ["x", 1], [2, 2]]}, "junk"]).map(func(r): return [r.id, r.shown, r.pts.size()]), [["a", true, 3]])
 	eq("walls over the network keep a round room's points and its room", [Wl.clean([{"a": [5.38, 2.01], "b": [6.1, 2.2], "room": "rm1"}])[0].a, Wl.clean([{"a": [5.38, 2.01], "b": [6.1, 2.2], "room": "rm1"}])[0].room], [[5.38, 2.01], "rm1"])
 	eq("the strip's count with rooms", Wl.summary(wd_sw, wd_rms), "2 walls · 2 rooms · 1 door (closed)")
+	# Merging rooms (the user's tool, 2026-12-10): the walls inside go, cut exactly where they cross.
+	var mg_len := func(ws: Array) -> float:
+		var t := 0.0
+		for w in ws:
+			t += Wl.a_of(w).distance_to(Wl.b_of(w))
+		return snappedf(t, 0.01)
+	var mg_ends_meet := func(ws: Array) -> bool:
+		for w in ws:
+			for mg_e in [Wl.a_of(w), Wl.b_of(w)]:
+				var n := 0
+				for x in ws:
+					if not is_same(x, w) and (Wl.a_of(x).distance_to(mg_e) < 0.02 or Wl.b_of(x).distance_to(mg_e) < 0.02):
+						n += 1
+				if n == 0:
+					return false
+		return true
+	var mg_room := func(rec: Dictionary, pts: PackedVector2Array, id: String) -> void:
+		var r: Dictionary = Wl.new_room(pts)
+		r.id = id
+		Wl.outline(rec.walls, pts, id)
+		rec.rooms.append(r)
+	var mg_rec := {"walls": [], "rooms": []}
+	mg_room.call(mg_rec, Wl.box_pts(Vector2i(0, 0), Vector2i(4, 4)), "ra")
+	mg_room.call(mg_rec, Wl.box_pts(Vector2i(2, 2), Vector2i(6, 6)), "rb")
+	Wl.put_door(mg_rec.walls, PackedVector2Array([Vector2(1.5, 0)]), "door")
+	eq("merge: a tap where two rooms overlap picks both; in one room alone, only that one", [Wl.merge_at(mg_rec.rooms, Vector2(3, 3)), Wl.merge_at(mg_rec.rooms, Vector2(1, 1))], [["ra", "rb"], ["ra"]])
+	eq("merge: before, a wall between the overlap and the rest", Wl.blocks(mg_rec.walls, Vector2i(3, 3), Vector2i(4, 3)), true)
+	eq("merge: done", Wl.merge(mg_rec, ["ra", "rb"]), "")
+	eq("merged: one room round both (8 corners, 28 squares), walls only round the outside (24 long, no gaps), the door kept, all the room's",
+		[mg_rec.rooms.size(), mg_rec.rooms[0].id, mg_rec.rooms[0].pts.size(), absf(Wl._area(Wl.pts_of(mg_rec.rooms[0]))), mg_len.call(mg_rec.walls), mg_ends_meet.call(mg_rec.walls), mg_rec.walls.filter(func(w): return w.k == "door").size(), mg_rec.walls.all(func(w): return w.get("room", "") == "ra")],
+		[1, "ra", 8, 28.0, 24.0, true, 1, true])
+	eq("merged: the overlap and the rest are one room, the outside still walled", [Wl.blocks(mg_rec.walls, Vector2i(3, 3), Vector2i(4, 3)), Wl.blocks(mg_rec.walls, Vector2i(5, 5), Vector2i(6, 5))], [false, true])
+	var mg_s := {"walls": [], "rooms": []}
+	mg_room.call(mg_s, Wl.box_pts(Vector2i(0, 0), Vector2i(3, 3)), "sa")
+	mg_room.call(mg_s, Wl.box_pts(Vector2i(3, 0), Vector2i(6, 3)), "sb")
+	eq("merge side by side: a tap on the wall between picks both", Wl.merge_at(mg_s.rooms, Vector2(3.1, 1.5)), ["sa", "sb"])
+	eq("merge side by side: the wall between goes", [Wl.merge(mg_s, ["sa", "sb"]), Wl.blocks(mg_s.walls, Vector2i(2, 1), Vector2i(3, 1)), absf(Wl._area(Wl.pts_of(mg_s.rooms[0]))), mg_len.call(mg_s.walls), mg_ends_meet.call(mg_s.walls)], ["", false, 18.0, 18.0, true])
+	var mg_t := {"walls": [], "rooms": []}
+	mg_room.call(mg_t, Wl.box_pts(Vector2i(0, 4), Vector2i(6, 6)), "tb")
+	mg_room.call(mg_t, Wl.ring_pts(Vector2(7, 5), 2.5), "tr")
+	eq("merge a box into a round room: the walls meet where they cross (no gap), the way between open, no way out",
+		[Wl.merge(mg_t, Wl.merge_at(mg_t.rooms, Vector2(5.5, 5))), mg_t.rooms.size(), mg_ends_meet.call(mg_t.walls), Wl.blocks(mg_t.walls, Vector2i(5, 4), Vector2i(6, 4)), Wl.reach(mg_t.walls, Vector2i(1, 4), 40, 20, 20).has(Vector2i(7, 5)), Wl.reach(mg_t.walls, Vector2i(1, 4), 40, 20, 20).has(Vector2i(7, 0))],
+		["", 1, true, false, true, false])
+	var mg_far := {"walls": [], "rooms": []}
+	mg_room.call(mg_far, Wl.box_pts(Vector2i(0, 0), Vector2i(2, 2)), "fa")
+	mg_room.call(mg_far, Wl.box_pts(Vector2i(5, 5), Vector2i(7, 7)), "fb")
+	eq("merge rooms that don't meet: no, and nothing changes", [Wl.merge(mg_far, ["fa", "fb"]) != "", mg_far.rooms.size(), mg_far.walls.size()], [true, 2, 8])
+	var mg_ch := {"walls": [], "rooms": []}
+	mg_room.call(mg_ch, Wl.box_pts(Vector2i(0, 0), Vector2i(2, 2)), "ca")
+	mg_room.call(mg_ch, Wl.box_pts(Vector2i(4, 0), Vector2i(6, 2)), "cc")
+	mg_room.call(mg_ch, Wl.box_pts(Vector2i(1, 0), Vector2i(5, 2)), "cb")
+	eq("merge three in a chain (the first two don't meet; the third joins them)", [Wl.merge(mg_ch, ["ca", "cc", "cb"]), mg_ch.rooms.size(), absf(Wl._area(Wl.pts_of(mg_ch.rooms[0]))), mg_len.call(mg_ch.walls), mg_ends_meet.call(mg_ch.walls)], ["", 1, 12.0, 16.0, true])
 	eq("area: Thunderwave's 15-ft cube touches the caster on the side asked, never over them", [Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(6, 4)), Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(1, 4))], [Rect2(6, 4, 3, 3), Rect2(2, 4, 3, 3)])
 	var back_a: Dictionary = Ar.from_entry(Ar.to_entry(cone_a))
 	eq("area: a cone as plain numbers and back (the history)", [back_a.shape, back_a.at, back_a.dir], ["cone", Vector2(1, 0.5), Vector2(1, 0)])

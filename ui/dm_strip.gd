@@ -24,14 +24,15 @@ const BTN := 42.0  # a button, in units: about a finger
 # Docked, this far in from the screen's side: Android takes a drag that starts at the very edge for
 # its own swipe (the user, 2026-12-10: "android reads it as, swipe right to hide").
 const EDGE := 40.0
-const TOOLS := ["box", "shape", "round", "", "door", "window", "", "erase", "undo", "", "light", "fog"]
+const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "erase", "undo", "", "light", "fog"]
 const SOON := ["light", "fog"]
-const NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "door": "Door", "window": "Window",
+const NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "merge": "Merge rooms", "door": "Door", "window": "Window",
 	"erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog"}
 const HOW := {
 	"box": "Drag from corner to corner: four walls and a room.",
 	"shape": "Tap corner after corner. Back to the first corner closes the room; End the wall (by the last corner) leaves it a wall.",
 	"round": "Drag from the middle out: a round room, or a tower.",
+	"merge": "Tap where two rooms overlap, or on the wall between two rooms side by side: they become one room.",
 	"door": "Drag along a wall over the doorway: the wall splits there. A tap: a door a square wide; a tap on a door: wall again.",
 	"window": "Drag along a wall: the wall splits there. A window stops a walk.",
 	"erase": "Tap a wall, door or window. Tap inside a room, away from its walls, to take the room away.",
@@ -180,6 +181,13 @@ static func icon(c: Control, k: String, m: Vector2, s: float, ink: Color, on := 
 			c.draw_polyline(pts, ink, w, true)
 		"round":
 			c.draw_arc(m, s * .4, 0, TAU, 28, ink, w, true)
+		"merge":  # two boxes as one outline, the walls that went inside it faint
+			var pts := PackedVector2Array()
+			for v in [Vector2(-.42, -.36), Vector2(.12, -.36), Vector2(.12, -.06), Vector2(.42, -.06), Vector2(.42, .36), Vector2(-.12, .36), Vector2(-.12, .06), Vector2(-.42, .06)]:
+				pts.append(m + v * s)
+			pts.append(pts[0])
+			c.draw_polyline(pts, ink, w, true)
+			c.draw_polyline(PackedVector2Array([m + Vector2(-.12, .06) * s, m + Vector2(-.12, -.06) * s, m + Vector2(.12, -.06) * s]), Color(ink, 0.45), maxf(1.0, w * .7), true)
 		"door":
 			var dc := ink if on else Color(0.4, 0.75, 1.0)
 			c.draw_line(m - Vector2(s * .45, 0), m + Vector2(s * .45, 0), dc, w * 1.2, true)
@@ -209,7 +217,8 @@ static func icon(c: Control, k: String, m: Vector2, s: float, ink: Color, on := 
 
 # One column is taller than the map's height under the top bar: two.
 func _two_cols() -> bool:
-	var one := (30.0 + 9 * (BTN - 4) + 3 * 9 + 7) * K.S
+	var n := TOOLS.size() - TOOLS.count("")
+	var one := (30.0 + n * (BTN - 4) + TOOLS.count("") * 9 + 7) * K.S
 	return mv.size.y > 0 and one > mv.size.y - 64 * K.S
 
 # Where the strip sits: docked at an edge (under the top bar, beside the DM's docked column), or
@@ -328,7 +337,7 @@ func pick(k: String) -> void:
 # Whether the map's taps and drags come here (a tool is picked), and whether a one-finger drag
 # draws (else it moves the map).
 func drawing() -> bool:
-	return tool in ["box", "shape", "round", "door", "window", "erase"]
+	return tool in ["box", "shape", "round", "merge", "door", "window", "erase"]
 
 func drags() -> bool:
 	return tool in ["box", "round", "door", "window"]
@@ -418,6 +427,18 @@ func tap(p: Vector2) -> void:
 					_saved()
 					return
 			_show_tip("Tap a wall, or inside a closed room.")
+		"merge":
+			var ids := Walls.merge_at(_rooms(), sq)
+			if ids.size() < 2:
+				_show_tip("Tap where two rooms overlap, or on the wall between two rooms.")
+				return
+			_push()
+			var why := Walls.merge(mv.current(), ids)
+			if why != "":
+				_undo.pop_back()
+				_show_tip(why)
+				return
+			_saved()
 		"door", "window":
 			_push()
 			if Walls.put_door(_list(), PackedVector2Array([sq]), tool):

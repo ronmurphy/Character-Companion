@@ -93,7 +93,7 @@ func _run() -> void:
 	var st = mv.get_node_or_null("DmStrip")
 	eq("the strip comes out, no tool picked: the map works as ever", [st != null, mv.walls_edit == st, mv._drawing()], [true, true, false])
 	eq("its buttons", st.find_children("Tool*", "", true, false).map(func(b): return str(b.name)),
-		["ToolBox", "ToolShape", "ToolRound", "ToolDoor", "ToolWindow", "ToolErase", "ToolUndo", "ToolLight", "ToolFog"])
+		["ToolBox", "ToolShape", "ToolRound", "ToolMerge", "ToolDoor", "ToolWindow", "ToolErase", "ToolUndo", "ToolLight", "ToolFog"])
 	var sr: Rect2 = st._strip.get_rect()
 	eq("docked at the right edge (in from it, past Android's edge swipe), under the top bar, about a finger wide", [absf(sr.end.x - (mv.size.x - DmStrip.EDGE)) < 1.5, sr.position.y >= 50, sr.size.x < 60, st._two], [true, true, true, false])
 	# Box: a drag from corner to corner: four walls and a room.
@@ -167,6 +167,24 @@ func _run() -> void:
 	eq("Erase inside it: its four walls go, nothing else", Walls.of(mv.current()).size(), before)
 	_tap(mv, Vector2(9.5, 9.5))
 	eq("Erase out in the open: nothing goes", Walls.of(mv.current()).size(), before)
+	# Merge (the user's tool, 2026-12-10): a box drawn over the first room; a tap where they overlap
+	# makes them one room, the walls inside go, the door in the outside wall stays; Undo.
+	st.pick("box")
+	_drag(mv, Vector2(5.1, 2.1), Vector2(7.9, 3.9))
+	eq("a box over the first room: two rooms overlapping, a wall between", [Walls.rooms_of(mv.current()).size(), Walls.blocks(Walls.of(mv.current()), Vector2i(6, 3), Vector2i(7, 3))], [4, true])
+	st.pick("merge")
+	eq("Merge picked: taps come here, drags move the map", [mv._drawing(), st.drags()], [true, false])
+	_tap(mv, Vector2(3, 4))
+	eq("Merge: a tap in one room alone joins nothing (the bubble says how)", Walls.rooms_of(mv.current()).size(), 4)
+	_tap(mv, Vector2(6.5, 3.5))
+	var mw: Array = Walls.of(mv.current())
+	eq("Merge: a tap where they overlap: one room, the way between open, the outside walled, the door kept",
+		[Walls.rooms_of(mv.current()).size(), Walls.blocks(mw, Vector2i(6, 3), Vector2i(7, 3)), Walls.blocks(mw, Vector2i(7, 3), Vector2i(8, 3)), Walls.blocks(mw, Vector2i(6, 1), Vector2i(6, 0)), mw.filter(func(w): return w.k == "door").size()],
+		[3, false, true, true, 1])
+	st.undo()
+	st.undo()
+	eq("Undo twice: the merge, then the box, gone", [Walls.rooms_of(mv.current()).size(), Walls.of(mv.current()).size()], [3, before])
+	st.pick("erase")  # as it was
 	# The grip: dropped near the left edge, it docks there (remembered).
 	st._strip.position = Vector2(20, 300)
 	st.drop()
@@ -239,5 +257,27 @@ func _run() -> void:
 		kmv.walls_edit.hover = kmv._sq_px(Vector2(23, 11))
 		await frames(2)
 		await _shot(kvp, kmv, out.path_join("strip-rooms.png"))
+		# Merge: the user's six rooms of 2026-12-10 11:07, then a tap on each overlap (their mock-up).
+		ks.end_run()
+		kmv.current()["walls"] = []
+		kmv.current()["rooms"] = []
+		kmv._zoom(1.0 / 1.45, kmv._sq_px(Vector2(17, 8)))
+		await frames(2)
+		ks.pick("box")
+		for bx in [[Vector2(11, 3), Vector2(19, 10)], [Vector2(17, 7), Vector2(25, 12)], [Vector2(20, 1), Vector2(26, 8)], [Vector2(23, 4), Vector2(32, 6)]]:
+			_drag(kmv, bx[0], bx[1])
+		ks.pick("round")
+		_drag(kmv, Vector2(31.5, 5), Vector2(34, 5))
+		ks.pick("shape")
+		for sq in [Vector2(23, 9), Vector2(26, 9), Vector2(28, 13), Vector2(26, 15), Vector2(23, 15), Vector2(21, 13), Vector2(21, 11), Vector2(23, 9)]:
+			_tap(kmv, sq)
+		ks.pick("merge")
+		await frames(2)
+		await _shot(kvp, kmv, out.path_join("strip-merge-before.png"))
+		for sq in [Vector2(18, 8.5), Vector2(22.5, 7.5), Vector2(24.5, 5), Vector2(30.5, 5), Vector2(23.5, 10.5)]:
+			_tap(kmv, sq)
+		eq("the keep: six rooms, five taps, one room", Walls.rooms_of(kmv.current()).size(), 1)
+		await frames(2)
+		await _shot(kvp, kmv, out.path_join("strip-merge.png"))
 	print("%d failed" % fails)
 	quit(1 if fails else 0)

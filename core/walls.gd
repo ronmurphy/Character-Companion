@@ -11,6 +11,7 @@
 extends RefCounted
 
 const KINDS := ["wall", "door", "window"]
+const MOST_PTS := 256  # a room's corners at most (rooms merged from round ones have many)
 
 static func of(rec: Dictionary) -> Array:
 	return rec.get("walls", []) if rec.get("walls") is Array else []
@@ -222,7 +223,7 @@ static func new_room(pts: PackedVector2Array) -> Dictionary:
 		list.append([_n(p.x), _n(p.y)])
 	return {"id": "rm%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000], "pts": list, "shown": false}
 
-# Rooms as they came over the network: only well-formed ones (at most 300, 128 corners each).
+# Rooms as they came over the network: only well-formed ones (at most 300, MOST_PTS corners each).
 static func clean_rooms(list) -> Array:
 	var out := []
 	if not (list is Array):
@@ -230,7 +231,7 @@ static func clean_rooms(list) -> Array:
 	for r in list:
 		if out.size() >= 300:
 			break
-		if not (r is Dictionary) or not (r.get("pts") is Array) or (r.pts as Array).size() < 3 or (r.pts as Array).size() > 128:
+		if not (r is Dictionary) or not (r.get("pts") is Array) or (r.pts as Array).size() < 3 or (r.pts as Array).size() > MOST_PTS:
 			continue
 		var pts := PackedVector2Array()
 		for p in r.pts:
@@ -506,3 +507,177 @@ static func around(walls: Array, area: Dictionary) -> Array:
 				out.append(w)
 				break
 	return out
+
+# ---------- merging rooms ----------
+# The user, 2026-12-10: "a merge shape tool, the user selects overlapping areas from two different
+# shapes that they want removed, and then the two shapes merge in to a polygonal room". The walls
+# are cut exactly where they cross (not on whole squares), so a box's wall meets a round room's
+# piece with no gap.
+
+# The rooms a tap at p (in squares) merges: every room it's in (where rooms overlap), and every
+# room with a side within `tol` of it (a tap on the wall between two rooms side by side).
+static func merge_at(rooms: Array, p: Vector2, tol := 0.3) -> Array:
+	var ids := []
+	for r in rooms:
+		if not (r is Dictionary):
+			continue
+		var pts := pts_of(r)
+		if pts.size() < 3:
+			continue
+		var hit := Geometry2D.is_point_in_polygon(p, pts)
+		if not hit:
+			for i in pts.size():
+				if p.distance_to(Geometry2D.get_closest_point_to_segment(p, pts[i], pts[(i + 1) % pts.size()])) <= tol:
+					hit = true
+					break
+		if hit and not (str(r.get("id", "")) in ids):
+			ids.append(str(r.get("id", "")))
+	return ids
+
+# Merges the rooms with these ids into one (the first one's id, in its place): its outline goes
+# round them all, and the walls inside it go (a door in them too); the walls and doors round the
+# outside stay. "" when done, else why not (and nothing changed).
+static func merge(rec: Dictionary, ids: Array) -> String:
+	var rooms := rooms_of(rec)
+	var polys: Array[PackedVector2Array] = []
+	var first := -1
+	var shown := true
+	for i in rooms.size():
+		if rooms[i] is Dictionary and str(rooms[i].get("id", "")) in ids:
+			var pts := pts_of(rooms[i])
+			if pts.size() >= 3:
+				polys.append(pts)
+				shown = shown and rooms[i].get("shown", false) == true
+				if first < 0:
+					first = i
+	if polys.size() < 2:
+		return "Tap where two rooms overlap, or on the wall between two rooms."
+	# The outline round them all: add the rooms one by one, each one that meets what's there.
+	var outer: PackedVector2Array = polys[0]
+	var left: Array = polys.slice(1)
+	while not left.is_empty():
+		var took := false
+		for k in left.size():
+			var got := _union(outer, left[k])
+			if got.size():
+				outer = got
+				left.remove_at(k)
+				took = true
+				break
+		if not took:
+			return "Those rooms don't meet: they need to overlap or touch."
+	if outer.size() > MOST_PTS:
+		return "That room would have too many corners: merge fewer at a time."
+	var inside := func(q: Vector2) -> bool:
+		for pts in polys:
+			if Geometry2D.is_point_in_polygon(q, pts):
+				return true
+		return false
+	var lo := outer[0]
+	var hi := outer[0]
+	for q in outer:
+		lo = Vector2(minf(lo.x, q.x), minf(lo.y, q.y))
+		hi = Vector2(maxf(hi.x, q.x), maxf(hi.y, q.y))
+	var id := str(rooms[first].get("id", ""))
+	var walls := of(rec)
+	var out := []  # the walls after, in order
+	var kept := []  # the pieces cut from a wall that stay (to join back up)
+	for w in walls:
+		if not (w is Dictionary):
+			continue
+		var a := a_of(w)
+		var b := b_of(w)
+		var mine := str(w.get("room", "")) in ids
+		if minf(a.x, b.x) > hi.x + 0.1 or maxf(a.x, b.x) < lo.x - 0.1 or minf(a.y, b.y) > hi.y + 0.1 or maxf(a.y, b.y) < lo.y - 0.1:
+			out.append(w)
+			continue
+		var ab := b - a
+		var l2 := ab.length_squared()
+		if l2 <= 0.0:
+			continue
+		# Where it crosses the rooms' sides, and where a room's corner sits on it.
+		var ts := [0.0, 1.0]
+		for pts in polys:
+			for e in pts.size():
+				var p: Vector2 = pts[e]
+				var q: Vector2 = pts[(e + 1) % pts.size()]
+				var x = Geometry2D.segment_intersects_segment(a, b, p, q)
+				if x != null:
+					ts.append(clampf((Vector2(x) - a).dot(ab) / l2, 0.0, 1.0))
+				var t := (p - a).dot(ab) / l2
+				if t > 0.0 and t < 1.0 and p.distance_to(a + ab * t) < 0.02:
+					ts.append(t)
+		ts.sort()
+		var nrm := ab.orthogonal().normalized() * 0.05
+		var runs := []  # [t0, t1] that stay
+		var cut := false
+		for j in ts.size() - 1:
+			var t0: float = ts[j]
+			var t1: float = ts[j + 1]
+			if (t1 - t0) * sqrt(l2) < 0.01:
+				continue
+			var m := a + ab * ((t0 + t1) / 2.0)
+			var on_side := mine or _on_sides(polys, m)
+			if on_side and inside.call(m + nrm) and inside.call(m - nrm):
+				cut = true  # inside the merged room: it goes
+				continue
+			if runs.size() and absf(runs[runs.size() - 1][1] - t0) < 0.0001:
+				runs[runs.size() - 1][1] = t1
+			else:
+				runs.append([t0, t1])
+		if not cut:
+			if mine:
+				w["room"] = id
+			out.append(w)
+			continue
+		for r in runs:
+			var x := make(a + ab * r[0], a + ab * r[1], str(w.get("k", "wall")))
+			x.open = w.get("open", false) == true
+			if mine:
+				x["room"] = id
+			elif str(w.get("room", "")) != "":
+				x["room"] = str(w.room)
+			if x.a != x.b:
+				out.append(x)
+				kept.append(x)
+	walls.clear()
+	walls.append_array(out)
+	for x in kept:
+		var j := walls.find(x)
+		if j >= 0:
+			_join(walls, j)
+	var room := new_room(outer)
+	room.id = id
+	room.shown = shown
+	rooms[first] = room
+	for i in range(rooms.size() - 1, -1, -1):
+		if i != first and rooms[i] is Dictionary and str(rooms[i].get("id", "")) in ids:
+			rooms.remove_at(i)
+	return ""
+
+# Two outlines as one, when they overlap or touch (else none). A hole left inside (a ring of
+# rooms round a yard) isn't kept: the walls round it stay.
+static func _union(p: PackedVector2Array, q: PackedVector2Array) -> PackedVector2Array:
+	var got := Geometry2D.merge_polygons(p, q)
+	var best := -1
+	var best_a := 0.0
+	for j in got.size():
+		var ar := absf(_area(got[j]))
+		if ar > best_a:
+			best_a = ar
+			best = j
+	if best < 0:
+		return PackedVector2Array()
+	var cw := Geometry2D.is_polygon_clockwise(got[best])
+	for j in got.size():
+		if j != best and Geometry2D.is_polygon_clockwise(got[j]) == cw:
+			return PackedVector2Array()  # two outlines: they don't meet
+	return got[best]
+
+# Whether a point is on one of these outlines' sides.
+static func _on_sides(polys: Array, m: Vector2) -> bool:
+	for pts in polys:
+		for e in pts.size():
+			if m.distance_to(Geometry2D.get_closest_point_to_segment(m, pts[e], pts[(e + 1) % pts.size()])) < 0.03:
+				return true
+	return false
