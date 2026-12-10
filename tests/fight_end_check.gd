@@ -249,6 +249,10 @@ func _run() -> void:
 		eq("while it rises: still Gwark's own picture", mv._token_pic(me_tk) == own_pic, true)
 		await create_timer(1.0).timeout
 		eq("then the bear's", mv._token_pic(me_tk) == load("res://ui/map_view.gd").monster_pic("brown-bear"), true)
+		# The phone's picture (ui/map_still.gd): the bear on Gwark there too (the review, 2026-12-09).
+		var still = load("res://ui/map_still.gd").new()
+		still.toks = [me_tk]
+		eq("the phone's picture: the bear on Gwark", still._pic_of(me_tk, net) == load("res://ui/map_view.gd").monster_pic("brown-bear"), true)
 		eq("another screen reads the bear from the line, out of a fight too", net.shape_of(net.device_id()), "brown-bear")
 		net._shape_at = 0
 		net._shape_tick()
@@ -259,7 +263,23 @@ func _run() -> void:
 		eq("the bear's HP gone: the shape lost, a line back", shape_lines.call().map(func(e): return [e.shape, e.was]), [["brown-bear", ""], ["", "brown-bear"]])
 		mv._area_landed()
 		eq("the swirl again", mv._bursts.filter(func(b): return b.has("shape_from")).size(), 2)
+		still._token_fx(shape_lines.call()[-1], net)
+		eq("the phone: the swirl, and the bear while it rises", [still._flashes.size(), still._pic_of(me_tk, net) == load("res://ui/map_view.gd").monster_pic("brown-bear")], [1, true])
+		await create_timer(1.0).timeout
+		eq("then Gwark's initials", still._pic_of(me_tk, net), null)
+		still.free()
 		Play.heal(ch, 99)
+		# No table (no Play together): the map plays the swirl itself (the review, 2026-12-09).
+		mv._bursts = []
+		net.role = ""
+		mv._shape_watch()
+		Play.take_shape(ch, "wolf", "Wolf", 11)
+		mv._shape_watch()
+		eq("no table: the swirl on your token, from your own shape", mv._bursts.map(func(b): return [b.fx, b.get("shape_from", "?")]), [["morph_swirl", ""]])
+		Play.leave_shape(ch)
+		net.role = "guest"
+		mv._shape_watch()
+		eq("at a table: the map waits for the table's line", mv._bursts.size(), 1)
 	# The looks: every spell's look exists and compiles to a shader; cones, lines and cubes have theirs.
 	var SFX = load("res://ui/fx/spell_fx.gd")
 	var missing := []
@@ -278,5 +298,7 @@ func _run() -> void:
 	var cube := {"shape": "cube", "size": 15, "box": Rect2(2, 2, 3, 3)}
 	rr = SFX.rect_for(cube, 5, func(q): return q * 10.0, 10.0)
 	eq("a cube's: on its middle, its sides at 1", [rr.get_center(), rr.size.x], [Vector2(35, 35), 36.0])
+	# The looks prepared a few per frame when a map opens (ui/fx/spell_fx.gd warm_up).
+	eq("every look prepared by now", SFX.warmed(), true)
 	print("%d failed" % fails)
 	quit(1 if fails else 0)

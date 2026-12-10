@@ -265,30 +265,47 @@ static func token_effects(e: Dictionary, toks: Array, my_dev: String) -> Array:
 			return out
 	return []
 
-# Every look drawn once, 1 px and faded out, when a map first opens: a phone prepares (compiles) a
-# shader the first time it draws one, which would stutter the first Fireball of the night. Once
-# per run; the rects go after half a second.
-static var _warmed := false
+# Every look drawn once, 1 px and past its end, when a map first opens: a phone prepares (compiles)
+# a shader the first time it draws one, which would stutter the first Fireball of the night. A few
+# per frame (WARM_PER_FRAME), so opening the map doesn't pause for all of them at once; each rect
+# goes after half a second. Once per run: a map closed partway leaves the rest for the next one.
+const WARM_PER_FRAME := 3
+static var _warm := {}  # look → done
+static var _warming := false
 
 static func warm_up(on: Control) -> void:
-	if _warmed or not on.is_inside_tree():
+	if _warming or not is_instance_valid(on) or not on.is_inside_tree():
 		return
-	_warmed = true
-	var rects := []
+	var todo := []
 	for fx in LOOK_RAMP:
-		var sh := shader(str(fx))
-		if sh == null:
-			continue
-		var r := ColorRect.new()
-		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		r.show_behind_parent = true
-		r.size = Vector2(1, 1)
-		var m := material(str(fx), "", {"shape": "sphere"})
-		m.set_shader_parameter("age", 99.0)  # past its end: nothing shows
-		r.material = m
-		on.add_child(r, false, Node.INTERNAL_MODE_FRONT)
-		rects.append(r)
-	on.get_tree().create_timer(0.5).timeout.connect(func():
-		for r in rects:
-			if is_instance_valid(r):
-				r.queue_free())
+		if not _warm.has(str(fx)) and shader(str(fx)) != null:
+			todo.append(str(fx))
+	if todo.is_empty():
+		return
+	_warming = true
+	var tree := on.get_tree()
+	for i in range(0, todo.size(), WARM_PER_FRAME):
+		if not is_instance_valid(on) or not on.is_inside_tree():
+			break
+		for fx in todo.slice(i, i + WARM_PER_FRAME):
+			var r := ColorRect.new()
+			r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			r.show_behind_parent = true
+			r.size = Vector2(1, 1)
+			var m := material(fx, "", {"shape": "sphere"})
+			m.set_shader_parameter("age", 99.0)  # past its end: nothing shows
+			r.material = m
+			on.add_child(r, false, Node.INTERNAL_MODE_FRONT)
+			_warm[fx] = true
+			tree.create_timer(0.5).timeout.connect(func():
+				if is_instance_valid(r):
+					r.queue_free())
+		await tree.process_frame
+	_warming = false
+
+# Whether every look has been prepared (the tests).
+static func warmed() -> bool:
+	for fx in LOOK_RAMP:
+		if not _warm.has(str(fx)) and shader(str(fx)) != null:
+			return false
+	return true

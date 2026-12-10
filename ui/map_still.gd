@@ -165,7 +165,38 @@ func _token_fx(e: Dictionary, net) -> void:
 		r.material = SpellFx.material(str(x.fx), "", {"shape": "sphere"}, life, bool(x.arriving))
 		add_child(r, false, Node.INTERNAL_MODE_FRONT)
 		var n := _span(x.tk) if not (x.tk as Dictionary).is_empty() else 1
-		_flashes.append({"tok": n, "sq": x.sq, "t0": Time.get_ticks_msec() + int(float(x.delay) * 1000.0), "rect": r, "life": life})
+		var f := {"tok": n, "sq": x.sq, "t0": Time.get_ticks_msec() + int(float(x.delay) * 1000.0), "rect": r, "life": life,
+			"tid": str((x.tk as Dictionary).get("id", ""))}
+		if x.has("shape_from"):
+			f["shape_from"] = str(x.shape_from)
+		_flashes.append(f)
+
+# While a Wild Shape's swirl rises, the token's picture before it: the beast's key, "" for their
+# own, null when none plays (as on the map sideways, ui/map_view.gd _shape_hold).
+func _shape_hold(tk: Dictionary):
+	var id := str(tk.get("id", "-"))
+	for f in _flashes:
+		if str(f.get("tid", "")) == id and f.has("shape_from"):
+			if float(Time.get_ticks_msec() - int(f.t0)) / 1000.0 < float(f.life) * 0.45:
+				return str(f.shape_from)
+	return null
+
+# A token's picture: a creature's own, or a player's beast while they're in Wild Shape (the
+# review, 2026-12-09: the druid stayed initials on the phone). null: initials.
+func _pic_of(tk: Dictionary, net) -> Texture2D:
+	var MV = load("res://ui/map_view.gd")
+	if str(tk.get("art", "")) != "":
+		return MV.monster_pic(str(tk.art))
+	if net == null:
+		return null
+	var o := str(tk.get("owner", ""))
+	if o == "" and tk.get("me", false):
+		o = str(net.device_id())  # the host's own token, on the host's device
+	if o == "":
+		return null
+	var hold = _shape_hold(tk)
+	var key: String = str(hold) if hold != null else str(net.shape_of(o))
+	return MV.monster_pic(key) if key != "" else null
 
 func _draw_flashes() -> void:
 	var now := Time.get_ticks_msec()
@@ -311,6 +342,7 @@ func _draw() -> void:
 	var fs := int(12 * K.S)
 	var names := []  # [token's middle, its radius, name, its colour, picked]
 	var rings := _rings()
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	var i := -1
 	for tk in toks:
 		i += 1
@@ -326,7 +358,7 @@ func _draw() -> void:
 			pts.append(at + Vector2(cos(a), sin(a)) * r)
 			uvs.append(Vector2(0.5, 0.45) + Vector2(cos(a), sin(a)) * 0.5)
 		draw_colored_polygon(pts, Color(0, 0, 0, 0.4))
-		var pic: Texture2D = load("res://ui/map_view.gd").monster_pic(str(tk.get("art", ""))) if str(tk.get("art", "")) != "" else null
+		var pic: Texture2D = _pic_of(tk, net)
 		var col := Color(str(tk.get("color", "#9a9aa6")))
 		if pic != null:
 			draw_colored_polygon(pts, Color.WHITE, uvs, pic)

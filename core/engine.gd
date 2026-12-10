@@ -76,6 +76,30 @@ static func total(parts: Array) -> float:
 			s += p.value
 	return s
 
+## A stat block's "Perception +3, Stealth +4" (or "DEX +5, CON +7") as {"perception": 3, "stealth": 4}
+## ({"dex": 5, "con": 7}): skills by id, saves by ability.
+static func stat_bonuses(s: String) -> Dictionary:
+	var out := {}
+	for one in s.split(",", false):
+		var m := RegEx.create_from_string("^\\s*([A-Za-z' ]+?)\\s*([+-]\\d+)\\s*$").search(one)
+		if m != null:
+			out[m.get_string(1).to_lower().replace(" ", "-")] = int(m.get_string(2))
+	return out
+
+# A skill or save in Wild Shape (2014) that the beast's stat block lists: proficient now if you
+# weren't, and the beast's bonus where it's higher than yours (the difference as its own part, so
+# the breakdown shows why).
+static func _beast_bonus(s: Dictionary, theirs: int, beast_name: String, pb: int) -> void:
+	var had = s.get("prof")  # a save's: true/false; a skill's: 0, 0.5 (half), 1, 2 (expertise)
+	if not ((had is bool and had) or ((had is float or had is int) and float(had) >= 1.0)):
+		s["parts"] = (s.parts as Array).filter(func(p): return str(p.get("label", "")) != "Half proficiency")
+		s.parts.append({"label": "Proficiency (%s)" % beast_name, "value": pb})
+		s["prof"] = true if had is bool else 1.0
+	var mine := int(total(s.parts))
+	if theirs > mine:
+		s.parts.append({"label": "%s's own %+d is higher" % [beast_name, theirs], "value": theirs - mine})
+	s["total"] = int(total(s.parts))
+
 static func compute(ch: Dictionary) -> Dictionary:
 	var x := Ctx.new()
 	x.mods = active_modifiers(ch)
@@ -110,8 +134,11 @@ static func compute(ch: Dictionary) -> Dictionary:
 	# Your hit point maximum keeps your own CON (own_con).
 	var own_con: int = abilities.con.mod
 	var shp0 = (ch.state as Dictionary).get("shape") if ch.get("state") is Dictionary else null
+	var beast := {}  # the beast's stat block while in its shape
 	if shp0 is Dictionary and str(shp0.get("key", "")) != "":
 		var bm0 = load("res://core/monsters.gd").all().get(str(shp0.key))
+		if bm0 is Dictionary:
+			beast = bm0
 		if bm0 is Dictionary and bm0.get("abilities") is Array and (bm0.abilities as Array).size() >= 3:
 			for k in 3:
 				var sc := int(U.num(bm0.abilities[k]))
@@ -147,6 +174,19 @@ static func compute(ch: Dictionary) -> Dictionary:
 		parts += x.bonus_parts([id, "ability-checks", FULL[ab] + "-ability-checks"])
 		skills.append({"id": id, "name": s[2], "ability": ab, "prof": prof, "total": int(total(parts)), "parts": parts,
 			"advantage": x.has("advantage", id), "disadvantage": x.has("disadvantage", id)})
+	# Wild Shape, 2014: you also gain the beast's skill and save proficiencies, and where its stat
+	# block's bonus is higher than yours, you use its bonus (PHB 2014, Wild Shape). 2024 keeps only
+	# your own proficiencies, with your Proficiency Bonus, so nothing more there.
+	if not beast.is_empty() and str(U.dg(ch, "meta").get("rules", "2014")) != "2024":
+		var bn := str(beast.get("name", "The beast"))
+		var bsk := stat_bonuses(str(beast.get("skills", "")))
+		for s in skills:
+			if bsk.has(s.id):
+				_beast_bonus(s, int(bsk[s.id]), bn, pb)
+		var bsv := stat_bonuses(str(beast.get("saves", "")))
+		for a in ABILS:
+			if bsv.has(a):
+				_beast_bonus(saves[a], int(bsv[a]), bn, pb)
 	var skill_by := {}
 	for s in skills:
 		skill_by[s.id] = s

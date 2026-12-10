@@ -91,7 +91,38 @@ func _ready() -> void:
 	var net = TableNet.running(get_tree())
 	if net != null:
 		_net_hook(net)
+	var watch := Timer.new()
+	watch.wait_time = 0.5
+	watch.autostart = true
+	watch.timeout.connect(_shape_watch)
+	add_child(watch, false, Node.INTERNAL_MODE_FRONT)  # internal: a refresh frees only the others
+	_shape_watch()
 	refresh()
+
+# Wild Shape with no table (no Play together): the swirl on your own token here, as the table's
+# shape lines play it everywhere else (core/table_net.gd _shape_tick); checked twice a second.
+var _my_shape = null  # your shape's key as last seen ("" in your own); null: not looked yet
+
+func _shape_watch() -> void:
+	var shp = ch.get("state", {}).get("shape") if ch.get("state") is Dictionary else null
+	var key := str(shp.get("key", "")) if shp is Dictionary else ""
+	if _my_shape == null or key == str(_my_shape):
+		_my_shape = key
+		return
+	var was := str(_my_shape)
+	_my_shape = key
+	var net = TableNet.running(get_tree())
+	if (net != null and str(net.role) != "") or not is_visible_in_tree():
+		_canvas.queue_redraw()  # a table plays it from its shape line; a hidden map just shows the shape
+		return
+	for tk in _tokens():
+		if tk is Dictionary and tk.get("me", false) and tk.has("c"):
+			var b := _tok_burst(tk, "morph_swirl", "")
+			if not b.is_empty():
+				b["tid"] = str(tk.get("id", ""))
+				b["shape_from"] = was
+			break
+	_canvas.queue_redraw()
 
 # The maps changed (one saved, or fetched from the computer): show the chosen one again.
 # Once at a time: sharing the map (net.share) says "the map changed", which asks for this again while

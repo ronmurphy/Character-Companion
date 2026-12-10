@@ -258,6 +258,25 @@ func _run() -> void:
 	eq("the bear's STR 19, DEX 10, CON 16; your INT, WIS, CHA; your max HP", [in_bear.abilities.str.score, in_bear.abilities.dex.score, in_bear.abilities.con.score,
 		in_bear.abilities.wis.score == me0.abilities.wis.score, in_bear.hitPoints.max == me0.hitPoints.max], [19, 10, 16, true, true])
 	eq("its STR in Athletics and the STR save", [in_bear.skills.filter(func(s): return s.id == "athletics")[0].parts[0].value, in_bear.saves.str.parts[0].value], [4, 4])
+	# 2014: the beast's skill and save proficiencies too, and its bonus where it's higher (a Giant
+	# Spider's Stealth +7 beats DEX 16's +3 and the proficiency it brings); 2024: only your own.
+	eq("a stat block's skills and saves read", [Rules.stat_bonuses("Perception +3, Sleight of Hand +4"), Rules.stat_bonuses("DEX +5, CON +7")],
+		[{"perception": 3, "sleight-of-hand": 4}, {"dex": 5, "con": 7}])
+	var keep_shape: Dictionary = dr.state.shape
+	dr.state["shape"] = {"key": "giant-spider", "name": "Giant Spider", "temp": 0}
+	var sp: Dictionary = (Rules.compute(dr).skills as Array).filter(func(s): return s.id == "stealth")[0]
+	eq("2014, a Giant Spider: Stealth +7, proficient, why in its parts", [sp.total, float(sp.prof) >= 1.0, sp.parts.any(func(p): return str(p.label).begins_with("Giant Spider's own +7"))], [7, true, true])
+	var in_bear_perc: Dictionary = (in_bear.skills as Array).filter(func(s): return s.id == "perception")[0]
+	eq("the bear's Perception +3 at least", in_bear_perc.total >= 3 and float(in_bear_perc.prof) >= 1.0, true)
+	dr.state["shape"] = keep_shape
+	var l2_had = l2.get("state", {}).get("shape")
+	l2.state["shape"] = {"key": "giant-spider", "name": "Giant Spider", "temp": 0}
+	var sp24: Dictionary = (Rules.compute(l2).skills as Array).filter(func(s): return s.id == "stealth")[0]
+	eq("2024: no bonus from the spider's stat block", sp24.parts.any(func(p): return str(p.label).contains("Giant Spider")), false)
+	if l2_had == null:
+		l2.state.erase("shape")
+	else:
+		l2.state["shape"] = l2_had
 	# 2014: heals go to the beast's hit points (temp HP here), up to the bear's 34; yours stay.
 	var own_hp := hp(dr)
 	Play.damage(dr, 10)
