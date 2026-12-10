@@ -1671,11 +1671,48 @@ func _fight_tick() -> void:
 		_conds_sent = s
 		fight_op({"op": "sheet_conds", "names": names, "ds": ds, "shape": beast})
 
-# The beast a player's device is in the shape of (Wild Shape), for their token's picture: from the
-# fight (every screen), else the DM's copy of their sheet. "" when none.
+# Wild Shape on this device (the user, 2026-12-09: "picks the form > the effect plays > the druid's
+# token becomes that of the shape > ... loses the form > show the effect again > back to their
+# normal token"): a change of shape, however it came (the card, the beast's HP gone, a long rest),
+# is a line for every screen, in a fight or not: {k: "fx", fx: morph_swirl, dev, shape, was}. The
+# first one on joining is "still" (no effect, only the picture).
+var _shape_sent = null  # "character id:beast key" last said
+
+func _shape_tick() -> void:
+	if ch.is_empty() or is_dm_profile(ch):
+		return
+	var now := Time.get_ticks_msec()
+	if now - _shape_at < 500:
+		return
+	_shape_at = now
+	var key := str(load("res://core/play.gd").shape(ch).get("key", ""))
+	var sig := "%s:%s" % [str(ch.get("id", "")), key]
+	if _shape_sent != null and sig == str(_shape_sent):
+		# The history cleared or trimmed while in a shape: said again, quietly (the picture stays).
+		if key != "" and not combat_log.any(func(x): return str(x.get("k", "")) == "fx" and str(x.get("dev", "")) == device_id() and x.has("shape")):
+			log_put({"k": "fx", "fx": "morph_swirl", "dev": device_id(), "who": char_name(ch), "shape": key, "was": key,
+				"still": true, "at": Time.get_unix_time_from_system()})
+		return
+	var was := str(_shape_sent).get_slice(":", 1) if _shape_sent != null and str(_shape_sent).get_slice(":", 0) == str(ch.get("id", "")) else ""
+	var first: bool = _shape_sent == null or str(_shape_sent).get_slice(":", 0) != str(ch.get("id", ""))
+	_shape_sent = sig
+	if first and key == "":
+		return
+	log_put({"k": "fx", "fx": "morph_swirl", "dev": device_id(), "who": char_name(ch), "shape": key, "was": was,
+		"still": first, "at": Time.get_unix_time_from_system()})
+
+var _shape_at := 0
+
+# The beast a player's device is in the shape of (Wild Shape), for their token's picture: their
+# newest shape line (every screen, in a fight or not), else the fight's list, else the DM's copy of
+# their sheet. "" when none.
 func shape_of(dev: String) -> String:
 	if dev == "":
 		return ""
+	for i in range(combat_log.size() - 1, -1, -1):
+		var e: Dictionary = combat_log[i]
+		if str(e.get("k", "")) == "fx" and str(e.get("dev", "")) == dev and e.has("shape"):
+			return str(e.shape)
 	if in_fight():
 		for e in fight.get("list", []):
 			if str(e.get("dev", "")) == dev:
@@ -3103,6 +3140,7 @@ func _process(_d: float) -> void:
 		_check_me()
 		_check_sheet()
 		_fight_tick()
+		_shape_tick()
 	var ping := now0 - _ping_at > PING_MS
 	if ping:
 		_ping_at = now0

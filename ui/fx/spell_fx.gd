@@ -221,3 +221,74 @@ static func delay(fx: String, flies: bool) -> float:
 
 static func shader(fx: String) -> Shader:
 	return load("res://ui/fx/%s.gdshader" % fx) if fx != "" and ResourceLoader.exists("res://ui/fx/%s.gdshader" % fx) else null
+
+# The effects a history line plays on single tokens (ui/map_view.gd, ui/map_still.gd): a heal on
+# who got it (not a tap on the sheet's +, nor something to remember), a teleport where it left and
+# then where it landed, a Wild Shape taken or left (core/table_net.gd _shape_tick).
+# → [{fx, tk, sq (the token's top left square), delay (s), arriving, shape_from (Wild Shape)}].
+static func token_effects(e: Dictionary, toks: Array, my_dev: String) -> Array:
+	var of_dev := func(dev: String) -> Dictionary:
+		for tk in toks:
+			if tk is Dictionary and dev != "" and ((tk.get("me", false) and dev == my_dev) or str(tk.get("owner", "")) == dev):
+				return tk
+		return {}
+	var at := func(tk: Dictionary) -> Vector2: return Vector2(float(tk.get("c", 0)), float(tk.get("r", 0)))
+	match str(e.get("k", "")):
+		"heal":
+			var what := str(e.get("what", ""))
+			if what == "+ on the sheet" or (int(e.get("n", 0)) <= 0 and int(e.get("temp", 0)) <= 0):
+				return []
+			var tk: Dictionary = of_dev.call(str(e.get("to_dev", "")))
+			if tk.is_empty():
+				for x in toks:
+					if x is Dictionary and str(x.get("name", "")) == str(e.get("to", "-")):
+						tk = x
+						break
+			if tk.is_empty():
+				return []
+			var fx := pick(what, "healing") if int(e.get("n", 0)) > 0 else str(BY_NAME.get(what.to_lower(), "divine_sigil"))
+			return [{"fx": fx, "tk": tk, "sq": at.call(tk), "delay": 0.0, "arriving": false}]
+		"fx":
+			if e.has("shape"):
+				var tk: Dictionary = of_dev.call(str(e.get("dev", "")))
+				if e.get("still", false) or tk.is_empty():
+					return []
+				return [{"fx": "morph_swirl", "tk": tk, "sq": at.call(tk), "delay": 0.0, "arriving": false, "shape_from": str(e.get("was", ""))}]
+			var fx := str(e.get("fx", ""))
+			var tk := {}
+			for x in toks:
+				if x is Dictionary and str(x.get("id", "-")) == str(e.get("tid", "")):
+					tk = x
+			var out := [{"fx": fx, "tk": tk, "sq": Vector2(float(e.get("c", 0)), float(e.get("r", 0))), "delay": 0.0, "arriving": false}]
+			if e.has("c2"):
+				out.append({"fx": fx, "tk": tk, "sq": Vector2(float(e.c2), float(e.get("r2", 0))), "delay": life_for(fx) * 0.45, "arriving": true})
+			return out
+	return []
+
+# Every look drawn once, 1 px and faded out, when a map first opens: a phone prepares (compiles) a
+# shader the first time it draws one, which would stutter the first Fireball of the night. Once
+# per run; the rects go after half a second.
+static var _warmed := false
+
+static func warm_up(on: Control) -> void:
+	if _warmed or not on.is_inside_tree():
+		return
+	_warmed = true
+	var rects := []
+	for fx in LOOK_RAMP:
+		var sh := shader(str(fx))
+		if sh == null:
+			continue
+		var r := ColorRect.new()
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		r.show_behind_parent = true
+		r.size = Vector2(1, 1)
+		var m := material(str(fx), "", {"shape": "sphere"})
+		m.set_shader_parameter("age", 99.0)  # past its end: nothing shows
+		r.material = m
+		on.add_child(r, false, Node.INTERNAL_MODE_FRONT)
+		rects.append(r)
+	on.get_tree().create_timer(0.5).timeout.connect(func():
+		for r in rects:
+			if is_instance_valid(r):
+				r.queue_free())

@@ -67,6 +67,7 @@ func setup(character: Dictionary, theme: Dictionary) -> Control:
 
 func _ready() -> void:
 	add_to_group("cc_maps")  # ui/target_pick.gd finds the map on screen here
+	SpellFx.warm_up.call_deferred(self)  # the spell effects ready before the first one plays
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_canvas = Control.new()
@@ -604,60 +605,41 @@ func _area_landed() -> void:
 		set_process(true)
 
 # ---------- effects on one creature (ui/fx: a heal, a teleport, a Wild Shape), on every screen ----------
-var _shape_seen := {}  # token id → the beast it showed ("": none), to see a Wild Shape begin or end
 
 # A heal (its line in the history: the token of who got it) or an "fx" line (a teleport: where it
 # left and where it landed).
 func _one_landed(e: Dictionary, net) -> void:
-	if str(e.k) == "heal":
-		var what := str(e.get("what", ""))
-		if what == "+ on the sheet" or (int(e.get("n", 0)) <= 0 and int(e.get("temp", 0)) <= 0):
-			return  # a tap on the sheet's +, or something to remember (Bardic Inspiration): no spell
-		var tk := _heal_token(e, net)
-		if tk.is_empty():
-			return
-		var fx := SpellFx.pick(what, "healing") if int(e.get("n", 0)) > 0 else str(SpellFx.BY_NAME.get(what.to_lower(), "divine_sigil"))
-		_tok_burst(tk, fx, "")
-	elif str(e.k) == "fx":
-		var i := _token_index(str(e.get("tid", "")))
-		var tk: Dictionary = _tokens()[i] if i >= 0 else {"c": 0, "r": 0}
-		var fx := str(e.get("fx", ""))
-		_tok_burst(tk, fx, "", 0.0, false, Vector2(float(e.get("c", 0)), float(e.get("r", 0))))
-		if e.has("c2"):
-			_tok_burst(tk, fx, "", SpellFx.life_for(fx) * 0.45, true, Vector2(float(e.c2), float(e.get("r2", 0))))
-
-# Who a heal went to: the token of the device it went to (a player), else the one of its name.
-func _heal_token(e: Dictionary, net) -> Dictionary:
-	var dev := str(e.get("to_dev", ""))
-	for tk in _tokens():
-		if dev != "" and ((tk.get("me", false) and dev == str(net.device_id())) or str(tk.get("owner", "")) == dev):
-			return tk
-	for tk in _tokens():
-		if str(tk.get("name", "")) == str(e.get("to", "-")):
-			return tk
-	return {}
+	for x in SpellFx.token_effects(e, _tokens(), str(net.device_id())):
+		var b := _tok_burst(x.tk, x.fx, "", float(x.delay), bool(x.arriving), x.sq)
+		if x.has("shape_from") and not b.is_empty():
+			# Wild Shape: the token keeps its old picture until the swirl is at its brightest (_shape_hold).
+			b["tid"] = str(x.tk.get("id", ""))
+			b["shape_from"] = str(x.shape_from)
 
 # An effect around a token: a square 3 of its squares wide on its middle (its rim at 0.4 in the
 # shader). at: its top left square, if not where it stands now (a teleport's start); delay: seconds.
-func _tok_burst(tk: Dictionary, fx: String, dt: String, delay := 0.0, arriving := false, at = null) -> void:
+func _tok_burst(tk: Dictionary, fx: String, dt: String, delay := 0.0, arriving := false, at = null) -> Dictionary:
 	if SpellFx.shader(fx) == null:
-		return
+		return {}
 	var n := _span(tk)
 	var sq: Vector2 = at if at is Vector2 else Vector2(float(tk.get("c", 0)), float(tk.get("r", 0)))
 	var mid := sq + Vector2(n, n) * 0.5
-	_bursts.append({"at": mid, "area": {"shape": "sphere", "size": 5, "at": mid}, "feet": 5, "from": null,
+	var b := {"at": mid, "area": {"shape": "sphere", "size": 5, "at": mid}, "feet": 5, "from": null,
 		"t0": Time.get_ticks_msec() + int(delay * 1000.0), "fx": fx, "dt": dt, "has": true, "tok": n,
-		"life": SpellFx.life_for(fx), "arriving": arriving})
+		"life": SpellFx.life_for(fx), "arriving": arriving}
+	_bursts.append(b)
 	set_process(true)
+	return b
 
-# A token's beast changed (Wild Shape taken or left): the shape shift plays on it.
-func _shape_check(tk: Dictionary, key: String) -> void:
-	var id := str(tk.get("id", ""))
-	if id == "":
-		return
-	if _shape_seen.has(id) and str(_shape_seen[id]) != key:
-		_tok_burst(tk, "morph_swirl", "")
-	_shape_seen[id] = key
+# While a Wild Shape's swirl rises, the token's picture before it: the beast's key, "" for their
+# own, null when none plays (the user, 2026-12-09: the effect, then the token becomes the shape).
+func _shape_hold(tk: Dictionary):
+	var id := str(tk.get("id", "-"))
+	for b in _bursts:
+		if str(b.get("tid", "")) == id and b.has("shape_from"):
+			if float(Time.get_ticks_msec() - int(b.t0)) / 1000.0 < float(b.life) * 0.45:
+				return str(b.shape_from)
+	return null
 
 # A teleport made on this device (Misty Step, the DM's monster's): its line for every screen.
 func _jump_said(tk: Dictionary, was: Vector2i, to: Vector2i, what: String) -> void:
@@ -1387,18 +1369,21 @@ func _token_frame(tk: Dictionary) -> String:
 func _token_pic(tk: Dictionary) -> Texture2D:
 	if str(tk.get("art", "")) != "":
 		return monster_pic(str(tk.art))
+	var hold = _shape_hold(tk)
+	if hold != null and str(hold) != "" and monster_pic(str(hold)) != null:
+		return monster_pic(str(hold))
 	if tk.get("me", false):
 		# Wild Shape: the beast's picture while you're in its shape (ui/wild_shape.gd).
 		var shp = ch.get("state", {}).get("shape") if ch.get("state") is Dictionary else null
-		_shape_check(tk, str(shp.get("key", "")) if shp is Dictionary else "")
+		if hold != null:
+			shp = null  # their own picture until the swirl's height
 		if shp is Dictionary and monster_pic(str(shp.get("key", ""))) != null:
 			return monster_pic(str(shp.key))
 		return Portraits.texture(str(ch.get("id", "")))
 	var o := str(tk.get("owner", ""))
 	var net = TableNet.running(get_tree()) if o != "" and is_inside_tree() else null
 	if net != null:
-		var beast: String = net.shape_of(o)
-		_shape_check(tk, beast)
+		var beast: String = net.shape_of(o) if hold == null else ""
 		if beast != "" and monster_pic(beast) != null:
 			return monster_pic(beast)
 	return net.pic_texture(o) if net != null else null

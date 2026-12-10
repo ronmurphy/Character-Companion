@@ -105,6 +105,17 @@ static func compute(ch: Dictionary) -> Dictionary:
 			score = U.num(b.override)
 			parts.append({"label": "Override", "value": "= " + U.ns(b.override)})
 		abilities[a] = {"score": int(score), "mod": U.mod_of(score), "parts": parts}
+	# Wild Shape (core/play.gd take_shape): the beast's STR, DEX and CON replace yours, both editions,
+	# so its saves, skills and attacks use them; your INT, WIS and CHA stay (the review, 2026-12-09).
+	# Your hit point maximum keeps your own CON (own_con).
+	var own_con: int = abilities.con.mod
+	var shp0 = (ch.state as Dictionary).get("shape") if ch.get("state") is Dictionary else null
+	if shp0 is Dictionary and str(shp0.get("key", "")) != "":
+		var bm0 = load("res://core/monsters.gd").all().get(str(shp0.key))
+		if bm0 is Dictionary and bm0.get("abilities") is Array and (bm0.abilities as Array).size() >= 3:
+			for k in 3:
+				var sc := int(U.num(bm0.abilities[k]))
+				abilities[ABILS[k]] = {"score": sc, "mod": U.mod_of(sc), "parts": [{"label": str(bm0.get("name", "")) + " (Wild Shape)", "value": "= %d" % sc}]}
 	x.abilities = abilities
 
 	# Saving throws
@@ -156,7 +167,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 	var hp_parts: Array = [{"label": "Rolled/fixed HP", "value": U.num(hp.get("base")), "plain": true}]
 	if U.truthy(hp.get("bonus")):
 		hp_parts.append({"label": "Bonus HP", "value": U.num(hp.bonus)})
-	hp_parts.append({"label": "CON modifier x %d levels" % level, "value": x.am("con") * level})
+	hp_parts.append({"label": "CON modifier x %d levels" % level, "value": own_con * level})
 	for m in x.find("bonus", "hit-points-per-level"):
 		hp_parts.append({"label": x.src(m) + " x %d" % level, "value": x.mval(m) * level})
 	var hp_max := U.num(hp.override) if hp.get("override") != null else total(hp_parts)

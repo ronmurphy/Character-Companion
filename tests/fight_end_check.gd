@@ -230,14 +230,36 @@ func _run() -> void:
 		mv._area_landed()
 		eq("Cure Wounds blooms on Gwark, Lay on Hands on the goblin, the + tap nothing", mv._bursts.map(func(b): return [b.fx, b.at]),
 			[["healing_bloom", Vector2(float(me_tk.c), float(me_tk.r)) + Vector2(0.5, 0.5)], ["life_stream", Vector2(float(gob.c), float(gob.r)) + Vector2(0.5, 0.5)]])
-		# Wild Shape: the token's picture becomes the beast's, and the shape shift plays.
+		# Wild Shape (the user, 2026-12-09): the form picked → the swirl → the token becomes the beast;
+		# the form lost → the swirl again → their own token. A line from the druid's device, any time.
 		mv._bursts = []
-		mv._token_pic(me_tk)
+		net.ch = ch
+		net._shape_sent = null
+		net._shape_at = 0
+		net._shape_tick()
+		var shape_lines := func(): return net.combat_log.filter(func(e): return str(e.get("k", "")) == "fx" and e.has("shape"))
+		eq("in their own shape on joining: no line", shape_lines.call().size(), 0)
+		var own_pic = mv._token_pic(me_tk)
 		Play.take_shape(ch, "brown-bear", "Brown Bear", 34)
-		mv._token_pic(me_tk)
-		eq("Wild Shape taken: the shape shift on Gwark", mv._bursts.map(func(b): return b.fx), ["morph_swirl"])
-		mv._token_pic(me_tk)
-		eq("drawn again: no second one", mv._bursts.size(), 1)
+		net._shape_at = 0
+		net._shape_tick()
+		eq("the bear taken: a shape line", shape_lines.call().map(func(e): return [e.shape, e.was, e.still]), [["brown-bear", "", false]])
+		mv._area_landed()
+		eq("the swirl plays on Gwark", mv._bursts.map(func(b): return [b.fx, b.get("tid", "")]), [["morph_swirl", str(me_tk.get("id", ""))]])
+		eq("while it rises: still Gwark's own picture", mv._token_pic(me_tk) == own_pic, true)
+		await create_timer(1.0).timeout
+		eq("then the bear's", mv._token_pic(me_tk) == load("res://ui/map_view.gd").monster_pic("brown-bear"), true)
+		eq("another screen reads the bear from the line, out of a fight too", net.shape_of(net.device_id()), "brown-bear")
+		net._shape_at = 0
+		net._shape_tick()
+		eq("no change: no new line", shape_lines.call().size(), 1)
+		Play.damage(ch, 40)
+		net._shape_at = 0
+		net._shape_tick()
+		eq("the bear's HP gone: the shape lost, a line back", shape_lines.call().map(func(e): return [e.shape, e.was]), [["brown-bear", ""], ["", "brown-bear"]])
+		mv._area_landed()
+		eq("the swirl again", mv._bursts.filter(func(b): return b.has("shape_from")).size(), 2)
+		Play.heal(ch, 99)
 	# The looks: every spell's look exists and compiles to a shader; cones, lines and cubes have theirs.
 	var SFX = load("res://ui/fx/spell_fx.gd")
 	var missing := []

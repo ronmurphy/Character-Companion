@@ -97,6 +97,7 @@ func _ready() -> void:
 	_back.draw.connect(_draw_back)
 	add_child(_back, false, Node.INTERNAL_MODE_FRONT)
 	draw.connect(_back.queue_redraw)
+	SpellFx.warm_up.call_deferred(self)  # the spell effects ready before the first one plays
 	resized.connect(func():
 		if size != _fit_for:
 			_fit()
@@ -106,7 +107,7 @@ func _ready() -> void:
 	var net = get_tree().root.get_node_or_null("TableNet")
 	if net != null:
 		for e in net.combat_log:
-			if str(e.get("k", "")) == "area" and now - float(e.get("at", 0)) >= 1.0:
+			if str(e.get("k", "")) in ["area", "heal", "fx"] and now - float(e.get("at", 0)) >= 1.0:
 				_flash_seen[str(e.get("id", ""))] = true  # only the new ones
 	set_process(true)
 
@@ -128,6 +129,11 @@ func _process(d: float) -> void:
 			var now := Time.get_unix_time_from_system()
 			for e in net.combat_log:
 				var id := str(e.get("id", ""))
+				if str(e.get("k", "")) in ["heal", "fx"] and not _flash_seen.has(id):
+					_flash_seen[id] = true
+					if now - float(e.get("at", 0)) < 8.0 and not e.get("undone", false):
+						_token_fx(e, net)
+					continue
 				if str(e.get("k", "")) == "area" and not _flash_seen.has(id):
 					_flash_seen[id] = true
 					if now - float(e.get("at", 0)) < 8.0:
@@ -146,12 +152,41 @@ func _process(d: float) -> void:
 	if not _flashes.is_empty():
 		queue_redraw()
 
+# A heal, a teleport, a Wild Shape (ui/fx/spell_fx.gd token_effects): on the token, 3 squares wide.
+func _token_fx(e: Dictionary, net) -> void:
+	for x in SpellFx.token_effects(e, toks, str(net.device_id())):
+		if SpellFx.shader(str(x.fx)) == null:
+			continue
+		var life := SpellFx.life_for(str(x.fx))
+		var r := ColorRect.new()
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		r.show_behind_parent = true
+		r.visible = false
+		r.material = SpellFx.material(str(x.fx), "", {"shape": "sphere"}, life, bool(x.arriving))
+		add_child(r, false, Node.INTERNAL_MODE_FRONT)
+		var n := _span(x.tk) if not (x.tk as Dictionary).is_empty() else 1
+		_flashes.append({"tok": n, "sq": x.sq, "t0": Time.get_ticks_msec() + int(float(x.delay) * 1000.0), "rect": r, "life": life})
+
 func _draw_flashes() -> void:
 	var now := Time.get_ticks_msec()
 	var keep := []
 	for f in _flashes:
 		var age := float(now - int(f.t0)) / 1000.0
 		var rect = f.get("rect")
+		if f.has("tok"):  # on one token
+			if age > float(f.life):
+				if is_instance_valid(rect):
+					rect.queue_free()
+				continue
+			keep.append(f)
+			if is_instance_valid(rect):
+				rect.visible = age >= 0.0
+				var side: float = sq.x * _scale * 3.0 * float(f.tok)
+				var mid: Vector2 = _off + (g0 + (f.sq + Vector2(f.tok, f.tok) * 0.5) * sq) * _scale
+				rect.position = mid - Vector2(side, side) / 2.0
+				rect.size = Vector2(side, side)
+				(rect.material as ShaderMaterial).set_shader_parameter("age", maxf(age, 0.0))
+			continue
 		if age > (SpellFx.LIFE if rect != null else FLASH_S):
 			if rect != null and is_instance_valid(rect):
 				rect.queue_free()

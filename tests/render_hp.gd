@@ -170,6 +170,9 @@ func _run() -> void:
 					"shape": "cone", "feet": 30, "ax": 11.0, "ay": 13.5, "dx": 0.8, "dy": -0.6, "w": 5, "mx": 13.0, "my": 12.4,
 					"at": Time.get_unix_time_from_system()}
 				net.combat_log.append(e)
+				# and Eri's Cure Wounds on Sela (ui/fx/spell_fx.gd token_effects): on her token.
+				net.combat_log.append({"id": "heal1", "k": "heal", "who": "Eri", "to": "Sela", "to_dev": "y", "what": "Cure Wounds", "n": 8,
+					"at": Time.get_unix_time_from_system()})
 				await create_timer(1.4).timeout
 			"range":
 				# Shatter (60 ft) aimed 90 ft away: the range circle, grey, "Out of range".

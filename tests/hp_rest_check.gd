@@ -251,6 +251,13 @@ func _run() -> void:
 	var bc: Dictionary = Rules.compute(dr)
 	eq("the bear's AC, walk and climb, Bite and Claws", [int(bc.armorClass.total), bc.speeds.map(func(x): return [x.type, x.value]), bc.attacks.map(func(a): return [a.name, a.toHit, a.damage])],
 		[11, [["walk", 40], ["climb", 30]], [["Bite", 5, "1d8+4 Piercing"], ["Claws", 5, "2d6+4 Slashing"]]])
+	var in_bear := Rules.compute(dr)
+	dr.state.erase("shape")
+	var me0 := Rules.compute(dr)
+	dr.state["shape"] = {"key": bear.key, "name": bear.name, "temp": bear.hp}
+	eq("the bear's STR 19, DEX 10, CON 16; your INT, WIS, CHA; your max HP", [in_bear.abilities.str.score, in_bear.abilities.dex.score, in_bear.abilities.con.score,
+		in_bear.abilities.wis.score == me0.abilities.wis.score, in_bear.hitPoints.max == me0.hitPoints.max], [19, 10, 16, true, true])
+	eq("its STR in Athletics and the STR save", [in_bear.skills.filter(func(s): return s.id == "athletics")[0].parts[0].value, in_bear.saves.str.parts[0].value], [4, 4])
 	# 2014: heals go to the beast's hit points (temp HP here), up to the bear's 34; yours stay.
 	var own_hp := hp(dr)
 	Play.damage(dr, 10)
