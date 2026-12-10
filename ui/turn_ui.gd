@@ -24,6 +24,7 @@ const HealTo := preload("res://core/heal_to.gd")
 const PREFS := "user://app.cfg"
 const DmDock := preload("res://ui/dm_dock.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
+const MP := preload("res://core/map_photo.gd")
 
 var t: Dictionary = {}
 var ch: Dictionary = {}  # the open character ({} for the DM's screen)
@@ -565,6 +566,7 @@ func _attack_rows(m: Dictionary) -> Control:
 	var toks: Array = _map._tokens()
 	var bench: Dictionary = _map._bench()
 	var now := str(me.get("target", ""))
+	var left: int = _map.squares_left(me)  # its squares still to move this turn
 	var rows := []
 	for i in toks.size():
 		var tk: Dictionary = toks[i]
@@ -583,6 +585,13 @@ func _attack_rows(m: Dictionary) -> Control:
 		var cur: bool = str(tk.get("id", "")) == now and now != ""
 		var hb := K.HB(8, [K.center_v(face), K.expand(K.center_v(K.L(str(tk.get("name", "")) + ("  · now" if cur else ""), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))),
 			K.center_v(K.L(where, t.fb, 11, t.accent if near else t.text2, HORIZONTAL_ALIGNMENT_RIGHT))])
+		if not near and not r.out and r.far >= 0 and left > 0:
+			# Move (the user, 2026-12-10: "a single click for the dm to move the bandit to eri"):
+			# aimed at them, it walks next to them around the walls, as far as its feet go.
+			var mvc := _chip("Move", _move_monster.bind(str(me.get("id", "")), str(tk.get("id", ""))), false, 12)
+			mvc.name = "Move"
+			mvc.tooltip_text = "Walk next to %s (%d ft left)" % [str(tk.get("name", "them")), left * MP.feet(_map.current())]
+			hb.add_child(K.center_v(mvc))
 		var p := K.P({"fill": Color(t.accent, 0.14 if cur else 0.04), "radius": 8, "border": Color(t.accent, 0.9 if near else 0.25), "bw": 1.5 if near else 1.0}, hb, [8, 4, 8, 4])
 		p.mouse_filter = Control.MOUSE_FILTER_STOP
 		K.on_tap(p, _aim_monster.bind(str(me.get("id", "")), str(tk.get("id", ""))))
@@ -604,6 +613,41 @@ func _attack_rows(m: Dictionary) -> Control:
 	K.on_tap(none, _aim_monster.bind(str(me.get("id", "")), ""))
 	v.add_child(none)
 	return v
+
+# Move: the monster aimed at that player and walked into its reach of them (map_view
+# walk_into_reach, as a melee attack's walk-in), then the map says how far it went.
+func _move_monster(id: String, at: String) -> void:
+	var mp = _map
+	if mp == null or not is_instance_valid(mp):
+		return
+	_aim_monster(id, at)
+	var toks: Array = mp._tokens()
+	var i := -1
+	var j := -1
+	for k in toks.size():
+		if str(toks[k].get("id", "")) == id:
+			i = k
+		if str(toks[k].get("id", "")) == at:
+			j = k
+	if i < 0 or j < 0:
+		return
+	var tk: Dictionary = toks[i]
+	var who := str(toks[j].get("name", ""))
+	var reach: int = load("res://ui/dm_card.gd").reach_squares(load("res://core/monsters.gd").stats(str(tk.get("art", ""))))
+	var r: Dictionary = await mp.walk_into_reach(i, j, reach)
+	if not is_instance_valid(mp) or not mp.is_inside_tree():
+		return
+	var ft := MP.feet(mp.current())
+	var nm := str(tk.get("name", "It"))
+	var said := ""
+	if int(r.moved) > 0 and r.reached:
+		said = "%s moved %d ft to %s." % [nm, int(r.moved) * ft, who]
+	elif int(r.moved) > 0:
+		said = "%s moved %d ft toward %s: still %d squares away." % [nm, int(r.moved) * ft, who, int(r.far)]
+	else:
+		said = "%s can't get any closer to %s this turn." % [nm, who]
+	mp.map_note(said, Callable(), 4.0)
+	_dirty = true
 
 # Aims the monster (by id: tokens may have moved since), as its card's picker does.
 func _aim_monster(id: String, at: String) -> void:

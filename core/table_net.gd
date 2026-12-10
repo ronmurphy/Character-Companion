@@ -2196,12 +2196,12 @@ func walls_changed(rec: Dictionary) -> void:
 	var walls: Array = Walls.of(rec)
 	var rooms: Array = Walls.rooms_of(rec)
 	if role == "host" and file == shared_file:
-		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec)}
+		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", []))}
 		for id in peers:
 			if peers[id].state == "in":
 				_send_to(peers[id], msg)
 	elif role == "guest" and is_dm() and file == shared_file:
-		_queue(_out, {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec)})
+		_queue(_out, {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", []))})
 
 # The host's own tokens changed (moved, added, renamed, removed): everyone gets the list.
 func tokens_changed(rec: Dictionary) -> void:
@@ -2561,6 +2561,7 @@ func _host_message(id: int, m: Dictionary) -> void:
 				host_rec()["light"] = Walls.place(m)
 				host_rec()["lights"] = Walls.clean_lights(m.get("lights", []))
 				host_rec()["dv"] = Walls.dv_mode(m)
+				host_rec()["nogo"] = Walls.clean_nogo(m.get("nogo", []))
 				MP.touch(host_rec())
 				_saved()
 				walls_changed(host_rec())
@@ -3186,6 +3187,7 @@ func _guest_message(m: Dictionary) -> void:
 					r["light"] = Walls.place(m)
 					r["lights"] = Walls.clean_lights(m.get("lights", []))
 					r["dv"] = Walls.dv_mode(m)
+					r["nogo"] = Walls.clean_nogo(m.get("nogo", []))
 					_saved()
 					map_changed.emit()
 					break

@@ -696,22 +696,26 @@ func _fog_bar_show() -> void:
 	if tool != "fog":
 		return
 	var t: Dictionary = mv.t
-	var on := Walls.fog_on(mv.current())
-	var sw := K.drawn(Vector2(34, 20), func(c: Control):
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = t.accent if on else Color(t.text2, 0.45)
-		sb.set_corner_radius_all(int(c.size.y / 2.0))
-		c.draw_style_box(sb, Rect2(Vector2.ZERO, c.size))
-		var kr := c.size.y / 2.0 - 2.5 * K.S
-		c.draw_circle(Vector2(c.size.x - c.size.y / 2.0 if on else c.size.y / 2.0, c.size.y / 2.0), kr, t.bg.fill2 if on else Color.WHITE))
-	sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var switch := func(on: bool) -> Control:
+		var sw := K.drawn(Vector2(34, 20), func(c: Control):
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = t.accent if on else Color(t.text2, 0.45)
+			sb.set_corner_radius_all(int(c.size.y / 2.0))
+			c.draw_style_box(sb, Rect2(Vector2.ZERO, c.size))
+			var kr := c.size.y / 2.0 - 2.5 * K.S
+			c.draw_circle(Vector2(c.size.x - c.size.y / 2.0 if on else c.size.y / 2.0, c.size.y / 2.0), kr, t.bg.fill2 if on else Color.WHITE))
+		sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return sw
 	var chips := [
-		mv._chip(K.HB(8, [K.center_v(K.L("Fog on this map", t.fb, 13, t.text)), K.center_v(sw)]), _fog_switch),
+		mv._chip(K.HB(8, [K.center_v(K.L("Fog on this map", t.fb, 13, t.text)), K.center_v(switch.call(Walls.fog_on(mv.current())))]), _fog_switch),
 		mv._chip(K.L("Reveal all", t.fb, 13, t.text), _fog_all.bind(true)),
-		mv._chip(K.L("Hide all", t.fb, 13, t.text), _fog_all.bind(false))]
+		mv._chip(K.L("Hide all", t.fb, 13, t.text), _fog_all.bind(false)),
+		mv._chip(K.HB(8, [K.center_v(K.L("Auto-reveal", t.fb, 13, t.text)), K.center_v(switch.call(mv.auto_reveal()))]), _auto_switch)]
 	chips[0].name = "FogSwitch"
 	chips[1].name = "RevealAll"
 	chips[2].name = "HideAll"
+	chips[3].name = "AutoReveal"
+	chips[3].tooltip_text = "A player walking into a hidden room reveals it for everyone"
 	var row: Control = K.HB(8, chips)
 	var room: float = mv.size.x - (_strip.size.x if is_instance_valid(_strip) else 0.0) - 60 * K.S
 	if row.get_combined_minimum_size().x > room:
@@ -741,6 +745,15 @@ func _fog_switch() -> void:
 	_saved()
 	_fog_bar_show()
 	_show_tip("Fog on: the players see only the rooms you reveal." if rec.fog else "Fog off: the players see the whole map.")
+
+# Auto-reveal (map_view auto_reveal): the DM's own setting, on this device.
+func _auto_switch() -> void:
+	var on: bool = not mv.auto_reveal()
+	mv.set_auto_reveal(on)
+	mv._auto_key = []
+	_fog_bar_show()
+	mv._canvas.queue_redraw()
+	_show_tip("Auto-reveal on: a player walking into a hidden room reveals it for everyone (Undo on its note hides it again)." if on else "Auto-reveal off: you reveal the rooms yourself.")
 
 func _fog_all(on: bool) -> void:
 	if _rooms().is_empty():

@@ -430,6 +430,19 @@ func _run() -> void:
 		eq("a drop within 30 ft: free, the teleport used", [int(net.my_turn().get("moved", -1)), net.jump_now().is_empty()], [0, true])
 		mv._drop(tk, from + Vector2i(-6, 2))
 		eq("the next drop is a walk again (2 squares)", int(net.my_turn().get("moved", -1)), 10)
+		# Never past the feet left (the user, 2026-12-10: "i put her 1 block past where i should
+		# have been able to"): back where it was, nothing counted; to the last square, it goes.
+		var at2 := Vector2i(int(tk.c), int(tk.r))
+		var left0: int = mv.my_feet_left()
+		mv._drop(tk, at2 + Vector2i(left0 / 5 + 1, 0))
+		eq("a drop one square past the feet left: back, nothing counted", [Vector2i(int(tk.c), int(tk.r)) == at2, int(net.my_turn().get("moved", -1)), left0 > 0], [true, 10, true])
+		mv._drop(tk, at2 + Vector2i(left0 / 5, 0))
+		eq("to the last square it may reach: it goes, no feet left", [int(tk.c) == at2.x + left0 / 5, mv.my_feet_left()], [true, 0])
+		var at3 := Vector2i(int(tk.c), int(tk.r))
+		mv._drop(tk, at3 + Vector2i(0, -1))
+		eq("no feet left: a one-square drop goes back", Vector2i(int(tk.c), int(tk.r)) == at3, true)
+		tk.c = from.x - 6
+		tk.r = from.y + 2
 		# The DM's monster (the token menu's Misty Step): within 30 ft, no feet counted.
 		var gob: Dictionary = mv._tokens()[mv._token_index("g1")]
 		mv.start_token_jump(gob, "Misty Step", 30)

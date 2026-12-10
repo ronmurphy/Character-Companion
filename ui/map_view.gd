@@ -553,6 +553,7 @@ func _draw_map_inner() -> void:
 	var g := _grid()
 	var sq: Vector2 = g[1] * _scale
 	var toks := _tokens()
+	_auto_reveal_check(toks)
 	_fog_update(toks)
 	_draw_walls(c)
 	_draw_reach(c, toks, sq.x)
@@ -643,6 +644,84 @@ func _fog_update(toks: Array) -> void:
 	_shade.visible = true
 	if _shade.drifts():
 		set_process(true)  # it drifts
+
+# Auto-reveal (the user, 2026-12-10: "when they walk in to the new room, as a DM option ... basically
+# the same as the DM clicking the reveal button ... this should be a dm option to have enabled"): on
+# the DM's device, a player's token in a hidden room reveals it (and the rooms that are almost it)
+# for everyone. The note's Undo hides it again, and it stays hidden while a player is still in it.
+# The DM's own setting (the Fog bar), off until switched on.
+static func auto_reveal() -> bool:
+	var cf := ConfigFile.new()
+	cf.load("user://app.cfg")
+	return str(cf.get_value("app", "auto_reveal", "off")) == "on"
+
+static func set_auto_reveal(on: bool) -> void:
+	var cf := ConfigFile.new()
+	cf.load("user://app.cfg")
+	cf.set_value("app", "auto_reveal", "on" if on else "off")
+	cf.save("user://app.cfg")
+
+var _auto_key := []
+var _auto_no := {}  # room id → true: hidden again by Undo while a player stood in it
+
+func _auto_reveal_check(toks: Array) -> void:
+	var rec := current()
+	if not Walls.fog_on(rec) or Walls.rooms_of(rec).is_empty() or not _dm_here() or not _table_map(rec):
+		return
+	var rooms: Array = Walls.rooms_of(rec)
+	var bench := _bench()
+	var key := [rooms.hash()]
+	var at := []  # [the room a player is in, their name]
+	for i in toks.size():
+		var tk = toks[i]
+		if not (tk is Dictionary) or bench.has(i) or tk.has("of") or not (tk.get("me", false) or str(tk.get("owner", "")) != ""):
+			continue
+		key.append([tk.get("c"), tk.get("r")])
+		at.append([Walls.room_at(rooms, MapShade.mid(tk)), str(tk.get("name", "A player"))])
+	if key == _auto_key:
+		return
+	_auto_key = key
+	var inside := {}
+	for a in at:
+		if int(a[0]) >= 0:
+			inside[str(rooms[a[0]].get("id", a[0]))] = true
+	for id in _auto_no.keys():
+		if not inside.has(id):
+			_auto_no.erase(id)  # nobody in it now: it reveals again next time
+	if not auto_reveal():
+		return
+	var opened := []
+	var who := ""
+	for a in at:
+		var ri: int = a[0]
+		if ri < 0 or rooms[ri].get("shown", false) == true or _auto_no.has(str(rooms[ri].get("id", ri))):
+			continue
+		for g in Walls.room_groups(rooms):
+			if ri in g:
+				for j in g:
+					if not (j in opened):
+						opened.append(j)
+		if who == "":
+			who = str(a[1])
+	if not opened.is_empty():
+		_reveal_now.call_deferred(opened, who)
+
+func _reveal_now(opened: Array, who: String) -> void:
+	var rec := current()
+	var rooms: Array = Walls.rooms_of(rec)
+	var ids := []
+	for j in opened:
+		if j < rooms.size() and rooms[j] is Dictionary:
+			Walls.reveal(rec, j, true)
+			ids.append(str(rooms[j].get("id", j)))
+	walls_saved()
+	map_note("%s walked into a hidden room: revealed for everyone." % who, func():
+		for k in Walls.rooms_of(rec).size():
+			var r = Walls.rooms_of(rec)[k]
+			if r is Dictionary and str(r.get("id", k)) in ids:
+				Walls.reveal(rec, k, false)
+				_auto_no[str(r.get("id", k))] = true
+		walls_saved(), 8.0)
 
 # The lights put down on the map, as small flames: the DM's screen only (the players see their light).
 func _draw_floor_lights(c: Control) -> void:
@@ -744,6 +823,9 @@ func _dm_here() -> bool:
 func _draw_walls(c: Control) -> void:
 	var walls: Array = Walls.of(current())
 	var editing: bool = _drawing()
+	if not walls.is_empty() and not editing and not _dm_here():
+		MapShade.draw_doors(c, walls, _sq_px, Color(t.accent, 0.95), _shade if is_instance_valid(_shade) else null)
+		return
 	if (walls.is_empty() and not editing) or not (editing or _dm_here()):
 		return
 	var lw := 3.0 * K.S
@@ -1363,6 +1445,7 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	var jp: Dictionary = token_jump_now()
 	var i := _token_index(str(jp.get("id", ""))) if not jp.is_empty() else -1
 	var whose := "your token"
+	var mt := -1  # a monster's turn on the DM's map: its squares too, like a player's
 	if i >= 0:
 		whose = str(toks[i].get("name", "it"))
 	else:
@@ -1370,44 +1453,53 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 			return
 		jp = net.jump_now()
 		if jp.is_empty() and not net.is_my_turn():
-			return
-		i = _my_token()
+			mt = _turn_monster_index(net)
+			if mt < 0:
+				return
+			i = mt
+		else:
+			i = _my_token()
 	if i < 0:
 		return
 	var n := 0
 	var col := Color(0.72, 0.5, 1.0, 0.24)
 	if not jp.is_empty():
 		n = int(jp.ft) / maxi(1, MP.feet(current()))
+	elif mt >= 0:
+		n = squares_left(toks[mt])
+		col = Color(0.35, 0.6, 0.95, 0.22)
 	else:
 		var tu: Dictionary = net.my_turn()
-		var kit: Dictionary = Fight.turn_kit(ch, _computed()) if _reach_kit.is_empty() else _reach_kit
-		_reach_kit = kit
-		var ml: Array = load("res://ui/turn_ui.gd").move_left(tu, kit)
-		n = int(ml[0]) / maxi(1, MP.feet(current()))
+		n = my_feet_left() / maxi(1, MP.feet(current()))
 		var fly := str(tu.get("mode", "walk")) == "fly"
 		col = Color(0.62, 0.8, 1.0, 0.16) if fly else Color(0.35, 0.6, 0.95, 0.22)
-	if n <= 0:
-		return
 	var tk: Dictionary = toks[i]
+	if n <= 0:
+		if mt >= 0:
+			_reach_label(c, "%s · no movement left" % str(tk.get("name", "It")), _square_center(Vector2i(int(tk.c), int(tk.r))), _square_center(Vector2i(int(tk.c), int(tk.r))).y - _grid()[1].y * _scale / 2.0, _grid()[1].y * _scale, Color(0.35, 0.6, 0.95, 0.8), Color(0.8, 0.88, 1.0))
+		return
 	var at := Vector2i(int(tk.c), int(tk.r))
 	var g := _grid()
 	var side: Vector2 = g[1] * _scale
 	var gr: Dictionary = current().get("grid", {}) if current().get("grid") is Dictionary else {}
 	var across := int(gr.get("across", 0))
 	var down := int(gr.get("down", 0))
-	# Around the walls (core/walls.gd); a teleport goes over them.
+	# Around the walls (core/walls.gd); a teleport goes over them. A monster's also round the
+	# DM's no-go squares (a river).
 	var walls: Array = Walls.of(current()) if jp.is_empty() else []
+	var nogo: Dictionary = Walls.nogo_of(current()) if mt >= 0 else {}
 	var can := {}
-	if walls.size():
-		var key := [at, n, _span(tk), walls.hash()]
+	var round_any: bool = walls.size() > 0 or nogo.size() > 0
+	if round_any:
+		var key := [at, n, _span(tk), walls.hash(), nogo.hash()]
 		if _reach_key != key:
 			_reach_key = key
-			_reach_can = Walls.reach(walls, at, n, across, down, _span(tk))
+			_reach_can = Walls.reach(walls, at, n, across, down, _span(tk), nogo)
 		can = _reach_can
 	for x in range(maxi(0, at.x - n), (mini(across - 1, at.x + n) if across > 0 else at.x + n) + 1):
 		for y in range(maxi(0, at.y - n), (mini(down - 1, at.y + n) if down > 0 else at.y + n) + 1):
 			var q := Vector2i(x, y)
-			if q == at or (walls.size() and not can.has(q)):
+			if q == at or (round_any and not can.has(q)):
 				continue
 			var ctr := _square_center(q)
 			c.draw_rect(Rect2(ctr - side / 2.0 + Vector2.ONE, side - Vector2.ONE * 2), col)
@@ -1415,24 +1507,40 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	c.draw_rect(Rect2(o, side * (2 * n + 1)), Color(col, 0.7), false, 2.0 * K.S)
 	if not jp.is_empty():
 		# What to do, over the violet (the phone's Map screen says it in its banner).
-		var txt := "%s · drag %s to a violet square, up to %d ft" % [str(jp.what), whose, int(jp.ft)]
-		var fs := int(15 * K.S)
-		var f: Font = t.fb
-		var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var lp := Vector2(clampf(_square_center(at).x - w / 2.0, 12 * K.S, maxf(12 * K.S, c.size.x - w - 12 * K.S)),
-			clampf(o.y - 10 * K.S, fs + 8 * K.S, maxf(fs + 8 * K.S, c.size.y - 8 * K.S)))
-		# Under the turn order's bar (the top of the map): below the violet instead.
-		var box := Rect2(lp - Vector2(10 * K.S, fs), Vector2(w + 20 * K.S, fs * 1.6))
-		var want := Rect2(c.get_global_transform() * box.position, box.size)
-		if load("res://ui/turn_ui.gd").avoid(get_tree(), want) != want:
-			lp.y = clampf(o.y + side.y * (2 * n + 1) + fs + 10 * K.S, fs + 8 * K.S, maxf(fs + 8 * K.S, c.size.y - 8 * K.S))
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.08, 0.08, 0.1, 0.9)
-		sb.set_corner_radius_all(int(8 * K.S))
-		sb.border_color = Color(0.72, 0.5, 1.0, 0.8)
-		sb.set_border_width_all(maxi(1, int(1.5 * K.S)))
-		c.draw_style_box(sb, Rect2(lp - Vector2(10 * K.S, fs), Vector2(w + 20 * K.S, fs * 1.6)))
-		c.draw_string(f, lp + Vector2(0, -fs * 0.05), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.88, 0.8, 1.0))
+		_reach_label(c, "%s · drag %s to a violet square, up to %d ft" % [str(jp.what), whose, int(jp.ft)], _square_center(at), o.y, side.y * (2 * n + 1), Color(0.72, 0.5, 1.0, 0.8), Color(0.88, 0.8, 1.0))
+	elif mt >= 0:
+		# The monster's counter (the user, 2026-12-10: "i didn't have a block / speed counter").
+		var ft := MP.feet(current())
+		_reach_label(c, "%s · %d of %d ft left" % [str(tk.get("name", "It")), n * ft, speed_squares(tk) * ft], _square_center(at), o.y, side.y * (2 * n + 1), Color(0.35, 0.6, 0.95, 0.8), Color(0.8, 0.88, 1.0))
+
+# A label over a token's squares (centred on `mid`, just above `top`; below them, `tall` down, when
+# the turn order's bar is there).
+func _reach_label(c: Control, txt: String, mid: Vector2, top: float, tall: float, edge: Color, ink: Color) -> void:
+	var fs := int(15 * K.S)
+	var f: Font = t.fb
+	var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var lp := Vector2(clampf(mid.x - w / 2.0, 12 * K.S, maxf(12 * K.S, c.size.x - w - 12 * K.S)),
+		clampf(top - 10 * K.S, fs + 8 * K.S, maxf(fs + 8 * K.S, c.size.y - 8 * K.S)))
+	# Under the turn order's bar (the top of the map): below the squares instead.
+	var box := Rect2(lp - Vector2(10 * K.S, fs), Vector2(w + 20 * K.S, fs * 1.6))
+	var want := Rect2(c.get_global_transform() * box.position, box.size)
+	if load("res://ui/turn_ui.gd").avoid(get_tree(), want) != want:
+		lp.y = clampf(top + tall + fs + 10 * K.S, fs + 8 * K.S, maxf(fs + 8 * K.S, c.size.y - 8 * K.S))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.08, 0.1, 0.9)
+	sb.set_corner_radius_all(int(8 * K.S))
+	sb.border_color = edge
+	sb.set_border_width_all(maxi(1, int(1.5 * K.S)))
+	c.draw_style_box(sb, Rect2(lp - Vector2(10 * K.S, fs), Vector2(w + 20 * K.S, fs * 1.6)))
+	c.draw_string(f, lp + Vector2(0, -fs * 0.05), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
+
+# On the DM's map, the monster whose turn it is (on the map, not the bench): its index, or -1.
+func _turn_monster_index(net) -> int:
+	if net == null or not net.is_dm() or not net.in_fight():
+		return -1
+	_sync_turn()
+	var i := _token_index(str(monster_turn.get("id", "")))
+	return -1 if i < 0 or _bench().has(i) else i
 
 # The DM's token menu: a monster teleports (core/in_app.gd: its stat block names Misty Step).
 # {id, what, ft, at, when}: its squares violet; dropped on one, no feet counted. Until it's used,
@@ -1460,6 +1568,17 @@ func _token_index(id: String) -> int:
 	return -1
 
 var _reach_kit := {}
+
+# On your turn in a fight: the feet you can still move (walking or flying, Dash counted: the
+# turn strip's own count, ui/turn_ui.gd move_left); -1 when it isn't your turn.
+func my_feet_left() -> int:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or not net.is_my_turn():
+		return -1
+	if _reach_kit.is_empty():
+		_reach_kit = Fight.turn_kit(ch, _computed())
+	return int(load("res://ui/turn_ui.gd").move_left(net.my_turn(), _reach_kit)[0])
+
 var _computed_cache := {}
 func _computed() -> Dictionary:
 	if _computed_cache.is_empty():
@@ -2033,9 +2152,20 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		_canvas.queue_redraw()
 		return
 	elif tk.get("me", false) and netm != null and netm.is_my_turn():
-		netm.turn_moved(_walk(tk, was, to), MP.feet(current()))
+		# Never past the feet left (the user, 2026-12-10: "i put her 1 block past where i should have
+		# been able to"): the blue squares were only a guide, so a drop farther goes back.
+		var steps := _walk(tk, was, to)
+		var left := my_feet_left()
+		if steps * MP.feet(current()) > left:
+			tk.c = was.x
+			tk.r = was.y
+			map_note(("That's %d ft away: you have %d ft left this turn." % [steps * MP.feet(current()), left]) if left > 0 else "No movement left this turn.", Callable(), 3.5)
+			_canvas.queue_redraw()
+			return
+		netm.turn_moved(steps, MP.feet(current()))
 	elif is_turn_of(tk):
-		monster_turn.moved = int(monster_turn.moved) + Fight.squares_between(was, to)
+		var w := _walk(tk, was, to)  # around the walls, as its squares count them
+		monster_turn.moved = int(monster_turn.moved) + (w if w >= 0 else Fight.squares_between(was, to))
 	_changed()
 	_canvas.queue_redraw()
 
@@ -3487,10 +3617,12 @@ func squares_left(tk: Dictionary) -> int:
 
 # The monster at index i walks into reach of token j (core/fight.gd approach), a square at a
 # time so everyone can follow it. {moved (squares), reached, far (squares left between them)}.
+var _walking := false  # a walk under way (a second Move tapped meanwhile waits for none)
+
 func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
 	var toks := _tokens()
 	var bench := _bench()
-	if i < 0 or j < 0 or i >= toks.size() or j >= toks.size() or bench.has(i) or bench.has(j):
+	if i < 0 or j < 0 or i >= toks.size() or j >= toks.size() or bench.has(i) or bench.has(j) or _walking:
 		return {"moved": 0, "reached": false, "far": -1}
 	var tk: Dictionary = toks[i]
 	var rect := func(x: Dictionary) -> Rect2i: return Rect2i(int(x.get("c", 0)), int(x.get("r", 0)), _span(x), _span(x))
@@ -3504,8 +3636,9 @@ func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
 			foes.append(rect.call(toks[k]))
 	var g: Dictionary = current().get("grid", {})
 	var res := Fight.approach(Vector2i(int(tk.c), int(tk.r)), _span(tk), rect.call(toks[j]), reach, foes, others,
-		int(g.get("across", 0)), int(g.get("down", 0)), squares_left(tk), Walls.of(current()))
+		int(g.get("across", 0)), int(g.get("down", 0)), squares_left(tk), Walls.of(current()), Walls.nogo_of(current()))
 	var path: Array = res.path
+	_walking = true
 	for sq in path:
 		tk.c = sq.x
 		tk.r = sq.y
@@ -3513,6 +3646,7 @@ func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
 		await get_tree().create_timer(0.14).timeout
 		if not is_inside_tree():
 			break
+	_walking = false
 	if path.size():
 		if is_turn_of(tk):
 			monster_turn.moved = int(monster_turn.moved) + path.size()

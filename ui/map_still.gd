@@ -23,6 +23,8 @@ signal tapped(at: Vector2i, tk: Dictionary)  # a tap (not a drag): the square, a
 
 var t: Dictionary
 var tex: Texture2D
+var walls: Array = []  # the map's walls: its doors drawn for a player (MapShade.draw_doors)
+var dm_here := false
 var g0 := Vector2.ZERO  # the grid's corner on the picture, px
 var sq := Vector2(64, 64)  # a square on the picture, px
 var toks: Array = []  # a copy, as they stood when it opened (renew() takes them again)
@@ -87,6 +89,8 @@ func renew(net) -> bool:
 		g0 = Vector2(float(g.get("x", 0)) * ts.x, float(g.get("y", 0)) * ts.y)
 		sq = Vector2(float(g.w) * ts.x, float(g.get("h", g.w)) * ts.y)
 	toks = (rec.get("tokens", []) as Array).duplicate(true)
+	walls = MapShade.Walls.of(rec)
+	dm_here = net.is_dm()
 	sq_feet = MP.feet(rec)
 	_shade_renew(net, rec)
 	if _fit_for == Vector2.ZERO and size.x > 0:
@@ -455,6 +459,9 @@ func _draw() -> void:
 		var r := Rect2(o + Vector2.ONE * 2.0, cell - Vector2.ONE * 4.0)
 		draw_rect(r, Color(lc, 0.16 if lit_fly else 0.24))
 		draw_rect(r, Color(lc, 0.6), false, 1.5 * K.S)
+	if not dm_here and not walls.is_empty():
+		MapShade.draw_doors(self, walls, func(p: Vector2) -> Vector2: return _off + (g0 + p * sq) * _scale,
+			Color(t.accent if t.has("accent") else Color("#d9a84f"), 0.95), _shade if _shade != null and _shade.visible else null)
 	_draw_area()
 	_draw_flashes()
 	_draw_auras()

@@ -96,7 +96,7 @@ static func _on(p: Vector2, q: Vector2, x: Vector2) -> bool:
 
 # Squares reachable from `from` in up to `steps` steps (any of 8 ways) without crossing a wall:
 # {Vector2i: steps}. cols, rows: the grid (0: no edge).
-static func reach(walls: Array, from: Vector2i, steps: int, cols := 0, rows := 0, n := 1) -> Dictionary:
+static func reach(walls: Array, from: Vector2i, steps: int, cols := 0, rows := 0, n := 1, nogo := {}) -> Dictionary:
 	var got := {from: 0}
 	var q := [from]
 	var head := 0
@@ -112,7 +112,7 @@ static func reach(walls: Array, from: Vector2i, steps: int, cols := 0, rows := 0
 					continue
 				if (cols > 0 and nx.x + n > cols) or (rows > 0 and nx.y + n > rows):
 					continue
-				if blocks(walls, at, nx, n):
+				if blocks(walls, at, nx, n) or nogo_hits(nogo, nx, n):
 					continue
 				got[nx] = int(got[at]) + 1
 				q.append(nx)
@@ -120,12 +120,54 @@ static func reach(walls: Array, from: Vector2i, steps: int, cols := 0, rows := 0
 
 # Steps from one square to another around the walls (a walk, for the turn's feet): the straight
 # count when there are none; -1 when the walls shut it off (none within three times as far).
-static func walk_steps(walls: Array, from: Vector2i, to: Vector2i, cols := 0, rows := 0, n := 1) -> int:
+static func walk_steps(walls: Array, from: Vector2i, to: Vector2i, cols := 0, rows := 0, n := 1, nogo := {}) -> int:
 	var straight := maxi(absi(to.x - from.x), absi(to.y - from.y))
-	if walls.is_empty():
+	if walls.is_empty() and nogo.is_empty():
 		return straight
-	var got := reach(walls, from, straight * 3 + 4, cols, rows, n)
+	var got := reach(walls, from, straight * 3 + 4, cols, rows, n, nogo)
 	return int(got.get(to, -1))
+
+# ---------- no-go squares (the user, 2026-12-10: the bandits "wanting to jump in the river to get
+# to eri"; "an 'invisible block' that basically say 'look, you can't go this way, pathfind some
+# other way'") ----------
+# Squares a monster's walk goes round: Move, a melee attack's walk-in, its blue squares on its
+# turn. The DM puts them down and takes them away; the players never see them. rec["nogo"]: [[c, r]…].
+const NOGO_MOST := 20000
+
+static func nogo_of(rec: Dictionary) -> Dictionary:
+	var out := {}
+	if rec.get("nogo") is Array:
+		for q in rec.nogo:
+			if q is Array and q.size() >= 2:
+				out[Vector2i(int(q[0]), int(q[1]))] = true
+	return out
+
+static func clean_nogo(list) -> Array:
+	var out := []
+	var seen := {}
+	if not (list is Array):
+		return out
+	for q in list:
+		if not (q is Array) or q.size() < 2 or not (typeof(q[0]) in [TYPE_INT, TYPE_FLOAT]) or not (typeof(q[1]) in [TYPE_INT, TYPE_FLOAT]):
+			continue
+		var v := Vector2i(int(q[0]), int(q[1]))
+		if v.x < 0 or v.y < 0 or seen.has(v):
+			continue
+		seen[v] = true
+		out.append([v.x, v.y])
+		if out.size() >= NOGO_MOST:
+			break
+	return out
+
+# Whether a token n squares wide standing at `at` would cover a no-go square.
+static func nogo_hits(nogo: Dictionary, at: Vector2i, n := 1) -> bool:
+	if nogo.is_empty():
+		return false
+	for dx in n:
+		for dy in n:
+			if nogo.has(at + Vector2i(dx, dy)):
+				return true
+	return false
 
 # The nearest grid corner to a point in squares.
 static func corner(p: Vector2) -> Vector2i:

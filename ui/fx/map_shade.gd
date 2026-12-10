@@ -9,6 +9,7 @@ extends Control
 const Walls := preload("res://core/walls.gd")
 const Monsters := preload("res://core/monsters.gd")
 const MP := preload("res://core/map_photo.gd")
+const K := preload("res://ui/kit.gd")
 const FOG_SHADER := preload("res://ui/fx/fog.gdshader")
 const LIGHT_SHADER := preload("res://ui/fx/light.gdshader")
 
@@ -179,6 +180,42 @@ static func sight_for(walls: Array, mode: String, seers: Array, me: Dictionary, 
 	elif mode == "rules":
 		Walls.fade_sight(img, from_, to_, mid(me), Walls.DV_NEAR / feet, vision / feet)
 	return img
+
+# Whether this player sees a point (squares), as a token there would show (hides): a door's
+# outline on their map (ui/map_view.gd).
+func sees(p: Vector2) -> bool:
+	if not visible or dm:
+		return true
+	return not ((fog_img != null and not Walls.fog_seen(fog_img, from, to, p)) or (light_img != null and (Walls.light_at(light_img, from, to, p, sight_img) == Walls.DARK or not Walls.in_view(los_img, from, to, p))))
+
+# The doors on a player's map (A, the user's pick, 2026-12-10: mockups/shots/app/door-options.jpg,
+# "so the players know 'this is a door'"): a gold outline over the doorway, the map's own door
+# showing through; dashed when it's open. Only where they see a side of it (not under the fog,
+# not in the dark): a door in the fog would give a hidden room away. px: squares → the canvas.
+static func draw_doors(c: CanvasItem, walls: Array, px: Callable, gold: Color, shade = null) -> void:
+	var lw := maxf(1.5, 2.0 * K.S)
+	for w in walls:
+		if not (w is Dictionary) or str(w.get("k", "")) != "door":
+			continue
+		var a: Vector2 = Walls.a_of(w)
+		var b: Vector2 = Walls.b_of(w)
+		if a.distance_to(b) < 0.1:
+			continue
+		var nrm := (b - a).normalized().orthogonal()
+		var m := (a + b) / 2.0
+		if shade != null and not (shade.sees(m + nrm * 0.35) or shade.sees(m - nrm * 0.35)):
+			continue
+		var half := nrm * 0.17
+		var along := (b - a).normalized() * 0.04
+		var pts := PackedVector2Array()
+		for q in [a + along + half, b - along + half, b - along - half, a + along - half, a + along + half]:
+			pts.append(px.call(q))
+		if w.get("open", false) == true:
+			for k in 4:
+				c.draw_dashed_line(pts[k], pts[k + 1], gold, lw, 5 * K.S, true)
+		else:
+			c.draw_polyline(pts, Color(0, 0, 0, 0.45), lw + 2.0 * K.S, true)
+			c.draw_polyline(pts, gold, lw, true)
 
 # Whether a token is out of sight for a player: under the fog, in the dark (past their darkvision),
 # or, in the dim or dark, behind a wall from their token (los). A player's token always shows.
