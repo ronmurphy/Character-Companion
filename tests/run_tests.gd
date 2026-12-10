@@ -885,7 +885,15 @@ func _initialize() -> void:
 	var line_a := {"shape": "line", "size": 100, "width": 5, "at": Vector2(1, 0.5), "dir": Vector2(1, 0)}
 	eq("area: a 100-ft line: 20 squares in a row, not beside it", [Ar.covers(line_a, 1, 0, 5), Ar.covers(line_a, 20, 0, 5), Ar.covers(line_a, 21, 0, 5), Ar.covers(line_a, 5, 1, 5)], [true, true, false, false])
 	var diag_a := {"shape": "line", "size": 30, "width": 5, "at": Vector2(1, 1), "dir": Vector2(1, 1).normalized()}
-	eq("area: a diagonal line takes the diagonal squares", [Ar.covers(diag_a, 1, 1, 5), Ar.covers(diag_a, 3, 3, 5), Ar.covers(diag_a, 2, 1, 5)], [true, true, false])
+	eq("area: a diagonal line takes the diagonal squares (its neighbours by a quarter at a corner: no)", [Ar.covers(diag_a, 1, 1, 5), Ar.covers(diag_a, 3, 3, 5), Ar.covers(diag_a, 2, 1, 5)], [true, true, false])
+	# Rule B (2026-12-10): a line takes a square it crosses by at least a quarter (Eri's Lightning
+	# Bolt went past an armour whose middle was 0.66 of a square off the line).
+	var off_a := {"shape": "line", "size": 100, "width": 5, "at": Vector2(1, 0.84), "dir": Vector2(1, 0)}
+	var graze_a := {"shape": "line", "size": 100, "width": 5, "at": Vector2(1, 0.7), "dir": Vector2(1, 0)}
+	eq("area: a line takes a square it crosses by a third, not one it grazes by a fifth", [Ar.covers(off_a, 5, 0, 5), Ar.covers(off_a, 5, 1, 5), Ar.covers(off_a, 5, 2, 5), Ar.covers(graze_a, 5, 1, 5)], [true, true, false, false])
+	eq("area: a line's share of a square", snappedf(Ar.line_share(off_a, 5, 1, 5), 0.01), 0.34)
+	var bolt_toks := [{"c": 0, "r": 0}, {"c": 4, "r": 0}, {"c": 7, "r": 1}, {"c": 9, "r": 2}, {"c": 11, "r": 1, "size": "Large"}]
+	eq("area: Lightning Bolt: the caster skipped, the armour a third in counts, the one beside doesn't, a Large one by its square", Ar.in_area(bolt_toks, off_a, 5, func(tk): return 2 if tk.has("size") else 1, 0), [1, 2, 4])
 	eq("area: Thunderwave's 15-ft cube touches the caster on the side asked, never over them", [Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(6, 4)), Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(1, 4))], [Rect2(6, 4, 3, 3), Rect2(2, 4, 3, 3)])
 	var back_a: Dictionary = Ar.from_entry(Ar.to_entry(cone_a))
 	eq("area: a cone as plain numbers and back (the history)", [back_a.shape, back_a.at, back_a.dir], ["cone", Vector2(1, 0.5), Vector2(1, 0)])

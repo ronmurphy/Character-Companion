@@ -94,7 +94,7 @@ static func in_sphere(toks: Array, origin: Vector2, feet: int, sq_feet: int, spa
 # An area on the grid, in squares: {shape, size (feet), width (a line's, feet), at (a sphere's
 # middle on a grid corner; where a cone or line starts), dir (a cone's or line's way, a unit
 # vector), box (a cube: Rect2 in squares)}. A square counts when its middle is inside, close to
-# the rules' "at least half of the square".
+# the rules' "at least half of the square"; a line's also when it crosses a quarter (LINE_SHARE).
 static func covers(a: Dictionary, c: int, r: int, sq_feet: int) -> bool:
 	var mid := Vector2(c + 0.5, r + 0.5)
 	var reach := float(a.get("size", 0)) / sq_feet
@@ -106,13 +106,31 @@ static func covers(a: Dictionary, c: int, r: int, sq_feet: int) -> bool:
 		"cone", "line":
 			var v: Vector2 = mid - a.at
 			var along: float = v.dot(a.dir)
-			if along <= 0.0 or along > reach + 0.001:
-				return false
 			var across: float = absf(v.cross(a.dir))
+			var inside: bool = along > 0.0 and along <= reach + 0.001
 			if str(a.shape) == "cone":
-				return across <= along * 0.5 + 0.001  # a cone is as wide as it is far
-			return across <= float(a.get("width", 5)) / sq_feet * 0.5 + 0.001
+				return inside and across <= along * 0.5 + 0.001  # a cone is as wide as it is far
+			if inside and across <= float(a.get("width", 5)) / sq_feet * 0.5 + 0.001:
+				return true
+			return line_share(a, c, r, sq_feet) >= LINE_SHARE
 	return false
+
+# A line takes a square it crosses by at least a quarter, not only one whose middle it covers (the
+# user's rule B, 2026-12-10: Eri's Lightning Bolt went past an armour a third of the way into its
+# square), so what the map shows is what gets hit. Just over a quarter: a line laid along the
+# diagonal touches its neighbours by exactly a quarter, at a corner, and stays one square wide.
+const LINE_SHARE := 0.26
+
+# How much of a square (its top-left corner at c, r) a line covers, 0 to 1.
+static func line_share(a: Dictionary, c: int, r: int, sq_feet: int) -> float:
+	var sq := PackedVector2Array([Vector2(c, r), Vector2(c + 1, r), Vector2(c + 1, r + 1), Vector2(c, r + 1)])
+	var got := 0.0
+	for p: PackedVector2Array in Geometry2D.intersect_polygons(sq, outline(a, sq_feet)):
+		var s := 0.0
+		for i in p.size():
+			s += p[i].cross(p[(i + 1) % p.size()])
+		got += absf(s) * 0.5
+	return got
 
 # The tokens an area covers (any of a big token's squares counts), but not `skip` (the caster of
 # a cone, line or cube from themselves): their indexes in `toks`.
