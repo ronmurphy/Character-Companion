@@ -15,6 +15,7 @@
 #   the tracker as a bar or a list, my turn (the strip, the glow), the call for initiative, the
 #   DM's card for a goblin (conditions), a phone on its side on my turn.
 # fightadv | fightadvpick: the goblin's card with Sela prone 4 squares off (the rules' way, or the DM's pick).
+# fightjump: my turn, Misty Step cast: the squares within 30 ft violet.
 # fightmenu | fightmenucopy | fightmenusquare: the map's menu (ui/map_menu.gd): the goblin right-clicked;
 #   after Copy ×3 (the note with Undo); an empty square's, with a ruler from the goblin and Eri's Point here.
 # mapfloat | mapdock | maprail: with the map in the MAP env (a JPEG) and a few tokens; floating, or docked with the Map tab.
@@ -535,6 +536,8 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			tu.from = [toks[0].c, toks[0].r]
 			tb.map_view._ruler_on = spec == "fightturn"
 			tb.map_view._ruler = [Vector2i(int(toks[0].c), int(toks[0].r)), Vector2i(int(toks[1].c), int(toks[1].r))]
+		if spec == "fightjump":  # Misty Step cast on my turn: its squares violet (core/in_app.gd)
+			net.start_jump("Misty Step", 30)
 		if spec == "fightdm":
 			net.dm = ""
 			for i in 3:

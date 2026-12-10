@@ -743,15 +743,73 @@ static func concentration(ch: Dictionary) -> String:
 	return str(U.orv(_state(ch).get("concentration"), ""))
 
 # Start concentrating on a spell. Returns the spell it replaces ("" if none or the same).
-static func concentrate(ch: Dictionary, spell: String) -> String:
+# fight_id: the fight it's cast in ("" out of one), so the fight's end can end it (end_of_fight).
+static func concentrate(ch: Dictionary, spell: String, fight_id := "") -> String:
 	var was := concentration(ch)
 	_state(ch)["concentration"] = spell
+	_state(ch)["concFight"] = fight_id
 	return was if was != spell else ""
 
 static func end_concentration(ch: Dictionary) -> String:
 	var was := concentration(ch)
 	_state(ch)["concentration"] = ""
+	_state(ch).erase("concFight")
 	return was
+
+# The fight is over (the user, 2026-12-09: "if a battle is ended, then conditions should be
+# resolved"; Gwark's Hunter's Mark stayed on a dead goblin). What ends with it:
+# - concentration on a spell cast in that fight, or on a mark whose creature is down or gone
+#   (mark_gone); one cast before the fight (Pass without Trace, say) goes on;
+# - the conditions a fight puts on you that stop with it (FIGHT_CONDITIONS). Poisoned, Blinded,
+#   Charmed and the like can last longer: they stay, for the player or the DM to end;
+# - Rage and Reckless Attack.
+# Returns {ended: [names, for the message], undo: what undo_end_of_fight puts back}.
+const FIGHT_CONDITIONS := ["Frightened", "Grappled", "Incapacitated", "Paralyzed", "Prone", "Restrained", "Stunned"]
+const FIGHT_EFFECTS := ["Rage", "Reckless Attack"]
+
+static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -> Dictionary:
+	var st := _state(ch)
+	var ended := []
+	var undo := {}
+	var conc := concentration(ch)
+	if conc != "" and ((fight_id != "" and str(st.get("concFight", "")) == fight_id) or mark_gone):
+		undo["conc"] = conc
+		undo["concFight"] = str(st.get("concFight", ""))
+		if st.get("mark") is Dictionary and str(st.mark.get("spell", "")) == conc:
+			undo["mark"] = (st.mark as Dictionary).duplicate()
+			st.erase("mark")
+		end_concentration(ch)
+		ended.append(conc)
+	var conds: Array = conditions(ch).filter(func(n): return n in FIGHT_CONDITIONS)
+	for n in conds:
+		set_condition(ch, n, false)
+		ended.append(n)
+	if conds.size():
+		undo["conds"] = conds
+	var fx: Array = U.ag(st, "effects").filter(func(x): return str(x) in FIGHT_EFFECTS)
+	if fx.size():
+		st["effects"] = U.ag(st, "effects").filter(func(x): return not (x in fx))
+		undo["effects"] = fx
+		ended.append_array(fx.map(func(x): return str(x)))
+	return {"ended": ended, "undo": undo}
+
+# Undo on the fight's-end message: all of it back (the conditions first: an incapacitating one
+# would end the concentration again).
+static func undo_end_of_fight(ch: Dictionary, undo: Dictionary) -> void:
+	var st := _state(ch)
+	for n in undo.get("conds", []):
+		if not has_condition(ch, str(n)):
+			set_condition(ch, str(n), true)
+	if str(undo.get("conc", "")) != "" and concentration(ch) == "":
+		st["concentration"] = str(undo.conc)
+		st["concFight"] = str(undo.get("concFight", ""))
+		if undo.get("mark") is Dictionary and not (st.get("mark") is Dictionary):
+			st["mark"] = (undo.mark as Dictionary).duplicate()
+	var fx: Array = U.ag(st, "effects").duplicate()
+	for x in undo.get("effects", []):
+		if not (x in fx):
+			fx.append(x)
+	st["effects"] = fx
 
 # The CON save after taking damage while concentrating: DC 10 or half the damage, whichever is
 # higher (2024 caps it at 30).

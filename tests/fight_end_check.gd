@@ -1,0 +1,173 @@
+# After the table run of 2026-12-09 (the user):
+#   - "if a battle is ended, then conditions should be resolved": Gwark's Hunter's Mark stayed on
+#     after the fight, on a dead goblin. What ends with the fight ends (core/play.gd end_of_fight),
+#     said on the banner with an Undo; what can last longer stays.
+#   - "gwarks misty step as a bonus action didn't do anything": data/in_app.json's teleport. The
+#     map lights the squares within 30 ft and the move there spends no feet (the phone's Map
+#     screen and the map beside the sheet).
+#   godot --headless --path app -s res://tests/fight_end_check.gd -- ../samples/ddb-100000001.json OUTDIR
+extends SceneTree
+
+const Play := preload("res://core/play.gd")
+const Fight := preload("res://core/fight.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
+const InApp := preload("res://core/in_app.gd")
+const Themes := preload("res://ui/themes.gd")
+
+var fails := 0
+
+func eq(what: String, got, want) -> void:
+	if str(got) == str(want):
+		print("ok   ", what)
+	else:
+		fails += 1
+		print("FAIL ", what, ": got ", got, ", want ", want)
+
+func _named(n: Node, nm: String) -> Array:
+	var out := []
+	if n.name == nm:
+		out.append(n)
+	for k in n.get_children():
+		out.append_array(_named(k, nm))
+	return out
+
+func frames(n := 3) -> void:
+	for k in n:
+		await process_frame
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var dir: String = args[1] if args.size() > 1 else "/tmp"
+	var ch: Dictionary = load("res://core/import_ddb.gd").convert(JSON.parse_string(FileAccess.get_file_as_string(args[0])))
+	var t := Themes.get_theme("obsidian")
+
+	# 1. What ends with the fight, and Undo.
+	Play.concentrate(ch, "Hunter's Mark", "f1")
+	SrdSpells.set_mark(ch, "Hunter's Mark", "g3", "Goblin 3")
+	Play.set_condition(ch, "Prone", true)
+	Play.set_condition(ch, "Poisoned", true)
+	ch.state["effects"] = ["Rage"]
+	var r: Dictionary = Play.end_of_fight(ch, "f1")
+	eq("a spell cast in the fight, Prone and Rage end with it", r.ended, ["Hunter's Mark", "Prone", "Rage"])
+	eq("concentration and the mark are gone", [Play.concentration(ch), SrdSpells.mark_of(ch, "Hunter's Mark").is_empty()], ["", true])
+	eq("Poisoned can last longer: it stays", Play.conditions(ch), ["Poisoned"])
+	Play.undo_end_of_fight(ch, r.undo)
+	eq("Undo: all of it back", [Play.concentration(ch), str(SrdSpells.mark_of(ch, "Hunter's Mark").get("name", "")), Play.has_condition(ch, "Prone"), ch.state.effects], ["Hunter's Mark", "Goblin 3", true, ["Rage"]])
+	Play.set_condition(ch, "Prone", false)
+	Play.set_condition(ch, "Poisoned", false)
+	ch.state["effects"] = []
+	Play.concentrate(ch, "Pass without Trace", "")
+	eq("a spell cast before the fight goes on", [Play.end_of_fight(ch, "f1").ended, Play.concentration(ch)], [[], "Pass without Trace"])
+	Play.concentrate(ch, "Hunter's Mark", "")
+	SrdSpells.set_mark(ch, "Hunter's Mark", "g3", "Goblin 3")
+	eq("a mark cast before the fight, its creature down: it ends", Play.end_of_fight(ch, "f1", true).ended, ["Hunter's Mark"])
+
+	# 2. At the table: a player's device hears the fight is over; the banner says what ended, Undo.
+	var img := Image.create(600, 400, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.4, 0.35, 0.3))
+	var map_path := dir.path_join("endmap.png")
+	img.save_png(map_path)
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.role = "guest"
+	net.ch = ch
+	net.shared_file = map_path.get_file()
+	ch["maps"] = [{"map": map_path, "table": true, "grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 0.05, "across": 30, "down": 20},
+		"tokens": [{"id": "me", "name": "Gwark da Nasty", "me": true, "c": 12, "r": 12, "color": "#4f8fd9"},
+		{"id": "g1", "name": "Goblin", "art": "goblin", "c": 14, "r": 8, "color": "#d9a84f", "hp": 7},
+		{"id": "g3", "name": "Goblin 3", "art": "goblin", "c": 16, "r": 8, "color": "#d9a84f", "hp": 0}]}]
+	var scr := Control.new()
+	scr.size = Vector2(412, 915)
+	root.add_child(scr)
+	var bn: Control = load("res://ui/table_banner.gd").new()
+	scr.add_child(bn)
+	var f := Fight.start([{"id": "me", "name": "Gwark da Nasty", "owner": net.device_id()}, {"id": "g1", "name": "Goblin", "art": "goblin"}], net.device_id())
+	net.fight = f
+	Play.concentrate(ch, "Hunter's Mark", str(f.id))
+	SrdSpells.set_mark(ch, "Hunter's Mark", "g3", "Goblin 3")
+	Play.set_condition(ch, "Prone", true)
+	net._guest_message({"t": "fight", "f": {}})
+	await frames(3)
+	eq("the fight's end, as the DM's device sends it: Hunter's Mark and Prone end", [Play.concentration(ch), Play.has_condition(ch, "Prone")], ["", false])
+	eq("the banner says so", str(net.alert.get("text", "")), "The fight is over. Ended with it: Hunter's Mark and Prone.")
+	var undo: Array = _named(bn, "FightEndUndo")
+	eq("with an Undo", undo.size(), 1)
+	if undo.size():
+		var d := InputEventMouseButton.new()
+		d.button_index = MOUSE_BUTTON_LEFT
+		d.pressed = true
+		undo[0].gui_input.emit(d)
+		var u: InputEventMouseButton = d.duplicate()
+		u.pressed = false
+		undo[0].gui_input.emit(u)
+	await frames(2)
+	eq("Undo puts them back and the message goes", [Play.concentration(ch), Play.has_condition(ch, "Prone"), net.alert.is_empty()], ["Hunter's Mark", true, true])
+	Play.end_concentration(ch)
+	Play.set_condition(ch, "Prone", false)
+	net._guest_message({"t": "fight", "f": Fight.start([{"id": "me", "name": "Gwark da Nasty", "owner": net.device_id()}], net.device_id())})
+	net.dismiss()
+	net._guest_message({"t": "fight", "f": {}})
+	eq("nothing on: no message", net.alert.is_empty(), true)
+
+	# 3. Misty Step: the file says 30 ft (any case); others don't teleport.
+	eq("in_app.json: Misty Step 30 ft, Dimension Door 500, Fire Bolt none", [InApp.teleport_ft("Misty Step"), InApp.teleport_ft("misty step"), InApp.teleport_ft("Dimension Door"), InApp.teleport_ft("Fire Bolt")], [30, 30, 500, 0])
+
+	# 4. The phone's Map screen, on Gwark's turn: the squares within 30 ft lit, the move free.
+	f = Fight.start([{"id": "me", "name": "Gwark da Nasty", "owner": net.device_id()}, {"id": "g1", "name": "Goblin", "art": "goblin"}], net.device_id())
+	Fight.set_init(f, "me", 18, 14)
+	Fight.set_init(f, "g1", 1, 1)
+	Fight.next(f)
+	net.fight = f
+	net.turn = {}
+	eq("Gwark's turn", net.is_my_turn(), true)
+	var sh = load("res://ui/sheet.gd").new().setup(ch)
+	root.add_child(sh)
+	await frames(2)
+	# Cast as the turn strip's Bonus action list does (sheet.rail_cast), from the sheet's own spell.
+	var ms := -1
+	for k in ch.spells.size():
+		if str(ch.spells[k].get("name", "")) == "Misty Step":
+			ms = k
+	eq("the sample has Misty Step", ms >= 0, true)
+	sh.rail_cast(ms)
+	await frames(40)  # the Map screen waits for its picture
+	var maps: Array = root.get_children().filter(func(n): return n.get_script() == load("res://ui/table_map.gd"))
+	var m: Control = maps[0] if maps.size() else null
+	eq("Cast: the teleport waits, the Map screen opens, moving", [net.jump_now().get("ft", 0), m != null and m._moving], [30, true])
+	if m == null:
+		print("%d failed" % (fails))
+		quit(1)
+		return
+	eq("lit: 6 squares away yes, 7 no, a goblin's square no", [m._reach.has(Vector2i(18, 12)), m._reach.has(Vector2i(19, 12)), m._reach.has(Vector2i(14, 8)), m._reach.has(Vector2i(6, 6))], [true, false, false, true])
+	eq("its words", str(m._pic.banner), "Misty Step · tap a lit square, up to 30 ft")
+	m._on_tap(Vector2i(18, 6), {})
+	await frames(2)
+	var me: Dictionary = load("res://ui/table_map.gd").my_token(net)
+	eq("Gwark is there, no feet spent, the teleport used", [int(me.c), int(me.r), int(net.my_turn().get("moved", -1)), net.jump_now().is_empty()], [18, 6, 0, true])
+	m._start(net, false)
+	eq("then the walk again, all of it left", [str(m._pic.banner).begins_with("Walk · "), str(m._pic.banner).contains(" ft left")], [true, true])
+	m.queue_free()
+
+	# 5. The map beside the sheet (a tablet, a laptop): dropped within 30 ft, free; farther, walked.
+	var mv = load("res://ui/map_view.gd").new().setup(ch, t)
+	mv.size = Vector2(800, 600)
+	root.add_child(mv)
+	await frames(3)
+	var i: int = mv._my_token()
+	eq("the map has Gwark", i >= 0, true)
+	if i >= 0:
+		net.start_jump("Misty Step", 30)
+		var tk: Dictionary = mv._tokens()[i]
+		var from := Vector2i(int(tk.c), int(tk.r))
+		mv._drop(tk, from + Vector2i(-6, 0))
+		eq("a drop within 30 ft: free, the teleport used", [int(net.my_turn().get("moved", -1)), net.jump_now().is_empty()], [0, true])
+		mv._drop(tk, from + Vector2i(-6, 2))
+		eq("the next drop is a walk again (2 squares)", int(net.my_turn().get("moved", -1)), 10)
+		net.start_jump("Misty Step", 30)
+		Fight.next(f)
+		eq("the turn moved on: the teleport is gone", net.jump_now().is_empty(), true)
+	print("%d failed" % fails)
+	quit(1 if fails else 0)

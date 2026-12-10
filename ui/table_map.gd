@@ -199,7 +199,23 @@ func _start(net, zoom: bool) -> void:
 	var from := Vector2i(int(me.c), int(me.r))
 	var rec: Dictionary = net.host_rec()
 	var text := "Tap where to go · tap yourself to stop"
-	if net.in_fight() and net.is_my_turn():
+	var jp: Dictionary = net.jump_now()
+	if not jp.is_empty():
+		# A teleport (core/in_app.gd: Misty Step): any free square within its feet, no feet spent.
+		_free = false
+		var n := int(jp.ft) / maxi(1, MP.feet(rec))
+		text = "%s · tap a lit square, up to %d ft" % [str(jp.what), int(jp.ft)]
+		var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+		var hi := Vector2i(int(g.get("across", 0)) - 1, int(g.get("down", 0)) - 1)
+		for x in range(maxi(0, from.x - n), (mini(hi.x, from.x + n) if hi.x >= 0 else from.x + n) + 1):
+			for y in range(maxi(0, from.y - n), (mini(hi.y, from.y + n) if hi.y >= 0 else from.y + n) + 1):
+				var q := Vector2i(x, y)
+				if q != from and _can_stand(net, q, me):
+					_reach[q] = true
+		if zoom and n > 0:
+			_pic.show_squares(from - Vector2i(n, n), from + Vector2i(n, n))
+		_set_dash(false)
+	elif net.in_fight() and net.is_my_turn():
 		_free = false
 		var tu: Dictionary = net.my_turn()
 		var ml: Array = load("res://ui/turn_ui.gd").move_left(tu, Fight.turn_kit(net.ch, Rules.compute(net.ch)))
@@ -274,7 +290,10 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 		net.dm_tokens(file, rec.get("tokens", []))
 	else:
 		net.move_mine(file, at.x, at.y)
-	if net.is_my_turn():
+	var jp: Dictionary = net.jump_now()
+	if not jp.is_empty() and Fight.squares_between(was, at) * MP.feet(rec) <= int(jp.ft):
+		net.jump_done()  # a teleport: no feet spent
+	elif net.is_my_turn():
 		net.turn_moved(Fight.squares_between(was, at), MP.feet(rec))
 	net.map_changed.emit()  # this picture and the sheet's map
 
@@ -302,8 +321,8 @@ static func move_now(sheet: Control, theme: Dictionary) -> Control:
 			break
 		await m.get_tree().process_frame
 	var net = TableNet.running(m.get_tree()) if is_instance_valid(m) and m.is_inside_tree() else null
-	if net != null and is_instance_valid(m._pic) and not m._moving:
-		m._start(net, true)
+	if net != null and is_instance_valid(m._pic) and (not m._moving or not net.jump_now().is_empty()):
+		m._start(net, true)  # a teleport waiting (Misty Step): its squares, even while walking
 	return m
 
 static func open_by(sheet: Control) -> Control:

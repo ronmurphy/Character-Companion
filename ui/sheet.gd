@@ -30,6 +30,7 @@ const AreaPlace := preload("res://ui/area_place.gd")
 const MapStill := preload("res://ui/map_still.gd")
 const TableButton := preload("res://ui/table_button.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
+const InApp := preload("res://core/in_app.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
@@ -319,7 +320,7 @@ func _status_set(what: String, val, quiet := false) -> void:
 			if val == "":
 				Play.end_concentration(ch)
 			else:
-				Play.concentrate(ch, val)
+				Play.concentrate(ch, val, _fight_id())
 		"exh": Play.set_exhaustion(ch, val)
 		_:
 			if what.begins_with("cond:"):
@@ -2215,7 +2216,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if multi and sp.get("attack") != null:
 		Play.set_next_roll(ch, "")
 	if sp.get("concentration"):
-		var was := Play.concentrate(ch, str(sp.name))
+		var was := Play.concentrate(ch, str(sp.name), _fight_id())
 		lines.append(["Concentrating on %s%s" % [sp.name, " (%s ends)" % was if was != "" else ""], t.success])
 	# inApp tags (the user's idea, 2026-12-08): a mark asks who it's on (its dice only on that one);
 	# a lasting one (Divine Favor in 5.2) stays on until it's ended or this fight is over.
@@ -2228,6 +2229,15 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		var rounds := SrdSpells.rounds_of(str(sp.get("duration", "")))
 		SrdSpells.start_lasting(ch, str(sp.name), _fight_id(), maxi(0, _fight_round()), rounds)
 		lines.append(["%s is on for %s, or until you end it" % [sp.name, str(sp.get("duration", "")).to_lower() if str(sp.get("duration", "")) != "" else "1 minute"], t.success])
+	# A teleport (data/in_app.json: Misty Step, 30 ft; the user, 2026-12-09: it "didn't do
+	# anything"): at a table with your token on its map, the map comes up with the squares in reach
+	# lit, and the move there spends no feet. Elsewhere it says how far.
+	var jump_ft := InApp.teleport_ft(str(sp.name))
+	var jump_go := false
+	if jump_ft > 0:
+		var netj = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+		jump_go = netj != null and netj.role != "" and str(netj.shared_file) != "" and not load("res://ui/table_map.gd").my_token(netj).is_empty()
+		lines.append(["Teleport: move your token to a lit square on the map, up to %d ft away" % jump_ft if jump_go else "You teleport up to %d ft, to a space you can see" % jump_ft, t.accent])
 	var head: String = sp.name + at + (" · level %d slot" % got if got > 0 and int(sp.level) > 0 and ch.spells[i].get("uses") == null else "")
 	if lines.is_empty():
 		lines.append(["Cast." if int(sp.level) == 0 else "Slot spent.", t.text])
@@ -2244,6 +2254,8 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			total.append([" / ", t.text2])
 		total.append([str(dmg_total), dcol])
 	_toast(head, lines, total)
+	if jump_go:
+		_start_jump(str(sp.name), jump_ft)
 	if sp.computed.damage != null and dmg_total != null:
 		var saves: bool = sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
 		var how := {}
@@ -2304,6 +2316,21 @@ func _bring_map() -> void:
 	p.show_map_for_area()
 	for k in 3:
 		await get_tree().process_frame
+
+# A teleport's square (Misty Step): the table waits for it (TableNet.start_jump) and the map comes
+# up, the squares in reach lit: the map beside the sheet, or the Map screen on a phone.
+func _start_jump(what: String, ft: int) -> void:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net == null:
+		return
+	net.start_jump(what, ft)
+	var p := get_parent()
+	while p != null and not p.has_method("show_map_for_area"):
+		p = p.get_parent()
+	if p != null:
+		p.show_map_for_area()
+		return
+	await load("res://ui/table_map.gd").move_now(self, t)
 
 # On your turn in a fight: "Who are you attacking?" first (ui/target_pick.gd; the user,
 # 2026-12-07). " → Goblin" for the roll's title, "" (no question, or nobody), "-" tapped away.

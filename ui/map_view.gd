@@ -892,31 +892,44 @@ func map_note(text: String, undo := Callable(), secs := 10.0) -> void:
 
 # Your turn: the squares you can still reach glow (the user's table: a diagonal step is one
 # square). Blue walking, paler flying. Walls aren't known: the glow is a guide.
+# A teleport waiting (core/in_app.gd: Misty Step): the squares within its feet glow violet, on or
+# off your turn; dropping your token on one spends no feet (_drop).
 func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
-	if net == null or not net.is_my_turn():
+	if net == null:
+		return
+	var jp: Dictionary = net.jump_now()
+	if jp.is_empty() and not net.is_my_turn():
 		return
 	var i := _my_token()
 	if i < 0:
 		return
-	var tu: Dictionary = net.my_turn()
-	var kit: Dictionary = Fight.turn_kit(ch, _computed()) if _reach_kit.is_empty() else _reach_kit
-	_reach_kit = kit
-	var ml: Array = load("res://ui/turn_ui.gd").move_left(tu, kit)
-	var n := int(ml[0]) / maxi(1, MP.feet(current()))
+	var n := 0
+	var col := Color(0.72, 0.5, 1.0, 0.24)
+	if not jp.is_empty():
+		n = int(jp.ft) / maxi(1, MP.feet(current()))
+	else:
+		var tu: Dictionary = net.my_turn()
+		var kit: Dictionary = Fight.turn_kit(ch, _computed()) if _reach_kit.is_empty() else _reach_kit
+		_reach_kit = kit
+		var ml: Array = load("res://ui/turn_ui.gd").move_left(tu, kit)
+		n = int(ml[0]) / maxi(1, MP.feet(current()))
+		var fly := str(tu.get("mode", "walk")) == "fly"
+		col = Color(0.62, 0.8, 1.0, 0.16) if fly else Color(0.35, 0.6, 0.95, 0.22)
 	if n <= 0:
 		return
 	var tk: Dictionary = toks[i]
 	var at := Vector2i(int(tk.c), int(tk.r))
-	var fly := str(tu.get("mode", "walk")) == "fly"
-	var col := Color(0.62, 0.8, 1.0, 0.16) if fly else Color(0.35, 0.6, 0.95, 0.22)
 	var g := _grid()
 	var side: Vector2 = g[1] * _scale
-	for dx in range(-n, n + 1):
-		for dy in range(-n, n + 1):
-			if dx == 0 and dy == 0:
+	var gr: Dictionary = current().get("grid", {}) if current().get("grid") is Dictionary else {}
+	var across := int(gr.get("across", 0))
+	var down := int(gr.get("down", 0))
+	for x in range(maxi(0, at.x - n), (mini(across - 1, at.x + n) if across > 0 else at.x + n) + 1):
+		for y in range(maxi(0, at.y - n), (mini(down - 1, at.y + n) if down > 0 else at.y + n) + 1):
+			var q := Vector2i(x, y)
+			if q == at:
 				continue
-			var q := at + Vector2i(dx, dy)
 			var ctr := _square_center(q)
 			c.draw_rect(Rect2(ctr - side / 2.0 + Vector2.ONE, side - Vector2.ONE * 2), col)
 	var o := _square_center(at - Vector2i(n, n)) - side / 2.0
@@ -1431,7 +1444,10 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 	tk.c = to.x
 	tk.r = to.y
 	var netm = TableNet.running(get_tree())
-	if tk.get("me", false) and netm != null and netm.is_my_turn():
+	var jp: Dictionary = netm.jump_now() if netm != null and tk.get("me", false) else {}
+	if not jp.is_empty() and Fight.squares_between(was, to) * MP.feet(current()) <= int(jp.ft):
+		netm.jump_done()  # a teleport (Misty Step): no feet spent
+	elif tk.get("me", false) and netm != null and netm.is_my_turn():
 		netm.turn_moved(Fight.squares_between(was, to), MP.feet(current()))
 	elif is_turn_of(tk):
 		monster_turn.moved = int(monster_turn.moved) + Fight.squares_between(was, to)

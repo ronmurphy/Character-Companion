@@ -1020,6 +1020,42 @@ func _fight_over(was: Dictionary) -> void:
 	reward_changed()
 	rewards_ready.emit(str(r.id))
 
+# This device's character when a fight ends: what ends with it (core/play.gd end_of_fight), said
+# on the banner with an Undo, for a spell meant to go on (Hunter's Mark can last an hour).
+var _fight_end_undo := {}
+
+func _my_fight_over(was: Dictionary) -> void:
+	if role == "" or ch.is_empty() or is_dm_profile(ch):
+		return
+	var Play = load("res://core/play.gd")
+	var conc: String = Play.concentration(ch)
+	var gone := false
+	if conc != "":
+		# A mark whose creature is down, or off the map.
+		var mk: Dictionary = load("res://core/srd_spells.gd").mark_of(ch, conc)
+		if not mk.is_empty():
+			gone = not table_tokens().any(func(tk): return tk is Dictionary and str(tk.get("id", "")) == str(mk.id) and not (tk.has("hp") and int(tk.hp) <= 0))
+	var r: Dictionary = Play.end_of_fight(ch, str(was.get("id", "")), gone)
+	if (r.ended as Array).is_empty():
+		return
+	_fight_end_undo = r.undo
+	_saved()
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+	turn_changed.emit()
+	say("fight_over", "The fight is over. Ended with it: %s." % _and(r.ended), 12, {"undo_fx": true})
+
+func undo_fight_end() -> void:
+	if _fight_end_undo.is_empty() or ch.is_empty():
+		return
+	load("res://core/play.gd").undo_end_of_fight(ch, _fight_end_undo)
+	_fight_end_undo = {}
+	_saved()
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+	turn_changed.emit()
+	dismiss()
+
 # Give out a record: each player in it gets their part. True when sent.
 func give_reward(id: String) -> bool:
 	var r := reward(id)
@@ -1367,6 +1403,26 @@ var _conds_at := 0
 func in_fight() -> bool:
 	return fight.get("on", false) == true
 
+# A teleport waiting for its square (core/in_app.gd: Misty Step): {what, ft, at, when}. The map
+# lights the squares within ft of your token, and the move there spends no feet. It lasts until
+# it's used, the turn moves on, or 5 minutes pass.
+var jump := {}
+
+func start_jump(what: String, ft: int) -> void:
+	jump = {"what": what, "ft": ft, "at": Time.get_ticks_msec(), "when": _turn_key()}
+	map_changed.emit()
+
+func jump_now() -> Dictionary:
+	if not jump.is_empty() and (Time.get_ticks_msec() - int(jump.at) > 300000 or str(jump.when) != _turn_key()):
+		jump = {}
+	return jump
+
+func jump_done() -> void:
+	jump = {}
+
+func _turn_key() -> String:
+	return "%s/%s/%s" % [str(fight.get("id", "")), str(fight.get("round", "")), str(fight.get("cur", ""))] if in_fight() else ""
+
 # This device's entry in the fight (its player's token), or {}.
 func my_entry() -> Dictionary:
 	for e in fight.get("list", []):
@@ -1410,6 +1466,7 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			fight = {}
 			_fight_log("The fight is over.")
 			_fight_over(was)
+			_my_fight_over(was)
 		"next":
 			if not in_fight() or not (dm_ok or (str(fight.get("cur", "")) != "" and from == str(Fight.entry(fight, str(fight.cur)).get("dev", "-")))):
 				return
@@ -2662,6 +2719,7 @@ func _guest_message(m: Dictionary) -> void:
 			fight_changed.emit()
 			if was.get("on", false) == true and not in_fight() and str(was.get("id", "")) != str(fight.get("id", "-")):
 				_fight_over(was)  # a DM who isn't the host: its rewards
+				_my_fight_over(was)  # a player: what ends with the fight
 		"pics":
 			pics = m.get("pics", {}) if m.get("pics") is Dictionary else {}
 			map_changed.emit()

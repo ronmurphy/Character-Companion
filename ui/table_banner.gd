@@ -64,6 +64,13 @@ func _build(a: Dictionary) -> void:
 				net.take_back_reward(rid))
 		u.name = "RewardsUndo"
 		row.add_child(K.center_v(u))
+	elif kind == "fight_over" and a.get("undo_fx", false):
+		# What ended with the fight (core/table_net.gd _my_fight_over): Undo puts it all back.
+		var u := _button("Undo", t, func():
+			if net != null:
+				net.undo_fight_end())
+		u.name = "FightEndUndo"
+		row.add_child(K.center_v(u))
 	elif kind == "ended":
 		row.add_child(K.center_v(_button("OK", t, func():
 			if net != null:

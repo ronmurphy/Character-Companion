@@ -32,7 +32,7 @@ func _run() -> void:
 	var only := args.slice(2)
 	var sz := Vector2i(412, 915)
 	var map := OS.get_environment("MAP")
-	for spec in ["join", "joincard", "asking", "mapbtn", "map", "nomap", "leave", "host", "mapfight", "movefight", "moveoff"]:
+	for spec in ["join", "joincard", "asking", "mapbtn", "map", "nomap", "leave", "host", "mapfight", "movefight", "moveoff", "jump"]:
 		if only.size() and not (spec in only):
 			continue
 		var ch := base.duplicate(true)
@@ -43,11 +43,11 @@ func _run() -> void:
 		net.found = {}
 		net.ch = ch
 		net.table_name = "Morrow's table"
-		if spec in ["mapbtn", "map", "nomap", "leave", "mapfight", "movefight", "moveoff"]:
+		if spec in ["mapbtn", "map", "nomap", "leave", "mapfight", "movefight", "moveoff", "jump"]:
 			net.role = "guest"
 			net.status = "At Morrow's table"
 			net._guest_players = [{"name": "Tamsin Vale", "id": net.device_id()}, {"name": "Sela", "id": "y"}, {"name": "Snag Bentnose", "id": "z", "away": true}, {"name": "Morrow", "id": "q", "dm": true}]
-		if spec in ["mapbtn", "map", "leave", "host", "mapfight", "movefight", "moveoff"]:
+		if spec in ["mapbtn", "map", "leave", "host", "mapfight", "movefight", "moveoff", "jump"]:
 			net.shared_file = map.get_file()
 			ch["maps"] = [{"map": map, "table": true, "grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 0.05, "across": 30, "down": 20, "feet": 5},
 				"tokens": [{"id": "a", "name": "Tamsin Vale", "owner": net.device_id(), "c": 12, "r": 12},
@@ -77,12 +77,12 @@ func _run() -> void:
 		sh.size = Vector2(vp.size)
 		for k in 3:
 			await process_frame
-		if spec in ["mapfight", "movefight", "moveoff"]:
+		if spec in ["mapfight", "movefight", "moveoff", "jump"]:
 			# A fight: the turn order and my turn's strip over the bottom (ui/turn_ui.gd).
 			var Fight = load("res://core/fight.gd")
 			var f: Dictionary = Fight.start([{"id": "a", "name": "Tamsin Vale", "owner": net.device_id()}, {"id": "b", "name": "Goblin", "art": "goblin"},
 				{"id": "k", "name": "Sela", "owner": "y"}], net.device_id())
-			Fight.set_init(f, "a", 30 if spec == "movefight" else 18, 14)
+			Fight.set_init(f, "a", 30 if spec in ["movefight", "jump"] else 18, 14)
 			Fight.set_init(f, "k", 11, 9)
 			Fight.set_init(f, "b", 22, 0)
 			Fight.next(f)
@@ -110,7 +110,9 @@ func _run() -> void:
 				net.status = "Waiting for Morrow's table to let you in…"
 			"map", "nomap", "mapfight":
 				btn._tap()
-			"movefight":
+			"movefight", "jump":
+				if spec == "jump":  # Misty Step cast: the squares within 30 ft (core/in_app.gd)
+					net.start_jump("Misty Step", 30)
 				btn._tap()
 				for i in 4:
 					await process_frame

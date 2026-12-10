@@ -1,0 +1,7 @@
+{
+	"_about": "What the app does when a spell is used, beyond rolling it (the user's idea, 2026-12-09). Each spell's name, then its steps; a step's \"do\" is one of the app's own verbs (core/in_app.gd VERBS): the file names verbs and holds no code. Free rules (SRD 5.1 / 5.2) only.",
+	"spells": {
+		"Misty Step": [{"do": "teleport", "ft": 30}],
+		"Dimension Door": [{"do": "teleport", "ft": 500}]
+	}
+}
