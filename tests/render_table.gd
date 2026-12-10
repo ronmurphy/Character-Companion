@@ -154,7 +154,7 @@ func _run() -> void:
 			await process_frame
 			continue
 		tb.float_rect = Rect2(1465 - 400 - 32, 24, 400, 760)
-		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
+		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
 		tb.panel_w = 560.0 if spec == "wide" else 400.0
 		tb.folded = spec in ["folded", "slid", "maprail", "railroll", "railcast", "railstatus", "railhigher", "railchip"]
 		tb.slid = false
@@ -664,6 +664,40 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			tb.map_view.area_place.origin = Vector2(14, 10)
 			tb.map_view.area_place._build_bar()
 			tb.map_view.refresh()
+		if spec in ["fightfxcone", "fightfxline", "fightfxcube", "fightfxcold"]:
+			# A cone's, a line's and a cube's effect landing (Antigravity's looks, ui/fx/spell_fx.gd),
+			# coloured by the damage type: Burning Hands, Lightning Bolt, Thunderwave, Cone of Cold.
+			toks[2]["hp"] = 15
+			root.size = vp.size
+			for i in 3:
+				await process_frame
+			var ap = load("res://ui/area_place.gd").new()
+			ap.mv = tb.map_view
+			ap.t = load("res://ui/themes.gd").get_theme("obsidian")
+			var sp: Dictionary = {"fightfxcone": {"shape": "cone", "size": 15, "name": "Burning Hands", "dt": "fire"},
+				"fightfxline": {"shape": "line", "size": 100, "width": 5, "name": "Lightning Bolt", "dt": "lightning"},
+				"fightfxcube": {"shape": "cube", "size": 15, "name": "Thunderwave", "dt": "thunder"},
+				"fightfxcold": {"shape": "cone", "size": 60, "name": "Cone of Cold", "dt": "cold"}}[spec]
+			ap.spec = {"shape": sp.shape, "size": sp.size, "width": sp.get("width", 5), "range": 0, "from_self": true, "title": sp.name}
+			tb.map_view.add_child(ap)
+			ap._start()
+			ap.origin = Vector2(14, 10)
+			ap.aim = {"fightfxcone": Vector2(11.5, 11.5), "fightfxline": Vector2(13.5, 9.5), "fightfxcube": Vector2(11.5, 11.5), "fightfxcold": Vector2(10.5, 10.5)}[spec]
+			var a: Dictionary = ap._area()
+			ap.queue_free()
+			tb.map_view.area_place = null
+			var SFX = load("res://ui/fx/spell_fx.gd")
+			net.combat_log = net.combat_log.filter(func(x): return str(x.get("k", "")) != "area")  # the last spec's
+			var e := {"id": "fx-" + spec, "k": "area", "who": "Sela", "name": sp.name, "in": ["Goblin", "Orc"],
+				"fx": SFX.pick(sp.name, sp.dt, sp.shape), "dt": sp.dt, "at": Time.get_unix_time_from_system()}
+			e.merge(load("res://core/area.gd").to_entry(a))
+			var am: Vector2 = load("res://core/area.gd").middle(a, 5)  # as a cast has it (ui/area_place.gd)
+			e["mx"] = am.x
+			e["my"] = am.y
+			print(spec, ": ", e.fx, " ", e.shape)
+			net.combat_log.append(e)
+			tb.map_view._area_landed()
+			await create_timer(float(OS.get_environment("FX_AT")) if OS.get_environment("FX_AT") != "" else 1.0).timeout
 		if spec in ["fightarea", "fightcone", "fightline", "fightcube"]:
 			# Placing Sela's Fireball (ui/area_place.gd, the user's pick A): who's in it glows; an
 			# ally kept safe by Sculpt Spells; the bar with Cancel and Cast here.

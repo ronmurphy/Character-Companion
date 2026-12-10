@@ -162,6 +162,59 @@ static func apply(mat: ShaderMaterial, damage_type: String, shape := "sphere", d
 	mat.set_shader_parameter("span", span)
 	mat.set_shader_parameter("arriving", arriving)
 
+# The colours when the spell's damage type has none of its own (Faerie Fire, Fog Cloud): the look's own.
+const LOOK_RAMP := {
+	"fire_ball": "fire", "fire_wave": "fire", "fire_embers": "fire",
+	"arc_bolts": "lightning", "shock_ripple": "thunder", "storm_spark": "lightning",
+	"frost_crystals": "cold", "water_surge": "water", "blizzard_swirl": "cold",
+	"drifting_cloud": "poison", "acid_boil": "acid", "shadow_tendrils": "necrotic",
+	"radiant_rays": "radiant", "force_pulse": "force", "starlight_vortex": "force",
+	"psychic_waves": "psychic", "mind_shatter": "psychic", "hypnotic_swirl": "psychic",
+	"healing_bloom": "healing", "divine_sigil": "radiant", "life_stream": "healing",
+	"mist_step": "teleport", "portal_rift": "teleport", "thunder_blink": "thunder",
+	"morph_swirl": "shapeshift", "arcane_veil": "teleport", "primal_burst": "shapeshift",
+}
+
+# The ramp for a look and a damage type: the type's, else the look's own.
+static func ramp_key(fx: String, damage_type: String) -> String:
+	var k := damage_type.strip_edges().to_lower()
+	k = str(RAMP_ALIASES.get(k, k))
+	return k if RAMPS.has(k) else str(LOOK_RAMP.get(fx, "fire"))
+
+# A ready material for an effect on a map: its look, colours, shape and detail (ui/map_view.gd,
+# ui/map_still.gd). area: core/area.gd's (in squares); life: how long it plays.
+static func material(fx: String, damage_type: String, area: Dictionary, life := LIFE, arriving := false) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = shader(fx)
+	m.set_shader_parameter("seed", randf() * 10.0)
+	m.set_shader_parameter("life", life)
+	m.set_shader_parameter("octaves", 3 if OS.has_feature("mobile") else 5)  # lighter on a phone or tablet
+	var sh := str(area.get("shape", "sphere"))
+	var dir: Vector2 = area.get("dir", Vector2.RIGHT) if area.get("dir") is Vector2 else Vector2.RIGHT
+	var span := float(area.get("width", 5)) / maxf(1.0, float(area.get("size", 60))) if sh == "line" else 0.15
+	apply(m, ramp_key(fx, damage_type), sh, dir, span, arriving)
+	return m
+
+# Where the effect's square goes on the screen, as a Rect2: a sphere's middle and a cube's are the
+# square's middle, a cone's or a line's point of origin is (the shaders draw it out along dir).
+# to_px: a square's corner (Vector2, in squares) → the screen; sq_px: a square's side on the screen.
+static func rect_for(area: Dictionary, sq_feet: int, to_px: Callable, sq_px: float, mid = null, feet := 0) -> Rect2:
+	var half := 0.0
+	var at := Vector2.ZERO
+	match str(area.get("shape", "sphere")):
+		"cube":
+			var b: Rect2 = area.box
+			at = to_px.call(b.get_center())
+			half = b.size.x * 0.5 * sq_px
+		"cone", "line":
+			at = to_px.call(area.at)
+			half = float(area.size) / sq_feet * sq_px
+		_:
+			at = to_px.call(mid if mid is Vector2 else area.at)
+			half = float(feet if feet > 0 else int(area.get("size", 20))) / sq_feet * sq_px
+	var s := Vector2(half, half) * 2.4
+	return Rect2(at - s / 2.0, s)
+
 # How long before the damage shows: the bead, then the effect.
 static func delay(fx: String, flies: bool) -> float:
 	return (FLY if flies else 0.0) + (LIFE if fx != "" else 0.8)

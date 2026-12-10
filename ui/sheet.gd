@@ -1276,10 +1276,10 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		hits.append({"dev": dev, "h": h})
 		names.append(str(tk.get("name", "")))
 	# The effect plays on every screen first (ui/map_view.gd _area_landed); the damage after it.
-	# A shaped effect (a cone's, a line's) comes Wednesday: for now those get the plain flash.
+	# Its look (ui/fx/spell_fx.gd) in the area's shape, coloured by the damage type (dt).
 	var a: Dictionary = place.get("area", {})
-	var fx := SpellFx.pick(str(sp.name), type) if str(a.get("shape", "sphere")) == "sphere" else ""
-	var e := {"k": "area", "who": who, "name": str(sp.name), "in": names, "safe": kept, "fx": fx, "at": Time.get_unix_time_from_system()}
+	var fx := SpellFx.pick(str(sp.name), type, str(a.get("shape", "sphere")))
+	var e := {"k": "area", "who": who, "name": str(sp.name), "in": names, "safe": kept, "fx": fx, "dt": type, "at": Time.get_unix_time_from_system()}
 	e.merge(Area.to_entry(a) if not a.is_empty() else {"shape": "sphere", "feet": int(place.feet), "c": float(place.origin.x), "r": float(place.origin.y)})
 	if place.get("mid") is Vector2:
 		e["mx"] = place.mid.x

@@ -68,7 +68,7 @@ func _run() -> void:
 	var out: String = args[1]
 	var only := args.slice(2)
 	var map := OS.get_environment("MAP")
-	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast"]:
+	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast", "landed"]:
 		if only.size() and not (spec in only):
 			continue
 		_clear()
@@ -81,7 +81,7 @@ func _run() -> void:
 		net.role = ""
 		net.fight = {}
 		net.turn = {}
-		if spec in ["standup", "cone", "hurt", "range"]:
+		if spec in ["standup", "cone", "hurt", "range", "landed"]:
 			net.role = "guest"
 			net.table_name = "Morrow's table"
 			net.shared_file = map.get_file()
@@ -159,6 +159,18 @@ func _run() -> void:
 				sh._changed()
 				await frames(2)
 				sh._shape_info()
+			"landed":
+				# Sela's Cone of Cold landing (ui/map_still.gd: the effect between the map and the tokens),
+				# on the picture of the Map screen (ui/table_map.gd).
+				var pic = load("res://ui/map_still.gd").make(net, ch, t)
+				holder.add_child(pic)
+				pic.size = holder.size
+				await frames(3)
+				var e := {"id": "cold1", "k": "area", "who": "Sela", "name": "Cone of Cold", "fx": "frost_crystals", "dt": "cold",
+					"shape": "cone", "feet": 30, "ax": 11.0, "ay": 13.5, "dx": 0.8, "dy": -0.6, "w": 5, "mx": 13.0, "my": 12.4,
+					"at": Time.get_unix_time_from_system()}
+				net.combat_log.append(e)
+				await create_timer(1.4).timeout
 			"range":
 				# Shatter (60 ft) aimed 90 ft away: the range circle, grey, "Out of range".
 				var spec_r := {"shape": "sphere", "size": 10, "range": 60, "from_self": false, "title": "Shatter · 3d8 thunder, CON save"}

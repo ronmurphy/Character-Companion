@@ -74,6 +74,8 @@ static func _fill(mv, v: VBoxContainer, net) -> void:
 	var list: Array = net.combat_log.duplicate()
 	list.reverse()
 	for e in list:
+		if str(e.get("k", "")) == "fx":
+			continue  # an effect for the map (a teleport's), not a line
 		if str(e.get("k", "")) == "down" and e.get("undone", false):
 			continue  # an Undo brought it back up
 		if str(e.get("k", "")) == "hit" and e.get("area", false) and not e.has("taken"):

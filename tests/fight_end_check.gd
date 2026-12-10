@@ -205,5 +205,56 @@ func _run() -> void:
 		net.start_jump("Misty Step", 30)
 		Fight.next(f)
 		eq("the turn moved on: the teleport is gone", net.jump_now().is_empty(), true)
+
+		# 6. The spell effects (Antigravity's looks, ui/fx/spell_fx.gd) on one creature: the teleports
+		# above left a line each for every screen, not shown in the history list.
+		var fxs: Array = net.combat_log.filter(func(e): return str(e.get("k", "")) == "fx")
+		eq("each teleport: an fx line, Misty Step's look, where it left and landed", fxs.map(func(e): return [e.fx, int(e.c2) - int(e.c)]), [["mist_step", -6], ["mist_step", 5]])
+		mv._bursts = []
+		mv._burst_seen = {}
+		mv._area_landed()
+		var tb: Array = mv._bursts.filter(func(b): return b.has("tok"))
+		eq("on the map: vanish then arrive, for both", tb.map(func(b): return [b.fx, b.arriving]), [["mist_step", false], ["mist_step", true], ["mist_step", false], ["mist_step", true]])
+		eq("the arrival waits for the vanishing", int(tb[1].t0) - int(tb[0].t0) >= 600, true)
+		await create_timer(0.3).timeout
+		var rect = tb[0].get("rect")
+		eq("the vanishing plays: 3 squares wide on where Gwark stood", rect is ColorRect and is_instance_valid(rect) and absf(rect.size.x - mv._grid()[1].x * mv._scale * 3.0) < 0.5, true)
+		var col_mid = (rect.material as ShaderMaterial).get_shader_parameter("col_mid") if rect is ColorRect else null
+		eq("its colours: the teleport's", col_mid is Vector3 and (col_mid as Vector3).is_equal_approx(Vector3(0.62, 0.56, 0.96)) if col_mid is Vector3 else str(col_mid), true)
+		# A heal: the history's line plays on the token of who got it; a + tap on the sheet doesn't.
+		mv._bursts = []
+		var me_tk: Dictionary = mv._tokens()[i]
+		net.log_put({"k": "heal", "who": "Eri", "to": str(me_tk.get("name", "")), "to_dev": net.device_id(), "what": "Cure Wounds", "n": 7, "at": Time.get_unix_time_from_system()})
+		net.log_put({"k": "heal", "who": "Gwark", "to": str(me_tk.get("name", "")), "to_dev": net.device_id(), "what": "+ on the sheet", "n": 2, "at": Time.get_unix_time_from_system()})
+		net.log_put({"k": "heal", "who": "Eri", "to": "Goblin", "what": "Lay on Hands", "n": 5, "at": Time.get_unix_time_from_system()})
+		mv._area_landed()
+		eq("Cure Wounds blooms on Gwark, Lay on Hands on the goblin, the + tap nothing", mv._bursts.map(func(b): return [b.fx, b.at]),
+			[["healing_bloom", Vector2(float(me_tk.c), float(me_tk.r)) + Vector2(0.5, 0.5)], ["life_stream", Vector2(float(gob.c), float(gob.r)) + Vector2(0.5, 0.5)]])
+		# Wild Shape: the token's picture becomes the beast's, and the shape shift plays.
+		mv._bursts = []
+		mv._token_pic(me_tk)
+		Play.take_shape(ch, "brown-bear", "Brown Bear", 34)
+		mv._token_pic(me_tk)
+		eq("Wild Shape taken: the shape shift on Gwark", mv._bursts.map(func(b): return b.fx), ["morph_swirl"])
+		mv._token_pic(me_tk)
+		eq("drawn again: no second one", mv._bursts.size(), 1)
+	# The looks: every spell's look exists and compiles to a shader; cones, lines and cubes have theirs.
+	var SFX = load("res://ui/fx/spell_fx.gd")
+	var missing := []
+	for nm in SFX.BY_NAME:
+		if SFX.shader(str(SFX.BY_NAME[nm])) == null:
+			missing.append(nm)
+	eq("every named spell's look has a shader", missing, [])
+	eq("Burning Hands, Lightning Bolt, Thunderwave, a cold cone, Fireball", [SFX.pick("Burning Hands", "fire", "cone"), SFX.pick("Lightning Bolt", "lightning", "line"),
+		SFX.pick("Thunderwave", "thunder", "cube"), SFX.pick("Frost Fan", "cold", "cone"), SFX.pick("Fireball", "fire")], ["fire_wave", "arc_bolts", "shock_ripple", "frost_crystals", "fire_ball"])
+	eq("colours: the damage type's, else the look's own", [SFX.ramp_key("fire_ball", "cold"), SFX.ramp_key("starlight_vortex", ""), SFX.ramp_key("shock_ripple", "bludgeoning")], ["cold", "force", "thunder"])
+	var cone := {"shape": "cone", "size": 30, "at": Vector2(4, 4), "dir": Vector2(0, -1)}
+	var mat: ShaderMaterial = SFX.material("frost_crystals", "cold", cone)
+	eq("a cone's material: shape 1, pointing up", [mat.get_shader_parameter("shape"), mat.get_shader_parameter("dir")], [1, Vector2(0, -1)])
+	var rr: Rect2 = SFX.rect_for(cone, 5, func(q): return q * 10.0, 10.0)
+	eq("a cone's square: 2.4 × its length, on its point of origin", [rr.get_center(), rr.size.x], [Vector2(40, 40), 144.0])
+	var cube := {"shape": "cube", "size": 15, "box": Rect2(2, 2, 3, 3)}
+	rr = SFX.rect_for(cube, 5, func(q): return q * 10.0, 10.0)
+	eq("a cube's: on its middle, its sides at 1", [rr.get_center(), rr.size.x], [Vector2(35, 35), 36.0])
 	print("%d failed" % fails)
 	quit(1 if fails else 0)

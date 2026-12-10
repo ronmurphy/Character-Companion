@@ -587,16 +587,86 @@ func _area_landed() -> void:
 		return
 	var now := Time.get_unix_time_from_system()
 	for e in net.combat_log:
-		if str(e.get("k", "")) == "area" and not _burst_seen.has(str(e.id)):
+		var k := str(e.get("k", ""))
+		if k in ["area", "heal", "fx"] and not _burst_seen.has(str(e.id)):
 			_burst_seen[str(e.id)] = true
+			if k != "area":
+				if now - float(e.get("at", 0)) < 8.0 and not e.get("undone", false):
+					_one_landed(e, net)
+				continue
 			if now - float(e.get("at", 0)) < 8.0 and (e.has("c") or e.has("mx")):
 				var from = Vector2(float(e.fc), float(e.fr)) if e.has("fc") else null
 				var area: Dictionary = Area.from_entry(e)
 				var mid := Vector2(float(e.mx), float(e.my)) if e.has("mx") else Vector2(float(e.get("c", 0)), float(e.get("r", 0)))
 				_bursts.append({"at": mid, "area": area, "feet": int(e.get("feet", 20)), "t0": Time.get_ticks_msec(), "from": from,
-					"fx": str(e.get("fx", "")), "has": area.shape == "sphere" and SpellFx.shader(str(e.get("fx", ""))) != null})
+					"fx": str(e.get("fx", "")), "dt": str(e.get("dt", "")), "has": SpellFx.shader(str(e.get("fx", ""))) != null})
 	if _bursts.size():
 		set_process(true)
+
+# ---------- effects on one creature (ui/fx: a heal, a teleport, a Wild Shape), on every screen ----------
+var _shape_seen := {}  # token id → the beast it showed ("": none), to see a Wild Shape begin or end
+
+# A heal (its line in the history: the token of who got it) or an "fx" line (a teleport: where it
+# left and where it landed).
+func _one_landed(e: Dictionary, net) -> void:
+	if str(e.k) == "heal":
+		var what := str(e.get("what", ""))
+		if what == "+ on the sheet" or (int(e.get("n", 0)) <= 0 and int(e.get("temp", 0)) <= 0):
+			return  # a tap on the sheet's +, or something to remember (Bardic Inspiration): no spell
+		var tk := _heal_token(e, net)
+		if tk.is_empty():
+			return
+		var fx := SpellFx.pick(what, "healing") if int(e.get("n", 0)) > 0 else str(SpellFx.BY_NAME.get(what.to_lower(), "divine_sigil"))
+		_tok_burst(tk, fx, "")
+	elif str(e.k) == "fx":
+		var i := _token_index(str(e.get("tid", "")))
+		var tk: Dictionary = _tokens()[i] if i >= 0 else {"c": 0, "r": 0}
+		var fx := str(e.get("fx", ""))
+		_tok_burst(tk, fx, "", 0.0, false, Vector2(float(e.get("c", 0)), float(e.get("r", 0))))
+		if e.has("c2"):
+			_tok_burst(tk, fx, "", SpellFx.life_for(fx) * 0.45, true, Vector2(float(e.c2), float(e.get("r2", 0))))
+
+# Who a heal went to: the token of the device it went to (a player), else the one of its name.
+func _heal_token(e: Dictionary, net) -> Dictionary:
+	var dev := str(e.get("to_dev", ""))
+	for tk in _tokens():
+		if dev != "" and ((tk.get("me", false) and dev == str(net.device_id())) or str(tk.get("owner", "")) == dev):
+			return tk
+	for tk in _tokens():
+		if str(tk.get("name", "")) == str(e.get("to", "-")):
+			return tk
+	return {}
+
+# An effect around a token: a square 3 of its squares wide on its middle (its rim at 0.4 in the
+# shader). at: its top left square, if not where it stands now (a teleport's start); delay: seconds.
+func _tok_burst(tk: Dictionary, fx: String, dt: String, delay := 0.0, arriving := false, at = null) -> void:
+	if SpellFx.shader(fx) == null:
+		return
+	var n := _span(tk)
+	var sq: Vector2 = at if at is Vector2 else Vector2(float(tk.get("c", 0)), float(tk.get("r", 0)))
+	var mid := sq + Vector2(n, n) * 0.5
+	_bursts.append({"at": mid, "area": {"shape": "sphere", "size": 5, "at": mid}, "feet": 5, "from": null,
+		"t0": Time.get_ticks_msec() + int(delay * 1000.0), "fx": fx, "dt": dt, "has": true, "tok": n,
+		"life": SpellFx.life_for(fx), "arriving": arriving})
+	set_process(true)
+
+# A token's beast changed (Wild Shape taken or left): the shape shift plays on it.
+func _shape_check(tk: Dictionary, key: String) -> void:
+	var id := str(tk.get("id", ""))
+	if id == "":
+		return
+	if _shape_seen.has(id) and str(_shape_seen[id]) != key:
+		_tok_burst(tk, "morph_swirl", "")
+	_shape_seen[id] = key
+
+# A teleport made on this device (Misty Step, the DM's monster's): its line for every screen.
+func _jump_said(tk: Dictionary, was: Vector2i, to: Vector2i, what: String) -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	var fx := SpellFx.pick(what, "teleport")
+	if net == null or SpellFx.shader(fx) == null:
+		return
+	net.log_put({"k": "fx", "fx": fx, "what": what, "who": str(tk.get("name", "")), "tid": str(tk.get("id", "")),
+		"c": was.x, "r": was.y, "c2": to.x, "r2": to.y, "at": Time.get_unix_time_from_system()})
 
 func _fx_rect(b: Dictionary) -> ColorRect:
 	if b.get("rect") is ColorRect and is_instance_valid(b.rect):
@@ -609,12 +679,8 @@ func _fx_rect(b: Dictionary) -> ColorRect:
 		move_child(_fx_layer, _canvas.get_index() + 1)
 	var r := ColorRect.new()
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var m := ShaderMaterial.new()
-	m.shader = SpellFx.shader(str(b.fx))
-	m.set_shader_parameter("seed", randf() * 10.0)
-	m.set_shader_parameter("life", SpellFx.LIFE)
-	m.set_shader_parameter("octaves", 3 if OS.has_feature("mobile") else 5)  # lighter on a phone or tablet
-	r.material = m
+	# Its look, coloured by the damage type, in the area's shape (Antigravity's effects, 2026-12-09).
+	r.material = SpellFx.material(str(b.fx), str(b.get("dt", "")), b.area, float(b.get("life", SpellFx.LIFE)), bool(b.get("arriving", false)))
 	_fx_layer.add_child(r)
 	if not is_instance_valid(_fx_top):
 		_fx_top = Control.new()
@@ -639,7 +705,7 @@ func _draw_fx_top() -> void:
 			if not (b.get("rect") is ColorRect and is_instance_valid(b.rect)) or not b.rect.visible:
 				continue
 			var rr: Rect2 = Rect2(b.rect.position, b.rect.size)
-			if at.distance_to(rr.get_center()) > rr.size.x / 2.4 + rt:
+			if at.distance_to(rr.get_center()) > rr.size.x / 2.4 * 1.42 + rt:  # a cube's corners too
 				continue
 			var age := float(now - int(b.t0)) / 1000.0 - (SpellFx.FLY if b.from != null else 0.0)
 			# 0.55 while it burns, up to 1.0 over its last second.
@@ -672,11 +738,13 @@ func _draw_bursts(c: Control) -> void:
 		var r: float = float(b.feet) / MP.feet(current()) * g[1].x * _scale
 		var has_fx: bool = b.get("has", false)
 		var age := el - fly
-		if age > (SpellFx.LIFE + 0.8 if has_fx else 1.3):
+		if age > (float(b.get("life", SpellFx.LIFE)) + (0.1 if b.has("tok") else 0.8) if has_fx else 1.3):
 			if b.get("rect") is ColorRect and is_instance_valid(b.rect):
 				b.rect.queue_free()
 			continue
 		keep.append(b)
+		if age < 0.0 and b.from == null:
+			continue  # waiting its turn (a teleport's arrival)
 		if age < 0.0:
 			# The bead: an arc from the caster, a short trail behind it.
 			var a0: Vector2 = _off + (g[0] + b.from * g[1]) * _scale
@@ -691,11 +759,16 @@ func _draw_bursts(c: Control) -> void:
 			c.draw_circle(pos, 8 * K.S, Color(1, 0.95, 0.8))
 		elif has_fx:
 			var rect := _fx_rect(b)
-			rect.size = Vector2(r, r) * 2.4
-			rect.position = at - rect.size / 2.0
+			var to_px := func(q: Vector2) -> Vector2: return _off + (g[0] + q * g[1]) * _scale
+			var rr := SpellFx.rect_for(b.area, MP.feet(current()), to_px, g[1].x * _scale, b.at, int(b.feet))
+			if b.has("tok"):  # on one creature: 3 of its squares wide
+				var side: float = g[1].x * _scale * 3.0 * float(b.tok)
+				rr = Rect2(to_px.call(b.at) - Vector2(side, side) / 2.0, Vector2(side, side))
+			rect.position = rr.position
+			rect.size = rr.size
 			(rect.material as ShaderMaterial).set_shader_parameter("age", age)
 		elif str(b.area.get("shape", "sphere")) != "sphere":
-			# A cone, a line or a cube: the shape flashes and fades (its own effect comes later).
+			# A cone, a line or a cube with no look of its own: the shape flashes and fades.
 			var f := clampf(age / 1.3, 0.0, 1.0)
 			var pts := PackedVector2Array()
 			for q in Area.outline(b.area, MP.feet(current())):
@@ -1317,6 +1390,7 @@ func _token_pic(tk: Dictionary) -> Texture2D:
 	if tk.get("me", false):
 		# Wild Shape: the beast's picture while you're in its shape (ui/wild_shape.gd).
 		var shp = ch.get("state", {}).get("shape") if ch.get("state") is Dictionary else null
+		_shape_check(tk, str(shp.get("key", "")) if shp is Dictionary else "")
 		if shp is Dictionary and monster_pic(str(shp.get("key", ""))) != null:
 			return monster_pic(str(shp.key))
 		return Portraits.texture(str(ch.get("id", "")))
@@ -1324,6 +1398,7 @@ func _token_pic(tk: Dictionary) -> Texture2D:
 	var net = TableNet.running(get_tree()) if o != "" and is_inside_tree() else null
 	if net != null:
 		var beast: String = net.shape_of(o)
+		_shape_check(tk, beast)
 		if beast != "" and monster_pic(beast) != null:
 			return monster_pic(beast)
 	return net.pic_texture(o) if net != null else null
@@ -1507,8 +1582,10 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 	var jp: Dictionary = netm.jump_now() if netm != null and tk.get("me", false) else {}
 	var tj := token_jump_now()
 	if not tj.is_empty() and str(tk.get("id", "-")) == str(tj.id) and Fight.squares_between(was, to) * MP.feet(current()) <= int(tj.ft):
+		_jump_said(tk, was, to, str(tj.get("what", "")))
 		token_jump = {}  # the DM's monster teleported: no feet counted
 	elif not jp.is_empty() and Fight.squares_between(was, to) * MP.feet(current()) <= int(jp.ft):
+		_jump_said(tk, was, to, str(jp.get("what", "")))
 		netm.jump_done()  # a teleport (Misty Step): no feet spent
 	elif tk.get("me", false) and netm != null and netm.is_my_turn():
 		netm.turn_moved(Fight.squares_between(was, to), MP.feet(current()))

@@ -14,6 +14,7 @@ const MP := preload("res://core/map_photo.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Themes := preload("res://ui/themes.gd")
 const Area := preload("res://core/area.gd")
+const SpellFx := preload("res://ui/fx/spell_fx.gd")
 
 signal done(r: Dictionary)
 signal tapped(at: Vector2i, tk: Dictionary)  # a tap (not a drag): the square, and the token there ({} for none)
@@ -87,6 +88,15 @@ func renew(net) -> bool:
 	return true
 
 func _ready() -> void:
+	# The map's picture is drawn behind, by its own layer, so a spell's effect can play between it
+	# and the tokens (the tokens stay in sight, as on the map sideways).
+	_back = Control.new()
+	_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_back.show_behind_parent = true
+	_back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_back.draw.connect(_draw_back)
+	add_child(_back, false, Node.INTERNAL_MODE_FRONT)
+	draw.connect(_back.queue_redraw)
 	resized.connect(func():
 		if size != _fit_for:
 			_fit()
@@ -100,9 +110,12 @@ func _ready() -> void:
 				_flash_seen[str(e.get("id", ""))] = true  # only the new ones
 	set_process(true)
 
-# ---------- areas cast at the table: the shape flashes and fades, as on the map sideways ----------
+# ---------- areas cast at the table: the spell's effect, as on the map sideways ----------
+# (ui/fx/spell_fx.gd: its look in the area's shape, coloured by its damage type); a spell with
+# none: the shape flashes and fades.
 const FLASH_S := 2.2
-var _flashes: Array = []  # [{area, t0}]
+var _back: Control  # the map's picture, behind the effects
+var _flashes: Array = []  # [{area, t0, fx, dt, feet, mid, rect}]
 var _flash_seen := {}
 var _flash_check := 0.0
 
@@ -118,7 +131,18 @@ func _process(d: float) -> void:
 				if str(e.get("k", "")) == "area" and not _flash_seen.has(id):
 					_flash_seen[id] = true
 					if now - float(e.get("at", 0)) < 8.0:
-						_flashes.append({"area": Area.from_entry(e), "t0": Time.get_ticks_msec()})
+						var f := {"area": Area.from_entry(e), "t0": Time.get_ticks_msec(), "fx": str(e.get("fx", "")),
+							"dt": str(e.get("dt", "")), "feet": int(e.get("feet", 20))}
+						if e.has("mx"):
+							f["mid"] = Vector2(float(e.mx), float(e.my))
+						if SpellFx.shader(f.fx) != null:
+							var r := ColorRect.new()
+							r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+							r.show_behind_parent = true
+							r.material = SpellFx.material(f.fx, f.dt, f.area)
+							add_child(r, false, Node.INTERNAL_MODE_FRONT)
+							f["rect"] = r
+						_flashes.append(f)
 	if not _flashes.is_empty():
 		queue_redraw()
 
@@ -127,14 +151,22 @@ func _draw_flashes() -> void:
 	var keep := []
 	for f in _flashes:
 		var age := float(now - int(f.t0)) / 1000.0
-		if age > FLASH_S:
+		var rect = f.get("rect")
+		if age > (SpellFx.LIFE if rect != null else FLASH_S):
+			if rect != null and is_instance_valid(rect):
+				rect.queue_free()
 			continue
 		keep.append(f)
 		var al := clampf(1.0 - age / FLASH_S, 0.0, 1.0)
 		var a: Dictionary = f.area
 		var col := Color(1.0, 0.5, 0.15)
 		var to := func(q: Vector2) -> Vector2: return _off + (g0 + q * sq) * _scale
-		if str(a.get("shape", "sphere")) == "sphere":
+		if rect != null and is_instance_valid(rect):
+			var rr := SpellFx.rect_for(a, sq_feet, to, sq.x * _scale, f.get("mid"), int(f.feet))
+			rect.position = rr.position
+			rect.size = rr.size
+			(rect.material as ShaderMaterial).set_shader_parameter("age", age)
+		elif str(a.get("shape", "sphere")) == "sphere":
 			var rad := float(a.get("size", 20)) / sq_feet * sq.x * _scale * (0.6 + 0.4 * minf(1.0, age * 3.0))
 			draw_circle(to.call(a.at), rad, Color(col, 0.35 * al))
 			draw_arc(to.call(a.at), rad, 0, TAU, 96, Color(col, 0.9 * al), 3.0 * K.S, true)
@@ -219,13 +251,17 @@ func ring_for(id: String) -> Color:
 static func _near(a: Color, b: Color) -> bool:
 	return Vector3(a.r - b.r, a.g - b.g, a.b - b.b).length() < 0.22
 
+func _draw_back() -> void:
+	if tex == null:
+		return
+	_back.draw_rect(Rect2(Vector2.ZERO, size), Color(t.bg.fill, 1.0))
+	_back.draw_set_transform(_off, 0.0, Vector2(_scale, _scale))
+	_back.draw_texture(tex, Vector2.ZERO)
+	_back.draw_set_transform(Vector2.ZERO)
+
 func _draw() -> void:
 	if tex == null:
 		return
-	draw_rect(Rect2(Vector2.ZERO, size), Color(t.bg.fill, 1.0))
-	draw_set_transform(_off, 0.0, Vector2(_scale, _scale))
-	draw_texture(tex, Vector2.ZERO)
-	draw_set_transform(Vector2.ZERO)
 	# The squares you can reach: the map sideways' blue (paler flying), so both look alike.
 	var cell := sq * _scale
 	var lc := Color(0.62, 0.8, 1.0) if lit_fly else Color(0.35, 0.6, 0.95)
