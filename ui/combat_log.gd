@@ -191,6 +191,8 @@ static func words(e: Dictionary, t: Dictionary) -> Array:
 			title = "%s casts %s" % [str(e.get("who", "?")), str(e.get("name", ""))]
 			var inn: Array = e.get("in", []) if e.get("in") is Array else []
 			sub = ("in it: " + ", ".join(inn)) if inn.size() else "nobody in it"
+			if e.get("later", false):
+				sub = "placed; its damage comes later"  # Web, Moonbeam: drawn now, rolled when it happens
 			var kept: Array = e.get("safe", []) if e.get("safe") is Array else []
 			if kept.size():
 				sub += " · kept safe: " + ", ".join(kept)

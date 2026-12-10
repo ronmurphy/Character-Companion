@@ -200,9 +200,38 @@ func _run() -> void:
 	eq("the concentration line: Damage and Drop", cl.find_children("*", "Label", true, false).map(func(l): return str(l.text)).filter(func(x): return x in ["Damage", "Drop"]) if cl != null else [], ["Damage", "Drop"])
 	if cl != null:
 		cl.free()
+	# Damage for several at once (the review, 2026-12-09): the creatures on the map only, ticked.
+	var hk = load("res://ui/heal_pick.gd").new()
+	hk._harm = true
+	hk.setup(self, t, ch, "Spirit Guardians · 3d8", 9999, 99)
+	eq("who takes it: the creatures only, tick each", [hk._targets.all(func(x): return str(x.kind) == "token"), hk._targets.any(func(x): return str(x.name) == "Goblin"), hk._btn_label.text],
+		[true, true, "Pick who takes it"])
+	hk.free()
+	# A later spell placed on the map (Web, Moonbeam): drawn everywhere, nobody hit.
+	var n_log: int = net.combat_log.size()
+	sh._send_area(sg, {"origin": Vector2(14, 8), "area": {"shape": "cube", "size": 20, "box": Rect2(13, 7, 4, 4)}, "feet": 20,
+		"monsters": [{"id": "g1", "name": "Goblin"}], "allies": [], "safe": {}}, 0, "radiant", {}, true)
+	var last: Dictionary = net.combat_log[-1] if net.combat_log.size() > n_log else {}
+	eq("its line: an area, later, nobody in it", [str(last.get("k", "")), last.get("later", false), last.get("in", [])], ["area", true, []])
 	Play.end_concentration(ch)
 	ch.spells.remove_at(sgi)
 	sh.rebuild()
+	# A character imported without a picture (ui/roster.gd _add): asked once when the sheet opens,
+	# and "Add a picture" under the portrait until one is set (the user's pick A + C, 2026-12-09).
+	var nopic: Dictionary = ch.duplicate(true)
+	nopic["id"] = "ask-picture-check"
+	nopic["identity"]["avatarUrl"] = null
+	nopic["display"] = {"askPicture": true}
+	var sh2 = load("res://ui/sheet.gd").new().setup(nopic)
+	root.add_child(sh2)
+	await frames(3)
+	eq("asked once: the question shows, the mark is gone", [sh2.find_child("AskPicture", true, false) != null, nopic.display.has("askPicture")], [true, false])
+	eq("Add a picture under the portrait", sh2.find_child("AddPicture", true, false) != null, true)
+	nopic.display["portrait"] = "initials"
+	sh2.rebuild()
+	await frames(2)
+	eq("initials chosen on purpose: no Add a picture", sh2.find_child("AddPicture", true, false) == null, true)
+	sh2.queue_free()
 
 	# 5. The map beside the sheet (a tablet, a laptop): dropped within 30 ft, free; farther, walked.
 	var mv = load("res://ui/map_view.gd").new().setup(ch, t)

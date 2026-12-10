@@ -76,6 +76,8 @@ func _ready() -> void:
 	K.full(self)
 	add_to_group("cc_sheets")  # the DM's damage arrives through core/table_net.gd take_hit
 	rebuild()
+	if U.dg(ch, "display").get("askPicture", false):
+		_ask_picture.call_deferred()
 
 # The DM's damage (or a hit given back) changed this character from outside: redraw, save,
 # and the concentration check as after a − tap. The table view's area sheet only redraws.
@@ -197,7 +199,13 @@ func _header() -> Control:
 		K.L(sub_text, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
 	sub.alignment = BoxContainer.ALIGNMENT_CENTER
 	K.on_tap(sub, _menu)
-	var portrait := K.on_tap(_portrait_frame(58 * K.portrait_scale), func(): back_requested.emit())
+	var portrait: Control = K.on_tap(_portrait_frame(58 * K.portrait_scale), func(): back_requested.emit())
+	if _no_picture():
+		# No picture yet: "Add a picture" under it, until one is set (the user's pick C, 2026-12-09).
+		var add := K.P({"fill": t.accent, "radius": 9}, K.L("Add a picture", t.fb, 11, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [6, 2, 6, 2])
+		add.name = "AddPicture"
+		K.on_tap(add, _choose_picture.bind(null))
+		portrait = K.VB(3, [portrait, add])
 	if not table_button:
 		var rest1 := K.on_tap(K.P(t.chip, K.L("Rest", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 6, 12, 6]), _rest_menu)
 		return K.HB(12, [portrait, K.expand(sub), K.center_v(rest1)])
@@ -683,7 +691,9 @@ func _portrait_frame(size: float) -> Control:
 	holder.add_child(adv_ring(size))
 	# The badge is 22 dp to see; its touch area is 40 dp, and it stops the tap reaching the
 	# portrait (which goes back to the list).
-	var b := K.P({"fill": t.card.fill, "radius": 11, "border": Color(t.accent, 0.8), "bw": 1.2}, K.icon("pencil", t.accent, 11), [5, 5, 5, 5])
+	var none := _no_picture()  # no picture yet: a gold + instead of the pencil (the user's pick C)
+	var b := K.P({"fill": t.accent if none else t.card.fill, "radius": 11, "border": Color(t.accent, 0.8), "bw": 1.2},
+		K.icon("plus" if none else "pencil", t.bg.fill2 if none else t.accent, 11), [5, 5, 5, 5])
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hit := Control.new()
 	hit.custom_minimum_size = Vector2(40, 40) * K.S
@@ -733,6 +743,42 @@ func _pin_menu(key: String, name: String) -> void:
 		_changed())
 	v.add_child(p)
 
+# No picture for the token: none of its own, none from D&D Beyond to download, and the initials
+# not chosen on purpose; a DM's profile has no token (the user's pick A + C, 2026-12-09:
+# mockups/shots/app/token-ask-options.jpg).
+func _no_picture() -> bool:
+	return Portraits.texture(str(ch.get("id", ""))) == null and not U.truthy(U.dg(ch, "identity").get("avatarUrl")) \
+		and str(U.dg(ch, "display").get("portrait", "")) != "initials" and not load("res://core/table_net.gd").is_dm_profile(ch)
+
+# Just imported without a picture (ui/roster.gd _add marks it): asked once, when the sheet opens.
+# Choose a picture opens the phone's photos or files (_choose_picture: big ones made smaller); at a
+# table the picture goes to everyone, the DM too (core/table_net.gd pics).
+func _ask_picture() -> void:
+	if not (ch.get("display") is Dictionary) or not ch.display.has("askPicture"):
+		return
+	ch.display.erase("askPicture")
+	_changed_quiet()
+	if not _no_picture() or not is_inside_tree():
+		return
+	var first := str(U.dg(ch, "identity").get("name", "")).split(" ")[0]
+	var v := K.VB(10)
+	var big := Control.new()
+	big.custom_minimum_size = Vector2(112, 112) * K.S
+	big.add_child(_big_portrait())
+	var plus := K.P({"fill": t.accent, "radius": 14, "border": t.bg.fill2, "bw": 2.0}, K.icon("plus", t.bg.fill2, 14), [6, 6, 6, 6])
+	plus.position = Vector2(84, 84) * K.S
+	big.add_child(plus)
+	v.add_child(K.center(big))
+	v.add_child(K.L("No picture for your token", t.fh, 20, t.text))
+	v.add_child(K.L("%s came in without a picture. Would you like to set one? It shows on the map, and the DM and the other players get it too." % first,
+		t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var row := K.HB(10)
+	v.add_child(row)
+	var holder := _sheet(v)
+	holder.name = "AskPicture"
+	row.add_child(K.expand(_button("Not now", t.chip, t.text2, func(): holder.queue_free())))
+	row.add_child(K.expand(_button("Choose a picture", {"fill": t.accent, "radius": 12}, t.bg.fill2, _choose_picture.bind(holder))))
+
 func _big_portrait() -> Control:
 	return K.portrait(str(U.dg(ch, "identity").get("name", "?")), 112, t, Portraits.texture(str(ch.get("id", ""))), _frame())
 
@@ -759,8 +805,9 @@ func _portrait_mode(mode: String, holder: Control) -> void:
 	_set_display("portrait", mode)
 	_changed()
 
-func _choose_picture(holder: Control) -> void:
-	holder.queue_free()
+func _choose_picture(holder) -> void:
+	if holder is Node and is_instance_valid(holder):
+		holder.queue_free()
 	var fd := FileDialog.new()
 	fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	fd.access = FileDialog.ACCESS_FILESYSTEM
@@ -1252,21 +1299,23 @@ func _area_title(sp: Dictionary) -> String:
 # An area spell that landed (ui/area_place.gd): the same damage roll for everyone in it. Each
 # monster goes to the DM (one card, a row each: ui/hit_card.gd); a player in it rolls their own
 # save on their device (core/table_net.gd send_area_hit), unless Sculpt Spells keeps them safe.
-func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: Dictionary) -> void:
+# later: a spell whose damage comes later (Web, Moonbeam): only its look on every map and a line in
+# the history, nobody hit.
+func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: Dictionary, later := false) -> void:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
-	if net == null or net.role == "" or dmg <= 0:
+	if net == null or net.role == "" or (dmg <= 0 and not later):
 		return
 	var who := str(U.dg(ch, "identity").get("name", ""))
 	var names := []
 	var attacks := []
-	for tk in place.monsters:
+	for tk in (place.monsters if not later else []):
 		var r := {"who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "to_id": str(tk.get("id", "")), "dmg": dmg, "type": type, "crit": false, "save": not how.is_empty()}
 		r.merge(how)
 		attacks.append(r)
 		names.append(str(tk.get("name", "")))
 	var kept := []
 	var hits := []
-	for tk in place.allies:
+	for tk in (place.allies if not later else []):
 		if place.safe.has(str(tk.get("id", ""))):
 			kept.append(str(tk.get("name", "")))
 			continue
@@ -1287,8 +1336,11 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	if place.get("from") is Vector2:
 		e["fc"] = place.from.x
 		e["fr"] = place.from.y
+	if later:
+		e["later"] = true
 	net.log_put(e)
-	net.area_after(SpellFx.delay(fx, place.get("from") is Vector2), attacks, hits)
+	if not later:
+		net.area_after(SpellFx.delay(fx, place.get("from") is Vector2), attacks, hits)
 
 # An attack's damage: ["1d8 (6) + 3 = 9 piercing", 9]. crit: the dice twice.
 # The fight's id ("" out of one): a lasting spell belongs to the fight it was cast in.
@@ -2442,14 +2494,16 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	var when := SrdSpells.damage_when(ch, str(sp.name)) if sp.computed.damage != null else ""
 	# An area spell at a table (the user's pick, 2026-12-07: A in
 	# mockups/shots/app/area-spell-options.png): placed on the map first; Cancel casts nothing.
+	# A spell whose damage comes later (Web, Moonbeam) is placed too, to be drawn on every map; no
+	# damage goes with it (_send_area's later).
 	var place := {}
-	if sp.computed.damage != null and when == "" and _area_wanted() and Play.can_cast(ch, i, at_level):
+	if sp.computed.damage != null and when != "special" and _area_wanted() and Play.can_cast(ch, i, at_level):
 		var area := Area.of_spell(sp)
 		if not area.is_empty():
-			area["title"] = _area_title(sp)
+			area["title"] = _area_title(sp) + (" · damage later" if when == "later" else "")
 			await _bring_map()
 			place = await AreaPlace.ask(get_tree(), t, area, Area.sculpt_max(ch, sp, at_level))
-			if place.has("skip"):
+			if place.has("skip") and when == "":
 				# No map on this screen (a phone held upright): who's in it, from a still picture of
 				# the table's map and a list to tick (the user's pick A, 2026-12-08).
 				place = await MapStill.ask_area(get_tree(), t, ch, area)
@@ -2564,7 +2618,10 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		# To whoever it's for: you at once, a player's device, the DM's for a creature (core/heal_to.gd).
 		var neth = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 		for tg in heal_to:
-			lines.append([str(HealTo.give(neth, ch, tg, int(r[1]), str(sp.name)).line), heal_col() if str(tg.kind) == "me" else t.text])
+			var gl := str(HealTo.give(neth, ch, tg, int(r[1]), str(sp.name)).line)
+			if hx == "all":
+				gl = gl.replace("+999 HP", "all their hit points")  # Power Word Heal: not a number
+			lines.append([gl, heal_col() if str(tg.kind) == "me" else t.text])
 	if multi and sp.get("attack") != null:
 		Play.set_next_roll(ch, "")
 	if sp.get("concentration"):
@@ -2608,6 +2665,8 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	_toast(head, lines, total)
 	if jump_go:
 		_start_jump(str(sp.name), jump_ft)
+	if when == "later" and place.has("origin"):
+		_send_area(sp, place, 0, str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), {}, true)
 	if sp.computed.damage != null and dmg_total != null:
 		var saves: bool = sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
 		var how := {}
@@ -2628,22 +2687,27 @@ func roll_later(i: int) -> void:
 		return
 	var sp: Dictionary = s.spells[i]
 	var lv := maxi(int(ch.spells[i].get("castAt", 0)), int(sp.level))
-	var at := ""
-	if is_inside_tree():
-		var r: Dictionary = await TargetPick.ask(get_tree(), t, "%s · who takes it?" % sp.name, 9999, -1, true)
+	# At a table: tick each creature it hits (several walk into Spirit Guardians at once), one roll.
+	var to := []
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net != null and net.role != "" and not net.is_dm():
+		var r: Dictionary = await HealPick.ask(get_tree(), t, ch, "%s · %s" % [sp.name, _dice_at(sp, lv)], 9999, 99, true)
 		if r.has("cancel"):
 			return
-		if str(r.get("name", "")) != "":
-			at = " → " + str(r.name)
+		to = r.get("to", [])
 	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
 	var rr: Array = await _roll_text_real(_dice_at(sp, lv), "%s damage" % sp.name)
-	_toast(str(sp.name) + at, [["Damage: %s %s" % [rr[0], typ], dmg_col()]], [[str(rr[1]), dmg_col()]])
+	var names: Array = to.map(func(x): return str(x.get("name", "")))
+	_toast(str(sp.name) + (" → " + ", ".join(names) if names.size() else ""), [["Damage: %s %s" % [rr[0], typ], dmg_col()]], [[str(rr[1]), dmg_col()]])
 	var saves: bool = sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
-	var how := {}
-	if saves:
-		how = {"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": str(sp.get("description", "")).contains("half as much")}
-	if at != "":
-		_send_attack(str(sp.name), -1, false, int(rr[1]), typ, saves, how)
+	var who := str(U.dg(ch, "identity").get("name", ""))
+	for x in to:
+		# Each to the DM with the save to roll, as an area spell's monsters (_send_area).
+		var a := {"who": who, "attack": str(sp.name), "to": str(x.get("name", "")), "to_id": str(x.get("id", "")), "dmg": int(rr[1]), "type": typ, "crit": false, "save": saves}
+		if saves:
+			a.merge({"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": str(sp.get("description", "")).contains("half as much")})
+		if int(rr[1]) > 0:
+			net.send_attack(a)
 
 # The rail's spell: cast at its own lowest level, as the row's Cast does; when that level is
 # spent it says so (the sheet may be folded away, so it can't open the spell).

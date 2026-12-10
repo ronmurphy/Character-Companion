@@ -68,7 +68,7 @@ func _run() -> void:
 	var out: String = args[1]
 	var only := args.slice(2)
 	var map := OS.get_environment("MAP")
-	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast", "landed", "plain"]:  # plain: the sheet as it opens
+	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast", "landed", "plain", "askpic"]:  # plain: the sheet as it opens
 		if only.size() and not (spec in only):
 			continue
 		_clear()
@@ -91,6 +91,10 @@ func _run() -> void:
 				{"id": "b", "name": "Goblin", "art": "goblin", "c": 14, "r": 11, "hp": 7}, {"id": "b2", "name": "Goblin 2", "art": "goblin", "c": 15, "r": 12, "hp": 7},
 				{"id": "b3", "name": "Goblin 3", "art": "goblin", "c": 12, "r": 15, "hp": 7}]}]
 			net._guest_players = [{"name": "Kheldar", "id": net.device_id()}, {"name": "Sela", "id": "y"}, {"name": "Eri", "id": "e"}, {"name": "Morrow", "id": "q", "dm": true}]
+		if spec == "askpic":  # imported without a picture: the question, and Add a picture under the portrait
+			ch["id"] = "render-askpic"
+			ch.identity["avatarUrl"] = null
+			ch.display["askPicture"] = true
 		if spec in ["wild", "beast"]:
 			ch.classes = [{"name": "Druid", "subclass": "Circle of the Moon", "level": 6, "hitDie": 8, "hitDiceUsed": 0}]
 			ch["resources"] = [{"name": "Wild Shape", "max": 2, "used": 0, "reset": "short"}]

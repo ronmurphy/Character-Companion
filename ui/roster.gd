@@ -513,6 +513,13 @@ func _add(ch: Dictionary) -> void:
 			c.queue_free()
 		_update(old, ch)
 		return
+	# No picture came with it (a PDF, a D&D Beyond sheet without one): the sheet asks once whether
+	# to set one for the token (the user's pick A, 2026-12-09; ui/sheet.gd _ask_picture).
+	var idn = ch.get("identity")
+	if not (idn is Dictionary and str(idn.get("avatarUrl", "") if idn.get("avatarUrl") != null else "") != "") and not load("res://core/table_net.gd").is_dm_profile(ch):
+		if not (ch.get("display") is Dictionary):
+			ch["display"] = {}
+		ch.display["askPicture"] = true
 	var err = storage.save(ch)
 	if err != OK:
 		_say("Couldn't save the character (error %d)." % err, true)

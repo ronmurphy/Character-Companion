@@ -28,6 +28,9 @@ var _btn_label: Label = null
 var _mine := ""  # your initials, as on your token
 var _pic = null  # the still picture of the map above the list (a phone held upright)
 var _quit_back := true
+# Harm (ui/sheet.gd roll_later: Spirit Guardians' damage as creatures come in): the creatures on the
+# map only, tick each one it hits, one roll for them all (the review, 2026-12-09).
+var _harm := false
 
 # The phone's Back is "not now" (Cancel), not closing the app; a map under it stays.
 func _enter_tree() -> void:
@@ -62,8 +65,9 @@ static func most_of(sp: Dictionary) -> int:
 	var w := m.get_string(1).to_lower()
 	return {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}.get(w, maxi(1, int(w)))
 
-static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, reach_ft: int, most := 1) -> Dictionary:
+static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, reach_ft: int, most := 1, harm := false) -> Dictionary:
 	var p = load("res://ui/heal_pick.gd").new()
+	p._harm = harm
 	p.setup(tree, theme, ch, what, reach_ft, most)
 	tree.root.add_child(p)
 	var r: Dictionary = await p.done
@@ -77,7 +81,10 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 	_reach = reach_ft
 	var net = tree.root.get_node_or_null("TableNet")
 	var list_t: Array = HealTo.targets(net, ch, reach_ft) if reach_ft > 0 else HealTo.targets(null, ch)
-	list_t.append({"kind": "other", "id": "", "name": "Someone else", "ft": -1, "away": false, "tk": {}})
+	if _harm:
+		list_t = list_t.filter(func(x): return str(x.get("kind", "")) == "token")
+	else:
+		list_t.append({"kind": "other", "id": "", "name": "Someone else", "ft": -1, "away": false, "tk": {}})
 	K.full(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var dim := ColorRect.new()
@@ -86,7 +93,7 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 	add_child(dim)
 	K.on_tap(dim, _finish.bind({"cancel": true}))
 	var v := K.VB(6, [K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
-		K.L("Who is it for?" if _most == 1 else "Who is it for? (up to %d)" % _most, t.fh, 18, t.text)])
+		K.L("Who takes it? Tick each one" if _harm else ("Who is it for?" if _most == 1 else "Who is it for? (up to %d)" % _most), t.fh, 18, t.text)])
 	# No map on this screen (a phone held upright): the still picture of the table's map, as the attack's.
 	var map_on := false
 	for m in tree.get_nodes_in_group("cc_maps"):
@@ -109,6 +116,8 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 	sc.add_child(list)
 	v.add_child(sc)
 	var foot := "Greyed: farther than %d ft on the map. Creatures farther away aren't listed." % reach_ft if reach_ft > 0 else "A Self spell: you only."
+	if _harm:
+		foot = "The creatures on the table's map. One roll for all of them; each rolls its own save." if list_t.size() else "No creatures on the table's map."
 	v.add_child(K.L(foot, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if _most > 1:
 		_btn_label = K.L("", t.fb, 15, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER)
@@ -199,7 +208,10 @@ func _tap(tg: Dictionary) -> void:
 
 func _update_btn() -> void:
 	if _btn_label != null:
-		_btn_label.text = "Pick who it heals" if _picked.is_empty() else "Heal %d" % _picked.size()
+		if _harm:
+			_btn_label.text = "Pick who takes it" if _picked.is_empty() else "Roll for %d" % _picked.size()
+		else:
+			_btn_label.text = "Pick who it heals" if _picked.is_empty() else "Heal %d" % _picked.size()
 		_btn.modulate.a = 1.0 if _picked.size() else 0.5
 
 func _unhandled_input(ev: InputEvent) -> void:

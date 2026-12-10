@@ -71,11 +71,8 @@ static func wanted(tree: SceneTree) -> bool:
 
 # max_ft: how far it reaches at all (a bow's long range); your target further than that gets the
 # out-of-reach row. {id, name}, {cancel}, {cancel, move} (Move first), or {skip}.
-# any_time: off your turn too (a spell's damage that comes later: Spirit Guardians as a creature
-# starts its turn there), for a player at a table.
-static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_ft := -1, any_time := false) -> Dictionary:
-	var net = tree.root.get_node_or_null("TableNet")
-	if not (wanted(tree) or (any_time and net != null and net.role != "" and not net.is_dm())):
+static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_ft := -1) -> Dictionary:
+	if not wanted(tree):
 		return {"skip": true}
 	var p = load("res://ui/target_pick.gd").new()
 	if not p.setup(tree, theme, what, reach_ft, max_ft):
