@@ -77,6 +77,15 @@ func _ready() -> void:
 	_canvas.draw.connect(_draw_map)
 	_canvas.gui_input.connect(_on_input)
 	add_child(_canvas)
+	# The map's picture on a layer of its own, behind the canvas's drawing (show_behind_parent), so
+	# a ring can go between it and the tokens (_draw_auras; ui/map_still.gd does the same).
+	_back = Control.new()
+	_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_back.show_behind_parent = true
+	K.full(_back)
+	_back.draw.connect(_draw_back)
+	_canvas.add_child(_back, false, Node.INTERNAL_MODE_FRONT)
+	_canvas.draw.connect(_back.queue_redraw)
 	# Whoever can add tokens gets the picker built while the splash is still up, so + Token opens
 	# at once (the user, 2026-12-07).
 	get_tree().create_timer(0.4).timeout.connect(func():
@@ -502,10 +511,10 @@ func _draw_map() -> void:
 
 static var PERF := [0, 0, 0, 0]  # debug: draw µs, draws, input µs, inputs
 
-func _draw_map_inner() -> void:
-	_follow_column()
-	_dim_layer_chips()
-	var c := _canvas
+var _back: Control  # the map's picture and its grid, behind the rings and the tokens
+
+func _draw_back() -> void:
+	var c := _back
 	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(t.bg.fill, 1.0))
 	if _tex == null:
 		return
@@ -526,6 +535,15 @@ func _draw_map_inner() -> void:
 		while y <= _off.y + ts.y * _scale + 0.5:
 			c.draw_line(Vector2(_off.x, y), Vector2(_off.x + ts.x * _scale, y), col, 1.0)
 			y += sq.y
+
+func _draw_map_inner() -> void:
+	_follow_column()
+	_dim_layer_chips()
+	var c := _canvas
+	if _tex == null:
+		return
+	var g := _grid()
+	var sq: Vector2 = g[1] * _scale
 	var toks := _tokens()
 	_draw_reach(c, toks, sq.x)
 	# The host sees a missing player's token in a strip beside the map; the others don't get it.
@@ -692,8 +710,7 @@ func _fx_rect(b: Dictionary) -> ColorRect:
 		_fx_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_fx_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		add_child(_fx_layer)
-		# Over the canvas, and over the rings when there are some (_draw_auras).
-		move_child(_fx_layer, (_aura_layer.get_index() if is_instance_valid(_aura_layer) else _canvas.get_index()) + 1)
+		move_child(_fx_layer, _canvas.get_index() + 1)
 	var r := ColorRect.new()
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Its look, coloured by the damage type, in the area's shape (Antigravity's effects, 2026-12-09).
@@ -733,8 +750,7 @@ func _draw_fx_top() -> void:
 # ---------- rings that stay on a token while a spell lasts (the user's pick D, 2026-12-09) ----------
 # Spirit Guardians' spirits circling at its 15 ft, Fire Shield's flames close round the token
 # (ui/fx/aura_ring.gdshader), following the token: yours from your sheet, a player's from their
-# device's line (core/table_net.gd auras_of). Over the map with the effects, under the bars.
-var _aura_layer: Control
+# device's line (core/table_net.gd auras_of). Between the map's picture and the tokens.
 var _aura_rects := {}  # "token id|spell" → its ColorRect
 var _aura_t := 0.0
 var _aura_set := 0.0
@@ -760,18 +776,13 @@ func _draw_auras() -> void:
 			if not (r is ColorRect and is_instance_valid(r)) or str(r.get_meta("sig", "")) != sig:
 				if r is ColorRect and is_instance_valid(r):
 					r.queue_free()
-				if not is_instance_valid(_aura_layer):
-					_aura_layer = Control.new()
-					_aura_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-					_aura_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-					add_child(_aura_layer)
-					move_child(_aura_layer, _canvas.get_index() + 1)
 				r = ColorRect.new()
 				r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				r.show_behind_parent = true  # after the map's picture (_back), before the tokens
 				r.material = SpellFx.aura_material(a)
 				r.set_meta("sig", sig)
 				(r.material as ShaderMaterial).set_shader_parameter("t", _aura_t)
-				_aura_layer.add_child(r)
+				_canvas.add_child(r, false, Node.INTERNAL_MODE_FRONT)
 				_aura_rects[key] = r
 			var pl: Array = SpellFx.aura_place(a, td[1], maxf(float(td[2]), 9 * K.S), sqx, MP.feet(current()), _span(tk))
 			r.position = pl[0].position
@@ -786,12 +797,12 @@ func _draw_auras() -> void:
 	if not _aura_rects.is_empty():
 		set_process(true)
 
-# The rings move (about 30 times a second, while the map shows).
+# The rings move (20 times a second, while the map shows).
 func _aura_step(d: float) -> void:
 	if _aura_rects.is_empty() or not is_visible_in_tree():
 		return
 	_aura_t += d
-	if _aura_t - _aura_set < 0.033:
+	if _aura_t - _aura_set < 0.05:  # 20 times a second: smooth enough, lighter on a phone
 		return
 	_aura_set = _aura_t
 	for r in _aura_rects.values():
@@ -3098,7 +3109,7 @@ func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
 		if k == i or bench.has(k):
 			continue
 		others.append(rect.call(toks[k]))
-		if not _is_monster(toks[k]):
+		if not _is_monster(toks[k]) and not toks[k].has("of"):  # a summoned weapon blocks nobody (it's not a creature)
 			foes.append(rect.call(toks[k]))
 	var g: Dictionary = current().get("grid", {})
 	var res := Fight.approach(Vector2i(int(tk.c), int(tk.r)), _span(tk), rect.call(toks[j]), reach, foes, others,
