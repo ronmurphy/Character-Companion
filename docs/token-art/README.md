@@ -1,12 +1,10 @@
 # Token art for the SRD creatures
 
-**Sheets 01 to 08 are done** (the user's, cut into `art/monsters/` on 2026-12-09): 160 creatures. Still to make:
-**55** of the app's 334 free-rules (SRD 5.1) creatures, in **Sheets 09 to 11** below.
+**All 11 sheets are done** (the user's, cut into `art/monsters/` on 2026-12-09): every one of the app's 334
+free-rules (SRD 5.1) creatures has its own picture. The sheets' text stays below, to make a picture again.
 
-The first 9 (Planetar to Tarrasque, at the start of Sheet 09) show a plain token until they're made. The other 46
-can wait: each borrows a near picture in the app until its own is made. A werewolf's wolf
-form shows the wolf, a swarm of rats shows a rat, and a dragon shows another age of the same colour (the
-young dragons on Sheet 06 give every colour one).
+A creature without a picture (one from a pack, say) borrows a near one in the app (ui/map_view.gd STAND_IN): a
+lycanthrope's animal form shows the animal, a swarm shows one of its creatures, a dragon another age of its colour.
 
 Made by Claude from `data/srd_monsters.json` and `art/monsters/`, 2026-12-09.
 
@@ -153,9 +151,8 @@ Row 4: Ice Devil: an insect-like devil of ice · Mummy Lord: a crowned mummy kin
 
 Cut: `stone-golem behir djinni efreeti gynosphinx horned-devil remorhaz roc archmage erinyes nalfeshnee rakshasa storm-giant vampire-mist vampire-vampire ice-devil mummy-lord purple-worm iron-golem marilith`
 
-*From Brass Dragon Wyrmling (row 2) on, each creature borrows a near picture in the app until its own is made.*
 
-### Sheet 09
+### Sheet 09 (done)
 
 ```
 Sheet 09: 20 creatures from the free fantasy rules (SRD 5.1).
@@ -167,7 +164,7 @@ Row 4: White Dragon Wyrmling: a small, young dragon with white scales · Blue Dr
 
 Cut: `planetar androsphinx dragon-turtle balor pit-fiend lich solar kraken tarrasque brass-dragon-wyrmling copper-dragon-wyrmling black-dragon-wyrmling bronze-dragon-wyrmling green-dragon-wyrmling silver-dragon-wyrmling white-dragon-wyrmling blue-dragon-wyrmling gold-dragon-wyrmling red-dragon-wyrmling adult-brass-dragon`
 
-### Sheet 10
+### Sheet 10 (done)
 
 ```
 Sheet 10: 20 creatures from the free fantasy rules (SRD 5.1).
@@ -179,7 +176,7 @@ Row 4: Ancient Blue Dragon: a huge, ancient, battle-scarred dragon with blue sca
 
 Cut: `adult-white-dragon adult-black-dragon adult-copper-dragon adult-bronze-dragon adult-green-dragon adult-blue-dragon adult-silver-dragon adult-gold-dragon adult-red-dragon ancient-brass-dragon ancient-white-dragon ancient-black-dragon ancient-copper-dragon ancient-bronze-dragon ancient-green-dragon ancient-blue-dragon ancient-silver-dragon ancient-gold-dragon ancient-red-dragon giant-rat-diseased`
 
-### Sheet 11
+### Sheet 11 (done)
 
 ```
 Sheet 11: 15 creatures from the free fantasy rules (SRD 5.1).
