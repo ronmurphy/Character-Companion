@@ -21,7 +21,7 @@ void fragment() {
 	float dimv = 160.0 / 255.0;
 	float up = clamp(m / dimv, 0.0, 1.0);  // 0 dark .. 1 dim
 	float br = clamp((m - dimv) / (1.0 - dimv), 0.0, 1.0);  // 0 dim .. 1 bright
-	float a = mix(mix(mix(0.94, 0.55, see), mix(0.5, 0.25, see), up), 0.0, br);
+	float a = mix(mix(mix(1.0, 0.55, see), mix(0.5, 0.25, see), up), 0.0, br);  // a player's dark: black (the user: "it will be black")
 	float s = has_sight * texture(sight, UV).r * (1.0 - see);
 	a *= 1.0 - s * up * dim_clear;  // darkvision by the rules: dim light is as clear as bright
 	vec3 pre = vec3(0.015, 0.018, 0.03) * a;
