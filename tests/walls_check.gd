@@ -290,6 +290,14 @@ func _run() -> void:
 	st.pick("light")
 	await frames(3)
 	eq("Light: taps come to the tool; its bar: the place and the lights", [mv._drawing(), st.find_child("LightBar", true, false) != null, st.find_child("PlaceDark", true, false) != null, st.find_child("LightTorch", true, false) != null], [true, true, true, true])
+	# The DM's darkvision switch (the user, 2026-12-10: D by default, C the DM's switch).
+	eq("the bar's darkvision chips: Rules on", [st.find_child("DvRules", true, false) != null, st.find_child("DvShort", true, false) != null, Walls.dv_mode(mv.current())], [true, true, "rules"])
+	st._set_dv("short")
+	await frames(2)
+	eq("10 ft tapped: the map's darkvision short, the chip on", [Walls.dv_mode(mv.current()), str(mv.current().get("dv", ""))], ["short", "short"])
+	st.undo()
+	await frames(2)
+	eq("Undo: by the rules again", Walls.dv_mode(mv.current()), "rules")
 	st._set_place("dark")
 	mv._canvas.queue_redraw()
 	await frames(2)
@@ -314,8 +322,16 @@ func _run() -> void:
 	mv._computed_cache = {"senses": []}
 	mv._canvas.queue_redraw()
 	await frames(2)
-	eq("a human player: the goblin in the dark isn't drawn", [mv._fog_hides(0), mv._shade.sight_img == null], [true, true])
+	eq("a human player: the goblin 14 ft off in the dark isn't drawn; night eyes (5 ft, 90% dark) round them", [mv._fog_hides(0), mv._shade.sight_img != null, mv._shade._mat(mv._shade._light).get_shader_parameter("sight_gain"), Walls.NIGHT_DARK], [true, true, (1.0 - 0.9) / 0.64, 0.9])
+	lme["c"] = 5
+	lme["r"] = 4
+	mv._canvas.queue_redraw()
+	await frames(2)
+	eq("a human next to it (5 ft, a diagonal): seen with night eyes", mv._fog_hides(0), false)
+	lme["c"] = 6
+	lme["r"] = 5
 	mv._computed_cache = {"senses": [{"name": "Darkvision", "value": 60}]}
+	mv.current()["dv"] = "short"
 	mv._canvas.queue_redraw()
 	await frames(2)
 	eq("darkvision, the short way (C): 14 ft off in the dark, the goblin's still unseen; a grey ring round them on their own screen", [mv._fog_hides(0), mv._shade.sight_img != null], [true, true])
@@ -326,11 +342,18 @@ func _run() -> void:
 	eq("the short way, 7 ft off: seen (in grey)", mv._fog_hides(0), false)
 	lme["c"] = 6
 	lme["r"] = 5
-	mv.current()["dv"] = "rules"
+	mv.current().erase("dv")
 	mv._canvas.queue_redraw()
 	await frames(2)
-	eq("darkvision by the rules' range (D): 14 ft off, seen", mv._fog_hides(0), false)
-	mv.current().erase("dv")
+	eq("darkvision by the rules' range (D, the way unless the DM switches): 14 ft off, seen; the grey full strength", [mv._fog_hides(0), mv._shade._mat(mv._shade._light).get_shader_parameter("sight_gain")], [false, 1.0])
+	# Line of sight (the user, 2026-12-10: "i also agree with the line of sight"): a wall between
+	# them hides the goblin, darkvision or not; the DM still sees it.
+	mv.current()["walls"] = [Walls.make(Vector2(5.5, 2), Vector2(5.5, 7))]
+	mv._canvas.queue_redraw()
+	await frames(2)
+	eq("line of sight: a wall between them, the goblin's unseen; the picture past the wall is black on their screen", [mv._fog_hides(0), mv._shade.los_img != null,
+		Walls.in_view(mv._shade.los_img, mv._shade.from, mv._shade.to, Vector2(4.5, 3.5)), Walls.in_view(mv._shade.los_img, mv._shade.from, mv._shade.to, Vector2(8.5, 3.5))], [true, true, false, true])
+	mv.current()["walls"] = []
 	mv.current().tokens.erase(lme)
 	mv._computed_cache = {}
 	ch["kind"] = "dm"
@@ -357,7 +380,9 @@ func _run() -> void:
 		"rooms": [{"id": "rm1", "pts": [[0, 0], [4, 0], [4, 4]]}, {"pts": [[1, 1]]}]})
 	eq("a guest keeps the host's walls and rooms, only the well-formed", [Walls.of(gch.maps[0]).size(), str(Walls.of(gch.maps[0])[0].k), Walls.rooms_of(gch.maps[0]).size()], [1, "door", 1])
 	net._guest_message({"t": "walls", "file": "table-x.png", "walls": [], "rooms": [], "light": "dark", "lights": [{"at": [2.5, 2.5], "k": "torch"}, {"at": [1, 1], "k": "bonfire"}, "junk"]})
-	eq("a guest gets the place's light and the lights put down, only the well-formed", [Walls.place(gch.maps[0]), Walls.lights_of(gch.maps[0])], ["dark", [{"at": [2.5, 2.5], "k": "torch"}]])
+	eq("a guest gets the place's light and the lights put down, only the well-formed; darkvision by the rules unless sent", [Walls.place(gch.maps[0]), Walls.lights_of(gch.maps[0]), Walls.dv_mode(gch.maps[0])], ["dark", [{"at": [2.5, 2.5], "k": "torch"}], "rules"])
+	net._guest_message({"t": "walls", "file": "table-x.png", "walls": [], "rooms": [], "light": "dark", "lights": [], "dv": "short"})
+	eq("a guest gets the DM's darkvision switch", Walls.dv_mode(gch.maps[0]), "short")
 	# The phone held upright (ui/map_still.gd) has the fog and the dark too (it had neither): a
 	# monster a player doesn't see isn't drawn or listed there.
 	var sch := {"maps": [{"map": plain, "grid": {"across": 16, "down": 10}, "light": "dark", "walls": [], "rooms": [],
@@ -370,10 +395,13 @@ func _run() -> void:
 	if still != null:
 		still.free()
 	var MapShadeT = load("res://ui/fx/map_shade.gd")
-	var sch_rules: Dictionary = sch.maps[0].duplicate(true)
-	sch_rules["dv"] = "rules"
-	eq("no map on the screen (the turn order on the sheet): the goblin 39 ft off in the dark is hidden, with darkvision 60 the short way too; not with 120 by the rules; not from the DM",
-		[MapShadeT.hidden_ids(sch.maps[0], false, 0), MapShadeT.hidden_ids(sch.maps[0], false, 60), MapShadeT.hidden_ids(sch_rules, false, 120), MapShadeT.hidden_ids(sch.maps[0], true, 0)], [{"g1": true}, {"g1": true}, {}, {}])
+	var sch_short: Dictionary = sch.maps[0].duplicate(true)
+	sch_short["dv"] = "short"
+	var sch_wall: Dictionary = sch.maps[0].duplicate(true)
+	sch_wall["walls"] = [Walls.make(Vector2(9, 0), Vector2(9, 10))]
+	eq("no map on the screen (the turn order on the sheet): the goblin 39 ft off in the dark is hidden, with darkvision 60 the short way too; not by the rules (60 ft); not from the DM; behind a wall the torch-lit one too",
+		[MapShadeT.hidden_ids(sch.maps[0], false, 0), MapShadeT.hidden_ids(sch_short, false, 60), MapShadeT.hidden_ids(sch.maps[0], false, 60), MapShadeT.hidden_ids(sch.maps[0], true, 0), MapShadeT.hidden_ids(sch_wall, false, 60), MapShadeT.hidden_ids(sch_wall, true, 0)],
+		[{"g1": true}, {"g1": true}, {}, {}, {"g2": true}, {}])
 	# The player's Light button (ui/light_pick.gd; the user, 2026-12-10): shown in the dark; a tap
 	# lists the lights in their gear; lit, a tap puts it out.
 	var LightPick = load("res://ui/light_pick.gd")
@@ -522,7 +550,7 @@ func _run() -> void:
 		kmv._computed_cache = {"senses": [{"name": "Darkvision", "value": 60}]}
 		await frames(3)
 		await _shot(kvp, kmv, out.path_join("light-darkvision.png"))
-		eq("Kheldar's screen (darkvision, the short way): the goblin 15 ft off by the stairs isn't seen; the top room's dark", kmv._shade.unseen.keys(), [2, 3, 6])
+		eq("Kheldar's screen (darkvision by the rules, line of sight): the goblin below in grey; the one by the stairs behind the wall isn't seen, nor the top room's, nor the hobgoblin in the brazier's light past the walls", kmv._shade.unseen.keys(), [2, 3, 4, 5])
 		krec.tokens[1].erase("me")
 		krec.tokens[1]["owner"] = "b"
 		krec.tokens[0].erase("owner")
@@ -530,7 +558,7 @@ func _run() -> void:
 		kmv._computed_cache = {"senses": []}
 		await frames(3)
 		await _shot(kvp, kmv, out.path_join("light-human.png"))
-		eq("Gwark's screen (no darkvision): the goblin outside is black too", kmv._shade.unseen.keys(), [2, 3, 6])
+		eq("Gwark's screen (no darkvision): the goblin by the stairs in the torchlight; the one outside black; the hobgoblin in the brazier's light past the walls not seen (line of sight)", kmv._shade.unseen.keys(), [2, 3, 5, 6])
 		# The player's Light button (ui/light_pick.gd): Gwark at the table in the dark, the torch out;
 		# a tap lists the lights in Gwark's gear; one picked, the button is lit.
 		net.role = "guest"

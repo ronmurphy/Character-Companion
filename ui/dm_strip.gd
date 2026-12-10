@@ -752,7 +752,9 @@ func _fog_all(on: bool) -> void:
 
 # ---------- the Light tool ----------
 
-# THE PLACE: Daylight · Dim · Dark; A LIGHT: Torch 20/40 · Lantern 30/60 · Candle 5/10 · Brazier 10/20.
+# THE PLACE: Daylight · Dim · Dark; A LIGHT: Torch 20/40 · Lantern 30/60 · Candle 5/10 · Brazier 10/20;
+# DARKVISION: Rules · 10 ft (core/walls.gd dv_mode; the user, 2026-12-10, mockups/shots/app/
+# darkvision-options.jpg: D by default, C the DM's switch).
 func _light_bar_show() -> void:
 	var t: Dictionary = mv.t
 	var rec: Dictionary = mv.current()
@@ -768,6 +770,9 @@ func _light_bar_show() -> void:
 	for k in LIGHT_KINDS:
 		var sz: Array = Walls.LIGHTS[k]
 		kinds.append(chip.call("%s %d/%d" % [k.capitalize(), sz[0], sz[1]], light_kind == k, _set_kind.bind(k), "Light" + k.capitalize()))
+	var dv := Walls.dv_mode(rec)
+	var dvs := [K.center_v(K.L("DARKVISION", t.fb, 10, t.text2)), chip.call("Rules", dv == "rules", _set_dv.bind("rules"), "DvRules"),
+		chip.call("10 ft", dv == "short", _set_dv.bind("short"), "DvShort")]
 	var rows := [K.HB(6, places), K.HB(6, kinds)]
 	var room: float = mv.size.x - (_strip.size.x if is_instance_valid(_strip) else 0.0) - 60 * K.S
 	if rows[1].get_combined_minimum_size().x > room:
@@ -782,6 +787,7 @@ func _light_bar_show() -> void:
 			two.add_child(K.HB(6, r))
 		rows[1].queue_free()
 		rows[1] = two
+	rows.append(K.HB(6, dvs))
 	var col := K.VB(6, rows)
 	var st: Dictionary = (t.sheet as Dictionary).duplicate()
 	st["radius"] = 12
@@ -802,6 +808,17 @@ func _set_place(k: String) -> void:
 	_fog_bar_show()
 	_show_tip({"day": "Daylight: the whole map is lit; lights don't show.", "dim": "Dim: the map is dim; lights brighten it. Monsters in dim light still show.",
 		"dark": "Dark: only the lights light the map. Monsters in the dark don't show to the players (darkvision sees them, in grey, on that player's own screen)."}[k])
+
+func _set_dv(k: String) -> void:
+	var rec: Dictionary = mv.current()
+	if Walls.dv_mode(rec) == k:
+		return
+	_push()
+	rec["dv"] = k
+	_saved()
+	_fog_bar_show()
+	_show_tip({"rules": "Darkvision by the rules: each player sees their sheet's range (60 ft for most) in grey, fading with distance.",
+		"short": "Darkvision 10 ft: each player sees 10 ft round them in grey, and 10 ft past every light."}[k])
 
 func _set_kind(k: String) -> void:
 	light_kind = k
@@ -950,6 +967,7 @@ func undo() -> void:
 	mv.current()["fog"] = was.get("fog", false) == true
 	mv.current()["light"] = str(was.get("light", "day"))
 	mv.current()["lights"] = was.get("lights", [])
+	mv.current()["dv"] = Walls.dv_mode(was)
 	var carried: Dictionary = was.get("carried", {})
 	var toks_back := false
 	for tk in mv._tokens():
@@ -980,7 +998,7 @@ func _push() -> void:
 		if tk is Dictionary and Walls.token_light(tk) != "":
 			carried[str(tk.get("id", ""))] = Walls.token_light(tk)
 	_undo.append({"walls": _list().duplicate(true), "rooms": _rooms().duplicate(true), "fog": Walls.fog_on(mv.current()),
-		"light": Walls.place(mv.current()), "lights": Walls.lights_of(mv.current()).duplicate(true), "carried": carried})
+		"light": Walls.place(mv.current()), "lights": Walls.lights_of(mv.current()).duplicate(true), "carried": carried, "dv": Walls.dv_mode(mv.current())})
 	if _undo.size() > 60:
 		_undo.pop_front()
 

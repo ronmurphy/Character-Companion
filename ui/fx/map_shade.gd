@@ -15,6 +15,7 @@ const LIGHT_SHADER := preload("res://ui/fx/light.gdshader")
 var fog_img: Image
 var light_img: Image
 var sight_img: Image
+var los_img: Image  # a player's line of sight from their token, in the dim or dark (null: all)
 var from := Vector2.ZERO
 var to := Vector2.ONE
 var dm := false
@@ -25,6 +26,7 @@ var _light: ColorRect
 var _fog_key := []
 var _light_key := []
 var _sight_key := []
+var _los_key := []
 var _t := 0.0
 var _set := 0.0
 
@@ -92,8 +94,10 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 	if base == "day":
 		light_img = null
 		sight_img = null
+		los_img = null
 		_light_key = []
 		_sight_key = []
+		_los_key = []
 		_light.visible = false
 	else:
 		var feet := float(MP.feet(rec))
@@ -113,20 +117,50 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 			if sight_img != null:
 				_mat(_light).set_shader_parameter("sight", ImageTexture.create_from_image(sight_img))
 		_mat(_light).set_shader_parameter("has_sight", 1.0 if sight_img != null else 0.0)
-		_mat(_light).set_shader_parameter("dim_clear", 1.0 if mode == "rules" else 0.0)
+		_mat(_light).set_shader_parameter("dim_clear", 1.0 if mode == "rules" and vision > 0 else 0.0)
+		_mat(_light).set_shader_parameter("sight_gain", 1.0 if vision > 0 else night_gain())
+		# What this player's token has a line of sight to (the user, 2026-12-10: "i also agree with
+		# the line of sight"): past the walls, black, whatever the light there.
+		var lkey := [walls.hash(), mid(me) if me.has("c") else null, from, to] if not dm else []
+		if lkey != _los_key:
+			_los_key = lkey
+			los_img = los_for(walls, me, from, to) if not dm else null
+			if los_img != null:
+				_mat(_light).set_shader_parameter("los", ImageTexture.create_from_image(los_img))
+		_mat(_light).set_shader_parameter("has_los", 1.0 if los_img != null else 0.0)
 		_mat(_light).set_shader_parameter("pic", pic)
 		_mat(_light).set_shader_parameter("squares", to - from)
 		_mat(_light).set_shader_parameter("see", 1.0 if dm else 0.0)
 		_light.visible = true
 	for i in toks.size():
-		if hides(fog_img, light_img, sight_img, from, to, toks[i]):
+		if hides(fog_img, light_img, sight_img, from, to, toks[i], los_img):
 			unseen[i] = true
 
+# Night eyes' grey strength for the shader (ui/fx/light.gdshader's sight_gain): the picture at
+# 1 - Walls.NIGHT_DARK of its brightness (darkvision's grey is about 64% of it).
+static func night_gain() -> float:
+	return (1.0 - Walls.NIGHT_DARK) / 0.64
+
+# Half a token's width, in squares.
+static func _half(tk: Dictionary) -> float:
+	return Monsters.squares(Monsters.token_size(tk)) / 2.0
+
+# A player's line of sight: everything their token can see past the walls (windows and open doors
+# let it through), as a sight_image on the light picture's own grid (8 a square: finer, the light's
+# soft edge would show past a wall). No token: null (all).
+static func los_for(walls: Array, me: Dictionary, from_: Vector2, to_: Vector2, k := 8) -> Image:
+	if not me.has("c"):
+		return null
+	return Walls.sight_image(walls, [{"at": mid(me), "range": (to_ - from_).length() + 4.0}], from_, to_, k)
+
 # Where this player's darkvision looks from (Walls.dv_mode): "short", their token out to 10 ft and
-# every light out to 10 ft past its dim edge; "rules", their token out to their range.
+# every light out to 10 ft past its dim edge; "rules", their token out to their range. No
+# darkvision: night eyes, 5 ft past their token's edge (Walls.NIGHT_FT).
 static func seers_for(mode: String, lights: Array, me: Dictionary, vision: int, feet: float) -> Array:
-	if vision <= 0 or not me.has("c"):
+	if not me.has("c"):
 		return []
+	if vision <= 0:
+		return [{"at": mid(me), "range": _half(me) + Walls.NIGHT_FT / feet}]
 	if mode == "rules":
 		return [{"at": mid(me), "range": vision / feet}]
 	var out := [{"at": mid(me), "range": Walls.DV_NEAR / feet}]
@@ -134,20 +168,25 @@ static func seers_for(mode: String, lights: Array, me: Dictionary, vision: int, 
 		out.append({"at": l.at, "range": float(l.dim) + Walls.DV_NEAR / feet})
 	return out
 
-# The sight picture for those (ui/fx/light.gdshader's grey); "rules" fades past 10 ft.
+# The sight picture for those (ui/fx/light.gdshader's grey); "rules" fades past 10 ft; night eyes
+# fade over their outer half.
 static func sight_for(walls: Array, mode: String, seers: Array, me: Dictionary, vision: int, feet: float, from_: Vector2, to_: Vector2, k := 8) -> Image:
 	var img := Walls.sight_image(walls, seers, from_, to_, k)
-	if img != null and mode == "rules":
+	if img == null:
+		return img
+	if vision <= 0:
+		Walls.fade_sight(img, from_, to_, mid(me), _half(me) + Walls.NIGHT_FT / 2.0 / feet, _half(me) + Walls.NIGHT_FT / feet)
+	elif mode == "rules":
 		Walls.fade_sight(img, from_, to_, mid(me), Walls.DV_NEAR / feet, vision / feet)
 	return img
 
-# Whether a token is out of sight for a player: under the fog, or in the dark (past their
-# darkvision). A player's token always shows.
-static func hides(fog: Image, light: Image, sight: Image, from_: Vector2, to_: Vector2, tk) -> bool:
+# Whether a token is out of sight for a player: under the fog, in the dark (past their darkvision),
+# or, in the dim or dark, behind a wall from their token (los). A player's token always shows.
+static func hides(fog: Image, light: Image, sight: Image, from_: Vector2, to_: Vector2, tk, los: Image = null) -> bool:
 	if not (tk is Dictionary) or tk.get("me", false) or str(tk.get("owner", "")) != "":
 		return false
 	var p := mid(tk)
-	return (fog != null and not Walls.fog_seen(fog, from_, to_, p)) or (light != null and Walls.light_at(light, from_, to_, p, sight) == Walls.DARK)
+	return (fog != null and not Walls.fog_seen(fog, from_, to_, p)) or (light != null and (Walls.light_at(light, from_, to_, p, sight) == Walls.DARK or not Walls.in_view(los, from_, to_, p)))
 
 # This player's darkvision in feet, from their sheet (0 none).
 static func darkvision(ch: Dictionary) -> int:
@@ -171,6 +210,7 @@ static func hidden_ids(rec: Dictionary, dm: bool, vision := 0) -> Dictionary:
 	var fog: Image = Walls.fog_image(rec, Vector2.ZERO, to_, 4) if Walls.fog_on(rec) else null
 	var light: Image = null
 	var sight: Image = null
+	var los: Image = null
 	var base := Walls.place(rec)
 	if base != "day":
 		var feet := float(MP.feet(rec))
@@ -178,13 +218,14 @@ static func hidden_ids(rec: Dictionary, dm: bool, vision := 0) -> Dictionary:
 		var lights := light_list(rec, toks, feet)
 		light = Walls.light_image(walls, base, lights, Vector2.ZERO, to_, 4)
 		for tk in toks:
-			if vision > 0 and tk is Dictionary and tk.get("me", false) and tk.has("c"):
+			if tk is Dictionary and tk.get("me", false) and tk.has("c"):
 				var mode := Walls.dv_mode(rec)
 				sight = sight_for(walls, mode, seers_for(mode, lights, tk, vision, feet), tk, vision, feet, Vector2.ZERO, to_, 4)
+				los = los_for(walls, tk, Vector2.ZERO, to_, 4)
 	if fog == null and light == null:
 		return out
 	for tk in toks:
-		if hides(fog, light, sight, Vector2.ZERO, to_, tk):
+		if hides(fog, light, sight, Vector2.ZERO, to_, tk, los):
 			out[str(tk.get("id", ""))] = true
 	return out
 

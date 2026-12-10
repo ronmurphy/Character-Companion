@@ -1340,15 +1340,22 @@ static func sight_image(walls: Array, seers: Array, from: Vector2, to: Vector2, 
 # (so 2x 5 foot blocks) from the edge they get the light grey view, past that it's black ... a
 # player with darkvision should not be able to see an entire map in a faded black"; the pictures
 # in mockups/shots/app/darkvision-options.jpg):
-#   "short" (C): 10 ft round them and 10 ft past every light, in grey; dim light stays dim.
-#   "rules" (D): the sheet's range (the rules: darkness as dim, dim as bright), clear for 10 ft,
-#     then fading to nothing at the range's end.
-const DV_MODES := ["short", "rules"]
+#   "rules" (D, the way unless the DM switches; the user, 2026-12-10: "let's do 1 + 3", a human black
+#     past the light, darkvision D): the sheet's range (the rules: darkness as dim, dim as bright),
+#     clear for 10 ft, then fading to nothing at the range's end.
+#   "short" (C, the DM's switch): 10 ft round them and 10 ft past every light; dim light stays dim.
+# No darkvision (a human): night eyes, 5 ft round them, very dark (the user: "give humans and other
+# not darkvision players a 5 foot darkvision range around them, the grey fade, but it can be really
+# dark, like 98%. i can go outside at midnight and let my eyes adjust").
+const DV_MODES := ["rules", "short"]
 const DV_NEAR := 10.0  # feet
+const NIGHT_FT := 5.0  # night eyes' reach past the token's edge
+const NIGHT_DARK := 0.90  # how dark night eyes' grey is (1: black; the user, from 98, 95 and 90: "90% is the right number")
+const SEEN := 16  # a sight_image value from which a token there is seen (the faint end of D's fade too)
 
 static func dv_mode(rec: Dictionary) -> String:
-	var m := str(rec.get("dv", "short"))
-	return m if m in DV_MODES else "short"
+	var m := str(rec.get("dv", "rules"))
+	return m if m in DV_MODES else "rules"
 
 # Fades a sight_image round at (squares): as it is out to near, down to nothing at far.
 static func fade_sight(img: Image, from: Vector2, to: Vector2, at: Vector2, near: float, far: float) -> void:
@@ -1387,9 +1394,14 @@ static func _pic_size(from: Vector2, to: Vector2, k: int) -> Dictionary:
 # DIM, GREY (dark, but seen with darkvision) or DARK. Off the picture or no picture: BRIGHT.
 static func light_at(img: Image, from: Vector2, to: Vector2, p: Vector2, sight: Image = null) -> int:
 	var v := _px(img, from, to, p, BRIGHT)
-	if v == DARK and _px(sight, from, to, p, 0) > 127:
+	if v == DARK and _px(sight, from, to, p, 0) >= SEEN:
 		return GREY
 	return v
+
+# Whether a point (squares) is in a line-of-sight picture (sight_image round one token, the walls
+# stopping it). No picture: yes.
+static func in_view(los: Image, from: Vector2, to: Vector2, p: Vector2) -> bool:
+	return _px(los, from, to, p, 255) > 127
 
 static func _px(img: Image, from: Vector2, to: Vector2, p: Vector2, none: int) -> int:
 	if img == null:
