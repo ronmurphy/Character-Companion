@@ -11,6 +11,7 @@
 extends RefCounted
 
 const Monsters := preload("res://core/monsters.gd")
+const Walls := preload("res://core/walls.gd")
 
 static func new_fight() -> Dictionary:
 	return {"on": true, "id": Crypto.new().generate_random_bytes(4).hex_encode(), "round": 0, "cur": "", "list": [],
@@ -285,7 +286,7 @@ static func squares_between(a: Vector2i, b: Vector2i) -> int:
 # but itself), cols / rows: the map's squares (0: no edge), steps: how far it may go.
 # Returns {path: [Vector2i...] (each square stepped onto, not the start), reached: bool}. Out of
 # reach this turn: the path toward the target as far as it may go and still stop.
-static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Array, others: Array, cols: int, rows: int, steps: int) -> Dictionary:
+static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Array, others: Array, cols: int, rows: int, steps: int, walls: Array = []) -> Dictionary:
 	var me := func(at: Vector2i) -> Rect2i: return Rect2i(at, Vector2i(n, n))
 	var dist := func(at: Vector2i) -> int:
 		var dx := maxi(0, maxi(goal.position.x - (at.x + n - 1), at.x - (goal.end.x - 1)))
@@ -326,6 +327,8 @@ static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Arr
 					continue
 				if hits.call(me.call(nx), foes) or goal.intersects(me.call(nx)):
 					continue
+				if walls.size() and Walls.blocks(walls, at, nx, n):
+					continue  # a wall or a closed door (core/walls.gd)
 				prev[nx] = at
 				depth[nx] = int(depth[at]) + 1
 				q.append(nx)

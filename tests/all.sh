@@ -12,8 +12,9 @@ JOBS=$(( $(nproc) - 2 )); [ "$JOBS" -lt 1 ] && JOBS=1
 TMP=$(mktemp -d /tmp/cc-tests.XXXXXX)
 SAMPLE=../samples/ddb-100000001.json
 # Each check keeps the agent's chats, names and settings in its own folder (CC_AGENT_FILES,
-# CC_AGENT_CFG), not the app's.
-G="CC_AGENT_FILES=\$D/agent_files CC_AGENT_CFG=\$D/agent.cfg timeout 240 godot --headless --path ."
+# CC_AGENT_CFG), not the app's; and its own home (HOME, XDG_*), so the app's user:// (characters,
+# dm.json, app.cfg) and Documents (maps, play histories) are the check's, never the user's.
+G="HOME=\$D/home XDG_DATA_HOME=\$D/home/.local/share XDG_CONFIG_HOME=\$D/home/.config CC_AGENT_FILES=\$D/agent_files CC_AGENT_CFG=\$D/agent.cfg timeout 240 godot --headless --path ."
 
 declare -A CMD
 CMD[unit]="$G -s res://tests/run_tests.gd"
@@ -26,6 +27,7 @@ CMD[bonus]="$G -s res://tests/bonus_check.gd -- $SAMPLE"
 CMD[bonus_ui]="$G -s res://tests/bonus_ui_check.gd -- $SAMPLE"
 CMD[pickers]="CC_TABLE_PORTS=830 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/pickers_check.gd -- $SAMPLE \$D"
 CMD[fight_end]="CC_TABLE_PORTS=840 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/fight_end_check.gd -- $SAMPLE \$D"
+CMD[walls]="CC_TABLE_PORTS=860 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/walls_check.gd -- \$D"
 CMD[hp_rest]="CC_TABLE_PORTS=850 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/hp_rest_check.gd -- $SAMPLE \$D"
 CMD[pdf]="$G -s res://tests/pdf_check.gd -- ../samples"
 CMD[pdf_text]="$G -s res://tests/pdf_text_check.gd -- ../samples"

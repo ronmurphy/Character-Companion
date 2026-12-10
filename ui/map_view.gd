@@ -15,6 +15,7 @@ const TableNet := preload("res://core/table_net.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const AttackFx := preload("res://ui/fx/attack_fx.gd")
 const Area := preload("res://core/area.gd")
+const Walls := preload("res://core/walls.gd")
 const Monsters := preload("res://core/monsters.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
@@ -549,6 +550,7 @@ func _draw_map_inner() -> void:
 	var g := _grid()
 	var sq: Vector2 = g[1] * _scale
 	var toks := _tokens()
+	_draw_walls(c)
 	_draw_reach(c, toks, sq.x)
 	# The host sees a missing player's token in a strip beside the map; the others don't get it.
 	var bench := _bench()
@@ -602,6 +604,88 @@ func _draw_map_inner() -> void:
 # ---------- area spells (ui/area_place.gd places one; the burst shows where one landed) ----------
 
 var area_place = null  # placing an area spell: it takes the taps and drags
+var walls_edit = null  # the DM's Walls & doors drawer while it's open (ui/walls_panel.gd): it takes the taps
+
+# Squares (floats: a square's top-left corner is c, r) at a screen point, and back.
+func squares_at(p: Vector2) -> Vector2:
+	var g := _grid()
+	return ((p - _off) / _scale - g[0]) / g[1]
+
+func _sq_px(v: Vector2) -> Vector2:
+	var g := _grid()
+	return _off + (g[0] + v * g[1]) * _scale
+
+# The walls changed (drawn, or a door opened): saved with the map, sent to every screen.
+func walls_saved() -> void:
+	MP.touch(current())
+	if on_save.is_valid():
+		on_save.call()
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net != null and net.role != "":
+		net.walls_changed(current())
+	_reach_key = []
+	_canvas.queue_redraw()
+
+# Only the DM sees the walls (the players see the picture's own).
+func _dm_here() -> bool:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	return (net != null and net.role != "" and net.is_dm()) or TableNet.is_dm_profile(ch)
+
+func _draw_walls(c: Control) -> void:
+	var walls: Array = Walls.of(current())
+	var editing: bool = walls_edit != null and is_instance_valid(walls_edit)
+	if (walls.is_empty() and not editing) or not (editing or _dm_here()):
+		return
+	var lw := 3.0 * K.S
+	for w in walls:
+		if not (w is Dictionary):
+			continue
+		var a := _sq_px(Walls.a_of(w))
+		var b := _sq_px(Walls.b_of(w))
+		match str(w.get("k", "wall")):
+			"door":
+				var col := Color(0.4, 0.75, 1.0)
+				if w.get("open", false) == true:
+					c.draw_dashed_line(a, b, Color(col, 0.75), lw * 0.8, 6 * K.S, true)
+				else:
+					c.draw_line(a, b, Color(0, 0, 0, 0.5), lw * 2.2, true)
+					c.draw_line(a, b, col, lw * 1.5, true)
+				# The knob the DM taps to open or close it.
+				var m := (a + b) / 2.0
+				c.draw_circle(m, 7 * K.S, Color(0.08, 0.1, 0.14, 0.92))
+				c.draw_arc(m, 7 * K.S, 0, TAU, 20, col, 1.5 * K.S, true)
+				if w.get("open", false) != true:
+					c.draw_circle(m, 3.2 * K.S, col)
+			"window":
+				c.draw_line(a, b, Color(0, 0, 0, 0.4), lw * 1.8, true)
+				c.draw_line(a, b, Color(0.7, 0.95, 1.0), lw * 0.7, true)
+				c.draw_dashed_line(a, b, Color(1.0, 0.62, 0.2), lw * 1.2, 4 * K.S, true)
+			_:
+				c.draw_line(a, b, Color(0, 0, 0, 0.45), lw * 1.9, true)
+				c.draw_line(a, b, Color(1.0, 0.62, 0.2), lw, true)
+		if editing:
+			c.draw_circle(a, 3 * K.S, Color.WHITE)
+			c.draw_circle(b, 3 * K.S, Color.WHITE)
+	if editing and walls_edit.run_from != walls_edit.NONE:
+		var from := _sq_px(Vector2(walls_edit.run_from))
+		c.draw_circle(from, 7 * K.S, Color(1, 1, 1, 0.25))
+		c.draw_arc(from, 7 * K.S, 0, TAU, 20, Color.WHITE, 1.5 * K.S, true)
+		if walls_edit.hover.x >= 0:
+			var to := _sq_px(Vector2(Walls.corner(squares_at(walls_edit.hover))))
+			c.draw_dashed_line(from, to, Color(1, 1, 1, 0.85), 2 * K.S, 6 * K.S, true)
+			c.draw_arc(to, 9 * K.S, 0, TAU, 20, Color.WHITE, 2 * K.S, true)
+
+# The DM taps a door's knob: it opens or closes. True when one was tapped.
+func _door_tap(p: Vector2) -> bool:
+	if not _dm_here():
+		return false
+	var walls: Array = Walls.of(current())
+	for w in walls:
+		if w is Dictionary and str(w.get("k", "")) == "door" and p.distance_to((_sq_px(Walls.a_of(w)) + _sq_px(Walls.b_of(w))) / 2.0) <= 14 * K.S:
+			w["open"] = w.get("open", false) != true
+			walls_saved()
+			return true
+	return false
 var _bursts: Array = []  # [{at, feet, t0, from (or null), fx, rect}]: spells landing (ui/fx/spell_fx.gd)
 var _swings: Array = []  # attacks playing (ui/fx/attack_fx.gd start): arrows flying, swords swinging
 var _burst_seen := {}
@@ -1106,6 +1190,9 @@ func map_note(text: String, undo := Callable(), secs := 10.0) -> void:
 # square). Blue walking, paler flying. Walls aren't known: the glow is a guide.
 # A teleport waiting (core/in_app.gd: Misty Step): the squares within its feet glow violet, on or
 # off your turn; dropping your token on one spends no feet (_drop).
+var _reach_key := []  # the squares a walk reaches around the walls, kept while nothing changes
+var _reach_can := {}
+
 func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	# The DM's monster teleporting (the token menu's Misty Step): around that token.
@@ -1144,10 +1231,19 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	var gr: Dictionary = current().get("grid", {}) if current().get("grid") is Dictionary else {}
 	var across := int(gr.get("across", 0))
 	var down := int(gr.get("down", 0))
+	# Around the walls (core/walls.gd); a teleport goes over them.
+	var walls: Array = Walls.of(current()) if jp.is_empty() else []
+	var can := {}
+	if walls.size():
+		var key := [at, n, _span(tk), walls.hash()]
+		if _reach_key != key:
+			_reach_key = key
+			_reach_can = Walls.reach(walls, at, n, across, down, _span(tk))
+		can = _reach_can
 	for x in range(maxi(0, at.x - n), (mini(across - 1, at.x + n) if across > 0 else at.x + n) + 1):
 		for y in range(maxi(0, at.y - n), (mini(down - 1, at.y + n) if down > 0 else at.y + n) + 1):
 			var q := Vector2i(x, y)
-			if q == at:
+			if q == at or (walls.size() and not can.has(q)):
 				continue
 			var ctr := _square_center(q)
 			c.draw_rect(Rect2(ctr - side / 2.0 + Vector2.ONE, side - Vector2.ONE * 2), col)
@@ -1641,6 +1737,9 @@ func _on_input_inner(ev: InputEvent) -> void:
 					_zoom(1.0 / 1.12, ev.position)
 	elif ev is InputEventMouseMotion and ev.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		_move(ev.position, ev.relative)
+	elif ev is InputEventMouseMotion and walls_edit != null and is_instance_valid(walls_edit):
+		walls_edit.hover = ev.position  # the line from the last corner follows the mouse
+		_canvas.queue_redraw()
 	elif ev is InputEventMagnifyGesture:
 		_zoom(ev.factor, ev.position)
 	elif ev is InputEventPanGesture:
@@ -1670,6 +1769,9 @@ func _down(p: Vector2) -> void:
 	_press_at = p
 	_moved = false
 	_held = false
+	if walls_edit != null and is_instance_valid(walls_edit):
+		_drag_token = -1  # drawing walls: a tap is a corner, a drag moves the map
+		return
 	if area_place == null or not is_instance_valid(area_place):
 		_hold_start()
 	if area_place != null and is_instance_valid(area_place):
@@ -1722,6 +1824,11 @@ func _move(p: Vector2, rel: Vector2) -> void:
 	_canvas.queue_redraw()
 
 # A token dragged to a square: moved there, the turn's feet counted, the table told.
+# Steps of a walk around the walls (core/walls.gd), -1 when they shut it off.
+func _walk(tk: Dictionary, was: Vector2i, to: Vector2i) -> int:
+	var g: Dictionary = current().get("grid", {}) if current().get("grid") is Dictionary else {}
+	return Walls.walk_steps(Walls.of(current()), was, to, int(g.get("across", 0)), int(g.get("down", 0)), _span(tk))
+
 func _drop(tk: Dictionary, to: Vector2i) -> void:
 	var was := Vector2i(int(tk.c), int(tk.r))
 	tk.c = to.x
@@ -1735,8 +1842,15 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 	elif not jp.is_empty() and Fight.squares_between(was, to) * MP.feet(current()) <= int(jp.ft):
 		_jump_said(tk, was, to, str(jp.get("what", "")))
 		netm.jump_done()  # a teleport (Misty Step): no feet spent
+	elif tk.get("me", false) and Walls.of(current()).size() and not _dm_here() and _walk(tk, was, to) < 0:
+		# A wall or a closed door between (core/walls.gd): back where it was.
+		tk.c = was.x
+		tk.r = was.y
+		map_note("A wall or a closed door is in the way.", Callable(), 3.0)
+		_canvas.queue_redraw()
+		return
 	elif tk.get("me", false) and netm != null and netm.is_my_turn():
-		netm.turn_moved(Fight.squares_between(was, to), MP.feet(current()))
+		netm.turn_moved(_walk(tk, was, to), MP.feet(current()))
 	elif is_turn_of(tk):
 		monster_turn.moved = int(monster_turn.moved) + Fight.squares_between(was, to)
 	_changed()
@@ -1751,6 +1865,11 @@ func _up(p: Vector2) -> void:
 	if area_place != null and is_instance_valid(area_place):
 		if not _moved or area_place._grab:
 			area_place.release(p)
+		return
+	if walls_edit != null and is_instance_valid(walls_edit):
+		if not _moved:
+			walls_edit.tap(p)
+		_drag_token = -1
 		return
 	if _ruler_on:
 		if not _moved and not _ruler_fixed:
@@ -1775,6 +1894,8 @@ func _up(p: Vector2) -> void:
 				_drop(tk, to)
 		# A drag only moves: the card opens on a deliberate tap (the user, 2026-12-07).
 		_sel = _drag_token if _sel == _drag_token else -1
+	elif not _moved and _token_at(p) < 0 and _door_tap(p):
+		pass  # the DM opened or closed a door
 	elif not _moved:
 		_sel = _token_at(p)
 		tapped.emit(_tokens()[_sel] if _sel >= 0 else {})
@@ -1898,7 +2019,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["All targets", "Notes", "Rewards", "Send a note", "Ask", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+const LEAVE := ["All targets", "Walls", "Notes", "Rewards", "Send a note", "Ask", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
 	"Ruler", "Fit", "Back to my token", "History", "DM"]
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
@@ -1933,6 +2054,15 @@ func _top_bar(rec: Dictionary) -> Control:
 			var netf = TableNet.running(get_tree()) if is_inside_tree() else null
 			var dm_here: bool = (netf != null and netf.role != "" and netf.is_dm()) or TableNet.is_dm_profile(ch)
 			_fight_chip_on = netf != null and netf.in_fight()
+			if dm_here:
+				var wl_on := get_node_or_null("WallsPanel") != null
+				var walls_t := func():
+					load("res://ui/walls_panel.gd").toggle(self)
+					_rebuild_bar()
+				var wc := _chip(K.L("Walls", t.fb, 13, t.bg.fill2 if wl_on else t.text), walls_t, wl_on)
+				wc.name = "WallsChip"
+				wc.tooltip_text = "Draw the map's walls and doors"
+				_item(items, wc, "Walls", "walls and doors: only you see them", walls_t, wl_on)
 			if dm_here and not _fight_chip_on:
 				var fc := _chip(K.L("Fight!", t.fb, 13, t.bg.fill2), _start_fight, true)
 				fc.tooltip_text = "Start a fight: everyone rolls initiative"
@@ -3163,7 +3293,7 @@ func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
 			foes.append(rect.call(toks[k]))
 	var g: Dictionary = current().get("grid", {})
 	var res := Fight.approach(Vector2i(int(tk.c), int(tk.r)), _span(tk), rect.call(toks[j]), reach, foes, others,
-		int(g.get("across", 0)), int(g.get("down", 0)), squares_left(tk))
+		int(g.get("across", 0)), int(g.get("down", 0)), squares_left(tk), Walls.of(current()))
 	var path: Array = res.path
 	for sq in path:
 		tk.c = sq.x

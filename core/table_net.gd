@@ -36,6 +36,7 @@ const SEND_PER_FRAME := 512 * 1024
 const CFG := "user://table.cfg"
 const MP := preload("res://core/map_photo.gd")
 const Buzz := preload("res://core/buzz.gd")
+const Walls := preload("res://core/walls.gd")
 
 signal changed  # the table's state changed: redraw the Play together sheet and the bar
 signal sheets_changed  # the DM got a player's sheet, or a change to one
@@ -2163,6 +2164,19 @@ func host_rec() -> Dictionary:
 			return r
 	return {}
 
+# The map's walls and doors changed (core/walls.gd; the DM drew one, or opened a door): the host
+# sends them to everyone; a DM at someone else's table sends them to the host, who passes them on.
+func walls_changed(rec: Dictionary) -> void:
+	var file := MP.map_file(rec)
+	var walls: Array = Walls.of(rec)
+	if role == "host" and file == shared_file:
+		var msg := {"t": "walls", "file": file, "walls": walls}
+		for id in peers:
+			if peers[id].state == "in":
+				_send_to(peers[id], msg)
+	elif role == "guest" and is_dm() and file == shared_file:
+		_queue(_out, {"t": "dm_walls", "file": file, "walls": walls})
+
 # The host's own tokens changed (moved, added, renamed, removed): everyone gets the list.
 func tokens_changed(rec: Dictionary) -> void:
 	if role == "host" and MP.map_file(rec) == shared_file:
@@ -2500,6 +2514,13 @@ func _host_message(id: int, m: Dictionary) -> void:
 		"dm_map":
 			if p.state == "in" and str(p.device) == dm_device():
 				_dm_map(m)
+		"dm_walls":
+			if p.state == "in" and str(p.device) == dm_device() and str(m.get("file", "")) == shared_file and not host_rec().is_empty():
+				host_rec()["walls"] = Walls.clean(m.get("walls", []))
+				MP.touch(host_rec())
+				_saved()
+				walls_changed(host_rec())
+				map_changed.emit()
 		"dm_tokens":
 			if p.state == "in" and str(p.device) == dm_device() and str(m.get("file", "")) == shared_file:
 				_dm_tokens(m.get("set", []) if m.get("set") is Array else [], m.get("gone", []) if m.get("gone") is Array else [], m.get("order", []) if m.get("order") is Array else [])
@@ -3093,6 +3114,13 @@ func _guest_message(m: Dictionary) -> void:
 				sheets_changed.emit()
 		"tokens":
 			_got_tokens(str(m.get("file", "")), m.get("tokens", []), int(m.get("feet", 0)))
+		"walls":
+			for r in ch.get("maps", []):
+				if r is Dictionary and MP.map_file(r) == str(m.get("file", "")):
+					r["walls"] = Walls.clean(m.get("walls", []))
+					_saved()
+					map_changed.emit()
+					break
 		"point":
 			pointed.emit(str(m.get("file", "")), Vector2i(int(m.get("c", 0)), int(m.get("r", 0))), str(m.get("who", "")))
 		"show_aim":

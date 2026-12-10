@@ -894,6 +894,20 @@ func _initialize() -> void:
 	eq("area: a line's share of a square", snappedf(Ar.line_share(off_a, 5, 1, 5), 0.01), 0.34)
 	var bolt_toks := [{"c": 0, "r": 0}, {"c": 4, "r": 0}, {"c": 7, "r": 1}, {"c": 9, "r": 2}, {"c": 11, "r": 1, "size": "Large"}]
 	eq("area: Lightning Bolt: the caster skipped, the armour a third in counts, the one beside doesn't, a Large one by its square", Ar.in_area(bolt_toks, off_a, 5, func(tk): return 2 if tk.has("size") else 1, 0), [1, 2, 4])
+	# Walls and doors (core/walls.gd): a wall along x = 2 from row 0 to 3.
+	var Wl = load("res://core/walls.gd")
+	var wall_x := [Wl.make(Vector2i(2, 0), Vector2i(2, 3))]
+	eq("walls: a step across stops, one beside it doesn't, below its end does not", [Wl.blocks(wall_x, Vector2i(1, 1), Vector2i(2, 1)), Wl.blocks(wall_x, Vector2i(1, 1), Vector2i(1, 2)), Wl.blocks(wall_x, Vector2i(1, 3), Vector2i(2, 3))], [true, false, false])
+	eq("walls: no slipping diagonally past its end", [Wl.blocks(wall_x, Vector2i(1, 2), Vector2i(2, 3)), Wl.blocks(wall_x, Vector2i(1, 3), Vector2i(2, 4))], [true, false])
+	var door_x := [Wl.make(Vector2i(2, 0), Vector2i(2, 1), "door"), Wl.make(Vector2i(2, 1), Vector2i(2, 3), "window")]
+	var was_shut: bool = Wl.blocks(door_x, Vector2i(1, 0), Vector2i(2, 0))
+	door_x[0].open = true
+	eq("walls: a closed door stops, an open one doesn't, a window does", [was_shut, Wl.blocks(door_x, Vector2i(1, 0), Vector2i(2, 0)), Wl.blocks(door_x, Vector2i(1, 1), Vector2i(2, 1))], [true, false, true])
+	var wrch: Dictionary = Wl.reach(wall_x, Vector2i(1, 1), 3, 10, 10)
+	eq("walls: a walk of 3 goes round the end: 2 steps to (1, 3), (2, 2) is 5 away", [wrch.has(Vector2i(2, 1)), int(wrch.get(Vector2i(1, 3), -1)), wrch.has(Vector2i(2, 3)), wrch.has(Vector2i(2, 2))], [false, 2, true, false])
+	var ap_w: Dictionary = Fight.approach(Vector2i(0, 1), 1, Rect2i(4, 1, 1, 1), 1, [], [], 10, 10, 10, wall_x)
+	eq("walls: a monster walks round the wall's end", [ap_w.reached, ap_w.path.any(func(q): return q.y >= 3)], [true, true])
+	eq("walls: the one tapped, the panel's count", [Wl.at_point(door_x, Vector2(2.1, 0.5)), Wl.at_point(door_x, Vector2(3.0, 0.5)), Wl.summary(wall_x + door_x)], [0, -1, "1 wall · 1 door (1 open) · 1 window"])
 	eq("area: Thunderwave's 15-ft cube touches the caster on the side asked, never over them", [Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(6, 4)), Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(1, 4))], [Rect2(6, 4, 3, 3), Rect2(2, 4, 3, 3)])
 	var back_a: Dictionary = Ar.from_entry(Ar.to_entry(cone_a))
 	eq("area: a cone as plain numbers and back (the history)", [back_a.shape, back_a.at, back_a.dir], ["cone", Vector2(1, 0.5), Vector2(1, 0)])

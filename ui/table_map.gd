@@ -10,6 +10,7 @@ extends Control
 
 const K := preload("res://ui/kit.gd")
 const TableNet := preload("res://core/table_net.gd")
+const Walls := preload("res://core/walls.gd")
 const TablePanel := preload("res://ui/table_panel.gd")
 const MapStill := preload("res://ui/map_still.gd")
 const MP := preload("res://core/map_photo.gd")
@@ -222,10 +223,13 @@ func _start(net, zoom: bool) -> void:
 		var n := int(ml[0]) / maxi(1, MP.feet(rec))
 		var mode := str(tu.get("mode", "walk"))
 		text = "%s · %d ft left · tap a lit square" % [mode.capitalize(), int(ml[0])] if n > 0 else "No movement left this turn"
+		var walls: Array = Walls.of(rec)  # round the walls and closed doors (core/walls.gd)
+		var gw: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+		var can: Dictionary = Walls.reach(walls, from, n, int(gw.get("across", 0)), int(gw.get("down", 0))) if walls.size() else {}
 		for dx in range(-n, n + 1):
 			for dy in range(-n, n + 1):
 				var q := from + Vector2i(dx, dy)
-				if q != from and _can_stand(net, q, me):
+				if q != from and _can_stand(net, q, me) and (walls.is_empty() or can.has(q)):
 					_reach[q] = true
 		if zoom and n > 0:
 			_pic.show_squares(from - Vector2i(n, n), from + Vector2i(n, n))
@@ -294,7 +298,9 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 	if not jp.is_empty() and Fight.squares_between(was, at) * MP.feet(rec) <= int(jp.ft):
 		net.jump_done()  # a teleport: no feet spent
 	elif net.is_my_turn():
-		net.turn_moved(Fight.squares_between(was, at), MP.feet(rec))
+		var gw: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+		var steps: int = Walls.walk_steps(Walls.of(rec), was, at, int(gw.get("across", 0)), int(gw.get("down", 0)))
+		net.turn_moved(steps if steps >= 0 else Fight.squares_between(was, at), MP.feet(rec))
 	net.map_changed.emit()  # this picture and the sheet's map
 
 # This device's own token, drawn in gold: {id: true}.
