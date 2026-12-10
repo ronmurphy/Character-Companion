@@ -29,7 +29,9 @@ var _mine := ""  # your initials, as on your token
 var _pic = null  # the still picture of the map above the list (a phone held upright)
 var _quit_back := true
 # Harm (ui/sheet.gd roll_later: Spirit Guardians' damage as creatures come in): the creatures on the
-# map only, tick each one it hits, one roll for them all (the review, 2026-12-09).
+# map only, tick each one it hits, one roll for them all (the review, 2026-12-09). Those farther than
+# the spell reaches are greyed, still there to tick (the user, 2026-12-09: "the greyed out list for
+# those past your range is a good idea"); "Someone not on the map" is only the roll, told to the DM.
 var _harm := false
 
 # The phone's Back is "not now" (Cancel), not closing the app; a map under it stays.
@@ -80,9 +82,10 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 	_mine = "".join(Array(words).slice(0, 2).map(func(w): return str(w).left(1).to_upper())) if words.size() else "Y"
 	_reach = reach_ft
 	var net = tree.root.get_node_or_null("TableNet")
-	var list_t: Array = HealTo.targets(net, ch, reach_ft) if reach_ft > 0 else HealTo.targets(null, ch)
+	var list_t: Array = HealTo.targets(net, ch, reach_ft if not _harm else 99999) if reach_ft > 0 else HealTo.targets(null, ch)
 	if _harm:
 		list_t = list_t.filter(func(x): return str(x.get("kind", "")) == "token")
+		list_t.append({"kind": "other", "id": "", "name": "Someone not on the map", "ft": -1, "away": false, "tk": {}})
 	else:
 		list_t.append({"kind": "other", "id": "", "name": "Someone else", "ft": -1, "away": false, "tk": {}})
 	K.full(self)
@@ -117,7 +120,7 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 	v.add_child(sc)
 	var foot := "Greyed: farther than %d ft on the map. Creatures farther away aren't listed." % reach_ft if reach_ft > 0 else "A Self spell: you only."
 	if _harm:
-		foot = "The creatures on the table's map. One roll for all of them; each rolls its own save." if list_t.size() else "No creatures on the table's map."
+		foot = ("Greyed: farther than %d ft from you. " % reach_ft if reach_ft < 9999 else "") + "One roll for all of them; each rolls its own save on the DM's device."
 	v.add_child(K.L(foot, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if _most > 1:
 		_btn_label = K.L("", t.fb, 15, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER)
@@ -173,7 +176,7 @@ func _row(tg: Dictionary, on := false) -> Control:
 		"token":
 			sub = "the DM keeps its HP"
 		"other":
-			sub = "only the roll"
+			sub = "only the roll: tell the DM" if _harm else "only the roll"
 	if sub != "":
 		mid.add_child(K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
 	var where := ""
@@ -185,8 +188,8 @@ func _row(tg: Dictionary, on := false) -> Control:
 	if _most > 1:
 		hb.add_child(K.center_v(K.L("✓" if on else "○", t.fb, 16, t.accent if on else t.text2)))
 	var p := K.P(_look(near, on), hb, [10, 6, 10, 6])
-	if not near and kind == "player":
-		p.modulate.a = 0.6  # out of reach: still yours to pick (the app counts, it never stops anyone)
+	if not near and (kind == "player" or (_harm and kind == "token" and ft >= 0)):
+		p.modulate.a = 0.5  # out of reach: still yours to pick (the app counts, it never stops anyone)
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(p, _tap.bind(tg))
 	return p

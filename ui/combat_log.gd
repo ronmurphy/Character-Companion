@@ -178,6 +178,16 @@ static func words(e: Dictionary, t: Dictionary) -> Array:
 			title = str(e.get("text", ""))
 			sub = "the fight"
 			col = t.text2
+		"later":
+			# A spell whose damage isn't rolled at the cast (ui/sheet.gd _cast), or that damage rolled
+			# later for someone the app couldn't send it to (roll_later): told to the DM.
+			if e.has("rolled"):
+				title = "%s · %s damage" % [str(e.get("who", "?")), str(e.get("name", ""))]
+				sub = "%d %s · rolled; told to the DM" % [int(e.rolled), str(e.get("type", ""))]
+			else:
+				title = "%s casts %s" % [str(e.get("who", "?")), str(e.get("name", ""))]
+				sub = later_sub(e)
+			col = t.accent
 		"dsave":
 			# A player's death save (core/table_net.gd death_saved).
 			title = "%s · death save %d%s" % [str(e.get("who", "?")), int(e.get("d", 0)), " (real dice)" if e.get("real", false) else ""]
@@ -192,7 +202,9 @@ static func words(e: Dictionary, t: Dictionary) -> Array:
 			var inn: Array = e.get("in", []) if e.get("in") is Array else []
 			sub = ("in it: " + ", ".join(inn)) if inn.size() else "nobody in it"
 			if e.get("later", false):
-				sub = "placed; its damage comes later"  # Web, Moonbeam: drawn now, rolled when it happens
+				# Web, Moonbeam: drawn now, rolled when it happens (the user, 2026-12-09: "roll the
+				# damage dice and report it to the dm").
+				sub = "placed · " + later_sub(e)
 			var kept: Array = e.get("safe", []) if e.get("safe") is Array else []
 			if kept.size():
 				sub += " · kept safe: " + ", ".join(kept)
@@ -204,6 +216,16 @@ static func words(e: Dictionary, t: Dictionary) -> Array:
 		_:
 			title = str(e.get("k", ""))
 	return [title, sub, col]
+
+# A spell's damage not rolled at the cast (k "later", or an area's later): when it comes, and that
+# its caster rolls it then and tells the DM.
+static func later_sub(e: Dictionary) -> String:
+	var who := str(e.get("who", "?"))
+	var dice := str(e.get("dice", ""))
+	var dm := " (%s)" % dice if dice != "" else ""
+	if str(e.get("when", "later")) == "special":
+		return "its damage%s only comes in a rare case: if it happens, %s rolls it and reports it to the DM" % [dm, who]
+	return "its damage%s comes later: %s rolls it when it's needed and reports it to the DM" % [dm, who]
 
 static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 	var t: Dictionary = mv.t

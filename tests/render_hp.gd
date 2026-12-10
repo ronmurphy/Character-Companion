@@ -68,7 +68,7 @@ func _run() -> void:
 	var out: String = args[1]
 	var only := args.slice(2)
 	var map := OS.get_environment("MAP")
-	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast", "landed", "plain", "askpic"]:  # plain: the sheet as it opens
+	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast", "landed", "plain", "askpic", "addpic", "harm", "tgrey", "placeweb", "notice"]:  # plain: the sheet as it opens
 		if only.size() and not (spec in only):
 			continue
 		_clear()
@@ -81,7 +81,7 @@ func _run() -> void:
 		net.role = ""
 		net.fight = {}
 		net.turn = {}
-		if spec in ["standup", "cone", "hurt", "range", "landed"]:
+		if spec in ["standup", "cone", "hurt", "range", "landed", "harm", "tgrey", "placeweb", "notice"]:
 			net.role = "guest"
 			net.table_name = "Morrow's table"
 			net.shared_file = map.get_file()
@@ -91,10 +91,16 @@ func _run() -> void:
 				{"id": "b", "name": "Goblin", "art": "goblin", "c": 14, "r": 11, "hp": 7}, {"id": "b2", "name": "Goblin 2", "art": "goblin", "c": 15, "r": 12, "hp": 7},
 				{"id": "b3", "name": "Goblin 3", "art": "goblin", "c": 12, "r": 15, "hp": 7}]}]
 			net._guest_players = [{"name": "Kheldar", "id": net.device_id()}, {"name": "Sela", "id": "y"}, {"name": "Eri", "id": "e"}, {"name": "Morrow", "id": "q", "dm": true}]
+			if spec in ["harm", "tgrey"]:  # one more, farther off: past the spell's or the sword's reach
+				ch.maps[0].tokens.append({"id": "o1", "name": "Ogre", "art": "ogre", "c": 19, "r": 8, "hp": 59})
 		if spec == "askpic":  # imported without a picture: the question, and Add a picture under the portrait
 			ch["id"] = "render-askpic"
 			ch.identity["avatarUrl"] = null
 			ch.display["askPicture"] = true
+		if spec == "addpic":  # no picture, the question answered: Add a picture beside the name
+			ch["id"] = "render-addpic"
+			ch.identity["avatarUrl"] = null
+			ch.display["pictureAsked"] = true
 		if spec in ["wild", "beast"]:
 			ch.classes = [{"name": "Druid", "subclass": "Circle of the Moon", "level": 6, "hitDie": 8, "hitDiceUsed": 0}]
 			ch["resources"] = [{"name": "Wild Shape", "max": 2, "used": 0, "reset": "short"}]
@@ -189,5 +195,28 @@ func _run() -> void:
 						asker = c
 				if asker != null:
 					asker._pic.tapped.emit(Vector2i(28, 12), {})
+			"harm":
+				# Spirit Guardians' Damage later: who takes it, the ogre past 15 ft greyed.
+				var hk = load("res://ui/heal_pick.gd").new()
+				hk._harm = true
+				hk.setup(self, t, ch, "Spirit Guardians · 3d8", 15, 99)
+				root.add_child(hk)
+				await frames(2)
+				hk._tap(hk._targets[0])
+			"tgrey":
+				var tp = load("res://ui/target_pick.gd").new()
+				tp.setup(self, t, "Longsword", 5)
+				root.add_child(tp)
+			"placeweb":
+				load("res://ui/map_still.gd").ask_area(self, t, ch, {"shape": "cube", "size": 20, "range": 60, "from_self": false, "title": "Web · 2d4 fire, DEX save · damage later", "later": true})
+			"notice":
+				var sg: Dictionary = load("res://core/srd_spells.gd").find("Spirit Guardians", "2014")
+				sg["prepared"] = true
+				sg["uses"] = {"max": 2, "used": 0}
+				ch.spells.append(sg)
+				sh.rebuild()
+				await frames(2)
+				sh._cast(ch.spells.size() - 1, -1)
+				await frames(3)
 		await _shot(out.path_join("hp-%s.png" % spec))
 	quit(0)

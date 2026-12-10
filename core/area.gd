@@ -19,6 +19,12 @@ static func of_spell(sp: Dictionary) -> Dictionary:
 		if shape != "":
 			out = {"shape": shape, "size": int(U.num(rg.aoeValue)), "range": int(U.num(rg.get("feet"))),
 				"from_self": str(U.orv(rg.get("origin"), "")).to_lower() == "self"}
+	# A line's length from its words when the data's is shorter (2024's Lightning Bolt: 5, its words
+	# "a 100-foot-long, 5-foot-wide Line").
+	if str(out.get("shape", "")) == "line":
+		var t := _from_text(desc)
+		if str(t.get("shape", "")) == "line" and int(t.size) > int(out.size):
+			out.size = int(t.size)
 	if out.is_empty():
 		out = _from_text(desc)
 		if not out.is_empty():
@@ -27,25 +33,30 @@ static func of_spell(sp: Dictionary) -> Dictionary:
 	if out.is_empty():
 		return {}
 	if out.shape == "line":
-		var w := RegEx.create_from_string("(\\d+) feet wide").search(desc)
+		var w := RegEx.create_from_string("(\\d+)(?: feet|-foot)[- ]wide").search(desc)
 		out["width"] = int(w.get_string(1)) if w != null else 5
 	return out
 
 # "a 20-foot-radius sphere", "a 15-foot cone", "a 15-foot cube", "a line 100 feet long and 5 feet wide".
+# Not light's reach ("sheds bright light in a 20-foot radius": Flaming Sphere, Fire Shield, Sunbeam;
+# the review, 2026-12-09); a "5-foot-diameter sphere" is one square (Flaming Sphere 2024).
 static func _from_text(desc: String) -> Dictionary:
 	var d := desc.to_lower()
-	var m := RegEx.create_from_string("(\\d+)-foot[- ]radius").search(d)
+	for mr in RegEx.create_from_string("(\\d+)-foot[- ]radius").search_all(d):
+		if not d.substr(maxi(0, mr.get_start() - 11), mini(11, mr.get_start())).ends_with("light in a "):
+			return {"shape": "sphere", "size": int(mr.get_string(1))}
+	var m := RegEx.create_from_string("(\\d+)-foot-diameter sphere").search(d)
 	if m != null:
-		return {"shape": "sphere", "size": int(m.get_string(1))}
+		return {"shape": "sphere", "size": maxi(5, int(m.get_string(1)) / 2)}
 	m = RegEx.create_from_string("(\\d+)-foot cone").search(d)
 	if m != null:
 		return {"shape": "cone", "size": int(m.get_string(1))}
 	m = RegEx.create_from_string("(\\d+)-foot cube").search(d)
 	if m != null:
 		return {"shape": "cube", "size": int(m.get_string(1))}
-	m = RegEx.create_from_string("line (\\d+) feet long").search(d)
+	m = RegEx.create_from_string("line (\\d+) feet long|(\\d+)-foot-long,? (?:\\d+-foot-wide )?line").search(d)
 	if m != null:
-		return {"shape": "line", "size": int(m.get_string(1))}
+		return {"shape": "line", "size": int(m.get_string(1) if m.get_string(1) != "" else m.get_string(2))}
 	return {}
 
 static func _range_feet(sp: Dictionary) -> int:

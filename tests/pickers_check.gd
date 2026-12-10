@@ -149,6 +149,15 @@ func _run() -> void:
 	root.add_child(tp)
 	await frames(2)
 	eq("its list has the picture above it", tp._pic != null, true)
+	# A sword's question: the goblins 4 squares away are past its reach, greyed, still there to pick
+	# (the user, 2026-12-09); the bow's are all in range, none greyed.
+	var tp2 = TP.new()
+	tp2.setup(self, t, "Longsword", 5)
+	var lab := func(n: Node) -> Array: return n.find_children("*", "Label", true, false).map(func(l): return str(l.text))
+	var grey_rows := func(n: Node) -> int: return n.find_children("*", "", true, false).filter(func(c): return c.has_meta("greyed")).size()
+	eq("the sword: 3 goblins greyed, and it says why", [grey_rows.call(tp2), lab.call(tp2).has("Greyed: farther than Longsword reaches (1 square).")], [3, true])
+	eq("the bow: none greyed, no words", [grey_rows.call(tp), lab.call(tp).any(func(w): return w.begins_with("Greyed"))], [0, false])
+	tp2.free()
 	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await frames(2)
 	eq("Back cancels the attack's question", got, [{"cancel": true}])

@@ -31,6 +31,18 @@ func _named(n: Node, nm: String) -> Array:
 		out.append_array(_named(k, nm))
 	return out
 
+func _tap(c: Control) -> void:
+	var d := InputEventMouseButton.new()
+	d.button_index = MOUSE_BUTTON_LEFT
+	d.pressed = true
+	c.gui_input.emit(d)
+	var u: InputEventMouseButton = d.duplicate()
+	u.pressed = false
+	c.gui_input.emit(u)
+
+func _texts(n: Node) -> Array:
+	return n.find_children("*", "Label", true, false).map(func(l): return str(l.text)) if n != null and is_instance_valid(n) else []
+
 func frames(n := 3) -> void:
 	for k in n:
 		await process_frame
@@ -191,11 +203,20 @@ func _run() -> void:
 	var sgi: int = ch.spells.size() - 1
 	eq("Spirit Guardians: its damage comes later; Dimension Door's only in a rare case; Fireball's now",
 		[SrdSpells.damage_when(ch, "Spirit Guardians"), SrdSpells.damage_when(ch, "Dimension Door"), SrdSpells.damage_when(ch, "Fireball")], ["later", "special", ""])
+	var me_name := str(ch.identity.name)
+	var n_log0: int = net.combat_log.size()
 	sh._cast(sgi, -1)
-	await frames(3)
-	var words: Array = sh._toast_node.find_children("*", "Label", true, false).map(func(l): return str(l.text)) if is_instance_valid(sh._toast_node) else []
-	eq("cast: nothing rolled, it says when, concentrating", [words.any(func(w): return w.begins_with("Its damage (3d8 radiant) comes when")),
+	await frames(4)
+	var words: Array = _texts(sh._toast_node)
+	eq("cast: nothing rolled, it says so and to report it, concentrating", [words.has("Not rolled now: its damage (3d8 radiant) comes later. When it's needed, roll it with Damage on the concentration line and report it to the DM."),
 		words.any(func(w): return w.begins_with("Damage:")), Play.concentration(ch), int(ch.spells[sgi].get("castAt", 0))], [true, false, "Spirit Guardians", 3])
+	# It moves with you (no area to place): a line of its own in the history (the user, 2026-12-09:
+	# "a notification showed and logged").
+	var lines: Array = net.combat_log.slice(n_log0)
+	eq("logged: its own line, its dice", lines.map(func(e): return [str(e.k), str(e.get("dice", "")), str(e.get("when", ""))]), [["later", "3d8 radiant", "later"]])
+	if lines.size():
+		eq("its history line", load("res://ui/combat_log.gd").words(lines[0], t).slice(0, 2),
+			["%s casts Spirit Guardians" % me_name, "its damage (3d8 radiant) comes later: %s rolls it when it's needed and reports it to the DM" % me_name])
 	var cl = sh.conc_line_ui()
 	eq("the concentration line: Damage and Drop", cl.find_children("*", "Label", true, false).map(func(l): return str(l.text)).filter(func(x): return x in ["Damage", "Drop"]) if cl != null else [], ["Damage", "Drop"])
 	if cl != null:
@@ -203,9 +224,20 @@ func _run() -> void:
 	# Damage for several at once (the review, 2026-12-09): the creatures on the map only, ticked.
 	var hk = load("res://ui/heal_pick.gd").new()
 	hk._harm = true
-	hk.setup(self, t, ch, "Spirit Guardians · 3d8", 9999, 99)
-	eq("who takes it: the creatures only, tick each", [hk._targets.all(func(x): return str(x.kind) == "token"), hk._targets.any(func(x): return str(x.name) == "Goblin"), hk._btn_label.text],
-		[true, true, "Pick who takes it"])
+	var sheet_gd = load("res://ui/sheet.gd")
+	eq("how far a later spell's damage reaches: Spirit Guardians 15 ft (2014, 2024, the sheet's), Moonbeam 120, Fire Shield 5",
+		[sheet_gd.harm_reach(sg), sheet_gd.harm_reach(SrdSpells.find("Spirit Guardians", "2024")), sheet_gd.harm_reach(sh.s.spells[sgi]),
+		sheet_gd.harm_reach(SrdSpells.find("Moonbeam", "2014")), sheet_gd.harm_reach(SrdSpells.find("Fire Shield", "2024"))], [15, 15, 15, 120, 5])
+	hk.setup(self, t, ch, "Spirit Guardians · 3d8", sheet_gd.harm_reach(sg), 99)
+	root.add_child(hk)
+	await frames(2)
+	eq("who takes it: the creatures, then someone not on the map; tick each", [hk._targets.slice(0, -1).all(func(x): return str(x.kind) == "token"),
+		hk._targets.any(func(x): return str(x.name) == "Goblin"), str(hk._targets[-1].name), hk._btn_label.text], [true, true, "Someone not on the map", "Pick who takes it"])
+	# The goblin is 20 ft from Gwark (since the Misty Step): past Spirit Guardians' 15, greyed (the user,
+	# 2026-12-09), still there to tick.
+	var grow: Array = hk._list.get_children().filter(func(r): return _texts(r).has("Goblin"))
+	eq("the goblin 20 ft away: greyed, and says how far", [grow.size(), grow[0].modulate.a < 0.9 if grow.size() else false, _texts(grow[0]).has("20 ft") if grow.size() else false], [1, true, true])
+	eq("its words", _texts(hk).has("Greyed: farther than 15 ft from you. One roll for all of them; each rolls its own save on the DM's device."), true)
 	hk.free()
 	# A later spell placed on the map (Web, Moonbeam): drawn everywhere, nobody hit.
 	var n_log: int = net.combat_log.size()
@@ -213,8 +245,49 @@ func _run() -> void:
 		"monsters": [{"id": "g1", "name": "Goblin"}], "allies": [], "safe": {}}, 0, "radiant", {}, true)
 	var last: Dictionary = net.combat_log[-1] if net.combat_log.size() > n_log else {}
 	eq("its line: an area, later, nobody in it", [str(last.get("k", "")), last.get("later", false), last.get("in", [])], ["area", true, []])
+	# The Damage roll later for someone not on the map: the roll, "Report it to the DM", in the history.
+	n_log0 = net.combat_log.size()
+	sh.roll_later(sgi)
+	await frames(3)
+	var hq: Array = root.get_children().filter(func(n): return n.get_script() == load("res://ui/heal_pick.gd"))
+	if hq.size():
+		hq[0]._finish({"to": [hq[0]._targets[-1]]})
+	await frames(4)
+	words = _texts(sh._toast_node)
+	lines = net.combat_log.slice(n_log0)
+	eq("rolled for someone not on the map: told to report it, and logged", [hq.size(), words.has("Report it to the DM"), lines.map(func(e): return str(e.k)), lines[0].get("rolled", 0) > 0 if lines.size() else false],
+		[1, true, ["later"], true])
+	if lines.size():
+		eq("its history line", load("res://ui/combat_log.gd").words(lines[0], t).slice(0, 2),
+			["%s · Spirit Guardians damage" % me_name, "%d radiant · rolled; told to the DM" % int(lines[0].rolled)])
 	Play.end_concentration(ch)
 	ch.spells.remove_at(sgi)
+	# Web, with an area: on a phone held upright (no map on this screen), only where it goes, nobody
+	# to tick (the review, 2026-12-09: the phone didn't place Web or Moonbeam at all).
+	var wb: Dictionary = SrdSpells.find("Web", "2014")
+	wb["prepared"] = true
+	wb["uses"] = {"max": 2, "used": 0}
+	ch.spells.append(wb)
+	sh.rebuild()
+	await frames(2)
+	n_log0 = net.combat_log.size()
+	sh._cast(ch.spells.size() - 1, -1)
+	await frames(4)
+	var qs: Array = root.get_children().filter(func(n): return n.get_script() == load("res://ui/map_still.gd") and n.get("_later") == true)
+	eq("a phone: where does it go, Place it, no list", [qs.size(), str(qs[0]._cast_l.text) if qs.size() else "", _texts(qs[0]).any(func(w): return w.ends_with("where does it go?")) if qs.size() else false],
+		[1, "Place it", true])
+	if qs.size():
+		_tap(qs[0]._cast)
+	await frames(4)
+	lines = net.combat_log.slice(n_log0)
+	eq("Web: the area, later, its dice, nobody in it", lines.map(func(e): return [str(e.k), e.get("later", false), str(e.get("dice", "")), e.get("in", [])]), [["area", true, "2d4 fire", []]])
+	if lines.size():
+		eq("its history line", load("res://ui/combat_log.gd").words(lines[0], t).slice(0, 2),
+			["%s casts Web" % me_name, "placed · its damage (2d4 fire) comes later: %s rolls it when it's needed and reports it to the DM" % me_name])
+	eq("special: the history's words", load("res://ui/combat_log.gd").later_sub({"who": "Sela", "dice": "4d6 force", "when": "special"}),
+		"its damage (4d6 force) only comes in a rare case: if it happens, Sela rolls it and reports it to the DM")
+	Play.end_concentration(ch)
+	ch.spells.remove_at(ch.spells.size() - 1)
 	sh.rebuild()
 	# A character imported without a picture (ui/roster.gd _add): asked once when the sheet opens,
 	# and "Add a picture" under the portrait until one is set (the user's pick A + C, 2026-12-09).
@@ -226,12 +299,37 @@ func _run() -> void:
 	root.add_child(sh2)
 	await frames(3)
 	eq("asked once: the question shows, the mark is gone", [sh2.find_child("AskPicture", true, false) != null, nopic.display.has("askPicture")], [true, false])
-	eq("Add a picture under the portrait", sh2.find_child("AddPicture", true, false) != null, true)
+	var addp: Control = sh2.find_child("AddPicture", true, false)
+	eq("Add a picture beside the name (the header no taller)", [addp != null, _texts(addp.get_parent().get_parent()).has(str(nopic.identity.name)) if addp != null else false], [true, true])
 	nopic.display["portrait"] = "initials"
 	sh2.rebuild()
 	await frames(2)
 	eq("initials chosen on purpose: no Add a picture", sh2.find_child("AddPicture", true, false) == null, true)
 	sh2.queue_free()
+	# A character from before the question (no mark): asked on its first open in the app (a sheet
+	# with storage), once; the table view's second sheet doesn't ask again.
+	var old_c: Dictionary = ch.duplicate(true)
+	old_c["id"] = "ask-picture-old"
+	old_c["identity"]["avatarUrl"] = null
+	old_c["display"] = {}
+	var st_gd := GDScript.new()
+	st_gd.source_code = "extends RefCounted\nvar saved := 0\nfunc save(_c) -> void:\n\tsaved += 1\n"
+	st_gd.reload()
+	var st = st_gd.new()
+	var sh3 = load("res://ui/sheet.gd").new().setup(old_c, st)
+	var sh4 = load("res://ui/sheet.gd").new().setup(old_c, st)
+	root.add_child(sh3)
+	root.add_child(sh4)
+	await frames(3)
+	eq("an older character: asked once, remembered, saved", [_named(sh3, "AskPicture").size() + _named(sh4, "AskPicture").size(), old_c.display.get("pictureAsked", false), st.saved > 0], [1, true, true])
+	sh3.queue_free()
+	sh4.queue_free()
+	await frames(2)
+	var sh5 = load("res://ui/sheet.gd").new().setup(old_c, st)
+	root.add_child(sh5)
+	await frames(3)
+	eq("opened again: not asked again", _named(sh5, "AskPicture").size(), 0)
+	sh5.queue_free()
 
 	# 5. The map beside the sheet (a tablet, a laptop): dropped within 30 ft, free; farther, walked.
 	var mv = load("res://ui/map_view.gd").new().setup(ch, t)

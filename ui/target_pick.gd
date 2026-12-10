@@ -179,12 +179,15 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 			v.add_child(pic)
 			_pic = pic
 	var list := K.VB(6)
+	var most := maxi(1, (max_ft if max_ft > 0 else reach_ft) / 5)  # squares it reaches at all
+	var greyed := false
 	for row in rows:
 		var cur: bool = str(row.tk.id) == now
-		if cur and int(row.far) > maxi(1, (max_ft if max_ft > 0 else reach_ft) / 5):
+		if cur and int(row.far) > most:
 			list.add_child(_out_row(row, what, max_ft if max_ft > 0 else reach_ft))
 		else:
-			list.add_child(_row(row, reach, cur))
+			list.add_child(_row(row, reach, cur, most))
+			greyed = greyed or int(row.far) > most
 	if rows.is_empty():
 		list.add_child(K.L("No monsters on the map.", t.fb, 13, t.text2))
 	var sc := ScrollContainer.new()
@@ -194,6 +197,10 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	sc.add_child(list)
 	var vs := tree.root.get_visible_rect().size
 	v.add_child(sc)
+	if greyed:
+		# Past its reach, greyed (the user, 2026-12-09); still there to pick: the app never stops anyone.
+		v.add_child(K.L("Greyed: farther than %s reaches (%s)." % [what if what != "" else "it", reach_words(max_ft if max_ft > 0 else reach_ft)],
+			t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var none := K.L("Nobody in particular", t.fb, 14, t.accent)
 	none.custom_minimum_size.y = 34 * K.S
 	none.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -259,8 +266,9 @@ static func ring_color(pic, tk: Dictionary) -> Color:
 		return Color(str(tk.color))
 	return Color(load("res://ui/map_view.gd").COLORS[0])  # the map's own when none was picked
 
-# One monster: its face, name, how far, "in reach" (or "in range") outlined.
-func _row(row: Dictionary, reach: int, current: bool) -> Control:
+# One monster: its face, name, how far, "in reach" (or "in range") outlined; past what it reaches at
+# all (most, in squares: a bow's long range), greyed; between the two, "long range".
+func _row(row: Dictionary, reach: int, current: bool, most := 9999) -> Control:
 	var tk: Dictionary = row.tk
 	var near: bool = int(row.far) <= reach
 	var face := token_face(tk, str(tk.get("name", "?")).left(1).to_upper(), ring_color(_pic, tk))
@@ -268,11 +276,14 @@ func _row(row: Dictionary, reach: int, current: bool) -> Control:
 	if current:
 		mid.add_child(K.L("your target now", t.fb, 12, t.accent))
 	var far := int(row.far)
-	var where := ("in reach" if reach <= 2 else "in range") if near else "%d square%s" % [far, "" if far == 1 else "s"]
+	var where := ("in reach" if reach <= 2 else "in range") if near else ("long range" if far <= most else "%d square%s" % [far, "" if far == 1 else "s"])
 	var hb := K.HB(10, [K.center_v(face), K.expand(K.center_v(mid)), K.center_v(K.L(where, t.fb, 12, t.accent if near else t.text2, HORIZONTAL_ALIGNMENT_RIGHT))])
 	var p := K.P({"fill": Color(t.accent, 0.12 if current else 0.06), "radius": 10, "border": Color(t.accent, 0.9 if near else 0.25), "bw": 2.0 if near else 1.0}, hb, [10, 6, 10, 6])
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(p, _pick.bind(str(tk.get("id", ""))))
+	if far > most:
+		p.modulate.a = 0.5
+		p.set_meta("greyed", true)
 	return p
 
 # Your target, out of reach (the user's pick B, 2026-12-09, mockups/shots/app/reach-ask-options.png):

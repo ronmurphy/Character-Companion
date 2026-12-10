@@ -76,7 +76,9 @@ func _ready() -> void:
 	K.full(self)
 	add_to_group("cc_sheets")  # the DM's damage arrives through core/table_net.gd take_hit
 	rebuild()
-	if U.dg(ch, "display").get("askPicture", false):
+	# Asked once: just imported without one (askPicture), or a character from before the question
+	# was there, on its first open since (the review, 2026-12-09). Only the app's sheets (storage).
+	if U.dg(ch, "display").get("askPicture", false) or (storage != null and not U.dg(ch, "display").get("pictureAsked", false) and _no_picture()):
 		_ask_picture.call_deferred()
 
 # The DM's damage (or a hit given back) changed this character from outside: redraw, save,
@@ -195,17 +197,20 @@ func _header() -> Control:
 	var xp: int = load("res://core/rewards.gd").xp_of(ch)
 	if xp > 0:
 		sub_text += " · %s XP" % load("res://ui/reward_card.gd")._n(xp)  # the DM's rewards add to it
-	var sub := K.VB(0, [K.L(str(id.get("name", "?")), t.fh, 25, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
-		K.L(sub_text, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
-	sub.alignment = BoxContainer.ALIGNMENT_CENTER
-	K.on_tap(sub, _menu)
-	var portrait: Control = K.on_tap(_portrait_frame(58 * K.portrait_scale), func(): back_requested.emit())
+	var name_row: Control = K.L(str(id.get("name", "?")), t.fh, 25, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
 	if _no_picture():
-		# No picture yet: "Add a picture" under it, until one is set (the user's pick C, 2026-12-09).
+		# No picture yet: "Add a picture" beside the name, until one is set (the user's pick C,
+		# 2026-12-09; beside the name, not under the portrait, so the header is no taller).
 		var add := K.P({"fill": t.accent, "radius": 9}, K.L("Add a picture", t.fb, 11, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [6, 2, 6, 2])
 		add.name = "AddPicture"
 		K.on_tap(add, _choose_picture.bind(null))
-		portrait = K.VB(3, [portrait, add])
+		add.mouse_filter = Control.MOUSE_FILTER_STOP  # after on_tap: not the name's menu as well
+		name_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_row = K.HB(6, [name_row, K.center_v(add)])
+	var sub := K.VB(0, [name_row, K.L(sub_text, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+	sub.alignment = BoxContainer.ALIGNMENT_CENTER
+	K.on_tap(sub, _menu)
+	var portrait: Control = K.on_tap(_portrait_frame(58 * K.portrait_scale), func(): back_requested.emit())
 	if not table_button:
 		var rest1 := K.on_tap(K.P(t.chip, K.L("Rest", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 6, 12, 6]), _rest_menu)
 		return K.HB(12, [portrait, K.expand(sub), K.center_v(rest1)])
@@ -754,8 +759,10 @@ func _no_picture() -> bool:
 # Choose a picture opens the phone's photos or files (_choose_picture: big ones made smaller); at a
 # table the picture goes to everyone, the DM too (core/table_net.gd pics).
 func _ask_picture() -> void:
-	if not (ch.get("display") is Dictionary) or not ch.display.has("askPicture"):
-		return
+	var d := U.dg(ch, "display")
+	if not d.get("askPicture", false) and d.get("pictureAsked", false):
+		return  # the other sheet of the table view asked already
+	_set_display("pictureAsked", true)
 	ch.display.erase("askPicture")
 	_changed_quiet()
 	if not _no_picture() or not is_inside_tree():
@@ -1301,7 +1308,7 @@ func _area_title(sp: Dictionary) -> String:
 # save on their device (core/table_net.gd send_area_hit), unless Sculpt Spells keeps them safe.
 # later: a spell whose damage comes later (Web, Moonbeam): only its look on every map and a line in
 # the history, nobody hit.
-func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: Dictionary, later := false) -> void:
+func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: Dictionary, later := false, dice := "") -> void:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net == null or net.role == "" or (dmg <= 0 and not later):
 		return
@@ -1338,6 +1345,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		e["fr"] = place.from.y
 	if later:
 		e["later"] = true
+		e["dice"] = dice  # ui/combat_log.gd: "its damage (2d10 radiant) comes later: Sela rolls it…"
 	net.log_put(e)
 	if not later:
 		net.area_after(SpellFx.delay(fx, place.get("from") is Vector2), attacks, hits)
@@ -2497,16 +2505,21 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	# A spell whose damage comes later (Web, Moonbeam) is placed too, to be drawn on every map; no
 	# damage goes with it (_send_area's later).
 	var place := {}
-	if sp.computed.damage != null and when != "special" and _area_wanted() and Play.can_cast(ch, i, at_level):
+	# Not one about you or on what you touch (Fire Shield, Glyph of Warding, Symbol): nothing to place.
+	if sp.computed.damage != null and when != "special" and not (when == "later" and HealPick.reach_of(sp) <= 5) and _area_wanted() and Play.can_cast(ch, i, at_level):
 		var area := Area.of_spell(sp)
 		if not area.is_empty():
 			area["title"] = _area_title(sp) + (" · damage later" if when == "later" else "")
 			await _bring_map()
 			place = await AreaPlace.ask(get_tree(), t, area, Area.sculpt_max(ch, sp, at_level))
-			if place.has("skip") and when == "":
+			if place.has("skip"):
 				# No map on this screen (a phone held upright): who's in it, from a still picture of
-				# the table's map and a list to tick (the user's pick A, 2026-12-08).
-				place = await MapStill.ask_area(get_tree(), t, ch, area)
+				# the table's map and a list to tick (the user's pick A, 2026-12-08); a spell whose
+				# damage comes later, only where it goes (ui/map_still.gd's later).
+				var a2 := area.duplicate()
+				if when == "later":
+					a2["later"] = true
+				place = await MapStill.ask_area(get_tree(), t, ch, a2)
 			if place.has("cancel"):
 				return
 	# A healing spell: who it's for first (ui/heal_pick.gd: you, a player, a creature on the map);
@@ -2557,6 +2570,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	var lines := []
 	var hit_total = null
 	var dmg_total = null
+	var later_dice := ""  # a spell whose damage isn't rolled now: its dice, for the notice and the history
 	var multi: bool = sp.computed.damage != null and upcast_note(sp, got) != ""
 	if sp.get("attack") != null and not multi:
 		var h: Array = await _hit_roll(int(sp.computed.toHit), "%s to hit" % sp.name)
@@ -2598,12 +2612,8 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		dmg_total = sum
 	elif sp.computed.damage != null and when != "":
 		ch.spells[i]["castAt"] = maxi(got, int(sp.level))  # its dice when the damage comes (roll_later)
-		var dt := "%s %s" % [_dice_at(sp, maxi(got, int(sp.level))), str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]
-		if when == "later":
-			lines.append(["Its damage (%s) comes when it's triggered, not now: roll it then with Damage %s" % [dt.strip_edges(),
-				"on the concentration line" if sp.get("concentration") else "on the spell"], dmg_col()])
-		else:
-			lines.append(["Its damage (%s) only comes in a rare case (see the spell): not rolled" % dt.strip_edges(), t.text2])
+		later_dice = ("%s %s" % [_dice_at(sp, maxi(got, int(sp.level))), str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]).strip_edges()
+		lines.append([later_words(sp, later_dice, when), dmg_col() if when == "later" else t.text2])
 	elif sp.computed.damage != null:
 		var r: Array = await _roll_text_real(_dice_at(sp, maxi(got, int(sp.level))), "%s damage" % sp.name)
 		lines.append(["Damage: %s %s" % [r[0], str(U.orv(sp.computed.damage.get("type"), "")).to_lower()], dmg_col()])
@@ -2662,11 +2672,19 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		if total.size():
 			total.append([" / ", t.text2])
 		total.append([str(dmg_total), dcol])
-	_toast(head, lines, total)
+	_toast(head, lines, total, 9.0 if later_dice != "" else 4.0)  # longer: it's a thing to remember
 	if jump_go:
 		_start_jump(str(sp.name), jump_ft)
-	if when == "later" and place.has("origin"):
-		_send_area(sp, place, 0, str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), {}, true)
+	if later_dice != "":
+		# In the table's history too, for the player and the DM (the user, 2026-12-09: "a notification
+		# showed and logged"): on the area's line when it was placed, else a line of its own.
+		if when == "later" and place.has("origin"):
+			_send_area(sp, place, 0, str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), {}, true, later_dice)
+		else:
+			var netl = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+			if netl != null and netl.role != "":
+				netl.log_put({"k": "later", "who": str(U.dg(ch, "identity").get("name", "")), "name": str(sp.name), "dice": later_dice, "when": when,
+					"at": Time.get_unix_time_from_system()})
 	if sp.computed.damage != null and dmg_total != null:
 		var saves: bool = sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
 		var how := {}
@@ -2691,23 +2709,63 @@ func roll_later(i: int) -> void:
 	var to := []
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net != null and net.role != "" and not net.is_dm():
-		var r: Dictionary = await HealPick.ask(get_tree(), t, ch, "%s · %s" % [sp.name, _dice_at(sp, lv)], 9999, 99, true)
+		var r: Dictionary = await HealPick.ask(get_tree(), t, ch, "%s · %s" % [sp.name, _dice_at(sp, lv)], harm_reach(sp), 99, true)
 		if r.has("cancel"):
 			return
 		to = r.get("to", [])
 	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
 	var rr: Array = await _roll_text_real(_dice_at(sp, lv), "%s damage" % sp.name)
 	var names: Array = to.map(func(x): return str(x.get("name", "")))
-	_toast(str(sp.name) + (" → " + ", ".join(names) if names.size() else ""), [["Damage: %s %s" % [rr[0], typ], dmg_col()]], [[str(rr[1]), dmg_col()]])
 	var saves: bool = sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
+	var sent := to.filter(func(x): return str(x.get("kind", "")) == "token")
+	# Nobody the app can send it to (no table, someone not on the map): the player tells the DM.
+	var tell: bool = (sent.size() < to.size() or to.is_empty()) and not (net != null and net.role != "" and net.is_dm())
+	var tl := [["Damage: %s %s" % [rr[0], typ], dmg_col()]]
+	if sent.size():
+		tl.append(["Sent to the DM%s" % (": each rolls its save" if saves else ""), t.text2])
+	if tell:
+		tl.append(["Report it to the DM", t.accent])
+	_toast(str(sp.name) + (" → " + ", ".join(names) if names.size() else ""), tl, [[str(rr[1]), dmg_col()]], 6.0 if tell else 4.0)
 	var who := str(U.dg(ch, "identity").get("name", ""))
-	for x in to:
+	if tell and net != null and net.role != "" and int(rr[1]) > 0:
+		net.log_put({"k": "later", "who": who, "name": str(sp.name), "rolled": int(rr[1]), "type": typ, "at": Time.get_unix_time_from_system()})
+	for x in sent:
 		# Each to the DM with the save to roll, as an area spell's monsters (_send_area).
 		var a := {"who": who, "attack": str(sp.name), "to": str(x.get("name", "")), "to_id": str(x.get("id", "")), "dmg": int(rr[1]), "type": typ, "crit": false, "save": saves}
 		if saves:
 			a.merge({"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": str(sp.get("description", "")).contains("half as much")})
 		if int(rr[1]) > 0:
 			net.send_attack(a)
+
+# What the player is told (and the table's history keeps, ui/combat_log.gd) when a spell's damage
+# isn't rolled at the cast (the user, 2026-12-09: "if something is supposed to do damage and we don't
+# do it, there needs to be a notification showed and logged"). dice: "3d8 radiant".
+static func later_words(sp: Dictionary, dice: String, when: String) -> String:
+	if when == "later":
+		return "Not rolled now: its damage (%s) comes later. When it's needed, roll it with Damage %s and report it to the DM." % [dice,
+			"on the concentration line" if sp.get("concentration") else "on the spell"]
+	return "Not rolled: its damage (%s) only comes in a rare case (see the spell). If it happens, roll it with Damage on the spell and report it to the DM." % dice
+
+# How far a later spell's damage reaches from you, for the greyed rows of who takes it: a Self
+# spell's area or its words (Spirit Guardians: "to a distance of 15 feet", 2024's "15-foot
+# Emanation"; Fire Shield: "within 5 feet of you"), else 5; Touch 5; else its range (60 if none).
+static func harm_reach(sp: Dictionary) -> int:
+	var c = sp.get("computed")
+	var rg = c.get("range") if c is Dictionary and c.get("range") is Dictionary else sp.get("range")
+	var origin := str(rg.get("origin", "")) if rg is Dictionary else ""
+	if origin == "Touch":
+		return 5
+	if origin != "Self":
+		return int(float(rg.feet)) if rg is Dictionary and rg.get("feet") != null and float(rg.feet) > 0 else 60
+	var a := Area.of_spell(sp)
+	if not a.is_empty():
+		return maxi(5, int(a.get("size", 5)))
+	var m := RegEx.create_from_string("(?i)(\\d+)-foot emanation|distance of (\\d+) feet|within (\\d+) feet of you").search(str(sp.get("description", "")))
+	if m != null:
+		for g in [1, 2, 3]:
+			if m.get_string(g) != "":
+				return int(m.get_string(g))
+	return 5
 
 # The rail's spell: cast at its own lowest level, as the row's Cast does; when that level is
 # spent it says so (the sheet may be folded away, so it can't open the spell).
