@@ -213,6 +213,13 @@ func _run() -> void:
 	# The top 6 first (the most hit points), then "All N beasts".
 	var live := func(): return ws._tiles.get_children().filter(func(c): return not c.is_queued_for_deletion())
 	eq("the top 6 first, and All N", [live.call().size(), _named(ws, "AllBeasts").size() == 1 and _named(ws, "AllBeasts")[0].visible], [6, true])
+	# Land first (no sea beasts at the top); Water shows the swimmers.
+	eq("Land first: no water beast among them", live.call().any(func(c): return str(c.name) in ["Beast_plesiosaurus", "Beast_hunter-shark", "Beast_giant-octopus"]), false)
+	tap(_named(ws, "Where_Water")[0])
+	await frames(2)
+	eq("Water: the swimmers", live.call().any(func(c): return str(c.name) == "Beast_plesiosaurus"), true)
+	tap(_named(ws, "Where_Land")[0])
+	await frames(2)
 	# The search box (a long list on a phone): "wolf" leaves only wolves; nonsense leaves the "no beast" line.
 	var find := _named(ws, "FindBeast")
 	eq("a search box for the long list", find.size(), 1)
@@ -228,7 +235,7 @@ func _run() -> void:
 		await frames(2)
 	tap(_named(ws, "AllBeasts")[0])
 	await frames(2)
-	eq("All: every beast, the button gone", [live.call().size(), _named(ws, "AllBeasts")[0].visible], [Play.wild_beasts(dr).size(), false])
+	eq("All: every land beast, the button gone", [live.call().size(), _named(ws, "AllBeasts")[0].visible], [Play.wild_beasts(dr).filter(func(b): return not b.water).size(), false])
 	var tile := _named(ws, "Beast_" + str(bear.key).validate_node_name())
 	eq("the bear's tile", tile.size(), 1)
 	if tile.size():
@@ -240,6 +247,18 @@ func _run() -> void:
 		tap(become[0])
 	await frames(1)
 	eq("in the shape", str(Play.shape(dr).get("key", "")), str(bear.key))
+	# The beast's statistics on the sheet: its AC, speeds and attacks.
+	var bc: Dictionary = Rules.compute(dr)
+	eq("the bear's AC, walk and climb, Bite and Claws", [int(bc.armorClass.total), bc.speeds.map(func(x): return [x.type, x.value]), bc.attacks.map(func(a): return [a.name, a.toHit, a.damage])],
+		[11, [["walk", 40], ["climb", 30]], [["Bite", 5, "1d8+4 Piercing"], ["Claws", 5, "2d6+4 Slashing"]]])
+	# 2014: heals go to the beast's hit points (temp HP here), up to the bear's 34; yours stay.
+	var own_hp := hp(dr)
+	Play.damage(dr, 10)
+	eq("10 damage: the bear's 34 → 24, yours stay", [temp(dr), hp(dr)], [24, own_hp])
+	var hg: Dictionary = load("res://core/heal_to.gd").give(null, dr, {"kind": "me"}, 6, "Potion")
+	eq("a 6 HP heal: the bear's 30, it says so", [temp(dr), hp(dr), int(hg.healed), str(hg.line).begins_with("The Brown Bear")], [30, own_hp, 6, true])
+	Play.heal(dr, 50)
+	eq("no more than the bear's 34", temp(dr), 34)
 	# The token's picture: the beast's.
 	var mv = load("res://ui/map_view.gd").new()
 	mv.ch = dr
@@ -300,6 +319,20 @@ func _run() -> void:
 	if own.size():
 		net._fix(str(own[0].id), -1, "Undo")
 	eq("the DM's Undo gives it back", hp(ch), hp_a)
+	# The − taps: one line adding up while they come quickly; + is a heal line.
+	sh._hp_step(-1)
+	sh._hp_step(-1)
+	sh._hp_step(-1)
+	var steps: Array = net.combat_log.filter(func(e): return e.get("own", false) and not e.get("undone", false))
+	eq("three − taps: one line, 3 taken", [steps.size(), int(steps[0].taken) if steps.size() else -1, hp(ch)], [1, 3, hp_a - 3])
+	if steps.size():
+		net._fix(str(steps[0].id), -1, "Undo")
+	eq("its Undo gives all 3 back", hp(ch), hp_a)
+	sh._hp_step(-2)
+	sh._hp_step(1)
+	sh._hp_step(1)
+	var heals: Array = net.combat_log.filter(func(e): return str(e.get("k", "")) == "heal" and str(e.get("what", "")) == "+ on the sheet")
+	eq("then + twice: a heal line of 2", [heals.size(), int(heals[0].got) if heals.size() else -1, hp(ch)], [1, 2, hp_a])
 
 	# 7. The phone held upright: Burning Hands' cone on the still map, aimed by a tap.
 	var spec := {"shape": "cone", "size": 15, "range": 0, "from_self": true, "title": "Burning Hands · 3d6 fire"}
@@ -327,6 +360,9 @@ func _run() -> void:
 	q2._ask_area(self, net, pic2, {}, sp2)
 	root.add_child(q2)
 	await frames(2)
+	# Zoomed out to the whole range: 60 ft (12 squares) either side of you, as far as the map goes.
+	var rx: Array = [pic2._off.x + (pic2.g0.x + maxf(0.0, 10.5 - 12) * pic2.sq.x) * pic2._scale, pic2._off.x + (pic2.g0.x + (10.5 + 12) * pic2.sq.x) * pic2._scale]
+	eq("the range in view", [rx[0] >= -1.0, rx[1] <= pic2.size.x + 1.0], [true, true])
 	pic2.tapped.emit(Vector2i(28, 10), {})
 	await frames(1)
 	eq("Shatter aimed 90 ft away: out of range", [pic2.area_far(), pic2.area_away_ft(), q2._cast_l.text, q2._far_l.visible], [true, 90, "Out of range", true])

@@ -25,6 +25,9 @@ var _none: Label
 var _all := false  # all the beasts, not only the top 6 (the user, 2026-12-09: "a search box, and the top 6")
 var _more: Control  # "All 31 beasts"
 var _sc: ScrollContainer
+var _water := false  # the Water chip: beasts that swim faster than they walk (the Land chip: the rest)
+var _wheres: HBoxContainer
+var _split := false  # both kinds among the beasts: the chips show
 const TOP := 6
 var _quit_back := true
 
@@ -100,6 +103,12 @@ func _ready() -> void:
 			_q = x.strip_edges().to_lower()
 			_redraw_tiles())
 		v.add_child(find)
+	# Land / Water (the user, 2026-12-09: sea beasts topped the list, no use on land). The search
+	# looks through both.
+	_wheres = K.HB(6)
+	_split = beasts.any(func(b): return b.water) and beasts.any(func(b): return not b.water)
+	if _split:
+		v.add_child(_wheres)
 	_none = K.L("No beast by that name you can become.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	_none.visible = false
 	v.add_child(_none)
@@ -175,7 +184,27 @@ func _shown() -> Array:
 	var all := Play.wild_beasts(ch)
 	if _q != "":
 		return all.filter(func(b): return str(b.name).to_lower().contains(_q))
-	return all if _all else all.slice(0, TOP)
+	var here := _group()
+	return here if _all else here.slice(0, TOP)
+
+# The beasts under the Land or Water chip (all of them when there's only one kind).
+func _group() -> Array:
+	var all := Play.wild_beasts(ch)
+	if not _split:
+		return all
+	return all.filter(func(b): return bool(b.water) == _water)
+
+func _chips() -> void:
+	for c in _wheres.get_children():
+		c.name = "Gone%d" % c.get_instance_id()
+		c.queue_free()
+	for w in [[false, "Land"], [true, "Water"]]:
+		var water: bool = w[0]
+		var n := Play.wild_beasts(ch).filter(func(b): return bool(b.water) == water).size()
+		_wheres.add_child(_btn("%s · %d" % [w[1], n], water == _water and _q == "", func():
+			_water = water
+			_all = false
+			_redraw_tiles(), "Where_" + str(w[1])))
 
 # The list as tall as its rows, up to three rows (then it scrolls); "All N beasts" while some are hidden.
 func _fit() -> void:
@@ -185,7 +214,10 @@ func _fit() -> void:
 	var rows := ceili(fresh.size() / 3.0)
 	var tile_h: float = (fresh[0] as Control).get_combined_minimum_size().y if fresh.size() else 0.0
 	_sc.custom_minimum_size.y = minf(rows * tile_h + maxi(0, rows - 1) * 8 * K.S, cap)
-	_more.visible = not _all and _q == "" and Play.wild_beasts(ch).size() > TOP
+	_more.visible = not _all and _q == "" and _group().size() > TOP
+	var ml: Label = _more.find_children("*", "Label", true, false)[0]
+	ml.text = ("All %d %s beasts" % [_group().size(), "water" if _water else "land"]) if _split else "All %d beasts" % _group().size()
+	_chips()
 
 func _redraw_tiles() -> void:
 	var shown := _shown()

@@ -581,11 +581,31 @@ func _shape_dropped_say() -> void:
 		st.erase("shapeDropped")
 		_toast("Wild Shape", "The %s's hit points ran out: you're back in your own shape, and the rest of the damage carried on to yours." % nm, "")
 
+# The beast's card (the review, 2026-12-09: there was none): its size, AC, speeds and bodily scores,
+# its traits and the attacks that aren't rolls (Multiattack); its attacks are in the Attacks card
+# (core/engine.gd puts the beast's there), its hit points as the rules say.
 func _shape_info() -> void:
 	var shp := Play.shape(ch)
-	_info_sheet("Wild Shape: " + str(shp.get("name", "")), FX_COL,
-		("Its hit points are your temporary HP: damage takes them first, and what's left over carries on to yours. Leaving the shape (or a long rest) ends it." if _rules() != "2024"
-			else "You got temporary HP when you took the shape; they stay when you leave it. A long rest ends the shape."),
+	var bm = load("res://core/monsters.gd").all().get(str(shp.get("key", "")))
+	var lines := []
+	if bm is Dictionary:
+		var ab: Array = bm.get("abilities", [])
+		lines.append("%s %s · AC %d · %s" % [str(bm.get("size", "")), str(bm.get("type", "beast")), int(bm.get("ac", 10)), str(bm.get("speed", ""))])
+		if ab.size() >= 3:
+			lines.append("STR %d · DEX %d · CON %d (your INT, WIS and CHA stay yours)" % [int(ab[0]), int(ab[1]), int(ab[2])])
+		for tr in bm.get("traits", []) + (bm.get("actions", []) as Array).filter(func(a): return a is Dictionary and not a.has("hit")):
+			if tr is Dictionary:
+				lines.append("%s: %s" % [str(tr.get("name", "")), str(tr.get("desc", ""))])
+		var atk := (bm.get("actions", []) as Array).filter(func(a): return a is Dictionary and a.has("hit")).map(func(a): return str(a.name))
+		if atk.size():
+			lines.append("Its %s: in your Attacks card." % " and ".join(atk))
+	var hp: Dictionary = s.hitPoints
+	if _rules() != "2024":
+		lines.append("Its hit points: %d / %d, your temporary HP here. Damage takes them first, and what's left over carries on to yours (%d / %d); heals go to the beast's. Leaving the shape (or a long rest) ends it."
+			% [int(hp.temp), int(shp.get("temp", 0)), int(hp.current), int(hp.max)])
+	else:
+		lines.append("You got temporary HP when you took the shape; they stay when you leave it. A long rest ends the shape.")
+	_info_sheet("Wild Shape: " + str(shp.get("name", "")), FX_COL, "\n".join(lines),
 		[["Leave the shape", t.text, func():
 			var nm := str(Play.shape(ch).get("name", ""))
 			Play.leave_shape(ch)
@@ -898,12 +918,41 @@ func _hp_pad_done(r: Dictionary) -> void:
 			_toast("Temp HP", lines, [["%d" % (n if up else had), t.success]])
 
 func _hp_step(d: int) -> void:
+	var c0: Dictionary = Rules.compute(ch).hitPoints
 	if d < 0:
 		Play.damage(ch, -d)
 		_conc_hit(-d)
 	else:
 		Play.heal(ch, d)
+	_step_said(d, int(c0.current), int(c0.temp))
 	_changed()
+
+# The − and + taps at a table: a line in its history (the review, 2026-12-09: only the pad's damage
+# had one), taps of the same kind less than 8 s apart adding up to one line ("−4", not four "−1"s).
+var _step := {}  # {id, kind, n, hp_lost, temp_lost, got, at}
+func _step_said(d: int, hp0: int, temp0: int) -> void:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net == null or str(net.role) == "":
+		return
+	var kind := "hit" if d < 0 else "heal"
+	var now := Time.get_ticks_msec()
+	var e: Dictionary = net.log_entry(str(_step.get("id", ""))) if not _step.is_empty() else {}
+	if _step.is_empty() or str(_step.kind) != kind or now - int(_step.at) > 8000 or e.is_empty() or e.get("undone", false):
+		_step = {"id": "", "kind": kind, "n": 0, "hp_lost": 0, "temp_lost": 0, "got": 0}
+	var hp: Dictionary = Rules.compute(ch).hitPoints
+	_step.n += absi(d)
+	_step.at = now
+	if kind == "hit":
+		_step.hp_lost += hp0 - int(hp.current)
+		_step.temp_lost += temp0 - int(hp.temp)
+		_step.id = net.hurt_said({"id": _step.id, "dmg": _step.n, "type": "", "taken": _step.n, "note": "", "hp_lost": _step.hp_lost, "temp_lost": _step.temp_lost,
+			"hp": int(hp.current), "hp_max": int(hp.max), "down": int(hp.current) <= 0, "dead": Play.death_state(ch) == "dead"})
+	else:
+		_step.got += int(hp.current) - hp0
+		if str(_step.id) == "":
+			_step.id = net.heal_said("+ on the sheet", _step.n, int(hp.current), int(hp.max), _step.got)
+		else:
+			net.log_put({"id": _step.id, "k": "heal", "n": _step.n, "got": _step.got, "hp": int(hp.current), "hp_max": int(hp.max)})
 
 func _chips() -> Control:
 	var walk = s.speeds.filter(func(x): return x.type == "walk")
@@ -1010,7 +1059,9 @@ func _pip_input(ev: InputEvent, p: Control, tr: Dictionary, r: float) -> void:
 
 func _attacks_card() -> Control:
 	var v := K.VB(8)
-	v.add_child(K.HB(8, [K.expand(K.L("Attacks", t.fh, 18, t.accent)), K.L("tap a bonus to roll", t.fb, 12, t.text2)]))
+	var as_beast: String = str(s.attacks[0].get("beast", "")) if s.attacks.size() else ""  # Wild Shape: the beast's (core/engine.gd)
+	v.add_child(K.HB(8, [K.expand(K.L("Attacks" + ((" · as a " + as_beast) if as_beast != "" else ""), t.fh, 18, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})),
+		K.L("tap a bonus to roll", t.fb, 12, t.text2)]))
 	var first := true
 	for a in s.attacks:
 		if not first:

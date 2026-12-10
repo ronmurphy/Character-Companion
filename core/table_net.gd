@@ -323,11 +323,14 @@ func send_heal(device: String, g: Dictionary) -> String:
 # Damage a player put on their own sheet with the HP pad (ui/hp_pad.gd: a fall, a trap, a hit the
 # DM said out loud): a line in the history as the DM's hits have, so the table sees it and the DM's
 # Undo can give it back (_fix). h: {dmg, type, taken, note, hp_lost, temp_lost, fails, hp, hp_max,
-# down, dead}. Its id, or "" away from a table.
+# down, dead}. Its id, or "" away from a table. h.id: the same line again, with new totals (the
+# sheet's − taps a few seconds apart make one line, ui/sheet.gd _step_said).
 func hurt_said(h: Dictionary) -> String:
 	if role == "":
 		return ""
-	var id := new_id()
+	var id := str(h.get("id", ""))
+	if id == "":
+		id = new_id()
 	_hits[id] = {"hp_lost": int(h.get("hp_lost", 0)), "temp_lost": int(h.get("temp_lost", 0)), "fails": int(h.get("fails", 0)), "cond": ""}
 	var e := {"id": id, "k": "hit", "own": true, "from": char_name(ch), "to": char_name(ch), "to_dev": device_id(),
 		"dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "taken": int(h.get("taken", 0)), "note": str(h.get("note", "")),
@@ -344,10 +347,14 @@ func hurt_said(h: Dictionary) -> String:
 # Your own heal (Second Wind, a potion drunk, a spell on yourself): a line in the history, with
 # what it gave (got), so "Not used after all" and the DM's Undo can take it back. Its id.
 # saves: your death saves before it, when it got you up from 0 HP (an Undo gives them back).
-func heal_said(what: String, n: int, hp: int, hp_max: int, got := -1, saves := []) -> String:
+# beast: it healed a 2014 Wild Shape beast's hit points (temporary HP here), so an Undo takes them
+# from those (_heal_fix_in).
+func heal_said(what: String, n: int, hp: int, hp_max: int, got := -1, saves := [], beast := false) -> String:
 	var id := new_id()
 	var e := {"id": id, "k": "heal", "who": char_name(ch), "to": char_name(ch), "what": what, "n": n, "got": got if got >= 0 else n,
 		"hp": hp, "hp_max": hp_max, "to_dev": device_id(), "at": Time.get_unix_time_from_system()}
+	if beast:
+		e["beast"] = true
 	if saves.size() == 2:
 		e["saves"] = saves
 	log_put(e)
@@ -440,6 +447,16 @@ func _heal_fix_in(id: String) -> void:
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back the temporary hit points", "", true)
 		return
 	var got := maxi(0, int(e.get("got", 0)))
+	# A heal of a Wild Shape beast's hit points (temporary HP here): taken from those.
+	if e.get("beast", false):
+		var st0: Dictionary = Play._state(ch)
+		st0["tempHp"] = maxi(0, int(st0.get("tempHp", 0) if st0.get("tempHp") != null else 0) - got)
+		_saved()
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		turn_changed.emit()
+		log_put({"id": id, "undone": true})
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back %s" % str(e.get("what", "a heal")), "−%d HP" % got, true)
+		return
 	var c0: Dictionary = Rules.compute(ch)
 	var st: Dictionary = Play._state(ch)
 	st["damage"] = mini(int(c0.hitPoints.max), int(st.get("damage", 0) if st.get("damage") != null else 0) + got)
@@ -508,10 +525,21 @@ func _heal_in(g: Dictionary) -> void:
 		return
 	var hp0 := int(Rules.compute(ch).hitPoints.current)
 	var ds: Dictionary = Play.death_saves(ch)  # before the heal clears them (an Undo gives them back)
+	var beast: bool = Play.in_beast(ch)  # a 2014 Wild Shape: the beast's hit points heal (Play.heal)
+	var pool0: int = Play.heal_pool(ch)
 	if n > 0:
 		Play.heal(ch, n)
 	var c: Dictionary = Rules.compute(ch)
 	var hp1 := int(c.hitPoints.current)
+	if beast and n > 0:
+		var got_b: int = Play.heal_pool(ch) - pool0
+		log_put({"id": str(g.get("id", "")), "k": "heal", "got": got_b, "beast": true, "hp": hp1, "hp_max": int(c.hitPoints.max)})
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's %s heals the %s: %d / %d HP" % [str(g.get("from", "Someone")), str(g.get("what", "")),
+			str(Play.shape(ch).get("name", "beast")), int(c.hitPoints.temp), int(Play.shape(ch).get("temp", 0))], "+%d HP" % got_b)
+		_saved()
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		turn_changed.emit()
+		return
 	_saved()
 	get_tree().call_group("cc_sheets", "outside_hit", 0)
 	turn_changed.emit()

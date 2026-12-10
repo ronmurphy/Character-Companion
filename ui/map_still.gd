@@ -173,6 +173,14 @@ func _fit() -> void:
 	if first:
 		box = Rect2(Vector2.ZERO, Vector2(tex.get_size()))
 	box = box.grow_individual(sq.x * 2.5, sq.y * 3.5, sq.x * 2.5, sq.y * 2.0)  # room for the names around them
+	# Aiming a spell cast at a distance: its whole range in view too, as far as the map goes (the
+	# review, 2026-12-09: Fireball's 150 ft went past the edges of the zoomed picture).
+	var rng := int(area_spec.get("range", 0))
+	if rng > 0 and not area_spec.get("from_self", false) and not me_tok.is_empty():
+		var rr := float(rng) / sq_feet * sq.x
+		var ring := Rect2(_at(me_tok) - Vector2(rr, rr), Vector2(rr, rr) * 2.0).intersection(Rect2(Vector2.ZERO, Vector2(tex.get_size())))
+		if ring.has_area():
+			box = box.merge(ring)
 	_scale = minf(size.x / box.size.x, size.y / box.size.y)
 	_off = size / 2.0 - box.get_center() * _scale
 
@@ -598,6 +606,7 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 	# changed by hand).
 	pic.area_spec = spec
 	pic.me_tok = me
+	pic._fit_for = Vector2.ZERO  # fitted again, with the spell's range in view
 	_sq_feet_q = pic.sq_feet
 	var aim := str(me.get("target", ""))
 	var aim_tok := {}

@@ -68,7 +68,7 @@ func _run() -> void:
 	var out: String = args[1]
 	var only := args.slice(2)
 	var map := OS.get_environment("MAP")
-	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range"]:
+	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast"]:
 		if only.size() and not (spec in only):
 			continue
 		_clear()
@@ -91,7 +91,7 @@ func _run() -> void:
 				{"id": "b", "name": "Goblin", "art": "goblin", "c": 14, "r": 11, "hp": 7}, {"id": "b2", "name": "Goblin 2", "art": "goblin", "c": 15, "r": 12, "hp": 7},
 				{"id": "b3", "name": "Goblin 3", "art": "goblin", "c": 12, "r": 15, "hp": 7}]}]
 			net._guest_players = [{"name": "Kheldar", "id": net.device_id()}, {"name": "Sela", "id": "y"}, {"name": "Eri", "id": "e"}, {"name": "Morrow", "id": "q", "dm": true}]
-		if spec == "wild":
+		if spec in ["wild", "beast"]:
 			ch.classes = [{"name": "Druid", "subclass": "Circle of the Moon", "level": 6, "hitDie": 8, "hitDiceUsed": 0}]
 			ch["resources"] = [{"name": "Wild Shape", "max": 2, "used": 0, "reset": "short"}]
 		var sh = Sheet.new().setup(ch)
@@ -152,6 +152,13 @@ func _run() -> void:
 			"cone":
 				var spec_a := {"shape": "cone", "size": 15, "range": 0, "from_self": true, "title": "Burning Hands · 3d6 fire, DEX save"}
 				load("res://ui/map_still.gd").ask_area(self, t, ch, spec_a)
+			"beast":
+				# In the bear's shape: its card over the sheet, the Attacks card the bear's.
+				Play.take_shape(ch, "brown-bear", "Brown Bear", 34)
+				Play.damage(ch, 9)
+				sh._changed()
+				await frames(2)
+				sh._shape_info()
 			"range":
 				# Shatter (60 ft) aimed 90 ft away: the range circle, grey, "Out of range".
 				var spec_r := {"shape": "sphere", "size": 10, "range": 60, "from_self": false, "title": "Shatter · 3d8 thunder, CON save"}

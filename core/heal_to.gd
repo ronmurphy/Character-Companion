@@ -119,10 +119,14 @@ static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String) -> D
 	# Down at 0 HP: the heal clears your death saves; kept, so an Undo gives them back.
 	var ds: Dictionary = Play.death_saves(ch)
 	var saves := [int(ds.success), int(ds.fail)] if hp0 <= 0 else []
+	var beast := Play.in_beast(ch)
+	var pool0 := Play.heal_pool(ch)
 	Play.heal(ch, n)
 	var hp: Dictionary = Rules.compute(ch).hitPoints
-	var got := int(hp.current) - hp0
+	var got := Play.heal_pool(ch) - pool0
 	var hid := ""
 	if net != null:
-		hid = net.heal_said(what, n, int(hp.current), int(hp.max), got, saves)
+		hid = net.heal_said(what, n, int(hp.current), int(hp.max), got, saves, beast)
+	if beast:
+		return {"line": "The %s: now %d / %d HP (yours stay %d)" % [str(Play.shape(ch).name), int(hp.temp), int(Play.shape(ch).temp), int(hp.current)], "healed": got, "id": hid, "saves": saves}
 	return {"line": "You: now %d / %d HP" % [int(hp.current), int(hp.max)], "healed": got, "id": hid, "saves": saves}

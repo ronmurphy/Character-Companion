@@ -43,6 +43,11 @@ static func damage(ch: Dictionary, amount: int, crit := false) -> void:
 # Any healing brings a character at 0 HP back up: the death saves are cleared.
 static func heal(ch: Dictionary, amount: int) -> void:
 	var st := _state(ch)
+	# 2014 Wild Shape: you have the beast's hit points (kept as temporary HP, take_shape), so they
+	# are what heals, up to the beast's own (the review, 2026-12-09: heals went to the druid's).
+	if in_beast(ch):
+		st["tempHp"] = mini(int(shape(ch).temp), int(U.num(st.get("tempHp"))) + amount)
+		return
 	var dmg0 := int(U.num(st.get("damage")))
 	st["damage"] = maxi(0, dmg0 - amount)
 	if int(st.damage) < dmg0 and st.get("deathSaves") is Dictionary:
@@ -217,8 +222,21 @@ static func wild_beasts(ch: Dictionary) -> Array:
 		var sp := str(m.get("speed", "")).to_lower()
 		if (lim.no_fly and "fly" in sp) or (lim.no_swim and "swim" in sp):
 			continue
-		out.append({"key": str(k), "name": str(m.get("name", k)), "cr": float(m.get("cr", 0)), "hp": int(m.get("hp", 1))})
+		var sw := beast_speeds(m)
+		# A water beast (the Land / Water chips, ui/wild_shape.gd): it swims faster than it walks.
+		out.append({"key": str(k), "name": str(m.get("name", k)), "cr": float(m.get("cr", 0)), "hp": int(m.get("hp", 1)),
+			"water": int(sw.get("swim", 0)) > int(sw.get("walk", 0))})
 	out.sort_custom(func(a, b): return a.hp > b.hp or (a.hp == b.hp and a.name < b.name))
+	return out
+
+# A stat block's speeds: "40 ft., climb 30 ft." → {walk: 40, climb: 30}.
+static func beast_speeds(m: Dictionary) -> Dictionary:
+	var out := {}
+	var sp := str(m.get("speed", "")).to_lower()
+	var w := RegEx.create_from_string("^\\s*(\\d+)").search(sp)
+	out["walk"] = int(w.get_string(1)) if w != null else 0
+	for r in RegEx.create_from_string("(fly|swim|climb|burrow)\\s+(\\d+)").search_all(sp):
+		out[r.get_string(1)] = int(r.get_string(2))
 	return out
 
 # What taking the shape gives: 2024, temporary HP of the druid's level (three times it for the
@@ -237,6 +255,16 @@ static func wild_key(ch: Dictionary) -> String:
 	return ""
 
 # The shape you're in ({} when none): {key, name, temp: what it gave}.
+# In a 2014 beast shape with its hit points still standing: heals go to the beast's (heal).
+static func in_beast(ch: Dictionary) -> bool:
+	var sh := shape(ch)
+	return not sh.is_empty() and int(sh.get("temp", 0)) > 0 and _rules(ch) != "2024" and int(U.num(_state(ch).get("tempHp"))) > 0
+
+# The hit points a heal can raise: yours, plus the beast's in a 2014 beast shape (for "+N HP" lines).
+static func heal_pool(ch: Dictionary) -> int:
+	var hp: Dictionary = Rules.compute(ch).hitPoints
+	return int(hp.current) + (int(hp.temp) if in_beast(ch) else 0)
+
 static func shape(ch: Dictionary) -> Dictionary:
 	var s = _state(ch).get("shape")
 	return s if s is Dictionary else {}

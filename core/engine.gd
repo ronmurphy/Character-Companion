@@ -325,6 +325,30 @@ static func compute(ch: Dictionary) -> Dictionary:
 				"parts": [{"label": "Proficiency", "value": pb}, {"label": SHORT[s.computed.ability] + " modifier", "value": x.am(s.computed.ability)}],
 				"proficient": true, "damage": s.computed.damage.text, "notes": s.computed.rangeText})
 
+	# Wild Shape (core/play.gd take_shape): the beast's AC, speeds and attacks, 2014 and 2024 alike (its
+	# statistics replace yours, all but your mind; the review, 2026-12-09: the sheet kept the druid's).
+	var shp = (ch.state as Dictionary).get("shape") if ch.get("state") is Dictionary else null
+	if shp is Dictionary and str(shp.get("key", "")) != "":
+		var bm = load("res://core/monsters.gd").all().get(str(shp.key))
+		if bm is Dictionary:
+			var bname := str(bm.get("name", shp.get("name", "")))
+			var bac := int(U.num(bm.get("ac")))
+			armor_class = {"total": bac, "parts": [{"label": bname + " (Wild Shape)", "value": bac}]}
+			var bsp: Dictionary = load("res://core/play.gd").beast_speeds(bm)
+			speeds = []
+			for k in ["walk", "fly", "swim", "climb", "burrow"]:
+				if int(bsp.get(k, 0)) > 0:
+					speeds.append({"type": k, "value": int(bsp[k])})
+			attacks = []
+			for a in bm.get("actions", []):
+				if not (a is Dictionary and a.has("hit") and a.get("dmg") is Array and (a.dmg as Array).size() and a.dmg[0] is Dictionary):
+					continue
+				var desc := str(a.get("desc", ""))
+				var rg := RegEx.create_from_string("range (\\d+)/(\\d+) ft").search(desc)
+				var note := ("Range (%s/%s)" % [rg.get_string(1), rg.get_string(2)]) if rg != null else ("Reach" if "reach 10" in desc or "reach 15" in desc else "")
+				attacks.append({"name": str(a.name), "kind": "weapon", "toHit": int(U.num(a.hit)), "parts": [{"label": bname, "value": int(U.num(a.hit))}],
+					"proficient": true, "damage": "%s %s" % [str(a.dmg[0].get("dice", "")), str(a.dmg[0].get("type", "")).capitalize()], "notes": note, "beast": bname})
+
 	var strength: int = abilities.str.score
 	var weight := carrying(ch, strength)
 
