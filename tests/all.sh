@@ -30,6 +30,7 @@ CMD[hp_rest]="CC_TABLE_PORTS=850 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/hp_res
 CMD[pdf]="$G -s res://tests/pdf_check.gd -- ../samples"
 CMD[pdf_text]="$G -s res://tests/pdf_text_check.gd -- ../samples"
 CMD[srd_spells]="CC_MY_SPELLS=\$D/my_spells.json $G -s res://tests/srd_spells_check.gd -- ../samples"
+CMD[srd_data]="$G -s res://tests/srd_data_check.gd"
 CMD[history]="CC_TABLE_PORTS=400 CC_HISTORY_DIR=\$D/history CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/history_check.gd"
 CMD[theme]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/theme_check.gd"
 CMD[riders]="CC_MY_SPELLS=\$D/my_spells.json CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/rider_check.gd"

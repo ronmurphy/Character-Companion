@@ -9,9 +9,11 @@ Each spell: name, level, school, castingTime, range {origin, feet, aoeType, aoeV
 duration, concentration, ritual, attack ("ranged"/"melee"/null), save ("dex"…/null), damage
 {dice, type, scaling ("slot-level"/"character-level"/null), steps [{level, dice}], slots {"5": dice}
 when a higher slot doesn't add the same dice each level, choose [types] when you pick it}, healing (dice or
-null), description (HTML: the text, then At Higher Levels), rider {dice, type} (damage it adds to
-your weapon hits while it lasts, or null), inApp [tags] (in_app: what the app does with it). Keyed
-by the name in lower case."""
+"all" or null), description (HTML: the text, then At Higher Levels), rider {dice, type} (damage it adds to
+your weapon hits while it lasts, or null), inApp [tags] (in_app: what the app does with it), and optional
+damageWhen ("later" when damage is dealt on a later turn or trigger rather than at the cast, "special"
+when damage only happens in a rare/conditional case or represents a non-cast roll; omitted for normal
+spells). Keyed by the name in lower case."""
 import html, json, re, sys, urllib.request
 
 DOCS = {"srd-2014": "2014", "srd-2024": "2024"}
@@ -71,10 +73,12 @@ def duration(s):
 
 
 def attack(s):
+    # Only mark melee/ranged when the SRD text explicitly calls for a spell attack roll.
+    # Open5e sets attack_roll=True for 2024 spells that merely mention "attack roll" (Bless, Bane, Blur...).
     low = s.get("desc", "").lower()
     if "melee spell attack" in low:
         return "melee"
-    if s.get("attack_roll") or "ranged spell attack" in low:
+    if "ranged spell attack" in low:
         return "ranged"
     return None
 
@@ -254,13 +258,99 @@ def shape(s):
             "rider": rd, "inApp": in_app(s, dm, rd)}
 
 
+# SRD field fixes applied in build() so a fresh Open5e fetch keeps them. Each cites the SRD text.
+FIXES = {
+    # Wrong saving throw ability in Open5e's structured data.
+    ("2014", "animal friendship"): {"save": "wis"},      # SRD 5.1: "must succeed on a Wisdom saving throw"
+    ("2014", "detect thoughts"): {"save": "wis"},        # SRD 5.1: "the target must make a Wisdom saving throw"
+    ("2014", "glyph of warding"): {"save": "dex"},       # SRD 5.1: Explosive Runes "must make a Dexterity saving throw"
+    ("2014", "ray of enfeeblement"): {"save": "con"},    # SRD 5.1: "can make a Constitution saving throw" at turn end
+    ("2024", "conjure animals"): {"save": "dex"},        # SRD 5.2: Str save is caster advantage; targets save Dexterity
+    # Wrong damage type / area / bogus leaked fields in Open5e.
+    ("2024", "wall of ice"): {"damage_type": "cold"},    # SRD 5.2: "10d6 Cold damage" (Open5e listed fire first)
+    ("2014", "flaming sphere"): {"aoeValue": 5},         # SRD 5.1: "A 5-foot-diameter sphere" (20 ft is its light)
+    ("2024", "freedom of movement"): {                   # SRD 5.2: Touch buff; Open5e leaked Freezing Sphere's 10d6/con/60ft
+        "save": None, "damage": None, "aoeType": None, "aoeValue": None,
+    },
+    # Missing damage dice in Open5e raw data / typo in SRD 5.1 text.
+    ("2014", "delayed blast fireball"): {                # SRD 5.1: "base damage is 12d6", +1d6 per slot above 7th
+        "damage": {"dice": "12d6", "type": "fire", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d6"}]},
+    },
+    ("2014", "symbol"): {                                # SRD 5.1 Death option: "10d10 necrotic damage" (raw typo "10d 10")
+        "damage": {"dice": "10d10", "type": "necrotic", "scaling": None, "steps": []},
+    },
+    # Missing healing strings (not matched by "hit points equal to XdY").
+    ("2014", "regenerate"): {"healing": "4d8+15"},       # SRD 5.1: "The target regains 4d8 + 15 hit points"
+    ("2024", "regenerate"): {"healing": "4d8+15"},       # SRD 5.2: "A creature you touch regains 4d8 + 15 Hit Points"
+    ("2024", "power word heal"): {"healing": "all"},     # SRD 5.2: "The target regains all its Hit Points"
+}
+
+# Spells whose damage field is NOT dealt when cast (omitted for normal cast-time damage spells):
+#   "later"   - dealt on a later turn, when entering/starting/ending a turn in the area, moving, or on a trigger
+#   "special" - only in a rare/conditional edge case, optional mode, or a non-cast roll (e.g. colour/HP die)
+DAMAGE_WHEN = {
+    # Later turn / area trigger / summoned attack / stored glyph.
+    ("2014", "black tentacles"): "later",    # SRD 5.1: 3d6 when a creature enters or starts its turn there (2024 hits on cast)
+    ("2014", "cloudkill"): "later",          # SRD 5.1: 5d8 when a creature enters or starts its turn in the cloud
+    ("2024", "cloudkill"): "later",          # SRD 5.2: 5d8 when a creature enters or ends its turn in the cloud
+    ("2024", "conjure animals"): "later",    # SRD 5.2: 3d10 when a creature enters/ends its turn within 10 ft of the pack
+    ("2024", "conjure elemental"): "later",  # SRD 5.2: 8d8 when a creature enters/ends its turn within 5 ft of the spirit
+    ("2024", "dragon's breath"): "later",    # SRD 5.2: 3d6 rolled later by the touched creature as a Magic action
+    ("2014", "faithful hound"): "later",     # SRD 5.1: 4d8 when the hound bites a creature within 5 ft on your turns
+    ("2024", "faithful hound"): "later",     # SRD 5.2: 4d8 when the hound bites on a Dex save at the start of your turns
+    ("2024", "fire shield"): "later",        # SRD 5.2: 2d8 retaliation when hit by a melee attack within 5 ft
+    ("2014", "flaming sphere"): "later",     # SRD 5.1: 2d6 when a creature ends its turn within 5 ft or is rammed
+    ("2024", "flaming sphere"): "later",     # SRD 5.2: 2d6 when a creature ends its turn within 5 ft or is rammed
+    ("2014", "glyph of warding"): "later",   # SRD 5.1: 5d8 when the stored Explosive Runes glyph triggers
+    ("2014", "guardian of faith"): "later",  # SRD 5.1: 20 radiant when a hostile creature moves within 10 ft
+    ("2014", "moonbeam"): "later",           # SRD 5.1: 2d10 when a creature enters or starts its turn in the beam (2024 hits on cast)
+    ("2014", "phantasmal killer"): "later",  # SRD 5.1: 4d10 at the end of the target's turns (2024 hits on cast)
+    ("2014", "spike growth"): "later",       # SRD 5.1: 2d4 piercing per 5 ft moved through the area
+    ("2024", "spike growth"): "later",       # SRD 5.2: 2d4 piercing per 5 ft moved through the area
+    ("2014", "spirit guardians"): "later",   # SRD 5.1: 3d8 when an enemy enters or starts its turn in the area
+    ("2024", "spirit guardians"): "later",   # SRD 5.2: 3d8 when an enemy enters or ends its turn in the emanation
+    ("2014", "symbol"): "later",             # SRD 5.1: 10d10 Death glyph only when triggered
+    ("2024", "symbol"): "later",             # SRD 5.2: 10d10 Death glyph only when triggered
+    ("2014", "web"): "later",                # SRD 5.1: 2d4 fire only if the webs are ignited
+    ("2024", "web"): "later",                # SRD 5.2: 2d4 fire only if the webs are ignited
+    ("2014", "weird"): "later",              # SRD 5.1: 4d10 at the end of each of the target's turns (2024 hits on cast)
+    # Rare / conditional edge case or non-cast roll.
+    ("2014", "bestow curse"): "special",     # SRD 5.1: 1d8 necrotic is only curse option 4 (extra damage on your attacks/spells)
+    ("2024", "bestow curse"): "special",     # SRD 5.2: 1d8 necrotic is only curse option 4 (extra damage on your attacks/spells)
+    ("2014", "dimension door"): "special",   # SRD 5.1: 4d6 force only if arriving in an occupied space
+    ("2024", "dimension door"): "special",   # SRD 5.2: 4d6 force only if arriving in an occupied space
+    ("2024", "heroes' feast"): "special",    # SRD 5.2: 2d10 in Open5e is the max-HP gain, not cast damage
+    ("2014", "meld into stone"): "special",  # SRD 5.1: 6d6 bludgeoning only if the stone is partially destroyed/expelled
+    ("2024", "meld into stone"): "special",  # SRD 5.2: 6d6 force only if the stone is partially destroyed/expelled
+    ("2024", "prismatic spray"): "special",  # SRD 5.2: 1d8 in Open5e is the ray-colour die (each ray deals 12d6 of its own type)
+    ("2014", "teleport"): "special",         # SRD 5.1: 3d10 force only on a teleport mishap
+}
+
+
+def apply_fixes(rules, key, sp):
+    fix = FIXES.get((rules, key))
+    if fix:
+        for k, v in fix.items():
+            if k == "damage_type" and sp.get("damage"):
+                sp["damage"]["type"] = v
+            elif k in ("aoeType", "aoeValue"):
+                sp["range"][k] = v
+            else:
+                sp[k] = v
+    when = DAMAGE_WHEN.get((rules, key))
+    if when:
+        sp["damageWhen"] = when
+    return sp
+
+
 def build(folder, out_path):
     data = {"_source": "System Reference Document 5.1 (2014 rules) and 5.2 (2024 rules) by Wizards of the Coast LLC, "
                        "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Data from Open5e (https://open5e.com).",
             "2014": {}, "2024": {}}
     for doc, rules in DOCS.items():
         for s in json.load(open("%s/raw-%s.json" % (folder, doc))):
-            data[rules][s["name"].lower()] = shape(s)
+            key = s["name"].lower()
+            data[rules][key] = apply_fixes(rules, key, shape(s))
     json.dump(data, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     print(out_path, {k: len(v) for k, v in data.items() if isinstance(v, dict)})
 
