@@ -915,6 +915,27 @@ func _initialize() -> void:
 	tpad.free()
 	eq("roll pad: dice ranges", [RollPad.dice_range("d20"), RollPad.dice_range("2d6"), RollPad.dice_range("1d8 + 1d4")], [Vector2i(1, 20), Vector2i(2, 12), Vector2i(2, 12)])
 
+	# Attacks on the map (ui/fx/attack_fx.gd, the user's pick B, 2026-12-09): the weapon by its name.
+	var AF = load("res://ui/fx/attack_fx.gd")
+	eq("attack effects: by the weapon's name", [AF.kind_of("Longbow", "piercing", true), AF.kind_of("Light Crossbow", "piercing", true), AF.kind_of("Sling", "bludgeoning", true),
+		AF.kind_of("Greataxe", "slashing", false), AF.kind_of("Longsword", "slashing", false), AF.kind_of("Mace", "bludgeoning", false), AF.kind_of("Quarterstaff", "bludgeoning", false),
+		AF.kind_of("Rapier", "piercing", false), AF.kind_of("Claws", "slashing", false), AF.kind_of("Bite", "piercing", false), AF.kind_of("Scimitar", "slashing", false),
+		AF.kind_of("Magic Missile", "force", true, true), AF.kind_of("Fire Bolt", "fire", true, true), AF.kind_of("Spiritual Weapon", "force", false)],
+		["arrow", "bolt", "stone", "axe", "sword", "mace", "staff", "rapier", "claw", "bite", "sword", "missiles", "spell", "sword"])
+	eq("thrown when out of reach; a sword far off a plain shot; by damage type when the name says nothing",
+		[AF.kind_of("Handaxe", "slashing", true), AF.kind_of("Javelin", "piercing", true), AF.kind_of("Dagger", "piercing", true), AF.kind_of("Longsword", "slashing", true), AF.kind_of("Scratch", "piercing", false)],
+		["throw_axe", "throw_spear", "throw_dagger", "shot", "rapier"])
+	var a_tk := {"id": "a", "c": 2, "r": 5}
+	var pl: Dictionary = AF.start({"id": "x", "attack": "Longsword", "type": "slashing", "how": "miss"}, a_tk, {"id": "b", "c": 3, "r": 5})
+	pl.t0 = Time.get_ticks_msec() - int(float(pl.hit_t) * 1000.0)
+	eq("a missed swing: the target leans back, away from it", AF.offset([pl], "b").x > 0.15, true)
+	var ps: Dictionary = AF.start({"id": "y", "attack": "Sacred Flame", "type": "radiant", "how": "save", "spell": true}, a_tk, {"id": "c", "c": 9, "r": 5})
+	ps.t0 = Time.get_ticks_msec() - int(float(ps.hit_t) * 1000.0)
+	var off: Vector2 = AF.offset([ps], "c")
+	eq("a DEX save made: it steps aside, across the shot", [absf(off.y) > 0.4, absf(off.x) < 0.01], [true, true])
+	eq("its glow: the damage's colour; a plain weapon none", [ps.glow, pl.glow], ["radiant", ""])
+	ps.t0 = Time.get_ticks_msec() - int((float(ps.life) + 0.1) * 1000.0)
+	eq("done after its life, and back in place", [AF.done(ps), AF.offset([ps], "c").length() < 0.001], [true, true])
 	print("%d passed, %d failed" % [pass_n, fail_n])
 	# The test character's agent folder (the chat log core/agent_desk.gd keeps).
 	for tid in ["agent-test"]:

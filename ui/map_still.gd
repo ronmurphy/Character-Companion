@@ -15,6 +15,7 @@ const Monsters := preload("res://core/monsters.gd")
 const Themes := preload("res://ui/themes.gd")
 const Area := preload("res://core/area.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
+const AttackFx := preload("res://ui/fx/attack_fx.gd")
 
 signal done(r: Dictionary)
 signal tapped(at: Vector2i, tk: Dictionary)  # a tap (not a drag): the square, and the token there ({} for none)
@@ -117,6 +118,7 @@ func _ready() -> void:
 const FLASH_S := 2.2
 var _back: Control  # the map's picture, behind the effects
 var _flashes: Array = []  # [{area, t0, fx, dt, feet, mid, rect}]
+var _swings: Array = []  # attacks playing (ui/fx/attack_fx.gd start)
 var _flash_seen := {}
 var _flash_check := 0.0
 
@@ -152,11 +154,32 @@ func _process(d: float) -> void:
 							add_child(r, false, Node.INTERNAL_MODE_FRONT)
 							f["rect"] = r
 						_flashes.append(f)
-	if not _flashes.is_empty():
+	if not _flashes.is_empty() or not _swings.is_empty():
 		queue_redraw()
+
+# An attack (ui/fx/attack_fx.gd): from the attacker's token to its target's, on this picture.
+func _attack_in(e: Dictionary) -> void:
+	if Time.get_unix_time_from_system() - float(e.get("at", 0)) > AttackFx.FRESH:
+		return
+	var a := {}
+	var b := {}
+	for tk in toks:
+		if not (tk is Dictionary and tk.has("c")):
+			continue
+		var id := str(tk.get("id", ""))
+		if id != "" and id == str(e.get("from_id", "")):
+			a = tk
+		if id != "" and id == str(e.get("to_id", "")):
+			b = tk
+	if a.is_empty() or b.is_empty() or a == b:
+		return
+	_swings.append(AttackFx.start(e, a, b))
 
 # A heal, a teleport, a Wild Shape (ui/fx/spell_fx.gd token_effects): on the token, 3 squares wide.
 func _token_fx(e: Dictionary, net) -> void:
+	if str(e.get("fx", "")) == "attack":
+		_attack_in(e)
+		return
 	for x in SpellFx.token_effects(e, toks, str(net.device_id())):
 		if SpellFx.shader(str(x.fx)) == null:
 			continue
@@ -309,7 +332,8 @@ func _span(tk: Dictionary) -> int:
 
 func _at(tk: Dictionary) -> Vector2:  # the token's middle on the picture, px
 	var n := _span(tk)
-	return g0 + (Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2(n, n) * 0.5) * sq
+	var off := AttackFx.offset(_swings, str(tk.get("id", ""))) if not _swings.is_empty() else Vector2.ZERO  # a dodge, a flinch
+	return g0 + (Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2(n, n) * 0.5 + off) * sq
 
 # Opens on the tokens: all of them in view with a little room around, not the whole map.
 func _fit() -> void:
@@ -490,7 +514,17 @@ func _draw() -> void:
 			sb.set_border_width_all(int(1 * K.S))
 		draw_style_box(sb, box)
 		draw_string(f, Vector2(box.position.x + 6 * K.S, box.position.y + th * 0.72), str(n[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, fg)
+	_draw_swings()
 	_draw_banner()
+
+# The attacks playing (ui/fx/attack_fx.gd), over the tokens and their names.
+func _draw_swings() -> void:
+	_swings = _swings.filter(func(p): return not AttackFx.done(p))
+	if _swings.is_empty():
+		return
+	var to_px := func(q: Vector2) -> Vector2: return _off + (g0 + q * sq) * _scale
+	for p in _swings:
+		AttackFx.draw(self, p, to_px, sq.x * _scale)
 
 # The area spell's shape, as the map sideways draws it (ui/area_place.gd draw_on): orange, see-through.
 func _draw_area() -> void:

@@ -352,6 +352,23 @@ const DM_S := 8.0  # the user, 2026-12-07: "for 8 seconds always, with option to
 # (Magic Missile) hits; immunity, resistance and vulnerability to the damage type count. The red
 # card says so for 8 seconds, with the other outcomes as buttons (it saved after all, it missed,
 # undo). It works on any screen: the token is the table's (core/table_net.gd hurt_token).
+# A player's attack on the map, for every screen (ui/fx/attack_fx.gd): from their token (their
+# summoned weapon's, when it attacked: r.from_id) to the target's.
+static func attack_fx_line(net, r: Dictionary, to_id: String, how: String) -> void:
+	if r.get("nofx", false) == true:
+		return
+	var from_id := str(r.get("from_id", ""))
+	if from_id == "":
+		var dev := str(r.get("dev", ""))
+		for x in net.table_tokens():
+			if x is Dictionary and not x.has("of") and dev != "" and (str(x.get("owner", "")) == dev or (x.get("me", false) and dev == net.device_id())):
+				from_id = str(x.get("id", ""))
+	if from_id == "" or to_id == "":
+		return
+	net.log_put({"k": "fx", "fx": "attack", "from_id": from_id, "to_id": to_id, "attack": str(r.get("attack", "")).substr(0, 40),
+		"type": str(r.get("type", "")).substr(0, 16), "glow": str(r.get("glow", "")).substr(0, 16), "how": how,
+		"crit": r.get("crit", false) == true, "spell": r.get("spell", false) == true, "at": Time.get_unix_time_from_system()})
+
 static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> void:
 	if net == null:
 		return
@@ -393,6 +410,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) ->
 	else:
 		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
 	s["pick"] = 0 if lands else 1
+	# On every map (ui/fx/attack_fx.gd): it hits, misses, dodges (a DEX save made) or shrugs it off.
+	attack_fx_line(net, r, id, "hit" if lands else ("miss" if s.kind == "roll" else ("save" if str(r.get("save_ab", "")).to_lower().begins_with("dex") else "resist")))
 	var box := _layer(tree)
 	# The same player's hits close together (Scorching Ray, Extra Attack, Magic Missile at three)
 	# join the card still up: one card, a row for each hit (the user's pick, 2026-12-07: A in

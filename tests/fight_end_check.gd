@@ -637,6 +637,31 @@ func _run() -> void:
 		wt = mine_w.call()
 		if wt.size():
 			eq("4 squares nearer, out of reach: nothing rolled", [TargetPick.gap(wt[0], g1), dm_peer.out.size() == n_sent or not dm_peer.out.slice(n_sent).any(func(b): return b.get_string_from_utf8().contains("attack"))], [8, true])
+		# The attack on every map (ui/fx/attack_fx.gd, the user's pick B, 2026-12-09): the DM's device
+		# says hit, miss or save in a line; a player's from their token, a monster's from its own.
+		var fx_lines := func(): return net.combat_log.filter(func(e): return str(e.get("k", "")) == "fx" and str(e.get("fx", "")) == "attack")
+		var nfx: int = fx_lines.call().size()
+		load("res://ui/hit_card.gd").attack_fx_line(net, {"attack": "Longbow", "type": "piercing", "dev": net.device_id()}, "g1", "hit")
+		var fl: Array = fx_lines.call()
+		eq("a player's attack: a line from their token to the goblin", [fl.size() - nfx, str(fl[-1].get("from_id", "")) if fl.size() else "", str(fl[-1].get("to_id", "")) if fl.size() else "", str(fl[-1].get("how", "")) if fl.size() else ""],
+			[1, str(me_tk.get("id", "")), "g1", "hit"])
+		load("res://ui/hit_card.gd").attack_fx_line(net, {"attack": "Spirit Guardians", "type": "radiant", "dev": net.device_id(), "nofx": true}, "g1", "hit")
+		eq("a later spell's burn: no line (nothing flies from the caster)", fx_lines.call().size() - nfx, 1)
+		mv._area_landed()
+		eq("the map beside the sheet plays it: an arrow", mv._swings.map(func(p): return str(p.kind)).has("arrow"), true)
+		g1["target"] = str(me_tk.get("id", ""))
+		load("res://ui/dm_card.gd").monster_fx(mv, g1, {"name": "Scimitar", "dmg": [{"dice": "1d6+2", "type": "slashing"}]}, "miss", false)
+		fl = fx_lines.call()
+		eq("a monster's attack: from the goblin to who it attacks, missing", [str(fl[-1].get("from_id", "")), str(fl[-1].get("to_id", "")), str(fl[-1].get("attack", "")), str(fl[-1].get("how", ""))],
+			["g1", str(me_tk.get("id", "")), "Scimitar", "miss"])
+		var still3 = load("res://ui/map_still.gd").new()
+		still3.toks = [me_tk, g1]
+		root.add_child(still3)
+		still3._token_fx(fl[-1], net)
+		eq("the phone's map plays it too", still3._swings.size(), 1)
+		await frames(1)
+		still3.free()
+		g1.erase("target")
 		SrdSpells.end_summon(ch, "Spiritual Weapon")
 		net._summon_at = 0
 		net._summon_tick()

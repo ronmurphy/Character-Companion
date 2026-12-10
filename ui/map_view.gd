@@ -13,6 +13,7 @@ const U := preload("res://core/util.gd")
 const Portraits := preload("res://core/portraits.gd")
 const TableNet := preload("res://core/table_net.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
+const AttackFx := preload("res://ui/fx/attack_fx.gd")
 const Area := preload("res://core/area.gd")
 const Monsters := preload("res://core/monsters.gd")
 const DmCard := preload("res://ui/dm_card.gd")
@@ -499,7 +500,10 @@ func _token_pos(i: int, tk: Dictionary, bench: Dictionary) -> Vector2:
 		var n: int = bench[i]
 		var rows := _bench_rows()
 		return Vector2(_bench_x() + (n / rows) * r * 2.5, maxf(_off.y, 52 * K.S) + r * 2.4 + (n % rows) * r * 2.5)
-	return _span_center(Vector2i(int(tk.c), int(tk.r)), _span(tk))
+	var at := _span_center(Vector2i(int(tk.c), int(tk.r)), _span(tk))
+	if not _swings.is_empty():  # stepping aside from a shot, leaning back from a swing, a flinch
+		at += AttackFx.offset(_swings, str(tk.get("id", ""))) * _grid()[1] * _scale
+	return at
 
 # ---------- drawing ----------
 
@@ -593,11 +597,13 @@ func _draw_map_inner() -> void:
 	if area_place != null and is_instance_valid(area_place):
 		area_place.draw_on(c)
 	_draw_bursts(c)
+	_draw_swings(c)
 
 # ---------- area spells (ui/area_place.gd places one; the burst shows where one landed) ----------
 
 var area_place = null  # placing an area spell: it takes the taps and drags
 var _bursts: Array = []  # [{at, feet, t0, from (or null), fx, rect}]: spells landing (ui/fx/spell_fx.gd)
+var _swings: Array = []  # attacks playing (ui/fx/attack_fx.gd start): arrows flying, swords swinging
 var _burst_seen := {}
 var _fx_layer: Control  # the effects' shader rects, over the tokens, under the bars
 var _fx_top: Control  # over the effects: the tokens caught in one, see-through, so they aren't lost in the fire
@@ -661,12 +667,45 @@ func _area_landed() -> void:
 # A heal (its line in the history: the token of who got it) or an "fx" line (a teleport: where it
 # left and where it landed).
 func _one_landed(e: Dictionary, net) -> void:
+	if str(e.get("fx", "")) == "attack":
+		_attack_landed(e)
+		return
 	for x in SpellFx.token_effects(e, _tokens(), str(net.device_id())):
 		var b := _tok_burst(x.tk, x.fx, "", float(x.delay), bool(x.arriving), x.sq)
 		if x.has("shape_from") and not b.is_empty():
 			# Wild Shape: the token keeps its old picture until the swirl is at its brightest (_shape_hold).
 			b["tid"] = str(x.tk.get("id", ""))
 			b["shape_from"] = str(x.shape_from)
+
+# An attack (ui/fx/attack_fx.gd): from the attacker's token to its target's, both on this map.
+func _attack_landed(e: Dictionary) -> void:
+	if Time.get_unix_time_from_system() - float(e.get("at", 0)) > AttackFx.FRESH:
+		return
+	var a := {}
+	var b := {}
+	var bench := _bench()
+	var toks := _tokens()
+	for i in toks.size():
+		if bench.has(i):
+			continue
+		var id := str(toks[i].get("id", ""))
+		if id != "" and id == str(e.get("from_id", "")):
+			a = toks[i]
+		if id != "" and id == str(e.get("to_id", "")):
+			b = toks[i]
+	if a.is_empty() or b.is_empty() or a == b:
+		return
+	_swings.append(AttackFx.start(e, a, b))
+	set_process(true)
+
+func _draw_swings(c: Control) -> void:
+	_swings = _swings.filter(func(p): return not AttackFx.done(p))
+	if _swings.is_empty():
+		return
+	var g := _grid()
+	var to_px := func(q: Vector2) -> Vector2: return _off + (g[0] + q * g[1]) * _scale
+	for p in _swings:
+		AttackFx.draw(c, p, to_px, g[1].x * _scale)
 
 # An effect around a token: a square 3 of its squares wide on its middle (its rim at 0.4 in the
 # shader). at: its top left square, if not where it stands now (a teleport's start); delay: seconds.
@@ -812,11 +851,13 @@ func _aura_step(d: float) -> void:
 # Redraws while a burst plays, then stops.
 func _process(_d: float) -> void:
 	_aura_step(_d)
+	if not _swings.is_empty():
+		_canvas.queue_redraw()
 	if _bursts.is_empty() and not _points.is_empty():
 		_canvas.queue_redraw()
 		return
 	if _bursts.is_empty():
-		if _aura_rects.is_empty():
+		if _aura_rects.is_empty() and _swings.is_empty():
 			set_process(false)
 		if is_instance_valid(_fx_top):
 			_fx_top.queue_redraw()  # clears the last tokens it drew

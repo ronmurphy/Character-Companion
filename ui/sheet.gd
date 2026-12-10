@@ -1225,6 +1225,7 @@ func rail_attack(a: Dictionary) -> void:
 	_turn_used("attack")
 	if h[2] == 1:
 		_toast(a.name + at, h[3] + [[h[0], hit_col()], ["A miss, no damage.", t.text2]], [[str(h[1]), hit_col()]])
+		_miss_fx(str(a.name), _dmg_type(a))
 		return
 	var dm: Array = await _damage_roll(a, h[2] == 20)
 	var rr: Dictionary = await _rider_roll(a, h[2] == 20)
@@ -1295,11 +1296,31 @@ func _send_attack(what: String, roll: int, crit: bool, dmg: int, type: String, s
 	if tg.is_empty():
 		return
 	var r := {"who": str(U.dg(ch, "identity").get("name", "")), "attack": what, "to": str(tg.get("name", "")), "to_id": str(tg.get("id", "")),
-		"dmg": dmg, "type": type, "crit": crit, "save": save}
+		"dmg": dmg, "type": type, "crit": crit, "save": save, "glow": _glow_for(what), "spell": _spell_at(what) >= 0}
 	r.merge(extra)
 	if roll >= 0:
 		r["roll"] = roll
 	net.send_attack(r)
+
+# A weapon's effect on the map burns (ui/fx/attack_fx.gd): Flame Arrows on a bow's or a sling's shot.
+func _glow_for(what: String) -> String:
+	var w := what.to_lower()
+	if Play.concentration(ch) == "Flame Arrows" and (w.contains("bow") or w.contains("sling")):
+		return "fire"
+	return ""
+
+# A miss the player's own dice settle (a natural 1, never sent to the DM): on every map all the
+# same, from their token (or their summoned weapon's) to who they were attacking.
+func _miss_fx(what: String, type: String, from_id := "", to_id := "") -> void:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net == null or net.role == "":
+		return
+	if to_id == "":
+		to_id = str(net.my_target().get("id", ""))
+	var r := {"attack": what, "type": type, "dev": net.device_id(), "glow": _glow_for(what), "spell": _spell_at(what) >= 0}
+	if from_id != "":
+		r["from_id"] = from_id
+	load("res://ui/hit_card.gd").attack_fx_line(net, r, to_id, "miss")
 
 # The area bar's first line: "Fireball · 8d6 fire · DEX DC 14, half on a save".
 func _area_title(sp: Dictionary) -> String:
@@ -2816,10 +2837,12 @@ func summon_turn(n: String) -> void:
 		return
 	var head := n + (" → " + to_name if to_name != "" else "")
 	var tell: bool = r.has("skip")
+	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
 	if h[2] == 1:
 		_toast(head, h[3] + [[h[0], hit_col()], ["A miss, no damage.", t.text2]], [[str(h[1]), hit_col()]])
+		if not tell:
+			_miss_fx(n, typ, str(rec.id), str(r.id))
 		return
-	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
 	var dm: Array = await _damage_roll({"name": n, "damage": "%s %s" % [_dice_at(sp, maxi(int(rec.castAt), int(sp.level))), typ]}, h[2] == 20)
 	var lines: Array = h[3] + [[h[0], hit_col()], ["Damage: " + dm[0], dmg_col()]]
 	if tell:
@@ -2827,7 +2850,7 @@ func summon_turn(n: String) -> void:
 	_toast(head, lines, [[str(h[1]), hit_col()], [" / ", t.text2], [str(dm[1]), dmg_col()]], 6.0 if tell else 4.0)
 	if not tell and net != null and int(dm[1]) > 0:
 		net.send_attack({"who": str(U.dg(ch, "identity").get("name", "")), "attack": n, "to": to_name, "to_id": str(r.id),
-			"dmg": int(dm[1]), "type": typ, "crit": h[2] == 20, "save": false, "roll": int(h[1])})
+			"dmg": int(dm[1]), "type": typ, "crit": h[2] == 20, "save": false, "roll": int(h[1]), "from_id": str(rec.id)})
 
 # A spell's damage that comes after the cast (SrdSpells.damage_when: Spirit Guardians as a creature
 # starts its turn there, Moonbeam, a Web set alight), rolled when it happens, with the dice of the
@@ -2866,7 +2889,8 @@ func roll_later(i: int) -> void:
 		net.log_put({"k": "later", "who": who, "name": str(sp.name), "rolled": int(rr[1]), "type": typ, "at": Time.get_unix_time_from_system()})
 	for x in sent:
 		# Each to the DM with the save to roll, as an area spell's monsters (_send_area).
-		var a := {"who": who, "attack": str(sp.name), "to": str(x.get("name", "")), "to_id": str(x.get("id", "")), "dmg": int(rr[1]), "type": typ, "crit": false, "save": saves}
+		var a := {"who": who, "attack": str(sp.name), "to": str(x.get("name", "")), "to_id": str(x.get("id", "")), "dmg": int(rr[1]), "type": typ, "crit": false, "save": saves,
+			"nofx": true}  # Spirit Guardians' or Moonbeam's burn: nothing flies from the caster
 		if saves:
 			a.merge({"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": str(sp.get("description", "")).contains("half as much")})
 		if int(rr[1]) > 0:

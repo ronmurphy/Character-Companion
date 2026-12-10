@@ -452,6 +452,20 @@ static func versus(d: int, tot: int, ac) -> String:
 	return "  hits AC %d" % ac if tot >= int(ac) else "  misses AC %d" % ac
 
 # The app rolls: the d20 and the damage (doubled dice on a 20). Lines: [text, size, colour].
+# A monster's (an NPC's) attack on every map (ui/fx/attack_fx.gd): its weapon at whoever it's
+# attacking (its token's target), hitting or missing, as the roll against their AC says.
+static func monster_fx(mv, tk: Dictionary, a: Dictionary, how: String, crit: bool) -> void:
+	var to := str(tk.get("target", ""))
+	if tk.is_empty() or to == "" or not mv.is_inside_tree():
+		return
+	var net = TableNet.running(mv.get_tree())
+	if net == null:
+		return
+	var dmg: Array = a.get("dmg", []) if a.get("dmg") is Array else []
+	net.log_put({"k": "fx", "fx": "attack", "from_id": str(tk.get("id", "")), "to_id": to, "attack": str(a.get("name", "")).substr(0, 40),
+		"type": str(dmg[0].get("type", "")).substr(0, 16) if dmg.size() and dmg[0] is Dictionary else "", "how": how, "crit": crit,
+		"at": Time.get_unix_time_from_system()})
+
 static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}) -> Array:
 	var t: Dictionary = mv.t
 	var out := []
@@ -474,6 +488,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 			crit = true  # paralyzed or unconscious, within 5 ft.: a hit is a critical hit
 			am["crit_said"] = true
 		out.append(["Hit: d20 (%s) %s = %d%s" % [dice, signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot, versus(d, tot, ti.get("ac")) if not am.get("crit_said", false) else "  critical!"], 15, t.accent if crit else t.text])
+		monster_fx(mv, tk, a, "miss" if miss else "hit", crit)
 		var why := adv_said(am)
 		if why != "":
 			out.append([why, 12, t.text2])
@@ -972,6 +987,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			crit = crit or auto
 			lines.append(["Hit: d20 (%d%s) %s = %d%s" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot,
 				"  critical!" if auto else versus(n, tot, ti.get("ac"))], 15, t.accent if crit else t.text])
+			monster_fx(mv, tk, a, "miss" if miss else "hit", crit)
 			if adv_said(am) != "":
 				lines.append([adv_said(am), 12, t.text2])
 		var total := 0
