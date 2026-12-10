@@ -488,7 +488,12 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 			crit = true  # paralyzed or unconscious, within 5 ft.: a hit is a critical hit
 			am["crit_said"] = true
 		out.append(["Hit: d20 (%s) %s = %d%s" % [dice, signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot, versus(d, tot, ti.get("ac")) if not am.get("crit_said", false) else "  critical!"], 15, t.accent if crit else t.text])
-		monster_fx(mv, tk, a, "miss" if miss else "hit", crit)
+		# Played now when the roll settles it; with no AC known for the target, a hit can't be told
+		# from a miss: it plays at Send instead (the user, 2026-12-10: "make sure that the to hit
+		# actually plays the right aimation").
+		state["fx_later"] = not (ti.has("ac") or miss or crit)
+		if not state.fx_later:
+			monster_fx(mv, tk, a, "miss" if miss else "hit", crit)
 		var why := adv_said(am)
 		if why != "":
 			out.append([why, 12, t.text2])
@@ -555,6 +560,9 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		var miss: bool = str(send.get("dm_call", "miss" if rolled_miss else "hit")) == "miss"
 		col.add_child(switch(t, [["Miss", t.danger, "missed"], ["Hit", t.success, "concentration"]], 0 if miss else 1, func(i: int):
 			send["dm_call"] = "miss" if i == 0 else "hit"
+			state.erase("fx_later")
+			# The DM's call, on every map: the attack again, the way they called it.
+			monster_fx(mv, tk, {"name": str(send.attack), "dmg": [{"type": str(send.type).split(" and ")[0]}]}, str(send.dm_call), false)
 			mv._show_token_bar()))
 		if miss != rolled_miss:
 			col.add_child(K.L("Your call: the roll says it %s." % ("missed" if rolled_miss else "hit"), t.fb, 12, t.accent))
@@ -567,6 +575,9 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		state["sent"] = net.send_hit(str(state.target_dev), h)
+		if state.get("fx_later", false):  # no AC known at the roll: the hit plays now
+			state.erase("fx_later")
+			monster_fx(mv, tk, {"name": str(send.attack), "dmg": [{"type": str(send.type).split(" and ")[0]}]}, "hit", send.get("crit", false) == true)
 		mv._show_token_bar()
 	if send.get("dc", false) and not send.has("roll"):
 		# The save call (the user, 2026-12-09): the player's phone rolls their save; or the DM's
@@ -987,7 +998,9 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			crit = crit or auto
 			lines.append(["Hit: d20 (%d%s) %s = %d%s" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot,
 				"  critical!" if auto else versus(n, tot, ti.get("ac"))], 15, t.accent if crit else t.text])
-			monster_fx(mv, tk, a, "miss" if miss else "hit", crit)
+			state["fx_later"] = not (ti.has("ac") or miss or crit)
+			if not state.fx_later:
+				monster_fx(mv, tk, a, "miss" if miss else "hit", crit)
 			if adv_said(am) != "":
 				lines.append([adv_said(am), 12, t.text2])
 		var total := 0

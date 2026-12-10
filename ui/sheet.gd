@@ -1343,7 +1343,8 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	var names := []
 	var attacks := []
 	for tk in (place.monsters if not later else []):
-		var r := {"who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "to_id": str(tk.get("id", "")), "dmg": dmg, "type": type, "crit": false, "save": not how.is_empty()}
+		var r := {"who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "to_id": str(tk.get("id", "")), "dmg": dmg, "type": type, "crit": false, "save": not how.is_empty(),
+			"nofx": true}  # the area's own effect plays (Lightning Bolt's bolts down the line), not a shot at one of them
 		r.merge(how)
 		attacks.append(r)
 		names.append(str(tk.get("name", "")))
