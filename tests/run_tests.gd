@@ -1118,6 +1118,10 @@ func _initialize() -> void:
 		{"name": "Candles", "quantity": 0}, {"name": "Lamp", "quantity": 1}], "spells": [{"name": "Eldritch Blast"}, {"name": "Light"}]}
 	eq("light: the gear's torches (both lines), lantern and lamp, and the Light cantrip; not oil, a clamp, none left, a pack",
 		Wl.gear_lights(lt_ch).map(func(g): return [g.k, g.name, g.n]), [["torch", "Torch", 12], ["lantern", "Lantern, Hooded", 1], ["lamp", "Lamp", 1], ["spell", "Light (cantrip)", 0]])
+	var lt_fade := Image.create_from_data(30, 1, false, Image.FORMAT_L8, PackedByteArray(range(30).map(func(_i): return 255)))
+	Wl.fade_sight(lt_fade, Vector2.ZERO, Vector2(30, 1), Vector2(0.5, 0.5), 2.0, 12.0)
+	eq("darkvision by the rules' range: clear to 10 ft, half by 35 ft, none past 60; the way read from the map, short unless rules",
+		[lt_fade.get_pixel(1, 0).r8, lt_fade.get_pixel(7, 0).r8 in range(120, 135), lt_fade.get_pixel(12, 0).r8, Wl.dv_mode({}), Wl.dv_mode({"dv": "rules"}), Wl.dv_mode({"dv": "x"})], [255, true, 0, "short", "rules", "short"])
 	eq("light: no gear, no lights; the kinds all have sizes", [Wl.gear_lights({}), Wl.LIGHTS.lamp, Wl.LIGHTS.spell, Wl.token_light({"light": "spell"})], [[], [15, 45], [20, 40], "spell"])
 	eq("area: Thunderwave's 15-ft cube touches the caster on the side asked, never over them", [Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(6, 4)), Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(1, 4))], [Rect2(6, 4, 3, 3), Rect2(2, 4, 3, 3)])
 	var back_a: Dictionary = Ar.from_entry(Ar.to_entry(cone_a))

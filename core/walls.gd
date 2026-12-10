@@ -1336,6 +1336,44 @@ static func sight_image(walls: Array, seers: Array, from: Vector2, to: Vector2, 
 		data = _fill(data, p.w, p.h, [_poly_kept(walls, wk, s.at, float(s.range))], from, p.k, 255)
 	return Image.create_from_data(p.w, p.h, false, Image.FORMAT_L8, data)
 
+# How darkvision shows on the player's own screen (the map's "dv"; the user, 2026-12-10: "10 feet
+# (so 2x 5 foot blocks) from the edge they get the light grey view, past that it's black ... a
+# player with darkvision should not be able to see an entire map in a faded black"; the pictures
+# in mockups/shots/app/darkvision-options.jpg):
+#   "short" (C): 10 ft round them and 10 ft past every light, in grey; dim light stays dim.
+#   "rules" (D): the sheet's range (the rules: darkness as dim, dim as bright), clear for 10 ft,
+#     then fading to nothing at the range's end.
+const DV_MODES := ["short", "rules"]
+const DV_NEAR := 10.0  # feet
+
+static func dv_mode(rec: Dictionary) -> String:
+	var m := str(rec.get("dv", "short"))
+	return m if m in DV_MODES else "short"
+
+# Fades a sight_image round at (squares): as it is out to near, down to nothing at far.
+static func fade_sight(img: Image, from: Vector2, to: Vector2, at: Vector2, near: float, far: float) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	var size := (to - from).max(Vector2.ONE)
+	var k := Vector2(w / size.x, h / size.y)
+	var data := img.get_data()
+	# Only round the seer: past far it's black already (the sight stops at the range).
+	var x0 := clampi(int((at.x - far - from.x) * k.x), 0, w)
+	var x1 := clampi(ceili((at.x + far - from.x) * k.x), 0, w)
+	var y0 := clampi(int((at.y - far - from.y) * k.y), 0, h)
+	var y1 := clampi(ceili((at.y + far - from.y) * k.y), 0, h)
+	var span := maxf(0.01, far - near)
+	for y in range(y0, y1):
+		var py := from.y + (y + 0.5) / k.y
+		for x in range(x0, x1):
+			var i := y * w + x
+			if data[i] == 0:
+				continue
+			var d := Vector2(from.x + (x + 0.5) / k.x, py).distance_to(at)
+			if d > near:
+				data[i] = int(data[i] * clampf(1.0 - (d - near) / span, 0.0, 1.0))
+	img.set_data(w, h, false, Image.FORMAT_L8, data)
+
 # A picture's size for the squares from..to, k pixels a square at most (at most about a million
 # pixels): {w, h, k (pixels a square, across and down)}.
 static func _pic_size(from: Vector2, to: Vector2, k: int) -> Dictionary:

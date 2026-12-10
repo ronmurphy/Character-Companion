@@ -11,6 +11,7 @@ uniform float has_sight = 0.0;
 uniform vec2 squares = vec2(36.0, 27.0);  // the rect's size in squares
 uniform float soft = 0.14;  // how far a light's edge spreads, in squares
 uniform float see = 0.0;  // the DM: 1
+uniform float dim_clear = 1.0;  // darkvision makes dim light clear (the rules' range, "rules"); "short": 0
 
 float lv(vec2 uv) { return texture(mask, uv).r; }
 
@@ -22,7 +23,7 @@ void fragment() {
 	float br = clamp((m - dimv) / (1.0 - dimv), 0.0, 1.0);  // 0 dim .. 1 bright
 	float a = mix(mix(mix(0.94, 0.55, see), mix(0.5, 0.25, see), up), 0.0, br);
 	float s = has_sight * texture(sight, UV).r * (1.0 - see);
-	a *= 1.0 - s * up;  // darkvision: dim light is as clear as bright
+	a *= 1.0 - s * up * dim_clear;  // darkvision by the rules: dim light is as clear as bright
 	vec3 pre = vec3(0.015, 0.018, 0.03) * a;
 	// Darkvision in the dark: the picture in grey, a little dark and cool, instead of black.
 	float g = s * (1.0 - up);

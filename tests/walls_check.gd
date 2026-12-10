@@ -318,7 +318,19 @@ func _run() -> void:
 	mv._computed_cache = {"senses": [{"name": "Darkvision", "value": 60}]}
 	mv._canvas.queue_redraw()
 	await frames(2)
-	eq("with darkvision 60 ft: they see it (in grey), on their own screen", [mv._fog_hides(0), mv._shade.sight_img != null], [false, true])
+	eq("darkvision, the short way (C): 14 ft off in the dark, the goblin's still unseen; a grey ring round them on their own screen", [mv._fog_hides(0), mv._shade.sight_img != null], [true, true])
+	lme["c"] = 5
+	lme["r"] = 4
+	mv._canvas.queue_redraw()
+	await frames(2)
+	eq("the short way, 7 ft off: seen (in grey)", mv._fog_hides(0), false)
+	lme["c"] = 6
+	lme["r"] = 5
+	mv.current()["dv"] = "rules"
+	mv._canvas.queue_redraw()
+	await frames(2)
+	eq("darkvision by the rules' range (D): 14 ft off, seen", mv._fog_hides(0), false)
+	mv.current().erase("dv")
 	mv.current().tokens.erase(lme)
 	mv._computed_cache = {}
 	ch["kind"] = "dm"
@@ -358,8 +370,10 @@ func _run() -> void:
 	if still != null:
 		still.free()
 	var MapShadeT = load("res://ui/fx/map_shade.gd")
-	eq("no map on the screen (the turn order on the sheet): the goblin in the dark is hidden; not with darkvision 60, not from the DM",
-		[MapShadeT.hidden_ids(sch.maps[0], false, 0), MapShadeT.hidden_ids(sch.maps[0], false, 60), MapShadeT.hidden_ids(sch.maps[0], true, 0)], [{"g1": true}, {}, {}])
+	var sch_rules: Dictionary = sch.maps[0].duplicate(true)
+	sch_rules["dv"] = "rules"
+	eq("no map on the screen (the turn order on the sheet): the goblin 39 ft off in the dark is hidden, with darkvision 60 the short way too; not with 120 by the rules; not from the DM",
+		[MapShadeT.hidden_ids(sch.maps[0], false, 0), MapShadeT.hidden_ids(sch.maps[0], false, 60), MapShadeT.hidden_ids(sch_rules, false, 120), MapShadeT.hidden_ids(sch.maps[0], true, 0)], [{"g1": true}, {"g1": true}, {}, {}])
 	# The player's Light button (ui/light_pick.gd; the user, 2026-12-10): shown in the dark; a tap
 	# lists the lights in their gear; lit, a tap puts it out.
 	var LightPick = load("res://ui/light_pick.gd")
@@ -508,7 +522,7 @@ func _run() -> void:
 		kmv._computed_cache = {"senses": [{"name": "Darkvision", "value": 60}]}
 		await frames(3)
 		await _shot(kvp, kmv, out.path_join("light-darkvision.png"))
-		eq("Kheldar's screen (darkvision): the goblin outside by the stairs seen in grey; the top room's still dark", kmv._shade.unseen.keys(), [2, 3])
+		eq("Kheldar's screen (darkvision, the short way): the goblin 15 ft off by the stairs isn't seen; the top room's dark", kmv._shade.unseen.keys(), [2, 3, 6])
 		krec.tokens[1].erase("me")
 		krec.tokens[1]["owner"] = "b"
 		krec.tokens[0].erase("owner")
@@ -544,5 +558,41 @@ func _run() -> void:
 		eq("the torch lit: Gwark carries it, the button says so", [Walls.token_light(krec.tokens[0]), kmv.find_child("LightChip", true, false) != null], ["torch", true])
 		net.role = ""
 		net.shared_file = ""
+		# Darkvision on the user's own keep (their saved walls and rooms, from LAYOUT: a copy; the
+		# user, 2026-12-10: "same map, walls built, the player i a area in the keep, with your C and
+		# then D for darkvision", and "a darkvision only, no external light ... they still need some
+		# form of light"). Kheldar in the big room; Gwark's torch in the room below, the door between
+		# open; a bandit in the big room's far corner (27 ft), an armor below, a bandit outside.
+		var lay_path := OS.get_environment("LAYOUT")
+		if lay_path != "":
+			var lay: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(lay_path))
+			krec.erase("table")
+			krec["walls"] = lay.walls
+			krec["rooms"] = lay.rooms
+			for w in krec.walls:
+				if str(w.get("k", "")) == "door" and absf(float(w.a[1]) - 10.55) < 0.01 and absf(float(w.b[1]) - 10.55) < 0.01:
+					w["open"] = true
+			krec["fog"] = false
+			krec["light"] = "dark"
+			krec["lights"] = []
+			krec.tokens = [{"id": "d1", "name": "Kheldar", "me": true, "color": "#d94f4f", "c": 16, "r": 6},
+				{"id": "d2", "name": "Gwark", "owner": "a", "color": "#4fb36b", "c": 11, "r": 15, "light": "torch"},
+				{"id": "d3", "name": "Bandit", "art": "bandit", "c": 11, "r": 4}, {"id": "d4", "name": "Animated Armor", "art": "animated-armor", "c": 16, "r": 13},
+				{"id": "d5", "name": "Bandit", "art": "bandit", "c": 22, "r": 12}]
+			kg[2]["kind"] = ""
+			kmv._computed_cache = {"senses": [{"name": "Darkvision", "value": 60}]}
+			for way in [["short", "C"], ["rules", "D"]]:
+				krec["dv"] = way[0]
+				kmv.refresh()
+				await frames(3)
+				await _shot(kvp, kmv, out.path_join("dv-%s-torch.png" % way[1]))
+				print("dv %s torch: unseen %s" % [way[1], kmv._shade.unseen.keys().map(func(i): return krec.tokens[i].id)])
+			krec.tokens.remove_at(1)  # no light at all: Kheldar's darkvision alone
+			for way in [["short", "C"], ["rules", "D"]]:
+				krec["dv"] = way[0]
+				kmv.refresh()
+				await frames(3)
+				await _shot(kvp, kmv, out.path_join("dv-%s-dark.png" % way[1]))
+				print("dv %s dark: unseen %s" % [way[1], kmv._shade.unseen.keys().map(func(i): return krec.tokens[i].id)])
 	print("%d failed" % fails)
 	quit(1 if fails else 0)
