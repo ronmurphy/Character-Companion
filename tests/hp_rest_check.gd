@@ -210,6 +210,19 @@ func _run() -> void:
 	# The panel: tiles, Become.
 	var ws = load("res://ui/wild_shape.gd").open(self, t, dr, func(_r): pass)
 	await frames(2)
+	# The search box (a long list on a phone): "wolf" leaves only wolves; nonsense leaves the "no beast" line.
+	var find := _named(ws, "FindBeast")
+	eq("a search box for the long list", find.size(), 1)
+	if find.size():
+		(find[0] as LineEdit).text_changed.emit("WOLF")
+		await frames(2)
+		var names: Array = ws._tiles.get_children().filter(func(c): return not c.is_queued_for_deletion()).map(func(c): return str(c.name))
+		eq("only wolves", names.size() > 0 and names.all(func(n): return n.contains("wolf")), true)
+		(find[0] as LineEdit).text_changed.emit("zzz")
+		await frames(2)
+		eq("nothing found: the line says so", [ws._shown().size(), ws._none.visible], [0, true])
+		(find[0] as LineEdit).text_changed.emit("")
+		await frames(2)
 	var tile := _named(ws, "Beast_" + str(bear.key).validate_node_name())
 	eq("the bear's tile", tile.size(), 1)
 	if tile.size():
@@ -270,6 +283,17 @@ func _run() -> void:
 	eq("Reset: prone again, the feet back", [Play.has_condition(ch, "Prone"), int(net.my_turn().moved)], [true, 0])
 	Play.set_condition(ch, "Prone", false)
 	tui.queue_free()
+	# Damage typed on your own pad, at a table: a line in the history, and the DM's Undo gives it back.
+	Play.set_temp(ch, 0)
+	var hp_a := hp(ch)
+	sh._hp_pad_done({"mode": "damage", "n": 6, "type": "fire"})
+	await frames(1)
+	var own: Array = net.combat_log.filter(func(e): return e.get("own", false))
+	eq("the pad's damage is in the history", [own.size(), int(own[0].taken) if own.size() else -1, str(own[0].type) if own.size() else ""], [1, 6, "fire"])
+	eq("6 taken", hp(ch), hp_a - 6)
+	if own.size():
+		net._fix(str(own[0].id), -1, "Undo")
+	eq("the DM's Undo gives it back", hp(ch), hp_a)
 
 	# 7. The phone held upright: Burning Hands' cone on the still map, aimed by a tap.
 	var spec := {"shape": "cone", "size": 15, "range": 0, "from_self": true, "title": "Burning Hands · 3d6 fire"}
@@ -288,6 +312,22 @@ func _run() -> void:
 	var res: Dictionary = q._result({"g2": true}, pic.me_tok, spec, pic.area_now())
 	eq("the result is a cone (not a burst in the middle)", [str(res.shape), str(res.area.get("shape", "")), res.monsters.size()], ["cone", "cone", 1])
 	q.queue_free()
+	# A spell cast at a distance (Shatter, 60 ft): aimed past its range, it says so and Cast waits.
+	var sp2 := {"shape": "sphere", "size": 10, "range": 60, "title": "Shatter · 3d8 thunder"}
+	var q2 = MapStill.new()
+	q2.t = t
+	var pic2: Control = MapStill.make(net, ch, t, {})
+	pic2.size = Vector2(400, 300)
+	q2._ask_area(self, net, pic2, {}, sp2)
+	root.add_child(q2)
+	await frames(2)
+	pic2.tapped.emit(Vector2i(28, 10), {})
+	await frames(1)
+	eq("Shatter aimed 90 ft away: out of range", [pic2.area_far(), pic2.area_away_ft(), q2._cast_l.text, q2._far_l.visible], [true, 90, "Out of range", true])
+	pic2.tapped.emit(Vector2i(14, 10), {})
+	await frames(1)
+	eq("aimed 20 ft away: in range", [pic2.area_far(), q2._far_l.visible], [false, false])
+	q2.queue_free()
 	# The pegboard flashes an area cast at the table.
 	var peg: Control = MapStill.make(net, ch, t, {})
 	root.add_child(peg)

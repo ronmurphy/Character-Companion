@@ -93,6 +93,8 @@ static func words(e: Dictionary, t: Dictionary) -> Array:
 	match str(e.get("k", "")):
 		"hit":
 			title = "%s → %s" % [str(e.get("from", "?")), str(e.get("to", "?"))]
+			if e.get("own", false):
+				title = "%s: damage on their sheet" % str(e.get("to", "?"))  # the HP pad (core/table_net.gd hurt_said)
 			var n := int(e.get("taken", e.get("dmg", 0)))
 			sub = ("%d %s" % [n, str(e.get("type", ""))]).strip_edges()
 			if e.get("save_only", false):

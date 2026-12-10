@@ -320,6 +320,27 @@ func send_heal(device: String, g: Dictionary) -> String:
 		_route(device, {"t": "heal", "g": g})
 	return str(g.id)
 
+# Damage a player put on their own sheet with the HP pad (ui/hp_pad.gd: a fall, a trap, a hit the
+# DM said out loud): a line in the history as the DM's hits have, so the table sees it and the DM's
+# Undo can give it back (_fix). h: {dmg, type, taken, note, hp_lost, temp_lost, fails, hp, hp_max,
+# down, dead}. Its id, or "" away from a table.
+func hurt_said(h: Dictionary) -> String:
+	if role == "":
+		return ""
+	var id := new_id()
+	_hits[id] = {"hp_lost": int(h.get("hp_lost", 0)), "temp_lost": int(h.get("temp_lost", 0)), "fails": int(h.get("fails", 0)), "cond": ""}
+	var e := {"id": id, "k": "hit", "own": true, "from": char_name(ch), "to": char_name(ch), "to_dev": device_id(),
+		"dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "taken": int(h.get("taken", 0)), "note": str(h.get("note", "")),
+		"hp": int(h.get("hp", 0)), "hp_max": int(h.get("hp_max", 0)), "at": Time.get_unix_time_from_system()}
+	if h.get("dead", false):
+		e["dead"] = true
+	elif h.get("down", false):
+		e["down"] = true
+	if int(h.get("fails", 0)) > 0:
+		e["fails"] = int(h.fails)
+	log_put(e)
+	return id
+
 # Your own heal (Second Wind, a potion drunk, a spell on yourself): a line in the history, with
 # what it gave (got), so "Not used after all" and the DM's Undo can take it back. Its id.
 # saves: your death saves before it, when it got you up from 0 HP (an Undo gives them back).

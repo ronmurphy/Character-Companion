@@ -74,10 +74,16 @@ func _initialize() -> void:
 	# A plain token with no stat block (the user, 2026-12-08: the DM fills it in, a stat block
 	# preferred): its name searched, the stat block picked gives its HP, its name and colour stay.
 	var pic := func(k): return MapView.monster_pic(k).resource_path.get_file() if MapView.monster_pic(k) != null else ""
-	ok("pictures: its own, else a near one stands in (a dragon's other age, a werewolf's wolf), else none",
-		pic.call("goblin") == "goblin.png" and pic.call("adult-red-dragon") == "young-red-dragon.png" and pic.call("werewolf-wolf") == "wolf.png"
-		and pic.call("swarm-of-rats") == "rat.png" and pic.call("adult-blue-dragon") == "young-blue-dragon.png" and pic.call("tarrasque") == "" and pic.call("plain") == "",
-		[pic.call("adult-red-dragon"), pic.call("werewolf-wolf"), pic.call("adult-blue-dragon"), pic.call("tarrasque")])
+	# Every SRD creature has its own picture since the sheets 09 to 11 (2026-12-09); the stand-ins stay
+	# for creatures without one (a pack's), so they're checked by name.
+	ok("pictures: its own (every SRD creature), else none",
+		pic.call("goblin") == "goblin.png" and pic.call("adult-red-dragon") == "adult-red-dragon.png" and pic.call("werewolf-wolf") == "werewolf-wolf.png"
+		and pic.call("tarrasque") == "tarrasque.png" and pic.call("plain") == "",
+		[pic.call("adult-red-dragon"), pic.call("werewolf-wolf"), pic.call("tarrasque")])
+	ok("stand-ins: a dragon's other age, a werewolf's wolf, a swarm's one creature; none for a colour with no picture",
+		MapView._stand_in("adult-red-dragon") == "young-red-dragon" and MapView._stand_in("werewolf-wolf") == "wolf"
+		and MapView._stand_in("swarm-of-rats") == "rat" and MapView._stand_in("adult-shadow-dragon") == "" and MapView._stand_in("plain") == "",
+		[MapView._stand_in("adult-red-dragon"), MapView._stand_in("werewolf-wolf"), MapView._stand_in("adult-shadow-dragon")])
 	ok("a plain token's search: \"Owl 2\" → owl", MapView.search_word("Owl 2") == "owl" and MapView.search_word("Bandit Captain") == "bandit captain")
 	var owl := {"id": "ow", "name": "Owl 2", "color": "#9b5fd0", "c": 3, "r": 3, "hp": 1, "hp_max": 1}
 	rec.tokens.append(owl)

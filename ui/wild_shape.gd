@@ -20,6 +20,8 @@ var _gives: Control
 var _go: Control
 var _go_l: Label
 var _sent := false
+var _q := ""  # the search box's words: only beasts whose name has them
+var _none: Label
 var _quit_back := true
 
 static func open(tree: SceneTree, theme: Dictionary, character: Dictionary, done: Callable) -> Control:
@@ -82,14 +84,28 @@ func _ready() -> void:
 			K.HB(8, [K.expand(K.L("You're a %s now" % str(sh.name), t.fb, 15, t.text)),
 				K.center_v(_btn("Leave the shape", false, _leave, "LeaveShape"))]), [12, 8, 12, 8])
 		v.add_child(leave)
+	var beasts := Play.wild_beasts(ch)
+	# A search box when the list is long (a Moon druid at level 6 has some 30 beasts, three a row).
+	if beasts.size() > 9:
+		var find := LineEdit.new()
+		find.name = "FindBeast"
+		find.placeholder_text = "Find a beast: wolf, bear, ape…"
+		find.clear_button_enabled = true
+		K.field(find, t, 15)
+		find.text_changed.connect(func(x: String):
+			_q = x.strip_edges().to_lower()
+			_redraw_tiles())
+		v.add_child(find)
+	_none = K.L("No beast by that name you can become.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	_none.visible = false
+	v.add_child(_none)
 	_tiles = GridContainer.new()
 	_tiles.columns = 3
 	_tiles.add_theme_constant_override("h_separation", int(8 * K.S))
 	_tiles.add_theme_constant_override("v_separation", int(8 * K.S))
-	var beasts := Play.wild_beasts(ch)
 	if beasts.is_empty():
 		v.add_child(K.L("No beasts yet: Wild Shape starts at druid level 2.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	for b in beasts:
+	for b in _shown():
 		_tiles.add_child(_tile(b))
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -145,13 +161,18 @@ func _tile(b: Dictionary) -> Control:
 		_redraw_tiles())
 	return p
 
+# The beasts the search box lets through, the most hit points first.
+func _shown() -> Array:
+	return Play.wild_beasts(ch).filter(func(b): return _q == "" or str(b.name).to_lower().contains(_q))
+
 func _redraw_tiles() -> void:
-	var beasts := Play.wild_beasts(ch)
+	var shown := _shown()
 	for c in _tiles.get_children():
 		c.name = "Gone%d" % c.get_instance_id()
 		c.queue_free()
-	for b in beasts:
+	for b in shown:
 		_tiles.add_child(_tile(b))
+	_none.visible = shown.is_empty() and _q != ""
 	_show()
 
 # What the picked beast gives, and the button.

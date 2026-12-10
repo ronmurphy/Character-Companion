@@ -2,7 +2,7 @@
 # the phone's cone (tests/hp_rest_check.gd checks them), on a phone-sized window, from the root
 # viewport (their cards open on the tree's root).
 #   ~/.config/plasmallm/tools/godot-offscreen.sh 824x1830 --path app -s res://tests/render_hp.gd -- SAMPLE OUTDIR [spec…]
-#   MAP=the table photo for "cone" and "standup".
+#   MAP=the table photo for "cone", "range" and "standup".
 extends SceneTree
 
 const K := preload("res://ui/kit.gd")
@@ -13,7 +13,7 @@ const Fight := preload("res://core/fight.gd")
 
 func _initialize() -> void:
 	OS.low_processor_usage_mode = false
-	K.S = 2.0
+	K.S = 1.0  # as the app: the window's stretch scales it (project.godot: 412 x 915, canvas_items)
 	_run.call_deferred()
 
 func tap(c: Node) -> void:
@@ -42,11 +42,13 @@ func _clear() -> void:
 			c.queue_free()
 	vp = SubViewport.new()
 	vp.size = Vector2i(824, 1830)
+	vp.size_2d_override = Vector2i(412, 915)  # drawn at twice the size, laid out as a phone's 412 x 915
+	vp.size_2d_override_stretch = true
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(vp)
 	holder = Control.new()
 	vp.add_child(holder)
-	holder.size = Vector2(vp.size)
+	holder.size = Vector2(412, 915)
 
 # The cards open on the tree's root: into the picture's viewport with them.
 func _shot(out: String) -> void:
@@ -66,7 +68,7 @@ func _run() -> void:
 	var out: String = args[1]
 	var only := args.slice(2)
 	var map := OS.get_environment("MAP")
-	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone"]:
+	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range"]:
 		if only.size() and not (spec in only):
 			continue
 		_clear()
@@ -79,7 +81,7 @@ func _run() -> void:
 		net.role = ""
 		net.fight = {}
 		net.turn = {}
-		if spec in ["standup", "cone", "hurt"]:
+		if spec in ["standup", "cone", "hurt", "range"]:
 			net.role = "guest"
 			net.table_name = "Morrow's table"
 			net.shared_file = map.get_file()
@@ -94,7 +96,7 @@ func _run() -> void:
 			ch["resources"] = [{"name": "Wild Shape", "max": 2, "used": 0, "reset": "short"}]
 		var sh = Sheet.new().setup(ch)
 		holder.add_child(sh)
-		sh.size = Vector2(vp.size)
+		sh.size = holder.size
 		await frames(3)
 		var t: Dictionary = sh.t
 		match spec:
@@ -144,11 +146,22 @@ func _run() -> void:
 				net.fight = f
 				var ui = load("res://ui/turn_ui.gd").new()
 				holder.add_child(ui)
-				ui.size = Vector2(vp.size)
+				ui.size = holder.size
 				ui.set_character(ch, "obsidian")
 				ui.active = true
 			"cone":
 				var spec_a := {"shape": "cone", "size": 15, "range": 0, "from_self": true, "title": "Burning Hands · 3d6 fire, DEX save"}
 				load("res://ui/map_still.gd").ask_area(self, t, ch, spec_a)
+			"range":
+				# Shatter (60 ft) aimed 90 ft away: the range circle, grey, "Out of range".
+				var spec_r := {"shape": "sphere", "size": 10, "range": 60, "from_self": false, "title": "Shatter · 3d8 thunder, CON save"}
+				load("res://ui/map_still.gd").ask_area(self, t, ch, spec_r)
+				await frames(3)
+				var asker: Node = null
+				for c in root.get_children():
+					if c.get("_pic") is Control:
+						asker = c
+				if asker != null:
+					asker._pic.tapped.emit(Vector2i(28, 12), {})
 		await _shot(out.path_join("hp-%s.png" % spec))
 	quit(0)

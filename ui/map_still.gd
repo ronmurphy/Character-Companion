@@ -325,7 +325,12 @@ func _draw_area() -> void:
 	if a.is_empty():
 		return
 	var to := func(q: Vector2) -> Vector2: return _off + (g0 + q * sq) * _scale
-	var edge := Color(1.0, 0.6, 0.2, 0.95)
+	# The spell's range around you (blue), as on the laptop's map (ui/area_place.gd draw_on); the
+	# area goes grey when it's past it.
+	var rng := int(area_spec.get("range", 0))
+	if rng > 0 and not me_tok.is_empty() and not area_spec.get("from_self", false):
+		draw_arc(to.call(_mid_of(me_tok)), float(rng) / sq_feet * sq.x * _scale, 0, TAU, 96, Color(0.5, 0.7, 1.0, 0.6), 2.0 * K.S, true)
+	var edge := Color(0.6, 0.6, 0.6, 0.9) if area_far() else Color(1.0, 0.6, 0.2, 0.95)
 	if str(a.shape) == "sphere":
 		var at: Vector2 = to.call(a.at)
 		var rad := float(a.size) / sq_feet * sq.x * _scale
@@ -373,6 +378,18 @@ func area_now() -> Dictionary:
 	if from_self and not me_tok.is_empty():
 		return {"shape": "sphere", "size": size, "at": _mid_of(me_tok)}
 	return {"shape": "sphere", "size": size, "at": aim}
+
+# How far the area's middle is from you, in feet (-1: no area, or no token of yours).
+func area_away_ft() -> int:
+	var a := area_now()
+	if a.is_empty() or me_tok.is_empty():
+		return -1
+	return int(round(_mid_of(me_tok).distance_to(Area.middle(a, sq_feet)) * sq_feet))
+
+# Past the spell's range (ui/area_place.gd _far): a spell from yourself never is.
+func area_far() -> bool:
+	var rng := int(area_spec.get("range", 0))
+	return rng > 0 and not area_spec.get("from_self", false) and area_away_ft() > rng
 
 # The tokens' ids the area covers now (not you, for a cone, line or cube from yourself).
 func area_ids() -> Array:
@@ -533,6 +550,8 @@ static func ask_area(tree: SceneTree, theme: Dictionary, ch: Dictionary, spec: D
 var _rows: Array = []  # [{tk, ally, far}]
 var _cast: Control
 var _cast_l: Label
+var _pic: Control  # the picture being aimed on (its area_far)
+var _far_l: Label  # "Out of range: …", under the picture
 var _sent := false
 var _modal := false  # the question (not the picture in it): Back and Escape cancel it
 var _quit_back := true
@@ -604,6 +623,10 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 	var shape_word: String = {"cone": "cone", "line": "line", "cube": "cube"}.get(str(spec.get("shape", "")), "circle")
 	v.add_child(K.L(("Tap the map to aim the %s; who's in it gets ticked. Pinch to zoom, drag to look around." % shape_word)
 		if not (spec.get("from_self", false) and str(spec.get("shape", "")) == "sphere") else "Pinch to zoom, drag to look around.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	_pic = pic
+	_far_l = K.L("", t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	_far_l.visible = false
+	v.add_child(_far_l)
 	var list := K.VB(6)
 	var fill_rows := func():
 		for c in list.get_children():
@@ -630,7 +653,7 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 	v.add_child(sc)
 	var cancel := _button("Cancel", false, func(): _finish({"cancel": true}))
 	_cast = _button("Cast on 0", true, func():
-		if chosen.is_empty():
+		if chosen.is_empty() or pic.area_far():
 			return
 		_finish(_result(chosen, me, spec, pic.area_now())))
 	v.add_child(K.HB(10, [K.expand(cancel), K.expand(_cast)]))
@@ -642,15 +665,22 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 	# under the picture. Again whenever what's in it changes size: the first time, before the title
 	# had wrapped to the card's width (a word a line), the card came out taller than the screen and
 	# Cancel and Cast were under its bottom edge (the user's phone, 2026-12-09).
+	# Pinned to the screen's edges, not sized by hand: a size set by hand stayed grown after a long
+	# line had wrapped (the "Out of range" line, 2026-12-09: the card ran off the bottom, Cast with it).
 	var place := func():
 		if not is_instance_valid(card) or size.x <= 0:
 			return
 		var cw := minf(460 * K.S, size.x - 20 * K.S)
-		var top := 40 * K.S
 		pic.custom_minimum_size.y = clampf(size.y * 0.36, 160 * K.S, 420 * K.S)
-		card.custom_minimum_size = Vector2(cw, size.y - top - 30 * K.S)
-		card.size = card.custom_minimum_size
-		card.position = Vector2((size.x - cw) / 2.0, top)
+		card.custom_minimum_size = Vector2(cw, 0)
+		card.anchor_left = 0.5
+		card.anchor_right = 0.5
+		card.anchor_top = 0.0
+		card.anchor_bottom = 1.0
+		card.offset_left = -cw / 2.0
+		card.offset_right = cw / 2.0
+		card.offset_top = 40 * K.S
+		card.offset_bottom = -30 * K.S
 	resized.connect(place)
 	card.minimum_size_changed.connect(place, CONNECT_DEFERRED)
 	place.call_deferred()
@@ -668,9 +698,15 @@ func _button(text: String, main: bool, fn: Callable) -> Control:
 func _count(chosen: Dictionary) -> void:
 	if not is_instance_valid(_cast):
 		return
+	# Out of range (the circle on the picture): it says how far, and Cast waits for a nearer aim.
+	var far: bool = is_instance_valid(_pic) and _pic.area_far()
+	if is_instance_valid(_far_l):
+		_far_l.visible = far
+		if far:
+			_far_l.text = "Out of range: %d ft away (range %d ft). Tap nearer to aim it." % [_pic.area_away_ft(), int(_pic.area_spec.get("range", 0))]
 	if is_instance_valid(_cast_l):
-		_cast_l.text = ("Cast on %d" % chosen.size()) if chosen.size() else "Tick who's in it"
-	_cast.modulate.a = 1.0 if chosen.size() else 0.5
+		_cast_l.text = "Out of range" if far else (("Cast on %d" % chosen.size()) if chosen.size() else "Tick who's in it")
+	_cast.modulate.a = 1.0 if chosen.size() and not far else 0.5
 
 func _area_row(row: Dictionary, chosen: Dictionary, pic: Control) -> Control:
 	var tk: Dictionary = row.tk

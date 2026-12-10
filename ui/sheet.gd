@@ -856,6 +856,8 @@ func _hp_pad_done(r: Dictionary) -> void:
 			var taken := int(a[0])
 			var hp0 := int(Rules.compute(ch).hitPoints.current)
 			var mx := int(Rules.compute(ch).hitPoints.max)
+			var temp0 := int(Rules.compute(ch).hitPoints.temp)
+			var fails0 := int(Play.death_saves(ch).fail)
 			Play.damage(ch, taken)
 			# Relentless Endurance and the like at 0 HP, as for the DM's hits (core/table_net.gd take_hit).
 			if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and taken - hp0 < mx:
@@ -870,6 +872,12 @@ func _hp_pad_done(r: Dictionary) -> void:
 				lines.append(["The %s's hit points ran out: you're yourself again" % str(ch.state.shapeDropped), t.accent])
 				ch.state.erase("shapeDropped")
 			lines.append(["Now %d / %d HP%s" % [int(hp.current), int(hp.max), (" · %d temp" % int(hp.temp)) if int(hp.temp) > 0 else ""], t.text])
+			# At a table, a line in its history (the DM sees it, and can Undo it).
+			var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+			if net != null:
+				net.hurt_said({"dmg": n, "type": ty, "taken": taken, "note": str(a[1]), "hp_lost": hp0 - int(hp.current), "temp_lost": temp0 - int(hp.temp),
+					"fails": maxi(0, int(Play.death_saves(ch).fail) - fails0) if hp0 <= 0 else 0, "hp": int(hp.current), "hp_max": int(hp.max),
+					"down": int(hp.current) <= 0, "dead": Play.death_state(ch) == "dead"})
 			_changed()
 			if taken > 0:
 				_conc_hit(taken)
@@ -1633,6 +1641,9 @@ func _hd_fill(v: VBoxContainer, st: Dictionary, holder: Control) -> void:
 		if is_instance_valid(holder):
 			again.call())
 	own.name = "HdOwn"
+	# Room around the words (the sheet's buttons have none at the sides; "I rolled" touched its edges).
+	roll.custom_minimum_size.x = 76 * K.S
+	own.custom_minimum_size.x = 100 * K.S
 	var ok := left > 0 or int(st.n) > 0
 	for b in [minus, plus, roll, own]:
 		b.modulate.a = 1.0 if ok else 0.45
