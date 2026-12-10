@@ -925,3 +925,58 @@ static func loose(walls: Array) -> Array:
 		if not on:
 			out.append(p)
 	return out
+
+# ---------- rooms in rooms, and rooms left without walls ----------
+
+# The rooms drawn wholly inside room i: its holes too (the user, 2026-12-10: "when a room shape ...
+# is drawn in another room area, it gains its own room shape, and the previous, outer room sees
+# that area as ... a hole"). Worked out each time, so moving or erasing the inner room counts.
+static func inner_rooms(rooms: Array, i: int) -> Array:
+	var out := []
+	var p := pts_of(rooms[i]) if i >= 0 and i < rooms.size() and rooms[i] is Dictionary else PackedVector2Array()
+	if p.size() < 3:
+		return out
+	for j in rooms.size():
+		if j != i and rooms[j] is Dictionary:
+			var q := pts_of(rooms[j])
+			if q.size() >= 3 and _inside(q, p):
+				out.append(j)
+	return out
+
+# Whether a point is in room i's own area: in it, not in a hole of it, not in a room inside it.
+static func in_area(rooms: Array, i: int, p: Vector2) -> bool:
+	if i < 0 or i >= rooms.size() or not (rooms[i] is Dictionary) or not in_room(rooms[i], p):
+		return false
+	for j in inner_rooms(rooms, i):
+		if in_room(rooms[j], p):
+			return false
+	return true
+
+# How much of an outline has a wall (door, window) along it: 0 to 1.
+static func walled_share(walls: Array, pts: PackedVector2Array) -> float:
+	var got := 0
+	var n := 0
+	for e in pts.size():
+		var a: Vector2 = pts[e]
+		var b: Vector2 = pts[(e + 1) % pts.size()]
+		var k := maxi(1, ceili(a.distance_to(b) / 0.25))
+		for i in k:
+			var m := a.lerp(b, (i + 0.5) / k)
+			n += 1
+			for w in walls:
+				if w is Dictionary and m.distance_to(Geometry2D.get_closest_point_to_segment(m, a_of(w), b_of(w))) < 0.05:
+					got += 1
+					break
+	return float(got) / n if n else 0.0
+
+# Rooms whose walls were mostly erased (less than half their outline walled) go too, so no tint
+# is left where the walls were. A gap (an archway) keeps the room. How many went.
+static func drop_open_rooms(rec: Dictionary) -> int:
+	var rooms := rooms_of(rec)
+	var walls := of(rec)
+	var gone := 0
+	for i in range(rooms.size() - 1, -1, -1):
+		if rooms[i] is Dictionary and walled_share(walls, pts_of(rooms[i])) < 0.5:
+			rooms.remove_at(i)
+			gone += 1
+	return gone

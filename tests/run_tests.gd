@@ -1006,6 +1006,16 @@ func _initialize() -> void:
 	mg_room.call(mg_in, Wl.box_pts(Vector2i(0, 0), Vector2i(10, 10)), "big")
 	mg_room.call(mg_in, Wl.box_pts(Vector2i(2, 2), Vector2i(4, 4)), "closet")
 	eq("a tap in a room inside a room: only the big one (nothing to merge)", Wl.merge_at(mg_in.rooms, Vector2(3, 3)), ["big"])
+	eq("a room inside a room: its own; the big one sees it as a hole (the closet isn't the big room's area)",
+		[Wl.room_at(mg_in.rooms, Vector2(3, 3)), Wl.inner_rooms(mg_in.rooms, 0), Wl.in_area(mg_in.rooms, 0, Vector2(3, 3)), Wl.in_area(mg_in.rooms, 0, Vector2(6, 6)), Wl.in_area(mg_in.rooms, 1, Vector2(3, 3))],
+		[1, [1], false, true, true])
+	var mg_er := {"walls": [], "rooms": []}
+	mg_room.call(mg_er, Wl.box_pts(Vector2i(0, 0), Vector2i(4, 4)), "e1")
+	mg_er.walls.remove_at(0)
+	eq("a wall erased from a room (an archway): the room stays", [snappedf(Wl.walled_share(mg_er.walls, Wl.pts_of(mg_er.rooms[0])), 0.01), Wl.drop_open_rooms(mg_er), mg_er.rooms.size()], [0.75, 0, 1])
+	mg_er.walls.remove_at(0)
+	mg_er.walls.remove_at(0)
+	eq("three of its four walls erased: the room goes (no tint left)", [Wl.drop_open_rooms(mg_er), mg_er.rooms.size()], [1, 0])
 	# Rooms merged in a ring round a yard: the yard stays out of the room (a hole).
 	var mg_yd := {"walls": [], "rooms": []}
 	mg_room.call(mg_yd, Wl.box_pts(Vector2i(0, 0), Vector2i(6, 2)), "y1")

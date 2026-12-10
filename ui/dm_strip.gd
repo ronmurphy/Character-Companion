@@ -484,6 +484,7 @@ func tap(p: Vector2) -> void:
 			if i >= 0:
 				_push()
 				walls.remove_at(i)
+				Walls.drop_open_rooms(mv.current())  # a room mostly without walls now: no tint left
 				_saved()
 				return
 			var r := Walls.room_at(_rooms(), sq)
@@ -501,6 +502,7 @@ func tap(p: Vector2) -> void:
 					_push()
 					for w in gone:
 						walls.erase(w)
+					Walls.drop_open_rooms(mv.current())
 					_saved()
 					return
 			_show_tip("Tap a wall, or inside a closed room.")
