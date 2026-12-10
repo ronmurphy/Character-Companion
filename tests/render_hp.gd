@@ -68,7 +68,7 @@ func _run() -> void:
 	var out: String = args[1]
 	var only := args.slice(2)
 	var map := OS.get_environment("MAP")
-	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast", "landed", "plain", "askpic", "addpic", "harm", "tgrey", "placeweb", "notice", "ring"]:  # plain: the sheet as it opens
+	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast", "landed", "plain", "askpic", "addpic", "harm", "tgrey", "placeweb", "notice", "ring", "summon"]:  # plain: the sheet as it opens
 		if only.size() and not (spec in only):
 			continue
 		_clear()
@@ -81,7 +81,7 @@ func _run() -> void:
 		net.role = ""
 		net.fight = {}
 		net.turn = {}
-		if spec in ["standup", "cone", "hurt", "range", "landed", "harm", "tgrey", "placeweb", "notice", "ring"]:
+		if spec in ["standup", "cone", "hurt", "range", "landed", "harm", "tgrey", "placeweb", "notice", "ring", "summon"]:
 			net.role = "guest"
 			net.table_name = "Morrow's table"
 			net.shared_file = map.get_file()
@@ -91,7 +91,9 @@ func _run() -> void:
 				{"id": "b", "name": "Goblin", "art": "goblin", "c": 14, "r": 11, "hp": 7}, {"id": "b2", "name": "Goblin 2", "art": "goblin", "c": 15, "r": 12, "hp": 7},
 				{"id": "b3", "name": "Goblin 3", "art": "goblin", "c": 12, "r": 15, "hp": 7}]}]
 			net._guest_players = [{"name": "Kheldar", "id": net.device_id()}, {"name": "Sela", "id": "y"}, {"name": "Eri", "id": "e"}, {"name": "Morrow", "id": "q", "dm": true}]
-			if spec in ["harm", "tgrey"]:  # one more, farther off: past the spell's or the sword's reach
+			if spec == "summon":  # Kheldar's Spiritual Weapon beside Goblin 3 (core/table_net.gd _summon_in)
+				ch.maps[0].tokens.append({"id": "w1", "name": "Spiritual Weapon", "of": net.device_id(), "who": "Kheldar", "color": "#d94f4f", "frame": "hex", "c": 13, "r": 15})
+			if spec in ["harm", "tgrey", "summon"]:  # one more, farther off: past the spell's or the sword's reach
 				ch.maps[0].tokens.append({"id": "o1", "name": "Ogre", "art": "ogre", "c": 19, "r": 8, "hp": 59})
 		if spec == "askpic":  # imported without a picture: the question, and Add a picture under the portrait
 			ch["id"] = "render-askpic"
@@ -225,6 +227,10 @@ func _run() -> void:
 				pic._aura_set = -1.0
 				pic._aura_step(0.0)
 				pic.queue_redraw()
+			"summon":
+				# Its turn: who it goes for, the distances from it (ui/target_pick.gd ask_from).
+				load("res://ui/target_pick.gd").ask_from(self, t, "Spiritual Weapon · moves up to 20 ft", "w1", 20)
+				await frames(3)
 			"notice":
 				var sg: Dictionary = load("res://core/srd_spells.gd").find("Spirit Guardians", "2014")
 				sg["prepared"] = true

@@ -2396,6 +2396,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 			_saved()
 			_send_tokens()
 			map_changed.emit()
+		"summon":
+			if p.state == "in":
+				_summon_in(str(p.device), m)
 		"point":
 			if p.state != "in" or str(m.get("file", "")) != shared_file:
 				return
@@ -2783,6 +2786,162 @@ func aim_my_token(target: String) -> void:
 	_saved()
 	_send_tokens()
 	map_changed.emit()
+
+# ---------- a player's summoned weapon on the map (core/srd_spells.gd SUMMONS) ----------
+# The user's pick B, 2026-12-09: Spiritual Weapon's token, put beside its target at the cast, then
+# walked to whoever it goes for each turn. The player's device asks; the host keeps it on the map
+# (a guest asks the host, the host does it itself): {id, name, of: the caster's device, who, color}.
+# "of", not "owner": an owner's tokens move with their own "move", and are theirs to drag.
+func summon_put(id: String, name: String, c: int, r: int) -> void:
+	_summon_send({"op": "put", "id": id, "name": name, "c": c, "r": r})
+
+# Along these squares (Vector2i, each a step), a square at a time so everyone sees it go.
+func summon_walk(id: String, path: Array) -> void:
+	_summon_send({"op": "walk", "id": id, "path": path.map(func(q): return [q.x, q.y])})
+
+func summon_gone(id: String) -> void:
+	_summon_send({"op": "gone", "id": id})
+
+func _summon_send(m: Dictionary) -> void:
+	m["t"] = "summon"
+	m["file"] = shared_file
+	if role == "guest" and _tcp != null:
+		_queue(_out, m)
+	elif role == "host":
+		_summon_in(device_id(), m)
+
+const SUMMON_STEP := 0.14  # seconds a square, as a monster walks (ui/map_view.gd walk_into_reach)
+
+func _summon_in(from: String, m: Dictionary) -> void:
+	if str(m.get("file", "")) != shared_file or from == "":
+		return
+	var rec := host_rec()
+	if not (rec.get("tokens") is Array):
+		return
+	var id := str(m.get("id", "")).substr(0, 24)
+	var tk := {}
+	for x in rec.tokens:
+		if x is Dictionary and str(x.get("id", "")) == id:
+			tk = x
+	if not tk.is_empty() and str(tk.get("of", "")) != from:
+		return  # someone else's token
+	match str(m.get("op", "")):
+		"put":
+			if id == "":
+				return
+			if tk.is_empty():
+				var caster := {}
+				for x in rec.tokens:
+					if x is Dictionary and (str(x.get("owner", "")) == from or (x.get("me", false) and from == device_id())):
+						caster = x
+				tk = {"id": id, "name": str(m.get("name", "")).substr(0, 40), "of": from, "who": str(caster.get("name", "")),
+					"color": str(caster.get("color", "#d9a84f")), "frame": "hex"}
+				rec.tokens.append(tk)
+			tk["c"] = clampi(int(m.get("c", 0)), -2, 500)
+			tk["r"] = clampi(int(m.get("r", 0)), -2, 500)
+		"walk":
+			if tk.is_empty() or not (m.get("path") is Array):
+				return
+			var path: Array = (m.path as Array).slice(0, 30)
+			for q in path:
+				if not (q is Array) or q.size() < 2 or not is_inside_tree():
+					break
+				tk["c"] = clampi(int(q[0]), -2, 500)
+				tk["r"] = clampi(int(q[1]), -2, 500)
+				MP.touch(rec)
+				_send_tokens()
+				map_changed.emit()
+				await get_tree().create_timer(SUMMON_STEP).timeout
+			_saved()
+			return
+		"gone":
+			if tk.is_empty():
+				return
+			rec.tokens.erase(tk)
+		_:
+			return
+	MP.touch(rec)
+	_saved()
+	_send_tokens()
+	map_changed.emit()
+
+# A square's feet on the table's map (5 unless its grid says).
+func grid_feet() -> int:
+	var g = host_rec().get("grid")
+	return maxi(1, int(g.get("feet", 5))) if g is Dictionary else 5
+
+func _tok_rect(x: Dictionary) -> Rect2i:
+	var M = load("res://core/monsters.gd")
+	var n: int = M.squares(M.token_size(x))
+	return Rect2i(int(x.get("c", 0)), int(x.get("r", 0)), n, n)
+
+# Where a summoned weapon appears: beside its target (the free square nearest you), else beside
+# you. null with no token of yours on the map, or no room.
+func summon_square(target: Dictionary):
+	var toks := table_tokens()
+	var mine := {}
+	var goal := {}
+	var others := []
+	for x in toks:
+		if not (x is Dictionary):
+			continue
+		others.append(_tok_rect(x))
+		if x.get("me", false) or str(x.get("owner", "")) == device_id():
+			mine = x
+		if not target.is_empty() and str(x.get("id", "")) == str(target.get("id", "-")):
+			goal = x
+	if mine.is_empty():
+		return null
+	if goal.is_empty():
+		goal = mine
+	var g: Dictionary = host_rec().get("grid", {}) if host_rec().get("grid") is Dictionary else {}
+	return load("res://core/fight.gd").beside(_tok_rect(goal), Vector2i(int(mine.get("c", 0)), int(mine.get("r", 0))), others,
+		int(g.get("across", 0)), int(g.get("down", 0)))
+
+# The squares a summoned weapon walks to get within 5 ft of a token (core/fight.gd approach: past
+# anyone, stopping on no one), as far as move_ft lets it. {path: [Vector2i…], reached}.
+func summon_path(id: String, target_id: String, move_ft: int) -> Dictionary:
+	var me := {}
+	var goal := {}
+	var others := []
+	for x in table_tokens():
+		if not (x is Dictionary):
+			continue
+		if str(x.get("id", "")) == id:
+			me = x
+			continue
+		others.append(_tok_rect(x))
+		if str(x.get("id", "")) == target_id:
+			goal = x
+	if me.is_empty() or goal.is_empty():
+		return {"path": [], "reached": false}
+	var g: Dictionary = host_rec().get("grid", {}) if host_rec().get("grid") is Dictionary else {}
+	return load("res://core/fight.gd").approach(Vector2i(int(me.get("c", 0)), int(me.get("r", 0))), 1, _tok_rect(goal), 1, [], others,
+		int(g.get("across", 0)), int(g.get("down", 0)), move_ft / grid_feet())
+
+# This device's summoned weapons that have ended (It's over, a long rest, its concentration
+# dropped, cast again): their tokens go (every half second, with the shape and the rings).
+var _summon_at := 0
+
+func _summon_tick() -> void:
+	if ch.is_empty() or is_dm_profile(ch) or role == "":
+		return
+	var now := Time.get_ticks_msec()
+	if now - _summon_at < 500:
+		return
+	_summon_at = now
+	var on := {}
+	for x in load("res://core/srd_spells.gd").summons_on(ch):
+		on[str(x.id)] = true
+	for tk in table_tokens():
+		if tk is Dictionary and str(tk.get("of", "")) == device_id() and not on.has(str(tk.get("id", ""))) and not _summon_going.has(str(tk.get("id", ""))):
+			_summon_going[str(tk.id)] = now
+			summon_gone(str(tk.id))
+	for k in _summon_going.keys():
+		if now - int(_summon_going[k]) > 5000:
+			_summon_going.erase(k)  # asked again after 5 s if it's still there (a lost message)
+
+var _summon_going := {}  # token id → when its removal was asked
 
 func move_mine(file: String, c: int, r: int) -> void:
 	if role == "guest" and _tcp != null:
@@ -3178,6 +3337,7 @@ func _process(_d: float) -> void:
 		_fight_tick()
 		_shape_tick()
 		_aura_tick()
+		_summon_tick()
 	var ping := now0 - _ping_at > PING_MS
 	if ping:
 		_ping_at = now0

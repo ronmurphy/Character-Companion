@@ -285,6 +285,9 @@ func status_list() -> Array:
 	# Its damage comes later, no concentration line to hold its Damage (Fire Shield, Glyph of Warding).
 	for n in SrdSpells.later_on(ch):
 		out.append({"key": "effect", "name": "%s: its damage comes later" % n, "col": dmg_col(), "info": _later_info.bind(str(n))})
+	# A summoned weapon (Spiritual Weapon): Move and attack, each turn (_summon_info).
+	for x in SrdSpells.summons_on(ch):
+		out.append({"key": "effect", "name": "%s: move and attack" % str(x.name), "col": hit_col(), "info": _summon_info.bind(str(x.name))})
 	for c in Play.conditions(ch):
 		out.append({"key": c, "name": c, "col": cond_col(c), "info": _cond_info.bind(c)})
 	# What ended with the last fight (core/table_net.gd _my_fight_over), for 10 minutes: Keep them.
@@ -2504,7 +2507,12 @@ func _upcast_known(sp: Dictionary, lv: int) -> bool:
 
 func _dice_at(sp: Dictionary, lv: int) -> String:
 	var dm: Dictionary = sp.computed.damage
-	return dice_at(sp, str(dm.dice) + (U.signed(dm.bonus) if dm.bonus else ""), lv)
+	var add := int(dm.bonus)
+	# "1d8 + your spellcasting ability modifier" (Spiritual Weapon): the modifier, when the sheet
+	# hasn't already added it.
+	if add == 0 and SrdSpells.adds_mod(sp):
+		add = int(s.abilities.get(str(sp.computed.get("ability", "")), {}).get("mod", 0))
+	return dice_at(sp, str(dm.dice) + (U.signed(add) if add else ""), lv)
 
 # Cast: spend the slot or use, then show the attack and damage rolls.
 func _cast(i: int, at_level: int, ritual := false) -> void:
@@ -2725,6 +2733,94 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			_send_area(sp, place, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how if saves else {})
 		else:
 			_send_attack(str(sp.name), int(hit_total) if hit_total != null else -1, false, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
+	# A weapon it summons (Spiritual Weapon): on the map beside its target, then sent each turn.
+	if SrdSpells.SUMMONS.has(str(sp.name)):
+		_summon_start(i, maxi(got, int(sp.level)))
+
+# ---------- a summoned weapon (the user's pick B, 2026-12-09) ----------
+# Spiritual Weapon, Arcane Sword, Arcane Hand (core/srd_spells.gd SUMMONS): its token goes on the
+# table's map beside who it was cast at (else beside you); each turn, Move and attack on the status
+# row: "the player assigns it a target every turn and it tries to go to the target within it's
+# range and tries to attack" (the user). It goes when it's over, at a long rest, or with the
+# concentration that holds it (core/table_net.gd _summon_tick).
+func _summon_start(i: int, lvl: int) -> void:
+	var n := str(s.spells[i].name)
+	SrdSpells.end_summon(ch, n)  # cast again: the old one goes
+	var id: String = load("res://core/table_net.gd").new_id()
+	SrdSpells.start_summon(ch, n, id, lvl, bool(s.spells[i].get("concentration")), _fight_id())
+	_changed()
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net == null or net.role == "":
+		return
+	var sq = net.summon_square(net.my_target())
+	if sq is Vector2i:
+		net.summon_put(id, n, sq.x, sq.y)
+
+func _summon_info(n: String) -> void:
+	var i := _spell_at(n)
+	var move: int = SrdSpells.summon_move(s.spells[i]) if i >= 0 else int(SrdSpells.SUMMONS.get(n, 20))
+	var conc: bool = i >= 0 and bool(s.spells[i].get("concentration"))
+	_info_sheet(n, hit_col(), "On your turn (a bonus action), pick who it goes for: it moves up to %d ft toward them and attacks if it gets within 5 ft. Its hit goes to the DM. It stays until you say it's over%s." % [move, " or your concentration ends" if conc else ", or a long rest"],
+		[["Move and attack", hit_col(), summon_turn.bind(n)], ["It's over", t.danger, func():
+			SrdSpells.end_summon(ch, n)
+			_changed()], ["Not now", t.text, func(): pass]])
+
+# Its turn: who it goes for (ui/target_pick.gd ask_from: the distances from it), it walks there by
+# the monsters' pathfinding (core/table_net.gd summon_path), and attacks when it got within 5 ft.
+# Off a table, or its token not on the map: the roll only, to tell the DM.
+func summon_turn(n: String) -> void:
+	var i := _spell_at(n)
+	var rec := {}
+	for x in SrdSpells.summons_on(ch):
+		if str(x.name) == n:
+			rec = x
+	if i < 0 or rec.is_empty() or not is_inside_tree() or s.spells[i].computed.damage == null:
+		return
+	var sp: Dictionary = s.spells[i]
+	var move := SrdSpells.summon_move(sp)
+	var net = get_tree().root.get_node_or_null("TableNet")
+	# Its token gone from the map (an Undo brought the spell back, the map was changed): back beside you.
+	if net != null and net.role != "" and not net.table_tokens().any(func(x): return str(x.get("id", "")) == str(rec.id)):
+		var sq = net.summon_square({})
+		if sq is Vector2i:
+			net.summon_put(str(rec.id), n, sq.x, sq.y)
+			await get_tree().create_timer(0.4).timeout
+			if not is_inside_tree():
+				return
+	var r: Dictionary = await TargetPick.ask_from(get_tree(), t, "%s · moves up to %d ft" % [n, move], str(rec.id), move)
+	if r.has("cancel") or (not r.has("skip") and str(r.get("id", "")) == ""):
+		return
+	var to_name := str(r.get("name", ""))
+	if net != null and net.role != "" and net.is_my_turn():
+		net.turn_use("bonus", "Bonus: " + n)
+	if not r.has("skip"):
+		var w: Dictionary = net.summon_path(str(rec.id), str(r.id), move)
+		var steps: int = (w.path as Array).size()
+		if steps:
+			net.summon_walk(str(rec.id), w.path)
+			await get_tree().create_timer(steps * net.SUMMON_STEP + 0.15).timeout
+			if not is_inside_tree():
+				return
+		if not w.reached:
+			_toast(n + " → " + to_name, [["It moves %d ft toward %s but can't get within 5 ft this turn. Nothing rolled." % [steps * int(net.grid_feet()), to_name], t.text2]], "")
+			return
+	var h: Array = await _hit_roll(int(U.orv(sp.computed.toHit, 0)), "%s to hit" % n)
+	if h.is_empty():
+		return
+	var head := n + (" → " + to_name if to_name != "" else "")
+	var tell: bool = r.has("skip")
+	if h[2] == 1:
+		_toast(head, h[3] + [[h[0], hit_col()], ["A miss, no damage.", t.text2]], [[str(h[1]), hit_col()]])
+		return
+	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
+	var dm: Array = await _damage_roll({"name": n, "damage": "%s %s" % [_dice_at(sp, maxi(int(rec.castAt), int(sp.level))), typ]}, h[2] == 20)
+	var lines: Array = h[3] + [[h[0], hit_col()], ["Damage: " + dm[0], dmg_col()]]
+	if tell:
+		lines.append(["Report it to the DM", t.accent])
+	_toast(head, lines, [[str(h[1]), hit_col()], [" / ", t.text2], [str(dm[1]), dmg_col()]], 6.0 if tell else 4.0)
+	if not tell and net != null and int(dm[1]) > 0:
+		net.send_attack({"who": str(U.dg(ch, "identity").get("name", "")), "attack": n, "to": to_name, "to_id": str(r.id),
+			"dmg": int(dm[1]), "type": typ, "crit": h[2] == 20, "save": false, "roll": int(h[1])})
 
 # A spell's damage that comes after the cast (SrdSpells.damage_when: Spirit Guardians as a creature
 # starts its turn there, Moonbeam, a Web set alight), rolled when it happens, with the dice of the

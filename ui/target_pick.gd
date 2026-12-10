@@ -82,6 +82,24 @@ static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int,
 	var r: Dictionary = await p.done
 	return r
 
+# A summoned weapon's target (the user's pick B, 2026-12-09): who it goes for, the distances from
+# its own square; greyed past where it can get to and still hit (move_ft + 5 ft). Any time at a
+# table (not only on your turn). Your own token's aim stays. {id, name}, {cancel} or {skip} (no
+# table, or its token isn't on the map).
+static func ask_from(tree: SceneTree, theme: Dictionary, what: String, from_id: String, move_ft: int) -> Dictionary:
+	var net = tree.root.get_node_or_null("TableNet")
+	if net == null or net.role == "":
+		return {"skip": true}
+	var p = load("res://ui/target_pick.gd").new()
+	if not p.setup(tree, theme, what, move_ft + 5, move_ft + 5, from_id):
+		p.free()
+		return {"skip": true}
+	tree.root.add_child(p)
+	var r: Dictionary = await p.done
+	return r
+
+var _from := ""  # a summoned weapon's token id: distances from it, and it's its target, not yours
+
 # The table's tokens: the map's on screen when there is one, else the net's copy.
 func _find(tree: SceneTree) -> void:
 	var f := table_toks(tree)
@@ -128,7 +146,7 @@ static func can_reach(tree: SceneTree, target_id: String, reach_ft: int) -> bool
 
 # Not a player's: a monster or NPC the DM put down (with a picture or without).
 static func _monster(tk: Dictionary) -> bool:
-	return not tk.get("me", false) and str(tk.get("owner", "")) == ""
+	return not tk.get("me", false) and str(tk.get("owner", "")) == "" and not tk.has("of")  # of: a player's summoned weapon
 
 static func _span(tk: Dictionary) -> int:
 	return Monsters.squares(Monsters.token_size(tk))
@@ -141,13 +159,19 @@ static func gap(a: Dictionary, b: Dictionary) -> int:
 	var dy := maxi(0, maxi(int(b.get("r", 0)) - (int(a.get("r", 0)) + na - 1), int(a.get("r", 0)) - (int(b.get("r", 0)) + nb - 1)))
 	return maxi(dx, dy)
 
-func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_ft := -1) -> bool:
+func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_ft := -1, from_id := "") -> bool:
 	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
 	_find(tree)
+	_from = from_id
+	if from_id != "":
+		_mine = -1
+		for k in _toks.size():
+			if str(_toks[k].get("id", "")) == from_id:
+				_mine = k
 	if _mine < 0:
 		return false
 	var me: Dictionary = _toks[_mine]
-	var now := str(me.get("target", ""))
+	var now := str(me.get("target", "")) if from_id == "" else ""
 	var reach := maxi(1, reach_ft / 5)
 	var rows := []
 	for i in _toks.size():
@@ -169,7 +193,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	K.full(dim)
 	add_child(dim)
 	K.on_tap(dim, _finish.bind({"cancel": true}))
-	var v := K.VB(6, [K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.L("Who are you attacking?", t.fh, 18, t.text)])
+	var v := K.VB(6, [K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.L("Who does it go for?" if from_id != "" else "Who are you attacking?", t.fh, 18, t.text)])
 	# No map on this screen (a phone held upright): a still picture of the table's map above the
 	# list, names over the tokens, to see who's where (the user's pick A, 2026-12-08).
 	if _map == null and _net != null:
@@ -197,7 +221,10 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	sc.add_child(list)
 	var vs := tree.root.get_visible_rect().size
 	v.add_child(sc)
-	if greyed:
+	if greyed and from_id != "":
+		v.add_child(K.L("Greyed: farther than it can go and still hit (%d ft, then 5 ft). Picked anyway, it goes as far as it can." % (reach_ft - 5),
+			t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	elif greyed:
 		# Past its reach, greyed (the user, 2026-12-09); still there to pick: the app never stops anyone.
 		v.add_child(K.L("Greyed: farther than %s reaches (%s)." % [what if what != "" else "it", reach_words(max_ft if max_ft > 0 else reach_ft)],
 			t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -322,6 +349,12 @@ static func reach_words(ft: int) -> String:
 # By id, found again now: tokens may have come or gone while the list was open (review, 2026-12-07).
 func _pick(id: String) -> void:
 	var nm := ""
+	if _from != "":
+		for tk in _toks:
+			if id != "" and str(tk.get("id", "")) == id:
+				nm = str(tk.get("name", ""))
+		_finish({"id": id if nm != "" else "", "name": nm})
+		return
 	if _map != null and is_instance_valid(_map) and _map.is_inside_tree():
 		var toks: Array = _map._tokens()
 		var mine: int = _map._my_token()

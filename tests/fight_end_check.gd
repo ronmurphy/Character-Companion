@@ -14,6 +14,7 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 const InApp := preload("res://core/in_app.gd")
 const Themes := preload("res://ui/themes.gd")
 const SFX0 := preload("res://ui/fx/spell_fx.gd")
+const TargetPick := preload("res://ui/target_pick.gd")
 
 var fails := 0
 
@@ -89,6 +90,14 @@ func _run() -> void:
 	Play.concentrate(ch, "Hunter's Mark", "")
 	SrdSpells.set_mark(ch, "Hunter's Mark", "g3", "Goblin 3")
 	eq("a mark cast before the fight, its creature down: it ends", Play.end_of_fight(ch, "f1", true).ended, ["Hunter's Mark"])
+	SrdSpells.start_summon(ch, "Spiritual Weapon", "w9", 2, false, "f1")
+	SrdSpells.start_summon(ch, "Arcane Sword", "w8", 7, false, "")
+	var rs: Dictionary = Play.end_of_fight(ch, "f1")
+	eq("a Spiritual Weapon cast in the fight ends with it; one from before stays", [rs.ended, SrdSpells.summons_on(ch).map(func(x): return x.name)], [["Spiritual Weapon"], ["Arcane Sword"]])
+	Play.undo_end_of_fight(ch, rs.undo)
+	eq("Undo: back", SrdSpells.summons_on(ch).map(func(x): return x.id), ["w8", "w9"])
+	SrdSpells.end_summon(ch, "Spiritual Weapon")
+	SrdSpells.end_summon(ch, "Arcane Sword")
 
 	# 2. At the table: a player's device hears the fight is over; the banner says what ended, Undo.
 	var img := Image.create(600, 400, false, Image.FORMAT_RGB8)
@@ -508,6 +517,7 @@ func _run() -> void:
 		root.add_child(still2)
 		still2._draw_auras()
 		eq("the phone's picture: both rings, under the tokens", [still2._aura_rects.size(), still2._aura_rects.values().all(func(r): return r.show_behind_parent)], [2, true])
+		await frames(1)
 		still2.free()
 		Play.end_concentration(ch)
 		SrdSpells.end_later(ch, "Fire Shield")
@@ -517,6 +527,85 @@ func _run() -> void:
 		mv._canvas.queue_redraw()
 		await frames(2)
 		eq("the rings gone", mv._aura_rects.size(), 0)
+		# A summoned weapon (the user's pick B, 2026-12-09): "the player assigns it a target every
+		# turn and it tries to go to the target within it's range and tries to attack".
+		eq("how far each moves; Spiritual Weapon adds the modifier, Arcane Hand's fist doesn't",
+			[SrdSpells.summon_move(SrdSpells.find("Spiritual Weapon", "2014")), SrdSpells.summon_move(SrdSpells.find("Arcane Sword", "2024")),
+			SrdSpells.summon_move(SrdSpells.find("Arcane Hand", "2014")), SrdSpells.adds_mod(SrdSpells.find("Spiritual Weapon", "2014")),
+			SrdSpells.adds_mod(SrdSpells.find("Arcane Hand", "2014"))], [20, 30, 60, true, false])
+		eq("beside a goblin: the free square nearest you", Fight.beside(Rect2i(14, 8, 1, 1), Vector2i(12, 12), [Rect2i(14, 8, 1, 1)], 30, 20), Vector2i(13, 9))
+		net.role = "host"
+		net.dm = "q"
+		var dm_peer := {"state": "in", "device": "q", "out": [], "name": "Morrow", "char": ""}
+		net.peers = {77: dm_peer}
+		seed(7)
+		var swp: Dictionary = SrdSpells.find("Spiritual Weapon", "2014")
+		swp["prepared"] = true
+		swp["uses"] = {"max": 3, "used": 0}
+		ch.spells.append(swp)
+		sh.rebuild()
+		await frames(2)
+		sh._cast(ch.spells.size() - 1, -1)
+		await frames(6)
+		var mine_w := func(): return net.table_tokens().filter(func(x): return str(x.get("of", "")) == net.device_id())
+		var wt: Array = mine_w.call()
+		eq("cast: its token on the map, in your colour", [wt.size(), str(wt[0].get("name", "")) if wt.size() else "", str(wt[0].get("color", "")) if wt.size() else ""],
+			[1, "Spiritual Weapon", str(me_tk.get("color", ""))])
+		if wt.size():
+			eq("beside you (nobody aimed at)", TargetPick.gap(wt[0], me_tk), 1)
+			eq("no turn of its own, not a target, not a monster's either", [Fight.start(net.table_tokens(), "h").list.any(func(e): return str(e.id) == str(wt[0].id)), TargetPick._monster(wt[0])], [false, false])
+		eq("on the status row: Move and attack", sh.status_list().map(func(x): return str(x.name)).has("Spiritual Weapon: move and attack"), true)
+		sh._summon_info("Spiritual Weapon")
+		await frames(2)
+		eq("its card", [_texts(root).has("Move and attack"), _texts(root).has("It's over")], [true, true])
+		_tap_text(root, "Not now")
+		await frames(2)
+		# Its turn: the goblin picked, it walks within 5 ft of it and attacks; the hit goes to the DM.
+		var g1: Dictionary = {}
+		for x in net.table_tokens():
+			if str(x.get("id", "")) == "g1":
+				g1 = x
+		g1["c"] = int(wt[0].c) + 4 if wt.size() else 16
+		g1["r"] = int(wt[0].r) if wt.size() else 12
+		sh.summon_turn("Spiritual Weapon")
+		await frames(3)
+		eq("who does it go for? (from its square)", _texts(root).has("Who does it go for?"), true)
+		_tap_text(root, "Goblin")
+		await create_timer(1.6).timeout
+		wt = mine_w.call()
+		if wt.size():
+			eq("it walked within 5 ft of the goblin", TargetPick.gap(wt[0], g1), 1)
+		var sent := []
+		var buf := PackedByteArray()
+		for b in dm_peer.out:
+			buf.append_array(b)
+		for line in buf.get_string_from_utf8().split("\n", false):
+			var msg = JSON.parse_string(line)
+			if msg is Dictionary and msg.get("m") is Dictionary and str(msg.m.get("t", "")) == "attack":
+				sent.append(msg.m.r)
+		var missed: bool = _texts(root).has("A miss, no damage.")
+		print("     sent to the DM: ", sent.map(func(a): return "%s → %s: %d %s, roll %d" % [a.attack, a.to, a.dmg, a.type, a.get("roll", -1)]), " missed: ", missed)
+		eq("its attack to the DM (or a natural 1)", missed or sent.any(func(a): return str(a.attack) == "Spiritual Weapon" and str(a.to_id) == "g1" and int(a.dmg) > 0), true)
+		# Too far: it goes as far as it can, nothing rolled.
+		g1["c"] = int(wt[0].c) + 12 if wt.size() else 28
+		var n_sent: int = dm_peer.out.size()
+		sh.summon_turn("Spiritual Weapon")
+		await frames(3)
+		eq("greyed past 20 ft + 5", _texts(root).has("Greyed: farther than it can go and still hit (20 ft, then 5 ft). Picked anyway, it goes as far as it can."), true)
+		_tap_text(root, "Goblin")
+		await create_timer(1.2).timeout
+		wt = mine_w.call()
+		if wt.size():
+			eq("4 squares nearer, out of reach: nothing rolled", [TargetPick.gap(wt[0], g1), dm_peer.out.size() == n_sent or not dm_peer.out.slice(n_sent).any(func(b): return b.get_string_from_utf8().contains("attack"))], [8, true])
+		SrdSpells.end_summon(ch, "Spiritual Weapon")
+		net._summon_at = 0
+		net._summon_tick()
+		eq("It's over: its token goes", mine_w.call().size(), 0)
+		ch.spells.remove_at(ch.spells.size() - 1)
+		sh.rebuild()
+		net.role = "guest"
+		net.dm = ""
+		net.peers = {}
 	# The looks: every spell's look exists and compiles to a shader; cones, lines and cubes have theirs.
 	var SFX = load("res://ui/fx/spell_fx.gd")
 	var missing := []

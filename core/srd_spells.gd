@@ -149,6 +149,57 @@ static func auras(ch: Dictionary) -> Array:
 		out.append(a)
 	return out
 
+# Things a spell puts on the map that the caster sends at someone each turn (the user's pick B,
+# 2026-12-09: "the player assigns it a target every turn and it tries to go to the target within
+# it's range and tries to attack"): it moves, then attacks a creature within 5 ft of it with the
+# spell's own attack. How far it moves: the spell's text ("up to 20 feet"), else this.
+const SUMMONS := {"Spiritual Weapon": 20, "Arcane Sword": 20, "Arcane Hand": 60}
+
+static func summon_move(sp: Dictionary) -> int:
+	var m := RegEx.create_from_string("up to (\\d+) feet").search(str(sp.get("description", "") if sp.get("description") != null else ""))
+	return int(m.get_string(1)) if m != null else int(SUMMONS.get(str(sp.get("name", "")), 20))
+
+# Cast: on the map from now on (its token's id), at the slot it was cast with; conc: it ends with
+# the concentration.
+static func start_summon(ch: Dictionary, name: String, id: String, lvl: int, conc: bool, fight_id := "") -> void:
+	if not (_st(ch).get("summons") is Dictionary):
+		ch.state["summons"] = {}
+	ch.state.summons[name] = {"id": id, "castAt": lvl, "conc": conc, "fight": fight_id, "at": int(Time.get_unix_time_from_system())}
+
+# Over (It's over, cast again): its token's id, "" when there was none.
+static func end_summon(ch: Dictionary, name: String) -> String:
+	var l = _st(ch).get("summons")
+	if not (l is Dictionary) or not l.has(name):
+		return ""
+	var id := str(l[name].get("id", "")) if l[name] is Dictionary else ""
+	l.erase(name)
+	return id
+
+# The ones on now: [{name, id, castAt}]. One held by concentration ends with it (dropped here).
+static func summons_on(ch: Dictionary) -> Array:
+	var l = _st(ch).get("summons")
+	if not (l is Dictionary):
+		return []
+	var conc := str(_st(ch).get("concentration", ""))
+	var out := []
+	for name in l.keys():
+		var x = l[name]
+		if not (x is Dictionary) or (x.get("conc", false) and conc != str(name)):
+			l.erase(name)
+			continue
+		out.append({"name": str(name), "id": str(x.get("id", "")), "castAt": int(x.get("castAt", 0))})
+	return out
+
+# Whether a spell's damage adds the caster's spellcasting modifier to its dice ("1d8 + your
+# spellcasting ability modifier": Spiritual Weapon, 2024's Arcane Sword and Flame Blade).
+static func adds_mod(sp: Dictionary) -> bool:
+	var d = sp.get("damage")
+	if not (d is Dictionary) or str(d.get("dice", "")) == "":
+		return false
+	var txt := str(sp.get("description", "") if sp.get("description") != null else "")
+	var m := RegEx.create_from_string("(\\d+d\\d+)\\s*(?:\\+|plus)\\s*your spellcasting ability modifier").search(txt)
+	return m != null and m.get_string(1) == str(d.dice)
+
 static func end_lasting(ch: Dictionary, name: String) -> void:
 	if _st(ch).get("lasting") is Dictionary:
 		ch.state.lasting.erase(name)

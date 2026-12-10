@@ -56,7 +56,7 @@ static func entry_for(tk: Dictionary, host_dev: String) -> Dictionary:
 static func start(tokens: Array, host_dev: String) -> Dictionary:
 	var f := new_fight()
 	for tk in tokens:
-		if tk is Dictionary and str(tk.get("id", "")) != "":
+		if tk is Dictionary and str(tk.get("id", "")) != "" and not tk.has("of"):  # a player's summoned weapon: no turn of its own
 			_insert(f, entry_for(tk, host_dev))
 	return f
 
@@ -68,7 +68,7 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String) -> boo
 	var ids := {}
 	var changed := false
 	for tk in tokens:
-		if tk is Dictionary and str(tk.get("id", "")) != "":
+		if tk is Dictionary and str(tk.get("id", "")) != "" and not tk.has("of"):
 			ids[str(tk.id)] = tk
 			var e := entry(f, str(tk.id))
 			if e.is_empty():
@@ -254,6 +254,25 @@ static func turn_kit(ch: Dictionary, computed: Dictionary) -> Dictionary:
 	if not walk_set:
 		sp.walk = 30
 	return {"attacks": attacks, "walk": sp.walk, "fly": sp.fly, "swim": sp.swim, "climb": sp.climb, "surge": surge, "cunning": cunning}
+
+# The free square beside goal (a token's rect) nearest to near: where a summoned weapon appears
+# (beside its target, else beside its caster). others: every token's rect; cols / rows: the map's
+# squares (0: no edge). null when every square around is taken.
+static func beside(goal: Rect2i, near: Vector2i, others: Array, cols: int, rows: int):
+	var best = null
+	var best_d := 1 << 30
+	for y in range(goal.position.y - 1, goal.end.y + 1):
+		for x in range(goal.position.x - 1, goal.end.x + 1):
+			var at := Vector2i(x, y)
+			if goal.has_point(at) or x < 0 or y < 0 or (cols > 0 and x >= cols) or (rows > 0 and y >= rows):
+				continue
+			if others.any(func(o): return (o as Rect2i).has_point(at)):
+				continue
+			var d := squares_between(at, near) * 100 + absi(at.x - near.x) + absi(at.y - near.y)
+			if d < best_d:
+				best_d = d
+				best = at
+	return best
 
 # Squares between two squares, as the user's table counts them: a diagonal step is one square.
 static func squares_between(a: Vector2i, b: Vector2i) -> int:

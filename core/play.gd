@@ -361,6 +361,7 @@ static func long_rest(ch: Dictionary) -> Array:
 	st["tempHp"] = 0
 	st.erase("shape")  # Wild Shape: back in your own shape
 	st.erase("later")  # Fire Shield, Glyph of Warding: over by now (core/srd_spells.gd start_later)
+	st.erase("summons")  # Spiritual Weapon: gone (its token too: core/table_net.gd _summon_tick)
 	st["deathSaves"] = {"success": 0, "fail": 0}
 	# A long rest removes one level of exhaustion (both editions).
 	if exhaustion(ch) > 0:
@@ -987,6 +988,20 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 		st["effects"] = U.ag(st, "effects").filter(func(x): return not (x in fx))
 		undo["effects"] = fx
 		ended.append_array(fx.map(func(x): return str(x)))
+	# A summoned weapon cast in this fight (2014's Spiritual Weapon lasts a minute, no concentration),
+	# or held by the concentration that just ended: gone (its token too, core/table_net.gd _summon_tick).
+	if st.get("summons") is Dictionary:
+		var gone := {}
+		for n in st.summons.keys():
+			var x = st.summons[n]
+			if x is Dictionary and ((fight_id != "" and str(x.get("fight", "")) == fight_id) or (x.get("conc", false) and str(n) == str(undo.get("conc", "")))):
+				gone[n] = (x as Dictionary).duplicate()
+		for n in gone:
+			st.summons.erase(n)
+			if not (str(n) in ended):
+				ended.append(str(n))
+		if gone.size():
+			undo["summons"] = gone
 	return {"ended": ended, "undo": undo}
 
 # Undo on the fight's-end message: all of it back (the conditions first: an incapacitating one
@@ -1006,6 +1021,11 @@ static func undo_end_of_fight(ch: Dictionary, undo: Dictionary) -> void:
 		if not (x in fx):
 			fx.append(x)
 	st["effects"] = fx
+	if undo.get("summons") is Dictionary and not undo.summons.is_empty():
+		if not (st.get("summons") is Dictionary):
+			st["summons"] = {}
+		for n in undo.summons:
+			st.summons[n] = (undo.summons[n] as Dictionary).duplicate()  # its token comes back on its next turn (summon_turn)
 
 # The CON save after taking damage while concentrating: DC 10 or half the damage, whichever is
 # higher (2024 caps it at 30).

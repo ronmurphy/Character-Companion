@@ -354,6 +354,9 @@ func _rings() -> Array:
 	for tk in toks:
 		var c := str(tk.get("color", "")) if tk is Dictionary else ""
 		var col := Color(c) if c != "" else Color(RINGS[out.size() % RINGS.size()])
+		if tk is Dictionary and tk.has("of") and c != "":
+			out.append(col)  # a summoned weapon: its caster's colour, the same on purpose
+			continue
 		if _near(col, gold) or out.any(func(o): return _near(o, col)):
 			for k in RINGS.size():
 				var p := Color(RINGS[(out.size() + k) % RINGS.size()])
