@@ -1023,6 +1023,8 @@ func _fight_over(was: Dictionary) -> void:
 # This device's character when a fight ends: what ends with it (core/play.gd end_of_fight), said
 # on the banner with an Undo, for a spell meant to go on (Hunter's Mark can last an hour).
 var _fight_end_undo := {}
+var _fight_end_said := []  # what ended, for the sheet's status row (fight_end_kept)
+var _fight_end_at := 0
 
 func _my_fight_over(was: Dictionary) -> void:
 	if role == "" or ch.is_empty() or is_dm_profile(ch):
@@ -1039,22 +1041,36 @@ func _my_fight_over(was: Dictionary) -> void:
 	if (r.ended as Array).is_empty():
 		return
 	_fight_end_undo = r.undo
+	_fight_end_said = r.ended
+	_fight_end_at = Time.get_ticks_msec()
 	_saved()
 	if is_inside_tree():
 		get_tree().call_group("cc_sheets", "outside_hit", 0)
 	turn_changed.emit()
 	say("fight_over", "The fight is over. Ended with it: %s." % _and(r.ended), 12, {"undo_fx": true})
 
+# What ended with the last fight, for 10 minutes after it (the sheet's status row: Keep them;
+# the banner's Undo goes after 12 seconds). [] when nothing, kept or forgotten.
+func fight_end_kept() -> Array:
+	if _fight_end_undo.is_empty() or Time.get_ticks_msec() - _fight_end_at > 600000:
+		return []
+	return _fight_end_said
+
+func fight_end_forget() -> void:
+	_fight_end_undo = {}
+	_fight_end_said = []
+
 func undo_fight_end() -> void:
 	if _fight_end_undo.is_empty() or ch.is_empty():
 		return
 	load("res://core/play.gd").undo_end_of_fight(ch, _fight_end_undo)
-	_fight_end_undo = {}
+	fight_end_forget()
 	_saved()
 	if is_inside_tree():
 		get_tree().call_group("cc_sheets", "outside_hit", 0)
 	turn_changed.emit()
-	dismiss()
+	if str(alert.get("kind", "")) == "fight_over":
+		dismiss()
 
 # Give out a record: each player in it gets their part. True when sent.
 func give_reward(id: String) -> bool:

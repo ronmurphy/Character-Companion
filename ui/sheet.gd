@@ -260,6 +260,10 @@ func status_list() -> Array:
 		out.append({"key": "effect", "name": str(n), "col": FX_COL, "info": _lasting_info.bind(str(n))})
 	for c in Play.conditions(ch):
 		out.append({"key": c, "name": c, "col": cond_col(c), "info": _cond_info.bind(c)})
+	# What ended with the last fight (core/table_net.gd _my_fight_over), for 10 minutes: Keep them.
+	var netf = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if netf != null and not netf.fight_end_kept().is_empty():
+		out.append({"key": "effect", "name": "Ended with the fight", "col": t.text2, "info": _fight_end_info})
 	var ex := Play.exhaustion(ch)
 	if ex > 0:
 		out.append({"key": "exhaustion", "name": "Exhaustion level %d" % ex, "col": cond_col("Exhaustion"), "info": _exh_info, "badge": str(ex)})
@@ -1936,6 +1940,18 @@ func _ask_type(name: String, picks: Array, last: String) -> String:
 		flow.add_child(c)
 	await holder.tree_exited
 	return got.t
+
+# The fight's end ended these (the user, 2026-12-09); a spell may last longer by the rules.
+func _fight_end_info() -> void:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var names: Array = net.fight_end_kept() if net != null else []
+	if names.is_empty():
+		return
+	var said := ", ".join(names.slice(0, names.size() - 1)) + " and " + str(names[-1]) if names.size() > 1 else str(names[0])
+	_info_sheet("Ended with the fight", t.text2, "%s ended when the fight did. If one goes on (Hunter's Mark can last an hour), Keep them puts them all back." % said,
+		[["Keep them", t.accent, func(): net.undo_fight_end()], ["OK", t.text, func():
+			net.fight_end_forget()
+			_changed_quiet()]])
 
 func _lasting_info(n: String) -> void:
 	var rd := SrdSpells.rider_of(ch, n)

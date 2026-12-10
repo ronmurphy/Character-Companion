@@ -67,7 +67,9 @@ static func my_pic(key: String) -> Texture2D:
 				return ImageTexture.create_from_image(img)
 	return null
 
-static func reload() -> void:
+# Read the files again at the next ask. Not reload(): that name is Godot's own Script.reload(),
+# which recompiled the script instead (found 2026-12-09).
+static func forget() -> void:
 	_all = {}
 	_mine = {}
 

@@ -105,6 +105,21 @@ func _run() -> void:
 		undo[0].gui_input.emit(u)
 	await frames(2)
 	eq("Undo puts them back and the message goes", [Play.concentration(ch), Play.has_condition(ch, "Prone"), net.alert.is_empty()], ["Hunter's Mark", true, true])
+	eq("kept: nothing left to keep", net.fight_end_kept(), [])
+	# Again, the banner gone: the sheet's status row has "Ended with the fight" for 10 minutes, Keep them.
+	net._guest_message({"t": "fight", "f": Fight.start([{"id": "me", "name": "Gwark da Nasty", "owner": net.device_id()}], net.device_id())})
+	Play.concentrate(ch, "Hunter's Mark", str(net.fight.id))
+	net._guest_message({"t": "fight", "f": {}})
+	net.dismiss()
+	var sh0 = load("res://ui/sheet.gd").new().setup(ch)
+	root.add_child(sh0)
+	await frames(2)
+	eq("the status row: Ended with the fight", sh0.status_list().map(func(x): return str(x.name)).has("Ended with the fight"), true)
+	net.say("rewards", "Something else", 5)
+	net.undo_fight_end()
+	eq("Keep them: it's back, the status goes, another message stays", [Play.concentration(ch), sh0.status_list().map(func(x): return str(x.name)).has("Ended with the fight"), str(net.alert.get("kind", ""))], ["Hunter's Mark", false, "rewards"])
+	net.dismiss()
+	sh0.queue_free()
 	Play.end_concentration(ch)
 	Play.set_condition(ch, "Prone", false)
 	net._guest_message({"t": "fight", "f": Fight.start([{"id": "me", "name": "Gwark da Nasty", "owner": net.device_id()}], net.device_id())})
@@ -114,6 +129,16 @@ func _run() -> void:
 
 	# 3. Misty Step: the file says 30 ft (any case); others don't teleport.
 	eq("in_app.json: Misty Step 30 ft, Dimension Door 500, Fire Bolt none", [InApp.teleport_ft("Misty Step"), InApp.teleport_ft("misty step"), InApp.teleport_ft("Dimension Door"), InApp.teleport_ft("Fire Bolt")], [30, 30, 500, 0])
+	# The DM's own in_app.json beside monsters.json: adds, and the same name replaces the app's.
+	InApp.dir = dir
+	var uf := FileAccess.open(dir.path_join("in_app.json"), FileAccess.WRITE)
+	uf.store_string(JSON.stringify({"spells": {"Fey Step": [{"do": "teleport", "ft": 30}], "Misty Step": [{"do": "teleport", "ft": 60}]}}))
+	uf.close()
+	InApp.forget()
+	eq("their own file: Fey Step added, Misty Step replaced, Dimension Door still the app's", [InApp.teleport_ft("Fey Step"), InApp.teleport_ft("Misty Step"), InApp.teleport_ft("Dimension Door")], [30, 60, 500])
+	DirAccess.remove_absolute(dir.path_join("in_app.json"))
+	InApp.forget()
+	eq("a monster's stat block: the archmage's misty step", InApp.teleports_in(load("res://core/monsters.gd").stats("archmage")), [{"name": "Misty Step", "ft": 30}])
 
 	# 4. The phone's Map screen, on Gwark's turn: the squares within 30 ft lit, the move free.
 	f = Fight.start([{"id": "me", "name": "Gwark da Nasty", "owner": net.device_id()}, {"id": "g1", "name": "Goblin", "art": "goblin"}], net.device_id())
@@ -147,8 +172,13 @@ func _run() -> void:
 	await frames(2)
 	var me: Dictionary = load("res://ui/table_map.gd").my_token(net)
 	eq("Gwark is there, no feet spent, the teleport used", [int(me.c), int(me.r), int(net.my_turn().get("moved", -1)), net.jump_now().is_empty()], [18, 6, 0, true])
+	net.start_jump("Misty Step", 30)
+	m.close()
+	eq("Back on the Map: the waiting teleport goes with it", net.jump_now().is_empty(), true)
+	m = load("res://ui/table_map.gd").open(sh, t)
+	await frames(3)
 	m._start(net, false)
-	eq("then the walk again, all of it left", [str(m._pic.banner).begins_with("Walk · "), str(m._pic.banner).contains(" ft left")], [true, true])
+	eq("then the walk again", [str(m._pic.banner).begins_with("Walk · "), str(m._pic.banner).contains(" ft left")], [true, true])
 	m.queue_free()
 
 	# 5. The map beside the sheet (a tablet, a laptop): dropped within 30 ft, free; farther, walked.
@@ -166,6 +196,12 @@ func _run() -> void:
 		eq("a drop within 30 ft: free, the teleport used", [int(net.my_turn().get("moved", -1)), net.jump_now().is_empty()], [0, true])
 		mv._drop(tk, from + Vector2i(-6, 2))
 		eq("the next drop is a walk again (2 squares)", int(net.my_turn().get("moved", -1)), 10)
+		# The DM's monster (the token menu's Misty Step): within 30 ft, no feet counted.
+		var gob: Dictionary = mv._tokens()[mv._token_index("g1")]
+		mv.start_token_jump(gob, "Misty Step", 30)
+		eq("a monster's teleport waits", mv.token_jump_now().get("ft", 0), 30)
+		mv._drop(gob, Vector2i(int(gob.c) + 5, int(gob.r)))
+		eq("dropped within 30 ft: used", [mv.token_jump_now().is_empty(), int(gob.c)], [true, 19])
 		net.start_jump("Misty Step", 30)
 		Fight.next(f)
 		eq("the turn moved on: the teleport is gone", net.jump_now().is_empty(), true)

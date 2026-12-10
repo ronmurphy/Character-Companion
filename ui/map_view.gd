@@ -896,12 +896,19 @@ func map_note(text: String, undo := Callable(), secs := 10.0) -> void:
 # off your turn; dropping your token on one spends no feet (_drop).
 func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
-	if net == null:
-		return
-	var jp: Dictionary = net.jump_now()
-	if jp.is_empty() and not net.is_my_turn():
-		return
-	var i := _my_token()
+	# The DM's monster teleporting (the token menu's Misty Step): around that token.
+	var jp: Dictionary = token_jump_now()
+	var i := _token_index(str(jp.get("id", ""))) if not jp.is_empty() else -1
+	var whose := "your token"
+	if i >= 0:
+		whose = str(toks[i].get("name", "it"))
+	else:
+		if net == null:
+			return
+		jp = net.jump_now()
+		if jp.is_empty() and not net.is_my_turn():
+			return
+		i = _my_token()
 	if i < 0:
 		return
 	var n := 0
@@ -936,12 +943,17 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	c.draw_rect(Rect2(o, side * (2 * n + 1)), Color(col, 0.7), false, 2.0 * K.S)
 	if not jp.is_empty():
 		# What to do, over the violet (the phone's Map screen says it in its banner).
-		var txt := "%s · drag your token to a violet square, up to %d ft" % [str(jp.what), int(jp.ft)]
+		var txt := "%s · drag %s to a violet square, up to %d ft" % [str(jp.what), whose, int(jp.ft)]
 		var fs := int(15 * K.S)
 		var f: Font = t.fb
 		var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var lp := Vector2(clampf(_square_center(at).x - w / 2.0, 12 * K.S, maxf(12 * K.S, c.size.x - w - 12 * K.S)),
 			clampf(o.y - 10 * K.S, fs + 8 * K.S, maxf(fs + 8 * K.S, c.size.y - 8 * K.S)))
+		# Under the turn order's bar (the top of the map): below the violet instead.
+		var box := Rect2(lp - Vector2(10 * K.S, fs), Vector2(w + 20 * K.S, fs * 1.6))
+		var want := Rect2(c.get_global_transform() * box.position, box.size)
+		if load("res://ui/turn_ui.gd").avoid(get_tree(), want) != want:
+			lp.y = clampf(o.y + side.y * (2 * n + 1) + fs + 10 * K.S, fs + 8 * K.S, maxf(fs + 8 * K.S, c.size.y - 8 * K.S))
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(0.08, 0.08, 0.1, 0.9)
 		sb.set_corner_radius_all(int(8 * K.S))
@@ -949,6 +961,31 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 		sb.set_border_width_all(maxi(1, int(1.5 * K.S)))
 		c.draw_style_box(sb, Rect2(lp - Vector2(10 * K.S, fs), Vector2(w + 20 * K.S, fs * 1.6)))
 		c.draw_string(f, lp + Vector2(0, -fs * 0.05), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.88, 0.8, 1.0))
+
+# The DM's token menu: a monster teleports (core/in_app.gd: its stat block names Misty Step).
+# {id, what, ft, at, when}: its squares violet; dropped on one, no feet counted. Until it's used,
+# the turn moves on or 5 minutes pass.
+var token_jump := {}
+
+func start_token_jump(tk: Dictionary, what: String, ft: int) -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	token_jump = {"id": str(tk.get("id", "")), "what": what, "ft": ft, "at": Time.get_ticks_msec(), "when": net._turn_key() if net != null else ""}
+	_canvas.queue_redraw()
+
+func token_jump_now() -> Dictionary:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if not token_jump.is_empty() and (Time.get_ticks_msec() - int(token_jump.at) > 300000 or str(token_jump.when) != (net._turn_key() if net != null else "")):
+		token_jump = {}
+	return token_jump
+
+func _token_index(id: String) -> int:
+	if id == "":
+		return -1
+	var toks := _tokens()
+	for k in toks.size():
+		if str(toks[k].get("id", "")) == id:
+			return k
+	return -1
 
 var _reach_kit := {}
 var _computed_cache := {}
@@ -1460,7 +1497,10 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 	tk.r = to.y
 	var netm = TableNet.running(get_tree())
 	var jp: Dictionary = netm.jump_now() if netm != null and tk.get("me", false) else {}
-	if not jp.is_empty() and Fight.squares_between(was, to) * MP.feet(current()) <= int(jp.ft):
+	var tj := token_jump_now()
+	if not tj.is_empty() and str(tk.get("id", "-")) == str(tj.id) and Fight.squares_between(was, to) * MP.feet(current()) <= int(tj.ft):
+		token_jump = {}  # the DM's monster teleported: no feet counted
+	elif not jp.is_empty() and Fight.squares_between(was, to) * MP.feet(current()) <= int(jp.ft):
 		netm.jump_done()  # a teleport (Misty Step): no feet spent
 	elif tk.get("me", false) and netm != null and netm.is_my_turn():
 		netm.turn_moved(Fight.squares_between(was, to), MP.feet(current()))

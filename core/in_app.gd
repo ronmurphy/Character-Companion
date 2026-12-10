@@ -5,29 +5,53 @@
 #   teleport {ft}: your token to a square within ft on the map, no movement spent (Misty Step: 30).
 #     The sheet's cast starts it (ui/sheet.gd _cast, TableNet.start_jump); the map lights the
 #     squares (ui/map_view.gd _draw_reach, ui/table_map.gd _start).
-# Read once, at the first ask. A spell's name matches in any case.
+# Read once, at the first ask (Reload on the DM's monsters reads it again). A name matches in any case.
+# The app's own file is built in; the DM's or player's own, in_app.json beside their monsters.json
+# (the user, 2026-12-09: "we already have a outside file that is read in, the monsters.json, we
+# should keep in_app.json file with that one"), adds to it: the same name replaces the app's. That
+# one is for homebrew and what the free rules haven't got, which the public app can't carry.
 extends RefCounted
 
 const FILE := "res://data/in_app.json"
 const VERBS := ["teleport"]
+const Monsters := preload("res://core/monsters.gd")
 
 static var _data := {}
+static var _shown := {}  # a lower-case name → as the file writes it
+static var dir := ""  # tests: their own folder
+
+static func my_file() -> String:
+	return (dir if dir != "" else Monsters.my_dir()).path_join("in_app.json")
+
+# Read the files again at the next ask. Not reload(): that name is Godot's own Script.reload(),
+# which recompiled the script instead (found 2026-12-09).
+static func forget() -> void:
+	_data = {}
+	_shown = {}
 
 static func data() -> Dictionary:
 	if _data.is_empty():
-		var d = JSON.parse_string(FileAccess.get_file_as_string(FILE)) if FileAccess.file_exists(FILE) else null
-		_data = {}
-		if d is Dictionary:
-			for sec in d:
-				if d[sec] is Dictionary:
-					var by := {}
-					for n in d[sec]:
-						if d[sec][n] is Array:
-							by[str(n).strip_edges().to_lower().replace("’", "'")] = (d[sec][n] as Array).filter(func(s): return s is Dictionary and str(s.get("do", "")) in VERBS)
-					_data[sec] = by
-		if _data.is_empty():
-			_data = {"spells": {}}
+		_data = Dictionary()
+		_data["spells"] = Dictionary()
+		_add(JSON.parse_string(FileAccess.get_file_as_string(FILE)) if FileAccess.file_exists(FILE) else null)
+		if FileAccess.file_exists(my_file()):
+			_add(JSON.parse_string(FileAccess.get_file_as_string(my_file())))
 	return _data
+
+static func _add(d) -> void:
+	if not (d is Dictionary):
+		return
+	for sec in d:
+		if not (d[sec] is Dictionary) or str(sec).begins_with("_"):
+			continue
+		if not _data.has(sec):
+			_data[sec] = Dictionary()
+		var by: Dictionary = _data[sec]
+		for n in d[sec]:
+			if d[sec][n] is Array:
+				_shown[str(n).strip_edges().to_lower().replace("’", "'")] = str(n).strip_edges()
+				by[str(n).strip_edges().to_lower().replace("’", "'")] = (d[sec][n] as Array).filter(func(s): return s is Dictionary and str(s.get("do", "")) in VERBS)
+		_data[sec] = by
 
 # A spell's steps ([] when the file has none for it).
 static func steps(section: String, name: String) -> Array:
@@ -39,3 +63,14 @@ static func teleport_ft(name: String) -> int:
 		if str(s.do) == "teleport":
 			return int(s.get("ft", 0))
 	return 0
+
+# The teleport spells a stat block names (a monster's Spellcasting: an archmage's misty step), for
+# the DM's token menu: [{name, ft}], in the file's order.
+static func teleports_in(block: Dictionary) -> Array:
+	var txt := JSON.stringify(block).to_lower()
+	var out := []
+	for n in (data().get("spells", {}) as Dictionary):
+		var ft := teleport_ft(str(n))
+		if ft > 0 and RegEx.create_from_string("\\b%s\\b" % str(n)).search(txt) != null:
+			out.append({"name": str(_shown.get(n, n)), "ft": ft})
+	return out

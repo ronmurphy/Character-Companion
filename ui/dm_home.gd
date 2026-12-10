@@ -274,7 +274,8 @@ var _asked := false  # sent to Android's "All files access" switch: reload on co
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_IN and _asked:
 		_asked = false
-		Monsters.reload()
+		Monsters.forget()
+		load("res://core/in_app.gd").forget()  # in_app.json sits beside monsters.json
 		MapView._art_cache.clear()
 		_monsters()
 
@@ -300,7 +301,8 @@ func _monsters() -> void:
 	var reload := K.P({"fill": t.bg.fill2, "radius": 16, "border": Color(t.accent, 0.5), "bw": 1.0},
 		K.HB(6, [K.center_v(K.icon("refresh", t.accent, 14)), K.L("Reload", t.fb, 14, t.accent)]), [12, 6, 12, 6])
 	K.on_tap(reload, func():
-		Monsters.reload()
+		Monsters.forget()
+		load("res://core/in_app.gd").forget()  # in_app.json sits beside monsters.json
 		MapView._art_cache.clear()
 		_monsters())
 	col.add_child(K.HB(10, [K.expand(back), K.center_v(reload)]))
@@ -311,7 +313,7 @@ func _monsters() -> void:
 			OS.request_permission(Monsters.ALL_FILES))
 		col.add_child(allow)
 		col.add_child(K.L("Android shows the pictures but hides monsters.json until \"All files access\" is on for Character Companion. The switch opens; turn it on and come back.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	col.add_child(K.L("Add your own in Documents/CharacterCompanion/Monsters: monsters.json (the same shape as the app's, a stat block per name) and a picture named after each, like owlbear-chief.png. Then Reload.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	col.add_child(K.L("Add your own in Documents/CharacterCompanion/Monsters: monsters.json (the same shape as the app's, a stat block per name) and a picture named after each, like owlbear-chief.png. An in_app.json there says what a spell does in the app (Misty Step: teleport 30 ft). Then Reload.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var keys: Array = Monsters.keys(MapView.MONSTERS + MapView.BEASTS)
 	keys.sort_custom(func(a, b): return MapView.monster_name(a) < MapView.monster_name(b))
 	for key in keys:

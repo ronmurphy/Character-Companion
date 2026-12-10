@@ -305,6 +305,10 @@ static func _mine(net) -> Dictionary:
 	return {}
 
 func close() -> void:
+	# A teleport waiting for its square (Misty Step) goes with the Map: Back is "not now".
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net != null:
+		net.jump_done()
 	if not is_queued_for_deletion():
 		queue_free()
 

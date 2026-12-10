@@ -12,6 +12,7 @@ const K := preload("res://ui/kit.gd")
 const TableNet := preload("res://core/table_net.gd")
 const Monsters := preload("res://core/monsters.gd")
 const TokenCopy := preload("res://core/token_copy.gd")
+const InApp := preload("res://core/in_app.gd")
 const U := preload("res://core/util.gd")
 
 const COPIES := [1, 2, 3, 5]
@@ -55,6 +56,11 @@ static func open(mv, p: Vector2) -> void:
 		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(Vector2i(int(tk.c), int(tk.r)), str(tk.get("id", ""))), null, "ruler"))
 		if not dm and mine and at_table:
 			v.add_child(row(mv, "Point here", func(): mv.point(Vector2i(int(tk.c), int(tk.r))), null, "every screen"))
+		# A monster whose stat block names a teleport spell (an archmage's Misty Step; core/in_app.gd):
+		# its squares light, and the DM drags it there.
+		if dm and str(tk.get("id", "")) != "":
+			for tp in InApp.teleports_in(Monsters.stats(str(tk.get("art", "")))):
+				v.add_child(row(mv, str(tp.name), func(): mv.start_token_jump(tk, str(tp.name), int(tp.ft)), null, "teleport %d ft" % int(tp.ft)))
 		if dm:
 			v.add_child(row(mv, "Open its card", func():
 				mv._sel = mv._tokens().find(tk)
