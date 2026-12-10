@@ -284,6 +284,25 @@ func _run() -> void:
 	if lines.size():
 		eq("its history line", load("res://ui/combat_log.gd").words(lines[0], t).slice(0, 2),
 			["%s casts Web" % me_name, "placed · its damage (2d4 fire) comes later: %s rolls it when it's needed and reports it to the DM" % me_name])
+	# A later one with no concentration (Guardian of Faith): on the status row until ended or a long
+	# rest, its Damage there (the review, 2026-12-09).
+	var gf: Dictionary = SrdSpells.find("Guardian of Faith", "2014")
+	gf["prepared"] = true
+	gf["uses"] = {"max": 2, "used": 0}
+	ch.spells.append(gf)
+	sh.rebuild()
+	await frames(2)
+	sh._cast(ch.spells.size() - 1, -1)
+	await frames(4)
+	var st_names: Array = sh.status_list().map(func(x): return str(x.name))
+	eq("Guardian of Faith: on the status row", [SrdSpells.later_on(ch), st_names.has("Guardian of Faith: its damage comes later")], [["Guardian of Faith"], true])
+	sh._later_info("Guardian of Faith")
+	await frames(2)
+	eq("its card: Roll the damage, It's over", [_texts(sh).has("Roll the damage"), _texts(sh).has("It's over")], [true, true])
+	Play.long_rest(ch)
+	eq("a long rest ends it", SrdSpells.later_on(ch), [])
+	ch.spells.remove_at(ch.spells.size() - 1)
+	sh.rebuild()
 	eq("special: the history's words", load("res://ui/combat_log.gd").later_sub({"who": "Sela", "dice": "4d6 force", "when": "special"}),
 		"its damage (4d6 force) only comes in a rare case: if it happens, Sela rolls it and reports it to the DM")
 	Play.end_concentration(ch)

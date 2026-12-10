@@ -360,6 +360,7 @@ static func long_rest(ch: Dictionary) -> Array:
 	st["damage"] = 0
 	st["tempHp"] = 0
 	st.erase("shape")  # Wild Shape: back in your own shape
+	st.erase("later")  # Fire Shield, Glyph of Warding: over by now (core/srd_spells.gd start_later)
 	st["deathSaves"] = {"success": 0, "fail": 0}
 	# A long rest removes one level of exhaustion (both editions).
 	if exhaustion(ch) > 0:

@@ -282,6 +282,9 @@ func status_list() -> Array:
 	# A lasting spell (Divine Favor in 5.2): on until ended or the fight it was cast in is over.
 	for n in SrdSpells.lasting_active(ch, _fight_id(), _fight_round()):
 		out.append({"key": "effect", "name": str(n), "col": FX_COL, "info": _lasting_info.bind(str(n))})
+	# Its damage comes later, no concentration line to hold its Damage (Fire Shield, Glyph of Warding).
+	for n in SrdSpells.later_on(ch):
+		out.append({"key": "effect", "name": "%s: its damage comes later" % n, "col": dmg_col(), "info": _later_info.bind(str(n))})
 	for c in Play.conditions(ch):
 		out.append({"key": c, "name": c, "col": cond_col(c), "info": _cond_info.bind(c)})
 	# What ended with the last fight (core/table_net.gd _my_fight_over), for 10 minutes: Keep them.
@@ -2335,6 +2338,21 @@ func _fight_end_info() -> void:
 			net.fight_end_forget()
 			_changed_quiet()]])
 
+func _later_info(n: String) -> void:
+	var i := _spell_at(n)
+	var dice := ""
+	if i >= 0 and s.spells[i].computed.damage != null:
+		var lv := maxi(int(ch.spells[i].get("castAt", 0)), int(s.spells[i].level))
+		dice = ("%s %s" % [_dice_at(s.spells[i], lv), str(U.orv(s.spells[i].computed.damage.get("type"), "")).to_lower()]).strip_edges()
+	var btns := []
+	if i >= 0:
+		btns.append(["Roll the damage", dmg_col(), roll_later.bind(i)])
+	btns.append(["It's over", t.danger, func():
+		SrdSpells.end_later(ch, n)
+		_changed()])
+	btns.append(["Not now", t.text, func(): pass])
+	_info_sheet(n, dmg_col(), "Its damage%s comes when it's triggered. When it's needed, roll it here and report it to the DM. It stays here until you say it's over, or a long rest." % (" (%s)" % dice if dice != "" else ""), btns)
+
 func _lasting_info(n: String) -> void:
 	var rd := SrdSpells.rider_of(ch, n)
 	_info_sheet(n, FX_COL, ("Your weapon hits deal an extra %s%s. " % [rd.dice, (" " + str(rd.type)) if rd.get("type") != null else ""] if not rd.is_empty() else "")
@@ -2612,6 +2630,8 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		dmg_total = sum
 	elif sp.computed.damage != null and when != "":
 		ch.spells[i]["castAt"] = maxi(got, int(sp.level))  # its dice when the damage comes (roll_later)
+		if when == "later" and not sp.get("concentration"):
+			SrdSpells.start_later(ch, str(sp.name))  # on the status row: no concentration line to hold it
 		later_dice = ("%s %s" % [_dice_at(sp, maxi(got, int(sp.level))), str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]).strip_edges()
 		lines.append([later_words(sp, later_dice, when), dmg_col() if when == "later" else t.text2])
 	elif sp.computed.damage != null:
@@ -2660,7 +2680,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	var head: String = sp.name + at + (" · level %d slot" % got if got > 0 and int(sp.level) > 0 and ch.spells[i].get("uses") == null else "")
 	if lines.is_empty():
 		lines.append(["Cast." if int(sp.level) == 0 else "Slot spent.", t.text])
-	if int(sp.level) > 0 or sp.get("concentration"):
+	if int(sp.level) > 0 or sp.get("concentration") or later_dice != "":
 		_changed()
 	else:
 		_changed_quiet()

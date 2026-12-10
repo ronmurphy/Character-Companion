@@ -108,6 +108,23 @@ static func start_lasting(ch: Dictionary, name: String, fight_id: String, round 
 		ch.state["lasting"] = {}
 	ch.state.lasting[name] = {"fight": fight_id, "round": round, "at": int(Time.get_unix_time_from_system()), "rounds": rounds}
 
+# A spell whose damage comes later and lasts without concentration (Fire Shield, Glyph of Warding,
+# Guardian of Faith): on the sheet's status row, its Damage a tap away, until its caster ends it or
+# a long rest (the review, 2026-12-09: once the cast's notice was gone nothing on screen said so).
+# No clock: a fight's minute takes far longer than a minute at the table.
+static func start_later(ch: Dictionary, name: String) -> void:
+	if not (_st(ch).get("later") is Dictionary):
+		ch.state["later"] = {}
+	ch.state.later[name] = {"at": int(Time.get_unix_time_from_system())}
+
+static func end_later(ch: Dictionary, name: String) -> void:
+	if _st(ch).get("later") is Dictionary:
+		ch.state.later.erase(name)
+
+static func later_on(ch: Dictionary) -> Array:
+	var l = _st(ch).get("later")
+	return l.keys() if l is Dictionary else []
+
 static func end_lasting(ch: Dictionary, name: String) -> void:
 	if _st(ch).get("lasting") is Dictionary:
 		ch.state.lasting.erase(name)

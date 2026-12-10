@@ -773,8 +773,7 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 	sc.add_child(list)
 	v.add_child(sc)
 	if _later:
-		sc.visible = false  # nobody to tick: the picture takes the room
-		frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		sc.visible = false  # nobody to tick
 	var cancel := _button("Cancel", false, func(): _finish({"cancel": true}))
 	_cast = _button("Cast on 0", true, func():
 		if (chosen.is_empty() and not _later) or pic.area_far():
@@ -801,6 +800,21 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 		var cw := minf(460 * K.S, size.x - 20 * K.S)
 		pic.custom_minimum_size.y = clampf(size.y * 0.36, 160 * K.S, 420 * K.S)
 		card.custom_minimum_size = Vector2(cw, 0)
+		if _later:
+			# Nobody to tick: the picture as tall as the map's shape needs (stretched to fill the card,
+			# it had dark bands above and below: the review, 2026-12-09), the card in the middle.
+			var ts: Vector2 = Vector2(pic.tex.get_size()) if pic.get("tex") != null else Vector2(4, 3)
+			pic.custom_minimum_size.y = clampf((cw - 32 * K.S) * ts.y / maxf(1.0, ts.x), 160 * K.S, size.y * 0.6)
+			card.anchor_left = 0.5
+			card.anchor_right = 0.5
+			card.anchor_top = 0.5
+			card.anchor_bottom = 0.5
+			var h := minf(card.get_combined_minimum_size().y, size.y - 40 * K.S)
+			card.offset_left = -cw / 2.0
+			card.offset_right = cw / 2.0
+			card.offset_top = -h / 2.0
+			card.offset_bottom = h / 2.0
+			return
 		card.anchor_left = 0.5
 		card.anchor_right = 0.5
 		card.anchor_top = 0.0
