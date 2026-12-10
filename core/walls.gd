@@ -1000,9 +1000,11 @@ static func drop_open_rooms(rec: Dictionary) -> int:
 
 # ---------- fog of war (the user, 2026-12-10: "a simple reveal room button the dm can click on, I
 # like how it is in your mock up, middle of the defined room") ----------
-# rec.fog: the DM switched fog on for this map. A room's "shown": revealed to the players. The
-# players see only the revealed rooms' own areas (a hole, or a room inside one, stays hidden until
-# it's revealed itself); the DM sees through the fog, dimmed.
+# rec.fog: the DM switched fog on for this map. A room's "shown": revealed to the players. Only the
+# rooms are fogged (the user, 2026-12-10: "the outside of the map (bridges, water, cave, etc) only
+# the rooms would normally be unseen"): a hidden room's own area is dark for the players (a room
+# inside it has its own reveal; a yard in it is outside); where rooms overlap, a revealed one wins.
+# The DM sees through the fog, dimmed.
 
 static func fog_on(rec: Dictionary) -> bool:
 	return rec.get("fog", false) == true
@@ -1016,20 +1018,57 @@ static func fog_image(rec: Dictionary, from: Vector2, to: Vector2, k := 8) -> Im
 	var h := clampi(ceili(size.y * k), 1, 4096)
 	var data := PackedByteArray()
 	data.resize(w * h)
-	data.fill(255)
+	data.fill(0)
 	var rooms := rooms_of(rec)
-	for i in rooms.size():
-		if not (rooms[i] is Dictionary) or rooms[i].get("shown", false) != true:
-			continue
-		var polys := [pts_of(rooms[i])]
-		polys.append_array(holes_of(rooms[i]))
-		for j in inner_rooms(rooms, i):
-			polys.append(pts_of(rooms[j]))
-		data = _fill(data, w, h, polys, from, Vector2(w / size.x, h / size.y))
+	for pass_shown in [false, true]:  # the hidden rooms dark, then the revealed ones clear
+		for i in rooms.size():
+			if not (rooms[i] is Dictionary) or (rooms[i].get("shown", false) == true) != pass_shown:
+				continue
+			var own := pts_of(rooms[i])
+			var polys := [own]
+			polys.append_array(holes_of(rooms[i]))
+			for j in inner_rooms(rooms, i):
+				if not same_room(own, pts_of(rooms[j])):
+					polys.append(pts_of(rooms[j]))
+			data = _fill(data, w, h, polys, from, Vector2(w / size.x, h / size.y), 0 if pass_shown else 255)
 	return Image.create_from_data(w, h, false, Image.FORMAT_L8, data)
 
-# 0 under the polygons, pixel centres, even-odd (so a hole or a room inside stays as it was).
-static func _fill(data: PackedByteArray, w: int, h: int, polys: Array, from: Vector2, k: Vector2) -> PackedByteArray:
+# Two rooms that are almost one (a room drawn again over another, or its walls moved a little: the
+# user, 2026-12-10, two Reveal buttons in one room): they overlap by most of the bigger one.
+static func same_room(a: PackedVector2Array, b: PackedVector2Array) -> bool:
+	if a.size() < 3 or b.size() < 3:
+		return false
+	var big := maxf(absf(_area(a)), absf(_area(b)))
+	if big < 0.01:
+		return false
+	var got := Geometry2D.intersect_polygons(a, b)
+	var top := -1
+	for k in got.size():
+		if top < 0 or absf(_area(got[k])) > absf(_area(got[top])):
+			top = k
+	var both := 0.0
+	for k in got.size():  # a hole in the overlap (turning the other way) counts against it
+		both += absf(_area(got[k])) * (1.0 if Geometry2D.is_polygon_clockwise(got[k]) == Geometry2D.is_polygon_clockwise(got[top]) else -1.0)
+	return both >= 0.8 * big
+
+# The rooms in groups of ones that are almost one (same_room): one Reveal button for each group.
+static func room_groups(rooms: Array) -> Array:
+	var groups := []
+	var put := {}
+	for i in rooms.size():
+		if not (rooms[i] is Dictionary) or pts_of(rooms[i]).size() < 3 or put.has(i):
+			continue
+		var g := [i]
+		put[i] = true
+		for j in range(i + 1, rooms.size()):
+			if not put.has(j) and rooms[j] is Dictionary and same_room(pts_of(rooms[i]), pts_of(rooms[j])):
+				g.append(j)
+				put[j] = true
+		groups.append(g)
+	return groups
+
+# val under the polygons, pixel centres, even-odd (so a hole or a room inside stays as it was).
+static func _fill(data: PackedByteArray, w: int, h: int, polys: Array, from: Vector2, k: Vector2, val := 0) -> PackedByteArray:
 	var edges := []
 	var top := INF
 	var bot := -INF
@@ -1059,7 +1098,7 @@ static func _fill(data: PackedByteArray, w: int, h: int, polys: Array, from: Vec
 			var x0 := maxi(0, ceili(xs[t] - 0.5))
 			var x1 := mini(w - 1, floori(xs[t + 1] - 0.5))
 			for x in range(x0, x1 + 1):
-				data[y * w + x] = 0
+				data[y * w + x] = val
 	return data
 
 # Whether the players see a point (in squares), from a fog_image over from..to.
@@ -1068,7 +1107,7 @@ static func fog_seen(img: Image, from: Vector2, to: Vector2, p: Vector2) -> bool
 		return true
 	var q := (p - from) / (to - from).max(Vector2.ONE) * Vector2(img.get_size())
 	if q.x < 0 or q.y < 0 or q.x >= img.get_width() or q.y >= img.get_height():
-		return false
+		return true  # off the map: no room there
 	return img.get_pixel(int(q.x), int(q.y)).r < 0.5
 
 # A room revealed to the players, or hidden again; or all of them at once (the Fog tool).

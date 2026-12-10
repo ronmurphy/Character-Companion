@@ -1061,8 +1061,14 @@ func _initialize() -> void:
 	Wl.reveal(fg_rec, 1, true)
 	var fg_c: bool = fg_seen.call(Vector2(3, 3))
 	Wl.reveal_all(fg_rec, false)
-	eq("fog: nothing seen at first; the big room revealed, its closet still hidden (and outside it); the closet revealed too; all hidden again",
-		[fg_a, fg_b, fg_c, fg_seen.call(Vector2(6, 6)), Wl.fog_on(fg_rec), Wl.fog_on({})], [[false, false], [true, false, false, true], true, false, true, false])
+	eq("fog: the rooms hidden at first; the big room revealed, its closet still hidden; outside the rooms always seen; the closet revealed too; all hidden again",
+		[fg_a, fg_b, fg_c, fg_seen.call(Vector2(6, 6)), Wl.fog_on(fg_rec), Wl.fog_on({})], [[false, false], [true, false, true, true], true, false, true, false])
+	var fg_dup := [Wl.new_room(Wl.box_pts(Vector2(0, 0), Vector2(6, 5))), Wl.new_room(Wl.box_pts(Vector2(0.3, 0), Vector2(6, 5.2))), Wl.new_room(Wl.box_pts(Vector2(1, 1), Vector2(3, 3))), Wl.new_room(Wl.box_pts(Vector2(8, 0), Vector2(10, 2)))]
+	eq("fog: a room drawn again over another (walls moved a little) shares its button; a closet in it and a room beside it don't",
+		[Wl.room_groups(fg_dup), Wl.same_room(Wl.pts_of(fg_dup[0]), Wl.pts_of(fg_dup[2]))], [[[0, 1], [2], [3]], false])
+	var fg_two := {"rooms": [fg_dup[0], fg_dup[1]], "fog": true}
+	fg_two.rooms[0]["shown"] = true
+	eq("fog: where two rooms overlap, the revealed one wins", Wl.fog_seen(Wl.fog_image(fg_two, Vector2.ZERO, Vector2(10, 10)), Vector2.ZERO, Vector2(10, 10), Vector2(3, 2.5)), true)
 	var fg_area := func(polys: Array) -> float:
 		var sum := 0.0
 		for q in polys:

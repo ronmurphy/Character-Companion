@@ -268,8 +268,11 @@ func _run() -> void:
 	mv._canvas.queue_redraw()
 	await frames(2)
 	var gob_at: Vector2 = mv._sq_px(Vector2(4.5, 3.5))
-	eq("a player: the goblin under the fog isn't drawn and can't be tapped; their own token shows", [mv._fog_hides(0), mv._token_at(gob_at), mv._fog_hides(1)], [true, -1, false])
+	eq("a player: the goblin under the fog isn't drawn and can't be tapped, it's a ? in the fight's list; their own token shows", [mv._fog_hides(0), mv._token_at(gob_at), mv.fog_hides_id("g1"), mv._fog_hides(1), mv.fog_hides_id("p1")], [true, -1, true, false, false])
 	ch["kind"] = "dm"
+	st._fog_switch()
+	st.undo()
+	eq("Undo brings the fog back on", Walls.fog_on(mv.current()), true)
 	st._fog_switch()
 	await frames(2)
 	eq("Fog off: nothing under it", [Walls.fog_on(mv.current()), mv._fogged.size()], [false, 0])

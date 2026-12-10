@@ -341,6 +341,21 @@ func _report_used(h: float) -> void:
 
 # ---------- faces ----------
 
+# The fight's list as this screen shows it: a monster under the fog (its room not revealed yet) is
+# a "?" on a player's screen, so its name and picture don't give it away (ui/map_view.gd).
+func _seen_list(f: Dictionary) -> Array:
+	var list: Array = f.get("list", []) if f.get("list") is Array else []
+	if _map == null or not is_instance_valid(_map) or not _map.has_method("fog_hides_id"):
+		return list
+	return list.map(func(e):
+		if not (e is Dictionary) or not _map.fog_hides_id(str(e.get("id", ""))):
+			return e
+		var x: Dictionary = e.duplicate()
+		x["name"] = "?"
+		x["art"] = ""
+		x["color"] = "#3a3f4c"
+		return x)
+
 func _tex_of(e: Dictionary) -> Texture2D:
 	if str(e.get("art", "")) != "":
 		return load("res://ui/map_view.gd").monster_pic(str(e.art))
@@ -430,7 +445,7 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 	var faces := K.HB(6)
 	var cur := str(f.get("cur", ""))
 	var small := 26.0 if sheet_only else 30.0
-	for e in f.get("list", []):
+	for e in _seen_list(f):
 		var on := str(e.id) == cur
 		var waiting: bool = e.get("init") == null
 		var col := K.VB(1)
@@ -600,7 +615,7 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 	var rows := K.VB(3)
 	var cur := str(f.get("cur", ""))
 	var m := _monster_now()
-	for e in f.get("list", []):
+	for e in _seen_list(f):
 		var on := str(e.id) == cur
 		var waiting: bool = e.get("init") == null
 		var info := K.VB(0)

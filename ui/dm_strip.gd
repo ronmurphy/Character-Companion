@@ -555,7 +555,8 @@ func tap(p: Vector2) -> void:
 			for pl in fog_pills():
 				if pill_rect(pl).grow(4 * K.S).has_point(p):
 					_push()
-					Walls.reveal(mv.current(), pl[0], not pl[2])
+					for ri in pl[3]:
+						Walls.reveal(mv.current(), ri, not pl[2])
 					_saved()
 					if not pl[2] and not Walls.fog_on(mv.current()):
 						_show_tip("Revealed. The fog is off on this map, so the players see it all: switch it on below.")
@@ -629,22 +630,24 @@ func _process(_dt: float) -> void:
 
 # ---------- Fog: Reveal and Hide in each room's middle, and the bar along the bottom ----------
 
-# The Fog tool's buttons: [room index, where (on the screen), shown], one in each room's middle (a
-# room inside a room has its own; the outer one's sits outside it).
+# The Fog tool's buttons: [room index, where (on the screen), shown, the rooms it reveals], one in
+# each room's middle (a room inside a room has its own; the outer one's sits outside it). Rooms
+# that are almost one (drawn again, or walls moved a little) share one (Walls.room_groups).
 func fog_pills() -> Array:
 	var rooms := _rooms()
 	var key := [rooms.hash()]
 	if key != _pills_for:
 		_pills_for = key
 		_pills = []
-		for i in rooms.size():
-			if not (rooms[i] is Dictionary) or Walls.pts_of(rooms[i]).size() < 3:
-				continue
+		for g in Walls.room_groups(rooms):
+			var i: int = g[0]
+			var own := Walls.pts_of(rooms[i])
 			var holes: Array = Walls.holes_of(rooms[i])
 			for j in Walls.inner_rooms(rooms, i):
-				holes.append(Walls.pts_of(rooms[j]))
-			_pills.append([i, Walls.middle(Walls.pts_of(rooms[i]), holes), rooms[i].get("shown", false) == true])
-	return _pills.map(func(pl): return [pl[0], mv._sq_px(pl[1]), pl[2]])
+				if not (j in g):
+					holes.append(Walls.pts_of(rooms[j]))
+			_pills.append([i, Walls.middle(own, holes), rooms[i].get("shown", false) == true, g])
+	return _pills.map(func(pl): return [pl[0], mv._sq_px(pl[1]), pl[2], pl[3]])
 
 const PILL_PX := 13.0
 
@@ -708,6 +711,7 @@ func _place_fog_bar() -> void:
 
 func _fog_switch() -> void:
 	var rec: Dictionary = mv.current()
+	_push()
 	rec["fog"] = not Walls.fog_on(rec)
 	_saved()
 	_fog_bar_show()
@@ -809,8 +813,10 @@ func undo() -> void:
 	var was: Dictionary = _undo.pop_back()
 	mv.current()["walls"] = was.walls
 	mv.current()["rooms"] = was.rooms
+	mv.current()["fog"] = was.get("fog", false) == true
 	_stop_run()
 	_saved()
+	_fog_bar_show()
 
 func _list() -> Array:
 	var rec: Dictionary = mv.current()
@@ -825,7 +831,7 @@ func _rooms() -> Array:
 	return rec.rooms
 
 func _push() -> void:
-	_undo.append({"walls": _list().duplicate(true), "rooms": _rooms().duplicate(true)})
+	_undo.append({"walls": _list().duplicate(true), "rooms": _rooms().duplicate(true), "fog": Walls.fog_on(mv.current())})
 	if _undo.size() > 60:
 		_undo.pop_front()
 

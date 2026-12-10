@@ -623,6 +623,7 @@ var _fog_to := Vector2.ONE
 var _fog_t := 0.0
 var _fog_set := 0.0
 var _fogged := {}  # token index → true: under the fog (hidden from a player, dimmed for the DM)
+var _fog_touch := 0  # when the map was last touched (msec): the drift rests after a minute without
 var _fog_dm := false
 
 func _fog_update(toks: Array) -> void:
@@ -649,6 +650,7 @@ func _fog_update(toks: Array) -> void:
 		_fog_key = []
 	if key != _fog_key:
 		_fog_key = key
+		_fog_touch = Time.get_ticks_msec()  # a room revealed: drift a while
 		_fog_from = from
 		_fog_to = to
 		_fog_img = Walls.fog_image(rec, from, to)
@@ -691,15 +693,21 @@ func _draw_fog_pills(c: Control) -> void:
 		var tw := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		c.draw_string(f, Vector2(r.get_center().x - tw / 2.0, r.get_center().y + fs * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, t.text if pl[2] else t.bg.fill2)
 
+# The same, by the token's id (ui/turn_ui.gd: a "?" in the fight's list).
+func fog_hides_id(id: String) -> bool:
+	var i := _token_index(id) if id != "" else -1
+	return i >= 0 and _fog_hides(i)
+
 # A token the player here doesn't see (under the fog).
 func _fog_hides(i: int) -> bool:
 	return _fogged.has(i) and not _fog_dm
 
 func _fog_drifts() -> bool:
-	return is_instance_valid(_fog_rect) and _fog_rect.visible and not _fog_dm and is_visible_in_tree()
+	return is_instance_valid(_fog_rect) and _fog_rect.visible and not _fog_dm and is_visible_in_tree() and Time.get_ticks_msec() - _fog_touch < 60000
 
 # The players' fog drifts: 5 steps a second on a phone or tablet, 10 on a computer (slow enough
-# that the steps don't show, and the screen isn't redrawn all the time).
+# that the steps don't show), and rests a minute after the map was last touched (the battery,
+# through a long session); a touch sets it going again.
 func _fog_step(d: float) -> void:
 	if not _fog_drifts():
 		return
@@ -1847,6 +1855,10 @@ static func _ink(bg: Color) -> Color:
 
 func _on_input(ev: InputEvent) -> void:
 	var _t0 := Time.get_ticks_usec()
+	if not (ev is InputEventMouseMotion and ev.button_mask == 0):
+		_fog_touch = Time.get_ticks_msec()  # the fog drifts again (_fog_drifts)
+		if _fog_drifts():
+			set_process(true)
 	_on_input_inner(ev)
 	PERF[2] += Time.get_ticks_usec() - _t0
 	PERF[3] += 1

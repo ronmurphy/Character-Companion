@@ -1,5 +1,5 @@
 // Fog of war over the map's picture (ui/map_view.gd _fog_update; core/walls.gd fog_image): dark,
-// softly clouded where the players haven't been, drifting slowly; wispy at a revealed room's edge.
+// softly clouded over the rooms the players haven't been in, drifting slowly; wispy outside them.
 // The DM's screen (see = 1) gets it see-through, dimmed, without the wisps.
 shader_type canvas_item;
 uniform sampler2D mask : filter_linear, repeat_disable;  // 1 hidden, 0 seen
@@ -34,10 +34,11 @@ void fragment() {
 		+ texture(mask, UV + vec2(0.0, px.y)).r + texture(mask, UV - vec2(0.0, px.y)).r);
 	float c = fbm(sq * 0.32 + vec2(t * 0.045, t * 0.02));
 	float c2 = fbm(sq * 0.75 - vec2(t * 0.03, -t * 0.035) + c * 1.6);
-	// Wisps only at the edge: fully hidden stays fully dark (nothing to peek through).
-	float edge = m * (1.0 - m) * 4.0;
+	// Wisps only on the outer side of the edge: a hidden room stays fully dark right up to its
+	// walls (nothing to peek through); the soft part falls outside it.
+	float edge = m * (1.0 - m) * 4.0 * step(m, 0.5);
 	float m2 = clamp(m + (c2 - 0.5) * 0.9 * edge * (1.0 - see), 0.0, 1.0);
-	float a = smoothstep(0.08, 0.92, m2);
+	float a = smoothstep(0.02, 0.5, m2);
 	vec3 col = mix(vec3(0.03, 0.035, 0.05), vec3(0.12, 0.13, 0.17), clamp(c * 0.7 + c2 * 0.5 - 0.15, 0.0, 1.0));
 	COLOR = vec4(col, a * mix(1.0, 0.62, see));
 }
