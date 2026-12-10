@@ -297,7 +297,7 @@ func _aura_step(d: float) -> void:
 	if _aura_rects.is_empty() or not is_visible_in_tree():
 		return
 	_aura_t += d
-	if _aura_t - _aura_set < 0.05:  # 20 times a second: smooth enough, lighter on a phone
+	if _aura_t - _aura_set < SpellFx.aura_step_s():  # 12 times a second on a phone, 20 on a computer
 		return
 	_aura_set = _aura_t
 	for r in _aura_rects.values():

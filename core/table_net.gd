@@ -2792,12 +2792,13 @@ func aim_my_token(target: String) -> void:
 # walked to whoever it goes for each turn. The player's device asks; the host keeps it on the map
 # (a guest asks the host, the host does it itself): {id, name, of: the caster's device, who, color}.
 # "of", not "owner": an owner's tokens move with their own "move", and are theirs to drag.
-func summon_put(id: String, name: String, c: int, r: int) -> void:
-	_summon_send({"op": "put", "id": id, "name": name, "c": c, "r": r})
+func summon_put(id: String, name: String, c: int, r: int, target := "") -> void:
+	_summon_send({"op": "put", "id": id, "name": name, "c": c, "r": r, "target": target})
 
-# Along these squares (Vector2i, each a step), a square at a time so everyone sees it go.
-func summon_walk(id: String, path: Array) -> void:
-	_summon_send({"op": "walk", "id": id, "path": path.map(func(q): return [q.x, q.y])})
+# Along these squares (Vector2i, each a step), a square at a time so everyone sees it go; target:
+# the token it's going for (its mark on every map, as a player's aim is), even with no step to take.
+func summon_walk(id: String, path: Array, target := "") -> void:
+	_summon_send({"op": "walk", "id": id, "path": path.map(func(q): return [q.x, q.y]), "target": target})
 
 func summon_gone(id: String) -> void:
 	_summon_send({"op": "gone", "id": id})
@@ -2839,10 +2840,16 @@ func _summon_in(from: String, m: Dictionary) -> void:
 				rec.tokens.append(tk)
 			tk["c"] = clampi(int(m.get("c", 0)), -2, 500)
 			tk["r"] = clampi(int(m.get("r", 0)), -2, 500)
+			_summon_aim(rec, tk, m)
 		"walk":
 			if tk.is_empty() or not (m.get("path") is Array):
 				return
+			_summon_aim(rec, tk, m)
 			var path: Array = (m.path as Array).slice(0, 30)
+			if path.is_empty():  # already beside it: only its mark moves
+				MP.touch(rec)
+				_send_tokens()
+				map_changed.emit()
 			for q in path:
 				if not (q is Array) or q.size() < 2 or not is_inside_tree():
 					break
@@ -2864,6 +2871,18 @@ func _summon_in(from: String, m: Dictionary) -> void:
 	_saved()
 	_send_tokens()
 	map_changed.emit()
+
+# Who a summoned weapon is going for: a token on the map that isn't itself or another weapon, else
+# nobody. It shows as a player's aim does (ui/map_view.gd _draw_targets: a little hex in its colour).
+func _summon_aim(rec: Dictionary, tk: Dictionary, m: Dictionary) -> void:
+	if not m.has("target"):
+		return
+	var to := str(m.get("target", "")).substr(0, 16)
+	var ok := false
+	for x in rec.tokens:
+		if x is Dictionary and to != "" and str(x.get("id", "")) == to and x != tk and not x.has("of"):
+			ok = true
+	tk["target"] = to if ok else ""
 
 # A square's feet on the table's map (5 unless its grid says).
 func grid_feet() -> int:

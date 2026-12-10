@@ -226,6 +226,14 @@ func _run() -> void:
 	eq("Spirit Guardians: its damage comes later; Dimension Door's only in a rare case; Fireball's now",
 		[SrdSpells.damage_when(ch, "Spirit Guardians"), SrdSpells.damage_when(ch, "Dimension Door"), SrdSpells.damage_when(ch, "Fireball")], ["later", "special", ""])
 	var me_name := str(ch.identity.name)
+	# Its spirits' type by the rules: radiant if good or neutral, necrotic if evil; the sheet's
+	# alignment says, else the cast asks (the review, 2026-12-09: always gold).
+	eq("Spirit Guardians' type by the sheet's alignment",
+		[SrdSpells.aura_type_fixed({"identity": {"alignment": "Chaotic Evil"}}, "Spirit Guardians"), SrdSpells.aura_type_fixed({"identity": {"alignment": "Lawful Good"}}, "Spirit Guardians"),
+		SrdSpells.aura_type_fixed({"identity": {"alignment": "NE"}}, "Spirit Guardians"), SrdSpells.aura_type_fixed({"identity": {"alignment": null}}, "Spirit Guardians"),
+		SrdSpells.aura_type_fixed({"identity": {"alignment": "Chaotic Evil"}}, "Fire Shield")], ["necrotic", "radiant", "necrotic", "", ""])
+	var al0 = ch.identity.get("alignment")
+	ch.identity["alignment"] = "Neutral Good"  # not asked: radiant
 	var n_log0: int = net.combat_log.size()
 	sh._cast(sgi, -1)
 	await frames(4)
@@ -347,6 +355,23 @@ func _run() -> void:
 	Play.long_rest(ch)
 	eq("a long rest: no ring", SrdSpells.auras(ch), [])
 	ch.spells.remove_at(ch.spells.size() - 1)
+	# Spirit Guardians with no alignment on the sheet: asked, good or evil spirits; evil's are necrotic.
+	var sg2: Dictionary = SrdSpells.find("Spirit Guardians", "2024")
+	sg2["prepared"] = true
+	sg2["uses"] = {"max": 2, "used": 0}
+	ch.spells.append(sg2)
+	ch.identity["alignment"] = null
+	sh.rebuild()
+	await frames(2)
+	sh._cast(ch.spells.size() - 1, -1)
+	await frames(3)
+	eq("no alignment: Spirit Guardians asks", [_texts(root).has("Spirit Guardians · good or evil spirits?"), _texts(root).has("Radiant: good or neutral")], [true, true])
+	eq("evil tapped", _tap_text(root, "Necrotic: evil"), true)
+	await frames(4)
+	eq("its spirits necrotic, its damage too", [SrdSpells.auras(ch).filter(func(a): return a.name == "Spirit Guardians").map(func(a): return a.dt), str(ch.spells[-1].get("lastType", ""))], [["necrotic"], "necrotic"])
+	Play.end_concentration(ch)
+	ch.spells.remove_at(ch.spells.size() - 1)
+	ch.identity["alignment"] = al0
 	sh.rebuild()
 	# A character imported without a picture (ui/roster.gd _add): asked once when the sheet opens,
 	# and "Add a picture" under the portrait until one is set (the user's pick A + C, 2026-12-09).
@@ -575,6 +600,21 @@ func _run() -> void:
 		wt = mine_w.call()
 		if wt.size():
 			eq("it walked within 5 ft of the goblin", TargetPick.gap(wt[0], g1), 1)
+			# Its mark on who it's going for, on every map (the review, 2026-12-09: no sign of it).
+			eq("going for the goblin: its mark", str(wt[0].get("target", "")), "g1")
+			net.summon_walk(str(wt[0].id), [], str(wt[0].id))
+			eq("not at itself", str(wt[0].get("target", "")), "")
+			net.summon_walk(str(wt[0].id), [], "g1")
+			eq("no step to take: the mark all the same", str(wt[0].get("target", "")), "g1")
+			# The DM's card for it: whose it is and who it's going for, and Remove; not a plain
+			# token's "No stat block" and hit points to type.
+			var card: Control = load("res://ui/dm_card.gd").summon(mv, wt[0], LineEdit.new(), null)
+			root.add_child(card)
+			await frames(1)
+			var cw: Array = _texts(card)
+			eq("the DM's card: whose, going for, Remove; no hit points", [cw.has("%s's spell, not a creature of yours" % str(me_tk.get("name", ""))), cw.has("Going for: " + str(g1.get("name", ""))),
+				cw.has("Remove"), cw.any(func(x): return str(x).contains("HIT POINTS") or str(x).contains("stat block"))], [true, true, true, false])
+			card.free()
 		var sent := []
 		var buf := PackedByteArray()
 		for b in dm_peer.out:

@@ -68,7 +68,7 @@ func _run() -> void:
 	var out: String = args[1]
 	var only := args.slice(2)
 	var map := OS.get_environment("MAP")
-	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast", "landed", "plain", "askpic", "addpic", "harm", "tgrey", "placeweb", "notice", "ring", "summon", "ringside"]:  # plain: the sheet as it opens
+	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast", "landed", "plain", "askpic", "addpic", "harm", "tgrey", "placeweb", "notice", "ring", "summon", "ringside", "dmsummon"]:  # plain: the sheet as it opens
 		if only.size() and not (spec in only):
 			continue
 		_clear()
@@ -81,7 +81,7 @@ func _run() -> void:
 		net.role = ""
 		net.fight = {}
 		net.turn = {}
-		if spec in ["standup", "cone", "hurt", "range", "landed", "harm", "tgrey", "placeweb", "notice", "ring", "summon", "ringside"]:
+		if spec in ["standup", "cone", "hurt", "range", "landed", "harm", "tgrey", "placeweb", "notice", "ring", "summon", "ringside", "dmsummon"]:
 			net.role = "guest"
 			net.table_name = "Morrow's table"
 			net.shared_file = map.get_file()
@@ -249,6 +249,32 @@ func _run() -> void:
 				mv._aura_step(0.0)
 				mv._canvas.queue_redraw()
 				await frames(3)
+			"dmsummon":
+				# The DM's map (ui/map_view.gd): Sela's Spiritual Weapon tapped, its card (ui/dm_card.gd
+				# summon); its little hex mark on Goblin 3 beside Sela's dot; Sela's spirits, evil: necrotic.
+				net._dm = net.device_id()
+				var toks: Array = ch.maps[0].tokens
+				for tk in toks:
+					if tk.id == "a":
+						tk.erase("me")
+						tk["owner"] = "x"
+					if tk.id == "k":
+						tk["target"] = "b3"
+				toks.append({"id": "w2", "name": "Spiritual Weapon", "of": "y", "who": "Sela", "color": "#4f8fd9", "frame": "hex", "c": 11, "r": 15, "target": "b3"})
+				net.combat_log.append({"id": "au3", "k": "fx", "fx": "aura", "dev": "y", "who": "Sela",
+					"auras": [{"kind": "spirits", "name": "Spirit Guardians", "feet": 15, "dt": "necrotic"}], "at": Time.get_unix_time_from_system()})
+				sh.queue_free()
+				var mv = load("res://ui/map_view.gd").new().setup(ch, t)
+				holder.add_child(mv)
+				mv.size = holder.size
+				await frames(4)
+				mv._sel = toks.size() - 1
+				mv._show_token_bar()
+				mv._aura_t = 1.3
+				mv._aura_set = -1.0
+				mv._aura_step(0.0)
+				mv._canvas.queue_redraw()
+				await frames(4)
 			"notice":
 				var sg: Dictionary = load("res://core/srd_spells.gd").find("Spirit Guardians", "2014")
 				sg["prepared"] = true

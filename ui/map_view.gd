@@ -797,12 +797,12 @@ func _draw_auras() -> void:
 	if not _aura_rects.is_empty():
 		set_process(true)
 
-# The rings move (20 times a second, while the map shows).
+# The rings move (12 times a second on a phone, 20 on a computer, while the map shows).
 func _aura_step(d: float) -> void:
 	if _aura_rects.is_empty() or not is_visible_in_tree():
 		return
 	_aura_t += d
-	if _aura_t - _aura_set < 0.05:  # 20 times a second: smooth enough, lighter on a phone
+	if _aura_t - _aura_set < SpellFx.aura_step_s():  # 12 times a second on a phone, 20 on a computer
 		return
 	_aura_set = _aura_t
 	for r in _aura_rects.values():
@@ -1299,6 +1299,12 @@ func _draw_targets(c: Control, toks: Array, bench: Dictionary, sqx: float) -> vo
 			var pp := ctr + Vector2(cos(ang), sin(ang)) * (r + pr * 0.4)
 			# A player's dot has a white rim, a monster's a dark one (a red player isn't a monster).
 			var monster := _is_monster(toks[on[j][k]])
+			if toks[on[j][k]].has("of"):
+				# A summoned weapon's mark is a little hex, its token's shape, beside its caster's dot
+				# in the same colour (the review, 2026-12-09: there was no sign of who it was going for).
+				c.draw_colored_polygon(K.frame_points("hex", pp, pr * 1.08 + 1.5 * K.S), Color(1, 1, 1, 0.95))
+				c.draw_colored_polygon(K.frame_points("hex", pp, pr * 1.08), aim_color(toks[on[j][k]]))
+				continue
 			c.draw_circle(pp, pr + 1.5 * K.S, Color(0, 0, 0, 0.85) if monster else Color(1, 1, 1, 0.95))
 			c.draw_circle(pp, pr, aim_color(toks[on[j][k]]))
 
@@ -2701,7 +2707,10 @@ func _show_token_bar() -> void:
 	close.tooltip_text = "Close the card"
 	var rows: Control
 	var title := "Token"
-	if not Monsters.stats(str(tk.get("art", ""))).is_empty():
+	if tk.has("of"):
+		rows = DmCard.summon(self, tk, field, close)
+		title = "Spell"
+	elif not Monsters.stats(str(tk.get("art", ""))).is_empty():
 		rows = DmCard.build(self, tk, field, look, close)
 		title = "Monster card"
 	elif tk.get("me", false) or str(tk.get("owner", "")) != "":
@@ -2771,7 +2780,7 @@ func _plain_hp_row(tk: Dictionary) -> Control:
 # attacking" when it's already your target.
 func _attack_chip(tk: Dictionary) -> Control:
 	var mine := _my_token()
-	if mine < 0 or tk.get("me", false):
+	if mine < 0 or tk.get("me", false) or tk.has("of"):  # of: a player's summoned weapon, nobody's target
 		return null
 	var toks := _tokens()
 	var already := str(tk.get("id", "")) != "" and str(toks[mine].get("target", "")) == str(tk.id)

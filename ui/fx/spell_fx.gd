@@ -283,6 +283,11 @@ static func aura_material(aura: Dictionary) -> ShaderMaterial:
 	m.set_shader_parameter("col_hot", Vector3(r[2].r, r[2].g, r[2].b))
 	return m
 
+# How often a ring moves, in seconds: 12 times a second on a phone or tablet (it may last 10
+# minutes: the battery; the review, 2026-12-09), 20 on a computer.
+static func aura_step_s() -> float:
+	return 1.0 / 12.0 if OS.has_feature("mobile") else 0.05
+
 # The rings on your own token, from your sheet (core/srd_spells.gd auras).
 static func auras_of_sheet(ch: Dictionary) -> Array:
 	return load("res://core/srd_spells.gd").auras(ch)

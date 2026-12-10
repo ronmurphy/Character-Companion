@@ -2591,7 +2591,13 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	var aura: Dictionary = SrdSpells.AURAS.get(str(sp.name), {})
 	if not (picks is Array) and aura.has("pick"):
 		picks = aura.pick.keys()
-	if picks is Array and picks.size() and (sp.computed.damage != null or aura.has("pick")):
+	var fixed: String = SrdSpells.aura_type_fixed(ch, str(sp.name))  # Spirit Guardians: the sheet's alignment says
+	if fixed != "":
+		if sp.computed.damage != null:
+			sp.computed.damage["type"] = fixed
+		ch.spells[i]["lastType"] = fixed
+		_changed_quiet()
+	elif picks is Array and picks.size() and (sp.computed.damage != null or aura.has("pick")):
 		var typ := await _ask_type(str(sp.name), picks, str(ch.spells[i].get("lastType", "")), aura.get("pick", {}), str(aura.get("ask", "which type?")))
 		if typ != "":
 			if sp.computed.damage != null:
@@ -2752,9 +2758,10 @@ func _summon_start(i: int, lvl: int) -> void:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net == null or net.role == "":
 		return
-	var sq = net.summon_square(net.my_target())
+	var aim: Dictionary = net.my_target()
+	var sq = net.summon_square(aim)
 	if sq is Vector2i:
-		net.summon_put(id, n, sq.x, sq.y)
+		net.summon_put(id, n, sq.x, sq.y, str(aim.get("id", "")))
 
 func _summon_info(n: String) -> void:
 	var i := _spell_at(n)
@@ -2796,8 +2803,8 @@ func summon_turn(n: String) -> void:
 	if not r.has("skip"):
 		var w: Dictionary = net.summon_path(str(rec.id), str(r.id), move)
 		var steps: int = (w.path as Array).size()
+		net.summon_walk(str(rec.id), w.path, str(r.id))  # with no step too: its mark goes on who it's after
 		if steps:
-			net.summon_walk(str(rec.id), w.path)
 			await get_tree().create_timer(steps * net.SUMMON_STEP + 0.15).timeout
 			if not is_inside_tree():
 				return
@@ -2841,7 +2848,7 @@ func roll_later(i: int) -> void:
 		to = r.get("to", [])
 	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
 	if SrdSpells.AURAS.get(str(sp.name), {}).has("pick") and str(ch.spells[i].get("lastType", "")) != "":
-		typ = str(ch.spells[i].lastType)  # Fire Shield's chill: cold (the sheet's own says fire)
+		typ = str(ch.spells[i].lastType)  # Fire Shield's chill: cold (the sheet's own says fire); evil spirits: necrotic
 	var rr: Array = await _roll_text_real(_dice_at(sp, lv), "%s damage" % sp.name)
 	var names: Array = to.map(func(x): return str(x.get("name", "")))
 	var saves: bool = sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))

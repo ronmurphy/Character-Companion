@@ -91,6 +91,27 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	col.add_child(more)
 	return col
 
+# A player's summoned weapon (Spiritual Weapon, Arcane Sword, Arcane Hand: core/srd_spells.gd
+# SUMMONS) on the DM's map: whose it is, who it's going for, and Remove (the review, 2026-12-09: it
+# got a plain token's card, "No stat block" and hit points to type). Its player moves it and rolls
+# its attack, which comes to the DM as theirs do; its colour and shape stay its caster's.
+static func summon(mv, tk: Dictionary, field: LineEdit, close: Control) -> Control:
+	var t: Dictionary = mv.t
+	var who := str(tk.get("who", ""))
+	var whose := (who + "'s") if who != "" else "A player's"
+	var col := K.VB(8)
+	col.add_child(head(mv, field, null, close))
+	col.add_child(K.L("%s spell, not a creature of yours" % whose, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	col.add_child(K.L("On %s turn they pick who it goes for: it moves, attacks, and its hit comes to you like theirs." % ((who + "'s") if who != "" else "their"),
+		t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var state := _state(mv, tk)
+	col.add_child(K.L(("Going for: " + str(state.target)) if str(state.target) != "" else "Going for: nobody yet", t.fb, 13, mv.aim_color(tk)))
+	var remove: Control = mv._chip(K.L("Remove", t.fb, 13, t.danger), func(): mv.remove_token(mv._sel))
+	remove.tooltip_text = "Off the map; %s next Move and attack puts it back while the spell lasts" % ((who + "'s") if who != "" else "its player's")
+	col.add_child(K.HB(8, [K.center_v(remove), K.expand(K.L("It comes back on %s next turn with it if the spell's still on." % ((who + "'s") if who != "" else "their"),
+		t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]))
+	return col
+
 # The card's head: the name (any token's: its pencil renames it), the look button and ×.
 static func head(mv, field: LineEdit, look: Control, close: Control) -> Control:
 	var t: Dictionary = mv.t

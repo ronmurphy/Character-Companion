@@ -130,10 +130,24 @@ static func later_on(ch: Dictionary) -> Array:
 # Shield while it's on the status row (start_later; its flames close round them). pick: the types
 # asked at the cast, in words (Fire Shield: warm or chill). → [{kind, name, feet, dt}].
 const AURAS := {
-	"Spirit Guardians": {"kind": "spirits", "feet": 15, "dt": "radiant"},
+	# Radiant if you're good or neutral, necrotic if you're evil (both editions' rules): the sheet's
+	# alignment says (aura_type_fixed); with none, the cast asks (the review, 2026-12-09: always gold).
+	"Spirit Guardians": {"kind": "spirits", "feet": 15, "dt": "radiant", "ask": "good or evil spirits?",
+		"pick": {"radiant": "Radiant: good or neutral", "necrotic": "Necrotic: evil"}, "by_alignment": true},
 	"Fire Shield": {"kind": "flames", "feet": 5, "dt": "fire", "ask": "warm or chill?",
 		"pick": {"fire": "Warm shield: fire", "cold": "Chill shield: cold"}},
 }
+
+# The type a ring's spell takes from the character, not asked: Spirit Guardians' by the sheet's
+# alignment ("Chaotic Evil", a PDF's "NE"), else "".
+static func aura_type_fixed(ch: Dictionary, name: String) -> String:
+	if not AURAS.get(name, {}).get("by_alignment", false):
+		return ""
+	var idn = ch.get("identity")
+	var al := str(idn.get("alignment", "")).strip_edges().to_lower() if idn is Dictionary and idn.get("alignment") != null else ""
+	if al == "":
+		return ""
+	return "necrotic" if al.contains("evil") or al in ["le", "ne", "ce"] else "radiant"
 
 static func auras(ch: Dictionary) -> Array:
 	var out := []
