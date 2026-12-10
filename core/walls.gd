@@ -1,10 +1,13 @@
 # Walls, doors and windows on a map (the user, 2026-12-10: "walls, doors, light sources ... a
 # simple reveal room button"; mockups/shots/app/dm-tools.jpg 1). The DM draws them along the
-# picture's walls, corner to corner of the grid; they're kept with the map (rec.walls) and sent to
-# every screen. A wall, a window and a closed door stop a step; an open door doesn't. Only the
-# DM's screen draws them.
-# A wall: {"a": [c, r], "b": [c, r], "k": "wall" | "door" | "window", "open": bool}, in squares,
-# on grid corners (a square's top-left corner is c, r).
+# picture's walls (ui/dm_strip.gd: Box, Shape, Round; a door dragged along a wall splits it, the
+# user's idea); they're kept with the map (rec.walls, rec.rooms) and sent to every screen. A wall,
+# a window and a closed door stop a step; an open door doesn't. Only the DM's screen draws them.
+# A wall: {"a": [c, r], "b": [c, r], "k": "wall" | "door" | "window", "open": bool, "room": id (a
+# room's own)}, in squares: on grid corners, except a round room's (anywhere, to 0.01); a square's
+# top-left corner is c, r.
+# A room: {"id": "rm…", "pts": [[c, r], …] (its outline, in order), "shown": bool (revealed to
+# the players, for the fog)}.
 extends RefCounted
 
 const KINDS := ["wall", "door", "window"]
@@ -18,8 +21,15 @@ static func a_of(w: Dictionary) -> Vector2:
 static func b_of(w: Dictionary) -> Vector2:
 	return Vector2(float(w.b[0]), float(w.b[1]))
 
-static func make(a: Vector2i, b: Vector2i, kind := "wall") -> Dictionary:
-	return {"a": [a.x, a.y], "b": [b.x, b.y], "k": kind if kind in KINDS else "wall", "open": false}
+# A number as kept: to 0.01, whole ones as whole numbers (so the file stays tidy).
+static func _n(x: float) -> Variant:
+	var v := snappedf(x, 0.01)
+	return int(roundf(v)) if is_equal_approx(v, roundf(v)) else v
+
+static func make(a, b, kind := "wall") -> Dictionary:
+	var pa := Vector2(a)
+	var pb := Vector2(b)
+	return {"a": [_n(pa.x), _n(pa.y)], "b": [_n(pb.x), _n(pb.y)], "k": kind if kind in KINDS else "wall", "open": false}
 
 # A list as it came over the network: only well-formed walls, at most 2000.
 static func clean(list) -> Array:
@@ -31,8 +41,14 @@ static func clean(list) -> Array:
 			break
 		if not (w is Dictionary) or not (w.get("a") is Array) or not (w.get("b") is Array) or (w.a as Array).size() != 2 or (w.b as Array).size() != 2:
 			continue
-		var x := make(Vector2i(int(w.a[0]), int(w.a[1])), Vector2i(int(w.b[0]), int(w.b[1])), str(w.get("k", "wall")))
+		var pa := Vector2(float(w.a[0]), float(w.a[1]))
+		var pb := Vector2(float(w.b[0]), float(w.b[1]))
+		if not (pa.is_finite() and pb.is_finite()) or absf(pa.x) + absf(pa.y) + absf(pb.x) + absf(pb.y) > 400000.0:
+			continue
+		var x := make(pa, pb, str(w.get("k", "wall")))
 		x.open = w.get("open", false) == true
+		if w.get("room") is String and str(w.room) != "":
+			x["room"] = str(w.room).left(24)
 		if x.a != x.b:
 			out.append(x)
 	return out
@@ -48,8 +64,17 @@ static func blocks(walls: Array, from: Vector2i, to: Vector2i, n := 1) -> bool:
 		return false
 	var p := Vector2(from) + Vector2.ONE * (n * 0.5)
 	var q := Vector2(to) + Vector2.ONE * (n * 0.5)
+	var lo := Vector2(minf(p.x, q.x), minf(p.y, q.y)) - Vector2.ONE * 0.001
+	var hi := Vector2(maxf(p.x, q.x), maxf(p.y, q.y)) + Vector2.ONE * 0.001
 	for w in walls:
-		if w is Dictionary and shut(w) and _cross(p, q, a_of(w), b_of(w)):
+		if not (w is Dictionary):
+			continue
+		var a := a_of(w)
+		var b := b_of(w)
+		# Far from the step: no need to look closer (a map can have hundreds of pieces).
+		if maxf(a.x, b.x) < lo.x or minf(a.x, b.x) > hi.x or maxf(a.y, b.y) < lo.y or minf(a.y, b.y) > hi.y:
+			continue
+		if shut(w) and _cross(p, q, a, b):
 			return true
 	return false
 
@@ -118,8 +143,8 @@ static func at_point(walls: Array, p: Vector2, tol := 0.3) -> int:
 			best = i
 	return best
 
-# "14 walls · 1 door (closed)": what the DM's panel says about the map.
-static func summary(walls: Array) -> String:
+# "14 walls · 1 door (closed) · 2 rooms": what the DM's strip says about the map.
+static func summary(walls: Array, rooms := []) -> String:
 	var n := {"wall": 0, "door": 0, "window": 0}
 	var open := 0
 	for w in walls:
@@ -131,8 +156,307 @@ static func summary(walls: Array) -> String:
 	if walls.is_empty():
 		return "No walls yet"
 	var parts := ["%d wall%s" % [n.wall, "" if n.wall == 1 else "s"]]
+	if rooms.size() > 0:
+		parts.append("%d room%s" % [rooms.size(), "" if rooms.size() == 1 else "s"])
 	if n.door > 0:
 		parts.append("%d door%s (%s)" % [n.door, "" if n.door == 1 else "s", "%d open" % open if open else "closed"])
 	if n.window > 0:
 		parts.append("%d window%s" % [n.window, "" if n.window == 1 else "s"])
 	return " · ".join(parts)
+
+# ---------- drawing: adding walls, rooms, doors ----------
+
+# Adds a wall from a to b, leaving out the stretches already walled (so a box drawn over a wall
+# with a door in it keeps the door). Returns the pieces added.
+static func add(walls: Array, a: Vector2, b: Vector2, kind := "wall", room := "") -> Array:
+	var ab := b - a
+	var L := ab.length()
+	if L < 0.05:
+		return []
+	var u := ab / L
+	var taken := []  # [s0, s1] along the new wall, already walled
+	for w in walls:
+		if not (w is Dictionary):
+			continue
+		var wa := a_of(w)
+		var wb := b_of(w)
+		if absf(u.cross(wa - a)) > 0.02 or absf(u.cross(wb - a)) > 0.02:
+			continue  # not on the same line
+		var s0 := u.dot(wa - a)
+		var s1 := u.dot(wb - a)
+		var lo := minf(s0, s1)
+		var hi := maxf(s0, s1)
+		if hi > 0.02 and lo < L - 0.02:
+			taken.append([maxf(lo, 0.0), minf(hi, L)])
+	taken.sort_custom(func(x, y): return x[0] < y[0])
+	var out := []
+	var at := 0.0
+	for t in taken:
+		if t[0] > at + 0.05:
+			out.append([at, t[0]])
+		at = maxf(at, t[1])
+	if L > at + 0.05:
+		out.append([at, L])
+	var added := []
+	for seg in out:
+		var w := make(a + u * seg[0], a + u * seg[1], kind)
+		if room != "":
+			w["room"] = room
+		walls.append(w)
+		added.append(w)
+	return added
+
+static func rooms_of(rec: Dictionary) -> Array:
+	return rec.get("rooms", []) if rec.get("rooms") is Array else []
+
+static func pts_of(room: Dictionary) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in room.get("pts", []):
+		if p is Array and p.size() == 2:
+			out.append(Vector2(float(p[0]), float(p[1])))
+	return out
+
+static func new_room(pts: PackedVector2Array) -> Dictionary:
+	var list := []
+	for p in pts:
+		list.append([_n(p.x), _n(p.y)])
+	return {"id": "rm%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000], "pts": list, "shown": false}
+
+# Rooms as they came over the network: only well-formed ones (at most 300, 128 corners each).
+static func clean_rooms(list) -> Array:
+	var out := []
+	if not (list is Array):
+		return out
+	for r in list:
+		if out.size() >= 300:
+			break
+		if not (r is Dictionary) or not (r.get("pts") is Array) or (r.pts as Array).size() < 3 or (r.pts as Array).size() > 128:
+			continue
+		var pts := PackedVector2Array()
+		for p in r.pts:
+			if p is Array and p.size() == 2 and (p[0] is float or p[0] is int) and (p[1] is float or p[1] is int):
+				pts.append(Vector2(float(p[0]), float(p[1])))
+		if pts.size() != (r.pts as Array).size() or not Vector2(pts[0]).is_finite():
+			continue
+		var x := new_room(pts)
+		x.id = str(r.get("id", x.id)).left(24)
+		x.shown = r.get("shown", false) == true
+		out.append(x)
+	return out
+
+# A box's corners, in order (none when it has no width or height).
+static func box_pts(a: Vector2i, b: Vector2i) -> PackedVector2Array:
+	if a.x == b.x or a.y == b.y:
+		return PackedVector2Array()
+	return PackedVector2Array([Vector2(a), Vector2(b.x, a.y), Vector2(b), Vector2(a.x, b.y)])
+
+# A round room's outline: short pieces round a circle (about 3/4 of a square each).
+static func ring_pts(o: Vector2, rad: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if rad < 0.5:
+		return out
+	var n := clampi(roundi(TAU * rad / 0.75), 12, 64)
+	for i in n:
+		var a := TAU * i / n - PI / 2.0
+		out.append(o + Vector2(cos(a), sin(a)) * rad)
+	return out
+
+# A room's walls, all the way round (the stretches already walled are left as they are).
+static func outline(walls: Array, pts: PackedVector2Array, room_id: String) -> void:
+	for i in pts.size():
+		add(walls, pts[i], pts[(i + 1) % pts.size()], "wall", room_id)
+
+# Where a room's Reveal button sits: its middle (an L's middle can fall outside it: then the
+# square inside nearest to it).
+static func middle(pts: PackedVector2Array) -> Vector2:
+	if pts.size() < 3:
+		return pts[0] if pts.size() else Vector2.ZERO
+	var area := 0.0
+	var c := Vector2.ZERO
+	for i in pts.size():
+		var p: Vector2 = pts[i]
+		var q: Vector2 = pts[(i + 1) % pts.size()]
+		var k := p.cross(q)
+		area += k
+		c += (p + q) * k
+	if absf(area) < 0.0001:
+		return pts[0]
+	c /= 3.0 * area
+	if Geometry2D.is_point_in_polygon(c, pts):
+		return c
+	var best := pts[0]
+	var best_d := INF
+	var lo := pts[0]
+	var hi := pts[0]
+	for p in pts:
+		lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
+		hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
+	for yy in range(floori(lo.y), ceili(hi.y)):
+		for xx in range(floori(lo.x), ceili(hi.x)):
+			var m := Vector2(xx + 0.5, yy + 0.5)
+			if Geometry2D.is_point_in_polygon(m, pts) and m.distance_to(c) < best_d:
+				best_d = m.distance_to(c)
+				best = m
+	return best
+
+# The room a point (in squares) is in: its index, or -1 (the smallest, when rooms overlap).
+static func room_at(rooms: Array, p: Vector2) -> int:
+	var best := -1
+	var best_a := INF
+	for i in rooms.size():
+		var pts := pts_of(rooms[i]) if rooms[i] is Dictionary else PackedVector2Array()
+		if pts.size() >= 3 and Geometry2D.is_point_in_polygon(p, pts):
+			var a := absf(_area(pts))
+			if a < best_a:
+				best_a = a
+				best = i
+	return best
+
+static func _area(pts: PackedVector2Array) -> float:
+	var s := 0.0
+	for i in pts.size():
+		s += pts[i].cross(pts[(i + 1) % pts.size()])
+	return s / 2.0
+
+# A room and its own walls go (a door the DM made in them too).
+static func remove_room(rec: Dictionary, i: int) -> void:
+	var rooms := rooms_of(rec)
+	if i < 0 or i >= rooms.size():
+		return
+	var id := str(rooms[i].get("id", ""))
+	rooms.remove_at(i)
+	var walls := of(rec)
+	for j in range(walls.size() - 1, -1, -1):
+		if walls[j] is Dictionary and str(walls[j].get("room", "")) == id and id != "":
+			walls.remove_at(j)
+
+# A door (or window) along the finger's path, in squares (one point: a tap). The wall it runs
+# along splits at the door frame, on whole squares (the user, 2026-12-10: "the wall it's in is
+# split and connected to other walls it's connected to, stopping the walls at the door frame");
+# a tap makes a door one square wide; a tap on a door of that kind turns it back into wall. A
+# round room's short pieces become doors whole. True when something changed.
+static func put_door(walls: Array, path: PackedVector2Array, kind := "door") -> bool:
+	if path.is_empty():
+		return false
+	var tol := 0.4
+	var span := 0.0
+	for p in path:
+		span = maxf(span, p.distance_to(path[0]))
+	var tap := span < 0.3
+	var hits := {}  # wall index: [t0, t1], the stretch along it the finger went
+	for i in walls.size():
+		var w = walls[i]
+		if not (w is Dictionary):
+			continue
+		var a := a_of(w)
+		var ab := b_of(w) - a
+		var l2 := ab.length_squared()
+		if l2 <= 0.0:
+			continue
+		for p in path:
+			var t := clampf((p - a).dot(ab) / l2, 0.0, 1.0)
+			if p.distance_to(a + ab * t) <= tol:
+				hits[i] = [minf(hits[i][0], t), maxf(hits[i][1], t)] if hits.has(i) else [t, t]
+	if hits.is_empty():
+		return false
+	if tap:
+		var best := -1
+		var best_d := INF
+		for i in hits:
+			var w: Dictionary = walls[i]
+			var d := path[0].distance_to(Geometry2D.get_closest_point_to_segment(path[0], a_of(w), b_of(w)))
+			if d < best_d:
+				best_d = d
+				best = i
+		hits = {best: hits[best]}
+		if str(walls[best].get("k", "wall")) == kind:
+			walls[best].k = "wall"
+			walls[best].open = false
+			_join(walls, best)
+			return true
+	var made := []
+	var order := hits.keys()
+	order.sort()
+	order.reverse()  # from the end, so removing one doesn't move the others
+	for i in order:
+		var w: Dictionary = walls[i]
+		var a := a_of(w)
+		var b := b_of(w)
+		var L := a.distance_to(b)
+		var u := (b - a) / L
+		var s0: float
+		var s1: float
+		if L < 1.5:
+			s0 = 0.0  # a short piece (a round room's): the whole of it
+			s1 = L
+		elif tap:
+			s0 = clampf(floorf(hits[i][0] * L), 0.0, maxf(0.0, ceilf(L) - 1.0))
+			s1 = minf(s0 + 1.0, L)
+		else:
+			s0 = roundf(hits[i][0] * L)
+			s1 = roundf(hits[i][1] * L)
+			if s1 <= s0:
+				s0 = floorf(hits[i][0] * L)
+				s1 = s0 + 1.0
+			s0 = clampf(s0, 0.0, L)
+			s1 = clampf(s1, 0.0, L)
+		if s0 < 0.25:
+			s0 = 0.0
+		if L - s1 < 0.25:
+			s1 = L
+		if s1 - s0 < 0.25:
+			continue
+		var room := str(w.get("room", ""))
+		var was := str(w.get("k", "wall"))
+		walls.remove_at(i)
+		var pieces := []
+		if s0 > 0.0:
+			pieces.append([a, a + u * s0, was])  # the wall either side stays what it was
+		pieces.append([a + u * s0, a + u * s1, kind])
+		if s1 < L:
+			pieces.append([a + u * s1, b, was])
+		for pc in pieces:
+			var x := make(pc[0], pc[1], pc[2])
+			if room != "":
+				x["room"] = room
+			walls.append(x)
+			if pc[2] == kind:
+				made.append(x)
+	# Doors side by side (a drag over two pieces of one wall) become one.
+	for x in made:
+		var j := walls.find(x)
+		if j >= 0:
+			_join(walls, j)
+	return not made.is_empty()
+
+# Joins a piece to the pieces it runs on into (same kind, same room, in a straight line), so a
+# door turned back into wall is one wall again. Returns its index after.
+static func _join(walls: Array, i: int) -> int:
+	var again := true
+	while again:
+		again = false
+		var w: Dictionary = walls[i]
+		var a := a_of(w)
+		var b := b_of(w)
+		var u := (b - a).normalized()
+		for j in walls.size():
+			var x = walls[j]
+			if j == i or not (x is Dictionary) or str(x.get("k", "wall")) != str(w.get("k", "wall")) or str(x.get("room", "")) != str(w.get("room", "")) or (x.get("open", false) == true) != (w.get("open", false) == true):
+				continue
+			var xa := a_of(x)
+			var xb := b_of(x)
+			if absf(u.cross(xa - a)) > 0.02 or absf(u.cross(xb - a)) > 0.02:
+				continue
+			var ends := [u.dot(a - a), u.dot(b - a), u.dot(xa - a), u.dot(xb - a)]
+			var lo: float = ends.min()
+			var hi: float = ends.max()
+			# They touch end to end (or overlap): one piece from the far ends.
+			if hi - lo > (b - a).length() + (xb - xa).length() + 0.02:
+				continue
+			w["a"] = make(a + u * lo, a, "wall").a
+			w["b"] = make(a + u * hi, a, "wall").a
+			walls.remove_at(j)
+			i = walls.find(w)
+			again = true
+			break
+	return i

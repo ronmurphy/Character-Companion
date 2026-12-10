@@ -19,6 +19,7 @@ const Walls := preload("res://core/walls.gd")
 const Monsters := preload("res://core/monsters.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
+const DmStrip := preload("res://ui/dm_strip.gd")
 const Fight := preload("res://core/fight.gd")
 const TablePanel := preload("res://ui/table_panel.gd")
 const MapMenu := preload("res://ui/map_menu.gd")
@@ -604,7 +605,11 @@ func _draw_map_inner() -> void:
 # ---------- area spells (ui/area_place.gd places one; the burst shows where one landed) ----------
 
 var area_place = null  # placing an area spell: it takes the taps and drags
-var walls_edit = null  # the DM's Walls & doors drawer while it's open (ui/walls_panel.gd): it takes the taps
+var walls_edit = null  # the DM's tool strip while it's out (ui/dm_strip.gd): with a tool picked, it takes the taps and drags
+
+# A DM tool is picked on the strip: the map's taps (and, for some, one-finger drags) draw.
+func _drawing() -> bool:
+	return walls_edit != null and is_instance_valid(walls_edit) and walls_edit.drawing()
 
 # Squares (floats: a square's top-left corner is c, r) at a screen point, and back.
 func squares_at(p: Vector2) -> Vector2:
@@ -633,10 +638,19 @@ func _dm_here() -> bool:
 
 func _draw_walls(c: Control) -> void:
 	var walls: Array = Walls.of(current())
-	var editing: bool = walls_edit != null and is_instance_valid(walls_edit)
+	var editing: bool = _drawing()
 	if (walls.is_empty() and not editing) or not (editing or _dm_here()):
 		return
 	var lw := 3.0 * K.S
+	if editing:
+		# The rooms, lightly tinted, so the DM sees which are closed.
+		for rm in Walls.rooms_of(current()):
+			if rm is Dictionary:
+				var pts := PackedVector2Array()
+				for q in Walls.pts_of(rm):
+					pts.append(_sq_px(q))
+				if pts.size() >= 3 and Geometry2D.triangulate_polygon(pts).size() > 0:
+					c.draw_colored_polygon(pts, Color(t.accent, 0.16))
 	for w in walls:
 		if not (w is Dictionary):
 			continue
@@ -666,14 +680,44 @@ func _draw_walls(c: Control) -> void:
 		if editing:
 			c.draw_circle(a, 3 * K.S, Color.WHITE)
 			c.draw_circle(b, 3 * K.S, Color.WHITE)
-	if editing and walls_edit.run_from != walls_edit.NONE:
-		var from := _sq_px(Vector2(walls_edit.run_from))
+	if not editing:
+		return
+	var we = walls_edit
+	if we.run.size() > 0:
+		# Shape: the first corner ringed (back to it closes the room), the last one where the next
+		# piece starts, and (a mouse) the line to the pointer.
+		var first := _sq_px(Vector2(we.run[0]))
+		var from := _sq_px(Vector2(we.run[we.run.size() - 1]))
+		if we.run.size() >= 3:
+			c.draw_arc(first, 11 * K.S, 0, TAU, 24, Color(t.accent, 0.95), 2.5 * K.S, true)
 		c.draw_circle(from, 7 * K.S, Color(1, 1, 1, 0.25))
 		c.draw_arc(from, 7 * K.S, 0, TAU, 20, Color.WHITE, 1.5 * K.S, true)
-		if walls_edit.hover.x >= 0:
-			var to := _sq_px(Vector2(Walls.corner(squares_at(walls_edit.hover))))
+		if we.hover.x >= 0:
+			var to := _sq_px(Vector2(Walls.corner(squares_at(we.hover))))
 			c.draw_dashed_line(from, to, Color(1, 1, 1, 0.85), 2 * K.S, 6 * K.S, true)
 			c.draw_arc(to, 9 * K.S, 0, TAU, 20, Color.WHITE, 2 * K.S, true)
+	if we.press != we.NONE:
+		var ink := Color(1, 1, 1, 0.9)
+		match str(we.tool):
+			"box":
+				var a := _sq_px(Vector2(Walls.corner(we.press)))
+				var b := _sq_px(Vector2(Walls.corner(we.now)))
+				for e in [[a, Vector2(b.x, a.y)], [Vector2(b.x, a.y), b], [b, Vector2(a.x, b.y)], [Vector2(a.x, b.y), a]]:
+					c.draw_dashed_line(e[0], e[1], ink, 2 * K.S, 7 * K.S, true)
+			"round":
+				var o: Vector2 = (we.press * 2.0).round() / 2.0
+				var rad := snappedf(o.distance_to(we.now), 0.5)
+				var pts := Walls.ring_pts(o, rad)
+				for i in pts.size():
+					if i % 2 == 0:
+						c.draw_line(_sq_px(pts[i]), _sq_px(pts[(i + 1) % pts.size()]), ink, 2 * K.S, true)
+				c.draw_circle(_sq_px(o), 4 * K.S, ink)
+			"door", "window":
+				var line := PackedVector2Array()
+				for q in we.path:
+					line.append(_sq_px(q))
+				if line.size() >= 2:
+					c.draw_polyline(line, Color(0.4, 0.75, 1.0, 0.9) if we.tool == "door" else Color(0.55, 0.9, 0.95, 0.9), 6 * K.S, true)
 
 # The DM taps a door's knob: it opens or closes. True when one was tapped.
 func _door_tap(p: Vector2) -> bool:
@@ -1697,6 +1741,8 @@ func _on_input_inner(ev: InputEvent) -> void:
 			else:
 				_drag_token = -1  # a second finger: zooming, not moving a token
 				_moved = true
+				if _drawing():
+					walls_edit.cancel()  # and not drawing: two fingers move the map
 				_hold_stop()
 				_pinch = _spread()
 		else:
@@ -1737,6 +1783,13 @@ func _on_input_inner(ev: InputEvent) -> void:
 					_zoom(1.0 / 1.12, ev.position)
 	elif ev is InputEventMouseMotion and ev.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		_move(ev.position, ev.relative)
+	elif ev is InputEventMouseMotion and ev.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
+		# The mouse's wheel button held: the map moves (the left button draws with a DM tool).
+		_stop_glide()
+		_off += ev.relative
+		_auto_view = false
+		_keep()
+		_canvas.queue_redraw()
 	elif ev is InputEventMouseMotion and walls_edit != null and is_instance_valid(walls_edit):
 		walls_edit.hover = ev.position  # the line from the last corner follows the mouse
 		_canvas.queue_redraw()
@@ -1769,8 +1822,10 @@ func _down(p: Vector2) -> void:
 	_press_at = p
 	_moved = false
 	_held = false
-	if walls_edit != null and is_instance_valid(walls_edit):
-		_drag_token = -1  # drawing walls: a tap is a corner, a drag moves the map
+	if _drawing():
+		_drag_token = -1  # a DM tool: a tap draws; for Box, Round, Door, Window a drag draws too
+		if walls_edit.drags():
+			walls_edit.press_at(p)
 		return
 	if area_place == null or not is_instance_valid(area_place):
 		_hold_start()
@@ -1814,6 +1869,9 @@ func _move(p: Vector2, rel: Vector2) -> void:
 	if _ruler_on and _ruler.size() == 2:
 		_ruler[1] = _square_at(p)
 		_canvas.queue_redraw()
+		return
+	if _drawing() and walls_edit.drags():
+		walls_edit.drag(p)
 		return
 	if _drag_token >= 0:
 		_drag_to = _square_at(p) - _grab
@@ -1866,10 +1924,14 @@ func _up(p: Vector2) -> void:
 		if not _moved or area_place._grab:
 			area_place.release(p)
 		return
-	if walls_edit != null and is_instance_valid(walls_edit):
+	if _drawing():
 		if not _moved:
+			walls_edit.cancel()
 			walls_edit.tap(p)
+		elif walls_edit.drags():
+			walls_edit.release(p)
 		_drag_token = -1
+		_canvas.queue_redraw()
 		return
 	if _ruler_on:
 		if not _moved and not _ruler_fixed:
@@ -2019,7 +2081,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["All targets", "Walls", "Notes", "Rewards", "Send a note", "Ask", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+const LEAVE := ["All targets", "Tools", "Notes", "Rewards", "Send a note", "Ask", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
 	"Ruler", "Fit", "Back to my token", "History", "DM"]
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
@@ -2055,14 +2117,21 @@ func _top_bar(rec: Dictionary) -> Control:
 			var dm_here: bool = (netf != null and netf.role != "" and netf.is_dm()) or TableNet.is_dm_profile(ch)
 			_fight_chip_on = netf != null and netf.in_fight()
 			if dm_here:
-				var wl_on := get_node_or_null("WallsPanel") != null
+				# The DM's tool strip (ui/dm_strip.gd): out again if it was out last time.
+				if DmStrip.kept_open() and get_node_or_null("DmStrip") == null and not has_meta("strip_tried"):
+					set_meta("strip_tried", true)
+					(func():
+						if is_inside_tree() and get_node_or_null("DmStrip") == null:
+							DmStrip.toggle(self)
+							_rebuild_bar()).call_deferred()
+				var wl_on := get_node_or_null("DmStrip") != null
 				var walls_t := func():
-					load("res://ui/walls_panel.gd").toggle(self)
+					DmStrip.toggle(self)
 					_rebuild_bar()
-				var wc := _chip(K.L("Walls", t.fb, 13, t.bg.fill2 if wl_on else t.text), walls_t, wl_on)
+				var wc := _chip(K.L("Tools", t.fb, 13, t.bg.fill2 if wl_on else t.text), walls_t, wl_on)
 				wc.name = "WallsChip"
-				wc.tooltip_text = "Draw the map's walls and doors"
-				_item(items, wc, "Walls", "walls and doors: only you see them", walls_t, wl_on)
+				wc.tooltip_text = "The DM's tools: rooms, walls, doors, windows"
+				_item(items, wc, "Tools", "rooms, walls and doors: only you see them", walls_t, wl_on)
 			if dm_here and not _fight_chip_on:
 				var fc := _chip(K.L("Fight!", t.fb, 13, t.bg.fill2), _start_fight, true)
 				fc.tooltip_text = "Start a fight: everyone rolls initiative"

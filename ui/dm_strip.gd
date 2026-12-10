@@ -1,0 +1,488 @@
+# The DM's tools in a thin strip over the map (the user's pick A, 2026-12-10: mockups/shots/app/
+# dm-strip-options.jpg, "a thin toolbar, like a floating strip that can be moved"): icons only;
+# drag its dots to move it anywhere, dropped near an edge it docks there; remembered. Only the DM
+# has it (the top bar's Tools chip). The tools (mockups/shots/app/walls-ways.jpg: the user's mix
+# of B and D, and "not all rooms are squares"):
+#   Box: drag corner to corner: four walls and a room.
+#   Shape: tap corner after corner; back to the first corner closes a room of any shape; ✓ (or
+#     the same corner again) ends a wall that isn't a room.
+#   Round: drag from the middle out: a round room (a tower).
+#   Door, Window: drag along a wall over the doorway, and the wall splits at the door frame (the
+#     user's idea); a tap makes one a square wide, a tap on one turns it back into wall.
+#   Erase: a wall, door or window tapped; a tap inside a room, away from its walls, takes the room.
+#   Undo. Light and Fog: greyed until they're built.
+# No tool picked, the map works as ever (tokens, door knobs). A tool picked, one finger draws and
+# two fingers (or the mouse's wheel button) move the map; Shape and Erase take taps, so with them
+# one finger still moves the map.
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const Walls := preload("res://core/walls.gd")
+const PREFS := "user://app.cfg"
+const NONE := Vector2(-99999, -99999)
+const BTN := 42.0  # a button, in units: about a finger
+const TOOLS := ["box", "shape", "round", "", "door", "window", "", "erase", "undo", "", "light", "fog"]
+const SOON := ["light", "fog"]
+const NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "door": "Door", "window": "Window",
+	"erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog"}
+const HOW := {
+	"box": "Drag from corner to corner: four walls and a room.",
+	"shape": "Tap corner after corner. Back to the first corner closes the room; End the wall (by the last corner) leaves it a wall.",
+	"round": "Drag from the middle out: a round room, or a tower.",
+	"door": "Drag along a wall over the doorway: the wall splits there. A tap: a door a square wide; a tap on a door: wall again.",
+	"window": "Drag along a wall: the wall splits there. A window stops a walk.",
+	"erase": "Tap a wall, door or window. Tap inside a room, away from its walls, to take the room away.",
+}
+
+var mv
+var tool := ""
+var run: Array = []  # Shape: the corners so far (Vector2i)
+var _run_walls: Array = []  # the walls this run drew (the room's, when it closes)
+var hover := Vector2(-1, -1)  # the mouse on the map (screen), for Shape's line to it
+var press := NONE  # a drawing drag: where it started (squares)
+var now := NONE  # and where the finger is
+var path := PackedVector2Array()  # Door, Window: the finger's way (squares)
+var dock := "right"  # "left", "right", or "" (floating at pos)
+var pos := Vector2(-1, -1)  # the strip's top-left when floating; its y when docked (units)
+var _undo := []
+var _strip: Control
+var _tip: Control
+var _end: Control
+var _tip_tw: Tween
+var _grab := false
+var _grab_from := Vector2.ZERO
+var _grab_at := Vector2.ZERO
+
+static func toggle(map_view) -> void:
+	var have = map_view.get_node_or_null("DmStrip")
+	if have != null:
+		have.name = "DmStripClosing"
+		have.queue_free()
+		map_view.walls_edit = null
+		map_view._canvas.queue_redraw()
+		_pref_set("dm_strip_open", "")
+		return
+	var s: Control = load("res://ui/dm_strip.gd").new()
+	s.name = "DmStrip"
+	s.mv = map_view
+	map_view.walls_edit = s
+	map_view.add_child(s)
+	s._build()
+	_pref_set("dm_strip_open", "1")
+
+static func kept_open() -> bool:
+	return _pref("dm_strip_open", "") == "1"
+
+static func _pref(key: String, def: String) -> String:
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	return str(cf.get_value("app", key, def))
+
+static func _pref_set(key: String, val: String) -> void:
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	cf.set_value("app", key, val)
+	cf.save(PREFS)
+
+func _build() -> void:
+	K.full(self)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var p := _pref("dm_strip", "right,-1").split(",")
+	dock = p[0] if p[0] in ["left", "right"] else ""
+	pos = Vector2(p[1].to_float() if p.size() > 2 else -1.0, p[p.size() - 1].to_float())
+	fill()
+	var place := func():
+		if is_instance_valid(_strip):
+			_place()
+	mv.resized.connect(place)
+	tree_exiting.connect(func():
+		if mv.resized.is_connected(place):
+			mv.resized.disconnect(place))
+
+# ---------- the strip ----------
+
+func fill() -> void:
+	var t: Dictionary = mv.t
+	if is_instance_valid(_strip):
+		_strip.queue_free()
+	var col := K.VB(0)
+	var grip := K.drawn(Vector2(BTN, 20), func(c: Control):
+		for yy in 2:
+			for xx in 3:
+				c.draw_circle(Vector2(c.size.x / 2.0 + (xx - 1) * 6 * K.S, (7 + yy * 6) * K.S), 1.6 * K.S, t.text2))
+	grip.name = "Grip"
+	grip.tooltip_text = "Drag to move; drop it at an edge to dock it there"
+	grip.mouse_filter = Control.MOUSE_FILTER_STOP
+	grip.mouse_default_cursor_shape = Control.CURSOR_MOVE
+	grip.gui_input.connect(_on_grip)
+	col.add_child(grip)
+	for k in TOOLS:
+		if k == "":
+			col.add_child(K.drawn(Vector2(BTN, 9), func(c: Control):
+				c.draw_line(Vector2(9 * K.S, c.size.y / 2.0), Vector2(c.size.x - 9 * K.S, c.size.y / 2.0), Color(t.text2, 0.35), 1.0)))
+			continue
+		col.add_child(_btn(k))
+	var st: Dictionary = (t.sheet as Dictionary).duplicate()
+	st["radius"] = 14
+	_strip = K.P(st, col, [3, 2, 3, 5])
+	_strip.name = "Strip"
+	_strip.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_strip)
+	_place.call_deferred()
+	_show_tip()
+
+func _btn(k: String) -> Control:
+	var t: Dictionary = mv.t
+	var on := tool == k
+	var soon := k in SOON
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = t.accent
+	sb.set_corner_radius_all(int(10 * K.S))
+	var b := K.drawn(Vector2(BTN, BTN - 4), func(c: Control):
+		if on:
+			c.draw_style_box(sb, Rect2(Vector2(3, 1) * K.S, c.size - Vector2(6, 2) * K.S))
+		var ink: Color = t.bg.fill2 if on else (Color(t.text2, 0.45) if soon else t.text)
+		icon(c, k, c.size / 2.0, 22 * K.S, ink, on))
+	b.name = "Tool" + k.capitalize()
+	b.tooltip_text = NAMES[k] + (" (coming soon)" if soon else "")
+	K.on_tap(b, pick.bind(k))
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	return b
+
+# The tools' little pictures (also the mock-up's).
+static func icon(c: Control, k: String, m: Vector2, s: float, ink: Color, on := false) -> void:
+	var w := maxf(1.5, s * 0.09)
+	match k:
+		"box":
+			c.draw_rect(Rect2(m - Vector2(s * .4, s * .32), Vector2(s * .8, s * .64)), ink, false, w)
+		"shape":
+			var pts := PackedVector2Array([m + Vector2(-.1, -.42) * s, m + Vector2(.42, -.12) * s, m + Vector2(.26, .38) * s, m + Vector2(-.3, .3) * s, m + Vector2(-.44, -.06) * s])
+			pts.append(pts[0])
+			c.draw_polyline(pts, ink, w, true)
+		"round":
+			c.draw_arc(m, s * .4, 0, TAU, 28, ink, w, true)
+		"door":
+			var dc := ink if on else Color(0.4, 0.75, 1.0)
+			c.draw_line(m - Vector2(s * .45, 0), m + Vector2(s * .45, 0), dc, w * 1.2, true)
+			c.draw_circle(m, s * .15, dc)
+		"window":
+			var wc := ink if on else Color(0.55, 0.9, 0.95)
+			for i in 3:
+				var x := -s * .45 + i * s * .33
+				c.draw_line(m + Vector2(x, 0), m + Vector2(x + s * .2, 0), wc, w * 1.2, true)
+		"erase":
+			c.draw_line(m - Vector2(s * .3, s * .3), m + Vector2(s * .3, s * .3), ink, w, true)
+			c.draw_line(m + Vector2(-s * .3, s * .3), m + Vector2(s * .3, -s * .3), ink, w, true)
+		"undo":
+			c.draw_arc(m + Vector2(s * .03, s * .04), s * .33, deg_to_rad(200), deg_to_rad(470), 24, ink, w, true)
+			var tip := m + Vector2(-s * .3, -s * .1)
+			c.draw_colored_polygon(PackedVector2Array([tip + Vector2(-s * .14, -s * .06), tip + Vector2(s * .14, -s * .06), tip + Vector2(0, s * .18)]), ink)
+		"light":
+			c.draw_circle(m, s * .15, ink)
+			for i in 8:
+				var a := i * PI / 4.0
+				c.draw_line(m + Vector2(cos(a), sin(a)) * s * .26, m + Vector2(cos(a), sin(a)) * s * .42, ink, w * .8, true)
+		"fog":
+			c.draw_circle(m + Vector2(-.18, .04) * s, s * .17, ink)
+			c.draw_circle(m + Vector2(.05, -.07) * s, s * .22, ink)
+			c.draw_circle(m + Vector2(.24, .06) * s, s * .15, ink)
+			c.draw_rect(Rect2(m + Vector2(-.35, .04) * s, Vector2(.74, .18) * s), ink)
+
+# Where the strip sits: docked at an edge (under the top bar, beside the DM's docked column), or
+# where it was dropped; always on the screen.
+func _place() -> void:
+	if not is_instance_valid(_strip):
+		return
+	var sz := _strip.get_combined_minimum_size()
+	_strip.size = sz
+	var col: Rect2 = mv.column_rect() if mv.has_method("column_rect") else Rect2()
+	var top := 52.0 * K.S
+	var x := pos.x * K.S
+	match dock:
+		"left":
+			x = 8 * K.S
+			if col.size.x > 0 and col.position.x < mv.size.x / 2.0:
+				x = col.end.x + 8 * K.S
+		"right":
+			x = mv.size.x - sz.x - 8 * K.S
+			if col.size.x > 0 and col.position.x > mv.size.x / 2.0:
+				x = col.position.x - sz.x - 8 * K.S
+	var y := pos.y * K.S if pos.y >= 0 else top
+	_strip.position = Vector2(clampf(x, 4 * K.S, maxf(4 * K.S, mv.size.x - sz.x - 4 * K.S)), clampf(y, 4 * K.S, maxf(4 * K.S, mv.size.y - sz.y - 4 * K.S)))
+	_place_tip()
+
+func _on_grip(ev: InputEvent) -> void:
+	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+		_grab = ev.pressed
+		_grab_from = ev.global_position
+		_grab_at = _strip.position
+		if not ev.pressed:
+			drop()
+		accept_event()
+	elif ev is InputEventMouseMotion and _grab:
+		var sz := _strip.size
+		var to: Vector2 = _grab_at + ev.global_position - _grab_from
+		_strip.position = Vector2(clampf(to.x, 0, maxf(0, mv.size.x - sz.x)), clampf(to.y, 0, maxf(0, mv.size.y - sz.y)))
+		_place_tip()
+		accept_event()
+
+# Let go: near an edge it docks there, else it floats where it is. Remembered on this device.
+func drop() -> void:
+	var x := _strip.position.x
+	dock = "left" if x < 36 * K.S else ("right" if x + _strip.size.x > mv.size.x - 36 * K.S else "")
+	pos = _strip.position / K.S
+	_pref_set("dm_strip", "%s,%d,%d" % [dock, int(pos.x), int(pos.y)])
+	_place()
+
+# ---------- the bubble beside it: what the tool does ----------
+
+func _show_tip(text := "") -> void:
+	if is_instance_valid(_tip):
+		_tip.queue_free()
+	_tip = null
+	if _tip_tw != null and _tip_tw.is_valid():
+		_tip_tw.kill()
+	if tool == "" and text == "":
+		return
+	var t: Dictionary = mv.t
+	var box := K.VB(3)
+	if text != "":
+		box.add_child(K.L(text, t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	else:
+		box.add_child(K.L(NAMES[tool], t.fb, 14, t.accent))
+		box.add_child(K.L(HOW.get(tool, ""), t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		var moves := "Two fingers move the map." if tool in ["box", "round", "door", "window"] else "Drag to move the map."
+		box.add_child(K.L(moves, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		box.add_child(K.L(Walls.summary(_list(), _rooms()), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var st: Dictionary = (t.sheet as Dictionary).duplicate()
+	st["radius"] = 10
+	_tip = K.P(st, box, [10, 7, 10, 8])
+	_tip.name = "Tip"
+	_tip.custom_minimum_size.x = 230 * K.S
+	_ignore(_tip)  # the map under it still takes the taps
+	add_child(_tip)
+	_place_tip.call_deferred()
+	# It fades after a while, so it doesn't sit over the map; picking the tool again brings it back.
+	_tip_tw = create_tween()
+	_tip_tw.tween_interval(7.0 if text == "" else 3.0)
+	_tip_tw.tween_property(_tip, "modulate:a", 0.0, 0.6)
+
+static func _ignore(c: Node) -> void:
+	if c is Control:
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for k in c.get_children():
+		_ignore(k)
+
+func _place_tip() -> void:
+	if not is_instance_valid(_tip) or not is_instance_valid(_strip):
+		return
+	_tip.size = Vector2(_tip.custom_minimum_size.x, 0)
+	var sz := _tip.get_combined_minimum_size()
+	_tip.size = sz
+	var y := _strip.position.y + 20 * K.S
+	var b = _strip.find_child("Tool" + tool.capitalize(), true, false) if tool != "" else null
+	if b != null:
+		y = b.get_global_rect().position.y - get_global_rect().position.y
+	var right_side: bool = _strip.position.x + _strip.size.x / 2.0 > mv.size.x / 2.0
+	var x: float = _strip.position.x - sz.x - 8 * K.S if right_side else _strip.position.x + _strip.size.x + 8 * K.S
+	_tip.position = Vector2(clampf(x, 4 * K.S, maxf(4 * K.S, mv.size.x - sz.x - 4 * K.S)), clampf(y, 4 * K.S, maxf(4 * K.S, mv.size.y - sz.y - 4 * K.S)))
+
+# ---------- the tools ----------
+
+func pick(k: String) -> void:
+	if k == "undo":
+		undo()
+		return
+	if k in SOON:
+		_show_tip("%s: coming soon." % NAMES[k])
+		return
+	tool = "" if tool == k else k
+	_stop_run()
+	cancel()
+	fill()
+
+# Whether the map's taps and drags come here (a tool is picked), and whether a one-finger drag
+# draws (else it moves the map).
+func drawing() -> bool:
+	return tool in ["box", "shape", "round", "door", "window", "erase"]
+
+func drags() -> bool:
+	return tool in ["box", "round", "door", "window"]
+
+func press_at(p: Vector2) -> void:
+	press = mv.squares_at(p)
+	now = press
+	path = PackedVector2Array([press])
+
+func drag(p: Vector2) -> void:
+	if press == NONE:
+		return
+	now = mv.squares_at(p)
+	if path.is_empty() or path[path.size() - 1].distance_to(now) > 0.08:
+		path.append(now)
+	mv._canvas.queue_redraw()
+
+# A second finger came (the map moves, it isn't a drawing).
+func cancel() -> void:
+	press = NONE
+	now = NONE
+	path = PackedVector2Array()
+	if mv != null:
+		mv._canvas.queue_redraw()
+
+func release(p: Vector2) -> void:
+	if press == NONE:
+		return
+	drag(p)
+	var rec: Dictionary = mv.current()
+	match tool:
+		"box":
+			var pts := Walls.box_pts(Walls.corner(press), Walls.corner(now))
+			if pts.size():
+				_room(pts)
+		"round":
+			var o := (press * 2.0).round() / 2.0  # a corner or a square's middle
+			var rad := snappedf(o.distance_to(now), 0.5)
+			var pts := Walls.ring_pts(o, rad)
+			if pts.size():
+				_room(pts)
+		"door", "window":
+			_push()
+			if Walls.put_door(_list(), path, tool):
+				_saved()
+			else:
+				_undo.pop_back()
+				_show_tip("Drag along a wall: the door goes in it.")
+	cancel()
+
+func _room(pts: PackedVector2Array) -> void:
+	_push()
+	var r := Walls.new_room(pts)
+	Walls.outline(_list(), pts, str(r.id))
+	_rooms().append(r)
+	_saved()
+
+# A tap on the map (a screen point; not a drag).
+func tap(p: Vector2) -> void:
+	var sq: Vector2 = mv.squares_at(p)
+	match tool:
+		"shape":
+			_shape_tap(Walls.corner(sq))
+		"erase":
+			var walls := _list()
+			var i := Walls.at_point(walls, sq)
+			if i >= 0:
+				_push()
+				walls.remove_at(i)
+				_saved()
+				return
+			var r := Walls.room_at(_rooms(), sq)
+			if r >= 0:
+				_push()
+				Walls.remove_room(mv.current(), r)
+				_saved()
+		"door", "window":
+			_push()
+			if Walls.put_door(_list(), PackedVector2Array([sq]), tool):
+				_saved()
+			else:
+				_undo.pop_back()
+		"box", "round":
+			_show_tip(HOW[tool])
+
+func _shape_tap(cn: Vector2i) -> void:
+	if run.is_empty():
+		run = [cn]
+		_run_walls = []
+	elif cn == run[run.size() - 1]:
+		end_run()  # the same corner again: the wall ends
+		return
+	elif cn == run[0] and run.size() >= 3:
+		# Back to the first corner: the room closes.
+		_push()
+		_run_walls.append_array(Walls.add(_list(), Vector2(run[run.size() - 1]), Vector2(cn)))
+		var pts := PackedVector2Array()
+		for c in run:
+			pts.append(Vector2(c))
+		var r := Walls.new_room(pts)
+		for w in _run_walls:
+			w["room"] = r.id
+		_rooms().append(r)
+		_stop_run()
+		_saved()
+		return
+	else:
+		_push()
+		_run_walls.append_array(Walls.add(_list(), Vector2(run[run.size() - 1]), Vector2(cn)))
+		run.append(cn)
+		_saved()
+	_end_chip()
+	mv._canvas.queue_redraw()
+
+func end_run() -> void:
+	_stop_run()
+	mv._canvas.queue_redraw()
+
+func _stop_run() -> void:
+	run = []
+	_run_walls = []
+	_end_chip()
+
+# "End the wall" (with a tick), beside the run's last corner (it follows the map as it moves).
+func _end_chip() -> void:
+	if run.size() < 2:
+		if is_instance_valid(_end):
+			_end.queue_free()
+		_end = null
+		return
+	if not is_instance_valid(_end):
+		var t: Dictionary = mv.t
+		_end = mv._chip(K.HB(5, [K.center_v(K.icon("check", t.bg.fill2, 13)), K.L("End the wall", t.fb, 13, t.bg.fill2)]), end_run, true)
+		_end.name = "EndRun"
+		_end.mouse_filter = Control.MOUSE_FILTER_STOP
+		add_child(_end)
+	_place_end()
+
+func _place_end() -> void:
+	if not is_instance_valid(_end) or run.is_empty():
+		return
+	var at: Vector2 = mv._sq_px(Vector2(run[run.size() - 1]))
+	var sz := _end.get_combined_minimum_size()
+	_end.size = sz
+	_end.position = Vector2(clampf(at.x + 14 * K.S, 4, maxf(4, mv.size.x - sz.x - 4)), clampf(at.y - sz.y - 14 * K.S, 4, maxf(4, mv.size.y - sz.y - 4)))
+
+func _process(_dt: float) -> void:
+	if is_instance_valid(_end):
+		_place_end()
+
+func undo() -> void:
+	if _undo.is_empty():
+		_show_tip("Nothing to undo.")
+		return
+	var was: Dictionary = _undo.pop_back()
+	mv.current()["walls"] = was.walls
+	mv.current()["rooms"] = was.rooms
+	_stop_run()
+	_saved()
+
+func _list() -> Array:
+	var rec: Dictionary = mv.current()
+	if not (rec.get("walls") is Array):
+		rec["walls"] = []
+	return rec.walls
+
+func _rooms() -> Array:
+	var rec: Dictionary = mv.current()
+	if not (rec.get("rooms") is Array):
+		rec["rooms"] = []
+	return rec.rooms
+
+func _push() -> void:
+	_undo.append({"walls": _list().duplicate(true), "rooms": _rooms().duplicate(true)})
+	if _undo.size() > 60:
+		_undo.pop_front()
+
+func _saved() -> void:
+	mv.walls_saved()
+	if is_instance_valid(_tip) and _tip.modulate.a > 0.5:
+		_show_tip()

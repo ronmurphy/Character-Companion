@@ -1,12 +1,17 @@
-# Walls and doors on the DM's map (core/walls.gd, ui/walls_panel.gd, ui/map_view.gd): the panel's
-# taps draw a wall corner by corner, a door in a wall's middle, Undo, Erase; the DM's tap on a
-# door's knob opens it; walls from the host land on a guest's map; a player's walk through a wall
-# goes back. With OUT and a window (godot-offscreen.sh), it also saves walls.png.
+# The DM's tool strip on the map (core/walls.gd, ui/dm_strip.gd, ui/map_view.gd; the user's pick A,
+# 2026-12-10): the Tools chip brings it out; Box (a drag) makes four walls and a room; a door
+# dragged along a wall splits it; Shape taps corner after corner and closes a room back at the
+# first, or ends with ✓; Round (a drag from the middle) makes a round room; Erase takes a room
+# tapped inside; Undo; a second finger draws nothing; the grip docks it at an edge; with no tool
+# the DM's tap on a door's knob opens it; walls and rooms from the host land on a guest's map; a
+# player's walk through a wall goes back. With OUT and a window (godot-offscreen.sh), it also
+# saves strip-box.png and strip-rooms.png (on MAP, the user's keep, with GRID=36x27).
 #   godot --headless --path app -s res://tests/walls_check.gd -- DIR [OUT]
 extends SceneTree
 
 const K := preload("res://ui/kit.gd")
 const Walls := preload("res://core/walls.gd")
+const DmStrip := preload("res://ui/dm_strip.gd")
 
 var fails := 0
 
@@ -29,86 +34,152 @@ func _tap(mv, sq: Vector2) -> void:
 	mv._down(p)
 	mv._up(p)
 
+# A one-finger drag from square to square, in a few steps.
+func _drag(mv, from: Vector2, to: Vector2, up := true) -> void:
+	var a: Vector2 = mv._sq_px(from)
+	var b: Vector2 = mv._sq_px(to)
+	mv._down(a)
+	var last := a
+	for i in range(1, 7):
+		var p := a.lerp(b, i / 6.0)
+		mv._move(p, p - last)
+		last = p
+	if up:
+		mv._up(b)
+
+func _view(dir: String, map: String, across: int, down: int, size: Vector2i) -> Array:
+	var ch := {"kind": "dm", "identity": {"name": "Morrow"}, "maps": [{"map": map, "grid": {"x": 0.0, "y": 0.0, "w": 1.0 / across, "h": 1.0 / down, "across": across, "down": down, "feet": 5},
+		"tokens": [{"id": "g1", "name": "Goblin", "art": "goblin", "c": 4, "r": 3, "hp": 7}, {"id": "p1", "name": "Gwark", "owner": "x", "color": "#4fb36b", "c": 9, "r": 3}]}]}
+	var t: Dictionary = load("res://ui/themes.gd").get_theme("obsidian")
+	var vp := SubViewport.new()
+	vp.size = size
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(vp)
+	var mv = load("res://ui/map_view.gd").new().setup(ch, t)
+	vp.add_child(mv)
+	mv.size = Vector2(vp.size)
+	return [vp, mv, ch]
+
+func _shot(vp: SubViewport, mv, path: String) -> void:
+	mv._canvas.queue_redraw()
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	vp.get_texture().get_image().save_png(path)
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var dir: String = args[0] if args.size() > 0 else "/tmp"
 	var out: String = args[1] if args.size() > 1 else ""
 	OS.low_processor_usage_mode = false
 	K.S = 1.0
-	var map := OS.get_environment("MAP")
-	if map == "":
-		var img := Image.create(800, 500, false, Image.FORMAT_RGB8)
-		img.fill(Color(0.42, 0.36, 0.3))
-		map = dir.path_join("walls-map.png")
-		img.save_png(map)
-	var ch := {"kind": "dm", "identity": {"name": "Morrow"}, "maps": [{"map": map, "grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 16, "h": 0.1, "across": 16, "down": 10, "feet": 5},
-		"tokens": [{"id": "g1", "name": "Goblin", "art": "goblin", "c": 4, "r": 3, "hp": 7}, {"id": "p1", "name": "Gwark", "owner": "x", "color": "#4fb36b", "c": 9, "r": 3}]}]}
-	var t: Dictionary = load("res://ui/themes.gd").get_theme("obsidian")
-	var vp := SubViewport.new()
-	vp.size = Vector2i(1200, 750)
-	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	root.add_child(vp)
-	var mv = load("res://ui/map_view.gd").new().setup(ch, t)
-	vp.add_child(mv)
-	mv.size = Vector2(vp.size)
+	create_timer(150.0).timeout.connect(func():
+		print("FAIL timed out (a script error stopped the check)")
+		quit(2))
+	var img := Image.create(800, 500, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.42, 0.36, 0.3))
+	var plain := dir.path_join("walls-map.png")
+	DmStrip._pref_set("dm_strip_open", "")  # a new device: the strip in, at the right edge
+	DmStrip._pref_set("dm_strip", "right,-1")
+	img.save_png(plain)
+	var got := _view(dir, plain, 16, 10, Vector2i(1200, 750))
+	var vp: SubViewport = got[0]
+	var mv = got[1]
+	var ch: Dictionary = got[2]
 	await frames(4)
 	var chip: Array = mv.find_children("WallsChip", "", true, false)
-	eq("the DM's bar has Walls", chip.size(), 1)
-	load("res://ui/walls_panel.gd").toggle(mv)
-	await frames(2)
-	eq("the panel opens", mv.walls_edit != null and mv.get_node_or_null("WallsPanel") != null, true)
-	# A room's west and south walls: three corners, then the last one again to end.
-	for sq in [Vector2(2, 1), Vector2(2.1, 6.2), Vector2(7, 6), Vector2(7, 6)]:
-		_tap(mv, sq)
+	eq("the DM's bar has Tools", chip.size(), 1)
+	DmStrip.toggle(mv)
+	await frames(3)
+	var st = mv.get_node_or_null("DmStrip")
+	eq("the strip comes out, no tool picked: the map works as ever", [st != null, mv.walls_edit == st, mv._drawing()], [true, true, false])
+	eq("its buttons", st.find_children("Tool*", "", true, false).map(func(b): return str(b.name)),
+		["ToolBox", "ToolShape", "ToolRound", "ToolDoor", "ToolWindow", "ToolErase", "ToolUndo", "ToolLight", "ToolFog"])
+	var sr: Rect2 = st._strip.get_rect()
+	eq("docked at the right edge, under the top bar, about a finger wide", [absf(sr.end.x - (mv.size.x - 8)) < 1.5, sr.position.y >= 50, sr.size.x < 60], [true, true, true])
+	# Box: a drag from corner to corner: four walls and a room.
+	st.pick("box")
+	eq("Box picked: the map's taps and drags draw; the bubble says how", [mv._drawing(), st.drags(), is_instance_valid(st._tip)], [true, true, true])
+	_drag(mv, Vector2(2.1, 0.9), Vector2(6.8, 6.2))
 	var walls: Array = Walls.of(mv.current())
-	eq("two walls, snapped to the corners, the run ended", [walls.size(), walls[0].a, walls[0].b, walls[1].b, mv.walls_edit.run_from == mv.walls_edit.NONE], [2, [2, 1], [2, 6], [7, 6], true])
-	mv.walls_edit.pick("door")
-	_tap(mv, Vector2(2, 3.5))
-	eq("Door: a wall tapped in its middle becomes one", str(walls[0].k), "door")
-	mv.walls_edit.undo()
-	eq("Undo: a wall again", str(Walls.of(mv.current())[0].k), "wall")
-	mv.walls_edit.pick("erase")
-	_tap(mv, Vector2(5, 6))
-	eq("Erase: the south wall goes", Walls.of(mv.current()).size(), 1)
-	mv.walls_edit.pick("door")
-	for sq in [Vector2(7, 6), Vector2(8, 6)]:
+	var rooms: Array = Walls.rooms_of(mv.current())
+	eq("Box: four walls on the corners, one room, the walls its own", [walls.size(), rooms.size(), walls.map(func(w): return [w.a, w.b]), walls.all(func(w): return w.get("room", "") == rooms[0].id)],
+		[4, 1, [[[2, 1], [7, 1]], [[7, 1], [7, 6]], [[7, 6], [2, 6]], [[2, 6], [2, 1]]], true])
+	# Door: dragged along the south wall over the doorway, the wall splits.
+	st.pick("door")
+	_drag(mv, Vector2(3.2, 6.1), Vector2(4.8, 5.95))
+	walls = Walls.of(mv.current())
+	var door: Array = walls.filter(func(w): return w.k == "door")
+	eq("Door dragged: the wall splits at the door frame, the rest stays wall", [walls.size(), door.size(), door[0].a, door[0].b], [6, 1, [5, 6], [3, 6]])
+	# Shape: corner after corner; back to the first closes a room.
+	st.pick("shape")
+	for sq in [Vector2(9, 1), Vector2(12.2, 0.9), Vector2(13, 4), Vector2(9, 4)]:
 		_tap(mv, sq)
-	eq("Door: two corners make a new one", [Walls.of(mv.current()).size(), str(Walls.of(mv.current())[1].k)], [2, "door"])
-	mv.walls_edit.pick("wall")
-	for sq in [Vector2(8, 6), Vector2(11, 6), Vector2(11, 1)]:
-		_tap(mv, sq)
-	await frames(2)
+	eq("Shape: three pieces so far, the ✓ chip out", [Walls.of(mv.current()).size(), st.run.size(), is_instance_valid(st._end)], [9, 4, true])
 	if out != "":
-		mv.walls_edit.hover = mv._sq_px(Vector2(11.2, 4))
-		mv._canvas.queue_redraw()
-		await RenderingServer.frame_post_draw
-		await RenderingServer.frame_post_draw
-		vp.get_texture().get_image().save_png(out.path_join("walls-edit.png"))
-	mv.walls_edit.end_run()
-	load("res://ui/walls_panel.gd").toggle(mv)
-	await frames(2)
-	eq("the panel shuts", [mv.walls_edit == null, mv.get_node_or_null("WallsPanel") == null], [true, true])
-	# The DM taps the door's knob: it opens; again: it shuts.
-	var door: Dictionary = Walls.of(mv.current())[1]
-	var knob: Vector2 = (mv._sq_px(Vector2(7, 6)) + mv._sq_px(Vector2(8, 6))) / 2.0
+		await frames(2)
+	_tap(mv, Vector2(9.1, 1.1))
+	rooms = Walls.rooms_of(mv.current())
+	eq("back at the first corner: the room closes (any shape), the run ends", [rooms.size(), Walls.pts_of(rooms[1]).size(), st.run.size(), is_instance_valid(st._end) and not st._end.is_queued_for_deletion()], [2, 4, 0, false])
+	# Shape, a wall that isn't a room: ✓ ends it.
+	_tap(mv, Vector2(14, 1))
+	_tap(mv, Vector2(14, 5))
+	_tap(mv, Vector2(15, 5))
+	st.end_run()
+	_tap(mv, Vector2(15, 8))
+	eq("✓ ends the wall: the next tap starts a new one, no room", [Walls.of(mv.current()).size(), Walls.rooms_of(mv.current()).size(), st.run.size()], [12, 2, 1])
+	st.end_run()
+	# Round: a drag from the middle out.
+	st.pick("round")
+	_drag(mv, Vector2(11, 7), Vector2(13.1, 7))
+	rooms = Walls.rooms_of(mv.current())
+	eq("Round: a round room of short pieces", [rooms.size(), Walls.pts_of(rooms[2]).size(), Walls.of(mv.current()).filter(func(w): return w.get("room", "") == rooms[2].id).size()], [3, 17, 17])
+	# A second finger: the map moves, nothing's drawn.
+	var before: int = Walls.of(mv.current()).size()
+	_drag(mv, Vector2(1, 8), Vector2(4, 9.5), false)
+	var second := InputEventScreenTouch.new()
+	second.index = 1
+	second.pressed = true
+	second.position = mv._sq_px(Vector2(5, 9))
+	mv._touch[0] = mv._sq_px(Vector2(4, 9.5))
+	mv._on_input_inner(second)
+	mv._touch.clear()
+	mv._up(mv._sq_px(Vector2(4, 9.5)))
+	eq("a drawing cut short by a second finger: nothing new", Walls.of(mv.current()).size(), before)
+	# Erase: a tap inside the round room, away from its walls: the room and its walls go; Undo.
+	st.pick("erase")
+	_tap(mv, Vector2(11, 7))
+	eq("Erase inside a room: it goes, its walls too", [Walls.rooms_of(mv.current()).size(), Walls.of(mv.current()).size()], [2, before - 17])
+	st.undo()
+	eq("Undo: back", [Walls.rooms_of(mv.current()).size(), Walls.of(mv.current()).size()], [3, before])
+	# The grip: dropped near the left edge, it docks there (remembered).
+	st._strip.position = Vector2(20, 300)
+	st.drop()
+	eq("dropped by the left edge: docked there, kept", [st.dock, st._strip.position.x, DmStrip._pref("dm_strip", "").begins_with("left,")], ["left", 8.0, true])
+	st._strip.position = Vector2(500, 300)
+	st.drop()
+	eq("dropped in the middle: it floats there", [st.dock, st._strip.position], ["", Vector2(500, 300)])
+	# No tool: the DM taps the door's knob: it opens; again: it shuts.
+	st.pick("erase")
+	eq("the tool tapped again: off, the map works as ever", mv._drawing(), false)
+	door = Walls.of(mv.current()).filter(func(w): return w.k == "door")
+	var knob: Vector2 = (mv._sq_px(Walls.a_of(door[0])) + mv._sq_px(Walls.b_of(door[0]))) / 2.0
 	mv._down(knob)
 	mv._up(knob)
-	var opened: bool = door.open
-	if out != "":
-		mv._canvas.queue_redraw()
-		await RenderingServer.frame_post_draw
-		await RenderingServer.frame_post_draw
-		vp.get_texture().get_image().save_png(out.path_join("walls-door-open.png"))
+	var opened: bool = door[0].open
 	mv._down(knob)
 	mv._up(knob)
-	eq("the knob opens the door, then shuts it", [opened, door.open], [true, false])
-	# Walls from the host land on a guest's copy of the map (core/table_net.gd "walls").
+	eq("the knob opens the door, then shuts it", [opened, door[0].open], [true, false])
+	DmStrip.toggle(mv)
+	await frames(2)
+	eq("the chip puts it away", [mv.walls_edit == null, mv.get_node_or_null("DmStrip") == null, DmStrip.kept_open()], [true, true, false])
+	# Walls and rooms from the host land on a guest's copy of the map (core/table_net.gd "walls").
 	var net = load("res://core/table_net.gd").get_net(self)
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	var gch := {"maps": [{"map": dir.path_join("table-x.png"), "grid": {"across": 16, "down": 10}, "tokens": []}]}
 	net.ch = gch
-	net._guest_message({"t": "walls", "file": "table-x.png", "walls": [{"a": [1, 1], "b": [1, 4], "k": "door"}, {"a": [3, 3], "b": [3, 3]}, "junk"]})
-	eq("a guest keeps the host's walls, only the well-formed", [Walls.of(gch.maps[0]).size(), str(Walls.of(gch.maps[0])[0].k), Walls.of(gch.maps[0])[0].open], [1, "door", false])
+	net._guest_message({"t": "walls", "file": "table-x.png", "walls": [{"a": [1, 1], "b": [1, 4], "k": "door"}, {"a": [3, 3], "b": [3, 3]}, "junk"],
+		"rooms": [{"id": "rm1", "pts": [[0, 0], [4, 0], [4, 4]]}, {"pts": [[1, 1]]}]})
+	eq("a guest keeps the host's walls and rooms, only the well-formed", [Walls.of(gch.maps[0]).size(), str(Walls.of(gch.maps[0])[0].k), Walls.rooms_of(gch.maps[0]).size()], [1, "door", 1])
 	# A player's walk into the closed room goes back (the DM's own drags don't).
 	ch["kind"] = ""
 	var me := {"id": "me", "name": "Gwark", "me": true, "c": 0, "r": 3}
@@ -119,5 +190,38 @@ func _run() -> void:
 	mv.current()["walls"] = [Walls.make(Vector2i(2, 0), Vector2i(2, 5))]
 	mv._drop(me, Vector2i(4, 3))
 	eq("with a way round: it goes", [me.c, me.r], [4, 3])
+	vp.queue_free()
+	# The pictures, on the user's keep: the top room as a box with its door, a shape room, a tower.
+	var map := OS.get_environment("MAP")
+	if out != "" and map != "":
+		var gs := OS.get_environment("GRID").split("x")
+		var kg := _view(dir, map, int(gs[0]), int(gs[1]), Vector2i(1340, 800))
+		var kvp: SubViewport = kg[0]
+		var kmv = kg[1]
+		kmv.current().tokens = []
+		await frames(4)
+		kmv._zoom(1.45, kmv._sq_px(Vector2(17, 8)))
+		await frames(2)
+		DmStrip._pref_set("dm_strip", "right,-1")
+		DmStrip.toggle(kmv)
+		await frames(3)
+		var ks = kmv.get_node("DmStrip")
+		ks.pick("box")
+		_drag(kmv, Vector2(11, 3), Vector2(19, 10))
+		ks.pick("door")
+		_drag(kmv, Vector2(14.1, 10), Vector2(15.9, 10))
+		ks.pick("round")
+		_drag(kmv, Vector2(28, 6), Vector2(30.6, 6))
+		ks.pick("box")
+		_drag(kmv, Vector2(19, 3), Vector2(25.5, 8), false)
+		await frames(2)
+		await _shot(kvp, kmv, out.path_join("strip-box.png"))
+		ks.cancel()
+		ks.pick("shape")
+		for sq in [Vector2(19, 3), Vector2(26, 3), Vector2(26, 8), Vector2(23, 8)]:
+			_tap(kmv, sq)
+		kmv.walls_edit.hover = kmv._sq_px(Vector2(23, 11))
+		await frames(2)
+		await _shot(kvp, kmv, out.path_join("strip-rooms.png"))
 	print("%d failed" % fails)
 	quit(1 if fails else 0)

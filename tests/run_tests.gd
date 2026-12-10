@@ -908,6 +908,47 @@ func _initialize() -> void:
 	var ap_w: Dictionary = Fight.approach(Vector2i(0, 1), 1, Rect2i(4, 1, 1, 1), 1, [], [], 10, 10, 10, wall_x)
 	eq("walls: a monster walks round the wall's end", [ap_w.reached, ap_w.path.any(func(q): return q.y >= 3)], [true, true])
 	eq("walls: the one tapped, the panel's count", [Wl.at_point(door_x, Vector2(2.1, 0.5)), Wl.at_point(door_x, Vector2(3.0, 0.5)), Wl.summary(wall_x + door_x)], [0, -1, "1 wall · 1 door (1 open) · 1 window"])
+	# The strip's drawing (ui/dm_strip.gd): a door dragged along a wall splits it (the user's idea, 2026-12-10).
+	var wd_sw := [Wl.make(Vector2i(11, 10), Vector2i(19, 10))]
+	Wl.put_door(wd_sw, PackedVector2Array([Vector2(14.2, 10.1), Vector2(15.0, 9.9), Vector2(15.8, 10.05)]), "door")
+	var wd_kinds_at := func(list): return list.map(func(w): return [w.a, w.b, w.k])
+	eq("door dragged along a long wall: wall, a two-square door, wall", wd_kinds_at.call(wd_sw), [[[11, 10], [14, 10], "wall"], [[14, 10], [16, 10], "door"], [[16, 10], [19, 10], "wall"]])
+	eq("the door stops a step, the wall beside it too", [Wl.blocks(wd_sw, Vector2i(14, 9), Vector2i(14, 10)), Wl.blocks(wd_sw, Vector2i(12, 9), Vector2i(12, 10))], [true, true])
+	var wd_tw := [Wl.make(Vector2i(0, 0), Vector2i(0, 6))]
+	Wl.put_door(wd_tw, PackedVector2Array([Vector2(0.1, 2.6)]), "door")
+	eq("a tap on a wall: a door one square wide, where it was tapped", wd_kinds_at.call(wd_tw), [[[0, 0], [0, 2], "wall"], [[0, 2], [0, 3], "door"], [[0, 3], [0, 6], "wall"]])
+	Wl.put_door(wd_tw, PackedVector2Array([Vector2(0.05, 2.5)]), "door")
+	eq("a tap on that door: wall again, one piece", wd_kinds_at.call(wd_tw), [[[0, 0], [0, 6], "wall"]])
+	eq("a tap away from any wall: nothing", Wl.put_door(wd_tw, PackedVector2Array([Vector2(3, 3)]), "door"), false)
+	var wd_ow := [Wl.make(Vector2i(11, 10), Vector2i(14, 10)), Wl.make(Vector2i(14, 10), Vector2i(16, 10), "door"), Wl.make(Vector2i(16, 10), Vector2i(19, 10))]
+	var wd_added: Array = Wl.add(wd_ow, Vector2(11, 10), Vector2(19, 10))
+	eq("a box over a wall with a door: nothing new along it, the door kept", [wd_added.size(), wd_ow.size(), wd_ow[1].k], [0, 3, "door"])
+	var wd_half_w: Array = Wl.add(wd_ow, Vector2(8, 10), Vector2(12, 10))
+	eq("a wall half over one: only the new stretch", wd_kinds_at.call(wd_half_w), [[[8, 10], [11, 10], "wall"]])
+	var wd_bx: PackedVector2Array = Wl.box_pts(Vector2i(11, 3), Vector2i(19, 10))
+	eq("a box's corners in order; none without width", [Array(wd_bx), Wl.box_pts(Vector2i(2, 2), Vector2i(2, 5)).size()], [[Vector2(11, 3), Vector2(19, 3), Vector2(19, 10), Vector2(11, 10)], 0])
+	var wd_rg: PackedVector2Array = Wl.ring_pts(Vector2(5, 5), 3.0)
+	eq("a round room: pieces round the circle, about 3/4 of a square each", [wd_rg.size(), snappedf(wd_rg[0].distance_to(Vector2(5, 5)), 0.01), wd_rg[0]], [25, 3.0, Vector2(5, 2)])
+	var wd_rw := []
+	Wl.outline(wd_rw, wd_rg, "rm1")
+	eq("its walls are the room's; a step out of it stops; from the middle you can't walk out", [wd_rw.size(), wd_rw[0].room, Wl.blocks(wd_rw, Vector2i(5, 3), Vector2i(5, 1)), Wl.reach(wd_rw, Vector2i(5, 5), 9, 20, 20).has(Vector2i(5, 9))], [25, "rm1", true, false])
+	Wl.put_door(wd_rw, PackedVector2Array([Vector2(5.0, 2.05)]), "door")
+	eq("a tap on a round wall: that short piece is the door, and there's a way out", [wd_rw.filter(func(w): return w.k == "door").size(), Wl.reach(wd_rw, Vector2i(5, 5), 12, 20, 20).has(Vector2i(5, 0))], [1, false])
+	wd_rw.filter(func(w): return w.k == "door")[0].open = true
+	eq("open, the way out goes through it", Wl.reach(wd_rw, Vector2i(5, 5), 12, 20, 20).has(Vector2i(5, 0)), true)
+	var wd_ell: PackedVector2Array = PackedVector2Array([Vector2(0, 0), Vector2(6, 0), Vector2(6, 2), Vector2(2, 2), Vector2(2, 6), Vector2(0, 6)])
+	eq("a room's middle: a box's centre; an L's falls outside it, so the square inside nearest it", [Wl.middle(wd_bx), Geometry2D.is_point_in_polygon(Wl.middle(wd_ell), wd_ell)], [Vector2(15, 6.5), true])
+	var wd_rms := [Wl.new_room(wd_bx), Wl.new_room(Wl.box_pts(Vector2i(13, 5), Vector2i(15, 7)))]
+	eq("the room tapped: the smallest one the point is in, none outside", [Wl.room_at(wd_rms, Vector2(14, 6)), Wl.room_at(wd_rms, Vector2(12, 4)), Wl.room_at(wd_rms, Vector2(30, 4))], [1, 0, -1])
+	var wd_crec := {"walls": [Wl.make(Vector2i(0, 0), Vector2i(4, 0))], "rooms": [{"id": "x1", "pts": [[0, 0], [4, 0], [4, 4]]}]}
+	wd_crec.walls[0]["room"] = "x1"
+	wd_crec.walls.append(Wl.make(Vector2i(9, 9), Vector2i(9, 12)))
+	Wl.remove_room(wd_crec, 0)
+	eq("a room taken away: its own walls go, the others stay", [wd_crec.rooms.size(), wd_crec.walls.size()], [0, 1])
+	eq("rooms over the network: only well-formed ones, shown kept",
+		Wl.clean_rooms([{"id": "a", "pts": [[0, 0], [2, 0], [2, 2]], "shown": true}, {"pts": [[0, 0], [1, 1]]}, {"pts": [[0, 0], ["x", 1], [2, 2]]}, "junk"]).map(func(r): return [r.id, r.shown, r.pts.size()]), [["a", true, 3]])
+	eq("walls over the network keep a round room's points and its room", [Wl.clean([{"a": [5.38, 2.01], "b": [6.1, 2.2], "room": "rm1"}])[0].a, Wl.clean([{"a": [5.38, 2.01], "b": [6.1, 2.2], "room": "rm1"}])[0].room], [[5.38, 2.01], "rm1"])
+	eq("the strip's count with rooms", Wl.summary(wd_sw, wd_rms), "2 walls · 2 rooms · 1 door (closed)")
 	eq("area: Thunderwave's 15-ft cube touches the caster on the side asked, never over them", [Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(6, 4)), Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(1, 4))], [Rect2(6, 4, 3, 3), Rect2(2, 4, 3, 3)])
 	var back_a: Dictionary = Ar.from_entry(Ar.to_entry(cone_a))
 	eq("area: a cone as plain numbers and back (the history)", [back_a.shape, back_a.at, back_a.dir], ["cone", Vector2(1, 0.5), Vector2(1, 0)])
