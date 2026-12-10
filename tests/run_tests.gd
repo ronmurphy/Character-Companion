@@ -1001,6 +1001,44 @@ func _initialize() -> void:
 	mg_room.call(mg_ch, Wl.box_pts(Vector2i(4, 0), Vector2i(6, 2)), "cc")
 	mg_room.call(mg_ch, Wl.box_pts(Vector2i(1, 0), Vector2i(5, 2)), "cb")
 	eq("merge three in a chain (the first two don't meet; the third joins them)", [Wl.merge(mg_ch, ["ca", "cc", "cb"]), mg_ch.rooms.size(), absf(Wl._area(Wl.pts_of(mg_ch.rooms[0]))), mg_len.call(mg_ch.walls), mg_ends_meet.call(mg_ch.walls)], ["", 1, 12.0, 16.0, true])
+	# A room inside a room stays its own (the user: "wanting it to be a seperate fog of war reveal").
+	var mg_in := {"walls": [], "rooms": []}
+	mg_room.call(mg_in, Wl.box_pts(Vector2i(0, 0), Vector2i(10, 10)), "big")
+	mg_room.call(mg_in, Wl.box_pts(Vector2i(2, 2), Vector2i(4, 4)), "closet")
+	eq("a tap in a room inside a room: only the big one (nothing to merge)", Wl.merge_at(mg_in.rooms, Vector2(3, 3)), ["big"])
+	# Rooms merged in a ring round a yard: the yard stays out of the room (a hole).
+	var mg_yd := {"walls": [], "rooms": []}
+	mg_room.call(mg_yd, Wl.box_pts(Vector2i(0, 0), Vector2i(6, 2)), "y1")
+	mg_room.call(mg_yd, Wl.box_pts(Vector2i(0, 4), Vector2i(6, 6)), "y2")
+	mg_room.call(mg_yd, Wl.box_pts(Vector2i(0, 0), Vector2i(2, 6)), "y3")
+	mg_room.call(mg_yd, Wl.box_pts(Vector2i(4, 0), Vector2i(6, 6)), "y4")
+	var mg_ydr: String = Wl.merge(mg_yd, ["y1", "y2", "y3", "y4"])
+	var mg_y0: Dictionary = mg_yd.rooms[0] if mg_yd.rooms.size() else {}
+	eq("a ring of rooms merged: one room with the yard as a hole; the yard isn't in it, its walls stay, the middle isn't in the yard",
+		[mg_ydr, mg_yd.rooms.size(), Wl.holes_of(mg_y0).size(), snappedf(absf(Wl._area(Wl.holes_of(mg_y0)[0])), 0.01) if Wl.holes_of(mg_y0).size() else 0.0, Wl.in_room(mg_y0, Vector2(3, 3)), Wl.in_room(mg_y0, Vector2(1, 1)), Wl.room_at(mg_yd.rooms, Vector2(3, 3)), Wl.blocks(mg_yd.walls, Vector2i(2, 2), Vector2i(1, 2)), Geometry2D.is_point_in_polygon(Wl.middle(Wl.pts_of(mg_y0), Wl.holes_of(mg_y0)), Wl.holes_of(mg_y0)[0]) if Wl.holes_of(mg_y0).size() else true],
+		["", 1, 1, 4.0, false, true, -1, true, false])
+	eq("a room's holes go over the network", Wl.holes_of(Wl.clean_rooms(mg_yd.rooms)[0]).size(), 1)
+	# Walls with no room (drawn bit by bit): a tap where two shapes overlap merges them too.
+	var mg_nr := []
+	for mg_e2 in [[Vector2(0, 0), Vector2(4, 0)], [Vector2(4, 0), Vector2(4, 4)], [Vector2(4, 4), Vector2(0, 4)], [Vector2(0, 4), Vector2(0, 0)], [Vector2(2, 2), Vector2(6, 2)], [Vector2(6, 2), Vector2(6, 6)], [Vector2(6, 6), Vector2(2, 6)], [Vector2(2, 6), Vector2(2, 2)]]:
+		Wl.add(mg_nr, mg_e2[0], mg_e2[1])
+	var mg_lone := []
+	for mg_e3 in [[Vector2(10, 10), Vector2(13, 10)], [Vector2(13, 10), Vector2(13, 13)], [Vector2(13, 13), Vector2(10, 13)], [Vector2(10, 13), Vector2(10, 10)]]:
+		Wl.add(mg_lone, mg_e3[0], mg_e3[1])
+	eq("no rooms: a tap where two shapes overlap takes the walls inside (24 long round the outside, no gaps); a lone shape: nothing",
+		[Wl.merge_area(mg_nr, Vector2i(3, 3), 20, 20) > 0, Wl.blocks(mg_nr, Vector2i(3, 3), Vector2i(4, 3)), Wl.blocks(mg_nr, Vector2i(5, 5), Vector2i(6, 5)), mg_len.call(mg_nr), mg_ends_meet.call(mg_nr), Wl.merge_area(mg_lone, Vector2i(11, 11), 20, 20), mg_lone.size()],
+		[true, false, true, 24.0, true, 0, 4])
+	# Snap off (the user's S1): boxes and doors anywhere; Handles and loose ends (H1, H3).
+	eq("a box anywhere (snap off); none without width", [Array(Wl.box_pts(Vector2(1.25, 2.5), Vector2(3.4, 4.05))), Wl.box_pts(Vector2(1, 1), Vector2(1.02, 5)).size()], [[Vector2(1.25, 2.5), Vector2(3.4, 2.5), Vector2(3.4, 4.05), Vector2(1.25, 4.05)], 0])
+	var sn_w := [Wl.make(Vector2(0, 0), Vector2(5, 0))]
+	Wl.put_door(sn_w, PackedVector2Array([Vector2(1.3, 0.05), Vector2(2.7, -0.05)]), "door", false)
+	eq("snap off: a door dragged goes where the finger went, not to whole squares", sn_w.filter(func(w): return w.k == "door").map(func(w): return [w.a, w.b]), [[[1.3, 0], [2.7, 0]]])
+	var sn_box := []
+	Wl.outline(sn_box, Wl.box_pts(Vector2i(0, 0), Vector2i(3, 3)), "")
+	var sn_t := [Wl.make(Vector2(0, 0), Vector2(6, 0)), Wl.make(Vector2(3, 0), Vector2(3, 4))]
+	eq("loose ends: a box has none; a lone wall two; a wall ending on another (a T) only its far end and the other's two",
+		[Wl.loose(sn_box), Wl.loose([Wl.make(Vector2(0, 0), Vector2(2, 0))]).size(), Wl.loose(sn_t).size(), Wl.loose(sn_t).has(Vector2(3, 0))], [[], 2, 3, false])
+	eq("the wall end near a point (none too far, none of the walls skipped)", [Wl.end_near(sn_box, Vector2(3.1, 2.9), 0.3), is_nan(Wl.end_near(sn_box, Vector2(1.5, 1.5), 0.3).x), is_nan(Wl.end_near(sn_box, Vector2(3.1, 2.9), 0.3, sn_box).x)], [Vector2(3, 3), true, true])
 	eq("area: Thunderwave's 15-ft cube touches the caster on the side asked, never over them", [Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(6, 4)), Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(1, 4))], [Rect2(6, 4, 3, 3), Rect2(2, 4, 3, 3)])
 	var back_a: Dictionary = Ar.from_entry(Ar.to_entry(cone_a))
 	eq("area: a cone as plain numbers and back (the history)", [back_a.shape, back_a.at, back_a.dir], ["cone", Vector2(1, 0.5), Vector2(1, 0)])

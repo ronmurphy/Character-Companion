@@ -80,6 +80,7 @@ func _run() -> void:
 	var plain := dir.path_join("walls-map.png")
 	DmStrip._pref_set("dm_strip_open", "")  # a new device: the strip in, at the right edge
 	DmStrip._pref_set("dm_strip", "right,-1")
+	DmStrip._pref_set("dm_snap", "1")
 	img.save_png(plain)
 	var got := _view(dir, plain, 16, 10, Vector2i(1200, 750))
 	var vp: SubViewport = got[0]
@@ -93,7 +94,7 @@ func _run() -> void:
 	var st = mv.get_node_or_null("DmStrip")
 	eq("the strip comes out, no tool picked: the map works as ever", [st != null, mv.walls_edit == st, mv._drawing()], [true, true, false])
 	eq("its buttons", st.find_children("Tool*", "", true, false).map(func(b): return str(b.name)),
-		["ToolBox", "ToolShape", "ToolRound", "ToolMerge", "ToolDoor", "ToolWindow", "ToolErase", "ToolUndo", "ToolLight", "ToolFog"])
+		["ToolBox", "ToolShape", "ToolRound", "ToolMerge", "ToolDoor", "ToolWindow", "ToolHandles", "ToolErase", "ToolUndo", "ToolSnap", "ToolLight", "ToolFog"])
 	var sr: Rect2 = st._strip.get_rect()
 	eq("docked at the right edge (in from it, past Android's edge swipe), under the top bar, about a finger wide", [absf(sr.end.x - (mv.size.x - DmStrip.EDGE)) < 1.5, sr.position.y >= 50, sr.size.x < 60, st._two], [true, true, true, false])
 	# Box: a drag from corner to corner: four walls and a room.
@@ -184,14 +185,46 @@ func _run() -> void:
 	st.undo()
 	st.undo()
 	eq("Undo twice: the merge, then the box, gone", [Walls.rooms_of(mv.current()).size(), Walls.of(mv.current()).size()], [3, before])
+	# Loose ends (red): the Shape wall left open has two; everything else meets.
+	var lo: Array = st.loose_ends()
+	lo.sort()
+	eq("loose ends: only the open wall's two", lo, [Vector2(14, 1), Vector2(15, 5)])
+	# Handles: a press on a wall's end grabs it; dragged, the walls there and the room's corner
+	# follow; Undo. A press off a handle moves the map.
+	st.pick("handles")
+	eq("Handles picked: nothing grabbed, so a drag moves the map", [mv._drawing(), st.drags()], [true, false])
+	var hp: Vector2 = mv._sq_px(Vector2(7.05, 0.95))
+	mv._down(hp)
+	eq("a press on the room's corner: its two walls' ends and the room's corner grabbed", [st.drags(), st._grabbed.size(), st._grab_corners.size()], [true, 2, 1])
+	for i in range(1, 5):
+		mv._move(hp.lerp(mv._sq_px(Vector2(8.1, 1.1)), i / 4.0), Vector2(4, 0))
+	mv._up(mv._sq_px(Vector2(8.1, 1.1)))
+	var hw: Array = Walls.of(mv.current())
+	eq("dropped on the next corner: both walls end there, the room's corner too, none left at the old one",
+		[hw.filter(func(w): return w.a == [8, 1] or w.b == [8, 1]).size(), Walls.rooms_of(mv.current())[0].pts.has([8, 1]), hw.filter(func(w): return w.a == [7, 1] or w.b == [7, 1]).size(), st.drags()], [2, true, 0, false])
+	st.undo()
+	eq("Undo: the corner back", Walls.of(mv.current()).filter(func(w): return w.a == [7, 1] or w.b == [7, 1]).size(), 2)
+	var off_before: Vector2 = mv._off
+	_drag(mv, Vector2(4.5, 3.5), Vector2(5.5, 4.5))
+	eq("a drag off a handle moves the map, no wall moves", [mv._off != off_before, Walls.of(mv.current()).filter(func(w): return w.a == [7, 1] or w.b == [7, 1]).size()], [true, 2])
+	# Snap off (the magnet): a box goes where it's dragged, to 1/20 of a square; kept; on again.
+	st.pick("snap")
+	eq("the magnet: snap off, kept, the tool still Handles", [st.snap, DmStrip._pref("dm_snap", ""), st.tool], [false, "0", "handles"])
+	st.pick("box")
+	_drag(mv, Vector2(0.61, 7.32), Vector2(3.38, 9.16))
+	var sr2: Array = Walls.rooms_of(mv.current())
+	eq("snap off: the box where it was dragged", sr2[sr2.size() - 1].pts, [[0.6, 7.3], [3.4, 7.3], [3.4, 9.15], [0.6, 9.15]])
+	st.undo()
+	st.pick("snap")
+	eq("the magnet again: snap on", [st.snap, DmStrip._pref("dm_snap", "")], [true, "1"])
 	st.pick("erase")  # as it was
 	# The grip: dropped near the left edge, it docks there (remembered).
 	st._strip.position = Vector2(20, 300)
 	st.drop()
 	eq("dropped by the left edge: docked there, kept", [st.dock, st._strip.position.x, DmStrip._pref("dm_strip", "").begins_with("left,")], ["left", DmStrip.EDGE, true])
-	st._strip.position = Vector2(500, 300)
+	st._strip.position = Vector2(500, 120)
 	st.drop()
-	eq("dropped in the middle: it floats there", [st.dock, st._strip.position], ["", Vector2(500, 300)])
+	eq("dropped in the middle: it floats there", [st.dock, st._strip.position], ["", Vector2(500, 120)])
 	# No tool: the DM taps the door's knob: it opens; again: it shuts.
 	st.pick("erase")
 	eq("the tool tapped again: off, the map works as ever", mv._drawing(), false)
@@ -279,5 +312,14 @@ func _run() -> void:
 		eq("the keep: six rooms, five taps, one room", Walls.rooms_of(kmv.current()).size(), 1)
 		await frames(2)
 		await _shot(kvp, kmv, out.path_join("strip-merge.png"))
+		# Handles and the magnet: square handles on the ends, an open wall's ends red, snap off.
+		ks.pick("shape")
+		for sq in [Vector2(29, 9), Vector2(33, 9), Vector2(33, 9)]:
+			_tap(kmv, sq)
+		ks.pick("handles")
+		ks.pick("snap")
+		await frames(2)
+		await _shot(kvp, kmv, out.path_join("strip-handles.png"))
+		ks.pick("snap")
 	print("%d failed" % fails)
 	quit(1 if fails else 0)

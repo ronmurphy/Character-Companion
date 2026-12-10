@@ -11,7 +11,8 @@
 extends RefCounted
 
 const KINDS := ["wall", "door", "window"]
-const MOST_PTS := 256  # a room's corners at most (rooms merged from round ones have many)
+const MOST_PTS := 512  # a room's corners at most (rooms merged from round ones have many)
+const MANY_PTS := 200  # past this, the strip says how many (the user: "make the user aware of this")
 
 static func of(rec: Dictionary) -> Array:
 	return rec.get("walls", []) if rec.get("walls") is Array else []
@@ -218,10 +219,39 @@ static func pts_of(room: Dictionary) -> PackedVector2Array:
 	return out
 
 static func new_room(pts: PackedVector2Array) -> Dictionary:
+	return {"id": "rm%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000], "pts": _list_of(pts), "shown": false}
+
+static func _list_of(pts: PackedVector2Array) -> Array:
 	var list := []
 	for p in pts:
 		list.append([_n(p.x), _n(p.y)])
-	return {"id": "rm%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000], "pts": list, "shown": false}
+	return list
+
+# A room's holes: a yard left inside rooms merged round it (it stays outside the room, for the
+# fog: the user, 2026-12-10, "a room inside of a room, wanting it to be a seperate fog of war
+# reveal").
+static func holes_of(room: Dictionary) -> Array:
+	var out := []
+	if room.get("holes") is Array:
+		for h in room.holes:
+			if h is Array:
+				var pts := PackedVector2Array()
+				for p in h:
+					if p is Array and p.size() == 2 and (p[0] is float or p[0] is int) and (p[1] is float or p[1] is int):
+						pts.append(Vector2(float(p[0]), float(p[1])))
+				if pts.size() >= 3 and pts.size() == (h as Array).size():
+					out.append(pts)
+	return out
+
+# Whether a point is in a room (not in a hole of it).
+static func in_room(room: Dictionary, p: Vector2) -> bool:
+	var pts := pts_of(room)
+	if pts.size() < 3 or not Geometry2D.is_point_in_polygon(p, pts):
+		return false
+	for h in holes_of(room):
+		if Geometry2D.is_point_in_polygon(p, h):
+			return false
+	return true
 
 # Rooms as they came over the network: only well-formed ones (at most 300, MOST_PTS corners each).
 static func clean_rooms(list) -> Array:
@@ -242,14 +272,19 @@ static func clean_rooms(list) -> Array:
 		var x := new_room(pts)
 		x.id = str(r.get("id", x.id)).left(24)
 		x.shown = r.get("shown", false) == true
+		var hs := holes_of(r)
+		if hs.size() and hs.size() <= 16:
+			x["holes"] = hs.filter(func(h): return h.size() <= MOST_PTS).map(func(h): return _list_of(h))
 		out.append(x)
 	return out
 
 # A box's corners, in order (none when it has no width or height).
-static func box_pts(a: Vector2i, b: Vector2i) -> PackedVector2Array:
-	if a.x == b.x or a.y == b.y:
+static func box_pts(a, b) -> PackedVector2Array:
+	var p := Vector2(a)
+	var q := Vector2(b)
+	if absf(p.x - q.x) < 0.05 or absf(p.y - q.y) < 0.05:
 		return PackedVector2Array()
-	return PackedVector2Array([Vector2(a), Vector2(b.x, a.y), Vector2(b), Vector2(a.x, b.y)])
+	return PackedVector2Array([p, Vector2(q.x, p.y), q, Vector2(p.x, q.y)])
 
 # A round room's outline: short pieces round a circle (about 3/4 of a square each).
 static func ring_pts(o: Vector2, rad: float) -> PackedVector2Array:
@@ -269,7 +304,7 @@ static func outline(walls: Array, pts: PackedVector2Array, room_id: String) -> v
 
 # Where a room's Reveal button sits: its middle (an L's middle can fall outside it: then the
 # square inside nearest to it).
-static func middle(pts: PackedVector2Array) -> Vector2:
+static func middle(pts: PackedVector2Array, holes := []) -> Vector2:
 	if pts.size() < 3:
 		return pts[0] if pts.size() else Vector2.ZERO
 	var area := 0.0
@@ -283,7 +318,14 @@ static func middle(pts: PackedVector2Array) -> Vector2:
 	if absf(area) < 0.0001:
 		return pts[0]
 	c /= 3.0 * area
-	if Geometry2D.is_point_in_polygon(c, pts):
+	var inside := func(q: Vector2) -> bool:
+		if not Geometry2D.is_point_in_polygon(q, pts):
+			return false
+		for h in holes:
+			if Geometry2D.is_point_in_polygon(q, h):
+				return false
+		return true
+	if inside.call(c):
 		return c
 	var best := pts[0]
 	var best_d := INF
@@ -295,7 +337,7 @@ static func middle(pts: PackedVector2Array) -> Vector2:
 	for yy in range(floori(lo.y), ceili(hi.y)):
 		for xx in range(floori(lo.x), ceili(hi.x)):
 			var m := Vector2(xx + 0.5, yy + 0.5)
-			if Geometry2D.is_point_in_polygon(m, pts) and m.distance_to(c) < best_d:
+			if inside.call(m) and m.distance_to(c) < best_d:
 				best_d = m.distance_to(c)
 				best = m
 	return best
@@ -306,7 +348,7 @@ static func room_at(rooms: Array, p: Vector2) -> int:
 	var best_a := INF
 	for i in rooms.size():
 		var pts := pts_of(rooms[i]) if rooms[i] is Dictionary else PackedVector2Array()
-		if pts.size() >= 3 and Geometry2D.is_point_in_polygon(p, pts):
+		if pts.size() >= 3 and in_room(rooms[i], p):
 			var a := absf(_area(pts))
 			if a < best_a:
 				best_a = a
@@ -336,7 +378,7 @@ static func remove_room(rec: Dictionary, i: int) -> void:
 # split and connected to other walls it's connected to, stopping the walls at the door frame");
 # a tap makes a door one square wide; a tap on a door of that kind turns it back into wall. A
 # round room's short pieces become doors whole. True when something changed.
-static func put_door(walls: Array, path: PackedVector2Array, kind := "door") -> bool:
+static func put_door(walls: Array, path: PackedVector2Array, kind := "door", snap := true) -> bool:
 	if path.is_empty():
 		return false
 	var tol := 0.4
@@ -390,9 +432,15 @@ static func put_door(walls: Array, path: PackedVector2Array, kind := "door") -> 
 		if L < 1.5:
 			s0 = 0.0  # a short piece (a round room's): the whole of it
 			s1 = L
+		elif tap and not snap:
+			s0 = clampf(hits[i][0] * L - 0.5, 0.0, maxf(0.0, L - 1.0))  # a square wide, round the tap
+			s1 = minf(s0 + 1.0, L)
 		elif tap:
 			s0 = clampf(floorf(hits[i][0] * L), 0.0, maxf(0.0, ceilf(L) - 1.0))
 			s1 = minf(s0 + 1.0, L)
+		elif not snap:
+			s0 = clampf(hits[i][0] * L, 0.0, L)  # where the finger went along it
+			s1 = clampf(hits[i][1] * L, 0.0, L)
 		else:
 			s0 = roundf(hits[i][0] * L)
 			s1 = roundf(hits[i][1] * L)
@@ -524,7 +572,7 @@ static func merge_at(rooms: Array, p: Vector2, tol := 0.3) -> Array:
 		var pts := pts_of(r)
 		if pts.size() < 3:
 			continue
-		var hit := Geometry2D.is_point_in_polygon(p, pts)
+		var hit := in_room(r, p)
 		if not hit:
 			for i in pts.size():
 				if p.distance_to(Geometry2D.get_closest_point_to_segment(p, pts[i], pts[(i + 1) % pts.size()])) <= tol:
@@ -532,7 +580,30 @@ static func merge_at(rooms: Array, p: Vector2, tol := 0.3) -> Array:
 					break
 		if hit and not (str(r.get("id", "")) in ids):
 			ids.append(str(r.get("id", "")))
-	return ids
+	# A room inside another stays its own (for its own Reveal): it isn't merged into it.
+	var by_id := {}
+	for r in rooms:
+		if r is Dictionary:
+			by_id[str(r.get("id", ""))] = pts_of(r)
+	var keep := []
+	for id in ids:
+		var inner := false
+		for o in ids:
+			if o != id and _inside(by_id[id], by_id[o]):
+				inner = true
+				break
+		if not inner:
+			keep.append(id)
+	return keep
+
+# Whether outline q lies wholly in outline p (on its sides counts as in).
+static func _inside(q: PackedVector2Array, p: PackedVector2Array) -> bool:
+	if absf(_area(q)) >= absf(_area(p)):
+		return false
+	for v in q:
+		if not Geometry2D.is_point_in_polygon(v, p) and not _on_sides([p], v):
+			return false
+	return true
 
 # Merges the rooms with these ids into one (the first one's id, in its place): its outline goes
 # round them all, and the walls inside it go (a door in them too); the walls and doors round the
@@ -540,6 +611,7 @@ static func merge_at(rooms: Array, p: Vector2, tol := 0.3) -> Array:
 static func merge(rec: Dictionary, ids: Array) -> String:
 	var rooms := rooms_of(rec)
 	var polys: Array[PackedVector2Array] = []
+	var old_holes := []  # each room's holes, beside its outline
 	var first := -1
 	var shown := true
 	for i in rooms.size():
@@ -547,6 +619,7 @@ static func merge(rec: Dictionary, ids: Array) -> String:
 			var pts := pts_of(rooms[i])
 			if pts.size() >= 3:
 				polys.append(pts)
+				old_holes.append(holes_of(rooms[i]))
 				shown = shown and rooms[i].get("shown", false) == true
 				if first < 0:
 					first = i
@@ -567,7 +640,13 @@ static func merge(rec: Dictionary, ids: Array) -> String:
 		if not took:
 			return "Those rooms don't meet: they need to overlap or touch."
 	if outer.size() > MOST_PTS:
-		return "That room would have too many corners: merge fewer at a time."
+		return "That room would have %d corners, more than a room can have (%d): merge fewer round rooms into it." % [outer.size(), MOST_PTS]
+	# A yard the rooms go round stays out of the room: the outline less every room in it, and
+	# the rooms' own holes less the other rooms.
+	var holes := _less(outer, polys, -1)
+	for k in old_holes.size():
+		for h in old_holes[k]:
+			holes.append_array(_less(h, polys, k))
 	var inside := func(q: Vector2) -> bool:
 		for pts in polys:
 			if Geometry2D.is_point_in_polygon(q, pts):
@@ -649,6 +728,8 @@ static func merge(rec: Dictionary, ids: Array) -> String:
 	var room := new_room(outer)
 	room.id = id
 	room.shown = shown
+	if holes.size():
+		room["holes"] = holes.slice(0, 16).map(func(h): return _list_of(h))
 	rooms[first] = room
 	for i in range(rooms.size() - 1, -1, -1):
 		if i != first and rooms[i] is Dictionary and str(rooms[i].get("id", "")) in ids:
@@ -674,6 +755,22 @@ static func _union(p: PackedVector2Array, q: PackedVector2Array) -> PackedVector
 			return PackedVector2Array()  # two outlines: they don't meet
 	return got[best]
 
+# What's left of outline p after taking away every outline in polys (but number `own`): pieces of
+# more than a twentieth of a square.
+static func _less(p: PackedVector2Array, polys: Array, own: int) -> Array:
+	var rest: Array = [p]
+	for k in polys.size():
+		if k == own:
+			continue
+		var next := []
+		for piece in rest:
+			var cw := Geometry2D.is_polygon_clockwise(piece)
+			for g in Geometry2D.clip_polygons(piece, polys[k]):
+				if Geometry2D.is_polygon_clockwise(g) == cw:
+					next.append(g)
+		rest = next
+	return rest.filter(func(g): return absf(_area(g)) > 0.05)
+
 # Whether a point is on one of these outlines' sides.
 static func _on_sides(polys: Array, m: Vector2) -> bool:
 	for pts in polys:
@@ -681,3 +778,150 @@ static func _on_sides(polys: Array, m: Vector2) -> bool:
 			if m.distance_to(Geometry2D.get_closest_point_to_segment(m, pts[e], pts[(e + 1) % pts.size()])) < 0.03:
 				return true
 	return false
+
+# Walls with no room (drawn bit by bit, or before rooms): a tap in an area they close in (where two
+# shapes overlap) takes away its walls to the closed-in areas beside it, cut where walls cross, so
+# the shapes become one area (the user, 2026-12-10: "we can try this ... I kind of expect some edge
+# cases"). Rooms' walls stay. How many pieces went.
+static func merge_area(walls: Array, from: Vector2i, cols: int, rows: int) -> int:
+	var area := region(walls, from, cols, rows)
+	if area.is_empty():
+		return 0
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for sq in area:
+		lo = lo.min(Vector2(sq))
+		hi = hi.max(Vector2(sq) + Vector2.ONE)
+	lo -= Vector2.ONE
+	hi += Vector2.ONE
+	var far := []
+	var near := []
+	for w in walls:
+		if not (w is Dictionary):
+			continue
+		var a := a_of(w)
+		var b := b_of(w)
+		if minf(a.x, b.x) > hi.x or maxf(a.x, b.x) < lo.x or minf(a.y, b.y) > hi.y or maxf(a.y, b.y) < lo.y:
+			far.append(w)
+		else:
+			near.append(w)
+	var cut := _cut_all(near)
+	var all: Array = far + cut
+	var closed := {}  # square: in a closed-in area or not
+	var gone := {}  # index in `all`: it goes
+	for k in cut.size():
+		var w: Dictionary = cut[k]
+		if str(w.get("room", "")) != "":
+			continue
+		var a := a_of(w)
+		var b := b_of(w)
+		var m := (a + b) / 2.0
+		var nrm := (b - a).orthogonal().normalized() * 0.35
+		var s1 := Vector2i((m + nrm).floor())
+		var s2 := Vector2i((m - nrm).floor())
+		if area.has(s1) == area.has(s2):
+			continue
+		var other := s2 if area.has(s1) else s1
+		if not closed.has(other):
+			var got := region(all, other, cols, rows)
+			closed[other] = not got.is_empty()
+			for sq in got:
+				closed[sq] = true
+		if closed[other]:
+			gone[far.size() + k] = true
+	if gone.is_empty():
+		return 0
+	walls.clear()
+	for k in all.size():
+		if not gone.has(k):
+			walls.append(all[k])
+	for w in cut:  # the pieces cut apart that stay join back up
+		var j := walls.find(w)
+		if j >= 0:
+			_join(walls, j)
+	return gone.size()
+
+# Walls cut where they cross each other (and where another's end sits on them).
+static func _cut_all(list: Array) -> Array:
+	var out := []
+	for i in list.size():
+		var w: Dictionary = list[i]
+		var a := a_of(w)
+		var b := b_of(w)
+		var ab := b - a
+		var l2 := ab.length_squared()
+		if l2 <= 0.0:
+			continue
+		var ts := [0.0, 1.0]
+		for j in list.size():
+			if j == i:
+				continue
+			var p := a_of(list[j])
+			var q := b_of(list[j])
+			var x = Geometry2D.segment_intersects_segment(a, b, p, q)
+			if x != null:
+				ts.append(clampf((Vector2(x) - a).dot(ab) / l2, 0.0, 1.0))
+			for e in [p, q]:
+				var t := (Vector2(e) - a).dot(ab) / l2
+				if t > 0.0 and t < 1.0 and Vector2(e).distance_to(a + ab * t) < 0.02:
+					ts.append(t)
+		ts.sort()
+		var L := sqrt(l2)
+		for k in ts.size() - 1:
+			if (ts[k + 1] - ts[k]) * L < 0.01:
+				continue
+			var x := make(a + ab * ts[k], a + ab * ts[k + 1], str(w.get("k", "wall")))
+			x.open = w.get("open", false) == true
+			if str(w.get("room", "")) != "":
+				x["room"] = str(w.room)
+			if x.a != x.b:
+				out.append(x)
+	return out
+
+# ---------- the ends of walls (the Handles tool, loose ends) ----------
+
+# Every wall end, by place: {key: [[wall, "a" | "b"], ...]}, key the point to 0.02.
+static func ends(walls: Array) -> Dictionary:
+	var out := {}
+	for w in walls:
+		if not (w is Dictionary):
+			continue
+		for e in ["a", "b"]:
+			var p: Vector2 = a_of(w) if e == "a" else b_of(w)
+			var key := Vector2i((p * 50.0).round())
+			if not out.has(key):
+				out[key] = []
+			out[key].append([w, e])
+	return out
+
+# The wall end nearest a point, within tol squares (Vector2(NAN, NAN) when none).
+static func end_near(walls: Array, p: Vector2, tol: float, skip := []) -> Vector2:
+	var best := Vector2(NAN, NAN)
+	var best_d := tol
+	for w in walls:
+		if not (w is Dictionary) or skip.any(func(x): return is_same(x, w)):
+			continue
+		for q in [a_of(w), b_of(w)]:
+			var d := p.distance_to(q)
+			if d <= best_d:
+				best_d = d
+				best = q
+	return best
+
+# The loose ends: wall ends that meet no other wall (not another's end, not along another).
+static func loose(walls: Array) -> Array:
+	var out := []
+	var by := ends(walls)
+	for key in by:
+		if by[key].size() > 1:
+			continue
+		var w: Dictionary = by[key][0][0]
+		var p: Vector2 = a_of(w) if by[key][0][1] == "a" else b_of(w)
+		var on := false
+		for x in walls:
+			if x is Dictionary and not is_same(x, w) and p.distance_to(Geometry2D.get_closest_point_to_segment(p, a_of(x), b_of(x))) < 0.03:
+				on = true
+				break
+		if not on:
+			out.append(p)
+	return out

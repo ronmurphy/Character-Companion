@@ -678,11 +678,21 @@ func _draw_walls(c: Control) -> void:
 				c.draw_line(a, b, Color(0, 0, 0, 0.45), lw * 1.9, true)
 				c.draw_line(a, b, Color(1.0, 0.62, 0.2), lw, true)
 		if editing:
-			c.draw_circle(a, 3 * K.S, Color.WHITE)
-			c.draw_circle(b, 3 * K.S, Color.WHITE)
+			if walls_edit.tool == "handles":
+				for q in [a, b]:  # square handles to drag
+					c.draw_rect(Rect2(q - Vector2(5, 5) * K.S, Vector2(10, 10) * K.S), Color(0, 0, 0, 0.7))
+					c.draw_rect(Rect2(q - Vector2(4, 4) * K.S, Vector2(8, 8) * K.S), Color.WHITE)
+			else:
+				c.draw_circle(a, 3 * K.S, Color.WHITE)
+				c.draw_circle(b, 3 * K.S, Color.WHITE)
 	if not editing:
 		return
 	var we = walls_edit
+	# Loose ends, red: a wall's end that meets no other wall (a gap a walk could get through).
+	for q in we.loose_ends():
+		var lp := _sq_px(q)
+		c.draw_circle(lp, 6.5 * K.S, Color(0, 0, 0, 0.6))
+		c.draw_circle(lp, 5 * K.S, Color(0.92, 0.27, 0.22))
 	if we.run.size() > 0:
 		# Shape: the first corner ringed (back to it closes the room), the last one where the next
 		# piece starts, and (a mouse) the line to the pointer.
@@ -693,21 +703,21 @@ func _draw_walls(c: Control) -> void:
 		c.draw_circle(from, 7 * K.S, Color(1, 1, 1, 0.25))
 		c.draw_arc(from, 7 * K.S, 0, TAU, 20, Color.WHITE, 1.5 * K.S, true)
 		if we.hover.x >= 0:
-			var to := _sq_px(Vector2(Walls.corner(squares_at(we.hover))))
+			var to := _sq_px(we.pt(squares_at(we.hover)))
 			c.draw_dashed_line(from, to, Color(1, 1, 1, 0.85), 2 * K.S, 6 * K.S, true)
 			c.draw_arc(to, 9 * K.S, 0, TAU, 20, Color.WHITE, 2 * K.S, true)
 	if we.press != we.NONE:
 		var ink := Color(1, 1, 1, 0.9)
 		match str(we.tool):
 			"box":
-				var a := _sq_px(Vector2(Walls.corner(we.press)))
-				var b := _sq_px(Vector2(Walls.corner(we.now)))
+				var a := _sq_px(we.pt(we.press))
+				var b := _sq_px(we.pt(we.now))
 				for e in [[a, Vector2(b.x, a.y)], [Vector2(b.x, a.y), b], [b, Vector2(a.x, b.y)], [Vector2(a.x, b.y), a]]:
 					c.draw_dashed_line(e[0], e[1], ink, 2 * K.S, 7 * K.S, true)
 			"round":
-				var o: Vector2 = (we.press * 2.0).round() / 2.0
-				var rad := snappedf(o.distance_to(we.now), 0.5)
-				var pts := Walls.ring_pts(o, rad)
+				var ro: Array = we.ring_of(we.press, we.now)
+				var o: Vector2 = ro[0]
+				var pts := Walls.ring_pts(o, ro[1])
 				for i in pts.size():
 					if i % 2 == 0:
 						c.draw_line(_sq_px(pts[i]), _sq_px(pts[(i + 1) % pts.size()]), ink, 2 * K.S, true)
@@ -1824,8 +1834,8 @@ func _down(p: Vector2) -> void:
 	_held = false
 	if _drawing():
 		_drag_token = -1  # a DM tool: a tap draws; for Box, Round, Door, Window a drag draws too
-		if walls_edit.drags():
-			walls_edit.press_at(p)
+		if walls_edit.drags() or walls_edit.tool == "handles":
+			walls_edit.press_at(p)  # Handles: a press on a wall's end grabs it (else the drag moves the map)
 		return
 	if area_place == null or not is_instance_valid(area_place):
 		_hold_start()

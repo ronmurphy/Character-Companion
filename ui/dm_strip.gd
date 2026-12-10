@@ -24,10 +24,10 @@ const BTN := 42.0  # a button, in units: about a finger
 # Docked, this far in from the screen's side: Android takes a drag that starts at the very edge for
 # its own swipe (the user, 2026-12-10: "android reads it as, swipe right to hide").
 const EDGE := 40.0
-const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "erase", "undo", "", "light", "fog"]
+const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "handles", "erase", "undo", "", "snap", "", "light", "fog"]
 const SOON := ["light", "fog"]
 const NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "merge": "Merge rooms", "door": "Door", "window": "Window",
-	"erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog"}
+	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog"}
 const HOW := {
 	"box": "Drag from corner to corner: four walls and a room.",
 	"shape": "Tap corner after corner. Back to the first corner closes the room; End the wall (by the last corner) leaves it a wall.",
@@ -35,12 +35,13 @@ const HOW := {
 	"merge": "Tap where two rooms overlap, or on the wall between two rooms side by side: they become one room.",
 	"door": "Drag along a wall over the doorway: the wall splits there. A tap: a door a square wide; a tap on a door: wall again.",
 	"window": "Drag along a wall: the wall splits there. A window stops a walk.",
+	"handles": "Drag a wall's end (a square handle): the walls there follow. Let go near another end or on a wall: they join there.",
 	"erase": "Tap a wall, door or window. Tap inside a room, away from its walls, to take the room away.",
 }
 
 var mv
 var tool := ""
-var run: Array = []  # Shape: the corners so far (Vector2i)
+var run: Array = []  # Shape: the corners so far (Vector2: grid corners, or anywhere with snap off)
 var _run_walls: Array = []  # the walls this run drew (the room's, when it closes)
 var hover := Vector2(-1, -1)  # the mouse on the map (screen), for Shape's line to it
 var press := NONE  # a drawing drag: where it started (squares)
@@ -57,6 +58,15 @@ var _grab := false
 var _grab_from := Vector2.ZERO
 var _grab_at := Vector2.ZERO
 var _two := false  # two columns: a short screen (a phone on its side)
+# Snap to grid (the user, 2026-12-10, S1: "far more of a PC or laptop tool"): off, points go where
+# they're put (to 1/20 of a square). On or off, a point near a wall's end lands on it.
+var snap := true
+var _grabbed: Array = []  # Handles: the wall ends being dragged, [wall, "a" | "b"]
+var _grab_corners: Array = []  # and the room corners there, [room, index]
+var _grab_moved := false
+var _loose: Array = []  # the loose ends, worked out again when the walls change
+var _loose_for = null
+var _loose_n := -1
 
 static func toggle(map_view) -> void:
 	var have = map_view.get_node_or_null("DmStrip")
@@ -94,6 +104,7 @@ func _build() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var p := _pref("dm_strip", "right,-1").split(",")
 	dock = p[0] if p[0] in ["left", "right"] else ""
+	snap = _pref("dm_snap", "1") != "0"
 	pos = Vector2(p[1].to_float() if p.size() > 2 else -1.0, p[p.size() - 1].to_float())
 	fill()
 	var place := func():
@@ -162,9 +173,20 @@ func _btn(k: String) -> Control:
 		if on:
 			c.draw_style_box(sb, Rect2(Vector2(3, 1) * K.S, c.size - Vector2(6, 2) * K.S))
 		var ink: Color = t.bg.fill2 if on else (Color(t.text2, 0.45) if soon else t.text)
-		icon(c, k, c.size / 2.0, 22 * K.S, ink, on))
+		if k == "snap":
+			ink = t.accent if snap else Color(t.text, 0.7)
+			if snap:
+				var ring := StyleBoxFlat.new()
+				ring.draw_center = false
+				ring.border_color = t.accent
+				ring.set_border_width_all(int(maxf(1.0, 2 * K.S)))
+				ring.set_corner_radius_all(int(10 * K.S))
+				c.draw_style_box(ring, Rect2(Vector2(3, 1) * K.S, c.size - Vector2(6, 2) * K.S))
+		icon(c, k, c.size / 2.0, 22 * K.S, ink, on)
+		if k == "snap" and not snap:
+			c.draw_line(c.size / 2.0 + Vector2(-11, 11) * K.S, c.size / 2.0 + Vector2(11, -11) * K.S, ink, 2 * K.S, true))
 	b.name = "Tool" + k.capitalize()
-	b.tooltip_text = NAMES[k] + (" (coming soon)" if soon else "")
+	b.tooltip_text = NAMES[k] + (" (coming soon)" if soon else "") + ((": on" if snap else ": off") if k == "snap" else "")
 	K.on_tap(b, pick.bind(k))
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	return b
@@ -188,6 +210,16 @@ static func icon(c: Control, k: String, m: Vector2, s: float, ink: Color, on := 
 			pts.append(pts[0])
 			c.draw_polyline(pts, ink, w, true)
 			c.draw_polyline(PackedVector2Array([m + Vector2(-.12, .06) * s, m + Vector2(-.12, -.06) * s, m + Vector2(.12, -.06) * s]), Color(ink, 0.45), maxf(1.0, w * .7), true)
+		"handles":  # a bent line with square handles
+			var hp := [m + Vector2(-.4, .3) * s, m + Vector2(-.05, -.3) * s, m + Vector2(.4, .1) * s]
+			c.draw_polyline(PackedVector2Array(hp), ink, w, true)
+			for q in hp:
+				c.draw_rect(Rect2(q - Vector2(s, s) * .1, Vector2(s, s) * .2), ink)
+		"snap":  # a magnet
+			c.draw_arc(m + Vector2(0, s * .04), s * .3, 0, PI, 16, ink, w * 1.5, true)
+			for x in [-s * .3, s * .3]:
+				c.draw_line(m + Vector2(x, s * .04), m + Vector2(x, -s * .34), ink, w * 1.5, true)
+				c.draw_line(m + Vector2(x - s * .1, -s * .3), m + Vector2(x + s * .1, -s * .3), ink, w * 1.2, true)
 		"door":
 			var dc := ink if on else Color(0.4, 0.75, 1.0)
 			c.draw_line(m - Vector2(s * .45, 0), m + Vector2(s * .45, 0), dc, w * 1.2, true)
@@ -329,6 +361,12 @@ func pick(k: String) -> void:
 	if k in SOON:
 		_show_tip("%s: coming soon." % NAMES[k])
 		return
+	if k == "snap":
+		snap = not snap
+		_pref_set("dm_snap", "1" if snap else "0")
+		fill()
+		_show_tip("Snap to grid: on. Corners go on the grid." if snap else "Snap to grid: off. Points go where you put them; one near a wall's end lands on it.")
+		return
 	tool = "" if tool == k else k
 	_stop_run()
 	cancel()
@@ -337,26 +375,62 @@ func pick(k: String) -> void:
 # Whether the map's taps and drags come here (a tool is picked), and whether a one-finger drag
 # draws (else it moves the map).
 func drawing() -> bool:
-	return tool in ["box", "shape", "round", "merge", "door", "window", "erase"]
+	return tool in ["box", "shape", "round", "merge", "door", "window", "handles", "erase"]
 
+# Whether a one-finger drag draws (else it moves the map): Handles only from a handle.
 func drags() -> bool:
-	return tool in ["box", "round", "door", "window"]
+	return tool in ["box", "round", "door", "window"] or (tool == "handles" and not _grabbed.is_empty())
 
 func press_at(p: Vector2) -> void:
 	press = mv.squares_at(p)
 	now = press
 	path = PackedVector2Array([press])
+	if tool == "handles":
+		_grab_end(press)
+
+# A point as it lands: on a wall's end near it, else on the grid's corner (snap on) or where it
+# is (to 1/20 of a square).
+func pt(sq: Vector2, skip := []) -> Vector2:
+	var e := Walls.end_near(_list(), sq, _near(), skip)
+	if not is_nan(e.x):
+		return e
+	return Vector2(Walls.corner(sq)) if snap else sq.snapped(Vector2(0.05, 0.05))
+
+# About 14 dots on the screen, in squares: how near "near" is.
+func _near() -> float:
+	var one: float = (mv._sq_px(Vector2(1, 0)) - mv._sq_px(Vector2.ZERO)).length()
+	return clampf(14.0 * K.S / maxf(one, 1.0), 0.1, 0.45)
+
+# Round: its middle and size from a drag (half squares with snap on).
+func ring_of(a: Vector2, b: Vector2) -> Array:
+	if snap:
+		var o := (a * 2.0).round() / 2.0  # a corner or a square's middle
+		return [o, snappedf(o.distance_to(b), 0.5)]
+	var o2 := a.snapped(Vector2(0.05, 0.05))
+	return [o2, snappedf(o2.distance_to(b), 0.05)]
 
 func drag(p: Vector2) -> void:
 	if press == NONE:
 		return
 	now = mv.squares_at(p)
+	if not _grabbed.is_empty():
+		if not _grab_moved:
+			_push()
+			_grab_moved = true
+		_set_grab(pt(now, _grab_walls()))
 	if path.is_empty() or path[path.size() - 1].distance_to(now) > 0.08:
 		path.append(now)
 	mv._canvas.queue_redraw()
 
 # A second finger came (the map moves, it isn't a drawing).
 func cancel() -> void:
+	if _grab_moved and not _grabbed.is_empty():
+		_grabbed = []
+		_grab_moved = false
+		undo()  # a handle half-dragged goes back
+	_grabbed = []
+	_grab_corners = []
+	_grab_moved = false
 	press = NONE
 	now = NONE
 	path = PackedVector2Array()
@@ -370,22 +444,23 @@ func release(p: Vector2) -> void:
 	var rec: Dictionary = mv.current()
 	match tool:
 		"box":
-			var pts := Walls.box_pts(Walls.corner(press), Walls.corner(now))
+			var pts := Walls.box_pts(pt(press), pt(now))
 			if pts.size():
 				_room(pts)
 		"round":
-			var o := (press * 2.0).round() / 2.0  # a corner or a square's middle
-			var rad := snappedf(o.distance_to(now), 0.5)
-			var pts := Walls.ring_pts(o, rad)
+			var ro := ring_of(press, now)
+			var pts := Walls.ring_pts(ro[0], ro[1])
 			if pts.size():
 				_room(pts)
 		"door", "window":
 			_push()
-			if Walls.put_door(_list(), path, tool):
+			if Walls.put_door(_list(), path, tool, snap):
 				_saved()
 			else:
 				_undo.pop_back()
 				_show_tip("Drag along a wall: the door goes in it.")
+		"handles":
+			_drop_grab(now)
 	cancel()
 
 func _room(pts: PackedVector2Array) -> void:
@@ -400,7 +475,9 @@ func tap(p: Vector2) -> void:
 	var sq: Vector2 = mv.squares_at(p)
 	match tool:
 		"shape":
-			_shape_tap(Walls.corner(sq))
+			_shape_tap(pt(sq))
+		"handles":
+			_show_tip(HOW.handles)
 		"erase":
 			var walls := _list()
 			var i := Walls.at_point(walls, sq)
@@ -430,7 +507,15 @@ func tap(p: Vector2) -> void:
 		"merge":
 			var ids := Walls.merge_at(_rooms(), sq)
 			if ids.size() < 2:
-				_show_tip("Tap where two rooms overlap, or on the wall between two rooms.")
+				if Walls.room_at(_rooms(), sq) < 0:
+					# Walls with no room (drawn bit by bit): the closed-in area tapped joins the ones beside it.
+					var g: Dictionary = mv.current().get("grid", {}) if mv.current().get("grid") is Dictionary else {}
+					_push()
+					if Walls.merge_area(_list(), Vector2i(sq.floor()), int(g.get("across", 0)), int(g.get("down", 0))) > 0:
+						_saved()
+						return
+					_undo.pop_back()
+				_show_tip("Tap where two rooms overlap, or on the wall between two rooms. A room inside a room stays its own.")
 				return
 			_push()
 			var why := Walls.merge(mv.current(), ids)
@@ -439,23 +524,29 @@ func tap(p: Vector2) -> void:
 				_show_tip(why)
 				return
 			_saved()
+			var big := 0
+			for r in _rooms():
+				if r is Dictionary and str(r.get("id", "")) == ids[0]:
+					big = (r.pts as Array).size()
+			if big > Walls.MANY_PTS:
+				_show_tip("Merged: a room of %d corners. A room can have %d; round rooms add many." % [big, Walls.MOST_PTS])
 		"door", "window":
 			_push()
-			if Walls.put_door(_list(), PackedVector2Array([sq]), tool):
+			if Walls.put_door(_list(), PackedVector2Array([sq]), tool, snap):
 				_saved()
 			else:
 				_undo.pop_back()
 		"box", "round":
 			_show_tip(HOW[tool])
 
-func _shape_tap(cn: Vector2i) -> void:
+func _shape_tap(cn: Vector2) -> void:
 	if run.is_empty():
 		run = [cn]
 		_run_walls = []
-	elif cn == run[run.size() - 1]:
+	elif cn.distance_to(run[run.size() - 1]) < 0.01:
 		end_run()  # the same corner again: the wall ends
 		return
-	elif cn == run[0] and run.size() >= 3:
+	elif cn.distance_to(run[0]) < 0.01 and run.size() >= 3:
 		# Back to the first corner: the room closes.
 		_push()
 		_run_walls.append_array(Walls.add(_list(), Vector2(run[run.size() - 1]), Vector2(cn)))
@@ -513,6 +604,87 @@ func _process(_dt: float) -> void:
 	if is_instance_valid(_end):
 		_place_end()
 
+# ---------- Handles: a wall's end dragged ----------
+
+func _grab_end(at: Vector2) -> void:
+	_grabbed = []
+	_grab_corners = []
+	_grab_moved = false
+	var e := Walls.end_near(_list(), at, _near())
+	if is_nan(e.x):
+		return  # not on a handle: the drag moves the map
+	for w in _list():
+		if w is Dictionary:
+			if Walls.a_of(w).distance_to(e) < 0.02:
+				_grabbed.append([w, "a"])
+			if Walls.b_of(w).distance_to(e) < 0.02:
+				_grabbed.append([w, "b"])
+	for r in _rooms():
+		if r is Dictionary and r.get("pts") is Array:
+			for i in (r.pts as Array).size():
+				var q = r.pts[i]
+				if q is Array and q.size() == 2 and Vector2(float(q[0]), float(q[1])).distance_to(e) < 0.02:
+					_grab_corners.append([r, i])
+
+func _grab_walls() -> Array:
+	return _grabbed.map(func(g): return g[0])
+
+func _set_grab(p: Vector2) -> void:
+	var at := [Walls._n(p.x), Walls._n(p.y)]
+	for g in _grabbed:
+		g[0][g[1]] = at.duplicate()
+	for g in _grab_corners:
+		g[0].pts[g[1]] = at.duplicate()
+	_loose_for = null
+	mv._canvas.queue_redraw()
+
+# Let go: on another wall's end, else on a wall (a T), else the grid or where it is.
+func _drop_grab(at: Vector2) -> void:
+	if _grabbed.is_empty():
+		return
+	if not _grab_moved:
+		_grabbed = []
+		_grab_corners = []
+		return
+	var skip := _grab_walls()
+	var p := Walls.end_near(_list(), at, _near(), skip)
+	if is_nan(p.x):
+		p = pt(at, skip)
+		var best := _near()
+		for w in _list():
+			if w is Dictionary and not skip.any(func(x): return is_same(x, w)):
+				var q := Geometry2D.get_closest_point_to_segment(at, Walls.a_of(w), Walls.b_of(w))
+				if q.distance_to(at) < best:
+					best = q.distance_to(at)
+					p = q
+	_set_grab(p)
+	var walls := _list()
+	for j in range(walls.size() - 1, -1, -1):
+		if walls[j] is Dictionary and walls[j].a == walls[j].b:
+			walls.remove_at(j)  # a wall dragged onto its own other end
+	for r in _rooms():
+		if r is Dictionary and r.get("pts") is Array:
+			var keep := []
+			for q in r.pts:
+				if keep.is_empty() or q != keep[keep.size() - 1]:
+					keep.append(q)
+			if keep.size() > 1 and keep[0] == keep[keep.size() - 1]:
+				keep.pop_back()
+			r.pts = keep
+	_grabbed = []
+	_grab_corners = []
+	_grab_moved = false
+	_saved()
+
+# The loose ends (red on the map): worked out again only when the walls change.
+func loose_ends() -> Array:
+	var walls := _list()
+	if not is_same(_loose_for, walls) or _loose_n != walls.size():
+		_loose = Walls.loose(walls)
+		_loose_for = walls
+		_loose_n = walls.size()
+	return _loose
+
 func undo() -> void:
 	if _undo.is_empty():
 		_show_tip("Nothing to undo.")
@@ -541,6 +713,7 @@ func _push() -> void:
 		_undo.pop_front()
 
 func _saved() -> void:
+	_loose_for = null
 	mv.walls_saved()
 	if is_instance_valid(_tip) and _tip.modulate.a > 0.5:
 		_show_tip()
