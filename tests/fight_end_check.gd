@@ -180,6 +180,29 @@ func _run() -> void:
 	m._start(net, false)
 	eq("then the walk again", [str(m._pic.banner).begins_with("Walk · "), str(m._pic.banner).contains(" ft left")], [true, true])
 	m.queue_free()
+	# A spell whose damage comes later (data/srd_spells.json damageWhen: Spirit Guardians): the cast
+	# places, aims and rolls nothing and says when; Damage on the concentration line rolls it then.
+	var sg: Dictionary = SrdSpells.find("Spirit Guardians", "2014")
+	sg["prepared"] = true
+	sg["uses"] = {"max": 2, "used": 0}
+	ch.spells.append(sg)
+	sh.rebuild()
+	await frames(2)
+	var sgi: int = ch.spells.size() - 1
+	eq("Spirit Guardians: its damage comes later; Dimension Door's only in a rare case; Fireball's now",
+		[SrdSpells.damage_when(ch, "Spirit Guardians"), SrdSpells.damage_when(ch, "Dimension Door"), SrdSpells.damage_when(ch, "Fireball")], ["later", "special", ""])
+	sh._cast(sgi, -1)
+	await frames(3)
+	var words: Array = sh._toast_node.find_children("*", "Label", true, false).map(func(l): return str(l.text)) if is_instance_valid(sh._toast_node) else []
+	eq("cast: nothing rolled, it says when, concentrating", [words.any(func(w): return w.begins_with("Its damage (3d8 radiant) comes when")),
+		words.any(func(w): return w.begins_with("Damage:")), Play.concentration(ch), int(ch.spells[sgi].get("castAt", 0))], [true, false, "Spirit Guardians", 3])
+	var cl = sh.conc_line_ui()
+	eq("the concentration line: Damage and Drop", cl.find_children("*", "Label", true, false).map(func(l): return str(l.text)).filter(func(x): return x in ["Damage", "Drop"]) if cl != null else [], ["Damage", "Drop"])
+	if cl != null:
+		cl.free()
+	Play.end_concentration(ch)
+	ch.spells.remove_at(sgi)
+	sh.rebuild()
 
 	# 5. The map beside the sheet (a tablet, a laptop): dropped within 30 ft, free; farther, walked.
 	var mv = load("res://ui/map_view.gd").new().setup(ch, t)

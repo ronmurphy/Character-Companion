@@ -187,6 +187,17 @@ static func data() -> Dictionary:
 		_data = d if d is Dictionary else {"2014": {}, "2024": {}}
 	return _data
 
+# When a spell's damage comes: "" at the cast (most), "later" (on a later turn or a trigger: Spirit
+# Guardians, Moonbeam 2014, Spike Growth, a Web set alight) or "special" (only in a rare case:
+# Dimension Door into an occupied space, Teleport's mishap). The spell's own, else the free rules'
+# by its name (tools/srd_spells.py DAMAGE_WHEN), so D&D Beyond's spells get it too.
+static func damage_when(ch: Dictionary, name: String) -> String:
+	for sp in ch.get("spells", []) if ch.get("spells") is Array else []:
+		if sp is Dictionary and str(sp.get("name", "")) == name and sp.get("damageWhen") != null:
+			return str(sp.damageWhen)
+	var rules := str((ch.get("meta", {}) as Dictionary).get("rules", "2014")) if ch.get("meta") is Dictionary else "2014"
+	return str(find(name, rules).get("damageWhen", ""))
+
 # A spell with no text of its own (a PDF import's, or none at all).
 static func needs(sp: Dictionary) -> bool:
 	var d := str(sp.get("description", "") if sp.get("description") != null else "")
@@ -254,7 +265,7 @@ static func fill(ch: Dictionary) -> int:
 		var other := str(e.edition) != (rules if rules in ["2014", "2024"] else "2014")
 		sp["description"] = ("<p><em>From the %s free rules: your sheet's rules have no text for it.</em></p>" % e.edition if other else "") + str(e.description)
 		sp["srd"] = e.srd
-		for k in ["school", "damage", "healing", "attack", "save", "rider", "inApp"]:
+		for k in ["school", "damage", "healing", "attack", "save", "rider", "inApp", "damageWhen"]:
 			if sp.get(k) == null and e.get(k) != null:
 				sp[k] = e[k]
 		# A ritual or concentration the PDF didn't mark.

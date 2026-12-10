@@ -188,7 +188,7 @@ static func _spell_line(ch: Dictionary, i: int, s: Dictionary) -> String:
 	if c.get("damage") is Dictionary:
 		parts.append(str(c.damage.get("text", "")))
 	elif HealTo.spell_expr(ch, s) != "":
-		parts.append("Heals " + HealTo.spell_expr(ch, s))
+		parts.append("Heals " + (HealTo.spell_expr(ch, s) if HealTo.spell_expr(ch, s) != "all" else "all their hit points"))
 	elif str(c.get("rangeText", "")) != "":
 		parts.append(str(c.rangeText))
 	if s.get("concentration", false):

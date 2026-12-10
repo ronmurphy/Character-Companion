@@ -1345,10 +1345,22 @@ func conc_line_ui(size := 13.0, after := Callable()) -> Control:
 		row.add_child(chip.call("Move the mark" if cl.down else "Mark someone", func():
 			await move_mark()
 			then.call(), true))
+	var si := _spell_at(str(cl.spell))
+	if si >= 0 and s.spells[si].computed.damage != null and SrdSpells.damage_when(ch, str(cl.spell)) == "later":
+		row.add_child(chip.call("Damage", func():
+			await roll_later(si)
+			then.call(), false))
 	row.add_child(chip.call("Drop", func():
 		_status_set("conc", "")
 		then.call(), false))
 	return row
+
+# The sheet's spell by its name (-1 when it hasn't got it).
+func _spell_at(name: String) -> int:
+	for k in s.spells.size():
+		if str(s.spells[k].get("name", "")) == name:
+			return k
+	return -1
 
 # Who a mark spell is on: the target picker at a table ("" without one, or cancelled).
 func _pick_mark(spell: String, reach_ft: int) -> String:
@@ -2196,6 +2208,13 @@ func _spell_open(i: int) -> Control:
 			higher = higher or (o.level > int(sp.level) and o.left > 0)
 		note = K.L("No level %d slots left. Tap a higher level to cast it with a bigger slot." % int(sp.level) if higher else "No slots left. A rest brings them back.",
 			t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	if sp.computed.damage != null and SrdSpells.damage_when(ch, str(sp.name)) != "":
+		# Its damage comes later or in a rare case: rolled when it happens (roll_later).
+		var lv := maxi(int(ch.spells[i].get("castAt", 0)), int(sp.level))
+		var db := K.P(t.roll_btn, K.VB(0, [K.L("Damage", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_CENTER),
+			K.L(_dice_at(sp, lv), t.fn, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), [10, 5, 10, 5])
+		K.on_tap(db, roll_later.bind(i))
+		hb.add_child(db)
 	var more := K.P({"fill": Color(0, 0, 0, 0), "radius": 10}, K.L("More", t.fb, 14, t.accent), [8, 10, 8, 10])
 	K.on_tap(more, _text_sheet.bind(sp.name, "%s · %s · %s\n%s\n\n%s" % [sp.castingTime, sp.computed.rangeText, sp.get("duration", ""), sp.get("components", ""), desc]))
 	hb.add_child(more)
@@ -2418,10 +2437,13 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if int(sp.level) > 0 and not sp.prepared:
 		_toast(sp.name, "Not prepared. Prepare it in the spellbook first.", "")
 		return
+	# Damage that comes later (Spirit Guardians, Moonbeam 2014, Spike Growth) or only in a rare case
+	# (Dimension Door): nothing placed, aimed or rolled now; roll_later() rolls it when it happens.
+	var when := SrdSpells.damage_when(ch, str(sp.name)) if sp.computed.damage != null else ""
 	# An area spell at a table (the user's pick, 2026-12-07: A in
 	# mockups/shots/app/area-spell-options.png): placed on the map first; Cancel casts nothing.
 	var place := {}
-	if sp.computed.damage != null and _area_wanted() and Play.can_cast(ch, i, at_level):
+	if sp.computed.damage != null and when == "" and _area_wanted() and Play.can_cast(ch, i, at_level):
 		var area := Area.of_spell(sp)
 		if not area.is_empty():
 			area["title"] = _area_title(sp)
@@ -2443,7 +2465,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		heal_to = hr.get("to", [])
 	# On your turn at a table: who it's aimed at first (ui/target_pick.gd); tapping away casts nothing.
 	var at := ""
-	if Play.can_cast(ch, i, at_level) and not place.has("origin"):
+	if Play.can_cast(ch, i, at_level) and not place.has("origin") and when == "":
 		var reach := TargetPick.spell_reach(sp)
 		if reach > 0:
 			at = await _aim_first(str(sp.name), reach)
@@ -2520,14 +2542,25 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		else:
 			lines.append(["Damage: %d %s, %s each: %s = %d %s" % [n, word, dice, " + ".join(each), sum, typ], dmg_col()])
 		dmg_total = sum
+	elif sp.computed.damage != null and when != "":
+		ch.spells[i]["castAt"] = maxi(got, int(sp.level))  # its dice when the damage comes (roll_later)
+		var dt := "%s %s" % [_dice_at(sp, maxi(got, int(sp.level))), str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]
+		if when == "later":
+			lines.append(["Its damage (%s) comes when it's triggered, not now: roll it then with Damage %s" % [dt.strip_edges(),
+				"on the concentration line" if sp.get("concentration") else "on the spell"], dmg_col()])
+		else:
+			lines.append(["Its damage (%s) only comes in a rare case (see the spell): not rolled" % dt.strip_edges(), t.text2])
 	elif sp.computed.damage != null:
 		var r: Array = await _roll_text_real(_dice_at(sp, maxi(got, int(sp.level))), "%s damage" % sp.name)
 		lines.append(["Damage: %s %s" % [r[0], str(U.orv(sp.computed.damage.get("type"), "")).to_lower()], dmg_col()])
 		dmg_total = r[1]
 	elif heal_to.size() or HealTo.spell_expr(ch, sp, -1, s.abilities) != "":
-		var r: Array = await _roll_text_real(HealTo.spell_expr(ch, sp, got, s.abilities), "%s healing" % sp.name)
+		var hx := HealTo.spell_expr(ch, sp, got, s.abilities)
+		# Power Word Heal (2024): "all its Hit Points" (data/srd_spells.json healing "all"): no
+		# roll, more than anyone's maximum (a heal stops at the maximum).
+		var r: Array = ["all their hit points", 999] if hx == "all" else await _roll_text_real(hx, "%s healing" % sp.name)
 		lines.append(["Heals " + r[0], heal_col()])
-		dmg_total = r[1]
+		dmg_total = r[1] if hx != "all" else null
 		# To whoever it's for: you at once, a player's device, the DM's for a creature (core/heal_to.gd).
 		var neth = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 		for tg in heal_to:
@@ -2585,6 +2618,32 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			_send_area(sp, place, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how if saves else {})
 		else:
 			_send_attack(str(sp.name), int(hit_total) if hit_total != null else -1, false, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
+
+# A spell's damage that comes after the cast (SrdSpells.damage_when: Spirit Guardians as a creature
+# starts its turn there, Moonbeam, a Web set alight), rolled when it happens, with the dice of the
+# level it was cast at. At a table, who takes it is asked (off your turn too), and it goes to the DM
+# with the save to roll, like the cast's own damage.
+func roll_later(i: int) -> void:
+	if i < 0 or i >= s.spells.size() or s.spells[i].computed.damage == null:
+		return
+	var sp: Dictionary = s.spells[i]
+	var lv := maxi(int(ch.spells[i].get("castAt", 0)), int(sp.level))
+	var at := ""
+	if is_inside_tree():
+		var r: Dictionary = await TargetPick.ask(get_tree(), t, "%s · who takes it?" % sp.name, 9999, -1, true)
+		if r.has("cancel"):
+			return
+		if str(r.get("name", "")) != "":
+			at = " → " + str(r.name)
+	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
+	var rr: Array = await _roll_text_real(_dice_at(sp, lv), "%s damage" % sp.name)
+	_toast(str(sp.name) + at, [["Damage: %s %s" % [rr[0], typ], dmg_col()]], [[str(rr[1]), dmg_col()]])
+	var saves: bool = sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
+	var how := {}
+	if saves:
+		how = {"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": str(sp.get("description", "")).contains("half as much")}
+	if at != "":
+		_send_attack(str(sp.name), -1, false, int(rr[1]), typ, saves, how)
 
 # The rail's spell: cast at its own lowest level, as the row's Cast does; when that level is
 # spent it says so (the sheet may be folded away, so it can't open the spell).
