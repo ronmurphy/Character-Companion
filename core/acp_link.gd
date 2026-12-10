@@ -453,6 +453,10 @@ func _on_update(u: Dictionary) -> void:
 		if _calls.size() > 200:
 			_calls.clear()
 		_calls[str(u.toolCallId)] = {"title": u.get("title", ""), "rawInput": u.get("rawInput"), "_meta": u.get("_meta", {}), "kind": u.get("kind", "")}
+	# Its window closed while the agent was still going (seen in a test, 2026-12-09: set_status on
+	# Nil): the rest is for the window only.
+	if desk == null or not is_instance_valid(desk):
+		return
 	match str(u.get("sessionUpdate", "")):
 		"agent_message_chunk":
 			var c: Dictionary = u.get("content", {})

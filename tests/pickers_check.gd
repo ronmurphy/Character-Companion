@@ -192,5 +192,21 @@ func _run() -> void:
 	var box2: Control = HC._layer(self)
 	var c2: Node = box2.get_child(box2.get_child_count() - 1)
 	eq("no stat block: no roll, no check, both buttons", [_named(c2, "RebukeRoll").size(), _named(c2, "Rolled").size(), _label(c2, "Failed: 12") != null, _label(c2, "Saved: 6") != null], [0, 0, true, true])
+
+	# 4. The table's message on a phone (the user's screenshot, 2026-12-09: Gwark's initiative
+	# centred on the left edge, half off the screen): added to a screen already its size, as the app
+	# adds it; the message in the middle, all of it on the screen.
+	var scr := Control.new()
+	scr.size = Vector2(412, 915)
+	root.add_child(scr)
+	var bn: Control = load("res://ui/table_banner.gd").new()
+	scr.add_child(bn)
+	await frames(2)
+	net.say("init", "Initiative: d20 (14) + 5 = 19", 5)
+	await frames(4)
+	var msg := _label(bn, "Initiative: d20 (14) + 5 = 19")
+	var cr: Rect2 = bn._card.get_child(0).get_global_rect() if bn._card != null and bn._card.get_child_count() else Rect2()
+	eq("the banner fills its screen", bn.size, Vector2(412, 915))
+	eq("its message is on the screen, in the middle", [msg != null, cr.position.x >= 0.0, cr.end.x <= 412.0, absf(cr.get_center().x - 206.0) < 2.0], [true, true, true, true])
 	print("%d failed" % fails)
 	quit(1 if fails else 0)

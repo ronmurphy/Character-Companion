@@ -17,7 +17,9 @@ var _card: Control
 
 func _ready() -> void:
 	add_to_group("cc_banner")
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# Anchors and offsets both: anchors alone kept its size (none), so on the phone its message was
+	# centred on the screen's left edge, half off it (the user, 2026-12-09, Gwark's initiative).
+	K.full(self)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 # The open character's theme (the list and the DM screen: obsidian); a message showing is redrawn.
@@ -77,15 +79,11 @@ func _build(a: Dictionary) -> void:
 	var holder := MarginContainer.new()
 	holder.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	holder.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	# Under the phone's status bar (the user, 2026-12-09: Gwark's initiative message was half off
-	# the top of the phone); upright, at least where the sheet's header starts.
-	var vs := get_viewport_rect().size
-	var top := K.safe_top(get_viewport())
-	if OS.has_feature("mobile") and vs.y > vs.x:
-		top = maxf(top, 30 * K.S)
-	holder.add_theme_constant_override("margin_top", int(10 * K.S + top))
+	# Clear of a status bar or camera hole the app draws under (none on the user's phone: the app
+	# starts below its status bar).
+	holder.add_theme_constant_override("margin_top", int(10 * K.S + K.safe_top(get_viewport())))
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_card.custom_minimum_size.x = minf(440 * K.S, get_viewport_rect().size.x - 24 * K.S)
+	_card.custom_minimum_size.x = minf(440 * K.S, (size.x if size.x > 0 else get_viewport_rect().size.x) - 24 * K.S)
 	holder.add_child(_card)
 	add_child(holder)
 	_card = holder
