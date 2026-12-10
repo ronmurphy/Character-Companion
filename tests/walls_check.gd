@@ -95,7 +95,7 @@ func _run() -> void:
 	eq("its buttons", st.find_children("Tool*", "", true, false).map(func(b): return str(b.name)),
 		["ToolBox", "ToolShape", "ToolRound", "ToolDoor", "ToolWindow", "ToolErase", "ToolUndo", "ToolLight", "ToolFog"])
 	var sr: Rect2 = st._strip.get_rect()
-	eq("docked at the right edge, under the top bar, about a finger wide", [absf(sr.end.x - (mv.size.x - 8)) < 1.5, sr.position.y >= 50, sr.size.x < 60], [true, true, true])
+	eq("docked at the right edge (in from it, past Android's edge swipe), under the top bar, about a finger wide", [absf(sr.end.x - (mv.size.x - DmStrip.EDGE)) < 1.5, sr.position.y >= 50, sr.size.x < 60, st._two], [true, true, true, false])
 	# Box: a drag from corner to corner: four walls and a room.
 	st.pick("box")
 	eq("Box picked: the map's taps and drags draw; the bubble says how", [mv._drawing(), st.drags(), is_instance_valid(st._tip)], [true, true, true])
@@ -151,10 +151,26 @@ func _run() -> void:
 	eq("Erase inside a room: it goes, its walls too", [Walls.rooms_of(mv.current()).size(), Walls.of(mv.current()).size()], [2, before - 17])
 	st.undo()
 	eq("Undo: back", [Walls.rooms_of(mv.current()).size(), Walls.of(mv.current()).size()], [3, before])
+	# A room drawn bit by bit (Shape, ended twice, never back at its first corner): no room, but
+	# Erase inside it takes the walls round it (the user, 2026-12-10).
+	st.pick("shape")
+	for sq in [Vector2(1, 8), Vector2(4, 8), Vector2(4, 8)]:
+		_tap(mv, sq)
+	for sq in [Vector2(4, 8), Vector2(4, 10), Vector2(1, 10), Vector2(1, 10)]:
+		_tap(mv, sq)
+	for sq in [Vector2(1, 8), Vector2(1, 10), Vector2(1, 10)]:
+		_tap(mv, sq)
+	var bits: int = Walls.of(mv.current()).size()
+	eq("drawn in three runs: four walls, no room", [bits - before, Walls.rooms_of(mv.current()).size()], [4, 3])
+	st.pick("erase")
+	_tap(mv, Vector2(2.5, 9))
+	eq("Erase inside it: its four walls go, nothing else", Walls.of(mv.current()).size(), before)
+	_tap(mv, Vector2(9.5, 9.5))
+	eq("Erase out in the open: nothing goes", Walls.of(mv.current()).size(), before)
 	# The grip: dropped near the left edge, it docks there (remembered).
 	st._strip.position = Vector2(20, 300)
 	st.drop()
-	eq("dropped by the left edge: docked there, kept", [st.dock, st._strip.position.x, DmStrip._pref("dm_strip", "").begins_with("left,")], ["left", 8.0, true])
+	eq("dropped by the left edge: docked there, kept", [st.dock, st._strip.position.x, DmStrip._pref("dm_strip", "").begins_with("left,")], ["left", DmStrip.EDGE, true])
 	st._strip.position = Vector2(500, 300)
 	st.drop()
 	eq("dropped in the middle: it floats there", [st.dock, st._strip.position], ["", Vector2(500, 300)])

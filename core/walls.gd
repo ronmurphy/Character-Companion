@@ -59,7 +59,7 @@ static func shut(w: Dictionary) -> bool:
 
 # Does a step from square `from` to `to` (a creature n squares on a side) cross a wall? The line
 # between their middles; touching a wall's end counts, so nobody slips diagonally past a corner.
-static func blocks(walls: Array, from: Vector2i, to: Vector2i, n := 1) -> bool:
+static func blocks(walls: Array, from: Vector2i, to: Vector2i, n := 1, edges := false) -> bool:
 	if walls.is_empty():
 		return false
 	var p := Vector2(from) + Vector2.ONE * (n * 0.5)
@@ -74,7 +74,7 @@ static func blocks(walls: Array, from: Vector2i, to: Vector2i, n := 1) -> bool:
 		# Far from the step: no need to look closer (a map can have hundreds of pieces).
 		if maxf(a.x, b.x) < lo.x or minf(a.x, b.x) > hi.x or maxf(a.y, b.y) < lo.y or minf(a.y, b.y) > hi.y:
 			continue
-		if shut(w) and _cross(p, q, a, b):
+		if (edges or shut(w)) and _cross(p, q, a, b):
 			return true
 	return false
 
@@ -460,3 +460,49 @@ static func _join(walls: Array, i: int) -> int:
 			again = true
 			break
 	return i
+
+# ---------- closed-in areas (however their walls were drawn) ----------
+
+# The squares closed in by walls (doors and windows count, open or shut) around a square: {Vector2i:
+# true}; none when the area runs off the map or is bigger than `most` squares (it isn't closed in).
+static func region(walls: Array, from: Vector2i, cols: int, rows: int, most := 900) -> Dictionary:
+	if from.x < 0 or from.y < 0 or from.x >= cols or from.y >= rows:
+		return {}
+	var got := {from: true}
+	var q := [from]
+	var head := 0
+	while head < q.size():
+		var at: Vector2i = q[head]
+		head += 1
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nx: Vector2i = at + d
+			if got.has(nx) or blocks(walls, at, nx, 1, true):
+				continue
+			if nx.x < 0 or nx.y < 0 or nx.x >= cols or nx.y >= rows or got.size() >= most:
+				return {}  # out to the map's edge, or too big: not a closed-in area
+			got[nx] = true
+			q.append(nx)
+	return got
+
+# The walls round an area: a piece with the area on one side of it and not the other, somewhere
+# along it.
+static func around(walls: Array, area: Dictionary) -> Array:
+	var out := []
+	for w in walls:
+		if not (w is Dictionary):
+			continue
+		var a := a_of(w)
+		var b := b_of(w)
+		var L := a.distance_to(b)
+		if L <= 0.0:
+			continue
+		var nrm := (b - a).orthogonal().normalized() * 0.35
+		var steps := maxi(1, ceili(L / 0.5))
+		for i in steps:
+			var m := a.lerp(b, (i + 0.5) / steps)
+			var s1 := Vector2i((m + nrm).floor())
+			var s2 := Vector2i((m - nrm).floor())
+			if area.has(s1) != area.has(s2):
+				out.append(w)
+				break
+	return out

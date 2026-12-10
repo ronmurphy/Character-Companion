@@ -21,6 +21,9 @@ const Walls := preload("res://core/walls.gd")
 const PREFS := "user://app.cfg"
 const NONE := Vector2(-99999, -99999)
 const BTN := 42.0  # a button, in units: about a finger
+# Docked, this far in from the screen's side: Android takes a drag that starts at the very edge for
+# its own swipe (the user, 2026-12-10: "android reads it as, swipe right to hide").
+const EDGE := 40.0
 const TOOLS := ["box", "shape", "round", "", "door", "window", "", "erase", "undo", "", "light", "fog"]
 const SOON := ["light", "fog"]
 const NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "door": "Door", "window": "Window",
@@ -52,6 +55,7 @@ var _tip_tw: Tween
 var _grab := false
 var _grab_from := Vector2.ZERO
 var _grab_at := Vector2.ZERO
+var _two := false  # two columns: a short screen (a phone on its side)
 
 static func toggle(map_view) -> void:
 	var have = map_view.get_node_or_null("DmStrip")
@@ -93,7 +97,10 @@ func _build() -> void:
 	fill()
 	var place := func():
 		if is_instance_valid(_strip):
-			_place()
+			if _two_cols() != _two:
+				fill()
+			else:
+				_place()
 	mv.resized.connect(place)
 	tree_exiting.connect(func():
 		if mv.resized.is_connected(place):
@@ -106,27 +113,39 @@ func fill() -> void:
 	if is_instance_valid(_strip):
 		_strip.queue_free()
 	var col := K.VB(0)
-	var grip := K.drawn(Vector2(BTN, 20), func(c: Control):
+	_two = _two_cols()
+	var grip := K.drawn(Vector2(BTN, 30), func(c: Control):
 		for yy in 2:
 			for xx in 3:
-				c.draw_circle(Vector2(c.size.x / 2.0 + (xx - 1) * 6 * K.S, (7 + yy * 6) * K.S), 1.6 * K.S, t.text2))
+				c.draw_circle(Vector2(c.size.x / 2.0 + (xx - 1) * 7 * K.S, c.size.y / 2.0 + (yy - 0.5) * 7 * K.S), 2.1 * K.S, t.text2))
 	grip.name = "Grip"
 	grip.tooltip_text = "Drag to move; drop it at an edge to dock it there"
 	grip.mouse_filter = Control.MOUSE_FILTER_STOP
 	grip.mouse_default_cursor_shape = Control.CURSOR_MOVE
 	grip.gui_input.connect(_on_grip)
 	col.add_child(grip)
+	var into: Container = col
+	if _two:
+		var gr := GridContainer.new()
+		gr.columns = 2
+		gr.add_theme_constant_override("h_separation", 0)
+		gr.add_theme_constant_override("v_separation", 0)
+		gr.mouse_filter = Control.MOUSE_FILTER_PASS
+		col.add_child(gr)
+		into = gr
 	for k in TOOLS:
 		if k == "":
-			col.add_child(K.drawn(Vector2(BTN, 9), func(c: Control):
-				c.draw_line(Vector2(9 * K.S, c.size.y / 2.0), Vector2(c.size.x - 9 * K.S, c.size.y / 2.0), Color(t.text2, 0.35), 1.0)))
+			if not _two:
+				col.add_child(K.drawn(Vector2(BTN, 9), func(c: Control):
+					c.draw_line(Vector2(9 * K.S, c.size.y / 2.0), Vector2(c.size.x - 9 * K.S, c.size.y / 2.0), Color(t.text2, 0.35), 1.0)))
 			continue
-		col.add_child(_btn(k))
+		into.add_child(_btn(k))
 	var st: Dictionary = (t.sheet as Dictionary).duplicate()
 	st["radius"] = 14
 	_strip = K.P(st, col, [3, 2, 3, 5])
 	_strip.name = "Strip"
 	_strip.mouse_filter = Control.MOUSE_FILTER_STOP
+	_strip.gui_input.connect(_on_grip)  # its edges and gaps move it too, not only the dots
 	add_child(_strip)
 	_place.call_deferred()
 	_show_tip()
@@ -188,6 +207,11 @@ static func icon(c: Control, k: String, m: Vector2, s: float, ink: Color, on := 
 			c.draw_circle(m + Vector2(.24, .06) * s, s * .15, ink)
 			c.draw_rect(Rect2(m + Vector2(-.35, .04) * s, Vector2(.74, .18) * s), ink)
 
+# One column is taller than the map's height under the top bar: two.
+func _two_cols() -> bool:
+	var one := (30.0 + 9 * (BTN - 4) + 3 * 9 + 7) * K.S
+	return mv.size.y > 0 and one > mv.size.y - 64 * K.S
+
 # Where the strip sits: docked at an edge (under the top bar, beside the DM's docked column), or
 # where it was dropped; always on the screen.
 func _place() -> void:
@@ -200,11 +224,11 @@ func _place() -> void:
 	var x := pos.x * K.S
 	match dock:
 		"left":
-			x = 8 * K.S
+			x = EDGE * K.S
 			if col.size.x > 0 and col.position.x < mv.size.x / 2.0:
 				x = col.end.x + 8 * K.S
 		"right":
-			x = mv.size.x - sz.x - 8 * K.S
+			x = mv.size.x - sz.x - EDGE * K.S
 			if col.size.x > 0 and col.position.x > mv.size.x / 2.0:
 				x = col.position.x - sz.x - 8 * K.S
 	var y := pos.y * K.S if pos.y >= 0 else top
@@ -229,7 +253,7 @@ func _on_grip(ev: InputEvent) -> void:
 # Let go: near an edge it docks there, else it floats where it is. Remembered on this device.
 func drop() -> void:
 	var x := _strip.position.x
-	dock = "left" if x < 36 * K.S else ("right" if x + _strip.size.x > mv.size.x - 36 * K.S else "")
+	dock = "left" if x < (EDGE + 30) * K.S else ("right" if x + _strip.size.x > mv.size.x - (EDGE + 30) * K.S else "")
 	pos = _strip.position / K.S
 	_pref_set("dm_strip", "%s,%d,%d" % [dock, int(pos.x), int(pos.y)])
 	_place()
@@ -381,6 +405,19 @@ func tap(p: Vector2) -> void:
 				_push()
 				Walls.remove_room(mv.current(), r)
 				_saved()
+				return
+			# An area closed in by walls drawn bit by bit (not one room): the walls round it go.
+			var g: Dictionary = mv.current().get("grid", {}) if mv.current().get("grid") is Dictionary else {}
+			var area := Walls.region(walls, Vector2i(sq.floor()), int(g.get("across", 0)), int(g.get("down", 0)))
+			if area.size():
+				var gone := Walls.around(walls, area)
+				if gone.size():
+					_push()
+					for w in gone:
+						walls.erase(w)
+					_saved()
+					return
+			_show_tip("Tap a wall, or inside a closed room.")
 		"door", "window":
 			_push()
 			if Walls.put_door(_list(), PackedVector2Array([sq]), tool):
