@@ -210,6 +210,9 @@ func _run() -> void:
 	# The panel: tiles, Become.
 	var ws = load("res://ui/wild_shape.gd").open(self, t, dr, func(_r): pass)
 	await frames(2)
+	# The top 6 first (the most hit points), then "All N beasts".
+	var live := func(): return ws._tiles.get_children().filter(func(c): return not c.is_queued_for_deletion())
+	eq("the top 6 first, and All N", [live.call().size(), _named(ws, "AllBeasts").size() == 1 and _named(ws, "AllBeasts")[0].visible], [6, true])
 	# The search box (a long list on a phone): "wolf" leaves only wolves; nonsense leaves the "no beast" line.
 	var find := _named(ws, "FindBeast")
 	eq("a search box for the long list", find.size(), 1)
@@ -223,6 +226,9 @@ func _run() -> void:
 		eq("nothing found: the line says so", [ws._shown().size(), ws._none.visible], [0, true])
 		(find[0] as LineEdit).text_changed.emit("")
 		await frames(2)
+	tap(_named(ws, "AllBeasts")[0])
+	await frames(2)
+	eq("All: every beast, the button gone", [live.call().size(), _named(ws, "AllBeasts")[0].visible], [Play.wild_beasts(dr).size(), false])
 	var tile := _named(ws, "Beast_" + str(bear.key).validate_node_name())
 	eq("the bear's tile", tile.size(), 1)
 	if tile.size():

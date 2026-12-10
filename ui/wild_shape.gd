@@ -22,6 +22,10 @@ var _go_l: Label
 var _sent := false
 var _q := ""  # the search box's words: only beasts whose name has them
 var _none: Label
+var _all := false  # all the beasts, not only the top 6 (the user, 2026-12-09: "a search box, and the top 6")
+var _more: Control  # "All 31 beasts"
+var _sc: ScrollContainer
+const TOP := 6
 var _quit_back := true
 
 static func open(tree: SceneTree, theme: Dictionary, character: Dictionary, done: Callable) -> Control:
@@ -107,13 +111,17 @@ func _ready() -> void:
 		v.add_child(K.L("No beasts yet: Wild Shape starts at druid level 2.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	for b in _shown():
 		_tiles.add_child(_tile(b))
-	var sc := ScrollContainer.new()
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	K.slim_scrollbar(sc, t)
+	_sc = ScrollContainer.new()
+	_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(_sc, t)
 	_tiles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.add_child(_tiles)
-	sc.custom_minimum_size.y = minf(get_viewport_rect().size.y * 0.45, 3 * 128 * K.S)
-	v.add_child(sc)
+	_sc.add_child(_tiles)
+	v.add_child(_sc)
+	_more = _btn("All %d beasts" % beasts.size(), false, func():
+		_all = true
+		_redraw_tiles(), "AllBeasts")
+	v.add_child(K.HB(0, [_more, K.expand(K.gap(0))]))
+	_fit()
 	_gives = K.VB(2)
 	v.add_child(_gives)
 	_go_l = K.L("Pick a beast", t.fb, 17, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER)
@@ -161,9 +169,23 @@ func _tile(b: Dictionary) -> Control:
 		_redraw_tiles())
 	return p
 
-# The beasts the search box lets through, the most hit points first.
+# The beasts shown, the most hit points first: the top 6 until "All N beasts", or what the search
+# box finds among all of them.
 func _shown() -> Array:
-	return Play.wild_beasts(ch).filter(func(b): return _q == "" or str(b.name).to_lower().contains(_q))
+	var all := Play.wild_beasts(ch)
+	if _q != "":
+		return all.filter(func(b): return str(b.name).to_lower().contains(_q))
+	return all if _all else all.slice(0, TOP)
+
+# The list as tall as its rows, up to three rows (then it scrolls); "All N beasts" while some are hidden.
+func _fit() -> void:
+	var cap := minf(get_viewport_rect().size.y * 0.45, 3 * 128 * K.S)
+	# Worked out from the new tiles (the old ones are still children until they're freed).
+	var fresh := _tiles.get_children().filter(func(c): return not c.is_queued_for_deletion())
+	var rows := ceili(fresh.size() / 3.0)
+	var tile_h: float = (fresh[0] as Control).get_combined_minimum_size().y if fresh.size() else 0.0
+	_sc.custom_minimum_size.y = minf(rows * tile_h + maxi(0, rows - 1) * 8 * K.S, cap)
+	_more.visible = not _all and _q == "" and Play.wild_beasts(ch).size() > TOP
 
 func _redraw_tiles() -> void:
 	var shown := _shown()
@@ -173,6 +195,7 @@ func _redraw_tiles() -> void:
 	for b in shown:
 		_tiles.add_child(_tile(b))
 	_none.visible = shown.is_empty() and _q != ""
+	_fit()
 	_show()
 
 # What the picked beast gives, and the button.

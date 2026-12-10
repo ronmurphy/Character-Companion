@@ -124,7 +124,7 @@ func _run() -> void:
 				var ws = load("res://ui/wild_shape.gd").open(self, t, ch, func(_r): pass)
 				await frames(2)
 				for b in Play.wild_beasts(ch):
-					if b.key == "brown-bear":
+					if b.key == "giant-octopus":
 						ws._pick = b
 				ws._redraw_tiles()
 			"hurt":
