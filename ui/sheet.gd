@@ -13,6 +13,7 @@ const Themes := preload("res://ui/themes.gd")
 const Rules := preload("res://core/engine.gd")
 const Play := preload("res://core/play.gd")
 const Effects := preload("res://core/effects.gd")
+const Sfx := preload("res://core/sfx.gd")
 const U := preload("res://core/util.gd")
 const Portraits := preload("res://core/portraits.gd")
 const Refresh := preload("res://core/refresh.gd")
@@ -1207,6 +1208,12 @@ func _d20(kind: String, ab: String, bonus: int, title := "") -> Array:
 	if r.skipped != "":
 		pre.append(["Left out this time: " + r.skipped, t.text2])
 	_last_d20 = {"d": d, "bonus": bonus, "minus": int(r.minus), "ms": Time.get_ticks_msec()}
+	# A 20 or a 1 sounds (core/sfx.gd), but not an attack's at a table with a target: its critical
+	# hit or its miss sounds as the attack lands on the map.
+	if d == 20 or d == 1:
+		var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+		if not (kind == "attack" and net != null and net.role != "" and not net.my_target().is_empty()):
+			Sfx.natural(get_tree(), d)
 	return [txt, total, d, pre]
 
 var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
@@ -1317,7 +1324,7 @@ func _miss_fx(what: String, type: String, from_id := "", to_id := "") -> void:
 		return
 	if to_id == "":
 		to_id = str(net.my_target().get("id", ""))
-	var r := {"attack": what, "type": type, "dev": net.device_id(), "glow": _glow_for(what), "spell": _spell_at(what) >= 0}
+	var r := {"attack": what, "type": type, "dev": net.device_id(), "glow": _glow_for(what), "spell": _spell_at(what) >= 0, "nat1": true}
 	if from_id != "":
 		r["from_id"] = from_id
 	load("res://ui/hit_card.gd").attack_fx_line(net, r, to_id, "miss")
@@ -1363,7 +1370,8 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	# Its look (ui/fx/spell_fx.gd) in the area's shape, coloured by the damage type (dt).
 	var a: Dictionary = place.get("area", {})
 	var fx := SpellFx.pick(str(sp.name), type, str(a.get("shape", "sphere")))
-	var e := {"k": "area", "who": who, "name": str(sp.name), "in": names, "safe": kept, "fx": fx, "dt": type, "at": Time.get_unix_time_from_system()}
+	var e := {"k": "area", "who": who, "name": str(sp.name), "in": names, "safe": kept, "fx": fx, "dt": type, "at": Time.get_unix_time_from_system(),
+		"dev": net.device_id()}  # its sound plays here (core/sfx.gd)
 	e.merge(Area.to_entry(a) if not a.is_empty() else {"shape": "sphere", "feet": int(place.feet), "c": float(place.origin.x), "r": float(place.origin.y)})
 	if place.get("mid") is Vector2:
 		e["mx"] = place.mid.x

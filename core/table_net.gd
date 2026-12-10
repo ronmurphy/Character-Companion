@@ -743,6 +743,8 @@ func _log_merge(e: Dictionary) -> void:
 		# A player's death save: the DM sees the pass or fail (the user, 2026-12-07).
 		if str(e.get("k", "")) == "dsave" and is_dm() and str(e.get("dev", "")) != device_id() and is_inside_tree():
 			load("res://ui/hit_card.gd").death_card(get_tree(), _my_theme(), e)
+		# Its sound, on the device of whoever acted (core/sfx.gd).
+		load("res://core/sfx.gd").for_line(self, e)
 	else:
 		for k in e:
 			have[k] = e[k]
@@ -1902,6 +1904,7 @@ func _buzz_turn() -> void:
 	if is_my_turn():
 		_buzzed = _turn_key()
 		Buzz.buzz(get_tree(), "turn")
+		load("res://core/sfx.gd").play(get_tree(), "turn")
 		return
 	var after: Dictionary = fight.duplicate(true)
 	Fight.next(after, _down_ids())

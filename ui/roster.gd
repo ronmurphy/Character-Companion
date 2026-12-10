@@ -251,9 +251,17 @@ func _gear_menu() -> void:
 	var buzz_flip := func():
 		Buzz.set_on(not buzz_on)
 		_gear_menu()
+	var Sfx = load("res://core/sfx.gd")
+	var sfx_on: bool = Sfx.on()
+	var sfx_flip := func():
+		Sfx.set_on(not sfx_on)
+		if not sfx_on:
+			Sfx.play(get_tree(), "turn")  # turned on: a sound, to hear how loud it is
+		_gear_menu()
 	for x in [["d20", "Dice: %s" % ("I roll real dice" if real else "the app rolls"), ("A number pad asks what your dice showed, for every roll. Tap for the app's dice." if real else "Tap if you roll your own dice: a number pad asks what they showed."), dice_flip],
 			["shield", "As DM: %s" % ("ask who a monster attacks" if ask_on else "don't ask who a monster attacks"), ("On a monster's turn with nobody to attack, \"Who is it attacking?\" opens. Tap to stop it." if ask_on else "Its card opens on its turn; you pick its target there. Tap to have it ask."), ask_flip],
 			["buzz", "Buzz: %s" % ("on" if buzz_on else "off"), ("Two long: your turn. A tap: you're next. One: you're hit. Three quick: roll a save. While the app is open. Tap to turn it off." if buzz_on else "Tap to have the phone buzz on your turn, when you're next, when you're hit and when you're asked for a save."), buzz_flip],
+			["sound", "Sounds: %s" % ("on" if sfx_on else "off"), ("Swords, arrows, spells, a natural 20 or 1, critical hits and your turn, on the device of whoever acted. Tap to turn them off." if sfx_on else "Tap to hear swords, arrows, spells, a natural 20 or 1, critical hits and your turn."), sfx_flip],
 			["gear", "Agent and API key", AgentPrefs.summary(), show_agent_setup], ["file", "Report a problem", "Send the app's log to the host, or save it to email", func(): report_requested.emit()]]:
 		var row := K.HB(12, [K.center_v(K.icon(x[0], t.accent, 18)), K.expand(K.VB(0, [K.L(x[1], t.fb, 16, t.text), K.L(x[2], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(K.icon("chevron", t.text2, 14))])
 		var rp := K.P(t.chip, row, [12, 10, 12, 10])

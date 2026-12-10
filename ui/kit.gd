@@ -415,6 +415,10 @@ static func _draw_icon(c: Control, kind: String, col: Color, sz: float) -> void:
 			for side in [-1.0, 1.0]:
 				var x: float = s * 0.5 + side * s * 0.3
 				c.draw_polyline(PackedVector2Array([Vector2(x, s * 0.3), Vector2(x + side * s * 0.07, s * 0.4), Vector2(x, s * 0.5), Vector2(x + side * s * 0.07, s * 0.6), Vector2(x, s * 0.7)]), col, 1.5 * S, true)
+		"sound":  # a speaker with two waves (Settings: the sounds, core/sfx.gd)
+			c.draw_colored_polygon(PackedVector2Array([Vector2(s * 0.14, s * 0.38), Vector2(s * 0.3, s * 0.38), Vector2(s * 0.5, s * 0.2), Vector2(s * 0.5, s * 0.8), Vector2(s * 0.3, s * 0.62), Vector2(s * 0.14, s * 0.62)]), col)
+			for rr in [0.16, 0.3]:
+				c.draw_arc(Vector2(s * 0.5, s * 0.5), s * rr, -0.85, 0.85, 12, col, 1.5 * S, true)
 		"refresh":  # a circular arrow, gap at the top, head at the end of the turn
 			var ctr := Vector2(s / 2, s / 2)
 			var rr := s * 0.3

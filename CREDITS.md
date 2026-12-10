@@ -40,3 +40,8 @@ stays on the player's device.
 ## Art
 
 The monster token pictures and the wizard portraits in `art/` were made for this app.
+
+## Sounds
+
+The sounds in `sounds/` were made for this app with earshot (https://github.com/Leonxlnx/earshot, MIT
+License), which renders sound effects in code; what it renders is ours, free for any use.

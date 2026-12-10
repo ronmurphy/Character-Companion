@@ -454,7 +454,7 @@ static func versus(d: int, tot: int, ac) -> String:
 # The app rolls: the d20 and the damage (doubled dice on a 20). Lines: [text, size, colour].
 # A monster's (an NPC's) attack on every map (ui/fx/attack_fx.gd): its weapon at whoever it's
 # attacking (its token's target), hitting or missing, as the roll against their AC says.
-static func monster_fx(mv, tk: Dictionary, a: Dictionary, how: String, crit: bool) -> void:
+static func monster_fx(mv, tk: Dictionary, a: Dictionary, how: String, crit: bool, nat1 := false) -> void:
 	var to := str(tk.get("target", ""))
 	if tk.is_empty() or to == "" or not mv.is_inside_tree():
 		return
@@ -464,7 +464,7 @@ static func monster_fx(mv, tk: Dictionary, a: Dictionary, how: String, crit: boo
 	var dmg: Array = a.get("dmg", []) if a.get("dmg") is Array else []
 	net.log_put({"k": "fx", "fx": "attack", "from_id": str(tk.get("id", "")), "to_id": to, "attack": str(a.get("name", "")).substr(0, 40),
 		"type": str(dmg[0].get("type", "")).substr(0, 16) if dmg.size() and dmg[0] is Dictionary else "", "how": how, "crit": crit,
-		"at": Time.get_unix_time_from_system()})
+		"nat1": nat1, "at": Time.get_unix_time_from_system()})
 
 static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}) -> Array:
 	var t: Dictionary = mv.t
@@ -493,7 +493,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		# actually plays the right aimation").
 		state["fx_later"] = not (ti.has("ac") or miss or crit)
 		if not state.fx_later:
-			monster_fx(mv, tk, a, "miss" if miss else "hit", crit)
+			monster_fx(mv, tk, a, "miss" if miss else "hit", crit, d == 1)
 		var why := adv_said(am)
 		if why != "":
 			out.append([why, 12, t.text2])
@@ -1000,7 +1000,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 				"  critical!" if auto else versus(n, tot, ti.get("ac"))], 15, t.accent if crit else t.text])
 			state["fx_later"] = not (ti.has("ac") or miss or crit)
 			if not state.fx_later:
-				monster_fx(mv, tk, a, "miss" if miss else "hit", crit)
+				monster_fx(mv, tk, a, "miss" if miss else "hit", crit, n == 1)
 			if adv_said(am) != "":
 				lines.append([adv_said(am), 12, t.text2])
 		var total := 0

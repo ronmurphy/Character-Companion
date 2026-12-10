@@ -367,7 +367,7 @@ static func attack_fx_line(net, r: Dictionary, to_id: String, how: String) -> vo
 		return
 	net.log_put({"k": "fx", "fx": "attack", "from_id": from_id, "to_id": to_id, "attack": str(r.get("attack", "")).substr(0, 40),
 		"type": str(r.get("type", "")).substr(0, 16), "glow": str(r.get("glow", "")).substr(0, 16), "how": how,
-		"crit": r.get("crit", false) == true, "spell": r.get("spell", false) == true, "at": Time.get_unix_time_from_system()})
+		"crit": r.get("crit", false) == true, "spell": r.get("spell", false) == true, "nat1": r.get("nat1", false) == true, "at": Time.get_unix_time_from_system()})
 
 static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> void:
 	if net == null:
