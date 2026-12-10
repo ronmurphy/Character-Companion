@@ -2164,19 +2164,20 @@ func host_rec() -> Dictionary:
 			return r
 	return {}
 
-# The map's walls, doors and rooms changed (core/walls.gd; the DM drew one, or opened a door): the host
-# sends them to everyone; a DM at someone else's table sends them to the host, who passes them on.
+# The map's walls, doors and rooms changed (core/walls.gd; the DM drew one, opened a door, revealed a
+# room or switched the fog on): the host sends them to everyone; a DM at someone else's table sends
+# them to the host, who passes them on.
 func walls_changed(rec: Dictionary) -> void:
 	var file := MP.map_file(rec)
 	var walls: Array = Walls.of(rec)
 	var rooms: Array = Walls.rooms_of(rec)
 	if role == "host" and file == shared_file:
-		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms}
+		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec)}
 		for id in peers:
 			if peers[id].state == "in":
 				_send_to(peers[id], msg)
 	elif role == "guest" and is_dm() and file == shared_file:
-		_queue(_out, {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms})
+		_queue(_out, {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec)})
 
 # The host's own tokens changed (moved, added, renamed, removed): everyone gets the list.
 func tokens_changed(rec: Dictionary) -> void:
@@ -2519,6 +2520,7 @@ func _host_message(id: int, m: Dictionary) -> void:
 			if p.state == "in" and str(p.device) == dm_device() and str(m.get("file", "")) == shared_file and not host_rec().is_empty():
 				host_rec()["walls"] = Walls.clean(m.get("walls", []))
 				host_rec()["rooms"] = Walls.clean_rooms(m.get("rooms", []))
+				host_rec()["fog"] = m.get("fog", false) == true
 				MP.touch(host_rec())
 				_saved()
 				walls_changed(host_rec())
@@ -3121,6 +3123,7 @@ func _guest_message(m: Dictionary) -> void:
 				if r is Dictionary and MP.map_file(r) == str(m.get("file", "")):
 					r["walls"] = Walls.clean(m.get("walls", []))
 					r["rooms"] = Walls.clean_rooms(m.get("rooms", []))
+					r["fog"] = m.get("fog", false) == true
 					_saved()
 					map_changed.emit()
 					break

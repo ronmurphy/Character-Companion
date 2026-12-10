@@ -5,7 +5,8 @@
 # tapped inside; Undo; a second finger draws nothing; the grip docks it at an edge; with no tool
 # the DM's tap on a door's knob opens it; walls and rooms from the host land on a guest's map; a
 # player's walk through a wall goes back. With OUT and a window (godot-offscreen.sh), it also
-# saves strip-box.png and strip-rooms.png (on MAP, the user's keep, with GRID=36x27).
+# saves strip-box.png and strip-rooms.png (on MAP, the user's keep, with GRID=36x27), the merge,
+# handles and fog pictures.
 #   godot --headless --path app -s res://tests/walls_check.gd -- DIR [OUT]
 extends SceneTree
 
@@ -236,6 +237,47 @@ func _run() -> void:
 	mv._down(knob)
 	mv._up(knob)
 	eq("the knob opens the door, then shuts it", [opened, door[0].open], [true, false])
+	# Fog (the user's pick from mockups/shots/app/fog-options.jpg): Reveal in each room's middle, a
+	# bar along the bottom; the players don't see a monster under it, the DM sees it dimmed.
+	var frec: Dictionary = mv.current()
+	frec["walls"] = []
+	frec["rooms"] = [Walls.new_room(Walls.box_pts(Vector2i(2, 2), Vector2i(7, 6))), Walls.new_room(Walls.box_pts(Vector2i(8, 2), Vector2i(12, 6)))]
+	for fr in frec.rooms:
+		Walls.outline(frec.walls, Walls.pts_of(fr), fr.id)
+	st.pick("fog")
+	await frames(3)
+	var fbar = st.find_child("FogBar", true, false)
+	eq("Fog: taps come to the tool, a drag moves the map; its bar along the bottom", [mv._drawing(), st.drags(), fbar != null, fbar != null and fbar.position.y + fbar.size.y > mv.size.y - 40], [true, false, true, true])
+	var fpills: Array = st.fog_pills()
+	eq("a Reveal in each room's middle", fpills.map(func(pl): return [pl[0], pl[2], Walls.room_at(frec.rooms, mv.squares_at(pl[1]))]), [[0, false, 0], [1, false, 1]])
+	st._fog_switch()
+	mv._canvas.queue_redraw()
+	await frames(2)
+	eq("Fog on this map: on; the DM sees the goblin under it, dimmed", [Walls.fog_on(mv.current()), mv._fogged.has(0), mv._fog_hides(0), is_instance_valid(mv._fog_rect) and mv._fog_rect.visible], [true, true, false, true])
+	mv._down(fpills[0][1])
+	mv._up(fpills[0][1])
+	mv._canvas.queue_redraw()
+	await frames(2)
+	eq("a tap on Reveal: the room is revealed, its button says Hide, the goblin there is in the clear", [mv.current().rooms[0].shown, st.fog_pills()[0][2], mv._fogged.has(0)], [true, true, false])
+	st._fog_all(false)
+	eq("Hide all", mv.current().rooms.map(func(r): return r.shown), [false, false])
+	st.undo()
+	eq("Undo: the room revealed again", mv.current().rooms.map(func(r): return r.shown), [true, false])
+	st._fog_all(false)
+	ch["kind"] = ""  # a player's screen
+	mv._canvas.queue_redraw()
+	await frames(2)
+	var gob_at: Vector2 = mv._sq_px(Vector2(4.5, 3.5))
+	eq("a player: the goblin under the fog isn't drawn and can't be tapped; their own token shows", [mv._fog_hides(0), mv._token_at(gob_at), mv._fog_hides(1)], [true, -1, false])
+	ch["kind"] = "dm"
+	st._fog_switch()
+	await frames(2)
+	eq("Fog off: nothing under it", [Walls.fog_on(mv.current()), mv._fogged.size()], [false, 0])
+	frec = mv.current()
+	frec["walls"] = []
+	frec["rooms"] = []
+	st.pick("fog")
+	eq("the tool tapped again: off, its bar gone", [mv._drawing(), st.find_child("FogBar", true, false) == null or st._fog_bar == null], [false, true])
 	DmStrip.toggle(mv)
 	await frames(2)
 	eq("the chip puts it away", [mv.walls_edit == null, mv.get_node_or_null("DmStrip") == null, DmStrip.kept_open()], [true, true, false])
@@ -321,5 +363,33 @@ func _run() -> void:
 		await frames(2)
 		await _shot(kvp, kmv, out.path_join("strip-handles.png"))
 		ks.pick("snap")
+		# Fog on the keep: the big room revealed, the box inside it hidden, two more rooms hidden.
+		ks.pick("handles")
+		var krec: Dictionary = kmv.current()
+		krec["walls"] = []
+		krec["rooms"] = []
+		for pts in [Walls.box_pts(Vector2i(11, 3), Vector2i(19, 10)), Walls.box_pts(Vector2i(13, 5), Vector2i(16, 8)), Walls.box_pts(Vector2i(20, 1), Vector2i(26, 7)),
+				PackedVector2Array([Vector2(23, 9), Vector2(26, 9), Vector2(28, 13), Vector2(26, 15), Vector2(23, 15), Vector2(21, 13), Vector2(21, 11)])]:
+			var kr := Walls.new_room(pts)
+			krec.rooms.append(kr)
+			Walls.outline(krec.walls, pts, kr.id)
+		Walls.put_door(krec.walls, PackedVector2Array([Vector2(19, 5.2), Vector2(19, 5.8)]))
+		Walls.put_door(krec.walls, PackedVector2Array([Vector2(14.2, 8), Vector2(14.8, 8)]))
+		krec.rooms[0]["shown"] = true
+		krec["fog"] = true
+		krec.tokens = [{"id": "k1", "name": "Gwark", "owner": "a", "color": "#4fb36b", "c": 16, "r": 4}, {"id": "k2", "name": "Kheldar", "owner": "b", "color": "#d94f4f", "c": 12, "r": 8},
+			{"id": "k3", "name": "Goblin", "art": "goblin", "c": 22, "r": 2}, {"id": "k4", "name": "Goblin", "art": "goblin", "c": 24, "r": 5}, {"id": "k5", "name": "Hobgoblin", "art": "hobgoblin", "c": 26, "r": 13}]
+		ks.pick("fog")
+		await frames(3)
+		await _shot(kvp, kmv, out.path_join("fog-dm-tool.png"))
+		ks.pick("fog")
+		await frames(2)
+		await _shot(kvp, kmv, out.path_join("fog-dm.png"))
+		DmStrip.toggle(kmv)
+		kg[2]["kind"] = ""
+		kmv._fog_t = 7.0
+		await frames(3)
+		await _shot(kvp, kmv, out.path_join("fog-player.png"))
+		eq("the keep, a player: the goblins and the hobgoblin under the fog are hidden, the players show", [kmv._fogged.keys(), kmv._fog_hides(0)], [[2, 3, 4], false])
 	print("%d failed" % fails)
 	quit(1 if fails else 0)

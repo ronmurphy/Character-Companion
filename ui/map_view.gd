@@ -443,6 +443,8 @@ func _token_at(screen: Vector2) -> int:
 	var r: float = _grid()[1].x * _scale * 0.5
 	var bench := _bench()
 	for i in range(toks.size() - 1, -1, -1):
+		if _fog_hides(i):
+			continue
 		var rr := r * (1 if bench.has(i) else _span(toks[i]))
 		if _token_pos(i, toks[i], bench).distance_to(screen) <= maxf(rr, 18 * K.S):
 			return i
@@ -551,6 +553,7 @@ func _draw_map_inner() -> void:
 	var g := _grid()
 	var sq: Vector2 = g[1] * _scale
 	var toks := _tokens()
+	_fog_update(toks)
 	_draw_walls(c)
 	_draw_reach(c, toks, sq.x)
 	# The host sees a missing player's token in a strip beside the map; the others don't get it.
@@ -577,9 +580,12 @@ func _draw_map_inner() -> void:
 	_tok_drawn.clear()
 	for i in toks.size():
 		var tk: Dictionary = toks[i]
+		if _fog_hides(i):
+			continue
 		var at := _span_center(_drag_to, _span(tk)) if i == _drag_token else _token_pos(i, tk, bench)
 		var r2 := _bench_r() if bench.has(i) and i != _drag_token else _token_r(tk, sq.x)
-		_draw_token(c, tk, at, r2, i == _sel or i == _drag_token, 0.75 if bench.has(i) and i != _drag_token else 1.0)
+		var fade := 0.75 if bench.has(i) and i != _drag_token else (0.6 if _fogged.has(i) and i != _drag_token else 1.0)
+		_draw_token(c, tk, at, r2, i == _sel or i == _drag_token, fade)
 		if not bench.has(i):
 			_tok_drawn.append([tk, at, r2])
 		# Away (screen off, another app): the token stays, with a small "z" on it.
@@ -596,11 +602,112 @@ func _draw_map_inner() -> void:
 	_draw_order(c, toks, bench, sq.x)
 	_draw_ruler(c)
 	_draw_points(c)
+	_draw_fog_pills(c)
 	_draw_menu_mark(c)
 	if area_place != null and is_instance_valid(area_place):
 		area_place.draw_on(c)
 	_draw_bursts(c)
 	_draw_swings(c)
+
+# ---------- fog of war (the user, 2026-12-10; core/walls.gd fog_image, ui/fx/fog.gdshader) ----------
+# Once the DM switches fog on for a map, the players see only the rooms the DM revealed: the rest is
+# dark, softly clouded, and a monster (any token not a player's) under it isn't drawn and can't be
+# tapped. The DM sees through it, dimmed, with the monsters there dimmed too. Over the map's picture
+# (a child of _back), under the walls and the tokens.
+const FOG_SHADER := preload("res://ui/fx/fog.gdshader")
+var _fog_rect: ColorRect
+var _fog_key := []
+var _fog_img: Image
+var _fog_from := Vector2.ZERO
+var _fog_to := Vector2.ONE
+var _fog_t := 0.0
+var _fog_set := 0.0
+var _fogged := {}  # token index → true: under the fog (hidden from a player, dimmed for the DM)
+var _fog_dm := false
+
+func _fog_update(toks: Array) -> void:
+	var rec := current()
+	_fogged = {}
+	if _tex == null or not Walls.fog_on(rec):
+		if is_instance_valid(_fog_rect):
+			_fog_rect.visible = false
+		_fog_img = null
+		_fog_key = []
+		return
+	var g := _grid()
+	var from: Vector2 = -g[0] / g[1]
+	var to: Vector2 = (Vector2(_tex.get_size()) - g[0]) / g[1]
+	var key := [Walls.rooms_of(rec).hash(), from, to]
+	if not is_instance_valid(_fog_rect):
+		_fog_rect = ColorRect.new()
+		_fog_rect.name = "Fog"
+		_fog_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var mat := ShaderMaterial.new()
+		mat.shader = FOG_SHADER
+		_fog_rect.material = mat
+		_back.add_child(_fog_rect)
+		_fog_key = []
+	if key != _fog_key:
+		_fog_key = key
+		_fog_from = from
+		_fog_to = to
+		_fog_img = Walls.fog_image(rec, from, to)
+		(_fog_rect.material as ShaderMaterial).set_shader_parameter("mask", ImageTexture.create_from_image(_fog_img))
+		(_fog_rect.material as ShaderMaterial).set_shader_parameter("squares", to - from)
+	_fog_dm = _dm_here()
+	(_fog_rect.material as ShaderMaterial).set_shader_parameter("see", 1.0 if _fog_dm else 0.0)
+	var a := _sq_px(from)
+	_fog_rect.position = a
+	_fog_rect.size = _sq_px(to) - a
+	_fog_rect.visible = true
+	for i in toks.size():
+		var tk = toks[i]
+		if not (tk is Dictionary) or tk.get("me", false) or str(tk.get("owner", "")) != "":
+			continue  # a player's token always shows
+		var n := _span(tk)
+		var mid := Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2(n, n) / 2.0
+		if not Walls.fog_seen(_fog_img, _fog_from, _fog_to, mid):
+			_fogged[i] = true
+	if not _fog_dm:
+		set_process(true)  # it drifts
+
+# The Fog tool's Reveal (hidden room) and Hide (revealed room) in each room's middle, over the tokens.
+func _draw_fog_pills(c: Control) -> void:
+	if not _drawing() or walls_edit.tool != "fog":
+		return
+	var f: Font = t.fb
+	var fs := int(walls_edit.PILL_PX * K.S)
+	for pl in walls_edit.fog_pills():
+		var r: Rect2 = walls_edit.pill_rect(pl)
+		var text := "Hide" if pl[2] else "Reveal"
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(t.bg.fill2, 0.92) if pl[2] else Color(t.accent, 0.96)
+		sb.set_corner_radius_all(int(r.size.y / 2.0))
+		sb.border_color = Color(0, 0, 0, 0.75)
+		sb.set_border_width_all(maxi(1, int(1.5 * K.S)))
+		sb.shadow_color = Color(0, 0, 0, 0.35)
+		sb.shadow_size = int(3 * K.S)
+		c.draw_style_box(sb, r)
+		var tw := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		c.draw_string(f, Vector2(r.get_center().x - tw / 2.0, r.get_center().y + fs * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, t.text if pl[2] else t.bg.fill2)
+
+# A token the player here doesn't see (under the fog).
+func _fog_hides(i: int) -> bool:
+	return _fogged.has(i) and not _fog_dm
+
+func _fog_drifts() -> bool:
+	return is_instance_valid(_fog_rect) and _fog_rect.visible and not _fog_dm and is_visible_in_tree()
+
+# The players' fog drifts: 5 steps a second on a phone or tablet, 10 on a computer (slow enough
+# that the steps don't show, and the screen isn't redrawn all the time).
+func _fog_step(d: float) -> void:
+	if not _fog_drifts():
+		return
+	_fog_t += d
+	if _fog_t - _fog_set < (0.2 if OS.has_feature("mobile") else 0.1):
+		return
+	_fog_set = _fog_t
+	(_fog_rect.material as ShaderMaterial).set_shader_parameter("t", _fog_t)
 
 # ---------- area spells (ui/area_place.gd places one; the burst shows where one landed) ----------
 
@@ -642,12 +749,14 @@ func _draw_walls(c: Control) -> void:
 	if (walls.is_empty() and not editing) or not (editing or _dm_here()):
 		return
 	var lw := 3.0 * K.S
-	if editing:
-		# The rooms, lightly tinted, so the DM sees which are closed.
-		for rm in Walls.rooms_of(current()):
-			if rm is Dictionary:
+	if editing and walls_edit.tool != "fog":
+		# The rooms, lightly tinted, so the DM sees which are closed; a room inside a room (or a
+		# yard) is cut out of the one round it, so it isn't tinted twice.
+		var rooms: Array = Walls.rooms_of(current())
+		for ri in rooms.size():
+			for poly in Walls.area_polys(rooms, ri):
 				var pts := PackedVector2Array()
-				for q in Walls.pts_of(rm):
+				for q in poly:
 					pts.append(_sq_px(q))
 				if pts.size() >= 3 and Geometry2D.triangulate_polygon(pts).size() > 0:
 					c.draw_colored_polygon(pts, Color(t.accent, 0.16))
@@ -688,6 +797,8 @@ func _draw_walls(c: Control) -> void:
 	if not editing:
 		return
 	var we = walls_edit
+	if we.tool == "fog":
+		return  # its buttons go over the tokens (_draw_fog_pills)
 	# Loose ends, red: a wall's end that meets no other wall (a gap a walk could get through).
 	for q in we.loose_ends():
 		var lp := _sq_px(q)
@@ -989,13 +1100,14 @@ func _aura_step(d: float) -> void:
 # Redraws while a burst plays, then stops.
 func _process(_d: float) -> void:
 	_aura_step(_d)
+	_fog_step(_d)
 	if not _swings.is_empty():
 		_canvas.queue_redraw()
 	if _bursts.is_empty() and not _points.is_empty():
 		_canvas.queue_redraw()
 		return
 	if _bursts.is_empty():
-		if _aura_rects.is_empty() and _swings.is_empty():
+		if _aura_rects.is_empty() and _swings.is_empty() and not _fog_drifts():
 			set_process(false)
 		if is_instance_valid(_fx_top):
 			_fx_top.queue_redraw()  # clears the last tokens it drew
@@ -1364,7 +1476,7 @@ func _draw_order(c: Control, toks: Array, bench: Dictionary, sqx: float) -> void
 		return
 	var cur := str(net.fight.get("cur", ""))
 	for i in toks.size():
-		if bench.has(i):
+		if bench.has(i) or _fog_hides(i):
 			continue
 		var tk: Dictionary = toks[i]
 		var id := str(tk.get("id", ""))
@@ -1456,12 +1568,12 @@ func _start_fight() -> void:
 func _draw_targets(c: Control, toks: Array, bench: Dictionary, sqx: float) -> void:
 	var at_id := {}
 	for i in toks.size():
-		if not bench.has(i) and str(toks[i].get("id", "")) != "":
+		if not bench.has(i) and not _fog_hides(i) and str(toks[i].get("id", "")) != "":
 			at_id[str(toks[i].id)] = i
 	var on := {}  # target index → [attacker index]
 	for i in toks.size():
 		var aim := str(toks[i].get("target", ""))
-		if bench.has(i) or aim == "" or not at_id.has(aim) or at_id[aim] == i:
+		if bench.has(i) or _fog_hides(i) or aim == "" or not at_id.has(aim) or at_id[aim] == i:
 			continue
 		var j: int = at_id[aim]
 		if not on.has(j):

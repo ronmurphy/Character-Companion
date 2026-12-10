@@ -1049,6 +1049,32 @@ func _initialize() -> void:
 	eq("loose ends: a box has none; a lone wall two; a wall ending on another (a T) only its far end and the other's two",
 		[Wl.loose(sn_box), Wl.loose([Wl.make(Vector2(0, 0), Vector2(2, 0))]).size(), Wl.loose(sn_t).size(), Wl.loose(sn_t).has(Vector2(3, 0))], [[], 2, 3, false])
 	eq("the wall end near a point (none too far, none of the walls skipped)", [Wl.end_near(sn_box, Vector2(3.1, 2.9), 0.3), is_nan(Wl.end_near(sn_box, Vector2(1.5, 1.5), 0.3).x), is_nan(Wl.end_near(sn_box, Vector2(3.1, 2.9), 0.3, sn_box).x)], [Vector2(3, 3), true, true])
+	# Fog of war (the user, 2026-12-10: a Reveal button in each room's middle; a room inside a room is its own reveal).
+	var fg_rec := {"walls": [], "rooms": [], "fog": true}
+	mg_room.call(fg_rec, Wl.box_pts(Vector2i(0, 0), Vector2i(10, 10)), "big")
+	mg_room.call(fg_rec, Wl.box_pts(Vector2i(2, 2), Vector2i(4, 4)), "closet")
+	var fg_seen := func(at: Vector2) -> bool:
+		return Wl.fog_seen(Wl.fog_image(fg_rec, Vector2(-1, -1), Vector2(12, 12)), Vector2(-1, -1), Vector2(12, 12), at)
+	var fg_a := [fg_seen.call(Vector2(6, 6)), fg_seen.call(Vector2(3, 3))]
+	Wl.reveal(fg_rec, 0, true)
+	var fg_b := [fg_seen.call(Vector2(6, 6)), fg_seen.call(Vector2(3, 3)), fg_seen.call(Vector2(11, 11)), fg_seen.call(Vector2(9.9, 0.1))]
+	Wl.reveal(fg_rec, 1, true)
+	var fg_c: bool = fg_seen.call(Vector2(3, 3))
+	Wl.reveal_all(fg_rec, false)
+	eq("fog: nothing seen at first; the big room revealed, its closet still hidden (and outside it); the closet revealed too; all hidden again",
+		[fg_a, fg_b, fg_c, fg_seen.call(Vector2(6, 6)), Wl.fog_on(fg_rec), Wl.fog_on({})], [[false, false], [true, false, false, true], true, false, true, false])
+	var fg_area := func(polys: Array) -> float:
+		var sum := 0.0
+		for q in polys:
+			sum += absf(Wl._area(q))
+		return snappedf(sum, 0.1)
+	eq("fog: the tint's polygons cut round a room inside a room and round a yard (no holes left to fill)",
+		[fg_area.call(Wl.area_polys(fg_rec.rooms, 0)), fg_area.call(Wl.area_polys(fg_rec.rooms, 1)), fg_area.call(Wl.area_polys(mg_yd.rooms, 0)), Wl.area_polys(fg_rec.rooms, 0).all(func(q): return Geometry2D.triangulate_polygon(q).size() > 0)],
+		[96.0, 4.0, 32.0, true])
+	var fg_mid: Vector2 = Wl.middle(Wl.pts_of(fg_rec.rooms[0]), [Wl.pts_of(fg_rec.rooms[1])])
+	eq("fog: the big room's button sits well away from its closet's (the roomiest spot); a box's stays in its centre",
+		[Rect2(2, 2, 2, 2).grow(1.5).has_point(fg_mid), Geometry2D.is_point_in_polygon(fg_mid, Wl.pts_of(fg_rec.rooms[0])), Wl.middle(Wl.pts_of(fg_rec.rooms[1]))], [false, true, Vector2(3, 3)])
+	eq("fog: a revealed room stays revealed over the network", Wl.clean_rooms([{"id": "a", "pts": [[0, 0], [2, 0], [2, 2]], "shown": true}])[0].shown, true)
 	eq("area: Thunderwave's 15-ft cube touches the caster on the side asked, never over them", [Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(6, 4)), Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(1, 4))], [Rect2(6, 4, 3, 3), Rect2(2, 4, 3, 3)])
 	var back_a: Dictionary = Ar.from_entry(Ar.to_entry(cone_a))
 	eq("area: a cone as plain numbers and back (the history)", [back_a.shape, back_a.at, back_a.dir], ["cone", Vector2(1, 0.5), Vector2(1, 0)])

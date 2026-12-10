@@ -302,8 +302,9 @@ static func outline(walls: Array, pts: PackedVector2Array, room_id: String) -> v
 	for i in pts.size():
 		add(walls, pts[i], pts[(i + 1) % pts.size()], "wall", room_id)
 
-# Where a room's Reveal button sits: its middle (an L's middle can fall outside it: then the
-# square inside nearest to it).
+# Where a room's Reveal button sits: its middle, unless that's close to a wall, outside it (an L)
+# or in a hole or a room inside it: then the roomiest spot, the one furthest from every wall (so
+# the big room's button doesn't sit on the closet's in it).
 static func middle(pts: PackedVector2Array, holes := []) -> Vector2:
 	if pts.size() < 3:
 		return pts[0] if pts.size() else Vector2.ZERO
@@ -318,29 +319,45 @@ static func middle(pts: PackedVector2Array, holes := []) -> Vector2:
 	if absf(area) < 0.0001:
 		return pts[0]
 	c /= 3.0 * area
-	var inside := func(q: Vector2) -> bool:
+	var outlines: Array = [pts]
+	outlines.append_array(holes)
+	# How far a point is from the nearest wall (-1 outside the room's own area).
+	var room := func(q: Vector2) -> float:
 		if not Geometry2D.is_point_in_polygon(q, pts):
-			return false
+			return -1.0
 		for h in holes:
 			if Geometry2D.is_point_in_polygon(q, h):
-				return false
-		return true
-	if inside.call(c):
-		return c
-	var best := pts[0]
-	var best_d := INF
+				return -1.0
+		var d := INF
+		for o in outlines:
+			var n: int = o.size()
+			for e in n:
+				d = minf(d, q.distance_to(Geometry2D.get_closest_point_to_segment(q, o[e], o[(e + 1) % n])))
+		return d
 	var lo := pts[0]
 	var hi := pts[0]
 	for p in pts:
 		lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
 		hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
-	for yy in range(floori(lo.y), ceili(hi.y)):
-		for xx in range(floori(lo.x), ceili(hi.x)):
-			var m := Vector2(xx + 0.5, yy + 0.5)
-			if inside.call(m) and m.distance_to(c) < best_d:
-				best_d = m.distance_to(c)
+	var step := clampf(sqrt(absf(area) / 2.0) / 16.0, 0.25, 2.0)
+	var best := c
+	var best_d := -1.0
+	var y := lo.y + step / 2.0
+	while y < hi.y:
+		var x := lo.x + step / 2.0
+		while x < hi.x:
+			var m := Vector2(x, y)
+			var d: float = room.call(m)
+			if d > best_d + 0.05 or (d > best_d - 0.05 and d > 0 and m.distance_to(c) < best.distance_to(c)):
+				if d > best_d:
+					best_d = d
 				best = m
-	return best
+			x += step
+		y += step
+	var dc: float = room.call(c)
+	if dc >= 0.8 * best_d and dc > 0:
+		return c
+	return best if best_d > 0 else c
 
 # The room a point (in squares) is in: its index, or -1 (the smallest, when rooms overlap).
 static func room_at(rooms: Array, p: Vector2) -> int:
@@ -980,3 +997,132 @@ static func drop_open_rooms(rec: Dictionary) -> int:
 			rooms.remove_at(i)
 			gone += 1
 	return gone
+
+# ---------- fog of war (the user, 2026-12-10: "a simple reveal room button the dm can click on, I
+# like how it is in your mock up, middle of the defined room") ----------
+# rec.fog: the DM switched fog on for this map. A room's "shown": revealed to the players. The
+# players see only the revealed rooms' own areas (a hole, or a room inside one, stays hidden until
+# it's revealed itself); the DM sees through the fog, dimmed.
+
+static func fog_on(rec: Dictionary) -> bool:
+	return rec.get("fog", false) == true
+
+# The fog as a picture, k pixels a square, over the squares from `from` to `to` (floats): 255
+# hidden, 0 seen. Rebuilt when the rooms change, not every frame.
+static func fog_image(rec: Dictionary, from: Vector2, to: Vector2, k := 8) -> Image:
+	var size := (to - from).max(Vector2.ONE)
+	k = clampi(mini(k, int(sqrt(1048576.0 / (size.x * size.y)))), 1, 16)
+	var w := clampi(ceili(size.x * k), 1, 4096)
+	var h := clampi(ceili(size.y * k), 1, 4096)
+	var data := PackedByteArray()
+	data.resize(w * h)
+	data.fill(255)
+	var rooms := rooms_of(rec)
+	for i in rooms.size():
+		if not (rooms[i] is Dictionary) or rooms[i].get("shown", false) != true:
+			continue
+		var polys := [pts_of(rooms[i])]
+		polys.append_array(holes_of(rooms[i]))
+		for j in inner_rooms(rooms, i):
+			polys.append(pts_of(rooms[j]))
+		data = _fill(data, w, h, polys, from, Vector2(w / size.x, h / size.y))
+	return Image.create_from_data(w, h, false, Image.FORMAT_L8, data)
+
+# 0 under the polygons, pixel centres, even-odd (so a hole or a room inside stays as it was).
+static func _fill(data: PackedByteArray, w: int, h: int, polys: Array, from: Vector2, k: Vector2) -> PackedByteArray:
+	var edges := []
+	var top := INF
+	var bot := -INF
+	for poly in polys:
+		var n: int = poly.size()
+		if n < 3:
+			continue
+		for e in n:
+			var a: Vector2 = (Vector2(poly[e]) - from) * k
+			var b: Vector2 = (Vector2(poly[(e + 1) % n]) - from) * k
+			if a.y != b.y:
+				edges.append([a, b])
+				top = minf(top, minf(a.y, b.y))
+				bot = maxf(bot, maxf(a.y, b.y))
+	if edges.is_empty():
+		return data
+	for y in range(maxi(0, floori(top)), mini(h, ceili(bot) + 1)):
+		var yc := y + 0.5
+		var xs := PackedFloat32Array()
+		for e in edges:
+			var a: Vector2 = e[0]
+			var b: Vector2 = e[1]
+			if (a.y > yc) != (b.y > yc):
+				xs.append(a.x + (yc - a.y) * (b.x - a.x) / (b.y - a.y))
+		xs.sort()
+		for t in range(0, xs.size() - 1, 2):
+			var x0 := maxi(0, ceili(xs[t] - 0.5))
+			var x1 := mini(w - 1, floori(xs[t + 1] - 0.5))
+			for x in range(x0, x1 + 1):
+				data[y * w + x] = 0
+	return data
+
+# Whether the players see a point (in squares), from a fog_image over from..to.
+static func fog_seen(img: Image, from: Vector2, to: Vector2, p: Vector2) -> bool:
+	if img == null:
+		return true
+	var q := (p - from) / (to - from).max(Vector2.ONE) * Vector2(img.get_size())
+	if q.x < 0 or q.y < 0 or q.x >= img.get_width() or q.y >= img.get_height():
+		return false
+	return img.get_pixel(int(q.x), int(q.y)).r < 0.5
+
+# A room revealed to the players, or hidden again; or all of them at once (the Fog tool).
+static func reveal(rec: Dictionary, i: int, on: bool) -> void:
+	var rooms := rooms_of(rec)
+	if i >= 0 and i < rooms.size() and rooms[i] is Dictionary:
+		rooms[i]["shown"] = on
+
+static func reveal_all(rec: Dictionary, on: bool) -> void:
+	for r in rooms_of(rec):
+		if r is Dictionary:
+			r["shown"] = on
+
+# Room i's own area as plain polygons to fill: its outline less its holes and the rooms inside it.
+# Each hole is cut with a hair-thin slit up out of the room, so no polygon left has a hole (a
+# polygon with a hole can't be filled in one go). For the rooms' tint on the DM's screen.
+static func area_polys(rooms: Array, i: int) -> Array:
+	if i < 0 or i >= rooms.size() or not (rooms[i] is Dictionary):
+		return []
+	var outer := pts_of(rooms[i])
+	if outer.size() < 3:
+		return []
+	var cuts: Array = holes_of(rooms[i])
+	for j in inner_rooms(rooms, i):
+		cuts.append(pts_of(rooms[j]))
+	var polys: Array = [outer]
+	if cuts.is_empty():
+		return polys
+	var top := INF
+	for p in outer:
+		top = minf(top, p.y)
+	for h in cuts:
+		var hi := 0
+		for k in h.size():
+			if h[k].y < h[hi].y:
+				hi = k
+		var q: Vector2 = h[hi]
+		var slit := PackedVector2Array([q + Vector2(-0.003, 0.01), q + Vector2(-0.003, top - 1.0 - q.y), q + Vector2(0.003, top - 1.0 - q.y), q + Vector2(0.003, 0.01)])
+		var cut: PackedVector2Array = h
+		var best := 0.0
+		for m in Geometry2D.merge_polygons(h, slit):
+			if absf(_area(m)) > best:
+				best = absf(_area(m))
+				cut = m
+		var next := []
+		for p in polys:
+			var got := Geometry2D.clip_polygons(p, cut)
+			# Pieces left turn the same way as the biggest; a hole (none, with the slit) the other.
+			var big := -1
+			for k in got.size():
+				if big < 0 or absf(_area(got[k])) > absf(_area(got[big])):
+					big = k
+			for k in got.size():
+				if Geometry2D.is_polygon_clockwise(got[k]) == Geometry2D.is_polygon_clockwise(got[big]):
+					next.append(got[k])
+		polys = next
+	return polys.filter(func(p): return p.size() >= 3 and absf(_area(p)) > 0.01)

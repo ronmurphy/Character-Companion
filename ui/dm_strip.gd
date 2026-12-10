@@ -10,7 +10,11 @@
 #   Door, Window: drag along a wall over the doorway, and the wall splits at the door frame (the
 #     user's idea); a tap makes one a square wide, a tap on one turns it back into wall.
 #   Erase: a wall, door or window tapped; a tap inside a room, away from its walls, takes the room.
-#   Undo. Light and Fog: greyed until they're built.
+#   Undo.
+#   Fog (the user, 2026-12-10: "a simple reveal room button the dm can click on, I like how it is in
+#     your mock up, middle of the defined room"; mockups/shots/app/fog-options.jpg A): Reveal in each
+#     hidden room's middle, Hide in a revealed one's; a bar along the bottom: Fog on this map, Reveal
+#     all, Hide all. Light: greyed until it's built.
 # No tool picked, the map works as ever (tokens, door knobs). A tool picked, one finger draws and
 # two fingers (or the mouse's wheel button) move the map; Shape and Erase take taps, so with them
 # one finger still moves the map.
@@ -25,7 +29,7 @@ const BTN := 42.0  # a button, in units: about a finger
 # its own swipe (the user, 2026-12-10: "android reads it as, swipe right to hide").
 const EDGE := 40.0
 const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "handles", "erase", "undo", "", "snap", "", "light", "fog"]
-const SOON := ["light", "fog"]
+const SOON := ["light"]
 const NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "merge": "Merge rooms", "door": "Door", "window": "Window",
 	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog"}
 const HOW := {
@@ -37,6 +41,7 @@ const HOW := {
 	"window": "Drag along a wall: the wall splits there. A window stops a walk.",
 	"handles": "Drag a wall's end (a square handle): the walls there follow. Let go near another end or on a wall: they join there.",
 	"erase": "Tap a wall, door or window. Tap inside a room, away from its walls, to take the room away.",
+	"fog": "Tap Reveal in a room's middle: the players see that room. Hide covers it again. A room inside a room reveals on its own.",
 }
 
 var mv
@@ -67,6 +72,9 @@ var _grab_moved := false
 var _loose: Array = []  # the loose ends, worked out again when the walls change
 var _loose_for = null
 var _loose_n := -1
+var _fog_bar: Control
+var _pills_for := []  # the rooms' hash the Reveal buttons were worked out for
+var _pills := []  # [room index, where (squares), shown]
 
 static func toggle(map_view) -> void:
 	var have = map_view.get_node_or_null("DmStrip")
@@ -161,6 +169,7 @@ func fill() -> void:
 	add_child(_strip)
 	_place.call_deferred()
 	_show_tip()
+	_fog_bar_show()
 
 func _btn(k: String) -> Control:
 	var t: Dictionary = mv.t
@@ -275,6 +284,7 @@ func _place() -> void:
 	var y := pos.y * K.S if pos.y >= 0 else top
 	_strip.position = Vector2(clampf(x, 4 * K.S, maxf(4 * K.S, mv.size.x - sz.x - 4 * K.S)), clampf(y, 4 * K.S, maxf(4 * K.S, mv.size.y - sz.y - 4 * K.S)))
 	_place_tip()
+	_place_fog_bar()
 
 func _on_grip(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
@@ -289,6 +299,7 @@ func _on_grip(ev: InputEvent) -> void:
 		var to: Vector2 = _grab_at + ev.global_position - _grab_from
 		_strip.position = Vector2(clampf(to.x, 0, maxf(0, mv.size.x - sz.x)), clampf(to.y, 0, maxf(0, mv.size.y - sz.y)))
 		_place_tip()
+		_place_fog_bar()
 		accept_event()
 
 # Let go: near an edge it docks there, else it floats where it is. Remembered on this device.
@@ -318,7 +329,7 @@ func _show_tip(text := "") -> void:
 		box.add_child(K.L(HOW.get(tool, ""), t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		var moves := "Two fingers move the map." if tool in ["box", "round", "door", "window"] else "Drag to move the map."
 		box.add_child(K.L(moves, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-		box.add_child(K.L(Walls.summary(_list(), _rooms()), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		box.add_child(K.L(_fog_line() if tool == "fog" else Walls.summary(_list(), _rooms()), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var st: Dictionary = (t.sheet as Dictionary).duplicate()
 	st["radius"] = 10
 	_tip = K.P(st, box, [10, 7, 10, 8])
@@ -375,7 +386,7 @@ func pick(k: String) -> void:
 # Whether the map's taps and drags come here (a tool is picked), and whether a one-finger drag
 # draws (else it moves the map).
 func drawing() -> bool:
-	return tool in ["box", "shape", "round", "merge", "door", "window", "handles", "erase"]
+	return tool in ["box", "shape", "round", "merge", "door", "window", "handles", "erase", "fog"]
 
 # Whether a one-finger drag draws (else it moves the map): Handles only from a handle.
 func drags() -> bool:
@@ -540,6 +551,16 @@ func tap(p: Vector2) -> void:
 				_undo.pop_back()
 		"box", "round":
 			_show_tip(HOW[tool])
+		"fog":
+			for pl in fog_pills():
+				if pill_rect(pl).grow(4 * K.S).has_point(p):
+					_push()
+					Walls.reveal(mv.current(), pl[0], not pl[2])
+					_saved()
+					if not pl[2] and not Walls.fog_on(mv.current()):
+						_show_tip("Revealed. The fog is off on this map, so the players see it all: switch it on below.")
+					return
+			_show_tip("Draw rooms first (Box, Shape or Round): the fog reveals room by room." if _rooms().is_empty() else "Tap Reveal or Hide in a room's middle.")
 
 func _shape_tap(cn: Vector2) -> void:
 	if run.is_empty():
@@ -605,6 +626,100 @@ func _place_end() -> void:
 func _process(_dt: float) -> void:
 	if is_instance_valid(_end):
 		_place_end()
+
+# ---------- Fog: Reveal and Hide in each room's middle, and the bar along the bottom ----------
+
+# The Fog tool's buttons: [room index, where (on the screen), shown], one in each room's middle (a
+# room inside a room has its own; the outer one's sits outside it).
+func fog_pills() -> Array:
+	var rooms := _rooms()
+	var key := [rooms.hash()]
+	if key != _pills_for:
+		_pills_for = key
+		_pills = []
+		for i in rooms.size():
+			if not (rooms[i] is Dictionary) or Walls.pts_of(rooms[i]).size() < 3:
+				continue
+			var holes: Array = Walls.holes_of(rooms[i])
+			for j in Walls.inner_rooms(rooms, i):
+				holes.append(Walls.pts_of(rooms[j]))
+			_pills.append([i, Walls.middle(Walls.pts_of(rooms[i]), holes), rooms[i].get("shown", false) == true])
+	return _pills.map(func(pl): return [pl[0], mv._sq_px(pl[1]), pl[2]])
+
+const PILL_PX := 13.0
+
+func pill_rect(pl: Array) -> Rect2:
+	var f: Font = mv.t.fb
+	var tw := f.get_string_size("Hide" if pl[2] else "Reveal", HORIZONTAL_ALIGNMENT_LEFT, -1, int(PILL_PX * K.S)).x
+	var sz := Vector2(tw + 26 * K.S, 30 * K.S)
+	return Rect2(Vector2(pl[1]) - sz / 2.0, sz)
+
+func _fog_line() -> String:
+	var n := 0
+	for r in _rooms():
+		if r is Dictionary and r.get("shown", false) == true:
+			n += 1
+	return "%d of %d rooms revealed. Fog is %s on this map." % [n, _rooms().size(), "on" if Walls.fog_on(mv.current()) else "off"]
+
+func _fog_bar_show() -> void:
+	if is_instance_valid(_fog_bar):
+		_fog_bar.queue_free()
+	_fog_bar = null
+	if tool != "fog":
+		return
+	var t: Dictionary = mv.t
+	var on := Walls.fog_on(mv.current())
+	var sw := K.drawn(Vector2(34, 20), func(c: Control):
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = t.accent if on else Color(t.text2, 0.45)
+		sb.set_corner_radius_all(int(c.size.y / 2.0))
+		c.draw_style_box(sb, Rect2(Vector2.ZERO, c.size))
+		var kr := c.size.y / 2.0 - 2.5 * K.S
+		c.draw_circle(Vector2(c.size.x - c.size.y / 2.0 if on else c.size.y / 2.0, c.size.y / 2.0), kr, t.bg.fill2 if on else Color.WHITE))
+	sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var chips := [
+		mv._chip(K.HB(8, [K.center_v(K.L("Fog on this map", t.fb, 13, t.text)), K.center_v(sw)]), _fog_switch),
+		mv._chip(K.L("Reveal all", t.fb, 13, t.text), _fog_all.bind(true)),
+		mv._chip(K.L("Hide all", t.fb, 13, t.text), _fog_all.bind(false))]
+	chips[0].name = "FogSwitch"
+	chips[1].name = "RevealAll"
+	chips[2].name = "HideAll"
+	var row: Control = K.HB(8, chips)
+	var room: float = mv.size.x - (_strip.size.x if is_instance_valid(_strip) else 0.0) - 60 * K.S
+	if row.get_combined_minimum_size().x > room:
+		for ch in chips:
+			row.remove_child(ch)
+		row.queue_free()
+		row = K.VB(6, chips)  # a phone: one above the other
+	row.name = "FogBar"
+	_fog_bar = row
+	add_child(row)
+	_place_fog_bar.call_deferred()
+
+# Along the map's bottom edge, beside the strip.
+func _place_fog_bar() -> void:
+	if not is_instance_valid(_fog_bar) or not is_instance_valid(_strip):
+		return
+	var sz := _fog_bar.get_combined_minimum_size()
+	_fog_bar.size = sz
+	var right_side: bool = _strip.position.x + _strip.size.x / 2.0 > mv.size.x / 2.0
+	var x: float = _strip.position.x - sz.x - 10 * K.S if right_side else _strip.position.x + _strip.size.x + 10 * K.S
+	_fog_bar.position = Vector2(clampf(x, 4 * K.S, maxf(4 * K.S, mv.size.x - sz.x - 4 * K.S)), maxf(4 * K.S, mv.size.y - sz.y - 12 * K.S))
+
+func _fog_switch() -> void:
+	var rec: Dictionary = mv.current()
+	rec["fog"] = not Walls.fog_on(rec)
+	_saved()
+	_fog_bar_show()
+	_show_tip("Fog on: the players see only the rooms you reveal." if rec.fog else "Fog off: the players see the whole map.")
+
+func _fog_all(on: bool) -> void:
+	if _rooms().is_empty():
+		_show_tip("Draw rooms first (Box, Shape or Round): the fog reveals room by room.")
+		return
+	_push()
+	Walls.reveal_all(mv.current(), on)
+	_saved()
 
 # ---------- Handles: a wall's end dragged ----------
 
