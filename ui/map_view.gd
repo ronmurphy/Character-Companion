@@ -934,6 +934,21 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 			c.draw_rect(Rect2(ctr - side / 2.0 + Vector2.ONE, side - Vector2.ONE * 2), col)
 	var o := _square_center(at - Vector2i(n, n)) - side / 2.0
 	c.draw_rect(Rect2(o, side * (2 * n + 1)), Color(col, 0.7), false, 2.0 * K.S)
+	if not jp.is_empty():
+		# What to do, over the violet (the phone's Map screen says it in its banner).
+		var txt := "%s · drag your token to a violet square, up to %d ft" % [str(jp.what), int(jp.ft)]
+		var fs := int(15 * K.S)
+		var f: Font = t.fb
+		var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var lp := Vector2(clampf(_square_center(at).x - w / 2.0, 12 * K.S, maxf(12 * K.S, c.size.x - w - 12 * K.S)),
+			clampf(o.y - 10 * K.S, fs + 8 * K.S, maxf(fs + 8 * K.S, c.size.y - 8 * K.S)))
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.08, 0.08, 0.1, 0.9)
+		sb.set_corner_radius_all(int(8 * K.S))
+		sb.border_color = Color(0.72, 0.5, 1.0, 0.8)
+		sb.set_border_width_all(maxi(1, int(1.5 * K.S)))
+		c.draw_style_box(sb, Rect2(lp - Vector2(10 * K.S, fs), Vector2(w + 20 * K.S, fs * 1.6)))
+		c.draw_string(f, lp + Vector2(0, -fs * 0.05), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.88, 0.8, 1.0))
 
 var _reach_kit := {}
 var _computed_cache := {}
