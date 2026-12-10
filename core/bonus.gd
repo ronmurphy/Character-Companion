@@ -48,6 +48,21 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 			if not e.is_empty():
 				out.append(e)
 				seen[n] = true
+	# Wild Shape (the user, 2026-12-09: the Friday druid "always uses the shape shift just for the
+	# animal temp HP boost"): a bonus action in 2024, and for a Moon druid in 2014 (Combat Wild Shape);
+	# otherwise it's the Action list's (ui/turn_ui.gd). Its button opens the beasts (ui/wild_shape.gd).
+	if Play.druid_level(ch) >= 2 and (rules(ch) == "2024" or Play.moon_druid(ch)):
+		var wk := Play.wild_key(ch)
+		var wtr: Dictionary = {}
+		for tr in Play.trackers(ch):
+			if str(tr.key) == wk:
+				wtr = tr
+		var sh: Dictionary = Play.shape(ch)
+		var e := _entry("Wild Shape", "Features", ("You're a %s: leave the shape, or take another" % str(sh.name)) if not sh.is_empty() else "Become a beast: its temporary hit points, its picture on your token", "shape", _uses(wtr))
+		e.btns = ["Choose ›"]
+		out.append(e)
+		for n in ["Wild Shape", "Combat Wild Shape", "Circle Forms"]:
+			seen[n] = true
 	# Other uses whose activation is a bonus action (D&D Beyond's, or the PDF's).
 	var rlist := U.ag(ch, "resources")
 	for i in rlist.size():

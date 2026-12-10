@@ -140,7 +140,10 @@ static func words(e: Dictionary, t: Dictionary) -> Array:
 			var to := str(e.get("to", ""))
 			title = ("%s: %s" % [who, str(e.get("what", ""))]) if to == "" or to == who else ("%s → %s: %s" % [who, to, str(e.get("what", ""))])
 			var n := int(e.get("got", e.get("n", 0)))
-			if n > 0 or int(e.get("n", 0)) > 0:
+			if int(e.get("temp", 0)) > 0:
+				# Temporary hit points from the DM (ui/hurt_heal.gd).
+				sub = "%d temp HP" % int(e.temp) + (" · they had %d: the higher stays" % int(e.get("temp_was", 0)) if e.get("kept", false) else "")
+			elif n > 0 or int(e.get("n", 0)) > 0:
 				sub = "+%d HP" % n
 				if e.get("dm_away", false):
 					# For a creature while the DM's device was away (the user, 2026-12-08).
@@ -217,7 +220,7 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 		row.add_child(K.center_v(mv._chip(K.L("Heal it", t.fb, 12, t.text), func(): net.late_heal(str(e.id)))))
 		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): net.fix_heal(str(e.id)))))
 	# The DM's Undo on a heal (the user, 2026-12-08): once it landed, or one told out loud.
-	elif dm and str(e.get("k", "")) == "heal" and int(e.get("n", 0)) > 0 and not e.get("undone", false) \
+	elif dm and str(e.get("k", "")) == "heal" and (int(e.get("n", 0)) > 0 or (int(e.get("temp", 0)) > 0 and e.has("temp_was"))) and not e.get("undone", false) \
 			and (e.get("told", false) or (e.has("got") and (str(e.get("tok", "")) != "" or str(e.get("to_dev", "")) != ""))):
 		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): net.fix_heal(str(e.id)))))
 	return row

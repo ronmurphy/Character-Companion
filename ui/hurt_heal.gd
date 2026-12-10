@@ -1,0 +1,180 @@
+# The DM hurts or heals players for anything that isn't a monster's attack: a fall, a trap, a
+# potion, a blessing (the user, 2026-12-09: HP "from the player AND the DM"; the DM's side in
+# mockups/shots/app/batch-hp-options.png). Damage, Heal or Temp HP; a number or dice ("4d10 fire"),
+# rolled once for everyone picked; each player's device takes it as a DM's hit (resistance, temp HP,
+# concentration: core/table_net.gd take_hit) or a heal (_heal_in), and the history keeps it with
+# Undo. "Save for half…" hands it to the call for a save (ui/save_call.gd) instead.
+# From the turn list (beside "Call a save") and the DM's table menu (outside a fight too).
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const Play := preload("res://core/play.gd")
+const SaveCall := preload("res://ui/save_call.gd")
+
+var t: Dictionary
+var net
+var _mode := "damage"
+var _who := {}  # device → ticked
+var _names := {}  # device → name
+var _what: LineEdit
+var _amt: LineEdit
+var _modes: HBoxContainer
+var _who_flow: HFlowContainer
+var _go: HBoxContainer
+var _err: Label
+
+static func open(tree: SceneTree, theme: Dictionary, table) -> Control:
+	var old := tree.root.get_node_or_null("HurtHeal")
+	if old != null:
+		old.name = "HurtHealGone"
+		old.queue_free()
+	var v = load("res://ui/hurt_heal.gd").new()
+	v.t = theme
+	v.net = table
+	v.name = "HurtHeal"
+	tree.root.add_child(v)
+	return v
+
+# "4d10 fire", "10", "2d4+2" → {n, type, text}; {} when it can't be read or the type isn't one.
+static func parse(text: String) -> Dictionary:
+	var d: Dictionary = SaveCall.parse_dmg(text)
+	if d.is_empty() or (str(d.type) != "" and not str(d.type).capitalize() in Play.DAMAGE_TYPES):
+		return {}
+	return {"n": int(d.dmg), "type": str(d.type), "text": str(d.text)}
+
+func _ready() -> void:
+	K.full(self)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.05, 0.5)
+	K.full(dim)
+	add_child(dim)
+	K.on_tap(dim, close)
+	var fighting := {}
+	if net.in_fight():
+		for e in net.fight.get("list", []):
+			if str(e.get("dev", "")) != "":
+				fighting[str(e.dev)] = true
+	for pl in net.players():
+		if pl.get("dm", false):
+			continue
+		var dev := str(pl.get("id", ""))
+		_names[dev] = str(pl.get("name", ""))
+		_who[dev] = false
+	var v := K.VB(10)
+	v.add_child(K.L("Hurt or heal a player", t.fh, 21, t.accent))
+	v.add_child(K.L("A trap, a fall, a potion: not a monster's attack.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	_what = LineEdit.new()
+	_what.name = "What"
+	_what.placeholder_text = "What is it? A fall, a potion… (optional)"
+	K.field(_what, t, 15)
+	v.add_child(_what)
+	_modes = K.HB(6)
+	v.add_child(_modes)
+	_amt = LineEdit.new()
+	_amt.name = "Amount"
+	K.field(_amt, t, 15)
+	_amt.text_submitted.connect(func(_s): _send())
+	v.add_child(_amt)
+	v.add_child(K.L("WHO", t.fb, 11, t.accent))
+	_who_flow = HFlowContainer.new()
+	_who_flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	_who_flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	v.add_child(_who_flow)
+	_err = K.L("", t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	_err.visible = false
+	v.add_child(_err)
+	_go = K.HB(8)
+	v.add_child(_go)
+	_fill()
+	var card := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 18, "border": t.accent, "bw": 1.5, "shadow": true}, v, [20, 16, 20, 16])
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.custom_minimum_size.x = minf(get_viewport_rect().size.x - 24 * K.S, 460 * K.S)
+	var center := CenterContainer.new()
+	K.full(center)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(card)
+	add_child(center)
+
+func _chip(text: String, on: bool, fn: Callable, nm := "") -> Control:
+	var p := K.P({"fill": Color(t.accent, 0.9) if on else Color(t.text, 0.05), "radius": 12, "border": Color(t.accent, 0.55), "bw": 1.0},
+		K.L(text, t.fb, 13, t.bg.fill2 if on else t.text, HORIZONTAL_ALIGNMENT_CENTER), [10, 5, 10, 5])
+	if nm != "":
+		p.name = nm
+	K.on_tap(p, fn)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	return p
+
+func _picked() -> Array:
+	var out := []
+	for dev in _who:
+		if _who[dev]:
+			out.append(dev)
+	return out
+
+func _fill() -> void:
+	for box in [_modes, _who_flow, _go]:
+		for c in box.get_children():
+			c.name = "Gone%d" % c.get_instance_id()
+			c.queue_free()
+	for m in [["damage", "Damage"], ["heal", "Heal"], ["temp", "Temp HP"]]:
+		var mm: String = m[0]
+		_modes.add_child(_chip(m[1], _mode == mm, func():
+			_mode = mm
+			_fill(), "Mode_" + mm))
+	_amt.placeholder_text = {"damage": "Damage: 4d10 fire, or 10", "heal": "Healing: 2d4+2, or 10", "temp": "Temp HP: 1d8+3, or 9"}[_mode]
+	if _who.is_empty():
+		_who_flow.add_child(K.L("Nobody at the table yet.", t.fb, 13, t.text2))
+	for dev in _who:
+		var d: String = dev
+		_who_flow.add_child(_chip(str(_names[d]), _who[d], func():
+			_who[d] = not _who[d]
+			_fill(), "Who_" + d.validate_node_name()))
+	var names := _picked().map(func(d): return str(_names[d]))
+	var to := " and ".join(names) if names.size() <= 2 else "%d players" % names.size()
+	_go.add_child(_chip(("Send to %s ›" % to) if names.size() else "Pick who", names.size() > 0, _send, "SendHurt"))
+	if _mode == "damage":
+		_go.add_child(_chip("Save for half…", false, _to_save, "SaveHalf"))
+	_go.add_child(_chip("Cancel", false, close, "CancelHurt"))
+
+func _send() -> void:
+	var devs := _picked()
+	var d := parse(_amt.text)
+	if d.is_empty() or int(d.n) <= 0:
+		_err.text = "A number or dice, like 4d10 fire, 2d4+2 or 10." + (" The type: acid, cold, fire, force, lightning…" if _mode == "damage" else "")
+		_err.visible = true
+		return
+	if devs.is_empty():
+		_err.text = "Pick who it's for."
+		_err.visible = true
+		return
+	var what := _what.text.strip_edges()
+	var n := int(d.n)
+	for dev in devs:
+		match _mode:
+			"damage":
+				net.send_hit(str(dev), {"from": what if what != "" else "The DM", "to": str(_names[dev]), "attack": "", "dmg": n, "type": str(d.type), "dice": str(d.text)})
+			"heal":
+				net.send_heal(str(dev), {"from": "The DM", "to": str(_names[dev]), "what": what if what != "" else "healing", "n": n})
+			"temp":
+				net.send_heal(str(dev), {"from": "The DM", "to": str(_names[dev]), "what": what if what != "" else "temporary hit points", "n": 0, "temp": n})
+	var word: String = {"damage": "%d%s damage" % [n, (" " + str(d.type)) if str(d.type) != "" else ""], "heal": "+%d HP" % n, "temp": "%d temp HP" % n}[_mode]
+	var rolled := (" (%s)" % str(d.text)) if str(d.text).contains("d") else ""
+	net.say("info", "%s%s: %s" % [word, rolled, ", ".join(devs.map(func(x): return str(_names[x])))], 5)
+	close()
+
+# Damage with a save for half: the call for a save, with this filled in.
+func _to_save() -> void:
+	var any := _picked().size() > 0
+	var sc = SaveCall.open(get_tree(), t, net)  # added to the tree there, so it's ready now
+	sc._what.text = _what.text
+	sc._dmg.text = _amt.text
+	if any:
+		for dev in sc._who:
+			sc._who[dev] = _who.get(dev, false)
+	sc._fill()
+	close()
+
+func close() -> void:
+	name = "HurtHealGone"
+	queue_free()

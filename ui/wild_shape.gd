@@ -1,0 +1,195 @@
+# Wild Shape (the user, 2026-12-09: "one player is a druid and always uses the shape shift just for
+# the animal temp HP boost, so that has to be in the code"; the picture in mockups/shots/app/
+# batch-hp-options.png): the free rules' beasts the druid may become, the most hit points first,
+# each with its picture. Become one: a Wild Shape use, its temporary HP (core/play.gd take_shape:
+# 2014 the beast's own hit points, 2024 the druid's level, three times it for the Moon) and its
+# picture on your token (ui/map_view.gd _token_pic). Leave the shape puts you back.
+#   WildShape.open(tree, theme, ch, func(r): ...)   r = {did: "shape" | "leave" | "", name}
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const Play := preload("res://core/play.gd")
+const MapView := preload("res://ui/map_view.gd")
+
+var t: Dictionary
+var ch: Dictionary
+var _cb: Callable
+var _pick := {}  # the beast tapped: {key, name, cr, hp}
+var _tiles: GridContainer
+var _gives: Control
+var _go: Control
+var _go_l: Label
+var _sent := false
+var _quit_back := true
+
+static func open(tree: SceneTree, theme: Dictionary, character: Dictionary, done: Callable) -> Control:
+	var old := tree.root.get_node_or_null("WildShape")
+	if old != null:
+		old.name = "WildShapeGone"
+		old.queue_free()
+	var p = load("res://ui/wild_shape.gd").new()
+	p.t = theme
+	p.ch = character
+	p._cb = done
+	p.name = "WildShape"
+	tree.root.add_child(p)
+	return p
+
+func _enter_tree() -> void:
+	add_to_group("cc_modal")
+	_quit_back = get_tree().quit_on_go_back
+	get_tree().quit_on_go_back = false
+
+func _exit_tree() -> void:
+	get_tree().quit_on_go_back = _quit_back
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_finish({"did": ""})
+
+static func cr_text(cr: float) -> String:
+	return {0.125: "1/8", 0.25: "1/4", 0.5: "1/2"}.get(cr, str(int(cr)))
+
+func _ready() -> void:
+	K.full(self)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.05, 0.55)
+	K.full(dim)
+	add_child(dim)
+	K.on_tap(dim, _finish.bind({"did": ""}))
+	var v := K.VB(10)
+	var head := K.HB(8, [K.expand(K.L("Wild Shape", t.fh, 21, t.accent))])
+	var wk := Play.wild_key(ch)
+	for tr in Play.trackers(ch):
+		if str(tr.key) == wk:
+			var left := int(tr.max) - int(tr.used)
+			head.add_child(K.center_v(K.L("%d use%s left" % [left, "" if left == 1 else "s"], t.fb, 13, t.text2 if left > 0 else t.danger)))
+	v.add_child(head)
+	var lim := Play.wild_limits(ch)
+	var r24 := str((ch.get("meta", {}) as Dictionary).get("rules", "2014")) == "2024" if ch.get("meta") is Dictionary else false
+	var bits := ["Druid %d" % Play.druid_level(ch)]
+	if Play.moon_druid(ch):
+		bits.append("Circle of the Moon")
+	bits.append("up to CR %s" % cr_text(float(lim.cr)))
+	if lim.no_fly:
+		bits.append("no flying" + (" or swimming" if lim.no_swim else ""))
+	bits.append("2024 rules" if r24 else "2014 rules")
+	v.add_child(K.L(" · ".join(bits), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var sh := Play.shape(ch)
+	if not sh.is_empty():
+		var leave := K.P({"fill": Color(t.accent, 0.12), "radius": 12, "border": Color(t.accent, 0.5), "bw": 1.0},
+			K.HB(8, [K.expand(K.L("You're a %s now" % str(sh.name), t.fb, 15, t.text)),
+				K.center_v(_btn("Leave the shape", false, _leave, "LeaveShape"))]), [12, 8, 12, 8])
+		v.add_child(leave)
+	_tiles = GridContainer.new()
+	_tiles.columns = 3
+	_tiles.add_theme_constant_override("h_separation", int(8 * K.S))
+	_tiles.add_theme_constant_override("v_separation", int(8 * K.S))
+	var beasts := Play.wild_beasts(ch)
+	if beasts.is_empty():
+		v.add_child(K.L("No beasts yet: Wild Shape starts at druid level 2.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	for b in beasts:
+		_tiles.add_child(_tile(b))
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(sc, t)
+	_tiles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(_tiles)
+	sc.custom_minimum_size.y = minf(get_viewport_rect().size.y * 0.45, 3 * 128 * K.S)
+	v.add_child(sc)
+	_gives = K.VB(2)
+	v.add_child(_gives)
+	_go_l = K.L("Pick a beast", t.fb, 17, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER)
+	_go = K.P({"fill": t.accent, "radius": 24}, _go_l, [16, 12, 16, 12])
+	_go.name = "BecomeBeast"
+	_go.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(_go, _become)
+	v.add_child(_go)
+	v.add_child(K.HB(8, [K.expand(K.gap(0)), _btn("Close", false, _finish.bind({"did": ""}), "CloseShape")]))
+	var card := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 18, "border": t.accent, "bw": 1.5, "shadow": true}, v, [18, 14, 18, 14])
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.custom_minimum_size.x = minf(get_viewport_rect().size.x - 20 * K.S, 480 * K.S)
+	var center := CenterContainer.new()
+	K.full(center)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(card)
+	add_child(center)
+	_show()
+
+func _btn(text: String, main: bool, fn: Callable, nm := "") -> Control:
+	var p := K.P({"fill": Color(t.accent, 0.9) if main else Color(t.text, 0.06), "radius": 14, "border": Color(t.accent, 0.55), "bw": 1.0},
+		K.L(text, t.fb, 14, t.bg.fill2 if main else t.text, HORIZONTAL_ALIGNMENT_CENTER), [12, 6, 12, 6])
+	if nm != "":
+		p.name = nm
+	K.on_tap(p, fn)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	return p
+
+func _tile(b: Dictionary) -> Control:
+	var tex: Texture2D = MapView.monster_pic(str(b.key))
+	var pic: Control = K.framed(tex, 64, "circle", t) if tex != null else K.portrait(str(b.name), 64, t, null, "")
+	var mid := CenterContainer.new()
+	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mid.add_child(pic)
+	var v := K.VB(2, [mid,
+		K.L(str(b.name), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_CENTER, {"clip": true}),
+		K.L("CR %s · %d HP" % [cr_text(float(b.cr)), int(b.hp)], t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_CENTER)])
+	var on := str(_pick.get("key", "")) == str(b.key)
+	var p := K.P({"fill": Color(t.accent, 0.14) if on else Color(t.text, 0.04), "radius": 12, "border": Color(t.accent, 0.9) if on else Color(t.text, 0.12), "bw": 2.0 if on else 1.0},
+		v, [6, 8, 6, 8])
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.name = "Beast_" + str(b.key).validate_node_name()
+	K.on_tap(p, func():
+		_pick = b
+		_redraw_tiles())
+	return p
+
+func _redraw_tiles() -> void:
+	var beasts := Play.wild_beasts(ch)
+	for c in _tiles.get_children():
+		c.name = "Gone%d" % c.get_instance_id()
+		c.queue_free()
+	for b in beasts:
+		_tiles.add_child(_tile(b))
+	_show()
+
+# What the picked beast gives, and the button.
+func _show() -> void:
+	for c in _gives.get_children():
+		c.queue_free()
+	if _pick.is_empty():
+		_go_l.text = "Pick a beast"
+		_go.modulate.a = 0.45
+		return
+	var n := Play.wild_temp(ch, int(_pick.hp))
+	var r24 := str((ch.get("meta", {}) as Dictionary).get("rules", "2014")) == "2024" if ch.get("meta") is Dictionary else false
+	var why := ("%s × druid level (Circle of the Moon)" % "3" if Play.moon_druid(ch) else "your druid level") if r24 \
+		else "the %s's own hit points: damage takes them first, what's left over carries on to yours" % str(_pick.name)
+	var have := int(load("res://core/engine.gd").compute(ch).hitPoints.temp)
+	var line := K.L("+%d temp HP" % n, t.fn, 26, Color("#6ea0dc"))
+	_gives.add_child(line)
+	_gives.add_child(K.L(why + ((". You have %d: the higher stays" % have) if have >= n else ""), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	_go_l.text = "Become a %s" % str(_pick.name)
+	_go.modulate.a = 1.0
+
+func _become() -> void:
+	if _pick.is_empty() or _sent:
+		return
+	if not Play.shape(ch).is_empty():
+		Play.leave_shape(ch)  # one shape at a time: the old one's HP go (2014) before the new one's
+	Play.take_shape(ch, str(_pick.key), str(_pick.name), int(_pick.hp))
+	_finish({"did": "shape", "name": str(_pick.name)})
+
+func _leave() -> void:
+	var name := str(Play.shape(ch).get("name", ""))
+	Play.leave_shape(ch)
+	_finish({"did": "leave", "name": name})
+
+func _finish(r: Dictionary) -> void:
+	if _sent:
+		return
+	_sent = true
+	name = "WildShapeGone"
+	queue_free()
+	_cb.call(r)

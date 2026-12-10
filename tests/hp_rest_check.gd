@@ -1,0 +1,310 @@
+# Before Friday (the user's picks, 2026-12-09: "yes to all the A selections"):
+#   - the HP pad: a tap on the hit points, Damage / Heal / Temp HP, typed or dice, resistances count
+#   - temp HP: the higher stays; the DM's Hurt or heal (ui/hurt_heal.gd) parses and gives temp HP
+#   - Wild Shape: the beasts by level and circle, their temp HP (2014 the beast's HP, 2024 the
+#     level, ×3 for the Moon), Leave, the token's picture
+#   - Hit Dice on a short rest (pick how many, roll, Rest)
+#   - Dodge until your next turn; Stand up from prone takes half your speed, Reset undoes it
+#   - the phone's still map draws an area spell's shape (Burning Hands' cone) and ticks who's in it
+#   godot --headless --path app -s res://tests/hp_rest_check.gd -- ../samples/ddb-100000001.json OUTDIR
+extends SceneTree
+
+const Play := preload("res://core/play.gd")
+const Rules := preload("res://core/engine.gd")
+const Fight := preload("res://core/fight.gd")
+const Themes := preload("res://ui/themes.gd")
+const HpPad := preload("res://ui/hp_pad.gd")
+const HurtHeal := preload("res://ui/hurt_heal.gd")
+const MapStill := preload("res://ui/map_still.gd")
+
+var fails := 0
+
+func eq(what: String, got, want) -> void:
+	if str(got) == str(want):
+		print("ok   ", what)
+	else:
+		fails += 1
+		print("FAIL ", what, ": got ", got, ", want ", want)
+
+func _named(n: Node, nm: String) -> Array:
+	var out := []
+	if n.name == nm:
+		out.append(n)
+	for k in n.get_children():
+		out.append_array(_named(k, nm))
+	return out
+
+func tap(c: Node) -> bool:
+	while c is Control:
+		if (c as Control).mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND:
+			var d := InputEventMouseButton.new()
+			d.button_index = MOUSE_BUTTON_LEFT
+			d.pressed = true
+			c.gui_input.emit(d)
+			var u: InputEventMouseButton = d.duplicate()
+			u.pressed = false
+			c.gui_input.emit(u)
+			return true
+		c = c.get_parent()
+	return false
+
+func frames(n := 3) -> void:
+	for k in n:
+		await process_frame
+
+func hp(ch: Dictionary) -> int:
+	return int(Rules.compute(ch).hitPoints.current)
+
+func temp(ch: Dictionary) -> int:
+	return int(Rules.compute(ch).hitPoints.temp)
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var dir: String = args[1] if args.size() > 1 else "/tmp"
+	var src: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
+	var ch: Dictionary = load("res://core/import_ddb.gd").convert(src)
+	var t := Themes.get_theme("obsidian")
+	var full := int(Rules.compute(ch).hitPoints.max)
+	Play.heal(ch, 999)  # the sample comes hurt
+
+	# 1. The rules underneath.
+	eq("temp HP: the higher stays", [Play.give_temp(ch, 5), Play.give_temp(ch, 3), temp(ch), Play.give_temp(ch, 8), temp(ch)], [true, false, 5, true, 8])
+	Play.set_temp(ch, 0)
+	ch.state["effects"] = ["Rage"]
+	eq("raging: bludgeoning halved", Play.after_defenses(ch, 15, "bludgeoning"), [7, "resistant to bludgeoning"])
+	eq("fire isn't", Play.after_defenses(ch, 15, "fire"), [15, ""])
+	ch.state["effects"] = []
+	eq("no type: all of it", Play.after_defenses(ch, 9, ""), [9, ""])
+
+	# 2. The HP pad on the sheet: a tap on the hit points opens it.
+	var sh = load("res://ui/sheet.gd").new().setup(ch)
+	root.add_child(sh)
+	await frames(2)
+	var nums := _named(sh, "HpNumbers")
+	eq("the HP card's numbers are there", nums.size(), 1)
+	if nums.size():
+		tap(nums[0])
+	await frames(2)
+	var pad = root.get_node_or_null("HpPad")
+	eq("a tap opens the HP pad", pad != null, true)
+	if pad != null:
+		pad.press("1")
+		pad.press("4")
+		eq("its button says what it does", pad._button_text(), "Take 14")
+		pad._apply()
+	await frames(2)
+	eq("14 damage taken", hp(ch), full - 14)
+	# A type with a resistance: half.
+	ch.state["effects"] = ["Rage"]
+	pad = HpPad.open(self, t, ch, sh._hp_pad_done)
+	pad.type = "slashing"
+	pad.press("1")
+	pad.press("0")
+	pad._fill()
+	eq("raging, 10 slashing: says 5", pad._button_text(), "Take 5  (10 slashing, resistant)")
+	pad._apply()
+	await frames(1)
+	eq("5 taken", hp(ch), full - 19)
+	ch.state["effects"] = []
+	# Heal.
+	pad = HpPad.open(self, t, ch, sh._hp_pad_done, "heal")
+	pad.press("9")
+	pad._apply()
+	await frames(1)
+	eq("healed 9", hp(ch), full - 10)
+	# Temp HP, typed.
+	pad = HpPad.open(self, t, ch, sh._hp_pad_done, "temp")
+	pad.press("6")
+	pad._apply()
+	await frames(1)
+	eq("6 temp HP", temp(ch), 6)
+	pad = HpPad.open(self, t, ch, sh._hp_pad_done, "temp")
+	pad.press("4")
+	eq("4 temp when you have 6: it says so", pad._button_text(), "You have 6 temp HP: the higher stays")
+	pad.close()
+	# Dice: rolled for you, and temp HP soak first.
+	pad = HpPad.open(self, t, ch, sh._hp_pad_done)
+	for k in ["2", "d", "6"]:
+		pad.press(k)
+	eq("dice: the button rolls", pad._button_text(), "Roll 2d6 and take it")
+	var before := hp(ch) + temp(ch)
+	pad._apply()
+	await frames(1)
+	var lost := before - hp(ch) - temp(ch)
+	eq("2d6 rolled: 2 to 12 off (temp first)", lost >= 2 and lost <= 12 and (temp(ch) == 0 or lost < 6), true)
+	eq("not dice: d0 or a lone d", [_pad_ok(t, ch, ["4", "d", "0"]), _pad_ok(t, ch, ["d"])], [false, false])
+	Play.set_temp(ch, 0)
+	Play.heal(ch, 999)
+
+	# 3. The DM's Hurt or heal: what it reads.
+	eq("parse: 4d10 fire", [HurtHeal.parse("4d10 fire").type, int(HurtHeal.parse("4d10 fire").n) >= 4], ["fire", true])
+	eq("parse: 10", HurtHeal.parse("10").n, 10)
+	eq("parse: not a damage type", HurtHeal.parse("10 banana"), {})
+
+	# 4. Hit Dice on a short rest (Warlock 4: d8).
+	eq("hit dice", Play.hit_dice(ch), [{"die": 8, "left": 4, "total": 4}])
+	Play.damage(ch, 20)
+	sh._changed()
+	sh._short_rest_menu()
+	await frames(2)
+	var plus := _named(sh, "HdPlus")
+	if plus.size():
+		tap(plus[0])
+	await frames(1)
+	var rl := _named(sh, "HdRoll")
+	eq("the short rest has Roll", rl.size(), 1)
+	if rl.size():
+		tap(rl[0])
+	await frames(1)
+	var rest := _named(sh, "HdRest")
+	eq("and Rest", rest.size(), 1)
+	var h0 := hp(ch)
+	if rest.size():
+		tap(rest[0])
+	await frames(2)
+	var con: int = int(Rules.compute(ch).abilities.con.mod)
+	var got := hp(ch) - h0
+	eq("2 Hit Dice spent", Play.hit_dice(ch)[0].left, 2)
+	eq("their HP: 2 to 16 + CON each", got >= maxi(0, 2 + 2 * con) and got <= 16 + 2 * con, true)
+	eq("spend back (an Undo) and the long rest", [Play.spend_hit_dice(ch, 8, -1), Play.hit_dice(ch)[0].left], [1, 3])
+	Play.heal(ch, 999)
+
+	# 5. Wild Shape.
+	var dr: Dictionary = ch.duplicate(true)
+	dr.classes = [{"name": "Druid", "subclass": "Circle of the Moon", "level": 6, "hitDie": 8, "hitDiceUsed": 0}]
+	dr["resources"] = [{"name": "Wild Shape", "max": 2, "used": 0, "reset": "short"}]
+	dr.state = {}
+	eq("2014 Moon druid 6: CR 2, no flying", Play.wild_limits(dr), {"cr": 2.0, "no_fly": true, "no_swim": false})
+	var beasts := Play.wild_beasts(dr)
+	eq("beasts: some, none over CR 2, none that fly, most HP first", [beasts.size() > 10, beasts.all(func(b): return b.cr <= 2.0),
+		beasts.all(func(b): return not "fly" in str(load("res://core/monsters.gd").stats(b.key).get("speed", ""))), beasts[0].hp >= beasts[-1].hp], [true, true, true, true])
+	var bear: Dictionary = beasts.filter(func(b): return b.key == "brown-bear")[0] if beasts.any(func(b): return b.key == "brown-bear") else beasts[0]
+	eq("Become a bear: its HP as temp (2014)", Play.take_shape(dr, bear.key, bear.name, bear.hp), bear.hp)
+	eq("one use spent, the shape kept", [Play.trackers(dr).filter(func(x): return x.name == "Wild Shape")[0].used, Play.shape(dr).name], [1, bear.name])
+	Play.damage(dr, 5)
+	eq("damage takes the bear's HP first", [temp(dr), hp(dr) == int(Rules.compute(dr).hitPoints.max)], [bear.hp - 5, true])
+	eq("Leave: what's left of them goes (2014)", [Play.leave_shape(dr), temp(dr), Play.shape(dr)], [bear.hp - 5, 0, {}])
+	Play.take_shape(dr, bear.key, bear.name, bear.hp)
+	var mx := int(Rules.compute(dr).hitPoints.max)
+	Play.damage(dr, bear.hp + 3)
+	eq("2014: the bear's HP run out, you're yourself, 3 carry on", [Play.shape(dr), hp(dr), str(dr.state.get("shapeDropped", ""))], [{}, mx - 3, bear.name])
+	dr.state.erase("shapeDropped")
+	Play.heal(dr, 99)
+	var l2: Dictionary = dr.duplicate(true)
+	l2["meta"] = {"rules": "2024"}
+	l2.classes[0].subclass = null
+	eq("2024 druid 6 (no circle): temp HP = level", Play.take_shape(l2, bear.key, bear.name, bear.hp), 6)
+	eq("2024: leaving keeps the temp HP", [Play.leave_shape(l2), temp(l2)], [0, 6])
+	l2.classes[0].subclass = "Circle of the Moon"
+	l2.state = {}
+	eq("2024 Moon: three times the level, CR 2", [Play.take_shape(l2, bear.key, bear.name, bear.hp), Play.wild_limits(l2).cr], [18, 2.0])
+	eq("a long rest ends the shape", [Play.long_rest(l2) != null, Play.shape(l2)], [true, {}])
+	var b2: Array = load("res://core/bonus.gd").options(l2, Rules.compute(l2))
+	eq("2024: Wild Shape in the Bonus action list", b2.any(func(e): return str(e.kind) == "shape"), true)
+	var d14: Dictionary = dr.duplicate(true)
+	d14.classes[0].subclass = null
+	eq("2014 not Moon: not a bonus action", load("res://core/bonus.gd").options(d14, Rules.compute(d14)).any(func(e): return str(e.kind) == "shape"), false)
+	# The panel: tiles, Become.
+	var ws = load("res://ui/wild_shape.gd").open(self, t, dr, func(_r): pass)
+	await frames(2)
+	var tile := _named(ws, "Beast_" + str(bear.key).validate_node_name())
+	eq("the bear's tile", tile.size(), 1)
+	if tile.size():
+		tap(tile[0])
+	await frames(1)
+	var become := _named(root, "BecomeBeast")
+	eq("Become a Brown Bear", become.size() and str((become[0] as Control).find_children("*", "Label", true, false)[0].text).begins_with("Become a "), true)
+	if become.size():
+		tap(become[0])
+	await frames(1)
+	eq("in the shape", str(Play.shape(dr).get("key", "")), str(bear.key))
+	# The token's picture: the beast's.
+	var mv = load("res://ui/map_view.gd").new()
+	mv.ch = dr
+	eq("your token shows the beast", mv._token_pic({"me": true}) == load("res://ui/map_view.gd").monster_pic(str(bear.key)), true)
+	mv.free()
+
+	# 6. Dodge and Stand up, at a table on your turn.
+	var img := Image.create(600, 400, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.4, 0.35, 0.3))
+	var map_path := dir.path_join("hpmap.png")
+	img.save_png(map_path)
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.role = "host"
+	net.ch = ch
+	net.shared_file = map_path.get_file()
+	ch["maps"] = [{"map": map_path, "table": true, "grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 0.05, "across": 30, "down": 20},
+		"tokens": [{"id": "me", "name": "Kheldar", "me": true, "c": 10, "r": 10},
+		{"id": "g1", "name": "Goblin", "art": "goblin", "c": 12, "r": 10, "hp": 7},
+		{"id": "g2", "name": "Goblin 2", "art": "goblin", "c": 10, "r": 12, "hp": 7}]}]
+	var f := Fight.start([{"id": "me", "name": "Kheldar", "owner": net.device_id()}, {"id": "g1", "name": "Goblin", "art": "goblin"}], net.device_id())
+	Fight.set_init(f, "me", 18, 14)
+	Fight.set_init(f, "g1", 1, 1)
+	Fight.next(f)
+	net.fight = f
+	net.turn = {}
+	eq("Kheldar's turn", net.is_my_turn(), true)
+	net.turn_use("action", "Dodge")
+	eq("dodging on your turn", net.dodging(), true)
+	Fight.next(f)  # the goblin's turn
+	eq("still dodging on the goblin's turn", net.dodging(), true)
+	Fight.next(f)  # round 2: yours again
+	eq("your next turn: not any more", net.dodging(), false)
+	var tu: Dictionary = net.my_turn()
+	tu.did.append("Bonus: Patient Defense: Dodge")
+	eq("Patient Defense's Dodge counts", net.dodging(), true)
+	tu.did.clear()
+	Play.set_condition(ch, "Prone", true)
+	var tui = load("res://ui/turn_ui.gd").new()
+	tui.net = net
+	tui.ch = ch
+	tui.process_mode = Node.PROCESS_MODE_DISABLED
+	root.add_child(tui)
+	tui._stand_up(15)
+	eq("Stand up: not prone, 15 ft used", [Play.has_condition(ch, "Prone"), int(net.my_turn().moved)], [false, 15])
+	tui._reset_move()
+	eq("Reset: prone again, the feet back", [Play.has_condition(ch, "Prone"), int(net.my_turn().moved)], [true, 0])
+	Play.set_condition(ch, "Prone", false)
+	tui.queue_free()
+
+	# 7. The phone held upright: Burning Hands' cone on the still map, aimed by a tap.
+	var spec := {"shape": "cone", "size": 15, "range": 0, "from_self": true, "title": "Burning Hands · 3d6 fire"}
+	var q = MapStill.new()
+	q.t = t
+	var pic: Control = MapStill.make(net, ch, t, {})
+	pic.size = Vector2(400, 300)
+	q._ask_area(self, net, pic, {}, spec)
+	root.add_child(q)
+	await frames(2)
+	eq("the cone is there", str(pic.area_now().get("shape", "")), "cone")
+	eq("aimed at the nearest goblin, it's ticked", pic.area_ids(), ["g1"])
+	pic.tapped.emit(Vector2i(10, 13), {})  # a tap below you: the cone turns
+	await frames(1)
+	eq("tapped below: the other goblin", pic.area_ids(), ["g2"])
+	var res: Dictionary = q._result({"g2": true}, pic.me_tok, spec, pic.area_now())
+	eq("the result is a cone (not a burst in the middle)", [str(res.shape), str(res.area.get("shape", "")), res.monsters.size()], ["cone", "cone", 1])
+	q.queue_free()
+	# The pegboard flashes an area cast at the table.
+	var peg: Control = MapStill.make(net, ch, t, {})
+	root.add_child(peg)
+	await frames(1)
+	net.log_put({"k": "area", "shape": "cone", "feet": 15, "ax": 10.5, "ay": 10.5, "dx": 1.0, "dy": 0.0, "w": 5, "at": Time.get_unix_time_from_system()})
+	await create_timer(0.7).timeout
+	eq("the pegboard flashes it", peg._flashes.size(), 1)
+	peg.queue_free()
+
+	await frames(2)
+	print("hp_rest_check: %d failed" % fails)
+	quit(1 if fails else 0)
+
+func _pad_ok(t: Dictionary, ch: Dictionary, keys: Array) -> bool:
+	var p = HpPad.open(self, t, ch, func(_r): pass)
+	for k in keys:
+		p.press(k)
+	var ok: bool = p._ok()
+	p.close()
+	return ok

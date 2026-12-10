@@ -17,6 +17,12 @@ static func damage(ch: Dictionary, amount: int, crit := false) -> void:
 	var temp := int(U.num(st.get("tempHp")))
 	var soak := mini(temp, amount)
 	st["tempHp"] = temp - soak
+	# 2014 Wild Shape: the beast's hit points (kept as temporary HP) run out, and you're yourself
+	# again; what's left over carries on to yours, below.
+	var shp = st.get("shape")
+	if shp is Dictionary and _rules(ch) != "2024" and int(shp.get("temp", 0)) > 0 and temp > 0 and int(st.tempHp) == 0:
+		st.erase("shape")
+		st["shapeDropped"] = str(shp.get("name", ""))
 	var mx: int = Rules.compute(ch).hitPoints.max
 	var dmg0 := int(U.num(st.get("damage")))
 	var hp0 := maxi(0, mx - dmg0)
@@ -101,6 +107,166 @@ static func death_count(success: int, fail: int) -> String:
 static func set_temp(ch: Dictionary, amount: int) -> void:
 	_state(ch)["tempHp"] = maxi(0, amount)
 
+# Temporary hit points don't add up: the higher of the two stays (both editions). True when they
+# went up.
+static func give_temp(ch: Dictionary, amount: int) -> bool:
+	var st := _state(ch)
+	if amount <= int(U.num(st.get("tempHp"))):
+		return false
+	st["tempHp"] = amount
+	return true
+
+# Damage of a type after this character's immunities, resistances and vulnerabilities, as a hit
+# from the DM works it out (core/table_net.gd take_hit): [n, note], the note "resistant to fire"
+# or "".
+static func after_defenses(ch: Dictionary, n: int, type: String) -> Array:
+	var ty := type.strip_edges().capitalize()
+	if ty == "":
+		return [n, ""]
+	var def: Dictionary = Rules.compute(ch).get("defenses", {})
+	if ty in def.get("immunities", []):
+		return [0, "immune to " + ty.to_lower()]
+	if ty in def.get("resistances", []) or has_condition(ch, "Petrified"):
+		return [n / 2, "resistant to " + ty.to_lower()]
+	if ty in def.get("vulnerabilities", []):
+		return [n * 2, "vulnerable to " + ty.to_lower()]
+	return [n, ""]
+
+# The damage types a hit can have, for the pickers (the HP pad, the DM's Hurt or heal).
+const DAMAGE_TYPES := ["Acid", "Bludgeoning", "Cold", "Fire", "Force", "Lightning", "Necrotic", "Piercing", "Poison", "Psychic", "Radiant", "Slashing", "Thunder"]
+
+# ---------- Hit Dice (a short rest) ----------
+# The Hit Dice left by die size, largest first: [{die, left, total}].
+static func hit_dice(ch: Dictionary) -> Array:
+	var by := {}
+	for c in U.ag(ch, "classes"):
+		var d := int(U.num(c.get("hitDie")))
+		if d <= 0:
+			continue
+		var e: Array = by.get(d, [0, 0])
+		by[d] = [e[0] + maxi(0, int(U.num(c.get("level"))) - int(U.num(c.get("hitDiceUsed")))), e[1] + int(U.num(c.get("level")))]
+	var out := []
+	for d in by:
+		out.append({"die": d, "left": by[d][0], "total": by[d][1]})
+	out.sort_custom(func(a, b): return a.die > b.die)
+	return out
+
+# Marks n Hit Dice of a size spent (n < 0 gives them back: an Undo). Returns how many it marked.
+static func spend_hit_dice(ch: Dictionary, die: int, n: int) -> int:
+	var done := 0
+	for c in U.ag(ch, "classes"):
+		if int(U.num(c.get("hitDie"))) != die:
+			continue
+		var used := int(U.num(c.get("hitDiceUsed")))
+		var lv := int(U.num(c.get("level")))
+		var k := mini(n - done, lv - used) if n > 0 else -mini(-n - done, used)
+		c["hitDiceUsed"] = used + k
+		done += absi(k)
+		if done >= absi(n):
+			break
+	return done
+
+# What one Hit Die gives back: the die plus the Constitution modifier, at least 0 (both editions).
+static func hit_die_hp(ch: Dictionary, rolled: int) -> int:
+	return maxi(0, rolled + int(Rules.compute(ch).abilities.get("con", {}).get("mod", 0)))
+
+# ---------- Wild Shape (a druid) ----------
+# The druid's level (0: not a druid) and whether they're of the Circle of the Moon.
+static func druid_level(ch: Dictionary) -> int:
+	for c in U.ag(ch, "classes"):
+		if str(c.get("name", "")) == "Druid":
+			return int(U.num(c.get("level")))
+	return 0
+
+static func moon_druid(ch: Dictionary) -> bool:
+	for c in U.ag(ch, "classes"):
+		if str(c.get("name", "")) == "Druid" and c.get("subclass") != null and "Moon" in str(c.subclass):
+			return true
+	return false
+
+# The highest challenge rating a druid may take and what speeds the beast may not have:
+# {cr, no_fly, no_swim}. 2014: level 2 CR 1/4 (no flying or swimming), 4 CR 1/2 (no flying), 8 CR 1;
+# the Moon's Combat Wild Shape CR 1 from level 2, then level / 3 from 6. 2024: the same steps, but
+# swimming is fine from level 2; the Moon's Circle Forms CR level / 3 from 3.
+static func wild_limits(ch: Dictionary) -> Dictionary:
+	var lv := druid_level(ch)
+	var r2024 := _rules(ch) == "2024"
+	var cr := 0.25 if lv >= 2 else 0.0
+	if lv >= 4:
+		cr = 0.5
+	if lv >= 8:
+		cr = 1.0
+	if moon_druid(ch):
+		if r2024 and lv >= 3:
+			cr = maxf(cr, float(lv / 3))
+		elif not r2024 and lv >= 2:
+			cr = maxf(1.0, float(lv / 3) if lv >= 6 else 1.0)
+	return {"cr": cr, "no_fly": lv < 8, "no_swim": lv < 4 and not r2024}
+
+# The free rules' beasts this druid may become, the most hit points first: [{key, name, cr, hp}].
+static func wild_beasts(ch: Dictionary) -> Array:
+	var lim := wild_limits(ch)
+	var out := []
+	var all: Dictionary = load("res://core/monsters.gd").all()
+	for k in all:
+		var m = all[k]
+		if not (m is Dictionary) or not "beast" in str(m.get("type", "")).to_lower():
+			continue
+		if float(m.get("cr", 99)) > float(lim.cr):
+			continue
+		var sp := str(m.get("speed", "")).to_lower()
+		if (lim.no_fly and "fly" in sp) or (lim.no_swim and "swim" in sp):
+			continue
+		out.append({"key": str(k), "name": str(m.get("name", k)), "cr": float(m.get("cr", 0)), "hp": int(m.get("hp", 1))})
+	out.sort_custom(func(a, b): return a.hp > b.hp or (a.hp == b.hp and a.name < b.name))
+	return out
+
+# What taking the shape gives: 2024, temporary HP of the druid's level (three times it for the
+# Moon); 2014, the beast's own hit points, which the app keeps as temporary HP: damage takes them
+# first and what's left over carries on to yours, as the 2014 rule has it.
+static func wild_temp(ch: Dictionary, beast_hp: int) -> int:
+	if _rules(ch) == "2024":
+		return druid_level(ch) * (3 if moon_druid(ch) else 1)
+	return beast_hp
+
+# The Wild Shape use (the sheet's resource): its tracker key, or "".
+static func wild_key(ch: Dictionary) -> String:
+	for tr in trackers(ch):
+		if str(tr.name).begins_with("Wild Shape"):
+			return str(tr.key)
+	return ""
+
+# The shape you're in ({} when none): {key, name, temp: what it gave}.
+static func shape(ch: Dictionary) -> Dictionary:
+	var s = _state(ch).get("shape")
+	return s if s is Dictionary else {}
+
+# Take a beast's shape: one Wild Shape use (when the sheet has them) and its temporary HP.
+# Returns the temporary HP it gave (0: you had as many or more already).
+static func take_shape(ch: Dictionary, key: String, name: String, beast_hp: int) -> int:
+	var k := wild_key(ch)
+	if k != "":
+		for tr in trackers(ch):
+			if str(tr.key) == k:
+				set_used(ch, k, int(tr.used) + 1)
+	var n := wild_temp(ch, beast_hp)
+	var gave := n if give_temp(ch, n) else 0
+	_state(ch)["shape"] = {"key": key, "name": name, "temp": gave}
+	return gave
+
+# Back to your own shape. 2014: the beast's hit points still left go with it; 2024: the temporary
+# HP stay. Returns how many went.
+static func leave_shape(ch: Dictionary) -> int:
+	var sh := shape(ch)
+	_state(ch).erase("shape")
+	if sh.is_empty() or _rules(ch) == "2024":
+		return 0
+	var st := _state(ch)
+	var temp := int(U.num(st.get("tempHp")))
+	var gone := mini(temp, int(sh.get("temp", 0)))
+	st["tempHp"] = temp - gone
+	return gone
+
 # Every tracker with uses, in the order the sheet shows them. Each entry:
 # {key, name, sub, max, used, reset, kind}. `key` finds it again for set_used().
 static func trackers(ch: Dictionary) -> Array:
@@ -165,6 +331,7 @@ static func long_rest(ch: Dictionary) -> Array:
 	var st := _state(ch)
 	st["damage"] = 0
 	st["tempHp"] = 0
+	st.erase("shape")  # Wild Shape: back in your own shape
 	st["deathSaves"] = {"success": 0, "fail": 0}
 	# A long rest removes one level of exhaustion (both editions).
 	if exhaustion(ch) > 0:

@@ -309,8 +309,11 @@ func fix_hit(id: String, back: int, why := "") -> void:
 func send_heal(device: String, g: Dictionary) -> String:
 	g["id"] = new_id()
 	g["from_dev"] = device_id()
-	log_put({"id": g.id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
-		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "at": Time.get_unix_time_from_system()})
+	var le := {"id": g.id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
+		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "at": Time.get_unix_time_from_system()}
+	if int(g.get("temp", 0)) > 0:
+		le["temp"] = int(g.temp)
+	log_put(le)
 	if device == device_id():
 		_heal_in(g)
 	else:
@@ -404,6 +407,17 @@ func _heal_fix_in(id: String) -> void:
 		return
 	var Play = load("res://core/play.gd")
 	var Rules = load("res://core/engine.gd")
+	# Temporary HP the DM gave (ui/hurt_heal.gd): back to what they had, if these still stand.
+	if int(e.get("temp", 0)) > 0:
+		var now := int(Rules.compute(ch).hitPoints.temp)
+		if not e.get("kept", false):
+			Play.set_temp(ch, mini(now, int(e.get("temp_was", 0))))
+		_saved()
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		turn_changed.emit()
+		log_put({"id": id, "undone": true})
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back the temporary hit points", "", true)
+		return
 	var got := maxi(0, int(e.get("got", 0)))
 	var c0: Dictionary = Rules.compute(ch)
 	var st: Dictionary = Play._state(ch)
@@ -460,6 +474,17 @@ func _heal_in(g: Dictionary) -> void:
 	var Play = load("res://core/play.gd")
 	var Rules = load("res://core/engine.gd")
 	var n := maxi(0, int(g.get("n", 0)))
+	# Temporary hit points (the DM's Hurt or heal, ui/hurt_heal.gd): the higher stays.
+	if int(g.get("temp", 0)) > 0:
+		var had := int(Rules.compute(ch).hitPoints.temp)
+		var up: bool = Play.give_temp(ch, int(g.temp))
+		_saved()
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		turn_changed.emit()
+		log_put({"id": str(g.get("id", "")), "k": "heal", "temp": int(g.temp), "got": 0, "temp_was": had, "kept": not up})
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s gives you %d temporary hit points%s" % [str(g.get("from", "The DM")), int(g.temp),
+			"" if up else " (you had %d: the higher stays)" % had], "+%d temp" % int(g.temp) if up else "")
+		return
 	var hp0 := int(Rules.compute(ch).hitPoints.current)
 	var ds: Dictionary = Play.death_saves(ch)  # before the heal clears them (an Undo gives them back)
 	if n > 0:
@@ -1523,9 +1548,17 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var names: Array = op.get("names", []) if op.get("names") is Array else []
 			var ds: Dictionary = op.get("ds", {}) if op.get("ds") is Dictionary else {}
 			var any := false
+			var beast := str(op.get("shape", ""))
 			for x in fight.get("list", []):
 				if str(x.get("dev", "")) == from and from != "":
 					any = Fight.sheet_conds(fight, str(x.id), names.map(func(q): return str(q))) or any
+					# Wild Shape: the beast's picture on their token, on every screen (shape_of).
+					if str(x.get("shape", "")) != beast:
+						if beast == "":
+							x.erase("shape")
+						else:
+							x["shape"] = beast
+						any = true
 					# Its death saves, for everyone (ui/turn_ui.gd _player_death, map_view._player_down).
 					if JSON.stringify(x.get("ds", {})) != JSON.stringify(ds):
 						if ds.is_empty():
@@ -1572,16 +1605,38 @@ func _fight_tick() -> void:
 		return
 	_conds_at = now
 	var Play = load("res://core/play.gd")
-	var names: Array = Play.conditions(ch)
+	var names: Array = Play.conditions(ch).duplicate()
+	# Dodge: attacks against you have disadvantage until your next turn (the DM's card reads it,
+	# core/attack_mode.gd).
+	if dodging():
+		names.append("Dodging")
 	# Down at 0 HP: the death saves go with them, so every player sees them (the user, 2026-12-07:
 	# "the other players should see what another player is on death saves").
 	var dstate: String = Play.death_state(ch)
 	var dsv: Dictionary = Play.death_saves(ch)
 	var ds := {"state": dstate, "success": int(dsv.success), "fail": int(dsv.fail)} if dstate != "" else {}
-	var s := JSON.stringify(names) + JSON.stringify(ds)
+	var shp: Dictionary = Play.shape(ch)
+	var beast := str(shp.get("key", ""))
+	var s := JSON.stringify(names) + JSON.stringify(ds) + beast
 	if s != _conds_sent:
 		_conds_sent = s
-		fight_op({"op": "sheet_conds", "names": names, "ds": ds})
+		fight_op({"op": "sheet_conds", "names": names, "ds": ds, "shape": beast})
+
+# The beast a player's device is in the shape of (Wild Shape), for their token's picture: from the
+# fight (every screen), else the DM's copy of their sheet. "" when none.
+func shape_of(dev: String) -> String:
+	if dev == "":
+		return ""
+	if in_fight():
+		for e in fight.get("list", []):
+			if str(e.get("dev", "")) == dev:
+				return str(e.get("shape", ""))
+	if is_dm():
+		var sh: Dictionary = sheet_for(dev)
+		var st = sh.get("state")
+		if st is Dictionary and st.get("shape") is Dictionary:
+			return str(st.shape.get("key", ""))
+	return ""
 
 # ---------- this device's turn (the turn strip, ui/turn_ui.gd) ----------
 # What the player has used this turn (the user's pick A, 2026-12-07: mockups/shots/app/
@@ -1600,6 +1655,17 @@ func my_turn() -> Dictionary:
 		turn = {"key": key, "attacks": 0, "action": false, "bonus": false, "moved": 0, "dash": 0, "surge": false, "from": _my_square(), "mode": "walk", "did": []}
 		reaction_used = false
 	return turn
+
+# Whether this player Dodged (the action, or Patient Defense's) and their next turn hasn't come yet.
+# "Not used after all" takes the Dodge out of the turn's list, and with it this.
+func dodging() -> bool:
+	var key := str(turn.get("key", ""))
+	if not in_fight() or key == "" or not key.begins_with(str(fight.get("id", "")) + ":"):
+		return false
+	if not (turn.get("did", []) as Array).any(func(x): return str(x) == "Dodge" or str(x).ends_with(": Dodge")):
+		return false
+	# Until the start of your next turn.
+	return not (is_my_turn() and "%s:%d" % [str(fight.get("id", "")), int(fight.get("round", 0))] != key)
 
 # A step of the turn: "attack", "action" (what: Dash, Dodge…), "bonus", "reaction", "surge".
 func turn_use(kind: String, what := "") -> void:

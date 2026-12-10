@@ -648,7 +648,11 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 		var sv := _chip("Call a save", func(): load("res://ui/save_call.gd").open(get_tree(), t, net), false, 14)
 		sv.name = "CallSave"
 		sv.tooltip_text = "Call for a save: their phones ask them to roll"
-		v.add_child(K.HB(6, [nx, sv]))
+		# Hurt or heal players for anything else: a fall, a potion (ui/hurt_heal.gd).
+		var hh := _chip("Hurt / heal", func(): load("res://ui/hurt_heal.gd").open(get_tree(), t, net), false, 14)
+		hh.name = "HurtHeal"
+		hh.tooltip_text = "Damage, healing or temp HP for players: typed or rolled"
+		v.add_child(K.HB(6, [nx, sv, hh]))
 	return _panel(v, [10, 8, 10, 10])
 
 # ---------- the DM, before Begin: monsters still hurt from before ----------
@@ -1130,6 +1134,18 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 	reset.tooltip_text = "Back to where your turn started, with all your movement"
 	K.on_tap(reset, _reset_move)
 	var v := K.VB(3, [head, bar, K.HB(8, [K.expand(txt), reset])])
+	# Prone: "Stand up · 15 ft" on the tile; it takes half your speed (the user's pick A, 2026-12-09).
+	if not ch.is_empty() and Play.has_condition(ch, "Prone"):
+		var half := int(kit.get("walk", 30)) / 2
+		var su := K.P({"fill": Color(t.accent, 0.9) if left >= half else Color(t.text2, 0.3), "radius": 12},
+			K.L("Stand up · %d ft" % half, t.fb, 12, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [10, 3, 10, 3])
+		su.name = "StandUp"
+		su.mouse_filter = Control.MOUSE_FILTER_STOP
+		su.tooltip_text = "Standing up takes half your speed" if left >= half else "Not enough movement left to stand up"
+		K.on_tap(su, func():
+			if left >= half:
+				_stand_up(half))
+		v.add_child(su)
 	var p := K.P({"fill": Color(t.bg.fill, 0.9), "radius": 12, "border": Color("#5a96e6"), "bw": 1.5}, v, [10, 5, 10, 6])
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	# No map on screen (the sheet only): a tap brings the map up to walk your token, which counts the
@@ -1166,6 +1182,24 @@ func _reset_move() -> void:
 	if _map != null and tu.get("from") is Array and tu.from.size() == 2:
 		_map.turn_reset_token(int(tu.from[0]), int(tu.from[1]))
 	tu.moved = 0
+	# Stood up from prone this turn: prone again, with the feet back (_stand_up).
+	if int(tu.get("stood", 0)) > 0:
+		tu.erase("stood")
+		Play.set_condition(ch, "Prone", true)
+		_bonus_saved()
+	net.turn_changed.emit()
+
+# Prone on your turn (the user's pick A, 2026-12-09: mockups/shots/app/standup-options.png):
+# standing up takes half your speed (both editions); Reset makes you prone again.
+func _stand_up(half: int) -> void:
+	var tu: Dictionary = net.my_turn()
+	if tu.is_empty() or not Play.has_condition(ch, "Prone"):
+		return
+	Play.set_condition(ch, "Prone", false)
+	tu.moved = int(tu.get("moved", 0)) + half
+	tu["stood"] = half
+	tu.did.append("Stood up")
+	_bonus_saved()
 	net.turn_changed.emit()
 
 # B's list, from the Action chip: what an action can be. Attack takes a dot (the sheet's attack
@@ -1180,10 +1214,16 @@ func _action_list() -> void:
 	var mark := func(kind: String, what: String):
 		net.turn_use(kind, what)
 		_close_pop()
+		if what == "Dodge":
+			get_tree().call_group("cc_sheets", "outside_hit", 0)  # its chip on the sheet's status row
 	flow.add_child(_chip("Attack ›", _attack_list, true, 14))
 	flow.add_child(_chip("Cast a spell ›", _spell_list.bind("action"), true, 14))
 	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search", "Use an object"]:
 		flow.add_child(_chip(a, mark.bind("action", a), false, 14))
+	if Play.druid_level(ch) >= 2 and Bonus.rules(ch) == "2014" and not Play.moon_druid(ch):
+		flow.add_child(_chip("Wild Shape ›", func():
+			_close_pop()
+			_wild_shape("action"), false, 14))
 	if kit.surge and not tu.get("surge", false):
 		flow.add_child(_chip("Action Surge: one more action", mark.bind("surge", "Action Surge"), false, 14))
 	# A potion with your Action (the review, 2026-12-08: a second potion was only in the Bonus list):
@@ -1203,7 +1243,7 @@ func _action_list() -> void:
 			said = _bonus_undo()  # a potion drunk with the Action: back in the pack, its healing gone
 		tu.attacks = 0
 		tu.action = false
-		tu.did = tu.did.filter(func(x): return x.begins_with("Bonus:"))
+		tu.did = tu.did.filter(func(x): return x.begins_with("Bonus:") or x == "Stood up")
 		tu.dash = 0
 		net.turn_changed.emit()
 		_close_pop()
@@ -1324,6 +1364,10 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 			if sh != null:
 				sh.rail_cast(int(e.spell))  # the cast marks the bonus action (sheet._cast)
 			return
+		"shape":
+			_close_pop()
+			_wild_shape("bonus")
+			return
 		"pool", "potion", "give":
 			if (str(e.kind) != "potion" and Bonus.left_of(ch, str(e.uses.get("key", ""))) <= 0) or (str(e.kind) == "potion" and not e.ok):
 				no_left.call()
@@ -1384,6 +1428,20 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 	_bonus_undo_keep(undo)
 	_bonus_saved()
 	_bonus_toast(str(e.name), said)
+
+# Wild Shape from the turn (kind "action" or "bonus"): the beasts (ui/wild_shape.gd); taking one
+# marks the action or bonus action.
+func _wild_shape(kind: String) -> void:
+	var sh = _sheet()
+	var done := func(r: Dictionary):
+		if str(r.get("did", "")) == "shape":
+			net.turn_use(kind, ("Bonus: " if kind == "bonus" else "") + "Wild Shape: " + str(r.get("name", "")))
+			if kind == "bonus":
+				tu_set_by("Wild Shape")
+		if sh != null:
+			sh.outside_hit(0)
+		net.turn_changed.emit()
+	load("res://ui/wild_shape.gd").open(get_tree(), t, ch, done)
 
 func tu_set_by(what: String) -> void:
 	var tu: Dictionary = net.my_turn()

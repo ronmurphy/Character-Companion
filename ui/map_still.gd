@@ -13,6 +13,7 @@ const K := preload("res://ui/kit.gd")
 const MP := preload("res://core/map_photo.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Themes := preload("res://ui/themes.gd")
+const Area := preload("res://core/area.gd")
 
 signal done(r: Dictionary)
 signal tapped(at: Vector2i, tk: Dictionary)  # a tap (not a drag): the square, and the token there ({} for none)
@@ -35,6 +36,12 @@ var _tap_far := false  # it moved (a drag) or became a pinch: not a tap
 var lit: Dictionary = {}  # Vector2i → true
 var lit_fly := false  # flying: paler, as on the map sideways
 var banner := ""
+# An area spell (ask_area): its shape drawn on the picture (the user, 2026-12-09: Burning Hands'
+# cone "didn't show" on the phone); a tap aims it (area_now).
+var area_spec := {}
+var aim = null  # Vector2, in squares: where the area points or sits
+var me_tok := {}
+var sq_feet := 5
 
 static func make(net, ch: Dictionary, theme: Dictionary, chosen: Dictionary = {}) -> Control:
 	if net == null:
@@ -73,6 +80,7 @@ func renew(net) -> bool:
 		g0 = Vector2(float(g.get("x", 0)) * ts.x, float(g.get("y", 0)) * ts.y)
 		sq = Vector2(float(g.w) * ts.x, float(g.get("h", g.w)) * ts.y)
 	toks = (rec.get("tokens", []) as Array).duplicate(true)
+	sq_feet = MP.feet(rec)
 	if _fit_for == Vector2.ZERO and size.x > 0:
 		_fit()
 	queue_redraw()
@@ -83,6 +91,62 @@ func _ready() -> void:
 		if size != _fit_for:
 			_fit()
 		queue_redraw())
+	# Areas cast at the table flash on the picture too (the user, 2026-12-09: the pegboard showed none).
+	var now := Time.get_unix_time_from_system()
+	var net = get_tree().root.get_node_or_null("TableNet")
+	if net != null:
+		for e in net.combat_log:
+			if str(e.get("k", "")) == "area" and now - float(e.get("at", 0)) >= 1.0:
+				_flash_seen[str(e.get("id", ""))] = true  # only the new ones
+	set_process(true)
+
+# ---------- areas cast at the table: the shape flashes and fades, as on the map sideways ----------
+const FLASH_S := 2.2
+var _flashes: Array = []  # [{area, t0}]
+var _flash_seen := {}
+var _flash_check := 0.0
+
+func _process(d: float) -> void:
+	_flash_check += d
+	if _flash_check >= 0.4:
+		_flash_check = 0.0
+		var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+		if net != null:
+			var now := Time.get_unix_time_from_system()
+			for e in net.combat_log:
+				var id := str(e.get("id", ""))
+				if str(e.get("k", "")) == "area" and not _flash_seen.has(id):
+					_flash_seen[id] = true
+					if now - float(e.get("at", 0)) < 8.0:
+						_flashes.append({"area": Area.from_entry(e), "t0": Time.get_ticks_msec()})
+	if not _flashes.is_empty():
+		queue_redraw()
+
+func _draw_flashes() -> void:
+	var now := Time.get_ticks_msec()
+	var keep := []
+	for f in _flashes:
+		var age := float(now - int(f.t0)) / 1000.0
+		if age > FLASH_S:
+			continue
+		keep.append(f)
+		var al := clampf(1.0 - age / FLASH_S, 0.0, 1.0)
+		var a: Dictionary = f.area
+		var col := Color(1.0, 0.5, 0.15)
+		var to := func(q: Vector2) -> Vector2: return _off + (g0 + q * sq) * _scale
+		if str(a.get("shape", "sphere")) == "sphere":
+			var rad := float(a.get("size", 20)) / sq_feet * sq.x * _scale * (0.6 + 0.4 * minf(1.0, age * 3.0))
+			draw_circle(to.call(a.at), rad, Color(col, 0.35 * al))
+			draw_arc(to.call(a.at), rad, 0, TAU, 96, Color(col, 0.9 * al), 3.0 * K.S, true)
+		else:
+			var pts := PackedVector2Array()
+			for q in Area.outline(a, sq_feet):
+				pts.append(to.call(q))
+			if pts.size() >= 3:
+				draw_colored_polygon(pts, Color(col, 0.35 * al))
+				pts.append(pts[0])
+				draw_polyline(pts, Color(col, 0.9 * al), 3.0 * K.S, true)
+	_flashes = keep
 
 func _span(tk: Dictionary) -> int:
 	return Monsters.squares(Monsters.token_size(tk))
@@ -162,6 +226,8 @@ func _draw() -> void:
 		var r := Rect2(o + Vector2.ONE * 2.0, cell - Vector2.ONE * 4.0)
 		draw_rect(r, Color(lc, 0.16 if lit_fly else 0.24))
 		draw_rect(r, Color(lc, 0.6), false, 1.5 * K.S)
+	_draw_area()
+	_draw_flashes()
 	var f: Font = t.fb
 	var fs := int(12 * K.S)
 	var names := []  # [token's middle, its radius, name, its colour, picked]
@@ -252,6 +318,72 @@ func _draw() -> void:
 		draw_style_box(sb, box)
 		draw_string(f, Vector2(box.position.x + 6 * K.S, box.position.y + th * 0.72), str(n[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, fg)
 	_draw_banner()
+
+# The area spell's shape, as the map sideways draws it (ui/area_place.gd draw_on): orange, see-through.
+func _draw_area() -> void:
+	var a := area_now()
+	if a.is_empty():
+		return
+	var to := func(q: Vector2) -> Vector2: return _off + (g0 + q * sq) * _scale
+	var edge := Color(1.0, 0.6, 0.2, 0.95)
+	if str(a.shape) == "sphere":
+		var at: Vector2 = to.call(a.at)
+		var rad := float(a.size) / sq_feet * sq.x * _scale
+		draw_circle(at, rad, Color(edge, 0.2))
+		draw_arc(at, rad, 0, TAU, 96, edge, 2.5 * K.S, true)
+		draw_circle(at, 4 * K.S, Color(1.0, 0.8, 0.5))
+		return
+	var pts := PackedVector2Array()
+	for q in Area.outline(a, sq_feet):
+		pts.append(to.call(q))
+	if pts.size() < 3:
+		return
+	draw_colored_polygon(pts, Color(edge, 0.2))
+	pts.append(pts[0])
+	draw_polyline(pts, edge, 2.5 * K.S, true)
+
+func _span_of(tk: Dictionary) -> int:
+	return _span(tk) if not tk.is_empty() else 1
+
+func _mid_of(tk: Dictionary) -> Vector2:
+	return Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2.ONE * _span_of(tk) * 0.5
+
+# The area as it's aimed now, in squares (core/area.gd covers), as ui/area_place.gd _area works it
+# out: a cone or line from your token toward the aim, a cube beside you (from yourself) or on the
+# aim, a sphere on you (from yourself) or on the aim. {} with no area or no aim.
+func area_now() -> Dictionary:
+	if area_spec.is_empty() or aim == null:
+		return {}
+	var shape := str(area_spec.get("shape", "sphere"))
+	var size := int(area_spec.get("size", 20))
+	var from_self: bool = area_spec.get("from_self", false) == true
+	match shape:
+		"cone", "line":
+			var mid := _mid_of(me_tok) if not me_tok.is_empty() else (aim as Vector2)
+			var d: Vector2 = (aim as Vector2) - mid
+			var dir := d.normalized() if d.length() > 0.01 else Vector2(1, 0)
+			var half := _span_of(me_tok) * 0.5 if not me_tok.is_empty() else 0.0
+			return {"shape": shape, "size": size, "width": int(area_spec.get("width", 5)), "at": mid + dir * half, "dir": dir}
+		"cube":
+			var n := maxi(1, int(round(float(size) / sq_feet)))
+			var want: Vector2 = (aim as Vector2) - Vector2(n, n) / 2.0
+			if from_self and not me_tok.is_empty():
+				return {"shape": "cube", "size": size, "box": Area.cube_beside(Vector2i(int(me_tok.c), int(me_tok.r)), _span_of(me_tok), n, want)}
+			return {"shape": "cube", "size": size, "box": Rect2(Vector2(roundf(want.x), roundf(want.y)), Vector2(n, n))}
+	if from_self and not me_tok.is_empty():
+		return {"shape": "sphere", "size": size, "at": _mid_of(me_tok)}
+	return {"shape": "sphere", "size": size, "at": aim}
+
+# The tokens' ids the area covers now (not you, for a cone, line or cube from yourself).
+func area_ids() -> Array:
+	var a := area_now()
+	if a.is_empty():
+		return []
+	var skip := toks.find(me_tok) if area_spec.get("from_self", false) == true or str(a.shape) in ["cone", "line"] else -1
+	var out := []
+	for i in Area.in_area(toks, a, sq_feet, func(tk): return _span_of(tk), skip):
+		out.append(str(toks[i].get("id", "")))
+	return out
 
 # The line at the top while moving ("Walk · 20 ft left · tap a lit square").
 func _draw_banner() -> void:
@@ -442,9 +574,24 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 		if x.ally != y.ally:
 			return not x.ally  # the monsters first
 		return x.far < y.far)
-	# The one you're aiming at is in it to start with.
+	# The area on the picture (the user, 2026-12-09): aimed at the one you're aiming at, else the
+	# nearest monster; a tap on the picture aims it again and the ticks follow (they can still be
+	# changed by hand).
+	pic.area_spec = spec
+	pic.me_tok = me
+	_sq_feet_q = pic.sq_feet
 	var aim := str(me.get("target", ""))
-	if aim != "":
+	var aim_tok := {}
+	for row in _rows:
+		if (aim != "" and str(row.tk.get("id", "")) == aim) or (aim == "" and aim_tok.is_empty() and not row.ally):
+			aim_tok = row.tk
+	if not aim_tok.is_empty():
+		pic.aim = pic._mid_of(aim_tok)
+	elif not me.is_empty():
+		pic.aim = pic._mid_of(me) + Vector2(3, 0)
+	for id in pic.area_ids():
+		chosen[id] = true
+	if aim != "" and pic.aim == null:
 		chosen[aim] = true
 	var title := str(spec.get("title", ""))
 	var cut := title.find(" · ")
@@ -454,12 +601,26 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 		v.add_child(K.L(title.substr(cut + 3), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var frame := K.P({"fill": Color(0, 0, 0, 0), "radius": 10, "border": Color(t.text2, 0.4), "bw": 1.5}, pic, [0, 0, 0, 0])
 	v.add_child(frame)
-	v.add_child(K.L("Pinch to zoom, drag to look around.", t.fb, 12, t.text2))
+	var shape_word: String = {"cone": "cone", "line": "line", "cube": "cube"}.get(str(spec.get("shape", "")), "circle")
+	v.add_child(K.L(("Tap the map to aim the %s; who's in it gets ticked. Pinch to zoom, drag to look around." % shape_word)
+		if not (spec.get("from_self", false) and str(spec.get("shape", "")) == "sphere") else "Pinch to zoom, drag to look around.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var list := K.VB(6)
-	for row in _rows:
-		list.add_child(_area_row(row, chosen, pic))
-	if _rows.is_empty():
-		list.add_child(K.L("Nobody on the map.", t.fb, 13, t.text2))
+	var fill_rows := func():
+		for c in list.get_children():
+			c.queue_free()
+		for row in _rows:
+			list.add_child(_area_row(row, chosen, pic))
+		if _rows.is_empty():
+			list.add_child(K.L("Nobody on the map.", t.fb, 13, t.text2))
+	fill_rows.call()
+	pic.tapped.connect(func(at: Vector2i, tk: Dictionary):
+		pic.aim = pic._mid_of(tk) if not tk.is_empty() else Vector2(at) + Vector2(0.5, 0.5)
+		chosen.clear()
+		for id in pic.area_ids():
+			chosen[id] = true
+		pic.queue_redraw()
+		fill_rows.call()
+		_count(chosen))
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -471,7 +632,7 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 	_cast = _button("Cast on 0", true, func():
 		if chosen.is_empty():
 			return
-		_finish(_result(chosen, me, spec)))
+		_finish(_result(chosen, me, spec, pic.area_now())))
 	v.add_child(K.HB(10, [K.expand(cancel), K.expand(_cast)]))
 	var card := K.P(t.sheet, v, [16, 14, 16, 12])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -546,7 +707,7 @@ func _area_row(row: Dictionary, chosen: Dictionary, pic: Control) -> Control:
 		_count(chosen))
 	return r
 
-func _result(chosen: Dictionary, me: Dictionary, spec: Dictionary) -> Dictionary:
+func _result(chosen: Dictionary, me: Dictionary, spec: Dictionary, a := {}) -> Dictionary:
 	var mons := []
 	var allies := []
 	var mid := Vector2.ZERO
@@ -558,8 +719,18 @@ func _result(chosen: Dictionary, me: Dictionary, spec: Dictionary) -> Dictionary
 	var from = null
 	if not me.is_empty() and not spec.get("from_self", false) and not (str(spec.get("shape", "")) in ["cone", "line"]):
 		from = Vector2(float(me.get("c", 0)) + 0.5, float(me.get("r", 0)) + 0.5)
+	# The shape as aimed on the picture, so the other screens play a cone as a cone (it was always a
+	# burst in the middle of those ticked).
+	if not a.is_empty():
+		var am: Vector2 = Area.middle(a, sq_feet_of(me))
+		return {"monsters": mons, "allies": allies, "safe": {}, "feet": int(spec.get("size", 20)), "shape": str(a.shape),
+			"origin": a.at if a.has("at") else am, "mid": am, "from": from, "area": a, "picked": true}
 	return {"monsters": mons, "allies": allies, "safe": {}, "feet": int(spec.get("size", 20)), "shape": "sphere",
 		"origin": mid, "mid": mid, "from": from, "area": {}, "picked": true}
+
+var _sq_feet_q := 5  # the picture's feet per square, for the result (_result)
+func sq_feet_of(_me: Dictionary) -> int:
+	return _sq_feet_q
 
 func _unhandled_input(ev: InputEvent) -> void:
 	if _modal and ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:

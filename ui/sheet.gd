@@ -35,6 +35,8 @@ const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
 const HealTo := preload("res://core/heal_to.gd")
+const HpPad := preload("res://ui/hp_pad.gd")
+const WildShape := preload("res://ui/wild_shape.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DeathSaves := preload("res://ui/death_saves.gd")
 const AgentToolsMap := preload("res://core/agent_tools.gd")
@@ -80,6 +82,7 @@ func _ready() -> void:
 func outside_hit(dmg: int) -> void:
 	if not is_inside_tree():
 		return
+	_shape_dropped_say()
 	if area:
 		rebuild()
 		return
@@ -255,6 +258,14 @@ func status_list() -> Array:
 		out.append({"key": "concentration", "name": "Concentrating on " + conc, "col": t.success, "info": _conc_info})
 	for n in Effects.active(ch):
 		out.append({"key": str(Effects.TOGGLES.get(n, {}).get("icon", "effect")), "name": "Raging" if n == "Rage" else n, "col": FX_COL, "info": _fx_info.bind(n)})
+	var shp := Play.shape(ch)
+	if not shp.is_empty():
+		out.append({"key": "effect", "name": "Wild Shape: " + str(shp.get("name", "")), "col": FX_COL, "info": _shape_info})
+	# Dodge: until your next turn (core/table_net.gd dodging; the DM's card rolls with disadvantage).
+	var netd = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if netd != null and netd.dodging():
+		out.append({"key": "effect", "name": "Dodging until your next turn", "col": COND_BLUE, "info": func():
+			_info_sheet("Dodging", COND_BLUE, "Attacks against you have disadvantage until the start of your next turn, if you can see the attacker: the DM's screen counts it. Your DEX saves have advantage too: before one, tap + on the status row and pick Advantage.", [["OK", t.text, func(): pass]])})
 	# A lasting spell (Divine Favor in 5.2): on until ended or the fight it was cast in is over.
 	for n in SrdSpells.lasting_active(ch, _fight_id(), _fight_round()):
 		out.append({"key": "effect", "name": str(n), "col": FX_COL, "info": _lasting_info.bind(str(n))})
@@ -435,6 +446,12 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 		v.add_child(K.L("ABILITIES IN PLAY", t.fb, 11, t.text2))
 		v.add_child(_chip_flow(fx.map(func(n): return _toggle(n, Effects.is_on(ch, n), FX_COL, again.bind("fx:" + n, not Effects.is_on(ch, n)), str(Effects.TOGGLES[n].get("icon", "effect"))))))
 		v.add_child(_small("While on, the app counts it: resistances when the DM's damage comes, advantage on rolls, extra damage. A rest ends it."))
+	# Wild Shape (a druid): the beasts (ui/wild_shape.gd)
+	if Play.druid_level(ch) >= 2:
+		v.add_child(K.L("WILD SHAPE", t.fb, 11, t.text2))
+		var shp := Play.shape(ch)
+		v.add_child(_chip_flow([_toggle(("A %s: change or leave ›" % str(shp.name)) if not shp.is_empty() else "Take a beast's shape ›", not shp.is_empty(), FX_COL,
+			func(): wild_shape(), "effect")]))
 	# Conditions
 	v.add_child(K.L("CONDITIONS", t.fb, 11, t.text2))
 	var have := Play.conditions(ch)
@@ -536,6 +553,43 @@ func _heroic_reroll() -> void:
 	_toast("Heroic Inspiration", [["The d20 (%d) rerolled: %d" % [_last_d20.d, nd], t.accent],
 		["d20 (%d) %s %d%s = %d%s" % [nd, "+" if _last_d20.bonus >= 0 else "−", absi(_last_d20.bonus), " − %d exhaustion" % _last_d20.minus if _last_d20.minus > 0 else "", total, "  natural 20!" if nd == 20 else ("  natural 1" if nd == 1 else "")], t.text]], [[str(total), t.accent]])
 	_last_d20 = {}
+
+# Wild Shape: the beasts, from the status menu or the shape's chip (the turn's Action or Bonus
+# action list opens them too, and marks it: ui/turn_ui.gd _wild_shape).
+func wild_shape() -> void:
+	# The status menu under it closes: the beasts are a card of their own.
+	for c in overlay.get_children():
+		if c is ColorRect:
+			c.queue_free()
+	WildShape.open(get_tree(), t, ch, _shape_said)
+
+func _shape_said(r: Dictionary) -> void:
+	match str(r.get("did", "")):
+		"shape":
+			var hp: Dictionary = Rules.compute(ch).hitPoints
+			_changed()
+			_toast("Wild Shape", [["You're a %s" % str(r.get("name", "")), t.text], ["%d temp HP" % int(hp.temp), t.text2]], [["+%d" % int(Play.shape(ch).get("temp", 0)), Color("#6ea0dc")]])
+		"leave":
+			_changed()
+			_toast("Wild Shape", "You're back in your own shape" + ("" if _rules() == "2024" else ": the beast's hit points went with it"), "")
+
+# 2014: the beast's hit points ran out (core/play.gd damage): back in your own shape, said once.
+func _shape_dropped_say() -> void:
+	var st = ch.get("state")
+	if st is Dictionary and str(st.get("shapeDropped", "")) != "":
+		var nm := str(st.shapeDropped)
+		st.erase("shapeDropped")
+		_toast("Wild Shape", "The %s's hit points ran out: you're back in your own shape, and the rest of the damage carried on to yours." % nm, "")
+
+func _shape_info() -> void:
+	var shp := Play.shape(ch)
+	_info_sheet("Wild Shape: " + str(shp.get("name", "")), FX_COL,
+		("Its hit points are your temporary HP: damage takes them first, and what's left over carries on to yours. Leaving the shape (or a long rest) ends it." if _rules() != "2024"
+			else "You got temporary HP when you took the shape; they stay when you leave it. A long rest ends the shape."),
+		[["Leave the shape", t.text, func():
+			var nm := str(Play.shape(ch).get("name", ""))
+			Play.leave_shape(ch)
+			_shape_said({"did": "leave", "name": nm})], ["Another beast", t.accent, wild_shape]])
 
 func _fx_info(n: String) -> void:
 	_info_sheet("Raging" if n == "Rage" else n, FX_COL, Effects.text(ch, n), [["End it", t.text, _status_set.bind("fx:" + n, false)]])
@@ -738,7 +792,11 @@ func _hp_card() -> Control:
 	var col := K.VB(4, [label, hpnum,
 		K.bar(float(hp.current) / maxf(1, hp.max), Color(t.text2, 0.2), t.danger, 8), K.L(info, t.fb, 12, t.text2)])
 
-	K.on_tap(col, _breakdown.bind("Hit points", "%d max" % hp.max, hp.parts))
+	# A tap: the HP pad (Damage, Heal, Temp HP; the user's pick A, 2026-12-09); hold or right-click:
+	# where the maximum comes from, as on the other numbers.
+	col.name = "HpNumbers"
+	K.on_tap(col, func(): HpPad.open(get_tree(), t, ch, _hp_pad_done))
+	K.on_hold(col, _breakdown.bind("Hit points", "%d max" % hp.max, hp.parts))
 	var minus := K.P(t.round_btn_red, K.L("−", t.fn, 28, t.danger, HORIZONTAL_ALIGNMENT_CENTER), 0)
 	minus.custom_minimum_size = Vector2(52, 52) * K.S
 	var plus := K.P(t.round_btn_green, K.L("+", t.fn, 28, t.success, HORIZONTAL_ALIGNMENT_CENTER), 0)
@@ -783,6 +841,53 @@ func _roll_death() -> void:
 	if str(r.get("state", "")) == "down":
 		lines.append(["Still at 0 HP and unconscious", t.text2])
 	_toast("Death save%s" % (" (your die)" if r.get("real", false) else ""), lines, [[str(int(r.get("d", 0))), t.success if good else t.danger]])
+
+# What the HP pad gave (ui/hp_pad.gd): r = {mode: damage|heal|temp, n, type, text (a roll)}.
+func _hp_pad_done(r: Dictionary) -> void:
+	var n := int(r.get("n", 0))
+	var rolled := str(r.get("text", ""))
+	var lines := []
+	if rolled != "":
+		lines.append(["%s = %d" % [rolled, n], t.text2])
+	match str(r.get("mode", "")):
+		"damage":
+			var ty := str(r.get("type", ""))
+			var a: Array = Play.after_defenses(ch, n, ty)
+			var taken := int(a[0])
+			var hp0 := int(Rules.compute(ch).hitPoints.current)
+			var mx := int(Rules.compute(ch).hitPoints.max)
+			Play.damage(ch, taken)
+			# Relentless Endurance and the like at 0 HP, as for the DM's hits (core/table_net.gd take_hit).
+			if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and taken - hp0 < mx:
+				var saved: String = Effects.fire(ch, "zero_hp")
+				if saved != "":
+					Play.heal(ch, 1)
+					lines.append(["%s: 1 HP instead of 0" % saved, t.accent])
+			if str(a[1]) != "":
+				lines.append(["%s%s: %d taken" % [str(a[1]).substr(0, 1).to_upper(), str(a[1]).substr(1), taken], t.text])
+			var hp: Dictionary = Rules.compute(ch).hitPoints
+			if ch.get("state") is Dictionary and str(ch.state.get("shapeDropped", "")) != "":
+				lines.append(["The %s's hit points ran out: you're yourself again" % str(ch.state.shapeDropped), t.accent])
+				ch.state.erase("shapeDropped")
+			lines.append(["Now %d / %d HP%s" % [int(hp.current), int(hp.max), (" · %d temp" % int(hp.temp)) if int(hp.temp) > 0 else ""], t.text])
+			_changed()
+			if taken > 0:
+				_conc_hit(taken)
+			_toast("Damage" + ((" · " + ty) if ty != "" else ""), lines, [["−%d" % taken, t.danger]])
+		"heal":
+			var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+			var g: Dictionary = HealTo.give(net, ch, {"kind": "me"}, n, "Healing")
+			lines.append([str(g.get("line", "")), t.text])
+			_changed()
+			_toast("Healing", lines, [["+%d" % int(g.get("healed", n)), t.success]])
+		"temp":
+			var had := int(Rules.compute(ch).hitPoints.temp)
+			var up := Play.give_temp(ch, n)
+			lines.append(["Temp HP %d" % n if up else "You had %d temp HP: the higher stays" % had, t.text])
+			if up and had > 0:
+				lines.append(["They don't add up: %d replaced %d" % [n, had], t.text2])
+			_changed()
+			_toast("Temp HP", lines, [["%d" % (n if up else had), t.success]])
 
 func _hp_step(d: int) -> void:
 	if d < 0:
@@ -1435,8 +1540,144 @@ func _rest_menu() -> void:
 	var row := K.HB(10)
 	v.add_child(row)
 	holder = _sheet(v)
-	row.add_child(_button("Short rest", t.roll_btn, t.text, _do_rest.bind(false, holder)))
+	row.add_child(_button("Short rest", t.roll_btn, t.text, func():
+		holder.queue_free()
+		_short_rest_menu()))
 	row.add_child(_button("Long rest", t.roll_btn, t.text, _do_rest.bind(true, holder)))
+
+# A short rest with Hit Dice (the user's pick A, 2026-12-09: mockups/shots/app/batch-turns-options.png):
+# pick how many, roll them (the app's dice or your own), as often as you like; Rest spends them,
+# adds up the hit points and then does the short rest (pact slots, short-rest uses).
+func _short_rest_menu() -> void:
+	var v := K.VB(10)
+	var st := {"n": 0, "die": 0, "rolls": [], "hp": 0}  # rolls: [{die, n, text, hp}]
+	var holder := _sheet(v)
+	holder.name = "ShortRest"
+	var dice := Play.hit_dice(ch)
+	if dice.size():
+		st.die = int(dice[0].die)
+		for d in dice:
+			if int(d.left) > 0:
+				st.die = int(d.die)
+				break
+	var hp: Dictionary = s.hitPoints
+	if int(hp.current) < int(hp.max):
+		st.n = 1 if _hd_left(st) > 0 else 0
+	_hd_fill(v, st, holder)
+
+func _hd_left(st: Dictionary) -> int:
+	for d in Play.hit_dice(ch):
+		if int(d.die) == int(st.die):
+			var pending := 0
+			for r in st.rolls:
+				if int(r.die) == int(st.die):
+					pending += int(r.n)
+			return int(d.left) - pending
+	return 0
+
+func _hd_fill(v: VBoxContainer, st: Dictionary, holder: Control) -> void:
+	for c in v.get_children():
+		c.name = "Gone%d" % c.get_instance_id()
+		c.queue_free()
+	var con: int = int(s.abilities.get("con", {}).get("mod", 0))
+	var hp: Dictionary = s.hitPoints
+	v.add_child(K.L("Short rest", t.fh, 20, t.accent))
+	var hd_txt := Play.hit_dice_text(ch)
+	v.add_child(K.L("HP %d / %d · Hit Dice %s · CON %s" % [int(hp.current), int(hp.max), hd_txt if hd_txt != "" else "none", U.signed(con)], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var again := _hd_fill.bind(v, st, holder)
+	var sizes := Play.hit_dice(ch)
+	if sizes.size() > 1:
+		var chips := []
+		for d in sizes:
+			var die := int(d.die)
+			chips.append(_toggle("d%d" % die, die == int(st.die), t.accent, func():
+				st.die = die
+				st.n = mini(int(st.n), _hd_left(st))
+				again.call(), ""))
+		v.add_child(_chip_flow(chips))
+	var left := _hd_left(st)
+	v.add_child(K.L("SPEND HIT DICE" + ("  ·  %d d%d left" % [left, int(st.die)] if int(st.die) > 0 else ""), t.fb, 11, t.text2))
+	var num := K.L(str(int(st.n)), t.fn, 26, t.text, HORIZONTAL_ALIGNMENT_CENTER)
+	num.custom_minimum_size.x = 40 * K.S
+	var minus := _button("−", t.roll_btn, t.text, func():
+		st.n = maxi(0, int(st.n) - 1)
+		again.call())
+	minus.name = "HdMinus"
+	var plus := _button("+", t.roll_btn, t.text, func():
+		st.n = mini(left, int(st.n) + 1)
+		again.call())
+	plus.name = "HdPlus"
+	var roll := _button("Roll", t.roll_btn, t.accent, func():
+		if int(st.n) <= 0:
+			return
+		var r: Dictionary = Play.roll("%dd%d" % [int(st.n), int(st.die)])
+		var got := 0
+		for x in str(r.text).get_slice("(", 1).get_slice(")", 0).split(","):
+			got += Play.hit_die_hp(ch, int(x.strip_edges()))
+		st.rolls.append({"die": int(st.die), "n": int(st.n), "text": str(r.text), "hp": got})
+		st.n = 0
+		again.call())
+	roll.name = "HdRoll"
+	var own := _button("I rolled", t.roll_btn, t.text, func():
+		if int(st.n) <= 0:
+			return
+		var n := int(st.n)
+		var r: Dictionary = await RollPad.ask(get_tree(), t, "Hit Dice", "%dd%d" % [n, int(st.die)], n * con)
+		if not r.has("n"):
+			if r.get("app", false):
+				roll_hit_dice_app(st)
+				again.call()
+			return
+		st.rolls.append({"die": int(st.die), "n": n, "text": "%dd%d (your dice: %d)" % [n, int(st.die), int(r.n)], "hp": maxi(0, int(r.n) + n * con)})
+		st.n = 0
+		if is_instance_valid(holder):
+			again.call())
+	own.name = "HdOwn"
+	var ok := left > 0 or int(st.n) > 0
+	for b in [minus, plus, roll, own]:
+		b.modulate.a = 1.0 if ok else 0.45
+	v.add_child(K.HB(8, [K.center_v(minus), K.center_v(num), K.center_v(plus), K.expand(K.gap(0)), K.center_v(roll), K.center_v(own)]))
+	var total := 0
+	for r in st.rolls:
+		total += int(r.hp)
+		v.add_child(K.L("%s %s %s = %d HP" % [str(r.text), "+" if con >= 0 else "−", ("%d × %d" % [absi(con), int(r.n)]) if int(r.n) > 1 else str(absi(con)), int(r.hp)], t.fb, 14, t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	st.hp = total
+	if left <= 0 and st.rolls.is_empty() and int(st.die) > 0:
+		v.add_child(_small("No Hit Dice left: a long rest brings half of them back."))
+	v.add_child(_small("Then pact slots and short-rest uses come back, as before."))
+	var to := mini(int(hp.max), maxi(0, int(hp.current)) + total)
+	var go := _button("Rest: HP %d / %d" % [to, int(hp.max)] if total > 0 else "Rest", t.roll_btn, t.accent, func():
+		holder.queue_free()
+		_finish_short_rest(st))
+	go.name = "HdRest"
+	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(go)
+
+# "Roll it for me" from the dice pad: the app's dice for the count picked.
+func roll_hit_dice_app(st: Dictionary) -> void:
+	var r: Dictionary = Play.roll("%dd%d" % [int(st.n), int(st.die)])
+	var got := 0
+	for x in str(r.text).get_slice("(", 1).get_slice(")", 0).split(","):
+		got += Play.hit_die_hp(ch, int(x.strip_edges()))
+	st.rolls.append({"die": int(st.die), "n": int(st.n), "text": str(r.text), "hp": got})
+	st.n = 0
+
+func _finish_short_rest(st: Dictionary) -> void:
+	var spent := 0
+	for r in st.rolls:
+		spent += Play.spend_hit_dice(ch, int(r.die), int(r.n))
+	var lines := []
+	if int(st.hp) > 0:
+		var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+		var g: Dictionary = HealTo.give(net, ch, {"kind": "me"}, int(st.hp), "Hit Dice (short rest)")
+		lines.append(["%d Hit %s: +%d HP" % [spent, "Die" if spent == 1 else "Dice", int(g.get("healed", st.hp))], t.success])
+		lines.append([str(g.get("line", "")), t.text])
+	var regained: Array = Play.short_rest(ch)
+	lines.append(["Pact slots and short-rest uses are back", t.text2])
+	if regained.size():
+		lines.append(["Items regained charges: " + ", ".join(regained), t.text2])
+	_changed()
+	_toast("Short rest", lines, "")
 
 func _do_rest(long: bool, holder: Control) -> void:
 	holder.queue_free()

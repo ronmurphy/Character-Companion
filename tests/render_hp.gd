@@ -1,0 +1,154 @@
+# Pictures of the HP pad, the short rest's Hit Dice, Wild Shape, the DM's Hurt or heal, Stand up and
+# the phone's cone (tests/hp_rest_check.gd checks them), on a phone-sized window, from the root
+# viewport (their cards open on the tree's root).
+#   ~/.config/plasmallm/tools/godot-offscreen.sh 824x1830 --path app -s res://tests/render_hp.gd -- SAMPLE OUTDIR [spec…]
+#   MAP=the table photo for "cone" and "standup".
+extends SceneTree
+
+const K := preload("res://ui/kit.gd")
+const ImportDDB := preload("res://core/import_ddb.gd")
+const Sheet := preload("res://ui/sheet.gd")
+const Play := preload("res://core/play.gd")
+const Fight := preload("res://core/fight.gd")
+
+func _initialize() -> void:
+	OS.low_processor_usage_mode = false
+	K.S = 2.0
+	_run.call_deferred()
+
+func tap(c: Node) -> void:
+	while c is Control:
+		if (c as Control).mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND:
+			var d := InputEventMouseButton.new()
+			d.button_index = MOUSE_BUTTON_LEFT
+			d.pressed = true
+			c.gui_input.emit(d)
+			var u: InputEventMouseButton = d.duplicate()
+			u.pressed = false
+			c.gui_input.emit(u)
+			return
+		c = c.get_parent()
+
+func frames(n := 4) -> void:
+	for k in n:
+		await process_frame
+
+var vp: SubViewport
+var holder: Control
+
+func _clear() -> void:
+	for c in root.get_children():
+		if c.name != "TableNet":
+			c.queue_free()
+	vp = SubViewport.new()
+	vp.size = Vector2i(824, 1830)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(vp)
+	holder = Control.new()
+	vp.add_child(holder)
+	holder.size = Vector2(vp.size)
+
+# The cards open on the tree's root: into the picture's viewport with them.
+func _shot(out: String) -> void:
+	for c in root.get_children():
+		if c != vp and c.name != "TableNet" and c is Control:
+			c.reparent(holder, false)
+			(c as Control).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	await frames(6)
+	await RenderingServer.frame_post_draw
+	vp.get_texture().get_image().save_png(out)
+	print("saved ", out)
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var base: Dictionary = JSON.parse_string(JSON.stringify(ImportDDB.convert(JSON.parse_string(FileAccess.get_file_as_string(args[0])))))
+	base["display"] = {"theme": "obsidian"}
+	var out: String = args[1]
+	var only := args.slice(2)
+	var map := OS.get_environment("MAP")
+	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone"]:
+		if only.size() and not (spec in only):
+			continue
+		_clear()
+		await frames(2)
+		var ch: Dictionary = base.duplicate(true)
+		Play.heal(ch, 999)
+		var net = load("res://core/table_net.gd").get_net(self)
+		net.process_mode = Node.PROCESS_MODE_DISABLED
+		net.ch = ch
+		net.role = ""
+		net.fight = {}
+		net.turn = {}
+		if spec in ["standup", "cone", "hurt"]:
+			net.role = "guest"
+			net.table_name = "Morrow's table"
+			net.shared_file = map.get_file()
+			ch["maps"] = [{"map": map, "table": true, "grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 0.05, "across": 30, "down": 20, "feet": 5},
+				"tokens": [{"id": "a", "name": "Kheldar", "me": true, "c": 12, "r": 12},
+				{"id": "k", "name": "Sela", "owner": "y", "color": "#4f8fd9", "c": 10, "r": 13},
+				{"id": "b", "name": "Goblin", "art": "goblin", "c": 14, "r": 11, "hp": 7}, {"id": "b2", "name": "Goblin 2", "art": "goblin", "c": 15, "r": 12, "hp": 7},
+				{"id": "b3", "name": "Goblin 3", "art": "goblin", "c": 12, "r": 15, "hp": 7}]}]
+			net._guest_players = [{"name": "Kheldar", "id": net.device_id()}, {"name": "Sela", "id": "y"}, {"name": "Eri", "id": "e"}, {"name": "Morrow", "id": "q", "dm": true}]
+		if spec == "wild":
+			ch.classes = [{"name": "Druid", "subclass": "Circle of the Moon", "level": 6, "hitDie": 8, "hitDiceUsed": 0}]
+			ch["resources"] = [{"name": "Wild Shape", "max": 2, "used": 0, "reset": "short"}]
+		var sh = Sheet.new().setup(ch)
+		holder.add_child(sh)
+		sh.size = Vector2(vp.size)
+		await frames(3)
+		var t: Dictionary = sh.t
+		match spec:
+			"pad":
+				Play.damage(ch, 9)
+				Play.set_temp(ch, 4)
+				sh._changed()
+				await frames(2)
+				var pad = load("res://ui/hp_pad.gd").open(self, t, ch, sh._hp_pad_done)
+				pad.type = "fire"
+				pad.press("1")
+				pad.press("4")
+				pad._fill()
+			"rest":
+				Play.damage(ch, 14)
+				sh._changed()
+				await frames(2)
+				sh._short_rest_menu()
+				await frames(2)
+				# Two dice rolled, as after + and Roll.
+				tap(sh.overlay.find_child("HdPlus", true, false))
+				await frames(2)
+				tap(sh.overlay.find_child("HdRoll", true, false))
+			"wild":
+				var ws = load("res://ui/wild_shape.gd").open(self, t, ch, func(_r): pass)
+				await frames(2)
+				for b in Play.wild_beasts(ch):
+					if b.key == "brown-bear":
+						ws._pick = b
+				ws._redraw_tiles()
+			"hurt":
+				net.peers = {}
+				var hh = load("res://ui/hurt_heal.gd").open(self, t, net)
+				await frames(1)
+				hh._what.text = "A collapsing floor"
+				hh._amt.text = "3d6 bludgeoning"
+				for d in hh._who:
+					hh._who[d] = true
+				hh._fill()
+			"standup":
+				Play.set_condition(ch, "Prone", true)
+				sh._changed()
+				var f: Dictionary = Fight.start([{"id": "a", "name": "Kheldar", "owner": net.device_id()}, {"id": "b", "name": "Goblin", "art": "goblin"}], net.device_id())
+				Fight.set_init(f, "a", 18, 14)
+				Fight.set_init(f, "b", 4, 0)
+				Fight.next(f)
+				net.fight = f
+				var ui = load("res://ui/turn_ui.gd").new()
+				holder.add_child(ui)
+				ui.size = Vector2(vp.size)
+				ui.set_character(ch, "obsidian")
+				ui.active = true
+			"cone":
+				var spec_a := {"shape": "cone", "size": 15, "range": 0, "from_self": true, "title": "Burning Hands · 3d6 fire, DEX save"}
+				load("res://ui/map_still.gd").ask_area(self, t, ch, spec_a)
+		await _shot(out.path_join("hp-%s.png" % spec))
+	quit(0)

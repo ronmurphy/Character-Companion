@@ -1315,9 +1315,17 @@ func _token_pic(tk: Dictionary) -> Texture2D:
 	if str(tk.get("art", "")) != "":
 		return monster_pic(str(tk.art))
 	if tk.get("me", false):
+		# Wild Shape: the beast's picture while you're in its shape (ui/wild_shape.gd).
+		var shp = ch.get("state", {}).get("shape") if ch.get("state") is Dictionary else null
+		if shp is Dictionary and monster_pic(str(shp.get("key", ""))) != null:
+			return monster_pic(str(shp.key))
 		return Portraits.texture(str(ch.get("id", "")))
 	var o := str(tk.get("owner", ""))
 	var net = TableNet.running(get_tree()) if o != "" and is_inside_tree() else null
+	if net != null:
+		var beast: String = net.shape_of(o)
+		if beast != "" and monster_pic(beast) != null:
+			return monster_pic(beast)
 	return net.pic_texture(o) if net != null else null
 
 # Text whose size follows the zoom is drawn at one of a few font sizes, scaled to the exact size:
@@ -3042,7 +3050,11 @@ func _save_call_chip(net, small: Callable) -> Control:
 		_close_table()
 		load("res://ui/save_call.gd").open(get_tree(), t, net))
 	c.name = "CallSave"
-	return K.HB(0, [c, K.expand(K.gap(0))])
+	var h: Control = small.call("Hurt or heal a player", func():
+		_close_table()
+		load("res://ui/hurt_heal.gd").open(get_tree(), t, net))
+	h.name = "HurtHealMenu"
+	return K.VB(6, [K.HB(0, [c, K.expand(K.gap(0))]), K.HB(0, [h, K.expand(K.gap(0))])])
 
 func _close_table() -> void:
 	_table_open = false
