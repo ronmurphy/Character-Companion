@@ -83,6 +83,9 @@ func _unit() -> void:
 	ok("damage from the history since the fight began (old lines by name; undone and earlier ones left out)",
 		r.foes[0].dmg == {"bbbb": 7} and r.foes[1].dmg == {"cccc": 7, "bbbb": 3} and r.foes[2].dmg == {"cccc": 6, "bbbb": 6}, r.foes.map(func(f): return f.dmg))
 	ok("split equally: 100 XP between 2", Rewards.shares(r) == {"bbbb": 50, "cccc": 50}, Rewards.shares(r))
+	var empty: Dictionary = Rewards.from_fight(_fight(), [], [{"id": "g1", "hp": 7}, {"id": "g2", "hp": 7}, {"id": "o1", "hp": 15}], 200.0)
+	ok("a fight with nothing beaten or hurt isn't worth a record; one with either is",
+		[Rewards.worth_keeping(empty), Rewards.worth_keeping(r)] == [false, true], [empty.foes])
 	r.way = "most"
 	ok("most damage: each goblin to whoever hurt it most", Rewards.shares(r) == {"bbbb": 50, "cccc": 50}, Rewards.shares(r))
 	r.foes[2].on = true  # the orc surrendered: the DM ticks it; a tie, split

@@ -1011,8 +1011,8 @@ func _fight_over(was: Dictionary) -> void:
 	if role == "" or not is_dm() or ch.is_empty():
 		return
 	var r: Dictionary = Rewards.from_fight(was, combat_log, table_tokens(), Time.get_unix_time_from_system())
-	if r.who.is_empty() or (r.foes.is_empty() and r.extra.is_empty()):
-		return  # no players, or nothing fought
+	if r.who.is_empty() or not Rewards.worth_keeping(r):
+		return  # no players, or nothing beaten or hurt
 	var list := rewards()
 	list.append(r)
 	while list.size() > 30:

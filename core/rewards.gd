@@ -90,6 +90,14 @@ static func from_fight(f: Dictionary, log_: Array, tokens: Array, now: float) ->
 	return {"id": str(f.get("id", "")) + "-" + str(int(now)), "at": now, "title": "Fight · %02d:%02d" % [int(t.hour), int(t.minute)],
 		"way": "split", "given": false, "foes": foes, "extra": [], "who": who, "loot": []}
 
+# Worth a record: something was beaten, or a player hurt something. A fight started and ended with
+# neither (a restart, a slip) leaves none (the user, 2026-12-09: "Fight · 19:00", all 0 XP, under
+# the real one, looked like the rewards showing twice).
+static func worth_keeping(r: Dictionary) -> bool:
+	if not (r.get("extra", []) as Array).is_empty():
+		return true
+	return (r.get("foes", []) as Array).any(func(fo): return fo.get("on", false) or not (fo.get("dmg", {}) as Dictionary).is_empty())
+
 static func total_xp(r: Dictionary) -> int:
 	var n := 0
 	for fo in r.get("foes", []):
