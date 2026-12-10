@@ -409,6 +409,12 @@ static func _draw_icon(c: Control, kind: String, col: Color, sz: float) -> void:
 				var tg := Vector2(-d.y, d.x)
 				c.draw_colored_polygon(PackedVector2Array([ctr + d * s * 0.3 + tg * s * 0.09, ctr + d * s * 0.48 + tg * s * 0.07, ctr + d * s * 0.48 - tg * s * 0.07, ctr + d * s * 0.3 - tg * s * 0.09]), col)
 			c.draw_arc(ctr, s * 0.26, 0, TAU, 32, col, s * 0.12, true)
+		"buzz":  # a phone with a shake mark either side (Settings: the buzz, core/buzz.gd)
+			c.draw_rect(Rect2(s * 0.34, s * 0.12, s * 0.32, s * 0.76), col, false, 1.5 * S, true)
+			c.draw_line(Vector2(s * 0.45, s * 0.78), Vector2(s * 0.55, s * 0.78), col, 1.5 * S, true)
+			for side in [-1.0, 1.0]:
+				var x: float = s * 0.5 + side * s * 0.3
+				c.draw_polyline(PackedVector2Array([Vector2(x, s * 0.3), Vector2(x + side * s * 0.07, s * 0.4), Vector2(x, s * 0.5), Vector2(x + side * s * 0.07, s * 0.6), Vector2(x, s * 0.7)]), col, 1.5 * S, true)
 		"refresh":  # a circular arrow, gap at the top, head at the end of the turn
 			var ctr := Vector2(s / 2, s / 2)
 			var rr := s * 0.3

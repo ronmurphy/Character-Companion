@@ -213,4 +213,31 @@ func _initialize() -> void:
 	Play.long_rest(ch)
 	net._hit_in({"id": "fb5", "from": "Sela's Fireball", "dmg": 6, "type": "fire", "area": true, "fx_wait": 3.6})
 	ok("area hit: no map on screen, no wait", hp(ch) == hf - 6 and not net.map_showing(), [hp(ch), hf])
+	# The buzz (core/buzz.gd; a laptop only remembers it): a hit, once; the DM's call for a save, three quick.
+	var Buzz = load("res://core/buzz.gd")
+	ok("buzz: a hit", Buzz.last == "hit", Buzz.last)
+	Buzz.last = ""
+	net._hit_in({"id": "bz1", "from": "A pit trap", "ask": true, "save_only": true, "save_ab": "dex", "dc": 12})
+	ok("buzz: the DM asks for a save", Buzz.last == "save", Buzz.last)
+	for pad in net._save_pads.values():
+		pad.queue_free()
+	# Your turn (two long), you're next (a tap), once each; not on a DM's device.
+	var was_role: String = net.role
+	net.role = "guest"
+	var bf := {"on": true, "id": "fbz", "round": 1, "cur": "g1", "list": [
+		{"id": "g1", "name": "Goblin", "dev": "", "init": 15, "conds": []},
+		{"id": "me", "name": "Gwark", "dev": net.device_id(), "init": 12, "conds": []},
+		{"id": "g2", "name": "Goblin 2", "dev": "", "init": 8, "conds": []}]}
+	var buzzed := []
+	for cur in ["g1", "g1", "me", "me", "g2", "g1"]:
+		Buzz.last = ""
+		var f: Dictionary = bf.duplicate(true)
+		f.cur = cur
+		if cur == "g1" and buzzed.size() == 5:
+			f.round = 2
+		net._guest_message({"t": "fight", "f": f})
+		buzzed.append(Buzz.last)
+	ok("buzz: next, not again for the same turn, my turn, once, nothing, next in round 2", buzzed == ["next", "", "turn", "", "", "next"], buzzed)
+	net.role = was_role
+	net.fight = {}
 	quit(failed)

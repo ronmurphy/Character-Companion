@@ -35,6 +35,7 @@ const LINE_MAX := 64 * 1024 * 1024  # a map picture in one line, base64
 const SEND_PER_FRAME := 512 * 1024
 const CFG := "user://table.cfg"
 const MP := preload("res://core/map_photo.gd")
+const Buzz := preload("res://core/buzz.gd")
 
 signal changed  # the table's state changed: redraw the Play together sheet and the bar
 signal sheets_changed  # the DM got a player's sheet, or a change to one
@@ -859,7 +860,9 @@ func _hit_in(h: Dictionary) -> void:
 	var sab := str(h.get("save_ab", "")).substr(0, 3).to_lower()
 	var RollPad = load("res://ui/roll_pad.gd")
 	var asked: bool = h.get("ask", false) == true  # the DM's call for a save: the player always rolls it
-	if sab != "" and int(h.get("dc", 0)) > 0 and is_inside_tree() and (asked or RollPad.real_dice()):
+	var rolls: bool = sab != "" and int(h.get("dc", 0)) > 0 and (asked or RollPad.real_dice())
+	Buzz.buzz(get_tree(), "save" if rolls else "hit")
+	if rolls and is_inside_tree():
 		var c: Dictionary = load("res://core/engine.gd").compute(ch)
 		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0))
 		var th: Dictionary = load("res://ui/themes.gd").get_theme(str(ch.get("display", {}).get("theme", "obsidian")) if ch.get("display") is Dictionary else "obsidian")
@@ -1885,6 +1888,25 @@ func _ready() -> void:
 	history = load("res://core/play_history.gd").new()
 	history.name = "History"
 	add_child(history)
+	fight_changed.connect(_buzz_turn)
+
+# The phone buzzes when its player's turn comes, and lightly when they're next (core/buzz.gd), once
+# for each turn.
+var _buzzed := ""
+
+func _buzz_turn() -> void:
+	var me := my_entry()
+	if not in_fight() or is_dm() or me.is_empty() or int(fight.get("round", 0)) <= 0 or _turn_key() == _buzzed:
+		return
+	if is_my_turn():
+		_buzzed = _turn_key()
+		Buzz.buzz(get_tree(), "turn")
+		return
+	var after: Dictionary = fight.duplicate(true)
+	Fight.next(after, _down_ids())
+	if str(after.get("cur", "")) == str(me.id):
+		_buzzed = _turn_key()
+		Buzz.buzz(get_tree(), "next")
 
 static func get_net(tree: SceneTree) -> Node:
 	var n = tree.root.get_node_or_null("TableNet")
