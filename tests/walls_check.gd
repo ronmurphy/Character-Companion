@@ -580,16 +580,20 @@ func _run() -> void:
 				{"id": "d3", "name": "Bandit", "art": "bandit", "c": 11, "r": 4}, {"id": "d4", "name": "Animated Armor", "art": "animated-armor", "c": 16, "r": 13},
 				{"id": "d5", "name": "Bandit", "art": "bandit", "c": 22, "r": 12}]
 			kg[2]["kind"] = ""
-			kmv._computed_cache = {"senses": [{"name": "Darkvision", "value": 60}]}
-			for way in [["short", "C"], ["rules", "D"]]:
+			# H: the same moment with no darkvision (a human), for the user's question (2026-12-10: "C is
+			# what the races without darvision see, and that D is what the races with darkvision see?").
+			var ways := [["short", "C", 60], ["rules", "D", 60], ["rules", "H", 0]]
+			for way in ways:
 				krec["dv"] = way[0]
+				kmv._computed_cache = {"senses": [{"name": "Darkvision", "value": way[2]}] if way[2] > 0 else []}
 				kmv.refresh()
 				await frames(3)
 				await _shot(kvp, kmv, out.path_join("dv-%s-torch.png" % way[1]))
 				print("dv %s torch: unseen %s" % [way[1], kmv._shade.unseen.keys().map(func(i): return krec.tokens[i].id)])
 			krec.tokens.remove_at(1)  # no light at all: Kheldar's darkvision alone
-			for way in [["short", "C"], ["rules", "D"]]:
+			for way in ways:
 				krec["dv"] = way[0]
+				kmv._computed_cache = {"senses": [{"name": "Darkvision", "value": way[2]}] if way[2] > 0 else []}
 				kmv.refresh()
 				await frames(3)
 				await _shot(kvp, kmv, out.path_join("dv-%s-dark.png" % way[1]))
