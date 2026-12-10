@@ -48,6 +48,7 @@ const MAGIC := ["missiles", "spell", "touch"]
 static var last: Array = []  # the sounds asked for, newest last (the tests read it)
 static var _prev := {}  # each event's last take, not picked again next time
 static var _beast_ms := -BEAST_GAP
+static var _asked := {}  # each event: when it was last asked for (µs), for natural_later
 
 static func on() -> bool:
 	var cf := ConfigFile.new()
@@ -74,6 +75,7 @@ static func play(tree: SceneTree, what: String, after := 0.0) -> void:
 	if not TAKES.has(what) or not on():
 		return
 	var f := take(what)
+	_asked[what] = Time.get_ticks_usec()
 	last.append(what)
 	if last.size() > 30:
 		last = last.slice(last.size() - 30)
@@ -100,11 +102,23 @@ static func natural(tree: SceneTree, d: int) -> void:
 	elif d == 1:
 		play(tree, "nat1")
 
+# A 20 or a 1 on an attack at a table: its critical hit or its womp sounds as the attack lands on
+# the map (attack_sounds). Should that not come within `wait` seconds (the DM's device didn't answer,
+# no token to fly from: the user, 2026-12-10, "let's do #4"), the 20's or the 1's own sound then.
+static func natural_later(tree: SceneTree, d: int, wait := 2.0) -> void:
+	if tree == null or not (d == 20 or d == 1):
+		return
+	var t0 := Time.get_ticks_usec()
+	var what := "crit" if d == 20 else "nat1"
+	await tree.create_timer(wait).timeout
+	if int(_asked.get(what, -1)) < t0:
+		natural(tree, d)
+
 # A new line in the table's history, on every device: its sound, on the device of whoever acted.
 static func for_line(net, e: Dictionary) -> void:
 	if net == null or not net.is_inside_tree() or not on() or e.get("undone", false) == true:
 		return
-	if Time.get_unix_time_from_system() - float(e.get("at", 0)) > FRESH:
+	if net.line_age(e) > FRESH:
 		return
 	var tree: SceneTree = net.get_tree()
 	match str(e.get("k", "")):

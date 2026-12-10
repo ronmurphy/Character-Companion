@@ -136,11 +136,10 @@ func _ready() -> void:
 			_fit()
 		queue_redraw())
 	# Areas cast at the table flash on the picture too (the user, 2026-12-09: the pegboard showed none).
-	var now := Time.get_unix_time_from_system()
 	var net = get_tree().root.get_node_or_null("TableNet")
 	if net != null:
 		for e in net.combat_log:
-			if str(e.get("k", "")) in ["area", "heal", "fx"] and now - float(e.get("at", 0)) >= 1.0:
+			if str(e.get("k", "")) in ["area", "heal", "fx"] and net.line_age(e) >= 1.0:
 				_flash_seen[str(e.get("id", ""))] = true  # only the new ones
 	set_process(true)
 
@@ -163,19 +162,18 @@ func _process(d: float) -> void:
 		_flash_check = 0.0
 		var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 		if net != null:
-			var now := Time.get_unix_time_from_system()
 			for e in net.combat_log:
 				var id := str(e.get("id", ""))
 				if str(e.get("k", "")) in ["heal", "fx"] and not _flash_seen.has(id):
 					_flash_seen[id] = true
 					if e.has("auras"):
 						queue_redraw()  # a ring on, or off (_draw_auras)
-					if now - float(e.get("at", 0)) < 8.0 and not e.get("undone", false):
+					if net.line_age(e) < 8.0 and not e.get("undone", false):
 						_token_fx(e, net)
 					continue
 				if str(e.get("k", "")) == "area" and not _flash_seen.has(id):
 					_flash_seen[id] = true
-					if now - float(e.get("at", 0)) < 8.0:
+					if net.line_age(e) < 8.0:
 						var f := {"area": Area.from_entry(e), "t0": Time.get_ticks_msec(), "fx": str(e.get("fx", "")),
 							"dt": str(e.get("dt", "")), "feet": int(e.get("feet", 20))}
 						if e.has("mx"):
@@ -192,8 +190,8 @@ func _process(d: float) -> void:
 		queue_redraw()
 
 # An attack (ui/fx/attack_fx.gd): from the attacker's token to its target's, on this picture.
-func _attack_in(e: Dictionary) -> void:
-	if Time.get_unix_time_from_system() - float(e.get("at", 0)) > AttackFx.FRESH:
+func _attack_in(e: Dictionary, net) -> void:
+	if net.line_age(e) > AttackFx.FRESH:
 		return
 	var a := {}
 	var b := {}
@@ -212,7 +210,7 @@ func _attack_in(e: Dictionary) -> void:
 # A heal, a teleport, a Wild Shape (ui/fx/spell_fx.gd token_effects): on the token, 3 squares wide.
 func _token_fx(e: Dictionary, net) -> void:
 	if str(e.get("fx", "")) == "attack":
-		_attack_in(e)
+		_attack_in(e, net)
 		return
 	for x in SpellFx.token_effects(e, toks, str(net.device_id())):
 		if SpellFx.shader(str(x.fx)) == null:

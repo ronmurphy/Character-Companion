@@ -24,6 +24,10 @@ class FakeNet extends Node:
 		return dm
 	func table_tokens() -> Array:
 		return toks
+	var came := {}  # as core/table_net.gd _came: when each line reached this device
+	func line_age(e: Dictionary) -> float:
+		var now := Time.get_unix_time_from_system()
+		return now - float(came[e.id]) if came.has(str(e.get("id", ""))) else now - float(e.get("at", 0))
 	func table_token(id: String) -> Dictionary:
 		for tk in toks:
 			if str(tk.get("id", "")) == id:
@@ -117,6 +121,14 @@ func _initialize() -> void:
 	Sfx.last = []
 	Sfx.for_line(net, {"k": "fx", "fx": "attack", "from_id": "g1", "to_id": "p1", "attack": "Scimitar", "type": "slashing", "how": "hit", "at": now - 30})
 	ok("an old line (a map opened later): nothing", Sfx.last.is_empty(), Sfx.last)
+	# A device whose clock is 30 s behind the DM's: a line that just came still plays.
+	net.came["skew"] = now
+	Sfx.for_line(net, {"id": "skew", "k": "fx", "fx": "attack", "from_id": "g1", "to_id": "p1", "attack": "Scimitar", "type": "slashing", "how": "hit", "at": now + 30})
+	ok("by when the line came, not the stamp of another device's clock", Sfx.last == ["blade_swing", "blade_hit"], Sfx.last)
+	net.came["late"] = now - 30
+	Sfx.last = []
+	Sfx.for_line(net, {"id": "late", "k": "fx", "fx": "attack", "from_id": "g1", "to_id": "p1", "attack": "Scimitar", "type": "slashing", "how": "hit", "at": now})
+	ok("a line that came 30 s ago, stamped now: nothing", Sfx.last.is_empty(), Sfx.last)
 	net.dm = false
 	Sfx.for_line(net, {"k": "area", "fx": "fire_ball", "dt": "fire", "dev": "phone-a", "fc": 2, "fr": 2, "at": now})
 	Sfx.for_line(net, {"k": "area", "fx": "fire_ball", "dt": "fire", "dev": "phone-b", "at": now})
@@ -127,6 +139,23 @@ func _initialize() -> void:
 	Sfx.natural(self, 1)
 	Sfx.natural(self, 12)
 	ok("a 20 and a 1 sound, a 12 doesn't", Sfx.last == ["nat20", "nat1"], Sfx.last)
+	# A 20 on an attack: the critical hit as it lands; with none coming, the 20's own sound after.
+	Sfx.last = []
+	Sfx.natural_later(self, 20, 0.3)
+	Sfx.natural_later(self, 1, 0.3)
+	Sfx.play(self, "crit", 0.1)
+	await create_timer(0.5).timeout
+	ok("a 20 whose critical hit came: no roar after", not Sfx.last.has("nat20"), Sfx.last)
+	ok("a 1 whose womp never came: the womp after a moment", Sfx.last.has("nat1"), Sfx.last)
+
+	# The table keeps when each line came (core/table_net.gd line_age), by this device's clock.
+	var tn = load("res://core/table_net.gd").new()
+	tn._log_merge({"id": "ahead", "k": "fx", "at": now + 30})
+	tn._log_merge({"id": "behind", "k": "fx", "at": now - 30})
+	ok("the table: a line just come is new, whatever its stamp", absf(tn.line_age(tn.log_entry("ahead"))) < 1.0 and absf(tn.line_age(tn.log_entry("behind"))) < 1.0,
+		[tn.line_age(tn.log_entry("ahead")), tn.line_age(tn.log_entry("behind"))])
+	ok("a line it never saw come: by its stamp", tn.line_age({"id": "x", "at": now - 20}) > 19.0)
+	tn.free()
 
 	# The switch.
 	ok("on by default", Sfx.on())

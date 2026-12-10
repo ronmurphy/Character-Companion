@@ -734,12 +734,33 @@ func log_put(e: Dictionary) -> void:
 			if peers[id].state == "in":
 				_send_to(peers[id], {"t": "log", "e": e})
 
+# When each history line reached this device, by this device's own clock: its effect on the map and
+# its sound play by when it came, not by the clock of the device that made it (the user,
+# 2026-12-10: "#2 for the sounds and the animations may be a important thing": a phone whose clock
+# is a few seconds off played neither). {id: unix time}.
+var _came := {}
+
+# Seconds since a history line reached this device. One from the whole history sent at joining:
+# long ago; one from before this device kept track (a history read back): by its own stamp.
+func line_age(e: Dictionary) -> float:
+	var now := Time.get_unix_time_from_system()
+	var id := str(e.get("id", ""))
+	if _came.has(id):
+		return now - float(_came[id])
+	return now - float(e.get("at", 0))
+
 func _log_merge(e: Dictionary) -> void:
 	var have := log_entry(str(e.id))
 	if have.is_empty():
 		combat_log.append(e.duplicate(true))
+		_came[str(e.id)] = Time.get_unix_time_from_system()
 		if combat_log.size() > LOG_MAX:
 			combat_log = combat_log.slice(combat_log.size() - LOG_MAX)
+			var kept := {}
+			for x in combat_log:
+				if _came.has(str(x.get("id", ""))):
+					kept[str(x.id)] = _came[str(x.id)]
+			_came = kept
 		# A player's death save: the DM sees the pass or fail (the user, 2026-12-07).
 		if str(e.get("k", "")) == "dsave" and is_dm() and str(e.get("dev", "")) != device_id() and is_inside_tree():
 			load("res://ui/hit_card.gd").death_card(get_tree(), _my_theme(), e)
@@ -3190,6 +3211,10 @@ func _guest_message(m: Dictionary) -> void:
 				_log_merge(m.e)
 		"log_all":
 			combat_log = m.get("list", []) if m.get("list") is Array else []
+			_came = {}
+			for x in combat_log:
+				if x is Dictionary:
+					_came[str(x.get("id", ""))] = 0.0  # came long ago: their effects and sounds don't play
 			combat_changed.emit()
 		"fight":
 			var was := fight

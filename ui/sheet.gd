@@ -1208,11 +1208,13 @@ func _d20(kind: String, ab: String, bonus: int, title := "") -> Array:
 	if r.skipped != "":
 		pre.append(["Left out this time: " + r.skipped, t.text2])
 	_last_d20 = {"d": d, "bonus": bonus, "minus": int(r.minus), "ms": Time.get_ticks_msec()}
-	# A 20 or a 1 sounds (core/sfx.gd), but not an attack's at a table with a target: its critical
-	# hit or its miss sounds as the attack lands on the map.
+	# A 20 or a 1 sounds (core/sfx.gd); an attack's at a table with a target as the attack lands on
+	# the map (its critical hit, its womp), or after a moment if that doesn't come.
 	if d == 20 or d == 1:
 		var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
-		if not (kind == "attack" and net != null and net.role != "" and not net.my_target().is_empty()):
+		if kind == "attack" and net != null and net.role != "" and not net.my_target().is_empty():
+			Sfx.natural_later(get_tree(), d)
+		else:
 			Sfx.natural(get_tree(), d)
 	return [txt, total, d, pre]
 

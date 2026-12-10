@@ -889,7 +889,6 @@ func _area_landed() -> void:
 	var net = TableNet.running(get_tree())
 	if net == null:
 		return
-	var now := Time.get_unix_time_from_system()
 	for e in net.combat_log:
 		var k := str(e.get("k", ""))
 		if k in ["area", "heal", "fx"] and not _burst_seen.has(str(e.id)):
@@ -897,10 +896,10 @@ func _area_landed() -> void:
 			if k != "area":
 				if e.has("auras"):
 					_canvas.queue_redraw()  # a ring on, or off (_draw_auras)
-				if now - float(e.get("at", 0)) < 8.0 and not e.get("undone", false):
+				if net.line_age(e) < 8.0 and not e.get("undone", false):
 					_one_landed(e, net)
 				continue
-			if now - float(e.get("at", 0)) < 8.0 and (e.has("c") or e.has("mx")):
+			if net.line_age(e) < 8.0 and (e.has("c") or e.has("mx")):
 				var from = Vector2(float(e.fc), float(e.fr)) if e.has("fc") else null
 				var area: Dictionary = Area.from_entry(e)
 				var mid := Vector2(float(e.mx), float(e.my)) if e.has("mx") else Vector2(float(e.get("c", 0)), float(e.get("r", 0)))
@@ -926,7 +925,8 @@ func _one_landed(e: Dictionary, net) -> void:
 
 # An attack (ui/fx/attack_fx.gd): from the attacker's token to its target's, both on this map.
 func _attack_landed(e: Dictionary) -> void:
-	if Time.get_unix_time_from_system() - float(e.get("at", 0)) > AttackFx.FRESH:
+	var net = TableNet.running(get_tree())
+	if net == null or net.line_age(e) > AttackFx.FRESH:
 		return
 	var a := {}
 	var b := {}
