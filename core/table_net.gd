@@ -2172,12 +2172,12 @@ func walls_changed(rec: Dictionary) -> void:
 	var walls: Array = Walls.of(rec)
 	var rooms: Array = Walls.rooms_of(rec)
 	if role == "host" and file == shared_file:
-		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec)}
+		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec)}
 		for id in peers:
 			if peers[id].state == "in":
 				_send_to(peers[id], msg)
 	elif role == "guest" and is_dm() and file == shared_file:
-		_queue(_out, {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec)})
+		_queue(_out, {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec)})
 
 # The host's own tokens changed (moved, added, renamed, removed): everyone gets the list.
 func tokens_changed(rec: Dictionary) -> void:
@@ -2449,6 +2449,19 @@ func _host_message(id: int, m: Dictionary) -> void:
 			if who == "all" and str(p.device) != dm_device():
 				return
 			show_aims(who)
+		"light":
+			# A player lights a torch (or puts it out) on their own token (the user, 2026-12-10:
+			# "players should have a carry torch option").
+			if p.state != "in" or str(m.get("file", "")) != shared_file:
+				return
+			var rec := host_rec()
+			for tk in rec.get("tokens", []):
+				if str(tk.get("owner", "")) == str(p.device):
+					tk["light"] = Walls.token_light(m)
+			MP.touch(rec)
+			_saved()
+			_send_tokens()
+			map_changed.emit()
 		"aim":
 			# A player's target (the user, 2026-12-07: "this pink ring player is targeting this
 			# monster"): the id of the token they're attacking, "" for nobody.
@@ -2521,6 +2534,8 @@ func _host_message(id: int, m: Dictionary) -> void:
 				host_rec()["walls"] = Walls.clean(m.get("walls", []))
 				host_rec()["rooms"] = Walls.clean_rooms(m.get("rooms", []))
 				host_rec()["fog"] = m.get("fog", false) == true
+				host_rec()["light"] = Walls.place(m)
+				host_rec()["lights"] = Walls.clean_lights(m.get("lights", []))
 				MP.touch(host_rec())
 				_saved()
 				walls_changed(host_rec())
@@ -2600,6 +2615,8 @@ func _dm_tokens(list: Array, gone: Array, order: Array = []) -> void:
 		for k in ["name", "color", "frame", "art", "size", "target"]:
 			if x.has(k):
 				tk[k] = str(x[k]).substr(0, 60)
+		if x.has("light"):
+			tk["light"] = Walls.token_light(x)  # the DM's Light tool: a token carries one
 		for k in ["hp", "hp_max"]:
 			if x.has(k):
 				tk[k] = clampi(int(x[k]), 0, 100000)
@@ -2806,6 +2823,23 @@ func aims_now() -> String:
 func aim_mine(file: String, target: String) -> void:
 	if role == "guest" and _tcp != null:
 		_queue(_out, {"t": "aim", "file": file, "target": target})
+
+# This device's player carries a light ("" puts it out): a guest asks the host (and shows it at
+# once); the host changes its own map and tells everyone.
+func light_my_token(kind: String) -> void:
+	var k := Walls.token_light({"light": kind})
+	for tk in table_tokens():
+		if tk is Dictionary and tk.get("me", false):
+			tk["light"] = k
+	if role == "guest" and _tcp != null:
+		_queue(_out, {"t": "light", "file": shared_file, "light": k})
+		map_changed.emit()
+	elif role == "host":
+		var rec := host_rec()
+		MP.touch(rec)
+		_saved()
+		_send_tokens()
+		map_changed.emit()
 
 # The shared map's tokens as this device has them (host or guest), [] off a table.
 func table_tokens() -> Array:
@@ -3124,6 +3158,8 @@ func _guest_message(m: Dictionary) -> void:
 					r["walls"] = Walls.clean(m.get("walls", []))
 					r["rooms"] = Walls.clean_rooms(m.get("rooms", []))
 					r["fog"] = m.get("fog", false) == true
+					r["light"] = Walls.place(m)
+					r["lights"] = Walls.clean_lights(m.get("lights", []))
 					_saved()
 					map_changed.emit()
 					break

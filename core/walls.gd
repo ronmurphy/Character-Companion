@@ -1165,3 +1165,149 @@ static func area_polys(rooms: Array, i: int) -> Array:
 					next.append(got[k])
 		polys = next
 	return polys.filter(func(p): return p.size() >= 3 and absf(_area(p)) > 0.01)
+
+# ---- Light (the user, 2026-12-10: "walls, doors, light sources"; mockups/shots/app/light-options.jpg
+# B, and "a darkvision player ... should have that vision equivalent on their map ... a player that
+# does not have dark vision (humans) won't have this, it will be black"). Light stops at walls and
+# closed doors (a window and an open door let it through); the light is the same on every screen,
+# darkvision is each player's own.
+
+const DARK := 0  # light_image's levels
+const GREY := 64  # dark, but seen with darkvision (in grey)
+const DIM := 160
+const BRIGHT := 255
+
+# The lights a token can carry or the DM can put down, [bright, dim (the whole reach)] in feet:
+# the free rules' (a torch: 20 ft bright and 20 ft more dim); a brazier is ours.
+const LIGHTS := {"torch": [20, 40], "lantern": [30, 60], "candle": [5, 10], "brazier": [10, 20]}
+const PLACES := ["day", "dim", "dark"]  # the place's own light (rec.light): daylight, dim, dark
+
+static func place(rec: Dictionary) -> String:
+	var p := str(rec.get("light", "day"))
+	return p if p in PLACES else "day"
+
+# The lights put down on the map: [{"at": [c, r] (squares, a square's middle), "k": a LIGHTS kind}].
+static func lights_of(rec: Dictionary) -> Array:
+	return rec.get("lights", []) if rec.get("lights") is Array else []
+
+# A list as it came over the network: only well-formed lights, at most 200.
+static func clean_lights(list) -> Array:
+	var out := []
+	if not (list is Array):
+		return out
+	for l in list:
+		if out.size() >= 200:
+			break
+		if not (l is Dictionary) or not (l.get("at") is Array) or (l.at as Array).size() != 2 or not LIGHTS.has(str(l.get("k", ""))):
+			continue
+		var p := Vector2(float(l.at[0]), float(l.at[1]))
+		if p.is_finite() and absf(p.x) + absf(p.y) < 100000.0:
+			out.append({"at": [_n(p.x), _n(p.y)], "k": str(l.k)})
+	return out
+
+# A token's light ("" none), as kept: only a LIGHTS kind.
+static func token_light(tk: Dictionary) -> String:
+	var k := str(tk.get("light", ""))
+	return k if LIGHTS.has(k) else ""
+
+static func stops_light(w: Dictionary) -> bool:
+	return str(w.get("k", "wall")) != "window" and shut(w)
+
+# Where light (or a look) from `at` reaches, out to `radius` squares: a ray cast against the walls
+# that stop it, as a polygon (star-shaped round `at`). Rays evenly round the circle, and two either
+# side of each wall end, so a shadow's edge is sharp.
+static func sight_poly(walls: Array, at: Vector2, radius: float, n := 128) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if radius <= 0.0 or not at.is_finite():
+		return out
+	var segs := []
+	var angles := PackedFloat32Array()
+	for k in n:
+		angles.append(TAU * k / n)
+	var ends := {}
+	for w in walls:
+		if not (w is Dictionary) or not stops_light(w):
+			continue
+		var a := a_of(w)
+		var b := b_of(w)
+		if Geometry2D.get_closest_point_to_segment(at, a, b).distance_to(at) >= radius:
+			continue
+		segs.append([a, b])
+		for p in [a, b]:
+			var key := Vector2i(roundi(p.x * 100.0), roundi(p.y * 100.0))
+			if ends.has(key) or p.distance_to(at) >= radius or p.distance_to(at) < 0.001:
+				continue
+			ends[key] = true
+			var ang := fposmod((p - at).angle(), TAU)
+			angles.append(fposmod(ang - 0.0005, TAU))
+			angles.append(fposmod(ang + 0.0005, TAU))
+	angles.sort()
+	for ang in angles:
+		var far := at + Vector2.from_angle(ang) * radius
+		var best := radius
+		for s in segs:
+			var hit: Variant = Geometry2D.segment_intersects_segment(at, far, s[0], s[1])
+			if hit != null:
+				var d: float = at.distance_to(hit)
+				if d > 0.0001 and d < best:
+					best = d
+		out.append(at + Vector2.from_angle(ang) * best)
+	return out
+
+# The light as a picture over the squares from..to, k pixels a square (as fog_image): DARK, DIM
+# or BRIGHT. base: the place's light ("day", "dim" or "dark"). lights: [{"at": Vector2, "bright":
+# squares, "dim": squares (the whole reach)}]. Daylight: null (all bright, nothing to draw).
+static func light_image(walls: Array, base: String, lights: Array, from: Vector2, to: Vector2, k := 8) -> Image:
+	if base != "dim" and base != "dark":
+		return null
+	var p := _pic_size(from, to, k)
+	var data := PackedByteArray()
+	data.resize(p.w * p.h)
+	data.fill(DIM if base == "dim" else DARK)
+	# Dim first, then bright, each polygon on its own (the fill is even-odd: two overlapping in one
+	# go would cancel), so where lights overlap the brighter wins.
+	if base == "dark":
+		for l in lights:
+			data = _fill(data, p.w, p.h, [sight_poly(walls, l.at, float(l.dim))], from, p.k, DIM)
+	for l in lights:
+		data = _fill(data, p.w, p.h, [sight_poly(walls, l.at, float(l.bright))], from, p.k, BRIGHT)
+	return Image.create_from_data(p.w, p.h, false, Image.FORMAT_L8, data)
+
+# Darkvision on this screen (a player's own token: "a player that does not have dark vision (humans)
+# won't have this, it will be black"): 255 where it sees, round each seer out to its range and up to
+# the walls. seers: [{"at": Vector2, "range": squares}]. None: null.
+static func sight_image(walls: Array, seers: Array, from: Vector2, to: Vector2, k := 8) -> Image:
+	if seers.is_empty():
+		return null
+	var p := _pic_size(from, to, k)
+	var data := PackedByteArray()
+	data.resize(p.w * p.h)
+	data.fill(0)
+	for s in seers:
+		data = _fill(data, p.w, p.h, [sight_poly(walls, s.at, float(s.range))], from, p.k, 255)
+	return Image.create_from_data(p.w, p.h, false, Image.FORMAT_L8, data)
+
+# A picture's size for the squares from..to, k pixels a square at most (at most about a million
+# pixels): {w, h, k (pixels a square, across and down)}.
+static func _pic_size(from: Vector2, to: Vector2, k: int) -> Dictionary:
+	var size := (to - from).max(Vector2.ONE)
+	k = clampi(mini(k, int(sqrt(1048576.0 / (size.x * size.y)))), 1, 16)
+	var w := clampi(ceili(size.x * k), 1, 4096)
+	var h := clampi(ceili(size.y * k), 1, 4096)
+	return {"w": w, "h": h, "k": Vector2(w / size.x, h / size.y)}
+
+# The light at a point (in squares), from a light_image (and sight_image) over from..to: BRIGHT,
+# DIM, GREY (dark, but seen with darkvision) or DARK. Off the picture or no picture: BRIGHT.
+static func light_at(img: Image, from: Vector2, to: Vector2, p: Vector2, sight: Image = null) -> int:
+	var v := _px(img, from, to, p, BRIGHT)
+	if v == DARK and _px(sight, from, to, p, 0) > 127:
+		return GREY
+	return v
+
+static func _px(img: Image, from: Vector2, to: Vector2, p: Vector2, none: int) -> int:
+	if img == null:
+		return none
+	var q := (p - from) / (to - from).max(Vector2.ONE) * Vector2(img.get_size())
+	if q.x < 0 or q.y < 0 or q.x >= img.get_width() or q.y >= img.get_height():
+		return none
+	return roundi(img.get_pixel(int(q.x), int(q.y)).r * 255.0)

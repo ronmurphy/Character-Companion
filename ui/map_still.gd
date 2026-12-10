@@ -16,6 +16,7 @@ const Themes := preload("res://ui/themes.gd")
 const Area := preload("res://core/area.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const AttackFx := preload("res://ui/fx/attack_fx.gd")
+const MapShade := preload("res://ui/fx/map_shade.gd")
 
 signal done(r: Dictionary)
 signal tapped(at: Vector2i, tk: Dictionary)  # a tap (not a drag): the square, and the token there ({} for none)
@@ -44,6 +45,9 @@ var area_spec := {}
 var aim = null  # Vector2, in squares: where the area points or sits
 var me_tok := {}
 var sq_feet := 5
+var ch: Dictionary = {}  # this player's character (their darkvision)
+var _shade: Control  # the fog and the dark over the picture (ui/fx/map_shade.gd), as on the map sideways
+var _vision := -1  # this player's darkvision in feet, from their sheet (-1: not read yet)
 
 static func make(net, ch: Dictionary, theme: Dictionary, chosen: Dictionary = {}) -> Control:
 	if net == null:
@@ -51,6 +55,7 @@ static func make(net, ch: Dictionary, theme: Dictionary, chosen: Dictionary = {}
 	var p = load("res://ui/map_still.gd").new()
 	p.t = theme
 	p.picked = chosen
+	p.ch = ch
 	p.clip_contents = true
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	if not p.renew(net):
@@ -83,10 +88,38 @@ func renew(net) -> bool:
 		sq = Vector2(float(g.w) * ts.x, float(g.get("h", g.w)) * ts.y)
 	toks = (rec.get("tokens", []) as Array).duplicate(true)
 	sq_feet = MP.feet(rec)
+	_shade_renew(net, rec)
 	if _fit_for == Vector2.ZERO and size.x > 0:
 		_fit()
 	queue_redraw()
 	return true
+
+# The fog and the dark, as on the map sideways (the review, 2026-12-10: the phone held upright
+# showed the hidden rooms and the monsters in them): a monster a player doesn't see isn't drawn,
+# named or listed here.
+func _shade_renew(net, rec: Dictionary) -> void:
+	if _shade == null:
+		_shade = MapShade.new()
+	if _shade.get_parent() == null and _back != null:
+		_back.add_child(_shade)
+	var dm: bool = net.is_dm()
+	var me := {}
+	for tk in toks:
+		if tk is Dictionary and tk.get("me", false):
+			me = tk
+	if _vision < 0:
+		_vision = 0
+		for s in load("res://core/engine.gd").compute(ch).get("senses", []) if not ch.is_empty() else []:
+			if s is Dictionary and str(s.get("name", "")).to_lower() == "darkvision":
+				_vision = int(s.get("value", 0))
+	_shade.renew(rec, toks, tex, -g0 / sq, (Vector2(tex.get_size()) - g0) / sq, dm, me, _vision if not dm else 0)
+	_shade.visible = _shade.fog_img != null or _shade.light_img != null
+	if not dm and _shade.visible and not _shade.unseen.is_empty():
+		var keep := []
+		for i in toks.size():
+			if not _shade.unseen.has(i):
+				keep.append(toks[i])
+		toks = keep
 
 func _ready() -> void:
 	# The map's picture is drawn behind, by its own layer, so a spell's effect can play between it
@@ -98,6 +131,8 @@ func _ready() -> void:
 	_back.draw.connect(_draw_back)
 	add_child(_back, false, Node.INTERNAL_MODE_FRONT)
 	draw.connect(_back.queue_redraw)
+	if _shade != null and _shade.get_parent() == null:
+		_back.add_child(_shade)
 	SpellFx.warm_up.call_deferred(self)  # the spell effects ready before the first one plays
 	resized.connect(func():
 		if size != _fit_for:
@@ -124,6 +159,8 @@ var _flash_check := 0.0
 
 func _process(d: float) -> void:
 	_aura_step(d)
+	if _shade != null:
+		_shade.step(d)
 	_flash_check += d
 	if _flash_check >= 0.4:
 		_flash_check = 0.0
@@ -409,6 +446,8 @@ func _draw_back() -> void:
 	_back.draw_set_transform(_off, 0.0, Vector2(_scale, _scale))
 	_back.draw_texture(tex, Vector2.ZERO)
 	_back.draw_set_transform(Vector2.ZERO)
+	if _shade != null:
+		_shade.lay(Rect2(_off, Vector2(tex.get_size()) * _scale))
 
 func _draw() -> void:
 	if tex == null:
@@ -464,6 +503,8 @@ func _draw() -> void:
 			draw_polyline(ring, rc, 3.0 * K.S, true)
 		else:
 			draw_polyline(ring, t.accent, 3.0 * K.S, true)
+		if MapShade.Walls.token_light(tk) != "":
+			MapShade.flame(self, at + Vector2(r * 0.74, r * 0.74), maxf(r * 0.36, 6 * K.S))  # it carries a light
 		names.append([at, r, str(tk.get("name", "?")), rc, on])
 	# The names last, over every token, each where it meets no other name (top ones first).
 	var placed := []
@@ -673,6 +714,8 @@ func _zoom(by: float, about: Vector2) -> void:
 func _gui_input(ev: InputEvent) -> void:
 	if tex == null:
 		return  # the question around the picture, not the picture
+	if _shade != null and not (ev is InputEventMouseMotion and ev.button_mask == 0):
+		_shade.touched = Time.get_ticks_msec()  # the fog drifts again
 	var mobile := OS.has_feature("mobile")  # a touch there comes as a mouse event too: one of them
 	if ev is InputEventScreenTouch and mobile:
 		if ev.pressed:

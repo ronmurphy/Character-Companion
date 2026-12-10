@@ -1081,6 +1081,36 @@ func _initialize() -> void:
 	eq("fog: the big room's button sits well away from its closet's (the roomiest spot); a box's stays in its centre",
 		[Rect2(2, 2, 2, 2).grow(1.5).has_point(fg_mid), Geometry2D.is_point_in_polygon(fg_mid, Wl.pts_of(fg_rec.rooms[0])), Wl.middle(Wl.pts_of(fg_rec.rooms[1]))], [false, true, Vector2(3, 3)])
 	eq("fog: a revealed room stays revealed over the network", Wl.clean_rooms([{"id": "a", "pts": [[0, 0], [2, 0], [2, 2]], "shown": true}])[0].shown, true)
+	# Light (the user, 2026-12-10: light stops at walls; darkvision is each player's own, "a player that does not have dark vision (humans) won't have this, it will be black").
+	var lt_w := []
+	Wl.outline(lt_w, Wl.box_pts(Vector2i(0, 0), Vector2i(10, 10)), "")
+	lt_w.append(Wl.make(Vector2(5, 0), Vector2(5, 6)))
+	var lt_torch := [{"at": Vector2(2.5, 2.5), "bright": 4.0, "dim": 8.0}]
+	var lt_at := func(walls: Array, base: String, lights: Array, seers: Array, p: Vector2) -> int:
+		var a := Vector2(-1, -1)
+		var b := Vector2(12, 12)
+		return Wl.light_at(Wl.light_image(walls, base, lights, a, b), a, b, p, Wl.sight_image(walls, seers, a, b))
+	eq("light: a torch's bright and dim; behind a wall dark; past the wall's end dim; outside the room dark",
+		[lt_at.call(lt_w, "dark", lt_torch, [], Vector2(2.5, 5.5)), lt_at.call(lt_w, "dark", lt_torch, [], Vector2(2.5, 9.5)), lt_at.call(lt_w, "dark", lt_torch, [], Vector2(7.5, 2.5)),
+		lt_at.call(lt_w, "dark", lt_torch, [], Vector2(6.5, 9.0)), lt_at.call(lt_w, "dark", lt_torch, [], Vector2(11, 2.5))], [Wl.BRIGHT, Wl.DIM, Wl.DARK, Wl.DIM, Wl.DARK])
+	var lt_win := lt_w.duplicate(true)
+	lt_win[-1].k = "window"
+	var lt_door := lt_w.duplicate(true)
+	lt_door[-1].k = "door"
+	var lt_open := lt_door.duplicate(true)
+	lt_open[-1].open = true
+	eq("light: through a window and an open door, not a closed door",
+		[lt_at.call(lt_win, "dark", lt_torch, [], Vector2(7.5, 2.5)), lt_at.call(lt_door, "dark", lt_torch, [], Vector2(7.5, 2.5)), lt_at.call(lt_open, "dark", lt_torch, [], Vector2(7.5, 2.5))], [Wl.DIM, Wl.DARK, Wl.DIM])
+	var lt_dv := [{"at": Vector2(8.5, 2.5), "range": 3.0}]
+	eq("light: darkvision sees the dark in grey, only on its own screen and not through a wall; a torch's light wins over it",
+		[lt_at.call(lt_w, "dark", lt_torch, lt_dv, Vector2(7.5, 2.5)), lt_at.call(lt_w, "dark", lt_torch, [], Vector2(7.5, 2.5)), lt_at.call(lt_w, "dark", [], lt_dv, Vector2(4.5, 2.5)), lt_at.call(lt_w, "dark", lt_torch, [{"at": Vector2(2.5, 6.5), "range": 3.0}], Vector2(2.5, 5.5))],
+		[Wl.GREY, Wl.DARK, Wl.DARK, Wl.BRIGHT])
+	eq("light: a dim place is dim outside the lights; daylight has no picture (all bright)",
+		[lt_at.call(lt_w, "dim", lt_torch, [], Vector2(11, 2.5)), lt_at.call(lt_w, "dim", lt_torch, [], Vector2(2.5, 3.5)), Wl.light_image(lt_w, "day", lt_torch, Vector2.ZERO, Vector2(10, 10)) == null, lt_at.call(lt_w, "day", [], [], Vector2(7.5, 2.5))], [Wl.DIM, Wl.BRIGHT, true, Wl.BRIGHT])
+	var lt_box := []
+	Wl.outline(lt_box, Wl.box_pts(Vector2i(0, 0), Vector2i(3, 3)), "")
+	eq("light: a look with no walls is a circle; in a closed box, the box",
+		[snappedf(absf(Wl._area(Wl.sight_poly([], Vector2.ZERO, 2.0))), 0.1), snappedf(absf(Wl._area(Wl.sight_poly(lt_box, Vector2(1.5, 1.5), 10.0))), 0.1), Wl.sight_poly(lt_box, Vector2(1.5, 1.5), 0.0).size()], [12.6, 9.0, 0])
 	eq("area: Thunderwave's 15-ft cube touches the caster on the side asked, never over them", [Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(6, 4)), Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(1, 4))], [Rect2(6, 4, 3, 3), Rect2(2, 4, 3, 3)])
 	var back_a: Dictionary = Ar.from_entry(Ar.to_entry(cone_a))
 	eq("area: a cone as plain numbers and back (the history)", [back_a.shape, back_a.at, back_a.dir], ["cone", Vector2(1, 0.5), Vector2(1, 0)])

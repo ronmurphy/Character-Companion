@@ -584,7 +584,7 @@ func _draw_map_inner() -> void:
 			continue
 		var at := _span_center(_drag_to, _span(tk)) if i == _drag_token else _token_pos(i, tk, bench)
 		var r2 := _bench_r() if bench.has(i) and i != _drag_token else _token_r(tk, sq.x)
-		var fade := 0.75 if bench.has(i) and i != _drag_token else (0.6 if _fogged.has(i) and i != _drag_token else 1.0)
+		var fade := 0.75 if bench.has(i) and i != _drag_token else (0.6 if _unseen(i) and i != _drag_token else 1.0)
 		_draw_token(c, tk, at, r2, i == _sel or i == _drag_token, fade)
 		if not bench.has(i):
 			_tok_drawn.append([tk, at, r2])
@@ -596,7 +596,9 @@ func _draw_map_inner() -> void:
 			c.draw_circle(bc, br, Color(0.1, 0.1, 0.16, 0.95))
 			c.draw_arc(bc, br, 0, TAU, 24, Color(1, 1, 1, 0.8), 1.2 * K.S, true)
 			_text_mid(c, t.fb, bc + Vector2(0, br * 1.3 * 0.34), "z", br * 1.3, Color(0.8, 0.85, 1.0))
-
+		if not bench.has(i) and Walls.token_light(tk) != "":
+			MapShade.flame(c, at + Vector2(r2 * 0.74, r2 * 0.74), maxf(r2 * 0.36, 7 * K.S))  # it carries a light
+	_draw_floor_lights(c)
 	_draw_auras()
 	_draw_targets(c, toks, bench, sq.x)
 	_draw_order(c, toks, bench, sq.x)
@@ -609,69 +611,63 @@ func _draw_map_inner() -> void:
 	_draw_bursts(c)
 	_draw_swings(c)
 
-# ---------- fog of war (the user, 2026-12-10; core/walls.gd fog_image, ui/fx/fog.gdshader) ----------
+# ---------- fog of war and light (the user, 2026-12-10; ui/fx/map_shade.gd) ----------
 # Once the DM switches fog on for a map, the players see only the rooms the DM revealed: the rest is
-# dark, softly clouded, and a monster (any token not a player's) under it isn't drawn and can't be
-# tapped. The DM sees through it, dimmed, with the monsters there dimmed too. Over the map's picture
-# (a child of _back), under the walls and the tokens.
-const FOG_SHADER := preload("res://ui/fx/fog.gdshader")
-var _fog_rect: ColorRect
-var _fog_key := []
-var _fog_img: Image
-var _fog_from := Vector2.ZERO
-var _fog_to := Vector2.ONE
-var _fog_t := 0.0
-var _fog_set := 0.0
-var _fogged := {}  # token index → true: under the fog (hidden from a player, dimmed for the DM)
-var _fog_touch := 0  # when the map was last touched (msec): the drift rests after a minute without
-var _fog_dm := false
+# dark, softly clouded. With the place Dim or Dark (the Light tool), light stops at the walls and
+# each player's darkvision sees the dark in grey on their own screen. A monster (any token not a
+# player's) under the fog or in the dark isn't drawn and can't be tapped; the DM sees through both,
+# dimmed, with the monsters there dimmed too. Over the map's picture (a child of _back), under the
+# walls and the tokens.
+const MapShade := preload("res://ui/fx/map_shade.gd")
+var _shade: Control  # MapShade
 
 func _fog_update(toks: Array) -> void:
 	var rec := current()
-	_fogged = {}
-	if _tex == null or not Walls.fog_on(rec):
-		if is_instance_valid(_fog_rect):
-			_fog_rect.visible = false
-		_fog_img = null
-		_fog_key = []
+	if _tex == null or (not Walls.fog_on(rec) and Walls.place(rec) == "day"):
+		if is_instance_valid(_shade):
+			_shade.visible = false
+			_shade.unseen = {}
 		return
+	if not is_instance_valid(_shade):
+		_shade = MapShade.new()
+		_back.add_child(_shade)
 	var g := _grid()
 	var from: Vector2 = -g[0] / g[1]
 	var to: Vector2 = (Vector2(_tex.get_size()) - g[0]) / g[1]
-	var key := [Walls.rooms_of(rec).hash(), from, to]
-	if not is_instance_valid(_fog_rect):
-		_fog_rect = ColorRect.new()
-		_fog_rect.name = "Fog"
-		_fog_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var mat := ShaderMaterial.new()
-		mat.shader = FOG_SHADER
-		_fog_rect.material = mat
-		_back.add_child(_fog_rect)
-		_fog_key = []
-	if key != _fog_key:
-		_fog_key = key
-		_fog_touch = Time.get_ticks_msec()  # a room revealed: drift a while
-		_fog_from = from
-		_fog_to = to
-		_fog_img = Walls.fog_image(rec, from, to)
-		(_fog_rect.material as ShaderMaterial).set_shader_parameter("mask", ImageTexture.create_from_image(_fog_img))
-		(_fog_rect.material as ShaderMaterial).set_shader_parameter("squares", to - from)
-	_fog_dm = _dm_here()
-	(_fog_rect.material as ShaderMaterial).set_shader_parameter("see", 1.0 if _fog_dm else 0.0)
+	var mi := _my_token()
+	var dm := _dm_here()
+	_shade.renew(rec, toks, _tex, from, to, dm, toks[mi] if mi >= 0 and not dm else {}, _darkvision() if mi >= 0 and not dm else 0)
 	var a := _sq_px(from)
-	_fog_rect.position = a
-	_fog_rect.size = _sq_px(to) - a
-	_fog_rect.visible = true
-	for i in toks.size():
-		var tk = toks[i]
-		if not (tk is Dictionary) or tk.get("me", false) or str(tk.get("owner", "")) != "":
-			continue  # a player's token always shows
-		var n := _span(tk)
-		var mid := Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2(n, n) / 2.0
-		if not Walls.fog_seen(_fog_img, _fog_from, _fog_to, mid):
-			_fogged[i] = true
-	if not _fog_dm:
+	_shade.lay(Rect2(a, _sq_px(to) - a))
+	_shade.visible = true
+	if _shade.drifts():
 		set_process(true)  # it drifts
+
+# The lights put down on the map, as small flames: the DM's screen only (the players see their light).
+func _draw_floor_lights(c: Control) -> void:
+	var ls := Walls.lights_of(current())
+	if ls.is_empty() or not _dm_here():
+		return
+	var tool_on: bool = _drawing() and walls_edit.tool == "light"
+	var day := Walls.place(current()) == "day"
+	for l in ls:
+		if l is Dictionary and l.get("at") is Array:
+			var at := _sq_px(Vector2(float(l.at[0]), float(l.at[1])))
+			c.draw_set_transform(Vector2.ZERO)
+			MapShade.flame(c, at, (11.0 if tool_on else 8.0) * K.S)
+			if day:
+				c.draw_circle(at, (11.0 if tool_on else 8.0) * K.S, Color(0, 0, 0, 0.45))  # daylight: unlit
+
+# This player's darkvision in feet, from their sheet (0: none, "it will be black").
+func _darkvision() -> int:
+	for s in _computed().get("senses", []):
+		if s is Dictionary and str(s.get("name", "")).to_lower() == "darkvision":
+			return int(s.get("value", 0))
+	return 0
+
+# A token under the fog or in the dark (hidden from a player, dimmed for the DM).
+func _unseen(i: int) -> bool:
+	return is_instance_valid(_shade) and _shade.visible and _shade.unseen.has(i)
 
 # The Fog tool's Reveal (hidden room) and Hide (revealed room) in each room's middle, over the tokens.
 func _draw_fog_pills(c: Control) -> void:
@@ -698,24 +694,17 @@ func fog_hides_id(id: String) -> bool:
 	var i := _token_index(id) if id != "" else -1
 	return i >= 0 and _fog_hides(i)
 
-# A token the player here doesn't see (under the fog).
+# A token the player here doesn't see (under the fog, or in the dark).
 func _fog_hides(i: int) -> bool:
-	return _fogged.has(i) and not _fog_dm
+	return _unseen(i) and not _shade.dm
 
 func _fog_drifts() -> bool:
-	return is_instance_valid(_fog_rect) and _fog_rect.visible and not _fog_dm and is_visible_in_tree() and Time.get_ticks_msec() - _fog_touch < 60000
+	return is_instance_valid(_shade) and _shade.visible and _shade.drifts()
 
-# The players' fog drifts: 5 steps a second on a phone or tablet, 10 on a computer (slow enough
-# that the steps don't show), and rests a minute after the map was last touched (the battery,
-# through a long session); a touch sets it going again.
+# The players' fog drifts, and rests a minute after the map was last touched; a touch sets it going again.
 func _fog_step(d: float) -> void:
-	if not _fog_drifts():
-		return
-	_fog_t += d
-	if _fog_t - _fog_set < (0.2 if OS.has_feature("mobile") else 0.1):
-		return
-	_fog_set = _fog_t
-	(_fog_rect.material as ShaderMaterial).set_shader_parameter("t", _fog_t)
+	if _fog_drifts():
+		_shade.step(d)
 
 # ---------- area spells (ui/area_place.gd places one; the burst shows where one landed) ----------
 
@@ -1856,7 +1845,8 @@ static func _ink(bg: Color) -> Color:
 func _on_input(ev: InputEvent) -> void:
 	var _t0 := Time.get_ticks_usec()
 	if not (ev is InputEventMouseMotion and ev.button_mask == 0):
-		_fog_touch = Time.get_ticks_msec()  # the fog drifts again (_fog_drifts)
+		if is_instance_valid(_shade):
+			_shade.touched = Time.get_ticks_msec()  # the fog drifts again (_fog_drifts)
 		if _fog_drifts():
 			set_process(true)
 	_on_input_inner(ev)
@@ -1958,8 +1948,8 @@ func _down(p: Vector2) -> void:
 	_held = false
 	if _drawing():
 		_drag_token = -1  # a DM tool: a tap draws; for Box, Round, Door, Window a drag draws too
-		if walls_edit.drags() or walls_edit.tool == "handles":
-			walls_edit.press_at(p)  # Handles: a press on a wall's end grabs it (else the drag moves the map)
+		if walls_edit.drags() or walls_edit.tool in ["handles", "light"]:
+			walls_edit.press_at(p)  # Handles: a press on a wall's end grabs it; Light: on a light (else the drag moves the map)
 		return
 	if area_place == null or not is_instance_valid(area_place):
 		_hold_start()

@@ -1,0 +1,38 @@
+// The dark over the map's picture where no light falls (ui/fx/map_shade.gd; core/walls.gd
+// light_image, sight_image; the user, 2026-12-10, mockups/shots/app/light-options.jpg B). Light
+// levels in the mask: 0 dark, 0.63 dim, 1 bright. Where this player's darkvision reaches (sight),
+// the dark shows the picture in grey and dim light is clear ("a player that does not have dark
+// vision (humans) won't have this, it will be black"). The DM's screen (see = 1): see-through, no grey.
+shader_type canvas_item;
+uniform sampler2D mask : filter_linear, repeat_disable;
+uniform sampler2D sight : filter_linear, repeat_disable;
+uniform sampler2D pic : filter_linear, repeat_disable;  // the map's picture, under this rect exactly
+uniform float has_sight = 0.0;
+uniform vec2 squares = vec2(36.0, 27.0);  // the rect's size in squares
+uniform float soft = 0.14;  // how far a light's edge spreads, in squares
+uniform float see = 0.0;  // the DM: 1
+
+float lv(vec2 uv) { return texture(mask, uv).r; }
+
+void fragment() {
+	vec2 px = soft / squares;
+	float m = lv(UV) * 0.4 + 0.15 * (lv(UV + vec2(px.x, 0.0)) + lv(UV - vec2(px.x, 0.0)) + lv(UV + vec2(0.0, px.y)) + lv(UV - vec2(0.0, px.y)));
+	float dimv = 160.0 / 255.0;
+	float up = clamp(m / dimv, 0.0, 1.0);  // 0 dark .. 1 dim
+	float br = clamp((m - dimv) / (1.0 - dimv), 0.0, 1.0);  // 0 dim .. 1 bright
+	float a = mix(mix(mix(0.94, 0.42, see), mix(0.5, 0.2, see), up), 0.0, br);
+	float s = has_sight * texture(sight, UV).r * (1.0 - see);
+	a *= 1.0 - s * up;  // darkvision: dim light is as clear as bright
+	vec3 pre = vec3(0.015, 0.018, 0.03) * a;
+	// Darkvision in the dark: the picture in grey, a little dark and cool, instead of black.
+	float g = s * (1.0 - up);
+	vec3 src = texture(pic, UV).rgb;
+	vec3 grey = vec3(dot(src, vec3(0.3, 0.59, 0.11))) * vec3(0.6, 0.64, 0.72);
+	pre = mix(pre, grey, g);
+	a = mix(a, 1.0, g);
+	// The lights' warmth over bright light.
+	float wa = 0.09 * br;
+	pre += vec3(1.0, 0.62, 0.28) * wa * (1.0 - a);
+	a += wa * (1.0 - a);
+	COLOR = vec4(a > 0.001 ? pre / a : vec3(0.0), a);
+}

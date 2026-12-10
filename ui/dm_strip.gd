@@ -29,7 +29,7 @@ const BTN := 42.0  # a button, in units: about a finger
 # its own swipe (the user, 2026-12-10: "android reads it as, swipe right to hide").
 const EDGE := 40.0
 const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "handles", "erase", "undo", "", "snap", "", "light", "fog"]
-const SOON := ["light"]
+const SOON := []
 const NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "merge": "Merge rooms", "door": "Door", "window": "Window",
 	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog"}
 const HOW := {
@@ -42,7 +42,11 @@ const HOW := {
 	"handles": "Drag a wall's end (a square handle): the walls there follow. Let go near another end or on a wall: they join there.",
 	"erase": "Tap a wall, door or window. Tap inside a room, away from its walls, to take the room away.",
 	"fog": "Tap Reveal in a room's middle: the players see that room. Hide covers it again. A room inside a room reveals on its own.",
+	"light": "Tap a token: it carries the light picked below (again: out). Tap the floor: the light stays there; tap it to put it out, drag it to move it.",
 }
+# The Light tool (the user, 2026-12-10: "walls, doors, light sources"; mockups/shots/app/light-options.jpg).
+const LIGHT_KINDS := ["torch", "lantern", "candle", "brazier"]
+const PLACE_NAMES := {"day": "Daylight", "dim": "Dim", "dark": "Dark"}
 
 var mv
 var tool := ""
@@ -72,7 +76,10 @@ var _grab_moved := false
 var _loose: Array = []  # the loose ends, worked out again when the walls change
 var _loose_for = null
 var _loose_n := -1
-var _fog_bar: Control
+var _fog_bar: Control  # the Fog tool's bar along the bottom, or the Light tool's
+var light_kind := "torch"  # the Light tool's light, for the next tap
+var _light_grab := -1  # a light put down, being dragged (its index in rec.lights)
+var _light_moved := false
 var _pills_for := []  # the rooms' hash the Reveal buttons were worked out for
 var _pills := []  # [room index, where (squares), shown]
 
@@ -386,11 +393,11 @@ func pick(k: String) -> void:
 # Whether the map's taps and drags come here (a tool is picked), and whether a one-finger drag
 # draws (else it moves the map).
 func drawing() -> bool:
-	return tool in ["box", "shape", "round", "merge", "door", "window", "handles", "erase", "fog"]
+	return tool in ["box", "shape", "round", "merge", "door", "window", "handles", "erase", "fog", "light"]
 
 # Whether a one-finger drag draws (else it moves the map): Handles only from a handle.
 func drags() -> bool:
-	return tool in ["box", "round", "door", "window"] or (tool == "handles" and not _grabbed.is_empty())
+	return tool in ["box", "round", "door", "window"] or (tool == "handles" and not _grabbed.is_empty()) or (tool == "light" and _light_grab >= 0)
 
 func press_at(p: Vector2) -> void:
 	press = mv.squares_at(p)
@@ -398,6 +405,9 @@ func press_at(p: Vector2) -> void:
 	path = PackedVector2Array([press])
 	if tool == "handles":
 		_grab_end(press)
+	if tool == "light":
+		_light_grab = _light_near(press)
+		_light_moved = false
 
 # A point as it lands: on a wall's end near it, else on the grid's corner (snap on) or where it
 # is (to 1/20 of a square).
@@ -429,6 +439,11 @@ func drag(p: Vector2) -> void:
 			_push()
 			_grab_moved = true
 		_set_grab(pt(now, _grab_walls()))
+	if _light_grab >= 0 and _light_grab < Walls.lights_of(mv.current()).size():
+		if not _light_moved:
+			_push()
+			_light_moved = true
+		Walls.lights_of(mv.current())[_light_grab]["at"] = _light_spot(now)
 	if path.is_empty() or path[path.size() - 1].distance_to(now) > 0.08:
 		path.append(now)
 	mv._canvas.queue_redraw()
@@ -442,6 +457,8 @@ func cancel() -> void:
 	_grabbed = []
 	_grab_corners = []
 	_grab_moved = false
+	_light_grab = -1
+	_light_moved = false
 	press = NONE
 	now = NONE
 	path = PackedVector2Array()
@@ -472,6 +489,9 @@ func release(p: Vector2) -> void:
 				_show_tip("Drag along a wall: the door goes in it.")
 		"handles":
 			_drop_grab(now)
+		"light":
+			if _light_moved:
+				_saved()
 	cancel()
 
 func _room(pts: PackedVector2Array) -> void:
@@ -562,6 +582,8 @@ func tap(p: Vector2) -> void:
 						_show_tip("Revealed. The fog is off on this map, so the players see it all: switch it on below.")
 					return
 			_show_tip("Draw rooms first (Box, Shape or Round): the fog reveals room by room." if _rooms().is_empty() else "Tap Reveal or Hide in a room's middle.")
+		"light":
+			_light_tap(p, sq)
 
 func _shape_tap(cn: Vector2) -> void:
 	if run.is_empty():
@@ -668,6 +690,9 @@ func _fog_bar_show() -> void:
 	if is_instance_valid(_fog_bar):
 		_fog_bar.queue_free()
 	_fog_bar = null
+	if tool == "light":
+		_light_bar_show()
+		return
 	if tool != "fog":
 		return
 	var t: Dictionary = mv.t
@@ -724,6 +749,115 @@ func _fog_all(on: bool) -> void:
 	_push()
 	Walls.reveal_all(mv.current(), on)
 	_saved()
+
+# ---------- the Light tool ----------
+
+# THE PLACE: Daylight · Dim · Dark; A LIGHT: Torch 20/40 · Lantern 30/60 · Candle 5/10 · Brazier 10/20.
+func _light_bar_show() -> void:
+	var t: Dictionary = mv.t
+	var rec: Dictionary = mv.current()
+	var place := Walls.place(rec)
+	var chip := func(text: String, on: bool, fn: Callable, nm: String) -> Control:
+		var c: Control = mv._chip(K.L(text, t.fb, 13, t.bg.fill2 if on else t.text), fn, on)
+		c.name = nm
+		return c
+	var places := [K.center_v(K.L("THE PLACE", t.fb, 10, t.text2))]
+	for k in Walls.PLACES:
+		places.append(chip.call(PLACE_NAMES[k], place == k, _set_place.bind(k), "Place" + PLACE_NAMES[k]))
+	var kinds := [K.center_v(K.L("A LIGHT", t.fb, 10, t.text2))]
+	for k in LIGHT_KINDS:
+		var sz: Array = Walls.LIGHTS[k]
+		kinds.append(chip.call("%s %d/%d" % [k.capitalize(), sz[0], sz[1]], light_kind == k, _set_kind.bind(k), "Light" + k.capitalize()))
+	var rows := [K.HB(6, places), K.HB(6, kinds)]
+	var room: float = mv.size.x - (_strip.size.x if is_instance_valid(_strip) else 0.0) - 60 * K.S
+	if rows[1].get_combined_minimum_size().x > room:
+		# A phone: the lights two by two.
+		var two := K.VB(6, [])
+		var l1: Array = kinds.slice(0, 3)
+		var l2: Array = [K.L("", t.fb, 10, t.text2)] + kinds.slice(3)
+		for r in [l1, l2]:
+			for c in r:
+				if c.get_parent() != null:
+					c.get_parent().remove_child(c)
+			two.add_child(K.HB(6, r))
+		rows[1].queue_free()
+		rows[1] = two
+	var col := K.VB(6, rows)
+	var st: Dictionary = (t.sheet as Dictionary).duplicate()
+	st["radius"] = 12
+	var bar: Control = K.P(st, col, [10, 8, 10, 8])
+	bar.name = "LightBar"
+	bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_fog_bar = bar
+	add_child(bar)
+	_place_fog_bar.call_deferred()
+
+func _set_place(k: String) -> void:
+	var rec: Dictionary = mv.current()
+	if Walls.place(rec) == k:
+		return
+	_push()
+	rec["light"] = k
+	_saved()
+	_fog_bar_show()
+	_show_tip({"day": "Daylight: the whole map is lit; lights don't show.", "dim": "Dim: the map is dim; lights brighten it. Monsters in dim light still show.",
+		"dark": "Dark: only the lights light the map. Monsters in the dark don't show to the players (darkvision sees them, in grey, on that player's own screen)."}[k])
+
+func _set_kind(k: String) -> void:
+	light_kind = k
+	_fog_bar_show()
+	var sz: Array = Walls.LIGHTS[k]
+	_show_tip("%s: %d ft bright, %d ft more dim. Tap a token to give it one, or the floor." % [k.capitalize(), sz[0], sz[1] - sz[0]])
+
+# A light put down near a point (squares): its index, or -1.
+func _light_near(at: Vector2) -> int:
+	var best := -1
+	var bd := 0.6
+	var ls := Walls.lights_of(mv.current())
+	for i in ls.size():
+		var l = ls[i]
+		if l is Dictionary and l.get("at") is Array:
+			var d := at.distance_to(Vector2(float(l.at[0]), float(l.at[1])))
+			if d < bd:
+				bd = d
+				best = i
+	return best
+
+# Where a light goes for a point: a square's middle with snap on, else the point.
+func _light_spot(at: Vector2) -> Array:
+	var q := (at.floor() + Vector2(0.5, 0.5)) if snap else at
+	var v := [snappedf(q.x, 0.01), snappedf(q.y, 0.01)]
+	return v
+
+func _light_tap(p: Vector2, sq: Vector2) -> void:
+	var rec: Dictionary = mv.current()
+	var near := _light_near(sq)
+	if near >= 0:
+		_push()
+		var k := str(Walls.lights_of(rec)[near].get("k", ""))
+		Walls.lights_of(rec).remove_at(near)
+		_saved()
+		_show_tip("%s out. Undo brings it back." % k.capitalize())
+		return
+	var ti: int = mv._token_at(p)
+	if ti >= 0:
+		var tk: Dictionary = mv._tokens()[ti]
+		_push()
+		var had := Walls.token_light(tk)
+		tk["light"] = "" if had == light_kind else light_kind
+		mv._changed()
+		_saved()
+		_show_tip(("%s puts out the %s." % [str(tk.get("name", "")), had]) if tk.light == "" else ("%s carries a %s." % [str(tk.get("name", "")), light_kind]))
+		return
+	_push()
+	if not (rec.get("lights") is Array):
+		rec["lights"] = []
+	rec.lights.append({"at": _light_spot(sq), "k": light_kind})
+	_saved()
+	if Walls.place(rec) == "day":
+		_show_tip("A %s here. It's Daylight: pick Dim or Dark below to see it light the map." % light_kind)
+	else:
+		_show_tip("A %s here. Tap it to put it out; drag it to move it." % light_kind)
 
 # ---------- Handles: a wall's end dragged ----------
 
@@ -814,6 +948,16 @@ func undo() -> void:
 	mv.current()["walls"] = was.walls
 	mv.current()["rooms"] = was.rooms
 	mv.current()["fog"] = was.get("fog", false) == true
+	mv.current()["light"] = str(was.get("light", "day"))
+	mv.current()["lights"] = was.get("lights", [])
+	var carried: Dictionary = was.get("carried", {})
+	var toks_back := false
+	for tk in mv._tokens():
+		if tk is Dictionary and Walls.token_light(tk) != str(carried.get(str(tk.get("id", "")), "")):
+			tk["light"] = str(carried.get(str(tk.get("id", "")), ""))
+			toks_back = true
+	if toks_back:
+		mv._changed()
 	_stop_run()
 	_saved()
 	_fog_bar_show()
@@ -831,7 +975,12 @@ func _rooms() -> Array:
 	return rec.rooms
 
 func _push() -> void:
-	_undo.append({"walls": _list().duplicate(true), "rooms": _rooms().duplicate(true), "fog": Walls.fog_on(mv.current())})
+	var carried := {}
+	for tk in mv._tokens():
+		if tk is Dictionary and Walls.token_light(tk) != "":
+			carried[str(tk.get("id", ""))] = Walls.token_light(tk)
+	_undo.append({"walls": _list().duplicate(true), "rooms": _rooms().duplicate(true), "fog": Walls.fog_on(mv.current()),
+		"light": Walls.place(mv.current()), "lights": Walls.lights_of(mv.current()).duplicate(true), "carried": carried})
 	if _undo.size() > 60:
 		_undo.pop_front()
 

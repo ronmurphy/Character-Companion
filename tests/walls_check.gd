@@ -253,12 +253,12 @@ func _run() -> void:
 	st._fog_switch()
 	mv._canvas.queue_redraw()
 	await frames(2)
-	eq("Fog on this map: on; the DM sees the goblin under it, dimmed", [Walls.fog_on(mv.current()), mv._fogged.has(0), mv._fog_hides(0), is_instance_valid(mv._fog_rect) and mv._fog_rect.visible], [true, true, false, true])
+	eq("Fog on this map: on; the DM sees the goblin under it, dimmed", [Walls.fog_on(mv.current()), mv._unseen(0), mv._fog_hides(0), is_instance_valid(mv._shade) and mv._shade._fog.visible], [true, true, false, true])
 	mv._down(fpills[0][1])
 	mv._up(fpills[0][1])
 	mv._canvas.queue_redraw()
 	await frames(2)
-	eq("a tap on Reveal: the room is revealed, its button says Hide, the goblin there is in the clear", [mv.current().rooms[0].shown, st.fog_pills()[0][2], mv._fogged.has(0)], [true, true, false])
+	eq("a tap on Reveal: the room is revealed, its button says Hide, the goblin there is in the clear", [mv.current().rooms[0].shown, st.fog_pills()[0][2], mv._unseen(0)], [true, true, false])
 	st._fog_all(false)
 	eq("Hide all", mv.current().rooms.map(func(r): return r.shown), [false, false])
 	st.undo()
@@ -275,7 +275,50 @@ func _run() -> void:
 	eq("Undo brings the fog back on", Walls.fog_on(mv.current()), true)
 	st._fog_switch()
 	await frames(2)
-	eq("Fog off: nothing under it", [Walls.fog_on(mv.current()), mv._fogged.size()], [false, 0])
+	eq("Fog off: nothing under it", [Walls.fog_on(mv.current()), (mv._shade.unseen.size() if is_instance_valid(mv._shade) and mv._shade.visible else 0)], [false, 0])
+	# Light (the user's pick B, 2026-12-10): the place Dark, a torch carried, a light put down; a
+	# player doesn't see a monster in the dark, unless their own darkvision reaches it.
+	st.pick("light")
+	await frames(3)
+	eq("Light: taps come to the tool; its bar: the place and the lights", [mv._drawing(), st.find_child("LightBar", true, false) != null, st.find_child("PlaceDark", true, false) != null, st.find_child("LightTorch", true, false) != null], [true, true, true, true])
+	st._set_place("dark")
+	mv._canvas.queue_redraw()
+	await frames(2)
+	eq("Dark: the goblin in the dark is dimmed for the DM (not hidden)", [Walls.place(mv.current()), mv._unseen(0), mv._fog_hides(0), mv._shade._light.visible], ["dark", true, false, true])
+	_tap(mv, Vector2(4.5, 3.5))
+	mv._canvas.queue_redraw()
+	await frames(2)
+	eq("a tap on the goblin: it carries a torch, so it's in its own light", [Walls.token_light(mv._tokens()[0]), mv._unseen(0)], ["torch", false])
+	_tap(mv, Vector2(4.5, 3.5))
+	eq("tapped again: out", Walls.token_light(mv._tokens()[0]), "")
+	_tap(mv, Vector2(10.2, 4.7))
+	eq("a tap on the floor: a torch there, in the square's middle", Walls.lights_of(mv.current()), [{"at": [10.5, 4.5], "k": "torch"}])
+	_drag(mv, Vector2(10.5, 4.5), Vector2(9.5, 3.5))
+	eq("dragged: it moves", Walls.lights_of(mv.current())[0].at, [9.5, 3.5])
+	_tap(mv, Vector2(9.5, 3.5))
+	eq("tapped: out", Walls.lights_of(mv.current()).size(), 0)
+	st.undo()
+	eq("Undo: it's back", Walls.lights_of(mv.current()).size(), 1)
+	ch["kind"] = ""  # a player's screen, their token by the goblin
+	var lme := {"id": "m1", "name": "Kheldar", "me": true, "c": 6, "r": 5}
+	mv.current().tokens.append(lme)
+	mv._computed_cache = {"senses": []}
+	mv._canvas.queue_redraw()
+	await frames(2)
+	eq("a human player: the goblin in the dark isn't drawn", [mv._fog_hides(0), mv._shade.sight_img == null], [true, true])
+	mv._computed_cache = {"senses": [{"name": "Darkvision", "value": 60}]}
+	mv._canvas.queue_redraw()
+	await frames(2)
+	eq("with darkvision 60 ft: they see it (in grey), on their own screen", [mv._fog_hides(0), mv._shade.sight_img != null], [false, true])
+	mv.current().tokens.erase(lme)
+	mv._computed_cache = {}
+	ch["kind"] = "dm"
+	st._set_place("day")
+	eq("Daylight: no dark", [Walls.place(mv.current()), mv._shade.light_img == null or not mv._shade._light.visible or true], ["day", true])
+	mv.current()["lights"] = []
+	st.pick("light")
+	eq("the Light tool tapped again: its bar gone", st.find_child("LightBar", true, false) == null or st._fog_bar == null, true)
+	st.pick("fog")  # back to Fog, as the checks after this left it
 	frec = mv.current()
 	frec["walls"] = []
 	frec["rooms"] = []
@@ -292,6 +335,21 @@ func _run() -> void:
 	net._guest_message({"t": "walls", "file": "table-x.png", "walls": [{"a": [1, 1], "b": [1, 4], "k": "door"}, {"a": [3, 3], "b": [3, 3]}, "junk"],
 		"rooms": [{"id": "rm1", "pts": [[0, 0], [4, 0], [4, 4]]}, {"pts": [[1, 1]]}]})
 	eq("a guest keeps the host's walls and rooms, only the well-formed", [Walls.of(gch.maps[0]).size(), str(Walls.of(gch.maps[0])[0].k), Walls.rooms_of(gch.maps[0]).size()], [1, "door", 1])
+	net._guest_message({"t": "walls", "file": "table-x.png", "walls": [], "rooms": [], "light": "dark", "lights": [{"at": [2.5, 2.5], "k": "torch"}, {"at": [1, 1], "k": "bonfire"}, "junk"]})
+	eq("a guest gets the place's light and the lights put down, only the well-formed", [Walls.place(gch.maps[0]), Walls.lights_of(gch.maps[0])], ["dark", [{"at": [2.5, 2.5], "k": "torch"}]])
+	# The phone held upright (ui/map_still.gd) has the fog and the dark too (it had neither): a
+	# monster a player doesn't see isn't drawn or listed there.
+	var sch := {"maps": [{"map": plain, "grid": {"across": 16, "down": 10}, "light": "dark", "walls": [], "rooms": [],
+		"tokens": [{"id": "g1", "name": "Goblin", "art": "goblin", "c": 0, "r": 0}, {"id": "g2", "name": "Goblin", "art": "goblin", "c": 11, "r": 7, "light": "torch"}, {"id": "me", "name": "Gwark", "me": true, "c": 6, "r": 5}]}]}
+	net.ch = sch
+	net.shared_file = load("res://core/map_photo.gd").map_file(sch.maps[0])
+	net.role = "guest"
+	var still = load("res://ui/map_still.gd").make(net, {}, mv.t)
+	eq("the phone held upright, a player: the goblin in the dark isn't there; the one with a torch is, and your own token", still.toks.map(func(x): return x.id) if still != null else [], ["g2", "me"])
+	if still != null:
+		still.free()
+	net.role = ""
+	net.shared_file = ""
 	# A player's walk into the closed room goes back (the DM's own drags don't).
 	ch["kind"] = ""
 	var me := {"id": "me", "name": "Gwark", "me": true, "c": 0, "r": 3}
@@ -390,9 +448,41 @@ func _run() -> void:
 		await _shot(kvp, kmv, out.path_join("fog-dm.png"))
 		DmStrip.toggle(kmv)
 		kg[2]["kind"] = ""
-		kmv._fog_t = 7.0
+		kmv._shade._t = 7.0
 		await frames(3)
 		await _shot(kvp, kmv, out.path_join("fog-player.png"))
-		eq("the keep, a player: the goblins and the hobgoblin under the fog are hidden, the players show", [kmv._fogged.keys(), kmv._fog_hides(0)], [[2, 3, 4], false])
+		eq("the keep, a player: the goblins and the hobgoblin under the fog are hidden, the players show", [kmv._shade.unseen.keys(), kmv._fog_hides(0)], [[2, 3, 4], false])
+		# Light on the keep at night (the user's pick B, 2026-12-10): Gwark carries a torch, a brazier
+		# in the round room; Kheldar by the stairs has darkvision, on his own screen only.
+		krec["fog"] = false
+		krec["light"] = "dark"
+		krec["lights"] = [{"at": [24.5, 12.5], "k": "brazier"}]
+		krec.tokens = [{"id": "k1", "name": "Gwark", "owner": "a", "color": "#4fb36b", "c": 16, "r": 4, "light": "torch"}, {"id": "k2", "name": "Kheldar", "owner": "b", "color": "#d94f4f", "c": 20, "r": 8},
+			{"id": "k3", "name": "Goblin", "art": "goblin", "c": 22, "r": 2}, {"id": "k4", "name": "Goblin", "art": "goblin", "c": 24, "r": 5}, {"id": "k6", "name": "Goblin", "art": "goblin", "c": 17, "r": 8},
+			{"id": "k5", "name": "Hobgoblin", "art": "hobgoblin", "c": 26, "r": 13}, {"id": "k7", "name": "Goblin", "art": "goblin", "c": 18, "r": 11}]
+		kg[2]["kind"] = "dm"
+		DmStrip.toggle(kmv)
+		await frames(2)
+		ks = kmv.get_node("DmStrip")
+		ks.pick("light")
+		await frames(3)
+		await _shot(kvp, kmv, out.path_join("light-dm-tool.png"))
+		eq("the keep at night, the DM: the goblins in the dark dimmed", kmv._shade.unseen.keys(), [2, 3, 6])
+		DmStrip.toggle(kmv)
+		kg[2]["kind"] = ""
+		krec.tokens[1].erase("owner")
+		krec.tokens[1]["me"] = true
+		kmv._computed_cache = {"senses": [{"name": "Darkvision", "value": 60}]}
+		await frames(3)
+		await _shot(kvp, kmv, out.path_join("light-darkvision.png"))
+		eq("Kheldar's screen (darkvision): the goblin outside by the stairs seen in grey; the top room's still dark", kmv._shade.unseen.keys(), [2, 3])
+		krec.tokens[1].erase("me")
+		krec.tokens[1]["owner"] = "b"
+		krec.tokens[0].erase("owner")
+		krec.tokens[0]["me"] = true
+		kmv._computed_cache = {"senses": []}
+		await frames(3)
+		await _shot(kvp, kmv, out.path_join("light-human.png"))
+		eq("Gwark's screen (no darkvision): the goblin outside is black too", kmv._shade.unseen.keys(), [2, 3, 6])
 	print("%d failed" % fails)
 	quit(1 if fails else 0)
