@@ -68,7 +68,7 @@ func _run() -> void:
 	var out: String = args[1]
 	var only := args.slice(2)
 	var map := OS.get_environment("MAP")
-	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast", "landed", "plain", "askpic", "addpic", "harm", "tgrey", "placeweb", "notice"]:  # plain: the sheet as it opens
+	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast", "landed", "plain", "askpic", "addpic", "harm", "tgrey", "placeweb", "notice", "ring"]:  # plain: the sheet as it opens
 		if only.size() and not (spec in only):
 			continue
 		_clear()
@@ -81,7 +81,7 @@ func _run() -> void:
 		net.role = ""
 		net.fight = {}
 		net.turn = {}
-		if spec in ["standup", "cone", "hurt", "range", "landed", "harm", "tgrey", "placeweb", "notice"]:
+		if spec in ["standup", "cone", "hurt", "range", "landed", "harm", "tgrey", "placeweb", "notice", "ring"]:
 			net.role = "guest"
 			net.table_name = "Morrow's table"
 			net.shared_file = map.get_file()
@@ -209,6 +209,22 @@ func _run() -> void:
 				root.add_child(tp)
 			"placeweb":
 				load("res://ui/map_still.gd").ask_area(self, t, ch, {"shape": "cube", "size": 20, "range": 60, "from_self": false, "title": "Web · 2d4 fire, DEX save · damage later", "later": true})
+			"ring":
+				# Kheldar's Spirit Guardians (gold spirits at 15 ft) and Sela's chill Fire Shield (blue
+				# flames), on the Map screen's picture (ui/map_still.gd _draw_auras).
+				net.combat_log.append({"id": "au1", "k": "fx", "fx": "aura", "dev": net.device_id(), "who": "Kheldar",
+					"auras": [{"kind": "spirits", "name": "Spirit Guardians", "feet": 15, "dt": "radiant"}], "at": Time.get_unix_time_from_system()})
+				net.combat_log.append({"id": "au2", "k": "fx", "fx": "aura", "dev": "y", "who": "Sela",
+					"auras": [{"kind": "flames", "name": "Fire Shield", "feet": 5, "dt": OS.get_environment("RING_DT") if OS.get_environment("RING_DT") != "" else "cold"}],
+					"at": Time.get_unix_time_from_system()})
+				var pic = load("res://ui/map_still.gd").make(net, ch, t)
+				holder.add_child(pic)
+				pic.size = holder.size
+				await frames(3)
+				pic._aura_t = float(OS.get_environment("RING_T")) if OS.get_environment("RING_T") != "" else 1.3
+				pic._aura_set = -1.0
+				pic._aura_step(0.0)
+				pic.queue_redraw()
 			"notice":
 				var sg: Dictionary = load("res://core/srd_spells.gd").find("Spirit Guardians", "2014")
 				sg["prepared"] = true

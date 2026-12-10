@@ -125,6 +125,30 @@ static func later_on(ch: Dictionary) -> Array:
 	var l = _st(ch).get("later")
 	return l.keys() if l is Dictionary else []
 
+# The rings a character's token shows while a spell lasts (ui/fx/aura_ring.gdshader; the user's
+# pick D, 2026-12-09): Spirit Guardians while they concentrate on it (its spirits at 15 ft), Fire
+# Shield while it's on the status row (start_later; its flames close round them). pick: the types
+# asked at the cast, in words (Fire Shield: warm or chill). → [{kind, name, feet, dt}].
+const AURAS := {
+	"Spirit Guardians": {"kind": "spirits", "feet": 15, "dt": "radiant"},
+	"Fire Shield": {"kind": "flames", "feet": 5, "dt": "fire", "ask": "warm or chill?",
+		"pick": {"fire": "Warm shield: fire", "cold": "Chill shield: cold"}},
+}
+
+static func auras(ch: Dictionary) -> Array:
+	var out := []
+	var conc := str(_st(ch).get("concentration", ""))
+	var on := later_on(ch)
+	for name in AURAS:
+		if conc != name and not (name in on):
+			continue
+		var a := {"kind": AURAS[name].kind, "name": name, "feet": AURAS[name].feet, "dt": AURAS[name].dt}
+		for sp in ch.get("spells", []) if ch.get("spells") is Array else []:
+			if sp is Dictionary and str(sp.get("name", "")) == name and str(sp.get("lastType", "")) != "":
+				a.dt = str(sp.lastType)
+		out.append(a)
+	return out
+
 static func end_lasting(ch: Dictionary, name: String) -> void:
 	if _st(ch).get("lasting") is Dictionary:
 		ch.state.lasting.erase(name)

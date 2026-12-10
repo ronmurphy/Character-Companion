@@ -1724,6 +1724,42 @@ func shape_of(dev: String) -> String:
 			return str(st.shape.get("key", ""))
 	return ""
 
+# The rings on this player's token while a spell lasts (core/srd_spells.gd auras: Spirit Guardians'
+# spirits, Fire Shield's flames), for every screen, in a fight or not, as Wild Shape's shape: a line
+# when they change, {k: "fx", fx: "aura", dev, auras: [{kind, name, feet, dt}]} ([] when they end).
+var _aura_sent = null  # "character id:the rings" last said
+var _aura_at := 0
+
+func _aura_tick() -> void:
+	if ch.is_empty() or is_dm_profile(ch):
+		return
+	var now := Time.get_ticks_msec()
+	if now - _aura_at < 500:
+		return
+	_aura_at = now
+	var list: Array = load("res://core/srd_spells.gd").auras(ch)
+	var sig := "%s:%s" % [str(ch.get("id", "")), JSON.stringify(list)]
+	if _aura_sent != null and sig == str(_aura_sent):
+		# The history cleared or trimmed while one's on: said again (the ring stays).
+		if list.size() and not combat_log.any(func(x): return str(x.get("k", "")) == "fx" and str(x.get("dev", "")) == device_id() and x.has("auras")):
+			log_put({"k": "fx", "fx": "aura", "dev": device_id(), "who": char_name(ch), "auras": list, "at": Time.get_unix_time_from_system()})
+		return
+	var first: bool = _aura_sent == null or str(_aura_sent).get_slice(":", 0) != str(ch.get("id", ""))
+	_aura_sent = sig
+	if first and list.is_empty() and auras_of(device_id()).is_empty():
+		return  # nothing on, nor left on from before (another character, an earlier visit)
+	log_put({"k": "fx", "fx": "aura", "dev": device_id(), "who": char_name(ch), "auras": list, "at": Time.get_unix_time_from_system()})
+
+# The rings on a player's token: their newest line. [] when none.
+func auras_of(dev: String) -> Array:
+	if dev == "":
+		return []
+	for i in range(combat_log.size() - 1, -1, -1):
+		var e: Dictionary = combat_log[i]
+		if str(e.get("k", "")) == "fx" and str(e.get("dev", "")) == dev and e.get("auras") is Array:
+			return e.auras
+	return []
+
 # ---------- this device's turn (the turn strip, ui/turn_ui.gd) ----------
 # What the player has used this turn (the user's pick A, 2026-12-07: mockups/shots/app/
 # turn-actions-options.png): attacks, the action, the bonus action, feet moved, from which square
@@ -3141,6 +3177,7 @@ func _process(_d: float) -> void:
 		_check_sheet()
 		_fight_tick()
 		_shape_tick()
+		_aura_tick()
 	var ping := now0 - _ping_at > PING_MS
 	if ping:
 		_ping_at = now0

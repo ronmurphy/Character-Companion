@@ -2303,12 +2303,12 @@ func _toggle_prepared(i: int) -> void:
 	_changed()
 
 # "Chromatic Orb · which type?": a chip each, the last one first; a tap answers ("" when closed).
-func _ask_type(name: String, picks: Array, last: String) -> String:
+func _ask_type(name: String, picks: Array, last: String, words := {}, ask := "which type?") -> String:
 	var order := picks.duplicate()
 	if last in order:
 		order.erase(last)
 		order.push_front(last)
-	var v := K.VB(10, [K.L("%s · which type?" % name, t.fh, 20, t.text)])
+	var v := K.VB(10, [K.L("%s · %s" % [name, ask], t.fh, 20, t.text)])
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", int(8 * K.S))
 	flow.add_theme_constant_override("v_separation", int(8 * K.S))
@@ -2317,7 +2317,7 @@ func _ask_type(name: String, picks: Array, last: String) -> String:
 	var holder := _sheet(v)
 	var got := {"t": ""}
 	for p in order:
-		var c := K.P({"fill": Color(0, 0, 0, 0), "radius": 16}, K.L(str(p).capitalize(), t.fb, 16, t.text), [14, 8, 14, 8])
+		var c := K.P({"fill": Color(0, 0, 0, 0), "radius": 16}, K.L(str(words.get(p, str(p).capitalize())), t.fb, 16, t.text), [14, 8, 14, 8])
 		c.add_theme_stylebox_override("panel", _chip_box(p == last))
 		K.on_tap(c, func():
 			got.t = str(p)
@@ -2578,12 +2578,22 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if not (picks is Array) and sp.computed.damage != null:
 		# D&D Beyond's own Chromatic Orb has no list: the free rules' (by name) say which types.
 		picks = U.dg(SrdSpells.find(str(sp.name), str(U.dg(ch, "meta").get("rules", "2014"))), "damage").get("choose")
-	if picks is Array and picks.size() and sp.computed.damage != null:
-		var typ := await _ask_type(str(sp.name), picks, str(ch.spells[i].get("lastType", "")))
+	# A ring's colour (core/srd_spells.gd AURAS): Fire Shield's warm or chill, asked even when the
+	# sheet has no damage for it (its ring shows anyway).
+	var aura: Dictionary = SrdSpells.AURAS.get(str(sp.name), {})
+	if not (picks is Array) and aura.has("pick"):
+		picks = aura.pick.keys()
+	if picks is Array and picks.size() and (sp.computed.damage != null or aura.has("pick")):
+		var typ := await _ask_type(str(sp.name), picks, str(ch.spells[i].get("lastType", "")), aura.get("pick", {}), str(aura.get("ask", "which type?")))
 		if typ != "":
-			sp.computed.damage["type"] = typ
+			if sp.computed.damage != null:
+				sp.computed.damage["type"] = typ
 			ch.spells[i]["lastType"] = typ
 			_changed_quiet()
+	# A ring with no damage on the sheet (a Fire Shield imported without its dice): on the status
+	# row all the same, so its ring shows until It's over or a long rest.
+	if aura.has("pick") and sp.computed.damage == null and not sp.get("concentration"):
+		SrdSpells.start_later(ch, str(sp.name))
 	# Each line [text, colour]: the to-hit in the hit colour, damage in the damage colour.
 	var lines := []
 	var hit_total = null
@@ -2734,6 +2744,8 @@ func roll_later(i: int) -> void:
 			return
 		to = r.get("to", [])
 	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
+	if SrdSpells.AURAS.get(str(sp.name), {}).has("pick") and str(ch.spells[i].get("lastType", "")) != "":
+		typ = str(ch.spells[i].lastType)  # Fire Shield's chill: cold (the sheet's own says fire)
 	var rr: Array = await _roll_text_real(_dice_at(sp, lv), "%s damage" % sp.name)
 	var names: Array = to.map(func(x): return str(x.get("name", "")))
 	var saves: bool = sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))

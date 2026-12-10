@@ -566,6 +566,7 @@ func _draw_map_inner() -> void:
 			c.draw_arc(bc, br, 0, TAU, 24, Color(1, 1, 1, 0.8), 1.2 * K.S, true)
 			_text_mid(c, t.fb, bc + Vector2(0, br * 1.3 * 0.34), "z", br * 1.3, Color(0.8, 0.85, 1.0))
 
+	_draw_auras()
 	_draw_targets(c, toks, bench, sq.x)
 	_draw_order(c, toks, bench, sq.x)
 	_draw_ruler(c)
@@ -623,6 +624,8 @@ func _area_landed() -> void:
 		if k in ["area", "heal", "fx"] and not _burst_seen.has(str(e.id)):
 			_burst_seen[str(e.id)] = true
 			if k != "area":
+				if e.has("auras"):
+					_canvas.queue_redraw()  # a ring on, or off (_draw_auras)
 				if now - float(e.get("at", 0)) < 8.0 and not e.get("undone", false):
 					_one_landed(e, net)
 				continue
@@ -689,7 +692,8 @@ func _fx_rect(b: Dictionary) -> ColorRect:
 		_fx_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_fx_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		add_child(_fx_layer)
-		move_child(_fx_layer, _canvas.get_index() + 1)
+		# Over the canvas, and over the rings when there are some (_draw_auras).
+		move_child(_fx_layer, (_aura_layer.get_index() if is_instance_valid(_aura_layer) else _canvas.get_index()) + 1)
 	var r := ColorRect.new()
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Its look, coloured by the damage type, in the area's shape (Antigravity's effects, 2026-12-09).
@@ -726,13 +730,83 @@ func _draw_fx_top() -> void:
 		if a > 0.0:
 			_draw_token(_fx_top, td[0], at, rt, false, a)
 
+# ---------- rings that stay on a token while a spell lasts (the user's pick D, 2026-12-09) ----------
+# Spirit Guardians' spirits circling at its 15 ft, Fire Shield's flames close round the token
+# (ui/fx/aura_ring.gdshader), following the token: yours from your sheet, a player's from their
+# device's line (core/table_net.gd auras_of). Over the map with the effects, under the bars.
+var _aura_layer: Control
+var _aura_rects := {}  # "token id|spell" → its ColorRect
+var _aura_t := 0.0
+var _aura_set := 0.0
+
+func _auras_for(tk: Dictionary) -> Array:
+	if tk.get("me", false):
+		return [] if TableNet.is_dm_profile(ch) else SpellFx.auras_of_sheet(ch)
+	var o := str(tk.get("owner", ""))
+	var net = TableNet.running(get_tree()) if o != "" and is_inside_tree() else null
+	return net.auras_of(o) if net != null else []
+
+func _draw_auras() -> void:
+	var seen := {}
+	var g := _grid()
+	var sqx: float = g[1].x * _scale
+	for td in _tok_drawn:
+		var tk: Dictionary = td[0]
+		for a in _auras_for(tk):
+			var key := "%s|%s" % [str(tk.get("id", "")), str(a.get("name", ""))]
+			seen[key] = true
+			var sig := JSON.stringify(a)
+			var r = _aura_rects.get(key)
+			if not (r is ColorRect and is_instance_valid(r)) or str(r.get_meta("sig", "")) != sig:
+				if r is ColorRect and is_instance_valid(r):
+					r.queue_free()
+				if not is_instance_valid(_aura_layer):
+					_aura_layer = Control.new()
+					_aura_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+					_aura_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+					add_child(_aura_layer)
+					move_child(_aura_layer, _canvas.get_index() + 1)
+				r = ColorRect.new()
+				r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				r.material = SpellFx.aura_material(a)
+				r.set_meta("sig", sig)
+				(r.material as ShaderMaterial).set_shader_parameter("t", _aura_t)
+				_aura_layer.add_child(r)
+				_aura_rects[key] = r
+			var pl: Array = SpellFx.aura_place(a, td[1], maxf(float(td[2]), 9 * K.S), sqx, MP.feet(current()), _span(tk))
+			r.position = pl[0].position
+			r.size = pl[0].size
+			(r.material as ShaderMaterial).set_shader_parameter("ring", pl[1])
+			(r.material as ShaderMaterial).set_shader_parameter("inner", pl[2])
+	for key in _aura_rects.keys():
+		if not seen.has(key):
+			if is_instance_valid(_aura_rects[key]):
+				_aura_rects[key].queue_free()
+			_aura_rects.erase(key)
+	if not _aura_rects.is_empty():
+		set_process(true)
+
+# The rings move (about 30 times a second, while the map shows).
+func _aura_step(d: float) -> void:
+	if _aura_rects.is_empty() or not is_visible_in_tree():
+		return
+	_aura_t += d
+	if _aura_t - _aura_set < 0.033:
+		return
+	_aura_set = _aura_t
+	for r in _aura_rects.values():
+		if is_instance_valid(r):
+			(r.material as ShaderMaterial).set_shader_parameter("t", _aura_t)
+
 # Redraws while a burst plays, then stops.
 func _process(_d: float) -> void:
+	_aura_step(_d)
 	if _bursts.is_empty() and not _points.is_empty():
 		_canvas.queue_redraw()
 		return
 	if _bursts.is_empty():
-		set_process(false)
+		if _aura_rects.is_empty():
+			set_process(false)
 		if is_instance_valid(_fx_top):
 			_fx_top.queue_redraw()  # clears the last tokens it drew
 		return

@@ -121,6 +121,7 @@ var _flash_seen := {}
 var _flash_check := 0.0
 
 func _process(d: float) -> void:
+	_aura_step(d)
 	_flash_check += d
 	if _flash_check >= 0.4:
 		_flash_check = 0.0
@@ -131,6 +132,8 @@ func _process(d: float) -> void:
 				var id := str(e.get("id", ""))
 				if str(e.get("k", "")) in ["heal", "fx"] and not _flash_seen.has(id):
 					_flash_seen[id] = true
+					if e.has("auras"):
+						queue_redraw()  # a ring on, or off (_draw_auras)
 					if now - float(e.get("at", 0)) < 8.0 and not e.get("undone", false):
 						_token_fx(e, net)
 					continue
@@ -246,6 +249,61 @@ func _draw_flashes() -> void:
 				draw_polyline(pts, Color(col, 0.9 * al), 3.0 * K.S, true)
 	_flashes = keep
 
+# ---------- rings that stay on a token while a spell lasts (as on the map sideways, ui/map_view.gd) ----------
+# Between the map and the tokens, as the effects are. Each player's from their device's line
+# (core/table_net.gd auras_of), yours too.
+var _aura_rects := {}  # "token id|spell" → its ColorRect
+var _aura_t := 0.0
+var _aura_set := 0.0
+
+func _draw_auras() -> void:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var seen := {}
+	if net != null:
+		for tk in toks:
+			if not (tk is Dictionary and tk.has("c")):
+				continue
+			var dev := str(net.device_id()) if tk.get("me", false) else str(tk.get("owner", ""))
+			for a in net.auras_of(dev):
+				var key := "%s|%s" % [str(tk.get("id", "")), str(a.get("name", ""))]
+				seen[key] = true
+				var sig := JSON.stringify(a)
+				var r = _aura_rects.get(key)
+				if not (r is ColorRect and is_instance_valid(r)) or str(r.get_meta("sig", "")) != sig:
+					if r is ColorRect and is_instance_valid(r):
+						r.queue_free()
+					r = ColorRect.new()
+					r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+					r.show_behind_parent = true
+					r.material = SpellFx.aura_material(a)
+					r.set_meta("sig", sig)
+					(r.material as ShaderMaterial).set_shader_parameter("t", _aura_t)
+					add_child(r, false, Node.INTERNAL_MODE_FRONT)
+					_aura_rects[key] = r
+				var mid: Vector2 = _off + _at(tk) * _scale
+				var tr: float = maxf(sq.x * _scale * 0.42 * _span(tk), 8 * K.S)
+				var pl: Array = SpellFx.aura_place(a, mid, tr, sq.x * _scale, sq_feet, _span(tk))
+				r.position = pl[0].position
+				r.size = pl[0].size
+				(r.material as ShaderMaterial).set_shader_parameter("ring", pl[1])
+				(r.material as ShaderMaterial).set_shader_parameter("inner", pl[2])
+	for key in _aura_rects.keys():
+		if not seen.has(key):
+			if is_instance_valid(_aura_rects[key]):
+				_aura_rects[key].queue_free()
+			_aura_rects.erase(key)
+
+func _aura_step(d: float) -> void:
+	if _aura_rects.is_empty() or not is_visible_in_tree():
+		return
+	_aura_t += d
+	if _aura_t - _aura_set < 0.033:
+		return
+	_aura_set = _aura_t
+	for r in _aura_rects.values():
+		if is_instance_valid(r):
+			(r.material as ShaderMaterial).set_shader_parameter("t", _aura_t)
+
 func _span(tk: Dictionary) -> int:
 	return Monsters.squares(Monsters.token_size(tk))
 
@@ -338,6 +396,7 @@ func _draw() -> void:
 		draw_rect(r, Color(lc, 0.6), false, 1.5 * K.S)
 	_draw_area()
 	_draw_flashes()
+	_draw_auras()
 	var f: Font = t.fb
 	var fs := int(12 * K.S)
 	var names := []  # [token's middle, its radius, name, its colour, picked]

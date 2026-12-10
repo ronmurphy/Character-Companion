@@ -13,6 +13,7 @@ const Fight := preload("res://core/fight.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const InApp := preload("res://core/in_app.gd")
 const Themes := preload("res://ui/themes.gd")
+const SFX0 := preload("res://ui/fx/spell_fx.gd")
 
 var fails := 0
 
@@ -39,6 +40,18 @@ func _tap(c: Control) -> void:
 	var u: InputEventMouseButton = d.duplicate()
 	u.pressed = false
 	c.gui_input.emit(u)
+
+# Taps the tappable thing holding the label with this text (a chip, a button); false when none.
+func _tap_text(n: Node, text: String) -> bool:
+	for l in n.find_children("*", "Label", true, false):
+		if str(l.text) == text:
+			var c: Node = l
+			while c is Control and (c as Control).gui_input.get_connections().is_empty():
+				c = c.get_parent()
+			if c is Control:
+				_tap(c)
+				return true
+	return false
 
 func _texts(n: Node) -> Array:
 	return n.find_children("*", "Label", true, false).map(func(l): return str(l.text)) if n != null and is_instance_valid(n) else []
@@ -308,6 +321,24 @@ func _run() -> void:
 	Play.end_concentration(ch)
 	ch.spells.remove_at(ch.spells.size() - 1)
 	sh.rebuild()
+	# Fire Shield (the user's pick D, 2026-12-09: its flames round the token): warm or chill asked
+	# at the cast, on the status row (its 2d8 later), its ring the colour picked.
+	var fsh: Dictionary = SrdSpells.find("Fire Shield", "2014")
+	fsh["prepared"] = true
+	fsh["uses"] = {"max": 2, "used": 0}
+	ch.spells.append(fsh)
+	sh.rebuild()
+	await frames(2)
+	sh._cast(ch.spells.size() - 1, -1)
+	await frames(3)
+	eq("Fire Shield: warm or chill?", [_texts(root).has("Fire Shield · warm or chill?"), _texts(root).has("Warm shield: fire")], [true, true])
+	eq("chill tapped", _tap_text(root, "Chill shield: cold"), true)
+	await frames(4)
+	eq("its ring: flames, blue; on the status row", [SrdSpells.auras(ch).map(func(a): return [a.kind, a.dt]), SrdSpells.later_on(ch)], [[["flames", "cold"]], ["Fire Shield"]])
+	Play.long_rest(ch)
+	eq("a long rest: no ring", SrdSpells.auras(ch), [])
+	ch.spells.remove_at(ch.spells.size() - 1)
+	sh.rebuild()
 	# A character imported without a picture (ui/roster.gd _add): asked once when the sheet opens,
 	# and "Add a picture" under the portrait until one is set (the user's pick A + C, 2026-12-09).
 	var nopic: Dictionary = ch.duplicate(true)
@@ -449,6 +480,43 @@ func _run() -> void:
 		net.role = "guest"
 		mv._shape_watch()
 		eq("at a table: the map waits for the table's line", mv._bursts.size(), 1)
+		Play.leave_shape(ch)
+		# Rings while a spell lasts (the user's pick D, 2026-12-09): a line from the player's device
+		# when they change, read by every map: the spirits at 15 ft, the flames close round.
+		var aura_lines := func(): return net.combat_log.filter(func(e): return str(e.get("k", "")) == "fx" and e.has("auras"))
+		net._aura_sent = null
+		net._aura_at = 0
+		net._aura_tick()
+		eq("no ring on joining: no line", aura_lines.call().size(), 0)
+		Play.concentrate(ch, "Spirit Guardians")
+		SrdSpells.start_later(ch, "Fire Shield")
+		net._aura_at = 0
+		net._aura_tick()
+		eq("Spirit Guardians and Fire Shield: a line", aura_lines.call().map(func(e): return e.auras.map(func(a): return [a.kind, a.feet, a.dt])),
+			[[["spirits", 15, "radiant"], ["flames", 5, "fire"]]])
+		eq("another screen reads them from the line", net.auras_of(net.device_id()).map(func(a): return a.name), ["Spirit Guardians", "Fire Shield"])
+		eq("not an effect that plays once", SFX0.token_effects(aura_lines.call()[0], mv._tokens(), net.device_id()), [])
+		mv._canvas.queue_redraw()
+		await frames(2)
+		eq("the map beside the sheet: two rings on Gwark", mv._aura_rects.size(), 2)
+		var sqx: float = mv._grid()[1].x * mv._scale
+		var spr = mv._aura_rects.get("%s|Spirit Guardians" % str(me_tk.get("id", "")))
+		if spr is ColorRect:
+			eq("the spirits' square: 3.5 squares out each way, and a little room", snappedf(spr.size.x / sqx, 0.01), snappedf(3.5 * 2.0 * 1.12, 0.01))
+		var still2 = load("res://ui/map_still.gd").new()
+		still2.toks = [me_tk]
+		root.add_child(still2)
+		still2._draw_auras()
+		eq("the phone's picture: both rings, under the tokens", [still2._aura_rects.size(), still2._aura_rects.values().all(func(r): return r.show_behind_parent)], [2, true])
+		still2.free()
+		Play.end_concentration(ch)
+		SrdSpells.end_later(ch, "Fire Shield")
+		net._aura_at = 0
+		net._aura_tick()
+		eq("ended: an empty line", aura_lines.call()[-1].auras, [])
+		mv._canvas.queue_redraw()
+		await frames(2)
+		eq("the rings gone", mv._aura_rects.size(), 0)
 	# The looks: every spell's look exists and compiles to a shader; cones, lines and cubes have theirs.
 	var SFX = load("res://ui/fx/spell_fx.gd")
 	var missing := []

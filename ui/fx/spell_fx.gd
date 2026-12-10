@@ -173,6 +173,7 @@ const LOOK_RAMP := {
 	"healing_bloom": "healing", "divine_sigil": "radiant", "life_stream": "healing",
 	"mist_step": "teleport", "portal_rift": "teleport", "thunder_blink": "thunder",
 	"morph_swirl": "shapeshift", "arcane_veil": "teleport", "primal_burst": "shapeshift",
+	"aura_ring": "radiant",
 }
 
 # The ramp for a look and a damage type: the type's, else the look's own.
@@ -249,6 +250,8 @@ static func token_effects(e: Dictionary, toks: Array, my_dev: String) -> Array:
 			var fx := pick(what, "healing") if int(e.get("n", 0)) > 0 else str(BY_NAME.get(what.to_lower(), "divine_sigil"))
 			return [{"fx": fx, "tk": tk, "sq": at.call(tk), "delay": 0.0, "arriving": false}]
 		"fx":
+			if e.has("auras"):
+				return []  # a ring that stays (aura_material), not an effect that plays once
 			if e.has("shape"):
 				var tk: Dictionary = of_dev.call(str(e.get("dev", "")))
 				if e.get("still", false) or tk.is_empty():
@@ -264,6 +267,37 @@ static func token_effects(e: Dictionary, toks: Array, my_dev: String) -> Array:
 				out.append({"fx": fx, "tk": tk, "sq": Vector2(float(e.c2), float(e.get("r2", 0))), "delay": life_for(fx) * 0.45, "arriving": true})
 			return out
 	return []
+
+# ---------- rings that stay on a token while a spell lasts (core/srd_spells.gd auras) ----------
+# The user's pick D, 2026-12-09: Spirit Guardians' spirits circling at its 15 ft, Fire Shield's
+# flames close round the token (warm or chill). aura: {kind: "spirits" or "flames", feet, dt}.
+static func aura_material(aura: Dictionary) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = shader("aura_ring")
+	m.set_shader_parameter("seed", randf() * 6.0)
+	m.set_shader_parameter("octaves", 3 if OS.has_feature("mobile") else 4)
+	m.set_shader_parameter("mode", 1 if str(aura.get("kind", "")) == "flames" else 0)
+	var r := ramp(ramp_key("aura_ring", str(aura.get("dt", ""))))
+	m.set_shader_parameter("col_dark", Vector3(r[0].r, r[0].g, r[0].b))
+	m.set_shader_parameter("col_mid", Vector3(r[1].r, r[1].g, r[1].b))
+	m.set_shader_parameter("col_hot", Vector3(r[2].r, r[2].g, r[2].b))
+	return m
+
+# The rings on your own token, from your sheet (core/srd_spells.gd auras).
+static func auras_of_sheet(ch: Dictionary) -> Array:
+	return load("res://core/srd_spells.gd").auras(ch)
+
+# Where a ring goes on the screen, and its shader's sizes: [rect, ring, inner] (ring and inner in
+# half-sides of the rect). mid: the token's middle, tr: its radius, sq_px: a square's side, n: the
+# squares it covers. Spirits circle at the spell's reach from the token's edge; flames hug the token.
+static func aura_place(aura: Dictionary, mid: Vector2, tr: float, sq_px: float, sq_feet: int, n := 1) -> Array:
+	var half := tr * 2.05
+	var ring := 0.0
+	if str(aura.get("kind", "")) != "flames":
+		var reach := (float(aura.get("feet", 15)) / maxf(1.0, float(sq_feet)) + n * 0.5) * sq_px
+		half = reach * 1.12
+		ring = reach / half
+	return [Rect2(mid - Vector2(half, half), Vector2(half, half) * 2.0), ring, tr / half]
 
 # Every look drawn once, 1 px and past its end, when a map first opens: a phone prepares (compiles)
 # a shader the first time it draws one, which would stutter the first Fireball of the night. A few
