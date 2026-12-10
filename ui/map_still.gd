@@ -108,10 +108,7 @@ func _shade_renew(net, rec: Dictionary) -> void:
 		if tk is Dictionary and tk.get("me", false):
 			me = tk
 	if _vision < 0:
-		_vision = 0
-		for s in load("res://core/engine.gd").compute(ch).get("senses", []) if not ch.is_empty() else []:
-			if s is Dictionary and str(s.get("name", "")).to_lower() == "darkvision":
-				_vision = int(s.get("value", 0))
+		_vision = MapShade.darkvision(ch)
 	_shade.renew(rec, toks, tex, -g0 / sq, (Vector2(tex.get_size()) - g0) / sq, dm, me, _vision if not dm else 0)
 	_shade.visible = _shade.fog_img != null or _shade.light_img != null
 	if not dm and _shade.visible and not _shade.unseen.is_empty():

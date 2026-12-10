@@ -1178,8 +1178,9 @@ const DIM := 160
 const BRIGHT := 255
 
 # The lights a token can carry or the DM can put down, [bright, dim (the whole reach)] in feet:
-# the free rules' (a torch: 20 ft bright and 20 ft more dim); a brazier is ours.
-const LIGHTS := {"torch": [20, 40], "lantern": [30, 60], "candle": [5, 10], "brazier": [10, 20]}
+# the free rules' (a torch: 20 ft bright and 20 ft more dim; a lamp 15 and 30 more; the Light
+# cantrip, "spell", as a torch); a brazier is ours.
+const LIGHTS := {"torch": [20, 40], "lantern": [30, 60], "candle": [5, 10], "brazier": [10, 20], "lamp": [15, 45], "spell": [20, 40]}
 const PLACES := ["day", "dim", "dark"]  # the place's own light (rec.light): daylight, dim, dark
 
 static func place(rec: Dictionary) -> String:
@@ -1203,6 +1204,37 @@ static func clean_lights(list) -> Array:
 		var p := Vector2(float(l.at[0]), float(l.at[1]))
 		if p.is_finite() and absf(p.x) + absf(p.y) < 100000.0:
 			out.append({"at": [_n(p.x), _n(p.y)], "k": str(l.k)})
+	return out
+
+# The lights in a character's gear, for the player's Light button (the user, 2026-12-10: "the
+# player's light source should be based on their carried gear"): [{"k": a LIGHTS kind, "name": as
+# on the sheet, "n": how many (0 for a spell)}], the gear first, then the Light cantrip if known. A
+# bullseye lantern's cone is drawn as a hooded lantern's circle; lamp oil isn't a light.
+static func gear_lights(ch: Dictionary) -> Array:
+	var out := []
+	var at := {}
+	var re := RegEx.create_from_string("(?i)\\b(lantern|torch|candle|lamp)(es|s)?\\b")
+	for it in ch.get("items", []) if ch.get("items") is Array else []:
+		if not (it is Dictionary) or it.get("isContainer", false):
+			continue
+		var name := str(it.get("name", "")).strip_edges()
+		var m := re.search(name)
+		if m == null or name.to_lower().contains("oil"):
+			continue
+		var q = it.get("quantity", 1)
+		var n := int(q) if (q is int or q is float) else 1
+		if n <= 0:
+			continue
+		var low := name.to_lower()
+		if at.has(low):
+			out[at[low]].n += n
+		else:
+			at[low] = out.size()
+			out.append({"k": m.get_string(1).to_lower(), "name": name, "n": n})
+	for sp in ch.get("spells", []) if ch.get("spells") is Array else []:
+		if sp is Dictionary and str(sp.get("name", "")).strip_edges().to_lower() == "light":
+			out.append({"k": "spell", "name": "Light (cantrip)", "n": 0})
+			break
 	return out
 
 # A token's light ("" none), as kept: only a LIGHTS kind.
@@ -1266,12 +1298,28 @@ static func light_image(walls: Array, base: String, lights: Array, from: Vector2
 	data.fill(DIM if base == "dim" else DARK)
 	# Dim first, then bright, each polygon on its own (the fill is even-odd: two overlapping in one
 	# go would cancel), so where lights overlap the brighter wins.
+	var wk := walls.hash()
 	if base == "dark":
 		for l in lights:
-			data = _fill(data, p.w, p.h, [sight_poly(walls, l.at, float(l.dim))], from, p.k, DIM)
+			data = _fill(data, p.w, p.h, [_poly_kept(walls, wk, l.at, float(l.dim))], from, p.k, DIM)
 	for l in lights:
-		data = _fill(data, p.w, p.h, [sight_poly(walls, l.at, float(l.bright))], from, p.k, BRIGHT)
+		data = _fill(data, p.w, p.h, [_poly_kept(walls, wk, l.at, float(l.bright))], from, p.k, BRIGHT)
 	return Image.create_from_data(p.w, p.h, false, Image.FORMAT_L8, data)
+
+# A light's polygon, kept while the walls and the light stay where they are: a torch carried
+# across the map works out only its own light again, not every light's (the review, 2026-12-10: a
+# phone, a map of round rooms). wk: the walls' hash.
+static var _polys := {}
+
+static func _poly_kept(walls: Array, wk: int, at: Vector2, r: float) -> PackedVector2Array:
+	var key := "%d|%.3f,%.3f|%.3f" % [wk, at.x, at.y, r]
+	if _polys.has(key):
+		return _polys[key]
+	if _polys.size() > 300:
+		_polys.clear()
+	var poly := sight_poly(walls, at, r)
+	_polys[key] = poly
+	return poly
 
 # Darkvision on this screen (a player's own token: "a player that does not have dark vision (humans)
 # won't have this, it will be black"): 255 where it sees, round each seer out to its range and up to
@@ -1283,8 +1331,9 @@ static func sight_image(walls: Array, seers: Array, from: Vector2, to: Vector2, 
 	var data := PackedByteArray()
 	data.resize(p.w * p.h)
 	data.fill(0)
+	var wk := walls.hash()
 	for s in seers:
-		data = _fill(data, p.w, p.h, [sight_poly(walls, s.at, float(s.range))], from, p.k, 255)
+		data = _fill(data, p.w, p.h, [_poly_kept(walls, wk, s.at, float(s.range))], from, p.k, 255)
 	return Image.create_from_data(p.w, p.h, false, Image.FORMAT_L8, data)
 
 # A picture's size for the squares from..to, k pixels a square at most (at most about a million

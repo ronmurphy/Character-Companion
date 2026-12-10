@@ -2829,7 +2829,7 @@ func aim_mine(file: String, target: String) -> void:
 func light_my_token(kind: String) -> void:
 	var k := Walls.token_light({"light": kind})
 	for tk in table_tokens():
-		if tk is Dictionary and tk.get("me", false):
+		if tk is Dictionary and (tk.get("me", false) or (role == "guest" and str(tk.get("owner", "")) == device_id())):
 			tk["light"] = k
 	if role == "guest" and _tcp != null:
 		_queue(_out, {"t": "light", "file": shared_file, "light": k})

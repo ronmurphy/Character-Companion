@@ -23,6 +23,7 @@ const Effects := preload("res://core/effects.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const PREFS := "user://app.cfg"
 const DmDock := preload("res://ui/dm_dock.gd")
+const MapShade := preload("res://ui/fx/map_shade.gd")
 
 var t: Dictionary = {}
 var ch: Dictionary = {}  # the open character ({} for the DM's screen)
@@ -345,16 +346,42 @@ func _report_used(h: float) -> void:
 # a "?" on a player's screen, so its name and picture don't give it away (ui/map_view.gd).
 func _seen_list(f: Dictionary) -> Array:
 	var list: Array = f.get("list", []) if f.get("list") is Array else []
-	if _map == null or not is_instance_valid(_map) or not _map.has_method("fog_hides_id"):
-		return list
+	var hides := Callable()
+	if _map != null and is_instance_valid(_map) and _map.has_method("fog_hides_id"):
+		hides = _map.fog_hides_id
+	else:
+		# No map on the screen (the phone held upright, on the sheet): the table's map worked out
+		# without its picture, so a monster in the dark or the fog is a "?" here too.
+		var hid := _hidden_now()
+		if hid.is_empty():
+			return list
+		hides = func(id: String) -> bool: return hid.has(id)
 	return list.map(func(e):
-		if not (e is Dictionary) or not _map.fog_hides_id(str(e.get("id", ""))):
+		if not (e is Dictionary) or not hides.call(str(e.get("id", ""))):
 			return e
 		var x: Dictionary = e.duplicate()
 		x["name"] = "?"
 		x["art"] = ""
 		x["color"] = "#3a3f4c"
 		return x)
+
+var _hid_key := 0
+var _hid := {}
+var _vision := -1  # this player's darkvision in feet (-1: not read yet)
+
+# The table map's tokens this player doesn't see (ui/fx/map_shade.gd hidden_ids), worked out again
+# only when the map's fog, light or tokens change.
+func _hidden_now() -> Dictionary:
+	if net == null or net.role == "" or net.is_dm():
+		return {}
+	var rec: Dictionary = net.host_rec()
+	var key := [rec.get("fog"), rec.get("rooms"), rec.get("light"), rec.get("lights"), rec.get("tokens"), rec.get("walls")].hash()
+	if key != _hid_key:
+		_hid_key = key
+		if _vision < 0:
+			_vision = MapShade.darkvision(ch)
+		_hid = MapShade.hidden_ids(rec, false, _vision)
+	return _hid
 
 func _tex_of(e: Dictionary) -> Texture2D:
 	if str(e.get("art", "")) != "":

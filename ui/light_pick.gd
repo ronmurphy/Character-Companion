@@ -1,0 +1,121 @@
+# The player's Light button (the user, 2026-12-10: "the player's light source should be baised on
+# their carried gear ... for the players, however, we could build in to the bar a "light" buttton,
+# then they tap this, it shows like in A the carried gear, they choose. then they can tap the same
+# Light button in the toolbar to extinguish it"; A of mockups/shots/app/torch-options.jpg). The
+# button shows where it's dim or dark, or while you carry a light; tapped, the lights in your gear
+# (Walls.gear_lights) in a small card under it; lit, a tap puts it out. The light shows on every
+# screen (TableNet.light_my_token). The map sideways (ui/map_view.gd) and the phone held upright
+# (ui/table_map.gd) both use it.
+#   LightPick.wanted(net, rec, me_tk)   # show the button?
+#   LightPick.content(t, lit)           # the button's flame and words, for the host's own chip
+#   LightPick.tap(host, t, ch, net, rect, lit, after)  # host: the button's screen; rect: its place there
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const Walls := preload("res://core/walls.gd")
+const MapShade := preload("res://ui/fx/map_shade.gd")
+
+const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell"}
+
+var t: Dictionary
+var _quit_back := true
+
+# Shown to a player at the table, on its map, with a token there: where it's dim or dark, or while
+# they carry a light (to put it out).
+static func wanted(net, rec: Dictionary, me_tk: Dictionary) -> bool:
+	if net == null or net.role == "" or net.is_dm() or me_tk.is_empty():
+		return false
+	return Walls.token_light(me_tk) != "" or Walls.place(rec) != "day"
+
+# A small flame, then "Light" (out) or "Light · Torch" (lit, in the bar's dark words on gold).
+static func content(t: Dictionary, lit: String) -> Control:
+	var col: Color = t.bg.fill2 if lit != "" else t.text
+	# Lit: the flame in a dark ring, to show on the gold.
+	var fl := K.drawn(Vector2(16, 16), func(c: Control): MapShade.flame(c, c.size / 2 + (Vector2.ZERO if lit != "" else Vector2(0, 1) * K.S), (8 if lit != "" else 9) * K.S, lit != ""))
+	fl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var words := "Light" if lit == "" else "Light · " + str(NAMES.get(lit, "on"))
+	return K.HB(5, [K.center_v(fl), K.center_v(K.L(words, t.fb, 13, col))])
+
+# Lit: out. Out: the card with your gear's lights, under the button (over it near the bottom).
+static func tap(host: Node, theme: Dictionary, ch: Dictionary, net, rect: Rect2, lit: String, after := Callable()) -> void:
+	if net == null:
+		return
+	if lit != "":
+		net.light_my_token("")
+		if after.is_valid():
+			after.call()
+		return
+	var vp := host.get_viewport()  # the card goes over the button's own screen
+	var old := vp.get_node_or_null("LightPick")
+	if old != null:
+		old.free()
+	var p = load("res://ui/light_pick.gd").new()
+	p.name = "LightPick"
+	p.t = theme
+	vp.add_child(p)
+	p._build(ch, net, rect, after)
+
+func _enter_tree() -> void:
+	add_to_group("cc_modal")
+	_quit_back = get_tree().quit_on_go_back
+	get_tree().quit_on_go_back = false
+
+func _exit_tree() -> void:
+	get_tree().quit_on_go_back = _quit_back
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		queue_free()
+
+func _build(ch: Dictionary, net, rect: Rect2, after: Callable) -> void:
+	K.full(self)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var v := K.VB(4)
+	v.name = "LightList"
+	v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, K.VB(0, [K.L("Light", t.fh, 17, t.text), K.L("from your gear", t.fb, 12, t.text2)]), [8, 2, 8, 6]))
+	var lights := Walls.gear_lights(ch)
+	for g in lights:
+		var k := str(g.k)
+		var sz: Array = Walls.LIGHTS.get(k, [0, 0])
+		var name := str(g.name) + (" ×%d" % int(g.n) if int(g.n) > 1 else "")
+		var sub := "%d ft bright, %d dim" % [int(sz[0]), int(sz[1]) - int(sz[0])]
+		var fl := K.drawn(Vector2(16, 18), func(c: Control): MapShade.flame(c, c.size / 2, 11 * K.S, false))
+		var row := K.P({"fill": Color(t.text, 0.04), "radius": 8}, K.HB(8, [K.center_v(fl), K.expand(K.L(name, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})), K.center_v(K.L(sub, t.fb, 12, t.text2))]), [10, 9, 10, 9])
+		row.name = "Light_" + k
+		K.on_tap(row, func():
+			net.light_my_token(k)
+			queue_free()
+			if after.is_valid():
+				after.call())
+		row.mouse_filter = Control.MOUSE_FILTER_STOP
+		v.add_child(row)
+	if lights.is_empty():
+		var l := K.L("Nothing in your gear gives light: no torch, lantern, candle or lamp. The DM can give you one with the Light tool.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		l.name = "NoLight"
+		v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, l, [8, 4, 8, 8]))
+	var card := K.P(t.sheet, v, [12, 10, 12, 10])
+	card.name = "LightCard"
+	var w := 300 * K.S
+	card.custom_minimum_size = Vector2(w, 0)
+	add_child(card)
+	# Under the button; over it when the button is low on the screen (the upright phone's, at the
+	# picture's foot). Kept on the screen.
+	var vp := get_viewport_rect().size
+	var x := clampf(rect.position.x, 8 * K.S, maxf(8 * K.S, vp.x - w - 8 * K.S))
+	var wcard: WeakRef = weakref(card)
+	var place := func():
+		var c2 = wcard.get_ref()
+		if c2 == null:
+			return
+		var h: float = c2.get_combined_minimum_size().y
+		var y := rect.end.y + 6 * K.S
+		if y + h > vp.y - 8 * K.S:
+			y = maxf(8 * K.S, rect.position.y - 6 * K.S - h)
+		c2.position = Vector2(x, y)
+		c2.size = Vector2(w, h)
+	place.call()
+	place.call_deferred()
+	# Only a press outside the card closes it.
+	gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed and not card.get_global_rect().has_point(ev.global_position):
+			queue_free())

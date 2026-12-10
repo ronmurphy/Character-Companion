@@ -7,8 +7,12 @@ const K := preload("res://ui/kit.gd")
 
 # A small button as the map draws them: gold (the main one) or plain.
 static func chip(t: Dictionary, text: String, fn: Callable, gold := true) -> Control:
+	return chip_of(t, K.L(text, t.fb, 13, t.bg.fill2 if gold else t.text), fn, gold)
+
+# The same with something else in it (the Light button's flame and words, ui/light_pick.gd).
+static func chip_of(t: Dictionary, content: Control, fn: Callable, gold := true) -> Control:
 	var p := K.P({"fill": Color(t.accent, 0.9) if gold else Color(t.chip.fill, 0.95), "radius": 16,
-		"border": Color(t.accent, 0.5), "bw": 1.0}, K.L(text, t.fb, 13, t.bg.fill2 if gold else t.text), [12, 6, 12, 6])
+		"border": Color(t.accent, 0.5), "bw": 1.0}, content, [12, 6, 12, 6])
 	K.on_tap(p, fn)
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	return p

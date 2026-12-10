@@ -2,7 +2,7 @@
 // light_image, sight_image; the user, 2026-12-10, mockups/shots/app/light-options.jpg B). Light
 // levels in the mask: 0 dark, 0.63 dim, 1 bright. Where this player's darkvision reaches (sight),
 // the dark shows the picture in grey and dim light is clear ("a player that does not have dark
-// vision (humans) won't have this, it will be black"). The DM's screen (see = 1): see-through, no grey.
+// vision (humans) won't have this, it will be black"). The DM's screen (see = 1): see-through (darker than the fog's, so lit and dark tell apart), no grey.
 shader_type canvas_item;
 uniform sampler2D mask : filter_linear, repeat_disable;
 uniform sampler2D sight : filter_linear, repeat_disable;
@@ -20,7 +20,7 @@ void fragment() {
 	float dimv = 160.0 / 255.0;
 	float up = clamp(m / dimv, 0.0, 1.0);  // 0 dark .. 1 dim
 	float br = clamp((m - dimv) / (1.0 - dimv), 0.0, 1.0);  // 0 dim .. 1 bright
-	float a = mix(mix(mix(0.94, 0.42, see), mix(0.5, 0.2, see), up), 0.0, br);
+	float a = mix(mix(mix(0.94, 0.55, see), mix(0.5, 0.25, see), up), 0.0, br);
 	float s = has_sight * texture(sight, UV).r * (1.0 - see);
 	a *= 1.0 - s * up;  // darkvision: dim light is as clear as bright
 	vec3 pre = vec3(0.015, 0.018, 0.03) * a;

@@ -36,6 +36,15 @@ func _tap(mv, sq: Vector2) -> void:
 	mv._up(p)
 
 # A one-finger drag from square to square, in a few steps.
+# A tap on a control (K.on_tap): down and up where it is.
+func _tapc(c: Control) -> void:
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.global_position = c.global_position + Vector2(4, 4)
+		c.gui_input.emit(ev)
+
 func _drag(mv, from: Vector2, to: Vector2, up := true) -> void:
 	var a: Vector2 = mv._sq_px(from)
 	var b: Vector2 = mv._sq_px(to)
@@ -348,6 +357,30 @@ func _run() -> void:
 	eq("the phone held upright, a player: the goblin in the dark isn't there; the one with a torch is, and your own token", still.toks.map(func(x): return x.id) if still != null else [], ["g2", "me"])
 	if still != null:
 		still.free()
+	var MapShadeT = load("res://ui/fx/map_shade.gd")
+	eq("no map on the screen (the turn order on the sheet): the goblin in the dark is hidden; not with darkvision 60, not from the DM",
+		[MapShadeT.hidden_ids(sch.maps[0], false, 0), MapShadeT.hidden_ids(sch.maps[0], false, 60), MapShadeT.hidden_ids(sch.maps[0], true, 0)], [{"g1": true}, {}, {}])
+	# The player's Light button (ui/light_pick.gd; the user, 2026-12-10): shown in the dark; a tap
+	# lists the lights in their gear; lit, a tap puts it out.
+	var LightPick = load("res://ui/light_pick.gd")
+	var sme: Dictionary = sch.maps[0].tokens[2]
+	eq("the Light button: shown to a player in the dark; not in daylight; not without a token", [LightPick.wanted(net, sch.maps[0], sme), LightPick.wanted(net, {"light": "day"}, sme), LightPick.wanted(net, sch.maps[0], {})], [true, false, false])
+	LightPick.tap(mv, mv.t, {"items": [{"name": "Torch", "quantity": 5}, {"name": "Candle", "quantity": 1}]}, net, Rect2(100, 60, 120, 36), "")
+	await frames(2)
+	var lp = mv.get_viewport().get_node_or_null("LightPick")
+	eq("tapped: its card lists the gear's torch and candle, under the button", [lp != null, lp != null and lp.find_child("Light_torch", true, false) != null, lp != null and lp.find_child("Light_candle", true, false) != null, lp != null and lp.find_child("LightCard", true, false).position.y > 96], [true, true, true, true])
+	if lp != null:
+		_tapc(lp.find_child("Light_torch", true, false))
+	await frames(1)
+	eq("the torch picked: your token carries it (every screen's light), the card goes", [Walls.token_light(sme), lp == null or lp.is_queued_for_deletion()], ["torch", true])
+	LightPick.tap(mv, mv.t, {}, net, Rect2(), "torch")
+	eq("the button tapped while lit: out", Walls.token_light(sme), "")
+	LightPick.tap(mv, mv.t, {}, net, Rect2(100, 60, 120, 36), "")
+	await frames(2)
+	lp = mv.get_viewport().get_node_or_null("LightPick")
+	eq("nothing in the gear: it says so", lp != null and lp.find_child("NoLight", true, false) != null, true)
+	if lp != null:
+		lp.free()
 	net.role = ""
 	net.shared_file = ""
 	# A player's walk into the closed room goes back (the DM's own drags don't).
@@ -484,5 +517,32 @@ func _run() -> void:
 		await frames(3)
 		await _shot(kvp, kmv, out.path_join("light-human.png"))
 		eq("Gwark's screen (no darkvision): the goblin outside is black too", kmv._shade.unseen.keys(), [2, 3, 6])
+		# The player's Light button (ui/light_pick.gd): Gwark at the table in the dark, the torch out;
+		# a tap lists the lights in Gwark's gear; one picked, the button is lit.
+		net.role = "guest"
+		net.ch = kg[2]  # this device's character: its maps are the map view's
+		net.shared_file = load("res://core/map_photo.gd").map_file(krec)
+		krec["table"] = true
+		krec.tokens[0].erase("light")
+		kg[2]["items"] = [{"name": "Backpack", "isContainer": true, "quantity": 1}, {"name": "Torch", "quantity": 10}, {"name": "Lantern, Hooded", "quantity": 1}, {"name": "Candle", "quantity": 3}]
+		kmv.refresh()
+		await frames(3)
+		var lchip = kmv.find_child("LightChip", true, false)
+		eq("Gwark's bar at the table in the dark: a Light button", lchip != null, true)
+		if lchip != null:
+			_tapc(lchip)
+		await frames(3)
+		await _shot(kvp, kmv, out.path_join("light-player-pick.png"))
+		var klp = kvp.get_node_or_null("LightPick")
+		eq("tapped: the card lists the torch, the lantern and the candles", [klp != null and klp.find_child("Light_torch", true, false) != null, klp != null and klp.find_child("Light_lantern", true, false) != null, klp != null and klp.find_child("Light_candle", true, false) != null], [true, true, true])
+		if klp != null:
+			_tapc(klp.find_child("Light_torch", true, false))
+		await frames(4)
+		kmv.refresh()
+		await frames(3)
+		await _shot(kvp, kmv, out.path_join("light-player-lit.png"))
+		eq("the torch lit: Gwark carries it, the button says so", [Walls.token_light(krec.tokens[0]), kmv.find_child("LightChip", true, false) != null], ["torch", true])
+		net.role = ""
+		net.shared_file = ""
 	print("%d failed" % fails)
 	quit(1 if fails else 0)

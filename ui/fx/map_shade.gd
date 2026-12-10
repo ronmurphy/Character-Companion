@@ -119,12 +119,53 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 		_mat(_light).set_shader_parameter("see", 1.0 if dm else 0.0)
 		_light.visible = true
 	for i in toks.size():
-		var tk = toks[i]
-		if not (tk is Dictionary) or tk.get("me", false) or str(tk.get("owner", "")) != "":
-			continue  # a player's token always shows
-		var p := mid(tk)
-		if (fog_img != null and not Walls.fog_seen(fog_img, from, to, p)) or (light_img != null and Walls.light_at(light_img, from, to, p, sight_img) == Walls.DARK):
+		if hides(fog_img, light_img, sight_img, from, to, toks[i]):
 			unseen[i] = true
+
+# Whether a token is out of sight for a player: under the fog, or in the dark (past their
+# darkvision). A player's token always shows.
+static func hides(fog: Image, light: Image, sight: Image, from_: Vector2, to_: Vector2, tk) -> bool:
+	if not (tk is Dictionary) or tk.get("me", false) or str(tk.get("owner", "")) != "":
+		return false
+	var p := mid(tk)
+	return (fog != null and not Walls.fog_seen(fog, from_, to_, p)) or (light != null and Walls.light_at(light, from_, to_, p, sight) == Walls.DARK)
+
+# This player's darkvision in feet, from their sheet (0 none).
+static func darkvision(ch: Dictionary) -> int:
+	if ch.is_empty():
+		return 0
+	for s in load("res://core/engine.gd").compute(ch).get("senses", []):
+		if s is Dictionary and str(s.get("name", "")).to_lower() == "darkvision":
+			return int(s.get("value", 0))
+	return 0
+
+# The ids of the tokens a player doesn't see on a map, worked out without its picture (coarser):
+# for the turn order when no map is on the screen (the phone held upright, on the sheet; the review,
+# 2026-12-10). The DM: none.
+static func hidden_ids(rec: Dictionary, dm: bool, vision := 0) -> Dictionary:
+	var out := {}
+	if dm or rec.is_empty():
+		return out
+	var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+	var to_ := Vector2(maxf(1.0, float(g.get("across", 1))), maxf(1.0, float(g.get("down", 1))))
+	var toks: Array = rec.get("tokens", []) if rec.get("tokens") is Array else []
+	var fog: Image = Walls.fog_image(rec, Vector2.ZERO, to_, 4) if Walls.fog_on(rec) else null
+	var light: Image = null
+	var sight: Image = null
+	var base := Walls.place(rec)
+	if base != "day":
+		var feet := float(MP.feet(rec))
+		var walls := Walls.of(rec)
+		light = Walls.light_image(walls, base, light_list(rec, toks, feet), Vector2.ZERO, to_, 4)
+		for tk in toks:
+			if vision > 0 and tk is Dictionary and tk.get("me", false) and tk.has("c"):
+				sight = Walls.sight_image(walls, [{"at": mid(tk), "range": vision / feet}], Vector2.ZERO, to_, 4)
+	if fog == null and light == null:
+		return out
+	for tk in toks:
+		if hides(fog, light, sight, Vector2.ZERO, to_, tk):
+			out[str(tk.get("id", ""))] = true
+	return out
 
 # A small flame: a light put down (on the DM's map) or carried (on a token's edge, on every screen).
 static func flame(c: CanvasItem, at: Vector2, s: float, ring := true) -> void:

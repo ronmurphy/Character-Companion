@@ -16,6 +16,7 @@ const MapStill := preload("res://ui/map_still.gd")
 const MP := preload("res://core/map_photo.gd")
 const Fight := preload("res://core/fight.gd")
 const Rules := preload("res://core/engine.gd")
+const LightPick := preload("res://ui/light_pick.gd")
 
 const GREEN := Color("#58c25f")  # the dot: at the table
 
@@ -112,6 +113,7 @@ func _on_map() -> void:
 	if is_instance_valid(_pic):
 		_pic.picked = mine
 		if _pic.renew(net):
+			_light_put(net)
 			return
 	for c in _body.get_children():
 		c.queue_free()
@@ -137,10 +139,40 @@ func _on_map() -> void:
 	_dash.position -= Vector2(10, 10) * K.S
 	_dash.visible = false
 	_pic.add_child(_dash)
+	_light_put(net)
 	var frame := K.P({"fill": Color(0, 0, 0, 0), "radius": 10, "border": Color(t.text2, 0.4), "bw": 1.5}, _pic, [0, 0, 0, 0])
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_child(frame)
 	_body.add_child(K.L("Tap your token (in gold) to move it. Pinch to zoom, drag to look around.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+
+# ---------- your light: a torch from your gear (ui/light_pick.gd) ----------
+
+var _light: Control  # the Light button, at the map's bottom left (Dash is at its right)
+
+# Put again on every change: shown where it's dim or dark or while you carry a light, gold while lit.
+func _light_put(net) -> void:
+	if is_instance_valid(_light):
+		_light.queue_free()
+	_light = null
+	if net == null or not is_instance_valid(_pic):
+		return
+	var me := my_token(net)
+	if not LightPick.wanted(net, net.host_rec(), me):
+		return
+	var lit := Walls.token_light(me)
+	var holder := {}
+	var c := TablePanel.chip_of(t, LightPick.content(t, lit), func():
+		var n = TableNet.running(get_tree())
+		var b: Control = holder.get("c")
+		if n != null and is_instance_valid(b):
+			LightPick.tap(self, t, n.ch, n, b.get_global_rect(), lit, func(): _light_put(n)), lit != "")
+	holder["c"] = c
+	c.name = "LightChip"
+	c.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	c.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	c.position += Vector2(10, -10) * K.S
+	_pic.add_child(c)
+	_light = c
 
 # ---------- moving your token: tap it, then a lit square ----------
 

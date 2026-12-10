@@ -1111,6 +1111,14 @@ func _initialize() -> void:
 	Wl.outline(lt_box, Wl.box_pts(Vector2i(0, 0), Vector2i(3, 3)), "")
 	eq("light: a look with no walls is a circle; in a closed box, the box",
 		[snappedf(absf(Wl._area(Wl.sight_poly([], Vector2.ZERO, 2.0))), 0.1), snappedf(absf(Wl._area(Wl.sight_poly(lt_box, Vector2(1.5, 1.5), 10.0))), 0.1), Wl.sight_poly(lt_box, Vector2(1.5, 1.5), 0.0).size()], [12.6, 9.0, 0])
+	# The player's Light button lists the lights in their gear (the user, 2026-12-10: "the player's
+	# light source should be based on their carried gear").
+	var lt_ch := {"items": [{"name": "Backpack", "isContainer": true, "quantity": 1}, {"name": "Torch", "quantity": 10.0}, {"name": "Torch", "quantity": 2},
+		{"name": "Lantern, Hooded", "quantity": 1}, {"name": "Oil (flask)", "quantity": 3}, {"name": "Lamp oil", "quantity": 1}, {"name": "Clamp", "quantity": 1},
+		{"name": "Candles", "quantity": 0}, {"name": "Lamp", "quantity": 1}], "spells": [{"name": "Eldritch Blast"}, {"name": "Light"}]}
+	eq("light: the gear's torches (both lines), lantern and lamp, and the Light cantrip; not oil, a clamp, none left, a pack",
+		Wl.gear_lights(lt_ch).map(func(g): return [g.k, g.name, g.n]), [["torch", "Torch", 12], ["lantern", "Lantern, Hooded", 1], ["lamp", "Lamp", 1], ["spell", "Light (cantrip)", 0]])
+	eq("light: no gear, no lights; the kinds all have sizes", [Wl.gear_lights({}), Wl.LIGHTS.lamp, Wl.LIGHTS.spell, Wl.token_light({"light": "spell"})], [[], [15, 45], [20, 40], "spell"])
 	eq("area: Thunderwave's 15-ft cube touches the caster on the side asked, never over them", [Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(6, 4)), Ar.cube_beside(Vector2i(5, 5), 1, 3, Vector2(1, 4))], [Rect2(6, 4, 3, 3), Rect2(2, 4, 3, 3)])
 	var back_a: Dictionary = Ar.from_entry(Ar.to_entry(cone_a))
 	eq("area: a cone as plain numbers and back (the history)", [back_a.shape, back_a.at, back_a.dir], ["cone", Vector2(1, 0.5), Vector2(1, 0)])

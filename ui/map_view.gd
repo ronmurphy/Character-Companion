@@ -619,6 +619,7 @@ func _draw_map_inner() -> void:
 # dimmed, with the monsters there dimmed too. Over the map's picture (a child of _back), under the
 # walls and the tokens.
 const MapShade := preload("res://ui/fx/map_shade.gd")
+const LightPick := preload("res://ui/light_pick.gd")
 var _shade: Control  # MapShade
 
 func _fog_update(toks: Array) -> void:
@@ -2206,7 +2207,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
 const LEAVE := ["All targets", "Tools", "Notes", "Rewards", "Send a note", "Ask", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
-	"Ruler", "Fit", "Back to my token", "History", "DM"]
+	"Ruler", "Fit", "Light", "Back to my token", "History", "DM"]
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
 
@@ -2283,6 +2284,23 @@ func _top_bar(rec: Dictionary) -> Control:
 				var mt := _chip(K.L("My target", t.fb, 13, t.bg.fill2 if mine_on else t.text), aim_mine, mine_on)
 				mt.tooltip_text = "Shows your arrow on everyone's screen for 5 seconds"
 				_item(items, mt, "My target", "your arrow on every screen for 5 seconds", aim_mine, mine_on)
+			# Your light (ui/light_pick.gd): where it's dim or dark, or while you carry one; lit, a
+			# tap puts it out.
+			var my_tk: Dictionary = _tokens()[_my_token()]
+			if netm != null and _table_map(rec) and LightPick.wanted(netm, rec, my_tk):
+				var lit := Walls.token_light(my_tk)
+				var holder := {}
+				var light_fn := func():
+					var c: Control = holder.get("c")
+					var r := Rect2(global_position + Vector2(size.x - 320 * K.S, 50 * K.S), Vector2(300, 36) * K.S)
+					if is_instance_valid(c) and c.is_visible_in_tree():
+						r = c.get_global_rect()
+					LightPick.tap(self, t, ch, netm, r, lit, _rebuild_bar)
+				var lc := _chip(LightPick.content(t, lit), light_fn, lit != "")
+				lc.name = "LightChip"
+				lc.tooltip_text = "Put your light out" if lit != "" else "Light a torch, a lantern or a candle from your gear"
+				holder["c"] = lc
+				_item(items, lc, "Light", "out" if lit != "" else "a light from your gear", light_fn, lit != "")
 	var netb = TableNet.running(get_tree()) if is_inside_tree() else null
 	var show := Callable()
 	if netb != null and netb.role == "guest" and netb.is_dm() and not rec.is_empty() and not rec.has("table"):
