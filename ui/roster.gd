@@ -8,6 +8,7 @@ signal report_requested  # the gear's Report a problem (main.gd opens it over an
 signal open_dm  # the "Run the game (DM)" card (the user's pick A, 2026-12-07)
 
 const K := preload("res://ui/kit.gd")
+const Update := preload("res://core/update.gd")
 const Themes := preload("res://ui/themes.gd")
 const Rules := preload("res://core/engine.gd")
 const ImportDDB := preload("res://core/import_ddb.gd")
@@ -46,6 +47,10 @@ func _ready() -> void:
 	resized.connect(func():
 		if _columns() != _built_cols:
 			rebuild())
+	# A newer version on GitHub (core/update.gd): checked by itself now and then, a banner when there is.
+	var up = Update.get_up(get_tree())
+	up.changed.connect(_update_changed)  # a method: it lets go when the list goes
+	up.check(true)
 	rebuild()
 
 var _built_cols := 1
@@ -98,6 +103,9 @@ func rebuild() -> void:
 	gear.tooltip_text = AgentPrefs.summary()
 	K.on_tap(gear, _gear_menu)
 	v.add_child(K.HB(8, [K.expand(K.L("Your characters", t.fh, 26, t.text)), K.center_v(gear)]))
+	var ub := _update_box(false)
+	if ub != null:
+		v.add_child(ub)
 	var rows: Array = storage.list()
 	# Wide screens (a tablet in landscape, a laptop window): the cards in a grid.
 	var cols := _columns()
@@ -270,10 +278,93 @@ func _gear_menu() -> void:
 			dim[0].queue_free()
 			fn.call())
 		v.add_child(rp)
+	var us := _update_box(true)
+	if us != null:
+		v.add_child(us)
 	# Which build this is (the user, 2026-12-07: "which build was the laptop running?").
 	var stamp = JSON.parse_string(FileAccess.get_file_as_string("res://build_stamp.json")) if FileAccess.file_exists("res://build_stamp.json") else null
 	v.add_child(K.L("Build " + (str(stamp.get("built", "?")) if stamp is Dictionary else "from the editor"), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
 	dim[0] = _sheet(v)
+
+func _update_changed() -> void:
+	if is_inside_tree():
+		rebuild()
+	for h in get_tree().get_nodes_in_group("cc_update_settings"):
+		var p := h.get_parent()
+		var i := h.get_index()
+		h.queue_free()
+		var nb := _update_box(true)
+		if nb != null:
+			p.add_child(nb)
+			p.move_child(nb, i)
+
+# A new version (the user's pick A + B, 2026-12-11: mockups/shots/app/update-check-options.jpg).
+# The banner on the list (in_settings false): only when there's one, until Later or it's installed.
+# Settings: always, with Check now. Android: Download → Open the folder → tap the file (DroidACP's way).
+func _update_box(in_settings: bool) -> Control:
+	var up = Update.get_up(get_tree())
+	var st := str(up.status)
+	if not in_settings and (not (st in ["new", "downloading", "downloaded"]) or (st == "new" and up.dismissed())):
+		return null
+	if in_settings and up.mine() == "":
+		return null  # run from the editor: no build to compare
+	var tag_when: String = up.when(str(up.latest.get("digits", "")))
+	var mine_when: String = up.when(up.mine())
+	var title := ""
+	var sub := ""
+	var btns := []
+	match st:
+		"new":
+			title = "A new version is out"
+			sub = "Build %s · yours is %s" % [tag_when, mine_when]
+			if not in_settings:
+				btns.append(_up_btn("Later", false, func(): up.later()))
+			btns.append(_up_btn("Download", true, func(): up.download()))
+		"downloading":
+			title = "Downloading the new version…"
+			sub = up.progress()
+		"downloaded":
+			title = "Downloaded: install it from the Download folder"
+			sub = "Open the folder, then tap %s. The first time, Android asks to let Files install apps: allow it." % up.file_name()
+			btns.append(_up_btn("Open the folder", true, func():
+				if not up.open_folder():
+					load("res://ui/hit_card.gd").note(get_tree(), {}, "Open your Files app → Download → %s, and tap it." % up.file_name())))
+		"checking":
+			title = "Updates"
+			sub = "Checking GitHub…"
+		"error":
+			title = "Updates"
+			sub = str(up.said)
+			btns.append(_up_btn("Check now", false, func(): up.check()))
+		_:
+			title = "Updates"
+			sub = ("You have the newest version (build %s)." % mine_when) if st == "none" else "Build %s. Check GitHub for a newer one." % mine_when
+			btns.append(_up_btn("Check now", false, func(): up.check()))
+	if in_settings and st == "downloaded":
+		btns.append(_up_btn("Check now", false, func(): up.check()))
+	var sl := K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	var col := K.VB(6, [K.L(title, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), sl])
+	if st == "downloading":
+		var tm := Timer.new()  # the MB so far, every half second
+		tm.wait_time = 0.5
+		tm.autostart = true
+		tm.timeout.connect(func(): sl.text = up.progress())
+		col.add_child(tm)
+	if btns.size():
+		var row := K.HB(8, [K.expand(K.gap(0))] + btns)
+		col.add_child(row)
+	var gold := not in_settings or st in ["new", "downloaded"]
+	var box := K.P({"fill": Color(t.accent, 0.14) if gold else Color(t.bg.fill, 0.5), "radius": 14, "border": t.accent if gold else Color(t.text2, 0.3), "bw": 1.5}, col, [14, 10, 14, 10])
+	if in_settings:
+		box.add_to_group("cc_update_settings")  # redrawn in place as the check goes (_update_changed)
+	return box
+
+func _up_btn(text: String, main: bool, fn: Callable) -> Control:
+	var b := K.P({"fill": t.accent if main else Color(t.text, 0.05), "radius": 12, "border": Color(t.accent, 0.6), "bw": 1.0},
+		K.L(text, t.fb, 14, t.bg.fill2 if main else t.text, HORIZONTAL_ALIGNMENT_CENTER), [12, 6, 12, 6])
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(b, fn)
+	return b
 
 func show_agent_setup() -> void:
 	var a = AgentSetup.new()

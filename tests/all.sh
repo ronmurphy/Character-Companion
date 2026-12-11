@@ -44,6 +44,7 @@ CMD[dm_column]="CC_TABLE_PORTS=700 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_c
 CMD[free_wizard]="$G -s res://tests/free_wizard_check.gd"
 CMD[sfx]="$G -s res://tests/sfx_check.gd"
 CMD[grapple]="$G -s res://tests/grapple_check.gd"
+CMD[update]="$G -s res://tests/update_check.gd"
 CMD[dm_profile]="CC_TABLE_PORTS=200 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/table_dm_profile_check.gd -- \$D"
 CMD[two_device]="(CC_REPORT_DIR=\$D/reports CC_TABLE_PORTS=100 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_net_check.gd -- host \$D > \$D/host.txt 2>&1 &
 	sleep 2; CC_TABLE_PORTS=100 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/table_net_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
