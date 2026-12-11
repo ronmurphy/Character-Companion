@@ -91,9 +91,10 @@ func _roster(name: String, out_dir: String, raw) -> void:
 	r.size = Vector2(vp.size)
 	vp.add_child(r)
 	await process_frame
-	if name.ends_with(":add"):
+	if name.ends_with(":add") or name.ends_with(":addplain"):
 		r.show_add()
-		r._say("That isn't a D&D Beyond character link. It looks like dndbeyond.com/characters/12345678.", true)
+		if name.ends_with(":add"):
+			r._say("That isn't a D&D Beyond character link. It looks like dndbeyond.com/characters/12345678.", true)
 	for i in 8:
 		await process_frame
 	await RenderingServer.frame_post_draw
