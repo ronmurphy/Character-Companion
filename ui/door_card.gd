@@ -22,8 +22,29 @@ const MP := preload("res://core/map_photo.gd")
 static var auto := -1
 
 # The locked doors this device's player has tried (Open it answered "It's locked."): until then a
-# door locked from the other side looks shut to them (the user, 2026-12-10). Map file|ends → true.
+# door locked from the other side looks shut to them (the user, 2026-12-10). Map file|ends → when.
+# Kept on the device, so a restart doesn't forget them (the user: "save it in the map, yes").
 static var found := {}
+static var found_file := "user://doors_found.json"  # tests: their own
+static var _read := false
+
+static func _found() -> Dictionary:
+	if not _read:
+		_read = true
+		var d = JSON.parse_string(FileAccess.get_file_as_string(found_file)) if FileAccess.file_exists(found_file) else null
+		if d is Dictionary:
+			found.merge(d)
+	return found
+
+static func _keep() -> void:
+	if found.size() > 400:  # the oldest go: a long campaign's doors
+		var ks := found.keys()
+		ks.sort_custom(func(x, y): return float(found[x]) < float(found[y]))
+		for k in ks.slice(0, found.size() - 300):
+			found.erase(k)
+	var f := FileAccess.open(found_file, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(found))
 
 # Waits for the DM's pick on the bash card (or the card closing: the dice's answer).
 class Wait extends RefCounted:
@@ -72,9 +93,10 @@ static func _key(mv, w: Dictionary) -> String:
 static func looks(mv, w: Dictionary, p: Vector2) -> String:
 	var st := Checks.door_state(w, p)
 	if st != "locked":
-		found.erase(_key(mv, w))  # opened or unlocked since: if it's locked again, it's news again
+		if _found().erase(_key(mv, w)):  # opened or unlocked since: if it's locked again, it's news again
+			_keep()
 		return st
-	return st if found.has(_key(mv, w)) else "shut"
+	return st if _found().has(_key(mv, w)) else "shut"
 
 # The door's state in a word, for the map's menu ("The door…  shut").
 static func state_word(mv, w: Dictionary) -> String:
@@ -252,7 +274,8 @@ static func act(mv, a, b, c: Dictionary) -> void:
 # The player tried the handle of a door locked from the other side: "It's locked.", on their card
 # (now with Pick the lock and Force it open) and in the history. Trying it costs nothing.
 static func _tried(mv, w: Dictionary, c: Dictionary, net, who: String) -> void:
-	found[_key(mv, w)] = true
+	_found()[_key(mv, w)] = Time.get_unix_time_from_system()
+	_keep()
 	var text := "It's locked."
 	if net != null and net.role != "":
 		net.log_put({"k": "check", "who": who, "what": str(c.name), "a": w.a, "b": w.b, "dev": net.device_id(), "said": text, "at": Time.get_unix_time_from_system()})

@@ -706,6 +706,8 @@ func _run() -> void:
 	var out_side: int = Walls.side_of(pw[di], out_p)
 	eq("Lock it: locked from her side, outside; from there the card offers Unlock it", [Walls.locked(pw[di]), int(pw[di].get("lock_side", 0)), Checks.door_acts(pw[di], out_p).map(func(c): return str(c.id))], [true, out_side, ["unlock"]])
 	Checks.apply(pw[di], "lock", -out_side)  # now bolted from inside
+	DoorCard.found_file = dir.path_join("doors_found.json")
+	DoorCard._read = true
 	DoorCard.found.clear()
 	DoorCard.open(pv, di)
 	await frames(1)
@@ -721,6 +723,9 @@ func _run() -> void:
 	var subs := func(n: String) -> Array:
 		var row = pv.find_child(n, true, false)
 		return [] if row == null else row.find_children("*", "Label", true, false).map(func(l): return l.text)
+	DoorCard.found.clear()
+	DoorCard._read = false
+	eq("found locks kept on the device: after a restart it still looks locked to her", [DoorCard.looks(pv, pw[di], out_p), FileAccess.file_exists(DoorCard.found_file)], ["locked", true])
 	eq("no Thieves' Tools in her bag: Pick the lock greyed, 'needs Thieves' Tools'; Force it open still there", [subs.call("Door_pick_lock").has("needs Thieves' Tools"), subs.call("Door_force_door").has("Athletics")], [true, true])
 	if out != "":
 		await _shot(vp2, pv, out.path_join("door-tried.png"))
