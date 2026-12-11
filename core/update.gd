@@ -25,13 +25,18 @@ var file := ""  # the APK in Download/, once fetched
 var _http: HTTPRequest
 var _dl: HTTPRequest
 
+static var _one: Node  # the one (added to the tree a frame late, so not found by name before then)
+
 static func get_up(tree: SceneTree) -> Node:
+	if is_instance_valid(_one):
+		return _one
 	var u = tree.root.get_node_or_null("Update")
 	if u == null:
 		u = load("res://core/update.gd").new()
 		u.name = "Update"
 		tree.root.add_child.call_deferred(u)
 		u._load()
+	_one = u
 	return u
 
 # This build's time as digits ("202612111425"), "" when run from the editor (no stamp).
@@ -130,6 +135,7 @@ func _checked(result: int, code: int, _h: PackedStringArray, body: PackedByteArr
 	if code != 200 or not (j is Dictionary):
 		status = "error"
 		said = "GitHub is busy (too many checks from this Wi-Fi): try again in a while." if code in [403, 429] else "Couldn't reach GitHub (no internet?)."
+		_save({"checked": Time.get_unix_time_from_system() - (AUTO_HOURS - 1.0) * 3600.0})  # by itself again in an hour
 		changed.emit()
 		return
 	var tag := str(j.get("tag_name", ""))
@@ -188,7 +194,7 @@ func _downloaded(result: int, code: int, _h: PackedStringArray, _b: PackedByteAr
 		if FileAccess.file_exists(file):
 			DirAccess.remove_absolute(file)  # a failed download goes at once
 		status = "error"
-		said = "The download stopped (code %d). Try again." % code if code > 0 else "The download couldn't be saved to the Download folder."
+		said = "The download stopped (code %d). Try again, or download it in the browser." % code if code > 0 else "The download couldn't be saved to the Download folder: download it in the browser instead."
 		file = ""
 		_save()
 		changed.emit()
@@ -196,6 +202,10 @@ func _downloaded(result: int, code: int, _h: PackedStringArray, _b: PackedByteAr
 	status = "downloaded"
 	_save({"file_digits": str(latest.get("digits", ""))})
 	changed.emit()
+
+# The APK in the browser (Android, when the app couldn't save it): the browser installs it.
+func browser() -> void:
+	OS.shell_open(str(latest.get("apk", PAGE)))
 
 # How far the download is, "24 of 80 MB", "" when not downloading.
 func progress() -> String:

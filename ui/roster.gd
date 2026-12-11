@@ -304,7 +304,7 @@ func _update_changed() -> void:
 func _update_box(in_settings: bool) -> Control:
 	var up = Update.get_up(get_tree())
 	var st := str(up.status)
-	if not in_settings and (not (st in ["new", "downloading", "downloaded"]) or (st == "new" and up.dismissed())):
+	if not in_settings and (not (st in ["new", "downloading", "downloaded"]) or (st in ["new", "downloaded"] and up.dismissed())):
 		return null
 	if in_settings and up.mine() == "":
 		return null  # run from the editor: no build to compare
@@ -326,6 +326,8 @@ func _update_box(in_settings: bool) -> Control:
 		"downloaded":
 			title = "Downloaded: install it from the Download folder"
 			sub = "Open the folder, then tap %s. The first time, Android asks to let Files install apps: allow it." % up.file_name()
+			if not in_settings:
+				btns.append(_up_btn("Later", false, func(): up.later()))
 			btns.append(_up_btn("Open the folder", true, func():
 				if not up.open_folder():
 					load("res://ui/hit_card.gd").note(get_tree(), {}, "Open your Files app → Download → %s, and tap it." % up.file_name())))
@@ -335,6 +337,8 @@ func _update_box(in_settings: bool) -> Control:
 		"error":
 			title = "Updates"
 			sub = str(up.said)
+			if OS.get_name() == "Android" and up.latest.has("apk") and up.newer(str(up.latest.get("digits", "")), up.mine()):
+				btns.append(_up_btn("Download in the browser", false, func(): up.browser()))
 			btns.append(_up_btn("Check now", false, func(): up.check()))
 		_:
 			title = "Updates"

@@ -757,8 +757,6 @@ static func grapple_cond(net, e: Dictionary, on: bool) -> void:
 # when the DM overrules it or the player takes it back. Not into a wall, a shut door, another token
 # or off the map: then the line says so and the DM drags it.
 static func _push(net, e: Dictionary, on: bool) -> void:
-	if net.role == "guest":
-		return  # the host keeps the map
 	var rec: Dictionary = net.host_rec()
 	var tk: Dictionary = net.table_token(str(e.get("to_id", "")))
 	var line: Dictionary = net.log_entry(str(e.get("id", "")))
@@ -796,15 +794,18 @@ static func _push(net, e: Dictionary, on: bool) -> void:
 		tk["c"] = to.c
 		tk["r"] = to.r
 	load("res://core/map_photo.gd").touch(rec)
-	net._saved()
-	net.tokens_changed(rec)
+	if net.role == "guest":
+		net.dm_tokens(net.shared_file, net.table_tokens())  # a DM at someone else's table: the host moves it
+	else:
+		net._saved()
+		net.tokens_changed(rec)
 	net.map_changed.emit()
 
 # The DM overrules the dice: the other result, on the token and in the history line.
 static func grapple_flip(net, e: Dictionary) -> void:
 	var now: Dictionary = net.log_entry(str(e.get("id", "")))
-	if now.is_empty() or not now.has("them"):
-		return
+	if now.is_empty() or not now.has("them") or now.get("undone", false):
+		return  # taken back by the player meanwhile ("Not used after all")
 	var won: bool = not now.get("won", false)
 	net.log_put({"id": str(now.id), "won": won, "call": not now.get("call", false)})
 	grapple_cond(net, now, won)
@@ -812,6 +813,11 @@ static func grapple_flip(net, e: Dictionary) -> void:
 # The grapple holding this token (core/grapple.gd holding), the newest; {} when none.
 static func grapple_on(net, id: String) -> Dictionary:
 	var out := {}
+	if not (net.fight is Dictionary) or net.fight.is_empty():
+		return out  # no fight: no condition to escape
+	var conds: Array = load("res://core/fight.gd").entry(net.fight, id).get("conds", [])
+	if not conds.any(func(c): return str(c.get("n", "")) == "Grappled"):
+		return out  # the DM took it off by hand, or a new fight
 	for e in net.combat_log:
 		if str(e.get("to_id", "")) == id and load("res://core/grapple.gd").holding(e):
 			out = e

@@ -237,7 +237,8 @@ func send_hit(device: String, h: Dictionary) -> String:
 		"attack": str(h.get("attack", "")), "dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "roll": int(h.get("roll", 0)), "ac": int(h.get("ac", 0)), "at": Time.get_unix_time_from_system()}
 	if h.get("ask", false) == true:
 		e.merge({"ask": true, "save_ab": str(h.get("save_ab", "")), "dc": int(h.get("dc", 0)), "save_only": h.get("save_only", false) == true,
-			"from_card": h.get("from_card", false) == true})
+			"from_card": h.get("from_card", false) == true, "half": h.get("half", true) == true, "hide_dc": h.get("hide_dc", false) == true,
+			"cond_fail": str(h.get("cond_fail", ""))})  # "Roll my save" rebuilds the save from this line (roll_missed)
 	log_put(e)
 	_route(device, {"t": "hit", "h": h})
 	return str(h.id)
@@ -790,10 +791,13 @@ func _log_merge(e: Dictionary) -> void:
 		# A player's death save: the DM sees the pass or fail (the user, 2026-12-07).
 		if str(e.get("k", "")) == "dsave" and is_dm() and str(e.get("dev", "")) != device_id() and is_inside_tree():
 			load("res://ui/hit_card.gd").death_card(get_tree(), _my_theme(), e)
+		# A player down by their own hit points (a line already down): a grapple they hold ends.
+		if str(e.get("k", "")) == "hit" and e.get("down", false) == true and is_dm() and str(e.get("to_dev", "")) != "" and is_inside_tree():
+			load("res://ui/hit_card.gd").grapple_end_by(self, str(e.to_dev), "%s went down: let go" % str(e.get("to", "they")))
 		# A player's Grapple or Shove: the DM's device rolls the monster's side and shows it (the user,
 		# 2026-12-11). Not one from long ago (the history sent at joining).
 		if str(e.get("k", "")) == "grapple" and is_dm() and not e.has("them") and not e.get("undone", false) and is_inside_tree() \
-				and absf(Time.get_unix_time_from_system() - float(e.get("at", 0))) < 120.0:
+				and absf(Time.get_unix_time_from_system() - float(e.get("at", 0))) < 900.0:  # a phone's clock may be minutes off
 			load("res://ui/hit_card.gd").dm_grapple(get_tree(), _my_theme(), e, self)
 		# Its sound, on the device of whoever acted (core/sfx.gd).
 		load("res://core/sfx.gd").for_line(self, e)

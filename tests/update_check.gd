@@ -48,6 +48,8 @@ func _initialize() -> void:
 	eq("Later: no banner for that one", up2.dismissed(), true)
 	up.free()
 	up2.free()
+	var one = U.get_up(self)
+	eq("one update node, even before it's in the tree", U.get_up(self) == one, true)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(apk))
 	print("update: %d failed" % fails)
 	quit(1 if fails else 0)

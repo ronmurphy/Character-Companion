@@ -176,6 +176,25 @@ func _net_part() -> void:
 	net.log_put({"id": "h1", "k": "hit", "from": "Animated Armor", "to": "Eri", "to_dev": "y", "dmg": 30, "at": Time.get_unix_time_from_system()})
 	net.log_put({"id": "h1", "taken": 30, "down": true})
 	eq("Eri went down: the grapple ended, Grappled off", [str(net.log_entry("g7").get("ended", "")).contains("went down"), conds.call("ar").has("Grappled")], [true, false])
+	# The scan's fixes (2026-12-11 16:30): the DM took Grappled off by hand: no Escape row; an overrule
+	# after the player took it back does nothing; a player down by their own HP lets go.
+	var g8 := g6.duplicate(true)
+	g8.id = "g8"
+	net.log_put(g8)
+	HitCard.grapple_cond(net, g8, true)
+	eq("held again: Escape shows", str(HitCard.grapple_on(net, "ar").get("id", "")), "g8")
+	net.fight_op({"op": "cond", "id": "ar", "n": "Grappled", "on": false, "left": -1})
+	eq("the DM took Grappled off: no Escape row", HitCard.grapple_on(net, "ar").is_empty(), true)
+	net.log_put({"id": "g8", "undone": true})
+	HitCard.grapple_flip(net, net.log_entry("g8"))
+	eq("taken back, then the DM's overrule: nothing put on", [conds.call("ar").has("Grappled"), net.log_entry("g8").won], [false, true])
+	var g9 := g6.duplicate(true)
+	g9.id = "g9"
+	g9.dev = "z"
+	net.log_put(g9)
+	HitCard.grapple_cond(net, g9, true)
+	net.log_put({"id": "h2", "k": "hit", "own": true, "from": "Gwark", "to": "Gwark", "to_dev": "z", "taken": 40, "down": true, "at": Time.get_unix_time_from_system()})
+	eq("Gwark down by his own HP: his grapple ended", [str(net.log_entry("g9").get("ended", "")).contains("went down"), conds.call("ar").has("Grappled")], [true, false])
 	var p := {"id": "g2", "k": "grapple", "who": "Eri", "to": "Gwark", "to_id": "gn", "what": "Grapple", "rules": "2014", "roll": 12, "size": -1, "dev": "y", "at": Time.get_unix_time_from_system()}
 	net.log_put(p)
 	eq("a player as the target: not rolled (out loud)", net.log_entry("g2").has("them"), false)

@@ -1188,8 +1188,8 @@ func _hit_roll(bonus: int, title := "Attack") -> Array:
 # my token; {} with no fight or no target.
 func _target_fx() -> Dictionary:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
-	if net == null or not (net.fight is Dictionary) or net.fight.is_empty():
-		return {}
+	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or not TargetPick.wanted(get_tree()):
+		return {}  # off my turn (an opportunity attack): not my last target's conditions
 	var tg: Dictionary = net.my_target()
 	if tg.is_empty():
 		return {}
