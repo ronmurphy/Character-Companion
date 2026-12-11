@@ -26,7 +26,7 @@ func _run() -> void:
 	if OS.get_environment("SIZE") != "":
 		var p := OS.get_environment("SIZE").split("x")
 		sz = Vector2i(int(p[0]), int(p[1]))
-	for spec in ["sheetturn", "pad", "actions", "pick", "pickfar", "slotask", "down", "stable", "pickpic", "areapic", "bonus", "bonusstep", "healpick", "offhand", "offhandstep"]:
+	for spec in ["sheetturn", "pad", "actions", "pick", "pickfar", "slotask", "down", "stable", "pickpic", "areapic", "bonus", "bonusstep", "healpick", "offhand", "offhandstep", "actionlist", "gearlist"]:
 		if only.size() and not (spec in only):
 			continue
 		# down: at 0 HP on my turn, 1 success and 1 fail: the Hit Points card and the strip's death save.
@@ -65,6 +65,16 @@ func _run() -> void:
 		if spec == "actions":
 			await process_frame
 			ui._attack_list()
+		if spec == "actionlist":  # the Action list: Grapple ›, Shove ›, Use an object › (2026-12-11)
+			for k in 3:
+				await process_frame
+			ui._action_list()
+		if spec == "gearlist":  # Use an object ›: the pack's combat gear (core/gear_use.gd)
+			ch.items.append_array([{"id": "g1", "name": "Caltrops (bag of 20)", "quantity": 1}, {"id": "g2", "name": "Acid (vial)", "quantity": 2},
+				{"id": "g3", "name": "Healer's Kit", "quantity": 1}, {"id": "g4", "name": "Ball Bearings (bag of 1,000)", "quantity": 1}])
+			for k in 3:
+				await process_frame
+			ui._gear_list()
 		if spec in ["pick", "pickfar"]:
 			# pickfar: my target, the Goblin, 4 squares off; my Mace reaches 1 (the red row, pick B).
 			net.shared_file = "render-map.jpg"
