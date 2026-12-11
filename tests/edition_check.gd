@@ -81,6 +81,7 @@ func _run() -> void:
 	var cw: Dictionary = ch.spells.back()
 	eq("a PDF's spell: the 2024 text now", cw.get("srd"), "5.2")
 	eq("with its text", str(cw.get("description", "")).length() > 50, true)
+	eq("and its dice: 2d8 (1d8 in 2014)", str(cw.get("healing")), "2d8")
 
 	# A Refresh from D&D Beyond keeps the pick; without one, the new download's guess.
 	var fresh: Dictionary = ImportDDB.convert(raw)
@@ -112,6 +113,7 @@ func _run() -> void:
 	eq("the player is told", str(net.alert.get("text", "")).begins_with("This table plays 2014 rules"), true)
 	await process_frame
 	eq("the header follows", has_text(sh, "2014 · "), true)
+	eq("a PDF's spell follows the table: 5.1, 1d8", [cw.get("srd"), str(cw.get("healing"))], ["5.1", "1d8"])
 	sh._menu()
 	await process_frame
 	var to24b = find(sh, "Rules2024")
@@ -120,6 +122,7 @@ func _run() -> void:
 	net.house["rules"] = "own"
 	net._sync_edition()
 	eq("each sheet's own again: 2024", Edition.of(ch), "2024")
+	eq("and the spell its own again: 2d8", str(cw.get("healing")), "2d8")
 	eq("said so", str(net.alert.get("text", "")).begins_with("Each sheet plays its own rules again"), true)
 	net.house["rules"] = "2024"
 	net._sync_edition()
@@ -139,6 +142,7 @@ func _run() -> void:
 	Play.take_shape(ch, "wolf", "Wolf", 11)
 	net.house["rules"] = "2024"
 	net._sync_edition()
+	eq("still a 2014 beast: a heal goes to its hit points", Play.in_beast(ch), true)
 	eq("the shape's HP go by the rules it was taken under", Play.leave_shape(ch), 11)
 	eq("none left over", int(Play._state(ch).get("tempHp", 0)), 0)
 	net.stop()

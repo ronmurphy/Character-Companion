@@ -374,6 +374,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		if "Light" in props and w.get("attack") != "ranged":
 			var off: float = dmg_bonus - (x.am(ab) if x.am(ab) > 0 and not Effects.has_feature(ch, "Two-Weapon Fighting") else 0)
 			atk["offhand"] = str(U.orv(w.get("damage"), "")) + (U.signed(off) if off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
+			atk["qty"] = maxi(1, int(U.num(it.get("quantity"))))  # two daggers in one entry are two weapons
 		attacks.append(atk)
 	var u_parts: Array = [{"label": "STR modifier", "value": x.am("str")}, {"label": "Proficiency", "value": pb}]
 	attacks.append({"name": "Unarmed Strike", "kind": "unarmed", "toHit": int(total(u_parts)), "parts": u_parts, "proficient": true,

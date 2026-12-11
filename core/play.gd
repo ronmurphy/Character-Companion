@@ -21,7 +21,7 @@ static func damage(ch: Dictionary, amount: int, crit := false) -> void:
 	# 2014 Wild Shape: the beast's hit points (kept as temporary HP) run out, and you're yourself
 	# again; what's left over carries on to yours, below.
 	var shp = st.get("shape")
-	if shp is Dictionary and _rules(ch) != "2024" and int(shp.get("temp", 0)) > 0 and temp > 0 and int(st.tempHp) == 0:
+	if shp is Dictionary and shape_rules(ch) != "2024" and int(shp.get("temp", 0)) > 0 and temp > 0 and int(st.tempHp) == 0:
 		st.erase("shape")
 		st["shapeDropped"] = str(shp.get("name", ""))
 	var mx: int = Rules.compute(ch).hitPoints.max
@@ -259,7 +259,12 @@ static func wild_key(ch: Dictionary) -> String:
 # In a 2014 beast shape with its hit points still standing: heals go to the beast's (heal).
 static func in_beast(ch: Dictionary) -> bool:
 	var sh := shape(ch)
-	return not sh.is_empty() and int(sh.get("temp", 0)) > 0 and _rules(ch) != "2024" and int(U.num(_state(ch).get("tempHp"))) > 0
+	return not sh.is_empty() and int(sh.get("temp", 0)) > 0 and shape_rules(ch) != "2024" and int(U.num(_state(ch).get("tempHp"))) > 0
+
+# The edition the shape you're in was taken under (the DM may change the table's mid-shape: its
+# hit points keep their own rules), else the sheet's now.
+static func shape_rules(ch: Dictionary) -> String:
+	return str(shape(ch).get("rules", _rules(ch)))
 
 # The hit points a heal can raise: yours, plus the beast's in a 2014 beast shape (for "+N HP" lines).
 static func heal_pool(ch: Dictionary) -> int:
@@ -290,7 +295,7 @@ static func take_shape(ch: Dictionary, key: String, name: String, beast_hp: int)
 static func leave_shape(ch: Dictionary) -> int:
 	var sh := shape(ch)
 	_state(ch).erase("shape")
-	if sh.is_empty() or str(sh.get("rules", _rules(ch))) == "2024":
+	if sh.is_empty() or str(sh.get("rules", _rules(ch))) == "2024":  # shape_rules, read before it went
 		return 0
 	var st := _state(ch)
 	var temp := int(U.num(st.get("tempHp")))

@@ -135,6 +135,8 @@ func _init() -> void:
 	eq("with the Two-Weapon Fighting style: the modifier too", by_name(tw, "Off-hand attack").weapons[0].offhand, "1d6%s Piercing" % (U_signed(fin) if fin != 0 else ""))
 	tw.items.remove_at(1)
 	eq("one light weapon: no off-hand attack", by_name(tw, "Off-hand attack").is_empty(), true)
+	tw.items[0].quantity = 2
+	eq("two of it in one entry (Shortsword × 2): the off-hand attack", by_name(tw, "Off-hand attack").is_empty(), false)
 	print("%d failed" % fails)
 	quit(1 if fails else 0)
 

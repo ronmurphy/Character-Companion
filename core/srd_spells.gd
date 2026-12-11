@@ -310,12 +310,30 @@ static func damage_when(ch: Dictionary, name: String) -> String:
 # After the rules edition changed (core/edition.gd set_own): the spells filled from the free
 # rules take the new edition's text and in-app rules. What the import gave (the PDF's numbers,
 # D&D Beyond's own text) stays; only what fill() wrote from SRD 5.1 or 5.2 goes and comes back.
+# The numbers fill() copied (school, dice, attack, save, ritual, concentration) go too when they're
+# the old edition's own (74 of the 317 spells in both differ: Cure Wounds 1d8 → 2d8); numbers the
+# PDF gave that differ from it stay.
 static func refill(ch: Dictionary) -> int:
 	for sp in (ch.get("spells") if ch.get("spells") is Array else []):
 		if sp is Dictionary and str(sp.get("srd", "")) in ["5.1", "5.2"]:
+			var was := find(str(sp.get("name", "")), "2024" if str(sp.srd) == "5.2" else "2014")
+			for k in ["school", "damage", "healing", "attack", "save", "ritual", "concentration"]:
+				if sp.get(k) != null and was.get(k) != null and JSON.stringify(sp[k]) == JSON.stringify(was[k]):
+					sp.erase(k)
 			for k in ["description", "srd", "rider", "inApp", "damageWhen"]:
 				sp.erase(k)
 	return fill(ch)
+
+# The spells filled from the free rules follow the edition in force (Edition.of: a DM's table may
+# set it while the device is there, core/table_net.gd _sync_edition): refilled when they don't.
+# True when it changed something.
+static func follow(ch: Dictionary) -> bool:
+	var rules := Edition.of(ch)
+	for sp in (ch.get("spells") if ch.get("spells") is Array else []):
+		if sp is Dictionary and str(sp.get("srd", "")) in ["5.1", "5.2"] and str(find(str(sp.get("name", "")), rules).get("srd", sp.srd)) != str(sp.srd):
+			refill(ch)
+			return true
+	return false
 
 static func needs(sp: Dictionary) -> bool:
 	var d := str(sp.get("description", "") if sp.get("description") != null else "")

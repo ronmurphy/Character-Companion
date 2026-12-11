@@ -2133,6 +2133,7 @@ static func char_name(c: Dictionary) -> String:
 
 func host(c: Dictionary, save: Callable) -> String:
 	stop()
+	house = {}  # this device's own saved rules (house_rule loads them), not a table joined before
 	ch = c
 	save_cb = save
 	_server = TCPServer.new()
@@ -2834,6 +2835,7 @@ func join(ip: String, port := GAME_PORT) -> void:
 	_retry = {}
 	alert = {}
 	_table_id = ""
+	house = {}  # this table's rules come with its players list, not those of one hosted here before
 	for k in found:
 		if str(found[k].ip) == ip:
 			_table_id = str(found[k].get("id", ""))

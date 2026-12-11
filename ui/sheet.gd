@@ -69,9 +69,12 @@ func setup(character: Dictionary, store = null) -> Control:
 	storage = store
 	if Play.ensure_ddb_base(ch) and storage != null:
 		storage.save(ch)
-	# Spells with no text (a PDF imported before the app had the free rules' spells): filled now.
-	if SrdSpells.fill(ch) > 0 and storage != null:
+	# Spells with no text (a PDF imported before the app had the free rules' spells): filled now;
+	# and those filled from the other edition's free rules (left at a DM's table): refilled.
+	var moved := SrdSpells.follow(ch)
+	if (SrdSpells.fill(ch) > 0 or moved) and storage != null:
 		storage.save(ch)
+	_ed_seen = Edition.of(ch)
 	return self
 
 func _ready() -> void:
@@ -96,7 +99,13 @@ func outside_hit(dmg: int) -> void:
 	if dmg > 0:
 		_conc_hit(dmg)
 
+var _ed_seen := ""  # the rules edition the spells' text was last matched to
+
 func rebuild() -> void:
+	if Edition.of(ch) != _ed_seen:
+		# The DM's table set the edition, or it ended: a PDF's spells follow (saved with the next change).
+		_ed_seen = Edition.of(ch)
+		SrdSpells.follow(ch)
 	if scroll:
 		_scroll_keep[tab] = scroll.scroll_vertical
 	t = Themes.get_theme(str(U.dg(ch, "display").get("theme", "obsidian")))

@@ -89,10 +89,12 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 	# with two light melee weapons, after the Attack action, the other one, its damage without the
 	# ability modifier (core/engine.gd "offhand"). Its button picks which (ui/turn_ui.gd).
 	var light := []
+	var held := 0  # a stack (Dagger × 2) counts as two
 	for a in computed.get("attacks", []) if computed.get("attacks") is Array else []:
 		if a is Dictionary and a.has("offhand"):
 			light.append(a)
-	if light.size() >= 2:
+			held += int(a.get("qty", 1))
+	if held >= 2:
 		var e := _entry("Off-hand attack", "Attacks", "After you take the Attack action with a light weapon: one attack with the other (%s)" % (
 			"Two-Weapon Fighting: your modifier to damage too" if Effects.has_feature(ch, "Two-Weapon Fighting") else "no ability modifier to its damage"), "offhand", {})
 		e.btns = ["Attack ›"]
