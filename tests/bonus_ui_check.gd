@@ -273,5 +273,32 @@ func _run() -> void:
 	eq("Cunning Action Dash: one more move, marked", [net.my_turn().dash, ui.bonus_by(net.my_turn())], [1, "Cunning Action: Dash"])
 	ui._bonus_undo()
 	eq("Not used after all: the Dash back", net.my_turn().dash, 0)
+
+	# The off-hand attack (2026-12-11): Attack first, then pick the other light weapon; its roll is the
+	# bonus action, not one more attack of the Action.
+	var tw: Dictionary = kh.duplicate(true)
+	tw.items = [{"name": "Shortsword", "equipped": true, "quantity": 1, "weapon": {"damage": "1d6", "damageType": "Piercing", "properties": ["Finesse", "Light"], "attack": "melee", "category": "martial"}},
+		{"name": "Scimitar", "equipped": true, "quantity": 1, "weapon": {"damage": "1d6", "damageType": "Slashing", "properties": ["Finesse", "Light"], "attack": "melee", "category": "martial"}}]
+	s = await setup(tw)
+	net = s[0]
+	ui = s[1]
+	eq("off-hand before the Attack action: a reminder", uopt(ui, "offhand").note, "Attack first: it comes after your Attack action")
+	net.turn_use("attack")
+	eq("after it: none", uopt(ui, "offhand").note, "")
+	ui._bonus_do(uopt(ui, "offhand"), "Attack ›")
+	eq("its button lists the light weapons", [_label(ui, "Off-hand attack") != null, tap_text(ui, "Scimitar · %s · 1d6" % ("+%d" % Rules.compute(tw).attacks[1].toHit))], [true, true])
+	for k in 5:
+		await process_frame
+	eq("rolled as the bonus action, not a second attack", [net.my_turn().bonus, ui.bonus_by(net.my_turn()), net.my_turn().attacks], [true, "Off-hand attack", 1])
+
+	# The map's hold menu, your turn: "Attack it ›" opens Attack with… (ui/map_menu.gd; 2026-12-11).
+	ui._close_pop()
+	ui.attack_now()
+	eq("Attack it: the Attack list opens", _label(ui, "Attack with…") != null, true)
+	ui._close_pop()
+	await process_frame
+	Fight.next(net.fight)
+	ui.attack_now()
+	eq("not your turn: it doesn't", _label(ui, "Attack with…") != null, false)
 	print("%d failed" % fails)
 	quit(1 if fails else 0)

@@ -364,9 +364,16 @@ static func compute(ch: Dictionary) -> Dictionary:
 			notes.append("Range (%s/%s)" % [U.ns(w.get("range")), U.ns(w.get("longRange"))])
 		if U.truthy(w.get("versatile")):
 			notes.append("Versatile (%s)" % w.versatile)
-		attacks.append({"name": it.name, "kind": "weapon", "toHit": int(total(parts)), "parts": parts, "proficient": is_prof,
+		var atk := {"name": it.name, "kind": "weapon", "toHit": int(total(parts)), "parts": parts, "proficient": is_prof,
 			"damage": str(U.orv(w.get("damage"), "")) + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), "")),
-			"notes": ", ".join(notes)})
+			"notes": ", ".join(notes)}
+		# A light melee weapon's off-hand attack (two-weapon fighting, 2014 and 2024's Light property;
+		# core/bonus.gd): its damage without the ability modifier, unless that's negative or the
+		# Two-Weapon Fighting style adds it.
+		if "Light" in props and w.get("attack") != "ranged":
+			var off: float = dmg_bonus - (x.am(ab) if x.am(ab) > 0 and not Effects.has_feature(ch, "Two-Weapon Fighting") else 0)
+			atk["offhand"] = str(U.orv(w.get("damage"), "")) + (U.signed(off) if off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
+		attacks.append(atk)
 	var u_parts: Array = [{"label": "STR modifier", "value": x.am("str")}, {"label": "Proficiency", "value": pb}]
 	attacks.append({"name": "Unarmed Strike", "kind": "unarmed", "toHit": int(total(u_parts)), "parts": u_parts, "proficient": true,
 		"damage": "%d Bludgeoning" % maxi(0, 1 + x.am("str") + Effects.melee_bonus(ch)), "notes": ""})  # STR 8: 0, as D&D Beyond shows it

@@ -1222,7 +1222,8 @@ var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
 
 # The rail's attack: the to-hit and the damage in one message, each in its own colour. A
 # natural 20 rolls the damage dice twice (a critical hit); a natural 1 misses.
-func rail_attack(a: Dictionary) -> void:
+# bonus: the bonus action it is (the turn strip's "Off-hand attack"), not an attack of the Action.
+func rail_attack(a: Dictionary, bonus := "") -> void:
 	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
 		return
@@ -1231,7 +1232,11 @@ func rail_attack(a: Dictionary) -> void:
 		return
 	Play.count_use(ch, "a:" + str(a.name))
 	_changed_quiet()
-	_turn_used("attack")
+	if bonus != "":
+		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+			tu._bonus_mark("bonus", bonus)
+	else:
+		_turn_used("attack")
 	if h[2] == 1:
 		_toast(a.name + at, h[3] + [[h[0], hit_col()], ["A miss, no damage.", t.text2]], [[str(h[1]), hit_col()]])
 		_miss_fx(str(a.name), _dmg_type(a))

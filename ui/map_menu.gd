@@ -57,9 +57,16 @@ static func open(mv, p: Vector2) -> void:
 			var own: int = mv._my_token()
 			if own >= 0:
 				var already := str(tk.get("id", "")) != "" and str(mv._tokens()[own].get("target", "")) == str(tk.id)
-				v.add_child(row(mv, "Stop attacking it" if already else "Attack it", func():
+				# On your turn in a fight it aims and opens Attack with… (the turn strip's, ui/turn_ui.gd),
+				# that target set; otherwise it only marks it, for your next attack (the user's pick,
+				# 2026-12-11: Eri's "Attack it" on a goblin gave it a dot and nothing else).
+				var net = TableNet.running(mv.get_tree())
+				var go: bool = not already and net != null and net.is_my_turn()
+				v.add_child(row(mv, "Stop targeting it" if already else ("Attack it ›" if go else "Mark as target"), func():
 					mv.aim(mv._my_token(), -1 if already else j)
-					mv._show_token_bar(), t.text if already else t.danger))
+					mv._show_token_bar()
+					if go:
+						mv.get_tree().call_group("cc_turn_ui", "attack_now"), t.text if already else t.danger, "pick what with" if go else ""))
 		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(Vector2i(int(tk.c), int(tk.r)), str(tk.get("id", ""))), null, "ruler"))
 		if not dm and mine and at_table:
 			v.add_child(row(mv, "Point here", func(): mv.point(Vector2i(int(tk.c), int(tk.r))), null, "every screen"))

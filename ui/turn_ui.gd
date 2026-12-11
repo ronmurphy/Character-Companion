@@ -1376,6 +1376,8 @@ func _bonus_opts() -> Array:
 		if str(e.kind) == "potion" and str(e.turn) == "bonus" and tu.get("bonus", false):
 			e.turn = "action"
 			e.note = "Your bonus action is used: another potion takes your Action"
+		elif str(e.kind) == "offhand" and int(tu.get("attacks", 0)) <= 0 and not tu.is_empty():
+			e.note = "Attack first: it comes after your Attack action"
 	return opts
 
 func _bonus_list() -> void:
@@ -1466,6 +1468,9 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 			_close_pop()
 			_wild_shape("bonus")
 			return
+		"offhand":
+			_offhand_list(e)
+			return
 		"pool", "potion", "give":
 			if (str(e.kind) != "potion" and Bonus.left_of(ch, str(e.uses.get("key", ""))) <= 0) or (str(e.kind) == "potion" and not e.ok):
 				no_left.call()
@@ -1526,6 +1531,27 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 	_bonus_undo_keep(undo)
 	_bonus_saved()
 	_bonus_toast(str(e.name), said)
+
+# The off-hand attack: which light weapon (core/bonus.gd), then the sheet's own attack roll, target
+# and all (ui/sheet.gd rail_attack), marked as the bonus action, not an attack of the Action.
+func _offhand_list(e: Dictionary) -> void:
+	var sh = _sheet()
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	for a in e.get("weapons", []):
+		var x: Dictionary = a.duplicate()
+		x.name = str(a.name) + " (off-hand)"
+		x.damage = str(a.offhand)
+		var go := func():
+			_close_pop()
+			if sh != null:
+				sh.rail_attack(x, "Off-hand attack")
+		flow.add_child(_chip("%s · %s · %s" % [str(a.name), ("+%d" if int(a.toHit) >= 0 else "%d") % int(a.toHit), str(a.offhand).get_slice(" ", 0)], go, true, 14))
+	var body: Array = [K.L(str(e.line), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow]
+	if str(e.get("note", "")) != "":
+		body.insert(1, K.L(str(e.note), t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	_popup("Off-hand attack", body, [["Back", _bonus_list]], false, "bonus action", true)
 
 # Wild Shape from the turn (kind "action" or "bonus"): the beasts (ui/wild_shape.gd); taking one
 # marks the action or bonus action.
@@ -1758,6 +1784,12 @@ func _sheet():
 		if any == null:
 			any = sh
 	return any
+
+# The map's hold menu on someone else's token, your turn: "Attack it ›" (ui/map_menu.gd) aimed at
+# it, and this opens Attack with… with it as the target.
+func attack_now() -> void:
+	if net != null and net.is_my_turn() and not ch.is_empty():
+		_attack_list()
 
 # "Attack with…": the sheet's attacks; a tap asks who (ui/target_pick.gd), then rolls.
 func _attack_list() -> void:

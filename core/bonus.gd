@@ -84,6 +84,19 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		seen[n] = true
 		var tr: Dictionary = res.get(n, {})
 		out.append(_entry(n, "Features", _first_line(txt), "use" if not tr.is_empty() else "mark", _uses(tr)))
+	# The off-hand attack (two-weapon fighting; the user, 2026-12-11: "build out bonus actions a bit"):
+	# with two light melee weapons, after the Attack action, the other one, its damage without the
+	# ability modifier (core/engine.gd "offhand"). Its button picks which (ui/turn_ui.gd).
+	var light := []
+	for a in computed.get("attacks", []) if computed.get("attacks") is Array else []:
+		if a is Dictionary and a.has("offhand"):
+			light.append(a)
+	if light.size() >= 2:
+		var e := _entry("Off-hand attack", "Attacks", "After you take the Attack action with a light weapon: one attack with the other (%s)" % (
+			"Two-Weapon Fighting: your modifier to damage too" if Effects.has_feature(ch, "Two-Weapon Fighting") else "no ability modifier to its damage"), "offhand", {})
+		e.btns = ["Attack ›"]
+		e.weapons = light
+		out.append(e)
 	# Spells cast with a bonus action: prepared ones, cantrips, and those with their own uses.
 	var sp: Array = computed.get("spells", []) if computed.get("spells") is Array else U.ag(ch, "spells")
 	for i in sp.size():

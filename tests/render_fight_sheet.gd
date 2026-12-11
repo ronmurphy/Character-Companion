@@ -26,7 +26,7 @@ func _run() -> void:
 	if OS.get_environment("SIZE") != "":
 		var p := OS.get_environment("SIZE").split("x")
 		sz = Vector2i(int(p[0]), int(p[1]))
-	for spec in ["sheetturn", "pad", "actions", "pick", "pickfar", "slotask", "down", "stable", "pickpic", "areapic", "bonus", "bonusstep", "healpick"]:
+	for spec in ["sheetturn", "pad", "actions", "pick", "pickfar", "slotask", "down", "stable", "pickpic", "areapic", "bonus", "bonusstep", "healpick", "offhand", "offhandstep"]:
 		if only.size() and not (spec in only):
 			continue
 		# down: at 0 HP on my turn, 1 success and 1 fail: the Hit Points card and the strip's death save.
@@ -119,6 +119,16 @@ func _run() -> void:
 				var e: Dictionary = load("res://core/bonus.gd").options(ch, load("res://core/engine.gd").compute(ch))[0]
 				ui._bsel = {"n": 2, "to": "player:y"}
 				ui._bonus_step(e)
+		if spec in ["offhand", "offhandstep"]:
+			# The off-hand attack (2026-12-11): in the Bonus list after the Attack action, then its weapons.
+			for k in 3:
+				await process_frame
+			net.turn_use("attack")
+			ui._bonus_list()
+			if spec == "offhandstep":
+				for e in ui._bonus_opts():
+					if str(e.kind) == "offhand":
+						ui._offhand_list(e)
 		if spec == "healpick":
 			# Cure Wounds from the sheet: "Who is it for?" (the user, 2026-12-08), with the map's still
 			# picture on an upright phone (MAP env: a JPEG); the Owl (a familiar) next to Tamsin.

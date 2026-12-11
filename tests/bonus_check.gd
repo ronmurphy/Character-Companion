@@ -120,5 +120,23 @@ func _init() -> void:
 	var HealPick = load("res://ui/heal_pick.gd")
 	eq("how many at once: Mass Healing Word six, Cure Wounds one", [HealPick.most_of({"description": "As you call out words of restoration, up to six creatures of your choice that you can see within range regain hit points"}), HealPick.most_of(cw)], [6, 1])
 	eq("reach: Touch 5 ft, 60 ft as it says", [HealPick.reach_of(Rules.compute(kh).spells.filter(func(x): return str(x.name) == "Cure Wounds")[0]), HealPick.reach_of({"computed": {"range": {"origin": "Ranged", "feet": 60}}})], [5, 60])
+
+	# The off-hand attack (2026-12-11): two light melee weapons in hand, its damage without the modifier.
+	var tw: Dictionary = kh.duplicate(true)
+	tw.items = [{"name": "Shortsword", "equipped": true, "quantity": 1, "weapon": {"damage": "1d6", "damageType": "Piercing", "properties": ["Finesse", "Light"], "attack": "melee", "category": "martial"}},
+		{"name": "Scimitar", "equipped": true, "quantity": 1, "weapon": {"damage": "1d6", "damageType": "Slashing", "properties": ["Finesse", "Light"], "attack": "melee", "category": "martial"}},
+		{"name": "Longsword", "equipped": true, "quantity": 1, "weapon": {"damage": "1d8", "damageType": "Slashing", "properties": ["Versatile"], "attack": "melee", "category": "martial"}}]
+	var ab: Dictionary = Rules.compute(tw).abilities
+	var fin: int = maxi(int(ab.str.mod), int(ab.dex.mod))
+	var oh := by_name(tw, "Off-hand attack")
+	eq("off-hand: the two light ones, under Attacks", [oh.get("group"), oh.get("weapons", []).map(func(a): return str(a.name))], ["Attacks", ["Shortsword", "Scimitar"]])
+	eq("off-hand damage: no modifier (unless it's negative)", oh.weapons[0].offhand, "1d6%s Piercing" % (U_signed(fin) if fin < 0 else ""))
+	tw.features.append({"name": "Two-Weapon Fighting", "source": "Fighting Style", "description": "When you engage in two-weapon fighting, you can add your ability modifier to the damage of the second attack."})
+	eq("with the Two-Weapon Fighting style: the modifier too", by_name(tw, "Off-hand attack").weapons[0].offhand, "1d6%s Piercing" % (U_signed(fin) if fin != 0 else ""))
+	tw.items.remove_at(1)
+	eq("one light weapon: no off-hand attack", by_name(tw, "Off-hand attack").is_empty(), true)
 	print("%d failed" % fails)
 	quit(1 if fails else 0)
+
+func U_signed(n: int) -> String:
+	return ("+%d" % n) if n >= 0 else str(n)
