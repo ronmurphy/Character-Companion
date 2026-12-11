@@ -72,9 +72,11 @@ static func door_state(w: Dictionary, p := Vector2(-1e6, -1e6)) -> String:
 	var side := int(w.get("lock_side", 0))
 	return "mine" if side != 0 and Walls.side_of(w, p) == side else "locked"
 
-# The checks and acts a player has at a door, in the file's order: [check…].
-static func door_acts(w: Dictionary, p: Vector2) -> Array:
-	var st := door_state(w, p)
+# The checks and acts a player has at a door, in the file's order: [check…]. st: the door as the
+# player takes it to be (a lock they haven't tried yet looks shut: ui/door_card.gd), else as it is.
+static func door_acts(w: Dictionary, p: Vector2, st := "") -> Array:
+	if st == "":
+		st = door_state(w, p)
 	var out := []
 	var list: Dictionary = all().get("checks", {})
 	for id in list:
@@ -169,6 +171,22 @@ static func has_tool(d: Dictionary, tool: String) -> bool:
 	for x in (d.get("proficiencies", {}) as Dictionary).get("tools", []):
 		if _letters(str(x)) == key:
 			return true
+	return false
+
+# What a check can't be done without (data/checks.json "needs": Thieves' Tools to pick a lock) that
+# isn't in the character's gear; "" when nothing's missing.
+static func missing(ch: Dictionary, c: Dictionary) -> String:
+	var need := str(c.get("needs", ""))
+	return "" if need == "" or has_item(ch, need) else need
+
+# Whether the character's gear holds an item ("Thieves' Tools", "Thieves Tools"; at least one).
+static func has_item(ch: Dictionary, item: String) -> bool:
+	var key := _letters(item)
+	for it in ch.get("items", []) if ch.get("items") is Array else []:
+		if it is Dictionary and _letters(str(it.get("name", ""))) == key:
+			var q = it.get("quantity", 1)
+			if not (q is int or q is float) or int(q) > 0:
+				return true
 	return false
 
 static func _letters(s: String) -> String:

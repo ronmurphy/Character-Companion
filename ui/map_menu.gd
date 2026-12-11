@@ -5,7 +5,8 @@
 #     pain"), Measure from here, Open its card, Raise / Lower, Remove.
 #   The DM, a square: Add a token here, Measure from here, Point here; on a door's knob, Lock the
 #     door (or Unlock it).
-#   A player: Measure from here and Point here; on someone else's token, Attack it.
+#   A player: Measure from here and Point here; on someone else's token, Attack it; by a door they
+#     see, The door… (its card: a token standing in the doorway takes a tap on the door's outline).
 # The Ruler left the bar for it: the bar shows it only while measuring, to stop.
 extends RefCounted
 
@@ -16,6 +17,7 @@ const TokenCopy := preload("res://core/token_copy.gd")
 const InApp := preload("res://core/in_app.gd")
 const U := preload("res://core/util.gd")
 const Walls := preload("res://core/walls.gd")
+const DoorCard := preload("res://ui/door_card.gd")
 
 const COPIES := [1, 2, 3, 5]
 static var hint_file := "user://map_menu.cfg"  # tests: their own
@@ -39,6 +41,7 @@ static func open(mv, p: Vector2) -> void:
 	mv._menu_mark = {}
 	if i < 0:
 		mv._menu_mark = {"sq": sq}
+	var near_door: int = DoorCard.door_near(mv, p, 1.0) if not mv._dm_here() else -1
 	if i >= 0:
 		var tk: Dictionary = mv._tokens()[i]
 		mid = mv._token_pos(i, tk, {})
@@ -47,6 +50,8 @@ static func open(mv, p: Vector2) -> void:
 		if dm and TokenCopy.can_copy(tk):
 			v.add_child(_copy_row(mv, i))
 		var mine: bool = tk.get("me", false)
+		if near_door >= 0:
+			v.add_child(_door_row(mv, near_door))
 		if not dm and not mine:
 			var j := i
 			var own: int = mv._my_token()
@@ -79,6 +84,8 @@ static func open(mv, p: Vector2) -> void:
 			var locked: bool = Walls.locked(Walls.of(rec)[dk])
 			v.add_child(row(mv, "Unlock the door" if locked else "Lock the door", func(): mv.lock_door(dk, not locked), null, "locked" if locked else "monsters can't open it"))
 			v.add_child(_dc_row(mv, dk))
+		if near_door >= 0:
+			v.add_child(_door_row(mv, near_door))
 		if dm:
 			v.add_child(row(mv, "Add a token here", func(): mv.add_token_at(sq)))
 		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(sq), null, "ruler"))
@@ -95,6 +102,11 @@ static func open(mv, p: Vector2) -> void:
 	if i < 0:
 		mv._menu_mark["pop"] = mv._pop_node
 		mv._canvas.queue_redraw()
+
+# A player's way to a door's card from the menu (the door's outline under a token can't be tapped).
+static func _door_row(mv, k: int) -> Control:
+	var walls: Array = Walls.of(mv.current())
+	return row(mv, "The door…", func(): DoorCard.open(mv, k), null, DoorCard.state_word(mv, walls[k]))
 
 static func _title(t: Dictionary, tk: Dictionary) -> Control:
 	var hp := ""

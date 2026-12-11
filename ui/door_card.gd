@@ -16,9 +16,14 @@ const Checks := preload("res://core/checks.gd")
 const TableNet := preload("res://core/table_net.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
+const MP := preload("res://core/map_photo.gd")
 
 # Tests: answer the DM's bash card without it (1: it bursts, 0: it holds, 2: as the dice say).
 static var auto := -1
+
+# The locked doors this device's player has tried (Open it answered "It's locked."): until then a
+# door locked from the other side looks shut to them (the user, 2026-12-10). Map file|ends → true.
+static var found := {}
 
 # Waits for the DM's pick on the bash card (or the card closing: the dice's answer).
 class Wait extends RefCounted:
@@ -29,14 +34,15 @@ class Wait extends RefCounted:
 			said = true
 			done.emit(ok)
 
-# The door whose outline is near p (a player's map: a door they can see), else -1.
-static func door_near(mv, p: Vector2) -> int:
+# The door whose outline is near p (a player's map: a door they can see), else -1. reach: in
+# squares; the map's menu looks a little wider, for a door beside the token held.
+static func door_near(mv, p: Vector2, reach := 0.5) -> int:
 	var walls: Array = Walls.of(mv.current())
 	if walls.is_empty():
 		return -1
 	var q: Vector2 = mv.squares_at(p)
 	var best := -1
-	var best_d := 0.5  # squares: the outline is a third of a square across; a finger is wider
+	var best_d := reach  # squares: the outline is a third of a square across; a finger is wider
 	for k in walls.size():
 		var w = walls[k]
 		if not (w is Dictionary) or str(w.get("k", "")) != "door":
@@ -50,6 +56,31 @@ static func door_near(mv, p: Vector2) -> int:
 # Whether the player sees a side of the door: as its outline is drawn (ui/fx/map_shade.gd).
 static func seen(mv, w: Dictionary) -> bool:
 	return MapShade.door_seen(mv._shade if is_instance_valid(mv._shade) else null, w)
+
+# A door, by its map and its ends (either way round), for what this player has found out about it.
+static func _key(mv, w: Dictionary) -> String:
+	var a: Vector2 = Walls.a_of(w).snapped(Vector2(0.01, 0.01))
+	var b: Vector2 = Walls.b_of(w).snapped(Vector2(0.01, 0.01))
+	if b.x < a.x or (is_equal_approx(b.x, a.x) and b.y < a.y):
+		var x := a
+		a = b
+		b = x
+	return "%s|%s|%s" % [MP.map_file(mv.current()), a, b]
+
+# The door as the player takes it to be, from p (core/checks.gd door_state): a lock on the other
+# side looks "shut" until they've tried it.
+static func looks(mv, w: Dictionary, p: Vector2) -> String:
+	var st := Checks.door_state(w, p)
+	if st != "locked":
+		found.erase(_key(mv, w))  # opened or unlocked since: if it's locked again, it's news again
+		return st
+	return st if found.has(_key(mv, w)) else "shut"
+
+# The door's state in a word, for the map's menu ("The door…  shut").
+static func state_word(mv, w: Dictionary) -> String:
+	var me: int = mv._my_token()
+	var p: Vector2 = _mid(mv, mv._tokens()[me]) if me >= 0 else Vector2(-1e6, -1e6)
+	return {"open": "open", "shut": "shut", "mine": "locked from your side", "locked": "locked"}[looks(mv, w, p)]
 
 # The middle of a token, in squares.
 static func _mid(mv, tk: Dictionary) -> Vector2:
@@ -72,6 +103,9 @@ static func _at(mv, w: Dictionary) -> Vector2:
 
 # Why a player can't do it now ("" if they can): not beside the door, not their turn, its cost spent.
 static func why_not(mv, w: Dictionary, c: Dictionary) -> String:
+	var need := Checks.missing(mv.ch, c)
+	if need != "":
+		return "needs " + need  # nothing to pick it with (the user, 2026-12-10)
 	var me: int = mv._my_token()
 	if me < 0:
 		return "Your token isn't on this map."
@@ -101,15 +135,17 @@ static func open(mv, k: int, said := {}) -> void:
 	var w: Dictionary = walls[k]
 	var me: int = mv._my_token()
 	var p: Vector2 = _mid(mv, mv._tokens()[me]) if me >= 0 else Vector2(-1e6, -1e6)
-	var st := Checks.door_state(w, p)
+	var st := looks(mv, w, p)
 	var v := K.VB(4)
 	v.name = "DoorCard"
 	var state_l: Array = {"open": ["Open", t.text2], "shut": ["Shut", t.text2], "mine": ["Locked from your side", t.accent], "locked": ["Locked", t.danger]}[st]
 	v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, K.HB(8, [K.expand(K.L("Door", t.fh, 17, t.text)), K.center_v(K.L(state_l[0], t.fb, 13, state_l[1]))]), [8, 2, 8, 4]))
 	if not said.is_empty():
-		var col: Color = t.success if said.get("ok", false) else t.danger
-		var box := K.VB(2, [K.L(str(said.get("title", "")), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
-			K.HB(8, [K.center_v(K.L(str(said.get("total", "")), t.fh, 26, col)), K.expand(K.center_v(K.L(str(said.get("text", "")), t.fb, 15, col, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))])])
+		var col: Color = said.get("col", t.success if said.get("ok", false) else t.danger)
+		var line: Array = [K.expand(K.center_v(K.L(str(said.get("text", "")), t.fb, 15, col, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))]
+		if str(said.get("total", "")) != "":
+			line.push_front(K.center_v(K.L(str(said.total), t.fh, 26, col)))
+		var box := K.VB(2, [K.L(str(said.get("title", "")), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.HB(8, line)])
 		if str(said.get("sum", "")) != "":
 			box.add_child(K.L(str(said.sum), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		if str(said.get("line", "")) != "":
@@ -117,7 +153,7 @@ static func open(mv, k: int, said := {}) -> void:
 		var res := K.P({"fill": Color(col, 0.1), "radius": 8, "border": Color(col, 0.6), "bw": 1.0}, box, [10, 6, 10, 8])
 		res.name = "DoorResult"
 		v.add_child(res)
-	var acts := Checks.door_acts(w, p)
+	var acts := Checks.door_acts(w, p, st)
 	var stop := why_not(mv, w, {})  # not on the map, not beside it, not your turn: said once, the rows greyed
 	if stop != "":
 		v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, K.L(stop, t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), [8, 2, 8, 4]))
@@ -167,6 +203,9 @@ static func act(mv, a, b, c: Dictionary) -> void:
 	var who := TableNet.char_name(ch)
 	var was := Checks.door_was(w)
 	var does := str(c.get("does", ""))
+	if does in ["open", "lock"] and Checks.door_state(w, _mid(mv, mv._tokens()[me])) == "locked":
+		_tried(mv, w, c, net, who)  # a lock they hadn't found yet: no roll, no cost
+		return
 	var r := {}
 	if c.get("roll", false) == true:
 		var dcn := Checks.dc(w, c)
@@ -209,6 +248,15 @@ static func act(mv, a, b, c: Dictionary) -> void:
 		load("res://core/sfx.gd").natural(mv.get_tree(), int(r.d))
 	open(mv, k if k >= 0 else Checks.find_door(Walls.of(mv.current()), a, b), {"ok": r.ok, "total": int(r.total), "text": text,
 		"title": "%s · %s" % [who, str(c.name)], "sum": "%s: d20 %s" % [str(r.label), Checks.sum_said(r)], "line": str(r.line)})
+
+# The player tried the handle of a door locked from the other side: "It's locked.", on their card
+# (now with Pick the lock and Force it open) and in the history. Trying it costs nothing.
+static func _tried(mv, w: Dictionary, c: Dictionary, net, who: String) -> void:
+	found[_key(mv, w)] = true
+	var text := "It's locked."
+	if net != null and net.role != "":
+		net.log_put({"k": "check", "who": who, "what": str(c.name), "a": w.a, "b": w.b, "dev": net.device_id(), "said": text, "at": Time.get_unix_time_from_system()})
+	open(mv, Checks.find_door(Walls.of(mv.current()), w.a, w.b), {"ok": false, "col": mv.t.accent, "text": text, "title": "%s · %s" % [who, str(c.name)]})
 
 # ---------- Y: the DM's pick on a monster's bash ----------
 

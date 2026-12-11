@@ -6,8 +6,8 @@
 # hidden while they stand there.
 #   godot --headless --path app -s res://tests/move_check.gd -- DIR [OUT]
 # With OUT and a window (godot-offscreen.sh), it saves monster-turn.png, nogo-brush.png,
-# picker-beside.png, door-locked.png, picker-wall.png, door-bash.png, door-card.png and
-# door-picked.png there.
+# picker-beside.png, door-locked.png, picker-wall.png, door-bash.png, door-card.png,
+# door-tried.png, door-hold.png and door-picked.png there.
 extends SceneTree
 
 const K := preload("res://ui/kit.gd")
@@ -706,13 +706,50 @@ func _run() -> void:
 	var out_side: int = Walls.side_of(pw[di], out_p)
 	eq("Lock it: locked from her side, outside; from there the card offers Unlock it", [Walls.locked(pw[di]), int(pw[di].get("lock_side", 0)), Checks.door_acts(pw[di], out_p).map(func(c): return str(c.id))], [true, out_side, ["unlock"]])
 	Checks.apply(pw[di], "lock", -out_side)  # now bolted from inside
+	DoorCard.found.clear()
 	DoorCard.open(pv, di)
 	await frames(1)
-	eq("bolted from inside: Pick the lock, Force it open", [pv.find_child("Door_pick_lock", true, false) != null, pv.find_child("Door_force_door", true, false) != null], [true, true])
+	var rl: Array = pv.find_children("*", "Label", true, false).map(func(l): return l.text)
+	eq("bolted from inside, not tried yet: it looks shut (Open it), no Pick the lock yet",
+		[rl.has("Shut"), rl.has("Locked"), pv.find_child("Door_open", true, false) != null, pv.find_child("Door_pick_lock", true, false) != null], [true, false, true, false])
+	pv._close_pop()
+	await DoorCard.act(pv, pw[di].a, pw[di].b, Checks.of("open"))
+	await frames(1)
+	rl = pv.find_children("*", "Label", true, false).map(func(l): return l.text)
+	eq("Open it: 'It's locked.' (the door as it was), and now Pick the lock and Force it open", [rl.has("It's locked."), rl.has("Locked"), Walls.locked(pw[di]), pw[di].get("open", false),
+		pv.find_child("Door_pick_lock", true, false) != null, pv.find_child("Door_force_door", true, false) != null], [true, true, true, false, true, true])
+	var subs := func(n: String) -> Array:
+		var row = pv.find_child(n, true, false)
+		return [] if row == null else row.find_children("*", "Label", true, false).map(func(l): return l.text)
+	eq("no Thieves' Tools in her bag: Pick the lock greyed, 'needs Thieves' Tools'; Force it open still there", [subs.call("Door_pick_lock").has("needs Thieves' Tools"), subs.call("Door_force_door").has("Athletics")], [true, true])
+	if out != "":
+		await _shot(vp2, pv, out.path_join("door-tried.png"))
+	pv._close_pop()
+	pv.ch["items"] = [{"name": "Thieves’ Tools", "quantity": 1}]
+	DoorCard.open(pv, di)
+	await frames(1)
+	eq("with them in her bag (the sheet's own apostrophe): Pick the lock, Sleight of Hand", subs.call("Door_pick_lock"), ["Pick the lock", "Sleight of Hand"])
+	pv._close_pop()
+	# The door from the map's menu: her token stands in the doorway, so a tap there is hers.
+	var MM = load("res://ui/map_menu.gd")
+	MM.open(pv, pv._sq_px(Vector2(9.5, d0 + 0.5)))
+	await frames(1)
+	var drow = pv.find_child("Menu_Thedoor…", true, false)
+	eq("held on her token by the door: The door… (locked), in the menu", [drow != null, subs.call("Menu_Thedoor…")], [true, ["The door…", "locked"]])
+	if out != "":
+		await _shot(vp2, pv, out.path_join("door-hold.png"))
+	if drow != null:
+		_press(drow)
+	await frames(1)
+	eq("…opens the door's card", pv.find_child("DoorCard", true, false) != null, true)
+	pv._close_pop()
+	MM.open(pv, pv._sq_px(Vector2(6.5, d0 + 0.5)))
+	await frames(1)
+	eq("held three squares off: no door in the menu", pv.find_child("Menu_Thedoor…", true, false) == null, true)
 	pv._close_pop()
 	await DoorCard.act(pv, pw[di].a, pw[di].b, Checks.of("pick_lock"))
 	await frames(2)
-	var rl: Array = pv.find_children("*", "Label", true, false).map(func(l): return l.text)
+	rl = pv.find_children("*", "Label", true, false).map(func(l): return l.text)
 	var gave: bool = rl.has("Click. The lock gives.")
 	eq("the roll's result on her card, and the door as it says", [pv.find_child("DoorResult", true, false) != null, gave or rl.has("The lock holds."), Walls.locked(pw[di]) != gave], [true, true, true])
 	if out != "":
