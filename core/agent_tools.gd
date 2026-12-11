@@ -755,7 +755,7 @@ static func dm_table_text(ch: Dictionary) -> String:
 		var th: Dictionary = load("res://ui/themes.gd").get_theme("obsidian")
 		var lines := []
 		for e in log.filter(func(x): return str(x.get("k", "")) != "fx").slice(-15):
-			var w: Array = CL.words(e, th)
+			var w: Array = CL.words(e, th, true)
 			lines.append(("%s: %s" % [w[0], w[1]]) if str(w[1]) != "" else str(w[0]))
 		L.append("Combat history (oldest first):\n- " + "\n- ".join(lines))
 	return "\n".join(L)

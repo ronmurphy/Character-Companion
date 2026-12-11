@@ -192,6 +192,19 @@ func sees(p: Vector2) -> bool:
 # "so the players know 'this is a door'"): a gold outline over the doorway, the map's own door
 # showing through; dashed when it's open. Only where they see a side of it (not under the fog,
 # not in the dark): a door in the fog would give a hidden room away. px: squares → the canvas.
+# Whether a player sees a side of a door (its outline is drawn, and a tap on it opens its card:
+# ui/door_card.gd). shade null: everything is seen.
+static func door_seen(shade, w: Dictionary) -> bool:
+	if shade == null:
+		return true
+	var a: Vector2 = Walls.a_of(w)
+	var b: Vector2 = Walls.b_of(w)
+	if a.distance_to(b) < 0.1:
+		return false
+	var nrm := (b - a).normalized().orthogonal()
+	var m := (a + b) / 2.0
+	return shade.sees(m + nrm * 0.35) or shade.sees(m - nrm * 0.35)
+
 static func draw_doors(c: CanvasItem, walls: Array, px: Callable, gold: Color, shade = null) -> void:
 	var lw := maxf(1.5, 2.0 * K.S)
 	for w in walls:
@@ -202,8 +215,7 @@ static func draw_doors(c: CanvasItem, walls: Array, px: Callable, gold: Color, s
 		if a.distance_to(b) < 0.1:
 			continue
 		var nrm := (b - a).normalized().orthogonal()
-		var m := (a + b) / 2.0
-		if shade != null and not (shade.sees(m + nrm * 0.35) or shade.sees(m - nrm * 0.35)):
+		if not door_seen(shade, w):
 			continue
 		var half := nrm * 0.17
 		var along := (b - a).normalized() * 0.04

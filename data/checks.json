@@ -1,0 +1,18 @@
+{
+  "_about": [
+    "The skill checks the app rolls, and the door acts around them (core/checks.gd reads this file). The user, 2026-12-10: 'this is actually the first of the skill checks system ... so we will need a skill system file that's referanced, for maintaining ease.' A new check is one more entry here.",
+    "Each entry: name (on its button); on (what it's done to: door); who (player or monster; left out: player); when (the door it's offered at: open, shut (and not locked), locked (from the other side, or by the DM), mine (locked from your own side)); roll (false: no check, it just happens); ability (str, dex, con, int, wis, cha); skill (as on the sheet: athletics, sleight-of-hand, ...); tool (a tool proficiency that counts too: its proficiency bonus when the skill's isn't there, and with both, advantage: the 2024 rule); dc (the default: a door's own DC, set by the DM on its knob, comes first); cost (in a fight: action, bonus or free); does (what it does when it works: open, shut, lock, unlock, burst = open and unlocked); ok and fail (what the card says).",
+    "The rules (SRD 5.2, 2024): Thieves' Tools: pick a lock, DC 15, Dexterity; a lock: DC 15 Dexterity (Sleight of Hand) with Thieves' Tools. Forcing a door open: a Strength (Athletics) check; the SRD gives no DC for it (the DMG does), so it's the DM's, 15 unless they set another. Locking a door in a fight is a bonus action (the user's ruling, 2026-12-10).",
+    "bash: which monsters bash a locked door on their walk (the user: 'some enemies could Bash open the door (a Str DC check), same for some larger animals, bears'): any but these types, and a beast only from this size up (a bear, not a wolf)."
+  ],
+  "bash": {"never": ["ooze"], "beasts_from": "Large"},
+  "checks": {
+    "open": {"name": "Open it", "on": "door", "when": ["shut"], "roll": false, "cost": "free", "does": "open", "ok": "The door opens."},
+    "shut": {"name": "Shut it", "on": "door", "when": ["open"], "roll": false, "cost": "free", "does": "shut", "ok": "The door shuts."},
+    "lock": {"name": "Lock it", "on": "door", "when": ["shut"], "roll": false, "cost": "bonus", "does": "lock", "ok": "Locked from your side."},
+    "unlock": {"name": "Unlock it", "on": "door", "when": ["mine"], "roll": false, "cost": "bonus", "does": "unlock", "ok": "Unlocked."},
+    "pick_lock": {"name": "Pick the lock", "on": "door", "when": ["locked"], "roll": true, "ability": "dex", "skill": "sleight-of-hand", "tool": "Thieves' Tools", "dc": 15, "cost": "action", "does": "unlock", "ok": "Click. The lock gives.", "fail": "The lock holds."},
+    "force_door": {"name": "Force it open", "on": "door", "when": ["locked"], "roll": true, "ability": "str", "skill": "athletics", "dc": 15, "cost": "action", "does": "burst", "ok": "The door bursts open.", "fail": "The door holds."},
+    "bash_door": {"name": "Bash the door", "on": "door", "who": "monster", "roll": true, "ability": "str", "skill": "athletics", "dc": 15, "cost": "action", "does": "burst", "ok": "It bursts open.", "fail": "The door holds."}
+  }
+}

@@ -6,7 +6,8 @@
 # hidden while they stand there.
 #   godot --headless --path app -s res://tests/move_check.gd -- DIR [OUT]
 # With OUT and a window (godot-offscreen.sh), it saves monster-turn.png, nogo-brush.png,
-# picker-beside.png, door-locked.png and picker-wall.png there.
+# picker-beside.png, door-locked.png, picker-wall.png, door-bash.png, door-card.png and
+# door-picked.png there.
 extends SceneTree
 
 const K := preload("res://ui/kit.gd")
@@ -49,6 +50,17 @@ func _shot(vp: SubViewport, mv, path: String) -> void:
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	vp.get_texture().get_image().save_png(path)
+
+# A finger's tap on a control (K.on_tap: down, then up in the same place).
+func _press(c: Control) -> void:
+	var at := c.get_global_rect().get_center()
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.global_position = at
+		ev.position = at
+		c.gui_input.emit(ev)
 
 func _tap(mv, sq: Vector2) -> void:
 	var p: Vector2 = mv._sq_px(sq)
@@ -544,6 +556,198 @@ func _run() -> void:
 	eq("the heal picker uses the same drag", FileAccess.get_file_as_string("res://ui/heal_pick.gd").contains("K.drag_keep(card, head, \"pick\")"), true)
 	toks.pop_back()
 	toks.pop_back()
+
+	# 10. Door checks (the user's picks C and Y, 2026-12-10: mockups/shots/app/door-check-options.jpg):
+	# the file (data/checks.json), the engine (core/checks.gd), the DM's pick on a monster's bash with
+	# the dice's answer ticked, the door's DC on its knob, and a player's card on the door's outline.
+	var Checks = load("res://core/checks.gd")
+	var DoorCard = load("res://ui/door_card.gd")
+	var CombatLog = load("res://ui/combat_log.gd")
+	var Mon = load("res://core/monsters.gd")
+	eq("the file: Pick the lock is Dexterity (Sleight of Hand), DC 15, an action; Lock it a bonus action",
+		[Checks.said(Checks.of("pick_lock")), int(Checks.of("pick_lock").dc), Checks.cost_said(Checks.of("pick_lock")), Checks.cost_said(Checks.of("lock")), Checks.cost_said(Checks.of("open"))],
+		["Dexterity (Sleight of Hand)", 15, "action", "bonus action", ""])
+	rec["walls"] = []
+	Walls.outline(rec.walls, hall, str(hroom.id))
+	Walls.put_door(rec.walls, PackedVector2Array([Vector2(10, 6)]), "door", true)
+	for k in rec.walls.size():
+		if str(rec.walls[k].get("k", "")) == "door":
+			di = k
+	var out_p := Vector2(9.5, d0 + 0.5)  # beside the doorway, outside
+	var in_p := Vector2(10.5, d0 + 0.5)  # and inside
+	var acts := func(p: Vector2) -> Array: return Checks.door_acts(rec.walls[di], p).map(func(c): return str(c.id))
+	eq("a shut door: Open it, Lock it", acts.call(out_p), ["open", "lock"])
+	var in_side: int = Walls.side_of(rec.walls[di], in_p)
+	Checks.apply(rec.walls[di], "lock", in_side)
+	eq("locked from inside: inside, Unlock it; outside, Pick the lock and Force it open", [acts.call(in_p), acts.call(out_p)], [["unlock"], ["pick_lock", "force_door"]])
+	rec.walls[di]["dc"] = 20
+	var cl: Dictionary = Walls.clean(rec.walls)[di]
+	eq("its lock's side and its DC kept through the network's clean", [cl.get("locked"), cl.get("lock_side"), cl.get("dc")], [true, in_side, 20])
+	rec.walls[di].erase("dc")
+	Checks.apply(rec.walls[di], "burst")
+	eq("burst: open and unlocked; then Shut it", [rec.walls[di].open, Walls.locked(rec.walls[di]), rec.walls[di].has("lock_side"), acts.call(out_p)], [true, false, false, ["shut"]])
+	Checks.apply(rec.walls[di], "shut")
+	eq("beside: by the doorway, or at its corner; not a square off", [Walls.beside(rec.walls[di], Rect2i(9, d0, 1, 1)), Walls.beside(rec.walls[di], Rect2i(9, d0 - 1, 1, 1)), Walls.beside(rec.walls[di], Rect2i(8, d0, 1, 1))], [true, true, false])
+	var lia := {"identity": {"name": "Lia"}, "abilities": {"str": {"base": 10.0}, "dex": {"base": 16.0}, "con": {"base": 12.0}, "int": {"base": 10.0}, "wis": {"base": 10.0}, "cha": {"base": 10.0}},
+		"classes": [{"name": "Rogue", "level": 4, "hitDie": 8.0}], "modifiers": [{"type": "proficiency", "subType": "thieves-tools"}]}
+	var pb: Dictionary = Checks.player_bonus(lia, Checks.of("pick_lock"))
+	eq("Thieves' Tools, not Sleight of Hand: DEX + proficiency (3 + 2), no advantage", [pb.bonus, pb.label, pb.adv], [5, "Thieves' Tools", ""])
+	lia.modifiers.append({"type": "proficiency", "subType": "sleight-of-hand"})
+	pb = Checks.player_bonus(lia, Checks.of("pick_lock"))
+	eq("both: Sleight of Hand's +5, with advantage (2024)", [pb.bonus, pb.adv], [5, "Sleight of Hand and Thieves' Tools"])
+	var rp: Dictionary = Checks.roll_player(lia, Checks.of("pick_lock"), 15, 12)
+	eq("her own d20, 12: 17 against 15 works", [rp.total, rp.ok, Checks.sum_said(rp)], [17, true, "12 + 5 = 17"])
+	var bashc: Dictionary = Checks.of("bash_door")
+	eq("a monster's Athletics: a gladiator's +10; an ogre's STR, +4", [Checks.monster_bonus(Mon.stats("gladiator"), bashc), Checks.monster_bonus(Mon.stats("ogre"), bashc)], [10, 4])
+	eq("who bashes: a bandit and a brown bear (Large); not a wolf or an ooze",
+		[Checks.can_bash({"art": "bandit"}), Checks.can_bash({"art": "brown-bear"}), Checks.can_bash({"art": "wolf"}), Checks.can_bash({"art": "gray-ooze"})], [true, true, false, false])
+
+	# Y: the bandit outside the locked door, Eri just inside it, across the wall.
+	var lock_up := func():
+		rec.walls[di]["open"] = false
+		rec.walls[di]["locked"] = true
+		rec.walls[di].erase("lock_side")
+		gob.c = 9
+		gob.r = d0 - 2
+		eri.c = 10
+		eri.r = d0 - 2
+		mv.monster_turn.moved = 0
+		DmCard._state(mv, gob).erase("blocked")
+	lock_up.call()
+	net.combat_log = []
+	DoorCard.auto = 1
+	await tu._move_monster("g1", "p1")
+	var bl: Array = net.combat_log.filter(func(e): return str(e.get("k", "")) == "check")
+	eq("the DM lets it burst: open, unlocked, the bandit inside beside her", [rec.walls[di].get("open", false), Walls.locked(rec.walls[di]), mv.reaches(gob, eri, 1)], [true, false, true])
+	eq("the history: Bandit 5, Bash the door, the DM's pick, the door as it was",
+		[bl.size(), str(bl[0].get("who", "")) if bl.size() else "", str(bl[0].get("what", "")) if bl.size() else "", bl[0].get("call") if bl.size() else null, bl[0].get("was") if bl.size() else null],
+		[1, "Bandit 5", "Bash the door", true, {"open": false, "locked": true}])
+	if bl.size():
+		eq("its words: the DC on the DM's screen only", [CombatLog.words(bl[0], t, true)[1].contains("DC 15"), CombatLog.words(bl[0], t)[1].contains("DC")], [true, false])
+		CombatLog.undo_door(mv, net, bl[0])
+		eq("the DM's Undo: shut and locked again, the line marked", [rec.walls[di].get("open", false), Walls.locked(rec.walls[di]), net.log_entry(str(bl[0].id)).get("undone", false)], [false, true, true])
+	lock_up.call()
+	DoorCard.auto = 0
+	await tu._move_monster("g1", "p1")
+	eq("the DM says it holds: still locked; the bandit outside at the door, not at her", [Walls.locked(rec.walls[di]), int(gob.c) < 10, Walls.beside(rec.walls[di], Rect2i(int(gob.c), int(gob.r), 1, 1)), mv.reaches(gob, eri, 1)], [true, true, true, false])
+	lock_up.call()
+	DoorCard.auto = 1
+	ci = await DmCard._close_in(mv, gob, {"name": "Scimitar", "desc": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target."}, {})
+	said = ci.lines.map(func(x): return str(x[0]))
+	eq("its attack's walk-in: 'Bashes the door (…): it bursts open.', then no roll (its action)",
+		[said.any(func(x): return x.begins_with("Bashes the door") and x.ends_with("it bursts open.")), said.any(func(x): return x.begins_with("Its action went on the door")), ci.ok], [true, true, false])
+	# The real card: the roll first, two choices, the dice's ticked; the DM taps one.
+	lock_up.call()
+	DoorCard.auto = -1
+	tu._move_monster("g1", "p1")
+	for k in 60:  # it walks to the door first, a square every 0.14 s
+		if mv.find_child("BashCard", true, false) != null:
+			break
+		await create_timer(0.05).timeout
+	await frames(2)
+	var bc = mv.find_child("BashCard", true, false)
+	var bc_l: Array = bc.find_children("*", "Label", true, false).map(func(l): return l.text) if bc != null else []
+	eq("the DM's card: '… bashes the door', the roll against DC 15, both choices, one ticked as the dice's",
+		[bc != null, bc_l.any(func(x): return x.contains("vs DC 15")), mv.find_child("Bash_open", true, false) != null, mv.find_child("Bash_holds", true, false) != null, bc_l.filter(func(x): return x.ends_with(" · the dice")).size()],
+		[true, true, true, true, 1])
+	if out != "":
+		await _shot(vp, mv, out.path_join("door-bash.png"))
+	var hold_row = mv.find_child("Bash_holds", true, false)
+	if hold_row != null:
+		_press(hold_row)
+	for k in 40:
+		if not mv._walking:
+			break
+		await create_timer(0.05).timeout
+	eq("the DM tapped 'The door holds': locked, the walk over", [Walls.locked(rec.walls[di]), mv._walking], [true, false])
+	# The door's DC, on its knob's menu.
+	gob.c = 3
+	eri.c = 13
+	var knob2: Vector2 = mv._sq_px((Walls.a_of(rec.walls[di]) + Walls.b_of(rec.walls[di])) / 2.0)
+	MapMenu.open(mv, knob2)
+	await frames(1)
+	var dc20 = mv.find_child("DC_20", true, false)
+	eq("the knob's menu: How hard to open, DC 10 15 20 25", [mv.find_child("DC_10", true, false) != null, dc20 != null, mv.find_child("DC_25", true, false) != null], [true, true, true])
+	if dc20 != null:
+		_press(dc20)
+	eq("DC 20 picked: the door's own, for picking and bashing", [rec.walls[di].get("dc"), Checks.dc(rec.walls[di], bashc), Checks.dc(rec.walls[di], Checks.of("pick_lock"))], [20, 20, 20])
+	rec.walls[di].erase("dc")
+
+	# C: a player's card. Lia's map on her own device, beside the door outside.
+	var keep_role: String = net.role
+	var keep_fight: Dictionary = net.fight
+	net.role = ""
+	net.fight = {}
+	var pch: Dictionary = lia.duplicate(true)
+	pch["maps"] = [{"map": map_path, "grid": rec.grid.duplicate(), "walls": rec.walls.duplicate(true), "tokens": [{"id": "me1", "name": "Lia", "me": true, "c": 9, "r": d0}]}]
+	var vp2 := SubViewport.new()
+	vp2.size = Vector2i(1200, 720)
+	vp2.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(vp2)
+	var pv = load("res://ui/map_view.gd").new().setup(pch, t)
+	vp2.add_child(pv)
+	pv.size = Vector2(vp2.size)
+	await frames(4)
+	var pw: Array = pv.current().walls
+	Checks.apply(pw[di], "unlock")
+	Checks.apply(pw[di], "shut")
+	var dmid: Vector2 = (Walls.a_of(pw[di]) + Walls.b_of(pw[di])) / 2.0
+	eq("not the DM's map: no knobs; the door's outline is found under her finger", [pv._dm_here(), DoorCard.door_near(pv, pv._sq_px(dmid))], [false, di])
+	_tap(pv, dmid)
+	await frames(2)
+	eq("Lia taps the door's outline: its card, with Open it and Lock it",
+		[pv.find_child("DoorCard", true, false) != null, pv.find_child("Door_open", true, false) != null, pv.find_child("Door_lock", true, false) != null], [true, true, true])
+	if out != "":
+		await _shot(vp2, pv, out.path_join("door-card.png"))
+	var lock_btn = pv.find_child("Door_lock", true, false)
+	if lock_btn != null:
+		_press(lock_btn)
+	await frames(1)
+	var out_side: int = Walls.side_of(pw[di], out_p)
+	eq("Lock it: locked from her side, outside; from there the card offers Unlock it", [Walls.locked(pw[di]), int(pw[di].get("lock_side", 0)), Checks.door_acts(pw[di], out_p).map(func(c): return str(c.id))], [true, out_side, ["unlock"]])
+	Checks.apply(pw[di], "lock", -out_side)  # now bolted from inside
+	DoorCard.open(pv, di)
+	await frames(1)
+	eq("bolted from inside: Pick the lock, Force it open", [pv.find_child("Door_pick_lock", true, false) != null, pv.find_child("Door_force_door", true, false) != null], [true, true])
+	pv._close_pop()
+	await DoorCard.act(pv, pw[di].a, pw[di].b, Checks.of("pick_lock"))
+	await frames(2)
+	var rl: Array = pv.find_children("*", "Label", true, false).map(func(l): return l.text)
+	var gave: bool = rl.has("Click. The lock gives.")
+	eq("the roll's result on her card, and the door as it says", [pv.find_child("DoorResult", true, false) != null, gave or rl.has("The lock holds."), Walls.locked(pw[di]) != gave], [true, true, true])
+	if out != "":
+		await _shot(vp2, pv, out.path_join("door-picked.png"))
+	pv._close_pop()
+	pv.current().tokens[0].c = 6
+	DoorCard.open(pv, di)
+	await frames(1)
+	rl = pv.find_children("*", "Label", true, false).map(func(l): return l.text)
+	eq("three squares off: 'Walk up to the door first.'", rl.has("Walk up to the door first."), true)
+	pv._close_pop()
+	pv.current().tokens[0].c = 9
+	net.fight = keep_fight
+	DoorCard.open(pv, di)
+	await frames(1)
+	rl = pv.find_children("*", "Label", true, false).map(func(l): return l.text)
+	eq("in a fight, someone else's turn: 'On your turn.'", rl.has("On your turn."), true)
+	pv._close_pop()
+	# The network: a guest's act goes to the host, and the host's map changes (then every screen's).
+	net.role = "guest"
+	net._out.clear()
+	net.door_do(pw[di].a, pw[di].b, "burst", 0)
+	eq("a guest's act goes to the host", net._out.any(func(x): return x.get_string_from_utf8().contains("\"door_do\"")), true)
+	net._out.clear()
+	net.role = "host"
+	rec.walls[di]["locked"] = true
+	rec.walls[di]["open"] = false
+	net._door_in({"file": net.shared_file, "a": pw[di].a, "b": pw[di].b, "does": "burst", "side": 0})
+	eq("the host's map: that door bursts open", [rec.walls[di].get("open", false), Walls.locked(rec.walls[di])], [true, false])
+	eq("a line of a player's check, for the DM and for the players", [CombatLog.words({"k": "check", "who": "Lia", "what": "Pick the lock", "total": 17, "dc": 15, "ok": true, "said": "Click. The lock gives."}, t, true).slice(0, 2),
+		CombatLog.words({"k": "check", "who": "Lia", "what": "Pick the lock", "total": 17, "dc": 15, "ok": true, "said": "Click. The lock gives."}, t).slice(0, 2)],
+		[["Lia: Pick the lock", "17 · Click. The lock gives. · DC 15"], ["Lia: Pick the lock", "17 · Click. The lock gives."]])
+	net.role = keep_role
+	vp2.queue_free()
+	DoorCard.auto = -1
 
 	net.role = ""
 	net.shared_file = ""

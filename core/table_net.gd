@@ -2203,6 +2203,27 @@ func walls_changed(rec: Dictionary) -> void:
 	elif role == "guest" and is_dm() and file == shared_file:
 		_queue(_out, {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", []))})
 
+# A player did something to a door (ui/door_card.gd: opened it, locked it, picked its lock; core/
+# checks.gd): their own map changed already; on a guest it goes to the host, whose map changes and
+# goes to every screen (on the host, walls_changed does that).
+func door_do(a: Array, b: Array, does: String, side := 0) -> void:
+	if role == "guest":
+		_queue(_out, {"t": "door_do", "file": shared_file, "a": a, "b": b, "does": does, "side": side})
+
+func _door_in(m: Dictionary) -> void:
+	var rec := host_rec()
+	if rec.is_empty() or str(m.get("file", "")) != shared_file or not (str(m.get("does", "")) in ["open", "shut", "lock", "unlock", "burst"]):
+		return
+	var walls: Array = Walls.of(rec)
+	var k: int = load("res://core/checks.gd").find_door(walls, m.get("a"), m.get("b"))
+	if k < 0:
+		return
+	load("res://core/checks.gd").apply(walls[k], str(m.does), int(m.get("side", 0)))
+	MP.touch(rec)
+	_saved()
+	walls_changed(rec)
+	map_changed.emit()
+
 # The host's own tokens changed (moved, added, renamed, removed): everyone gets the list.
 func tokens_changed(rec: Dictionary) -> void:
 	if role == "host" and MP.map_file(rec) == shared_file:
@@ -2553,6 +2574,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 		"dm_map":
 			if p.state == "in" and str(p.device) == dm_device():
 				_dm_map(m)
+		"door_do":
+			if p.state == "in":
+				_door_in(m)
 		"dm_walls":
 			if p.state == "in" and str(p.device) == dm_device() and str(m.get("file", "")) == shared_file and not host_rec().is_empty():
 				host_rec()["walls"] = Walls.clean(m.get("walls", []))

@@ -1,0 +1,228 @@
+# Skill checks (the user, 2026-12-10: "this is actually the first of the skill checks system, kind
+# of, so we will need a skill system file that's referanced, for maintaining ease"): data/checks.json
+# says what each one is (its ability, skill, tool, DC, what it costs in a fight, what it does), and
+# this rolls it, for a player from their sheet and for a monster from its stat block, and does what
+# it does to a door. The door's card (ui/door_card.gd) and a monster's walk (ui/map_view.gd
+# walk_into_reach) use it.
+extends RefCounted
+
+const Rules := preload("res://core/engine.gd")
+const Play := preload("res://core/play.gd")
+const Monsters := preload("res://core/monsters.gd")
+const Walls := preload("res://core/walls.gd")
+const U := preload("res://core/util.gd")
+
+const FILE := "res://data/checks.json"
+const NAMES := {"str": "Strength", "dex": "Dexterity", "con": "Constitution", "int": "Intelligence", "wis": "Wisdom", "cha": "Charisma"}
+static var _all := {}
+
+static func all() -> Dictionary:
+	if _all.is_empty():
+		var d = JSON.parse_string(FileAccess.get_file_as_string(FILE))
+		_all = d if d is Dictionary else {"checks": {}}
+	return _all
+
+# A check by its id ("pick_lock"), with its id in it; {} when there's none.
+static func of(id: String) -> Dictionary:
+	var c = (all().get("checks", {}) as Dictionary).get(id)
+	if not (c is Dictionary):
+		return {}
+	var out: Dictionary = c.duplicate()
+	out["id"] = id
+	return out
+
+# "Dexterity (Sleight of Hand)", as the rules write it; "" for an act with no roll.
+static func said(c: Dictionary) -> String:
+	if c.get("roll", false) != true:
+		return ""
+	var ab := str(NAMES.get(str(c.get("ability", "")), str(c.get("ability", "")).capitalize()))
+	var sk := skill_name(str(c.get("skill", "")))
+	return ab + (" (%s)" % sk if sk != "" else "")
+
+static func skill_name(id: String) -> String:
+	for s in Rules.SKILLS:
+		if s[0] == id:
+			return str(s[2])
+	return ""
+
+# What it costs in a fight, in words: "action", "bonus action", "" (free).
+static func cost_said(c: Dictionary) -> String:
+	match str(c.get("cost", "free")):
+		"action":
+			return "action"
+		"bonus":
+			return "bonus action"
+	return ""
+
+# ---------- Doors ----------
+
+# A door's DC for a check: the door's own (the DM's, on its knob), else the check's, else 15.
+static func dc(w: Dictionary, c: Dictionary) -> int:
+	if w.get("dc") is int or w.get("dc") is float:
+		return int(w.dc)
+	return int(c.get("dc", 15))
+
+# A door as a player at point p (squares) finds it: "open", "shut", "mine" (locked from their own
+# side: a bolt they slide back) or "locked".
+static func door_state(w: Dictionary, p := Vector2(-1e6, -1e6)) -> String:
+	if w.get("open", false) == true:
+		return "open"
+	if not Walls.locked(w):
+		return "shut"
+	var side := int(w.get("lock_side", 0))
+	return "mine" if side != 0 and Walls.side_of(w, p) == side else "locked"
+
+# The checks and acts a player has at a door, in the file's order: [check…].
+static func door_acts(w: Dictionary, p: Vector2) -> Array:
+	var st := door_state(w, p)
+	var out := []
+	var list: Dictionary = all().get("checks", {})
+	for id in list:
+		var c = list[id]
+		if c is Dictionary and str(c.get("on", "")) == "door" and str(c.get("who", "player")) == "player" and st in (c.get("when", []) as Array):
+			out.append(of(str(id)))
+	return out
+
+# What a check or act does to a door (in place). side: the side it was done from (a lock's).
+static func apply(w: Dictionary, does: String, side := 0) -> void:
+	match does:
+		"open":
+			w["open"] = true
+		"shut":
+			w["open"] = false
+		"lock":
+			w["open"] = false
+			w["locked"] = true
+			if side in [-1, 1]:
+				w["lock_side"] = side
+			else:
+				w.erase("lock_side")
+		"unlock":
+			w.erase("locked")
+			w.erase("lock_side")
+		"burst":
+			w["open"] = true
+			w.erase("locked")
+			w.erase("lock_side")
+
+# How the door was, to put it back (the DM's Undo in the history).
+static func door_was(w: Dictionary) -> Dictionary:
+	var out := {"open": w.get("open", false) == true, "locked": Walls.locked(w)}
+	if int(w.get("lock_side", 0)) != 0:
+		out["lock_side"] = int(w.lock_side)
+	return out
+
+static func door_back(w: Dictionary, was: Dictionary) -> void:
+	w["open"] = was.get("open", false) == true
+	w.erase("locked")
+	w.erase("lock_side")
+	if was.get("locked", false) == true:
+		w["locked"] = true
+		if int(was.get("lock_side", 0)) in [-1, 1]:
+			w["lock_side"] = int(was.lock_side)
+
+# The door with these ends (a door is found by where it is, not by its place in the list, which
+# the DM's drawing changes); -1 when it's gone.
+static func find_door(walls: Array, a, b) -> int:
+	if not (a is Array and b is Array and a.size() == 2 and b.size() == 2):
+		return -1
+	var pa := Vector2(float(a[0]), float(a[1]))
+	var pb := Vector2(float(b[0]), float(b[1]))
+	for k in walls.size():
+		var w = walls[k]
+		if w is Dictionary and str(w.get("k", "")) == "door":
+			var wa := Walls.a_of(w)
+			var wb := Walls.b_of(w)
+			if (wa.distance_to(pa) < 0.02 and wb.distance_to(pb) < 0.02) or (wa.distance_to(pb) < 0.02 and wb.distance_to(pa) < 0.02):
+				return k
+	return -1
+
+# ---------- Players ----------
+
+# A character's bonus for a check, from their sheet (core/engine.gd): the skill's total; with the
+# tool's proficiency and not the skill's, the ability's modifier and the proficiency bonus; with
+# both, advantage too (2024). {bonus, adv: why ("" none), how: "Sleight of Hand +5"}.
+static func player_bonus(ch: Dictionary, c: Dictionary) -> Dictionary:
+	var d := Rules.compute(ch)
+	var ab := str(c.get("ability", ""))
+	var ab_mod := 0
+	if d.get("abilities", {}).get(ab) is Dictionary:
+		ab_mod = int(d.abilities[ab].get("mod", 0))
+	var sk_id := str(c.get("skill", ""))
+	var sk := {}
+	for s in d.get("skills", []):
+		if str(s.get("id", "")) == sk_id:
+			sk = s
+	var skilled: bool = not sk.is_empty() and U.num(sk.get("prof", 0)) >= 1
+	var tool := str(c.get("tool", ""))
+	var tooled := tool != "" and has_tool(d, tool)
+	var bonus: int = int(sk.get("total", ab_mod)) if not sk.is_empty() else ab_mod
+	var label := skill_name(sk_id) if sk_id != "" else str(NAMES.get(ab, ab))
+	if tooled and not skilled:
+		bonus = ab_mod + int(d.get("profBonus", 2))
+		label = tool
+	return {"bonus": bonus, "adv": ("%s and %s" % [skill_name(sk_id), tool]) if tooled and skilled else "", "label": label, "how": "%s %s" % [label, U.signed(bonus)]}
+
+# Whether the sheet lists a tool's proficiency ("Thieves' Tools", "Thieves Tools").
+static func has_tool(d: Dictionary, tool: String) -> bool:
+	var key := _letters(tool)
+	for x in (d.get("proficiencies", {}) as Dictionary).get("tools", []):
+		if _letters(str(x)) == key:
+			return true
+	return false
+
+static func _letters(s: String) -> String:
+	return RegEx.create_from_string("[^a-z]").sub(s.to_lower(), "", true)
+
+# A player's roll (Play.roll_d20: their conditions, exhaustion, a one-roll advantage), against dc.
+# d20: the player's own die (real dice), else the app rolls. {d, dice, bonus, total, dc, ok, line,
+# how}.
+static func roll_player(ch: Dictionary, c: Dictionary, dc_n: int, d20 := -1) -> Dictionary:
+	var pb := player_bonus(ch, c)
+	var r := Play.roll_d20(ch, "check", str(c.get("ability", "")), "adv" if str(pb.adv) != "" else "")
+	if str(pb.adv) != "":
+		r.line = str(r.line).replace("this roll's own", str(pb.adv))
+	if d20 >= 1:
+		r.d = d20
+		r.dice = [d20]
+		r.line = ""
+	var total: int = int(r.d) + int(pb.bonus) - int(r.minus)
+	return {"d": int(r.d), "dice": r.dice, "bonus": int(pb.bonus), "minus": int(r.minus), "total": total, "dc": dc_n, "ok": total >= dc_n,
+		"line": str(r.line), "how": str(pb.how), "label": str(pb.label), "adv": str(pb.adv), "mode": str(r.mode)}
+
+# ---------- Monsters ----------
+
+# A monster's bonus for a check: its stat block's skill ("Athletics +5"), else the ability's modifier.
+static func monster_bonus(st: Dictionary, c: Dictionary) -> int:
+	var sk := skill_name(str(c.get("skill", "")))
+	if sk != "":
+		var m := RegEx.create_from_string("(?i)\\b%s\\s*([-+−]\\s*\\d+)" % sk).search(str(st.get("skills", "")))
+		if m != null:
+			return m.get_string(1).replace("−", "-").replace(" ", "").to_int()
+	var k := ["str", "dex", "con", "int", "wis", "cha"].find(str(c.get("ability", "")))
+	var a = st.get("abilities")
+	return floori((int(a[k]) - 10) / 2.0) if k >= 0 and a is Array and a.size() > k else 0
+
+# Whether a monster bashes a locked door on its walk (data/checks.json "bash"): any but an ooze; a
+# beast only Large or bigger (a bear, not a wolf).
+static func can_bash(tk: Dictionary) -> bool:
+	var st := Monsters.stats(str(tk.get("art", "")))
+	var ty := str(st.get("type", "")).to_lower()
+	var rule: Dictionary = all().get("bash", {})
+	for never in rule.get("never", ["ooze"]):
+		if ty.begins_with(str(never)):
+			return false
+	if ty.begins_with("beast"):
+		return Monsters.squares(Monsters.token_size(tk)) >= Monsters.squares(str(rule.get("beasts_from", "Large")))
+	return true
+
+# A monster's roll for a check against dc. {d, bonus, total, dc, ok}.
+static func roll_monster(tk: Dictionary, c: Dictionary, dc_n: int, d20 := -1) -> Dictionary:
+	var b := monster_bonus(Monsters.stats(str(tk.get("art", ""))), c)
+	var d := d20 if d20 >= 1 else randi_range(1, 20)
+	return {"d": d, "dice": [d], "bonus": b, "total": d + b, "dc": dc_n, "ok": d + b >= dc_n}
+
+# "12 + 4 = 16", the roll in words.
+static func sum_said(r: Dictionary) -> String:
+	var b := int(r.get("bonus", 0)) - int(r.get("minus", 0))
+	return "%d %s %d = %d" % [int(r.d), "+" if b >= 0 else "−", absi(b), int(r.total)]

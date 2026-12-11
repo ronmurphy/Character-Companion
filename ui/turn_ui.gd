@@ -643,15 +643,22 @@ func _move_monster(id: String, at: String) -> void:
 	var nm := str(tk.get("name", "It"))
 	var said := ""
 	var door := (" It opens the door." if int(r.get("doors", 0)) == 1 else " It opens %d doors." % int(r.doors)) if int(r.get("doors", 0)) > 0 else ""
-	if int(r.moved) > 0 and r.reached:
+	if r.has("bash"):
+		# Its action went on a locked door (ui/door_card.gd): no attack this turn.
+		door += " %s Its action is used." % load("res://ui/door_card.gd").bash_said(r.bash)
+	if int(r.moved) == 0 and not r.reached and r.has("bash"):
+		said = "%s:%s" % [nm, door]
+	elif int(r.moved) > 0 and r.reached:
 		said = "%s moved %d ft to %s.%s" % [nm, int(r.moved) * ft, who, door]
 	elif int(r.moved) > 0:
 		said = "%s moved %d ft toward %s: still %d squares away.%s" % [nm, int(r.moved) * ft, who, int(r.far), door]
+	elif r.reached and r.has("bash"):
+		said = "%s:%s %s is in reach." % [nm, door, who]
 	elif r.reached:
 		said = "%s opens the door: %s is in reach." % [nm, who] if door != "" else "%s is already in reach of %s." % [nm, who]
 	else:
 		said = "%s can't get any closer to %s this turn." % [nm, who]
-	mp.map_note(said, Callable(), 4.0)
+	mp.map_note(said, Callable(), 7.0 if r.has("bash") else 4.0)
 	_dirty = true
 
 # Aims the monster (by id: tokens may have moved since), as its card's picker does.

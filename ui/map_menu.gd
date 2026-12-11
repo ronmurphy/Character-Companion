@@ -78,6 +78,7 @@ static func open(mv, p: Vector2) -> void:
 		if dk >= 0:
 			var locked: bool = Walls.locked(Walls.of(rec)[dk])
 			v.add_child(row(mv, "Unlock the door" if locked else "Lock the door", func(): mv.lock_door(dk, not locked), null, "locked" if locked else "monsters can't open it"))
+			v.add_child(_dc_row(mv, dk))
 		if dm:
 			v.add_child(row(mv, "Add a token here", func(): mv.add_token_at(sq)))
 		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(sq), null, "ruler"))
@@ -146,6 +147,28 @@ static func _copy_row(mv, i: int) -> Control:
 		c.name = "Copy_%d" % n
 		chips.add_child(c)
 	var box := K.VB(6, [K.L("Copy at full HP", t.fb, 15, t.text), chips])
+	return K.P({"fill": Color(t.text, 0.04), "radius": 8}, box, [10, 8, 10, 10])
+
+# How hard the door is to pick, force or bash (core/checks.gd; the SRD's DCs: 10 easy, 15 medium,
+# 20 hard, 25 very hard). Its own DC, else the checks' (15).
+const DCS := [10, 15, 20, 25]
+
+static func _dc_row(mv, dk: int) -> Control:
+	var t: Dictionary = mv.t
+	var w: Dictionary = Walls.of(mv.current())[dk]
+	var now: int = load("res://core/checks.gd").dc(w, load("res://core/checks.gd").of("pick_lock"))
+	var chips := K.HB(6)
+	for n in DCS:
+		var on: bool = n == now
+		var c: Control = mv._chip(K.L(str(n), t.fb, 14, t.bg.fill2 if on else t.accent), func():
+			mv._close_pop()
+			var ws: Array = Walls.of(mv.current())
+			if dk < ws.size():
+				ws[dk]["dc"] = n
+				mv.walls_saved(), on)
+		c.name = "DC_%d" % n
+		chips.add_child(c)
+	var box := K.VB(6, [K.HB(8, [K.expand(K.L("How hard to open", t.fb, 15, t.text)), K.center_v(K.L("lock or bash, DC", t.fb, 12, t.text2))]), chips])
 	return K.P({"fill": Color(t.text, 0.04), "radius": 8}, box, [10, 8, 10, 10])
 
 static func _layer_row(mv, tk: Dictionary) -> Control:

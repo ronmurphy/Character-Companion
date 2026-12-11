@@ -65,9 +65,29 @@ static func shut(w: Dictionary) -> bool:
 static func locked(w: Dictionary) -> bool:
 	return str(w.get("k", "wall")) == "door" and w.get("locked", false) == true
 
+# A door's lock, kept as it goes over the network and through a cut: locked, the side a player
+# locked it from (lock_side ±1: a bolt, unlocked from that side with no check; core/checks.gd), and
+# its own DC (the DM's, for picking the lock, forcing it or bashing it; none: the check's own).
 static func _keep_lock(x: Dictionary, w: Dictionary) -> void:
 	if locked(w):
 		x["locked"] = true
+		if int(w.get("lock_side", 0)) in [-1, 1]:
+			x["lock_side"] = int(w.lock_side)
+	if str(x.get("k", "")) == "door" and (w.get("dc") is int or w.get("dc") is float):
+		x["dc"] = clampi(int(w.dc), 1, 40)
+
+# Which side of a door (or any wall) a point is on, in squares: 1 or -1 (0: on its line).
+static func side_of(w: Dictionary, p: Vector2) -> int:
+	var a := a_of(w)
+	var cr := (b_of(w) - a).cross(p - a)
+	return 0 if absf(cr) < 0.0001 else (1 if cr > 0 else -1)
+
+# Whether a creature in rect r (squares) stands beside a door: its middle near the door's line,
+# side by side or at a corner of the doorway, not a square away.
+static func beside(w: Dictionary, r: Rect2i) -> bool:
+	var mid := Vector2(r.position) + Vector2(r.size) / 2.0
+	var q := Geometry2D.get_closest_point_to_segment(mid, a_of(w), b_of(w))
+	return mid.distance_to(q) <= r.size.x * 0.5 + 0.75
 
 # Does a step from square `from` to `to` (a creature n squares on a side) cross a wall? The line
 # between their middles; touching a wall's end counts, so nobody slips diagonally past a corner.
@@ -143,12 +163,13 @@ static func walk_steps(walls: Array, from: Vector2i, to: Vector2i, cols := 0, ro
 # The walls with every door open but a locked one (copies; the list given stays as it is): a
 # monster's walk goes through a shut door, opening it on its way (the user, 2026-12-10: "check through a door and to
 # use it / walk through"); the map tool's areas (the drawing, not the moment).
-static func doors_open(walls: Array) -> Array:
+# all: a locked one too (a monster that bashes it; core/checks.gd).
+static func doors_open(walls: Array, all := false) -> Array:
 	var out := []
 	for w in walls:
 		if w is Dictionary:
 			var x: Dictionary = w.duplicate()
-			if str(x.get("k", "wall")) == "door" and not locked(x):
+			if str(x.get("k", "wall")) == "door" and (all or not locked(x)):
 				x["open"] = true
 			out.append(x)
 	return out

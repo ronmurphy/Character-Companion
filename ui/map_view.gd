@@ -23,6 +23,8 @@ const DmStrip := preload("res://ui/dm_strip.gd")
 const Fight := preload("res://core/fight.gd")
 const TablePanel := preload("res://ui/table_panel.gd")
 const MapMenu := preload("res://ui/map_menu.gd")
+const Checks := preload("res://core/checks.gd")
+const DoorCard := preload("res://ui/door_card.gd")
 
 const COLORS := ["#d94f4f", "#4f8fd9", "#4fb36b", "#d9a84f", "#9b5fd0", "#e07bb5", "#5fc9c9", "#e0e0e0"]
 
@@ -2290,6 +2292,8 @@ func _up(p: Vector2) -> void:
 		_sel = _drag_token if _sel == _drag_token else -1
 	elif not _moved and (on_knob(p) or _token_at(p) < 0) and _door_tap(p):
 		pass  # the DM opened or closed a door
+	elif not _moved and _token_at(p) < 0 and not _dm_here() and DoorCard.door_near(self, p) >= 0:
+		DoorCard.open(self, DoorCard.door_near(self, p))  # a player's door card (C, the user's pick, 2026-12-10)
 	elif not _moved:
 		_sel = _token_at(p)
 		tapped.emit(_tokens()[_sel] if _sel >= 0 else {})
@@ -3715,32 +3719,105 @@ func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
 	var walls: Array = Walls.of(current())
 	# Through doors: a shut one opens as it gets there (the user, 2026-12-10), on every screen; not a
 	# locked one, and a beast or an ooze opens none (no hands).
-	var res := Fight.approach(Vector2i(int(tk.c), int(tk.r)), _span(tk), rect.call(toks[j]), reach, foes, others,
-		int(g.get("across", 0)), int(g.get("down", 0)), squares_left(tk), walls, Walls.nogo_of(current()), opens_doors(tk))
+	var from := Vector2i(int(tk.c), int(tk.r))
+	var target: Dictionary = toks[j]
+	var goal: Rect2i = rect.call(target)
+	var cols := int(g.get("across", 0))
+	var rows := int(g.get("down", 0))
+	var opens := opens_doors(tk)
+	var res := Fight.approach(from, _span(tk), goal, reach, foes, others, cols, rows, squares_left(tk), walls, Walls.nogo_of(current()), opens)
+	# A locked door in the way (for a bear, any shut one): it bashes it, its action (the user,
+	# 2026-12-10: "some enemies could Bash open the door (a Str DC check), same for some larger
+	# animals, bears"; core/checks.gd), when that gets it there, or closer than the way round.
+	if not res.reached and Checks.can_bash(tk):
+		var res2 := Fight.approach(from, _span(tk), goal, reach, foes, others, cols, rows, squares_left(tk), walls, Walls.nogo_of(current()), true, true)
+		var n := _span(tk)
+		var after := func(x: Dictionary) -> int:  # squares between them where its walk ends
+			var e: Vector2i = x.path[x.path.size() - 1] if x.path.size() else from
+			return maxi(maxi(0, maxi(goal.position.x - (e.x + n - 1), e.x - (goal.end.x - 1))), maxi(0, maxi(goal.position.y - (e.y + n - 1), e.y - (goal.end.y - 1))))
+		if res2.reached or int(after.call(res2)) < int(after.call(res)):
+			res = res2
 	var path: Array = res.path
-	var opened := [0]  # a lambda can't change a number outside it, but can an array's
-	var open_doors := func(k: int):
-		for d in res.get("doors", []):
-			if int(d[0]) == k and int(d[1]) < walls.size():
-				walls[int(d[1])]["open"] = true
-				opened[0] += 1
-				walls_saved()
+	# The doors on the way, by where they are (the list may change under a walk: a host's walls).
+	var plan := []
+	for d in res.get("doors", []):
+		if int(d[1]) < walls.size():
+			plan.append([int(d[0]), walls[int(d[1])].a, walls[int(d[1])].b])
+	var info := {"opened": 0}
 	_walking = true
+	var went := 0
 	for k in path.size():
-		open_doors.call(k)
+		if not await _door_steps(tk, plan, k, opens, info):
+			break
 		tk.c = path[k].x
 		tk.r = path[k].y
+		went = k + 1
+		if is_turn_of(tk):
+			monster_turn.moved = int(monster_turn.moved) + 1  # a step at a time: right while the DM picks at a door
 		_canvas.queue_redraw()
 		await get_tree().create_timer(0.14).timeout
 		if not is_inside_tree():
 			break
-	open_doors.call(path.size())  # the door its attack goes through
+	if went == path.size() and is_inside_tree():
+		await _door_steps(tk, plan, path.size(), opens, info)  # the door its attack goes through
 	_walking = false
-	if path.size():
-		if is_turn_of(tk):
-			monster_turn.moved = int(monster_turn.moved) + path.size()
+	if went:
 		_changed()
-	return {"moved": path.size(), "reached": res.reached, "far": DmCard.gap(tk, toks[j], self), "doors": opened[0]}
+	var out := {"moved": went, "reached": reaches(tk, target, reach), "far": DmCard.gap(tk, target, self), "doors": int(info.opened)}
+	if info.has("bash"):
+		out["bash"] = info.bash
+	return out
+
+# The doors before step k of a monster's walk (plan: [[k, a, b]…]): a shut one opens; a locked one
+# (for a beast, any) it bashes: the roll, then the DM's pick (ui/door_card.gd), the dice's answer
+# ticked. One bash a turn (it's its action). False: it stops here (the door held, or a second one).
+func _door_steps(tk: Dictionary, plan: Array, k: int, opens: bool, info: Dictionary) -> bool:
+	for d in plan:
+		if int(d[0]) != k:
+			continue
+		var walls: Array = Walls.of(current())
+		var wi := Checks.find_door(walls, d[1], d[2])
+		if wi < 0:
+			return false
+		var w: Dictionary = walls[wi]
+		if w.get("open", false) == true:
+			continue
+		var mid := Vector2(int(tk.c), int(tk.r)) + Vector2.ONE * _span(tk) / 2.0
+		if opens and Checks.door_state(w, mid) in ["shut", "mine"]:
+			Checks.apply(w, "burst")  # it opens it (a bolt on its own side, slid back)
+			info.opened = int(info.opened) + 1
+			walls_saved()
+			continue
+		if info.has("bash"):
+			return false
+		var c := Checks.of("bash_door")
+		var r := Checks.roll_monster(tk, c, Checks.dc(w, c))
+		var was := Checks.door_was(w)
+		var ok: bool = await DoorCard.dm_bash(self, tk, w, r)
+		info["bash"] = {"ok": ok, "dice": r.ok, "total": int(r.total), "dc": int(r.dc), "sum": Checks.sum_said(r)}
+		_bash_said(tk, d, r, ok, was, c)
+		if not ok or not is_inside_tree():
+			return false
+		walls = Walls.of(current())  # found again: the DM's pick took a while
+		wi = Checks.find_door(walls, d[1], d[2])
+		if wi < 0:
+			return false
+		Checks.apply(walls[wi], "burst")
+		walls_saved()
+	return true
+
+# The bash in the history: the roll, what the DM picked ("the DM's call" when it isn't the dice's),
+# the DC on the DM's screen, an Undo there.
+func _bash_said(tk: Dictionary, d: Array, r: Dictionary, ok: bool, was: Dictionary, c: Dictionary) -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or net.role == "":
+		return
+	var e := {"k": "check", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "what": str(c.get("name", "Bash the door")), "a": d[1], "b": d[2],
+		"total": int(r.total), "dc": int(r.dc), "ok": r.ok == true, "call": ok, "d": int(r.d), "said": str(c.get("ok", "")) if ok else str(c.get("fail", "")),
+		"cost": "action", "at": Time.get_unix_time_from_system()}
+	if ok:
+		e["was"] = was
+	net.log_put(e)
 
 # Whether a monster opens doors on its walk: not a beast or an ooze (a wolf has no hands).
 static func opens_doors(tk: Dictionary) -> bool:

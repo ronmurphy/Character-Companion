@@ -903,8 +903,16 @@ static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary) -> D
 	var r: Dictionary = await mv.walk_into_reach(i, j, reach)
 	if int(r.get("doors", 0)) > 0:
 		out.lines.append(["Opens the door." if int(r.doors) == 1 else "Opens %d doors." % int(r.doors), 13, t.text2])
+	if r.has("bash"):
+		out.lines.append([load("res://ui/door_card.gd").bash_said(r.bash), 13, t.success if r.bash.get("ok") == true else t.danger])
 	if int(r.moved) > 0:
 		out.lines.append(["Moves %d ft to %s." % [int(r.moved) * ft, who] if r.reached else "Moves %d ft toward %s." % [int(r.moved) * ft, who], 13, t.text2])
+	if r.has("bash"):
+		# The bash was its action (a Strength check): no attack this turn, unless the DM says.
+		out.ok = false
+		state["blocked"] = str(a.name)
+		out.lines.append(["Its action went on the door. Roll again to roll anyway.", 13, t.accent])
+		return out
 	if not r.reached:
 		out.ok = false
 		state["blocked"] = str(a.name)

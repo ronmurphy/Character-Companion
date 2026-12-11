@@ -88,7 +88,8 @@ static func _fill(mv, v: VBoxContainer, net) -> void:
 
 # A line of the history in words: [title, the line under it, its colour]. The DM's wizard reads
 # the same words (core/agent_tools.gd dm_table_text).
-static func words(e: Dictionary, t: Dictionary) -> Array:
+# dm: the DM's screen (a check's DC shows only there).
+static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 	var title := ""
 	var sub := ""
 	var col: Color = t.danger
@@ -213,6 +214,26 @@ static func words(e: Dictionary, t: Dictionary) -> Array:
 			title = "%s is down" % str(e.get("who", "?"))
 			sub = "0 HP"
 			col = t.text2
+		"check":
+			# A skill check or a door act (core/checks.gd; ui/door_card.gd, a monster's bash): who, what,
+			# the roll and what came of it. The DC only on the DM's screen; "your call" when the DM
+			# picked against the dice (the user, 2026-12-10).
+			title = "%s: %s" % [str(e.get("who", "?")), str(e.get("what", ""))]
+			if e.has("total"):
+				sub = "%d · %s" % [int(e.total), str(e.get("said", ""))]
+				if dm and int(e.get("dc", 0)) > 0:
+					sub += " · DC %d" % int(e.dc)
+				if e.has("call") and (e.get("call") == true) != (e.get("ok", false) == true):
+					sub += " · the DM's call"
+				col = t.success if e.get("call", e.get("ok", false)) == true else t.danger
+			else:
+				sub = str(e.get("said", ""))
+				col = t.accent
+			if str(e.get("cost", "")) != "":
+				sub += " · " + str(e.cost)
+			if e.get("undone", false):
+				sub = "undone · was " + sub
+				col = t.text2
 		_:
 			title = str(e.get("k", ""))
 	return [title, sub, col]
@@ -230,7 +251,7 @@ static func later_sub(e: Dictionary) -> String:
 static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 	var t: Dictionary = mv.t
 	var face: Texture2D = mv.monster_pic(str(e.get("art", "")))
-	var w := words(e, t)
+	var w := words(e, t, dm)
 	var title: String = w[0]
 	var sub: String = w[1]
 	var col: Color = w[2]
@@ -251,4 +272,17 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 	elif dm and str(e.get("k", "")) == "heal" and (int(e.get("n", 0)) > 0 or (int(e.get("temp", 0)) > 0 and e.has("temp_was"))) and not e.get("undone", false) \
 			and (e.get("told", false) or (e.has("got") and (str(e.get("tok", "")) != "" or str(e.get("to_dev", "")) != ""))):
 		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): net.fix_heal(str(e.id)))))
+	# A door a check (or a lock) changed: the DM puts it back as it was (their final say).
+	elif dm and str(e.get("k", "")) == "check" and e.get("was") is Dictionary and not e.get("undone", false):
+		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): undo_door(mv, net, e))))
 	return row
+
+# The DM's Undo on a door's line: the door as it was, on every screen, and the line marked.
+static func undo_door(mv, net, e: Dictionary) -> void:
+	var Checks = load("res://core/checks.gd")
+	var walls: Array = load("res://core/walls.gd").of(mv.current())
+	var k: int = Checks.find_door(walls, e.get("a"), e.get("b"))
+	if k >= 0:
+		Checks.door_back(walls[k], e.was)
+		mv.walls_saved()
+	net.log_put({"id": str(e.id), "undone": true})
