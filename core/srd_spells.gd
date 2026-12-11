@@ -307,6 +307,16 @@ static func damage_when(ch: Dictionary, name: String) -> String:
 	return str(find(name, rules).get("damageWhen", ""))
 
 # A spell with no text of its own (a PDF import's, or none at all).
+# After the rules edition changed (core/edition.gd set_own): the spells filled from the free
+# rules take the new edition's text and in-app rules. What the import gave (the PDF's numbers,
+# D&D Beyond's own text) stays; only what fill() wrote from SRD 5.1 or 5.2 goes and comes back.
+static func refill(ch: Dictionary) -> int:
+	for sp in (ch.get("spells") if ch.get("spells") is Array else []):
+		if sp is Dictionary and str(sp.get("srd", "")) in ["5.1", "5.2"]:
+			for k in ["description", "srd", "rider", "inApp", "damageWhen"]:
+				sp.erase(k)
+	return fill(ch)
+
 static func needs(sp: Dictionary) -> bool:
 	var d := str(sp.get("description", "") if sp.get("description") != null else "")
 	return d.strip_edges() == "" or d.contains(PDF_NO_TEXT)

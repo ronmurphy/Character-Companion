@@ -54,11 +54,14 @@ func _run() -> void:
 	var ch: Dictionary = ImportDDB.convert(raw)
 	eq("the import's guess: 2014", Edition.of(ch), "2014")
 	eq("not chosen yet", U_has(ch, "rulesSet"), false)
+	# A spell as a PDF gives it (no text): the sheet fills it from the free rules.
+	ch.spells.append({"name": "Cure Wounds", "level": 1, "description": ""})
 
 	var sh = load("res://ui/sheet.gd").new().setup(ch)
 	root.add_child(sh)
 	await process_frame
 	eq("the header says 2014", has_text(sh, "· 2014"), true)
+	eq("a PDF's spell: the 2014 text", ch.spells.back().get("srd"), "5.1")
 	sh._menu()
 	await process_frame
 	var on14 = find(sh, "Rules2014")
@@ -74,6 +77,9 @@ func _run() -> void:
 	eq("Play follows", Play._rules(ch), "2024")
 	eq("the header says 2024", has_text(sh, "· 2024"), true)
 	eq("the menu closed", find(sh, "Rules2024") == null, true)
+	var cw: Dictionary = ch.spells.back()
+	eq("a PDF's spell: the 2024 text now", cw.get("srd"), "5.2")
+	eq("with its text", str(cw.get("description", "")).length() > 50, true)
 
 	# A Refresh from D&D Beyond keeps the pick; without one, the new download's guess.
 	var fresh: Dictionary = ImportDDB.convert(raw)

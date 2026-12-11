@@ -2043,6 +2043,7 @@ func _set_rules(ed: String, holder: Control) -> void:
 		return
 	holder.queue_free()
 	Edition.set_own(ch, ed)
+	SrdSpells.refill(ch)  # a PDF's spells: the new edition's text
 	_changed()
 	_toast("Now %s rules" % ed, Edition.what_changes(ed), "", 7.0)
 
