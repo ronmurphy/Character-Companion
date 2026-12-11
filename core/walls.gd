@@ -49,6 +49,7 @@ static func clean(list) -> Array:
 			continue
 		var x := make(pa, pb, str(w.get("k", "wall")))
 		x.open = w.get("open", false) == true
+		_keep_lock(x, w)
 		if w.get("room") is String and str(w.room) != "":
 			x["room"] = str(w.room).left(24)
 		if x.a != x.b:
@@ -58,6 +59,15 @@ static func clean(list) -> Array:
 # Whether a wall stops a step or a look (an open door doesn't).
 static func shut(w: Dictionary) -> bool:
 	return not (str(w.get("k", "wall")) == "door" and w.get("open", false) == true)
+
+# A locked door (the DM's map menu on its knob; the user, 2026-12-10): a monster doesn't open it
+# (doors_open). Kept only when true, so the file stays tidy.
+static func locked(w: Dictionary) -> bool:
+	return str(w.get("k", "wall")) == "door" and w.get("locked", false) == true
+
+static func _keep_lock(x: Dictionary, w: Dictionary) -> void:
+	if locked(w):
+		x["locked"] = true
 
 # Does a step from square `from` to `to` (a creature n squares on a side) cross a wall? The line
 # between their middles; touching a wall's end counts, so nobody slips diagonally past a corner.
@@ -127,15 +137,15 @@ static func walk_steps(walls: Array, from: Vector2i, to: Vector2i, cols := 0, ro
 	var got := reach(walls, from, straight * 3 + 4, cols, rows, n, nogo)
 	return int(got.get(to, -1))
 
-# The walls with every door open (copies; the list given stays as it is): a monster's walk goes
-# through a shut door, opening it on its way (the user, 2026-12-10: "check through a door and to
+# The walls with every door open but a locked one (copies; the list given stays as it is): a
+# monster's walk goes through a shut door, opening it on its way (the user, 2026-12-10: "check through a door and to
 # use it / walk through"); the map tool's areas (the drawing, not the moment).
 static func doors_open(walls: Array) -> Array:
 	var out := []
 	for w in walls:
 		if w is Dictionary:
 			var x: Dictionary = w.duplicate()
-			if str(x.get("k", "wall")) == "door":
+			if str(x.get("k", "wall")) == "door" and not locked(x):
 				x["open"] = true
 			out.append(x)
 	return out
@@ -890,6 +900,7 @@ static func merge(rec: Dictionary, ids: Array) -> String:
 		for r in runs:
 			var x := make(a + ab * r[0], a + ab * r[1], str(w.get("k", "wall")))
 			x.open = w.get("open", false) == true
+			_keep_lock(x, w)
 			if mine:
 				x["room"] = id
 			elif str(w.get("room", "")) != "":
@@ -1050,6 +1061,7 @@ static func _cut_all(list: Array) -> Array:
 				continue
 			var x := make(a + ab * ts[k], a + ab * ts[k + 1], str(w.get("k", "wall")))
 			x.open = w.get("open", false) == true
+			_keep_lock(x, w)
 			if str(w.get("room", "")) != "":
 				x["room"] = str(w.room)
 			if x.a != x.b:

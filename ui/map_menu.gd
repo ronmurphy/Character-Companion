@@ -3,7 +3,8 @@
 # map"): hold a token or a square, or right-click it, for a short list beside it, in words.
 #   The DM, a token: Copy at full HP ×1 ×2 ×3 ×5 (a DM's request: adding them one at a time "can be a
 #     pain"), Measure from here, Open its card, Raise / Lower, Remove.
-#   The DM, a square: Add a token here, Measure from here, Point here.
+#   The DM, a square: Add a token here, Measure from here, Point here; on a door's knob, Lock the
+#     door (or Unlock it).
 #   A player: Measure from here and Point here; on someone else's token, Attack it.
 # The Ruler left the bar for it: the bar shows it only while measuring, to stop.
 extends RefCounted
@@ -14,6 +15,7 @@ const Monsters := preload("res://core/monsters.gd")
 const TokenCopy := preload("res://core/token_copy.gd")
 const InApp := preload("res://core/in_app.gd")
 const U := preload("res://core/util.gd")
+const Walls := preload("res://core/walls.gd")
 
 const COPIES := [1, 2, 3, 5]
 static var hint_file := "user://map_menu.cfg"  # tests: their own
@@ -70,6 +72,12 @@ static func open(mv, p: Vector2) -> void:
 			v.add_child(_line(t))
 			v.add_child(row(mv, "Remove", func(): mv.remove_token(mv._tokens().find(tk)), t.danger))
 	else:
+		# A door's knob (the DM's map): lock it, so a monster's walk doesn't open it (the user,
+		# 2026-12-10), or unlock it. A tap on the knob still opens and shuts it.
+		var dk: int = mv.door_at(p)
+		if dk >= 0:
+			var locked: bool = Walls.locked(Walls.of(rec)[dk])
+			v.add_child(row(mv, "Unlock the door" if locked else "Lock the door", func(): mv.lock_door(dk, not locked), null, "locked" if locked else "monsters can't open it"))
 		if dm:
 			v.add_child(row(mv, "Add a token here", func(): mv.add_token_at(sq)))
 		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(sq), null, "ruler"))

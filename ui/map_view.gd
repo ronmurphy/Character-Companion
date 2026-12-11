@@ -881,12 +881,16 @@ func _draw_walls(c: Control) -> void:
 				else:
 					c.draw_line(a, b, Color(0, 0, 0, 0.5), lw * 2.2, true)
 					c.draw_line(a, b, col, lw * 1.5, true)
-				# The knob the DM taps to open or close it.
+				# The knob the DM taps to open or close it; red with a shackle when it's locked.
 				var m := (a + b) / 2.0
+				var kc: Color = Color(0.92, 0.3, 0.25) if Walls.locked(w) else col
+				if Walls.locked(w):
+					c.draw_arc(m - Vector2(0, 7 * K.S), 4 * K.S, PI, TAU, 12, Color(0, 0, 0, 0.6), 4 * K.S, true)
+					c.draw_arc(m - Vector2(0, 7 * K.S), 4 * K.S, PI, TAU, 12, kc, 2 * K.S, true)
 				c.draw_circle(m, 7 * K.S, Color(0.08, 0.1, 0.14, 0.92))
-				c.draw_arc(m, 7 * K.S, 0, TAU, 20, col, 1.5 * K.S, true)
+				c.draw_arc(m, 7 * K.S, 0, TAU, 20, kc, 1.5 * K.S, true)
 				if w.get("open", false) != true:
-					c.draw_circle(m, 3.2 * K.S, col)
+					c.draw_circle(m, 3.2 * K.S, kc)
 			"window":
 				c.draw_line(a, b, Color(0, 0, 0, 0.4), lw * 1.8, true)
 				c.draw_line(a, b, Color(0.7, 0.95, 1.0), lw * 0.7, true)
@@ -951,17 +955,42 @@ func _draw_walls(c: Control) -> void:
 				if line.size() >= 2:
 					c.draw_polyline(line, Color(0.4, 0.75, 1.0, 0.9) if we.tool == "door" else Color(0.55, 0.9, 0.95, 0.9), 6 * K.S, true)
 
-# The DM taps a door's knob: it opens or closes. True when one was tapped.
+# The DM taps a door's knob: it opens or closes (opening a locked one unlocks it). True when one
+# was tapped.
 func _door_tap(p: Vector2) -> bool:
-	if not _dm_here():
+	var k := door_at(p)
+	if k < 0:
 		return false
+	var w: Dictionary = Walls.of(current())[k]
+	w["open"] = w.get("open", false) != true
+	if w.open:
+		w.erase("locked")
+	walls_saved()
+	return true
+
+# The door whose knob is under p (the DM's map), else -1.
+func door_at(p: Vector2) -> int:
+	if not _dm_here():
+		return -1
 	var walls: Array = Walls.of(current())
-	for w in walls:
+	for k in walls.size():
+		var w = walls[k]
 		if w is Dictionary and str(w.get("k", "")) == "door" and p.distance_to((_sq_px(Walls.a_of(w)) + _sq_px(Walls.b_of(w))) / 2.0) <= 14 * K.S:
-			w["open"] = w.get("open", false) != true
-			walls_saved()
-			return true
-	return false
+			return k
+	return -1
+
+# Locks a door (shut: a monster's walk doesn't open it; the user, 2026-12-10) or unlocks it, from
+# the map menu on its knob.
+func lock_door(k: int, on: bool) -> void:
+	var walls: Array = Walls.of(current())
+	if k < 0 or k >= walls.size() or str(walls[k].get("k", "")) != "door":
+		return
+	if on:
+		walls[k]["locked"] = true
+		walls[k]["open"] = false
+	else:
+		walls[k].erase("locked")
+	walls_saved()
 var _bursts: Array = []  # [{at, feet, t0, from (or null), fx, rect}]: spells landing (ui/fx/spell_fx.gd)
 var _swings: Array = []  # attacks playing (ui/fx/attack_fx.gd start): arrows flying, swords swinging
 var _burst_seen := {}
@@ -3668,9 +3697,10 @@ func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
 			foes.append(rect.call(toks[k]))
 	var g: Dictionary = current().get("grid", {})
 	var walls: Array = Walls.of(current())
-	# Through doors: a shut one opens as it gets there (the user, 2026-12-10), on every screen.
+	# Through doors: a shut one opens as it gets there (the user, 2026-12-10), on every screen; not a
+	# locked one, and a beast or an ooze opens none (no hands).
 	var res := Fight.approach(Vector2i(int(tk.c), int(tk.r)), _span(tk), rect.call(toks[j]), reach, foes, others,
-		int(g.get("across", 0)), int(g.get("down", 0)), squares_left(tk), walls, Walls.nogo_of(current()), true)
+		int(g.get("across", 0)), int(g.get("down", 0)), squares_left(tk), walls, Walls.nogo_of(current()), opens_doors(tk))
 	var path: Array = res.path
 	var opened := [0]  # a lambda can't change a number outside it, but can an array's
 	var open_doors := func(k: int):
@@ -3695,6 +3725,11 @@ func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
 			monster_turn.moved = int(monster_turn.moved) + path.size()
 		_changed()
 	return {"moved": path.size(), "reached": res.reached, "far": DmCard.gap(tk, toks[j], self), "doors": opened[0]}
+
+# Whether a monster opens doors on its walk: not a beast or an ooze (a wolf has no hands).
+static func opens_doors(tk: Dictionary) -> bool:
+	var ty := str(Monsters.stats(str(tk.get("art", ""))).get("type", "")).to_lower()
+	return not (ty.begins_with("beast") or ty.begins_with("ooze"))
 
 # Whether token a reaches token b (reach: squares) with no wall, window or shut door between them
 # (core/walls.gd reach_line): a monster in reach across a wall isn't (the user, 2026-12-10).

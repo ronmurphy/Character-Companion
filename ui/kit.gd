@@ -317,6 +317,14 @@ static func drag_keep(card: Control, handle: Control, key: String) -> void:
 				var vs := card.get_viewport_rect().size
 				card.global_position = (ev.global_position - st.grab).clamp(Vector2.ZERO, (vs - card.size).max(Vector2.ZERO)))
 
+# A picker card's width: 380 at most; on a phone held upright, four fifths of the screen (290 at
+# least), so there's room to drag it aside (the user, 2026-12-10).
+static func pick_width(vs: Vector2) -> float:
+	var w := minf(380 * S, vs.x - 24 * S)
+	if vs.x < vs.y and vs.x < 600 * S:
+		w = minf(w, maxf(290 * S, vs.x * 0.8))
+	return w
+
 # Where a card of this size was last put on this screen (on it whole), or Vector2.INF.
 static func kept_place(key: String, cs: Vector2, vs: Vector2) -> Vector2:
 	var cf := ConfigFile.new()

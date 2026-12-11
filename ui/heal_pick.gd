@@ -137,14 +137,14 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 	var card := K.P(t.sheet, v, [16, 12, 16, 10])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	var vs := tree.root.get_visible_rect().size
-	var w := minf(380 * K.S, vs.x - 24 * K.S)
+	var w := K.pick_width(vs)
 	card.custom_minimum_size.x = w
 	add_child(card)
 	card.name = "Card"
 	K.drag_keep(card, head, "pick")
 	var place := func():
 		if is_instance_valid(card):
-			w = minf(380 * K.S, get_viewport_rect().size.x - 24 * K.S)  # the screen it's on
+			w = K.pick_width(get_viewport_rect().size)  # the screen it's on
 			card.custom_minimum_size.x = w
 			K.place_card(self, card, sc, list, w, "pick")
 	place.call_deferred()

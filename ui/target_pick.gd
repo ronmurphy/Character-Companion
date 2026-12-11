@@ -133,9 +133,24 @@ static func table_toks(tree: SceneTree) -> Dictionary:
 			mine = i
 	return {"net": net, "map": map, "toks": toks, "mine": mine}
 
-# Whether a token is within reach_ft of mine (as the list outlines it).
-static func reaches(me: Dictionary, tg: Dictionary, reach_ft: int) -> bool:
-	return gap(me, tg) <= maxi(1, reach_ft / 5)
+# Whether a token is within reach_ft of mine (as the list outlines it), with no wall, window or shut
+# door between (walls: the map's; the user, 2026-12-10: Eri's Fire Bolt flew out of her room at an
+# old target that had moved).
+static func reaches(me: Dictionary, tg: Dictionary, reach_ft: int, walls := []) -> bool:
+	return gap(me, tg) <= maxi(1, reach_ft / 5) and not walled(walls, me, tg)
+
+# Whether a wall, a window or a shut door is between two tokens (core/walls.gd: the line between
+# their nearest squares' middles).
+static func walled(walls: Array, a: Dictionary, b: Dictionary) -> bool:
+	return not walls.is_empty() and not Walls.in_reach(walls, _rect(a), _rect(b), 9999)
+
+static func _rect(x: Dictionary) -> Rect2i:
+	return Rect2i(int(x.get("c", 0)), int(x.get("r", 0)), _span(x), _span(x))
+
+# The walls of the table's map on this device (the map on screen, else the net's copy).
+static func walls_of(f: Dictionary) -> Array:
+	var rec: Dictionary = f.map.current() if f.map != null else (f.net.host_rec() if f.net != null else {})
+	return Walls.of(rec)
 
 # Whether my token reaches the token with this id; true when either isn't on the map, so a missing
 # token never holds an attack back.
@@ -145,7 +160,7 @@ static func can_reach(tree: SceneTree, target_id: String, reach_ft: int) -> bool
 		return true
 	for tk in f.toks:
 		if tk is Dictionary and str(tk.get("id", "")) == target_id:
-			return reaches(f.toks[f.mine], tk, reach_ft)
+			return reaches(f.toks[f.mine], tk, reach_ft, walls_of(f))
 	return true
 
 # An enemy right beside my token (5 ft) while my target isn't (the user, 2026-12-10: Eri's Fire
@@ -160,10 +175,7 @@ static func threat_near(tree: SceneTree, target_id: String) -> Dictionary:
 	if f.mine < 0 or target_id == "":
 		return {}
 	var me: Dictionary = f.toks[f.mine]
-	# Across a wall, a window or a shut door isn't beside you (core/walls.gd in_reach).
-	var rec: Dictionary = f.map.current() if f.map != null else (f.net.host_rec() if f.net != null else {})
-	var walls: Array = Walls.of(rec)
-	var rect := func(x: Dictionary) -> Rect2i: return Rect2i(int(x.get("c", 0)), int(x.get("r", 0)), _span(x), _span(x))
+	var walls := walls_of(f)
 	var best := {}
 	var best_d := 2
 	for tk in f.toks:
@@ -172,8 +184,8 @@ static func threat_near(tree: SceneTree, target_id: String) -> Dictionary:
 		if tk.has("hp") and int(tk.hp) <= 0:
 			continue
 		var d := gap(me, tk)
-		if d <= 1 and not Walls.in_reach(walls, rect.call(me), rect.call(tk), 1):
-			d = 99
+		if d <= 1 and walled(walls, me, tk):
+			d = 99  # across a wall, a window or a shut door isn't beside you
 		if str(tk.id) == target_id:
 			if d <= 1:
 				return {}  # your target is beside you too
@@ -215,12 +227,13 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	var me: Dictionary = _toks[_mine]
 	var now := str(me.get("target", "")) if from_id == "" else ""
 	var reach := maxi(1, reach_ft / 5)
+	var walls := walls_of({"map": _map, "net": _net})  # a summoned weapon flies over them (core/table_net.gd summon_path)
 	var rows := []
 	for i in _toks.size():
 		var tk: Dictionary = _toks[i]
 		if not _monster(tk) or str(tk.get("id", "")) == "" or (tk.has("hp") and int(tk.hp) <= 0):
 			continue
-		rows.append({"tk": tk, "i": i, "far": gap(me, tk)})
+		rows.append({"tk": tk, "i": i, "far": gap(me, tk), "walled": from_id == "" and walled(walls, me, tk)})
 	# The one you're already attacking first, then the nearest.
 	rows.sort_custom(func(x, y):
 		var xa: bool = str(x.tk.id) == now
@@ -256,7 +269,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	var greyed := false
 	for row in rows:
 		var cur: bool = str(row.tk.id) == now
-		if cur and int(row.far) > most:
+		if cur and (int(row.far) > most or row.walled):
 			list.add_child(_out_row(row, what, max_ft if max_ft > 0 else reach_ft))
 		else:
 			list.add_child(_row(row, reach, cur, most))
@@ -284,7 +297,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	v.add_child(none)
 	var card := K.P(t.sheet, v, [16, 12, 16, 10])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	var w := minf(380 * K.S, vs.x - 24 * K.S)
+	var w := K.pick_width(vs)
 	card.custom_minimum_size.x = w
 	add_child(card)
 	card.name = "Card"
@@ -339,13 +352,13 @@ static func ring_color(pic, tk: Dictionary) -> Color:
 # all (most, in squares: a bow's long range), greyed; between the two, "long range".
 func _row(row: Dictionary, reach: int, current: bool, most := 9999) -> Control:
 	var tk: Dictionary = row.tk
-	var near: bool = int(row.far) <= reach
+	var near: bool = int(row.far) <= reach and not row.get("walled", false)
 	var face := token_face(tk, str(tk.get("name", "?")).left(1).to_upper(), ring_color(_pic, tk))
 	var mid := K.VB(2, [K.L(str(tk.get("name", "")), t.fb, 15, t.text)])
 	if current:
 		mid.add_child(K.L("your target now", t.fb, 12, t.accent))
 	var far := int(row.far)
-	var where := ("in reach" if reach <= 2 else "in range") if near else ("long range" if far <= most else "%d square%s" % [far, "" if far == 1 else "s"])
+	var where := ("in reach" if reach <= 2 else "in range") if near else ("behind a wall" if row.get("walled", false) else ("long range" if far <= most else "%d square%s" % [far, "" if far == 1 else "s"]))
 	var hb := K.HB(10, [K.center_v(face), K.expand(K.center_v(mid)), K.center_v(K.L(where, t.fb, 12, t.accent if near else t.text2, HORIZONTAL_ALIGNMENT_RIGHT))])
 	var p := K.P({"fill": Color(t.accent, 0.12 if current else 0.06), "radius": 10, "border": Color(t.accent, 0.9 if near else 0.25), "bw": 2.0 if near else 1.0}, hb, [10, 6, 10, 6])
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -364,8 +377,11 @@ func _out_row(row: Dictionary, what: String, ft: int) -> Control:
 	# Wrapped and clipped, so a narrow phone (360 wide) never pushes the card past the screen.
 	var mid := K.VB(2, [K.L(str(tk.get("name", "")), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
 		K.L("your target · %d square%s" % [far, "" if far == 1 else "s"], t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
-	var top := K.HB(10, [K.center_v(token_face(tk, str(tk.get("name", "?")).left(1).to_upper(), ring_color(_pic, tk))), K.expand(K.center_v(mid)), K.center_v(K.L("out of reach", t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_RIGHT))])
-	var said := K.L("%s reaches %s. Did you move your token?" % [("Your " + what) if what != "" else "It", reach_words(ft)], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	# Behind a wall (in range or not): a wall, a window or a shut door between you (the user,
+	# 2026-12-10: Eri's Fire Bolt flew out of her room at an old target).
+	var wall: bool = row.get("walled", false)
+	var top := K.HB(10, [K.center_v(token_face(tk, str(tk.get("name", "?")).left(1).to_upper(), ring_color(_pic, tk))), K.expand(K.center_v(mid)), K.center_v(K.L("behind a wall" if wall else "out of reach", t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_RIGHT))])
+	var said := K.L(("A wall is between you and %s. Did one of you move?" % str(tk.get("name", "it"))) if wall else "%s reaches %s. Did you move your token?" % [("Your " + what) if what != "" else "It", reach_words(ft)], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	var move := _btn("Move first")
 	K.on_tap(move, _finish.bind({"cancel": true, "move": true}))
 	var anyway := _btn("Attack anyway")

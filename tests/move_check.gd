@@ -5,8 +5,8 @@
 # walking into a hidden room reveals it when the DM has Auto-reveal on, and its Undo keeps it
 # hidden while they stand there.
 #   godot --headless --path app -s res://tests/move_check.gd -- DIR [OUT]
-# With OUT and a window (godot-offscreen.sh), it saves monster-turn.png, nogo-brush.png and
-# picker-beside.png there.
+# With OUT and a window (godot-offscreen.sh), it saves monster-turn.png, nogo-brush.png,
+# picker-beside.png, door-locked.png and picker-wall.png there.
 extends SceneTree
 
 const K := preload("res://ui/kit.gd")
@@ -367,11 +367,38 @@ func _run() -> void:
 	eri.r = d0
 	var ap4 := Fight.approach(Vector2i(9, d0), 1, Rect2i(10, d0, 1, 1), 1, [], [], 20, 12, 20, rec.walls, {}, true)
 	eq("at the shut door: no step, the door opens for the attack", [ap4.reached, ap4.path.size(), ap4.doors], [true, 0, [[0, di]]])
+	# A locked door (the DM's map menu on its knob): the bandit doesn't open it; a wolf opens none.
+	var MapMenu = load("res://ui/map_menu.gd")
+	gob.c = 3  # off the doorway: a token over the knob gets its own menu, as a tap does
+	eri.c = 13
+	var knob: Vector2 = mv._sq_px((Walls.a_of(rec.walls[di]) + Walls.b_of(rec.walls[di])) / 2.0)
+	eq("the knob is found under the DM's finger", mv.door_at(knob), di)
+	MapMenu.open(mv, knob)
+	await frames(1)
+	var lock_row = mv.find_child("Menu_Lockthedoor", true, false)
+	eq("hold the knob: 'Lock the door' in the map menu", lock_row != null, true)
+	mv._close_pop()
+	mv.lock_door(di, true)
+	if out != "":
+		await _shot(vp, mv, out.path_join("door-locked.png"))
+	eq("locked: shut, and kept through the network's clean", [rec.walls[di].get("open", true), Walls.locked(Walls.clean(rec.walls)[di])], [false, true])
+	var ap5 := Fight.approach(Vector2i(9, d0 - 2), 1, Rect2i(10, d0 - 2, 1, 1), 1, [], [], 20, 12, 20, rec.walls, {}, true)
+	eq("locked: no way in, no door opened", [ap5.reached, ap5.doors, ap5.path.any(func(q): return inside.call(q))], [false, [], false])
+	MapMenu.open(mv, knob)
+	await frames(1)
+	eq("locked: the menu says 'Unlock the door'", mv.find_child("Menu_Unlockthedoor", true, false) != null, true)
+	mv._close_pop()
+	mv._door_tap(knob)
+	eq("the DM's tap opens it, and that unlocks it", [rec.walls[di].get("open", false), Walls.locked(rec.walls[di])], [true, false])
+	rec.walls[di]["open"] = false
+	var MapView = load("res://ui/map_view.gd")
+	eq("a wolf opens no door; a bandit does", [MapView.opens_doors({"art": "wolf"}), MapView.opens_doors({"art": "bandit"})], [false, true])
 	# A room with no door: it can't get in, and the card says she's behind a wall.
 	rec.walls.remove_at(di)
 	Walls.outline(rec.walls, hall, str(hroom.id))
 	gob.c = 9
 	gob.r = d0 - 2
+	eri.c = 10
 	eri.r = d0 - 2
 	mv.monster_turn.moved = 0
 	DmCard._state(mv, gob).erase("blocked")
@@ -460,6 +487,27 @@ func _run() -> void:
 		print("put ", put, " opened ", card2.global_position)
 	eq("no enemy beside you: no line", pk2.find_child("Why", true, false), null)
 	pk2._finish({"cancel": true})
+	# Your target behind a wall (the user, 2026-12-10: Eri's Fire Bolt flew out of her room at an
+	# old target that had moved): asked again, its row says so.
+	await frames(2)
+	toks[-2]["target"] = "g1"  # Lia's
+	gob.c = 6
+	gob.r = 10
+	rec.walls.append(Walls.make(Vector2(4, 8), Vector2(4, 12)))
+	eq("Fire Bolt's 120 ft reaches Bandit 5, but a wall is between: can't reach (asks again)", [TargetPick.can_reach(self, "g1", 120), TargetPick.can_reach(self, "g2", 5)], [false, true])
+	var pk3 = TargetPick.new()
+	pk3.setup(self, t, "Fire Bolt", 120)
+	root.add_child(pk3)
+	await frames(3)
+	if out != "":
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(out.path_join("picker-wall.png"))
+	var l3: Array = pk3.find_children("*", "Label", true, false).map(func(l): return l.text)
+	eq("its row: 'behind a wall', 'A wall is between you and Bandit 5…'", [l3.has("behind a wall"), l3.any(func(x): return x.begins_with("A wall is between you and Bandit 5"))], [true, true])
+	pk3._finish({"cancel": true})
+	rec.walls = []
+	eq("an upright phone: the picker is four fifths of the width", [K.pick_width(Vector2(412, 900)) < 340.0, K.pick_width(Vector2(1200, 720))], [true, 380.0])
 	# The heal picker ("Who is it for?") keeps the same place.
 	eq("the heal picker uses the same drag", FileAccess.get_file_as_string("res://ui/heal_pick.gd").contains("K.drag_keep(card, head, \"pick\")"), true)
 	toks.pop_back()
