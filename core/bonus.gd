@@ -13,6 +13,7 @@
 extends RefCounted
 
 const U := preload("res://core/util.gd")
+const Edition := preload("res://core/edition.gd")
 const Play := preload("res://core/play.gd")
 const Effects := preload("res://core/effects.gd")
 const SRDItems := preload("res://core/srd_items.gd")
@@ -27,7 +28,7 @@ const KNOWN := ["Second Wind", "Rage", "Cunning Action", "Healing Light", "Bardi
 const SNIFF := "(?i)\\b(?:as a|use a|use your|take a|spend a) bonus action\\b"
 
 static func rules(ch: Dictionary) -> String:
-	return "2024" if str(U.dg(ch, "meta").get("rules", "2014")) == "2024" else "2014"
+	return Edition.of(ch)
 
 # potion: the table's rule (core/table_net.gd house_rule): "bonus" (the first potion a turn is the
 # bonus action; the user's table, 2026-12-08), "action", or "" for the rules (2014: the action).

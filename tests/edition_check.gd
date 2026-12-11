@@ -1,0 +1,106 @@
+# The rules edition per character (core/edition.gd; the user's pick A, 2026-12-11, in
+# mockups/shots/app/edition-options.jpg): the name menu's Rules row switches it, everything that
+# differs follows, a Refresh from D&D Beyond keeps the player's pick, and not while in Wild Shape.
+#   godot --headless --path app -s res://tests/edition_check.gd -- ../samples/ddb-100000001.json
+extends SceneTree
+
+const Edition := preload("res://core/edition.gd")
+const Bonus := preload("res://core/bonus.gd")
+const Play := preload("res://core/play.gd")
+const Refresh := preload("res://core/refresh.gd")
+const ImportDDB := preload("res://core/import_ddb.gd")
+
+var fails := 0
+
+func eq(what: String, got, want) -> void:
+	if str(got) == str(want):
+		print("ok   ", what)
+	else:
+		fails += 1
+		print("FAIL ", what, ": got ", got, ", want ", want)
+
+func find(n: Node, nm: String) -> Node:
+	if n.name == nm:
+		return n
+	for k in n.get_children():
+		var r := find(k, nm)
+		if r != null:
+			return r
+	return null
+
+func has_text(n: Node, part: String) -> bool:
+	if n is Label and part in (n as Label).text:
+		return true
+	for k in n.get_children():
+		if has_text(k, part):
+			return true
+	return false
+
+func tap(c: Control) -> void:
+	var d := InputEventMouseButton.new()
+	d.button_index = MOUSE_BUTTON_LEFT
+	d.pressed = true
+	c.gui_input.emit(d)
+	var u: InputEventMouseButton = d.duplicate()
+	u.pressed = false
+	c.gui_input.emit(u)
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	var path: String = OS.get_cmdline_user_args()[0] if OS.get_cmdline_user_args().size() else "../samples/ddb-100000001.json"
+	var raw = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var ch: Dictionary = ImportDDB.convert(raw)
+	eq("the import's guess: 2014", Edition.of(ch), "2014")
+	eq("not chosen yet", U_has(ch, "rulesSet"), false)
+
+	var sh = load("res://ui/sheet.gd").new().setup(ch)
+	root.add_child(sh)
+	await process_frame
+	eq("the header says 2014", has_text(sh, "· 2014"), true)
+	sh._menu()
+	await process_frame
+	var on14 = find(sh, "Rules2014")
+	var to24 = find(sh, "Rules2024")
+	eq("the name menu has the Rules row", on14 != null and to24 != null, true)
+	eq("2014 is the one on", on14 != null and on14.mouse_default_cursor_shape != Control.CURSOR_POINTING_HAND, true)
+	tap(to24)
+	await process_frame
+	await process_frame
+	eq("tapped 2024: the sheet's rules", str(ch.meta.get("rules")), "2024")
+	eq("marked as the player's pick", ch.meta.get("rulesSet", false), true)
+	eq("Bonus actions follow", Bonus.rules(ch), "2024")
+	eq("Play follows", Play._rules(ch), "2024")
+	eq("the header says 2024", has_text(sh, "· 2024"), true)
+	eq("the menu closed", find(sh, "Rules2024") == null, true)
+
+	# A Refresh from D&D Beyond keeps the pick; without one, the new download's guess.
+	var fresh: Dictionary = ImportDDB.convert(raw)
+	eq("refresh keeps the player's 2024", Edition.of(Refresh.merge(ch, fresh)), "2024")
+	var unpicked: Dictionary = ImportDDB.convert(raw)
+	unpicked.meta["rules"] = "2024"  # an old guess, never picked
+	eq("refresh without a pick: the new guess", Edition.of(Refresh.merge(unpicked, ImportDDB.convert(raw))), "2014")
+
+	# Not while in Wild Shape: the shape's hit points work differently in each edition.
+	ch.state["shape"] = {"key": "x", "name": "Wolf", "temp": 11}
+	if Play.shape(ch).is_empty():
+		eq("(test) in a shape", "no shape", "shape")
+	var holder := Control.new()
+	sh._set_rules("2014", holder)
+	holder.free()
+	eq("in Wild Shape: no switch", Edition.of(ch), "2024")
+	ch.state.erase("shape")
+
+	# A table's lock wins over the sheet's own, and goes with it.
+	Edition.lock = "2014"
+	eq("locked: 2014", Edition.of(ch), "2014")
+	eq("its own is still 2024", Edition.own(ch), "2024")
+	Edition.lock = ""
+	eq("unlocked: its own", Edition.of(ch), "2024")
+
+	print("edition_check: %d failed" % fails)
+	quit(1 if fails else 0)
+
+func U_has(ch: Dictionary, k: String) -> bool:
+	return ch.get("meta") is Dictionary and ch.meta.has(k)

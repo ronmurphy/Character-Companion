@@ -4,6 +4,7 @@
 extends RefCounted
 
 const U := preload("res://core/util.gd")
+const Edition := preload("res://core/edition.gd")
 const Effects := preload("res://core/effects.gd")
 const Rules := preload("res://core/engine.gd")
 const ImportDDB := preload("res://core/import_ddb.gd")
@@ -463,7 +464,7 @@ const PREP_2024 := {
 
 static func prepare_limits(ch: Dictionary, computed: Dictionary) -> Array:
 	var out := []
-	var r2024: bool = str(U.dg(ch, "meta").get("rules", "2014")) == "2024"
+	var r2024: bool = Edition.is_2024(ch)
 	for c in U.ag(ch, "classes"):
 		if not (c.get("spellcasting") is Dictionary):
 			continue
@@ -1040,7 +1041,7 @@ static func set_next_roll(ch: Dictionary, mode: String) -> void:
 	_state(ch)["nextRoll"] = mode
 
 static func _rules(ch: Dictionary) -> String:
-	return str(U.dg(ch, "meta").get("rules", "2014"))
+	return Edition.of(ch)
 
 # What changes a d20 roll: kind "attack", "check" or "save"; ab the ability ("dex"…, or "").
 # {adv: [why…], dis: [why…], minus: n (2024 exhaustion), fail: why (a save that fails on its own)}.

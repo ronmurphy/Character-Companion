@@ -4,6 +4,7 @@
 extends RefCounted
 
 const U := preload("res://core/util.gd")
+const Edition := preload("res://core/edition.gd")
 const Rules := preload("res://core/engine.gd")
 const Play := preload("res://core/play.gd")
 const SRDItems := preload("res://core/srd_items.gd")
@@ -97,7 +98,7 @@ static func system_prompt(ch: Dictionary, how := "tools", folder := "") -> Strin
 	if is_dm(ch):
 		return dm_prompt(ch, how, folder)
 	var name := str(U.dg(ch, "identity").get("name", "the character"))
-	var edition := str(U.dg(ch, "meta").get("rules", "2014"))
+	var edition := Edition.of(ch)
 	var internet := bool(Prefs.value("internet", true))
 	var me: String = load("res://core/agent_memory.gd").name_of(ch)
 	var parts := ["Your name here is %s (the app gave it; the player can change it): use it if asked who you are, and don't comment on it otherwise." % me,
@@ -304,7 +305,7 @@ static func status_text(ch: Dictionary) -> String:
 	if ex > 0:
 		L.append("Exhaustion %d (%s)" % [ex, Play.exhaustion_rule(ch, ex)])
 	if Play.inspiration(ch):
-		L.append("Heroic Inspiration" if str(U.dg(ch, "meta").get("rules", "")) == "2024" else "Inspiration")
+		L.append("Heroic Inspiration" if Edition.is_2024(ch) else "Inspiration")
 	if Play.concentration(ch) != "":
 		L.append("Concentrating on " + Play.concentration(ch))
 	match Play.next_roll(ch):
@@ -501,7 +502,7 @@ static func web_result(desk, job: Dictionary, answers: Array) -> Dictionary:
 					bodies.append(x)
 			if bodies.is_empty():
 				return text("The SRD lookup (Open5e) didn't answer (HTTP %d). Try again, or use web_search." % int(a.code), true)
-			var edition := str(U.dg(desk.ch, "meta").get("rules", "2014"))
+			var edition := Edition.of(desk.ch)
 			var md := Web.rules_markdown(str(job.query), bodies, edition)
 			if not is_dm(desk.ch) and bodies.any(_creatures_found):
 				md = PLAYER_MONSTER_NOTE + "\n\n" + md
@@ -578,7 +579,7 @@ static func sheet_text(ch: Dictionary) -> String:
 	var cls := []
 	for c in U.ag(ch, "classes"):
 		cls.append("%s %d%s" % [c.get("name"), int(U.num(c.get("level"))), (" (%s)" % c.subclass) if U.truthy(c.get("subclass")) else ""])
-	L.append("%s — %s, %s, level %d (%s rules)" % [id.get("name", "?"), id.get("species", id.get("race", "")), " / ".join(cls), s.level, U.dg(ch, "meta").get("rules", "")])
+	L.append("%s — %s, %s, level %d (%s rules)" % [id.get("name", "?"), id.get("species", id.get("race", "")), " / ".join(cls), s.level, Edition.of(ch)])
 	var hp: Dictionary = s.hitPoints
 	L.append("HP %d / %d, temp %d · AC %d · Initiative %s · Proficiency %s · Hit dice: %s" % [hp.current, hp.max, hp.temp, s.armorClass.total, U.signed(s.initiative.total), U.signed(s.profBonus), Play.hit_dice_text(ch)])
 	var ab := []

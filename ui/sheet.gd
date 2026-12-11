@@ -9,6 +9,7 @@ signal refresh_requested(ch: Dictionary)  # main goes to the list and refreshes 
 signal play_changed  # something was saved (HP, slots, gear, notes): the table view refreshes the other half
 
 const K := preload("res://ui/kit.gd")
+const Edition := preload("res://core/edition.gd")
 const Themes := preload("res://ui/themes.gd")
 const Rules := preload("res://core/engine.gd")
 const Play := preload("res://core/play.gd")
@@ -194,7 +195,7 @@ func _header() -> Control:
 		if U.truthy(c.get("subclass")):
 			txt += " (%s)" % short_subclass(str(c.subclass))
 		cls.append(txt)
-	var sub_text := "%s · %s · %s" % [_species(id), " / ".join(cls), U.dg(ch, "meta").get("rules", "")]
+	var sub_text := "%s · %s · %s" % [_species(id), " / ".join(cls), Edition.of(ch)]
 	var xp: int = load("res://core/rewards.gd").xp_of(ch)
 	if xp > 0:
 		sub_text += " · %s XP" % load("res://ui/reward_card.gd")._n(xp)  # the DM's rewards add to it
@@ -494,7 +495,7 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 	v.add_child(_small(Play.exhaustion_rule(ch, ex)))
 
 func _rules() -> String:
-	return str(U.dg(ch, "meta").get("rules", "2014"))
+	return Edition.of(ch)
 
 func _small(text: String) -> Control:
 	return K.L(text, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
@@ -1879,6 +1880,7 @@ func _menu() -> void:
 	var pp := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, prow, [10, 8, 10, 8])
 	K.on_tap(pp, func(): holder.queue_free(); _portrait_menu())
 	v.add_child(pp)
+	v.add_child(_rules_row(holder))
 	if Refresh.can_refresh(ch):
 		var checked := str(U.dg(ch, "meta").get("checkedAt", U.dg(ch, "meta").get("importedAt", "")))
 		var rrow := K.HB(12, [K.center(K.icon("refresh", t.accent, 22)),
@@ -2015,6 +2017,34 @@ func _set_display_key(key: String, val) -> void:
 # The six frame shapes as a 3-column grid of pictures, the chosen one marked; a tap calls pick(shape).
 func _frame_grid(pic: Callable, cur: String, pick: Callable) -> Control:
 	return K.frame_grid(t, pic, cur, pick)
+
+# The rules this character plays by, 2014 or 2024 (core/edition.gd), in the name menu under
+# Portrait: the user's pick A, 2026-12-11 (mockups/shots/app/edition-options.jpg). The import
+# guesses; this is for a wrong guess or a mixed build. A Refresh from D&D Beyond keeps it.
+func _rules_row(holder: Control) -> Control:
+	var cur := Edition.of(ch)
+	var seg := K.HB(0)
+	for ed in Edition.EDITIONS:
+		var on: bool = ed == cur
+		var c := K.P({"fill": t.accent if on else Color(0, 0, 0, 0), "radius": 9}, K.L(ed, t.fb, 15, t.bg.fill2 if on else t.text, HORIZONTAL_ALIGNMENT_CENTER), [14, 5, 14, 5])
+		c.name = "Rules" + ed
+		if not on:
+			K.on_tap(c, _set_rules.bind(ed, holder))
+		seg.add_child(c)
+	var row := K.HB(12, [K.center(K.icon("d20", t.accent, 22)),
+		K.expand(K.VB(0, [K.L("Rules", t.fb, 17, t.text), K.L("Potions, Wild Shape, exhaustion, Inspiration and spells' text follow it", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
+		K.center_v(K.P(t.chip, seg, [2, 2, 2, 2]))])
+	return K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, row, [10, 8, 10, 8])
+
+func _set_rules(ed: String, holder: Control) -> void:
+	if not Play.shape(ch).is_empty():
+		# The shape's hit points work differently in each edition: switch in your own shape.
+		_toast("Rules", "Leave Wild Shape first, then switch the rules.", "")
+		return
+	holder.queue_free()
+	Edition.set_own(ch, ed)
+	_changed()
+	_toast("Now %s rules" % ed, Edition.what_changes(ed), "", 7.0)
 
 func _set_theme(id: String, holder: Control) -> void:
 	holder.queue_free()
@@ -2622,7 +2652,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	var picks = U.dg(ch.spells[i], "damage").get("choose")
 	if not (picks is Array) and sp.computed.damage != null:
 		# D&D Beyond's own Chromatic Orb has no list: the free rules' (by name) say which types.
-		picks = U.dg(SrdSpells.find(str(sp.name), str(U.dg(ch, "meta").get("rules", "2014"))), "damage").get("choose")
+		picks = U.dg(SrdSpells.find(str(sp.name), Edition.of(ch)), "damage").get("choose")
 	# A ring's colour (core/srd_spells.gd AURAS): Fire Shield's warm or chill, asked even when the
 	# sheet has no damage for it (its ring shows anyway).
 	var aura: Dictionary = SrdSpells.AURAS.get(str(sp.name), {})

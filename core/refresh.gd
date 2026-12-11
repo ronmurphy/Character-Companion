@@ -18,6 +18,10 @@ static func merge(old: Dictionary, new: Dictionary) -> Dictionary:
 		out["display"] = old.display.duplicate(true)
 	if old.get("state") is Dictionary:
 		out["state"] = old.state.duplicate(true)
+	# The rules the player picked in the name menu stay (core/edition.gd); else the new guess.
+	if U.dg(old, "meta").get("rulesSet", false) and out.get("meta") is Dictionary:
+		out.meta["rules"] = str(U.dg(old, "meta").get("rules", "2014"))
+		out.meta["rulesSet"] = true
 	# Slots: by level; the pact slots as one.
 	var old_slots := U.dg(old, "spellSlots")
 	for sl in U.ag(U.dg(out, "spellSlots"), "standard"):

@@ -13,6 +13,8 @@
 # character, so the sheet, the rolls and the agent's tools read it like any other spell.
 extends RefCounted
 
+const Edition := preload("res://core/edition.gd")
+
 const FILE := "res://data/srd_spells.json"
 const PDF_NO_TEXT := "The PDF lists no text for this spell"
 const NOT_FREE := "This spell isn't in the free rules (the SRD), so the app has no text for it: see your book or D&D Beyond."
@@ -84,7 +86,7 @@ static func tags(ch: Dictionary, name: String) -> Array:
 	for sp in ch.get("spells", []):
 		if sp is Dictionary and str(sp.get("name", "")) == name and sp.get("inApp") is Array:
 			return sp.inApp
-	var rules := str((ch.get("meta", {}) as Dictionary).get("rules", "2014")) if ch.get("meta") is Dictionary else "2014"
+	var rules := Edition.of(ch)
 	var t = find(name, rules).get("inApp")
 	return t if t is Array else []
 
@@ -281,7 +283,7 @@ static func rider_of(ch: Dictionary, name: String) -> Dictionary:
 		if sp is Dictionary and str(sp.get("name", "")) == name and sp.get("rider") is Dictionary:
 			r = sp.rider
 	if r == null:
-		var rules := str((ch.get("meta", {}) as Dictionary).get("rules", "2014")) if ch.get("meta") is Dictionary else "2014"
+		var rules := Edition.of(ch)
 		r = find(name, rules).get("rider")
 	if not (r is Dictionary) or str(r.get("dice", "")) == "":
 		return {}
@@ -301,7 +303,7 @@ static func damage_when(ch: Dictionary, name: String) -> String:
 	for sp in ch.get("spells", []) if ch.get("spells") is Array else []:
 		if sp is Dictionary and str(sp.get("name", "")) == name and sp.get("damageWhen") != null:
 			return str(sp.damageWhen)
-	var rules := str((ch.get("meta", {}) as Dictionary).get("rules", "2014")) if ch.get("meta") is Dictionary else "2014"
+	var rules := Edition.of(ch)
 	return str(find(name, rules).get("damageWhen", ""))
 
 # A spell with no text of its own (a PDF import's, or none at all).
@@ -351,7 +353,7 @@ static func fill(ch: Dictionary) -> int:
 				n0 += 1
 	if not spells.any(func(sp): return sp is Dictionary and needs(sp)):
 		return n0  # nothing else to do: the file isn't even read
-	var rules := str((ch.get("meta", {}) as Dictionary).get("rules", "2014")) if ch.get("meta") is Dictionary else "2014"
+	var rules := Edition.of(ch)
 	var n := n0
 	var my := {}
 	for sp in spells:

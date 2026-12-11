@@ -8,6 +8,7 @@
 extends Control
 
 const K := preload("res://ui/kit.gd")
+const Edition := preload("res://core/edition.gd")
 const Play := preload("res://core/play.gd")
 const MapView := preload("res://ui/map_view.gd")
 
@@ -76,7 +77,7 @@ func _ready() -> void:
 			head.add_child(K.center_v(K.L("%d use%s left" % [left, "" if left == 1 else "s"], t.fb, 13, t.text2 if left > 0 else t.danger)))
 	v.add_child(head)
 	var lim := Play.wild_limits(ch)
-	var r24 := str((ch.get("meta", {}) as Dictionary).get("rules", "2014")) == "2024" if ch.get("meta") is Dictionary else false
+	var r24 := Edition.is_2024(ch)
 	var bits := ["Druid %d" % Play.druid_level(ch)]
 	if Play.moon_druid(ch):
 		bits.append("Circle of the Moon")
@@ -239,7 +240,7 @@ func _show() -> void:
 		_go.modulate.a = 0.45
 		return
 	var n := Play.wild_temp(ch, int(_pick.hp))
-	var r24 := str((ch.get("meta", {}) as Dictionary).get("rules", "2014")) == "2024" if ch.get("meta") is Dictionary else false
+	var r24 := Edition.is_2024(ch)
 	var why := ("%s × druid level (Circle of the Moon)" % "3" if Play.moon_druid(ch) else "your druid level") if r24 \
 		else "the %s's own hit points: damage takes them first, what's left over carries on to yours" % str(_pick.name)
 	var have := int(load("res://core/engine.gd").compute(ch).hitPoints.temp)
