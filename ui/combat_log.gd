@@ -210,6 +210,15 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 			if kept.size():
 				sub += " · kept safe: " + ", ".join(kept)
 			col = t.accent
+		"grapple":
+			# A player's Grapple or Shove (ui/turn_ui.gd _grapple_go): the DM rolls the target's side.
+			var gw: Array = load("res://core/grapple.gd").words(e)
+			title = gw[0]
+			sub = gw[1]
+			col = t.accent
+			if e.get("undone", false):
+				sub = "undone · was " + sub
+				col = t.text2
 		"down":
 			title = "%s is down" % str(e.get("who", "?"))
 			sub = "0 HP"

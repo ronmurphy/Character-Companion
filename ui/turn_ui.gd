@@ -25,6 +25,8 @@ const PREFS := "user://app.cfg"
 const DmDock := preload("res://ui/dm_dock.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const MP := preload("res://core/map_photo.gd")
+const Grapple := preload("res://core/grapple.gd")
+const Edition := preload("res://core/edition.gd")
 
 var t: Dictionary = {}
 var ch: Dictionary = {}  # the open character ({} for the DM's screen)
@@ -1316,6 +1318,7 @@ func _action_list() -> void:
 			get_tree().call_group("cc_sheets", "outside_hit", 0)  # its chip on the sheet's status row
 	flow.add_child(_chip("Attack ›", _attack_list, true, 14))
 	flow.add_child(_chip("Cast a spell ›", _spell_list.bind("action"), true, 14))
+	_grapple_chips(flow)
 	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search", "Use an object"]:
 		flow.add_child(_chip(a, mark.bind("action", a), false, 14))
 	if Play.druid_level(ch) >= 2 and Bonus.rules(ch) == "2014" and not Play.moon_druid(ch):
@@ -1339,6 +1342,7 @@ func _action_list() -> void:
 		var bu = tu.get("bonus_undo")
 		if bu is Dictionary and str(bu.get("turn", "")) == "action":
 			said = _bonus_undo()  # a potion drunk with the Action: back in the pack, its healing gone
+		_grapple_undo(tu)
 		tu.attacks = 0
 		tu.action = false
 		tu.did = tu.did.filter(func(x): return x.begins_with("Bonus:") or x == "Stood up")
@@ -1348,6 +1352,73 @@ func _action_list() -> void:
 		if said != "":
 			_bonus_toast("Not used after all", said)]
 	_popup("Your action", body, [undo] if int(tu.get("attacks", 0)) > 0 or tu.get("action", false) else [])
+
+# Grapple and Shove (core/grapple.gd): each takes one attack of the Attack action, at a creature
+# within 5 ft. The DM rolls the target's side and sets the condition on its token.
+func _grapple_chips(flow: HFlowContainer) -> void:
+	if _sheet() == null:
+		return  # the aim and the roll are the sheet's
+	for what in ["Grapple", "Shove"]:
+		flow.add_child(_chip(what + " ›", _grapple.bind(what), false, 14))
+
+func _grapple(what: String) -> void:
+	_close_pop()
+	var sh = _sheet()
+	if sh == null:
+		return
+	var at: String = await sh._aim_first(what, 5)
+	if at == "-" or not is_instance_valid(sh):
+		return  # tapped away, or moving first: nothing used
+	var tg: Dictionary = net.my_target() if at != "" else {}
+	var size := Grapple.size_ok(ch, tg)
+	if tg.is_empty() and at != "":
+		tg = {"name": at.trim_prefix(" → ")}  # another player's token: its name, its size unknown
+	if size == 0:
+		_bonus_toast(what, "%s is more than one size larger than you: you can't %s it." % [str(tg.get("name", "It")), what.to_lower()])
+		return
+	if what != "Shove":
+		_grapple_go(what, "", tg, size)
+		return
+	# A shove: push or knock Prone, the shover's pick (both editions).
+	_popup("Shove" + at, [K.L("Push it 5 ft away, or knock it Prone?", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})], [
+		["Push 5 ft", func():
+			_close_pop()
+			_grapple_go(what, "push", tg, size)],
+		["Knock Prone", func():
+			_close_pop()
+			_grapple_go(what, "prone", tg, size)]], false)
+
+func _grapple_go(what: String, how: String, tg: Dictionary, size: int) -> void:
+	var sh = _sheet()
+	if sh == null:
+		return
+	var comp: Dictionary = Rules.compute(ch)
+	var e := {"id": net.new_id(), "k": "grapple", "who": net.char_name(ch), "to": str(tg.get("name", "")), "to_id": str(tg.get("id", "")),
+		"what": what, "how": how, "rules": Edition.of(ch), "size": size, "dev": net.device_id(), "at": Time.get_unix_time_from_system()}
+	var title := "%s%s" % [what, (" → " + e.to) if e.to != "" else ""]
+	if e.rules == "2024":
+		e["dc"] = Grapple.dc(comp)
+		_bonus_toast(title, Grapple.words(e)[1])
+	else:
+		var ath: Dictionary = Grapple.athletics(comp)
+		var r: Array = await sh._d20("check", "str", int(ath.total), "Athletics: " + title, str(ath.mode))
+		if r.is_empty() or not is_instance_valid(sh):
+			return  # tapped away: no roll, nothing used
+		e["roll"] = int(r[1])
+		sh._toast("Athletics: " + title, r[3] + [[r[0], sh.t.text], [Grapple.words(e)[1].get_slice(": ", 1), sh.t.text2]], [[str(r[1]), sh.t.accent]])
+	net.turn_use("attack", what)
+	var tu: Dictionary = net.my_turn()
+	if not tu.is_empty():
+		var ids: Array = tu.get("grapple_ids", [])
+		ids.append(e.id)
+		tu["grapple_ids"] = ids  # "Not used after all" marks these lines undone
+	net.log_put(e)
+
+# "Not used after all": the history's grapple and shove lines this turn, undone.
+func _grapple_undo(tu: Dictionary) -> void:
+	for id in tu.get("grapple_ids", []):
+		net.log_put({"id": str(id), "undone": true})
+	tu.erase("grapple_ids")
 
 # ---------- the bonus action (the user's pick, 2026-12-08: A in
 # mockups/shots/app/bonus-action-options.png; on an upright screen the card sits at the bottom) ----------
