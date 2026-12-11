@@ -69,6 +69,9 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	if down != null:
 		col.add_child(down)
 	col.add_child(_numbers(mv, st))
+	var esc := _escape_row(mv, tk)
+	if esc != null:
+		col.add_child(esc)
 	var acts: Array = st.get("actions", [])
 	for a in acts:
 		if str(a.get("name", "")) == "Multiattack":
@@ -261,6 +264,31 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 				state.lines = []
 			mv._show_token_bar()))])
 	return K.P({"fill": Color(t.accent, 0.04), "radius": 8, "border": Color(t.accent, 0.3), "bw": 1.0}, row, [10, 4, 6, 4])
+
+# Grappled by a player: who holds it, and Escape (ui/hit_card.gd grapple_escape: its check, rolled).
+static func _escape_row(mv, tk: Dictionary) -> Control:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if net == null:
+		return null
+	var HitCard = load("res://ui/hit_card.gd")
+	var e: Dictionary = HitCard.grapple_on(net, str(tk.get("id", "")))
+	if e.is_empty():
+		return null
+	var t: Dictionary = mv.t
+	var vs := ("DC %d" % int(e.get("dc", 0))) if str(e.get("rules", "2014")) == "2024" else "%s's Athletics" % str(e.get("who", "their"))
+	var line := K.L("Grappled by %s · escape: its Athletics or Acrobatics vs %s" % [str(e.get("who", "?")), vs], t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var go: Control = mv._chip(K.L("Escape ›", t.fb, 13, t.bg.fill2), func():
+		var x: Dictionary = HitCard.grapple_escape(net, str(tk.get("id", "")))
+		if x.is_empty():
+			return
+		var st := _state(mv, tk)
+		st.lines = [["%s tries to escape" % str(tk.get("name", "It")), 13, t.text2],
+			["%s: d20 (%d) %s = %d vs %d: %s" % [x.ab, int(x.d), ("+ %d" % int(x.b)) if int(x.b) >= 0 else ("− %d" % -int(x.b)), int(x.tot), int(x.vs), "free" if x.free else "still grappled"], 16, t.success if x.free else t.text]]
+		st.erase("send")
+		st.typing = -1
+		mv._show_token_bar(), true)
+	return K.HB(8, [line, K.center_v(go)])
 
 # Any save or check for the monster (the user, 2026-12-11: "this needs to be done for any monster
 # need to roll a save, or a skill check"): "Save or check ›" opens its six saves and the skills (the

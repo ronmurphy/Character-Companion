@@ -809,6 +809,45 @@ static func grapple_flip(net, e: Dictionary) -> void:
 	net.log_put({"id": str(now.id), "won": won, "call": not now.get("call", false)})
 	grapple_cond(net, now, won)
 
+# The grapple holding this token (core/grapple.gd holding), the newest; {} when none.
+static func grapple_on(net, id: String) -> Dictionary:
+	var out := {}
+	for e in net.combat_log:
+		if str(e.get("to_id", "")) == id and load("res://core/grapple.gd").holding(e):
+			out = e
+	return out
+
+# The grappled monster tries to get free (its action; the user, 2026-12-11: "yes to the grapple
+# auto ending"): its better Athletics or Acrobatics against the player's Athletics (2014, a contest:
+# a tie holds) or the grapple's escape DC (2024). Free: Grappled off and the line says so.
+# Returns the escape's numbers {ab, d, b, tot, vs, free}.
+static func grapple_escape(net, id: String) -> Dictionary:
+	var e := grapple_on(net, id)
+	if e.is_empty():
+		return {}
+	var G = load("res://core/grapple.gd")
+	var st: Dictionary = load("res://core/monsters.gd").stats(str(net.table_token(id).get("art", "")))
+	var side: Dictionary = G.monster_side(st, {"rules": "2014"})  # an escape is a check in both rule sets
+	var d := randi_range(1, 20)
+	var tot: int = d + int(side.bonus)
+	var vs := int(e.get("dc", 0))
+	var free := tot >= vs
+	if str(e.get("rules", "2014")) != "2024":
+		vs = randi_range(1, 20) + int(e.get("ath", 0))
+		free = tot > vs
+	var x := {"ab": str(side.ab), "d": d, "b": int(side.bonus), "tot": tot, "vs": vs, "free": free}
+	if free:
+		net.log_put({"id": str(e.id), "escaped": x})
+		grapple_cond(net, e, false)
+	return x
+
+# Grapples ended by themselves: the player holding them went down (Incapacitated lets go).
+static func grapple_end_by(net, dev: String, why: String) -> void:
+	for e in net.combat_log.duplicate():
+		if str(e.get("dev", "")) == dev and dev != "" and load("res://core/grapple.gd").holding(e):
+			net.log_put({"id": str(e.id), "ended": why})
+			grapple_cond(net, e, false)
+
 # The DM typed the target's d20: its total and who wins again, in the line (everyone, the player's
 # note) and on the token.
 static func grapple_typed(net, e: Dictionary, d: int) -> void:

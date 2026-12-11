@@ -60,6 +60,11 @@ static func player_wins(e: Dictionary, total: int) -> bool:
 		return total < int(e.get("dc", 0))
 	return int(e.get("roll", 0)) > total
 
+# A grapple still holding: won, a Grapple, not taken back, not escaped or ended.
+static func holding(e: Dictionary) -> bool:
+	return str(e.get("k", "")) == "grapple" and str(e.get("what", "")) == "Grapple" and e.get("won", false) == true \
+		and not e.get("undone", false) and not (e.get("escaped") is Dictionary) and str(e.get("ended", "")) == ""
+
 # What a win puts on the target's token: Grappled, Prone, or "" (a push: the DM drags it 5 ft).
 static func condition(e: Dictionary) -> String:
 	if str(e.get("what", "")) == "Grapple":
@@ -102,6 +107,10 @@ static func words(e: Dictionary) -> Array:
 		sub = them_said(e) + ": " + (("%s is %s" % [who, won_said(e)]) if e.get("won", false) else "%s resists" % who)
 		if e.get("call", false):
 			sub += " · the DM's call"
+		if e.get("escaped") is Dictionary:
+			sub += " · then it escaped (%s %d vs %d)" % [str(e.escaped.get("ab", "")), int(e.escaped.get("tot", 0)), int(e.escaped.get("vs", 0))]
+		elif str(e.get("ended", "")) != "":
+			sub += " · " + str(e.ended)
 	if int(e.get("size", 1)) < 0:
 		sub += " · size not checked (at most one size larger)"
 	return [title, sub]

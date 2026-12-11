@@ -801,6 +801,9 @@ func _log_merge(e: Dictionary) -> void:
 		# A Grapple or Shove the player took back ("Not used after all"): its condition comes off.
 		if str(have.get("k", "")) == "grapple" and e.get("undone", false) == true and not have.get("undone", false) and have.get("won", false) and is_dm():
 			load("res://ui/hit_card.gd").grapple_cond(self, have, false)
+		# A player went down: a grapple they hold ends (the DM's device).
+		if str(have.get("k", "")) == "hit" and e.get("down", false) == true and not have.get("down", false) and is_dm() and str(have.get("to_dev", "")) != "":
+			load("res://ui/hit_card.gd").grapple_end_by(self, str(have.to_dev), "%s went down: let go" % str(have.get("to", "they")))
 		# The player who grappled or shoved: how it went, when the DM's device rolled the target's side
 		# or the DM overruled it (the user, 2026-12-11: "no notif if the shove 5 feet worked or not").
 		var g_mine: bool = str(have.get("k", "")) == "grapple" and str(have.get("dev", "")) == device_id() and not is_dm()

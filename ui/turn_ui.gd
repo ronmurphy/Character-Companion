@@ -1407,6 +1407,7 @@ func _grapple_go(what: String, how: String, tg: Dictionary, size: int) -> void:
 		if r.is_empty() or not is_instance_valid(sh):
 			return  # tapped away: no roll, nothing used
 		e["roll"] = int(r[1])
+		e["ath"] = int(ath.total)  # the monster's escape is a contest with it (ui/hit_card.gd grapple_escape)
 		sh._toast("Athletics: " + title, r[3] + [[r[0], sh.t.text], [Grapple.words(e)[1].get_slice(": ", 1), sh.t.text2]], [[str(r[1]), sh.t.accent]])
 	net.turn_use("attack", what)
 	var tu: Dictionary = net.my_turn()

@@ -151,6 +151,31 @@ func _net_part() -> void:
 	HitCard.grapple_typed(net, g4, 1)
 	eq("typed 1: 3, Grappled", [net.log_entry("g4").them.tot, net.log_entry("g4").won, conds.call("ar").has("Grappled")], [3, true, true])
 	net.log_put({"id": "g4", "undone": true})
+	# Escape (the monster card's "Escape ›"): free on a good enough roll, Grappled off; still held, it stays.
+	var g6 := {"id": "g6", "k": "grapple", "who": "Eri", "to": "Animated Armor", "to_id": "ar", "what": "Grapple", "rules": "2024", "dc": 13, "size": 1, "dev": "y",
+		"at": Time.get_unix_time_from_system(), "them": {"ab": "STR save", "d": 2, "b": 2, "tot": 4}, "won": true}
+	net.log_put(g6)
+	HitCard.grapple_cond(net, g6, true)
+	eq("held: the card's escape row finds it", str(HitCard.grapple_on(net, "ar").get("id", "")), "g6")
+	var tries := 0
+	var x: Dictionary = {}
+	while tries < 40:
+		x = HitCard.grapple_escape(net, "ar")
+		tries += 1
+		if x.is_empty() or x.free:
+			break
+		eq("still held after %d" % tries, [conds.call("ar").has("Grappled"), x.tot < 13], [true, true])
+	eq("free at last: Grappled off, the line says so", [x.get("free"), conds.call("ar").has("Grappled"), net.log_entry("g6").escaped is Dictionary, HitCard.grapple_on(net, "ar").is_empty()], [true, false, true, true])
+	eq("the history's words", CombatLog.words(net.log_entry("g6"), load("res://ui/themes.gd").get_theme("obsidian"))[1].contains("then it escaped"), true)
+	# The player holding it goes down: it ends by itself.
+	var g7 := g6.duplicate(true)
+	g7.id = "g7"
+	g7.erase("escaped")
+	net.log_put(g7)
+	HitCard.grapple_cond(net, g7, true)
+	net.log_put({"id": "h1", "k": "hit", "from": "Animated Armor", "to": "Eri", "to_dev": "y", "dmg": 30, "at": Time.get_unix_time_from_system()})
+	net.log_put({"id": "h1", "taken": 30, "down": true})
+	eq("Eri went down: the grapple ended, Grappled off", [str(net.log_entry("g7").get("ended", "")).contains("went down"), conds.call("ar").has("Grappled")], [true, false])
 	var p := {"id": "g2", "k": "grapple", "who": "Eri", "to": "Gwark", "to_id": "gn", "what": "Grapple", "rules": "2014", "roll": 12, "size": -1, "dev": "y", "at": Time.get_unix_time_from_system()}
 	net.log_put(p)
 	eq("a player as the target: not rolled (out loud)", net.log_entry("g2").has("them"), false)
