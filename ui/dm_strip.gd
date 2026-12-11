@@ -28,10 +28,10 @@ const BTN := 42.0  # a button, in units: about a finger
 # Docked, this far in from the screen's side: Android takes a drag that starts at the very edge for
 # its own swipe (the user, 2026-12-10: "android reads it as, swipe right to hide").
 const EDGE := 40.0
-const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "handles", "erase", "undo", "", "snap", "", "light", "fog"]
+const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "handles", "erase", "undo", "", "snap", "", "light", "fog", "nogo"]
 const SOON := []
 const NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "merge": "Merge rooms", "door": "Door", "window": "Window",
-	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog"}
+	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog", "nogo": "No-go squares"}
 const HOW := {
 	"box": "Drag from corner to corner: four walls and a room.",
 	"shape": "Tap corner after corner. Back to the first corner closes the room; End the wall (by the last corner) leaves it a wall.",
@@ -43,6 +43,7 @@ const HOW := {
 	"erase": "Tap a wall, door or window. Tap inside a room, away from its walls, to take the room away.",
 	"fog": "Tap Reveal in a room's middle: the players see that room. Hide covers it again. A room inside a room reveals on its own.",
 	"light": "Tap a token: it carries the light picked below (again: out). Tap the floor: the light stays there; tap it to put it out, drag it to move it.",
+	"nogo": "Paint squares monsters must go round (a river, a pit). Players can still walk there. Only you see the red, while this tool is picked.",
 }
 # The Light tool (the user, 2026-12-10: "walls, doors, light sources"; mockups/shots/app/light-options.jpg).
 const LIGHT_KINDS := ["torch", "lantern", "candle", "brazier"]
@@ -82,6 +83,12 @@ var _light_grab := -1  # a light put down, being dragged (its index in rec.light
 var _light_moved := false
 var _pills_for := []  # the rooms' hash the Reveal buttons were worked out for
 var _pills := []  # [room index, where (squares), shown]
+# No-go (the user's pick A, 2026-12-10: mockups/shots/app/nogo-options.jpg, "paint the no-go squares";
+# "it's blocks only" so nobody nit-picks pixels; monsters only: "we let them make their own
+# mistakes"): drag over squares to paint them, or to take them off with Erase; 1 square or 3 × 3.
+var nogo_erase := false
+var nogo_brush := 1
+var _nogo_painted := false  # this drag painted something (Undo saved once, the table told on release)
 
 static func toggle(map_view) -> void:
 	var have = map_view.get_node_or_null("DmStrip")
@@ -257,6 +264,9 @@ static func icon(c: Control, k: String, m: Vector2, s: float, ink: Color, on := 
 			for i in 8:
 				var a := i * PI / 4.0
 				c.draw_line(m + Vector2(cos(a), sin(a)) * s * .26, m + Vector2(cos(a), sin(a)) * s * .42, ink, w * .8, true)
+		"nogo":  # no entry: a ring with a slash
+			c.draw_arc(m, s * .36, 0, TAU, 28, ink, w * 1.3, true)
+			c.draw_line(m + Vector2(-.25, .25) * s, m + Vector2(.25, -.25) * s, ink, w * 1.3, true)
 		"fog":
 			c.draw_circle(m + Vector2(-.18, .04) * s, s * .17, ink)
 			c.draw_circle(m + Vector2(.05, -.07) * s, s * .22, ink)
@@ -334,9 +344,10 @@ func _show_tip(text := "") -> void:
 	else:
 		box.add_child(K.L(NAMES[tool], t.fb, 14, t.accent))
 		box.add_child(K.L(HOW.get(tool, ""), t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-		var moves := "Two fingers move the map." if tool in ["box", "round", "door", "window"] else "Drag to move the map."
+		var moves := "Two fingers move the map." if tool in ["box", "round", "door", "window", "nogo"] else "Drag to move the map."
 		box.add_child(K.L(moves, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-		box.add_child(K.L(_fog_line() if tool == "fog" else Walls.summary(_list(), _rooms()), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		if tool != "nogo":
+			box.add_child(K.L(_fog_line() if tool == "fog" else Walls.summary(_list(), _rooms()), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var st: Dictionary = (t.sheet as Dictionary).duplicate()
 	st["radius"] = 10
 	_tip = K.P(st, box, [10, 7, 10, 8])
@@ -366,6 +377,9 @@ func _place_tip() -> void:
 	var b = _strip.find_child("Tool" + tool.capitalize(), true, false) if tool != "" else null
 	if b != null:
 		y = b.get_global_rect().position.y - get_global_rect().position.y
+	if is_instance_valid(_fog_bar):
+		# Above the tool's bar along the bottom (Fog, Light, No-go), not over its buttons.
+		y = minf(y, mv.size.y - _fog_bar.get_combined_minimum_size().y - 12 * K.S - sz.y - 8 * K.S)
 	var right_side: bool = _strip.position.x + _strip.size.x / 2.0 > mv.size.x / 2.0
 	var x: float = _strip.position.x - sz.x - 8 * K.S if right_side else _strip.position.x + _strip.size.x + 8 * K.S
 	_tip.position = Vector2(clampf(x, 4 * K.S, maxf(4 * K.S, mv.size.x - sz.x - 4 * K.S)), clampf(y, 4 * K.S, maxf(4 * K.S, mv.size.y - sz.y - 4 * K.S)))
@@ -393,11 +407,11 @@ func pick(k: String) -> void:
 # Whether the map's taps and drags come here (a tool is picked), and whether a one-finger drag
 # draws (else it moves the map).
 func drawing() -> bool:
-	return tool in ["box", "shape", "round", "merge", "door", "window", "handles", "erase", "fog", "light"]
+	return tool in ["box", "shape", "round", "merge", "door", "window", "handles", "erase", "fog", "light", "nogo"]
 
 # Whether a one-finger drag draws (else it moves the map): Handles only from a handle.
 func drags() -> bool:
-	return tool in ["box", "round", "door", "window"] or (tool == "handles" and not _grabbed.is_empty()) or (tool == "light" and _light_grab >= 0)
+	return tool in ["box", "round", "door", "window", "nogo"] or (tool == "handles" and not _grabbed.is_empty()) or (tool == "light" and _light_grab >= 0)
 
 func press_at(p: Vector2) -> void:
 	press = mv.squares_at(p)
@@ -408,6 +422,7 @@ func press_at(p: Vector2) -> void:
 	if tool == "light":
 		_light_grab = _light_near(press)
 		_light_moved = false
+	_nogo_painted = false
 
 # A point as it lands: on a wall's end near it, else on the grid's corner (snap on) or where it
 # is (to 1/20 of a square).
@@ -444,6 +459,12 @@ func drag(p: Vector2) -> void:
 			_push()
 			_light_moved = true
 		Walls.lights_of(mv.current())[_light_grab]["at"] = _light_spot(now)
+	if tool == "nogo":
+		# The squares between the last point and this one too (a quick drag skips squares).
+		var last: Vector2 = path[path.size() - 1] if not path.is_empty() else now
+		var n := maxi(1, ceili(last.distance_to(now) / 0.4))
+		for k in range(1, n + 1):
+			_nogo_paint(last.lerp(now, float(k) / n))
 	if path.is_empty() or path[path.size() - 1].distance_to(now) > 0.08:
 		path.append(now)
 	mv._canvas.queue_redraw()
@@ -459,6 +480,9 @@ func cancel() -> void:
 	_grab_moved = false
 	_light_grab = -1
 	_light_moved = false
+	if _nogo_painted:
+		_nogo_painted = false
+		_saved()  # a second finger mid-paint: what was painted stays (Undo takes it off)
 	press = NONE
 	now = NONE
 	path = PackedVector2Array()
@@ -492,6 +516,11 @@ func release(p: Vector2) -> void:
 		"light":
 			if _light_moved:
 				_saved()
+		"nogo":
+			if _nogo_painted:
+				_nogo_painted = false
+				_saved()
+				_fog_bar_show()
 	cancel()
 
 func _room(pts: PackedVector2Array) -> void:
@@ -584,6 +613,12 @@ func tap(p: Vector2) -> void:
 			_show_tip("Draw rooms first (Box, Shape or Round): the fog reveals room by room." if _rooms().is_empty() else "Tap Reveal or Hide in a room's middle.")
 		"light":
 			_light_tap(p, sq)
+		"nogo":
+			_nogo_painted = false
+			_nogo_paint(sq)
+			if _nogo_painted:
+				_saved()
+				_fog_bar_show()
 
 func _shape_tap(cn: Vector2) -> void:
 	if run.is_empty():
@@ -692,6 +727,9 @@ func _fog_bar_show() -> void:
 	_fog_bar = null
 	if tool == "light":
 		_light_bar_show()
+		return
+	if tool == "nogo":
+		_nogo_bar_show()
 		return
 	if tool != "fog":
 		return
@@ -810,6 +848,91 @@ func _light_bar_show() -> void:
 	_fog_bar = bar
 	add_child(bar)
 	_place_fog_bar.call_deferred()
+
+# ---------- No-go squares ----------
+
+# The brush at a point (squares): its square (3 × 3 round it) painted, or taken off with Erase. The
+# first change of a stroke saves Undo.
+func _nogo_paint(sq: Vector2) -> void:
+	var rec: Dictionary = mv.current()
+	var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+	var across := int(g.get("across", 0))
+	var down := int(g.get("down", 0))
+	var at := Vector2i(sq.floor())
+	var set := Walls.nogo_of(rec)
+	var r := (nogo_brush - 1) / 2
+	var changed := false
+	for dx in range(-r, r + 1):
+		for dy in range(-r, r + 1):
+			var q := at + Vector2i(dx, dy)
+			if q.x < 0 or q.y < 0 or (across > 0 and q.x >= across) or (down > 0 and q.y >= down):
+				continue
+			if nogo_erase == set.has(q):
+				if not changed and not _nogo_painted:
+					_push()
+				changed = true
+				if nogo_erase:
+					set.erase(q)
+				else:
+					set[q] = true
+	if not changed:
+		return
+	_nogo_painted = true
+	var list := []
+	for q in set:
+		list.append([q.x, q.y])
+	if list.size() > Walls.NOGO_MOST:
+		list.resize(Walls.NOGO_MOST)
+	rec["nogo"] = list
+	mv._canvas.queue_redraw()
+
+func _nogo_bar_show() -> void:
+	var t: Dictionary = mv.t
+	var chip := func(text: String, on: bool, fn: Callable, nm: String) -> Control:
+		var c: Control = mv._chip(K.L(text, t.fb, 13, t.bg.fill2 if on else t.text), fn, on)
+		c.name = nm
+		return c
+	var n: int = Walls.nogo_of(mv.current()).size()
+	var chips := [chip.call("Paint", not nogo_erase, _nogo_mode.bind(false), "NogoPaint"), chip.call("Erase", nogo_erase, _nogo_mode.bind(true), "NogoErase"),
+		chip.call("1 square", nogo_brush == 1, _nogo_size.bind(1), "NogoOne"), chip.call("3 × 3", nogo_brush == 3, _nogo_size.bind(3), "NogoThree"),
+		chip.call("Clear all", false, _nogo_clear, "NogoClear")]
+	var row: Control = K.HB(8, chips)
+	var room: float = mv.size.x - (_strip.size.x if is_instance_valid(_strip) else 0.0) - 60 * K.S
+	var bar: Control
+	if row.get_combined_minimum_size().x > room:
+		# A phone: two rows.
+		for c in chips:
+			row.remove_child(c)
+		row.queue_free()
+		bar = K.VB(6, [K.HB(8, chips.slice(0, 2)), K.HB(8, chips.slice(2))])
+	else:
+		bar = row
+	var cnt := K.L("%d no-go square%s" % [n, "" if n == 1 else "s"], t.fb, 12, t.text2)
+	cnt.name = "NogoCount"
+	var all := K.VB(4, [cnt, bar])
+	all.name = "FogBar"
+	_fog_bar = all
+	add_child(all)
+	_place_fog_bar.call_deferred()
+
+func _nogo_mode(erase: bool) -> void:
+	nogo_erase = erase
+	_fog_bar_show()
+	_show_tip("Erase: drag over red squares to take them off." if erase else "Paint: drag over squares monsters must go round.")
+
+func _nogo_size(n: int) -> void:
+	nogo_brush = n
+	_fog_bar_show()
+
+func _nogo_clear() -> void:
+	if Walls.nogo_of(mv.current()).is_empty():
+		_show_tip("No no-go squares on this map.")
+		return
+	_push()
+	mv.current()["nogo"] = []
+	_saved()
+	_fog_bar_show()
+	_show_tip("All the no-go squares are gone (Undo brings them back).")
 
 func _set_place(k: String) -> void:
 	var rec: Dictionary = mv.current()
@@ -981,6 +1104,7 @@ func undo() -> void:
 	mv.current()["light"] = str(was.get("light", "day"))
 	mv.current()["lights"] = was.get("lights", [])
 	mv.current()["dv"] = Walls.dv_mode(was)
+	mv.current()["nogo"] = (was.get("nogo", []) as Array).duplicate(true)
 	var carried: Dictionary = was.get("carried", {})
 	var toks_back := false
 	for tk in mv._tokens():
@@ -1011,7 +1135,8 @@ func _push() -> void:
 		if tk is Dictionary and Walls.token_light(tk) != "":
 			carried[str(tk.get("id", ""))] = Walls.token_light(tk)
 	_undo.append({"walls": _list().duplicate(true), "rooms": _rooms().duplicate(true), "fog": Walls.fog_on(mv.current()),
-		"light": Walls.place(mv.current()), "lights": Walls.lights_of(mv.current()).duplicate(true), "carried": carried, "dv": Walls.dv_mode(mv.current())})
+		"light": Walls.place(mv.current()), "lights": Walls.lights_of(mv.current()).duplicate(true), "carried": carried, "dv": Walls.dv_mode(mv.current()),
+		"nogo": Walls.clean_nogo(mv.current().get("nogo", []))})
 	if _undo.size() > 60:
 		_undo.pop_front()
 

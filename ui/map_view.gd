@@ -645,6 +645,34 @@ func _fog_update(toks: Array) -> void:
 	if _shade.drifts():
 		set_process(true)  # it drifts
 
+# The no-go squares in red while the DM's No-go tool is picked (ui/dm_strip.gd; the players never
+# see them), and the brush under the finger.
+func _draw_nogo(c: Control, we) -> void:
+	var set := Walls.nogo_of(current())
+	var red := Color(0.9, 0.27, 0.22)
+	var hatch := Color(1.0, 0.85, 0.8, 0.3)
+	var one: Vector2 = _sq_px(Vector2.ONE) - _sq_px(Vector2.ZERO)
+	var lw := maxf(1.5, 2.0 * K.S)
+	for q in set:
+		var o := _sq_px(Vector2(q))
+		c.draw_rect(Rect2(o, one), Color(red, 0.3))
+		c.draw_line(o + Vector2(0, one.y), o + Vector2(one.x, 0), hatch, 1.0, true)
+		c.draw_line(o + Vector2(0, one.y * 0.5), o + Vector2(one.x * 0.5, 0), hatch, 1.0, true)
+		c.draw_line(o + Vector2(one.x * 0.5, one.y), o + Vector2(one.x, one.y * 0.5), hatch, 1.0, true)
+		# The edge of the painted area.
+		if not set.has(q + Vector2i(0, -1)):
+			c.draw_line(o, o + Vector2(one.x, 0), red, lw)
+		if not set.has(q + Vector2i(0, 1)):
+			c.draw_line(o + Vector2(0, one.y), o + one, red, lw)
+		if not set.has(q + Vector2i(-1, 0)):
+			c.draw_line(o, o + Vector2(0, one.y), red, lw)
+		if not set.has(q + Vector2i(1, 0)):
+			c.draw_line(o + Vector2(one.x, 0), o + one, red, lw)
+	if we.press.x > -9999 and we.now.x > -9999:
+		var r: int = (int(we.nogo_brush) - 1) / 2
+		var at := Vector2i(Vector2(we.now).floor())
+		c.draw_rect(Rect2(_sq_px(Vector2(at - Vector2i(r, r))), one * (2 * r + 1)), Color(1, 1, 1, 0.9), false, lw)
+
 # Auto-reveal (the user, 2026-12-10: "when they walk in to the new room, as a DM option ... basically
 # the same as the DM clicking the reveal button ... this should be a dm option to have enabled"): on
 # the DM's device, a player's token in a hidden room reveals it (and the rooms that are almost it)
@@ -877,6 +905,9 @@ func _draw_walls(c: Control) -> void:
 	if not editing:
 		return
 	var we = walls_edit
+	if we.tool == "nogo":
+		_draw_nogo(c, we)
+		return
 	if we.tool == "fog":
 		return  # its buttons go over the tokens (_draw_fog_pills)
 	# Loose ends, red: a wall's end that meets no other wall (a gap a walk could get through).
@@ -1524,7 +1555,8 @@ func _reach_label(c: Control, txt: String, mid: Vector2, top: float, tall: float
 	# Under the turn order's bar (the top of the map): below the squares instead.
 	var box := Rect2(lp - Vector2(10 * K.S, fs), Vector2(w + 20 * K.S, fs * 1.6))
 	var want := Rect2(c.get_global_transform() * box.position, box.size)
-	if load("res://ui/turn_ui.gd").avoid(get_tree(), want) != want:
+	# Under the turn order's bar or the map's own along the top: below the squares instead.
+	if load("res://ui/turn_ui.gd").avoid(get_tree(), want) != want or (is_instance_valid(_bar) and _bar.is_visible_in_tree() and _bar.get_global_rect().intersects(want)):
 		lp.y = clampf(top + tall + fs + 10 * K.S, fs + 8 * K.S, maxf(fs + 8 * K.S, c.size.y - 8 * K.S))
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.08, 0.08, 0.1, 0.9)

@@ -104,7 +104,7 @@ func _run() -> void:
 	var st = mv.get_node_or_null("DmStrip")
 	eq("the strip comes out, no tool picked: the map works as ever", [st != null, mv.walls_edit == st, mv._drawing()], [true, true, false])
 	eq("its buttons", st.find_children("Tool*", "", true, false).map(func(b): return str(b.name)),
-		["ToolBox", "ToolShape", "ToolRound", "ToolMerge", "ToolDoor", "ToolWindow", "ToolHandles", "ToolErase", "ToolUndo", "ToolSnap", "ToolLight", "ToolFog"])
+		["ToolBox", "ToolShape", "ToolRound", "ToolMerge", "ToolDoor", "ToolWindow", "ToolHandles", "ToolErase", "ToolUndo", "ToolSnap", "ToolLight", "ToolFog", "ToolNogo"])
 	var sr: Rect2 = st._strip.get_rect()
 	eq("docked at the right edge (in from it, past Android's edge swipe), under the top bar, about a finger wide", [absf(sr.end.x - (mv.size.x - DmStrip.EDGE)) < 1.5, sr.position.y >= 50, sr.size.x < 60, st._two], [true, true, true, false])
 	# Box: a drag from corner to corner: four walls and a room.

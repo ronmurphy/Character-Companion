@@ -127,6 +127,56 @@ static func walk_steps(walls: Array, from: Vector2i, to: Vector2i, cols := 0, ro
 	var got := reach(walls, from, straight * 3 + 4, cols, rows, n, nogo)
 	return int(got.get(to, -1))
 
+# The map cut into areas a walk can't cross between (any of 8 ways, as reach): {square: area
+# number}, every square of the grid. doors_open: a door counts as a way through, shut or not (the
+# map's drawing, not the moment). The walls are sorted into the squares they touch first, so a big
+# map stays quick.
+static func areas(walls: Array, cols: int, rows: int, doors_open := true) -> Dictionary:
+	var ws := []
+	for w in walls:
+		if w is Dictionary:
+			var x: Dictionary = w.duplicate()
+			if doors_open and str(x.get("k", "wall")) == "door":
+				x["open"] = true
+			ws.append(x)
+	var by := {}
+	for w in ws:
+		var a := a_of(w)
+		var b := b_of(w)
+		for cx in range(maxi(0, floori(minf(a.x, b.x) - 0.01)), mini(cols - 1, floori(maxf(a.x, b.x) + 0.01)) + 1):
+			for cy in range(maxi(0, floori(minf(a.y, b.y) - 0.01)), mini(rows - 1, floori(maxf(a.y, b.y) + 0.01)) + 1):
+				var k := Vector2i(cx, cy)
+				if not by.has(k):
+					by[k] = []
+				by[k].append(w)
+	var out := {}
+	var n := 0
+	for y in rows:
+		for x in cols:
+			var seed := Vector2i(x, y)
+			if out.has(seed):
+				continue
+			out[seed] = n
+			var q := [seed]
+			var head := 0
+			while head < q.size():
+				var at: Vector2i = q[head]
+				head += 1
+				for dy in [-1, 0, 1]:
+					for dx in [-1, 0, 1]:
+						var nx := at + Vector2i(dx, dy)
+						if (dx == 0 and dy == 0) or out.has(nx) or nx.x < 0 or nx.y < 0 or nx.x >= cols or nx.y >= rows:
+							continue
+						var near := []
+						for k in [at, nx, Vector2i(at.x, nx.y), Vector2i(nx.x, at.y)]:
+							near.append_array(by.get(k, []))
+						if near.size() and blocks(near, at, nx):
+							continue
+						out[nx] = n
+						q.append(nx)
+			n += 1
+	return out
+
 # ---------- no-go squares (the user, 2026-12-10: the bandits "wanting to jump in the river to get
 # to eri"; "an 'invisible block' that basically say 'look, you can't go this way, pathfind some
 # other way'") ----------

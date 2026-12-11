@@ -4,7 +4,8 @@
 # the no-go squares (a river); a door shows a player its outline only where they see it; a player
 # walking into a hidden room reveals it when the DM has Auto-reveal on, and its Undo keeps it
 # hidden while they stand there.
-#   godot --headless --path app -s res://tests/move_check.gd -- DIR
+#   godot --headless --path app -s res://tests/move_check.gd -- DIR [OUT]
+# With OUT and a window (godot-offscreen.sh), it saves monster-turn.png and nogo-brush.png there.
 extends SceneTree
 
 const K := preload("res://ui/kit.gd")
@@ -31,9 +32,32 @@ func _initialize() -> void:
 func _names(c: Node, nm: String) -> Array:
 	return c.find_children(nm, "", true, false)
 
+func _drag(mv, from: Vector2, to: Vector2) -> void:
+	var a: Vector2 = mv._sq_px(from)
+	var b: Vector2 = mv._sq_px(to)
+	mv._down(a)
+	var last := a
+	for i in range(1, 9):
+		var p := a.lerp(b, i / 8.0)
+		mv._move(p, p - last)
+		last = p
+	mv._up(b)
+
+func _shot(vp: SubViewport, mv, path: String) -> void:
+	mv._canvas.queue_redraw()
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	vp.get_texture().get_image().save_png(path)
+
+func _tap(mv, sq: Vector2) -> void:
+	var p: Vector2 = mv._sq_px(sq)
+	mv._down(p)
+	mv._up(p)
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var dir: String = args[0] if args.size() > 0 else "/tmp"
+	var out: String = args[1] if args.size() > 1 else ""
 	OS.low_processor_usage_mode = false
 	K.S = 1.0
 	create_timer(120.0).timeout.connect(func():
@@ -74,6 +98,7 @@ func _run() -> void:
 	var t: Dictionary = load("res://ui/themes.gd").get_theme("obsidian")
 	var vp := SubViewport.new()
 	vp.size = Vector2i(1200, 720)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(vp)
 	var mv = load("res://ui/map_view.gd").new().setup(ch, t)
 	vp.add_child(mv)
@@ -83,6 +108,8 @@ func _run() -> void:
 	eq("its turn on the DM's map: the bandit's squares are drawn (30 ft: 6)", [mv._turn_monster_index(net), mv.squares_left(gob)], [mv._token_index("g1"), 6])
 	mv._canvas.queue_redraw()
 	await frames(2)
+	if out != "":
+		await _shot(vp, mv, out.path_join("monster-turn.png"))
 
 	# Move on Eri's row (the bar's and the list's chooser are the same rows).
 	var tu = load("res://ui/turn_ui.gd").new()
@@ -198,6 +225,94 @@ func _run() -> void:
 	eq("out and in again: revealed", rec.rooms[0].get("shown", false), true)
 	mv.set_auto_reveal(false)
 	eq("(the note had an Undo)", undo.size() > 0, true)
+
+	# 5. The DM's No-go brush (the user's pick A): drag paints whole squares; Erase; 3 × 3; Undo;
+	# Clear all; the table gets them; only drawn while the tool is picked.
+	var DmStrip = load("res://ui/dm_strip.gd")
+	DmStrip._pref_set("dm_strip", "right,-1")
+	DmStrip.toggle(mv)
+	await frames(3)
+	var st = mv.get_node_or_null("DmStrip")
+	st.pick("nogo")
+	await frames(2)
+	eq("No-go picked: it draws, a drag paints, its bar", [mv._drawing(), st.drags(), st._fog_bar != null and st._fog_bar.find_child("NogoPaint", true, false) != null], [true, true, true])
+	rec["nogo"] = []
+	net.peers[99].out = []
+	_drag(mv, Vector2(1.5, 1.5), Vector2(1.5, 6.5))
+	var ng: Dictionary = Walls.nogo_of(rec)
+	eq("a drag down column 1: rows 1 to 6 painted, nothing else", [ng.size(), ng.has(Vector2i(1, 1)), ng.has(Vector2i(1, 6)), ng.has(Vector2i(2, 3))], [6, true, true, false])
+	var bytes := PackedByteArray()
+	for part in net.peers[99].out:
+		bytes.append_array(part)
+	var sent: Array = Array(bytes.get_string_from_utf8().split("\n", false)).map(func(l): return JSON.parse_string(l)).filter(func(m): return m is Dictionary and str(m.get("t", "")) == "walls")
+	eq("the table told once, with the squares", [sent.size(), (sent[-1].get("nogo", []) as Array).size() if sent.size() else -1], [1, 6])
+	eq("the bar counts them", st._fog_bar.find_child("NogoCount", true, false).text, "6 no-go squares")
+	st._nogo_size(3)
+	_tap(mv, Vector2(5.5, 5.5))
+	eq("3 × 3 tapped: nine more", Walls.nogo_of(rec).size(), 15)
+	st._nogo_mode(true)
+	st._nogo_size(1)
+	_drag(mv, Vector2(1.5, 1.5), Vector2(1.5, 3.5))
+	eq("Erase: dragged over three, they go", [Walls.nogo_of(rec).size(), Walls.nogo_of(rec).has(Vector2i(1, 2))], [12, false])
+	st.undo()
+	eq("Undo: back", Walls.nogo_of(rec).size(), 15)
+	st._nogo_clear()
+	eq("Clear all: none; Undo brings them back", [Walls.nogo_of(rec).size(), (func(): st.undo(); return Walls.nogo_of(rec).size()).call()], [0, 15])
+	_drag(mv, Vector2(19.5, 11.5), Vector2(25.5, 14.5))
+	eq("off the map's edge: nothing past it", Walls.nogo_of(rec).keys().all(func(q): return q.x < 20 and q.y < 12), true)
+	mv._canvas.queue_redraw()
+	await frames(2)
+	if out != "":
+		st.press = Vector2(4.5, 8.5)
+		st.now = Vector2(4.5, 8.5)
+		st.nogo_brush = 3
+		await _shot(vp, mv, out.path_join("nogo-brush.png"))
+		st.cancel()
+	st.pick("nogo")  # off again
+	eq("the tool put away: the map's drags move tokens again", [mv._drawing()], [false])
+	DmStrip.toggle(mv)
+	await frames(2)
+
+	# 6. The wizard's map tool (the user, 2026-12-10: "could it check the map for any unconnected
+	# rooms"): a room with a door, one closed in, a loose wall.
+	var AT = load("res://core/agent_tools.gd")
+	rec["walls"] = []
+	rec["nogo"] = [[0, 0], [0, 1]]
+	var r1 := Walls.new_room(PackedVector2Array([Vector2(2, 2), Vector2(6, 2), Vector2(6, 6), Vector2(2, 6)]))
+	var r2 := Walls.new_room(PackedVector2Array([Vector2(10, 2), Vector2(14, 2), Vector2(14, 6), Vector2(10, 6)]))
+	rec["rooms"] = [r1, r2]
+	Walls.outline(rec.walls, Walls.pts_of(r1), str(r1.id))
+	Walls.outline(rec.walls, Walls.pts_of(r2), str(r2.id))
+	Walls.put_door(rec.walls, PackedVector2Array([Vector2(4.5, 6)]), "door", true)
+	rec.walls.append(Walls.make(Vector2(8, 8), Vector2(8, 10)))
+	var t0 := Time.get_ticks_msec()
+	var txt: String = AT.dm_map_text(ch)
+	var took := Time.get_ticks_msec() - t0
+	eq("the wizard's map: room 2 closed in, the loose wall's two ends, the door between room 1 and outside, the no-go count; quick",
+		[txt.contains("Room 2 is closed in"), txt.contains("Room 1 is closed in"), txt.contains("loose wall end at (8, 8)"), txt.contains("loose wall end at (8, 10)"),
+		txt.contains("between room 1 and outside") or txt.contains("between outside and room 1"), txt.contains("No-go squares: 2"), took < 1500], [true, false, true, true, true, true, true])
+	Walls.put_door(rec.walls, PackedVector2Array([Vector2(12.5, 6)]), "door", true)
+	rec.walls = rec.walls.filter(func(w): return not (Walls.a_of(w) == Vector2(8, 8)))
+	txt = AT.dm_map_text(ch)
+	eq("a door in room 2 and the loose wall gone: nothing wrong", txt.contains("Nothing looks wrong"), true)
+	if not txt.contains("Nothing looks wrong"):
+		print(txt)
+	eq("the DM's wizard has the map tool; the relay's tools too", [AT.list_for(ch).any(func(x): return x.name == "map"), AT.relay_list(ch).any(func(x): return x.name == "map")], [true, true])
+	# A big map stays quick: 60 × 40 squares, 12 rooms.
+	var big := {"map": map_path, "grid": {"across": 60, "down": 40}, "walls": [], "rooms": []}
+	for k in 12:
+		var o := Vector2(2 + (k % 6) * 9, 2 + (k / 6) * 15)
+		var rr := Walls.new_room(PackedVector2Array([o, o + Vector2(7, 0), o + Vector2(7, 10), o + Vector2(0, 10)]))
+		big.rooms.append(rr)
+		Walls.outline(big.walls, Walls.pts_of(rr), str(rr.id))
+	t0 = Time.get_ticks_msec()
+	var ar: Dictionary = Walls.areas(big.walls, 60, 40)
+	took = Time.get_ticks_msec() - t0
+	var ids := {}
+	for q in ar:
+		ids[ar[q]] = true
+	print("areas on 60 x 40 with 12 rooms: %d ms" % took)
+	eq("60 × 40, 12 closed rooms: 13 areas, under 3 s", [ids.size(), took < 3000], [13, true])
 
 	net.role = ""
 	net.shared_file = ""
