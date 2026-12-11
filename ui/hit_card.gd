@@ -743,11 +743,62 @@ static func grapple_roll(net, e: Dictionary) -> Dictionary:
 	out.merge({"them": them, "won": won, "art": str(tk.get("art", ""))}, true)
 	return out
 
-# A win's condition (Grappled, Prone) on the target's token in the fight, or taken off again.
+# A win's condition (Grappled, Prone) on the target's token in the fight, or taken off again; a
+# push moves it (_push).
 static func grapple_cond(net, e: Dictionary, on: bool) -> void:
 	var n: String = load("res://core/grapple.gd").condition(e)
-	if n != "" and str(e.get("to_id", "")) != "" and not net.fight.is_empty():
+	if n == "" and str(e.get("what", "")) == "Shove":
+		_push(net, e, on)
+	elif n != "" and str(e.get("to_id", "")) != "" and not net.fight.is_empty():
 		net.fight_op({"op": "cond", "id": str(e.to_id), "n": n, "on": on, "left": -1})
+
+# A shove's push (the user, 2026-12-11: "yes to the push doing a shove"): the target one square
+# straight away from the player's token, on the host's map and every screen; back where it stood
+# when the DM overrules it or the player takes it back. Not into a wall, a shut door, another token
+# or off the map: then the line says so and the DM drags it.
+static func _push(net, e: Dictionary, on: bool) -> void:
+	if net.role == "guest":
+		return  # the host keeps the map
+	var rec: Dictionary = net.host_rec()
+	var tk: Dictionary = net.table_token(str(e.get("to_id", "")))
+	var line: Dictionary = net.log_entry(str(e.get("id", "")))
+	if rec.is_empty() or tk.is_empty() or line.is_empty():
+		return
+	if not on:
+		var p = line.get("pushed")
+		if not (p is Array):
+			return
+		tk["c"] = int(p[0])
+		tk["r"] = int(p[1])
+		net.log_put({"id": str(line.id), "pushed": false})
+	else:
+		if line.get("pushed") is Array:
+			return
+		var dev := str(e.get("dev", ""))
+		var by := {}
+		for x in net.table_tokens():
+			if x is Dictionary and ((dev != "" and str(x.get("owner", "")) == dev) or (x.get("me", false) and dev == net.device_id())):
+				by = x
+		var dc := signi(int(tk.get("c", 0)) - int(by.get("c", 0)))
+		var dr := signi(int(tk.get("r", 0)) - int(by.get("r", 0)))
+		if by.is_empty() or (dc == 0 and dr == 0):
+			net.log_put({"id": str(line.id), "pushed": "blocked"})
+			return
+		var to := {"c": int(tk.get("c", 0)) + dc, "r": int(tk.get("r", 0)) + dr}
+		var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+		var off: bool = to.c < 0 or to.r < 0 or (int(g.get("across", 0)) > 0 and to.c >= int(g.across)) or (int(g.get("down", 0)) > 0 and to.r >= int(g.down))
+		var taken: bool = net.table_tokens().any(func(x): return x is Dictionary and x != tk and int(x.get("c", -9)) == to.c and int(x.get("r", -9)) == to.r)
+		var TP = load("res://ui/target_pick.gd")
+		if off or taken or TP.walled(load("res://core/walls.gd").of(rec), tk, to):
+			net.log_put({"id": str(line.id), "pushed": "blocked"})
+			return
+		net.log_put({"id": str(line.id), "pushed": [int(tk.get("c", 0)), int(tk.get("r", 0))]})
+		tk["c"] = to.c
+		tk["r"] = to.r
+	load("res://core/map_photo.gd").touch(rec)
+	net._saved()
+	net.tokens_changed(rec)
+	net.map_changed.emit()
 
 # The DM overrules the dice: the other result, on the token and in the history line.
 static func grapple_flip(net, e: Dictionary) -> void:
@@ -757,6 +808,22 @@ static func grapple_flip(net, e: Dictionary) -> void:
 	var won: bool = not now.get("won", false)
 	net.log_put({"id": str(now.id), "won": won, "call": not now.get("call", false)})
 	grapple_cond(net, now, won)
+
+# The DM typed the target's d20: its total and who wins again, in the line (everyone, the player's
+# note) and on the token.
+static func grapple_typed(net, e: Dictionary, d: int) -> void:
+	var now: Dictionary = net.log_entry(str(e.get("id", "")))
+	if now.is_empty() or not (now.get("them") is Dictionary) or now.get("undone", false):
+		return
+	var them: Dictionary = (now.them as Dictionary).duplicate()
+	them["d"] = clampi(d, 1, 20)
+	them["tot"] = int(them.d) + int(them.get("b", 0))
+	them["typed"] = true
+	var won: bool = load("res://core/grapple.gd").player_wins(now, int(them.tot))
+	var was: bool = now.get("won", false) == true
+	net.log_put({"id": str(now.id), "them": them, "won": won, "call": false})
+	if won != was:
+		grapple_cond(net, now, won)
 
 # The card on the DM's screen when a Grapple or Shove comes in (as a spell's save does): the
 # target's roll, who won, and a button to overrule it. 8 seconds, like the hit cards.
@@ -791,11 +858,26 @@ static func _grapple_draw(t: Dictionary, net, id: String, art: String, holder: C
 	v.add_child(K.HB(12, [_face({"from": to, "art": art}, t, 46), K.expand(K.center_v(head))]))
 	v.add_child(K.L(G.them_said(e), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if won and G.condition(e) == "":
-		v.add_child(K.L("Drag its token 5 ft away from %s." % str(e.get("who", "them")), t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		var moved: bool = e.get("pushed") is Array
+		v.add_child(K.L(("Moved 5 ft away from %s." if moved else "No room to push it there: drag its token 5 ft away from %s.") % str(e.get("who", "them")),
+			t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var other := "It resists" if won else ("It's %s" % G.won_said(e) if G.condition(e) != "" else "It's pushed 5 ft")
+	var th: Dictionary = e.get("them", {}) if e.get("them") is Dictionary else {}
 	v.add_child(K.HB(8, [_button(t, other, "your call", t.danger if not won else t.text2, func():
 		grapple_flip(net, e)
-		_grapple_draw(t, net, id, art, holder))]))
+		_grapple_draw(t, net, id, art, holder)),
+		# The DM's own die (the user, 2026-12-11: "dm, i rolled, yes, and then the result is
+		# re-calculated and made known"): typed, the sum and who wins again, on the token and to the player.
+		_button(t, "I rolled", "type its d20", t.accent, func():
+			var tw2 = holder.get_meta("tween") if holder.has_meta("tween") else null
+			if tw2 is Tween and tw2.is_valid():
+				tw2.kill()  # the card stays while the DM types
+			holder.modulate.a = 1.0
+			var r: Dictionary = await RollPad.ask(holder.get_tree(), t, "%s · %s" % [to, str(th.get("ab", ""))], "d20", int(th.get("b", 0)),
+				"The number on its d20, against %s." % G.them_said(e).get_slice(" vs ", 1), to)
+			if r.has("n"):
+				grapple_typed(net, e, int(r.n))
+			_grapple_draw(t, net, id, art, holder))]))
 	v.add_child(_timer(holder, t, col, DM_S))
 	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": col, "bw": 2.0, "shadow": true}, v, [14, 12, 14, 12])
 	K.on_tap(card, holder.queue_free)

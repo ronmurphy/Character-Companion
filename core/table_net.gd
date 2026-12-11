@@ -803,11 +803,11 @@ func _log_merge(e: Dictionary) -> void:
 			load("res://ui/hit_card.gd").grapple_cond(self, have, false)
 		# The player who grappled or shoved: how it went, when the DM's device rolled the target's side
 		# or the DM overruled it (the user, 2026-12-11: "no notif if the shove 5 feet worked or not").
-		var g_said := ""
-		if str(have.get("k", "")) == "grapple" and str(have.get("dev", "")) == device_id() and not is_dm() and e.has("won") \
-				and (not have.has("them") or (e.get("won") == true) != (have.get("won", false) == true)):
-			g_said = "The DM's call" if have.has("them") else ""
-		var g_new := g_said != "" or (str(have.get("k", "")) == "grapple" and str(have.get("dev", "")) == device_id() and not is_dm() and e.has("them") and not have.has("them"))
+		var g_mine: bool = str(have.get("k", "")) == "grapple" and str(have.get("dev", "")) == device_id() and not is_dm()
+		var g_dice: bool = e.has("them") and (not have.has("them") or str(e.them) != str(have.them))  # rolled, or the DM's own die typed
+		var g_call: bool = e.has("won") and have.has("them") and (e.get("won") == true) != (have.get("won", false) == true)
+		var g_new := g_mine and (g_dice or g_call)
+		var g_said := "" if not have.has("them") else ("The DM's dice" if g_dice else "The DM's call")
 		for k in e:
 			have[k] = e[k]
 		if g_new and is_inside_tree():

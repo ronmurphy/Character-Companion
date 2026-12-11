@@ -1368,7 +1368,7 @@ func _grapple(what: String) -> void:
 	var sh = _sheet()
 	if sh == null:
 		return
-	var at: String = await sh._aim_first(what, 5)
+	var at: String = await sh._aim_first(what, 5, -1, true)  # who, when more than one is beside you
 	if at == "-" or not is_instance_valid(sh):
 		return  # tapped away, or moving first: nothing used
 	var tg: Dictionary = net.my_target() if at != "" else {}

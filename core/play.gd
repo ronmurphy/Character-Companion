@@ -1056,7 +1056,8 @@ static func _rules(ch: Dictionary) -> String:
 # kind "init" (initiative) counts as a DEX check, and 2024's Invisible gives it advantage.
 # Conditions in state.skipOnce ("doesn't apply this time") are left out of the next roll.
 # extra: "adv" or "dis" asked for this roll alone (the agent's check mode).
-static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "") -> Dictionary:
+# more: {adv: [why…], dis: [why…]} from outside the sheet (the attack's target, ui/sheet.gd _target_fx).
+static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", more := {}) -> Dictionary:
 	var adv := []
 	var dis := []
 	var skip: Array = U.ag(_state(ch), "skipOnce")
@@ -1096,6 +1097,8 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "") -> 
 	match extra:
 		"adv": adv.append("asked for")
 		"dis": dis.append("asked for")
+	adv.append_array(more.get("adv", []))
+	dis.append_array(more.get("dis", []))
 	return {"adv": adv, "dis": dis, "minus": minus, "fail": fail, "skipped": skip}
 
 # "Doesn't apply this time": leave a condition (or "Exhaustion") out of the next d20 roll.
@@ -1109,8 +1112,8 @@ static func skip_once(ch: Dictionary, name: String) -> void:
 # Roll a d20 with what changes it. Spends the one-roll advantage or disadvantage.
 # {d (the die that counts), dice [one or two], mode ("adv", "dis", ""), why, minus, fail, line}
 # line: "Advantage (Invisible): 14 and 7, keeps 14" when two dice were rolled, else "".
-static func roll_d20(ch: Dictionary, kind: String, ab := "", extra := "") -> Dictionary:
-	var fx := d20_effects(ch, kind, ab, extra)
+static func roll_d20(ch: Dictionary, kind: String, ab := "", extra := "", more := {}) -> Dictionary:
+	var fx := d20_effects(ch, kind, ab, extra, more)
 	var next_mode := next_roll(ch)
 	if next_roll(ch) != "":
 		set_next_roll(ch, "")

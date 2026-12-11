@@ -85,6 +85,16 @@ func _initialize() -> void:
 	var held: Array = CombatLog.words({"k": "grapple", "who": "Eri", "to": "Goblin", "what": "Grapple", "rules": "2024", "dc": 13, "size": 1,
 		"them": {"ab": "DEX save", "d": 15, "b": 2, "tot": 17}, "won": false, "call": true}, t)
 	eq("2024, it saved, the DM's call", held[1], "DEX save: d20 (15) + 2 = 17 vs DC 13: Goblin resists · the DM's call")
+	# The target's conditions on a player's attack (ui/sheet.gd _target_fx → Play.roll_d20 more).
+	var AM = load("res://core/attack_mode.gd")
+	var near: Dictionary = AM.mode([], [{"n": "Prone", "left": -1}], 1, false, "Goblin")
+	var far: Dictionary = AM.mode([], [{"n": "Prone", "left": -1}], 4, false, "Goblin")
+	eq("Prone beside you: advantage; far: disadvantage", [near.mode, far.mode], [1, -1])
+	eq("Grappled: nothing for the attacker", AM.mode([], [{"n": "Grappled"}], 1, false, "Goblin").mode, 0)
+	var rr: Dictionary = Play.roll_d20(eri, "attack", "", "", {"adv": near.adv, "dis": near.dis})
+	eq("the roll takes it, with the reason", [rr.mode, str(rr.why).contains("prone")], ["adv", true])
+	var both: Dictionary = Play.roll_d20(eri, "attack", "", "", {"adv": near.adv, "dis": ["Goblin is invisible"]})
+	eq("advantage and disadvantage cancel", both.mode, "")
 	_net_part.call_deferred()
 
 # The DM's device rolls it (ui/hit_card.gd grapple_roll): once, into the player's line, and a win's
@@ -114,6 +124,33 @@ func _net_part() -> void:
 	eq("and back", [net.log_entry("g1").won, conds.call("ar")], [true, ["Prone"]])
 	net.log_put({"id": "g1", "undone": true})
 	eq("the player took it back: Prone off", conds.call("ar"), [])
+	# A won push moves the target one square straight away from the player's token (Eri at 4,3 →
+	# the armor from 3,3 to 2,3); the DM's overrule puts it back; no room: it stays.
+	var g5 := {"id": "g5", "k": "grapple", "who": "Eri", "to": "Animated Armor", "to_id": "ar", "what": "Shove", "how": "push", "rules": "2014", "roll": 40, "size": 1, "dev": "y",
+		"at": Time.get_unix_time_from_system()}
+	net.log_put(g5)
+	var at := func() -> Array:
+		var x: Dictionary = net.table_token("ar")
+		return [int(x.c), int(x.r)]
+	eq("pushed: 3,3 → 2,3, its old square kept", [at.call(), net.log_entry("g5").pushed], [[2, 3], [3, 3]])
+	HitCard.grapple_flip(net, net.log_entry("g5"))
+	eq("overruled: back at 3,3", [at.call(), net.log_entry("g5").pushed], [[3, 3], false])
+	net.table_token("pc").c = 2
+	net.table_token("gn").c = 4
+	HitCard.grapple_flip(net, net.log_entry("g5"))
+	eq("from the other side, Gwark in the way: no room, it stays", [at.call(), net.log_entry("g5").pushed], [[3, 3], "blocked"])
+	net.log_put({"id": "g5", "undone": true})
+	net.table_token("pc").c = 4
+	net.table_token("gn").c = 5
+	# The DM's own die typed (the card's "I rolled"): the sum and who wins again.
+	var g4 := {"id": "g4", "k": "grapple", "who": "Eri", "to": "Animated Armor", "to_id": "ar", "what": "Grapple", "rules": "2014", "roll": 15, "size": 1, "dev": "y",
+		"at": Time.get_unix_time_from_system()}
+	net.log_put(g4)
+	HitCard.grapple_typed(net, g4, 20)
+	eq("typed 20: 22 beats 15, it resists, not Grappled", [net.log_entry("g4").them.tot, net.log_entry("g4").won, conds.call("ar").has("Grappled")], [22, false, false])
+	HitCard.grapple_typed(net, g4, 1)
+	eq("typed 1: 3, Grappled", [net.log_entry("g4").them.tot, net.log_entry("g4").won, conds.call("ar").has("Grappled")], [3, true, true])
+	net.log_put({"id": "g4", "undone": true})
 	var p := {"id": "g2", "k": "grapple", "who": "Eri", "to": "Gwark", "to_id": "gn", "what": "Grapple", "rules": "2014", "roll": 12, "size": -1, "dev": "y", "at": Time.get_unix_time_from_system()}
 	net.log_put(p)
 	eq("a player as the target: not rolled (out loud)", net.log_entry("g2").has("them"), false)
@@ -137,6 +174,8 @@ func _net_part() -> void:
 	eq("the same again: no second note", cards.call(), 1)
 	net._log_merge({"id": "p1", "won": false, "call": true})
 	eq("the DM overruled it: another note", cards.call(), 2)
+	net._log_merge({"id": "p1", "them": {"ab": "Athletics", "d": 18, "b": 2, "tot": 20, "typed": true}, "won": false, "call": false})
+	eq("the DM typed its die: another note", cards.call(), 3)
 	# The player's backup in the history (ui/combat_log.gd "Roll my save"): a save the DM asked of
 	# this device, never rolled; not while its card is on its way or open, not once taken.
 	var asked := {"id": "s1", "k": "hit", "ask": true, "save_ab": "dex", "dc": 13, "to_dev": net.device_id(), "from": "Pit trap", "dmg": 0}

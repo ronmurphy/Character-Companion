@@ -1176,19 +1176,39 @@ func _roll_attack(a: Dictionary) -> void:
 # Advantage or disadvantage (conditions, or the one set for the next roll) rolls two d20s;
 # the line before says both numbers and why.
 func _hit_roll(bonus: int, title := "Attack") -> Array:
-	var r: Array = await _d20("attack", "", bonus, title)
+	var r: Array = await _d20("attack", "", bonus, title, "", _target_fx())
 	if r.is_empty():
 		return []
 	return ["Hit: " + r[0], r[1], r[2], r[3]]
+
+# The target's conditions on my attack roll (core/attack_mode.gd, as the monsters' attacks have them;
+# the user, 2026-12-11: "yes to the prone or grappled advantage"): Prone within 5 ft advantage,
+# farther disadvantage; Restrained, Stunned, Paralyzed, Unconscious, Blinded advantage; Invisible,
+# Dodging disadvantage (Grappled changes nothing for the attacker). My target in the fight, from
+# my token; {} with no fight or no target.
+func _target_fx() -> Dictionary:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net == null or not (net.fight is Dictionary) or net.fight.is_empty():
+		return {}
+	var tg: Dictionary = net.my_target()
+	if tg.is_empty():
+		return {}
+	var conds: Array = load("res://core/fight.gd").entry(net.fight, str(tg.get("id", ""))).get("conds", [])
+	if conds.is_empty():
+		return {}
+	var f := TargetPick.table_toks(get_tree())
+	var gap := TargetPick.gap(f.toks[f.mine], tg) if f.mine >= 0 else 1
+	var r: Dictionary = load("res://core/attack_mode.gd").mode([], conds, gap, false, str(tg.get("name", "the target")))
+	return {"adv": r.adv, "dis": r.dis}
 
 # A d20 roll: [text "d20 (14) + 5 = 19", total, the d20 that counts, lines [[text, Color]...]
 # to show before it (advantage, disadvantage, exhaustion, an automatic fail)].
 # With real dice (Settings → Dice), the number pad asks what the d20 showed (ui/roll_pad.gd);
 # advantage says to roll two and keep the higher. [] when the player tapped away (no roll).
 # extra: "adv" or "dis" the roll's own (a skill's, core/grapple.gd athletics).
-func _d20(kind: String, ab: String, bonus: int, title := "", extra := "") -> Array:
+func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more := {}) -> Array:
 	var had := Play.next_roll(ch) != ""
-	var r := Play.roll_d20(ch, kind, ab, extra)
+	var r := Play.roll_d20(ch, kind, ab, extra, more)
 	if RollPad.real_dice():
 		var note := ""
 		if r.mode != "":
@@ -3057,7 +3077,9 @@ func _start_jump(what: String, ft: int) -> void:
 
 # On your turn in a fight: "Who are you attacking?" first (ui/target_pick.gd; the user,
 # 2026-12-07). " → Goblin" for the roll's title, "" (no question, or nobody), "-" tapped away.
-func _aim_first(what: String, reach_ft: int, max_ft := -1) -> String:
+# many: ask even with a target in reach when more than one enemy is beside you (Grapple, Shove:
+# the user, 2026-12-11, "asking who if more than one enemy").
+func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:
 	if not is_inside_tree() or not TargetPick.wanted(get_tree()):
 		return ""
 	# Still standing from the last attack and still in reach: the same target, no question (the user,
@@ -3068,7 +3090,8 @@ func _aim_first(what: String, reach_ft: int, max_ft := -1) -> String:
 	# "immediate threats"): the question again, saying who.
 	var tg: Dictionary = get_tree().root.get_node("TableNet").my_target()
 	var up := TargetPick.threat_near(get_tree(), str(tg.get("id", ""))) if not tg.is_empty() else {}
-	if not tg.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) and TargetPick.can_reach(get_tree(), str(tg.get("id", "")), max_ft if max_ft > 0 else reach_ft) and up.is_empty():
+	if not tg.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) and TargetPick.can_reach(get_tree(), str(tg.get("id", "")), max_ft if max_ft > 0 else reach_ft) and up.is_empty() \
+			and not (many and TargetPick.beside_count(get_tree()) > 1):
 		return " → " + str(tg.get("name", ""))
 	var why := ("%s is right beside you." % str(up.get("name", "An enemy"))) if not up.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) else ""
 	var r: Dictionary = await TargetPick.ask(get_tree(), t, what, reach_ft, max_ft, why)

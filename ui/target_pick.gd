@@ -196,6 +196,21 @@ static func threat_near(tree: SceneTree, target_id: String) -> Dictionary:
 			best_d = d
 	return best
 
+# How many monsters stand right beside my token (5 ft, alive, no wall between): Grapple and Shove
+# ask who when there's more than one (the user, 2026-12-11).
+static func beside_count(tree: SceneTree) -> int:
+	var f := table_toks(tree)
+	if f.mine < 0:
+		return 0
+	var me: Dictionary = f.toks[f.mine]
+	var walls := walls_of(f)
+	var n := 0
+	for tk in f.toks:
+		if tk is Dictionary and _monster(tk) and str(tk.get("id", "")) != "" and not (tk.has("hp") and int(tk.hp) <= 0) \
+				and gap(me, tk) <= 1 and not walled(walls, me, tk):
+			n += 1
+	return n
+
 static func told(target_id: String, threat_id: String) -> void:
 	_told[target_id + "|" + threat_id] = true
 
