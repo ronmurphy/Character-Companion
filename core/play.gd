@@ -280,15 +280,17 @@ static func take_shape(ch: Dictionary, key: String, name: String, beast_hp: int)
 				set_used(ch, k, int(tr.used) + 1)
 	var n := wild_temp(ch, beast_hp)
 	var gave := n if give_temp(ch, n) else 0
-	_state(ch)["shape"] = {"key": key, "name": name, "temp": gave}
+	# The edition it was taken under goes with it: the DM may change the table's mid-shape
+	# (core/table_net.gd _sync_edition), and the HP it gave follow the rules they came by.
+	_state(ch)["shape"] = {"key": key, "name": name, "temp": gave, "rules": _rules(ch)}
 	return gave
 
 # Back to your own shape. 2014: the beast's hit points still left go with it; 2024: the temporary
-# HP stay. Returns how many went.
+# HP stay (the edition the shape was taken under). Returns how many went.
 static func leave_shape(ch: Dictionary) -> int:
 	var sh := shape(ch)
 	_state(ch).erase("shape")
-	if sh.is_empty() or _rules(ch) == "2024":
+	if sh.is_empty() or str(sh.get("rules", _rules(ch))) == "2024":
 		return 0
 	var st := _state(ch)
 	var temp := int(U.num(st.get("tempHp")))

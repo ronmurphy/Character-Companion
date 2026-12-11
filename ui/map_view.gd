@@ -2822,7 +2822,9 @@ static func feet_row(t: Dictionary, feet: int, on_change: Callable) -> Control:
 
 var _pop_node: Control
 
-func _pop(content: Control, at: Vector2) -> void:
+# tall: the most it grows to (logical px) when the screen has room; the DM's table menu asks more,
+# so its rules sit above the fold on a laptop or tablet (seen 2026-12-11: capped at 420, they didn't).
+func _pop(content: Control, at: Vector2, tall := 420.0) -> void:
 	_close_pop()
 	var dim := Control.new()
 	K.full(dim)
@@ -2832,7 +2834,7 @@ func _pop(content: Control, at: Vector2) -> void:
 	K.slim_scrollbar(sc, t)
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(content)
-	sc.custom_minimum_size = Vector2(300, minf(420, size.y / K.S - at.y - 20)) * K.S
+	sc.custom_minimum_size = Vector2(300, minf(tall, size.y / K.S - at.y - 20)) * K.S
 	var card := K.P(t.sheet, sc, [12, 10, 12, 10])
 	card.position = at * K.S
 	# Clear of the turn order and the strip (they sit over the map): beside a list, below a bar.
@@ -3976,7 +3978,7 @@ func _house_rules(net, _row: Callable, small: Callable) -> Control:
 			net.set_house("potion", "action" if v == "2014" else "bonus")
 		_table_menu()
 	var ed_sub := "Each sheet plays its own rules: 2014 and 2024 players together" if ed == "own" else \
-		"Every sheet at this table plays the %s rules while it's here; each player's own comes back when they leave" % ed
+		"Every sheet here plays %s; each player's own comes back when they leave" % ed
 	var ed_words := K.VB(0, [K.L("Rules edition", t.fb, 15, t.text), K.L(ed_sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	var ed_chips := K.HB(6, [small.call("Each sheet's own", pick_ed.bind("own"), ed == "own"), small.call("2014", pick_ed.bind("2014"), ed == "2014"),
 		small.call("2024", pick_ed.bind("2024"), ed == "2024"), K.expand(K.gap(0))])
@@ -4050,7 +4052,7 @@ func _table_menu() -> void:
 			v = TablePanel.join_list(net, ch, t, _save_for_net, func():
 				refresh()
 				_table_menu())
-	_pop(v, Vector2(12, 52))
+	_pop(v, Vector2(12, 52), 720.0)
 	_table_open = true
 	var node := _pop_node
 	node.tree_exiting.connect(func():

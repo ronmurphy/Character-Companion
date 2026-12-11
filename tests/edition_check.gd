@@ -1,6 +1,7 @@
 # The rules edition per character (core/edition.gd; the user's pick A, 2026-12-11, in
 # mockups/shots/app/edition-options.jpg): the name menu's Rules row switches it, everything that
-# differs follows, a Refresh from D&D Beyond keeps the player's pick, and not while in Wild Shape.
+# differs follows, a Refresh from D&D Beyond keeps the player's pick, and not while in Wild Shape;
+# the DM's table edition: the note once (not again after a Wi-Fi drop), a shape keeps its own rules.
 #   godot --headless --path app -s res://tests/edition_check.gd -- ../samples/ddb-100000001.json
 extends SceneTree
 
@@ -125,6 +126,21 @@ func _run() -> void:
 	eq("a 2024 sheet at a 2024 table: nothing to say", str(net.alert.get("text", "")).begins_with("Each sheet plays its own"), true)
 	net.house["rules"] = "2014"
 	net._sync_edition()
+	# The Wi-Fi drops and comes back (TableNet._lost keeps the seat, then "players" again with the
+	# same rules): no second note.
+	net.role = "guest"
+	net._lost()
+	net._sync_edition()
+	eq("back after a drop: no second note", str(net.alert.get("kind", "")) != "rules", true)
+	eq("and still the table's rules", Edition.of(ch), "2014")
+	# A shape taken under the table's 2014 keeps its rules when the DM changes it mid-shape: the
+	# beast's hit points left go with it on leaving (2024 would keep them).
+	Play._state(ch)["tempHp"] = 0
+	Play.take_shape(ch, "wolf", "Wolf", 11)
+	net.house["rules"] = "2024"
+	net._sync_edition()
+	eq("the shape's HP go by the rules it was taken under", Play.leave_shape(ch), 11)
+	eq("none left over", int(Play._state(ch).get("tempHp", 0)), 0)
 	net.stop()
 	eq("leaving the table: its own again", Edition.of(ch), "2024")
 	Edition.lock = ""
