@@ -393,6 +393,38 @@ func _run() -> void:
 	rec.walls[di]["open"] = false
 	var MapView = load("res://ui/map_view.gd")
 	eq("a wolf opens no door; a bandit does", [MapView.opens_doors({"art": "wolf"}), MapView.opens_doors({"art": "bandit"})], [false, true])
+	# The knob wins over a token standing in the doorway (a tap opens the door, a hold its menu).
+	eri.c = 10
+	eri.r = d0
+	eq("Eri on the doorway: a press on the knob is the door's", [mv._token_at(knob) >= 0, mv.on_knob(knob)], [true, true])
+	MapMenu.open(mv, knob)
+	await frames(1)
+	eq("…and its hold menu is the door's (Lock the door)", mv.find_child("Menu_Lockthedoor", true, false) != null, true)
+	mv._close_pop()
+	# 5e's cover: a line from any corner of yours to any of theirs; a window lets an arrow through.
+	var cw := [Walls.make(Vector2(5, 0), Vector2(5, 5))]  # a wall's end at (5, 5)
+	eq("just past a wall's end: seen (a corner's line passes; the middles' line doesn't); straight through it: not",
+		[Walls.sees(cw, Rect2i(4, 4, 1, 1), Rect2i(5, 5, 1, 1)), Walls.in_reach(cw, Rect2i(4, 4, 1, 1), Rect2i(5, 5, 1, 1), 1), Walls.sees(cw, Rect2i(4, 2, 1, 1), Rect2i(6, 2, 1, 1))], [true, false, false])
+	var win := [Walls.make(Vector2(5, 0), Vector2(5, 10), "window")]
+	eq("a window: an arrow or a spell sees through, a melee reach doesn't", [Walls.sees(win, Rect2i(3, 4, 1, 1), Rect2i(7, 4, 1, 1), true), Walls.sees(win, Rect2i(3, 4, 1, 1), Rect2i(7, 4, 1, 1))], [true, false])
+	# A monster's crossbow at Eri behind the shut door: total cover, no roll.
+	rec.walls[di]["open"] = false
+	gob.c = 3
+	gob.r = d0 - 2
+	eri.c = 12
+	eri.r = d0 - 2
+	DmCard._state(mv, gob).erase("blocked")
+	var bow := {"name": "Light Crossbow", "desc": "Ranged Weapon Attack: +3 to hit, range 80/320 ft., one target."}
+	var cb: Dictionary = await DmCard._close_in(mv, gob, bow, {})
+	eq("a crossbow at Eri behind the wall: no roll, 'total cover'", [cb.ok, cb.lines.size() > 0 and str(cb.lines[0][0]).contains("total cover")], [false, true])
+	rec.walls[di]["open"] = true
+	gob.r = d0  # in line with the doorway
+	eri.r = d0
+	cb = await DmCard._close_in(mv, gob, bow, {})
+	eq("…the door open and her in sight through it: it shoots", cb.ok, true)
+	if not cb.ok:
+		print(cb.lines)
+	rec.walls[di]["open"] = false
 	# A room with no door: it can't get in, and the card says she's behind a wall.
 	rec.walls.remove_at(di)
 	Walls.outline(rec.walls, hall, str(hroom.id))

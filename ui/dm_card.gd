@@ -5,6 +5,8 @@
 # The DM's rolls stay on the DM's screen (the user: "DMs roll in secret").
 extends RefCounted
 
+const Walls := preload("res://core/walls.gd")
+
 const K := preload("res://ui/kit.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Play := preload("res://core/play.gd")
@@ -858,7 +860,8 @@ static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary) -> D
 	var out := {"lines": [], "ok": true}
 	var t: Dictionary = mv.t
 	var aim := str(tk.get("target", ""))
-	if not str(a.get("desc", "")).begins_with("Melee") or aim == "":
+	var desc := str(a.get("desc", ""))
+	if not (desc.begins_with("Melee") or desc.begins_with("Ranged")) or aim == "":
 		return out
 	if str(state.get("blocked", "")) == str(a.name):
 		state.erase("blocked")
@@ -875,6 +878,17 @@ static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary) -> D
 	var m := RegEx.create_from_string("reach (\\d+) ft").search(str(a.get("desc", "")))
 	var reach := maxi(1, (int(m.get_string(1)) if m != null else 5) / ft)
 	var far0 := gap(tk, toks[j], mv)
+	var who0 := str(toks[j].get("name", ""))
+	# A ranged attack (a bandit's crossbow; "Melee or Ranged" past its reach): it can't target one
+	# behind a wall or a shut door, every line from its corners to theirs blocked (5e's total cover;
+	# a window lets it through). The user, 2026-12-10.
+	if desc.begins_with("Ranged") or (desc.begins_with("Melee or Ranged") and far0 > reach):
+		var span := func(x: Dictionary) -> Rect2i: return Rect2i(int(x.get("c", 0)), int(x.get("r", 0)), mv._span(x), mv._span(x))
+		if not Walls.sees(Walls.of(mv.current()), span.call(tk), span.call(toks[j]), true):
+			out.ok = false
+			state["blocked"] = str(a.name)
+			out.lines.append(["%s is behind a wall (total cover): it can't be targeted. Roll again to roll anyway." % who0, 13, t.accent])
+		return out
 	# In reach with nothing between them: no wall, window or shut door (the user, 2026-12-10).
 	if mv.reaches(tk, toks[j], reach):
 		return out

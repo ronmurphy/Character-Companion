@@ -137,12 +137,13 @@ static func table_toks(tree: SceneTree) -> Dictionary:
 # door between (walls: the map's; the user, 2026-12-10: Eri's Fire Bolt flew out of her room at an
 # old target that had moved).
 static func reaches(me: Dictionary, tg: Dictionary, reach_ft: int, walls := []) -> bool:
-	return gap(me, tg) <= maxi(1, reach_ft / 5) and not walled(walls, me, tg)
+	return gap(me, tg) <= maxi(1, reach_ft / 5) and not walled(walls, me, tg, reach_ft > 10)
 
-# Whether a wall, a window or a shut door is between two tokens (core/walls.gd: the line between
-# their nearest squares' middles).
-static func walled(walls: Array, a: Dictionary, b: Dictionary) -> bool:
-	return not walls.is_empty() and not Walls.in_reach(walls, _rect(a), _rect(b), 9999)
+# Whether a wall or a shut door is between two tokens, every line from a corner of one to a corner
+# of the other blocked (core/walls.gd sees: 5e's total cover). ranged: through a window too (an
+# arrow, a spell); a melee reach isn't.
+static func walled(walls: Array, a: Dictionary, b: Dictionary, ranged := false) -> bool:
+	return not walls.is_empty() and not Walls.sees(walls, _rect(a), _rect(b), ranged)
 
 static func _rect(x: Dictionary) -> Rect2i:
 	return Rect2i(int(x.get("c", 0)), int(x.get("r", 0)), _span(x), _span(x))
@@ -233,7 +234,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 		var tk: Dictionary = _toks[i]
 		if not _monster(tk) or str(tk.get("id", "")) == "" or (tk.has("hp") and int(tk.hp) <= 0):
 			continue
-		rows.append({"tk": tk, "i": i, "far": gap(me, tk), "walled": from_id == "" and walled(walls, me, tk)})
+		rows.append({"tk": tk, "i": i, "far": gap(me, tk), "walled": from_id == "" and walled(walls, me, tk, reach_ft > 10)})
 	# The one you're already attacking first, then the nearest.
 	rows.sort_custom(func(x, y):
 		var xa: bool = str(x.tk.id) == now

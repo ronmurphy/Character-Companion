@@ -602,6 +602,7 @@ func _draw_map_inner() -> void:
 	_draw_floor_lights(c)
 	_draw_auras()
 	_draw_targets(c, toks, bench, sq.x)
+	_draw_knobs(c)
 	_draw_order(c, toks, bench, sq.x)
 	_draw_ruler(c)
 	_draw_points(c)
@@ -848,6 +849,26 @@ func _dm_here() -> bool:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	return (net != null and net.role != "" and net.is_dm()) or TableNet.is_dm_profile(ch)
 
+# The knobs the DM taps to open or close a door; red with a shackle when it's locked. Over the
+# arrows and the tokens' rings, so an aim through a doorway never hides one (the user, 2026-12-10).
+func _draw_knobs(c: Control) -> void:
+	var walls: Array = Walls.of(current())
+	if walls.is_empty() or not (_drawing() or _dm_here()):
+		return
+	var col := Color(0.4, 0.75, 1.0)
+	for w in walls:
+		if not (w is Dictionary) or str(w.get("k", "")) != "door":
+			continue
+		var m := (_sq_px(Walls.a_of(w)) + _sq_px(Walls.b_of(w))) / 2.0
+		var kc: Color = Color(0.92, 0.3, 0.25) if Walls.locked(w) else col
+		if Walls.locked(w):
+			c.draw_arc(m - Vector2(0, 7 * K.S), 4 * K.S, PI, TAU, 12, Color(0, 0, 0, 0.6), 4 * K.S, true)
+			c.draw_arc(m - Vector2(0, 7 * K.S), 4 * K.S, PI, TAU, 12, kc, 2 * K.S, true)
+		c.draw_circle(m, 7 * K.S, Color(0.08, 0.1, 0.14, 0.92))
+		c.draw_arc(m, 7 * K.S, 0, TAU, 20, kc, 1.5 * K.S, true)
+		if w.get("open", false) != true:
+			c.draw_circle(m, 3.2 * K.S, kc)
+
 func _draw_walls(c: Control) -> void:
 	var walls: Array = Walls.of(current())
 	var editing: bool = _drawing()
@@ -881,16 +902,6 @@ func _draw_walls(c: Control) -> void:
 				else:
 					c.draw_line(a, b, Color(0, 0, 0, 0.5), lw * 2.2, true)
 					c.draw_line(a, b, col, lw * 1.5, true)
-				# The knob the DM taps to open or close it; red with a shackle when it's locked.
-				var m := (a + b) / 2.0
-				var kc: Color = Color(0.92, 0.3, 0.25) if Walls.locked(w) else col
-				if Walls.locked(w):
-					c.draw_arc(m - Vector2(0, 7 * K.S), 4 * K.S, PI, TAU, 12, Color(0, 0, 0, 0.6), 4 * K.S, true)
-					c.draw_arc(m - Vector2(0, 7 * K.S), 4 * K.S, PI, TAU, 12, kc, 2 * K.S, true)
-				c.draw_circle(m, 7 * K.S, Color(0.08, 0.1, 0.14, 0.92))
-				c.draw_arc(m, 7 * K.S, 0, TAU, 20, kc, 1.5 * K.S, true)
-				if w.get("open", false) != true:
-					c.draw_circle(m, 3.2 * K.S, kc)
 			"window":
 				c.draw_line(a, b, Color(0, 0, 0, 0.4), lw * 1.8, true)
 				c.draw_line(a, b, Color(0.7, 0.95, 1.0), lw * 0.7, true)
@@ -968,16 +979,21 @@ func _door_tap(p: Vector2) -> bool:
 	walls_saved()
 	return true
 
-# The door whose knob is under p (the DM's map), else -1.
-func door_at(p: Vector2) -> int:
+# The door whose knob is under p (the DM's map; within r, scaled), else -1.
+func door_at(p: Vector2, r := 14.0) -> int:
 	if not _dm_here():
 		return -1
 	var walls: Array = Walls.of(current())
 	for k in walls.size():
 		var w = walls[k]
-		if w is Dictionary and str(w.get("k", "")) == "door" and p.distance_to((_sq_px(Walls.a_of(w)) + _sq_px(Walls.b_of(w))) / 2.0) <= 14 * K.S:
+		if w is Dictionary and str(w.get("k", "")) == "door" and p.distance_to((_sq_px(Walls.a_of(w)) + _sq_px(Walls.b_of(w))) / 2.0) <= r * K.S:
 			return k
 	return -1
+
+# A press right on a knob (its drawn circle, a little more): the door's, not the token's standing in
+# the doorway (the user, 2026-12-10).
+func on_knob(p: Vector2) -> bool:
+	return door_at(p, 9.0) >= 0
 
 # Locks a door (shut: a monster's walk doesn't open it; the user, 2026-12-10) or unlocks it, from
 # the map menu on its knob.
@@ -2145,7 +2161,7 @@ func _down(p: Vector2) -> void:
 		_drag_token = -1
 		_canvas.queue_redraw()
 		return
-	_drag_token = _token_at(p)
+	_drag_token = -1 if on_knob(p) else _token_at(p)
 	var net = TableNet.running(get_tree())
 	if _drag_token >= 0 and net != null and not net.may_move(_tokens()[_drag_token], current()):
 		_drag_token = -1  # at someone else's table: only your own token moves
@@ -2272,7 +2288,7 @@ func _up(p: Vector2) -> void:
 				_drop(tk, to)
 		# A drag only moves: the card opens on a deliberate tap (the user, 2026-12-07).
 		_sel = _drag_token if _sel == _drag_token else -1
-	elif not _moved and _token_at(p) < 0 and _door_tap(p):
+	elif not _moved and (on_knob(p) or _token_at(p) < 0) and _door_tap(p):
 		pass  # the DM opened or closed a door
 	elif not _moved:
 		_sel = _token_at(p)

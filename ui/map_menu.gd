@@ -23,7 +23,7 @@ static var hint_file := "user://map_menu.cfg"  # tests: their own
 # The menu for what's under p (the map view's own position): a token, else its square.
 static func open(mv, p: Vector2) -> void:
 	var t: Dictionary = mv.t
-	var i: int = mv._token_at(p)
+	var i: int = -1 if mv.on_knob(p) else mv._token_at(p)  # right on a door's knob: the door's menu
 	if i >= 0 and mv._bench().has(i):
 		return  # a player not at the table, in the strip beside the map
 	_seen()

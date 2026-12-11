@@ -74,8 +74,11 @@ static func _keep_lock(x: Dictionary, w: Dictionary) -> void:
 static func blocks(walls: Array, from: Vector2i, to: Vector2i, n := 1, edges := false) -> bool:
 	if walls.is_empty():
 		return false
-	var p := Vector2(from) + Vector2.ONE * (n * 0.5)
-	var q := Vector2(to) + Vector2.ONE * (n * 0.5)
+	return line_blocked(walls, Vector2(from) + Vector2.ONE * (n * 0.5), Vector2(to) + Vector2.ONE * (n * 0.5), edges)
+
+# Whether the line between two points (in squares) crosses a wall, a window or a shut door (edges:
+# an open door too).
+static func line_blocked(walls: Array, p: Vector2, q: Vector2, edges := false) -> bool:
 	var lo := Vector2(minf(p.x, q.x), minf(p.y, q.y)) - Vector2.ONE * 0.001
 	var hi := Vector2(maxf(p.x, q.x), maxf(p.y, q.y)) + Vector2.ONE * 0.001
 	for w in walls:
@@ -179,6 +182,25 @@ static func reach_line(walls: Array, a: Rect2i, b: Rect2i, reach: int) -> Array:
 					best = [p, q]
 					best_d = d
 	return best
+
+# Whether anything of rect b is seen from rect a: 5e's cover on a grid, a line from a corner of
+# your space to a corner of theirs; behind a wall (total cover) only when every line is blocked (the
+# user, 2026-12-10: a monster just round a corner isn't hidden). The corners are pulled in a little,
+# so one lying on a wall doesn't see along it. windows: a window lets it through (a ranged attack or
+# a spell; a melee reach doesn't go through one).
+static func sees(walls: Array, a: Rect2i, b: Rect2i, windows := false) -> bool:
+	if walls.is_empty():
+		return true
+	var ws: Array = walls.filter(func(w): return w is Dictionary and str(w.get("k", "wall")) != "window") if windows else walls
+	var pts := func(r: Rect2i) -> Array:
+		var lo := Vector2(r.position) + Vector2.ONE * 0.1
+		var hi := Vector2(r.end) - Vector2.ONE * 0.1
+		return [Vector2(r.position) + Vector2(r.size) / 2.0, lo, Vector2(hi.x, lo.y), hi, Vector2(lo.x, hi.y)]
+	for p in pts.call(a):
+		for q in pts.call(b):
+			if not line_blocked(ws, p, q):
+				return true
+	return false
 
 static func in_reach(walls: Array, a: Rect2i, b: Rect2i, reach: int) -> bool:
 	if walls.is_empty():
