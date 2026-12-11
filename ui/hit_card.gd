@@ -714,3 +714,90 @@ static func _player_face(net, who: String, t: Dictionary, size: float) -> Contro
 	K.full(l)
 	c.add_child(l)
 	return c
+
+# ---------- the DM: a player's Grapple or Shove ----------
+
+# The target's side, rolled on the DM's device from its stat block (the user, 2026-12-11: "i can't
+# roll an athletics, it isnt shown, and there is not prompt for the save"): its better skill (2014)
+# or save (2024), who wins, written into the player's history line for everyone, and a win's
+# condition put on its token. Once only: {} when the line has its roll already, or the target has
+# no stat block (a player, a plain token: rolled out loud).
+static func grapple_roll(net, e: Dictionary) -> Dictionary:
+	var G = load("res://core/grapple.gd")
+	var now: Dictionary = net.log_entry(str(e.get("id", "")))
+	if now.is_empty():
+		now = e
+	if now.has("them") or now.get("undone", false):
+		return {}
+	var tk: Dictionary = net.table_token(str(now.get("to_id", "")))
+	var st: Dictionary = load("res://core/monsters.gd").stats(str(tk.get("art", "")))
+	if tk.is_empty() or st.is_empty():
+		return {}
+	var side: Dictionary = G.monster_side(st, now)
+	var d := randi_range(1, 20)
+	var them := {"ab": str(side.ab), "d": d, "b": int(side.bonus), "tot": d + int(side.bonus)}
+	var won: bool = G.player_wins(now, int(them.tot))
+	net.log_put({"id": str(now.id), "them": them, "won": won})
+	grapple_cond(net, now, won)
+	var out: Dictionary = now.duplicate(true)
+	out.merge({"them": them, "won": won, "art": str(tk.get("art", ""))}, true)
+	return out
+
+# A win's condition (Grappled, Prone) on the target's token in the fight, or taken off again.
+static func grapple_cond(net, e: Dictionary, on: bool) -> void:
+	var n: String = load("res://core/grapple.gd").condition(e)
+	if n != "" and str(e.get("to_id", "")) != "" and not net.fight.is_empty():
+		net.fight_op({"op": "cond", "id": str(e.to_id), "n": n, "on": on, "left": -1})
+
+# The DM overrules the dice: the other result, on the token and in the history line.
+static func grapple_flip(net, e: Dictionary) -> void:
+	var now: Dictionary = net.log_entry(str(e.get("id", "")))
+	if now.is_empty() or not now.has("them"):
+		return
+	var won: bool = not now.get("won", false)
+	net.log_put({"id": str(now.id), "won": won, "call": not now.get("call", false)})
+	grapple_cond(net, now, won)
+
+# The card on the DM's screen when a Grapple or Shove comes in (as a spell's save does): the
+# target's roll, who won, and a button to overrule it. 8 seconds, like the hit cards.
+static func dm_grapple(tree: SceneTree, t: Dictionary, e: Dictionary, net) -> void:
+	var s := grapple_roll(net, e)
+	if s.is_empty():
+		return
+	var holder := K.VB(0)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.set_meta("kind", "dm_grapple")
+	_layer(tree).add_child(holder)
+	_grapple_draw(t, net, str(s.id), str(s.art), holder)
+
+static func _grapple_draw(t: Dictionary, net, id: String, art: String, holder: Control) -> void:
+	if not is_instance_valid(holder):
+		return
+	var tw = holder.get_meta("tween") if holder.has_meta("tween") else null
+	if tw is Tween and tw.is_valid():
+		tw.kill()
+	holder.modulate.a = 1.0
+	for c in holder.get_children():
+		c.queue_free()
+	var G = load("res://core/grapple.gd")
+	var e: Dictionary = net.log_entry(id)
+	var to := str(e.get("to", "It"))
+	var won: bool = e.get("won", false)
+	var title := ("%s is %s" % [to, G.won_said(e)]) if won else "%s resists" % to
+	var col: Color = t.danger if won else t.text2
+	var head := K.VB(0, [K.L(title, t.fh, 20, t.text),
+		K.L("%s · %s" % [str(e.get("who", "?")), G.words(e)[0].get_slice(" · ", 1)], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	var v := K.VB(6)
+	v.add_child(K.HB(12, [_face({"from": to, "art": art}, t, 46), K.expand(K.center_v(head))]))
+	v.add_child(K.L(G.them_said(e), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if won and G.condition(e) == "":
+		v.add_child(K.L("Drag its token 5 ft away from %s." % str(e.get("who", "them")), t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var other := "It resists" if won else ("It's %s" % G.won_said(e) if G.condition(e) != "" else "It's pushed 5 ft")
+	v.add_child(K.HB(8, [_button(t, other, "your call", t.danger if not won else t.text2, func():
+		grapple_flip(net, e)
+		_grapple_draw(t, net, id, art, holder))]))
+	v.add_child(_timer(holder, t, col, DM_S))
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": col, "bw": 2.0, "shadow": true}, v, [14, 12, 14, 12])
+	K.on_tap(card, holder.queue_free)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.add_child(card)

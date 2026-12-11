@@ -26,7 +26,7 @@ func _run() -> void:
 	if OS.get_environment("SIZE") != "":
 		var p := OS.get_environment("SIZE").split("x")
 		sz = Vector2i(int(p[0]), int(p[1]))
-	for spec in ["sheetturn", "pad", "actions", "pick", "pickfar", "slotask", "down", "stable", "pickpic", "areapic", "bonus", "bonusstep", "healpick", "offhand", "offhandstep", "actionlist", "gearlist"]:
+	for spec in ["sheetturn", "pad", "actions", "pick", "pickfar", "slotask", "down", "stable", "pickpic", "areapic", "bonus", "bonusstep", "healpick", "offhand", "offhandstep", "actionlist", "gearlist", "actionused"]:
 		if only.size() and not (spec in only):
 			continue
 		# down: at 0 HP on my turn, 1 success and 1 fail: the Hit Points card and the strip's death save.
@@ -68,6 +68,11 @@ func _run() -> void:
 		if spec == "actionlist":  # the Action list: Grapple ›, Shove ›, Use an object › (2026-12-11)
 			for k in 3:
 				await process_frame
+			ui._action_list()
+		if spec == "actionused":  # after a Shove: the Action list again, with "Not used after all" (the user, 2026-12-11)
+			for k in 3:
+				await process_frame
+			net.turn_use("attack", "Shove")
 			ui._action_list()
 		if spec == "gearlist":  # Use an object ›: the pack's combat gear (core/gear_use.gd)
 			ch.items.append_array([{"id": "g1", "name": "Caltrops (bag of 20)", "quantity": 1}, {"id": "g2", "name": "Acid (vial)", "quantity": 2},

@@ -154,7 +154,7 @@ func _run() -> void:
 			await process_frame
 			continue
 		tb.float_rect = Rect2(1465 - 400 - 32, 24, 400, 760)
-		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
+		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
 		tb.panel_w = 560.0 if spec == "wide" else 400.0
 		tb.folded = spec in ["folded", "slid", "maprail", "railroll", "railcast", "railstatus", "railhigher", "railchip"]
 		tb.slid = false
@@ -219,7 +219,7 @@ func _run() -> void:
 			if spec == "tablejoin" and net._udp != null:
 				net._udp.close()
 				net._udp = null
-		if spec in ["mapcard", "mapcardphone"]:
+		if spec in ["mapcard", "mapcardphone", "mapcardchecks"]:
 			# The DM taps the ettin: its card; Roll on the battleaxe with Snag as the target.
 			await process_frame
 			var mv = tb.map_view
@@ -237,6 +237,11 @@ func _run() -> void:
 			st.lines = mv.DmCard._roll(mv.Monsters.stats("ettin"), mv.Monsters.stats("ettin").actions[1], mv, st)
 			mv.refresh()
 			mv._sel = toks.size() - 1
+			if spec == "mapcardchecks":
+				# Save or check › open (2026-12-11), its DEX save rolled.
+				st["checks"] = true
+				seed(4)
+				mv.DmCard._check_roll(mv, toks[-1], st, "DEX save", mv.Monsters.save_bonus(mv.Monsters.stats("ettin"), "dex"))
 			if spec == "mapcardphone":
 				tb.size = Vector2(900, 700)  # a phone-sized map: one column
 				mv.size = Vector2(900, 700)
@@ -501,7 +506,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			f.round = 2
 		if spec in ["fightbar", "fightlist", "fightdm"]:
 			f.cur = "t3"
-		if spec in ["fightmonster", "fightadv", "fightadvpick", "fightdmhit", "fightdmray", "fightdmwait", "fightlistpick", "fightlistatk", "fightbaratk"]:
+		if spec in ["fightmonster", "fightadv", "fightadvpick", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightlistpick", "fightlistatk", "fightbaratk"]:
 			f.cur = "t1"
 		Fight.set_cond(f, "t1", "Prone", true, 1)
 		Fight.set_cond(f, "t3", "Blessed", true, 8)
@@ -605,7 +610,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 				st.send["dm_call"] = "miss"
 			mv._sel = 1
 			mv._show_token_bar()
-		if spec in ["fightdmhit", "fightdmray", "fightdmwait"]:
+		if spec in ["fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple"]:
 			# The DM's screen as Sela's spells land (ui/hit_card.gd player_attack): Magic Missile can't
 			# miss, a Fire Bolt that misses, Sacred Flame with the orc's save rolled for it.
 			net.shared_file = load("res://core/map_photo.gd").map_file(tb.map_view.current())
@@ -623,6 +628,13 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 				for m in [["t1", 9], ["t2", 16]]:
 					HC.player_attack(self, th, {"who": "Sela", "attack": "Fireball", "to_id": m[0], "dmg": 28, "type": "fire", "save": true, "save_ab": "dex", "dc": 14, "half": true}, net)
 				HC.save_wait(self, th, {"hid": "w1", "dev": "zz", "who": "Sela", "what": "Fireball", "to": "Snag", "ab": "dex", "dc": 14, "bonus": 2, "half": true}, net)
+			elif spec == "fightdmgrapple":
+				# Snag shoves the orc (2026-12-11): the DM's device rolls the orc's side, the card says who
+				# won and the history's line has it, with the DM's overrule.
+				net.log_put({"id": "gr1", "k": "grapple", "who": "Snag", "to": "Orc", "to_id": "t2", "what": "Shove", "how": "prone", "rules": "2014", "roll": 16, "size": 1,
+					"dev": "zz", "at": Time.get_unix_time_from_system()})
+				load("res://ui/combat_log.gd").toggle(tb.map_view)
+				tb.map_view._rebuild_bar()
 			elif spec == "fightdmray":
 				# Scorching Ray, three rays close together: one card, a row for each (the user's pick A).
 				for ray in [["t1", 7, 18], ["t2", 7, 9], ["t2", 6, 17]]:

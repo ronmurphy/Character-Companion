@@ -80,6 +80,7 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	for i in acts.size():
 		if acts[i].has("hit") or acts[i].has("dmg"):
 			col.add_child(_attack_row(mv, tk, st, acts[i], i, state))
+	col.add_child(_checks_row(mv, tk, st, state))
 	var result := _result(mv, tk, st, acts, state)
 	if result != null:
 		col.add_child(result)
@@ -260,6 +261,71 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 				state.lines = []
 			mv._show_token_bar()))])
 	return K.P({"fill": Color(t.accent, 0.04), "radius": 8, "border": Color(t.accent, 0.3), "bw": 1.0}, row, [10, 4, 6, 4])
+
+# Any save or check for the monster (the user, 2026-12-11: "this needs to be done for any monster
+# need to roll a save, or a skill check"): "Save or check ›" opens its six saves and the skills (the
+# stat block's own bonus, else the ability's; its listed skills first, in the accent colour). A tap
+# rolls a plain d20 with its bonus, shows it under the attacks, and puts it in the history for the
+# DM only ("DMs roll in secret").
+static func _checks_row(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -> Control:
+	var t: Dictionary = mv.t
+	if not state.get("checks", false):
+		var open: Control = mv._chip(K.L("Save or check ›", t.fb, 13, t.accent), func():
+			state["checks"] = true
+			mv._show_token_bar())
+		return K.HB(0, [open, K.expand(K.gap(0))])
+	var Checks = load("res://core/checks.gd")
+	var v := K.VB(4)
+	var hide := K.L("Hide", t.fb, 12, t.text2)
+	hide.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(hide, func():
+		state.erase("checks")
+		mv._show_token_bar())
+	v.add_child(K.HB(8, [K.expand(K.L("SAVES", t.fb, 11, t.accent)), hide]))
+	var saves := HFlowContainer.new()
+	saves.add_theme_constant_override("h_separation", int(5 * K.S))
+	saves.add_theme_constant_override("v_separation", int(5 * K.S))
+	for ab in ["str", "dex", "con", "int", "wis", "cha"]:
+		var b: int = Monsters.save_bonus(st, ab)
+		var listed := str(st.get("saves", "")).to_lower().contains(ab)
+		saves.add_child(_check_chip(mv, tk, state, "%s save" % ab.to_upper(), b, listed))
+	v.add_child(saves)
+	v.add_child(K.L("CHECKS", t.fb, 11, t.accent))
+	var skills := HFlowContainer.new()
+	skills.add_theme_constant_override("h_separation", int(5 * K.S))
+	skills.add_theme_constant_override("v_separation", int(5 * K.S))
+	var listed_sk := []
+	var rest := []
+	for sk in Rules.SKILLS:
+		var on := str(st.get("skills", "")).to_lower().contains(str(sk[2]).to_lower())
+		(listed_sk if on else rest).append(sk)
+	for sk in listed_sk + rest:
+		var b: int = Checks.monster_bonus(st, {"skill": str(sk[0]), "ability": str(sk[1])})
+		skills.add_child(_check_chip(mv, tk, state, str(sk[2]), b, listed_sk.has(sk)))
+	v.add_child(skills)
+	return K.P({"fill": Color(t.accent, 0.04), "radius": 8, "border": Color(t.accent, 0.3), "bw": 1.0}, v, [10, 6, 10, 6])
+
+static func _check_chip(mv, tk: Dictionary, state: Dictionary, what: String, b: int, listed: bool) -> Control:
+	var t: Dictionary = mv.t
+	var col: Color = t.accent if listed else t.text
+	var c := K.P({"fill": Color(col, 0.1), "radius": 8, "border": Color(col, 0.5), "bw": 1.0}, K.L("%s %s" % [what, signed(b)], t.fb, 12, col), [7, 3, 7, 3])
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(c, func(): _check_roll(mv, tk, state, what, b))
+	return c
+
+static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: int) -> void:
+	var t: Dictionary = mv.t
+	var d := randi_range(1, 20)  # a plain d20 (the card's Roll with is for its attacks)
+	var said := "d20 (%d) %s" % [d, ("+ %d" % b) if b >= 0 else ("− %d" % -b)]
+	var name := str(tk.get("name", "It"))
+	state.lines = [["%s · %s" % [name, what], 13, t.text2], ["%s = %d" % [said, d + b], 20, t.text]]
+	state.erase("send")
+	state.typing = -1
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if net != null:
+		net.log_put({"k": "check", "who": name, "what": what, "total": d + b, "said": said, "art": str(tk.get("art", "")), "dm_only": true,
+			"at": Time.get_unix_time_from_system()})
+	mv._show_token_bar()
 
 # The roll under the attacks: the dice being typed, or the last roll with Send and End turn.
 static func _result(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dictionary) -> Control:

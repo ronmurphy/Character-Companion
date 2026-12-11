@@ -790,11 +790,31 @@ func _log_merge(e: Dictionary) -> void:
 		# A player's death save: the DM sees the pass or fail (the user, 2026-12-07).
 		if str(e.get("k", "")) == "dsave" and is_dm() and str(e.get("dev", "")) != device_id() and is_inside_tree():
 			load("res://ui/hit_card.gd").death_card(get_tree(), _my_theme(), e)
+		# A player's Grapple or Shove: the DM's device rolls the monster's side and shows it (the user,
+		# 2026-12-11). Not one from long ago (the history sent at joining).
+		if str(e.get("k", "")) == "grapple" and is_dm() and not e.has("them") and not e.get("undone", false) and is_inside_tree() \
+				and absf(Time.get_unix_time_from_system() - float(e.get("at", 0))) < 120.0:
+			load("res://ui/hit_card.gd").dm_grapple(get_tree(), _my_theme(), e, self)
 		# Its sound, on the device of whoever acted (core/sfx.gd).
 		load("res://core/sfx.gd").for_line(self, e)
 	else:
+		# A Grapple or Shove the player took back ("Not used after all"): its condition comes off.
+		if str(have.get("k", "")) == "grapple" and e.get("undone", false) == true and not have.get("undone", false) and have.get("won", false) and is_dm():
+			load("res://ui/hit_card.gd").grapple_cond(self, have, false)
+		# The player who grappled or shoved: how it went, when the DM's device rolled the target's side
+		# or the DM overruled it (the user, 2026-12-11: "no notif if the shove 5 feet worked or not").
+		var g_said := ""
+		if str(have.get("k", "")) == "grapple" and str(have.get("dev", "")) == device_id() and not is_dm() and e.has("won") \
+				and (not have.has("them") or (e.get("won") == true) != (have.get("won", false) == true)):
+			g_said = "The DM's call" if have.has("them") else ""
+		var g_new := g_said != "" or (str(have.get("k", "")) == "grapple" and str(have.get("dev", "")) == device_id() and not is_dm() and e.has("them") and not have.has("them"))
 		for k in e:
 			have[k] = e[k]
+		if g_new and is_inside_tree():
+			var G = load("res://core/grapple.gd")
+			var to := str(have.get("to", "It"))
+			var big: String = ("%s is %s" % [to, G.won_said(have)]) if have.get("won", false) else "%s resists" % to
+			load("res://ui/hit_card.gd").note(get_tree(), ch, ("%s: " % g_said if g_said != "" else "") + G.them_said(have), big, not have.get("won", false))
 	combat_changed.emit()
 
 # The DM ends the fight: the history starts again.
@@ -904,6 +924,8 @@ func death_saved(r: Dictionary) -> void:
 # downside: an ally's save in a Fireball was always the app's), the player rolls it first; closing
 # the pad lets the app roll.
 func _hit_in(h: Dictionary) -> void:
+	if h.get("ask", false) == true:
+		_save_pads[str(h.get("id", ""))] = null  # on its way: no "Roll my save" in the history meanwhile
 	await _fx_wait(h)
 	if not is_inside_tree():
 		return
@@ -946,6 +968,21 @@ func _hit_in(h: Dictionary) -> void:
 	take_hit(h)
 
 var _save_pads := {}  # hit id → the roll pad open for its save (_hit_in), for the DM's number
+
+# A save the DM asked of this device that it never rolled: no pad open for it, nothing taken
+# (ui/combat_log.gd "Roll my save", the player's backup; the user, 2026-12-11).
+func save_missed(e: Dictionary) -> bool:
+	return str(e.get("k", "")) == "hit" and e.get("ask", false) == true and str(e.get("to_dev", "")) == device_id() and device_id() != "" \
+		and not e.has("taken") and not e.get("undone", false) and not _save_pads.has(str(e.get("id", "")))
+
+# Rolls it from its history line, as the card would have (_hit_in: the player's dice or the app's).
+func roll_missed(hid: String) -> void:
+	var e := log_entry(hid)
+	if e.is_empty() or not save_missed(e):
+		return
+	var h: Dictionary = e.duplicate(true)
+	h.erase("k")
+	_hit_in(h)
 
 # Whether a monster's card on this device's map shows this asked save (ui/map_view.gd asked_open).
 func _card_shows(hid: String) -> bool:

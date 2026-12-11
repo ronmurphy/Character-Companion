@@ -68,5 +68,88 @@ func _initialize() -> void:
 	var undone: Array = CombatLog.words({"k": "grapple", "who": "Eri", "to": "Goblin", "what": "Grapple", "rules": "2024", "dc": 13, "undone": true}, t)
 	eq("undone", [str(undone[1]).begins_with("undone · was "), undone[2] == t.text2], [true, true])
 
+	# The target's side, a monster's (the user, 2026-12-11: the DM couldn't roll its Athletics):
+	# its better skill (2014) or save (2024), from the stat block (data/srd_monsters.json).
+	var M = load("res://core/monsters.gd")
+	var armor: Dictionary = M.stats("animated-armor")
+	var cap: Dictionary = M.stats("bandit-captain")
+	eq("2014, Animated Armor: STR +2 beats DEX +0", Grapple.monster_side(armor, {"rules": "2014"}), {"ab": "Athletics", "bonus": 2})
+	eq("2014, Bandit Captain: its Athletics +4 (DEX +3)", Grapple.monster_side(cap, {"rules": "2014"}), {"ab": "Athletics", "bonus": 4})
+	eq("2024, Bandit Captain: its DEX save +5 (STR +4)", Grapple.monster_side(cap, {"rules": "2024"}), {"ab": "DEX save", "bonus": 5})
+	eq("2014: beat it; a tie holds", [Grapple.player_wins({"rules": "2014", "roll": 17}, 16), Grapple.player_wins({"rules": "2014", "roll": 17}, 17)], [true, false])
+	eq("2024: under the DC fails the save", [Grapple.player_wins({"rules": "2024", "dc": 13}, 12), Grapple.player_wins({"rules": "2024", "dc": 13}, 13)], [true, false])
+	eq("what a win puts on", [Grapple.condition({"what": "Grapple"}), Grapple.condition({"what": "Shove", "how": "prone"}), Grapple.condition({"what": "Shove", "how": "push"})], ["Grappled", "Prone", ""])
+	var rolled: Array = CombatLog.words({"k": "grapple", "who": "Eri", "to": "Animated Armor", "what": "Shove", "how": "prone", "rules": "2014", "roll": 17, "size": 1,
+		"them": {"ab": "Athletics", "d": 9, "b": 2, "tot": 11}, "won": true}, t)
+	eq("the history after the DM's roll", rolled[1], "Athletics: d20 (9) + 2 = 11 vs Eri's 17: Animated Armor is Prone")
+	var held: Array = CombatLog.words({"k": "grapple", "who": "Eri", "to": "Goblin", "what": "Grapple", "rules": "2024", "dc": 13, "size": 1,
+		"them": {"ab": "DEX save", "d": 15, "b": 2, "tot": 17}, "won": false, "call": true}, t)
+	eq("2024, it saved, the DM's call", held[1], "DEX save: d20 (15) + 2 = 17 vs DC 13: Goblin resists · the DM's call")
+	_net_part.call_deferred()
+
+# The DM's device rolls it (ui/hit_card.gd grapple_roll): once, into the player's line, and a win's
+# condition on the token in the fight; the DM's overrule flips both.
+func _net_part() -> void:
+	var Fight = load("res://core/fight.gd")
+	var HitCard = load("res://ui/hit_card.gd")
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.role = ""
+	net.shared_file = "g.jpg"
+	net.ch = {"maps": [{"map": "user://g.jpg", "table": true, "tokens": [{"id": "ar", "name": "Animated Armor", "art": "animated-armor", "c": 3, "r": 3},
+		{"id": "pc", "name": "Eri", "owner": "y", "c": 4, "r": 3}, {"id": "gn", "name": "Gwark", "owner": "z", "c": 5, "r": 3}]}]}
+	net.fight = Fight.start(net.ch.maps[0].tokens, net.device_id())
+	var e := {"id": "g1", "k": "grapple", "who": "Eri", "to": "Animated Armor", "to_id": "ar", "what": "Shove", "how": "prone", "rules": "2014", "roll": 30, "size": 1, "dev": "y",
+		"at": Time.get_unix_time_from_system()}
+	net.log_put(e)
+	var conds := func(id: String) -> Array:
+		return Fight.entry(net.fight, id).get("conds", []).map(func(c): return str(c.n))
+	var line: Dictionary = net.log_entry("g1")
+	eq("the DM's device rolled it as it came", [line.has("them"), line.get("won"), str(line.get("them", {}).get("ab", ""))], [true, true, "Athletics"])
+	eq("a 30 wins: Prone on the armor", conds.call("ar"), ["Prone"])
+	eq("once only", HitCard.grapple_roll(net, line), {})
+	HitCard.grapple_flip(net, line)
+	eq("the DM's call: it resists, Prone off", [net.log_entry("g1").won, net.log_entry("g1").call, conds.call("ar")], [false, true, []])
+	HitCard.grapple_flip(net, net.log_entry("g1"))
+	eq("and back", [net.log_entry("g1").won, conds.call("ar")], [true, ["Prone"]])
+	net.log_put({"id": "g1", "undone": true})
+	eq("the player took it back: Prone off", conds.call("ar"), [])
+	var p := {"id": "g2", "k": "grapple", "who": "Eri", "to": "Gwark", "to_id": "gn", "what": "Grapple", "rules": "2014", "roll": 12, "size": -1, "dev": "y", "at": Time.get_unix_time_from_system()}
+	net.log_put(p)
+	eq("a player as the target: not rolled (out loud)", net.log_entry("g2").has("them"), false)
+	var old := {"id": "g3", "k": "grapple", "who": "Eri", "to": "Animated Armor", "to_id": "ar", "what": "Grapple", "rules": "2014", "roll": 30, "size": 1, "dev": "y", "at": 1000.0}
+	net.log_put(old)
+	eq("one from long ago: not rolled", net.log_entry("g3").has("them"), false)
+	# The player's device: the DM's roll comes back into its line, and a note says how it went.
+	var cards := func() -> int:
+		var cl = root.get_node_or_null("HitCards")
+		return cl.get_node("Box").get_children().filter(func(x): return not x.is_queued_for_deletion()).size() if cl != null else 0
+	for c in root.get_children():
+		if c.name == "HitCards":
+			c.free()
+	net.role = "guest"
+	net._dm = "dmdev"
+	net._log_merge({"id": "p1", "k": "grapple", "who": "Eri", "to": "Goblin", "to_id": "ar", "what": "Grapple", "rules": "2014", "roll": 15, "size": 1, "dev": net.device_id(), "at": Time.get_unix_time_from_system()})
+	eq("the player's own line: no card yet", cards.call(), 0)
+	net._log_merge({"id": "p1", "them": {"ab": "Athletics", "d": 4, "b": 2, "tot": 6}, "won": true})
+	eq("the DM's roll came: a note", cards.call(), 1)
+	net._log_merge({"id": "p1", "them": {"ab": "Athletics", "d": 4, "b": 2, "tot": 6}, "won": true})
+	eq("the same again: no second note", cards.call(), 1)
+	net._log_merge({"id": "p1", "won": false, "call": true})
+	eq("the DM overruled it: another note", cards.call(), 2)
+	# The player's backup in the history (ui/combat_log.gd "Roll my save"): a save the DM asked of
+	# this device, never rolled; not while its card is on its way or open, not once taken.
+	var asked := {"id": "s1", "k": "hit", "ask": true, "save_ab": "dex", "dc": 13, "to_dev": net.device_id(), "from": "Pit trap", "dmg": 0}
+	eq("asked of me, not rolled: the button", net.save_missed(asked), true)
+	eq("asked of another player: none", net.save_missed({"id": "s2", "k": "hit", "ask": true, "to_dev": "other"}), false)
+	net._save_pads["s1"] = null
+	eq("its card on the way or open: none", net.save_missed(asked), false)
+	net._save_pads.erase("s1")
+	asked["taken"] = 0
+	eq("rolled: none", net.save_missed(asked), false)
+	net.role = ""
+	for c in root.get_children():
+		if c.name == "HitCards":
+			c.free()
 	print("grapple: %d failed" % fails)
 	quit(1 if fails else 0)

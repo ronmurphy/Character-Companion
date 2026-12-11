@@ -76,6 +76,8 @@ static func _fill(mv, v: VBoxContainer, net) -> void:
 	for e in list:
 		if str(e.get("k", "")) == "fx":
 			continue  # an effect for the map (a teleport's), not a line
+		if e.get("dm_only", false) and not dm:
+			continue  # a monster's save or check from the DM's card: the DM rolls in secret
 		if str(e.get("k", "")) == "down" and e.get("undone", false):
 			continue  # an Undo brought it back up
 		if str(e.get("k", "")) == "hit" and e.get("area", false) and not e.has("taken"):
@@ -239,7 +241,7 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 					sub += " · DC %d" % int(e.dc)
 				if e.has("call") and (e.get("call") == true) != (e.get("ok", false) == true):
 					sub += " · the DM's call"
-				col = t.success if e.get("call", e.get("ok", false)) == true else t.danger
+				col = (t.success if e.get("call", e.get("ok", false)) == true else t.danger) if e.has("ok") or e.has("call") else t.accent
 			else:
 				sub = str(e.get("said", ""))
 				col = t.accent
@@ -289,6 +291,23 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 	# A door a check (or a lock) changed: the DM puts it back as it was (their final say).
 	elif dm and str(e.get("k", "")) == "check" and e.get("was") is Dictionary and not e.get("undone", false):
 		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): undo_door(mv, net, e))))
+	# A Grapple or Shove: the target's side when the DM's card was missed (the user, 2026-12-11: "if
+	# the dm missed it, it needs to be a avaliable button vlick roll in the history"), then its
+	# result can be overruled from here too.
+	elif dm and str(e.get("k", "")) == "grapple" and not e.get("undone", false) and str(e.get("to_id", "")) != "":
+		var HitCard = load("res://ui/hit_card.gd")
+		var G = load("res://core/grapple.gd")
+		if not e.has("them"):
+			if not load("res://core/monsters.gd").stats(str(net.table_token(str(e.to_id)).get("art", ""))).is_empty():
+				row.add_child(K.center_v(mv._chip(K.L("Roll its side", t.fb, 12, t.text), func(): HitCard.dm_grapple(mv.get_tree(), t, e, net))))
+		else:
+			var flip: String = "It resists" if e.get("won", false) else ("It's " + str(G.won_said(e)))
+			row.add_child(K.center_v(mv._chip(K.L(flip, t.fb, 12, t.text), func(): HitCard.grapple_flip(net, e))))
+	# The player's backup (the user, 2026-12-11: "it's a good back up option incase it's missed for
+	# the players"): a save the DM asked of this device that was never rolled (its card closed with
+	# the app, the phone asleep): Roll my save, as the card would have.
+	if not dm and net.save_missed(e):
+		row.add_child(K.center_v(mv._chip(K.L("Roll my save", t.fb, 12, t.text), func(): net.roll_missed(str(e.id)))))
 	return row
 
 # The DM's Undo on a door's line: the door as it was, on every screen, and the line marked.
