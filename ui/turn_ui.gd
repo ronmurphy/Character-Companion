@@ -578,8 +578,10 @@ func _attack_rows(m: Dictionary) -> Control:
 	var box := K.VB(4)
 	for r in rows:
 		var tk: Dictionary = r.tk
-		var near: bool = r.far >= 0 and r.far <= reach
-		var where := "in reach" if near else ("not here" if r.out else ("away" if r.far < 0 else "%d sq" % r.far))
+		# Not across a wall, a window or a shut door (the user, 2026-12-10).
+		var near: bool = r.far >= 0 and r.far <= reach and _map.reaches(me, tk, reach)
+		var walled: bool = r.far >= 0 and r.far <= reach and not near
+		var where := "in reach" if near else ("not here" if r.out else ("away" if r.far < 0 else ("behind a wall" if walled else "%d sq" % r.far)))
 		var mp = _map
 		var face := K.drawn(Vector2(24, 24), func(c: Control): mp._draw_token(c, tk, c.size / 2.0, c.size.x / 2.0 - 1 * K.S, false))
 		var cur: bool = str(tk.get("id", "")) == now and now != ""
@@ -640,10 +642,13 @@ func _move_monster(id: String, at: String) -> void:
 	var ft := MP.feet(mp.current())
 	var nm := str(tk.get("name", "It"))
 	var said := ""
+	var door := (" It opens the door." if int(r.get("doors", 0)) == 1 else " It opens %d doors." % int(r.doors)) if int(r.get("doors", 0)) > 0 else ""
 	if int(r.moved) > 0 and r.reached:
-		said = "%s moved %d ft to %s." % [nm, int(r.moved) * ft, who]
+		said = "%s moved %d ft to %s.%s" % [nm, int(r.moved) * ft, who, door]
 	elif int(r.moved) > 0:
-		said = "%s moved %d ft toward %s: still %d squares away." % [nm, int(r.moved) * ft, who, int(r.far)]
+		said = "%s moved %d ft toward %s: still %d squares away.%s" % [nm, int(r.moved) * ft, who, int(r.far), door]
+	elif r.reached:
+		said = "%s opens the door: %s is in reach." % [nm, who] if door != "" else "%s is already in reach of %s." % [nm, who]
 	else:
 		said = "%s can't get any closer to %s this turn." % [nm, who]
 	mp.map_note(said, Callable(), 4.0)

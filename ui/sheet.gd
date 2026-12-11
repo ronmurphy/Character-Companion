@@ -3011,10 +3011,16 @@ func _aim_first(what: String, reach_ft: int, max_ft := -1) -> String:
 	# 2026-12-07). Out of reach (you moved, or a bow's target and now a dagger: the review,
 	# 2026-12-07), the question again. A ranged weapon reaches to its long range (max_ft).
 	# Another one: tap its token, or "Target: … · change" in the turn strip's Attack list.
+	# An enemy come up beside you while your target is further off (the user, 2026-12-10:
+	# "immediate threats"): the question again, saying who.
 	var tg: Dictionary = get_tree().root.get_node("TableNet").my_target()
-	if not tg.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) and TargetPick.can_reach(get_tree(), str(tg.get("id", "")), max_ft if max_ft > 0 else reach_ft):
+	var up := TargetPick.threat_near(get_tree(), str(tg.get("id", ""))) if not tg.is_empty() else {}
+	if not tg.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) and TargetPick.can_reach(get_tree(), str(tg.get("id", "")), max_ft if max_ft > 0 else reach_ft) and up.is_empty():
 		return " → " + str(tg.get("name", ""))
-	var r: Dictionary = await TargetPick.ask(get_tree(), t, what, reach_ft, max_ft)
+	var why := ("%s is right beside you." % str(up.get("name", "An enemy"))) if not up.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) else ""
+	var r: Dictionary = await TargetPick.ask(get_tree(), t, what, reach_ft, max_ft, why)
+	if not up.is_empty() and not r.has("cancel"):
+		TargetPick.told(str(tg.get("id", "")), str(up.get("id", "")))
 	if r.get("move", false):
 		_move_first(what)  # nothing rolled
 		return "-"

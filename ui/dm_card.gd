@@ -875,22 +875,28 @@ static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary) -> D
 	var m := RegEx.create_from_string("reach (\\d+) ft").search(str(a.get("desc", "")))
 	var reach := maxi(1, (int(m.get_string(1)) if m != null else 5) / ft)
 	var far0 := gap(tk, toks[j], mv)
-	if far0 <= reach:
+	# In reach with nothing between them: no wall, window or shut door (the user, 2026-12-10).
+	if mv.reaches(tk, toks[j], reach):
 		return out
 	var who := str(toks[j].get("name", ""))
 	# Not its turn (an opportunity attack, or no fight running): it stays put, and the card says so.
 	if not mv.is_turn_of(tk):
 		var net = TableNet.running(mv.get_tree())
 		var why := "it isn't its turn" if net != null and net.in_fight() else "no fight is running (Fight! starts one)"
-		out.lines.append(["%s is %d squares away: it doesn't move, %s." % [who, far0, why], 13, t.accent])
+		var where := ("%s is behind a wall" % who) if far0 <= reach else ("%s is %d squares away" % [who, far0])
+		out.lines.append(["%s: it doesn't move, %s." % [where, why], 13, t.accent])
 		return out
 	var r: Dictionary = await mv.walk_into_reach(i, j, reach)
+	if int(r.get("doors", 0)) > 0:
+		out.lines.append(["Opens the door." if int(r.doors) == 1 else "Opens %d doors." % int(r.doors), 13, t.text2])
 	if int(r.moved) > 0:
 		out.lines.append(["Moves %d ft to %s." % [int(r.moved) * ft, who] if r.reached else "Moves %d ft toward %s." % [int(r.moved) * ft, who], 13, t.text2])
 	if not r.reached:
 		out.ok = false
 		state["blocked"] = str(a.name)
-		out.lines.append(["%s is out of reach this turn (%d squares away). Roll again to roll anyway." % [who, int(r.far)], 13, t.accent])
+		var far := int(r.far)
+		var said := ("%s is behind a wall, with no way round this turn." % who) if far >= 0 and far <= reach else ("%s is out of reach this turn (%d squares away)." % [who, far])
+		out.lines.append([said + " Roll again to roll anyway.", 13, t.accent])
 	return out
 
 # After its roll, on its turn: "Missed: move or end?" (the user, 2026-12-07): Move while it has
@@ -1042,7 +1048,9 @@ static func _pick_target(mv, state: Dictionary) -> void:
 		if tk.get("me", false):
 			dev = TableNet.device_id() if net != null else ""
 		var far := -1 if bench.has(i) or me.is_empty() else gap(me, tk, mv)
-		rows.append({"tk": tk, "dev": dev, "far": far, "i": i, "out": bench.has(i)})
+		# Across a wall, a window or a shut door: not in reach (the user, 2026-12-10).
+		var walled: bool = far >= 0 and far <= reach and not mv.reaches(me, tk, reach)
+		rows.append({"tk": tk, "dev": dev, "far": far, "i": i, "out": bench.has(i), "walled": walled})
 	rows.sort_custom(func(x, y): return (x.far if x.far >= 0 else 9999) < (y.far if y.far >= 0 else 9999))
 	var v := K.VB(6, [K.L("Who is it attacking?", t.fh, 18, t.text)])
 	var out := []
@@ -1073,13 +1081,13 @@ static func _target_row(mv, state: Dictionary, row: Dictionary, reach: int) -> C
 	var t: Dictionary = mv.t
 	var tk: Dictionary = row.tk
 	var nm := str(tk.get("name", ""))
-	var near: bool = row.far >= 0 and row.far <= reach
+	var near: bool = row.far >= 0 and row.far <= reach and not row.get("walled", false)
 	var face := K.drawn(Vector2(40, 40), func(c: Control):
 		mv._draw_token(c, tk, c.size / 2.0, c.size.x / 2.0 - 2 * K.S, false))
 	var info := target_info_for(mv, str(row.dev))
 	var mid := K.VB(4, [K.L(nm, t.fb, 15, t.text)])
 	var right := K.VB(4, [])
-	var where := "in reach" if near else ("not here" if row.get("out", false) else ("away" if row.far < 0 else ("%d square%s" % [row.far, "" if row.far == 1 else "s"])))
+	var where := "in reach" if near else ("not here" if row.get("out", false) else ("away" if row.far < 0 else ("behind a wall" if row.get("walled", false) else ("%d square%s" % [row.far, "" if row.far == 1 else "s"]))))
 	right.add_child(K.L(where, t.fb, 12, t.accent if near else t.text2, HORIZONTAL_ALIGNMENT_RIGHT))
 	if not info.is_empty():
 		var hp: int = info.hp

@@ -9,6 +9,7 @@ extends Control
 
 const K := preload("res://ui/kit.gd")
 const Monsters := preload("res://core/monsters.gd")
+const Walls := preload("res://core/walls.gd")
 const Themes := preload("res://ui/themes.gd")
 
 signal done(r: Dictionary)
@@ -70,11 +71,13 @@ static func wanted(tree: SceneTree) -> bool:
 	return net != null and net.role != "" and net.is_my_turn() and not net.is_dm()
 
 # max_ft: how far it reaches at all (a bow's long range); your target further than that gets the
-# out-of-reach row. {id, name}, {cancel}, {cancel, move} (Move first), or {skip}.
-static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_ft := -1) -> Dictionary:
+# out-of-reach row. why: a line under the question (an enemy beside you: threat_near). {id, name},
+# {cancel}, {cancel, move} (Move first), or {skip}.
+static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_ft := -1, why := "") -> Dictionary:
 	if not wanted(tree):
 		return {"skip": true}
 	var p = load("res://ui/target_pick.gd").new()
+	p._why = why
 	if not p.setup(tree, theme, what, reach_ft, max_ft):
 		p.free()
 		return {"skip": true}
@@ -99,6 +102,7 @@ static func ask_from(tree: SceneTree, theme: Dictionary, what: String, from_id: 
 	return r
 
 var _from := ""  # a summoned weapon's token id: distances from it, and it's its target, not yours
+var _why := ""  # a line under the question (ask's why)
 
 # The table's tokens: the map's on screen when there is one, else the net's copy.
 func _find(tree: SceneTree) -> void:
@@ -143,6 +147,44 @@ static func can_reach(tree: SceneTree, target_id: String, reach_ft: int) -> bool
 		if tk is Dictionary and str(tk.get("id", "")) == target_id:
 			return reaches(f.toks[f.mine], tk, reach_ft)
 	return true
+
+# An enemy right beside my token (5 ft) while my target isn't (the user, 2026-12-10: Eri's Fire
+# Bolt went to a far one; "a check for 'immediate threats', that is, if their target moved, and
+# another enemy got in range, then to show the target picker again"): the nearest such, else {}.
+# Asked about once: picked again with that one beside you (a far target kept on purpose), it isn't
+# asked again for the same two (told).
+static var _told := {}
+
+static func threat_near(tree: SceneTree, target_id: String) -> Dictionary:
+	var f := table_toks(tree)
+	if f.mine < 0 or target_id == "":
+		return {}
+	var me: Dictionary = f.toks[f.mine]
+	# Across a wall, a window or a shut door isn't beside you (core/walls.gd in_reach).
+	var rec: Dictionary = f.map.current() if f.map != null else (f.net.host_rec() if f.net != null else {})
+	var walls: Array = Walls.of(rec)
+	var rect := func(x: Dictionary) -> Rect2i: return Rect2i(int(x.get("c", 0)), int(x.get("r", 0)), _span(x), _span(x))
+	var best := {}
+	var best_d := 2
+	for tk in f.toks:
+		if not (tk is Dictionary) or not _monster(tk) or str(tk.get("id", "")) == "":
+			continue
+		if tk.has("hp") and int(tk.hp) <= 0:
+			continue
+		var d := gap(me, tk)
+		if d <= 1 and not Walls.in_reach(walls, rect.call(me), rect.call(tk), 1):
+			d = 99
+		if str(tk.id) == target_id:
+			if d <= 1:
+				return {}  # your target is beside you too
+			continue
+		if d < best_d and not _told.has(target_id + "|" + str(tk.id)):
+			best = tk
+			best_d = d
+	return best
+
+static func told(target_id: String, threat_id: String) -> void:
+	_told[target_id + "|" + threat_id] = true
 
 # Not a player's: a monster or NPC the DM put down (with a picture or without).
 static func _monster(tk: Dictionary) -> bool:
@@ -193,7 +235,14 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	K.full(dim)
 	add_child(dim)
 	K.on_tap(dim, _finish.bind({"cancel": true}))
-	var v := K.VB(6, [K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.L("Who does it go for?" if from_id != "" else "Who are you attacking?", t.fh, 18, t.text)])
+	# Its top drags it, and it stays where it's put (the user, 2026-12-10; ui/kit.gd drag_keep).
+	var head := K.VB(4, [K.grip(t), K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.L("Who does it go for?" if from_id != "" else "Who are you attacking?", t.fh, 18, t.text)])
+	head.name = "Grip"
+	if _why != "":
+		var why := K.L(_why, t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		why.name = "Why"
+		head.add_child(why)
+	var v := K.VB(6, [head])
 	# No map on this screen (a phone held upright): a still picture of the table's map above the
 	# list, names over the tokens, to see who's where (the user's pick A, 2026-12-08).
 	if _map == null and _net != null:
@@ -238,17 +287,10 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	var w := minf(380 * K.S, vs.x - 24 * K.S)
 	card.custom_minimum_size.x = w
 	add_child(card)
+	card.name = "Card"
+	K.drag_keep(card, head, "pick")
 	# Measured once it's in the tree (before, the rows aren't their full height yet).
-	var place := func():
-		if is_instance_valid(card):
-			var s := get_viewport_rect().size
-			# Below the round counter when it's across the top (the user, 2026-12-07: they overlapped).
-			var top := maxf(12 * K.S, load("res://ui/turn_ui.gd").top_clear(get_tree(), Rect2(Vector2((s.x - w) / 2.0, 0), Vector2(w, s.y))) + 10 * K.S)
-			sc.custom_minimum_size.y = 0
-			var rest := card.get_combined_minimum_size().y
-			sc.custom_minimum_size.y = clampf(list.get_combined_minimum_size().y + 4 * K.S, 60 * K.S, maxf(60 * K.S, minf(s.y * 0.6, s.y - top - 12 * K.S - rest)))
-			card.size = Vector2(w, 0)
-			card.position = Vector2((s.x - w) / 2.0, maxf(top, (s.y - card.get_combined_minimum_size().y) / 2.0))
+	var place := func(): K.place_card(self, card, sc, list, w, "pick")
 	place.call_deferred()
 	tree.process_frame.connect(place, CONNECT_ONE_SHOT)
 	return true

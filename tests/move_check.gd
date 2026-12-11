@@ -5,7 +5,8 @@
 # walking into a hidden room reveals it when the DM has Auto-reveal on, and its Undo keeps it
 # hidden while they stand there.
 #   godot --headless --path app -s res://tests/move_check.gd -- DIR [OUT]
-# With OUT and a window (godot-offscreen.sh), it saves monster-turn.png and nogo-brush.png there.
+# With OUT and a window (godot-offscreen.sh), it saves monster-turn.png, nogo-brush.png and
+# picker-beside.png there.
 extends SceneTree
 
 const K := preload("res://ui/kit.gd")
@@ -313,6 +314,156 @@ func _run() -> void:
 		ids[ar[q]] = true
 	print("areas on 60 x 40 with 12 rooms: %d ms" % took)
 	eq("60 × 40, 12 closed rooms: 13 areas, under 3 s", [ids.size(), took < 3000], [13, true])
+
+	# 7. Walls and doors on a monster's walk (the user, 2026-12-10: two bandits attacked Eri from "the
+	# other side of the wall"; "check through a door and to use it / walk through").
+	rec["walls"] = []
+	rec["nogo"] = []
+	rec["fog"] = false
+	var hall := PackedVector2Array([Vector2(10, 2), Vector2(16, 2), Vector2(16, 9), Vector2(10, 9)])
+	var hroom := Walls.new_room(hall)
+	rec["rooms"] = [hroom]
+	Walls.outline(rec.walls, hall, str(hroom.id))
+	Walls.put_door(rec.walls, PackedVector2Array([Vector2(10, 6)]), "door", true)
+	var di := -1
+	for k in rec.walls.size():
+		if str(rec.walls[k].get("k", "")) == "door":
+			di = k
+	var d0 := int(minf(Walls.a_of(rec.walls[di]).y, Walls.b_of(rec.walls[di]).y))  # the door's top: squares (9, d0) | (10, d0)
+	eri = mv.current().tokens[1]
+	eri.c = 10
+	eri.r = d0 - 2
+	gob.c = 9
+	gob.r = d0 - 2
+	eq("side by side across the wall: not in reach; with no wall, it would be", [Walls.in_reach(rec.walls, Rect2i(9, d0 - 2, 1, 1), Rect2i(10, d0 - 2, 1, 1), 1), Walls.in_reach([], Rect2i(9, d0 - 2, 1, 1), Rect2i(10, d0 - 2, 1, 1), 1), mv.reaches(gob, eri, 1)], [false, true, false])
+	var ap2 := Fight.approach(Vector2i(9, d0 - 2), 1, Rect2i(10, d0 - 2, 1, 1), 1, [], [], 20, 12, 20, rec.walls, {}, true)
+	var inside := func(q: Vector2i) -> bool: return q.x >= 10 and q.x < 16 and q.y >= 2 and q.y < 9
+	eq("approach: in through the door (opened before step 2), 4 steps, ends inside beside her", [ap2.reached, ap2.path.size(), ap2.doors, inside.call(ap2.path[-1])], [true, 4, [[2, di]], true])
+	var ap3 := Fight.approach(Vector2i(9, d0 - 2), 1, Rect2i(10, d0 - 2, 1, 1), 1, [], [], 20, 12, 20, rec.walls)
+	eq("without opening doors (a shut one stops it): no way in, not 'in reach' by the wall", [ap3.reached, ap3.path.any(func(q): return inside.call(q))], [false, false])
+	mv.monster_turn.moved = 0
+	rows = tu._attack_rows(tu._monster_now())
+	tu.add_child(rows)
+	var labels := rows.find_children("*", "Label", true, false).map(func(l): return l.text)
+	eq("Eri's row: 'behind a wall', with Move", [labels.has("behind a wall"), labels.has("in reach"), _names(rows, "Move").size()], [true, false, 1])
+	rows.queue_free()
+	await tu._move_monster("g1", "p1")
+	eq("Move: through the door (now open), inside beside her, 20 ft used", [rec.walls[di].get("open", false), inside.call(Vector2i(int(gob.c), int(gob.r))), mv.reaches(gob, eri, 1), mv.squares_left(gob)], [true, true, true, 2])
+	# The attack's walk-in on its card does the same, and says so.
+	rec.walls[di]["open"] = false
+	gob.c = 9
+	gob.r = d0 - 2
+	gob["target"] = "p1"
+	mv.monster_turn.moved = 0
+	var DmCard = load("res://ui/dm_card.gd")
+	var ci: Dictionary = await DmCard._close_in(mv, gob, {"name": "Scimitar", "desc": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target."}, {})
+	var said: Array = ci.lines.map(func(x): return str(x[0]))
+	eq("Scimitar on its card: 'Opens the door.', 'Moves 20 ft to Eri.', rolls", [said.has("Opens the door."), said.has("Moves 20 ft to Eri."), ci.ok], [true, true, true])
+	# Already at the shut door, Eri just inside it: it opens the door and attacks, no step.
+	rec.walls[di]["open"] = false
+	gob.c = 9
+	gob.r = d0
+	eri.c = 10
+	eri.r = d0
+	var ap4 := Fight.approach(Vector2i(9, d0), 1, Rect2i(10, d0, 1, 1), 1, [], [], 20, 12, 20, rec.walls, {}, true)
+	eq("at the shut door: no step, the door opens for the attack", [ap4.reached, ap4.path.size(), ap4.doors], [true, 0, [[0, di]]])
+	# A room with no door: it can't get in, and the card says she's behind a wall.
+	rec.walls.remove_at(di)
+	Walls.outline(rec.walls, hall, str(hroom.id))
+	gob.c = 9
+	gob.r = d0 - 2
+	eri.r = d0 - 2
+	mv.monster_turn.moved = 0
+	DmCard._state(mv, gob).erase("blocked")
+	ci = await DmCard._close_in(mv, gob, {"name": "Scimitar", "desc": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target."}, {})
+	said = ci.lines.map(func(x): return str(x[0]))
+	eq("no door: no roll, 'behind a wall, with no way round'", [ci.ok, said.any(func(x): return x.begins_with("Eri is behind a wall, with no way round"))], [false, true])
+	if ci.ok or not said.any(func(x): return x.begins_with("Eri is behind a wall")):
+		print(said)
+
+	# 8. An enemy beside you while your target is far (the user, 2026-12-10: Eri's Fire Bolt went to a
+	# far one; "if their target moved, and another enemy got in range, then to show the target
+	# picker again").
+	var TargetPick = load("res://ui/target_pick.gd")
+	rec["walls"] = []
+	var toks: Array = mv.current().tokens
+	toks.append({"id": "me1", "name": "Lia", "me": true, "c": 1, "r": 10})
+	toks.append({"id": "g2", "name": "Goblin 2", "art": "goblin", "c": 2, "r": 10, "hp": 7})
+	gob.c = 12
+	gob.r = 2
+	await frames(2)
+	eq("your target far, Goblin 2 beside you: it's the threat", str(TargetPick.threat_near(self, "g1").get("id", "")), "g2")
+	eq("your target is Goblin 2: no threat", TargetPick.threat_near(self, "g2").is_empty(), true)
+	toks[-1].hp = 0
+	eq("Goblin 2 down at 0 HP: no threat", TargetPick.threat_near(self, "g1").is_empty(), true)
+	toks[-1].hp = 7
+	rec.walls.append(Walls.make(Vector2(2, 9), Vector2(2, 12)))
+	eq("Goblin 2 across a wall: no threat", TargetPick.threat_near(self, "g1").is_empty(), true)
+	rec.walls = []
+	TargetPick.told("g1", "g2")
+	eq("asked once (the far one kept on purpose): not asked again for the same two", TargetPick.threat_near(self, "g1").is_empty(), true)
+	TargetPick._told = {}
+
+	# 9. The picker: says why, drags by its top, and opens where it was put (the user, 2026-12-10:
+	# "needs to be able to be dragged and then remember where it was put at").
+	var pk = TargetPick.new()
+	pk._why = "Goblin 2 is right beside you."
+	eq("the picker opens", pk.setup(self, t, "Fire Bolt", 120), true)
+	root.add_child(pk)
+	await frames(4)
+	var card: Control = pk.find_child("Card", true, false)
+	var head: Control = pk.find_child("Grip", true, false)
+	var why: Label = pk.find_child("Why", true, false)
+	eq("its line says who's beside you", why.text if why != null else "", "Goblin 2 is right beside you.")
+	if out != "":
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(out.path_join("picker-beside.png"))
+	var was: Vector2 = card.global_position
+	var at0: Vector2 = head.get_global_rect().get_center()
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = at0
+	press.global_position = at0
+	head.gui_input.emit(press)  # straight to its top (a headless window routes no mouse)
+	for k in range(1, 6):
+		var mm := InputEventMouseMotion.new()
+		mm.position = at0 + Vector2(-20, 14) * k
+		mm.global_position = mm.position
+		mm.button_mask = MOUSE_BUTTON_MASK_LEFT
+		head.gui_input.emit(mm)
+	var rel := press.duplicate()
+	rel.pressed = false
+	rel.position = at0 + Vector2(-100, 70)
+	rel.global_position = rel.position
+	head.gui_input.emit(rel)
+	await frames(2)
+	var vsz: Vector2 = card.get_viewport_rect().size
+	var want: Vector2 = (was + Vector2(-100, 70)).clamp(Vector2.ZERO, (vsz - card.size).max(Vector2.ZERO)) - was  # on screen whole (a narrow window: the left edge)
+	eq("dragged by its top: moved 100 left (to the edge at most), 70 down", (card.global_position - was).distance_to(want) < 0.5, true)
+	if (card.global_position - was).distance_to(want) >= 0.5:
+		print("moved ", card.global_position - was, " want ", want)
+	var cf := ConfigFile.new()
+	cf.load("user://app.cfg")
+	eq("its place kept on this device", cf.has_section_key("places", "pick"), true)
+	var put: Vector2 = card.global_position
+	pk._finish({"cancel": true})
+	await frames(2)
+	var pk2 = TargetPick.new()
+	pk2.setup(self, t, "Longsword", 5)
+	root.add_child(pk2)
+	await frames(4)
+	var card2: Control = pk2.find_child("Card", true, false)
+	eq("the next one opens where it was put", card2.global_position.distance_to(put) < 2.0, true)
+	if card2.global_position.distance_to(put) >= 2.0:
+		print("put ", put, " opened ", card2.global_position)
+	eq("no enemy beside you: no line", pk2.find_child("Why", true, false), null)
+	pk2._finish({"cancel": true})
+	# The heal picker ("Who is it for?") keeps the same place.
+	eq("the heal picker uses the same drag", FileAccess.get_file_as_string("res://ui/heal_pick.gd").contains("K.drag_keep(card, head, \"pick\")"), true)
+	toks.pop_back()
+	toks.pop_back()
 
 	net.role = ""
 	net.shared_file = ""

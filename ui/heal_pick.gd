@@ -95,8 +95,11 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 	K.full(dim)
 	add_child(dim)
 	K.on_tap(dim, _finish.bind({"cancel": true}))
-	var v := K.VB(6, [K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+	# Its top drags it; kept where the attack's picker is kept (ui/kit.gd drag_keep, "pick").
+	var head := K.VB(4, [K.grip(t), K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
 		K.L("Who takes it? Tick each one" if _harm else ("Who is it for?" if _most == 1 else "Who is it for? (up to %d)" % _most), t.fh, 18, t.text)])
+	head.name = "Grip"
+	var v := K.VB(6, [head])
 	# No map on this screen (a phone held upright): the still picture of the table's map, as the attack's.
 	var map_on := false
 	for m in tree.get_nodes_in_group("cc_maps"):
@@ -137,17 +140,13 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 	var w := minf(380 * K.S, vs.x - 24 * K.S)
 	card.custom_minimum_size.x = w
 	add_child(card)
+	card.name = "Card"
+	K.drag_keep(card, head, "pick")
 	var place := func():
 		if is_instance_valid(card):
-			var s := get_viewport_rect().size
-			w = minf(380 * K.S, s.x - 24 * K.S)  # the screen it's on
+			w = minf(380 * K.S, get_viewport_rect().size.x - 24 * K.S)  # the screen it's on
 			card.custom_minimum_size.x = w
-			var top := maxf(12 * K.S, load("res://ui/turn_ui.gd").top_clear(get_tree(), Rect2(Vector2((s.x - w) / 2.0, 0), Vector2(w, s.y))) + 10 * K.S)
-			sc.custom_minimum_size.y = 0
-			var rest := card.get_combined_minimum_size().y
-			sc.custom_minimum_size.y = clampf(list.get_combined_minimum_size().y + 4 * K.S, 60 * K.S, maxf(60 * K.S, minf(s.y * 0.6, s.y - top - 12 * K.S - rest)))
-			card.size = Vector2(w, 0)
-			card.position = Vector2((s.x - w) / 2.0, maxf(top, (s.y - card.get_combined_minimum_size().y) / 2.0))
+			K.place_card(self, card, sc, list, w, "pick")
 	place.call_deferred()
 	tree.process_frame.connect(place, CONNECT_ONE_SHOT)
 

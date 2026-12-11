@@ -286,8 +286,18 @@ static func squares_between(a: Vector2i, b: Vector2i) -> int:
 # but itself), cols / rows: the map's squares (0: no edge), steps: how far it may go.
 # Returns {path: [Vector2i...] (each square stepped onto, not the start), reached: bool}. Out of
 # reach this turn: the path toward the target as far as it may go and still stop.
-static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Array, others: Array, cols: int, rows: int, steps: int, walls: Array = [], nogo := {}) -> Dictionary:
+# Reach needs a clear line: no wall, window or shut door between them (the user, 2026-12-10: two
+# bandits attacked Eri from "the other side of the wall"; core/walls.gd reach_line).
+# doors: it goes through a shut door, opening it (the user: "check through a door and to use it /
+# walk through"); then doors: [[k, wall index]…], each shut door opened before step k of the path
+# (path.size(): the one its attack goes through, from where it stops).
+static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Array, others: Array, cols: int, rows: int, steps: int, walls: Array = [], nogo := {}, doors := false) -> Dictionary:
+	var shut_walls := walls
+	if doors:
+		walls = Walls.doors_open(walls)
+	var by := Walls.by_square(walls, cols, rows)  # the walls near each step, looked up (a big map)
 	var me := func(at: Vector2i) -> Rect2i: return Rect2i(at, Vector2i(n, n))
+	var clear := func(at: Vector2i) -> bool: return walls.is_empty() or Walls.in_reach(walls, me.call(at), goal, reach)
 	var dist := func(at: Vector2i) -> int:
 		var dx := maxi(0, maxi(goal.position.x - (at.x + n - 1), at.x - (goal.end.x - 1)))
 		var dy := maxi(0, maxi(goal.position.y - (at.y + n - 1), at.y - (goal.end.y - 1)))
@@ -297,8 +307,8 @@ static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Arr
 			if r.intersects(o):
 				return true
 		return false
-	if dist.call(from) <= reach:
-		return {"path": [], "reached": true}
+	if dist.call(from) <= reach and clear.call(from):
+		return {"path": [], "reached": true, "doors": _doors_opened(shut_walls, from, [], n, goal, reach) if doors else []}
 	var prev := {from: from}
 	var depth := {from: 0}
 	var q := [from]
@@ -311,7 +321,7 @@ static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Arr
 		head += 1
 		var stop_ok: bool = at == from or not hits.call(me.call(at), others)
 		var d: int = dist.call(at)
-		if stop_ok and d <= reach and at != from:
+		if stop_ok and d <= reach and at != from and clear.call(at):
 			best = at
 			found = true
 			break
@@ -327,7 +337,7 @@ static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Arr
 					continue
 				if hits.call(me.call(nx), foes) or goal.intersects(me.call(nx)):
 					continue
-				if walls.size() and Walls.blocks(walls, at, nx, n):
+				if Walls.blocks_by(by, at, nx, n):
 					continue  # a wall or a closed door (core/walls.gd)
 				if Walls.nogo_hits(nogo, nx, n):
 					continue  # a no-go square the DM put down (a river, a pit)
@@ -340,9 +350,30 @@ static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Arr
 		path.push_front(cur)
 		cur = prev[cur]
 	if path.size() <= steps:
-		return {"path": path, "reached": found}
+		return {"path": path, "reached": found, "doors": _doors_opened(shut_walls, from, path, n, goal, reach if found else -1) if doors else []}
 	# Too far this turn: as far along as it may go, back to a square it may stop on.
 	var cut := path.slice(0, steps)
 	while cut.size() and hits.call(me.call(cut[cut.size() - 1]), others):
 		cut.pop_back()
-	return {"path": cut, "reached": false}
+	return {"path": cut, "reached": false, "doors": _doors_opened(shut_walls, from, cut, n, goal, -1) if doors else []}
+
+# The shut doors a walk opens: [[k, wall index]…], before step k of the path; at k = path.size(),
+# the one between where it stops and the target its attack goes through (reach -1: no attack).
+static func _doors_opened(walls: Array, from: Vector2i, path: Array, n: int, goal: Rect2i, reach: int) -> Array:
+	var out := []
+	var seen := {}
+	var at := from
+	for k in path.size():
+		for wi in Walls.doors_on(walls, at, path[k], n):
+			if not seen.has(wi):
+				seen[wi] = true
+				out.append([k, wi])
+		at = path[k]
+	if reach >= 1 and not Walls.in_reach(walls, Rect2i(at, Vector2i(n, n)), goal, reach):
+		var line := Walls.reach_line(Walls.doors_open(walls), Rect2i(at, Vector2i(n, n)), goal, reach)
+		if line.size():
+			for wi in Walls.doors_on(walls, line[0], line[1]):
+				if not seen.has(wi):
+					seen[wi] = true
+					out.append([path.size(), wi])
+	return out

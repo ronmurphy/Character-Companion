@@ -3667,23 +3667,41 @@ func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
 		if not _is_monster(toks[k]) and not toks[k].has("of"):  # a summoned weapon blocks nobody (it's not a creature)
 			foes.append(rect.call(toks[k]))
 	var g: Dictionary = current().get("grid", {})
+	var walls: Array = Walls.of(current())
+	# Through doors: a shut one opens as it gets there (the user, 2026-12-10), on every screen.
 	var res := Fight.approach(Vector2i(int(tk.c), int(tk.r)), _span(tk), rect.call(toks[j]), reach, foes, others,
-		int(g.get("across", 0)), int(g.get("down", 0)), squares_left(tk), Walls.of(current()), Walls.nogo_of(current()))
+		int(g.get("across", 0)), int(g.get("down", 0)), squares_left(tk), walls, Walls.nogo_of(current()), true)
 	var path: Array = res.path
+	var opened := [0]  # a lambda can't change a number outside it, but can an array's
+	var open_doors := func(k: int):
+		for d in res.get("doors", []):
+			if int(d[0]) == k and int(d[1]) < walls.size():
+				walls[int(d[1])]["open"] = true
+				opened[0] += 1
+				walls_saved()
 	_walking = true
-	for sq in path:
-		tk.c = sq.x
-		tk.r = sq.y
+	for k in path.size():
+		open_doors.call(k)
+		tk.c = path[k].x
+		tk.r = path[k].y
 		_canvas.queue_redraw()
 		await get_tree().create_timer(0.14).timeout
 		if not is_inside_tree():
 			break
+	open_doors.call(path.size())  # the door its attack goes through
 	_walking = false
 	if path.size():
 		if is_turn_of(tk):
 			monster_turn.moved = int(monster_turn.moved) + path.size()
 		_changed()
-	return {"moved": path.size(), "reached": res.reached, "far": DmCard.gap(tk, toks[j], self)}
+	return {"moved": path.size(), "reached": res.reached, "far": DmCard.gap(tk, toks[j], self), "doors": opened[0]}
+
+# Whether token a reaches token b (reach: squares) with no wall, window or shut door between them
+# (core/walls.gd reach_line): a monster in reach across a wall isn't (the user, 2026-12-10).
+func reaches(a: Dictionary, b: Dictionary, reach: int) -> bool:
+	var ra := Rect2i(int(a.get("c", 0)), int(a.get("r", 0)), _span(a), _span(a))
+	var rb := Rect2i(int(b.get("c", 0)), int(b.get("r", 0)), _span(b), _span(b))
+	return Walls.in_reach(Walls.of(current()), ra, rb, reach)
 
 func _monster_turn(net) -> void:
 	if net == null or not net.in_fight() or not net.is_dm() or not is_visible_in_tree() or not _table_map(current()):

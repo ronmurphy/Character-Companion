@@ -265,6 +265,84 @@ static func on_hold(c: Control, fn: Callable) -> Control:
 				timer.stop())
 	return c
 
+# ---------- a card dragged by its top, kept where it was put ----------
+# The user, 2026-12-10: the target picker "needs to be able to be dragged and then remember where it
+# was put at". The handle is the card's top (its grip and title): its rows stay taps and its list
+# still scrolls. Kept on this device (user://app.cfg [places] key): across, the share of the room
+# left beside it; down, its top as a share of the screen's height, so it stays put through a turn
+# of the tablet and a longer list doesn't move its top.
+
+const PLACES := "user://app.cfg"
+
+# The short bar at the top of a card that drags.
+static func grip(t: Dictionary) -> Control:
+	var g := drawn(Vector2(40, 10), func(c: Control):
+		var w := 34 * S
+		var y := 4 * S
+		var col := Color(t.text2, 0.55)
+		c.draw_rect(Rect2(Vector2((c.size.x - w) / 2.0, y - 2 * S), Vector2(w, 4 * S)), col)
+		c.draw_circle(Vector2((c.size.x - w) / 2.0, y), 2 * S, col)  # round ends
+		c.draw_circle(Vector2((c.size.x + w) / 2.0, y), 2 * S, col))
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return g
+
+static func drag_keep(card: Control, handle: Control, key: String) -> void:
+	handle.mouse_filter = Control.MOUSE_FILTER_STOP
+	handle.mouse_default_cursor_shape = Control.CURSOR_MOVE
+	var st := {"down": Vector2.INF, "grab": Vector2.ZERO, "drag": false}
+	handle.gui_input.connect(func(ev: InputEvent):
+		if not is_instance_valid(card):
+			return
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			handle.accept_event()
+			if ev.pressed:
+				st.down = ev.global_position
+				st.grab = ev.global_position - card.global_position
+				st.drag = false
+				return
+			if st.drag:
+				var vs := card.get_viewport_rect().size
+				var cs := card.size
+				var cf := ConfigFile.new()
+				cf.load(PLACES)
+				cf.set_value("places", key, [snappedf(card.global_position.x / maxf(1.0, vs.x - cs.x), 0.001), snappedf(card.global_position.y / maxf(1.0, vs.y), 0.001)])
+				cf.save(PLACES)
+			st.down = Vector2.INF
+			st.drag = false
+		elif ev is InputEventMouseMotion and st.down != Vector2.INF:
+			handle.accept_event()
+			if not st.drag and ev.global_position.distance_to(st.down) >= 8 * S:
+				st.drag = true
+			if st.drag:
+				var vs := card.get_viewport_rect().size
+				card.global_position = (ev.global_position - st.grab).clamp(Vector2.ZERO, (vs - card.size).max(Vector2.ZERO)))
+
+# Where a card of this size was last put on this screen (on it whole), or Vector2.INF.
+static func kept_place(key: String, cs: Vector2, vs: Vector2) -> Vector2:
+	var cf := ConfigFile.new()
+	cf.load(PLACES)
+	var k = cf.get_value("places", key) if cf.has_section_key("places", key) else null
+	if not (k is Array) or (k as Array).size() != 2:
+		return Vector2.INF
+	var at := Vector2(clampf(float(k[0]), 0.0, 1.0) * maxf(0.0, vs.x - cs.x), clampf(float(k[1]), 0.0, 1.0) * vs.y)
+	return at.clamp(Vector2(0, 8 * S).min(vs), (vs - cs - Vector2(0, 8 * S)).max(Vector2.ZERO))
+
+# A picker's card (ui/target_pick.gd, ui/heal_pick.gd) on a full-screen host: its list `sc` as tall
+# as fits, then where the player last dragged it (kept under `key`), else in the middle, below the
+# round counter when that's across the top (the user, 2026-12-07: they overlapped).
+static func place_card(host: Control, card: Control, sc: Control, list: Control, w: float, key: String) -> void:
+	if not is_instance_valid(card) or not host.is_inside_tree():
+		return
+	var s := host.get_viewport_rect().size
+	var top := maxf(12 * S, load("res://ui/turn_ui.gd").top_clear(host.get_tree(), Rect2(Vector2((s.x - w) / 2.0, 0), Vector2(w, s.y))) + 10 * S)
+	sc.custom_minimum_size.y = 0
+	var rest := card.get_combined_minimum_size().y
+	sc.custom_minimum_size.y = clampf(list.get_combined_minimum_size().y + 4 * S, 60 * S, maxf(60 * S, minf(s.y * 0.6, s.y - top - 12 * S - rest)))
+	card.size = Vector2(w, 0)
+	var cs := Vector2(w, card.get_combined_minimum_size().y)
+	var kept := kept_place(key, cs, s)
+	card.position = kept if kept != Vector2.INF else Vector2((s.x - w) / 2.0, maxf(top, (s.y - cs.y) / 2.0))
+
 # ---------- small drawings ----------
 
 static func pips(total: int, filled: int, on: Color, off: Color, r := 6.0, kind := "circle") -> Control:

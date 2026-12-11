@@ -127,28 +127,100 @@ static func walk_steps(walls: Array, from: Vector2i, to: Vector2i, cols := 0, ro
 	var got := reach(walls, from, straight * 3 + 4, cols, rows, n, nogo)
 	return int(got.get(to, -1))
 
-# The map cut into areas a walk can't cross between (any of 8 ways, as reach): {square: area
-# number}, every square of the grid. doors_open: a door counts as a way through, shut or not (the
-# map's drawing, not the moment). The walls are sorted into the squares they touch first, so a big
-# map stays quick.
-static func areas(walls: Array, cols: int, rows: int, doors_open := true) -> Dictionary:
-	var ws := []
+# The walls with every door open (copies; the list given stays as it is): a monster's walk goes
+# through a shut door, opening it on its way (the user, 2026-12-10: "check through a door and to
+# use it / walk through"); the map tool's areas (the drawing, not the moment).
+static func doors_open(walls: Array) -> Array:
+	var out := []
 	for w in walls:
 		if w is Dictionary:
 			var x: Dictionary = w.duplicate()
-			if doors_open and str(x.get("k", "wall")) == "door":
+			if str(x.get("k", "wall")) == "door":
 				x["open"] = true
-			ws.append(x)
+			out.append(x)
+	return out
+
+# The shut doors a step crosses (from `from` to `to`, a creature n squares on a side): their
+# indices in walls.
+static func doors_on(walls: Array, from: Vector2i, to: Vector2i, n := 1) -> Array:
+	var out := []
+	for k in walls.size():
+		var w = walls[k]
+		if w is Dictionary and str(w.get("k", "wall")) == "door" and shut(w) and blocks([w], from, to, n):
+			out.append(k)
+	return out
+
+# Where a creature in rect `a` reaches one in rect `b` (reach: squares, 1 = side by side) with
+# nothing in between: a square of each, within reach, the line between their middles crossing no
+# wall, window or shut door (the user, 2026-12-10: bandits attacked Eri from "the other side of the
+# wall"). [a's square, b's square], or [] when every way is walled off or too far.
+static func reach_line(walls: Array, a: Rect2i, b: Rect2i, reach: int) -> Array:
+	var best := []
+	var best_d := 1 << 30
+	for ay in range(a.position.y, a.end.y):
+		for ax in range(a.position.x, a.end.x):
+			for by in range(b.position.y, b.end.y):
+				for bx in range(b.position.x, b.end.x):
+					var p := Vector2i(ax, ay)
+					var q := Vector2i(bx, by)
+					var d := maxi(absi(p.x - q.x), absi(p.y - q.y))
+					if d > reach or d >= best_d or blocks(walls, p, q):
+						continue
+					best = [p, q]
+					best_d = d
+	return best
+
+static func in_reach(walls: Array, a: Rect2i, b: Rect2i, reach: int) -> bool:
+	if walls.is_empty():
+		var dx := maxi(0, maxi(b.position.x - (a.end.x - 1), a.position.x - (b.end.x - 1)))
+		var dy := maxi(0, maxi(b.position.y - (a.end.y - 1), a.position.y - (b.end.y - 1)))
+		return maxi(dx, dy) <= reach
+	return not reach_line(walls, a, b, reach).is_empty()
+
+# The walls sorted into the squares they touch, so a search looks only at those near a step (a big
+# map has hundreds of pieces: round rooms): {Vector2i: [wall…]}. cols / rows: the grid (0: no edge).
+static func by_square(walls: Array, cols := 0, rows := 0) -> Dictionary:
 	var by := {}
-	for w in ws:
+	for w in walls:
+		if not (w is Dictionary):
+			continue
 		var a := a_of(w)
 		var b := b_of(w)
-		for cx in range(maxi(0, floori(minf(a.x, b.x) - 0.01)), mini(cols - 1, floori(maxf(a.x, b.x) + 0.01)) + 1):
-			for cy in range(maxi(0, floori(minf(a.y, b.y) - 0.01)), mini(rows - 1, floori(maxf(a.y, b.y) + 0.01)) + 1):
+		var x0 := floori(minf(a.x, b.x) - 0.01)
+		var x1 := floori(maxf(a.x, b.x) + 0.01)
+		var y0 := floori(minf(a.y, b.y) - 0.01)
+		var y1 := floori(maxf(a.y, b.y) + 0.01)
+		if cols > 0:
+			x0 = maxi(-1, x0)
+			x1 = mini(cols, x1)
+		if rows > 0:
+			y0 = maxi(-1, y0)
+			y1 = mini(rows, y1)
+		for cx in range(x0, x1 + 1):
+			for cy in range(y0, y1 + 1):
 				var k := Vector2i(cx, cy)
 				if not by.has(k):
 					by[k] = []
 				by[k].append(w)
+	return by
+
+# blocks, looking only at the walls near the step (by_square): the squares both ends cover.
+static func blocks_by(by: Dictionary, from: Vector2i, to: Vector2i, n := 1) -> bool:
+	if by.is_empty():
+		return false
+	var near := []  # a wall in two of the squares is looked at twice: no harm
+	for cy in range(mini(from.y, to.y), maxi(from.y, to.y) + n):
+		for cx in range(mini(from.x, to.x), maxi(from.x, to.x) + n):
+			near.append_array(by.get(Vector2i(cx, cy), []))
+	return near.size() > 0 and blocks(near, from, to, n)
+
+# The map cut into areas a walk can't cross between (any of 8 ways, as reach): {square: area
+# number}, every square of the grid. open_doors: a door counts as a way through, shut or not (the
+# map's drawing, not the moment). The walls are sorted into the squares they touch first, so a big
+# map stays quick.
+static func areas(walls: Array, cols: int, rows: int, open_doors := true) -> Dictionary:
+	var ws := doors_open(walls) if open_doors else walls.filter(func(w): return w is Dictionary)
+	var by := by_square(ws, cols, rows)
 	var out := {}
 	var n := 0
 	for y in rows:
@@ -167,10 +239,7 @@ static func areas(walls: Array, cols: int, rows: int, doors_open := true) -> Dic
 						var nx := at + Vector2i(dx, dy)
 						if (dx == 0 and dy == 0) or out.has(nx) or nx.x < 0 or nx.y < 0 or nx.x >= cols or nx.y >= rows:
 							continue
-						var near := []
-						for k in [at, nx, Vector2i(at.x, nx.y), Vector2i(nx.x, at.y)]:
-							near.append_array(by.get(k, []))
-						if near.size() and blocks(near, at, nx):
+						if blocks_by(by, at, nx):
 							continue
 						out[nx] = n
 						q.append(nx)
