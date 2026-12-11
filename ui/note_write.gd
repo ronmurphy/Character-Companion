@@ -109,7 +109,12 @@ func choices() -> Array:
 	var me := TableNet.device_id()
 	var dm: String = net.dm_device() if net != null else ""
 	if dm != "" and dm != me:
-		out.append(["dm", "The DM"])
+		# With the DM's name (the user, 2026-12-11: players couldn't find how to write to the DM).
+		var dm_name := ""
+		for pl in net.players():
+			if str(pl.get("id", "")) == dm:
+				dm_name = str(pl.get("name", "")).strip_edges()
+		out.append(["dm", "The DM" + ((" (%s)" % dm_name) if dm_name not in ["", "Dungeon Master", "The DM", "A player"] else "")])
 	if net != null:
 		for pl in net.players():
 			var id := str(pl.get("id", ""))

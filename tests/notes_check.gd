@@ -63,7 +63,7 @@ func _run() -> void:
 	quit(1 if _fails else 0)
 
 func _host(net) -> void:
-	var dm := {"id": "dm", "kind": "dm", "identity": {"name": "Dungeon Master"}, "maps": [], "state": {"notes": {"mine": "Session 1."}}}
+	var dm := {"id": "dm", "kind": "dm", "identity": {"name": "Gabe the Great"}, "maps": [], "state": {"notes": {"mine": "Session 1."}}}
 	print("host: ", net.host(dm, func(): pass))  # never saved: nothing written outside the test
 	var t0 := Time.get_ticks_msec()
 	var step := 0
@@ -114,7 +114,24 @@ func _host(net) -> void:
 			3:
 				if not _got(net, "done").is_empty():
 					step = 9
+					# The DM's map bar has the envelope too (the user, 2026-12-11: "the DM does not have a message icon").
+					var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
+					var dir: String = OS.get_cmdline_user_args()[1]
+					img.save_png(dir.path_join("dm.png"))
+					var mv: Control = load("res://ui/map_view.gd").new().setup({"maps": [{"map": dir.path_join("dm.png"), "grid": {"across": 8, "down": 8}, "tokens": []}]}, load("res://ui/themes.gd").get_theme("obsidian"))
+					root.add_child(mv)
+					await _wait(func(): return mv.find_child("Envelope", true, false) != null or _more_has(mv, "Send a note"), 3000)
+					var env: Control = mv.find_child("Envelope", true, false)
+					ok("the DM's map bar has an envelope (or Send a note in ••• when it's narrow)", (env != null and env.is_visible_in_tree()) or _more_has(mv, "Send a note"), [env, mv.size])
+					mv.queue_free()
 	ok("the host saw every step", step == 9, step)
+
+# The bar's ••• chip lists what it holds in its tooltip ("More: Notes, Send a note").
+func _more_has(mv: Control, what: String) -> bool:
+	for c in mv.find_children("*", "Control", true, false):
+		if str(c.tooltip_text).begins_with("More: ") and what in str(c.tooltip_text):
+			return true
+	return false
 
 func _guest(net, dir: String) -> void:
 	var gch := {"id": "g1", "identity": {"name": "Old Snag"}, "maps": [], "spells": [{"name": "Find Familiar"}], "display": {"familiar": "cat"}}
@@ -131,7 +148,7 @@ func _guest(net, dir: String) -> void:
 	ok("/msg the DM: sent, by their own familiar (Find Familiar on the sheet, a cat)", said == "Sent to the DM by a cat: \"meet me by the stables\"", said)
 	var w: Control = Write.open(self, net)
 	await process_frame
-	ok("the panel: Everyone, The DM; it starts on The DM", w.choices().map(func(o): return o[1]) == ["Everyone", "The DM"] and w.to == "dm", [w.choices(), w.to])
+	ok("the panel: Everyone, The DM with their name (spaces and all); it starts on The DM", w.choices().map(func(o): return o[1]) == ["Everyone", "The DM (Gabe the Great)"] and w.to == "dm", [w.choices(), w.to])
 	w.queue_free()
 	# The map view (a phone on its side): the player's envelope is in the bar, and opens the panel.
 	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
@@ -152,7 +169,7 @@ func _guest(net, dir: String) -> void:
 	mv.queue_free()
 	ok("the DM's note to everyone arrives and opens", await _wait(func(): return Note.showing(self) != null and Note.showing(self).n.text == "The bridge is out." and Note.showing(self)._open, 15000), _labels(Note.showing(self)))
 	var v: Control = Note.showing(self)
-	ok("signed by the DM, \"to everyone\"", v != null and "A note from Dungeon Master" in _labels(v) and _labels(v).any(func(s): return s.begins_with("to everyone · brought by an owl")), _labels(v))
+	ok("signed by the DM, \"to everyone\"", v != null and "A note from Gabe the Great" in _labels(v) and _labels(v).any(func(s): return s.begins_with("to everyone · brought by an owl")), _labels(v))
 	if v != null:
 		_tap(v.find_child("Close", true, false))
 	await _wait(func(): return Note.showing(self) == null, 3000)

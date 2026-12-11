@@ -2540,6 +2540,18 @@ func _top_bar(rec: Dictionary) -> Control:
 				on_history.call()  # the DM's wizard's chat shuts: one drawer at a time
 			_rebuild_bar()
 		_item(items, _chip(K.L("History", t.fb, 13, t.bg.fill2 if open_log else t.text), hist, open_log), "History", "the fight so far", hist, open_log)
+	if netb != null and netb.role != "":
+		# The envelope (ui/note_write.gd): a note by familiar. Everyone's, the DM's too (the user,
+		# 2026-12-11 at the table: "the DM does not have a message icon in the toolbar"); a player's
+		# sheet has one too, out of sight while the phone is on its side.
+		var nw := load("res://ui/note_write.gd")
+		var send := func():
+			if nw.at_table(netb):
+				nw.open(get_tree(), netb)
+		var env := _chip(K.center(nw.envelope_icon(t)), send)
+		env.name = "Envelope"
+		env.tooltip_text = "Send a note (a familiar carries it)"
+		_item(items, env, "Send a note", "a familiar carries it", send)
 	if netb != null and netb.role != "" and netb.is_dm():
 		# Notes passed by familiar (ui/notes_log.gd): the DM's count of the ones not read yet.
 		var open_notes := get_node_or_null("NotesLog") != null
@@ -2563,16 +2575,6 @@ func _top_bar(rec: Dictionary) -> Control:
 				_rebuild_bar()
 			var rl := K.L("Rewards" + (" · %d" % waiting if waiting else ""), t.fb, 13, t.bg.fill2 if open_rw else t.accent)
 			_item(items, _chip(rl, rws, open_rw), "Rewards", "XP and loot from the fights", rws, open_rw)
-	elif netb != null and netb.role != "":
-		# A player's envelope (ui/note_write.gd): the sheet's is out of sight while the phone is on its side.
-		var nw := load("res://ui/note_write.gd")
-		var send := func():
-			if nw.at_table(netb):
-				nw.open(get_tree(), netb)
-		var env := _chip(K.center(nw.envelope_icon(t)), send)
-		env.name = "Envelope"
-		env.tooltip_text = "Send a note (a familiar carries it)"
-		_item(items, env, "Send a note", "a familiar carries it", send)
 	if on_ask.is_valid():
 		# The DM's wizard (ui/dm_ask.gd): on puts its hat on the map and opens its chat; again puts it away.
 		var in_bar: Control = ask_bar.call() if ask_bar.is_valid() and ask_tap.is_valid() else null
