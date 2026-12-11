@@ -189,6 +189,11 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 				title = "%s casts %s" % [str(e.get("who", "?")), str(e.get("name", ""))]
 				sub = later_sub(e)
 			col = t.accent
+		"gear":
+			# Gear used in a fight (core/gear_use.gd): what it does, the creature's save the DM's to roll.
+			title = "%s · %s%s" % [str(e.get("who", "?")), str(e.get("name", "")), (" → " + str(e.to)) if str(e.get("to", "")) != "" else ""]
+			sub = str(e.get("said", ""))
+			col = t.accent
 		"dsave":
 			# A player's death save (core/table_net.gd death_saved).
 			title = "%s · death save %d%s" % [str(e.get("who", "?")), int(e.get("d", 0)), " (real dice)" if e.get("real", false) else ""]

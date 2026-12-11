@@ -304,5 +304,28 @@ func _run() -> void:
 	Fight.next(net.fight)
 	ui.attack_now()
 	eq("not your turn: it doesn't", _label(ui, "Attack with…") != null, false)
+
+	# Use an object ›: the pack's gear (core/gear_use.gd; 2026-12-11, the user's pick A).
+	var GearUse = load("res://core/gear_use.gd")
+	var gu: Dictionary = kh.duplicate(true)
+	gu.items = [{"id": "c1", "name": "Caltrops (bag of 20)", "quantity": 1}, {"id": "a1", "name": "Acid (vial)", "quantity": 2},
+		{"id": "x1", "name": "Antitoxin (vial)", "quantity": 1}, {"id": "o1", "name": "Oil of Slipperiness", "quantity": 1}, {"id": "r1", "name": "Rope, hempen (50 feet)", "quantity": 1}]
+	var gopts: Array = GearUse.options(gu)
+	eq("the gear that does something: caltrops, acid, antitoxin (not a magic oil, not rope)", gopts.map(func(x): return str(x.gear.name)), ["Caltrops", "Acid", "Antitoxin"])
+	var c24: Dictionary = Rules.compute(gu)
+	gu.meta["rules"] = "2024"
+	eq("2024 acid: a DEX save against 8 + DEX + proficiency", GearUse.options(gu)[1].text.contains("DC %d" % (8 + int(c24.abilities.dex.mod) + int(c24.profBonus))), true)
+	gu.meta["rules"] = "2014"
+	s = await setup(gu)
+	net = s[0]
+	ui = s[1]
+	ui._gear_list()
+	eq("Use an object: a row each, with its button", [_label(ui, "Use an object") != null, ui.find_child("Gear_Caltrops", true, false) != null], [true, true])
+	await ui._gear_do(GearUse.options(gu)[0])
+	eq("caltrops scattered: the action, none used up, the DM told", [net.my_turn().action, int(gu.items[0].quantity), net.combat_log.filter(func(x): return x.k == "gear").size()], [true, 1, 1])
+	await ui._gear_do(GearUse.options(gu)[2])
+	eq("antitoxin drunk: one less", int(gu.items[2].quantity), 0)
+	ui._bonus_undo()
+	eq("Not used after all: back in the pack", int(gu.items[2].quantity), 1)
 	print("%d failed" % fails)
 	quit(1 if fails else 0)

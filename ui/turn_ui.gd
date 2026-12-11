@@ -19,6 +19,7 @@ const Themes := preload("res://ui/themes.gd")
 const Portraits := preload("res://core/portraits.gd")
 const DeathSaves := preload("res://ui/death_saves.gd")
 const Bonus := preload("res://core/bonus.gd")
+const GearUse := preload("res://core/gear_use.gd")
 const Effects := preload("res://core/effects.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const PREFS := "user://app.cfg"
@@ -1316,8 +1317,9 @@ func _action_list() -> void:
 			get_tree().call_group("cc_sheets", "outside_hit", 0)  # its chip on the sheet's status row
 	flow.add_child(_chip("Attack ›", _attack_list, true, 14))
 	flow.add_child(_chip("Cast a spell ›", _spell_list.bind("action"), true, 14))
-	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search", "Use an object"]:
+	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search"]:
 		flow.add_child(_chip(a, mark.bind("action", a), false, 14))
+	flow.add_child(_chip("Use an object ›", _gear_list, false, 14))  # the pack's gear (core/gear_use.gd)
 	if Play.druid_level(ch) >= 2 and Bonus.rules(ch) == "2014" and not Play.moon_druid(ch):
 		flow.add_child(_chip("Wild Shape ›", func():
 			_close_pop()
@@ -1552,6 +1554,90 @@ func _offhand_list(e: Dictionary) -> void:
 	if str(e.get("note", "")) != "":
 		body.insert(1, K.L(str(e.note), t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	_popup("Off-hand attack", body, [["Back", _bonus_list]], false, "bonus action", true)
+
+# "Use an object ›" (core/gear_use.gd; the user's pick A, mockups/shots/app/use-object-options.jpg):
+# the pack's gear that does something in a fight, a row each with what the free rules say it does.
+# "Something else" only marks the action, as the plain chip did.
+func _gear_list() -> void:
+	var opts := GearUse.options(ch)
+	var body := []
+	if opts.is_empty():
+		body.append(K.L("Nothing in your pack does something in a fight by itself (caltrops, ball bearings, acid, alchemist's fire, holy water, oil, a net, a hunting trap, a healer's kit, antitoxin).", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var list := K.VB(6)
+	for e in opts:
+		var words := K.VB(2, [K.L("%s%s" % [str(e.gear.name), (" ×%d" % int(e.qty)) if int(e.qty) > 1 else ""], t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+			K.L(str(e.text), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var go: Control = _chip(str(e.gear.btn), _gear_do.bind(e), true, 14)
+		go.name = "Gear_" + str(e.gear.name).replace(" ", "").replace("'", "")
+		list.add_child(K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, K.HB(8, [words, K.center_v(go)]), [10, 6, 8, 6]))
+	if opts.size() > 3:
+		var sc := ScrollContainer.new()
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		sc.custom_minimum_size.y = minf(get_viewport_rect().size.y * 0.55, (opts.size() * 90 + 20) * K.S)
+		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc.add_child(list)
+		body.append(sc)
+	elif opts.size():
+		body.append(list)
+	_popup("Use an object", body, [["Something else", func():
+		net.turn_use("action", "Use an object")
+		_close_pop()], ["Back", _action_list]], false, "your action", true)
+
+# One piece of gear used: laid down, thrown (2014 the sheet's attack roll; 2024 the creature's DEX
+# save on the DM's card, ui/hit_card.gd), a kit's use or a drink; the history tells the DM.
+func _gear_do(e: Dictionary) -> void:
+	var g: Dictionary = e.gear
+	var ed := Bonus.rules(ch)
+	var said := str(e.text)
+	_close_pop()
+	match str(g.kind):
+		"area", "kit":
+			net.turn_use("action", "Use an object: " + str(g.name))
+			_gear_log(g, "", said)
+			_bonus_toast(str(g.name), said)
+		"drink":
+			if not Bonus.take_item(ch, str(e.id)):
+				return
+			var bonus := ed == "2024"  # 2024's Antitoxin is a bonus action
+			net.turn_use("bonus" if bonus else "action", ("Bonus: " if bonus else "Use an object: ") + str(g.name))
+			_bonus_undo_keep({"item": str(e.id), "turn": "" if bonus else "action"})
+			_bonus_saved()
+			_gear_log(g, "", said)
+			_bonus_toast(str(g.name), said)
+		"throw":
+			var sh = _sheet()
+			if sh == null or not Bonus.take_item(ch, str(e.id)):
+				return
+			var tu: Dictionary = net.my_turn()
+			var had := int(tu.get("attacks", 0))
+			if ed != "2024" and str(g.dmg) != "":
+				await sh.rail_attack(GearUse.attack_of(ch, e))  # the sheet's attack: target, roll, damage to the DM
+			else:
+				var at: String = await sh._aim_first(str(g.name), int(g.ft))
+				if at != "-":
+					net.turn_use("attack", str(g.name))
+					var dmg := str(g.get("dmg24", g.dmg)) if ed == "2024" else ""
+					if ed != "2024":  # oil, a net: the attack roll; what a hit does is in the history
+						var r: Array = await sh._d20("attack", "dex", int(GearUse.attack_of(ch, e).toHit), str(g.name))
+						if not r.is_empty():
+							sh._toast(str(g.name) + at, r[3] + [[r[0], sh.hit_col()]], [[str(r[1]), t.accent]])
+							_gear_log(g, at, "Attack %d. %s" % [int(r[1]), said])
+					elif dmg != "":
+						var dm: Array = await sh._damage_roll({"name": str(g.name), "damage": dmg}, false)
+						sh._send_attack(str(g.name), -1, false, int(dm[1]), dmg.get_slice(" ", 1), true, {"save_ab": "dex", "dc": int(e.dc), "half": false})
+						sh._toast(str(g.name) + at, [["DEX save, DC %d, or %s" % [int(e.dc), dm[0]], sh.dmg_col()]], [[str(dm[1]), sh.dmg_col()]])
+					else:
+						_gear_log(g, at, said)
+						_bonus_toast(str(g.name) + at, said)
+			if not tu.is_empty() and int(tu.get("attacks", 0)) == had:
+				Play.item(ch, str(e.id))["quantity"] = int(Play.item(ch, str(e.id)).get("quantity", 0)) + 1  # not thrown after all
+			else:
+				_bonus_undo_keep({"item": str(e.id), "turn": "action"})  # "Not used after all" gives it back
+			_bonus_saved()
+
+func _gear_log(g: Dictionary, at: String, said: String) -> void:
+	net.log_put({"k": "gear", "who": net.char_name(ch), "name": str(g.name), "to": at.trim_prefix(" → "), "said": said, "at": Time.get_unix_time_from_system()})
 
 # Wild Shape from the turn (kind "action" or "bonus"): the beasts (ui/wild_shape.gd); taking one
 # marks the action or bonus action.
