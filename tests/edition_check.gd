@@ -60,7 +60,7 @@ func _run() -> void:
 	var sh = load("res://ui/sheet.gd").new().setup(ch)
 	root.add_child(sh)
 	await process_frame
-	eq("the header says 2014", has_text(sh, "· 2014"), true)
+	eq("the header says 2014", has_text(sh, "2014 · "), true)
 	eq("a PDF's spell: the 2014 text", ch.spells.back().get("srd"), "5.1")
 	sh._menu()
 	await process_frame
@@ -75,7 +75,7 @@ func _run() -> void:
 	eq("marked as the player's pick", ch.meta.get("rulesSet", false), true)
 	eq("Bonus actions follow", Bonus.rules(ch), "2024")
 	eq("Play follows", Play._rules(ch), "2024")
-	eq("the header says 2024", has_text(sh, "· 2024"), true)
+	eq("the header says 2024", has_text(sh, "2024 · "), true)
 	eq("the menu closed", find(sh, "Rules2024") == null, true)
 	var cw: Dictionary = ch.spells.back()
 	eq("a PDF's spell: the 2024 text now", cw.get("srd"), "5.2")
@@ -98,12 +98,36 @@ func _run() -> void:
 	eq("in Wild Shape: no switch", Edition.of(ch), "2024")
 	ch.state.erase("shape")
 
-	# A table's lock wins over the sheet's own, and goes with it.
-	Edition.lock = "2014"
-	eq("locked: 2014", Edition.of(ch), "2014")
+	# The DM's table plays 2014 for everyone (core/table_net.gd _sync_edition): every sheet here
+	# follows it while at the table, the player is told once, and their own comes back after.
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.ch = ch
+	net.role = "host"
+	net.house = {"potion": "action", "rules": "2014"}
+	net._sync_edition()
+	eq("at a 2014 table: 2014", Edition.of(ch), "2014")
 	eq("its own is still 2024", Edition.own(ch), "2024")
+	eq("the player is told", str(net.alert.get("text", "")).begins_with("This table plays 2014 rules"), true)
+	await process_frame
+	eq("the header follows", has_text(sh, "2014 · "), true)
+	sh._menu()
+	await process_frame
+	var to24b = find(sh, "Rules2024")
+	eq("the Rules row can't switch at the table", to24b != null and to24b.mouse_default_cursor_shape != Control.CURSOR_POINTING_HAND, true)
+	eq("and says why", has_text(find(sh, "RulesWords"), "The table plays 2014 rules"), true)
+	net.house["rules"] = "own"
+	net._sync_edition()
+	eq("each sheet's own again: 2024", Edition.of(ch), "2024")
+	eq("said so", str(net.alert.get("text", "")).begins_with("Each sheet plays its own rules again"), true)
+	net.house["rules"] = "2024"
+	net._sync_edition()
+	eq("a 2024 sheet at a 2024 table: nothing to say", str(net.alert.get("text", "")).begins_with("Each sheet plays its own"), true)
+	net.house["rules"] = "2014"
+	net._sync_edition()
+	net.stop()
+	eq("leaving the table: its own again", Edition.of(ch), "2024")
 	Edition.lock = ""
-	eq("unlocked: its own", Edition.of(ch), "2024")
 
 	print("edition_check: %d failed" % fails)
 	quit(1 if fails else 0)

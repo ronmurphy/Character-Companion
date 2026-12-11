@@ -195,7 +195,8 @@ func _header() -> Control:
 		if U.truthy(c.get("subclass")):
 			txt += " (%s)" % short_subclass(str(c.subclass))
 		cls.append(txt)
-	var sub_text := "%s · %s · %s" % [_species(id), " / ".join(cls), Edition.of(ch)]
+	# The rules year first: a phone cuts the line's end (Fighter 5 (Arcane Archer) · …).
+	var sub_text := "%s · %s · %s" % [Edition.of(ch), _species(id), " / ".join(cls)]
 	var xp: int = load("res://core/rewards.gd").xp_of(ch)
 	if xp > 0:
 		sub_text += " · %s XP" % load("res://ui/reward_card.gd")._n(xp)  # the DM's rewards add to it
@@ -2023,17 +2024,23 @@ func _frame_grid(pic: Callable, cur: String, pick: Callable) -> Control:
 # guesses; this is for a wrong guess or a mixed build. A Refresh from D&D Beyond keeps it.
 func _rules_row(holder: Control) -> Control:
 	var cur := Edition.of(ch)
+	# At a table that plays one edition (the DM's, core/table_net.gd _sync_edition): shown, greyed,
+	# with why; the player's own comes back when they leave (the user's pick D of the same picture).
+	var locked := Edition.lock != ""
 	var seg := K.HB(0)
 	for ed in Edition.EDITIONS:
 		var on: bool = ed == cur
-		var c := K.P({"fill": t.accent if on else Color(0, 0, 0, 0), "radius": 9}, K.L(ed, t.fb, 15, t.bg.fill2 if on else t.text, HORIZONTAL_ALIGNMENT_CENTER), [14, 5, 14, 5])
+		var c := K.P({"fill": Color(t.accent, 0.45 if locked else 1.0) if on else Color(0, 0, 0, 0), "radius": 9}, K.L(ed, t.fb, 15, t.bg.fill2 if on else Color(t.text, 0.4 if locked else 1.0), HORIZONTAL_ALIGNMENT_CENTER), [14, 5, 14, 5])
 		c.name = "Rules" + ed
-		if not on:
+		if not on and not locked:
 			K.on_tap(c, _set_rules.bind(ed, holder))
 		seg.add_child(c)
-	var row := K.HB(12, [K.center(K.icon("d20", t.accent, 22)),
-		K.expand(K.VB(0, [K.L("Rules", t.fb, 17, t.text), K.L("Potions, Wild Shape, exhaustion, Inspiration and spells' text follow it", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
-		K.center_v(K.P(t.chip, seg, [2, 2, 2, 2]))])
+	var sub := "Potions, Wild Shape, exhaustion, Inspiration and spells' text follow it. Your class features stay as they were built."
+	if locked:
+		sub = "The table plays %s rules (the DM's choice). Your own, %s, comes back when you leave." % [cur, Edition.own(ch)]
+	var words := K.VB(0, [K.L("Rules", t.fb, 17, t.text), K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	words.name = "RulesWords"
+	var row := K.HB(12, [K.center(K.icon("d20", t.accent, 22)), K.expand(words), K.center_v(K.P(t.chip, seg, [2, 2, 2, 2]))])
 	return K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, row, [10, 8, 10, 8])
 
 func _set_rules(ed: String, holder: Control) -> void:

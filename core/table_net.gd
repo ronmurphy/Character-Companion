@@ -37,6 +37,7 @@ const CFG := "user://table.cfg"
 const MP := preload("res://core/map_photo.gd")
 const Buzz := preload("res://core/buzz.gd")
 const Walls := preload("res://core/walls.gd")
+const Edition := preload("res://core/edition.gd")
 
 signal changed  # the table's state changed: redraw the Play together sheet and the bar
 signal sheets_changed  # the DM got a player's sheet, or a change to one
@@ -478,8 +479,8 @@ func _heal_fix_in(id: String) -> void:
 # turn, another potion is your action, although the dm could have a switch for that". The DM sets
 # them in the DM menu (ui/map_view.gd _table_menu); the host keeps them and passes them on with
 # the players. potion: "bonus" (the table's way) or "action" (the 2014 rules as written).
-const HOUSE_DEFAULT := {"potion": "bonus"}
-const HOUSE_CHOICES := {"potion": ["bonus", "action"]}
+const HOUSE_DEFAULT := {"potion": "bonus", "rules": "own"}
+const HOUSE_CHOICES := {"potion": ["bonus", "action"], "rules": ["own", "2014", "2024"]}
 var house := {}
 
 func house_rule(k: String) -> String:
@@ -500,7 +501,32 @@ func set_house(k: String, v: String) -> void:
 	else:
 		_save_house()
 		_send_players()
+	_sync_edition()
 	changed.emit()
+
+# The table's rules edition (house "rules", the user's idea, 2026-12-11: the DM picks one and
+# enforces it, or lets it be mixed; my pick B in mockups/shots/app/dm-edition-options.jpg): while
+# this device is at the table, every sheet on it plays that edition (core/edition.gd lock). "own",
+# or away from the table: each sheet its own. Said once when it changes, on a player's device.
+func _sync_edition() -> void:
+	var want := ""
+	if role != "":
+		var r := house_rule("rules")
+		want = r if r in Edition.EDITIONS else ""
+	if want == Edition.lock:
+		return
+	var was := Edition.lock
+	Edition.lock = want
+	if not ch.is_empty() and not is_dm_profile(ch):
+		# Only when this player's rules change (a 2024 sheet at a 2024 table hears nothing).
+		var before := was if was != "" else Edition.own(ch)
+		var now := want if want != "" else Edition.own(ch)
+		if before != now and want != "":
+			say("rules", "This table plays %s rules: your sheet follows them while you're here (potions, Wild Shape, exhaustion, Inspiration)." % want, 7)
+		elif before != now:
+			say("rules", "Each sheet plays its own rules again: yours, %s." % now, 6)
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "rebuild")
 
 func _save_house() -> void:
 	var cf := ConfigFile.new()
@@ -2121,6 +2147,7 @@ func host(c: Dictionary, save: Callable) -> String:
 		return "Couldn't listen on the Wi-Fi (port %d is busy?)" % DISCOVER_PORT
 	role = "host"
 	alert = {}
+	_sync_edition()
 	_sent_me = _me_now()
 	pics = {}
 	var mine := my_pic(ch)
@@ -2560,6 +2587,7 @@ func _host_message(id: int, m: Dictionary) -> void:
 				house[hk] = str(m.v)
 				_save_house()
 				_send_players()
+				_sync_edition()
 				changed.emit()
 		"log_clear":
 			if p.state == "in" and str(p.device) == dm_device():
@@ -3187,6 +3215,7 @@ func _guest_message(m: Dictionary) -> void:
 			_guest_players = m.get("list", []) if m.get("list") is Array else []
 			if m.get("house") is Dictionary:
 				house = m.house.duplicate()  # the table's rules, the DM's (set_house)
+				_sync_edition()
 			var was := _dm
 			_dm = str(m.get("dm", ""))
 			if was != _dm and not is_dm():
@@ -3378,6 +3407,7 @@ func _leave_quietly() -> void:
 		_tcp.disconnect_from_host()
 	_tcp = null
 	role = ""
+	_sync_edition()
 	if not fight.is_empty():
 		fight = {}  # the table ended: its fight too (the tracker and turn strip go)
 		fight_changed.emit()
@@ -3410,6 +3440,7 @@ func stop() -> void:
 		_udp.close()
 	_udp = null
 	role = ""
+	_sync_edition()
 	status = ""
 	_retry = {}
 	away = {}

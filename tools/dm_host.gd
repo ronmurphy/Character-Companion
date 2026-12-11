@@ -138,6 +138,24 @@ func _do(line: String) -> void:
 			await _tap(Vector2(nums[0], nums[1]))
 		"hold":
 			await _tap(Vector2(nums[0], nums[1]), 0.8)
+		"wheel":
+			# wheel X Y N: N mouse-wheel notches at X Y (down when N > 0), e.g. a scrolled panel.
+			var at := _win(Vector2(nums[0], nums[1]))
+			var mm := InputEventMouseMotion.new()
+			mm.position = at
+			mm.global_position = at
+			root.push_input(mm)
+			await process_frame
+			for i in absi(int(nums[2])):
+				for down in [true, false]:
+					var w := InputEventMouseButton.new()
+					w.button_index = MOUSE_BUTTON_WHEEL_DOWN if nums[2] > 0 else MOUSE_BUTTON_WHEEL_UP
+					w.pressed = down
+					w.factor = 1.0
+					w.position = at
+					w.global_position = at
+					root.push_input(w)
+				await process_frame
 		"drag":
 			var a := Vector2(nums[0], nums[1])
 			var b := Vector2(nums[2], nums[3])

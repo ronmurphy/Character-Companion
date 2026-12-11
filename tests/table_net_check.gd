@@ -298,6 +298,12 @@ func _run() -> void:
 	net.set_house("potion", "bonus")
 	net.house = {}
 	ok("Table rules: and back to the bonus action", await _wait(func(): return net.house.get("potion", "") == "bonus", 8000), net.house)
+	# The DM's rules edition for the table: back from the host, and every sheet on this device plays it.
+	net.set_house("rules", "2024")
+	net.house = {}
+	ok("Table rules: the DM's 2024 for everyone comes back from the host", await _wait(func(): return net.house.get("rules", "") == "2024" and load("res://core/edition.gd").lock == "2024", 8000), net.house)
+	net.set_house("rules", "own")
+	ok("Table rules: each sheet its own again", await _wait(func(): return net.house.get("rules", "") == "own" and load("res://core/edition.gd").lock == "", 8000), net.house)
 
 	# The fight (the user, 2026-12-07): the DM starts it, the players roll, the turns go round;
 	# a condition the DM puts on the host's character goes on its sheet and wears off by itself.

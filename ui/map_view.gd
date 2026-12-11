@@ -3965,8 +3965,24 @@ func _house_rules(net, _row: Callable, small: Callable) -> Control:
 	var sub := "The first potion a turn is the bonus action; another takes the Action" if pot == "bonus" else "Drinking a potion takes the Action (the 2014 rules)"
 	var words := K.VB(0, [K.L("Potions", t.fb, 15, t.text), K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	var chips := K.HB(6, [small.call("Bonus action", pick.bind("bonus"), pot == "bonus"), small.call("Action", pick.bind("action"), pot == "action"), K.expand(K.gap(0))])
-	return K.VB(4, [K.L("THE TABLE'S RULES", t.fb, 11, t.accent),
-		K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, K.VB(6, [words, chips]), [10, 6, 8, 6])])
+	# The rules edition for every sheet at the table, or each its own (the user's idea, 2026-12-11:
+	# "what rules edition?" and "enforce?", as one row: my pick B, mockups/shots/app/dm-edition-options.jpg).
+	# A year sets Potions to that year's rule too (the user: "if my potions house rule gets changed
+	# that's fine"); the DM can change Potions after.
+	var ed: String = net.house_rule("rules")
+	var pick_ed := func(v: String):
+		net.set_house("rules", v)
+		if v != "own":
+			net.set_house("potion", "action" if v == "2014" else "bonus")
+		_table_menu()
+	var ed_sub := "Each sheet plays its own rules: 2014 and 2024 players together" if ed == "own" else \
+		"Every sheet at this table plays the %s rules while it's here; each player's own comes back when they leave" % ed
+	var ed_words := K.VB(0, [K.L("Rules edition", t.fb, 15, t.text), K.L(ed_sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	var ed_chips := K.HB(6, [small.call("Each sheet's own", pick_ed.bind("own"), ed == "own"), small.call("2014", pick_ed.bind("2014"), ed == "2014"),
+		small.call("2024", pick_ed.bind("2024"), ed == "2024"), K.expand(K.gap(0))])
+	var box := func(c: Control) -> Control:
+		return K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, c, [10, 6, 8, 6])
+	return K.VB(4, [K.L("THE TABLE'S RULES", t.fb, 11, t.accent), box.call(K.VB(6, [ed_words, ed_chips])), box.call(K.VB(6, [words, chips]))])
 
 func _table_menu() -> void:
 	var net = TableNet.get_net(get_tree())
