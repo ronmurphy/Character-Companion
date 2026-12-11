@@ -327,5 +327,25 @@ func _run() -> void:
 	eq("antitoxin drunk: one less", int(gu.items[2].quantity), 0)
 	ui._bonus_undo()
 	eq("Not used after all: back in the pack", int(gu.items[2].quantity), 1)
+	# Grapple and Shove (core/grapple.gd, Antigravity's, merged 2026-12-11): chips in the Action list;
+	# each takes one attack, goes in the history, and "Not used after all" marks its line undone.
+	Fight.next(net.fight)
+	Fight.next(net.fight)
+	net.turn = {}
+	ui._action_list()
+	await process_frame
+	eq("the Action list has Grapple › and Shove ›", [_label(ui, "Grapple ›") != null, _label(ui, "Shove ›") != null], [true, true])
+	ui._close_pop()
+	var a0 := int(net.my_turn().get("attacks", 0))
+	await ui._grapple("Grapple")
+	var gl: Array = net.combat_log.filter(func(x): return x.get("k") == "grapple")
+	eq("2014 grapple: an attack used, the Athletics roll in the history", [int(net.my_turn().attacks) - a0, gl.size(), int(gl.back().get("roll", 0)) > 0 if gl.size() else false], [1, 1, true])
+	gu.meta["rules"] = "2024"
+	await ui._grapple_go("Shove", "prone", {"name": "Goblin", "id": "b"}, 1)
+	gl = net.combat_log.filter(func(x): return x.get("k") == "grapple")
+	eq("2024 shove: another attack, the save DC in the history", [int(net.my_turn().attacks) - a0, int(gl.back().get("dc", 0)) == 8 + int(c24.abilities.str.mod) + int(c24.profBonus), str(gl.back().how)], [2, true, "prone"])
+	ui._grapple_undo(net.my_turn())
+	eq("Not used after all: both lines undone", net.combat_log.filter(func(x): return x.get("k") == "grapple" and x.get("undone", false)).size(), 2)
+	gu.meta["rules"] = "2014"
 	print("%d failed" % fails)
 	quit(1 if fails else 0)

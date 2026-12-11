@@ -1185,9 +1185,10 @@ func _hit_roll(bonus: int, title := "Attack") -> Array:
 # to show before it (advantage, disadvantage, exhaustion, an automatic fail)].
 # With real dice (Settings → Dice), the number pad asks what the d20 showed (ui/roll_pad.gd);
 # advantage says to roll two and keep the higher. [] when the player tapped away (no roll).
-func _d20(kind: String, ab: String, bonus: int, title := "") -> Array:
+# extra: "adv" or "dis" the roll's own (a skill's, core/grapple.gd athletics).
+func _d20(kind: String, ab: String, bonus: int, title := "", extra := "") -> Array:
 	var had := Play.next_roll(ch) != ""
-	var r := Play.roll_d20(ch, kind, ab)
+	var r := Play.roll_d20(ch, kind, ab, extra)
 	if RollPad.real_dice():
 		var note := ""
 		if r.mode != "":
