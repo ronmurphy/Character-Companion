@@ -143,6 +143,7 @@ func _run() -> void:
 	net.house["rules"] = "2024"
 	net._sync_edition()
 	eq("still a 2014 beast: a heal goes to its hit points", Play.in_beast(ch), true)
+	eq("and its skills by the 2014 rules: the wolf's Perception or Stealth shows", load("res://core/engine.gd").compute(ch).skills.filter(func(x): return x.id in ["perception", "stealth"]).any(func(sk): return sk.parts.any(func(p): return "Wolf" in str(p.get("label", "")))), true)
 	eq("the shape's HP go by the rules it was taken under", Play.leave_shape(ch), 11)
 	eq("none left over", int(Play._state(ch).get("tempHp", 0)), 0)
 	net.stop()

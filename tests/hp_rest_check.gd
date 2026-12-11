@@ -181,6 +181,7 @@ func _run() -> void:
 	var beasts := Play.wild_beasts(dr)
 	eq("beasts: some, none over CR 2, none that fly, most HP first", [beasts.size() > 10, beasts.all(func(b): return b.cr <= 2.0),
 		beasts.all(func(b): return not "fly" in str(load("res://core/monsters.gd").stats(b.key).get("speed", ""))), beasts[0].hp >= beasts[-1].hp], [true, true, true, true])
+	eq("no swarms (a swarm of Tiny beasts isn't a Wild Shape form)", beasts.any(func(b): return str(b.key).begins_with("swarm")), false)
 	var bear: Dictionary = beasts.filter(func(b): return b.key == "brown-bear")[0] if beasts.any(func(b): return b.key == "brown-bear") else beasts[0]
 	eq("Become a bear: its HP as temp (2014)", Play.take_shape(dr, bear.key, bear.name, bear.hp), bear.hp)
 	eq("one use spent, the shape kept", [Play.trackers(dr).filter(func(x): return x.name == "Wild Shape")[0].used, Play.shape(dr).name], [1, bear.name])

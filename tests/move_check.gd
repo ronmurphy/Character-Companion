@@ -390,7 +390,9 @@ func _run() -> void:
 	var lock_row = mv.find_child("Menu_Lockthedoor", true, false)
 	eq("hold the knob: 'Lock the door' in the map menu", lock_row != null, true)
 	mv._close_pop()
+	rec.walls[di]["lock_side"] = 1  # a player's bolt from before (Antigravity's review, 2026-12-11)
 	mv.lock_door(di, true)
+	eq("the DM's lock is a lock, not that player's bolt", rec.walls[di].has("lock_side"), false)
 	if out != "":
 		await _shot(vp, mv, out.path_join("door-locked.png"))
 	eq("locked: shut, and kept through the network's clean", [rec.walls[di].get("open", true), Walls.locked(Walls.clean(rec.walls)[di])], [false, true])

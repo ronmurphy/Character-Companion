@@ -261,6 +261,10 @@ func _run() -> void:
 	eq("Rage on, a use spent, marked", [Effects.is_on(ba, "Rage"), Bonus.left_of(ba, "res:0"), ui.bonus_by(net.my_turn())], [true, 2, "Rage"])
 	ui._bonus_undo()
 	eq("Not used after all: Rage off, the use back", [Effects.is_on(ba, "Rage"), Bonus.left_of(ba, "res:0")], [false, 3])
+	await ui._bonus_do(opt(ba, "rage"), "Use")
+	net.turn_use("bonus", "Bonus: Off-hand attack")  # another bonus action after it (the DM's call)
+	ui._bonus_undo()
+	eq("then another: Not used after all doesn't take back the Rage (Antigravity's review)", [Effects.is_on(ba, "Rage"), Bonus.left_of(ba, "res:0")], [true, 2])
 
 	# A rogue: Cunning Action's Dash doubles the move; undo takes it back.
 	var ro: Dictionary = kh.duplicate(true)

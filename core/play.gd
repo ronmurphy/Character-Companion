@@ -216,7 +216,8 @@ static func wild_beasts(ch: Dictionary) -> Array:
 	var all: Dictionary = load("res://core/monsters.gd").all()
 	for k in all:
 		var m = all[k]
-		if not (m is Dictionary) or not "beast" in str(m.get("type", "")).to_lower():
+		# Beasts, not swarms of them ("swarm of Tiny beasts": not a form Wild Shape takes).
+		if not (m is Dictionary) or str(m.get("type", "")).to_lower() != "beast":
 			continue
 		if float(m.get("cr", 99)) > float(lim.cr):
 			continue

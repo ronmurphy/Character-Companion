@@ -178,7 +178,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 	# Wild Shape, 2014: you also gain the beast's skill and save proficiencies, and where its stat
 	# block's bonus is higher than yours, you use its bonus (PHB 2014, Wild Shape). 2024 keeps only
 	# your own proficiencies, with your Proficiency Bonus, so nothing more there.
-	if not beast.is_empty() and not Edition.is_2024(ch):
+	# The rules the shape was taken under (core/play.gd shape_rules: the DM may change the table's mid-shape).
+	if not beast.is_empty() and str((shp0 as Dictionary).get("rules", Edition.of(ch))) != "2024":
 		var bn := str(beast.get("name", "The beast"))
 		var bsk := stat_bonuses(str(beast.get("skills", "")))
 		for s in skills:

@@ -978,6 +978,7 @@ func _door_tap(p: Vector2) -> bool:
 	w["open"] = w.get("open", false) != true
 	if w.open:
 		w.erase("locked")
+		w.erase("lock_side")  # a player's bolt goes with the lock (else the DM's next lock is their bolt)
 	walls_saved()
 	return true
 
@@ -1003,6 +1004,8 @@ func lock_door(k: int, on: bool) -> void:
 	var walls: Array = Walls.of(current())
 	if k < 0 or k >= walls.size() or str(walls[k].get("k", "")) != "door":
 		return
+	# The DM's lock is a lock, not a player's bolt from one side (core/checks.gd lock_side).
+	walls[k].erase("lock_side")
 	if on:
 		walls[k]["locked"] = true
 		walls[k]["open"] = false
@@ -3748,8 +3751,13 @@ func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
 	var info := {"opened": 0}
 	_walking = true
 	var went := 0
+	# After each wait the token is found again by its id: the table's list may have come anew
+	# meanwhile (a DM at someone else's table; Antigravity's review, 2026-12-11), and steps taken on
+	# the old one were lost (the monster snapped back).
 	for k in path.size():
-		if not await _door_steps(tk, plan, k, opens, info):
+		var held := await _door_steps(tk, plan, k, opens, info)
+		tk = _fresh(tk)
+		if not held:
 			break
 		tk.c = path[k].x
 		tk.r = path[k].y
@@ -3760,15 +3768,29 @@ func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
 		await get_tree().create_timer(0.14).timeout
 		if not is_inside_tree():
 			break
+		tk = _fresh(tk)
 	if went == path.size() and is_inside_tree():
 		await _door_steps(tk, plan, path.size(), opens, info)  # the door its attack goes through
+		tk = _fresh(tk)
 	_walking = false
 	if went:
 		_changed()
+	target = _fresh(target)
 	var out := {"moved": went, "reached": reaches(tk, target, reach), "far": DmCard.gap(tk, target, self), "doors": int(info.opened)}
 	if info.has("bash"):
 		out["bash"] = info.bash
 	return out
+
+# A token found again by its id in the map's list now (the list may be new after a wait); itself
+# when it has no id or is gone.
+func _fresh(x: Dictionary) -> Dictionary:
+	var id := str(x.get("id", ""))
+	if id == "":
+		return x
+	for y in _tokens():
+		if y is Dictionary and str(y.get("id", "")) == id:
+			return y
+	return x
 
 # The doors before step k of a monster's walk (plan: [[k, a, b]…]): a shut one opens; a locked one
 # (for a beast, any) it bashes: the roll, then the DM's pick (ui/door_card.gd), the dice's answer
@@ -3795,6 +3817,7 @@ func _door_steps(tk: Dictionary, plan: Array, k: int, opens: bool, info: Diction
 		var c := Checks.of("bash_door")
 		var r := Checks.roll_monster(tk, c, Checks.dc(w, c))
 		var was := Checks.door_was(w)
+		_changed()  # the steps so far, for every screen: the monster stands at the door it bashes
 		var ok: bool = await DoorCard.dm_bash(self, tk, w, r)
 		info["bash"] = {"ok": ok, "dice": r.ok, "total": int(r.total), "dc": int(r.dc), "sum": Checks.sum_said(r)}
 		_bash_said(tk, d, r, ok, was, c)

@@ -1860,6 +1860,9 @@ func turn_use(kind: String, what := "") -> void:
 				tu.dash = int(tu.dash) + 1
 		"bonus":
 			tu.bonus = true
+			# A new bonus action: "Not used after all" is about this one, not an earlier one's uses or
+			# healing (an undoable one keeps its own after this, ui/turn_ui.gd _bonus_undo_keep).
+			tu.erase("bonus_undo")
 			if what == "Dash":
 				tu.dash = int(tu.dash) + 1
 		"surge":
@@ -3132,6 +3135,20 @@ func move_mine(file: String, c: int, r: int) -> void:
 var _seen_order := []  # the ids in the host's order as last heard or sent
 var _seen_toks := {}  # id → the token as the host last said, or as this DM last sent it
 
+# What the DM's device sends for a token it changed: only what changed since the host last said
+# (or it last sent), and where it stands, so a player's torch or hit points that reached the host
+# meanwhile aren't put back by this older copy (Antigravity's review, 2026-12-11). A new one, whole.
+static func dm_send(before, x: Dictionary) -> Dictionary:
+	if not (before is Dictionary):
+		return x
+	var send := {"id": x.get("id", ""), "c": x.get("c", 0), "r": x.get("r", 0)}
+	for k in x:
+		if before.get(k) != x[k]:
+			send[k] = x[k]
+	if before.has("light") and not x.has("light"):
+		send["light"] = ""  # the DM's Light tool took it away
+	return send
+
 func dm_tokens(file: String, toks: Array) -> void:
 	if role != "guest" or _tcp == null or not is_dm():
 		return
@@ -3147,8 +3164,9 @@ func dm_tokens(file: String, toks: Array) -> void:
 			x["id"] = new_id()
 			tk["id"] = x.id
 		ids[str(x.id)] = true
-		if _seen_toks.get(str(x.id)) != x:
-			set_.append(x)
+		var before = _seen_toks.get(str(x.id))
+		if before != x:
+			set_.append(dm_send(before, x))
 			_seen_toks[str(x.id)] = x
 	var gone := []
 	for id in _seen_toks.keys():

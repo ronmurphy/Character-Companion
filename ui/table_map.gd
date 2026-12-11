@@ -208,7 +208,14 @@ func _on_tap(at: Vector2i, tk: Dictionary) -> void:
 			_start(net, true)
 		return
 	var go := at != from and (_reach.has(at) or (_free and _can_stand(net, at, me)))
+	# Out of a fight too, walls and closed doors stand in the way, as on the map sideways (ui/map_view.gd
+	# _drop; Antigravity's review, 2026-12-11: a phone walked into a locked room).
+	var walled: bool = go and _free and not _reach.has(at) and not _walk_ok(net, from, at, me)
+	if walled:
+		go = false
 	_stop()  # a tap anywhere else (yourself too) stops
+	if walled:
+		net.say("walls", "A wall or a closed door is in the way.", 3)
 	if not go:
 		return
 	if net.in_fight() and not net.is_my_turn() and not net.is_dm():
@@ -297,6 +304,16 @@ func _on_turn() -> void:
 	var net = TableNet.running(get_tree())
 	if _moving and net != null and is_instance_valid(_pic):
 		_start(net, false)
+
+# A walk from one square to another round the walls and closed doors (core/walls.gd); the DM's
+# device walks anywhere.
+func _walk_ok(net, from: Vector2i, to: Vector2i, me: Dictionary) -> bool:
+	var rec: Dictionary = net.host_rec()
+	var walls: Array = Walls.of(rec)
+	if walls.is_empty() or net.is_dm():
+		return true
+	var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+	return Walls.walk_steps(walls, from, to, int(g.get("across", 0)), int(g.get("down", 0)), _pic._span(me) if is_instance_valid(_pic) else 1) >= 0
 
 # On the map, and nobody else there (a big token covers its squares).
 func _can_stand(net, q: Vector2i, me: Dictionary) -> bool:

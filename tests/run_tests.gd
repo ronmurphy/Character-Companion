@@ -1173,6 +1173,14 @@ func _initialize() -> void:
 	eq("its glow: the damage's colour; a plain weapon none", [ps.glow, pl.glow], ["radiant", ""])
 	ps.t0 = Time.get_ticks_msec() - int((float(ps.life) + 0.1) * 1000.0)
 	eq("done after its life, and back in place", [AF.done(ps), AF.offset([ps], "c").length() < 0.001], [true, true])
+	# The DM's token update: only what the DM changed (Antigravity's review, 2026-12-11): a player's
+	# torch or HP that reached the host meanwhile aren't put back by the DM's older copy.
+	var TN2 = load("res://core/table_net.gd")
+	var seen := {"id": "p1", "name": "Eri", "c": 2, "r": 3, "light": "", "hp": 20}
+	eq("DM drags Eri: only where she stands goes", TN2.dm_send(seen, {"id": "p1", "name": "Eri", "c": 5, "r": 3, "light": "", "hp": 20}), {"id": "p1", "c": 5, "r": 3})
+	eq("DM's Light tool on her: the light goes too", TN2.dm_send(seen, {"id": "p1", "name": "Eri", "c": 2, "r": 3, "light": "torch", "hp": 20}), {"id": "p1", "c": 2, "r": 3, "light": "torch"})
+	eq("a light taken away: said as none", TN2.dm_send({"id": "m", "c": 1, "r": 1, "light": "torch"}, {"id": "m", "c": 1, "r": 1}), {"id": "m", "c": 1, "r": 1, "light": ""})
+	eq("a new token: whole", TN2.dm_send(null, {"id": "g", "name": "Goblin", "c": 1, "r": 1}), {"id": "g", "name": "Goblin", "c": 1, "r": 1})
 	print("%d passed, %d failed" % [pass_n, fail_n])
 	# The test character's agent folder (the chat log core/agent_desk.gd keeps).
 	for tid in ["agent-test"]:
