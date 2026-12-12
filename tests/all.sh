@@ -60,6 +60,7 @@ CMD[dm_ask]="CC_TABLE_PORTS=500 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_ask_
 CMD[map_bar]="CC_TABLE_PORTS=600 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/map_bar_check.gd -- \$D"
 CMD[dm_column]="CC_TABLE_PORTS=700 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_column_check.gd -- \$D"
 CMD[free_wizard]="$G -s res://tests/free_wizard_check.gd"
+CMD[familiars]="$G -s res://tests/familiars_check.gd"
 CMD[sfx]="$G -s res://tests/sfx_check.gd"
 CMD[grapple]="$G -s res://tests/grapple_check.gd"
 CMD[update]="$G -s res://tests/update_check.gd"
