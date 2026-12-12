@@ -157,6 +157,21 @@ func _initialize() -> void:
 	eri.state["damage"] = 999
 	var r_down: Dictionary = DmCard.adv_rules(mv, w1, wstat, bite)
 	ok("Eri at 0 HP: advantage, and a hit is a critical", int(r_down.mode) == 1 and r_down.crit == true, r_down)
+	# A 2024 table (SRD 5.2): the gorgon's card has its bonus action's Trample to roll; a goblin
+	# warrior's scimitar rolls its 1d6 + 2 only (the 1d4 is on Advantage, left to the DM).
+	var Ed = load("res://core/edition.gd")
+	Ed.lock = "2024"
+	var gor := {"id": "gor", "name": "Gorgon", "art": "gorgon", "hp": 114, "hp_max": 114, "c": 30, "r": 30}
+	rec.tokens = [gor]
+	var card: Control = DmCard.build(mv, gor, LineEdit.new(), Control.new(), Control.new())
+	var said := card.find_children("", "Label", true, false).map(func(l): return l.text)
+	ok("2024 gorgon: Trample (bonus action) to roll, with its DC", "Trample (bonus action)" in said and said.any(func(s): return s.begins_with("DC 16 DEX")), said)
+	var gws: Dictionary = load("res://core/monsters.gd").stats("goblin-warrior")
+	var gw_lines: Array = DmCard._roll(gws, gws.actions[0], mv, DmCard._state(mv, gor))
+	var dmg_line: String = str(gw_lines.filter(func(l): return str(l[0]).begins_with("Damage: "))[0][0])
+	ok("2024 goblin warrior's scimitar: one damage roll, 1d6 + 2", dmg_line.count(" slashing") == 1 and not dmg_line.contains("1d4"), gw_lines)
+	Ed.lock = ""
+	card.free()
 	net.role = ""
 	net.sheets.clear()
 	quit(failed)
