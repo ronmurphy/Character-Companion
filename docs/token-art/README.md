@@ -187,3 +187,19 @@ Leave the last 5 cells empty.
 ```
 
 Cut: `swarm-of-bats swarm-of-rats swarm-of-ravens swarm-of-centipedes swarm-of-spiders swarm-of-wasps wererat-rat minotaur-skeleton ogre-zombie swarm-of-poisonous-snakes werewolf-wolf wereboar-boar weretiger-tiger werebear-bear vampire-bat`
+
+### Sheet 12 (the 2024 rules, SRD 5.2)
+
+The 2024 rules' 331 creatures: 277 have a 2014 picture under the same name; 34 more are the same creature
+under a new name and borrow its picture (Goblin Warrior → goblin, Tough → thug, Werewolf → werewolf-hybrid:
+ui/map_view.gd STAND_IN). These 20 are new.
+
+```
+Sheet 12: 20 creatures from the free fantasy rules (SRD 5.2).
+Row 1: Goblin Boss: a goblin chief in mismatched armour with a scimitar · Goblin Minion: a scrawny young goblin with a dagger · Hobgoblin Captain: a hobgoblin officer in polished armour with a plumed helmet · Bugbear Stalker: a hulking bugbear in dark leathers and a hood, with javelins · Guard Captain: a city guard officer in a breastplate and tabard
+Row 2: Warrior Infantry: a common foot soldier with spear, shield and leather cap · Tough Boss: a scarred, heavy-set gang leader with a club · Pirate: a weathered sailor with a bandana and a cutlass · Pirate Captain: a pirate captain in a tricorn hat and long coat · Vampire Familiar: a pale, hollow-eyed human servant of a vampire, with a dagger
+Row 3: Minotaur of Baphomet: a towering bull-headed brute with demonic markings and a great axe · Sphinx of Lore: a lion's body with a woman's head, wise eyes, feathered wings · Sphinx of Valor: a lion's body with a man's head in a royal headdress, eagle wings · Sphinx of Wonder: a cat-sized sphinx with a lion body, a cheerful face and small wings · Archelon: a huge prehistoric sea turtle
+Row 4: Giant Fly: a horse-sized fly with a green-black body and big red eyes · Giant Seahorse: a seahorse big enough to ride · Hippopotamus · Swarm of Crawling Claws: a mass of severed undead hands crawling together · Troll Limb: a severed green troll arm, still clawing by itself
+```
+
+Cut: `goblin-boss goblin-minion hobgoblin-captain bugbear-stalker guard-captain warrior-infantry tough-boss pirate pirate-captain vampire-familiar minotaur-of-baphomet sphinx-of-lore sphinx-of-valor sphinx-of-wonder archelon giant-fly giant-seahorse hippopotamus swarm-of-crawling-claws troll-limb`
