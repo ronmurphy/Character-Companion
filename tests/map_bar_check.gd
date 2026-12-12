@@ -36,7 +36,7 @@ func _bars(mv: Control) -> int:
 	return n
 
 func _token_bars(mv: Control) -> int:
-	return mv.get_children().filter(func(c): return not c.is_queued_for_deletion() and c.get_class() == "Control" and c != mv._canvas and c != mv._fx_layer and c.get_script() == null).size()
+	return mv.get_children().filter(func(c): return not c.is_queued_for_deletion() and c.get_class() == "Control" and c != mv._canvas and c != mv._fx_layer and c.get_script() == null and not (str(c.name) in mv.DRAWERS)).size()
 
 # The words on the bar's buttons now.
 func _names(mv: Control) -> Array:

@@ -144,6 +144,12 @@ func _shape_watch() -> void:
 var _refreshing := false
 var _refresh_again := false
 
+# The drawers from the right edge (ui/combat_log.gd, notes_log.gd, rewards_log.gd) stay open through a
+# refresh: a player's map refreshes whenever the table's map changes (anyone's token moves) or their
+# own sheet saves, and History closed with it (the user, 2026-12-11: "for a player, the history chip
+# goes away after any click, not so for the dm"). Each fills itself from the table as lines come.
+const DRAWERS := ["CombatLog", "NotesLog", "RewardsLog"]
+
 func refresh() -> void:
 	if _refreshing:
 		_refresh_again = true
@@ -157,7 +163,7 @@ func refresh() -> void:
 
 func _refresh_body() -> void:
 	for c in get_children():
-		if c != _canvas and c != area_place and c != _fx_layer:  # placing an area spell, and the effects, stay
+		if c != _canvas and c != area_place and c != _fx_layer and not (str(c.name) in DRAWERS):  # placing an area spell, the effects and an open drawer stay
 			c.queue_free()
 	# The card stays open through a refresh (a player's move, an echo from the host), found by id.
 	var keep_id := str(_tokens()[_sel].get("id", "")) if _sel >= 0 and _sel < _tokens().size() else ""
@@ -185,6 +191,9 @@ func _refresh_body() -> void:
 				_sel = i
 				_show_token_bar()
 				break
+	for n in DRAWERS:
+		if get_node_or_null(n) != null:
+			move_child(get_node(n), -1)  # over the new bar and token card, as when it opened
 	if is_inside_tree():
 		_monster_turn.call_deferred(net)  # a monster's turn that came while this map was hidden
 

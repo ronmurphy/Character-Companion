@@ -119,5 +119,26 @@ func _initialize() -> void:
 	ok("off", not CL.rolls_on())
 	CL.set_rolls_on(true)
 
+	# 8. History stays open through the map's refresh (a player's map refreshes on every change to the
+	# table's map, and History went with it: the user, 2026-12-11, "goes away after any click").
+	var mv2: Control = load("res://ui/map_view.gd").new().setup(ch, th)
+	root.add_child(mv2)
+	await process_frame
+	CL.toggle(mv2)
+	await process_frame
+	mv2._net_map_changed()  # a token moved somewhere at the table
+	mv2.refresh_if_changed()
+	ch["maps"][0]["edited"] = "x"  # this sheet saved: the maps' signature changed
+	mv2.refresh_if_changed()
+	for i in 2:
+		await process_frame
+	var hlog: Node = mv2.get_node_or_null("CombatLog")
+	ok("History stays open when the map refreshes", hlog != null and not hlog.is_queued_for_deletion())
+	ok("…on top of the new bar", hlog != null and hlog.get_index() == mv2.get_child_count() - 1, [hlog.get_index() if hlog != null else -1, mv2.get_child_count()])
+	CL.toggle(mv2)
+	await process_frame
+	ok("…and History or ✕ still closes it", mv2.get_node_or_null("CombatLog") == null)
+	mv2.queue_free()
+
 	print("roll_log: %d failed" % failed)
 	quit(1 if failed > 0 else 0)
