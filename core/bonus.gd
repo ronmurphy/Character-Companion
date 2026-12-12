@@ -51,8 +51,11 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 				seen[n] = true
 	# Wild Shape (the user, 2026-12-09: the Friday druid "always uses the shape shift just for the
 	# animal temp HP boost"): a bonus action in 2024, and for a Moon druid in 2014 (Combat Wild Shape);
-	# otherwise it's the Action list's (ui/turn_ui.gd). Its button opens the beasts (ui/wild_shape.gd).
-	if Play.druid_level(ch) >= 2 and (rules(ch) == "2024" or Play.moon_druid(ch)):
+	# otherwise it takes the Action (ui/turn_ui.gd has it there too). Its button opens the beasts
+	# (ui/wild_shape.gd). A 2024 sheet at a 2014 table (the first game, 2026-12-11: the druid's Bonus
+	# action → Wild Shape opened nothing): D&D Beyond's "Bonus Action" use must not become a plain row
+	# that spends a use with no beast, so the row stays, saying it takes the Action (as a potion does).
+	if Play.druid_level(ch) >= 2:
 		var wk := Play.wild_key(ch)
 		var wtr: Dictionary = {}
 		for tr in Play.trackers(ch):
@@ -61,6 +64,9 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		var sh: Dictionary = Play.shape(ch)
 		var e := _entry("Wild Shape", "Features", ("You're a %s: leave the shape, or take another" % str(sh.name)) if not sh.is_empty() else "Become a beast: its temporary hit points, its picture on your token", "shape", _uses(wtr))
 		e.btns = ["Choose ›"]
+		if not (rules(ch) == "2024" or Play.moon_druid(ch)):
+			e.turn = "action"
+			e.note = "2014 rules: Wild Shape takes your Action (a Moon druid's is a bonus action)"
 		out.append(e)
 		for n in ["Wild Shape", "Combat Wild Shape", "Circle Forms"]:
 			seen[n] = true

@@ -207,7 +207,18 @@ func _run() -> void:
 	eq("2024: Wild Shape in the Bonus action list", b2.any(func(e): return str(e.kind) == "shape"), true)
 	var d14: Dictionary = dr.duplicate(true)
 	d14.classes[0].subclass = null
-	eq("2014 not Moon: not a bonus action", load("res://core/bonus.gd").options(d14, Rules.compute(d14)).any(func(e): return str(e.kind) == "shape"), false)
+	var w14: Array = load("res://core/bonus.gd").options(d14, Rules.compute(d14)).filter(func(e): return str(e.name) == "Wild Shape")
+	eq("2014 not Moon: in the Bonus list, but it takes the Action", w14.map(func(e): return [e.kind, e.turn]), [["shape", "action"]])
+	# The first game (2026-12-11): a 2024 druid at a 2014 table, D&D Beyond's use says "Bonus Action":
+	# still the one row that opens the beasts, never a plain "use" row that spends one with no beast.
+	var g14: Dictionary = l2.duplicate(true)
+	g14.classes[0].subclass = "Circle of the Land"
+	g14.resources[0]["activation"] = "Bonus Action"
+	g14["features"] = [{"name": "Wild Shape", "description": "As a Bonus Action, you shape-shift into a Beast form."}]
+	load("res://core/edition.gd").lock = "2014"
+	var wg: Array = load("res://core/bonus.gd").options(g14, Rules.compute(g14)).filter(func(e): return str(e.name).begins_with("Wild Shape"))
+	load("res://core/edition.gd").lock = ""
+	eq("2024 sheet at a 2014 table: one Wild Shape row, the beasts, the Action", wg.map(func(e): return [e.kind, e.turn]), [["shape", "action"]])
 	# The panel: tiles, Become.
 	var ws = load("res://ui/wild_shape.gd").open(self, t, dr, func(_r): pass)
 	await frames(2)

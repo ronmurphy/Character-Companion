@@ -1540,7 +1540,7 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 			return
 		"shape":
 			_close_pop()
-			_wild_shape("bonus")
+			_wild_shape(str(e.get("turn", "bonus")))  # 2014, not a Moon druid: the Action
 			return
 		"offhand":
 			_offhand_list(e)
