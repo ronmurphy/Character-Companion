@@ -345,6 +345,19 @@ static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Arr
 		if stop_ok and d <= reach and at != from and clear.call(at):
 			best = at
 			found = true
+			# Of the squares as few steps away, the one most in line with the target (beside it, not
+			# at its corner).
+			var mid := Vector2(goal.position) + Vector2(goal.size) / 2.0
+			var bd := (Vector2(at) + Vector2(n, n) / 2.0).distance_to(mid)
+			for k in range(head, q.size()):
+				var o: Vector2i = q[k]
+				if int(depth[o]) != int(depth[at]):
+					break
+				if not hits.call(me.call(o), others) and dist.call(o) <= reach and clear.call(o):
+					var od := (Vector2(o) + Vector2(n, n) / 2.0).distance_to(mid)
+					if od < bd - 0.01:
+						best = o
+						bd = od
 			break
 		if stop_ok and (d < best_d or (d == best_d and int(depth[at]) < int(depth[best]))):
 			best = at
@@ -370,6 +383,23 @@ static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Arr
 	while cur != from:
 		path.push_front(cur)
 		cur = prev[cur]
+	# As short and straight, when nothing's in the way: it walks straight at it. The search finds a
+	# zigzag as soon as a straight line (up first, then down: found 2026-12-12), which a charge
+	# can't be (ui/dm_card.gd charge_read), and looks wrong.
+	var span := maxi(absi(best.x - from.x), absi(best.y - from.y))
+	if span > 1 and path.size() == span:
+		var line := []
+		var last := from
+		for i in range(1, span + 1):
+			var p := from + Vector2i(roundi(float(best.x - from.x) * i / span), roundi(float(best.y - from.y) * i / span))
+			if p.x < 0 or p.y < 0 or (cols > 0 and p.x + n > cols) or (rows > 0 and p.y + n > rows) or hits.call(me.call(p), foes) or goal.intersects(me.call(p)) \
+					or Walls.blocks_by(by, last, p, n) or Walls.nogo_hits(nogo, p, n):
+				line = []
+				break
+			line.append(p)
+			last = p
+		if line.size() == span:
+			path = line
 	if path.size() <= steps:
 		return {"path": path, "reached": found, "doors": _doors_opened(shut_walls, from, path, n, goal, reach if found else -1, bash) if doors else []}
 	# Too far this turn: as far along as it may go, back to a square it may stop on.

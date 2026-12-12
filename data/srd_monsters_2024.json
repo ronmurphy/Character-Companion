@@ -10047,7 +10047,8 @@
 							"if": "charge",
 							"ft": 10,
 							"size": "Large",
-							"said": "if it moved 10+ feet straight at a Large or smaller target"
+							"said": "if it moved 10+ feet straight at a Large or smaller target",
+							"cond": "Prone"
 						}
 					],
 					"dmg": [
@@ -13247,7 +13248,8 @@
 							"if": "charge",
 							"ft": 20,
 							"size": "Large",
-							"said": "if it moved 20+ feet straight at a Large or smaller target"
+							"said": "if it moved 20+ feet straight at a Large or smaller target",
+							"cond": "Prone"
 						}
 					],
 					"dmg": [
@@ -15829,7 +15831,8 @@
 							"if": "charge",
 							"ft": 20,
 							"size": "Medium",
-							"said": "if it moved 20+ feet straight at a Medium or smaller target"
+							"said": "if it moved 20+ feet straight at a Medium or smaller target",
+							"cond": "Prone"
 						}
 					],
 					"dmg": [
@@ -15905,7 +15908,8 @@
 							"if": "charge",
 							"ft": 20,
 							"size": "Medium",
-							"said": "if it moved 20+ feet straight at a Medium or smaller target"
+							"said": "if it moved 20+ feet straight at a Medium or smaller target",
+							"cond": "Prone"
 						}
 					],
 					"dmg": [
@@ -17899,7 +17903,8 @@
 							"if": "charge",
 							"ft": 20,
 							"size": "Medium",
-							"said": "if it moved 20+ feet straight at a Medium or smaller target"
+							"said": "if it moved 20+ feet straight at a Medium or smaller target",
+							"cond": "Prone"
 						}
 					],
 					"dmg": [
@@ -18461,7 +18466,8 @@
 							"if": "charge",
 							"ft": 20,
 							"size": "Large",
-							"said": "if it moved 20+ feet straight at a Large or smaller target"
+							"said": "if it moved 20+ feet straight at a Large or smaller target",
+							"cond": "Prone"
 						}
 					],
 					"dmg": [
@@ -18753,7 +18759,8 @@
 							"if": "charge",
 							"ft": 20,
 							"size": "Large",
-							"said": "if it moved 20+ feet straight at a Large or smaller target"
+							"said": "if it moved 20+ feet straight at a Large or smaller target",
+							"cond": "Prone"
 						}
 					],
 					"dmg": [
@@ -19061,7 +19068,8 @@
 							"if": "charge",
 							"ft": 20,
 							"size": "Huge",
-							"said": "if it moved 20+ feet straight at a Huge or smaller target"
+							"said": "if it moved 20+ feet straight at a Huge or smaller target",
+							"cond": "Prone"
 						}
 					],
 					"dmg": [
@@ -19224,7 +19232,8 @@
 							"if": "charge",
 							"ft": 20,
 							"size": "Large",
-							"said": "if it moved 20+ feet straight at a Large or smaller target"
+							"said": "if it moved 20+ feet straight at a Large or smaller target",
+							"cond": "Prone"
 						}
 					],
 					"dmg": [
@@ -21060,7 +21069,8 @@
 							"if": "charge",
 							"ft": 20,
 							"size": "Large",
-							"said": "if it moved 20+ feet straight at a Large or smaller target"
+							"said": "if it moved 20+ feet straight at a Large or smaller target",
+							"cond": "Prone"
 						}
 					],
 					"dmg": [
@@ -21731,7 +21741,8 @@
 							"if": "charge",
 							"ft": 20,
 							"size": "Huge",
-							"said": "if it moved 20+ feet straight at a Huge or smaller target"
+							"said": "if it moved 20+ feet straight at a Huge or smaller target",
+							"cond": "Prone"
 						}
 					],
 					"dmg": [
@@ -21927,7 +21938,8 @@
 							"if": "charge",
 							"ft": 20,
 							"size": "Large",
-							"said": "if it moved 20+ feet straight at a Large or smaller target"
+							"said": "if it moved 20+ feet straight at a Large or smaller target",
+							"cond": "Prone"
 						}
 					],
 					"dmg": [

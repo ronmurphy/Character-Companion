@@ -2501,6 +2501,7 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 			_canvas.queue_redraw()
 			return
 		monster_turn.moved = int(monster_turn.moved) + steps
+		trail_add(tk)
 	_changed()
 	_canvas.queue_redraw()
 	if not opp.is_empty() and Vector2i(int(tk.c), int(tk.r)) == to:
@@ -4188,7 +4189,19 @@ static func ask_monster_target() -> bool:
 	cf.load("user://app.cfg")
 	return str(cf.get_value("app", "ask_monster_target", "on")) == "on"
 
-var monster_turn := {}  # the monster whose turn it is: {key, id, moved (squares)}
+var monster_turn := {}  # the monster whose turn it is: {key, id, moved (squares), trail, trail_from}
+
+# The monster whose turn it is moved: its square on the trail (since its last attack, for a charge).
+func trail_add(tk: Dictionary) -> void:
+	if monster_turn.get("trail") is Array:
+		monster_turn.trail.append(Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0))))
+
+# It attacked: the trail starts again where it stands ("moved 20+ feet straight toward it
+# immediately before the hit": a second attack after the same run isn't a charge).
+func trail_reset(tk: Dictionary) -> void:
+	if is_turn_of(tk):
+		monster_turn["trail"] = [Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0)))]
+		monster_turn["trail_from"] = int(monster_turn.get("moved", 0))
 
 # Whether it's this token's turn in the fight (a monster's, on the DM's map).
 func is_turn_of(tk: Dictionary) -> bool:
@@ -4212,6 +4225,11 @@ func _sync_turn() -> void:
 		monster_turn = {"key": key, "id": "", "moved": 0}
 		return
 	monster_turn = {"key": key, "id": str(e.id), "moved": 0}
+	var mi := _token_index(str(e.id))
+	if mi >= 0:
+		# Where it went since its last attack, for a charge (ui/dm_card.gd charge_read).
+		monster_turn["trail"] = [Vector2i(int(_tokens()[mi].get("c", 0)), int(_tokens()[mi].get("r", 0)))]
+		monster_turn["trail_from"] = 0
 	_opp_used.erase(str(e.id))  # its turn: its reaction is back
 	# Cleared in place, not dropped: a Roll under way holds this very state and fills it next.
 	var st = card_state.get(str(e.id))
@@ -4459,6 +4477,7 @@ func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
 		went = k + 1
 		if is_turn_of(tk):
 			monster_turn.moved = int(monster_turn.moved) + 1  # a step at a time: right while the DM picks at a door
+			trail_add(tk)
 		_canvas.queue_redraw()
 		await get_tree().create_timer(0.14).timeout
 		if not is_inside_tree():

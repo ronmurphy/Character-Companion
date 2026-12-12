@@ -986,6 +986,10 @@ func _initialize() -> void:
 	# A melee monster walks into reach: around a player in the way, through a friend, never stopping on anyone.
 	var ap := Fight.approach(Vector2i(0, 0), 1, Rect2i(5, 0, 1, 1), 1, [], [], 10, 10, 10)
 	eq("approach: straight to the side of its target", [ap.reached, ap.path.size(), ap.path[-1]], [true, 4, Vector2i(4, 0)])
+	ap = Fight.approach(Vector2i(0, 3), 1, Rect2i(5, 3, 1, 1), 1, [], [], 8, 6, 10)
+	eq("approach: in a straight line when that's as short (it zigzagged up and down: a charge has to be straight)", ap.path, [Vector2i(1, 3), Vector2i(2, 3), Vector2i(3, 3), Vector2i(4, 3)])
+	ap = Fight.approach(Vector2i(0, 0), 1, Rect2i(5, 3, 1, 1), 1, [], [], 8, 6, 10)
+	eq("approach: on a slant, a steady line, to the square beside it (not its corner)", ap.path, [Vector2i(1, 1), Vector2i(2, 2), Vector2i(3, 2), Vector2i(4, 3)])
 	ap = Fight.approach(Vector2i(0, 1), 1, Rect2i(6, 1, 1, 1), 1, [Rect2i(1, 0, 1, 3)], [Rect2i(1, 0, 1, 3)], 10, 10, 10)
 	eq("approach: round a foe in the way, not through it", [ap.reached, ap.path.any(func(q): return q.x == 1 and q.y <= 2)], [true, false])
 	ap = Fight.approach(Vector2i(0, 0), 1, Rect2i(3, 0, 1, 1), 1, [], [Rect2i(2, 0, 1, 1)], 10, 1, 10)

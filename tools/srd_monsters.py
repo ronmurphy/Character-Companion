@@ -85,8 +85,9 @@ def text_dmg(desc):
 # 2024: the damage that counts only sometimes, as in-app tags (core/in_app.gd; never shown in the
 # stat block): [{"do": "extra" (added) or "instead" (in place of the first damage), "dice",
 # "type", "if": advantage | bloodied (the monster) | target_bloodied | target_grappled | charge
-# (it moved "ft" or more straight at the target), "size": the largest target it works on, "said": the
-# rule's words}]. ui/dm_card.gd dmg_now applies them.
+# (it moved "ft" or more straight at the target), "size": the largest target it works on, "cond": a
+# condition it also puts on (a charge's Prone), "said": the rule's words}]. ui/dm_card.gd dmg_now
+# applies them.
 def cond_of(words):
     w = words.lower()
     if "advantage" in w:
@@ -129,9 +130,13 @@ def riders(desc):
             out.append(r)
     # "If the target is a Large or smaller creature and the boar moved 20+ feet straight toward it
     # immediately before the hit, the target takes an extra 7 (2d6) Slashing damage …"
-    for x in re.finditer(r"If (?:the )?target is (?:a )?(\w+) or smaller(?: creature)? and the [\w ]+? moved (\d+)\+ feet straight toward it immediately before the hit, the target takes an extra (\d+) \((\d+d\d+(?:\s*[+\u2212\u2013-]\s*\d+)?)\) ([A-Z][a-z]+) damage", desc):
-        out.append({"do": "extra", "dice": x.group(4).replace(" ", ""), "type": x.group(5).lower(), "if": "charge", "ft": int(x.group(2)), "size": x.group(1).capitalize(),
-            "said": "if it moved %s+ feet straight at a %s or smaller target" % (x.group(2), x.group(1).capitalize())})
+    # "… and has the Prone condition": "cond" (the DM's card puts it on the target with the hit).
+    for x in re.finditer(r"If (?:the )?target is (?:a )?(\w+) or smaller(?: creature)? and the [\w ]+? moved (\d+)\+ feet straight toward it immediately before the hit, the target takes an extra (\d+) \((\d+d\d+(?:\s*[+\u2212\u2013-]\s*\d+)?)\) ([A-Z][a-z]+) damage( and has the Prone condition)?", desc):
+        r = {"do": "extra", "dice": x.group(4).replace(" ", ""), "type": x.group(5).lower(), "if": "charge", "ft": int(x.group(2)), "size": x.group(1).capitalize(),
+            "said": "if it moved %s+ feet straight at a %s or smaller target" % (x.group(2), x.group(1).capitalize())}
+        if x.group(6):
+            r["cond"] = "Prone"
+        out.append(r)
     return out
 
 def spells_text(sc):

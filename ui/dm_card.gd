@@ -309,6 +309,8 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			state.lines = near.lines + (_roll(st, a, mv, state, tk) if near.ok else [])
 			if not near.ok:
 				state.erase("send")
+			else:
+				_charge_after(mv, tk, st, a, state)
 			state.typing = -1
 			mv._show_token_bar(), true)))
 	row.add_child(K.center_v(mv._chip(K.L("I rolled", t.fb, 13, t.accent), func():
@@ -556,6 +558,9 @@ static func _result(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dict
 		var lr := _lr_row(mv, tk, st, state)
 		if lr != null:
 			result.add_child(lr)
+		var ch := _charge_rows(mv, state)
+		if ch != null:
+			result.add_child(ch)
 		var sr := _send_row(mv, tk, state)
 		if sr != null:
 			result.add_child(sr)
@@ -566,6 +571,135 @@ static func _result(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dict
 		result.queue_free()
 		return null
 	return K.P({"fill": Color(t.accent, 0.1), "radius": 10, "border": t.accent, "bw": 1.5}, result, [12, 8, 12, 8])
+
+# A charge (the user's pick C with A, 2026-12-12, mockups/shots/app/charge-options.jpg): an attack
+# whose extra damage needs it to have moved N ft straight at the target first (the 2024 boar's Gore:
+# 1d6 more and Prone). After a hit the app reads its move this turn (map_view monster_turn's trail
+# since its last attack): a charge is added by itself, "It charged: moved 30 ft straight ×" (× takes
+# it off); when the move doesn't show one (moved in bits, round a corner, before its turn), "+ Charged:
+# 1d6 piercing, Prone" adds it.
+const SIZES := ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"]
+
+static func charge_rider(st: Dictionary, a: Dictionary) -> Dictionary:
+	for s in InApp.monster_steps(st, a):
+		if str(s.get("if", "")) == "charge" and str(s.get("do", "")) in ["extra", "instead"]:
+			return s
+	return {}
+
+# "moved 30 ft straight" when its trail since its last attack was a charge at its target: at least
+# the rider's feet, straight (no more squares walked than the line takes, every square near it),
+# ending nearer the target by about as much; the target no bigger than the rider says (a player:
+# Medium). "" otherwise.
+static func charge_read(mv, tk: Dictionary, s: Dictionary) -> String:
+	if not mv.is_turn_of(tk) or not (mv.monster_turn.get("trail") is Array):
+		return ""
+	var trail: Array = mv.monster_turn.trail
+	if trail.size() < 2:
+		return ""
+	var ft := MP.feet(mv.current())
+	var a: Vector2i = trail[0]
+	var b: Vector2i = trail[-1]
+	var line := maxi(absi(b.x - a.x), absi(b.y - a.y))
+	var walked := int(mv.monster_turn.get("moved", 0)) - int(mv.monster_turn.get("trail_from", 0))
+	var need := int(s.get("ft", 20))
+	if line * ft < need or walked > line + 1:
+		return ""
+	var av := Vector2(a)
+	var bv := Vector2(b)
+	for p in trail:
+		var q := Geometry2D.get_closest_point_to_segment(Vector2(p), av, bv)
+		if q.distance_to(Vector2(p)) > 0.8:
+			return ""
+	var tg: Dictionary = {}
+	for x in mv._tokens():
+		if str(x.get("id", "")) == str(tk.get("target", "")) and str(tk.get("target", "")) != "":
+			tg = x
+	if tg.is_empty():
+		return ""
+	var tv := Vector2(int(tg.get("c", 0)), int(tg.get("r", 0)))
+	if av.distance_to(tv) - bv.distance_to(tv) < line * 0.7:
+		return ""  # not towards it
+	var player: bool = tg.get("me", false) or str(tg.get("owner", "")) != ""
+	var size := "Medium" if player else Monsters.token_size(tg)
+	if s.has("size") and SIZES.find(size) > SIZES.find(str(s.size)):
+		return ""
+	return "moved %d ft straight" % (line * ft)
+
+# After its attack is rolled (Roll, or the DM's own dice): a charge to offer, or added by itself.
+static func _charge_after(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Dictionary) -> void:
+	state.erase("charge")
+	var s := charge_rider(st, a)
+	var send: Dictionary = state.get("send", {})
+	if not s.is_empty() and not send.is_empty() and not send.get("miss", false):
+		state["charge"] = {"s": s, "on": false, "auto": charge_read(mv, tk, s)}
+		if str(state.charge.auto) != "":
+			_charge_set(state, true)
+	if a.has("hit") or a.has("dmg"):
+		mv.trail_reset(tk)
+
+# The charge on or off: its dice rolled (twice as many on a critical hit), the damage to send changed
+# by it, its condition sent with the hit.
+static func _charge_set(state: Dictionary, on: bool) -> void:
+	var c: Dictionary = state.get("charge", {})
+	var send: Dictionary = state.get("send", {})
+	if c.is_empty() or send.is_empty() or (c.on == true) == on:
+		return
+	var s: Dictionary = c.s
+	if on:
+		var sp := split(str(s.get("dice", "")))
+		var expr := "%dd%d%s" % [sp[0] * (2 if send.get("crit", false) else 1), sp[1], ("%+d" % sp[2]) if sp[2] != 0 else ""] if sp[0] > 0 else str(sp[2])
+		var r := Play.roll(expr)
+		var n := int(r.total)
+		c["delta"] = n if str(s.do) == "extra" else n - int(state.get("first_dmg", 0))
+		c["text"] = "%s = %d %s" % [r.text, n, str(s.get("type", ""))]
+		send.dmg = maxi(0, int(send.dmg) + int(c.delta))
+		c["type_was"] = str(send.get("type", ""))
+		if str(s.do) == "extra" and not (str(s.get("type", "")) in str(send.type).split(" and ")):
+			send.type = str(send.type) + " and " + str(s.type)
+		if str(s.get("cond", "")) != "":
+			send["cond"] = str(s.cond)
+		if send.get("rolls") is Array:
+			send.rolls.append(CombatLog.roll("charge", c.text, "", false, true))
+	else:
+		send.dmg = maxi(0, int(send.dmg) - int(c.get("delta", 0)))
+		send.type = str(c.get("type_was", send.get("type", "")))
+		send.erase("cond")
+		if send.get("rolls") is Array:
+			send.rolls = (send.rolls as Array).filter(func(x): return not (x is Dictionary and str(x.get("t", "")).begins_with("charge ")))
+	c.on = on
+
+# Under the roll: the charge's dice and the condition, and its chip (× takes it off; + puts it on).
+static func _charge_rows(mv, state: Dictionary) -> Control:
+	var c: Dictionary = state.get("charge", {})
+	var send: Dictionary = state.get("send", {})
+	if c.is_empty() or send.is_empty() or str(send.get("dm_call", "")) == "miss":
+		return null
+	var t: Dictionary = mv.t
+	var s: Dictionary = c.s
+	var who := str(state.get("target", ""))
+	var v := K.VB(4)
+	if c.on:
+		var said := "Charge%s: %s" % [" (in place of the first damage)" if str(s.do) == "instead" else "", str(c.get("text", ""))]
+		v.add_child(K.L(said, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(K.L("Total %d" % int(send.dmg), t.fb, 15, t.text))
+		if str(s.get("cond", "")) != "":
+			v.add_child(K.L("%s is %s" % [who if who != "" else "The target", str(s.cond)], t.fb, 15, t.text))
+	if state.has("sent"):
+		return v if v.get_child_count() else null  # sent: what it was, nothing to change now
+	var words := ""
+	var col: Color = t.accent
+	if c.on:
+		words = ("It charged: %s  ×" % str(c.auto)) if str(c.auto) != "" else "Charged  ×"
+		col = t.success
+	else:
+		words = "+ Charged: %s %s%s" % [str(s.get("dice", "")), str(s.get("type", "")), (", " + str(s.cond)) if str(s.get("cond", "")) != "" else ""]
+	var chip: Control = mv._chip(K.L(words, t.fb, 12, col), func():
+		_charge_set(state, not c.on)
+		mv._show_token_bar())
+	chip.name = "Charge"
+	chip.tooltip_text = "Takes the charge off again" if c.on else "It moved %d+ ft straight at %s just before the hit" % [int(s.get("ft", 20)), who if who != "" else "the target"]
+	v.add_child(K.HB(0, [chip, K.expand(K.gap(0))]))
+	return v
 
 # After its save on the card ("Save or check ›"), a legendary monster may succeed instead (the
 # user's pick B, 2026-12-12): "Succeed instead · Legendary Resistance (3 left)", one of today's.
@@ -868,6 +1002,8 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		var expr := "%dd%d%s" % [sp[0] * (2 if crit else 1), sp[1], ("%+d" % sp[2]) if sp[2] != 0 else ""] if sp[0] > 0 else str(sp[2])
 		var r := Play.roll(expr)
 		total += int(r.total)
+		if parts.is_empty():
+			state["first_dmg"] = int(r.total)  # what an "instead" charge replaces (_charge_set)
 		parts.append("%s = %d %s%s" % [r.text, int(r.total), dmg.type, (" (%s)" % dmg.why) if str(dmg.why) != "" else ""])
 		rolls.append(CombatLog.roll("damage", parts[-1], "", false, true))
 	if parts.size():
@@ -930,6 +1066,9 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		if not undone:
 			row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 13, t.text), func():
 				net.fix_hit(str(state.sent), -1, "Undo")
+				if str(state.get("cond_on", "")) != "":
+					net.fight_op({"op": "cond", "id": str(state.get("cond_id", "")), "n": str(state.cond_on), "on": false})
+					state.erase("cond_on")
 				mv._show_token_bar())))
 		return row
 	if str(state.get("target_dev", "")) == "":
@@ -961,6 +1100,11 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		state["sent"] = net.send_hit(str(state.target_dev), h)
 		state.erase("log_id")
+		# A charge's Prone (the 2024 boar's Gore): on the target with the hit, in the fight.
+		if str(send.get("cond", "")) != "" and net.in_fight() and str(tk.get("target", "")) != "":
+			net.fight_op({"op": "cond", "id": str(tk.target), "n": str(send.cond), "on": true})
+			state["cond_on"] = str(send.cond)
+			state["cond_id"] = str(tk.target)
 		if state.get("fx_later", false):  # no AC known at the roll: the hit plays now
 			state.erase("fx_later")
 			monster_fx(mv, tk, {"name": str(send.attack), "dmg": [{"type": str(send.type).split(" and ")[0]}]}, "hit", send.get("crit", false) == true)
@@ -1464,6 +1608,9 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			state.send["rolls"] = rolls
 		if tot > 0 and miss:
 			miss_line(mv, tk, state, str(a.name), rolls)
+		if dmg_boxes.size():
+			state["first_dmg"] = (dmg_boxes[0][0] as LineEdit).text.to_int() + int(dmg_boxes[0][1])
+		_charge_after(mv, tk, st, a, state)
 		mv._show_token_bar(), true), K.expand(K.gap(0))]))
 	return v
 

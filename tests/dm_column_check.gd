@@ -10,6 +10,9 @@
 # legendary-options.jpg): its legendary actions left (Use, once a round, in its lair), its breath
 # Used till its d6 at its turn, Legendary Resistance after a failed save (its card's and a player's
 # spell), and the nudge after another creature's turn (a tap uses one; Not now till the next round).
+# A charge (the user's pick C with A, 2026-12-12: mockups/shots/app/charge-options.jpg): a 2024 boar
+# walks 20 ft straight at the bandit and Gores it: the charge is added by itself (× takes it off), and
+# a second Gore without moving only offers "+ Charged".
 # Its own ports and prefs: CC_TABLE_PORTS=700 CC_TABLE_CFG=DIR/t.cfg CC_AGENT_FILES=DIR/agent_files godot --headless --path app -s res://tests/dm_column_check.gd -- DIR
 extends SceneTree
 
@@ -342,6 +345,7 @@ func _run() -> void:
 	ok("no fight: a card on a token away from the column leaves the map where it is", mv._off.is_equal_approx(off0), [mv._off, off0])
 
 	await _legendary(net, mv)
+	await _charge(net, mv)
 
 	net.stop()
 	tu.queue_free()
@@ -519,5 +523,73 @@ func _legendary(net, mv: Control) -> void:
 		_tap(nday)
 	await _frames(4)
 	ok("New day: all 4 back", int(dk.get("lr", 0)) == 0 and "Legendary Resistance: 4 of 4 left today" in _labels(mv._card_node), _labels(mv._card_node))
+	net.fight_op({"op": "end"})
+	await _frames(4)
+
+func _charge(net, mv: Control) -> void:
+	var DmCard = load("res://ui/dm_card.gd")
+	for x in mv._tokens():
+		if str(x.get("id", "")) == "b1":
+			x.c = 5
+			x.r = 3
+	mv._tokens().append({"name": "Tusker", "art": "boar", "ed": "2024", "c": 0, "r": 3, "id": "x1", "target": "b1"})
+	mv._changed()
+	mv._start_fight()
+	await _frames(4)
+	for pair in [["x1", 25], ["b1", 20], ["g1", 18], ["d1", 15], ["k1", 5]]:
+		net.fight_op({"op": "init", "id": pair[0], "total": pair[1]})
+	net.fight_op({"op": "next"})
+	await _frames(6)
+	var boar: Dictionary = mv._tokens()[mv._token_index("x1")]
+	ok("charge: the boar's turn, its trail starts where it stands", str(net.fight.get("cur", "")) == "x1" and mv.monster_turn.get("trail", []) == [Vector2i(0, 3)], [net.fight.get("cur"), mv.monster_turn])
+	var st: Dictionary = {}
+	for attempt in 3:  # a natural 1 misses: back to the start and again
+		mv._sel = mv._token_index("x1")
+		mv._show_token_bar()
+		await _frames(2)
+		var gore := _chip_in_row(mv._card_node, "Gore", "Roll")
+		if gore != null:
+			_tap(gore)
+		await create_timer(1.4).timeout  # it walks up, a step at a time
+		await _frames(2)
+		st = DmCard._state(mv, boar)
+		if not st.get("send", {}).get("miss", false):
+			break
+		boar.c = 0
+		mv.trail_reset(boar)
+	var c: Dictionary = st.get("charge", {})
+	var send: Dictionary = st.get("send", {})
+	var labs := _labels(mv._card_node)
+	ok("Roll on Gore: it walked 20 ft straight up to the bandit and charged by itself, Prone with it",
+		int(boar.c) == 4 and c.get("on", false) == true and str(c.get("auto", "")) == "moved 20 ft straight" and str(send.get("cond", "")) == "Prone"
+		and "It charged: moved 20 ft straight  ×" in labs and "Bandit is Prone" in labs and labs.any(func(x): return x.begins_with("Charge: 1d6")), [boar.c, c, send, labs])
+	var with_charge := int(send.get("dmg", 0))
+	var chip := _panel_of(mv._card_node, "It charged: moved 20 ft straight  ×")
+	if chip != null:
+		_tap(chip)
+	await _frames(4)
+	labs = _labels(mv._card_node)
+	ok("× takes the charge off: its damage and Prone gone, \"+ Charged\" to put it back", int(send.get("dmg", 0)) == with_charge - int(c.get("delta", 0)) and not send.has("cond")
+		and "+ Charged: 1d6 piercing, Prone" in labs and not ("Bandit is Prone" in labs), [send, labs])
+	# A second Gore with no move since the first: no charge by itself, only the chip.
+	for attempt in 3:
+		var again := _chip_in_row(mv._card_node, "Gore", "Roll")
+		if again != null:
+			_tap(again)
+		await create_timer(0.3).timeout
+		await _frames(2)
+		st = DmCard._state(mv, boar)
+		if not st.get("send", {}).get("miss", false):
+			break
+	c = st.get("charge", {})
+	labs = _labels(mv._card_node)
+	ok("a second Gore without moving: not a charge, \"+ Charged\" offered", c.get("on", true) == false and str(c.get("auto", "x")) == "" and "+ Charged: 1d6 piercing, Prone" in labs, [c, labs])
+	var plus := _panel_of(mv._card_node, "+ Charged: 1d6 piercing, Prone")
+	var before := int(st.get("send", {}).get("dmg", 0))
+	if plus != null:
+		_tap(plus)
+	await _frames(4)
+	ok("+ Charged puts it on: more damage, Prone", c.get("on", false) == true and int(st.get("send", {}).get("dmg", 0)) > before and str(st.get("send", {}).get("cond", "")) == "Prone"
+		and "Charged  ×" in _labels(mv._card_node), [c, st.get("send")])
 	net.fight_op({"op": "end"})
 	await _frames(4)
