@@ -266,6 +266,25 @@ func _run() -> void:
 	var off_own: Dictionary = mv._opp_check(gob, Vector2i(8, 6), Vector2i(11, 6), [], true)
 	net.fight["cur"] = "g1"
 	eq("off its turn: a drag doesn't ask, its own move (Pounce) does", [off_plain.is_empty(), off_own.get("at", Vector2i(-1, -1))], [true, Vector2i(9, 6)])
+	# A Pounce off its turn stopped by Eri's reach: its attack's row lit with the feet left (half its
+	# Speed, 3 squares, less the 1 walked), so rolling it there walks the rest (the card says so).
+	net.fight["cur"] = "p1"
+	gob.c = 8
+	gob.r = 6
+	gob["target"] = "p9"
+	mv._opp_done = {}
+	var DmC = load("res://ui/dm_card.gd")
+	var pst := {"speed": "30 ft.", "actions": [{"name": "Scimitar", "desc": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target.", "hit": 4, "dmg": "1d6+2"}],
+		"legendary": [{"name": "Pounce", "desc": "The goblin moves up to half its speed, and it makes one Scimitar attack."}]}
+	var pstate := {}
+	await DmC.leg_use(mv, gob, pst, pst.legendary[0], pstate)
+	var plit: Dictionary = pstate.get("lit", {})
+	eq("Pounce stopped by Eri's reach: Scimitar lit with 2 squares left; the card says roll it again",
+		[int(gob.c), plit.get("names", []), int(plit.get("move", -1)), (pstate.get("lines", []) as Array).any(func(l): return str(l[0]).contains("Then roll Scimitar again: it walks the rest (up to 10 ft more)"))],
+		[9, ["Scimitar"], 2, true])
+	mv._opp_wait = {}
+	gob.erase("target")
+	net.fight["cur"] = "g1"
 	mv.current().tokens.erase(tam)
 	mv._opp_done = {}
 	mv.monster_turn.moved = 0

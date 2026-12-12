@@ -435,16 +435,15 @@ func _legendary(net, mv: Control) -> void:
 	await _frames(6)
 	de = _entry(net, "d1")
 	ok("Fire Breath rolled: spent in the fight, \"Used · 5–6\" on its row", de.get("spent", {}) == {"Fire Breath": 5} and "Used · 5–6" in _labels(mv._card_node), [de.get("spent"), _labels(mv._card_node)])
-	# The bandit's turn ends: the nudge, with what Arvo can still take (not Fiery Rays again this round).
+	# The bandit's turn ends: no pop-up asks (the user, 2026-12-12: "yes to no reminder"); Arvo's card
+	# lists what it can still take, each with Use.
 	net.fight_op({"op": "next"})
 	await _frames(6)
-	var nd := _nudge(mv)
-	var nl: Array = _labels(nd) if nd != null else []
-	ok("the bandit's turn ended: the nudge asks about Arvo (3 left), Pounce and Commanding Presence, not Fiery Rays",
-		nd != null and "Bandit's turn ended." in nl and "Arvo: a legendary action? (3 left)" in nl and "Pounce" in nl and "Commanding Presence" in nl and not ("Fiery Rays" in nl) and "Not now" in nl, nl)
-	var r := nd.get_global_rect() if nd != null else Rect2()
-	ok("…in the map's corner, away from the column", r.size.x > 0 and r.position.x > mv.column_rect().end.x and r.end.y <= mv.get_global_rect().end.y, [r, mv.column_rect()])
-	var pounce := _panel_of(nd, "Pounce")
+	ok("the bandit's turn ended: no legendary pop-up", _nudge(mv) == null, _labels(_nudge(mv)) if _nudge(mv) != null else [])
+	mv._sel = di
+	mv._show_token_bar()
+	await _frames(3)
+	var pounce := _chip_in_row(mv._card_node, "Pounce", "Use (1)")
 	dk["target"] = "k1"  # the kobold, 3 squares off: Pounce walks up to half its Speed (4 squares) first
 	var was := Vector2i(int(dk.c), int(dk.r))
 	if pounce != null:
@@ -457,7 +456,7 @@ func _legendary(net, mv: Control) -> void:
 		and mv.reaches(ak, mv._tokens()[mv._token_index("k1")], 2), [ak, _labels(mv._card_node)])
 	de = _entry(net, "d1")
 	labs = _labels(mv._card_node)
-	ok("a tap on Pounce: used (2 now), the nudge goes, Arvo's card says so", int(de.get("leg", 0)) == 2 and _nudge(mv) == null and str(mv._tokens()[mv._sel].get("id", "")) == "d1"
+	ok("Use on Pounce: used (2 now), Arvo's card says so", int(de.get("leg", 0)) == 2 and str(mv._tokens()[mv._sel].get("id", "")) == "d1"
 		and labs.any(func(x): return x.begins_with("Arvo: Pounce, a legendary action · 2 of 4 left")), [de.get("leg"), labs])
 	ok("…and its \"makes one Rend attack\" rolls its Rend", labs.any(func(x): return x.begins_with("Moves up to half its Speed")) and labs.any(func(x): return x.begins_with("Hit: "))
 		and str(load("res://ui/dm_card.gd")._state(mv, dk).get("send", {}).get("attack", "")) == "Rend", labs)
@@ -511,7 +510,7 @@ func _legendary(net, mv: Control) -> void:
 	ok("…its card shows 4 of 4 again", "LEGENDARY ACTIONS · 4 of 4 left" in _labels(mv._card_node), _labels(mv._card_node))
 	var d6 := int(rech[0].get("total", 0)) if rech.size() else 0
 	ok("…and Fire Breath's row says what its d6 rolled", (("d6: %d, not yet" % d6) if de.has("spent") else ("Back · d6: %d" % d6)) in _labels(mv._card_node), [d6, _labels(mv._card_node)])
-	# Its own turn ending asks nothing (only after another's); after the kobold's, Not now: quiet till the next round.
+	# Its own turn ending asks nothing, and nor does the kobold's.
 	net.fight_op({"op": "next"})
 	await _frames(6)
 	ok("Arvo's own turn ended: no nudge", _nudge(mv) == null, _labels(_nudge(mv)) if _nudge(mv) != null else [])
@@ -525,15 +524,9 @@ func _legendary(net, mv: Control) -> void:
 	await _frames(3)
 	net.fight_op({"op": "next"})
 	await _frames(6)
-	nd = _nudge(mv)
-	ok("the kobold's turn ended: asked again (4 left)", nd != null and "Kobold's turn ended." in _labels(nd) and "Arvo: a legendary action? (4 left)" in _labels(nd), _labels(nd) if nd != null else [])
-	var quiet := _panel_of(nd, "Not now")
-	if quiet != null:
-		_tap(quiet)
-	await _frames(4)
 	net.fight_op({"op": "next"})
 	await _frames(6)
-	ok("Not now: no more asking this round (the bandit's turn ended too)", _nudge(mv) == null and int(net.fight.round) == 2 and str(net.fight.cur) == "g1", [_nudge(mv), net.fight.round, net.fight.cur])
+	ok("the kobold's and the bandit's turns ended: no pop-up, round 2 on the goblin", _nudge(mv) == null and int(net.fight.round) == 2 and str(net.fight.cur) == "g1", [_nudge(mv), net.fight.round, net.fight.cur])
 	# A save on its card: Succeed instead with Legendary Resistance.
 	mv._sel = mv._token_index("d1")
 	var cs: Dictionary = load("res://ui/dm_card.gd")._state(mv, dk)

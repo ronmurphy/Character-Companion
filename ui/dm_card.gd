@@ -471,7 +471,7 @@ static func leg_short(st: Dictionary, a: Dictionary) -> String:
 		d = d.substr(0, dot + 1)
 	return d.left(1).to_upper() + d.substr(1) if d != "" else ""
 
-# A legendary action used (its row's Use, or the nudge after another's turn, map_view._leg_nudge):
+# A legendary action used (its row's Use on the card):
 # counted in the fight; one with dice rolls as an attack row's Roll does.
 static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Dictionary) -> void:
 	var t: Dictionary = mv.t
@@ -499,6 +499,11 @@ static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 		state.lines = lines + near.lines + (_roll(st, att, mv, state, tk) if near.ok else [])
 		if not near.ok:
 			state.erase("send")
+		if not near.ok and int(near.get("left", -1)) >= 0:
+			# Stopped for an opportunity attack: its Rend row lit with the feet it has left, so a roll
+			# there walks the rest as the legendary action's own move (asked again on the way).
+			mv._sync_turn()
+			state["lit"] = {"names": [str(att.name)], "from": str(a.name), "move": int(near.left)}
 	else:
 		state.lines = lines + [[leg_short(st, a), 15, t.text]]
 		if atts.size() > 1:
@@ -1511,7 +1516,7 @@ static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary, move
 		out.ok = false
 		if int(r.get("left", -1)) >= 0:
 			out["left"] = int(r.left)
-		var then := ("Then drag it on (up to %d ft more) and roll %s." % [int(r.left) * ft, str(a.name)]) if int(r.get("left", -1)) > 0 \
+		var then := ("Then roll %s again: it walks the rest (up to %d ft more). Or drag it yourself." % [str(a.name), int(r.left) * ft]) if int(r.get("left", -1)) > 0 \
 			else ("Then roll %s." % str(a.name)) if int(r.get("left", -1)) == 0 else "Roll again once they've answered: it walks on."
 		out.lines.append(["Stops as it leaves %s's reach: an opportunity attack? %s" % [str(r.opp), then], 13, t.accent])
 		return out

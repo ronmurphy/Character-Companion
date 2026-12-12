@@ -12,7 +12,7 @@
 # mappick: + Token's monster pictures, and monster tokens on the map.
 # mapcard24 | mapcard24look: a 2024 table, the DM taps an adult red dragon: its card / its stat block.
 # fightcharge: a 2024 boar walks 20 ft straight at Sela and Gores her: its charge added by itself.
-# fightleg: a 2024 adult red dragon in a fight, in its lair: its card counts what it used; the nudge after the goblin's turn.
+# fightleg: a 2024 adult red dragon in a fight, in its lair: its card counts what it used.
 # fightonslaught: the 2024 Tarrasque's Onslaught used on Sela's turn: its Claw and Tail rows lit.
 # mappick24 | mapswap: a 2024 table: + Token's year switch on All / the swap card for 2014 monsters.
 # fightdown | fightdownlist | fightdowndm | fightstable (the third success rolled): down at 0 HP: my turn's death save (bar; list after a roll), the DM's view.
@@ -755,8 +755,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			mv._show_token_bar()
 		if spec == "fightleg":
 			# A legendary monster's counts (the user's pick B with D, 2026-12-12): Arvo's card in its
-			# lair, Fiery Rays and Fire Breath used, one Legendary Resistance gone; the nudge after
-			# the goblin's turn.
+			# lair, Fiery Rays and Fire Breath used, one Legendary Resistance gone.
 			var mv = tb.map_view
 			var le: Dictionary = Fight.entry(f, "t2")
 			le["leg"] = 1
@@ -764,7 +763,6 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			le["spent"] = {"Fire Breath": 5}
 			mv._sel = 2
 			mv._show_token_bar()
-			mv._leg_nudge(net, "t1", "t3")
 		if spec == "fightonslaught":
 			# "one Claw or Tail attack" (the user's pick A, 2026-12-12): the Tarrasque's Onslaught used
 			# on Sela's turn: its Claw and Tail rows lit.
