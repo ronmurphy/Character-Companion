@@ -169,6 +169,12 @@ static func center_v(c: Control) -> Control:
 	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return c
 
+# What a step of the intro tour lights (ui/tour.gd), found again on every frame: screens rebuild.
+static func tour(c: Control, mark: String) -> Control:
+	c.set_meta("tour", mark)
+	c.add_to_group("cc_tour")
+	return c
+
 static func full(c: Control) -> Control:
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return c

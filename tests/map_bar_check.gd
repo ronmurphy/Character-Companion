@@ -193,6 +193,7 @@ func _run() -> void:
 		await _frames()
 	ok("+ Token: a tap on a monster's picture adds it", cells.size() > 0 and mv._tokens().size() == before + 1, [cells.size(), before, mv._tokens().size()])
 
+	await _tour_checks(mv)
 	await _menu_checks(mv, net)
 
 	net.fight = {}
@@ -222,6 +223,42 @@ func _menu_tap(mv: Control, nm: String) -> void:
 	if c.size():
 		_tap(c[0])
 	await _frames()
+
+# The intro tour (ui/tour.gd, the user's pick 2026-12-12: A, started by D's question). The DM's map
+# part lights its bar's chips one at a time, each found on screen; Done leaves nothing waiting. The
+# question's "I'm the DM": the list's part (its card alone here, no list), then the DM's home waits.
+func _tour_checks(mv: Control) -> void:
+	var Tour = load("res://ui/tour.gd")
+	var DmDock = load("res://ui/dm_dock.gd")
+	DmDock.set_pref(Tour.PENDING, "dm_map")
+	Tour.opened(self, "dm_map", mv.t)
+	await create_timer(0.5).timeout
+	await _frames()
+	var tu = Tour.running(self)
+	var marks: Array = tu.steps.map(func(s): return str(s[0])) if tu != null else []
+	# Fight! is the DM's at a table only: not on this bar, so left out.
+	ok("tour: the DM's map part: the map chip, + Token, Tools, Play together (no Fight! here)", marks == ["maps", "token", "tools", "together"], marks)
+	var lit := []
+	while tu != null and is_instance_valid(tu) and not tu.is_queued_for_deletion() and lit.size() < 10:
+		lit.append(tu._hole.has_area() and tu._card.get_global_rect().has_area() and not tu._card.get_global_rect().intersects(tu._hole))
+		_tap(tu.find_child("TourNext", true, false))
+		await _frames()
+	await _frames()
+	ok("tour: each step lit its chip, its card beside it; Done: gone, nothing waiting", lit.size() == 4 and lit.all(func(x): return x) and Tour.running(self) == null and DmDock.pref(Tour.PENDING, "x") == "", lit)
+	Tour.welcome(self, mv.t)
+	await _frames()
+	tu = Tour.running(self)
+	ok("tour: the question: I'm a player, I'm the DM, Not now", tu != null and ["PlayerTour", "DmTour", "NotNow"].all(func(n): return tu.find_child(n, true, false) != null))
+	if tu != null:
+		_tap(tu.find_child("DmTour", true, false))
+	await create_timer(0.5).timeout
+	await _frames()
+	var one: Array = tu.steps.map(func(s): return str(s[0])) if tu != null and is_instance_valid(tu) else []
+	if tu != null and is_instance_valid(tu):
+		_tap(tu.find_child("TourNext", true, false))
+	await _frames(4)
+	ok("tour: I'm the DM: Run the game (its card alone here), then the DM's home waits", one == ["dm"] and Tour.running(self) == null and DmDock.pref(Tour.PENDING, "") == "dm_home", [one, DmDock.pref(Tour.PENDING, "")])
+	DmDock.set_pref(Tour.PENDING, "")
 
 func _menu_checks(mv: Control, net) -> void:
 	mv._close_pop()

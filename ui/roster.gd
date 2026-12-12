@@ -102,6 +102,7 @@ func rebuild() -> void:
 	gear.get_child(1).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	gear.tooltip_text = AgentPrefs.summary()
 	K.on_tap(gear, _gear_menu)
+	K.tour(gear, "gear")
 	v.add_child(K.HB(8, [K.expand(K.L("Your characters", t.fh, 26, t.text)), K.center_v(gear)]))
 	var ub := _update_box(false)
 	if ub != null:
@@ -130,6 +131,7 @@ func rebuild() -> void:
 	add.alignment = BoxContainer.ALIGNMENT_CENTER
 	var addp := K.P({"fill": Color(t.accent, 0.06), "radius": 16, "stitch": Color(t.accent, 0.7), "stitch_inset": 1.5, "dash": 9}, add, [0, 16, 0, 16])
 	K.on_tap(addp, show_add)
+	K.tour(addp, "add")
 	list.add_child(K.expand(addp))
 	overlay = Control.new()
 	K.full(overlay)
@@ -147,6 +149,7 @@ func _dm_card() -> Control:
 	var top := K.HB(14, [K.center_v(badge), K.expand(info), K.center_v(K.icon("chevron", t.accent, 16))])
 	var card := K.P({"fill": Color(t.accent, 0.08), "radius": 16, "border": t.accent, "bw": 2.0}, top, [14, 12, 12, 12])
 	K.on_tap(card, func(): open_dm.emit())
+	K.tour(card, "dm")
 	return card
 
 func _card(ch: Dictionary, row: Dictionary) -> Control:
@@ -175,6 +178,7 @@ func _card(ch: Dictionary, row: Dictionary) -> Control:
 		body.add_child(K.HB(6, [K.expand(K.center_v(K.L("D&D Beyond · " + when, th.fb, 12, th.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))), tap]))
 	var card := K.P(th.card, body, [14, 12, 12, 8 if body.get_child_count() > 1 else 12])
 	K.on_hold(card, _ask_remove.bind(ch, row.name))
+	K.tour(card, "char")
 	return card
 
 # ---------- bottom sheets ----------
@@ -270,6 +274,7 @@ func _gear_menu() -> void:
 			["shield", "As DM: %s" % ("ask who a monster attacks" if ask_on else "don't ask who a monster attacks"), ("On a monster's turn with nobody to attack, \"Who is it attacking?\" opens. Tap to stop it." if ask_on else "Its card opens on its turn; you pick its target there. Tap to have it ask."), ask_flip],
 			["buzz", "Buzz: %s" % ("on" if buzz_on else "off"), ("Two long: your turn. A tap: you're next. One: you're hit. Three quick: roll a save. While the app is open. Tap to turn it off." if buzz_on else "Tap to have the phone buzz on your turn, when you're next, when you're hit and when you're asked for a save."), buzz_flip],
 			["sound", "Sounds: %s" % ("on" if sfx_on else "off"), ("Swords, arrows, spells, a natural 20 or 1, critical hits and your turn, on the device of whoever acted. Tap to turn them off." if sfx_on else "Tap to hear swords, arrows, spells, a natural 20 or 1, critical hits and your turn."), sfx_flip],
+			["book", "Show me around", "A short tour of the app, for a player or the DM", func(): load("res://ui/tour.gd").welcome(get_tree(), t)],
 			["gear", "Agent and API key", AgentPrefs.summary(), show_agent_setup], ["file", "Report a problem", "Send the app's log to the host, or save it to email", func(): report_requested.emit()]]:
 		var row := K.HB(12, [K.center_v(K.icon(x[0], t.accent, 18)), K.expand(K.VB(0, [K.L(x[1], t.fb, 16, t.text), K.L(x[2], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(K.icon("chevron", t.text2, 14))])
 		var rp := K.P(t.chip, row, [12, 10, 12, 10])

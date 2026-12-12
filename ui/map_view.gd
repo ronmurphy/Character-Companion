@@ -2694,7 +2694,7 @@ func _top_bar(rec: Dictionary) -> Control:
 		var g: Dictionary = rec.get("grid", {})
 		map_text = "%s · %d × %d%s" % ["%s", int(g.get("across", 0)), int(g.get("down", 0)), " · DM checked" if g.get("checked", false) else ""]
 		map_at = items.size()
-		_item(items, _map_chip(map_text % _when(rec)))
+		_item(items, K.tour(_map_chip(map_text % _when(rec)), "maps"))
 		if _runs_tokens(rec):
 			if _table_map(rec):
 				_item(items, _chip(K.L("DM", t.fb, 13, t.bg.fill2), _table_menu, true), "DM", "the table and its players", _table_menu)
@@ -2703,7 +2703,7 @@ func _top_bar(rec: Dictionary) -> Control:
 					var all_on: bool = neta.aims_now() == "all"
 					var aim_all := func(): neta.show_aims("" if neta.aims_now() == "all" else "all")
 					_item(items, _chip(K.L("All targets", t.fb, 13, t.bg.fill2 if all_on else t.accent), aim_all, all_on), "All targets", "everyone's arrows", aim_all, all_on)
-			_item(items, _chip(K.L("+ Token", t.fb, 13, t.accent), _add_token), "+ Token", "a monster or a player", _add_token)
+			_item(items, K.tour(_chip(K.L("+ Token", t.fb, 13, t.accent), _add_token), "token"), "+ Token", "a monster or a player", _add_token)
 			var netf = TableNet.running(get_tree()) if is_inside_tree() else null
 			var dm_here: bool = (netf != null and netf.role != "" and netf.is_dm()) or TableNet.is_dm_profile(ch)
 			_fight_chip_on = netf != null and netf.in_fight()
@@ -2721,11 +2721,13 @@ func _top_bar(rec: Dictionary) -> Control:
 					_rebuild_bar()
 				var wc := _chip(K.L("Tools", t.fb, 13, t.bg.fill2 if wl_on else t.text), walls_t, wl_on)
 				wc.name = "WallsChip"
+				K.tour(wc, "tools")
 				wc.tooltip_text = "The DM's tools: rooms, walls, doors, windows"
 				_item(items, wc, "Tools", "rooms, walls and doors: only you see them", walls_t, wl_on)
 			if dm_here and not _fight_chip_on:
 				var fc := _chip(K.L("Fight!", t.fb, 13, t.bg.fill2), _start_fight, true)
 				fc.tooltip_text = "Start a fight: everyone rolls initiative"
+				K.tour(fc, "fight")
 				_item(items, fc, "Fight!", "everyone rolls initiative", _start_fight)
 		# The ruler is in the map's menu (hold or right-click: Measure from here); the bar shows it
 		# only while measuring, to stop (the user's pick A, 2026-12-09).
@@ -2841,7 +2843,7 @@ func _top_bar(rec: Dictionary) -> Control:
 			var ak := _chip(K.L("Ask", t.fb, 13, t.bg.fill2 if ask_on else t.accent), on_ask, ask_on)
 			ak.tooltip_text = "Put the wizard away (or hold its hat)" if ask_on else "The wizard: its chat, and its hat on the map"
 			_item(items, ak, "Ask", "the wizard and its hat", on_ask, ask_on)
-	_item(items, _chip(K.L(_table_chip_text(), t.fb, 13, t.accent), _table_menu))
+	_item(items, K.tour(_chip(K.L(_table_chip_text(), t.fb, 13, t.accent), _table_menu), "together"))
 	if on_sync.is_valid():
 		_item(items, _chip(K.HB(6, [K.center_v(K.icon("refresh", t.accent, 13)), K.L("Get maps", t.fb, 13, t.text)]), _sync), "Get maps", "from your computer", _sync)
 	# Too wide: the map's date without its year, then buttons into ••• until the rest fits.

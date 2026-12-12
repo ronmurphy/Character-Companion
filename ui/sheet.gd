@@ -239,6 +239,7 @@ func _header() -> Control:
 	rest.add_child(chip)
 	K.on_tap(rest, _rest_menu)
 	var table := TableButton.new().setup(t, ch, self, _map_saved, _sheet)
+	K.tour(table, "join")
 	table.hit_h = hit
 	# The envelope (a note by familiar, ui/note_write.gd), at a table only.
 	var env: Control = load("res://ui/note_write.gd").envelope(t, self)
@@ -897,6 +898,7 @@ func _hp_card() -> Control:
 	K.on_tap(minus, _hp_step.bind(-1))
 	K.on_tap(plus, _hp_step.bind(1))
 	var inner: Control = K.HB(10, [K.expand(col), K.center_v(minus), K.center_v(plus)])
+	K.tour(inner, "hp")
 	if dstate != "":
 		inner = K.VB(8, [inner, _death_row(dstate)])  # its own line: a phone is too narrow beside the buttons
 		if dstate != "down":
@@ -1087,6 +1089,7 @@ func _abilities() -> Control:
 		K.on_hold(pc, _ability_breakdown.bind(a))
 		row.add_child(K.expand(pc))
 	var hint := K.L("Tap to roll · hold or right-click for the details", t.fb, 11, Color(t.text2, 0.8), HORIZONTAL_ALIGNMENT_CENTER)
+	K.tour(row, "abilities")
 	return K.VB(4, [row, hint])
 
 func _trackers_card() -> Control:
@@ -2163,6 +2166,7 @@ func _bottom_nav() -> Control:
 	style.erase("top_hi")
 	var nav := K.P(style, hb, [0, 0, 0, 6])
 	_nav = nav
+	K.tour(nav, "tabs")
 	var wrap := MarginContainer.new()
 	wrap.mouse_filter = Control.MOUSE_FILTER_PASS
 	wrap.add_theme_constant_override("margin_left", int(-16 * K.S))
@@ -4202,6 +4206,7 @@ func _ask_pill() -> void:
 	_pill.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pill.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_pill.gui_input.connect(_pill_input)
+	K.tour(_pill, "ask")
 	add_child(_pill)
 	_tuck_timer = Timer.new()
 	_tuck_timer.one_shot = true

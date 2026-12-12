@@ -192,7 +192,7 @@ func _home() -> void:
 	col.add_child(name)
 	col.add_child(_row("Theme", str(t.name), _theme_menu))
 	var n: int = dm.maps.filter(func(r): return r is Dictionary and FileAccess.file_exists(str(r.get("map", "")))).size()
-	col.add_child(_row("Maps", "%d map%s on this device" % [n, "" if n == 1 else "s"], _open_map))
+	col.add_child(K.tour(_row("Maps", "%d map%s on this device" % [n, "" if n == 1 else "s"], _open_map), "dm_maps"))
 	var mine: int = Monsters.all().keys().filter(func(k): return Monsters._mine.has(k)).size()
 	col.add_child(_row("Monsters", "%d in the app%s" % [Monsters.all().size() - mine, (" · %d of yours" % mine) if mine else (" · yours need file access: tap" if Monsters.blocked() else "")], _monsters))
 	col.add_child(_row("Ask the wizard", "rules, monsters, the party's sheets, a name in a hurry", _ask_page))
@@ -251,6 +251,7 @@ func _open_map() -> void:
 	K.full(mv)
 	add_child(mv)
 	add_child(DmAsk.new().setup(self, mv))  # the wizard: Ask in the bar, its hat on the map
+	load("res://ui/tour.gd").opened(get_tree(), "dm_map", t)  # the intro tour, when it waits for the map
 
 # The wizard's chat on a page of its own (ui/dm_ask.gd); its × comes back here.
 func _ask_page() -> void:

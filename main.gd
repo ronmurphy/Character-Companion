@@ -12,6 +12,7 @@ const DmHome := preload("res://ui/dm_home.gd")
 const ReportSheet := preload("res://ui/report_sheet.gd")
 const Report := preload("res://core/report.gd")
 const TurnUI := preload("res://ui/turn_ui.gd")
+const Tour := preload("res://ui/tour.gd")
 
 # Wider than this (in the app's units, 412 wide on a phone): the table view, with the sheet
 # in a panel beside a big area (tablets in landscape, laptop and Chromebook windows).
@@ -51,6 +52,11 @@ func _ready() -> void:
 	else:
 		show_list()
 		add_child(Splash.new().setup(""))  # a random theme over the list
+		# A new phone: the intro tour's question once the splash has faded (the user's pick,
+		# 2026-12-12: "I'm a player" or "I'm the DM", then that one's tour). Not in the checks.
+		if DisplayServer.get_name() != "headless":
+			get_tree().create_timer(1.8).timeout.connect(func():
+				Tour.first_run(get_tree(), preload("res://ui/themes.gd").get_theme("obsidian"), storage.list().is_empty()))
 	# D's question (the user's pick, 2026-12-07): the last run logged an error or a crash.
 	var trouble := Report.last_run_trouble()
 	if trouble != "":
@@ -157,6 +163,7 @@ func _show_character(ch: Dictionary) -> void:
 	sh.back_requested.connect(show_list)
 	sh.refresh_requested.connect(func(c): show_list().refresh_later(c))
 	_swap(sh)
+	Tour.opened(get_tree(), "player_sheet", preload("res://ui/themes.gd").get_theme(str(U.dg(ch, "display").get("theme", "obsidian"))))
 
 func show_list() -> Control:
 	_turning(false)
@@ -198,6 +205,7 @@ func show_dm() -> void:
 	d.phone = _is_phone()
 	d.back_requested.connect(show_list)
 	_swap(d)
+	Tour.opened(get_tree(), "dm_home", preload("res://ui/themes.gd").get_theme("obsidian"))
 
 # Debug builds on a phone or tablet: the frame rate in the device log every 2 s while something
 # moves ("CCFPS 58"), to measure a slow device (adb logcat -s godot).
