@@ -17,6 +17,7 @@ const DmDock := preload("res://ui/dm_dock.gd")
 
 const ASKED := "tour"  # app.cfg: the first run's question was shown
 const PENDING := "tour_next"  # app.cfg: the part waiting for its screen to open
+const GEAR_LATER := "tour_gear"  # app.cfg: "player" or "dm" when a tap went on before the list's gear
 
 # Each part's steps: [mark, line, shown alone when its control isn't there, a tap on it]. A tap on the
 # lit control: "go" does it and ends this part (its screen opens; the next part waits for it), "next"
@@ -39,6 +40,11 @@ const PARTS := {
 	"dm_list": [
 		["dm", "The DM starts here: your maps, the monsters and the fight. No sheet needed.", true, "go"],
 		["gear", "Settings: dice, sounds, and whether a monster's turn asks who it attacks. Show me around, in here, starts this again.", false, "go"]],
+	# The list's gear, back on the list, when a tap on Add, a character or the DM card went on before it.
+	"gear_player": [
+		["gear", "One more: Settings, for your dice, sounds and the phone's buzz. Show me around, in here, starts the tour again.", false, "go"]],
+	"gear_dm": [
+		["gear", "One more: Settings, for dice, sounds, and whether a monster's turn asks who it attacks. Show me around, in here, starts the tour again.", false, "go"]],
 	"dm_home": [
 		["dm_maps", "Maps: your maps, with the monsters and the fight on them. Tap it.", true, "go"]],
 	"dm_map": [
@@ -94,6 +100,15 @@ static func welcome(tree: SceneTree, theme: Dictionary) -> void:
 		DmDock.set_pref(ASKED, "1")
 		tu._ask()
 
+# The list shown again (main.gd show_list): its gear, if a tap went on before that step.
+static func gear_later(tree: SceneTree, theme: Dictionary) -> void:
+	var who := str(DmDock.pref(GEAR_LATER, ""))
+	if who != "" and running(tree) == null and str(DmDock.pref(PENDING, "")) == "":
+		var tu = _new(tree, theme)
+		if tu != null:
+			DmDock.set_pref(GEAR_LATER, "")
+			tu._part("gear_" + who)
+
 static func opened(tree: SceneTree, which: String, theme: Dictionary) -> void:
 	if DmDock.pref(PENDING, "") == which:
 		var tu = _new(tree, theme)
@@ -141,6 +156,9 @@ func _input(e: InputEvent) -> void:
 	if not tapped:
 		return
 	if _tap_mode() == "go":
+		var gi := steps.map(func(s): return str(s[0])).find("gear")
+		if part in ["player_list", "dm_list"] and gi > at:
+			DmDock.set_pref(GEAR_LATER, "dm" if part == "dm_list" else "player")  # its gear when the list's back
 		_end(_after())
 	else:
 		_step_aside()
@@ -205,6 +223,7 @@ func next() -> void:
 		_show()
 
 func skip() -> void:
+	DmDock.set_pref(GEAR_LATER, "")
 	_end("")
 
 func _done() -> void:
@@ -263,11 +282,13 @@ func _show_all(on: bool) -> void:
 
 # A tap that was stopped: Next flashes, so it's plain what moves on.
 var nudged := 0  # how many times (for the checks)
+var _shake := 0.0  # px: the card's shake after a stopped tap
 
 func _nudge() -> void:
 	if not is_instance_valid(_next_btn):
 		return
 	nudged += 1
+	create_tween().tween_method(func(v: float): _shake = sin(v * PI * 6.0) * 9.0 * K.S * (1.0 - v), 0.0, 1.0, 0.45)
 	var tw := _next_btn.create_tween()
 	for i in 2:
 		tw.tween_property(_next_btn, "modulate", Color(1.7, 1.7, 1.7), 0.12)
@@ -362,7 +383,7 @@ func _place() -> void:
 			p.y = h.position.y - gap - sz.y
 		else:
 			p.y = clampf(p.y, m, maxf(m, vp.y - sz.y - m))
-	_card.position = p
+	_card.position = p + Vector2(_shake, 0)
 
 func _dim() -> void:
 	var vp := _root.size

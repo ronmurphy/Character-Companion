@@ -178,6 +178,7 @@ func show_list() -> Control:
 	r.open_dm.connect(show_dm)
 	r.report_requested.connect(show_report)
 	_swap(r)
+	Tour.gear_later(get_tree(), preload("res://ui/themes.gd").get_theme("obsidian"))  # the tour's last step, if it's owed
 	return r
 
 # Report a problem (ui/report_sheet.gd), over whatever is on screen: the open character's sheet,

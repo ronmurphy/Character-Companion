@@ -1296,15 +1296,20 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 # A d20 check, save or attack (a skill, an ability, initiative, the spell attack): d20 + bonus,
 # with advantage or disadvantage when something gives it.
 func _roll_check(title: String, bonus: int, kind := "check", ab := "") -> void:
+	# During the intro tour (ui/tour.gd: "Tap any number to roll it") a roll is practice: shown, but
+	# not in the table's History.
+	var practice: bool = is_inside_tree() and load("res://ui/tour.gd").running(get_tree()) != null
 	var r: Array = await _d20(kind, ab, bonus, title)
 	if r.is_empty():
 		return
-	if kind == "init":
+	if practice:
+		pass
+	elif kind == "init":
 		_initiative_rolled(r)  # its History line comes with the turn order's (core/table_net.gd "init")
 	else:
 		_check_said(title, r)
 	var col: Color = hit_col() if kind == "attack" else t.text
-	_toast(title, r[3] + [[r[0], col]], [[str(r[1]), t.accent]])
+	_toast(("Practice · " if practice else "") + title, r[3] + [[r[0], col]], [[str(r[1]), t.accent]])
 
 # A check or save rolled on the sheet at a table goes in History with its dice (the roll log; the
 # user, 2026-12-11: "for each roll ... all honestly"): "Kheldar: Athletics check · 17".

@@ -138,5 +138,32 @@ func _initialize() -> void:
 	ok("…and History or ✕ still closes it", mv2.get_node_or_null("CombatLog") == null)
 	mv2.queue_free()
 
+	# 9. During the intro tour (ui/tour.gd) a roll is practice: shown ("Practice · …"), not in History.
+	var role0: String = net.role
+	net.role = "host"
+	var sh = load("res://ui/sheet.gd").new().setup(ch, load("res://core/storage.gd").new(OS.get_user_data_dir().path_join("rl-chars")))
+	root.add_child(sh)
+	await process_frame
+	var fake := Node.new()
+	fake.name = "Tour"  # Tour.running() finds it
+	root.add_child(fake)
+	var pn0: int = net.combat_log.size()
+	await sh._roll_check("Strength check", 2, "check", "str")
+	var t1 := _toast_title(sh)
+	ok("in the tour: a practice roll, not in History", t1.begins_with("Practice · Strength check") and net.combat_log.size() == pn0, [t1, net.combat_log.size() - pn0])
+	fake.free()
+	await sh._roll_check("Strength check", 2, "check", "str")
+	var t2 := _toast_title(sh)
+	ok("after the tour: a roll, in History", t2 == "Strength check" and net.combat_log.size() == pn0 + 1, [t2, net.combat_log.size() - pn0])
+	net.role = role0
+	sh.queue_free()
+
 	print("roll_log: %d failed" % failed)
 	quit(1 if failed > 0 else 0)
+
+func _toast_title(sh) -> String:
+	var tn = sh._toast_node
+	if not is_instance_valid(tn):
+		return ""
+	var ls: Array = tn.find_children("*", "Label", true, false)
+	return ls[0].text if ls.size() else ""

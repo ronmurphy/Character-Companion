@@ -334,6 +334,36 @@ func _tour_checks(home: Control, mv: Control) -> void:
 	empty_mv.queue_free()
 	await _frames()
 
+	# The list: a tap on the lit Add opens it and ends the part; its gear comes when the list's back.
+	var ros = load("res://ui/roster.gd").new().setup(load("res://core/storage.gd").new(OS.get_user_data_dir().path_join("tour-chars")))
+	load("res://ui/kit.gd").full(ros)
+	root.add_child(ros)
+	await _frames()
+	Tour.welcome(self, mv.t)
+	await _frames()
+	Tour.running(self)._part("player_list")
+	await create_timer(0.5).timeout
+	await _frames()
+	tu = Tour.running(self)
+	var lm: Array = tu.steps.map(func(s): return str(s[0])) if tu != null else []
+	if tu != null:
+		await _press(tu._hole.get_center())
+		await _frames()
+	ok("tour, the list: a tap on Add goes on; the sheet's part and the gear wait", lm == ["add", "gear"] and Tour.running(self) == null and DmDock.pref(Tour.PENDING, "") == "player_sheet" and DmDock.pref(Tour.GEAR_LATER, "") == "player", [lm, DmDock.pref(Tour.PENDING, ""), DmDock.pref(Tour.GEAR_LATER, "")])
+	DmDock.set_pref(Tour.PENDING, "")  # the sheet's part done
+	ros.rebuild()
+	await _frames()
+	Tour.gear_later(self, mv.t)
+	await create_timer(0.5).timeout
+	await _frames()
+	tu = Tour.running(self)
+	var gm: Array = tu.steps.map(func(s): return str(s[0])) if tu != null else []
+	ok("tour: back on the list, the gear, once", gm == ["gear"] and tu._hole.has_area() and DmDock.pref(Tour.GEAR_LATER, "x") == "", [gm, DmDock.pref(Tour.GEAR_LATER, "x")])
+	if tu != null:
+		tu.skip()
+	ros.queue_free()
+	await _frames()
+
 	Tour.welcome(self, mv.t)
 	await _frames()
 	tu = Tour.running(self)
