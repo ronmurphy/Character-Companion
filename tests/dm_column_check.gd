@@ -449,8 +449,11 @@ func _legendary(net, mv: Control) -> void:
 		_tap(pounce)
 	await _frames(6)
 	de = _entry(net, "d1")
+	labs = _labels(mv._card_node)
 	ok("a tap on Pounce: used (2 now), the nudge goes, Arvo's card says so", int(de.get("leg", 0)) == 2 and _nudge(mv) == null and str(mv._tokens()[mv._sel].get("id", "")) == "d1"
-		and _labels(mv._card_node).any(func(x): return x.begins_with("Arvo: Pounce, a legendary action · 2 of 4 left")), [de.get("leg"), _labels(mv._card_node)])
+		and labs.any(func(x): return x.begins_with("Arvo: Pounce, a legendary action · 2 of 4 left")), [de.get("leg"), labs])
+	ok("…and its \"makes one Rend attack\" rolls its Rend", labs.any(func(x): return x.begins_with("Moves up to half its Speed")) and labs.any(func(x): return x.begins_with("Hit: "))
+		and str(load("res://ui/dm_card.gd")._state(mv, dk).get("send", {}).get("attack", "")) == "Rend", labs)
 	# Arvo's own turn: no nudge for it; its legendary actions back; its breath's d6 rolled (for the DM only).
 	net.fight_op({"op": "next"})
 	await _frames(6)
@@ -460,6 +463,8 @@ func _legendary(net, mv: Control) -> void:
 		str(net.fight.cur) == "d1" and _nudge(mv) == null and not de.has("leg") and not de.has("leg_once") and rech.size() == 1 and rech[0].get("dm_only", false)
 		and (de.has("spent") != rech[0].get("ok", false)), [de, rech])
 	ok("…its card shows 4 of 4 again", "LEGENDARY ACTIONS · 4 of 4 left" in _labels(mv._card_node), _labels(mv._card_node))
+	var d6 := int(rech[0].get("total", 0)) if rech.size() else 0
+	ok("…and Fire Breath's row says what its d6 rolled", (("d6: %d, not yet" % d6) if de.has("spent") else ("Back · d6: %d" % d6)) in _labels(mv._card_node), [d6, _labels(mv._card_node)])
 	# Its own turn ending asks nothing (only after another's); after the kobold's, Not now: quiet till the next round.
 	net.fight_op({"op": "next"})
 	await _frames(6)
@@ -591,5 +596,34 @@ func _charge(net, mv: Control) -> void:
 	await _frames(4)
 	ok("+ Charged puts it on: more damage, Prone", c.get("on", false) == true and int(st.get("send", {}).get("dmg", 0)) > before and str(st.get("send", {}).get("cond", "")) == "Prone"
 		and "Charged  ×" in _labels(mv._card_node), [c, st.get("send")])
+	# I rolled (the DM's own dice): a box for the charge's die too; + Charged uses what was typed.
+	var typed := _chip_in_row(mv._card_node, "Gore", "I rolled")
+	if typed != null:
+		_tap(typed)
+	await create_timer(0.3).timeout
+	await _frames(2)
+	var boxes := {}
+	for e in mv._card_node.find_children("*", "LineEdit", true, false):
+		boxes[e.name if str(e.name) == "ChargeDie" else e.placeholder_text] = e
+	ok("I rolled on Gore: a box for the charge's 1d6", boxes.has("ChargeDie") and "1d6 if it charged" in _labels(mv._card_node), [boxes.keys(), _labels(mv._card_node)])
+	if boxes.has("ChargeDie") and boxes.has("d20"):
+		boxes.d20.text = "15"
+		for k in boxes:
+			if k != "d20" and k != "ChargeDie":
+				boxes[k].text = "4"
+		boxes.ChargeDie.text = "5"
+		var done := _panel_of(mv._card_node, "Done ›")
+		if done != null:
+			_tap(done)
+	await _frames(4)
+	st = DmCard._state(mv, boar)
+	before = int(st.get("send", {}).get("dmg", 0))
+	plus = _panel_of(mv._card_node, "+ Charged: 1d6 piercing, Prone")
+	if plus != null:
+		_tap(plus)
+	await _frames(4)
+	c = st.get("charge", {})
+	ok("…+ Charged adds the 5 typed (\"your dice\"), not a roll of its own", c.get("on", false) == true and int(c.get("delta", 0)) == 5 and int(st.get("send", {}).get("dmg", 0)) == before + 5
+		and _labels(mv._card_node).any(func(x): return x.begins_with("Charge: 1d6 (5, your dice) = 5 piercing")), [c, st.get("send"), _labels(mv._card_node)])
 	net.fight_op({"op": "end"})
 	await _frames(4)

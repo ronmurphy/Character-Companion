@@ -1783,7 +1783,11 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 						if not (e.get("spent") is Dictionary):
 							e["spent"] = {}
 						e.spent[nm] = clampi(int(op.get("n", 6)), 2, 6)
+						if e.get("rolled") is Dictionary:
+							e.rolled.erase(nm)
 				"back":
+					if e.get("rolled") is Dictionary:
+						e.rolled.erase(nm)
 					if e.get("spent") is Dictionary:
 						e.spent.erase(nm)
 						if e.spent.is_empty():

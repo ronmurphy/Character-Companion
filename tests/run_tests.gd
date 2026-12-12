@@ -411,12 +411,21 @@ func _initialize() -> void:
 		rd14.legendary.map(func(a): return Mon.leg_cost(a)), legs24.map(func(a): return Mon.leg_once(a)),
 		Mon.recharge_of({"name": "Bite"}), Mon.recharge_of({"name": "Spit", "usage": "Recharge 6"}), Mon.recharge_of({"name": "Breath Weapon (Recharge 4-6)"})],
 		[[3, 4], [3], [], [3, 4], [1, 3], [0, 4], [1, 1, 2], [true, true, false], 0, 6, 4])
+	var att := func(m: String, ed: String, leg: String) -> Array:
+		var sb: Dictionary = Mon.stats(m, ed)
+		return Mon.leg_attacks(sb, sb.legendary.filter(func(a): return a.name == leg)[0]).map(func(a): return a.name)
+	eq("a legendary action's attack by name: Pounce's Rend, 2014's tail attack, Claw or Tail, 2014's attack with its rotting fist, Fiery Rays its own dice",
+		[att.call("adult-red-dragon", "2024", "Pounce"), att.call("adult-red-dragon", "2014", "Tail Attack"), att.call("tarrasque", "2024", "Onslaught"), att.call("tarrasque", "2014", "Attack"),
+		att.call("mummy-lord", "2014", "Attack"), att.call("adult-red-dragon", "2024", "Fiery Rays")],
+		[["Rend"], ["Tail"], ["Claw", "Tail"], ["Claw", "Tail"], ["Rotting Fist"], []])
 	var fe := {"id": "d", "leg": 2, "leg_once": ["Fiery Rays"], "spent": {"Fire Breath": 5, "Spit": 6}}
 	var dice := [5, 3]
 	var rolled: Array = Fight.turn_start(fe, func(): return dice.pop_front())
 	eq("its turn: legendary actions back, each spent breath rolls its d6 (a 5 brings Fire Breath back, a 3 doesn't bring Spit)",
-		[rolled, fe.has("leg"), fe.has("leg_once"), fe.get("spent")],
-		[[{"name": "Fire Breath", "d": 5, "back": true}, {"name": "Spit", "d": 3, "back": false}], false, false, {"Spit": 6}])
+		[rolled, fe.has("leg"), fe.has("leg_once"), fe.get("spent"), fe.get("rolled")],
+		[[{"name": "Fire Breath", "d": 5, "back": true}, {"name": "Spit", "d": 3, "back": false}], false, false, {"Spit": 6}, {"Fire Breath": 5, "Spit": 3}])
+	Fight.turn_start(fe, func(): return 6)
+	eq("... and its next turn rolls again (Spit back on a 6)", [fe.has("spent"), fe.get("rolled")], [false, {"Spit": 6}])
 	Ed.lock = "2024"
 	var rd_text: String = AgentTools.dm_monster_text("adult red dragon")
 	Ed.lock = ""

@@ -281,7 +281,13 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 	var spent: bool = rc > 0 and fe.get("spent") is Dictionary and fe.spent.has(str(a.name))
 	if a.has("usage") and not spent:  # spent: its "Used · 5–6" chip says it
 		info.append(str(a.usage))
+	# Its d6 at the start of this turn (core/fight.gd turn_start): "Back · d6: 5" or "d6: 3, not yet".
+	var d6 := int(fe.rolled.get(str(a.name), 0)) if rc > 0 and fe.get("rolled") is Dictionary else 0
 	var names := K.VB(0, [K.L(str(a.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	if d6 > 0:
+		var dl := K.L(("d6: %d, not yet" if spent else "Back · d6: %d") % d6, t.fb, 11, t.text2 if spent else t.success)
+		dl.name = "D6"
+		names.add_child(dl)
 	var how := int(adv_for(mv, tk, st, a, state).mode) if a.has("hit") else 0
 	if how != 0:
 		var hl := K.L("Rolls with " + ADV_WORD[how], t.fb, 11, t.accent)
@@ -337,7 +343,7 @@ static func _fight_e(mv, tk: Dictionary) -> Dictionary:
 # What the card's counts are now, to see when the fight changed them (map_view._leg_refresh).
 static func counts_key(mv, tk: Dictionary) -> String:
 	var e := _fight_e(mv, tk)
-	return JSON.stringify([e.get("leg", 0), e.get("leg_once", []), e.get("spent", {}), tk.get("lr", 0), tk.get("lair", false)])
+	return JSON.stringify([e.get("leg", 0), e.get("leg_once", []), e.get("spent", {}), e.get("rolled", {}), tk.get("lr", 0), tk.get("lair", false)])
 
 # Legendary actions (the user's pick B, 2026-12-12, mockups/shots/app/legendary-options.jpg): a row
 # each with Use (what it costs); in a fight, how many are left till its turn, counted in the fight
@@ -443,13 +449,20 @@ static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 		lines.append(["%s: %s, a legendary action · %d of %d left till its turn" % [nm, str(a.name), maxi(0, int(left[0]) - cost), int(left[1])], 13, t.text2])
 	else:
 		lines.append(["%s: %s, a legendary action" % [nm, str(a.name)], 13, t.text2])
-	if a.has("hit") or a.has("dmg"):
-		var near: Dictionary = await _close_in(mv, tk, a, state)
-		state.lines = lines + near.lines + (_roll(st, a, mv, state, tk) if near.ok else [])
+	# Pounce's "makes one Rend attack": its Rend, rolled; "one Claw or Tail attack": the DM picks above.
+	var atts := Monsters.leg_attacks(st, a)
+	var att: Dictionary = a if (a.has("hit") or a.has("dmg")) else (atts[0] if atts.size() == 1 else {})
+	if not att.is_empty():
+		if att != a:
+			lines.append([leg_short(st, a), 13, t.text2])
+		var near: Dictionary = await _close_in(mv, tk, att, state)
+		state.lines = lines + near.lines + (_roll(st, att, mv, state, tk) if near.ok else [])
 		if not near.ok:
 			state.erase("send")
 	else:
 		state.lines = lines + [[leg_short(st, a), 15, t.text]]
+		if atts.size() > 1:
+			state.lines.append(["Roll its %s from its attacks above." % " or ".join(atts.map(func(x): return str(x.name))), 13, t.accent])
 		state.erase("send")
 	state.typing = -1
 	mv._show_token_bar()
@@ -626,12 +639,12 @@ static func charge_read(mv, tk: Dictionary, s: Dictionary) -> String:
 	return "moved %d ft straight" % (line * ft)
 
 # After its attack is rolled (Roll, or the DM's own dice): a charge to offer, or added by itself.
-static func _charge_after(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Dictionary) -> void:
+static func _charge_after(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Dictionary, die := 0) -> void:
 	state.erase("charge")
 	var s := charge_rider(st, a)
 	var send: Dictionary = state.get("send", {})
 	if not s.is_empty() and not send.is_empty() and not send.get("miss", false):
-		state["charge"] = {"s": s, "on": false, "auto": charge_read(mv, tk, s)}
+		state["charge"] = {"s": s, "on": false, "auto": charge_read(mv, tk, s), "die": die}
 		if str(state.charge.auto) != "":
 			_charge_set(state, true)
 	if a.has("hit") or a.has("dmg"):
@@ -647,11 +660,16 @@ static func _charge_set(state: Dictionary, on: bool) -> void:
 	var s: Dictionary = c.s
 	if on:
 		var sp := split(str(s.get("dice", "")))
-		var expr := "%dd%d%s" % [sp[0] * (2 if send.get("crit", false) else 1), sp[1], ("%+d" % sp[2]) if sp[2] != 0 else ""] if sp[0] > 0 else str(sp[2])
-		var r := Play.roll(expr)
-		var n := int(r.total)
+		var nd: int = sp[0] * (2 if send.get("crit", false) else 1)
+		var n := 0
+		if int(c.get("die", 0)) > 0 and sp[0] > 0:  # typed in I rolled's box: the DM's own dice
+			n = int(c.die) + sp[2]
+			c["text"] = "%dd%d (%d, your dice)%s = %d %s" % [nd, sp[1], int(c.die), (" %s %d" % ["+" if sp[2] > 0 else "−", absi(sp[2])]) if sp[2] != 0 else "", n, str(s.get("type", ""))]
+		else:
+			var r := Play.roll("%dd%d%s" % [nd, sp[1], ("%+d" % sp[2]) if sp[2] != 0 else ""] if sp[0] > 0 else str(sp[2]))
+			n = int(r.total)
+			c["text"] = "%s = %d %s" % [r.text, n, str(s.get("type", ""))]
 		c["delta"] = n if str(s.do) == "extra" else n - int(state.get("first_dmg", 0))
-		c["text"] = "%s = %d %s" % [r.text, n, str(s.get("type", ""))]
 		send.dmg = maxi(0, int(send.dmg) + int(c.delta))
 		c["type_was"] = str(send.get("type", ""))
 		if str(s.do) == "extra" and not (str(s.get("type", "")) in str(send.type).split(" and ")):
@@ -1561,6 +1579,15 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		e.text_changed.connect(func(x: String):
 			out.text = ("%s = %d %s" % [signed(bonus).replace("+", "+ ").replace("−", "− "), x.to_int() + bonus, dmg.type]) if x.strip_edges() != "" else "")
 		v.add_child(K.HB(8, [K.center_v(K.L("%dd%d%s" % [sp[0], sp[1], (" (%s)" % dmg.why) if str(dmg.why) != "" else ""], t.fb, 14, t.text)), e, K.center_v(out)]))
+	# A charge (the 2024 boar's Gore): a box for its die too, used if it charged (_charge_set); left
+	# empty, the app rolls it.
+	var ch := charge_rider(st, a)
+	var ch_box: LineEdit = null
+	if not ch.is_empty() and split(str(ch.get("dice", "")))[0] > 0:
+		var csp := split(str(ch.dice))
+		ch_box = box.call("%dd%d" % [csp[0], csp[1]])
+		ch_box.name = "ChargeDie"
+		v.add_child(K.HB(8, [K.center_v(K.L("%dd%d if it charged" % [csp[0], csp[1]], t.fb, 14, t.text)), ch_box]))
 	v.add_child(crit_hint)
 	# Done: the typed roll becomes the result, with Send for a player (the same as Roll).
 	v.add_child(K.HB(0, [mv._chip(K.L("Done ›", t.fb, 13, t.bg.fill2), func():
@@ -1610,7 +1637,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			miss_line(mv, tk, state, str(a.name), rolls)
 		if dmg_boxes.size():
 			state["first_dmg"] = (dmg_boxes[0][0] as LineEdit).text.to_int() + int(dmg_boxes[0][1])
-		_charge_after(mv, tk, st, a, state)
+		_charge_after(mv, tk, st, a, state, ch_box.text.to_int() if ch_box != null and ch_box.text.strip_edges() != "" else 0)
 		mv._show_token_bar(), true), K.expand(K.gap(0))]))
 	return v
 

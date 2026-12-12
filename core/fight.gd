@@ -192,6 +192,7 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 static func turn_start(e: Dictionary, d6 := Callable()) -> Array:
 	e.erase("leg")
 	e.erase("leg_once")
+	e.erase("rolled")
 	var out := []
 	if not (e.get("spent") is Dictionary):
 		return out
@@ -201,6 +202,10 @@ static func turn_start(e: Dictionary, d6 := Callable()) -> Array:
 		if back:
 			e.spent.erase(nm)
 		out.append({"name": str(nm), "d": d, "back": back})
+	# What each d6 rolled, for its card this turn ("Back · d6: 5", ui/dm_card.gd _attack_row).
+	e["rolled"] = {}
+	for x in out:
+		e.rolled[x.name] = x.d
 	if (e.spent as Dictionary).is_empty():
 		e.erase("spent")
 	return out

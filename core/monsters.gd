@@ -279,6 +279,22 @@ static func leg_cost(a: Dictionary) -> int:
 static func leg_once(a: Dictionary) -> bool:
 	return str(a.get("desc", "")).replace("’", "'").to_lower().contains("can't take this action again until the start of its next turn")
 
+# The attacks a legendary action makes, from its actions by name: "makes one Rend attack" (2024),
+# "makes a tail attack" and "one attack with its rotting fist" (2014); "one Claw or Tail attack" and
+# "one claw attack or tail attack" give both, for the DM to pick.
+static func leg_attacks(st: Dictionary, a: Dictionary) -> Array:
+	if a.has("hit") or a.has("dmg"):
+		return []
+	var acts: Array = st.get("actions", []) if st.get("actions") is Array else []
+	var out := []
+	var re := RegEx.create_from_string("(?i)makes? (?:one|two|a|an) (?:attack with its ([\\w ]+)|([\\w ]+?) attacks?(?: or ([\\w ]+?) attacks?)?\\b)")
+	for m in re.search_all(str(a.get("desc", ""))):
+		for nm in (m.get_string(1) + " or " + m.get_string(2) + " or " + m.get_string(3)).split(" or "):
+			for x in acts:
+				if x is Dictionary and str(x.get("name", "")).to_lower() == nm.strip_edges().to_lower() and (x.has("hit") or x.has("dmg")) and not x in out:
+					out.append(x)
+	return out
+
 # The lowest d6 that brings an action back ("Recharge 5–6": 5), 0 for one that doesn't recharge.
 # The SRD data carries "recharge"; a DM's own block may say it in "usage" or the name.
 static func recharge_of(a: Dictionary) -> int:
