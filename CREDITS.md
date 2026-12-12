@@ -32,7 +32,8 @@ https://creativecommons.org/licenses/by/4.0/legalcode.
 
 - `data/srd_monsters.json`: the SRD 5.1 stat blocks, shaped from the 5e-bits/5e-database project (MIT).
 - `data/srd_spells.json`: the SRD 5.1 and 5.2 spells, from Open5e (https://open5e.com).
-- `core/srd_items.gd`: SRD 5.1 equipment.
+- `core/srd_items.gd`: SRD 5.1 and 5.2 equipment.
+- `data/srd_magic_items.json`: the SRD 5.1 and 5.2 magic items, from Open5e (https://open5e.com).
 
 Only the free rules are in the app. A character imported from D&D Beyond brings its own text, which
 stays on the player's device.

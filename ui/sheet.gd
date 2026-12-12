@@ -3728,7 +3728,7 @@ func _add_build(v: VBoxContainer) -> void:
 			c.queue_free()
 		if _add.pick.get("name", "") == txt:
 			return
-		for e in SRD.search(txt, 3):
+		for e in SRD.search(txt, 3, Edition.of(ch)):
 			var c := K.P(t.chip, K.VB(0, [K.L(e.name, t.fb, 14, t.text), K.L(e.line, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})]), [10, 6, 10, 6])
 			K.on_tap(c, func():
 				_add.pick = e
@@ -3778,9 +3778,11 @@ func _do_add() -> void:
 		"equipped": _add.where == "eq", "containerId": str(_add.where).substr(4) if str(_add.where).begins_with("box:") else null}
 	var pick: Dictionary = _add.pick
 	if pick.get("name", "") == nm:
-		for k in ["weapon", "armor", "isContainer", "contentsWeight", "resetText", "type", "modifiers"]:
+		for k in ["weapon", "armor", "isContainer", "contentsWeight", "resetText", "reset", "type", "modifiers", "rarity"]:
 			if pick.has(k):
 				d[k] = pick[k]
+		if str(pick.get("description", "")) != "":  # the rules' text, then the player's own notes
+			d.description = str(pick.description) + ("\n\n" + str(_add.notes) if str(_add.notes).strip_edges() != "" else "")
 	Play.add_item(ch, d)
 	_gear_save()
 	_close_pop()

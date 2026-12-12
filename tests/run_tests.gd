@@ -353,6 +353,32 @@ func _initialize() -> void:
 	var wr: Dictionary = Play.use_item(ch, wd, 2)
 	eq("wand: 2 charges, 4 darts of 1d4 + 1", "%s %s %d, message +%ds" % [str(wr.text).begins_with("4 darts"), int(wr.total) >= 8 and int(wr.total) <= 20, int(Play.item(ch, wd).charges.used), wr.extra], "true true 2, message +1s")
 	Play.remove_item(ch, wd)
+	# The free rules' magic items (data/srd_magic_items.json): found by any words, made from their weapon.
+	var ls1: Array = SRDItems.search("+1 longsword", 4, "2014")
+	eq("SRD magic: '+1 longsword' finds Longsword, +1 (a weapon, +1 magic)", "%s %s %s" % [ls1[0].name if ls1.size() else "-", ls1[0].weapon.damage if ls1.size() else "-",
+		ls1[0].modifiers[0].subType if ls1.size() else "-"], "Longsword, +1 1d8 magic")
+	var lid: String = Play.add_item(ch, SRDItems.find("Longsword, +1").merged({"equipped": true}))
+	var plain_id: String = Play.add_item(ch, SRDItems.find("Longsword").merged({"equipped": true}))
+	var atks: Array = Rules.compute(ch).attacks
+	var a1: Dictionary = atks.filter(func(a): return a.name == "Longsword, +1")[0]
+	var a0: Dictionary = atks.filter(func(a): return a.name == "Longsword")[0]
+	eq("an added Longsword, +1: +1 to hit and damage", "%d %s" % [int(a1.toHit) - int(a0.toHit), str(a1.damage).split(" ")[0]],
+		"1 1d8%s" % U.signed(int(str(a0.damage).split(" ")[0].trim_prefix("1d8")) + 1))
+	Play.remove_item(ch, lid)
+	Play.remove_item(ch, plain_id)
+	eq("SRD magic: each year's own weight (Bag of Holding 15 lb in 2014, 5 lb in 2024), a container", "%s %s %s" % [U.ns(SRDItems.find("Bag of Holding", "2014").weight),
+		U.ns(SRDItems.find("Bag of Holding", "2024").weight), SRDItems.find("Bag of Holding").get("isContainer")], "15 5 true")
+	var gem: Dictionary = SRDItems.find("Gem of Brightness")
+	var gid: String = Play.add_item(ch, gem)
+	Play.item(ch, gid).charges.used = 3
+	Play.recharge_items(ch, true)
+	eq("SRD magic: charges that never come back stay spent on a long rest (Gem of Brightness)", "%d %d" % [int(gem.charges), int(Play.item(ch, gid).charges.used)], "50 3")
+	Play.remove_item(ch, gid)
+	var hid: String = Play.add_item(ch, SRDItems.find("Amulet of Health", "2024").merged({"equipped": true}))
+	Play.set_attuned(ch, hid, true)
+	eq("SRD magic: Amulet of Health makes CON 19 once attuned", int(Rules.compute(ch).abilities.con.score), 19)
+	Play.remove_item(ch, hid)
+	eq("SRD magic: a 2014 sheet sees 2024-only items marked", SRDItems.find("Musket", "2014").line.ends_with("2024 rules"), true)
 	eq("dawn recharge rolls 1d6 + 1", "%s %s" % [wl >= 3 and wl <= 7, rg[0].ends_with("(1d6 + 1)")], "true true")
 	eq("pay 25 gp in gold only: not enough gold", "%s %s" % [Play.pay(g, 25, "gp", "exact"), g.currency.gp], "false 10")
 	eq("pay 25 gp with change: gold, then breaks platinum, silver kept", "%s %s" % [Play.pay(g, 25, "gp"), JSON.stringify(g.currency)], 'true {"cp":12,"ep":0,"gp":5,"pp":1,"sp":45}')

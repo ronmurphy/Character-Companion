@@ -612,10 +612,10 @@ static func add_item(ch: Dictionary, d: Dictionary) -> String:
 	var mx := int(U.num(d.get("charges")))
 	var it := {"id": id, "name": str(d.get("name", "Item")), "quantity": maxi(1, int(U.num(U.orv(d.get("quantity"), 1)))),
 		"weight": maxf(0.0, U.num(d.get("weight"))), "equipped": U.truthy(d.get("equipped")), "attuned": false,
-		"requiresAttunement": U.truthy(d.get("requiresAttunement")), "magic": U.truthy(d.get("magic")), "rarity": null,
+		"requiresAttunement": U.truthy(d.get("requiresAttunement")), "magic": U.truthy(d.get("magic")), "rarity": d.get("rarity"),
 		"containerId": d.get("containerId"), "isContainer": U.truthy(d.get("isContainer")), "contentsWeight": U.num(d.get("contentsWeight", 1.0)),
 		"type": str(U.orv(d.get("type"), "Own")), "description": str(U.orv(d.get("description"), "")), "modifiers": d.get("modifiers", []).duplicate(true),
-		"charges": {"max": mx, "used": 0, "reset": "dawn", "resetText": str(U.orv(d.get("resetText"), ""))} if mx > 0 else null, "own": true}
+		"charges": {"max": mx, "used": 0, "reset": str(U.orv(d.get("reset"), "dawn")), "resetText": str(U.orv(d.get("resetText"), ""))} if mx > 0 else null, "own": true}
 	if d.get("weapon") is Dictionary:
 		it["weapon"] = d.weapon
 	if d.get("armor") is Dictionary:

@@ -1517,10 +1517,9 @@ func _reward_in(r: Dictionary) -> void:
 		if not have.is_empty():
 			Play.set_quantity(ch, str(have.get("id", "")), int(float(have.get("quantity", 1))) + q)  # more of what they have
 			continue
-		var d := {"name": name}
-		for e in SRD.all():
-			if str(e.name).to_lower() == name.to_lower():
-				d = e.duplicate(true)
+		var d: Dictionary = SRD.find(name, Edition.of(ch))
+		if d.is_empty():
+			d = {"name": name}
 		d["quantity"] = q
 		Play.add_item(ch, d)
 	_saved()

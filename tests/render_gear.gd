@@ -38,7 +38,7 @@ func _sample(ch: Dictionary) -> void:
 	for n in ["Bedroll", "Rations (1 day)", "Waterskin", "Rope, hempen (50 feet)", "Tinderbox", "Torch"]:
 		add.call(n, {"containerId": pack, "quantity": 5 if n == "Rations (1 day)" else (3 if n == "Torch" else 1)})
 	var bag: String = add.call("Bag of Holding")
-	for n in ["Potion of Healing (Greater)", "Clothes, fine", "Book"]:
+	for n in ["Potion of Greater Healing", "Clothes, fine", "Book"]:
 		add.call(n, {"containerId": bag})
 	ch.currency = {"pp": 3, "gp": 172, "ep": 0, "sp": 45, "cp": 12}
 
@@ -74,7 +74,7 @@ func _run() -> void:
 				sh._pop_redraw()
 			"potion", "wand-used":
 				for it in ch.items:
-					if it.name == ("Potion of Healing (Greater)" if spec == "potion" else "Wand of Magic Missiles"):
+					if it.name == ("Potion of Greater Healing" if spec == "potion" else "Wand of Magic Missiles"):
 						sh._item_pop(str(it.id))
 				if spec == "wand-used":
 					sh._item_spend = 2

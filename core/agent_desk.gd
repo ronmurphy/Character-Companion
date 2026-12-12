@@ -405,10 +405,9 @@ static func _apply_op(c: Dictionary, o) -> String:
 		"add_item":
 			var name := str(o.get("name", "")).strip_edges()
 			if name == "": return "bad_name"
-			var d := {"name": name}
-			for e in SRDItems.all():
-				if str(e.name).to_lower() == name.to_lower():
-					d = e.duplicate(true)
+			var d: Dictionary = SRDItems.find(name, load("res://core/edition.gd").of(c))
+			if d.is_empty():
+				d = {"name": name}
 			d["quantity"] = maxi(1, int(U.num(o.get("quantity", 1))))
 			Play.add_item(c, d)
 		"remove_item":

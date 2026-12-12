@@ -1,9 +1,12 @@
-# Equipment from the System Reference Document 5.1 for the Gear tab's "Add an item"
-# suggestions: name, weight, cost, and what the Sheet needs (weapon damage, armour AC).
-# This work includes material taken from the System Reference Document 5.1 ("SRD 5.1") by
-# Wizards of the Coast LLC, available at https://dnd.wizards.com/resources/systems-reference-document.
-# The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License,
-# https://creativecommons.org/licenses/by/4.0/legalcode.
+# Equipment and magic items from the System Reference Documents 5.1 and 5.2 for the Gear tab's
+# "Add an item" suggestions: name, weight, cost, and what the Sheet needs (weapon damage, armour AC,
+# a magic item's text, charges and bonuses). The magic items are in data/srd_magic_items.json (made by
+# tools/srd_magic_items.py), both years: a character's own rules first, the other year's for those only
+# it has (as the spells do).
+# This work includes material taken from the System Reference Document 5.1 and 5.2 ("SRD 5.1",
+# "SRD 5.2") by Wizards of the Coast LLC, available at
+# https://dnd.wizards.com/resources/systems-reference-document. The SRD is licensed under the
+# Creative Commons Attribution 4.0 International License, https://creativecommons.org/licenses/by/4.0/legalcode.
 extends RefCounted
 
 # [name, category ("simple"/"martial"), "melee"/"ranged", damage, type, lb, cost, properties, versatile, range, long range]
@@ -44,7 +47,13 @@ const WEAPONS := [
 	["Hand Crossbow", "martial", "ranged", "1d6", "Piercing", 3, "75 gp", ["Ammunition", "Light", "Loading"], "", 30, 120],
 	["Heavy Crossbow", "martial", "ranged", "1d10", "Piercing", 18, "50 gp", ["Ammunition", "Heavy", "Loading", "Two-Handed"], "", 100, 400],
 	["Longbow", "martial", "ranged", "1d8", "Piercing", 2, "50 gp", ["Ammunition", "Heavy", "Two-Handed"], "", 150, 600],
+	["Net", "martial", "ranged", "", "", 3, "1 gp", ["Special", "Thrown"], "", 5, 15],
+	["Musket", "martial", "ranged", "1d12", "Piercing", 10, "500 gp", ["Ammunition", "Loading", "Two-Handed"], "", 40, 120],
+	["Pistol", "martial", "ranged", "1d10", "Piercing", 3, "250 gp", ["Ammunition", "Loading"], "", 30, 90],
 ]
+
+# In the 2024 rules only (SRD 5.2): said in the suggestion's line for a 2014 sheet.
+const ONLY_2024 := ["Musket", "Pistol"]
 
 # [name, type, AC (shield: bonus), lb, cost, Strength needed, stealth disadvantage]
 const ARMOR := [
@@ -103,103 +112,163 @@ const GEAR := [
 	["Playing Card Set", 0, "5 sp", ""], ["Dice Set", 0, "1 sp", ""],
 ]
 
-# [name, lb, rarity, attunement, charges, recharge text, contents weight (-1: not a container)]
-# and, in BONUS, what an item changes on the sheet (as D&D Beyond's modifiers: type, subType, value).
-const MAGIC := [
-	["Bag of Holding", 15, "uncommon", false, 0, "", 0.0],
-	["Handy Haversack", 5, "rare", false, 0, "", 0.0],
-	["Potion of Healing", 0.5, "common", false, 0, "", -1.0],
-	["Potion of Healing (Greater)", 0.5, "uncommon", false, 0, "", -1.0],
-	["Potion of Healing (Superior)", 0.5, "rare", false, 0, "", -1.0],
-	["Potion of Healing (Supreme)", 0.5, "very rare", false, 0, "", -1.0],
-	["Potion of Climbing", 0.5, "common", false, 0, "", -1.0],
-	["Cloak of Protection", 1, "uncommon", true, 0, "", -1.0],
-	["Ring of Protection", 0, "rare", true, 0, "", -1.0],
-	["Cloak of Elvenkind", 1, "uncommon", true, 0, "", -1.0],
-	["Boots of Elvenkind", 1, "uncommon", false, 0, "", -1.0],
-	["Bracers of Defense", 1, "rare", true, 0, "", -1.0],
-	["Gauntlets of Ogre Power", 1, "uncommon", true, 0, "", -1.0],
-	["Amulet of Health", 1, "rare", true, 0, "", -1.0],
-	["Goggles of Night", 0, "uncommon", false, 0, "", -1.0],
-	["Gloves of Thievery", 0, "uncommon", false, 0, "", -1.0],
-	["Pearl of Power", 0, "uncommon", true, 1, "regains its use at dawn", -1.0],
-	["Wand of Magic Missiles", 1, "uncommon", false, 7, "regains 1d6 + 1 expended charges daily at dawn", -1.0],
-	["Wand of Web", 1, "uncommon", true, 7, "regains 1d6 + 1 expended charges daily at dawn", -1.0],
-	["Wand of Secrets", 1, "uncommon", false, 3, "regains 1d3 expended charges daily at dawn", -1.0],
-	["Rope of Climbing", 3, "uncommon", false, 0, "", -1.0],
-	["Immovable Rod", 2, "uncommon", false, 0, "", -1.0],
-	["Driftglobe", 1, "uncommon", false, 0, "", -1.0],
-]
+# Magic items' weights the SRD doesn't give (D&D Beyond's), and a container's contents weight
+# (0: what's inside doesn't count): name -> [lb, contents weight (-1: not a container)].
+const MAGIC_LB := {
+	"Bag of Holding": [15, 0.0], "Handy Haversack": [5, 0.0], "Potion of Healing": [0.5, -1.0],
+	"Potion of Greater Healing": [0.5, -1.0], "Potion of Superior Healing": [0.5, -1.0], "Potion of Supreme Healing": [0.5, -1.0],
+	"Potion of Climbing": [0.5, -1.0], "Cloak of Protection": [1, -1.0], "Cloak of Elvenkind": [1, -1.0], "Boots of Elvenkind": [1, -1.0],
+	"Bracers of Defense": [1, -1.0], "Gauntlets of Ogre Power": [1, -1.0], "Amulet of Health": [1, -1.0],
+	"Wand of Magic Missiles": [1, -1.0], "Wand of Web": [1, -1.0], "Wand of Secrets": [1, -1.0], "Rope of Climbing": [3, -1.0],
+	"Immovable Rod": [2, -1.0], "Driftglobe": [1, -1.0], "Portable Hole": [0, 0.0],
+}
 
+# What an item changes on the sheet that its text can't say plainly (as D&D Beyond's modifiers:
+# type, subType, value); the rest come with the item (srd_magic_items.json's "mods").
 const BONUS := {
-	"Cloak of Protection": [["bonus", "armor-class", 1], ["bonus", "saving-throws", 1]],
-	"Ring of Protection": [["bonus", "armor-class", 1], ["bonus", "saving-throws", 1]],
 	"Bracers of Defense": [["bonus", "unarmored-armor-class", 2]],
-	"Gauntlets of Ogre Power": [["set", "strength-score", 19]],
-	"Amulet of Health": [["set", "constitution-score", 19]],
 	"Cloak of Elvenkind": [["advantage", "stealth", null]],
 	"Boots of Elvenkind": [["advantage", "stealth", null]],
 }
 
-# Every entry as the fields Play.add_item takes, plus "line" (the suggestion's second line).
-static func all() -> Array:
+const MAGIC_FILE := "res://data/srd_magic_items.json"
+static var _magic := {}  # the file, read once
+static var _lists := {}  # "2014"/"2024" -> every entry, built once
+
+static func _magic_data() -> Dictionary:
+	if _magic.is_empty():
+		var f := FileAccess.open(MAGIC_FILE, FileAccess.READ)
+		var d = JSON.parse_string(f.get_as_text()) if f != null else null
+		_magic = d if d is Dictionary else {"2014": [], "2024": [], "texts": {}}
+	return _magic
+
+# Every entry as the fields Play.add_item takes, plus "line" (the suggestion's second line), for a
+# character playing by `year`'s rules ("2014" or "2024"). Kept and shared: copy an entry before
+# changing it (find() and search() give copies).
+static func all(year := "2014") -> Array:
+	year = "2024" if year == "2024" else "2014"
+	if _lists.has(year):
+		return _lists[year]
 	var out := []
+	var bases := {}
 	for w in WEAPONS:
-		var d := "%s %s" % [w[3], str(w[4]).to_lower()]
+		var d := "%s %s" % [w[3], str(w[4]).to_lower()] if w[3] != "" else "no damage"
 		if w[8] != "":
 			d += " (%s two-handed)" % w[8]
-		out.append({"name": w[0], "weight": float(w[5]), "type": "Weapon", "line": "%s weapon · %s · %s lb · %s" % [w[1], d, _lb(w[5]), w[6]],
-			"weapon": {"category": w[1], "attack": w[2], "baseType": w[0], "damage": w[3], "damageType": w[4], "properties": w[7],
-				"range": w[9] if w[9] > 0 else null, "longRange": w[10] if w[10] > 0 else null, "versatile": w[8] if w[8] != "" else null}})
+		var e := {"name": w[0], "weight": float(w[5]), "type": "Weapon", "line": "%s weapon · %s · %s lb · %s%s" % [w[1], d, _lb(w[5]), w[6], " · 2024 rules" if year == "2014" and w[0] in ONLY_2024 else ""],
+			"weapon": {"category": w[1], "attack": w[2], "baseType": w[0], "damage": w[3] if w[3] != "" else null, "damageType": w[4] if w[4] != "" else null, "properties": w[7],
+				"range": w[9] if w[9] > 0 else null, "longRange": w[10] if w[10] > 0 else null, "versatile": w[8] if w[8] != "" else null}}
+		out.append(e)
+		bases[w[0]] = e
 	for a in ARMOR:
 		var ac: String = ("+%d AC" % a[2]) if a[1] == "shield" else ("AC %d" % a[2])
-		out.append({"name": a[0], "weight": float(a[3]), "type": "Armor", "line": "%s · %s · %s lb · %s" % ["shield" if a[1] == "shield" else a[1] + " armour", ac, _lb(a[3]), a[4]],
-			"armor": {"type": a[1], "ac": a[2], "strength": a[5], "stealthDisadvantage": a[6]}})
+		var e := {"name": a[0], "weight": float(a[3]), "type": "Armor", "line": "%s · %s · %s lb · %s" % ["shield" if a[1] == "shield" else a[1] + " armour", ac, _lb(a[3]), a[4]],
+			"armor": {"type": a[1], "ac": a[2], "strength": a[5], "stealthDisadvantage": a[6]}}
+		out.append(e)
+		bases[a[0]] = e
 	for g in GEAR:
 		var box: bool = str(g[3]).begins_with("holds")
 		var bits := ["%s lb" % _lb(g[1]), g[2]]
 		if g[3] != "":
 			bits.insert(0, g[3])
 		out.append({"name": g[0], "weight": float(g[1]), "type": "Gear", "line": " · ".join(bits), "isContainer": box, "contentsWeight": 1.0})
-	for m in MAGIC:
-		var bits := ["magic (%s)" % m[2]]
-		if m[3]:
-			bits.append("attunement")
-		if m[4] > 0:
-			bits.append("%d charges" % m[4])
-		bits.append("%s lb" % _lb(m[1]))
-		var it := {"name": m[0], "weight": float(m[1]), "type": "Magic", "line": " · ".join(bits), "magic": true, "requiresAttunement": m[3],
-			"charges": m[4], "resetText": m[5]}
-		var mods := []
-		for b in BONUS.get(m[0], []):
-			mods.append({"type": b[0], "subType": b[1], "value": b[2], "requiresAttunement": m[3], "ability": null, "dice": null,
-				"restriction": null, "source": m[0], "from": m[0]})
-		if mods.size():
-			it["modifiers"] = mods
-		if m[6] >= 0.0:
-			it["isContainer"] = true
-			it["contentsWeight"] = m[6]
-		out.append(it)
+	var md := _magic_data()
+	var seen := {}
+	for y in [year, "2014" if year == "2024" else "2024"]:
+		for m in md.get(y, []):
+			var key := str(m.get("name", "")).to_lower()
+			if key == "" or seen.has(key):
+				continue
+			seen[key] = true
+			out.append(_magic_entry(m, y, y != year, md.get("texts", {}), bases))
+	_lists[year] = out
 	return out
+
+# One magic item of srd_magic_items.json as an entry: from its base weapon or armour (a +1
+# Longsword attacks like a longsword), its text as the item's description.
+static func _magic_entry(m: Dictionary, y: String, other_year: bool, texts: Dictionary, bases: Dictionary) -> Dictionary:
+	var name := str(m.name)
+	var kind := str(m.get("type", "Wondrous Item"))
+	var att = m.get("attune", false)
+	var needs: bool = att is String or att == true  # true, or who may: "by a wizard"
+	var rarity := str(m.get("rarity", ""))
+	var base: Dictionary = bases.get(str(m.get("base", "")), {})
+	var wt := float(m.get("weight", 0))
+	var lb: Array = MAGIC_LB.get(name, [])
+	if wt <= 0.0 and lb.size():
+		wt = float(lb[0])
+	if wt <= 0.0 and not base.is_empty():
+		wt = float(base.weight)
+	var it := {"name": name, "weight": wt, "type": kind, "magic": true, "rarity": rarity, "requiresAttunement": needs,
+		"description": str(texts.get(str(m.get("text", "")), "")), "rules": y}
+	for k in ["weapon", "armor"]:
+		if base.has(k):
+			it[k] = base[k].duplicate(true)
+	var n := int(m.get("charges", 0))
+	if n > 0:
+		it["charges"] = n
+		it["resetText"] = str(m.get("reset", ""))
+		it["reset"] = "dawn" if str(m.get("reset", "")) != "" else "other"
+	var mods := []
+	for b in BONUS.get(name, m.get("mods", [])):
+		mods.append({"type": b[0], "subType": b[1], "value": b[2], "requiresAttunement": needs, "ability": null, "dice": null,
+			"restriction": null, "source": name, "from": name})
+	if mods.size():
+		it["modifiers"] = mods
+	if lb.size() and float(lb[1]) >= 0.0:
+		it["isContainer"] = true
+		it["contentsWeight"] = float(lb[1])
+	var bits := [("%s %s" % [rarity, kind.to_lower()]).strip_edges()]
+	if not base.is_empty():  # what it's made from: "1d8 slashing", "AC 16"
+		bits.append(str(base.line).split(" · ")[1])
+	if needs:
+		bits.append("attunement" + ((" " + str(att)) if att is String and str(att) != "" else ""))
+	if n > 0:
+		bits.append("%d charges" % n)
+	if wt > 0.0:
+		bits.append("%s lb" % _lb(wt))
+	if other_year:
+		bits.append("%s rules" % y)
+	it["line"] = " · ".join(bits)
+	return it
 
 static func _lb(x) -> String:
 	var f := float(x)
 	return str(int(f)) if f == floorf(f) else str(f)
 
-# Up to `limit` entries matching the text: names starting with it first, then containing it.
-static func search(q: String, limit := 4) -> Array:
+# The entry named `name` (any case), a copy, or {}.
+static func find(name: String, year := "2014") -> Dictionary:
+	var n := name.strip_edges().to_lower()
+	for e in all(year):
+		if str(e.name).to_lower() == n:
+			return e.duplicate(true)
+	return {}
+
+# Up to `limit` entries matching the text (copies): names starting with it first, then containing
+# it, then having every word of it ("+1 longsword" finds "Longsword, +1").
+static func search(q: String, limit := 4, year := "2014") -> Array:
 	var needle := q.strip_edges().to_lower()
 	if needle.length() < 2:
 		return []
+	var words := needle.replace(",", " ").split(" ", false)
 	var first := []
+	var mid := []
 	var rest := []
-	for e in all():
+	for e in all(year):
 		var n := str(e.name).to_lower()
 		if n.begins_with(needle):
 			first.append(e)
 		elif n.contains(needle):
-			rest.append(e)
-	return (first + rest).slice(0, limit)
+			mid.append(e)
+		elif words.size() > 1:
+			var every := true
+			for w in words:
+				if not n.contains(w):
+					every = false
+					break
+			if every:
+				rest.append(e)
+	return (first + mid + rest).slice(0, limit).map(func(e): return e.duplicate(true))
 
 # What using an item rolls (SRD 5.1). kind: "heal" (hit points regained) or "damage".
 # "each": the roll is per dart/missile; "count" of them for the first charge, +1 per extra charge.

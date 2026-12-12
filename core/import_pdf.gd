@@ -380,9 +380,9 @@ static func _srd_entry(name: String) -> Dictionary:
 	for e in SRD.all():
 		var en := str(e.name).to_lower()
 		if en == n:
-			return e
+			return e.duplicate(true)
 		if best.is_empty() and (en.begins_with(n + " ") or en.begins_with(n + "(") or n.begins_with(en + " ")):
-			best = e
+			best = e.duplicate(true)
 	return best
 
 # "Club, +1" -> ["Club", 1]; "+2 Longsword" -> ["Longsword", 2].
