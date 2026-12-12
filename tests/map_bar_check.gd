@@ -385,6 +385,15 @@ func _tour_checks(home: Control, mv: Control) -> void:
 		tb.skip()
 	await _frames()
 	ok("tour: one part ends as the next starts: Back skips the tour, then it's the app's again", two and mid == false and quit_on_go_back == true, [two, mid, quit_on_go_back])
+	# The phone's Back with the tour up: the engine quits after the notification if quit_on_go_back is
+	# on by then, so it must still be off; the tour goes just after, and Back is the app's again.
+	DmDock.set_pref(Tour.PENDING, "dm_map")
+	Tour.opened(self, "dm_map", mv.t)
+	await _frames()
+	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	var quit_now: bool = quit_on_go_back
+	await _frames()
+	ok("tour: Back skips the tour without closing the app, then Back is the app's", quit_now == false and Tour.running(self) == null and quit_on_go_back == true, [quit_now, Tour.running(self), quit_on_go_back])
 
 	Tour.welcome(self, mv.t)
 	await _frames()

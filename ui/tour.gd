@@ -148,9 +148,11 @@ func _give_back() -> void:
 	if is_in_group("cc_modal"):
 		remove_from_group("cc_modal")
 
+# Skipped just after: the engine looks at quit_on_go_back once this notification is through, and a skip
+# now would have put the app's "quit" back already (seen on the emulator: Back closed the app).
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _has_back:
-		skip()
+		skip.call_deferred()
 
 # A tap on the lit control, when its step lets it through: seen here, before the control has it, so a
 # "go" ends this part first and the screen the tap opens can start its own.
