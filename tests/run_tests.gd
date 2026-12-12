@@ -379,6 +379,10 @@ func _initialize() -> void:
 	eq("SRD magic: Amulet of Health makes CON 19 once attuned", int(Rules.compute(ch).abilities.con.score), 19)
 	Play.remove_item(ch, hid)
 	eq("SRD magic: a 2014 sheet sees 2024-only items marked", SRDItems.find("Musket", "2014").line.ends_with("2024 rules"), true)
+	eq("SRD gear: each year's Explorer's Pack (59 lb, 55 lb), its contents in its text", "%s %s %s" % [U.ns(SRDItems.find("Explorer's Pack", "2014").weight),
+		U.ns(SRDItems.find("Explorer's Pack", "2024").weight), SRDItems.find("Explorer's Pack").description.contains("10 torches")], "59 55 true")
+	eq("SRD gear: a poison is used up, with its text (Malice)", "%s %s" % [SRDItems.is_consumable(SRDItems.find("Malice")), SRDItems.find("Malice").description.contains("DC 15")], "true true")
+	eq("SRD gear: the artisan's tools and instruments", ["Weaver's Tools", "Lyre", "Three-Dragon Ante Set"].map(func(n): return SRDItems.find(n).is_empty()), [false, false, false])
 	eq("dawn recharge rolls 1d6 + 1", "%s %s" % [wl >= 3 and wl <= 7, rg[0].ends_with("(1d6 + 1)")], "true true")
 	eq("pay 25 gp in gold only: not enough gold", "%s %s" % [Play.pay(g, 25, "gp", "exact"), g.currency.gp], "false 10")
 	eq("pay 25 gp with change: gold, then breaks platinum, silver kept", "%s %s" % [Play.pay(g, 25, "gp"), JSON.stringify(g.currency)], 'true {"cp":12,"ep":0,"gp":5,"pp":1,"sp":45}')

@@ -53,7 +53,7 @@ const WEAPONS := [
 ]
 
 # In the 2024 rules only (SRD 5.2): said in the suggestion's line for a 2014 sheet.
-const ONLY_2024 := ["Musket", "Pistol"]
+const ONLY_2024 := ["Musket", "Pistol", "Firearm Bullets (10)"]
 
 # [name, type, AC (shield: bonus), lb, cost, Strength needed, stealth disadvantage]
 const ARMOR := [
@@ -110,7 +110,69 @@ const GEAR := [
 	["Poisoner's Kit", 2, "50 gp", ""], ["Navigator's Tools", 2, "25 gp", ""], ["Smith's Tools", 8, "20 gp", ""],
 	["Tinker's Tools", 10, "50 gp", ""], ["Lute", 2, "35 gp", ""], ["Flute", 1, "2 gp", ""], ["Drum", 3, "6 gp", ""],
 	["Playing Card Set", 0, "5 sp", ""], ["Dice Set", 0, "1 sp", ""],
+	["Dragonchess Set", 0.5, "1 gp", ""], ["Three-Dragon Ante Set", 0, "1 gp", ""],
+	["Alchemist's Supplies", 8, "50 gp", ""],
+	["Bagpipes", 6, "30 gp", ""],
+	["Brewer's Supplies", 9, "20 gp", ""],
+	["Calligrapher's Supplies", 5, "10 gp", ""],
+	["Carpenter's Tools", 6, "8 gp", ""],
+	["Cartographer's Tools", 6, "15 gp", ""],
+	["Cobbler's Tools", 5, "5 gp", ""],
+	["Cook's Utensils", 8, "1 gp", ""],
+	["Dulcimer", 10, "25 gp", ""],
+	["Glassblower's Tools", 5, "30 gp", ""],
+	["Horn", 2, "3 gp", ""],
+	["Jeweler's Tools", 2, "25 gp", ""],
+	["Leatherworker's Tools", 5, "5 gp", ""],
+	["Lyre", 2, "30 gp", ""],
+	["Mason's Tools", 8, "10 gp", ""],
+	["Painter's Supplies", 5, "10 gp", ""],
+	["Pan Flute", 2, "12 gp", ""],
+	["Potter's Tools", 3, "10 gp", ""],
+	["Shawm", 1, "2 gp", ""],
+	["Viol", 1, "30 gp", ""],
+	["Weaver's Tools", 5, "1 gp", ""],
+	["Woodcarver's Tools", 5, "1 gp", ""],
+	["Firearm Bullets (10)", 2, "3 gp", "ammunition"], ["Saddle, exotic", 40, "60 gp", ""], ["Saddle, military", 30, "20 gp", ""],
+	["Saddle, riding", 25, "10 gp", ""], ["String (10 feet)", 0, "1 sp", ""], ["Map", 0, "1 gp", "+5 to Survival to find your way there"],
 ]
+
+# The poisons (SRD 5.1; SRD 5.2 has only the basic one): [name, cost, how it's taken, the rules' text].
+const POISONS := [
+	["Assassin's Blood", "150 gp", "ingested", "A creature subjected to this poison must make a DC 10 Constitution saving throw. On a failed save, it takes 6 (1d12) poison damage and is poisoned for 24 hours. On a successful save, the creature takes half damage and isn't poisoned.\n\nIngested. A creature must swallow an entire dose of ingested poison to suffer its effects. The dose can be delivered in food or a liquid. You may decide that a partial dose has a reduced effect, such as allowing advantage on the saving throw or dealing only half damage on a failed save."],
+	["Burnt Othur Fumes", "500 gp", "inhaled", "A creature subjected to this poison must succeed on a DC 13 Constitution saving throw or take 10 (3d6) poison damage, and must repeat the saving throw at the start of each of its turns. On each successive failed save, the character takes 3 (1d6) poison damage. After three successful saves, the poison ends.\n\nInhaled. These poisons are powders or gases that take effect when inhaled. Blowing the powder or releasing the gas subjects creatures in a 5-foot cube to its effect. The resulting cloud dissipates immediately afterward. Holding one's breath is ineffective against inhaled poisons, as they affect nasal membranes, tear ducts, and other parts of the body."],
+	["Crawler Mucus", "200 gp", "contact", "This poison must be harvested from a dead or incapacitated crawler. A creature subjected to this poison must succeed on a DC 13 Constitution saving throw or be poisoned for 1 minute. The poisoned creature is paralyzed. The creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success.\n\nContact. Contact poison can be smeared on an object and remains potent until it is touched or washed off. A creature that touches contact poison with exposed skin suffers its effects."],
+	["Drow Poison", "200 gp", "injury", "This poison is typically made only by the drow, and only in a place far removed from sunlight. A creature subjected to this poison must succeed on a DC 13 Constitution saving throw or be poisoned for 1 hour. If the saving throw fails by 5 or more, the creature is also unconscious while poisoned in this way. The creature wakes up if it takes damage or if another creature takes an action to shake it awake.\n\nInjury. Injury poison can be applied to weapons, ammunition, trap components, and other objects that deal piercing or slashing damage and remains potent until delivered through a wound or washed off. A creature that takes piercing or slashing damage from an object coated with the poison is exposed to its effects."],
+	["Essence of Ether", "300 gp", "inhaled", "A creature subjected to this poison must succeed on a DC 15 Constitution saving throw or become poisoned for 8 hours. The poisoned creature is unconscious. The creature wakes up if it takes damage or if another creature takes an action to shake it awake.\n\nInhaled. These poisons are powders or gases that take effect when inhaled. Blowing the powder or releasing the gas subjects creatures in a 5-foot cube to its effect. The resulting cloud dissipates immediately afterward. Holding one's breath is ineffective against inhaled poisons, as they affect nasal membranes, tear ducts, and other parts of the body."],
+	["Malice", "250 gp", "inhaled", "A creature subjected to this poison must succeed on a DC 15 Constitution saving throw or become poisoned for 1 hour. The poisoned creature is blinded.\n\nInhaled. These poisons are powders or gases that take effect when inhaled. Blowing the powder or releasing the gas subjects creatures in a 5-foot cube to its effect. The resulting cloud dissipates immediately afterward. Holding one's breath is ineffective against inhaled poisons, as they affect nasal membranes, tear ducts, and other parts of the body."],
+	["Midnight Tears", "1,500 gp", "ingested", "A creature that ingests this poison suffers no effect until the stroke of midnight. If the poison has not been neutralized before then, the creature must succeed on a DC 17 Constitution saving throw, taking 31 (9d6) poison damage on a failed save, or half as much damage on a successful one.\n\n Ingested. A creature must swallow an entire dose of ingested poison to suffer its effects. The dose can be delivered in food or a liquid. You may decide that a partial dose has a reduced effect, such as allowing advantage on the saving throw or dealing only half damage on a failed save."],
+	["Oil of Taggit", "400 gp", "contact", "A creature subjected to this poison must succeed on a DC 13 Constitution saving throw or become poisoned for 24 hours. The poisoned creature is unconscious. The creature wakes up if it takes damage.\n\n Contact. Contact poison can be smeared on an object and remains potent until it is touched or washed off. A creature that touches contact poison with exposed skin suffers its effects."],
+	["Pale Tincture", "250 gp", "ingested", "A creature subjected to this poison must succeed on a DC 16 Constitution saving throw or take 3 (1d6) poison damage and become poisoned. The poisoned creature must repeat the saving throw every 24 hours, taking 3 (1d6) poison damage on a failed save. Until this poison ends, the damage the poison deals can't be healed by any means. After seven successful saving throws, the effect ends and the creature can heal normally. \n\n Ingested. A creature must swallow an entire dose of ingested poison to suffer its effects. The dose can be delivered in food or a liquid. You may decide that a partial dose has a reduced effect, such as allowing advantage on the saving throw or dealing only half damage on a failed save."],
+	["Purple Worm Poison", "2,000 gp", "injury", "This poison must be harvested from a dead or incapacitated purple worm. A creature subjected to this poison must make a DC 19 Constitution saving throw, taking 42 (12d6) poison damage on a failed save, or half as much damage on a successful one.\n\nInjury. Injury poison can be applied to weapons, ammunition, trap components, and other objects that deal piercing or slashing damage and remains potent until delivered through a wound or washed off. A creature that takes piercing or slashing damage from an object coated with the poison is exposed to its effects."],
+	["Serpent Venom", "200 gp", "injury", "This poison must be harvested from a dead or incapacitated giant poisonous snake. A creature subjected to this poison must succeed on a DC 11 Constitution saving throw, taking 10 (3d6) poison damage on a failed save, or half as much damage on a successful one.\n\nInjury. Injury poison can be applied to weapons, ammunition, trap components, and other objects that deal piercing or slashing damage and remains potent until delivered through a wound or washed off. A creature that takes piercing or slashing damage from an object coated with the poison is exposed to its effects."],
+	["Torpor", "600 gp", "ingested", "A creature subjected to this poison must succeed on a DC 15 Constitution saving throw or become poisoned for 4d6 hours. The poisoned creature is incapacitated.\n\nIngested. A creature must swallow an entire dose of ingested poison to suffer its effects. The dose can be delivered in food or a liquid. You may decide that a partial dose has a reduced effect, such as allowing advantage on the saving throw or dealing only half damage on a failed save."],
+	["Truth Serum", "150 gp", "ingested", "A creature subjected to this poison must succeed on a DC 11 Constitution saving throw or become poisoned for 1 hour. The poisoned creature can't knowingly speak a lie, as if under the effect of a zone of truth spell.\n\nIngested. A creature must swallow an entire dose of ingested poison to suffer its effects. The dose can be delivered in food or a liquid. You may decide that a partial dose has a reduced effect, such as allowing advantage on the saving throw or dealing only half damage on a failed save."],
+	["Wyvern Poison", "1,200 gp", "injury", "This poison must be harvested from a dead or incapacitated wyvern. A creature subjected to this poison must make a DC 15 Constitution saving throw, taking 24 (7d6) poison damage on a failed save, or half as much damage on a successful one.\n\nInjury. Injury poison can be applied to weapons, ammunition, trap components, and other objects that deal piercing or slashing damage and remains potent until delivered through a wound or washed off. A creature that takes piercing or slashing damage from an object coated with the poison is exposed to its effects."],
+]
+
+# The equipment packs, as one item with what's in it in its text (as D&D Beyond has them), each
+# year's own: name -> {year: [cost, lb, contents]}. 2014's weights are what's in them added up.
+const PACKS := {
+	"Burglar's Pack": {"2014": ["16 gp", 47.5, "a backpack, a bag of 1,000 ball bearings, 10 feet of string, a bell, 5 candles, a crowbar, a hammer, 10 pitons, a hooded lantern, 2 flasks of oil, 5 days of rations, a tinderbox, a waterskin and 50 feet of hempen rope"],
+		"2024": ["16 gp", 42, "a Backpack, Ball Bearings, a Bell, 10 Candles, a Crowbar, a Hooded Lantern, 7 flasks of Oil, 5 days of Rations, Rope, a Tinderbox and a Waterskin"]},
+	"Diplomat's Pack": {"2014": ["39 gp", 36, "a chest, 2 cases for maps and scrolls, a set of fine clothes, a bottle of ink, an ink pen, a lamp, 2 flasks of oil, 5 sheets of paper, a vial of perfume, sealing wax and soap"],
+		"2024": ["39 gp", 39, "a Chest, Fine Clothes, Ink, 5 Ink Pens, a Lamp, 2 Map or Scroll Cases, 4 flasks of Oil, 5 sheets of Paper, 5 sheets of Parchment, Perfume and a Tinderbox"]},
+	"Dungeoneer's Pack": {"2014": ["12 gp", 61.5, "a backpack, a crowbar, a hammer, 10 pitons, 10 torches, a tinderbox, 10 days of rations, a waterskin and 50 feet of hempen rope"],
+		"2024": ["12 gp", 55, "a Backpack, Caltrops, a Crowbar, 2 flasks of Oil, 10 days of Rations, Rope, a Tinderbox, 10 Torches and a Waterskin"]},
+	"Entertainer's Pack": {"2014": ["40 gp", 38, "a backpack, a bedroll, 2 costumes, 5 candles, 5 days of rations, a waterskin and a disguise kit"],
+		"2024": ["40 gp", 58.5, "a Backpack, a Bedroll, a Bell, a Bullseye Lantern, 3 Costumes, a Mirror, 8 flasks of Oil, 9 days of Rations, a Tinderbox and a Waterskin"]},
+	"Explorer's Pack": {"2014": ["10 gp", 59, "a backpack, a bedroll, a mess kit, a tinderbox, 10 torches, 10 days of rations, a waterskin and 50 feet of hempen rope"],
+		"2024": ["10 gp", 55, "a Backpack, a Bedroll, 2 flasks of Oil, 10 days of Rations, Rope, a Tinderbox, 10 Torches and a Waterskin"]},
+	"Priest's Pack": {"2014": ["19 gp", 18, "a backpack, a blanket, 10 candles, a tinderbox, an alms box, 2 blocks of incense, a censer, vestments, 2 days of rations and a waterskin"],
+		"2024": ["33 gp", 29, "a Backpack, a Blanket, Holy Water, a Lamp, 7 days of Rations, a Robe and a Tinderbox"]},
+	"Scholar's Pack": {"2014": ["40 gp", 10, "a backpack, a book of lore, a bottle of ink, an ink pen, 10 sheets of parchment, a little bag of sand and a small knife"],
+		"2024": ["40 gp", 22, "a Backpack, a Book, Ink, an Ink Pen, a Lamp, 10 flasks of Oil, 10 sheets of Parchment and a Tinderbox"]},
+}
 
 # Magic items' weights the SRD doesn't give (D&D Beyond's), and a container's contents weight
 # (0: what's inside doesn't count): name -> [lb, contents weight (-1: not a container)].
@@ -171,7 +233,16 @@ static func all(year := "2014") -> Array:
 		var bits := ["%s lb" % _lb(g[1]), g[2]]
 		if g[3] != "":
 			bits.insert(0, g[3])
+		if year == "2014" and g[0] in ONLY_2024:
+			bits.append("2024 rules")
 		out.append({"name": g[0], "weight": float(g[1]), "type": "Gear", "line": " · ".join(bits), "isContainer": box, "contentsWeight": 1.0})
+	for pz in POISONS:
+		out.append({"name": pz[0], "weight": 0.0, "type": "Poison", "line": "poison (%s) · %s%s" % [pz[2], pz[1], " · 2014 rules" if year == "2024" else ""],
+			"description": str(pz[3])})
+	for pk in PACKS:
+		var row: Array = PACKS[pk].get(year, PACKS[pk]["2014"])
+		out.append({"name": pk, "weight": float(row[1]), "type": "Gear", "line": "equipment pack · %s lb · %s" % [_lb(row[1]), row[0]],
+			"description": "Has %s." % row[2]})
 	var md := _magic_data()
 	var seen := {}
 	for y in [year, "2014" if year == "2024" else "2024"]:
@@ -288,7 +359,7 @@ const USES := {
 
 # Things used up one at a time (the item pop-up shows "Use one").
 const CONSUMABLE := ["potion", "scroll", "rations", "torch", "candle", "oil (flask)", "acid (vial)", "alchemist's fire", "holy water",
-	"antitoxin", "poison", "arrows", "crossbow bolts", "sling bullets", "blowgun needles", "piton", "chalk", "paper", "parchment",
+	"antitoxin", "poison", "arrows", "crossbow bolts", "sling bullets", "firearm bullets", "blowgun needles", "piton", "chalk", "paper", "parchment",
 	"ink", "sealing wax", "soap", "caltrops", "ball bearings"]
 
 # The roll for using item `it`, or {}: from USES by name, else from its text
@@ -307,7 +378,7 @@ static func is_consumable(it: Dictionary) -> bool:
 		return true
 	var n := str(it.get("name", "")).to_lower()
 	var ty := str(it.get("type", "")).to_lower()
-	if ty in ["potion", "scroll", "ammunition"]:
+	if ty in ["potion", "scroll", "ammunition", "poison"]:
 		return true
 	for c in CONSUMABLE:
 		if n.begins_with(c) or n.contains(" " + c):
