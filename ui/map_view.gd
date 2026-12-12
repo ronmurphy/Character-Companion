@@ -1384,13 +1384,23 @@ func measure_from(sq: Vector2i, tok_id := "") -> void:
 	_ruler = [sq, sq]
 	_rebuild_bar()
 	_canvas.queue_redraw()
-	map_note("Drag or tap where to. Ruler × on the bar stops it." if OS.has_feature("mobile") else "Click or drag where to. Right-click, Esc or Ruler × on the bar stops it.", Callable(), 5.0)
+	map_note("Drag or tap where to. Double-tap, or Ruler × on the bar, stops it." if OS.has_feature("mobile") else "Click or drag where to. Double-click, right-click, Esc or Ruler × on the bar stops it.", Callable(), 5.0)
 
 # Esc puts the ruler away too (before the Map screen's Esc, which closes it).
 func _unhandled_input(ev: InputEvent) -> void:
 	if _ruler_on and ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
 		stop_ruler()
+
+# A double-tap (a double-click) anywhere on the map while measuring puts the ruler away (the user,
+# 2026-12-11, after the game: the players' first question was "how do i make the ruler go away", and
+# "double-clicking on a drawn ruler would remove the ruler and turn off ruler mode"). Anywhere, as the
+# line is thin to hit on a phone; its lifting does nothing else (a token there isn't picked).
+func _ruler_double() -> void:
+	_hold_stop()
+	stop_ruler()
+	_held = true
+	_drag_token = -1
 
 func stop_ruler() -> void:
 	_ruler_on = false
@@ -2077,7 +2087,9 @@ func _on_input_inner(ev: InputEvent) -> void:
 	if ev is InputEventScreenTouch:
 		if ev.pressed:
 			_touch[ev.index] = ev.position
-			if _touch.size() == 1:
+			if _touch.size() == 1 and ev.double_tap and _ruler_on:
+				_ruler_double()
+			elif _touch.size() == 1:
 				_down(ev.position)
 			else:
 				_drag_token = -1  # a second finger: zooming, not moving a token
@@ -2108,7 +2120,9 @@ func _on_input_inner(ev: InputEvent) -> void:
 	elif ev is InputEventMouseButton:
 		match ev.button_index:
 			MOUSE_BUTTON_LEFT:
-				if ev.pressed:
+				if ev.pressed and ev.double_click and _ruler_on:
+					_ruler_double()
+				elif ev.pressed:
 					_down(ev.position)
 				else:
 					_up(ev.position)

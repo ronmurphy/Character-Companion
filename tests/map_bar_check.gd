@@ -300,6 +300,34 @@ func _menu_checks(mv: Control, net) -> void:
 	Input.parse_input_event(esc)
 	await _frames()
 	ok("menu: Esc stops it too", not mv._ruler_on, mv._ruler_on)
+	# A double-click (a double-tap on a phone) while measuring puts it away too (the user, 2026-12-11).
+	await _click(mv, sp)
+	await _menu_tap(mv, "Menu_Measurefromhere")
+	await _click(mv, far, MOUSE_BUTTON_LEFT, true)
+	await _click(mv, far, MOUSE_BUTTON_LEFT, false)
+	ok("menu: one click still measures", mv._ruler_on and mv._ruler == [sq, Vector2i(5, 5)], mv._ruler)
+	var dbl := InputEventMouseButton.new()
+	dbl.button_index = MOUSE_BUTTON_LEFT
+	dbl.pressed = true
+	dbl.double_click = true
+	dbl.position = far
+	dbl.global_position = mv.global_position + far
+	mv._on_input(dbl)
+	await _frames()
+	await _click(mv, far, MOUSE_BUTTON_LEFT, false)
+	ok("menu: a double-click stops it; letting go does nothing else", not mv._ruler_on and not mv._held and mv._sel == -1 and _menu_rows(mv).is_empty() and not _names(mv).has("Ruler  ×"),
+		[mv._ruler_on, mv._held, mv._sel, _menu_rows(mv)])
+	await _click(mv, sp)
+	await _menu_tap(mv, "Menu_Measurefromhere")
+	for down in [true, false]:
+		var tch := InputEventScreenTouch.new()
+		tch.index = 0
+		tch.pressed = down
+		tch.double_tap = down
+		tch.position = far
+		mv._on_input(tch)
+		await _frames()
+	ok("menu: a double-tap on a phone too", not mv._ruler_on and mv._touch.is_empty() and not mv._held, [mv._ruler_on, mv._touch, mv._held])
 	await _click(mv, at)
 	await _menu_tap(mv, "Menu_Measurefromhere")
 	ok("menu: measuring from a token counts from it", mv._ruler_tok == "gm" and mv._ruler[0] == Vector2i(3, 2), [mv._ruler_tok, mv._ruler])
