@@ -2853,7 +2853,7 @@ func _top_bar(rec: Dictionary) -> Control:
 	if _row_w(items, gone) > room and map_at >= 0:
 		items[map_at].node.free()
 		var when := _when(rec)  # "2026-12-11 20:00" → "12-11 20:00"
-		items[map_at].node = _map_chip(map_text % (when.substr(5) if when.length() >= 16 else when))
+		items[map_at].node = K.tour(_map_chip(map_text % (when.substr(5) if when.length() >= 16 else when)), "maps")
 	for nm in LEAVE:
 		if _row_w(items, gone) <= room:
 			break
@@ -2861,6 +2861,10 @@ func _top_bar(rec: Dictionary) -> Control:
 			if it.name == nm:
 				gone.append(it)
 	var kids := []
+	var gone_marks := []  # the intro tour's marks on the buttons going into ••• (ui/tour.gd lights •••)
+	for it in gone:
+		if it.node.has_meta("tour"):
+			gone_marks.append(str(it.node.get_meta("tour")))
 	for it in items:
 		if it in gone:
 			it.node.free()
@@ -2875,6 +2879,8 @@ func _top_bar(rec: Dictionary) -> Control:
 	if gone.size():
 		var more := _chip(K.L("•••", t.fb, 13, t.accent), _more_menu.bind(gone))
 		more.tooltip_text = "More: " + ", ".join(gone.map(func(x): return x.name))
+		if gone_marks.size():
+			K.tour(more, "more").set_meta("tour_in", gone_marks)
 		kids.append(more)
 	var bar := MarginContainer.new()
 	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
@@ -2977,7 +2983,7 @@ func _empty() -> Control:
 	v.add_child(K.L("Photograph the table's map at the end of a session, straighten it, and it shows here with your tokens on it.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	var btns := K.HB(10)
 	if on_new.is_valid():
-		btns.add_child(_chip(K.L("Map from a photo", t.fb, 15, t.bg.fill2), on_new, true))
+		btns.add_child(K.tour(_chip(K.L("Map from a photo", t.fb, 15, t.bg.fill2), on_new, true), "new_map"))
 	if on_sync.is_valid():
 		btns.add_child(_chip(K.L("Get maps from your computer", t.fb, 15, t.text), _sync))
 	v.add_child(K.center(btns))

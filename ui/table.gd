@@ -374,6 +374,7 @@ func _phone_corner(view: Vector2) -> void:
 	_phone_pic = K.VB(2, [K.center(box), hp_l])
 	_ignore_mouse(_phone_pic)  # the boxes inside would keep the tap for themselves
 	K.on_tap(_phone_pic, func(): set_rail(true))
+	K.tour(_phone_pic, "me")  # the intro tour (ui/tour.gd): where the sheet is on a phone on its side
 	_phone_pic.mouse_filter = Control.MOUSE_FILTER_STOP  # not on to the map under it
 	add_child(_phone_pic)
 	_place(_phone_pic, Vector2(10, view.y - 92), Vector2(64, 84))

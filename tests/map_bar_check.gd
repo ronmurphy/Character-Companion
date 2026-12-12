@@ -193,7 +193,7 @@ func _run() -> void:
 		await _frames()
 	ok("+ Token: a tap on a monster's picture adds it", cells.size() > 0 and mv._tokens().size() == before + 1, [cells.size(), before, mv._tokens().size()])
 
-	await _tour_checks(mv)
+	await _tour_checks(home, mv)
 	await _menu_checks(mv, net)
 
 	net.fight = {}
@@ -227,24 +227,96 @@ func _menu_tap(mv: Control, nm: String) -> void:
 # The intro tour (ui/tour.gd, the user's pick 2026-12-12: A, started by D's question). The DM's map
 # part lights its bar's chips one at a time, each found on screen; Done leaves nothing waiting. The
 # question's "I'm the DM": the list's part (its card alone here, no list), then the DM's home waits.
-func _tour_checks(mv: Control) -> void:
+func _tour_checks(home: Control, mv: Control) -> void:
 	var Tour = load("res://ui/tour.gd")
 	var DmDock = load("res://ui/dm_dock.gd")
+	var DmStrip = load("res://ui/dm_strip.gd")
+	mv._close_pop()
 	DmDock.set_pref(Tour.PENDING, "dm_map")
 	Tour.opened(self, "dm_map", mv.t)
 	await create_timer(0.5).timeout
 	await _frames()
 	var tu = Tour.running(self)
 	var marks: Array = tu.steps.map(func(s): return str(s[0])) if tu != null else []
-	# Fight! is the DM's at a table only: not on this bar, so left out.
-	ok("tour: the DM's map part: the map chip, + Token, Tools, Play together (no Fight! here)", marks == ["maps", "token", "tools", "together"], marks)
+	# Fight! is off the bar while a fight is on (one is, here).
+	ok("tour: the DM's map part: the map chip, + Token, Tools, Play together (no Fight! in a fight)", marks == ["maps", "token", "tools", "together"], marks)
+	if tu == null:
+		return
 	var lit := []
-	while tu != null and is_instance_valid(tu) and not tu.is_queued_for_deletion() and lit.size() < 10:
-		lit.append(tu._hole.has_area() and tu._card.get_global_rect().has_area() and not tu._card.get_global_rect().intersects(tu._hole))
-		_tap(tu.find_child("TourNext", true, false))
-		await _frames()
+	var lit_now := func(): return tu._hole.has_area() and tu._card.get_global_rect().has_area() and not tu._card.get_global_rect().intersects(tu._hole)
+	lit.append(lit_now.call())
+	# A tap on the lit map chip: stopped (its list would open under the dim), and Next flashes.
+	await _press(tu._hole.get_center())
 	await _frames()
+	ok("tour: a tap on the lit map chip is stopped: no list, Next flashes", tu.at == 0 and tu.nudged == 1 and not is_instance_valid(mv._pop_node), [tu.at, tu.nudged, mv._pop_node])
+	_tap(tu.find_child("TourNext", true, false))
+	await _frames()
+	lit.append(lit_now.call())
+	_tap(tu.find_child("TourNext", true, false))
+	await _frames()
+	lit.append(lit_now.call())
+	# Tools: a tap does it (the strip comes out), the tour steps aside, then the next step.
+	var strip0: bool = mv.get_node_or_null("DmStrip") != null
+	await _press(tu._hole.get_center())
+	await _frames()
+	var strip1: bool = mv.get_node_or_null("DmStrip") != null
+	ok("tour: a tap on the lit Tools does it, and the tour steps aside", strip1 != strip0 and tu._paused and not tu.visible, [strip0, strip1, tu._paused])
+	await create_timer(1.7).timeout
+	await _frames()
+	ok("tour: then back, on the next step (Play together)", is_instance_valid(tu) and not tu._paused and tu.visible and tu.at == 3, tu.at)
+	if strip1 != strip0:
+		DmStrip.toggle(mv)
+		mv._rebuild_bar()
+	await _frames()
+	lit.append(lit_now.call())
+	_tap(tu.find_child("TourNext", true, false))
+	await _frames(4)
 	ok("tour: each step lit its chip, its card beside it; Done: gone, nothing waiting", lit.size() == 4 and lit.all(func(x): return x) and Tour.running(self) == null and DmDock.pref(Tour.PENDING, "x") == "", lit)
+
+	# A phone upright: the buttons that went into ••• are lit there, "In •••, …", and not tapped through.
+	await _resize(home, 412, 915)
+	DmDock.set_pref(Tour.PENDING, "dm_map")
+	Tour.opened(self, "dm_map", mv.t)
+	await create_timer(0.5).timeout
+	await _frames()
+	tu = Tour.running(self)
+	var in_more := []
+	if tu != null:
+		for s in tu.steps:
+			var c = tu._find(str(s[0]))
+			if c != null and c.has_meta("tour_in"):
+				in_more.append(str(s[0]))
+		while is_instance_valid(tu) and not tu.is_queued_for_deletion() and not (str(tu.steps[tu.at][0]) in in_more):
+			tu.next()
+	await _frames()
+	var line: String = tu.find_child("TourLine", true, false).text if tu != null and is_instance_valid(tu) and not tu.is_queued_for_deletion() else ""
+	ok("tour on a phone: every button still a step; those in ••• light it and say so", tu != null and tu.steps.size() == 4 and in_more.size() > 0 and line.begins_with("In •••, ") and tu._tap_mode() == "", [in_more, line])
+	if tu != null and is_instance_valid(tu):
+		tu.skip()
+	await _resize(home, 1465, 915)
+
+	# No map yet: Map from a photo, lit; its tap makes one, and the map's part waits for it.
+	var made := []
+	var empty_mv = load("res://ui/map_view.gd").new().setup({"id": "dm0", "kind": "dm", "identity": {"name": "Dungeon Master"}, "maps": []}, mv.t)
+	empty_mv.on_new = func(): made.append(1)
+	empty_mv.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	empty_mv.size = Vector2(1465, 915)
+	root.add_child(empty_mv)
+	await _frames()
+	DmDock.set_pref(Tour.PENDING, "dm_map")
+	Tour.opened(self, "dm_map", mv.t)
+	await create_timer(0.5).timeout
+	await _frames()
+	tu = Tour.running(self)
+	var nm: Array = tu.steps.map(func(s): return str(s[0])) if tu != null else []
+	if tu != null:
+		await _press(tu._hole.get_center())
+		await _frames()
+	ok("tour, no map yet: Map from a photo alone; its tap opens it, and the map's part waits", nm == ["new_map"] and made.size() == 1 and Tour.running(self) == null and DmDock.pref(Tour.PENDING, "") == "dm_map", [nm, made, DmDock.pref(Tour.PENDING, "")])
+	DmDock.set_pref(Tour.PENDING, "")
+	empty_mv.queue_free()
+	await _frames()
+
 	Tour.welcome(self, mv.t)
 	await _frames()
 	tu = Tour.running(self)

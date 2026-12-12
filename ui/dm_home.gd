@@ -264,7 +264,8 @@ func _map_photo() -> void:
 	mp.saved.connect(func(_rec: Dictionary):
 		_save()
 		if is_instance_valid(mv):
-			mv.refresh())
+			mv.refresh()
+		load("res://ui/tour.gd").opened(get_tree(), "dm_map", t))  # the first map: the tour's map part, if it waits
 	var root: Node = get_tree().current_scene if get_tree().current_scene != null else self
 	root.add_child(mp)
 

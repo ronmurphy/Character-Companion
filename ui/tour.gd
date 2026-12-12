@@ -4,7 +4,9 @@
 # a gold ring, a card with a line, Skip and Next. Any time again from the list's gear: Show me around.
 # Controls are marked where they're built (K.tour(c, "add")); every screen rebuilds itself, so a step
 # looks its control up again on every frame. A step whose control isn't on screen is left out (Join
-# on a wide screen, where Play together is), or shows its card alone in the middle (the turn strip).
+# on a wide screen, where Play together is), lights ••• when a narrow bar put it there, or shows its
+# card alone in the middle (the turn strip). A tap on the lit control works where it's safe (Add, a
+# character, Maps, the tabs, Tools; PARTS' last field); elsewhere Next flashes.
 #   Tour.first_run(tree, t, no_characters)   the question, once, on a new phone
 #   Tour.welcome(tree, t)                    the question (the gear's Show me around)
 #   Tour.opened(tree, "player_sheet", t)     a screen opened: its part, if the tour waits for it
@@ -16,31 +18,36 @@ const DmDock := preload("res://ui/dm_dock.gd")
 const ASKED := "tour"  # app.cfg: the first run's question was shown
 const PENDING := "tour_next"  # app.cfg: the part waiting for its screen to open
 
-# Each part's steps: [mark, line, shown alone when its control isn't there].
+# Each part's steps: [mark, line, shown alone when its control isn't there, a tap on it]. A tap on the
+# lit control: "go" does it and ends this part (its screen opens; the next part waits for it), "next"
+# does it and the tour steps aside a moment, then the next step; "" (HP, Join, a fight…) is stopped,
+# and Next flashes instead.
 const PARTS := {
 	"player_list": [
-		["add", "Your character goes here. Paste its D&D Beyond link, or open the PDF you saved from D&D Beyond. No character yet? Try the sample.", true],
-		["char", "Tap your character to open the sheet.", false],
-		["gear", "Settings: your dice, sounds and the phone's buzz. Show me around, in here, starts this again.", false]],
+		["add", "Your character goes here. Paste its D&D Beyond link, or open the PDF you saved from D&D Beyond. No character yet? Try the sample.", true, "go"],
+		["char", "Tap your character to open the sheet.", false, "go"],
+		["gear", "Settings: your dice, sounds and the phone's buzz. Show me around, in here, starts this again.", false, "go"]],
 	"player_sheet": [
-		["abilities", "Tap any number to roll it. Hold it to see where it comes from.", false],
-		["hp", "Took a hit, or got healed? − and + change your hit points.", false],
-		["join", "Join: find your DM's table on the same Wi-Fi. Your token goes on their map.", false],
-		["together", "Play together: find your DM's table on the same Wi-Fi. Your token goes on their map.", false],
-		["tabs", "Your spells, skills, features, gear and notes.", false],
-		["ask", "Ask: a rules question, answered from the free rules.", false],
-		["", "In a fight, your turn comes up at the bottom of the screen: tap what you do, and End turn when you're done.", true]],
+		["me", "Your picture: tap it for your actions, and Sheet › for the whole sheet (rolls, hit points, spells).", false, "next"],
+		["abilities", "Tap any number to roll it. Hold it to see where it comes from.", false, "next"],
+		["hp", "Took a hit, or got healed? − and + change your hit points.", false, ""],
+		["join", "Join: find your DM's table on the same Wi-Fi. Your token goes on their map.", false, ""],
+		["together", "Play together: find your DM's table on the same Wi-Fi. Your token goes on their map.", false, ""],
+		["tabs", "Your spells, skills, features, gear and notes.", false, "next"],
+		["ask", "Ask: a rules question, answered from the free rules.", false, ""],
+		["", "In a fight, your turn comes up at the bottom of the screen: tap what you do, and End turn when you're done.", true, ""]],
 	"dm_list": [
-		["dm", "The DM starts here: your maps, the monsters and the fight. No sheet needed.", true],
-		["gear", "Settings: dice, sounds, and whether a monster's turn asks who it attacks. Show me around, in here, starts this again.", false]],
+		["dm", "The DM starts here: your maps, the monsters and the fight. No sheet needed.", true, "go"],
+		["gear", "Settings: dice, sounds, and whether a monster's turn asks who it attacks. Show me around, in here, starts this again.", false, "go"]],
 	"dm_home": [
-		["dm_maps", "Maps: add a picture of your map, from a file or a photo. The grid goes over it.", true]],
+		["dm_maps", "Maps: your maps, with the monsters and the fight on them. Tap it.", true, "go"]],
 	"dm_map": [
-		["maps", "Your maps: switch between them here.", false],
-		["token", "+ Token: monsters and tokens onto the map. Hold one for its menu.", false],
-		["tools", "Tools: rooms, doors, fog and lights.", false],
-		["together", "Play together: host the table. The players Join from their phones.", false],
-		["fight", "Fight!: everyone rolls initiative, and Next moves the turn on.", false]],
+		["new_map", "No map yet. Map from a photo: photograph the table's map and straighten it, and the grid goes over it. The rest of the tour comes when your first map opens.", false, "go"],
+		["maps", "Your maps: switch between them here, or add one from a photo.", false, ""],
+		["token", "+ Token: monsters and tokens onto the map. Hold one for its menu.", false, ""],
+		["tools", "Tools: rooms, doors, fog and lights.", false, "next"],
+		["together", "Play together: host the table. The players Join from their phones.", false, ""],
+		["fight", "Fight! Everyone rolls initiative, and Next moves the turn on.", false, ""]],
 }
 # The part that follows each one, shown when its screen opens.
 const AFTER := {"player_list": "player_sheet", "dm_list": "dm_home", "dm_home": "dm_map"}
@@ -49,8 +56,19 @@ var t: Dictionary
 var part := ""
 var steps := []  # this part's steps that are shown
 var at := 0
-var _root: Control
+var _root: Dim
 var _card: Control
+var _next_btn: Control
+var _paused := false  # stepped aside after a tap on the lit control
+var _back_on_tap := false  # ...after a hold (where a number comes from): back with the next tap
+var _down_at := Vector2(-1, -1)  # a press on the lit control, where
+var _down_ms := 0
+
+# The dimmed screen: it stops taps, but lets one through to the lit control when that step allows it.
+class Dim extends Control:
+	var pass_rect := Rect2()
+	func _has_point(p: Vector2) -> bool:
+		return not pass_rect.has_point(p)
 var _hole := Rect2()
 var _quit_back := true
 
@@ -85,10 +103,13 @@ static func opened(tree: SceneTree, which: String, theme: Dictionary) -> void:
 
 func _ready() -> void:
 	layer = 80  # over the hit cards (60) and notes (71, 72)
-	_root = Control.new()
+	_root = Dim.new()
 	K.full(_root)
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP  # the screen under it waits: Next, Skip
 	_root.draw.connect(_dim)
+	_root.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and not e.pressed and part != "" and not _paused:
+			_nudge())
 	add_child(_root)
 
 # The phone's Back skips the tour (not the app).
@@ -104,7 +125,33 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		skip()
 
+# A tap on the lit control, when its step lets it through: seen here, before the control has it, so a
+# "go" ends this part first and the screen the tap opens can start its own.
+func _input(e: InputEvent) -> void:
+	if not (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT):
+		return
+	if _paused:
+		if _back_on_tap and not e.pressed:
+			_back_on_tap = false
+			_back_after(0.3)
+		return
+	var pr: Rect2 = _root.pass_rect
+	if e.pressed:
+		_down_at = e.position if pr.has_point(e.position) else Vector2(-1, -1)
+		_down_ms = Time.get_ticks_msec()
+		return
+	var tapped: bool = _down_at.x >= 0 and pr.has_point(e.position) and e.position.distance_to(_down_at) < 12 * K.S
+	_down_at = Vector2(-1, -1)
+	if not tapped:
+		return
+	if _tap_mode() == "go":
+		_end(_after())
+	else:
+		_step_aside(Time.get_ticks_msec() - _down_ms >= 450)
+
 func _unhandled_input(e: InputEvent) -> void:
+	if _paused:
+		return
 	if e.is_action_pressed("ui_cancel"):
 		skip()
 		get_viewport().set_input_as_handled()
@@ -144,6 +191,8 @@ func _part(which: String) -> void:
 	_root.queue_redraw()
 	await get_tree().create_timer(0.35).timeout  # the screen built and laid out
 	steps = (PARTS.get(which, []) as Array).filter(func(s): return s[2] or _find(str(s[0])) != null)
+	if steps.any(func(s): return str(s[0]) == "new_map"):
+		steps = steps.filter(func(s): return str(s[0]) == "new_map")  # no map yet: that, the rest later
 	at = 0
 	if steps.is_empty():
 		_done()
@@ -158,12 +207,65 @@ func next() -> void:
 		_show()
 
 func skip() -> void:
-	DmDock.set_pref(PENDING, "")
-	queue_free()
+	_end("")
 
 func _done() -> void:
-	DmDock.set_pref(PENDING, str(AFTER.get(part, "")))
+	_end(_after())
+
+# The part waiting for its screen after this one: none, or the map's once a first map is made.
+func _after() -> String:
+	if part == "dm_map" and steps.any(func(s): return str(s[0]) == "new_map"):
+		return "dm_map"
+	return str(AFTER.get(part, ""))
+
+# Gone at once (renamed, hidden): a screen opened by the same tap may start the next part now.
+func _end(pending: String) -> void:
+	DmDock.set_pref(PENDING, pending)
+	name = "TourDone"
+	visible = false
+	_root.visible = false
+	set_process_input(false)
 	queue_free()
+
+# This step's tap on its control: "go", "next" or "" (stopped). Not through •••, which stands in.
+func _tap_mode() -> String:
+	if part == "" or at >= steps.size() or (steps[at] as Array).size() < 4:
+		return ""
+	var c := _find(str(steps[at][0]))
+	return str(steps[at][3]) if c != null and not c.has_meta("tour_in") else ""
+
+# The control did its thing (a roll, a tab): out of the way a moment, then the next step.
+func _step_aside(held: bool) -> void:
+	_paused = true
+	_show_all(false)
+	if held:
+		_back_on_tap = true  # a sheet opened (where a number comes from): back once it's closed
+	else:
+		_back_after(1.5)
+
+func _back_after(s: float) -> void:
+	await get_tree().create_timer(s).timeout
+	if not is_inside_tree() or is_queued_for_deletion() or not _paused:
+		return
+	_paused = false
+	_show_all(true)
+	next()
+
+func _show_all(on: bool) -> void:
+	visible = on
+	_root.visible = on
+
+# A tap that was stopped: Next flashes, so it's plain what moves on.
+var nudged := 0  # how many times (for the checks)
+
+func _nudge() -> void:
+	if not is_instance_valid(_next_btn):
+		return
+	nudged += 1
+	var tw := _next_btn.create_tween()
+	for i in 2:
+		tw.tween_property(_next_btn, "modulate", Color(1.7, 1.7, 1.7), 0.12)
+		tw.tween_property(_next_btn, "modulate", Color.WHITE, 0.18)
 
 func _show() -> void:
 	var st: Array = steps[at]
@@ -183,7 +285,12 @@ func _show() -> void:
 	nx.name = "TourNext"
 	nx.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(nx, next)
-	var txt := K.L(str(st[1]), t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	_next_btn = nx
+	var line := str(st[1])
+	var c := _find(str(st[0]))
+	if c != null and c.has_meta("tour_in"):
+		line = "In •••, " + line  # a narrow bar put it in the ••• menu
+	var txt := K.L(line, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	txt.name = "TourLine"
 	_put_card(K.VB(12, [txt, K.HB(10, [K.expand(K.center_v(dots)), K.center_v(sk), nx])]))
 
@@ -197,24 +304,34 @@ func _put_card(content: Control) -> void:
 	_root.add_child(_card)
 	_place()
 
-# The step's control on screen now (a rebuilt screen has a new one), or null.
+# The step's control on screen now (a rebuilt screen has a new one), or the ••• it went into
+# (meta tour_in, ui/map_view.gd), or null.
 func _find(mark: String) -> Control:
 	if mark == "":
 		return null
 	var vp := _root.get_viewport_rect()
+	var more: Control = null
 	for n in get_tree().get_nodes_in_group("cc_tour"):
-		if n is Control and str(n.get_meta("tour", "")) == mark and n.is_visible_in_tree():
+		if n is Control and n.is_visible_in_tree():
 			var r: Rect2 = n.get_global_rect()
-			if r.has_area() and vp.intersects(r):
+			if not (r.has_area() and vp.intersects(r)):
+				continue
+			if str(n.get_meta("tour", "")) == mark:
 				return n
-	return null
+			if mark in (n.get_meta("tour_in", []) as Array):
+				more = n
+	return more
 
 func _process(_d: float) -> void:
+	if _paused:
+		return
 	if part == "" or steps.is_empty() or at >= steps.size():
+		_root.pass_rect = Rect2()
 		_place()
 		return
 	var c := _find(str(steps[at][0]))
 	var h := c.get_global_rect() if c != null else Rect2()
+	_root.pass_rect = h if _tap_mode() != "" else Rect2()
 	if h != _hole:
 		_hole = h
 		_root.queue_redraw()
