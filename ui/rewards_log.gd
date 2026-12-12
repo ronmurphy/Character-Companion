@@ -8,6 +8,7 @@ extends RefCounted
 const K := preload("res://ui/kit.gd")
 const TableNet := preload("res://core/table_net.gd")
 const Rewards := preload("res://core/rewards.gd")
+const Loot := preload("res://core/loot.gd")
 
 static func is_open(mv) -> bool:
 	return mv.get_node_or_null("RewardsLog") != null
@@ -65,6 +66,7 @@ static func toggle(mv, open_only := false) -> void:
 static func _fill(mv, v: VBoxContainer, net) -> void:
 	var t: Dictionary = mv.t
 	for c in v.get_children():
+		v.remove_child(c)  # out at once, so the new rows keep their names
 		c.queue_free()
 	var close := K.L("✕", t.fb, 16, t.text2)
 	K.on_tap(close, func():
@@ -74,8 +76,12 @@ static func _fill(mv, v: VBoxContainer, net) -> void:
 	v.add_child(K.HB(8, [K.expand(K.L("Rewards", t.fh, 19, t.accent)), close]))
 	var list: Array = net.rewards_open()
 	var given: Array = net.rewards_given()
+	var live: bool = net.claim is Dictionary and not net.claim.is_empty() and (net.claim.get("on", false) or not net.reward(str(net.claim.get("rid", ""))).is_empty())
+	if live:
+		_live(mv, v, net, net.claim)
+		v.add_child(K.gap(10))
 	if list.is_empty():
-		v.add_child(K.L("Nothing waiting to give out." if given.size() else "Nothing waiting. When you end a fight, its rewards come here: what was beaten, the XP and the loot, for the players who were in it.",
+		v.add_child(K.L("Nothing waiting to give out." if given.size() or live else "Nothing waiting. When you end a fight, its rewards come here: what was beaten, the XP and the loot, for the players who were in it.",
 			t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	list.reverse()
 	for i in list.size():
@@ -103,6 +109,13 @@ static func given_text(r: Dictionary) -> String:
 			items.append(str(it.get("name", "")) if int(it.get("qty", 1)) <= 1 else "%d × %s" % [int(it.qty), str(it.name)])
 	if not coins.is_empty():
 		bits.append(Rewards.coins_text(coins))
+	var cl: Dictionary = r.get("claim", {}) if r.get("claim") is Dictionary else {}
+	for tk in cl.get("taken", []):
+		items.append("%s (%s)" % [str(tk.get("item", "")), _name_of(r, str(tk.get("dev", "")))])
+	if not cl.is_empty() and not cl.get("on", false):
+		var rest := Loot.left(cl).map(func(x): return str(x.name) if int(x.qty) <= 1 else "%d × %s" % [int(x.qty), str(x.name)])
+		if rest.size():
+			items.append("left unclaimed: " + ", ".join(rest))
 	return " · ".join(bits + items)
 
 static func _given(mv, net, r: Dictionary) -> Control:
@@ -274,14 +287,18 @@ static func _one(mv, v: VBoxContainer, net, r: Dictionary) -> void:
 		for l in Rewards.parse_loot(text):
 			r.loot.append(l)
 		changed.call()))
-	# Give out, or keep it for later (a rest, the end of the night).
+	_pool(mv, v, net, r, devs)
+	# Give out, or keep it for later (a rest, the end of the night). With loot in the claim, the
+	# claim starts as it goes out, and the drawer stays open on it.
+	var claiming: bool = not Loot.in_claim(r.get("pool", [])).is_empty() and devs.size() > 0
 	var give_out := func():
 		if net.give_reward(str(r.id)):
-			net.say("rewards", "Given out: XP and loot are on the players' sheets.", 15, {"reward": str(r.id)})
-			if net.rewards_open().is_empty():
+			var started: bool = claiming and net.claim_start(str(r.id))
+			net.say("rewards", "Given out: XP and loot are on the players' sheets." + (" The loot claim has started." if started else ""), 15, {"reward": str(r.id)})
+			if net.rewards_open().is_empty() and not started:
 				toggle(mv)
 			mv._rebuild_bar()
-	var give: Control = mv._chip(K.L("Give out", t.fb, 15, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), give_out, true)
+	var give: Control = mv._chip(K.L("Give out, then start the claim" if claiming else "Give out", t.fb, 15, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), give_out, true)
 	give.name = "GiveOut"
 	give.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var later: Control = mv._chip(K.L("Later", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), func():
@@ -308,7 +325,7 @@ static func _adder(mv, r: Dictionary, kind: String, hint: String, done: Callable
 	var box := K.VB(6)
 	var le := K.field(LineEdit.new(), t, 14, 8)
 	le.placeholder_text = hint
-	le.name = "LootField" if kind == "loot" else "XpWhat"
+	le.name = {"loot": "LootField", "claim": "ClaimField"}.get(kind, "XpWhat")
 	var n := K.field(LineEdit.new(), t, 14, 8)
 	n.placeholder_text = "XP"
 	n.name = "XpN"
@@ -322,16 +339,161 @@ static func _adder(mv, r: Dictionary, kind: String, hint: String, done: Callable
 		elif le.text.strip_edges() != "":
 			done.call(le.text.strip_edges().substr(0, 300), 0)
 	var ok: Control = mv._chip(K.L("Add", t.fb, 13, t.bg.fill2), add, true)
-	ok.name = "LootAdd" if kind == "loot" else "XpAdd"
+	ok.name = {"loot": "LootAdd", "claim": "ClaimAdd"}.get(kind, "XpAdd")
 	le.text_submitted.connect(func(_s): add.call())
 	n.text_submitted.connect(func(_s): add.call())
 	var line := K.HB(6, [K.expand(le)] + ([n] if kind == "xp" else []) + [ok])
 	line.visible = false
-	var open: Control = mv._chip(K.L("+ XP for something else" if kind == "xp" else "+ Add loot", t.fb, 12, t.accent), func():
+	var open: Control = mv._chip(K.L({"xp": "+ XP for something else", "claim": "+ Add to the claim"}.get(kind, "+ Add loot"), t.fb, 12, t.accent), func():
 		line.visible = not line.visible
 		if line.visible:
 			le.grab_focus())
-	open.name = "AddXp" if kind == "xp" else "AddLoot"
+	open.name = {"xp": "AddXp", "claim": "AddClaim"}.get(kind, "AddLoot")
 	box.add_child(K.HB(0, [open, K.expand(K.gap(0))]))
 	box.add_child(line)
 	return box
+
+# ---------- the loot claim (core/loot.gd; the user's pick, 2026-12-12: mockups/shots/app/loot-claim-dm.png) ----------
+
+static func _item_pic(t: Dictionary, art: String, sz: float, dim := false) -> Control:
+	var p := Loot.pic(art)
+	if p == null:
+		return K.gap(sz, sz)
+	var tr := TextureRect.new()
+	tr.texture = p
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.custom_minimum_size = Vector2(sz, sz) * K.S
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if dim:
+		tr.modulate.a = 0.4
+	return tr
+
+# Before Give out: what's in the claim. Ticks; how many of a stack; another random drop; more.
+static func _pool(mv, v: VBoxContainer, net, r: Dictionary, devs: Array) -> void:
+	var t: Dictionary = mv.t
+	var changed := func(): net.reward_changed()
+	if not (r.get("pool") is Array):
+		r["pool"] = Loot.build(r)  # a record from before the claim
+	var pool: Array = r.pool
+	v.add_child(K.HB(4, [K.L("LOOT CLAIM", t.fb, 11, t.accent), K.L("· players take turns", t.fb, 11, t.text2)]))
+	var beaten: int = r.get("foes", []).filter(func(f): return f.get("on", false)).size()
+	var dr := Loot.drops_for(beaten)
+	var what := "What they carried" + (", and %s" % _and_drops(dr) if int(dr.common) + int(dr.uncommon) > 0 else "") + ". Untick what isn't there."
+	if pool.is_empty():
+		what = "Nothing carried that the rules name (beasts carry nothing; 1 random common drop comes for every 3 beaten). Add some if you like."
+	v.add_child(K.L(what, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	for e in pool:
+		var on: bool = e.get("on", false)
+		var n := int(e.get("qty", 1))
+		var nm := K.L(("%d × %s" % [n, str(e.name)]) if n > 1 else str(e.name), t.fb, 14, t.text if on else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+		var words := K.expand(K.VB(0, [nm, K.L(str(e.get("src", "")), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})]))
+		var tick := _tick(t, on)
+		tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var kids: Array = [K.center_v(tick), K.center_v(_item_pic(t, str(e.get("art", "")), 30, not on)), words]
+		if on and str(e.get("kind", "")) == "drop":
+			var k := str(e.k)
+			var again: Control = mv._chip(K.L("Roll another", t.fb, 12, t.text), func():
+				Loot.reroll(pool, k)
+				changed.call())
+			again.name = "Reroll_" + k
+			kids.append(K.center_v(again))
+		elif on and int(e.get("of", 1)) > 1:
+			var less := K.L("−", t.fb, 16, t.accent)
+			var more := K.L("+", t.fb, 16, t.accent)
+			for b in [[less, -1], [more, 1]]:
+				var d: int = b[1]
+				b[0].mouse_filter = Control.MOUSE_FILTER_STOP
+				K.on_tap(b[0], func():
+					e["qty"] = clampi(int(e.qty) + d, 1, int(e.of))
+					changed.call())
+			less.name = "Less_" + str(e.k)
+			more.name = "More_" + str(e.k)
+			kids.append(K.center_v(K.P({"fill": t.bg.fill2, "radius": 12, "border": Color(t.text, 0.15), "bw": 1.0},
+				K.HB(8, [less, K.center_v(K.L("%d of %d" % [n, int(e.of)], t.fb, 12, t.text)), more]), [8, 2, 8, 2])))
+		var row := _row(t, kids)
+		row.name = "Pool_" + str(e.k)
+		row.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(row, func():
+			e["on"] = not e.get("on", false)
+			changed.call())
+		v.add_child(row)
+	v.add_child(_adder(mv, r, "claim", "Longsword, 2 Potion of Healing", func(text: String, _n: int):
+		Loot.add(pool, text)
+		changed.call()))
+	if devs.size() and not Loot.in_claim(pool).is_empty():
+		var names := devs.map(func(d): return _name_of(r, d))
+		v.add_child(K.L("Order: %s (initiative), turning round each round." % " › ".join(names), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+
+static func _and_drops(dr: Dictionary) -> String:
+	var bits := []
+	if int(dr.common) > 0:
+		bits.append("%d random common drop%s (1 per 3 beaten)" % [int(dr.common), "" if int(dr.common) == 1 else "s"])
+	if int(dr.uncommon) > 0:
+		bits.append("%d uncommon (1 per 6)" % int(dr.uncommon))
+	return " and ".join(bits)
+
+# During the claim (and after it): whose turn, Skip, what's left, what happened, End looting.
+static func _live(mv, v: VBoxContainer, net, c: Dictionary) -> void:
+	var t: Dictionary = mv.t
+	var r: Dictionary = net.reward(str(c.get("rid", "")))
+	var on: bool = c.get("on", false)
+	v.add_child(K.HB(8, [K.expand(K.L("LOOT CLAIM · %s" % str(r.get("title", "this fight")), t.fb, 11, t.accent)),
+		K.L("round %d" % int(c.get("round", 1)) if on else "over", t.fb, 11, t.text2)]))
+	v.add_child(K.L("1 claim each, on their own turn only.", t.fb, 11, t.text2))
+	var here := {}
+	for pl in net.players():
+		if not pl.get("away", false):
+			here[str(pl.get("id", ""))] = true
+	if on:
+		var order := Loot.round_order(c)
+		for i in order.size():
+			var dev := str(order[i])
+			var now := i == int(c.at)
+			var state := "waiting"
+			if i < int(c.at):
+				var got := (c.get("taken", []) as Array).filter(func(tk): return str(tk.dev) == dev and int(tk.round) == int(c.round))
+				state = ("took " + str(got[-1].item)) if got.size() else "passed"
+			elif now:
+				state = "choosing now…"
+			elif i == int(c.at) + 1:
+				state = "next"
+			if not here.has(dev):
+				state += " · away"
+			var kids: Array = [K.expand(K.VB(0, [K.L(str(c.names.get(dev, "?")), t.fb, 14, t.text), K.L(state, t.fb, 11, t.accent if now else t.text2)]))]
+			if now:
+				var skip: Control = mv._chip(K.L("Skip", t.fb, 13, t.text), func(): net.claim_op({"op": "skip"}))
+				skip.name = "ClaimSkip"
+				kids.append(K.center_v(skip))
+			var row := K.P({"fill": Color(t.accent, 0.12) if now else Color(t.text, 0.05), "radius": 8, "border": t.accent if now else Color(0, 0, 0, 0), "bw": 1.2 if now else 0.0},
+				K.HB(8, kids), [8, 6, 8, 6])
+			v.add_child(row)
+		v.add_child(K.L("Skip passes their turn (not paying attention, or fallen in the fight).", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		var nxt: Array = (c.order as Array).duplicate()
+		if int(c.round) % 2 == 1:
+			nxt.reverse()
+		v.add_child(K.L("Round %d turns round: %s" % [int(c.round) + 1, " › ".join(nxt.map(func(d): return str(c.names.get(d, "?"))))], t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var rest := Loot.left(c)
+	v.add_child(_label(t, ("LEFT · %d" % Loot.left_count(c)) if on else ("LEFT UNCLAIMED · %d" % Loot.left_count(c))))
+	if rest.size():
+		var pics := []
+		for x in rest:
+			var q := int(x.qty)
+			var tile := K.VB(0, [K.center(_item_pic(t, str(x.get("art", "")), 34)), K.L(("%d × %s" % [q, str(x.name)]) if q > 1 else str(x.name), t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})])
+			tile.custom_minimum_size.x = 62 * K.S
+			pics.append(tile)
+		v.add_child(_flow(pics))
+	else:
+		v.add_child(K.L("Nothing: it was all claimed.", t.fb, 12, t.text2))
+	v.add_child(_label(t, "WHAT HAPPENED"))
+	for x in (c.get("log", []) as Array).slice(-8):
+		var tm := Time.get_datetime_dict_from_unix_time(int(float(x.get("at", 0))) + int(Time.get_time_zone_from_system().get("bias", 0)) * 60)
+		v.add_child(K.L("%02d:%02d  %s" % [int(tm.hour), int(tm.minute), str(x.get("text", ""))], t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if on:
+		var stop := K.P({"fill": Color(0, 0, 0, 0), "radius": 14, "border": t.danger, "bw": 1.5}, K.L("End looting", t.fb, 14, t.danger, HORIZONTAL_ALIGNMENT_CENTER), [12, 6, 12, 6])
+		stop.name = "EndLooting"
+		stop.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(stop, func(): net.claim_op({"op": "end"}))
+		v.add_child(K.gap(2))
+		v.add_child(stop)
+		v.add_child(K.L("It also ends by itself after a full round where everyone passes. What's left shows under Given out tonight.", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))

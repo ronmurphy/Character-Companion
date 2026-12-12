@@ -4,6 +4,10 @@
 #   rwlist OUT.png MAP.jpg the DM's Rewards list: given out tonight, Take back, the message's Undo (1468x918)
 #   back OUT.png BG.jpg    the DM took back the spoils: the note on a player's phone (705x1568)
 #   reward OUT.png BG.jpg  a player's Spoils of the fight card over a phone's screen (705x1568)
+#   claim OUT.png BG.jpg   the loot claim on a phone (705x1568): OUT.png your turn, OUT-wait.png
+#                          someone else's, OUT-strip.png the card closed (the strip over the sheet)
+#   claimdm OUT.png MAP.jpg the DM's Rewards: the claim's ticks before Give out (OUT.png), then the
+#                          claim going (OUT-live.png) (1468x918)
 #   ask OUT.png BG.jpg     the DM asks for a save, on a phone (705x1568); OUT-fail.png: a trap's save failed
 #   call OUT.png BG.jpg    the DM's Call for a save, over the DM's screen (1468x918)
 #   note OUT.png BG.jpg    a note from Gwark arriving over a phone's screen, then opened (705x1568):
@@ -153,6 +157,65 @@ func _run() -> void:
 			"loot_coins": "12 gp 7 sp"}, {"ch": c})
 		await _frames(20)
 		await _save(a[1])
+	elif a[0] == "claim":
+		var Loot = load("res://core/loot.gd")
+		var bg := TextureRect.new()
+		bg.texture = ImageTexture.create_from_image(Image.load_from_file(a[2]))
+		bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg.stretch_mode = TextureRect.STRETCH_SCALE
+		K.full(bg)
+		root.add_child(bg)
+		var net = Net.get_net(self)
+		net.ch = {"identity": {"name": "Kheldar", "xp": 3400}, "classes": [{"name": "Warlock", "level": 4}], "display": {"theme": "obsidian"}, "state": {},
+			"modifiers": [{"type": "proficiency", "subType": "simple-weapons"}, {"type": "proficiency", "subType": "light-armor"}]}
+		var me: String = net.device_id()
+		var items := [{"k": "g-longsword", "name": "Longsword", "art": "longsword", "qty": 1}, {"k": "g-half-plate-armor", "name": "Half Plate Armor", "art": "half-plate-armor", "qty": 1},
+			{"k": "g-shield", "name": "Shield", "art": "shield", "qty": 2}, {"k": "g-shortbow", "name": "Shortbow", "art": "shortbow", "qty": 1},
+			{"k": "g-scimitar", "name": "Scimitar", "art": "scimitar", "qty": 2}, {"k": "d-climb", "name": "Potion of Climbing", "art": "potion-of-climbing", "qty": 1}]
+		net.claim = Loot.start("r1", [{"dev": "e", "name": "Eri"}, {"dev": me, "name": "Kheldar"}, {"dev": "c", "name": "Cuprum"}], items, Time.get_unix_time_from_system())
+		Loot.claim(net.claim, "e", "d-climb", "Potion of Climbing", Time.get_unix_time_from_system())
+		load("res://ui/reward_card.gd").came(self, {"id": "r1:" + me, "from": "Dungeon Master", "at": Time.get_unix_time_from_system(), "way": "split", "xp": 75,
+			"coins": {"gp": 5}, "foes": ["Goblin Warrior 1", "Goblin Warrior 2", "Bandit", "Hobgoblin Warrior"], "loot_coins": "15 gp"}, net)
+		await _frames(20)
+		await _save(a[1])
+		net.claim = Loot.start("r1", [{"dev": "e", "name": "Eri"}, {"dev": me, "name": "Kheldar"}, {"dev": "c", "name": "Cuprum"}], items.duplicate(true), Time.get_unix_time_from_system())
+		net.claim_changed.emit()
+		await _frames(10)
+		await _save(a[1].replace(".png", "-wait.png"))
+		load("res://ui/reward_card.gd").showing(self).close()
+		load("res://ui/loot_strip.gd").follow(self, net)
+		await _frames(20)
+		await _save(a[1].replace(".png", "-strip.png"))
+	elif a[0] == "claimdm":
+		var Loot = load("res://core/loot.gd")
+		var rec := {"map": a[2], "grid": {"across": 30, "down": 20}, "tokens": []}
+		var mv = load("res://ui/map_view.gd").new().setup({"maps": [rec]}, load("res://ui/themes.gd").get_theme("obsidian"))
+		K.full(mv)
+		root.add_child(mv)
+		var net = Net.get_net(self)
+		net.ch = {"state": {}}
+		var who := [{"dev": "e", "name": "Eri", "on": true}, {"dev": "k", "name": "Kheldar", "on": true}, {"dev": "c", "name": "Cuprum", "on": true}]
+		var r: Dictionary = {"id": "r1", "title": "Fight · 21:38", "way": "split", "given": false, "who": who, "extra": [], "loot": [{"what": "15 gp", "coins": {"gp": 15}, "to": "party"}],
+			"foes": [{"id": "g1", "name": "Goblin Warrior 1", "art": "goblin-warrior", "xp": 50, "on": true, "dmg": {}}, {"id": "g2", "name": "Goblin Warrior 2", "art": "goblin-warrior", "xp": 50, "on": true, "dmg": {}},
+				{"id": "b1", "name": "Bandit", "art": "bandit", "xp": 25, "on": true, "dmg": {}}, {"id": "h1", "name": "Hobgoblin Warrior", "art": "hobgoblin-warrior", "xp": 100, "on": true, "dmg": {}}]}
+		r["pool"] = Loot.build(r)
+		for e in r.pool:
+			if str(e.name) in ["Leather Armor", "Longbow", "Light Crossbow"]:
+				e.on = false
+			elif int(e.of) > 1:
+				e.qty = int(e.of) - 1
+		net.rewards().append(r)
+		await _frames()
+		load("res://ui/rewards_log.gd").toggle(mv)
+		await _frames(10)
+		await _save(a[1])
+		r.given = true
+		net.claim = Loot.start("r1", who.map(func(w): return {"dev": w.dev, "name": w.name}), Loot.in_claim(r.pool), Time.get_unix_time_from_system())
+		Loot.claim(net.claim, "e", str(net.claim.items[-1].k), str(net.claim.items[-1].name), Time.get_unix_time_from_system())
+		net.reward_changed()
+		await _frames(10)
+		await _save(a[1].replace(".png", "-live.png"))
+		net.rewards().clear()
 	else:
 		pass  # the app's own scale (the window is stretched to a phone's size)
 		var bg := TextureRect.new()

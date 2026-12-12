@@ -166,6 +166,13 @@ func _host(net, dir: String) -> void:
 					var r: Dictionary = net.rewards_open()[0]
 					ok("ticked, most damage, loot typed in (the item to the only player)", r.foes[1].on and r.way == "most" and r.loot.size() == 2 and str(r.loot[1].to) == "bbbb", r)
 					ok("the bar shows Rewards · 1", mv.find_children("*", "Label", true, false).any(func(x): return x.text == "Rewards · 1"))
+					# The goblins' Scimitar and Shortbow are in the loot claim (tests/loot_check.gd): unticked
+					# here, so this is Give out with no claim.
+					ok("the loot claim has what Goblin 1 carried", r.get("pool", []).map(func(e): return e.name) == ["Scimitar", "Shortbow"], r.get("pool"))
+					for e in r.get("pool", []):
+						e.on = false
+					net.reward_changed()
+					await process_frame
 					_tap(mv.get_node("RewardsLog").find_child("GiveOut", true, false))
 					await process_frame
 					ok("given out: nothing waiting, the drawer shut", net.rewards_open().is_empty() and mv.get_node_or_null("RewardsLog") == null, net.rewards_open())

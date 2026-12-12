@@ -1269,6 +1269,7 @@ func _fight_over(was: Dictionary) -> void:
 	var r: Dictionary = Rewards.from_fight(was, combat_log, table_tokens(), Time.get_unix_time_from_system())
 	if r.who.is_empty() or not Rewards.worth_keeping(r):
 		return  # no players, or nothing beaten or hurt
+	r["pool"] = Loot.build(r)  # the loot claim: what they carried, and the random drops
 	var list := rewards()
 	list.append(r)
 	while list.size() > 30:
@@ -1373,6 +1374,16 @@ func take_back_reward(id: String) -> bool:
 		else:
 			_reward_back_to(str(dev), mid)
 		names.append(_name_in(r, str(dev)))
+	# What they took in its loot claim comes back off too, and a claim still going ends.
+	var cl: Dictionary = r.get("claim", {}) if r.get("claim") is Dictionary else {}
+	if str(claim.get("rid", "")) == id and claim.get("on", false):
+		claim_op({"op": "end", "why": "The DM took the rewards back."})
+	for tk in cl.get("taken", []):
+		if role == "guest":
+			_queue(_out, {"t": "reward_back", "to": str(tk.dev), "id": str(tk.id)})
+		else:
+			_reward_back_to(str(tk.dev), str(tk.id))
+	r.erase("claim")
 	r["given"] = false
 	r.erase("given_at")
 	r.erase("sent")
@@ -1556,7 +1567,104 @@ func _reward_in(r: Dictionary) -> void:
 	if is_inside_tree():
 		get_tree().call_group("cc_sheets", "outside_hit", 0)
 		r["was_xp"] = was_xp
-		load("res://ui/reward_card.gd").came(get_tree(), r, self)
+		if r.get("claim", false) != true:  # a claimed item: the claim's own card says so
+			load("res://ui/reward_card.gd").came(get_tree(), r, self)
+
+# ---------- the loot claim (core/loot.gd) ----------
+# After Give out, the players claim the loot in turn (the user's pick, 2026-12-12: D of
+# mockups/shots/app/loot-claim-D.png). Like the fight: the host keeps the claim and sends it whole
+# after each change ("claim" {c}); anyone asks for a change with "claim_op" {op…}, which the host
+# checks (the DM starts, skips and ends it; a player claims or passes on their own turn only). A
+# claimed item goes to its player like a reward (it waits for a phone that's away, and a take back
+# takes it off again); the DM's record keeps the claim (what was taken, what's left, what happened).
+signal claim_changed
+const Loot := preload("res://core/loot.gd")
+var claim := {}
+
+func claim_op(op: Dictionary) -> void:
+	if role == "guest":
+		_queue(_out, {"t": "claim_op", "op": op})
+	elif role == "host":
+		_claim_apply(device_id(), op)
+
+# The DM: start the claim on a record just given out. False when there's nothing in it or nobody.
+func claim_start(rid: String) -> bool:
+	var r := reward(rid)
+	if r.is_empty() or role == "" or not is_dm():
+		return false
+	var items: Array = Loot.in_claim(r.get("pool", []) if r.get("pool") is Array else [])
+	var order: Array = r.get("who", []).filter(func(w): return w.get("on", true)).map(func(w): return {"dev": str(w.dev), "name": str(w.name)})
+	if items.is_empty() or order.is_empty():
+		return false
+	claim_op({"op": "start", "rid": rid, "order": order, "items": items})
+	return true
+
+func _claim_apply(from: String, op: Dictionary) -> void:
+	var dm_ok := from != "" and from == dm_device()
+	var now := Time.get_unix_time_from_system()
+	match str(op.get("op", "")):
+		"start":
+			if not dm_ok or not (op.get("order") is Array) or not (op.get("items") is Array):
+				return
+			var items := []
+			for x in op.items.slice(0, 80):
+				if x is Dictionary and str(x.get("k", "")) != "" and str(x.get("name", "")) != "":
+					items.append({"k": str(x.k).substr(0, 60), "name": str(x.name).substr(0, 80), "y14": str(x.get("y14", "")).substr(0, 80),
+						"y24": str(x.get("y24", "")).substr(0, 80), "art": str(x.get("art", "")).substr(0, 60), "kind": str(x.get("kind", "gear")).substr(0, 10),
+						"qty": clampi(int(x.get("qty", 1)), 0, 99)})
+			Loot.end(claim, "A new claim started.", now)
+			claim = Loot.start(str(op.get("rid", "")).substr(0, 80), op.order.slice(0, 12), items, now)
+		"claim":
+			var tk := Loot.claim(claim, from, str(op.get("k", "")), str(op.get("as", "")).substr(0, 80), now)
+			if tk.is_empty():
+				return
+			_reward_to(from, {"id": str(tk.id), "from": str(claim.names.get(from, "")), "at": now, "xp": 0, "coins": {},
+				"items": [{"name": str(tk.item), "qty": 1}], "claim": true})
+		"pass":
+			if not Loot.pass_turn(claim, from, false, now):
+				return
+		"skip":
+			if not dm_ok or not Loot.pass_turn(claim, Loot.cur(claim), true, now):
+				return
+		"end":
+			if not dm_ok or not claim.get("on", false):
+				return
+			Loot.end(claim, str(op.get("why", "The DM ended the claim.")).substr(0, 80), now)
+		_:
+			return
+	_claim_send()
+
+func _claim_send() -> void:
+	if role == "host":
+		for pid in peers:
+			if peers[pid].state == "in":
+				_send_to(peers[pid], {"t": "claim", "c": claim})
+	_claim_here()
+
+# The claim changed (sent by the host, or this device is the host): the DM's record keeps it; a
+# player's card comes up on their turn (with a buzz), else the strip waits (ui/loot_strip.gd).
+var _claim_turn_seen := ""
+
+func _claim_here() -> void:
+	claim_changed.emit()
+	if claim.is_empty():
+		return
+	if is_dm():
+		var r := reward(str(claim.get("rid", "")))
+		if not r.is_empty() and r.get("given", false):
+			r["claim"] = claim.duplicate(true)
+			reward_changed()
+		return
+	if ch.is_empty() or is_dm_profile(ch) or not (device_id() in claim.get("order", [])) or not is_inside_tree():
+		return
+	load("res://ui/loot_strip.gd").follow(get_tree(), self)
+	var key := "%s/%d/%d" % [str(claim.get("cid", "")), int(claim.get("round", 0)), int(claim.get("at", 0))]
+	if Loot.cur(claim) == device_id() and key != _claim_turn_seen:
+		_claim_turn_seen = key
+		if load("res://ui/reward_card.gd").showing(get_tree()) == null:
+			load("res://ui/reward_card.gd").came(get_tree(), {"claim_only": true, "rid": str(claim.rid), "at": Time.get_unix_time_from_system()}, self)
+		Buzz.buzz(get_tree(), "turn")
+		load("res://core/sfx.gd").play(get_tree(), "turn")
 
 # ---------- notes carried by familiars ----------
 # The user's design (2026-12-08 and 12-09, mockups/shots/app/familiar-notes-options.png, A): a note
@@ -2400,6 +2508,8 @@ func let_in(id: int, yes: bool, as_dm := false) -> void:
 	if in_fight():
 		_fight_follow()
 		_send_to(p, {"t": "fight", "f": fight})
+	if claim.get("on", false):
+		_send_to(p, {"t": "claim", "c": claim})
 	_send_players()
 	if as_dm:
 		make_dm(str(p.device))
@@ -2816,6 +2926,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 		"fight_op":
 			if p.state == "in" and m.get("op") is Dictionary:
 				_fight_apply(str(p.device), m.op)
+		"claim_op":
+			if p.state == "in" and m.get("op") is Dictionary:
+				_claim_apply(str(p.device), m.op)
 		"dm_map":
 			if p.state == "in" and str(p.device) == dm_device():
 				_dm_map(m)
@@ -3505,6 +3618,9 @@ func _guest_message(m: Dictionary) -> void:
 				_reward_in(m.r)
 		"reward_back_in":
 			_reward_back_in(str(m.get("id", "")))
+		"claim":
+			claim = m.get("c", {}) if m.get("c") is Dictionary else {}
+			_claim_here()
 		"log":
 			if m.get("e") is Dictionary and str(m.e.get("id", "")) != "":
 				_log_merge(m.e)
@@ -3703,6 +3819,9 @@ func stop() -> void:
 	if in_fight():
 		fight = {}
 		fight_changed.emit()
+	if not claim.is_empty():
+		claim = {}
+		claim_changed.emit()
 	changed.emit()
 
 # Saves ch after a remote change (a hit, a token moved, a condition). The callback is the screen's
