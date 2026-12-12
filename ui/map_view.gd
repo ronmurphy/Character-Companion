@@ -4163,7 +4163,22 @@ func _net_fight_changed() -> void:
 	var on: bool = net != null and net.in_fight()
 	if on != _fight_chip_on:
 		_rebuild_bar()
+	if not on:
+		_leg_nudge_close()
 	_monster_turn(net)
+	_leg_refresh()
+
+# The open monster card's counts changed in the fight (legendary actions left, a breath used or back
+# at its turn; a guest DM's change coming back from the host): the card again, unless a roll is
+# being typed in it.
+func _leg_refresh() -> void:
+	if not is_inside_tree() or _sel < 0 or _sel >= _tokens().size() or not is_instance_valid(_card_rows) or not _card_rows.has_meta("counts"):
+		return
+	var tk: Dictionary = _tokens()[_sel]
+	if DmCard.counts_key(self, tk) == str(_card_rows.get_meta("counts")):
+		return
+	if int(card_state.get(str(tk.get("id", "")), {}).get("typing", -1)) < 0:
+		_show_token_bar()
 
 # A monster's turn on the DM's map: it's picked, its card opens, and "Who is it attacking?" asks
 # straight away (the user, 2026-12-07: the same quick chooser as the card's Target). Once a turn.
@@ -4548,6 +4563,9 @@ func _monster_turn(net) -> void:
 		return
 	_turn_seen = key
 	_sync_turn()
+	var ended: String = str(_turn_last[1]) if str(_turn_last[0]) == str(f.get("id", "")) else ""
+	_turn_last = [str(f.get("id", "")), str(f.cur)]
+	_leg_nudge(net, ended, str(f.cur))
 	var e := Fight.entry(f, str(f.cur))
 	if e.is_empty():
 		return
@@ -4578,6 +4596,97 @@ func _monster_turn(net) -> void:
 				else:
 					DmCard._pick_target(self, st)
 			return
+
+# After another creature's turn, a legendary monster may take a legendary action (the user's pick,
+# 2026-12-12: D with B, mockups/shots/app/legendary-options.jpg): a small card in the map's corner,
+# "Snag's turn ended. Arvo: a legendary action? (3 left)", its actions (a tap uses it on its card,
+# ui/dm_card.gd leg_use) and Not now (quiet till the next round). Gone at the next turn.
+var _turn_last := ["", ""]  # [fight id, whose turn it was]
+var _leg_quiet := {}  # monster id → the round Not now was tapped in
+
+func _leg_nudge(net, ended: String, cur: String) -> void:
+	for c in get_children():
+		if c.has_meta("cc_leg_nudge"):
+			c.queue_free()
+	var f: Dictionary = net.fight
+	var ended_e := Fight.entry(f, ended) if ended != "" else {}
+	if ended_e.is_empty():
+		return
+	var toks := _tokens()
+	var v := K.VB(8)
+	v.add_child(K.L("%s's turn ended." % MonsterNames.short(str(ended_e.get("name", "?"))), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var any := false
+	for i in toks.size():
+		var tk: Dictionary = toks[i]
+		var id := str(tk.get("id", ""))
+		if id == "" or id == ended or id == cur or not _is_monster(tk) or int(tk.get("hp", 1)) <= 0:
+			continue
+		var e := Fight.entry(f, id)
+		if e.is_empty() or e.get("init") == null or int(_leg_quiet.get(id, -1)) == int(f.get("round", 0)):
+			continue
+		var st := Monsters.of(tk)
+		var left := Monsters.leg_left(st, int(e.get("leg", 0)), tk.get("lair", false) == true)
+		if left.is_empty() or int(left[0]) <= 0:
+			continue
+		var once: Array = e.get("leg_once", []) if e.get("leg_once") is Array else []
+		var chips := HFlowContainer.new()
+		chips.add_theme_constant_override("h_separation", int(6 * K.S))
+		chips.add_theme_constant_override("v_separation", int(6 * K.S))
+		for a in st.get("legendary", []):
+			if Monsters.leg_cost(a) > int(left[0]) or (Monsters.leg_once(a) and str(a.name) in once):
+				continue
+			var ii := i
+			var aa: Dictionary = a
+			var c := _chip(K.L(str(a.name), t.fb, 12, t.accent), func():
+				_leg_nudge_close()
+				_sel = ii
+				DmCard.leg_use(self, _tokens()[ii], st, aa, DmCard._state(self, _tokens()[ii]))
+				_canvas.queue_redraw())
+			c.name = "Nudge" + str(a.name).replace(" ", "")
+			chips.add_child(c)
+		if chips.get_child_count() == 0:
+			chips.free()
+			continue
+		any = true
+		v.add_child(K.L("%s: a legendary action? (%d left)" % [MonsterNames.short(str(tk.get("name", "?"))), int(left[0])], t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(chips)
+		var rnd := int(f.get("round", 0))
+		var quiet := _chip(K.L("Not now", t.fb, 12, t.text2), func():
+			_leg_quiet[id] = rnd
+			_leg_nudge_close())
+		quiet.name = "NudgeNotNow"
+		quiet.tooltip_text = "No more asking about %s this round" % MonsterNames.short(str(tk.get("name", "")))
+		v.add_child(K.HB(0, [quiet, K.expand(K.gap(0))]))
+	if not any:
+		return
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 12, "border": t.accent, "bw": 1.5, "shadow": true}, v, [12, 10, 12, 10])
+	card.set_meta("cc_leg_nudge", true)
+	card.name = "LegNudge"
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.custom_minimum_size.x = minf(300 * K.S, size.x - 24 * K.S)
+	add_child(card)
+	_leg_nudge_place.call_deferred(card)
+
+# In the map's bottom corner away from the DM's column, clear of the turn order and the strip.
+func _leg_nudge_place(card: Control) -> void:
+	if not is_instance_valid(card):
+		return
+	card.size = card.get_combined_minimum_size()
+	var right := size.x
+	if is_instance_valid(_card_node) and not _card_float and _card_node.is_visible_in_tree():
+		var r := Rect2(_card_node.global_position - global_position, _card_node.size)
+		if r.get_center().x > size.x / 2.0:
+			right = r.position.x
+	if avoid.size.x > 0 and avoid.get_center().x > size.x / 2.0:
+		right = minf(right, avoid.position.x)  # a sheet floating on the right
+	var want := Rect2(Vector2(right - card.size.x - 12 * K.S, size.y - card.size.y - 16 * K.S) + global_position, card.size)
+	var moved: Rect2 = load("res://ui/turn_ui.gd").avoid(get_tree(), want) if is_inside_tree() else want
+	card.position = moved.position - global_position
+
+func _leg_nudge_close() -> void:
+	for c in get_children():
+		if c.has_meta("cc_leg_nudge"):
+			c.queue_free()
 
 func _net_changed() -> void:
 	if not is_inside_tree():

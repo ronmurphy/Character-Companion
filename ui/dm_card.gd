@@ -18,6 +18,7 @@ const MP := preload("res://core/map_photo.gd")
 const AttackMode := preload("res://core/attack_mode.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const InApp := preload("res://core/in_app.gd")
+const Fight := preload("res://core/fight.gd")
 
 static func mod(score) -> String:
 	var m := floori((int(score) - 10) / 2.0)
@@ -114,6 +115,9 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	for i in acts.size():
 		if acts[i].has("hit") or acts[i].has("dmg"):
 			col.add_child(_attack_row(mv, tk, st, acts[i], i, state))
+	var leg := _legendary(mv, tk, st, state)
+	if leg != null:
+		col.add_child(leg)
 	col.add_child(_checks_row(mv, tk, st, state))
 	var result := _result(mv, tk, st, acts, state)
 	if result != null:
@@ -126,6 +130,7 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	K.on_tap(more, func(): _block(mv, st))
 	more.mouse_filter = Control.MOUSE_FILTER_STOP
 	col.add_child(more)
+	col.set_meta("counts", counts_key(mv, tk))  # map_view._leg_refresh: built again when the fight changes them
 	return col
 
 # A player's summoned weapon (Spiritual Weapon, Arcane Sword, Arcane Hand: core/srd_spells.gd
@@ -271,7 +276,10 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		info.append("DC %d %s" % [int(a.dc.n), str(a.dc.ab)])
 	for d in a.get("dmg", []):
 		info.append("%s %s" % [d.dice, d.type])
-	if a.has("usage"):
+	var rc := Monsters.recharge_of(a)
+	var fe := _fight_e(mv, tk)
+	var spent: bool = rc > 0 and fe.get("spent") is Dictionary and fe.spent.has(str(a.name))
+	if a.has("usage") and not spent:  # spent: its "Used · 5–6" chip says it
 		info.append(str(a.usage))
 	var names := K.VB(0, [K.L(str(a.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	var how := int(adv_for(mv, tk, st, a, state).mode) if a.has("hit") else 0
@@ -279,26 +287,170 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		var hl := K.L("Rolls with " + ADV_WORD[how], t.fb, 11, t.accent)
 		hl.name = "RollsWith"
 		names.add_child(hl)
-	var row := K.HB(6, [K.expand(names),
-		K.center_v(mv._chip(K.L("Roll", t.fb, 13, t.bg.fill2), func():
+	var row := K.HB(6, [K.expand(names)])
+	# A breath (Recharge 5–6) used in this fight: "Used · 5–6" till its d6 brings it back at its turn
+	# (core/fight.gd turn_start); a tap gives it back by hand.
+	if spent:
+		var used: Control = mv._chip(K.L("Used · %s" % ("6" if rc >= 6 else "%d–6" % rc), t.fb, 12, t.danger), func():
+			var net = TableNet.running(mv.get_tree())
+			if net != null:
+				net.fight_op({"op": "leg", "id": str(tk.get("id", "")), "k": "back", "name": str(a.name)}))
+		used.name = "Used"
+		used.tooltip_text = "Its d6 comes at the start of its turn. Tap: it's back now"
+		row.add_child(K.center_v(used))
+	var spend := func():
+		var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+		if rc > 0 and net != null and not _fight_e(mv, tk).is_empty():
+			net.fight_op({"op": "leg", "id": str(tk.get("id", "")), "k": "spend", "name": str(a.name), "n": rc})
+	row.add_child(K.center_v(mv._chip(K.L("Roll", t.fb, 13, t.bg.fill2), func():
 			var near: Dictionary = await _close_in(mv, tk, a, state)
+			if near.ok:
+				spend.call()
 			state.lines = near.lines + (_roll(st, a, mv, state, tk) if near.ok else [])
 			if not near.ok:
 				state.erase("send")
 			state.typing = -1
-			mv._show_token_bar(), true)),
-		K.center_v(mv._chip(K.L("I rolled", t.fb, 13, t.accent), func():
+			mv._show_token_bar(), true)))
+	row.add_child(K.center_v(mv._chip(K.L("I rolled", t.fb, 13, t.accent), func():
 			var near: Dictionary = await _close_in(mv, tk, a, state)
 			if not near.ok:
 				state.lines = near.lines
 				state.erase("send")
 				state.typing = -1
 			else:
+				spend.call()
 				state["pre"] = near.lines
 				state.typing = idx
 				state.lines = []
-			mv._show_token_bar()))])
+			mv._show_token_bar())))
 	return K.P({"fill": Color(t.accent, 0.04), "radius": 8, "border": Color(t.accent, 0.3), "bw": 1.0}, row, [10, 4, 6, 4])
+
+# The token's entry in the table's fight, or {} (no table, no fight, or not in it).
+static func _fight_e(mv, tk: Dictionary) -> Dictionary:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if net == null or not net.in_fight() or str(tk.get("id", "")) == "":
+		return {}
+	return Fight.entry(net.fight, str(tk.id))
+
+# What the card's counts are now, to see when the fight changed them (map_view._leg_refresh).
+static func counts_key(mv, tk: Dictionary) -> String:
+	var e := _fight_e(mv, tk)
+	return JSON.stringify([e.get("leg", 0), e.get("leg_once", []), e.get("spent", {}), tk.get("lr", 0), tk.get("lair", false)])
+
+# Legendary actions (the user's pick B, 2026-12-12, mockups/shots/app/legendary-options.jpg): a row
+# each with Use (what it costs); in a fight, how many are left till its turn, counted in the fight
+# (core/table_net.gd "leg") and back at its turn. "In its lair" when it has more there (4 a round,
+# 4 Legendary Resistance a day). Legendary Resistance left today under them, with New day.
+static func _legendary(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -> Control:
+	var legs: Array = st.get("legendary", []) if st.get("legendary") is Array else []
+	var lr_day := Monsters.lr_per_day(st)
+	if legs.is_empty() and lr_day.is_empty():
+		return null
+	var t: Dictionary = mv.t
+	var e := _fight_e(mv, tk)
+	var lair: bool = tk.get("lair", false) == true
+	var v := K.VB(4)
+	var head := K.HB(8)
+	if legs.size():
+		var left := Monsters.leg_left(st, int(e.get("leg", 0)), lair)
+		var hl := K.L("LEGENDARY ACTIONS · " + (("%d of %d left" % [left[0], left[1]]) if not e.is_empty() else ("%d a round" % left[1])),
+			t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		hl.name = "LegHead"
+		head.add_child(K.expand(hl))
+	else:
+		head.add_child(K.expand(K.gap(0)))
+	if Monsters.leg_uses(st).size() > 1 or lr_day.size() > 1:
+		var lc: Control = mv._chip(K.L("In its lair" if lair else "Not in its lair", t.fb, 11, t.accent if lair else t.text2), func():
+			tk["lair"] = not lair
+			mv._changed()
+			mv._show_token_bar())
+		lc.name = "Lair"
+		lc.tooltip_text = "In its lair it has more: %s" % ", ".join(([Monsters.leg_uses_text(st)] if legs.size() else []) + (["%d Legendary Resistance a day" % int(lr_day[1])] if lr_day.size() > 1 else []))
+		head.add_child(K.center_v(lc))
+	v.add_child(head)
+	var once: Array = e.get("leg_once", []) if e.get("leg_once") is Array else []
+	for a in legs:
+		var cost := Monsters.leg_cost(a)
+		var left := Monsters.leg_left(st, int(e.get("leg", 0)), lair)
+		var info := []
+		if a.has("hit"):
+			info.append("%s to hit" % signed(int(a.hit)))
+		if a.has("dc"):
+			info.append("DC %d %s" % [int(a.dc.n), str(a.dc.ab)])
+		for d in a.get("dmg", []):
+			info.append("%s %s" % [d.dice, d.type])
+		if info.is_empty():
+			info.append(leg_short(st, a))
+		var names := K.VB(0, [K.L(str(a.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+			K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+		var row := K.HB(6, [K.expand(names)])
+		var why := ""
+		if not e.is_empty():
+			if Monsters.leg_once(a) and str(a.name) in once:
+				why = "Used this round"
+			elif int(left[0]) < cost:
+				why = "None left" if int(left[0]) == 0 else "%d left" % int(left[0])
+		if why != "":
+			row.add_child(K.center_v(K.L(why, t.fb, 12, t.text2)))
+		else:
+			var use: Control = mv._chip(K.L("Use (%d)" % cost, t.fb, 13, t.accent), func(): leg_use(mv, tk, st, a, state))
+			use.name = "LegUse"
+			row.add_child(K.center_v(use))
+		v.add_child(K.P({"fill": Color(t.accent, 0.04), "radius": 8, "border": Color(t.accent, 0.3), "bw": 1.0}, row, [10, 4, 6, 4]))
+	if lr_day.size():
+		var lr := Monsters.lr_left(st, int(tk.get("lr", 0)), lair)
+		var ll := K.L("Legendary Resistance: %d of %d left today" % [lr[0], lr[1]], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		ll.name = "LrLeft"
+		var lrow := K.HB(8, [K.expand(ll)])
+		if int(tk.get("lr", 0)) > 0:
+			var nd: Control = mv._chip(K.L("New day", t.fb, 11, t.text2), func():
+				tk["lr"] = 0
+				mv._changed()
+				mv._show_token_bar())
+			nd.tooltip_text = "All its Legendary Resistance back (after a long rest, a new day)"
+			lrow.add_child(K.center_v(nd))
+		v.add_child(lrow)
+	return v
+
+# A legendary action's line on the card: "Moves up to half its Speed, and it makes one Rend attack."
+# from "The dragon moves up to half its Speed, …" (its first sentence, the name taken off).
+static func leg_short(st: Dictionary, a: Dictionary) -> String:
+	var d := str(a.get("desc", "")).strip_edges()
+	var nm := str(st.get("name", "")).to_lower()
+	for pre in ["the %s " % nm, "the %s " % nm.get_slice(" ", nm.get_slice_count(" ") - 1)]:
+		if d.to_lower().begins_with(pre):
+			d = d.substr(pre.length())
+			break
+	var dot := d.find(". ")
+	if dot > 0:
+		d = d.substr(0, dot + 1)
+	return d.left(1).to_upper() + d.substr(1) if d != "" else ""
+
+# A legendary action used (its row's Use, or the nudge after another's turn, map_view._leg_nudge):
+# counted in the fight; one with dice rolls as an attack row's Roll does.
+static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Dictionary) -> void:
+	var t: Dictionary = mv.t
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	var e := _fight_e(mv, tk)
+	var cost := Monsters.leg_cost(a)
+	var nm := str(tk.get("name", "It"))
+	var lines := []
+	if net != null and not e.is_empty():
+		var left := Monsters.leg_left(st, int(e.get("leg", 0)), tk.get("lair", false) == true)
+		net.fight_op({"op": "leg", "id": str(tk.get("id", "")), "k": "use", "n": cost, "name": str(a.name), "once": Monsters.leg_once(a)})
+		lines.append(["%s: %s, a legendary action · %d of %d left till its turn" % [nm, str(a.name), maxi(0, int(left[0]) - cost), int(left[1])], 13, t.text2])
+	else:
+		lines.append(["%s: %s, a legendary action" % [nm, str(a.name)], 13, t.text2])
+	if a.has("hit") or a.has("dmg"):
+		var near: Dictionary = await _close_in(mv, tk, a, state)
+		state.lines = lines + near.lines + (_roll(st, a, mv, state, tk) if near.ok else [])
+		if not near.ok:
+			state.erase("send")
+	else:
+		state.lines = lines + [[leg_short(st, a), 15, t.text]]
+		state.erase("send")
+	state.typing = -1
+	mv._show_token_bar()
 
 # Grappled by a player: who holds it, and Escape (ui/hit_card.gd grapple_escape: its check, rolled).
 static func _escape_row(mv, tk: Dictionary) -> Control:
@@ -382,6 +534,8 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 	var said := "d20 (%d) %s" % [d, ("+ %d" % b) if b >= 0 else ("− %d" % -b)]
 	var name := str(tk.get("name", "It"))
 	state.lines = [["%s · %s" % [name, what], 13, t.text2], ["%s = %d" % [said, d + b], 20, t.text]]
+	if what.ends_with(" save"):
+		state["lr_ask"] = state.lines  # a failed one may succeed instead (_lr_row), while these lines show
 	state.erase("send")
 	state.typing = -1
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
@@ -399,6 +553,9 @@ static func _result(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dict
 	elif state.lines.size():
 		for ln in state.lines:
 			result.add_child(K.L(str(ln[0]), t.fb, int(ln[1]), Color(ln[2]), HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		var lr := _lr_row(mv, tk, st, state)
+		if lr != null:
+			result.add_child(lr)
 		var sr := _send_row(mv, tk, state)
 		if sr != null:
 			result.add_child(sr)
@@ -409,6 +566,30 @@ static func _result(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dict
 		result.queue_free()
 		return null
 	return K.P({"fill": Color(t.accent, 0.1), "radius": 10, "border": t.accent, "bw": 1.5}, result, [12, 8, 12, 8])
+
+# After its save on the card ("Save or check ›"), a legendary monster may succeed instead (the
+# user's pick B, 2026-12-12): "Succeed instead · Legendary Resistance (3 left)", one of today's.
+static func _lr_row(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -> Control:
+	if not (state.get("lr_ask") is Array) or not is_same(state.lr_ask, state.lines):
+		return null
+	var lr := Monsters.lr_left(st, int(tk.get("lr", 0)), tk.get("lair", false) == true)
+	if lr.is_empty() or int(lr[0]) <= 0:
+		return null
+	var t: Dictionary = mv.t
+	var c: Control = mv._chip(K.L("Succeed instead · Legendary Resistance (%d left)" % int(lr[0]), t.fb, 12, t.accent), func():
+		tk["lr"] = int(tk.get("lr", 0)) + 1
+		mv._changed()
+		var nm := str(tk.get("name", "It"))
+		var said := "succeeds instead · %d of %d left today" % [int(lr[0]) - 1, int(lr[1])]
+		state.lines = state.lines + [["%s uses Legendary Resistance: %s" % [nm, said], 14, t.accent]]
+		state.erase("lr_ask")
+		var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+		if net != null:
+			net.log_put({"k": "check", "who": nm, "what": "Legendary Resistance", "said": said, "art": str(tk.get("art", "")), "dm_only": true,
+				"at": Time.get_unix_time_from_system()})
+		mv._show_token_bar())
+	c.name = "LegRes"
+	return K.HB(0, [c, K.expand(K.gap(0))])
 
 # "● Token ▾" by the name: colour, frame, Raise / Lower / Remove in a drop-down (the user's pick,
 # 2026-12-09). Its dot shows the token's colour. parts_fn() makes what goes in it.

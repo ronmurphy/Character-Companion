@@ -260,6 +260,53 @@ static func leg_uses_text(st: Dictionary) -> String:
 		return ""
 	return "%d a round" % u[0] + (", %d in its lair" % u[1] if u.size() > 1 else "")
 
+# How many legendary actions it has left before its next turn, in a fight: [left, of], or [] when
+# it has none. used: the fight entry's "leg"; lair: the token's "lair" (the DM's switch).
+static func leg_left(st: Dictionary, used: int, lair: bool) -> Array:
+	var u := leg_uses(st)
+	if u.is_empty():
+		return []
+	var of_ := int(u[1]) if lair and u.size() > 1 else int(u[0])
+	return [maxi(0, of_ - used), of_]
+
+# What one legendary action costs: "Wing Attack (Costs 2 Actions)" 2 (the 2014 rules), else 1.
+static func leg_cost(a: Dictionary) -> int:
+	var m := RegEx.create_from_string("(?i)\\(costs (\\d) actions?\\)").search(str(a.get("name", "")))
+	return int(m.get_string(1)) if m != null else 1
+
+# A 2024 legendary action taken once a round: "can't take this action again until the start of its
+# next turn".
+static func leg_once(a: Dictionary) -> bool:
+	return str(a.get("desc", "")).replace("’", "'").to_lower().contains("can't take this action again until the start of its next turn")
+
+# The lowest d6 that brings an action back ("Recharge 5–6": 5), 0 for one that doesn't recharge.
+# The SRD data carries "recharge"; a DM's own block may say it in "usage" or the name.
+static func recharge_of(a: Dictionary) -> int:
+	if int(a.get("recharge", 0)) > 0:
+		return int(a.recharge)
+	var m := RegEx.create_from_string("(?i)recharge (\\d)").search(str(a.get("usage", "")) + " " + str(a.get("name", "")))
+	return int(m.get_string(1)) if m != null else 0
+
+# Legendary Resistance a day: [3] or [3, 4] (4 in its lair), [] without it. The 2024 trait says
+# "(3/day, 4/day in lair)"; the 2014 SRD's are all 3 a day.
+static func lr_per_day(st: Dictionary) -> Array:
+	for tr in st.get("traits", []):
+		if not (tr is Dictionary) or not str(tr.get("name", "")).to_lower().begins_with("legendary resistance"):
+			continue
+		var out := []
+		for m in RegEx.create_from_string("(\\d+)\\s*/\\s*day").search_all(str(tr.name).to_lower()):
+			out.append(int(m.get_string(1)))
+		return out if out.size() else [3]
+	return []
+
+# Legendary Resistance left today: [left, of] ([] without it). used: the token's "lr".
+static func lr_left(st: Dictionary, used: int, lair: bool) -> Array:
+	var u := lr_per_day(st)
+	if u.is_empty():
+		return []
+	var of_ := int(u[1]) if lair and u.size() > 1 else int(u[0])
+	return [maxi(0, of_ - used), of_]
+
 # A monster's saving throw bonus for an ability ("dex"): its stat block's "saves" ("DEX +5, WIS +3")
 # when it lists that one, else the ability's modifier.
 static func save_bonus(st: Dictionary, ab: String) -> int:

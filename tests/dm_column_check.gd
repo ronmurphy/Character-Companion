@@ -6,6 +6,10 @@
 # the card pops out and floats, and docks right with the turn order; a window too short, or a phone,
 # has no column (the card floats; a phone's turn order folds to its bar while a card is open).
 # At Fight!, aims at a player who isn't at the table are dropped.
+# A legendary monster's counts (the user's pick B with D, 2026-12-12: mockups/shots/app/
+# legendary-options.jpg): its legendary actions left (Use, once a round, in its lair), its breath
+# Used till its d6 at its turn, Legendary Resistance after a failed save (its card's and a player's
+# spell), and the nudge after another creature's turn (a tap uses one; Not now till the next round).
 # Its own ports and prefs: CC_TABLE_PORTS=700 CC_TABLE_CFG=DIR/t.cfg CC_AGENT_FILES=DIR/agent_files godot --headless --path app -s res://tests/dm_column_check.gd -- DIR
 extends SceneTree
 
@@ -337,9 +341,183 @@ func _run() -> void:
 	await create_timer(0.4).timeout
 	ok("no fight: a card on a token away from the column leaves the map where it is", mv._off.is_equal_approx(off0), [mv._off, off0])
 
+	await _legendary(net, mv)
+
 	net.stop()
 	tu.queue_free()
 	home.queue_free()
 	await _frames()
 	print("dm column: %s" % ("ok" if fails == 0 else "%d failed" % fails))
 	quit(1 if fails else 0)
+
+# The card (or anything) holding a label with this text, up to its tappable panel.
+func _panel_of(root_: Node, text: String) -> Control:
+	if root_ == null:
+		return null
+	for l in root_.find_children("*", "Label", true, false):
+		if l.is_visible_in_tree() and l.text == text:
+			var p: Node = l
+			while p != null and not (p is PanelContainer):
+				p = p.get_parent()
+			return p
+	return null
+
+# In the row (an attack's or a legendary action's panel) whose name is row_name, the chip saying chip_text.
+func _chip_in_row(root_: Node, row_name: String, chip_text: String) -> Control:
+	for l in root_.find_children("*", "Label", true, false):
+		if l.is_visible_in_tree() and l.text == row_name:
+			var p: Node = l
+			while p != null and not (p is PanelContainer and p.find_children("*", "Label", true, false).any(func(x): return x.text == chip_text)):
+				p = p.get_parent()
+			if p != null:
+				return _panel_of(p, chip_text)
+	return null
+
+func _entry(net, id: String) -> Dictionary:
+	for e in net.fight.get("list", []):
+		if str(e.get("id", "")) == id:
+			return e
+	return {}
+
+func _nudge(mv: Control) -> Control:
+	for c in mv.get_children():
+		if c.has_meta("cc_leg_nudge") and not c.is_queued_for_deletion():
+			return c
+	return null
+
+func _legendary(net, mv: Control) -> void:
+	# A 2024 adult red dragon (Arvo) and a kobold join the map; a new fight (the monsters only: a
+	# player with no device leaves the fight at the next token change): the bandit 20, the goblin 18,
+	# Arvo 15, the kobold 5.
+	mv._tokens().append({"name": "Arvo", "art": "adult-red-dragon", "ed": "2024", "c": 4, "r": 0, "id": "d1"})
+	mv._tokens().append({"name": "Kobold", "art": "kobold", "c": 0, "r": 5, "id": "k1"})
+	mv._changed()
+	mv._start_fight()
+	await _frames(4)
+	for pair in [["b1", 20], ["g1", 18], ["d1", 15], ["k1", 5]]:
+		net.fight_op({"op": "init", "id": pair[0], "total": pair[1]})
+	net.fight_op({"op": "next"})
+	await _frames(6)
+	ok("legendary: a new fight begins on the bandit, Arvo in it", str(net.fight.get("cur", "")) == "b1" and not _entry(net, "d1").is_empty(), [net.fight.get("cur"), net.fight.get("list")])
+	var di: int = mv._token_index("d1")
+	var dk: Dictionary = mv._tokens()[di]
+	mv._sel = di
+	mv._show_token_bar()
+	await _frames(4)
+	var labs := _labels(mv._card_node)
+	ok("Arvo's card: 3 of 3 legendary actions left, Legendary Resistance 3 of 3 today, not in its lair",
+		"LEGENDARY ACTIONS · 3 of 3 left" in labs and "Legendary Resistance: 3 of 3 left today" in labs and "Not in its lair" in labs and "Pounce" in labs, labs)
+	# Use (1) on Fiery Rays: counted in the fight, and it's once a round.
+	var use := _chip_in_row(mv._card_node, "Fiery Rays", "Use (1)")
+	if use != null:
+		_tap(use)
+	await _frames(4)
+	var de := _entry(net, "d1")
+	labs = _labels(mv._card_node)
+	ok("Use (1) on Fiery Rays: 2 of 3 left, it says Used this round, in the history", int(de.get("leg", 0)) == 1 and de.get("leg_once", []) == ["Fiery Rays"]
+		and "LEGENDARY ACTIONS · 2 of 3 left" in labs and "Used this round" in labs
+		and net.combat_log.any(func(x): return str(x.get("text", "")) == "Arvo: Fiery Rays (a legendary action)."), [de, labs])
+	# In its lair: 4 a round, 4 Legendary Resistance a day.
+	var lair := _panel_of(mv._card_node, "Not in its lair")
+	if lair != null:
+		_tap(lair)
+	await _frames(4)
+	labs = _labels(mv._card_node)
+	ok("in its lair: 3 of 4 left, Legendary Resistance 4 of 4", dk.get("lair", false) == true and "LEGENDARY ACTIONS · 3 of 4 left" in labs and "Legendary Resistance: 4 of 4 left today" in labs and "In its lair" in labs, labs)
+	# Fire Breath rolled: Used · 5–6 on its row.
+	var breath := _chip_in_row(mv._card_node, "Fire Breath", "Roll")
+	if breath != null:
+		_tap(breath)
+	await _frames(6)
+	de = _entry(net, "d1")
+	ok("Fire Breath rolled: spent in the fight, \"Used · 5–6\" on its row", de.get("spent", {}) == {"Fire Breath": 5} and "Used · 5–6" in _labels(mv._card_node), [de.get("spent"), _labels(mv._card_node)])
+	# The bandit's turn ends: the nudge, with what Arvo can still take (not Fiery Rays again this round).
+	net.fight_op({"op": "next"})
+	await _frames(6)
+	var nd := _nudge(mv)
+	var nl: Array = _labels(nd) if nd != null else []
+	ok("the bandit's turn ended: the nudge asks about Arvo (3 left), Pounce and Commanding Presence, not Fiery Rays",
+		nd != null and "Bandit's turn ended." in nl and "Arvo: a legendary action? (3 left)" in nl and "Pounce" in nl and "Commanding Presence" in nl and not ("Fiery Rays" in nl) and "Not now" in nl, nl)
+	var r := nd.get_global_rect() if nd != null else Rect2()
+	ok("…in the map's corner, away from the column", r.size.x > 0 and r.position.x > mv.column_rect().end.x and r.end.y <= mv.get_global_rect().end.y, [r, mv.column_rect()])
+	var pounce := _panel_of(nd, "Pounce")
+	if pounce != null:
+		_tap(pounce)
+	await _frames(6)
+	de = _entry(net, "d1")
+	ok("a tap on Pounce: used (2 now), the nudge goes, Arvo's card says so", int(de.get("leg", 0)) == 2 and _nudge(mv) == null and str(mv._tokens()[mv._sel].get("id", "")) == "d1"
+		and _labels(mv._card_node).any(func(x): return x.begins_with("Arvo: Pounce, a legendary action · 2 of 4 left")), [de.get("leg"), _labels(mv._card_node)])
+	# Arvo's own turn: no nudge for it; its legendary actions back; its breath's d6 rolled (for the DM only).
+	net.fight_op({"op": "next"})
+	await _frames(6)
+	de = _entry(net, "d1")
+	var rech: Array = net.combat_log.filter(func(x): return str(x.get("what", "")) == "Fire Breath recharge")
+	ok("Arvo's turn: no nudge, its legendary actions back, Fire Breath's d6 rolled for the DM only",
+		str(net.fight.cur) == "d1" and _nudge(mv) == null and not de.has("leg") and not de.has("leg_once") and rech.size() == 1 and rech[0].get("dm_only", false)
+		and (de.has("spent") != rech[0].get("ok", false)), [de, rech])
+	ok("…its card shows 4 of 4 again", "LEGENDARY ACTIONS · 4 of 4 left" in _labels(mv._card_node), _labels(mv._card_node))
+	# Its own turn ending asks nothing (only after another's); after the kobold's, Not now: quiet till the next round.
+	net.fight_op({"op": "next"})
+	await _frames(6)
+	ok("Arvo's own turn ended: no nudge", _nudge(mv) == null, _labels(_nudge(mv)) if _nudge(mv) != null else [])
+	net.fight_op({"op": "next"})
+	await _frames(6)
+	nd = _nudge(mv)
+	ok("the kobold's turn ended: asked again (4 left)", nd != null and "Kobold's turn ended." in _labels(nd) and "Arvo: a legendary action? (4 left)" in _labels(nd), _labels(nd) if nd != null else [])
+	var quiet := _panel_of(nd, "Not now")
+	if quiet != null:
+		_tap(quiet)
+	await _frames(4)
+	net.fight_op({"op": "next"})
+	await _frames(6)
+	ok("Not now: no more asking this round (the bandit's turn ended too)", _nudge(mv) == null and int(net.fight.round) == 2 and str(net.fight.cur) == "g1", [_nudge(mv), net.fight.round, net.fight.cur])
+	# A save on its card: Succeed instead with Legendary Resistance.
+	mv._sel = mv._token_index("d1")
+	var cs: Dictionary = load("res://ui/dm_card.gd")._state(mv, dk)
+	cs["checks"] = true
+	mv._show_token_bar()
+	await _frames(4)
+	var dex: Control = null
+	for l in mv._card_node.find_children("*", "Label", true, false):
+		if l.text.begins_with("DEX save "):
+			dex = l
+	while dex != null and not (dex is PanelContainer):
+		dex = dex.get_parent()
+	if dex != null:
+		_tap(dex)
+	await _frames(4)
+	var lrc := _panel_of(mv._card_node, "Succeed instead · Legendary Resistance (4 left)")
+	ok("a DEX save on its card offers Legendary Resistance (4 left)", lrc != null, _labels(mv._card_node))
+	if lrc != null:
+		_tap(lrc)
+	await _frames(4)
+	labs = _labels(mv._card_node)
+	ok("Succeed instead: one used (3 of 4 left today), said on the card, New day to give them back", int(dk.get("lr", 0)) == 1 and "Legendary Resistance: 3 of 4 left today" in labs
+		and labs.any(func(x): return x.begins_with("Arvo uses Legendary Resistance: succeeds instead")) and "New day" in labs, labs)
+	# A player's spell it fails the save against (DC 40): the DM's card offers Legendary Resistance too.
+	var HitCard = load("res://ui/hit_card.gd")
+	HitCard.player_attack(self, mv.t, {"to_id": "d1", "save": true, "save_ab": "DEX", "dc": 40, "dmg": 30, "type": "cold", "attack": "Ice Storm", "who": "Eri", "dev": "dev-eri"}, net)
+	await _frames(4)
+	var cards: Node = root.get_node_or_null("HitCards")
+	var lr_opt := _panel_of(cards, "Legendary Resistance (3 left): 15")
+	ok("a player's Ice Storm, its save failed: Legendary Resistance (3 left) is one of the DM's choices", lr_opt != null, _labels(cards) if cards != null else [])
+	if lr_opt != null:
+		_tap(lr_opt)
+	await _frames(4)
+	ok("picked: it succeeds instead, half damage, one more used", int(dk.get("lr", 0)) == 2 and "Arvo succeeds instead" in _labels(cards), [dk.get("lr"), _labels(cards) if cards != null else []])
+	var fail_opt := _panel_of(cards, "It fails the save: 30")
+	if fail_opt != null:
+		_tap(fail_opt)
+	await _frames(4)
+	ok("the DM changes the call back to a fail: that one's given back", int(dk.get("lr", 0)) == 1, dk.get("lr"))
+	if cards != null:
+		cards.queue_free()
+	mv._show_token_bar()
+	await _frames(4)
+	var nday := _panel_of(mv._card_node, "New day")
+	if nday != null:
+		_tap(nday)
+	await _frames(4)
+	ok("New day: all 4 back", int(dk.get("lr", 0)) == 0 and "Legendary Resistance: 4 of 4 left today" in _labels(mv._card_node), _labels(mv._card_node))
+	net.fight_op({"op": "end"})
+	await _frames(4)

@@ -404,6 +404,19 @@ func _initialize() -> void:
 	eq("a breath comes back on a 5 or 6 (\"Recharge 5–6\", both years)", [rd24.actions.filter(func(a): return a.name == "Fire Breath")[0].get("usage"),
 		int(rd24.actions.filter(func(a): return a.name == "Fire Breath")[0].get("recharge", 0)), Mon.stats("adult-red-dragon", "2014").actions.filter(func(a): return a.name == "Fire Breath")[0].get("usage")],
 		["Recharge 5–6", 5, "Recharge 5–6"])
+	var rd14: Dictionary = Mon.stats("adult-red-dragon", "2014")
+	var legs24: Array = rd24.legendary
+	eq("legendary counts: Legendary Resistance a day (2024 3, 4 in its lair; 2014 3; a goblin none), what a legendary action costs, once a round, a breath's d6",
+		[Mon.lr_per_day(rd24), Mon.lr_per_day(rd14), Mon.lr_per_day(gwar), Mon.lr_left(rd24, 1, true), Mon.leg_left(rd24, 2, false), Mon.leg_left(rd24, 5, true),
+		rd14.legendary.map(func(a): return Mon.leg_cost(a)), legs24.map(func(a): return Mon.leg_once(a)),
+		Mon.recharge_of({"name": "Bite"}), Mon.recharge_of({"name": "Spit", "usage": "Recharge 6"}), Mon.recharge_of({"name": "Breath Weapon (Recharge 4-6)"})],
+		[[3, 4], [3], [], [3, 4], [1, 3], [0, 4], [1, 1, 2], [true, true, false], 0, 6, 4])
+	var fe := {"id": "d", "leg": 2, "leg_once": ["Fiery Rays"], "spent": {"Fire Breath": 5, "Spit": 6}}
+	var dice := [5, 3]
+	var rolled: Array = Fight.turn_start(fe, func(): return dice.pop_front())
+	eq("its turn: legendary actions back, each spent breath rolls its d6 (a 5 brings Fire Breath back, a 3 doesn't bring Spit)",
+		[rolled, fe.has("leg"), fe.has("leg_once"), fe.get("spent")],
+		[[{"name": "Fire Breath", "d": 5, "back": true}, {"name": "Spit", "d": 3, "back": false}], false, false, {"Spit": 6}])
 	Ed.lock = "2024"
 	var rd_text: String = AgentTools.dm_monster_text("adult red dragon")
 	Ed.lock = ""

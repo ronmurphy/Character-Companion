@@ -735,6 +735,25 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "") -> Dict
 		return {"name": str(tk.get("name", "")), "art": str(tk.get("art", "")), "was": was, "hp": int(tk.hp), "hp_max": mx}
 	return {}
 
+# The DM sets a monster's own counts on the table's map (lr: Legendary Resistance used today; lair:
+# in its lair), for every device. 0 and false are kept as such here, so a guest DM's change is sent.
+func token_put(id: String, fields: Dictionary) -> void:
+	if id == "" or not is_dm():
+		return
+	var toks := table_tokens()
+	for tk in toks:
+		if tk is Dictionary and str(tk.get("id", "")) == id:
+			for k in fields:
+				if k in ["lr", "lair"]:
+					tk[k] = fields[k]
+			if role == "host":
+				_saved()
+				_send_tokens()
+			elif role == "guest":
+				dm_tokens(shared_file, toks)
+			map_changed.emit()
+			return
+
 # A token on the table's map, by id, or {}.
 func table_token(id: String) -> Dictionary:
 	for tk in table_tokens():
@@ -1735,6 +1754,40 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var cur: Dictionary = Fight.entry(fight, str(fight.cur))
 			cur.erase("reacted")  # its turn: its reaction is back
 			_fight_log(("Round %d. " % int(fight.round) if r.new_round else "") + "%s's turn." % str(cur.get("name", "?")))
+			# A monster's turn: its legendary actions back, and a d6 for each spent breath (Recharge 5–6),
+			# rolled where only the DM sees it ("DMs roll in secret").
+			for x in Fight.turn_start(cur):
+				log_put({"k": "check", "who": str(cur.get("name", "?")), "what": "%s recharge" % str(x.name), "total": int(x.d),
+					"said": "d6 (%d): %s" % [int(x.d), "it's back" if x.back else "not yet"], "ok": x.back, "dm_only": true,
+					"at": Time.get_unix_time_from_system()})
+		"leg":
+			# A monster's counts (ui/dm_card.gd, the user's pick B, 2026-12-12, mockups/shots/app/
+			# legendary-options.jpg), in the fight so a second DM sees them too: k "use" a legendary
+			# action (n: its cost; once: a 2024 one taken once a round), "spend" a breath (n: the d6 it
+			# comes back on), "back" a breath ready again by hand. Back by themselves at its turn ("next").
+			if not dm_ok or e.is_empty() or str(e.get("dev", "")) != "":
+				return
+			var nm := str(op.get("name", "")).substr(0, 60)
+			match str(op.get("k", "")):
+				"use":
+					e["leg"] = maxi(0, int(e.get("leg", 0)) + clampi(int(op.get("n", 1)), -4, 4))
+					if op.get("once", false) == true and nm != "":
+						if not (e.get("leg_once") is Array):
+							e["leg_once"] = []
+						if not (nm in e.leg_once):
+							e.leg_once.append(nm)
+					if int(op.get("n", 1)) > 0 and nm != "":
+						_fight_log("%s: %s (a legendary action)." % [str(e.get("name", "?")), nm])
+				"spend":
+					if nm != "":
+						if not (e.get("spent") is Dictionary):
+							e["spent"] = {}
+						e.spent[nm] = clampi(int(op.get("n", 6)), 2, 6)
+				"back":
+					if e.get("spent") is Dictionary:
+						e.spent.erase(nm)
+						if e.spent.is_empty():
+							e.erase("spent")
 		"init":
 			if e.is_empty() or not (dm_ok or own):
 				return
@@ -2858,6 +2911,17 @@ func _dm_tokens(list: Array, gone: Array, order: Array = []) -> void:
 		for k in ["hp", "hp_max"]:
 			if x.has(k):
 				tk[k] = clampi(int(x[k]), 0, 100000)
+		# Legendary Resistance used today, and in its lair (ui/dm_card.gd): 0 and false clear them.
+		if x.has("lr"):
+			if int(x.lr) > 0:
+				tk["lr"] = clampi(int(x.lr), 0, 9)
+			else:
+				tk.erase("lr")
+		if x.has("lair"):
+			if x.lair == true:
+				tk["lair"] = true
+			else:
+				tk.erase("lair")
 	var out := gone.map(func(x): return str(x))
 	for i in range(rec.tokens.size() - 1, -1, -1):
 		var tk = rec.tokens[i]

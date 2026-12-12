@@ -187,6 +187,24 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 	f.cur = nxt
 	return out
 
+# The start of a monster's turn (e: its entry): its legendary actions come back, and each spent
+# breath rolls its d6 ("Recharge 5–6": back on a 5 or 6). Returns [{name, d, back}], the rolls.
+static func turn_start(e: Dictionary, d6 := Callable()) -> Array:
+	e.erase("leg")
+	e.erase("leg_once")
+	var out := []
+	if not (e.get("spent") is Dictionary):
+		return out
+	for nm in (e.spent as Dictionary).keys():
+		var d: int = int(d6.call()) if d6.is_valid() else randi_range(1, 6)
+		var back := d >= int(e.spent[nm])
+		if back:
+			e.spent.erase(nm)
+		out.append({"name": str(nm), "d": d, "back": back})
+	if (e.spent as Dictionary).is_empty():
+		e.erase("spent")
+	return out
+
 # A condition on, with rounds left (-1: until removed), or off.
 static func set_cond(f: Dictionary, id: String, n: String, on: bool, left := -1) -> bool:
 	var e := entry(f, id)

@@ -11,6 +11,7 @@
 # railroll | railcast: folded, the rail's first attack / first spell tapped (its message over the map).
 # mappick: + Token's monster pictures, and monster tokens on the map.
 # mapcard24 | mapcard24look: a 2024 table, the DM taps an adult red dragon: its card / its stat block.
+# fightleg: a 2024 adult red dragon in a fight, in its lair: its card counts what it used; the nudge after the goblin's turn.
 # mappick24 | mapswap: a 2024 table: + Token's year switch on All / the swap card for 2014 monsters.
 # fightdown | fightdownlist | fightdowndm | fightstable (the third success rolled): down at 0 HP: my turn's death save (bar; list after a roll), the DM's view.
 # fightbar | fightlist | fightturn | fightask | fightdm | fightphone | fightlistturn: a fight (ui/turn_ui.gd), made up:
@@ -158,7 +159,7 @@ func _run() -> void:
 			await process_frame
 			continue
 		tb.float_rect = Rect2(1465 - 400 - 32, 24, 400, 760)
-		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "mapcard24", "mapcard24look", "mappick24", "mapswap", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightmonsterwalls", "fightopp", "fightrisk", "fightriskdm", "fightriskfar", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
+		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "mapcard24", "mapcard24look", "mappick24", "mapswap", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightmonsterwalls", "fightleg", "fightopp", "fightrisk", "fightriskdm", "fightriskfar", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
 		tb.panel_w = 560.0 if spec == "wide" else 400.0
 		tb.folded = spec in ["folded", "slid", "maprail", "railroll", "railcast", "railstatus", "railhigher", "railchip"]
 		tb.slid = false
@@ -549,6 +550,8 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 		toks[2]["hp"] = 0
 		toks[3]["name"] = "Sela"
 		toks[3]["owner"] = "y"
+		if spec == "fightleg":
+			toks[2] = {"name": "Arvo", "art": "adult-red-dragon", "ed": "2024", "hp": 190, "lair": true, "lr": 1}
 		if spec in ["fightpick", "fightpickfar"]:
 			for k in 6:
 				toks.append({"name": "Bandit %d" % (k + 1), "art": "bandit"})
@@ -574,7 +577,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			Fight.set_init(f, "t0", 19, 16)
 			Fight.next(f)
 			f.round = 2
-		if spec in ["fightbar", "fightlist", "fightdm", "fightopp"]:
+		if spec in ["fightbar", "fightlist", "fightdm", "fightopp", "fightleg"]:
 			f.cur = "t3"
 		if spec in ["fightmonster", "fightmonsterwalls", "fightadv", "fightadvpick", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightlistpick", "fightlistatk", "fightbaratk"]:
 			f.cur = "t1"
@@ -722,6 +725,18 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 				st.send["dm_call"] = "miss"
 			mv._sel = 1
 			mv._show_token_bar()
+		if spec == "fightleg":
+			# A legendary monster's counts (the user's pick B with D, 2026-12-12): Arvo's card in its
+			# lair, Fiery Rays and Fire Breath used, one Legendary Resistance gone; the nudge after
+			# the goblin's turn.
+			var mv = tb.map_view
+			var le: Dictionary = Fight.entry(f, "t2")
+			le["leg"] = 1
+			le["leg_once"] = ["Fiery Rays"]
+			le["spent"] = {"Fire Breath": 5}
+			mv._sel = 2
+			mv._show_token_bar()
+			mv._leg_nudge(net, "t1", "t3")
 		# An opportunity attack (ui/opp_card.gd, the user's pick A, 2026-12-11): on the DM's
 		# screen as Sela leaves the goblin's reach (its Scimitar); on a phone, Snag's card as the
 		# goblin leaves his (his melee weapons).

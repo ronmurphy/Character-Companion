@@ -289,7 +289,7 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> void:
 			# 2026-12-09). Its resistances count. A token with no stat block: the DM's call, as before.
 			var M = load("res://core/monsters.gd")
 			var tk: Dictionary = net.table_token(str(r.get("target_id", ""))) if net != null else {}
-			var st: Dictionary = M.stats(str(tk.get("art", "")))
+			var st: Dictionary = M.of(tk)
 			var typ := str(r.get("type", ""))
 			var n := int(r.get("dmg", 0))
 			var nh := n / 2
@@ -376,7 +376,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) ->
 	var M = load("res://core/monsters.gd")
 	var id := str(r.get("to_id", ""))
 	var tk: Dictionary = net.table_token(id)
-	var st: Dictionary = M.stats(str(tk.get("art", "")))
+	var st: Dictionary = M.of(tk)
 	var ac := int(tk.get("ac", st.get("ac", 0)))
 	var n := int(r.get("dmg", 0))
 	var typ := str(r.get("type", ""))
@@ -412,6 +412,11 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) ->
 			s.how = "roll its save; tap if it saved"
 		var half: Array = M.after_defences(st, n / 2 if r.get("half", true) else 0, typ)
 		s["options"] = [{"t": "It fails the save", "k": full[0], "on": true}, {"t": "It saved", "k": half[0], "on": false}]
+		# A legendary monster may succeed instead (the user's pick B, 2026-12-12): one of its Legendary
+		# Resistance a day, counted on its token.
+		var lr: Array = M.lr_left(st, int(tk.get("lr", 0)), tk.get("lair", false) == true)
+		if lr.size() and int(lr[0]) > 0:
+			s.options.append({"t": "Legendary Resistance (%d left)" % int(lr[0]), "k": half[0], "on": false, "lr": true})
 		if half[0] > 0:
 			s.options.append({"t": "Undo", "k": 0, "on": false, "undo": true})
 	else:
@@ -445,7 +450,7 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 	var want := int(s.options[k].k)
 	var tk: Dictionary = {} if s.missing else net.table_token(s.id)
 	if not tk.is_empty():
-		var mx := int(tk.get("hp_max", load("res://core/monsters.gd").stats(s.art).get("hp", 1)))
+		var mx := int(tk.get("hp_max", load("res://core/monsters.gd").of(tk).get("hp", 1)))
 		var now := int(tk.get("hp", mx))
 		if not s.has("was"):
 			s["was"] = now
@@ -458,6 +463,15 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 		s["lost"] = h0 - to
 		s["hp"] = int(tk.get("hp", to))
 		s["hp_max"] = mx
+	# Legendary Resistance: one used when it's picked, given back when the DM picks another.
+	var lr_on: bool = s.options[k].get("lr", false) == true
+	if lr_on != (s.get("lr_used", false) == true) and not tk.is_empty():
+		net.token_put(s.id, {"lr": maxi(0, int(tk.get("lr", 0)) + (1 if lr_on else -1))})
+		s["lr_used"] = lr_on
+		if lr_on:
+			s.how = str(s.how) + " · Legendary Resistance"
+		else:
+			s.how = str(s.how).replace(" · Legendary Resistance", "")
 	s.applied = want
 	s.pick = k
 	_dm_log(net, s)
@@ -585,6 +599,8 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 	match str(s.kind):
 		"save":
 			title = ("%s fails the save" if o.on else ("%s saves" if not o.get("undo", false) else "Undone: %s")) % s.to
+			if o.get("lr", false):
+				title = "%s succeeds instead" % s.to
 		_:
 			title = ("%s hits %s" % [s.who, s.to]) if o.on else ("%s misses %s" % [s.who, s.to] if not o.get("undo", false) else "Undone: %s" % s.to)
 	var col: Color = t.danger if dmg > 0 else t.text2
@@ -841,7 +857,7 @@ static func grapple_escape(net, id: String) -> Dictionary:
 	if e.is_empty():
 		return {}
 	var G = load("res://core/grapple.gd")
-	var st: Dictionary = load("res://core/monsters.gd").stats(str(net.table_token(id).get("art", "")))
+	var st: Dictionary = load("res://core/monsters.gd").of(net.table_token(id))
 	var side: Dictionary = G.monster_side(st, {"rules": "2014"})  # an escape is a check in both rule sets
 	var d := randi_range(1, 20)
 	var tot: int = d + int(side.bonus)
