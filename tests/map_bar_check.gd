@@ -286,6 +286,20 @@ func _menu_checks(mv: Control, net) -> void:
 		_tap(stop[0])
 	await _frames()
 	ok("menu: Ruler × stops it, and it leaves the bar", not mv._ruler_on and not _names(mv).has("Ruler  ×"), _names(mv))
+	# A right-click while measuring puts it away, no menu (the user, 2026-12-11); the next one opens the menu.
+	await _click(mv, sp)
+	await _menu_tap(mv, "Menu_Measurefromhere")
+	await _click(mv, far)
+	ok("menu: measuring, a right-click stops it and opens no menu", not mv._ruler_on and _menu_rows(mv).is_empty() and not _names(mv).has("Ruler  ×"), [mv._ruler_on, _menu_rows(mv)])
+	await _click(mv, sp)
+	ok("menu: …and the next right-click opens the menu", _menu_rows(mv).has("Menu_Measurefromhere"), _menu_rows(mv))
+	await _menu_tap(mv, "Menu_Measurefromhere")
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	Input.parse_input_event(esc)
+	await _frames()
+	ok("menu: Esc stops it too", not mv._ruler_on, mv._ruler_on)
 	await _click(mv, at)
 	await _menu_tap(mv, "Menu_Measurefromhere")
 	ok("menu: measuring from a token counts from it", mv._ruler_tok == "gm" and mv._ruler[0] == Vector2i(3, 2), [mv._ruler_tok, mv._ruler])

@@ -1375,7 +1375,13 @@ func measure_from(sq: Vector2i, tok_id := "") -> void:
 	_ruler = [sq, sq]
 	_rebuild_bar()
 	_canvas.queue_redraw()
-	map_note("Drag or tap where to. Ruler on the bar stops it.", Callable(), 4.0)
+	map_note("Drag or tap where to. Ruler × on the bar stops it." if OS.has_feature("mobile") else "Click or drag where to. Right-click, Esc or Ruler × on the bar stops it.", Callable(), 5.0)
+
+# Esc puts the ruler away too (before the Map screen's Esc, which closes it).
+func _unhandled_input(ev: InputEvent) -> void:
+	if _ruler_on and ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		stop_ruler()
 
 func stop_ruler() -> void:
 	_ruler_on = false
@@ -2098,7 +2104,12 @@ func _on_input_inner(ev: InputEvent) -> void:
 				else:
 					_up(ev.position)
 			MOUSE_BUTTON_RIGHT:
-				if ev.pressed and area_place == null:
+				if ev.pressed and _ruler_on:
+					# Measuring: a right-click puts the ruler away (the user, 2026-12-11 at the table:
+					# "people have issues making the ruler go away"); the next one opens the menu again.
+					_hold_stop()
+					stop_ruler()
+				elif ev.pressed and area_place == null:
 					_hold_stop()
 					MapMenu.open(self, ev.position)
 			MOUSE_BUTTON_WHEEL_UP:
@@ -2421,7 +2432,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
 const LEAVE := ["All targets", "Tools", "Notes", "Rewards", "Send a note", "Ask", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
-	"Ruler", "Fit", "Light", "Back to my token", "History", "DM"]
+	"Fit", "Light", "Back to my token", "History", "DM", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
 
