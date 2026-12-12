@@ -1933,15 +1933,30 @@ func _bonus_undo() -> String:
 
 # The open character's sheet (ui/sheet.gd): its rolls do the attack or spell, target and all.
 func _sheet():
+	return pick_sheet(get_tree(), ch)
+
+# The sheet the strip's actions go through: this character's, the one on screen. The table view
+# has two, the area's (hidden while the map fills the screen) and the panel's; a pop-up on the
+# hidden one is never seen (2026-12-11 at the table: Ice Knife with no level 1 slot left said
+# nothing, though "Cast it with a higher slot?" was asked). Folded to the rail, the panel's slides
+# out for it (Sheet.reveal).
+static func pick_sheet(tree: SceneTree, c: Dictionary):
+	var mine := []
 	var any = null
-	for sh in get_tree().get_nodes_in_group("cc_sheets"):
+	for sh in tree.get_nodes_in_group("cc_sheets"):
 		if not (sh.s is Dictionary) or sh.s.is_empty():
 			continue
-		if is_same(sh.ch, ch):
-			return sh
-		if any == null:
+		if is_same(sh.ch, c):
+			mine.append(sh)
+		elif any == null:
 			any = sh
-	return any
+	for sh in mine:
+		if sh.is_visible_in_tree():
+			return sh
+	for sh in mine:
+		if sh.reveal.is_valid():
+			return sh
+	return mine[0] if mine.size() else any
 
 # The map's hold menu on someone else's token, your turn: "Attack it ›" (ui/map_menu.gd) aimed at
 # it, and this opens Attack with… with it as the target.

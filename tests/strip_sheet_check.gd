@@ -1,0 +1,59 @@
+# The turn strip's actions go through the sheet on screen (ui/turn_ui.gd pick_sheet). The table view
+# has two sheets: the area's, hidden while the map fills the screen, and the panel's. At the first
+# game (2026-12-11) Ice Knife with no level 1 slot left said nothing: "Cast it with a higher slot?"
+# opened on the hidden sheet. Run: godot --headless -s res://tests/strip_sheet_check.gd -- <D&D Beyond JSON>
+extends SceneTree
+
+var fails := 0
+
+func ok(what: String, cond: bool, got = null) -> void:
+	print(("PASS " if cond else "FAIL ") + what + ("" if cond else "  got: " + str(got)))
+	if not cond:
+		fails += 1
+
+func _seen(n: Node, text: String) -> bool:
+	for c in n.find_children("*", "Label", true, false):
+		if text in str(c.text) and c.is_visible_in_tree():
+			return true
+	return false
+
+func _init() -> void:
+	var ch: Dictionary = load("res://core/import_ddb.gd").convert(JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0])))
+	var TU = load("res://ui/turn_ui.gd")
+	var Play = load("res://core/play.gd")
+	var tb = load("res://ui/table.gd").new().setup(ch)
+	root.add_child(tb)
+	tb.size = Vector2(1340, 744)
+	for i in 6:
+		await process_frame
+	ok("the map floating over the screen: the panel's sheet (the area's is hidden)", TU.pick_sheet(self, ch) == tb.panel_sheet and tb.panel_sheet.is_visible_in_tree())
+	tb.mode = "left"
+	tb._layout()
+	await process_frame
+	ok("docked: the area's sheet, on screen", TU.pick_sheet(self, ch) == tb.area_sheet and tb.area_sheet.is_visible_in_tree())
+	tb.folded = true
+	tb._layout()
+	await process_frame
+	ok("folded to the rail: the panel's, which slides out", TU.pick_sheet(self, ch) == tb.panel_sheet and tb.panel_sheet.reveal.is_valid())
+	tb.folded = false
+	tb.mode = "float"
+	tb._layout()
+	await process_frame
+	# A level 1 spell with its slots spent and a higher slot left: the question shows on screen.
+	var sh = TU.pick_sheet(self, ch)
+	# The sample is a warlock (pact slots): ordinary slots instead, level 1 and level 2.
+	ch["spellSlots"] = {"standard": [{"level": 1, "max": 2, "used": 0}, {"level": 2, "max": 1, "used": 0}]}
+	var at := -1
+	for i in ch.spells.size():
+		if int(sh.s.spells[i].level) == 1 and sh.s.spells[i].prepared and Play.cast_options(ch, i).any(func(o): return o.level > 1 and o.left > 0):
+			at = i
+			break
+	ok("a prepared level 1 spell, with a level 2 slot left", at >= 0, at)
+	if at >= 0:
+		for sl in ch.spellSlots.standard:
+			if int(sl.level) == 1:
+				sl["used"] = int(sl.max)
+		sh.rail_cast(at)
+		await process_frame
+		ok("no level 1 slot left: \"Cast it with a higher slot?\" is on screen", _seen(root, "Cast it with a higher slot?"))
+	quit(1 if fails else 0)
