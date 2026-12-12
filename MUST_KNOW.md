@@ -146,8 +146,11 @@ using it. Reliability matters more than new features: a bad night can lose the t
 - **Cards over every screen:** `ui/hit_card.gd`, `ui/target_pick.gd`, `ui/heal_pick.gd`,
   `ui/opp_card.gd`, `ui/save_ask.gd`, `ui/save_call.gd`, `ui/door_card.gd`,
   `ui/familiar_note.gd`.
-- **Monsters:** `core/monsters.gd` reads `data/srd_monsters.json` plus the DM's own
-  `Documents/CharacterCompanion/Monsters/monsters.json`, with pictures beside it.
+- **Monsters:** `core/monsters.gd` reads `data/srd_monsters.json` (2014) or
+  `data/srd_monsters_2024.json` (2024) plus the DM's own
+  `Documents/CharacterCompanion/Monsters/monsters.json`, with pictures beside it. The map's
+  monsters follow the table's rules (2014 when it's "each sheet's own"); a player's own (Wild
+  Shape) follow their sheet's year.
   `core/token_copy.gd` copies a token at full HP.
 - **Wizard:** see section 8.
 
@@ -170,7 +173,8 @@ rename) and keep a `.bak`. The top level:
 - `maps`: the character's saved battle maps
 - `ddbBase`: the last download's gear, so Refresh can tell the player's changes from D&D Beyond's
 
-**Data files** (`data/`): `srd_monsters.json`, `srd_spells.json` (SRD 5.1 and 5.2, made by
+**Data files** (`data/`): `srd_monsters.json`, `srd_monsters_2024.json`, `srd_spells.json`,
+`srd_magic_items.json` (SRD 5.1 and 5.2, made by
 `tools/srd_*.py`), `checks.json` (skill checks: ability, DC, cost, effect) and `in_app.json`
 (what a spell does on the map, e.g. Misty Step teleports 30 ft). The DM's or player's own
 `in_app.json` and `monsters.json` add to them, for homebrew the public app can't carry.

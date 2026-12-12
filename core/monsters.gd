@@ -1,11 +1,37 @@
-# The SRD 5.1 stat blocks of the monsters with a picture (data/srd_monsters.json, CC-BY-4.0:
-# System Reference Document 5.1 by Wizards of the Coast LLC; shaped from 5e-bits/5e-database).
+# The SRD creatures' stat blocks, each year's own (CC-BY-4.0: the System Reference Document 5.1
+# and 5.2 by Wizards of the Coast LLC; shaped from 5e-bits/5e-database by tools/srd_monsters.py):
+# data/srd_monsters.json, the 2014 rules, and data/srd_monsters_2024.json, the 2024 rules.
+# Which year (the user, 2026-12-12: "have the player report what rules set it's using and then use
+# that monster or item… so a 2014 char only sees 2014 everything, even if the DM plays a 2024. this
+# will encourage the DM to lock down a rules set, then the player has to adjust. not the DM"):
+# - the map's monsters (the DM's): the table's rules (table_year), the same on every device there;
+# - a player's own (Wild Shape's beasts): the sheet's year (core/edition.gd of), passed in.
+# A key the year doesn't have (a 2014 goblin on a table now playing 2024) gets the other year's.
 extends RefCounted
 
+const Edition := preload("res://core/edition.gd")
 const FILE := "res://data/srd_monsters.json"
-static var _all := {}
+const FILE_2024 := "res://data/srd_monsters_2024.json"
+static var _years := {}  # "2014" / "2024" → {key: stat block}, the player's own in both
 static var _mine := {}  # keys from the player's own file
 static var dir := ""  # tests: their own folder
+# The DM's screen away from a table: the rules the DM's table plays (main.gd show_dm, set_house).
+static var dm_year := ""
+
+# The 2014 creatures the picker leads with, by their 2024 names (SRD 5.2 renamed them).
+const NAMES_2024 := {"goblin": "goblin-warrior", "hobgoblin": "hobgoblin-warrior", "bugbear": "bugbear-warrior",
+	"kobold": "kobold-warrior", "gnoll": "gnoll-warrior", "sahuagin": "sahuagin-warrior", "minotaur": "minotaur-of-baphomet",
+	"poisonous-snake": "venomous-snake", "giant-poisonous-snake": "giant-venomous-snake", "giant-sea-horse": "giant-seahorse"}
+
+# The map's monsters' year: the table's rules; "each sheet's own" (and away from a table, a
+# player's device) is 2014, what the group played before 2024 came in.
+static func table_year() -> String:
+	if Edition.lock in Edition.EDITIONS:
+		return Edition.lock
+	return dm_year if dm_year in Edition.EDITIONS else "2014"
+
+static func _year(year: String) -> String:
+	return year if year in Edition.EDITIONS else table_year()
 
 # The player's own monsters (the user, 2026-12-06: "a monsters.json would mean the player could add
 # in more with their own editor"): Documents/CharacterCompanion/Monsters/monsters.json, the same
@@ -23,11 +49,14 @@ const ALL_FILES := "android.permission.MANAGE_EXTERNAL_STORAGE"
 static func blocked() -> bool:
 	return OS.get_name() == "Android" and dir == "" and not (ALL_FILES in OS.get_granted_permissions())
 
-static func all() -> Dictionary:
-	if _all.is_empty():
-		var d = JSON.parse_string(FileAccess.get_file_as_string(FILE))
+# A year's stat blocks ("": the table's), the player's own added.
+static func all(year := "") -> Dictionary:
+	var y := _year(year)
+	if not _years.has(y):
+		var one := {}
+		var d = JSON.parse_string(FileAccess.get_file_as_string(FILE_2024 if y == "2024" else FILE))
 		if d is Dictionary and d.get("monsters") is Dictionary:
-			_all = d.monsters
+			one = d.monsters
 		var path := my_dir().path_join("monsters.json")
 		if FileAccess.file_exists(path):
 			var u = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -37,14 +66,25 @@ static func all() -> Dictionary:
 				for k in u:
 					if u[k] is Dictionary and str(k) != "" and not str(k).begins_with("_"):
 						var key := str(k).to_lower().replace(" ", "-")
-						_all[key] = u[k]
+						one[key] = u[k]
 						_mine[key] = true
-	return _all
+		_years[y] = one
+	return _years[y]
+
+# The picker's leading creatures in a year: by their 2024 names, and only those it has.
+static func in_year(keys: Array, year := "") -> Array:
+	var y := _year(year)
+	var out := []
+	for k in keys:
+		var key: String = NAMES_2024.get(k, k) if y == "2024" else k
+		if all(y).has(key) and not (key in out):
+			out.append(key)
+	return out
 
 # Every monster the picker offers: the app's, then the player's own new ones.
-static func keys(bundled: Array) -> Array:
-	var out := bundled.duplicate()
-	for k in all():
+static func keys(bundled: Array, year := "") -> Array:
+	var out := in_year(bundled, year)
+	for k in all(year):
 		if _mine.has(k) and not (k in out):
 			out.append(k)
 	return out
@@ -70,11 +110,15 @@ static func my_pic(key: String) -> Texture2D:
 # Read the files again at the next ask. Not reload(): that name is Godot's own Script.reload(),
 # which recompiled the script instead (found 2026-12-09).
 static func forget() -> void:
-	_all = {}
+	_years = {}
 	_mine = {}
 
-static func stats(key: String) -> Dictionary:
-	var m = all().get(key)
+# A creature's stat block in a year ("": the table's), else the other year's.
+static func stats(key: String, year := "") -> Dictionary:
+	var y := _year(year)
+	var m = all(y).get(key)
+	if not (m is Dictionary):
+		m = all("2014" if y == "2024" else "2024").get(key)
 	return m if m is Dictionary else {}
 
 # Squares a creature of this size covers on a side (5e: Large 2 × 2, Huge 3 × 3, Gargantuan

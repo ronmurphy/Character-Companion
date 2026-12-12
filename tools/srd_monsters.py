@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
-"""Builds app/data/srd_monsters.json: every SRD 5.1 creature's stat block, in the app's shape
-(core/monsters.gd). Source: 5e-bits/5e-database's 5e-SRD-Monsters.json (the System Reference
-Document 5.1 by Wizards of the Coast LLC, CC-BY-4.0; the project MIT). Only the SRD: nothing else.
+"""Builds app/data/srd_monsters.json (the 2014 rules, SRD 5.1) and app/data/srd_monsters_2024.json
+(the 2024 rules, SRD 5.2): every SRD creature's stat block, in the app's shape (core/monsters.gd).
+Source: 5e-bits/5e-database's 5e-SRD-Monsters.json (the System Reference Document 5.1 and 5.2 by
+Wizards of the Coast LLC, CC-BY-4.0; the project MIT). Only the SRD: nothing else.
   curl -sfL -o /tmp/srd/m.json https://raw.githubusercontent.com/5e-bits/5e-database/main/src/2014/en/5e-SRD-Monsters.json
   python3 -I app/tools/srd_monsters.py /tmp/srd/m.json app/data/srd_monsters.json
-Each gets "group": creature (beasts), npc (humanoids) or monster (the rest), for the + Token chips."""
-import json, sys
+  curl -sfL -o /tmp/srd/m24.json https://raw.githubusercontent.com/5e-bits/5e-database/main/src/2024/en/5e-SRD-Monsters.json
+  python3 -I app/tools/srd_monsters.py /tmp/srd/m24.json app/data/srd_monsters_2024.json 2024
+Each gets "group": creature (beasts), npc (humanoids) or monster (the rest), for the + Token chips.
+2024 adds "bonus" (bonus actions) and "gear"; its spellcasting lists its spells in the text, and
+damage that counts only sometimes ("plus 2 (1d4) if the attack roll had Advantage", "or 12 (2d8 + 3)
+if the target is Grappled") is left out of what the Roll button rolls (it stays in the text)."""
+import json, re, sys
+
+Y2024 = len(sys.argv) > 3 and sys.argv[3] == "2024"
 
 AB = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]
 SHORT = {"STR": "STR", "DEX": "DEX", "CON": "CON", "INT": "INT", "WIS": "WIS", "CHA": "CHA"}
@@ -52,23 +60,62 @@ def dmg_list(d):
                 out.append({"dice": opts[0]["damage_dice"].replace(" ", ""), "type": opts[0]["damage_type"]["name"].lower()})
     return out
 
+DMG = re.compile(r"(\d+)(?: \((\d+d\d+(?:\s*[+\u2212-]\s*\d+)?)\))? ([A-Z][a-z]+) damage")
+
+# 2024: the damage the hit (or the failed save) always does, read from the text: an "or N (…)"
+# alternative and an extra "plus N (…) … if / while / when …" are left out. None: no such clause.
+def text_dmg(desc):
+    m = re.search(r"\b(?:Hit|Failure): ", desc)
+    if not m:
+        return None
+    end = re.search(r"\.(?=\s+[A-Z]|\s*$)", desc[m.end():])
+    clause = desc[m.end(): m.end() + end.start()] if end else desc[m.end():]
+    found = list(DMG.finditer(clause))
+    out = []
+    for i, f in enumerate(found):
+        before = clause[found[i - 1].end() if i else 0: f.start()]
+        after = clause[f.end(): found[i + 1].start() if i + 1 < len(found) else len(clause)]
+        after = re.split(r"[,;\u2014]", after)[0]
+        if i and (re.search(r"\bor\s*$", before) or re.search(r"\b(if|while|when|unless)\b", after)):
+            continue
+        dice = (f.group(2) or f.group(1)).replace(" ", "").replace("\u2212", "-")
+        out.append({"dice": dice, "type": f.group(3).lower()})
+    return out
+
+def spells_text(sc):
+    by = {}
+    for sp in sc.get("spells", []):
+        u = sp.get("usage", {})
+        k = "At will" if u.get("type") == "at will" else ("%d/day each" % u.get("times", 1) if u.get("type") == "per day" else u.get("type", "").capitalize())
+        by.setdefault(k, []).append(sp["name"])
+    return " ".join("%s: %s." % (k, ", ".join(v)) for k, v in by.items())
+
+def usage_text(u):
+    if u.get("type") == "recharge on roll":
+        return "recharge on roll %s" % u.get("dice", "1d6")
+    if u.get("type") == "per day":
+        return "%d/day" % u.get("times", 1) + (", %d/day in lair" % u["times_in_lair"] if u.get("times_in_lair") else "")
+    return u.get("type", "")
+
 def action(a):
     e = {"name": a["name"], "desc": a.get("desc", "")}
+    if Y2024 and a.get("spellcasting"):
+        e["desc"] = e["desc"].rstrip() + " " + spells_text(a["spellcasting"])
     if "attack_bonus" in a:
         e["hit"] = a["attack_bonus"]
     d = dmg_list(a.get("damage"))
+    if Y2024:
+        t = text_dmg(a.get("desc", ""))
+        if t and (len(t) < len(d) or not d):  # none found in the clause (Swallow: it comes later): 5e-bits' own
+            d = t
     if d:
         e["dmg"] = d
     if "dc" in a:
         e["dc"] = {"n": a["dc"]["dc_value"], "ab": a["dc"]["dc_type"]["name"]}
     u = a.get("usage")
     if u:
-        if u.get("type") == "recharge on roll":
-            e["usage"] = "recharge on roll %s" % u.get("dice", "1d6")
-        elif u.get("type") == "per day":
-            e["usage"] = "%d/day" % u.get("times", 1)
-        else:
-            e["usage"] = u.get("type", "")
+        e["usage"] = usage_text(u) if Y2024 else ("recharge on roll %s" % u.get("dice", "1d6") if u.get("type") == "recharge on roll"
+            else ("%d/day" % u.get("times", 1) if u.get("type") == "per day" else u.get("type", "")))
     return e
 
 def group(m):
@@ -81,7 +128,7 @@ def group(m):
 
 def shape(m):
     ac = m["armor_class"][0]["value"] if m.get("armor_class") else 10
-    o = {"name": m["name"], "size": m["size"], "type": m["type"], "alignment": m.get("alignment", ""),
+    o = {"name": m["name"], "size": m["size"] if not Y2024 else m["size"].replace(" or small", " or Small"), "type": m["type"], "alignment": m.get("alignment", ""),
          "ac": ac, "hp": m["hit_points"], "hp_roll": m.get("hit_points_roll", m.get("hit_dice", "")).replace(" ", ""),
          "speed": speed(m.get("speed", {})), "abilities": [m[a] for a in AB],
          "cr": m["challenge_rating"], "xp": m.get("xp", 0), "prof": m.get("proficiency_bonus", 2),
@@ -98,20 +145,27 @@ def shape(m):
     if s:
         o["skills"] = s
     if m.get("special_abilities"):
-        o["traits"] = [{"name": t["name"], "desc": t["desc"]} for t in m["special_abilities"]]
+        o["traits"] = [{"name": t["name"] + (" (%s)" % usage_text(t["usage"]) if Y2024 and t.get("usage") else ""),
+            "desc": t["desc"] + (" " + spells_text(t["spellcasting"]) if Y2024 and t.get("spellcasting") else "")} for t in m["special_abilities"]]
     if m.get("actions"):
         o["actions"] = [action(a) for a in m["actions"]]
+    if m.get("bonus_actions"):
+        o["bonus"] = [action(a) for a in m["bonus_actions"]]
+    if Y2024 and m.get("gear"):
+        o["gear"] = m["gear"]
     if m.get("reactions"):
-        o["reactions"] = [{"name": r["name"], "desc": r["desc"]} for r in m["reactions"]]
+        o["reactions"] = [{"name": r["name"], "desc": r["desc"]} if not Y2024 else action(r) for r in m["reactions"]]
     if m.get("legendary_actions"):
         o["legendary"] = [action(a) for a in m["legendary_actions"]]
     o["group"] = group(m)
+    if Y2024:
+        o["ed"] = "2024"
     return o
 
 def main(src, out):
     data = json.load(open(src))
     monsters = {m["index"]: shape(m) for m in data}
-    json.dump({"_source": "System Reference Document 5.1 by Wizards of the Coast LLC, CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Data shaped from the 5e-bits/5e-database project (MIT).",
+    json.dump({"_source": "System Reference Document %s by Wizards of the Coast LLC, CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Data shaped from the 5e-bits/5e-database project (MIT)." % ("5.2" if Y2024 else "5.1"),
                "monsters": monsters}, open(out, "w"), indent="\t", ensure_ascii=False)
     print(len(monsters), "creatures →", out)
 

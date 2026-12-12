@@ -13,6 +13,8 @@ const ReportSheet := preload("res://ui/report_sheet.gd")
 const Report := preload("res://core/report.gd")
 const TurnUI := preload("res://ui/turn_ui.gd")
 const Tour := preload("res://ui/tour.gd")
+const Monsters := preload("res://core/monsters.gd")
+const TableNetScript := preload("res://core/table_net.gd")
 
 # Wider than this (in the app's units, 412 wide on a phone): the table view, with the sheet
 # in a panel beside a big area (tablets in landscape, laptop and Chromebook windows).
@@ -152,6 +154,7 @@ func _turning(yes: bool) -> void:
 func _show_character(ch: Dictionary) -> void:
 	_turning(true)
 	current_ch = ch
+	Monsters.dm_year = ""  # a player's screen: the table's rules, else 2014 (core/monsters.gd)
 	if is_instance_valid(banner):
 		banner.apply_theme(str(U.dg(ch, "display").get("theme", "obsidian")))
 	if is_instance_valid(turn_ui):
@@ -196,6 +199,8 @@ func show_report(intro := "") -> void:
 func show_dm() -> void:
 	_turning(true)
 	current_ch = null
+	# The DM's monsters away from a table: the rules their table plays (core/monsters.gd).
+	Monsters.dm_year = TableNetScript.saved_house_rule("rules")
 	if is_instance_valid(banner):
 		banner.apply_theme("obsidian")
 	_set_pref("last", "dm")

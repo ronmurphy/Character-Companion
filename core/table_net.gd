@@ -38,6 +38,7 @@ const MP := preload("res://core/map_photo.gd")
 const Buzz := preload("res://core/buzz.gd")
 const Walls := preload("res://core/walls.gd")
 const Edition := preload("res://core/edition.gd")
+const Monsters := preload("res://core/monsters.gd")
 
 signal changed  # the table's state changed: redraw the Play together sheet and the bar
 signal sheets_changed  # the DM got a player's sheet, or a change to one
@@ -503,6 +504,14 @@ const HOUSE_DEFAULT := {"potion": "bonus", "rules": "own"}
 const HOUSE_CHOICES := {"potion": ["bonus", "action"], "rules": ["own", "2014", "2024"]}
 var house := {}
 
+# This device's own saved rule (the DM's table's), with no table running: the DM's screen at home
+# picks monsters by it (core/monsters.gd dm_year).
+static func saved_house_rule(k: String) -> String:
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	var h = cf.get_value("table", "house", {})
+	return str((h if h is Dictionary else {}).get(k, HOUSE_DEFAULT.get(k, "")))
+
 func house_rule(k: String) -> String:
 	if role != "guest" and house.is_empty():
 		var cf := ConfigFile.new()
@@ -516,6 +525,8 @@ func set_house(k: String, v: String) -> void:
 		return
 	house_rule(k)
 	house[k] = v
+	if k == "rules":
+		Monsters.dm_year = v
 	if role == "guest":
 		_queue(_out, {"t": "house", "k": k, "v": v})
 	else:

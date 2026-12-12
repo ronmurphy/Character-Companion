@@ -619,9 +619,9 @@ func _shape_dropped_say() -> void:
 # (core/engine.gd puts the beast's there), its hit points as the rules say.
 func _shape_info() -> void:
 	var shp := Play.shape(ch)
-	var bm = load("res://core/monsters.gd").all().get(str(shp.get("key", "")))
+	var bm: Dictionary = load("res://core/monsters.gd").stats(str(shp.get("key", "")), str(shp.get("rules", "")))
 	var lines := []
-	if bm is Dictionary:
+	if not bm.is_empty():
 		var ab: Array = bm.get("abilities", [])
 		lines.append("%s %s · AC %d · %s" % [str(bm.get("size", "")), str(bm.get("type", "beast")), int(bm.get("ac", 10)), str(bm.get("speed", ""))])
 		if ab.size() >= 3:

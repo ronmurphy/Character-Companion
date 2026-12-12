@@ -213,7 +213,7 @@ static func wild_limits(ch: Dictionary) -> Dictionary:
 static func wild_beasts(ch: Dictionary) -> Array:
 	var lim := wild_limits(ch)
 	var out := []
-	var all: Dictionary = load("res://core/monsters.gd").all()
+	var all: Dictionary = load("res://core/monsters.gd").all(_rules(ch))  # the sheet's year's beasts only
 	for k in all:
 		var m = all[k]
 		# Beasts, not swarms of them ("swarm of Tiny beasts": not a form Wild Shape takes).

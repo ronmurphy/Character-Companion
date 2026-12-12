@@ -30,7 +30,7 @@ https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 and SR
 the Creative Commons Attribution 4.0 International License,
 https://creativecommons.org/licenses/by/4.0/legalcode.
 
-- `data/srd_monsters.json`: the SRD 5.1 stat blocks, shaped from the 5e-bits/5e-database project (MIT).
+- `data/srd_monsters.json` and `data/srd_monsters_2024.json`: the SRD 5.1 and SRD 5.2 stat blocks, shaped from the 5e-bits/5e-database project (MIT).
 - `data/srd_spells.json`: the SRD 5.1 and 5.2 spells, from Open5e (https://open5e.com).
 - `core/srd_items.gd`: SRD 5.1 and 5.2 equipment.
 - `data/srd_magic_items.json`: the SRD 5.1 and 5.2 magic items, from Open5e (https://open5e.com).

@@ -95,7 +95,14 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	var mvr := _move_row(mv, tk)
 	if mvr != null:
 		col.add_child(mvr)
-	var acts: Array = st.get("actions", [])
+	var acts: Array = (st.get("actions", []) as Array).duplicate()
+	# The 2024 rules' bonus actions that roll (a gorgon's Trample, a nalfeshnee's Horror Nimbus),
+	# after the actions.
+	for b in st.get("bonus", []):
+		if b is Dictionary and (b.has("hit") or b.has("dmg")):
+			var c: Dictionary = b.duplicate()
+			c["name"] = "%s (bonus action)" % str(b.get("name", ""))
+			acts.append(c)
 	for a in acts:
 		if str(a.get("name", "")) == "Multiattack":
 			col.add_child(K.L("ACTIONS · " + str(a.get("desc", "")).replace("The %s " % str(st.get("name", "")).to_lower(), "").trim_suffix("."),
@@ -1374,10 +1381,10 @@ static func _block(mv, st: Dictionary) -> void:
 		var names := ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
 		line.call("", "   ".join(range(6).map(func(i): return "%s %d (%s)" % [names[i], int(ab[i]), mod(ab[i])])))
 	for k in [["Saving Throws", "saves"], ["Skills", "skills"], ["Vulnerable", "vulnerable"], ["Resistant", "resist"], ["Immune", "immune"],
-			["Condition immunities", "cond_immune"], ["Senses", "senses"], ["Languages", "languages"]]:
+			["Condition immunities", "cond_immune"], ["Gear", "gear"], ["Senses", "senses"], ["Languages", "languages"]]:
 		line.call(k[0], str(st.get(k[1], "")))
 	line.call("Challenge", "%s (%s XP)" % [cr_text(st.get("cr", 0)), _thousands(int(st.get("xp", 0)))])
-	for sec in [["", "traits"], ["ACTIONS", "actions"], ["REACTIONS", "reactions"], ["LEGENDARY ACTIONS", "legendary"]]:
+	for sec in [["", "traits"], ["ACTIONS", "actions"], ["BONUS ACTIONS", "bonus"], ["REACTIONS", "reactions"], ["LEGENDARY ACTIONS", "legendary"]]:
 		var list = st.get(sec[1], [])
 		if not (list is Array) or list.is_empty():
 			continue
@@ -1385,5 +1392,5 @@ static func _block(mv, st: Dictionary) -> void:
 			v.add_child(K.L(sec[0], t.fb, 11, t.accent))
 		for a in list:
 			v.add_child(K.L("%s. %s" % [a.get("name", ""), a.get("desc", "")], t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	v.add_child(K.L("SRD 5.1, CC-BY-4.0", t.fb, 10, t.text2))
+	v.add_child(K.L("SRD %s, CC-BY-4.0" % ("5.2" if str(st.get("ed", "")) == "2024" else "5.1"), t.fb, 10, t.text2))
 	mv._pop(v, Vector2(12, 52))

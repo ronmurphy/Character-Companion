@@ -394,8 +394,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 	# statistics replace yours, all but your mind; the review, 2026-12-09: the sheet kept the druid's).
 	var shp = (ch.state as Dictionary).get("shape") if ch.get("state") is Dictionary else null
 	if shp is Dictionary and str(shp.get("key", "")) != "":
-		var bm = load("res://core/monsters.gd").all().get(str(shp.key))
-		if bm is Dictionary:
+		# The beast of the rules the shape was taken under (core/play.gd shape_rules).
+		var bm: Dictionary = load("res://core/monsters.gd").stats(str(shp.key), str(shp.get("rules", "")))
+		if not bm.is_empty():
 			var bname := str(bm.get("name", shp.get("name", "")))
 			var bac := int(U.num(bm.get("ac")))
 			armor_class = {"total": bac, "parts": [{"label": bname + " (Wild Shape)", "value": bac}]}

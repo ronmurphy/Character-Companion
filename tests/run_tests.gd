@@ -387,6 +387,25 @@ func _initialize() -> void:
 		U.ns(SRDItems.find("Explorer's Pack", "2024").weight), SRDItems.find("Explorer's Pack").description.contains("10 torches")], "59 55 true")
 	eq("SRD gear: a poison is used up, with its text (Malice)", "%s %s" % [SRDItems.is_consumable(SRDItems.find("Malice")), SRDItems.find("Malice").description.contains("DC 15")], "true true")
 	eq("SRD gear: the artisan's tools and instruments", ["Weaver's Tools", "Lyre", "Three-Dragon Ante Set"].map(func(n): return SRDItems.find(n).is_empty()), [false, false, false])
+	# The 2024 monsters (SRD 5.2): the table's rules pick the year; a key the year lacks gets the other's.
+	var Mon = load("res://core/monsters.gd")
+	var Ed = load("res://core/edition.gd")
+	var gwar: Dictionary = Mon.stats("goblin-warrior", "2024")
+	eq("SRD 5.2 monsters: the 2024 list, a goblin warrior's scimitar rolls only its sure damage (not the Advantage 1d4)",
+		"%s %s %s %s" % [Mon.all("2024").size() > 300, gwar.get("ed", ""), JSON.stringify(gwar.actions[0].dmg), gwar.bonus[0].name],
+		'true 2024 [{"dice":"1d6+2","type":"slashing"}] Nimble Escape')
+	eq("SRD 5.2 monsters: a cat's 1 damage and a jackal's 1d4 – 1 read from the text; a mimic's grappled-only bite left out",
+		[Mon.stats("cat", "2024").actions[0].dmg[0].dice, Mon.stats("jackal", "2024").actions[0].dmg[0].dice,
+		(Mon.stats("mimic", "2024").actions.filter(func(a): return a.name == "Bite")[0].dmg as Array).map(func(d): return d.dice)], ["1", "1d4-1", ["1d8+3", "1d8"]])
+	eq("2014 or 2024 by the table: 2014 away from one; a 2024 table's ogre is 2024's; a 2014 goblin there keeps its own",
+		[Mon.table_year(), Mon.stats("ogre").get("ed", "2014")], ["2014", "2014"])
+	Ed.lock = "2024"
+	eq("... at a 2024 table", [Mon.table_year(), Mon.stats("ogre").get("ed", ""), Mon.stats("goblin").name, Mon.in_year(["goblin", "orc", "wolf", "poisonous-snake"])],
+		["2024", "2024", "Goblin", ["goblin-warrior", "wolf", "venomous-snake"]])
+	Ed.lock = ""
+	Mon.dm_year = "2024"
+	eq("the DM's screen away from the table: their table's rules", Mon.table_year(), "2024")
+	Mon.dm_year = ""
 	eq("dawn recharge rolls 1d6 + 1", "%s %s" % [wl >= 3 and wl <= 7, rg[0].ends_with("(1d6 + 1)")], "true true")
 	eq("pay 25 gp in gold only: not enough gold", "%s %s" % [Play.pay(g, 25, "gp", "exact"), g.currency.gp], "false 10")
 	eq("pay 25 gp with change: gold, then breaks platinum, silver kept", "%s %s" % [Play.pay(g, 25, "gp"), JSON.stringify(g.currency)], 'true {"cp":12,"ep":0,"gp":5,"pp":1,"sp":45}')

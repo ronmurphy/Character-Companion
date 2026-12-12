@@ -181,6 +181,12 @@ func _run() -> void:
 	eq("beasts: some, none over CR 2, none that fly, most HP first", [beasts.size() > 10, beasts.all(func(b): return b.cr <= 2.0),
 		beasts.all(func(b): return not "fly" in str(load("res://core/monsters.gd").stats(b.key).get("speed", ""))), beasts[0].hp >= beasts[-1].hp], [true, true, true, true])
 	eq("no swarms (a swarm of Tiny beasts isn't a Wild Shape form)", beasts.any(func(b): return str(b.key).begins_with("swarm")), false)
+	var dr24: Dictionary = dr.duplicate(true)
+	dr24["meta"] = {"rules": "2024"}
+	var b24 := Play.wild_beasts(dr24)
+	eq("a 2014 sheet gets the 2014 beasts, a 2024 sheet the 2024 ones (giant poisonous / venomous snake)",
+		[beasts.any(func(b): return b.key == "giant-poisonous-snake"), b24.any(func(b): return b.key == "giant-venomous-snake"),
+		b24.all(func(b): return load("res://core/monsters.gd").all("2024").has(b.key))], [true, true, true])
 	var bear: Dictionary = beasts.filter(func(b): return b.key == "brown-bear")[0] if beasts.any(func(b): return b.key == "brown-bear") else beasts[0]
 	eq("Become a bear: its HP as temp (2014)", Play.take_shape(dr, bear.key, bear.name, bear.hp), bear.hp)
 	eq("one use spent, the shape kept", [Play.trackers(dr).filter(func(x): return x.name == "Wild Shape")[0].used, Play.shape(dr).name], [1, bear.name])

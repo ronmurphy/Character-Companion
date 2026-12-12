@@ -190,9 +190,12 @@ Cut: `swarm-of-bats swarm-of-rats swarm-of-ravens swarm-of-centipedes swarm-of-s
 
 ### Sheet 12 (the 2024 rules, SRD 5.2)
 
-The 2024 rules' 331 creatures: 280 have a picture under the same name; 31 more are the same creature
-under a new name and borrow its picture (Goblin Warrior → goblin, Tough → thug, Werewolf → werewolf-hybrid:
-ui/map_view.gd STAND_IN). These 20 are new.
+The 2024 rules' 341 creatures (data/srd_monsters_2024.json, from 5e-bits): 297 have a picture under the
+same name; 26 more are the same creature under a new name and borrow its picture (Goblin Warrior →
+goblin, Tough → thug: ui/map_view.gd STAND_IN). The 20 below are new (Giant Fly is in Open5e's list,
+not 5e-bits'; Giant Seahorse borrows the giant sea horse's for now). Until they're cut, most borrow a
+near one too (Goblin Boss → goblin, Sphinx of Valor → androsphinx); Archelon, Hippopotamus and Swarm of
+Crawling Claws are plain tokens.
 
 ```
 Sheet 12: 20 creatures from the free fantasy rules (SRD 5.2).
