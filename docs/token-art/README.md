@@ -1,7 +1,8 @@
 # Token art for the SRD creatures
 
-**All 11 sheets are done** (the user's, cut into `art/monsters/` on 2026-12-09): every one of the app's 334
-free-rules (SRD 5.1) creatures has its own picture. The sheets' text stays below, to make a picture again.
+**All 12 sheets are done** (the user's, cut into `art/monsters/`: 1–11 on 2026-12-09, 12 on 2026-12-12): every
+one of the app's 334 free-rules (SRD 5.1) creatures has its own picture, and so does every 2024 (SRD 5.2) one,
+its own or its older name's. The sheets' text stays below, to make a picture again.
 
 A creature without a picture (one from a pack, say) borrows a near one in the app (ui/map_view.gd STAND_IN): a
 lycanthrope's animal form shows the animal, a swarm shows one of its creatures, a dragon another age of its colour.
@@ -192,10 +193,8 @@ Cut: `swarm-of-bats swarm-of-rats swarm-of-ravens swarm-of-centipedes swarm-of-s
 
 The 2024 rules' 341 creatures (data/srd_monsters_2024.json, from 5e-bits): 297 have a picture under the
 same name; 26 more are the same creature under a new name and borrow its picture (Goblin Warrior →
-goblin, Tough → thug: ui/map_view.gd STAND_IN). The 20 below are new (Giant Fly is in Open5e's list,
-not 5e-bits'; Giant Seahorse borrows the giant sea horse's for now). Until they're cut, most borrow a
-near one too (Goblin Boss → goblin, Sphinx of Valor → androsphinx); Archelon, Hippopotamus and Swarm of
-Crawling Claws are plain tokens.
+goblin, Tough → thug: ui/map_view.gd STAND_IN). The 20 below are new, cut on 2026-12-12 from the user's
+sheet (Giant Fly is in Open5e's list, not 5e-bits', so the app doesn't use its picture yet).
 
 ```
 Sheet 12: 20 creatures from the free fantasy rules (SRD 5.2).

@@ -3250,23 +3250,18 @@ static func monster_pic(key: String) -> Texture2D:
 
 # Until a creature has its own picture, a near one stands in (2026-12-09): a lycanthrope's animal
 # form, a swarm's one creature, the plain undead, and a dragon's other age of the same colour.
-# Archelon, hippopotamus and swarm of crawling claws (2024) have none near: a plain token for now.
 const STAND_IN := {"werewolf-wolf": "wolf", "wererat-rat": "giant-rat", "wereboar-boar": "boar", "weretiger-tiger": "tiger",
 	"werebear-bear": "brown-bear", "vampire-bat": "bat", "giant-rat-diseased": "giant-rat", "swarm-of-bats": "bat",
 	"swarm-of-rats": "rat", "swarm-of-ravens": "raven", "swarm-of-spiders": "spider", "swarm-of-poisonous-snakes": "poisonous-snake",
 	"swarm-of-centipedes": "giant-centipede", "swarm-of-wasps": "giant-wasp", "ogre-zombie": "zombie", "minotaur-skeleton": "skeleton",
-	# The 2024 rules' renamed and near creatures (SRD 5.2), until sheet 12 (docs/token-art) has their own.
+	# The 2024 rules' renamed creatures (SRD 5.2); its new ones have their own (sheet 12, docs/token-art).
 	"animated-flying-sword": "flying-sword", "animated-rug-of-smothering": "rug-of-smothering", "azer-sentinel": "azer",
 	"bugbear-warrior": "bugbear", "centaur-trooper": "centaur", "cultist-fanatic": "cult-fanatic", "giant-venomous-snake": "giant-poisonous-snake",
 	"gnoll-warrior": "gnoll", "goblin-warrior": "goblin", "hobgoblin-warrior": "hobgoblin", "kobold-warrior": "kobold",
-	"sahuagin-warrior": "sahuagin", "merfolk-skirmisher": "merfolk", "seahorse": "sea-horse", "giant-seahorse": "giant-sea-horse",
+	"sahuagin-warrior": "sahuagin", "merfolk-skirmisher": "merfolk", "seahorse": "sea-horse",
 	"shrieker-fungus": "shrieker", "piranha": "quipper", "swarm-of-piranhas": "swarm-of-quippers", "venomous-snake": "poisonous-snake",
 	"swarm-of-venomous-snakes": "swarm-of-poisonous-snakes", "priest-acolyte": "acolyte", "warrior-veteran": "veteran", "tough": "thug",
-	"half-dragon": "half-red-dragon-veteran", "succubus": "succubus-incubus", "incubus": "succubus-incubus",
-	"goblin-boss": "goblin", "goblin-minion": "goblin", "hobgoblin-captain": "hobgoblin", "bugbear-stalker": "bugbear",
-	"guard-captain": "guard", "warrior-infantry": "guard", "tough-boss": "thug", "pirate": "bandit", "pirate-captain": "bandit-captain",
-	"vampire-familiar": "vampire-spawn", "minotaur-of-baphomet": "minotaur", "troll-limb": "troll",
-	"sphinx-of-valor": "androsphinx", "sphinx-of-lore": "gynosphinx", "sphinx-of-wonder": "gynosphinx"}
+	"half-dragon": "half-red-dragon-veteran", "succubus": "succubus-incubus", "incubus": "succubus-incubus"}
 
 static func _stand_in(key: String) -> String:
 	if STAND_IN.has(key):
