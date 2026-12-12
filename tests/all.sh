@@ -7,10 +7,26 @@
 # ports (CC_TABLE_PORTS 100 to 500), so they never meet a real table or each other.
 # Not here: the renders (they need a window: godot-offscreen.sh), the *_live checks (the internet or
 # an agent) and the relay checks (Plasma LLM's relay).
+# The test character (tests/test_char.gd): CC_SAMPLE=<file> for one of your own (the app's
+# <id>.dndv.json, or a D&D Beyond JSON), made absolute before the cd.
+[ -n "$CC_SAMPLE" ] && CC_SAMPLE=$(realpath -- "$CC_SAMPLE") && export CC_SAMPLE
 cd "$(dirname "$0")/.." || exit 1
 JOBS=$(( $(nproc) - 2 )); [ "$JOBS" -lt 1 ] && JOBS=1
 TMP=$(mktemp -d /tmp/cc-tests.XXXXXX)
-SAMPLE=../samples/ddb-100000001.json
+# The owner's test character and PDFs are in ../samples, kept out of the repo (book text outside the
+# free rules, account details). Without them a check that needs them is skipped, not failed:
+#   own   the owner's character itself (its features and numbers: Healing Light, the PDF answer key)
+#   pdfs  D&D Beyond's PDFs in ../samples
+#   char  any character: the owner's, or CC_SAMPLE
+OWN_SAMPLE=../samples/ddb-100000001.json
+SAMPLE=${CC_SAMPLE:-$OWN_SAMPLE}
+OWN=0; [ -f "$OWN_SAMPLE" ] && [ "$SAMPLE" -ef "$OWN_SAMPLE" ] && OWN=1
+HAVE=0; [ -f "$SAMPLE" ] && HAVE=1
+PDFS=0; ls ../samples/*.pdf > /dev/null 2>&1 && PDFS=1
+declare -A NEED
+for k in unit bonus bonus_ui edition hit hp_rest; do NEED[$k]=own; done
+for k in pdf pdf_text srd_spells; do NEED[$k]=pdfs; done
+for k in strip_sheet roll_log pickers fight_end mcp links phone_table dm_ask theme two_device riders history; do NEED[$k]=char; done
 # Each check keeps the agent's chats, names and settings in its own folder (CC_AGENT_FILES,
 # CC_AGENT_CFG), not the app's; and its own home (HOME, XDG_*), so the app's user:// (characters,
 # dm.json, app.cfg) and Documents (maps, play histories) are the check's, never the user's.
@@ -66,6 +82,15 @@ for k in "${!CMD[@]}"; do
 	if [ $# -eq 0 ]; then pick+=("$k"); else for w in "$@"; do [[ "$k" == *"$w"* ]] && pick+=("$k") && break; done; fi
 done
 
+# Why a check can't run here, or "".
+why_skip() {
+	case "${NEED[$1]}" in
+		own) [ $OWN = 0 ] && echo "needs the owner's test character (../samples isn't public)" ;;
+		pdfs) [ $PDFS = 0 ] && echo "needs D&D Beyond PDFs in ../samples (not public)" ;;
+		char) [ $HAVE = 0 ] && echo "needs a test character: CC_SAMPLE=<your character file> (tests/test_char.gd)" ;;
+	esac
+}
+
 run() {
 	local k=$1 D="$TMP/$1"
 	mkdir -p "$D"
@@ -77,13 +102,21 @@ run() {
 
 start=$SECONDS
 for k in "${pick[@]}"; do
+	[ -n "$(why_skip "$k")" ] && continue
 	while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
 	run "$k" &
 done
 wait
 
 bad=0
+skipped=0
 for k in $(printf '%s\n' "${pick[@]}" | sort); do
+	w=$(why_skip "$k")
+	if [ -n "$w" ]; then
+		skipped=$((skipped + 1))
+		printf "skip  %-11s       %s\n" "$k" "$w"
+		continue
+	fi
 	read -r r secs < "$TMP/$k.result"
 	summary=$(grep -E "passed|[0-9]+ failed" "$TMP/$k.log" | tail -1)
 	[ -z "$summary" ] && summary="$(grep -c '^PASS' "$TMP/$k.log") passed"
@@ -95,6 +128,7 @@ for k in $(printf '%s\n' "${pick[@]}" | sort); do
 		grep -E "FAIL|SCRIPT ERROR|ERROR" "$TMP/$k.log" | head -20 | sed 's/^/      /'
 	fi
 done
-echo "$(( ${#pick[@]} - bad )) of ${#pick[@]} checks ok in $((SECONDS - start)) s ($JOBS at a time)"
+ran=$(( ${#pick[@]} - skipped ))
+echo "$(( ran - bad )) of $ran checks ok in $((SECONDS - start)) s ($JOBS at a time)$([ $skipped -gt 0 ] && echo ", $skipped skipped")"
 rm -rf "$TMP"
 [ "$bad" = 0 ]

@@ -55,7 +55,7 @@ func _run() -> void:
 		img.save_jpg(dir + "/table-map.jpg")
 		_portrait(dir + "/pics-host", "h1", Color.RED)
 		# Tamsin's whole sheet (the DM's damage lands on it), with the test's map.
-		var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://core/import_ddb.gd").convert(JSON.parse_string(FileAccess.get_file_as_string("../samples/ddb-100000001.json")))))
+		var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://tests/test_char.gd").load_char()))
 		ch.merge({"id": "h1", "display": {"frame": "hex"}, "identity": {"name": "Tamsin Vale"}}, true)
 		ch["maps"] = [{"map": dir + "/table-map.jpg", "at": "2026-12-06 18:00:00",
 			"grid": {"across": 8, "down": 6}, "tokens": [{"name": "Sela", "color": "#7a5cff", "c": 7, "r": 5, "owner": "zzzz"},

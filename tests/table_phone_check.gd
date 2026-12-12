@@ -35,7 +35,7 @@ func _wait(cond: Callable, ms: int) -> bool:
 	return cond.call()
 
 func _sample_char(id: String, name: String) -> Dictionary:
-	var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://core/import_ddb.gd").convert(JSON.parse_string(FileAccess.get_file_as_string("../samples/ddb-100000001.json")))))
+	var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://tests/test_char.gd").load_char()))
 	ch.merge({"id": id, "identity": {"name": name}}, true)
 	return ch
 

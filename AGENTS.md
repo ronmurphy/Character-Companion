@@ -13,8 +13,10 @@ Everything comes in as a pull request, and the owner's agent reviews it before a
    `main` is older.
 2. **Keep it to one change**, or two at the most. A visible UI change needs the owner's pick
    from pictures first (MUST_KNOW.md, section 3), so ask before building one.
-3. **Run `tests/all.sh`** and say in the pull request what it printed. Add a check for what you
-   fixed or built.
+3. **Run `CC_SAMPLE=<your character's file> tests/all.sh`** and say in the pull request what it
+   printed. Use your own character: the owner's isn't public (MUST_KNOW.md, section 9, says where
+   the file is). Checks that can't run without the owner's character say "skip"; every other one
+   must pass. Add a check for what you fixed or built.
 4. **Push your branch and open a pull request.** Say what changed for the players, and what you
    tested and how.
 5. **Never push to `main` or `friday-prep`,** and never force-push someone else's branch.

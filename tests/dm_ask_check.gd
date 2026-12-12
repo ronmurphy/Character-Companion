@@ -45,7 +45,7 @@ func _tap(c: Control) -> void:
 	_press(c, false)
 
 func _sample() -> Dictionary:
-	return JSON.parse_string(JSON.stringify(load("res://core/import_ddb.gd").convert(JSON.parse_string(FileAccess.get_file_as_string("../samples/ddb-100000001.json")))))
+	return JSON.parse_string(JSON.stringify(load("res://tests/test_char.gd").load_char()))
 
 func _run() -> void:
 	if OS.get_environment("CC_TABLE_PORTS") == "" or OS.get_environment("CC_AGENT_FILES") == "":

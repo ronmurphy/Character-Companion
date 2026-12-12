@@ -66,7 +66,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var dir: String = args[1] if args.size() > 1 else "/tmp"
-	var ch: Dictionary = load("res://core/import_ddb.gd").convert(JSON.parse_string(FileAccess.get_file_as_string(args[0])))
+	var ch: Dictionary = load("res://tests/test_char.gd").read(args[0])
 	var t := Themes.get_theme("obsidian")
 	var img := Image.create(600, 400, false, Image.FORMAT_RGB8)
 	img.fill(Color(0.4, 0.35, 0.3))

@@ -64,8 +64,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var dir: String = args[1] if args.size() > 1 else "/tmp"
-	var src: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
-	var ch: Dictionary = load("res://core/import_ddb.gd").convert(src)
+	var ch: Dictionary = load("res://tests/test_char.gd").read(args[0])
 	var t := Themes.get_theme("obsidian")
 	var full := int(Rules.compute(ch).hitPoints.max)
 	Play.heal(ch, 999)  # the sample comes hurt

@@ -18,7 +18,7 @@ func _seen(n: Node, text: String) -> bool:
 	return false
 
 func _init() -> void:
-	var ch: Dictionary = load("res://core/import_ddb.gd").convert(JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0])))
+	var ch: Dictionary = load("res://tests/test_char.gd").read(OS.get_cmdline_user_args()[0])
 	var TU = load("res://ui/turn_ui.gd")
 	var Play = load("res://core/play.gd")
 	var tb = load("res://ui/table.gd").new().setup(ch)

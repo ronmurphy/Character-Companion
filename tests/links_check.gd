@@ -42,7 +42,7 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _character(id: String) -> Dictionary:
-	var ch: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://samples/sample.dndv.json"))
+	var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://tests/test_char.gd").load_char("res://samples/sample.dndv.json")))
 	ch["id"] = id
 	return ch
 

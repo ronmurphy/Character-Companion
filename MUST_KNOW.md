@@ -314,12 +314,22 @@ art or code). They should replace the plain roll message while keeping the same 
 - **`tests/all.sh`** runs every headless check in parallel (`tests/all.sh move hit` runs only
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
-  commit; it must say every check passed.
+  commit: every check that ran must pass (skipped ones say why).
 - **Table checks shift every port by `CC_TABLE_PORTS`** (100 to 870). A test once joined the
   owner's live table, so never run a table check without it.
 - **Two-device checks** start a host and a guest on 127.0.0.1 (`CC_TABLE_ASK`).
-- **Some checks need `../samples/`** (not in the repo). Without it they can't run. Use your own
-  public test characters.
+- **The test character.** The owner's is a D&D Beyond download kept out of the repo
+  (`../samples/`: book text and account details), so use one of your own:
+  `CC_SAMPLE=<file> tests/all.sh`. The file can be the app's own (import your character in the
+  app by link or PDF, then take `<id>.dndv.json` from its characters folder: on Windows
+  `%APPDATA%\Godot\app_userdata\Character Companion\characters\`, on Linux
+  `~/.local/share/godot/app_userdata/Character Companion/characters/`) or D&D Beyond's JSON.
+  `tests/test_char.gd` reads either. With it, 29 of the 38 checks run. The other 9 test the
+  owner's character's own features and numbers, or D&D Beyond's PDFs, and say "skip" with the
+  reason. Without any character, 17 run.
+- **What you need:** `godot` (4.7) on the PATH, and bash (Linux, macOS, or Git Bash or WSL on
+  Windows). In a fresh copy, run `godot --headless --path . --import` once first, so the fonts
+  and pictures are imported.
 - **`tests/render_*.gd`** make pictures of screens and need a window (or an offscreen X server
   when the screen is locked). Use them for the option pictures and to check a change looks right.
   "Lambda capture freed" errors in renders come from the render scripts and are harmless.

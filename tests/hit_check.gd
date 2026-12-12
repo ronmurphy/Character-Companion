@@ -3,7 +3,6 @@
 # godot --headless --path . -s res://tests/hit_check.gd -- <D&D Beyond JSON>
 extends SceneTree
 
-const ImportDDB := preload("res://core/import_ddb.gd")
 const Play := preload("res://core/play.gd")
 const Rules := preload("res://core/engine.gd")
 const Reactions := preload("res://core/reactions.gd")
@@ -20,8 +19,7 @@ func hp(ch: Dictionary) -> int:
 	return int(Rules.compute(ch).hitPoints.current)
 
 func _initialize() -> void:
-	var raw = JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
-	var ch: Dictionary = JSON.parse_string(JSON.stringify(ImportDDB.convert(raw)))
+	var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://tests/test_char.gd").read(OS.get_cmdline_user_args()[0])))
 	var net = TableNet.get_net(self)  # off a table: this device is its own DM
 	net.ch = ch
 	await process_frame

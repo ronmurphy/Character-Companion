@@ -33,7 +33,7 @@ func _run() -> void:
 	var img := Image.create(64, 48, false, Image.FORMAT_RGB8)
 	img.fill(Color(0.4, 0.3, 0.2))
 	img.save_jpg(dir.path_join("the-map.jpg"))
-	var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://core/import_ddb.gd").convert(JSON.parse_string(FileAccess.get_file_as_string("../samples/ddb-100000001.json")))))
+	var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://tests/test_char.gd").load_char()))
 	ch.merge({"id": "h1", "identity": {"name": "Tamsin Vale"}}, true)
 	ch["maps"] = [{"map": dir.path_join("the-map.jpg"), "grid": {"across": 8, "down": 6}, "tokens": [{"name": "Goblin", "art": "goblin", "c": 6, "r": 5, "id": "gob1", "hp": 7}]}]
 	var net = load("res://core/table_net.gd").get_net(self)

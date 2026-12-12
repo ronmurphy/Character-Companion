@@ -5,7 +5,6 @@
 # godot --headless --path . -s res://tests/roll_log_check.gd -- <D&D Beyond JSON>
 extends SceneTree
 
-const ImportDDB := preload("res://core/import_ddb.gd")
 const TableNet := preload("res://core/table_net.gd")
 const CL := preload("res://ui/combat_log.gd")
 
@@ -17,8 +16,7 @@ func ok(name: String, cond: bool, got = null) -> void:
 		failed += 1
 
 func _initialize() -> void:
-	var raw = JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
-	var ch: Dictionary = JSON.parse_string(JSON.stringify(ImportDDB.convert(raw)))
+	var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://tests/test_char.gd").read(OS.get_cmdline_user_args()[0])))
 	var net = TableNet.get_net(self)  # off a table: this device is its own DM
 	net.ch = ch
 	await process_frame

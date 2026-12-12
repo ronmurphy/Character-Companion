@@ -22,7 +22,7 @@ func post(srv, body: Dictionary, token := "") -> Array:
 	return [r[1], JSON.parse_string(r[3].get_string_from_utf8()) if r[3].size() else null]
 
 func _run() -> void:
-	var raw = JSON.parse_string(FileAccess.get_file_as_string("res://samples/sample.dndv.json"))
+	var raw = JSON.parse_string(JSON.stringify(load("res://tests/test_char.gd").load_char("res://samples/sample.dndv.json")))
 	var ch: Dictionary = raw
 	ch["id"] = "mcp-check"
 	var desk = AgentDesk.for_character(ch)

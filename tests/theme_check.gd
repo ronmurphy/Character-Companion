@@ -18,7 +18,7 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
-	var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://core/import_ddb.gd").convert(JSON.parse_string(FileAccess.get_file_as_string("../samples/ddb-100000001.json")))))
+	var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://tests/test_char.gd").load_char()))
 	ch["display"] = {"theme": "obsidian"}
 	var tu = load("res://ui/turn_ui.gd").new()
 	root.add_child(tu)

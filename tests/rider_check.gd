@@ -39,7 +39,7 @@ func _run() -> void:
 	eq("Enlarge/Reduce: no rider (the target's weapons, not yours)", SrdSpells.find("Enlarge/Reduce", "2014").rider == null)
 	eq("Chromatic Orb (2024): choose", "choose" in SrdSpells.find("Chromatic Orb", "2024").inApp)
 	# A 2014 ranger with a longbow at a table, concentrating on Hunter's Mark (from D&D Beyond: no tags of its own).
-	var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://core/import_ddb.gd").convert(JSON.parse_string(FileAccess.get_file_as_string("../samples/ddb-100000001.json")))))
+	var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://tests/test_char.gd").load_char()))
 	ch.spells.append({"name": "Hunter's Mark", "level": 1, "description": "<p>D&D Beyond's.</p>", "concentration": true})
 	Play.concentrate(ch, "Hunter's Mark")
 	var net = load("res://core/table_net.gd").get_net(self)
