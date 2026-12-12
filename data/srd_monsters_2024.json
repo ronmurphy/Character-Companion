@@ -3085,6 +3085,15 @@
 					"name": "Bite",
 					"desc": "Melee Attack Roll: +7, reach 5 ft. Hit: 11 (2d6 + 4) Piercing damage, or 18 (4d6 + 4) Piercing damage if the chimera had Advantage on the attack roll.",
 					"hit": 7,
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "4d6+4",
+							"type": "piercing",
+							"if": "advantage",
+							"said": "if the chimera had Advantage on the attack roll"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "2d6+4",
@@ -3967,6 +3976,15 @@
 					"name": "Swarm of Grasping Hands",
 					"desc": "Melee Attack Roll: +4, reach 5 ft. Hit: 20 (4d8 + 2) Necrotic damage, or 11 (2d8 + 2) Necrotic damage if the swarm is Bloodied. If the target is a Medium or smaller creature, it has the Prone condition.",
 					"hit": 4,
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "2d8+2",
+							"type": "necrotic",
+							"if": "bloodied",
+							"said": "if the swarm is Bloodied"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "4d8+2",
@@ -6113,6 +6131,15 @@
 					"name": "Scimitar",
 					"desc": "Melee Attack Roll: +4, reach 5 ft. Hit: 5 (1d6 + 2) Slashing damage, plus 2 (1d4) Slashing damage if the attack roll had Advantage.",
 					"hit": 4,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "1d4",
+							"type": "slashing",
+							"if": "advantage",
+							"said": "if the attack roll had Advantage"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "1d6+2",
@@ -6124,6 +6151,15 @@
 					"name": "Shortbow",
 					"desc": "Ranged Attack Roll: +4, range 80/320 ft. Hit: 5 (1d6 + 2) Piercing damage, plus 2 (1d4) Piercing damage if the attack roll had Advantage.",
 					"hit": 4,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "1d4",
+							"type": "piercing",
+							"if": "advantage",
+							"said": "if the attack roll had Advantage"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "1d6+2",
@@ -6174,6 +6210,15 @@
 					"name": "Scimitar",
 					"desc": "Melee Attack Roll: +4, reach 5 ft. Hit: 5 (1d6 + 2) Slashing damage, plus 2 (1d4) Slashing damage if the attack roll had Advantage.",
 					"hit": 4,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "1d4",
+							"type": "slashing",
+							"if": "advantage",
+							"said": "if the attack roll had Advantage"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "1d6+2",
@@ -6185,6 +6230,15 @@
 					"name": "Shortbow",
 					"desc": "Ranged Attack Roll: +4, range 80/320 ft. Hit: 5 (1d6 + 2) Piercing damage, plus 2 (1d4) Piercing damage if the attack roll had Advantage.",
 					"hit": 4,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "1d4",
+							"type": "piercing",
+							"if": "advantage",
+							"said": "if the attack roll had Advantage"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "1d6+2",
@@ -9770,6 +9824,15 @@
 					"name": "Bite",
 					"desc": "Melee Attack Roll: +5 (with Advantage if the target is Grappled by the mimic), reach 5 ft. Hit: 7 (1d8 + 3) Piercing damage—or 12 (2d8 + 3) Piercing damage if the target is Grappled by the mimic—plus 4 (1d8) Acid damage.",
 					"hit": 5,
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "2d8+3",
+							"type": "piercing",
+							"if": "target_grappled",
+							"said": "if the target is Grappled by the mimic"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "1d8+3",
@@ -9853,6 +9916,17 @@
 					"name": "Gore",
 					"desc": "Melee Attack Roll: +6, reach 5 ft. Hit: 18 (4d6 + 4) Piercing damage. If the target is a Large or smaller creature and the minotaur moved 10+ feet straight toward it immediately before the hit, the target takes an extra 10 (3d6) Piercing damage and has the Prone condition.",
 					"hit": 6,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "3d6",
+							"type": "piercing",
+							"if": "charge",
+							"ft": 10,
+							"size": "Large",
+							"said": "if it moved 10+ feet straight at a Large or smaller target"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "4d6+4",
@@ -13008,6 +13082,17 @@
 					"name": "Gore",
 					"desc": "Melee Attack Roll: +6, reach 5 ft. Hit: 11 (2d6 + 4) Piercing damage. If the target is a Large or smaller creature and the skeleton moved 20+ feet straight toward it immediately before the hit, the target takes an extra 9 (2d8) Piercing damage and has the Prone condition.",
 					"hit": 6,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "2d8",
+							"type": "piercing",
+							"if": "charge",
+							"ft": 20,
+							"size": "Large",
+							"said": "if it moved 20+ feet straight at a Large or smaller target"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "2d6+4",
@@ -15540,6 +15625,17 @@
 					"name": "Tusk",
 					"desc": "Melee Attack Roll: +5, reach 5 ft. Hit: 10 (2d6 + 3) Piercing damage. If the target is a Medium or smaller creature and the wereboar moved 20+ feet straight toward it immediately before the hit, the target takes an extra 7 (2d6) Piercing damage and has the Prone condition.",
 					"hit": 5,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "2d6",
+							"type": "piercing",
+							"if": "charge",
+							"ft": 20,
+							"size": "Medium",
+							"said": "if it moved 20+ feet straight at a Medium or smaller target"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "2d6+3",
@@ -15605,6 +15701,17 @@
 					"name": "Tusk",
 					"desc": "Melee Attack Roll: +5, reach 5 ft. Hit: 10 (2d6 + 3) Piercing damage. If the target is a Medium or smaller creature and the wereboar moved 20+ feet straight toward it immediately before the hit, the target takes an extra 7 (2d6) Piercing damage and has the Prone condition.",
 					"hit": 5,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "2d6",
+							"type": "piercing",
+							"if": "charge",
+							"ft": 20,
+							"size": "Medium",
+							"said": "if it moved 20+ feet straight at a Medium or smaller target"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "2d6+3",
@@ -17521,6 +17628,15 @@
 					"name": "Beak",
 					"desc": "Melee Attack Roll: +4, reach 5 ft. Hit: 4 (1d4 + 2) Piercing damage, or 6 (1d8 + 2) Piercing damage if the target is Bloodied.",
 					"hit": 4,
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "1d8+2",
+							"type": "piercing",
+							"if": "target_bloodied",
+							"said": "if the target is Bloodied"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "1d4+2",
@@ -17565,6 +17681,17 @@
 					"name": "Gore",
 					"desc": "Melee Attack Roll: +3, reach 5 ft. Hit: 4 (1d6 + 1) Piercing damage. If the target is a Medium or smaller creature and the boar moved 20+ feet straight toward it immediately before the hit, the target takes an extra 3 (1d6) Piercing damage and has the Prone condition.",
 					"hit": 3,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "1d6",
+							"type": "piercing",
+							"if": "charge",
+							"ft": 20,
+							"size": "Medium",
+							"said": "if it moved 20+ feet straight at a Medium or smaller target"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "1d6+1",
@@ -18116,6 +18243,17 @@
 					"name": "Ram",
 					"desc": "Melee Attack Roll: +5, reach 5 ft. Hit: 6 (1d6 + 3) Bludgeoning damage. If the target is a Large or smaller creature and the elk moved 20+ feet straight toward it immediately before the hit, the target takes an extra 3 (1d6) Bludgeoning damage and has the Prone condition.",
 					"hit": 5,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "1d6",
+							"type": "bludgeoning",
+							"if": "charge",
+							"ft": 20,
+							"size": "Large",
+							"said": "if it moved 20+ feet straight at a Large or smaller target"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "1d6+3",
@@ -18396,6 +18534,17 @@
 					"name": "Gore",
 					"desc": "Melee Attack Roll: +5, reach 5 ft. Hit: 10 (2d6 + 3) Piercing damage. If the target is a Large or smaller creature and the boar moved 20+ feet straight toward it immediately before the hit, the target takes an extra 7 (2d6) Piercing damage and has the Prone condition.",
 					"hit": 5,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "2d6",
+							"type": "piercing",
+							"if": "charge",
+							"ft": 20,
+							"size": "Large",
+							"said": "if it moved 20+ feet straight at a Large or smaller target"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "2d6+3",
@@ -18693,6 +18842,17 @@
 					"name": "Ram",
 					"desc": "Melee Attack Roll: +6, reach 10 ft. Hit: 11 (2d6 + 4) Bludgeoning damage plus 5 (2d4) Radiant damage. If the target is a Huge or smaller creature and the elk moved 20+ feet straight toward it immediately before the hit, the target takes an extra 5 (2d4) Bludgeoning damage and has the Prone condition.",
 					"hit": 6,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "2d4",
+							"type": "bludgeoning",
+							"if": "charge",
+							"ft": 20,
+							"size": "Huge",
+							"said": "if it moved 20+ feet straight at a Huge or smaller target"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "2d6+4",
@@ -18845,6 +19005,17 @@
 					"name": "Ram",
 					"desc": "Melee Attack Roll: +5, reach 5 ft. Hit: 6 (1d6 + 3) Bludgeoning damage. If the target is a Large or smaller creature and the goat moved 20+ feet straight toward it immediately before the hit, the target takes an extra 5 (2d4) Bludgeoning damage and has the Prone condition.",
 					"hit": 5,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "2d4",
+							"type": "bludgeoning",
+							"if": "charge",
+							"ft": 20,
+							"size": "Large",
+							"said": "if it moved 20+ feet straight at a Large or smaller target"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "1d6+3",
@@ -19194,6 +19365,16 @@
 					"name": "Ram",
 					"desc": "Melee Attack Roll: +4, reach 5 ft. Hit: 9 (2d6 + 2) Bludgeoning damage, or 11 (2d8 + 2) Bludgeoning damage if the seahorse moved 20+ feet straight toward the target immediately before the hit.",
 					"hit": 4,
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "2d8+2",
+							"type": "bludgeoning",
+							"if": "charge",
+							"said": "if the seahorse moved 20+ feet straight toward the target immediately before the hit",
+							"ft": 20
+						}
+					],
 					"dmg": [
 						{
 							"dice": "2d6+2",
@@ -19642,6 +19823,16 @@
 					"name": "Ram",
 					"desc": "Melee Attack Roll: +2, reach 5 ft. Hit: 1 Bludgeoning damage, or 2 (1d4) Bludgeoning damage if the goat moved 20+ feet straight toward the target immediately before the hit.",
 					"hit": 2,
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "1d4",
+							"type": "bludgeoning",
+							"if": "charge",
+							"said": "if the goat moved 20+ feet straight toward the target immediately before the hit",
+							"ft": 20
+						}
+					],
 					"dmg": [
 						{
 							"dice": "1d4",
@@ -20649,6 +20840,17 @@
 					"name": "Gore",
 					"desc": "Melee Attack Roll: +7, reach 5 ft. Hit: 14 (2d8 + 5) Piercing damage. If target is a Large or smaller creature and the rhinoceros moved 20+ feet straight toward it immediately before the hit, the target takes an extra 9 (2d8) Piercing damage and has the Prone condition.",
 					"hit": 7,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "2d8",
+							"type": "piercing",
+							"if": "charge",
+							"ft": 20,
+							"size": "Large",
+							"said": "if it moved 20+ feet straight at a Large or smaller target"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "2d8+5",
@@ -20914,6 +21116,15 @@
 					"name": "Bites",
 					"desc": "Melee Attack Roll: +4, reach 5 ft. Hit: 5 (2d4) Piercing damage, or 2 (1d4) Piercing damage if the swarm is Bloodied.",
 					"hit": 4,
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "1d4",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm is Bloodied"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "2d4",
@@ -20964,6 +21175,15 @@
 					"name": "Bites",
 					"desc": "Melee Attack Roll: +3, reach 5 ft. Hit: 6 (2d4 + 1) Poison damage, or 3 (1d4 + 1) Poison damage if the swarm is Bloodied.",
 					"hit": 3,
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "1d4+1",
+							"type": "poison",
+							"if": "bloodied",
+							"said": "if the swarm is Bloodied"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "2d4+1",
@@ -21014,6 +21234,15 @@
 					"name": "Bites",
 					"desc": "Melee Attack Roll: +5 (with Advantage if the target doesn’t have all its Hit Points), reach 5 ft. Hit: 8 (2d4 + 3) Piercing damage, or 5 (1d4 + 3) Piercing damage if the swarm is Bloodied.",
 					"hit": 5,
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "1d4+3",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm is Bloodied"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "2d4+3",
@@ -21061,6 +21290,15 @@
 					"name": "Bites",
 					"desc": "Melee Attack Roll: +2, reach 5 ft. Hit: 5 (2d4) Piercing damage, or 2 (1d4) Piercing damage if the swarm is Bloodied.",
 					"hit": 2,
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "1d4",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm is Bloodied"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "2d4",
@@ -21108,6 +21346,15 @@
 					"name": "Beaks",
 					"desc": "Melee Attack Roll: +4, reach 5 ft. Hit: 5 (1d6 + 2) Piercing damage, or 2 (1d4) Piercing damage if the swarm is Bloodied.",
 					"hit": 4,
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "1d4",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm is Bloodied"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "1d6+2",
@@ -21163,6 +21410,15 @@
 					"name": "Bites",
 					"desc": "Melee Attack Roll: +6, reach 5 ft. Hit: 8 (1d8 + 4) Piercing damage—or 6 (1d4 + 4) Piercing damage if the swarm is Bloodied—plus 10 (3d6) Poison damage.",
 					"hit": 6,
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "1d4+4",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm is Bloodied"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "1d8+4",
@@ -21254,6 +21510,17 @@
 					"name": "Gore",
 					"desc": "Melee Attack Roll: +9, reach 5 ft. Hit: 19 (2d12 + 6) Piercing damage. If the target is Huge or smaller and the triceratops moved 20+ feet straight toward it immediately before the hit, the target takes an extra 9 (2d8) Piercing damage and has the Prone condition.",
 					"hit": 9,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "2d8",
+							"type": "piercing",
+							"if": "charge",
+							"ft": 20,
+							"size": "Huge",
+							"said": "if it moved 20+ feet straight at a Huge or smaller target"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "2d12+6",
@@ -21439,6 +21706,17 @@
 					"name": "Hooves",
 					"desc": "Melee Attack Roll: +6, reach 5 ft. Hit: 9 (2d4 + 4) Bludgeoning damage. If the target is a Large or smaller creature and the horse moved 20+ feet straight toward it immediately before the hit, the target takes an extra 5 (2d4) Bludgeoning damage and has the Prone condition.",
 					"hit": 6,
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "2d4",
+							"type": "bludgeoning",
+							"if": "charge",
+							"ft": 20,
+							"size": "Large",
+							"said": "if it moved 20+ feet straight at a Large or smaller target"
+						}
+					],
 					"dmg": [
 						{
 							"dice": "2d4+4",

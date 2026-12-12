@@ -82,6 +82,58 @@ def text_dmg(desc):
         out.append({"dice": dice, "type": f.group(3).lower()})
     return out
 
+# 2024: the damage that counts only sometimes, as in-app tags (core/in_app.gd; never shown in the
+# stat block): [{"do": "extra" (added) or "instead" (in place of the first damage), "dice",
+# "type", "if": advantage | bloodied (the monster) | target_bloodied | target_grappled | charge
+# (it moved "ft" or more straight at the target), "size": the largest target it works on, "said": the
+# rule's words}]. ui/dm_card.gd dmg_now applies them.
+def cond_of(words):
+    w = words.lower()
+    if "advantage" in w:
+        return "advantage"
+    if "feet straight" in w:
+        return "charge"
+    if "target is bloodied" in w:
+        return "target_bloodied"
+    if "bloodied" in w:
+        return "bloodied"
+    if "grappled" in w:
+        return "target_grappled"
+    return None
+
+def riders(desc):
+    out = []
+    m = re.search(r"\b(?:Hit|Failure): ", desc)
+    if not m:
+        return out
+    end = re.search(r"\.(?=\s+[A-Z]|\s*$)", desc[m.end():])
+    clause = desc[m.end(): m.end() + end.start()] if end else desc[m.end():]
+    found = list(DMG.finditer(clause))
+    for i, f in enumerate(found):
+        if not i:
+            continue
+        before = clause[found[i - 1].end(): f.start()]
+        after = re.split(r"[,;\u2014]", clause[f.end(): found[i + 1].start() if i + 1 < len(found) else len(clause)])[0]
+        alt = re.search(r"\bor\s*$", before)
+        c = re.search(r"\b(?:if|while|when|unless)\b.*", after)
+        if not (alt or c):
+            continue
+        said = c.group(0).strip() if c else ""
+        kind = cond_of(said)
+        if kind:
+            r = {"do": "instead" if alt else "extra", "dice": (f.group(2) or f.group(1)).replace(" ", "").replace("\u2212", "-").replace("\u2013", "-"),
+                "type": f.group(3).lower(), "if": kind, "said": said}
+            ft = re.search(r"moved (\d+)\+ feet", said)
+            if ft:
+                r["ft"] = int(ft.group(1))
+            out.append(r)
+    # "If the target is a Large or smaller creature and the boar moved 20+ feet straight toward it
+    # immediately before the hit, the target takes an extra 7 (2d6) Slashing damage …"
+    for x in re.finditer(r"If (?:the )?target is (?:a )?(\w+) or smaller(?: creature)? and the [\w ]+? moved (\d+)\+ feet straight toward it immediately before the hit, the target takes an extra (\d+) \((\d+d\d+(?:\s*[+\u2212\u2013-]\s*\d+)?)\) ([A-Z][a-z]+) damage", desc):
+        out.append({"do": "extra", "dice": x.group(4).replace(" ", ""), "type": x.group(5).lower(), "if": "charge", "ft": int(x.group(2)), "size": x.group(1).capitalize(),
+            "said": "if it moved %s+ feet straight at a %s or smaller target" % (x.group(2), x.group(1).capitalize())})
+    return out
+
 def spells_text(sc):
     by = {}
     for sp in sc.get("spells", []):
@@ -108,6 +160,9 @@ def action(a):
         t = text_dmg(a.get("desc", ""))
         if t and (len(t) < len(d) or not d):  # none found in the clause (Swallow: it comes later): 5e-bits' own
             d = t
+        r = riders(a.get("desc", ""))
+        if r:
+            e["in_app"] = r
     if d:
         e["dmg"] = d
     if "dc" in a:

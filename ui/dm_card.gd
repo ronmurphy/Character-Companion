@@ -17,6 +17,7 @@ const RollPad := preload("res://ui/roll_pad.gd")
 const MP := preload("res://core/map_photo.gd")
 const AttackMode := preload("res://core/attack_mode.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
+const InApp := preload("res://core/in_app.gd")
 
 static func mod(score) -> String:
 	var m := floori((int(score) - 10) / 2.0)
@@ -596,6 +597,48 @@ static func monster_fx(mv, tk: Dictionary, a: Dictionary, how: String, crit: boo
 		"type": str(dmg[0].get("type", "")).substr(0, 16) if dmg.size() and dmg[0] is Dictionary else "", "how": how, "crit": crit,
 		"nat1": nat1, "at": Time.get_unix_time_from_system()})
 
+# The attack's damage now: its own, with the in-app tags whose "if" holds (core/in_app.gd
+# monster_steps): the goblin's +1d4 with Advantage, a swarm's half damage once it's Bloodied, the
+# mimic's bite on a target it grapples. [{dice, type, why}]. A charge waits for the DM to say.
+static func dmg_now(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Dictionary, mode := 0) -> Array:
+	var out: Array = (a.get("dmg", []) as Array).map(func(d): return {"dice": str(d.get("dice", "")), "type": str(d.get("type", "")), "why": ""}) if a.get("dmg") is Array else []
+	for s in InApp.monster_steps(st, a):
+		if not _rider_holds(mv, tk, st, s, state, mode):
+			continue
+		var d := {"dice": str(s.get("dice", "")), "type": str(s.get("type", "")), "why": _RIDER_WHY.get(str(s.get("if", "")), str(s.get("said", "")))}
+		if str(s.do) == "instead" and out.size():
+			out[0] = d
+		elif str(s.do) == "extra":
+			out.append(d)
+	return out
+
+const _RIDER_WHY := {"advantage": "Advantage", "bloodied": "Bloodied", "target_bloodied": "target Bloodied", "target_grappled": "target grappled", "charge": "charged"}
+
+static func _rider_holds(mv, tk: Dictionary, st: Dictionary, s: Dictionary, state: Dictionary, mode: int) -> bool:
+	match str(s.get("if", "")):
+		"advantage":
+			return mode == 1
+		"bloodied":
+			var mx := int(tk.get("hp_max", st.get("hp", 0)))
+			return mx > 0 and int(tk.get("hp", mx)) * 2 <= mx
+		"target_bloodied":
+			var hp := _target_hp(mv, tk, state)
+			return hp[1] > 0 and hp[0] * 2 <= hp[1]
+		"target_grappled":
+			var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+			return str(tk.get("target", "")) != "" and "Grappled" in _fight_conds(net, str(tk.target))
+	return false
+
+# The target's hit points [now, max]: a monster token's own, a player's from their sheet; [0, 0] unknown.
+static func _target_hp(mv, tk: Dictionary, state: Dictionary) -> Array:
+	var to := str(tk.get("target", ""))
+	if to != "" and mv.is_inside_tree():
+		for x in mv._tokens():
+			if str(x.get("id", "")) == to and str(x.get("owner", "")) == "" and not x.get("me", false) and int(x.get("hp_max", 0)) > 0:
+				return [int(x.get("hp", x.hp_max)), int(x.hp_max)]
+	var ti := target_info(mv, state)
+	return [int(ti.get("hp", 0)), int(ti.get("hp_max", 0))]
+
 static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}) -> Array:
 	var t: Dictionary = mv.t
 	var out := []
@@ -607,8 +650,10 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	var miss := false
 	var rolls := []
 	state.erase("log_id")  # a new roll, a new attack: its own History line
+	var mode := 0
 	if a.has("hit"):
 		var am := adv_for(mv, tk, st, a, state) if not tk.is_empty() else {"mode": 0}
+		mode = int(am.mode)
 		var d1 := randi_range(1, 20)
 		var d2 := randi_range(1, 20)
 		var d := d1 if int(am.mode) == 0 else (maxi(d1, d2) if int(am.mode) == 1 else mini(d1, d2))
@@ -636,12 +681,13 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		out.append(["DC %d %s saving throw" % [int(a.dc.n), str(a.dc.ab)], 15, t.text])
 	var total := 0
 	var parts := []
-	for dmg in a.get("dmg", []):
+	var dl := dmg_now(mv, tk, st, a, state, mode)
+	for dmg in dl:
 		var sp := split(str(dmg.dice))
 		var expr := "%dd%d%s" % [sp[0] * (2 if crit else 1), sp[1], ("%+d" % sp[2]) if sp[2] != 0 else ""] if sp[0] > 0 else str(sp[2])
 		var r := Play.roll(expr)
 		total += int(r.total)
-		parts.append("%s = %d %s" % [r.text, int(r.total), dmg.type])
+		parts.append("%s = %d %s%s" % [r.text, int(r.total), dmg.type, (" (%s)" % dmg.why) if str(dmg.why) != "" else ""])
 		rolls.append(CombatLog.roll("damage", parts[-1], "", false, true))
 	if parts.size():
 		out.append(["Damage: " + "; ".join(parts), 15, t.text])
@@ -654,7 +700,10 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	state.erase("send")
 	state.erase("asked")
 	if total > 0:
-		var types: Array = (a.get("dmg", []) as Array).map(func(dm): return str(dm.type))
+		var types: Array = []
+		for dm in dl:
+			if not (str(dm.type) in types):
+				types.append(str(dm.type))
 		var send := {"attack": str(a.name), "dmg": total, "type": types[0] if types.size() == 1 else " and ".join(types), "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0))}
 		if a.has("dc"):
 			send["dc_n"] = int(a.dc.n)
@@ -1173,12 +1222,12 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		var upd := func(x: String):
 			var n := x.to_int()
 			hit_out.text = ("%s = %d%s" % [signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), n + int(a.hit), versus(n, n + int(a.hit), ti.get("ac"))]) if x.strip_edges() != "" else ""
-			var dice := " and ".join((a.get("dmg", []) as Array).map(func(dm): return "%dd%d" % [split(str(dm.dice))[0] * 2, split(str(dm.dice))[1]]))
+			var dice := " and ".join(dmg_now(mv, tk, st, a, state, int(am.mode)).map(func(dm): return "%dd%d" % [split(str(dm.dice))[0] * 2, split(str(dm.dice))[1]]))
 			var auto_c: bool = am.get("crit", false) and n > 1 and ti.has("ac") and n + int(a.hit) >= int(ti.ac)
 			crit_hint.text = ("A 20: roll %s for the damage." % dice) if n == 20 else (("A hit within 5 ft. of a paralyzed or unconscious creature is a critical hit: roll %s for the damage." % dice) if auto_c else "")
 		d20.text_changed.connect(upd)
 	var dmg_boxes := []
-	for dmg in a.get("dmg", []):
+	for dmg in dmg_now(mv, tk, st, a, state, int(am.mode)):
 		var sp := split(str(dmg.dice))
 		var e: LineEdit = box.call("%dd%d" % [sp[0], sp[1]])
 		dmg_boxes.append([e, sp[2], str(dmg.type)])
@@ -1186,7 +1235,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		var bonus: int = sp[2]
 		e.text_changed.connect(func(x: String):
 			out.text = ("%s = %d %s" % [signed(bonus).replace("+", "+ ").replace("−", "− "), x.to_int() + bonus, dmg.type]) if x.strip_edges() != "" else "")
-		v.add_child(K.HB(8, [K.center_v(K.L("%dd%d" % [sp[0], sp[1]], t.fb, 14, t.text)), e, K.center_v(out)]))
+		v.add_child(K.HB(8, [K.center_v(K.L("%dd%d%s" % [sp[0], sp[1], (" (%s)" % dmg.why) if str(dmg.why) != "" else ""], t.fb, 14, t.text)), e, K.center_v(out)]))
 	v.add_child(crit_hint)
 	# Done: the typed roll becomes the result, with Send for a player (the same as Roll).
 	v.add_child(K.HB(0, [mv._chip(K.L("Done ›", t.fb, 13, t.bg.fill2), func():

@@ -170,6 +170,16 @@ func _initialize() -> void:
 	var gw_lines: Array = DmCard._roll(gws, gws.actions[0], mv, DmCard._state(mv, gor))
 	var dmg_line: String = str(gw_lines.filter(func(l): return str(l[0]).begins_with("Damage: "))[0][0])
 	ok("2024 goblin warrior's scimitar: one damage roll, 1d6 + 2", dmg_line.count(" slashing") == 1 and not dmg_line.contains("1d4"), gw_lines)
+	# Its in-app tags (never in the stat block's text): with Advantage the 1d4 comes too; a swarm
+	# at half its HP or less rolls its smaller damage instead; a charge waits for the DM.
+	var with_adv: Array = DmCard.dmg_now(mv, {}, gws, gws.actions[0], {}, 1)
+	ok("with Advantage: 1d6 + 2, then 1d4 (Advantage)", with_adv.map(func(d): return "%s %s" % [d.dice, d.why]) == ["1d6+2 ", "1d4 Advantage"], with_adv)
+	var bats: Dictionary = load("res://core/monsters.gd").stats("swarm-of-bats")
+	ok("a swarm of bats: 2d4 whole, 1d4 once Bloodied", [DmCard.dmg_now(mv, {"hp": 22, "hp_max": 22}, bats, bats.actions[0], {})[0].dice,
+		DmCard.dmg_now(mv, {"hp": 11, "hp_max": 22}, bats, bats.actions[0], {})[0].dice] == ["2d4", "1d4"])
+	var boar: Dictionary = load("res://core/monsters.gd").stats("boar")
+	ok("a boar's charge isn't added by itself", DmCard.dmg_now(mv, {}, boar, boar.actions[0], {}, 1).size() == 1)
+	ok("the tags stay out of the stat block's words", not str(gws.actions[0].desc).contains("in_app") and gws.actions[0].has("in_app"))
 	Ed.lock = ""
 	card.free()
 	net.role = ""

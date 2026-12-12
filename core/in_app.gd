@@ -13,7 +13,7 @@
 extends RefCounted
 
 const FILE := "res://data/in_app.json"
-const VERBS := ["teleport"]
+const VERBS := ["teleport", "extra", "instead"]
 const Monsters := preload("res://core/monsters.gd")
 
 static var _data := {}
@@ -56,6 +56,16 @@ static func _add(d) -> void:
 # A spell's steps ([] when the file has none for it).
 static func steps(section: String, name: String) -> Array:
 	return (data().get(section, {}) as Dictionary).get(name.strip_edges().to_lower().replace("’", "'"), [])
+
+# A monster's attack's damage that counts only sometimes (ui/dm_card.gd dmg_now): its own tags
+# (the data's "in_app", made by tools/srd_monsters.py from the rule's words; never shown in the stat
+# block), then the DM's in_app.json "monsters" section, "Goblin Warrior: Scimitar": [steps].
+#   extra {dice, type, if, size?}: added when "if" holds; instead {…}: in place of its first damage.
+#   if: advantage (the roll had it), bloodied (the monster at half its HP or less), target_bloodied,
+#   target_grappled, charge (it moved "ft" or more straight at the target: the DM says).
+static func monster_steps(st: Dictionary, a: Dictionary) -> Array:
+	var own: Array = (a.get("in_app", []) as Array).filter(func(s): return s is Dictionary and str(s.get("do", "")) in VERBS) if a.get("in_app") is Array else []
+	return own + steps("monsters", "%s: %s" % [str(st.get("name", "")), str(a.get("name", ""))])
 
 # How far a spell teleports you, in feet (0: it doesn't).
 static func teleport_ft(name: String) -> int:

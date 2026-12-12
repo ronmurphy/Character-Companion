@@ -166,10 +166,13 @@ func _run() -> void:
 	# The DM's own in_app.json beside monsters.json: adds, and the same name replaces the app's.
 	InApp.dir = dir
 	var uf := FileAccess.open(dir.path_join("in_app.json"), FileAccess.WRITE)
-	uf.store_string(JSON.stringify({"spells": {"Fey Step": [{"do": "teleport", "ft": 30}], "Misty Step": [{"do": "teleport", "ft": 60}]}}))
+	uf.store_string(JSON.stringify({"spells": {"Fey Step": [{"do": "teleport", "ft": 30}], "Misty Step": [{"do": "teleport", "ft": 60}]},
+		"monsters": {"Ogre: Greatclub": [{"do": "extra", "dice": "1d6", "type": "bludgeoning", "if": "advantage"}, {"do": "explode"}]}}))
 	uf.close()
 	InApp.forget()
 	eq("their own file: Fey Step added, Misty Step replaced, Dimension Door still the app's", [InApp.teleport_ft("Fey Step"), InApp.teleport_ft("Misty Step"), InApp.teleport_ft("Dimension Door")], [30, 60, 500])
+	var ogre: Dictionary = load("res://core/monsters.gd").stats("ogre", "2014")
+	eq("their own monster tags (\"Ogre: Greatclub\"): the app's verbs only", InApp.monster_steps(ogre, ogre.actions[0]).map(func(x): return str(x.do)), ["extra"])
 	DirAccess.remove_absolute(dir.path_join("in_app.json"))
 	InApp.forget()
 	eq("a monster's stat block: the archmage's misty step", InApp.teleports_in(load("res://core/monsters.gd").stats("archmage")), [{"name": "Misty Step", "ft": 30}])
