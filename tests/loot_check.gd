@@ -97,8 +97,21 @@ func _unit() -> void:
 	ok("6 beaten: 2 common and 1 uncommon", Loot.drops_for(6) == {"common": 2, "uncommon": 1} and Loot.drops_for(2) == {"common": 0, "uncommon": 0})
 	var was := str(drops[0].name)
 	ok("Roll another: a different drop", Loot.reroll(pool, str(drops[0].k), rng) and str(pool.filter(func(e): return e.kind == "drop")[0].name) != was)
-	by.Shield.qty = 2
+	# The DM ticks the Orc after all (it surrendered): its gear joins; the DM's ticks stay; 5 beaten: still 1 drop.
 	by.Longbow.on = false
+	r["pool"] = pool
+	r.foes[4].on = true
+	var p2 := Loot.refresh(r, rng)
+	var by2 := {}
+	for e in p2:
+		by2[str(e.name)] = e
+	ok("a creature ticked later: its gear joins the claim, the DM's unticks stay, the drop stays", by2.has("Greataxe") and by2.Longbow.on == false
+		and p2.filter(func(e): return e.kind == "drop").size() == 1 and p2.filter(func(e): return e.kind == "drop")[0].name == pool.filter(func(e): return e.kind == "drop")[0].name, by2.keys())
+	r.foes[0].on = false
+	r.foes[1].on = false
+	var p3 := Loot.refresh(r, rng)
+	ok("two untick: 3 beaten, their Shields go (1 left), still 1 drop", p3.filter(func(e): return e.name == "Shield")[0].of == 1 and p3.filter(func(e): return e.kind == "drop").size() == 1, p3)
+	by.Shield.qty = 2
 	Loot.add(pool, "2 Potion of Healing")
 	var items := Loot.in_claim(pool)
 	var claimed := {}

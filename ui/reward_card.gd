@@ -325,6 +325,8 @@ func _trained(e: Dictionary) -> bool:
 		var p = Rules.compute(net.ch).get("proficiencies", {})
 		_profs = {"armor": (p.get("armor", []) as Array).map(func(s): return str(s).to_lower()),
 			"weapons": (p.get("weapons", []) as Array).map(func(s): return str(s).to_lower())} if p is Dictionary else {"armor": [], "weapons": []}
+	if (_profs.armor as Array).is_empty() and (_profs.weapons as Array).is_empty():
+		return true  # a sheet that doesn't say what they're trained in: no guessing
 	if e.get("armor") is Dictionary:
 		var ty := str(e.armor.get("type", ""))
 		return ("shields" if ty == "shield" else ty + " armor") in _profs.armor

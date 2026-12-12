@@ -203,6 +203,7 @@ static func _one(mv, v: VBoxContainer, net, r: Dictionary) -> void:
 		row.name = "Foe_" + str(fo.id)
 		K.on_tap(row, func():
 			fo["on"] = not fo.get("on", false)
+			r["pool"] = Loot.refresh(r)  # what's in the claim follows what was beaten
 			changed.call())
 		row.mouse_filter = Control.MOUSE_FILTER_STOP
 		v.add_child(row)

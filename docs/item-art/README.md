@@ -1,6 +1,6 @@
 # Item pictures
 
-All seven sheets are done, the user's from Gemini, cut into `art/items/` on 2026-12-12 with
+Sheets 1–7 are done (sheet 8 is waiting), the user's from Gemini, cut into `art/items/` on 2026-12-12 with
 `~/.config/plasmallm/tools/item-sheet-cut.py` (the background taken out, 256 px, transparent):
 sheets 1 and 2 (`art-source/weapons_1.jpeg`, `weapons_2.jpeg`) the weapons, a shield and a treasure
 chest; sheets 3–7 (`art-source/items_3.jpeg`…`items_7.jpeg`) for the loot claim: the armour and
@@ -102,4 +102,17 @@ Leave the last 11 areas empty.
 
 Cut: `lantern-of-revealing dust-of-disappearance eyes-of-minute-seeing eyes-of-the-eagle helm-of-comprehending-languages mithral-chain-shirt wand-of-the-war-mage ammunition-plus-1 shield-plus-1`
 
-A magic weapon (Longsword, +1 and the like) uses its weapon's picture with a glow added in the app.
+### Sheet 8: the rest of what monsters carry (not made yet)
+
+The loot claim shows a letter in place of these until they're made.
+
+```
+Sheet 8: weapons and gear.
+Row 1: Light Hammer: a small one-handed hammer with a short handle · War Pick: a long-handled pick with a heavy spike · Net: a weighted fishing net, bundled · Holy Symbol: a silver sun amulet on a chain · Component Pouch: a small leather belt pouch with many little pockets
+Row 2: Wand: a plain polished wooden wand
+Leave the last 14 areas empty.
+```
+
+Cut: `light-hammer war-pick net holy-symbol component-pouch wand`
+
+A magic weapon (Longsword, +1 and the like) has no picture of its own yet; it could use its weapon's, with a glow.

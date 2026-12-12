@@ -130,6 +130,33 @@ static func build(r: Dictionary, rng: RandomNumberGenerator = null) -> Array:
 static func drops_for(beaten: int) -> Dictionary:
 	return {"common": beaten / 3, "uncommon": beaten / 6}
 
+# The DM ticked or unticked a creature (it fled, it surrendered): the gear follows the creatures,
+# keeping the DM's ticks and counts; the drops keep the ones rolled (more when the count crosses 3
+# or 6, fewer when it drops below); what the DM added stays.
+static func refresh(r: Dictionary, rng: RandomNumberGenerator = null) -> Array:
+	var old: Array = r.get("pool", []) if r.get("pool") is Array else []
+	var was := {}
+	for e in old:
+		was[str(e.get("k", ""))] = e
+	var fresh := build({"foes": r.get("foes", [])}, rng).filter(func(e): return e.kind == "gear")
+	for e in fresh:
+		var o: Dictionary = was.get(str(e.k), {})
+		if not o.is_empty():
+			e.on = o.get("on", true)
+			e.qty = clampi(int(o.qty) + int(e.of) - int(o.get("of", e.of)), 1, int(e.of))  # more came: more in
+	var beaten: int = r.get("foes", []).filter(func(f): return f is Dictionary and f.get("on", false)).size()
+	var need := drops_for(beaten)
+	var out: Array = fresh
+	for tier in ["common", "uncommon"]:
+		var have: Array = old.filter(func(e): return e.get("kind", "") == "drop" and e.get("tier", "") == tier).slice(0, int(need[tier]))
+		out += have
+		for i in int(need[tier]) - have.size():
+			var d := _pick(tier, out, rng)
+			if not d.is_empty():
+				out.append(d)
+	out += old.filter(func(e): return e.get("kind", "") == "added")
+	return out
+
 static func _pick(tier: String, pool: Array, rng: RandomNumberGenerator) -> Dictionary:
 	var list: Array = drops().get(tier, [])
 	var have := {}
