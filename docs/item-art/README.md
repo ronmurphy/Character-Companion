@@ -1,9 +1,15 @@
 # Item pictures
 
-Sheets 1 and 2 (the weapons, a shield and a treasure chest) are done: the user's, from Gemini, cut into
-`art/items/` on 2026-12-12 with `~/.config/plasmallm/tools/item-sheet-cut.py` (the background taken
-out). Sheets 3–7 are for the loot claim: the armour monsters wear, and the random drops in
-`data/loot_drops.json` (free rules only, SRD 5.1 and 5.2). Each sheet's "Cut" line names its pictures.
+All seven sheets are done, the user's from Gemini, cut into `art/items/` on 2026-12-12 with
+`~/.config/plasmallm/tools/item-sheet-cut.py` (the background taken out, 256 px, transparent):
+sheets 1 and 2 (`art-source/weapons_1.jpeg`, `weapons_2.jpeg`) the weapons, a shield and a treasure
+chest; sheets 3–7 (`art-source/items_3.jpeg`…`items_7.jpeg`) for the loot claim: the armour and
+gear monsters carry, and the random drops in `data/loot_drops.json` (free rules only, SRD 5.1 and
+5.2). Each sheet's "Cut" line names its pictures. `tests/srd_data_check.gd` checks every drop has its
+picture.
+
+To cut a sheet again: `item-sheet-cut.py art-source/items_N.jpeg 5 4 OUT 256 <its Cut line>`.
+For more pictures later, add a sheet below in the same way.
 
 ## How to make a sheet
 

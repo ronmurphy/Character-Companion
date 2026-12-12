@@ -139,5 +139,18 @@ func _init() -> void:
 		check("%s fireball unchanged (dex save, 8d6 fire, sphere 20, no damageWhen)" % r,
 			fball.get("attack") == null and fball.get("save") == "dex" and fball.get("damage", {}).get("dice") == "8d6" and fball.get("damage", {}).get("type") == "fire" and int(fball.get("range", {}).get("aoeValue", 0)) == 20 and not fball.has("damageWhen"), fball)
 
+	# 5. The loot claim's random drops (data/loot_drops.json): every drop has a name, a kind and its picture.
+	var loot = JSON.parse_string(FileAccess.get_file_as_string("res://data/loot_drops.json"))
+	check("loot_drops.json parses as Dictionary", loot is Dictionary)
+	if loot is Dictionary:
+		for pool in ["common", "uncommon"]:
+			var drops: Array = loot.get(pool, [])
+			var bad := []
+			for e in drops:
+				var art := "res://art/items/%s.png" % str(e.get("art", ""))
+				if str(e.get("name", "")) == "" or not (e.get("kind") in ["magic", "gear"]) or not ResourceLoader.exists(art):
+					bad.append(str(e.get("name", "?")))
+			check("%d %s drops have a name, a kind and a picture" % [drops.size(), pool], drops.size() > 0 and bad.is_empty(), bad)
+
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
