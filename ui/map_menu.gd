@@ -213,7 +213,7 @@ static func _layer_row(mv, tk: Dictionary) -> Control:
 static func copy(mv, tk: Dictionary, n: int) -> Array:
 	var toks: Array = mv._tokens()
 	var g: Dictionary = mv.current().get("grid", {})
-	var made := TokenCopy.copies(toks, tk, n, int(g.get("across", 0)), int(g.get("down", 0)), func(): return TableNet.new_id())
+	var made := TokenCopy.copies(toks, tk, n, int(g.get("across", 0)), int(g.get("down", 0)), func(): return TableNet.new_id(), mv.names_on())
 	if made.is_empty():
 		mv.map_note("No empty square near %s for a copy." % str(tk.get("name", "it")))
 		return made

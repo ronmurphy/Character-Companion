@@ -16,6 +16,7 @@ const Rules := preload("res://core/engine.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const MP := preload("res://core/map_photo.gd")
 const AttackMode := preload("res://core/attack_mode.gd")
+const MonsterNames := preload("res://core/monster_names.gd")
 
 static func mod(score) -> String:
 	var m := floori((int(score) - 10) / 2.0)
@@ -63,8 +64,26 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	var state := _state(mv, tk)
 	var col := K.VB(8)
 	col.add_child(head(mv, field, look, close))
-	col.add_child(K.L("%s %s · CR %s · %s XP" % [str(st.get("size", "")), str(st.get("type", "")), cr_text(st.get("cr", 0)), _thousands(int(st.get("xp", 0)))],
-		t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	# "Kenny" as the heading, "Bandit · Medium humanoid · CR 1/8" under it (the user's pick B,
+	# 2026-12-12: the whole "Kenny (Bandit)" didn't fit beside the buttons in the DM's column).
+	var nm := str(tk.get("name", ""))
+	var kind := MonsterNames.kind_of(tk) if MonsterNames.short(nm) != nm else ""
+	var sub := K.L(("%s · " % kind if kind != "" else "") + "%s %s · CR %s · %s XP" % [str(st.get("size", "")), str(st.get("type", "")), cr_text(st.get("cr", 0)), _thousands(int(st.get("xp", 0)))],
+		t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	if mv.names_on():
+		# New name: another from the list (core/monster_names.gd), while the DM's switch is on.
+		var again: Control = mv._chip(K.L("New name", t.fb, 12, t.text2), func():
+			var given := MonsterNames.pick(mv._tokens().map(func(x): return str(x.get("name", ""))), MonsterNames.kind_of(tk))
+			if given == "" or not is_instance_valid(field):
+				return
+			field.text = given
+			field.text_submitted.emit(given)
+			mv._show_token_bar())
+		again.name = "NewName"
+		again.tooltip_text = "Another name from the list"
+		col.add_child(K.HB(8, [K.expand(sub), K.center_v(again)]))
+	else:
+		col.add_child(sub)
 	col.add_child(hp_box(mv, tk, int(tk.get("hp_max", st.get("hp", 1)))))
 	var down := _down_switch(mv, tk)
 	if down != null:
@@ -122,7 +141,8 @@ static func summon(mv, tk: Dictionary, field: LineEdit, close: Control) -> Contr
 		t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]))
 	return col
 
-# The card's head: the name (any token's: its pencil renames it), the look button and ×.
+# The card's head: the name (any token's: its pencil renames it; a monster's own name without its
+# kind, "Kenny" of "Kenny (Bandit)", which the line under it gives), the look button and ×.
 static func head(mv, field: LineEdit, look: Control, close: Control) -> Control:
 	var t: Dictionary = mv.t
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -131,17 +151,20 @@ static func head(mv, field: LineEdit, look: Control, close: Control) -> Control:
 	field.add_theme_font_size_override("font_size", int(18 * K.S))
 	# The name as a heading; the pencil turns it into a box to type in (a stray tap on the name
 	# brought a tablet's keyboard up: the review, 2026-12-09). Done typing, it's a heading again.
-	var name_l := K.L(field.text, t.fh, 18, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+	var name_l := K.L(MonsterNames.short(field.text), t.fh, 18, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
 	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_l.custom_minimum_size.x = 0
+	name_l.set_meta("full", field.text)  # the whole name, put back if the box is left empty
 	var hold := [null]  # the pencil, for `editing` (made before it: the chip takes its one tap handler)
 	var editing := func(on: bool):
 		if not is_instance_valid(field):
 			return
 		if not on:
 			var x := field.text.strip_edges()
-			name_l.text = x if x != "" else name_l.text
-			field.text = name_l.text
+			if x == "":
+				field.text = str(name_l.get_meta("full", name_l.text))
+			name_l.text = MonsterNames.short(field.text)
+			name_l.set_meta("full", field.text)
 		field.visible = on
 		name_l.visible = not on
 		if is_instance_valid(hold[0]):

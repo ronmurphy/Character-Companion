@@ -25,6 +25,8 @@ const TablePanel := preload("res://ui/table_panel.gd")
 const MapMenu := preload("res://ui/map_menu.gd")
 const Checks := preload("res://core/checks.gd")
 const DoorCard := preload("res://ui/door_card.gd")
+const MonsterNames := preload("res://core/monster_names.gd")
+const NameTags := preload("res://ui/name_tags.gd")
 
 const COLORS := ["#d94f4f", "#4f8fd9", "#4fb36b", "#d9a84f", "#9b5fd0", "#e07bb5", "#5fc9c9", "#e0e0e0"]
 
@@ -567,6 +569,7 @@ func _draw_map_inner() -> void:
 	_auto_reveal_check(toks)
 	_fog_update(toks)
 	_draw_reach(c, toks, sq.x)
+	_draw_risk(c, toks, _bench())
 	_draw_walls(c)  # over a turn's squares: their edge runs along the walls, which stay in sight
 	# The host sees a missing player's token in a strip beside the map; the others don't get it.
 	var bench := _bench()
@@ -612,6 +615,7 @@ func _draw_map_inner() -> void:
 			MapShade.flame(c, at + Vector2(r2 * 0.74, r2 * 0.74), maxf(r2 * 0.36, 7 * K.S))  # it carries a light
 	_draw_floor_lights(c)
 	_draw_auras()
+	_draw_names(c, toks, bench, sq.x)
 	_draw_targets(c, toks, bench, sq.x)
 	_draw_knobs(c)
 	_draw_order(c, toks, bench, sq.x)
@@ -1721,6 +1725,154 @@ func _computed() -> Dictionary:
 
 # In a fight: each token's place in the turn order, small at its top left (the user's idea,
 # 2026-12-06: mockups/shots/app/turn-order-players.png), and a gold ring on whose turn it is.
+# Where leaving draws an opportunity attack (the user's idea, 2026-12-11: "a hatch marked area for
+# oppurtunity or risk areas for the players and dm"; their pick A, mockups/shots/app/
+# risk-area-options.jpg): in a fight, on your own turn every monster's reach in crimson stripes, and
+# on the DM's map on a monster's turn every player's (a glaive's 10 ft from their sheet, as _opp_reach
+# has it). Not for a foe at 0 HP, one whose reaction is spent, one under the fog, nor after Disengage
+# or for a teleport, as _opp_check doesn't ask then. Round the walls (a reach doesn't go through one).
+# The stripes lean the other way from the DM's No-go paint, and aren't filled.
+const RISK := Color(0.91, 0.14, 0.28)
+var _risk_key := []
+var _risk_zones := []  # [{square: true}] one per foe
+var _risk_reach := {}  # token id → reach in squares, worked out once a turn (a player's reads their sheet)
+var _risk_turn := ""
+
+func _draw_risk(c: Control, toks: Array, bench: Dictionary) -> void:
+	if risk_zones(toks, bench).is_empty():
+		return
+	var one: Vector2 = _sq_px(Vector2.ONE) - _sq_px(Vector2.ZERO)
+	var lw := maxf(1.5, 2.0 * K.S)
+	var stripe := Color(RISK, 0.8)
+	var all := {}
+	for zone in _risk_zones:
+		all.merge(zone)
+	for q in all:
+		var o := _sq_px(Vector2(q))
+		c.draw_line(o, o + one, stripe, lw, true)
+		c.draw_line(o + Vector2(one.x * 0.5, 0), o + Vector2(one.x, one.y * 0.5), stripe, lw, true)
+		c.draw_line(o + Vector2(0, one.y * 0.5), o + Vector2(one.x * 0.5, one.y), stripe, lw, true)
+	# Each foe's edge on its own, so two reaches side by side still show where each one ends.
+	var edge := Color(RISK, 0.95)
+	for zone in _risk_zones:
+		for q in zone:
+			var o := _sq_px(Vector2(q))
+			if not zone.has(q + Vector2i(0, -1)):
+				c.draw_line(o, o + Vector2(one.x, 0), edge, lw)
+			if not zone.has(q + Vector2i(0, 1)):
+				c.draw_line(o + Vector2(0, one.y), o + one, edge, lw)
+			if not zone.has(q + Vector2i(-1, 0)):
+				c.draw_line(o, o + Vector2(0, one.y), edge, lw)
+			if not zone.has(q + Vector2i(1, 0)):
+				c.draw_line(o + Vector2(one.x, 0), o + one, edge, lw)
+
+# Each foe's reach where leaving draws an opportunity attack, for _draw_risk: [{square: true}], one
+# per foe; [] when nobody's move is watched now. Worked out again only when something in it moves.
+func risk_zones(toks: Array, bench: Dictionary) -> Array:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or not net.in_fight():
+		return []
+	var me_i := -1
+	var players := false  # the foes are the players (the DM's map, a monster's turn)
+	if net.is_my_turn():
+		var tu: Dictionary = net.my_turn()
+		me_i = _my_token()
+		if me_i < 0 or not net.jump_now().is_empty() or (tu.get("did", []) as Array).any(func(x): return str(x).ends_with("Disengage")):
+			return []
+	elif net.is_dm():
+		me_i = _turn_monster_index(net)
+		if me_i < 0 or not token_jump_now().is_empty() or monster_turn.get("disengage", false) == true:
+			return []
+		players = true
+	else:
+		return []
+	var turn := "%s|%s" % [str(net.fight.get("round", "")), str(net.fight.get("cur", ""))]
+	if turn != _risk_turn:
+		_risk_turn = turn
+		_risk_reach.clear()
+	var walls: Array = Walls.of(current())
+	var key := [walls.hash()]
+	var foes := []
+	for k in toks.size():
+		var o: Dictionary = toks[k]
+		if k == me_i or bench.has(k) or _fog_hides(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or _opp_reacted(net, o):
+			continue
+		var is_player := not _is_monster(o) and str(o.get("owner", "")) != ""
+		if (players and not is_player) or (not players and not _is_monster(o)):
+			continue  # as _opp_check: a player's turn fears the monsters, a monster's the players
+		if players and _player_down(o) != "":
+			continue
+		var id := str(o.get("id", ""))
+		if not _risk_reach.has(id):
+			_risk_reach[id] = _opp_reach(o)
+		foes.append([o, int(_risk_reach[id])])
+		key.append([id, int(o.c), int(o.r), _span(o), int(_risk_reach[id])])
+	if key != _risk_key:
+		_risk_key = key
+		_risk_zones = []
+		var gr: Dictionary = current().get("grid", {}) if current().get("grid") is Dictionary else {}
+		var across := int(gr.get("across", 0))
+		var down := int(gr.get("down", 0))
+		for fo in foes:
+			var o: Dictionary = fo[0]
+			var n: int = fo[1]
+			var orect := Rect2i(int(o.c), int(o.r), _span(o), _span(o))
+			var zone := {}
+			for x in range(orect.position.x - n, orect.end.x + n):
+				for y in range(orect.position.y - n, orect.end.y + n):
+					var q := Vector2i(x, y)
+					if x < 0 or y < 0 or (across > 0 and x >= across) or (down > 0 and y >= down):
+						continue
+					# Its own squares too: no box drawn round the token, just the reach's outer edge.
+					if orect.has_point(q) or Walls.in_reach(walls, Rect2i(q, Vector2i.ONE), orect, n):
+						zone[q] = true
+			_risk_zones.append(zone)
+	return _risk_zones
+
+# A monster's own name under its token, "Kenny" of "Kenny (Bandit)" (the user's pick B,
+# mockups/shots/app/name-tag-options.jpg, 2026-12-12): in a crowd it goes where it meets no other
+# name, with a thin line back (ui/name_tags.gd, as the upright phone's map does). The standing ones
+# placed first, the fallen dimmed; none while zoomed so far out that they'd cover the map. Under the
+# target dots and the turn numbers, which stay on top.
+func _draw_names(c: Control, toks: Array, bench: Dictionary, sqx: float) -> void:
+	if sqx < 24 * K.S:
+		return
+	var fs := clampf(sqx * 0.24, 10 * K.S, 14 * K.S)
+	var q := _font_px(fs)
+	var f: Font = t.fb
+	var list := []  # [down, middle, radius, name]
+	var others := []  # every other token: not to be covered either
+	for i in toks.size():
+		if bench.has(i) or _fog_hides(i):
+			continue
+		var tk: Dictionary = toks[i]
+		var at := _span_center(_drag_to, _span(tk)) if i == _drag_token else _token_pos(i, tk, bench)
+		var r := _token_r(tk, sqx)
+		var nm := MonsterNames.short(str(tk.get("name", "")))
+		if not _is_monster(tk) or tk.has("of") or nm == "":
+			others.append(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0))
+			continue
+		list.append([tk.has("hp") and int(tk.hp) <= 0, at, r, nm])
+	if list.is_empty():
+		return
+	list.sort_custom(func(a, b): return (not a[0] and b[0]) or (a[0] == b[0] and (a[1].y < b[1].y or (a[1].y == b[1].y and a[1].x < b[1].x))))
+	var th := fs * 1.5
+	var spots := NameTags.place(list.map(func(x): return [x[1], x[2], f.get_string_size(str(x[3]), HORIZONTAL_ALIGNMENT_LEFT, -1, q).x * fs / q + 12 * K.S]), th, true, others)
+	for k in list.size():
+		var x: Array = list[k]
+		var box: Rect2 = spots[k][0]
+		var a := 0.55 if x[0] else 1.0
+		if spots[k][1]:
+			var ends := NameTags.line_ends(box, x[1], x[2])
+			c.draw_line(ends[0], ends[1], Color(MONSTER_AREA, 0.85 * a), 1.5 * K.S, true)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.08, 0.08, 0.1, 0.88 * a)
+		sb.set_corner_radius_all(int(6 * K.S))
+		sb.border_color = Color(MONSTER_AREA, 0.85 * a)
+		sb.set_border_width_all(maxi(1, int(1 * K.S)))
+		c.draw_style_box(sb, box)
+		_text_mid(c, f, Vector2(box.get_center().x, box.position.y + th * 0.7), str(x[3]), fs, Color(MONSTER_INK, a))
+
 func _draw_order(c: Control, toks: Array, bench: Dictionary, sqx: float) -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	if net == null or not net.in_fight():
@@ -3010,6 +3162,14 @@ const BEASTS := ["baboon", "badger", "bat", "cat", "crab", "deer", "eagle", "fro
 	"ankylosaurus", "giant-scorpion", "killer-whale", "elephant", "giant-crocodile", "giant-shark", "triceratops", "mammoth",
 	"air-elemental", "earth-elemental", "fire-elemental", "water-elemental"]
 
+# The DM's switch in Add a token (on unless switched off): a monster placed or copied gets a name
+# of its own, "Kenny (Bandit)", instead of "Bandit 5".
+static func names_on() -> bool:
+	return DmDock.pref("monster_names", "1") == "1"
+
+static func set_names_on(on: bool) -> void:
+	DmDock.set_pref("monster_names", "1" if on else "0")
+
 static func monster_name(key: String) -> String:
 	var n := str(Monsters.stats(key).get("name", ""))
 	return n if n != "" else key.replace("-", " ").capitalize()
@@ -3124,6 +3284,20 @@ func _build_picker() -> Control:
 		_close_pop()
 		_place_token("plain"))
 	v.add_child(plain)
+	# The DM's switch: monsters get names of their own ("Kenny (Bandit)", core/monster_names.gd).
+	var sw := K.drawn(Vector2(40, 22), func(c: Control):
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(t.accent, 0.8) if names_on() else Color(t.text2, 0.3)
+		sb.set_corner_radius_all(int(11 * K.S))
+		c.draw_style_box(sb, Rect2(Vector2.ZERO, c.size))
+		c.draw_circle(Vector2(c.size.x - c.size.y / 2 if names_on() else c.size.y / 2, c.size.y / 2), c.size.y / 2 - 3 * K.S, Color.WHITE))
+	var names_row := K.HB(10, [K.center_v(sw), K.expand(K.VB(0, [K.L("Give monsters names", t.fb, 14, t.text),
+		K.L("\"Kenny (Bandit)\" instead of \"Bandit 5\"", t.fb, 11, t.text2)]))])
+	names_row.name = "NamesSwitch"
+	K.on_tap(names_row, func():
+		set_names_on(not names_on())
+		sw.queue_redraw())
+	v.add_child(names_row)
 	# Search: "gob" leaves the goblins (not focused at first, so a phone's keyboard stays down).
 	var find := K.field(LineEdit.new(), t, 14, 8)
 	find.placeholder_text = "Search"
@@ -3289,13 +3463,16 @@ func _place_token(kind: String) -> void:
 	while taken.has(sq):
 		sq.x += 1
 	if is_monster(kind):
-		# Goblin, Goblin 2, Goblin 3: the DM can tell them apart.
+		# A name of its own, "Kenny (Bandit)" (core/monster_names.gd); with the DM's switch off, or
+		# every name taken: Goblin, Goblin 2, Goblin 3, so the DM can tell them apart.
 		var base := monster_name(kind)
-		name = base
-		var n := 1
-		while toks.any(func(x): return str(x.get("name", "")) == name):
-			n += 1
-			name = "%s %d" % [base, n]
+		name = MonsterNames.pick(toks.map(func(x): return str(x.get("name", ""))), base) if names_on() else ""
+		if name == "":
+			name = base
+			var n := 1
+			while toks.any(func(x): return str(x.get("name", "")) == name):
+				n += 1
+				name = "%s %d" % [base, n]
 	var tk := {"name": name, "color": COLORS[toks.size() % COLORS.size()], "c": sq.x, "r": sq.y, "id": TableNet.new_id()}
 	if is_monster(kind):
 		tk["art"] = kind

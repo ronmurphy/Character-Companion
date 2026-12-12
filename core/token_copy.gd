@@ -1,13 +1,15 @@
 # Copies of a token at full HP (the DM's request, 2026-12-09: "when tokens are added, adding in 1 at
 # a time can be a pain, can we duplicate to full health existing tokens?"): the same stat block,
-# picture, colour, frame and size; its own id, full HP, no conditions, no target; named on from the
-# original (Goblin → Goblin 2, Goblin 3…); in the nearest empty squares around it, the right first,
+# picture, colour, frame and size; its own id, full HP, no conditions, no target; a name of its own
+# (named: "Moll (Goblin)", core/monster_names.gd) or named on from the original (Goblin → Goblin 2,
+# Goblin 3…); in the nearest empty squares around it, the right first,
 # then clockwise, ring by ring (three make a 2 × 2 block with it). In a fight a copy joins on the
 # original's initiative, right after it (join_as; core/fight.gd follow_tokens), as the rules suggest
 # for a group of the same monster. Plain data: the map adds them, sends them and offers Undo.
 extends RefCounted
 
 const Monsters := preload("res://core/monsters.gd")
+const MonsterNames := preload("res://core/monster_names.gd")
 
 # What a copy keeps; everything else (HP taken, conditions, targets, layer, facing) starts fresh.
 const KEEP := ["art", "color", "frame", "size", "hp_max", "hp_set"]
@@ -22,8 +24,8 @@ static func base_name(name: String) -> String:
 	return m.get_string(1) if m != null else name.strip_edges()
 
 # n copies of tk among toks, on a map across × down squares (0: no edge known). new_id: a Callable
-# giving a fresh token id. Fewer come back when the map has no room for them all.
-static func copies(toks: Array, tk: Dictionary, n: int, across: int, down: int, new_id: Callable) -> Array:
+# giving a fresh token id. named: each a name of its own when it's a monster (rng for the tests). Fewer come back when the map has no room for them all.
+static func copies(toks: Array, tk: Dictionary, n: int, across: int, down: int, new_id: Callable, named := false, rng: RandomNumberGenerator = null) -> Array:
 	var out := []
 	if not can_copy(tk) or n <= 0:
 		return out
@@ -44,10 +46,14 @@ static func copies(toks: Array, tk: Dictionary, n: int, across: int, down: int, 
 		for k in KEEP:
 			if tk.has(k):
 				c[k] = tk[k]
-		num += 1
-		while names.has("%s %d" % [base, num]):
+		var given := MonsterNames.pick(names.keys(), MonsterNames.kind_of(tk), rng) if named else ""
+		if given != "":
+			c["name"] = given
+		else:
 			num += 1
-		c["name"] = "%s %d" % [base, num]
+			while names.has("%s %d" % [base, num]):
+				num += 1
+			c["name"] = "%s %d" % [base, num]
 		names[c.name] = true
 		out.append(c)
 	return out

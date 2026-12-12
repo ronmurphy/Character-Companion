@@ -220,7 +220,17 @@ func _run() -> void:
 	mv.monster_turn["disengage"] = true
 	mv._drop(gob, Vector2i(11, 6))
 	eq("after Disengage: no stop", [int(gob.c), mv._opp_wait.is_empty()], [11, true])
+	# Risk stripes (the user's pick A, 2026-12-12): on the bandit's turn the DM's map stripes Eri's
+	# reach round her (8, 5), none after Disengage; on her turn her phone would stripe the bandit's.
+	eq("risk stripes after Disengage: none", mv.risk_zones(mv._tokens(), {}).size(), 0)
 	mv.monster_turn.erase("disengage")
+	var rz: Array = mv.risk_zones(mv._tokens(), {})
+	eq("risk stripes: Eri's reach, 3 × 3 with her square", [rz.size(), rz[0].size() if rz.size() else 0, rz[0].has(Vector2i(9, 6)) if rz.size() else false,
+		rz[0].has(Vector2i(10, 6)) if rz.size() else true, rz[0].has(Vector2i(8, 5)) if rz.size() else false], [1, 9, true, false, true])
+	oeri["hp"] = 0
+	var rz_down: int = mv.risk_zones(mv._tokens(), {}).size()
+	oeri.erase("hp")
+	eq("risk stripes: none for a player at 0 HP", rz_down, 0)
 	# The downsides, fixed the same night (2026-12-11). a: her glaive (Reach), from her sheet as the
 	# DM's device has it: 10 ft., so the stop comes a square later.
 	net.sheets["dev-eri"] = {"identity": {"name": "Eri"}, "items": [{"name": "Glaive", "equipped": true, "weapon": {"properties": ["Heavy", "Reach", "Two-Handed"],

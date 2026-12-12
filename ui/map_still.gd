@@ -17,6 +17,8 @@ const Area := preload("res://core/area.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const AttackFx := preload("res://ui/fx/attack_fx.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
+const NameTags := preload("res://ui/name_tags.gd")
+const MonsterNames := preload("res://core/monster_names.gd")
 
 signal done(r: Dictionary)
 signal tapped(at: Vector2i, tk: Dictionary)  # a tap (not a drag): the square, and the token there ({} for none)
@@ -507,48 +509,25 @@ func _draw() -> void:
 			draw_polyline(ring, t.accent, 3.0 * K.S, true)
 		if MapShade.Walls.token_light(tk) != "":
 			MapShade.flame(self, at + Vector2(r * 0.74, r * 0.74), maxf(r * 0.36, 6 * K.S))  # it carries a light
-		names.append([at, r, str(tk.get("name", "?")), rc, on])
-	# The names last, over every token, each where it meets no other name (top ones first).
-	var placed := []
-	var faces := []  # the tokens: a name over another token hides it
-	for n in names:
-		faces.append(Rect2(n[0] - Vector2(n[1], n[1]), Vector2(n[1], n[1]) * 2.0))
+		names.append([at, r, MonsterNames.short(str(tk.get("name", "?"))), rc, on])  # "Kenny (Bandit)" → "Kenny"
+	# The names last, over every token, each where it meets no other name (top ones first; placed by
+	# ui/name_tags.gd, which the map sideways shares).
 	names.sort_custom(func(x, y): return x[0].y < y[0].y or (x[0].y == y[0].y and x[0].x < y[0].x))
 	var th := fs * 1.45
-	for n in names:
+	var spots := NameTags.place(names.map(func(n): return [n[0], n[1], f.get_string_size(str(n[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 12 * K.S]), th)
+	for k in names.size():
+		var n: Array = names[k]
 		var at: Vector2 = n[0]
 		var r: float = n[1]
-		var tw := f.get_string_size(str(n[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 12 * K.S
-		var box := Rect2(at + Vector2(-tw / 2.0, -r - th - 3 * K.S), Vector2(tw, th))
-		var tries := [box, Rect2(at + Vector2(-tw / 2.0, r + 3 * K.S), box.size),
-			Rect2(at + Vector2(-r - 4 * K.S - tw, -th / 2.0), box.size), Rect2(at + Vector2(r + 4 * K.S, -th / 2.0), box.size)]
-		for k in range(1, 4):
-			tries.append(Rect2(box.position - Vector2(0, (th + 3 * K.S) * k), box.size))
-		var best := box
-		var least := INF
-		for c in tries:
-			var hit := 0.0
-			for o in placed:
-				var x: Rect2 = (o as Rect2).grow(2 * K.S).intersection(c)
-				hit += x.get_area()
-			for o in faces:
-				if not (o as Rect2).has_point(at):
-					hit += (o as Rect2).intersection(c).get_area() * 0.8
-			if hit < least - 0.5:
-				least = hit
-				best = c
-			if hit <= 0.0:
-				break
-		var moved := best != box
-		box = best
-		placed.append(box)
+		var box: Rect2 = spots[k][0]
+		var moved: bool = spots[k][1]
 		var on: bool = n[4]
 		var bg: Color = t.accent if on else Color(n[3], 0.95)
 		var fg: Color = Color(t.bg.fill) if on else (Color(0.08, 0.08, 0.1) if bg.get_luminance() > 0.5 else Color.WHITE)
 		if moved:
 			# Not right above its token: a thin line to it.
-			var to := at + (box.get_center() - at).normalized() * r
-			draw_line(Vector2(clampf(to.x, box.position.x, box.end.x), clampf(to.y, box.position.y, box.end.y)), to, bg, 1.5 * K.S, true)
+			var ends := NameTags.line_ends(box, at, r)
+			draw_line(ends[0], ends[1], bg, 1.5 * K.S, true)
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = bg
 		sb.set_corner_radius_all(int(6 * K.S))

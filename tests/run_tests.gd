@@ -12,6 +12,8 @@ const AgentTools := preload("res://core/agent_tools.gd")
 const AgentPrefs := preload("res://core/agent_prefs.gd")
 const Fight := preload("res://core/fight.gd")
 const TokenCopy := preload("res://core/token_copy.gd")
+const MonsterNames := preload("res://core/monster_names.gd")
+const NameTags := preload("res://ui/name_tags.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const TurnUI := preload("res://ui/turn_ui.gd")
@@ -806,6 +808,38 @@ func _initialize() -> void:
 	var ogre := {"id": "og", "name": "Ogre", "art": "ogre", "c": 2, "r": 2}
 	eq("copy: a Large ogre's copy goes two squares over", TokenCopy.copies([ogre], ogre, 1, 20, 20, nid).map(func(x): return Vector2i(x.c, x.r)), [Vector2i(4, 2)])
 	eq("copy: a player's token isn't copied", [TokenCopy.copies(ctoks, ctoks[1], 2, 20, 20, nid).size(), TokenCopy.can_copy({"id": "m", "me": true})], [0, false])
+	# Monsters' names (core/monster_names.gd; the user's pick B, 2026-12-12).
+	var nl := {}
+	for x in MonsterNames.NAMES:
+		nl[str(x).to_lower()] = true
+	eq("names: 100 of our own, none twice", [MonsterNames.NAMES.size(), nl.size()], [100, 100])
+	eq("names: short and kind", [MonsterNames.short("Kenny (Bandit)"), MonsterNames.short("Goblin 2"), MonsterNames.kind_of({"name": "Kenny (Bandit)"}),
+		MonsterNames.kind_of({"name": "Goblin 3", "art": "goblin"}), MonsterNames.kind_of({"name": "Token 1"})], ["Kenny", "Goblin 2", "Bandit", "Goblin", ""])
+	var nrng := RandomNumberGenerator.new()
+	nrng.seed = 7
+	var taken := ["Eri", "Kenny (Bandit)", "Moll (Bandit)", "Goblin 2"]
+	var got_ok := true
+	for k in 40:
+		var nm := MonsterNames.pick(taken, "Bandit", nrng)
+		var sh := MonsterNames.short(nm)
+		if not nm.ends_with(" (Bandit)") or sh in ["Kenny", "Moll", "Eri"] or sh.substr(0, 1) in ["K", "M"]:
+			got_ok = false
+	eq("names: a new one, its first letter not one a monster has", got_ok, true)
+	eq("names: every one taken: none (the caller numbers it)", MonsterNames.pick(MonsterNames.NAMES.duplicate(), "Orc", nrng), "")
+	eq("names: a player's name isn't given", MonsterNames.pick(MonsterNames.NAMES.filter(func(x): return x != "Kenny") + [], "Orc", nrng), "Kenny (Orc)")
+	eq("names: Kenny taken by a player too", MonsterNames.pick(MonsterNames.NAMES.filter(func(x): return x != "Kenny") + ["Kenny"], "Orc", nrng), "")
+	var named := TokenCopy.copies([{"id": "kb", "name": "Kenny (Goblin)", "art": "goblin", "c": 5, "r": 5}], {"id": "kb", "name": "Kenny (Goblin)", "art": "goblin", "c": 5, "r": 5}, 3, 20, 20, nid, true, nrng)
+	var firsts := {"K": true}
+	var nok := named.size() == 3
+	for x in named:
+		var sh := MonsterNames.short(str(x.name))
+		nok = nok and str(x.name).ends_with(" (Goblin)") and not firsts.has(sh.substr(0, 1))
+		firsts[sh.substr(0, 1)] = true
+	eq("copy: named, each its own name and first letter", nok, true)
+	eq("copy: an old Goblin 2's named copy says Goblin", str(TokenCopy.copies([{"id": "g2", "name": "Goblin 2", "art": "goblin", "c": 1, "r": 1}], {"id": "g2", "name": "Goblin 2", "art": "goblin", "c": 1, "r": 1}, 1, 20, 20, nid, true, nrng)[0].name).ends_with(" (Goblin)"), true)
+	# Their tags in a crowd (ui/name_tags.gd): under the token first; side by side, the second moves.
+	var spots := NameTags.place([[Vector2(100, 100), 20.0, 90.0], [Vector2(146, 100), 20.0, 90.0]], 18.0, true)
+	eq("name tags: the first under its token, the second not over it", [spots[0][1], spots[0][0].position.y > 120.0, spots[1][1], spots[0][0].intersects(spots[1][0])], [false, true, true, false])
 	var cf := Fight.start([{"id": "go", "name": "Goblin", "art": "goblin"}, {"id": "or", "name": "Orc", "art": "orc"}], "devH")
 	Fight.set_init(cf, "go", 12, 10)
 	Fight.set_init(cf, "or", 18, 15)
