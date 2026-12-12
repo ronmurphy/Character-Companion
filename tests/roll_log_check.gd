@@ -79,7 +79,29 @@ func _initialize() -> void:
 	net.fight_op({"op": "init", "id": "sela", "total": 12, "d": 0})
 	ok("a total the DM typed: no dice line", CL.roll_lines(net.combat_log[-1], true).is_empty(), net.combat_log[-1])
 
-	# 5. The Rolls switch: kept on this device.
+	# 5. A save against another player's spell asks too (the user, 2026-12-11: "the saves needs to ask,
+	# roll on device or enter a rolled dice number"), and its d20 goes in History.
+	net._hit_in({"id": "ar1", "from": "Sela's Fireball", "who": "Sela", "attack": "Fireball", "to": "Me", "dmg": 10, "type": "fire",
+		"save_ab": "dex", "dc": 15, "half": true, "area": true})
+	for i in 3:
+		await process_frame
+	var pad: Node = root.get_node_or_null("SaveAsk")
+	var said := []
+	if pad != null:
+		for l in pad.find_children("*", "Label", true, false):
+			said.append(l.text)
+	ok("a save against Sela's Fireball asks: Roll, or I rolled", pad != null and "Roll a save: Sela's Fireball" in said, said)
+	if pad != null:
+		pad._finish({"n": 12})
+		for i in 2:
+			await process_frame
+	var sl: Dictionary = net.log_entry("ar1")
+	var srl: Array = CL.roll_lines(sl, false)
+	ok("…the number given is the save, in History with the DC", srl.size() == 1 and str(srl[0]).begins_with("DEX save d20 (12)") and str(srl[0]).ends_with("vs DC 15"), sl)
+	var hidden := {"k": "hit", "save_roll": CL.roll("DEX save", "d20 (12) + 2 = 14", "DC 15", false)}
+	ok("a DC the DM hid: not on the players' screens", CL.roll_lines(hidden, false) == ["DEX save d20 (12) + 2 = 14"] and CL.roll_lines(hidden, true)[0].ends_with("vs DC 15"))
+
+	# 6. The Rolls switch: kept on this device.
 	ok("Rolls is on at first", CL.rolls_on())
 	CL.set_rolls_on(false)
 	ok("off", not CL.rolls_on())

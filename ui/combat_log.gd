@@ -106,7 +106,8 @@ const ROLLS_KEY := "history_rolls"
 # are the DM's to tell) only there.
 static func roll_lines(e: Dictionary, dm: bool) -> Array:
 	var out := []
-	for r in e.get("rolls", []) if e.get("rolls") is Array else []:
+	var all: Array = (e.get("rolls", []) if e.get("rolls") is Array else []) + ([e.save_roll] if e.get("save_roll") is Dictionary else [])
+	for r in all:
 		if not (r is Dictionary) or (r.get("dm", false) == true and not dm):
 			continue
 		var s := str(r.get("t", "")).strip_edges()
@@ -175,7 +176,7 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 			sub = ("%d %s" % [n, str(e.get("type", ""))]).strip_edges()
 			if e.get("save_only", false):
 				# The DM's call for a save with nothing to take: made it or failed, and the roll.
-				sub = ("made the save" if e.get("saved", false) else "failed the save") if e.has("taken") else "%s save, DC %d" % [str(e.get("save_ab", "")).to_upper(), int(e.get("dc", 0))]
+				sub = ("made the save" if e.get("saved", false) else "failed the save") if e.has("taken") else ("%s save, DC %d" % [str(e.get("save_ab", "")).to_upper(), int(e.get("dc", 0))] if dm or not e.get("hide_dc", false) else "%s save" % str(e.get("save_ab", "")).to_upper())
 				col = t.success if e.get("saved", false) else t.accent
 				if str(e.get("note", "")) != "":
 					sub += " (%s)" % e.note

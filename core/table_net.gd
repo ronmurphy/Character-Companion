@@ -945,9 +945,11 @@ func _hit_in(h: Dictionary) -> void:
 	if not is_inside_tree():
 		return
 	var sab := str(h.get("save_ab", "")).substr(0, 3).to_lower()
-	var RollPad = load("res://ui/roll_pad.gd")
-	var asked: bool = h.get("ask", false) == true  # the DM's call for a save: the player always rolls it
-	var rolls: bool = sab != "" and int(h.get("dc", 0)) > 0 and (asked or RollPad.real_dice())
+	var asked: bool = h.get("ask", false) == true  # the DM's call for a save
+	# Every save asks (the user, 2026-12-11: "the saves needs to ask, roll on device or enter a rolled
+	# dice number"): the DM's call, and a save against another player's spell (their Fireball) too,
+	# which the app used to roll unasked unless Settings had real dice. The same card: Roll, or I rolled.
+	var rolls: bool = sab != "" and int(h.get("dc", 0)) > 0
 	Buzz.buzz(get_tree(), "save" if rolls else "hit")
 	if rolls and is_inside_tree():
 		var c: Dictionary = load("res://core/engine.gd").compute(ch)
@@ -965,13 +967,8 @@ func _hit_in(h: Dictionary) -> void:
 				"to": str((ch.identity as Dictionary).get("name", h.get("to", ""))) if ch.get("identity") is Dictionary else str(h.get("to", "")),
 				"ab": sab, "dc": int(h.dc), "bonus": b, "half": h.get("half", true), "only": h.get("save_only", false) == true,
 				"from_card": h.get("from_card", false) == true}})
-		var p
-		if asked:
-			p = load("res://ui/save_ask.gd").new()
-			p.setup(th, ch, h, sab, b)
-		else:
-			p = RollPad.new()
-			p.setup(th, "%s save · %s" % [sab.to_upper(), what], "d20", b, "DC %d: %s on a success." % [int(h.dc), "half damage" if h.get("half", true) else "no damage"])
+		var p = load("res://ui/save_ask.gd").new()
+		p.setup(th, ch, h, sab, b)
 		get_tree().root.add_child(p)
 		_save_pads[hid] = p
 		var r: Dictionary = await p.done
@@ -1031,6 +1028,8 @@ func take_hit(h: Dictionary) -> void:
 		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0))
 		var made := d + b >= int(h.dc)
 		var how := str(h.get("save_how", ""))
+		h["_d"] = d  # for the roll log, below
+		h["_b"] = b
 		h["save_said"] = "%s save: %s (%d%s) %s = %d%s%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
 			("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, "" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc), ": made it" if made else ": failed"]
 		h["save_made"] = made
@@ -1090,6 +1089,13 @@ func take_hit(h: Dictionary) -> void:
 	if h.has("save_made"):
 		e["saved"] = h.save_made == true
 		e["save_only"] = only
+		# The roll log (ui/combat_log.gd): this save's d20 and bonus, beside the DM's dice (its own key,
+		# so neither overwrites the other); the DC shown to the players unless the DM hid it.
+		var sd := int(h.get("_d", 0))  # the d20 the save used (theirs, or the app's)
+		if sd > 0:
+			var sb := int(h.get("_b", 0))
+			e["save_roll"] = load("res://ui/combat_log.gd").roll("%s save" % sab.to_upper(), "d20 (%d%s) %s %d = %d" % [sd, (", " + str(h.get("save_how", ""))) if str(h.get("save_how", "")) != "" else "",
+				"+" if sb >= 0 else "−", absi(sb), sd + sb], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false))
 	log_put(e)
 	if only:
 		load("res://ui/hit_card.gd").save_card(get_tree(), ch, h)

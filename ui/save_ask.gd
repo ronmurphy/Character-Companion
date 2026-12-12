@@ -43,7 +43,11 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	K.full(dim)
 	add_child(dim)
 	var v := K.VB(10)
-	v.add_child(K.L("The DM asks for a save", t.fh, 22, t.accent, HORIZONTAL_ALIGNMENT_CENTER))
+	# The DM's call, or a save against another player's spell (core/table_net.gd _hit_in: every save
+	# asks): "Sela's Fireball".
+	var by := str(h.get("who", ""))
+	v.add_child(K.L("The DM asks for a save" if h.get("ask", false) == true else ("Roll a save: %s's %s" % [by, _what] if by != "" and _what != "" else "Roll a save"),
+		t.fh, 22, t.accent, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	var line := "%s save" % ab.to_upper() + ("" if _hide else " · DC %d" % _dc)
 	if _what != "":
 		line += " · " + _what
