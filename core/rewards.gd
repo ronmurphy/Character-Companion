@@ -61,7 +61,7 @@ static func from_fight(f: Dictionary, log_: Array, tokens: Array, now: float) ->
 				who.append({"dev": dev, "name": str(e.get("name", "?")), "on": true})
 			continue
 		var tk: Dictionary = by_id.get(str(e.get("id", "")), {})
-		var st: Dictionary = Monsters.stats(str(e.get("art", "")))
+		var st: Dictionary = Monsters.of(e)
 		var down := not tk.is_empty() and tk.has("hp") and int(tk.hp) <= 0
 		foes.append({"id": str(e.id), "name": str(e.get("name", "?")), "art": str(e.get("art", "")), "xp": int(st.get("xp", 0)),
 			"on": down, "dmg": {}})

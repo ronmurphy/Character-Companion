@@ -60,7 +60,7 @@ static func _state(mv, tk: Dictionary) -> Dictionary:
 # attacks with the roll under them, who it attacks, its traits and the whole stat block.
 static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Control) -> Control:
 	var t: Dictionary = mv.t
-	var st := Monsters.stats(str(tk.get("art", "")))
+	var st := Monsters.of(tk)
 	var state := _state(mv, tk)
 	var col := K.VB(8)
 	col.add_child(head(mv, field, look, close))
@@ -514,7 +514,7 @@ static func player(mv, tk: Dictionary, field: LineEdit, look: Control, close: Co
 	for i in toks.size():
 		if aim != "" and str(toks[i].get("id", "")) == aim:
 			var m: Dictionary = toks[i]
-			var ms := Monsters.stats(str(m.get("art", "")))
+			var ms := Monsters.of(m)
 			var txt := "Aiming at: %s" % str(m.get("name", "?"))
 			if not ms.is_empty():
 				txt += " · AC %d · HP %d/%d" % [int(ms.get("ac", 0)), int(m.get("hp", ms.get("hp", 0))), int(m.get("hp_max", ms.get("hp", 0)))]
@@ -1241,14 +1241,14 @@ static func _pick_target(mv, state: Dictionary) -> void:
 	var t: Dictionary = mv.t
 	var toks: Array = mv._tokens()
 	var me: Dictionary = toks[mv._sel] if mv._sel >= 0 and mv._sel < toks.size() else {}
-	var reach := reach_squares(Monsters.stats(str(me.get("art", ""))))
+	var reach := reach_squares(Monsters.of(me))
 	var bench: Dictionary = mv._bench()
 	var net = TableNet.running(mv.get_tree())
 	# The players nearest first (the user's pick, 2026-12-07: option D), "in reach" outlined.
 	var rows := []
 	for i in toks.size():
 		var tk: Dictionary = toks[i]
-		if str(tk.get("art", "")) != "" and not Monsters.stats(str(tk.art)).is_empty():
+		if str(tk.get("art", "")) != "" and not Monsters.of(tk).is_empty():
 			continue  # monsters attack players
 		if tk.has("of"):
 			continue  # a player's summoned weapon (Spiritual Weapon): not a creature

@@ -73,7 +73,7 @@ static func open(mv, p: Vector2) -> void:
 		# A monster whose stat block names a teleport spell (an archmage's Misty Step; core/in_app.gd):
 		# its squares light, and the DM drags it there.
 		if dm and str(tk.get("id", "")) != "":
-			for tp in InApp.teleports_in(Monsters.stats(str(tk.get("art", "")))):
+			for tp in InApp.teleports_in(Monsters.of(tk)):
 				v.add_child(row(mv, str(tp.name), func(): mv.start_token_jump(tk, str(tp.name), int(tp.ft)), null, "teleport %d ft" % int(tp.ft)))
 		if dm:
 			v.add_child(row(mv, "Open its card", func():
@@ -127,7 +127,7 @@ static func _door_row(mv, k: int) -> Control:
 
 static func _title(t: Dictionary, tk: Dictionary) -> Control:
 	var hp := ""
-	var st := Monsters.stats(str(tk.get("art", "")))
+	var st := Monsters.of(tk)
 	var mx := int(tk.get("hp_max", st.get("hp", 0)))
 	if mx > 1 and not tk.get("me", false) and str(tk.get("owner", "")) == "":
 		hp = "%d / %d HP" % [int(tk.get("hp", mx)), mx]
@@ -233,7 +233,7 @@ static func copy(mv, tk: Dictionary, n: int) -> Array:
 	mv._canvas.queue_redraw()
 	var names: Array = made.map(func(c): return str(c.name))
 	var who: String = (", ".join(names.slice(0, -1)) + " and " + names[-1]) if names.size() in [2, 3] else (names[0] if names.size() == 1 else "%s to %s" % [names[0], names[-1]])
-	var mx := int(tk.get("hp_max", Monsters.stats(str(tk.get("art", ""))).get("hp", 0)))
+	var mx := int(tk.get("hp_max", Monsters.of(tk).get("hp", 0)))
 	var text := "%s, at full HP%s." % [who, (" (%d%s)" % [mx, " each" if names.size() > 1 else ""]) if mx > 1 else ""]
 	if made.size() < n:
 		text += " No room for more beside it."

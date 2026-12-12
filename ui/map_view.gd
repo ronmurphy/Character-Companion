@@ -3325,6 +3325,7 @@ func _give_stats(id: String, key: String) -> void:
 			continue
 		var st := Monsters.stats(key)
 		tk["art"] = key
+		tk["ed"] = Monsters.table_year()
 		if st.has("hp"):
 			var lost := maxi(0, int(tk.hp_max) - int(tk.get("hp", tk.hp_max))) if int(tk.get("hp_max", 0)) > 1 else 0
 			tk["hp_max"] = int(st.hp)
@@ -3539,6 +3540,7 @@ func _place_token(kind: String) -> void:
 	var tk := {"name": name, "color": COLORS[toks.size() % COLORS.size()], "c": sq.x, "r": sq.y, "id": TableNet.new_id()}
 	if is_monster(kind):
 		tk["art"] = kind
+		tk["ed"] = Monsters.table_year()  # its stat block's year stays with it (core/monsters.gd of)
 	if not mine:
 		tk["me"] = true
 	toks.append(tk)
@@ -3635,7 +3637,7 @@ func _show_token_bar() -> void:
 	if tk.has("of"):
 		rows = DmCard.summon(self, tk, field, close)
 		title = "Spell"
-	elif not Monsters.stats(str(tk.get("art", ""))).is_empty():
+	elif not Monsters.of(tk).is_empty():
 		rows = DmCard.build(self, tk, field, look, close)
 		title = "Monster card"
 	elif tk.get("me", false) or str(tk.get("owner", "")) != "":
@@ -4024,7 +4026,7 @@ func _sync_turn() -> void:
 
 # A monster's speed in squares (its stat block's walking speed, 30 ft. by default), and what's left this turn.
 func speed_squares(tk: Dictionary) -> int:
-	var m := RegEx.create_from_string("(\\d+)").search(str(Monsters.stats(str(tk.get("art", ""))).get("speed", "30")))
+	var m := RegEx.create_from_string("(\\d+)").search(str(Monsters.of(tk).get("speed", "30")))
 	return maxi(1, (int(m.get_string(1)) if m != null else 30) / maxi(1, MP.feet(current())))
 
 func squares_left(tk: Dictionary) -> int:
@@ -4101,7 +4103,7 @@ func _opp_reacted(net, o: Dictionary) -> bool:
 func _opp_reach(o: Dictionary) -> int:
 	var ft := 5
 	if _is_monster(o):
-		for a in Monsters.stats(str(o.get("art", ""))).get("actions", []):
+		for a in Monsters.of(o).get("actions", []):
 			var m := RegEx.create_from_string("reach (\\d+) ft").search(str(a.get("desc", "")))
 			if str(a.get("desc", "")).begins_with("Melee") and m != null:
 				ft = maxi(ft, int(m.get_string(1)))
@@ -4343,7 +4345,7 @@ func _bash_said(tk: Dictionary, d: Array, r: Dictionary, ok: bool, was: Dictiona
 
 # Whether a monster opens doors on its walk: not a beast or an ooze (a wolf has no hands).
 static func opens_doors(tk: Dictionary) -> bool:
-	var ty := str(Monsters.stats(str(tk.get("art", ""))).get("type", "")).to_lower()
+	var ty := str(Monsters.of(tk).get("type", "")).to_lower()
 	return not (ty.begins_with("beast") or ty.begins_with("ooze"))
 
 # Whether token a reaches token b (reach: squares) with no wall, window or shut door between them

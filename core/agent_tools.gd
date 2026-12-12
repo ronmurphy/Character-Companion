@@ -722,7 +722,7 @@ static func dm_table_text(ch: Dictionary) -> String:
 			if not (tk is Dictionary) or tk.get("me", false) and is_dm(ch):
 				continue
 			var art := str(tk.get("art", ""))
-			var st: Dictionary = Monsters.stats(art) if art != "" else {}
+			var st: Dictionary = Monsters.of(tk) if art != "" else {}
 			var bits := ["%s at (%d, %d)" % [str(tk.get("name", "?")), int(tk.get("c", 0)), int(tk.get("r", 0))]]
 			if str(tk.get("owner", "")) != "":
 				bits.append("a player's")

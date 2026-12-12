@@ -739,7 +739,7 @@ static func grapple_roll(net, e: Dictionary) -> Dictionary:
 	if now.has("them") or now.get("undone", false):
 		return {}
 	var tk: Dictionary = net.table_token(str(now.get("to_id", "")))
-	var st: Dictionary = load("res://core/monsters.gd").stats(str(tk.get("art", "")))
+	var st: Dictionary = load("res://core/monsters.gd").of(tk)
 	if tk.is_empty() or st.is_empty():
 		return {}
 	var side: Dictionary = G.monster_side(st, now)

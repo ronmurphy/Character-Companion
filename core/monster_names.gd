@@ -56,7 +56,7 @@ static func kind_of(tk: Dictionary) -> String:
 	var art := str(tk.get("art", ""))
 	if art == "":
 		return ""
-	var n := str(Monsters.stats(art).get("name", ""))
+	var n := str(Monsters.of(tk).get("name", ""))
 	return n if n != "" else art.replace("-", " ").capitalize()
 
 # A name for a new kind_name on a map whose tokens are named `taken` (every token's, players' too):

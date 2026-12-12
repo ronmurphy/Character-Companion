@@ -315,7 +315,7 @@ func _monsters() -> void:
 			OS.request_permission(Monsters.ALL_FILES))
 		col.add_child(allow)
 		col.add_child(K.L("Android shows the pictures but hides monsters.json until \"All files access\" is on for Character Companion. The switch opens; turn it on and come back.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	col.add_child(K.L("Add your own in Documents/CharacterCompanion/Monsters: monsters.json (the same shape as the app's, a stat block per name) and a picture named after each, like owlbear-chief.png. An in_app.json there says what a spell does in the app (Misty Step: teleport 30 ft). Then Reload.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	col.add_child(K.L("Add your own in Documents/CharacterCompanion/Monsters: monsters.json (the same shape as the app's, a stat block per name; put one in a \"2014\" or \"2024\" section and it shows only at a table of that year) and a picture named after each, like owlbear-chief.png. An in_app.json there says what a spell does in the app (Misty Step: teleport 30 ft). Then Reload.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var keys: Array = Monsters.keys(MapView.MONSTERS + MapView.BEASTS)
 	keys.sort_custom(func(a, b): return MapView.monster_name(a) < MapView.monster_name(b))
 	for key in keys:

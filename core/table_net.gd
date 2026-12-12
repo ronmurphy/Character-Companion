@@ -707,7 +707,7 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "") -> Dict
 	for tk in toks:
 		if not (tk is Dictionary) or str(tk.get("id", "")) != id:
 			continue
-		var mx := int(tk.get("hp_max", load("res://core/monsters.gd").stats(str(tk.get("art", ""))).get("hp", 1)))
+		var mx := int(tk.get("hp_max", load("res://core/monsters.gd").of(tk).get("hp", 1)))
 		tk["hp_max"] = mx
 		var was := int(tk.get("hp", mx))
 		tk["hp"] = clampi(was - n, 0, mx)
@@ -2850,7 +2850,7 @@ func _dm_tokens(list: Array, gone: Array, order: Array = []) -> void:
 			continue
 		tk.c = clampi(int(x.get("c", tk.get("c", 0))), -2, 500)
 		tk.r = clampi(int(x.get("r", tk.get("r", 0))), -2, 500)
-		for k in ["name", "color", "frame", "art", "size", "target"]:
+		for k in ["name", "color", "frame", "art", "ed", "size", "target"]:
 			if x.has(k):
 				tk[k] = str(x[k]).substr(0, 60)
 		if x.has("light"):

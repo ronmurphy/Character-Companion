@@ -57,19 +57,44 @@ static func all(year := "") -> Dictionary:
 		var d = JSON.parse_string(FileAccess.get_file_as_string(FILE_2024 if y == "2024" else FILE))
 		if d is Dictionary and d.get("monsters") is Dictionary:
 			one = d.monsters
-		var path := my_dir().path_join("monsters.json")
-		if FileAccess.file_exists(path):
-			var u = JSON.parse_string(FileAccess.get_file_as_string(path))
-			if u is Dictionary and u.get("monsters") is Dictionary:
-				u = u.monsters
-			if u is Dictionary:
-				for k in u:
-					if u[k] is Dictionary and str(k) != "" and not str(k).begins_with("_"):
-						var key := str(k).to_lower().replace(" ", "-")
-						one[key] = u[k]
-						_mine[key] = true
+		for pair in mine_in(y):
+			one[pair[0]] = pair[1]
+			_mine[pair[0]] = true
 		_years[y] = one
 	return _years[y]
+
+# The DM's own monsters for a year, [key, stat block] each: monsters.json's own (the same shape
+# as the app's: {"monsters": {key: {...}}} or just {key: {...}}), and its year sections (the user,
+# 2026-12-12: "a 2024 section to the monsters.json file. and have a year check"): "2014": {...}
+# and "2024": {...}, at the top or in "monsters", count only at a table of that year; so does a
+# stat block with its own "rules": "2024". The rest count for both. A section's comes last, so it
+# wins over the same key outside one.
+static func mine_in(year: String) -> Array:
+	var path := my_dir().path_join("monsters.json")
+	if not FileAccess.file_exists(path):
+		return []
+	var u = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (u is Dictionary):
+		return []
+	var groups: Array = [u]
+	if u.get("monsters") is Dictionary:
+		groups.append(u.monsters)
+	var out := []
+	var later := []
+	for gi in groups.size():
+		var g: Dictionary = groups[gi]
+		for k in g:
+			var key := str(k).to_lower().replace(" ", "-")
+			if key in Edition.EDITIONS:
+				if key == year and g[k] is Dictionary:
+					for k2 in g[k]:
+						if g[k][k2] is Dictionary and str(k2) != "" and not str(k2).begins_with("_"):
+							later.append([str(k2).to_lower().replace(" ", "-"), g[k][k2]])
+			elif g[k] is Dictionary and key != "" and not key.begins_with("_") and not (gi == 0 and groups.size() > 1):
+				var r := str(g[k].get("rules", ""))
+				if not (r in Edition.EDITIONS) or r == year:
+					out.append([key, g[k]])
+	return out + later
 
 # The picker's leading creatures in a year: by their 2024 names, and only those it has.
 static func in_year(keys: Array, year := "") -> Array:
@@ -121,6 +146,11 @@ static func stats(key: String, year := "") -> Dictionary:
 		m = all("2014" if y == "2024" else "2024").get(key)
 	return m if m is Dictionary else {}
 
+# A token's stat block: the year it was placed in ("ed": the user, 2026-12-12, a table changed to
+# 2024 mid-game keeps the ogres already there as they were), else the table's.
+static func of(tk: Dictionary) -> Dictionary:
+	return stats(str(tk.get("art", "")), str(tk.get("ed", "")))
+
 # Squares a creature of this size covers on a side (5e: Large 2 × 2, Huge 3 × 3, Gargantuan
 # 4 × 4; Tiny, Small and Medium one square). A size letter works too: T S M L H G.
 static func squares(size: String) -> int:
@@ -141,7 +171,7 @@ static func token_size(tk: Dictionary) -> String:
 	var art := str(tk.get("art", ""))
 	if art.length() > 2 and art[art.length() - 2] == "-" and "TSMLHG".contains(art[art.length() - 1].to_upper()):
 		return art[art.length() - 1].to_upper()
-	return str(stats(art).get("size", "Medium"))
+	return str(of(tk).get("size", "Medium"))
 
 # A monster's saving throw bonus for an ability ("dex"): its stat block's "saves" ("DEX +5, WIS +3")
 # when it lists that one, else the ability's modifier.

@@ -224,7 +224,7 @@ static func monster_bonus(st: Dictionary, c: Dictionary) -> int:
 # Whether a monster bashes a locked door on its walk (data/checks.json "bash"): any but an ooze; a
 # beast only Large or bigger (a bear, not a wolf).
 static func can_bash(tk: Dictionary) -> bool:
-	var st := Monsters.stats(str(tk.get("art", "")))
+	var st := Monsters.of(tk)
 	var ty := str(st.get("type", "")).to_lower()
 	var rule: Dictionary = all().get("bash", {})
 	for never in rule.get("never", ["ooze"]):
@@ -236,7 +236,7 @@ static func can_bash(tk: Dictionary) -> bool:
 
 # A monster's roll for a check against dc. {d, bonus, total, dc, ok}.
 static func roll_monster(tk: Dictionary, c: Dictionary, dc_n: int, d20 := -1) -> Dictionary:
-	var b := monster_bonus(Monsters.stats(str(tk.get("art", ""))), c)
+	var b := monster_bonus(Monsters.of(tk), c)
 	var d := d20 if d20 >= 1 else randi_range(1, 20)
 	return {"d": d, "dice": [d], "bonus": b, "total": d + b, "dc": dc_n, "ok": d + b >= dc_n}
 

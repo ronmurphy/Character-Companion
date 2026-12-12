@@ -200,7 +200,7 @@ static func _area(tree: SceneTree, e: Dictionary) -> void:
 		play(tree, "spell")
 
 static func beast(tk: Dictionary) -> bool:
-	return str(Monsters.stats(str(tk.get("art", ""))).get("type", "")).to_lower().begins_with("beast")
+	return str(Monsters.of(tk).get("type", "")).to_lower().begins_with("beast")
 
 static func _wolf_near(net) -> bool:
 	for tk in net.table_tokens():

@@ -12,7 +12,7 @@ const Monsters := preload("res://core/monsters.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 
 # What a copy keeps; everything else (HP taken, conditions, targets, layer, facing) starts fresh.
-const KEEP := ["art", "color", "frame", "size", "hp_max", "hp_set"]
+const KEEP := ["art", "ed", "color", "frame", "size", "hp_max", "hp_set"]
 
 # A player's token isn't copied (there's one of each player).
 static func can_copy(tk: Dictionary) -> bool:

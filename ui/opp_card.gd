@@ -69,7 +69,7 @@ func _rows(tree: SceneTree) -> Array:
 		var round_ := str(net.fight.get("round", ""))
 		if mv._opp_reacted(net, tk):
 			return out  # its reaction went on someone already
-		var st := Monsters.stats(str(tk.get("art", "")))
+		var st := Monsters.of(tk)
 		for a in st.get("actions", []):
 			if not str(a.get("desc", "")).begins_with("Melee") or not (a.has("hit") or a.has("dmg")):
 				continue

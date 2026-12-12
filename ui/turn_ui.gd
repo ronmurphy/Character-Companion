@@ -565,7 +565,7 @@ func _attack_chip(m: Dictionary) -> Control:
 func _attack_rows(m: Dictionary) -> Control:
 	var DmCard = load("res://ui/dm_card.gd")
 	var me: Dictionary = m.tk
-	var reach: int = DmCard.reach_squares(load("res://core/monsters.gd").stats(str(me.get("art", ""))))
+	var reach: int = DmCard.reach_squares(load("res://core/monsters.gd").of(me))
 	var toks: Array = _map._tokens()
 	var bench: Dictionary = _map._bench()
 	var now := str(me.get("target", ""))
@@ -638,7 +638,7 @@ func _move_monster(id: String, at: String) -> void:
 		return
 	var tk: Dictionary = toks[i]
 	var who := str(toks[j].get("name", ""))
-	var reach: int = load("res://ui/dm_card.gd").reach_squares(load("res://core/monsters.gd").stats(str(tk.get("art", ""))))
+	var reach: int = load("res://ui/dm_card.gd").reach_squares(load("res://core/monsters.gd").of(tk))
 	var r: Dictionary = await mp.walk_into_reach(i, j, reach)
 	if not is_instance_valid(mp) or not mp.is_inside_tree():
 		return
@@ -774,7 +774,7 @@ func _hurt_start(f: Dictionary) -> Array:
 	for tk in _map._tokens():
 		if not ids.has(str(tk.get("id", ""))) or tk.get("me", false) or str(tk.get("owner", "")) != "" or not tk.has("hp"):
 			continue
-		var mx := int(tk.get("hp_max", load("res://core/monsters.gd").stats(str(tk.get("art", ""))).get("hp", 0)))
+		var mx := int(tk.get("hp_max", load("res://core/monsters.gd").of(tk).get("hp", 0)))
 		if int(tk.hp) > 0 and int(tk.hp) < mx:
 			out.append({"id": str(tk.id), "name": str(tk.get("name", "")), "hp": int(tk.hp), "max": mx})
 	return out

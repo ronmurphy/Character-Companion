@@ -402,10 +402,29 @@ func _initialize() -> void:
 	Ed.lock = "2024"
 	eq("... at a 2024 table", [Mon.table_year(), Mon.stats("ogre").get("ed", ""), Mon.stats("goblin").name, Mon.in_year(["goblin", "orc", "wolf", "poisonous-snake"])],
 		["2024", "2024", "Goblin", ["goblin-warrior", "wolf", "venomous-snake"]])
+	eq("... an ogre placed at 2014 stays 2014's there; one with no year is the table's", [Mon.of({"art": "ogre", "ed": "2014"}).get("ed", "2014"), Mon.of({"art": "ogre"}).get("ed", "")],
+		["2014", "2024"])
 	Ed.lock = ""
 	Mon.dm_year = "2024"
 	eq("the DM's screen away from the table: their table's rules", Mon.table_year(), "2024")
 	Mon.dm_year = ""
+	# The DM's own monsters.json: "2014" / "2024" sections and "rules" count only in that year.
+	var mdir := OS.get_user_data_dir().path_join("mon-years-test")
+	DirAccess.make_dir_recursive_absolute(mdir)
+	var mf := FileAccess.open(mdir.path_join("monsters.json"), FileAccess.WRITE)
+	mf.store_string(JSON.stringify({"monsters": {"Owlbear Chief": {"name": "Owlbear Chief", "hp": 80}, "Old Orc": {"name": "Old Orc", "rules": "2014"}},
+		"2024": {"Orc Raider": {"name": "Orc Raider", "hp": 16}, "owlbear-chief": {"name": "Owlbear Chief 2024"}}}))
+	mf.close()
+	Mon.dir = mdir
+	Mon.forget()
+	eq("the DM's monsters.json: both years' own, a 2024 section only at 2024 (and wins there), rules 2014 only at 2014",
+		[Mon.all("2014").has("owlbear-chief"), Mon.all("2014").has("orc-raider"), Mon.all("2014").has("old-orc"), Mon.all("2024").get("orc-raider", {}).get("name", ""),
+		Mon.all("2024").get("owlbear-chief", {}).get("name", ""), Mon.all("2024").has("old-orc"), "orc-raider" in Mon.keys([], "2024"), "orc-raider" in Mon.keys([], "2014")],
+		[true, false, true, "Orc Raider", "Owlbear Chief 2024", false, true, false])
+	Mon.dir = ""
+	Mon.forget()
+	DirAccess.remove_absolute(mdir.path_join("monsters.json"))
+	DirAccess.remove_absolute(mdir)
 	eq("dawn recharge rolls 1d6 + 1", "%s %s" % [wl >= 3 and wl <= 7, rg[0].ends_with("(1d6 + 1)")], "true true")
 	eq("pay 25 gp in gold only: not enough gold", "%s %s" % [Play.pay(g, 25, "gp", "exact"), g.currency.gp], "false 10")
 	eq("pay 25 gp with change: gold, then breaks platinum, silver kept", "%s %s" % [Play.pay(g, 25, "gp"), JSON.stringify(g.currency)], 'true {"cp":12,"ep":0,"gp":5,"pp":1,"sp":45}')
