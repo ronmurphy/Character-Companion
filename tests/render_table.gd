@@ -154,7 +154,7 @@ func _run() -> void:
 			await process_frame
 			continue
 		tb.float_rect = Rect2(1465 - 400 - 32, 24, 400, 760)
-		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
+		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightopp", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
 		tb.panel_w = 560.0 if spec == "wide" else 400.0
 		tb.folded = spec in ["folded", "slid", "maprail", "railroll", "railcast", "railstatus", "railhigher", "railchip"]
 		tb.slid = false
@@ -524,7 +524,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			Fight.set_init(f, "t0", 19, 16)
 			Fight.next(f)
 			f.round = 2
-		if spec in ["fightbar", "fightlist", "fightdm"]:
+		if spec in ["fightbar", "fightlist", "fightdm", "fightopp"]:
 			f.cur = "t3"
 		if spec in ["fightmonster", "fightadv", "fightadvpick", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightlistpick", "fightlistatk", "fightbaratk"]:
 			f.cur = "t1"
@@ -630,6 +630,29 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 				st.send["dm_call"] = "miss"
 			mv._sel = 1
 			mv._show_token_bar()
+		# An opportunity attack (ui/opp_card.gd, the user's pick A, 2026-12-11): on the DM's
+		# screen as Sela leaves the goblin's reach (its Scimitar); on a phone, Snag's card as the
+		# goblin leaves his (his melee weapons).
+		if spec in ["fightopp", "fightphoneopp"]:
+			var dm_view := spec == "fightopp"
+			if not dm_view:
+				f.cur = "t1"
+				net.role = "guest"
+				net._dm = "dm-x"
+			root.size = vp.size
+			for i in 3:
+				await process_frame
+			var oq := {"id": "o1", "mover": "Sela" if dm_view else "Goblin", "mover_id": "t3" if dm_view else "t1", "mover_art": "" if dm_view else "goblin",
+				"foe": "Goblin" if dm_view else "Snag", "foe_id": "t1" if dm_view else "t0", "foe_art": "goblin" if dm_view else "", "from_dev": "y"}
+			if not dm_view:
+				# A fighter's belt: more melee weapons than a phone on its side has room for (they scroll).
+				var sh = load("res://ui/turn_ui.gd").pick_sheet(self, ch)
+				for w in [["Dagger", 5, "1d4+3 Piercing"], ["Handaxe", 5, "1d6+3 Slashing"], ["Light Hammer", 5, "1d4+3 Bludgeoning"]]:
+					sh.s.attacks.append({"name": w[0], "toHit": w[1], "damage": w[2], "notes": "Finesse, Light"})
+			var oc = load("res://ui/opp_card.gd").open(self, net, oq)
+			print(spec, ": card ", oc != null)
+			if oc != null:
+				oc.reparent(vp)
 		if spec in ["fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple"]:
 			# The DM's screen as Sela's spells land (ui/hit_card.gd player_attack): Magic Missile can't
 			# miss, a Fire Bolt that misses, Sacred Flame with the orc's save rolled for it.

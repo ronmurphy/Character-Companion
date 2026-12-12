@@ -24,6 +24,13 @@ func eq(what: String, got, want) -> void:
 		fails += 1
 		print("FAIL ", what, ": got ", got, ", want ", want)
 
+# The map's note now (map_note), or "".
+func _note(mv) -> String:
+	var n = mv._note_node
+	if not is_instance_valid(n) or n.is_queued_for_deletion():
+		return ""
+	return " ".join(n.find_children("*", "Label", true, false).map(func(l): return l.text))
+
 func frames(n := 3) -> void:
 	for k in n:
 		await process_frame
@@ -203,7 +210,7 @@ func _run() -> void:
 	eq("…Eri's phone is asked", [asks.size(), str(asks[0].m.q.mover) if asks.size() else "", str(asks[0].m.q.foe_id) if asks.size() else ""], [1, "Bandit 5", "p1"])
 	mv._drop(gob, Vector2i(11, 6))
 	eq("…and the next drag waits for her", [int(gob.c), int(gob.r)], [9, 6])
-	net._combat_in("dev-eri", {"t": "opp_said", "id": str(mv._opp_wait.get("id", "")), "yes": false})
+	net._combat_in("dev-eri", {"t": "opp_said", "id": str(asks[0].m.q.id) if asks.size() else "", "yes": false})
 	eq("she lets it go: no more waiting", mv._opp_wait.is_empty(), true)
 	mv._drop(gob, Vector2i(11, 6))
 	eq("…and it goes on, inside its squares", [int(gob.c), mv.squares_left(gob)], [11, 2])
@@ -214,6 +221,55 @@ func _run() -> void:
 	mv._drop(gob, Vector2i(11, 6))
 	eq("after Disengage: no stop", [int(gob.c), mv._opp_wait.is_empty()], [11, true])
 	mv.monster_turn.erase("disengage")
+	# The downsides, fixed the same night (2026-12-11). a: her glaive (Reach), from her sheet as the
+	# DM's device has it: 10 ft., so the stop comes a square later.
+	net.sheets["dev-eri"] = {"identity": {"name": "Eri"}, "items": [{"name": "Glaive", "equipped": true, "weapon": {"properties": ["Heavy", "Reach", "Two-Handed"],
+		"attack": "melee", "damage": "1d10", "damageType": "Slashing", "category": "martial"}}]}
+	gob.c = 7
+	gob.r = 6
+	mv.monster_turn.moved = 0
+	mv._drop(gob, Vector2i(12, 6))
+	eq("her glaive's reach (10 ft): it stops a square later", [int(gob.c), (mv._opp_wait.get("asks", {}) as Dictionary).size()], [10, 1])
+	net.sheets.erase("dev-eri")
+	# b: no answer in 90 s: the next drag goes on, and isn't stopped there again.
+	mv._opp_wait.at = Time.get_ticks_msec() - mv.OPP_WAIT_MS - 1
+	mv._drop(gob, Vector2i(12, 6))
+	eq("no answer in time: on it goes, not asked again", [int(gob.c), mv._opp_wait.is_empty()], [12, true])
+	# c: leaving two players' reach at once (Eri and Kip, each on their phone): both asked; it waits
+	# for both answers.
+	net.peers[98] = {"state": "in", "device": "dev-kip", "name": "Kip", "char": "", "out": []}
+	var kip := {"id": "p2", "name": "Kip", "owner": "dev-kip", "c": 8, "r": 7}
+	mv.current().tokens.append(kip)
+	gob.c = 7
+	gob.r = 6
+	mv.monster_turn.moved = 0
+	net.peers[99].out = []
+	net.peers[98].out = []
+	mv._drop(gob, Vector2i(11, 6))
+	var both: Array = (mv._opp_wait.get("asks", {}) as Dictionary).keys()
+	eq("two reaches left at once: both asked", [int(gob.c), (mv._opp_wait.get("asks", {}) as Dictionary).values().map(func(x): return str(x.foe))], [9, ["Eri", "Kip"]])
+	net._combat_in("dev-eri", {"t": "opp_said", "id": str(both[0]), "yes": false})
+	mv._drop(gob, Vector2i(11, 6))
+	eq("…Eri lets it go: it still waits for Kip", [int(gob.c), _note(mv).contains("Kip")], [9, true])
+	net._combat_in("dev-kip", {"t": "opp_said", "id": str(both[1]), "yes": false})
+	mv._drop(gob, Vector2i(11, 6))
+	eq("…Kip too: on it goes", [int(gob.c), mv._opp_wait.is_empty()], [11, true])
+	# d: Ann's phone is away (asleep; her token stays on the map, marked): no question that would go
+	# nowhere; asked out loud, and the next drag goes on.
+	kip.merge({"id": "p3", "name": "Ann", "owner": "dev-ann"}, true)
+	net.away["dev-ann"] = {"char": "Ann", "name": "Ann's phone", "until": Time.get_ticks_msec() + 600000}
+	oeri.c = 18
+	gob.c = 7
+	gob.r = 6
+	mv.monster_turn.moved = 0
+	mv._drop(gob, Vector2i(11, 6))
+	eq("Ann's phone away: it stops, no wait, said out loud", [int(gob.c), mv._opp_wait.is_empty(), _note(mv).contains("Ann's phone is away")], [9, true, true])
+	mv._drop(gob, Vector2i(11, 6))
+	eq("…and the next drag goes on", int(gob.c), 11)
+	mv.current().tokens.erase(kip)
+	net.peers.erase(98)
+	net.away.erase("dev-ann")
+	oeri.c = 8
 	# The other way: Eri's phone asks the DM (here), whose card offers the bandit's melee attacks.
 	gob.c = 9
 	gob.r = 5
@@ -239,8 +295,36 @@ func _run() -> void:
 	var back: Array = Array(osaid.get_string_from_utf8().split("\n", false)).map(func(l): return JSON.parse_string(l)).filter(func(m): return m is Dictionary and str(m.get("t", "")) == "relayed" and str(m.m.get("t", "")) == "opp_said")
 	eq("Scimitar: yes back to Eri's phone, the bandit's card open on her with the roll", [back.size(), back[0].m.yes if back.size() else null, mv._sel == mv._token_index("g1"), str(gob.get("target", "")),
 		(mv.DmCard._state(mv, gob).lines as Array).size() > 0], [1, true, true, "p1", true])
-	eq("…its reaction used: a second ask this round isn't shown", load("res://ui/opp_card.gd").open(self, net, {"id": "q2", "mover": "Eri", "mover_id": "p1", "foe": "Bandit 5", "foe_id": "g1"}) == null, true)
+	eq("…its reaction used, in the fight for every device: a second ask isn't shown", [Fight.entry(net.fight, "g1").get("reacted", false),
+		load("res://ui/opp_card.gd").open(self, net, {"id": "q2", "mover": "Eri", "mover_id": "p1", "foe": "Bandit 5", "foe_id": "g1"}) == null], [true, true])
+	eq("…History: its opportunity attack", net.combat_log.any(func(e): return str(e.get("text", "")) == "Bandit 5 makes an opportunity attack on Eri."), true)
 	mv._opp_used.clear()
+	Fight.entry(net.fight, "g1").erase("reacted")
+	# Two questions at once (Eri leaving two bandits' reach): one card, then the next.
+	var g2 := {"id": "g2", "name": "Bandit 6", "art": "bandit", "c": 9, "r": 7, "hp": 11}
+	mv.current().tokens.append(g2)
+	mv._sel = -1
+	mv._show_token_bar()
+	net._combat_in("dev-eri", {"t": "opp_ask", "q": {"id": "q3", "mover": "Eri", "mover_id": "p1", "foe": "Bandit 5", "foe_id": "g1", "foe_art": "bandit"}})
+	net._combat_in("dev-eri", {"t": "opp_ask", "q": {"id": "q4", "mover": "Eri", "mover_id": "p1", "foe": "Bandit 6", "foe_id": "g2", "foe_art": "bandit"}})
+	await frames(2)
+	var oc3: Node = root.get_node_or_null("OppCard")
+	eq("two at once: one card up, the other waiting", [oc3 != null and str(oc3.q.id) == "q3", oc3.later.size() if oc3 != null else -1], [true, 1])
+	if oc3 != null:
+		for down in [true, false]:
+			var ev := InputEventMouseButton.new()
+			ev.button_index = MOUSE_BUTTON_LEFT
+			ev.pressed = down
+			ev.position = Vector2(4, 4)
+			oc3.find_child("OppNo", true, false).gui_input.emit(ev)
+		await frames(2)
+	var oc4: Node = root.get_node_or_null("OppCard")
+	eq("…Let it go: the next one comes up, and History says so", [oc4 != null and str(oc4.q.id) == "q4",
+		net.combat_log.any(func(e): return str(e.get("text", "")) == "Bandit 5 lets Eri go: no opportunity attack.")], [true, true])
+	if oc4 != null:
+		oc4._answer(false, false)
+	await frames(2)
+	mv.current().tokens.erase(g2)
 	mv._sel = -1
 	mv._show_token_bar()
 	oeri.c = oeri_was[0]

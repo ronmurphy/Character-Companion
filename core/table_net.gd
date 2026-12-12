@@ -866,6 +866,18 @@ func opp_ask(to_dev: String, q: Dictionary) -> void:
 func opp_answer(q: Dictionary, yes: bool) -> void:
 	_route(str(q.get("from_dev", "")), {"t": "opp_said", "id": str(q.get("id", "")), "yes": yes})
 
+# Whether a device is at the table now (connected, not asleep or away): a question for one that
+# isn't would go nowhere, and whoever asked would wait for nothing.
+func device_here(dev: String) -> bool:
+	if dev == "":
+		return false
+	if role == "" or dev == device_id():
+		return true
+	for pl in players():
+		if pl is Dictionary and str(pl.get("id", "")) == dev:
+			return pl.get("away", false) != true
+	return false
+
 # A message for one device: straight to it (the host), through the host (a guest), or this one.
 func _route(device: String, m: Dictionary) -> void:
 	if role == "guest":
@@ -1712,6 +1724,7 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 				if str(x.get("dev", "")) != "":
 					_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": false})
 			var cur: Dictionary = Fight.entry(fight, str(fight.cur))
+			cur.erase("reacted")  # its turn: its reaction is back
 			_fight_log(("Round %d. " % int(fight.round) if r.new_round else "") + "%s's turn." % str(cur.get("name", "?")))
 		"init":
 			if e.is_empty() or not (dm_ok or own):
@@ -1736,6 +1749,12 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if not dm_ok:
 				return
 			Fight.move_to(fight, id, int(op.get("to", 0)))
+		"reacted":
+			# A monster's reaction spent (an opportunity attack, ui/opp_card.gd): in the fight, so every
+			# DM's device and every player's map knows; it's back at its own turn ("next").
+			if not dm_ok or e.is_empty() or e.get("reacted", false) == true:
+				return
+			e["reacted"] = true
 		"remove":
 			if not dm_ok:
 				return

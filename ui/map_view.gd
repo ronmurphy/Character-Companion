@@ -2251,10 +2251,10 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 	var was := Vector2i(int(tk.c), int(tk.r))
 	if not _opp_wait.is_empty() and str(tk.get("id", "")) == str(_opp_wait.mover_id):
 		if Time.get_ticks_msec() - int(_opp_wait.at) < OPP_WAIT_MS:
-			map_note("Waiting for %s's answer: an opportunity attack?" % str(_opp_wait.asked), Callable(), 3.5)
+			map_note("Waiting for %s: an opportunity attack?" % _opp_waiting_for(), Callable(), 3.5)
 			_canvas.queue_redraw()
 			return
-		_opp_wait = {}  # no answer in time: on it goes
+		_opp_go_on()  # no answer in time: on it goes (and isn't stopped there again)
 	# Leaving an enemy's reach: it stops on the last square in it, and they're asked (ui/opp_card.gd).
 	var opp := _opp_check(tk, was, to)
 	if not opp.is_empty():
@@ -3746,6 +3746,7 @@ func _sync_turn() -> void:
 		monster_turn = {"key": key, "id": "", "moved": 0}
 		return
 	monster_turn = {"key": key, "id": str(e.id), "moved": 0}
+	_opp_used.erase(str(e.id))  # its turn: its reaction is back
 	# Cleared in place, not dropped: a Roll under way holds this very state and fills it next.
 	var st = card_state.get(str(e.id))
 	if st is Dictionary:
@@ -3770,10 +3771,12 @@ func squares_left(tk: Dictionary) -> int:
 # Disengage): it stops on the last square in reach and the enemy's device is asked; the next drag
 # waits for the answer (or OPP_WAIT_MS; the DM's note has Go on, for a player who answers out loud).
 const OPP_WAIT_MS := 90000
-var _opp_wait := {}  # {id, mover_id, foe_id, asked, at}
-var _opp_used := {}  # foe id → the round its reaction went on one (this device's asks and answers)
-var _opp_done := {}  # {mover_id, foe_id, at}: answered; the same leaving isn't asked again from there
+var _opp_wait := {}  # {mover_id, mover, me, at, sq, asks: {id: {foe_id, foe}}}: the answers still to come
+var _opp_used := {}  # foe id → the round its reaction went (as this device heard it first; till its turn)
+var _opp_done := {}  # {mover_id, at, foes}: answered (or not asked); leaving from there again isn't asked
 
+# Every enemy whose reach it leaves at the earliest step: {s, at (the last square in reach), foes:
+# [{foe, dev}]} (two goblins either side: both are asked), or {}.
 func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i) -> Dictionary:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	var me_i := _token_index(str(tk.get("id", "")))
@@ -3792,14 +3795,14 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i) -> Dictionary:
 		path.append(at)
 	var n := _span(tk)
 	var walls: Array = Walls.of(current())
-	var round_ := str(net.fight.get("round", ""))
 	var best := {}
 	var toks := _tokens()
+	var done: Array = _opp_done.get("foes", []) if str(_opp_done.get("mover_id", "")) == str(tk.get("id", "")) and _opp_done.get("at") == was else []
 	for k in toks.size():
 		var o: Dictionary = toks[k]
-		if k == me_i or _bench().has(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or str(_opp_used.get(str(o.get("id", "")), "")) == round_:
+		if k == me_i or _bench().has(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or _opp_reacted(net, o):
 			continue
-		if str(_opp_done.get("mover_id", "")) == str(tk.get("id", "")) and str(_opp_done.get("foe_id", "")) == str(o.get("id", "")) and _opp_done.get("at") == was:
+		if done.has(str(o.get("id", ""))):
 			continue  # let go (or attacked) as it left from this very square: on it goes
 		var dev: String = net.dm_device() if mine else str(o.get("owner", ""))
 		if (mine and not _is_monster(o)) or (mon and (_is_monster(o) or dev == "")):
@@ -3807,14 +3810,26 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i) -> Dictionary:
 		var orect := Rect2i(int(o.c), int(o.r), _span(o), _span(o))
 		var reach := _opp_reach(o)
 		for s in range(1, path.size()):
-			if best.has("s") and s >= int(best.s):
+			if best.has("s") and s > int(best.s):
 				break
 			if Walls.in_reach(walls, Rect2i(path[s - 1], Vector2i(n, n)), orect, reach) and not Walls.in_reach(walls, Rect2i(path[s], Vector2i(n, n)), orect, reach):
-				best = {"s": s, "at": path[s - 1], "foe": o, "dev": dev}
+				if best.has("s") and s == int(best.s):
+					best.foes.append({"foe": o, "dev": dev})
+				else:
+					best = {"s": s, "at": path[s - 1], "foes": [{"foe": o, "dev": dev}]}
 				break
 	return best
 
-# How far it reaches, in squares: a monster's longest melee attack ("reach 10 ft."), a player 5 ft.
+# A monster's reaction already spent: marked in the fight (core/table_net.gd "reacted", for every
+# device) or heard here first; it's back at its own turn. A player's own device knows theirs.
+func _opp_reacted(net, o: Dictionary) -> bool:
+	if not _is_monster(o):
+		return false
+	var id := str(o.get("id", ""))
+	return Fight.entry(net.fight, id).get("reacted", false) == true or str(_opp_used.get(id, "-")) == str(net.fight.get("round", ""))
+
+# How far it reaches, in squares: a monster's longest melee attack ("reach 10 ft."); a player's
+# longest melee weapon on their sheet as this device has it (a glaive's Reach: 10 ft.), else 5 ft.
 func _opp_reach(o: Dictionary) -> int:
 	var ft := 5
 	if _is_monster(o):
@@ -3822,35 +3837,93 @@ func _opp_reach(o: Dictionary) -> int:
 			var m := RegEx.create_from_string("reach (\\d+) ft").search(str(a.get("desc", "")))
 			if str(a.get("desc", "")).begins_with("Melee") and m != null:
 				ft = maxi(ft, int(m.get_string(1)))
+	else:
+		var net = TableNet.running(get_tree()) if is_inside_tree() else null
+		var sh: Dictionary = net.sheet_for(str(o.get("owner", ""))) if net != null and str(o.get("owner", "")) != "" else {}
+		if not sh.is_empty():
+			var TP = load("res://ui/target_pick.gd")
+			for a in load("res://core/engine.gd").compute(sh).get("attacks", []):
+				if str(a.get("kind", "")) != "spell" and TP.attack_reach(a) <= 10:
+					ft = maxi(ft, TP.attack_reach(a))  # a bow's 80 ft. isn't a reach
 	return maxi(1, ft / maxi(1, MP.feet(current())))
+
+# "Eri", "Eri and Ann", "Eri, Ann and Sela".
+static func _names(list: Array) -> String:
+	if list.size() <= 1:
+		return str(list[0]) if list.size() else ""
+	return ", ".join(list.slice(0, -1)) + " and " + str(list[-1])
 
 func _opp_send(tk: Dictionary, opp: Dictionary) -> void:
 	var net = TableNet.running(get_tree())
-	var o: Dictionary = opp.foe
-	var id := "opp%d" % Time.get_ticks_msec()
-	var foe := str(o.get("name", "?"))
 	var mover := str(tk.get("name", "?"))
-	var asked := "the DM" if tk.get("me", false) else foe
-	_opp_wait = {"id": id, "mover_id": str(tk.get("id", "")), "foe_id": str(o.get("id", "")), "asked": asked, "at": Time.get_ticks_msec(), "sq": Vector2i(int(tk.c), int(tk.r))}
-	net.opp_ask(str(opp.dev), {"id": id, "mover": mover, "mover_id": str(tk.get("id", "")), "mover_art": str(tk.get("art", "")),
-		"foe": foe, "foe_id": str(o.get("id", "")), "foe_art": str(o.get("art", ""))})
-	if tk.get("me", false):
-		map_note("You're leaving %s's reach: the DM may make an opportunity attack. Waiting…" % foe, Callable(), OPP_WAIT_MS / 1000.0)
+	var me: bool = tk.get("me", false)
+	var sq := Vector2i(int(tk.c), int(tk.r))
+	_opp_done = {"mover_id": str(tk.get("id", "")), "at": sq, "foes": []}
+	var asks := {}
+	var away := []
+	for f in opp.foes:
+		var o: Dictionary = f.foe
+		var foe := str(o.get("name", "?"))
+		if not net.device_here(str(f.dev)):
+			# Their phone is away (asleep, another app; gone, their token is in "Not here"): no
+			# question that would go nowhere; it's asked out loud, and the next drag goes on.
+			away.append(foe)
+			_opp_done.foes.append(str(o.get("id", "")))
+			continue
+		var id := "opp%d-%s" % [Time.get_ticks_msec(), str(o.get("id", ""))]
+		asks[id] = {"foe_id": str(o.get("id", "")), "foe": foe}
+		net.opp_ask(str(f.dev), {"id": id, "mover": mover, "mover_id": str(tk.get("id", "")), "mover_art": str(tk.get("art", "")),
+			"foe": foe, "foe_id": str(o.get("id", "")), "foe_art": str(o.get("art", ""))})
+	var out_loud := ""
+	if away.size():
+		out_loud = ("The DM's device is away: ask out loud, then drag on." if me
+			else "%s's phone is away: ask out loud, then drag on." % _names(away))
+	if asks.is_empty():
+		map_note(("You're leaving %s's reach (an opportunity attack?). " % _names(away) if me else "%s is leaving %s's reach (an opportunity attack?). " % [mover, _names(away)]) + out_loud, Callable(), 8.0)
+		return
+	_opp_wait = {"mover_id": str(tk.get("id", "")), "mover": mover, "me": me, "at": Time.get_ticks_msec(), "sq": sq, "asks": asks}
+	var foes := _names(asks.values().map(func(x): return str(x.foe)))
+	if me:
+		map_note(("You're leaving %s's reach: the DM may make an opportunity attack. Waiting…" % foes) + ((" " + out_loud) if out_loud != "" else ""), Callable(), OPP_WAIT_MS / 1000.0)
 	else:
-		map_note("%s is leaving %s's reach. Waiting for %s: an opportunity attack?" % [mover, foe, foe], func():
-			_opp_done = {"mover_id": _opp_wait.get("mover_id", ""), "foe_id": _opp_wait.get("foe_id", ""), "at": _opp_wait.get("sq")}
-			_opp_wait = {}, OPP_WAIT_MS / 1000.0, "Go on")
+		map_note(("%s is leaving %s's reach. Waiting for %s: an opportunity attack?" % [mover, foes, foes]) + ((" " + out_loud) if out_loud != "" else ""), _opp_go_on, OPP_WAIT_MS / 1000.0, "Go on")
+
+# No more waiting (the DM's Go on, for an answer out loud; or no answer in time): on it goes, and
+# leaving from that square isn't asked again.
+func _opp_go_on() -> void:
+	if _opp_wait.is_empty():
+		return
+	if str(_opp_done.get("mover_id", "")) == str(_opp_wait.mover_id) and _opp_done.get("at") == _opp_wait.sq:
+		for x in _opp_wait.asks.values():
+			_opp_done.foes.append(str(x.foe_id))
+	_opp_wait = {}
+
+# Who it's still waiting for: "the DM" (my own move), or the players' names.
+func _opp_waiting_for() -> String:
+	return "the DM" if _opp_wait.get("me", false) else _names(_opp_wait.get("asks", {}).values().map(func(x): return str(x.foe)))
 
 func _opp_answered(a: Dictionary) -> void:
-	if _opp_wait.is_empty() or str(a.get("id", "")) != str(_opp_wait.id):
+	var id := str(a.get("id", ""))
+	if _opp_wait.is_empty() or not _opp_wait.asks.has(id):
 		return
 	var net = TableNet.running(get_tree())
-	var asked := str(_opp_wait.asked)
-	if a.get("yes", false) and net != null:
-		_opp_used[str(_opp_wait.foe_id)] = str(net.fight.get("round", ""))
-	_opp_done = {"mover_id": _opp_wait.mover_id, "foe_id": _opp_wait.foe_id, "at": _opp_wait.get("sq")}
-	_opp_wait = {}
-	map_note(("%s attacks as it goes: an opportunity attack." % asked) if a.get("yes", false) else ("%s lets it go: carry on." % asked.capitalize() if asked == "the DM" else "%s lets it go: carry on." % asked), Callable(), 4.0)
+	var ask: Dictionary = _opp_wait.asks[id]
+	_opp_wait.asks.erase(id)
+	var yes: bool = a.get("yes", false)
+	if yes and net != null:
+		_opp_used[str(ask.foe_id)] = str(net.fight.get("round", ""))
+	if str(_opp_done.get("mover_id", "")) == str(_opp_wait.mover_id) and _opp_done.get("at") == _opp_wait.sq:
+		_opp_done.foes.append(str(ask.foe_id))
+	var said: String
+	if _opp_wait.me:
+		said = ("%s makes an opportunity attack on you." if yes else "%s lets you go.") % str(ask.foe)
+	else:
+		said = ("%s makes an opportunity attack on %s." if yes else "%s lets %s go.") % [str(ask.foe), str(_opp_wait.mover)]
+	if _opp_wait.asks.is_empty():
+		_opp_wait = {}
+		map_note(said + " Carry on.", Callable(), 4.0)
+	else:
+		map_note(said + " Still waiting for %s." % _opp_waiting_for(), _opp_go_on if not _opp_wait.me else Callable(), OPP_WAIT_MS / 1000.0, "Go on")
 
 # Its squares this turn: its speed, once more for each Dash on its card (ui/dm_card.gd _move_row).
 func allowed_squares(tk: Dictionary) -> int:

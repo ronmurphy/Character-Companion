@@ -20,19 +20,39 @@ var t: Dictionary
 var net
 var q: Dictionary
 var _sent := false
+var later := []  # questions that came while this one was up: shown next, one at a time
+var _list: Control
+var _sc: ScrollContainer
+var _card: Control
 
 static func open(tree: SceneTree, n, qq: Dictionary) -> Control:
 	var old = tree.root.get_node_or_null("OppCard")
-	if old != null:
-		old.name = "OppCardGone"
-		old._answer(false)  # one question at a time: the older one is let go
+	if old != null and not old._sent:
+		if str(old.q.get("mover_id", "")) != str(qq.get("mover_id", "")) or str(old.q.get("foe_id", "")) != str(qq.get("foe_id", "")):
+			old.later.append(qq)  # one at a time: this one comes next (two goblins' reach left at once)
+			return old
+	var keep := []
+	if old != null and not old._sent:
+		keep = old.later.duplicate()
+		old.later.clear()
+		old._answer(false, false)  # the same one asked again (its wait ran out): the older one goes
 	var c = load("res://ui/opp_card.gd").new()
 	if not c.setup(tree, n, qq):
 		c.free()
 		n.opp_answer(qq, false)  # nothing to attack with (no melee weapon, the reaction used)
+		_next(tree, n, keep)
 		return null
+	c.later = keep
 	tree.root.add_child(c)
 	return c
+
+# The next question waiting (later), once this one's answered.
+static func _next(tree: SceneTree, n, list: Array) -> void:
+	while list.size():
+		var c = open(tree, n, list.pop_front())
+		if c != null:
+			c.later.append_array(list)
+			return
 
 # The attacks it could make: [[name, line, Callable]].
 func _rows(tree: SceneTree) -> Array:
@@ -47,8 +67,8 @@ func _rows(tree: SceneTree) -> Array:
 			return out
 		var tk: Dictionary = mv._tokens()[i]
 		var round_ := str(net.fight.get("round", ""))
-		if str(mv._opp_used.get(str(tk.get("id", "")), "")) == round_:
-			return out  # its reaction went on someone this round
+		if mv._opp_reacted(net, tk):
+			return out  # its reaction went on someone already
 		var st := Monsters.stats(str(tk.get("art", "")))
 		for a in st.get("actions", []):
 			if not str(a.get("desc", "")).begins_with("Melee") or not (a.has("hit") or a.has("dmg")):
@@ -57,6 +77,7 @@ func _rows(tree: SceneTree) -> Array:
 			out.append([str(a.name), " · ".join(["%+d to hit" % int(a.get("hit", 0))] + dmg), func():
 				# Its card, aimed at the mover, with this attack rolled (the DM sends it as any hit).
 				mv._opp_used[str(tk.get("id", ""))] = round_
+				net.fight_op({"op": "reacted", "id": str(tk.get("id", ""))})  # for every device, till its turn
 				mv.aim(i, j)
 				var state: Dictionary = DmCard._state(mv, tk)
 				state.lines = DmCard._roll(st, a, mv, state, mv._tokens()[j])
@@ -71,7 +92,10 @@ func _rows(tree: SceneTree) -> Array:
 	for a in sh.s.get("attacks", []):
 		if str(a.get("kind", "")) == "spell" or TargetPick.attack_reach(a) > 10:
 			continue  # a bow or a spell: not an opportunity attack
-		out.append([str(a.name), ("+%d to hit" % int(a.toHit)) if int(a.toHit) >= 0 else ("%d to hit" % int(a.toHit)), func():
+		var line := ("+%d to hit" % int(a.toHit)) if int(a.toHit) >= 0 else ("%d to hit" % int(a.toHit))
+		if str(a.get("damage", "")).strip_edges() != "":
+			line += " · " + str(a.damage).strip_edges().to_lower()  # as the DM's rows: "+2 to hit · 1d6 bludgeoning"
+		out.append([str(a.name), line, func():
 			_aim_at_foe()
 			net.turn_use("reaction")
 			sh.rail_attack(a, "", true)])
@@ -116,6 +140,15 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	v.add_child(K.HB(12, [K.center_v(face), K.expand(K.VB(2, [K.L("Opportunity attack?", t.fh, 22, t.accent),
 		K.L(("%s is leaving %s's reach" % [mover, foe]) if dm else ("%s is leaving your reach" % mover), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))]))
 	v.add_child(K.L(("Its reaction. Attack %s with:" % mover) if dm else "Uses your reaction. Attack with:", t.fb, 14, t.text2))
+	# The attacks scroll when there are more than the screen has room for (a phone on its side
+	# fits two or three): Let it go stays in sight (_fit).
+	_list = K.VB(10)
+	_sc = ScrollContainer.new()
+	_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(_sc, t)
+	_sc.add_child(_list)
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(_sc)
 	for k in rows.size():
 		var r: Array = rows[k]
 		var row := K.P({"fill": Color(t.accent, 0.12), "radius": 12, "border": t.accent, "bw": 1.5},
@@ -126,15 +159,16 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 		K.on_tap(row, func():
 			if _sent:
 				return
-			_answer(true)
-			go.call())
-		v.add_child(row)
+			go.call()  # its roll first, then the answer (and any next question over it)
+			_answer(true))
+		_list.add_child(row)
 	var no := K.P({"fill": Color(t.text, 0.06), "radius": 12}, K.L("Let it go", t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_CENTER), [16, 10, 16, 10])
 	no.name = "OppNo"
 	no.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(no, func(): _answer(false))
 	v.add_child(no)
 	var card := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 18, "border": t.accent, "bw": 2.0, "shadow": true}, v, [20, 16, 20, 16])
+	_card = card
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	var lift := MarginContainer.new()
 	lift.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -147,11 +181,31 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.2)
 	return true
 
-# Answered (once): back to the mover's device, and the card goes.
-func _answer(yes: bool) -> void:
+func _ready() -> void:
+	_fit.call_deferred()
+	get_viewport().size_changed.connect(_fit)
+
+# The attacks' height: all of them, or what the screen has room for beside the rest of the card.
+func _fit() -> void:
+	if not is_inside_tree() or _sc == null:
+		return
+	var want := _list.get_combined_minimum_size().y
+	_sc.custom_minimum_size.y = 0
+	var room := get_viewport_rect().size.y - 24 * K.S - _card.get_combined_minimum_size().y
+	_sc.custom_minimum_size.y = minf(want, maxf(room, 56 * K.S))
+
+# Answered (once): back to the mover's device, a line in History, and the card goes (the next
+# question waiting comes up). told: false for one let go unseen (asked again), no History line.
+func _answer(yes: bool, told := true) -> void:
 	if _sent:
 		return
 	_sent = true
+	name = "OppCardGone"
 	if net != null and is_instance_valid(net):
 		net.opp_answer(q, yes)
+		if told:
+			net.log_put({"k": "fight", "text": ("%s makes an opportunity attack on %s." if yes else "%s lets %s go: no opportunity attack.") % [str(q.get("foe", "?")), str(q.get("mover", "?"))],
+				"at": Time.get_unix_time_from_system()})
+		if later.size() and is_inside_tree():
+			_next(get_tree(), net, later)
 	queue_free()
