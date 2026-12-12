@@ -649,6 +649,14 @@ func _move_monster(id: String, at: String) -> void:
 	if r.has("bash"):
 		# Its action went on a locked door (ui/door_card.gd): no attack this turn.
 		door += " %s Its action is used." % load("res://ui/door_card.gd").bash_said(r.bash)
+	if r.has("waiting"):
+		mp.map_note("Waiting for %s: an opportunity attack? Then Move again." % str(r.waiting), mp._opp_go_on, 8.0, "Go on")
+		_dirty = true
+		return
+	if r.has("opp"):
+		# It stopped as it left someone's reach (map_view walk_into_reach): its note asks them, with Go on.
+		_dirty = true
+		return
 	if int(r.moved) == 0 and not r.reached and r.has("bash"):
 		said = "%s:%s" % [nm, door]
 	elif int(r.moved) > 0 and r.reached:

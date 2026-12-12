@@ -281,8 +281,9 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 	var spent: bool = rc > 0 and fe.get("spent") is Dictionary and fe.spent.has(str(a.name))
 	if a.has("usage") and not spent:  # spent: its "Used · 5–6" chip says it
 		info.append(str(a.usage))
-	# Its d6 at the start of this turn (core/fight.gd turn_start): "Back · d6: 5" or "d6: 3, not yet".
-	var d6 := int(fe.rolled.get(str(a.name), 0)) if rc > 0 and fe.get("rolled") is Dictionary else 0
+	# Its d6 at the start of this turn (core/fight.gd turn_start): "Back · d6: 5" or "d6: 3, not yet",
+	# on its own turn only (after it, the row's Used chip, or none, says it).
+	var d6 := int(fe.rolled.get(str(a.name), 0)) if rc > 0 and fe.get("rolled") is Dictionary and mv.is_turn_of(tk) else 0
 	var names := K.VB(0, [K.L(str(a.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	if d6 > 0:
 		var dl := K.L(("d6: %d, not yet" if spent else "Back · d6: %d") % d6, t.fb, 11, t.text2 if spent else t.success)
@@ -343,7 +344,7 @@ static func _fight_e(mv, tk: Dictionary) -> Dictionary:
 # What the card's counts are now, to see when the fight changed them (map_view._leg_refresh).
 static func counts_key(mv, tk: Dictionary) -> String:
 	var e := _fight_e(mv, tk)
-	return JSON.stringify([e.get("leg", 0), e.get("leg_once", []), e.get("spent", {}), e.get("rolled", {}), tk.get("lr", 0), tk.get("lair", false)])
+	return JSON.stringify([e.get("leg", 0), e.get("leg_once", []), e.get("spent", {}), e.get("rolled", {}), tk.get("lr", 0), tk.get("lair", false), mv.is_turn_of(tk)])
 
 # Legendary actions (the user's pick B, 2026-12-12, mockups/shots/app/legendary-options.jpg): a row
 # each with Use (what it costs); in a fight, how many are left till its turn, counted in the fight
@@ -1451,12 +1452,25 @@ static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary, move
 		out.lines.append(["%s: it doesn't move, %s." % [where, why], 13, t.accent])
 		return out
 	var r: Dictionary = await mv.walk_into_reach(i, j, reach, move)
+	if r.has("waiting"):
+		# Stopped as it left someone's reach (below, last time): their answer first. Not "blocked":
+		# Roll again walks on once they've answered (or after Go on, on the map's note).
+		out.ok = false
+		out.lines.append(["Waiting for %s: an opportunity attack? Roll again once they've answered." % str(r.waiting), 13, t.accent])
+		return out
 	if int(r.get("doors", 0)) > 0:
 		out.lines.append(["Opens the door." if int(r.doors) == 1 else "Opens %d doors." % int(r.doors), 13, t.text2])
 	if r.has("bash"):
 		out.lines.append([load("res://ui/door_card.gd").bash_said(r.bash), 13, t.success if r.bash.get("ok") == true else t.danger])
 	if int(r.moved) > 0:
 		out.lines.append(["Moves %d ft to %s." % [int(r.moved) * ft, who] if r.reached else "Moves %d ft toward %s." % [int(r.moved) * ft, who], 13, t.text2])
+	if r.has("opp"):
+		# It stopped on the last square in their reach, and they're asked (map_view _opp_send).
+		out.ok = false
+		var then := ("Then drag it on (up to %d ft more) and roll %s." % [int(r.left) * ft, str(a.name)]) if int(r.get("left", -1)) > 0 \
+			else ("Then roll %s." % str(a.name)) if int(r.get("left", -1)) == 0 else "Roll again once they've answered: it walks on."
+		out.lines.append(["Stops as it leaves %s's reach: an opportunity attack? %s" % [str(r.opp), then], 13, t.accent])
+		return out
 	if r.has("bash"):
 		# The bash was its action (a Strength check): no attack this turn, unless the DM says.
 		out.ok = false

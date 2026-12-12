@@ -4260,8 +4260,11 @@ var _opp_used := {}  # foe id → the round its reaction went (as this device he
 var _opp_done := {}  # {mover_id, at, foes}: answered (or not asked); leaving from there again isn't asked
 
 # Every enemy whose reach it leaves at the earliest step: {s, at (the last square in reach), foes:
-# [{foe, dev}]} (two goblins either side: both are asked), or {}.
-func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i) -> Dictionary:
+# [{foe, dev}]} (two goblins either side: both are asked), or {}. s counts the steps from was.
+# steps: the walk's own squares after was (walk_into_reach's way round), else straight, diagonal
+# first. own_move: a monster's move off its turn that is still its own (a legendary Pounce's "moves
+# up to half its Speed"), which draws opportunity attacks as on its turn.
+func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], own_move := false) -> Dictionary:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	var me_i := _token_index(str(tk.get("id", "")))
 	if net == null or not net.in_fight() or was == to or me_i < 0 or _bench().has(me_i):
@@ -4269,12 +4272,15 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i) -> Dictionary:
 	var tu: Dictionary = net.my_turn() if tk.get("me", false) else {}
 	var mine: bool = tk.get("me", false) and net.is_my_turn() and net.jump_now().is_empty() \
 		and not (tu.get("did", []) as Array).any(func(x): return str(x).ends_with("Disengage"))
-	var mon: bool = net.is_dm() and is_turn_of(tk) and token_jump_now().is_empty() and monster_turn.get("disengage", false) != true
+	var turn := is_turn_of(tk)
+	var mon: bool = net.is_dm() and (turn or own_move) and token_jump_now().is_empty() and not (turn and monster_turn.get("disengage", false) == true)
 	if not (mine or mon):
 		return {}
 	var path := [was]  # its steps, diagonal first (as a walk counts them)
+	if steps.size():
+		path.append_array(steps)
 	var at := was
-	while at != to:
+	while steps.is_empty() and at != to:
 		at += Vector2i(signi(to.x - at.x), signi(to.y - at.y))
 		path.append(at)
 	var n := _span(tk)
@@ -4425,6 +4431,11 @@ func walk_into_reach(i: int, j: int, reach: int, budget := -1) -> Dictionary:
 	if i < 0 or j < 0 or i >= toks.size() or j >= toks.size() or bench.has(i) or bench.has(j) or _walking:
 		return {"moved": 0, "reached": false, "far": -1}
 	var tk: Dictionary = toks[i]
+	# Stopped last time as it left someone's reach: it waits for their answer, as a drag does.
+	if not _opp_wait.is_empty() and str(tk.get("id", "")) == str(_opp_wait.mover_id):
+		if Time.get_ticks_msec() - int(_opp_wait.at) < OPP_WAIT_MS:
+			return {"moved": 0, "reached": reaches(tk, toks[j], reach), "far": DmCard.gap(tk, toks[j], self), "waiting": _opp_waiting_for()}
+		_opp_go_on()
 	var rect := func(x: Dictionary) -> Rect2i: return Rect2i(int(x.get("c", 0)), int(x.get("r", 0)), _span(x), _span(x))
 	var foes := []
 	var others := []
@@ -4458,6 +4469,11 @@ func walk_into_reach(i: int, j: int, reach: int, budget := -1) -> Dictionary:
 		if res2.reached or int(after.call(res2)) < int(after.call(res)):
 			res = res2
 	var path: Array = res.path
+	# Leaving a player's reach on the way (its own move: on its turn, or a legendary Pounce): it
+	# stops on the last square in reach and they're asked, as when the DM drags it (_drop).
+	var opp := _opp_check(tk, from, path[path.size() - 1], path, budget >= 0) if path.size() else {}
+	if not opp.is_empty():
+		path = path.slice(0, int(opp.s) - 1)
 	# The doors on the way, by where they are (the list may change under a walk: a host's walls).
 	var plan := []
 	for d in res.get("doors", []):
@@ -4485,7 +4501,7 @@ func walk_into_reach(i: int, j: int, reach: int, budget := -1) -> Dictionary:
 		if not is_inside_tree():
 			break
 		tk = _fresh(tk)
-	if went == path.size() and is_inside_tree():
+	if went == path.size() and opp.is_empty() and is_inside_tree():
 		await _door_steps(tk, plan, path.size(), opens, info)  # the door its attack goes through
 		tk = _fresh(tk)
 	_walking = false
@@ -4495,6 +4511,10 @@ func walk_into_reach(i: int, j: int, reach: int, budget := -1) -> Dictionary:
 	var out := {"moved": went, "reached": reaches(tk, target, reach), "far": DmCard.gap(tk, target, self), "doors": int(info.opened)}
 	if info.has("bash"):
 		out["bash"] = info.bash
+	if not opp.is_empty() and went == path.size() and is_inside_tree():
+		out["opp"] = _names(opp.foes.map(func(x): return str(x.foe.get("name", "?"))))
+		out["left"] = maxi(0, budget - went) if budget >= 0 else -1
+		_opp_send(tk, opp)
 	return out
 
 # A token found again by its id in the map's list now (the list may be new after a wait); itself

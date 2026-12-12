@@ -243,6 +243,32 @@ func _run() -> void:
 	net._fight_apply("dev-eri", {"op": "reacted", "id": "p1", "on": false})
 	eq("her reaction used on her phone: no stripes, no question; given back, the stripes again; not by another",
 		[rz_other, rz_used, asked_used.is_empty(), mv.risk_zones(mv._tokens(), {}).size()], [1, 0, true, 1])
+	# A walk on its own (Move ›, its card's Roll; 2026-12-12, a downside of the Pounce walk): leaving
+	# Eri's reach on the way it stops on the last square in it and she's asked, as a drag; walking
+	# again waits for her answer; let go, it walks on and isn't asked again.
+	gob.c = 8
+	gob.r = 6
+	mv.monster_turn.moved = 0
+	var tam := {"id": "p9", "name": "Tam", "color": "#5080e0", "c": 14, "r": 6}  # a plain token (no phone: never benched)
+	mv.current().tokens.append(tam)
+	net.peers[99].out = []
+	var w1: Dictionary = await mv.walk_into_reach(mv._token_index("g1"), mv._token_index("p9"), 1)
+	eq("its walk to Tam leaves Eri's reach: it stops on (9, 6) and she's asked", [int(gob.c), int(gob.r), int(w1.moved), str(w1.get("opp", "")), (mv._opp_wait.get("asks", {}) as Dictionary).size()], [9, 6, 1, "Eri", 1])
+	var w2: Dictionary = await mv.walk_into_reach(mv._token_index("g1"), mv._token_index("p9"), 1)
+	eq("…walking again waits for her", [int(gob.c), str(w2.get("waiting", ""))], [9, "Eri"])
+	var wk: Array = (mv._opp_wait.get("asks", {}) as Dictionary).keys()
+	net._combat_in("dev-eri", {"t": "opp_said", "id": str(wk[0]) if wk.size() else "", "yes": false})
+	var w3: Dictionary = await mv.walk_into_reach(mv._token_index("g1"), mv._token_index("p9"), 1)
+	eq("…she lets it go: it walks on to Tam, not asked again", [int(gob.c), w3.reached, w3.has("opp"), mv._opp_wait.is_empty()], [13, true, false, true])
+	# Off its turn only a move of its own asks (a legendary Pounce: own_move); a shove the DM drags doesn't.
+	net.fight["cur"] = "p1"
+	var off_plain: Dictionary = mv._opp_check(gob, Vector2i(8, 6), Vector2i(11, 6))
+	var off_own: Dictionary = mv._opp_check(gob, Vector2i(8, 6), Vector2i(11, 6), [], true)
+	net.fight["cur"] = "g1"
+	eq("off its turn: a drag doesn't ask, its own move (Pounce) does", [off_plain.is_empty(), off_own.get("at", Vector2i(-1, -1))], [true, Vector2i(9, 6)])
+	mv.current().tokens.erase(tam)
+	mv._opp_done = {}
+	mv.monster_turn.moved = 0
 	# Name the monsters (the DM's map menu, for a map saved before names came in): "Bandit 5" and a
 	# plain "Bandit" get a name each; a name the DM typed, "Captain Vex", stays.
 	var nm_toks: Array = mv._tokens()

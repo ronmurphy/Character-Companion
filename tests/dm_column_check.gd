@@ -480,6 +480,14 @@ func _legendary(net, mv: Control) -> void:
 	net.fight_op({"op": "next"})
 	await _frames(6)
 	ok("Arvo's own turn ended: no nudge", _nudge(mv) == null, _labels(_nudge(mv)) if _nudge(mv) != null else [])
+	var sel_was: int = mv._sel
+	mv._sel = mv._token_index("d1")
+	mv._show_token_bar()
+	await _frames(3)
+	ok("…and its card's breath row drops the d6 line (its own turn only)", not _labels(mv._card_node).any(func(x): return str(x).begins_with("d6: ") or str(x).begins_with("Back · d6")), _labels(mv._card_node))
+	mv._sel = sel_was
+	mv._show_token_bar()
+	await _frames(3)
 	net.fight_op({"op": "next"})
 	await _frames(6)
 	nd = _nudge(mv)
