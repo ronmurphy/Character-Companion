@@ -1602,15 +1602,31 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 			_reach_key = key
 			_reach_can = Walls.reach(walls, at, n, across, down, _span(tk), nogo)
 		can = _reach_can
+	var inside := {at: true}
 	for x in range(maxi(0, at.x - n), (mini(across - 1, at.x + n) if across > 0 else at.x + n) + 1):
 		for y in range(maxi(0, at.y - n), (mini(down - 1, at.y + n) if down > 0 else at.y + n) + 1):
 			var q := Vector2i(x, y)
 			if q == at or (round_any and not can.has(q)):
 				continue
+			inside[q] = true
 			var ctr := _square_center(q)
 			c.draw_rect(Rect2(ctr - side / 2.0 + Vector2.ONE, side - Vector2.ONE * 2), col)
 	var o := _square_center(at - Vector2i(n, n)) - side / 2.0
-	c.draw_rect(Rect2(o, side * (2 * n + 1)), Color(col, 0.7), false, 2.0 * K.S)
+	# Its edge goes round the squares it can reach, not one square across the walls (the user,
+	# 2026-12-11: "it's just a blue 'frame'": outside a room the old frame had nothing in it).
+	var edge := Color(col, 0.7)
+	var lw := 2.0 * K.S
+	var ext := Vector2.ONE * lw / 2.0
+	for q in inside:
+		var tl: Vector2 = _square_center(q) - side / 2.0
+		if not inside.has(q + Vector2i.UP):
+			c.draw_line(tl - Vector2(ext.x, 0), tl + Vector2(side.x + ext.x, 0), edge, lw)
+		if not inside.has(q + Vector2i.DOWN):
+			c.draw_line(tl + Vector2(-ext.x, side.y), tl + side + Vector2(ext.x, 0), edge, lw)
+		if not inside.has(q + Vector2i.LEFT):
+			c.draw_line(tl - Vector2(0, ext.y), tl + Vector2(0, side.y + ext.y), edge, lw)
+		if not inside.has(q + Vector2i.RIGHT):
+			c.draw_line(tl + Vector2(side.x, -ext.y), tl + side + Vector2(0, ext.y), edge, lw)
 	if not jp.is_empty():
 		# What to do, over the violet (the phone's Map screen says it in its banner).
 		_reach_label(c, "%s · drag %s to a violet square, up to %d ft" % [str(jp.what), whose, int(jp.ft)], _square_center(at), o.y, side.y * (2 * n + 1), Color(0.72, 0.5, 1.0, 0.8), Color(0.88, 0.8, 1.0))

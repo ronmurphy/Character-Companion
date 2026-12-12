@@ -154,7 +154,7 @@ func _run() -> void:
 			await process_frame
 			continue
 		tb.float_rect = Rect2(1465 - 400 - 32, 24, 400, 760)
-		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightopp", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
+		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightmonsterwalls", "fightopp", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
 		tb.panel_w = 560.0 if spec == "wide" else 400.0
 		tb.folded = spec in ["folded", "slid", "maprail", "railroll", "railcast", "railstatus", "railhigher", "railchip"]
 		tb.slid = false
@@ -526,7 +526,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			f.round = 2
 		if spec in ["fightbar", "fightlist", "fightdm", "fightopp"]:
 			f.cur = "t3"
-		if spec in ["fightmonster", "fightadv", "fightadvpick", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightlistpick", "fightlistatk", "fightbaratk"]:
+		if spec in ["fightmonster", "fightmonsterwalls", "fightadv", "fightadvpick", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightlistpick", "fightlistatk", "fightbaratk"]:
 			f.cur = "t1"
 		Fight.set_cond(f, "t1", "Prone", true, 1)
 		Fight.set_cond(f, "t3", "Blessed", true, 8)
@@ -611,6 +611,22 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			st.lines = mv.DmCard._roll(mv.Monsters.stats("goblin"), bow, mv, st, toks[1])
 			mv._sel = 1
 			mv._show_token_bar()
+		if spec == "fightmonsterwalls":
+			# The goblin's turn inside a room (the user, 2026-12-11: "it's just a blue 'frame'"): its
+			# squares, and their edge, stop at the walls instead of a square drawn across them.
+			var mv = tb.map_view
+			var W = load("res://core/walls.gd")
+			var rec: Dictionary = mv.current()
+			rec["walls"] = []
+			var pts := PackedVector2Array([Vector2(8, 7), Vector2(15, 7), Vector2(15, 13), Vector2(8, 13)])
+			var room: Dictionary = W.new_room(pts)
+			rec["rooms"] = [room]
+			W.outline(rec.walls, pts, str(room.id))
+			W.put_door(rec.walls, PackedVector2Array([Vector2(15, 10)]), "door", true)
+			toks[1].c = 9
+			toks[1].r = 9
+			mv.monster_turn = {"key": "x", "id": "t1", "moved": 0}
+			mv.refresh()
 		if spec == "fightmonster":
 			# The goblin's turn: Scimitar on Sela, 3 squares off: it walks up, rolls, and the card
 			# offers Move (what's left) or End turn.
