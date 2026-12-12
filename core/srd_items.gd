@@ -52,8 +52,36 @@ const WEAPONS := [
 	["Pistol", "martial", "ranged", "1d10", "Piercing", 3, "250 gp", ["Ammunition", "Loading"], "", 30, 90],
 ]
 
-# In the 2024 rules only (SRD 5.2): said in the suggestion's line for a 2014 sheet.
+# In the 2024 rules only (SRD 5.2): a 2014 sheet doesn't see them (the user, 2026-12-12: "a 2014 char
+# only sees 2014 everything, even if the DM plays a 2024").
 const ONLY_2024 := ["Musket", "Pistol", "Firearm Bullets (10)"]
+
+# Each weapon's mastery in the 2024 rules (SRD 5.2): what a character with Weapon Mastery can use it for.
+const MASTERY := {"Battleaxe": "Topple", "Blowgun": "Vex", "Club": "Slow", "Dagger": "Nick", "Dart": "Vex", "Flail": "Sap",
+	"Glaive": "Graze", "Greataxe": "Cleave", "Greatclub": "Push", "Greatsword": "Graze", "Halberd": "Cleave", "Hand Crossbow": "Vex",
+	"Handaxe": "Vex", "Heavy Crossbow": "Push", "Javelin": "Slow", "Lance": "Topple", "Light Crossbow": "Slow", "Light Hammer": "Nick",
+	"Longbow": "Slow", "Longsword": "Sap", "Mace": "Sap", "Maul": "Topple", "Morningstar": "Sap", "Musket": "Slow", "Pike": "Push",
+	"Pistol": "Vex", "Quarterstaff": "Topple", "Rapier": "Vex", "Scimitar": "Nick", "Shortbow": "Vex", "Shortsword": "Vex",
+	"Sickle": "Nick", "Sling": "Slow", "Spear": "Sap", "Trident": "Topple", "War Pick": "Sap", "Warhammer": "Push", "Whip": "Slow"}
+
+# A weapon's 2024 mastery by its base weapon or name ("Longsword", "Crossbow, Hand"), or "".
+static func mastery_of(w: Dictionary, name := "") -> String:
+	var key := func(n) -> String:
+		var parts := Array(str(n).to_lower().replace(",", " ").replace("-", " ").split(" ", false))
+		parts.sort()
+		return " ".join(parts)
+	for n in [w.get("baseType"), name]:
+		if n == null or str(n) == "":
+			continue
+		var k: String = key.call(n)
+		for m in MASTERY:
+			if key.call(m) == k:
+				return MASTERY[m]
+	return ""
+
+# A magic weapon made from any of several (Defender, Vorpal Sword): the likeliest first in the suggestions.
+const COMMON := ["Longsword", "Greatsword", "Rapier", "Shortsword", "Scimitar", "Battleaxe", "Warhammer", "Greataxe", "Dagger",
+	"Longbow", "Shortbow", "Mace", "Handaxe", "Quarterstaff", "Spear", "Light Crossbow", "Hand Crossbow", "Heavy Crossbow"]
 
 # [name, type, AC (shield: bonus), lb, cost, Strength needed, stealth disadvantage]
 const ARMOR := [
@@ -156,7 +184,9 @@ const POISONS := [
 ]
 
 # The equipment packs, as one item with what's in it in its text (as D&D Beyond has them), each
-# year's own: name -> {year: [cost, lb, contents]}. 2014's weights are what's in them added up.
+# year's own: name -> {year: [cost, lb, contents]}. 2014's weights are what's in them added up (the
+# Priest's and Scholar's about: the rules give no weight for an alms box, censer, incense, vestments,
+# a bag of sand or a small knife: 1 lb each, the vestments as common clothes).
 const PACKS := {
 	"Burglar's Pack": {"2014": ["16 gp", 47.5, "a backpack, a bag of 1,000 ball bearings, 10 feet of string, a bell, 5 candles, a crowbar, a hammer, 10 pitons, a hooded lantern, 2 flasks of oil, 5 days of rations, a tinderbox, a waterskin and 50 feet of hempen rope"],
 		"2024": ["16 gp", 42, "a Backpack, Ball Bearings, a Bell, 10 Candles, a Crowbar, a Hooded Lantern, 7 flasks of Oil, 5 days of Rations, Rope, a Tinderbox and a Waterskin"]},
@@ -168,9 +198,9 @@ const PACKS := {
 		"2024": ["40 gp", 58.5, "a Backpack, a Bedroll, a Bell, a Bullseye Lantern, 3 Costumes, a Mirror, 8 flasks of Oil, 9 days of Rations, a Tinderbox and a Waterskin"]},
 	"Explorer's Pack": {"2014": ["10 gp", 59, "a backpack, a bedroll, a mess kit, a tinderbox, 10 torches, 10 days of rations, a waterskin and 50 feet of hempen rope"],
 		"2024": ["10 gp", 55, "a Backpack, a Bedroll, 2 flasks of Oil, 10 days of Rations, Rope, a Tinderbox, 10 Torches and a Waterskin"]},
-	"Priest's Pack": {"2014": ["19 gp", 18, "a backpack, a blanket, 10 candles, a tinderbox, an alms box, 2 blocks of incense, a censer, vestments, 2 days of rations and a waterskin"],
+	"Priest's Pack": {"2014": ["19 gp", 24, "a backpack, a blanket, 10 candles, a tinderbox, an alms box, 2 blocks of incense, a censer, vestments, 2 days of rations and a waterskin"],
 		"2024": ["33 gp", 29, "a Backpack, a Blanket, Holy Water, a Lamp, 7 days of Rations, a Robe and a Tinderbox"]},
-	"Scholar's Pack": {"2014": ["40 gp", 10, "a backpack, a book of lore, a bottle of ink, an ink pen, 10 sheets of parchment, a little bag of sand and a small knife"],
+	"Scholar's Pack": {"2014": ["40 gp", 12, "a backpack, a book of lore, a bottle of ink, an ink pen, 10 sheets of parchment, a little bag of sand and a small knife"],
 		"2024": ["40 gp", 22, "a Backpack, a Book, Ink, an Ink Pen, a Lamp, 10 flasks of Oil, 10 sheets of Parchment and a Tinderbox"]},
 }
 
@@ -217,7 +247,11 @@ static func all(year := "2014") -> Array:
 		var d := "%s %s" % [w[3], str(w[4]).to_lower()] if w[3] != "" else "no damage"
 		if w[8] != "":
 			d += " (%s two-handed)" % w[8]
-		var e := {"name": w[0], "weight": float(w[5]), "type": "Weapon", "line": "%s weapon · %s · %s lb · %s%s" % [w[1], d, _lb(w[5]), w[6], " · 2024 rules" if year == "2014" and w[0] in ONLY_2024 else ""],
+		if year == "2014" and w[0] in ONLY_2024:
+			continue
+		if year == "2024" and MASTERY.has(w[0]):
+			d += " · mastery " + str(MASTERY[w[0]])
+		var e := {"name": w[0], "weight": float(w[5]), "type": "Weapon", "line": "%s weapon · %s · %s lb · %s" % [w[1], d, _lb(w[5]), w[6]],
 			"weapon": {"category": w[1], "attack": w[2], "baseType": w[0], "damage": w[3] if w[3] != "" else null, "damageType": w[4] if w[4] != "" else null, "properties": w[7],
 				"range": w[9] if w[9] > 0 else null, "longRange": w[10] if w[10] > 0 else null, "versatile": w[8] if w[8] != "" else null}}
 		out.append(e)
@@ -229,35 +263,29 @@ static func all(year := "2014") -> Array:
 		out.append(e)
 		bases[a[0]] = e
 	for g in GEAR:
+		if year == "2014" and g[0] in ONLY_2024:
+			continue
 		var box: bool = str(g[3]).begins_with("holds")
 		var bits := ["%s lb" % _lb(g[1]), g[2]]
 		if g[3] != "":
 			bits.insert(0, g[3])
-		if year == "2014" and g[0] in ONLY_2024:
-			bits.append("2024 rules")
 		out.append({"name": g[0], "weight": float(g[1]), "type": "Gear", "line": " · ".join(bits), "isContainer": box, "contentsWeight": 1.0})
-	for pz in POISONS:
-		out.append({"name": pz[0], "weight": 0.0, "type": "Poison", "line": "poison (%s) · %s%s" % [pz[2], pz[1], " · 2014 rules" if year == "2024" else ""],
-			"description": str(pz[3])})
+	for pz in POISONS if year == "2014" else []:
+		out.append({"name": pz[0], "weight": 0.0, "type": "Poison", "line": "poison (%s) · %s" % [pz[2], pz[1]], "description": str(pz[3])})
 	for pk in PACKS:
 		var row: Array = PACKS[pk].get(year, PACKS[pk]["2014"])
 		out.append({"name": pk, "weight": float(row[1]), "type": "Gear", "line": "equipment pack · %s lb · %s" % [_lb(row[1]), row[0]],
 			"description": "Has %s." % row[2]})
 	var md := _magic_data()
-	var seen := {}
-	for y in [year, "2014" if year == "2024" else "2024"]:
-		for m in md.get(y, []):
-			var key := str(m.get("name", "")).to_lower()
-			if key == "" or seen.has(key):
-				continue
-			seen[key] = true
-			out.append(_magic_entry(m, y, y != year, md.get("texts", {}), bases))
+	for m in md.get(year, []):  # only the character's own year (the user, 2026-12-12)
+		if str(m.get("name", "")) != "":
+			out.append(_magic_entry(m, year, md.get("texts", {}), bases))
 	_lists[year] = out
 	return out
 
 # One magic item of srd_magic_items.json as an entry: from its base weapon or armour (a +1
 # Longsword attacks like a longsword), its text as the item's description.
-static func _magic_entry(m: Dictionary, y: String, other_year: bool, texts: Dictionary, bases: Dictionary) -> Dictionary:
+static func _magic_entry(m: Dictionary, y: String, texts: Dictionary, bases: Dictionary) -> Dictionary:
 	var name := str(m.name)
 	var kind := str(m.get("type", "Wondrous Item"))
 	var att = m.get("attune", false)
@@ -298,8 +326,6 @@ static func _magic_entry(m: Dictionary, y: String, other_year: bool, texts: Dict
 		bits.append("%d charges" % n)
 	if wt > 0.0:
 		bits.append("%s lb" % _lb(wt))
-	if other_year:
-		bits.append("%s rules" % y)
 	it["line"] = " · ".join(bits)
 	return it
 
@@ -339,7 +365,25 @@ static func search(q: String, limit := 4, year := "2014") -> Array:
 					break
 			if every:
 				rest.append(e)
-	return (first + mid + rest).slice(0, limit).map(func(e): return e.duplicate(true))
+	var plus := RegEx.create_from_string(", \\+\\d$")
+	var rank := func(e: Dictionary) -> int:  # the plain one, its +1/+2/+3, then "Defender (Longsword)" by how common
+		var n := str(e.name).to_lower()
+		if n == needle:
+			return -1
+		if plus.search(n) != null:
+			return 50
+		var b := str((e.get("weapon", {}) as Dictionary).get("baseType", "")) if e.get("weapon") is Dictionary else ""
+		if n.contains("("):
+			return COMMON.find(b) if b in COMMON else 60
+		return 99
+	var out := []
+	for grp in [first, mid, rest]:  # by rank, else in the list's order (sort_custom alone isn't stable)
+		var keyed := []
+		for i in grp.size():
+			keyed.append([rank.call(grp[i]) * 10000 + i, grp[i]])
+		keyed.sort_custom(func(a, b): return a[0] < b[0])
+		out += keyed.map(func(k): return k[1])
+	return out.slice(0, limit).map(func(e): return e.duplicate(true))
 
 # What using an item rolls (SRD 5.1). kind: "heal" (hit points regained) or "damage".
 # "each": the roll is per dart/missile; "count" of them for the first charge, +1 per extra charge.

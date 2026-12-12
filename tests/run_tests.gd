@@ -378,7 +378,11 @@ func _initialize() -> void:
 	Play.set_attuned(ch, hid, true)
 	eq("SRD magic: Amulet of Health makes CON 19 once attuned", int(Rules.compute(ch).abilities.con.score), 19)
 	Play.remove_item(ch, hid)
-	eq("SRD magic: a 2014 sheet sees 2024-only items marked", SRDItems.find("Musket", "2014").line.ends_with("2024 rules"), true)
+	eq("SRD: a sheet sees only its own year's (no Musket for 2014, no Malice for 2024)", "%s %s %s %s" % [SRDItems.find("Musket", "2014").is_empty(),
+		SRDItems.find("Musket", "2024").is_empty(), SRDItems.find("Malice", "2024").is_empty(), SRDItems.find("Malice", "2014").is_empty()], "true false true false")
+	eq("SRD magic: 2014's Shield, +2 (+2 AC); a variant weapon's likeliest first; 2024 masteries", "%s %s %s %s" % [int(SRDItems.find("Shield, +2").modifiers[0].value),
+		SRDItems.search("defender", 1)[0].name, SRDItems.mastery_of({"baseType": "Crossbow, Hand"}), SRDItems.find("Longsword", "2024").line.contains("mastery Sap")],
+		"2 Defender (Longsword) Vex true")
 	eq("SRD gear: each year's Explorer's Pack (59 lb, 55 lb), its contents in its text", "%s %s %s" % [U.ns(SRDItems.find("Explorer's Pack", "2014").weight),
 		U.ns(SRDItems.find("Explorer's Pack", "2024").weight), SRDItems.find("Explorer's Pack").description.contains("10 torches")], "59 55 true")
 	eq("SRD gear: a poison is used up, with its text (Malice)", "%s %s" % [SRDItems.is_consumable(SRDItems.find("Malice")), SRDItems.find("Malice").description.contains("DC 15")], "true true")

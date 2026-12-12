@@ -366,6 +366,10 @@ static func compute(ch: Dictionary) -> Dictionary:
 			notes.append("Range (%s/%s)" % [U.ns(w.get("range")), U.ns(w.get("longRange"))])
 		if U.truthy(w.get("versatile")):
 			notes.append("Versatile (%s)" % w.versatile)
+		if Edition.is_2024(ch) and Effects.has_feature(ch, "Weapon Mastery"):  # 2024: the weapon's mastery
+			var ms: String = load("res://core/srd_items.gd").mastery_of(w, str(it.get("name", "")))
+			if ms != "":
+				notes.append("Mastery: " + ms)
 		var atk := {"name": it.name, "kind": "weapon", "toHit": int(total(parts)), "parts": parts, "proficient": is_prof,
 			"damage": str(U.orv(w.get("damage"), "")) + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), "")),
 			"notes": ", ".join(notes)}

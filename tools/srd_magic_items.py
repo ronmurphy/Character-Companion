@@ -3,7 +3,7 @@
 "Add an item" suggestions (core/srd_items.gd), the item's text on the sheet and the agent's srd_items.
 Source: Open5e's API (https://api.open5e.com), documents srd-2014 (System Reference Document 5.1) and
 srd-2024 (System Reference Document 5.2), by Wizards of the Coast LLC, CC-BY-4.0. Only the SRD.
-  python3 -I app/tools/srd_magic_items.py fetch /tmp/srd          # raw-items-srd-2014.json, …-2024.json
+  python3 -I app/tools/srd_magic_items.py fetch /tmp/srd          # raw-items-srd-2014.json (magic), raw-gear-… (gear)
   python3 -I app/tools/srd_magic_items.py build /tmp/srd app/data/srd_magic_items.json
 Out: {"_source", "2014": [item], "2024": [item], "texts": {id: text}}. Each item: name ("Longsword, +1"
 as D&D Beyond names them), type (Wand, Wondrous Item, Weapon…), rarity, attune (true, or who may:
@@ -26,16 +26,21 @@ BASE = {"Dwarven Thrower": "Warhammer", "Sun Blade": "Longsword", "Armor of Invu
 def fetch(folder):
     os.makedirs(folder, exist_ok=True)
     for doc in DOCS:
-        url = "https://api.open5e.com/v2/magicitems/?document__key=%s&limit=200" % doc
-        out = []
-        while url:
-            req = urllib.request.Request(url, headers={"User-Agent": "CharacterCompanion-tools/1 (SRD magic items)", "Accept": "application/json"})
-            with urllib.request.urlopen(req, timeout=60) as r:
-                d = json.load(r)
-            out += d["results"]
-            url = d.get("next")
-        json.dump(out, open(os.path.join(folder, "raw-items-%s.json" % doc), "w"))
-        print(doc, len(out))
+        get(folder, "magicitems", doc, "raw-items-%s.json" % doc)
+        get(folder, "items", doc, "raw-gear-%s.json" % doc)
+
+
+def get(folder, ep, doc, file):
+    url = "https://api.open5e.com/v2/%s/?document__key=%s&limit=200" % (ep, doc)
+    out = []
+    while url:
+        req = urllib.request.Request(url, headers={"User-Agent": "CharacterCompanion-tools/1 (SRD magic items)", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            d = json.load(r)
+        out += d["results"]
+        url = d.get("next")
+    json.dump(out, open(os.path.join(folder, file), "w"))
+    print(ep, doc, len(out))
 
 
 def app_names(const):
@@ -71,6 +76,49 @@ def tidy_name(n):
     return n
 
 
+# A magic item's weight when the rules give none: what such a thing weighs (a cloak 1 lb, a wand 1 lb,
+# a staff 4 lb, as the plain gear of its kind), else 0.
+KIND_LB = {"Potion": 0.5, "Wand": 1, "Rod": 2, "Staff": 4}
+WORD_LB = [(r"\b(?:cloak|cape|mantle|boots|slippers|gloves|gauntlets|bracers|belt|amulet|necklace|periapt|medallion|scarab|brooch|"
+            r"headband|helm|hat|goggles|eyes|lantern|horn|pipes|figurine|stone|gem|deck|bead|feather|ioun|talisman|censer|bowl|brazier)\b", 1),
+           (r"\b(?:robe|vestments|carpet|rope|net)\b", 3), (r"\b(?:manual|tome|book|libram)\b", 5)]
+
+
+# SRD 5.1's "Armor, +1, +2, or +3", "Shield, +1, +2, or +3" and "Ammunition, +1, +2, or +3", which Open5e's
+# 2014 list hasn't got: one for each armour and bonus, in the shape of Open5e's items.
+PLUS_TEXT = {
+    "armor": "You have a bonus to AC while wearing this armor. The bonus is determined by its rarity.",
+    "shield": "While holding this shield, you have a bonus to AC determined by the shield's rarity. This bonus is in addition to the shield's normal bonus to AC.",
+    "ammo": "You have a bonus to attack and damage rolls made with this piece of magic ammunition. The bonus is determined by the rarity of the ammunition. Once it hits a target, the ammunition is no longer magical.",
+}
+PLUS_RARITY = {"armor": ["Rare", "Very Rare", "Legendary"], "shield": ["Uncommon", "Rare", "Very Rare"], "ammo": ["Uncommon", "Rare", "Very Rare"]}
+
+
+def plus_items_2014(names):
+    out = []
+    for n in app_names("ARMOR"):
+        kind = "shield" if n == "Shield" else "armor"
+        for i in (1, 2, 3):
+            name = "%s (+%d)" % (n, i)
+            if name not in names:
+                out.append({"name": name, "desc": PLUS_TEXT[kind], "category": {"name": "Shield" if kind == "shield" else "Armor"},
+                            "rarity": {"name": PLUS_RARITY[kind][i - 1]}, "armor": {"name": n}, "requires_attunement": False})
+    for i in (1, 2, 3):
+        out.append({"name": "Ammunition (+%d)" % i, "desc": PLUS_TEXT["ammo"], "category": {"name": "Ammunition"},
+                    "rarity": {"name": PLUS_RARITY["ammo"][i - 1]}, "requires_attunement": False})
+    return out
+
+
+def guess_lb(n, kind):
+    if kind in KIND_LB:
+        return KIND_LB[kind]
+    if kind == "Wondrous Item":
+        for pat, lb in WORD_LB:
+            if re.search(pat, n.lower()):
+                return lb
+    return 0
+
+
 def base_by_name(n, d, kind):
     """No weapon or armour in the data ("Dagger of Venom", "Glamoured Studded Leather"): the longest
     of ours whose words are all in the name, else one the text names ("… a magic warhammer")."""
@@ -91,6 +139,8 @@ def base_by_name(n, d, kind):
 
 def text_of(d):
     d = d.replace("\r\n", "\n").replace("\r", "\n")
+    if "\n" not in d:  # SRD 5.2's from Open5e: one paragraph, its headings inside ("… on a 1. Regaining Charges. The wand …")
+        d = re.sub(r"(?<=[.!?]) ((?:[A-Z][a-z'’]+ ?){1,4}\.)(?= [A-Z])", r"\n\n\1", d)
     out = []
     for line in d.split("\n"):
         s = line.strip()
@@ -160,6 +210,14 @@ def build(folder, dest):
     for doc, year in DOCS.items():
         raw = json.load(open(os.path.join(folder, "raw-items-%s.json" % doc)))
         names = {m["name"] for m in raw}
+        if year == "2014":
+            raw += plus_items_2014(names)
+        gear = os.path.join(folder, "raw-gear-%s.json" % doc)
+        for g in json.load(open(gear)) if os.path.exists(gear) else []:
+            cat = (g.get("category") or {}).get("name")
+            if g["name"] not in names and ((cat == "Scroll" and g["name"].startswith("Spell Scroll")) or (cat == "Potion" and g["name"].startswith("Potion of"))):
+                raw.append(g)
+                names.add(g["name"])
         items = []
         for m in raw:
             n = m["name"]
@@ -188,6 +246,8 @@ def build(folder, dest):
             if w <= 0:
                 wm = re.search(r"weighs (\d+(?:\.\d+)?) pounds", d)
                 w = float(wm.group(1)) if wm else 0
+            if w <= 0 and not m.get("weapon") and not m.get("armor"):
+                w = guess_lb(n, kind)
             if w > 0:
                 e["weight"] = int(w) if w == int(w) else w
             cm = re.search(r"\bhas (\d+) charges", d)
