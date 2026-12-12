@@ -73,6 +73,9 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	var esc := _escape_row(mv, tk)
 	if esc != null:
 		col.add_child(esc)
+	var mvr := _move_row(mv, tk)
+	if mvr != null:
+		col.add_child(mvr)
 	var acts: Array = st.get("actions", [])
 	for a in acts:
 		if str(a.get("name", "")) == "Multiattack":
@@ -1041,6 +1044,30 @@ static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary) -> D
 		var said := ("%s is behind a wall, with no way round this turn." % who) if far >= 0 and far <= reach else ("%s is out of reach this turn (%d squares away)." % [who, far])
 		out.lines.append([said + " Roll again to roll anyway.", 13, t.accent])
 	return out
+
+# On its turn: its feet left, and Dash and Disengage (the DM's drag is held to its squares: the
+# user, 2026-12-11, "the dm can't drag past it"; a goblin's Nimble Escape, or its Action). A tap
+# again takes it back. Disengage: no opportunity attacks as it leaves a player's reach this turn.
+static func _move_row(mv, tk: Dictionary) -> Control:
+	if not mv.is_turn_of(tk):
+		return null
+	var t: Dictionary = mv.t
+	var ft := MP.feet(mv.current())
+	var turn: Dictionary = mv.monster_turn
+	var dashed := int(turn.get("dash", 0)) > 0
+	var dis: bool = turn.get("disengage", false) == true
+	var redraw := func():
+		mv._show_token_bar()
+		mv._canvas.queue_redraw()
+	var dash: Control = mv._chip(K.L("Dashed ✓" if dashed else "Dash", t.fb, 13, t.bg.fill2 if dashed else t.accent), func():
+		turn["dash"] = 0 if dashed else 1
+		redraw.call(), dashed)
+	dash.tooltip_text = "Its speed again this turn" if not dashed else "Take the Dash back"
+	var dg: Control = mv._chip(K.L("Disengaged ✓" if dis else "Disengage", t.fb, 13, t.bg.fill2 if dis else t.accent), func():
+		turn["disengage"] = not dis
+		redraw.call(), dis)
+	dg.tooltip_text = "No opportunity attacks against it this turn" if not dis else "Take the Disengage back"
+	return K.HB(6, [K.center_v(K.L("Move: %d of %d ft left" % [mv.squares_left(tk) * ft, mv.allowed_squares(tk) * ft], t.fb, 13, t.text2)), K.expand(K.gap(0)), dash, dg])
 
 # After its roll, on its turn: "Missed: move or end?" (the user, 2026-12-07): Move while it has
 # movement left (the card closes so the DM can drag it), End turn passes the turn on.

@@ -156,6 +156,36 @@ func _run() -> void:
 	eq("with a river in the way: it goes round by the ford (row 11), never into it", [went != [2, 5], river.has(went), int(gob.r) > 5], [true, false, true])
 	mv.current().erase("nogo")
 
+	# The DM's drag on its turn: held to its squares, as a player's (the user, 2026-12-11: "the dm
+	# can't drag past it"); Dash on its card gives its speed again.
+	gob.c = 2
+	gob.r = 2
+	mv.monster_turn.moved = 0
+	mv._drop(gob, Vector2i(9, 2))  # 7 squares: past its 6
+	eq("its turn: a drop past its 30 ft goes back", [int(gob.c), int(gob.r), mv.squares_left(gob)], [2, 2, 6])
+	mv._drop(gob, Vector2i(6, 2))
+	eq("…inside them it moves, its feet counted", [int(gob.c), mv.squares_left(gob)], [6, 2])
+	var mrow: Control = load("res://ui/dm_card.gd")._move_row(mv, gob)
+	vp.add_child(mrow)
+	eq("its card: the feet left, Dash, Disengage", mrow.find_children("*", "Label", true, false).map(func(l): return l.text), ["Move: 10 of 30 ft left", "Dash", "Disengage"])
+	for c in mrow.find_children("*", "", true, false):
+		if c is Label and c.text == "Dash":
+			var chip: Node = c
+			while chip != null and not (chip is PanelContainer):
+				chip = chip.get_parent()
+			for down in [true, false]:
+				var ev := InputEventMouseButton.new()
+				ev.button_index = MOUSE_BUTTON_LEFT
+				ev.pressed = down
+				ev.position = Vector2(4, 4)
+				chip.gui_input.emit(ev)
+	mrow.queue_free()
+	eq("Dash: its speed again", [int(mv.monster_turn.get("dash", 0)), mv.squares_left(gob)], [1, 8])
+	mv._drop(gob, Vector2i(13, 2))
+	eq("…and it goes on", [int(gob.c), mv.squares_left(gob)], [13, 1])
+	mv.monster_turn.erase("dash")
+	mv.monster_turn.moved = 0
+
 	# 3. A door on a player's map: outlined where they see it, not under the fog.
 	var rec: Dictionary = mv.current()
 	rec["walls"] = []

@@ -1617,7 +1617,7 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	elif mt >= 0:
 		# The monster's counter (the user, 2026-12-10: "i didn't have a block / speed counter").
 		var ft := MP.feet(current())
-		_reach_label(c, "%s · %d of %d ft left" % [str(tk.get("name", "It")), n * ft, speed_squares(tk) * ft], _square_center(at), o.y, side.y * (2 * n + 1), Color(0.35, 0.6, 0.95, 0.8), Color(0.8, 0.88, 1.0))
+		_reach_label(c, "%s · %d of %d ft left" % [str(tk.get("name", "It")), n * ft, allowed_squares(tk) * ft], _square_center(at), o.y, side.y * (2 * n + 1), Color(0.35, 0.6, 0.95, 0.8), Color(0.8, 0.88, 1.0))
 
 # A label over a token's squares (centred on `mid`, just above `top`; below them, `tall` down, when
 # the turn order's bar is there).
@@ -2281,7 +2281,19 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		netm.turn_moved(steps, MP.feet(current()))
 	elif is_turn_of(tk):
 		var w := _walk(tk, was, to)  # around the walls, as its squares count them
-		monster_turn.moved = int(monster_turn.moved) + (w if w >= 0 else Fight.squares_between(was, to))
+		var steps := w if w >= 0 else Fight.squares_between(was, to)
+		var left := squares_left(tk)
+		if steps > left:
+			# Never past its blue squares on its turn, as a player's (the user, 2026-12-11: "the dm
+			# can't drag past it"); off its turn the DM moves it freely (a shove, a push, a fix).
+			tk.c = was.x
+			tk.r = was.y
+			var ft := MP.feet(current())
+			var who := str(tk.get("name", "It"))
+			map_note(("That's %d ft away: %s has %d ft left this turn (Dash on its card for more)." % [steps * ft, who, left * ft]) if left > 0 else "%s has no movement left this turn." % who, Callable(), 3.5)
+			_canvas.queue_redraw()
+			return
+		monster_turn.moved = int(monster_turn.moved) + steps
 	_changed()
 	_canvas.queue_redraw()
 
@@ -3735,7 +3747,11 @@ func speed_squares(tk: Dictionary) -> int:
 	return maxi(1, (int(m.get_string(1)) if m != null else 30) / maxi(1, MP.feet(current())))
 
 func squares_left(tk: Dictionary) -> int:
-	return maxi(0, speed_squares(tk) - (int(monster_turn.get("moved", 0)) if is_turn_of(tk) else 0))
+	return maxi(0, allowed_squares(tk) - (int(monster_turn.get("moved", 0)) if is_turn_of(tk) else 0))
+
+# Its squares this turn: its speed, once more for each Dash on its card (ui/dm_card.gd _move_row).
+func allowed_squares(tk: Dictionary) -> int:
+	return speed_squares(tk) * (1 + (int(monster_turn.get("dash", 0)) if is_turn_of(tk) else 0))
 
 # The monster at index i walks into reach of token j (core/fight.gd approach), a square at a
 # time so everyone can follow it. {moved (squares), reached, far (squares left between them)}.
