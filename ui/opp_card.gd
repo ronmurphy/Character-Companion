@@ -96,7 +96,7 @@ func _rows(tree: SceneTree) -> Array:
 		if str(a.get("damage", "")).strip_edges() != "":
 			line += " · " + str(a.damage).strip_edges().to_lower()  # as the DM's rows: "+2 to hit · 1d6 bludgeoning"
 		out.append([str(a.name), line, func():
-			_aim_at_foe()
+			_aim_at_mover()
 			net.turn_use("reaction")
 			sh.rail_attack(a, "", true)])
 	return out
@@ -108,13 +108,10 @@ static func _dm_map(tree: SceneTree):
 	var all := tree.get_nodes_in_group("cc_maps")
 	return all[0] if all.size() else null
 
-# My token's target: the one leaving my reach (the attack goes to it, core/table_net.gd my_target).
-func _aim_at_foe() -> void:
-	var fid := str(q.get("foe_id", ""))
-	for tk in net.table_tokens():
-		if tk is Dictionary and (tk.get("me", false) or (str(tk.get("owner", "")) == net.device_id() and net.device_id() != "")):
-			tk["target"] = fid
-	net.aim_mine(net.shared_file, fid)
+# My token's target: the one leaving my reach, q.mover_id (q.foe_id is me, whose reach it is:
+# aimed there, the 2026-12-11 test's opportunity attack went at Kheldar himself and nowhere).
+func _aim_at_mover() -> void:
+	net.aim_my_token(str(q.get("mover_id", "")))
 
 func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	net = n

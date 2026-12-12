@@ -325,6 +325,17 @@ func _run() -> void:
 		oc4._answer(false, false)
 	await frames(2)
 	mv.current().tokens.erase(g2)
+	# A player's card aims their token at the one leaving (mover_id), not at themselves (foe_id: the
+	# 2026-12-11 test, Kheldar's opportunity attack went at Kheldar).
+	var mine := {"id": "me1", "name": "Morrow", "me": true, "c": 1, "r": 1}
+	mv.current().tokens.append(mine)
+	var pc = load("res://ui/opp_card.gd").new()
+	pc.net = net
+	pc.q = {"id": "q5", "mover": "Bandit 5", "mover_id": "g1", "foe": "Morrow", "foe_id": "me1"}
+	pc._aim_at_mover()
+	eq("a player's card: their token aims at the one leaving", [str(mine.get("target", "")), str(net.my_target().get("id", ""))], ["g1", "g1"])
+	pc.free()
+	mv.current().tokens.erase(mine)
 	mv._sel = -1
 	mv._show_token_bar()
 	oeri.c = oeri_was[0]
