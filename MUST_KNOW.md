@@ -7,6 +7,8 @@ into. Written 2026-12-12. Where it and the code disagree, the code is right: fix
 "The owner" below means the project's owner, who decides what gets built and how it looks.
 Code comments call them "the user" and quote their words with a date. Keep that habit.
 
+AI agents: [AGENTS.md](AGENTS.md) also says to use the tools your host app gives you (PlasmaLLM, T3).
+
 ---
 
 ## 1. What it is
