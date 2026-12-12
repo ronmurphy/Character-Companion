@@ -126,17 +126,30 @@ func _ready() -> void:
 			_nudge())
 	add_child(_root)
 
-# The phone's Back skips the tour (not the app).
+# The phone's Back skips the tour (not the app). Given back as the tour ends, not when it's freed at
+# the end of the frame: the next part's tour may start in that same frame (a tap on a character), and
+# would take "off" for the app's own setting.
+var _has_back := false
+
 func _enter_tree() -> void:
 	add_to_group("cc_modal")
-	_quit_back = get_tree().quit_on_go_back
-	get_tree().quit_on_go_back = false
+	if not _has_back:
+		_has_back = true
+		_quit_back = get_tree().quit_on_go_back
+		get_tree().quit_on_go_back = false
 
 func _exit_tree() -> void:
-	get_tree().quit_on_go_back = _quit_back
+	_give_back()
+
+func _give_back() -> void:
+	if _has_back:
+		_has_back = false
+		get_tree().quit_on_go_back = _quit_back
+	if is_in_group("cc_modal"):
+		remove_from_group("cc_modal")
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _has_back:
 		skip()
 
 # A tap on the lit control, when its step lets it through: seen here, before the control has it, so a
@@ -238,6 +251,7 @@ func _after() -> String:
 # Gone at once (renamed, hidden): a screen opened by the same tap may start the next part now.
 func _end(pending: String) -> void:
 	DmDock.set_pref(PENDING, pending)
+	_give_back()
 	name = "TourDone"
 	visible = false
 	_root.visible = false

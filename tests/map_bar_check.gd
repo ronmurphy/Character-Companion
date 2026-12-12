@@ -369,6 +369,22 @@ func _tour_checks(home: Control, mv: Control) -> void:
 		tu.skip()
 	ros.queue_free()
 	await _frames()
+	ok("tour, the list: Back is the app's again", quit_on_go_back == true, quit_on_go_back)
+	# A part ending as the next starts, in one frame (a tap on a character opens the sheet): Back is
+	# the next one's while it's up, and the app's after.
+	DmDock.set_pref(Tour.PENDING, "dm_map")
+	Tour.opened(self, "dm_map", mv.t)
+	var ta = Tour.running(self)
+	ta._end("dm_map")
+	Tour.opened(self, "dm_map", mv.t)
+	var tb = Tour.running(self)
+	await _frames()
+	var mid: bool = quit_on_go_back
+	var two: bool = tb != null and tb != ta
+	if tb != null:
+		tb.skip()
+	await _frames()
+	ok("tour: one part ends as the next starts: Back skips the tour, then it's the app's again", two and mid == false and quit_on_go_back == true, [two, mid, quit_on_go_back])
 
 	Tour.welcome(self, mv.t)
 	await _frames()
