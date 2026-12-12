@@ -186,6 +186,67 @@ func _run() -> void:
 	mv.monster_turn.erase("dash")
 	mv.monster_turn.moved = 0
 
+	# Opportunity attacks (the user's pick A, 2026-12-11): the bandit runs past Eri on its turn.
+	var oeri: Dictionary = mv._tokens()[mv._token_index("p1")]
+	var oeri_was := [int(oeri.c), int(oeri.r)]
+	oeri.c = 8
+	oeri.r = 5
+	gob.c = 7
+	gob.r = 6
+	net.peers[99].out = []
+	mv._drop(gob, Vector2i(11, 6))  # (8, 6), (9, 6) in her reach; (10, 6) out of it
+	eq("leaving Eri's reach: it stops on the last square in it", [int(gob.c), int(gob.r), mv.squares_left(gob)], [9, 6, 4])
+	var obytes := PackedByteArray()
+	for part in net.peers[99].out:
+		obytes.append_array(part)
+	var asks: Array = Array(obytes.get_string_from_utf8().split("\n", false)).map(func(l): return JSON.parse_string(l)).filter(func(m): return m is Dictionary and str(m.get("t", "")) == "relayed" and str(m.m.get("t", "")) == "opp_ask")
+	eq("…Eri's phone is asked", [asks.size(), str(asks[0].m.q.mover) if asks.size() else "", str(asks[0].m.q.foe_id) if asks.size() else ""], [1, "Bandit 5", "p1"])
+	mv._drop(gob, Vector2i(11, 6))
+	eq("…and the next drag waits for her", [int(gob.c), int(gob.r)], [9, 6])
+	net._combat_in("dev-eri", {"t": "opp_said", "id": str(mv._opp_wait.get("id", "")), "yes": false})
+	eq("she lets it go: no more waiting", mv._opp_wait.is_empty(), true)
+	mv._drop(gob, Vector2i(11, 6))
+	eq("…and it goes on, inside its squares", [int(gob.c), mv.squares_left(gob)], [11, 2])
+	gob.c = 7
+	gob.r = 6
+	mv.monster_turn.moved = 0
+	mv.monster_turn["disengage"] = true
+	mv._drop(gob, Vector2i(11, 6))
+	eq("after Disengage: no stop", [int(gob.c), mv._opp_wait.is_empty()], [11, true])
+	mv.monster_turn.erase("disengage")
+	# The other way: Eri's phone asks the DM (here), whose card offers the bandit's melee attacks.
+	gob.c = 9
+	gob.r = 5
+	mv.monster_turn.moved = 0
+	net.peers[99].out = []
+	net._combat_in("dev-eri", {"t": "opp_ask", "q": {"id": "q1", "mover": "Eri", "mover_id": "p1", "foe": "Bandit 5", "foe_id": "g1", "foe_art": "bandit"}})
+	await frames(2)
+	var oc: Node = root.get_node_or_null("OppCard")
+	var oc_words: Array = oc.find_children("*", "Label", true, false).map(func(l): return l.text) if oc != null else []
+	eq("the DM's card: Eri leaving the bandit's reach, its Scimitar", [oc != null, "Eri is leaving Bandit 5's reach" in oc_words, oc_words.any(func(w): return str(w) == "Scimitar")], [true, true, true])
+	if oc != null:
+		var orow: Node = oc.find_child("OppAttack0", true, false)
+		for down in [true, false]:
+			var ev := InputEventMouseButton.new()
+			ev.button_index = MOUSE_BUTTON_LEFT
+			ev.pressed = down
+			ev.position = Vector2(4, 4)
+			orow.gui_input.emit(ev)
+		await frames(2)
+	var osaid := PackedByteArray()
+	for part in net.peers[99].out:
+		osaid.append_array(part)
+	var back: Array = Array(osaid.get_string_from_utf8().split("\n", false)).map(func(l): return JSON.parse_string(l)).filter(func(m): return m is Dictionary and str(m.get("t", "")) == "relayed" and str(m.m.get("t", "")) == "opp_said")
+	eq("Scimitar: yes back to Eri's phone, the bandit's card open on her with the roll", [back.size(), back[0].m.yes if back.size() else null, mv._sel == mv._token_index("g1"), str(gob.get("target", "")),
+		(mv.DmCard._state(mv, gob).lines as Array).size() > 0], [1, true, true, "p1", true])
+	eq("…its reaction used: a second ask this round isn't shown", load("res://ui/opp_card.gd").open(self, net, {"id": "q2", "mover": "Eri", "mover_id": "p1", "foe": "Bandit 5", "foe_id": "g1"}) == null, true)
+	mv._opp_used.clear()
+	mv._sel = -1
+	mv._show_token_bar()
+	oeri.c = oeri_was[0]
+	oeri.r = oeri_was[1]
+	mv.monster_turn.moved = 0
+
 	# 3. A door on a player's map: outlined where they see it, not under the fog.
 	var rec: Dictionary = mv.current()
 	rec["walls"] = []

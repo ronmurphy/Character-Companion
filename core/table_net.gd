@@ -856,6 +856,16 @@ func clear_log() -> void:
 			if peers[id].state == "in":
 				_send_to(peers[id], {"t": "log_all", "list": []})
 
+# Opportunity attacks (the user's pick A, 2026-12-11): the mover's device (ui/map_view.gd) asks the
+# attacker's (a player's, or the DM's for a monster: ui/opp_card.gd); its answer comes back here.
+signal opp_answered(a: Dictionary)  # {id, yes}
+
+func opp_ask(to_dev: String, q: Dictionary) -> void:
+	_route(to_dev, {"t": "opp_ask", "q": q})
+
+func opp_answer(q: Dictionary, yes: bool) -> void:
+	_route(str(q.get("from_dev", "")), {"t": "opp_said", "id": str(q.get("id", "")), "yes": yes})
+
 # A message for one device: straight to it (the host), through the host (a guest), or this one.
 func _route(device: String, m: Dictionary) -> void:
 	if role == "guest":
@@ -880,6 +890,15 @@ func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 
 func _combat_in(from: String, m: Dictionary) -> void:
 	match str(m.get("t", "")):
+		"opp_ask":
+			if m.get("q") is Dictionary and in_fight():
+				var q := {}
+				for k in ["id", "mover", "mover_id", "mover_art", "foe", "foe_id", "foe_art"]:
+					q[k] = str(m.q.get(k, "")).substr(0, 80)
+				q["from_dev"] = from  # the answer goes back to who asked
+				load("res://ui/opp_card.gd").open(get_tree(), self, q)
+		"opp_said":
+			opp_answered.emit({"id": str(m.get("id", "")), "yes": m.get("yes", false) == true})
 		"hit":
 			# From the DM; or a player's area spell that caught this one (ui/area_place.gd), whose
 			# save this device rolls (take_hit).

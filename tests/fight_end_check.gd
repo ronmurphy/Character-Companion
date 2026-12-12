@@ -432,6 +432,12 @@ func _run() -> void:
 		eq("the next drop is a walk again (2 squares)", int(net.my_turn().get("moved", -1)), 10)
 		# Never past the feet left (the user, 2026-12-10: "i put her 1 block past where i should
 		# have been able to"): back where it was, nothing counted; to the last square, it goes.
+		var g_was := []
+		for x in mv._tokens():
+			if str(x.get("id", "")) == "g1":
+				g_was = [x, int(x.c), int(x.r)]
+				x.c = 0
+				x.r = 0  # out of the way: leaving its reach would stop the walk first (move_check's opportunity attacks)
 		var at2 := Vector2i(int(tk.c), int(tk.r))
 		var left0: int = mv.my_feet_left()
 		mv._drop(tk, at2 + Vector2i(left0 / 5 + 1, 0))
@@ -441,6 +447,9 @@ func _run() -> void:
 		var at3 := Vector2i(int(tk.c), int(tk.r))
 		mv._drop(tk, at3 + Vector2i(0, -1))
 		eq("no feet left: a one-square drop goes back", Vector2i(int(tk.c), int(tk.r)) == at3, true)
+		if g_was.size():
+			g_was[0].c = g_was[1]
+			g_was[0].r = g_was[2]
 		tk.c = from.x - 6
 		tk.r = from.y + 2
 		# The DM's monster (the token menu's Misty Step): within 30 ft, no feet counted.

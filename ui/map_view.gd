@@ -1500,12 +1500,12 @@ static var _hinted := false  # the menu's hint, once a run until it's been opene
 # A note over the top of the map for a few seconds, with Undo when there's something to undo.
 var _note_node: Control
 
-func map_note(text: String, undo := Callable(), secs := 10.0) -> void:
+func map_note(text: String, undo := Callable(), secs := 10.0, label := "Undo") -> void:
 	if is_instance_valid(_note_node):
 		_note_node.queue_free()
 	var parts: Array = [K.expand(K.L(text, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]
 	if undo.is_valid():
-		var u := _chip(K.L("Undo", t.fb, 13, t.accent), func():
+		var u := _chip(K.L(label, t.fb, 13, t.accent), func():
 			if is_instance_valid(_note_node):
 				_note_node.queue_free()
 			undo.call())
@@ -2249,6 +2249,16 @@ func _walk(tk: Dictionary, was: Vector2i, to: Vector2i) -> int:
 
 func _drop(tk: Dictionary, to: Vector2i) -> void:
 	var was := Vector2i(int(tk.c), int(tk.r))
+	if not _opp_wait.is_empty() and str(tk.get("id", "")) == str(_opp_wait.mover_id):
+		if Time.get_ticks_msec() - int(_opp_wait.at) < OPP_WAIT_MS:
+			map_note("Waiting for %s's answer: an opportunity attack?" % str(_opp_wait.asked), Callable(), 3.5)
+			_canvas.queue_redraw()
+			return
+		_opp_wait = {}  # no answer in time: on it goes
+	# Leaving an enemy's reach: it stops on the last square in it, and they're asked (ui/opp_card.gd).
+	var opp := _opp_check(tk, was, to)
+	if not opp.is_empty():
+		to = opp.at
 	tk.c = to.x
 	tk.r = to.y
 	var netm = TableNet.running(get_tree())
@@ -2296,6 +2306,8 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		monster_turn.moved = int(monster_turn.moved) + steps
 	_changed()
 	_canvas.queue_redraw()
+	if not opp.is_empty() and Vector2i(int(tk.c), int(tk.r)) == to:
+		_opp_send(tk, opp)
 
 func _up(p: Vector2) -> void:
 	_hold_stop()
@@ -3650,6 +3662,7 @@ func _net_hook(net) -> void:
 		net.sheets_changed.connect(_net_sheets_changed)
 		net.aims_shown.connect(_net_aims_shown)
 		net.pointed.connect(_net_pointed)
+		net.opp_answered.connect(_opp_answered)
 		net.fight_changed.connect(_net_fight_changed)
 		net.turn_changed.connect(_net_fight_changed)
 		net.combat_changed.connect(_area_landed)
@@ -3748,6 +3761,96 @@ func speed_squares(tk: Dictionary) -> int:
 
 func squares_left(tk: Dictionary) -> int:
 	return maxi(0, allowed_squares(tk) - (int(monster_turn.get("moved", 0)) if is_turn_of(tk) else 0))
+
+# ---------- opportunity attacks (the user's pick A, 2026-12-11: mockups/shots/app/opp-attack-options.jpg) ----------
+# "when a oppurtunity attack is able to happen, stop the drag for whoever is doing it, and then show
+# the option to use it, if they click yes, rolls happen, if they click no, then let them continue
+# dragging and moving, still with in the allowed area". Your own token on your turn, or the DM's
+# monster on its turn, leaving an enemy's reach by its own move (not a teleport, not after a
+# Disengage): it stops on the last square in reach and the enemy's device is asked; the next drag
+# waits for the answer (or OPP_WAIT_MS; the DM's note has Go on, for a player who answers out loud).
+const OPP_WAIT_MS := 90000
+var _opp_wait := {}  # {id, mover_id, foe_id, asked, at}
+var _opp_used := {}  # foe id → the round its reaction went on one (this device's asks and answers)
+var _opp_done := {}  # {mover_id, foe_id, at}: answered; the same leaving isn't asked again from there
+
+func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i) -> Dictionary:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	var me_i := _token_index(str(tk.get("id", "")))
+	if net == null or not net.in_fight() or was == to or me_i < 0 or _bench().has(me_i):
+		return {}
+	var tu: Dictionary = net.my_turn() if tk.get("me", false) else {}
+	var mine: bool = tk.get("me", false) and net.is_my_turn() and net.jump_now().is_empty() \
+		and not (tu.get("did", []) as Array).any(func(x): return str(x).ends_with("Disengage"))
+	var mon: bool = net.is_dm() and is_turn_of(tk) and token_jump_now().is_empty() and monster_turn.get("disengage", false) != true
+	if not (mine or mon):
+		return {}
+	var path := [was]  # its steps, diagonal first (as a walk counts them)
+	var at := was
+	while at != to:
+		at += Vector2i(signi(to.x - at.x), signi(to.y - at.y))
+		path.append(at)
+	var n := _span(tk)
+	var walls: Array = Walls.of(current())
+	var round_ := str(net.fight.get("round", ""))
+	var best := {}
+	var toks := _tokens()
+	for k in toks.size():
+		var o: Dictionary = toks[k]
+		if k == me_i or _bench().has(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or str(_opp_used.get(str(o.get("id", "")), "")) == round_:
+			continue
+		if str(_opp_done.get("mover_id", "")) == str(tk.get("id", "")) and str(_opp_done.get("foe_id", "")) == str(o.get("id", "")) and _opp_done.get("at") == was:
+			continue  # let go (or attacked) as it left from this very square: on it goes
+		var dev: String = net.dm_device() if mine else str(o.get("owner", ""))
+		if (mine and not _is_monster(o)) or (mon and (_is_monster(o) or dev == "")):
+			continue
+		var orect := Rect2i(int(o.c), int(o.r), _span(o), _span(o))
+		var reach := _opp_reach(o)
+		for s in range(1, path.size()):
+			if best.has("s") and s >= int(best.s):
+				break
+			if Walls.in_reach(walls, Rect2i(path[s - 1], Vector2i(n, n)), orect, reach) and not Walls.in_reach(walls, Rect2i(path[s], Vector2i(n, n)), orect, reach):
+				best = {"s": s, "at": path[s - 1], "foe": o, "dev": dev}
+				break
+	return best
+
+# How far it reaches, in squares: a monster's longest melee attack ("reach 10 ft."), a player 5 ft.
+func _opp_reach(o: Dictionary) -> int:
+	var ft := 5
+	if _is_monster(o):
+		for a in Monsters.stats(str(o.get("art", ""))).get("actions", []):
+			var m := RegEx.create_from_string("reach (\\d+) ft").search(str(a.get("desc", "")))
+			if str(a.get("desc", "")).begins_with("Melee") and m != null:
+				ft = maxi(ft, int(m.get_string(1)))
+	return maxi(1, ft / maxi(1, MP.feet(current())))
+
+func _opp_send(tk: Dictionary, opp: Dictionary) -> void:
+	var net = TableNet.running(get_tree())
+	var o: Dictionary = opp.foe
+	var id := "opp%d" % Time.get_ticks_msec()
+	var foe := str(o.get("name", "?"))
+	var mover := str(tk.get("name", "?"))
+	var asked := "the DM" if tk.get("me", false) else foe
+	_opp_wait = {"id": id, "mover_id": str(tk.get("id", "")), "foe_id": str(o.get("id", "")), "asked": asked, "at": Time.get_ticks_msec(), "sq": Vector2i(int(tk.c), int(tk.r))}
+	net.opp_ask(str(opp.dev), {"id": id, "mover": mover, "mover_id": str(tk.get("id", "")), "mover_art": str(tk.get("art", "")),
+		"foe": foe, "foe_id": str(o.get("id", "")), "foe_art": str(o.get("art", ""))})
+	if tk.get("me", false):
+		map_note("You're leaving %s's reach: the DM may make an opportunity attack. Waiting…" % foe, Callable(), OPP_WAIT_MS / 1000.0)
+	else:
+		map_note("%s is leaving %s's reach. Waiting for %s: an opportunity attack?" % [mover, foe, foe], func():
+			_opp_done = {"mover_id": _opp_wait.get("mover_id", ""), "foe_id": _opp_wait.get("foe_id", ""), "at": _opp_wait.get("sq")}
+			_opp_wait = {}, OPP_WAIT_MS / 1000.0, "Go on")
+
+func _opp_answered(a: Dictionary) -> void:
+	if _opp_wait.is_empty() or str(a.get("id", "")) != str(_opp_wait.id):
+		return
+	var net = TableNet.running(get_tree())
+	var asked := str(_opp_wait.asked)
+	if a.get("yes", false) and net != null:
+		_opp_used[str(_opp_wait.foe_id)] = str(net.fight.get("round", ""))
+	_opp_done = {"mover_id": _opp_wait.mover_id, "foe_id": _opp_wait.foe_id, "at": _opp_wait.get("sq")}
+	_opp_wait = {}
+	map_note(("%s attacks as it goes: an opportunity attack." % asked) if a.get("yes", false) else ("%s lets it go: carry on." % asked.capitalize() if asked == "the DM" else "%s lets it go: carry on." % asked), Callable(), 4.0)
 
 # Its squares this turn: its speed, once more for each Dash on its card (ui/dm_card.gd _move_row).
 func allowed_squares(tk: Dictionary) -> int:
