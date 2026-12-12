@@ -5,7 +5,7 @@
 # The ••• menu (the user's pick, 2026-12-08, option B): on the tablet the bar fits as it is; on a narrow
 # phone on its side, or upright, buttons go into ••• (the DM's first) until the rest fits, the map's
 # date without its year; a button in ••• still works; back on the tablet, ••• goes.
-# Its own ports: CC_TABLE_PORTS=600 CC_AGENT_FILES=DIR/agent_files godot --headless --path app -s res://tests/map_bar_check.gd -- DIR
+# Its own ports: CC_TABLE_PORTS=880 CC_AGENT_FILES=DIR/agent_files godot --headless --path app -s res://tests/map_bar_check.gd -- DIR
 extends SceneTree
 
 const DmHome := preload("res://ui/dm_home.gd")
@@ -127,6 +127,11 @@ func _run() -> void:
 	await _frames()
 	home._host()
 	ok("hosting", net.role == "host", net.status)
+	if net.role != "host":
+		# Its port taken (a browser's outgoing connection can sit on it for a while): stop now, not
+		# after the 4 minutes of all.sh's timeout with the map never opened.
+		quit(1)
+		return
 	var mv: Control = home.mv
 	await _check(mv, "hosting: the map opened and shared")
 	ok("hosting: one token bar", _token_bars(mv) == 1, _token_bars(mv))

@@ -57,7 +57,7 @@ CMD[history]="CC_TABLE_PORTS=400 CC_HISTORY_DIR=\$D/history CC_TABLE_CFG=\$D/t.c
 CMD[theme]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/theme_check.gd"
 CMD[riders]="CC_MY_SPELLS=\$D/my_spells.json CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/rider_check.gd"
 CMD[dm_ask]="CC_TABLE_PORTS=500 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_ask_check.gd -- \$D"
-CMD[map_bar]="CC_TABLE_PORTS=600 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/map_bar_check.gd -- \$D"
+CMD[map_bar]="CC_TABLE_PORTS=880 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/map_bar_check.gd -- \$D"
 CMD[dm_column]="CC_TABLE_PORTS=700 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_column_check.gd -- \$D"
 CMD[free_wizard]="$G -s res://tests/free_wizard_check.gd"
 CMD[familiars]="$G -s res://tests/familiars_check.gd"
