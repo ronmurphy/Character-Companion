@@ -123,14 +123,15 @@ func _unit() -> void:
 	# The turns.
 	var order := [{"dev": "a", "name": "Ann"}, {"dev": "b", "name": "Bo"}, {"dev": "c", "name": "Cy"}]
 	var c := Loot.start("r1", order, [{"k": "ls", "name": "Longsword", "qty": 1}, {"k": "sh", "name": "Shield", "qty": 2}], 1.0)
-	ok("it starts on: Ann first", c.on and Loot.cur(c) == "a" and Loot.next_up(c) == "b" and c.log[0].text == "The claim started: Ann first.", c)
+	ok("it starts on: Ann first", c.on and Loot.cur(c) == "a" and Loot.next_up(c) == "b" and c.log[0].text == "The claim started: Ann first." and not Loot.again(c), c)
 	ok("not your turn: no claim", Loot.claim(c, "b", "ls", "Longsword", 2.0).is_empty() and int(Loot.item(c, "ls").qty) == 1)
 	var tk := Loot.claim(c, "a", "ls", "Longsword", 2.0)
 	ok("Ann claims the Longsword: 1 claim, then Bo's turn", not tk.is_empty() and tk.item == "Longsword" and int(Loot.item(c, "ls").qty) == 0 and Loot.cur(c) == "b", c)
 	ok("Bo passes (not this round): Cy's turn", Loot.pass_turn(c, "b", false, 3.0) and Loot.cur(c) == "c" and c.log[-1].text == "Bo passed.")
 	Loot.claim(c, "c", "sh", "Shield", 4.0)
 	ok("round 2 turns round: Cy first, then Bo, then Ann", int(c.round) == 2 and Loot.round_order(c) == ["c", "b", "a"] and Loot.cur(c) == "c" and c.log[-1].text == "Round 2: Cy first.", c)
-	ok("the DM skips Cy", Loot.pass_turn(c, "c", true, 5.0) and c.log[-1].text == "The DM skipped Cy." and Loot.cur(c) == "b")
+	ok("Cy went last, so goes first: a second turn in a row, said so", Loot.again(c))
+	ok("the DM skips Cy", Loot.pass_turn(c, "c", true, 5.0) and c.log[-1].text == "The DM skipped Cy." and Loot.cur(c) == "b" and not Loot.again(c))
 	Loot.claim(c, "b", "sh", "Shield", 6.0)
 	ok("everything claimed: over", not c.on and c.why == "Everything was claimed." and Loot.took(c, "b") == ["Shield"] and Loot.left_count(c) == 0, c)
 	var c2 := Loot.start("r2", order, [{"k": "x", "name": "Rope", "qty": 1}], 1.0)
@@ -142,6 +143,9 @@ func _unit() -> void:
 	var c3 := Loot.start("r3", order, [{"k": "x", "name": "Rope", "qty": 1}], 1.0)
 	Loot.end(c3, "The DM ended the claim.", 2.0)
 	ok("the DM ends it", not c3.on and c3.log[-1].text == "The DM ended the claim." and Loot.cur(c3) == "")
+	var c5 := Loot.start("r6", [{"dev": "a", "name": "Ann"}], [{"k": "x", "name": "Rope", "qty": 2}], 1.0)
+	Loot.claim(c5, "a", "x", "Rope", 2.0)
+	ok("one player alone: round 2 isn't called a turn \"again\"", int(c5.round) == 2 and Loot.cur(c5) == "a" and not Loot.again(c5), c5)
 	ok("a claim with nothing, or nobody, doesn't start", not Loot.start("r4", order, [], 1.0).on and not Loot.start("r5", [], [{"k": "x", "name": "Rope", "qty": 1}], 1.0).on)
 	var c4 := Loot.start("r6", order, [{"k": "p", "name": "Potion of Greater Healing", "y14": "Potion of Greater Healing", "y24": "Potion of Healing", "qty": 1}], 1.0)
 	ok("claimed under the player's year's name; a name that isn't the item's falls back to its own", Loot.claim(c4, "a", "p", "Potion of Healing", 2.0).item == "Potion of Healing"
@@ -244,7 +248,7 @@ func _guest(net) -> void:
 	_tap(v.find_child("Claim_g-scimitar", true, false))
 	ok("claimed: the Scimitar is on the sheet", await _wait(func(): return gch.items.any(func(i): return str(i.get("name", "")) == "Scimitar"), 8000), gch.items)
 	ok("the card: Eri's turn, and who took what", await _wait(func(): return v.find_child("Waiting", true, false) != null, 3000)
-		and "Eri's turn to claim." in _labels(v) and "Taken so far: Old Snag · Scimitar" in _labels(v), _labels(v))
+		and "Eri's turn to claim." in _labels(v) and "Taken so far: Scimitar (Old Snag)" in _labels(v), _labels(v))
 	net.claim_op({"op": "skip"})  # not the DM's: nothing
 	net.claim_op({"op": "end"})
 	_tap(v.find_child("OnMySheet", true, false))

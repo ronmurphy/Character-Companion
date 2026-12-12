@@ -71,7 +71,7 @@ func _build() -> void:
 	chest.custom_minimum_size = Vector2(44, 44) * K.S
 	chest.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var n := Loot.left_count(c)
-	var top := "Loot claim · your turn" if mine else "Loot claim · %s's turn" % str(c.names.get(Loot.cur(c), "?"))
+	var top := ("Loot claim · your turn again" if Loot.again(c) else "Loot claim · your turn") if mine else "Loot claim · %s's turn" % str(c.names.get(Loot.cur(c), "?"))
 	var sub := "Tap to choose 1 item, or pass" if mine else ("You're next · " if Loot.next_up(c) == me else "") + "%d left · tap to look" % n
 	var words := K.VB(1, [K.L(top, t.fb, 15, t.accent if mine else t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
 	var kids: Array = [K.center_v(chest), K.expand(K.center_v(words))]

@@ -186,6 +186,17 @@ func _run() -> void:
 		load("res://ui/loot_strip.gd").follow(self, net)
 		await _frames(20)
 		await _save(a[1].replace(".png", "-strip.png"))
+		# Two players, round 2: Kheldar went last, so goes first ("again").
+		var c2: Dictionary = Loot.start("r1", [{"dev": "g", "name": "Gwark"}, {"dev": me, "name": "Kheldar"}], items.duplicate(true), Time.get_unix_time_from_system())
+		Loot.claim(c2, "g", "g-scimitar", "Scimitar", Time.get_unix_time_from_system())
+		Loot.claim(c2, me, "g-shortbow", "Shortbow", Time.get_unix_time_from_system())
+		net.claim = c2
+		net.claim_changed.emit()
+		await _frames(20)
+		await _save(a[1].replace(".png", "-strip-again.png"))
+		load("res://ui/reward_card.gd").came(self, {"claim_only": true, "rid": "r1", "at": Time.get_unix_time_from_system()}, net)
+		await _frames(20)
+		await _save(a[1].replace(".png", "-again.png"))
 	elif a[0] == "claimdm":
 		var Loot = load("res://core/loot.gd")
 		var rec := {"map": a[2], "grid": {"across": 30, "down": 20}, "tokens": []}

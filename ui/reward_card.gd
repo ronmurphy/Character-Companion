@@ -247,7 +247,8 @@ func _claim_fill() -> void:
 
 func _banner(c: Dictionary, mine: bool, z: float) -> Control:
 	if mine:
-		var l := K.L("Your turn: claim 1 item, or pass.", t.fb, 16 * z, t.bg.fill2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		var say := "Your turn again: you went last, so you go first this round." if Loot.again(c) else "Your turn: claim 1 item, or pass."
+		var l := K.L(say, t.fb, 16 * z, t.bg.fill2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		var b := K.P({"fill": t.accent, "radius": 12}, l, [14 * z, 10 * z, 14 * z, 10 * z])
 		b.name = "YourTurn"
 		return b
@@ -261,7 +262,7 @@ func _banner(c: Dictionary, mine: bool, z: float) -> Control:
 func _taken_line(c: Dictionary, z: float) -> Control:
 	var bits := []
 	for tk in c.get("taken", []):
-		bits.append("%s · %s" % [str(c.names.get(str(tk.dev), "?")), str(tk.item)])
+		bits.append("%s (%s)" % [str(tk.item), str(c.names.get(str(tk.dev), "?"))])
 	if bits.is_empty():
 		return null
 	return K.L("Taken so far: " + ", ".join(bits), t.fb, 12 * z, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})

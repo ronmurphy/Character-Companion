@@ -241,6 +241,11 @@ static func cur(c: Dictionary) -> String:
 	var i := int(c.get("at", 0))
 	return str(o[i]) if c.get("on", false) and i >= 0 and i < o.size() else ""
 
+# The one choosing now went last in the round before (the order turns round): their second turn
+# in a row, which the card explains (the user, 2026-12-12: keep the order, and say so).
+static func again(c: Dictionary) -> bool:
+	return c.get("on", false) and int(c.get("round", 1)) > 1 and int(c.get("at", 0)) == 0 and (c.get("order", []) as Array).size() > 1
+
 # Who's after the one choosing now ("" at the end of the round).
 static func next_up(c: Dictionary) -> String:
 	var o := round_order(c)
