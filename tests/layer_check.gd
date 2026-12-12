@@ -180,6 +180,59 @@ func _initialize() -> void:
 	var boar: Dictionary = load("res://core/monsters.gd").stats("boar")
 	ok("a boar's charge isn't added by itself", DmCard.dmg_now(mv, {}, boar, boar.actions[0], {}, 1).size() == 1)
 	ok("the tags stay out of the stat block's words", not str(gws.actions[0].desc).contains("in_app") and gws.actions[0].has("in_app"))
+	# The year switch and the swap (the user's idea and picks A, 2026-12-12): a 2024 table with
+	# Friday's 2014 monsters on the map.
+	var Mon = load("res://core/monsters.gd")
+	ok("counterparts: goblin ↔ goblin warrior, thug → tough, no 2024 orc",
+		[Mon.counterpart("goblin", "2024"), Mon.counterpart("goblin-warrior", "2014"), Mon.counterpart("thug", "2024"), Mon.counterpart("orc", "2024")] == ["goblin-warrior", "goblin", "tough", ""])
+	var g14 := {"id": "g1", "name": "Goblin", "art": "goblin", "ed": "2014", "hp": 4, "hp_max": 7, "c": 1, "r": 1}
+	var o14 := {"id": "o1", "name": "Ogre", "art": "ogre", "ed": "2014", "hp": 30, "hp_max": 59, "c": 3, "r": 1, "conds": ["Prone"]}
+	var orc := {"id": "x1", "name": "Orc", "art": "orc", "ed": "2014", "c": 6, "r": 1}
+	var w24 := {"id": "w1", "name": "Wolf", "art": "wolf", "ed": "2024", "c": 8, "r": 1}
+	var hero := {"id": "h1", "name": "Eri", "owner": "dev1", "c": 9, "r": 1}
+	rec.tokens = [g14, o14, orc, w24, hero]
+	var sl: Array = Mon.swap_list(rec.tokens, "2024")
+	ok("to 2024: the goblin, the ogre and the orc (none), not the wolf or Eri", sl.map(func(e): return [e.tk.id, e.to]) == [["g1", "goblin-warrior"], ["o1", "ogre"], ["x1", ""]], sl.map(func(e): return [e.tk.id, e.to]))
+	net.role = ""
+	mv._kept_swap.clear()
+	mv._check_table_year()
+	var yes: Control = mv.find_child("SwapYes", true, false)
+	ok("the table now plays 2024: the swap card asks, Swap 2", yes != null and yes.find_children("", "Label", true, false)[0].text == "Swap 2")
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		yes.gui_input.emit(ev)
+	ok("swapped: a goblin warrior at the same share (6 of 10), the 2024 ogre at 35 of 68 still Prone, the orc as it was",
+		[g14.art, g14.ed, g14.hp, g14.hp_max, o14.ed, o14.hp, o14.hp_max, o14.conds, orc.art, orc.ed] == ["goblin-warrior", "2024", 6, 10, "2024", 35, 68, ["Prone"], "orc", "2014"],
+		[g14, o14, orc])
+	ok("then it says the orc stayed", mv.find_child("SwapOk", true, false) != null)
+	mv._close_pop()
+	await process_frame
+	mv._check_table_year()
+	ok("asked once per map and year", mv.find_child("SwapYes", true, false) == null)
+	# The picker starts on the table's year; All shows both ogres, each with its year; a 2014 one
+	# placed keeps 2014.
+	var pk: Control = mv._build_picker()
+	mv.add_child(pk)
+	pk.get_meta("mode").call(false, "")
+	var cells := func(key: String) -> Array:
+		return pk.find_children("", "VBoxContainer", true, false).filter(func(c): return c.has_meta("key") and c.get_meta("key") == key)
+	ok("2024 first: the goblin warrior shown, no 2014 goblin made yet", cells.call("goblin-warrior").size() == 1 and cells.call("goblin").is_empty())
+	var sw: Control = pk.find_child("YearSwitch", true, false)
+	mv._kept_swap["2014"] = ",".join(Mon.swap_list(rec.tokens, "2014").map(func(e): return str(e.tk.id)))  # not asked here
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		sw.get_child(2).gui_input.emit(ev)
+	var ogres: Array = cells.call("ogre")
+	ok("All: an ogre of each year, side by side, both shown with their year",
+		ogres.map(func(c): return [c.get_meta("year"), c.visible, (c.get_meta("tag") as Control).visible]) == [["2024", true, true], ["2014", true, true]] and ogres[1].get_index() == ogres[0].get_index() + 1,
+		ogres.map(func(c): return [c.get_meta("year"), c.visible, c.get_index()]))
+	mv._place_token("ogre", "2014")
+	ok("a 2014 ogre placed at a 2024 table keeps 2014", str(rec.tokens[-1].get("ed", "")) == "2014" and int(Mon.of(rec.tokens[-1]).get("hp", 0)) == 59)
+	pk.free()
 	Ed.lock = ""
 	card.free()
 	net.role = ""

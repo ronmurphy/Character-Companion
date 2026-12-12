@@ -11,6 +11,7 @@
 # railroll | railcast: folded, the rail's first attack / first spell tapped (its message over the map).
 # mappick: + Token's monster pictures, and monster tokens on the map.
 # mapcard24 | mapcard24look: a 2024 table, the DM taps an adult red dragon: its card / its stat block.
+# mappick24 | mapswap: a 2024 table: + Token's year switch on All / the swap card for 2014 monsters.
 # fightdown | fightdownlist | fightdowndm | fightstable (the third success rolled): down at 0 HP: my turn's death save (bar; list after a roll), the DM's view.
 # fightbar | fightlist | fightturn | fightask | fightdm | fightphone | fightlistturn: a fight (ui/turn_ui.gd), made up:
 #   the tracker as a bar or a list, my turn (the strip, the glow), the call for initiative, the
@@ -157,7 +158,7 @@ func _run() -> void:
 			await process_frame
 			continue
 		tb.float_rect = Rect2(1465 - 400 - 32, 24, 400, 760)
-		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "mapcard24", "mapcard24look", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightmonsterwalls", "fightopp", "fightrisk", "fightriskdm", "fightriskfar", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
+		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "mapcard24", "mapcard24look", "mappick24", "mapswap", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightmonsterwalls", "fightopp", "fightrisk", "fightriskdm", "fightriskfar", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
 		tb.panel_w = 560.0 if spec == "wide" else 400.0
 		tb.folded = spec in ["folded", "slid", "maprail", "railroll", "railcast", "railstatus", "railhigher", "railchip"]
 		tb.slid = false
@@ -407,6 +408,40 @@ func _run() -> void:
 			mv._sel = -1
 			mv._show_token_bar()
 			mv.refresh()
+		if spec in ["mappick24", "mapswap"]:
+			# A 2024 table. mappick24: + Token's year switch on All, "og" searched (both ogres, their
+			# year tags). mapswap: Friday's 2014 goblins, a hurt ogre and an orc; the table moved to
+			# 2024: the swap card (the user's idea, 2026-12-12).
+			await process_frame
+			var mv = tb.map_view
+			for k in ["goblin", "goblin", "ogre", "orc"]:
+				mv._place_token(k, "2014")
+			var toks: Array = mv._tokens()
+			toks[-2]["hp"] = 30
+			toks[-2]["hp_max"] = 59
+			load("res://core/edition.gd").lock = "2024"
+			mv._sel = -1
+			mv._show_token_bar()
+			mv.refresh()
+			await process_frame
+			if spec == "mapswap":
+				mv._check_table_year()
+			else:
+				mv.current()["rules_seen"] = "2024"
+				mv._add_token()
+				for i in 3:
+					await process_frame
+				var sw: Control = mv._picker.find_child("YearSwitch", true, false)
+				for down in [true, false]:
+					var ev := InputEventMouseButton.new()
+					ev.button_index = MOUSE_BUTTON_LEFT
+					ev.pressed = down
+					sw.get_child(2).gui_input.emit(ev)
+				var le: LineEdit = mv._picker.find_children("", "LineEdit", true, false)[0]
+				le.text = "og"
+				le.text_changed.emit("og")
+			for i in 4:
+				await process_frame
 		if spec == "mappick":
 			# + Token with your own token there: the monster pictures; two goblins on the map.
 			await process_frame

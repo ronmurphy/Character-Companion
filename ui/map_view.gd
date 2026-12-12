@@ -17,6 +17,7 @@ const AttackFx := preload("res://ui/fx/attack_fx.gd")
 const Area := preload("res://core/area.gd")
 const Walls := preload("res://core/walls.gd")
 const Monsters := preload("res://core/monsters.gd")
+const Edition := preload("res://core/edition.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
 const DmStrip := preload("res://ui/dm_strip.gd")
@@ -97,7 +98,9 @@ func _ready() -> void:
 	# at once (the user, 2026-12-07).
 	get_tree().create_timer(0.4).timeout.connect(func():
 		if is_inside_tree() and not is_instance_valid(_picker) and _runs_tokens(current()):
-			_picker = _build_picker())
+			_picker = _build_picker()
+		if is_inside_tree():
+			_check_table_year())
 	resized.connect(func():
 		if _fit_for != size:
 			_fit(false)
@@ -3318,14 +3321,15 @@ static func search_word(name: String) -> String:
 
 # The picker's choice for a plain token: its stat block (HP, AC, attacks, the DM's card) and its
 # picture; its name, place and colour stay. Damage it already took stays taken.
-func _give_stats(id: String, key: String) -> void:
+func _give_stats(id: String, key: String, year := "") -> void:
 	_give_to = ""
+	var y := year if year in Edition.EDITIONS else Monsters.table_year()
 	for tk in _tokens():
 		if str(tk.get("id", "")) != id:
 			continue
-		var st := Monsters.stats(key)
+		var st := Monsters.stats(key, y)
 		tk["art"] = key
-		tk["ed"] = Monsters.table_year()
+		tk["ed"] = y
 		if st.has("hp"):
 			var lost := maxi(0, int(tk.hp_max) - int(tk.get("hp", tk.hp_max))) if int(tk.get("hp_max", 0)) > 1 else 0
 			tk["hp_max"] = int(st.hp)
@@ -3333,6 +3337,116 @@ func _give_stats(id: String, key: String) -> void:
 	_changed()
 	_show_token_bar()
 	_canvas.queue_redraw()
+
+# The map's monsters of the other year, offered for swapping (the user's idea and pick A,
+# 2026-12-12: mockups/shots/app/monster-swap-options.jpg): what happens to each, then Swap or
+# Keep. Asked once for the same monsters and year; then: after the answer (the picker again).
+# Says whether it asked.
+var _kept_swap := {}  # year → the monsters' ids last asked about
+
+func _offer_swap(year: String, title: String, then := Callable()) -> bool:
+	var list := Monsters.swap_list(_tokens(), year)
+	var ids := ",".join(list.map(func(e): return str(e.tk.get("id", ""))))
+	if list.is_empty() or str(_kept_swap.get(year, "")) == ids or not _runs_tokens(current()):
+		return false
+	_kept_swap[year] = ids
+	var other := "2014" if year == "2024" else "2024"
+	var can := list.filter(func(e): return e.to != "")
+	var n := list.size()
+	var v := K.VB(8, [K.L(title, t.fh, 19, t.accent),
+		K.L("%s on the map %s %s's. %s" % ["1 monster" if n == 1 else "%d monsters" % n, "is" if n == 1 else "are", other,
+			("Swap %s for %s's?" % ["it" if n == 1 else "them", year]) if can.size() else "None has a %s version." % year],
+			t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	# One row per kind: "Goblin ×3 → Goblin Warrior", with what happens to its hit points.
+	var groups := {}
+	for e in list:
+		var g := str(e.tk.art) + ">" + str(e.to)
+		if not groups.has(g):
+			groups[g] = []
+		groups[g].append(e)
+	for g in groups:
+		var es: Array = groups[g]
+		var e0: Dictionary = es[0]
+		var was := monster_name(str(e0.tk.art))
+		var count := " ×%d" % es.size() if es.size() > 1 else ""
+		var line := ""
+		var sub := ""
+		if e0.to == "":
+			line = "%s%s: no %s version" % [was, count, year]
+			sub = "stays as it is"
+		else:
+			var now := str(Monsters.stats(str(e0.to), year).get("name", e0.to))
+			line = "%s%s → %s" % [was, count, ("the %s %s" % [year, now]) if now == was else now]
+			var probe: Dictionary = e0.tk.duplicate(true)
+			Monsters.swap_token(probe, str(e0.to), year)
+			if es.size() > 1:
+				sub = "hit points: the same share each"
+			elif e0.tk.has("hp") and probe.has("hp_max"):
+				sub = "HP %d of %d → %d of %d" % [int(e0.tk.hp), int(e0.tk.get("hp_max", Monsters.of(e0.tk).get("hp", 0))), int(probe.hp), int(probe.hp_max)]
+			else:
+				sub = "HP %d" % int(Monsters.stats(str(e0.to), year).get("hp", 0))
+		var pic := monster_pic(str(e0.tk.art))
+		var face: Control = K.framed(pic, 34, "circle", t) if pic != null else K.portrait(was, 34, t, null, "")
+		v.add_child(K.HB(10, [K.center_v(face), K.expand(K.VB(0, [K.L(line, t.fb, 14, t.text if e0.to != "" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+			K.L(sub, t.fb, 11, t.text2)]))]))
+	var done := func():
+		_close_pop()
+		if then.is_valid():
+			then.call()
+	var buttons := K.HB(8)
+	if can.size():
+		var yes := K.P({"fill": t.accent, "radius": 12}, K.L("Swap %d" % can.size(), t.fb, 16, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [18, 10, 18, 10])
+		yes.name = "SwapYes"
+		K.on_tap(yes, func(): _do_swap(can, list.size() - can.size(), year, then))
+		buttons.add_child(yes)
+	var no := K.P({"fill": Color(t.text, 0.06), "radius": 12}, K.L("Keep them as they are" if can.size() else "OK", t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_CENTER), [16, 10, 16, 10])
+	no.name = "SwapNo"
+	K.on_tap(no, done)
+	buttons.add_child(no)
+	v.add_child(buttons)
+	v.add_child(K.L("Names, places, conditions and turn order stay.", t.fb, 11, t.text2))
+	_pop(v, Vector2(maxf(12, (size.x / K.S - 380) / 2), 52))
+	return true
+
+# Swaps them, then says what couldn't be done (the user: "let them know the issues").
+func _do_swap(can: Array, left: int, year: String, then: Callable) -> void:
+	var notes := []
+	for e in can:
+		var said := Monsters.swap_token(e.tk, str(e.to), year)
+		if said != "":
+			notes.append(said)
+	if left:
+		notes.append("%s kept as %s's: %s no %s version" % ["1 monster" if left == 1 else "%d monsters" % left, "2014" if year == "2024" else "2024", "it has" if left == 1 else "they have", year])
+	_changed()
+	_show_token_bar()
+	_canvas.queue_redraw()
+	_close_pop()
+	if notes.is_empty():
+		_layer_note("Swapped %d for %s's" % [can.size(), year])
+		if then.is_valid():
+			then.call()
+		return
+	var v := K.VB(8, [K.L("Swapped %d for %s's" % [can.size(), year], t.fh, 19, t.accent)])
+	for x in notes:
+		v.add_child(K.L("· " + x, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var ok := K.P({"fill": Color(t.text, 0.06), "radius": 12}, K.L("OK", t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_CENTER), [16, 10, 16, 10])
+	ok.name = "SwapOk"
+	K.on_tap(ok, func():
+		_close_pop()
+		if then.is_valid():
+			then.call())
+	v.add_child(ok)
+	_pop(v, Vector2(maxf(12, (size.x / K.S - 380) / 2), 52))
+
+# The table's rules moved to a year: the map's monsters of the other year are offered for
+# swapping, once per map and year (its "rules_seen"). Not for "each sheet's own".
+func _check_table_year() -> void:
+	var rec := current()
+	var y := Monsters.set_year()
+	if rec.is_empty() or y == "" or str(rec.get("rules_seen", "")) == y or not _runs_tokens(rec):
+		return
+	rec["rules_seen"] = y
+	_offer_swap(y, "The table now plays %s" % y)
 
 # The kept picker isn't in the tree while closed: free it with the map view.
 func _notification(what: int) -> void:
@@ -3368,45 +3482,81 @@ func _build_picker() -> Control:
 	find.clear_button_enabled = true
 	find.add_theme_font_override("font", t.fb)
 	find.add_theme_font_size_override("font_size", int(14 * K.S))
-	v.add_child(find)
+	# The year switch by it (the user's idea and pick A, 2026-12-12: mockups/shots/app/
+	# monster-year-picker-options.jpg): 2014 · 2024 · All, starting on the table's year.
+	var years := K.HB(4)
+	years.name = "YearSwitch"
+	v.add_child(K.HB(8, [K.expand(find), K.center_v(years)]))
 	# The user's pick A with D's headings (mockups/shots/app/picker-chips-options.png, 2026-12-07):
 	# one row of chips, All · Monsters · NPCs · Beasts · CR ▾; every stat block, easiest first,
 	# under CR headings while CR is Any.
-	var f := {"kind": "", "cr": 0, "q": "", "give": false}  # kind: "" all, monster, npc, creature; cr: a PICK_CR index
+	# kind: "" all, monster, npc, creature; cr: a PICK_CR index; year: "2014", "2024" or "all";
+	# table: the table's year when the switch was last set by it.
+	var f := {"kind": "", "cr": 0, "q": "", "give": false, "year": Monsters.table_year(), "table": Monsters.table_year()}
 	var chips := K.HB(6)
 	v.add_child(chips)
 	var cr_row := K.HB(6)
 	cr_row.visible = false
 	v.add_child(cr_row)
-	var sections := []  # [heading, grid, cr]
-	var by_cr := {}
-	for key in _picker_keys():
-		var cr := _cr_of(key)
-		if not by_cr.has(cr):
-			by_cr[cr] = []
-		by_cr[cr].append(key)
-	var crs := by_cr.keys()
-	crs.sort()
-	if crs.size() and crs[0] < 0:  # pictures with no stat block go last
-		crs.append(crs.pop_front())
-	for cr in crs:
+	# Each CR's heading and grid, made as a year's creatures come in: a year's pictures are made
+	# the first time it's shown (all ~340 at once lagged on the tablet, 2026-12-07).
+	var sections := {}  # cr → [heading, grid, cr]
+	var built := {}  # year → true
+	var both := {}  # keys the same in both years (the DM's own, pictures alone): one picture, every year
+	var rank := func(cr: float) -> float: return 999.0 if cr < 0 else cr  # no stat block last
+	var section := func(cr: float) -> GridContainer:
+		if sections.has(cr):
+			return sections[cr][1]
 		var head := K.L("CR " + _cr_text(cr) if cr >= 0 else "No stat block", t.fh, 14, t.accent)
 		var gr := GridContainer.new()
 		gr.columns = 4
 		gr.add_theme_constant_override("h_separation", int(6 * K.S))
 		gr.add_theme_constant_override("v_separation", int(6 * K.S))
-		_fill_picker(gr, by_cr[cr])
 		v.add_child(head)
 		v.add_child(gr)
-		sections.append([head, gr, cr])
+		var next = null
+		for c in sections:
+			if rank.call(c) > rank.call(cr) and (next == null or rank.call(c) < rank.call(next)):
+				next = c
+		if next != null:
+			v.move_child(head, sections[next][0].get_index())
+			v.move_child(gr, head.get_index() + 1)
+		sections[cr] = [head, gr, cr]
+		return gr
+	var add_year := func(y: String):
+		if built.has(y):
+			return
+		built[y] = true
+		for key in _picker_keys(y):
+			var same: bool = Monsters.stats(key, "2014") == Monsters.stats(key, "2024")
+			if same and both.has(key):
+				continue
+			if same:
+				both[key] = true
+			var gr: GridContainer = section.call(_cr_of(key, y))
+			_fill_picker(gr, [key], "" if same else y)
+			# The same creature's other year beside it (All: the 2014 and 2024 Ogre side by side).
+			var cell: Control = gr.get_child(gr.get_child_count() - 1)
+			for c in gr.get_children():
+				if c != cell and c.get_meta("key") == key:
+					gr.move_child(cell, c.get_index() + 1)
+					break
 	var apply := func():
+		if f.year == "all":
+			add_year.call("2014")
+			add_year.call("2024")
+		else:
+			add_year.call(f.year)
 		var q := str(f.q)
 		var lo_hi: Array = PICK_CR[int(f.cr)][1]
-		for sec in sections:
+		for sec in sections.values():
 			var any := false
 			var cr_ok: bool = (int(f.cr) == 0 or (sec[2] >= lo_hi[0] and sec[2] <= lo_hi[1])) and (sec[2] >= 0 or not f.give)
 			for c in sec[1].get_children():
-				c.visible = cr_ok and (q == "" or str(c.get_meta("name")).contains(q)) and (f.kind == "" or c.get_meta("group") == f.kind)
+				var cy := str(c.get_meta("year"))
+				c.visible = cr_ok and (q == "" or str(c.get_meta("name")).contains(q)) and (f.kind == "" or c.get_meta("group") == f.kind) \
+					and (f.year == "all" or cy == "" or cy == f.year)
+				(c.get_meta("tag") as Control).visible = f.year == "all" and cy != ""
 				any = any or c.visible
 			sec[0].visible = any and int(f.cr) == 0
 			sec[1].visible = any
@@ -3431,6 +3581,19 @@ func _build_picker() -> Control:
 				cr_row.visible = false
 				self_ref.call(self_ref)
 				apply.call()))
+		for c in years.get_children():
+			c.queue_free()
+		for y in ["2014", "2024", "all"]:
+			years.add_child(_pick_chip("All" if y == "all" else y, f.year == y, func():
+				f.year = y
+				v.set_meta("year", y)
+				self_ref.call(self_ref)
+				apply.call()
+				# A year: the map's monsters of the other one may be swapped (the user, 2026-12-12).
+				if y != "all":
+					var give := _give_to
+					var q0 := find.text
+					_offer_swap(y, "Monsters: %s" % y, func(): _open_picker(give, q0))))
 	redo_chips.call(redo_chips)
 	find.text_changed.connect(func(q: String):
 		f.q = q.strip_edges().to_lower()
@@ -3442,6 +3605,11 @@ func _build_picker() -> Control:
 		title.text = "Its stat block" if give else "Add a token"
 		plain.visible = not give
 		f.give = give
+		# The table's year changed since the switch was set: it starts there again.
+		if f.table != Monsters.table_year():
+			f.table = Monsters.table_year()
+			f.year = f.table
+		v.set_meta("year", f.year)
 		if give or find.text != "":
 			find.text = q
 			f.q = q
@@ -3461,16 +3629,16 @@ func _pick_chip(text: String, on: bool, fn: Callable, arrow := false) -> Control
 
 # Every creature the picker offers: the pictures first (the classic monsters, beasts), then every
 # SRD stat block and the player's own; each once.
-func _picker_keys() -> Array:
+func _picker_keys(year := "") -> Array:
 	var out := []
-	for k in Monsters.keys(MONSTERS) + Monsters.in_year(BEASTS) + Monsters.all().keys():
+	for k in Monsters.keys(MONSTERS, year) + Monsters.in_year(BEASTS, year) + Monsters.all(year).keys():
 		if not (k in out):
 			out.append(k)
 	return out
 
 # A creature's CR (-1: no stat block, e.g. a picture with no SRD numbers).
-static func _cr_of(key: String) -> float:
-	var st := Monsters.stats(key)
+static func _cr_of(key: String, year := "") -> float:
+	var st := Monsters.stats(key, year)
 	return float(st.cr) if st.has("cr") and st.cr != null else -1.0
 
 static func _cr_text(cr: float) -> String:
@@ -3482,39 +3650,53 @@ static func _cr_text(cr: float) -> String:
 	return str(int(cr))
 
 # The picker's kind for a creature: its stat block's group, a beast picture's "creature".
-static func _group_of(key: String) -> String:
-	var g := str(Monsters.stats(key).get("group", ""))
+static func _group_of(key: String, year := "") -> String:
+	var g := str(Monsters.stats(key, year).get("group", ""))
 	if g != "":
 		return g
 	return "creature" if key in BEASTS else "monster"
 
-func _fill_picker(gr: GridContainer, keys: Array) -> void:
+# year: the stat blocks' year ("" one picture for both: the DM's own, a picture alone).
+func _fill_picker(gr: GridContainer, keys: Array, year := "") -> void:
 	for key in keys:
 		var pic := Control.new()
 		pic.custom_minimum_size = Vector2(52, 52) * K.S
 		pic.mouse_filter = Control.MOUSE_FILTER_PASS  # a tap on the picture adds it too, not only its name (2026-12-09)
 		pic.add_child(K.framed(monster_pic(key), 52, "circle", t) if monster_pic(key) != null else K.portrait(monster_name(key), 52, t, null, ""))
-		var cr := _cr_of(key)
+		var cr := _cr_of(key, year)
 		if cr >= 0:
 			var badge := K.P({"fill": Color(t.chip.fill, 0.95), "radius": 8, "border": Color(t.accent, 0.5), "bw": 1.0}, K.L(_cr_text(cr), t.fb, 10, t.accent), [4, 0, 4, 0])
 			badge.position = Vector2(34, -4) * K.S
 			badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			pic.add_child(badge)
+		# With All on: which year it is, top left ("14", "24").
+		var tag := K.P({"fill": Color(t.accent, 0.25) if year == "2024" else Color(t.chip.fill, 0.95), "radius": 8, "border": Color(t.accent if year == "2024" else t.text2, 0.6), "bw": 1.0},
+			K.L(year.substr(2), t.fb, 10, t.accent if year == "2024" else t.text2), [4, 0, 4, 0])
+		tag.position = Vector2(-4, -4) * K.S
+		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tag.visible = false
+		pic.add_child(tag)
 		var cell := K.VB(2, [K.center(pic), K.L(monster_name(key), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})])
 		cell.custom_minimum_size.x = 64 * K.S
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		K.on_tap(cell, func():
+			# One picture for both years: the switch's year (All: the table's).
+			var y: String = year if year != "" else str(_picker.get_meta("year", "")) if is_instance_valid(_picker) else ""
 			_close_pop()
 			if _give_to != "":
-				_give_stats(_give_to, key)
+				_give_stats(_give_to, key, y)
 			else:
-				_place_token(key))
+				_place_token(key, y))
 		cell.set_meta("name", monster_name(key).to_lower())
-		cell.set_meta("group", _group_of(key))
+		cell.set_meta("group", _group_of(key, year))
+		cell.set_meta("key", key)
+		cell.set_meta("year", year)
+		cell.set_meta("tag", tag)
 		gr.add_child(cell)
 
 # kind: "" your own token, "plain" a coloured one, else a monster's key.
-func _place_token(kind: String) -> void:
+# year: a monster's stat block year ("" or "all": the table's).
+func _place_token(kind: String, year := "") -> void:
 	var toks := _tokens()
 	var mine := kind != ""
 	var name := str(U.dg(ch, "identity").get("name", "Me")) if not mine else "Token %d" % (toks.size() + (0 if mine else 1))
@@ -3540,7 +3722,7 @@ func _place_token(kind: String) -> void:
 	var tk := {"name": name, "color": COLORS[toks.size() % COLORS.size()], "c": sq.x, "r": sq.y, "id": TableNet.new_id()}
 	if is_monster(kind):
 		tk["art"] = kind
-		tk["ed"] = Monsters.table_year()  # its stat block's year stays with it (core/monsters.gd of)
+		tk["ed"] = year if year in Edition.EDITIONS else Monsters.table_year()  # its stat block's year stays with it (core/monsters.gd of)
 	if not mine:
 		tk["me"] = true
 	toks.append(tk)
@@ -4407,6 +4589,8 @@ func _net_changed() -> void:
 	elif _table_open:
 		_table_menu()
 	_put_bar(_bar.get_index() if is_instance_valid(_bar) else -1)
+	if not _table_open:
+		_check_table_year()
 
 # A player's sheet changed (their hit points): the DM's open card shows it, unless a roll is being typed.
 # Someone showed or hid arrows: redraw now, the button lit or not, and again when a player's

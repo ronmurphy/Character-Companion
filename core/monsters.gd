@@ -21,7 +21,14 @@ static var dm_year := ""
 # The 2014 creatures the picker leads with, by their 2024 names (SRD 5.2 renamed them).
 const NAMES_2024 := {"goblin": "goblin-warrior", "hobgoblin": "hobgoblin-warrior", "bugbear": "bugbear-warrior",
 	"kobold": "kobold-warrior", "gnoll": "gnoll-warrior", "sahuagin": "sahuagin-warrior", "minotaur": "minotaur-of-baphomet",
-	"poisonous-snake": "venomous-snake", "giant-poisonous-snake": "giant-venomous-snake", "giant-sea-horse": "giant-seahorse"}
+	"poisonous-snake": "venomous-snake", "giant-poisonous-snake": "giant-venomous-snake", "giant-sea-horse": "giant-seahorse",
+	# and the rest SRD 5.2 renamed (for swapping a map's monsters when the year changes)
+	"acolyte": "priest-acolyte", "androsphinx": "sphinx-of-valor", "gynosphinx": "sphinx-of-lore", "azer": "azer-sentinel",
+	"centaur": "centaur-trooper", "cult-fanatic": "cultist-fanatic", "flying-sword": "animated-flying-sword",
+	"rug-of-smothering": "animated-rug-of-smothering", "half-red-dragon-veteran": "half-dragon", "merfolk": "merfolk-skirmisher",
+	"quipper": "piranha", "sea-horse": "seahorse", "shrieker": "shrieker-fungus", "swarm-of-poisonous-snakes": "swarm-of-venomous-snakes",
+	"swarm-of-quippers": "swarm-of-piranhas", "thug": "tough", "tribal-warrior": "warrior-infantry", "veteran": "warrior-veteran",
+	"succubus-incubus": "succubus"}
 
 # The map's monsters' year: the table's rules; "each sheet's own" (and away from a table, a
 # player's device) is 2014, what the group played before 2024 came in.
@@ -29,6 +36,12 @@ static func table_year() -> String:
 	if Edition.lock in Edition.EDITIONS:
 		return Edition.lock
 	return dm_year if dm_year in Edition.EDITIONS else "2014"
+
+# The table's own year, "" for "each sheet's own" (no year to swap the map's monsters to).
+static func set_year() -> String:
+	if Edition.lock in Edition.EDITIONS:
+		return Edition.lock
+	return dm_year if dm_year in Edition.EDITIONS else ""
 
 static func _year(year: String) -> String:
 	return year if year in Edition.EDITIONS else table_year()
@@ -150,6 +163,61 @@ static func stats(key: String, year := "") -> Dictionary:
 # 2024 mid-game keeps the ogres already there as they were), else the table's.
 static func of(tk: Dictionary) -> Dictionary:
 	return stats(str(tk.get("art", "")), str(tk.get("ed", "")))
+
+# Which year a token's stat block is: "2014", "2024", or "" (none, or the DM's own that counts
+# for both years).
+static func year_of(tk: Dictionary) -> String:
+	var key := str(tk.get("art", ""))
+	var st := of(tk)
+	if key == "" or st.is_empty():
+		return ""
+	if _mine.has(key):
+		if all("2014").get(key) == all("2024").get(key):
+			return ""
+		return str(tk.ed) if str(tk.get("ed", "")) in Edition.EDITIONS else table_year()
+	return "2024" if str(st.get("ed", "")) == "2024" else "2014"
+
+# The same creature in a year's SRD ("goblin" ↔ "goblin-warrior"), "" when that year has none.
+static func counterpart(key: String, year: String) -> String:
+	var k := key
+	if year == "2024":
+		k = NAMES_2024.get(key, key)
+	else:
+		for old in NAMES_2024:
+			if NAMES_2024[old] == key:
+				k = old
+				break
+	return k if all(year).has(k) else ""
+
+# The map's monsters of the other year, for swapping to this one (the user's idea, 2026-12-12):
+# {"tk", "to"} each, "to" "" when the year has no version of it. Players' tokens and spells stay out.
+static func swap_list(tokens: Array, year: String) -> Array:
+	var out := []
+	for tk in tokens:
+		if not (tk is Dictionary) or tk.has("of") or tk.get("me", false) or str(tk.get("owner", "")) != "":
+			continue
+		var y := year_of(tk)
+		if y != "" and y != year:
+			out.append({"tk": tk, "to": counterpart(str(tk.art), year)})
+	return out
+
+# Swaps a token for its version in a year: the same share of its hit points (an ogre at half
+# stays at half; one down stays down); its name, place, conditions and turn stay. Returns what
+# the DM should know ("" nothing).
+static func swap_token(tk: Dictionary, to: String, year: String) -> String:
+	var old := of(tk)
+	var was := squares(token_size(tk))
+	var st := stats(to, year)
+	tk["art"] = to
+	tk["ed"] = year
+	if st.has("hp") and (tk.has("hp") or tk.has("hp_max")):
+		var top := maxi(1, int(tk.get("hp_max", old.get("hp", 1))))
+		var now := int(tk.get("hp", top))
+		var new_top := maxi(1, int(st.hp))
+		tk["hp_max"] = new_top
+		tk["hp"] = 0 if now <= 0 else clampi(roundi(float(now) * new_top / top), 1, new_top)
+	var n := squares(token_size(tk))
+	return "" if n == was else "%s now covers %d × %d squares" % [str(tk.get("name", "")), n, n]
 
 # Squares a creature of this size covers on a side (5e: Large 2 × 2, Huge 3 × 3, Gargantuan
 # 4 × 4; Tiny, Small and Medium one square). A size letter works too: T S M L H G.
