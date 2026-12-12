@@ -59,8 +59,7 @@ var at := 0
 var _root: Dim
 var _card: Control
 var _next_btn: Control
-var _paused := false  # stepped aside after a tap on the lit control
-var _back_on_tap := false  # ...after a hold (where a number comes from): back with the next tap
+var _paused := false  # out of the way: after a tap on the lit control, or while a pop-up is open
 var _down_at := Vector2(-1, -1)  # a press on the lit control, where
 var _down_ms := 0
 
@@ -131,9 +130,6 @@ func _input(e: InputEvent) -> void:
 	if not (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT):
 		return
 	if _paused:
-		if _back_on_tap and not e.pressed:
-			_back_on_tap = false
-			_back_after(0.3)
 		return
 	var pr: Rect2 = _root.pass_rect
 	if e.pressed:
@@ -147,7 +143,7 @@ func _input(e: InputEvent) -> void:
 	if _tap_mode() == "go":
 		_end(_after())
 	else:
-		_step_aside(Time.get_ticks_msec() - _down_ms >= 450)
+		_step_aside()
 
 func _unhandled_input(e: InputEvent) -> void:
 	if _paused:
@@ -190,6 +186,8 @@ func _part(which: String) -> void:
 	_hole = Rect2()
 	_root.queue_redraw()
 	await get_tree().create_timer(0.35).timeout  # the screen built and laid out
+	if popup_up(get_tree()) and not await _wait_out(0.0):  # a question first (a new character's picture)
+		return
 	steps = (PARTS.get(which, []) as Array).filter(func(s): return s[2] or _find(str(s[0])) != null)
 	if steps.any(func(s): return str(s[0]) == "new_map"):
 		steps = steps.filter(func(s): return str(s[0]) == "new_map")  # no map yet: that, the rest later
@@ -234,22 +232,30 @@ func _tap_mode() -> String:
 	var c := _find(str(steps[at][0]))
 	return str(steps[at][3]) if c != null and not c.has_meta("tour_in") else ""
 
-# The control did its thing (a roll, a tab): out of the way a moment, then the next step.
-func _step_aside(held: bool) -> void:
+# The control did its thing (a roll, a tab): out of the way a moment (and while what it opened is
+# open: where a number comes from), then the next step.
+func _step_aside() -> void:
+	if await _wait_out(1.5):
+		next()
+
+# Hidden for at least `least` seconds and while a pop-up is open; false if the tour ended meanwhile.
+func _wait_out(least: float) -> bool:
 	_paused = true
 	_show_all(false)
-	if held:
-		_back_on_tap = true  # a sheet opened (where a number comes from): back once it's closed
-	else:
-		_back_after(1.5)
-
-func _back_after(s: float) -> void:
-	await get_tree().create_timer(s).timeout
-	if not is_inside_tree() or is_queued_for_deletion() or not _paused:
-		return
+	var t0 := Time.get_ticks_msec()
+	while true:
+		await get_tree().create_timer(0.2).timeout
+		if not is_inside_tree() or is_queued_for_deletion():
+			return false
+		if Time.get_ticks_msec() - t0 >= least * 1000 and not popup_up(get_tree()):
+			break
 	_paused = false
 	_show_all(true)
-	next()
+	return true
+
+# A pop-up on screen (the sheet's: "No picture for your token", where a number comes from).
+static func popup_up(tree: SceneTree) -> bool:
+	return tree.get_nodes_in_group("cc_popup").any(func(n): return n is CanvasItem and n.is_visible_in_tree() and not n.is_queued_for_deletion())
 
 func _show_all(on: bool) -> void:
 	visible = on

@@ -1723,6 +1723,7 @@ func _sheet(content: Control) -> Control:
 	dim.color = Color(0.02, 0.03, 0.05, 0.55)
 	K.full(dim)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.add_to_group("cc_popup")  # the intro tour (ui/tour.gd) waits while one is open
 	overlay.add_child(dim)
 	var card := K.P(t.sheet, content, [20, 16, 20, 22])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP

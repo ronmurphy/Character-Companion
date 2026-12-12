@@ -295,6 +295,23 @@ func _tour_checks(home: Control, mv: Control) -> void:
 		tu.skip()
 	await _resize(home, 1465, 915)
 
+	# A pop-up open as the part starts ("No picture for your token" on a new sheet): the tour waits for it.
+	var pop := Control.new()
+	pop.add_to_group("cc_popup")
+	root.add_child(pop)
+	DmDock.set_pref(Tour.PENDING, "dm_map")
+	Tour.opened(self, "dm_map", mv.t)
+	await create_timer(0.8).timeout
+	tu = Tour.running(self)
+	var waited: bool = tu != null and tu._paused and not tu.visible
+	pop.queue_free()
+	await create_timer(0.6).timeout
+	await _frames()
+	ok("tour: waits while a pop-up is open, then starts", waited and tu != null and not tu._paused and tu.visible and tu.at == 0 and tu.steps.size() == 4, [waited, tu.at if tu != null else -1])
+	if tu != null:
+		tu.skip()
+	await _frames()
+
 	# No map yet: Map from a photo, lit; its tap makes one, and the map's part waits for it.
 	var made := []
 	var empty_mv = load("res://ui/map_view.gd").new().setup({"id": "dm0", "kind": "dm", "identity": {"name": "Dungeon Master"}, "maps": []}, mv.t)
