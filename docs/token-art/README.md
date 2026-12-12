@@ -190,7 +190,7 @@ Cut: `swarm-of-bats swarm-of-rats swarm-of-ravens swarm-of-centipedes swarm-of-s
 
 ### Sheet 12 (the 2024 rules, SRD 5.2)
 
-The 2024 rules' 331 creatures: 277 have a 2014 picture under the same name; 34 more are the same creature
+The 2024 rules' 331 creatures: 280 have a picture under the same name; 31 more are the same creature
 under a new name and borrow its picture (Goblin Warrior → goblin, Tough → thug, Werewolf → werewolf-hybrid:
 ui/map_view.gd STAND_IN). These 20 are new.
 
