@@ -22,6 +22,10 @@ and time are in the app's Settings.
 
 ## For developers (Godot 4.7)
 
+New to the code, person or AI? Read [MUST_KNOW.md](MUST_KNOW.md) first: the rules that must never be broken,
+how the dice and the table work, and the traps we've already fallen into. (The list below dates from early
+December.)
+
 Core (no UI, runs headless):
 - `core/engine.gd`: the rules engine (our format → computed sheet, every number with its parts).
 - `core/import_ddb.gd`: D&D Beyond JSON → our format. All D&D Beyond knowledge lives here.
