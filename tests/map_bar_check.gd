@@ -21,6 +21,12 @@ func ok(what: String, good: bool, got = "") -> void:
 func _initialize() -> void:
 	_run.call_deferred()
 
+# Waits until `cond` is true, or `most` seconds.
+func _until(cond: Callable, most: float) -> void:
+	var t0 := Time.get_ticks_msec()
+	while not cond.call() and Time.get_ticks_msec() - t0 < most * 1000:
+		await process_frame
+
 func _frames(n := 3) -> void:
 	for i in n:
 		await process_frame
@@ -261,7 +267,7 @@ func _tour_checks(home: Control, mv: Control) -> void:
 	await _frames()
 	var strip1: bool = mv.get_node_or_null("DmStrip") != null
 	ok("tour: a tap on the lit Tools does it, and the tour steps aside", strip1 != strip0 and tu._paused and not tu.visible, [strip0, strip1, tu._paused])
-	await create_timer(1.7).timeout
+	await _until(func(): return not is_instance_valid(tu) or not tu._paused, 4.0)  # 1.5 s, more when the laptop's busy
 	await _frames()
 	ok("tour: then back, on the next step (Play together)", is_instance_valid(tu) and not tu._paused and tu.visible and tu.at == 3, tu.at)
 	if strip1 != strip0:
@@ -305,7 +311,7 @@ func _tour_checks(home: Control, mv: Control) -> void:
 	tu = Tour.running(self)
 	var waited: bool = tu != null and tu._paused and not tu.visible
 	pop.queue_free()
-	await create_timer(0.6).timeout
+	await _until(func(): return tu == null or not is_instance_valid(tu) or not tu._paused, 4.0)
 	await _frames()
 	ok("tour: waits while a pop-up is open, then starts", waited and tu != null and not tu._paused and tu.visible and tu.at == 0 and tu.steps.size() == 4, [waited, tu.at if tu != null else -1])
 	if tu != null:
