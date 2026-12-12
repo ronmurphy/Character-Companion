@@ -13,6 +13,7 @@ extends SceneTree
 const K := preload("res://ui/kit.gd")
 const Walls := preload("res://core/walls.gd")
 const Fight := preload("res://core/fight.gd")
+const MonsterNamesT := preload("res://core/monster_names.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 
 var fails := 0
@@ -231,6 +232,32 @@ func _run() -> void:
 	var rz_down: int = mv.risk_zones(mv._tokens(), {}).size()
 	oeri.erase("hp")
 	eq("risk stripes: none for a player at 0 HP", rz_down, 0)
+	# Her reaction spent, said by her phone (use_reaction sends "reacted" from her device): the DM's
+	# map stops striping her reach; given back by hand ("on": false), the stripes are back. Another
+	# player's device can't spend it for her.
+	net._fight_apply("dev-ann", {"op": "reacted", "id": "p1"})
+	var rz_other: int = mv.risk_zones(mv._tokens(), {}).size()
+	net._fight_apply("dev-eri", {"op": "reacted", "id": "p1"})
+	var rz_used: int = mv.risk_zones(mv._tokens(), {}).size()
+	var asked_used: Dictionary = mv._opp_check(gob, Vector2i(7, 6), Vector2i(11, 6))
+	net._fight_apply("dev-eri", {"op": "reacted", "id": "p1", "on": false})
+	eq("her reaction used on her phone: no stripes, no question; given back, the stripes again; not by another",
+		[rz_other, rz_used, asked_used.is_empty(), mv.risk_zones(mv._tokens(), {}).size()], [1, 0, true, 1])
+	# Name the monsters (the DM's map menu, for a map saved before names came in): "Bandit 5" and a
+	# plain "Bandit" get a name each; a name the DM typed, "Captain Vex", stays.
+	var nm_toks: Array = mv._tokens()
+	nm_toks.append({"id": "v1", "name": "Captain Vex", "art": "bandit", "c": 0, "r": 0})
+	nm_toks.append({"id": "b2", "name": "Bandit", "art": "bandit", "c": 1, "r": 0})
+	var nm_before: Array = mv.unnamed_monsters().map(func(x): return str(x.id))
+	var nm_count: int = mv.name_all()
+	var b2: Dictionary = nm_toks[mv._token_index("b2")]
+	eq("Name the monsters: the numbered and the plain ones, not Vex", [nm_before, nm_count, str(gob.name).ends_with(" (Bandit)"), str(b2.name).ends_with(" (Bandit)"),
+		str(nm_toks[mv._token_index("v1")].name), mv.unnamed_monsters().size(), MonsterNamesT.short(str(gob.name)).substr(0, 1) != MonsterNamesT.short(str(b2.name)).substr(0, 1)],
+		[["g1", "b2"], 2, true, true, "Captain Vex", 0, true])
+	nm_toks.remove_at(mv._token_index("v1"))
+	nm_toks.remove_at(mv._token_index("b2"))
+	gob.name = "Bandit 5"
+	mv._changed()
 	# The downsides, fixed the same night (2026-12-11). a: her glaive (Reach), from her sheet as the
 	# DM's device has it: 10 ft., so the stop comes a square later.
 	net.sheets["dev-eri"] = {"identity": {"name": "Eri"}, "items": [{"name": "Glaive", "equipped": true, "weapon": {"properties": ["Heavy", "Reach", "Two-Handed"],

@@ -1752,19 +1752,25 @@ func _draw_risk(c: Control, toks: Array, bench: Dictionary) -> void:
 		c.draw_line(o, o + one, stripe, lw, true)
 		c.draw_line(o + Vector2(one.x * 0.5, 0), o + Vector2(one.x, one.y * 0.5), stripe, lw, true)
 		c.draw_line(o + Vector2(0, one.y * 0.5), o + Vector2(one.x * 0.5, one.y), stripe, lw, true)
-	# Each foe's edge on its own, so two reaches side by side still show where each one ends.
+	# The outer edge of them all, strong; where one foe's reach ends inside another's, a faint line,
+	# so a crowd's edges don't criss-cross (seen in the 2026-12-12 render) but each still shows.
 	var edge := Color(RISK, 0.95)
+	var inner := Color(RISK, 0.35)
+	var sides := [[Vector2i(0, -1), Vector2.ZERO, Vector2(1, 0)], [Vector2i(0, 1), Vector2(0, 1), Vector2.ONE],
+		[Vector2i(-1, 0), Vector2.ZERO, Vector2(0, 1)], [Vector2i(1, 0), Vector2(1, 0), Vector2.ONE]]
+	for q in all:
+		var o := _sq_px(Vector2(q))
+		for s in sides:
+			if not all.has(q + s[0]):
+				c.draw_line(o + one * s[1], o + one * s[2], edge, lw)
+	if _risk_zones.size() < 2:
+		return
 	for zone in _risk_zones:
 		for q in zone:
 			var o := _sq_px(Vector2(q))
-			if not zone.has(q + Vector2i(0, -1)):
-				c.draw_line(o, o + Vector2(one.x, 0), edge, lw)
-			if not zone.has(q + Vector2i(0, 1)):
-				c.draw_line(o + Vector2(0, one.y), o + one, edge, lw)
-			if not zone.has(q + Vector2i(-1, 0)):
-				c.draw_line(o, o + Vector2(0, one.y), edge, lw)
-			if not zone.has(q + Vector2i(1, 0)):
-				c.draw_line(o + Vector2(one.x, 0), o + one, edge, lw)
+			for s in sides:
+				if not zone.has(q + s[0]) and all.has(q + s[0]):
+					c.draw_line(o + one * s[1], o + one * s[2], inner, maxf(1.0, lw * 0.6))
 
 # Each foe's reach where leaving draws an opportunity attack, for _draw_risk: [{square: true}], one
 # per foe; [] when nobody's move is watched now. Worked out again only when something in it moves.
@@ -1832,14 +1838,17 @@ func risk_zones(toks: Array, bench: Dictionary) -> Array:
 # A monster's own name under its token, "Kenny" of "Kenny (Bandit)" (the user's pick B,
 # mockups/shots/app/name-tag-options.jpg, 2026-12-12): in a crowd it goes where it meets no other
 # name, with a thin line back (ui/name_tags.gd, as the upright phone's map does). The standing ones
-# placed first, the fallen dimmed; none while zoomed so far out that they'd cover the map. Under the
-# target dots and the turn numbers, which stay on top.
+# placed first, the fallen dimmed. Zoomed far out, smaller; further still, only the first letter (no
+# two monsters' start the same while there are names left, core/monster_names.gd). In a fight, one
+# whose reaction is spent says so ("Kenny · reaction used"): no stripes round it, and this is why.
+# Under the target dots and the turn numbers, which stay on top.
 func _draw_names(c: Control, toks: Array, bench: Dictionary, sqx: float) -> void:
-	if sqx < 24 * K.S:
-		return
-	var fs := clampf(sqx * 0.24, 10 * K.S, 14 * K.S)
+	var fs := clampf(sqx * 0.24, 8 * K.S, 14 * K.S)
+	var initial := sqx < 16 * K.S
 	var q := _font_px(fs)
 	var f: Font = t.fb
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	var fight: bool = net != null and net.in_fight()
 	var list := []  # [down, middle, radius, name]
 	var others := []  # every other token: not to be covered either
 	for i in toks.size():
@@ -1852,12 +1861,18 @@ func _draw_names(c: Control, toks: Array, bench: Dictionary, sqx: float) -> void
 		if not _is_monster(tk) or tk.has("of") or nm == "":
 			others.append(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0))
 			continue
-		list.append([tk.has("hp") and int(tk.hp) <= 0, at, r, nm])
+		var down: bool = tk.has("hp") and int(tk.hp) <= 0
+		if initial:
+			nm = nm.substr(0, 1)
+		elif fight and not down and _opp_reacted(net, tk):
+			nm += " · reaction used"
+		list.append([down, at, r, nm])
 	if list.is_empty():
 		return
 	list.sort_custom(func(a, b): return (not a[0] and b[0]) or (a[0] == b[0] and (a[1].y < b[1].y or (a[1].y == b[1].y and a[1].x < b[1].x))))
 	var th := fs * 1.5
-	var spots := NameTags.place(list.map(func(x): return [x[1], x[2], f.get_string_size(str(x[3]), HORIZONTAL_ALIGNMENT_LEFT, -1, q).x * fs / q + 12 * K.S]), th, true, others)
+	var pad := (6 if initial else 12) * K.S
+	var spots := NameTags.place(list.map(func(x): return [x[1], x[2], maxf(th, f.get_string_size(str(x[3]), HORIZONTAL_ALIGNMENT_LEFT, -1, q).x * fs / q + pad)]), th, true, others)
 	for k in list.size():
 		var x: Array = list[k]
 		var box: Rect2 = spots[k][0]
@@ -3170,6 +3185,33 @@ static func names_on() -> bool:
 static func set_names_on(on: bool) -> void:
 	DmDock.set_pref("monster_names", "1" if on else "0")
 
+# The monsters on this map without a name of their own ("Bandit 5" on a map saved before names came
+# in, 2026-12-12; or placed while names were off). Only its kind, numbered or not: a name the DM
+# typed ("Captain Vex") stays.
+func unnamed_monsters() -> Array:
+	return _tokens().filter(func(x):
+		var kind := MonsterNames.kind_of(x)
+		var nm := str(x.get("name", "")).strip_edges().to_lower()
+		return _is_monster(x) and not x.has("of") and kind != "" and (nm == "" or nm == kind.to_lower() \
+			or (nm.begins_with(kind.to_lower() + " ") and nm.substr(kind.length() + 1).is_valid_int())))
+
+# The DM's "Name the monsters" (ui/map_menu.gd): each of them "Kenny (Bandit)", as a new one would
+# be; the fight's list follows the tokens' names. How many got one.
+func name_all() -> int:
+	var toks := _tokens()
+	var named := 0
+	for tk in unnamed_monsters():
+		var nm := MonsterNames.pick(toks.map(func(x): return str(x.get("name", ""))), MonsterNames.kind_of(tk))
+		if nm == "":
+			break
+		tk.name = nm
+		named += 1
+	if named:
+		_changed()
+		_show_token_bar()
+		_canvas.queue_redraw()
+	return named
+
 static func monster_name(key: String) -> String:
 	var n := str(Monsters.stats(key).get("name", ""))
 	return n if n != "" else key.replace("-", " ").capitalize()
@@ -4024,13 +4066,14 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i) -> Dictionary:
 				break
 	return best
 
-# A monster's reaction already spent: marked in the fight (core/table_net.gd "reacted", for every
-# device) or heard here first; it's back at its own turn. A player's own device knows theirs.
+# A reaction already spent: marked in the fight (core/table_net.gd "reacted", for every device), a
+# monster's by the DM's card or heard here first, a player's by their own device (use_reaction: the
+# turn strip's Reaction tile, an opportunity attack, a reaction to a hit). It's back at its own turn.
 func _opp_reacted(net, o: Dictionary) -> bool:
-	if not _is_monster(o):
-		return false
 	var id := str(o.get("id", ""))
-	return Fight.entry(net.fight, id).get("reacted", false) == true or str(_opp_used.get(id, "-")) == str(net.fight.get("round", ""))
+	if Fight.entry(net.fight, id).get("reacted", false) == true:
+		return true
+	return _is_monster(o) and str(_opp_used.get(id, "-")) == str(net.fight.get("round", ""))
 
 # How far it reaches, in squares: a monster's longest melee attack ("reach 10 ft."); a player's
 # longest melee weapon on their sheet as this device has it (a glaive's Reach: 10 ft.), else 5 ft.

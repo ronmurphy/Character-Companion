@@ -3,8 +3,8 @@
 # map"): hold a token or a square, or right-click it, for a short list beside it, in words.
 #   The DM, a token: Copy at full HP ×1 ×2 ×3 ×5 (a DM's request: adding them one at a time "can be a
 #     pain"), Measure from here, Open its card, Raise / Lower, Remove.
-#   The DM, a square: Add a token here, Measure from here, Point here; on a door's knob, Lock the
-#     door (or Unlock it).
+#   The DM, a square: Add a token here, Name the monsters (while some are "Bandit 5"), Measure from
+#     here, Point here; on a door's knob, Lock the door (or Unlock it).
 #   A player: Measure from here and Point here; on someone else's token, Attack it; by a door they
 #     see, The door… (its card: a token standing in the doorway takes a tap on the door's outline).
 # The Ruler left the bar for it: the bar shows it only while measuring, to stop.
@@ -81,6 +81,8 @@ static func open(mv, p: Vector2) -> void:
 				mv._show_token_bar()
 				mv._canvas.queue_redraw()))
 			v.add_child(_layer_row(mv, tk))
+			if mv.names_on() and mv.unnamed_monsters().has(tk):
+				v.add_child(_names_row(mv))
 			v.add_child(_line(t))
 			v.add_child(row(mv, "Remove", func(): mv.remove_token(mv._tokens().find(tk)), t.danger))
 	else:
@@ -95,6 +97,8 @@ static func open(mv, p: Vector2) -> void:
 			v.add_child(_door_row(mv, near_door))
 		if dm:
 			v.add_child(row(mv, "Add a token here", func(): mv.add_token_at(sq)))
+			if mv.names_on() and mv.unnamed_monsters().size():
+				v.add_child(_names_row(mv))
 		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(sq), null, "ruler"))
 		if at_table:
 			v.add_child(row(mv, "Point here", func(): mv.point(sq), null, "every screen"))
@@ -109,6 +113,12 @@ static func open(mv, p: Vector2) -> void:
 	if i < 0:
 		mv._menu_mark["pop"] = mv._pop_node
 		mv._canvas.queue_redraw()
+
+# Names for the monsters still called "Bandit 5" (a map saved before names came in, 2026-12-12):
+# "Kenny (Bandit)", as a new one gets. On a monster that has none, or a square while there are some.
+static func _names_row(mv) -> Control:
+	var n: int = mv.unnamed_monsters().size()
+	return row(mv, "Name the monsters", func(): mv.name_all(), null, "%d without names" % n if n > 1 else "Kenny (Bandit)")
 
 # A player's way to a door's card from the menu (the door's outline under a token can't be tapped).
 static func _door_row(mv, k: int) -> Control:

@@ -259,7 +259,8 @@ func _menu_checks(mv: Control, net) -> void:
 	await create_timer(0.7).timeout
 	await _frames()
 	rows = _menu_rows(mv)
-	ok("menu: holding an empty square: Add a token here, Measure, Point here", rows == ["Menu_Addatokenhere", "Menu_Measurefromhere", "Menu_Pointhere"], rows)
+	# Name the monsters too: the goblin is still plain "Goblin" (2026-12-12, for maps saved before names).
+	ok("menu: holding an empty square: Add a token here, Name the monsters, Measure, Point here", rows == ["Menu_Addatokenhere", "Menu_Namethemonsters", "Menu_Measurefromhere", "Menu_Pointhere"], rows)
 	await _click(mv, sp, MOUSE_BUTTON_LEFT, false)
 	ok("menu: lifting after the hold selects nothing", mv._sel == -1 and is_instance_valid(mv._pop_node))
 	await _menu_tap(mv, "Menu_Pointhere")

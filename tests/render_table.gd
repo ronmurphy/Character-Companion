@@ -17,6 +17,7 @@
 # fightadv | fightadvpick: the goblin's card with Sela prone 4 squares off (the rules' way, or the DM's pick).
 # fightjump: my turn, Misty Step cast: the squares within 30 ft violet.
 # fightrisk | fightriskdm: risk stripes and monsters' names: my turn by a goblin and four bandits (one's reaction used); the DM's map on the goblin's turn.
+#   fightriskfar: fightrisk zoomed far out (the names' first letters).
 # fightmenu | fightmenucopy | fightmenusquare: the map's menu (ui/map_menu.gd): the goblin right-clicked;
 #   after Copy ×3 (the note with Undo); an empty square's, with a ruler from the goblin and Eri's Point here.
 # mapfloat | mapdock | maprail: with the map in the MAP env (a JPEG) and a few tokens; floating, or docked with the Map tab.
@@ -155,7 +156,7 @@ func _run() -> void:
 			await process_frame
 			continue
 		tb.float_rect = Rect2(1465 - 400 - 32, 24, 400, 760)
-		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightmonsterwalls", "fightopp", "fightrisk", "fightriskdm", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
+		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightmonsterwalls", "fightopp", "fightrisk", "fightriskdm", "fightriskfar", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
 		tb.panel_w = 560.0 if spec == "wide" else 400.0
 		tb.folded = spec in ["folded", "slid", "maprail", "railroll", "railcast", "railstatus", "railhigher", "railchip"]
 		tb.slid = false
@@ -506,7 +507,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 		if spec in ["fightpick", "fightpickfar"]:
 			for k in 6:
 				toks.append({"name": "Bandit %d" % (k + 1), "art": "bandit"})
-		if spec in ["fightrisk", "fightriskdm"]:
+		if spec in ["fightrisk", "fightriskdm", "fightriskfar"]:
 			for b in ["Kenny", "Moll", "Hesk", "Dunstan"]:
 				toks.append({"name": "%s (Bandit)" % b, "art": "bandit"})
 		for i in toks.size():
@@ -631,7 +632,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			toks[1].r = 9
 			mv.monster_turn = {"key": "x", "id": "t1", "moved": 0}
 			mv.refresh()
-		if spec in ["fightrisk", "fightriskdm"]:
+		if spec in ["fightrisk", "fightriskdm", "fightriskfar"]:
 			# Risk stripes and monsters' names (the user's picks A and B, 2026-12-12): my turn next to
 			# a goblin, four bandits near (one has used its reaction: no stripes); the DM's map on the
 			# goblin's turn, the players' reach striped.
@@ -653,6 +654,10 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			else:
 				f.cur = "t0"
 			mv.refresh()
+			if spec == "fightriskfar":
+				# Zoomed far out: the names go small, then down to their first letters.
+				await process_frame
+				mv._zoom(0.3, mv.size / 2.0)
 		if spec == "fightmonster":
 			# The goblin's turn: Scimitar on Sela, 3 squares off: it walks up, rolls, and the card
 			# offers Move (what's left) or End turn.

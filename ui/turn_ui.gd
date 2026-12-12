@@ -1083,8 +1083,7 @@ func _turn_strip(narrow: bool) -> Control:
 	flow.add_child(_move_tile(tu, kit))
 	var ru: bool = net.reaction_used
 	flow.add_child(_tile("Reaction", K.L("Used" if ru else "Ready", t.fb, 15, t.text if not ru else t.text2), Color("#6cc08a"), ru, func():
-		net.reaction_used = not net.reaction_used
-		net.turn_changed.emit()))
+		net.use_reaction(not net.reaction_used)))
 	var end := K.P({"fill": t.accent, "radius": 12, "top_hi": Color(1, 1, 1, 0.2)}, K.L("End turn", t.fb, 16, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [16, 10, 16, 10])
 	end.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(end, _end_turn)

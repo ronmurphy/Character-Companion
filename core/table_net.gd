@@ -605,8 +605,7 @@ func _heal_in(g: Dictionary) -> void:
 
 # A player: a reaction to a hit, for the DM to resolve (core/reactions.gd use()).
 func send_react(r: Dictionary) -> void:
-	reaction_used = true
-	turn_changed.emit()
+	use_reaction(true)
 	r["id"] = str(r.get("hit", "")) + ":r"
 	r["dev"] = device_id()
 	log_put({"id": r.id, "k": "react", "who": str(r.get("who", "")), "name": str(r.get("name", "")), "lines": r.get("lines", []), "hit": str(r.get("hit", "")), "at": Time.get_unix_time_from_system()})
@@ -1750,11 +1749,18 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 				return
 			Fight.move_to(fight, id, int(op.get("to", 0)))
 		"reacted":
-			# A monster's reaction spent (an opportunity attack, ui/opp_card.gd): in the fight, so every
-			# DM's device and every player's map knows; it's back at its own turn ("next").
-			if not dm_ok or e.is_empty() or e.get("reacted", false) == true:
+			# A reaction spent: a monster's by the DM (an opportunity attack, ui/opp_card.gd), a player's
+			# by their own device (use_reaction); in the fight, so every map knows: the DM's stops
+			# striping that player's reach. on false: given back by hand. It's back at its own turn ("next").
+			if not (dm_ok or own) or e.is_empty():
 				return
-			e["reacted"] = true
+			var on: bool = op.get("on", true) != false
+			if (e.get("reacted", false) == true) == on:
+				return
+			if on:
+				e["reacted"] = true
+			else:
+				e.erase("reacted")
 		"remove":
 			if not dm_ok:
 				return
@@ -1963,6 +1969,15 @@ func my_turn() -> Dictionary:
 		reaction_used = false
 	return turn
 
+# This player's reaction spent (on) or given back by hand (the Reaction tile): here, and in the fight
+# for every map (the DM's stops striping this player's reach on a monster's turn).
+func use_reaction(on: bool) -> void:
+	reaction_used = on
+	turn_changed.emit()
+	var e := my_entry()
+	if in_fight() and not e.is_empty():
+		fight_op({"op": "reacted", "id": str(e.id), "on": on})
+
 # Whether this player Dodged (the action, or Patient Defense's) and their next turn hasn't come yet.
 # "Not used after all" takes the Dodge out of the turn's list, and with it this.
 func dodging() -> bool:
@@ -1977,8 +1992,7 @@ func dodging() -> bool:
 # A step of the turn: "attack", "action" (what: Dash, Dodge…), "bonus", "reaction", "surge".
 func turn_use(kind: String, what := "") -> void:
 	if kind == "reaction":
-		reaction_used = true
-		turn_changed.emit()
+		use_reaction(true)
 		return
 	var tu := my_turn()
 	if tu.is_empty():
