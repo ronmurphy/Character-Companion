@@ -40,7 +40,7 @@ stays on the player's device.
 
 ## Art
 
-The monster token pictures and the wizard portraits in `art/` were made for this app.
+The monster token pictures, the familiars, the weapon and item pictures (`art/items`) and the wizard portraits in `art/` were made for this app.
 
 ## Sounds
 

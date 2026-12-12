@@ -139,25 +139,13 @@ func _row(main: String, sub: String, z: float) -> Control:
 	return K.P({"fill": Color(t.text, 0.06), "radius": 12}, K.VB(2, [K.L(main, t.fb, 18 * z, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
 		K.L(sub, t.fb, 13 * z, t.text2)]), [16 * z, 10 * z, 16 * z, 10 * z])
 
-# A small chest with coins heaped on it, drawn (no picture to load).
+# A painted chest heaped with gold (the user's, 2026-12-12: from Gemini's item sheet, art/items), in
+# place of the one drawn in code.
 func _chest(z: float) -> Control:
-	return K.drawn(Vector2(120, 78) * z, func(c: Control):
-		var s := c.size
-		var wood := Color(0.47, 0.29, 0.14)
-		var dark := Color(0.24, 0.14, 0.06)
-		var gold := Color(0.91, 0.75, 0.35)
-		var body := Rect2(s.x * 0.1, s.y * 0.45, s.x * 0.8, s.y * 0.5)
-		for i in 5:
-			var p := Vector2(s.x * (0.3 + 0.1 * i), s.y * (0.3 - 0.08 * sin(i * 1.3)))
-			c.draw_circle(p, s.y * 0.1, gold)
-			c.draw_arc(p, s.y * 0.1, 0, TAU, 16, Color(0.6, 0.45, 0.15), 1.5 * K.S, true)
-		c.draw_rect(body, wood)
-		c.draw_rect(body, dark, false, 2.0 * K.S)
-		var lid := PackedVector2Array()
-		for i in 13:
-			var a := PI + PI * i / 12.0
-			lid.append(Vector2(s.x * 0.5 + cos(a) * s.x * 0.4, s.y * 0.47 + sin(a) * s.y * 0.2))
-		c.draw_colored_polygon(lid, Color(0.55, 0.34, 0.17))
-		c.draw_polyline(lid, dark, 2.0 * K.S, true)
-		c.draw_rect(Rect2(body.position.x, body.position.y - 2 * K.S, body.size.x, 5 * K.S), gold)
-		c.draw_rect(Rect2(s.x * 0.45, s.y * 0.5, s.x * 0.1, s.y * 0.18), gold))
+	var pic := TextureRect.new()
+	pic.texture = load("res://art/items/treasure-chest.png")
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.custom_minimum_size = Vector2(112, 112) * z
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return pic
