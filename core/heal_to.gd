@@ -94,26 +94,28 @@ static func _feet(mine: Dictionary, tk: Dictionary, feet: int) -> int:
 # n hit points to one of targets(): {line (what happened, for the caster), healed (your own hit
 # points it gave, for "Not used after all"), id (its line in the history), saves (your death saves
 # before it, [successes, failures], when it got you up from 0 HP)}.
-static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String) -> Dictionary:
+# dice: the roll's words ("2d4 (3, 1) + 2 = 6"), for the heal's History line (the roll log).
+static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String, dice := "") -> Dictionary:
 	var me: String = net.char_name(ch) if net != null else str(ch.get("identity", {}).get("name", ""))
+	var rl: Array = [load("res://ui/combat_log.gd").roll("healing", dice)] if dice.strip_edges() != "" else []
 	var nm := str(tg.get("name", ""))
 	var at_table: bool = net != null and str(net.role) != ""
 	match str(tg.get("kind", "me")):
 		"player":
 			if tg.get("away", false) or not at_table:
-				var id: String = net.heal_told(str(tg.get("id", "")), {"from": me, "to": nm, "what": what, "n": n}) if at_table else ""
+				var id: String = net.heal_told(str(tg.get("id", "")), {"from": me, "to": nm, "what": what, "n": n, "rolls": rl}) if at_table else ""
 				return {"line": "%s is away from the table: tell them +%d HP (it's in the history)" % [nm, n], "id": id, "told": true}
-			return {"line": "+%d HP sent to %s" % [n, nm], "id": net.send_heal(str(tg.id), {"from": me, "to": nm, "what": what, "n": n})}
+			return {"line": "+%d HP sent to %s" % [n, nm], "id": net.send_heal(str(tg.id), {"from": me, "to": nm, "what": what, "n": n, "rolls": rl})}
 		"token":
 			if not at_table:
 				return {"line": "%s: +%d HP" % [nm, n], "id": ""}
 			var here: bool = net.dm_here()
-			var id: String = net.send_heal_token(str(tg.id), {"from": me, "to": nm, "what": what, "n": n})
+			var id: String = net.send_heal_token(str(tg.id), {"from": me, "to": nm, "what": what, "n": n, "rolls": rl})
 			if not here:
 				return {"line": "The DM is away: tell them %s gets +%d HP (it's in the history)" % [nm, n], "id": id, "told": true}
 			return {"line": ("%s: +%d HP" if net.is_dm() else "+%d HP for %s: the DM's screen has it") % ([nm, n] if net.is_dm() else [n, nm]), "id": id}
 		"other":
-			var id: String = net.heal_told("", {"from": me, "to": "someone else", "what": what, "n": n}) if at_table else ""
+			var id: String = net.heal_told("", {"from": me, "to": "someone else", "what": what, "n": n, "rolls": rl}) if at_table else ""
 			return {"line": "Someone else: +%d HP, nothing changed here" % n, "id": id, "told": true}
 	var hp0 := int(Rules.compute(ch).hitPoints.current)
 	# Down at 0 HP: the heal clears your death saves; kept, so an Undo gives them back.
@@ -126,7 +128,7 @@ static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String) -> D
 	var got := Play.heal_pool(ch) - pool0
 	var hid := ""
 	if net != null:
-		hid = net.heal_said(what, n, int(hp.current), int(hp.max), got, saves, beast)
+		hid = net.heal_said(what, n, int(hp.current), int(hp.max), got, saves, beast, rl)
 	if beast:
 		return {"line": "The %s: now %d / %d HP (yours stay %d)" % [str(Play.shape(ch).name), int(hp.temp), int(Play.shape(ch).temp), int(hp.current)], "healed": got, "id": hid, "saves": saves}
 	return {"line": "You: now %d / %d HP" % [int(hp.current), int(hp.max)], "healed": got, "id": hid, "saves": saves}

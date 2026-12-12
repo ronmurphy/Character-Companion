@@ -325,6 +325,7 @@ func send_heal(device: String, g: Dictionary) -> String:
 		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "at": Time.get_unix_time_from_system()}
 	if int(g.get("temp", 0)) > 0:
 		le["temp"] = int(g.temp)
+	_heal_rolls(le, g)
 	log_put(le)
 	if device == device_id():
 		_heal_in(g)
@@ -361,10 +362,11 @@ func hurt_said(h: Dictionary) -> String:
 # saves: your death saves before it, when it got you up from 0 HP (an Undo gives them back).
 # beast: it healed a 2014 Wild Shape beast's hit points (temporary HP here), so an Undo takes them
 # from those (_heal_fix_in).
-func heal_said(what: String, n: int, hp: int, hp_max: int, got := -1, saves := [], beast := false) -> String:
+func heal_said(what: String, n: int, hp: int, hp_max: int, got := -1, saves := [], beast := false, rolls := []) -> String:
 	var id := new_id()
 	var e := {"id": id, "k": "heal", "who": char_name(ch), "to": char_name(ch), "what": what, "n": n, "got": got if got >= 0 else n,
 		"hp": hp, "hp_max": hp_max, "to_dev": device_id(), "at": Time.get_unix_time_from_system()}
+	_heal_rolls(e, {"rolls": rolls})
 	if beast:
 		e["beast"] = true
 	if saves.size() == 2:
@@ -377,9 +379,17 @@ func heal_said(what: String, n: int, hp: int, hp_max: int, got := -1, saves := [
 # "X gets back +N HP" is logged). Its id.
 func heal_told(device: String, g: Dictionary) -> String:
 	var id := new_id()
-	log_put({"id": id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
-		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "told": true, "at": Time.get_unix_time_from_system()})
+	var e := {"id": id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
+		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "told": true, "at": Time.get_unix_time_from_system()}
+	_heal_rolls(e, g)
+	log_put(e)
 	return id
+
+# A heal's dice (core/heal_to.gd give: g.rolls) in its History line (the roll log, ui/combat_log.gd).
+static func _heal_rolls(e: Dictionary, g: Dictionary) -> void:
+	var rl: Array = load("res://ui/combat_log.gd").clean_rolls(g.get("rolls", []))
+	if rl.size():
+		e["rolls"] = rl
 
 # A heal for a creature on the table's map (an NPC, a familiar, a monster): the DM's device keeps
 # the tokens' hit points, so it goes there (_heal_tok_in). g: {from, to (its name), what, n}. Its id.
@@ -390,6 +400,7 @@ func send_heal_token(tok_id: String, g: Dictionary) -> String:
 	g["tok"] = tok_id
 	var e := {"id": g.id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
 		"n": int(g.get("n", 0)), "tok": tok_id, "at": Time.get_unix_time_from_system()}
+	_heal_rolls(e, g)
 	if not dm_here():
 		e["told"] = true
 		e["dm_away"] = true
@@ -1759,7 +1770,8 @@ func _monster_inits(list: Array) -> void:
 			var b := int(e.init) - int(e.d)
 			rolls.append(CL.roll(str(e.get("name", "?")), "d20 (%d) %s %d = %d" % [int(e.d), "+" if b >= 0 else "−", absi(b), int(e.init)], "", false, true))
 	if rolls.size():
-		log_put({"k": "fight", "text": "The monsters' initiative", "dm_only": true, "rolls": rolls, "at": Time.get_unix_time_from_system()})
+		log_put({"k": "fight", "text": "The monsters' initiative" if rolls.size() > 1 or list.size() > 1 else "%s joins the fight" % str(list[0].get("name", "?")),
+			"dm_only": true, "rolls": rolls, "at": Time.get_unix_time_from_system()})
 
 func _fight_send() -> void:
 	if role == "host":
@@ -1771,8 +1783,14 @@ func _fight_send() -> void:
 
 # The host: tokens came or went; the fight follows (a monster joins rolling, a player waits).
 func _fight_follow() -> void:
-	if role == "host" and in_fight() and Fight.follow_tokens(fight, _tokens_for_guests(host_rec()), device_id()):
-		_fight_send()
+	if role == "host" and in_fight():
+		var had := {}
+		for x in fight.get("list", []):
+			had[str(x.get("id", ""))] = true
+		if Fight.follow_tokens(fight, _tokens_for_guests(host_rec()), device_id()):
+			# A monster joining the fight rolled at once: its initiative in History too (the DM's line).
+			_monster_inits(fight.get("list", []).filter(func(x): return not had.has(str(x.get("id", "")))))
+			_fight_send()
 
 # This device's conditions, from its sheet, to the fight (once a second at most, when they change).
 func _fight_tick() -> void:

@@ -1570,7 +1570,7 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 		"heal":
 			Bonus.spend(ch, e)
 			var r: Array = await _heal_roll(str(e.roll), str(e.name))
-			var g: Dictionary = HealTo.give(net, ch, {"kind": "me", "name": "You"}, int(r[1]), str(e.name))
+			var g: Dictionary = HealTo.give(net, ch, {"kind": "me", "name": "You"}, int(r[1]), str(e.name), str(r[0]))
 			undo.healed = int(g.get("healed", 0))
 			undo.saves = g.get("saves", [])
 			undo.log = str(g.get("id", ""))
@@ -1872,7 +1872,7 @@ func _bonus_go(e: Dictionary) -> void:
 		undo.n = u0 - Bonus.left_of(ch, str(e.uses.key))
 	var r: Array = await _heal_roll(expr, what)
 	# You at once, a player's device, the DM's for a creature, or told out loud (core/heal_to.gd).
-	var g: Dictionary = HealTo.give(net, ch, tg, int(r[1]), what)
+	var g: Dictionary = HealTo.give(net, ch, tg, int(r[1]), what, str(r[0]))
 	undo.healed = int(g.get("healed", 0))
 	undo.saves = g.get("saves", [])
 	if str(tg.kind) == "me":

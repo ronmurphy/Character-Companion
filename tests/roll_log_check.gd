@@ -101,7 +101,19 @@ func _initialize() -> void:
 	var hidden := {"k": "hit", "save_roll": CL.roll("DEX save", "d20 (12) + 2 = 14", "DC 15", false)}
 	ok("a DC the DM hid: not on the players' screens", CL.roll_lines(hidden, false) == ["DEX save d20 (12) + 2 = 14"] and CL.roll_lines(hidden, true)[0].ends_with("vs DC 15"))
 
-	# 6. The Rolls switch: kept on this device.
+	# 6. Healing dice, a check from the sheet, a monster joining the fight.
+	var HealTo = load("res://core/heal_to.gd")
+	var hg: Dictionary = HealTo.give(net, ch, {"kind": "me"}, 6, "Cure Wounds", "1d8 (3) + 3 = 6")
+	ok("a heal: its dice in its line", CL.roll_lines(net.log_entry(str(hg.get("id", ""))), false) == ["healing 1d8 (3) + 3 = 6"], net.log_entry(str(hg.get("id", ""))))
+	var hg2: Dictionary = HealTo.give(net, ch, {"kind": "me"}, 4, "Hit Dice (short rest)")
+	ok("…none given: no dice line", CL.roll_lines(net.log_entry(str(hg2.get("id", ""))), true).is_empty())
+	ok("a check with no words after it: just the total", CL.words({"k": "check", "who": "Kheldar", "what": "Athletics check", "total": 17}, th, false)[1] == "17",
+		CL.words({"k": "check", "who": "Kheldar", "what": "Athletics check", "total": 17}, th, false))
+	net._monster_inits([{"id": "g3", "name": "Goblin 3", "dev": "", "d": 11, "init": 13}])
+	ok("a monster joining: its own DM line", str(net.combat_log[-1].get("text", "")) == "Goblin 3 joins the fight" and net.combat_log[-1].get("dm_only", false) == true
+		and CL.roll_lines(net.combat_log[-1], true) == ["Goblin 3 d20 (11) + 2 = 13"], net.combat_log[-1])
+
+	# 7. The Rolls switch: kept on this device.
 	ok("Rolls is on at first", CL.rolls_on())
 	CL.set_rolls_on(false)
 	ok("off", not CL.rolls_on())

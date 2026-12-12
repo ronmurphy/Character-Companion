@@ -3852,7 +3852,8 @@ func _bash_said(tk: Dictionary, d: Array, r: Dictionary, ok: bool, was: Dictiona
 		return
 	var e := {"k": "check", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "what": str(c.get("name", "Bash the door")), "a": d[1], "b": d[2],
 		"total": int(r.total), "dc": int(r.dc), "ok": r.ok == true, "call": ok, "d": int(r.d), "said": str(c.get("ok", "")) if ok else str(c.get("fail", "")),
-		"cost": "action", "at": Time.get_unix_time_from_system()}
+		"cost": "action", "at": Time.get_unix_time_from_system(),
+		"rolls": [load("res://ui/combat_log.gd").d20("Strength", int(r.d), int(r.total), "DC %d" % int(r.dc), false, true)]}  # a monster's dice: the DM's
 	if ok:
 		e["was"] = was
 	net.log_put(e)

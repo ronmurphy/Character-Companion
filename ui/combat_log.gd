@@ -129,6 +129,11 @@ static func roll(what: String, dice: String, vs := "", open := false, dm := fals
 		r["dm"] = true
 	return r
 
+# A d20 roll's line: "d20 (14) + 4 = 18".
+static func d20(what: String, d: int, total: int, vs := "", open := false, dm := false) -> Dictionary:
+	var b := total - d
+	return roll(what, "d20 (%d) %s %d = %d" % [d, "+" if b >= 0 else "−", absi(b), total], vs, open, dm)
+
 # Roll lines from another device, kept to what a line needs (at most 10, each short).
 static func clean_rolls(a) -> Array:
 	var out := []
@@ -310,7 +315,7 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 			# picked against the dice (the user, 2026-12-10).
 			title = "%s: %s" % [str(e.get("who", "?")), str(e.get("what", ""))]
 			if e.has("total"):
-				sub = "%d · %s" % [int(e.total), str(e.get("said", ""))]
+				sub = " · ".join([str(int(e.total)), str(e.get("said", ""))].filter(func(x): return x != ""))
 				if dm and int(e.get("dc", 0)) > 0:
 					sub += " · DC %d" % int(e.dc)
 				if e.has("call") and (e.get("call") == true) != (e.get("ok", false) == true):

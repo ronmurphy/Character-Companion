@@ -260,6 +260,9 @@ static func act(mv, a, b, c: Dictionary) -> void:
 			e["cost"] = Checks.cost_said(c)
 		if not r.is_empty():
 			e.merge({"total": int(r.total), "dc": int(r.dc), "ok": r.ok == true, "d": int(r.d)})
+			# The roll log (ui/combat_log.gd): advantage's words, then the d20 and bonus; its DC the DM's.
+			var CL = load("res://ui/combat_log.gd")
+			e["rolls"] = ([CL.roll("", str(r.line))] if str(r.get("line", "")) != "" else []) + [CL.d20(str(r.get("label", "")), int(r.d), int(r.total), "DC %d" % int(r.dc))]
 		if does != "":
 			e["was"] = was
 		net.log_put(e)

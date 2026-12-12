@@ -1173,6 +1173,8 @@ func _roll_attack(a: Dictionary) -> void:
 	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "miss": h[2] == 1, "ms": Time.get_ticks_msec(), "turn": _my_turn_key(),
 		"rolls": _hit_rolls(h)}
 	_toast("%s to hit%s" % [a.name, at], h[3] + [[h[0], hit_col()]], [[str(h[1]), hit_col()]])
+	if h[2] == 1:
+		_nat1_said(str(a.name), h)  # its damage won't be sent: the miss is its line
 
 # d20 + bonus for an attack: ["Hit: d20 (14) + 5 = 19  natural 20!", 19, the d20, lines before it].
 # Advantage or disadvantage (conditions, or the one set for the next roll) rolls two d20s;
@@ -1274,6 +1276,7 @@ func rail_attack(a: Dictionary, bonus := "") -> void:
 	if h[2] == 1:
 		_toast(a.name + at, h[3] + [[h[0], hit_col()], ["A miss, no damage.", t.text2]], [[str(h[1]), hit_col()]])
 		_miss_fx(str(a.name), _dmg_type(a))
+		_nat1_said(str(a.name), h)
 		return
 	var dm: Array = await _damage_roll(a, h[2] == 20)
 	var rr: Dictionary = await _rider_roll(a, h[2] == 20)
@@ -1289,9 +1292,20 @@ func _roll_check(title: String, bonus: int, kind := "check", ab := "") -> void:
 	if r.is_empty():
 		return
 	if kind == "init":
-		_initiative_rolled(r)
+		_initiative_rolled(r)  # its History line comes with the turn order's (core/table_net.gd "init")
+	else:
+		_check_said(title, r)
 	var col: Color = hit_col() if kind == "attack" else t.text
 	_toast(title, r[3] + [[r[0], col]], [[str(r[1]), t.accent]])
+
+# A check or save rolled on the sheet at a table goes in History with its dice (the roll log; the
+# user, 2026-12-11: "for each roll ... all honestly"): "Kheldar: Athletics check · 17".
+func _check_said(title: String, r: Array) -> void:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net == null or net.role == "":
+		return
+	net.log_put({"k": "check", "who": str(U.dg(ch, "identity").get("name", "")), "what": title, "total": int(r[1]), "dev": net.device_id(),
+		"rolls": _said_rolls(r[3]) + [CombatLog.roll("", str(r[0]))], "at": Time.get_unix_time_from_system()})
 
 # The themed d20 button with a skill's bonus; a tap rolls the check.
 func _skill_btn(sk: Dictionary, size := 15.0) -> Control:
@@ -1328,6 +1342,18 @@ static func hit_goes_with(lh: Dictionary, attack: String, now_ms: int, turn_key:
 # (advantage: both d20s and why) and the roll itself. The DM's device adds "vs AC 15".
 static func _hit_rolls(h: Array) -> Array:
 	return _said_rolls(h[3]) + [CombatLog.roll("to hit", str(h[0]))]
+
+# A natural 1 never reaches the DM (a miss the player's own dice settle): its History line from here,
+# "Scimitar (Sela) → Goblin 1 · missed", with the d20.
+func _nat1_said(what: String, h: Array) -> void:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net == null or net.role == "" or net.is_dm():
+		return
+	var tg: Dictionary = net.my_target()
+	if tg.is_empty():
+		return
+	net.log_put({"k": "hit", "from": "%s (%s)" % [what, str(U.dg(ch, "identity").get("name", ""))], "to": str(tg.get("name", "")), "art": str(tg.get("art", "")),
+		"monster": true, "miss": true, "undone": false, "rolls": _hit_rolls(h), "at": Time.get_unix_time_from_system()})
 
 # Lines as the sheet's message shows them ([[text, Color]...]) as roll lines.
 static func _said_rolls(lines: Array) -> Array:
@@ -1407,7 +1433,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	var names := []
 	var attacks := []
 	for tk in (place.monsters if not later else []):
-		var r := {"who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "to_id": str(tk.get("id", "")), "dmg": dmg, "type": type, "crit": false, "save": not how.is_empty(),
+		var r := {"who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "to_id": str(tk.get("id", "")), "dmg": dmg, "type": type, "crit": false, "save": how.has("save_ab"),
 			"nofx": true}  # the area's own effect plays (Lightning Bolt's bolts down the line), not a shot at one of them
 		r.merge(how)
 		attacks.append(r)
@@ -1430,6 +1456,8 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	var e := {"k": "area", "who": who, "name": str(sp.name), "in": names, "safe": kept, "fx": fx, "dt": type, "at": Time.get_unix_time_from_system(),
 		"dev": net.device_id()}  # its sound plays here (core/sfx.gd)
 	e.merge(Area.to_entry(a) if not a.is_empty() else {"shape": "sphere", "feet": int(place.feet), "c": float(place.origin.x), "r": float(place.origin.y)})
+	if how.get("rolls") is Array and how.rolls.size():
+		e["rolls"] = how.rolls  # its damage dice, in the cast's History line (the roll log)
 	if place.get("mid") is Vector2:
 		e["mx"] = place.mid.x
 		e["my"] = place.mid.y
@@ -2735,6 +2763,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	var lines := []
 	var hit_total = null
 	var dmg_total = null
+	var spell_rolls := []  # its to-hit and damage for the History line (the roll log)
 	var later_dice := ""  # a spell whose damage isn't rolled now: its dice, for the notice and the history
 	var multi: bool = sp.computed.damage != null and upcast_note(sp, got) != ""
 	if sp.get("attack") != null and not multi:
@@ -2743,6 +2772,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			h = ["Hit: not rolled", 0, 0, []]  # no number then: the DM would read 0 as a miss
 		else:
 			hit_total = h[1]
+			spell_rolls.append_array(_hit_rolls(h))
 		lines.append_array(h[3])
 		lines.append([h[0], hit_col()])
 	if multi:
@@ -2774,6 +2804,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			lines.append(["Damage: %s each: %s = %d %s if all hit" % [dice, " + ".join(each), sum, typ], dmg_col()])
 		else:
 			lines.append(["Damage: %d %s, %s each: %s = %d %s" % [n, word, dice, " + ".join(each), sum, typ], dmg_col()])
+		spell_rolls.append_array(_said_rolls(lines.slice(-2 if sp.get("attack") != null else -1)))
 		dmg_total = sum
 	elif sp.computed.damage != null and when != "":
 		ch.spells[i]["castAt"] = maxi(got, int(sp.level))  # its dice when the damage comes (roll_later)
@@ -2784,6 +2815,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	elif sp.computed.damage != null:
 		var r: Array = await _roll_text_real(_dice_at(sp, maxi(got, int(sp.level))), "%s damage" % sp.name)
 		lines.append(["Damage: %s %s" % [r[0], str(U.orv(sp.computed.damage.get("type"), "")).to_lower()], dmg_col()])
+		spell_rolls.append(CombatLog.roll("damage", "%s %s" % [r[0], str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]))
 		dmg_total = r[1]
 	elif heal_to.size() or HealTo.spell_expr(ch, sp, -1, s.abilities) != "":
 		var hx := HealTo.spell_expr(ch, sp, got, s.abilities)
@@ -2795,7 +2827,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		# To whoever it's for: you at once, a player's device, the DM's for a creature (core/heal_to.gd).
 		var neth = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 		for tg in heal_to:
-			var gl := str(HealTo.give(neth, ch, tg, int(r[1]), str(sp.name)).line)
+			var gl := str(HealTo.give(neth, ch, tg, int(r[1]), str(sp.name), str(r[0]) if hx != "all" else "").line)
 			if hx == "all":
 				gl = gl.replace("+999 HP", "all their hit points")  # Power Word Heal: not a number
 			lines.append([gl, heal_col() if str(tg.kind) == "me" else t.text])
@@ -2858,8 +2890,10 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		if saves:
 			# The DM's device rolls the monster's save against this DC; half on a save when the spell says so.
 			how = {"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": str(sp.get("description", "")).contains("half as much")}
+		if spell_rolls.size():
+			how["rolls"] = spell_rolls
 		if place.has("origin"):
-			_send_area(sp, place, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how if saves else {})
+			_send_area(sp, place, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how)  # how: its save, if any, and its dice
 		else:
 			_send_attack(str(sp.name), int(hit_total) if hit_total != null else -1, false, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
 	# A weapon it summons (Spiritual Weapon): on the map beside its target, then sent each turn.
