@@ -10,6 +10,7 @@
 # railhigher: Fireball's level used up ("0 · n higher", the higher-slot choice). railchip: a status chip tapped.
 # railroll | railcast: folded, the rail's first attack / first spell tapped (its message over the map).
 # mappick: + Token's monster pictures, and monster tokens on the map.
+# mapcard24 | mapcard24look: a 2024 table, the DM taps an adult red dragon: its card / its stat block.
 # fightdown | fightdownlist | fightdowndm | fightstable (the third success rolled): down at 0 HP: my turn's death save (bar; list after a roll), the DM's view.
 # fightbar | fightlist | fightturn | fightask | fightdm | fightphone | fightlistturn: a fight (ui/turn_ui.gd), made up:
 #   the tracker as a bar or a list, my turn (the strip, the glow), the call for initiative, the
@@ -156,7 +157,7 @@ func _run() -> void:
 			await process_frame
 			continue
 		tb.float_rect = Rect2(1465 - 400 - 32, 24, 400, 760)
-		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightmonsterwalls", "fightopp", "fightrisk", "fightriskdm", "fightriskfar", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
+		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "mapcard24", "mapcard24look", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightmonsterwalls", "fightopp", "fightrisk", "fightriskdm", "fightriskfar", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
 		tb.panel_w = 560.0 if spec == "wide" else 400.0
 		tb.folded = spec in ["folded", "slid", "maprail", "railroll", "railcast", "railstatus", "railhigher", "railchip"]
 		tb.slid = false
@@ -221,22 +222,29 @@ func _run() -> void:
 			if spec == "tablejoin" and net._udp != null:
 				net._udp.close()
 				net._udp = null
-		if spec in ["mapcard", "mapcardphone", "mapcardchecks"]:
+		if spec in ["mapcard", "mapcardphone", "mapcardchecks", "mapcard24", "mapcard24look"]:
 			# The DM taps the ettin: its card; Roll on the battleaxe with Snag as the target.
+			# mapcard24 / mapcard24look: a 2024 table (SRD 5.2), an adult red dragon's Rend rolled /
+			# its stat block open (legendary actions with their count).
 			await process_frame
 			var mv = tb.map_view
-			mv._place_token("ettin")
+			var who := "ettin"
+			if spec.begins_with("mapcard24"):
+				load("res://core/edition.gd").lock = "2024"
+				who = "adult-red-dragon"
+			mv._place_token(who)
 			var toks: Array = mv._tokens()
 			toks[-1].c = 8
 			toks[-1].r = 4
-			toks[-1]["hp"] = 61
+			toks[-1]["hp"] = 61 if who == "ettin" else 190
 			mv._sel = toks.size() - 1
 			var st: Dictionary = mv.DmCard._state(mv, toks[-1])
 			var gw: int = toks.find(toks.filter(func(x): return str(x.get("name", "")) == "Snag")[0]) if toks.any(func(x): return str(x.get("name", "")) == "Snag") else -1
 			mv.aim(toks.size() - 1, gw)
 			st = mv.DmCard._state(mv, toks[-1])
 			seed(7)
-			st.lines = mv.DmCard._roll(mv.Monsters.stats("ettin"), mv.Monsters.stats("ettin").actions[1], mv, st)
+			var mst: Dictionary = mv.Monsters.of(toks[-1])
+			st.lines = mv.DmCard._roll(mst, mst.actions[1], mv, st)
 			mv.refresh()
 			mv._sel = toks.size() - 1
 			if spec == "mapcardchecks":
@@ -249,6 +257,8 @@ func _run() -> void:
 				mv.size = Vector2(900, 700)
 				mv.avoid = Rect2()
 			mv._show_token_bar()
+			if spec == "mapcard24look":
+				mv.DmCard._block(mv, mst)
 		if spec == "mapdown":
 			# A goblin at 0 HP: darkened with a skull; its card has Down / Stays up at 1.
 			await process_frame

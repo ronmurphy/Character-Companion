@@ -938,7 +938,8 @@ static func dm_monster_text(name := "") -> String:
 	if st.is_empty():
 		return "No monster called %s in the app; try rules_lookup with kind monster." % name
 	var L := ["%s — %s %s, %s" % [st.get("name", key), st.get("size", ""), st.get("type", ""), st.get("alignment", "")]]
-	L.append("AC %s · HP %s (%s) · Speed %s" % [str(st.get("ac", "?")), str(st.get("hp", "?")), str(st.get("hp_roll", "")), str(st.get("speed", ""))])
+	var n := func(x) -> String: return str(int(x)) if (x is float and x == floorf(x)) else str(x)  # JSON's 19.0 → 19
+	L.append("AC %s · HP %s (%s) · Speed %s" % [n.call(st.get("ac", "?")), n.call(st.get("hp", "?")), str(st.get("hp_roll", "")), str(st.get("speed", ""))])
 	var ab: Array = st.get("abilities", []) if st.get("abilities") is Array else []
 	if ab.size() == 6:
 		var names := ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
@@ -947,11 +948,11 @@ static func dm_monster_text(name := "") -> String:
 			["vulnerable", "Vulnerabilities"], ["cond_immune", "Condition immunities"], ["gear", "Gear"]]:
 		if str(st.get(k[0], "")) != "":
 			L.append("%s: %s" % [k[1], str(st[k[0]])])
-	L.append("CR %s (%s XP) · proficiency %s" % [str(st.get("cr", "?")), str(st.get("xp", "?")), U.signed(int(st.get("prof", 2)))])
+	L.append("CR %s (%s XP) · proficiency %s" % [n.call(st.get("cr", "?")), n.call(st.get("xp", "?")), U.signed(int(st.get("prof", 2)))])
 	for part in [["traits", "Traits"], ["actions", "Actions"], ["bonus", "Bonus actions"], ["reactions", "Reactions"], ["legendary", "Legendary actions"]]:
 		var xs = st.get(part[0], [])
 		if xs is Array and xs.size():
-			L.append(part[1] + ":")
+			L.append(part[1] + (" (%s)" % Monsters.leg_uses_text(st) if part[0] == "legendary" else "") + ":")
 			for x in xs:
 				L.append("- %s: %s" % [x.get("name", ""), x.get("desc", "")])
 	L.append(("Source: SRD %s (CC-BY-4.0)" % ("5.2" if str(st.get("ed", "")) == "2024" else "5.1")) if not Monsters._mine.has(key) else "Source: the DM's own monsters.json")

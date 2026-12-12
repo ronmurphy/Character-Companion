@@ -143,8 +143,9 @@ def spells_text(sc):
     return " ".join("%s: %s." % (k, ", ".join(v)) for k, v in by.items())
 
 def usage_text(u):
-    if u.get("type") == "recharge on roll":
-        return "recharge on roll %s" % u.get("dice", "1d6")
+    if u.get("type") == "recharge on roll":  # the SRD's own words: "Recharge 5–6" (it comes back on a 5 or 6 on a d6)
+        lo = int(u.get("min_value", 6))
+        return "Recharge %s" % ("%d\u20136" % lo if lo < 6 else "6")
     if u.get("type") == "per day":
         return "%d/day" % u.get("times", 1) + (", %d/day in lair" % u["times_in_lair"] if u.get("times_in_lair") else "")
     return u.get("type", "")
@@ -169,8 +170,9 @@ def action(a):
         e["dc"] = {"n": a["dc"]["dc_value"], "ab": a["dc"]["dc_type"]["name"]}
     u = a.get("usage")
     if u:
-        e["usage"] = usage_text(u) if Y2024 else ("recharge on roll %s" % u.get("dice", "1d6") if u.get("type") == "recharge on roll"
-            else ("%d/day" % u.get("times", 1) if u.get("type") == "per day" else u.get("type", "")))
+        e["usage"] = usage_text(u)
+        if u.get("type") == "recharge on roll":
+            e["recharge"] = int(u.get("min_value", 6))  # for the app: back on this or higher on a d6
     return e
 
 def group(m):
@@ -212,6 +214,8 @@ def shape(m):
         o["reactions"] = [{"name": r["name"], "desc": r["desc"]} if not Y2024 else action(r) for r in m["reactions"]]
     if m.get("legendary_actions"):
         o["legendary"] = [action(a) for a in m["legendary_actions"]]
+        if Y2024:  # 5e-bits lacks the count; SRD 5.2's text gives every one "Legendary Action Uses: 3", "(4 in Lair)" exactly for those with a lair
+            o["leg_uses"] = [3, 4] if m.get("xp_in_lair") else [3]
     o["group"] = group(m)
     if Y2024:
         o["ed"] = "2024"

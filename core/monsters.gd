@@ -173,6 +173,25 @@ static func token_size(tk: Dictionary) -> String:
 		return art[art.length() - 1].to_upper()
 	return str(of(tk).get("size", "Medium"))
 
+# How many legendary actions it gets between its turns: [3] or [3, 4] (4 in its lair). The 2024
+# data carries it (SRD 5.2: every one says 3, "4 in Lair" for those with a lair); the 2014 SRD's
+# all take 3 (their lair actions are separate). A DM's own block may say "leg_uses": [2].
+static func leg_uses(st: Dictionary) -> Array:
+	var l = st.get("legendary", [])
+	if not (l is Array) or l.is_empty():
+		return []
+	var u = st.get("leg_uses", [3])
+	if u is Array and u.size() and int(u[0]) > 0:
+		return u.map(func(x): return int(x))
+	return [int(u)] if (u is int or u is float) and int(u) > 0 else [3]
+
+# The same in words, for the stat block: "3 a round, 4 in its lair".
+static func leg_uses_text(st: Dictionary) -> String:
+	var u := leg_uses(st)
+	if u.is_empty():
+		return ""
+	return "%d a round" % u[0] + (", %d in its lair" % u[1] if u.size() > 1 else "")
+
 # A monster's saving throw bonus for an ability ("dex"): its stat block's "saves" ("DEX +5, WIS +3")
 # when it lists that one, else the ability's modifier.
 static func save_bonus(st: Dictionary, ab: String) -> int:

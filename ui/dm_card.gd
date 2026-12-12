@@ -1422,8 +1422,10 @@ static func _block(mv, st: Dictionary) -> void:
 	var line := func(label: String, text: String):
 		if text != "":
 			v.add_child(K.L("%s  %s" % [label, text], t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	line.call("Armor Class", str(st.get("ac", "")))
-	line.call("Hit Points", "%s (%s)" % [st.get("hp", ""), st.get("hp_roll", "")])
+	# Whole numbers as such: JSON's numbers come in as floats ("19.0").
+	var n := func(x) -> String: return str(int(x)) if (x is float and x == floorf(x)) else str(x)
+	line.call("Armor Class", n.call(st.get("ac", "")))
+	line.call("Hit Points", "%s (%s)" % [n.call(st.get("hp", "")), st.get("hp_roll", "")])
 	line.call("Speed", str(st.get("speed", "")))
 	var ab: Array = st.get("abilities", [])
 	if ab.size() == 6:
@@ -1438,7 +1440,7 @@ static func _block(mv, st: Dictionary) -> void:
 		if not (list is Array) or list.is_empty():
 			continue
 		if sec[0] != "":
-			v.add_child(K.L(sec[0], t.fb, 11, t.accent))
+			v.add_child(K.L(sec[0] + (" (%s)" % Monsters.leg_uses_text(st) if sec[1] == "legendary" else ""), t.fb, 11, t.accent))
 		for a in list:
 			v.add_child(K.L("%s. %s" % [a.get("name", ""), a.get("desc", "")], t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	v.add_child(K.L("SRD %s, CC-BY-4.0" % ("5.2" if str(st.get("ed", "")) == "2024" else "5.1"), t.fb, 10, t.text2))

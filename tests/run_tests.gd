@@ -397,6 +397,18 @@ func _initialize() -> void:
 	eq("SRD 5.2 monsters: a cat's 1 damage and a jackal's 1d4 – 1 read from the text; a mimic's grappled-only bite left out",
 		[Mon.stats("cat", "2024").actions[0].dmg[0].dice, Mon.stats("jackal", "2024").actions[0].dmg[0].dice,
 		(Mon.stats("mimic", "2024").actions.filter(func(a): return a.name == "Bite")[0].dmg as Array).map(func(d): return d.dice)], ["1", "1d4-1", ["1d8+3", "1d8"]])
+	var rd24: Dictionary = Mon.stats("adult-red-dragon", "2024")
+	eq("legendary actions a round: 2024's dragon 3 (4 in its lair), the tarrasque 3, 2014's dragon 3, a goblin none",
+		[Mon.leg_uses(rd24), Mon.leg_uses_text(rd24), Mon.leg_uses(Mon.stats("tarrasque", "2024")), Mon.leg_uses(Mon.stats("adult-red-dragon", "2014")), Mon.leg_uses(gwar)],
+		[[3, 4], "3 a round, 4 in its lair", [3], [3], []])
+	eq("a breath comes back on a 5 or 6 (\"Recharge 5–6\", both years)", [rd24.actions.filter(func(a): return a.name == "Fire Breath")[0].get("usage"),
+		int(rd24.actions.filter(func(a): return a.name == "Fire Breath")[0].get("recharge", 0)), Mon.stats("adult-red-dragon", "2014").actions.filter(func(a): return a.name == "Fire Breath")[0].get("usage")],
+		["Recharge 5–6", 5, "Recharge 5–6"])
+	Ed.lock = "2024"
+	var rd_text: String = AgentTools.dm_monster_text("adult red dragon")
+	Ed.lock = ""
+	eq("the DM's agent reads the 2024 dragon: whole numbers, its legendary count, SRD 5.2",
+		[rd_text.contains("AC 19 · HP 256 ("), rd_text.contains("CR 17 (18000 XP)"), rd_text.contains("Legendary actions (3 a round, 4 in its lair):"), rd_text.contains("SRD 5.2")], [true, true, true, true])
 	eq("2014 or 2024 by the table: 2014 away from one; a 2024 table's ogre is 2024's; a 2014 goblin there keeps its own",
 		[Mon.table_year(), Mon.stats("ogre").get("ed", "2014")], ["2014", "2014"])
 	Ed.lock = "2024"
