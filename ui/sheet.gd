@@ -11,6 +11,7 @@ signal play_changed  # something was saved (HP, slots, gear, notes): the table v
 const K := preload("res://ui/kit.gd")
 const Edition := preload("res://core/edition.gd")
 const Themes := preload("res://ui/themes.gd")
+const CombatLog := preload("res://ui/combat_log.gd")
 const Rules := preload("res://core/engine.gd")
 const Play := preload("res://core/play.gd")
 const Effects := preload("res://core/effects.gd")
@@ -1169,7 +1170,8 @@ func _roll_attack(a: Dictionary) -> void:
 	Play.count_use(ch, "a:" + str(a.name))
 	_changed_quiet()
 	_turn_used("attack")
-	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "miss": h[2] == 1, "ms": Time.get_ticks_msec(), "turn": _my_turn_key()}
+	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "miss": h[2] == 1, "ms": Time.get_ticks_msec(), "turn": _my_turn_key(),
+		"rolls": _hit_rolls(h)}
 	_toast("%s to hit%s" % [a.name, at], h[3] + [[h[0], hit_col()]], [[str(h[1]), hit_col()]])
 
 # d20 + bonus for an attack: ["Hit: d20 (14) + 5 = 19  natural 20!", 19, the d20, lines before it].
@@ -1275,7 +1277,8 @@ func rail_attack(a: Dictionary, bonus := "") -> void:
 		return
 	var dm: Array = await _damage_roll(a, h[2] == 20)
 	var rr: Dictionary = await _rider_roll(a, h[2] == 20)
-	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false)
+	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
+		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines)})
 	_toast(a.name + at, h[3] + [[h[0], hit_col()], ["Damage: " + dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])),
 		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dm[1]), dmg_col()]] + _rider_right(rr))
 
@@ -1306,7 +1309,8 @@ func _roll_damage(a: Dictionary) -> void:
 	var rr: Dictionary = await _rider_roll(a, recent and lh.get("crit", false))
 	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]), dmg_col()]] + _rider_right(rr))
 	if not (recent and lh.get("miss", false)):
-		_send_attack(str(a.name), int(lh.roll) if recent else -1, recent and lh.get("crit", false), int(dm[1]) + int(rr.add), _dmg_type(a), false)
+		_send_attack(str(a.name), int(lh.roll) if recent else -1, recent and lh.get("crit", false), int(dm[1]) + int(rr.add), _dmg_type(a), false,
+			{"rolls": (lh.get("rolls", []) if recent else []) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines)})
 	_last_hit = {}
 
 var _last_hit := {}  # the last attack roll from the sheet: its damage, tapped next, goes with it
@@ -1319,6 +1323,20 @@ static func hit_goes_with(lh: Dictionary, attack: String, now_ms: int, turn_key:
 		return false
 	var same_turn: bool = turn_key != "" and str(lh.get("turn", "")) == turn_key
 	return same_turn or now_ms - int(lh.get("ms", 0)) < 90000
+
+# The roll log (ui/combat_log.gd roll_lines): a to-hit's lines for History, what came before it
+# (advantage: both d20s and why) and the roll itself. The DM's device adds "vs AC 15".
+static func _hit_rolls(h: Array) -> Array:
+	return _said_rolls(h[3]) + [CombatLog.roll("to hit", str(h[0]))]
+
+# Lines as the sheet's message shows them ([[text, Color]...]) as roll lines.
+static func _said_rolls(lines: Array) -> Array:
+	var out := []
+	for l in lines:
+		var txt := str(l[0]) if l is Array and l.size() else str(l)
+		if txt.strip_edges() != "":
+			out.append(CombatLog.roll("", txt))
+	return out
 
 # "fight:round:whose turn" while it's this player's turn in a fight, else "".
 func _my_turn_key() -> String:

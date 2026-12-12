@@ -757,7 +757,8 @@ static func dm_table_text(ch: Dictionary) -> String:
 		var lines := []
 		for e in log.filter(func(x): return str(x.get("k", "")) != "fx").slice(-15):
 			var w: Array = CL.words(e, th, true)
-			lines.append(("%s: %s" % [w[0], w[1]]) if str(w[1]) != "" else str(w[0]))
+			var rl: Array = CL.roll_lines(e, true)  # the dice behind it, as the DM's History shows them
+			lines.append((("%s: %s" % [w[0], w[1]]) if str(w[1]) != "" else str(w[0])) + ((" (rolls: %s)" % "; ".join(rl)) if rl.size() else ""))
 		L.append("Combat history (oldest first):\n- " + "\n- ".join(lines))
 	return "\n".join(L)
 

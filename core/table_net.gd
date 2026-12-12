@@ -231,10 +231,18 @@ var _hits := {}  # this device's hits taken, by id: {hp_lost, temp_lost} (for th
 func send_hit(device: String, h: Dictionary) -> String:
 	if not is_dm() or device == "":
 		return ""
-	h["id"] = new_id()
+	# A given id: the DM's card's miss line, overruled to this hit (ui/dm_card.gd miss_line).
+	var given := str(h.get("id", ""))
+	h["id"] = given if given != "" and not log_entry(given).is_empty() else new_id()
 	h["to_dev"] = device
 	var e := {"id": h.id, "k": "hit", "from": str(h.get("from", "")), "from_id": str(h.get("from_id", "")), "art": str(h.get("art", "")), "to": str(h.get("to", "")), "to_dev": device,
 		"attack": str(h.get("attack", "")), "dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "roll": int(h.get("roll", 0)), "ac": int(h.get("ac", 0)), "at": Time.get_unix_time_from_system()}
+	if given != "" and h.id == given:
+		e.merge({"miss": false, "undone": false})  # no "taken" yet: sent, its answer to come
+	var rl: Array = load("res://ui/combat_log.gd").clean_rolls(h.get("rolls", []))
+	if rl.size():
+		e["rolls"] = rl
+	h.erase("rolls")  # the player's device needs none of it
 	if h.get("ask", false) == true:
 		e.merge({"ask": true, "save_ab": str(h.get("save_ab", "")), "dc": int(h.get("dc", 0)), "save_only": h.get("save_only", false) == true,
 			"from_card": h.get("from_card", false) == true, "half": h.get("half", true) == true, "hide_dc": h.get("hide_dc", false) == true,
@@ -1646,6 +1654,7 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 				_send_tokens()
 				map_changed.emit()
 			_fight_log("The fight begins: roll for initiative!")
+			_monster_inits(fight.get("list", []))
 		"end":
 			if not dm_ok or not in_fight():
 				return
@@ -1672,7 +1681,12 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if e.is_empty() or not (dm_ok or own):
 				return
 			Fight.set_init(fight, id, int(op.get("total", 0)), int(op.get("d", 0)))
-			_fight_log("%s: initiative %d%s." % [str(e.name), int(op.get("total", 0)), " (real dice)" if op.get("real", false) else ""])
+			var it := {"k": "fight", "text": "%s: initiative %d%s." % [str(e.name), int(op.get("total", 0)), " (real dice)" if op.get("real", false) else ""], "at": Time.get_unix_time_from_system()}
+			# The roll log (ui/combat_log.gd): the d20 and the bonus (none when the DM typed the total).
+			if int(op.get("d", 0)) > 0:
+				var b := int(op.get("total", 0)) - int(op.d)
+				it["rolls"] = [load("res://ui/combat_log.gd").roll("initiative", "d20 (%d) %s %d = %d" % [int(op.d), "+" if b >= 0 else "−", absi(b), int(op.get("total", 0))])]
+			log_put(it)
 		"cond":
 			if e.is_empty() or not (dm_ok or own):
 				return
@@ -1728,6 +1742,18 @@ func _down_ids() -> Array:
 
 func _fight_log(text: String) -> void:
 	log_put({"k": "fight", "text": text, "at": Time.get_unix_time_from_system()})
+
+# The monsters' initiative, rolled as the fight starts (core/fight.gd entry_for): one line, its dice
+# the DM's (dm_only: a player sees the turn order, not the monsters' rolls).
+func _monster_inits(list: Array) -> void:
+	var CL = load("res://ui/combat_log.gd")
+	var rolls := []
+	for e in list:
+		if e is Dictionary and str(e.get("dev", "")) == "" and int(e.get("d", 0)) > 0 and e.get("init") != null:
+			var b := int(e.init) - int(e.d)
+			rolls.append(CL.roll(str(e.get("name", "?")), "d20 (%d) %s %d = %d" % [int(e.d), "+" if b >= 0 else "−", absi(b), int(e.init)], "", false, true))
+	if rolls.size():
+		log_put({"k": "fight", "text": "The monsters' initiative", "dm_only": true, "rolls": rolls, "at": Time.get_unix_time_from_system()})
 
 func _fight_send() -> void:
 	if role == "host":

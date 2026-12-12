@@ -67,7 +67,15 @@ static func _fill(mv, v: VBoxContainer, net) -> void:
 		toggle(mv)
 		mv._rebuild_bar())
 	close.mouse_filter = Control.MOUSE_FILTER_STOP
-	v.add_child(K.HB(8, [K.expand(K.L("Combat history", t.fh, 19, t.accent)), close]))
+	# The Rolls switch (the user's pick A + C, 2026-12-11, mockups/shots/app/roll-log-options.jpg):
+	# on, each line shows the dice behind it; off, History as it was. Kept on this device.
+	var on := rolls_on()
+	var sw := K.HB(6, [K.center_v(K.L("Rolls", t.fb, 13, t.text if on else t.text2)), K.center_v(_switch(t, on))])
+	sw.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(sw, func():
+		set_rolls_on(not on)
+		_fill(mv, v, net))
+	v.add_child(K.HB(12, [K.expand(K.L("Combat history", t.fh, 19, t.accent)), K.center_v(sw), close]))
 	var dm: bool = net.is_dm()
 	if net.combat_log.is_empty():
 		v.add_child(K.L("Nothing yet. Hits the DM sends, reactions and monsters going down show here.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -87,6 +95,69 @@ static func _fill(mv, v: VBoxContainer, net) -> void:
 		var clear: Control = mv._chip(K.L("Clear the history (a new fight)", t.fb, 12, t.text2), func(): net.clear_log())
 		v.add_child(K.gap(6))
 		v.add_child(K.HB(0, [clear, K.expand(K.gap(0))]))
+
+const DICE_COL := Color("#8fb0dc")
+const ROLLS_KEY := "history_rolls"
+
+# The dice behind a line (e.rolls: [{t, vs, open, dm}], the user, 2026-12-11: "for each roll (init,
+# to hit, attacks, etc.. all honestly) we just add it in to that entry"), as lines:
+# "to hit d20 (14) + 5 = 19 vs AC 15". vs (what it was against) only on the DM's screen unless open
+# (a player's own AC, a save's DC the DM told); a line with dm (a monster's own dice, its bonuses
+# are the DM's to tell) only there.
+static func roll_lines(e: Dictionary, dm: bool) -> Array:
+	var out := []
+	for r in e.get("rolls", []) if e.get("rolls") is Array else []:
+		if not (r is Dictionary) or (r.get("dm", false) == true and not dm):
+			continue
+		var s := str(r.get("t", "")).strip_edges()
+		if s != "" and str(r.get("vs", "")) != "" and (dm or r.get("open", false) == true):
+			s += " vs " + str(r.vs)
+		if s != "":
+			out.append(s)
+	return out
+
+# A roll line: what it was ("to hit", "damage") and the dice as the sheet said them.
+static func roll(what: String, dice: String, vs := "", open := false, dm := false) -> Dictionary:
+	var said := dice.strip_edges().trim_prefix("Hit: ").replace("  ", ", ")
+	var r := {"t": ((what + " ") if what != "" else "") + said}
+	if vs != "":
+		r["vs"] = vs
+	if open:
+		r["open"] = true
+	if dm:
+		r["dm"] = true
+	return r
+
+# Roll lines from another device, kept to what a line needs (at most 10, each short).
+static func clean_rolls(a) -> Array:
+	var out := []
+	for r in a if a is Array else []:
+		if r is Dictionary and str(r.get("t", "")).strip_edges() != "" and out.size() < 10:
+			out.append(roll("", str(r.t).substr(0, 140), str(r.get("vs", "")).substr(0, 24), r.get("open", false) == true, r.get("dm", false) == true))
+	return out
+
+# The to-hit line's "vs AC 15" (the DM's device knows the AC).
+static func set_vs(rolls: Array, starts: String, vs: String, open := false) -> void:
+	for i in range(rolls.size() - 1, -1, -1):
+		if str(rolls[i].get("t", "")).begins_with(starts):
+			rolls[i]["vs"] = vs
+			if open:
+				rolls[i]["open"] = true
+			return
+
+static func rolls_on() -> bool:
+	return load("res://ui/dm_dock.gd").pref(ROLLS_KEY, "1") == "1"
+
+static func set_rolls_on(on: bool) -> void:
+	load("res://ui/dm_dock.gd").set_pref(ROLLS_KEY, "1" if on else "0")
+
+static func _switch(t: Dictionary, on: bool) -> Control:
+	return K.drawn(Vector2(34, 18), func(c: Control):
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(t.accent, 0.85) if on else Color(t.text2, 0.3)
+		sb.set_corner_radius_all(int(9 * K.S))
+		c.draw_style_box(sb, Rect2(Vector2.ZERO, c.size))
+		c.draw_circle(Vector2(c.size.x - c.size.y / 2 if on else c.size.y / 2, c.size.y / 2), c.size.y / 2 - 3 * K.S, Color.WHITE))
 
 # A line of the history in words: [title, the line under it, its colour]. The DM's wizard reads
 # the same words (core/agent_tools.gd dm_table_text).
@@ -115,7 +186,9 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 					col = t.text2
 				return [title, sub, col]
 			if e.get("miss", false):
-				sub = "missed" + ((" · " + str(e.how)) if str(e.get("how", "")) != "" else "")
+				# Its roll vs the target's AC: the DM's (a monster's AC is theirs to tell), and only
+				# when the line has no dice of its own (a device with an older app sent it).
+				sub = "missed" + ((" · " + str(e.how)) if str(e.get("how", "")) != "" and dm and not e.has("rolls") else "")
 			elif e.get("saved", false):
 				sub = ("saved · " + sub) if n > 0 else "saved: no damage"
 			if n <= 0 and (e.get("miss", false) or e.get("saved", false)):
@@ -124,7 +197,7 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 				sub += " (%s)" % e.note
 			if e.has("hp") and e.has("hp_max"):
 				sub += " · HP %d/%d" % [int(e.hp), int(e.hp_max)]
-			if not e.has("taken"):
+			if not e.has("taken") and not e.get("miss", false):
 				sub += " · sent"
 			if e.get("dead", false):
 				sub += " · dead"
@@ -273,6 +346,11 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 	var col: Color = w[2]
 	var wbox := K.VB(0, [K.L(title, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(sub, t.fb, 12, col, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	wbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if rolls_on():
+		for ln in roll_lines(e, dm):
+			var lb := K.L(ln, t.fb, 12, DICE_COL, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+			lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			wbox.add_child(K.HB(5, [K.center_v(K.icon("d20", Color(DICE_COL, 0.8), 11)), lb]))
 	var row := K.HB(8)
 	if face != null:
 		row.add_child(K.center_v(K.portrait(title, 30, t, face)))

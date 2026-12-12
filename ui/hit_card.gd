@@ -8,6 +8,7 @@
 extends RefCounted
 
 const K := preload("res://ui/kit.gd")
+const CombatLog := preload("res://ui/combat_log.gd")
 const U := preload("res://core/util.gd")
 const Themes := preload("res://ui/themes.gd")
 const Reactions := preload("res://core/reactions.gd")
@@ -384,10 +385,14 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) ->
 		"missing": tk.is_empty(), "applied": 0, "kind": "plain", "how": "", "log_id": TableNet.new_id(), "dev": str(r.get("dev", ""))}
 	var full: Array = M.after_defences(st, n, typ)
 	s["note"] = full[1]
+	# The dice behind it, for History (ui/combat_log.gd roll_lines): the player's, and here its AC.
+	s["rolls"] = CombatLog.clean_rolls(r.get("rolls", []))
 	var lands := true
 	if r.has("roll"):
 		s.kind = "roll"
 		lands = r.get("crit", false) or ac <= 0 or int(r.roll) >= ac
+		if ac > 0:
+			CombatLog.set_vs(s.rolls, "to hit", "AC %d" % ac)
 		s.how = ("%d%s vs AC %d" % [int(r.roll), " (natural 20)" if r.get("crit", false) else "", ac]) if ac > 0 else "rolled %d" % int(r.roll)
 		s["short"] = ("%d%s vs AC %d" % [int(r.roll), " (20)" if r.get("crit", false) else "", ac]) if ac > 0 else "rolled %d" % int(r.roll)
 		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "It misses", "k": 0, "on": false}]
@@ -400,6 +405,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) ->
 			var b: int = M.save_bonus(st, ab)
 			lands = d + b < dc
 			s.how = "%s save: d20 (%d) %s = %d vs DC %d" % [ab.substr(0, 3).to_upper(), d, ("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, dc]
+			# Its save: the monster's own dice (its bonus is the DM's to tell).
+			s.rolls.append(CombatLog.roll("%s save" % ab.substr(0, 3).to_upper(), "d20 (%d) %s = %d" % [d, ("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b], "DC %d" % dc, false, true))
 			s["short"] = "%s save %d vs DC %d" % [ab.substr(0, 3).to_upper(), d + b, dc]
 		else:
 			s.how = "roll its save; tap if it saved"
@@ -562,6 +569,8 @@ static func _dm_log(net, s: Dictionary) -> void:
 			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on, "saved": s.kind == "save" and not o.on,
 			"how": s.how, "note": s.note if int(s.applied) > 0 else "",
 			"by_dev": str(s.get("dev", "")), "to_id": str(s.get("id", ""))})  # for the rewards' "most damage"
+		if s.get("rolls", []).size():
+			e["rolls"] = s.rolls
 		if not s.missing:
 			e.merge({"hp": int(s.hp), "hp_max": int(s.hp_max), "down": int(s.hp) <= 0})
 		if not s.has("logged"):

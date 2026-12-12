@@ -154,7 +154,7 @@ func _run() -> void:
 			await process_frame
 			continue
 		tb.float_rect = Rect2(1465 - 400 - 32, 24, 400, 760)
-		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
+		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
 		tb.panel_w = 560.0 if spec == "wide" else 400.0
 		tb.folded = spec in ["folded", "slid", "maprail", "railroll", "railcast", "railstatus", "railhigher", "railchip"]
 		tb.slid = false
@@ -294,7 +294,7 @@ func _run() -> void:
 			mv._sel = toks.size() - 1
 			mv._show_token_bar()
 			mv.DmCard._pick_target(mv, mv.DmCard._state(mv, toks[-1]))
-		if spec in ["maptargets", "maparrows", "maparrowsall", "maphistory"]:
+		if spec in ["maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls"]:
 			# Who's attacking whom: three goblins on Snag, Sela (mine) on Goblin 2, Pink on Goblin 1;
 			# Sela tapped, so her arrow shows.
 			await process_frame
@@ -359,6 +359,26 @@ func _run() -> void:
 					{"id": "k", "k": "heal", "who": "Tamsin Vale", "to": "Sela", "what": "Cure Wounds", "n": 9, "to_dev": "z", "told": true},
 					{"id": "l", "k": "heal", "who": "Tamsin Vale", "to": "Owl", "what": "Potion of Healing", "n": 6, "got": 1, "hp": 1, "hp_max": 1, "tok": "ow"},
 					{"id": "m", "k": "heal", "who": "Tamsin Vale", "to": "Tamsin Vale", "what": "Second Wind", "n": 8, "got": 8, "hp": 31, "hp_max": 31, "to_dev": "x", "undone": true}]
+				load("res://ui/combat_log.gd").toggle(mv)
+				mv._rebuild_bar()
+			if spec == "maprolls":
+				# The roll log (the user's pick A + C, 2026-12-11): each line's dice under it, the DM's view.
+				var net = load("res://core/table_net.gd").get_net(self)
+				var CL = load("res://ui/combat_log.gd")
+				net.aim_show = ""
+				CL.set_rolls_on(true)
+				net.combat_log = [
+					{"id": "r0", "k": "fight", "text": "The fight begins: roll for initiative!"},
+					{"id": "r1", "k": "fight", "text": "The monsters' initiative", "dm_only": true, "rolls": [CL.roll("Goblin 1", "d20 (13) + 2 = 15", "", false, true), CL.roll("Goblin 2", "d20 (6) + 2 = 8", "", false, true)]},
+					{"id": "r2", "k": "fight", "text": "Sela: initiative 19.", "rolls": [CL.roll("initiative", "d20 (16) + 3 = 19")]},
+					{"id": "r3", "k": "hit", "from": "Scimitar (Sela)", "to": "Goblin 1", "art": "goblin", "type": "slashing", "monster": true, "taken": 7, "hp": 0, "hp_max": 7, "down": true,
+						"rolls": [CL.roll("to hit", "Hit: d20 (14) + 5 = 19", "AC 15"), CL.roll("damage", "1d6 (4) + 3 = 7 slashing")]},
+					{"id": "r4", "k": "hit", "from": "Goblin 2", "art": "goblin", "to": "Snag", "attack": "Scimitar", "miss": true,
+						"rolls": [CL.roll("to hit", "d20 (9) + 4 = 13", "AC 16", false, true), CL.roll("damage", "1d6 (5) + 2 = 7 slashing", "", false, true)]},
+					{"id": "r5", "k": "hit", "from": "Fire Bolt (Sela)", "to": "Orc", "art": "orc", "type": "fire", "monster": true, "taken": 0, "miss": true, "how": "9 vs AC 13", "hp": 15, "hp_max": 15,
+						"rolls": [CL.roll("", "Advantage: 6 and 3 (the Orc is Prone)"), CL.roll("to hit", "Hit: d20 (6) + 3 = 9", "AC 13"), CL.roll("damage", "1d10 (8) = 8 fire")]},
+					{"id": "r6", "k": "hit", "from": "Goblin 2", "art": "goblin", "to": "Sela", "to_dev": "z", "dmg": 4, "taken": 4, "type": "piercing", "hp": 14, "hp_max": 31,
+						"rolls": [CL.roll("to hit", "d20 (17) + 4 = 21", "AC 13", false, true), CL.roll("damage", "1d6 (2) + 2 = 4 piercing", "", false, true)]}]
 				load("res://ui/combat_log.gd").toggle(mv)
 				mv._rebuild_bar()
 		if spec == "mapsizes":

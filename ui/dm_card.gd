@@ -11,6 +11,7 @@ const K := preload("res://ui/kit.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Play := preload("res://core/play.gd")
 const TableNet := preload("res://core/table_net.gd")
+const CombatLog := preload("res://ui/combat_log.gd")
 const Rules := preload("res://core/engine.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const MP := preload("res://core/map_photo.gd")
@@ -571,6 +572,8 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	var ti := target_info(mv, state)
 	var tot := 0
 	var miss := false
+	var rolls := []
+	state.erase("log_id")  # a new roll, a new attack: its own History line
 	if a.has("hit"):
 		var am := adv_for(mv, tk, st, a, state) if not tk.is_empty() else {"mode": 0}
 		var d1 := randi_range(1, 20)
@@ -583,7 +586,10 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		if not miss and am.get("crit", false) and not crit:
 			crit = true  # paralyzed or unconscious, within 5 ft.: a hit is a critical hit
 			am["crit_said"] = true
-		out.append(["Hit: d20 (%s) %s = %d%s" % [dice, signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot, versus(d, tot, ti.get("ac")) if not am.get("crit_said", false) else "  critical!"], 15, t.accent if crit else t.text])
+		var hit_said := "d20 (%s) %s = %d" % [dice, signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot]
+		out.append(["Hit: %s%s" % [hit_said, versus(d, tot, ti.get("ac")) if not am.get("crit_said", false) else "  critical!"], 15, t.accent if crit else t.text])
+		# The roll log (ui/combat_log.gd): a monster's dice are the DM's (its bonus is theirs to tell).
+		rolls.append(CombatLog.roll("to hit", hit_said + (", natural 20" if d == 20 else (", natural 1" if d == 1 else "")), ("AC %d" % int(ti.ac)) if ti.has("ac") else "", false, true))
 		# Played now when the roll settles it; with no AC known for the target, a hit can't be told
 		# from a miss: it plays at Send instead (the user, 2026-12-10: "make sure that the to hit
 		# actually plays the right aimation").
@@ -603,6 +609,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		var r := Play.roll(expr)
 		total += int(r.total)
 		parts.append("%s = %d %s" % [r.text, int(r.total), dmg.type])
+		rolls.append(CombatLog.roll("damage", parts[-1], "", false, true))
 	if parts.size():
 		out.append(["Damage: " + "; ".join(parts), 15, t.text])
 		if parts.size() > 1:
@@ -622,8 +629,24 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		if a.has("hit"):
 			send["roll"] = tot
 			send["miss"] = miss
+		send["rolls"] = rolls
 		state["send"] = send
+	# A miss the roll settles goes in History too (it sent nothing, so it was never there): the same
+	# line a later roll on this card, or the DM's Hit and Send, turns into (miss_line).
+	if a.has("hit") and miss:
+		miss_line(mv, tk, state, str(a.name), rolls)
 	return out
+
+# A monster's miss in History: "Goblin 2 → Kheldar · missed", its dice the DM's. One line a card's
+# attack (state.log_id): a new roll changes it, and a Send of a hit makes it that hit.
+static func miss_line(mv, tk: Dictionary, state: Dictionary, attack: String, rolls: Array) -> void:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if net == null or not net.is_dm() or str(state.get("target", "")) == "":
+		return
+	if str(state.get("log_id", "")) == "":
+		state["log_id"] = TableNet.new_id()
+	net.log_put({"id": str(state.log_id), "k": "hit", "from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")),
+		"to": str(state.target), "attack": attack, "miss": true, "undone": false, "rolls": rolls, "at": Time.get_unix_time_from_system()})
 
 # Send: the damage goes onto the player's sheet (the user, 2026-12-07: the DM's word stands, only
 # the DM can undo). On a save attack, Failed or Saved (half).
@@ -656,6 +679,8 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		var miss: bool = str(send.get("dm_call", "miss" if rolled_miss else "hit")) == "miss"
 		col.add_child(switch(t, [["Miss", t.danger, "missed"], ["Hit", t.success, "concentration"]], 0 if miss else 1, func(i: int):
 			send["dm_call"] = "miss" if i == 0 else "hit"
+			if i == 0:
+				miss_line(mv, tk, state, str(send.attack), send.get("rolls", []))
 			state.erase("fx_later")
 			# The DM's call, on every map: the attack again, the way they called it.
 			monster_fx(mv, tk, {"name": str(send.attack), "dmg": [{"type": str(send.type).split(" and ")[0]}]}, str(send.dm_call), false)
@@ -667,10 +692,12 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 	col.add_child(row)
 	var go := func(n: int):
 		var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": str(state.target),
-			"attack": str(send.attack), "dmg": n, "type": str(send.type), "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false)}
+			"attack": str(send.attack), "dmg": n, "type": str(send.type), "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
+			"rolls": send.get("rolls", []), "id": str(state.get("log_id", ""))}  # a miss line becomes this hit
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		state["sent"] = net.send_hit(str(state.target_dev), h)
+		state.erase("log_id")
 		if state.get("fx_later", false):  # no AC known at the roll: the hit plays now
 			state.erase("fx_later")
 			monster_fx(mv, tk, {"name": str(send.attack), "dmg": [{"type": str(send.type).split(" and ")[0]}]}, "hit", send.get("crit", false) == true)
@@ -1111,6 +1138,8 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		var tot := 0
 		var crit := false
 		var miss := false
+		var rolls := []  # the roll log (ui/combat_log.gd): the DM's own dice, theirs to see
+		state.erase("log_id")
 		if d20 != null and d20.text.strip_edges() != "":
 			var n := d20.text.to_int()
 			tot = n + int(a.hit)
@@ -1120,6 +1149,8 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			crit = crit or auto
 			lines.append(["Hit: d20 (%d%s) %s = %d%s" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot,
 				"  critical!" if auto else versus(n, tot, ti.get("ac"))], 15, t.accent if crit else t.text])
+			rolls.append(CombatLog.roll("to hit", "d20 (%d%s, the DM's dice) %s = %d" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot],
+				("AC %d" % int(ti.ac)) if ti.has("ac") else "", false, true))
 			state["fx_later"] = not (ti.has("ac") or miss or crit)
 			if not state.fx_later:
 				monster_fx(mv, tk, a, "miss" if miss else "hit", crit, n == 1)
@@ -1133,6 +1164,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 				types.append(b[2])
 		if total > 0:
 			lines.append(["Damage: %d %s" % [total, " and ".join(types)], 15, t.text])
+			rolls.append(CombatLog.roll("damage", "%d %s (the DM's dice)" % [total, " and ".join(types)], "", false, true))
 		state.lines = lines
 		state.typing = -1
 		state.erase("sent")
@@ -1142,6 +1174,9 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			if tot > 0:
 				state.send["roll"] = tot
 				state.send["miss"] = miss
+			state.send["rolls"] = rolls
+		if tot > 0 and miss:
+			miss_line(mv, tk, state, str(a.name), rolls)
 		mv._show_token_bar(), true), K.expand(K.gap(0))]))
 	return v
 
