@@ -566,8 +566,8 @@ func _draw_map_inner() -> void:
 	var toks := _tokens()
 	_auto_reveal_check(toks)
 	_fog_update(toks)
-	_draw_walls(c)
 	_draw_reach(c, toks, sq.x)
+	_draw_walls(c)  # over a turn's squares: their edge runs along the walls, which stay in sight
 	# The host sees a missing player's token in a strip beside the map; the others don't get it.
 	var bench := _bench()
 	var net_host = TableNet.running(get_tree()) if is_inside_tree() else null
@@ -1545,6 +1545,11 @@ func map_note(text: String, undo := Callable(), secs := 10.0, label := "Undo") -
 var _reach_key := []  # the squares a walk reaches around the walls, kept while nothing changes
 var _reach_can := {}
 
+# A monster's squares on its turn: orange (the user, 2026-12-11: "it's not used often and easily
+# different form the blue"), the players' blue; redder than the DM's amber walls.
+const MONSTER_AREA := Color(0.96, 0.45, 0.12)
+const MONSTER_INK := Color(1.0, 0.85, 0.7)
+
 func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	# The DM's monster teleporting (the token menu's Misty Step): around that token.
@@ -1573,7 +1578,7 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 		n = int(jp.ft) / maxi(1, MP.feet(current()))
 	elif mt >= 0:
 		n = squares_left(toks[mt])
-		col = Color(0.35, 0.6, 0.95, 0.22)
+		col = Color(MONSTER_AREA, 0.22)
 	else:
 		var tu: Dictionary = net.my_turn()
 		n = my_feet_left() / maxi(1, MP.feet(current()))
@@ -1582,7 +1587,7 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	var tk: Dictionary = toks[i]
 	if n <= 0:
 		if mt >= 0:
-			_reach_label(c, "%s · no movement left" % str(tk.get("name", "It")), _square_center(Vector2i(int(tk.c), int(tk.r))), _square_center(Vector2i(int(tk.c), int(tk.r))).y - _grid()[1].y * _scale / 2.0, _grid()[1].y * _scale, Color(0.35, 0.6, 0.95, 0.8), Color(0.8, 0.88, 1.0))
+			_reach_label(c, "%s · no movement left" % str(tk.get("name", "It")), _square_center(Vector2i(int(tk.c), int(tk.r))), _square_center(Vector2i(int(tk.c), int(tk.r))).y - _grid()[1].y * _scale / 2.0, _grid()[1].y * _scale, Color(MONSTER_AREA, 0.8), MONSTER_INK)
 		return
 	var at := Vector2i(int(tk.c), int(tk.r))
 	var g := _grid()
@@ -1611,11 +1616,17 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 			inside[q] = true
 			var ctr := _square_center(q)
 			c.draw_rect(Rect2(ctr - side / 2.0 + Vector2.ONE, side - Vector2.ONE * 2), col)
-	var o := _square_center(at - Vector2i(n, n)) - side / 2.0
 	# Its edge goes round the squares it can reach, not one square across the walls (the user,
 	# 2026-12-11: "it's just a blue 'frame'": outside a room the old frame had nothing in it).
 	var edge := Color(col, 0.7)
 	var lw := 2.0 * K.S
+	# The label goes just above the squares it can reach (round the walls, they can be well short
+	# of the whole square).
+	var top_y := INF
+	var bot_y := -INF
+	for q in inside:
+		top_y = minf(top_y, _square_center(q).y - side.y / 2.0)
+		bot_y = maxf(bot_y, _square_center(q).y + side.y / 2.0)
 	var ext := Vector2.ONE * lw / 2.0
 	for q in inside:
 		var tl: Vector2 = _square_center(q) - side / 2.0
@@ -1629,11 +1640,11 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 			c.draw_line(tl + Vector2(side.x, -ext.y), tl + side + Vector2(0, ext.y), edge, lw)
 	if not jp.is_empty():
 		# What to do, over the violet (the phone's Map screen says it in its banner).
-		_reach_label(c, "%s · drag %s to a violet square, up to %d ft" % [str(jp.what), whose, int(jp.ft)], _square_center(at), o.y, side.y * (2 * n + 1), Color(0.72, 0.5, 1.0, 0.8), Color(0.88, 0.8, 1.0))
+		_reach_label(c, "%s · drag %s to a violet square, up to %d ft" % [str(jp.what), whose, int(jp.ft)], _square_center(at), top_y, bot_y - top_y, Color(0.72, 0.5, 1.0, 0.8), Color(0.88, 0.8, 1.0))
 	elif mt >= 0:
 		# The monster's counter (the user, 2026-12-10: "i didn't have a block / speed counter").
 		var ft := MP.feet(current())
-		_reach_label(c, "%s · %d of %d ft left" % [str(tk.get("name", "It")), n * ft, allowed_squares(tk) * ft], _square_center(at), o.y, side.y * (2 * n + 1), Color(0.35, 0.6, 0.95, 0.8), Color(0.8, 0.88, 1.0))
+		_reach_label(c, "%s · %d of %d ft left" % [str(tk.get("name", "It")), n * ft, allowed_squares(tk) * ft], _square_center(at), top_y, bot_y - top_y, Color(MONSTER_AREA, 0.8), MONSTER_INK)
 
 # A label over a token's squares (centred on `mid`, just above `top`; below them, `tall` down, when
 # the turn order's bar is there).
