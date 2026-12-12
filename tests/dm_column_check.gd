@@ -409,8 +409,8 @@ func _legendary(net, mv: Control) -> void:
 	mv._show_token_bar()
 	await _frames(4)
 	var labs := _labels(mv._card_node)
-	ok("Arvo's card: 3 of 3 legendary actions left, Legendary Resistance 3 of 3 today, not in its lair",
-		"LEGENDARY ACTIONS · 3 of 3 left" in labs and "Legendary Resistance: 3 of 3 left today" in labs and "Not in its lair" in labs and "Pounce" in labs, labs)
+	ok("Arvo's card: 3 of 3 legendary actions left, Legendary Resistance 3 of 3 today, its lair box not ticked",
+		"LEGENDARY ACTIONS · 3 of 3 left" in labs and "Legendary Resistance: 3 of 3 left today" in labs and "In its lair (4 a round)" in labs and not ("✓" in labs) and "Pounce" in labs, labs)
 	# Use (1) on Fiery Rays: counted in the fight, and it's once a round.
 	var use := _chip_in_row(mv._card_node, "Fiery Rays", "Use (1)")
 	if use != null:
@@ -422,12 +422,12 @@ func _legendary(net, mv: Control) -> void:
 		and "LEGENDARY ACTIONS · 2 of 3 left" in labs and "Used this round" in labs
 		and net.combat_log.any(func(x): return str(x.get("text", "")) == "Arvo: Fiery Rays (a legendary action)."), [de, labs])
 	# In its lair: 4 a round, 4 Legendary Resistance a day.
-	var lair := _panel_of(mv._card_node, "Not in its lair")
+	var lair := _panel_of(mv._card_node, "In its lair (4 a round)")
 	if lair != null:
 		_tap(lair)
 	await _frames(4)
 	labs = _labels(mv._card_node)
-	ok("in its lair: 3 of 4 left, Legendary Resistance 4 of 4", dk.get("lair", false) == true and "LEGENDARY ACTIONS · 3 of 4 left" in labs and "Legendary Resistance: 4 of 4 left today" in labs and "In its lair" in labs, labs)
+	ok("in its lair: 3 of 4 left, Legendary Resistance 4 of 4", dk.get("lair", false) == true and "LEGENDARY ACTIONS · 3 of 4 left" in labs and "Legendary Resistance: 4 of 4 left today" in labs and "In its lair (4 a round)" in labs and "✓" in labs, labs)
 	# Fire Breath rolled: Used · 5–6 on its row.
 	var breath := _chip_in_row(mv._card_node, "Fire Breath", "Roll")
 	if breath != null:
@@ -465,6 +465,41 @@ func _legendary(net, mv: Control) -> void:
 	ak.r = was.y
 	ak.erase("target")
 	mv._changed()
+	# "one Claw or Tail attack" (the user's pick A, 2026-12-12): the 2024 Tarrasque's Onslaught lights
+	# its Claw and Tail rows (tagged Onslaught); a roll of one is the attack, and the lights go.
+	mv._tokens().append({"name": "Tarrasque", "art": "tarrasque", "ed": "2024", "c": 0, "r": 0, "id": "tq"})
+	mv._changed()
+	mv._sel = mv._token_index("tq")
+	mv._show_token_bar()
+	await _frames(3)
+	var DmC = load("res://ui/dm_card.gd")
+	var tq: Dictionary = mv._tokens()[mv._sel]
+	var tst: Dictionary = load("res://core/monsters.gd").of(tq)
+	var ons: Dictionary = (tst.get("legendary", []) as Array).filter(func(x): return str(x.name) == "Onslaught")[0]
+	await DmC.leg_use(mv, tq, tst, ons, DmC._state(mv, tq))
+	await _frames(3)
+	var lit_rows: Array = mv._card_node.find_children("*", "PanelContainer", true, false).filter(func(c): return c.has_meta("lit") and c.is_visible_in_tree())
+	var lit_names: Array = lit_rows.map(func(c): return _labels(c)[0] if _labels(c).size() else "")
+	labs = _labels(mv._card_node)
+	ok("Onslaught: its Claw and Tail rows lit (tagged Onslaught), not Bite; the card says roll one",
+		lit_names == ["Claw", "Tail"] and lit_rows.all(func(c): return "Onslaught" in _labels(c)) and labs.any(func(x): return x.begins_with("Roll its Claw or Tail, lit above.")), [lit_names, labs])
+	var claw_roll: Control = null
+	for l in lit_rows[0].find_children("*", "Label", true, false) if lit_rows.size() else []:
+		if l.text == "Roll":
+			claw_roll = l
+	while claw_roll != null and not (claw_roll is PanelContainer):
+		claw_roll = claw_roll.get_parent()
+	if claw_roll != null:
+		_tap(claw_roll)
+	await _frames(4)
+	labs = _labels(mv._card_node)
+	ok("…its Claw rolled: the lights go", mv._card_node.find_children("*", "PanelContainer", true, false).filter(func(c): return c.has_meta("lit") and c.is_visible_in_tree()).is_empty()
+		and labs.any(func(x): return x.begins_with("Hit: ")) and str(DmC._state(mv, tq).get("send", {}).get("attack", "")) == "Claw", labs)
+	mv._tokens().remove_at(mv._token_index("tq"))
+	mv._sel = mv._token_index("d1")
+	mv._changed()
+	mv._show_token_bar()
+	await _frames(3)
 	# Arvo's own turn: no nudge for it; its legendary actions back; its breath's d6 rolled (for the DM only).
 	net.fight_op({"op": "next"})
 	await _frames(6)

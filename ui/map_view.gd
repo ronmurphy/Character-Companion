@@ -3557,7 +3557,10 @@ func _build_picker() -> Control:
 				var cy := str(c.get_meta("year"))
 				c.visible = cr_ok and (q == "" or str(c.get_meta("name")).contains(q)) and (f.kind == "" or c.get_meta("group") == f.kind) \
 					and (f.year == "all" or cy == "" or cy == f.year)
-				(c.get_meta("tag") as Control).visible = f.year == "all" and cy != ""
+				var tg: Control = c.get_meta("tag")
+				tg.visible = f.year == "all" and cy != ""
+				var bd: Control = tg.get_meta("badge")
+				bd.visible = bd.get_meta("cr") or tg.visible
 				any = any or c.visible
 			sec[0].visible = any and int(f.cr) == 0
 			sec[1].visible = any
@@ -3664,19 +3667,26 @@ func _fill_picker(gr: GridContainer, keys: Array, year := "") -> void:
 		pic.custom_minimum_size = Vector2(52, 52) * K.S
 		pic.mouse_filter = Control.MOUSE_FILTER_PASS  # a tap on the picture adds it too, not only its name (2026-12-09)
 		pic.add_child(K.framed(monster_pic(key), 52, "circle", t) if monster_pic(key) != null else K.portrait(monster_name(key), 52, t, null, ""))
+		# Its CR, top right; with All on, the year in the same badge, its half gold for 2024 and grey
+		# for 2014 (the user's pick B, 2026-12-12: mockups/shots/app/year-badge-options.jpg).
 		var cr := _cr_of(key, year)
-		if cr >= 0:
-			var badge := K.P({"fill": Color(t.chip.fill, 0.95), "radius": 8, "border": Color(t.accent, 0.5), "bw": 1.0}, K.L(_cr_text(cr), t.fb, 10, t.accent), [4, 0, 4, 0])
-			badge.position = Vector2(34, -4) * K.S
-			badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			pic.add_child(badge)
-		# With All on: which year it is, top left ("14", "24").
-		var tag := K.P({"fill": Color(t.accent, 0.25) if year == "2024" else Color(t.chip.fill, 0.95), "radius": 8, "border": Color(t.accent if year == "2024" else t.text2, 0.6), "bw": 1.0},
-			K.L(year.substr(2), t.fb, 10, t.accent if year == "2024" else t.text2), [4, 0, 4, 0])
-		tag.position = Vector2(-4, -4) * K.S
+		var new_rules := year == "2024"
+		var tag := K.P({"fill": Color(t.accent, 0.3) if new_rules else Color(t.text2, 0.25), "radius": 8}, K.L(year.substr(2), t.fb, 10, t.accent if new_rules else t.text), [4, 0, 4, 0])
 		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tag.visible = false
-		pic.add_child(tag)
+		var parts := K.HB(0, ([K.P({}, K.L(_cr_text(cr), t.fb, 10, t.accent), [4, 0, 3, 0])] if cr >= 0 else []) + [tag])
+		var badge := K.P({"fill": Color(t.chip.fill, 0.95), "radius": 8, "border": Color(t.accent, 0.5), "bw": 1.0}, parts, [0, 0, 0, 0])
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.visible = cr >= 0  # no CR: shown only with its year (apply, below)
+		badge.set_meta("cr", cr >= 0)
+		tag.set_meta("badge", badge)
+		var corner := HBoxContainer.new()  # its right edge stays put as the year comes and goes
+		corner.alignment = BoxContainer.ALIGNMENT_END
+		corner.position = Vector2(-4, -4) * K.S
+		corner.size = Vector2(62, 0) * K.S
+		corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		corner.add_child(badge)
+		pic.add_child(corner)
 		var cell := K.VB(2, [K.center(pic), K.L(monster_name(key), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})])
 		cell.custom_minimum_size.x = 64 * K.S
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -4220,6 +4230,9 @@ func _sync_turn() -> void:
 	var key := "%s:%d:%s" % [str(f.get("id", "")), int(f.round), str(f.get("cur", ""))]
 	if str(monster_turn.get("key", "")) == key:
 		return
+	for cs in card_state.values():
+		if cs is Dictionary:
+			cs.erase("lit")  # a legendary action's lit attacks (ui/dm_card.gd) last till that turn ends
 	var e := Fight.entry(f, str(f.cur))
 	if e.is_empty() or str(e.get("dev", "")) != "":
 		monster_turn = {"key": key, "id": "", "moved": 0}

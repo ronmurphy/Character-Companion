@@ -284,7 +284,17 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 	# Its d6 at the start of this turn (core/fight.gd turn_start): "Back · d6: 5" or "d6: 3, not yet",
 	# on its own turn only (after it, the row's Used chip, or none, says it).
 	var d6 := int(fe.rolled.get(str(a.name), 0)) if rc > 0 and fe.get("rolled") is Dictionary and mv.is_turn_of(tk) else 0
+	# Lit by a legendary action that makes "one Claw or Tail attack" (leg_use; the user's pick A,
+	# 2026-12-12, mockups/shots/app/two-attacks-options.jpg): either roll is that attack, walking
+	# first as far as the action lets it ("moves up to half its Speed").
+	var lit: Dictionary = state.lit if state.get("lit") is Dictionary and str(a.name) in (state.lit.get("names", []) as Array) else {}
 	var names := K.VB(0, [K.L(str(a.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	if not lit.is_empty():
+		# Under its name, what lit it (seen: beside a wrapping name it squeezed it to a letter a line).
+		var tag := K.P({"fill": Color(t.accent, 0.25), "radius": 8, "border": t.accent, "bw": 1.0}, K.L(str(lit.get("from", "")), t.fb, 10, t.accent), [5, 0, 5, 0])
+		tag.name = "LitFor"
+		names.add_child(K.HB(0, [tag, K.expand(K.gap(0))]))
+		names.move_child(names.get_child(-1), 1)
 	if d6 > 0:
 		var dl := K.L(("d6: %d, not yet" if spent else "Back · d6: %d") % d6, t.fb, 11, t.text2 if spent else t.success)
 		dl.name = "D6"
@@ -309,8 +319,18 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 		if rc > 0 and net != null and not _fight_e(mv, tk).is_empty():
 			net.fight_op({"op": "leg", "id": str(tk.get("id", "")), "k": "spend", "name": str(a.name), "n": rc})
+	# A lit row's roll is the legendary action's attack: it walks as far as that lets it, then the
+	# lights go (after a stop for an opportunity attack they stay, with the feet it has left).
+	var walk_lit := func(near: Dictionary) -> void:
+		if lit.is_empty():
+			return
+		if near.ok:
+			state.erase("lit")
+		elif near.has("left") and state.get("lit") is Dictionary:
+			state.lit["move"] = int(near.left)
 	row.add_child(K.center_v(mv._chip(K.L("Roll", t.fb, 13, t.bg.fill2), func():
-			var near: Dictionary = await _close_in(mv, tk, a, state)
+			var near: Dictionary = await _close_in(mv, tk, a, state, int(lit.get("move", -1)))
+			walk_lit.call(near)
 			if near.ok:
 				spend.call()
 			state.lines = near.lines + (_roll(st, a, mv, state, tk) if near.ok else [])
@@ -321,7 +341,8 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			state.typing = -1
 			mv._show_token_bar(), true)))
 	row.add_child(K.center_v(mv._chip(K.L("I rolled", t.fb, 13, t.accent), func():
-			var near: Dictionary = await _close_in(mv, tk, a, state)
+			var near: Dictionary = await _close_in(mv, tk, a, state, int(lit.get("move", -1)))
+			walk_lit.call(near)
 			if not near.ok:
 				state.lines = near.lines
 				state.erase("send")
@@ -332,6 +353,11 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 				state.typing = idx
 				state.lines = []
 			mv._show_token_bar())))
+	if not lit.is_empty():
+		var lp := K.P({"fill": Color(t.accent, 0.12), "radius": 8, "border": t.accent, "bw": 2.0}, row, [10, 4, 6, 4])
+		lp.name = "Lit"
+		lp.set_meta("lit", true)
+		return lp
 	return K.P({"fill": Color(t.accent, 0.04), "radius": 8, "border": Color(t.accent, 0.3), "bw": 1.0}, row, [10, 4, 6, 4])
 
 # The token's entry in the table's fight, or {} (no table, no fight, or not in it).
@@ -369,7 +395,17 @@ static func _legendary(mv, tk: Dictionary, st: Dictionary, state: Dictionary) ->
 	else:
 		head.add_child(K.expand(K.gap(0)))
 	if Monsters.leg_uses(st).size() > 1 or lr_day.size() > 1:
-		var lc: Control = mv._chip(K.L("In its lair" if lair else "Not in its lair", t.fb, 11, t.accent if lair else t.text2), func():
+		# A tick box (the user, 2026-12-12: "a small tick box … (in lair?) and if enabled then it gets
+		# 4 instead of 3"), ticked by the DM; nothing asks at Fight!.
+		var uses := Monsters.leg_uses(st)
+		var tick := K.P({"fill": t.accent if lair else Color(0, 0, 0, 0), "radius": 3, "border": t.accent if lair else t.text2, "bw": 1.5},
+			K.L("✓" if lair else "", t.fb, 11, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [0, 0, 0, 0])
+		tick.custom_minimum_size = Vector2(16, 16) * K.S
+		tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var words := "In its lair" + ((" (%d a round)" % int(uses[1])) if legs.size() and uses.size() > 1 else "")
+		var lc := K.P({}, K.HB(6, [K.center_v(tick), K.L(words, t.fb, 11, t.accent if lair else t.text2)]), [4, 4, 2, 4])
+		lc.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(lc, func():
 			tk["lair"] = not lair
 			mv._changed()
 			mv._show_token_bar())
@@ -466,7 +502,13 @@ static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 	else:
 		state.lines = lines + [[leg_short(st, a), 15, t.text]]
 		if atts.size() > 1:
-			state.lines.append(["Roll its %s from its attacks above." % " or ".join(atts.map(func(x): return str(x.name))), 13, t.accent])
+			# "one Claw or Tail attack": those rows above light up; either roll is it (_attack_row).
+			var mm2 := RegEx.create_from_string("(?i)moves up to (half )?its speed").search(str(a.get("desc", "")))
+			var move2: int = (mv.speed_squares(tk) / (2 if mm2.get_string(1) != "" else 1)) if mm2 != null else -1
+			mv._sync_turn()  # a turn change not yet seen here would clear the lights just set
+			state["lit"] = {"names": atts.map(func(x): return str(x.name)), "from": str(a.name), "move": move2}
+			var how_far := (" It walks up to %d ft first." % (move2 * MP.feet(mv.current()))) if move2 > 0 else ""
+			state.lines.append(["Roll its %s, lit above.%s" % [" or ".join(atts.map(func(x): return str(x.name))), how_far], 13, t.accent])
 		state.erase("send")
 	state.typing = -1
 	mv._show_token_bar()
@@ -1467,6 +1509,8 @@ static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary, move
 	if r.has("opp"):
 		# It stopped on the last square in their reach, and they're asked (map_view _opp_send).
 		out.ok = false
+		if int(r.get("left", -1)) >= 0:
+			out["left"] = int(r.left)
 		var then := ("Then drag it on (up to %d ft more) and roll %s." % [int(r.left) * ft, str(a.name)]) if int(r.get("left", -1)) > 0 \
 			else ("Then roll %s." % str(a.name)) if int(r.get("left", -1)) == 0 else "Roll again once they've answered: it walks on."
 		out.lines.append(["Stops as it leaves %s's reach: an opportunity attack? %s" % [str(r.opp), then], 13, t.accent])
