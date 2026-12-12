@@ -445,15 +445,26 @@ func _legendary(net, mv: Control) -> void:
 	var r := nd.get_global_rect() if nd != null else Rect2()
 	ok("…in the map's corner, away from the column", r.size.x > 0 and r.position.x > mv.column_rect().end.x and r.end.y <= mv.get_global_rect().end.y, [r, mv.column_rect()])
 	var pounce := _panel_of(nd, "Pounce")
+	dk["target"] = "k1"  # the kobold, 3 squares off: Pounce walks up to half its Speed (4 squares) first
+	var was := Vector2i(int(dk.c), int(dk.r))
 	if pounce != null:
 		_tap(pounce)
+	await create_timer(1.2).timeout
 	await _frames(6)
+	var ak: Dictionary = mv._tokens()[mv._token_index("d1")]
+	ok("Pounce off its turn: it walks into its Rend's reach of the kobold (half its Speed at most), still the goblin's turn",
+		Vector2i(int(ak.c), int(ak.r)) != was and _labels(mv._card_node).any(func(x): return x.begins_with("Moves ") and x.ends_with(" to Kobold.")) and str(net.fight.cur) == "g1"
+		and mv.reaches(ak, mv._tokens()[mv._token_index("k1")], 2), [ak, _labels(mv._card_node)])
 	de = _entry(net, "d1")
 	labs = _labels(mv._card_node)
 	ok("a tap on Pounce: used (2 now), the nudge goes, Arvo's card says so", int(de.get("leg", 0)) == 2 and _nudge(mv) == null and str(mv._tokens()[mv._sel].get("id", "")) == "d1"
 		and labs.any(func(x): return x.begins_with("Arvo: Pounce, a legendary action · 2 of 4 left")), [de.get("leg"), labs])
 	ok("…and its \"makes one Rend attack\" rolls its Rend", labs.any(func(x): return x.begins_with("Moves up to half its Speed")) and labs.any(func(x): return x.begins_with("Hit: "))
 		and str(load("res://ui/dm_card.gd")._state(mv, dk).get("send", {}).get("attack", "")) == "Rend", labs)
+	ak.c = was.x  # back where it was (the boar's charge later runs along row 3)
+	ak.r = was.y
+	ak.erase("target")
+	mv._changed()
 	# Arvo's own turn: no nudge for it; its legendary actions back; its breath's d6 rolled (for the DM only).
 	net.fight_op({"op": "next"})
 	await _frames(6)

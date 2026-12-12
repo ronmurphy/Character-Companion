@@ -455,7 +455,10 @@ static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 	if not att.is_empty():
 		if att != a:
 			lines.append([leg_short(st, a), 13, t.text2])
-		var near: Dictionary = await _close_in(mv, tk, att, state)
+		# "moves up to half its Speed, and it makes one Rend attack": it walks that far first.
+		var mm := RegEx.create_from_string("(?i)moves up to (half )?its speed").search(str(a.get("desc", ""))) if att != a else null
+		var move: int = (mv.speed_squares(tk) / (2 if mm.get_string(1) != "" else 1)) if mm != null else -1
+		var near: Dictionary = await _close_in(mv, tk, att, state, move)
 		state.lines = lines + near.lines + (_roll(st, att, mv, state, tk) if near.ok else [])
 		if not near.ok:
 			state.erase("send")
@@ -1402,7 +1405,8 @@ static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dic
 # Its melee attack on its turn: it walks into reach first (the user, 2026-12-07; map_view
 # walk_into_reach, 5e's rules). {lines: shown before the roll, ok: false when it can't reach (Roll
 # again rolls anyway: a reach weapon, or the DM's call)}.
-static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary) -> Dictionary:
+# move: squares it may move off its turn first (a legendary Pounce: half its Speed), -1 none.
+static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary, move := -1) -> Dictionary:
 	var out := {"lines": [], "ok": true}
 	var t: Dictionary = mv.t
 	var aim := str(tk.get("target", ""))
@@ -1440,13 +1444,13 @@ static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary) -> D
 		return out
 	var who := str(toks[j].get("name", ""))
 	# Not its turn (an opportunity attack, or no fight running): it stays put, and the card says so.
-	if not mv.is_turn_of(tk):
+	if not mv.is_turn_of(tk) and move < 0:
 		var net = TableNet.running(mv.get_tree())
 		var why := "it isn't its turn" if net != null and net.in_fight() else "no fight is running (Fight! starts one)"
 		var where := ("%s is behind a wall" % who) if far0 <= reach else ("%s is %d squares away" % [who, far0])
 		out.lines.append(["%s: it doesn't move, %s." % [where, why], 13, t.accent])
 		return out
-	var r: Dictionary = await mv.walk_into_reach(i, j, reach)
+	var r: Dictionary = await mv.walk_into_reach(i, j, reach, move)
 	if int(r.get("doors", 0)) > 0:
 		out.lines.append(["Opens the door." if int(r.doors) == 1 else "Opens %d doors." % int(r.doors), 13, t.text2])
 	if r.has("bash"):

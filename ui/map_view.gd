@@ -4416,9 +4416,10 @@ func allowed_squares(tk: Dictionary) -> int:
 
 # The monster at index i walks into reach of token j (core/fight.gd approach), a square at a
 # time so everyone can follow it. {moved (squares), reached, far (squares left between them)}.
+# budget: squares it may move off its turn (a legendary action's "moves up to half its Speed").
 var _walking := false  # a walk under way (a second Move tapped meanwhile waits for none)
 
-func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
+func walk_into_reach(i: int, j: int, reach: int, budget := -1) -> Dictionary:
 	var toks := _tokens()
 	var bench := _bench()
 	if i < 0 or j < 0 or i >= toks.size() or j >= toks.size() or bench.has(i) or bench.has(j) or _walking:
@@ -4443,12 +4444,13 @@ func walk_into_reach(i: int, j: int, reach: int) -> Dictionary:
 	var cols := int(g.get("across", 0))
 	var rows := int(g.get("down", 0))
 	var opens := opens_doors(tk)
-	var res := Fight.approach(from, _span(tk), goal, reach, foes, others, cols, rows, squares_left(tk), walls, Walls.nogo_of(current()), opens)
+	var sq := squares_left(tk) if budget < 0 else budget
+	var res := Fight.approach(from, _span(tk), goal, reach, foes, others, cols, rows, sq, walls, Walls.nogo_of(current()), opens)
 	# A locked door in the way (for a bear, any shut one): it bashes it, its action (the user,
 	# 2026-12-10: "some enemies could Bash open the door (a Str DC check), same for some larger
 	# animals, bears"; core/checks.gd), when that gets it there, or closer than the way round.
 	if not res.reached and Checks.can_bash(tk):
-		var res2 := Fight.approach(from, _span(tk), goal, reach, foes, others, cols, rows, squares_left(tk), walls, Walls.nogo_of(current()), true, true)
+		var res2 := Fight.approach(from, _span(tk), goal, reach, foes, others, cols, rows, sq, walls, Walls.nogo_of(current()), true, true)
 		var n := _span(tk)
 		var after := func(x: Dictionary) -> int:  # squares between them where its walk ends
 			var e: Vector2i = x.path[x.path.size() - 1] if x.path.size() else from
