@@ -11,6 +11,7 @@ const ImportDDB := preload("res://core/import_ddb.gd")
 const SRDItems := preload("res://core/srd_items.gd")
 const ItemRules := preload("res://core/item_rules.gd")
 const ItemPlay := preload("res://core/item_play.gd")
+const ItemSpells := preload("res://core/item_spells.gd")
 
 # Damage: temporary HP soaks it first; current HP stops at 0. Down at 0 HP, damage is a failed
 # death save (a critical hit two); damage of your hit point maximum or more, left over once you're
@@ -404,6 +405,7 @@ static func short_rest(ch: Dictionary) -> Array:
 static func long_rest(ch: Dictionary) -> Array:
 	Effects.rest(ch, true)
 	ItemPlay.rest(ch, true)
+	ItemSpells.rest(ch)  # once a dawn: back
 	for t in trackers(ch):
 		set_used(ch, t.key, 0)
 	var regained := recharge_items(ch, true)
@@ -454,6 +456,8 @@ static func cast_options(ch: Dictionary, i: int) -> Array:
 static func cast(ch: Dictionary, i: int, at_level := -1) -> int:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
 	var lv := int(U.num(sp.get("level")))
+	if sp.get("item") is Dictionary:  # from an item (core/item_spells.gd): its charges, the scroll
+		return int(sp.item.get("level", lv)) if ItemSpells.spend(ch, sp.item) else -1
 	var u = sp.get("uses")
 	if u is Dictionary and U.num(u.get("max")) > 0:
 		if int(U.num(u.get("used"))) >= int(U.num(u.max)):
@@ -471,6 +475,8 @@ static func cast(ch: Dictionary, i: int, at_level := -1) -> int:
 # Whether cast(ch, i, at_level) would work, spending nothing (the target is asked first).
 static func can_cast(ch: Dictionary, i: int, at_level := -1) -> bool:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
+	if sp.get("item") is Dictionary:
+		return ItemSpells.can(ch, sp.item)
 	var u = sp.get("uses")
 	if u is Dictionary and U.num(u.get("max")) > 0:
 		return int(U.num(u.get("used"))) < int(U.num(u.max))

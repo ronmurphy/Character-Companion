@@ -401,6 +401,12 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var out: Dictionary = s.duplicate()
 		out["computed"] = {"ability": ab, "dc": _spell_dc(x, ab), "toHit": _spell_atk(x, ab) if U.truthy(s.get("attack")) else null,
 			"damage": dmg, "range": rng, "rangeText": range_text(rng), "rangeOnly": range_text(rng, false), "areaText": area_text(rng)}
+		var isp = s.get("item")
+		if isp is Dictionary:  # cast from an item (core/item_spells.gd): its own save DC and attack bonus
+			if isp.get("dc") != null:
+				out.computed.dc = int(isp.dc)
+			if isp.get("atk") != null and out.computed.toHit != null:
+				out.computed.toHit = int(isp.atk)
 		spells.append(out)
 
 	# Attacks: equipped weapons, unarmed strike, attack cantrips

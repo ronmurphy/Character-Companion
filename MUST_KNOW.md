@@ -200,6 +200,11 @@ lists them under ITEMS IN PLAY, a bonus-action one is in the turn's Bonus list, 
 "Use an object" (the user's picks, 2026-12-13). While on they reach the sheet as modifiers
 (`ItemPlay.mods` in `active_modifiers`) and the d20 rolls (`ItemPlay.adv_for` in `d20_effects`);
 rests and the fight's end end them. `tests/item_play_check.gd`.
+Spells cast from items (wands, staffs, rings, scrolls) are `core/item_spells.gd` (`SPELLS`, by year,
+checked against every item's text): the turn's Cast a spell (FROM YOUR ITEMS), Use an object and
+the item's card cast them through `sheet.gd cast_from_item`, which adds the free rules' spell to the
+character's spells for the cast only (`item: {…}`: its DC, attack bonus, charges) and runs `_cast`.
+A spell with `item` is never the character's own: skip it in lists of their spells.
 
 **On the device**
 

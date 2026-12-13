@@ -32,11 +32,12 @@ const PARTS := {
 		["me", "Your picture: tap it for your actions, and Sheet › for the whole sheet (rolls, hit points, spells).", false, "next"],
 		["abilities", "Tap any number to roll it. Hold it to see where it comes from.", false, "next"],
 		["hp", "Took a hit, or got healed? − and + change your hit points.", false, ""],
+		["status", "Status: what's on you. + adds advantage, a condition, Rage, or a magic item you switch on (a Flame Tongue's flames, Boots of Speed); a potion you drink shows here while it lasts.", false, ""],
 		["join", "Join: find your DM's table on the same Wi-Fi. Your token goes on their map.", false, ""],
 		["together", "Play together: find your DM's table on the same Wi-Fi. Your token goes on their map.", false, ""],
 		["tabs", "Your spells, skills, features, gear and notes.", false, "next"],
 		["ask", "Ask: a rules question, answered from the free rules.", false, ""],
-		["", "In a fight, your turn comes up at the bottom of the screen: tap what you do, and End turn when you're done.", true, ""]],
+		["", "In a fight, your turn comes up at the bottom of the screen: tap what you do, and End turn when you're done. Your potions and magic items are in Bonus and in Action › Use an object.", true, ""]],
 	"dm_list": [
 		["dm", "The DM starts here: your maps, the monsters and the fight. No sheet needed.", true, "go"],
 		["gear", "Settings: dice, sounds, and whether a monster's turn asks who it attacks. Show me around, in here, starts this again.", false, "go"]],

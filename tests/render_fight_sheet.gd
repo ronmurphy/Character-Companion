@@ -26,7 +26,7 @@ func _run() -> void:
 	if OS.get_environment("SIZE") != "":
 		var p := OS.get_environment("SIZE").split("x")
 		sz = Vector2i(int(p[0]), int(p[1]))
-	for spec in ["locknot", "lockused", "lockfrozen", "sheetturn", "pad", "actions", "pick", "pickfar", "slotask", "down", "stable", "pickpic", "areapic", "bonus", "bonusstep", "healpick", "offhand", "offhandstep", "actionlist", "gearlist", "actionused", "itembonus", "itemgear"]:
+	for spec in ["locknot", "lockused", "lockfrozen", "sheetturn", "pad", "actions", "pick", "pickfar", "slotask", "down", "stable", "pickpic", "areapic", "bonus", "bonusstep", "healpick", "offhand", "offhandstep", "actionlist", "gearlist", "actionused", "itembonus", "itemgear", "itemcast", "itemcaststep"]:
 		if only.size() and not (spec in only):
 			continue
 		# down: at 0 HP on my turn, 1 success and 1 fail: the Hit Points card and the strip's death save.
@@ -35,6 +35,22 @@ func _run() -> void:
 		if spec in ["itembonus", "itemgear"]:
 			ch = base.duplicate(true)
 			load("res://tests/render_status.gd").give_items(ch)
+		if spec in ["itemcast", "itemcaststep"]:
+			# Casting from items (2026-12-13): a Wand of Fireballs (5 of 7 charges), a Staff of Healing,
+			# a scroll of Web and one whose spell isn't named.
+			ch = base.duplicate(true)
+			for it in ch.get("items", []):
+				it["attuned"] = false
+			var SRD = load("res://core/srd_items.gd")
+			for n in ["Wand of Fireballs", "Staff of Healing"]:
+				var d: Dictionary = SRD.find(n, load("res://core/edition.gd").of(ch))
+				d["equipped"] = true
+				var id: String = load("res://core/play.gd").add_item(ch, d)
+				load("res://core/play.gd").set_attuned(ch, id, true)
+				if n == "Wand of Fireballs":
+					load("res://core/play.gd").item(ch, id).charges["used"] = 2
+			ch.items.append({"id": "sc1", "name": "Spell Scroll (Web)", "quantity": 1, "type": "Scroll"})
+			ch.items.append({"id": "sc2", "name": "Spell Scroll (1st Level)", "quantity": 1, "type": "Scroll"})
 		if spec in ["down", "stable"]:
 			ch = base.duplicate(true)
 			if not (ch.get("state") is Dictionary):
@@ -144,6 +160,16 @@ func _run() -> void:
 				ui._bonus_list()
 			else:
 				ui._gear_list()
+		if spec in ["itemcast", "itemcaststep"]:
+			for k in 3:
+				await process_frame
+			if spec == "itemcast":
+				ui._spell_list("action")
+			else:
+				for o in load("res://core/item_spells.gd").options(ch):
+					if str(o.spell) == "Fireball":
+						ui._ic_n = 2
+						ui._item_cast(o)
 		if spec in ["bonus", "bonusstep"]:
 			# The Bonus action list (the user's pick, 2026-12-08: A), and Healing Light's second step
 			# with two other players at the table (an upright screen: the card at the bottom).

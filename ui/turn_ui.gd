@@ -21,6 +21,7 @@ const DeathSaves := preload("res://ui/death_saves.gd")
 const Bonus := preload("res://core/bonus.gd")
 const GearUse := preload("res://core/gear_use.gd")
 const ItemPlay := preload("res://core/item_play.gd")
+const ItemSpells := preload("res://core/item_spells.gd")
 const Effects := preload("res://core/effects.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const PREFS := "user://app.cfg"
@@ -1754,7 +1755,15 @@ func _gear_list() -> void:
 	var magic := _magic_rows()
 	if opts.is_empty() and magic.is_empty():
 		body.append(K.L("Nothing in your pack does something in a fight by itself (caltrops, ball bearings, acid, alchemist's fire, holy water, oil, a net, a hunting trap, a healer's kit, antitoxin).", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	# One list, scrolled when long: the magic items first (the user's pick C, 2026-12-13: what you
+	# switch on or cast with your action), then the pack's gear.
 	var list := K.VB(6)
+	if magic.size():
+		list.add_child(K.L("MAGIC ITEMS", t.fb, 11, t.text2))
+		for m in magic:
+			list.add_child(m)
+		if opts.size():
+			list.add_child(K.L("IN YOUR PACK", t.fb, 11, t.text2))
 	for e in opts:
 		var words := K.VB(2, [K.L("%s%s" % [str(e.gear.name), (" ×%d" % int(e.qty)) if int(e.qty) > 1 else ""], t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
 			K.L(str(e.text), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
@@ -1762,21 +1771,16 @@ func _gear_list() -> void:
 		var go: Control = _chip(str(e.gear.btn), _gear_do.bind(e), true, 14)
 		go.name = "Gear_" + str(e.gear.name).replace(" ", "").replace("'", "")
 		list.add_child(K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, K.HB(8, [words, K.center_v(go)]), [10, 6, 8, 6]))
-	if opts.size() > 3:
+	var n := opts.size() + magic.size()
+	if n > 3:
 		var sc := ScrollContainer.new()
 		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		sc.custom_minimum_size.y = minf(get_viewport_rect().size.y * 0.55, (opts.size() * 90 + 20) * K.S)
+		sc.custom_minimum_size.y = minf(get_viewport_rect().size.y * 0.55, (n * 90 + 40) * K.S)
 		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sc.add_child(list)
 		body.append(sc)
-	elif opts.size():
+	elif n:
 		body.append(list)
-	if magic.size():
-		# Magic items (the user's pick C, 2026-12-13): what you switch on with your action.
-		var ml := K.VB(6, [K.L("MAGIC ITEMS", t.fb, 11, t.text2)])
-		for m in magic:
-			ml.add_child(m)
-		body.append(ml)
 	_popup("Use an object", body, [["Something else", func():
 		net.turn_use("action", "Use an object")
 		_close_pop()], ["Back", _action_list]], false, "your action", true)
@@ -1837,6 +1841,11 @@ func _gear_do(e: Dictionary) -> void:
 # Magic action (2024) (core/item_play.gd), each with what it does and its button.
 func _magic_rows() -> Array:
 	var out := []
+	# Spells cast from items (the user's pick C, 2026-12-13): the item, then its spell.
+	for o in ItemSpells.options(ch):
+		var ct := str(o.sp.get("castingTime", "1 action")).to_lower()
+		if not (ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") or ct.contains("bonus")):
+			out.append(_item_spell_row(o))
 	for w in ItemPlay.switches(ch):
 		var we: Dictionary = w.e
 		if str(we.get("off" if w.on else "on", "")) != "action":
@@ -2190,12 +2199,102 @@ func _spell_list(kind: String) -> void:
 		flow.add_child(c)
 	if flow.get_child_count() == 0:
 		flow.add_child(K.L("No prepared spells cast with %s." % ("a bonus action" if kind == "bonus" else "an action"), t.fb, 13, t.text2))
+	var body: Array = [flow]
+	# From your items (the user's pick A, 2026-12-13; core/item_spells.gd): wands, staffs, scrolls.
+	var rows := _item_spell_rows(kind)
+	if rows.size():
+		var il := K.VB(6, [K.L("FROM YOUR ITEMS", t.fb, 11, t.text2)])
+		for r in rows:
+			il.add_child(r)
+		if rows.size() > 3:
+			var sc := ScrollContainer.new()
+			sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+			sc.custom_minimum_size.y = minf(get_viewport_rect().size.y * 0.45, (rows.size() * 64 + 30) * K.S)
+			il.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			sc.add_child(il)
+			body.append(sc)
+		else:
+			body.append(il)
 	var just := func():
 		if _blocked("bonus" if kind == "bonus" else "cast"):
 			return
 		net.turn_use("bonus" if kind == "bonus" else "action", "Bonus: a spell" if kind == "bonus" else "Cast a spell")
 		_close_pop()
-	_popup("Cast a spell" + (" (bonus action)" if kind == "bonus" else ""), [flow], [["Just mark it", just]], false)
+	_popup("Cast a spell" + (" (bonus action)" if kind == "bonus" else ""), body, [["Just mark it", just]], false)
+
+# The spells your items cast with an action (kind "action") or a bonus action: a row each, its item,
+# DC and charges; a tap casts it (several charges: how many first). [] when none.
+func _item_spell_rows(kind: String) -> Array:
+	var out := []
+	for o in ItemSpells.options(ch):
+		var ct := str(o.sp.get("castingTime", "1 action")).to_lower()
+		if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") or ct.contains("bonus") != (kind == "bonus"):
+			continue
+		out.append(_item_spell_row(o))
+	return out
+
+func _item_spell_row(o: Dictionary) -> Control:
+	var why := ItemSpells.why_not(ch, o)
+	var name := str(o.spell) if str(o.spell) != "" else str(o.item)
+	var lv := int(o.sp.get("level", 0)) if not o.sp.is_empty() else 0
+	var head := K.HB(8, [K.L(name + ("" if lv == 0 or str(o.spell) == "" else "  · " + _nth(ItemSpells.level_for(o, ItemSpells.least(o)))), t.fb, 16, t.text if why == "" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+	if int(o.max) > 0 and int(o.max) <= 7:  # more would squeeze the name (its line says how many)
+		head.add_child(K.center_v(K.pips(int(o.max), int(o.left), t.accent, Color(t.accent, 0.5), 4.5, "diamond")))
+	var words := K.VB(2, [head, K.L(ItemSpells.line(o) if why == "" or str(o.spell) != "" else why, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	if str(o.more.get("note", "")) != "":
+		var nt := str(o.more.note)
+		words.add_child(K.L(nt[0].to_upper() + nt.substr(1), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if why != "" and str(o.spell) != "":
+		words.add_child(K.L(why, t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var go: Control = _chip("Cast ›" if ItemSpells.most(o) > ItemSpells.least(o) else "Cast", _item_cast.bind(o), why == "", 14)
+	go.name = "ItemCast_" + name.replace(" ", "")
+	if why != "":
+		go.modulate.a = 0.45
+	return K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, K.HB(8, [words, K.center_v(go)]), [10, 6, 8, 6])
+
+# Cast it: more charges for a higher level asks how many first (the picture's stepper), then the
+# sheet casts it (ui/sheet.gd cast_from_item), which marks the turn as any spell does.
+var _ic_n := 0
+func _item_cast(o: Dictionary) -> void:
+	var why := ItemSpells.why_not(ch, o)
+	var sh = _sheet()
+	if why != "" or sh == null:
+		if why != "":
+			_bonus_toast(str(o.item), why)
+		return
+	var lo := ItemSpells.least(o)
+	var hi := ItemSpells.most(o)
+	if hi <= lo:
+		_close_pop()
+		sh.cast_from_item(o, lo)
+		return
+	_ic_n = clampi(_ic_n, lo, hi) if _ic_n > 0 else lo
+	var step := maxi(1, int(o.cost)) if o.more.get("per_level", false) else 1
+	var lab := K.L("", t.fb, 15, t.text)
+	var show := func():
+		var lv := ItemSpells.level_for(o, _ic_n)
+		var dm = o.sp.get("damage")
+		var dice := ""
+		if dm is Dictionary and str(dm.get("dice", "")) != "":
+			dice = " · %s %s" % [str(sh.dice_at(o.sp, str(dm.dice), lv)), str(dm.get("type", ""))]
+		lab.text = "%d charge%s · level %d%s" % [_ic_n, "" if _ic_n == 1 else "s", lv, dice]
+	show.call()
+	var less := _chip("−", func():
+		_ic_n = maxi(lo, _ic_n - step)
+		show.call(), false, 16)
+	var more := _chip("+", func():
+		_ic_n = mini(hi, _ic_n + step)
+		show.call(), false, 16)
+	var body := [K.L("%s · %s" % [str(o.spell), ItemSpells.line(o)], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+		K.HB(10, [K.center_v(less), K.center_v(lab), K.center_v(more)])]
+	for k in ["note", "item_note"]:
+		if str(o.more.get(k, "")) != "":
+			var nt := str(o.more[k])
+			body.append(K.L(nt[0].to_upper() + nt.substr(1), t.fb, 12, t.accent if k == "note" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	_popup("%s from the %s" % [str(o.spell), str(o.item).to_lower().get_slice(" of ", 0)], body, [["Cast", func():
+		_close_pop()
+		sh.cast_from_item(o, _ic_n)], ["Back", _spell_list.bind("bonus" if str(o.sp.get("castingTime", "")).to_lower().contains("bonus") else "action")]], true, "charges", true)
 
 # End turn: a line for the history ("Snag: 2 attacks, moved 25 ft, Second Wind"), then Next.
 func _end_turn() -> void:

@@ -37,6 +37,7 @@ const TableButton := preload("res://ui/table_button.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const ItemRules := preload("res://core/item_rules.gd")
 const ItemPlay := preload("res://core/item_play.gd")
+const ItemSpells := preload("res://core/item_spells.gd")
 const InApp := preload("res://core/in_app.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
@@ -77,6 +78,7 @@ func setup(character: Dictionary, store = null) -> Control:
 	# Spells with no text (a PDF imported before the app had the free rules' spells): filled now;
 	# and those filled from the other edition's free rules (left at a DM's table): refilled.
 	var moved := SrdSpells.follow(ch)
+	ItemSpells.clean(ch)  # a spell from an item left by a cast that didn't finish
 	if (SrdSpells.fill(ch) > 0 or moved) and storage != null:
 		storage.save(ch)
 	_ed_seen = Edition.of(ch)
@@ -312,7 +314,7 @@ func _fill_status(flow: HFlowContainer) -> void:
 	add.custom_minimum_size = Vector2(34, 34) * K.S
 	add.tooltip_text = "Add a status"
 	K.on_tap(add, _status_menu)
-	flow.add_child(add)
+	flow.add_child(K.tour(add, "status"))  # the intro tour (ui/tour.gd)
 
 # What's on, in the row's order: [{key (the icon), name (the tooltip), col, info (a tap), badge}].
 # Advantage and disadvantage can't both be on, so at most 18; 9 fit across a phone.
@@ -2599,6 +2601,8 @@ func _page_spells(page: VBoxContainer) -> void:
 			page.add_child(K.L(txt, t.fb, 13, t.danger if over else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var by := {}
 	for i in s.spells.size():
+		if s.spells[i].get("item") is Dictionary:
+			continue  # one being cast from an item (cast_from_item): not the character's own
 		if spell_view == "ready" and not s.spells[i].prepared:
 			continue
 		if spell_view == "rituals" and not Play.can_ritual(ch, i):
@@ -3226,7 +3230,12 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		var netj = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 		jump_go = netj != null and netj.role != "" and str(netj.shared_file) != "" and not load("res://ui/table_map.gd").my_token(netj).is_empty()
 		lines.append(["Teleport: move your token to a lit square on the map, up to %d ft away" % jump_ft if jump_go else "You teleport up to %d ft, to a space you can see" % jump_ft, t.accent])
-	var head: String = sp.name + at + (" · level %d slot" % got if got > 0 and int(sp.level) > 0 and ch.spells[i].get("uses") == null else "")
+	var isp = ch.spells[i].get("item")
+	var head: String = sp.name + at + (" · level %d slot" % got if got > 0 and int(sp.level) > 0 and ch.spells[i].get("uses") == null and not (isp is Dictionary) else "")
+	if isp is Dictionary:  # from an item (core/item_spells.gd)
+		head = sp.name + at + (" · level %d" % got if got > int(sp.level) else "")
+		lines.append([("From %s: the scroll is used up." % isp.name) if isp.get("scroll", false) else ("From %s%s." % [isp.name,
+			(": %d charge%s spent" % [int(isp.n), "" if int(isp.n) == 1 else "s"]) if int(isp.n) > 0 else ""]), t.text2])
 	if lines.is_empty():
 		lines.append(["Cast." if int(sp.level) == 0 else "Slot spent.", t.text])
 	if unseen.size():
@@ -3461,6 +3470,52 @@ func rail_cast(i: int) -> void:
 				"No level %d slots left. Cast it with a higher slot?" % int(s.spells[i].level), btns))
 			return
 	_cast(i, lv if lv > 0 and ch.spells[i].get("uses") == null else -1)
+
+# Cast a spell from an item (core/item_spells.gd; the user's picks A and C, 2026-12-13): the free
+# rules' spell joins the character's spells for the cast (the item's DC and attack bonus, its
+# charges instead of a slot: core/play.gd cast), goes through _cast like any spell (placed, aimed,
+# rolled, sent to the DM), and leaves again. n: the charges spent. A scroll of a higher level than
+# you can cast asks for the spellcasting check first (both years; a failure loses the scroll).
+func cast_from_item(o: Dictionary, n: int) -> void:
+	var why := ItemSpells.why_not(ch, o)
+	if why != "":
+		_toast(str(o.item), why, "")
+		return
+	var e := ItemSpells.spell_entry(ch, o, n)
+	if e.is_empty():
+		return
+	if o.scroll and int(o.sp.get("level", 0)) > _top_slot():
+		var ab := str(e.get("ability", "int"))
+		var dc := 10 + int(o.sp.level)
+		var r: Array = await _d20("check", ab, int(s.abilities[ab].mod), "%s check: DC %d" % [Rules.FULL[ab].capitalize(), dc])
+		if r.is_empty():
+			return
+		if int(r[1]) < dc:
+			var it = Play.item(ch, str(o.id))
+			if it is Dictionary:
+				it["quantity"] = maxi(0, int(U.num(it.get("quantity", 1))) - 1)
+			_changed()
+			_toast(str(o.item), r[3] + [[r[0], t.text], ["Under DC %d: the spell fades from the scroll, and the scroll crumbles." % dc, t.danger]], [[str(r[1]), t.danger]])
+			return
+	if not (ch.get("spells") is Array):
+		ch["spells"] = []
+	ch.spells.append(e)
+	s = Rules.compute(ch)
+	await _cast(ch.spells.size() - 1, int(e.item.level))
+	ch.spells.erase(e)
+	_changed()
+
+# The highest spell slot level the character has (pact slots too), 0 with none.
+func _top_slot() -> int:
+	var top := 0
+	var slots := U.dg(ch, "spellSlots")
+	for sl in U.ag(slots, "standard"):
+		if U.num(sl.get("max")) > 0:
+			top = maxi(top, int(U.num(sl.level)))
+	var pact = slots.get("pact")
+	if pact is Dictionary and U.num(pact.get("max")) > 0:
+		top = maxi(top, int(U.num(pact.get("level"))))
+	return top
 
 # Placing an area spell: at a table, as a player, on your turn in a fight or any time outside one
 # (last night's downside: a Fireball to open a fight went to one target).
@@ -4207,6 +4262,8 @@ func _item_build(v: VBoxContainer) -> void:
 			K.center_v(_step_btn("+", func(): Play.set_charges_used(ch, _item_id, int(U.num(c.used)) - 1); _gear_save(); _pop_redraw()))]))
 		_item_spend = clampi(_item_spend, 1, maxi(1, left))
 		var row := K.HB(8)
+		if ItemSpells.family(str(it.name)) != "":
+			row.visible = false  # its charges cast its spells (below), not a plain "Use"
 		if use.has("each") and left > 1:
 			# How many charges: more charges, more darts.
 			row.add_child(_step_btn("−", func(): _item_spend = maxi(1, _item_spend - 1); _pop_redraw()))
@@ -4239,6 +4296,32 @@ func _item_build(v: VBoxContainer) -> void:
 						_gear_save()))
 			row.add_child(_small_btn("Use one", _use_item.bind(false)))
 		v.add_child(row)
+	# Its spells (core/item_spells.gd): cast from here outside a fight too (in one, the turn's Cast a
+	# spell and Use an object list them).
+	for o in ItemSpells.options(ch).filter(func(x): return str(x.id) == _item_id):
+		var why := ItemSpells.why_not(ch, o)
+		var lo := ItemSpells.least(o)
+		var hi := ItemSpells.most(o)
+		var n := clampi(_item_spend, lo, hi) if hi > lo else lo
+		var step := maxi(1, int(o.cost)) if o.more.get("per_level", false) else 1
+		var row := K.HB(8)
+		var what := str(o.spell) if str(o.spell) != "" else "Its spell"
+		if str(o.spell) != "" and int(o.sp.get("level", 0)) > 0:
+			what += " · level %d" % ItemSpells.level_for(o, n)
+		if int(o.cost) > 0:
+			what += " · %d charge%s" % [n, "" if n == 1 else "s"]
+		if hi > lo:
+			row.add_child(_step_btn("−", func(): _item_spend = maxi(lo, n - step); _pop_redraw()))
+		row.add_child(K.expand(K.center_v(K.L(what, t.fb, 13, t.text if why == "" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))))
+		if hi > lo:
+			row.add_child(_step_btn("+", func(): _item_spend = mini(hi, n + step); _pop_redraw()))
+		if why == "":
+			row.add_child(_small_btn("Cast", func():
+				_close_pop()
+				cast_from_item(o, n)))
+		v.add_child(row)
+		if why != "":
+			v.add_child(K.L(why, t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if U.truthy(it.get("requiresAttunement")) or U.truthy(it.get("attuned")):
 		var att := U.truthy(it.get("attuned"))
 		var note := K.L("Attuned" if att else "%d of %d slots used" % [Play.attuned_count(ch), Play.ATTUNE_MAX], t.fb, 12, t.text2)

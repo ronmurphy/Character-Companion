@@ -11,6 +11,7 @@ const SRD := preload("res://core/srd_items.gd")
 const ItemRules := preload("res://core/item_rules.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const Bonus := preload("res://core/bonus.gd")
+const ItemSpells := preload("res://core/item_spells.gd")
 
 var fails := 0
 
@@ -64,6 +65,97 @@ func row(ch: Dictionary, name: String) -> Dictionary:
 		if str(e.name).begins_with(name):
 			return e
 	return {}
+
+# Spells cast from items (core/item_spells.gd; the user's picks A and C, 2026-12-13): a wizard with a
+# Wand of Fireballs and two scrolls; cast through the sheet as the turn strip does.
+func item_spells(y: String) -> void:
+	var ch := hero(y)
+	ch.classes = [{"name": "Wizard", "level": 5, "hitDie": 6, "hitDiceUsed": 0, "spellcasting": {"ability": "int"}}]
+	ch["spellSlots"] = {"standard": [{"level": 1, "max": 4, "used": 0}, {"level": 2, "max": 3, "used": 0}, {"level": 3, "max": 2, "used": 0}]}
+	var wf := add(ch, "Wand of Fireballs", false)
+	var wi: Dictionary = Play.item(ch, wf)
+	var os := ItemSpells.options(ch).filter(func(o): return str(o.id) == wf)
+	ok(y + " the wand casts Fireball, DC 15", os.size() == 1 and str(os[0].spell) == "Fireball" and int(os[0].dc) == 15, os)
+	if os.is_empty():
+		return
+	var o: Dictionary = os[0]
+	ok(y + " 7 charges", int(o.max) == 7 and int(o.left) == 7, [o.left, o.max])
+	# 2014: as many charges as it has (7: a level 9 Fireball); 2024: no more than 3.
+	ok(y + " 1 charge: level 3; 3 charges: level 5; at most %d" % (7 if y == "2014" else 3), ItemSpells.level_for(o, 1) == 3 and ItemSpells.level_for(o, 3) == 5 and ItemSpells.most(o) == (7 if y == "2014" else 3),
+		[ItemSpells.level_for(o, 3), ItemSpells.most(o)])
+	ok(y + " its line", ItemSpells.line(o) == "Wand of Fireballs · DEX DC 15 · 7 of 7 charges", ItemSpells.line(o))
+	# The spell as the sheet sees it: the wand's DC, not the wizard's.
+	var e := ItemSpells.spell_entry(ch, o, 2)
+	ch.spells.append(e)
+	var c := Rules.compute(ch)
+	ok(y + " cast from the wand: DC 15 (the wizard's is 11)", int(c.spells[-1].computed.dc) == 15 and int(c.casting[0].dc) == 11, [c.spells[-1].computed.dc, c.casting[0].dc])
+	ok(y + " Play.cast: level 4, 2 charges spent, no slot", Play.cast(ch, ch.spells.size() - 1) == 4 and int(wi.charges.used) == 2 and int(ch.spellSlots.standard[2].used) == 0, [wi.charges, ch.spellSlots])
+	ch.spells.pop_back()
+	# Through the sheet (no table: nothing to place or aim): rolled, charges spent, gone from the spells.
+	var Sheet = load("res://ui/sheet.gd")
+	var sh = Sheet.new()
+	sh.setup(ch)
+	root.add_child(sh)
+	await process_frame
+	o = ItemSpells.options(ch).filter(func(x): return str(x.id) == wf)[0]
+	await sh.cast_from_item(o, 1)
+	ok(y + " the sheet cast it: one more charge, not left among the spells", int(wi.charges.used) == 3 and not ch.spells.any(func(sp): return sp.get("item") is Dictionary), [wi.charges, ch.spells.size()])
+	wi.charges["used"] = 7
+	o = ItemSpells.options(ch).filter(func(x): return str(x.id) == wf)[0]
+	ok(y + " no charges: says so", ItemSpells.why_not(ch, o) == "No charges left.", ItemSpells.why_not(ch, o))
+	# Scrolls: the spell in the name, the DC by its level, used up.
+	ch.items.append({"id": "sc1", "name": "Spell Scroll (Magic Missile)", "quantity": 1, "type": "Scroll"})
+	ch.items.append({"id": "sc2", "name": "Spell Scroll (1st Level)", "quantity": 1, "type": "Scroll"})
+	ch.items.append({"id": "sc3", "name": "Spell Scroll of Lightning Bolt", "quantity": 1, "type": "Scroll"})
+	var sc := ItemSpells.options(ch).filter(func(x): return x.scroll)
+	ok(y + " three scrolls", sc.size() == 3, sc.map(func(x): return x.spell))
+	if sc.size() == 3:
+		ok(y + " Magic Missile: DC 13, +5", str(sc[0].spell) == "Magic Missile" and int(sc[0].dc) == 13 and int(sc[0].atk) == 5)
+		ok(y + " no spell named: says how", str(sc[1].spell) == "" and ItemSpells.why_not(ch, sc[1]).contains("Spell Scroll (Fireball)"))
+		ok(y + " Lightning Bolt (3rd): DC 15, +7", str(sc[2].spell) == "Lightning Bolt" and int(sc[2].dc) == 15 and int(sc[2].atk) == 7, sc[2])
+		await sh.cast_from_item(sc[0], 0)
+		ok(y + " the scroll is used up", int(Play.item(ch, "sc1").quantity) == 0, Play.item(ch, "sc1"))
+	# Once a dawn: used, then back after a long rest.
+	var once := {"key": "x:Dimension Door", "id": wf, "item": "Cape", "spell": "Dimension Door", "sp": {"level": 4}, "cost": 0, "more": {"dawn": true}, "scroll": false, "left": 0, "max": 0}
+	ItemSpells.spend(ch, {"id": wf, "key": "x:Dimension Door", "dawn": true})
+	ok(y + " once a dawn: used", ItemSpells.why_not(ch, once).begins_with("Used"))
+	Play.long_rest(ch)
+	ok(y + " a long rest: back", ItemSpells.why_not(ch, once) == "")
+	sh.queue_free()
+	await process_frame
+
+# The table of item spells (core/item_spells.gd SPELLS): every spell in that year's free rules, and
+# the rules that need code (per level, a plane, charges the entry hadn't got, only on you).
+func spell_table(y: String) -> void:
+	var SrdSpells = load("res://core/srd_spells.gd")
+	var missing := []
+	for fam in ItemSpells.SPELLS:
+		for row in ItemSpells.entry(fam, y).get("spells", []):
+			var sp: Dictionary = SrdSpells.find(str(row[0]), y)
+			if sp.is_empty() or str(sp.get("edition", "")) != y:
+				missing.append("%s: %s" % [fam, row[0]])
+	ok(y + " every item spell is in that year's free rules", missing.is_empty(), missing)
+	ok(y + " Crystal Ball of Mind Reading is its own family", ItemSpells.family("Crystal Ball of Mind Reading") == "Crystal Ball of Mind Reading")
+	var ch := hero(y)
+	ch.classes = [{"name": "Cleric", "level": 7, "hitDie": 8, "hitDiceUsed": 0, "spellcasting": {"ability": "wis"}}]
+	var sh_id := add(ch, "Staff of Healing", false)
+	var cw: Array = ItemSpells.options(ch).filter(func(o): return str(o.id) == sh_id and str(o.spell) == "Cure Wounds")
+	ok(y + " Staff of Healing: Cure Wounds, 1 to 4 charges, the charges are its level", cw.size() == 1 and ItemSpells.least(cw[0]) == 1 and ItemSpells.most(cw[0]) == 4 and ItemSpells.level_for(cw[0], 3) == 3,
+		[ItemSpells.least(cw[0]), ItemSpells.most(cw[0])] if cw.size() else cw)
+	var rid := add(ch, "Ring of Elemental Command", false)
+	var no_plane := ItemSpells.options(ch).filter(func(o): return str(o.id) == rid).map(func(o): return str(o.spell))
+	ok(y + " Elemental Command with no plane: only what every ring has", no_plane == (["Dominate Monster"] if y == "2014" else []), no_plane)
+	ok(y + " its plane is the DM's pick", load("res://core/item_rules.gd").choices("Ring of Elemental Command") == ["Air", "Earth", "Fire", "Water"])
+	Play.item(ch, rid)["name"] = "Ring of Elemental Command (Fire)"
+	var fire := ItemSpells.options(ch).filter(func(o): return str(o.id) == rid).map(func(o): return str(o.spell))
+	ok(y + " the Fire ring: its own spells only", fire.has("Fireball") and fire.has("Burning Hands") and not fire.has("Ice Storm") and not fire.has("Gust of Wind"), fire)
+	var bl := add(ch, "Boots of Levitation", false)
+	var lev: Array = ItemSpells.options(ch).filter(func(o): return str(o.id) == bl)
+	ok(y + " Boots of Levitation: Levitate on you, at will", lev.size() == 1 and str(ItemSpells.spell_entry(ch, lev[0], 0).range.origin) == "Self" and ItemSpells.line(lev[0]).ends_with("at will"), lev)
+	if y == "2014":
+		var sc := add(ch, "Staff of Charming", false)
+		var o: Array = ItemSpells.options(ch).filter(func(x): return str(x.id) == sc)
+		ok("2014 Staff of Charming: its 10 charges put on it", o.size() == 3 and int(o[0].max) == 10 and Play.item(ch, sc).charges is Dictionary, o.map(func(x): return [x.spell, x.max]))
 
 func _init() -> void:
 	for y in ["2014", "2024"]:
@@ -214,6 +306,10 @@ func _init() -> void:
 			ok("%s %s: text and turns" % [y, k], str(e.get("text", "")) != "" and str(e.get("on", "")) in ["bonus", "action", "free"] and str(e.get("off", "")) in ["bonus", "action", "free"], e)
 		for k in ItemPlay.POTIONS:
 			ok("%s %s: text" % [y, k], str(ItemPlay.potion_entry(k, y).get("text", "")) != "")
+
+	for y in ["2014", "2024"]:
+		await item_spells(y)
+		spell_table(y)
 
 	print("item_play: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)

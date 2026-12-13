@@ -133,6 +133,8 @@ static func choices(name: String) -> Array:
 		return PICKS[family(n)]
 	if n.begins_with("Potion of Giant Strength") and not n.contains("("):
 		return GIANT_PICKS
+	if n.begins_with("Ring of Elemental Command") and not n.contains("("):
+		return ["Air", "Earth", "Fire", "Water"]  # its plane (core/item_spells.gd plane_of)
 	return []
 
 static func with_pick(name: String, pick: String) -> String:
