@@ -35,6 +35,8 @@ static func merge(old: Dictionary, new: Dictionary) -> Dictionary:
 	LevelUp.replay(old, out)
 	# The wizard's fill-ins stay, unless D&D Beyond now has that feature or spell's own text.
 	load("res://core/fill_in.gd").carry(old, out)
+	# Spells added in the app (core/spell_list.gd) stay, unless D&D Beyond now has them too.
+	load("res://core/spell_list.gd").carry(old, out)
 	# Slots: by level; the pact slots as one.
 	var old_slots := U.dg(old, "spellSlots")
 	for sl in U.ag(U.dg(out, "spellSlots"), "standard"):

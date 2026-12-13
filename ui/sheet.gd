@@ -39,6 +39,8 @@ const ItemRules := preload("res://core/item_rules.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const Steed := preload("res://core/steed.gd")
+const SpellList := preload("res://core/spell_list.gd")
+const SpellAdd := preload("res://ui/spell_add.gd")
 const ItemLook := preload("res://core/item_look.gd")
 const InApp := preload("res://core/in_app.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
@@ -2612,8 +2614,16 @@ var show_spent := false  # the opened spell also shows its spent slot levels
 var open_spell := -1       # index in ch.spells of the row opened in place
 
 func _page_spells(page: VBoxContainer) -> void:
+	var casts := SpellList.casters(ch, s)
+	var note = _spells_note()
+	if note != null:
+		page.add_child(note)
 	if s.spells.is_empty():
-		page.add_child(_card("Spells", [K.L("No spells.", t.fb, 14, t.text2)]))
+		if casts.is_empty():
+			page.add_child(_card("Spells", [K.L("No spells.", t.fb, 14, t.text2)]))
+		else:
+			page.add_child(_card("Spells", [K.L("No spells yet. Add your %s spells below." % casts[0].name, t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))
+			page.add_child(_add_spell_btn())
 		return
 	var n_ready := 0
 	for sp in s.spells:
@@ -2666,6 +2676,14 @@ func _page_spells(page: VBoxContainer) -> void:
 		if spell_view == "rituals" and not Play.can_ritual(ch, i):
 			continue
 		by.get_or_add(int(s.spells[i].level), []).append(i)
+	# A level with slots shows even with no spells in it, so its slots are there to tap (a
+	# paladin's Divine Smite, a new level's slots before its spells are picked).
+	if spell_view != "rituals":
+		for tr in Play.trackers(ch):
+			if str(tr.key).begins_with("slot:"):
+				by.get_or_add(int(str(tr.key).substr(5)), [])
+			elif tr.key == "pact":
+				by.get_or_add(int(U.num(U.dg(ch, "spellSlots").pact.level)), [])
 	var levels := by.keys()
 	levels.sort()
 	for lv in levels:
@@ -2673,7 +2691,42 @@ func _page_spells(page: VBoxContainer) -> void:
 		for i in by[lv]:
 			v.add_child(K.line(Color(t.text2, 0.18)))
 			v.add_child(_spell_open(i) if i == open_spell else _spell_row(i))
+		if by[lv].is_empty():
+			v.add_child(K.line(Color(t.text2, 0.18)))
+			v.add_child(K.L(("No level %d spells prepared." if spell_view == "ready" else "No level %d spells yet.") % lv, t.fb, 13, t.text2))
 		page.add_child(K.P(t.card, v, [14, 12, 14, 12]))
+	if not casts.is_empty():
+		page.add_child(_add_spell_btn())
+
+# "+ Add a spell" under the spells (ui/spell_add.gd).
+func _add_spell_btn() -> Control:
+	var row := K.HB(8, [K.center_v(K.icon("plus", t.accent, 14)), K.L("Add a spell", t.fb, 16, t.accent)])
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var b := K.P(t.roll_btn, row, [14, 10, 14, 10])
+	K.on_tap(b, SpellAdd.open.bind(self, ""))
+	K.tour(b, "add_spell")
+	return b
+
+# The note on top when spells are left to pick (a level-up, a new character): Pick opens the list;
+# Not now hides it until what's open changes.
+func _spells_note():
+	var open := SpellList.open(ch, s)
+	if open.is_empty() or str(U.dg(ch, "display").get("spellNote", "")) == SpellList.open_key(ch, s):
+		return null
+	var o: Dictionary = open[0]
+	var lc := K.VB(2, [K.L(SpellList.open_text(o), t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+		K.L("%s %d%s" % [o.name, int(o.level), (" · and %d more %s" % [open.size() - 1, "class" if open.size() == 2 else "classes"]) if open.size() > 1 else ""], t.fb, 12, t.text2)])
+	lc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var pick := K.P(t.roll_btn, K.L("Pick  ›", t.fb, 15, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [14, 8, 14, 8])
+	K.on_tap(pick, SpellAdd.open.bind(self, str(o.name)))
+	var later := K.P({"fill": Color(0, 0, 0, 0), "radius": 10}, K.L("Not now", t.fb, 13, t.text2), [6, 8, 6, 8])
+	K.on_tap(later, func():
+		if not (ch.get("display") is Dictionary):
+			ch["display"] = {}
+		ch.display["spellNote"] = SpellList.open_key(ch, s)
+		_changed())
+	var st := {"fill": Color(t.accent, 0.14), "radius": 14, "border": Color(t.accent, 0.7), "bw": 1.2}
+	return K.P(st, K.HB(8, [K.expand(lc), K.center_v(later), K.center_v(pick)]), [12, 10, 12, 10])
 
 func _set_spell_view(v: String) -> void:
 	spell_view = v
@@ -2857,6 +2910,10 @@ func _spell_open(i: int) -> Control:
 	var more := K.P({"fill": Color(0, 0, 0, 0), "radius": 10}, K.L("More", t.fb, 14, t.accent), [8, 10, 8, 10])
 	K.on_tap(more, _text_sheet.bind(sp.name, "%s · %s · %s\n%s\n\n%s" % [sp.castingTime, sp.computed.rangeText, sp.get("duration", ""), sp.get("components", ""), desc]))
 	hb.add_child(more)
+	if SpellList.removable(ch, i):
+		var rm := K.P({"fill": Color(0, 0, 0, 0), "radius": 10}, K.L("Remove", t.fb, 13, t.text2), [6, 10, 6, 10])
+		K.on_tap(rm, _remove_spell.bind(i))
+		hb.add_child(rm)
 	if spent > 0 or show_spent:
 		var sw := K.P({"fill": Color(0, 0, 0, 0), "radius": 10}, K.L("Hide spent" if show_spent else "Spent (%d)" % spent, t.fb, 13, t.text2), [6, 10, 6, 10])
 		K.on_tap(sw, func():
@@ -2867,6 +2924,18 @@ func _spell_open(i: int) -> Control:
 	if note:
 		v.add_child(note)
 	return K.P({"fill": Color(t.accent, 0.07), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, v, [8, 6, 8, 8])
+
+# Take a spell off: learned by mistake, or swapped at a level-up. One from D&D Beyond comes back
+# with a Refresh while D&D Beyond still has it.
+func _remove_spell(i: int) -> void:
+	var sp: Dictionary = ch.spells[i]
+	var from_ddb: bool = not (sp.get("added") is Dictionary) and Refresh.can_refresh(ch)
+	var where := "your spellbook" if str(sp.get("source", "")) == "Wizard" and int(U.num(sp.get("level"))) > 0 else "your spells"
+	_info_sheet("Remove %s?" % sp.name, t.danger, "It comes off %s.%s" % [where, " D&D Beyond still has it, so a Refresh brings it back: remove it there too." if from_ddb else ""],
+		[["Remove", t.danger, func():
+			open_spell = -1
+			SpellList.remove(ch, i)
+			_changed()], ["Keep it", t.text, func(): pass]])
 
 func _open_spell(i: int) -> void:
 	if i != open_spell:

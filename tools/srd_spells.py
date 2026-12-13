@@ -5,6 +5,7 @@ Source: Open5e's API (https://api.open5e.com), documents srd-2014 (System Refere
 and srd-2024 (System Reference Document 5.2), by Wizards of the Coast LLC, CC-BY-4.0. Only the SRD.
   python3 -I app/tools/srd_spells.py fetch /tmp/srd          # raw-srd-2014.json, raw-srd-2024.json
   python3 -I app/tools/srd_spells.py build /tmp/srd app/data/srd_spells.json
+  python3 -I app/tools/srd_spells.py classes app/data/srd_spells.json   # only the class lists, in place
 Each spell: name, level, school, castingTime, range {origin, feet, aoeType, aoeValue}, components,
 duration, concentration, ritual, attack ("ranged"/"melee"/null), save ("dex"…/null), damage
 {dice, type, scaling ("slot-level"/"character-level"/null), steps [{level, dice}], slots {"5": dice}
@@ -13,7 +14,10 @@ when a higher slot doesn't add the same dice each level, choose [types] when you
 your weapon hits while it lasts, or null), inApp [tags] (in_app: what the app does with it), and optional
 damageWhen ("later" when damage is dealt on a later turn or trigger rather than at the cast, "special"
 when damage only happens in a rare/conditional case or represents a non-cast roll; omitted for normal
-spells). Keyed by the name in lower case."""
+spells), and classes [names]: the classes whose spell list has it (the class lists only, not a subclass's
+extra spells: 2014 from the SRD 5.1 lists as the 5e SRD API gives them, https://www.dnd5eapi.co, since
+Open5e's 2014 data mixes in the Circle of the Land's; 2024 from each spell's own line in SRD 5.2, as
+Open5e gives it). Keyed by the name in lower case."""
 import html, json, re, sys, urllib.request
 
 DOCS = {"srd-2014": "2014", "srd-2024": "2024"}
@@ -343,14 +347,59 @@ def apply_fixes(rules, key, sp):
     return sp
 
 
+CASTERS = ["bard", "cleric", "druid", "paladin", "ranger", "sorcerer", "warlock", "wizard"]
+
+
+def _get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "CharacterCompanion-tools/1 (SRD spell list)", "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)
+
+
+def class_lists():
+    """{rules: {spell name in lower case: [class names]}} for both rule sets."""
+    out = {"2014": {}, "2024": {}}
+    for c in CASTERS:
+        for x in _get("https://www.dnd5eapi.co/api/2014/classes/%s/spells" % c)["results"]:
+            out["2014"].setdefault(x["name"].lower(), []).append(c.capitalize())
+    url = "https://api.open5e.com/v2/spells/?document__key=srd-2024&limit=100&fields=name,classes"
+    while url:
+        d = _get(url)
+        for x in d["results"]:
+            out["2024"][x["name"].lower()] = sorted(k["name"] for k in x.get("classes") or [])
+        url = d.get("next")
+    return out
+
+
+def add_classes(data, lists):
+    for rules in ("2014", "2024"):
+        missing = [k for k in lists[rules] if k not in data[rules]]
+        if missing:
+            print(rules, "class lists name spells the data hasn't:", missing)
+        for key, sp in data[rules].items():
+            sp["classes"] = sorted(lists[rules].get(key, []))
+        print(rules, "spells on no class list:", [k for k, sp in data[rules].items() if not sp["classes"]])
+
+
+def classes_only(out_path):
+    data = json.load(open(out_path))
+    add_classes(data, class_lists())
+    data["_source"] = SOURCE
+    json.dump(data, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+SOURCE = ("System Reference Document 5.1 (2014 rules) and 5.2 (2024 rules) by Wizards of the Coast LLC, "
+          "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Data from Open5e (https://open5e.com); "
+          "the 2014 class spell lists from the 5e SRD API (https://www.dnd5eapi.co).")
+
+
 def build(folder, out_path):
-    data = {"_source": "System Reference Document 5.1 (2014 rules) and 5.2 (2024 rules) by Wizards of the Coast LLC, "
-                       "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Data from Open5e (https://open5e.com).",
-            "2014": {}, "2024": {}}
+    data = {"_source": SOURCE, "2014": {}, "2024": {}}
     for doc, rules in DOCS.items():
         for s in json.load(open("%s/raw-%s.json" % (folder, doc))):
             key = s["name"].lower()
             data[rules][key] = apply_fixes(rules, key, shape(s))
+    add_classes(data, class_lists())
     json.dump(data, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     print(out_path, {k: len(v) for k, v in data.items() if isinstance(v, dict)})
 
@@ -360,6 +409,8 @@ if __name__ == "__main__":
         fetch(sys.argv[2])
     elif sys.argv[1:2] == ["build"]:
         build(sys.argv[2], sys.argv[3])
+    elif sys.argv[1:2] == ["classes"]:
+        classes_only(sys.argv[2])
     else:
         print(__doc__)
         sys.exit(2)

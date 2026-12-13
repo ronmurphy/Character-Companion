@@ -1,0 +1,261 @@
+# Adding spells in the app (the user, 2026-12-13: "yes to the add a spell, the spell casters will
+# need this anyway. along with the spells allowed by class, the wizards spell book, spell slots,
+# etc."). Which spells each of the character's classes may add (its class list in
+# data/srd_spells.json, up to the highest level it has slots for), how many it has room for (the
+# class tables in data/srd_classes.json), and the Wizard's spellbook. The free rules only.
+#
+# Each casting class is one of three kinds:
+#   book      the Wizard: a spellbook (6 spells at level 1, 2 more each Wizard level, and any copied
+#             from a scroll or another book: 2 hours and 50 gp a spell level), prepared from it.
+#   prepares  2014 Cleric, Druid and Paladin; in 2024 every caster but the Wizard. The class list is
+#             theirs to choose from; "room" is how many they may have prepared (2014: level (half a
+#             paladin's) + modifier; 2024: the class table's Prepared Spells).
+#   knows     2014 Bard, Ranger, Sorcerer and Warlock: the class table's Spells Known.
+# Spells added here carry `added: {how, on}` so a Refresh from D&D Beyond keeps them (core/refresh.gd).
+# The app counts and warns, it never blocks: a DM may allow more.
+extends RefCounted
+
+const U := preload("res://core/util.gd")
+const LevelUp := preload("res://core/level_up.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
+const Play := preload("res://core/play.gd")
+
+const ABILITY := {"Bard": "cha", "Cleric": "wis", "Druid": "wis", "Paladin": "cha", "Ranger": "wis", "Sorcerer": "cha", "Warlock": "cha", "Wizard": "int"}
+const KNOWS_2014 := ["Bard", "Ranger", "Sorcerer", "Warlock"]
+const COPY_GP := 50  # per spell level, and 2 hours (SRD 5.1 and 5.2: "Copying a Spell into the Book")
+const COPY_HOURS := 2
+
+static func rules(ch: Dictionary) -> String:
+	return LevelUp.year(ch)
+
+static func _cname(name: String) -> String:
+	return name.strip_edges().capitalize()
+
+# The character's casting classes: [{name, level, kind, ability, max_level, cantrips: [have, max],
+# spells: [have, max], what ("spells known", "in your book", "prepared")}]. A class the free rules
+# haven't got, or one without spells yet (a 2014 paladin at level 1), isn't in it.
+static func casters(ch: Dictionary, computed := {}) -> Array:
+	var out := []
+	var y := rules(ch)
+	for c in U.ag(ch, "classes"):
+		var name := _cname(str(c.get("name", "")))
+		var srd := LevelUp.srd_class(ch, name)
+		if srd.is_empty() or str(srd.get("caster", "")) == "":
+			continue
+		var lv := clampi(int(U.num(c.get("level"))), 1, 20)
+		var levels: Array = srd.get("levels", [])
+		var row = levels[lv] if lv < levels.size() else null
+		if not (row is Dictionary):
+			continue
+		var top := 0
+		var slots: Array = row.get("slots", [])
+		for j in slots.size():
+			if int(slots[j]) > 0:
+				top = j + 1
+		var arc := 0  # a warlock's Mystic Arcanum: one spell of level 6 at 11, 7 at 13, 8 at 15, 9 at 17
+		if name == "Warlock" and lv >= 11:
+			arc = mini(9, 6 + (lv - 11) / 2)
+		var cmax := int(row.get("cantrips", 0))
+		if top == 0 and cmax == 0:
+			continue
+		var kind := "prepares"
+		if name == "Wizard":
+			kind = "book"
+		elif y == "2014" and name in KNOWS_2014:
+			kind = "knows"
+		var sc = c.get("spellcasting")
+		var ab := str(sc.get("ability", "")) if sc is Dictionary else ""
+		if ab == "":
+			ab = str(ABILITY.get(name, "int"))
+		var smax := 0
+		match kind:
+			"book":
+				smax = 6 + 2 * (lv - 1)
+			"knows":
+				smax = int(row.get("known", 0))
+			_:
+				if y == "2024":
+					smax = int(row.get("prepared", 0))
+				else:
+					var mod := 0
+					var abil: Dictionary = computed.get("abilities", {})
+					if abil.has(ab):
+						mod = int(abil[ab].mod)
+					smax = maxi(1, (lv / 2 if name == "Paladin" else lv) + mod)
+		var have_c := 0
+		var have_s := 0
+		for sp in U.ag(ch, "spells"):
+			if not _counts(sp, name, top):
+				continue
+			if int(U.num(sp.get("level"))) == 0:
+				have_c += 1
+			elif kind == "book" and str(U.dg(sp, "added").get("how", "")) == "copied":
+				continue  # copied from a scroll: not one of the level-ups' picks
+			elif kind != "prepares" or sp.get("prepared", false):
+				have_s += 1
+		out.append({"name": name, "level": lv, "kind": kind, "ability": ab, "max_level": top, "arcanum": arc,
+			"cantrips": [have_c, cmax], "spells": [have_s, smax] if top > 0 else [0, 0],
+			"what": {"book": "in your book", "knows": "known", "prepares": "prepared"}[kind]})
+	return out
+
+# Does this spell take one of class `name`'s places: its own (not a subclass's always-prepared one,
+# not one with uses of its own like a warlock's Mystic Arcanum, not an item's).
+static func _counts(sp, name: String, top: int) -> bool:
+	if not (sp is Dictionary) or sp.get("item") is Dictionary:
+		return false
+	if str(sp.get("source", "")).to_lower() != name.to_lower():
+		return false
+	if sp.get("alwaysPrepared", false) or sp.get("uses") is Dictionary:
+		return false
+	return int(U.num(sp.get("level"))) <= maxi(top, 0)
+
+static func caster(ch: Dictionary, name: String, computed := {}) -> Dictionary:
+	for c in casters(ch, computed):
+		if c.name.to_lower() == name.to_lower():
+			return c
+	return {}
+
+# The names (lower case, as the free rules call them) of the spells the character has from class `name`.
+static func have(ch: Dictionary, name: String) -> Dictionary:
+	var out := {}
+	var y := rules(ch)
+	for sp in U.ag(ch, "spells"):
+		if not (sp is Dictionary) or str(sp.get("source", "")).to_lower() != name.to_lower() or sp.get("item") is Dictionary:
+			continue
+		var n := str(sp.get("name", "")).to_lower()
+		out[n] = true
+		var e := SrdSpells.find(n, y)
+		if not e.is_empty():
+			out[str(e.name).to_lower()] = true
+	return out
+
+# The class list's spells up to `top`, by level then name: [{name, level, entry, have}]. level -1: all.
+static func choices(ch: Dictionary, name: String, level := -1, query := "") -> Array:
+	var c := caster(ch, name)
+	if c.is_empty():
+		return []
+	var mine := have(ch, name)
+	var book: Dictionary = SrdSpells.data().get(rules(ch), {})
+	var q := query.strip_edges().to_lower()
+	var out := []
+	for k in book:
+		var e: Dictionary = book[k]
+		var lv := int(e.get("level", 0))
+		if not (c.name in e.get("classes", [])):
+			continue
+		if lv > maxi(int(c.max_level), int(c.get("arcanum", 0))) or (lv == 0 and int(c.cantrips[1]) == 0):
+			continue
+		if level >= 0 and lv != level:
+			continue
+		if q != "" and not str(e.name).to_lower().contains(q):
+			continue
+		out.append({"name": str(e.name), "level": lv, "entry": e, "have": mine.has(str(k))})
+	out.sort_custom(func(a, b): return a.name < b.name if a.level == b.level else a.level < b.level)
+	return out
+
+# What copying a spell into a wizard's book costs: {gp, hours}.
+static func copy_cost(level: int) -> Dictionary:
+	return {"gp": COPY_GP * maxi(1, level), "hours": COPY_HOURS * maxi(1, level)}
+
+# Add spell `spell` to class `name`'s spells. how: "free" (a level-up pick, or a new spell known or
+# prepared) or "copied" (a wizard's, paid: the gold comes off the coins). Prepared at once when
+# the class has room. Returns {ok, index, error ("unknown", "have", "gold")}.
+static func add(ch: Dictionary, name: String, spell: String, how := "free", computed := {}) -> Dictionary:
+	var c := caster(ch, name, computed)
+	var e := SrdSpells.find(spell, rules(ch))
+	if c.is_empty() or e.is_empty():
+		return {"ok": false, "error": "unknown"}
+	if have(ch, c.name).has(str(e.name).to_lower()):
+		return {"ok": false, "error": "have"}
+	var lv := int(e.get("level", 0))
+	if how == "copied" and lv > 0:
+		if not Play.pay(ch, int(copy_cost(lv).gp), "gp"):
+			return {"ok": false, "error": "gold"}
+	var sp := e.duplicate(true)
+	sp.erase("classes")
+	sp.erase("edition")
+	sp["source"] = c.name
+	sp["ability"] = c.ability
+	sp["alwaysPrepared"] = false
+	sp["usesSlot"] = lv > 0
+	sp["uses"] = null
+	if lv > int(c.max_level) and int(c.get("arcanum", 0)) >= lv:  # Mystic Arcanum: once a long rest, no slot
+		sp["usesSlot"] = false
+		sp["uses"] = {"max": 1, "used": 0, "reset": "long"}
+	var prep := true
+	if lv > 0 and c.kind != "knows":
+		prep = c.kind == "prepares" or int(_prep_room(ch, c.name, computed)) > 0
+	sp["prepared"] = prep
+	sp["added"] = {"how": how, "on": Time.get_date_string_from_system()}
+	if not (ch.get("spells") is Array):
+		ch["spells"] = []
+	ch.spells.append(sp)
+	return {"ok": true, "index": ch.spells.size() - 1}
+
+# How many more class `name` may prepare (a wizard's book spells), or 99 when the app can't tell.
+static func _prep_room(ch: Dictionary, name: String, computed: Dictionary) -> int:
+	if computed.is_empty():
+		return 99
+	for lim in Play.prepare_limits(ch, computed):
+		if str(lim.className).to_lower() == name.to_lower():
+			return int(lim.max) - int(lim.count)
+	return 99
+
+# Take spell i off the character (it was learned by mistake, or swapped at a level-up).
+static func remove(ch: Dictionary, i: int) -> void:
+	var sp: Array = U.ag(ch, "spells")
+	if i >= 0 and i < sp.size():
+		sp.remove_at(i)
+
+# Can spell i be taken off here: a class's own spell (not a subclass's always-prepared one, an
+# item's, or one with uses of its own).
+static func removable(ch: Dictionary, i: int) -> bool:
+	var sp: Array = U.ag(ch, "spells")
+	if i < 0 or i >= sp.size() or not (sp[i] is Dictionary):
+		return false
+	var x: Dictionary = sp[i]
+	return not x.get("alwaysPrepared", false) and not (x.get("item") is Dictionary) and not (x.get("uses") is Dictionary) and not caster(ch, str(x.get("source", ""))).is_empty()
+
+# The places still open: [{name, cantrips, spells, what}] for each class with any (spells: for a
+# preparing class, how many more it may prepare).
+static func open(ch: Dictionary, computed := {}) -> Array:
+	var out := []
+	for c in casters(ch, computed):
+		var nc := maxi(0, int(c.cantrips[1]) - int(c.cantrips[0]))
+		var ns := maxi(0, int(c.spells[1]) - int(c.spells[0]))
+		if nc + ns > 0:
+			out.append({"name": c.name, "level": c.level, "cantrips": nc, "spells": ns, "what": c.what, "kind": c.kind})
+	return out
+
+# "2 spells for your book and 1 cantrip" (the note on the Spells tab).
+static func open_text(o: Dictionary) -> String:
+	var bits := []
+	var ns := int(o.spells)
+	if ns > 0:
+		match str(o.kind):
+			"book":
+				bits.append("%d %s for your book" % [ns, "spell" if ns == 1 else "spells"])
+			"knows":
+				bits.append("%d new %s to learn" % [ns, "spell" if ns == 1 else "spells"])
+			_:
+				bits.append("%d more %s to prepare" % [ns, "spell" if ns == 1 else "spells"])
+	var nc := int(o.cantrips)
+	if nc > 0:
+		bits.append("%d %s" % [nc, "cantrip" if nc == 1 else "cantrips"])
+	return " and ".join(bits)
+
+# The note's key: it stays hidden after "Not now" until the open places change.
+static func open_key(ch: Dictionary, computed := {}) -> String:
+	return ",".join(open(ch, computed).map(func(o): return "%s:%d:%d" % [o.name, o.cantrips, o.spells]))
+
+# A Refresh from D&D Beyond: the spells added here that the new download hasn't got come along.
+static func carry(old: Dictionary, out: Dictionary) -> void:
+	var have_new := {}
+	for sp in U.ag(out, "spells"):
+		if sp is Dictionary:
+			have_new["%s|%s" % [str(sp.get("name", "")).to_lower(), str(sp.get("source", "")).to_lower()]] = true
+	for sp in U.ag(old, "spells"):
+		if sp is Dictionary and sp.get("added") is Dictionary and not have_new.has("%s|%s" % [str(sp.get("name", "")).to_lower(), str(sp.get("source", "")).to_lower()]):
+			if not (out.get("spells") is Array):
+				out["spells"] = []
+			out.spells.append(sp.duplicate(true))

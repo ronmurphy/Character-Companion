@@ -178,6 +178,8 @@ static func plan(ch: Dictionary, ci: int) -> Dictionary:
 		var b := int(at.get(pair[0], 0))
 		if b > a:
 			sp.append("%s %d → %d" % [pair[1], a, b])
+	if str(c.get("name", "")).to_lower() == "wizard":
+		sp.append("Spellbook: 2 new spells")
 	p["spells"] = sp
 	var hd := 0  # the hit dice of this size, all classes
 	for x in cls:

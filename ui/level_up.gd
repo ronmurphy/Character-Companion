@@ -111,7 +111,7 @@ func _ddb_note() -> void:
 	if str(U.dg(ch, "meta").get("source", "")) != "dndbeyond":
 		return
 	v.add_child(K.P({"fill": Color(t.accent, 0.08), "radius": 10, "border": Color(t.accent, 0.3), "bw": 1.0},
-		_small("Spells, and the choices inside a new feature (an invocation, a fighting style), come from D&D Beyond: level up there too, then Refresh (tap your name). Until then a Refresh keeps what you did here.", t.text), [12, 8, 12, 8]))
+		_small("The choices inside a new feature (an invocation, a fighting style) come from D&D Beyond: level up there too, then Refresh (tap your name). New spells: pick them on the Spells tab here, or there. A Refresh keeps what you did here.", t.text), [12, 8, 12, 8]))
 
 # ---------- the XP and level window ----------
 
@@ -479,7 +479,7 @@ func _auto_part(p: Dictionary) -> void:
 		lines.append(str(p.slots))
 	lines.append_array(p.extra)
 	for x in p.spells:
-		lines.append("%s: pick on D&D Beyond or from your book" % x)
+		lines.append("%s: pick them on the Spells tab (a note waits there)" % x)
 	for r in p.res:
 		lines.append("Your %s counter: %d → %d uses" % [str(r.name), int(r.from), int(r.to)])
 	v.add_child(K.gap(2))

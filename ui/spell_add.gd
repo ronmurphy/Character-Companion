@@ -1,0 +1,276 @@
+# "Add a spell" on the Spells tab (the user, 2026-12-13: "yes to the add a spell … along with the
+# spells allowed by class, the wizards spell book, spell slots, etc."; then "you have permission for
+# making decisions"; my pick A with D's note, mockups/shots/app/add-spell-options.jpg). A sheet with
+# the class's own spells (core/spell_list.gd): search, a chip per level, Add on each row; a tap on a
+# row shows its text. A wizard's Add is free while the level-ups have left picks, then asks: copy it
+# (the gold comes off the coins) or free (the DM says so). The note on top of the Spells tab, when
+# spells are left to pick, opens this too.
+#   SpellAdd.open(sheet, class_name := "")
+extends RefCounted
+
+const K := preload("res://ui/kit.gd")
+const U := preload("res://core/util.gd")
+const SpellList := preload("res://core/spell_list.gd")
+const Rules := preload("res://core/engine.gd")
+
+var h  # the sheet (ui/sheet.gd)
+var cls := ""
+var level := -2  # -2: not picked yet (the newest level, or Cantrips when only those are open), -1: all
+var query := ""
+var open_name := ""  # the row showing its text
+var added := {}  # spell name -> its index in ch.spells, for Undo while the sheet is open
+var list_v: VBoxContainer
+var head_v: VBoxContainer
+var holder: Control
+
+static func open(sheet, cname := "") -> void:
+	var a = load("res://ui/spell_add.gd").new()
+	a.h = sheet
+	var cs := SpellList.casters(sheet.ch, sheet.s)
+	if cs.is_empty():
+		return
+	a.cls = cs[0].name
+	for c in cs:
+		if cname != "" and c.name.to_lower() == cname.to_lower():
+			a.cls = c.name
+	if cname == "":  # the first class with places open
+		for o in SpellList.open(sheet.ch, sheet.s):
+			a.cls = o.name
+			break
+	a._show()
+
+func _c() -> Dictionary:
+	return SpellList.caster(h.ch, cls, h.s)
+
+func _show() -> void:
+	var t: Dictionary = h.t
+	var v := K.VB(10)
+	head_v = K.VB(8)
+	v.add_child(head_v)
+	v.add_child(K.line(Color(t.accent, 0.35)))
+	var search: LineEdit = h._field(query, "Search the %s spells" % cls)
+	search.text_changed.connect(func(txt: String):
+		query = txt
+		_fill())
+	v.add_child(search)
+	list_v = K.VB(8)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.custom_minimum_size = Vector2(0, clampf(h.size.y / K.S * 0.5, 220, 520)) * K.S
+	list_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(list_v)
+	v.add_child(sc)
+	v.add_child(K.HB(10, [h._button("Done", t.roll_btn, t.accent, func(): _close())]))
+	holder = h._sheet(v)
+	holder.set_meta("spell_add", self)  # kept alive while the sheet is open
+	holder.tree_exiting.connect(func():
+		if added.size():
+			h.rebuild.call_deferred())
+	_head()
+	_fill()
+
+func _close() -> void:
+	if is_instance_valid(holder):
+		holder.queue_free()
+
+# The title, the counts, the classes (a multiclass caster) and the level chips.
+func _head() -> void:
+	var t: Dictionary = h.t
+	for c in head_v.get_children():
+		head_v.remove_child(c)
+		c.queue_free()
+	var c := _c()
+	if c.is_empty():
+		return
+	var right := ""
+	if c.kind == "book":
+		right = "%d in your book" % _book_size()
+	elif int(c.spells[1]) > 0:
+		right = "%d of %d %s" % [int(c.spells[0]), int(c.spells[1]), c.what]
+	head_v.add_child(h._title_row("Add a %s spell" % cls, right))
+	head_v.add_child(h._small(_note(c)))
+	var cs := SpellList.casters(h.ch, h.s)
+	if cs.size() > 1:
+		var chips := []
+		for x in cs:
+			chips.append(h._choice("%s %d" % [x.name, x.level], x.name == cls, func():
+				cls = x.name
+				level = -2
+				open_name = ""
+				_head()
+				_fill()))
+		head_v.add_child(h._chip_flow(chips))
+	if level == -2:
+		level = 0 if int(c.cantrips[1]) > int(c.cantrips[0]) and int(c.spells[1]) <= int(c.spells[0]) else int(c.max_level)
+	var lv_chips := [h._choice("All", level == -1, _set_level.bind(-1))]
+	if int(c.cantrips[1]) > 0:
+		lv_chips.append(h._choice("Cantrips", level == 0, _set_level.bind(0)))
+	for lv in range(1, maxi(int(c.max_level), int(c.get("arcanum", 0))) + 1):
+		lv_chips.append(h._choice(("Level %d" if lv <= int(c.max_level) else "Arcanum %d") % lv, level == lv, _set_level.bind(lv)))
+	head_v.add_child(h._chip_flow(lv_chips))
+
+func _book_size() -> int:
+	var n := 0
+	for sp in U.ag(h.ch, "spells"):
+		if sp is Dictionary and str(sp.get("source", "")).to_lower() == "wizard" and int(U.num(sp.get("level"))) > 0 and not sp.get("alwaysPrepared", false):
+			n += 1
+	return n
+
+# What's open, in a line: "2 free picks left (Wizard 5) and 1 cantrip", "All 6 known: …".
+func _note(c: Dictionary) -> String:
+	var ns := int(c.spells[1]) - int(c.spells[0])
+	var nc := int(c.cantrips[1]) - int(c.cantrips[0])
+	var bits := []
+	match str(c.kind):
+		"book":
+			if ns > 0:
+				bits.append("%d free %s left (%s %d)" % [ns, "pick" if ns == 1 else "picks", cls, int(c.level)])
+			else:
+				var cost := SpellList.copy_cost(1)
+				bits.append("From a scroll or book: %d gp and %d hours a spell level" % [int(cost.gp), int(cost.hours)])
+		"knows":
+			bits.append(("%d more to learn" % ns) if ns > 0 else ("%d too many known" % -ns if ns < 0 else "All %d known: to swap one at a level-up, remove one first" % int(c.spells[1])))
+		_:
+			bits.append(("%d more to prepare" % ns) if ns > 0 else ("%d too many prepared" % -ns if ns < 0 else "All %d prepared: unprepare one in Book to change" % int(c.spells[1])))
+	if nc > 0:
+		bits.append("%d %s to pick" % [nc, "cantrip" if nc == 1 else "cantrips"])
+	elif nc < 0:
+		bits.append("%d too many cantrips" % -nc)
+	return "Up to level %d · %s" % [int(c.max_level), " · ".join(bits)] if int(c.max_level) > 0 else " · ".join(bits)
+
+func _set_level(lv: int) -> void:
+	level = lv
+	open_name = ""
+	_head()
+	_fill()
+
+func _fill() -> void:
+	var t: Dictionary = h.t
+	for c in list_v.get_children():
+		list_v.remove_child(c)
+		c.queue_free()
+	var rows := SpellList.choices(h.ch, cls, level, query)
+	if rows.is_empty():
+		list_v.add_child(h._small("No %s spells match." % cls if query != "" else "None at this level."))
+		return
+	var c := _c()
+	var last := -1
+	for r in rows:
+		if level == -1 and int(r.level) != last:
+			last = int(r.level)
+			list_v.add_child(K.L("Cantrips" if last == 0 else "Level %d" % last, t.fh, 16, t.accent))
+		elif list_v.get_child_count() > 0:
+			list_v.add_child(K.line(Color(t.text2, 0.18)))
+		list_v.add_child(_row(r, c))
+
+func _meta(e: Dictionary) -> String:
+	var lv := int(e.get("level", 0))
+	var bits := ["Cantrip" if lv == 0 else "Level %d" % lv, str(e.get("school", "")), str(e.get("castingTime", "")), Rules.range_text(e.get("range", {}), false)]
+	if e.get("concentration", false):
+		bits.append("conc.")
+	if e.get("ritual", false):
+		bits.append("ritual")
+	return " · ".join(bits.filter(func(b): return str(b) != ""))
+
+func _row(r: Dictionary, c: Dictionary) -> Control:
+	var t: Dictionary = h.t
+	var e: Dictionary = r.entry
+	var name := str(r.name)
+	var lc := K.VB(0, [K.L(name, t.fb, 16, Color(t.text, 0.55) if r.have and not added.has(name) else t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+		K.L(_meta(e), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+	lc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	K.on_tap(lc, func():
+		open_name = "" if open_name == name else name
+		_fill())
+	var right: Control
+	if added.has(name):
+		right = _pill("Added ✓  Undo", t.text2, _undo.bind(name))
+	elif r.have:
+		var i := _index_of(name)
+		if c.kind == "prepares" and i >= 0 and not h.ch.spells[i].get("prepared", false) and int(r.level) > 0:
+			right = _pill("Prepare", t.accent, func():
+				h.ch.spells[i]["prepared"] = true
+				added[name] = -1
+				_saved())
+		else:
+			right = K.L({"book": "In your book", "knows": "Known", "prepares": "Yours"}[c.kind] if int(r.level) > 0 else "Known", t.fb, 13, t.text2)
+	else:
+		right = _pill("Add", t.accent, _add.bind(name, int(r.level)))
+	var v := K.VB(6, [K.HB(10, [lc, K.center_v(right)])])
+	if open_name == name:
+		var txt := str(h.plain(e.get("description", "")))
+		v.add_child(K.L(txt.left(700) + ("…" if txt.length() > 700 else ""), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		var facts := [str(e.get("components", "")), str(e.get("duration", ""))]
+		v.add_child(K.L(" · ".join(facts.filter(func(f): return f != "")), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	return v
+
+func _pill(text: String, col: Color, fn: Callable) -> Control:
+	var p := K.P(h.t.roll_btn, K.L(text, h.t.fb, 14, col, HORIZONTAL_ALIGNMENT_CENTER), [14, 6, 14, 6])
+	K.on_tap(p, fn)
+	return p
+
+func _index_of(name: String) -> int:
+	var arr: Array = U.ag(h.ch, "spells")
+	for i in arr.size():
+		var sp = arr[i]
+		if sp is Dictionary and str(sp.get("source", "")).to_lower() == cls.to_lower():
+			var n := str(sp.get("name", "")).to_lower()
+			var e := load("res://core/srd_spells.gd").find(n, SpellList.rules(h.ch)) as Dictionary
+			if n == name.to_lower() or (not e.is_empty() and str(e.name).to_lower() == name.to_lower()):
+				return i
+	return -1
+
+func _add(name: String, lv: int) -> void:
+	var c := _c()
+	if c.kind == "book" and lv > 0 and int(c.spells[1]) - int(c.spells[0]) <= 0:
+		_ask_copy(name, lv)
+		return
+	_do_add(name, "free")
+
+func _do_add(name: String, how: String) -> void:
+	var r := SpellList.add(h.ch, cls, name, how, h.s)
+	if not r.ok:
+		if r.error == "gold":
+			h._toast(name, "Not enough gold to copy it.", "")
+		return
+	added[name] = int(r.index)
+	_saved()
+
+# A wizard with no free picks left: copy it (gold and time) or free (a scroll the DM gave, a level-up
+# the app didn't see).
+func _ask_copy(name: String, lv: int) -> void:
+	var cost := SpellList.copy_cost(lv)
+	var have_gp := int(load("res://core/play.gd").coins_cp(h.ch)) / 100
+	var can := have_gp >= int(cost.gp)
+	h._info_sheet("Copy %s into your book?" % name, h.t.accent,
+		"Copying a level %d spell from a scroll or another wizard's book takes %d hours and %d gp of inks (the free rules). You have %d gp.%s\n\nA level-up pick the app didn't see, or one the DM gives you: Free." % [lv, int(cost.hours), int(cost.gp), have_gp, "" if can else " Not enough for this one."],
+		[["Copy it · %d gp" % int(cost.gp), h.t.accent if can else h.t.text2, func():
+			if can:
+				_do_add(name, "copied")], ["Free", h.t.text, _do_add.bind(name, "free")], ["Cancel", h.t.text2, func(): pass]])
+
+func _undo(name: String) -> void:
+	var i: int = added.get(name, -1)
+	if i >= 0:
+		var sp: Dictionary = h.ch.spells[i] if i < h.ch.spells.size() else {}
+		if str(sp.get("name", "")) == name and sp.get("added") is Dictionary:
+			if str(sp.added.get("how", "")) == "copied":
+				var gp := int(SpellList.copy_cost(int(U.num(sp.get("level")))).gp)
+				load("res://core/play.gd").set_coin(h.ch, "gp", int(U.num(U.dg(h.ch, "currency").get("gp"))) + gp)
+			SpellList.remove(h.ch, i)
+			for k in added.keys():
+				if int(added[k]) > i:
+					added[k] = int(added[k]) - 1
+	else:
+		var j := _index_of(name)
+		if j >= 0:
+			h.ch.spells[j]["prepared"] = false
+	added.erase(name)
+	_saved()
+
+func _saved() -> void:
+	if h.storage != null:
+		h.storage.save(h.ch)
+	h.s = Rules.compute(h.ch)
+	h.play_changed.emit()
+	_head()
+	_fill()

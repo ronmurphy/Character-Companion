@@ -627,6 +627,9 @@ static func range_text(r, with_area := true) -> String:
 	if not (r is Dictionary):
 		return ""
 	var t := (U.ns(r.get("feet")) + " ft.") if r.get("origin") == "Ranged" else str(U.orv(r.get("origin"), ""))
+	var ft := int(U.num(r.get("feet")))
+	if r.get("origin") == "Ranged" and ft >= 5280 and ft % 5280 == 0:  # Clairvoyance's "1 mile", not 5280 ft.
+		t = "%d mile%s" % [ft / 5280, "" if ft == 5280 else "s"]
 	if with_area and U.truthy(r.get("aoeType")):
 		t += " (%s)" % area_text(r)
 	return t

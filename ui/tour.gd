@@ -35,7 +35,7 @@ const PARTS := {
 		["status", "Status: what's on you. + adds advantage, a condition, Rage, or a magic item you switch on (a Flame Tongue's flames, Boots of Speed); a potion you drink shows here while it lasts.", false, ""],
 		["join", "Join: find your DM's table on the same Wi-Fi. Your token goes on their map.", false, ""],
 		["together", "Play together: find your DM's table on the same Wi-Fi. Your token goes on their map.", false, ""],
-		["tabs", "Your spells, skills, features, gear and notes.", false, "next"],
+		["tabs", "Your spells, skills, features, gear and notes. New spells: Add a spell, under your spells.", false, "next"],
 		["ask", "Ask: a rules question, answered from the free rules.", false, ""],
 		["", "In a fight, your turn comes up at the bottom of the screen: tap what you do, and End turn when you're done. Your potions and magic items are in Bonus and in Action › Use an object.", true, ""]],
 	"dm_list": [
