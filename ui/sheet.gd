@@ -1411,7 +1411,8 @@ func _roll_attack(a: Dictionary) -> void:
 	_changed_quiet()
 	_turn_used("attack")
 	_loading_used(a)
-	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "miss": h[2] == 1, "ms": Time.get_ticks_msec(), "turn": _my_turn_key(),
+	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "auto": h[2] != 20 and h[2] != 1 and _target_fx(a).get("crit", false) == true,
+		"miss": h[2] == 1, "ms": Time.get_ticks_msec(), "turn": _my_turn_key(),
 		"rolls": _hit_rolls(h)}
 	_toast("%s to hit%s" % [a.name, at], h[3] + [[h[0], hit_col()]], [[str(h[1]), hit_col()]])
 	if h[2] == 1:
@@ -1464,9 +1465,15 @@ func _target_fx(a := {}) -> Dictionary:
 				continue
 			dis.append("%s is within 5 ft of you (a ranged attack)" % str(tk.get("name", "an enemy")))
 			break
-	if r.adv.is_empty() and dis.is_empty():
+	if r.adv.is_empty() and dis.is_empty() and not r.crit:
 		return {}
-	return {"adv": r.adv, "dis": dis}
+	# crit: it's paralyzed or unconscious and you're within 5 ft: a hit is a critical hit (both years;
+	# the DM's card still says whether it hits).
+	return {"adv": r.adv, "dis": dis, "crit": r.crit and not ranged_far(a, gap, sq)}
+
+# A ranged attack from more than 5 ft isn't "within 5 feet" (a crit on a paralyzed creature needs it).
+static func ranged_far(a: Dictionary, gap: int, sq: int) -> bool:
+	return gap * sq > 5 and not a.is_empty()
 
 # A spell's attack as _target_fx reads it: ranged unless it's Touch (or Self).
 static func _spell_aim(sp: Dictionary) -> Dictionary:
@@ -1571,10 +1578,15 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 		_miss_fx(str(a.name), _dmg_type(a))
 		_nat1_said(str(a.name), h)
 		return
-	var dm: Array = await _damage_roll(a, h[2] == 20)
-	var rr: Dictionary = await _rider_roll(a, h[2] == 20)
+	# Paralyzed or unconscious, and you're within 5 ft: a hit is a critical hit (its dice doubled; the
+	# DM's card still compares the roll with its AC).
+	var auto: bool = h[2] != 20 and _target_fx(a).get("crit", false) == true
+	var dm: Array = await _damage_roll(a, h[2] == 20 or auto)
+	var rr: Dictionary = await _rider_roll(a, h[2] == 20 or auto)
 	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
 		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines)})
+	if auto:
+		h[3].append(["A critical hit if it hits: it can't move and you're within 5 ft (its dice doubled)", t.accent])
 	_toast(a.name + at, h[3] + [[h[0], hit_col()], ["Damage: " + dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])),
 		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
 
@@ -1625,8 +1637,8 @@ func _roll_damage(a: Dictionary) -> void:
 		return
 	var lh := _last_hit
 	var recent := hit_goes_with(lh, str(a.name), Time.get_ticks_msec(), _my_turn_key())
-	var dm: Array = await _damage_roll(a, recent and lh.get("crit", false))
-	var rr: Dictionary = await _rider_roll(a, recent and lh.get("crit", false))
+	var dm: Array = await _damage_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)))
+	var rr: Dictionary = await _rider_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)))
 	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
 	if not (recent and lh.get("miss", false)):
 		_send_attack(str(a.name), int(lh.roll) if recent else -1, recent and lh.get("crit", false), int(dm[1]) + int(rr.add), _dmg_type(a), false,

@@ -147,6 +147,18 @@ func _run() -> void:
 	eq("a dagger thrown 30 ft (20/60): long range", sh._target_fx(dag).get("dis", []).size() == 1, sh._target_fx(dag))
 	ch.maps[0].tokens[2].c = 3
 	eq("a Heavy weapon's own disadvantage", sh._target_fx({"name": "Maul", "kind": "weapon", "disFrom": ["a Heavy weapon, Strength under 13"]}).get("dis", []).size() == 1)
+	# Paralyzed (a Hold Person, 2026-12-13) and you're beside it: a hit is a critical hit (both years);
+	# from 15 ft it isn't.
+	var sword := {"name": "Longsword", "kind": "weapon", "notes": "Martial, Versatile (1d10)"}
+	net.fight.list[2]["conds"] = [{"n": "Paralyzed", "left": -1}]
+	ch.maps[0].tokens[2].c = int(ch.maps[0].tokens[0].c) + 1
+	ch.maps[0].tokens[2].r = int(ch.maps[0].tokens[0].r)
+	var pfx: Dictionary = sh._target_fx(sword)
+	eq("Paralyzed beside you: advantage, and a hit is a critical hit", pfx.get("crit", false) == true and (pfx.get("adv", []) as Array).size() > 0, pfx)
+	ch.maps[0].tokens[2].c = int(ch.maps[0].tokens[0].c) + 3
+	eq("Paralyzed 15 ft off: advantage, no critical", sh._target_fx(sword).get("crit", false) == false, sh._target_fx(sword))
+	net.fight.list[2]["conds"] = []
+	ch.maps[0].tokens[2].c = 3
 	# Damage with no dice (the game, 2026-12-11: Ann saw a 0): a Net says so; flat damage is summed.
 	var nd: Array = await sh._damage_roll({"name": "Net", "kind": "weapon", "damage": " "}, false)
 	eq("a Net: \"no damage dice on the sheet\", not a 0", nd.size() == 3 and str(nd[0]).begins_with("no damage dice") and int(nd[1]) == 0, nd)
