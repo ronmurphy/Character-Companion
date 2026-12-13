@@ -302,6 +302,8 @@ func _on_turn() -> void:
 	var net = TableNet.running(get_tree())
 	if _moving and net != null and is_instance_valid(_pic):
 		_start(net, false)
+	elif is_instance_valid(_pic):
+		_pic.queue_redraw()  # a condition changed (Invisible: its token fades)
 
 # A walk from one square to another round the walls and closed doors (core/walls.gd); the DM's
 # device walks anywhere.

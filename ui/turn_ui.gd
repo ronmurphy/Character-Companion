@@ -1583,7 +1583,8 @@ func _bonus_list() -> void:
 		_close_pop()]]
 	if tu.get("bonus", false):
 		btns.push_front(["Not used after all", func():
-			var said := _bonus_undo()
+			var bu = tu.get("bonus_undo")
+			var said := _bonus_undo() if not (bu is Dictionary and str(bu.get("turn", "")) == "action") else ""  # not an Action's item
 			tu.bonus = false
 			tu.erase("bonus_by")
 			tu.did = tu.did.filter(func(x): return not str(x).begins_with("Bonus: "))
@@ -1641,9 +1642,7 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 			_item_switch(e, "bonus")
 			return
 		"item_ready":
-			_close_pop()
-			if sh != null:
-				sh._item_pop(str(e.item))  # Attune or Equip there
+			_item_ready(str(e.item))
 			return
 		"shape":
 			_close_pop()
@@ -1718,6 +1717,29 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 
 # An item switched on or off (core/item_play.gd) with the bonus action, or the Action ("Use an
 # object": 2014 an action, 2024 a Magic action). e: {name, item, on, btns}.
+# A switch item not ready (core/item_play.gd switch_waits): attune to it and take it in hand here, in
+# the strip's own window (the sheet's item card can be folded away or under the map).
+func _item_ready(id: String) -> void:
+	var it = Play.item(ch, id)
+	if not (it is Dictionary):
+		return
+	var att: bool = bool(it.get("requiresAttunement", false)) and not bool(it.get("attuned", false))
+	var hand: bool = not bool(it.get("equipped", false))
+	var what := "Attune and equip" if att and hand else ("Attune" if att else "Equip")
+	var line := "Attuning to a magic item takes a short rest with it; the DM may let it count now." if att else "Take it in hand to use it."
+	_popup(str(it.get("name", "")), [K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})], [[what, func():
+		_close_pop()
+		if att and not Play.set_attuned(ch, id, true):
+			_bonus_toast(str(it.get("name", "")), "Three items are attuned already: end one's attunement on the Gear tab first.")
+			return
+		if hand:
+			Play.set_equipped(ch, id, true)
+		var sh = _sheet()
+		if sh != null:
+			sh._changed()
+		net.turn_changed.emit()
+		_bonus_toast(str(it.get("name", "")), "Ready: it's in your Bonus list or Use an object now.")], ["Not now", _close_pop]])
+
 func _item_switch(e: Dictionary, kind: String) -> void:
 	if _blocked(kind):
 		return
@@ -1898,6 +1920,15 @@ func _magic_rows() -> Array:
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var go: Control = _chip(str(e.btns[0]), _item_switch.bind(e, "action"), true, 14)
 		out.append(K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, K.HB(8, [words, K.center_v(go)]), [10, 6, 8, 6]))
+	# Not ready yet (a Ring of Invisibility not attuned): said, with Attune or Equip.
+	for w in ItemPlay.switch_waits(ch):
+		if str((w.e as Dictionary).get("on", "")) != "action":
+			continue
+		var words := K.VB(2, [K.L(str(w.name), t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+			K.L("Not attuned yet: attune to it to use it." if w.why == "attune" else "Not in hand: equip it to use it.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var go: Control = _chip("Attune" if w.why == "attune" else "Equip", _item_ready.bind(str(w.id)), false, 14)
+		out.append(K.P({"fill": Color(t.text2, 0.05), "radius": 10, "border": Color(t.text2, 0.25), "bw": 1.0}, K.HB(8, [words, K.center_v(go)]), [10, 6, 8, 6]))
 	return out
 
 func _gear_log(g: Dictionary, at: String, said: String) -> void:
@@ -2119,7 +2150,8 @@ func _bonus_undo() -> String:
 			# spends one, works even at none left), or on by mistake (that charge, after).
 			if charged and was:
 				sw.charges["used"] = maxi(0, int(sw.charges.get("used", 0)) - int(ce.charge))
-			ItemPlay.set_switch(ch, sw, was)
+			var fi := str(net.fight.get("id", "")) if net.in_fight() else ""
+			ItemPlay.set_switch(ch, sw, was, fi, maxi(0, int(net.fight.get("round", 0))) if fi != "" else 0)  # an Animated Shield's rounds in this fight
 			if charged and not was:
 				sw.charges["used"] = maxi(0, int(sw.charges.get("used", 0)) - int(ce.charge))
 			back.append("%s is %s again" % [str(sw.get("name", "")), "on" if u.get("was", false) else "off"])

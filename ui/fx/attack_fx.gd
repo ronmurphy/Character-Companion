@@ -21,9 +21,13 @@ const FRESH := 4.0  # a line older than this (a map opened later) plays nothing
 const PHYSICAL := ["", "slashing", "piercing", "bludgeoning"]
 
 # What the attack's name says, the first match winning ("Light Crossbow" before "bow").
-const BY_WORD := [
+# Spells first; a spell (Ice Knife, Thorn Whip, Mind Whip) is matched by these only, never by a
+# weapon's word in its name (Antigravity's read).
+const SPELL_WORDS := [
 	["magic missile", "missiles"], ["spiritual weapon", "sword"], ["arcane sword", "sword"], ["flame blade", "sword"],
 	["arcane hand", "slam"], ["shillelagh", "club"], ["grasp", "touch"], ["touch", "touch"], ["inflict wounds", "touch"],
+]
+const BY_WORD := SPELL_WORDS + [
 	["crossbow", "bolt"], ["bow", "arrow"], ["sling", "stone"], ["blowgun", "dart"], ["dart", "dart"],
 	["javelin", "spear"], ["trident", "spear"], ["pike", "spear"], ["lance", "spear"], ["spear", "spear"],
 	["axe", "axe"], ["quarterstaff", "staff"], ["staff", "staff"],
@@ -48,7 +52,7 @@ const THROWN := ["spear", "axe", "dagger", "hammer"]  # thrown when the target i
 static func kind_of(attack: String, dtype: String, far: bool, spell := false) -> String:
 	var w := attack.to_lower()
 	var k := ""
-	for p in BY_WORD:
+	for p in (SPELL_WORDS if spell else BY_WORD):
 		if w.contains(str(p[0])):
 			k = str(p[1])
 			break
@@ -227,6 +231,8 @@ static func _flight(ci: CanvasItem, p: Dictionary, a0: Vector2, a1: Vector2, ben
 	elif not hit and u > 0.7:
 		fade = 1.0 - (u - 0.7) / 0.3 * 0.7  # off course: it fades as it goes
 	if fade <= 0.0:
+		if k == "spell" and spark and hit and age >= dur:
+			_burst(ci, a1, p, cols, clampf((age - dur) / BURST, 0.0, 1.0), rb, sqp)  # the bolt's gone; its burst plays on
 		return
 	var tail := 0.45 if k in ["missiles", "spell"] else 0.38
 	var burning: bool = str(p.glow) != "" and not (k in ["missiles", "spell"])  # Flame Arrows

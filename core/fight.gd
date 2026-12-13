@@ -17,6 +17,22 @@ static func new_fight() -> Dictionary:
 	return {"on": true, "id": Crypto.new().generate_random_bytes(4).hex_encode(), "round": 0, "cur": "", "list": [],
 		"at": Time.get_unix_time_from_system()}  # when it began: the rewards count the hits after it
 
+# A token whose creature is Invisible (a potion, a ring, the spell): faded on every map, so the
+# table sees it (the user's test, 2026-12-13). This device's own token from its sheet (my_ch); a
+# player's from the fight's conditions, or outside a fight from the sheets the DM's device has.
+static func invisible(tk: Dictionary, n, my_ch: Dictionary) -> bool:
+	var Play = load("res://core/play.gd")
+	var owner := str(tk.get("owner", ""))
+	if tk.get("me", false) or (n != null and owner != "" and owner == str(n.device_id())):
+		return not my_ch.is_empty() and Play.has_condition(my_ch, "Invisible")
+	if n == null:
+		return false
+	if not n.in_fight():
+		var sh: Dictionary = n.sheet_for(owner) if owner != "" else {}
+		return not sh.is_empty() and Play.has_condition(sh, "Invisible")
+	var e: Dictionary = entry(n.fight, str(tk.get("id", "")))
+	return not e.is_empty() and (e.get("conds", []) as Array).any(func(c): return c is Dictionary and str(c.get("n", "")) == "Invisible")
+
 static func entry(f: Dictionary, id: String) -> Dictionary:
 	for e in f.get("list", []):
 		if str(e.get("id", "")) == id:

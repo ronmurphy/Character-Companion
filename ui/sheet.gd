@@ -4162,6 +4162,8 @@ func _gear_row(it: Dictionary) -> Control:
 # A card in the Grid view (the user's idea: mockups/shots/app/gear-idea-grid-user.jpg): its picture
 # with Equipped ✓ (a tap equips or unequips) and its attunement, then its name, line, quantity,
 # weight and first tag. A tap on the card opens it.
+var tg_fit: Array = []  # _gear_card: its tag's label and words' width, for the card's resized
+
 func _gear_card(it: Dictionary, _in_equipped: bool, card_w := 0.0) -> Control:
 	var id := str(it.get("id"))
 	var on := U.truthy(it.get("equipped"))
@@ -4211,13 +4213,24 @@ func _gear_card(it: Dictionary, _in_equipped: bool, card_w := 0.0) -> Control:
 	if tags.size():
 		# No wider than the card (a phone's two columns): a long tag ends in "…" (Antigravity's read).
 		var tl := K.L(str(tags[0]), t.fb, 11, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
-		var room := card_w - 36 * K.S
-		tl.custom_minimum_size.x = minf(t.fb.get_string_size(str(tags[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(11 * K.S)).x + 2 * K.S, room) if room > 40 * K.S else 0.0
+		var tw: float = t.fb.get_string_size(str(tags[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(11 * K.S)).x + 2 * K.S
+		var room := card_w - 44 * K.S  # a first guess; the card's real width below
+		tl.custom_minimum_size.x = minf(tw, room) if size.x > 0 and room > 40 * K.S else 0.0
+		tg_fit = [tl, tw]
 		var tg := K.P({"fill": Color(t.accent, 0.1), "radius": 6, "border": Color(t.accent, 0.3), "bw": 1.0}, tl, [6, 1, 6, 2])
 		words.add_child(K.HB(0, [tg, K.expand(K.gap(0))]))
 	var top := K.P({"fill": Color(t.text2, 0.08), "radius": 10}, pic, [0, 0, 0, 0])
 	var card := K.P({"fill": Color(t.bg.fill, 0.6), "radius": 12, "border": Color(t.accent, 0.5) if on else Color(t.text2, 0.25), "bw": 1.2}, K.VB(6, [top, K.P({"fill": Color(0, 0, 0, 0)}, words, [8, 0, 8, 6])]), [4, 4, 4, 4])
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if tg_fit.size():
+		# Its tag as wide as its words, but never wider than the card (card, words and chip margins,
+		# 40 dp): a phone's two columns stay on the screen (Antigravity's read).
+		var fit: Array = tg_fit
+		card.resized.connect(func():
+			var w := minf(float(fit[1]), maxf(0.0, card.size.x - 40 * K.S))
+			if absf(fit[0].custom_minimum_size.x - w) > 1.0:
+				fit[0].custom_minimum_size.x = w)
+		tg_fit = []
 	K.on_tap(card, _item_pop.bind(id))
 	var nmk := str(it.get("name", "?"))
 	return _hl(card, ["item:" + nmk, "equipped:" + nmk, "attuned:" + nmk])
@@ -4342,6 +4355,7 @@ func _pop_redraw() -> void:
 
 func _gear_save() -> void:
 	_gear_dirty = true
+	ItemPlay.prune(ch, _fight_id(), _fight_round())  # a switched-on item unattuned, packed or removed on its card: off now
 	if storage != null:
 		storage.save(ch)
 	play_changed.emit()

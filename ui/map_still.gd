@@ -19,6 +19,7 @@ const AttackFx := preload("res://ui/fx/attack_fx.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const NameTags := preload("res://ui/name_tags.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
+const Fight := preload("res://core/fight.gd")
 
 signal done(r: Dictionary)
 signal tapped(at: Vector2i, tk: Dictionary)  # a tap (not a drag): the square, and the token there ({} for none)
@@ -486,13 +487,14 @@ func _draw() -> void:
 			var a := TAU * k / 28.0
 			pts.append(at + Vector2(cos(a), sin(a)) * r)
 			uvs.append(Vector2(0.5, 0.45) + Vector2(cos(a), sin(a)) * 0.5)
-		draw_colored_polygon(pts, Color(0, 0, 0, 0.4))
+		var fa := 0.35 if Fight.invisible(tk, net, ch) else 1.0  # invisible: faded, as on the big map
+		draw_colored_polygon(pts, Color(0, 0, 0, 0.4 * fa))
 		var pic: Texture2D = _pic_of(tk, net)
 		var col := Color(str(tk.get("color", "#9a9aa6")))
 		if pic != null:
-			draw_colored_polygon(pts, Color.WHITE, uvs, pic)
+			draw_colored_polygon(pts, Color(1, 1, 1, fa), uvs, pic)
 		else:
-			draw_colored_polygon(pts, col)
+			draw_colored_polygon(pts, Color(col, fa))
 			var ini := _initials(str(tk.get("name", "")))
 			var isz := int(maxf(8, r * 0.8))
 			var iw := f.get_string_size(ini, HORIZONTAL_ALIGNMENT_LEFT, -1, isz).x
@@ -501,7 +503,7 @@ func _draw() -> void:
 			draw_colored_polygon(pts, Color(0.05, 0.05, 0.07, 0.55))
 		var ring := pts.duplicate()
 		ring.append(pts[0])
-		var rc: Color = rings[i]
+		var rc: Color = Color(rings[i], fa)
 		if not on:
 			draw_polyline(ring, Color(0, 0, 0, 0.7), 5.0 * K.S, true)  # dark edge: the colour shows on any map
 			draw_polyline(ring, rc, 3.0 * K.S, true)

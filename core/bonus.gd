@@ -175,7 +175,7 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		if str((w.e as Dictionary).get("on", "")) != "bonus":
 			continue
 		var e := _entry(str(w.name), "Items", ("Not attuned yet: attune to it (it takes a short rest) to use it." if w.why == "attune" else "Not in hand: equip it to use it."), "item_ready", {})
-		e.btns = ["Its card ›"]
+		e.btns = ["Attune" if w.why == "attune" else "Equip"]
 		e.item = str(w.id)
 		out.append(e)
 	return out

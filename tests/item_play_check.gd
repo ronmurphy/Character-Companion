@@ -276,6 +276,17 @@ func gear_grid(y: String) -> void:
 	var badges: Array = sh.find_children("EquipBadge", "", true, false)
 	ok(y + " Grid: a card for each item", badges.size() == 2, badges.size())
 	ok(y + " Grid: List and Grid switch there", sh.find_child("GearView_list", true, false) != null)
+	# A long tag (Boots of Speed's "Bonus action: Click the heels") on a 360-wide phone: both columns on screen.
+	add(ch, "Boots of Speed", true)
+	add(ch, "Sun Blade" if y == "2014" else "Flame Tongue Longsword", true)
+	sh.size = Vector2(360, 800)
+	sh.rebuild()
+	for k in 4:
+		await process_frame
+	var right := 0.0
+	for b in sh.find_children("EquipBadge", "", true, false):
+		right = maxf(right, (b as Control).get_global_rect().end.x)
+	ok(y + " Grid on a 360-wide phone: no card past the right edge", right > 0.0 and right <= 360.0, right)
 	sh._toggle_equip(lid)
 	ok(y + " Grid: unequipped from its badge's call", not Play.item(ch, lid).get("equipped", false))
 	sh.queue_free()

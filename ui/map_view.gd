@@ -255,7 +255,9 @@ func refresh_if_changed() -> void:
 		refresh()
 
 func _signature() -> String:
-	return str(hash(JSON.stringify(ch.get("maps", [])))) + _which
+	# Invisible or not too: your token fades the moment you drink the potion (Antigravity's read).
+	var inv := "i" if not ch.is_empty() and load("res://core/play.gd").has_condition(ch, "Invisible") else ""
+	return str(hash(JSON.stringify(ch.get("maps", [])))) + _which + inv
 
 func _fit(force := true) -> void:
 	_fit_for = size
@@ -834,13 +836,7 @@ func _darkvision() -> int:
 # user's test, 2026-12-13: "token on map did not fade as to indicate was invisible"). This device's
 # own token from its sheet; the others' from the fight's conditions.
 func _invisible(tk: Dictionary) -> bool:
-	var n = TableNet.running(get_tree()) if is_inside_tree() else null
-	if tk.get("me", false) or (n != null and str(tk.get("owner", "")) != "" and str(tk.get("owner", "")) == str(n.device_id())):
-		return not ch.is_empty() and load("res://core/play.gd").has_condition(ch, "Invisible")
-	if n == null or not n.in_fight():
-		return false
-	var e: Dictionary = Fight.entry(n.fight, str(tk.get("id", "")))
-	return not e.is_empty() and (e.get("conds", []) as Array).any(func(c): return c is Dictionary and str(c.get("n", "")) == "Invisible")
+	return Fight.invisible(tk, TableNet.running(get_tree()) if is_inside_tree() else null, ch)
 
 func _unseen(i: int) -> bool:
 	return is_instance_valid(_shade) and _shade.visible and _shade.unseen.has(i)
