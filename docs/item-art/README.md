@@ -1,12 +1,13 @@
 # Item pictures
 
-Sheets 1–7 are done (sheet 8 is waiting), the user's from Gemini, cut into `art/items/` on 2026-12-12 with
+Sheets 1–8 are done, the user's from Gemini, cut into `art/items/` on 2026-12-12 with
 `~/.config/plasmallm/tools/item-sheet-cut.py` (the background taken out, 256 px, transparent):
 sheets 1 and 2 (`art-source/weapons_1.jpeg`, `weapons_2.jpeg`) the weapons, a shield and a treasure
 chest; sheets 3–7 (`art-source/items_3.jpeg`…`items_7.jpeg`) for the loot claim: the armour and
 gear monsters carry, and the random drops in `data/loot_drops.json` (free rules only, SRD 5.1 and
-5.2). Each sheet's "Cut" line names its pictures. `tests/srd_data_check.gd` checks every drop has its
-picture.
+5.2); sheet 8 the rest of what monsters carry and 14 everyday things from the starting packs. Each
+sheet's "Cut" line names its pictures. `tests/srd_data_check.gd` checks every drop has its picture,
+`tests/loot_check.gd` everything a monster carries (2014 and 2024).
 
 To cut a sheet again: `item-sheet-cut.py art-source/items_N.jpeg 5 4 OUT 256 <its Cut line>`.
 For more pictures later, add a sheet below in the same way.
@@ -102,10 +103,10 @@ Leave the last 11 areas empty.
 
 Cut: `lantern-of-revealing dust-of-disappearance eyes-of-minute-seeing eyes-of-the-eagle helm-of-comprehending-languages mithral-chain-shirt wand-of-the-war-mage ammunition-plus-1 shield-plus-1`
 
-### Sheet 8: the rest of what monsters carry, and everyday gear (not made yet)
+### Sheet 8: the rest of what monsters carry, and everyday gear (done: `art-source/items_8.jpeg`)
 
-Row 1 and the wand: what monsters carry that has no picture yet (the loot claim shows a letter in
-their place). The other 14: the most-carried gear from the starting packs, for the Gear tab later.
+Row 1 and the wand: the rest of what monsters carry (`tests/loot_check.gd` checks every monster's
+gear has its picture). The other 14: the most-carried gear from the starting packs, for the Gear tab later.
 
 ```
 Sheet 8: weapons and everyday gear.

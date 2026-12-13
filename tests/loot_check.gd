@@ -88,6 +88,13 @@ func _unit() -> void:
 			if SRD.find(str(n), "2014").is_empty() or Loot.art_of(str(n)) == "":
 				arm14.append("%s: %s" % [k, n])
 	ok("every 2014 monster's armour is an SRD armour with its picture", arm14.is_empty(), arm14)
+	var nopic := {}
+	for y in ["2014", "2024"]:
+		for k in Monsters.all(y):
+			for gi in Loot.gear_of(Monsters.stats(k, y)):
+				if Loot.art_of(str(gi.name)) == "":
+					nopic[str(gi.name)] = "%s %s" % [y, k]
+	ok("everything a monster carries has its picture (sheets 1–8)", nopic.is_empty(), nopic)
 	var big := Loot.build({"foes": [{"id": "o1", "name": "Ogre", "art": "ogre", "on": true}, {"id": "g1", "name": "Goblin 1", "art": "goblin", "on": true}]})
 	var ogre: Array = big.filter(func(e): return e.kind == "gear" and str(e.src).begins_with("Ogre"))
 	var gob: Array = big.filter(func(e): return e.kind == "gear" and str(e.src) == "Goblin")
@@ -98,8 +105,8 @@ func _unit() -> void:
 		e.on = true
 	ok("…and it goes into the claim with its size, when the DM ticks it", Loot.in_claim(ogre).size() == ogre.size() and Loot.in_claim(ogre).all(func(x): return x.size == "Large"))
 	ok("a wolf carries nothing", Loot.gear_of(Monsters.stats("wolf", "2014")).is_empty() and Loot.gear_of(Monsters.stats("wolf", "2024")).is_empty())
-	ok("picture names: Arrows (20) → arrows, Thieves' Tools → thieves-tools; Half Plate Armor has one", Loot.slug("Arrows (20)") == "arrows" and Loot.slug("Thieves' Tools") == "thieves-tools"
-		and Loot.art_of("Half Plate Armor") == "half-plate-armor" and Loot.art_of("Spellbook") == "", [Loot.slug("Arrows (20)"), Loot.slug("Thieves' Tools")])
+	ok("picture names: Arrows (20) → arrows, Thieves' Tools → thieves-tools; Half Plate Armor and Spellbook have one, an Abacus none", Loot.slug("Arrows (20)") == "arrows" and Loot.slug("Thieves' Tools") == "thieves-tools"
+		and Loot.art_of("Half Plate Armor") == "half-plate-armor" and Loot.art_of("Abacus") == "" and Loot.art_of("Spellbook") == "spellbook", [Loot.slug("Arrows (20)"), Loot.slug("Thieves' Tools")])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	var r := {"foes": [{"name": "Goblin Warrior 1", "art": "goblin-warrior", "on": true}, {"name": "Goblin Warrior 2", "art": "goblin-warrior", "on": true},
