@@ -1,7 +1,7 @@
 # Renders the Gear tab and its pop-ups for a D&D Beyond character with sample items added
 # (a Bag of Holding, a wand with charges, armour, weapons, things in the bag), 2x, Obsidian.
 # Needs a window: godot --path app -s res://tests/render_gear.gd -- <D&D Beyond JSON> <out dir> <spec>...
-# spec: page | page-folded | coins | add | add-typed | item | item-attune | heavy | potion | wand-used | sheet
+# spec: page | page-folded | coins | add | add-typed | item | item-attune | heavy | potion | wand-used | sheet | who
 # (While the screen is locked, run it through ~/.config/plasmallm/tools/godot-offscreen.sh.)
 extends SceneTree
 const K := preload("res://ui/kit.gd")
@@ -61,7 +61,7 @@ func _run() -> void:
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		root.add_child(vp)
 		var sh = Sheet.new()
-		sh.tab = "Sheet" if spec == "sheet" else "Gear"
+		sh.tab = "Sheet" if spec in ["sheet", "who"] else "Gear"
 		sh.setup(ch)
 		sh.size = Vector2(vp.size)
 		vp.add_child(sh)
@@ -69,6 +69,7 @@ func _run() -> void:
 			await process_frame
 		match spec:
 			"coins": sh._coins_pop()
+			"who": sh._who_card()  # the header's line in full (the user's pick D, 2026-12-13)
 			"add": sh._add_pop()
 			"add-typed":
 				sh._add_pop()

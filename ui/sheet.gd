@@ -250,12 +250,11 @@ func _header() -> Control:
 	var id := U.dg(ch, "identity")
 	var cls := []
 	for c in U.ag(ch, "classes"):
-		var txt := "%s %d" % [c.get("name"), int(U.num(c.get("level")))]
-		if U.truthy(c.get("subclass")):
-			txt += " (%s)" % short_subclass(str(c.subclass))
-		cls.append(txt)
-	# The rules year first: a phone cuts the line's end (Fighter 5 (Arcane Archer) · …).
-	var sub_text := "%s · %s · %s" % [Edition.of(ch), _species(id), " / ".join(cls)]
+		cls.append("%s %d" % [c.get("name"), int(U.num(c.get("level")))])
+	# Short, so it fits a phone (the user's pick D, 2026-12-13: mockups/shots/app/header-class-
+	# options.jpg; Gwark's "Kobold (2021 UA) · Ranger 10 (…" was cut): the year, the species without
+	# its brackets, the classes without subclasses. A tap opens all of it (_who_card).
+	var sub_text := "%s · %s · %s  ›" % [Edition.of(ch), _species(id).get_slice(" (", 0), " / ".join(cls)]
 	var name_row: Control = K.L(str(id.get("name", "?")), t.fh, 25, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
 	if _no_picture():
 		# No picture yet: "Add a picture" beside the name, until one is set (the user's pick C,
@@ -271,7 +270,11 @@ func _header() -> Control:
 	var xpb: Control = XpBar.new().setup(t, ch)
 	K.on_tap(xpb, open_xp)
 	xpb.mouse_filter = Control.MOUSE_FILTER_STOP  # after on_tap: not the name's menu as well
-	var sub := K.VB(0, [name_row, K.L(sub_text, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.gap(0, 4), xpb])
+	var who := K.L(sub_text, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+	who.name = "WhoLine"
+	K.on_tap(who, _who_card)
+	who.mouse_filter = Control.MOUSE_FILTER_STOP  # after on_tap: not the name's menu as well
+	var sub := K.VB(0, [name_row, who, K.gap(0, 4), xpb])
 	sub.alignment = BoxContainer.ALIGNMENT_CENTER
 	K.on_tap(sub, _menu)
 	var portrait: Control = K.on_tap(_portrait_frame(PORTRAIT * K.portrait_scale), func(): back_requested.emit())
@@ -1001,6 +1004,18 @@ func _choose_picture(holder) -> void:
 	fd.popup_centered_ratio(0.9)
 
 # "School of Evocation" → "Evocation", so the header line keeps the rules year on a phone.
+# The header's line in full (the user's pick D): the rules, the species, each class with its
+# subclass, the character's level.
+func _who_card() -> void:
+	var id := U.dg(ch, "identity")
+	var lines := ["Rules: %s (%s)" % [Edition.of(ch), "SRD 5.2" if Edition.of(ch) == "2024" else "SRD 5.1"], "Species: %s" % _species(id)]
+	var lv := 0
+	for c in U.ag(ch, "classes"):
+		lv += int(U.num(c.get("level")))
+		lines.append("%s %d%s" % [c.get("name"), int(U.num(c.get("level"))), (": " + str(c.subclass)) if U.truthy(c.get("subclass")) else ""])
+	lines.append("Character level %d" % lv)
+	_info_sheet(str(id.get("name", "?")), t.accent, "\n".join(lines), [["Close", t.text, func(): pass]])
+
 static func short_subclass(name: String) -> String:
 	for pre in ["The ", "School of ", "Path of the ", "Path of ", "College of ", "Circle of the ", "Circle of ", "Oath of the ", "Oath of ", "Way of the ", "Way of "]:
 		if name.begins_with(pre):

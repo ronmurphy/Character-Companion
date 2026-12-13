@@ -266,6 +266,8 @@ func gear_grid(y: String) -> void:
 	var lid := add(ch, "Longsword", true)
 	add(ch, "Potion of Healing", false)
 	ch["display"] = {"gearView": "grid"}
+	ch.classes[0]["subclass"] = "Champion"
+	ch.identity["species"] = "Kobold (2021 UA)"
 	var sh = load("res://ui/sheet.gd").new()
 	sh.setup(ch)
 	sh.tab = "Gear"
@@ -273,6 +275,13 @@ func gear_grid(y: String) -> void:
 	sh.size = Vector2(412, 915)
 	sh.rebuild()
 	await process_frame
+	# The header's line, short (the user's pick D): no subclass, no species brackets; a tap: all of it.
+	var wl: Label = sh.find_child("WhoLine", true, false)
+	ok(y + " header: the short line", wl != null and wl.text == "%s · Kobold · Fighter 5  ›" % y, wl.text if wl != null else null)
+	sh._who_card()
+	await process_frame
+	var said: Array = sh.find_children("*", "Label", true, false).map(func(l): return str(l.text))
+	ok(y + " header tapped: the subclass and species in full", said.any(func(x): return x.contains("Fighter 5: Champion") and x.contains("Kobold (2021 UA)")), said.filter(func(x): return x.contains("Fighter")))
 	var badges: Array = sh.find_children("EquipBadge", "", true, false)
 	ok(y + " Grid: a card for each item", badges.size() == 2, badges.size())
 	ok(y + " Grid: List and Grid switch there", sh.find_child("GearView_list", true, false) != null)
