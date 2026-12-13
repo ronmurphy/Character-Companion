@@ -21,7 +21,7 @@ static func card(t: Dictionary, view: Dictionary, tick = null, on_tick := Callab
 	var v := K.VB(6, [head])
 	if str(view.get("text", "")) != "":
 		v.add_child(K.L(str(view.text), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	v.add_child(uses(t, view.get("chips", []), str(view.get("site", ""))))
+	v.add_child(uses(t, view.get("chips", []), str(view.get("site", "")), view.get("read", true) != false))
 	var p := K.P({"fill": t.card.fill, "radius": 10, "border": Color(t.accent, 0.55 if tick != false else 0.25), "bw": 1.0}, v, [12, 10, 12, 10])
 	if tick == false:
 		p.modulate.a = 0.6
@@ -30,7 +30,7 @@ static func card(t: Dictionary, view: Dictionary, tick = null, on_tick := Callab
 	return p
 
 # "THE APP WILL USE" with its chips (or "Words only"), then the source line.
-static func uses(t: Dictionary, chips: Array, site: String) -> Control:
+static func uses(t: Dictionary, chips: Array, site: String, read := true) -> Control:
 	var v := K.VB(6)
 	if chips.is_empty():
 		v.add_child(K.L("Words only: nothing here the app can run by itself.", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -43,7 +43,7 @@ static func uses(t: Dictionary, chips: Array, site: String) -> Control:
 			f.add_child(chip(t, str(c)))
 		v.add_child(f)
 	if site != "":
-		v.add_child(source_line(t, site))
+		v.add_child(source_line(t, site, read))
 	return v
 
 static func chip(t: Dictionary, text: String) -> Control:
@@ -51,5 +51,8 @@ static func chip(t: Dictionary, text: String) -> Control:
 	return K.P({"fill": t.chip.fill, "radius": 12, "border": Color(t.success, 0.5), "bw": 1.0}, row, [9, 4, 10, 4])
 
 # The user, 2026-12-12: "have the agents say expressly 'This information came from (site name)'".
-static func source_line(t: Dictionary, site: String) -> Control:
-	return K.L("This information came from %s · in the wizard's words" % site, t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+# read false: a wizard with its own web (through the owner's computer) named the page; the app
+# didn't see it, so the line says so.
+static func source_line(t: Dictionary, site: String, read := true) -> Control:
+	var tail := "in the wizard's words" if read else "as the wizard said (the app didn't see the page)"
+	return K.L("This information came from %s · %s" % [site, tail], t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})

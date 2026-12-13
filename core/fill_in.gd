@@ -171,7 +171,7 @@ static func guide(ch: Dictionary) -> String:
 		"",
 		"## modifiers the app uses (anything else stays as words)",
 		"Each {type, subType, value?, ability?, restriction?}; value is a number, ability (str…cha) adds that modifier.",
-		"- bonus: <ability>-score (strength-score…), saving-throws, <ability>-saving-throws, a skill (stealth, sleight-of-hand…), ability-checks, <ability>-ability-checks, passive-perception, initiative, hit-points-per-level (Tough: 2), armor-class, unarmored-armor-class, speed, weapon-attacks (to hit), spell-save-dc, spell-attacks, spell-damage-<damage type> (added to a spell's damage of that type, e.g. spell-damage-radiant with ability cha).",
+		"- bonus: <ability>-score (strength-score…), saving-throws, <ability>-saving-throws, a skill (stealth, sleight-of-hand…), ability-checks, <ability>-ability-checks, passive-perception, initiative, hit-points-per-level (Tough: 2), armor-class, unarmored-armor-class, speed, weapon-attacks (to hit), spell-save-dc, spell-attacks, spell-damage-<damage type> (added to a spell's damage of that type, e.g. spell-damage-radiant with ability cha; with restriction \"one target\" when the rules give it to one target only: the app then leaves it off area spells, whose one roll hits every target).",
 		"- set: <ability>-score (raises it to the value), unarmored-armor-class (10 + DEX + ability + value), innate-speed-flying / -swimming / -climbing / -burrowing / -walking (feet).",
 		"- sense: darkvision, blindsight, tremorsense, truesight (feet).",
 		"- proficiency: <ability>-saving-throws, a skill, an armor, weapon or tool (as a slug). expertise: a skill. half-proficiency: a skill or ability-checks.",
@@ -257,7 +257,7 @@ static func build(c: Dictionary, o: Dictionary, pages: Dictionary, checked := tr
 			out.mods.append(mm)
 		chips = feature_chips(c, f, out.resources, out.mods)
 	out["view"] = {"name": name, "group": str(out.spell.get("source", "Spell")) + (" · cantrip" if int(out.spell.level) == 0 else " · level %d" % int(out.spell.level)) if kind == "spell" else str(out.feature.source),
-		"text": text, "chips": chips, "site": fill.site}
+		"text": text, "chips": chips, "site": fill.site, "read": checked}
 	return out
 
 static func plain_text(html) -> String:
@@ -403,7 +403,7 @@ static func mod_words(c: Dictionary, m: Dictionary) -> String:
 			return "%s %d" % [U.title(sub), int(v)]
 		"bonus":
 			if sub.begins_with("spell-damage-"):
-				return "%s to a spell's %s damage" % [amount, sub.substr(13)]
+				return "%s to a spell's %s damage%s" % [amount, sub.substr(13), " (one target: not on area spells)" if str(m.get("restriction", "")) == "one target" else ""]
 			if sub == "hit-points-per-level":
 				return "%s hit points per level" % amount
 			if sub.ends_with("-score"):
@@ -448,11 +448,11 @@ static func spell_chips(sp: Dictionary) -> Array:
 static func view_of(c: Dictionary, kind: String, entry: Dictionary) -> Dictionary:
 	var fill: Dictionary = entry.get("fill", {}) if entry.get("fill") is Dictionary else {}
 	if kind == "spell":
-		return {"chips": spell_chips(entry), "site": str(fill.get("site", ""))}
+		return {"chips": spell_chips(entry), "site": str(fill.get("site", "")), "read": fill.get("read", true) != false}
 	var nm := str(entry.get("name", ""))
 	var res := U.ag(c, "resources").filter(func(r): return str(r.get("fillOf", "")) == nm)
 	var mods := U.ag(c, "modifiers").filter(func(m): return str(m.get("fillOf", "")) == nm)
-	return {"chips": feature_chips(c, entry, res, mods), "site": str(fill.get("site", ""))}
+	return {"chips": feature_chips(c, entry, res, mods), "site": str(fill.get("site", "")), "read": fill.get("read", true) != false}
 
 # ---------- putting it on the sheet ----------
 

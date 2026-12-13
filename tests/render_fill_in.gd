@@ -16,7 +16,7 @@ const FillIn := preload("res://core/fill_in.gd")
 const URL := "https://dnd5e.wikidot.com/warlock:celestial"
 const SOUL := {"op": "fill_in", "kind": "feature", "name": "Radiant Soul", "group": "Warlock 6", "feature_kind": "class", "source_url": URL,
 	"text": "You resist radiant damage. When a spell of yours deals radiant or fire damage, add your CHA (+3) to one of its damage rolls, against one target.",
-	"modifiers": [{"type": "resistance", "subType": "radiant"}, {"type": "bonus", "subType": "spell-damage-radiant", "ability": "cha"}, {"type": "bonus", "subType": "spell-damage-fire", "ability": "cha"}]}
+	"modifiers": [{"type": "resistance", "subType": "radiant"}, {"type": "bonus", "subType": "spell-damage-radiant", "ability": "cha", "restriction": "one target"}, {"type": "bonus", "subType": "spell-damage-fire", "ability": "cha", "restriction": "one target"}]}
 const FEY := {"op": "fill_in", "kind": "feat", "name": "Fey Touched", "group": "Feat", "source_url": "https://dnd5e.wikidot.com/feat:fey-touched",
 	"text": "You learn Misty Step and one 1st-level divination or enchantment spell. Each can be cast once without a slot, back after a long rest. +1 to INT, WIS or CHA (your pick).",
 	"uses": {"max": 1, "reset": "long"}, "activation": "bonus action"}

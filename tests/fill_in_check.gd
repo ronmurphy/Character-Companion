@@ -55,7 +55,7 @@ func soul_op(extra := {}) -> Dictionary:
 	var o := {"op": "fill_in", "kind": "feature", "name": "Radiant Soul", "group": "Warlock 6", "feature_kind": "class",
 		"source_url": PAGE_URL, "text": OWN,
 		"modifiers": [{"type": "resistance", "subType": "radiant"}, {"type": "bonus", "subType": "spell-damage-radiant", "ability": "cha"},
-			{"type": "bonus", "subType": "spell-damage-fire", "ability": "cha"}]}
+			{"type": "bonus", "subType": "spell-damage-fire", "ability": "cha"}]}  # (one target, really: checked below)
 	o.merge(extra, true)
 	return o
 
@@ -89,7 +89,11 @@ func _core() -> void:
 			[{"activation": "free"}, "bad_activation"]]:
 		var e := FillIn.build(w, soul_op(case[0]), pages)
 		ok("turned down: %s" % case[1], not e.ok and e.error == case[1], e)
-	ok("a wizard with its own web (the relay): its page as given", FillIn.build(w, soul_op({"source_url": "https://example.com/x"}), {}, false).ok)
+	var un := FillIn.build(w, soul_op({"source_url": "https://example.com/x"}), {}, false)
+	ok("a wizard with its own web (the relay): its page as given, marked unseen", un.ok and un.view.read == false and un.fill.read == false)
+	var line: Label = load("res://ui/fill_card.gd").source_line({"fb": ThemeDB.fallback_font, "accent": Color.WHITE}, "example.com", false)
+	ok("…and the sheet says so", line.text == "This information came from example.com · as the wizard said (the app didn't see the page)", line.text)
+	line.free()
 	var w2 := warlock()
 	w2.features.append({"name": "Radiant Soul", "source": "Warlock 6", "kind": "class", "description": "<p>From D&D Beyond.</p>"})
 	ok("a feature with its own text isn't written over", FillIn.build(w2, soul_op(), pages).error == "has_text")
@@ -100,6 +104,16 @@ func _core() -> void:
 	var gb: Dictionary = c.spells.filter(func(s): return s.name == "Guiding Bolt")[0]
 	ok("a radiant spell's damage gets +3 (CHA)", int(gb.computed.damage.bonus) == 3 and gb.computed.damage.text == "4d6+3 Radiant", gb.computed.damage)
 	ok("…and the roll uses it", Sheet.dice_at(gb, "4d6", 2) == "5d6")
+	var w7 := warlock()
+	var one := soul_op({"modifiers": [{"type": "bonus", "subType": "spell-damage-fire", "ability": "cha", "restriction": "one target"}]})
+	w7.spells.append({"name": "Burst", "level": 3, "prepared": true, "castingTime": "1 action", "range": {"origin": "Ranged", "feet": 150, "aoeType": "Sphere", "aoeValue": 20},
+		"save": "dex", "damage": {"dice": "8d6", "type": "fire"}, "description": "x"})
+	w7.spells.append({"name": "Bolt", "level": 1, "prepared": true, "castingTime": "1 action", "range": {"origin": "Ranged", "feet": 120}, "attack": "ranged", "damage": {"dice": "3d6", "type": "fire"}, "description": "x"})
+	var bo := FillIn.build(w7, one, pages)
+	FillIn.put(w7, bo)
+	var cs: Array = Rules.compute(w7).spells
+	ok("\"one target\": on a one-target spell, not on an area spell", int(cs.filter(func(x): return x.name == "Bolt")[0].computed.damage.bonus) == 3 and int(cs.filter(func(x): return x.name == "Burst")[0].computed.damage.bonus) == 0
+		and bo.view.chips[0].contains("one target"), [bo.view.chips])
 	ok("the feature is on the Features tab with its source", w.features.any(func(f): return f.name == "Radiant Soul" and f.fill.site == "dnd5e.wikidot.com"))
 	var v := FillIn.view_of(w, "feature", w.features.filter(func(f): return f.name == "Radiant Soul")[0])
 	ok("the Features tab's chips come from the sheet", v.chips.size() == 3 and v.site == "dnd5e.wikidot.com", v)
@@ -118,6 +132,9 @@ func _core() -> void:
 	Play.set_used(w, Play.trackers(w).filter(func(t): return t.name == "Fey Touched")[0].key, 2)
 	Play.long_rest(w)
 	ok("a long rest refills it", Play.trackers(w).filter(func(t): return t.name == "Fey Touched")[0].used == 0)
+	w.modifiers.append({"type": "bonus", "subType": "charisma-score", "value": 2, "source": "Headband"})
+	ok("CHA 18 → 20 from elsewhere (an item): the counter follows at once (+5)", Play.trackers(w).filter(func(t): return t.name == "Fey Touched")[0].max == 5)
+	w.modifiers.pop_back()
 	# --- a spell
 	var sp := FillIn.build(w, {"op": "fill_in", "kind": "spell", "name": "Sun Shard", "source_url": PAGE_URL, "text": "A shard of light bursts at a point you choose: each creature in a 20-foot radius makes a DEX save, taking 6d6 radiant, half as much on a successful save.",
 		"level": 3, "castingTime": "1 action", "school": "evocation", "range": {"feet": 120}, "area": {"shape": "sphere", "size": 20}, "save": "dex",

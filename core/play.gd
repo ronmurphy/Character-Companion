@@ -318,9 +318,21 @@ static func trackers(ch: Dictionary) -> Array:
 			out.append({"key": "slot:%d" % int(U.num(s.level)), "name": "Level %d slots" % int(U.num(s.level)), "max": int(U.num(s.max)),
 				"used": int(U.num(s.get("used"))), "reset": "long", "kind": "slot"})
 	var res := U.ag(ch, "resources")
+	var abil = null  # worked out once, for a counter that follows an ability (the wizard's fill-ins)
 	for i in res.size():
 		var r: Dictionary = res[i]
-		out.append({"key": "res:%d" % i, "name": str(r.get("name")), "max": int(U.num(r.get("max"))), "used": int(U.num(r.get("used"))),
+		var mx := int(U.num(r.get("max")))
+		var from := str(r.get("maxFrom", ""))
+		if from == "prof":
+			var lv := 0
+			for c in U.ag(ch, "classes"):
+				lv += int(U.num(c.get("level")))
+			mx = U.prof_bonus(lv)
+		elif from in Rules.ABILS:
+			if abil == null:
+				abil = Rules.compute(ch).abilities
+			mx = maxi(1, int(abil[from].mod))
+		out.append({"key": "res:%d" % i, "name": str(r.get("name")), "max": mx, "used": mini(int(U.num(r.get("used"))), mx),
 			"reset": str(r.get("reset", "long")), "kind": "resource"})
 	var spells := U.ag(ch, "spells")
 	for i in spells.size():

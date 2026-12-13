@@ -2526,7 +2526,7 @@ func _spell_open(i: int) -> Control:
 	var srd := str(ch.spells[i].get("srd", "-"))
 	if ch.spells[i].get("fill") is Dictionary:
 		var fv := FillIn.view_of(ch, "spell", sp)
-		v.add_child(FillCard.uses(t, fv.chips, fv.site))
+		v.add_child(FillCard.uses(t, fv.chips, fv.site, fv.read))
 	if srd in ["", "mine"]:
 		var add := K.P({"fill": Color(0, 0, 0, 0), "radius": 12, "border": t.accent, "bw": 1.5},
 			K.L("+ Add what it does" if srd == "" else "Change what it does", t.fb, 15, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [10, 8, 10, 8])
@@ -3430,7 +3430,7 @@ func _page_features(page: VBoxContainer) -> void:
 		if u:
 			var col := K.VB(0, [K.L(str(f.name), t.fb, 16, t.text), K.L(str(f.get("source", "")), t.fb, 12, t.text2)])
 			if f.get("fill") is Dictionary:
-				col.add_child(FillCard.source_line(t, str(f.fill.get("site", ""))))
+				col.add_child(FillCard.source_line(t, str(f.fill.get("site", "")), f.fill.get("read", true) != false))
 			used.append(K.HB(8, [K.expand(col), K.center_v(u)]))
 	if used.size():
 		page.add_child(_card("Limited uses", used))
@@ -3446,7 +3446,7 @@ func _page_features(page: VBoxContainer) -> void:
 			if f.get("fill") is Dictionary:
 				# The wizard's fill-in: what the app runs, and where it came from (ui/fill_card.gd).
 				var fv := FillIn.view_of(ch, "feature", f)
-				v.add_child(FillCard.uses(t, fv.chips, fv.site))
+				v.add_child(FillCard.uses(t, fv.chips, fv.site, fv.read))
 			elif d == "":
 				v.add_child(K.L("No text yet: from a book, kept by its name.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 				v.add_child(K.HB(0, [_fill_pill("feat" if str(f.get("kind", "")) == "feat" else "feature", str(f.name), str(f.get("source", ""))), K.expand(Control.new())]))
