@@ -35,6 +35,7 @@ const AreaPlace := preload("res://ui/area_place.gd")
 const MapStill := preload("res://ui/map_still.gd")
 const TableButton := preload("res://ui/table_button.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
+const ItemRules := preload("res://core/item_rules.gd")
 const InApp := preload("res://core/in_app.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
@@ -1412,11 +1413,11 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 
 # A d20 check, save or attack (a skill, an ability, initiative, the spell attack): d20 + bonus,
 # with advantage or disadvantage when something gives it.
-func _roll_check(title: String, bonus: int, kind := "check", ab := "") -> void:
+func _roll_check(title: String, bonus: int, kind := "check", ab := "", more := {}) -> void:
 	# During the intro tour (ui/tour.gd: "Tap any number to roll it") a roll is practice: shown, but
 	# not in the table's History.
 	var practice: bool = is_inside_tree() and load("res://ui/tour.gd").running(get_tree()) != null
-	var r: Array = await _d20(kind, ab, bonus, title)
+	var r: Array = await _d20(kind, ab, bonus, title, "", more)
 	if r.is_empty():
 		return
 	if practice:
@@ -1442,7 +1443,8 @@ func _skill_btn(sk: Dictionary, size := 15.0) -> Control:
 	var pr: bool = U.num(sk.prof) >= 1
 	var b := K.P(t.roll_btn, K.HB(4, [K.center_v(K.icon("d20", t.accent, 13)), K.L(U.signed(sk.total), t.fn, size, t.accent if pr else t.text)]), [8, 4, 8, 4])
 	b.custom_minimum_size.x = 64 * K.S
-	K.on_tap(b, _roll_check.bind(sk.name + " check", int(sk.total), "check", str(sk.get("ability", ""))))
+	# Rolled with what the sheet says gives it advantage or disadvantage (an item, loud armour).
+	K.on_tap(b, _roll_check.bind(sk.name + " check", int(sk.total), "check", str(sk.get("ability", "")), {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", [])}))
 	K.on_hold(b, _breakdown.bind(sk.name, U.signed(sk.total), sk.parts))
 	return K.center_v(b)
 
@@ -2826,6 +2828,11 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		return
 	if _blocked(_cast_kind(sp)):
 		return
+	# Armour worn without its training: no spellcasting (2014 and 2024; core/item_rules.gd).
+	var untrained := ItemRules.untrained(ch)
+	if untrained != "":
+		_toast(sp.name, "You can't cast spells while wearing %s: you're not trained with it. Take it off first (Gear)." % untrained, "")
+		return
 	# Damage that comes later (Spirit Guardians, Moonbeam 2014, Spike Growth) or only in a rare case
 	# (Dimension Door): nothing placed, aimed or rolled now; roll_later() rolls it when it happens.
 	var when := SrdSpells.damage_when(ch, str(sp.name)) if sp.computed.damage != null else ""
@@ -3983,7 +3990,7 @@ func _item_build(v: VBoxContainer) -> void:
 			row.add_child(_step_btn("+", func(): _item_spend = mini(left, _item_spend + 1); _pop_redraw()))
 		row.add_child(K.expand(K.gap(0)))
 		if left > 0:
-			row.add_child(_small_btn("Use %d" % _item_spend, _use_item.bind(false)))
+			row.add_child(_small_btn("Use %d" % _item_spend, _use_item.bind(use.get("kind", "") == "heal")))  # a charge that heals heals you
 		else:
 			row.add_child(K.center_v(K.L("No charges left", t.fb, 13, t.danger)))
 		v.add_child(row)

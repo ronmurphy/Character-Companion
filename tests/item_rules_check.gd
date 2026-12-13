@@ -1,0 +1,252 @@
+# What the free rules' items do in play (core/item_rules.gd; the user, 2026-12-12: "wire up all of
+# the new items in to the gameplay ... by the 2014 and 2024 rules"). Hand-made characters, one of
+# each year; each item added from the free rules as Add an item adds it, then worn (and attuned).
+# Checks the sheet's numbers, the rolls' advantage and disadvantage, the hits taken, death saves
+# and Hit Dice. Run through tests/all.sh (item_rules).
+extends SceneTree
+
+const Rules := preload("res://core/engine.gd")
+const Play := preload("res://core/play.gd")
+const SRD := preload("res://core/srd_items.gd")
+const ItemRules := preload("res://core/item_rules.gd")
+const Loot := preload("res://core/loot.gd")
+
+var fails := 0
+
+func ok(what: String, cond: bool, got = null) -> void:
+	if cond:
+		print("PASS ", what)
+	else:
+		fails += 1
+		print("FAIL ", what, "  got: ", got)
+
+func _abil(s: Array) -> Dictionary:
+	var out := {}
+	for i in 6:
+		out[Rules.ABILS[i]] = {"base": s[i], "bonus": 0, "override": null}
+	return out
+
+# A level 5 fighter (STR 14, DEX 14, CON 19), trained with light and medium armour and shields, not heavy.
+func hero(year: String) -> Dictionary:
+	return {"id": "h" + year, "meta": {"rules": year}, "identity": {"name": "Tess"},
+		"classes": [{"name": "Fighter", "level": 5, "hitDie": 10, "hitDiceUsed": 0}],
+		"abilities": _abil([14, 14, 19, 10, 12, 8]), "hp": {"base": 44, "bonus": 0, "override": null},
+		"modifiers": [{"type": "proficiency", "subType": "light-armor"}, {"type": "proficiency", "subType": "medium-armor"},
+			{"type": "proficiency", "subType": "shields"}, {"type": "proficiency", "subType": "simple-weapons"},
+			{"type": "proficiency", "subType": "martial-weapons"}, {"type": "proficiency", "subType": "stealth"}],
+		"speeds": {"walk": 30}, "features": [], "resources": [], "spells": [], "items": [], "state": {"damage": 0}}
+
+# Add a free-rules item as the Gear tab does, worn and (if it needs it) attuned. Its id.
+func wear(ch: Dictionary, name: String, attune := true) -> String:
+	var d: Dictionary = SRD.find(name, str(ch.meta.rules))
+	ok("%s %s is in the free rules" % [ch.meta.rules, name], not d.is_empty(), name)
+	d["equipped"] = true
+	var id := Play.add_item(ch, d)
+	if attune and U_truthy(d.get("requiresAttunement")):
+		Play.set_attuned(ch, id, true)
+	return id
+
+func U_truthy(v) -> bool:
+	return v == true or (v is String and v != "" and v != "false")
+
+func skill(c: Dictionary, id: String) -> Dictionary:
+	for s in c.skills:
+		if s.id == id:
+			return s
+	return {}
+
+func speed(c: Dictionary, k: String) -> int:
+	for s in c.speeds:
+		if s.type == k:
+			return int(s.value)
+	return 0
+
+func sense(c: Dictionary, n: String) -> int:
+	for s in c.senses:
+		if s.name == n:
+			return int(s.value)
+	return 0
+
+func _initialize() -> void:
+	for y in ["2014", "2024"]:
+		worn_items(y)
+		armour(y)
+		rolls(y)
+		periapts(y)
+	loot_drops()
+	data_fixes()
+	print("item_rules: %s" % ("all passed" if fails == 0 else "%d FAILED" % fails))
+	quit(1 if fails else 0)
+
+func worn_items(y: String) -> void:
+	var ch := hero(y)
+	var base: Dictionary = Rules.compute(ch)
+	ok(y + " plain: no stealth advantage", not skill(base, "stealth").advantage)
+	wear(ch, "Cloak of Elvenkind")
+	wear(ch, "Goggles of Night")
+	wear(ch, "Stone of Good Luck (Luckstone)")
+	wear(ch, "Ring of Swimming")
+	wear(ch, "Brooch of Shielding")
+	ok(y + " three attuned: a fourth can't be", not Play.set_attuned(ch, wear(ch, "Slippers of Spider Climbing", false), true))
+	var sl := hero(y)
+	wear(sl, "Slippers of Spider Climbing")
+	var c: Dictionary = Rules.compute(ch)
+	var st := skill(c, "stealth")
+	ok(y + " Cloak of Elvenkind: advantage on Stealth, from the cloak", st.advantage and "Cloak of Elvenkind" in st.advFrom, st)
+	ok(y + " Luckstone: +1 to skills", int(st.total) == int(skill(base, "stealth").total) + 1, [st.total, skill(base, "stealth").total])
+	ok(y + " Luckstone: +1 to saves", int(c.saves.wis.total) == int(base.saves.wis.total) + 1)
+	ok(y + " Luckstone: +1 to initiative (a DEX check)", int(c.initiative.total) == int(base.initiative.total) + 1, c.initiative)
+	ok(y + " Goggles of Night: darkvision 60", sense(c, "Darkvision") == 60, c.senses)
+	ch.modifiers.append({"type": "sense", "subType": "darkvision", "value": 60})  # a dwarf's own
+	ok(y + " Goggles of Night with darkvision: 120", sense(Rules.compute(ch), "Darkvision") == 120, Rules.compute(ch).senses)
+	ok(y + " Ring of Swimming: swim 40", speed(c, "swim") == 40)
+	ok(y + " Slippers of Spider Climbing: climb = walk 30", speed(Rules.compute(sl), "climb") == 30)
+	ok(y + " Brooch of Shielding: resistance to force", "Force" in c.defenses.resistances, c.defenses)
+	ok(y + " a hit of force is halved", int(Play.after_defenses(ch, 10, "force")[0]) == 5)
+	# Not attuned: nothing (the cloak needs attunement).
+	for it in ch.items:
+		if it.name == "Cloak of Elvenkind":
+			it.attuned = false
+	ok(y + " the cloak unattuned: no advantage", not skill(Rules.compute(ch), "stealth").advantage)
+	# Gloves of Swimming and Climbing: 2024 climb and swim = speed; 2014 only a note (no extra cost).
+	var g := hero(y)
+	wear(g, "Gloves of Swimming and Climbing")
+	var gc: Dictionary = Rules.compute(g)
+	ok(y + " Gloves of Swimming and Climbing: " + ("climb/swim 30" if y == "2024" else "no speeds (2014)"),
+		(speed(gc, "climb") == 30 and speed(gc, "swim") == 30) if y == "2024" else (speed(gc, "climb") == 0), gc.speeds)
+	# Boots of Striding and Springing: walk at least 30, even slowed.
+	var b := hero(y)
+	b.speeds.walk = 25
+	wear(b, "Boots of Striding and Springing")
+	ok(y + " Boots of Striding: walk 25 → 30", speed(Rules.compute(b), "walk") == 30)
+	# Belt of Dwarvenkind: CON 19 + 2 stops at 20; darkvision; poison resistance; the save reminder.
+	var d := hero(y)
+	wear(d, "Belt of Dwarvenkind")
+	var dc: Dictionary = Rules.compute(d)
+	ok(y + " Belt of Dwarvenkind: CON 19 +2 stops at 20", int(dc.abilities.con.score) == 20, dc.abilities.con)
+	ok(y + " Belt of Dwarvenkind: darkvision and poison resistance", sense(dc, "Darkvision") == 60 and "Poison" in dc.defenses.resistances)
+	ok(y + " Belt of Dwarvenkind: a save reminder", dc.defenses.advantages.any(func(a): return str(a).begins_with("Advantage on Saving Throws against poison")), dc.defenses.advantages)
+	# Bracers of Archery: proficient, +2 damage with a longbow; Bracers of Defense: +2 AC, not with a shield.
+	var a := hero(y)
+	wear(a, "Bracers of Archery")
+	wear(a, "Longbow")
+	var ac: Dictionary = Rules.compute(a)
+	var bow: Dictionary = ac.attacks.filter(func(x): return x.name == "Longbow")[0]
+	ok(y + " Bracers of Archery: longbow damage 1d8+4 (DEX 2 + 2)", str(bow.damage).begins_with("1d8+4"), bow.damage)
+	var bd := hero(y)
+	wear(bd, "Bracers of Defense")
+	ok(y + " Bracers of Defense: AC 10 + 2 DEX + 2 = 14", int(Rules.compute(bd).armorClass.total) == 14, Rules.compute(bd).armorClass)
+	wear(bd, "Shield")
+	ok(y + " Bracers of Defense with a shield: 12 + 2 (shield), no +2", int(Rules.compute(bd).armorClass.total) == 14, Rules.compute(bd).armorClass)
+	# Ring of Warmth: 2014 resistance to cold; 2024 cold damage cut by 2d8.
+	var w := hero(y)
+	wear(w, "Ring of Warmth")
+	var r: Array = Play.after_defenses(w, 30, "cold")
+	if y == "2014":
+		ok("2014 Ring of Warmth: cold halved", int(r[0]) == 15, r)
+	else:
+		ok("2024 Ring of Warmth: cold cut by 2d8 (14 to 28)", int(r[0]) >= 14 and int(r[0]) <= 28 and str(r[1]).contains("2d8"), r)
+	# Ring of Resistance: the type from its name, or picked.
+	var rr := hero(y)
+	var rid := wear(rr, "Ring of Resistance")
+	ok(y + " Ring of Resistance, nothing picked: no resistance yet", Rules.compute(rr).defenses.resistances.is_empty())
+	Play.item(rr, rid)["pick"] = "Fire"
+	ok(y + " Ring of Resistance (Fire): fire halved", int(Play.after_defenses(rr, 12, "fire")[0]) == 6)
+	# D&D Beyond's items keep D&D Beyond's own modifiers: nothing added.
+	var ddb := hero(y)
+	ddb.items.append({"id": "1", "name": "Cloak of Elvenkind", "equipped": true, "attuned": true, "requiresAttunement": true, "modifiers": []})
+	ok(y + " a D&D Beyond cloak gets nothing from the app's rules", not skill(Rules.compute(ddb), "stealth").advantage)
+
+func armour(y: String) -> void:
+	# Plate: Stealth disadvantage; STR 14 < 15: 10 ft slower; not trained with heavy: disadvantage, no casting.
+	var ch := hero(y)
+	wear(ch, "Plate Armor")
+	var c: Dictionary = Rules.compute(ch)
+	ok(y + " plate: Stealth disadvantage from the plate", skill(c, "stealth").disadvantage and "Plate Armor" in skill(c, "stealth").disFrom, skill(c, "stealth"))
+	ok(y + " plate with STR 14: walk 20", speed(c, "walk") == 20, c.speeds)
+	ok(y + " plate untrained: named in Defenses", str(c.defenses.get("untrained", "")) == "Plate Armor")
+	var fx: Dictionary = Play.d20_effects(ch, "attack")
+	ok(y + " plate untrained: attacks at disadvantage", fx.dis.has("Plate Armor (not trained)"), fx)
+	ok(y + " plate untrained: a WIS save is plain", Play.d20_effects(ch, "save", "wis").dis.is_empty())
+	ok(y + " plate untrained: an Athletics check at disadvantage", skill(c, "athletics").disFrom.has("Plate Armor (not trained)"))
+	ch.modifiers.append({"type": "proficiency", "subType": "heavy-armor"})
+	ok(y + " trained with heavy armour: no disadvantage", Play.d20_effects(ch, "attack").dis.is_empty())
+	ch.abilities.str.base = 15
+	ok(y + " STR 15: full speed", speed(Rules.compute(ch), "walk") == 30)
+	# Boots of Striding: not slowed by heavy armour.
+	var bs := hero(y)
+	bs.modifiers.append({"type": "proficiency", "subType": "heavy-armor"})
+	wear(bs, "Plate Armor")
+	wear(bs, "Boots of Striding and Springing")
+	ok(y + " plate + Boots of Striding: walk 30", speed(Rules.compute(bs), "walk") == 30)
+	# Mithral: no Stealth disadvantage, no STR need.
+	var m := hero(y)
+	m.modifiers.append({"type": "proficiency", "subType": "heavy-armor"})
+	wear(m, "Mithral Armor (Plate)")
+	var mc: Dictionary = Rules.compute(m)
+	ok(y + " mithral plate: no Stealth disadvantage, walk 30", not skill(mc, "stealth").disadvantage and speed(mc, "walk") == 30, [skill(mc, "stealth").disFrom, mc.speeds])
+	# Elven chain: worn as if trained.
+	var e := hero(y)
+	e.modifiers = e.modifiers.filter(func(x): return x.subType != "medium-armor")
+	wear(e, "Elven Chain" if y == "2014" else "Elven Chain Shirt")
+	ok(y + " elven chain untrained: still fine", str(Rules.compute(e).defenses.get("untrained", "")) == "")
+	# A shield untrained: 2024 no AC from it; 2014 its AC stays (and the disadvantage).
+	var s := hero(y)
+	s.modifiers = s.modifiers.filter(func(x): return x.subType != "shields")
+	wear(s, "Shield")
+	ok(y + " shield untrained: AC %s" % ("12 (no shield)" if y == "2024" else "14"), int(Rules.compute(s).armorClass.total) == (12 if y == "2024" else 14), Rules.compute(s).armorClass)
+	# A character with no proficiencies on the sheet at all (an import without them): no guessing.
+	var n := hero(y)
+	n.modifiers = []
+	wear(n, "Plate Armor")
+	ok(y + " no proficiencies listed: no untrained disadvantage", Play.d20_effects(n, "attack").dis.is_empty())
+
+func rolls(y: String) -> void:
+	var ch := hero(y)
+	wear(ch, "Rod of Alertness")
+	var c: Dictionary = Rules.compute(ch)
+	ok(y + " Rod of Alertness: advantage on initiative, from the rod", c.initiative.advantage and "Rod of Alertness" in c.initiative.advFrom, c.initiative)
+	var r: Dictionary = Play.roll_d20(ch, "init", "dex", "", {"adv": c.initiative.advFrom})
+	ok(y + " the initiative roll takes two d20s", r.mode == "adv" and r.dice.size() == 2, r)
+	wear(ch, "Cloak of Elvenkind")
+	var sk := skill(Rules.compute(ch), "stealth")
+	r = Play.roll_d20(ch, "check", "dex", "", {"adv": sk.advFrom, "dis": sk.disFrom})
+	ok(y + " the Stealth roll takes two d20s (the cloak)", r.mode == "adv" and str(r.why).contains("Cloak of Elvenkind"), r)
+
+func periapts(y: String) -> void:
+	var ch := hero(y)
+	wear(ch, "Periapt of Wound Closure")
+	ok(y + " Periapt of Wound Closure: a Hit Die (6) + CON 4, doubled = 20", Play.hit_die_hp(ch, 6) == 20, Play.hit_die_hp(ch, 6))
+	ch.state.damage = 999
+	var d: Dictionary = Play.death_save(ch, 4)
+	if y == "2014":
+		ok("2014 Periapt of Wound Closure: stable at once", d.state == "stable", d)
+	else:
+		ok("2024 Periapt of Wound Closure: a 4 counts as a 10 (a success)", int(d.success) == 1 and int(d.fail) == 0, d)
+	var h := hero(y)
+	var id := wear(h, "Periapt of Health")
+	var it: Dictionary = Play.item(h, id)
+	if y == "2014":
+		ok("2014 Periapt of Health: no charges, nothing to use", it.get("charges") == null and SRD.use_of(it).is_empty())
+	else:
+		ok("2024 Periapt of Health: 1 charge that heals 2d4+2", it.charges is Dictionary and int(it.charges.max) == 1 and SRD.use_of(it).get("roll", "") == "2d4+2")
+		h.state.damage = 20
+		var u: Dictionary = Play.use_item(h, id, 1, true)
+		ok("2024 Periapt of Health: used, healed 4 to 10", u.ok and int(Rules.compute(h).hitPoints.current) >= 44 - 20 + 4, u)
+
+# Every loot drop is in the free rules for both years (or says why not).
+func loot_drops() -> void:
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/loot_drops.json"))
+	for tier in ["common", "uncommon"]:
+		for e in d[tier]:
+			for y in ["2014", "2024"]:
+				var n := str(e.get(y, "")) if str(e.get(y, "")) != "" else str(e.name)
+				ok("%s loot %s is in the free rules" % [y, n], not SRD.find(n, y).is_empty() or e.get("only", "") not in ["", y], e)
+
+func data_fixes() -> void:
+	ok("2014 Ioun Stone (Fortitude): +2 CON", SRD.find("Ioun Stone (Fortitude)", "2014").get("modifiers", []).size() == 1)
+	var ab: Dictionary = SRD.find("Ioun Stone (Absorption)", "2014")
+	ok("2014 Ioun Stone (Absorption): its own text, no +2 CON", str(ab.get("description", "")).contains("pale lavender") and ab.get("modifiers", []).is_empty(), ab)
+	ok("2024 Winged Boots: 4 charges", int(SRD.find("Winged Boots", "2024").get("charges", 0)) == 4)
+	var mi: Dictionary = SRD.find("Mithral Armor (Plate)", "2014")
+	ok("2014 mithral plate: no STR, no stealth disadvantage", int(mi.armor.strength) == 0 and not mi.armor.stealthDisadvantage, mi.get("armor"))

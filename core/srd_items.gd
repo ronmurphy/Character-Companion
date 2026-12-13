@@ -215,13 +215,34 @@ const MAGIC_LB := {
 	"Immovable Rod": [2, -1.0], "Driftglobe": [1, -1.0], "Portable Hole": [0, 0.0],
 }
 
-# What an item changes on the sheet that its text can't say plainly (as D&D Beyond's modifiers:
-# type, subType, value); the rest come with the item (srd_magic_items.json's "mods").
-const BONUS := {
-	"Bracers of Defense": [["bonus", "unarmored-armor-class", 2]],
-	"Cloak of Elvenkind": [["advantage", "stealth", null]],
-	"Boots of Elvenkind": [["advantage", "stealth", null]],
-}
+# What an item changes on the sheet comes with it (srd_magic_items.json's "mods": +1 weapons and
+# armour, the belts' scores); what its text says beyond that is core/item_rules.gd's, worked out
+# when the sheet is (so items added before a rule was written get it too).
+
+# Where Open5e's list is wrong or short (checked against the SRD's text): 2014's "Ioun Stone
+# (Absorption)" has Fortitude's text and +2 CON (the real Absorption was missing); 2024's Winged
+# Boots have 4 charges; 2024's Periapt of Health heals once a dawn.
+const IOUN_ABSORPTION := "Absorption (Very Rare). While this pale lavender ellipsoid orbits your head, you can use your reaction to cancel a spell of 4th level or lower cast by a creature you can see and targeting only you. Once the stone has canceled 20 levels of spells, it burns out and turns dull gray, losing its magic. If you are targeted by a spell whose level is higher than the number of spell levels the stone has left, the stone can't cancel it."
+static func _fixed(list: Array, year: String, texts: Dictionary) -> Array:
+	var out := []
+	for m0 in list:
+		var m: Dictionary = m0.duplicate()
+		var n := str(m.get("name", ""))
+		if year == "2014" and n == "Ioun Stone (Absorption)" and str(texts.get(str(m.get("text", "")), "")).contains("Fortitude ("):
+			m["name"] = "Ioun Stone (Fortitude)"
+			var ab: Dictionary = m.duplicate()
+			ab["name"] = "Ioun Stone (Absorption)"
+			ab.erase("mods")
+			ab["text"] = "ioun-absorption"
+			out.append(ab)
+		elif year == "2024" and n == "Winged Boots" and not m.has("charges"):
+			m["charges"] = 4
+			m["reset"] = "regains 1d4 expended charges daily at dawn"
+		elif year == "2024" and n == "Periapt of Health" and not m.has("charges"):
+			m["charges"] = 1
+			m["reset"] = "can't be used again until the next dawn"
+		out.append(m)
+	return out
 
 const MAGIC_FILE := "res://data/srd_magic_items.json"
 static var _magic := {}  # the file, read once
@@ -277,7 +298,13 @@ static func all(year := "2014") -> Array:
 		out.append({"name": pk, "weight": float(row[1]), "type": "Gear", "line": "equipment pack · %s lb · %s" % [_lb(row[1]), row[0]],
 			"description": "Has %s." % row[2]})
 	var md := _magic_data()
-	for m in md.get(year, []):  # only the character's own year (the user, 2026-12-12)
+	if not md.get("texts", {}).has("ioun-absorption"):
+		var ioun := ""
+		for m in md.get("2014", []):
+			if str(m.get("name", "")) == "Ioun Stone (Agility)":
+				ioun = str(md.texts.get(str(m.get("text", "")), "")).split("Agility (")[0]
+		md.texts["ioun-absorption"] = ioun + IOUN_ABSORPTION
+	for m in _fixed(md.get(year, []), year, md.get("texts", {})):  # only the character's own year (the user, 2026-12-12)
 		if str(m.get("name", "")) != "":
 			out.append(_magic_entry(m, year, md.get("texts", {}), bases))
 	_lists[year] = out
@@ -303,13 +330,16 @@ static func _magic_entry(m: Dictionary, y: String, texts: Dictionary, bases: Dic
 	for k in ["weapon", "armor"]:
 		if base.has(k):
 			it[k] = base[k].duplicate(true)
+	if name.begins_with("Mithral") and it.get("armor") is Dictionary:  # no Strength need, no Stealth disadvantage
+		it.armor["strength"] = 0
+		it.armor["stealthDisadvantage"] = false
 	var n := int(m.get("charges", 0))
 	if n > 0:
 		it["charges"] = n
 		it["resetText"] = str(m.get("reset", ""))
 		it["reset"] = "dawn" if str(m.get("reset", "")) != "" else "other"
 	var mods := []
-	for b in BONUS.get(name, m.get("mods", [])):
+	for b in m.get("mods", []):
 		mods.append({"type": b[0], "subType": b[1], "value": b[2], "requiresAttunement": needs, "ability": null, "dice": null,
 			"restriction": null, "source": name, "from": name})
 	if mods.size():
@@ -396,6 +426,7 @@ const USES := {
 	"potion of healing (supreme)": {"kind": "heal", "roll": "10d4+20"},
 	"potion of supreme healing": {"kind": "heal", "roll": "10d4+20"},
 	"wand of magic missiles": {"kind": "damage", "roll": "1d4+1", "type": "force", "each": "dart", "count": 3},
+	"periapt of health": {"kind": "heal", "roll": "2d4+2", "charged": true},  # 2024's: once a dawn
 	"acid (vial)": {"kind": "damage", "roll": "2d6", "type": "acid", "note": "ranged attack, 20 ft"},
 	"alchemist's fire (flask)": {"kind": "damage", "roll": "1d4", "type": "fire", "note": "at the start of each of its turns"},
 	"holy water (flask)": {"kind": "damage", "roll": "2d6", "type": "radiant", "note": "fiends and undead"},
@@ -411,6 +442,8 @@ const CONSUMABLE := ["potion", "scroll", "rations", "torch", "candle", "oil (fla
 static func use_of(it: Dictionary) -> Dictionary:
 	var n := str(it.get("name", "")).to_lower()
 	if USES.has(n):
+		if USES[n].get("charged", false) and not (it.get("charges") is Dictionary):
+			return {}  # 2014's Periapt of Health heals nothing
 		return USES[n]
 	var m := RegEx.create_from_string("regains?\\s+(\\d+d\\d+(?:\\s*\\+\\s*\\d+)?)\\s+hit points").search(str(it.get("description", "")))
 	if m != null:

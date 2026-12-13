@@ -6,6 +6,7 @@ extends RefCounted
 const U := preload("res://core/util.gd")
 const Edition := preload("res://core/edition.gd")
 const Effects := preload("res://core/effects.gd")
+const ItemRules := preload("res://core/item_rules.gd")
 
 const ABILS := ["str", "dex", "con", "int", "wis", "cha"]
 const FULL := {"str": "strength", "dex": "dexterity", "con": "constitution", "int": "intelligence", "wis": "wisdom", "cha": "charisma"}
@@ -33,7 +34,7 @@ static func active_modifiers(ch: Dictionary) -> Array:
 			continue
 		if U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
 			continue
-		for m in U.ag(it, "modifiers"):
+		for m in ItemRules.mods_of(it, Edition.of(ch)):  # the app's own items: what they do (core/item_rules.gd)
 			if m.get("subType") == "magic":
 				continue  # a weapon's own +X: attacks only
 			if U.truthy(m.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
@@ -108,6 +109,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 	for c in U.ag(ch, "classes"):
 		level += int(U.num(c.get("level")))
 	var pb := U.prof_bonus(level)
+	for m in x.find("bonus", "proficiency-bonus"):  # Ioun Stone (Mastery)
+		pb += int(U.num(m.get("value")))
 	x.pb = pb
 
 	# Ability scores
@@ -120,8 +123,13 @@ static func compute(ch: Dictionary) -> Dictionary:
 			score += U.num(b.bonus)
 			parts.append({"label": "Misc bonus", "value": U.signed(b.bonus)})
 		for m in x.find("bonus", FULL[a] + "-score"):
-			score += U.num(m.get("value"))
-			parts.append({"label": x.src(m), "value": U.signed(U.num(m.get("value")))})
+			var add := U.num(m.get("value"))
+			if m.get("max") != null:  # "increases by 2, to a maximum of 20" (Ioun stones, Belt of Dwarvenkind)
+				add = clampf(U.num(m.max) - score, 0.0, add)
+			if add == 0.0:
+				continue
+			score += add
+			parts.append({"label": x.src(m), "value": U.signed(add)})
 		for m in x.find("set", FULL[a] + "-score"):
 			if U.num(m.get("value")) > score:
 				score = U.num(m.get("value"))
@@ -158,6 +166,11 @@ static func compute(ch: Dictionary) -> Dictionary:
 
 	# Skills
 	var skills := []
+	var armor_now = null  # the armour worn (not a shield), for Stealth
+	for i in U.ag(ch, "items"):
+		if U.truthy(i.get("equipped")) and i.get("armor") is Dictionary and i.armor.get("type") != "shield" and armor_now == null:
+			armor_now = i
+	var untrained_now := ItemRules.untrained(ch, x.mods)
 	for s in SKILLS:
 		var id: String = s[0]
 		var ab: String = s[1]
@@ -173,8 +186,16 @@ static func compute(ch: Dictionary) -> Dictionary:
 			prof = 0.5
 			parts.append({"label": "Half proficiency", "value": floori(pb / 2.0)})
 		parts += x.bonus_parts([id, "ability-checks", FULL[ab] + "-ability-checks"])
+		# Who gives advantage or disadvantage on it (rolled with it: ui/sheet.gd _skill_btn): an item, a
+		# feature, armour that's loud (Stealth), armour worn untrained (STR and DEX checks).
+		var adv_from: Array = x.find("advantage", id).map(func(m): return x.src(m))
+		var dis_from: Array = x.find("disadvantage", id).map(func(m): return x.src(m))
+		if id == "stealth" and armor_now != null and U.truthy(armor_now.armor.get("stealthDisadvantage")) and not ItemRules.is_mithral(armor_now):
+			dis_from.append(str(armor_now.name))
+		if ab in ["str", "dex"] and untrained_now != "":
+			dis_from.append(untrained_now + " (not trained)")
 		skills.append({"id": id, "name": s[2], "ability": ab, "prof": prof, "total": int(total(parts)), "parts": parts,
-			"advantage": x.has("advantage", id), "disadvantage": x.has("disadvantage", id)})
+			"advantage": adv_from.size() > 0, "disadvantage": dis_from.size() > 0, "advFrom": adv_from, "disFrom": dis_from})
 	# Wild Shape, 2014: you also gain the beast's skill and save proficiencies, and where its stat
 	# block's bonus is higher than yours, you use its bonus (PHB 2014, Wild Shape). 2024 keeps only
 	# your own proficiencies, with your Proficiency Bonus, so nothing more there.
@@ -201,7 +222,11 @@ static func compute(ch: Dictionary) -> Dictionary:
 	# Initiative
 	var init_parts: Array = [{"label": "DEX modifier", "value": x.am("dex")}]
 	init_parts += x.bonus_parts(["initiative"])
-	var initiative := {"total": int(total(init_parts)), "parts": init_parts, "advantage": x.has("advantage", "initiative")}
+	for m in x.find("bonus", "ability-checks"):  # initiative is a DEX check (both years): the Luckstone's +1
+		if m.get("item"):
+			init_parts.append({"label": x.src(m), "value": x.mval(m)})
+	var init_adv: Array = x.find("advantage", "initiative").map(func(m): return x.src(m))
+	var initiative := {"total": int(total(init_parts)), "parts": init_parts, "advantage": init_adv.size() > 0, "advFrom": init_adv}
 
 	# Hit points. TODO(tracking): current HP, temp HP and death saves become editable here.
 	var hp := U.dg(ch, "hp")
@@ -245,9 +270,17 @@ static func compute(ch: Dictionary) -> Dictionary:
 			if v > best.value:
 				best = {"label": x.src(m) + " (unarmored)", "value": v}
 		ac_parts.append({"label": best.label, "value": best.value, "plain": true})
-		ac_parts += x.bonus_parts(["unarmored-armor-class"])
+		for m in x.find("bonus", "unarmored-armor-class"):
+			if shield != null and U.truthy(m.get("noShield")):
+				continue  # Bracers of Defense: "wearing no armor and using no shield"
+			ac_parts.append({"label": x.src(m) + " (Unarmored Armor Class)", "value": x.mval(m)})
+	# Armour or a shield worn without its training (core/item_rules.gd): 2024's shield gives no AC.
+	var untrained := ItemRules.untrained(ch, x.mods)
 	if shield != null:
-		ac_parts.append({"label": shield.name, "value": U.num(shield.armor.ac)})
+		if untrained == str(shield.name) and Edition.is_2024(ch):
+			ac_parts.append({"label": "%s (no AC: not trained with shields)" % shield.name, "value": 0})
+		else:
+			ac_parts.append({"label": shield.name, "value": U.num(shield.armor.ac)})
 	ac_parts += x.bonus_parts(["armor-class"])
 	var armor_class := {"total": int(total(ac_parts)), "parts": ac_parts}
 	var ov := U.dg(ch, "overrides")
@@ -257,20 +290,36 @@ static func compute(ch: Dictionary) -> Dictionary:
 	# Speed and senses
 	var sp := U.dg(ch, "speeds")
 	var speeds := []
+	var walk := 0.0
+	var no_slow := false
+	for m in x.mods:
+		if U.truthy(m.get("noSlow")):
+			no_slow = true  # Boots of Striding and Springing
 	for k in ["walk", "fly", "swim", "climb", "burrow"]:
 		var v := U.num(sp.get(k))
 		if k == "walk":
 			for m in x.find("bonus", "speed") + x.find("bonus", "speed-walking"):
 				v += x.mval(m)
 		for m in x.find("set", "innate-speed-" + SPEED_SET[k]):
-			v = maxf(v, U.num(m.get("value")))
+			v = maxf(v, walk if str(m.get("value")) == "walk" else U.num(m.get("value")))  # "walk": your walking speed
+		if k == "walk":
+			# Heavy armour without the Strength it asks: 10 ft slower (both years); not in mithral.
+			if armor != null and U.num(armor.armor.get("strength")) > float(abilities.str.score) and not ItemRules.is_mithral(armor) and not no_slow:
+				v = maxf(0.0, v - 10.0)
+			walk = v
 		if v != 0:
 			speeds.append({"type": k, "value": int(v)})
 	var senses := []
 	for s in SENSES:
 		var v := 0.0
+		var adds := []
 		for m in x.find("set-base", s) + x.find("sense", s):
-			v = maxf(v, U.num(m.get("value")))
+			if U.truthy(m.get("add")):
+				adds.append(U.num(m.get("value")))
+			else:
+				v = maxf(v, U.num(m.get("value")))
+		for a in adds:  # Goggles of Night: darkvision 60 ft, or 60 ft more if you have it
+			v = v + a if v > 0 else a
 		if v != 0:
 			senses.append({"name": U.title(s), "value": int(v)})
 
@@ -281,7 +330,11 @@ static func compute(ch: Dictionary) -> Dictionary:
 			defenses.resistances.append(r)
 	for m in x.find("advantage"):
 		if U.truthy(m.get("restriction")):
-			defenses.advantages.append("Advantage on " + U.title(m.subType) + " " + str(m.restriction))
+			defenses.advantages.append("Advantage on " + U.title(m.subType) + " " + str(m.restriction) + ((" (%s)" % x.src(m)) if m.get("item") else ""))
+	# Damage cut by a roll (2024's Ring of Warmth: cold damage 2d8 less): [{type, dice, from}].
+	defenses["reduce"] = x.find("reduce").map(func(m): return {"type": U.title(m.subType), "dice": str(m.get("dice", "")), "from": x.src(m)})
+	if untrained != "":
+		defenses["untrained"] = untrained
 
 	# Proficiencies and languages
 	var skill_ids := SKILLS.map(func(s): return s[0])
@@ -368,6 +421,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 			parts.append({"label": "Magic", "value": magic})
 		parts += x.bonus_parts(["weapon-attacks", "ranged-weapon-attacks" if w.get("attack") == "ranged" else "melee-weapon-attacks"])
 		var dmg_bonus: float = x.am(ab) + magic
+		for m in x.find("bonus", "weapon-damage"):  # Bracers of Archery: +2 with longbows and shortbows
+			if str(U.orv(w.get("baseType"), "")).to_lower() in (m.get("weapons", []) as Array).map(func(n): return str(n).to_lower()):
+				dmg_bonus += x.mval(m)
 		if ab == "str" and w.get("attack") != "ranged":
 			dmg_bonus += Effects.melee_bonus(ch)  # raging
 		var notes: Array = [U.title(w.get("category"))] + props
@@ -391,8 +447,14 @@ static func compute(ch: Dictionary) -> Dictionary:
 			atk["qty"] = maxi(1, int(U.num(it.get("quantity"))))  # two daggers in one entry are two weapons
 		attacks.append(atk)
 	var u_parts: Array = [{"label": "STR modifier", "value": x.am("str")}, {"label": "Proficiency", "value": pb}]
+	var u_dmg := "%d Bludgeoning" % maxi(0, 1 + x.am("str") + Effects.melee_bonus(ch))  # STR 8: 0, as D&D Beyond shows it
+	for m in x.find("unarmed"):  # Demon Armor's claws: 1d8 slashing, +1 to hit and damage
+		u_parts.append({"label": x.src(m), "value": x.mval(m)})
+		var ub := x.am("str") + int(x.mval(m)) + Effects.melee_bonus(ch)
+		u_dmg = "%s%s %s" % [str(m.get("dice", "1d8")), U.signed(ub) if ub != 0 else "", U.title(m.subType)]
+		break
 	attacks.append({"name": "Unarmed Strike", "kind": "unarmed", "toHit": int(total(u_parts)), "parts": u_parts, "proficient": true,
-		"damage": "%d Bludgeoning" % maxi(0, 1 + x.am("str") + Effects.melee_bonus(ch)), "notes": ""})  # STR 8: 0, as D&D Beyond shows it
+		"damage": u_dmg, "notes": ""})
 	for s in spells:
 		if U.num(s.get("level")) == 0 and U.truthy(s.get("attack")) and s.computed.damage != null:
 			attacks.append({"name": s.name, "kind": "spell", "toHit": s.computed.toHit,

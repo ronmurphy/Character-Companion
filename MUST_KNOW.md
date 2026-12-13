@@ -185,6 +185,14 @@ rename) and keep a `.bak`. The top level:
 (what a spell does on the map, e.g. Misty Step teleports 30 ft). The DM's or player's own
 `in_app.json` and `monsters.json` add to them, for homebrew the public app can't carry.
 
+**What an item does in play** lives in `core/item_rules.gd`, by rules year (`WORN`: modifiers
+while worn and attuned; `PICKS`: a damage type the DM picks). It's worked out with the sheet
+(`engine.gd active_modifiers`), so items added before a rule was written get it too. It applies to
+the app's own items only (`"own": true`: Add an item, loot, rewards); D&D Beyond's items bring D&D
+Beyond's modifiers. Armour rules (loud armour's Stealth, the Strength need, untrained armour) count
+for every item. A skill's `advFrom`/`disFrom` must reach the roll (`_roll_check(..., more)`).
+Check a new rule against both years' text in `srd_magic_items.json`; `tests/item_rules_check.gd`.
+
 **On the device**
 
 - `user://` on Linux is `~/.local/share/godot/app_userdata/Character Companion/`.

@@ -1010,7 +1010,7 @@ func _ask_card(me: Dictionary) -> Control:
 	v.add_child(K.L("%s: d20 %s %d%s" % [str(me.name), "+" if bonus >= 0 else "−", absi(bonus), " with advantage" if adv else ""], t.fb, 14, t.text))
 	var real := RollPad.real_dice()
 	var app_roll := func():
-		var r := Play.roll_d20(ch, "init", "dex")
+		var r := Play.roll_d20(ch, "init", "dex", "", {"adv": c.get("initiative", {}).get("advFrom", []) if c.get("initiative") is Dictionary else []})
 		var total := int(r.d) + bonus - int(r.minus)
 		net.fight_op({"op": "init", "id": str(me.id), "total": total, "d": int(r.d)})
 		net.say("init", "Initiative: d20 (%s) %s %d = %d" % [", ".join(r.dice.map(func(x): return str(x))), "+" if bonus >= 0 else "−", absi(bonus), total], 5)
@@ -1610,7 +1610,7 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 				# Hide is a Stealth check: the sheet rolls it (advantage and all), for the DM.
 				var sk: Array = Rules.compute(ch).get("skills", []).filter(func(x): return str(x.get("name", "")) == "Stealth")
 				if sk.size():
-					sh._roll_check("Stealth", int(sk[0].get("total", sk[0].get("bonus", 0))), "check", "dex")
+					sh._roll_check("Stealth", int(sk[0].get("total", sk[0].get("bonus", 0))), "check", "dex", {"adv": sk[0].get("advFrom", []), "dis": sk[0].get("disFrom", [])})
 			if b == "Dash":
 				undo.dash = true
 				net.turn_use("bonus", "Dash")

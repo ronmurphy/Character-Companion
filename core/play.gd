@@ -9,6 +9,7 @@ const Effects := preload("res://core/effects.gd")
 const Rules := preload("res://core/engine.gd")
 const ImportDDB := preload("res://core/import_ddb.gd")
 const SRDItems := preload("res://core/srd_items.gd")
+const ItemRules := preload("res://core/item_rules.gd")
 
 # Damage: temporary HP soaks it first; current HP stops at 0. Down at 0 HP, damage is a failed
 # death save (a critical hit two); damage of your hit point maximum or more, left over once you're
@@ -85,6 +86,16 @@ static func death_state(ch: Dictionary) -> String:
 static func death_save(ch: Dictionary, d: int) -> Dictionary:
 	var ds := death_saves(ch)
 	var said := ""
+	# Periapt of Wound Closure: 2014, you stabilize at the start of your turn; 2024, a roll of 9 or
+	# lower becomes a 10.
+	var periapt := not ItemRules.wearing(ch, "Periapt of Wound Closure").is_empty()
+	if periapt and _rules(ch) != "2024":
+		set_death_saves(ch, 3, 0)
+		return {"d": d, "said": "stable (Periapt of Wound Closure)", "success": 3, "fail": 0, "state": death_state(ch)}
+	var pre := ""
+	if periapt and d <= 9:
+		pre = "%d made a 10 by the Periapt of Wound Closure: " % d
+		d = 10
 	if d >= 20:
 		heal(ch, 1)
 		said = "up with 1 HP"
@@ -104,6 +115,7 @@ static func death_save(ch: Dictionary, d: int) -> Dictionary:
 		said += ": stable"
 	elif st == "dead":
 		said += ": dead"
+	said = pre + said
 	return {"d": d, "said": said, "success": now.success, "fail": now.fail, "state": st}
 
 # "2 successes, 1 fail", for the history and the DM.
@@ -132,11 +144,19 @@ static func after_defenses(ch: Dictionary, n: int, type: String) -> Array:
 	var def: Dictionary = Rules.compute(ch).get("defenses", {})
 	if ty in def.get("immunities", []):
 		return [0, "immune to " + ty.to_lower()]
+	# Damage cut by a roll first (2024's Ring of Warmth: cold 2d8 less), then resistance (the rules' order).
+	var cut := ""
+	for r in def.get("reduce", []):
+		if str(r.get("type", "")) == ty and str(r.get("dice", "")) != "":
+			var rr := roll(str(r.dice))
+			n = maxi(0, n - int(rr.total))
+			cut = "%s: %s less" % [str(r.get("from", "")), rr.text]
+	var sep := "; " if cut != "" else ""
 	if ty in def.get("resistances", []) or has_condition(ch, "Petrified"):
-		return [n / 2, "resistant to " + ty.to_lower()]
+		return [n / 2, cut + sep + "resistant to " + ty.to_lower()]
 	if ty in def.get("vulnerabilities", []):
-		return [n * 2, "vulnerable to " + ty.to_lower()]
-	return [n, ""]
+		return [n * 2, cut + sep + "vulnerable to " + ty.to_lower()]
+	return [n, cut]
 
 # The damage types a hit can have, for the pickers (the HP pad, the DM's Hurt or heal).
 const DAMAGE_TYPES := ["Acid", "Bludgeoning", "Cold", "Fire", "Force", "Lightning", "Necrotic", "Piercing", "Poison", "Psychic", "Radiant", "Slashing", "Thunder"]
@@ -174,7 +194,10 @@ static func spend_hit_dice(ch: Dictionary, die: int, n: int) -> int:
 
 # What one Hit Die gives back: the die plus the Constitution modifier, at least 0 (both editions).
 static func hit_die_hp(ch: Dictionary, rolled: int) -> int:
-	return maxi(0, rolled + int(Rules.compute(ch).abilities.get("con", {}).get("mod", 0)))
+	var hp := maxi(0, rolled + int(Rules.compute(ch).abilities.get("con", {}).get("mod", 0)))
+	if not ItemRules.wearing(ch, "Periapt of Wound Closure").is_empty():
+		hp *= 2  # both years: "double the number of hit points it restores"
+	return hp
 
 # ---------- Wild Shape (a druid) ----------
 # The druid's level (0: not a druid) and whether they're of the Circle of the Moon.
@@ -1109,8 +1132,17 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 	match extra:
 		"adv": adv.append("asked for")
 		"dis": dis.append("asked for")
-	adv.append_array(more.get("adv", []))
-	dis.append_array(more.get("dis", []))
+	# Armour or a shield worn without its training (core/item_rules.gd): disadvantage on attacks and
+	# on STR and DEX checks and saves (2014 and 2024 alike).
+	var untrained := ItemRules.untrained(ch)
+	if untrained != "" and (kind == "attack" or (kind in ["check", "save"] and ab in ["str", "dex"])):
+		dis.append(untrained + " (not trained)")
+	for w in more.get("adv", []):
+		if not (w in adv):
+			adv.append(w)
+	for w in more.get("dis", []):
+		if not (w in dis):
+			dis.append(w)
 	return {"adv": adv, "dis": dis, "minus": minus, "fail": fail, "skipped": skip}
 
 # "Doesn't apply this time": leave a condition (or "Exhaustion") out of the next d20 roll.
