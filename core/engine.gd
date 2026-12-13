@@ -468,6 +468,10 @@ static func compute(ch: Dictionary) -> Dictionary:
 				r.erase("if")  # lit (core/item_play.gd): its fire counts, sent with the damage
 		if rides.size():
 			atk["riders"] = rides
+		# A Sun Blade is only a hilt until its blade is out (a bonus action: core/item_play.gd).
+		if ItemPlay.switch_fam(str(it.get("name", ""))) == "Sun Blade" and not ItemPlay.is_on(ch, str(it.get("id", ""))):
+			atk.notes += ", the blade isn't out (a bonus action)"
+			atk["off"] = "The Sun Blade's blade isn't out: bring it out first (a bonus action, in the Bonus list or Status)."
 		# A light melee weapon's off-hand attack (two-weapon fighting, 2014 and 2024's Light property;
 		# core/bonus.gd): its damage without the ability modifier, unless that's negative or the
 		# Two-Weapon Fighting style adds it.

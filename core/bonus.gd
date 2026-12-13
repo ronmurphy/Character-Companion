@@ -111,8 +111,8 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 	var sp: Array = computed.get("spells", []) if computed.get("spells") is Array else U.ag(ch, "spells")
 	for i in sp.size():
 		var s: Dictionary = sp[i]
-		if not str(s.get("castingTime", "")).to_lower().contains("bonus"):
-			continue
+		if not str(s.get("castingTime", "")).to_lower().contains("bonus") or s.get("item") is Dictionary:
+			continue  # (one from an item is cast from FROM YOUR ITEMS)
 		var own: bool = s.get("uses") is Dictionary and U.num(s.uses.get("max")) > 0
 		if int(U.num(s.get("level"))) > 0 and not s.get("prepared", false) and not own:
 			continue

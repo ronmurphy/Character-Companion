@@ -1054,10 +1054,15 @@ static func rest(ch: Dictionary) -> void:
 	if ch.get("state") is Dictionary:
 		ch.state.erase("itemDawn")
 
-# Left from a cast that didn't finish (the app closed in the middle): not the character's spells.
+# Left from a cast that didn't finish (the app closed in the middle), or held past its end: not
+# the character's spells. One still lasting (concentrated on, its damage later) stays.
 static func clean(ch: Dictionary) -> void:
-	if ch.get("spells") is Array:
-		ch["spells"] = (ch.spells as Array).filter(func(sp): return not (sp is Dictionary and sp.get("item") is Dictionary))
+	if not (ch.get("spells") is Array):
+		return
+	var st: Dictionary = ch.get("state") if ch.get("state") is Dictionary else {}
+	var conc := str(st.get("concentration", "")) if st.get("concentration") != null else ""
+	var later: Array = (st.get("later") as Dictionary).keys() if st.get("later") is Dictionary else []
+	ch["spells"] = (ch.spells as Array).filter(func(sp): return not (sp is Dictionary and sp.get("item") is Dictionary) or str(sp.get("name", "")) == conc or str(sp.get("name", "")) in later)
 
 # A row's words: "Wand of Fireballs · DEX DC 15 · 5 of 7 charges".
 static func line(o: Dictionary) -> String:

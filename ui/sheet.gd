@@ -116,6 +116,7 @@ func rebuild() -> void:
 	if scroll:
 		_scroll_keep[tab] = scroll.scroll_vertical
 	t = Themes.get_theme(str(U.dg(ch, "display").get("theme", "obsidian")))
+	_item_spells_sweep()
 	s = Rules.compute(ch)
 	# Keep the background (the costliest part) unless the theme changed.
 	for c in get_children():
@@ -1388,6 +1389,9 @@ func _beams(a: Dictionary) -> int:
 # ---------- rolls (a plain result for now; the 3D dice tray comes later) ----------
 
 func _roll_attack(a: Dictionary) -> void:
+	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
+		_toast(str(a.name), str(a.off), "")
+		return
 	if _blocked("attack", _beams(a)) or _loading_block(a):
 		return
 	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
@@ -1531,6 +1535,9 @@ var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
 # opp: an opportunity attack (ui/opp_card.gd): at the one leaving my reach, no question, with my
 # reaction (not the turn's Attack).
 func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
+	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
+		_toast(str(a.name), str(a.off), "")
+		return
 	if _blocked("reaction" if opp else ("bonus" if bonus != "" else "attack"), 0 if opp or bonus != "" else _beams(a)):
 		return
 	if not opp and bonus == "" and _loading_block(a):
@@ -3501,9 +3508,27 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 		ch["spells"] = []
 	ch.spells.append(e)
 	s = Rules.compute(ch)
+	_item_casting = true
 	await _cast(ch.spells.size() - 1, int(e.item.level))
-	ch.spells.erase(e)
+	_item_casting = false
+	# Held while it lasts (a Wall of Fire concentrated on, a spell whose damage comes later): its
+	# Damage on the concentration line needs it. _item_spells_sweep lets it go after.
+	if not (Play.concentration(ch) == str(e.name) or str(e.name) in SrdSpells.later_on(ch)):
+		ch.spells.erase(e)
 	_changed()
+
+var _item_casting := false
+
+# A spell from an item held while it lasted (cast_from_item): gone once it doesn't.
+func _item_spells_sweep() -> void:
+	if _item_casting or not (ch.get("spells") is Array):
+		return
+	var conc := Play.concentration(ch)
+	var later := SrdSpells.later_on(ch)
+	var n: int = ch.spells.size()
+	ch["spells"] = (ch.spells as Array).filter(func(sp): return not (sp is Dictionary and sp.get("item") is Dictionary) or str(sp.get("name", "")) == conc or str(sp.get("name", "")) in later)
+	if ch.spells.size() != n and storage != null:
+		storage.save(ch)
 
 # The highest spell slot level the character has (pact slots too), 0 with none.
 func _top_slot() -> int:

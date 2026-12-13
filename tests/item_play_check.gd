@@ -103,6 +103,14 @@ func item_spells(y: String) -> void:
 	wi.charges["used"] = 7
 	o = ItemSpells.options(ch).filter(func(x): return str(x.id) == wf)[0]
 	ok(y + " no charges: says so", ItemSpells.why_not(ch, o) == "No charges left.", ItemSpells.why_not(ch, o))
+	# A spell from an item that lasts is held while it does (its Damage on the concentration line).
+	ch.spells.append(ItemSpells.spell_entry(ch, o, 1))
+	ch.state["concentration"] = "Fireball"
+	ItemSpells.clean(ch)
+	ok(y + " held while concentrated on", ch.spells.any(func(sp): return sp.get("item") is Dictionary))
+	ch.state["concentration"] = ""
+	ItemSpells.clean(ch)
+	ok(y + " let go after", not ch.spells.any(func(sp): return sp.get("item") is Dictionary))
 	# Scrolls: the spell in the name, the DC by its level, used up.
 	ch.items.append({"id": "sc1", "name": "Spell Scroll (Magic Missile)", "quantity": 1, "type": "Scroll"})
 	ch.items.append({"id": "sc2", "name": "Spell Scroll (1st Level)", "quantity": 1, "type": "Scroll"})
@@ -176,6 +184,15 @@ func _init() -> void:
 		ok(y + " Bonus list: Put out", row(ch, "Flame Tongue").get("btns", []) == ["Put out"], row(ch, "Flame Tongue"))
 		ItemPlay.set_switch(ch, Play.item(ch, ft), false)
 		ok(y + " put out: off", not ItemPlay.is_on(ch, ft))
+
+		# A Sun Blade: only a hilt until the blade is out.
+		var sb := add(ch, "Sun Blade")
+		var sba: Array = Rules.compute(ch).attacks.filter(func(a): return str(a.name) == "Sun Blade")
+		ok(y + " Sun Blade, no blade out: its attack says so", sba.size() == 1 and sba[0].has("off"), sba)
+		ItemPlay.set_switch(ch, Play.item(ch, sb), true)
+		sba = Rules.compute(ch).attacks.filter(func(a): return str(a.name) == "Sun Blade")
+		ok(y + " the blade out: it attacks", sba.size() == 1 and not sba[0].has("off"), sba)
+		ItemPlay.set_switch(ch, Play.item(ch, sb), false)
 
 		# Boots of Speed: walking speed doubled while on; opportunity attacks with disadvantage.
 		var bs := add(ch, "Boots of Speed")
