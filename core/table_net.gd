@@ -1899,7 +1899,9 @@ func act_block(kind: String, n := 0) -> String:
 	match kind:
 		"attack":
 			if used >= allowed:
-				return "%s used (%d of %d)." % ["Your attack" if allowed == 1 else ("Both attacks" if allowed == 2 else "All %d attacks" % allowed), used, allowed]
+				if allowed == 1:
+					return "Your attack is used."
+				return "%s used (%d of %d)." % ["Both attacks" if allowed == 2 else "All %d attacks" % allowed, allowed, allowed]
 			if used == 0 and tu.get("action", false) and not surge and more == 0:
 				return "Your action is used."
 		"cast", "action":

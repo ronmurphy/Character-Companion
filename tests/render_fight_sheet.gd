@@ -26,7 +26,7 @@ func _run() -> void:
 	if OS.get_environment("SIZE") != "":
 		var p := OS.get_environment("SIZE").split("x")
 		sz = Vector2i(int(p[0]), int(p[1]))
-	for spec in ["sheetturn", "pad", "actions", "pick", "pickfar", "slotask", "down", "stable", "pickpic", "areapic", "bonus", "bonusstep", "healpick", "offhand", "offhandstep", "actionlist", "gearlist", "actionused"]:
+	for spec in ["locknot", "lockused", "lockfrozen", "sheetturn", "pad", "actions", "pick", "pickfar", "slotask", "down", "stable", "pickpic", "areapic", "bonus", "bonusstep", "healpick", "offhand", "offhandstep", "actionlist", "gearlist", "actionused"]:
 		if only.size() and not (spec in only):
 			continue
 		# down: at 0 HP on my turn, 1 success and 1 fail: the Hit Points card and the strip's death save.
@@ -57,6 +57,21 @@ func _run() -> void:
 		Fight.next(f)
 		Fight.set_cond(f, "b", "Prone", true, 1)
 		net.fight = f
+		if spec.begins_with("lock"):
+			# The turn lock (the user's pick A, 2026-12-12): a player at someone else's table.
+			net.role = "guest"
+			net._dm = "dmdev"
+			if spec == "locknot":
+				Fight.next(f)  # Sela's turn
+			elif spec == "lockused":
+				net.turn_use("attack")
+				net.turn_use("attack")
+			elif spec == "lockfrozen":
+				net.frozen = true
+				net._frozen_here()
+				var bn = load("res://ui/table_banner.gd").new()
+				vp.add_child(bn)
+				bn.size = Vector2(vp.size)
 		var ui = load("res://ui/turn_ui.gd").new()
 		vp.add_child(ui)
 		ui.size = Vector2(vp.size)
@@ -173,10 +188,26 @@ func _run() -> void:
 			p.size = Vector2(vp.size)
 			p._press("1")
 			p._press("4")
+		if spec.begins_with("lock"):
+			# Scrolled to the Attacks card, its chips locked and the reason under them.
+			for i in 4:
+				await process_frame
+			sh._refresh_locks()
+			var why: Control = sh.find_child("LockWhy", true, false)
+			var sc: Node = why
+			while sc != null and not (sc is ScrollContainer):
+				sc = sc.get_parent()
+			if sc != null:
+				sc.ensure_control_visible(why)
 		for i in 14:
 			await process_frame
 		await RenderingServer.frame_post_draw
 		vp.get_texture().get_image().save_png(args[1] + "/fight-%s.png" % spec)
+		if spec.begins_with("lock"):
+			net.frozen = false
+			net.role = ""
+			net.turn = {}
+			net.dismiss()
 		vp.queue_free()
 		ui.queue_free()
 		await process_frame
