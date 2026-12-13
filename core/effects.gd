@@ -74,6 +74,7 @@ static func set_on(ch: Dictionary, name: String, on: bool) -> String:
 # Rests end what's on; a long rest gives the once-per-rest passives back.
 static func rest(ch: Dictionary, long: bool) -> void:
 	_state(ch)["effects"] = []
+	_state(ch).erase("displacedOff")  # a Cloak of Displacement hit before the rest works again
 	if long:
 		_state(ch)["effectsUsed"] = {}
 

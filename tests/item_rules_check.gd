@@ -76,6 +76,8 @@ func _initialize() -> void:
 		weapon_riders(y)
 	loot_drops()
 	data_fixes()
+	await process_frame
+	dm_hits()
 	print("item_rules: %s" % ("all passed" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails else 0)
 
@@ -234,6 +236,43 @@ func periapts(y: String) -> void:
 		h.state.damage = 20
 		var u: Dictionary = Play.use_item(h, id, 1, true)
 		ok("2024 Periapt of Health: used, healed 4 to 10", u.ok and int(Rules.compute(h).hitPoints.current) >= 44 - 20 + 4, u)
+	# Proof against Poison: immune to poison damage and to the Poisoned condition (it doesn't take hold).
+	var pp := hero(y)
+	wear(pp, "Periapt of Proof against Poison")
+	Play.set_condition(pp, "Poisoned", true)
+	Play.set_condition(pp, "Prone", true)
+	ok(y + " Periapt of Proof against Poison: Poisoned doesn't take hold, Prone does", not Play.has_condition(pp, "Poisoned") and Play.has_condition(pp, "Prone")
+		and Play.immune_to(pp, "Poisoned") == "Periapt of Proof against Poison", Play.conditions(pp))
+	ok(y + " Periapt of Proof against Poison: no poison damage", int(Play.after_defenses(pp, 9, "poison")[0]) == 0, Play.after_defenses(pp, 9, "poison"))
+
+# The DM's hits as this device takes them (core/table_net.gd take_hit, through Play.after_defenses):
+# 2024's Ring of Warmth cuts cold by 2d8; 2014's Armor of Invulnerability halves what isn't magic,
+# any type; a hit stops a Cloak of Displacement until the next turn.
+func dm_hits() -> void:
+	var net = load("res://core/table_net.gd").get_net(self)
+	var w := hero("2024")
+	wear(w, "Ring of Warmth")
+	net.ch = w
+	var hp := func(c): return int(Rules.compute(c).hitPoints.current)
+	var h0: int = hp.call(w)
+	net.take_hit({"id": "w1", "from": "Ice mephit", "dmg": 20, "type": "cold"})
+	ok("2024 Ring of Warmth: a DM's 20 cold, 2d8 less", h0 - hp.call(w) >= 4 and h0 - hp.call(w) <= 18 and str(net.log_entry("w1").get("note", "")).contains("Ring of Warmth"),
+		[h0 - hp.call(w), net.log_entry("w1")])
+	var v := hero("2014")
+	wear(v, "Armor of Invulnerability")
+	wear(v, "Cloak of Displacement")
+	net.ch = v
+	h0 = hp.call(v)
+	net.take_hit({"id": "v1", "from": "Fire beetle", "dmg": 10, "type": "fire"})
+	ok("2014 Armor of Invulnerability: 10 fire, not magic → 5", h0 - hp.call(v) == 5, [h0 - hp.call(v), net.log_entry("v1")])
+	ok("a hit: the Cloak of Displacement stops until the next turn", v.state.get("displacedOff", false) == true)
+	h0 = hp.call(v)
+	net.take_hit({"id": "v2", "from": "Balor", "dmg": 10, "type": "slashing", "magic": true})
+	ok("2014 Armor of Invulnerability: 10 magic slashing → 10", h0 - hp.call(v) == 10, h0 - hp.call(v))
+	var v24 := hero("2024")
+	wear(v24, "Armor of Invulnerability")
+	ok("2024 Armor of Invulnerability: slashing halved, fire not", int(Play.after_defenses(v24, 10, "slashing", true)[0]) == 5 and int(Play.after_defenses(v24, 10, "fire")[0]) == 10)
+	net.ch = {}
 
 # Every loot drop is in the free rules for both years (or says why not).
 func attack(c: Dictionary, name: String) -> Dictionary:
@@ -279,6 +318,8 @@ func weapon_riders(y: String) -> void:
 	ok("%s Dwarven Thrower: Thrown 20/60, 1d8 (2d8 on a giant) if thrown" % y, "Thrown" in ItemRules.weapon_of(dw).properties and int(ItemRules.weapon_of(dw).range) == 20
 		and dr.size() == 1 and ItemRules.rider_now(dr[0], false, "giant").dice == "2d8" and ItemRules.rider_now(dr[0], false, "giant").go == "if"
 		and dr[0].type == ("" if y == "2014" else "force"), dr)
+	ok("%s Mace of Smiting: +2 more to hit on a construct only" % y, ItemRules.hit_vs("Mace of Smiting", "construct") == 2 and ItemRules.hit_vs("Mace of Smiting", "humanoid") == 0
+		and ItemRules.hit_vs("Mace of Smiting", "") == 0 and ItemRules.hit_vs("Longsword", "construct") == 0)
 	# Every magic weapon whose text deals extra damage has its rider (ammunition aside: not an attack).
 	var md: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/srd_magic_items.json"))
 	var re := RegEx.create_from_string("(?i)extra [^.]*damage")

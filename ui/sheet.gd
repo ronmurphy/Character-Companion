@@ -414,6 +414,9 @@ func _status_set(what: String, val, quiet := false) -> void:
 		"exh": Play.set_exhaustion(ch, val)
 		_:
 			if what.begins_with("cond:"):
+				var imm: String = Play.immune_to(ch, what.substr(5)) if val else ""
+				if imm != "" and not quiet:
+					_toast(what.substr(5), "You're immune to it: %s." % imm, "")
 				ended = Play.set_condition(ch, what.substr(5), val)
 			elif what.begins_with("fx:"):
 				var said := Effects.set_on(ch, what.substr(3), val)
@@ -1283,7 +1286,7 @@ func _roll_attack(a: Dictionary) -> void:
 	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
 		return
-	var h: Array = await _hit_roll(int(a.toHit), "%s to hit" % a.name)
+	var h: Array = await _hit_roll(int(a.toHit) + _hit_vs(a), "%s to hit" % a.name)
 	if h.is_empty():
 		return
 	Play.count_use(ch, "a:" + str(a.name))
@@ -1387,7 +1390,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 	var at: String = (" → " + str(tg0.get("name", ""))) if opp else await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
 		return
-	var h: Array = await _hit_roll(int(a.toHit), a.name)
+	var h: Array = await _hit_roll(int(a.toHit) + _hit_vs(a), a.name)
 	if h.is_empty():
 		return
 	Play.count_use(ch, "a:" + str(a.name))
@@ -1584,7 +1587,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 			kept.append(str(tk.get("name", "")))
 			continue
 		var dev: String = str(net.device_id()) if tk.get("me", false) else str(tk.get("owner", ""))
-		var h := {"from": "%s's %s" % [who, sp.name], "who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "dmg": dmg, "type": type}
+		var h := {"from": "%s's %s" % [who, sp.name], "who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "dmg": dmg, "type": type, "magic": true}  # a spell
 		h.merge(how)
 		hits.append({"dev": dev, "h": h})
 		names.append(str(tk.get("name", "")))
@@ -1732,7 +1735,7 @@ func _rider_roll(a: Dictionary, crit: bool) -> Dictionary:
 			out.more += int(r[1])
 	# The weapon's own (core/item_rules.gd RIDERS): Flame Tongue's fire, Holy Avenger on a fiend or an
 	# undead (the aimed-at creature's stat block says which it is; unknown: rolled "if it's …").
-	var ctype := str(load("res://core/monsters.gd").of(aim).get("type", "")) if not aim.is_empty() else ""
+	var ctype := _aim_type()
 	for rd in a.get("riders", []):
 		var now: Dictionary = ItemRules.rider_now(rd, crit, ctype)
 		if now.go == "":
@@ -1760,6 +1763,16 @@ func _rider_roll(a: Dictionary, crit: bool) -> Dictionary:
 		if str(rd.get("note", "")) != "":
 			out.lines.append(["%s: %s" % [label, rd.note], t.text2])
 	return out
+
+# The aimed-at creature's type from its stat block ("" with nobody aimed at, or unknown).
+func _aim_type() -> String:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var aim: Dictionary = net.my_target() if net != null and net.role != "" else {}
+	return str(load("res://core/monsters.gd").of(aim).get("type", "")) if not aim.is_empty() else ""
+
+# A weapon's more to hit on this creature type (the Mace of Smiting on a construct: core/item_rules.gd HIT_VS).
+func _hit_vs(a: Dictionary) -> int:
+	return ItemRules.hit_vs(str(a.get("name", "")), _aim_type()) if str(a.get("kind", "")) == "weapon" else 0
 
 # The lines a weapon roll shows for its riders, and the number on the right.
 func _rider_lines(rr: Dictionary, dmg: int) -> Array:

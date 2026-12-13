@@ -59,7 +59,10 @@ const WORN := {
 	"Frost Brand": {"all": [["resistance", "fire", null]]},
 	"Bracers of Defense": {"all": [["bonus", "unarmored-armor-class", 2, {"noShield": true}]]},
 	"Bracers of Archery": {"all": [["proficiency", "longbow", null], ["proficiency", "shortbow", null], ["bonus", "weapon-damage", 2, {"weapons": ["Longbow", "Shortbow"]}]]},
-	"Armor of Invulnerability": {"all": [["resistance", "bludgeoning", null], ["resistance", "piercing", null], ["resistance", "slashing", null]]},
+	# 2014: resistance to nonmagical damage, every type (Play.after_defenses: a hit that isn't magic);
+	# 2024: bludgeoning, piercing and slashing.
+	"Armor of Invulnerability": {"2014": [["resistance", "nonmagical-damage", null]],
+		"2024": [["resistance", "bludgeoning", null], ["resistance", "piercing", null], ["resistance", "slashing", null]]},
 	"Dragon Scale Mail": {"2014": [["advantage", "saving-throws", null, {"restriction": "against dragons' Frightful Presence and breath weapons"}]],
 		"2024": [["advantage", "saving-throws", null, {"restriction": "against dragons' breath weapons"}]]},
 	"Demon Armor": {"all": [["unarmed", "slashing", 1, {"dice": "1d8"}], ["language", "abyssal", null]]},
@@ -335,3 +338,32 @@ static func weapon_of(it: Dictionary) -> Dictionary:
 		w["range"] = 20
 		w["longRange"] = 60
 	return w
+
+# What a character's worn items do to an attack against them (the DM's monster card, ui/dm_card.gd
+# adv_rules), both years: {dis: [why] (Cloak of Displacement: not while incapacitated or unable to
+# move, nor after damage until the start of their next turn: state.displacedOff), ac: more AC
+# (Arrow-Catching Shield, +2 against ranged attacks), no_crit: the armour that turns a critical hit
+# into a normal one (Adamantine), or ""}.
+const NO_MOVE := ["Grappled", "Incapacitated", "Paralyzed", "Petrified", "Restrained", "Stunned", "Unconscious"]
+static func against_you(ch: Dictionary, ranged: bool, conds: Array, who: String) -> Dictionary:
+	var out := {"dis": [], "ac": 0, "no_crit": ""}
+	var st = ch.get("state")
+	var hurt: bool = st is Dictionary and U.truthy(st.get("displacedOff"))
+	if not wearing(ch, "Cloak of Displacement").is_empty() and not hurt and not conds.any(func(c): return str(c) in NO_MOVE):
+		out.dis.append("%s's Cloak of Displacement" % who)
+	if ranged and not wearing(ch, "Arrow-Catching Shield").is_empty():
+		out.ac = 2
+	var ad := wearing(ch, "Adamantine Armor")
+	if not ad.is_empty():
+		out.no_crit = str(ad.get("name", "Adamantine Armor"))
+	return out
+
+# More to hit (and to damage: its RIDERS row) against a creature type: the Mace of Smiting's +3
+# instead of +1 on a construct, both years. 0 when the type isn't known.
+const HIT_VS := {"Mace of Smiting": {"construct": 2}}
+static func hit_vs(name: String, ctype: String) -> int:
+	var e: Dictionary = HIT_VS.get(rider_family(name), {})
+	for k in e:
+		if ctype != "" and _is(ctype.to_lower(), [k]):
+			return int(e[k])
+	return 0

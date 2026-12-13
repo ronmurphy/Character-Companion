@@ -137,7 +137,9 @@ static func give_temp(ch: Dictionary, amount: int) -> bool:
 # Damage of a type after this character's immunities, resistances and vulnerabilities, as a hit
 # from the DM works it out (core/table_net.gd take_hit): [n, note], the note "resistant to fire"
 # or "".
-static func after_defenses(ch: Dictionary, n: int, type: String) -> Array:
+# magic: the hit is magical (a spell, a monster's Magic Weapons); 2014's Armor of Invulnerability
+# halves only damage that isn't ("Nonmagical Damage" among the resistances).
+static func after_defenses(ch: Dictionary, n: int, type: String, magic := false) -> Array:
 	var ty := type.strip_edges().capitalize()
 	if ty == "":
 		return [n, ""]
@@ -154,6 +156,8 @@ static func after_defenses(ch: Dictionary, n: int, type: String) -> Array:
 	var sep := "; " if cut != "" else ""
 	if ty in def.get("resistances", []) or has_condition(ch, "Petrified"):
 		return [n / 2, cut + sep + "resistant to " + ty.to_lower()]
+	if not magic and "Nonmagical Damage" in def.get("resistances", []):
+		return [n / 2, cut + sep + "resistant to nonmagical damage"]
 	if ty in def.get("vulnerabilities", []):
 		return [n * 2, cut + sep + "vulnerable to " + ty.to_lower()]
 	return [n, cut]
@@ -944,6 +948,8 @@ static func has_condition(ch: Dictionary, name: String) -> bool:
 
 # Add or end a condition. Returns the spell whose concentration it ended ("" if none).
 static func set_condition(ch: Dictionary, name: String, on: bool) -> String:
+	if on and immune_to(ch, name) != "":
+		return ""  # immune (a Periapt of Proof against Poison): it doesn't take hold
 	var st := _state(ch)
 	var list: Array = U.ag(st, "conditions").filter(func(c): return str(c.get("name")) != name)
 	if on:
@@ -951,6 +957,15 @@ static func set_condition(ch: Dictionary, name: String, on: bool) -> String:
 	st["conditions"] = list
 	if on and name in INCAPACITATING:
 		return end_concentration(ch)
+	return ""
+
+# What makes this character immune to a condition (both years: "immunity" modifiers, an item's or a
+# feature's, D&D Beyond's alike), its source's name, or "".
+static func immune_to(ch: Dictionary, name: String) -> String:
+	var sub := name.to_lower()
+	for m in Rules.active_modifiers(ch):
+		if str(m.get("type", "")) == "immunity" and str(m.get("subType", "")) == sub:
+			return str(U.orv(m.get("from"), U.orv(m.get("source"), "")))
 	return ""
 
 static func exhaustion(ch: Dictionary) -> int:

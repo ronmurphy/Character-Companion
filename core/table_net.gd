@@ -1108,27 +1108,29 @@ func take_hit(h: Dictionary) -> void:
 		# The DM's call put a condition on a failed save (ui/save_call.gd "On a fail, also").
 		var cf := str(h.get("cond_fail", ""))
 		if not made and cf != "" and not Play.has_condition(ch, cf):
-			Play.set_condition(ch, cf, true)  # the fight hears of it as any condition does (_fight_tick)
-			h["cond_put"] = cf
-			h["save_said"] = str(h.save_said) + " (now %s)" % cf.to_lower()
+			var imm: String = Play.immune_to(ch, cf)
+			if imm != "":
+				h["save_said"] = str(h.save_said) + " (immune to %s: %s)" % [cf.to_lower(), imm]
+			else:
+				Play.set_condition(ch, cf, true)  # the fight hears of it as any condition does (_fight_tick)
+				h["cond_put"] = cf
+				h["save_said"] = str(h.save_said) + " (now %s)" % cf.to_lower()
 		if made:
 			dmg = dmg / 2 if h.get("half", true) else 0
-	var def: Dictionary = c.get("defenses", {})
-	if ty != "" and ty in def.get("immunities", []):
-		dmg = 0
-		note = "immune to " + ty.to_lower()
-	elif ty != "" and (ty in def.get("resistances", []) or Play.has_condition(ch, "Petrified")):
-		dmg = dmg / 2
-		note = "resistant to " + ty.to_lower()
-	elif ty != "" and ty in def.get("vulnerabilities", []):
-		dmg *= 2
-		note = "vulnerable to " + ty.to_lower()
+	# Immunity, a cut by a roll (2024's Ring of Warmth), resistance (2014's Armor of Invulnerability
+	# against a hit that isn't magic), vulnerability: core/play.gd after_defenses, as the HP pad has it.
+	var ad: Array = Play.after_defenses(ch, dmg, ty, h.get("magic", false) == true)
+	dmg = int(ad[0])
+	if str(ad[1]) != "":
+		note = str(ad[1])
 	var ds0: Dictionary = Play.death_saves(ch)
 	if only:
 		dmg = 0
 		note = ""
 	else:
 		Play.damage(ch, dmg, h.get("crit", false) == true)
+		if dmg > 0:
+			st["displacedOff"] = true  # a Cloak of Displacement stops until the start of your next turn (my_turn)
 	# If … then … (core/effects.gd): Relentless Endurance at 0 HP, not killed outright.
 	var Effects = load("res://core/effects.gd")
 	if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and dmg - hp0 < int(c.hitPoints.max):
@@ -2314,6 +2316,9 @@ func my_turn() -> Dictionary:
 	if str(turn.get("key", "")) != key:
 		turn = {"key": key, "attacks": 0, "action": false, "bonus": false, "moved": 0, "dash": 0, "surge": false, "from": _my_square(), "mode": "walk", "did": []}
 		reaction_used = false
+		if ch.get("state") is Dictionary and ch.state.has("displacedOff"):
+			ch.state.erase("displacedOff")  # your turn: a Cloak of Displacement works again
+			_saved()
 	return turn
 
 # This player's reaction spent (on) or given back by hand (the Reaction tile): here, and in the fight
@@ -2391,6 +2396,11 @@ func _fight_cond_in(n: String, on: bool) -> void:
 		return
 	var Play = load("res://core/play.gd")
 	if Play.has_condition(ch, n) == on:
+		return
+	var imm: String = Play.immune_to(ch, n) if on else ""
+	if imm != "":
+		_conds_sent = ""  # tell the fight again: the DM's token drops it
+		say("cond", "The DM put %s on you: you're immune (%s)." % [n, imm], 6)
 		return
 	Play.set_condition(ch, n, on)
 	_conds_sent = JSON.stringify(Play.conditions(ch))

@@ -142,6 +142,20 @@ func _initialize() -> void:
 	ok("past its normal range: disadvantage, said", int(r_far.mode) == -1 and "Eri is more than 80 ft. away (long range)" in r_far.dis, r_far)
 	eri_t.c = 26
 	ok("16 squares (80 ft.): no long range", int(DmCard.adv_rules(mv, gob, gstat, bow).mode) == 0, DmCard.adv_rules(mv, gob, gstat, bow))
+	# Eri's worn items (core/item_rules.gd against_you): a Cloak of Displacement's disadvantage (off
+	# after a hit until her turn), an Arrow-Catching Shield's +2 AC against ranged attacks, Adamantine.
+	eri_t.c = 13
+	eri["items"] = [{"id": "c1", "name": "Cloak of Displacement", "equipped": true, "requiresAttunement": true, "attuned": true},
+		{"id": "s1", "name": "Arrow-Catching Shield", "equipped": true, "requiresAttunement": true, "attuned": true, "armor": {"type": "shield", "ac": 2}},
+		{"id": "a1", "name": "Adamantine Armor (Plate)", "equipped": true, "armor": {"type": "heavy", "ac": 18}}]
+	var r_cl: Dictionary = DmCard.adv_rules(mv, gob, gstat, bow)
+	ok("Eri's cloak: disadvantage; her shield +2 against the bow; Adamantine: no critical", int(r_cl.mode) == -1 and "Eri's Cloak of Displacement" in r_cl.dis
+		and int(r_cl.ac_plus) == 2 and str(r_cl.no_crit) == "Adamantine Armor (Plate)" and int(DmCard._ac_for({"ac": 15}, DmCard.adv_for(mv, gob, gstat, bow, st)).ac) == 17, r_cl)
+	ok("the scimitar (melee): no +2", int(DmCard.adv_rules(mv, gob, gstat, scim).ac_plus) == 0)
+	eri.state["displacedOff"] = true
+	ok("hit since her turn: the cloak is off", not ("Eri's Cloak of Displacement" in DmCard.adv_rules(mv, gob, gstat, bow).dis), DmCard.adv_rules(mv, gob, gstat, bow))
+	eri.state.erase("displacedOff")
+	eri.erase("items")
 	eri_t.c = 11
 	box = DmCard._adv_box(mv, gob, gstat, [scim], st)
 	ok("nothing to say: only the plain switch, Normal picked", box != null and box.get_node_or_null("Adv_0") != null and box.find_children("AdvBox", "", true, false).is_empty())

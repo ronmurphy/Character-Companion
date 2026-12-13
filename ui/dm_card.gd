@@ -13,6 +13,7 @@ const Play := preload("res://core/play.gd")
 const TableNet := preload("res://core/table_net.gd")
 const CombatLog := preload("res://ui/combat_log.gd")
 const Rules := preload("res://core/engine.gd")
+const ItemRules := preload("res://core/item_rules.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const MP := preload("res://core/map_photo.gd")
 const AttackMode := preload("res://core/attack_mode.gd")
@@ -1037,6 +1038,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	var mode := 0
 	if a.has("hit"):
 		var am := adv_for(mv, tk, st, a, state) if not tk.is_empty() else {"mode": 0}
+		ti = _ac_for(ti, am)
 		mode = int(am.mode)
 		var d1 := randi_range(1, 20)
 		var d2 := randi_range(1, 20)
@@ -1048,6 +1050,10 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		if not miss and am.get("crit", false) and not crit:
 			crit = true  # paralyzed or unconscious, within 5 ft.: a hit is a critical hit
 			am["crit_said"] = true
+		if crit and str(am.get("no_crit", "")) != "":
+			crit = false  # Adamantine armour: a critical hit becomes a normal hit
+			am.erase("crit_said")
+			out.append(["%s: a normal hit, not a critical one" % am.no_crit, 12, t.text2])
 		var hit_said := "d20 (%s) %s = %d" % [dice, signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot]
 		out.append(["Hit: %s%s" % [hit_said, versus(d, tot, ti.get("ac")) if not am.get("crit_said", false) else "  critical!"], 15, t.accent if crit else t.text])
 		# The roll log (ui/combat_log.gd): a monster's dice are the DM's (its bonus is theirs to tell).
@@ -1090,7 +1096,8 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		for dm in dl:
 			if not (str(dm.type) in types):
 				types.append(str(dm.type))
-		var send := {"attack": str(a.name), "dmg": total, "type": types[0] if types.size() == 1 else " and ".join(types), "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0))}
+		var send := {"attack": str(a.name), "dmg": total, "type": types[0] if types.size() == 1 else " and ".join(types), "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
+			"magic": magic_hits(st)}
 		if a.has("dc"):
 			send["dc_n"] = int(a.dc.n)
 			send["dc_ab"] = str(a.dc.ab)
@@ -1164,7 +1171,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 	var go := func(n: int):
 		var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": str(state.target),
 			"attack": str(send.attack), "dmg": n, "type": str(send.type), "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
-			"rolls": send.get("rolls", []), "id": str(state.get("log_id", ""))}  # a miss line becomes this hit
+			"rolls": send.get("rolls", []), "id": str(state.get("log_id", "")), "magic": send.get("magic", false)}  # a miss line becomes this hit
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		state["sent"] = net.send_hit(str(state.target_dev), h)
@@ -1309,8 +1316,9 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	var who := str(tgt.get("name", "")) if str(tgt.get("name", "")) != "" else "the target"
 	var tc: Array = _fight_conds(net, aim)
 	var dev := TableNet.device_id() if tgt.get("me", false) else str(tgt.get("owner", ""))
+	var sh: Dictionary = {}  # the target player's sheet: their conditions, their worn items
 	if net != null and dev != "":
-		var sh: Dictionary = net.sheet_for(dev)
+		sh = net.sheet_for(dev)
 		if not sh.is_empty():
 			for n in Play.conditions(sh):
 				if not n in tc:
@@ -1344,7 +1352,13 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 			continue
 		if pack and not player and mv._is_monster(x) and int(x.get("hp", x.get("hp_max", 1))) > 0 and gap(x, tgt, mv) <= 1 and ex.adv_more.is_empty():
 			ex.adv_more.append("Pack Tactics: %s is next to %s" % [str(x.get("name", "an ally")), who])
+	# The target's worn items (core/item_rules.gd against_you): a Cloak of Displacement's
+	# disadvantage, an Arrow-Catching Shield's +2 AC against ranged attacks, Adamantine armour.
+	var worn: Dictionary = ItemRules.against_you(sh, ranged, tc, who) if not sh.is_empty() else {"dis": [], "ac": 0, "no_crit": ""}
+	ex.dis_more.append_array(worn.dis)
 	var r: Dictionary = AttackMode.mode(_fight_conds(net, str(tk.get("id", ""))), tc, at, ranged, who, ex)
+	r["ac_plus"] = int(worn.ac)
+	r["no_crit"] = str(worn.no_crit)
 	r["who"] = who
 	r["far"] = far
 	r["ranged"] = ranged
@@ -1369,7 +1383,20 @@ static func _adv_dm(tk: Dictionary, state: Dictionary) -> int:
 static func adv_for(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Dictionary) -> Dictionary:
 	var r := adv_rules(mv, tk, st, a)
 	var dm := _adv_dm(tk, state)
-	return {"mode": dm if dm != NO_PICK else int(r.get("mode", 0)), "rules": r, "dm": dm != NO_PICK, "crit": r.get("crit", false)}
+	return {"mode": dm if dm != NO_PICK else int(r.get("mode", 0)), "rules": r, "dm": dm != NO_PICK, "crit": r.get("crit", false),
+		"ac_plus": int(r.get("ac_plus", 0)), "no_crit": str(r.get("no_crit", ""))}
+
+# A creature whose weapon attacks are magical (2014's "Magic Weapons" trait: a balor, a golem): its
+# hits get past resistance to nonmagical damage (2014's Armor of Invulnerability).
+static func magic_hits(st: Dictionary) -> bool:
+	return (st.get("traits", []) as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == "Magic Weapons")
+
+# The target's AC against this attack (an Arrow-Catching Shield's +2 against ranged ones), in ti.
+static func _ac_for(ti: Dictionary, am: Dictionary) -> Dictionary:
+	if ti.has("ac") and int(am.get("ac_plus", 0)) != 0:
+		ti = ti.duplicate()
+		ti["ac"] = int(ti.ac) + int(am.ac_plus)
+	return ti
 
 # The line under the roll: why (the rules), or the DM's own call.
 static func adv_said(am: Dictionary) -> String:
@@ -1624,6 +1651,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 	var d20: LineEdit = null
 	var crit_hint := K.L("", t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	var am := adv_for(mv, tk, st, a, state) if a.has("hit") and not tk.is_empty() else {"mode": 0}
+	ti = _ac_for(ti, am)
 	if a.has("hit"):
 		d20 = box.call("d20")
 		if int(am.mode) != 0:
@@ -1635,6 +1663,8 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			var dice := " and ".join(dmg_now(mv, tk, st, a, state, int(am.mode)).map(func(dm): return "%dd%d" % [split(str(dm.dice))[0] * 2, split(str(dm.dice))[1]]))
 			var auto_c: bool = am.get("crit", false) and n > 1 and ti.has("ac") and n + int(a.hit) >= int(ti.ac)
 			crit_hint.text = ("A 20: roll %s for the damage." % dice) if n == 20 else (("A hit within 5 ft. of a paralyzed or unconscious creature is a critical hit: roll %s for the damage." % dice) if auto_c else "")
+			if (n == 20 or auto_c) and str(am.get("no_crit", "")) != "":
+				crit_hint.text = "%s: a normal hit, not a critical one (the dice once)." % am.no_crit
 		d20.text_changed.connect(upd)
 	var dmg_boxes := []
 	for dmg in dmg_now(mv, tk, st, a, state, int(am.mode)):
@@ -1672,6 +1702,10 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			miss = n == 1 or (not crit and ti.has("ac") and tot < int(ti.ac))
 			var auto: bool = not miss and not crit and am.get("crit", false)
 			crit = crit or auto
+			if crit and str(am.get("no_crit", "")) != "":
+				crit = false  # Adamantine armour: a critical hit becomes a normal hit
+				auto = false
+				lines.append(["%s: a normal hit, not a critical one" % am.no_crit, 12, t.text2])
 			lines.append(["Hit: d20 (%d%s) %s = %d%s" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot,
 				"  critical!" if auto else versus(n, tot, ti.get("ac"))], 15, t.accent if crit else t.text])
 			rolls.append(CombatLog.roll("to hit", "d20 (%d%s, the DM's dice) %s = %d" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot],
@@ -1695,7 +1729,8 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		state.erase("sent")
 		state.erase("send")
 		if total > 0:
-			state["send"] = {"attack": str(a.name), "dmg": total, "type": " and ".join(types), "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0))}
+			state["send"] = {"attack": str(a.name), "dmg": total, "type": " and ".join(types), "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
+				"magic": magic_hits(st)}
 			if tot > 0:
 				state.send["roll"] = tot
 				state.send["miss"] = miss
