@@ -348,6 +348,18 @@ func _run() -> void:
 	eq("Ann's phone away: it stops, no wait, said out loud", [int(gob.c), mv._opp_wait.is_empty(), _note(mv).contains("Ann's phone is away")], [9, true, true])
 	mv._drop(gob, Vector2i(11, 6))
 	eq("…and the next drag goes on", int(gob.c), 11)
+	# e: a player's token with no phone (the game, 2026-12-11: the DM dragged, nothing was asked):
+	# it stops, asked out loud, and the next drag goes on.
+	kip.merge({"id": "p4", "name": "Wren", "owner": ""}, true)
+	kip.erase("owner")
+	kip["color"] = "#4f8fd9"
+	gob.c = 7
+	gob.r = 6
+	mv.monster_turn.moved = 0
+	mv._drop(gob, Vector2i(11, 6))
+	eq("Wren (no phone): it stops, no wait, asked out loud", [int(gob.c), mv._opp_wait.is_empty(), _note(mv).contains("Wren has no phone here")], [9, true, true])
+	mv._drop(gob, Vector2i(11, 6))
+	eq("…and the next drag goes on", int(gob.c), 11)
 	mv.current().tokens.erase(kip)
 	net.peers.erase(98)
 	net.away.erase("dev-ann")

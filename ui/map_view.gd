@@ -4338,7 +4338,9 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 		if done.has(str(o.get("id", ""))):
 			continue  # let go (or attacked) as it left from this very square: on it goes
 		var dev: String = net.dm_device() if mine else str(o.get("owner", ""))
-		if (mine and not _is_monster(o)) or (mon and (_is_monster(o) or dev == "")):
+		# A player's token with no phone (the game, 2026-12-11: the DM dragged, nothing was asked):
+		# still in reach; asked out loud (_opp_send).
+		if (mine and not _is_monster(o)) or (mon and _is_monster(o)):
 			continue
 		var orect := Rect2i(int(o.c), int(o.r), _span(o), _span(o))
 		var reach := _opp_reach(o)
@@ -4395,9 +4397,14 @@ func _opp_send(tk: Dictionary, opp: Dictionary) -> void:
 	_opp_done = {"mover_id": str(tk.get("id", "")), "at": sq, "foes": []}
 	var asks := {}
 	var away := []
+	var no_phone := []
 	for f in opp.foes:
 		var o: Dictionary = f.foe
 		var foe := str(o.get("name", "?"))
+		if str(f.dev) == "":
+			no_phone.append(foe)  # a token with no phone: asked out loud
+			_opp_done.foes.append(str(o.get("id", "")))
+			continue
 		if not net.device_here(str(f.dev)):
 			# Their phone is away (asleep, another app; gone, their token is in "Not here"): no
 			# question that would go nowhere; it's asked out loud, and the next drag goes on.
@@ -4412,6 +4419,9 @@ func _opp_send(tk: Dictionary, opp: Dictionary) -> void:
 	if away.size():
 		out_loud = ("The DM's device is away: ask out loud, then drag on." if me
 			else "%s's phone is away: ask out loud, then drag on." % _names(away))
+	if no_phone.size():
+		out_loud = ("%s %s no phone here: ask out loud, then drag on." % [_names(no_phone), "has" if no_phone.size() == 1 else "have"]) + ((" " + out_loud) if out_loud != "" else "")
+		away.append_array(no_phone)
 	if asks.is_empty():
 		map_note(("You're leaving %s's reach (an opportunity attack?). " % _names(away) if me else "%s is leaving %s's reach (an opportunity attack?). " % [mover, _names(away)]) + out_loud, Callable(), 8.0)
 		return
