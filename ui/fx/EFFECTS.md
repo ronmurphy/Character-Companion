@@ -116,3 +116,13 @@ Centre the `ColorRect` on the token, 3 × token size wide (`length(p) = 0.4` = t
 | `morph_swirl.gdshader` | Counter-rotating double-helix ribbons tightening around `r = 0.4`, peaking in a bright mid-shift cocoon flare, then shedding primal motes | *Wild Shape*, *Polymorph*, *Alter Self*, *Meld into Stone* (shapeshift, healing, force) | Single token | `2.0 s` |
 | `arcane_veil.gdshader` | Luminous glamer shimmer curtain gliding top-to-bottom across the token with trailing mirage waves, sparkles, and a rim halo | *Disguise Self*, *Seeming*, *Invisibility*, *Greater Invisibility*, *Blur*, *Mirror Image* (teleport, psychic, force) | Single token | `1.8 s` |
 | `primal_burst.gdshader` | Three surging octagonal transmutation rings, radial growth rays, and a pulsing rim flash expanding outward from `r = 0.4` | *Enlarge/Reduce*, *True Polymorph*, *Shapechange*, *Barkskin*, *Stoneskin*, *Haste* (shapeshift, radiant, force) | Single token | `1.8 s` |
+
+## Single-target spells (drawn in code, `attack_fx.gd`)
+
+Not shaders: a spell attack or a single-target save spell between two tokens (the user's pick D,
+2026-12-13, `mockups/shots/app/spell-bolt-options.jpg`). Its look on the way by name (`BEAMS`): a
+crackling beam (*Eldritch Blast*, *Witch Bolt*), a straight ray with glints (*Ray of Frost*,
+*Scorching Ray*, *Disintegrate*), else a bolt with sparks (*Fire Bolt*, *Guiding Bolt*). On a hit, a
+burst by damage type (`_burst`): fire flares, force hexagons, ice shards, forked sparks, thunder or
+psychic rings, a radiant star, necrotic wisps, an acid or poison splash. A miss flies past with none.
+Picture: `mockups/shots/app/spell-bolts-built.jpg` (`tests/render_attack.gd`, its "spells" set).

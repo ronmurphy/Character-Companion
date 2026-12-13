@@ -34,6 +34,13 @@ const BY_WORD := [
 	["slam", "slam"], ["fist", "slam"], ["unarmed", "slam"], ["punch", "slam"], ["tail", "slam"], ["tentacle", "slam"], ["hoof", "slam"], ["hooves", "slam"],
 ]
 const SHOTS := ["arrow", "bolt", "stone", "dart", "missiles", "spell", "shot"]  # always flown
+# A spell's own look on the way (the user's pick D, 2026-12-13: mockups/shots/app/spell-bolt-options.jpg):
+# a crackling beam, a straight ray, or (every other spell) a bolt with sparks in its colours; on a
+# hit, a burst of its damage type on the target (_burst); a miss flies past with none.
+const BEAMS := {"eldritch blast": "crackle", "witch bolt": "crackle", "lightning lure": "crackle", "chain lightning": "crackle",
+	"ray of frost": "ray", "ray of sickness": "ray", "ray of enfeeblement": "ray", "scorching ray": "ray", "disintegrate": "ray",
+	"finger of death": "ray", "sunbeam": "ray", "negative energy flood": "ray"}
+const BURST := 0.6  # a spell's burst on its target, seconds
 const THROWN := ["spear", "axe", "dagger", "hammer"]  # thrown when the target is out of reach
 
 # The kind of effect: the weapon by its name, else by its damage type (a spell's: a shot in its
@@ -88,10 +95,18 @@ static func start(e: Dictionary, from_tk: Dictionary, to_tk: Dictionary) -> Dict
 	var p := {"kind": k, "a": a, "b": b, "ra": _span(from_tk) * 0.42, "rb": _span(to_tk) * 0.42, "how": how,
 		"crit": e.get("crit", false) == true, "glow": glow, "seed": float(absi(hash(str(e.get("id", "")))) % 1000) / 1000.0,
 		"t0": Time.get_ticks_msec(), "to_id": str(to_tk.get("id", "")), "id": str(e.get("id", ""))}
+	if k == "spell":
+		var nm := str(e.get("attack", "")).to_lower()
+		p["look"] = "bolt"
+		for w in BEAMS:
+			if nm.contains(str(w)):
+				p.look = BEAMS[w]
 	if is_shot(k):
 		var fly := clampf(a.distance_to(b) * 0.05, 0.22, 0.55)
+		if str(p.get("look", "")) in ["crackle", "ray"]:
+			fly = 0.3  # a beam is there at once, and stays a moment
 		p["hit_t"] = fly
-		p["life"] = fly * (1.3 if how in ["miss", "save"] else 1.0) + AFTER
+		p["life"] = fly * (1.3 if how in ["miss", "save"] else 1.0) + (BURST if k == "spell" else AFTER)
 	else:
 		p["hit_t"] = SWING * 0.85
 		p["life"] = SWING + AFTER
@@ -188,6 +203,9 @@ static func _shot(ci: CanvasItem, p: Dictionary, A: Vector2, B: Vector2, ra: flo
 	elif p.how == "save":
 		end = B + d * sqp * 1.5
 		dur = T * 1.3
+	if str(p.get("look", "")) in ["crackle", "ray"]:
+		_beam(ci, p, start, end, B - d * rb * 0.3, dur, age, cols, sqp, rb)
+		return
 	var bend := A.distance_to(B) * (0.12 if k == "stone" else (0.0 if k == "spell" else 0.06)) * (-1.0 if float(p.seed) < 0.5 else 1.0)
 	_flight(ci, p, start, end, bend, dur, age, cols, k, sqp, rb, true)
 
@@ -231,7 +249,17 @@ static func _flight(ci: CanvasItem, p: Dictionary, a0: Vector2, a1: Vector2, ben
 			var q: Vector2 = at.call(maxf(0.0, u - 0.035 * (i + 1)))
 			var fl := 0.5 + 0.5 * sin(age * 40.0 + i * 1.7)
 			ci.draw_circle(q + nrm * sin(i * 2.3 + age * 9.0) * 6.0 * K.S, (2.0 + fl * 2.0) * K.S, Color(cols[1] if i % 2 == 0 else cols[0], 0.85 * fade * (1.0 - i / 10.0)))
-	if k in ["missiles", "spell"]:
+	if k == "spell":
+		# A bolt: sparks shed along its trail, and a pointed head (Fire Bolt's flame, Guiding Bolt's light).
+		for i in 9:
+			var q: Vector2 = at.call(maxf(0.0, u - 0.04 * (i + 1)))
+			var fl := 0.5 + 0.5 * sin(age * 38.0 + i * 2.1)
+			ci.draw_circle(q + nrm * sin(i * 2.7 + age * 11.0) * (3.0 + i) * K.S, (1.5 + fl * 2.0) * K.S * (1.0 - i / 12.0), Color(cols[1] if i % 2 == 0 else cols[0], 0.9 * fade * (1.0 - i / 9.0)))
+		var hs := maxf(7.0 * K.S, sqp * 0.2)
+		ci.draw_circle(head, hs * 1.6, Color(cols[0], 0.3 * fade))
+		ci.draw_colored_polygon(PackedVector2Array([head + dir * hs * 1.5, head + Vector2(-dir.y, dir.x) * hs * 0.75, head - dir * hs * 1.4, head - Vector2(-dir.y, dir.x) * hs * 0.75]), Color(cols[0], 0.95 * fade))
+		ci.draw_circle(head, hs * 0.6, Color(cols[1], fade))
+	elif k == "missiles":
 		ci.draw_circle(head, 9.0 * K.S, Color(cols[0], 0.35 * fade))
 		ci.draw_circle(head, 4.5 * K.S, Color(cols[1], 0.95 * fade))
 	elif k == "stone" or k == "shot":
@@ -249,7 +277,139 @@ static func _flight(ci: CanvasItem, p: Dictionary, a0: Vector2, a1: Vector2, ben
 		var L := maxf(12.0, sqp * {"arrow": 0.8, "bolt": 0.58, "dart": 0.45}.get(k, 0.7))
 		_weapon(ci, k if k != "dart" else "arrow", L, head - dir * L, dir.angle(), 1.0, fade, _halo(p, cols))
 	if spark and hit and age >= dur:
-		_spark(ci, a1, cols, clampf((age - dur) / AFTER, 0.0, 1.0), rb, p.crit)
+		if k == "spell":
+			_burst(ci, a1, p, cols, clampf((age - dur) / BURST, 0.0, 1.0), rb, sqp)
+		else:
+			_spark(ci, a1, cols, clampf((age - dur) / AFTER, 0.0, 1.0), rb, p.crit)
+
+# A beam from a0 to a1: there in a flash, held, then gone; crackling (Eldritch Blast, Witch Bolt)
+# or a straight ray with glints (Ray of Frost, Scorching Ray). On a hit, the burst at `at`.
+static func _beam(ci: CanvasItem, p: Dictionary, a0: Vector2, a1: Vector2, at: Vector2, dur: float, age: float, cols: Array, sqp: float, rb: float) -> void:
+	if age < 0.0:
+		return
+	var hit: bool = p.how in ["hit", "resist"]
+	var grow := clampf(age / (dur * 0.45), 0.0, 1.0)
+	var fade := 1.0 - clampf((age - dur) / (BURST * 0.6), 0.0, 1.0)
+	if not hit:
+		fade *= 1.0 - clampf((age - dur * 0.6) / dur, 0.0, 0.7)
+	var d := (a1 - a0).normalized()
+	var nrm := Vector2(-d.y, d.x)
+	var head := a0.lerp(a1, grow)
+	var dark: Color = SpellFx.ramp(str(p.glow))[0] if str(p.glow) != "" else cols[0]
+	if fade > 0.0:
+		if str(p.look) == "crackle":
+			# Jagged, jumping a few times a second; small forks off it.
+			var rng := RandomNumberGenerator.new()
+			rng.seed = hash(str(p.id)) + int(age * 22.0)
+			var pts := PackedVector2Array()
+			var n := 12
+			for i in n + 1:
+				var f := float(i) / n
+				var j := 0.0 if i == 0 or i == n else rng.randf_range(-1.0, 1.0) * sqp * 0.14
+				pts.append(a0.lerp(head, f) + nrm * j)
+			ci.draw_polyline(pts, Color(dark, 0.45 * fade), 12.0 * K.S, true)
+			ci.draw_polyline(pts, Color(cols[0], 0.9 * fade), 5.0 * K.S, true)
+			ci.draw_polyline(pts, Color(cols[1], fade), 2.0 * K.S, true)
+			for i in 3:
+				var q := pts[rng.randi_range(2, n - 2)]
+				ci.draw_line(q, q + (nrm * rng.randf_range(-1.0, 1.0) + d * 0.4).normalized() * sqp * rng.randf_range(0.2, 0.4), Color(cols[0], 0.8 * fade), 2.0 * K.S, true)
+		else:
+			var w := 1.0 + 0.15 * sin(age * 40.0)
+			ci.draw_line(a0, head, Color(dark, 0.35 * fade), 14.0 * K.S * w, true)
+			ci.draw_line(a0, head, Color(cols[0], 0.85 * fade), 6.0 * K.S * w, true)
+			ci.draw_line(a0, head, Color(cols[1], fade), 2.0 * K.S, true)
+			var L := a0.distance_to(head)
+			for i in 7:
+				# Glints drifting along it (a frost ray's ice, a scorching ray's sparks).
+				var f := fmod(i * 0.143 + age * 1.6, 1.0)
+				var q := a0 + d * L * f + nrm * sin(i * 3.1 + age * 9.0) * sqp * 0.1
+				var g := maxf(3.0 * K.S, sqp * 0.07)
+				ci.draw_line(q - d * g, q + d * g, Color(cols[1], 0.9 * fade), 1.6 * K.S, true)
+				ci.draw_line(q - nrm * g, q + nrm * g, Color(cols[1], 0.9 * fade), 1.6 * K.S, true)
+		ci.draw_circle(a0, maxf(5.0 * K.S, sqp * 0.12), Color(cols[1], 0.7 * fade))  # where it leaves the caster
+	if hit and age >= dur:
+		_burst(ci, at, p, cols, clampf((age - dur) / BURST, 0.0, 1.0), rb, sqp)
+
+# A spell's burst on its target, by its damage type (f: 0 → 1 over BURST): fire flares, force
+# hexagons, ice shards, forked sparks, thunder rings, a radiant star, necrotic wisps drawn in, an
+# acid or poison splash, psychic ripples. A critical hit: bigger, with a ring.
+static func _burst(ci: CanvasItem, at: Vector2, p: Dictionary, cols: Array, f: float, rb: float, sqp: float) -> void:
+	if f >= 1.0:
+		return
+	var crit: bool = p.get("crit", false)
+	var big := 1.4 if crit else 1.0
+	var r := maxf(rb * 1.15, 14.0 * K.S) * big
+	var al := 1.0 - f * f
+	var dark: Color = SpellFx.ramp(str(p.glow))[0] if str(p.glow) != "" else cols[0]
+	var spin := float(p.seed) * TAU
+	var ease := 1.0 - pow(1.0 - f, 3.0)
+	match str(p.glow):
+		"fire":
+			for i in 12:
+				var ang := spin + i * TAU / 12.0
+				var l := r * (0.4 + 0.9 * ease) * (1.0 if i % 2 == 0 else 0.7)
+				ci.draw_line(at, at + Vector2.from_angle(ang) * l, Color(cols[0], al), 4.0 * K.S, true)
+			for i in 8:
+				ci.draw_circle(at + Vector2.from_angle(spin + i * 0.8) * r * (0.3 + 1.2 * ease), 2.5 * K.S, Color(cols[1], al))
+			ci.draw_circle(at, r * 0.45 * (1.0 - f * 0.6), Color(dark, 0.8 * al))
+			ci.draw_circle(at, r * 0.25 * (1.0 - f * 0.6), Color(cols[1], al))
+		"force":
+			for k in 2:
+				var R := r * (0.55 + 0.35 * k + 0.4 * ease)
+				var pts := PackedVector2Array()
+				for i in 7:
+					pts.append(at + Vector2.from_angle(spin + f * (1.0 - 2.0 * k) + i * TAU / 6.0) * R)
+				ci.draw_polyline(pts, Color(cols[1] if k == 0 else cols[0], al), (3.5 - k) * K.S, true)
+			ci.draw_circle(at, r * 0.3 * (1.0 - f), Color(cols[0], 0.6 * al))
+		"cold":
+			for i in 8:
+				var ang := spin + i * TAU / 8.0
+				var tip := at + Vector2.from_angle(ang) * r * (0.5 + 0.7 * ease) * (1.0 if i % 2 == 0 else 0.75)
+				var base := at + Vector2.from_angle(ang) * r * 0.2
+				var sd := Vector2.from_angle(ang + PI / 2.0) * r * 0.1
+				ci.draw_colored_polygon(PackedVector2Array([tip, base + sd, base - sd]), Color(cols[1], al))
+			ci.draw_circle(at, r * 0.3, Color(cols[0], 0.5 * al))
+		"lightning":
+			var rng := RandomNumberGenerator.new()
+			rng.seed = hash(str(p.id)) + int(f * 14.0)
+			for i in 6:
+				var ang := spin + i * TAU / 6.0 + rng.randf_range(-0.3, 0.3)
+				var pts := PackedVector2Array([at])
+				for s in 4:
+					pts.append(at + Vector2.from_angle(ang + rng.randf_range(-0.5, 0.5)) * r * (0.3 + 0.3 * s) * (0.6 + 0.6 * ease))
+				ci.draw_polyline(pts, Color(cols[1], al), 2.2 * K.S, true)
+			ci.draw_circle(at, r * 0.3 * (1.0 - f), Color(cols[0], 0.8 * al))
+		"thunder", "psychic":
+			for k in 3:
+				var g := clampf(ease * 1.3 - k * 0.2, 0.0, 1.0)
+				if g > 0.0:
+					ci.draw_arc(at, r * (0.3 + 0.9 * g), 0.0, TAU, 32, Color(cols[1] if k == 0 else cols[0], al * (1.0 - g * 0.6)), (3.0 - k * 0.6) * K.S, true)
+		"radiant":
+			var L := r * (0.6 + 0.8 * ease)
+			for i in 4:
+				var ang := spin * 0.25 + i * PI / 2.0
+				var a := Vector2.from_angle(ang)
+				var sd := Vector2.from_angle(ang + PI / 2.0) * r * 0.12
+				ci.draw_colored_polygon(PackedVector2Array([at + a * L, at + sd, at - sd]), Color(cols[1], al))
+			ci.draw_arc(at, r * (0.4 + 0.5 * ease), 0.0, TAU, 32, Color(cols[0], 0.7 * al), 2.0 * K.S, true)
+			ci.draw_circle(at, r * 0.25, Color(cols[1], al))
+		"necrotic":
+			for i in 7:
+				var ang := spin + i * TAU / 7.0 + f * 2.0
+				ci.draw_circle(at + Vector2.from_angle(ang) * r * (1.1 - 0.8 * ease), r * 0.16 * (1.0 - f * 0.5), Color(dark, 0.85 * al))
+				ci.draw_circle(at + Vector2.from_angle(ang) * r * (1.1 - 0.8 * ease), r * 0.07, Color(cols[0], al))
+			ci.draw_circle(at, r * 0.35 * ease, Color(dark, 0.6 * al))
+		"acid", "poison":
+			for i in 9:
+				var ang := spin + i * TAU / 9.0
+				var q := at + Vector2.from_angle(ang) * r * (0.3 + 0.9 * ease) + Vector2(0, r * 0.3 * f * f)
+				ci.draw_circle(q, r * (0.12 if i % 2 == 0 else 0.08), Color(cols[0], al))
+			ci.draw_circle(at, r * 0.45 * (1.0 - f * 0.4), Color(dark, 0.55 * al))
+		_:
+			_spark(ci, at, cols, f, rb, crit)
+			return
+	if crit:
+		ci.draw_arc(at, r * (0.7 + f), 0.0, TAU, 32, Color(cols[1], al * 0.8), 2.0 * K.S, true)
 
 # A swing round the attacker: the weapon from its rim, its trail behind (a ring's piece, bright at
 # the weapon). The blade, or the axe's head, leads the way it moves.

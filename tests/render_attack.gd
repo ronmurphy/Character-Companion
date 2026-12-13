@@ -52,6 +52,19 @@ func _run() -> void:
 			[_tok("a6", "Gwark", 10, 7, "", "y", "#4fb36b"), _tok("b6", "Goblin", 15, 7, "goblin"), {"attack": "Handaxe", "type": "slashing", "how": "hit"}, 0.6],
 			[_tok("a7", "Goblin", 10, 9, "goblin"), _tok("b7", "Eri", 15, 9, "", "w", "#e07bb5"), {"attack": "Sling", "type": "bludgeoning", "how": "hit"}, 0.55],
 		],
+		# The spells' own looks (the user's pick D, 2026-12-13): beams, rays, bolts, and their bursts on a hit.
+		"spells": [
+			[_tok("a1", "Sela", 1, 1, "", "z", "#4f8fd9"), _tok("b1", "Goblin", 7, 1, "goblin"), {"attack": "Fire Bolt", "type": "fire", "how": "hit", "spell": true}, 0.65],
+			[_tok("a2", "Sela", 1, 3, "", "z", "#4f8fd9"), _tok("b2", "Goblin", 7, 3, "goblin"), {"attack": "Fire Bolt", "type": "fire", "how": "hit", "spell": true}, 1.45],
+			[_tok("a3", "Morrow", 1, 5, "", "q", "#9b6bd9"), _tok("b3", "Orc", 7, 5, "orc"), {"attack": "Eldritch Blast", "type": "force", "how": "hit", "spell": true}, 1.5],
+			[_tok("a4", "Sela", 1, 7, "", "z", "#4f8fd9"), _tok("b4", "Orc", 7, 7, "orc"), {"attack": "Ray of Frost", "type": "cold", "how": "hit", "spell": true}, 1.6],
+			[_tok("a5", "Kheldar", 1, 9, "", "x", "#d94f4f"), _tok("b5", "Goblin", 7, 9, "goblin"), {"attack": "Guiding Bolt", "type": "radiant", "how": "hit", "spell": true}, 1.5],
+			[_tok("a6", "Morrow", 9, 1, "", "q", "#9b6bd9"), _tok("b6", "Goblin", 15, 1, "goblin"), {"attack": "Chill Touch", "type": "necrotic", "how": "hit", "spell": true}, 1.45],
+			[_tok("a7", "Sela", 9, 3, "", "z", "#4f8fd9"), _tok("b7", "Orc", 15, 3, "orc"), {"attack": "Witch Bolt", "type": "lightning", "how": "hit", "spell": true, "crit": true}, 1.6],
+			[_tok("a8", "Sela", 9, 5, "", "z", "#4f8fd9"), _tok("b8", "Goblin", 15, 5, "goblin"), {"attack": "Scorching Ray", "type": "fire", "how": "miss", "spell": true}, 0.9],
+			[_tok("a9", "Morrow", 9, 7, "", "q", "#9b6bd9"), _tok("b9", "Orc", 15, 7, "orc"), {"attack": "Acid Splash", "type": "acid", "how": "hit", "spell": true}, 1.5],
+			[_tok("a10", "Kheldar", 9, 9, "", "x", "#d94f4f"), _tok("b10", "Orc", 15, 9, "orc"), {"attack": "Mind Sliver", "type": "psychic", "how": "hit", "spell": true}, 1.5],
+		],
 		"swings": [
 			[_tok("a1", "Kheldar", 1, 1, "", "x", "#d94f4f"), _tok("b1", "Orc", 2, 1, "orc"), {"attack": "Longsword", "type": "slashing", "how": "hit"}, 0.9],
 			[_tok("a2", "Gwark", 5, 1, "", "y", "#4fb36b"), _tok("b2", "Orc", 6, 1, "orc"), {"attack": "Greataxe", "type": "slashing", "how": "hit"}, 0.92],
