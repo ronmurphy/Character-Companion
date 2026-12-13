@@ -393,6 +393,11 @@ static func set_used(ch: Dictionary, key: String, used: int) -> void:
 	if t is Dictionary:
 		t["used"] = clampi(used, 0, int(U.num(t.get("max"))))
 
+# No rest in a fight (SRD 5.1 and 5.2: a short rest is an hour of downtime, a long rest 8 hours,
+# and fighting interrupts them; the user, 2026-12-13: "a player can not long rest or short rest
+# during combat"). The sheet's Rest (ui/sheet.gd _no_rest) and the agent's (core/agent_desk.gd) say it.
+const NO_REST := "Not during a fight. A short rest takes an hour and a long rest 8 hours, with no fighting: rest when the fight is over."
+
 # Short rest: pact slots and short-rest uses come back. Returns what items regained.
 static func short_rest(ch: Dictionary) -> Array:
 	Effects.rest(ch, false)

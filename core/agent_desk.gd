@@ -297,6 +297,8 @@ func propose(ops: Array, note := "") -> Dictionary:
 		else:
 			checked.append(o)
 	ops = checked
+	if ops.any(func(o): return o is Dictionary and str(o.get("op", "")) == "rest") and load("res://core/table_net.gd").fight_now():
+		return {"ok": false, "error": "in_fight", "why": Play.NO_REST}
 	var trial: Dictionary = ch.duplicate(true)
 	var before := snapshot(trial)
 	for o in ops:

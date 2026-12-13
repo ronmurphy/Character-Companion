@@ -2207,6 +2207,8 @@ func _button(text: String, style: Dictionary, col: Color, fn: Callable) -> Contr
 	return K.expand(b)
 
 func _rest_menu() -> void:
+	if _no_rest():
+		return
 	var v := K.VB(10)
 	var holder: Control
 	v.add_child(K.L("Take a rest", t.fh, 20, t.text))
@@ -2339,7 +2341,17 @@ func roll_hit_dice_app(st: Dictionary) -> void:
 	st.rolls.append({"die": int(st.die), "n": int(st.n), "text": str(r.text), "hp": got})
 	st.n = 0
 
+# In a fight there's no rest: a message says why (core/play.gd NO_REST). Also when the menu was
+# opened before the fight began.
+func _no_rest() -> bool:
+	if _fight_id() == "":
+		return false
+	_toast("Rest", Play.NO_REST, "")
+	return true
+
 func _finish_short_rest(st: Dictionary) -> void:
+	if _no_rest():
+		return
 	var spent := 0
 	for r in st.rolls:
 		spent += Play.spend_hit_dice(ch, int(r.die), int(r.n))
@@ -2358,6 +2370,8 @@ func _finish_short_rest(st: Dictionary) -> void:
 
 func _do_rest(long: bool, holder: Control) -> void:
 	holder.queue_free()
+	if _no_rest():
+		return
 	var regained: Array = Play.long_rest(ch) if long else Play.short_rest(ch)
 	_changed()
 	if regained.size():

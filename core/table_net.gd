@@ -1925,6 +1925,13 @@ var _conds_at := 0
 func in_fight() -> bool:
 	return fight.get("on", false) == true
 
+# A fight on at this device's table: no rests until it ends (core/play.gd NO_REST).
+static func fight_now(tree: SceneTree = null) -> bool:
+	if tree == null:
+		tree = Engine.get_main_loop() as SceneTree
+	var n = running(tree) if tree != null else null
+	return n != null and n.in_fight()
+
 # A teleport waiting for its square (core/in_app.gd: Misty Step): {what, ft, at, when}. The map
 # lights the squares within ft of your token, and the move there spends no feet. It lasts until
 # it's used, the turn moves on, or 5 minutes pass.
