@@ -75,8 +75,17 @@ func _ready() -> void:
 	map_view.visible = false
 	map_view.tapped.connect(_map_tapped)
 	panel_sheet.reveal = func():
+		var change := false
+		# A phone on its side: the sheet tucked in the corner's portrait comes out too, or its
+		# pop-up stays hidden under the map (2026-12-13, Jenna's Bonus action > Shield of Faith >
+		# Cast: "Cast it with a higher slot?" was waiting on the upright sheet, nothing cast).
+		if phone and not rail_open:
+			rail_open = true
+			change = true
 		if folded and mode != "float" and not slid:
 			slid = true
+			change = true
+		if change:
 			_layout()
 	map_view.start_on_me = phone  # a phone opens the map on your own token
 	map_view.phone = phone

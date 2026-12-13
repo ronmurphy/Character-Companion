@@ -56,4 +56,20 @@ func _init() -> void:
 		sh.rail_cast(at)
 		await process_frame
 		ok("no level 1 slot left: \"Cast it with a higher slot?\" is on screen", _seen(root, "Cast it with a higher slot?"))
+		# A phone on its side, the sheet tucked into the corner's portrait (2026-12-13, Jenna's
+		# Shield of Faith from the Bonus action: the question waited on a hidden sheet).
+		for n in get_nodes_in_group("cc_popup"):
+			n.free()
+		tb.phone = true
+		tb.mode = "left"
+		tb.folded = true
+		tb.slid = false
+		tb.rail_open = false
+		tb.size = Vector2(915, 412)
+		tb._layout()
+		await process_frame
+		ok("a phone on its side, tucked: no question on screen yet", not _seen(root, "Cast it with a higher slot?"))
+		TU.pick_sheet(self, ch).rail_cast(at)
+		await process_frame
+		ok("the sheet comes out of the corner with the question on it", tb.rail_open and tb.slid and _seen(root, "Cast it with a higher slot?"), [tb.rail_open, tb.slid])
 	quit(1 if fails else 0)
