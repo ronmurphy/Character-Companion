@@ -75,7 +75,8 @@ func _core() -> void:
 	ok("a page read is found with or without https/www/slash", FillIn.read_link("http://www.dnd5e.wikidot.com/warlock:celestial/", pages) == PAGE_URL)
 	ok("own words aren't a copy", not FillIn.copied(OWN, PAGE))
 	ok("10 words in a row from the page are", FillIn.copied("You gain resistance to radiant damage, and once per casting of a spell, nice.", PAGE))
-	ok("9 aren't", not FillIn.copied("Well: you gain resistance to radiant damage, and once per. Fine.", PAGE))
+	ok("8 are too", FillIn.copied("Fine: you gain resistance to radiant damage, and once. Done.", PAGE))
+	ok("7 aren't", not FillIn.copied("Fine: you gain resistance to radiant damage, and. Done.", PAGE))
 	# --- building it
 	var w := warlock()
 	var b := FillIn.build(w, soul_op(), pages)
@@ -190,6 +191,25 @@ func _core() -> void:
 	ok("its counter is on", Play.trackers(w5).any(func(t): return t.name == "Halo" and t.max == 2))
 	LevelUp.undo(w5, 0)
 	ok("− takes them back with the level", w5.classes[0].level == 5 and not w5.features.any(func(f): return f.name in ["Radiant Soul", "Halo"]) and w5.modifiers.is_empty() and w5.resources.is_empty(), [w5.features, w5.modifiers, w5.resources])
+	# The window closed (levelled up) before the wizard's card came: a Yes in the chat ties it to that
+	# level (core/level_up.gd tie_fill), so − takes it back too.
+	var wl := warlock()
+	var recl := LevelUp.apply(wl, 0, {"die": 5, "how": "avg"})
+	d.ch = wl
+	d.levelup_tie = {"from": d._next, "class": str(recl["class"]), "to": int(recl.to)}
+	Tools.run(d, "propose_change", {"ops": [soul_op()]})
+	var pidl: String = d.pending()[-1]
+	ok("a late Yes in the chat", d.answer(pidl, true) == "applied")
+	ok("…tied to level 6: Radiant Soul with the level's id, its resistance on", wl.features.any(func(f): return f.name == "Radiant Soul" and str(f.get("levelUp", "")) == str(recl.id))
+		and "Radiant" in Rules.compute(wl).defenses.resistances and (wl.levelUps[-1].features as Array).any(func(f): return f.name == "Radiant Soul"), wl.features)
+	LevelUp.undo(wl, 0)
+	ok("…and − takes it back with the level", wl.classes[0].level == 5 and not wl.features.any(func(f): return f.name == "Radiant Soul") and wl.modifiers.is_empty(), [wl.features, wl.modifiers])
+	var wn := warlock()
+	d.ch = wn
+	Tools.run(d, "propose_change", {"ops": [soul_op()]})
+	d.answer(d.pending()[-1], true)
+	ok("not levelled yet: a plain fill-in", wn.features.any(func(f): return f.name == "Radiant Soul" and str(f.get("levelUp", "")) == ""), wn.features)
+	d.levelup_tie = {}
 	# --- a Refresh from D&D Beyond
 	var old := warlock()
 	FillIn.put(old, FillIn.build(old, soul_op(), pages))

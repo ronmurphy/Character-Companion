@@ -349,28 +349,64 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 	rec["spells"] = []
 	rec["new_res"] = []
 	for b in choice.get("fills", []):
-		if not (b is Dictionary):
-			continue
-		if b.get("feature") is Dictionary:
-			var f: Dictionary = b.feature.duplicate(true)
-			f["levelUp"] = id
-			f["level"] = to
-			rec.features.append(f)
-		if b.get("spell") is Dictionary:
-			var sp: Dictionary = b.spell.duplicate(true)
-			sp["levelUp"] = id
-			rec.spells.append(sp)
-		for m in b.get("mods", []):
-			var mm: Dictionary = (m as Dictionary).duplicate(true)
-			mm["levelUp"] = id
-			rec.mods.append(mm)
-		for r in b.get("resources", []):
-			var rr: Dictionary = (r as Dictionary).duplicate(true)
-			rr["levelUp"] = id
-			rec.new_res.append(rr)
+		if b is Dictionary:
+			_fill_into(rec, b)
 	do_record(ch, rec)
 	mark_asked(ch, int(p.total_to))
 	return rec
+
+# A fill-in (core/fill_in.gd build) as part of record rec: its feature, spell, modifiers and counters,
+# marked with the level-up's id. What it added: {features, spells, mods, new_res}.
+static func _fill_into(rec: Dictionary, b: Dictionary) -> Dictionary:
+	var id := str(rec.id)
+	var got := {"features": [], "spells": [], "mods": [], "new_res": []}
+	if b.get("feature") is Dictionary:
+		var f: Dictionary = b.feature.duplicate(true)
+		f["levelUp"] = id
+		f["level"] = int(rec.to)
+		got.features.append(f)
+	if b.get("spell") is Dictionary:
+		var sp: Dictionary = b.spell.duplicate(true)
+		sp["levelUp"] = id
+		got.spells.append(sp)
+	for m in b.get("mods", []):
+		var mm: Dictionary = (m as Dictionary).duplicate(true)
+		mm["levelUp"] = id
+		got.mods.append(mm)
+	for r in b.get("resources", []):
+		var rr: Dictionary = (r as Dictionary).duplicate(true)
+		rr["levelUp"] = id
+		got.new_res.append(rr)
+	for k in got:
+		if not (rec.get(k) is Array):
+			rec[k] = []
+		rec[k].append_array(got[k])
+	return got
+
+# A fill-in the wizard found for a level-up (ui/level_up.gd asked: tie {class, to}) and the player
+# said Yes to in the chat after the window closed: put on with that level's record, so − takes it
+# back and a Refresh redoes it with the level. False when that level hasn't been taken (then it goes
+# on as any fill-in does).
+static func tie_fill(ch: Dictionary, tie: Dictionary, b: Dictionary) -> bool:
+	var rec := {}
+	for r in U.ag(ch, "levelUps"):
+		if str(r.get("class", "")).to_lower() == str(tie.get("class", "")).to_lower() and int(r.get("to", 0)) == int(tie.get("to", 0)):
+			rec = r
+	if rec.is_empty():
+		return false
+	var got := _fill_into(rec, b)
+	if not (ch.get("modifiers") is Array):
+		ch["modifiers"] = []
+	for m in got.mods:
+		ch.modifiers.append((m as Dictionary).duplicate(true))
+	for pair in [["features", "features"], ["resources", "new_res"], ["spells", "spells"]]:
+		if not (ch.get(pair[0]) is Array):
+			ch[pair[0]] = []
+		for e in got[pair[1]]:
+			if not ch[pair[0]].any(func(x): return x is Dictionary and str(x.get("name", "")).to_lower() == str(e.get("name", "")).to_lower()):
+				ch[pair[0]].append((e as Dictionary).duplicate(true))
+	FillIn.regrow(ch)
+	return true
 
 # Puts a record's level-up on the character (also on a refreshed one: replay()).
 static func do_record(ch: Dictionary, rec: Dictionary) -> bool:

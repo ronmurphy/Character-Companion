@@ -633,6 +633,7 @@ func _wizard_ask(p: Dictionary, asks: Array) -> void:
 	st.wz_off = {}
 	st.wz_note = ""
 	st["wz_from"] = d._next  # proposals from here on are this question's
+	d.levelup_tie = {"from": d._next, "class": str(p["class"]), "to": int(p.to)}  # a Yes in the chat later: with this level
 	_wz_desk = d
 	d.asking = "levelup"
 	var n_before: int = d.messages.size()

@@ -329,7 +329,7 @@ art or code). They should replace the plain roll message while keeping the same 
   and use them". So:
   - the source must be a page the wizard read through the app (`desk.pages`; the relay's own web
     is taken as given), and the sheet says "This information came from <site>", written by the app;
-  - a text sharing 10 words in a row with that page is turned down;
+  - a text sharing 8 words in a row with that page is turned down (`COPY_RUN`);
   - the numbers go in fields the app runs: modifiers from the catalogue in `FillIn.mod_error` and
     `FillIn.guide`, a counter with the same name, a spell's damage, save and area. Nothing reads
     numbers from a feature's text;

@@ -36,6 +36,9 @@ var _next := 1
 var pages := {}
 const PAGES_KEPT := 12
 var asking := ""  # set while a window waits for the wizard's fill-ins ("levelup"): no 45 s wait
+# The level-up window's question (ui/level_up.gd _wizard_ask): {from (its first proposal's number),
+# class, to}. A Yes in the chat to its fill-ins after the window closed ties them to that level.
+var levelup_tie := {}
 
 func read_page(url: String, text: String) -> void:
 	pages.erase(url)
@@ -323,7 +326,10 @@ func answer(id: String, yes: bool) -> String:
 		p.status = "stale"
 	else:
 		last_damage = 0
+		var tie: bool = not levelup_tie.is_empty() and only_fills(p.ops) and int(id.substr(1)) >= int(levelup_tie.get("from", 1 << 30))
 		for o in p.ops:
+			if tie and load("res://core/level_up.gd").tie_fill(ch, levelup_tie, o._built):
+				continue  # on with its level (core/level_up.gd tie_fill)
 			_apply_op(ch, o)
 			if str(o.get("op", "")) == "damage":
 				last_damage += int(U.num(o.get("amount", 0)))
