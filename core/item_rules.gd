@@ -122,6 +122,22 @@ static func picked(it: Dictionary) -> String:
 static func needs_pick(it: Dictionary) -> Array:
 	return PICKS.get(family(str(it.get("name", ""))), [])
 
+# What the DM picks for an item (the user, 2026-12-13: "that's DMs choice"; B in
+# mockups/shots/app/item-type-pick-options.jpg): a PICKS item's damage type when its name names
+# none, or the giant of 2024's Potion of Giant Strength. [] when there's nothing to pick. The pick
+# goes in the name (with_pick), where picked() and core/item_play.gd giant_score read it.
+const GIANT_PICKS := ["Hill", "Frost", "Stone", "Fire", "Cloud", "Storm"]
+static func choices(name: String) -> Array:
+	var n := name.strip_edges()
+	if PICKS.has(family(n)) and picked({"name": n}) == "":
+		return PICKS[family(n)]
+	if n.begins_with("Potion of Giant Strength") and not n.contains("("):
+		return GIANT_PICKS
+	return []
+
+static func with_pick(name: String, pick: String) -> String:
+	return "%s (%s)" % [name.strip_edges(), pick]
+
 static func _mod(row: Array, from: String, needs: bool) -> Dictionary:
 	var m := {"type": row[0], "subType": row[1], "value": row[2] if row.size() > 2 else null, "requiresAttunement": needs, "ability": null,
 		"dice": null, "restriction": null, "source": from, "from": from, "item": true}

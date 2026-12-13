@@ -4181,6 +4181,19 @@ func _item_build(v: VBoxContainer) -> void:
 		sub.append("%s lb each" % U.ns(it.weight))
 	v.add_child(K.VB(0, [K.L(str(it.name), t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(" · ".join(sub), t.fb, 12, t.text2)]))
 	v.add_child(K.line(Color(t.accent, 0.35)))
+	# Its damage type (or giant) is the DM's choice (the user, 2026-12-13): the DM picks it in the
+	# Rewards window; one added here or from D&D Beyond takes the one they say.
+	var picks := ItemRules.choices(str(it.name))
+	if picks.size() and (U.truthy(it.get("own")) or str(it.name).begins_with("Potion")):
+		v.add_child(K.L(("Which giant? " if picks == ItemRules.GIANT_PICKS else "Its damage type: ") + "your DM's choice. Until then it does nothing; tap the one they give you.",
+			t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		var chips := []
+		for p in picks:
+			chips.append(_toggle(str(p), false, t.accent, func():
+				it["name"] = ItemRules.with_pick(str(it.name), str(p))
+				_gear_save()
+				_pop_redraw()))
+		v.add_child(_chip_flow(chips))
 	var c = it.get("charges")
 	var use: Dictionary = SRD.use_of(it)
 	if c is Dictionary and U.num(c.get("max")) > 0:

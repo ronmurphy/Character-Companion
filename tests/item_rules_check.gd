@@ -67,6 +67,27 @@ func sense(c: Dictionary, n: String) -> int:
 			return int(s.value)
 	return 0
 
+# The DM's pick (the user, 2026-12-13: "that's DMs choice"): what each item asks, the name it gets,
+# and that the sheet then counts it.
+func dm_picks() -> void:
+	ok("Ring of Resistance: the 10 types", ItemRules.choices("Ring of Resistance") == ItemRules.PICK_TYPES)
+	ok("Ring of Resistance (Fire): nothing to pick", ItemRules.choices("Ring of Resistance (Fire)").is_empty())
+	ok("Armor of Resistance (Chain Mail): the 10 types", ItemRules.choices("Armor of Resistance (Chain Mail)") == ItemRules.PICK_TYPES)
+	ok("Armor of Vulnerability (Plate Armor): bludgeoning, piercing or slashing", ItemRules.choices("Armor of Vulnerability (Plate Armor)") == ["Bludgeoning", "Piercing", "Slashing"])
+	ok("Red Dragon Scale Mail: its dragon says", ItemRules.choices("Red Dragon Scale Mail").is_empty())
+	ok("2024 Potion of Giant Strength: which giant", ItemRules.choices("Potion of Giant Strength") == ItemRules.GIANT_PICKS)
+	ok("Potion of Hill Giant Strength: nothing", ItemRules.choices("Potion of Hill Giant Strength").is_empty())
+	ok("Mantle of Spell Resistance: nothing", ItemRules.choices("Mantle of Spell Resistance").is_empty())
+	var nm := ItemRules.with_pick("Armor of Resistance (Chain Mail)", "Lightning")
+	ok("the pick in the name", nm == "Armor of Resistance (Chain Mail) (Lightning)" and ItemRules.picked({"name": nm}) == "Lightning" and ItemRules.family(nm) == "Armor of Resistance", [nm, ItemRules.family(nm)])
+	var ch := hero("2024")
+	var d: Dictionary = SRD.find("Armor of Resistance (Chain Mail)", "2024")
+	d["name"] = nm
+	d["equipped"] = true
+	var id := Play.add_item(ch, d)
+	Play.set_attuned(ch, id, true)
+	ok("worn: resistance to lightning", "Lightning" in Rules.compute(ch).defenses.resistances, Rules.compute(ch).defenses.resistances)
+
 func _initialize() -> void:
 	for y in ["2014", "2024"]:
 		worn_items(y)
@@ -76,6 +97,7 @@ func _initialize() -> void:
 		weapon_riders(y)
 	loot_drops()
 	data_fixes()
+	dm_picks()
 	await process_frame
 	dm_hits()
 	print("item_rules: %s" % ("all passed" if fails == 0 else "%d FAILED" % fails))

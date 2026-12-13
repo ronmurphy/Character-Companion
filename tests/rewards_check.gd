@@ -160,10 +160,19 @@ func _host(net, dir: String) -> void:
 					await process_frame
 					drawer = mv.get_node("RewardsLog")
 					var le: LineEdit = drawer.find_child("LootField", true, false)
-					le.text = "12 gp, 2 Potion of Healing"
+					le.text = "12 gp, 2 Potion of Healing, Ring of Resistance"
 					_tap(drawer.find_child("LootAdd", true, false))
 					await process_frame
 					var r: Dictionary = net.rewards_open()[0]
+					# A Ring of Resistance's type is the DM's pick (the user, 2026-12-13): chips under it.
+					var fire: Node = mv.get_node("RewardsLog").find_child("Type_Fire", true, false)
+					ok("the ring's type chips (and Roll d10)", fire != null and mv.get_node("RewardsLog").find_child("TypeRoll", true, false) != null)
+					_tap(fire)
+					await process_frame
+					ok("picked: Ring of Resistance (Fire), no chips now", str(r.loot[2].what) == "Ring of Resistance (Fire)" and mv.get_node("RewardsLog").find_child("Type_Fire", true, false) == null, r.loot)
+					r.loot.pop_back()
+					net.reward_changed()
+					await process_frame
 					ok("ticked, most damage, loot typed in (the item to the only player)", r.foes[1].on and r.way == "most" and r.loot.size() == 2 and str(r.loot[1].to) == "bbbb", r)
 					ok("the bar shows Rewards · 1", mv.find_children("*", "Label", true, false).any(func(x): return x.text == "Rewards · 1"))
 					# The goblins' Scimitar and Shortbow are in the loot claim (tests/loot_check.gd): unticked

@@ -9,6 +9,7 @@ const K := preload("res://ui/kit.gd")
 const TableNet := preload("res://core/table_net.gd")
 const Rewards := preload("res://core/rewards.gd")
 const Loot := preload("res://core/loot.gd")
+const ItemRules := preload("res://core/item_rules.gd")
 
 static func is_open(mv) -> bool:
 	return mv.get_node_or_null("RewardsLog") != null
@@ -284,6 +285,12 @@ static func _one(mv, v: VBoxContainer, net, r: Dictionary) -> void:
 			changed.call())
 		var what := str(l.get("what", "")) if coins or int(l.get("qty", 1)) <= 1 else "%d × %s" % [int(l.qty), str(l.what)]
 		v.add_child(_row(t, [K.expand(K.L(what, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})), K.center_v(pick), K.center_v(del)]))
+		if not coins:
+			var tp = _type_pick(mv, str(l.get("what", "")), func(nm: String):
+				l["what"] = nm
+				changed.call())
+			if tp != null:
+				v.add_child(tp)
 	v.add_child(_adder(mv, r, "loot", "12 gp, Greataxe, 2 Potion of Healing", func(text: String, _n: int):
 		for l in Rewards.parse_loot(text):
 			r.loot.append(l)
@@ -419,12 +426,38 @@ static func _pool(mv, v: VBoxContainer, net, r: Dictionary, devs: Array) -> void
 			e["on"] = not e.get("on", false)
 			changed.call())
 		v.add_child(row)
+		if on:
+			var tp = _type_pick(mv, str(e.name), func(nm: String):
+				e["name"] = nm
+				changed.call())
+			if tp != null:
+				v.add_child(tp)
 	v.add_child(_adder(mv, r, "claim", "Longsword, 2 Potion of Healing", func(text: String, _n: int):
 		Loot.add(pool, text)
 		changed.call()))
 	if devs.size() and not Loot.in_claim(pool).is_empty():
 		var names := devs.map(func(d): return _name_of(r, d))
 		v.add_child(K.L("Order: %s (initiative), turning round each round." % " › ".join(names), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+
+# An item whose damage type (or giant) is the DM's to pick (core/item_rules.gd choices): a row of
+# chips under it, and Roll d10 for the rules' damage type table; the pick goes in its name
+# ("Ring of Resistance (Fire)"), which the player's sheet reads. null when there's nothing to pick.
+static func _type_pick(mv, name: String, done: Callable):
+	var picks: Array = ItemRules.choices(name)
+	if picks.is_empty():
+		return null
+	var t: Dictionary = mv.t
+	var kids: Array = [K.center_v(K.L("Its type, your pick:" if picks.size() == 10 else ("Which giant?" if picks == ItemRules.GIANT_PICKS else "Its type:"), t.fb, 12, t.accent))]
+	for p in picks:
+		var c: Control = mv._chip(K.L(str(p), t.fb, 12, t.text), done.bind(ItemRules.with_pick(name, str(p))))
+		c.name = "Type_" + str(p)
+		kids.append(c)
+	if picks.size() == 10:  # the rules' d10 table, in PICK_TYPES' order
+		var roll: Control = mv._chip(K.L("Roll d10", t.fb, 12, t.accent), func():
+			done.call(ItemRules.with_pick(name, str(picks[randi_range(0, 9)]))))
+		roll.name = "TypeRoll"
+		kids.append(roll)
+	return _flow(kids)
 
 static func _and_drops(dr: Dictionary) -> String:
 	var bits := []
