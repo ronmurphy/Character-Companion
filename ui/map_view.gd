@@ -27,6 +27,7 @@ const MapMenu := preload("res://ui/map_menu.gd")
 const Checks := preload("res://core/checks.gd")
 const DoorCard := preload("res://ui/door_card.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
+const MapPrep := preload("res://core/map_prep.gd")
 const NameTags := preload("res://ui/name_tags.gd")
 
 const COLORS := ["#d94f4f", "#4f8fd9", "#4fb36b", "#d9a84f", "#9b5fd0", "#e07bb5", "#5fc9c9", "#e0e0e0"]
@@ -3538,11 +3539,34 @@ func _build_picker() -> Control:
 	# kind: "" all, monster, npc, creature; cr: a PICK_CR index; year: "2014", "2024" or "all";
 	# table: the table's year when the switch was last set by it.
 	var f := {"kind": "", "cr": 0, "q": "", "give": false, "year": Monsters.table_year(), "table": Monsters.table_year()}
-	var chips := K.HB(6)
+	# A flow, so "This map" doesn't widen the picker past an upright phone: the chips wrap.
+	var chips := HFlowContainer.new()
+	chips.add_theme_constant_override("h_separation", int(6 * K.S))
+	chips.add_theme_constant_override("v_separation", int(6 * K.S))
 	v.add_child(chips)
 	var cr_row := K.HB(6)
 	cr_row.visible = false
 	v.add_child(cr_row)
+	# The map's roster (core/map_prep.gd; the user's idea as a DM, 2026-12-13, and my pick A of
+	# mockups/shots/app/map-roster-options.jpg): "This map" first in the chips, opened first when
+	# the map has a list, each creature with its HP and AC; the star on any picture adds it or
+	# takes it off. The DM's alone.
+	var dm := TableNet.is_dm_profile(ch)
+	var map_grid := GridContainer.new()
+	map_grid.name = "MapRoster"
+	map_grid.columns = 4
+	map_grid.add_theme_constant_override("h_separation", int(6 * K.S))
+	map_grid.add_theme_constant_override("v_separation", int(6 * K.S))
+	map_grid.visible = false
+	var map_head := K.L("Tap one to put it on the map; its star takes it off this list.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	map_head.name = "MapRosterHead"
+	map_head.visible = false
+	v.add_child(map_head)
+	v.add_child(map_grid)
+	var map_hint := K.L("No creatures for this map yet. Tap All, then the star on a picture to add it here.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	map_hint.name = "MapRosterHint"
+	map_hint.visible = false
+	v.add_child(map_hint)
 	# Each CR's heading and grid, made as a year's creatures come in: a year's pictures are made
 	# the first time it's shown (all ~340 at once lagged on the tablet, 2026-12-07).
 	var sections := {}  # cr → [heading, grid, cr]
@@ -3587,6 +3611,25 @@ func _build_picker() -> Control:
 					gr.move_child(cell, c.get_index() + 1)
 					break
 	var apply := func():
+		var on_map: bool = f.kind == "map"
+		map_grid.visible = on_map
+		map_hint.visible = false
+		map_head.visible = false
+		if on_map:
+			for c in map_grid.get_children():
+				map_grid.remove_child(c)
+				c.queue_free()
+			var list := MapPrep.roster(current()).filter(func(e): return not f.give or _cr_of(e.key, e.ed) >= 0)
+			for e in list:
+				_fill_picker(map_grid, [e.key], e.ed, true)
+			for c in map_grid.get_children():
+				c.visible = str(f.q) == "" or str(c.get_meta("name")).contains(str(f.q))
+			map_hint.visible = list.is_empty()
+			map_head.visible = not list.is_empty() and not f.give
+			for sec in sections.values():
+				sec[0].visible = false
+				sec[1].visible = false
+			return
 		if f.year == "all":
 			add_year.call("2014")
 			add_year.call("2024")
@@ -3611,7 +3654,11 @@ func _build_picker() -> Control:
 	var redo_chips := func(self_ref: Callable):
 		for c in chips.get_children():
 			c.queue_free()
-		for k in [["All", ""], ["Monsters", "monster"], ["NPCs", "npc"], ["Beasts", "creature"]]:
+		var kinds := [["All", ""], ["Monsters", "monster"], ["NPCs", "npc"], ["Beasts", "creature"]]
+		if dm:
+			var n := MapPrep.roster(current()).size()
+			kinds.push_front(["This map %d" % n if n else "This map", "map"])
+		for k in kinds:
 			var on: bool = f.kind == k[1]
 			chips.add_child(_pick_chip(k[0], on, func():
 				f.kind = k[1]
@@ -3653,6 +3700,12 @@ func _build_picker() -> Control:
 		title.text = "Its stat block" if give else "Add a token"
 		plain.visible = not give
 		f.give = give
+		# The map's list first when it has one; a plain token's name searches everything.
+		var has_list := dm and not MapPrep.roster(current()).is_empty()
+		if has_list and not give:
+			f.kind = "map"
+		elif f.kind == "map" and (not has_list or q != ""):
+			f.kind = ""
 		# The table's year changed since the switch was set: it starts there again.
 		if f.table != Monsters.table_year():
 			f.table = Monsters.table_year()
@@ -3705,7 +3758,7 @@ static func _group_of(key: String, year := "") -> String:
 	return "creature" if key in BEASTS else "monster"
 
 # year: the stat blocks' year ("" one picture for both: the DM's own, a picture alone).
-func _fill_picker(gr: GridContainer, keys: Array, year := "") -> void:
+func _fill_picker(gr: GridContainer, keys: Array, year := "", on_map := false) -> void:
 	for key in keys:
 		var pic := Control.new()
 		pic.custom_minimum_size = Vector2(52, 52) * K.S
@@ -3732,7 +3785,13 @@ func _fill_picker(gr: GridContainer, keys: Array, year := "") -> void:
 		corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		corner.add_child(badge)
 		pic.add_child(corner)
+		if TableNet.is_dm_profile(ch):
+			pic.add_child(_roster_star(key, year))
 		var cell := K.VB(2, [K.center(pic), K.L(monster_name(key), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})])
+		if on_map:
+			var st := Monsters.stats(key, year)
+			if st.has("hp"):
+				cell.add_child(K.L("HP %d · AC %d" % [int(st.hp), int(st.get("ac", 0))], t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
 		cell.custom_minimum_size.x = 64 * K.S
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		K.on_tap(cell, func():
@@ -3749,6 +3808,41 @@ func _fill_picker(gr: GridContainer, keys: Array, year := "") -> void:
 		cell.set_meta("year", year)
 		cell.set_meta("tag", tag)
 		gr.add_child(cell)
+
+# The star on a picture in + Token: gold when the creature is on this map's roster; a tap adds it or
+# takes it off (core/map_prep.gd), saved with the map.
+func _roster_star(key: String, year: String) -> Control:
+	var star := K.drawn(Vector2(24, 24), func(c: Control):
+		var on := MapPrep.in_roster(current(), key, year)
+		var mid := c.size / 2
+		c.draw_circle(mid, c.size.x / 2, Color(t.chip.fill, 0.92))
+		var pts := PackedVector2Array()
+		for i in 10:
+			var a := -PI / 2 + i * PI / 5
+			pts.append(mid + Vector2(cos(a), sin(a)) * c.size.x * (0.4 if i % 2 == 0 else 0.17))
+		if on:
+			c.draw_colored_polygon(pts, t.accent)
+		else:
+			pts.append(pts[0])
+			c.draw_polyline(pts, t.text2, 1.4 * K.S, true))
+	star.size = star.custom_minimum_size
+	star.position = Vector2(-8, -6) * K.S
+	star.name = "RosterStar"
+	star.add_to_group("roster_stars")
+	K.on_tap(star, func(): _roster_flip(key, year))
+	star.mouse_filter = Control.MOUSE_FILTER_STOP  # its tap isn't the picture's (which places a token)
+	return star
+
+func _roster_flip(key: String, year: String) -> void:
+	var on := MapPrep.flip(current(), key, year)
+	MP.touch(current())
+	if on_save.is_valid():
+		on_save.call()
+	get_tree().call_group("roster_stars", "queue_redraw")
+	_layer_note(("%s: on this map's list" if on else "%s: off this map's list") % monster_name(key))
+	if is_instance_valid(_picker):
+		_picker.get_meta("redo").call()
+		_picker.get_meta("apply").call()
 
 # kind: "" your own token, "plain" a coloured one, else a monster's key.
 # year: a monster's stat block year ("" or "all": the table's).
