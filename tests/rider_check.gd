@@ -147,6 +147,18 @@ func _run() -> void:
 	eq("a dagger thrown 30 ft (20/60): long range", sh._target_fx(dag).get("dis", []).size() == 1, sh._target_fx(dag))
 	ch.maps[0].tokens[2].c = 3
 	eq("a Heavy weapon's own disadvantage", sh._target_fx({"name": "Maul", "kind": "weapon", "disFrom": ["a Heavy weapon, Strength under 13"]}).get("dis", []).size() == 1)
+	# Loading: one shot per action on your turn (two with Action Surge); Crossbow Expert ignores it.
+	var xb := {"name": "Light Crossbow", "kind": "weapon", "ranged": true, "notes": "Simple, Ammunition, Loading, Two-Handed, Range (80/320)"}
+	eq("Loading: the first shot is free", not sh._loading_block(xb))
+	sh._loading_used(xb)
+	eq("Loading: a second shot in the same action is stopped", sh._loading_block(xb))
+	eq("a weapon without Loading isn't", not sh._loading_block(bowa))
+	net.my_turn()["surge"] = true
+	eq("Action Surge: a second shot", not sh._loading_block(xb))
+	net.my_turn()["surge"] = false
+	ch.features.append({"name": "Crossbow Expert", "description": ""})
+	eq("Crossbow Expert ignores Loading", not sh._loading_block(xb))
+	ch.features.pop_back()
 	net.fight = {}
 	net.role = ""
 	# A lasting Divine Favor (2024) on a 2024 character: on in the fight it was cast in only.

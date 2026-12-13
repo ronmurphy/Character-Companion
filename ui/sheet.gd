@@ -1269,6 +1269,26 @@ func _cast_kind(sp: Dictionary) -> String:
 	var ct := str(sp.get("castingTime", "")).to_lower()
 	return "bonus" if ct.contains("bonus") else ("reaction" if ct.contains("reaction") else ("turn" if ct.contains("minute") or ct.contains("hour") else "cast"))
 
+# Loading (both years): one shot from it per action, whatever Extra Attack gives (not with Crossbow
+# Expert, 2014's or 2024's). In a fight on your turn: one for the Attack action, two with Action Surge.
+func _loading_block(a: Dictionary) -> bool:
+	if not str(a.get("notes", "")).contains("Loading") or Effects.has_feature(ch, "Crossbow Expert"):
+		return false
+	var net = _table()
+	if net == null or net.lock_off or net.is_dm() or not net.is_my_turn():
+		return false
+	var tu: Dictionary = net.my_turn()
+	if int(tu.get("loading", 0)) >= (2 if tu.get("surge", false) else 1):
+		net.say("turn", "%s has Loading: one shot per action, even with more attacks." % str(a.name), 3.0)
+		return true
+	return false
+
+func _loading_used(a: Dictionary) -> void:
+	var net = _table()
+	if str(a.get("notes", "")).contains("Loading") and net != null and net.is_my_turn():
+		var tu: Dictionary = net.my_turn()
+		tu["loading"] = int(tu.get("loading", 0)) + 1
+
 # Eldritch Blast's beams: one attack roll each (2 at level 5, 3 at 11, 4 at 17); 0 for the rest.
 func _beams(a: Dictionary) -> int:
 	if str(a.get("name", "")) != "Eldritch Blast":
@@ -1281,7 +1301,7 @@ func _beams(a: Dictionary) -> int:
 # ---------- rolls (a plain result for now; the 3D dice tray comes later) ----------
 
 func _roll_attack(a: Dictionary) -> void:
-	if _blocked("attack", _beams(a)):
+	if _blocked("attack", _beams(a)) or _loading_block(a):
 		return
 	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
@@ -1292,6 +1312,7 @@ func _roll_attack(a: Dictionary) -> void:
 	Play.count_use(ch, "a:" + str(a.name))
 	_changed_quiet()
 	_turn_used("attack")
+	_loading_used(a)
 	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "miss": h[2] == 1, "ms": Time.get_ticks_msec(), "turn": _my_turn_key(),
 		"rolls": _hit_rolls(h)}
 	_toast("%s to hit%s" % [a.name, at], h[3] + [[h[0], hit_col()]], [[str(h[1]), hit_col()]])
@@ -1412,6 +1433,8 @@ var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
 func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 	if _blocked("reaction" if opp else ("bonus" if bonus != "" else "attack"), 0 if opp or bonus != "" else _beams(a)):
 		return
+	if not opp and bonus == "" and _loading_block(a):
+		return
 	var tg0: Dictionary = get_tree().root.get_node("TableNet").my_target() if opp and is_inside_tree() else {}
 	var at: String = (" → " + str(tg0.get("name", ""))) if opp else await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
@@ -1428,6 +1451,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 			tu._bonus_mark("bonus", bonus)
 	else:
 		_turn_used("attack")
+		_loading_used(a)
 	if h[2] == 1:
 		_toast(a.name + at, h[3] + [[h[0], hit_col()], ["A miss, no damage.", t.text2]], [[str(h[1]), hit_col()]])
 		_miss_fx(str(a.name), _dmg_type(a))
