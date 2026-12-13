@@ -110,11 +110,15 @@ static func build(r: Dictionary, rng: RandomNumberGenerator = null) -> Array:
 			continue
 		beaten += 1
 		var st: Dictionary = Monsters.stats(str(fo.get("art", "")), "")
+		# A Large or bigger creature's gear is made for it (a Fire Giant's Plate Armor): its own row,
+		# unticked at first, its size said, so the DM gives it only on purpose (the user, 2026-12-12).
+		var size := str(st.get("size", ""))
+		var big := size in ["Large", "Huge", "Gargantuan"]
 		for gi in gear_of(st):
-			var key := str(gi.name).to_lower()
+			var key := str(gi.name).to_lower() + ("|" + size if big else "")
 			if not by.has(key):
-				by[key] = {"k": "g-" + slug(str(gi.name)), "name": str(gi.name), "qty": 0, "of": 0, "on": true, "src": [], "art": art_of(str(gi.name)),
-					"kind": "gear", "tier": "", "y14": "", "y24": ""}
+				by[key] = {"k": "g-" + slug(str(gi.name)) + ("-" + size.to_lower() if big else ""), "name": str(gi.name), "qty": 0, "of": 0, "on": not big, "src": [],
+					"art": art_of(str(gi.name)), "kind": "gear", "tier": "", "y14": "", "y24": "", "size": size if big else ""}
 				pool.append(by[key])
 			var e: Dictionary = by[key]
 			e.qty = int(e.qty) + int(gi.qty)
@@ -123,7 +127,7 @@ static func build(r: Dictionary, rng: RandomNumberGenerator = null) -> Array:
 			if not (b in e.src):
 				e.src.append(b)
 	for e in pool:
-		e.src = ", ".join(e.src)
+		e.src = ", ".join(e.src) + (" · %s-sized" % e.size if str(e.get("size", "")) != "" else "")
 	for tier in ["common", "uncommon"]:
 		var n := beaten / (3 if tier == "common" else 6)
 		for i in n:
@@ -211,7 +215,7 @@ static func in_claim(pool: Array) -> Array:
 	for e in pool:
 		if e is Dictionary and e.get("on", false) and int(e.get("qty", 0)) > 0:
 			out.append({"k": str(e.k), "name": str(e.name), "y14": str(e.get("y14", "")), "y24": str(e.get("y24", "")), "art": str(e.get("art", "")),
-				"kind": str(e.get("kind", "gear")), "qty": int(e.qty)})
+				"kind": str(e.get("kind", "gear")), "qty": int(e.qty), "size": str(e.get("size", ""))})
 	return out
 
 # An item's name in a year's rules (a 2014 character only sees 2014 everything).

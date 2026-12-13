@@ -288,6 +288,8 @@ func _item_row(x: Dictionary, year: String, mine: bool, z: float) -> Control:
 	var q := int(x.get("qty", 1))
 	var words := K.VB(1, [K.L(("%d × %s" % [q, name]) if q > 1 else name, t.fb, 16 * z, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	var line := _line(e)
+	if str(x.get("size", "")) != "":
+		line += (" · " if line != "" else "") + "%s-sized" % str(x.size)  # a giant's: made for it
 	if line != "":
 		words.add_child(K.L(line, t.fb, 12 * z, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if not _trained(e):

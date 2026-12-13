@@ -8,8 +8,8 @@
 #     Give out starts the claim; Old Snag's card: Your turn, the items with "not trained" where it
 #     applies; Claim → the Scimitar on the sheet, Eri's turn; a player's Skip or End does nothing;
 #     Close → the strip; the DM skips Eri; round 2, Eri first: the DM's list says when she'll be
-#     skipped for being away (a minute, shortened here), then she is → Old Snag's turn: the card
-#     comes back by itself;
+#     skipped for being away (her screen off: 3 minutes; dropped off: 1; shortened here), then she
+#     is → Old Snag's turn: the card comes back by itself;
 #     Pass → a round with no claims: over; the card says what they took; the DM's record has it all
 #     (what was left); Take back → the Scimitar comes off the sheet.
 #   godot --headless --path app -s res://tests/loot_check.gd -- unit
@@ -88,6 +88,15 @@ func _unit() -> void:
 			if SRD.find(str(n), "2014").is_empty() or Loot.art_of(str(n)) == "":
 				arm14.append("%s: %s" % [k, n])
 	ok("every 2014 monster's armour is an SRD armour with its picture", arm14.is_empty(), arm14)
+	var big := Loot.build({"foes": [{"id": "o1", "name": "Ogre", "art": "ogre", "on": true}, {"id": "g1", "name": "Goblin 1", "art": "goblin", "on": true}]})
+	var ogre: Array = big.filter(func(e): return e.kind == "gear" and str(e.src).begins_with("Ogre"))
+	var gob: Array = big.filter(func(e): return e.kind == "gear" and str(e.src) == "Goblin")
+	var ogre_ok := ogre.all(func(e): return not e.on and e.size == "Large" and e.src == "Ogre · Large-sized" and str(e.k).ends_with("-large"))
+	ok("a Large Ogre's gear: its own rows, unticked, \"Ogre · Large-sized\"; the Goblin's ticked as before", not ogre.is_empty() and ogre_ok
+		and not gob.is_empty() and gob.all(func(e): return e.on and e.size == ""), big)
+	for e in ogre:
+		e.on = true
+	ok("…and it goes into the claim with its size, when the DM ticks it", Loot.in_claim(ogre).size() == ogre.size() and Loot.in_claim(ogre).all(func(x): return x.size == "Large"))
 	ok("a wolf carries nothing", Loot.gear_of(Monsters.stats("wolf", "2014")).is_empty() and Loot.gear_of(Monsters.stats("wolf", "2024")).is_empty())
 	ok("picture names: Arrows (20) → arrows, Thieves' Tools → thieves-tools; Half Plate Armor has one", Loot.slug("Arrows (20)") == "arrows" and Loot.slug("Thieves' Tools") == "thieves-tools"
 		and Loot.art_of("Half Plate Armor") == "half-plate-armor" and Loot.art_of("Spellbook") == "", [Loot.slug("Arrows (20)"), Loot.slug("Thieves' Tools")])
@@ -222,12 +231,16 @@ func _host(net, dir: String) -> void:
 					await process_frame
 					ok("Skip: round 2 turns round, Eri first again", int(net.claim.round) == 2 and Loot.cur(net.claim) == "cccc", net.claim)
 					net.claim_away_ms = 4000  # a minute at the table
+					net.claim_asleep_ms = 30000  # 3 minutes
+					net.away["cccc"] = {"char": "Eri", "name": "Eri's phone", "until": Time.get_ticks_msec() + 600000, "said": true}  # screen off
 					step = 5
 			5:
 				var labels := _labels(mv.get_node_or_null("RewardsLog"))
 				if labels.any(func(x): return str(x).begins_with("choosing now… · away: skipped at ") and str(x).ends_with(" if not back")):
 					step = 6
 					ok("the drawer says when Eri will be skipped for being away", Loot.cur(net.claim) == "cccc", labels)
+					ok("her screen is off: the longer wait (3 minutes)", is_equal_approx(float(net.claim.get("away_s", 0)), 30.0), net.claim)
+					net.away.erase("cccc")  # now she's dropped off: a minute from the start
 			6:
 				if Loot.cur(net.claim) == "bbbb":
 					step = 2

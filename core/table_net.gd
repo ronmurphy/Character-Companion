@@ -1611,7 +1611,7 @@ func _claim_apply(from: String, op: Dictionary) -> void:
 				if x is Dictionary and str(x.get("k", "")) != "" and str(x.get("name", "")) != "":
 					items.append({"k": str(x.k).substr(0, 60), "name": str(x.name).substr(0, 80), "y14": str(x.get("y14", "")).substr(0, 80),
 						"y24": str(x.get("y24", "")).substr(0, 80), "art": str(x.get("art", "")).substr(0, 60), "kind": str(x.get("kind", "gear")).substr(0, 10),
-						"qty": clampi(int(x.get("qty", 1)), 0, 99)})
+						"qty": clampi(int(x.get("qty", 1)), 0, 99), "size": str(x.get("size", "")).substr(0, 12)})
 			Loot.end(claim, "A new claim started.", now)
 			claim = Loot.start(str(op.get("rid", "")).substr(0, 80), op.order.slice(0, 12), items, now)
 		"claim":
@@ -1634,11 +1634,22 @@ func _claim_apply(from: String, op: Dictionary) -> void:
 			return
 	_claim_send()
 
-# The host: the one choosing isn't at the table (asleep, another app, dropped off): after a minute
-# they're skipped, like the DM's Skip (the user, 2026-12-12). The claim says when (away_at, away_s
-# for this turn, away_turn), so the DM's list can say it; back in time, the count stops.
+# The host: the one choosing isn't at the table: skipped like the DM's Skip, after a minute when
+# their phone dropped off, after 3 when it said it was going to sleep (screen off, another app: the
+# user, 2026-12-12, yes to both). The claim says when (away_at, away_s for this turn, away_turn),
+# so the DM's list can say it; back in time, the count stops.
 const CLAIM_AWAY_MS := 60 * 1000
-var claim_away_ms := CLAIM_AWAY_MS  # the tests shorten it
+const CLAIM_ASLEEP_MS := 3 * 60 * 1000
+var claim_away_ms := CLAIM_AWAY_MS  # the tests shorten these
+var claim_asleep_ms := CLAIM_ASLEEP_MS
+
+# The host: a device said it was going to sleep (still connected and marked away, or dropped after
+# saying so), not just gone quiet.
+func _asleep(dev: String) -> bool:
+	for id in peers:
+		if str(peers[id].device) == dev and peers[id].state == "in":
+			return peers[id].get("away", false) == true
+	return away.has(dev) and away[dev].get("said", false) == true
 
 func _claim_tick() -> void:
 	if not claim.get("on", false):
@@ -1653,12 +1664,16 @@ func _claim_tick() -> void:
 			claim.erase("away_s")
 			_claim_send()
 		return
+	var wait := (claim_asleep_ms if _asleep(dev) else claim_away_ms) / 1000.0
 	if str(claim.get("away_turn", "")) != key:
 		claim["away_turn"] = key
 		claim["away_at"] = now
-		claim["away_s"] = claim_away_ms / 1000.0
+		claim["away_s"] = wait
 		_claim_send()
-	elif now - float(claim.away_at) >= claim_away_ms / 1000.0:
+	elif not is_equal_approx(float(claim.get("away_s", 0)), wait):
+		claim["away_s"] = wait  # asleep, then dropped off (or the other way): the time from the start
+		_claim_send()
+	elif now - float(claim.away_at) >= wait:
 		claim.erase("away_at")
 		claim.erase("away_turn")
 		claim.erase("away_s")
@@ -3156,7 +3171,7 @@ func _drop(id: int) -> void:
 	if was_in and not p.get("said_bye", false):
 		# Asleep, another app, or gone quiet: their spot is kept a while (token stays, marked).
 		var said: bool = p.get("away", false)
-		away[str(p.device)] = {"char": str(p.char), "name": str(p.name), "until": Time.get_ticks_msec() + (AWAY_SAID_MS if said else AWAY_QUIET_MS)}
+		away[str(p.device)] = {"char": str(p.char), "name": str(p.name), "until": Time.get_ticks_msec() + (AWAY_SAID_MS if said else AWAY_QUIET_MS), "said": said}
 		if not said:
 			say("left", "%s (%s) went quiet. Keeping their spot for a few minutes." % [p.char, p.name], 6)
 		_send_players()

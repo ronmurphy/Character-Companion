@@ -472,7 +472,7 @@ static func _live(mv, v: VBoxContainer, net, c: Dictionary) -> void:
 			var row := K.P({"fill": Color(t.accent, 0.12) if now else Color(t.text, 0.05), "radius": 8, "border": t.accent if now else Color(0, 0, 0, 0), "bw": 1.2 if now else 0.0},
 				K.HB(8, kids), [8, 6, 8, 6])
 			v.add_child(row)
-		v.add_child(K.L("Skip passes their turn (not paying attention, or fallen in the fight). Someone away from the table is skipped after a minute.", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(K.L("Skip passes their turn (not paying attention, or fallen in the fight). Someone whose phone drops off is skipped after a minute; with the screen off, after 3.", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		var nxt: Array = (c.order as Array).duplicate()
 		if int(c.round) % 2 == 1:
 			nxt.reverse()
