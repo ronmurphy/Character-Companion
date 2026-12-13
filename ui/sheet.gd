@@ -1696,9 +1696,11 @@ func _pick_mark(spell: String, reach_ft: int) -> String:
 # Spells that add to your weapon hits (Hunter's Mark, Hex, Divine Favor), each on its own line
 # under the weapon's damage (the user's pick B, 2026-12-08). A marked one counts only on its
 # creature: aiming at it, its dice go to the DM with the damage; at another, it says so; with no
-# target known (no table), "if it's your marked target". {lines, add (sent to the DM), more (only if)}.
+# target known (no table), "if it's your marked target". Then the magic weapon's own riders
+# (core/item_rules.gd RIDERS). {lines, add (sent to the DM), more (a mark's, only if), maybe (a
+# weapon's, on its own line with its "if …", not counted in the number on the right)}.
 func _rider_roll(a: Dictionary, crit: bool) -> Dictionary:
-	var out := {"lines": [], "add": 0, "more": 0}
+	var out := {"lines": [], "add": 0, "more": 0, "maybe": 0}
 	if not (str(a.get("kind", "")) in ["weapon", "unarmed"]):
 		return out
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
@@ -1728,6 +1730,35 @@ func _rider_roll(a: Dictionary, crit: bool) -> Dictionary:
 			out.add += int(r[1])
 		else:
 			out.more += int(r[1])
+	# The weapon's own (core/item_rules.gd RIDERS): Flame Tongue's fire, Holy Avenger on a fiend or an
+	# undead (the aimed-at creature's stat block says which it is; unknown: rolled "if it's …").
+	var ctype := str(load("res://core/monsters.gd").of(aim).get("type", "")) if not aim.is_empty() else ""
+	for rd in a.get("riders", []):
+		var now: Dictionary = ItemRules.rider_now(rd, crit, ctype)
+		if now.go == "":
+			continue
+		var label := ItemRules.rider_family(str(rd.name)).trim_suffix(" Weapon")
+		if str(now.dice) != "":
+			var m := RegEx.create_from_string("^(\\d+)d(\\d+)").search(str(now.dice))
+			var dice := ("%dd%s" % [int(m.get_string(1)) * 2, m.get_string(2)]) if crit and not rd.get("crit", false) and m != null else str(now.dice)
+			var r: Array = await _roll_text_real(dice, "%s (%s)" % [label, a.name])
+			if r.is_empty():
+				continue
+			var typ := str(rd.type) if str(rd.type) != "" else _dmg_type(a)
+			var sure: bool = now.go == "yes"
+			out.lines.append(["%s: %s%s%s" % [label, r[0], (" " + typ) if typ != "" else "", "" if sure else ", if " + str(now.cond)], t.accent if sure else t.text2])
+			if sure:
+				out.add += int(r[1])
+			else:
+				out.maybe += int(r[1])
+			if rd.get("temp", false) and int(r[1]) > 0:  # Life Stealing: as many temporary HP
+				if sure and Play.give_temp(ch, int(r[1])):
+					out.lines.append(["You gain %d temporary HP" % int(r[1]), t.accent])
+					_changed_quiet()
+				elif not sure:
+					out.lines.append(["(then you gain %d temporary HP)" % int(r[1]), t.text2])
+		if str(rd.get("note", "")) != "":
+			out.lines.append(["%s: %s" % [label, rd.note], t.text2])
 	return out
 
 # The lines a weapon roll shows for its riders, and the number on the right.

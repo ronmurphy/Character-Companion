@@ -196,3 +196,142 @@ static func wearing(ch: Dictionary, fam: String) -> Dictionary:
 				and family(str(it.get("name", ""))) == fam:
 			return it
 	return {}
+
+# Weapons that deal more on a hit: the weapon's riders (ui/sheet.gd _rider_roll, beside the spells'
+# Hunter's Mark), by family and that year's text, for every item (D&D Beyond's add none of these to
+# the damage either). Rows [dice ("2d6", or a number), type ("" = the weapon's own), more]. more:
+#   vs: only on these creature types; not: never on these (the target's stat block says, else "if").
+#   crit: only on a natural 20, its dice not doubled (the item's own extra for the critical hit).
+#   if: a condition the app can't know ("it's ablaze"): rolled, shown, not sent to the DM.
+#   instead: other dice on a creature type (Dwarven Thrower: 2d8 on a giant).
+#   temp: you gain as many temporary hit points (Life Stealing).
+#   note: a line for the DM with it (a save the target makes); a row with no dice is only its note.
+const RIDERS := {
+	"Flame Tongue": {"all": [["2d6", "fire", {"if": "it's ablaze (a bonus action to light it)"}]]},
+	"Frost Brand": {"all": [["1d6", "cold"]]},
+	"Holy Avenger": {"all": [["2d10", "radiant", {"vs": ["fiend", "undead"]}]]},
+	"Mace of Disruption": {"all": [["2d6", "radiant", {"vs": ["fiend", "undead"],
+		"note": "At 25 HP or fewer now: DC 15 Wisdom save or it's destroyed; on a success it's frightened of you until the end of your next turn"}]]},
+	"Dragon Slayer": {"all": [["3d6", "", {"vs": ["dragon"]}]]},
+	"Giant Slayer": {"all": [["2d6", "", {"vs": ["giant"], "note": "DC 15 Strength save or it falls prone"}]]},
+	"Sun Blade": {"all": [["1d8", "radiant", {"vs": ["undead"]}]]},
+	"Vicious Weapon": {"2014": [["2d6", "", {"crit": true}]], "2024": [["2d6", ""]]},
+	"Life Stealing": {"2014": [["3d6", "necrotic", {"crit": true, "not": ["construct", "undead"], "temp": true}]],
+		"2024": [["15", "necrotic", {"crit": true, "not": ["construct", "undead"], "temp": true}]]},
+	"Sharpness": {"2014": [["4d6", "slashing", {"crit": true, "note": "Roll another d20: on a 20 it loses a limb (the DM says what that does)"}]],
+		"2024": [["14", "slashing", {"crit": true, "note": "It also gains 1 Exhaustion level"}]]},
+	"Wounding": {"2014": [["", "", {"note": "Once a turn you may wound it: 1d4 necrotic per wound at the start of each of its turns, until a DC 15 Constitution save"}]],
+		"2024": [["2d6", "necrotic", {"note": "DC 15 Constitution save or it can't regain hit points for 1 hour"}]]},
+	"Mace of Smiting": {"2014": [["2", "", {"vs": ["construct"]}], ["2d6", "bludgeoning", {"crit": true, "instead": {"construct": "4d6"},
+			"note": "A construct at 25 HP or fewer now is destroyed"}]],
+		"2024": [["2", "", {"vs": ["construct"]}], ["7", "bludgeoning", {"crit": true, "instead": {"construct": "14"},
+			"note": "A construct at 25 HP or fewer now is destroyed"}]]},
+	"Dwarven Thrower": {"2014": [["1d8", "", {"if": "thrown", "instead": {"giant": "2d8"}}]],
+		"2024": [["1d8", "force", {"if": "thrown", "instead": {"giant": "2d8"}}]]},
+	"Oathbow": {"all": [["3d6", "piercing", {"if": "it's your sworn enemy"}]]},
+	"Vorpal": {"2014": [["", "", {"crit": true, "note": "Off with a head, if it has one: it dies if it can't live without it"}],
+			["6d8", "slashing", {"crit": true, "if": "its head can't come off (none, immune to slashing, legendary actions, or too big)"}]],
+		"2024": [["", "", {"crit": true, "note": "Off with a head, if it has one: it dies if it can't live without it"}],
+			["30", "slashing", {"crit": true, "if": "its head can't come off (none, immune to slashing, or too big; Legendary Resistance can save it)"}]]},
+	"Nine Lives Stealer": {"2014": [["", "", {"crit": true, "note": "Under 100 HP: DC 15 Constitution save or it's slain (constructs and undead are immune); the sword loses a charge"}]],
+		"2024": [["", "", {"crit": true, "note": "Under 100 HP: DC 15 Constitution save or it's slain (constructs and undead succeed); the weapon loses a charge"}]]},
+}
+
+# Which RIDERS family a weapon's name is ("Flame Tongue Longsword", "Longsword of Life Stealing",
+# "Vicious Rapier", "Vorpal Sword (Longsword)"), or "".
+static func rider_family(name: String) -> String:
+	var n := name.strip_edges()
+	for f in ["Flame Tongue", "Frost Brand", "Holy Avenger", "Mace of Disruption", "Dragon Slayer", "Giant Slayer", "Sun Blade",
+			"Mace of Smiting", "Dwarven Thrower", "Oathbow", "Nine Lives Stealer"]:
+		if n.begins_with(f):
+			return f
+	if n.begins_with("Vicious "):
+		return "Vicious Weapon"
+	if n.begins_with("Vorpal "):
+		return "Vorpal"
+	for f in ["Life Stealing", "Sharpness", "Wounding"]:
+		if (n.contains(" of " + f) or n.ends_with(" of " + f)) and not n.begins_with("Oil of"):
+			return f
+	return ""
+
+# A weapon's riders in a year: [{name, dice, type, vs, not, crit, if, instead, temp, note}]. Not
+# without its attunement when it needs one.
+static func riders(it: Dictionary, year: String) -> Array:
+	if U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
+		return []
+	var e: Dictionary = RIDERS.get(rider_family(str(it.get("name", ""))), {})
+	var out := []
+	for row in e.get("all", []) + e.get("2024" if year == "2024" else "2014", []):
+		var r := {"name": str(it.get("name", "")), "dice": str(row[0]), "type": str(row[1])}
+		if row.size() > 2:
+			r.merge(row[2])
+		out.append(r)
+	return out
+
+# "a fiend or an undead"
+static func _kinds(types: Array) -> String:
+	var bits := []
+	for ty in types:
+		bits.append(("an " if str(ty)[0] in "aeiou" else "a ") + str(ty))
+	return " or ".join(bits)
+
+# Does a creature type ("undead", "swarm of tiny beasts") count as one of these?
+static func _is(ctype: String, types: Array) -> bool:
+	for ty in types:
+		if ctype.begins_with(str(ty)) or ctype.contains(" " + str(ty)):
+			return true
+	return false
+
+# How a rider counts on this hit, at a creature of type `ctype` ("" unknown: no table, nobody aimed
+# at, or the DM's own creature): {go: "yes" (sent to the DM with the damage), "if" (rolled and
+# shown with its condition, not sent) or "" (not at all), dice, cond}.
+static func rider_now(r: Dictionary, crit: bool, ctype: String) -> Dictionary:
+	var out := {"go": "yes", "dice": str(r.get("dice", "")), "cond": ""}
+	if r.get("crit", false) and not crit:
+		return {"go": "", "dice": "", "cond": ""}
+	var ifs := []
+	ctype = ctype.to_lower()
+	var vs: Array = r.get("vs", [])
+	var nt: Array = r.get("not", [])
+	if vs.size():
+		if ctype == "":
+			ifs.append("it's " + _kinds(vs))
+		elif not _is(ctype, vs):
+			return {"go": "", "dice": "", "cond": ""}
+	if nt.size():
+		if ctype == "":
+			ifs.append("it isn't " + _kinds(nt))
+		elif _is(ctype, nt):
+			return {"go": "", "dice": "", "cond": ""}
+	var inst: Dictionary = r.get("instead", {})
+	for k in inst:
+		if ctype != "" and _is(ctype, [k]):
+			out.dice = str(inst[k])
+	if str(r.get("if", "")) != "":
+		ifs.push_front(str(r["if"]))
+	if ifs.size():
+		out.go = "if"
+		out.cond = " and ".join(ifs)
+	if ctype == "" and inst.size():
+		var more := []
+		for k in inst:
+			more.append("%s on %s" % [inst[k], _kinds([k])])
+		out.cond += ("; " if out.cond != "" else "") + ", ".join(more)
+	return out
+
+# A weapon as these items change it (both years): the Sun Blade's radiant damage and Finesse, the
+# Dwarven Thrower's Thrown (20/60 ft).
+static func weapon_of(it: Dictionary) -> Dictionary:
+	var w: Dictionary = it.get("weapon", {})
+	var f := rider_family(str(it.get("name", "")))
+	if f == "Sun Blade":
+		w = w.duplicate()
+		w["damageType"] = "Radiant"
+		if not ("Finesse" in U.ag(w, "properties")):
+			w["properties"] = U.ag(w, "properties") + ["Finesse"]
+	elif f == "Dwarven Thrower" and not ("Thrown" in U.ag(w, "properties")):
+		w = w.duplicate()
+		w["properties"] = U.ag(w, "properties") + ["Thrown"]
+		w["range"] = 20
+		w["longRange"] = 60
+	return w

@@ -10,6 +10,7 @@ extends SceneTree
 const SrdSpells := preload("res://core/srd_spells.gd")
 const Sheet := preload("res://ui/sheet.gd")
 const Play := preload("res://core/play.gd")
+const ItemRules := preload("res://core/item_rules.gd")
 
 var fails := 0
 
@@ -94,6 +95,39 @@ func _run() -> void:
 	eq("no table: rolled, \"if it's your marked target\"", r.lines.size() == 1 and int(r.add) == 0 and int(r.more) >= 1 and sh._rider_lines(r, 5).size() == 2, r)
 	Play.end_concentration(ch)
 	eq("concentration over: no rider", (await sh._rider_roll(bow, false)).lines.is_empty())
+	# A magic weapon's own (core/item_rules.gd RIDERS): Holy Avenger on an undead goes to the DM; on a
+	# goblin, nothing; with nobody aimed at, rolled "if it's a fiend or an undead" and not sent.
+	net.role = "guest"
+	ch.maps[0].tokens.append({"id": "z1", "name": "Zombie", "art": "zombie", "c": 4, "r": 1, "hp": 22})
+	ch.maps[0].tokens[0].target = "z1"
+	var ha := {"name": "Holy Avenger (Longsword)", "kind": "weapon", "damage": "1d8+6 Slashing", "riders": ItemRules.riders({"name": "Holy Avenger (Longsword)"}, "2014")}
+	r = await sh._rider_roll(ha, false)
+	eq("Holy Avenger at a zombie: 2d10 radiant sent to the DM", r.lines.size() == 1 and str(r.lines[0][0]).begins_with("Holy Avenger: 2d10")
+		and str(r.lines[0][0]).ends_with("radiant") and int(r.add) >= 2, r)
+	ch.maps[0].tokens[0].target = "g1"
+	r = await sh._rider_roll(ha, false)
+	eq("at a goblin: nothing", r.lines.is_empty() and int(r.add) == 0, r)
+	ch.maps[0].tokens[0].target = ""
+	r = await sh._rider_roll(ha, true)
+	eq("nobody aimed at, a critical: 4d10 \"if it's a fiend or an undead\", not sent", r.lines.size() == 1 and str(r.lines[0][0]).begins_with("Holy Avenger: 4d10")
+		and str(r.lines[0][0]).ends_with("if it's a fiend or an undead") and int(r.add) == 0 and int(r.maybe) >= 4 and sh._rider_right(r).is_empty(), r)
+	# Life Stealing (2014) on a natural 20 at the goblin: 3d6 necrotic (not doubled) and as many temporary HP.
+	ch.maps[0].tokens[0].target = "g1"
+	Play.set_temp(ch, 0)
+	var ls := {"name": "Sword of Life Stealing (Longsword)", "kind": "weapon", "damage": "1d8+3 Slashing", "riders": ItemRules.riders({"name": "Sword of Life Stealing (Longsword)"}, "2014")}
+	r = await sh._rider_roll(ls, true)
+	eq("Life Stealing on a 20: 3d6 necrotic and as many temporary HP", r.lines.size() == 2 and str(r.lines[0][0]).begins_with("Life Stealing: 3d6")
+		and int(ch.state.tempHp) == int(r.add) and int(r.add) >= 3, [r, ch.state.get("tempHp")])
+	eq("Life Stealing: not on a normal hit", (await sh._rider_roll(ls, false)).lines.is_empty())
+	var vi := {"name": "Vicious Weapon (Rapier)", "kind": "weapon", "damage": "1d8+3 Piercing", "riders": ItemRules.riders({"name": "Vicious Weapon (Rapier)"}, "2014")}
+	r = await sh._rider_roll(vi, true)
+	eq("Vicious on a 20: 2d6 of the weapon's type (piercing)", r.lines.size() == 1 and str(r.lines[0][0]).begins_with("Vicious: 2d6") and str(r.lines[0][0]).ends_with("piercing"), r.lines)
+	var md := {"name": "Mace of Disruption", "kind": "weapon", "damage": "1d6 Bludgeoning", "riders": ItemRules.riders({"name": "Mace of Disruption"}, "2024")}
+	ch.maps[0].tokens[0].target = "z1"
+	r = await sh._rider_roll(md, false)
+	eq("Mace of Disruption at a zombie: 2d6 radiant and the DM's note (the save)", r.lines.size() == 2 and str(r.lines[1][0]).contains("DC 15 Wisdom"), r.lines)
+	ch.maps[0].tokens.pop_back()
+	net.role = ""
 	# A lasting Divine Favor (2024) on a 2024 character: on in the fight it was cast in only.
 	var c24 := {"meta": {"rules": "2024"}, "spells": [{"name": "Divine Favor", "level": 1, "description": "<p>x</p>"}]}
 	SrdSpells.start_lasting(c24, "Divine Favor", "f1")

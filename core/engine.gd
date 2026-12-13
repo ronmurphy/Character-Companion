@@ -404,7 +404,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 	for it in equipped:
 		if not (it.get("weapon") is Dictionary):
 			continue
-		var w: Dictionary = it.weapon
+		var w: Dictionary = ItemRules.weapon_of(it)  # the Sun Blade's radiant and Finesse, the Dwarven Thrower's Thrown
 		var props: Array = U.ag(w, "properties")
 		var ab := "dex" if w.get("attack") == "ranged" else "str"
 		if "Finesse" in props and x.am("dex") > x.am("str"):
@@ -438,6 +438,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var atk := {"name": it.name, "kind": "weapon", "toHit": int(total(parts)), "parts": parts, "proficient": is_prof,
 			"damage": str(U.orv(w.get("damage"), "")) + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), "")),
 			"notes": ", ".join(notes)}
+		var rides := ItemRules.riders(it, Edition.of(ch))  # Flame Tongue's fire, Holy Avenger on undead (ui/sheet.gd _rider_roll)
+		if rides.size():
+			atk["riders"] = rides
 		# A light melee weapon's off-hand attack (two-weapon fighting, 2014 and 2024's Light property;
 		# core/bonus.gd): its damage without the ability modifier, unless that's negative or the
 		# Two-Weapon Fighting style adds it.
@@ -576,6 +579,8 @@ static func _weapon_proficient(x: Ctx, it: Dictionary) -> bool:
 		return true
 	if w.get("category") == "martial" and x.has("proficiency", "martial-weapons"):
 		return true
+	if ItemRules.rider_family(str(it.get("name", ""))) == "Sun Blade" and x.has("proficiency", "shortsword"):
+		return true  # proficient with shortswords or longswords (both years)
 	return x.has("proficiency", U.slug(U.orv(w.get("baseType"), it.get("name"))))
 
 static func range_text(r, with_area := true) -> String:

@@ -73,6 +73,7 @@ func _initialize() -> void:
 		armour(y)
 		rolls(y)
 		periapts(y)
+		weapon_riders(y)
 	loot_drops()
 	data_fixes()
 	print("item_rules: %s" % ("all passed" if fails == 0 else "%d FAILED" % fails))
@@ -235,6 +236,60 @@ func periapts(y: String) -> void:
 		ok("2024 Periapt of Health: used, healed 4 to 10", u.ok and int(Rules.compute(h).hitPoints.current) >= 44 - 20 + 4, u)
 
 # Every loot drop is in the free rules for both years (or says why not).
+func attack(c: Dictionary, name: String) -> Dictionary:
+	for a in c.attacks:
+		if str(a.name) == name:
+			return a
+	return {}
+
+# Weapons that deal more on a hit (ItemRules.RIDERS; rolled by ui/sheet.gd _rider_roll, checked in
+# tests/rider_check.gd): each by that year's name and text, on the right creatures only.
+func weapon_riders(y: String) -> void:
+	var ch := hero(y)
+	var names := {"ha": "Holy Avenger (Longsword)", "ft": "Flame Tongue (Longsword)" if y == "2014" else "Flame Tongue Longsword",
+		"sb": "Sun Blade", "vi": "Vicious Weapon (Rapier)" if y == "2014" else "Vicious Rapier",
+		"ls": "Sword of Life Stealing (Longsword)" if y == "2014" else "Longsword of Life Stealing", "dt": "Dwarven Thrower"}
+	wear(ch, names.ha)
+	wear(ch, names.ft, false)
+	wear(ch, names.sb)
+	var c: Dictionary = Rules.compute(ch)
+	var ha: Array = attack(c, names.ha).get("riders", [])
+	ok("%s Holy Avenger: 2d10 radiant on fiends and undead" % y, ha.size() == 1 and ha[0].dice == "2d10" and ha[0].type == "radiant", ha)
+	if ha.size():
+		ok("%s Holy Avenger on an undead: sent with the damage" % y, ItemRules.rider_now(ha[0], false, "undead").go == "yes")
+		ok("%s Holy Avenger on a beast: nothing" % y, ItemRules.rider_now(ha[0], false, "beast").go == "")
+		var un: Dictionary = ItemRules.rider_now(ha[0], false, "")
+		ok("%s Holy Avenger, creature unknown: \"if it's a fiend or an undead\"" % y, un.go == "if" and un.cond == "it's a fiend or an undead", un)
+	ok("%s Flame Tongue not attuned: no fire" % y, attack(c, names.ft).has("name") and not attack(c, names.ft).has("riders"), attack(c, names.ft))
+	var sb: Dictionary = attack(c, "Sun Blade")
+	ok("%s Sun Blade: radiant, Finesse, +1d8 on undead" % y, str(sb.get("damage", "")).ends_with("Radiant") and str(sb.get("notes", "")).contains("Finesse")
+		and sb.get("riders", []).size() == 1 and ItemRules.rider_now(sb.riders[0], false, "undead").dice == "1d8", sb)
+	var ft: Array = ItemRules.riders(SRD.find(names.ft, y).merged({"attuned": true}), y)
+	ok("%s Flame Tongue attuned: 2d6 fire, \"if it's ablaze\"" % y, ft.size() == 1 and ItemRules.rider_now(ft[0], false, "humanoid").go == "if"
+		and ItemRules.rider_now(ft[0], false, "humanoid").cond.begins_with("it's ablaze"), ft)
+	var vi: Array = ItemRules.riders(SRD.find(names.vi, y), y)
+	ok("%s Vicious: 2d6 %s" % [y, "on a natural 20 only" if y == "2014" else "on every hit"], vi.size() == 1 and vi[0].dice == "2d6"
+		and ItemRules.rider_now(vi[0], true, "").go == "yes" and ItemRules.rider_now(vi[0], false, "").go == ("" if y == "2014" else "yes"), vi)
+	var ls: Array = ItemRules.riders(SRD.find(names.ls, y).merged({"attuned": true}), y)
+	ok("%s Life Stealing: %s necrotic on a 20, temporary HP, not on a construct" % [y, "3d6" if y == "2014" else "15"], ls.size() == 1 and ls[0].get("temp", false)
+		and ItemRules.rider_now(ls[0], true, "humanoid").dice == ("3d6" if y == "2014" else "15") and ItemRules.rider_now(ls[0], true, "construct").go == ""
+		and ItemRules.rider_now(ls[0], false, "humanoid").go == "", ls)
+	var dw: Dictionary = SRD.find(names.dt, y).merged({"attuned": true})
+	var dr: Array = ItemRules.riders(dw, y)
+	ok("%s Dwarven Thrower: Thrown 20/60, 1d8 (2d8 on a giant) if thrown" % y, "Thrown" in ItemRules.weapon_of(dw).properties and int(ItemRules.weapon_of(dw).range) == 20
+		and dr.size() == 1 and ItemRules.rider_now(dr[0], false, "giant").dice == "2d8" and ItemRules.rider_now(dr[0], false, "giant").go == "if"
+		and dr[0].type == ("" if y == "2014" else "force"), dr)
+	# Every magic weapon whose text deals extra damage has its rider (ammunition aside: not an attack).
+	var md: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/srd_magic_items.json"))
+	var re := RegEx.create_from_string("(?i)extra [^.]*damage")
+	var missing := []
+	for m in md[y]:
+		var txt := str(md.texts.get(str(m.text), ""))
+		if str(m.type) in ["Weapon", "Ammunition"] and re.search(txt) != null and not str(m.name).contains("Slaying") \
+				and ItemRules.rider_family(str(m.name)) == "":
+			missing.append(m.name)
+	ok("%s every weapon with extra damage has its rider" % y, missing.is_empty(), missing)
+
 func loot_drops() -> void:
 	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/loot_drops.json"))
 	for tier in ["common", "uncommon"]:

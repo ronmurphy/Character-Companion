@@ -191,7 +191,9 @@ while worn and attuned; `PICKS`: a damage type the DM picks). It's worked out wi
 the app's own items only (`"own": true`: Add an item, loot, rewards); D&D Beyond's items bring D&D
 Beyond's modifiers. Armour rules (loud armour's Stealth, the Strength need, untrained armour) count
 for every item. A skill's `advFrom`/`disFrom` must reach the roll (`_roll_check(..., more)`).
-Check a new rule against both years' text in `srd_magic_items.json`; `tests/item_rules_check.gd`.
+A magic weapon's extra damage on a hit (`RIDERS`: Flame Tongue, Holy Avenger, Vicious…) counts for
+every item too: it rides on the attack (`atk.riders`) and `sheet.gd _rider_roll` rolls it, sending
+it to the DM only when the aimed-at creature's stat block proves it counts. Check a new rule against both years' text in `srd_magic_items.json`; `tests/item_rules_check.gd`.
 
 **On the device**
 
