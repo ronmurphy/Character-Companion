@@ -638,6 +638,8 @@ func _draw_map_inner() -> void:
 		var at := _span_center(_drag_to, _span(tk)) if i == _drag_token else _token_pos(i, tk, bench)
 		var r2 := _bench_r() if bench.has(i) and i != _drag_token else _token_r(tk, sq.x)
 		var fade := 0.75 if bench.has(i) and i != _drag_token else (0.6 if _unseen(i) and i != _drag_token else 1.0)
+		if _invisible(tk):
+			fade = minf(fade, 0.35)
 		_draw_token(c, tk, at, r2, i == _sel or i == _drag_token, fade)
 		if not bench.has(i):
 			_tok_drawn.append([tk, at, r2])
@@ -828,6 +830,18 @@ func _darkvision() -> int:
 	return 0
 
 # A token under the fog or in the dark (hidden from a player, dimmed for the DM).
+# Invisible (a potion, a ring, the spell): its token faded on every map, so the table sees it (the
+# user's test, 2026-12-13: "token on map did not fade as to indicate was invisible"). This device's
+# own token from its sheet; the others' from the fight's conditions.
+func _invisible(tk: Dictionary) -> bool:
+	var n = TableNet.running(get_tree()) if is_inside_tree() else null
+	if tk.get("me", false) or (n != null and str(tk.get("owner", "")) != "" and str(tk.get("owner", "")) == str(n.device_id())):
+		return not ch.is_empty() and load("res://core/play.gd").has_condition(ch, "Invisible")
+	if n == null or not n.in_fight():
+		return false
+	var e: Dictionary = Fight.entry(n.fight, str(tk.get("id", "")))
+	return not e.is_empty() and (e.get("conds", []) as Array).any(func(c): return c is Dictionary and str(c.get("n", "")) == "Invisible")
+
 func _unseen(i: int) -> bool:
 	return is_instance_valid(_shade) and _shade.visible and _shade.unseen.has(i)
 

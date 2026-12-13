@@ -1640,6 +1640,11 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 		"item_on":
 			_item_switch(e, "bonus")
 			return
+		"item_ready":
+			_close_pop()
+			if sh != null:
+				sh._item_pop(str(e.item))  # Attune or Equip there
+			return
 		"shape":
 			_close_pop()
 			_wild_shape(str(e.get("turn", "bonus")))  # 2014, not a Moon druid: the Action

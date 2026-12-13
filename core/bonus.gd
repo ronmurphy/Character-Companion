@@ -170,6 +170,14 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		e.item = str(w.id)
 		e.on = not w.on  # what the button does
 		out.append(e)
+	# Not ready yet (not attuned, or not in hand): said, with its card to attune or equip it.
+	for w in ItemPlay.switch_waits(ch):
+		if str((w.e as Dictionary).get("on", "")) != "bonus":
+			continue
+		var e := _entry(str(w.name), "Items", ("Not attuned yet: attune to it (it takes a short rest) to use it." if w.why == "attune" else "Not in hand: equip it to use it."), "item_ready", {})
+		e.btns = ["Its card ›"]
+		e.item = str(w.id)
+		out.append(e)
 	return out
 
 static func _entry(n: String, group: String, line: String, kind: String, uses: Dictionary) -> Dictionary:

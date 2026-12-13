@@ -204,6 +204,8 @@ static func _shot(ci: CanvasItem, p: Dictionary, A: Vector2, B: Vector2, ra: flo
 		end = B + d * sqp * 1.5
 		dur = T * 1.3
 	if str(p.get("look", "")) in ["crackle", "ray"]:
+		if p.how == "miss":
+			end = B + side * (rb + sqp * 0.45)  # a ray that missed stops beside it, not off the map's edge
 		_beam(ci, p, start, end, B - d * rb * 0.3, dur, age, cols, sqp, rb)
 		return
 	var bend := A.distance_to(B) * (0.12 if k == "stone" else (0.0 if k == "spell" else 0.06)) * (-1.0 if float(p.seed) < 0.5 else 1.0)
@@ -337,7 +339,7 @@ static func _burst(ci: CanvasItem, at: Vector2, p: Dictionary, cols: Array, f: f
 	if f >= 1.0:
 		return
 	var crit: bool = p.get("crit", false)
-	var big := 1.4 if crit else 1.0
+	var big := 1.25 if crit else 1.0  # not over the name under the token
 	var r := maxf(rb * 1.15, 14.0 * K.S) * big
 	var al := 1.0 - f * f
 	var dark: Color = SpellFx.ramp(str(p.glow))[0] if str(p.glow) != "" else cols[0]

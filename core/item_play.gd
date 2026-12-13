@@ -267,6 +267,26 @@ static func switches(ch: Dictionary) -> Array:
 		out.append({"id": str(it.get("id", "")), "name": str(it.get("name", "")), "fam": fam, "e": e, "on": is_on(ch, str(it.get("id", "")))})
 	return out
 
+# The switch items that can't be switched on yet, and why ("attune", "equip"): Gwark's Flame Tongue
+# added in a fight (the user's test, 2026-12-13: "did not see a way to turn on flame tongue"). The
+# Bonus list says so, with the item's card to attune or equip it.
+static func switch_waits(ch: Dictionary) -> Array:
+	var y := year_of(ch)
+	var out := []
+	for it in U.ag(ch, "items"):
+		var fam := switch_fam(str(it.get("name", "")))
+		if fam == "" or int(U.num(it.get("quantity", 1))) <= 0:
+			continue
+		var e := switch_entry(fam, y)
+		var why := ""
+		if U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
+			why = "attune"
+		elif not U.truthy(it.get("equipped")) and not e.get("carried", false):
+			why = "equip"
+		if why != "":
+			out.append({"id": str(it.get("id", "")), "name": str(it.get("name", "")), "fam": fam, "e": e, "why": why})
+	return out
+
 static func is_on(ch: Dictionary, id: String) -> bool:
 	return records(ch).any(func(r): return str(r.get("kind", "")) == "switch" and str(r.get("id", "")) == id)
 

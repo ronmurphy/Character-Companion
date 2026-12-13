@@ -499,6 +499,16 @@ func second_read(y: String) -> void:
 	ok(y + " Dwarven Thrower: when thrown, 2d8 vs a giant", dt.any(func(x): return str(x).contains("when thrown") and str(x).contains("2d8")), dt)
 	ok(y + " two items of one name, other kinds: each its own kind's picture", [IL.art({"name": "Odd Thing", "type": "Wand"}), IL.art({"name": "Odd Thing", "type": "Ring"})] == ["wand", "ring-of-jumping"],
 		[IL.art({"name": "Odd Thing", "type": "Wand"}), IL.art({"name": "Odd Thing", "type": "Ring"})])
+	# The user's test (2026-12-13): a Flame Tongue added, not attuned: the Bonus list says why.
+	var c2 := hero(y)
+	var ftn := "Flame Tongue (Longsword)" if y == "2014" else "Flame Tongue Longsword"
+	var d2: Dictionary = SRD.find(ftn, y)
+	d2["equipped"] = true
+	var fid := Play.add_item(c2, d2)
+	var wait := Bonus.options(c2, Rules.compute(c2)).filter(func(x): return str(x.get("kind", "")) == "item_ready")
+	ok(y + " a Flame Tongue not attuned: the Bonus list says to attune it", wait.size() == 1 and str(wait[0].line).contains("attune") and str(wait[0].item) == fid, wait)
+	Play.set_attuned(c2, fid, true)
+	ok(y + " attuned: its switch instead", Bonus.options(c2, Rules.compute(c2)).any(func(x): return str(x.get("kind", "")) == "item_on") and not Bonus.options(c2, Rules.compute(c2)).any(func(x): return str(x.get("kind", "")) == "item_ready"))
 	# A Ring of Invisibility on, then taken off on the Gear tab: visible at once.
 	var ch := hero(y)
 	var ri := add(ch, "Ring of Invisibility")
