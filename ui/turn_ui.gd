@@ -767,8 +767,6 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 	if net.is_dm():
 		var nx := _chip("Begin ›" if int(f.get("round", 0)) == 0 else "Next turn ›", func(): net.fight_op({"op": "next"}), true, 14)
 		var un2 := _undo_chip(f, 14)
-		if un2 != null:
-			nx = K.HB(6, [un2, nx])
 		nx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		# The save call (the user, 2026-12-09): any players, for anything (a trap, a spell the map doesn't know).
 		var sv := _chip("Call a save", func(): load("res://ui/save_call.gd").open(get_tree(), t, net), false, 14)
@@ -779,6 +777,8 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 		hh.name = "HurtHeal"
 		hh.tooltip_text = "Damage, healing or temp HP for players: typed or rolled"
 		v.add_child(K.HB(6, [nx, sv, hh]))
+		if un2 != null:
+			v.add_child(K.HB(6, [un2, K.expand(K.gap(0))]))  # its own row: the column is narrow (dm_column check)
 		# A player's turn: the DM can give one more attack (Haste, a magic item, a feature the app
 		# doesn't know): the turn lock's count goes up (core/table_net.gd "more").
 		var cur_e: Dictionary = {}
