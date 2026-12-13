@@ -353,6 +353,8 @@ static func against_you(ch: Dictionary, ranged: bool, conds: Array, who: String)
 	var hurt: bool = st is Dictionary and U.truthy(st.get("displacedOff"))
 	if not wearing(ch, "Cloak of Displacement").is_empty() and not hurt and not conds.any(func(c): return str(c) in NO_MOVE):
 		out.dis.append("%s's Cloak of Displacement" % who)
+	for n in load("res://core/item_play.gd").against(ch):  # a Robe of Scintillating Colors dazzling (core/item_play.gd)
+		out.dis.append("%s's %s" % [who, n])
 	if ranged and not wearing(ch, "Arrow-Catching Shield").is_empty():
 		out.ac = 2
 	var ad := wearing(ch, "Adamantine Armor")

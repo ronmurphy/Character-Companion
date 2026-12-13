@@ -1,0 +1,219 @@
+# Items in play (core/item_play.gd; the user's picks, 2026-12-13): magic items switched on, potions
+# that last, by the 2014 and 2024 rules. Hand-made characters, one of each year; items added from
+# the free rules as Add an item adds them. Checks the sheet's numbers, the rolls' advantage, the
+# conditions, rests and the fight's end, and the Bonus list's rows. Run through tests/all.sh
+# (item_play).
+extends SceneTree
+
+const Rules := preload("res://core/engine.gd")
+const Play := preload("res://core/play.gd")
+const SRD := preload("res://core/srd_items.gd")
+const ItemRules := preload("res://core/item_rules.gd")
+const ItemPlay := preload("res://core/item_play.gd")
+const Bonus := preload("res://core/bonus.gd")
+
+var fails := 0
+
+func ok(what: String, cond: bool, got = null) -> void:
+	if cond:
+		print("PASS ", what)
+	else:
+		fails += 1
+		print("FAIL ", what, "  got: ", got)
+
+func _abil(s: Array) -> Dictionary:
+	var out := {}
+	for i in 6:
+		out[Rules.ABILS[i]] = {"base": s[i], "bonus": 0, "override": null}
+	return out
+
+# A level 5 fighter (STR 14), proficient with martial weapons.
+func hero(year: String) -> Dictionary:
+	return {"id": "h" + year, "meta": {"rules": year}, "identity": {"name": "Tess"},
+		"classes": [{"name": "Fighter", "level": 5, "hitDie": 10, "hitDiceUsed": 0}],
+		"abilities": _abil([14, 14, 16, 10, 12, 8]), "hp": {"base": 44, "bonus": 0, "override": null},
+		"modifiers": [{"type": "proficiency", "subType": "martial-weapons"}, {"type": "proficiency", "subType": "simple-weapons"}],
+		"speeds": {"walk": 30}, "features": [], "resources": [], "spells": [], "items": [], "state": {"damage": 0}}
+
+# A free-rules item as the Gear tab adds it, equipped unless said, and attuned (the others' attunement
+# ended: three slots). Its id.
+func add(ch: Dictionary, name: String, wear := true) -> String:
+	var d: Dictionary = SRD.find(name, str(ch.meta.rules))
+	ok("%s %s is in the free rules" % [ch.meta.rules, name], not d.is_empty(), name)
+	if d.is_empty():
+		d = {"name": name, "type": "Potion"}
+	d["equipped"] = wear
+	if d.get("charges") is int:
+		d["charges"] = int(d.charges)
+	var id := Play.add_item(ch, d)
+	if d.get("requiresAttunement", false):
+		for it in ch.items:  # three attunement slots: the newest item gets one
+			if it.get("attuned", false):
+				Play.set_attuned(ch, str(it.id), false)
+		Play.set_attuned(ch, id, true)
+	return id
+
+func speed(c: Dictionary, k: String) -> int:
+	for s in c.speeds:
+		if s.type == k:
+			return int(s.value)
+	return 0
+
+func row(ch: Dictionary, name: String) -> Dictionary:
+	for e in Bonus.options(ch, Rules.compute(ch)):
+		if str(e.name).begins_with(name):
+			return e
+	return {}
+
+func _init() -> void:
+	for y in ["2014", "2024"]:
+		var ch := hero(y)
+		var c := Rules.compute(ch)
+		var walk0 := speed(c, "walk")
+		ok(y + " walks 30", walk0 == 30, walk0)
+
+		# Flame Tongue: its fire is "if it's ablaze" until it's lit, then sent with the damage.
+		var ft := add(ch, "Flame Tongue (Longsword)" if y == "2014" else "Flame Tongue Longsword")
+		var atk: Dictionary = Rules.compute(ch).attacks.filter(func(a): return str(a.name).begins_with("Flame Tongue"))[0]
+		ok(y + " Flame Tongue out: its fire is an if", str(atk.riders[0].get("if", "")).contains("ablaze"), atk.riders)
+		var br := row(ch, "Flame Tongue")
+		ok(y + " Bonus list: Light the Flame Tongue", br.get("btns", []) == ["Light"] and br.kind == "item_on" and br.on == true, br)
+		ItemPlay.set_switch(ch, Play.item(ch, ft), true)
+		atk = Rules.compute(ch).attacks.filter(func(a): return str(a.name).begins_with("Flame Tongue"))[0]
+		ok(y + " Flame Tongue lit: its fire counts", not atk.riders[0].has("if") and ItemRules.rider_now(atk.riders[0], false, "").go == "yes", atk.riders)
+		ok(y + " Bonus list: Put out", row(ch, "Flame Tongue").get("btns", []) == ["Put out"], row(ch, "Flame Tongue"))
+		ItemPlay.set_switch(ch, Play.item(ch, ft), false)
+		ok(y + " put out: off", not ItemPlay.is_on(ch, ft))
+
+		# Boots of Speed: walking speed doubled while on; opportunity attacks with disadvantage.
+		var bs := add(ch, "Boots of Speed")
+		ItemPlay.set_switch(ch, Play.item(ch, bs), true)
+		ok(y + " Boots of Speed: walk 60", speed(Rules.compute(ch), "walk") == 60, speed(Rules.compute(ch), "walk"))
+		ok(y + " Boots of Speed: opportunity attacks at disadvantage", ItemPlay.opp_dis(ch) == "Boots of Speed")
+		ok(y + " Status lists it", ItemPlay.switches(ch).any(func(w): return str(w.id) == bs and w.on))
+
+		# Not worn: not listed; not attuned: not listed.
+		Play.set_equipped(ch, bs, false)
+		ok(y + " boots in the pack: not a switch", not ItemPlay.switches(ch).any(func(w): return str(w.id) == bs))
+		Play.set_equipped(ch, bs, true)
+
+		# A short rest ends the switches.
+		Play.short_rest(ch)
+		ok(y + " a short rest: the boots are off, walk 30", not ItemPlay.is_on(ch, bs) and speed(Rules.compute(ch), "walk") == 30)
+
+		# Wings of Flying: an action (2024 a Magic action), so not the Bonus list; fly 60.
+		var wg := add(ch, "Wings of Flying")
+		ok(y + " wings: not in the Bonus list", row(ch, "Wings of Flying").is_empty())
+		ItemPlay.set_switch(ch, Play.item(ch, wg), true)
+		ok(y + " wings: fly 60", speed(Rules.compute(ch), "fly") == 60, Rules.compute(ch).speeds)
+		Play.long_rest(ch)
+		ok(y + " a long rest: no wings", speed(Rules.compute(ch), "fly") == 0)
+
+		# Ring of Invisibility: Invisible while on; becoming visible is a bonus action (both years);
+		# 2014's ends when you attack, 2024's doesn't.
+		var ri := add(ch, "Ring of Invisibility")
+		ItemPlay.set_switch(ch, Play.item(ch, ri), true)
+		ok(y + " ring: Invisible", "Invisible" in Play.conditions(ch), Play.conditions(ch))
+		ok(y + " ring: Become visible is a bonus action", row(ch, "Ring of Invisibility").get("btns", []) == ["Become visible"], row(ch, "Ring of Invisibility"))
+		var broke := ItemPlay.broken_by(ch, "attack")
+		if y == "2014":
+			ok("2014 ring: attacking ends it", broke == ["Ring of Invisibility"] and not ("Invisible" in Play.conditions(ch)), [broke, Play.conditions(ch)])
+		else:
+			ok("2024 ring: attacking doesn't end it", broke.is_empty() and "Invisible" in Play.conditions(ch), [broke, Play.conditions(ch)])
+			ItemPlay.set_switch(ch, Play.item(ch, ri), false)
+			ok("2024 ring off: visible", not ("Invisible" in Play.conditions(ch)))
+
+		# Gem of Seeing: one charge for truesight 120; none left, nothing.
+		var gm := add(ch, "Gem of Seeing", false)
+		var gi: Dictionary = Play.item(ch, gm)
+		ok(y + " gem: charges 3", gi.get("charges") is Dictionary and int(gi.charges.max) == 3, gi.get("charges"))
+		ItemPlay.set_switch(ch, gi, true)
+		var ts: Array = Rules.compute(ch).senses.filter(func(x): return x.name == "Truesight")
+		ok(y + " gem (carried, attuned): truesight 120, a charge spent", ts.size() == 1 and int(ts[0].value) == 120 and int(gi.charges.used) == 1, [ts, gi.charges])
+		ItemPlay.set_switch(ch, gi, false)
+		gi.charges["used"] = 3
+		ok(y + " gem: no charges left", ItemPlay.set_switch(ch, gi, true).begins_with("No charges") and not ItemPlay.is_on(ch, gm))
+
+		# Robe of Scintillating Colors: attacks against you at disadvantage (the DM's card).
+		var rb := add(ch, "Robe of Scintillating Colors")
+		ItemPlay.set_switch(ch, Play.item(ch, rb), true)
+		ok(y + " robe: disadvantage against you", ItemRules.against_you(ch, false, [], "Tess").dis.has("Tess's Robe of Scintillating Colors"), ItemRules.against_you(ch, false, [], "Tess"))
+		ok(y + " robe: until the end of your next turn (1 round)", ItemPlay.prune(ch, "f1", 0).is_empty())
+		Play.long_rest(ch)
+
+		# Potions that last.
+		ch.state["damage"] = 0
+		var gs := add(ch, "Potion of Hill Giant Strength" if y == "2014" else "Potion of Giant Strength", false)
+		var r: Dictionary = ItemPlay.drink(ch, Play.item(ch, gs))
+		ok(y + " Giant Strength: STR 21", int(Rules.compute(ch).abilities.str.score) == 21, Rules.compute(ch).abilities.str)
+		ok(y + " in play with its time", ItemPlay.time_line(ch, r.rec).begins_with("1 hour · since "), ItemPlay.time_line(ch, r.rec))
+		if y == "2024":
+			ok("2024 Giant Strength with no giant named: says so", ItemPlay.text_of(ch, r.rec).contains("doesn't say which giant"), ItemPlay.text_of(ch, r.rec))
+			var fire := {"name": "Potion of Giant Strength (Fire)", "id": "x"}
+			ok("2024 Giant Strength (Fire): 25", ItemPlay.giant_score(fire.name) == 25)
+		Play.short_rest(ch)
+		ok(y + " a short rest (an hour) ends it", int(Rules.compute(ch).abilities.str.score) == 14)
+
+		var pr := {"name": "Potion of Resistance (Fire)", "id": "pr", "type": "Potion", "quantity": 1}
+		ItemPlay.drink(ch, pr)
+		ok(y + " Resistance (Fire): resistance to fire", "Fire" in Rules.compute(ch).defenses.resistances, Rules.compute(ch).defenses.resistances)
+		var pr2 := {"name": "Potion of Resistance", "id": "pr2", "type": "Potion", "quantity": 1}
+		ItemPlay.drink(ch, pr2, "Cold")
+		ok(y + " Resistance, the DM's pick (Cold): only the last one drunk", "Cold" in Rules.compute(ch).defenses.resistances and not ("Fire" in Rules.compute(ch).defenses.resistances), Rules.compute(ch).defenses.resistances)
+		Play.long_rest(ch)
+
+		var ac0 := int(Rules.compute(ch).armorClass.total)
+		var sp := add(ch, "Potion of Speed", false)
+		ItemPlay.drink(ch, Play.item(ch, sp), "", "fight1", 2)
+		var c2 := Rules.compute(ch)
+		ok(y + " Speed: +2 AC, walk 60", int(c2.armorClass.total) == ac0 + 2 and speed(c2, "walk") == 60, [c2.armorClass.total, speed(c2, "walk")])
+		ok(y + " Speed: advantage on DEX saves", Play.d20_effects(ch, "save", "dex").adv.has("Potion of Speed"), Play.d20_effects(ch, "save", "dex"))
+		ok(y + " Speed: Haste's extra action", ItemPlay.haste(ch) == "Potion of Speed")
+		ok(y + " Speed: 8 rounds left in round 4", ItemPlay.time_line(ch, ItemPlay.records(ch)[0], "fight1", 4) == "8 rounds left", ItemPlay.time_line(ch, ItemPlay.records(ch)[0], "fight1", 4))
+		var end: Dictionary = Play.end_of_fight(ch, "fight1")
+		ok(y + " the fight's end ends it", "Potion of Speed" in end.ended and ItemPlay.haste(ch) == "", end.ended)
+		Play.undo_end_of_fight(ch, end.undo)
+		ok(y + " Keep them: back on", ItemPlay.haste(ch) == "Potion of Speed")
+		ok(y + " 10 rounds in: gone", ItemPlay.prune(ch, "fight1", 12) == ["Potion of Speed"] and ItemPlay.haste(ch) == "")
+
+		var he := add(ch, "Potion of Heroism", false)
+		r = ItemPlay.drink(ch, Play.item(ch, he))
+		ok(y + " Heroism: 10 temp HP to give, Bless on", int(r.temp) == 10 and ItemPlay.bless(ch) == "Potion of Heroism")
+		Play.long_rest(ch)
+
+		var gr := add(ch, "Potion of Growth", false)
+		r = ItemPlay.drink(ch, Play.item(ch, gr))
+		ok(y + " Growth: advantage on Strength checks and saves", Play.d20_effects(ch, "check", "str").adv.has("Potion of Growth") and Play.d20_effects(ch, "save", "str").adv.has("Potion of Growth"))
+		ok(y + " Growth: +1d4 with weapons", ItemPlay.weapon_dice(ch) == [{"name": "Potion of Growth", "dice": "1d4"}], ItemPlay.weapon_dice(ch))
+		if y == "2014":
+			ok("2014 Growth: 1d4 hours, rolled", float(r.hours) >= 1.0 and float(r.hours) <= 4.0 and ItemPlay.text_of(ch, r.rec).begins_with("Enlarged for "), [r.hours, ItemPlay.text_of(ch, r.rec)])
+		else:
+			ok("2024 Growth: 10 minutes", ItemPlay.text_of(ch, r.rec).begins_with("Enlarged for 10 minutes"), ItemPlay.text_of(ch, r.rec))
+		Play.long_rest(ch)
+
+		var iv := add(ch, "Potion of Invisibility", false)
+		ItemPlay.drink(ch, Play.item(ch, iv))
+		ok(y + " Invisibility: Invisible", "Invisible" in Play.conditions(ch))
+		ok(y + " casting ends it", ItemPlay.broken_by(ch, "cast") == ["Potion of Invisibility"] and not ("Invisible" in Play.conditions(ch)))
+
+		# The Bonus list: a potion that lasts is the bonus action in 2024, the Action in 2014.
+		var pot := row(ch, "Potion of Invisibility")
+		ok(y + " Bonus list: the potion, Drink", pot.get("btns", []) == ["Drink"] and pot.get("lasting", false), pot)
+		ok(y + " its turn: %s" % ("the Action" if y == "2014" else "a bonus action"), str(pot.get("turn", "")) == ("action" if y == "2014" else "bonus"), pot.get("turn"))
+		var dm := add(ch, "Potion of Diminution", false)
+		ItemPlay.drink(ch, Play.item(ch, dm))
+		ok(y + " Diminution: disadvantage on Strength saves", Play.d20_effects(ch, "save", "str").dis.has("Potion of Diminution"))
+		ok(y + " the Diminution line says 1d4 hours", row(ch, "Potion of Diminution").get("line", "").contains("1d4 hours"), row(ch, "Potion of Diminution").get("line"))
+		Play.long_rest(ch)
+		ok(y + " a long rest: nothing in play", ItemPlay.records(ch).is_empty())
+
+	# Every switch and potion has its text in both years.
+	for y in ["2014", "2024"]:
+		for k in ItemPlay.SWITCHES:
+			var e := ItemPlay.switch_entry(k, y)
+			ok("%s %s: text and turns" % [y, k], str(e.get("text", "")) != "" and str(e.get("on", "")) in ["bonus", "action", "free"] and str(e.get("off", "")) in ["bonus", "action", "free"], e)
+		for k in ItemPlay.POTIONS:
+			ok("%s %s: text" % [y, k], str(ItemPlay.potion_entry(k, y).get("text", "")) != "")
+
+	print("item_play: ", "all passed" if fails == 0 else "%d failed" % fails)
+	quit(1 if fails else 0)

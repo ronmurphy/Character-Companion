@@ -1,0 +1,435 @@
+# Items in play: the magic items you switch on and the potions that last (the user's picks,
+# 2026-12-13). Switches: A+B in mockups/shots/app/item-switch-options.jpg, "if the item is turned
+# on or off, and it's a bonus action, list it in the bonus actions". Potions: A in
+# drink-options.jpg, "that lasts, status (items in play) and if it applies, listed as a bonus
+# action". Each is on the Status card's ITEMS IN PLAY (ui/sheet.gd) with End, and while it's on the
+# sheet counts it: speeds, senses, resistances, AC, Strength, advantage, the Invisible condition,
+# Flame Tongue's fire, Bless's d4, Haste's extra action.
+# From SRD 5.1 (2014) and SRD 5.2 (2024), CC-BY-4.0; each line checked against that year's text in
+# data/srd_magic_items.json.
+#
+# Stored in state.itemsOn: [{key, kind ("switch" | "potion"), id (the item's), name, fam, at (the
+# clock), fight, round, rounds (a minute or less: ends with the fight), hours, pick, score}].
+extends RefCounted
+
+const U := preload("res://core/util.gd")
+const Edition := preload("res://core/edition.gd")
+const ItemRules := preload("res://core/item_rules.gd")
+
+# An entry's fields (all optional), by family, under "all" and a year ("2014" / "2024" add to or
+# replace "all"'s):
+#   on / off: what switching it on / off takes: "bonus" (a bonus action: the turn's Bonus list),
+#     "action" (2014 an action, 2024 a Magic action: the turn's "Use an object" list), "free".
+#   verbs: [switch on, switch off] · state: a word for it while on ("ablaze")
+#   mods: modifiers as core/item_rules.gd WORN's rows ([type, subType, value, more]); a "multiply"
+#     of "speed-walking" doubles your walking speed (core/engine.gd).
+#   adv / dis: [[kind ("attack", "check", "save"), ability ("" any)]] on d20 rolls (core/play.gd).
+#   cond: a condition it gives while on · breaks: what ends it early ("attack", "cast", "damage")
+#   charge: charges spent to switch it on · carried: works from the pack (not only when equipped)
+#   rounds: lasts this many rounds (a minute or less) · hours: lasts this long (a short rest, an
+#     hour, ends what lasts an hour or less) · hours_dice: rolled when drunk ("1d4")
+#   temp: temporary hit points · bless: Bless's d4 on attack rolls and saves · haste: Haste's extra
+#   action · against: disadvantage on attacks against you · opp_dis: on opportunity attacks
+#   fire: the weapon's own extra damage (core/item_rules.gd RIDERS) counts only while it's on
+#   weapon_dice: more damage on weapon hits (Growth's 1d4) · pick: a damage type (Resistance)
+#   score: Strength set by the giant in the name · text: what it does, in short
+const SWITCHES := {
+	"Flame Tongue": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Light", "Put out"], "state": "ablaze", "fire": true,
+		"text": "Ablaze: +2d6 fire on every hit, and bright light 40 ft (dim 40 ft more). Until you put it out (a bonus action), drop it or sheathe it."}},
+	"Sun Blade": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Bring out the blade", "Let the blade go"], "state": "blade out",
+		"text": "The blade of radiance is out: a longsword with Finesse that deals radiant damage, +1d8 radiant on undead, and sunlight 15 ft (dim 15 ft more)."}},
+	"Boots of Speed": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Click the heels", "Click them again"], "state": "on",
+		"mods": [["multiply", "speed-walking", 2]], "opp_dis": true,
+		"text": "Your walking speed doubles, and opportunity attacks against you have disadvantage. 10 minutes of it in all, then not again until a long rest."}},
+	"Animated Shield": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Animate", "Take it back"], "state": "hovering", "rounds": 10,
+		"text": "It hovers in your space and protects you as if you held it: your hands are free. For 1 minute, until you end it (a bonus action), or until you're incapacitated."}},
+	"Winged Boots": {"2014": {"on": "free", "off": "free", "verbs": ["Fly", "Land"], "state": "flying", "mods": [["set", "innate-speed-flying", "walk"]],
+			"text": "A flying speed equal to your walking speed. 4 hours of flight in all (each flight uses at least 1 minute); 2 hours come back for every 12 the boots aren't used."},
+		"2024": {"on": "action", "off": "free", "verbs": ["Fly", "Land"], "state": "flying", "charge": 1, "hours": 1, "mods": [["set", "innate-speed-flying", 30]],
+			"text": "A Fly Speed of 30 ft for 1 hour (1 of the boots' 4 charges; 1d4 come back at dawn). Flying when it ends: you descend 30 ft a round until you land."}},
+	"Wings of Flying": {"all": {"on": "action", "off": "action", "verbs": ["Spread the wings", "Fold them away"], "state": "flying", "hours": 1,
+		"mods": [["set", "innate-speed-flying", 60]],
+		"text": "A flying speed of 60 ft for 1 hour, or until you end it (an action). When the wings go, you can't use them again for 1d12 hours."}},
+	"Ring of Invisibility": {"2014": {"on": "action", "off": "bonus", "verbs": ["Turn invisible", "Become visible"], "state": "invisible", "cond": "Invisible",
+			"breaks": ["attack", "cast"],
+			"text": "Invisible, with what you wear and carry, until you attack or cast a spell, take the ring off, or become visible (a bonus action)."},
+		"2024": {"on": "action", "off": "bonus", "verbs": ["Turn invisible", "Become visible"], "state": "invisible", "cond": "Invisible",
+			"text": "Invisible until you take the ring off or become visible again (a Bonus Action)."}},
+	"Broom of Flying": {"2014": {"on": "free", "off": "free", "verbs": ["Ride it", "Land"], "state": "flying", "carried": true, "mods": [["set", "innate-speed-flying", 50]],
+			"text": "Astride it, after its command word: a flying speed of 50 ft (30 ft carrying over 200 lb). It stops hovering when you land."},
+		"2024": {"on": "action", "off": "free", "verbs": ["Ride it", "Land"], "state": "flying", "carried": true, "mods": [["set", "innate-speed-flying", 50]],
+			"text": "Astride it (a Magic action): a Fly Speed of 50 ft (30 ft carrying over 200 lb). It stops hovering when you land or stop riding it."}},
+	"Cloak of the Bat": {"all": {"on": "free", "off": "free", "verbs": ["Fly", "Land"], "state": "flying", "mods": [["set", "innate-speed-flying", 40]],
+		"text": "In dim light or darkness, gripping the cloak's edges: a flying speed of 40 ft. Lost if you let go or leave the dark."}},
+	"Gem of Seeing": {"all": {"on": "action", "off": "free", "verbs": ["Look through it", "Put it away"], "state": "seeing", "charge": 1, "carried": true, "hours": 0.17,
+		"mods": [["sense", "truesight", 120]],
+		"text": "Truesight out to 120 ft for 10 minutes, while you peer through the gem (1 charge)."}},
+	"Robe of Scintillating Colors": {"all": {"on": "action", "off": "free", "verbs": ["Dazzle", "Stop"], "state": "dazzling", "charge": 1, "rounds": 1, "against": true,
+		"text": "Until the end of your next turn: bright light 30 ft (dim 30 ft more), and creatures that can see you have disadvantage on attacks against you. Those in the bright light who see it start: DC 15 Wisdom save or stunned until it ends (the DM rolls)."}},
+	"Ring of X-ray Vision": {"all": {"on": "action", "off": "free", "verbs": ["See through walls", "Stop"], "state": "x-ray", "rounds": 10,
+		"text": "X-ray vision out to 30 ft for 1 minute. Using it again before a long rest: a DC 15 Constitution save or 1 level of exhaustion."}},
+}
+
+# Potions and oils whose effect lasts (healing potions heal at once: core/bonus.gd).
+const POTIONS := {
+	"Potion of Climbing": {"all": {"hours": 1, "mods": [["set", "innate-speed-climbing", "walk"], ["advantage", "athletics", null, {"restriction": "to climb"}]],
+		"text": "A climbing speed equal to your walking speed, and advantage on Strength (Athletics) checks to climb, for 1 hour."}},
+	"Potion of Flying": {"all": {"hours": 1, "mods": [["set", "innate-speed-flying", "walk"]],
+		"text": "A flying speed equal to your walking speed for 1 hour, and you can hover. In the air when it ends: you fall."}},
+	"Potion of Invisibility": {"2014": {"hours": 1, "cond": "Invisible", "breaks": ["attack", "cast"],
+			"text": "Invisible for 1 hour, with what you wear and carry. It ends early if you attack or cast a spell."},
+		"2024": {"hours": 1, "cond": "Invisible", "breaks": ["attack", "cast", "damage"],
+			"text": "Invisible for 1 hour. It ends early if you make an attack roll, deal damage, or cast a spell."}},
+	"Potion of Heroism": {"all": {"hours": 1, "temp": 10, "bless": true,
+		"text": "10 temporary hit points, and Bless for 1 hour (no concentration): a d4 added to your attack rolls and saving throws."}},
+	"Potion of Speed": {"2014": {"rounds": 10, "haste": true, "adv": [["save", "dex"]], "mods": [["bonus", "armor-class", 2], ["multiply", "speed-walking", 2]],
+			"text": "Haste for 1 minute (no concentration): +2 AC, advantage on Dexterity saves, double speed, and one more action each turn (one weapon attack, Dash, Disengage, Hide or Use an Object). When it ends, you can't move or act until after your next turn."},
+		"2024": {"rounds": 10, "haste": true, "adv": [["save", "dex"]], "mods": [["bonus", "armor-class", 2], ["multiply", "speed-walking", 2]],
+			"text": "Haste for 1 minute (no concentration): +2 AC, Advantage on Dexterity saves, double Speed, and one more action each turn (one weapon attack, Dash, Disengage, Hide or Utilize). No lethargy when it ends."}},
+	"Potion of Growth": {"2014": {"hours_dice": "1d4", "adv": [["check", "str"], ["save", "str"]], "weapon_dice": "1d4",
+			"text": "Enlarged for %s (no concentration): one size larger, advantage on Strength checks and saves, +1d4 damage with your weapons."},
+		"2024": {"hours": 0.17, "adv": [["check", "str"], ["save", "str"]], "weapon_dice": "1d4",
+			"text": "Enlarged for 10 minutes (no concentration): one size larger, Advantage on Strength checks and saves, +1d4 damage with your weapons."}},
+	"Potion of Diminution": {"all": {"hours_dice": "1d4", "dis": [["check", "str"], ["save", "str"]],
+		"text": "Reduced for %s (no concentration): one size smaller, disadvantage on Strength checks and saves, and your weapons deal 1d4 less damage (at least 1)."}},
+	"Potion of Water Breathing": {"2014": {"hours": 1, "text": "You can breathe underwater for 1 hour."},
+		"2024": {"hours": 24, "text": "You can breathe underwater for 24 hours."}},
+	"Potion of Gaseous Form": {"2014": {"hours": 1, "adv": [["save", "str"], ["save", "dex"], ["save", "con"]], "mods": [["resistance", "nonmagical-damage", null]],
+			"text": "Gaseous Form for 1 hour (no concentration), or until you end it (a bonus action): your only speed is flying 10 ft; resistance to nonmagical damage; advantage on Strength, Dexterity and Constitution saves; you can't talk, attack, cast spells or handle objects."},
+		"2024": {"hours": 1, "adv": [["save", "str"], ["save", "dex"], ["save", "con"]],
+			"mods": [["resistance", "bludgeoning", null], ["resistance", "piercing", null], ["resistance", "slashing", null], ["immunity", "prone", null]],
+			"text": "Gaseous Form for 1 hour (no Concentration), or until you end it (a Bonus Action): a Fly Speed of 10 ft (you hover) and no other; Resistance to Bludgeoning, Piercing and Slashing damage; immune to Prone; Advantage on Strength, Dexterity and Constitution saves; you can't attack or cast spells."}},
+	"Potion of Resistance": {"all": {"hours": 1, "pick": true, "text": "Resistance to %s damage for 1 hour."}},
+	"Potion of Giant Strength": {"all": {"hours": 1, "score": true, "text": "Strength %d for 1 hour (no change if yours is that or higher)."}},
+	"Potion of Mind Reading": {"2014": {"rounds": 10, "text": "Detect Thoughts (save DC 13), as the spell: 1 minute."},
+		"2024": {"hours": 0.17, "text": "Detect Thoughts (save DC 13) for 10 minutes (no Concentration)."}},
+	"Oil of Slipperiness": {"all": {"hours": 8, "text": "Freedom of Movement for 8 hours (applying it takes 10 minutes)."}},
+	"Oil of Etherealness": {"all": {"hours": 1, "text": "Etherealness for 1 hour (applying it takes 10 minutes)."}},
+}
+const GIANTS := {"hill": 21, "frost": 23, "stone": 23, "fire": 25, "cloud": 27, "storm": 29}
+
+static func _st(ch: Dictionary) -> Dictionary:
+	if not (ch.get("state") is Dictionary):
+		ch["state"] = {}
+	return ch.state
+
+static func year_of(ch: Dictionary) -> String:
+	return "2024" if Edition.of(ch) == "2024" else "2014"
+
+# An entry for a year: "all", then the year's fields over it.
+static func _entry(table: Dictionary, fam: String, year: String) -> Dictionary:
+	var e: Dictionary = table.get(fam, {})
+	if e.is_empty():
+		return {}
+	var out: Dictionary = (e.get("all", {}) as Dictionary).duplicate(true)
+	out.merge(e.get(year, {}), true)
+	return out
+
+# Which SWITCHES family an item's name is ("Flame Tongue (Longsword)", "Flame Tongue Shortsword"), or "".
+static func switch_fam(name: String) -> String:
+	for k in SWITCHES:
+		if name.strip_edges().begins_with(k):
+			return k
+	return ""
+
+# Which POTIONS family ("Potion of Hill Giant Strength" and "Potion of Giant Strength (fire)" are
+# "Potion of Giant Strength"), or "".
+static func potion_fam(name: String) -> String:
+	var n := name.strip_edges()
+	if RegEx.create_from_string("^Potion of (\\w+ )?Giant Strength").search(n) != null:
+		return "Potion of Giant Strength"
+	for k in POTIONS:
+		if n.begins_with(k):
+			return k
+	return ""
+
+static func switch_entry(fam: String, year: String) -> Dictionary:
+	return _entry(SWITCHES, fam, year)
+
+static func potion_entry(fam: String, year: String) -> Dictionary:
+	return _entry(POTIONS, fam, year)
+
+# Is it a potion or oil that lasts (Drink puts it in play)?
+static func lasts(it: Dictionary) -> bool:
+	return potion_fam(str(it.get("name", ""))) != ""
+
+# Strength from a giant's potion by the giant in its name; hill when the name doesn't say.
+static func giant_score(name: String) -> int:
+	var n := name.to_lower()
+	for g in GIANTS:
+		if n.contains(g):
+			return int(GIANTS[g])
+	return 21
+
+static func _no_giant(name: String) -> String:
+	for g in GIANTS:
+		if name.to_lower().contains(g):
+			return ""
+	return " A hill giant's: the name doesn't say which giant (your DM can name it in the item, as \"Potion of Giant Strength (Fire)\")."
+
+# ---------- what's on ----------
+
+static func records(ch: Dictionary) -> Array:
+	return U.ag(_st(ch), "itemsOn").filter(func(r): return r is Dictionary)
+
+static func _put(ch: Dictionary, list: Array) -> void:
+	_st(ch)["itemsOn"] = list
+
+static func entry_of(ch: Dictionary, r: Dictionary) -> Dictionary:
+	var y := str(r.get("year", year_of(ch)))
+	return switch_entry(str(r.fam), y) if str(r.get("kind", "")) == "switch" else potion_entry(str(r.fam), y)
+
+# The switches this character has, usable now (equipped, or carried for the broom and the gem;
+# attuned when it needs it): [{id, name, fam, e, on}], in the gear's order.
+static func switches(ch: Dictionary) -> Array:
+	var y := year_of(ch)
+	var out := []
+	for it in U.ag(ch, "items"):
+		var fam := switch_fam(str(it.get("name", "")))
+		if fam == "" or int(U.num(it.get("quantity", 1))) <= 0:
+			continue
+		var e := switch_entry(fam, y)
+		if U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
+			continue
+		if not U.truthy(it.get("equipped")) and not e.get("carried", false):
+			continue
+		out.append({"id": str(it.get("id", "")), "name": str(it.get("name", "")), "fam": fam, "e": e, "on": is_on(ch, str(it.get("id", "")))})
+	return out
+
+static func is_on(ch: Dictionary, id: String) -> bool:
+	return records(ch).any(func(r): return str(r.get("kind", "")) == "switch" and str(r.get("id", "")) == id)
+
+# Switch an item on or off. Returns what the player should hear ("" if nothing): no charges left,
+# the condition it gave or took away.
+static func set_switch(ch: Dictionary, it: Dictionary, on: bool, fight_id := "", round := 0) -> String:
+	var id := str(it.get("id", ""))
+	var fam := switch_fam(str(it.get("name", "")))
+	var e := switch_entry(fam, year_of(ch))
+	if e.is_empty():
+		return ""
+	if not on:
+		var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "switch" and str(r.get("id", "")) == id)
+		_put(ch, records(ch).filter(func(r): return not (r in gone)))
+		return _conds_after(ch, gone)
+	if is_on(ch, id):
+		return ""
+	if int(e.get("charge", 0)) > 0:
+		var c = it.get("charges")
+		if c is Dictionary and U.num(c.get("max")) > 0:
+			if int(U.num(c.max)) - int(U.num(c.get("used"))) < int(e.charge):
+				return "No charges left: %s." % (str(c.get("resetText", "")) if str(c.get("resetText", "")) != "" else "they come back at dawn")
+			c["used"] = int(U.num(c.get("used"))) + int(e.charge)
+	var r := {"key": "sw:" + id, "kind": "switch", "id": id, "name": str(it.get("name", "")), "fam": fam, "year": year_of(ch),
+		"at": int(Time.get_unix_time_from_system()), "fight": fight_id, "round": round, "rounds": int(e.get("rounds", 0)), "hours": float(e.get("hours", 0))}
+	_put(ch, records(ch) + [r])
+	return _cond_on(ch, e)
+
+# Drink a potion that lasts (one is used up by the caller): in play from now. pick: the damage type
+# for Resistance (the DM's choice). Returns {said, temp (temporary HP to give), hours (rolled), rec}.
+static func drink(ch: Dictionary, it: Dictionary, pick := "", fight_id := "", round := 0) -> Dictionary:
+	var name := str(it.get("name", ""))
+	var fam := potion_fam(name)
+	var e := potion_entry(fam, year_of(ch))
+	if e.is_empty():
+		return {"said": "", "temp": 0}
+	var r := {"key": "po:%s:%d" % [fam, Time.get_ticks_usec()], "kind": "potion", "id": str(it.get("id", "")), "name": name, "fam": fam, "year": year_of(ch),
+		"at": int(Time.get_unix_time_from_system()), "fight": fight_id, "round": round, "rounds": int(e.get("rounds", 0)), "hours": float(e.get("hours", 0))}
+	if str(e.get("hours_dice", "")) != "":
+		r.hours = float(randi_range(1, 4))  # 1d4 hours
+	if e.get("pick", false):
+		r["pick"] = pick if pick != "" else ItemRules.picked(it)
+	if e.get("score", false):
+		r["score"] = giant_score(name)
+	var out := {"said": _cond_on(ch, e), "temp": 0, "hours": r.hours, "rec": r}
+	# One of a kind at a time: drinking the same potion again starts it over.
+	_put(ch, records(ch).filter(func(x): return not (str(x.get("kind", "")) == "potion" and str(x.get("fam", "")) == fam)) + [r])
+	if int(e.get("temp", 0)) > 0:
+		out.temp = int(e.temp)
+	return out
+
+static func _cond_on(ch: Dictionary, e: Dictionary) -> String:
+	var c := str(e.get("cond", ""))
+	if c == "":
+		return ""
+	var Play = load("res://core/play.gd")
+	if not (c in Play.conditions(ch)):
+		return str(Play.set_condition(ch, c, true))
+	return ""
+
+# After some went: the conditions they gave, unless something still on gives them too.
+static func _conds_after(ch: Dictionary, gone: Array) -> String:
+	var Play = load("res://core/play.gd")
+	var still := {}
+	for r in records(ch):
+		var c := str(entry_of(ch, r).get("cond", ""))
+		if c != "":
+			still[c] = true
+	var said := []
+	for r in gone:
+		var c := str(entry_of(ch, r).get("cond", ""))
+		if c != "" and not still.has(c) and c in Play.conditions(ch):
+			Play.set_condition(ch, c, false)
+			said.append("You're no longer %s." % c.to_lower())
+	return " ".join(said)
+
+# End one (End on its card). Returns what's said about a condition it took away.
+static func end(ch: Dictionary, key: String) -> String:
+	var gone := records(ch).filter(func(r): return str(r.get("key", "")) == key)
+	_put(ch, records(ch).filter(func(r): return str(r.get("key", "")) != key))
+	return _conds_after(ch, gone)
+
+# What has run out: a minute or less, by the fight's rounds, or (out of a fight) by the clock.
+# Removed; their names returned.
+static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
+	var now := int(Time.get_unix_time_from_system())
+	var gone := records(ch).filter(func(r):
+		var n := int(r.get("rounds", 0))
+		if n <= 0:
+			return false
+		if str(r.get("fight", "")) != "":
+			return str(r.fight) == fight_id and round >= 0 and round - int(r.get("round", 0)) >= n
+		return now - int(r.get("at", now)) >= n * 6)
+	if gone.is_empty():
+		return []
+	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	_conds_after(ch, gone)
+	return gone.map(func(r): return str(r.name))
+
+# The fight is over: what lasts a minute or less ends with it. Returns the records (for an undo).
+static func end_of_fight(ch: Dictionary, fight_id: String) -> Array:
+	var gone := records(ch).filter(func(r): return int(r.get("rounds", 0)) > 0 and fight_id != "" and str(r.get("fight", "")) == fight_id)
+	if gone.size():
+		_put(ch, records(ch).filter(func(r): return not (r in gone)))
+		_conds_after(ch, gone)
+	return gone
+
+static func undo_end(ch: Dictionary, back: Array) -> void:
+	_put(ch, records(ch) + back)
+	for r in back:
+		_cond_on(ch, entry_of(ch, r))
+
+# A rest: a long one ends everything; a short one (an hour) what lasts an hour or less, and the
+# switches (a flame put out, boots stopped).
+static func rest(ch: Dictionary, long: bool) -> void:
+	var gone := records(ch).filter(func(r): return long or str(r.get("kind", "")) == "switch" or float(r.get("hours", 0)) <= 1.0)
+	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	_conds_after(ch, gone)
+
+# You attacked, cast a spell or dealt damage: Invisibility that ends on it ends. Names ended.
+static func broken_by(ch: Dictionary, what: String) -> Array:
+	var gone := records(ch).filter(func(r): return what in (entry_of(ch, r).get("breaks", []) as Array))
+	if gone.is_empty():
+		return []
+	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	_conds_after(ch, gone)
+	return gone.map(func(r): return str(r.name))
+
+# ---------- what they do while on ----------
+
+# Their modifiers, as items' (core/engine.gd active_modifiers): speeds, senses, AC, resistances,
+# Strength set by a giant's potion.
+static func mods(ch: Dictionary) -> Array:
+	var out := []
+	for r in records(ch):
+		var e := entry_of(ch, r)
+		var rows: Array = (e.get("mods", []) as Array).duplicate()
+		if str(r.get("pick", "")) != "":
+			rows.append(["resistance", str(r.pick).to_lower(), null])
+		if int(r.get("score", 0)) > 0:
+			rows.append(["set", "strength-score", int(r.score)])
+		for row in rows:
+			out.append(ItemRules._mod(row, str(r.name), false))
+	return out
+
+# Advantage or disadvantage they give on a d20 roll: [the item's name…] (core/play.gd d20_effects).
+static func adv_for(ch: Dictionary, kind: String, ab: String, which := "adv") -> Array:
+	var out := []
+	for r in records(ch):
+		for a in entry_of(ch, r).get(which, []):
+			if a[0] == kind and (a[1] == "" or a[1] == ab) and not (str(r.name) in out):
+				out.append(str(r.name))
+	return out
+
+static func _with(ch: Dictionary, field: String) -> String:
+	for r in records(ch):
+		if entry_of(ch, r).get(field, false):
+			return str(r.name)
+	return ""
+
+static func bless(ch: Dictionary) -> String:
+	return _with(ch, "bless")
+
+static func haste(ch: Dictionary) -> String:
+	return _with(ch, "haste")
+
+static func opp_dis(ch: Dictionary) -> String:
+	return _with(ch, "opp_dis")
+
+# Disadvantage on attacks against you (the DM's card, core/item_rules.gd against_you).
+static func against(ch: Dictionary) -> Array:
+	return records(ch).filter(func(r): return entry_of(ch, r).get("against", false)).map(func(r): return str(r.name))
+
+# More damage on weapon hits (Growth's 1d4): [{name, dice}].
+static func weapon_dice(ch: Dictionary) -> Array:
+	var out := []
+	for r in records(ch):
+		var d := str(entry_of(ch, r).get("weapon_dice", ""))
+		if d != "":
+			out.append({"name": str(r.name), "dice": d})
+	return out
+
+# Is this weapon's own extra damage on now (Flame Tongue ablaze)? True for weapons without a switch.
+static func fire_on(ch: Dictionary, it: Dictionary) -> bool:
+	var fam := switch_fam(str(it.get("name", "")))
+	if fam == "" or not switch_entry(fam, year_of(ch)).get("fire", false):
+		return true
+	return is_on(ch, str(it.get("id", "")))
+
+# ---------- words ----------
+
+# What it does, with its numbers filled in.
+static func text_of(ch: Dictionary, r: Dictionary) -> String:
+	var e := entry_of(ch, r)
+	var t := str(e.get("text", ""))
+	if e.get("pick", false):
+		return t % (str(r.get("pick", "")).to_lower() if str(r.get("pick", "")) != "" else "one damage type (the DM's choice)")
+	if e.get("score", false):
+		return t % int(r.get("score", 21)) + _no_giant(str(r.name))
+	if str(e.get("hours_dice", "")) != "" and t.contains("%s"):
+		return t % _hours(float(r.get("hours", 1)))
+	return t
+
+# What a potion will do, before it's drunk (the Bonus list's line): its type or Strength filled in,
+# "1d4 hours" as the rules say.
+static func preview(ch: Dictionary, it: Dictionary) -> String:
+	var name := str(it.get("name", ""))
+	var fam := potion_fam(name)
+	var e := potion_entry(fam, year_of(ch))
+	var t := str(e.get("text", ""))
+	if e.get("pick", false):
+		var p := ItemRules.picked(it)
+		return t % (p.to_lower() if p != "" else "one damage type (the DM's choice)")
+	if e.get("score", false):
+		return t % giant_score(name) + _no_giant(name)
+	if str(e.get("hours_dice", "")) != "" and t.contains("%s"):
+		return t % (str(e.hours_dice) + " hours")
+	return t
+
+static func _hours(h: float) -> String:
+	if h < 1.0:
+		return "%d minutes" % int(round(h * 60.0))
+	return "1 hour" if h == 1.0 else "%d hours" % int(h)
+
+# Its time, in short: "7 rounds left" in a fight, "1 hour · since 20:42", "" for a switch with no end.
+static func time_line(ch: Dictionary, r: Dictionary, fight_id := "", round := -1) -> String:
+	var n := int(r.get("rounds", 0))
+	if n > 0:
+		if str(r.get("fight", "")) != "" and str(r.fight) == fight_id and round >= 0:
+			var left := n - (round - int(r.get("round", 0)))
+			return "%d round%s left" % [left, "" if left == 1 else "s"]
+		return "1 minute" if n == 10 else ("until the end of your next turn" if n == 1 else "%d rounds" % n)
+	var h := float(r.get("hours", 0))
+	if h <= 0.0:
+		return ""
+	var at := Time.get_datetime_dict_from_unix_time(int(r.get("at", 0)) + int(Time.get_time_zone_from_system().get("bias", 0)) * 60)
+	return "%s · since %02d:%02d" % [_hours(h), int(at.hour), int(at.minute)]

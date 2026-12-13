@@ -194,6 +194,12 @@ for every item. A skill's `advFrom`/`disFrom` must reach the roll (`_roll_check(
 A magic weapon's extra damage on a hit (`RIDERS`: Flame Tongue, Holy Avenger, Vicious…) counts for
 every item too: it rides on the attack (`atk.riders`) and `sheet.gd _rider_roll` rolls it, sending
 it to the DM only when the aimed-at creature's stat block proves it counts. Check a new rule against both years' text in `srd_magic_items.json`; `tests/item_rules_check.gd`.
+Items you switch on (Flame Tongue, Boots of Speed, wings) and potions that last (Giant Strength,
+Speed, Invisibility) are `core/item_play.gd` (`SWITCHES`, `POTIONS`; on in `state.itemsOn`): Status
+lists them under ITEMS IN PLAY, a bonus-action one is in the turn's Bonus list, an action one in
+"Use an object" (the user's picks, 2026-12-13). While on they reach the sheet as modifiers
+(`ItemPlay.mods` in `active_modifiers`) and the d20 rolls (`ItemPlay.adv_for` in `d20_effects`);
+rests and the fight's end end them. `tests/item_play_check.gd`.
 
 **On the device**
 

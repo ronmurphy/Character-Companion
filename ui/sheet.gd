@@ -36,6 +36,7 @@ const MapStill := preload("res://ui/map_still.gd")
 const TableButton := preload("res://ui/table_button.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const ItemRules := preload("res://core/item_rules.gd")
+const ItemPlay := preload("res://core/item_play.gd")
 const InApp := preload("res://core/in_app.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
@@ -327,6 +328,12 @@ func status_list() -> Array:
 		out.append({"key": "concentration", "name": "Concentrating on " + conc, "col": t.success, "info": _conc_info})
 	for n in Effects.active(ch):
 		out.append({"key": str(Effects.TOGGLES.get(n, {}).get("icon", "effect")), "name": "Raging" if n == "Rage" else n, "col": FX_COL, "info": _fx_info.bind(n)})
+	# Items in play (core/item_play.gd): switched on, or drunk and lasting. What has run out goes first.
+	if ItemPlay.prune(ch, _fight_id(), _fight_round()).size():
+		_changed_quiet.call_deferred()
+	for r in ItemPlay.records(ch):
+		var word := str(ItemPlay.entry_of(ch, r).get("state", "")) if str(r.kind) == "switch" else ItemPlay.time_line(ch, r, _fight_id(), _fight_round())
+		out.append({"key": "effect", "name": str(r.name) + ((": " + word) if word != "" else ""), "col": FX_COL, "info": _item_on_info.bind(str(r.key))})
 	var shp := Play.shape(ch)
 	if not shp.is_empty():
 		out.append({"key": "effect", "name": "Wild Shape: " + str(shp.get("name", "")), "col": FX_COL, "info": _shape_info})
@@ -524,6 +531,22 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 		v.add_child(K.L("ABILITIES IN PLAY", t.fb, 11, t.text2))
 		v.add_child(_chip_flow(fx.map(func(n): return _toggle(n, Effects.is_on(ch, n), FX_COL, again.bind("fx:" + n, not Effects.is_on(ch, n)), str(Effects.TOGGLES[n].get("icon", "effect"))))))
 		v.add_child(_small("While on, the app counts it: resistances when the DM's damage comes, advantage on rolls, extra damage. A rest ends it."))
+	# Items in play (core/item_play.gd; the user's pick A, 2026-12-13): the items this character can
+	# switch on, and the potions drunk that still last.
+	var sws := ItemPlay.switches(ch)
+	var pots := ItemPlay.records(ch).filter(func(r): return str(r.kind) == "potion")
+	if sws.size() or pots.size():
+		v.add_child(K.L("ITEMS IN PLAY", t.fb, 11, t.text2))
+		var chips := []
+		for w in sws:
+			chips.append(_toggle(str(w.name), w.on, FX_COL, func():
+				item_switch(str(w.id), not w.on)
+				_fill_status_menu(v), "effect"))
+		for r in pots:
+			var tl := ItemPlay.time_line(ch, r, _fight_id(), _fight_round())
+			chips.append(_toggle(str(r.name) + ((" · " + tl) if tl != "" else ""), true, FX_COL, _item_on_info.bind(str(r.key)), "effect"))
+		v.add_child(_chip_flow(chips))
+		v.add_child(_small("While on, the app counts it: speed, AC, resistances, Strength, advantage, Invisible, extra damage. A tap here switches it without using your turn; in a fight, the Bonus list (or Use an object) marks what it takes. A rest ends it."))
 	# Wild Shape (a druid): the beasts (ui/wild_shape.gd)
 	if Play.druid_level(ch) >= 2:
 		v.add_child(K.L("WILD SHAPE", t.fb, 11, t.text2))
@@ -691,6 +714,68 @@ func _shape_info() -> void:
 
 func _fx_info(n: String) -> void:
 	_info_sheet("Raging" if n == "Rage" else n, FX_COL, Effects.text(ch, n), [["End it", t.text, _status_set.bind("fx:" + n, false)]])
+
+# An item in play (core/item_play.gd): what it does, how long, and End.
+func _item_on_info(key: String) -> void:
+	var rs := ItemPlay.records(ch).filter(func(r): return str(r.key) == key)
+	if rs.is_empty():
+		return
+	var r: Dictionary = rs[0]
+	var tl := ItemPlay.time_line(ch, r, _fight_id(), _fight_round())
+	var e := ItemPlay.entry_of(ch, r)
+	var off := str(e.get("off", ""))
+	var words := ItemPlay.text_of(ch, r) + ("\n\nIt lasts " + tl + "." if tl != "" else "")
+	if str(r.kind) == "switch" and off == "bonus":
+		words += "\n\nEnding it takes a bonus action: in a fight, use the Bonus list."
+	_info_sheet(str(r.name), FX_COL, words, [["End it", t.danger, func():
+		var said := ItemPlay.end(ch, key)
+		_status_saved()
+		_changed()
+		if said != "":
+			_toast(str(r.name), said, "")], ["Keep it", t.text, func(): pass]])
+
+# Switch an item on or off (Status, or the turn's lists: ui/turn_ui.gd). Returns what was said.
+func item_switch(id: String, on: bool) -> String:
+	var it = Play.item(ch, id)
+	if not (it is Dictionary):
+		return ""
+	var said := ItemPlay.set_switch(ch, it, on, _fight_id(), maxi(0, _fight_round()))
+	_status_saved()
+	_changed()
+	if said.begins_with("No charges"):
+		_toast(str(it.name), said, "")
+		return said
+	var e := ItemPlay.switch_entry(ItemPlay.switch_fam(str(it.name)), ItemPlay.year_of(ch))
+	_toast(str(it.name), [[str(e.get("text", "")) if on else "Off.", t.text]] + ([[said, t.text2]] if said != "" else []), "")
+	return said
+
+# Drink a potion that lasts (the item card, or the turn's Bonus or Action list): one is used up and
+# its effect is in play (core/item_play.gd). Resistance asks for the type first: the DM's choice.
+# Returns false when nothing was drunk.
+func drink_item(id: String) -> bool:
+	var it = Play.item(ch, id)
+	if not (it is Dictionary) or int(U.num(it.get("quantity", 1))) <= 0:
+		return false
+	var e := ItemPlay.potion_entry(ItemPlay.potion_fam(str(it.name)), ItemPlay.year_of(ch))
+	var pick := ""
+	if e.get("pick", false) and ItemRules.picked(it) == "":
+		pick = await _ask_type(str(it.name), ItemRules.PICK_TYPES + ["roll"], "", {"roll": "Roll d10"}, "which type?",
+			"Your DM chooses the type, or rolls for it. Tap the one they say.")
+		if pick == "":
+			return false
+		if pick == "roll":
+			pick = ItemRules.PICK_TYPES[randi_range(0, 9)]
+	it["quantity"] = int(U.num(it.get("quantity", 1))) - 1
+	var r: Dictionary = ItemPlay.drink(ch, it, pick, _fight_id(), maxi(0, _fight_round()))
+	var lines := [[ItemPlay.text_of(ch, r.rec), t.text]]
+	if int(r.temp) > 0:
+		lines.append(["You gain %d temporary HP" % int(r.temp) if Play.give_temp(ch, int(r.temp)) else "Your temporary HP are already %d or more: they stay" % int(r.temp), t.accent])
+	if str(r.said) != "":
+		lines.append([str(r.said), t.text2])
+	_status_saved()
+	_changed()
+	_toast(str(it.name), lines, "", 6.0)
+	return true
 
 func _conc_info() -> void:
 	var conc := Play.concentration(ch)
@@ -1407,7 +1492,20 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	var txt := "%s %s %d" % [dice_txt, "+" if bonus >= 0 else "−", absi(bonus)]
 	if r.minus > 0:
 		txt += " − %d exhaustion" % r.minus
+	# Bless from a Potion of Heroism (core/item_play.gd): a d4 on attack rolls and saving throws.
+	var blessed := ItemPlay.bless(ch) if kind in ["attack", "save"] else ""
+	if blessed != "":
+		var b4: Array = await _roll_text_real("1d4", "Bless")
+		if not b4.is_empty():
+			total += int(b4[1])
+			txt += " + %d Bless" % int(b4[1])
 	txt += " = %d%s" % [total, "  natural 20!" if d == 20 else ("  natural 1" if d == 1 else "")]
+	# Attacking ends a Potion of Invisibility (and 2014's Ring of Invisibility).
+	if kind == "attack":
+		var seen := ItemPlay.broken_by(ch, "attack")
+		if seen.size():
+			pre.append(["Attacking ends your %s: you're visible" % " and ".join(seen), t.text2])
+			_changed_quiet()
 	if r.fail != "":
 		pre.append(["Fails on its own (%s)" % r.fail, t.danger])
 	if r.skipped != "":
@@ -1783,6 +1881,13 @@ func _rider_roll(a: Dictionary, crit: bool) -> Dictionary:
 			out.add += int(r[1])
 		else:
 			out.more += int(r[1])
+	# Enlarged by a Potion of Growth (core/item_play.gd): +1d4 with weapons (doubled on a critical hit).
+	for wd in ItemPlay.weapon_dice(ch) if str(a.get("kind", "")) == "weapon" else []:
+		var dice := "2d4" if crit else str(wd.dice)
+		var r: Array = await _roll_text_real(dice, "Enlarged (%s)" % a.name)
+		if not r.is_empty():
+			out.lines.append(["Enlarged: %s" % r[0], t.accent])
+			out.add += int(r[1])
 	# The weapon's own (core/item_rules.gd RIDERS): Flame Tongue's fire, Holy Avenger on a fiend or an
 	# undead (the aimed-at creature's stat block says which it is; unknown: rolled "if it's …").
 	var ctype := _aim_type()
@@ -2712,7 +2817,7 @@ func _toggle_prepared(i: int) -> void:
 	_changed()
 
 # "Chromatic Orb · which type?": a chip each, the last one first; a tap answers ("" when closed).
-func _ask_type(name: String, picks: Array, last: String, words := {}, ask := "which type?") -> String:
+func _ask_type(name: String, picks: Array, last: String, words := {}, ask := "which type?", hint := "Your last pick first. A tap rolls it.") -> String:
 	var order := picks.duplicate()
 	if last in order:
 		order.erase(last)
@@ -2722,7 +2827,7 @@ func _ask_type(name: String, picks: Array, last: String, words := {}, ask := "wh
 	flow.add_theme_constant_override("h_separation", int(8 * K.S))
 	flow.add_theme_constant_override("v_separation", int(8 * K.S))
 	v.add_child(flow)
-	v.add_child(K.L("Your last pick first. A tap rolls it.", t.fb, 13, t.text2))
+	v.add_child(K.L(hint, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var holder := _sheet(v)
 	var got := {"t": ""}
 	for p in order:
@@ -2983,6 +3088,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		_toast(sp.name, "No %s left. A rest brings them back." % what, "")
 		return
 	Play.count_use(ch, "s:" + str(sp.name))
+	var unseen := ItemPlay.broken_by(ch, "cast")  # casting ends a Potion of Invisibility (and 2014's ring)
 	# The turn strip: a bonus-action spell uses the bonus action, a reaction one the reaction, else the action.
 	var ct := str(sp.get("castingTime", "")).to_lower()
 	var netc = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
@@ -3123,7 +3229,9 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	var head: String = sp.name + at + (" · level %d slot" % got if got > 0 and int(sp.level) > 0 and ch.spells[i].get("uses") == null else "")
 	if lines.is_empty():
 		lines.append(["Cast." if int(sp.level) == 0 else "Slot spent.", t.text])
-	if int(sp.level) > 0 or sp.get("concentration") or later_dice != "":
+	if unseen.size():
+		lines.append(["Casting ends your %s: you're visible" % " and ".join(unseen), t.text2])
+	if int(sp.level) > 0 or sp.get("concentration") or later_dice != "" or unseen.size():
 		_changed()
 	else:
 		_changed_quiet()
@@ -4110,6 +4218,12 @@ func _item_build(v: VBoxContainer) -> void:
 		else:
 			if use.get("kind", "") == "heal":
 				row.add_child(_small_btn("Drink", _use_item.bind(true)))
+			elif ItemPlay.lasts(it):  # its effect lasts: in play on Status (core/item_play.gd)
+				row.add_child(_small_btn("Apply" if str(it.name).begins_with("Oil") else "Drink", func():
+					var id := _item_id
+					_close_pop()
+					if await drink_item(id):
+						_gear_save()))
 			row.add_child(_small_btn("Use one", _use_item.bind(false)))
 		v.add_child(row)
 	if U.truthy(it.get("requiresAttunement")) or U.truthy(it.get("attuned")):

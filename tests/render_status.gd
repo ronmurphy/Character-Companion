@@ -11,6 +11,29 @@ func _initialize() -> void:
 	OS.low_processor_usage_mode = false  # draw every frame: renders wait for one
 	K.S = 2.0
 	_run.call_deferred()
+# A Flame Tongue (lit), Boots of Speed and Wings of Flying (off), and a giant's Strength and Heroism drunk.
+static func give_items(ch: Dictionary) -> void:
+	var SRD = load("res://core/srd_items.gd")
+	var IP = load("res://core/item_play.gd")
+	var y: String = IP.year_of(ch)
+	for it in ch.get("items", []):
+		it["attuned"] = false
+	var ids := []
+	for n in ["Flame Tongue (Longsword)" if y == "2014" else "Flame Tongue Longsword", "Boots of Speed", "Wings of Flying", "Potion of Hill Giant Strength" if y == "2014" else "Potion of Giant Strength (Hill)", "Potion of Heroism"]:
+		var d: Dictionary = SRD.find(n, y)
+		if d.is_empty():
+			d = SRD.find("Potion of Giant Strength", y)
+			d["name"] = n
+		d["equipped"] = not n.begins_with("Potion")
+		var id: String = Play.add_item(ch, d)
+		if d.get("requiresAttunement", false):
+			Play.set_attuned(ch, id, true)
+		ids.append(id)
+	IP.set_switch(ch, Play.item(ch, ids[0]), true)
+	IP.drink(ch, Play.item(ch, ids[3]))
+	IP.drink(ch, Play.item(ch, ids[4]))
+	Play.give_temp(ch, 10)
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var raw = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
@@ -28,6 +51,8 @@ func _run() -> void:
 			ch.features.append({"name": "Reckless Attack", "description": ""})
 			ch.resources.append({"name": "Rage", "max": 3, "used": 0, "reset": "long"})
 			load("res://core/effects.gd").set_on(ch, "Rage", true)
+		if spec in ["items", "itemrow"]:  # items in play (core/item_play.gd): a lit Flame Tongue, boots off, two potions drunk
+			give_items(ch)
 		if spec == "many":  # all 18 at once: two rows of 9
 			for c in Play.CONDITIONS:
 				Play.set_condition(ch, c, true)
@@ -44,7 +69,7 @@ func _run() -> void:
 		for i in 4:
 			await process_frame
 		match spec:
-			"menu", "rage": sh._status_menu()
+			"menu", "rage", "items": sh._status_menu()
 			"cond": sh._cond_info("Poisoned")
 			"roll":
 				Play.set_condition(ch, "Poisoned", false)

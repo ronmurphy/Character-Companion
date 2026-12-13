@@ -26,12 +26,15 @@ func _run() -> void:
 	if OS.get_environment("SIZE") != "":
 		var p := OS.get_environment("SIZE").split("x")
 		sz = Vector2i(int(p[0]), int(p[1]))
-	for spec in ["locknot", "lockused", "lockfrozen", "sheetturn", "pad", "actions", "pick", "pickfar", "slotask", "down", "stable", "pickpic", "areapic", "bonus", "bonusstep", "healpick", "offhand", "offhandstep", "actionlist", "gearlist", "actionused"]:
+	for spec in ["locknot", "lockused", "lockfrozen", "sheetturn", "pad", "actions", "pick", "pickfar", "slotask", "down", "stable", "pickpic", "areapic", "bonus", "bonusstep", "healpick", "offhand", "offhandstep", "actionlist", "gearlist", "actionused", "itembonus", "itemgear"]:
 		if only.size() and not (spec in only):
 			continue
 		# down: at 0 HP on my turn, 1 success and 1 fail: the Hit Points card and the strip's death save.
 		# stable: three successes (the card says how she gets up).
 		ch = base
+		if spec in ["itembonus", "itemgear"]:
+			ch = base.duplicate(true)
+			load("res://tests/render_status.gd").give_items(ch)
 		if spec in ["down", "stable"]:
 			ch = base.duplicate(true)
 			if not (ch.get("state") is Dictionary):
@@ -132,6 +135,15 @@ func _run() -> void:
 				await process_frame
 				var dlg = root.get_child(root.get_child_count() - 1)
 				dlg.reparent(vp)
+		if spec in ["itembonus", "itemgear"]:
+			# Items in play (2026-12-13): the Bonus list's Flame Tongue, boots and potions; Use an
+			# object's magic items (the wings).
+			for k in 3:
+				await process_frame
+			if spec == "itembonus":
+				ui._bonus_list()
+			else:
+				ui._gear_list()
 		if spec in ["bonus", "bonusstep"]:
 			# The Bonus action list (the user's pick, 2026-12-08: A), and Healing Light's second step
 			# with two other players at the table (an upright screen: the card at the bottom).

@@ -1356,6 +1356,12 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	# disadvantage, an Arrow-Catching Shield's +2 AC against ranged attacks, Adamantine armour.
 	var worn: Dictionary = ItemRules.against_you(sh, ranged, tc, who) if not sh.is_empty() else {"dis": [], "ac": 0, "no_crit": ""}
 	ex.dis_more.append_array(worn.dis)
+	# Boots of Speed clicked on (core/item_play.gd): an opportunity attack, one made in a fight when
+	# it isn't the monster's turn, has disadvantage.
+	if not sh.is_empty() and net != null and net.in_fight() and not mv.is_turn_of(tk) and not ranged:
+		var boots: String = load("res://core/item_play.gd").opp_dis(sh)
+		if boots != "":
+			ex.dis_more.append("%s's %s (an opportunity attack)" % [who, boots])
 	var r: Dictionary = AttackMode.mode(_fight_conds(net, str(tk.get("id", ""))), tc, at, ranged, who, ex)
 	r["ac_plus"] = int(worn.ac)
 	r["no_crit"] = str(worn.no_crit)

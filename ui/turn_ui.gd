@@ -20,6 +20,7 @@ const Portraits := preload("res://core/portraits.gd")
 const DeathSaves := preload("res://ui/death_saves.gd")
 const Bonus := preload("res://core/bonus.gd")
 const GearUse := preload("res://core/gear_use.gd")
+const ItemPlay := preload("res://core/item_play.gd")
 const Effects := preload("res://core/effects.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const PREFS := "user://app.cfg"
@@ -1363,6 +1364,10 @@ func _action_list() -> void:
 			_wild_shape("action"), false, 14))
 	if kit.surge and not tu.get("surge", false):
 		flow.add_child(_chip("Action Surge: one more action", mark.bind("surge", "Action Surge"), false, 14))
+	# Hasted (a Potion of Speed, core/item_play.gd): one more action, of a short list.
+	var hasted := ItemPlay.haste(ch)
+	if hasted != "" and not tu.get("haste", false):
+		flow.add_child(_chip("Haste: one more action ›", _haste_list, false, 14))
 	# A potion with your Action (the review, 2026-12-08: a second potion was only in the Bonus list):
 	# the same step as the Bonus list's, for you or a player next to you.
 	for e in _bonus_opts():
@@ -1389,6 +1394,30 @@ func _action_list() -> void:
 			_bonus_toast("Not used after all", said)]
 	# Not after a real roll (the turn lock: roll, undo, roll again); the DM's +1 attack is for a mis-tap.
 	_popup("Your action", body, [undo] if (int(tu.get("attacks", 0)) > 0 or tu.get("action", false)) and int(tu.get("rolls", 0)) == 0 else [])
+
+# Haste's extra action (both years): one weapon attack, Dash, Disengage, Hide, or Use an Object
+# (2024: Utilize). The attack adds one to the turn's attacks (core/table_net.gd act_block).
+func _haste_list() -> void:
+	var tu: Dictionary = net.my_turn()
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var go := func(what: String):
+		tu["haste"] = true
+		if what == "attack":
+			tu["hasteAtk"] = true
+		elif what == "Dash":
+			tu.dash = int(tu.get("dash", 0)) + 1
+		tu.did.append("Haste: " + ("one attack" if what == "attack" else what))
+		net.turn_changed.emit()
+		_close_pop()
+		if what == "attack":
+			_attack_list()
+	flow.add_child(_chip("One weapon attack ›", go.bind("attack"), true, 14))
+	for a in ["Dash", "Disengage", "Hide", "Utilize" if Bonus.rules(ch) == "2024" else "Use an Object"]:
+		flow.add_child(_chip(a, go.bind(a), false, 14))
+	_popup("Haste: one more action", [K.L("From %s. One weapon attack only (not a spell), or one of these." % ItemPlay.haste(ch), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow],
+		[["Back", _action_list]], false, "haste", true)
 
 # Grapple and Shove (core/grapple.gd): each takes one attack of the Attack action, at a creature
 # within 5 ft. The DM rolls the target's side and sets the condition on its token.
@@ -1575,6 +1604,9 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 			if sh != null:
 				sh.rail_cast(int(e.spell))  # the cast marks the bonus action (sheet._cast)
 			return
+		"item_on":
+			_item_switch(e, "bonus")
+			return
 		"shape":
 			_close_pop()
 			_wild_shape(str(e.get("turn", "bonus")))  # 2014, not a Moon druid: the Action
@@ -1583,6 +1615,9 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 			_offhand_list(e)
 			return
 		"pool", "potion", "give":
+			if e.get("lasting", false):  # a potion that lasts (core/item_play.gd): no target, no roll
+				_drink_lasting(e)
+				return
 			if (str(e.kind) != "potion" and Bonus.left_of(ch, str(e.uses.get("key", ""))) <= 0) or (str(e.kind) == "potion" and not e.ok):
 				no_left.call()
 				return
@@ -1643,6 +1678,52 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 	_bonus_saved()
 	_bonus_toast(str(e.name), said)
 
+# An item switched on or off (core/item_play.gd) with the bonus action, or the Action ("Use an
+# object": 2014 an action, 2024 a Magic action). e: {name, item, on, btns}.
+func _item_switch(e: Dictionary, kind: String) -> void:
+	if _blocked(kind):
+		return
+	var sh = _sheet()
+	_close_pop()
+	if sh == null:
+		return
+	var said: String = sh.item_switch(str(e.item), bool(e.on))
+	if said.begins_with("No charges"):
+		return
+	var what := "%s: %s" % [str(e.btns[0]), str(e.name)]
+	if kind == "bonus":
+		_bonus_mark("bonus", what)
+	else:
+		what = ("Magic action: " if Bonus.rules(ch) == "2024" else "Use an object: ") + what
+		net.turn_use("action", what)
+	_bonus_undo_keep({"what": what, "switch": str(e.item), "was": not bool(e.on), "turn": "action" if kind == "action" else ""})
+	_bonus_saved()
+
+# A potion that lasts (core/item_play.gd), drunk with the bonus action (2024, or the table's rule) or
+# the Action (2014): the sheet drinks it (Resistance asks the type), then the turn is marked.
+func _drink_lasting(e: Dictionary) -> void:
+	var act := str(e.get("turn", "bonus")) == "action"
+	if _blocked("action" if act else "bonus"):
+		return
+	var sh = _sheet()
+	_close_pop()
+	if sh == null or not e.ok:
+		return
+	if not await sh.drink_item(str(e.item)):
+		return
+	var nm := str(e.name).split(" ×")[0]
+	var key := ""
+	for r in ItemPlay.records(ch):
+		if str(r.kind) == "potion" and str(r.fam) == ItemPlay.potion_fam(nm):
+			key = str(r.key)
+	var what := "Drink: " + nm
+	if act:
+		net.turn_use("action", what)
+	else:
+		_bonus_mark("bonus", what)
+	_bonus_undo_keep({"what": what, "item": str(e.item), "drank": key, "turn": "action" if act else ""})
+	_bonus_saved()
+
 # The off-hand attack: which light weapon (core/bonus.gd), then the sheet's own attack roll, target
 # and all (ui/sheet.gd rail_attack), marked as the bonus action, not an attack of the Action.
 func _offhand_list(e: Dictionary) -> void:
@@ -1670,7 +1751,8 @@ func _offhand_list(e: Dictionary) -> void:
 func _gear_list() -> void:
 	var opts := GearUse.options(ch)
 	var body := []
-	if opts.is_empty():
+	var magic := _magic_rows()
+	if opts.is_empty() and magic.is_empty():
 		body.append(K.L("Nothing in your pack does something in a fight by itself (caltrops, ball bearings, acid, alchemist's fire, holy water, oil, a net, a hunting trap, a healer's kit, antitoxin).", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var list := K.VB(6)
 	for e in opts:
@@ -1689,6 +1771,12 @@ func _gear_list() -> void:
 		body.append(sc)
 	elif opts.size():
 		body.append(list)
+	if magic.size():
+		# Magic items (the user's pick C, 2026-12-13): what you switch on with your action.
+		var ml := K.VB(6, [K.L("MAGIC ITEMS", t.fb, 11, t.text2)])
+		for m in magic:
+			ml.add_child(m)
+		body.append(ml)
 	_popup("Use an object", body, [["Something else", func():
 		net.turn_use("action", "Use an object")
 		_close_pop()], ["Back", _action_list]], false, "your action", true)
@@ -1744,6 +1832,27 @@ func _gear_do(e: Dictionary) -> void:
 			else:
 				_bonus_undo_keep({"item": str(e.id), "turn": "action"})  # "Not used after all" gives it back
 			_bonus_saved()
+
+# The magic items' rows in "Use an object": items switched on or off with an action (2014) or a
+# Magic action (2024) (core/item_play.gd), each with what it does and its button.
+func _magic_rows() -> Array:
+	var out := []
+	for w in ItemPlay.switches(ch):
+		var we: Dictionary = w.e
+		if str(we.get("off" if w.on else "on", "")) != "action":
+			continue
+		var verbs: Array = we.get("verbs", ["Switch on", "Switch off"])
+		var e := {"name": str(w.name), "item": str(w.id), "on": not w.on, "btns": [str(verbs[1] if w.on else verbs[0])]}
+		var line := ("On (%s)." % str(we.get("state", "on"))) if w.on else str(we.get("text", ""))
+		var c = Play.item(ch, str(w.id)).get("charges") if Play.item(ch, str(w.id)) is Dictionary else null
+		if int(we.get("charge", 0)) > 0 and c is Dictionary and int(c.get("max", 0)) > 0:
+			line += " %d of %d charges left." % [int(c.max) - int(c.get("used", 0)), int(c.max)]
+		var words := K.VB(2, [K.L(str(w.name), t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+			K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var go: Control = _chip(str(e.btns[0]), _item_switch.bind(e, "action"), true, 14)
+		out.append(K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, K.HB(8, [words, K.center_v(go)]), [10, 6, 8, 6]))
+	return out
 
 func _gear_log(g: Dictionary, at: String, said: String) -> void:
 	net.log_put({"k": "gear", "who": net.char_name(ch), "name": str(g.name), "to": at.trim_prefix(" → "), "said": said, "at": Time.get_unix_time_from_system()})
@@ -1954,6 +2063,17 @@ func _bonus_undo() -> String:
 	if u.get("rage", false):
 		Effects.set_on(ch, "Rage", false)
 		back.append("Rage is off")
+	if str(u.get("switch", "")) != "":
+		var sw = Play.item(ch, str(u.switch))
+		if sw is Dictionary:
+			ItemPlay.set_switch(ch, sw, bool(u.get("was", false)))
+			var ce := ItemPlay.switch_entry(ItemPlay.switch_fam(str(sw.get("name", ""))), ItemPlay.year_of(ch))
+			if not u.get("was", false) and int(ce.get("charge", 0)) > 0 and sw.get("charges") is Dictionary:
+				sw.charges["used"] = maxi(0, int(sw.charges.get("used", 0)) - int(ce.charge))  # its charge back
+			back.append("%s is %s again" % [str(sw.get("name", "")), "on" if u.get("was", false) else "off"])
+	if str(u.get("drank", "")) != "":
+		ItemPlay.end(ch, str(u.drank))
+		back.append("its effect")
 	if u.get("dash", false):
 		tu.dash = maxi(0, int(tu.get("dash", 0)) - 1)
 		var i: int = tu.did.find("Dash")

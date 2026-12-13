@@ -18,6 +18,7 @@ const Play := preload("res://core/play.gd")
 const Effects := preload("res://core/effects.gd")
 const SRDItems := preload("res://core/srd_items.gd")
 const HealTo := preload("res://core/heal_to.gd")
+const ItemPlay := preload("res://core/item_play.gd")
 
 # The bonus actions the app knows how to do, by feature name (SRD 5.1 / 5.2 classes, plus the
 # Celestial warlock's Healing Light, the Friday table's).
@@ -138,6 +139,36 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		if potion == "action" or (potion == "" and not r24):
 			e.turn = "action"
 			e.note = "2014 rules: drinking takes your action" if potion == "" else "The DM's rule: drinking takes your action"
+		out.append(e)
+	# Potions that last (core/item_play.gd; the user, 2026-12-13: "status (items in play) and if it
+	# applies, listed as a bonus action"): the same turn rule as a healing potion; for you only.
+	for it in U.ag(ch, "items"):
+		var n := str(it.get("name", ""))
+		if not ItemPlay.lasts(it) or n.begins_with("Oil"):
+			continue  # an oil takes minutes to put on: not in a fight
+		var q := int(U.num(it.get("quantity", 1)))
+		if q <= 0:
+			continue
+		var e := _entry("%s%s" % [n, (" ×%d" % q) if q > 1 else ""], "Items", _first_line(ItemPlay.preview(ch, it)), "potion", {})
+		e.btns = ["Drink"]
+		e.item = str(it.get("id", ""))
+		e.lasting = true
+		if potion == "action" or (potion == "" and not r24):
+			e.turn = "action"
+			e.note = "2014 rules: drinking takes your action" if potion == "" else "The DM's rule: drinking takes your action"
+		out.append(e)
+	# Items switched on or off with a bonus action (the user's pick B, 2026-12-13): Flame Tongue,
+	# Boots of Speed, a Sun Blade's blade, an Animated Shield, a ring's visibility.
+	for w in ItemPlay.switches(ch):
+		var we: Dictionary = w.e
+		var turn := str(we.get("off" if w.on else "on", ""))
+		if turn != "bonus":
+			continue
+		var verbs: Array = we.get("verbs", ["Switch on", "Switch off"])
+		var e := _entry(str(w.name), "Items", ("On now: %s." % str(we.get("state", "on"))) if w.on else _first_line(str(we.get("text", ""))), "item_on", {})
+		e.btns = [str(verbs[1] if w.on else verbs[0])]
+		e.item = str(w.id)
+		e.on = not w.on  # what the button does
 		out.append(e)
 	return out
 

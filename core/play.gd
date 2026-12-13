@@ -10,6 +10,7 @@ const Rules := preload("res://core/engine.gd")
 const ImportDDB := preload("res://core/import_ddb.gd")
 const SRDItems := preload("res://core/srd_items.gd")
 const ItemRules := preload("res://core/item_rules.gd")
+const ItemPlay := preload("res://core/item_play.gd")
 
 # Damage: temporary HP soaks it first; current HP stops at 0. Down at 0 HP, damage is a failed
 # death save (a critical hit two); damage of your hit point maximum or more, left over once you're
@@ -392,6 +393,7 @@ static func set_used(ch: Dictionary, key: String, used: int) -> void:
 # Short rest: pact slots and short-rest uses come back. Returns what items regained.
 static func short_rest(ch: Dictionary) -> Array:
 	Effects.rest(ch, false)
+	ItemPlay.rest(ch, false)  # what lasts an hour or less, and the switches
 	for t in trackers(ch):
 		if t.reset == "short" or t.key == "pact":
 			set_used(ch, t.key, 0)
@@ -401,6 +403,7 @@ static func short_rest(ch: Dictionary) -> Array:
 # (at least one), largest dice first. Temporary HP and death saves are cleared.
 static func long_rest(ch: Dictionary) -> Array:
 	Effects.rest(ch, true)
+	ItemPlay.rest(ch, true)
 	for t in trackers(ch):
 		set_used(ch, t.key, 0)
 	var regained := recharge_items(ch, true)
@@ -1061,6 +1064,13 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 				ended.append(str(n))
 		if gone.size():
 			undo["summons"] = gone
+	# Items in play that last a minute or less (a Potion of Speed, an Animated Shield: core/item_play.gd).
+	var items: Array = ItemPlay.end_of_fight(ch, fight_id)
+	if items.size():
+		undo["items"] = items
+		for r in items:
+			if not (str(r.name) in ended):
+				ended.append(str(r.name))
 	return {"ended": ended, "undo": undo}
 
 # Undo on the fight's-end message: all of it back (the conditions first: an incapacitating one
@@ -1085,6 +1095,8 @@ static func undo_end_of_fight(ch: Dictionary, undo: Dictionary) -> void:
 			st["summons"] = {}
 		for n in undo.summons:
 			st.summons[n] = (undo.summons[n] as Dictionary).duplicate()  # its token comes back on its next turn (summon_turn)
+	if undo.get("items") is Array and not undo.items.is_empty():
+		ItemPlay.undo_end(ch, undo.items)
 
 # The CON save after taking damage while concentrating: DC 10 or half the damage, whichever is
 # higher (2024 caps it at 30).
@@ -1118,6 +1130,8 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 		if "Invisible" in conds and _rules(ch) == "2024":
 			adv.append("Invisible")
 	adv.append_array(Effects.adv_for(ch, kind, ab))  # Rage: STR checks and saves
+	adv.append_array(ItemPlay.adv_for(ch, kind, ab))  # items in play: Haste's DEX saves, Growth's Strength
+	dis.append_array(ItemPlay.adv_for(ch, kind, ab, "dis"))  # Diminution's Strength
 	for c in conds:
 		match c:
 			"Blinded", "Prone":

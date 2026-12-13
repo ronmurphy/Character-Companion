@@ -7,6 +7,7 @@ const U := preload("res://core/util.gd")
 const Edition := preload("res://core/edition.gd")
 const Effects := preload("res://core/effects.gd")
 const ItemRules := preload("res://core/item_rules.gd")
+const ItemPlay := preload("res://core/item_play.gd")
 
 const ABILS := ["str", "dex", "con", "int", "wis", "cha"]
 const FULL := {"str": "strength", "dex": "dexterity", "con": "constitution", "int": "intelligence", "wis": "wisdom", "cha": "charisma"}
@@ -42,6 +43,7 @@ static func active_modifiers(ch: Dictionary) -> Array:
 			var c: Dictionary = m.duplicate()
 			c["from"] = it.get("name")
 			out.append(c)
+	out.append_array(ItemPlay.mods(ch))  # items switched on and potions drunk, while they last (core/item_play.gd)
 	return out
 
 class Ctx:
@@ -306,6 +308,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 			# Heavy armour without the Strength it asks: 10 ft slower (both years); not in mithral.
 			if armor != null and U.num(armor.armor.get("strength")) > float(abilities.str.score) and not ItemRules.is_mithral(armor) and not no_slow:
 				v = maxf(0.0, v - 10.0)
+			if x.has("multiply", "speed-walking"):  # Boots of Speed, Haste: doubled (once, however many)
+				v *= 2.0
 			walk = v
 		if v != 0:
 			speeds.append({"type": k, "value": int(v)})
@@ -453,6 +457,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 			if hv != "":
 				atk["disFrom"] = [hv]
 		var rides := ItemRules.riders(it, Edition.of(ch))  # Flame Tongue's fire, Holy Avenger on undead (ui/sheet.gd _rider_roll)
+		if rides.size() and ItemPlay.switch_fam(str(it.get("name", ""))) != "" and ItemPlay.fire_on(ch, it):
+			for r in rides:
+				r.erase("if")  # lit (core/item_play.gd): its fire counts, sent with the damage
 		if rides.size():
 			atk["riders"] = rides
 		# A light melee weapon's off-hand attack (two-weapon fighting, 2014 and 2024's Light property;
