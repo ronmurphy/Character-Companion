@@ -10,6 +10,7 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 const Refresh := preload("res://core/refresh.gd")
 
 var fails := 0
+var ui_done := 0  # the UI parts that reached their end
 
 func ok(what: String, cond: bool, got = null) -> void:
 	if cond:
@@ -123,7 +124,11 @@ func _init() -> void:
 	SpellList.remove(wiz, 0)
 	ok("removed", not SpellList.have(wiz, "Wizard").has("fireball"))
 
+	review_fixes()
 	await spells_tab()
+	await review_ui()
+	# A script error in the sheet stops a check part-way without a FAIL: say so.
+	ok("the Spells tab checks ran to the end", ui_done == 2, ui_done)
 	print("spell_add: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -166,3 +171,116 @@ func spells_tab() -> void:
 		a._undo("Fireball")
 		ok("Undo: it's gone again", not SpellList.have(ch, "Wizard").has("fireball"))
 	sh.queue_free()
+	ui_done += 1
+
+# Antigravity's read of the first build (2026-12-13).
+func review_fixes() -> void:
+	var LevelUp = load("res://core/level_up.gd")
+	var d24: Dictionary = LevelUp.data("2024").classes
+	ok("2024 Druid 7: 3 cantrips (4 only from level 10)", int(d24.Druid.levels[7].cantrips) == 3 and int(d24.Druid.levels[16].cantrips) == 4, [d24.Druid.levels[7].cantrips, d24.Druid.levels[16].cantrips])
+	ok("2024 Wizard 14: prepares 18 (its own column, as PREP_2024)", int(d24.Wizard.levels[14].prepared) == 18 and int(d24.Wizard.levels[20].prepared) == 25, d24.Wizard.levels[14].prepared)
+	# A spell added goes before the ones being cast from items (they're swept off the end).
+	var w := caster("2014", "Wizard", 5, [4, 3, 2])
+	w.spells.append({"name": "Fireball", "level": 3, "source": "Wand of Fireballs", "item": {"id": "x"}})
+	var r := SpellList.add(w, "Wizard", "Shield")
+	ok("added before an item's spell", r.index == 0 and w.spells[1].get("item") is Dictionary, r)
+	# A Mystic Arcanum added here can be removed.
+	var wl := caster("2014", "Warlock", 11)
+	SpellList.add(wl, "Warlock", "Circle of Death")
+	ok("an Arcanum added here can be removed", SpellList.removable(wl, 0))
+	# Magical Secrets: 2014 cantrips too; a Lore bard's two at 6 aren't counted as known.
+	var lore := caster("2014", "Bard", 6, [4, 3, 3])
+	lore.classes[0]["subclass"] = "College of Lore"
+	ok("2014 Lore bard 6: Magical Secrets cantrips (Fire Bolt)", SpellList.choices(lore, "Bard", 0, "fire bolt", true).size() == 1)
+	SpellList.add(lore, "Bard", "Fireball")
+	SpellList.add(lore, "Bard", "Magic Missile")
+	SpellList.add(lore, "Bard", "Charm Person")
+	ok("Lore bard: the two Additional Magical Secrets don't count as known", SpellList.caster(lore, "Bard").spells[0] == 1 and lore.spells[0].added.get("secret", false), SpellList.caster(lore, "Bard").spells)
+	var l24 := caster("2024", "Bard", 6, [4, 3, 3])
+	l24.classes[0]["subclass"] = "College of Lore"
+	ok("2024 Lore bard 6: Magical Discoveries from the Cleric list (Guidance, a cantrip)", SpellList.choices(l24, "Bard", 0, "guidance", true).size() == 1)
+	ok("2024 Bard 10 (not Lore): no cantrips from Magical Secrets", SpellList.choices(caster("2024", "Bard", 10, [4, 3, 3, 3, 2]), "Bard", 0, "guidance", true).is_empty())
+	# A Refresh: D&D Beyond's "Leomund's Tiny Hut" is the "Tiny Hut" added here.
+	var w2 := caster("2014", "Wizard", 5, [4, 3, 2])
+	SpellList.add(w2, "Wizard", "Tiny Hut")
+	var nw := w2.duplicate(true)
+	nw.spells = [{"name": "Leomund's Tiny Hut", "level": 3, "source": "Wizard"}]
+	SpellList.carry(w2, nw)
+	ok("Refresh: Leomund's Tiny Hut from D&D Beyond, not doubled", nw.spells.size() == 1, nw.spells.map(func(x): return x.name))
+	# The DM's table sets the rules: the lists and tables follow.
+	var Edition = load("res://core/edition.gd")
+	Edition.lock = "2024"
+	var r24 := caster("2014", "Ranger", 3, [3])
+	ok("a 2014 ranger at a 2024 table: 2024's ranger (prepares)", SpellList.rules(r24) == "2024" and SpellList.caster(r24, "Ranger").kind == "prepares", SpellList.caster(r24, "Ranger").get("kind"))
+	Edition.lock = ""
+
+func _labels(sh) -> Array:
+	return sh.find_children("*", "Label", true, false).map(func(l): return str(l.text))
+
+func review_ui() -> void:
+	# Multiclass: an Undo is that class's, and gives back the very coins taken.
+	var ch := caster("2014", "Wizard", 3, [4, 2])
+	ch.classes.append({"name": "Cleric", "level": 3, "hitDie": 8, "hitDiceUsed": 0, "spellcasting": {"ability": "wis"}})
+	ch.spellSlots.standard = [{"level": 1, "max": 4, "used": 0}, {"level": 2, "max": 3, "used": 0}, {"level": 3, "max": 3, "used": 0}]
+	ch.currency = {"cp": 0, "sp": 0, "ep": 0, "gp": 0, "pp": 20}
+	var sh = load("res://ui/sheet.gd").new()
+	sh.setup(ch)
+	sh.tab = "Spells"
+	root.add_child(sh)
+	sh.size = Vector2(412, 915)
+	sh.rebuild()
+	await process_frame
+	sh.SpellAdd.open(sh, "Wizard")
+	await process_frame
+	var a = null
+	for n in sh.overlay.get_children():
+		if n.has_meta("spell_add"):
+			a = n.get_meta("spell_add")
+	ok("multiclass: the list sheet is up", a != null)
+	if a == null:
+		return
+	a._do_add("Detect Magic", "free")
+	a.cls = "Cleric"
+	ok("multiclass: the Wizard's add isn't the Cleric's", not a.added.has("Cleric|Detect Magic") and a.added.has("Wizard|Detect Magic"))
+	a._undo("Detect Magic")
+	ok("multiclass: Undo under Cleric leaves the Wizard's Detect Magic", SpellList.have(ch, "Wizard").has("detect magic"))
+	a.cls = "Wizard"
+	for i in 6:  # the free picks used up, so the next one is copied
+		a._do_add(["Alarm", "Sleep", "Shield", "Jump", "Grease", "Identify"][i], "free")
+	a._do_add("Web", "copied")
+	ok("copied Web: paid from the platinum", int(ch.currency.pp) == 10 and SpellList.have(ch, "Wizard").has("web"), ch.currency)
+	a._undo("Web")
+	ok("Undo: the same 20 platinum back, no gold made up", int(ch.currency.pp) == 20 and int(ch.currency.gp) == 0 and not SpellList.have(ch, "Wizard").has("web"), ch.currency)
+	a._close()
+	await process_frame
+	# Rituals view: the last ritual removed goes back to Ready, not a blank tab.
+	sh.spell_view = "rituals"
+	ch.spells = ch.spells.filter(func(x): return not x.get("ritual", false))
+	sh.rebuild()
+	await process_frame
+	ok("no rituals left: back to Ready", sh.spell_view == "ready", sh.spell_view)
+	sh.queue_free()
+	# A cleric with every spell prepared still has the Book (its diamonds).
+	var cl := caster("2014", "Cleric", 3, [4, 2])
+	SpellList.add(cl, "Cleric", "Bless")
+	var s2 = load("res://ui/sheet.gd").new()
+	s2.setup(cl)
+	s2.tab = "Spells"
+	root.add_child(s2)
+	s2.size = Vector2(412, 915)
+	s2.rebuild()
+	await process_frame
+	ok("cleric, all prepared: the Spellbook view is there", _labels(s2).has("Spellbook"), _labels(s2).filter(func(x): return x.length() < 12).slice(0, 12))
+	s2.queue_free()
+	# A paladin 2 with no spells yet: the level 1 slots show.
+	var pal := caster("2014", "Paladin", 2, [2])
+	var s3 = load("res://ui/sheet.gd").new()
+	s3.setup(pal)
+	s3.tab = "Spells"
+	root.add_child(s3)
+	s3.size = Vector2(412, 915)
+	s3.rebuild()
+	await process_frame
+	ok("paladin 2, no spells: level 1's slots and Add a spell", _labels(s3).has("Level 1") and _labels(s3).has("Add a spell"), _labels(s3).filter(func(x): return x.length() < 20).slice(0, 14))
+	s3.queue_free()
+	ui_done += 1

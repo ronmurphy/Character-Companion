@@ -18,7 +18,10 @@ var cls := ""
 var level := -2  # -2: not picked yet (the newest level, or Cantrips when only those are open), -1: all
 var query := ""
 var open_name := ""  # the row showing its text
-var added := {}  # spell name -> its index in ch.spells, for Undo while the sheet is open
+# What this sheet did, for Undo while it's open: "<class>|<spell>" -> {kind: "add" | "prepare",
+# paid: {coin: how many}} (a multiclass caster's two lists each their own; Antigravity's read).
+var added := {}
+var search: LineEdit
 var secrets := false  # a bard's Magical Secrets: the other classes' lists too
 var list_v: VBoxContainer
 var head_v: VBoxContainer
@@ -58,7 +61,7 @@ func _show() -> void:
 	head_v = K.VB(8)
 	v.add_child(head_v)
 	v.add_child(K.line(Color(t.accent, 0.35)))
-	var search: LineEdit = h._field(query, "Search the %s spells" % cls)
+	search = h._field(query, "Search the %s spells" % cls)
 	search.text_changed.connect(func(txt: String):
 		query = txt
 		_fill())
@@ -113,6 +116,8 @@ func _head() -> void:
 		for x in cs:
 			chips.append(h._choice("%s %d" % [x.name, x.level], x.name == cls, func():
 				cls = x.name
+				if is_instance_valid(search):
+					search.placeholder_text = "Search the %s spells" % cls
 				level = -2
 				open_name = ""
 				_head()
@@ -202,21 +207,21 @@ func _row(r: Dictionary, c: Dictionary) -> Control:
 	var t: Dictionary = h.t
 	var e: Dictionary = r.entry
 	var name := str(r.name)
-	var lc := K.VB(0, [K.L(name, t.fb, 16, Color(t.text, 0.55) if r.have and not added.has(name) else t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+	var lc := K.VB(0, [K.L(name, t.fb, 16, Color(t.text, 0.55) if r.have and not added.has(_key(name)) else t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
 		K.L(("%s · " % ", ".join(e.get("classes", []))) + _meta(e) if r.get("secret", false) else _meta(e), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
 	lc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	K.on_tap(lc, func():
 		open_name = "" if open_name == name else name
 		_fill())
 	var right: Control
-	if added.has(name):
+	if added.has(_key(name)):
 		right = _pill("Added ✓  Undo", t.text2, _undo.bind(name))
 	elif r.have:
 		var i := _index_of(name)
 		if c.kind == "prepares" and i >= 0 and not h.ch.spells[i].get("prepared", false) and int(r.level) > 0:
 			right = _pill("Prepare", t.accent, func():
 				h.ch.spells[i]["prepared"] = true
-				added[name] = -1
+				added[_key(name)] = {"kind": "prepare"}
 				_saved())
 		else:
 			right = K.L({"book": "In your book", "knows": "Known", "prepares": "Yours"}[c.kind] if int(r.level) > 0 else "Known", t.fb, 13, t.text2)
@@ -253,13 +258,23 @@ func _add(name: String, lv: int) -> void:
 		return
 	_do_add(name, "free")
 
+func _key(name: String) -> String:
+	return cls + "|" + name
+
 func _do_add(name: String, how: String) -> void:
+	var before: Dictionary = U.dg(h.ch, "currency").duplicate()
 	var r := SpellList.add(h.ch, cls, name, how, h.s)
 	if not r.ok:
 		if r.error == "gold":
 			h._toast(name, "Not enough gold to copy it.", "")
 		return
-	added[name] = int(r.index)
+	# The coins as they were taken (a platinum broken into change, say), to give back the same.
+	var paid := {}
+	for k in before:
+		var d := int(U.num(before[k])) - int(U.num(U.dg(h.ch, "currency").get(k)))
+		if d != 0:
+			paid[k] = d
+	added[_key(name)] = {"kind": "add", "paid": paid}
 	_saved()
 
 # A wizard with no free picks left: copy it (gold and time) or free (a scroll the DM gave, a level-up
@@ -274,23 +289,19 @@ func _ask_copy(name: String, lv: int) -> void:
 			if can:
 				_do_add(name, "copied")], ["Free", h.t.text, _do_add.bind(name, "free")], ["Cancel", h.t.text2, func(): pass]])
 
+# Found again by its name and class each time (not by a place in the list, which can change).
 func _undo(name: String) -> void:
-	var i: int = added.get(name, -1)
-	if i >= 0:
-		var sp: Dictionary = h.ch.spells[i] if i < h.ch.spells.size() else {}
-		if str(sp.get("name", "")) == name and sp.get("added") is Dictionary:
-			if str(sp.added.get("how", "")) == "copied":
-				var gp := int(SpellList.copy_cost(int(U.num(sp.get("level")))).gp)
-				load("res://core/play.gd").set_coin(h.ch, "gp", int(U.num(U.dg(h.ch, "currency").get("gp"))) + gp)
-			SpellList.remove(h.ch, i)
-			for k in added.keys():
-				if int(added[k]) > i:
-					added[k] = int(added[k]) - 1
-	else:
-		var j := _index_of(name)
-		if j >= 0:
+	var a: Dictionary = added.get(_key(name), {})
+	var j := _index_of(name)
+	if j >= 0:
+		if str(a.get("kind", "")) == "add" and h.ch.spells[j].get("added") is Dictionary:
+			var Play = load("res://core/play.gd")
+			for k in U.dg(a, "paid"):
+				Play.set_coin(h.ch, k, int(U.num(U.dg(h.ch, "currency").get(k))) + int(a.paid[k]))
+			SpellList.remove(h.ch, j)
+		elif str(a.get("kind", "")) == "prepare":
 			h.ch.spells[j]["prepared"] = false
-	added.erase(name)
+	added.erase(_key(name))
 	_saved()
 
 func _saved() -> void:

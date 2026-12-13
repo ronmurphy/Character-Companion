@@ -2621,10 +2621,9 @@ func _page_spells(page: VBoxContainer) -> void:
 	if s.spells.is_empty():
 		if casts.is_empty():
 			page.add_child(_card("Spells", [K.L("No spells.", t.fb, 14, t.text2)]))
-		else:
-			page.add_child(_card("Spells", [K.L("No spells yet. Add your %s spells below." % casts[0].name, t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))
-			page.add_child(_add_spell_btn())
-		return
+			return
+		# A caster with none yet: the slots still show below (a paladin's Divine Smite), then Add.
+		page.add_child(_card("Spells", [K.L("No spells yet. Add your %s spells below." % casts[0].name, t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))
 	var n_ready := 0
 	for sp in s.spells:
 		if sp.prepared:
@@ -2635,13 +2634,19 @@ func _page_spells(page: VBoxContainer) -> void:
 			n_rit += 1
 	# One segmented bar of views (the user's pick, B): Ready and Spellbook when some spells
 	# aren't prepared, Rituals when any spell can be cast as one. "Book" when there are three.
+	# A class that prepares has its Book (the diamonds) even with every spell prepared, so one can be
+	# unprepared to make room (Antigravity's read).
+	var book: bool = n_ready < s.spells.size() or (s.spells.size() > 0 and not Play.prepare_limits(ch, s).is_empty())
 	var filters := []
-	if n_ready < s.spells.size() or n_rit > 0:
+	if book or n_rit > 0:
 		filters.append(["ready", "Ready", n_ready])
-	if n_ready < s.spells.size():
+	if book:
 		filters.append(["book", "Book" if n_rit > 0 else "Spellbook", s.spells.size()])
 	if n_rit > 0:
 		filters.append(["rituals", "Rituals", n_rit])
+	# The view went away (the last ritual removed, say): back to Ready, not a blank tab.
+	if not filters.any(func(f): return f[0] == spell_view):
+		spell_view = "ready"
 	var bar := K.HB(8)
 	if filters.size() > 1:
 		var seg := K.HB(0)

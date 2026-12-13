@@ -1724,7 +1724,10 @@ func _item_ready(id: String) -> void:
 	if not (it is Dictionary):
 		return
 	var att: bool = bool(it.get("requiresAttunement", false)) and not bool(it.get("attuned", false))
-	var hand: bool = not bool(it.get("equipped", false))
+	# A switch worn or carried (a Gem of Seeing): attuning is enough, no hands needed.
+	var fam := ItemPlay.switch_fam(str(it.get("name", "")))
+	var carried: bool = fam != "" and bool(ItemPlay.switch_entry(fam, ItemPlay.year_of(ch)).get("carried", false))
+	var hand: bool = not bool(it.get("equipped", false)) and not carried
 	var what := "Attune and equip" if att and hand else ("Attune" if att else "Equip")
 	var line := "Attuning to a magic item takes a short rest with it; the DM may let it count now." if att else "Take it in hand to use it."
 	_popup(str(it.get("name", "")), [K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})], [[what, func():

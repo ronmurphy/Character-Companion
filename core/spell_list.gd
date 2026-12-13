@@ -19,14 +19,24 @@ const U := preload("res://core/util.gd")
 const LevelUp := preload("res://core/level_up.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const Play := preload("res://core/play.gd")
+const Edition := preload("res://core/edition.gd")
 
 const ABILITY := {"Bard": "cha", "Cleric": "wis", "Druid": "wis", "Paladin": "cha", "Ranger": "wis", "Sorcerer": "cha", "Warlock": "cha", "Wizard": "int"}
 const KNOWS_2014 := ["Bard", "Ranger", "Sorcerer", "Warlock"]
 const COPY_GP := 50  # per spell level, and 2 hours (SRD 5.1 and 5.2: "Copying a Spell into the Book")
 const COPY_HOURS := 2
 
+# The rules in play: the sheet's own, or the DM's table's when it set one (as the sheet's prepare
+# limits and spell texts follow it; Antigravity's read, 2026-12-13).
 static func rules(ch: Dictionary) -> String:
-	return LevelUp.year(ch)
+	return Edition.of(ch)
+
+static func _srd_class(ch: Dictionary, name: String) -> Dictionary:
+	var cl: Dictionary = LevelUp.data(rules(ch)).get("classes", {})
+	for k in cl:
+		if str(k).to_lower() == name.to_lower():
+			return cl[k]
+	return {}
 
 static func _cname(name: String) -> String:
 	return name.strip_edges().capitalize()
@@ -39,7 +49,7 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 	var y := rules(ch)
 	for c in U.ag(ch, "classes"):
 		var name := _cname(str(c.get("name", "")))
-		var srd := LevelUp.srd_class(ch, name)
+		var srd := _srd_class(ch, name)
 		if srd.is_empty() or str(srd.get("caster", "")) == "":
 			continue
 		var lv := clampi(int(U.num(c.get("level"))), 1, 20)
@@ -82,10 +92,30 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 					if abil.has(ab):
 						mod = int(abil[ab].mod)
 					smax = maxi(1, (lv / 2 if name == "Paladin" else lv) + mod)
+		# A bard's Magical Secrets: 2014 any class's spells, cantrips too (bard 10, 14, 18; a College
+		# of Lore bard's Additional Magical Secrets at 6: two more, not counted as known); 2024 the
+		# Cleric, Druid and Wizard lists from bard 10 (no cantrips), and a Lore bard's Magical
+		# Discoveries at 6 (two from those lists, cantrips too, always prepared: not counted).
+		var secrets := []
+		var secret_cantrips := false
+		var free_secrets := 0
+		if name == "Bard":
+			var lore := str(c.get("subclass", "")).to_lower().contains("lore") and lv >= 6
+			if y == "2024" and (lv >= 10 or lore):
+				secrets = ["Cleric", "Druid", "Wizard"]
+				secret_cantrips = lore
+			elif y == "2014" and (lv >= 10 or lore):
+				secrets = ["*"]
+				secret_cantrips = true
+			free_secrets = 2 if lore else 0
 		var have_c := 0
 		var have_s := 0
+		var free_left := free_secrets
 		for sp in U.ag(ch, "spells"):
 			if not _counts(sp, name, top):
+				continue
+			if free_left > 0 and U.dg(sp, "added").get("secret", false):
+				free_left -= 1  # Additional Magical Secrets / Magical Discoveries: not counted
 				continue
 			if int(U.num(sp.get("level"))) == 0:
 				have_c += 1
@@ -93,15 +123,7 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 				continue  # copied from a scroll: not one of the level-ups' picks
 			elif kind != "prepares" or sp.get("prepared", false):
 				have_s += 1
-		# A bard's Magical Secrets: 2014 any class's spells (bard 10, 14, 18; a College of Lore bard
-		# from 6); 2024 the Cleric, Druid and Wizard lists too, from bard 10.
-		var secrets := []
-		if name == "Bard":
-			if y == "2024" and lv >= 10:
-				secrets = ["Cleric", "Druid", "Wizard"]
-			elif y == "2014" and (lv >= 10 or (lv >= 6 and str(c.get("subclass", "")).to_lower().contains("lore"))):
-				secrets = ["*"]
-		out.append({"name": name, "level": lv, "kind": kind, "ability": ab, "max_level": top, "arcanum": arc, "secrets": secrets,
+		out.append({"name": name, "level": lv, "kind": kind, "ability": ab, "max_level": top, "arcanum": arc, "secrets": secrets, "secret_cantrips": secret_cantrips,
 			"cantrips": [have_c, cmax], "spells": [have_s, smax] if top > 0 else [0, 0],
 			"what": {"book": "in your book", "knows": "known", "prepares": "prepared"}[kind]})
 	return out
@@ -153,7 +175,7 @@ static func choices(ch: Dictionary, name: String, level := -1, query := "", secr
 		var own: bool = c.name in e.get("classes", [])
 		if not own:
 			var sec: Array = c.get("secrets", [])
-			if not secrets or sec.is_empty() or lv == 0 or not ("*" in sec or (e.get("classes", []) as Array).any(func(x): return x in sec)):
+			if not secrets or sec.is_empty() or (lv == 0 and not c.get("secret_cantrips", false)) or not ("*" in sec or (e.get("classes", []) as Array).any(func(x): return x in sec)):
 				continue
 		if lv > maxi(int(c.max_level), int(c.get("arcanum", 0))) or (lv == 0 and int(c.cantrips[1]) == 0):
 			continue
@@ -199,10 +221,20 @@ static func add(ch: Dictionary, name: String, spell: String, how := "free", comp
 		prep = c.kind == "prepares" or int(_prep_room(ch, c.name, computed)) > 0
 	sp["prepared"] = prep
 	sp["added"] = {"how": how, "on": Time.get_date_string_from_system()}
+	if not (c.name in e.get("classes", [])):
+		sp.added["secret"] = true  # Magical Secrets: another class's list
 	if not (ch.get("spells") is Array):
 		ch["spells"] = []
-	ch.spells.append(sp)
-	return {"ok": true, "index": ch.spells.size() - 1}
+	# Before the spells being cast from items (cast_from_item): those are swept off the end when
+	# they're over, and a spell after one would change its place (Antigravity's read: a summon cast
+	# right after one was swept read past the end).
+	var at: int = ch.spells.size()
+	for j in ch.spells.size():
+		if ch.spells[j] is Dictionary and ch.spells[j].get("item") is Dictionary:
+			at = j
+			break
+	ch.spells.insert(at, sp)
+	return {"ok": true, "index": at}
 
 # How many more class `name` may prepare (a wizard's book spells), or 99 when the app can't tell.
 static func _prep_room(ch: Dictionary, name: String, computed: Dictionary) -> int:
@@ -226,7 +258,8 @@ static func removable(ch: Dictionary, i: int) -> bool:
 	if i < 0 or i >= sp.size() or not (sp[i] is Dictionary):
 		return false
 	var x: Dictionary = sp[i]
-	return not x.get("alwaysPrepared", false) and not (x.get("item") is Dictionary) and not (x.get("uses") is Dictionary) and not caster(ch, str(x.get("source", ""))).is_empty()
+	# One with uses of its own (a Mystic Arcanum) only when it was added here.
+	return not x.get("alwaysPrepared", false) and not (x.get("item") is Dictionary) and (not (x.get("uses") is Dictionary) or x.get("added") is Dictionary) and not caster(ch, str(x.get("source", ""))).is_empty()
 
 # The places still open: [{name, cantrips, spells, what}] for each class with any (spells: for a
 # preparing class, how many more it may prepare).
@@ -261,13 +294,19 @@ static func open_key(ch: Dictionary, computed := {}) -> String:
 	return ",".join(open(ch, computed).map(func(o): return "%s:%d:%d" % [o.name, o.cantrips, o.spells]))
 
 # A Refresh from D&D Beyond: the spells added here that the new download hasn't got come along.
+# By the free rules' name (D&D Beyond's "Leomund's Tiny Hut" is the SRD's "Tiny Hut").
 static func carry(old: Dictionary, out: Dictionary) -> void:
+	var y := rules(out)
+	var key := func(sp: Dictionary) -> String:
+		var n := str(sp.get("name", "")).to_lower()
+		var e := SrdSpells.find(n, y)
+		return "%s|%s" % [str(e.name).to_lower() if not e.is_empty() else n, str(sp.get("source", "")).to_lower()]
 	var have_new := {}
 	for sp in U.ag(out, "spells"):
 		if sp is Dictionary:
-			have_new["%s|%s" % [str(sp.get("name", "")).to_lower(), str(sp.get("source", "")).to_lower()]] = true
+			have_new[key.call(sp)] = true
 	for sp in U.ag(old, "spells"):
-		if sp is Dictionary and sp.get("added") is Dictionary and not have_new.has("%s|%s" % [str(sp.get("name", "")).to_lower(), str(sp.get("source", "")).to_lower()]):
+		if sp is Dictionary and sp.get("added") is Dictionary and not have_new.has(key.call(sp)):
 			if not (out.get("spells") is Array):
 				out["spells"] = []
 			out.spells.append(sp.duplicate(true))

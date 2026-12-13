@@ -69,6 +69,7 @@ func _ready() -> void:
 		net.map_changed.connect(_on_map)
 		net.turn_changed.connect(_on_turn)  # Dash while moving: more squares lit
 		net.fight_changed.connect(_on_turn)
+		net.sheets_changed.connect(_on_turn)  # a player's sheet: Invisible outside a fight fades its token
 	_on_changed()
 	_on_map()
 

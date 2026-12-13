@@ -39,8 +39,13 @@ PLUS = {"rage_damage_bonus"}
 
 # Where 5e-bits' copy differs from the SRD's own table (checked against D&D Beyond, 2026-12-12: a
 # 2014 Warlock 4 knows 2 invocations; 5e-bits says 3 at levels 4 and 6). SRD 5.1's Warlock table.
+# SRD 5.2's own tables (Antigravity's read, 2026-12-13): the 2024 Druid's cantrips go up at 4 and 10
+# only (5e-bits has 4 at 7 and 5 at 16); the 2024 Wizard prepares 18, 19, 21… from level 14 (5e-bits
+# copied the Cleric's column; core/play.gd PREP_2024 has the same numbers).
 FIX = {("2014", "warlock", "invocations_known"): {2: 2, 3: 2, 4: 2, 5: 3, 6: 3, 7: 4, 8: 4, 9: 5, 10: 5, 11: 5, 12: 6,
-                                                  13: 6, 14: 6, 15: 7, 16: 7, 17: 7, 18: 8, 19: 8, 20: 8}}
+                                                  13: 6, 14: 6, 15: 7, 16: 7, 17: 7, 18: 8, 19: 8, 20: 8},
+       ("2024", "druid", "cantrips_known"): {n: 2 if n < 4 else (3 if n < 10 else 4) for n in range(1, 21)},
+       ("2024", "wizard", "prepared_spells"): {14: 18, 15: 19, 16: 21, 17: 22, 18: 23, 19: 24, 20: 25}}
 
 def value(k, v):
     if isinstance(v, bool):
@@ -105,12 +110,13 @@ def build(y):
         sc = l.get("spellcasting") or {}
         if sc:
             e["slots"] = [int(sc.get("spell_slots_level_%d" % i, 0) or 0) for i in range(1, 10)]
+            ci = l["class"]["index"]
             if sc.get("cantrips_known"):
-                e["cantrips"] = int(sc["cantrips_known"])
+                e["cantrips"] = int(FIX.get((y, ci, "cantrips_known"), {}).get(n, sc["cantrips_known"]))
             if sc.get("spells_known"):
                 e["known"] = int(sc["spells_known"])
             if sc.get("prepared_spells"):
-                e["prepared"] = int(sc["prepared_spells"])
+                e["prepared"] = int(FIX.get((y, ci, "prepared_spells"), {}).get(n, sc["prepared_spells"]))
         extra = {}
         for k, v in (l.get("class_specific") or {}).items():
             v = FIX.get((y, l["class"]["index"], k), {}).get(n, v)
