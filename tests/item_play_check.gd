@@ -243,6 +243,23 @@ func steed(y: String) -> void:
 	ok(y + " a long rest: off it, the steed still yours", not Steed.riding(ch) and str(Steed.of(ch).get("id", "")) == "st1" and speed(Rules.compute(ch), "walk") == 30)
 	ok(y + " dismissed: gone", Steed.end(ch) == "st1" and Steed.of(ch).is_empty())
 
+# The Gear tab's rows (core/item_look.gd; the user's idea, 2026-12-13): a picture for each item that
+# has one near its name, what it is, and what it does in play.
+func looks(y: String) -> void:
+	var IL = load("res://core/item_look.gd")
+	ok(y + " pictures: Flame Tongue Longsword, Potion of Healing (Superior), Studded Leather +1, a Vicious Shortbow",
+		[IL.art({"name": "Flame Tongue Longsword"}), IL.art({"name": "Potion of Healing (Superior)"}), IL.art({"name": "Studded Leather, +1"}), IL.art({"name": "Vicious Shortbow"})]
+		== ["longsword", "potion-of-healing", "studded-leather-armor", "shortbow"], [IL.art({"name": "Flame Tongue Longsword"}), IL.art({"name": "Studded Leather, +1"})])
+	ok(y + " a ring with no picture of its own: a ring's", IL.art({"name": "Ring of Protection", "type": "Ring"}) == "ring-of-jumping")
+	var ft: Dictionary = SRD.find("Flame Tongue (Longsword)" if y == "2014" else "Flame Tongue Longsword", y)
+	var tg: Array = IL.tags(ft, y, 3)
+	ok(y + " Flame Tongue's tags: lit with a bonus action, +2d6 fire when lit", "Bonus action: Light" in tg and tg.any(func(x): return str(x) == "+2d6 fire when lit"), tg)
+	ok(y + " Wand of Fireballs: Casts Fireball", IL.tags(SRD.find("Wand of Fireballs", y), y)[0] == "Casts Fireball")
+	var cp: Dictionary = SRD.find("Cloak of Protection", y)
+	cp["own"] = true
+	ok(y + " Cloak of Protection: +1 AC, +1 saves", IL.tags(cp, y) == ["+1 AC", "+1 saves"], IL.tags(cp, y))
+	ok(y + " a longsword's line", IL.line(SRD.find("Longsword", y)) == "Martial Melee · 1d8 slashing", IL.line(SRD.find("Longsword", y)))
+
 func _init() -> void:
 	for y in ["2014", "2024"]:
 		var ch := hero(y)
@@ -407,6 +424,7 @@ func _init() -> void:
 		spell_table(y)
 		await spell_buffs(y)
 		steed(y)
+		looks(y)
 
 	print("item_play: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)

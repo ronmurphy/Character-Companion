@@ -39,6 +39,7 @@ const ItemRules := preload("res://core/item_rules.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const Steed := preload("res://core/steed.gd")
+const ItemLook := preload("res://core/item_look.gd")
 const InApp := preload("res://core/in_app.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
@@ -4011,8 +4012,8 @@ func _page_gear(page: VBoxContainer) -> void:
 	page.add_child(top)
 
 	var v := K.VB(0)
-	v.add_child(K.HB(8, [K.gap(0, 30), K.expand(K.L("ITEM", t.fb, 11, t.text2)), _gear_col(K.L("QTY", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 34),
-		_gear_col(K.L("LB", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 38)]))
+	v.add_child(K.HB(8, [K.gap(0, 42), K.expand(K.L("ITEM", t.fb, 11, t.text2)), _gear_col(K.L("QTY", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 30),
+		_gear_col(K.L("LB", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 34), K.gap(0, 30)]))
 	v.add_child(K.gap(6))
 	var folded: Dictionary = U.dg(ch, "display").get("gearFolded", {})
 	for g in _gear_groups():
@@ -4076,17 +4077,48 @@ func _gear_row(it: Dictionary) -> Control:
 		name_bits.append(K.center_v(K.pips(1, 1, t.accent, t.accent, 3.5, "diamond")))
 	elif U.truthy(it.get("requiresAttunement")):
 		name_bits.append(K.center_v(K.pips(1, 0, t.accent, Color(t.accent, 0.6), 3.5, "diamond")))
-	var c = it.get("charges")
-	if c is Dictionary and U.num(c.get("max")) > 0:
-		name_bits.append(K.center_v(K.L("%d/%d" % [int(U.num(c.max)) - int(U.num(c.get("used"))), int(U.num(c.max))], t.fn, 11, t.accent)))
-	var nm := K.HB(5, name_bits)
+	var nm := K.HB(5, name_bits)  # (its charges are in the line under it: core/item_look.gd)
 	var q := int(U.num(it.get("quantity")))
-	var row := K.HB(8, [hit, K.expand(nm), _gear_col(K.L(str(q), t.fn, 14, t.text if q > 0 else t.danger, HORIZONTAL_ALIGNMENT_RIGHT), 34),
-		_gear_col(K.L(_lb(U.num(it.get("weight")) * q), t.fn, 14, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 38)])
-	var rp := K.P({"fill": Color(0, 0, 0, 0)}, row, [0, 7, 6, 7])
+	# Its picture, what it is, and what it does in play (core/item_look.gd; the user's idea,
+	# 2026-12-13: mockups/shots/app/gear-idea-list-user.jpg).
+	var mid := K.VB(1, [nm])
+	var ln := ItemLook.line(it)
+	if ln != "":
+		mid.add_child(K.L(ln, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+	var tags := ItemLook.tags(it, _rules(), 2)
+	if tags.size():
+		var tf := HFlowContainer.new()
+		tf.add_theme_constant_override("h_separation", int(4 * K.S))
+		tf.add_theme_constant_override("v_separation", int(3 * K.S))
+		for tg in tags:
+			var chip := K.P({"fill": Color(t.accent, 0.1), "radius": 6, "border": Color(t.accent, 0.3), "bw": 1.0}, K.L(str(tg), t.fb, 11, t.text), [6, 1, 6, 2])
+			chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			tf.add_child(chip)
+		tf.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mid.add_child(tf)
+	var row := K.HB(8, [K.center_v(_item_tile(it, 42)), K.expand(K.center_v(mid)), K.center_v(_gear_col(K.L(str(q), t.fn, 14, t.text if q > 0 else t.danger, HORIZONTAL_ALIGNMENT_RIGHT), 30)),
+		K.center_v(_gear_col(K.L(_lb(U.num(it.get("weight")) * q), t.fn, 14, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 34)), hit])
+	var rp := K.P({"fill": Color(0, 0, 0, 0)}, row, [0, 6, 2, 6])
 	K.on_tap(rp, _item_pop.bind(id))
 	var nmk := str(it.get("name", "?"))
 	return _hl(rp, ["item:" + nmk, "equipped:" + nmk, "attuned:" + nmk])
+
+# An item's picture in a rounded tile (art/items), or its first letter when it has none.
+func _item_tile(it: Dictionary, sz: float) -> Control:
+	var tile := K.P({"fill": Color(t.text2, 0.1), "radius": 8, "border": Color(t.text2, 0.25), "bw": 1.0}, null, [2, 2, 2, 2])
+	tile.custom_minimum_size = Vector2(sz, sz) * K.S
+	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tex := ItemLook.texture(it)
+	if tex != null:
+		var tr := TextureRect.new()
+		tr.texture = tex
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.add_child(tr)
+	else:
+		tile.add_child(K.L(str(it.get("name", "?")).left(1).to_upper(), t.fh, sz * 0.45, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
+	return tile
 
 func _toggle_equip(id: String) -> void:
 	var it = Play.item(ch, id)
