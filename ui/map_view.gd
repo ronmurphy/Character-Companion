@@ -2536,15 +2536,11 @@ func _up(p: Vector2) -> void:
 		if Vector2i(int(tk.c), int(tk.r)) != _drag_to:
 			var netm = TableNet.running(get_tree())
 			var to := _drag_to
-			if tk.get("me", false) and netm != null and netm.in_fight() and not netm.is_my_turn() and not netm.is_dm():
-				# Your own token in a fight, on someone else's turn: asked first (it stays on its square till then).
-				TablePanel.ask_off_turn(self, t, func():
-					if not is_inside_tree():
-						return
-					for x in _tokens():  # found again: the host's list may have come in meanwhile
-						if x.get("me", false):
-							_drop(x, to)
-							return)
+			if tk.get("me", false) and netm != null and netm.act_block("move") != "":
+				# Your own token on someone else's turn, or the DM's Freeze: it stays on its square, and the
+				# banner says why (the turn lock, the user's pick A, 2026-12-12; it was "Move anyway?").
+				netm.say("turn", netm.act_block("move"), 3.0)
+				_canvas.queue_redraw()
 			else:
 				_drop(tk, to)
 		# A drag only moves: the card opens on a deliberate tap (the user, 2026-12-07).
@@ -2676,7 +2672,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["All targets", "Tools", "Notes", "Rewards", "Send a note", "Ask", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+const LEAVE := ["All targets", "Tools", "Notes", "Rewards", "Send a note", "Ask", "Freeze", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
 	"Fit", "Light", "Back to my token", "History", "DM", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
@@ -2703,6 +2699,14 @@ func _top_bar(rec: Dictionary) -> Control:
 			if _table_map(rec):
 				_item(items, _chip(K.L("DM", t.fb, 13, t.bg.fill2), _table_menu, true), "DM", "the table and its players", _table_menu)
 				var neta = TableNet.running(get_tree())
+				if neta.is_dm():
+					# The DM's Freeze (the user's pick A, 2026-12-12: mockups/shots/app/turn-lock-options.jpg):
+					# every player paused, no moves or rolls, a strip on their screens; another tap lifts it.
+					var fz: bool = neta.frozen
+					var ftog := func(): neta.set_frozen(not neta.frozen)
+					var fzc := _chip(K.L("Frozen · go on" if fz else "Freeze", t.fb, 13, t.bg.fill2 if fz else t.text), ftog, fz)
+					fzc.name = "FreezeChip"
+					_item(items, fzc, "Freeze", "pause every player: no moves or rolls", ftog, fz)
 				if neta.is_dm():
 					var all_on: bool = neta.aims_now() == "all"
 					var aim_all := func(): neta.show_aims("" if neta.aims_now() == "all" else "all")

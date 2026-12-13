@@ -8,6 +8,7 @@
 extends Control
 
 const K := preload("res://ui/kit.gd")
+const ICE := Color("#7fb6d8")  # the Freeze's strip
 const Themes := preload("res://ui/themes.gd")
 const TableNet := preload("res://core/table_net.gd")
 
@@ -42,8 +43,12 @@ func _build(a: Dictionary) -> void:
 	var t := Themes.get_theme(theme_id)
 	var kind := str(a.kind)
 	var bad := kind in ["lost", "ended", "hostaway"]
+	# The DM's Freeze (core/table_net.gd set_frozen): ice blue, stays until the DM lifts it, and lets
+	# touches through, so the sheet under it still scrolls and taps (the user, 2026-12-12).
+	var ice := kind == "frozen"
+	var col: Color = t.danger if bad else (ICE if ice else t.accent)
 	var dot := K.drawn(Vector2(10, 10), func(c: Control):
-		c.draw_circle(c.size / 2, c.size.x / 2, t.danger if bad else t.accent))
+		c.draw_circle(c.size / 2, c.size.x / 2, col))
 	var row := K.HB(10, [K.center_v(dot)])
 	var msg := K.L(str(a.text), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	msg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -75,11 +80,15 @@ func _build(a: Dictionary) -> void:
 		row.add_child(K.center_v(_button("OK", t, func():
 			if net != null:
 				net.dismiss())))
-	_card = K.P({"fill": Color(t.bg.fill2, 0.97), "radius": 14, "border": Color(t.danger if bad else t.accent, 0.7), "bw": 1.5, "shadow": true},
+	_card = K.P({"fill": Color(t.bg.fill2, 0.97), "radius": 14, "border": Color(col, 0.7), "bw": 1.5, "shadow": true},
 		row, [14, 10, 12, 10])
-	_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE if ice else Control.MOUSE_FILTER_STOP
+	if ice:
+		msg.add_theme_color_override("font_color", ICE)
+		for n in _card.find_children("*", "Control", true, false):
+			n.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# A tap on a passing message closes it.
-	if not bad:
+	if not bad and not ice:
 		K.on_tap(_card, func():
 			if net != null:
 				net.dismiss())

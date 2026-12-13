@@ -218,12 +218,10 @@ func _on_tap(at: Vector2i, tk: Dictionary) -> void:
 		net.say("walls", "A wall or a closed door is in the way.", 3)
 	if not go:
 		return
-	if net.in_fight() and not net.is_my_turn() and not net.is_dm():
-		TablePanel.ask_off_turn(self, t, func():
-			var n = TableNet.running(get_tree()) if is_inside_tree() else null
-			var m2: Dictionary = my_token(n) if n != null else {}  # found again: the host's list may have come in
-			if not m2.is_empty():
-				_move_to(n, m2, at))
+	if net.act_block("move") != "":
+		# Someone else's turn, or the DM's Freeze: no move, the banner says why (the turn lock, the
+		# user's pick A, 2026-12-12; it was "Move anyway?").
+		net.say("turn", net.act_block("move"), 3.0)
 		return
 	_move_to(net, me, at)
 
@@ -277,7 +275,7 @@ func _start(net, zoom: bool) -> void:
 			var speed := int(Fight.turn_kit(net.ch, Rules.compute(net.ch)).get(mode, 0))
 			_set_dash(free_action, "Dash · +%d ft" % speed if speed > 0 else "Dash")
 	elif net.in_fight():
-		text = "Not your turn · tap where to go"
+		text = "Not your turn"
 	_pic.lit = _reach
 	_pic.lit_fly = net.in_fight() and net.is_my_turn() and str(net.my_turn().get("mode", "walk")) == "fly"
 	_pic.banner = text

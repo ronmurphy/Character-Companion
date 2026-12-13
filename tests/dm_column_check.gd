@@ -614,7 +614,7 @@ func _charge(net, mv: Control) -> void:
 	var labs := _labels(mv._card_node)
 	ok("Roll on Gore: it walked 20 ft straight up to the bandit and charged by itself, Prone with it",
 		int(boar.c) == 4 and c.get("on", false) == true and str(c.get("auto", "")) == "moved 20 ft straight" and str(send.get("cond", "")) == "Prone"
-		and "It charged: moved 20 ft straight  ×" in labs and "Bandit is Prone" in labs and labs.any(func(x): return x.begins_with("Charge: 1d6")), [boar.c, c, send, labs])
+		and "It charged: moved 20 ft straight  ×" in labs and "Bandit is Prone" in labs and labs.any(func(x): return x.begins_with("Charge: 1d6") or (send.get("crit", false) and x.begins_with("Charge: 2d6"))), [boar.c, c, send, labs])  # a natural 20 doubles it
 	var with_charge := int(send.get("dmg", 0))
 	var chip := _panel_of(mv._card_node, "It charged: moved 20 ft straight  ×")
 	if chip != null:

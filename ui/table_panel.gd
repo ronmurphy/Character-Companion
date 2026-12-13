@@ -127,7 +127,3 @@ static func ask(parent: Control, t: Dictionary, title: String, sub: String, no_t
 	lift.call_deferred()
 	return dim
 
-# Moving your own token in a fight when it isn't your turn: asked first, not refused (a readied
-# move, or the DM says so). The map sideways and the upright Map screen both ask it.
-static func ask_off_turn(parent: Control, t: Dictionary, fn: Callable) -> void:
-	ask(parent, t, "It's not your turn", "Move anyway? For a readied move, or when the DM says so.", "Don't move", "Move", fn)

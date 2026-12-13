@@ -1859,6 +1859,121 @@ func is_my_turn() -> bool:
 	var e := my_entry()
 	return in_fight() and int(fight.get("round", 0)) > 0 and not e.is_empty() and str(fight.get("cur", "")) == str(e.id)
 
+# ---------- the turn lock and the DM's Freeze (the user's pick A, 2026-12-12:
+# mockups/shots/app/turn-lock-options.jpg) ----------
+# In a fight a player acts on their own turn only, and an Attack action has as many attacks as they
+# have (Extra Attack; Action Surge doubles; the DM's +1); the DM's Freeze stops every player. What's
+# locked shows greyed with a lock and the reason; the sheet, the map to look at, reactions (an
+# opportunity attack, Shield), saves the DM calls for, initiative and checks stay open. The DM is
+# never stopped, and has the final say (Freeze, +1 attack).
+signal frozen_changed
+var frozen := false  # the host keeps it; guests hear it with the players list
+var _act_kit := {}
+var _act_kit_for := ""
+
+# Why this player can't do kind now, or "" when they can. kind: "move", "attack", "cast" (a spell
+# that takes the action), "action" (Dash, Grapple…), "bonus", "turn" (anything else on their turn:
+# a damage roll), "reaction" (only the Freeze stops it). n: attacks this action has instead of
+# Extra Attack's (Eldritch Blast's beams).
+var lock_off := false  # tests of other things only
+
+func act_block(kind: String, n := 0) -> String:
+	if role == "" or is_dm() or lock_off:
+		return ""
+	if frozen:
+		return "Paused by the DM."
+	if kind == "reaction":
+		return ""
+	var e := my_entry()
+	if not in_fight() or e.is_empty():
+		return ""
+	if int(fight.get("round", 0)) <= 0:
+		return "Not yet: initiative first."
+	if not is_my_turn():
+		return "Not your turn: %s is up." % cur_name()
+	var tu := my_turn()
+	var used := int(tu.get("attacks", 0))
+	var more := more_attacks()
+	var allowed := attacks_allowed() if n <= 0 else n * (2 if tu.get("surge", false) else 1) + more
+	var surge: bool = tu.get("surge", false)
+	match kind:
+		"attack":
+			if used >= allowed:
+				return "%s used (%d of %d)." % ["Your attack" if allowed == 1 else ("Both attacks" if allowed == 2 else "All %d attacks" % allowed), used, allowed]
+			if used == 0 and tu.get("action", false) and not surge and more == 0:
+				return "Your action is used."
+		"cast", "action":
+			if surge:
+				if used >= allowed and tu.get("action", false):
+					return "Your actions are used."
+			elif used > 0 or tu.get("action", false):
+				return "Your action is used."
+		"bonus":
+			if tu.get("bonus", false):
+				return "Your bonus action is used."
+	return ""
+
+# Attacks this turn: Extra Attack's, doubled by Action Surge, plus the DM's.
+func attacks_allowed() -> int:
+	var id := str(ch.get("id", "")) if ch is Dictionary else ""
+	if _act_kit.is_empty() or _act_kit_for != id:
+		_act_kit = Fight.turn_kit(ch, load("res://core/engine.gd").compute(ch)) if ch is Dictionary and not ch.is_empty() else Fight.turn_kit({}, {})
+		_act_kit_for = id
+	return int(_act_kit.attacks) * (2 if turn.get("surge", false) else 1) + more_attacks()
+
+# The DM's +1 attacks for this player's turn now.
+func more_attacks() -> int:
+	var mo = my_entry().get("more", {})
+	return int(mo.get("n", 0)) if mo is Dictionary and str(mo.get("key", "")) == _turn_key() and _turn_key() != "" else 0
+
+# Whose turn it is, by name.
+func cur_name() -> String:
+	for e in fight.get("list", []):
+		if str(e.get("id", "")) == str(fight.get("cur", "")):
+			return str(e.get("name", "?"))
+	return "someone else"
+
+# The DM pauses every player (on) or lets them go on.
+func set_frozen(on: bool) -> void:
+	if not is_dm():
+		return
+	if role == "guest":
+		_queue(_out, {"t": "freeze", "on": on})
+		frozen = on  # the DM's own button shows it at once; the host's list confirms
+		frozen_changed.emit()
+	elif role == "host":
+		_set_frozen(on)
+
+func _set_frozen(on: bool) -> void:
+	if frozen == on:
+		return
+	frozen = on
+	_send_players()
+	_frozen_here()
+
+# The host: whether this device's player may move their token now (the turn lock, the Freeze).
+func _may_walk(dev: String) -> bool:
+	if dev == dm_device():
+		return true
+	if frozen:
+		return false
+	if not in_fight():
+		return true
+	for e in fight.get("list", []):
+		if str(e.get("dev", "")) == dev:
+			return int(fight.get("round", 0)) > 0 and str(fight.get("cur", "")) == str(e.id)
+	return true
+
+# The Freeze changed here: the locks redraw; a player sees the strip (it lets touches through).
+func _frozen_here() -> void:
+	if frozen and not is_dm():
+		say("frozen", "Paused by the DM. Your sheet still works; no moves or rolls.")
+	elif not frozen and str(alert.get("kind", "")) == "frozen":
+		dismiss()
+	frozen_changed.emit()
+	turn_changed.emit()
+	map_changed.emit()
+
 # Ask for a change to the fight. op: {op: start|end|next|init|cond|order|remove|sheet_conds, ...}.
 # tokens: off a table, the map's tokens (for start).
 func fight_op(op: Dictionary, tokens: Array = []) -> void:
@@ -1982,6 +2097,14 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 				e["reacted"] = true
 			else:
 				e.erase("reacted")
+		"more":
+			# The DM gives this turn one more attack (Haste, a magic item, a feature the app doesn't
+			# know): the turn lock's count (act_block) goes up by one, for this turn only.
+			if not dm_ok or e.is_empty() or str(fight.get("cur", "")) != id:
+				return
+			var mk := _turn_key()
+			var mo: Dictionary = e.get("more", {}) if e.get("more") is Dictionary else {}
+			e["more"] = {"key": mk, "n": (int(mo.get("n", 0)) if str(mo.get("key", "")) == mk else 0) + 1}
 		"remove":
 			if not dm_ok:
 				return
@@ -2176,7 +2299,7 @@ func auras_of(dev: String) -> Array:
 # What the player has used this turn (the user's pick A, 2026-12-07: mockups/shots/app/
 # turn-actions-options.png): attacks, the action, the bonus action, feet moved, from which square
 # (for Reset). It starts again when their turn comes round; the reaction comes back then too.
-# The app counts, it never stops anyone: every chip can be fixed by hand.
+# Every chip can be fixed by hand; the turn lock (act_block, below) stops what the turn doesn't allow.
 signal turn_changed
 var turn := {}
 var reaction_used := false
@@ -2807,7 +2930,7 @@ func _send_players() -> void:
 	house_rule("potion")  # the host's table rules, read from its settings the first time
 	for id in peers:
 		if peers[id].state == "in":
-			_send_to(peers[id], {"t": "players", "list": list, "dm": dm_device(), "house": house})
+			_send_to(peers[id], {"t": "players", "list": list, "dm": dm_device(), "house": house, "frozen": frozen})
 
 func players() -> Array:
 	if role == "guest":
@@ -2867,8 +2990,14 @@ func _host_message(id: int, m: Dictionary) -> void:
 						say("back", "%s is back at the table." % p.char, 4)
 				else:
 					changed.emit()
+		"freeze":
+			if p.state == "in" and str(p.device) == dm_device():
+				_set_frozen(m.get("on", false) == true)
 		"move":
 			if p.state != "in" or str(m.get("file", "")) != shared_file:
+				return
+			if not _may_walk(str(p.device)):
+				_send_tokens()  # it goes back where it was on their screen
 				return
 			var rec := host_rec()
 			for tk in rec.get("tokens", []):
@@ -3621,6 +3750,9 @@ func _guest_message(m: Dictionary) -> void:
 				_sync_edition()
 			var was := _dm
 			_dm = str(m.get("dm", ""))
+			if (m.get("frozen", false) == true) != frozen:
+				frozen = m.get("frozen", false) == true
+				_frozen_here()
 			if was != _dm and not is_dm():
 				sheets = {}  # not the DM any more: the players' sheets go
 				sheets_changed.emit()  # at once, from an open card too
@@ -3867,6 +3999,7 @@ func stop() -> void:
 		fight_changed.emit()
 	if not claim.is_empty():
 		claim = {}
+		frozen = false
 		claim_changed.emit()
 	changed.emit()
 
@@ -3938,6 +4071,8 @@ func _process(_d: float) -> void:
 	var now0 := Time.get_ticks_msec()
 	if not alert.is_empty() and int(alert.until) > 0 and now0 > int(alert.until):
 		dismiss()
+	if frozen and alert.is_empty() and role != "" and not is_dm():
+		_frozen_here()  # another message took its place and has gone: the Freeze's strip comes back
 	if role != "":
 		_check_me()
 		_check_sheet()

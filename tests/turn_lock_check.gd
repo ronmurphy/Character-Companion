@@ -1,0 +1,93 @@
+# The turn lock and the DM's Freeze (core/table_net.gd act_block, _may_walk, set_frozen, the "more"
+# fight op; the user's pick A, 2026-12-12: mockups/shots/app/turn-lock-options.jpg): in a fight a
+# player acts on their own turn only, an Attack action has as many attacks as they have (Extra
+# Attack, Action Surge, the DM's +1), one action spell, one bonus action; reactions stay open; the
+# Freeze stops everything a player does; the DM is never stopped. The host refuses a move out of turn.
+#   godot --headless --path app -s res://tests/turn_lock_check.gd   (all.sh: CC_TABLE_PORTS=900)
+extends SceneTree
+
+const Net := preload("res://core/table_net.gd")
+
+var fails := 0
+
+func ok(what: String, cond: bool, got = null) -> void:
+	if cond:
+		print("PASS ", what)
+	else:
+		fails += 1
+		print("FAIL ", what, "  got: ", got)
+
+func _initialize() -> void:
+	var net = Net.get_net(self)
+	var me: String = net.device_id()
+	net.ch = {"id": "k1", "identity": {"name": "Kheldar"}, "classes": [{"name": "Fighter", "level": 5}], "features": [{"name": "Extra Attack"}, {"name": "Action Surge"}]}
+	# A player at someone else's table.
+	net.role = "guest"
+	net._dm = "dmdev"
+	ok("no fight: nothing locked", net.act_block("attack") == "" and net.act_block("move") == "")
+	net.fight = {"on": true, "id": "f1", "round": 0, "cur": "", "list": [{"id": "p1", "name": "Kheldar", "dev": me}, {"id": "g1", "name": "Goblin", "dev": ""}]}
+	ok("initiative still being rolled: wait", net.act_block("attack") == "Not yet: initiative first.", net.act_block("attack"))
+	net.fight.round = 1
+	net.fight.cur = "g1"
+	ok("the Goblin's turn: not yours, by name", net.act_block("attack") == "Not your turn: Goblin is up." and net.act_block("move") == "Not your turn: Goblin is up."
+		and net.act_block("cast") != "" and net.act_block("bonus") != "" and net.act_block("turn") != "", net.act_block("attack"))
+	ok("a reaction (an opportunity attack, Shield) stays open on someone else's turn", net.act_block("reaction") == "")
+	net.fight.cur = "p1"
+	ok("your turn: attack, cast, bonus, move", net.act_block("attack") == "" and net.act_block("cast") == "" and net.act_block("bonus") == "" and net.act_block("move") == "")
+	ok("Extra Attack: two attacks", net.attacks_allowed() == 2, net.attacks_allowed())
+	net.turn_use("attack")
+	ok("one attack made: one more, and no spell with the action", net.act_block("attack") == "" and net.act_block("cast") == "Your action is used.", net.act_block("cast"))
+	net.turn_use("attack")
+	ok("both made: \"Both attacks used (2 of 2).\"", net.act_block("attack") == "Both attacks used (2 of 2).", net.act_block("attack"))
+	ok("moving is still fine (the feet are counted elsewhere)", net.act_block("move") == "")
+	net.turn_use("surge", "Action Surge")
+	ok("Action Surge: two more attacks", net.act_block("attack") == "" and net.attacks_allowed() == 4, net.attacks_allowed())
+	net.turn_use("attack")
+	net.turn_use("attack")
+	ok("all four made", net.act_block("attack") == "All 4 attacks used (4 of 4).", net.act_block("attack"))
+	net.turn_use("bonus", "Bonus: Second Wind")
+	ok("a bonus action used: no second", net.act_block("bonus") == "Your bonus action is used.")
+	# The DM's +1 attack (Haste, a magic item), for this turn only.
+	net.role = "host"
+	net.dm = "dmdev"
+	net._fight_apply("dmdev", {"op": "more", "id": "p1"})
+	ok("the DM's +1 attack: one more this turn", net.more_attacks() == 1 and net.act_block("attack") == "", [net.more_attacks(), net.act_block("attack")])
+	net._fight_apply(me, {"op": "more", "id": "p1"})
+	ok("a player can't give it", net.more_attacks() == 1)
+	net._fight_apply("dmdev", {"op": "more", "id": "g1"})
+	ok("…nor for someone whose turn it isn't", not net.fight.list[1].has("more"))
+	# A new turn: everything back, the +1 gone.
+	net.fight.round = 2
+	ok("next round: attacks back, the DM's +1 gone", net.act_block("attack") == "" and net.more_attacks() == 0 and int(net.my_turn().attacks) == 0)
+	net.turn_use("action", "Dash")
+	ok("Dashed: no attack and no action spell", net.act_block("attack") == "Your action is used." and net.act_block("cast") == "Your action is used.")
+	# Eldritch Blast's beams count instead of Extra Attack.
+	net.fight.round = 3
+	ok("3 beams: 3 attack rolls", net.act_block("attack", 3) == "")
+	for i in 3:
+		net.turn_use("attack")
+	ok("…then no fourth", net.act_block("attack", 3) == "All 3 attacks used (3 of 3).", net.act_block("attack", 3))
+	# The host: a move from a device out of turn is refused.
+	ok("the host: the one whose turn it is may move; someone not in the fight too", net._may_walk(me) and net._may_walk("other"))
+	net.fight.list.append({"id": "p2", "name": "Eri", "dev": "eri"})
+	ok("…Eri, in the fight, not on her turn: refused; the DM: fine", not net._may_walk("eri") and net._may_walk("dmdev") and net._may_walk(me))
+	# The Freeze.
+	net._set_frozen(true)
+	ok("frozen: the DM's device isn't stopped (this host is a player now, so it is)", net.act_block("reaction") == "Paused by the DM." and net.act_block("move") == "Paused by the DM.")
+	ok("…the host refuses every player's move, not the DM's", not net._may_walk(me) and net._may_walk("dmdev"))
+	net.fight = {}
+	ok("…outside a fight too", net.act_block("attack") == "Paused by the DM." and not net._may_walk(me))
+	ok("…and the strip says it", str(net.alert.get("kind", "")) == "frozen" and str(net.alert.get("text", "")).begins_with("Paused by the DM"), net.alert)
+	net._set_frozen(false)
+	ok("lifted: free again, the strip gone", net.act_block("attack") == "" and net._may_walk(me) and str(net.alert.get("kind", "")) != "frozen")
+	# The DM is never stopped.
+	net.dm = me
+	net._set_frozen(true)
+	net.fight = {"on": true, "id": "f2", "round": 1, "cur": "g1", "list": [{"id": "p1", "name": "Kheldar", "dev": me}, {"id": "g1", "name": "Goblin", "dev": ""}]}
+	ok("the DM: never locked, frozen or not, any turn", net.act_block("attack") == "" and net.act_block("move") == "" and str(net.alert.get("kind", "")) != "frozen")
+	net.set_frozen(false)
+	ok("the DM lifts it", not net.frozen)
+	net.role = ""
+	net.fight = {}
+	print("turn lock: %s" % ("ok" if fails == 0 else "%d failed" % fails))
+	quit(1 if fails else 0)

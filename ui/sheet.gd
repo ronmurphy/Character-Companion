@@ -1148,22 +1148,96 @@ func _attacks_card() -> Control:
 		var rm := RegEx.create_from_string("Range \\(([^)]*)\\)").search(note)
 		var sub: String = kind + (" · " + rm.get_string(1) + " ft" if rm else (" · " + note if a.kind == "spell" else ""))
 		var name_col := K.VB(0, [K.L(a.name, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
-		var hit := K.P(t.roll_btn, K.HB(5, [K.icon("d20", t.accent, 15), K.L(U.signed(a.toHit), t.fn, 17, t.text)]), [9, 5, 10, 5])
+		var d20 := K.icon("d20", t.accent, 15)
+		var hit := K.P(t.roll_btn, K.HB(5, [d20, K.L(U.signed(a.toHit), t.fn, 17, t.text)]), [9, 5, 10, 5])
 		hit.custom_minimum_size.x = 72 * K.S  # same width for +2 and +11, so the column lines up
 		K.on_tap(hit, _roll_attack.bind(a))
+		_lockable(hit, "attack", d20, _beams(a))
 		var dmg_parts := str(a.damage).strip_edges().split(" ", false, 1)
 		var dmg := K.VB(0, [K.L(dmg_parts[0], t.fn, 16, t.text, HORIZONTAL_ALIGNMENT_RIGHT),
 			K.L(dmg_parts[1].to_lower() if dmg_parts.size() > 1 else "", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_RIGHT)])
 		dmg.custom_minimum_size = Vector2(74, 0) * K.S
 		K.on_tap(dmg, _roll_damage.bind(a))
+		_lockable(dmg, "turn")
 		if a.kind != "spell":
 			K.on_hold(name_col, _pin_menu.bind("a:" + str(a.name), str(a.name)))
 		v.add_child(K.HB(10, [K.expand(name_col), K.center_v(hit), dmg]))
+	# Why they're locked (the turn lock): "Not your turn: Ann is up.", "Both attacks used (2 of 2)."
+	_lock_why = K.L("", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	_lock_why.name = "LockWhy"
+	_lock_why.visible = false
+	v.add_child(_lock_why)
+	_refresh_locks()
 	return K.P(t.card, v, [14, 12, 14, 12])
+
+# ---------- the turn lock (core/table_net.gd act_block; the user's pick A, 2026-12-12:
+# mockups/shots/app/turn-lock-options.jpg): what isn't allowed now is greyed, its d20 a lock, and the
+# card says why; a tap says it too and rolls nothing. ----------
+var _locks := []  # [{c, kind, icon, lock, n}]
+var _lock_why: Label = null
+var _lock_timer: Timer = null
+
+func _table():
+	return get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+
+func _lockable(c: Control, kind: String, icon: Control = null, n := 0) -> void:
+	var lk: Control = null
+	if icon != null:
+		lk = K.icon("lock", t.text2, 15)
+		lk.visible = false
+		icon.add_sibling(lk)
+	_locks.append({"c": c, "kind": kind, "icon": icon, "lock": lk, "n": n, "base": c.modulate})
+	if _lock_timer == null or not is_instance_valid(_lock_timer):
+		_lock_timer = Timer.new()
+		_lock_timer.wait_time = 0.4
+		_lock_timer.autostart = true
+		_lock_timer.timeout.connect(_refresh_locks)
+		add_child(_lock_timer)
+
+func _refresh_locks() -> void:
+	var net = _table()
+	_locks = _locks.filter(func(x): return is_instance_valid(x.c))
+	var first := ""
+	for x in _locks:
+		var why: String = net.act_block(str(x.kind), int(x.n)) if net != null else ""
+		x.c.modulate = Color(1, 1, 1, 0.45) if why != "" else x.base
+		if x.icon != null and is_instance_valid(x.icon):
+			x.icon.visible = why == ""
+			x.lock.visible = why != ""
+		if first == "" and why != "":
+			first = why
+	if _lock_why != null and is_instance_valid(_lock_why) and (_lock_why.text != first or _lock_why.visible != (first != "")):
+		_lock_why.text = first
+		_lock_why.visible = first != ""
+
+# Blocked now: the reason on the banner for a moment, and true (nothing is rolled).
+func _blocked(kind: String, n := 0) -> bool:
+	var net = _table()
+	var why: String = net.act_block(kind, n) if net != null else ""
+	if why != "":
+		net.say("turn", why, 3.0)
+	return why != ""
+
+# What casting it takes, for the turn lock: the bonus action, the reaction, the action, or (a minute
+# or more) only the turn.
+func _cast_kind(sp: Dictionary) -> String:
+	var ct := str(sp.get("castingTime", "")).to_lower()
+	return "bonus" if ct.contains("bonus") else ("reaction" if ct.contains("reaction") else ("turn" if ct.contains("minute") or ct.contains("hour") else "cast"))
+
+# Eldritch Blast's beams: one attack roll each (2 at level 5, 3 at 11, 4 at 17); 0 for the rest.
+func _beams(a: Dictionary) -> int:
+	if str(a.get("name", "")) != "Eldritch Blast":
+		return 0
+	var lv := 0
+	for c in ch.get("classes", []):
+		lv += int(c.get("level", 0)) if c is Dictionary else 0
+	return 1 + int(lv >= 5) + int(lv >= 11) + int(lv >= 17)
 
 # ---------- rolls (a plain result for now; the 3D dice tray comes later) ----------
 
 func _roll_attack(a: Dictionary) -> void:
+	if _blocked("attack", _beams(a)):
+		return
 	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
 		return
@@ -1265,6 +1339,8 @@ var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
 # opp: an opportunity attack (ui/opp_card.gd): at the one leaving my reach, no question, with my
 # reaction (not the turn's Attack).
 func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
+	if _blocked("reaction" if opp else ("bonus" if bonus != "" else "attack"), 0 if opp or bonus != "" else _beams(a)):
+		return
 	var tg0: Dictionary = get_tree().root.get_node("TableNet").my_target() if opp and is_inside_tree() else {}
 	var at: String = (" → " + str(tg0.get("name", ""))) if opp else await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
@@ -1330,6 +1406,8 @@ func _skill_btn(sk: Dictionary, size := 15.0) -> Control:
 	return K.center_v(b)
 
 func _roll_damage(a: Dictionary) -> void:
+	if _blocked("turn"):
+		return
 	var lh := _last_hit
 	var recent := hit_goes_with(lh, str(a.name), Time.get_ticks_msec(), _my_turn_key())
 	var dm: Array = await _damage_roll(a, recent and lh.get("crit", false))
@@ -2351,8 +2429,10 @@ func _spell_button(i: int) -> Control:
 	var b: Control
 	if int(sp.level) == 0:
 		if sp.get("attack") != null:
-			b = K.P(t.roll_btn, K.HB(4, [K.icon("d20", t.accent, 14), K.L(U.signed(sp.computed.toHit), t.fn, 15, t.text)]), [8, 5, 8, 5])
+			var d20 := K.icon("d20", t.accent, 14)
+			b = K.P(t.roll_btn, K.HB(4, [d20, K.L(U.signed(sp.computed.toHit), t.fn, 15, t.text)]), [8, 5, 8, 5])
 			K.on_tap(b, _cast.bind(i, -1))
+			_lockable(b, _cast_kind(sp), d20)
 		else:
 			b = Control.new()
 			b.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2361,8 +2441,11 @@ func _spell_button(i: int) -> Control:
 		K.on_tap(b, _cast.bind(i, -1, true))
 	else:
 		var ready: bool = sp.prepared and Play.quick_level(ch, i) >= 0
-		b = K.P(t.roll_btn if ready else t.chip, K.L("Cast", t.fb, 14, t.accent if ready else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [8, 6, 8, 6])
+		var spot := Control.new()  # the turn lock's lock goes here
+		spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b = K.P(t.roll_btn if ready else t.chip, K.HB(4, [spot, K.expand(K.L("Cast", t.fb, 14, t.accent if ready else t.text2, HORIZONTAL_ALIGNMENT_CENTER))]), [8, 6, 8, 6])
 		K.on_tap(b, _quick_cast.bind(i))
+		_lockable(b, _cast_kind(sp), spot)
 	b.custom_minimum_size.x = 64 * K.S
 	return b
 
@@ -2689,6 +2772,8 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if int(sp.level) > 0 and not sp.prepared:
 		_toast(sp.name, "Not prepared. Prepare it in the spellbook first.", "")
 		return
+	if _blocked(_cast_kind(sp)):
+		return
 	# Damage that comes later (Spirit Guardians, Moonbeam 2014, Spike Growth) or only in a rare case
 	# (Dimension Door): nothing placed, aimed or rolled now; roll_later() rolls it when it happens.
 	var when := SrdSpells.damage_when(ch, str(sp.name)) if sp.computed.damage != null else ""
@@ -2746,6 +2831,8 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			netc.turn_use("reaction")
 		else:
 			netc.turn_use("action", str(sp.name))
+			if not netc.turn.is_empty():
+				netc.turn["rolls"] = int(netc.turn.get("rolls", 0)) + 1
 	# Damage of a type you pick (Chromatic Orb, Dragon's Breath): asked first, your last pick first
 	# (the user's pick A, 2026-12-08). The pick goes with the roll and to the DM.
 	var picks = U.dg(ch.spells[i], "damage").get("choose")
@@ -3191,6 +3278,8 @@ func _turn_used(kind: String) -> void:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net != null:
 		net.turn_use(kind)
+		if kind == "attack" and not net.turn.is_empty():
+			net.turn["rolls"] = int(net.turn.get("rolls", 0)) + 1  # rolled, not marked: no undo (ui/turn_ui.gd)
 
 # Initiative from the sheet answers the DM's call (sheet-only players too): r = _d20's.
 func _initiative_rolled(r: Array) -> void:

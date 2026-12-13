@@ -762,6 +762,19 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 		hh.name = "HurtHeal"
 		hh.tooltip_text = "Damage, healing or temp HP for players: typed or rolled"
 		v.add_child(K.HB(6, [nx, sv, hh]))
+		# A player's turn: the DM can give one more attack (Haste, a magic item, a feature the app
+		# doesn't know): the turn lock's count goes up (core/table_net.gd "more").
+		var cur_e: Dictionary = {}
+		for e in f.get("list", []):
+			if str(e.get("id", "")) == str(f.get("cur", "")):
+				cur_e = e
+		if int(f.get("round", 0)) > 0 and str(cur_e.get("dev", "")) != "":
+			var mo = cur_e.get("more", {})
+			var given: int = int(mo.get("n", 0)) if mo is Dictionary and str(mo.get("key", "")) == "%s/%s/%s" % [str(f.get("id", "")), str(f.get("round", "")), str(f.get("cur", ""))] else 0
+			var ma := _chip("+1 attack for %s%s" % [str(cur_e.get("name", "?")), " (%d given)" % given if given > 0 else ""], func(): net.fight_op({"op": "more", "id": str(cur_e.id)}), false, 13)
+			ma.name = "MoreAttack"
+			ma.tooltip_text = "One more attack this turn: Haste, a magic item, a feature the app doesn't know"
+			v.add_child(ma)
 	return _panel(v, [10, 8, 10, 10])
 
 # ---------- the DM, before Begin: monsters still hurt from before ----------
@@ -1320,15 +1333,20 @@ func _action_list() -> void:
 	flow.add_theme_constant_override("h_separation", int(6 * K.S))
 	flow.add_theme_constant_override("v_separation", int(6 * K.S))
 	var mark := func(kind: String, what: String):
+		if kind == "action" and _blocked("action"):
+			return
 		net.turn_use(kind, what)
 		_close_pop()
 		if what == "Dodge":
 			get_tree().call_group("cc_sheets", "outside_hit", 0)  # its chip on the sheet's status row
-	flow.add_child(_chip("Attack ›", _attack_list, true, 14))
-	flow.add_child(_chip("Cast a spell ›", _spell_list.bind("action"), true, 14))
+	flow.add_child(_dim(_chip("Attack ›", _attack_list, true, 14), "attack"))
+	flow.add_child(_dim(_chip("Cast a spell ›", _spell_list.bind("action"), true, 14), "cast"))
 	_grapple_chips(flow)
 	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search"]:
-		flow.add_child(_chip(a, mark.bind("action", a), false, 14))
+		flow.add_child(_dim(_chip(a, mark.bind("action", a), false, 14), "action"))
+	var why_a: String = net.act_block("attack")
+	if why_a != "" and net.act_block("action") != "":
+		body.append(K.L(why_a, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	flow.add_child(_chip("Use an object ›", _gear_list, false, 14))  # the pack's gear (core/gear_use.gd)
 	if Play.druid_level(ch) >= 2 and Bonus.rules(ch) == "2014" and not Play.moon_druid(ch):
 		flow.add_child(_chip("Wild Shape ›", func():
@@ -1360,7 +1378,8 @@ func _action_list() -> void:
 		_close_pop()
 		if said != "":
 			_bonus_toast("Not used after all", said)]
-	_popup("Your action", body, [undo] if int(tu.get("attacks", 0)) > 0 or tu.get("action", false) else [])
+	# Not after a real roll (the turn lock: roll, undo, roll again); the DM's +1 attack is for a mis-tap.
+	_popup("Your action", body, [undo] if (int(tu.get("attacks", 0)) > 0 or tu.get("action", false)) and int(tu.get("rolls", 0)) == 0 else [])
 
 # Grapple and Shove (core/grapple.gd): each takes one attack of the Attack action, at a creature
 # within 5 ft. The DM rolls the target's side and sets the condition on its token.
@@ -1371,6 +1390,8 @@ func _grapple_chips(flow: HFlowContainer) -> void:
 		flow.add_child(_chip(what + " ›", _grapple.bind(what), false, 14))
 
 func _grapple(what: String) -> void:
+	if _blocked("attack"):
+		return
 	_close_pop()
 	var sh = _sheet()
 	if sh == null:
@@ -1984,6 +2005,8 @@ func _attack_list() -> void:
 				sh.rail_attack(x)
 			flow.add_child(_chip("%s · %s" % [str(a.name), ("+%d" if int(a.toHit) >= 0 else "%d") % int(a.toHit)], go.bind(a), true, 14))
 	var just := func():
+		if _blocked("attack"):
+			return
 		net.turn_use("attack", "")
 		_close_pop()
 	var body: Array = [flow]
@@ -2039,6 +2062,8 @@ func _spell_list(kind: String) -> void:
 	if flow.get_child_count() == 0:
 		flow.add_child(K.L("No prepared spells cast with %s." % ("a bonus action" if kind == "bonus" else "an action"), t.fb, 13, t.text2))
 	var just := func():
+		if _blocked("bonus" if kind == "bonus" else "cast"):
+			return
 		net.turn_use("bonus" if kind == "bonus" else "action", "Bonus: a spell" if kind == "bonus" else "Cast a spell")
 		_close_pop()
 	_popup("Cast a spell" + (" (bonus action)" if kind == "bonus" else ""), [flow], [["Just mark it", just]], false)
@@ -2057,3 +2082,18 @@ func _end_turn() -> void:
 		parts.append("death save %d, %s" % [int(tu.dsave.get("d", 0)), str(tu.dsave.get("said", ""))])
 	var who := str(net.my_entry().get("name", "?"))
 	net.end_my_turn("%s ends their turn%s." % [who, (": " + ", ".join(parts)) if parts.size() else ""])
+
+# The turn lock (core/table_net.gd act_block): blocked now says why on the banner and does nothing.
+func _blocked(kind: String) -> bool:
+	var why: String = net.act_block(kind) if net != null else ""
+	if why != "":
+		net.say("turn", why, 3.0)
+	return why != ""
+
+# A chip for something the turn lock stops now: greyed, a lock before it (it still says why on a tap,
+# through the step it starts).
+func _dim(c: Control, kind: String) -> Control:
+	if net == null or net.act_block(kind) == "":
+		return c
+	c.modulate = Color(1, 1, 1, 0.45)
+	return K.HB(4, [K.center_v(K.icon("lock", t.text2, 13)), c])

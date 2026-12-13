@@ -77,9 +77,15 @@ using it. Reliability matters more than new features: a bad night can lose the t
   and which you only reasoned out. Unfixed downsides come back later as bug reports.
 - **One issue at a time, two at the most.** Small steps, each tried at a real table before the
   next.
-- **The app counts, it never stops anyone.** A used-up feature shows greyed but stays tappable.
-  The rules are the table's, and **the DM has the final say**: when the dice decide something
-  (hit or miss, a door check), the app ticks the dice's answer and the DM can pick another.
+- **In a fight, a player acts on their own turn** (the owner, 2026-12-12, after a player kept
+  attacking: the turn lock, `core/table_net.gd` `act_block`). Outside their turn they can't move,
+  attack, cast or Grapple; on it, one Attack action (Extra Attack, Action Surge), one action spell,
+  one bonus action. What's locked shows greyed with a lock and the reason. Reactions, saves the
+  DM calls for, initiative and checks stay open, and so does everything to read. Outside a fight
+  the app counts and never stops anyone: a used-up feature shows greyed but stays tappable.
+- **The DM has the final say**: the DM is never locked, has Freeze (every player paused) and +1
+  attack (Haste, a magic item), and when the dice decide something (hit or miss, a door check),
+  the app ticks the dice's answer and the DM can pick another.
 - **Real dice are always welcome.** Every roll a player makes can be typed in from their own dice
   (`ui/roll_pad.gd`) or rolled by the app. It's each player's setting.
 - **Honest History.** Every roll at a table goes in History with its dice. The DM rolls monsters in

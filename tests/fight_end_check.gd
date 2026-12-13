@@ -194,6 +194,7 @@ func _run() -> void:
 		if str(ch.spells[k].get("name", "")) == "Misty Step":
 			ms = k
 	eq("the sample has Misty Step", ms >= 0, true)
+	_fresh_turn()  # each spell on a turn of its own (the turn lock: one action a turn)
 	sh.rail_cast(ms)
 	await frames(40)  # the Map screen waits for its picture
 	var maps: Array = root.get_children().filter(func(n): return n.get_script() == load("res://ui/table_map.gd"))
@@ -238,6 +239,7 @@ func _run() -> void:
 	var al0 = ch.identity.get("alignment")
 	ch.identity["alignment"] = "Neutral Good"  # not asked: radiant
 	var n_log0: int = net.combat_log.size()
+	_fresh_turn()  # each spell on a turn of its own (the turn lock: one action a turn)
 	sh._cast(sgi, -1)
 	await frames(4)
 	var words: Array = _texts(sh._toast_node)
@@ -304,6 +306,7 @@ func _run() -> void:
 	sh.rebuild()
 	await frames(2)
 	n_log0 = net.combat_log.size()
+	_fresh_turn()  # each spell on a turn of its own (the turn lock: one action a turn)
 	sh._cast(ch.spells.size() - 1, -1)
 	await frames(4)
 	var qs: Array = root.get_children().filter(func(n): return n.get_script() == load("res://ui/map_still.gd") and n.get("_later") == true)
@@ -325,6 +328,7 @@ func _run() -> void:
 	ch.spells.append(gf)
 	sh.rebuild()
 	await frames(2)
+	_fresh_turn()  # each spell on a turn of its own (the turn lock: one action a turn)
 	sh._cast(ch.spells.size() - 1, -1)
 	await frames(4)
 	var st_names: Array = sh.status_list().map(func(x): return str(x.name))
@@ -349,6 +353,7 @@ func _run() -> void:
 	ch.spells.append(fsh)
 	sh.rebuild()
 	await frames(2)
+	_fresh_turn()  # each spell on a turn of its own (the turn lock: one action a turn)
 	sh._cast(ch.spells.size() - 1, -1)
 	await frames(3)
 	eq("Fire Shield: warm or chill?", [_texts(root).has("Fire Shield · warm or chill?"), _texts(root).has("Warm shield: fire")], [true, true])
@@ -366,6 +371,7 @@ func _run() -> void:
 	ch.identity["alignment"] = null
 	sh.rebuild()
 	await frames(2)
+	_fresh_turn()  # each spell on a turn of its own (the turn lock: one action a turn)
 	sh._cast(ch.spells.size() - 1, -1)
 	await frames(3)
 	eq("no alignment: Spirit Guardians asks", [_texts(root).has("Spirit Guardians · good or evil spirits?"), _texts(root).has("Radiant: good or neutral")], [true, true])
@@ -595,6 +601,8 @@ func _run() -> void:
 		ch.spells.append(swp)
 		sh.rebuild()
 		await frames(2)
+		_fresh_turn()  # each spell on a turn of its own (the turn lock: one action a turn)
+		net.lock_off = true  # the summon's own steps, cast on the Goblin's turn as before the turn lock
 		sh._cast(ch.spells.size() - 1, -1)
 		await frames(6)
 		var mine_w := func(): return net.table_tokens().filter(func(x): return str(x.get("of", "")) == net.device_id())
@@ -718,3 +726,9 @@ func _run() -> void:
 	eq("every look prepared by now", SFX.warmed(), true)
 	print("%d failed" % fails)
 	quit(1 if fails else 0)
+
+# A new turn: the turn lock (core/table_net.gd act_block) lets one action spell a turn.
+func _fresh_turn() -> void:
+	var n = root.get_node_or_null("TableNet")
+	if n != null:
+		n.turn = {}
