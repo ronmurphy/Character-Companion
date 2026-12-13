@@ -260,6 +260,27 @@ func looks(y: String) -> void:
 	ok(y + " Cloak of Protection: +1 AC, +1 saves", IL.tags(cp, y) == ["+1 AC", "+1 saves"], IL.tags(cp, y))
 	ok(y + " a longsword's line", IL.line(SRD.find("Longsword", y)) == "Martial Melee · 1d8 slashing", IL.line(SRD.find("Longsword", y)))
 
+# The Gear tab's Grid view (the user's idea, 2026-12-13): a card for each item; its badge equips.
+func gear_grid(y: String) -> void:
+	var ch := hero(y)
+	var lid := add(ch, "Longsword", true)
+	add(ch, "Potion of Healing", false)
+	ch["display"] = {"gearView": "grid"}
+	var sh = load("res://ui/sheet.gd").new()
+	sh.setup(ch)
+	sh.tab = "Gear"
+	root.add_child(sh)
+	sh.size = Vector2(412, 915)
+	sh.rebuild()
+	await process_frame
+	var badges: Array = sh.find_children("EquipBadge", "", true, false)
+	ok(y + " Grid: a card for each item", badges.size() == 2, badges.size())
+	ok(y + " Grid: List and Grid switch there", sh.find_child("GearView_list", true, false) != null)
+	sh._toggle_equip(lid)
+	ok(y + " Grid: unequipped from its badge's call", not Play.item(ch, lid).get("equipped", false))
+	sh.queue_free()
+	await process_frame
+
 func _init() -> void:
 	for y in ["2014", "2024"]:
 		var ch := hero(y)
@@ -425,6 +446,7 @@ func _init() -> void:
 		await spell_buffs(y)
 		steed(y)
 		looks(y)
+		await gear_grid(y)
 
 	print("item_play: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)

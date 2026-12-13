@@ -4012,8 +4012,24 @@ func _page_gear(page: VBoxContainer) -> void:
 	page.add_child(top)
 
 	var v := K.VB(0)
-	v.add_child(K.HB(8, [K.gap(0, 42), K.expand(K.L("ITEM", t.fb, 11, t.text2)), _gear_col(K.L("QTY", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 30),
-		_gear_col(K.L("LB", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 34), K.gap(0, 30)]))
+	# List or Grid (the user's idea, 2026-12-13: mockups/shots/app/gear-idea-grid-user.jpg): kept
+	# with the character's display choices.
+	var grid := str(U.dg(ch, "display").get("gearView", "list")) == "grid"
+	var seg := K.HB(0)
+	for vw in [["list", "List"], ["grid", "Grid"]]:
+		var on: bool = (vw[0] == "grid") == grid
+		var c := K.P({"fill": Color(t.accent, 0.18) if on else Color(0, 0, 0, 0), "radius": 10}, K.L(vw[1], t.fb, 12, t.accent if on else t.text2), [10, 3, 10, 3])
+		c.name = "GearView_" + str(vw[0])
+		K.on_tap(c, func():
+			_set_display("gearView", vw[0])
+			_changed())
+		seg.add_child(c)
+	var view_sw := K.P(t.chip, seg, [2, 2, 2, 2])
+	if grid:
+		v.add_child(K.HB(8, [K.expand(K.L("%d items" % U.ag(ch, "items").size(), t.fb, 11, t.text2)), view_sw]))
+	else:
+		v.add_child(K.HB(8, [K.gap(0, 42), K.expand(K.L("ITEM", t.fb, 11, t.text2)), K.center_v(view_sw), _gear_col(K.L("QTY", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 30),
+			_gear_col(K.L("LB", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 34), K.gap(0, 30)]))
 	v.add_child(K.gap(6))
 	var folded: Dictionary = U.dg(ch, "display").get("gearFolded", {})
 	for g in _gear_groups():
@@ -4041,9 +4057,18 @@ func _page_gear(page: VBoxContainer) -> void:
 		if not shut:
 			if g.items.is_empty():
 				v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, K.L("Empty" if box is Dictionary else "Nothing yet. Tap a box below to equip.", t.fb, 13, t.text2), [38, 8, 6, 8]))
-			for it in g.items:
-				v.add_child(_gear_row(it))
-				v.add_child(K.line(Color(t.text2, 0.12)))
+			if grid and not g.items.is_empty():
+				var gc := GridContainer.new()
+				gc.columns = 2 if size.x < 900 * K.S else 3
+				gc.add_theme_constant_override("h_separation", int(8 * K.S))
+				gc.add_theme_constant_override("v_separation", int(8 * K.S))
+				for it in g.items:
+					gc.add_child(_gear_card(it, g.key == "equipped"))
+				v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, gc, [0, 6, 0, 2]))
+			else:
+				for it in g.items:
+					v.add_child(_gear_row(it))
+					v.add_child(K.line(Color(t.text2, 0.12)))
 		v.add_child(K.gap(6))
 	if U.ag(ch, "items").is_empty():
 		v.add_child(K.L("No items yet. Tap Add to put in what you carry.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -4102,6 +4127,65 @@ func _gear_row(it: Dictionary) -> Control:
 	K.on_tap(rp, _item_pop.bind(id))
 	var nmk := str(it.get("name", "?"))
 	return _hl(rp, ["item:" + nmk, "equipped:" + nmk, "attuned:" + nmk])
+
+# A card in the Grid view (the user's idea: mockups/shots/app/gear-idea-grid-user.jpg): its picture
+# with Equipped ✓ (a tap equips or unequips) and its attunement, then its name, line, quantity,
+# weight and first tag. A tap on the card opens it.
+func _gear_card(it: Dictionary, _in_equipped: bool) -> Control:
+	var id := str(it.get("id"))
+	var on := U.truthy(it.get("equipped"))
+	var pic := Control.new()
+	pic.custom_minimum_size = Vector2(0, 86) * K.S
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tex := ItemLook.texture(it)
+	if tex != null:
+		var tr := TextureRect.new()
+		tr.texture = tex
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		K.full(tr)
+		tr.offset_top = 4 * K.S
+		tr.offset_bottom = -4 * K.S
+		pic.add_child(tr)
+	else:
+		var letter := K.L(str(it.get("name", "?")).left(1).to_upper(), t.fh, 34, t.text2, HORIZONTAL_ALIGNMENT_CENTER)
+		K.full(letter)
+		letter.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pic.add_child(letter)
+	# Equipped ✓ (or Carried), bottom left: a tap equips or unequips.
+	var bl := K.HB(3, [K.L("Equipped" if on else "Carried", t.fb, 11, Color(t.bg.fill2) if on else t.text)])
+	if on:
+		bl.add_child(K.center_v(K.icon("check", Color(t.bg.fill2), 9)))
+	var badge := K.P({"fill": Color(t.accent, 0.85) if on else Color(t.bg.fill2, 0.9), "radius": 6, "border": Color(t.accent, 0.6), "bw": 1.0}, bl, [6, 1, 6, 2])
+	badge.name = "EquipBadge"
+	badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	badge.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	badge.position += Vector2(6, -6) * K.S
+	K.on_tap(badge, _toggle_equip.bind(id))
+	badge.mouse_filter = Control.MOUSE_FILTER_STOP
+	pic.add_child(badge)
+	if U.truthy(it.get("attuned")) or U.truthy(it.get("requiresAttunement")):
+		var d := K.pips(1, 1 if U.truthy(it.get("attuned")) else 0, t.accent, Color(t.accent, 0.6), 4.0, "diamond")
+		d.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		d.position += Vector2(-12, 8) * K.S
+		pic.add_child(d)
+	var q := int(U.num(it.get("quantity")))
+	var words := K.VB(1, [K.L(str(it.get("name", "?")), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+	var ln := ItemLook.line(it)
+	if ln != "":
+		words.add_child(K.L(ln, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+	words.add_child(K.L("Qty %d · %s lb" % [q, _lb(U.num(it.get("weight")) * q)], t.fn, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+	var tags := ItemLook.tags(it, _rules(), 1)
+	if tags.size():
+		var tg := K.P({"fill": Color(t.accent, 0.1), "radius": 6, "border": Color(t.accent, 0.3), "bw": 1.0}, K.L(str(tags[0]), t.fb, 11, t.text), [6, 1, 6, 2])
+		words.add_child(K.HB(0, [tg, K.expand(K.gap(0))]))
+	var top := K.P({"fill": Color(t.text2, 0.08), "radius": 10}, pic, [0, 0, 0, 0])
+	var card := K.P({"fill": Color(t.bg.fill, 0.6), "radius": 12, "border": Color(t.accent, 0.5) if on else Color(t.text2, 0.25), "bw": 1.2}, K.VB(6, [top, K.P({"fill": Color(0, 0, 0, 0)}, words, [8, 0, 8, 6])]), [4, 4, 4, 4])
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	K.on_tap(card, _item_pop.bind(id))
+	var nmk := str(it.get("name", "?"))
+	return _hl(card, ["item:" + nmk, "equipped:" + nmk, "attuned:" + nmk])
 
 # An item's picture in a rounded tile (art/items), or its first letter when it has none.
 func _item_tile(it: Dictionary, sz: float) -> Control:

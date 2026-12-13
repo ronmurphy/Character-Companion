@@ -52,6 +52,8 @@ func _run() -> void:
 		if spec == "heavy":
 			ch.gearRules = {"encumbrance": "variant", "coinWeight": true}
 			Play.add_item(ch, _srd("Chain Mail"))
+		if spec == "grid":  # the Grid view (the user's idea, 2026-12-13)
+			ch["display"]["gearView"] = "grid"
 		if spec == "page-folded":
 			ch.display["gearFolded"] = {"carried": true}
 		var vp := SubViewport.new()
