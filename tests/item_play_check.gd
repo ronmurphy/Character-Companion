@@ -219,6 +219,30 @@ func spell_buffs(y: String) -> void:
 	sh.queue_free()
 	await process_frame
 
+# Find Steed (core/steed.gd; the user, 2026-12-13: "the paladin in the group uses that spell"):
+# 2014 the form's stat block; 2024 the Otherworldly Steed by the spell's level; riding it gives you
+# its speed.
+func steed(y: String) -> void:
+	var Steed = load("res://core/steed.gd")
+	var ch := hero(y)
+	ok(y + " Find Steed's forms", Steed.choices(ch).forms == (["warhorse", "pony", "camel", "elk", "mastiff"] if y == "2014" else ["warhorse", "riding-horse", "elk", "camel", "dire-wolf"]), Steed.choices(ch))
+	var sd: Dictionary = Steed.make(ch, "warhorse", "Celestial", 2, 5)
+	if y == "2014":
+		ok("2014 a warhorse: AC 11, 19 HP, 60 ft, Hooves +6 2d6+4", int(sd.ac) == 11 and int(sd.hp_max) == 19 and int(sd.speed) == 60
+			and sd.attacks.size() == 1 and str(sd.attacks[0].name) == "Hooves" and int(sd.attacks[0].hit) == 6 and str(sd.attacks[0].dice) == "2d6+4", sd)
+	else:
+		ok("2024 level 2: AC 12, 25 HP, 60 ft, no fly; Otherworldly Slam at your spell attack, 1d8+2 radiant", int(sd.ac) == 12 and int(sd.hp_max) == 25 and int(sd.speed) == 60 and int(sd.fly) == 0
+			and str(sd.attacks[0].name) == "Otherworldly Slam" and int(sd.attacks[0].hit) == 5 and str(sd.attacks[0].dice) == "1d8+2" and str(sd.attacks[0].type) == "radiant", sd)
+		var s4: Dictionary = Steed.make(ch, "dire-wolf", "Fiend", 4, 7)
+		ok("2024 level 4, a fiend: fly 60, necrotic, 45 HP", int(s4.fly) == 60 and str(s4.attacks[0].type) == "necrotic" and int(s4.hp_max) == 45, s4)
+	Steed.start(ch, sd, "st1")
+	ok(y + " not ridden: walk 30", speed(Rules.compute(ch), "walk") == 30 and not Steed.riding(ch))
+	Steed.ride(ch, true)
+	ok(y + " ridden: its speed (60) is yours", speed(Rules.compute(ch), "walk") == 60 and Steed.riding(ch), Rules.compute(ch).speeds)
+	Play.long_rest(ch)
+	ok(y + " a long rest: off it, the steed still yours", not Steed.riding(ch) and str(Steed.of(ch).get("id", "")) == "st1" and speed(Rules.compute(ch), "walk") == 30)
+	ok(y + " dismissed: gone", Steed.end(ch) == "st1" and Steed.of(ch).is_empty())
+
 func _init() -> void:
 	for y in ["2014", "2024"]:
 		var ch := hero(y)
@@ -382,6 +406,7 @@ func _init() -> void:
 		await item_spells(y)
 		spell_table(y)
 		await spell_buffs(y)
+		steed(y)
 
 	print("item_play: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)

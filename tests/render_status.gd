@@ -53,6 +53,10 @@ func _run() -> void:
 			load("res://core/effects.gd").set_on(ch, "Rage", true)
 		if spec in ["items", "itemrow"]:  # items in play (core/item_play.gd): a lit Flame Tongue, boots off, two potions drunk
 			give_items(ch)
+		if spec == "steed":  # Find Steed (core/steed.gd): a warhorse, ridden; its card
+			var Sd = load("res://core/steed.gd")
+			Sd.start(ch, Sd.make(ch, "warhorse", "Celestial", 2, 5), "sd1")
+			Sd.ride(ch, true)
 		if spec == "spells":  # spells on you (data/in_app.json "buff"): Sela's Bless and Aid, your own Shield of Faith
 			var IP = load("res://core/item_play.gd")
 			Play.end_concentration(ch)
@@ -77,6 +81,7 @@ func _run() -> void:
 			await process_frame
 		match spec:
 			"menu", "rage", "items", "spells": sh._status_menu()
+			"steed": sh.steed_info()
 			"cond": sh._cond_info("Poisoned")
 			"roll":
 				Play.set_condition(ch, "Poisoned", false)

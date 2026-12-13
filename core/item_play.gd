@@ -177,6 +177,8 @@ static func _put(ch: Dictionary, list: Array) -> void:
 	_st(ch)["itemsOn"] = list
 
 static func entry_of(ch: Dictionary, r: Dictionary) -> Dictionary:
+	if r.get("e") is Dictionary:
+		return r.e  # its own (riding your steed: core/steed.gd)
 	var y := str(r.get("year", year_of(ch)))
 	match str(r.get("kind", "")):
 		"switch":

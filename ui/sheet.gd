@@ -38,6 +38,7 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 const ItemRules := preload("res://core/item_rules.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
+const Steed := preload("res://core/steed.gd")
 const InApp := preload("res://core/in_app.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
@@ -340,6 +341,9 @@ func status_list() -> Array:
 	var shp := Play.shape(ch)
 	if not shp.is_empty():
 		out.append({"key": "effect", "name": "Wild Shape: " + str(shp.get("name", "")), "col": FX_COL, "info": _shape_info})
+	var sd := Steed.of(ch)
+	if not sd.is_empty():
+		out.append({"key": "effect", "name": "Your steed: %s%s" % [str(sd.get("name", "")), " (riding)" if Steed.riding(ch) else ""], "col": hit_col(), "info": steed_info})
 	# Dodge: until your next turn (core/table_net.gd dodging; the DM's card rolls with disadvantage).
 	var netd = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if netd != null and netd.dodging():
@@ -3237,6 +3241,8 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		var was := Play.concentrate(ch, str(sp.name), _fight_id())
 		lines.append(["Concentrating on %s%s" % [sp.name, " (%s ends)" % was if was != "" else ""], t.success])
 	lines.append_array(await _buff_cast(i, sp, got))  # what it does to its targets (data/in_app.json "buff")
+	if not InApp.steed_of(str(sp.name), _rules()).is_empty():
+		lines.append_array(await _steed_cast(maxi(got, int(sp.level))))  # Find Steed (core/steed.gd)
 	# inApp tags (the user's idea, 2026-12-08): a mark asks who it's on (its dice only on that one);
 	# a lasting one (Divine Favor in 5.2) stays on until it's ended or this fight is over.
 	var tg := SrdSpells.tags(ch, str(sp.name))
@@ -3570,6 +3576,96 @@ func _buff_cast(i: int, sp: Dictionary, got: int) -> Array:
 	if others.size():
 		out.append(["Sent to %s's sheet%s" % [" and ".join(others), "s" if others.size() > 1 else ""], t.success])
 	return out
+
+# Find Steed (core/steed.gd): its form (2014) or look (2024), its type, then its token beside you.
+# Cast again: the old one goes (2024: replaced; 2014: the same steed back at full HP).
+func _steed_cast(level: int) -> Array:
+	var c := Steed.choices(ch)
+	var forms: Array = c.forms
+	if forms.is_empty():
+		return []
+	var words := {}
+	for f in forms:
+		words[f] = str(f).replace("-", " ").capitalize()
+	var form := await _ask_type("Find Steed", forms, str(Steed.of(ch).get("form", "")), words, "which form?" if _rules() != "2024" else "what does it look like?",
+		"Its stat block: the %s." % ("form's own" if _rules() != "2024" else "Otherworldly Steed (the same for every look)"))
+	if form == "":
+		return [["Find Steed: no steed (the picker was closed)", t.text2]]
+	var type := await _ask_type("Find Steed", c.types, str(Steed.of(ch).get("type", "")), {}, "which type?", "Celestial, fey or fiend%s." % (": its slam's damage and its bonus action" if _rules() == "2024" else " instead of a beast"))
+	if type == "":
+		type = "Celestial"
+	var atk := 0
+	for cs in s.get("casting", []):
+		atk = maxi(atk, int(cs.get("attack", 0)))
+	var old := Steed.end(ch)
+	var net = _table()
+	if old != "" and net != null:
+		net.summon_gone(old)
+	var sd := Steed.make(ch, form, type, level, atk)
+	var id: String = load("res://core/table_net.gd").new_id()
+	Steed.start(ch, sd, id)
+	_changed()
+	if net != null and net.role != "":
+		var sq = net.summon_square({})
+		if sq is Vector2i:
+			net.summon_put(id, str(sd.name), sq.x, sq.y, "", {"steed": true, "art": str(sd.art), "hp": int(sd.hp), "hp_max": int(sd.hp_max), "ac": int(sd.ac)})
+	return [["Your steed: %s · AC %d · %d HP · %d ft. Its card in Status: ride it, or send it in." % [sd.name, int(sd.ac), int(sd.hp_max), int(sd.speed)], hit_col()]]
+
+# Its card (Status, or the turn's Action list): its numbers, Ride it / Get off, its attacks, Dismiss.
+func steed_info() -> void:
+	var sd := Steed.of(ch)
+	if sd.is_empty():
+		return
+	var net = _table()
+	var tk: Dictionary = net.table_token(str(sd.get("id", ""))) if net != null and net.role != "" else {}
+	var hp := int(tk.get("hp", sd.get("hp", 0))) if not tk.is_empty() else int(sd.get("hp", 0))
+	var lines := ["AC %d · HP %d / %d · Speed %d ft%s" % [int(sd.ac), hp, int(sd.hp_max), int(sd.speed), (" · Fly %d ft" % int(sd.fly)) if int(sd.get("fly", 0)) > 0 else ""]]
+	for a in sd.get("attacks", []):
+		lines.append("%s: %s to hit, %s %s" % [str(a.name), ("+%d" % int(a.hit)) if int(a.hit) >= 0 else str(a.hit), str(a.dice), str(a.type)])
+	for n in sd.get("notes", []):
+		lines.append(str(n))
+	var btns := []
+	var riding := Steed.riding(ch)
+	btns.append(["Get off" if riding else "Ride it", t.accent, func():
+		Steed.ride(ch, not riding)
+		_status_saved()
+		_changed()
+		_toast(str(sd.name), "You're riding it: its speed is yours, and it moves with you." if not riding else "You're off it: it stays where it is.", "")])
+	for a in sd.get("attacks", []):
+		btns.append([str(a.name) + " ›", hit_col(), steed_attack.bind(a)])
+	btns.append(["Dismiss", t.danger, func():
+		var id := Steed.end(ch)
+		if id != "" and net != null:
+			net.summon_gone(id)
+		_status_saved()
+		_changed()])
+	_info_sheet("Your steed: " + str(sd.name), hit_col(), "\n".join(lines), btns)
+
+# The steed attacks (its own roll: its bonus, or 2024's your spell attack): at your target, its
+# damage to the DM's card as yours is. Aimed from your token (ridden, it's beside or under you).
+func steed_attack(a: Dictionary) -> void:
+	var nm := "Steed's %s" % str(a.name)
+	var at: String = await _aim_first(nm, 5)
+	if at == "-":
+		return
+	var d20: Array = await _roll_text_real("1d20", nm + " to hit")
+	if d20.is_empty():
+		return
+	var d := int(d20[1])
+	var hit := d + int(a.hit)
+	if d == 1:
+		_toast(nm + at, [["d20 (1): a miss", hit_col()]], [[str(hit), hit_col()]])
+		return
+	var dice := str(a.dice)
+	if d == 20:
+		var m := RegEx.create_from_string("^(\\d+)d(\\d+)").search(dice)
+		if m != null:
+			dice = "%dd%s" % [int(m.get_string(1)) * 2, m.get_string(2)] + dice.substr(m.get_end())
+	var dm: Array = await _roll_text_real(dice, nm + " damage")
+	_send_attack(nm, hit, d == 20, int(dm[1]), str(a.type), false, {"rolls": [CombatLog.roll("to hit", "d20 (%d) %s %d = %d" % [d, "+" if int(a.hit) >= 0 else "−", absi(int(a.hit)), hit]),
+		CombatLog.roll("damage", str(dm[0]))]})
+	_toast(nm + at, [["Hit: d20 (%d) + %d = %d%s" % [d, int(a.hit), hit, "  natural 20!" if d == 20 else ""], hit_col()], ["Damage: %s %s" % [dm[0], str(a.type)], dmg_col()]],
+		[[str(hit), hit_col()], [" / ", t.text2], [str(dm[1]), dmg_col()]])
 
 # Cast a spell from an item (core/item_spells.gd; the user's picks A and C, 2026-12-13): the free
 # rules' spell joins the character's spells for the cast (the item's DC and attack bonus, its

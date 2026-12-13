@@ -123,6 +123,15 @@ func _run() -> void:
 	root.add_child(vp)
 	var mv = load("res://ui/map_view.gd").new().setup(ch, t)
 	vp.add_child(mv)
+	# Find Steed (core/steed.gd, 2026-12-13): Eri's steed put beside her: a creature with its picture,
+	# hit points and AC, hers ("of"), not a monster; gone again.
+	net._summon_in("dev-eri", {"t": "summon", "op": "put", "file": net.shared_file, "id": "sd1", "name": "Warhorse (celestial steed)", "c": 15, "r": 5,
+		"target": "", "steed": true, "art": "warhorse", "hp": 19, "hp_max": 19, "ac": 11})
+	var stk: Dictionary = net.table_token("sd1")
+	eq("a steed's token: its picture, 19 HP, AC 11, Eri's, not a monster", [str(stk.get("art", "")), int(stk.get("hp", 0)), int(stk.get("ac", 0)), str(stk.get("of", "")), stk.get("steed", false), mv._is_monster(stk)],
+		["warhorse", 19, 11, "dev-eri", true, false])
+	net._summon_in("dev-eri", {"t": "summon", "op": "gone", "file": net.shared_file, "id": "sd1"})
+	eq("dismissed: its token gone", net.table_token("sd1").is_empty(), true)
 	mv.size = Vector2(vp.size)
 	await frames(4)
 	var gob: Dictionary = mv._tokens()[mv._token_index("g1")]

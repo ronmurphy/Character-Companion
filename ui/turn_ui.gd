@@ -1386,6 +1386,11 @@ func _action_list() -> void:
 	if why_a != "" and net.act_block("action") != "":
 		body.append(K.L(why_a, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	flow.add_child(_chip("Use an object ›", _gear_list, false, 14))  # the pack's gear (core/gear_use.gd)
+	# Find Steed's steed (core/steed.gd): its card, to ride it or send it in.
+	if not load("res://core/steed.gd").of(ch).is_empty() and _sheet() != null:
+		flow.add_child(_chip("Your steed ›", func():
+			_close_pop()
+			_sheet().steed_info(), false, 14))
 	if Play.druid_level(ch) >= 2 and Bonus.rules(ch) == "2014" and not Play.moon_druid(ch):
 		flow.add_child(_chip("Wild Shape ›", func():
 			_close_pop()

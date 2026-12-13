@@ -1777,8 +1777,8 @@ static func _pick_target(mv, state: Dictionary) -> void:
 		var tk: Dictionary = toks[i]
 		if str(tk.get("art", "")) != "" and not Monsters.of(tk).is_empty():
 			continue  # monsters attack players
-		if tk.has("of"):
-			continue  # a player's summoned weapon (Spiritual Weapon): not a creature
+		if tk.has("of") and not tk.get("steed", false):
+			continue  # a player's summoned weapon (Spiritual Weapon): not a creature (a steed is)
 		var dev := str(tk.get("owner", ""))
 		if tk.get("me", false):
 			dev = TableNet.device_id() if net != null else ""

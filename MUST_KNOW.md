@@ -210,6 +210,10 @@ verb in `data/in_app.json`, by year: the sheet's `_buff_cast` asks who it's for,
 (`ItemPlay.add_spell`, SPELLS ON YOU in Status) or sends it to a player's device
 (`TableNet.send_buff`), which builds it from its own file and rules year; the caster's
 concentration ending ends it everywhere (`_conc_watch`, `buff_end`). New effects: data first.
+"save_cond" (Hold Person…) puts a condition on the creature that fails the save (the DM's card,
+`hit_card.gd _cond_apply`; off with `spell_end`). "steed" is Find Steed (`core/steed.gd`): its token
+is a summon with `steed: true` (a creature: monsters can attack it, `_is_monster` is false for any
+token with `of`), ridden through a "mount" record in `state.itemsOn`, followed by `_steed_tick`.
 
 **On the device**
 

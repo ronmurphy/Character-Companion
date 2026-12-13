@@ -628,7 +628,10 @@ func _draw_map_inner() -> void:
 		var w := f.get_string_size("Not here", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		c.draw_string(f, Vector2(box.get_center().x - w / 2, top + r * 0.95), "Not here", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, t.text2)
 	_tok_drawn.clear()
-	for i in toks.size():
+	# A player's steed first: its rider is drawn over it (core/steed.gd).
+	var order := range(toks.size())
+	order.sort_custom(func(a, b): return int(toks[a].get("steed", false) == true) > int(toks[b].get("steed", false) == true) or (toks[a].get("steed", false) == toks[b].get("steed", false) and a < b))
+	for i in order:
 		var tk: Dictionary = toks[i]
 		if _fog_hides(i):
 			continue
@@ -2123,7 +2126,7 @@ func untarget(id: String) -> void:
 			x["target"] = ""
 
 func _is_monster(tk: Dictionary) -> bool:
-	return str(tk.get("art", "")) != "" and not tk.get("me", false) and str(tk.get("owner", "")) == ""
+	return str(tk.get("art", "")) != "" and not tk.get("me", false) and str(tk.get("owner", "")) == "" and not tk.has("of")  # of: a player's (a steed)
 
 func _arrow(c: Control, a: Vector2, ra: float, b: Vector2, rb: float, col: Color) -> void:
 	var d := b - a

@@ -11,6 +11,8 @@
 #     2026-12-13: "the in app tag system works for items and such having its effects applied").
 #     The caster picks who ("Who is it for?", up to who, and up more a slot level above), a damage
 #     type (pick) or a form (choose); each target's own device builds it from its own rules year.
+#   steed {forms (2014: a beast's stat block), looks and block (2024: the Otherworldly Steed), types}:
+#     the caster's steed on the map beside them, to ride or send in (core/steed.gd).
 #   save_cond {cond: [conditions], choose: [the caster picks one], note}: on the creature it's aimed
 #     at when it fails the spell's save (Hold Person: Paralyzed): the DM's card rolls the save and
 #     puts the condition on its turn-order entry; the caster's concentration ending takes it off.
@@ -22,7 +24,7 @@
 extends RefCounted
 
 const FILE := "res://data/in_app.json"
-const VERBS := ["teleport", "extra", "instead", "buff", "save_cond"]
+const VERBS := ["teleport", "extra", "instead", "buff", "save_cond", "steed"]
 const Monsters := preload("res://core/monsters.gd")
 
 static var _data := {}
@@ -81,6 +83,19 @@ static func monster_steps(st: Dictionary, a: Dictionary) -> Array:
 static func buff_of(name: String, year: String) -> Dictionary:
 	for s in steps("spells", name):
 		if str(s.do) == "buff":
+			var out: Dictionary = (s as Dictionary).duplicate(true)
+			var own = out.get("2024" if year == "2024" else "2014")
+			out.erase("2014")
+			out.erase("2024")
+			if own is Dictionary:
+				out.merge(own, true)
+			return out
+	return {}
+
+# Find Steed's step for a rules year ({}: none): its forms or looks, types, the 2024 block.
+static func steed_of(name: String, year: String) -> Dictionary:
+	for s in steps("spells", name):
+		if str(s.do) == "steed":
 			var out: Dictionary = (s as Dictionary).duplicate(true)
 			var own = out.get("2024" if year == "2024" else "2014")
 			out.erase("2014")

@@ -3669,8 +3669,10 @@ func aim_my_token(target: String) -> void:
 # walked to whoever it goes for each turn. The player's device asks; the host keeps it on the map
 # (a guest asks the host, the host does it itself): {id, name, of: the caster's device, who, color}.
 # "of", not "owner": an owner's tokens move with their own "move", and are theirs to drag.
-func summon_put(id: String, name: String, c: int, r: int, target := "") -> void:
-	_summon_send({"op": "put", "id": id, "name": name, "c": c, "r": r, "target": target})
+func summon_put(id: String, name: String, c: int, r: int, target := "", more := {}) -> void:
+	var m := {"op": "put", "id": id, "name": name, "c": c, "r": r, "target": target}
+	m.merge(more)  # a steed's picture, hit points and AC (core/steed.gd)
+	_summon_send(m)
 
 # Along these squares (Vector2i, each a step), a square at a time so everyone sees it go; target:
 # the token it's going for (its mark on every map, as a player's aim is), even with no step to take.
@@ -3714,6 +3716,16 @@ func _summon_in(from: String, m: Dictionary) -> void:
 						caster = x
 				tk = {"id": id, "name": str(m.get("name", "")).substr(0, 40), "of": from, "who": str(caster.get("name", "")),
 					"color": str(caster.get("color", "#d9a84f")), "frame": "hex"}
+				if m.get("steed", false) == true:
+					# A steed (core/steed.gd): a creature, its picture, hit points and AC; monsters can attack it.
+					var art := str(m.get("art", ""))
+					tk["steed"] = true
+					tk["frame"] = "circle"
+					if RegEx.create_from_string("^[a-z0-9-]{1,40}$").search(art) != null:
+						tk["art"] = art
+					tk["hp_max"] = clampi(int(m.get("hp_max", 10)), 1, 300)
+					tk["hp"] = clampi(int(m.get("hp", tk.hp_max)), 0, int(tk.hp_max))
+					tk["ac"] = clampi(int(m.get("ac", 10)), 1, 30)
 				rec.tokens.append(tk)
 			tk["c"] = clampi(int(m.get("c", 0)), -2, 500)
 			tk["r"] = clampi(int(m.get("r", 0)), -2, 500)
@@ -3829,6 +3841,19 @@ func _summon_tick() -> void:
 	var on := {}
 	for x in load("res://core/srd_spells.gd").summons_on(ch):
 		on[str(x.id)] = true
+	var Steed = load("res://core/steed.gd")
+	var sd: Dictionary = Steed.of(ch)
+	if not sd.is_empty() and str(sd.get("id", "")) != "":
+		var stk := table_token(str(sd.id))
+		if not stk.is_empty() and stk.has("hp") and int(stk.hp) <= 0:
+			Steed.end(ch)  # at 0 hit points it disappears (both years)
+			_saved()
+			say("steed", "Your steed drops to 0 hit points and disappears. Find Steed again brings it back.", 8.0)
+			if is_inside_tree():
+				get_tree().call_group("cc_sheets", "outside_hit", 0)
+		else:
+			on[str(sd.id)] = true
+			_steed_tick(sd)
 	for tk in table_tokens():
 		if tk is Dictionary and str(tk.get("of", "")) == device_id() and not on.has(str(tk.get("id", ""))) and not _summon_going.has(str(tk.get("id", ""))):
 			_summon_going[str(tk.id)] = now
@@ -3838,6 +3863,20 @@ func _summon_tick() -> void:
 			_summon_going.erase(k)  # asked again after 5 s if it's still there (a lost message)
 
 var _summon_going := {}  # token id → when its removal was asked
+
+# Ridden, the steed's token follows yours (core/steed.gd): put on your square when you've moved.
+func _steed_tick(sd: Dictionary) -> void:
+	if not load("res://core/steed.gd").riding(ch):
+		return
+	var stk := table_token(str(sd.get("id", "")))
+	var me := {}
+	for x in table_tokens():
+		if x is Dictionary and not x.has("of") and (x.get("me", false) or str(x.get("owner", "")) == device_id()):
+			me = x
+	if stk.is_empty() or me.is_empty():
+		return
+	if int(stk.get("c", 0)) != int(me.get("c", 0)) or int(stk.get("r", 0)) != int(me.get("r", 0)):
+		summon_put(str(sd.id), str(sd.get("name", "Steed")), int(me.get("c", 0)), int(me.get("r", 0)))
 
 func move_mine(file: String, c: int, r: int) -> void:
 	if role == "guest" and _tcp != null:
