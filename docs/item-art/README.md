@@ -102,17 +102,19 @@ Leave the last 11 areas empty.
 
 Cut: `lantern-of-revealing dust-of-disappearance eyes-of-minute-seeing eyes-of-the-eagle helm-of-comprehending-languages mithral-chain-shirt wand-of-the-war-mage ammunition-plus-1 shield-plus-1`
 
-### Sheet 8: the rest of what monsters carry (not made yet)
+### Sheet 8: the rest of what monsters carry, and everyday gear (not made yet)
 
-The loot claim shows a letter in place of these until they're made.
+Row 1 and the wand: what monsters carry that has no picture yet (the loot claim shows a letter in
+their place). The other 14: the most-carried gear from the starting packs, for the Gear tab later.
 
 ```
-Sheet 8: weapons and gear.
+Sheet 8: weapons and everyday gear.
 Row 1: Light Hammer: a small one-handed hammer with a short handle · War Pick: a long-handled pick with a heavy spike · Net: a weighted fishing net, bundled · Holy Symbol: a silver sun amulet on a chain · Component Pouch: a small leather belt pouch with many little pockets
-Row 2: Wand: a plain polished wooden wand
-Leave the last 14 areas empty.
+Row 2: Wand: a plain polished wooden wand · Rations: a day's travel food wrapped in cloth (dried meat, hard bread, cheese) · Waterskin: a full leather water bag with a stopper · Tinderbox: a small tin box with flint and steel · Mess Kit: a tin cup, plate and spoon nested together
+Row 3: Piton: three iron climbing spikes with rings · Candle: a lit wax candle on a small iron holder · Blanket: a folded wool blanket · Lamp: a brass oil lamp with a small flame · Book: a closed leather-bound book
+Row 4: Ink: a small corked bottle of black ink with a quill pen · Spellbook: a thick spellbook with a clasp and arcane symbols on the cover · Crystal: a clear pointed crystal on a little stand, softly glowing · Orb: a polished glass orb with swirling mist inside · Sprig of Mistletoe: a sprig of mistletoe with white berries, tied with twine
 ```
 
-Cut: `light-hammer war-pick net holy-symbol component-pouch wand`
+Cut: `light-hammer war-pick net holy-symbol component-pouch wand rations waterskin tinderbox mess-kit piton candle blanket lamp book ink spellbook crystal orb sprig-of-mistletoe`
 
 A magic weapon (Longsword, +1 and the like) has no picture of its own yet; it could use its weapon's, with a glow.
