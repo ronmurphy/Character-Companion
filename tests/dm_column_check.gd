@@ -268,6 +268,16 @@ func _run() -> void:
 		if str(e.get("id", "")) == "g1":
 			g_e = e
 	ok("its card's + gives it 1 HP: no longer down in the turn order", int(mv._tokens()[g0].get("hp", 0)) == 1 and not g_e.is_empty() and not tu._down(g_e), [mv._tokens()[g0].get("hp"), g_e])
+	# = sets its hit points to the number typed (Gabe, 2026-12-11: "edit on the fly a monsters hp");
+	# past its most, the most goes up too.
+	var eq_b: Control = mv._card_node.find_child("HpSet", true, false)
+	var amt: LineEdit = eq_b.get_parent().get_parent().find_children("*", "LineEdit", true, false)[0] if eq_b != null else null
+	var found := amt != null
+	if found:
+		amt.text = "40"
+		_tap(eq_b)
+		await _frames(4)
+	ok("its card's = sets its HP to 40, its most too", found and int(mv._tokens()[g0].get("hp", 0)) == 40 and int(mv._tokens()[g0].get("hp_max", 0)) == 40, [mv._tokens()[g0].get("hp"), mv._tokens()[g0].get("hp_max")])
 	# The wizard in the bar's Ask button while the column is down the right: no hat on the map.
 	var ask: Control = home.get_node_or_null("DmAsk")
 	if ask != null:

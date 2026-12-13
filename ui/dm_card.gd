@@ -204,7 +204,9 @@ static func head(mv, field: LineEdit, look: Control, close: Control) -> Control:
 		h.add_child(K.center_v(close))
 	return h
 
-# Hit points: type an amount, then − (damage) or + (healing); empty means 1.
+# Hit points: type an amount, then − (damage) or + (healing); empty means 1. = sets them to the
+# amount (Gabe at the game, 2026-12-11: "edit on the fly a monsters hp"); more than its most raises
+# its most too.
 static func hp_box(mv, tk: Dictionary, hp_max: int) -> Control:
 	var t: Dictionary = mv.t
 	var hp := int(tk.get("hp", hp_max))
@@ -222,9 +224,22 @@ static func hp_box(mv, tk: Dictionary, hp_max: int) -> Control:
 		mv._changed()
 		mv._show_token_bar()
 		mv._canvas.queue_redraw()
+	var set_to := func():
+		if amt.text.strip_edges() == "":
+			amt.placeholder_text = "HP?"
+			return
+		var n := maxi(0, amt.text.to_int())
+		tk["hp_max"] = maxi(hp_max, n)
+		set_hp(mv, tk, n)
+		mv._changed()
+		mv._show_token_bar()
+		mv._canvas.queue_redraw()
 	var top := K.HB(4, [K.L(str(hp), t.fh, 22, t.danger if hp == 0 else t.text), K.center_v(K.L("/ %d" % hp_max, t.fb, 13, t.text2))])
+	var eq: Control = _round(mv, "=", t.accent, set_to)
+	eq.name = "HpSet"
+	eq.tooltip_text = "Set its hit points to this number"
 	var row := K.HB(8, [K.expand(K.VB(2, [K.L("HIT POINTS", t.fb, 10, t.text2), top, hp_bar(t, float(hp) / maxf(1.0, hp_max))])),
-		K.center_v(amt), K.center_v(_round(mv, "−", t.danger, func(): change.call(-1))), K.center_v(_round(mv, "+", t.success, func(): change.call(1)))])
+		K.center_v(amt), K.center_v(_round(mv, "−", t.danger, func(): change.call(-1))), K.center_v(_round(mv, "+", t.success, func(): change.call(1))), K.center_v(eq)])
 	return K.P({"fill": Color(t.bg.fill, 0.5), "radius": 10}, row, [10, 4, 8, 6])
 
 static func hp_bar(t: Dictionary, frac: float) -> Control:
