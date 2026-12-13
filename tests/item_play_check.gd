@@ -298,6 +298,34 @@ func gear_grid(y: String) -> void:
 	ok(y + " Grid on a 360-wide phone: no card past the right edge", right > 0.0 and right <= 360.0, right)
 	sh._toggle_equip(lid)
 	ok(y + " Grid: unequipped from its badge's call", not Play.item(ch, lid).get("equipped", false))
+	# Simple (the user, 2026-12-13: "yes let's add in Simple"): the plain rows, each with its equip
+	# box, no pictures and no cards; the three-way switch whole on a 360-wide phone.
+	ok(y + " Simple: in the switch", sh.find_child("GearView_simple", true, false) != null)
+	ch.display["gearView"] = "simple"
+	sh.rebuild()
+	for k in 4:
+		await process_frame
+	var rows: Array = sh.find_children("*", "Control", true, false).filter(func(c): return c.has_meta("plain_row"))
+	ok(y + " Simple: a plain row for each item", rows.size() == ch.items.size(), [rows.size(), ch.items.size()])
+	ok(y + " Simple: each row with its equip box", rows.all(func(r): return r.find_child("EquipBox", true, false) != null))
+	ok(y + " Simple: no cards", sh.find_children("EquipBadge", "", true, false).is_empty())
+	var sw_end: float = (sh.find_child("GearView_simple", true, false) as Control).get_global_rect().end.x
+	ok(y + " Simple: the switch whole on a 360-wide phone", sw_end > 0.0 and sw_end <= 360.0, sw_end)
+	ch.display["gearView"] = "list"
+	sh.rebuild()
+	for k in 4:
+		await process_frame
+	sw_end = (sh.find_child("GearView_simple", true, false) as Control).get_global_rect().end.x
+	var box_end := 0.0
+	for b in sh.find_children("EquipBox", "", true, false):
+		box_end = maxf(box_end, (b as Control).get_global_rect().end.x)
+	ok(y + " List: no plain rows", not sh.find_children("*", "Control", true, false).any(func(c): return c.has_meta("plain_row")))
+	# (A long tag, the 2014 Sun Blade's "Bonus action: Bring out the blade", ends in "…".)
+	ok(y + " List on a 360-wide phone: the switch and every row's equip box on the screen", sw_end > 0.0 and sw_end <= 360.0 and box_end > 0.0 and box_end <= 360.0, [sw_end, box_end])
+	ch.display["gearView"] = "nonsense"
+	sh.rebuild()
+	await process_frame
+	ok(y + " an unknown view: the List", not sh.find_children("*", "Control", true, false).any(func(c): return c.has_meta("plain_row")) and sh.find_children("EquipBadge", "", true, false).is_empty() and sh.find_child("EquipBox", true, false) != null)
 	sh.queue_free()
 	await process_frame
 

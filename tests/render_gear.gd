@@ -1,7 +1,8 @@
 # Renders the Gear tab and its pop-ups for a D&D Beyond character with sample items added
 # (a Bag of Holding, a wand with charges, armour, weapons, things in the bag), 2x, Obsidian.
 # Needs a window: godot --path app -s res://tests/render_gear.gd -- <D&D Beyond JSON> <out dir> <spec>...
-# spec: page | page-folded | coins | add | add-typed | item | item-attune | heavy | potion | wand-used | sheet | who
+# spec: page | page-folded | grid | simple | sunblade | coins | add | add-typed | item | item-attune | heavy | potion | wand-used | sheet | who
+# CC_W=360 for a narrower phone (412 wide unless said).
 # (While the screen is locked, run it through ~/.config/plasmallm/tools/godot-offscreen.sh.)
 extends SceneTree
 const K := preload("res://ui/kit.gd")
@@ -54,10 +55,18 @@ func _run() -> void:
 			Play.add_item(ch, _srd("Chain Mail"))
 		if spec == "grid":  # the Grid view (the user's idea, 2026-12-13)
 			ch["display"]["gearView"] = "grid"
+		if spec == "simple":  # the Simple view: the plain rows (the user, 2026-12-13)
+			ch["display"]["gearView"] = "simple"
+		if spec == "sunblade":  # the List with a long tag: it ends in "…" on a phone
+			ch.items = []
+			for n in ["Sun Blade", "Boots of Speed", "Flame Tongue"]:
+				var sb := _srd(n)
+				sb["equipped"] = true
+				Play.add_item(ch, sb)
 		if spec == "page-folded":
 			ch.display["gearFolded"] = {"carried": true}
 		var vp := SubViewport.new()
-		vp.size = Vector2i(int(412 * K.S), int(915 * K.S))
+		vp.size = Vector2i(int(float(OS.get_environment("CC_W") if OS.get_environment("CC_W") != "" else "412") * K.S), int(915 * K.S))
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		root.add_child(vp)
 		var sh = Sheet.new()

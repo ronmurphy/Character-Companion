@@ -4131,12 +4131,18 @@ func _page_gear(page: VBoxContainer) -> void:
 	page.add_child(top)
 
 	var v := K.VB(0)
-	# List or Grid (the user's idea, 2026-12-13: mockups/shots/app/gear-idea-grid-user.jpg): kept
-	# with the character's display choices.
-	var grid := str(U.dg(ch, "display").get("gearView", "list")) == "grid"
+	# List, Grid (the user's idea, 2026-12-13: mockups/shots/app/gear-idea-grid-user.jpg) or Simple
+	# (the plain rows from before the pictures; the user, 2026-12-13: "yes let's add in Simple"):
+	# kept with the character's display choices. The switch has a line of its own, with the count:
+	# three choices don't fit beside the columns' names on a phone.
+	var view := str(U.dg(ch, "display").get("gearView", "list"))
+	if not view in ["list", "grid", "simple"]:
+		view = "list"
+	var grid := view == "grid"
+	var simple := view == "simple"
 	var seg := K.HB(0)
-	for vw in [["list", "List"], ["grid", "Grid"]]:
-		var on: bool = (vw[0] == "grid") == grid
+	for vw in [["list", "List"], ["grid", "Grid"], ["simple", "Simple"]]:
+		var on: bool = vw[0] == view
 		var c := K.P({"fill": Color(t.accent, 0.18) if on else Color(0, 0, 0, 0), "radius": 10}, K.L(vw[1], t.fb, 12, t.accent if on else t.text2), [10, 3, 10, 3])
 		c.name = "GearView_" + str(vw[0])
 		K.on_tap(c, func():
@@ -4144,10 +4150,15 @@ func _page_gear(page: VBoxContainer) -> void:
 			_changed())
 		seg.add_child(c)
 	var view_sw := K.P(t.chip, seg, [2, 2, 2, 2])
-	if grid:
-		v.add_child(K.HB(8, [K.expand(K.L("%d items" % U.ag(ch, "items").size(), t.fb, 11, t.text2)), view_sw]))
-	else:
-		v.add_child(K.HB(8, [K.gap(0, 42), K.expand(K.L("ITEM", t.fb, 11, t.text2)), K.center_v(view_sw), _gear_col(K.L("QTY", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 30),
+	var n_items := U.ag(ch, "items").size()
+	v.add_child(K.HB(8, [K.expand(K.center_v(K.L("%d item%s" % [n_items, "" if n_items == 1 else "s"], t.fb, 11, t.text2))), view_sw]))
+	if simple:
+		v.add_child(K.gap(6))
+		v.add_child(K.HB(8, [K.gap(0, 30), K.expand(K.L("ITEM", t.fb, 11, t.text2)), _gear_col(K.L("QTY", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 34),
+			_gear_col(K.L("LB", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 38)]))
+	elif not grid:
+		v.add_child(K.gap(6))
+		v.add_child(K.HB(8, [K.gap(0, 42), K.expand(K.L("ITEM", t.fb, 11, t.text2)), _gear_col(K.L("QTY", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 30),
 			_gear_col(K.L("LB", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 34), K.gap(0, 30)]))
 	v.add_child(K.gap(6))
 	var folded: Dictionary = U.dg(ch, "display").get("gearFolded", {})
@@ -4187,7 +4198,7 @@ func _page_gear(page: VBoxContainer) -> void:
 				v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, gc, [0, 6, 0, 2]))
 			else:
 				for it in g.items:
-					v.add_child(_gear_row(it))
+					v.add_child(_gear_plain_row(it) if simple else _gear_row(it))
 					v.add_child(K.line(Color(t.text2, 0.12)))
 		v.add_child(K.gap(6))
 	if U.ag(ch, "items").is_empty():
@@ -4203,18 +4214,46 @@ func _gear_col(c: Control, w: float) -> Control:
 func _lb(x: float) -> String:
 	return "–" if x <= 0.0 else U.ns(round(x * 100.0) / 100.0)
 
-func _gear_row(it: Dictionary) -> Control:
-	var id := str(it.get("id"))
-	var on := U.truthy(it.get("equipped"))
+# The equip box: one tap. Its touch area is the row's height and 30 dp wide.
+func _equip_hit(id: String, on: bool) -> Control:
 	var st := {"fill": Color(t.accent, 0.2) if on else Color(0, 0, 0, 0), "radius": 7, "border": t.accent if on else Color(t.text2, 0.6), "bw": 1.3}
 	var box := K.P(st, K.icon("check", t.accent if on else Color(0, 0, 0, 0), 11), [3, 3, 3, 3])
-	# The equip box: one tap. Its touch area is the row's height and 40 dp wide.
 	var hit := CenterContainer.new()
+	hit.name = "EquipBox"
 	hit.custom_minimum_size = Vector2(30, 0) * K.S
 	hit.add_child(box)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	K.on_tap(hit, _toggle_equip.bind(id))
 	hit.mouse_filter = Control.MOUSE_FILTER_STOP
+	return hit
+
+# A row in the Simple view: the equip box first, the name with its attunement and charges, then
+# quantity and weight. No picture, no line, no tags (the Gear tab before 0666ede).
+func _gear_plain_row(it: Dictionary) -> Control:
+	var id := str(it.get("id"))
+	var nl := K.L(str(it.get("name", "?")), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+	nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var name_bits: Array = [nl]
+	if U.truthy(it.get("attuned")):
+		name_bits.append(K.center_v(K.pips(1, 1, t.accent, t.accent, 3.5, "diamond")))
+	elif U.truthy(it.get("requiresAttunement")):
+		name_bits.append(K.center_v(K.pips(1, 0, t.accent, Color(t.accent, 0.6), 3.5, "diamond")))
+	var c = it.get("charges")
+	if c is Dictionary and U.num(c.get("max")) > 0:
+		name_bits.append(K.center_v(K.L("%d/%d" % [int(U.num(c.max)) - int(U.num(c.get("used"))), int(U.num(c.max))], t.fn, 11, t.accent)))
+	var q := int(U.num(it.get("quantity")))
+	var row := K.HB(8, [_equip_hit(id, U.truthy(it.get("equipped"))), K.expand(K.HB(5, name_bits)),
+		_gear_col(K.L(str(q), t.fn, 14, t.text if q > 0 else t.danger, HORIZONTAL_ALIGNMENT_RIGHT), 34),
+		_gear_col(K.L(_lb(U.num(it.get("weight")) * q), t.fn, 14, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 38)])
+	var rp := K.P({"fill": Color(0, 0, 0, 0)}, row, [0, 7, 6, 7])
+	rp.set_meta("plain_row", true)
+	K.on_tap(rp, _item_pop.bind(id))
+	var nmk := str(it.get("name", "?"))
+	return _hl(rp, ["item:" + nmk, "equipped:" + nmk, "attuned:" + nmk])
+
+func _gear_row(it: Dictionary) -> Control:
+	var id := str(it.get("id"))
+	var hit := _equip_hit(id, U.truthy(it.get("equipped")))
 	var name_bits := [K.L(str(it.get("name", "?")), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})]
 	name_bits[0].size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_bits[0].size_flags_stretch_ratio = 1.0
@@ -4231,12 +4270,22 @@ func _gear_row(it: Dictionary) -> Control:
 	if ln != "":
 		mid.add_child(K.L(ln, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
 	var tags := ItemLook.tags(it, _rules(), 2)
+	# A tag no wider than the row leaves it, so a 360-wide phone's card stays on the screen: a long
+	# one ("Bonus action: Bring out the blade") ends in "…". The row's own room once it's laid out
+	# (its width less the picture, quantity, weight, equip box, gaps and the chip's margins: 182 dp);
+	# a first guess from the sheet's width before that, on the small side.
+	var fits := []
 	if tags.size():
 		var tf := HFlowContainer.new()
 		tf.add_theme_constant_override("h_separation", int(4 * K.S))
 		tf.add_theme_constant_override("v_separation", int(3 * K.S))
+		var guess := size.x - (182 + 60) * K.S
 		for tg in tags:
-			var chip := K.P({"fill": Color(t.accent, 0.1), "radius": 6, "border": Color(t.accent, 0.3), "bw": 1.0}, K.L(str(tg), t.fb, 11, t.text), [6, 1, 6, 2])
+			var tl := K.L(str(tg), t.fb, 11, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+			var tw: float = t.fb.get_string_size(str(tg), HORIZONTAL_ALIGNMENT_LEFT, -1, int(11 * K.S)).x + 2 * K.S
+			tl.custom_minimum_size.x = minf(tw, guess) if guess > 40 * K.S else 0.0
+			fits.append([tl, tw])
+			var chip := K.P({"fill": Color(t.accent, 0.1), "radius": 6, "border": Color(t.accent, 0.3), "bw": 1.0}, tl, [6, 1, 6, 2])
 			chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			tf.add_child(chip)
 		tf.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4244,6 +4293,13 @@ func _gear_row(it: Dictionary) -> Control:
 	var row := K.HB(8, [K.center_v(_item_tile(it, 42)), K.expand(K.center_v(mid)), K.center_v(_gear_col(K.L(str(q), t.fn, 14, t.text if q > 0 else t.danger, HORIZONTAL_ALIGNMENT_RIGHT), 30)),
 		K.center_v(_gear_col(K.L(_lb(U.num(it.get("weight")) * q), t.fn, 14, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 34)), hit])
 	var rp := K.P({"fill": Color(0, 0, 0, 0)}, row, [0, 6, 2, 6])
+	if fits.size():
+		rp.resized.connect(func():
+			var room := maxf(0.0, rp.size.x - 182 * K.S)
+			for f in fits:
+				var w := minf(float(f[1]), room)
+				if absf(f[0].custom_minimum_size.x - w) > 1.0:
+					f[0].custom_minimum_size.x = w)
 	K.on_tap(rp, _item_pop.bind(id))
 	var nmk := str(it.get("name", "?"))
 	return _hl(rp, ["item:" + nmk, "equipped:" + nmk, "attuned:" + nmk])
