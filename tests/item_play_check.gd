@@ -527,6 +527,7 @@ func _init() -> void:
 		await gear_grid(y)
 		review_fixes(y)
 		await second_read(y)
+		await buff_looks(y)
 
 	print("item_play: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
@@ -577,5 +578,54 @@ func second_read(y: String) -> void:
 	ok(y + " your steed's damage: your invisibility stays", ItemPlay.records(ch).size() == 1, ItemPlay.records(ch))
 	sh._send_attack("Longsword", 15, false, 7, "slashing", false)
 	ok(y + " damage you deal off a table: " + ("invisible no more" if y == "2024" else "still invisible (2014)"), ItemPlay.records(ch).is_empty() == (y == "2024"), ItemPlay.records(ch))
+	sh.queue_free()
+	await process_frame
+
+# A stand-in for the table (core/table_net.gd): its tokens, and the lines the sheet sends.
+class FakeNet:
+	var role := "guest"
+	var put: Array = []
+	var toks: Array = []
+	func table_tokens() -> Array:
+		return toks
+	func device_id() -> String:
+		return "dev-me"
+	func log_put(e: Dictionary) -> void:
+		put.append(e)
+
+# A spell on friends shows on the map (the user, 2026-12-13, Jenna's Shield of Faith: "i thought that
+# shield of faith was supposed to have a shield shader"): its look on each target's token, as an
+# "fx" line every screen plays; every spell in data/in_app.json "buff" has one.
+func buff_looks(y: String) -> void:
+	const SpellFx := preload("res://ui/fx/spell_fx.gd")
+	var ch := hero(y)
+	var sh = load("res://ui/sheet.gd").new()
+	sh.setup(ch)
+	root.add_child(sh)
+	await process_frame
+	var net := FakeNet.new()
+	net.toks = [{"id": "t-me", "owner": "dev-me", "c": 3, "r": 4}, {"id": "t-eri", "owner": "dev-eri", "c": 5, "r": 4}]
+	sh._buff_fx(net, "Shield of Faith", [{"kind": "me", "name": "You", "tk": {}}, {"kind": "player", "id": "dev-eri", "tk": net.toks[1]},
+		{"kind": "other", "name": "Someone else", "tk": {}}])
+	ok(y + " Shield of Faith on you and Eri: a ring of runes on both tokens, none for someone off the map",
+		net.put.size() == 2 and net.put.all(func(e): return e.k == "fx" and e.fx == "divine_sigil") and net.put.map(func(e): return e.tid) == ["t-me", "t-eri"], net.put)
+	var seen: Array = SpellFx.token_effects(net.put[1], net.toks, "dev-other") if net.put.size() > 1 else []
+	ok(y + " the map plays it on Eri's token (5, 4)", seen.size() == 1 and seen[0].fx == "divine_sigil" and seen[0].sq == Vector2(5, 4) and seen[0].tk.get("id") == "t-eri", seen)
+	net.put = []
+	sh._buff_fx(net, "Mage Armor", [{"kind": "me", "name": "You"}])
+	ok(y + " Mage Armor on you alone: on your own token", net.put.size() == 1 and net.put[0].fx == "force_pulse" and net.put[0].tid == "t-me", net.put)
+	net.put = []
+	net.role = ""
+	sh._buff_fx(net, "Bless", [{"kind": "me", "name": "You"}])
+	ok(y + " not at a table: no line", net.put.is_empty(), net.put)
+	var none := []
+	for n in ["Bless", "Shield of Faith", "Mage Armor", "Barkskin", "Longstrider", "Haste", "Aid", "Heroism", "Fly", "Spider Climb", "Darkvision", "Blur",
+			"Protection from Energy", "Stoneskin", "Pass without Trace", "Invisibility", "Greater Invisibility", "Enlarge/Reduce", "See Invisibility",
+			"Death Ward", "Freedom of Movement", "Protection from Evil and Good"]:
+		if load("res://core/in_app.gd").buff_of(n, y).is_empty():
+			continue
+		if SpellFx.shader(SpellFx.pick(n, "")) == null:
+			none.append(n)
+	ok(y + " every spell on friends has a look", none.is_empty(), none)
 	sh.queue_free()
 	await process_frame

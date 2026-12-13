@@ -3688,7 +3688,31 @@ func _buff_cast(i: int, sp: Dictionary, got: int) -> Array:
 				out.append(["%s: the DM counts it (not a player's sheet)" % str(tg.get("name", "")), t.text2])
 	if others.size():
 		out.append(["Sent to %s's sheet%s" % [" and ".join(others), "s" if others.size() > 1 else ""], t.success])
+	_buff_fx(net, str(sp.name), targets)
 	return out
+
+# A spell on friends, seen at the table: its look (ui/fx/spell_fx.gd BY_NAME: Bless and Shield of
+# Faith's ring of runes) on each target's token, on every screen, as a teleport's is (an "fx" line;
+# the user, 2026-12-13: "i thought that shield of faith was supposed to have a shield shader").
+# Targets not on the map: none.
+func _buff_fx(net, spell: String, targets: Array) -> void:
+	if net == null or str(net.role) == "":
+		return
+	var fx := SpellFx.pick(spell, "")
+	if SpellFx.shader(fx) == null:
+		return
+	var toks: Array = net.table_tokens()
+	for tg in targets:
+		var tk = tg.get("tk")
+		if str(tg.get("kind", "")) == "me" and not (tk is Dictionary and tk.has("c")):
+			tk = null
+			for x in toks:  # a spell on you alone (Self, or no picker): your own token
+				if x is Dictionary and (x.get("me", false) or (str(x.get("owner", "")) != "" and str(x.owner) == net.device_id())):
+					tk = x
+		if not (tk is Dictionary and tk.has("c")):
+			continue
+		net.log_put({"k": "fx", "fx": fx, "what": spell, "who": str(U.dg(ch, "identity").get("name", "")), "tid": str(tk.get("id", "")),
+			"c": int(tk.get("c", 0)), "r": int(tk.get("r", 0)), "at": Time.get_unix_time_from_system()})
 
 # Find Steed (core/steed.gd): its form (2014) or look (2024), its type, then its token beside you.
 # Cast again: the old one goes (2024: replaced; 2014: the same steed back at full HP).

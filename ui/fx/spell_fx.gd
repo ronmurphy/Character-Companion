@@ -72,6 +72,11 @@ const BY_NAME := {
 	"wild shape": "morph_swirl", "polymorph": "morph_swirl", "alter self": "morph_swirl", "meld into stone": "morph_swirl",
 	"disguise self": "arcane_veil", "seeming": "arcane_veil", "invisibility": "arcane_veil", "greater invisibility": "arcane_veil", "blur": "arcane_veil", "mirror image": "arcane_veil",
 	"enlarge/reduce": "primal_burst", "enlarge": "primal_burst", "reduce": "primal_burst", "true polymorph": "primal_burst", "shapechange": "primal_burst", "barkskin": "primal_burst", "stoneskin": "primal_burst", "haste": "primal_burst",
+	# Spells on a friend (data/in_app.json "buff") with no look above: one on each target's token
+	# when it's cast (ui/sheet.gd _buff_cast).
+	"mage armor": "force_pulse", "longstrider": "primal_burst", "fly": "primal_burst", "spider climb": "primal_burst",
+	"darkvision": "arcane_veil", "see invisibility": "arcane_veil", "pass without trace": "arcane_veil",
+	"protection from energy": "divine_sigil", "death ward": "divine_sigil", "freedom of movement": "life_stream",
 }
 
 # Recommended playback length (seconds) for shorter single-creature effects; all others use LIFE.
