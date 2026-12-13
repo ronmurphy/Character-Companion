@@ -936,6 +936,8 @@ func _buff_in(from: String, r) -> void:
 		"hours": clampf(float(r.get("hours", 0)), 0.0, 24.0)}
 	if r.has("hp"):
 		rec["hp"] = clampi(int(r.hp), 0, 50)
+	if int(rec.rounds) > 0 and str(rec.fight) != "" and (not in_fight() or str(fight.get("id", "")) != str(rec.fight)):
+		return  # a minute's spell from a fight that's over (it waited while their phone was away)
 	var said: String = IP.add_spell(ch, rec)
 	_saved()
 	if is_inside_tree():
@@ -977,7 +979,9 @@ func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			_send_to(peers[id], out)
 			return
-	if str(m.get("t", "")) == "hit" and m.get("h") is Dictionary and m.h.get("ask", false) == true:
+	# A spell on them (buff, buff_end) waits too, like a note: their phone asleep when Bless was cast
+	# still gets it (and its end) when it's back.
+	if (str(m.get("t", "")) == "hit" and m.get("h") is Dictionary and m.h.get("ask", false) == true) or str(m.get("t", "")) in ["buff", "buff_end"]:
 		if not _note_wait.has(to):
 			_note_wait[to] = []
 		_note_wait[to].append(out)
