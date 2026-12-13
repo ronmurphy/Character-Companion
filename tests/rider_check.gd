@@ -147,6 +147,11 @@ func _run() -> void:
 	eq("a dagger thrown 30 ft (20/60): long range", sh._target_fx(dag).get("dis", []).size() == 1, sh._target_fx(dag))
 	ch.maps[0].tokens[2].c = 3
 	eq("a Heavy weapon's own disadvantage", sh._target_fx({"name": "Maul", "kind": "weapon", "disFrom": ["a Heavy weapon, Strength under 13"]}).get("dis", []).size() == 1)
+	# Damage with no dice (the game, 2026-12-11: Ann saw a 0): a Net says so; flat damage is summed.
+	var nd: Array = await sh._damage_roll({"name": "Net", "kind": "weapon", "damage": " "}, false)
+	eq("a Net: \"no damage dice on the sheet\", not a 0", nd.size() == 3 and str(nd[0]).begins_with("no damage dice") and int(nd[1]) == 0, nd)
+	eq("a Blowgun's 1 + 2: 3 (not 12)", int((await sh._damage_roll({"name": "Blowgun", "kind": "weapon", "damage": "1+2 Piercing"}, false))[1]) == 3)
+	eq("an unarmed strike's 4", int((await sh._damage_roll({"name": "Unarmed Strike", "kind": "unarmed", "damage": "4 Bludgeoning"}, false))[1]) == 4)
 	# Loading: one shot per action on your turn (two with Action Surge); Crossbow Expert ignores it.
 	var xb := {"name": "Light Crossbow", "kind": "weapon", "ranged": true, "notes": "Simple, Ammunition, Loading, Two-Handed, Range (80/320)"}
 	eq("Loading: the first shot is free", not sh._loading_block(xb))

@@ -1462,7 +1462,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
 		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines)})
 	_toast(a.name + at, h[3] + [[h[0], hit_col()], ["Damage: " + dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])),
-		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dm[1]), dmg_col()]] + _rider_right(rr))
+		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
 
 # A d20 check, save or attack (a skill, an ability, initiative, the spell attack): d20 + bonus,
 # with advantage or disadvantage when something gives it.
@@ -1513,7 +1513,7 @@ func _roll_damage(a: Dictionary) -> void:
 	var recent := hit_goes_with(lh, str(a.name), Time.get_ticks_msec(), _my_turn_key())
 	var dm: Array = await _damage_roll(a, recent and lh.get("crit", false))
 	var rr: Dictionary = await _rider_roll(a, recent and lh.get("crit", false))
-	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]), dmg_col()]] + _rider_right(rr))
+	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
 	if not (recent and lh.get("miss", false)):
 		_send_attack(str(a.name), int(lh.roll) if recent else -1, recent and lh.get("crit", false), int(dm[1]) + int(rr.add), _dmg_type(a), false,
 			{"rolls": (lh.get("rolls", []) if recent else []) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines)})
@@ -1839,7 +1839,16 @@ func _damage_roll(a: Dictionary, crit: bool) -> Array:
 	var m := RegEx.create_from_string("(\\d+)d(\\d+)\\s*([+-]\\s*\\d+)?").search(str(a.damage))
 	var typ := str(a.damage).get_slice(" ", 1).to_lower() if str(a.damage).contains(" ") else ""
 	if m == null:
-		return [str(a.damage), int(str(a.damage).to_int())]
+		# A flat number (a Blowgun's 1 + DEX, an unarmed strike's): summed ("1+2".to_int() is 12).
+		var f := RegEx.create_from_string("^\\s*(\\d+)\\s*([+-]\\s*\\d+)?").search(str(a.damage))
+		if f != null:
+			var n := maxi(0, int(f.get_string(1)) + (int(f.get_string(2).replace(" ", "")) if f.get_string(2) != "" else 0))
+			return ["%s%s" % [str(a.damage).strip_edges(), (" = %d" % n) if f.get_string(2) != "" else ""], n]
+		# No dice at all (a Net; a weapon typed in without them): said, not a 0 that reads like a roll
+		# (the game, 2026-12-11: Ann saw a 0).
+		if str(a.get("kind", "")) == "weapon":
+			return ["no damage dice on the sheet for %s" % a.name, 0, true]
+		return [str(a.damage), 0]
 	var n := int(m.get_string(1)) * (2 if crit else 1)
 	var die := int(m.get_string(2))
 	var bonus := int(m.get_string(3).replace(" ", "")) if m.get_string(3) != "" else 0
