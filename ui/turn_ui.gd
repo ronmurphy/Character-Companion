@@ -1636,7 +1636,10 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 		"spell":
 			_close_pop()
 			if sh != null:
-				sh.rail_cast(int(e.spell))  # the cast marks the bonus action (sheet._cast)
+				# The spell found again by its name and class: the list may have changed since it opened.
+				var j: int = sh._spell_again(int(e.spell), {"name": str(e.name), "source": str(e.get("spell_src", ""))})
+				if j >= 0:
+					sh.rail_cast(j)  # the cast marks the bonus action (sheet._cast)
 			return
 		"item_on":
 			_item_switch(e, "bonus")
@@ -2270,10 +2273,12 @@ func _spell_list(kind: String) -> void:
 	for x in _spells(kind):
 		var sp: Dictionary = x[1]
 		var lv := int(sp.get("level", 0))
-		var go := func(i: int):
+		var go := func(i: int, spd: Dictionary):
 			_close_pop()
-			sh.rail_cast(i)
-		var c := _chip(str(sp.name) + ("" if lv == 0 else "  · " + _nth(lv)), go.bind(int(x[0])), false, 14)
+			var j: int = sh._spell_again(i, spd)  # the list may have changed since the chips were made
+			if j >= 0:
+				sh.rail_cast(j)
+		var c := _chip(str(sp.name) + ("" if lv == 0 else "  · " + _nth(lv)), go.bind(int(x[0]), sp), false, 14)
 		if lv > 0 and Play.quick_level(ch, int(x[0])) < 0 and Play.cast_options(ch, int(x[0])).filter(func(o): return o.left > 0).is_empty():
 			c.modulate.a = 0.45  # no slots left
 		flow.add_child(c)

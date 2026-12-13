@@ -3162,6 +3162,26 @@ func _dice_at(sp: Dictionary, lv: int) -> String:
 	return dice_at(sp, str(dm.dice) + (U.signed(add) if add else ""), lv)
 
 # Cast: spend the slot or use, then show the attack and damage rolls.
+# The spell at i again after a wait (Antigravity's read, 2026-12-13): a spell added or removed while
+# a cast waits on the player (Add a spell, an item's spell ending, a Refresh) moves the others, and a
+# cast that kept its number would spend or mark another (a wand's charge, its lastType). The same
+# spell: its name, its class and its item (sp: the computed copy, as s.spells[i] was); -1 when gone.
+func _spell_again(i: int, sp: Dictionary) -> int:
+	var key := _spell_key(sp)
+	var list := U.ag(ch, "spells")
+	if i >= 0 and i < list.size() and _spell_key(list[i]) == key:
+		return i
+	for j in list.size():
+		if _spell_key(list[j]) == key:
+			return j
+	return -1
+
+static func _spell_key(x) -> String:
+	if not (x is Dictionary):
+		return ""
+	var it = x.get("item")
+	return "%s|%s|%s" % [str(x.get("name", "")), str(x.get("source", "")), str(it.get("key", "")) if it is Dictionary else ""]
+
 func _cast(i: int, at_level: int, ritual := false) -> void:
 	var sp: Dictionary = s.spells[i]
 	if ritual:
@@ -3205,6 +3225,9 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	# A healing spell: who it's for first (ui/heal_pick.gd: you, a player, a creature on the map);
 	# tapping away casts nothing (the user, 2026-12-08).
 	var heal_to := []
+	i = _spell_again(i, sp)  # (after each wait: the list may have changed; _spell_again)
+	if i < 0:
+		return
 	if HealTo.spell_expr(ch, sp, -1, s.abilities) != "" and Play.can_cast(ch, i, at_level) and is_inside_tree():
 		var hr: Dictionary = await HealPick.ask(get_tree(), t, ch, str(sp.name), HealPick.reach_of(sp), HealPick.most_of(sp))
 		if hr.has("cancel"):
@@ -3212,12 +3235,18 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		heal_to = hr.get("to", [])
 	# On your turn at a table: who it's aimed at first (ui/target_pick.gd); tapping away casts nothing.
 	var at := ""
+	i = _spell_again(i, sp)
+	if i < 0:
+		return
 	if Play.can_cast(ch, i, at_level) and not place.has("origin") and when == "":
 		var reach := TargetPick.spell_reach(sp)
 		if reach > 0:
 			at = await _aim_first(str(sp.name), reach)
 			if at == "-":
 				return
+	i = _spell_again(i, sp)  # the slot or charge spent is this spell's, not one that moved into its place
+	if i < 0:
+		return
 	var got := Play.cast(ch, i, at_level)
 	if got < 0:
 		var what := "uses" if ch.spells[i].get("uses") is Dictionary else ("level %d slots" % at_level if at_level > 0 else "slots")
@@ -3259,7 +3288,9 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		if typ != "":
 			if sp.computed.damage != null:
 				sp.computed.damage["type"] = typ
-			ch.spells[i]["lastType"] = typ
+			i = _spell_again(i, sp)
+			if i >= 0:
+				ch.spells[i]["lastType"] = typ
 			_changed_quiet()
 	# A ring with no damage on the sheet (a Fire Shield imported without its dice): on the status
 	# row all the same, so its ring shows until It's over or a long rest.
@@ -3313,7 +3344,9 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		spell_rolls.append_array(_said_rolls(lines.slice(-2 if sp.get("attack") != null else -1)))
 		dmg_total = sum
 	elif sp.computed.damage != null and when != "":
-		ch.spells[i]["castAt"] = maxi(got, int(sp.level))  # its dice when the damage comes (roll_later)
+		i = _spell_again(i, sp)
+		if i >= 0:
+			ch.spells[i]["castAt"] = maxi(got, int(sp.level))  # its dice when the damage comes (roll_later)
 		if when == "later" and not sp.get("concentration"):
 			SrdSpells.start_later(ch, str(sp.name))  # on the status row: no concentration line to hold it
 		later_dice = ("%s %s" % [_dice_at(sp, maxi(got, int(sp.level))), str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]).strip_edges()
@@ -3347,7 +3380,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 				netr.conc_recast(str(sp.name))  # Haste on another friend: off the first one
 		var was := Play.concentrate(ch, str(sp.name), _fight_id())
 		lines.append(["Concentrating on %s%s" % [sp.name, " (%s ends)" % was if was != "" else ""], t.success])
-	lines.append_array(await _buff_cast(i, sp, got))  # what it does to its targets (data/in_app.json "buff")
+	lines.append_array(await _buff_cast(_spell_again(i, sp), sp, got))  # what it does to its targets (data/in_app.json "buff")
 	if not InApp.steed_of(str(sp.name), _rules()).is_empty():
 		lines.append_array(await _steed_cast(maxi(got, int(sp.level))))  # Find Steed (core/steed.gd)
 	# inApp tags (the user's idea, 2026-12-08): a mark asks who it's on (its dice only on that one);
@@ -3370,8 +3403,10 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		var netj = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 		jump_go = netj != null and netj.role != "" and str(netj.shared_file) != "" and not load("res://ui/table_map.gd").my_token(netj).is_empty()
 		lines.append(["Teleport: move your token to a lit square on the map, up to %d ft away" % jump_ft if jump_go else "You teleport up to %d ft, to a space you can see" % jump_ft, t.accent])
-	var isp = ch.spells[i].get("item")
-	var head: String = sp.name + at + (" · level %d slot" % got if got > 0 and int(sp.level) > 0 and ch.spells[i].get("uses") == null and not (isp is Dictionary) else "")
+	i = _spell_again(i, sp)
+	var raw: Dictionary = ch.spells[i] if i >= 0 else sp
+	var isp = raw.get("item")
+	var head: String = sp.name + at + (" · level %d slot" % got if got > 0 and int(sp.level) > 0 and raw.get("uses") == null and not (isp is Dictionary) else "")
 	if isp is Dictionary:  # from an item (core/item_spells.gd)
 		head = sp.name + at + (" · level %d" % got if got > int(sp.level) else "")
 		lines.append([("From %s: the scroll is used up." % isp.name) if isp.get("scroll", false) else ("From %s%s." % [isp.name,
@@ -3436,7 +3471,9 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			"cond": sc_conds, "cond_note": str(sc.get("note", "")), "conc": sp.get("concentration") == true})
 	# A weapon it summons (Spiritual Weapon): on the map beside its target, then sent each turn.
 	if SrdSpells.SUMMONS.has(str(sp.name)):
-		_summon_start(i, maxi(got, int(sp.level)))
+		i = _spell_again(i, sp)
+		if i >= 0:
+			_summon_start(i, maxi(got, int(sp.level)))
 
 # ---------- a summoned weapon (the user's pick B, 2026-12-09) ----------
 # Spiritual Weapon, Arcane Sword, Arcane Hand (core/srd_spells.gd SUMMONS): its token goes on the
@@ -3445,10 +3482,11 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 # range and tries to attack" (the user). It goes when it's over, at a long rest, or with the
 # concentration that holds it (core/table_net.gd _summon_tick).
 func _summon_start(i: int, lvl: int) -> void:
-	var n := str(s.spells[i].name)
+	var raw: Dictionary = ch.spells[i]  # (the saved list: the computed one may be older)
+	var n := str(raw.name)
 	SrdSpells.end_summon(ch, n)  # cast again: the old one goes
 	var id: String = load("res://core/table_net.gd").new_id()
-	SrdSpells.start_summon(ch, n, id, lvl, bool(s.spells[i].get("concentration")), _fight_id())
+	SrdSpells.start_summon(ch, n, id, lvl, bool(raw.get("concentration")), _fight_id())
 	_changed()
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net == null or net.role == "":
@@ -3544,7 +3582,8 @@ func roll_later(i: int) -> void:
 			return
 		to = r.get("to", [])
 	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
-	if SrdSpells.AURAS.get(str(sp.name), {}).has("pick") and str(ch.spells[i].get("lastType", "")) != "":
+	i = _spell_again(i, sp)  # (after the wait for who it hits)
+	if SrdSpells.AURAS.get(str(sp.name), {}).has("pick") and i >= 0 and str(ch.spells[i].get("lastType", "")) != "":
 		typ = str(ch.spells[i].lastType)  # Fire Shield's chill: cold (the sheet's own says fire); evil spirits: necrotic
 	var rr: Array = await _roll_text_real(_dice_at(sp, lv), "%s damage" % sp.name)
 	var names: Array = to.map(func(x): return str(x.get("name", "")))
@@ -3651,10 +3690,12 @@ func _buff_cast(i: int, sp: Dictionary, got: int) -> Array:
 		targets = hr.get("to", [])
 	var pick := ""
 	if fx.get("pick") is Array:
-		pick = await _ask_type(str(sp.name), fx.pick, str(ch.spells[i].get("lastType", "")) if i < U.ag(ch, "spells").size() else "", {}, "which type?", "Your pick: its resistance is to that type.")
+		i = _spell_again(i, sp)
+		pick = await _ask_type(str(sp.name), fx.pick, str(ch.spells[i].get("lastType", "")) if i >= 0 else "", {}, "which type?", "Your pick: its resistance is to that type.")
 		if pick == "":
 			return [["%s: no type picked, so it's on nobody" % sp.name, t.text2]]
-		if i < U.ag(ch, "spells").size():
+		i = _spell_again(i, sp)
+		if i >= 0:
 			ch.spells[i]["lastType"] = pick
 	var choose := ""
 	if fx.get("choose") is Dictionary:

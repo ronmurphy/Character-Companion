@@ -119,6 +119,7 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		var e := _entry(str(s.get("name", "")), "Spells", _spell_line(ch, i, s), "spell", {})
 		e.btns = ["Cast"]
 		e.spell = i
+		e.spell_src = str(s.get("source", ""))  # with its name: found again at the tap (sheet._spell_again)
 		e.ok = Play.can_cast(ch, i) if i < U.ag(ch, "spells").size() else true
 		out.append(e)
 	# Healing potions (and anything else that "regains XdY hit points").

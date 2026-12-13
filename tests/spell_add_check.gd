@@ -127,8 +127,9 @@ func _init() -> void:
 	review_fixes()
 	await spells_tab()
 	await review_ui()
+	await stale_index()
 	# A script error in the sheet stops a check part-way without a FAIL: say so.
-	ok("the Spells tab checks ran to the end", ui_done == 2, ui_done)
+	ok("the Spells tab checks ran to the end", ui_done == 3, ui_done)
 	print("spell_add: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -283,4 +284,47 @@ func review_ui() -> void:
 	await process_frame
 	ok("paladin 2, no spells: level 1's slots and Add a spell", _labels(s3).has("Level 1") and _labels(s3).has("Add a spell"), _labels(s3).filter(func(x): return x.length() < 20).slice(0, 14))
 	s3.queue_free()
+	ui_done += 1
+
+# Antigravity's read (2026-12-13): a cast that waits on the player ("Who is it for?") while a spell is
+# added at the top of the list (Add a spell, an item's spell, a Refresh) spends the use of the spell
+# it casts, not of the one now in its old place (sheet._spell_again).
+func stale_index() -> void:
+	var ch := caster("2014", "Cleric", 3, [4, 2])
+	var a: Dictionary = SpellList.add(ch, "Cleric", "Cure Wounds")
+	ok("stale: Cure Wounds added", a.get("ok", false), a)
+	var cw: Dictionary = ch.spells[int(a.index)]
+	cw["uses"] = {"max": 1, "used": 0, "reset": "long"}  # once a day without a slot (a feat's)
+	var sh = load("res://ui/sheet.gd").new()
+	sh.setup(ch)
+	sh.tab = "Spells"
+	root.add_child(sh)
+	sh.size = Vector2(412, 915)
+	sh.rebuild()
+	await process_frame
+	sh._cast(ch.spells.find(cw), -1)  # not awaited: it waits on who it's for
+	for k in 3:
+		await process_frame
+	var pick: Node = null
+	for c in root.get_children():
+		if c.get_script() != null and c.get_script().resource_path == "res://ui/heal_pick.gd":
+			pick = c
+	ok("stale: Cure Wounds asks who it's for", pick != null)
+	# Meanwhile: a spell comes in at the top (added as Add a spell does, then put first).
+	var b: Dictionary = SpellList.add(ch, "Cleric", "Bless")
+	var bless: Dictionary = ch.spells[int(b.get("index", 0))]
+	bless["uses"] = {"max": 1, "used": 0, "reset": "long"}
+	ch.spells.erase(bless)
+	ch.spells.insert(0, bless)
+	if pick != null:
+		pick._finish({"to": [{"kind": "me", "id": "", "name": "You", "ft": 0, "away": false, "tk": {}}]})
+	for k in 8:
+		await process_frame
+	ok("stale: Cure Wounds's own use spent, not Bless's (now in its old place)", int(cw.uses.used) == 1 and int(bless.uses.used) == 0, [cw.uses, bless.uses])
+	# The same spell found again: by its name, class and item; gone: -1.
+	ok("stale: found again where it moved", sh._spell_again(0, cw) == ch.spells.find(cw), sh._spell_again(0, cw))
+	ch.spells.erase(cw)
+	ok("stale: gone: -1 (nothing cast, nothing spent)", sh._spell_again(1, cw) == -1)
+	sh.queue_free()
+	await process_frame
 	ui_done += 1
