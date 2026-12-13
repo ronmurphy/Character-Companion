@@ -1,0 +1,110 @@
+# The XP bar under the class line (the user's pick B, 2026-12-12, with the picture made as tall as
+# the name, the class line and this bar: mockups/shots/app/xp-bar-options.jpg): a gold bar toward the
+# next level, "Level 4" and "4,245 / 6,500 XP" on it. When the XP has reached the next level it's
+# full and glows ("Level 5 is ready · tap to level up"); with milestone levelling, "Level 4 ·
+# milestone"; at 20, full. A tap opens the XP and level window (ui/level_up.gd).
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const Rewards := preload("res://core/rewards.gd")
+const LevelUp := preload("res://core/level_up.gd")
+
+var t: Dictionary
+var ch: Dictionary
+var xp_shown := -1  # the window's preview: this XP instead of the character's
+var mode_shown := ""  # …and XP or milestone
+var _key := ""
+var _wait := 0.0
+var _glow := 0.0
+
+func setup(theme: Dictionary, character: Dictionary, h := 20.0) -> Control:
+	t = theme
+	ch = character
+	name = "XpBar"
+	custom_minimum_size = Vector2(0, h * K.S)
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	return self
+
+static func n(x: int) -> String:
+	var s := str(absi(x))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if x < 0 else "") + s + out
+
+# {frac, level, text, more, ready}: what the bar says.
+func state() -> Dictionary:
+	var lv := Rewards.level_of(ch)
+	var xp: int = xp_shown if xp_shown >= 0 else Rewards.xp_of(ch)
+	if _mode() == "milestone":
+		return {"frac": 0.0, "level": "Level %d" % lv, "more": "milestone", "ready": false}
+	if lv >= 20:
+		return {"frac": 1.0, "level": "Level 20", "more": "%s XP" % n(xp), "ready": false}
+	var lo: int = Rewards.XP_AT[lv - 1]
+	var hi: int = Rewards.XP_AT[lv]
+	if Rewards.level_for(xp) > lv:
+		return {"frac": 1.0, "level": "Level %d is ready" % (lv + 1), "more": "tap to level up", "ready": true}
+	return {"frac": clampf(float(xp - lo) / float(maxi(1, hi - lo)), 0.0, 1.0), "level": "Level %d" % lv, "more": "%s / %s XP" % [n(xp), n(hi)], "ready": false}
+
+func _mode() -> String:
+	return mode_shown if mode_shown != "" else LevelUp.mode(ch)
+
+func _process(dt: float) -> void:
+	_wait -= dt
+	var st := {}
+	if _wait <= 0.0:
+		_wait = 0.5
+		st = state()
+		var k := "%s|%s|%s" % [st.level, st.more, st.frac]
+		if k != _key:
+			_key = k
+			queue_redraw()
+	if _key.contains("is ready"):
+		_glow += dt
+		queue_redraw()
+
+func _draw() -> void:
+	var st := state()
+	var r := Rect2(Vector2.ZERO, size)
+	var rad := int(size.y / 2.0)
+	var gold: Color = t.accent
+	if st.ready:
+		# A soft pulse round the bar.
+		var a := 0.22 + 0.18 * sin(_glow * 3.0)
+		var halo := StyleBoxFlat.new()
+		halo.bg_color = Color(gold, 0.0)
+		halo.set_corner_radius_all(rad + int(4 * K.S))
+		halo.shadow_color = Color(gold, a)
+		halo.shadow_size = int(7 * K.S)
+		draw_style_box(halo, r)
+	var track := StyleBoxFlat.new()
+	track.bg_color = t.chip.fill
+	track.set_corner_radius_all(rad)
+	track.border_color = Color(gold, 0.35)
+	track.set_border_width_all(maxi(1, int(1 * K.S)))
+	draw_style_box(track, r)
+	if float(st.frac) > 0.0:
+		var inset := 2.0 * K.S
+		var w := maxf(size.y - inset * 2, (size.x - inset * 2) * float(st.frac))
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = Color(gold, 0.95 if st.ready else 0.62)
+		fill.set_corner_radius_all(maxi(1, rad - int(inset)))
+		draw_style_box(fill, Rect2(Vector2(inset, inset), Vector2(w, size.y - inset * 2)))
+	if size.y < 16.0 * K.S:
+		return  # the window's thin bar: its numbers are printed round it
+	var fs := int(12 * K.S)
+	var dark: Color = t.bg.fill2
+	var col: Color = dark if st.ready else t.text
+	var bold: Font = t.fn
+	var plain: Font = t.fb
+	var y := size.y / 2.0 + (bold.get_ascent(fs) - bold.get_descent(fs)) / 2.0
+	var x := 10.0 * K.S
+	var gap := "  ·  "
+	var w1 := bold.get_string_size(str(st.level), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var w2 := plain.get_string_size(gap + str(st.more), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	if st.ready or _mode() == "milestone" or st.level == "Level 20":
+		x = maxf(x, (size.x - w1 - w2) / 2.0)  # the whole line centred
+	draw_string(bold, Vector2(x, y), str(st.level), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	draw_string(plain, Vector2(x + w1, y), gap + str(st.more), HORIZONTAL_ALIGNMENT_LEFT, maxf(0.0, size.x - x - w1 - 6 * K.S), fs, Color(col, 0.92))

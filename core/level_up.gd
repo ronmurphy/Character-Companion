@@ -1,0 +1,453 @@
+# Levelling up in the app (the user's pick, 2026-12-12: mockups/shots/app/xp-window-options.jpg, 3):
+# what a class's next level brings by the character's own rules (2014: SRD 5.1, 2024: SRD 5.2;
+# data/srd_classes.json, built by tools/srd_classes.py), and doing it: the level, the hit points
+# (a roll, the player's own dice, the average or the most), an Ability Score Improvement or a feat,
+# the new features, the spell slots. Each level-up is kept as a record in ch.levelUps, so it can be
+# taken back (− in the window) and done again on top of a Refresh from D&D Beyond that's a level behind.
+# XP or milestone (identity.levelling) and the level the pop-up last asked about (identity.levelAsked).
+extends RefCounted
+
+const U := preload("res://core/util.gd")
+const Rules := preload("res://core/engine.gd")
+const Edition := preload("res://core/edition.gd")
+const Rewards := preload("res://core/rewards.gd")
+const MC_SLOTS: Array = preload("res://core/import_ddb.gd").MC_SLOTS
+
+static var _data := {}
+
+static func data(year: String) -> Dictionary:
+	if _data.is_empty():
+		var d = JSON.parse_string(FileAccess.get_file_as_string("res://data/srd_classes.json"))
+		_data = d if d is Dictionary else {"2014": {}, "2024": {}}
+	return _data.get(year, {})
+
+static func year(ch: Dictionary) -> String:
+	return Edition.own(ch)
+
+# The free rules' class (by name, any case), or {}.
+static func srd_class(ch: Dictionary, cname: String) -> Dictionary:
+	var cl: Dictionary = data(year(ch)).get("classes", {})
+	for k in cl:
+		if str(k).to_lower() == cname.strip_edges().to_lower():
+			return cl[k]
+	return {}
+
+# The free rules' subclass for the character's (by its main word: "The Fiend" is 2014's "Fiend",
+# "Path of the Berserker" 2024's), or "".
+const FILLER := ["the", "of", "path", "college", "circle", "oath", "school", "way", "domain", "patron", "sorcery", "bloodline", "warrior", "archetype", "tradition"]
+
+static func srd_sub(srd: Dictionary, sub: String) -> String:
+	var want := _words(sub)
+	if want.is_empty():
+		return ""
+	for k in srd.get("subclasses", {}):
+		var have := _words(str(k))
+		if have.size() and have.all(func(w): return w in want):
+			return str(k)
+	return ""
+
+static func _words(s: String) -> Array:
+	var out := []
+	for w in s.to_lower().replace("-", " ").split(" ", false):
+		if not (w in FILLER):
+			out.append(w)
+	return out
+
+# ---------- XP or milestone ----------
+
+static func mode(ch: Dictionary) -> String:
+	return "milestone" if str(U.dg(ch, "identity").get("levelling", "xp")) == "milestone" else "xp"
+
+static func set_mode(ch: Dictionary, m: String) -> void:
+	if not (ch.get("identity") is Dictionary):
+		ch["identity"] = {}
+	ch.identity["levelling"] = "milestone" if m == "milestone" else "xp"
+
+static func total(ch: Dictionary) -> int:
+	return Rewards.level_of(ch)
+
+# The next level when the XP has reached it (XP levelling, under 20), else 0.
+static func due(ch: Dictionary) -> int:
+	if mode(ch) != "xp":
+		return 0
+	var lv := total(ch)
+	return lv + 1 if lv < 20 and Rewards.level_for(Rewards.xp_of(ch)) > lv else 0
+
+static func asked(ch: Dictionary) -> int:
+	return int(U.num(U.dg(ch, "identity").get("levelAsked", 0)))
+
+static func mark_asked(ch: Dictionary, lv: int) -> void:
+	if not (ch.get("identity") is Dictionary):
+		ch["identity"] = {}
+	ch.identity["levelAsked"] = maxi(asked(ch), lv)
+
+# ---------- what a level brings ----------
+
+# Classes[ci]'s next level: {ok, why, class, sub, from, to, die, prof: [from, to], features: [{name,
+# text}], sub_name, sub_note, asi: "asi" | "boon" | "", slots: "a line" | "", extra: [lines],
+# spells: [lines], hit_dice: "line"}. ok false with why when it can't go up (level 20, a class the
+# free rules don't have).
+static func plan(ch: Dictionary, ci: int) -> Dictionary:
+	var cls: Array = U.ag(ch, "classes")
+	if ci < 0 or ci >= cls.size():
+		return {"ok": false, "why": "No class to level up."}
+	var c: Dictionary = cls[ci]
+	var cname := str(c.get("name", ""))
+	var lv := int(U.num(c.get("level")))
+	var srd := srd_class(ch, cname)
+	if total(ch) >= 20:
+		return {"ok": false, "why": "Level 20 is the highest."}
+	if srd.is_empty():
+		return {"ok": false, "why": "%s isn't in the free rules: level up on D&D Beyond or by hand." % cname}
+	var to := lv + 1
+	var at: Dictionary = srd.levels[to] if srd.levels[to] is Dictionary else {}
+	var was: Dictionary = srd.levels[lv] if lv >= 1 and srd.levels[lv] is Dictionary else {}
+	var p := {"ok": true, "class": cname, "ci": ci, "sub": str(c.get("subclass", "")) if c.get("subclass") != null else "", "from": lv, "to": to,
+		"die": int(srd.get("die", U.num(c.get("hitDie")))), "total_to": total(ch) + 1}
+	if int(U.num(c.get("hitDie"))) > 0:
+		p.die = int(U.num(c.get("hitDie")))
+	p["prof"] = [U.prof_bonus(total(ch)), U.prof_bonus(total(ch) + 1)]
+	var feats := []
+	p["asi"] = ""
+	for f in at.get("features", []):
+		var n := str(f.get("name", ""))
+		if n == "Ability Score Improvement":
+			p.asi = "asi"
+		elif n == "Epic Boon":
+			p.asi = "boon"
+		else:
+			feats.append(f)
+	p["features"] = feats
+	# The subclass's, when it's the free rules' one; else a note.
+	p["sub_name"] = ""
+	p["sub_features"] = []
+	p["sub_note"] = ""
+	var sk := srd_sub(srd, str(p.sub))
+	if sk != "":
+		p.sub_name = sk
+		p.sub_features = srd.subclasses[sk].get(str(to), [])
+	elif str(p.sub) != "":
+		p.sub_note = "%s isn't in the free rules: see your book or D&D Beyond for what it brings at level %d." % [p.sub, to]
+	# No subclass yet, and this is the level it's chosen at (the free rules' one starts here): offer it.
+	p["choose_sub"] = []
+	if str(p.sub) == "":
+		for k in srd.get("subclasses", {}):
+			var lows: Array = (srd.subclasses[k] as Dictionary).keys().map(func(x): return int(x))
+			if lows.size() and lows.min() == to:
+				p.choose_sub.append({"name": str(k), "features": srd.subclasses[k].get(str(to), [])})
+	# What goes up by itself, and the class's own numbers.
+	var extra := []
+	var ew: Dictionary = was.get("extra", {})
+	for k in at.get("extra", {}):
+		var a := str(ew.get(k, ""))
+		var b := str(at.extra[k])
+		if a != b:
+			extra.append(("%s: new" % k) if b == "yes" else ("%s %s" % [k, b]) if a == "" else ("%s %s → %s" % [k, a, b]))
+	p["extra"] = extra
+	# Uses that grow with the level (Rage, Second Wind, Ki…): the sheet's counter goes up too, when
+	# it's there by that name and holds the old level's number (anything else is left as it is).
+	var res := []
+	for k in at.get("extra", {}):
+		var names: Array = USES.get(k, [])
+		var a := str(ew.get(k, "")).to_int()
+		var b := str(at.extra[k]).to_int()
+		if names.is_empty() or b <= a or b >= 100:
+			continue
+		for r in U.ag(ch, "resources"):
+			if str(r.get("name", "")).to_lower() in names.map(func(x): return str(x).to_lower()) and int(U.num(r.get("max"))) == a:
+				res.append({"name": str(r.name), "from": a, "to": b})
+				break
+	p["res"] = res
+	var sp := []
+	for pair in [["cantrips", "Cantrips known"], ["known", "Spells known"], ["prepared", "Prepared spells"]]:
+		var a := int(was.get(pair[0], 0))
+		var b := int(at.get(pair[0], 0))
+		if b > a:
+			sp.append("%s %d → %d" % [pair[1], a, b])
+	p["spells"] = sp
+	var hd := 0  # the hit dice of this size, all classes
+	for x in cls:
+		if int(U.num(x.get("hitDie"))) == int(p.die) or (int(U.num(x.get("hitDie"))) == 0 and x == c):
+			hd += int(U.num(x.get("level")))
+	p["hit_dice"] = "Hit dice %d → %d (d%d)" % [hd, hd + 1, p.die]
+	var before = slots_for(ch)
+	var after = slots_for(ch, ci)
+	p["slots"] = ""
+	p["slots_after"] = null
+	if _caster(ch, c, srd):
+		if before == null or after == null or not _same_max(before, U.dg(ch, "spellSlots")):
+			p.slots = "Spell slots: check D&D Beyond or your book (the app can't work them out for this class)."
+		elif not _same_max(before, after):
+			p.slots = "Spell slots: %s → %s" % [slots_text(before), slots_text(after)]
+			p.slots_after = after
+	return p
+
+# The class tables' numbers that are a counter on the sheet (D&D Beyond's names for them).
+const USES := {"Rages": ["Rage"], "Second Wind uses": ["Second Wind"], "Action Surge uses": ["Action Surge"],
+	"Indomitable uses": ["Indomitable"], "Channel Divinity uses": ["Channel Divinity"], "Wild Shape uses": ["Wild Shape"],
+	"Ki points": ["Ki Points", "Ki"], "Focus points": ["Focus Points", "Monk's Focus"], "Sorcery points": ["Sorcery Points", "Font of Magic"]}
+
+static func _caster(ch: Dictionary, c: Dictionary, srd: Dictionary) -> bool:
+	return c.get("spellcasting") is Dictionary or str(srd.get("caster", "")) != ""
+
+# ---------- hit points ----------
+
+# The hit point maximum with classes[ci] one level up and `die` on its hit die (exact: the engine
+# adds CON and anything per level, Dwarven Toughness, say).
+static func max_after(ch: Dictionary, ci: int, die: int) -> Array:
+	var a := ch.duplicate(true)
+	if a.get("hp") is Dictionary:
+		a.hp.erase("override")
+	var b := a.duplicate(true)
+	b.classes[ci]["level"] = int(U.num(b.classes[ci].get("level"))) + 1
+	if not (b.get("hp") is Dictionary):
+		b["hp"] = {}
+	b.hp["base"] = U.num(b.hp.get("base")) + die
+	var was := int(Rules.compute(ch).hitPoints.max)
+	var add := int(Rules.compute(b).hitPoints.max) - int(Rules.compute(a).hitPoints.max)
+	return [was, was + add, add]
+
+static func average(die: int) -> int:
+	return die / 2 + 1
+
+# ---------- slots ----------
+
+# The slots by the class tables: {pact: {level, max} | null, standard: [{level, max}]}, with
+# classes[up] one level higher (-1: as it is), or null when the app can't tell (a subclass caster
+# like the Eldritch Knight alone, a class outside the free rules).
+static func slots_for(ch: Dictionary, up := -1):
+	var pact = null
+	var std := []  # [class level, divisor, round up, srd]
+	var y := year(ch)
+	var cls: Array = U.ag(ch, "classes")
+	for i in cls.size():
+		var c: Dictionary = cls[i]
+		var lv := int(U.num(c.get("level"))) + (1 if i == up else 0)
+		var srd := srd_class(ch, str(c.get("name", "")))
+		var sc = c.get("spellcasting")
+		var kind := str(srd.get("caster", ""))
+		if sc is Dictionary and bool(sc.get("pact", false)) or kind == "pact":
+			if srd.is_empty() or not (srd.levels[lv] is Dictionary):
+				return null
+			var row: Array = srd.levels[lv].get("slots", [])
+			for j in row.size():
+				if int(row[j]) > 0:
+					pact = {"level": j + 1, "max": int(row[j])}
+			continue
+		if sc is Dictionary:
+			std.append([lv, U.num(sc.get("multiclassDivisor", 1)), bool(sc.get("multiclassRoundUp", false)), srd if kind != "" else {}])
+		elif kind != "":
+			std.append([lv, 1.0 if kind == "full" else 2.0, y == "2024", srd])
+	var rows := []
+	if std.size() == 1:
+		var s: Array = std[0]
+		if (s[3] as Dictionary).is_empty():
+			return null  # a subclass caster alone: its own table isn't in the free rules
+		var lvd = s[3].levels[s[0]]
+		rows = lvd.get("slots", []) if lvd is Dictionary else []
+	elif std.size() > 1:
+		var cl := 0
+		for s in std:
+			var f: float = float(s[0]) / maxf(1.0, float(s[1]))
+			cl += ceili(f) if s[2] else floori(f)
+		rows = MC_SLOTS[mini(20, cl)]
+	var standard := []
+	for j in rows.size():
+		if int(rows[j]) > 0:
+			standard.append({"level": j + 1, "max": int(rows[j])})
+	return {"pact": pact, "standard": standard}
+
+static func _same_max(a: Dictionary, b: Dictionary) -> bool:
+	var pa = a.get("pact")
+	var pb = b.get("pact")
+	if (pa is Dictionary) != (pb is Dictionary):
+		return false
+	if pa is Dictionary and (int(U.num(pa.level)) != int(U.num(pb.level)) or int(U.num(pa.max)) != int(U.num(pb.max))):
+		return false
+	var sa := U.ag(a, "standard").map(func(s): return "%d:%d" % [int(U.num(s.level)), int(U.num(s.max))])
+	var sb := U.ag(b, "standard").filter(func(s): return int(U.num(s.get("max"))) > 0).map(func(s): return "%d:%d" % [int(U.num(s.level)), int(U.num(s.max))])
+	return sa == sb
+
+static func slots_text(s: Dictionary) -> String:
+	var bits := []
+	if s.get("pact") is Dictionary:
+		bits.append("%d pact (level %d)" % [int(s.pact.max), int(s.pact.level)])
+	var std := U.ag(s, "standard")
+	if std.size():
+		bits.append(" ".join(std.map(func(x): return str(int(x.max)))) + " (levels 1–%d)" % int(std[-1].level))
+	return ", ".join(bits) if bits.size() else "none"
+
+# ---------- feats ----------
+
+# The feats the free rules offer at this level-up: 2014 Grappler; 2024 the general ones (at level 19,
+# the Epic Boons). [{name, text, asi, prereq}]
+static func feats(ch: Dictionary, kind: String, to_total: int) -> Array:
+	var out := []
+	for f in data(year(ch)).get("feats", []):
+		var tp := str(f.get("type", ""))
+		if kind == "boon" and tp != "epic-boon":
+			continue
+		if kind == "asi" and tp != "general":
+			continue
+		if int(f.get("min_level", 0)) > to_total:
+			continue
+		if str(f.name) == "Ability Score Improvement":
+			continue  # the + buttons are that one
+		out.append(f)
+	return out
+
+# ---------- doing it ----------
+
+# choice: {die (what the hit die gave), how ("roll" | "own" | "avg" | "max"), text (the roll, said),
+# up: {strength: 2} (the ability scores), feat: {name, text} | {}, why (the scores' source)}
+static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
+	var p := plan(ch, ci)
+	if not p.ok:
+		return {}
+	var to := int(p.to)
+	var id := "lu-%d-%d" % [int(p.total_to), Time.get_ticks_msec()]
+	var hp: Array = max_after(ch, ci, int(choice.get("die", 0)))
+	var rec := {"id": id, "class": p["class"], "from": int(p.from), "to": to, "total": int(p.total_to), "die": int(choice.get("die", 0)),
+		"how": str(choice.get("how", "")), "text": str(choice.get("text", "")), "hp_add": int(hp[2]), "mods": [], "features": [],
+		"slots_before": U.dg(ch, "spellSlots").duplicate(true), "slots_after": p.slots_after, "at": Time.get_datetime_string_from_system(true)}
+	var why := str(choice.get("why", "Level %d: Ability Score Improvement" % int(p.total_to)))
+	var up: Dictionary = choice.get("up", {}) if choice.get("up") is Dictionary else {}
+	for a in up:
+		if int(up[a]) > 0:
+			rec.mods.append({"type": "bonus", "subType": "%s-score" % str(a), "value": int(up[a]), "source": why, "levelUp": id})
+	rec["res"] = p.res.duplicate(true)
+	var sub := str(choice.get("sub", "")).strip_edges()
+	if sub != "":
+		rec["sub_set"] = sub
+		for o in p.choose_sub:
+			if str(o.name) == sub:
+				for f in o.features:
+					rec.features.append({"name": str(f.name), "source": "%s %d" % [sub, to], "kind": "class", "level": to, "description": str(f.get("text", "")), "levelUp": id})
+	var feat: Dictionary = choice.get("feat", {}) if choice.get("feat") is Dictionary else {}
+	if str(feat.get("name", "")) != "":
+		rec.features.append({"name": str(feat.name), "source": "Feat (level %d)" % int(p.total_to), "kind": "feat", "description": str(feat.get("text", "")), "levelUp": id})
+	for f in p.features:
+		rec.features.append({"name": str(f.name), "source": "%s %d" % [p["class"], to], "kind": "class", "level": to, "description": str(f.get("text", "")), "levelUp": id})
+	for f in p.sub_features:
+		rec.features.append({"name": str(f.name), "source": "%s %d" % [p.sub_name, to], "kind": "class", "level": to, "description": str(f.get("text", "")), "levelUp": id})
+	do_record(ch, rec)
+	mark_asked(ch, int(p.total_to))
+	return rec
+
+# Puts a record's level-up on the character (also on a refreshed one: replay()).
+static func do_record(ch: Dictionary, rec: Dictionary) -> bool:
+	var ci := _class_at(ch, str(rec.get("class", "")), int(rec.get("from", 0)))
+	if ci < 0:
+		return false
+	ch.classes[ci]["level"] = int(rec.to)
+	if str(rec.get("sub_set", "")) != "":
+		ch.classes[ci]["subclass"] = str(rec.sub_set)
+	_set_uses(ch, rec.get("res", []), "to")
+	if not (ch.get("hp") is Dictionary):
+		ch["hp"] = {"base": 0, "bonus": 0, "override": null}
+	ch.hp["base"] = U.num(ch.hp.get("base")) + int(rec.die)
+	if ch.hp.get("override") != null:
+		ch.hp["override"] = U.num(ch.hp.override) + int(rec.hp_add)
+	if not (ch.get("modifiers") is Array):
+		ch["modifiers"] = []
+	for m in rec.get("mods", []):
+		ch.modifiers.append((m as Dictionary).duplicate(true))
+	if not (ch.get("features") is Array):
+		ch["features"] = []
+	var have := {}
+	for f in ch.features:
+		if f is Dictionary:
+			have["%s|%s" % [str(f.get("name", "")), str(f.get("source", ""))]] = true
+	for f in rec.get("features", []):
+		if not have.has("%s|%s" % [str(f.get("name", "")), str(f.get("source", ""))]):
+			ch.features.append((f as Dictionary).duplicate(true))
+	if rec.get("slots_after") is Dictionary:
+		_set_slots(ch, rec.slots_after)
+	if not (ch.get("levelUps") is Array):
+		ch["levelUps"] = []
+	if not ch.levelUps.any(func(r): return str(r.get("id", "")) == str(rec.id)):
+		ch.levelUps.append(rec)
+	return true
+
+static func _set_uses(ch: Dictionary, res: Array, side: String) -> void:
+	for x in res:
+		for r in U.ag(ch, "resources"):
+			if str(r.get("name", "")) == str(x.name):
+				r["max"] = int(x[side])
+				r["used"] = mini(int(U.num(r.get("used"))), int(x[side]))
+
+static func _class_at(ch: Dictionary, cname: String, lv: int) -> int:
+	var cls: Array = U.ag(ch, "classes")
+	for i in cls.size():
+		if str(cls[i].get("name", "")).to_lower() == cname.to_lower() and int(U.num(cls[i].get("level"))) == lv:
+			return i
+	return -1
+
+# New maximums; what was spent stays spent (up to the new maximum), a new slot level starts full.
+static func _set_slots(ch: Dictionary, s: Dictionary) -> void:
+	var old := U.dg(ch, "spellSlots")
+	var out := {"pact": null, "standard": []}
+	if s.get("pact") is Dictionary:
+		var used := 0
+		if old.get("pact") is Dictionary:
+			used = int(U.num(old.pact.get("used")))
+		out.pact = {"level": int(s.pact.level), "max": int(s.pact.max), "used": mini(used, int(s.pact.max))}
+	for x in U.ag(s, "standard"):
+		var used := 0
+		for o in U.ag(old, "standard"):
+			if int(U.num(o.get("level"))) == int(x.level):
+				used = int(U.num(o.get("used")))
+		out.standard.append({"level": int(x.level), "max": int(x.max), "used": mini(used, int(x.max))})
+	ch["spellSlots"] = out
+
+# The last level-up of classes[ci] made in the app (the one − takes back), or {}.
+static func last_of(ch: Dictionary, ci: int) -> Dictionary:
+	var cls: Array = U.ag(ch, "classes")
+	if ci < 0 or ci >= cls.size():
+		return {}
+	var c: Dictionary = cls[ci]
+	var recs: Array = U.ag(ch, "levelUps")
+	for i in range(recs.size() - 1, -1, -1):
+		var r: Dictionary = recs[i]
+		if str(r.get("class", "")).to_lower() == str(c.get("name", "")).to_lower() and int(r.get("to", 0)) == int(U.num(c.get("level"))):
+			return r
+	return {}
+
+# Takes back the last level-up of classes[ci] made here: the level, its hit points, scores, feat,
+# features and slots. False when that level didn't come from the app.
+static func undo(ch: Dictionary, ci: int) -> bool:
+	var r := last_of(ch, ci)
+	if r.is_empty():
+		return false
+	var id := str(r.id)
+	ch.classes[ci]["level"] = int(r.from)
+	if str(r.get("sub_set", "")) != "":
+		ch.classes[ci]["subclass"] = null
+	_set_uses(ch, r.get("res", []), "from")
+	ch.hp["base"] = maxf(0.0, U.num(ch.hp.get("base")) - int(r.die))
+	if ch.hp.get("override") != null:
+		ch.hp["override"] = U.num(ch.hp.override) - int(r.hp_add)
+	ch["modifiers"] = U.ag(ch, "modifiers").filter(func(m): return str(m.get("levelUp", "")) != id)
+	ch["features"] = U.ag(ch, "features").filter(func(f): return str(f.get("levelUp", "")) != id)
+	if r.get("slots_after") is Dictionary and r.get("slots_before") is Dictionary:
+		var before: Dictionary = r.slots_before
+		_set_slots(ch, before)
+	ch["levelUps"] = U.ag(ch, "levelUps").filter(func(x): return str(x.get("id", "")) != id)
+	if asked(ch) >= int(r.get("total", 0)):
+		ch.identity["levelAsked"] = int(r.get("total", 1)) - 1
+	# Hurt no more than the new maximum allows.
+	var mx := int(Rules.compute(ch).hitPoints.max)
+	if ch.get("state") is Dictionary and U.num(ch.state.get("damage")) > mx:
+		ch.state["damage"] = mx
+	return true
+
+# After a Refresh from D&D Beyond (core/refresh.gd): the app's level-ups that D&D Beyond doesn't have
+# yet (its class still at the level the record started from) are done again; the rest are dropped
+# (D&D Beyond has that level now, with its own hit points and choices).
+static func replay(old: Dictionary, out: Dictionary) -> Array:
+	var kept := []
+	out["levelUps"] = []
+	for r in U.ag(old, "levelUps"):
+		if r is Dictionary and do_record(out, r):
+			kept.append(r)
+	return kept

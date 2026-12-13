@@ -5,6 +5,7 @@ extends RefCounted
 
 const U := preload("res://core/util.gd")
 const Rules := preload("res://core/engine.gd")
+const LevelUp := preload("res://core/level_up.gd")
 
 # Can this character be refreshed: it came from D&D Beyond by its id, and isn't the sample.
 static func can_refresh(ch: Dictionary) -> bool:
@@ -22,6 +23,16 @@ static func merge(old: Dictionary, new: Dictionary) -> Dictionary:
 	if U.dg(old, "meta").get("rulesSet", false) and out.get("meta") is Dictionary:
 		out.meta["rules"] = str(U.dg(old, "meta").get("rules", "2014"))
 		out.meta["rulesSet"] = true
+	# XP: the higher (the DM's rewards come into the app, not to D&D Beyond); XP or milestone, and
+	# the level the level-up pop-up last asked about, stay. Level-ups made in the app that D&D
+	# Beyond doesn't have yet are done again (core/level_up.gd), before the slots below.
+	var oid := U.dg(old, "identity")
+	if out.get("identity") is Dictionary:
+		out.identity["xp"] = maxi(int(U.num(oid.get("xp", 0))), int(U.num(out.identity.get("xp", 0))))
+		for k in ["levelling", "levelAsked"]:
+			if oid.has(k):
+				out.identity[k] = oid[k]
+	LevelUp.replay(old, out)
 	# Slots: by level; the pact slots as one.
 	var old_slots := U.dg(old, "spellSlots")
 	for sl in U.ag(U.dg(out, "spellSlots"), "standard"):

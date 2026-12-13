@@ -1,0 +1,534 @@
+# The XP and level window, and the level-up steps (the user's pick 3, 2026-12-12:
+# mockups/shots/app/xp-window-options.jpg). A tap on the XP bar opens the window: XP or Milestone
+# for this character, XP to add or take away, each class's level (+ levels up, − takes back a level
+# made here), and "Level up to N" when it's due. The level-up itself (also by itself when the XP gets
+# there: ui/sheet.gd _level_check): the hit points (the user: "roll (the app does the roll + the
+# math), i rolled (... the dice entry ... do the math), or max"; and the rules' average), an Ability
+# Score Improvement or a feat at those levels, what's new from the free rules, what goes up by itself.
+# The rules: core/level_up.gd.
+extends RefCounted
+
+const K := preload("res://ui/kit.gd")
+const U := preload("res://core/util.gd")
+const LevelUp := preload("res://core/level_up.gd")
+const Rewards := preload("res://core/rewards.gd")
+const Rules := preload("res://core/engine.gd")
+const Play := preload("res://core/play.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
+const XpBar := preload("res://ui/xp_bar.gd")
+
+var s  # the sheet (ui/sheet.gd)
+var t: Dictionary
+var ch: Dictionary
+var holder: Control
+var v: VBoxContainer
+var st := {}
+var _go: Control  # the Level up button (dim until the choices are made)
+var _sc: ScrollContainer
+
+static func open_xp(sheet) -> void:
+	var w = load("res://ui/level_up.gd").new()
+	w._start(sheet)
+	w.st = {"xp": Rewards.xp_of(w.ch), "mode": LevelUp.mode(w.ch), "amt": "", "why": "", "undo": -1}
+	w._fill_xp()
+
+# ci -1: the class to suggest (the only one, else the first; chips to change it).
+static func open_level(sheet, ci: int) -> void:
+	var w = load("res://ui/level_up.gd").new()
+	w._start(sheet)
+	w.st = {"ci": maxi(0, ci), "how": "", "die": 0, "text": "", "pick": "", "up": {}, "other": "", "sub": "", "sub_text": ""}
+	w._fill_level()
+
+func _start(sheet) -> void:
+	s = sheet
+	t = sheet.t
+	ch = sheet.ch
+	v = K.VB(10)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(sc, t)
+	sc.add_child(v)
+	_sc = sc
+	holder = sheet._sheet(sc)  # the dim, with the card in it
+	holder.set_meta("w", self)  # keeps this alive while the window is open
+	holder.name = "LevelUpWindow"
+	holder.tree_exiting.connect(func():  # closed by a tap outside
+		if _dirty:
+			_dirty = false
+			s._changed.call_deferred())
+
+# As tall as it needs, up to most of the screen; then it scrolls (as the name menu does).
+func _fit() -> void:
+	if is_instance_valid(_sc) and is_instance_valid(v):
+		_sc.custom_minimum_size.y = minf(v.get_combined_minimum_size().y, s.size.y * 0.8)
+
+# A sheet rebuild frees its overlay, this window with it: changes made while it stays open are saved
+# quietly (_save), and the sheet is redrawn when it closes, before any next window opens.
+var _dirty := false
+
+func _close() -> void:
+	var d := _dirty
+	_dirty = false
+	if is_instance_valid(holder):
+		holder.queue_free()  # _sheet's dim, the card in it
+	if d:
+		s._changed()
+
+func _clear() -> void:
+	for c in v.get_children():
+		v.remove_child(c)
+		c.queue_free()
+
+func _head(text: String) -> Control:
+	return K.L(text, t.fb, 11, t.text2)
+
+func _small(text: String, col = null) -> Control:
+	return K.L(text, t.fb, 12, t.text2 if col == null else col, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+
+func _line(text: String) -> Control:
+	return K.L(text, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+
+func _round(sym: String, col: Color, fn: Callable, nm: String) -> Control:
+	var b := K.P({"fill": Color(col, 0.14), "radius": 20, "border": Color(col, 0.6), "bw": 1.2}, K.L(sym, t.fn, 20, col, HORIZONTAL_ALIGNMENT_CENTER), 0)
+	b.custom_minimum_size = Vector2(40, 40) * K.S
+	b.name = nm
+	K.on_tap(b, fn)
+	return b
+
+func _gold(text: String, fn: Callable, nm: String) -> Control:
+	var b := K.P({"fill": t.accent, "radius": 12}, K.L(text, t.fb, 17, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [0, 12, 0, 12])
+	b.name = nm
+	K.on_tap(b, fn)
+	return b
+
+func _ddb_note() -> void:
+	if str(U.dg(ch, "meta").get("source", "")) != "dndbeyond":
+		return
+	v.add_child(K.P({"fill": Color(t.accent, 0.08), "radius": 10, "border": Color(t.accent, 0.3), "bw": 1.0},
+		_small("Spells, and the choices inside a new feature (an invocation, a fighting style), come from D&D Beyond: level up there too, then Refresh (tap your name). Until then a Refresh keeps what you did here.", t.text), [12, 8, 12, 8]))
+
+# ---------- the XP and level window ----------
+
+func _fill_xp() -> void:
+	_clear()
+	var lv := Rewards.level_of(ch)
+	var sw := K.HB(6, [s._toggle("XP", st.mode == "xp", t.accent, func():
+		st.mode = "xp"
+		_fill_xp()), s._toggle("Milestone", st.mode == "milestone", t.accent, func():
+		st.mode = "milestone"
+		_fill_xp())])
+	v.add_child(K.HB(8, [K.expand(K.L("Experience and level", t.fh, 20, t.text)), K.center_v(sw)]))
+	if st.mode == "xp":
+		v.add_child(_head("EXPERIENCE"))
+		v.add_child(K.HB(6, [K.L(XpBar.n(int(st.xp)), t.fn, 32, t.text), K.center_v(K.L("XP", t.fb, 15, t.text2))]))
+		var bar: Control = XpBar.new().setup(t, ch, 12)
+		bar.xp_shown = int(st.xp)
+		bar.mode_shown = "xp"
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(bar)
+		var more := ""
+		if lv >= 20:
+			more = "The highest level"
+		elif Rewards.level_for(int(st.xp)) > lv:
+			more = "Level %d is ready" % (lv + 1)
+		else:
+			more = "%s more for level %d (%s)" % [XpBar.n(Rewards.next_xp(lv) - int(st.xp)), lv + 1, XpBar.n(Rewards.next_xp(lv))]
+		v.add_child(K.HB(8, [_small("Level %d" % lv), K.expand(K.gap(0)), _small(more)]))
+		v.add_child(K.L("Add or take away", t.fb, 14, t.text))
+		var le := LineEdit.new()
+		le.name = "XpAmount"
+		le.text = str(st.amt)
+		le.placeholder_text = "300"
+		le.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+		K.field(le, t, 18, 8)
+		le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		le.text_changed.connect(func(x: String): st.amt = x)
+		var add := func(sign: int):
+			var n := absi(str(st.amt).to_int())
+			if n > 0:
+				st.xp = maxi(0, int(st.xp) + sign * n)
+				st.amt = ""
+				_fill_xp()
+		v.add_child(K.HB(8, [_round("−", t.danger, add.bind(-1), "XpMinus"), le, _round("+", t.success, add.bind(1), "XpPlus")]))
+	else:
+		v.add_child(_small("Milestone levelling: no XP. When your DM says you go up a level, tap Level up.", t.text))
+	# The levels
+	v.add_child(K.gap(2))
+	v.add_child(_head("LEVELS"))
+	var cls: Array = U.ag(ch, "classes")
+	for ci in cls.size():
+		var c: Dictionary = cls[ci]
+		var nm := str(c.get("name", "?")) + ((" (%s)" % str(c.subclass)) if U.truthy(c.get("subclass")) else "")
+		var row := K.HB(8, [K.expand(K.L(nm, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})),
+			K.center_v(_round("−", t.text2, _undo_ask.bind(ci), "LvMinus%d" % ci)), K.center_v(K.L(str(int(U.num(c.get("level")))), t.fn, 20, t.text, HORIZONTAL_ALIGNMENT_CENTER)),
+			K.center_v(_round("+", t.accent, _to_level.bind(ci), "LvPlus%d" % ci))])
+		v.add_child(K.P({"fill": t.card.fill, "radius": 12}, row, [12, 6, 8, 6]))
+		if int(st.undo) == ci:
+			var r := LevelUp.last_of(ch, ci)
+			v.add_child(_small("Take back %s %d? Its %d hit points, and what it added (scores, a feat, features, slots), go too." % [str(c.get("name", "")), int(r.get("to", 0)), int(r.get("hp_add", 0))], t.text))
+			v.add_child(K.HB(10, [s._button("Keep it", t.roll_btn, t.text, func():
+				st.undo = -1
+				_fill_xp()), s._button("Take it back", t.roll_btn, t.danger, func():
+				LevelUp.undo(ch, ci)
+				st.undo = -1
+				_save()
+				_fill_xp())]))
+	if str(st.why) != "":
+		v.add_child(_small(str(st.why), t.text))
+	if lv < 20 and (st.mode == "milestone" or Rewards.level_for(int(st.xp)) > lv):
+		v.add_child(_gold("Level up to %d  ›" % (lv + 1), func():
+			_keep()
+			_close()
+			open_level(s, -1), "LevelUpGo"))
+	_ddb_note()
+	v.add_child(K.HB(10, [s._button("Cancel", t.roll_btn, t.text, _close), s._button("Save", t.roll_btn, t.accent, func():
+		_keep()
+		_close())]))
+	_fit()
+	_fit.call_deferred()
+
+func _undo_ask(ci: int) -> void:
+	if LevelUp.last_of(ch, ci).is_empty():
+		var c: Dictionary = U.ag(ch, "classes")[ci]
+		var from := "D&D Beyond: change it there, then Refresh" if str(U.dg(ch, "meta").get("source", "")) == "dndbeyond" else "your import"
+		st.why = "%s %d came from %s. − takes back only a level-up made here." % [str(c.get("name", "")), int(U.num(c.get("level"))), from]
+		st.undo = -1
+	else:
+		st.why = ""
+		st.undo = ci
+	_fill_xp()
+
+func _to_level(ci: int) -> void:
+	_keep()
+	_close()
+	open_level(s, ci)
+
+# The XP and the choice of XP or milestone, onto the character.
+func _keep() -> void:
+	if not (ch.get("identity") is Dictionary):
+		ch["identity"] = {}
+	var was := Rewards.xp_of(ch)
+	ch.identity["xp"] = int(st.get("xp", was))
+	LevelUp.set_mode(ch, str(st.get("mode", LevelUp.mode(ch))))
+	# Taken below a level the pop-up asked about: it may ask again when the XP is back.
+	if int(st.get("xp", was)) < was and LevelUp.asked(ch) > Rewards.level_for(int(st.xp)):
+		ch.identity["levelAsked"] = Rewards.level_of(ch)
+	_save()
+
+func _save() -> void:
+	s._changed_quiet()
+	_dirty = true
+
+# ---------- the level-up ----------
+
+func _fill_level() -> void:
+	_clear()
+	_go = null
+	var cls: Array = U.ag(ch, "classes")
+	var p := LevelUp.plan(ch, int(st.ci))
+	var to_total := Rewards.level_of(ch) + 1
+	v.add_child(K.L("Level %d!" % to_total, t.fh, 26, t.accent))
+	if cls.size() > 1:
+		v.add_child(_head("WHICH CLASS"))
+		var chips := []
+		for i in cls.size():
+			var c: Dictionary = cls[i]
+			chips.append(s._toggle("%s %d → %d" % [str(c.get("name", "")), int(U.num(c.get("level"))), int(U.num(c.get("level"))) + 1], i == int(st.ci), t.accent, func():
+				st.ci = i
+				st.pick = ""
+				st.up = {}
+				if not (str(st.how) in ["roll", "own"]):
+					st.how = ""
+					st.die = 0
+				_fill_level()))
+		v.add_child(s._chip_flow(chips))
+	elif p.ok:
+		v.add_child(K.L("%s %d → %d" % [p["class"], int(p.from), int(p.to)], t.fb, 16, t.text))
+	if not p.ok:
+		v.add_child(_line(str(p.why)))
+		v.add_child(K.HB(10, [s._button("Close", t.roll_btn, t.text, _close)]))
+		_fit()
+		return
+	if Rewards.xp_of(ch) > 0 and LevelUp.mode(ch) == "xp":
+		v.add_child(_small("You have %s XP." % XpBar.n(Rewards.xp_of(ch))))
+	_hp_part(p)
+	_sub_part(p)
+	if str(p.asi) != "":
+		_asi_part(p)
+	_new_part(p)
+	_auto_part(p)
+	_ddb_note()
+	_go = s._button("Level up", t.roll_btn, t.accent, func():
+		if _ready(p):
+			_apply(p))
+	_go.name = "LevelUpDo"
+	v.add_child(K.HB(10, [s._button("Not now", t.roll_btn, t.text, func():
+		LevelUp.mark_asked(ch, to_total)
+		if s.storage != null:
+			s.storage.save(ch)
+		_close()), _go]))
+	_dim_go(p)
+	_fit()
+	_fit.call_deferred()
+
+# Hit points: the app's roll, the player's own dice, the rules' average, or the most.
+func _hp_part(p: Dictionary) -> void:
+	var die := int(p.die)
+	v.add_child(K.gap(2))
+	v.add_child(_head("HIT POINTS · d%d" % die))
+	var locked: bool = str(st.how) in ["roll", "own"]
+	if not locked:
+		var roll: Control = s._toggle("Roll", false, t.accent, func():
+			var r: Dictionary = Play.roll("1d%d" % die)
+			_set_hp("roll", clampi(int(r.get("total", 1)), 1, die), "Rolled %d on the d%d" % [int(r.get("total", 1)), die]))
+		var own: Control = s._toggle("I rolled", false, t.accent, func():
+			var con: int = int(Rules.compute(ch).abilities.con.mod)
+			var r: Dictionary = await RollPad.ask(s.get_tree(), t, "Hit points · %s %d" % [p["class"], int(p.to)], "1d%d" % die, con)
+			if r.has("n"):
+				_set_hp("own", clampi(int(r.n), 1, die), "Your d%d showed %d" % [die, clampi(int(r.n), 1, die)])
+			elif r.get("app", false):
+				var a: Dictionary = Play.roll("1d%d" % die)
+				_set_hp("roll", clampi(int(a.get("total", 1)), 1, die), "Rolled %d on the d%d" % [int(a.get("total", 1)), die]))
+		var avg: Control = s._toggle("Average (%d)" % LevelUp.average(die), st.how == "avg", t.accent, func(): _set_hp("avg", LevelUp.average(die), "The average, %d" % LevelUp.average(die)))
+		var mx: Control = s._toggle("Max (%d)" % die, st.how == "max", t.accent, func(): _set_hp("max", die, "The most, %d" % die))
+		roll.name = "HpRoll"
+		own.name = "HpOwn"
+		avg.name = "HpAvg"
+		mx.name = "HpMax"
+		v.add_child(s._chip_flow([roll, own, avg, mx]))
+		if str(st.how) == "":
+			v.add_child(_small("Roll: the app rolls the d%d. I rolled: your own die. Average: the rules' fixed number. Max: your table's rule. Your CON is added either way." % die))
+	if str(st.how) != "":
+		var hp: Array = LevelUp.max_after(ch, int(st.ci), int(st.die))
+		var res := K.L("%s: %d more hit points, %d → %d" % [str(st.text), int(hp[2]), int(hp[0]), int(hp[1])], t.fn, 15, t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		res.name = "HpResult"
+		v.add_child(res)
+		var con: int = int(Rules.compute(ch).abilities.con.mod)
+		v.add_child(_small("The d%d's %d, %s CON%s." % [die, int(st.die), U.signed(con), " and what adds per level" if int(hp[2]) != int(st.die) + con else ""]))
+
+func _set_hp(how: String, die: int, text: String) -> void:
+	st.how = how
+	st.die = die
+	st.text = text
+	_fill_level()
+
+# An Ability Score Improvement (2014), a feat (2024; the Ability Score Improvement is one), or an
+# Epic Boon (2024, level 19). The free rules' feats offered; another one by its name.
+func _asi_part(p: Dictionary) -> void:
+	var y := LevelUp.year(ch)
+	var kind := str(p.asi)
+	var feats := LevelUp.feats(ch, kind, int(p.total_to))
+	v.add_child(K.gap(2))
+	v.add_child(_head("EPIC BOON" if kind == "boon" else ("A FEAT" if y == "2024" else "ABILITY SCORE IMPROVEMENT")))
+	if str(st.pick) == "":
+		st.pick = "asi" if kind == "asi" else (str(feats[0].name) if feats.size() else "other")
+	var chips := []
+	if kind == "asi":
+		chips.append(s._toggle("Ability Score Improvement" if y == "2024" else "+2, or +1 and +1", st.pick == "asi", t.accent, _pick.bind("asi")))
+	for f in feats:
+		chips.append(s._toggle(str(f.name), st.pick == str(f.name), t.accent, _pick.bind(str(f.name))))
+	chips.append(s._toggle("Another %s…" % ("boon" if kind == "boon" else "feat"), st.pick == "other", t.accent, _pick.bind("other")))
+	v.add_child(s._chip_flow(chips))
+	var cap := 30 if kind == "boon" else 20
+	var limit := 2
+	var from = "any"
+	if st.pick == "asi":
+		v.add_child(_small("Tap a score: +2 to one, or +1 to two (%d at most)." % cap))
+	elif st.pick == "other":
+		var le := LineEdit.new()
+		le.name = "FeatName"
+		le.text = str(st.other)
+		le.placeholder_text = "Its name, from your book"
+		K.field(le, t, 15, 8)
+		le.text_changed.connect(func(x: String):
+			st.other = x
+			_dim_go(p))
+		v.add_child(le)
+		v.add_child(_small("Most feats add 1 to a score: tap it if yours does. Its text is in your book (the app has the free rules' only)."))
+		limit = 1
+	else:
+		var f := _feat(p, str(st.pick))
+		var txt := str(f.get("text", ""))
+		var pre := str(f.get("prereq", ""))
+		var shown := (("Needs %s. " % pre) if pre != "" else "") + (txt.substr(0, 220) + ("…" if txt.length() > 220 else ""))
+		var info := _small(shown, t.text)
+		v.add_child(info)
+		if txt.length() > 220:
+			var more := K.L("Read it all ›", t.fb, 13, t.accent)
+			K.on_tap(more, func(): s._info_sheet(str(f.name), t.accent, txt, [["OK", t.text, func(): pass]]))
+			v.add_child(more)
+		limit = 1 if f.get("asi") is Dictionary else 0
+		if f.get("asi") is Dictionary:
+			from = f.asi.get("from", "any")
+			cap = int(f.asi.get("max", cap))
+			v.add_child(_small("And +1 to %s (%d at most):" % ["one score" if str(from) == "any" else " or ".join((from as Array).map(func(a): return str(a).capitalize())), cap]))
+	if limit > 0:
+		var comp := Rules.compute(ch)
+		var chips2 := []
+		for a in Rules.ABILS:
+			var full: String = Rules.FULL[a]
+			if from is Array and not (full in from):
+				continue
+			var score := int(comp.abilities[a].score)
+			var inc := int(st.up.get(full, 0))
+			var label := "%s %d" % [Rules.SHORT[a], score] + ((" → %d" % (score + inc)) if inc > 0 else "")
+			var chip: Control = s._toggle(label, inc > 0, t.accent, _bump.bind(full, score, cap, limit, p))
+			chip.name = "Up_" + a
+			chips2.append(chip)
+		v.add_child(s._chip_flow(chips2))
+
+func _feat(p: Dictionary, name: String) -> Dictionary:
+	for f in LevelUp.feats(ch, str(p.asi), int(p.total_to)):
+		if str(f.name) == name:
+			return f
+	return {}
+
+func _pick(what: String) -> void:
+	st.pick = what
+	st.up = {}
+	_fill_level()
+
+# A tap on a score: one more (up to the limit and the cap), or back to none.
+func _bump(full: String, score: int, cap: int, limit: int, _p: Dictionary) -> void:
+	var inc := int(st.up.get(full, 0))
+	var used := 0
+	for k in st.up:
+		used += int(st.up[k])
+	if used < limit and score + inc + 1 <= cap and inc < limit:
+		st.up[full] = inc + 1
+	else:
+		st.up.erase(full)
+	_fill_level()
+
+# What's new at this level from the free rules: the class's features (and the subclass's, when it's
+# the free rules' one). A tap on one: its whole text.
+func _new_part(p: Dictionary) -> void:
+	v.add_child(K.gap(2))
+	v.add_child(_head("NEW AT %s %d" % [str(p["class"]).to_upper(), int(p.to)]))
+	var any := false
+	for pair in [[p.features, str(p["class"])], [p.sub_features, str(p.sub_name)]]:
+		for f in pair[0]:
+			any = true
+			v.add_child(_feature_card(f, "%s %d" % [pair[1], int(p.to)]))
+	if str(p.sub_note) != "":
+		v.add_child(_small(str(p.sub_note), t.text))
+	if not any and str(p.sub_note) == "":
+		v.add_child(_small("No new feature at this level: the numbers below go up."))
+
+# A feature: its name and first line; a tap, its whole text.
+func _feature_card(f: Dictionary, src: String) -> Control:
+	var txt := str(f.get("text", ""))
+	var first := txt.get_slice("\n", 0)
+	if first.length() > 140:
+		first = first.substr(0, 140) + "…"
+	var box := K.VB(2, [K.HB(6, [K.expand(K.L(str(f.name), t.fb, 15, t.text)), K.center_v(K.icon("chevron", t.accent, 12))]), _small(first)])
+	var card := K.P({"fill": t.card.fill, "radius": 10}, box, [12, 8, 12, 8])
+	K.on_tap(card, func(): s._info_sheet(str(f.name), t.accent, txt + "\n\n(%s, the free rules)" % src, [["OK", t.text, func(): pass]]))
+	return card
+
+# The level a subclass is chosen at: the free rules' one (its features shown), or another by name.
+func _sub_part(p: Dictionary) -> void:
+	if (p.choose_sub as Array).is_empty():
+		return
+	v.add_child(K.gap(2))
+	v.add_child(_head("YOUR SUBCLASS"))
+	var chips := []
+	for o in p.choose_sub:
+		var c: Control = s._toggle(str(o.name), st.sub == str(o.name), t.accent, func():
+			st.sub = "" if st.sub == str(o.name) else str(o.name)
+			_fill_level())
+		c.name = "Sub_" + str(o.name).replace(" ", "")
+		chips.append(c)
+	var oth: Control = s._toggle("Another…", st.sub == "other", t.accent, func():
+		st.sub = "" if st.sub == "other" else "other"
+		_fill_level())
+	oth.name = "SubOther"
+	chips.append(oth)
+	v.add_child(s._chip_flow(chips))
+	if st.sub == "other":
+		var le := LineEdit.new()
+		le.name = "SubName"
+		le.text = str(st.sub_text)
+		le.placeholder_text = "Its name, from your book"
+		K.field(le, t, 15, 8)
+		le.text_changed.connect(func(x: String): st.sub_text = x)
+		v.add_child(le)
+		v.add_child(_small("What it brings is in your book or on D&D Beyond (the app has the free rules' only)."))
+	elif st.sub != "":
+		for o in p.choose_sub:
+			if str(o.name) == st.sub:
+				for f in o.features:
+					v.add_child(_feature_card(f, "%s %d" % [str(o.name), int(p.to)]))
+	else:
+		v.add_child(_small("The free rules have one; yours may be from a book. Or choose later on D&D Beyond, then Refresh."))
+
+func _auto_part(p: Dictionary) -> void:
+	var lines := []
+	if int(p.prof[1]) != int(p.prof[0]):
+		lines.append("Proficiency bonus %s → %s" % [U.signed(int(p.prof[0])), U.signed(int(p.prof[1]))])
+	lines.append(str(p.hit_dice))
+	if str(p.slots) != "":
+		lines.append(str(p.slots))
+	lines.append_array(p.extra)
+	for x in p.spells:
+		lines.append("%s: pick on D&D Beyond or from your book" % x)
+	for r in p.res:
+		lines.append("Your %s counter: %d → %d uses" % [str(r.name), int(r.from), int(r.to)])
+	v.add_child(K.gap(2))
+	v.add_child(_head("ALSO GOES UP"))
+	for ln in lines:
+		v.add_child(_line("•  " + str(ln)))
+
+func _ready(p: Dictionary) -> bool:
+	if str(st.how) == "":
+		return false
+	if str(p.asi) == "":
+		return true
+	var used := 0
+	for k in st.up:
+		used += int(st.up[k])
+	if st.pick == "asi":
+		return used == 2 or (used == 1 and _room(20) <= 1)
+	if st.pick == "other":
+		return str(st.other).strip_edges() != ""
+	var f := _feat(p, str(st.pick))
+	return not (f.get("asi") is Dictionary) or used == 1
+
+# How many more points the scores can take (each up to cap).
+func _room(cap: int) -> int:
+	var comp := Rules.compute(ch)
+	var n := 0
+	for a in Rules.ABILS:
+		n += maxi(0, cap - int(comp.abilities[a].score) - int(st.up.get(Rules.FULL[a], 0)))
+	return n
+
+func _dim_go(p: Dictionary) -> void:
+	if is_instance_valid(_go):
+		_go.modulate.a = 1.0 if _ready(p) else 0.45
+
+func _apply(p: Dictionary) -> void:
+	var feat := {}
+	var why := "Level %d: Ability Score Improvement" % int(p.total_to)
+	if st.pick == "other":
+		feat = {"name": str(st.other).strip_edges(), "text": ""}
+		why = feat.name
+	elif str(st.pick) != "" and st.pick != "asi":
+		var f := _feat(p, str(st.pick))
+		feat = {"name": str(f.get("name", st.pick)), "text": str(f.get("text", ""))}
+		why = feat.name
+	elif str(p.asi) == "boon":
+		why = "Level %d: Epic Boon" % int(p.total_to)
+	var sub := str(st.sub_text).strip_edges() if st.sub == "other" else str(st.sub)
+	var rec := LevelUp.apply(ch, int(st.ci), {"die": int(st.die), "how": str(st.how), "text": str(st.text), "up": st.up.duplicate(), "feat": feat, "why": why, "sub": sub})
+	if not rec.is_empty():
+		_save()
+	_close()
+	if rec.is_empty():
+		return
+	var name := str(U.dg(ch, "identity").get("name", ""))
+	s._toast("Level up", [["%s is level %d: %s %d" % [name, int(rec.total), str(rec["class"]), int(rec.to)], t.text], ["+%d hit points" % int(rec.hp_add), t.success]], str(int(rec.total)))
+	# Enough XP for one more: the next one now.
+	if LevelUp.due(ch) > 0:
+		LevelUp.mark_asked(ch, LevelUp.due(ch))
+		(func(): open_level(s, int(st.ci))).call_deferred()

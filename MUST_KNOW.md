@@ -408,6 +408,12 @@ art or code). They should replace the plain roll message while keeping the same 
   `table_token`, `my_target`, `aim_my_token`, `sheet_for`, `players`, `device_here`…).
 - **Rolls:** don't add a second d20 path. Use `Play.roll_d20`, or `_d20` on the sheet, so
   advantage, exhaustion, real dice, sounds and History all keep working.
+- **A sheet's `rebuild()` (through `_changed()`) frees all its children:** its overlay with any
+  open window, and its timers. While a window stays open, save with `_changed_quiet()` and redraw
+  when it closes (`ui/level_up.gd`). Make a timer again in `rebuild()`, or check it's still valid.
+- **The SRD data from 5e-bits can be wrong:** the 2014 Warlock's invocations were off by one at
+  levels 4 and 6 (D&D Beyond showed 2 at level 4). Check a number against a real character
+  before trusting it; fix it in the builder (`tools/srd_classes.py` FIX), not in the JSON.
 
 ---
 

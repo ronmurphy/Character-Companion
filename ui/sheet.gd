@@ -115,6 +115,12 @@ func rebuild() -> void:
 	for c in get_children():
 		if c != _bg or _bg_theme != t.id:
 			c.queue_free()
+	# The level-up pop-up's check (_level_check), each second; made again with each rebuild.
+	var lt := Timer.new()
+	lt.wait_time = 1.0
+	lt.autostart = true
+	lt.timeout.connect(_level_check)
+	add_child(lt)
 	if _bg_theme != t.id or not is_instance_valid(_bg):
 		_bg = K.background(t)
 		_bg_theme = t.id
@@ -197,6 +203,37 @@ func _area_tabs() -> Control:
 
 # ---------- header ----------
 
+const PORTRAIT := 78.0  # as tall as the name, the class line and the XP bar
+const XpBar := preload("res://ui/xp_bar.gd")
+const LevelUpUI := preload("res://ui/level_up.gd")
+const LevelUp := preload("res://core/level_up.gd")
+
+# The XP and level window (a tap on the XP bar).
+func open_xp() -> void:
+	LevelUpUI.open_xp(self)
+
+# The level-up pop-up (the user, 2026-12-12: "it should auto-pop up when the player levels up"):
+# once for each new level the XP reaches, when nothing else is open (the DM's reward card, the
+# loot claim, another window) and not in a fight. The main sheet only (not the table view's area).
+
+func _level_check() -> void:
+	if area or not is_visible_in_tree():
+		return
+	var lv := LevelUp.due(ch)
+	if lv == 0 or lv <= LevelUp.asked(ch):
+		return
+	if get_tree().get_nodes_in_group("cc_popup").size() > 0:
+		return
+	if load("res://ui/reward_card.gd").showing(get_tree()) != null or load("res://ui/loot_strip.gd").showing(get_tree()) != null:
+		return
+	var net = _table()
+	if net != null and net.fight is Dictionary and net.fight.get("on", false):
+		return
+	LevelUp.mark_asked(ch, lv)
+	if storage != null:
+		storage.save(ch)
+	LevelUpUI.open_level(self, -1)
+
 func _header() -> Control:
 	var id := U.dg(ch, "identity")
 	var cls := []
@@ -207,9 +244,6 @@ func _header() -> Control:
 		cls.append(txt)
 	# The rules year first: a phone cuts the line's end (Fighter 5 (Arcane Archer) · …).
 	var sub_text := "%s · %s · %s" % [Edition.of(ch), _species(id), " / ".join(cls)]
-	var xp: int = load("res://core/rewards.gd").xp_of(ch)
-	if xp > 0:
-		sub_text += " · %s XP" % load("res://ui/reward_card.gd")._n(xp)  # the DM's rewards add to it
 	var name_row: Control = K.L(str(id.get("name", "?")), t.fh, 25, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
 	if _no_picture():
 		# No picture yet: "Add a picture" beside the name, until one is set (the user's pick C,
@@ -220,17 +254,22 @@ func _header() -> Control:
 		add.mouse_filter = Control.MOUSE_FILTER_STOP  # after on_tap: not the name's menu as well
 		name_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_row = K.HB(6, [name_row, K.center_v(add)])
-	var sub := K.VB(0, [name_row, K.L(sub_text, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+	# The XP bar under the class line (the user's pick B, 2026-12-12); the picture as tall as the
+	# three rows. A tap on the bar: the XP and level window (ui/level_up.gd).
+	var xpb: Control = XpBar.new().setup(t, ch)
+	K.on_tap(xpb, open_xp)
+	xpb.mouse_filter = Control.MOUSE_FILTER_STOP  # after on_tap: not the name's menu as well
+	var sub := K.VB(0, [name_row, K.L(sub_text, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.gap(0, 4), xpb])
 	sub.alignment = BoxContainer.ALIGNMENT_CENTER
 	K.on_tap(sub, _menu)
-	var portrait: Control = K.on_tap(_portrait_frame(58 * K.portrait_scale), func(): back_requested.emit())
+	var portrait: Control = K.on_tap(_portrait_frame(PORTRAIT * K.portrait_scale), func(): back_requested.emit())
 	if not table_button:
 		var rest1 := K.on_tap(K.P(t.chip, K.L("Rest", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 6, 12, 6]), _rest_menu)
 		return K.HB(12, [portrait, K.expand(sub), K.center_v(rest1)])
 	# Join, then ● Map, above Rest (the user's pick B, 2026-12-08): playing together with the phone
 	# upright. Rest sits by the class line. Each one's tap area is half the header's height and a
 	# little wider than it looks (two small buttons stacked were hard to hit), the header no taller.
-	var hit := maxf(30.0, 58.0 * K.portrait_scale / 2.0)
+	var hit := maxf(30.0, PORTRAIT * K.portrait_scale / 2.0)
 	var chip := K.P(t.chip, K.L("Rest", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 4, 12, 4])
 	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var rest := MarginContainer.new()
