@@ -244,6 +244,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 	var hp_max := U.num(hp.override) if hp.get("override") != null else total(hp_parts)
 	if hp.get("override") != null:
 		hp_parts.append({"label": "Override", "value": "= " + U.ns(hp.override)})
+		for m in x.find("bonus", "hit-points"):  # Aid over an override too
+			hp_max += x.mval(m)
 	var hit_points := {"max": int(hp_max), "current": int(maxf(0, hp_max - U.num(st.get("damage")))), "temp": int(U.num(st.get("tempHp"))), "parts": hp_parts}
 
 	# Armor class

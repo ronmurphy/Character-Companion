@@ -214,7 +214,13 @@ static func add_spell(ch: Dictionary, r: Dictionary) -> String:
 	var e := spell_fx(r)
 	if e.is_empty():
 		return ""
-	_put(ch, records(ch).filter(func(x): return not (str(x.get("kind", "")) == "spell" and str(x.get("name", "")) == str(r.name))) + [r])
+	var hp_up := (e.get("mods", []) as Array).any(func(row): return row is Array and row.size() > 1 and str(row[1]) == "hit-points")
+	var was0: bool = hp_up and int(load("res://core/engine.gd").compute(ch).hitPoints.current) <= 0
+	var old := records(ch).filter(func(x): return str(x.get("kind", "")) == "spell" and str(x.get("name", "")) == str(r.name))
+	_put(ch, records(ch).filter(func(x): return not (x in old)) + [r])
+	_conds_after(ch, old)
+	if was0:
+		load("res://core/play.gd").set_death_saves(ch, 0, 0)  # Aid at 0 HP: up again, the saves cleared
 	return _cond_on(ch, e)
 
 # A caster's concentration on it ended (their device says, or this one's own): it ends here.
@@ -321,9 +327,18 @@ static func _cond_on(ch: Dictionary, e: Dictionary) -> String:
 		return str(Play.set_condition(ch, c, true))
 	return ""
 
-# After some went: the conditions they gave, unless something still on gives them too.
+# After some went: the conditions they gave, unless something still on gives them too; and their
+# extra hit points (Aid): the most comes down, the hit points you have stay, up to it (both years;
+# the damage taken is counted down by as many, so the drop isn't taken as damage).
 static func _conds_after(ch: Dictionary, gone: Array) -> String:
 	var Play = load("res://core/play.gd")
+	for r in gone:
+		var hp := 0
+		for row in entry_of(ch, r).get("mods", []):
+			if row is Array and row.size() > 2 and str(row[1]) == "hit-points":
+				hp += int(r.get("hp", row[2]))
+		if hp > 0 and ch.get("state") is Dictionary:
+			ch.state["damage"] = maxi(0, int(U.num(ch.state.get("damage", 0))) - hp)
 	var still := {}
 	for r in records(ch):
 		var c := str(entry_of(ch, r).get("cond", ""))
@@ -352,8 +367,17 @@ static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
 		if n <= 0:
 			return false
 		if str(r.get("fight", "")) != "":
-			return str(r.fight) == fight_id and round >= 0 and round - int(r.get("round", 0)) >= n
+			if str(r.fight) == fight_id:
+				return round >= 0 and round - int(r.get("round", 0)) >= n
+			# Its fight is over (or another one is on): gone; with no fight to be seen (a phone off the
+			# table for a moment), after an hour.
+			return fight_id != "" or now - int(r.get("at", now)) >= 3600
 		return now - int(r.get("at", now)) >= n * 6)
+	# A switch on an item put away, unattuned or gone: off (its flame doesn't burn in the pack).
+	var usable := {}
+	for w in switches(ch):
+		usable[str(w.id)] = true
+	gone.append_array(records(ch).filter(func(r): return str(r.get("kind", "")) == "switch" and not usable.has(str(r.get("id", ""))) and not (r in gone)))
 	if gone.is_empty():
 		return []
 	_put(ch, records(ch).filter(func(r): return not (r in gone)))
@@ -361,8 +385,13 @@ static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
 	return gone.map(func(r): return str(r.name))
 
 # The fight is over: what lasts a minute or less ends with it. Returns the records (for an undo).
-static func end_of_fight(ch: Dictionary, fight_id: String) -> Array:
-	var gone := records(ch).filter(func(r): return int(r.get("rounds", 0)) > 0 and fight_id != "" and str(r.get("fight", "")) == fight_id)
+static func end_of_fight(ch: Dictionary, fight_id: String, conc_ended := "") -> Array:
+	# conc_ended: the concentration the fight's end took (core/play.gd): what it held on you goes
+	# with it, in the undo (Keep them puts it back).
+	var gone := records(ch).filter(func(r):
+		var timed: bool = int(r.get("rounds", 0)) > 0 and fight_id != "" and str(r.get("fight", "")) == fight_id
+		var held: bool = conc_ended != "" and str(r.get("kind", "")) == "spell" and str(r.get("from", "")) == "" and str(r.get("conc", "")) == conc_ended
+		return timed or held)
 	if gone.size():
 		_put(ch, records(ch).filter(func(r): return not (r in gone)))
 		_conds_after(ch, gone)
@@ -395,7 +424,13 @@ static func broken_by(ch: Dictionary, what: String) -> Array:
 # Strength set by a giant's potion.
 static func mods(ch: Dictionary) -> Array:
 	var out := []
+	var usable := {}
+	if records(ch).any(func(r): return str(r.get("kind", "")) == "switch"):
+		for w in switches(ch):
+			usable[str(w.id)] = true
 	for r in records(ch):
+		if str(r.get("kind", "")) == "switch" and not usable.has(str(r.get("id", ""))):
+			continue  # its item put away, unattuned or gone
 		var e := entry_of(ch, r)
 		var rows: Array = (e.get("mods", []) as Array).duplicate()
 		if str(r.get("pick", "")) != "":

@@ -835,6 +835,10 @@ const SPELLS := {
 # Spell storage / absorption (no named spell): Ring of Spell Storing, Ioun Stone (Reserve), Rod of Absorption, Ring of Spell Turning.
 # Spell Scroll: handled separately.
 
+# Casts from items under way (ui/sheet.gd cast_from_item): their spells aren't swept away meanwhile,
+# by this sheet or another of the same character (the table view has two).
+static var casting := 0
+
 # Spell scrolls: the spell's save DC and attack bonus by its level (SRD 5.1's table; SRD 5.2 gives
 # Cantrip and Level 1, 13 and +5, the same).
 const SCROLL := [[13, 5], [13, 5], [13, 5], [15, 7], [15, 7], [17, 9], [17, 9], [18, 10], [18, 10], [19, 11]]
@@ -996,7 +1000,7 @@ static func spell_entry(ch: Dictionary, o: Dictionary, n: int) -> Dictionary:
 	if o.more.get("self", false):
 		e["range"] = {"origin": "Self"}  # only on you (Boots of Levitation): nothing to aim at
 	e["item"] = {"id": str(o.id), "key": str(o.key), "name": str(o.item), "n": n, "level": level_for(o, n), "scroll": o.scroll,
-		"dawn": o.more.get("dawn", false) or int(o.more.get("times", 0)) > 0,
+		"dawn": o.more.get("dawn", false) or int(o.more.get("times", 0)) > 0, "times": maxi(1, int(o.more.get("times", 1))),
 		"dc": null if o.get("dc") == null or str(o.dc) == "yours" else int(o.dc),
 		"atk": null if o.get("atk") == null or str(o.atk) == "yours" else int(o.atk)}
 	if mine != "":
@@ -1023,14 +1027,20 @@ static func spend(ch: Dictionary, isp: Dictionary) -> bool:
 			return false
 		it["quantity"] = int(U.num(it.get("quantity", 1))) - 1
 		return true
+	var n := int(isp.get("n", 0))
 	if isp.get("dawn", false):
+		# Once (or so many times) a dawn; with a charge too (a Luck Blade's Wish): both.
 		var st: Dictionary = ch.state if ch.get("state") is Dictionary else {}
 		ch["state"] = st
 		if not (st.get("itemDawn") is Dictionary):
 			st["itemDawn"] = {}
+		if int(st.itemDawn.get(str(isp.key), 0)) >= int(isp.get("times", 1)):
+			return false
+		if n > 0 and charges(it)[0] < n:
+			return false
 		st.itemDawn[str(isp.key)] = int(st.itemDawn.get(str(isp.key), 0)) + 1
-		return true
-	var n := int(isp.get("n", 0))
+		if n <= 0:
+			return true
 	if n <= 0:
 		return true
 	var c = it.get("charges")
@@ -1045,7 +1055,9 @@ static func can(ch: Dictionary, isp: Dictionary) -> bool:
 			if isp.get("scroll", false):
 				return int(U.num(x.get("quantity", 1))) > 0
 			if isp.get("dawn", false):
-				return true
+				var used := int(U.dg(U.dg(ch, "state"), "itemDawn").get(str(isp.get("key", "")), 0))
+				if used >= int(isp.get("times", 1)):
+					return false
 			return int(isp.get("n", 0)) <= 0 or charges(x)[0] >= int(isp.n)
 	return false
 
@@ -1055,14 +1067,21 @@ static func rest(ch: Dictionary) -> void:
 		ch.state.erase("itemDawn")
 
 # Left from a cast that didn't finish (the app closed in the middle), or held past its end: not
-# the character's spells. One still lasting (concentrated on, its damage later) stays.
+# the character's spells. One still lasting (concentrated on, its damage later, on the map) stays.
 static func clean(ch: Dictionary) -> void:
-	if not (ch.get("spells") is Array):
+	if not (ch.get("spells") is Array) or casting > 0:
 		return
+	ch["spells"] = (ch.spells as Array).filter(func(sp): return not (sp is Dictionary and sp.get("item") is Dictionary) or lasting(ch, str(sp.get("name", ""))))
+
+# Is a spell of this name still lasting on the character: concentrated on, its damage to come
+# (Fire Shield, Wall of Fire), or on the map (Spiritual Weapon)?
+static func lasting(ch: Dictionary, name: String) -> bool:
 	var st: Dictionary = ch.get("state") if ch.get("state") is Dictionary else {}
-	var conc := str(st.get("concentration", "")) if st.get("concentration") != null else ""
-	var later: Array = (st.get("later") as Dictionary).keys() if st.get("later") is Dictionary else []
-	ch["spells"] = (ch.spells as Array).filter(func(sp): return not (sp is Dictionary and sp.get("item") is Dictionary) or str(sp.get("name", "")) == conc or str(sp.get("name", "")) in later)
+	if str(st.get("concentration", "") if st.get("concentration") != null else "") == name:
+		return true
+	if st.get("later") is Dictionary and st.later.has(name):
+		return true
+	return st.get("summons") is Dictionary and st.summons.has(name)
 
 # A row's words: "Wand of Fireballs · DEX DC 15 · 5 of 7 charges".
 static func line(o: Dictionary) -> String:

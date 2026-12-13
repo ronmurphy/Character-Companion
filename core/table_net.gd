@@ -893,18 +893,29 @@ signal opp_answered(a: Dictionary)  # {id, yes}
 # A spell's effect for another player (ui/sheet.gd _buff_cast; data/in_app.json "buff"): their
 # device puts it on their sheet, from its own in_app.json and their rules year; one held by the
 # caster's concentration ends there when it does (_conc_watch).
-var _buff_sent := {}  # a concentration spell → the devices it went to
+var _buff_sent := {}  # a concentration spell → {device: the record sent}
+var _buff_ended := {}  # the last ones ended with their concentration (a fight's end: Keep them sends them again)
 var _conc_was := ""
 
 func send_buff(to_dev: String, rec: Dictionary) -> void:
 	if to_dev == "":
 		return
 	if str(rec.get("conc", "")) != "":
-		if not _buff_sent.has(str(rec.conc)):
-			_buff_sent[str(rec.conc)] = []
-		if not (to_dev in _buff_sent[str(rec.conc)]):
-			_buff_sent[str(rec.conc)].append(to_dev)
+		if not (_buff_sent.get(str(rec.conc)) is Dictionary):
+			_buff_sent[str(rec.conc)] = {}
+		_buff_sent[str(rec.conc)][to_dev] = rec.duplicate()
 	_route(to_dev, {"t": "buff", "rec": rec})
+
+# The same concentration spell cast again (Haste on another friend, Hold Person on another goblin):
+# what the last casting put on others ends first (the concentration name didn't change, so
+# _conc_watch wouldn't see it).
+func conc_recast(spell: String) -> void:
+	if _buff_sent.get(spell) is Dictionary:
+		for dev in _buff_sent[spell]:
+			_route(str(dev), {"t": "buff_end", "spell": spell})
+		_buff_sent.erase(spell)
+	if in_fight():
+		fight_op({"op": "spell_end", "spell": spell})
 
 func _conc_watch() -> void:
 	if ch.is_empty() or is_dm_profile(ch):
@@ -912,9 +923,10 @@ func _conc_watch() -> void:
 	var now := str(load("res://core/play.gd").concentration(ch))
 	if now == _conc_was:
 		return
-	if _conc_was != "" and _buff_sent.has(_conc_was):
+	if _conc_was != "" and _buff_sent.get(_conc_was) is Dictionary:
 		for dev in _buff_sent[_conc_was]:
 			_route(str(dev), {"t": "buff_end", "spell": _conc_was})
+		_buff_ended = {"spell": _conc_was, "sent": _buff_sent[_conc_was]}
 		_buff_sent.erase(_conc_was)
 	if _conc_was != "" and in_fight():
 		fight_op({"op": "spell_end", "spell": _conc_was})  # its conditions on creatures (Hold Person) come off
@@ -977,13 +989,16 @@ func _route(device: String, m: Dictionary) -> void:
 # who's away (their phone asleep), like a note, and comes when they're back (let_in).
 func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
+	var waits: bool = (str(m.get("t", "")) == "hit" and m.get("h") is Dictionary and m.h.get("ask", false) == true) or str(m.get("t", "")) in ["buff", "buff_end"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
+			if waits and peers[id].get("away", false):
+				break  # asleep (screen off): it waits for "here", not the sleeping socket
 			_send_to(peers[id], out)
 			return
 	# A spell on them (buff, buff_end) waits too, like a note: their phone asleep when Bless was cast
 	# still gets it (and its end) when it's back.
-	if (str(m.get("t", "")) == "hit" and m.get("h") is Dictionary and m.h.get("ask", false) == true) or str(m.get("t", "")) in ["buff", "buff_end"]:
+	if waits:
 		if not _note_wait.has(to):
 			_note_wait[to] = []
 		_note_wait[to].append(out)
@@ -1391,6 +1406,13 @@ func undo_fight_end() -> void:
 	if _fight_end_undo.is_empty() or ch.is_empty():
 		return
 	load("res://core/play.gd").undo_end_of_fight(ch, _fight_end_undo)
+	# Its concentration back: what it held on other players goes to them again.
+	var back := str(load("res://core/play.gd").concentration(ch))
+	if back != "" and str(_buff_ended.get("spell", "")) == back and _buff_ended.get("sent") is Dictionary:
+		_conc_was = back
+		for dev in _buff_ended.sent:
+			send_buff(str(dev), _buff_ended.sent[dev])
+		_buff_ended = {}
 	fight_end_forget()
 	_saved()
 	if is_inside_tree():
@@ -2049,14 +2071,14 @@ func _frozen_here() -> void:
 # Ask for a change to the fight. op: {op: start|end|next|init|cond|order|remove|sheet_conds, ...}.
 # tokens: off a table, the map's tokens (for start).
 # The fight before each of the last 3 turn changes (the DM's Undo); gone when the fight ends.
-var _fight_undo: Array = []
+var _fight_undo: Array = []  # [{f: the fight before, x: what wore off with that change}]
 
 func _keep_undo() -> void:
 	var was: Dictionary = fight.duplicate(true)
 	was.erase("undo_n")
 	was.erase("undo_x")
 	was.erase("undo_at")
-	_fight_undo.append(was)
+	_fight_undo.append({"f": was, "x": []})
 	while _fight_undo.size() > 3:
 		_fight_undo.pop_front()
 	fight["undo_n"] = _fight_undo.size()
@@ -2106,7 +2128,7 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			# clicking a next button twice"): the fight as it was, the last 3 turns.
 			_keep_undo()
 			var r: Dictionary = Fight.next(fight, _down_ids())
-			fight["undo_x"] = r.expired
+			_fight_undo[-1]["x"] = r.expired
 			for x in r.expired:
 				var ex: Dictionary = Fight.entry(fight, str(x.id))
 				_fight_log("%s: %s wore off." % [str(ex.get("name", "?")), str(x.n)])
@@ -2126,10 +2148,12 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			# Next is back on the players' sheets.
 			if not dm_ok or not in_fight() or _fight_undo.is_empty():
 				return
-			var gone: Array = fight.get("undo_x", []) if fight.get("undo_x") is Array else []
+			var step: Dictionary = _fight_undo.pop_back()
+			var gone: Array = step.get("x", [])
 			var was_name := str(Fight.entry(fight, str(fight.get("cur", ""))).get("name", "?"))
-			fight = _fight_undo.pop_back()
+			fight = step.f
 			fight["undo_n"] = _fight_undo.size()
+			fight["undo_at"] = int(Time.get_unix_time_from_system())  # the next step back stays a minute
 			for x in gone:
 				if str(x.get("dev", "")) != "":
 					_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": true})
@@ -2140,7 +2164,6 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if not dm_ok or not in_fight() or e.is_empty() or e.get("init") == null or str(fight.get("cur", "")) == id:
 				return
 			_keep_undo()
-			fight["undo_x"] = []
 			fight.cur = id
 			fight.round = maxi(1, int(fight.get("round", 0)))
 			e.erase("reacted")
@@ -2211,6 +2234,8 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 		"spell_end":
 			# A player's concentration ended: the conditions their spell put on creatures come off
 			# (only theirs: by_spell names the device).
+			if not in_fight():
+				return
 			var sp_n := str(op.get("spell", ""))
 			for x in fight.get("list", []):
 				var bs = x.get("by_spell")
@@ -2220,6 +2245,8 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 					if str(bs[cn].get("dev", "")) == from and str(bs[cn].get("spell", "")) == sp_n:
 						Fight.set_cond(fight, str(x.id), str(cn), false)
 						bs.erase(cn)
+						if str(x.get("dev", "")) != "":
+							_route(str(x.dev), {"t": "fight_cond", "n": str(cn), "on": false})
 						_fight_log("%s: %s off (%s ended)." % [str(x.get("name", "?")), str(cn), sp_n])
 		"order":
 			if not dm_ok:
@@ -2539,7 +2566,7 @@ func _fight_cond_in(n: String, on: bool) -> void:
 		say("cond", "The DM put %s on you: you're immune (%s)." % [n, imm], 6)
 		return
 	Play.set_condition(ch, n, on)
-	_conds_sent = JSON.stringify(Play.conditions(ch))
+	_conds_at = 0  # the next tick says it in its own format (not an echo a second later)
 	_saved()
 	get_tree().call_group("cc_sheets", "outside_hit", 0)
 	say("cond", ("The DM put %s on you." % n) if on else ("%s is off now." % n), 4)
@@ -3335,6 +3362,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 			changed.emit()
 		"here":
 			p.away = false
+			for nm in _note_wait.get(str(p.device), []):
+				_send_to(p, nm)  # what waited while the phone slept (a spell on them, a save to roll)
+			_note_wait.erase(str(p.device))
 			_send_players()
 			_send_tokens()
 			map_changed.emit()
@@ -4200,6 +4230,11 @@ func stop_looking() -> void:
 # ---------- both ----------
 
 func stop() -> void:
+	# What this table's spells were tracking (core/item_play.gd buffs, the DM's Undo).
+	_buff_sent = {}
+	_buff_ended = {}
+	_conc_was = ""
+	_fight_undo = []
 	if role == "host":
 		for id in peers.keys():
 			_send_to(peers[id], {"t": "bye"})

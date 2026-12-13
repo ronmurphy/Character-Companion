@@ -416,6 +416,13 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) ->
 		# while "It fails the save" is picked; held by the caster's concentration (core/table_net.gd
 		# spell_end takes it off).
 		var conds: Array = (r.get("cond", []) as Array).filter(func(c): return str(c) in load("res://core/play.gd").CONDITIONS) if r.get("cond") is Array else []
+		var ci = st.get("cond_immune", "")
+		var immune: Array = (ci as Array).map(func(c): return str(c).strip_edges().capitalize()) if ci is Array \
+			else Array(str(ci).split(",", false)).map(func(c): return str(c).strip_edges().capitalize())  # "Poisoned, Charmed"
+		var imm_said := conds.filter(func(c): return str(c) in immune)
+		conds = conds.filter(func(c): return not (str(c) in immune))
+		if imm_said.size():
+			s.how = str(s.how) + " · immune to %s" % " and ".join(imm_said).to_lower()
 		if conds.size():
 			s["cond"] = conds.slice(0, 3)
 			s["cond_by"] = {"dev": str(r.get("dev", "")), "spell": str(r.get("attack", "")).substr(0, 60)} if r.get("conc", false) == true else {}
@@ -491,11 +498,13 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 # A save spell's condition (s.cond) on its creature's fight entry, or off again when the DM picks
 # "It saved" or Undo. Only in a fight (conditions live in it).
 static func _cond_apply(net, s: Dictionary, on: bool) -> void:
-	if not (s.get("cond") is Array) or (s.cond as Array).is_empty() or net == null or not net.in_fight():
+	if not (s.get("cond") is Array) or (s.cond as Array).is_empty() or net == null or s.get("missing", false):
 		return
 	if (s.get("cond_on", false) == true) == on:
 		return
-	s["cond_on"] = on
+	s["cond_on"] = on  # what the card says, in a fight or not
+	if not net.in_fight():
+		return  # no fight: no turn order to put it in (the card says so)
 	var by: Dictionary = s.get("cond_by", {}) if s.get("cond_by") is Dictionary else {}
 	for n in s.cond:
 		var op := {"op": "cond", "id": str(s.id), "n": str(n), "on": on, "left": -1}
@@ -608,7 +617,7 @@ static func _dm_log(net, s: Dictionary) -> void:
 	else:
 		e.merge({"k": "hit", "from": s.why, "to": s.to, "art": s.art, "type": s.type, "monster": true, "undone": false,
 			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on, "saved": s.kind == "save" and not o.on,
-			"how": s.how, "note": s.note if int(s.applied) > 0 else "",
+			"how": s.how, "note": s.note if int(s.applied) > 0 or s.get("cond_on", false) == true else "",
 			"by_dev": str(s.get("dev", "")), "to_id": str(s.get("id", ""))})  # for the rewards' "most damage"
 		if s.get("rolls", []).size():
 			e["rolls"] = s.rolls
@@ -640,6 +649,8 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		# A save spell's condition (Hold Person): what it is now, in words you can't miss.
 		big = " and ".join(s.cond) if s.get("cond_on", false) == true else "Not %s" % " or ".join(s.cond).to_lower()
 		col = t.accent if s.get("cond_on", false) == true else t.text2
+		if s.get("cond_on", false) == true and net != null and not net.in_fight():
+			big += " (no fight: not in a turn order)"
 	var hp_txt := ""
 	if s.missing:
 		hp_txt = "not on the map now"
@@ -712,6 +723,8 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 	var dmg := int(s.applied)
 	var undo: bool = o.get("undo", false)
 	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 else ("Undone" if undo else ("Miss" if s.kind == "roll" else ("Saved" if not o.on else "No damage")))
+	if s.get("cond") is Array and (s.cond as Array).size() and dmg <= 0 and s.get("cond_on", false) == true:
+		big = " and ".join(s.cond)  # Hold Person in a joined card: Paralyzed
 	var bits := []
 	if say_what and str(s.what) != "":
 		bits.append(str(s.what))
@@ -727,7 +740,7 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 			bits.append("down")
 	else:
 		bits.append("HP %d / %d" % [int(s.hp), int(s.hp_max)])
-	if str(s.note) != "" and dmg > 0:
+	if str(s.note) != "" and (dmg > 0 or s.get("cond_on", false) == true):
 		bits.append(str(s.note))
 	var words := K.VB(0, [K.L(str(s.to), t.fb, 15, t.text), K.L(" · ".join(bits), t.fb, 12, t.danger if down else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL

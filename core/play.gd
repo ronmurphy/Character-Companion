@@ -1073,7 +1073,7 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 		if gone.size():
 			undo["summons"] = gone
 	# Items in play that last a minute or less (a Potion of Speed, an Animated Shield: core/item_play.gd).
-	var items: Array = ItemPlay.end_of_fight(ch, fight_id)
+	var items: Array = ItemPlay.end_of_fight(ch, fight_id, str(undo.get("conc", "")))
 	if items.size():
 		undo["items"] = items
 		for r in items:

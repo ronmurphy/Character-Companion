@@ -1530,7 +1530,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 		var seen := ItemPlay.broken_by(ch, "attack")
 		if seen.size():
 			pre.append(["Attacking ends your %s: you're visible" % " and ".join(seen), t.text2])
-			_changed_quiet()
+			_status_saved.call_deferred()  # the Invisible chip goes now, not at the next rebuild
 	if r.fail != "":
 		pre.append(["Fails on its own (%s)" % r.fail, t.danger])
 	if r.skipped != "":
@@ -1705,6 +1705,8 @@ func _send_attack(what: String, roll: int, crit: bool, dmg: int, type: String, s
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not extra.has("cond")):
 		return  # (a condition on a failed save goes with no damage: Hold Person)
+	if dmg > 0 and ItemPlay.broken_by(ch, "damage").size():
+		_status_saved.call_deferred()  # 2024: dealing damage ends Invisibility
 	var tg: Dictionary = net.my_target()
 	if tg.is_empty():
 		return
@@ -1861,10 +1863,14 @@ func conc_line_ui(size := 13.0, after := Callable()) -> Control:
 
 # The sheet's spell by its name (-1 when it hasn't got it).
 func _spell_at(name: String) -> int:
+	var at := -1
 	for k in s.spells.size():
 		if str(s.spells[k].get("name", "")) == name:
-			return k
-	return -1
+			if s.spells[k].get("item") is Dictionary:
+				return k  # cast from an item and still lasting: that's the one in play
+			if at < 0:
+				at = k
+	return at
 
 # Who a mark spell is on: the target picker at a table ("" without one, or cancelled).
 func _pick_mark(spell: String, reach_ft: int) -> String:
@@ -3239,6 +3245,10 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if multi and sp.get("attack") != null:
 		Play.set_next_roll(ch, "")
 	if sp.get("concentration"):
+		if Play.concentration(ch) == str(sp.name):
+			var netr = _table()
+			if netr != null and netr.role != "":
+				netr.conc_recast(str(sp.name))  # Haste on another friend: off the first one
 		var was := Play.concentrate(ch, str(sp.name), _fight_id())
 		lines.append(["Concentrating on %s%s" % [sp.name, " (%s ends)" % was if was != "" else ""], t.success])
 	lines.append_array(await _buff_cast(i, sp, got))  # what it does to its targets (data/in_app.json "buff")
@@ -3544,11 +3554,15 @@ func _buff_cast(i: int, sp: Dictionary, got: int) -> Array:
 	var pick := ""
 	if fx.get("pick") is Array:
 		pick = await _ask_type(str(sp.name), fx.pick, str(ch.spells[i].get("lastType", "")) if i < U.ag(ch, "spells").size() else "", {}, "which type?", "Your pick: its resistance is to that type.")
-		if i < U.ag(ch, "spells").size() and pick != "":
+		if pick == "":
+			return [["%s: no type picked, so it's on nobody" % sp.name, t.text2]]
+		if i < U.ag(ch, "spells").size():
 			ch.spells[i]["lastType"] = pick
 	var choose := ""
 	if fx.get("choose") is Dictionary:
 		choose = await _ask_type(str(sp.name), (fx.choose as Dictionary).keys(), "", {}, "which?", "Enlarge for a friend, Reduce for a foe.")
+		if choose == "":
+			return [["%s: nothing picked, so it's on nobody" % sp.name, t.text2]]
 	var rounds := SrdSpells.rounds_of(str(sp.get("duration", "")))
 	var ab := str(sp.get("computed", {}).get("ability", "")) if sp.get("computed") is Dictionary else ""
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
@@ -3682,6 +3696,11 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 	if e.is_empty():
 		return
 	if o.scroll and int(o.sp.get("level", 0)) > _top_slot():
+		if _blocked(_cast_kind(o.sp)):
+			return
+		if ItemRules.untrained(ch) != "":
+			_toast(str(o.item), "You can't cast spells while wearing %s: you're not trained with it." % ItemRules.untrained(ch), "")
+			return
 		var ab := str(e.get("ability", "int"))
 		var dc := 10 + int(o.sp.level)
 		var r: Array = await _d20("check", ab, int(s.abilities[ab].mod), "%s check: DC %d" % [Rules.FULL[ab].capitalize(), dc])
@@ -3691,6 +3710,10 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 			var it = Play.item(ch, str(o.id))
 			if it is Dictionary:
 				it["quantity"] = maxi(0, int(U.num(it.get("quantity", 1))) - 1)
+			ItemPlay.broken_by(ch, "cast")  # trying to cast it counts as casting
+			var nett = _table()
+			if nett != null and nett.role != "":
+				nett.turn_use("action", "%s (the scroll failed)" % str(o.spell))
 			_changed()
 			_toast(str(o.item), r[3] + [[r[0], t.text], ["Under DC %d: the spell fades from the scroll, and the scroll crumbles." % dc, t.danger]], [[str(r[1]), t.danger]])
 			return
@@ -3698,25 +3721,21 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 		ch["spells"] = []
 	ch.spells.append(e)
 	s = Rules.compute(ch)
-	_item_casting = true
+	ItemSpells.casting += 1
 	await _cast(ch.spells.size() - 1, int(e.item.level))
-	_item_casting = false
-	# Held while it lasts (a Wall of Fire concentrated on, a spell whose damage comes later): its
-	# Damage on the concentration line needs it. _item_spells_sweep lets it go after.
-	if not (Play.concentration(ch) == str(e.name) or str(e.name) in SrdSpells.later_on(ch)):
+	ItemSpells.casting = maxi(0, ItemSpells.casting - 1)
+	# Held while it lasts (a Wall of Fire concentrated on, a spell whose damage comes later, a
+	# Spiritual Weapon on the map): its Damage or its turn needs it. _item_spells_sweep lets it go after.
+	if not ItemSpells.lasting(ch, str(e.name)):
 		ch.spells.erase(e)
 	_changed()
 
-var _item_casting := false
-
 # A spell from an item held while it lasted (cast_from_item): gone once it doesn't.
 func _item_spells_sweep() -> void:
-	if _item_casting or not (ch.get("spells") is Array):
-		return
-	var conc := Play.concentration(ch)
-	var later := SrdSpells.later_on(ch)
+	if ItemSpells.casting > 0 or not (ch.get("spells") is Array):
+		return  # a cast from an item is under way (on this sheet or another of the same character)
 	var n: int = ch.spells.size()
-	ch["spells"] = (ch.spells as Array).filter(func(sp): return not (sp is Dictionary and sp.get("item") is Dictionary) or str(sp.get("name", "")) == conc or str(sp.get("name", "")) in later)
+	ItemSpells.clean(ch)
 	if ch.spells.size() != n and storage != null:
 		storage.save(ch)
 

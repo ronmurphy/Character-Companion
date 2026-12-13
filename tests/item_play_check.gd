@@ -281,6 +281,36 @@ func gear_grid(y: String) -> void:
 	sh.queue_free()
 	await process_frame
 
+# Antigravity's review (2026-12-13): the findings fixed, so they stay fixed.
+func review_fixes(y: String) -> void:
+	var ch := hero(y)
+	var mx := int(Rules.compute(ch).hitPoints.max)
+	ItemPlay.add_spell(ch, {"name": "Aid", "level": 2, "hp": 5, "from": "dev-x", "hours": 8.0})
+	ch.state["damage"] = mx + 1  # 4 hit points left of mx + 5
+	var cur := int(Rules.compute(ch).hitPoints.current)
+	ItemPlay.end_spell(ch, "Aid", "dev-x")  # (Aid isn't concentration: End does it)
+	ItemPlay.end(ch, str(ItemPlay.records(ch).filter(func(r): return str(r.name) == "Aid")[0].key) if ItemPlay.records(ch).any(func(r): return str(r.name) == "Aid") else "")
+	ok(y + " Aid ends: the hit points you had stay (4), the most comes down", int(Rules.compute(ch).hitPoints.current) == cur and int(Rules.compute(ch).hitPoints.max) == mx, [cur, Rules.compute(ch).hitPoints])
+	# A minute's record from fight A: gone once fight B is on.
+	ch.state["damage"] = 0
+	ItemPlay.add_spell(ch, {"name": "Bless", "level": 1, "from": "dev-x", "conc": "Bless", "rounds": 10, "fight": "A", "round": 1})
+	ok(y + " Bless from fight A: gone when fight B is on", ItemPlay.prune(ch, "B", 1) == ["Bless"])
+	# A switch on an item put away: off.
+	var bs := add(ch, "Boots of Speed")
+	ItemPlay.set_switch(ch, Play.item(ch, bs), true)
+	Play.set_equipped(ch, bs, false)
+	ok(y + " Boots of Speed put in the pack: their speed goes at once, and the switch with the next prune", speed(Rules.compute(ch), "walk") == 30 and ItemPlay.prune(ch, "", -1).has("Boots of Speed"))
+	# A Luck Blade's Wish: once a dawn and a charge.
+	var lb := {"id": "lb1", "name": "Luck Blade (Longsword)", "quantity": 1, "requiresAttunement": true, "attuned": true, "charges": {"max": 2, "used": 0}}
+	ch.items.append(lb)
+	var w: Array = ItemSpells.options(ch).filter(func(o): return str(o.id) == "lb1")
+	if w.size():
+		var e := ItemSpells.spell_entry(ch, w[0], 1)
+		ok(y + " Luck Blade: Wish spends its charge", ItemSpells.spend(ch, e.item) and int(lb.charges.used) == 1, lb.charges)
+		ok(y + " Luck Blade: not twice a dawn", not ItemSpells.can(ch, e.item) and not ItemSpells.spend(ch, e.item), lb.charges)
+	else:
+		ok(y + " Luck Blade in the item spells", false, ItemSpells.options(ch))
+
 func _init() -> void:
 	for y in ["2014", "2024"]:
 		var ch := hero(y)
@@ -447,6 +477,7 @@ func _init() -> void:
 		steed(y)
 		looks(y)
 		await gear_grid(y)
+		review_fixes(y)
 
 	print("item_play: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)

@@ -398,6 +398,15 @@ func _run() -> void:
 		ok("Hold Person: the monster fails, Paralyzed in the fight", await _wait(para, 8000), load("res://core/fight.gd").entry(net.fight, fid))
 		net.fight_op({"op": "spell_end", "spell": "Hold Person"})
 		ok("Hold Person: concentration ends, Paralyzed comes off", await _wait(func(): return not para.call(), 8000), load("res://core/fight.gd").entry(net.fight, fid))
+		# Immune to it (its stat block says so): nothing put on.
+		var art_was := str(net.table_token(fid).get("art", ""))
+		net.table_token(fid)["art"] = "ghoul"  # immune to Charmed
+		net._attack_ui({"id": "hp2", "who": "Snag", "attack": "Charm Person", "to": "Ghoul", "to_id": fid, "dmg": 0, "type": "", "save": true,
+			"save_ab": "wis", "dc": 30, "half": false, "cond": ["Charmed"], "conc": false, "dev": net.device_id()})
+		await _wait(func(): return false, 600)
+		ok("Charm Person at a ghoul (immune): not charmed", not (load("res://core/fight.gd").entry(net.fight, fid).get("conds", []) as Array).any(func(c): return str(c.n) == "Charmed"),
+			load("res://core/fight.gd").entry(net.fight, fid))
+		net.table_token(fid)["art"] = art_was
 	# The DM's Undo after Next, and Make it their turn (Gabe at the game, 2026-12-11).
 	var was_cur := str(net.fight.cur)
 	var was_round := int(net.fight.round)
