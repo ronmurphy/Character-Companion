@@ -23,8 +23,9 @@
 # Nothing here goes off the Wi-Fi.
 extends Node
 
-# Tests move every port up by CC_TABLE_PORTS (e.g. 100), so they never find a real table on the
-# laptop (2026-12-06: a test joined the user's live table).
+# Tests move every port by CC_TABLE_PORTS (tests/all.sh: about 20000 down, below the ports Linux lends
+# to outgoing connections), so they never find a real table on the laptop (2026-12-06: a test joined
+# the user's live table).
 static var _shift: int = int(OS.get_environment("CC_TABLE_PORTS")) if OS.get_environment("CC_TABLE_PORTS").is_valid_int() else 0
 static var DISCOVER_PORT: int = 47231 + _shift
 static var GAME_PORT: int = 47232 + _shift

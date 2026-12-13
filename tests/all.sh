@@ -7,6 +7,9 @@
 # ports (CC_TABLE_PORTS 100 to 500), so they never meet a real table or each other.
 # Not here: the renders (they need a window: godot-offscreen.sh), the *_live checks (the internet or
 # an agent) and the relay checks (Plasma LLM's relay).
+# Table checks shift their ports by CC_TABLE_PORTS, 20000 down (27231…): below Linux's
+# ports for outgoing connections (32768–60999), which a browser can be holding (2026-12-12:
+# Zen held 48032, and the notes check couldn't open its table).
 # The test character (tests/test_char.gd): CC_SAMPLE=<file> for one of your own (the app's
 # <id>.dndv.json, or a D&D Beyond JSON), made absolute before the cd.
 [ -n "$CC_SAMPLE" ] && CC_SAMPLE=$(realpath -- "$CC_SAMPLE") && export CC_SAMPLE
@@ -44,44 +47,45 @@ CMD[bonus_ui]="$G -s res://tests/bonus_ui_check.gd -- $SAMPLE"
 CMD[strip_sheet]="$G -s res://tests/strip_sheet_check.gd -- $SAMPLE"
 CMD[roll_log]="$G -s res://tests/roll_log_check.gd -- $SAMPLE"
 CMD[edition]="$G -s res://tests/edition_check.gd -- $SAMPLE"
-CMD[pickers]="CC_TABLE_PORTS=830 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/pickers_check.gd -- $SAMPLE \$D"
-CMD[fight_end]="CC_TABLE_PORTS=840 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/fight_end_check.gd -- $SAMPLE \$D"
-CMD[walls]="CC_TABLE_PORTS=860 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/walls_check.gd -- \$D"
-CMD[move]="CC_TABLE_PORTS=870 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/move_check.gd -- \$D"
-CMD[hp_rest]="CC_TABLE_PORTS=850 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/hp_rest_check.gd -- $SAMPLE \$D"
+CMD[pickers]="CC_TABLE_PORTS=-19170 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/pickers_check.gd -- $SAMPLE \$D"
+CMD[fight_end]="CC_TABLE_PORTS=-19160 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/fight_end_check.gd -- $SAMPLE \$D"
+CMD[walls]="CC_TABLE_PORTS=-19140 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/walls_check.gd -- \$D"
+CMD[move]="CC_TABLE_PORTS=-19130 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/move_check.gd -- \$D"
+CMD[hp_rest]="CC_TABLE_PORTS=-19150 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/hp_rest_check.gd -- $SAMPLE \$D"
 CMD[pdf]="$G -s res://tests/pdf_check.gd -- ../samples"
 CMD[pdf_text]="$G -s res://tests/pdf_text_check.gd -- ../samples"
 CMD[srd_spells]="CC_MY_SPELLS=\$D/my_spells.json $G -s res://tests/srd_spells_check.gd -- ../samples"
 CMD[srd_data]="$G -s res://tests/srd_data_check.gd"
 CMD[level_up]="$G -s res://tests/level_up_check.gd"
-CMD[history]="CC_TABLE_PORTS=400 CC_HISTORY_DIR=\$D/history CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/history_check.gd"
+CMD[fill_in]="$G -s res://tests/fill_in_check.gd"
+CMD[history]="CC_TABLE_PORTS=-19600 CC_HISTORY_DIR=\$D/history CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/history_check.gd"
 CMD[theme]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/theme_check.gd"
 CMD[riders]="CC_MY_SPELLS=\$D/my_spells.json CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/rider_check.gd"
-CMD[dm_ask]="CC_TABLE_PORTS=500 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_ask_check.gd -- \$D"
-CMD[map_bar]="CC_TABLE_PORTS=880 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/map_bar_check.gd -- \$D"
-CMD[dm_column]="CC_TABLE_PORTS=700 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_column_check.gd -- \$D"
+CMD[dm_ask]="CC_TABLE_PORTS=-19500 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_ask_check.gd -- \$D"
+CMD[map_bar]="CC_TABLE_PORTS=-19120 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/map_bar_check.gd -- \$D"
+CMD[dm_column]="CC_TABLE_PORTS=-19300 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_column_check.gd -- \$D"
 CMD[free_wizard]="$G -s res://tests/free_wizard_check.gd"
 CMD[familiars]="$G -s res://tests/familiars_check.gd"
 CMD[sfx]="$G -s res://tests/sfx_check.gd"
 CMD[grapple]="$G -s res://tests/grapple_check.gd"
 CMD[update]="$G -s res://tests/update_check.gd"
-CMD[dm_profile]="CC_TABLE_PORTS=200 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/table_dm_profile_check.gd -- \$D"
-CMD[two_device]="(CC_REPORT_DIR=\$D/reports CC_TABLE_PORTS=100 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_net_check.gd -- host \$D > \$D/host.txt 2>&1 &
-	sleep 2; CC_TABLE_PORTS=100 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/table_net_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
-CMD[notes]="(CC_TABLE_PORTS=800 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/notes_check.gd -- host \$D > \$D/host.txt 2>&1 &
-	sleep 2; CC_TABLE_PORTS=800 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/notes_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
+CMD[dm_profile]="CC_TABLE_PORTS=-19800 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/table_dm_profile_check.gd -- \$D"
+CMD[two_device]="(CC_REPORT_DIR=\$D/reports CC_TABLE_PORTS=-19900 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_net_check.gd -- host \$D > \$D/host.txt 2>&1 &
+	sleep 2; CC_TABLE_PORTS=-19900 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/table_net_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
+CMD[notes]="(CC_TABLE_PORTS=-19200 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/notes_check.gd -- host \$D > \$D/host.txt 2>&1 &
+	sleep 2; CC_TABLE_PORTS=-19200 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/notes_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[rewards_unit]="$G -s res://tests/rewards_check.gd -- unit"
 CMD[loot_unit]="$G -s res://tests/loot_check.gd -- unit"
-CMD[turn_lock]="CC_TABLE_PORTS=900 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/turn_lock_check.gd"
-CMD[rewards]="(CC_TABLE_PORTS=810 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/rewards_check.gd -- host \$D > \$D/host.txt 2>&1 &
-	sleep 2; CC_TABLE_PORTS=810 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/rewards_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
-CMD[loot]="(CC_TABLE_PORTS=890 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/loot_check.gd -- host \$D > \$D/host.txt 2>&1 &
-	sleep 2; CC_TABLE_PORTS=890 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/loot_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
+CMD[turn_lock]="CC_TABLE_PORTS=-19100 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/turn_lock_check.gd"
+CMD[rewards]="(CC_TABLE_PORTS=-19190 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/rewards_check.gd -- host \$D > \$D/host.txt 2>&1 &
+	sleep 2; CC_TABLE_PORTS=-19190 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/rewards_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
+CMD[loot]="(CC_TABLE_PORTS=-19110 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/loot_check.gd -- host \$D > \$D/host.txt 2>&1 &
+	sleep 2; CC_TABLE_PORTS=-19110 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/loot_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[save_call_unit]="$G -s res://tests/save_call_check.gd -- unit"
-CMD[save_call]="(CC_TABLE_PORTS=820 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/save_call_check.gd -- host \$D > \$D/host.txt 2>&1 &
-	sleep 2; CC_TABLE_PORTS=820 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/save_call_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
-CMD[phone_table]="(CC_TABLE_PORTS=300 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_phone_check.gd -- host \$D > \$D/host.txt 2>&1 &
-	sleep 2; CC_TABLE_PORTS=300 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=cccc $G -s res://tests/table_phone_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
+CMD[save_call]="(CC_TABLE_PORTS=-19180 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/save_call_check.gd -- host \$D > \$D/host.txt 2>&1 &
+	sleep 2; CC_TABLE_PORTS=-19180 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/save_call_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
+CMD[phone_table]="(CC_TABLE_PORTS=-19700 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_phone_check.gd -- host \$D > \$D/host.txt 2>&1 &
+	sleep 2; CC_TABLE_PORTS=-19700 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=cccc $G -s res://tests/table_phone_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
 
 pick=()
 for k in "${!CMD[@]}"; do

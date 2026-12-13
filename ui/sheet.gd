@@ -25,6 +25,8 @@ const AgentLink := preload("res://core/agent_link.gd")
 const AgentPrefs := preload("res://core/agent_prefs.gd")
 const AgentMemory := preload("res://core/agent_memory.gd")
 const AskChat := preload("res://ui/ask_chat.gd")
+const FillIn := preload("res://core/fill_in.gd")
+const FillCard := preload("res://ui/fill_card.gd")
 const MapPhoto := preload("res://ui/map_photo.gd")
 const MapCore := preload("res://core/map_photo.gd")
 const MapView := preload("res://ui/map_view.gd")
@@ -2522,11 +2524,17 @@ func _spell_open(i: int) -> Control:
 		K.on_tap(mv, move_mark)
 		v.add_child(K.HB(10, [K.expand(K.L(("Marked: " + str(mk.name)) if not mk.is_empty() else "Nobody marked yet", t.fb, 14, t.text)), K.center_v(mv)]))
 	var srd := str(ch.spells[i].get("srd", "-"))
+	if ch.spells[i].get("fill") is Dictionary:
+		var fv := FillIn.view_of(ch, "spell", sp)
+		v.add_child(FillCard.uses(t, fv.chips, fv.site))
 	if srd in ["", "mine"]:
 		var add := K.P({"fill": Color(0, 0, 0, 0), "radius": 12, "border": t.accent, "bw": 1.5},
 			K.L("+ Add what it does" if srd == "" else "Change what it does", t.fb, 15, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [10, 8, 10, 8])
 		K.on_tap(add, _spell_basics.bind(i))
 		v.add_child(add)
+		# Not in the free rules and not filled in yet: the wizard can look it up (the user, 2026-12-12).
+		if srd == "" and not (ch.spells[i].get("fill") is Dictionary):
+			v.add_child(K.HB(0, [_fill_pill("spell", str(sp.name), ""), K.expand(Control.new())]))
 	# The level buttons wrap onto more rows (a high-level wizard has up to nine).
 	var hb := HFlowContainer.new()
 	hb.add_theme_constant_override("h_separation", int(8 * K.S))
@@ -3420,7 +3428,10 @@ func _page_features(page: VBoxContainer) -> void:
 	for f in U.ag(ch, "features"):
 		var u := _feat_uses(f)
 		if u:
-			used.append(K.HB(8, [K.expand(K.VB(0, [K.L(str(f.name), t.fb, 16, t.text), K.L(str(f.get("source", "")), t.fb, 12, t.text2)])), K.center_v(u)]))
+			var col := K.VB(0, [K.L(str(f.name), t.fb, 16, t.text), K.L(str(f.get("source", "")), t.fb, 12, t.text2)])
+			if f.get("fill") is Dictionary:
+				col.add_child(FillCard.source_line(t, str(f.fill.get("site", ""))))
+			used.append(K.HB(8, [K.expand(col), K.center_v(u)]))
 	if used.size():
 		page.add_child(_card("Limited uses", used))
 	for g in _feat_groups():
@@ -3432,6 +3443,13 @@ func _page_features(page: VBoxContainer) -> void:
 			var v := K.VB(2, [K.L(str(f.name), t.fb, 15, t.text)])
 			if d != "":
 				v.add_child(K.L(d.left(150) + ("…" if d.length() > 150 else ""), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			if f.get("fill") is Dictionary:
+				# The wizard's fill-in: what the app runs, and where it came from (ui/fill_card.gd).
+				var fv := FillIn.view_of(ch, "feature", f)
+				v.add_child(FillCard.uses(t, fv.chips, fv.site))
+			elif d == "":
+				v.add_child(K.L("No text yet: from a book, kept by its name.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+				v.add_child(K.HB(0, [_fill_pill("feat" if str(f.get("kind", "")) == "feat" else "feature", str(f.name), str(f.get("source", ""))), K.expand(Control.new())]))
 			K.on_tap(v, _text_sheet.bind(str(f.name), plain(f.get("description"))))
 			rows.append(v)
 		if rows.size():
@@ -4142,6 +4160,30 @@ func _put_note(k: String, text: String) -> void:
 	if not (st.get("notes") is Dictionary):
 		st["notes"] = {}
 	st.notes[k] = text
+
+# "Fill in with the wizard" (the user's pick D, 2026-12-12): the wizard reads about it on the web and
+# asks, with Yes and No in the chat, to write it in the app's own format (core/fill_in.gd).
+func _fill_pill(kind: String, name: String, where: String) -> Control:
+	var b := K.P({"fill": Color(t.accent, 0.16), "radius": 14, "border": Color(t.accent, 0.8), "bw": 1.2},
+		K.HB(6, [K.center_v(K.L("✦", t.fb, 13, t.accent)), K.center_v(K.L("Fill in with the wizard", t.fb, 13, t.accent))]), [12, 6, 12, 6])
+	b.name = "FillIn_" + name.replace(" ", "")
+	K.on_tap(b, _fill_ask.bind(kind, name, where))
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	return b
+
+func _fill_ask(kind: String, name: String, where: String) -> void:
+	var d = desk()
+	if not (is_instance_valid(_chat) and _chat.is_inside_tree()):
+		_ask_open()
+	var link = AgentLink.for_desk(d, get_tree())
+	if link == null:
+		d.say("note", AgentLink.why_not())
+		return
+	if d.busy:
+		d.say("note", "%s is still answering something else. Ask again in a moment." % AgentMemory.name_of(ch))
+		return
+	d.say("me", "Fill in my %s %s, please." % [kind, name])
+	link.prompt(FillIn.fill_question(ch, kind, name, where))
 
 func _text_sheet(title: String, body: String) -> void:
 	var lab := K.L(body, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})

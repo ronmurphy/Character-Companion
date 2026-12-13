@@ -33,6 +33,8 @@ static func merge(old: Dictionary, new: Dictionary) -> Dictionary:
 			if oid.has(k):
 				out.identity[k] = oid[k]
 	LevelUp.replay(old, out)
+	# The wizard's fill-ins stay, unless D&D Beyond now has that feature or spell's own text.
+	load("res://core/fill_in.gd").carry(old, out)
 	# Slots: by level; the pact slots as one.
 	var old_slots := U.dg(old, "spellSlots")
 	for sl in U.ag(U.dg(out, "spellSlots"), "standard"):

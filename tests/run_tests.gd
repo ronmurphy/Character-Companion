@@ -602,7 +602,7 @@ func _initialize() -> void:
 	# Protocol 34: the app's own tools for the agent on the computer.
 	var AT = load("res://core/agent_tools.gd")
 	var rtl: Array = AT.relay_list()
-	eq("relay tools: the chosen eleven", rtl.size(), 11)
+	eq("relay tools: the chosen twelve (fill_in_guide, 2026-12-12)", rtl.size(), 12)
 	eq("relay tools: no screenshot or files", rtl.filter(func(x): return x.name in ["screenshot", "files", "web_fetch", "journal_write"]).size(), 0)
 	eq("relay tools: a change waits 10 minutes", rtl.filter(func(x): return x.name == "propose_change")[0]._meta["io.github.plasmallm/longest_ms"], 600000)
 	eq("relay tools: valid names", rtl.filter(func(x): return not RegEx.create_from_string("^[A-Za-z0-9_-]{1,40}$").search(x.name)).size(), 0)

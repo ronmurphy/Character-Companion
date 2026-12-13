@@ -322,6 +322,12 @@ static func compute(ch: Dictionary) -> Dictionary:
 			var bonus := 0.0
 			for m in x.find(U.slug(s.name), "bonus-damage"):
 				bonus += x.mval(m)
+			# A bonus to a spell's damage of one type (Radiant Soul: radiant or fire, +CHA), written by
+			# the wizard's fill-in (core/fill_in.gd) as bonus / spell-damage-<type>.
+			var dty := str(s.damage.get("type", "")).to_lower()
+			if dty != "":
+				for m in x.find("bonus", "spell-damage-" + dty):
+					bonus += x.mval(m)
 			dmg = {"dice": dice, "bonus": int(bonus), "type": s.damage.get("type"),
 				"text": str(dice) + (U.signed(bonus) if bonus != 0 else "") + " " + U.title(s.damage.get("type"))}
 		var range_bonus := 0.0

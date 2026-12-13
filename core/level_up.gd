@@ -9,6 +9,7 @@ extends RefCounted
 
 const U := preload("res://core/util.gd")
 const Rules := preload("res://core/engine.gd")
+const FillIn := preload("res://core/fill_in.gd")
 const Edition := preload("res://core/edition.gd")
 const Rewards := preload("res://core/rewards.gd")
 const MC_SLOTS: Array = preload("res://core/import_ddb.gd").MC_SLOTS
@@ -45,6 +46,12 @@ static func srd_sub(srd: Dictionary, sub: String) -> String:
 		if have.size() and have.all(func(w): return w in want):
 			return str(k)
 	return ""
+
+# The free rules' "the subclass gives something here" line: 2014's "Otherworldly Patron feature"
+# (its text is the level 1 choice's), 2024's "Warlock Subclass".
+static func is_placeholder(n: String, cname: String) -> bool:
+	var w := n.strip_edges().to_lower()
+	return w.ends_with(" feature") or w == cname.strip_edges().to_lower() + " subclass"
 
 static func _words(s: String) -> Array:
 	var out := []
@@ -109,12 +116,15 @@ static func plan(ch: Dictionary, ci: int) -> Dictionary:
 	p["prof"] = [U.prof_bonus(total(ch)), U.prof_bonus(total(ch) + 1)]
 	var feats := []
 	p["asi"] = ""
+	var holders := []  # "Otherworldly Patron feature", "Warlock Subclass": the subclass's place
 	for f in at.get("features", []):
 		var n := str(f.get("name", ""))
 		if n == "Ability Score Improvement":
 			p.asi = "asi"
 		elif n == "Epic Boon":
 			p.asi = "boon"
+		elif is_placeholder(n, cname):
+			holders.append(f)
 		else:
 			feats.append(f)
 	p["features"] = feats
@@ -135,6 +145,10 @@ static func plan(ch: Dictionary, ci: int) -> Dictionary:
 			var lows: Array = (srd.subclasses[k] as Dictionary).keys().map(func(x): return int(x))
 			if lows.size() and lows.min() == to:
 				p.choose_sub.append({"name": str(k), "features": srd.subclasses[k].get(str(to), [])})
+	# The free rules' stand-in for the subclass ("Otherworldly Patron feature", whose text is level
+	# 1's) only when nothing else speaks for the subclass at this level.
+	if str(p.sub) == "" and (p.choose_sub as Array).is_empty():
+		feats.append_array(holders)
 	# What goes up by itself, and the class's own numbers.
 	var extra := []
 	var ew: Dictionary = was.get("extra", {})
@@ -330,6 +344,30 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 		rec.features.append({"name": str(f.name), "source": "%s %d" % [p["class"], to], "kind": "class", "level": to, "description": str(f.get("text", "")), "levelUp": id})
 	for f in p.sub_features:
 		rec.features.append({"name": str(f.name), "source": "%s %d" % [p.sub_name, to], "kind": "class", "level": to, "description": str(f.get("text", "")), "levelUp": id})
+	# The wizard's fill-ins the player ticked (core/fill_in.gd builds): with this level, so − takes
+	# them back and a Refresh redoes them with it.
+	rec["spells"] = []
+	rec["new_res"] = []
+	for b in choice.get("fills", []):
+		if not (b is Dictionary):
+			continue
+		if b.get("feature") is Dictionary:
+			var f: Dictionary = b.feature.duplicate(true)
+			f["levelUp"] = id
+			f["level"] = to
+			rec.features.append(f)
+		if b.get("spell") is Dictionary:
+			var sp: Dictionary = b.spell.duplicate(true)
+			sp["levelUp"] = id
+			rec.spells.append(sp)
+		for m in b.get("mods", []):
+			var mm: Dictionary = (m as Dictionary).duplicate(true)
+			mm["levelUp"] = id
+			rec.mods.append(mm)
+		for r in b.get("resources", []):
+			var rr: Dictionary = (r as Dictionary).duplicate(true)
+			rr["levelUp"] = id
+			rec.new_res.append(rr)
 	do_record(ch, rec)
 	mark_asked(ch, int(p.total_to))
 	return rec
@@ -361,6 +399,13 @@ static func do_record(ch: Dictionary, rec: Dictionary) -> bool:
 	for f in rec.get("features", []):
 		if not have.has("%s|%s" % [str(f.get("name", "")), str(f.get("source", ""))]):
 			ch.features.append((f as Dictionary).duplicate(true))
+	for pair in [["resources", "new_res"], ["spells", "spells"]]:
+		if not (ch.get(pair[0]) is Array):
+			ch[pair[0]] = []
+		for e in rec.get(pair[1], []):
+			if not ch[pair[0]].any(func(x): return str(x.get("name", "")).to_lower() == str(e.get("name", "")).to_lower()):
+				ch[pair[0]].append((e as Dictionary).duplicate(true))
+	FillIn.regrow(ch)
 	if rec.get("slots_after") is Dictionary:
 		_set_slots(ch, rec.slots_after)
 	if not (ch.get("levelUps") is Array):
@@ -429,6 +474,9 @@ static func undo(ch: Dictionary, ci: int) -> bool:
 		ch.hp["override"] = U.num(ch.hp.override) - int(r.hp_add)
 	ch["modifiers"] = U.ag(ch, "modifiers").filter(func(m): return str(m.get("levelUp", "")) != id)
 	ch["features"] = U.ag(ch, "features").filter(func(f): return str(f.get("levelUp", "")) != id)
+	ch["resources"] = U.ag(ch, "resources").filter(func(r): return str(r.get("levelUp", "")) != id)
+	ch["spells"] = U.ag(ch, "spells").filter(func(x): return str(x.get("levelUp", "")) != id)
+	FillIn.regrow(ch)
 	if r.get("slots_after") is Dictionary and r.get("slots_before") is Dictionary:
 		var before: Dictionary = r.slots_before
 		_set_slots(ch, before)

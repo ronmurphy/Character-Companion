@@ -37,7 +37,7 @@ func _run() -> void:
 	r = await post(srv, {"jsonrpc": "2.0", "method": "notifications/initialized"})
 	ok("notification → 202", r[0] == 202, r[0])
 	r = await post(srv, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-	ok("seventeen tools (change_status too)", r[1].result.tools.size() == 17, r[1].result.tools.map(func(x): return x.name))
+	ok("eighteen tools (change_status and fill_in_guide too)", r[1].result.tools.size() == 18, r[1].result.tools.map(func(x): return x.name))
 	r = await post(srv, {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "web_fetch", "arguments": {"url": "http://127.0.0.1:1/mcp"}}})
 	ok("web_fetch refuses this computer", r[1].result.get("isError", false), r)
 	r = await post(srv, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "sheet", "arguments": {}}})

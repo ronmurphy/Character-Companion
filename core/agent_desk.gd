@@ -13,6 +13,7 @@ const Rules := preload("res://core/engine.gd")
 const Play := preload("res://core/play.gd")
 const SRDItems := preload("res://core/srd_items.gd")
 const Voice := preload("res://core/agent_voice.gd")
+const FillIn := preload("res://core/fill_in.gd")
 
 const QUESTION := "Should I make that change for you?"
 const MAX_PENDING := 20
@@ -30,6 +31,17 @@ var ch: Dictionary
 var messages: Array = []  # {who: "me" | "agent" | "note" | "roll" | "app" | "change", text, sources?: [{title, url}], proposal?: id, short?: folded line, detail?: folded text, open?: unfolded by the player}
 var proposals: Dictionary = {}  # id → {id, ops, lines, note, status, at_hash}
 var _next := 1
+# The web pages the wizard read through the app's web_fetch (newest last, up to PAGES_KEPT): link →
+# their text. A fill-in (core/fill_in.gd) must name one of them as its source, and mustn't copy it.
+var pages := {}
+const PAGES_KEPT := 12
+var asking := ""  # set while a window waits for the wizard's fill-ins ("levelup"): no 45 s wait
+
+func read_page(url: String, text: String) -> void:
+	pages.erase(url)
+	pages[url] = text
+	while pages.size() > PAGES_KEPT:
+		pages.erase(pages.keys()[0])
 
 signal changed  # a message or a proposal's state changed: redraw the chat
 signal applied  # the character changed: save and redraw the sheet
@@ -268,6 +280,20 @@ func propose(ops: Array, note := "") -> Dictionary:
 		return {"ok": false, "error": "too_many_pending"}
 	if ops.is_empty() or ops.size() > MAX_OPS:
 		return {"ok": false, "error": "bad_ops"}
+	# A fill-in is checked now (its page, its own words) and kept built, so the Yes puts on exactly
+	# what the player saw, even after the page is no longer kept.
+	var checked := []
+	for o in ops:
+		if o is Dictionary and str(o.get("op", "")) == "fill_in":
+			var b: Dictionary = FillIn.build(ch, o, pages, str(load("res://core/agent_prefs.gd").value("kind", "")) != "relay")
+			if not b.ok:
+				return {"ok": false, "error": str(b.error), "why": str(b.why)}
+			var o2: Dictionary = (o as Dictionary).duplicate(true)
+			o2["_built"] = b
+			checked.append(o2)
+		else:
+			checked.append(o)
+	ops = checked
 	var trial: Dictionary = ch.duplicate(true)
 	var before := snapshot(trial)
 	for o in ops:
@@ -293,7 +319,7 @@ func answer(id: String, yes: bool) -> String:
 		return "" if p == null else str(p.status)
 	if not yes:
 		p.status = "rejected"
-	elif _hash() != p.at_hash:
+	elif _hash() != p.at_hash and not only_fills(p.ops):  # a fill-in adds; it can't go stale
 		p.status = "stale"
 	else:
 		last_damage = 0
@@ -310,6 +336,22 @@ func answer(id: String, yes: bool) -> String:
 	if p.status == "applied":
 		applied.emit()
 	return str(p.status)
+
+# All fill-ins (core/fill_in.gd)?
+static func only_fills(ops: Array) -> bool:
+	return ops.size() > 0 and ops.all(func(o): return o is Dictionary and str(o.get("op", "")) == "fill_in")
+
+# The level-up window put a proposal's fill-ins on with the level-up itself (ui/level_up.gd): its
+# answer is recorded without applying it again. status: "applied" or "rejected".
+func settle(id: String, st: String, lines := []) -> void:
+	var p = proposals.get(id)
+	if p == null or p.status != "pending":
+		return
+	p.status = st
+	if lines.size():
+		p["lines"] = lines
+	_log("change", "%s: %s" % [{"applied": "Yes, done", "rejected": "No"}.get(st, st), "; ".join(p.lines)])
+	changed.emit()
 
 func status(id: String) -> String:
 	var p = proposals.get(id)
@@ -449,6 +491,10 @@ static func _apply_op(c: Dictionary, o) -> String:
 			if url == "": return "bad_url"
 			if not c.has("state"): c["state"] = {}
 			c.state["portraitFrom"] = url
+		"fill_in":
+			if not (o.get("_built") is Dictionary):
+				return "bad_op"
+			FillIn.put(c, o._built)
 		"note":
 			var pg := note_page(o.get("page", "mine"))
 			if pg.is_empty(): return "not_found"
@@ -503,6 +549,11 @@ static func snapshot(c: Dictionary) -> Dictionary:
 		var nt := note_text(c, kv[0])
 		if nt != "":
 			out["note:" + str(kv[1])] = nt
+	# The wizard's fill-ins, so one reads "Add Radiant Soul to your features (from …)".
+	for pair in [["features", "feature"], ["spells", "spell"]]:
+		for e in U.ag(c, pair[0]):
+			if e is Dictionary and e.get("fill") is Dictionary:
+				out["fill:%s:%s" % [pair[1], str(e.get("name", ""))]] = "%s|%d" % [str(e.fill.get("site", "")), JSON.stringify(e).hash()]
 	return out
 
 # The names of what changed (snapshot keys, and "item:<name>" for items), so the sheet can
@@ -534,13 +585,19 @@ static func diff(a: Dictionary, b: Dictionary) -> Array:
 			var nw := str(b[k])
 			var shown := nw.substr(old.length()).strip_edges() if old != "" and nw.begins_with(old) else nw
 			lines.append("%s %s: “%s”" % ["Add to" if old != "" and nw.begins_with(old) else "Write", k.substr(5), shown.substr(0, 300) + ("…" if shown.length() > 300 else "")])
+	for k in b:
+		if k.begins_with("fill:") and b[k] != a.get(k, ""):
+			var kind: String = str(k).get_slice(":", 1)
+			var nm: String = str(k).substr(("fill:%s:" % kind).length())
+			var site: String = str(b[k]).get_slice("|", 0)
+			lines.append(("Add %s to your %s (from %s)" if not a.has(k) else "Fill in %s (%s, from %s)") % ([nm, kind + "s", site] if not a.has(k) else [nm, kind, site]))
 	for k in a:
-		if k == "items" or k.begins_with("equipped:") or k.begins_with("attuned:") or k.begins_with("note:"):
+		if k == "items" or k.begins_with("equipped:") or k.begins_with("attuned:") or k.begins_with("note:") or k.begins_with("fill:"):
 			continue
 		if b.get(k) != a[k]:
 			lines.append("%s %s → %s" % [k, a[k], b.get(k, "—")])
 	for k in b:
-		if not a.has(k) and not (k == "items" or k.begins_with("equipped:") or k.begins_with("attuned:") or k.begins_with("note:")):
+		if not a.has(k) and not (k == "items" or k.begins_with("equipped:") or k.begins_with("attuned:") or k.begins_with("note:") or k.begins_with("fill:")):
 			lines.append("%s → %s" % [k, b[k]])
 	for pre in ["equipped:", "attuned:"]:
 		var word: String = "Equip" if pre == "equipped:" else "Attune to"

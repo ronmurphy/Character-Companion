@@ -16,6 +16,9 @@ const Rules := preload("res://core/engine.gd")
 const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const XpBar := preload("res://ui/xp_bar.gd")
+const FillIn := preload("res://core/fill_in.gd")
+const FillCard := preload("res://ui/fill_card.gd")
+const AgentLink := preload("res://core/agent_link.gd")
 
 var s  # the sheet (ui/sheet.gd)
 var t: Dictionary
@@ -36,7 +39,7 @@ static func open_xp(sheet) -> void:
 static func open_level(sheet, ci: int) -> void:
 	var w = load("res://ui/level_up.gd").new()
 	w._start(sheet)
-	w.st = {"ci": maxi(0, ci), "how": "", "die": 0, "text": "", "pick": "", "up": {}, "other": "", "sub": "", "sub_text": ""}
+	w.st = {"ci": maxi(0, ci), "how": "", "die": 0, "text": "", "pick": "", "up": {}, "other": "", "sub": "", "sub_text": "", "wz": "", "wz_ids": [], "wz_off": {}, "wz_note": ""}
 	w._fill_level()
 
 func _start(sheet) -> void:
@@ -54,6 +57,7 @@ func _start(sheet) -> void:
 	holder.set_meta("w", self)  # keeps this alive while the window is open
 	holder.name = "LevelUpWindow"
 	holder.tree_exiting.connect(func():  # closed by a tap outside
+		_wizard_stop()
 		if _dirty:
 			_dirty = false
 			s._changed.call_deferred())
@@ -68,6 +72,7 @@ func _fit() -> void:
 var _dirty := false
 
 func _close() -> void:
+	_wizard_stop()
 	var d := _dirty
 	_dirty = false
 	if is_instance_valid(holder):
@@ -257,9 +262,11 @@ func _fill_level() -> void:
 	if str(p.asi) != "":
 		_asi_part(p)
 	_new_part(p)
+	_wizard_part(p)
 	_auto_part(p)
 	_ddb_note()
-	_go = s._button("Level up", t.roll_btn, t.accent, func():
+	var adding := _ticked().size()
+	_go = s._button("Level up" if adding == 0 else "Level up, add %d" % adding, t.roll_btn, t.accent, func():
 		if _ready(p):
 			_apply(p))
 	_go.name = "LevelUpDo"
@@ -520,8 +527,11 @@ func _apply(p: Dictionary) -> void:
 	elif str(p.asi) == "boon":
 		why = "Level %d: Epic Boon" % int(p.total_to)
 	var sub := str(st.sub_text).strip_edges() if st.sub == "other" else str(st.sub)
-	var rec := LevelUp.apply(ch, int(st.ci), {"die": int(st.die), "how": str(st.how), "text": str(st.text), "up": st.up.duplicate(), "feat": feat, "why": why, "sub": sub})
+	var fills := _ticked()
+	var rec := LevelUp.apply(ch, int(st.ci), {"die": int(st.die), "how": str(st.how), "text": str(st.text), "up": st.up.duplicate(), "feat": feat, "why": why, "sub": sub,
+		"fills": fills.map(func(x): return x.built)})
 	if not rec.is_empty():
+		_wizard_settle(fills, int(rec.to))
 		_save()
 	_close()
 	if rec.is_empty():
@@ -532,3 +542,174 @@ func _apply(p: Dictionary) -> void:
 	if LevelUp.due(ch) > 0:
 		LevelUp.mark_asked(ch, LevelUp.due(ch))
 		(func(): open_level(s, int(st.ci))).call_deferred()
+
+# ---------- from the wizard (the user's pick C, 2026-12-12) ----------
+# What the free rules don't have at this level (a book subclass, a subclass or feat typed by name):
+# one button asks the wizard, who reads the web and answers with fill-ins (core/fill_in.gd), shown
+# here ticked; "Level up, add N" puts the ticked ones on with the level. st.wz: "" | "asking" |
+# "done"; st.wz_ids: its proposals; st.wz_off: the cards unticked ("id:index").
+
+var _wz_desk = null
+
+# What to ask about at this level: [] when the free rules cover it all.
+func _wizard_asks(p: Dictionary) -> Array:
+	var out := []
+	if str(p.get("sub_note", "")) != "":
+		out.append("sub")
+	if st.sub == "other" and str(st.sub_text).strip_edges() != "":
+		out.append("what the subclass %s gives up to %s level %d (it's chosen now)" % [str(st.sub_text).strip_edges(), p["class"], int(p.to)])
+	if st.pick == "other" and str(st.other).strip_edges() != "":
+		out.append("the feat %s" % str(st.other).strip_edges())
+	return out
+
+func _wizard_part(p: Dictionary) -> void:
+	var asks := _wizard_asks(p)
+	var has_cards := not (st.get("wz_ids", []) as Array).is_empty()
+	if asks.is_empty() and not has_cards and str(st.get("wz", "")) == "":
+		return
+	v.add_child(K.gap(2))
+	v.add_child(_head("FROM THE WIZARD"))
+	var d = s.desk()
+	var wz := str(st.get("wz", ""))
+	if wz == "" and AgentLink.for_desk(d, s.get_tree()) == null:
+		v.add_child(_small("A wizard can look this up on the web and fill it in for the app: set one up with the gear on the character list."))
+		return
+	if wz == "":
+		var what := "what's new at %d" % int(p.to) if asks.has("sub") else ("about " + str(st.other).strip_edges() if asks.size() == 1 and st.pick == "other" else "what's new at %d" % int(p.to))
+		var b := K.P({"fill": Color(t.accent, 0.16), "radius": 14, "border": Color(t.accent, 0.8), "bw": 1.2},
+			K.HB(6, [K.center_v(K.L("✦", t.fb, 14, t.accent)), K.center_v(K.L("Ask the wizard " + what, t.fb, 14, t.accent))]), [12, 7, 12, 7])
+		b.name = "WizardAsk"
+		K.on_tap(b, func(): _wizard_ask(p, asks))
+		v.add_child(K.HB(0, [b, K.expand(Control.new())]))
+		v.add_child(_small("It reads a page or two on the web and writes what's new in its own words, with the numbers the app uses. You tick what to add."))
+		return
+	# The cards: each fill-in the wizard asked for (ticked unless the player unticked it).
+	for id in st.get("wz_ids", []):
+		var pr = d.proposals.get(id)
+		if pr == null:
+			continue
+		for j in (pr.ops as Array).size():
+			var o: Dictionary = pr.ops[j]
+			if not (o.get("_built") is Dictionary):
+				continue
+			var key := "%s:%d" % [id, j]
+			if str(pr.status) == "pending":
+				var on: bool = not st.wz_off.has(key)
+				var c := FillCard.card(t, o._built.view, on, func():
+					if st.wz_off.has(key):
+						st.wz_off.erase(key)
+					else:
+						st.wz_off[key] = true
+					_refill())
+				c.name = "WizardCard_" + str(o._built.name).replace(" ", "")
+				v.add_child(c)
+			else:
+				v.add_child(_small("%s: %s" % [str(o._built.name), "on your sheet" if str(pr.status) == "applied" else "left out"]))
+	if wz == "asking":
+		v.add_child(_small("%s is reading… (about a minute). You can level up meanwhile: what it finds then waits in the chat." % _wizard_name(), t.text))
+	elif str(st.get("wz_note", "")) != "":
+		v.add_child(_small(str(st.wz_note), t.text))
+	var chat := K.L("Talk it over in the chat ›", t.fb, 13, t.accent)
+	chat.name = "WizardChat"
+	K.on_tap(chat, func(): s._ask_open())
+	v.add_child(K.HB(0, [chat, K.expand(Control.new())]))
+
+func _wizard_name() -> String:
+	return str(load("res://core/agent_memory.gd").name_of(ch))
+
+func _wizard_ask(p: Dictionary, asks: Array) -> void:
+	var d = s.desk()
+	var link = AgentLink.for_desk(d, s.get_tree())
+	if link == null:
+		st.wz = "done"
+		st.wz_note = AgentLink.why_not()
+		_refill()
+		return
+	if d.busy:
+		s._toast("Not yet", [["%s is still answering something else. Try again in a moment." % _wizard_name(), t.text]], "")
+		return
+	st.wz = "asking"
+	st.wz_ids = []
+	st.wz_off = {}
+	st.wz_note = ""
+	st["wz_from"] = d._next  # proposals from here on are this question's
+	_wz_desk = d
+	d.asking = "levelup"
+	var n_before: int = d.messages.size()
+	if not d.changed.is_connected(_wizard_changed):
+		d.changed.connect(_wizard_changed)
+	d.turn_ended.connect(_wizard_done.bind(n_before), CONNECT_ONE_SHOT)
+	d.say("app", "Asked %s what's new at %s %d" % [_wizard_name(), p["class"], int(p.to)])
+	var also := asks.filter(func(a): return a != "sub")
+	link.prompt(FillIn.levelup_question(ch, p, also))
+	_refill()
+
+# A new proposal from the wizard: its fill-ins become cards.
+func _wizard_changed() -> void:
+	if _wz_desk == null:
+		return
+	var added := false
+	for id in _wz_desk.proposals:
+		var n := int(str(id).substr(1))
+		if n >= int(st.get("wz_from", 1 << 30)) and not (id in st.wz_ids) and _wz_desk.only_fills(_wz_desk.proposals[id].ops):
+			st.wz_ids.append(id)
+			added = true
+	if added or str(st.wz) == "done":
+		_refill()
+
+func _wizard_done(n_before: int) -> void:
+	if _wz_desk == null:
+		return
+	_wizard_changed()
+	var txt := ""
+	for i in range(n_before, _wz_desk.messages.size()):
+		if str(_wz_desk.messages[i].get("who", "")) == "agent":
+			txt = str(_wz_desk.messages[i].text)
+	txt = txt.strip_edges()
+	if txt.length() > 320:
+		txt = txt.substr(0, 320) + "…"
+	st.wz = "done"
+	st.wz_note = txt if txt != "" else ("Nothing came back." if (st.wz_ids as Array).is_empty() else "")
+	_wizard_stop()
+	_refill()
+
+func _wizard_stop() -> void:
+	if _wz_desk != null:
+		if str(_wz_desk.asking) == "levelup":
+			_wz_desk.asking = ""
+		if _wz_desk.changed.is_connected(_wizard_changed):
+			_wz_desk.changed.disconnect(_wizard_changed)
+		if str(st.get("wz", "")) != "asking":
+			_wz_desk = null
+
+# The ticked cards: [{id, j, built}].
+func _ticked() -> Array:
+	var out := []
+	var d = s.desk()
+	for id in st.get("wz_ids", []):
+		var pr = d.proposals.get(id)
+		if pr == null or str(pr.status) != "pending":
+			continue
+		for j in (pr.ops as Array).size():
+			var o: Dictionary = pr.ops[j]
+			if o.get("_built") is Dictionary and not st.get("wz_off", {}).has("%s:%d" % [id, j]):
+				out.append({"id": id, "j": j, "built": o._built})
+	return out
+
+# After the level-up: each of the wizard's proposals is answered (added with the level, or left out).
+func _wizard_settle(fills: Array, to: int) -> void:
+	var d = s.desk()
+	for id in st.get("wz_ids", []):
+		var names := fills.filter(func(x): return x.id == id).map(func(x): return str(x.built.name))
+		if names.is_empty():
+			d.settle(id, "rejected")
+		else:
+			d.settle(id, "applied", ["Add %s with level %d" % [", ".join(names), to]])
+
+# Redraw, keeping the scroll where it was (only while the window is open).
+func _refill() -> void:
+	if not is_instance_valid(holder) or not is_instance_valid(_sc):
+		return
+	var at := _sc.scroll_vertical
+	_fill_level()
+	(func(): if is_instance_valid(_sc): _sc.scroll_vertical = at).call_deferred()

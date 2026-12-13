@@ -310,8 +310,22 @@ art or code). They should replace the plain roll message while keeping the same 
   - The free ways: Google Gemini keys, and OpenRouter with a PKCE login in the browser
     (`core/free_keys.gd`, `core/free_login.gd`, `ui/free_wizard.gd`).
 - **Tools** (`core/agent_tools.gd`): sheet, details, roll, check, notes, srd_items, rules_lookup,
-  propose_change, change_status, voice, optional web search and fetch. The DM's wizard has table,
-  map, party, monster and roll tools.
+  propose_change, change_status, voice, fill_in_guide, optional web search and fetch. The DM's
+  wizard has table, map, party, monster and roll tools.
+- **Fill-ins** (`core/fill_in.gd`, `ui/fill_card.gd`): the wizard writes a feature, feat or spell from
+  a book in the app's own format, as a `fill_in` change (the level-up window's "From the wizard",
+  and "Fill in with the wizard" on anything with no text). The owner's line (2026-12-12): read the
+  web, then "our own words while keeping the numbers and math the same so that the app can read
+  and use them". So:
+  - the source must be a page the wizard read through the app (`desk.pages`; the relay's own web
+    is taken as given), and the sheet says "This information came from <site>", written by the app;
+  - a text sharing 10 words in a row with that page is turned down;
+  - the numbers go in fields the app runs: modifiers from the catalogue in `FillIn.mod_error` and
+    `FillIn.guide`, a counter with the same name, a spell's damage, save and area. Nothing reads
+    numbers from a feature's text;
+  - a feature or spell with its own text (D&D Beyond's, the free rules') is never written over;
+  - any site may be read (the owner allows wikidot, named on the sheet). Nothing in the code
+    points the wizard at a site, and 5etools stays skipped (`core/web.gd`).
 - **Local agents get no built-in tools** (no files, shell or web). They get only the app's tools,
   served by `core/mcp_http.gd` on 127.0.0.1 with a random token.
 - **Long chats get a journal entry, then a fresh chat** (`core/agent_journal.gd`), so they stay
@@ -414,6 +428,10 @@ art or code). They should replace the plain roll message while keeping the same 
 - **The SRD data from 5e-bits can be wrong:** the 2014 Warlock's invocations were off by one at
   levels 4 and 6 (D&D Beyond showed 2 at level 4). Check a number against a real character
   before trusting it; fix it in the builder (`tools/srd_classes.py` FIX), not in the JSON.
+- **A check run straight from `godot` uses the app's own data and wizard:** a tap on "Fill in with
+  the wizard" sent a real question to the laptop's wizard and left a chat folder in user://
+  (2026-12-12). Run checks through `tests/all.sh <name>`, which gives each its own HOME and
+  `CC_AGENT_CFG`; a check that taps the wizard refuses to run without them.
 
 ---
 

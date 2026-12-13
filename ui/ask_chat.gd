@@ -753,6 +753,10 @@ func _change(p: Dictionary) -> Control:
 		v.add_child(K.L(str(p.note), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	for ln in p.lines:
 		v.add_child(K.L(str(ln), t.fn, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	# A fill-in: the card as it goes on the sheet (ui/fill_card.gd).
+	for o in p.ops:
+		if str(o.get("op", "")) == "fill_in" and o.get("_built") is Dictionary:
+			v.add_child(load("res://ui/fill_card.gd").card(t, o._built.view))
 	# A portrait offer: show the picture itself (it's saved only after Yes).
 	for o in p.ops:
 		if str(o.get("op", "")) == "portrait" and desk().portrait_offers.has(str(o.get("url", ""))):

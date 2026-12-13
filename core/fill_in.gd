@@ -1,0 +1,565 @@
+# The wizard fills in a feature, feat or spell the free rules don't have (the user, 2026-12-12: "the
+# wizard, when filling in information, know and understand that it needs to fill it in, in a way
+# that the app works so that it can find and read the new info and make use of it").
+#
+# The wizard reads a page on the web, then asks for a `fill_in` change: the name, a short text in
+# its OWN words, the page it read, and the numbers the app runs (uses per rest, bonuses,
+# resistances, a spell's damage, save and area). Here that's checked and turned into the app's own
+# entries (features, modifiers, resources, spells), each marked with where it came from, so the
+# sheet shows "This information came from <site>". Only the player's Yes (or "Level up, add 1")
+# puts it on the sheet (core/agent_desk.gd).
+#
+# The line the user drew (2026-12-12): reading and then "making it our own words while keeping the
+# numbers and math the same". So a text that copies the page it came from is turned down.
+extends RefCounted
+
+const U := preload("res://core/util.gd")
+
+const TEXT_MAX := 700
+const COPY_RUN := 10  # this many words in a row, the same as on the page: copied, not own words
+
+# ---------- where it came from ----------
+
+# The site's name for the source line: "dnd5e.wikidot.com" (no "www.").
+static func site_of(url: String) -> String:
+	var u := url.strip_edges()
+	var i := u.find("://")
+	if i < 0:
+		return ""
+	var host := u.substr(i + 3).get_slice("/", 0).get_slice("?", 0).get_slice("#", 0).to_lower()
+	if host.begins_with("www."):
+		host = host.substr(4)
+	return host
+
+# The page the fill-in names must be one the wizard read through the app (pages: desk.pages).
+# A wizard with its own web tools (the relay to the owner's computer) names its own: checked = false.
+# Returns the page's link as read, or "" when it wasn't read.
+static func read_link(url: String, pages: Dictionary) -> String:
+	var u := url.strip_edges()
+	if pages.has(u):
+		return u
+	var want := _bare(u)
+	for k in pages:
+		if _bare(str(k)) == want:
+			return str(k)
+	return ""
+
+static func _bare(url: String) -> String:
+	var u := url.strip_edges().to_lower().get_slice("#", 0)
+	for p in ["https://", "http://"]:
+		if u.begins_with(p):
+			u = u.substr(p.length())
+	if u.begins_with("www."):
+		u = u.substr(4)
+	return u.trim_suffix("/")
+
+# ---------- own words ----------
+
+static func words(s: String) -> PackedStringArray:
+	var w := RegEx.create_from_string("[a-z0-9']+").search_all(s.to_lower())
+	var out := PackedStringArray()
+	for m in w:
+		out.append(m.get_string())
+	return out
+
+# Does the text share COPY_RUN words in a row with the page?
+static func copied(text: String, page: String) -> bool:
+	var a := words(text)
+	if a.size() < COPY_RUN:
+		return false
+	var b := words(page)
+	var runs := {}
+	for i in range(b.size() - COPY_RUN + 1):
+		runs[" ".join(b.slice(i, i + COPY_RUN))] = true
+	for i in range(a.size() - COPY_RUN + 1):
+		if runs.has(" ".join(a.slice(i, i + COPY_RUN))):
+			return true
+	return false
+
+# ---------- what the app runs (the catalogue the wizard writes to) ----------
+
+const Rules := preload("res://core/engine.gd")
+
+const KINDS := ["feature", "feat", "spell"]
+const FEATURE_KINDS := ["class", "species", "background", "feat", "option", "other"]
+const ACTIVATIONS := ["action", "bonus action", "reaction", "no action", "special", "minute", "hour"]
+const RESETS := ["short", "long", "dawn"]
+const DAMAGE := ["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"]
+const AOE := ["sphere", "cone", "cube", "line", "cylinder", "emanation"]
+const ORIGINS := ["Ranged", "Self", "Touch", "Sight", "Unlimited", "Special"]
+const BONUS_SUBS := ["saving-throws", "ability-checks", "passive-perception", "passive-investigation", "passive-insight",
+	"initiative", "hit-points-per-level", "armor-class", "armored-armor-class", "unarmored-armor-class", "speed",
+	"speed-walking", "weapon-attacks", "melee-weapon-attacks", "ranged-weapon-attacks", "spell-save-dc", "spell-attacks"]
+const SPEEDS := ["walking", "flying", "swimming", "climbing", "burrowing"]
+
+static func _skills() -> Array:
+	return Rules.SKILLS.map(func(s): return str(s[0]))
+
+static func _abil_full() -> Array:
+	return Rules.FULL.values()
+
+static func _is_slug(s: String) -> bool:
+	return s != "" and RegEx.create_from_string("^[a-z0-9]+(-[a-z0-9]+)*$").search(s) != null
+
+# "" when the app gives this modifier a meaning (core/engine.gd), else why not.
+static func mod_error(m) -> String:
+	if not (m is Dictionary):
+		return "a modifier must be an object"
+	var ty := str(m.get("type", "")).strip_edges().to_lower()
+	var sub := str(m.get("subType", "")).strip_edges().to_lower()
+	var full := _abil_full()
+	var skills := _skills()
+	var abil_sub := func(suffix: String) -> bool:
+		for a in full:
+			if sub == "%s-%s" % [a, suffix]:
+				return true
+		return false
+	var ok := false
+	match ty:
+		"bonus":
+			ok = sub in BONUS_SUBS or sub in skills or abil_sub.call("score") or abil_sub.call("saving-throws") or abil_sub.call("ability-checks") \
+				or (sub.begins_with("spell-damage-") and sub.substr(13) in DAMAGE)
+		"set":
+			ok = abil_sub.call("score") or sub == "unarmored-armor-class" or (sub.begins_with("innate-speed-") and sub.substr(13) in SPEEDS)
+		"set-base", "sense":
+			ok = sub in Rules.SENSES
+		"proficiency":
+			ok = abil_sub.call("saving-throws") or sub in skills or _is_slug(sub)
+		"expertise":
+			ok = sub in skills
+		"half-proficiency":
+			ok = sub in skills or sub == "ability-checks"
+		"resistance", "immunity", "vulnerability":
+			ok = sub in DAMAGE
+		"advantage", "disadvantage":
+			ok = sub in skills or sub == "initiative" or (_is_slug(sub) and str(m.get("restriction", "")).strip_edges() != "")
+		"language":
+			ok = _is_slug(sub)
+		_:
+			ok = _is_slug(ty) and sub in ["bonus-damage", "bonus-range"]  # one spell's own: {type: "eldritch-blast", subType: "bonus-damage"}
+	if not ok:
+		return "%s/%s isn't one the app uses" % [ty, sub]
+	var ab = m.get("ability")
+	if ab != null and not (str(ab) in Rules.ABILS):
+		return "ability must be one of str, dex, con, int, wis, cha"
+	var v = m.get("value")
+	if v != null and not (v is int or v is float):
+		return "value must be a number"
+	return ""
+
+# ---------- the wizard's format guide (tool fill_in_guide) ----------
+
+static func guide(ch: Dictionary) -> String:
+	var year := str(load("res://core/edition.gd").own(ch))
+	var casters := []
+	for c in U.ag(ch, "classes"):
+		if c.get("spellcasting") is Dictionary:
+			casters.append(str(c.get("name", "")))
+	return "\n".join([
+		"# Filling in a feature, feat or spell so the app can use it",
+		"This character uses the %s rules: use only %s sources and say so. Rules from the other year are different (2024 moved subclasses to level 3, changed feats and many spells)." % [year, year],
+		"",
+		"1. Read a page first: web_search, then web_fetch the best page. Any site is fine; the app writes \"This information came from <site>\" on the sheet from the page you name.",
+		"2. Then propose_change with one fill_in op per feature, feat or spell. The player sees each as a card and says Yes (or ticks it in the level-up window).",
+		"3. text: YOUR OWN WORDS, short (under %d characters): what it does, for a player at the table. Never paste the page: the app turns down a text that shares %d words in a row with the page you read. Keep every number exactly as the rules give it." % [TEXT_MAX, COPY_RUN],
+		"4. Put what the app can RUN in the fields below, not only in the text: the app reads no numbers from text.",
+		"",
+		"## fill_in op",
+		"{\"op\": \"fill_in\", \"kind\": \"feature\" | \"feat\" | \"spell\", \"name\": \"Radiant Soul\", \"source_url\": \"<the page you read>\", \"text\": \"<your own words>\", ...}",
+		"- A feature or feat: group (where it shows on the Features tab: \"Warlock 6\" for a class or subclass feature at that level, \"Feat\", or the species' name), feature_kind (class, species, background, feat, option: an invocation, a fighting style, a metamagic), activation (action, bonus action, reaction, no action, special: a bonus action or reaction puts it in the turn strip's lists), uses {max: a number, or \"prof\" (the proficiency bonus) or an ability (str…cha: its modifier, at least 1), reset: short | long | dawn} for a feature with limited uses (the app shows its uses and refills them on that rest), modifiers [...].",
+		"- A spell: level (0 for a cantrip), castingTime (\"1 action\", \"1 bonus action\", \"1 reaction\", \"1 minute\"), school, range {feet, origin: Ranged | Self | Touch | Sight | Unlimited}, area {shape: sphere | cone | cube | line | cylinder | emanation, size: feet} (the app places it on the map), components (\"V, S, M (a pinch of salt)\"), duration (\"Instantaneous\", \"Concentration, up to 1 minute\"), concentration (true/false), ritual, attack (melee | ranged) or save (str…cha), damage {dice: \"8d6\", type, per_slot: \"1d6\" (added for each slot level above the spell's), cantrip_grows: true (a cantrip's dice grow at levels 5, 11 and 17)}, healing (\"2d8\"). If the damage adds your spellcasting modifier, say \"8d6 + your spellcasting ability modifier\" in the text; if a save halves it, say \"half as much on a successful save\".%s" % (" Its class: one of %s (class)." % ", ".join(casters) if casters.size() else ""),
+		"",
+		"## modifiers the app uses (anything else stays as words)",
+		"Each {type, subType, value?, ability?, restriction?}; value is a number, ability (str…cha) adds that modifier.",
+		"- bonus: <ability>-score (strength-score…), saving-throws, <ability>-saving-throws, a skill (stealth, sleight-of-hand…), ability-checks, <ability>-ability-checks, passive-perception, initiative, hit-points-per-level (Tough: 2), armor-class, unarmored-armor-class, speed, weapon-attacks (to hit), spell-save-dc, spell-attacks, spell-damage-<damage type> (added to a spell's damage of that type, e.g. spell-damage-radiant with ability cha).",
+		"- set: <ability>-score (raises it to the value), unarmored-armor-class (10 + DEX + ability + value), innate-speed-flying / -swimming / -climbing / -burrowing / -walking (feet).",
+		"- sense: darkvision, blindsight, tremorsense, truesight (feet).",
+		"- proficiency: <ability>-saving-throws, a skill, an armor, weapon or tool (as a slug). expertise: a skill. half-proficiency: a skill or ability-checks.",
+		"- resistance / immunity / vulnerability: a damage type (%s)." % ", ".join(DAMAGE),
+		"- advantage / disadvantage: a skill or initiative; with restriction (\"against being frightened\") it's shown as a reminder.",
+		"- language: its name as a slug.",
+		"- One spell's own: {type: \"<spell name as a slug>\", subType: \"bonus-damage\" | \"bonus-range\"} (Agonizing Blast: eldritch-blast, bonus-damage, ability cha).",
+		"",
+		"When the player must choose something (an ability, a skill, a damage type), ask them in the chat first. Where you can't ask (the level-up window), leave the choice out and say so in one line.",
+	])
+
+# ---------- checking it, and making the app's entries ----------
+
+# A fill_in op → {ok, error?, kind, name, feature?, spell?, mods, resources, fill, view}.
+# pages: the desk's pages read (link → text); checked: false for a wizard with its own web tools
+# (the relay), whose page the app can't see.
+static func build(c: Dictionary, o: Dictionary, pages: Dictionary, checked := true) -> Dictionary:
+	var kind := str(o.get("kind", "")).strip_edges().to_lower()
+	if not kind in KINDS:
+		return _err("bad_kind", "kind must be feature, feat or spell")
+	var name := str(o.get("name", "")).strip_edges()
+	if name == "" or name.length() > 80:
+		return _err("bad_name", "give its name (under 80 characters)")
+	var text := str(o.get("text", "")).strip_edges()
+	if text == "" or text.length() > TEXT_MAX:
+		return _err("bad_text", "text: your own words, 1 to %d characters" % TEXT_MAX)
+	var url := str(o.get("source_url", "")).strip_edges()
+	if not (url.begins_with("http://") or url.begins_with("https://")) or site_of(url) == "":
+		return _err("no_source", "source_url: the link of the page you read (web_fetch it first)")
+	var page := ""
+	if checked:
+		var got := read_link(url, pages)
+		if got == "":
+			return _err("source_not_read", "read that page with web_fetch first, then give its link as source_url")
+		url = got
+		page = str(pages[got])
+		if copied(text, page):
+			return _err("copied", "the text copies the page: write it in your own words (keep the numbers)")
+	# Something with its own text already (from D&D Beyond or the free rules) isn't written over.
+	for e in U.ag(c, "spells" if kind == "spell" else "features"):
+		if e is Dictionary and str(e.get("name", "")).to_lower() == name.to_lower() and not (e.get("fill") is Dictionary) \
+				and plain_text(e.get("description")) != "":
+			return _err("has_text", "%s already has its text on the sheet; fill in only what has none" % name)
+	var fill := {"site": site_of(url), "url": url, "at": Time.get_date_string_from_system(), "read": checked}
+	var out := {"ok": true, "kind": kind, "name": name, "fill": fill, "mods": [], "resources": [], "text": text}
+	var chips := []
+	if kind == "spell":
+		var sp := _spell(c, o, name, text, fill)
+		if sp.has("error"):
+			return sp
+		out["spell"] = sp
+		chips = spell_chips(sp)
+	else:
+		var group := str(o.get("group", "")).strip_edges()
+		if group == "":
+			group = "Feat" if kind == "feat" else "Other"
+		var fk := str(o.get("feature_kind", "feat" if kind == "feat" else "class")).strip_edges().to_lower()
+		if not fk in FEATURE_KINDS:
+			fk = "feat" if kind == "feat" else "other"
+		var f := {"name": name, "source": group, "kind": fk, "description": text, "fill": fill}
+		var act := str(o.get("activation", "")).strip_edges().to_lower()
+		if act != "":
+			if not act in ACTIVATIONS:
+				return _err("bad_activation", "activation must be one of " + ", ".join(ACTIVATIONS))
+			f["activation"] = act
+		out["feature"] = f
+		var u = o.get("uses")
+		if u is Dictionary:
+			var r := _resource(c, u, name, group, text, act, fill)
+			if r.has("error"):
+				return r
+			out.resources.append(r)
+		var ms = o.get("modifiers", [])
+		if not (ms is Array):
+			return _err("bad_modifier", "modifiers must be a list")
+		for m in ms:
+			var e := mod_error(m)
+			if e != "":
+				return _err("bad_modifier", e + ". " + "Leave it out (say it in the text) if the app has no field for it.")
+			var mm := {"type": str(m.get("type", "")).strip_edges().to_lower(), "subType": str(m.get("subType", "")).strip_edges().to_lower(),
+				"value": m.get("value"), "ability": m.get("ability"), "restriction": m.get("restriction"),
+				"source": group, "from": name, "fillOf": name, "fill": fill}
+			out.mods.append(mm)
+		chips = feature_chips(c, f, out.resources, out.mods)
+	out["view"] = {"name": name, "group": str(out.spell.get("source", "Spell")) + (" · cantrip" if int(out.spell.level) == 0 else " · level %d" % int(out.spell.level)) if kind == "spell" else str(out.feature.source),
+		"text": text, "chips": chips, "site": fill.site}
+	return out
+
+static func plain_text(html) -> String:
+	var t := str(html) if html != null else ""
+	return RegEx.create_from_string("<[^>]+>").sub(t, "", true).strip_edges()
+
+static func _err(code: String, why: String) -> Dictionary:
+	return {"ok": false, "error": code, "why": why}
+
+static func _resource(c: Dictionary, u: Dictionary, name: String, group: String, text: String, act: String, fill: Dictionary) -> Dictionary:
+	var reset := str(u.get("reset", "")).strip_edges().to_lower()
+	if not reset in RESETS:
+		return _err("bad_uses", "uses.reset must be short, long or dawn")
+	var mx = u.get("max")
+	var from := ""
+	if mx is String:
+		from = str(mx).strip_edges().to_lower()
+		if not (from == "prof" or from in Rules.ABILS):
+			return _err("bad_uses", "uses.max: a number, \"prof\", or an ability (str…cha)")
+	elif not (mx is int or mx is float) or int(mx) < 1 or int(mx) > 20:
+		return _err("bad_uses", "uses.max: a number from 1 to 20, \"prof\", or an ability")
+	var r := {"name": name, "max": int(mx) if from == "" else 1, "used": 0, "reset": reset, "source": group, "description": text,
+		"activation": act, "fillOf": name, "fill": fill}
+	if from != "":
+		r["maxFrom"] = from
+		r.max = max_from(c, from)
+	return r
+
+# A counter's maximum from the proficiency bonus or an ability's modifier (at least 1).
+static func max_from(c: Dictionary, from: String) -> int:
+	if from == "prof":
+		var lv := 0
+		for k in U.ag(c, "classes"):
+			lv += int(U.num(k.get("level")))
+		return U.prof_bonus(lv)
+	var abil: Dictionary = Rules.compute(c).abilities
+	return maxi(1, int(abil[from].mod)) if abil.has(from) else 1
+
+static func _dice_ok(s: String) -> bool:
+	return RegEx.create_from_string("^\\d+d\\d+(\\s*[+-]\\s*\\d+)?$").search(s.strip_edges()) != null
+
+static func _spell(c: Dictionary, o: Dictionary, name: String, text: String, fill: Dictionary) -> Dictionary:
+	var lv = o.get("level")
+	if not (lv is int or lv is float) or int(lv) < 0 or int(lv) > 9:
+		return _err("bad_spell", "level: 0 (a cantrip) to 9")
+	var ct := str(o.get("castingTime", "")).strip_edges()
+	if ct == "":
+		return _err("bad_spell", "castingTime, e.g. \"1 action\"")
+	var casters := []
+	for k in U.ag(c, "classes"):
+		if k.get("spellcasting") is Dictionary:
+			casters.append(str(k.get("name", "")))
+	var cls := str(o.get("class", "")).strip_edges()
+	for k in casters:
+		if k.to_lower() == cls.to_lower():
+			cls = k
+	if not cls in casters:
+		cls = casters[0] if casters.size() else ""
+	var rg = o.get("range", {})
+	var rng := {"origin": "Ranged", "feet": 0, "aoeType": null, "aoeValue": null}
+	if rg is Dictionary:
+		rng.feet = maxi(0, int(U.num(rg.get("feet", 0))))
+		var org := str(rg.get("origin", "")).strip_edges()
+		for x in ORIGINS:
+			if x.to_lower() == org.to_lower():
+				rng.origin = x
+		if org == "" and rng.feet == 0:
+			rng.origin = "Self"
+	var ar = o.get("area")
+	if ar is Dictionary:
+		var shape := str(ar.get("shape", "")).strip_edges().to_lower()
+		var size := int(U.num(ar.get("size", 0)))
+		if not shape in AOE or size < 5 or size > 300:
+			return _err("bad_spell", "area: {shape: sphere | cone | cube | line | cylinder | emanation, size: 5 to 300 feet}")
+		rng.aoeType = U.title(shape)
+		rng.aoeValue = size
+	var atk := str(o.get("attack", "")).strip_edges().to_lower()
+	if atk != "" and not atk in ["melee", "ranged"]:
+		return _err("bad_spell", "attack: melee or ranged")
+	var sv := str(o.get("save", "")).strip_edges().to_lower()
+	if sv != "" and not sv in Rules.ABILS:
+		return _err("bad_spell", "save: str, dex, con, int, wis or cha")
+	var damage = null
+	var dm = o.get("damage")
+	if dm is Dictionary:
+		var dice := str(dm.get("dice", "")).strip_edges()
+		var ty := str(dm.get("type", "")).strip_edges().to_lower()
+		if not _dice_ok(dice) or not ty in DAMAGE:
+			return _err("bad_spell", "damage: {dice: \"8d6\", type: a damage type}")
+		damage = {"dice": dice, "type": ty, "scaling": null, "steps": []}
+		var per := str(dm.get("per_slot", "")).strip_edges()
+		if per != "" and int(lv) > 0:
+			if not _dice_ok(per):
+				return _err("bad_spell", "damage.per_slot: dice, e.g. \"1d6\"")
+			damage.scaling = "slot-level"
+			damage.steps = [{"level": 1, "dice": per}]
+		elif dm.get("cantrip_grows", false) == true and int(lv) == 0:
+			var m := RegEx.create_from_string("^(\\d+)d(\\d+)").search(dice)
+			if m != null:
+				damage.scaling = "character-level"
+				for i in 3:
+					damage.steps.append({"level": [5, 11, 17][i], "dice": "%dd%s" % [int(m.get_string(1)) * (i + 2), m.get_string(2)]})
+	var heal := str(o.get("healing", "")).strip_edges()
+	if heal != "" and not _dice_ok(heal):
+		return _err("bad_spell", "healing: dice, e.g. \"2d8\"")
+	return {"name": name, "level": int(lv), "school": str(o.get("school", "")).strip_edges().capitalize() if str(o.get("school", "")) != "" else null,
+		"source": cls, "ability": null, "prepared": true, "alwaysPrepared": false, "castingTime": ct, "range": rng,
+		"components": str(o.get("components", "")).strip_edges(), "duration": str(o.get("duration", "")).strip_edges(),
+		"concentration": o.get("concentration", false) == true, "ritual": o.get("ritual", false) == true,
+		"attack": atk if atk != "" else null, "save": sv if sv != "" else null, "damage": damage,
+		"healing": heal if heal != "" else null, "usesSlot": int(lv) > 0, "uses": null, "description": text, "srd": "mine", "fill": fill}
+
+# ---------- in words: what the app will use ----------
+
+static func mod_words(c: Dictionary, m: Dictionary) -> String:
+	var ty := str(m.get("type", ""))
+	var sub := str(m.get("subType", ""))
+	var v := U.num(m.get("value"))
+	var ab = m.get("ability")
+	var amount := ""
+	if ab != null and str(ab) in Rules.ABILS:
+		var mod := 0
+		if not c.is_empty():
+			var a: Dictionary = Rules.compute(c).abilities
+			mod = int(a[str(ab)].mod) if a.has(str(ab)) else 0
+		amount = "%s (%s)" % [U.signed(int(v) + mod), Rules.SHORT[str(ab)]]
+	else:
+		amount = U.signed(int(v))
+	match ty:
+		"resistance", "immunity", "vulnerability":
+			return "%s: %s" % [U.title(ty), sub]
+		"sense", "set-base":
+			return "%s %d ft" % [U.title(sub), int(v)]
+		"language":
+			return "Language: " + U.title(sub)
+		"proficiency", "expertise", "half-proficiency":
+			return "%s: %s" % [U.title(ty), U.title(sub)]
+		"advantage", "disadvantage":
+			return "%s on %s%s" % [U.title(ty), U.title(sub), (" " + str(m.restriction)) if str(m.get("restriction", "")).strip_edges() != "" and m.get("restriction") != null else ""]
+		"set":
+			if sub.begins_with("innate-speed-"):
+				return "%s speed %d ft" % [U.title(sub.substr(13)), int(v)]
+			return "%s %d" % [U.title(sub), int(v)]
+		"bonus":
+			if sub.begins_with("spell-damage-"):
+				return "%s to a spell's %s damage" % [amount, sub.substr(13)]
+			if sub == "hit-points-per-level":
+				return "%s hit points per level" % amount
+			if sub.ends_with("-score"):
+				return "%s %s score" % [amount, U.title(sub.trim_suffix("-score"))]
+			return "%s %s" % [amount, U.title(sub).replace("Armor Class", "AC")]
+	if sub == "bonus-damage":
+		return "%s to %s damage" % [amount, U.title(ty)]
+	if sub == "bonus-range":
+		return "+%d ft %s range" % [int(v), U.title(ty)]
+	return "%s %s" % [U.title(ty), U.title(sub)]
+
+static func feature_chips(c: Dictionary, f: Dictionary, res: Array, mods: Array) -> Array:
+	var out := []
+	var act := str(f.get("activation", ""))
+	if act in ["bonus action", "reaction", "action"]:
+		out.append({"bonus action": "In your bonus actions", "reaction": "A reaction", "action": "An action"}[act])
+	for r in res:
+		out.append("%d use%s per %s rest" % [int(r.max), "" if int(r.max) == 1 else "s", str(r.reset)] if r.reset != "dawn" else "%d use%s, back at dawn" % [int(r.max), "" if int(r.max) == 1 else "s"])
+	for m in mods:
+		out.append(mod_words(c, m))
+	return out
+
+static func spell_chips(sp: Dictionary) -> Array:
+	var out := []
+	var dm = sp.get("damage")
+	if dm is Dictionary:
+		out.append("%s %s" % [dm.dice, dm.type] + (" (+%s a slot)" % dm.steps[0].dice if str(dm.get("scaling", "")) == "slot-level" else "") + (" (grows)" if str(dm.get("scaling", "")) == "character-level" else ""))
+	if sp.get("healing") != null:
+		out.append("Heals " + str(sp.healing))
+	if sp.get("attack") != null:
+		out.append("%s spell attack" % U.title(sp.attack))
+	if sp.get("save") != null:
+		out.append("%s save" % Rules.SHORT[str(sp.save)])
+	var rg: Dictionary = sp.get("range", {})
+	if rg.get("aoeType") != null:
+		out.append("%d-ft %s on the map" % [int(rg.aoeValue), str(rg.aoeType).to_lower()])
+	if sp.get("concentration", false):
+		out.append("Concentration")
+	return out
+
+# The chips and site of something already on the sheet (the Features tab, a spell's card).
+static func view_of(c: Dictionary, kind: String, entry: Dictionary) -> Dictionary:
+	var fill: Dictionary = entry.get("fill", {}) if entry.get("fill") is Dictionary else {}
+	if kind == "spell":
+		return {"chips": spell_chips(entry), "site": str(fill.get("site", ""))}
+	var nm := str(entry.get("name", ""))
+	var res := U.ag(c, "resources").filter(func(r): return str(r.get("fillOf", "")) == nm)
+	var mods := U.ag(c, "modifiers").filter(func(m): return str(m.get("fillOf", "")) == nm)
+	return {"chips": feature_chips(c, entry, res, mods), "site": str(fill.get("site", ""))}
+
+# ---------- putting it on the sheet ----------
+
+# Puts a build on the character: a feature or spell of the same name is filled in (one with no
+# text, or an earlier fill-in) or added; its earlier fill-in modifiers and counter are replaced.
+# tag: a level-up's id, so − on that level takes it back (core/level_up.gd).
+static func put(c: Dictionary, b: Dictionary, tag := "") -> void:
+	var name := str(b.name)
+	for k in ["modifiers", "resources"]:
+		if not (c.get(k) is Array):
+			c[k] = []
+	var used := 0
+	for r in c.resources:
+		if str(r.get("fillOf", "")) == name:
+			used = int(U.num(r.get("used")))
+	c["modifiers"] = c.modifiers.filter(func(m): return str(m.get("fillOf", "")) != name)
+	c["resources"] = c.resources.filter(func(r): return str(r.get("fillOf", "")) != name)
+	for m in b.get("mods", []):
+		var mm: Dictionary = (m as Dictionary).duplicate(true)
+		if tag != "":
+			mm["levelUp"] = tag
+		c.modifiers.append(mm)
+	for r in b.get("resources", []):
+		var rr: Dictionary = (r as Dictionary).duplicate(true)
+		rr["used"] = mini(used, int(rr.max))
+		if tag != "":
+			rr["levelUp"] = tag
+		c.resources.append(rr)
+	if b.get("spell") is Dictionary:
+		_put_entry(c, "spells", b.spell, tag, ["prepared", "alwaysPrepared", "source", "ability", "uses", "usesSlot"])
+	elif b.get("feature") is Dictionary:
+		_put_entry(c, "features", b.feature, tag, ["source", "kind", "level", "levelUp"])
+	regrow(c)
+
+static func _put_entry(c: Dictionary, key: String, e: Dictionary, tag: String, keep: Array) -> void:
+	if not (c.get(key) is Array):
+		c[key] = []
+	var nw: Dictionary = e.duplicate(true)
+	if tag != "":
+		nw["levelUp"] = tag
+	for i in c[key].size():
+		var old = c[key][i]
+		if old is Dictionary and str(old.get("name", "")).to_lower() == str(e.name).to_lower():
+			# Its place on the sheet stays (a feat stays a feat, a spell stays prepared).
+			for k in keep:
+				if old.has(k) and old[k] != null and str(old[k]) != "":
+					nw[k] = old[k]
+			c[key][i] = nw
+			return
+	c[key].append(nw)
+
+# Counters whose maximum follows the proficiency bonus or an ability (after a level-up, a new score).
+static func regrow(c: Dictionary) -> void:
+	for r in U.ag(c, "resources"):
+		if str(r.get("maxFrom", "")) != "":
+			r["max"] = max_from(c, str(r.maxFrom))
+			r["used"] = mini(int(U.num(r.get("used"))), int(r.max))
+
+# Takes a fill-in off again (the feature or spell, its modifiers and counter).
+static func remove(c: Dictionary, name: String) -> void:
+	for k in ["features", "spells"]:
+		c[k] = U.ag(c, k).filter(func(e): return not (str(e.get("name", "")) == name and e.get("fill") is Dictionary))
+	for k in ["modifiers", "resources"]:
+		c[k] = U.ag(c, k).filter(func(e): return str(e.get("fillOf", "")) != name)
+
+# After a Refresh from D&D Beyond (core/refresh.gd): the wizard's fill-ins stay, unless D&D Beyond
+# now has that feature or spell with its own text (then D&D Beyond's wins). A level-up's own come
+# back with the level-up (LevelUp.replay), so they're left to it.
+static func carry(old: Dictionary, out: Dictionary) -> void:
+	for pair in [["features", "feature"], ["spells", "spell"]]:
+		for e in U.ag(old, pair[0]):
+			if not (e.get("fill") is Dictionary) or str(e.get("levelUp", "")) != "":
+				continue
+			var nm := str(e.get("name", ""))
+			var theirs := U.ag(out, pair[0]).filter(func(x): return str(x.get("name", "")).to_lower() == nm.to_lower())
+			if theirs.size() and str(theirs[0].get("description", "")).strip_edges() != "":
+				continue
+			var b := {"name": nm, "mods": U.ag(old, "modifiers").filter(func(m): return str(m.get("fillOf", "")) == nm),
+				"resources": U.ag(old, "resources").filter(func(r): return str(r.get("fillOf", "")) == nm)}
+			b[pair[1]] = e
+			put(out, b)
+
+# ---------- asking ----------
+
+# The question for the level-up window (ui/level_up.gd): what the free rules don't have at this level.
+static func levelup_question(ch: Dictionary, p: Dictionary, also: Array) -> String:
+	var who := str(U.dg(ch, "identity").get("name", "This character"))
+	var year := str(load("res://core/edition.gd").own(ch))
+	var asks := []
+	if str(p.get("sub_note", "")) != "":
+		asks.append("what %s gives at %s level %d (only that level's new features)" % [p.sub, p["class"], int(p.to)])
+	asks.append_array(also)
+	var lines := [
+		"[From the app's level-up window, not typed by the player] %s (the %s rules) is levelling up: %s %d → %d%s." % [who, year, p["class"], int(p.from), int(p.to), (", subclass " + str(p.sub)) if str(p.sub) != "" else ""],
+		"The app has the free rules' class features already. Look up %s on the web (%s rules only)." % ["; and ".join(asks), year],
+		"Call fill_in_guide first for the format. Then one propose_change with a fill_in op for each new feature (group \"%s %d\"; a feat: group \"Feat\"). The player ticks them in the level-up window." % [p["class"], int(p.to)],
+		"If nothing is new at this level, say so in one line and propose nothing.",
+	]
+	if str(load("res://core/agent_prefs.gd").value("kind", "")) == "relay":
+		lines.append("\n" + guide(ch))
+	return "\n".join(lines)
+
+# The "Fill in with the wizard" question for one feature, feat or spell on the sheet.
+static func fill_question(ch: Dictionary, kind: String, name: String, where := "") -> String:
+	var year := str(load("res://core/edition.gd").own(ch))
+	var what: String = {"feature": "feature", "feat": "feat", "spell": "spell"}.get(kind, "feature")
+	var q := "Please fill in my %s \"%s\"%s (%s rules) so the app can use it. Call fill_in_guide first, read a page about it, then ask me with a fill_in change." % [what, name, (" (" + where + ")") if where != "" else "", year]
+	if str(load("res://core/agent_prefs.gd").value("kind", "")) == "relay":
+		q += "\n\n" + guide(ch)
+	return q
