@@ -209,7 +209,9 @@ func _claim_fill() -> void:
 	if not c.get("on", false):
 		var over := "The claim is over. " + ("You took %s: in your Gear." % _and(took) if took.size() else "You took nothing this time.")
 		_claim_box.add_child(K.P({"fill": Color(t.text, 0.06), "radius": 12}, K.L(over, t.fb, 15 * z, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), [14 * z, 10 * z, 14 * z, 10 * z]))
-		_claim_box.add_child(_taken_line(c, z))
+		var gone := _taken_line(c, z)
+		if gone != null:
+			_claim_box.add_child(gone)
 		_buttons.add_child(K.center(_button("On my sheet", true, z, close, "OnMySheet")))
 		return
 	var banner := _banner(c, mine, z)
