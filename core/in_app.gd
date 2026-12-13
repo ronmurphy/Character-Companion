@@ -5,6 +5,12 @@
 #   teleport {ft}: your token to a square within ft on the map, no movement spent (Misty Step: 30).
 #     The sheet's cast starts it (ui/sheet.gd _cast, TableNet.start_jump); the map lights the
 #     squares (ui/map_view.gd _draw_reach, ui/table_map.gd _start).
+#   buff {who, up, mods, adv, dis, bless, haste, against, cond, breaks, pick, choose, temp_turn,
+#     hp_up, text; "2014" / "2024": what that year says instead}: what the spell does to its targets,
+#     on their sheets while it lasts (core/item_play.gd, the Status card's SPELLS ON YOU; the user,
+#     2026-12-13: "the in app tag system works for items and such having its effects applied").
+#     The caster picks who ("Who is it for?", up to who, and up more a slot level above), a damage
+#     type (pick) or a form (choose); each target's own device builds it from its own rules year.
 # Read once, at the first ask (Reload on the DM's monsters reads it again). A name matches in any case.
 # The app's own file is built in; the DM's or player's own, in_app.json beside their monsters.json
 # (the user, 2026-12-09: "we already have a outside file that is read in, the monsters.json, we
@@ -13,7 +19,7 @@
 extends RefCounted
 
 const FILE := "res://data/in_app.json"
-const VERBS := ["teleport", "extra", "instead"]
+const VERBS := ["teleport", "extra", "instead", "buff"]
 const Monsters := preload("res://core/monsters.gd")
 
 static var _data := {}
@@ -66,6 +72,20 @@ static func steps(section: String, name: String) -> Array:
 static func monster_steps(st: Dictionary, a: Dictionary) -> Array:
 	var own: Array = (a.get("in_app", []) as Array).filter(func(s): return s is Dictionary and str(s.get("do", "")) in VERBS) if a.get("in_app") is Array else []
 	return own + steps("monsters", "%s: %s" % [str(st.get("name", "")), str(a.get("name", ""))])
+
+# What a spell does to its targets for a rules year ({} when it does nothing the app counts): the
+# buff step with the year's own fields over it, "2014" and "2024" left out.
+static func buff_of(name: String, year: String) -> Dictionary:
+	for s in steps("spells", name):
+		if str(s.do) == "buff":
+			var out: Dictionary = (s as Dictionary).duplicate(true)
+			var own = out.get("2024" if year == "2024" else "2014")
+			out.erase("2014")
+			out.erase("2024")
+			if own is Dictionary:
+				out.merge(own, true)
+			return out
+	return {}
 
 # How far a spell teleports you, in feet (0: it doesn't).
 static func teleport_ft(name: String) -> int:

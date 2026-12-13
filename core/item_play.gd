@@ -15,6 +15,7 @@ extends RefCounted
 const U := preload("res://core/util.gd")
 const Edition := preload("res://core/edition.gd")
 const ItemRules := preload("res://core/item_rules.gd")
+const InApp := preload("res://core/in_app.gd")
 
 # An entry's fields (all optional), by family, under "all" and a year ("2014" / "2024" add to or
 # replace "all"'s):
@@ -177,7 +178,69 @@ static func _put(ch: Dictionary, list: Array) -> void:
 
 static func entry_of(ch: Dictionary, r: Dictionary) -> Dictionary:
 	var y := str(r.get("year", year_of(ch)))
-	return switch_entry(str(r.fam), y) if str(r.get("kind", "")) == "switch" else potion_entry(str(r.fam), y)
+	match str(r.get("kind", "")):
+		"switch":
+			return switch_entry(str(r.fam), y)
+		"spell":
+			return spell_fx(r)
+	return potion_entry(str(r.fam), y)
+
+# ---------- spells on you (data/in_app.json "buff", core/in_app.gd) ----------
+# A spell's effect on this character, from their own cast or another player's: {key, kind "spell",
+# name (the spell), fam (the same), year (this character's rules), by (the caster's name), from
+# (the caster's device; "" this one), level, pick, choose, mod (the caster's spellcasting modifier:
+# Heroism), hp (Aid's), conc (the spell, when it ends with the caster's concentration), at, fight,
+# round, rounds, hours}. Its numbers come from this device's own in_app.json, for this character's
+# year (a 2014 character sees the 2014 rules, whoever cast it).
+static func spell_fx(r: Dictionary) -> Dictionary:
+	var e := InApp.buff_of(str(r.get("name", "")), str(r.get("year", "2014")))
+	var ch_ = e.get("choose")
+	if ch_ is Dictionary and str(r.get("choose", "")) != "" and ch_.get(str(r.choose)) is Dictionary:
+		e.merge(ch_[str(r.choose)], true)
+	return e
+
+# Put a spell's effect on (one of a kind at a time: cast again, it starts over). Returns what's said
+# about a condition it gave.
+static func add_spell(ch: Dictionary, r: Dictionary) -> String:
+	r["kind"] = "spell"
+	r["fam"] = str(r.get("name", ""))
+	r["year"] = year_of(ch)
+	if not r.has("key"):
+		r["key"] = "sp:%s:%d" % [str(r.name), Time.get_ticks_usec()]
+	if int(r.get("at", 0)) <= 0:
+		r["at"] = int(Time.get_unix_time_from_system())
+	var e := spell_fx(r)
+	if e.is_empty():
+		return ""
+	_put(ch, records(ch).filter(func(x): return not (str(x.get("kind", "")) == "spell" and str(x.get("name", "")) == str(r.name))) + [r])
+	return _cond_on(ch, e)
+
+# A caster's concentration on it ended (their device says, or this one's own): it ends here.
+# from: the caster's device ("" this one). Names ended.
+static func end_spell(ch: Dictionary, name: String, from: String) -> Array:
+	var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("conc", "")) == name and str(r.get("from", "")) == from)
+	if gone.is_empty():
+		return []
+	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	_conds_after(ch, gone)
+	return gone.map(func(r): return str(r.name))
+
+# This character's own concentration moved on: what it held on them ends.
+static func conc_check(ch: Dictionary, conc_now: String) -> Array:
+	var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("conc", "")) != "" and str(r.get("from", "")) == "" and str(r.conc) != conc_now)
+	if gone.is_empty():
+		return []
+	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	_conds_after(ch, gone)
+	return gone.map(func(r): return str(r.name))
+
+# Temporary hit points at the start of your turn (Heroism: the caster's spellcasting modifier).
+static func turn_temp(ch: Dictionary) -> int:
+	var n := 0
+	for r in records(ch):
+		if str(r.get("kind", "")) == "spell" and str(spell_fx(r).get("temp_turn", "")) != "":
+			n = maxi(n, int(r.get("mod", 0)))
+	return n
 
 # The switches this character has, usable now (equipped, or carried for the broom and the gem;
 # attuned when it needs it): [{id, name, fam, e, on}], in the gear's order.
@@ -338,6 +401,8 @@ static func mods(ch: Dictionary) -> Array:
 		if int(r.get("score", 0)) > 0:
 			rows.append(["set", "strength-score", int(r.score)])
 		for row in rows:
+			if row.size() > 2 and str(row[1]) == "hit-points" and int(r.get("hp", 0)) > 0:
+				row = [row[0], row[1], int(r.hp)]  # Aid: 5, and 5 more a slot level above 2nd
 			out.append(ItemRules._mod(row, str(r.name), false))
 	return out
 
@@ -391,6 +456,12 @@ static func fire_on(ch: Dictionary, it: Dictionary) -> bool:
 static func text_of(ch: Dictionary, r: Dictionary) -> String:
 	var e := entry_of(ch, r)
 	var t := str(e.get("text", ""))
+	if str(r.get("kind", "")) == "spell":
+		if t.contains("%s"):
+			t = t % (str(r.get("pick", "")).to_lower() if str(r.get("pick", "")) != "" else "one damage type")
+		elif t.contains("%d"):
+			t = t % (int(r.get("hp", 5)) if r.has("hp") else int(r.get("mod", 0)))
+		return t + ((" (from %s)" % str(r.by)) if str(r.get("by", "")) != "" else "")
 	if e.get("pick", false):
 		return t % (str(r.get("pick", "")).to_lower() if str(r.get("pick", "")) != "" else "one damage type (the DM's choice)")
 	if e.get("score", false):

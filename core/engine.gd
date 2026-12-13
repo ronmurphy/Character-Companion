@@ -239,6 +239,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 	hp_parts.append({"label": "CON modifier x %d levels" % level, "value": own_con * level})
 	for m in x.find("bonus", "hit-points-per-level"):
 		hp_parts.append({"label": x.src(m) + " x %d" % level, "value": x.mval(m) * level})
+	for m in x.find("bonus", "hit-points"):  # Aid: 5 more (a spell on you, core/item_play.gd)
+		hp_parts.append({"label": x.src(m), "value": x.mval(m)})
 	var hp_max := U.num(hp.override) if hp.get("override") != null else total(hp_parts)
 	if hp.get("override") != null:
 		hp_parts.append({"label": "Override", "value": "= " + U.ns(hp.override)})
@@ -284,6 +286,11 @@ static func compute(ch: Dictionary) -> Dictionary:
 		else:
 			ac_parts.append({"label": shield.name, "value": U.num(shield.armor.ac)})
 	ac_parts += x.bonus_parts(["armor-class"])
+	# An AC it can't be below (Barkskin: 16 in 2014, 17 in 2024): the difference, as a part.
+	for m in x.find("set", "minimum-armor-class"):
+		var now := int(total(ac_parts))
+		if int(x.mval(m)) > now:
+			ac_parts.append({"label": "%s: at least %d" % [x.src(m), int(x.mval(m))], "value": int(x.mval(m)) - now})
 	var armor_class := {"total": int(total(ac_parts)), "parts": ac_parts}
 	var ov := U.dg(ch, "overrides")
 	if ov.get("ac") != null:

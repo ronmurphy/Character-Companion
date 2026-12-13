@@ -1,7 +1,393 @@
 {
-	"_about": "What the app does when a spell is used, beyond rolling it (the user's idea, 2026-12-09). Each spell's name, then its steps; a step's \"do\" is one of the app's own verbs (core/in_app.gd VERBS): the file names verbs and holds no code. Free rules (SRD 5.1 / 5.2) only.",
+	"_about": "What the app does when a spell is used, beyond rolling it (the user's idea, 2026-12-09). Each spell's name, then its steps; a step's \"do\" is one of the app's own verbs (core/in_app.gd VERBS): the file names verbs and holds no code. Free rules (SRD 5.1 / 5.2) only. \"buff\" puts what a spell does to its targets on their sheets while it lasts (core/item_play.gd): who (targets), up (one more per slot level above the spell's), mods (as an item's modifiers), adv / dis, bless, haste, against, cond, breaks, pick (the caster picks a damage type), choose (the caster picks a form), temp_turn, hp_up, text; \"2014\" / \"2024\" hold what that year's rules say instead.",
 	"spells": {
-		"Misty Step": [{"do": "teleport", "ft": 30}],
-		"Dimension Door": [{"do": "teleport", "ft": 500}]
+		"Misty Step": [
+			{
+				"do": "teleport",
+				"ft": 30
+			}
+		],
+		"Dimension Door": [
+			{
+				"do": "teleport",
+				"ft": 500
+			}
+		],
+		"Bless": [
+			{
+				"do": "buff",
+				"who": 3,
+				"up": 1,
+				"bless": true,
+				"text": "Blessed: +1d4 on your attack rolls and saving throws."
+			}
+		],
+		"Shield of Faith": [
+			{
+				"do": "buff",
+				"who": 1,
+				"mods": [
+					[
+						"bonus",
+						"armor-class",
+						2
+					]
+				],
+				"text": "+2 AC."
+			}
+		],
+		"Mage Armor": [
+			{
+				"do": "buff",
+				"who": 1,
+				"mods": [
+					[
+						"set",
+						"unarmored-armor-class",
+						3
+					]
+				],
+				"text": "While you wear no armor, your base AC is 13 + your Dexterity modifier. Putting armor on ends it."
+			}
+		],
+		"Barkskin": [
+			{
+				"do": "buff",
+				"who": 1,
+				"2014": {
+					"mods": [
+						[
+							"set",
+							"minimum-armor-class",
+							16
+						]
+					],
+					"text": "Your AC can't be less than 16, whatever armor you wear."
+				},
+				"2024": {
+					"mods": [
+						[
+							"set",
+							"minimum-armor-class",
+							17
+						]
+					],
+					"text": "Your AC is 17 if it's lower than that."
+				}
+			}
+		],
+		"Longstrider": [
+			{
+				"do": "buff",
+				"who": 1,
+				"up": 1,
+				"mods": [
+					[
+						"bonus",
+						"speed",
+						10
+					]
+				],
+				"text": "+10 ft speed."
+			}
+		],
+		"Haste": [
+			{
+				"do": "buff",
+				"who": 1,
+				"haste": true,
+				"adv": [
+					[
+						"save",
+						"dex"
+					]
+				],
+				"mods": [
+					[
+						"bonus",
+						"armor-class",
+						2
+					],
+					[
+						"multiply",
+						"speed-walking",
+						2
+					]
+				],
+				"2014": {
+					"text": "Hasted: +2 AC, advantage on Dexterity saves, double speed, and one more action each turn (one weapon attack, Dash, Disengage, Hide or Use an Object). When it ends, you can't move or act until after your next turn."
+				},
+				"2024": {
+					"text": "Hasted: +2 AC, Advantage on Dexterity saves, double Speed, and one more action each turn (one attack, Dash, Disengage, Hide or Utilize). When it ends, you're Incapacitated with Speed 0 until the end of your next turn."
+				}
+			}
+		],
+		"Aid": [
+			{
+				"do": "buff",
+				"who": 3,
+				"mods": [
+					[
+						"bonus",
+						"hit-points",
+						5
+					]
+				],
+				"hp_up": 5,
+				"text": "Your hit point maximum and current hit points are %d higher."
+			}
+		],
+		"Heroism": [
+			{
+				"do": "buff",
+				"who": 1,
+				"mods": [
+					[
+						"immunity",
+						"frightened",
+						null
+					]
+				],
+				"temp_turn": "mod",
+				"text": "Immune to being frightened, and temporary hit points (%d) at the start of each of your turns.",
+				"2024": {
+					"up": 1
+				}
+			}
+		],
+		"Fly": [
+			{
+				"do": "buff",
+				"who": 1,
+				"up": 1,
+				"mods": [
+					[
+						"set",
+						"innate-speed-flying",
+						60
+					]
+				],
+				"text": "A flying speed of 60 ft. In the air when it ends: you fall."
+			}
+		],
+		"Spider Climb": [
+			{
+				"do": "buff",
+				"who": 1,
+				"mods": [
+					[
+						"set",
+						"innate-speed-climbing",
+						"walk"
+					]
+				],
+				"text": "You climb walls and ceilings, hands free, with a climbing speed equal to your walking speed.",
+				"2024": {
+					"up": 1
+				}
+			}
+		],
+		"Darkvision": [
+			{
+				"do": "buff",
+				"who": 1,
+				"2014": {
+					"mods": [
+						[
+							"sense",
+							"darkvision",
+							60
+						]
+					],
+					"text": "Darkvision 60 ft."
+				},
+				"2024": {
+					"mods": [
+						[
+							"sense",
+							"darkvision",
+							150
+						]
+					],
+					"text": "Darkvision 150 ft."
+				}
+			}
+		],
+		"Blur": [
+			{
+				"do": "buff",
+				"who": 0,
+				"against": true,
+				"text": "Attacks against you have disadvantage (not from one that sees by blindsight or truesight)."
+			}
+		],
+		"Protection from Energy": [
+			{
+				"do": "buff",
+				"who": 1,
+				"pick": [
+					"Acid",
+					"Cold",
+					"Fire",
+					"Lightning",
+					"Thunder"
+				],
+				"text": "Resistance to %s damage."
+			}
+		],
+		"Stoneskin": [
+			{
+				"do": "buff",
+				"who": 1,
+				"2014": {
+					"mods": [
+						[
+							"resistance",
+							"nonmagical-bludgeoning",
+							null
+						],
+						[
+							"resistance",
+							"nonmagical-piercing",
+							null
+						],
+						[
+							"resistance",
+							"nonmagical-slashing",
+							null
+						]
+					],
+					"text": "Resistance to nonmagical bludgeoning, piercing and slashing damage."
+				},
+				"2024": {
+					"mods": [
+						[
+							"resistance",
+							"bludgeoning",
+							null
+						],
+						[
+							"resistance",
+							"piercing",
+							null
+						],
+						[
+							"resistance",
+							"slashing",
+							null
+						]
+					],
+					"text": "Resistance to bludgeoning, piercing and slashing damage."
+				}
+			}
+		],
+		"Pass without Trace": [
+			{
+				"do": "buff",
+				"who": 6,
+				"mods": [
+					[
+						"bonus",
+						"stealth",
+						10
+					]
+				],
+				"text": "+10 to Dexterity (Stealth) checks, and no tracks."
+			}
+		],
+		"Invisibility": [
+			{
+				"do": "buff",
+				"who": 1,
+				"up": 1,
+				"cond": "Invisible",
+				"2014": {
+					"breaks": [
+						"attack",
+						"cast"
+					],
+					"text": "Invisible, with what you wear and carry, until you attack or cast a spell."
+				},
+				"2024": {
+					"breaks": [
+						"attack",
+						"cast",
+						"damage"
+					],
+					"text": "Invisible until you make an attack roll, deal damage or cast a spell."
+				}
+			}
+		],
+		"Greater Invisibility": [
+			{
+				"do": "buff",
+				"who": 1,
+				"cond": "Invisible",
+				"text": "Invisible, with what you wear and carry, even while you attack or cast."
+			}
+		],
+		"Enlarge/Reduce": [
+			{
+				"do": "buff",
+				"who": 1,
+				"choose": {
+					"Enlarge": {
+						"adv": [
+							[
+								"check",
+								"str"
+							],
+							[
+								"save",
+								"str"
+							]
+						],
+						"weapon_dice": "1d4",
+						"text": "Enlarged: one size larger, advantage on Strength checks and saves, +1d4 damage with your weapons."
+					},
+					"Reduce": {
+						"dis": [
+							[
+								"check",
+								"str"
+							],
+							[
+								"save",
+								"str"
+							]
+						],
+						"text": "Reduced: one size smaller, disadvantage on Strength checks and saves, 1d4 less damage with your weapons (at least 1)."
+					}
+				}
+			}
+		],
+		"See Invisibility": [
+			{
+				"do": "buff",
+				"who": 0,
+				"text": "You see invisible creatures and objects, and into the Ethereal Plane."
+			}
+		],
+		"Death Ward": [
+			{
+				"do": "buff",
+				"who": 1,
+				"text": "The first time you'd drop to 0 hit points, you drop to 1 instead, and the spell ends (or it stops an instant death)."
+			}
+		],
+		"Freedom of Movement": [
+			{
+				"do": "buff",
+				"who": 1,
+				"text": "Difficult terrain doesn't slow you, and magic can't paralyze or restrain you or slow you down."
+			}
+		],
+		"Protection from Evil and Good": [
+			{
+				"do": "buff",
+				"who": 1,
+				"text": "Aberrations, celestials, elementals, fey, fiends and undead have disadvantage attacking you, and can't charm, frighten or possess you."
+			}
+		]
 	}
 }

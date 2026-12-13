@@ -205,6 +205,11 @@ checked against every item's text): the turn's Cast a spell (FROM YOUR ITEMS), U
 the item's card cast them through `sheet.gd cast_from_item`, which adds the free rules' spell to the
 character's spells for the cast only (`item: {…}`: its DC, attack bonus, charges) and runs `_cast`.
 A spell with `item` is never the character's own: skip it in lists of their spells.
+What a spell does to its targets (Bless, Shield of Faith, Haste, Mage Armor, Aid…) is the "buff"
+verb in `data/in_app.json`, by year: the sheet's `_buff_cast` asks who it's for, puts it on you
+(`ItemPlay.add_spell`, SPELLS ON YOU in Status) or sends it to a player's device
+(`TableNet.send_buff`), which builds it from its own file and rules year; the caster's
+concentration ending ends it everywhere (`_conc_watch`, `buff_end`). New effects: data first.
 
 **On the device**
 

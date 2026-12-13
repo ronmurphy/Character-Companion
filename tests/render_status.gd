@@ -53,6 +53,13 @@ func _run() -> void:
 			load("res://core/effects.gd").set_on(ch, "Rage", true)
 		if spec in ["items", "itemrow"]:  # items in play (core/item_play.gd): a lit Flame Tongue, boots off, two potions drunk
 			give_items(ch)
+		if spec == "spells":  # spells on you (data/in_app.json "buff"): Sela's Bless and Aid, your own Shield of Faith
+			var IP = load("res://core/item_play.gd")
+			Play.end_concentration(ch)
+			Play.concentrate(ch, "Shield of Faith")
+			IP.add_spell(ch, {"name": "Bless", "level": 1, "by": "Sela", "from": "dev-sela", "conc": "Bless", "rounds": 10})
+			IP.add_spell(ch, {"name": "Aid", "level": 2, "by": "Sela", "from": "dev-sela", "hp": 5, "hours": 8.0})
+			IP.add_spell(ch, {"name": "Shield of Faith", "level": 1, "from": "", "conc": "Shield of Faith", "hours": 0.17})
 		if spec == "many":  # all 18 at once: two rows of 9
 			for c in Play.CONDITIONS:
 				Play.set_condition(ch, c, true)
@@ -69,7 +76,7 @@ func _run() -> void:
 		for i in 4:
 			await process_frame
 		match spec:
-			"menu", "rage", "items": sh._status_menu()
+			"menu", "rage", "items", "spells": sh._status_menu()
 			"cond": sh._cond_info("Poisoned")
 			"roll":
 				Play.set_condition(ch, "Poisoned", false)

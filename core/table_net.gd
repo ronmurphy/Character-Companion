@@ -890,6 +890,58 @@ func clear_log() -> void:
 # attacker's (a player's, or the DM's for a monster: ui/opp_card.gd); its answer comes back here.
 signal opp_answered(a: Dictionary)  # {id, yes}
 
+# A spell's effect for another player (ui/sheet.gd _buff_cast; data/in_app.json "buff"): their
+# device puts it on their sheet, from its own in_app.json and their rules year; one held by the
+# caster's concentration ends there when it does (_conc_watch).
+var _buff_sent := {}  # a concentration spell → the devices it went to
+var _conc_was := ""
+
+func send_buff(to_dev: String, rec: Dictionary) -> void:
+	if to_dev == "":
+		return
+	if str(rec.get("conc", "")) != "":
+		if not _buff_sent.has(str(rec.conc)):
+			_buff_sent[str(rec.conc)] = []
+		if not (to_dev in _buff_sent[str(rec.conc)]):
+			_buff_sent[str(rec.conc)].append(to_dev)
+	_route(to_dev, {"t": "buff", "rec": rec})
+
+func _conc_watch() -> void:
+	if ch.is_empty() or is_dm_profile(ch):
+		return
+	var now := str(load("res://core/play.gd").concentration(ch))
+	if now == _conc_was:
+		return
+	if _conc_was != "" and _buff_sent.has(_conc_was):
+		for dev in _buff_sent[_conc_was]:
+			_route(str(dev), {"t": "buff_end", "spell": _conc_was})
+		_buff_sent.erase(_conc_was)
+	_conc_was = now
+	if load("res://core/item_play.gd").conc_check(ch, now).size():
+		_saved()
+		if is_inside_tree():
+			get_tree().call_group("cc_sheets", "outside_hit", 0)
+
+func _buff_in(from: String, r) -> void:
+	if not (r is Dictionary) or ch.is_empty() or is_dm_profile(ch):
+		return
+	var IP = load("res://core/item_play.gd")
+	var name := str(r.get("name", "")).substr(0, 60)
+	if load("res://core/in_app.gd").buff_of(name, IP.year_of(ch)).is_empty():
+		return  # nothing this device's rules count for it
+	var rec := {"name": name, "level": clampi(int(r.get("level", 0)), 0, 9), "by": str(r.get("by", "")).substr(0, 40),
+		"pick": str(r.get("pick", "")).substr(0, 20), "choose": str(r.get("choose", "")).substr(0, 20), "mod": clampi(int(r.get("mod", 0)), -5, 10),
+		"conc": str(r.get("conc", "")).substr(0, 60), "from": from, "at": int(Time.get_unix_time_from_system()),
+		"fight": str(r.get("fight", "")).substr(0, 40), "round": maxi(0, int(r.get("round", 0))), "rounds": clampi(int(r.get("rounds", 0)), 0, 10),
+		"hours": clampf(float(r.get("hours", 0)), 0.0, 24.0)}
+	if r.has("hp"):
+		rec["hp"] = clampi(int(r.hp), 0, 50)
+	var said: String = IP.add_spell(ch, rec)
+	_saved()
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+	say("buff", "%s's %s: %s%s" % [rec.by if rec.by != "" else "A player", name, IP.text_of(ch, rec).get_slice(" (from", 0), (" " + said) if said != "" else ""], 10.0)
+
 func opp_ask(to_dev: String, q: Dictionary) -> void:
 	_route(to_dev, {"t": "opp_ask", "q": q})
 
@@ -941,6 +993,15 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				load("res://ui/opp_card.gd").open(get_tree(), self, q)
 		"opp_said":
 			opp_answered.emit({"id": str(m.get("id", "")), "yes": m.get("yes", false) == true})
+		"buff":
+			_buff_in(from, m.get("rec"))
+		"buff_end":
+			var gone: Array = load("res://core/item_play.gd").end_spell(ch, str(m.get("spell", "")).substr(0, 60), from) if not ch.is_empty() else []
+			if gone.size():
+				_saved()
+				if is_inside_tree():
+					get_tree().call_group("cc_sheets", "outside_hit", 0)
+				say("buff", "%s ended: its caster stopped concentrating." % str(gone[0]), 6.0)
 		"hit":
 			# From the DM; or a player's area spell that caught this one (ui/area_place.gd), whose
 			# save this device rolls (take_hit).
@@ -2506,6 +2567,12 @@ func _buzz_turn() -> void:
 	if is_my_turn():
 		_buzzed = _turn_key()
 		_turn_ms = Time.get_ticks_msec()
+		# Heroism on you: temporary hit points at the start of your turn (core/item_play.gd).
+		var tt: int = load("res://core/item_play.gd").turn_temp(ch)
+		if tt > 0 and load("res://core/play.gd").give_temp(ch, tt):
+			_saved()
+			if is_inside_tree():
+				get_tree().call_group("cc_sheets", "outside_hit", 0)
 		Buzz.buzz(get_tree(), "turn")
 		load("res://core/sfx.gd").play(get_tree(), "turn")
 		return
@@ -4185,6 +4252,7 @@ func _process(_d: float) -> void:
 		_check_sheet()
 		_fight_tick()
 		_remind_tick(now0)
+		_conc_watch()
 		_shape_tick()
 		_aura_tick()
 		_summon_tick()

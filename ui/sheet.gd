@@ -332,7 +332,7 @@ func status_list() -> Array:
 	for n in Effects.active(ch):
 		out.append({"key": str(Effects.TOGGLES.get(n, {}).get("icon", "effect")), "name": "Raging" if n == "Rage" else n, "col": FX_COL, "info": _fx_info.bind(n)})
 	# Items in play (core/item_play.gd): switched on, or drunk and lasting. What has run out goes first.
-	if ItemPlay.prune(ch, _fight_id(), _fight_round()).size():
+	if ItemPlay.prune(ch, _fight_id(), _fight_round()).size() or ItemPlay.conc_check(ch, Play.concentration(ch)).size():
 		_changed_quiet.call_deferred()
 	for r in ItemPlay.records(ch):
 		var word := str(ItemPlay.entry_of(ch, r).get("state", "")) if str(r.kind) == "switch" else ItemPlay.time_line(ch, r, _fight_id(), _fight_round())
@@ -538,6 +538,13 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 	# switch on, and the potions drunk that still last.
 	var sws := ItemPlay.switches(ch)
 	var pots := ItemPlay.records(ch).filter(func(r): return str(r.kind) == "potion")
+	var spl := ItemPlay.records(ch).filter(func(r): return str(r.kind) == "spell")
+	if spl.size():
+		# Spells on you (data/in_app.json "buff"): what each does, how long, End.
+		v.add_child(K.L("SPELLS ON YOU", t.fb, 11, t.text2))
+		v.add_child(_chip_flow(spl.map(func(r):
+			var tl := ItemPlay.time_line(ch, r, _fight_id(), _fight_round())
+			return _toggle(str(r.name) + ((" · " + tl) if tl != "" else ""), true, t.success, _item_on_info.bind(str(r.key)), "concentration" if str(r.get("conc", "")) != "" else "effect"))))
 	if sws.size() or pots.size():
 		v.add_child(K.L("ITEMS IN PLAY", t.fb, 11, t.text2))
 		var chips := []
@@ -3217,6 +3224,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if sp.get("concentration"):
 		var was := Play.concentrate(ch, str(sp.name), _fight_id())
 		lines.append(["Concentrating on %s%s" % [sp.name, " (%s ends)" % was if was != "" else ""], t.success])
+	lines.append_array(await _buff_cast(i, sp, got))  # what it does to its targets (data/in_app.json "buff")
 	# inApp tags (the user's idea, 2026-12-08): a mark asks who it's on (its dice only on that one);
 	# a lasting one (Divine Favor in 5.2) stays on until it's ended or this fight is over.
 	var tg := SrdSpells.tags(ch, str(sp.name))
@@ -3477,6 +3485,62 @@ func rail_cast(i: int) -> void:
 				"No level %d slots left. Cast it with a higher slot?" % int(s.spells[i].level), btns))
 			return
 	_cast(i, lv if lv > 0 and ch.spells[i].get("uses") == null else -1)
+
+# What a spell does to its targets (data/in_app.json "buff", core/item_play.gd; the user, 2026-12-13:
+# "the in app tag system works for items and such having its effects applied, we need for that to
+# be kept up"): who it's for first ("Who is it for?": you, the players near, creatures on the map;
+# up to its number, more with a higher slot), the caster's pick of a damage type or a form, then on
+# each one's sheet: yours here, a player's sent to their device (TableNet.send_buff), a creature's
+# the DM's to count. Lines for the cast's message.
+func _buff_cast(i: int, sp: Dictionary, got: int) -> Array:
+	var fx := InApp.buff_of(str(sp.name), _rules())
+	if fx.is_empty():
+		return []
+	var base := int(sp.get("level", 0))
+	var lv := maxi(got, base)
+	var most := int(fx.get("who", 1)) + int(fx.get("up", 0)) * maxi(0, lv - base)
+	var targets := [{"kind": "me", "name": "You"}]
+	if most > 0 and HealPick.reach_of(sp) > 0 and is_inside_tree():
+		var hr: Dictionary = await HealPick.ask(get_tree(), t, ch, "%s · %s" % [sp.name, str(fx.get("text", "")).get_slice(":", 0)], HealPick.reach_of(sp), most)
+		if hr.has("cancel"):
+			return [["%s: on nobody (the picker was closed)" % sp.name, t.text2]]
+		targets = hr.get("to", [])
+	var pick := ""
+	if fx.get("pick") is Array:
+		pick = await _ask_type(str(sp.name), fx.pick, str(ch.spells[i].get("lastType", "")) if i < U.ag(ch, "spells").size() else "", {}, "which type?", "Your pick: its resistance is to that type.")
+		if i < U.ag(ch, "spells").size() and pick != "":
+			ch.spells[i]["lastType"] = pick
+	var choose := ""
+	if fx.get("choose") is Dictionary:
+		choose = await _ask_type(str(sp.name), (fx.choose as Dictionary).keys(), "", {}, "which?", "Enlarge for a friend, Reduce for a foe.")
+	var rounds := SrdSpells.rounds_of(str(sp.get("duration", "")))
+	var ab := str(sp.get("computed", {}).get("ability", "")) if sp.get("computed") is Dictionary else ""
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var rec := {"name": str(sp.name), "level": lv, "by": str(U.dg(ch, "identity").get("name", "")), "pick": pick, "choose": choose,
+		"mod": int(s.abilities[ab].mod) if s.abilities.has(ab) else 0, "conc": str(sp.name) if sp.get("concentration") else "",
+		"at": int(Time.get_unix_time_from_system()), "fight": _fight_id(), "round": maxi(0, _fight_round()),
+		"rounds": rounds if rounds <= 10 else 0, "hours": float(rounds) / 600.0 if rounds > 10 else 0.0}
+	if int(fx.get("hp_up", 0)) > 0:
+		rec["hp"] = 5 + int(fx.hp_up) * maxi(0, lv - base)
+	var out := []
+	var others := []
+	for tg in targets:
+		match str(tg.get("kind", "")):
+			"me":
+				var mine: Dictionary = rec.duplicate()
+				mine["from"] = ""
+				mine["by"] = ""
+				var said := ItemPlay.add_spell(ch, mine)
+				out.append(["On you: " + ItemPlay.text_of(ch, mine) + ((" " + said) if said != "" else ""), t.success])
+			"player":
+				if net != null and net.role != "":
+					net.send_buff(str(tg.get("id", "")), rec)
+					others.append(str(tg.get("name", "")))
+			_:
+				out.append(["%s: the DM counts it (not a player's sheet)" % str(tg.get("name", "")), t.text2])
+	if others.size():
+		out.append(["Sent to %s's sheet%s" % [" and ".join(others), "s" if others.size() > 1 else ""], t.success])
+	return out
 
 # Cast a spell from an item (core/item_spells.gd; the user's picks A and C, 2026-12-13): the free
 # rules' spell joins the character's spells for the cast (the item's DC and attack bonus, its

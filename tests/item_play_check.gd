@@ -165,6 +165,60 @@ func spell_table(y: String) -> void:
 		var o: Array = ItemSpells.options(ch).filter(func(x): return str(x.id) == sc)
 		ok("2014 Staff of Charming: its 10 charges put on it", o.size() == 3 and int(o[0].max) == 10 and Play.item(ch, sc).charges is Dictionary, o.map(func(x): return [x.spell, x.max]))
 
+# Spells on you (data/in_app.json "buff", core/item_play.gd add_spell; the user, 2026-12-13): the
+# numbers they change, by the character's year; ending with the caster's concentration.
+func spell_buffs(y: String) -> void:
+	var ch := hero(y)
+	var c0 := Rules.compute(ch)
+	var ac0 := int(c0.armorClass.total)
+	var sp := func(name: String, more := {}) -> Dictionary:
+		var r := {"name": name, "level": 1, "by": "Sela", "from": "dev-sela", "conc": "", "rounds": 0, "hours": 1.0}
+		r.merge(more, true)
+		return r
+	ItemPlay.add_spell(ch, sp.call("Bless", {"conc": "Bless", "rounds": 10}))
+	ok(y + " Bless on you: its d4", ItemPlay.bless(ch) == "Bless")
+	ItemPlay.add_spell(ch, sp.call("Shield of Faith", {"conc": "Shield of Faith"}))
+	ok(y + " Shield of Faith: +2 AC", int(Rules.compute(ch).armorClass.total) == ac0 + 2, Rules.compute(ch).armorClass)
+	ItemPlay.add_spell(ch, sp.call("Longstrider"))
+	ok(y + " Longstrider: walk 40", speed(Rules.compute(ch), "walk") == 40)
+	ItemPlay.add_spell(ch, sp.call("Aid", {"hp": 10, "level": 3, "hours": 8.0}))
+	ok(y + " Aid at level 3: 10 more hit points", int(Rules.compute(ch).hitPoints.max) == int(c0.hitPoints.max) + 10, [Rules.compute(ch).hitPoints.max, c0.hitPoints.max])
+	ItemPlay.add_spell(ch, sp.call("Protection from Energy", {"pick": "Fire", "conc": "Protection from Energy"}))
+	ok(y + " Protection from Energy (Fire): resistance to fire", "Fire" in Rules.compute(ch).defenses.resistances)
+	# Sela's concentration moves on: hers end; this character's own (none here) stay.
+	ok(y + " the caster's concentration ends: Bless goes, from her device only", ItemPlay.end_spell(ch, "Bless", "dev-other").is_empty() and ItemPlay.end_spell(ch, "Bless", "dev-sela") == ["Bless"] and ItemPlay.bless(ch) == "")
+	# Barkskin by year: 2014 at least 16, 2024 at least 17 (AC 12 here: DEX 14, no armour).
+	ItemPlay.end_spell(ch, "Shield of Faith", "dev-sela")
+	ItemPlay.add_spell(ch, sp.call("Barkskin", {"conc": "Barkskin" if y == "2014" else ""}))
+	ok(y + " Barkskin: AC %d" % (16 if y == "2014" else 17), int(Rules.compute(ch).armorClass.total) == (16 if y == "2014" else 17), Rules.compute(ch).armorClass)
+	Play.long_rest(ch)
+	ok(y + " a long rest ends them all", ItemPlay.records(ch).filter(func(r): return str(r.kind) == "spell").is_empty() and speed(Rules.compute(ch), "walk") == 30)
+	# Mage Armor (no armour): 13 + DEX.
+	ItemPlay.add_spell(ch, sp.call("Mage Armor", {"hours": 8.0}))
+	ok(y + " Mage Armor: 13 + DEX (15)", int(Rules.compute(ch).armorClass.total) == 15, Rules.compute(ch).armorClass)
+	# Stoneskin: 2014 halves only nonmagical blows; 2024 any.
+	ItemPlay.add_spell(ch, sp.call("Stoneskin", {"conc": "Stoneskin"}))
+	ok(y + " Stoneskin: a mundane club's 10 halved", int(Play.after_defenses(ch, 10, "bludgeoning", false)[0]) == 5)
+	ok(y + " Stoneskin: a magic club's 10 %s" % ("not halved (2014: nonmagical only)" if y == "2014" else "halved too"), int(Play.after_defenses(ch, 10, "bludgeoning", true)[0]) == (10 if y == "2014" else 5))
+	# Heroism: temporary hit points of the caster's modifier at your turn's start.
+	ItemPlay.add_spell(ch, sp.call("Heroism", {"mod": 3, "conc": "Heroism", "rounds": 10}))
+	ok(y + " Heroism: 3 temp HP a turn, immune to Frightened", ItemPlay.turn_temp(ch) == 3 and Play.immune_to(ch, "Frightened") != "", [ItemPlay.turn_temp(ch), Play.immune_to(ch, "Frightened")])
+	# Your own concentration: what it held on you ends when it moves on.
+	ItemPlay.add_spell(ch, {"name": "Haste", "level": 3, "from": "", "conc": "Haste", "rounds": 10})
+	ok(y + " your own Haste on you", ItemPlay.haste(ch) == "Haste")
+	ok(y + " your concentration moved to Bless: Haste ends", ItemPlay.conc_check(ch, "Bless") == ["Haste"] and ItemPlay.haste(ch) == "")
+	# Cast through the sheet (Blur: on you only, nothing asked): on the Status card's list.
+	ch.spells = [load("res://core/srd_spells.gd").find("Blur", y)]
+	ch.spells[0]["prepared"] = true
+	var sh = load("res://ui/sheet.gd").new()
+	sh.setup(ch)
+	root.add_child(sh)
+	await process_frame
+	var lines: Array = await sh._buff_cast(0, sh.s.spells[0], 2)
+	ok(y + " Blur cast: on you, attacks against you at disadvantage", lines.size() == 1 and str(lines[0][0]).begins_with("On you:") and ItemPlay.against(ch) == ["Blur"], lines)
+	sh.queue_free()
+	await process_frame
+
 func _init() -> void:
 	for y in ["2014", "2024"]:
 		var ch := hero(y)
@@ -327,6 +381,7 @@ func _init() -> void:
 	for y in ["2014", "2024"]:
 		await item_spells(y)
 		spell_table(y)
+		await spell_buffs(y)
 
 	print("item_play: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)

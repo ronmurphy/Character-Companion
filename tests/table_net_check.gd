@@ -381,6 +381,13 @@ func _run() -> void:
 		await _wait(func(): return str(net.fight.cur) != was, 4000)
 	ok("Fight: Prone wears off after the host's turn, sheet too", await _wait(func(): return not PlayF.has_condition(net.sheet_for("aaaa"), "Prone") and kh_e.call()[0].conds.is_empty(), 10000), [kh_e.call()[0].conds, net.fight.round])
 	ok("Fight: the history tells it", net.combat_log.any(func(x): return str(x.get("text", "")).contains("Prone wore off")), net.combat_log.map(func(x): return x.get("text", "")))
+	# A spell on another player (data/in_app.json "buff"; 2026-12-13): Bless sent to the host's
+	# character goes on its sheet; the caster's concentration ending takes it off.
+	var buffed := func(): return (net.sheet_for("aaaa").get("state", {}).get("itemsOn", []) as Array).any(func(r): return r is Dictionary and str(r.get("name", "")) == "Bless" and str(r.get("by", "")) == "Snag")
+	net.send_buff("aaaa", {"name": "Bless", "level": 1, "by": "Snag", "conc": "Bless", "rounds": 10, "fight": str(net.fight.get("id", "")), "round": int(net.fight.get("round", 0))})
+	ok("Buff: Bless reaches the host's sheet", await _wait(buffed, 8000), net.sheet_for("aaaa").get("state", {}).get("itemsOn"))
+	net._route("aaaa", {"t": "buff_end", "spell": "Bless"})
+	ok("Buff: the caster's concentration ends: gone from their sheet", await _wait(func(): return not buffed.call(), 8000), net.sheet_for("aaaa").get("state", {}).get("itemsOn"))
 	# The DM's Undo after Next, and Make it their turn (Gabe at the game, 2026-12-11).
 	var was_cur := str(net.fight.cur)
 	var was_round := int(net.fight.round)

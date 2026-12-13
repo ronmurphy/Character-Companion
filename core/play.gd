@@ -160,6 +160,8 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false)
 		return [n / 2, cut + sep + "resistant to " + ty.to_lower()]
 	if not magic and "Nonmagical Damage" in def.get("resistances", []):
 		return [n / 2, cut + sep + "resistant to nonmagical damage"]
+	if not magic and ("Nonmagical " + ty) in def.get("resistances", []):  # 2014's Stoneskin: nonmagical bludgeoning…
+		return [n / 2, cut + sep + "resistant to nonmagical " + ty.to_lower()]
 	if ty in def.get("vulnerabilities", []):
 		return [n * 2, cut + sep + "vulnerable to " + ty.to_lower()]
 	return [n, cut]
