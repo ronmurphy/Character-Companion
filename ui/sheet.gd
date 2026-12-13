@@ -1286,7 +1286,7 @@ func _roll_attack(a: Dictionary) -> void:
 	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
 		return
-	var h: Array = await _hit_roll(int(a.toHit) + _hit_vs(a), "%s to hit" % a.name)
+	var h: Array = await _hit_roll(int(a.toHit) + _hit_vs(a), "%s to hit" % a.name, a)
 	if h.is_empty():
 		return
 	Play.count_use(ch, "a:" + str(a.name))
@@ -1301,8 +1301,8 @@ func _roll_attack(a: Dictionary) -> void:
 # d20 + bonus for an attack: ["Hit: d20 (14) + 5 = 19  natural 20!", 19, the d20, lines before it].
 # Advantage or disadvantage (conditions, or the one set for the next roll) rolls two d20s;
 # the line before says both numbers and why.
-func _hit_roll(bonus: int, title := "Attack") -> Array:
-	var r: Array = await _d20("attack", "", bonus, title, "", _target_fx())
+func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
+	var r: Array = await _d20("attack", "", bonus, title, "", _target_fx(a))
 	if r.is_empty():
 		return []
 	return ["Hit: " + r[0], r[1], r[2], r[3]]
@@ -1312,20 +1312,46 @@ func _hit_roll(bonus: int, title := "Attack") -> Array:
 # farther disadvantage; Restrained, Stunned, Paralyzed, Unconscious, Blinded advantage; Invisible,
 # Dodging disadvantage (Grappled changes nothing for the attacker). My target in the fight, from
 # my token; {} with no fight or no target.
-func _target_fx() -> Dictionary:
+# a: the attack (a weapon's or a spell's): a ranged one (a bow, a thrown dagger past its reach, a
+# ranged spell) has disadvantage past its normal range and with a living enemy beside you (both
+# years); its own disFrom (a Heavy weapon: core/engine.gd) counts in a fight or not.
+func _target_fx(a := {}) -> Dictionary:
+	var own: Array = a.get("disFrom", []) if a.get("disFrom") is Array else []
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or not TargetPick.wanted(get_tree()):
-		return {}  # off my turn (an opportunity attack): not my last target's conditions
+		return {"dis": own} if own.size() else {}  # off my turn (an opportunity attack): not my last target's conditions
 	var tg: Dictionary = net.my_target()
 	if tg.is_empty():
-		return {}
-	var conds: Array = load("res://core/fight.gd").entry(net.fight, str(tg.get("id", ""))).get("conds", [])
-	if conds.is_empty():
-		return {}
+		return {"dis": own} if own.size() else {}
+	var Fight = load("res://core/fight.gd")
+	var conds: Array = Fight.entry(net.fight, str(tg.get("id", ""))).get("conds", [])
 	var f := TargetPick.table_toks(get_tree())
 	var gap := TargetPick.gap(f.toks[f.mine], tg) if f.mine >= 0 else 1
 	var r: Dictionary = load("res://core/attack_mode.gd").mode([], conds, gap, false, str(tg.get("name", "the target")))
-	return {"adv": r.adv, "dis": r.dis}
+	var dis: Array = own + r.dis
+	var sq := maxi(1, int(net.grid_feet()))
+	var reach := TargetPick.attack_reach(a) if not a.is_empty() else 5
+	var ranged: bool = a.get("ranged", false) == true or (str(a.get("kind", "")) == "weapon" and str(a.get("notes", "")).contains("Thrown") and gap * sq > (10 if str(a.get("notes", "")).contains("Reach") else 5))
+	if ranged and f.mine >= 0:
+		if str(a.get("kind", "")) == "weapon" and gap * sq > reach:
+			dis.append("%s is past your normal range (%d ft)" % [str(tg.get("name", "the target")), reach])
+		var me: Dictionary = f.toks[f.mine]
+		var walls := TargetPick.walls_of(f)
+		for tk in f.toks:
+			if not (tk is Dictionary) or not TargetPick._monster(tk) or (tk.has("hp") and int(tk.hp) <= 0) or TargetPick.gap(me, tk) > 1 or TargetPick.walled(walls, me, tk):
+				continue
+			var tc: Array = Fight.entry(net.fight, str(tk.get("id", ""))).get("conds", []).map(func(c): return str(c.get("n", "")) if c is Dictionary else str(c))
+			if tc.any(func(c): return c in Play.INCAPACITATING):
+				continue
+			dis.append("%s is within 5 ft of you (a ranged attack)" % str(tk.get("name", "an enemy")))
+			break
+	if r.adv.is_empty() and dis.is_empty():
+		return {}
+	return {"adv": r.adv, "dis": dis}
+
+# A spell's attack as _target_fx reads it: ranged unless it's Touch (or Self).
+static func _spell_aim(sp: Dictionary) -> Dictionary:
+	return {"kind": "spell", "name": str(sp.get("name", "")), "ranged": TargetPick.spell_reach(sp) > 5}
 
 # A d20 roll: [text "d20 (14) + 5 = 19", total, the d20 that counts, lines [[text, Color]...]
 # to show before it (advantage, disadvantage, exhaustion, an automatic fail)].
@@ -1390,7 +1416,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 	var at: String = (" → " + str(tg0.get("name", ""))) if opp else await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
 		return
-	var h: Array = await _hit_roll(int(a.toHit) + _hit_vs(a), a.name)
+	var h: Array = await _hit_roll(int(a.toHit) + _hit_vs(a), a.name, a)
 	if h.is_empty():
 		return
 	Play.count_use(ch, "a:" + str(a.name))
@@ -2972,7 +2998,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	var later_dice := ""  # a spell whose damage isn't rolled now: its dice, for the notice and the history
 	var multi: bool = sp.computed.damage != null and upcast_note(sp, got) != ""
 	if sp.get("attack") != null and not multi:
-		var h: Array = await _hit_roll(int(sp.computed.toHit), "%s to hit" % sp.name)
+		var h: Array = await _hit_roll(int(sp.computed.toHit), "%s to hit" % sp.name, _spell_aim(sp))
 		if h.is_empty():
 			h = ["Hit: not rolled", 0, 0, []]  # no number then: the DM would read 0 as a miss
 		else:
@@ -2994,7 +3020,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			if sp.get("attack") != null:
 				# Each ray is its own attack; a one-roll advantage counts for all of them.
 				var keep := Play.next_roll(ch)
-				var h: Array = await _hit_roll(int(sp.computed.toHit), "%s, attack %d" % [sp.name, k + 1])
+				var h: Array = await _hit_roll(int(sp.computed.toHit), "%s, attack %d" % [sp.name, k + 1], _spell_aim(sp))
 				if h.is_empty():
 					h = ["Hit: —", 0, 0, []]
 				Play.set_next_roll(ch, keep)

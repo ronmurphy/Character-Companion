@@ -438,6 +438,20 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var atk := {"name": it.name, "kind": "weapon", "toHit": int(total(parts)), "parts": parts, "proficient": is_prof,
 			"damage": str(U.orv(w.get("damage"), "")) + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), "")),
 			"notes": ", ".join(notes)}
+		if w.get("attack") == "ranged":
+			atk["ranged"] = true  # a ranged weapon (a thrown one is ranged only when thrown: ui/sheet.gd _target_fx)
+		# Heavy: 2014, a Small creature has disadvantage with it; 2024, a melee one without Strength 13,
+		# a ranged one without Dexterity 13.
+		if "Heavy" in props:
+			var hv := ""
+			if Edition.is_2024(ch):
+				var need := "dex" if w.get("attack") == "ranged" else "str"
+				if int(abilities[need].score) < 13:
+					hv = "a Heavy weapon, %s under 13" % ("Dexterity" if need == "dex" else "Strength")
+			elif str(U.dg(ch, "identity").get("size", "")) in ["Small", "Tiny"]:
+				hv = "a Heavy weapon, and you're %s" % str(U.dg(ch, "identity").size)
+			if hv != "":
+				atk["disFrom"] = [hv]
 		var rides := ItemRules.riders(it, Edition.of(ch))  # Flame Tongue's fire, Holy Avenger on undead (ui/sheet.gd _rider_roll)
 		if rides.size():
 			atk["riders"] = rides

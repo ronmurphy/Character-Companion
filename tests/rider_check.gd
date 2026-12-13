@@ -127,6 +127,27 @@ func _run() -> void:
 	r = await sh._rider_roll(md, false)
 	eq("Mace of Disruption at a zombie: 2d6 radiant and the DM's note (the save)", r.lines.size() == 2 and str(r.lines[1][0]).contains("DC 15 Wisdom"), r.lines)
 	ch.maps[0].tokens.pop_back()
+	# Ranged attacks on your turn (ui/sheet.gd _target_fx): a living enemy beside you, past the normal
+	# range (both years); a Heavy weapon's own disadvantage (core/engine.gd disFrom).
+	net.fight = {"on": true, "id": "f9", "round": 1, "cur": "me1", "list": [{"id": "me1", "name": "Tamsin", "dev": net.device_id(), "conds": []},
+		{"id": "g1", "name": "Goblin", "conds": []}, {"id": "g2", "name": "Goblin 2", "conds": []}]}
+	ch.maps[0].tokens[1].hp = 7
+	ch.maps[0].tokens[0].target = "g2"
+	var bowa := {"name": "Shortbow", "kind": "weapon", "ranged": true, "notes": "Simple, Ammunition, Two-Handed, Range (80/320)"}
+	var fx: Dictionary = sh._target_fx(bowa)
+	eq("a bow with Goblin beside you: disadvantage", fx.get("dis", []).any(func(x): return str(x).begins_with("Goblin is within 5 ft")), fx)
+	eq("a sword (melee): none", sh._target_fx({"name": "Longsword", "kind": "weapon", "notes": "Martial, Versatile (1d10)"}).is_empty())
+	ch.maps[0].tokens[1].hp = 0
+	eq("Goblin down: none", sh._target_fx(bowa).is_empty(), sh._target_fx(bowa))
+	ch.maps[0].tokens[2].c = 20
+	fx = sh._target_fx(bowa)
+	eq("95 ft with a shortbow (80/320): long range", fx.get("dis", []).any(func(x): return str(x).contains("past your normal range (80 ft)")), fx)
+	var dag := {"name": "Dagger", "kind": "weapon", "notes": "Simple, Finesse, Light, Thrown, Range (20/60)"}
+	ch.maps[0].tokens[2].c = 7
+	eq("a dagger thrown 30 ft (20/60): long range", sh._target_fx(dag).get("dis", []).size() == 1, sh._target_fx(dag))
+	ch.maps[0].tokens[2].c = 3
+	eq("a Heavy weapon's own disadvantage", sh._target_fx({"name": "Maul", "kind": "weapon", "disFrom": ["a Heavy weapon, Strength under 13"]}).get("dis", []).size() == 1)
+	net.fight = {}
 	net.role = ""
 	# A lasting Divine Favor (2024) on a 2024 character: on in the fight it was cast in only.
 	var c24 := {"meta": {"rules": "2024"}, "spells": [{"name": "Divine Favor", "level": 1, "description": "<p>x</p>"}]}

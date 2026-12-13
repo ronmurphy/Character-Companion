@@ -320,6 +320,18 @@ func weapon_riders(y: String) -> void:
 		and dr[0].type == ("" if y == "2014" else "force"), dr)
 	ok("%s Mace of Smiting: +2 more to hit on a construct only" % y, ItemRules.hit_vs("Mace of Smiting", "construct") == 2 and ItemRules.hit_vs("Mace of Smiting", "humanoid") == 0
 		and ItemRules.hit_vs("Mace of Smiting", "") == 0 and ItemRules.hit_vs("Longsword", "construct") == 0)
+	# Heavy: 2014, a Small creature; 2024, a melee one without Strength 13 (Tess has 14: none; at 12: yes).
+	var hv := hero(y)
+	wear(hv, "Greatsword")
+	var g0: Dictionary = attack(Rules.compute(hv), "Greatsword")
+	hv.abilities.str.base = 12
+	var g1: Dictionary = attack(Rules.compute(hv), "Greatsword")
+	hv.identity["size"] = "Small"
+	var g2: Dictionary = attack(Rules.compute(hv), "Greatsword")
+	if y == "2024":
+		ok("2024 Heavy: STR 14 none, STR 12 disadvantage", not g0.has("disFrom") and g1.get("disFrom", []).size() == 1, [g0.get("disFrom"), g1.get("disFrom")])
+	else:
+		ok("2014 Heavy: Medium none (even STR 12), Small disadvantage", not g1.has("disFrom") and g2.get("disFrom", []) == ["a Heavy weapon, and you're Small"], [g1.get("disFrom"), g2.get("disFrom")])
 	# Every magic weapon whose text deals extra damage has its rider (ammunition aside: not an attack).
 	var md: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/srd_magic_items.json"))
 	var re := RegEx.create_from_string("(?i)extra [^.]*damage")
