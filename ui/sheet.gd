@@ -682,9 +682,10 @@ func _heroic_reroll() -> void:
 # action list opens them too, and marks it: ui/turn_ui.gd _wild_shape).
 func wild_shape() -> void:
 	# The status menu under it closes: the beasts are a card of their own.
-	for c in overlay.get_children():
-		if c is ColorRect:
-			c.queue_free()
+	for layer in [overlay, pop_layer()]:
+		for c in layer.get_children():
+			if c is ColorRect:
+				c.queue_free()
 	WildShape.open(get_tree(), t, ch, _shape_said)
 
 func _shape_said(r: Dictionary) -> void:
@@ -2066,7 +2067,7 @@ func _toast(title: String, detail, total, seconds := 4.0) -> void:
 		big.add_child(K.L(str(total), t.fn, 34, t.accent))
 	var v := K.HB(14, [words, K.center_v(big)])
 	var card := K.P(t.sheet, v, [16, 10, 16, 10])
-	var host: Control = toast_host if is_instance_valid(toast_host) and toast_host.is_visible_in_tree() else overlay
+	var host: Control = toast_host if is_instance_valid(toast_host) and toast_host.is_visible_in_tree() else pop_layer()
 	var w: float = host.size.x if host != overlay else size.x
 	var holder := MarginContainer.new()
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2119,13 +2120,24 @@ func _kb_h() -> float:
 	var kb := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
 	return kb * get_viewport_rect().size.y / maxf(1.0, DisplayServer.window_get_size().y)
 
+# Where a question or a roll message goes: this sheet's own layer, or over the upright Map screen
+# while it covers the sheet (ui/table_map.gd pops; the user, 2026-12-13, Jenna's Shield of Faith
+# from the Bonus action on the map: "the modal needs to be topmost of the upright mode phone map").
+func pop_layer() -> Control:
+	if not area:
+		var m = load("res://ui/table_map.gd").open_by(self)
+		if m != null and m.is_inside_tree():
+			return m.pops()
+	return overlay
+
 func _sheet(content: Control) -> Control:
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.03, 0.05, 0.55)
 	K.full(dim)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	dim.add_to_group("cc_popup")  # the intro tour (ui/tour.gd) waits while one is open
-	overlay.add_child(dim)
+	var layer := pop_layer()
+	layer.add_child(dim)
 	var card := K.P(t.sheet, content, [20, 16, 20, 22])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	var holder := MarginContainer.new()
@@ -2139,8 +2151,8 @@ func _sheet(content: Control) -> Control:
 	# Above the turn strip when it's over this screen (the tablet, 2026-12-07: "Cast it with a
 	# higher slot?" opened with its buttons under the strip).
 	var over_strip := func():
-		if is_instance_valid(holder) and is_inside_tree():
-			var area := overlay.get_global_rect()
+		if is_instance_valid(holder) and is_inside_tree() and is_instance_valid(layer):
+			var area := layer.get_global_rect()
 			var top := INF
 			for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
 				top = minf(top, tu.covered_top(area))
@@ -4573,7 +4585,7 @@ func _gear_save() -> void:
 func _close_pop() -> void:
 	if is_instance_valid(_pop_v):
 		var n: Node = _pop_v
-		while n != null and not (n is ColorRect and n.get_parent() == overlay):
+		while n != null and not (n is ColorRect and n.is_in_group("cc_popup")):  # its dim, here or over the Map screen
 			n = n.get_parent()
 		if n != null:
 			n.queue_free()

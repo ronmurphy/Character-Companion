@@ -72,4 +72,48 @@ func _init() -> void:
 		TU.pick_sheet(self, ch).rail_cast(at)
 		await process_frame
 		ok("the sheet comes out of the corner with the question on it", tb.rail_open and tb.slid and _seen(root, "Cast it with a higher slot?"), [tb.rail_open, tb.slid])
+		await _upright(ch, at)
 	quit(1 if fails else 0)
+
+# A phone held upright at a table, the Map screen (ui/table_map.gd) open over the sheet (2026-12-13,
+# Jenna: Bonus action > Shield of Faith > Cast showed nothing on the map; ‹ found the question
+# waiting on the sheet under it): the question, and a roll message, come over the map.
+func _upright(ch: Dictionary, at: int) -> void:
+	for n in get_nodes_in_group("cc_popup"):
+		n.free()
+	for n in get_nodes_in_group("cc_sheets"):
+		n.get_parent().remove_child(n)
+		n.free()
+	var TU = load("res://ui/turn_ui.gd")
+	var TableMap = load("res://ui/table_map.gd")
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.role = "guest"
+	net.status = "At Morrow's table"
+	net.ch = ch
+	var scr := Control.new()
+	scr.size = Vector2(412, 915)
+	root.add_child(scr)
+	var sh = load("res://ui/sheet.gd").new().setup(ch)
+	scr.add_child(sh)
+	sh.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for i in 3:
+		await process_frame
+	var m: Control = TableMap.open(sh, sh.t)
+	await process_frame
+	ok("upright: the Map screen is open over the sheet", TableMap.open_by(sh) == m and m.get_index() > sh.get_index())
+	ok("upright: the strip's actions go through this sheet", TU.pick_sheet(self, ch) == sh)
+	TU.pick_sheet(self, ch).rail_cast(at)
+	await process_frame
+	var q: Array = m.find_children("*", "Label", true, false).filter(func(l): return "Cast it with a higher slot?" in str(l.text))
+	ok("upright: \"Cast it with a higher slot?\" is over the map, not under it on the sheet", q.size() == 1 and m.pops().get_index() == m.get_child_count() - 1, q.size())
+	m.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	ok("upright: Back closes the question first, the map stays", is_instance_valid(m) and not m.is_queued_for_deletion() and get_nodes_in_group("cc_popup").is_empty())
+	sh._toast("Shield of Faith", "Cast.", "")
+	ok("upright: a roll message shows over the map too", m.pops().find_children("*", "Label", true, false).any(func(l): return l.text == "Cast."))
+	m.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	ok("upright: Back again, back to the sheet", not is_instance_valid(m) or m.is_queued_for_deletion())
+	scr.free()
+	net.free()

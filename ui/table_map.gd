@@ -40,6 +40,23 @@ static func open(sheet: Control, theme: Dictionary) -> Control:
 	sheet.tree_exiting.connect(m.close, CONNECT_ONE_SHOT)
 	return m
 
+var _pops: Control
+
+# The sheet's questions and roll messages while this screen covers it (ui/sheet.gd pop_layer): over
+# the map, not under it (the user, 2026-12-13, Jenna on the phone: Bonus action > Shield of Faith >
+# Cast showed nothing, and ‹ found "Cast it with a higher slot?" waiting on the sheet: "the modal
+# needs to be topmost of the upright mode phone map").
+func pops() -> Control:
+	if not is_instance_valid(_pops):
+		_pops = Control.new()
+		_pops.name = "Pops"
+		K.full(_pops)
+		_pops.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_pops)
+	elif _pops.get_index() != get_child_count() - 1:
+		move_child(_pops, -1)
+	return _pops
+
 func _ready() -> void:
 	K.full(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -398,8 +415,16 @@ func _exit_tree() -> void:
 	get_tree().call_group("cc_turn_ui", "fold_for_map", false)
 
 func _notification(what: int) -> void:
-	# Not while a question is up over it (who's it for, who's in it): Back cancels that one.
+	# Not while a question is up over it (who's it for, who's in it): Back cancels that one. The
+	# sheet's own question here (pops) closes first, as a tap beside it does.
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and get_tree().get_nodes_in_group("cc_modal").is_empty():
+		_back()
+
+func _back() -> void:
+	var up: Array = _pops.get_children().filter(func(c): return c.is_in_group("cc_popup") and not c.is_queued_for_deletion()) if is_instance_valid(_pops) else []
+	if up.size():
+		up[-1].queue_free()
+	else:
 		close()
 
 # In a fight the turn strip sits over the bottom of the screen: the map and its hint stay above it.
@@ -417,7 +442,7 @@ func _process(_d: float) -> void:
 func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
-		close()
+		_back()
 
 # "Leave Morrow's table?" over `parent` (the Map screen, or the sheet's own layer), with Stay and
 # Leave; the host's is Stop hosting, which lets everyone go. The long press on the sheet's Map and

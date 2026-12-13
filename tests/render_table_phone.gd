@@ -1,7 +1,8 @@
 # Renders Play together on a phone held upright (ui/table_button.gd, ui/table_map.gd; the user's
 # pick B, 2026-12-08): the sheet's Join above Rest, the Join card with tables found, ● Map once at
 # the table, the Map screen (MAP env: a JPEG), with no map yet, the long press's "Leave …?", and a
-# host with a player asking to come in.
+# host with a player asking to come in. mapask: on the map in a fight, a spell from the strip asks
+# "Cast it with a higher slot?" over the map (ui/sheet.gd pop_layer, 2026-12-13).
 # Needs a window: godot --path app -s res://tests/render_table_phone.gd -- <D&D Beyond JSON> <out dir> [only…]
 # (CC_TABLE_CFG set; through ~/.config/plasmallm/tools/godot-offscreen.sh while the screen is locked.)
 extends SceneTree
@@ -32,7 +33,7 @@ func _run() -> void:
 	var only := args.slice(2)
 	var sz := Vector2i(412, 915)
 	var map := OS.get_environment("MAP")
-	for spec in ["join", "joincard", "asking", "mapbtn", "map", "nomap", "leave", "host", "mapfight", "movefight", "moveoff", "jump"]:
+	for spec in ["join", "joincard", "asking", "mapbtn", "map", "nomap", "leave", "host", "mapfight", "movefight", "moveoff", "jump", "mapask"]:
 		if only.size() and not (spec in only):
 			continue
 		var ch := base.duplicate(true)
@@ -43,11 +44,11 @@ func _run() -> void:
 		net.found = {}
 		net.ch = ch
 		net.table_name = "Morrow's table"
-		if spec in ["mapbtn", "map", "nomap", "leave", "mapfight", "movefight", "moveoff", "jump"]:
+		if spec in ["mapbtn", "map", "nomap", "leave", "mapfight", "movefight", "moveoff", "jump", "mapask"]:
 			net.role = "guest"
 			net.status = "At Morrow's table"
 			net._guest_players = [{"name": "Tamsin Vale", "id": net.device_id()}, {"name": "Sela", "id": "y"}, {"name": "Snag Bentnose", "id": "z", "away": true}, {"name": "Morrow", "id": "q", "dm": true}]
-		if spec in ["mapbtn", "map", "leave", "host", "mapfight", "movefight", "moveoff", "jump"]:
+		if spec in ["mapbtn", "map", "leave", "host", "mapfight", "movefight", "moveoff", "jump", "mapask"]:
 			net.shared_file = map.get_file()
 			ch["maps"] = [{"map": map, "table": true, "grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 0.05, "across": 30, "down": 20, "feet": 5},
 				"tokens": [{"id": "a", "name": "Tamsin Vale", "owner": net.device_id(), "c": 12, "r": 12},
@@ -77,12 +78,12 @@ func _run() -> void:
 		sh.size = Vector2(vp.size)
 		for k in 3:
 			await process_frame
-		if spec in ["mapfight", "movefight", "moveoff", "jump"]:
+		if spec in ["mapfight", "movefight", "moveoff", "jump", "mapask"]:
 			# A fight: the turn order and my turn's strip over the bottom (ui/turn_ui.gd).
 			var Fight = load("res://core/fight.gd")
 			var f: Dictionary = Fight.start([{"id": "a", "name": "Tamsin Vale", "owner": net.device_id()}, {"id": "b", "name": "Goblin", "art": "goblin"},
 				{"id": "k", "name": "Sela", "owner": "y"}], net.device_id())
-			Fight.set_init(f, "a", 30 if spec in ["movefight", "jump"] else 18, 14)
+			Fight.set_init(f, "a", 30 if spec in ["movefight", "jump", "mapask"] else 18, 14)
 			Fight.set_init(f, "k", 11, 9)
 			Fight.set_init(f, "b", 22, 0)
 			Fight.next(f)
@@ -131,6 +132,20 @@ func _run() -> void:
 				ms._on_tap(Vector2i(12, 12), {"id": "a"})
 				print("moveoff: ", ms._pic.banner)
 				ms._on_tap(Vector2i(13, 14), {})
+			"mapask":
+				# Level 1 slots spent, a level 2 left: the strip's Cast (Sheet.rail_cast) asks.
+				btn._tap()
+				for i in 4:
+					await process_frame
+				ch["spellSlots"] = {"standard": [{"level": 1, "max": 2, "used": 2}, {"level": 2, "max": 1, "used": 0}]}
+				var at := -1
+				for i in ch.spells.size():
+					if int(sh.s.spells[i].level) == 1 and sh.s.spells[i].prepared:
+						at = i
+						break
+				print("mapask: spell ", sh.s.spells[at].name if at >= 0 else "none")
+				if at >= 0:
+					load("res://ui/turn_ui.gd").pick_sheet(self, ch).rail_cast(at)
 			"host":
 				net.peers = {7: {"state": "waiting", "char": "Tamsin Vale", "name": "Phone", "as_dm": false}}
 			"leave":
