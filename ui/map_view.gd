@@ -94,6 +94,7 @@ func _ready() -> void:
 	_back.draw.connect(_draw_back)
 	_canvas.add_child(_back, false, Node.INTERNAL_MODE_FRONT)
 	_canvas.draw.connect(_back.queue_redraw)
+	_canvas.draw.connect(_place_zoom)
 	# Whoever can add tokens gets the picker built while the splash is still up, so + Token opens
 	# at once (the user, 2026-12-07).
 	get_tree().create_timer(0.4).timeout.connect(func():
@@ -419,6 +420,37 @@ func _keep() -> void:
 
 func _min_scale() -> float:
 	return 0.5 * minf(size.x / maxf(1, _tex.get_width()), size.y / maxf(1, _tex.get_height())) if _tex else 0.1
+
+# + and − for zooming with a laptop's touchpad (the game, 2026-12-11, via the user: "+ / - on the map
+# for zoom in and out for the touchpad users"; a Windows touchpad has no pinch here). On computers
+# only (phones and tablets pinch): two round buttons at the middle of the map's right edge, beside
+# the DM's column when it's docked there. My call while the user was away (2026-12-13).
+var _zoom_box: Control
+
+func _place_zoom() -> void:
+	if OS.has_feature("mobile") and not OS.has_feature("zoom_btns"):
+		return
+	if not is_instance_valid(_zoom_box):
+		_zoom_box = K.VB(6)
+		_zoom_box.name = "ZoomButtons"
+		for z in [["+", 1.25], ["−", 1.0 / 1.25]]:
+			var f: float = z[1]
+			var b := K.P({"fill": Color(t.bg.fill2, 0.92), "radius": 18, "border": Color(t.accent, 0.55), "bw": 1.2},
+				K.L(str(z[0]), t.fb, 20, t.text, HORIZONTAL_ALIGNMENT_CENTER), [0, 0, 0, 0])
+			b.custom_minimum_size = Vector2(36, 36) * K.S
+			b.tooltip_text = "Zoom in" if f > 1.0 else "Zoom out"
+			b.name = "ZoomIn" if f > 1.0 else "ZoomOut"
+			K.on_tap(b, func():
+				var a := _view_area()
+				_zoom(f, a.get_center()))
+			b.mouse_filter = Control.MOUSE_FILTER_STOP
+			_zoom_box.add_child(b)
+		add_child(_zoom_box)
+	_zoom_box.visible = _tex != null
+	var a := _view_area()
+	var sz := _zoom_box.get_combined_minimum_size()
+	_zoom_box.size = sz
+	_zoom_box.position = Vector2(a.end.x - sz.x - 10 * K.S, a.position.y + (a.size.y - sz.y) / 2.0)
 
 func _zoom(f: float, at: Vector2) -> void:
 	if _tex == null:

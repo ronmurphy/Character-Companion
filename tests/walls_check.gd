@@ -626,5 +626,23 @@ func _run() -> void:
 				await frames(3)
 				await _shot(kvp, kmv, out.path_join("dv-%s-dark.png" % way[1]))
 				print("dv %s dark: unseen %s" % [way[1], kmv._shade.unseen.keys().map(func(i): return krec.tokens[i].id)])
+	# + and − on a computer (the game, 2026-12-11: touchpad users): zoom in and back out about the
+	# middle of what shows; on the map's right edge.
+	var zg := _view(dir, plain, 16, 10, Vector2i(1200, 750))
+	await frames(4)
+	var zmv = zg[1]
+	var zin: Control = zmv.find_child("ZoomIn", true, false)
+	var zout: Control = zmv.find_child("ZoomOut", true, false)
+	var s0: float = zmv._scale
+	var z_ok := zin != null and zout != null
+	if z_ok:
+		_tapc(zin)
+		await frames(2)
+	var s1: float = zmv._scale
+	if z_ok:
+		_tapc(zout)
+		await frames(2)
+	eq("+ zooms in, − back out, the buttons at the right edge", [z_ok, s1 > s0 * 1.2, absf(zmv._scale - s0) < 0.001,
+		z_ok and zin.get_global_rect().end.x > 1100.0], [true, true, true, true])
 	print("%d failed" % fails)
 	quit(1 if fails else 0)
