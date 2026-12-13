@@ -195,6 +195,9 @@ func rebuild() -> void:
 		_ask_open(false)
 
 func _changed() -> void:
+	# A switched-on item just put away, unattuned or removed (the Gear tab): off now, with its
+	# Invisible, not when the Sheet tab is next opened (Antigravity's read).
+	ItemPlay.prune(ch, _fight_id(), _fight_round())
 	if storage != null:
 		storage.save(ch)
 	rebuild()
@@ -1702,11 +1705,14 @@ static func _dmg_type(a: Dictionary) -> String:
 # send_attack): the DM's device works out hit or miss and the monster's HP goes down at once
 # (ui/hit_card.gd player_attack). roll -1: no attack roll. extra: a save's {save_ab, dc, half}.
 func _send_attack(what: String, roll: int, crit: bool, dmg: int, type: String, save: bool, extra := {}) -> void:
+	# 2024: dealing damage ends Invisibility, at a table or not; your steed's doesn't (extra.steed).
+	if dmg > 0 and not extra.get("steed", false) and ItemPlay.broken_by(ch, "damage").size():
+		_status_saved.call_deferred()
+	extra = extra.duplicate()
+	extra.erase("steed")
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not extra.has("cond")):
 		return  # (a condition on a failed save goes with no damage: Hold Person)
-	if dmg > 0 and ItemPlay.broken_by(ch, "damage").size():
-		_status_saved.call_deferred()  # 2024: dealing damage ends Invisibility
 	var tg: Dictionary = net.my_target()
 	if tg.is_empty():
 		return
@@ -3246,6 +3252,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		Play.set_next_roll(ch, "")
 	if sp.get("concentration"):
 		if Play.concentration(ch) == str(sp.name):
+			ItemPlay.end_spell(ch, str(sp.name), "")  # the last casting's copy on you ends too (cast on you again: it's put back)
 			var netr = _table()
 			if netr != null and netr.role != "":
 				netr.conc_recast(str(sp.name))  # Haste on another friend: off the first one
@@ -3465,6 +3472,8 @@ func roll_later(i: int) -> void:
 	var who := str(U.dg(ch, "identity").get("name", ""))
 	if tell and net != null and net.role != "" and int(rr[1]) > 0:
 		net.log_put({"k": "later", "who": who, "name": str(sp.name), "rolled": int(rr[1]), "type": typ, "at": Time.get_unix_time_from_system()})
+	if int(rr[1]) > 0 and ItemPlay.broken_by(ch, "damage").size():
+		_status_saved.call_deferred()  # 2024: its damage now ends Invisibility too
 	for x in sent:
 		# Each to the DM with the save to roll, as an area spell's monsters (_send_area).
 		var a := {"who": who, "attack": str(sp.name), "to": str(x.get("name", "")), "to_id": str(x.get("id", "")), "dmg": int(rr[1]), "type": typ, "crit": false, "save": saves,
@@ -3677,7 +3686,7 @@ func steed_attack(a: Dictionary) -> void:
 		if m != null:
 			dice = "%dd%s" % [int(m.get_string(1)) * 2, m.get_string(2)] + dice.substr(m.get_end())
 	var dm: Array = await _roll_text_real(dice, nm + " damage")
-	_send_attack(nm, hit, d == 20, int(dm[1]), str(a.type), false, {"rolls": [CombatLog.roll("to hit", "d20 (%d) %s %d = %d" % [d, "+" if int(a.hit) >= 0 else "−", absi(int(a.hit)), hit]),
+	_send_attack(nm, hit, d == 20, int(dm[1]), str(a.type), false, {"steed": true, "rolls": [CombatLog.roll("to hit", "d20 (%d) %s %d = %d" % [d, "+" if int(a.hit) >= 0 else "−", absi(int(a.hit)), hit]),
 		CombatLog.roll("damage", str(dm[0]))]})
 	_toast(nm + at, [["Hit: d20 (%d) + %d = %d%s" % [d, int(a.hit), hit, "  natural 20!" if d == 20 else ""], hit_col()], ["Damage: %s %s" % [dm[0], str(a.type)], dmg_col()]],
 		[[str(hit), hit_col()], [" / ", t.text2], [str(dm[1]), dmg_col()]])
@@ -3713,7 +3722,9 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 			ItemPlay.broken_by(ch, "cast")  # trying to cast it counts as casting
 			var nett = _table()
 			if nett != null and nett.role != "":
-				nett.turn_use("action", "%s (the scroll failed)" % str(o.spell))
+				var kind := _cast_kind(o.sp)  # a bonus-action or reaction spell's scroll spends that
+				kind = kind if kind in ["bonus", "reaction"] else "action"
+				nett.turn_use(kind, ("Bonus: " if kind == "bonus" else "") + "%s (the scroll failed)" % str(o.spell))
 			_changed()
 			_toast(str(o.item), r[3] + [[r[0], t.text], ["Under DC %d: the spell fades from the scroll, and the scroll crumbles." % dc, t.danger]], [[str(r[1]), t.danger]])
 			return
@@ -4081,8 +4092,9 @@ func _page_gear(page: VBoxContainer) -> void:
 				gc.columns = 2 if size.x < 900 * K.S else 3
 				gc.add_theme_constant_override("h_separation", int(8 * K.S))
 				gc.add_theme_constant_override("v_separation", int(8 * K.S))
+				var wide := size.x if size.x > 0 else get_viewport_rect().size.x
 				for it in g.items:
-					gc.add_child(_gear_card(it, g.key == "equipped"))
+					gc.add_child(_gear_card(it, g.key == "equipped", (wide - 40 * K.S) / gc.columns))
 				v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, gc, [0, 6, 0, 2]))
 			else:
 				for it in g.items:
@@ -4150,7 +4162,7 @@ func _gear_row(it: Dictionary) -> Control:
 # A card in the Grid view (the user's idea: mockups/shots/app/gear-idea-grid-user.jpg): its picture
 # with Equipped ✓ (a tap equips or unequips) and its attunement, then its name, line, quantity,
 # weight and first tag. A tap on the card opens it.
-func _gear_card(it: Dictionary, _in_equipped: bool) -> Control:
+func _gear_card(it: Dictionary, _in_equipped: bool, card_w := 0.0) -> Control:
 	var id := str(it.get("id"))
 	var on := U.truthy(it.get("equipped"))
 	var pic := Control.new()
@@ -4197,7 +4209,11 @@ func _gear_card(it: Dictionary, _in_equipped: bool) -> Control:
 	words.add_child(K.L("Qty %d · %s lb" % [q, _lb(U.num(it.get("weight")) * q)], t.fn, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
 	var tags := ItemLook.tags(it, _rules(), 1)
 	if tags.size():
-		var tg := K.P({"fill": Color(t.accent, 0.1), "radius": 6, "border": Color(t.accent, 0.3), "bw": 1.0}, K.L(str(tags[0]), t.fb, 11, t.text), [6, 1, 6, 2])
+		# No wider than the card (a phone's two columns): a long tag ends in "…" (Antigravity's read).
+		var tl := K.L(str(tags[0]), t.fb, 11, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+		var room := card_w - 36 * K.S
+		tl.custom_minimum_size.x = minf(t.fb.get_string_size(str(tags[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(11 * K.S)).x + 2 * K.S, room) if room > 40 * K.S else 0.0
+		var tg := K.P({"fill": Color(t.accent, 0.1), "radius": 6, "border": Color(t.accent, 0.3), "bw": 1.0}, tl, [6, 1, 6, 2])
 		words.add_child(K.HB(0, [tg, K.expand(K.gap(0))]))
 	var top := K.P({"fill": Color(t.text2, 0.08), "radius": 10}, pic, [0, 0, 0, 0])
 	var card := K.P({"fill": Color(t.bg.fill, 0.6), "radius": 12, "border": Color(t.accent, 0.5) if on else Color(t.text2, 0.25), "bw": 1.2}, K.VB(6, [top, K.P({"fill": Color(0, 0, 0, 0)}, words, [8, 0, 8, 6])]), [4, 4, 4, 4])
@@ -4208,9 +4224,7 @@ func _gear_card(it: Dictionary, _in_equipped: bool) -> Control:
 
 # An item's picture in a rounded tile (art/items), or its first letter when it has none.
 func _item_tile(it: Dictionary, sz: float) -> Control:
-	var tile := K.P({"fill": Color(t.text2, 0.1), "radius": 8, "border": Color(t.text2, 0.25), "bw": 1.0}, null, [2, 2, 2, 2])
-	tile.custom_minimum_size = Vector2(sz, sz) * K.S
-	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var inner: Control
 	var tex := ItemLook.texture(it)
 	if tex != null:
 		var tr := TextureRect.new()
@@ -4218,9 +4232,13 @@ func _item_tile(it: Dictionary, sz: float) -> Control:
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tile.add_child(tr)
+		inner = tr
 	else:
-		tile.add_child(K.L(str(it.get("name", "?")).left(1).to_upper(), t.fh, sz * 0.45, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
+		inner = K.L(str(it.get("name", "?")).left(1).to_upper(), t.fh, sz * 0.45, t.text2, HORIZONTAL_ALIGNMENT_CENTER)
+	# Inside the panel's margin, so the picture stays off its border and rounded corners.
+	var tile := K.P({"fill": Color(t.text2, 0.1), "radius": 8, "border": Color(t.text2, 0.25), "bw": 1.0}, inner, [2, 2, 2, 2])
+	tile.custom_minimum_size = Vector2(sz, sz) * K.S
+	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return tile
 
 func _toggle_equip(id: String) -> void:

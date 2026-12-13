@@ -1411,7 +1411,12 @@ func undo_fight_end() -> void:
 	if back != "" and str(_buff_ended.get("spell", "")) == back and _buff_ended.get("sent") is Dictionary:
 		_conc_was = back
 		for dev in _buff_ended.sent:
-			send_buff(str(dev), _buff_ended.sent[dev])
+			# The fight is over now: kept until the concentration ends, not dropped as a minute's
+			# spell from a fight gone (Antigravity's read).
+			var rec: Dictionary = (_buff_ended.sent[dev] as Dictionary).duplicate()
+			rec["fight"] = ""
+			rec["rounds"] = 0
+			send_buff(str(dev), rec)
 		_buff_ended = {}
 	fight_end_forget()
 	_saved()
@@ -4230,7 +4235,9 @@ func stop_looking() -> void:
 # ---------- both ----------
 
 func stop() -> void:
-	# What this table's spells were tracking (core/item_play.gd buffs, the DM's Undo).
+	# What this table's spells were tracking (core/item_play.gd buffs, the DM's Undo), and what
+	# waited for away phones (not for the next table).
+	_note_wait = {}
 	_buff_sent = {}
 	_buff_ended = {}
 	_conc_was = ""

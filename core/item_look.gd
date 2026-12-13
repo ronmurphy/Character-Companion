@@ -33,33 +33,35 @@ const BY_ARMOR := {"light": "leather-armor", "medium": "breastplate", "heavy": "
 # Its picture's key in art/items, or "" (then a letter tile).
 static func art(it: Dictionary) -> String:
 	var name := str(it.get("name", ""))
+	var k := ""
 	if _art.has(name):
-		return _art[name]
-	var k := Loot.art_of(name)
+		k = _art[name]
+	else:
+		k = Loot.art_of(name)
+		if k == "":
+			var plain := RegEx.create_from_string(",?\\s*\\+\\d\\b").sub(name, "", true)
+			k = Loot.art_of(plain)
+			if k == "" and Loot.art_of(plain + " armor") != "":
+				k = Loot.art_of(plain + " armor")
+			if k == "":
+				# The longest picture whose words are in its name: Flame Tongue Longsword → longsword,
+				# Potion of Healing (Superior) → potion-of-healing, Vicious Shortbow → shortbow.
+				var sl := "-" + Loot.slug(RegEx.create_from_string("[()]").sub(name, " ", true)) + "-"
+				for key in keys():
+					if sl.contains("-" + str(key) + "-"):
+						k = str(key)
+						break
+		_art[name] = k  # by its name only; the kinds' pictures below depend on the item
 	if k == "":
-		var plain := RegEx.create_from_string(",?\\s*\\+\\d\\b").sub(name, "", true)
-		k = Loot.art_of(plain)
-		if k == "" and Loot.art_of(plain + " armor") != "":
-			k = Loot.art_of(plain + " armor")
-		if k == "":
-			# The longest picture whose words are in its name: Flame Tongue Longsword → longsword,
-			# Potion of Healing (Superior) → potion-of-healing, Vicious Shortbow → shortbow.
-			var sl := "-" + Loot.slug(RegEx.create_from_string("[()]").sub(name, " ", true)) + "-"
-			for key in keys():
-				if sl.contains("-" + str(key) + "-"):
-					k = str(key)
-					break
-		if k == "":
-			var w = it.get("weapon")
-			if w is Dictionary and str(w.get("baseType", "")) != "":
-				k = Loot.art_of(str(w.baseType))
-		if k == "":
-			var a = it.get("armor")
-			if a is Dictionary:
-				k = str(BY_ARMOR.get(str(a.get("type", "")), ""))
-		if k == "":
-			k = str(BY_TYPE.get(str(it.get("type", "")).to_lower(), ""))
-	_art[name] = k
+		var w = it.get("weapon")
+		if w is Dictionary and str(w.get("baseType", "")) != "":
+			k = Loot.art_of(str(w.baseType))
+	if k == "":
+		var a = it.get("armor")
+		if a is Dictionary:
+			k = str(BY_ARMOR.get(str(a.get("type", "")), ""))
+	if k == "":
+		k = str(BY_TYPE.get(str(U.orv(it.get("type"), "")).to_lower(), ""))
 	return k
 
 static func texture(it: Dictionary) -> Texture2D:
@@ -94,8 +96,10 @@ static func line(it: Dictionary) -> String:
 		var use: Dictionary = SRD.use_of(it)
 		if str(use.get("kind", "")) == "heal":
 			bits.append("heals " + str(use.roll))
-		elif bits.size() < 2 and str(it.get("rarity", "")) != "" and str(it.get("rarity", "")).to_lower() != "common":
-			bits.append(str(it.rarity).to_lower())
+		else:
+			var rar := str(U.orv(it.get("rarity"), "")).strip_edges().to_lower()  # null on plain gear and imports
+			if bits.size() < 2 and rar != "" and rar != "common" and rar != "mundane":
+				bits.append(rar)
 	return " · ".join(bits)
 
 # What it does in play, as short tags (at most `most`), for a character playing by `year`.
@@ -103,7 +107,11 @@ static func tags(it: Dictionary, year: String, most := 3) -> Array:
 	var out := []
 	# Its spells (wands, staffs, rings), first: what it's for.
 	var se := ItemSpells.entry(ItemSpells.family(str(it.get("name", ""))), year)
-	var sp: Array = se.get("spells", [])
+	# A Ring of Elemental Command: only its own plane's spells (none until its plane is picked).
+	var plane := ItemSpells.plane_of(str(it.get("name", "")))
+	var sp: Array = (se.get("spells", []) as Array).filter(func(row):
+		var rn := str((row[2] as Dictionary).get("note", "")) if row.size() > 2 and row[2] is Dictionary else ""
+		return not ItemSpells.PLANES.any(func(p): return rn.begins_with(p + " ring") and p != plane))
 	if sp.size():
 		out.append("Casts %s%s" % [str(sp[0][0]), (" +%d" % (sp.size() - 1)) if sp.size() > 1 else ""])
 	elif ItemSpells.is_scroll(it):
@@ -117,7 +125,7 @@ static func tags(it: Dictionary, year: String, most := 3) -> Array:
 		out.append("%s: %s" % [{"bonus": "Bonus action", "action": "Action"}.get(str(e.get("on", "")), "Free"), str(verbs[0])])
 	# A potion that lasts: what it does, in short.
 	if ItemPlay.lasts(it):
-		out.append(_short(ItemPlay.preview({"meta": {"rules": year}}, it)))
+		out.append(_short(ItemPlay.preview({"meta": {"rules": year}}, it), 30, true))
 	# Its extra damage on a hit (riders).
 	var att := it.duplicate()
 	att["attuned"] = true  # what it does once attuned (the diamond says whether it is)
@@ -125,13 +133,23 @@ static func tags(it: Dictionary, year: String, most := 3) -> Array:
 		if str(r.get("dice", "")) == "":
 			continue
 		var t := "+%s %s" % [str(r.dice), str(r.get("type", ""))]
+		var cond := str(r.get("if", ""))
 		if r.get("crit", false):
 			t += " on a 20"
 		elif (r.get("vs", []) as Array).size():
-			t += " vs " + str(r.vs[0])
-		elif str(r.get("if", "")).contains("ablaze"):
+			t += " vs " + " or ".join(r.vs)
+		elif cond.contains("ablaze"):
 			t += " when lit"
-		out.append(t.replace("  ", " ").strip_edges())
+		elif cond == "thrown":
+			t += " when thrown"
+		elif cond.contains("sworn enemy"):
+			t += " vs your sworn enemy"
+		elif cond != "":
+			t += " if " + cond
+		var inst = r.get("instead")
+		if inst is Dictionary and not inst.is_empty():
+			t += " (%s vs %s)" % [str(inst.values()[0]), str(inst.keys()[0])]
+		out.append(_short(t.replace("  ", " ").strip_edges(), 34))
 	# What it gives while worn: its modifiers.
 	for m in ItemRules.mods_of(it, year):
 		var t := _mod_tag(m)
@@ -145,9 +163,10 @@ static func tags(it: Dictionary, year: String, most := 3) -> Array:
 			out.append(", ".join(keep.slice(0, 2)))
 	return out.slice(0, most)
 
-static func _short(s: String) -> String:
-	var t := s.split(". ")[0].split(" (")[0]
-	return t if t.length() <= 30 else t.substr(0, 28) + "…"
+# At most `most` letters; first: only its first sentence, before any brackets (a potion's text).
+static func _short(s: String, most := 30, first := false) -> String:
+	var t := s.split(". ")[0].split(" (")[0] if first else s
+	return t if t.length() <= most else t.substr(0, most - 1) + "…"
 
 const NICE := {"armor-class": "AC", "saving-throws": "saves", "ability-checks": "checks", "spell-attacks": "spell attacks", "spell-save-dc": "spell DC",
 	"weapon-damage": "bow damage", "unarmored-armor-class": "AC (no armor)"}
@@ -158,7 +177,14 @@ static func _mod_tag(m: Dictionary) -> String:
 	var v = m.get("value")
 	match ty:
 		"advantage":
-			return ("%s advantage" % U.title(sub)) if not str(m.get("restriction", "")).contains("spell") else "Advantage vs spells"
+			var rs := str(m.get("restriction", ""))
+			if rs.contains("spell"):
+				return "Advantage vs spells"
+			var what := "saves" if sub == "saving-throws" else U.title(sub)
+			if rs == "":
+				return "%s advantage" % ("Saving throw" if sub == "saving-throws" else what)
+			# Only some: Belt of Dwarvenkind (poison), Dragon Scale Mail (breath weapons).
+			return _short("Advantage on %s %s" % [what, rs.replace("against ", "vs ")], 34)
 		"bonus":
 			if sub == "magic" or sub == "hit-points-per-level":
 				return ""

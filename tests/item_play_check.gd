@@ -478,6 +478,46 @@ func _init() -> void:
 		looks(y)
 		await gear_grid(y)
 		review_fixes(y)
+		await second_read(y)
 
 	print("item_play: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
+
+# Antigravity's second read (2026-12-13): the Gear tab's words and a switch put away on the Gear tab.
+func second_read(y: String) -> void:
+	var IL = load("res://core/item_look.gd")
+	ok(y + " plain gear: no \"<null>\" for a rarity it hasn't got", not IL.line({"name": "Backpack", "type": "Gear", "rarity": null}).contains("null"), IL.line({"name": "Backpack", "type": "Gear", "rarity": null}))
+	var fire: Array = IL.tags({"name": "Ring of Elemental Command (Fire)", "requiresAttunement": true}, y)
+	ok(y + " Ring of Elemental Command (Fire): its own plane's spells, not Air's", fire.size() and str(fire[0]).begins_with("Casts") and not str(fire).contains("Chain Lightning") and int(str(fire[0]).get_slice("+", 1)) < 6, fire)
+	ok(y + " a save advantage against poison only says so", IL._mod_tag({"type": "advantage", "subType": "saving-throws", "restriction": "against poison"}) == "Advantage on saves vs poison",
+		IL._mod_tag({"type": "advantage", "subType": "saving-throws", "restriction": "against poison"}))
+	var ha: Array = IL.tags({"name": "Holy Avenger", "requiresAttunement": true}, y)
+	ok(y + " Holy Avenger: vs fiend or undead", ha.any(func(x): return str(x).contains("vs fiend or undead")), ha)
+	var ob: Array = IL.tags({"name": "Oathbow", "requiresAttunement": true}, y)
+	ok(y + " Oathbow: only vs your sworn enemy", ob.any(func(x): return str(x).contains("sworn enemy")), ob)
+	var dt: Array = IL.tags({"name": "Dwarven Thrower", "requiresAttunement": true}, y)
+	ok(y + " Dwarven Thrower: when thrown, 2d8 vs a giant", dt.any(func(x): return str(x).contains("when thrown") and str(x).contains("2d8")), dt)
+	ok(y + " two items of one name, other kinds: each its own kind's picture", [IL.art({"name": "Odd Thing", "type": "Wand"}), IL.art({"name": "Odd Thing", "type": "Ring"})] == ["wand", "ring-of-jumping"],
+		[IL.art({"name": "Odd Thing", "type": "Wand"}), IL.art({"name": "Odd Thing", "type": "Ring"})])
+	# A Ring of Invisibility on, then taken off on the Gear tab: visible at once.
+	var ch := hero(y)
+	var ri := add(ch, "Ring of Invisibility")
+	ItemPlay.set_switch(ch, Play.item(ch, ri), true)
+	ok(y + " the ring on: Invisible", str(ch.state.get("conditions", [])).contains("Invisible"), ch.state.get("conditions"))
+	var sh = load("res://ui/sheet.gd").new()
+	sh.setup(ch)
+	sh.tab = "Gear"
+	root.add_child(sh)
+	sh.size = Vector2(412, 915)
+	sh.rebuild()
+	await process_frame
+	sh._toggle_equip(ri)
+	ok(y + " the ring taken off on the Gear tab: visible again at once", not str(ch.state.get("conditions", [])).contains("Invisible") and ItemPlay.records(ch).is_empty(), [ch.state.get("conditions"), ItemPlay.records(ch)])
+	# Damage dealt away from a table: 2024's Potion of Invisibility ends (2014's doesn't); a steed's doesn't end yours.
+	ItemPlay.drink(ch, {"id": "pi1", "name": "Potion of Invisibility", "quantity": 2, "type": "Potion"})
+	sh._send_attack("Your steed's Hooves", 15, false, 7, "bludgeoning", false, {"steed": true})
+	ok(y + " your steed's damage: your invisibility stays", ItemPlay.records(ch).size() == 1, ItemPlay.records(ch))
+	sh._send_attack("Longsword", 15, false, 7, "slashing", false)
+	ok(y + " damage you deal off a table: " + ("invisible no more" if y == "2024" else "still invisible (2014)"), ItemPlay.records(ch).is_empty() == (y == "2024"), ItemPlay.records(ch))
+	sh.queue_free()
+	await process_frame

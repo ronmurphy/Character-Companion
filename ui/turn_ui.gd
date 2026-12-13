@@ -2107,11 +2107,15 @@ func _bonus_undo() -> String:
 	if str(u.get("switch", "")) != "":
 		var sw = Play.item(ch, str(u.switch))
 		if sw is Dictionary:
-			ItemPlay.set_switch(ch, sw, bool(u.get("was", false)))
 			var ce := ItemPlay.switch_entry(ItemPlay.switch_fam(str(sw.get("name", ""))), ItemPlay.year_of(ch))
-			if int(ce.get("charge", 0)) > 0 and sw.get("charges") is Dictionary:
-				# Its charge back either way: switched on by mistake (that charge), or off by mistake (on
-				# again here spent one more, which wasn't meant).
+			var charged: bool = int(ce.get("charge", 0)) > 0 and sw.get("charges") is Dictionary
+			var was := bool(u.get("was", false))
+			# Its charge back either way: off by mistake (refunded first, so turning it on again, which
+			# spends one, works even at none left), or on by mistake (that charge, after).
+			if charged and was:
+				sw.charges["used"] = maxi(0, int(sw.charges.get("used", 0)) - int(ce.charge))
+			ItemPlay.set_switch(ch, sw, was)
+			if charged and not was:
 				sw.charges["used"] = maxi(0, int(sw.charges.get("used", 0)) - int(ce.charge))
 			back.append("%s is %s again" % [str(sw.get("name", "")), "on" if u.get("was", false) else "off"])
 	if str(u.get("drank", "")) != "":
