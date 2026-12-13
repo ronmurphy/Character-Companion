@@ -93,7 +93,15 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 				continue  # copied from a scroll: not one of the level-ups' picks
 			elif kind != "prepares" or sp.get("prepared", false):
 				have_s += 1
-		out.append({"name": name, "level": lv, "kind": kind, "ability": ab, "max_level": top, "arcanum": arc,
+		# A bard's Magical Secrets: 2014 any class's spells (bard 10, 14, 18; a College of Lore bard
+		# from 6); 2024 the Cleric, Druid and Wizard lists too, from bard 10.
+		var secrets := []
+		if name == "Bard":
+			if y == "2024" and lv >= 10:
+				secrets = ["Cleric", "Druid", "Wizard"]
+			elif y == "2014" and (lv >= 10 or (lv >= 6 and str(c.get("subclass", "")).to_lower().contains("lore"))):
+				secrets = ["*"]
+		out.append({"name": name, "level": lv, "kind": kind, "ability": ab, "max_level": top, "arcanum": arc, "secrets": secrets,
 			"cantrips": [have_c, cmax], "spells": [have_s, smax] if top > 0 else [0, 0],
 			"what": {"book": "in your book", "knows": "known", "prepares": "prepared"}[kind]})
 	return out
@@ -129,8 +137,9 @@ static func have(ch: Dictionary, name: String) -> Dictionary:
 			out[str(e.name).to_lower()] = true
 	return out
 
-# The class list's spells up to `top`, by level then name: [{name, level, entry, have}]. level -1: all.
-static func choices(ch: Dictionary, name: String, level := -1, query := "") -> Array:
+# The class list's spells up to `top`, by level then name: [{name, level, entry, have, secret}].
+# level -1: all. secrets: a bard's Magical Secrets, the other lists too (secret: true on those).
+static func choices(ch: Dictionary, name: String, level := -1, query := "", secrets := false) -> Array:
 	var c := caster(ch, name)
 	if c.is_empty():
 		return []
@@ -141,15 +150,18 @@ static func choices(ch: Dictionary, name: String, level := -1, query := "") -> A
 	for k in book:
 		var e: Dictionary = book[k]
 		var lv := int(e.get("level", 0))
-		if not (c.name in e.get("classes", [])):
-			continue
+		var own: bool = c.name in e.get("classes", [])
+		if not own:
+			var sec: Array = c.get("secrets", [])
+			if not secrets or sec.is_empty() or lv == 0 or not ("*" in sec or (e.get("classes", []) as Array).any(func(x): return x in sec)):
+				continue
 		if lv > maxi(int(c.max_level), int(c.get("arcanum", 0))) or (lv == 0 and int(c.cantrips[1]) == 0):
 			continue
 		if level >= 0 and lv != level:
 			continue
 		if q != "" and not str(e.name).to_lower().contains(q):
 			continue
-		out.append({"name": str(e.name), "level": lv, "entry": e, "have": mine.has(str(k))})
+		out.append({"name": str(e.name), "level": lv, "entry": e, "have": mine.has(str(k)), "secret": not own})
 	out.sort_custom(func(a, b): return a.name < b.name if a.level == b.level else a.level < b.level)
 	return out
 

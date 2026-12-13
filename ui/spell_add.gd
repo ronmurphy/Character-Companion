@@ -19,9 +19,19 @@ var level := -2  # -2: not picked yet (the newest level, or Cantrips when only t
 var query := ""
 var open_name := ""  # the row showing its text
 var added := {}  # spell name -> its index in ch.spells, for Undo while the sheet is open
+var secrets := false  # a bard's Magical Secrets: the other classes' lists too
 var list_v: VBoxContainer
 var head_v: VBoxContainer
 var holder: Control
+var list_sc: ScrollContainer
+
+func _fit(v: Control) -> void:
+	if not is_instance_valid(list_sc) or not is_instance_valid(v):
+		return
+	var room: float = h.size.y - float(h._kb_h()) - (v.size.y - list_sc.size.y) - 80 * K.S
+	var want := clampf(room, 120 * K.S, clampf(h.size.y / K.S * 0.5, 220, 520) * K.S)
+	if absf(list_sc.custom_minimum_size.y - want) > 2.0:
+		list_sc.custom_minimum_size.y = want
 
 static func open(sheet, cname := "") -> void:
 	var a = load("res://ui/spell_add.gd").new()
@@ -63,6 +73,14 @@ func _show() -> void:
 	v.add_child(K.HB(10, [h._button("Done", t.roll_btn, t.accent, func(): _close())]))
 	holder = h._sheet(v)
 	holder.set_meta("spell_add", self)  # kept alive while the sheet is open
+	# The phone's keyboard (typing a search) lifts the sheet: the list gets shorter so the title and
+	# the search box stay on screen.
+	list_sc = sc
+	var tm := Timer.new()
+	tm.wait_time = 0.15
+	tm.autostart = true
+	tm.timeout.connect(_fit.bind(v))
+	holder.add_child(tm)
 	holder.tree_exiting.connect(func():
 		if added.size():
 			h.rebuild.call_deferred())
@@ -107,6 +125,11 @@ func _head() -> void:
 		lv_chips.append(h._choice("Cantrips", level == 0, _set_level.bind(0)))
 	for lv in range(1, maxi(int(c.max_level), int(c.get("arcanum", 0))) + 1):
 		lv_chips.append(h._choice(("Level %d" if lv <= int(c.max_level) else "Arcanum %d") % lv, level == lv, _set_level.bind(lv)))
+	if not (c.get("secrets", []) as Array).is_empty():
+		lv_chips.append(h._choice("Magical Secrets", secrets, func():
+			secrets = not secrets
+			_head()
+			_fill()))
 	head_v.add_child(h._chip_flow(lv_chips))
 
 func _book_size() -> int:
@@ -131,7 +154,10 @@ func _note(c: Dictionary) -> String:
 		"knows":
 			bits.append(("%d more to learn" % ns) if ns > 0 else ("%d too many known" % -ns if ns < 0 else "All %d known: to swap one at a level-up, remove one first" % int(c.spells[1])))
 		_:
-			bits.append(("%d more to prepare" % ns) if ns > 0 else ("%d too many prepared" % -ns if ns < 0 else "All %d prepared: unprepare one in Book to change" % int(c.spells[1])))
+			# 2014 clerics, druids and paladins and the 2024 tables' preparers have the Book's diamonds;
+			# a 2024 bard, sorcerer or warlock changes one at a level-up: Remove, then Add.
+			var diamonds: bool = load("res://core/play.gd").prepare_limits(h.ch, h.s).any(func(l): return str(l.className) == cls)
+			bits.append(("%d more to prepare" % ns) if ns > 0 else ("%d too many prepared" % -ns if ns < 0 else ("All %d prepared: unprepare one in Book to change" if diamonds else "All %d prepared: to change one, open it and Remove, then Add") % int(c.spells[1])))
 	if nc > 0:
 		bits.append("%d %s to pick" % [nc, "cantrip" if nc == 1 else "cantrips"])
 	elif nc < 0:
@@ -149,7 +175,7 @@ func _fill() -> void:
 	for c in list_v.get_children():
 		list_v.remove_child(c)
 		c.queue_free()
-	var rows := SpellList.choices(h.ch, cls, level, query)
+	var rows := SpellList.choices(h.ch, cls, level, query, secrets)
 	if rows.is_empty():
 		list_v.add_child(h._small("No %s spells match." % cls if query != "" else "None at this level."))
 		return
@@ -177,7 +203,7 @@ func _row(r: Dictionary, c: Dictionary) -> Control:
 	var e: Dictionary = r.entry
 	var name := str(r.name)
 	var lc := K.VB(0, [K.L(name, t.fb, 16, Color(t.text, 0.55) if r.have and not added.has(name) else t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
-		K.L(_meta(e), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+		K.L(("%s · " % ", ".join(e.get("classes", []))) + _meta(e) if r.get("secret", false) else _meta(e), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
 	lc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	K.on_tap(lc, func():
 		open_name = "" if open_name == name else name

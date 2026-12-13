@@ -90,6 +90,14 @@ func _init() -> void:
 	ok("Warlock 11: Mystic Arcanum level 6 offered, not 7", SpellList.choices(wl11, "Warlock", 6).size() > 0 and SpellList.choices(wl11, "Warlock", 7).is_empty())
 	var arc := SpellList.add(wl11, "Warlock", "Circle of Death")
 	ok("an Arcanum spell: once a long rest, no slot, not one of the known", arc.ok and wl11.spells[0].uses.max == 1 and not wl11.spells[0].usesSlot and SpellList.caster(wl11, "Warlock").spells[0] == 0, wl11.spells[0].get("uses"))
+	var bd10 := caster("2014", "Bard", 10, [4, 3, 3, 3, 2])
+	var sec: Array = SpellList.choices(bd10, "Bard", 3, "fireball", true)
+	ok("Bard 10 (2014): Magical Secrets offers Fireball, marked as another class's", sec.size() == 1 and sec[0].secret, sec.map(func(x): return x.name))
+	ok("Bard 10: without the Secrets chip, only the bard list", SpellList.choices(bd10, "Bard", 3, "fireball").is_empty())
+	ok("Bard 4: no Magical Secrets yet", SpellList.choices(brd, "Bard", 2, "", true).all(func(x): return not x.secret))
+	var b24s := caster("2024", "Bard", 10, [4, 3, 3, 3, 2])
+	var s24: Array = SpellList.choices(b24s, "Bard", 3, "", true).filter(func(x): return x.secret).map(func(x): return x.name)
+	ok("Bard 10 (2024): Cleric, Druid and Wizard lists (Fireball), not the Sorcerer-only ones", "Fireball" in s24 and "Spirit Guardians" in s24, s24.size())
 	ok("1 mile, not 5280 ft.", Rules.range_text(SrdSpells.find("Clairvoyance", "2014").range, false) == "1 mile", Rules.range_text(SrdSpells.find("Clairvoyance", "2014").range, false))
 
 	# The note's counts.
@@ -148,6 +156,11 @@ func spells_tab() -> void:
 			a = n.get_meta("spell_add")
 	ok("the list sheet is up", a != null)
 	if a != null:
+		var tall: float = a.list_sc.custom_minimum_size.y
+		sh._kb_fake = 915 * 0.4
+		a._fit(a.list_sc.get_parent())
+		ok("the phone's keyboard up: the list gets shorter", a.list_sc.custom_minimum_size.y < tall - 100, [tall, a.list_sc.custom_minimum_size.y])
+		sh._kb_fake = -1.0
 		a._add("Fireball", 3)
 		ok("Add: Fireball is in the book, and saved in the character", SpellList.have(ch, "Wizard").has("fireball"))
 		a._undo("Fireball")
