@@ -1,13 +1,15 @@
 # The loot claim after a fight (core/loot.gd, core/table_net.gd, ui/reward_card.gd, ui/loot_strip.gd,
 # ui/rewards_log.gd; the user's pick, 2026-12-12: D of mockups/shots/app/loot-claim-D.png).
-#   unit: what creatures carry (a 2024 Gear line; a 2014 stat block's weapon attacks), the pool
+#   unit: what creatures carry (a 2024 Gear line; a 2014 stat block's armour and weapon attacks), the pool
 #     (stacked, where it came from, 1 common drop per 3 beaten and 1 uncommon per 6), the claim's
 #     turns (1 claim on your own turn only, the order turning round, Pass, a full round of passes
 #     ends it, everything claimed ends it, the DM's Skip and End).
 #   host (the DM) + guest (Old Snag; Eri is in the fight but not connected):
 #     Give out starts the claim; Old Snag's card: Your turn, the items with "not trained" where it
 #     applies; Claim → the Scimitar on the sheet, Eri's turn; a player's Skip or End does nothing;
-#     Close → the strip; the DM skips Eri twice → Old Snag's turn: the card comes back by itself;
+#     Close → the strip; the DM skips Eri; round 2, Eri first: the DM's list says when she'll be
+#     skipped for being away (a minute, shortened here), then she is → Old Snag's turn: the card
+#     comes back by itself;
 #     Pass → a round with no claims: over; the card says what they took; the DM's record has it all
 #     (what was left); Take back → the Scimitar comes off the sheet.
 #   godot --headless --path app -s res://tests/loot_check.gd -- unit
@@ -18,6 +20,7 @@ const Net := preload("res://core/table_net.gd")
 const Rewards := preload("res://core/rewards.gd")
 const Loot := preload("res://core/loot.gd")
 const Monsters := preload("res://core/monsters.gd")
+const SRD := preload("res://core/srd_items.gd")
 const Card := preload("res://ui/reward_card.gd")
 const Strip := preload("res://ui/loot_strip.gd")
 
@@ -77,7 +80,14 @@ func _unit() -> void:
 		Loot.gear_of(Monsters.stats("goblin-warrior", "2024")))
 	ok("\"Light Hammers (3)\" is 3 Light Hammers", _names(Loot.gear_of({"gear": "Hide Armor, Light Hammers (3)"})) == [["Hide Armor", 1], ["Light Hammer", 3]],
 		Loot.gear_of({"gear": "Hide Armor, Light Hammers (3)"}))
-	ok("a 2014 Goblin: its weapon attacks (Scimitar, Shortbow)", _names(Loot.gear_of(Monsters.stats("goblin", "2014"))) == [["Scimitar", 1], ["Shortbow", 1]], Loot.gear_of(Monsters.stats("goblin", "2014")))
+	ok("a 2014 Goblin: the armour behind its AC, then its weapon attacks", _names(Loot.gear_of(Monsters.stats("goblin", "2014"))) == [["Leather Armor", 1], ["Shield", 1], ["Scimitar", 1], ["Shortbow", 1]], Loot.gear_of(Monsters.stats("goblin", "2014")))
+	ok("a 2014 Hobgoblin: Chain Mail and a Shield, a Longsword and a Longbow", _names(Loot.gear_of(Monsters.stats("hobgoblin", "2014"))) == [["Chain Mail", 1], ["Shield", 1], ["Longsword", 1], ["Longbow", 1]], Loot.gear_of(Monsters.stats("hobgoblin", "2014")))
+	var arm14 := []
+	for k in Monsters.all("2014"):
+		for n in Monsters.stats(k, "2014").get("armor", []):
+			if SRD.find(str(n), "2014").is_empty() or Loot.art_of(str(n)) == "":
+				arm14.append("%s: %s" % [k, n])
+	ok("every 2014 monster's armour is an SRD armour with its picture", arm14.is_empty(), arm14)
 	ok("a wolf carries nothing", Loot.gear_of(Monsters.stats("wolf", "2014")).is_empty() and Loot.gear_of(Monsters.stats("wolf", "2024")).is_empty())
 	ok("picture names: Arrows (20) → arrows, Thieves' Tools → thieves-tools; Half Plate Armor has one", Loot.slug("Arrows (20)") == "arrows" and Loot.slug("Thieves' Tools") == "thieves-tools"
 		and Loot.art_of("Half Plate Armor") == "half-plate-armor" and Loot.art_of("Spellbook") == "", [Loot.slug("Arrows (20)"), Loot.slug("Thieves' Tools")])
@@ -207,12 +217,21 @@ func _host(net, dir: String) -> void:
 					ok("Old Snag took the Scimitar; Eri's turn (a player's Skip and End did nothing)", net.claim.on and net.claim.taken[0].item == "Scimitar" and Loot.cur(net.claim) == "cccc", net.claim)
 					ok("the DM's record keeps the claim", (net.reward(rid).get("claim", {}).get("taken", []) as Array).size() == 1)
 					var labels := _labels(mv.get_node_or_null("RewardsLog"))
-					ok("the drawer: Eri choosing now · away", "choosing now… · away" in labels, labels)
+					ok("the drawer: Eri choosing now · away", labels.any(func(x): return str(x).begins_with("choosing now… · away")), labels)
 					_tap(mv.get_node("RewardsLog").find_child("ClaimSkip", true, false))
 					await process_frame
 					ok("Skip: round 2 turns round, Eri first again", int(net.claim.round) == 2 and Loot.cur(net.claim) == "cccc", net.claim)
-					net.claim_op({"op": "skip"})
-					ok("skipped again: Old Snag's turn", Loot.cur(net.claim) == "bbbb", net.claim)
+					net.claim_away_ms = 4000  # a minute at the table
+					step = 5
+			5:
+				var labels := _labels(mv.get_node_or_null("RewardsLog"))
+				if labels.any(func(x): return str(x).begins_with("choosing now… · away: skipped at ") and str(x).ends_with(" if not back")):
+					step = 6
+					ok("the drawer says when Eri will be skipped for being away", Loot.cur(net.claim) == "cccc", labels)
+			6:
+				if Loot.cur(net.claim) == "bbbb":
+					step = 2
+					ok("away a minute: Eri is skipped by herself; Old Snag's turn", net.claim.log[-1].text == "Eri was away: skipped." and int(net.claim.round) == 2 and not net.claim.has("away_at"), net.claim)
 			2:
 				if not net.claim.get("on", true):
 					step = 3
@@ -255,7 +274,7 @@ func _guest(net) -> void:
 	ok("Close: the card goes, the strip waits", await _wait(func(): return Card.showing(self) == null and Strip.showing(self) != null, 3000))
 	ok("the strip: whose turn and what's left", "Loot claim · Eri's turn" in _labels(Strip.showing(self)) and "2 left · tap to look" in _labels(Strip.showing(self)), _labels(Strip.showing(self)))
 	net.log_put({"k": "fight", "text": "closed"})
-	ok("the DM skips Eri twice: the card comes back by itself on Old Snag's turn", await _wait(func(): return Card.showing(self) != null and Card.showing(self).find_child("YourTurn", true, false) != null, 15000))
+	ok("the DM skips Eri, then she's skipped for being away: the card comes back by itself on Old Snag's turn", await _wait(func(): return Card.showing(self) != null and Card.showing(self).find_child("YourTurn", true, false) != null, 25000))
 	var v2: Control = Card.showing(self)
 	ok("the claim alone (no XP this time)", v2 != null and v2.find_child("Xp", true, false) == null)
 	_tap(v2.find_child("Pass", true, false) if v2 else null)

@@ -1634,6 +1634,37 @@ func _claim_apply(from: String, op: Dictionary) -> void:
 			return
 	_claim_send()
 
+# The host: the one choosing isn't at the table (asleep, another app, dropped off): after a minute
+# they're skipped, like the DM's Skip (the user, 2026-12-12). The claim says when (away_at, away_s
+# for this turn, away_turn), so the DM's list can say it; back in time, the count stops.
+const CLAIM_AWAY_MS := 60 * 1000
+var claim_away_ms := CLAIM_AWAY_MS  # the tests shorten it
+
+func _claim_tick() -> void:
+	if not claim.get("on", false):
+		return
+	var dev := Loot.cur(claim)
+	var key := Loot.turn_key(claim)
+	var now := Time.get_unix_time_from_system()
+	if device_here(dev):
+		if claim.has("away_at"):
+			claim.erase("away_at")
+			claim.erase("away_turn")
+			claim.erase("away_s")
+			_claim_send()
+		return
+	if str(claim.get("away_turn", "")) != key:
+		claim["away_turn"] = key
+		claim["away_at"] = now
+		claim["away_s"] = claim_away_ms / 1000.0
+		_claim_send()
+	elif now - float(claim.away_at) >= claim_away_ms / 1000.0:
+		claim.erase("away_at")
+		claim.erase("away_turn")
+		claim.erase("away_s")
+		if Loot.skip_away(claim, dev, now):
+			_claim_send()
+
 func _claim_send() -> void:
 	if role == "host":
 		for pid in peers:
@@ -3904,6 +3935,8 @@ func _process(_d: float) -> void:
 		_ping_at = now0
 	if role == "host":
 		_answer_finders()
+		if ping:
+			_claim_tick()
 		for d in away.keys():
 			if now0 > int(away[d].until):
 				say("left", "%s (%s) didn't come back. Their token is in \"Not here\"." % [away[d].char, away[d].name], 6)

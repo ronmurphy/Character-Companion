@@ -54,8 +54,9 @@ static func _weapon_names() -> Dictionary:
 	return out
 
 # What a creature carries: [{name, qty}]. A 2024 stat block says it ("Leather Armor, Scimitar,
-# Shield, Shortbow", "Javelins (6)"); a 2014 one only has its attacks, so its weapons are those
-# named like a weapon of the free rules (a Goblin's Scimitar and Shortbow; not a Bite).
+# Shield, Shortbow", "Javelins (6)"); a 2014 one has no Gear line, so it's the armour behind its
+# AC ("armor", from SRD 5.1's "15 (leather armor, shield)": tools/srd_monsters.py) and its
+# attacks named like a weapon of the free rules (a Goblin's Scimitar and Shortbow; not a Bite).
 static func gear_of(st: Dictionary) -> Array:
 	var out := []
 	var g := str(st.get("gear", "")).strip_edges()
@@ -74,8 +75,12 @@ static func gear_of(st: Dictionary) -> Array:
 				s = s.substr(0, s.length() - 1)  # "Daggers (3)" → 3 Daggers
 			out.append({"name": s, "qty": q})
 		return out
-	var ws := _weapon_names()
 	var seen := {}
+	for n in st.get("armor", []):
+		if not seen.has(str(n).to_lower()):
+			seen[str(n).to_lower()] = true
+			out.append({"name": str(n), "qty": 1})
+	var ws := _weapon_names()
 	for a in st.get("actions", []):
 		if not (a is Dictionary):
 			continue
@@ -287,11 +292,23 @@ static func claim(c: Dictionary, dev: String, k: String, as_name: String, now: f
 
 # The one choosing passes (not this round), or the DM skips them.
 static func pass_turn(c: Dictionary, dev: String, by_dm: bool, now: float) -> bool:
+	return _pass(c, dev, ("The DM skipped %s." if by_dm else "%s passed."), now)
+
+# The one choosing was away from the table too long (the host's timer, core/table_net.gd): skipped
+# like the DM's Skip, so the claim goes on. Back in time for the next round, they choose then.
+static func skip_away(c: Dictionary, dev: String, now: float) -> bool:
+	return _pass(c, dev, "%s was away: skipped.", now)
+
+static func _pass(c: Dictionary, dev: String, said: String, now: float) -> bool:
 	if cur(c) != dev or dev == "":
 		return false
-	_say(c, ("The DM skipped %s." if by_dm else "%s passed.") % str(c.names.get(dev, "?")), now)
+	_say(c, said % str(c.names.get(dev, "?")), now)
 	_advance(c, now)
 	return true
+
+# This turn, as a key: the away timer's (core/table_net.gd) "away_turn".
+static func turn_key(c: Dictionary) -> String:
+	return "%s/%d/%d" % [str(c.get("cid", "")), int(c.get("round", 1)), int(c.get("at", 0))]
 
 static func end(c: Dictionary, why: String, now: float) -> void:
 	if not c.get("on", false):

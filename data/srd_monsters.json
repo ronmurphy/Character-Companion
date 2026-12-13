@@ -2921,6 +2921,9 @@
 			"prof": 3,
 			"senses": "passive perception 13",
 			"languages": "Thieves' cant plus any two languages",
+			"armor": [
+				"Studded Leather Armor"
+			],
 			"resist": "poison",
 			"saves": "DEX +6, INT +4",
 			"skills": "Acrobatics +6, Deception +3, Perception +3, Stealth +9",
@@ -3125,6 +3128,9 @@
 			"prof": 2,
 			"senses": "passive perception 11",
 			"languages": "Ignan",
+			"armor": [
+				"Shield"
+			],
 			"immune": "fire, poison",
 			"cond_immune": "Poisoned",
 			"saves": "CON +4",
@@ -3355,6 +3361,9 @@
 			"prof": 2,
 			"senses": "passive perception 10",
 			"languages": "any one language (usually Common)",
+			"armor": [
+				"Leather Armor"
+			],
 			"actions": [
 				{
 					"name": "Scimitar",
@@ -3403,6 +3412,9 @@
 			"prof": 2,
 			"senses": "passive perception 10",
 			"languages": "any two languages",
+			"armor": [
+				"Studded Leather Armor"
+			],
 			"saves": "STR +4, DEX +5, WIS +2",
 			"skills": "Athletics +4, Deception +4",
 			"actions": [
@@ -3793,6 +3805,9 @@
 			"prof": 2,
 			"senses": "passive perception 10",
 			"languages": "any one language (usually Common)",
+			"armor": [
+				"Hide Armor"
+			],
 			"traits": [
 				{
 					"name": "Reckless",
@@ -4456,6 +4471,10 @@
 			"prof": 2,
 			"senses": "darkvision 60 ft., passive perception 10",
 			"languages": "Common, Goblin",
+			"armor": [
+				"Shield",
+				"Hide Armor"
+			],
 			"skills": "Stealth +6, Survival +2",
 			"traits": [
 				{
@@ -5462,6 +5481,9 @@
 			"prof": 2,
 			"senses": "passive perception 11",
 			"languages": "any one language (usually Common)",
+			"armor": [
+				"Leather Armor"
+			],
 			"skills": "Deception +4, Persuasion +4, Religion +2",
 			"traits": [
 				{
@@ -5514,6 +5536,9 @@
 			"prof": 2,
 			"senses": "passive perception 10",
 			"languages": "any one language (usually Common)",
+			"armor": [
+				"Leather Armor"
+			],
 			"skills": "Deception +2, Religion +2",
 			"traits": [
 				{
@@ -5659,6 +5684,9 @@
 			"prof": 2,
 			"senses": "darkvision 120 ft., passive perception 12",
 			"languages": "Gnomish, Terran, Undercommon",
+			"armor": [
+				"Chain Shirt"
+			],
 			"skills": "Investigation +3, Perception +2, Stealth +4",
 			"traits": [
 				{
@@ -6287,6 +6315,9 @@
 			"prof": 2,
 			"senses": "darkvision 120 ft., passive perception 12",
 			"languages": "Elvish, Undercommon",
+			"armor": [
+				"Chain Shirt"
+			],
 			"skills": "Perception +2, Stealth +4",
 			"traits": [
 				{
@@ -6458,6 +6489,10 @@
 			"prof": 2,
 			"senses": "darkvision 120 ft., passive perception 10",
 			"languages": "Dwarvish, Undercommon",
+			"armor": [
+				"Scale Mail",
+				"Shield"
+			],
 			"resist": "poison",
 			"traits": [
 				{
@@ -6863,6 +6898,9 @@
 			"prof": 4,
 			"senses": "truesight 120 ft., passive perception 12",
 			"languages": "Infernal, telepathy 120 ft.",
+			"armor": [
+				"Plate Armor"
+			],
 			"resist": "cold, bludgeoning, piercing, and slashing from nonmagical weapons that aren't silvered",
 			"immune": "fire, poison",
 			"cond_immune": "Poisoned",
@@ -7142,6 +7180,9 @@
 			"prof": 4,
 			"senses": "passive perception 16",
 			"languages": "Giant",
+			"armor": [
+				"Plate Armor"
+			],
 			"immune": "fire",
 			"saves": "DEX +3, CON +10, CHA +5",
 			"skills": "Athletics +11, Perception +6",
@@ -9312,6 +9353,10 @@
 			"prof": 3,
 			"senses": "passive perception 11",
 			"languages": "any one language (usually Common)",
+			"armor": [
+				"Studded Leather Armor",
+				"Shield"
+			],
 			"saves": "STR +7, DEX +5, CON +6",
 			"skills": "Athletics +10, Intimidation +5",
 			"traits": [
@@ -9382,6 +9427,10 @@
 			"prof": 2,
 			"senses": "darkvision 60 ft., passive perception 10",
 			"languages": "Gnoll",
+			"armor": [
+				"Hide Armor",
+				"Shield"
+			],
 			"traits": [
 				{
 					"name": "Rampage",
@@ -9494,6 +9543,10 @@
 			"prof": 2,
 			"senses": "darkvision 60 ft., passive perception 9",
 			"languages": "Common, Goblin",
+			"armor": [
+				"Leather Armor",
+				"Shield"
+			],
 			"skills": "Stealth +6",
 			"traits": [
 				{
@@ -10027,6 +10080,10 @@
 			"prof": 2,
 			"senses": "passive perception 12",
 			"languages": "any one language (usually Common)",
+			"armor": [
+				"Chain Shirt",
+				"Shield"
+			],
 			"skills": "Perception +2",
 			"actions": [
 				{
@@ -10193,6 +10250,9 @@
 			"prof": 3,
 			"senses": "blindsight 10 ft., darkvision 60 ft., passive perception 12",
 			"languages": "Common, Draconic",
+			"armor": [
+				"Plate Armor"
+			],
 			"resist": "fire",
 			"actions": [
 				{
@@ -10620,6 +10680,10 @@
 			"prof": 2,
 			"senses": "darkvision 60 ft., passive perception 10",
 			"languages": "Common, Goblin",
+			"armor": [
+				"Chain Mail",
+				"Shield"
+			],
 			"traits": [
 				{
 					"name": "Martial Advantage",
@@ -11418,6 +11482,9 @@
 			"prof": 2,
 			"senses": "passive perception 10",
 			"languages": "any one language (usually Common)",
+			"armor": [
+				"Plate Armor"
+			],
 			"saves": "CON +4, WIS +2",
 			"traits": [
 				{
@@ -11969,6 +12036,9 @@
 			"prof": 2,
 			"senses": "passive perception 13",
 			"languages": "Draconic",
+			"armor": [
+				"Shield"
+			],
 			"skills": "Perception +3, Stealth +4, Survival +5",
 			"traits": [
 				{
@@ -13256,6 +13326,9 @@
 			"prof": 2,
 			"senses": "passive perception 12",
 			"languages": "any two languages",
+			"armor": [
+				"Breastplate"
+			],
 			"skills": "Deception +5, Insight +4, Persuasion +5",
 			"actions": [
 				{
@@ -13418,6 +13491,9 @@
 			"prof": 2,
 			"senses": "darkvision 60 ft., passive perception 8",
 			"languages": "Common, Giant",
+			"armor": [
+				"Hide Armor"
+			],
 			"actions": [
 				{
 					"name": "Greatclub",
@@ -13512,6 +13588,9 @@
 			"prof": 3,
 			"senses": "darkvision 60 ft., passive perception 14",
 			"languages": "Common, Giant",
+			"armor": [
+				"Chain Mail"
+			],
 			"saves": "DEX +3, CON +6, WIS +4, CHA +5",
 			"skills": "Arcana +5, Deception +8, Perception +4",
 			"traits": [
@@ -13584,6 +13663,9 @@
 			"prof": 2,
 			"senses": "darkvision 60 ft., passive perception 10",
 			"languages": "Common, Orc",
+			"armor": [
+				"Hide Armor"
+			],
 			"skills": "Intimidation +2",
 			"traits": [
 				{
@@ -14312,6 +14394,9 @@
 			"prof": 2,
 			"senses": "passive perception 13",
 			"languages": "any two languages",
+			"armor": [
+				"Chain Shirt"
+			],
 			"skills": "Medicine +7, Persuasion +3, Religion +4",
 			"traits": [
 				{
@@ -15407,6 +15492,9 @@
 			"prof": 2,
 			"senses": "passive perception 12",
 			"languages": "Common, Elvish, Sylvan",
+			"armor": [
+				"Leather Armor"
+			],
 			"skills": "Perception +2, Performance +6, Stealth +5",
 			"traits": [
 				{
@@ -15510,6 +15598,9 @@
 			"prof": 2,
 			"senses": "passive perception 15",
 			"languages": "any one language (usually Common)",
+			"armor": [
+				"Leather Armor"
+			],
 			"skills": "Nature +4, Perception +5, Stealth +6, Survival +5",
 			"traits": [
 				{
@@ -16242,6 +16333,9 @@
 			"prof": 2,
 			"senses": "passive perception 13",
 			"languages": "Common, Elvish, Sylvan",
+			"armor": [
+				"Leather Armor"
+			],
 			"skills": "Perception +3, Stealth +8",
 			"actions": [
 				{
@@ -16605,6 +16699,9 @@
 			"prof": 5,
 			"senses": "passive perception 19",
 			"languages": "Common, Giant",
+			"armor": [
+				"Scale Mail"
+			],
 			"resist": "cold",
 			"immune": "lightning, thunder",
 			"saves": "STR +14, CON +10, WIS +9, CHA +9",
@@ -17361,6 +17458,9 @@
 			"prof": 2,
 			"senses": "passive perception 10",
 			"languages": "any one language (usually Common)",
+			"armor": [
+				"Leather Armor"
+			],
 			"skills": "Intimidation +2",
 			"traits": [
 				{
@@ -17548,6 +17648,9 @@
 			"prof": 2,
 			"senses": "passive perception 10",
 			"languages": "any one language",
+			"armor": [
+				"Hide Armor"
+			],
 			"traits": [
 				{
 					"name": "Pack Tactics",
@@ -18215,6 +18318,9 @@
 			"prof": 2,
 			"senses": "passive perception 12",
 			"languages": "any one language (usually Common)",
+			"armor": [
+				"Splint Armor"
+			],
 			"skills": "Athletics +5, Perception +2",
 			"actions": [
 				{
@@ -19651,6 +19757,9 @@
 			"prof": 2,
 			"senses": "darkvision 60 ft., passive perception 13",
 			"languages": "the languages it knew in life",
+			"armor": [
+				"Studded Leather Armor"
+			],
 			"resist": "necrotic, bludgeoning, piercing, and slashing from nonmagical weapons that aren't silvered",
 			"immune": "poison",
 			"cond_immune": "Exhaustion, Poisoned",

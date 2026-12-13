@@ -223,6 +223,9 @@ func _run() -> void:
 		r.given = true
 		net.claim = Loot.start("r1", who.map(func(w): return {"dev": w.dev, "name": w.name}), Loot.in_claim(r.pool), Time.get_unix_time_from_system())
 		Loot.claim(net.claim, "e", str(net.claim.items[-1].k), str(net.claim.items[-1].name), Time.get_unix_time_from_system())
+		net.claim["away_turn"] = Loot.turn_key(net.claim)  # Kheldar isn't here: the count to his skip
+		net.claim["away_at"] = Time.get_unix_time_from_system()
+		net.claim["away_s"] = 60.0
 		net.reward_changed()
 		await _frames(10)
 		await _save(a[1].replace(".png", "-live.png"))

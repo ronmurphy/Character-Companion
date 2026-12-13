@@ -168,7 +168,7 @@ func _host(net, dir: String) -> void:
 					ok("the bar shows Rewards · 1", mv.find_children("*", "Label", true, false).any(func(x): return x.text == "Rewards · 1"))
 					# The goblins' Scimitar and Shortbow are in the loot claim (tests/loot_check.gd): unticked
 					# here, so this is Give out with no claim.
-					ok("the loot claim has what Goblin 1 carried", r.get("pool", []).map(func(e): return e.name) == ["Scimitar", "Shortbow"], r.get("pool"))
+					ok("the loot claim has what Goblin 1 carried", r.get("pool", []).map(func(e): return e.name) == ["Leather Armor", "Shield", "Scimitar", "Shortbow"], r.get("pool"))
 					for e in r.get("pool", []):
 						e.on = false
 					net.reward_changed()

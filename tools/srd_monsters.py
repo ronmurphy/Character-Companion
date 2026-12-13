@@ -195,6 +195,11 @@ def shape(m):
          "speed": speed(m.get("speed", {})), "abilities": [m[a] for a in AB],
          "cr": m["challenge_rating"], "xp": m.get("xp", 0), "prof": m.get("proficiency_bonus", 2),
          "senses": senses(m.get("senses", {})), "languages": m.get("languages", "")}
+    # The armour behind the AC ("15 (leather armor, shield)"): a 2014 stat block has no Gear line,
+    # so the loot claim takes these (core/loot.gd gear_of).
+    arm = [x["name"] for a in m.get("armor_class", []) if a.get("type") == "armor" for x in a.get("armor", [])]
+    if arm and not Y2024:
+        o["armor"] = arm
     for key, src in [("vulnerable", "damage_vulnerabilities"), ("resist", "damage_resistances"), ("immune", "damage_immunities")]:
         if m.get(src):
             o[key] = ", ".join(m[src])

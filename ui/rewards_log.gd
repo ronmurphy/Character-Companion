@@ -461,6 +461,9 @@ static func _live(mv, v: VBoxContainer, net, c: Dictionary) -> void:
 				state = "next"
 			if not here.has(dev):
 				state += " · away"
+				if now and str(c.get("away_turn", "")) == Loot.turn_key(c) and c.has("away_at"):
+					var tm := Time.get_datetime_dict_from_unix_time(int(float(c.away_at) + float(c.get("away_s", 60))) + int(Time.get_time_zone_from_system().get("bias", 0)) * 60)
+					state += ": skipped at %02d:%02d if not back" % [int(tm.hour), int(tm.minute)]
 			var kids: Array = [K.expand(K.VB(0, [K.L(str(c.names.get(dev, "?")), t.fb, 14, t.text), K.L(state, t.fb, 11, t.accent if now else t.text2)]))]
 			if now:
 				var skip: Control = mv._chip(K.L("Skip", t.fb, 13, t.text), func(): net.claim_op({"op": "skip"}))
@@ -469,7 +472,7 @@ static func _live(mv, v: VBoxContainer, net, c: Dictionary) -> void:
 			var row := K.P({"fill": Color(t.accent, 0.12) if now else Color(t.text, 0.05), "radius": 8, "border": t.accent if now else Color(0, 0, 0, 0), "bw": 1.2 if now else 0.0},
 				K.HB(8, kids), [8, 6, 8, 6])
 			v.add_child(row)
-		v.add_child(K.L("Skip passes their turn (not paying attention, or fallen in the fight).", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(K.L("Skip passes their turn (not paying attention, or fallen in the fight). Someone away from the table is skipped after a minute.", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		var nxt: Array = (c.order as Array).duplicate()
 		if int(c.round) % 2 == 1:
 			nxt.reverse()
