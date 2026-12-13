@@ -137,6 +137,23 @@ func open_sheet(ch: Dictionary) -> void:
 	# At a table with this character already: the table's copy, which its hits and moves go into
 	# (a second copy from the disk would miss them, and the two would overwrite each other).
 	var net = get_tree().root.get_node_or_null("TableNet")
+	# At a table as someone else (the game, 2026-12-11: at the table as Gwark, Eri opened from the
+	# list, and the phone was half Eri, half Gwark): leave the table first, or stay. Play Eri there by
+	# joining again as Eri.
+	if net != null and net.role != "" and net.ch is Dictionary and not net.ch.is_empty() and str(net.ch.get("id", "")) != str(ch.get("id", "")) and is_instance_valid(screen):
+		var host: bool = net.role == "host"
+		var was := "the DM" if TableNetScript.is_dm_profile(net.ch) else TableNetScript.char_name(net.ch)
+		var now := TableNetScript.char_name(ch)
+		var table := str(net.table_name) if str(net.table_name) != "" else "the table"
+		preload("res://ui/table_panel.gd").ask(screen, preload("res://ui/themes.gd").get_theme("obsidian"),
+			("Stop hosting to open %s?" if host else "Leave the table to open %s?") % now,
+			"You're at %s as %s. %s" % [table, was, "Everyone at the table is let go; your maps stay on this device." if host else "To play %s there, join again from %s's sheet." % [now, now]],
+			"Stay as %s" % was, ("Stop hosting, open %s" if host else "Leave, open %s") % now, func():
+				var n = get_tree().root.get_node_or_null("TableNet")
+				if n != null:
+					n.stop()
+				open_sheet(ch))
+		return
 	if net != null and net.role != "" and net.ch is Dictionary and str(net.ch.get("id", "")) == str(ch.get("id", "")):
 		ch = net.ch
 	_set_pref("last", str(ch.id))
