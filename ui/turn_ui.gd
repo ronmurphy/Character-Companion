@@ -396,7 +396,9 @@ func _tex_of(e: Dictionary) -> Texture2D:
 		return net.pic_texture(str(e.dev))
 	return null
 
-func _face(e: Dictionary, sz: float, on: bool, dim: bool) -> Control:
+# dead: a monster at 0 HP or a dead player: darkened with a skull, as its token on the map (the
+# user, 2026-12-11: "when a enemy dies, put a skull over their init token too").
+func _face(e: Dictionary, sz: float, on: bool, dim: bool, dead := false) -> Control:
 	var tex := _tex_of(e)
 	var col := Color(str(e.get("color", "#888888"))) if str(e.get("color", "")) != "" else Color(0.5, 0.5, 0.55)
 	var name := str(e.get("name", "?"))
@@ -419,6 +421,9 @@ func _face(e: Dictionary, sz: float, on: bool, dim: bool) -> Control:
 			var fs := int(r * 0.85)
 			var w: float = t.fb.get_string_size(ini, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			c.draw_string(t.fb, at + Vector2(-w / 2, fs * 0.36), ini, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, a) if col.get_luminance() < 0.55 else Color(0.08, 0.08, 0.1, a))
+		if dead:
+			c.draw_circle(at, r, Color(0.05, 0.05, 0.07, 0.55))
+			K.draw_glyph(c, "skull", Color(0.93, 0.9, 0.85, 0.95), 2.0 * r / K.S, 0.78, at)
 		c.draw_arc(at, r, 0, TAU, 32, t.accent if on else Color(t.text2, 0.6 * a), (3.0 if on else 1.2) * K.S, true))
 
 static func short_cond(n: String) -> String:
@@ -433,12 +438,16 @@ func _cond_text(e: Dictionary) -> String:
 func _down(e: Dictionary) -> bool:
 	if str(e.get("dev", "")) != "":
 		return str(_player_death(e).get("state", "")) != ""
-	if _map == null:
-		return false
-	for tk in _map._tokens():
-		if str(tk.get("id", "")) == str(e.id):
+	for tk in (_map._tokens() if _map != null else (net.table_tokens() if net != null else [])):
+		if tk is Dictionary and str(tk.get("id", "")) == str(e.id):
 			return tk.has("hp") and int(tk.hp) <= 0
 	return false
+
+# Dead: a monster at 0 HP (as its token on the map shows it), or a player whose death saves ran out.
+func _dead(e: Dictionary) -> bool:
+	if str(e.get("dev", "")) != "":
+		return str(_player_death(e).get("state", "")) == "dead"
+	return _down(e)
 
 func _hp(e: Dictionary) -> String:
 	if _map == null or not net.is_dm():
@@ -488,7 +497,7 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 			col.add_child(K.L("Stable" if pd.state == "stable" else "Dead", t.fb, 9, t.success if pd.state == "stable" else t.danger, HORIZONTAL_ALIGNMENT_CENTER))
 		else:
 			col.add_child(K.L(conds if conds != "" else " ", t.fb, 9, _amber(), HORIZONTAL_ALIGNMENT_CENTER))
-		col.add_child(K.center(_face(e, small + (8 if on else 0), on, waiting or _down(e))))
+		col.add_child(K.center(_face(e, small + (8 if on else 0), on, waiting or _down(e), _dead(e))))
 		col.add_child(K.L("?" if waiting else str(int(e.init)), t.fn, 10, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER))
 		col.mouse_filter = Control.MOUSE_FILTER_STOP
 		K.on_tap(col, _detail.bind(str(e.id)))
@@ -727,7 +736,7 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 			info.add_child(K.L(" · ".join([hp, sub].filter(func(x): return x != "")), t.fb, 11, _amber() if sub != "" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
 		var num := K.L("?" if waiting else str(int(e.init)), t.fn, 15, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER)
 		num.custom_minimum_size.x = 26 * K.S
-		var line := K.HB(8, [K.center_v(num), K.center_v(_face(e, 28, on, waiting or _down(e))), K.expand(info)])
+		var line := K.HB(8, [K.center_v(num), K.center_v(_face(e, 28, on, waiting or _down(e), _dead(e))), K.expand(info)])
 		var atk := on and not m.is_empty() and str(m.e.id) == str(e.id)
 		if atk:
 			line.add_child(K.center_v(_attack_chip(m)))
