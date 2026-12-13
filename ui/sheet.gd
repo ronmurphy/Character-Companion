@@ -1406,7 +1406,12 @@ func _skill_btn(sk: Dictionary, size := 15.0) -> Control:
 	return K.center_v(b)
 
 func _roll_damage(a: Dictionary) -> void:
-	if _blocked("turn"):
+	# The damage for your own last hit still comes after the turn has moved on (the DM tapped Next
+	# first), for a minute; not while the DM has frozen the game.
+	var net0 = _table()
+	var late_ok: bool = str(_last_hit.get("name", "")) == str(a.name) and Time.get_ticks_msec() - int(_last_hit.get("ms", 0)) < 60000 \
+		and net0 != null and not net0.frozen
+	if not late_ok and _blocked("turn"):
 		return
 	var lh := _last_hit
 	var recent := hit_goes_with(lh, str(a.name), Time.get_ticks_msec(), _my_turn_key())
