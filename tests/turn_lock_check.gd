@@ -35,6 +35,16 @@ func _initialize() -> void:
 	net.fight.cur = "p1"
 	ok("your turn: attack, cast, bonus, move", net.act_block("attack") == "" and net.act_block("cast") == "" and net.act_block("bonus") == "" and net.act_block("move") == "")
 	ok("Extra Attack: two attacks", net.attacks_allowed() == 2, net.attacks_allowed())
+	# The reminder (the user, 2026-12-11): 30 s with no input on your turn, once a turn.
+	net._turn_ms = Time.get_ticks_msec()
+	net._input_ms = 0
+	net._remind_tick(Time.get_ticks_msec() + 5000)
+	ok("5 s into your turn: no reminder yet", not str(net.alert.get("text", "")).begins_with("Your turn!"), net.alert)
+	net._remind_tick(Time.get_ticks_msec() + 31000)
+	ok("30 s with no input: Your turn! (the buzz)", str(net.alert.get("text", "")).begins_with("Your turn! The table is waiting for Kheldar") and load("res://core/buzz.gd").last == "turn", net.alert)
+	net.dismiss()
+	net._remind_tick(Time.get_ticks_msec() + 62000)
+	ok("once a turn", net.alert.is_empty(), net.alert)
 	net.turn_use("attack")
 	ok("one attack made: one more, and no spell with the action", net.act_block("attack") == "" and net.act_block("cast") == "Your action is used.", net.act_block("cast"))
 	net.turn_use("attack")
@@ -87,6 +97,19 @@ func _initialize() -> void:
 	ok("the DM: never locked, frozen or not, any turn", net.act_block("attack") == "" and net.act_block("move") == "" and str(net.alert.get("kind", "")) != "frozen")
 	net.set_frozen(false)
 	ok("the DM lifts it", not net.frozen)
+	# The DM's notice (the user, 2026-12-11): when the turn goes from a player to a monster, not from
+	# one monster to the next.
+	net.fight = {"on": true, "id": "f3", "round": 1, "cur": "p1", "list": [{"id": "p1", "name": "Kheldar", "dev": "x"}, {"id": "g1", "name": "Goblin", "dev": ""}, {"id": "g2", "name": "Orc", "dev": ""}]}
+	net.dismiss()
+	net._dm_turn_told()
+	ok("a player's turn: no notice for the DM", net.alert.is_empty(), net.alert)
+	net.fight.cur = "g1"
+	net._dm_turn_told()
+	ok("player → Goblin: Your turn, DM", str(net.alert.get("text", "")) == "Your turn, DM: Goblin.", net.alert)
+	net.dismiss()
+	net.fight.cur = "g2"
+	net._dm_turn_told()
+	ok("Goblin → Orc: no second notice", net.alert.is_empty(), net.alert)
 	net.role = ""
 	net.fight = {}
 	print("turn lock: %s" % ("ok" if fails == 0 else "%d failed" % fails))

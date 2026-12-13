@@ -2499,11 +2499,13 @@ func _ready() -> void:
 var _buzzed := ""
 
 func _buzz_turn() -> void:
+	_dm_turn_told()
 	var me := my_entry()
 	if not in_fight() or is_dm() or me.is_empty() or int(fight.get("round", 0)) <= 0 or _turn_key() == _buzzed:
 		return
 	if is_my_turn():
 		_buzzed = _turn_key()
+		_turn_ms = Time.get_ticks_msec()
 		Buzz.buzz(get_tree(), "turn")
 		load("res://core/sfx.gd").play(get_tree(), "turn")
 		return
@@ -2512,6 +2514,50 @@ func _buzz_turn() -> void:
 	if str(after.get("cur", "")) == str(me.id):
 		_buzzed = _turn_key()
 		Buzz.buzz(get_tree(), "next")
+
+# Turn reminders (the game, 2026-12-11, the user): "if some one has not taken their turn after 30
+# seconds, no input at all, then show a reminder notification": on their device, once a turn, the
+# banner says so again, with the buzz and the turn's sound. And "DM needs a notification at their
+# turn, but only after a players turn, not after every consecutive": the DM's device, when the turn
+# goes from a player to a monster (not from one monster to the next).
+const IDLE_REMIND_MS := 30000
+var _input_ms := 0  # the last touch, click or key on this device
+var _turn_ms := 0  # when my turn came
+var _reminded := ""
+var _dm_told := ""
+var _last_key := ""
+var _last_dev := ""  # whose device the turn before was ("" a monster's)
+
+func _input(ev: InputEvent) -> void:
+	if ev is InputEventMouseButton or ev is InputEventScreenTouch or ev is InputEventScreenDrag or ev is InputEventKey or ev is InputEventMouseMotion:
+		_input_ms = Time.get_ticks_msec()
+
+func _remind_tick(now: int) -> void:
+	if not in_fight() or is_dm() or int(fight.get("round", 0)) <= 0 or not is_my_turn() or frozen:
+		return
+	var key := _turn_key()
+	if _reminded == key or now - maxi(_input_ms, _turn_ms) < IDLE_REMIND_MS:
+		return
+	_reminded = key
+	say("turn", "Your turn! The table is waiting for %s." % char_name(ch), 10.0)
+	Buzz.buzz(get_tree(), "turn")
+	load("res://core/sfx.gd").play(get_tree(), "turn")
+
+func _dm_turn_told() -> void:
+	if not is_dm() or not in_fight() or int(fight.get("round", 0)) <= 0:
+		return
+	var key := _turn_key()
+	if key == _last_key:
+		return
+	var cur := Fight.entry(fight, str(fight.get("cur", "")))
+	var dev := str(cur.get("dev", ""))
+	if dev == "" and _last_dev != "" and _last_key != "" and key != _dm_told:
+		_dm_told = key
+		say("turn", "Your turn, DM: %s." % str(cur.get("name", "a monster")), 6.0)
+		Buzz.buzz(get_tree(), "turn")
+		load("res://core/sfx.gd").play(get_tree(), "turn")
+	_last_key = key
+	_last_dev = dev
 
 static func get_net(tree: SceneTree) -> Node:
 	var n = tree.root.get_node_or_null("TableNet")
@@ -4138,6 +4184,7 @@ func _process(_d: float) -> void:
 		_check_me()
 		_check_sheet()
 		_fight_tick()
+		_remind_tick(now0)
 		_shape_tick()
 		_aura_tick()
 		_summon_tick()
