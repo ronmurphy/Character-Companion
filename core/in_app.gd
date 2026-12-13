@@ -11,6 +11,9 @@
 #     2026-12-13: "the in app tag system works for items and such having its effects applied").
 #     The caster picks who ("Who is it for?", up to who, and up more a slot level above), a damage
 #     type (pick) or a form (choose); each target's own device builds it from its own rules year.
+#   save_cond {cond: [conditions], choose: [the caster picks one], note}: on the creature it's aimed
+#     at when it fails the spell's save (Hold Person: Paralyzed): the DM's card rolls the save and
+#     puts the condition on its turn-order entry; the caster's concentration ending takes it off.
 # Read once, at the first ask (Reload on the DM's monsters reads it again). A name matches in any case.
 # The app's own file is built in; the DM's or player's own, in_app.json beside their monsters.json
 # (the user, 2026-12-09: "we already have a outside file that is read in, the monsters.json, we
@@ -19,7 +22,7 @@
 extends RefCounted
 
 const FILE := "res://data/in_app.json"
-const VERBS := ["teleport", "extra", "instead", "buff"]
+const VERBS := ["teleport", "extra", "instead", "buff", "save_cond"]
 const Monsters := preload("res://core/monsters.gd")
 
 static var _data := {}
@@ -85,6 +88,13 @@ static func buff_of(name: String, year: String) -> Dictionary:
 			if own is Dictionary:
 				out.merge(own, true)
 			return out
+	return {}
+
+# A spell's condition on a failed save ({} when it has none): the save_cond step.
+static func save_cond_of(name: String) -> Dictionary:
+	for s in steps("spells", name):
+		if str(s.do) == "save_cond":
+			return (s as Dictionary).duplicate(true)
 	return {}
 
 # How far a spell teleports you, in feet (0: it doesn't).

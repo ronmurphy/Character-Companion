@@ -1686,8 +1686,8 @@ static func _dmg_type(a: Dictionary) -> String:
 # (ui/hit_card.gd player_attack). roll -1: no attack roll. extra: a save's {save_ab, dc, half}.
 func _send_attack(what: String, roll: int, crit: bool, dmg: int, type: String, save: bool, extra := {}) -> void:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
-	if net == null or net.role == "" or net.is_dm() or dmg <= 0:
-		return
+	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not extra.has("cond")):
+		return  # (a condition on a failed save goes with no damage: Hold Person)
 	var tg: Dictionary = net.my_target()
 	if tg.is_empty():
 		return
@@ -3251,6 +3251,20 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		head = sp.name + at + (" · level %d" % got if got > int(sp.level) else "")
 		lines.append([("From %s: the scroll is used up." % isp.name) if isp.get("scroll", false) else ("From %s%s." % [isp.name,
 			(": %d charge%s spent" % [int(isp.n), "" if int(isp.n) == 1 else "s"]) if int(isp.n) > 0 else ""]), t.text2])
+	# A condition on a failed save (data/in_app.json "save_cond": Hold Person's Paralyzed): to the DM's
+	# card, which rolls the save; no damage. At the creature aimed at (_aim_first).
+	var sc := InApp.save_cond_of(str(sp.name))
+	var sc_conds := []
+	if not sc.is_empty() and sp.computed.damage == null and str(U.orv(sp.get("save"), "")) != "":
+		sc_conds = (sc.get("cond", []) as Array).duplicate()
+		if sc.get("choose") is Array:
+			var pk := await _ask_type(str(sp.name), sc.choose, "", {}, "which?", "Your pick: it has that condition if it fails the save.")
+			sc_conds = [pk] if pk != "" else []
+		var netc2 = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+		if sc_conds.size() and netc2 != null and netc2.role != "" and not netc2.my_target().is_empty():
+			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [str(netc2.my_target().get("name", "")), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
+		elif sc_conds.size():
+			lines.append(["On a failed %s save: %s" % [str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
 	if lines.is_empty():
 		lines.append(["Cast." if int(sp.level) == 0 else "Slot spent.", t.text])
 	if unseen.size():
@@ -3292,6 +3306,9 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			_send_area(sp, place, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how)  # how: its save, if any, and its dice
 		else:
 			_send_attack(str(sp.name), int(hit_total) if hit_total != null else -1, false, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
+	if sc_conds.size():
+		_send_attack(str(sp.name), -1, false, 0, "", true, {"save_ab": str(sp.save), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": false,
+			"cond": sc_conds, "cond_note": str(sc.get("note", "")), "conc": sp.get("concentration") == true})
 	# A weapon it summons (Spiritual Weapon): on the map beside its target, then sent each turn.
 	if SrdSpells.SUMMONS.has(str(sp.name)):
 		_summon_start(i, maxi(got, int(sp.level)))

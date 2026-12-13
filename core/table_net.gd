@@ -916,6 +916,8 @@ func _conc_watch() -> void:
 		for dev in _buff_sent[_conc_was]:
 			_route(str(dev), {"t": "buff_end", "spell": _conc_was})
 		_buff_sent.erase(_conc_was)
+	if _conc_was != "" and in_fight():
+		fight_op({"op": "spell_end", "spell": _conc_was})  # its conditions on creatures (Hold Person) come off
 	_conc_was = now
 	if load("res://core/item_play.gd").conc_check(ch, now).size():
 		_saved()
@@ -2195,9 +2197,30 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var n := str(op.get("n", ""))
 			var on: bool = op.get("on", false) == true
 			Fight.set_cond(fight, id, n, on, int(op.get("left", -1)))
+			# Put on by a player's spell held by their concentration (ui/hit_card.gd _cond_apply): whose,
+			# so its end (spell_end) takes it off.
+			if not (e.get("by_spell") is Dictionary):
+				e["by_spell"] = {}
+			if on and str(op.get("by", "")) != "":
+				e.by_spell[n] = {"dev": str(op.by).substr(0, 40), "spell": str(op.get("spell", "")).substr(0, 60)}
+			else:
+				e.by_spell.erase(n)
 			_fight_log("%s: %s %s%s." % [str(e.name), n, "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""])
 			if str(e.get("dev", "")) != "" and str(e.dev) != from:
 				_route(str(e.dev), {"t": "fight_cond", "n": n, "on": on})
+		"spell_end":
+			# A player's concentration ended: the conditions their spell put on creatures come off
+			# (only theirs: by_spell names the device).
+			var sp_n := str(op.get("spell", ""))
+			for x in fight.get("list", []):
+				var bs = x.get("by_spell")
+				if not (bs is Dictionary):
+					continue
+				for cn in (bs as Dictionary).keys():
+					if str(bs[cn].get("dev", "")) == from and str(bs[cn].get("spell", "")) == sp_n:
+						Fight.set_cond(fight, str(x.id), str(cn), false)
+						bs.erase(cn)
+						_fight_log("%s: %s off (%s ended)." % [str(x.get("name", "?")), str(cn), sp_n])
 		"order":
 			if not dm_ok:
 				return

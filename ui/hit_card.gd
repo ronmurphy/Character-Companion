@@ -412,6 +412,16 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) ->
 			s.how = "roll its save; tap if it saved"
 		var half: Array = M.after_defences(st, n / 2 if r.get("half", true) else 0, typ)
 		s["options"] = [{"t": "It fails the save", "k": full[0], "on": true}, {"t": "It saved", "k": half[0], "on": false}]
+		# A condition on a failed save (data/in_app.json "save_cond": Hold Person): on its turn-order entry
+		# while "It fails the save" is picked; held by the caster's concentration (core/table_net.gd
+		# spell_end takes it off).
+		var conds: Array = (r.get("cond", []) as Array).filter(func(c): return str(c) in load("res://core/play.gd").CONDITIONS) if r.get("cond") is Array else []
+		if conds.size():
+			s["cond"] = conds.slice(0, 3)
+			s["cond_by"] = {"dev": str(r.get("dev", "")), "spell": str(r.get("attack", "")).substr(0, 60)} if r.get("conc", false) == true else {}
+			s.how = str(s.how) + " · if it fails: %s" % " and ".join(s.cond).to_lower()
+			if str(r.get("cond_note", "")) != "":
+				s.note = str(r.cond_note).substr(0, 200)
 		# A legendary monster may succeed instead (the user's pick B, 2026-12-12): one of its Legendary
 		# Resistance a day, counted on its token.
 		var lr: Array = M.lr_left(st, int(tk.get("lr", 0)), tk.get("lair", false) == true)
@@ -474,8 +484,25 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 			s.how = str(s.how).replace(" · Legendary Resistance", "")
 	s.applied = want
 	s.pick = k
+	_cond_apply(net, s, s.options[k].get("on", false) == true and s.kind == "save" and not s.options[k].get("undo", false))
 	_dm_log(net, s)
 	_dm_redraw(tree, t, net, s, holder)
+
+# A save spell's condition (s.cond) on its creature's fight entry, or off again when the DM picks
+# "It saved" or Undo. Only in a fight (conditions live in it).
+static func _cond_apply(net, s: Dictionary, on: bool) -> void:
+	if not (s.get("cond") is Array) or (s.cond as Array).is_empty() or net == null or not net.in_fight():
+		return
+	if (s.get("cond_on", false) == true) == on:
+		return
+	s["cond_on"] = on
+	var by: Dictionary = s.get("cond_by", {}) if s.get("cond_by") is Dictionary else {}
+	for n in s.cond:
+		var op := {"op": "cond", "id": str(s.id), "n": str(n), "on": on, "left": -1}
+		if on and not by.is_empty():
+			op["by"] = str(by.get("dev", ""))
+			op["spell"] = str(by.get("spell", ""))
+		net.fight_op(op)
 
 static func _dm_redraw(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
 	var tw = holder.get_meta("tween") if holder.has_meta("tween") else null
@@ -609,6 +636,10 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 	var v := K.VB(6)
 	v.add_child(K.HB(12, [_face({"from": s.to, "art": s.art}, t, 46), K.expand(K.center_v(head))]))
 	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 else ("Miss" if s.kind == "roll" and not o.get("undo", false) else "No damage")
+	if s.get("cond") is Array and (s.cond as Array).size() and dmg <= 0:
+		# A save spell's condition (Hold Person): what it is now, in words you can't miss.
+		big = " and ".join(s.cond) if s.get("cond_on", false) == true else "Not %s" % " or ".join(s.cond).to_lower()
+		col = t.accent if s.get("cond_on", false) == true else t.text2
 	var hp_txt := ""
 	if s.missing:
 		hp_txt = "not on the map now"
@@ -617,8 +648,8 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 	else:
 		hp_txt = "HP %d / %d" % [int(s.hp), int(s.hp_max)]
 	v.add_child(K.HB(14, [K.L(big, t.fh, 28, col), K.center_v(K.L(hp_txt, t.fb, 15, t.text))]))
-	if str(s.note) != "" and dmg > 0:
-		v.add_child(K.L("%s: %s" % [s.to, s.note], t.fb, 13, t.accent))
+	if str(s.note) != "" and (dmg > 0 or s.get("cond_on", false) == true):
+		v.add_child(K.L("%s: %s" % [s.to, s.note], t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if not s.missing and dmg > 0 and int(s.hp) <= 0:
 		v.add_child(K.L("%s is down." % s.to, t.fb, 14, t.danger))
 	var row := HFlowContainer.new()

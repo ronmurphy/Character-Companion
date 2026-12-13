@@ -388,6 +388,16 @@ func _run() -> void:
 	ok("Buff: Bless reaches the host's sheet", await _wait(buffed, 8000), net.sheet_for("aaaa").get("state", {}).get("itemsOn"))
 	net._route("aaaa", {"t": "buff_end", "spell": "Bless"})
 	ok("Buff: the caster's concentration ends: gone from their sheet", await _wait(func(): return not buffed.call(), 8000), net.sheet_for("aaaa").get("state", {}).get("itemsOn"))
+	# A condition on a failed save (data/in_app.json "save_cond"; 2026-12-13): Hold Person at a monster,
+	# DC 30 (it fails): Paralyzed on its fight entry; its caster's concentration ending takes it off.
+	if foe.size():
+		var fid := str(foe[0].id)
+		var para := func(): return (load("res://core/fight.gd").entry(net.fight, fid).get("conds", []) as Array).any(func(c): return str(c.n) == "Paralyzed")
+		net._attack_ui({"id": "hp1", "who": "Snag", "attack": "Hold Person", "to": str(foe[0].name), "to_id": fid, "dmg": 0, "type": "", "save": true,
+			"save_ab": "wis", "dc": 30, "half": false, "cond": ["Paralyzed"], "conc": true, "dev": net.device_id()})
+		ok("Hold Person: the monster fails, Paralyzed in the fight", await _wait(para, 8000), load("res://core/fight.gd").entry(net.fight, fid))
+		net.fight_op({"op": "spell_end", "spell": "Hold Person"})
+		ok("Hold Person: concentration ends, Paralyzed comes off", await _wait(func(): return not para.call(), 8000), load("res://core/fight.gd").entry(net.fight, fid))
 	# The DM's Undo after Next, and Make it their turn (Gabe at the game, 2026-12-11).
 	var was_cur := str(net.fight.cur)
 	var was_round := int(net.fight.round)
