@@ -43,6 +43,8 @@ const WORN := {
 		["advantage", "saving-throws", null, {"restriction": "against poison"}]], "2024": [["language", "dwarvish", null]]},
 	"Mantle of Spell Resistance": {"all": [["advantage", "saving-throws", null, {"restriction": "against spells"}]]},
 	"Scarab of Protection": {"all": [["advantage", "saving-throws", null, {"restriction": "against spells"}]]},
+	"Ring of Spell Turning": {"2014": [["advantage", "saving-throws", null, {"restriction": "against a spell that targets only you (not an area)"}]],
+		"2024": [["advantage", "saving-throws", null, {"restriction": "against spells"}]]},
 	"Spellguard Shield": {"all": [["advantage", "saving-throws", null, {"restriction": "against spells and other magical effects"}]]},
 	"Staff of the Magi": {"all": [["advantage", "saving-throws", null, {"restriction": "against spells"}]]},
 	"Holy Avenger": {"all": [["advantage", "saving-throws", null, {"restriction": "against spells and other magical effects (you and friends within 10 ft)"}]]},
