@@ -1981,6 +1981,20 @@ func _frozen_here() -> void:
 
 # Ask for a change to the fight. op: {op: start|end|next|init|cond|order|remove|sheet_conds, ...}.
 # tokens: off a table, the map's tokens (for start).
+# The fight before each of the last 3 turn changes (the DM's Undo); gone when the fight ends.
+var _fight_undo: Array = []
+
+func _keep_undo() -> void:
+	var was: Dictionary = fight.duplicate(true)
+	was.erase("undo_n")
+	was.erase("undo_x")
+	was.erase("undo_at")
+	_fight_undo.append(was)
+	while _fight_undo.size() > 3:
+		_fight_undo.pop_front()
+	fight["undo_n"] = _fight_undo.size()
+	fight["undo_at"] = int(Time.get_unix_time_from_system())  # the bar's Undo shows for a minute after
+
 func fight_op(op: Dictionary, tokens: Array = []) -> void:
 	if role == "guest":
 		_queue(_out, {"t": "fight_op", "op": op})
@@ -1999,6 +2013,7 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 				return
 			var toks: Array = _tokens_for_guests(host_rec()) if role == "host" else tokens
 			fight = Fight.start(toks, device_id())
+			_fight_undo = []
 			if role == "host" and _clear_absent_aims():
 				_saved()
 				_send_tokens()
@@ -2010,6 +2025,7 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 				return
 			var was := fight
 			fight = {}
+			_fight_undo = []
 			_fight_log("The fight is over.")
 			_fight_over(was)
 			_my_fight_over(was)
@@ -2019,7 +2035,11 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var said := str(op.get("said", "")).substr(0, 200)
 			if said != "":
 				_fight_log(said)
+			# Kept for the DM's Undo (Gabe at the game, 2026-12-11: "undo moves incase accidentally
+			# clicking a next button twice"): the fight as it was, the last 3 turns.
+			_keep_undo()
 			var r: Dictionary = Fight.next(fight, _down_ids())
+			fight["undo_x"] = r.expired
 			for x in r.expired:
 				var ex: Dictionary = Fight.entry(fight, str(x.id))
 				_fight_log("%s: %s wore off." % [str(ex.get("name", "?")), str(x.n)])
@@ -2032,6 +2052,34 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			# rolled where only the DM sees it ("DMs roll in secret").
 			for x in Fight.turn_start(cur):
 				log_put({"k": "check", "who": str(cur.get("name", "?")), "what": "%s recharge" % str(x.name), "total": int(x.d),
+					"said": "d6 (%d): %s" % [int(x.d), "it's back" if x.back else "not yet"], "ok": x.back, "dm_only": true,
+					"at": Time.get_unix_time_from_system()})
+		"undo_next":
+			# The DM's Undo after Next: the fight back as it was before it; what wore off with that
+			# Next is back on the players' sheets.
+			if not dm_ok or not in_fight() or _fight_undo.is_empty():
+				return
+			var gone: Array = fight.get("undo_x", []) if fight.get("undo_x") is Array else []
+			var was_name := str(Fight.entry(fight, str(fight.get("cur", ""))).get("name", "?"))
+			fight = _fight_undo.pop_back()
+			fight["undo_n"] = _fight_undo.size()
+			for x in gone:
+				if str(x.get("dev", "")) != "":
+					_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": true})
+			_fight_log("The DM took back the turn change: %s's turn again, not %s's." % [str(Fight.entry(fight, str(fight.get("cur", ""))).get("name", "?")), was_name])
+		"set_turn":
+			# The DM makes it someone's turn (a turn-order face's Make it their turn): from now on, the
+			# order goes on from them. Undo puts it back.
+			if not dm_ok or not in_fight() or e.is_empty() or e.get("init") == null or str(fight.get("cur", "")) == id:
+				return
+			_keep_undo()
+			fight["undo_x"] = []
+			fight.cur = id
+			fight.round = maxi(1, int(fight.get("round", 0)))
+			e.erase("reacted")
+			_fight_log("The DM made it %s's turn." % str(e.get("name", "?")))
+			for x in Fight.turn_start(e):
+				log_put({"k": "check", "who": str(e.get("name", "?")), "what": "%s recharge" % str(x.name), "total": int(x.d),
 					"said": "d6 (%d): %s" % [int(x.d), "it's back" if x.back else "not yet"], "ok": x.back, "dm_only": true,
 					"at": Time.get_unix_time_from_system()})
 		"leg":

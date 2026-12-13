@@ -513,6 +513,9 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 	_inner = faces
 	hb.add_child(sc)
 	if net.is_dm():
+		var un := _undo_chip(f)
+		if un != null:
+			hb.add_child(K.center_v(un))
 		hb.add_child(K.center_v(_chip("Begin ›" if int(f.get("round", 0)) == 0 else "Next ›", func(): net.fight_op({"op": "next"}), true)))
 	var m := {} if sheet_only else _monster_now()
 	if not m.is_empty():
@@ -763,6 +766,9 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 		v.add_child(_hurt_line(f, hurt))
 	if net.is_dm():
 		var nx := _chip("Begin ›" if int(f.get("round", 0)) == 0 else "Next turn ›", func(): net.fight_op({"op": "next"}), true, 14)
+		var un2 := _undo_chip(f, 14)
+		if un2 != null:
+			nx = K.HB(6, [un2, nx])
 		nx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		# The save call (the user, 2026-12-09): any players, for anything (a trap, a spell the map doesn't know).
 		var sv := _chip("Call a save", func(): load("res://ui/save_call.gd").open(get_tree(), t, net), false, 14)
@@ -936,6 +942,11 @@ func _detail(id: String) -> void:
 			_close_pop()
 			_later = ""
 			_dirty = true])
+	if dm and e.get("init") != null and str(net.fight.get("cur", "")) != id and int(net.fight.get("round", 0)) > 0:
+		# Gabe at the game (2026-12-11): "click on a enemy and then set it as their turn".
+		btns.append(["Make it their turn", func():
+			net.fight_op({"op": "set_turn", "id": id})
+			_close_pop()])
 	if dm:
 		var i: int = Fight.index_of(net.fight, id)
 		btns.append(["Earlier", func():
@@ -953,6 +964,22 @@ func _detail(id: String) -> void:
 			net.fight_op({"op": "remove", "id": id})
 			_close_pop()])
 	_popup(str(e.name), body, btns)
+
+# The DM's Undo for a minute after Next (or Make it their turn): the turn back as it was
+# (core/table_net.gd undo_next; Gabe at the game, 2026-12-11: a Next tapped twice skips someone).
+func _undo_chip(f: Dictionary, sz := 13) -> Control:
+	if int(f.get("undo_n", 0)) <= 0 or int(f.get("round", 0)) <= 0 or Time.get_unix_time_from_system() - float(f.get("undo_at", 0)) > 60.0:
+		return null
+	var c := _chip("‹ Undo", func(): net.fight_op({"op": "undo_next"}), false, sz)
+	c.name = "UndoNext"
+	c.tooltip_text = "Take the last turn change back"
+	if not _undo_timer_on:
+		_undo_timer_on = true
+		get_tree().create_timer(61.0).timeout.connect(func():
+			_undo_timer_on = false
+			_dirty = true)  # the minute is up: the bar without it
+	return c
+var _undo_timer_on := false
 
 static func _nth(n: int) -> String:
 	if n <= 0:

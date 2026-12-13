@@ -79,6 +79,10 @@ func _run() -> void:
 				for i in 3:
 					await process_frame
 				net.fight_op({"op": "next"})
+				if shot.contains("undo"):  # a second Next: the DM's ‹ Undo beside Next (dm-fight-host-begin-undo-bar)
+					for i in 3:
+						await process_frame
+					net.fight_op({"op": "next"})
 			if shot == "dm-fight-down":
 				for i in 3:
 					await process_frame
