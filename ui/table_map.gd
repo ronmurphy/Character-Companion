@@ -65,6 +65,7 @@ func _ready() -> void:
 	# Back (Android) comes back to the sheet here, instead of closing the app.
 	_quit_on_back = get_tree().quit_on_go_back
 	get_tree().quit_on_go_back = false
+	add_to_group("cc_back_self")  # it answers Back itself (ui/back_rule.gd leaves it be)
 	get_tree().call_group("cc_turn_ui", "fold_for_map", true)  # the map keeps its room on your turn
 	var m := MarginContainer.new()
 	_margin = m
@@ -474,7 +475,7 @@ func _back() -> void:
 	var up: Array = _pops.get_children().filter(func(c): return c.is_in_group("cc_popup") and not c.is_queued_for_deletion()) if is_instance_valid(_pops) else []
 	if up.size():
 		up[-1].queue_free()
-	else:
+	elif not load("res://ui/back_rule.gd").close_top(get_tree()):  # the turn order's card over the map
 		close()
 
 # In a fight the turn strip sits over the bottom of the screen: the map and its hint stay above it.

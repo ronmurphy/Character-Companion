@@ -15,6 +15,7 @@ const TurnUI := preload("res://ui/turn_ui.gd")
 const Tour := preload("res://ui/tour.gd")
 const Monsters := preload("res://core/monsters.gd")
 const TableNetScript := preload("res://core/table_net.gd")
+const BackRule := preload("res://ui/back_rule.gd")
 
 # Wider than this (in the app's units, 412 wide on a phone): the table view, with the sheet
 # in a panel beside a big area (tablets in landscape, laptop and Chromebook windows).
@@ -44,6 +45,9 @@ func _ready() -> void:
 	add_child(turn_ui)
 	banner = TableBanner.new()
 	add_child(banner)
+	var back := BackRule.new()  # the phone's Back: closes what's open, never the app at a table
+	back.name = "BackRule"
+	add_child(back)
 	storage = Storage.new()
 	var last := _pref("last")
 	var ch = storage.get_character(last) if last != "" and last != "dm" else null

@@ -1076,6 +1076,7 @@ func _popup(title: String, body: Array, btns: Array, first_main := true, side :=
 	dim.add_child(card)
 	add_child(dim)
 	_pop = dim
+	load("res://ui/back_rule.gd").claim(dim, _close_pop)  # Back closes the card, not the app
 	var place := func():
 		if is_instance_valid(card):
 			var vs := get_viewport_rect().size

@@ -3560,6 +3560,7 @@ func _pop(content: Control, at: Vector2, tall := 420.0) -> void:
 	dim.add_child(card)
 	add_child(dim)
 	_pop_node = dim
+	load("res://ui/back_rule.gd").claim(dim, _close_pop)  # Back closes the card, not the app
 	# No taller than what's in it (a short list left a tall empty card), measured once it's in.
 	# Weak refs: when it's redrawn twice in a frame (a player let in), the first is gone by then
 	# ("Lambda capture … was freed", found 2026-12-09).
