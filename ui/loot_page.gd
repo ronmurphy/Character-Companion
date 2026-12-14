@@ -15,6 +15,22 @@ const MP := preload("res://core/map_photo.gd")
 const SRD := preload("res://core/srd_items.gd")
 const Edition := preload("res://core/edition.gd")
 
+# The rules year the DM's names are in: the table's, else the DM's own sheet's.
+static func _year(mv) -> String:
+	return Edition.of(mv.ch) if mv.ch is Dictionary else Edition.of({})
+
+# Rows typed before the app knew "long sword" get its name when a table is saved (the user's
+# yes, 2026-12-14; they were rolled by the app's name already).
+static func _tidy(mv) -> void:
+	var rec: Dictionary = mv.current()
+	for lt in MapPrep.loot_tables(rec):
+		var was := str(lt.rows)
+		for x in lt.rows:
+			if not (str(x.what) in MapPrep.COIN_KINDS):
+				x.what = MapPrep.item_name(str(x.what), _year(mv))
+		if str(lt.rows) != was:
+			MapPrep.put_loot(rec, lt)
+
 static func is_open(mv) -> bool:
 	return mv.get_node_or_null("LootPage") != null
 
@@ -100,6 +116,7 @@ static func fill(mv) -> void:
 		dim.set_meta("sel", sel)
 	var redo := func(): (func(): fill(mv)).call_deferred()
 	var save := func():
+		_tidy(mv)
 		mv._changed()
 		redo.call()
 	var close := K.L("✕", t.fb, 16, t.text2)
@@ -188,7 +205,7 @@ static func fill(mv) -> void:
 	le.name = "LootRows"
 	le.placeholder_text = "2d6 gp, Potion of Healing, 1d4 Arrows"
 	var add := func():
-		var got := MapPrep.parse_rows(le.text)
+		var got := MapPrep.parse_rows(le.text, _year(mv))
 		if got.is_empty():
 			return
 		var cur := MapPrep.loot_table(mv.current(), sel)
@@ -231,7 +248,7 @@ static func fill(mv) -> void:
 		var cur := MapPrep.loot_table(mv.current(), sel)
 		if cur.is_empty():
 			return
-		var got := MapPrep.roll_loot(cur)
+		var got := MapPrep.roll_loot(cur, null, _year(mv))
 		var r := {"pool": [], "loot": []}
 		mv.map_note("A try of %s: %s. Nothing was given." % [str(cur.name), Loot.add_roll(r, got, str(cur.name))], Callable(), 6.0))
 	try_.name = "LootTry"
@@ -256,35 +273,88 @@ static func fill(mv) -> void:
 	v.add_child(K.gap(0, 2))
 	v.add_child(K.HB(8, [now, try_, K.expand(K.gap(0)), K.center_v(del)]))
 
+# One of the app's items with no picture of its own yet: its first letter on a plain disc, so it
+# isn't taken for a ? (the user's yes, 2026-12-14).
+static func _no_pic(t: Dictionary, nm: String, sz: float) -> Control:
+	var p := K.P({"fill": Color(t.accent, 0.22), "radius": sz / 2.0}, K.L(nm.strip_edges().left(1).to_upper(), t.fb, roundi(sz * 0.5), t.text, HORIZONTAL_ALIGNMENT_CENTER), [0, 0, 0, 0])
+	p.custom_minimum_size = Vector2(sz, sz) * K.S
+	p.name = "NoPicture"
+	p.tooltip_text = "One of the app's items (no picture of it yet)"
+	p.mouse_filter = Control.MOUSE_FILTER_PASS
+	return p
+
 # The app's items matching what's being typed (the part after the last comma, without its how-many),
-# under the box: a tap, or Tab, puts one in (the user's idea and pick A, 2026-12-14:
-# mockups/shots/app/loot-typing-options.jpg). Enter still adds the line as typed.
+# under the box: a tap, Tab or Enter puts the top one in (the user's idea and pick A, 2026-12-14:
+# mockups/shots/app/loot-typing-options.jpg; Enter too, their yes the same day). With no match
+# shown, Enter adds the line as typed. The list floats over the page, so nothing under it moves.
 const LEAD := "^\\s*(\\d+(?:d\\d+(?:\\s*[+-]\\s*\\d+)?)?\\s*[x×]?\\s+)?(.*)$"
+
+# Where the thing being typed starts: after the last comma, or the one before it when the two
+# together begin one of the app's names ("Lantern, h" is Lantern, hooded's start; Antigravity,
+# batch 8). Commas inside brackets don't count ("Ball Bearings (bag of 1,000)").
+static func _part_at(text: String, year: String) -> int:
+	var cuts := [-1]
+	var depth := 0
+	for i in text.length():
+		if text[i] == "(":
+			depth += 1
+		elif text[i] == ")":
+			depth = maxi(depth - 1, 0)
+		elif text[i] == "," and depth == 0:
+			cuts.append(i)
+	var last: int = cuts[-1]
+	if cuts.size() >= 2 and text.substr(last + 1).strip_edges() != "":
+		var m := RegEx.create_from_string(LEAD).search(text.substr(cuts[-2] + 1))
+		var bare := m.get_string(2).strip_edges() if m != null else ""
+		var both := SRD._key(bare)
+		if both.length() >= 2:
+			for e in SRD.search(bare, 6, year):
+				if SRD._key(str(e.name)).begins_with(both):
+					return cuts[-2] + 1
+	return last + 1
 
 static func _suggest(mv, v: VBoxContainer, le: LineEdit) -> void:
 	var t: Dictionary = mv.t
 	var list := K.VB(2)
-	var box := K.P({"fill": Color(t.bg.fill2, 0.97), "radius": 10, "border": t.accent, "bw": 1.5}, list, [4, 4, 4, 4])
+	var box := K.P({"fill": Color(t.bg.fill2, 0.97), "radius": 10, "border": t.accent, "bw": 1.5, "shadow": true}, list, [4, 4, 4, 4])
 	box.name = "LootSuggest"
 	box.visible = false
+	box.top_level = true  # over the page, not in it: the rows below don't move (the user's yes, 2026-12-14)
+	box.mouse_filter = Control.MOUSE_FILTER_STOP
 	v.add_child(box)
-	var year := Edition.of(mv.ch) if mv.ch is Dictionary else "2014"
+	var year := _year(mv)
 	var found := [[]]  # the names shown, the top one first
 	var take := func(nm: String) -> void:
-		var cut := le.text.rfind(",")
-		var before := le.text.substr(0, cut + 1) + (" " if cut >= 0 else "")
-		var m := RegEx.create_from_string(LEAD).search(le.text.substr(cut + 1))
+		var at := _part_at(le.text, year)
+		var before := le.text.substr(0, at) + (" " if at > 0 else "")
+		var m := RegEx.create_from_string(LEAD).search(le.text.substr(at))
 		var lead := m.get_string(1).strip_edges() if m != null else ""
 		le.text = before + (lead + " " if lead != "" else "") + nm + ", "
 		le.caret_column = le.text.length()
 		le.grab_focus()
 		le.text_changed.emit(le.text)
+	# Under the box, as wide as its row, wherever the page has scrolled it to.
+	var row_of: Control = le.get_parent() if le.get_parent() is Control else le
+	var place := func():
+		if not is_instance_valid(box) or not box.visible or not row_of.is_inside_tree():
+			return
+		var r := row_of.get_global_rect()
+		var at := Vector2(r.position.x, r.end.y + 4 * K.S)
+		if box.global_position != at:
+			box.global_position = at
+		if box.size != Vector2(r.size.x, box.get_combined_minimum_size().y):
+			box.size = Vector2(r.size.x, box.get_combined_minimum_size().y)
+	var tree: SceneTree = mv.get_tree()
+	tree.process_frame.connect(place)
+	box.tree_exiting.connect(func():
+		if tree.process_frame.is_connected(place):
+			tree.process_frame.disconnect(place))
 	var update := func(text: String) -> void:
 		for c in list.get_children():
 			list.remove_child(c)
 			c.queue_free()
 		found[0] = []
-		var m := RegEx.create_from_string(LEAD).search(text.substr(text.rfind(",") + 1))
+		var m := RegEx.create_from_string(LEAD).search(text.substr(_part_at(text, year)))
 		var part := m.get_string(2).strip_edges() if m != null else ""
 		if part.length() < 2 or part.to_lower().trim_suffix(".") in MapPrep.COIN_KINDS:
 			box.visible = false
@@ -307,20 +377,36 @@ static func _suggest(mv, v: VBoxContainer, le: LineEdit) -> void:
 			found[0].append(nm)
 			var top: bool = found[0].size() == 1
 			var words := K.VB(0, [K.L(nm, t.fb, 14, t.text), K.L(str(e.get("line", e.get("type", ""))), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
-			var kids: Array = [K.center_v(load("res://ui/rewards_log.gd")._item_pic(t, Loot.art_of(nm), 26)), K.expand(words)]
+			var art := Loot.art_of(nm)
+			var kids: Array = [K.center_v(load("res://ui/rewards_log.gd")._item_pic(t, art, 26) if art != "" else _no_pic(t, nm, 26)), K.expand(words)]
 			if top:
-				kids.append(K.center_v(K.P({"fill": Color(t.text, 0.08), "radius": 8}, K.L("Tab", t.fb, 11, t.text2), [7, 1, 7, 1])))
+				kids.append(K.center_v(K.P({"fill": Color(t.text, 0.08), "radius": 8}, K.L("Enter", t.fb, 11, t.text2), [7, 1, 7, 1])))
 			var row := K.P({"fill": Color(t.accent, 0.16) if top else Color(0, 0, 0, 0), "radius": 8}, K.HB(10, kids), [8, 4, 8, 4])
 			row.name = "Suggest_" + nm.replace(" ", "").replace(",", "")
 			row.mouse_filter = Control.MOUSE_FILTER_STOP
 			K.on_tap(row, take.bind(nm))
 			list.add_child(row)
 		box.visible = hits.size() > 0
+		place.call()
 	le.text_changed.connect(update)
 	le.gui_input.connect(func(ev: InputEvent):
-		if ev is InputEventKey and ev.pressed and ev.keycode == KEY_TAB and found[0].size() > 0:
+		if ev is InputEventKey and ev.pressed and ev.keycode in [KEY_TAB, KEY_ENTER, KEY_KP_ENTER] and box.visible and found[0].size() > 0:
 			take.call(found[0][0])
 			le.accept_event())
+	# Gone when the box is left: another box tapped, or a tap anywhere else on the page (a button's
+	# press reaches the page's card), so it never sits over a button the DM wants.
+	le.focus_exited.connect(func():
+		if is_instance_valid(box):
+			box.visible = false)
+	var card: Control = mv.get_node_or_null("LootPage/LootCard")
+	if card != null:
+		var shut := func(ev: InputEvent):
+			if ev is InputEventMouseButton and ev.pressed and is_instance_valid(box):
+				box.visible = false
+		card.gui_input.connect(shut)
+		box.tree_exiting.connect(func():
+			if is_instance_valid(card) and card.gui_input.is_connected(shut):
+				card.gui_input.disconnect(shut))
 
 # One row: its picture, what and how many, its chance (a tap: the next one), ✕.
 static func _row(mv, lt: Dictionary, i: int, save: Callable) -> Control:
@@ -329,17 +415,21 @@ static func _row(mv, lt: Dictionary, i: int, save: Callable) -> Control:
 	var coin: bool = str(x.what) in MapPrep.COIN_KINDS
 	if not coin:
 		x = x.duplicate()
-		x.what = MapPrep.item_name(str(x.what))  # rows typed before the app knew "long sword" (rolled the same way)
+		x.what = MapPrep.item_name(str(x.what), _year(mv))  # rows typed before the app knew "long sword" (rolled the same way)
 	var art := "coin-pouch" if coin else Loot.art_of(str(x.what))
-	var pic: Control = load("res://ui/rewards_log.gd")._item_pic(t, art, 26)
-	if not coin and SRD.known(str(x.what)) == "":
+	var pic: Control
+	if art != "":
+		pic = load("res://ui/rewards_log.gd")._item_pic(t, art, 26)
+	elif SRD.known(str(x.what), _year(mv)) == "":
 		# Not one of the app's items: given as typed, with no picture and no stats (the user, 2026-12-14:
-		# "no token art shown = the app does not know what it is").
+		# "no token art shown = the app does not know what it is"). 1d4 Arrows have a picture, so aren't.
 		pic = K.P({"radius": 13, "border": Color(t.text2, 0.7), "bw": 1.5}, K.L("?", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_CENTER), [0, 0, 0, 0])
 		pic.custom_minimum_size = Vector2(26, 26) * K.S
 		pic.name = "Unknown"
 		pic.tooltip_text = "Not one of the app's items: given as typed (no picture, no stats)"
 		pic.mouse_filter = Control.MOUSE_FILTER_PASS
+	else:
+		pic = _no_pic(t, str(x.what), 26)
 	var ch := int(x.chance)
 	var picking := str(lt.get("pick", "")) != ""
 	var wt := MapPrep.weight(x)

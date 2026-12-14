@@ -10,6 +10,7 @@ const TableNet := preload("res://core/table_net.gd")
 const Rewards := preload("res://core/rewards.gd")
 const Loot := preload("res://core/loot.gd")
 const ItemRules := preload("res://core/item_rules.gd")
+const Edition := preload("res://core/edition.gd")
 
 static func is_open(mv) -> bool:
 	return mv.get_node_or_null("RewardsLog") != null
@@ -442,7 +443,7 @@ static func _pool(mv, v: VBoxContainer, net, r: Dictionary, devs: Array) -> void
 		var kids: Array = [K.center_v(K.L("Roll a table:", t.fb, 12, t.text2))]
 		for lt in tables:
 			var c: Control = mv._chip(K.L(str(lt.name), t.fb, 12, t.accent), func():
-				var said: String = Loot.add_roll(r, MapPrep.roll_loot(lt), str(lt.name))
+				var said: String = Loot.add_roll(r, MapPrep.roll_loot(lt, null, Edition.of(mv.ch) if mv.ch is Dictionary else ""), str(lt.name))
 				mv.map_note("%s: %s." % [str(lt.name), said], Callable(), 5.0)
 				changed.call())
 			c.name = "RollTable_" + str(lt.id)

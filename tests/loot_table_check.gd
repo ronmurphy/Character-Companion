@@ -458,6 +458,156 @@ func _initialize() -> void:
 	var kept11: Array = MapPrep.loot_tables({"loot": [{"id": "x", "name": "x", "pick": "1d3", "rows": [{"what": "Dagger", "w": 5}, {"what": "Club", "w": 7}]}]})
 	ok("11. kept tidy: the picks, a weight; a weight that isn't one of them is 1", kept11 == [{"id": "x", "name": "x", "pick": "1d3", "rows": [{"what": "Dagger", "n": "1", "chance": 100, "w": 5}, {"what": "Club", "n": "1", "chance": 100}]}], kept11)
 
+	# ---- 12. Antigravity's batch 8, and the user's yeses (2026-12-14) ----
+	var SRD12 = load("res://core/srd_items.gd")
+	root.size = Vector2i(1100, 760)  # the window the size of the map, so a pushed press lands on it
+	var commas := MapPrep.parse_rows("Longsword, +1, Lantern, hooded, 2 rope, hempen, Ball Bearings (bag of 1,000), longsword, +1 shield", "2014")
+	ok("12. names with a comma stay one row: Longsword, +1; Lantern, hooded; 2 Rope, hempen (50 feet); Ball Bearings (bag of 1,000)",
+		commas.map(func(x): return [x.n, x.what]) == [["1", "Longsword, +1"], ["1", "Lantern, hooded"], ["2", "Rope, hempen (50 feet)"], ["1", "Ball Bearings (bag of 1,000)"],
+		["1", "Longsword"], ["1", "+1 shield"]], commas.map(func(x): return [x.n, x.what]))
+	ok("12. each year's own name: Flame Tongue Longsword in 2024, Flame Tongue (Longsword) in 2014",
+		MapPrep.parse_rows("Flame Tongue Longsword", "2024")[0].what == "Flame Tongue Longsword" and MapPrep.parse_rows("Flame Tongue Longsword", "2014")[0].what == "Flame Tongue (Longsword)"
+		and MapPrep.roll_loot({"rows": [{"what": "Flame Tongue Longsword", "n": "1", "chance": 100}]}, _rng(1), "2024").items[0].what == "Flame Tongue Longsword")
+	var fam: Array = ["belt of giant strength", "ioun stone", "flame tongue", "weapon of warning", "armor of resistance"].map(func(q): return SRD12.known(q, "2014") + "|" + SRD12.known(q, "2024"))
+	ok("12. a family's name isn't made its first one (belt of giant strength isn't the Cloud one); acid is still Acid (vial)",
+		fam.all(func(f): return not f.contains("(")) and SRD12.known("acid", "2024") == "Acid (vial)", fam)
+	var r12 := {"pool": [], "loot": []}
+	Loot.add_roll(r12, {"items": [{"what": "Flame Tongue (Longsword)", "qty": 1}]}, "t")
+	ok("12. rolled at a 2014 table, a 2024 player is given Flame Tongue Longsword (with its stats)", Loot.name_in(r12.pool[0], "2024") == "Flame Tongue Longsword"
+		and Loot.name_in(r12.pool[0], "2014") == "Flame Tongue (Longsword)" and not SRD12.find(Loot.name_in(r12.pool[0], "2024"), "2024").is_empty(), r12.pool[0])
+	# The page: Arrows has a picture (not ?), a known item with none has its letter, nothing left over.
+	var rec12: Dictionary = mv.current()
+	var t12 := MapPrep.new_loot(rec12)
+	t12.name = "Batch 8"
+	t12.rows = [{"what": "Arrows", "n": "1d4", "chance": 100}, {"what": "Barrel", "n": "1", "chance": 100}, {"what": "a goblin's ear", "n": "1", "chance": 100},
+		{"what": "long sword", "n": "1", "chance": 100}]
+	MapPrep.put_loot(rec12, t12)
+	if not LootPage.is_open(mv):
+		LootPage.toggle(mv)
+	await _frames()
+	var pg12: Node = mv.get_node("LootPage")
+	pg12.set_meta("sel", str(t12.id))
+	LootPage.fill(mv)
+	await _frames()
+	var rowpic := func(i: int, what: String) -> bool:
+		var rw: Node = pg12.find_child("LootRow%d" % i, true, false)
+		return rw != null and rw.find_child(what, true, false) != null
+	ok("12. 1d4 Arrows: its picture, not ? (Antigravity); Barrel: its letter, not blank; a goblin's ear: ?",
+		not rowpic.call(0, "Unknown") and not rowpic.call(0, "NoPicture") and rowpic.call(1, "NoPicture") and not rowpic.call(1, "Unknown") and rowpic.call(2, "Unknown"))
+	var orphans := Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+	for i in 4:
+		LootPage.fill(mv)
+		await _frames()
+	ok("12. drawing a ? row leaves nothing behind (Antigravity: a picture made, then dropped, each time)",
+		Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT) <= orphans, [orphans, Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)])
+	# Saved: the old row gets the app's name.
+	tap(pg12.find_child("LootRow0", true, false).find_child("Chance", true, false))
+	await _frames()
+	ok("12. saved: the old \"long sword\" row is Longsword in the map's record now", MapPrep.loot_table(mv.current(), str(t12.id)).rows[3].what == "Longsword",
+		MapPrep.loot_table(mv.current(), str(t12.id)).rows.map(func(x): return x.what))
+	# Typing "Lantern, h": Lantern, hooded is offered (the comma is part of it).
+	var le12: LineEdit = pg12.find_child("LootRows", true, false)
+	var sug12: Control = pg12.find_child("LootSuggest", true, false)
+	var below: Control = pg12.find_child("LootRollNow", true, false)
+	var below_at := below.global_position
+	le12.grab_focus()
+	le12.text = "2 Lantern, h"
+	le12.text_changed.emit(le12.text)
+	await _frames()
+	var names12: Array = sug12.find_children("Suggest_*", "", true, false).map(func(c): return str(c.name))
+	ok("12. \"Lantern, h\": Lantern, hooded is offered (Antigravity: the part after the comma was looked up alone)", sug12.visible and names12.has("Suggest_Lanternhooded"), names12)
+	ok("12. the list floats over the page: Roll it now hasn't moved; the list is under the box",
+		sug12.top_level and below.global_position == below_at and sug12.global_position.y >= le12.get_global_rect().end.y and sug12.size.x >= le12.size.x,
+		[below_at, below.global_position, sug12.global_position, le12.get_global_rect()])
+	# Enter, as a keyboard sends it: the top one first; then, with none shown, the line is added.
+	le12.text = "2 potion of he"
+	le12.caret_column = le12.text.length()
+	le12.text_changed.emit(le12.text)
+	await _frames()
+	for down in [true, false]:
+		var k12 := InputEventKey.new()
+		k12.keycode = KEY_ENTER
+		k12.physical_keycode = KEY_ENTER
+		k12.pressed = down
+		root.push_input(k12)
+	await _frames()
+	ok("12. Enter takes the top one (the user's yes); the how-many stays", le12.text == "2 Potion of Healing, " and not sug12.visible, le12.text)
+	var nrows12: int = MapPrep.loot_table(mv.current(), str(t12.id)).rows.size()
+	for down in [true, false]:
+		var k12b := InputEventKey.new()
+		k12b.keycode = KEY_ENTER
+		k12b.physical_keycode = KEY_ENTER
+		k12b.pressed = down
+		root.push_input(k12b)
+	await _frames()
+	var cur12 := MapPrep.loot_table(mv.current(), str(t12.id))
+	ok("12. Enter again, with nothing offered: the line is added", cur12.rows.size() == nrows12 + 1 and cur12.rows[-1].what == "Potion of Healing" and cur12.rows[-1].n == "2",
+		cur12.rows.map(func(x): return [x.n, x.what]))
+	# The comma name picked, then added: one row.
+	pg12 = mv.get_node("LootPage")
+	le12 = pg12.find_child("LootRows", true, false)
+	sug12 = pg12.find_child("LootSuggest", true, false)
+	le12.grab_focus()
+	le12.text = "Lantern, h"
+	le12.text_changed.emit(le12.text)
+	await _frames()
+	var lan: Node = sug12.find_child("Suggest_Lanternhooded", true, false)
+	var lan_r: Rect2 = lan.get_global_rect() if lan != null else Rect2()
+	for down in [true, false]:
+		var mb := InputEventMouseButton.new()
+		mb.button_index = MOUSE_BUTTON_LEFT
+		mb.pressed = down
+		mb.position = lan_r.get_center()
+		mb.global_position = lan_r.get_center()
+		root.push_input(mb, true)
+	await _frames()
+	ok("12. a real tap on Lantern, hooded puts it in", le12.text == "Lantern, hooded, ", [le12.text, lan_r])
+	le12.text_submitted.emit(le12.text)
+	await _frames()
+	cur12 = MapPrep.loot_table(mv.current(), str(t12.id))
+	ok("12. …and it's added as one row, not Lantern and hooded", cur12.rows[-1].what == "Lantern, hooded" and cur12.rows[-2].what == "Potion of Healing", cur12.rows.map(func(x): return x.what))
+	# Left: a tap elsewhere on the page shuts the list, so it's never over a button.
+	pg12 = mv.get_node("LootPage")
+	le12 = pg12.find_child("LootRows", true, false)
+	sug12 = pg12.find_child("LootSuggest", true, false)
+	le12.grab_focus()
+	le12.text = "long s"
+	le12.text_changed.emit(le12.text)
+	await _frames()
+	var was_up := sug12.visible
+	var nm_r: Rect2 = pg12.find_child("LootName", true, false).get_global_rect()
+	for down in [true, false]:
+		var mb2 := InputEventMouseButton.new()
+		mb2.button_index = MOUSE_BUTTON_LEFT
+		mb2.pressed = down
+		mb2.position = nm_r.get_center()
+		mb2.global_position = nm_r.get_center()
+		root.push_input(mb2, true)
+	await _frames()
+	ok("12. a tap on another box shuts the list", was_up and not sug12.visible, [was_up, sug12.visible])
+	# …and a tap on something that isn't a box (a button, the words): the box keeps the keyboard.
+	le12.grab_focus()
+	le12.text = "long sw"
+	le12.text_changed.emit(le12.text)
+	await _frames()
+	var was_up2 := sug12.visible
+	var words12: Control = null
+	for l in pg12.find_children("*", "Label", true, false):
+		if str(l.text).begins_with("Each row is rolled on its own"):
+			words12 = l
+	var w_r: Rect2 = words12.get_global_rect() if words12 != null else Rect2()
+	for down in [true, false]:
+		var mb3 := InputEventMouseButton.new()
+		mb3.button_index = MOUSE_BUTTON_LEFT
+		mb3.pressed = down
+		mb3.position = w_r.get_center()
+		mb3.global_position = w_r.get_center()
+		root.push_input(mb3, true)
+	await _frames()
+	ok("12. a tap elsewhere on the page (not a box) shuts it too, so it's never over a button", was_up2 and words12 != null and not sug12.visible, [was_up2, words12 != null, sug12.visible])
+	LootPage.toggle(mv)
+	await _frames()
+
 	net.peers = {}
 	net.role = ""
 	mv.free()

@@ -1400,7 +1400,7 @@ func _roll_enc_loot(r: Dictionary, rng: RandomNumberGenerator = null) -> void:
 		var e: Dictionary = MapPrep.encounter(rec, en)
 		var lt: Dictionary = MapPrep.loot_table(rec, str(e.get("loot", "")))
 		if not lt.is_empty():
-			Loot.add_roll(r, MapPrep.roll_loot(lt, rng), "%s (%s)" % [str(lt.name), str(e.name)])
+			Loot.add_roll(r, MapPrep.roll_loot(lt, rng, Edition.of(ch)), "%s (%s)" % [str(lt.name), str(e.name)])
 
 # A loot table rolled at the table (a chest, outside a fight): a record of its own for the
 # Rewards, the players at the table to get it (the DM unticks who wasn't there). Its id, or "".
@@ -1418,7 +1418,7 @@ func reward_found(lt: Dictionary, rng: RandomNumberGenerator = null) -> String:
 	var t := Time.get_datetime_dict_from_unix_time(int(now) + int(Time.get_time_zone_from_system().get("bias", 0)) * 60)
 	var r := {"id": "found-%d-%03d" % [int(now), randi() % 1000], "at": now, "title": "%s · %02d:%02d" % [str(lt.name), int(t.hour), int(t.minute)],
 		"way": "split", "given": false, "foes": [], "extra": [], "who": who, "loot": [], "pool": []}
-	Loot.add_roll(r, MapPrep.roll_loot(lt, rng), str(lt.name))
+	Loot.add_roll(r, MapPrep.roll_loot(lt, rng, Edition.of(ch)), str(lt.name))
 	var list := rewards()
 	list.append(r)
 	while list.size() > 30:

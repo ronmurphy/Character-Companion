@@ -177,8 +177,14 @@ static func add_roll(r: Dictionary, got: Dictionary, src: String) -> String:
 	for it in got.get("items", []):
 		var nm := str(it.what).substr(0, 80)
 		var q := clampi(int(it.qty), 1, 99)
+		# Its name in each year's rules, so a 2024 player at a 2014 table gets Flame Tongue Longsword
+		# with its stats (Loot.name_in), and a 2014 one Flame Tongue (Longsword).
+		var ys := {}
+		for y in ["2014", "2024"]:
+			var k: String = SRD.known(nm, y)
+			ys[y] = k if k != "" and not SRD.find(k, y).is_empty() else ""
 		r.pool.append({"k": "t-%s-%d" % [slug(nm), randi() % 100000], "name": nm, "qty": q, "of": q, "on": true, "src": src,
-			"art": art_of(nm), "kind": "table", "tier": "", "y14": "", "y24": ""})
+			"art": art_of(nm), "kind": "table", "tier": "", "y14": ys["2014"], "y24": ys["2024"]})
 		said.append(nm if q == 1 else "%d × %s" % [q, nm])
 	var coins: Dictionary = got.get("coins", {})
 	if not coins.is_empty():

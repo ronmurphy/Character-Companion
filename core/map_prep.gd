@@ -275,18 +275,17 @@ static func loot_used_by(rec: Dictionary, id: String) -> Array:
 	return encounters(rec).filter(func(e): return e.loot == id and id != "")
 
 # "2d6 gp, Potion of Healing, 1d4 Arrows" (the DM's line): rows, each Always to begin with.
-static func parse_rows(text: String) -> Array:
+static func parse_rows(text: String, year := "") -> Array:
 	var out := []
-	var lead := RegEx.create_from_string("^(\\d+(?:d\\d+(?:\\s*[+-]\\s*\\d+)?)?)\\s*[x×]?\\s+(.+)$")
 	var coins := RegEx.create_from_string("^(\\d+(?:d\\d+(?:\\s*[+-]\\s*\\d+)?)?)\\s*((?:pp|gp|ep|sp|cp)\\.?)$")  # "10gp", "2d6gp"
-	for bit in text.split(","):
+	for bit: String in pieces(text, year):
 		var s := bit.strip_edges().left(60)
 		if s == "":
 			continue
 		var n := "1"
 		var m := coins.search(s.to_lower())
 		if m == null:
-			m = lead.search(s.to_lower())
+			m = RegEx.create_from_string(LEAD).search(s.to_lower())
 		if m != null:
 			n = _n_text(m.get_string(1))
 			s = s.substr(s.length() - m.get_string(2).length()).strip_edges()
@@ -294,14 +293,60 @@ static func parse_rows(text: String) -> Array:
 		if coin in COIN_KINDS:
 			s = coin
 		else:
-			s = item_name(s)
+			s = item_name(s, year)
 		out.append({"what": s, "n": n, "chance": 100})
 	return out
 
+# How many before a thing: "2 ", "1d4+1 ", "3 x ".
+const LEAD := "^(\\d+(?:d\\d+(?:\\s*[+-]\\s*\\d+)?)?)\\s*[x×]?\\s+(.+)$"
+
+# A typed line's things, split at its commas, but not inside a name: "Longsword, +1", "Lantern,
+# hooded" and "Ball Bearings (bag of 1,000)" are one thing each (Antigravity, batch 8: 181 of the
+# app's names have a comma, and picking one from the list split it in two).
+static func pieces(text: String, year := "") -> Array:
+	var raw := []
+	var cur := ""
+	var depth := 0
+	for ch in text:
+		if ch == "(":
+			depth += 1
+		elif ch == ")":
+			depth = maxi(depth - 1, 0)
+		if ch == "," and depth == 0:
+			raw.append(cur)
+			cur = ""
+		else:
+			cur += ch
+	raw.append(cur)
+	var out := []
+	var i := 0
+	while i < raw.size():
+		var upto := i
+		var joined := str(raw[i])
+		for j in range(i + 1, mini(i + 3, raw.size())):
+			joined += "," + str(raw[j])
+			if str(raw[j]).strip_edges() != "" and _known(_bare(joined), year) != "":
+				upto = j
+		out.append(",".join(raw.slice(i, upto + 1)))
+		i = upto + 1
+	return out
+
+# Without its how-many: "2 Lantern, hooded" is "Lantern, hooded".
+static func _bare(s: String) -> String:
+	var m := RegEx.create_from_string(LEAD).search(s.strip_edges())
+	return m.get_string(2) if m != null else s.strip_edges()
+
+static func _known(typed: String, year: String) -> String:
+	return load("res://core/srd_items.gd").known(typed, _year(year))
+
+# The rules year: the one asked for, else the table's (Edition.lock), else 2014.
+static func _year(year: String) -> String:
+	return year if year in ["2014", "2024"] else load("res://core/edition.gd").of({})
+
 # The app's name for a typed item (Longsword for "long sword"), so it comes with its picture and
 # stats; anything else as typed (a goblin's ear is loot too).
-static func item_name(typed: String) -> String:
-	var k: String = load("res://core/srd_items.gd").known(typed)
+static func item_name(typed: String, year := "") -> String:
+	var k := _known(typed, year)
 	return k if k != "" else typed.strip_edges()
 
 # How many: up to 99999 of a thing (1000 gp), or up to 999 dice ("2d6", "1d4+1").
@@ -348,7 +393,7 @@ static func share(lt: Dictionary, i: int) -> int:
 	return roundi(100.0 * weight(lt.rows[i]) / tot) if tot > 0 else 0
 
 # One roll of a table: {"coins": {"gp": 7…}, "items": [{"what", "qty"}]}.
-static func roll_loot(lt: Dictionary, rng: RandomNumberGenerator = null) -> Dictionary:
+static func roll_loot(lt: Dictionary, rng: RandomNumberGenerator = null, year := "") -> Dictionary:
 	if rng == null:
 		rng = RandomNumberGenerator.new()
 		rng.randomize()
@@ -379,5 +424,5 @@ static func roll_loot(lt: Dictionary, rng: RandomNumberGenerator = null) -> Dict
 		if str(x.what) in COIN_KINDS:
 			coins[x.what] = int(coins.get(x.what, 0)) + q
 		else:
-			items.append({"what": item_name(str(x.what)), "qty": q})
+			items.append({"what": item_name(str(x.what), year), "qty": q})
 	return {"coins": coins, "items": items}

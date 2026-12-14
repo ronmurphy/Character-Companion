@@ -373,35 +373,50 @@ static func find(name: String, year := "2014") -> Dictionary:
 
 # The app's own name for what a DM typed, or "": "long sword" is Longsword, "potions of healing" Potion
 # of Healing, "acid" Acid (vial). Spaces, case, hyphens and a plural s don't count (the user, 2026-12-14:
-# three of five typed loot rows had no picture and would have come with no stats).
-static var _keys := {}
+# three of five typed loot rows had no picture and would have come with no stats). The year's own
+# names first: "Flame Tongue Longsword" is itself in 2024 and Flame Tongue (Longsword) in 2014
+# (Antigravity, batch 8: a 2024 player was given the 2014 name, which has no stats in 2024).
+static var _keys := {}  # year: {key: name}
 
-static func known(typed: String) -> String:
+static func known(typed: String, year := "2014") -> String:
+	year = "2024" if year == "2024" else "2014"
 	var k := _key(typed)
 	if k.length() < 2:
 		return ""
-	if _keys.is_empty():
-		var later := {}
-		for y in ["2014", "2024"]:
-			for e in all(y):
-				var nm := str(e.name)
-				if not _keys.has(_key(nm)):
-					_keys[_key(nm)] = nm
-				var cut := nm.find("(")
-				# "Acid (vial)" by "acid", when nothing else is; not a bundle ("Arrows (20)": 1d4 arrows
-				# are arrows, not 1d4 bundles of 20)
-				if cut > 0 and not nm.substr(cut + 1).trim_suffix(")").is_valid_int() and not later.has(_key(nm.substr(0, cut))):
-					later[_key(nm.substr(0, cut))] = nm
-		for lk in later:
-			if not _keys.has(lk):
-				_keys[lk] = later[lk]
+	if not _keys.has(year):
+		_keys[year] = _keys_of(year)
+	var keys: Dictionary = _keys[year]
 	for c in [k, k.trim_suffix("s"), k.trim_suffix("es")]:
-		if _keys.has(c):
-			return _keys[c]
+		if keys.has(c):
+			return keys[c]
 	var of := k.find("sof")  # "potionsofhealing": the plural before "of"
-	if of > 0 and _keys.has(k.substr(0, of) + k.substr(of + 1)):
-		return _keys[k.substr(0, of) + k.substr(of + 1)]
+	if of > 0 and keys.has(k.substr(0, of) + k.substr(of + 1)):
+		return keys[k.substr(0, of) + k.substr(of + 1)]
 	return ""
+
+# The year's names, then the other year's, each by its key. "Acid (vial)" is "acid" too, but only
+# when it's the one name before "(": "belt of giant strength" is one of six, so it isn't made the
+# first of them (Antigravity, batch 8), and "1d4 arrows" are arrows, not 1d4 bundles of 20.
+static func _keys_of(year: String) -> Dictionary:
+	var out := {}
+	for y in [year, "2024" if year == "2014" else "2014"]:
+		var before := {}  # "acid": the names starting "Acid ("
+		for e in all(y):
+			var nm := str(e.name)
+			if not out.has(_key(nm)):
+				out[_key(nm)] = nm
+			var cut := nm.find("(")
+			if cut > 0:
+				var lk := _key(nm.substr(0, cut))
+				if not before.has(lk):
+					before[lk] = []
+				if not (nm in before[lk]):
+					before[lk].append(nm)
+		for lk in before:
+			var only: String = before[lk][0]
+			if before[lk].size() == 1 and not out.has(lk) and not only.substr(only.find("(") + 1).trim_suffix(")").is_valid_int():
+				out[lk] = only
+	return out
 
 static func _key(s: String) -> String:
 	var out := ""
