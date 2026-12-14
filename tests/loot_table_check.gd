@@ -23,6 +23,9 @@ func ok(name: String, cond: bool, got = null) -> void:
 	if not cond:
 		failed += 1
 
+func _labels(n: Node) -> Array:
+	return n.find_children("*", "Label", true, false).map(func(l): return str(l.text)) if n != null else []
+
 func tap(c: Control) -> void:
 	for down in [true, false]:
 		var ev := InputEventMouseButton.new()
@@ -381,6 +384,79 @@ func _initialize() -> void:
 	pv.free()
 	net._dm = ""
 	net.ch = dm
+
+	# ---- 11. typing with the app's items, ? for the rest, Pick one with weights (the user's picks, 2026-12-14) ----
+	net.role = "host"
+	if not LootPage.is_open(mv):
+		LootPage.toggle(mv)
+	await _frames()
+	var pg: Node = mv.get_node("LootPage")
+	var sel11 := str(pg.get_meta("sel", ""))
+	var le11: LineEdit = pg.find_child("LootRows", true, false)
+	le11.text = "Shortbow, long s"
+	le11.text_changed.emit(le11.text)
+	await _frames()
+	var sug: Control = pg.find_child("LootSuggest", true, false)
+	var names11: Array = sug.find_children("Suggest_*", "", true, false).map(func(c): return str(c.name)) if sug != null else []
+	ok("11. typing \"long s\": the app's items under the box, Longsword first", sug != null and sug.visible and names11.size() >= 2 and names11[0] == "Suggest_Longsword", names11)
+	if sug != null and sug.find_child("Suggest_Longsword", true, false) != null:
+		tap(sug.find_child("Suggest_Longsword", true, false))
+	await _frames()
+	ok("11. a tap puts it in, ready for the next", le11.text == "Shortbow, Longsword, " and not sug.visible, le11.text)
+	le11.text += "2 potion of he"
+	le11.text_changed.emit(le11.text)
+	await _frames()
+	var tab := InputEventKey.new()
+	tab.keycode = KEY_TAB
+	tab.pressed = true
+	le11.gui_input.emit(tab)
+	await _frames()
+	ok("11. Tab takes the top one; the how-many stays", le11.text == "Shortbow, Longsword, 2 Potion of Healing, ", le11.text)
+	le11.text += "a goblin's ear"
+	le11.text_changed.emit(le11.text)
+	le11.text_submitted.emit(le11.text)
+	await _frames()
+	var cur11 := MapPrep.loot_table(mv.current(), sel11)
+	ok("11. Add: Shortbow, Longsword, 2 Potion of Healing and a goblin's ear", cur11.rows.slice(-4).map(func(x): return [x.n, x.what]) ==
+		[["1", "Shortbow"], ["1", "Longsword"], ["2", "Potion of Healing"], ["1", "a goblin's ear"]], cur11.rows.map(func(x): return x.what))
+	var nr11: int = cur11.rows.size()
+	var ear: Node = pg.find_child("LootRow%d" % (nr11 - 1), true, false)
+	var sword: Node = pg.find_child("LootRow%d" % (nr11 - 3), true, false)
+	ok("11. a goblin's ear is marked ? (not one of the app's items: no picture, no stats); the Longsword isn't",
+		ear != null and ear.find_child("Unknown", true, false) != null and sword != null and sword.find_child("Unknown", true, false) == null)
+	# Pick one: the switch, a weight, the picks.
+	tap(pg.find_child("LootHow", true, false))
+	await _frames()
+	cur11 = MapPrep.loot_table(mv.current(), sel11)
+	ok("11. Pick one: the table picks once; each row has a weight (×1) and its share", str(cur11.get("pick", "")) == "1" and pg.find_child("Weight", true, false) != null
+		and pg.find_child("Chance", true, false) == null and str(pg.find_child("Share", true, false).text) == "%d%%" % roundi(100.0 / nr11), [cur11.get("pick"), nr11])
+	tap(pg.find_child("LootRow0", true, false).find_child("Weight", true, false))
+	await _frames()
+	tap(pg.find_child("LootPicks", true, false))
+	await _frames()
+	cur11 = MapPrep.loot_table(mv.current(), sel11)
+	ok("11. a tap on a weight: ×2; on the picks: 2", MapPrep.weight(cur11.rows[0]) == 2 and str(cur11.pick) == "2" and _labels(pg.find_child("LootRow0", true, false)).has("×2"),
+		[cur11.rows[0], cur11.get("pick")])
+	tap(pg.find_child("LootHow", true, false))
+	await _frames()
+	cur11 = MapPrep.loot_table(mv.current(), sel11)
+	ok("11. back to Each on its own: the chances again (the weights kept for next time)", not cur11.has("pick") and pg.find_child("Chance", true, false) != null and MapPrep.weight(cur11.rows[0]) == 2)
+	LootPage.toggle(mv)
+	await _frames()
+	# The rolls.
+	var wt := {"pick": "1", "rows": [{"what": "Longsword", "n": "1", "chance": 100, "w": 3}, {"what": "Dagger", "n": "1", "chance": 25}]}
+	var rng11 := _rng(11)
+	var longs := 0
+	for i in 2000:
+		var r11 := MapPrep.roll_loot(wt, rng11)
+		if r11.items.size() == 1 and r11.items[0].what == "Longsword":
+			longs += 1
+	ok("11. Pick one: ×3 against ×1 picks it about 3 times in 4 (its chance doesn't count)", longs > 1400 and longs < 1600, longs)
+	wt.pick = "2"
+	var two := MapPrep.roll_loot(wt, rng11)
+	ok("11. 2 picks of 2 rows: each once", two.items.size() == 2 and two.items[0].what != two.items[1].what, two)
+	var kept11: Array = MapPrep.loot_tables({"loot": [{"id": "x", "name": "x", "pick": "1d3", "rows": [{"what": "Dagger", "w": 5}, {"what": "Club", "w": 7}]}]})
+	ok("11. kept tidy: the picks, a weight; a weight that isn't one of them is 1", kept11 == [{"id": "x", "name": "x", "pick": "1d3", "rows": [{"what": "Dagger", "n": "1", "chance": 100, "w": 5}, {"what": "Club", "n": "1", "chance": 100}]}], kept11)
 
 	net.peers = {}
 	net.role = ""

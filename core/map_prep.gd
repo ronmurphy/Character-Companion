@@ -202,6 +202,10 @@ static func spots(rec: Dictionary, e: Dictionary, cols: int, rows: int, taken: D
 const LOOT_MOST := 30  # tables on one map
 const ROWS_MOST := 24  # rows in one table
 const CHANCES := [100, 75, 50, 25, 10]
+# Pick one (the user's pick A, 2026-12-14, mockups/shots/app/loot-weights-options.jpg): one roll picks
+# a row by its weight (×3 three times as likely as ×1), as many times as the table's picks.
+const WEIGHTS := [1, 2, 3, 5, 10]
+const PICKS := ["1", "2", "3", "1d3"]
 const COIN_KINDS := ["pp", "gp", "ep", "sp", "cp"]
 
 static func loot_tables(rec: Dictionary) -> Array:
@@ -215,11 +219,17 @@ static func loot_tables(rec: Dictionary) -> Array:
 		for x in lt.get("rows", []) if lt.get("rows") is Array else []:
 			if x is Dictionary and str(x.get("what", "")).strip_edges() != "":
 				var ch := int(x.get("chance", 100))
-				rows.append({"what": str(x.what).strip_edges().left(60), "n": _n_text(str(x.get("n", "1"))),
-					"chance": ch if ch in CHANCES else 100})
+				var row := {"what": str(x.what).strip_edges().left(60), "n": _n_text(str(x.get("n", "1"))),
+					"chance": ch if ch in CHANCES else 100}
+				if weight(x) != 1:
+					row["w"] = weight(x)  # (kept only when not 1: a table made before weights is as it was)
+				rows.append(row)
 			if rows.size() >= ROWS_MOST:
 				break
-		out.append({"id": str(lt.id), "name": str(lt.get("name", "")).left(40), "rows": rows})
+		var tidy := {"id": str(lt.id), "name": str(lt.get("name", "")).left(40), "rows": rows}
+		if str(lt.get("pick", "")) in PICKS:
+			tidy["pick"] = str(lt.pick)  # Pick one, this many times; none: each row on its own
+		out.append(tidy)
 		if out.size() >= LOOT_MOST:
 			break
 	return out
@@ -325,6 +335,18 @@ static func row_text(x: Dictionary) -> String:
 		return "%s %s" % [x.n, x.what]
 	return str(x.what) if str(x.n) == "1" else "%s × %s" % [x.n, x.what]
 
+# A row's weight in a Pick one table (1 when it has none).
+static func weight(x: Dictionary) -> int:
+	var w := int(x.get("w", 1))
+	return w if w in WEIGHTS else 1
+
+# Its share of one pick, 0 to 100.
+static func share(lt: Dictionary, i: int) -> int:
+	var tot := 0
+	for x in lt.get("rows", []):
+		tot += weight(x)
+	return roundi(100.0 * weight(lt.rows[i]) / tot) if tot > 0 else 0
+
 # One roll of a table: {"coins": {"gp": 7…}, "items": [{"what", "qty"}]}.
 static func roll_loot(lt: Dictionary, rng: RandomNumberGenerator = null) -> Dictionary:
 	if rng == null:
@@ -332,9 +354,27 @@ static func roll_loot(lt: Dictionary, rng: RandomNumberGenerator = null) -> Dict
 		rng.randomize()
 	var coins := {}
 	var items := []
-	for x in lt.get("rows", []):
-		if int(x.chance) < 100 and rng.randi_range(1, 100) > int(x.chance):
-			continue
+	var rows: Array = lt.get("rows", [])
+	var got := []
+	if str(lt.get("pick", "")) in PICKS:
+		# Pick one: a row by weight, as many times as the picks (each row once at most).
+		var left := range(rows.size())
+		for k in mini(roll_n(str(lt.pick), rng), rows.size()):
+			var tot := 0
+			for i in left:
+				tot += weight(rows[i])
+			var r := rng.randi_range(1, tot)
+			for j in left.size():
+				r -= weight(rows[left[j]])
+				if r <= 0:
+					got.append(rows[left[j]])
+					left.remove_at(j)
+					break
+	else:
+		for x in rows:
+			if int(x.chance) >= 100 or rng.randi_range(1, 100) <= int(x.chance):
+				got.append(x)
+	for x in got:
 		var q := roll_n(str(x.n), rng)
 		if str(x.what) in COIN_KINDS:
 			coins[x.what] = int(coins.get(x.what, 0)) + q

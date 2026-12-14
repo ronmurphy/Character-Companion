@@ -12,6 +12,8 @@ const TableNet := preload("res://core/table_net.gd")
 const MapPrep := preload("res://core/map_prep.gd")
 const Loot := preload("res://core/loot.gd")
 const MP := preload("res://core/map_photo.gd")
+const SRD := preload("res://core/srd_items.gd")
+const Edition := preload("res://core/edition.gd")
 
 static func is_open(mv) -> bool:
 	return mv.get_node_or_null("LootPage") != null
@@ -149,7 +151,34 @@ static func fill(mv) -> void:
 	nm.text_submitted.connect(func(_s): rename.call())
 	nm.focus_exited.connect(rename)
 	v.add_child(nm)
-	v.add_child(K.L("Each row is rolled on its own: its chance, then how many. Tap a chance to change it.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	# Each on its own | Pick one (the user's pick A, 2026-12-14: mockups/shots/app/loot-weights-options.jpg).
+	var picking := str(lt.get("pick", "")) != ""
+	var how: Control = mv._slide_chip("Each on its own", "Pick one", picking, func():
+		var cur := MapPrep.loot_table(mv.current(), sel)
+		if cur.is_empty():
+			return
+		if str(cur.get("pick", "")) != "":
+			cur.erase("pick")
+		else:
+			cur["pick"] = "1"
+		MapPrep.put_loot(mv.current(), cur)
+		save.call())
+	how.name = "LootHow"
+	var how_row := K.HB(8, [how])
+	if picking:
+		var picks: Control = mv._chip(K.L("%s %s" % [str(lt.pick), "pick" if str(lt.pick) == "1" else "picks"], t.fb, 13, t.text), func():
+			var cur := MapPrep.loot_table(mv.current(), sel)
+			if cur.is_empty() or str(cur.get("pick", "")) == "":
+				return
+			cur.pick = MapPrep.PICKS[(MapPrep.PICKS.find(str(cur.pick)) + 1) % MapPrep.PICKS.size()]
+			MapPrep.put_loot(mv.current(), cur)
+			save.call())
+		picks.name = "LootPicks"
+		picks.tooltip_text = "How many rows one roll picks: 1, 2, 3 or 1d3 (each row once at most)"
+		how_row.add_child(K.center_v(picks))
+	v.add_child(how_row)
+	v.add_child(K.L("One roll picks a row by its weight: ×3 is three times as likely as ×1 (its share beside it). Tap a weight to change it." if picking
+		else "Each row is rolled on its own: its chance, then how many. Tap a chance to change it.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	for i in lt.rows.size():
 		v.add_child(_row(mv, lt, i, save))
 	if lt.rows.is_empty():
@@ -172,6 +201,7 @@ static func fill(mv) -> void:
 	var ok: Control = mv._chip(K.L("Add", t.fb, 13, t.bg.fill2), add, true)
 	ok.name = "LootRowsAdd"
 	v.add_child(K.HB(6, [K.expand(le), ok]))
+	_suggest(mv, v, le)
 	# Who rolls it.
 	var by := MapPrep.loot_used_by(rec, sel)
 	v.add_child(K.L(("Rolled when they're beaten: " + ", ".join(by.map(func(e): return str(e.name)))) if by.size()
@@ -226,6 +256,72 @@ static func fill(mv) -> void:
 	v.add_child(K.gap(0, 2))
 	v.add_child(K.HB(8, [now, try_, K.expand(K.gap(0)), K.center_v(del)]))
 
+# The app's items matching what's being typed (the part after the last comma, without its how-many),
+# under the box: a tap, or Tab, puts one in (the user's idea and pick A, 2026-12-14:
+# mockups/shots/app/loot-typing-options.jpg). Enter still adds the line as typed.
+const LEAD := "^\\s*(\\d+(?:d\\d+(?:\\s*[+-]\\s*\\d+)?)?\\s*[x×]?\\s+)?(.*)$"
+
+static func _suggest(mv, v: VBoxContainer, le: LineEdit) -> void:
+	var t: Dictionary = mv.t
+	var list := K.VB(2)
+	var box := K.P({"fill": Color(t.bg.fill2, 0.97), "radius": 10, "border": t.accent, "bw": 1.5}, list, [4, 4, 4, 4])
+	box.name = "LootSuggest"
+	box.visible = false
+	v.add_child(box)
+	var year := Edition.of(mv.ch) if mv.ch is Dictionary else "2014"
+	var found := [[]]  # the names shown, the top one first
+	var take := func(nm: String) -> void:
+		var cut := le.text.rfind(",")
+		var before := le.text.substr(0, cut + 1) + (" " if cut >= 0 else "")
+		var m := RegEx.create_from_string(LEAD).search(le.text.substr(cut + 1))
+		var lead := m.get_string(1).strip_edges() if m != null else ""
+		le.text = before + (lead + " " if lead != "" else "") + nm + ", "
+		le.caret_column = le.text.length()
+		le.grab_focus()
+		le.text_changed.emit(le.text)
+	var update := func(text: String) -> void:
+		for c in list.get_children():
+			list.remove_child(c)
+			c.queue_free()
+		found[0] = []
+		var m := RegEx.create_from_string(LEAD).search(text.substr(text.rfind(",") + 1))
+		var part := m.get_string(2).strip_edges() if m != null else ""
+		if part.length() < 2 or part.to_lower().trim_suffix(".") in MapPrep.COIN_KINDS:
+			box.visible = false
+			return
+		# "long s" finds Longsword (spaces don't count, as when it's added: srd_items.known), and the
+		# plain item before its magic ones (Longsword, then Longsword, +1 and Defender (Longsword)).
+		var hits := []
+		var seen := {}
+		for q in [part.replace(" ", ""), part]:
+			for e in SRD.search(q, 12, year):
+				if not seen.has(str(e.name)):
+					seen[str(e.name)] = true
+					hits.append(e)
+		var plain := hits.filter(func(e): return not (str(e.name).contains("(") or str(e.name).contains(", +")))
+		hits = (plain + hits.filter(func(e): return not (e in plain))).slice(0, 4)
+		if hits.size() and str(hits[0].name).to_lower() == part.to_lower():
+			hits = []  # typed in full already
+		for e in hits:
+			var nm := str(e.name)
+			found[0].append(nm)
+			var top: bool = found[0].size() == 1
+			var words := K.VB(0, [K.L(nm, t.fb, 14, t.text), K.L(str(e.get("line", e.get("type", ""))), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+			var kids: Array = [K.center_v(load("res://ui/rewards_log.gd")._item_pic(t, Loot.art_of(nm), 26)), K.expand(words)]
+			if top:
+				kids.append(K.center_v(K.P({"fill": Color(t.text, 0.08), "radius": 8}, K.L("Tab", t.fb, 11, t.text2), [7, 1, 7, 1])))
+			var row := K.P({"fill": Color(t.accent, 0.16) if top else Color(0, 0, 0, 0), "radius": 8}, K.HB(10, kids), [8, 4, 8, 4])
+			row.name = "Suggest_" + nm.replace(" ", "").replace(",", "")
+			row.mouse_filter = Control.MOUSE_FILTER_STOP
+			K.on_tap(row, take.bind(nm))
+			list.add_child(row)
+		box.visible = hits.size() > 0
+	le.text_changed.connect(update)
+	le.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventKey and ev.pressed and ev.keycode == KEY_TAB and found[0].size() > 0:
+			take.call(found[0][0])
+			le.accept_event())
+
 # One row: its picture, what and how many, its chance (a tap: the next one), ✕.
 static func _row(mv, lt: Dictionary, i: int, save: Callable) -> Control:
 	var t: Dictionary = mv.t
@@ -236,16 +332,33 @@ static func _row(mv, lt: Dictionary, i: int, save: Callable) -> Control:
 		x.what = MapPrep.item_name(str(x.what))  # rows typed before the app knew "long sword" (rolled the same way)
 	var art := "coin-pouch" if coin else Loot.art_of(str(x.what))
 	var pic: Control = load("res://ui/rewards_log.gd")._item_pic(t, art, 26)
+	if not coin and SRD.known(str(x.what)) == "":
+		# Not one of the app's items: given as typed, with no picture and no stats (the user, 2026-12-14:
+		# "no token art shown = the app does not know what it is").
+		pic = K.P({"radius": 13, "border": Color(t.text2, 0.7), "bw": 1.5}, K.L("?", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_CENTER), [0, 0, 0, 0])
+		pic.custom_minimum_size = Vector2(26, 26) * K.S
+		pic.name = "Unknown"
+		pic.tooltip_text = "Not one of the app's items: given as typed (no picture, no stats)"
+		pic.mouse_filter = Control.MOUSE_FILTER_PASS
 	var ch := int(x.chance)
-	var chance: Control = mv._chip(K.L("Always" if ch >= 100 else "%d%%" % ch, t.fb, 12, t.bg.fill2 if ch >= 100 else t.text), func():
+	var picking := str(lt.get("pick", "")) != ""
+	var wt := MapPrep.weight(x)
+	var chance: Control = mv._chip(K.L(("×%d" % wt) if picking else ("Always" if ch >= 100 else "%d%%" % ch), t.fb, 12, t.bg.fill2 if ch >= 100 and not picking else t.text), func():
 		var cur := MapPrep.loot_table(mv.current(), str(lt.id))
 		if i >= cur.get("rows", []).size():
 			return  # gone already (a double tap)
-		var at := MapPrep.CHANCES.find(int(cur.rows[i].chance))
-		cur.rows[i].chance = MapPrep.CHANCES[(at + 1) % MapPrep.CHANCES.size()]
+		if str(cur.get("pick", "")) != "":
+			cur.rows[i]["w"] = MapPrep.WEIGHTS[(MapPrep.WEIGHTS.find(MapPrep.weight(cur.rows[i])) + 1) % MapPrep.WEIGHTS.size()]
+		else:
+			var at := MapPrep.CHANCES.find(int(cur.rows[i].chance))
+			cur.rows[i].chance = MapPrep.CHANCES[(at + 1) % MapPrep.CHANCES.size()]
 		MapPrep.put_loot(mv.current(), cur)
-		save.call(), ch >= 100)
-	chance.name = "Chance"
+		save.call(), ch >= 100 and not picking)
+	chance.name = "Weight" if picking else "Chance"
+	var share: Control = K.gap(0)
+	if picking:
+		share = K.L("%d%%" % MapPrep.share(lt, i), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_RIGHT)
+		share.name = "Share"
 	var gone := K.L("✕", t.fb, 14, t.text2)
 	gone.name = "RowGone"
 	gone.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -257,6 +370,6 @@ static func _row(mv, lt: Dictionary, i: int, save: Callable) -> Control:
 		MapPrep.put_loot(mv.current(), cur)
 		save.call())
 	var row := K.P({"fill": Color(t.text, 0.04), "radius": 10, "border": Color(t.text, 0.1), "bw": 1.0},
-		K.HB(10, [K.center_v(pic), K.expand(K.center_v(K.L(MapPrep.row_text(x), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))), K.center_v(chance), K.center_v(gone)]), [8, 4, 8, 4])
+		K.HB(10, [K.center_v(pic), K.expand(K.center_v(K.L(MapPrep.row_text(x), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))), K.center_v(share), K.center_v(chance), K.center_v(gone)]), [8, 4, 8, 4])
 	row.name = "LootRow%d" % i
 	return row
