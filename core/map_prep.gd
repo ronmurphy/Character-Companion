@@ -127,6 +127,12 @@ static func squares(rec: Dictionary, e: Dictionary, cols: int, rows: int) -> Arr
 	var out := []
 	var rm := room_of(rec, e)
 	if not rm.is_empty():
+		# Not in a room drawn inside it (Antigravity's review, 2026-12-13: Walls.in_area).
+		var rooms: Array = Walls.rooms_of(rec)
+		var ri := -1
+		for j in rooms.size():
+			if rooms[j] is Dictionary and str(rooms[j].get("id", "")) == str(rm.get("id", "")):
+				ri = j
 		var pts := Walls.pts_of(rm)
 		if pts.size() >= 3:
 			var lo := pts[0]
@@ -136,7 +142,7 @@ static func squares(rec: Dictionary, e: Dictionary, cols: int, rows: int) -> Arr
 				hi = hi.max(p)
 			for r in range(maxi(0, floori(lo.y)), mini(rows, ceili(hi.y))):
 				for c in range(maxi(0, floori(lo.x)), mini(cols, ceili(hi.x))):
-					if Walls.in_room(rm, Vector2(c + 0.5, r + 0.5)):
+					if Walls.in_area(rooms, ri, Vector2(c + 0.5, r + 0.5)):
 						out.append(Vector2i(c, r))
 		return out
 	var b: Array = e.get("box", [])

@@ -171,7 +171,7 @@ func refresh() -> void:
 
 func _refresh_body() -> void:
 	for c in get_children():
-		if c != _canvas and c != area_place and c != _fx_layer and not (str(c.name) in DRAWERS):  # placing an area spell, the effects and an open drawer stay
+		if c != _canvas and c != area_place and c != _fx_layer and c != _note_node and not (str(c.name) in DRAWERS):  # placing an area spell, the effects, a note (its Undo) and an open drawer stay
 			c.queue_free()
 	# The card stays open through a refresh (a player's move, an echo from the host), found by id.
 	var keep_id := str(_tokens()[_sel].get("id", "")) if _sel >= 0 and _sel < _tokens().size() else ""
@@ -199,9 +199,18 @@ func _refresh_body() -> void:
 				_sel = i
 				_show_token_bar()
 				break
+	# Over the new bar and token card, as when they opened: what's being placed, a note with its
+	# Undo (the same map only: another map's Undo isn't this one's), then an open drawer.
+	if area_place != null and is_instance_valid(area_place) and area_place.get_parent() == self:
+		move_child(area_place, -1)
+	if is_instance_valid(_note_node):
+		if _which != keep_map:
+			_note_node.queue_free()
+		else:
+			move_child(_note_node, -1)
 	for n in DRAWERS:
 		if get_node_or_null(n) != null:
-			move_child(get_node(n), -1)  # over the new bar and token card, as when it opened
+			move_child(get_node(n), -1)
 	if is_inside_tree():
 		_monster_turn.call_deferred(net)  # a monster's turn that came while this map was hidden
 
@@ -2342,6 +2351,8 @@ func _on_input_inner(ev: InputEvent) -> void:
 				_moved = true
 				if _drawing():
 					walls_edit.cancel()  # and not drawing: two fingers move the map
+				if area_place != null and is_instance_valid(area_place) and area_place.has_method("two_fingers"):
+					area_place.two_fingers()  # an encounter's area stays as it was
 				_hold_stop()
 				_pinch = _spread()
 		else:
@@ -2428,17 +2439,18 @@ func _down(p: Vector2) -> void:
 	_press_at = p
 	_moved = false
 	_held = false
+	# Something being placed (an area spell, an encounter) takes the press before a DM tool, as
+	# its drag and release do (Antigravity's review, 2026-12-13: a Box tool left on started a wall).
+	if area_place != null and is_instance_valid(area_place):
+		area_place.press(p)
+		_drag_token = -1
+		return
 	if _drawing():
 		_drag_token = -1  # a DM tool: a tap draws; for Box, Round, Door, Window a drag draws too
 		if walls_edit.drags() or walls_edit.tool in ["handles", "light"]:
 			walls_edit.press_at(p)  # Handles: a press on a wall's end grabs it; Light: on a light (else the drag moves the map)
 		return
-	if area_place == null or not is_instance_valid(area_place):
-		_hold_start()
-	if area_place != null and is_instance_valid(area_place):
-		area_place.press(p)
-		_drag_token = -1
-		return
+	_hold_start()
 	if _ruler_on:
 		# Measuring from a token or a square (the map's menu): the line starts there, the finger
 		# moves its end; else a press starts a new line.
@@ -2595,6 +2607,7 @@ func _up(p: Vector2) -> void:
 		# A drag only moves: the card opens on a deliberate tap (the user, 2026-12-07).
 		_sel = _drag_token if _sel == _drag_token else -1
 	elif not _moved and _token_at(p) < 0 and _dm_here() and EncPlace.marker_at(self, p) != "":
+		_sel = -1  # a token's card open: it closes (below), the placer over the map
 		EncPlace.start(self, EncPlace.marker_at(self, p))  # a kept encounter: Bring them in
 	elif not _moved and (on_knob(p) or _token_at(p) < 0) and _door_tap(p):
 		pass  # the DM opened or closed a door

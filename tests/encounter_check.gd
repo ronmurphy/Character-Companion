@@ -114,6 +114,86 @@ func _initialize() -> void:
 	ok("Undo: the four go again, and it waits as it was (its outline back)", rec.tokens.size() == 1 and not MapPrep.encounters(rec)[0].in and EncPlace.marker_at(mv, lr.get_center()) == str(en.id), rec.tokens.size())
 	put = EncPlace.start(mv, str(en.id)).bring(_rng(7))
 	ok("and brought in again", rec.tokens.size() == 5 and MapPrep.encounters(rec)[0].in)
+
+	# ---- Antigravity's review of the encounters (2026-12-13) ----
+	# A refresh (a player moved, the host's echo) keeps the Undo; Undo closes a card open on one.
+	var before: int = rec.tokens.size()
+	put = EncPlace.start(mv, str(en.id)).bring(_rng(9))
+	mv.refresh()
+	ok("a refresh after Bring them in: its Undo stays", is_instance_valid(mv._note_node) and not mv._note_node.is_queued_for_deletion() and mv._note_node.find_child("NoteUndo", true, false) != null)
+	mv._sel = mv._tokens().find(put[0])
+	mv._show_token_bar()
+	tap(mv._note_node.find_child("NoteUndo", true, false))
+	ok("Undo with a card open on one of them: they go, the card closes", rec.tokens.size() == before and mv._sel == -1, [rec.tokens.size(), before, mv._sel])
+	# Two fingers move the map: the area stays as it was.
+	var e3 := MapPrep.new_encounter(rec)
+	e3.who = [{"key": "bandit", "ed": "", "n": 1}]
+	e3.box = [12, 12, 2, 2]
+	MapPrep.put_encounter(rec, e3)
+	pl = EncPlace.start(mv, str(e3.id))
+	pl.press(mid)
+	pl.two_fingers()
+	pl.drag(EncPlace._to_screen(mv, Vector2(15.5, 15.5)))
+	pl.release(mid)
+	ok("two fingers on the map: its box stays, no room taken", pl.e.box == [12, 12, 2, 2] and str(pl.e.room) == "", [pl.e.box, pl.e.room])
+	# A DM tool left on (Box): the press is the placer's, not the tool's.
+	var stub := GDScript.new()
+	stub.source_code = "extends Node\nvar tool := \"box\"\nvar pressed := 0\nfunc drawing() -> bool: return true\nfunc drags() -> bool: return true\nfunc press_at(_p): pressed += 1\nfunc drag(_p): pressed += 1\nfunc release(_p): pressed += 1\nfunc cancel(): pass\nfunc tap(_p): pass\n"
+	stub.reload()
+	var we: Node = stub.new()
+	mv.walls_edit = we
+	var c1: Vector2 = EncPlace._to_screen(mv, Vector2(12.5, 12.5))
+	var c2: Vector2 = EncPlace._to_screen(mv, Vector2(13.5, 14.5))
+	mv._down(c1)
+	mv._move(c2, c2 - c1)
+	mv._up(c2)
+	ok("a DM tool left on: the drag sets the box, the tool gets nothing", pl.e.box == [12, 12, 2, 3] and we.pressed == 0, [pl.e.box, we.pressed])
+	mv.walls_edit = null
+	we.free()
+	# Another encounter opened meanwhile: its placer instead.
+	var pl2 = EncPlace.start(mv, str(en.id))
+	ok("another encounter while one is open: its placer, the first closed", pl2 != null and mv.area_place == pl2 and (not is_instance_valid(pl) or pl.is_queued_for_deletion()))
+	pl2._finish()
+	# Nobody fits: it stays waiting, its placer open.
+	pl = EncPlace.start(mv, str(e3.id))
+	pl.e.box = [3, 3, 1, 1]  # Eri's square
+	ok("nobody fits: not brought in, the placer still open", pl.bring(_rng(1)).is_empty() and not MapPrep.encounter(rec, str(e3.id)).get("in", false) and mv.area_place == pl)
+	pl.e.box = [12, 12, 2, 2]  # its name off Eri's square again, for the tap below
+	pl._save()
+	# Turned on its side and back: the bar made again for it.
+	mv.size = Vector2(915, 412)
+	for i in 3:
+		await process_frame
+	ok("turned on its side: the bar on one line", pl._short and pl._bar.size.y < 150, [pl._short, pl._bar.size.y])
+	mv.size = Vector2(900, 900)
+	for i in 3:
+		await process_frame
+	ok("upright again: the bar as before", not pl._short and pl._bar.size.y > 0)
+	pl._finish()
+	# A tap on its name with a token's card open: the card closes, its placer opens.
+	mv._sel = 0
+	mv._show_token_bar()
+	var lr3: Rect2 = EncPlace._label_rect(mv, rec, MapPrep.encounter(rec, str(e3.id)))
+	mv._down(lr3.get_center())
+	mv._up(lr3.get_center())
+	ok("its name tapped with a card open: the card closes, the placer opens", mv._sel == -1 and mv.area_place != null and str(mv.area_place.e.id) == str(e3.id), mv._sel)
+	# Another map shown (the DM's switch, the table's map): the placer closes, that map untouched.
+	img.save_png(out.path_join("e2.png"))
+	var rec2 := {"map": out.path_join("e2.png"), "grid": {"across": 20, "down": 20}, "tokens": []}
+	dm.maps.append(rec2)
+	mv._which = "e2.png"
+	mv.refresh()
+	for i in 3:
+		await process_frame
+	ok("another map shown: the placer closes, that map untouched", mv.area_place == null and not rec2.has("encounters") and rec2.tokens.is_empty())
+	mv._which = "e.png"
+	mv.refresh()
+	await process_frame
+	# A room inside the room: its squares aren't the outer one's.
+	var inner := Walls.new_room(Walls.box_pts(Vector2(3, 3), Vector2(5, 4)))
+	rec.rooms.append(inner)
+	ok("a room inside its room: those squares left out", MapPrep.squares(rec, {"room": room.id, "who": [], "box": []}, 20, 20).size() == 10, MapPrep.squares(rec, {"room": room.id, "who": [], "box": []}, 20, 20).size())
+	rec.rooms.pop_back()
 	# A box too small: who didn't fit is said.
 	var e2 := MapPrep.new_encounter(rec)
 	e2.who = [{"key": "bandit", "ed": "", "n": 3}]
@@ -168,13 +248,13 @@ func _initialize() -> void:
 	ok("to the host: no roster, no encounters", sent.get("t") == "dm_map" and not sent.rec.has("roster") and not sent.rec.has("encounters"), sent.get("rec", {}).keys())
 	var back: Dictionary = sent.rec.duplicate(true)
 	back["file"] = "table-e.png"
-	var pngb := FileAccess.get_file_as_bytes(out.path_join("e.png"))
-	net._got_map({"rec": back, "data": Marshalls.raw_to_base64(pngb)})
+	net._got_map({"rec": back, "data": Marshalls.raw_to_base64(img.save_jpg_to_buffer())})  # (a JPEG: tried first, no error logged)
 	var tcopy: Dictionary = dm.maps[0]
 	ok("the host's map back on the DM's device: its roster and encounters, as the DM made them", str(tcopy.get("map", "")).ends_with("table-e.png") and tcopy.get("roster") == rec.roster and tcopy.get("encounters") == rec.encounters, tcopy.keys())
 	tcopy.encounters[0]["name"] = "Ambush, at the table"
+	var n_maps: int = dm.maps.size()
 	net._got_map({"rec": back, "data": ""})
-	ok("sent again (someone joined): what the DM did with them stays", str(dm.maps[0].get("encounters", [{}])[0].get("name", "")) == "Ambush, at the table" and dm.maps.size() == 2, dm.maps.size())
+	ok("sent again (someone joined): what the DM did with them stays", str(dm.maps[0].get("encounters", [{}])[0].get("name", "")) == "Ambush, at the table" and dm.maps.size() == n_maps, [dm.maps.size(), n_maps])
 	net._tcp = null
 	net.free()
 	quit(failed)
