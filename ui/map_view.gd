@@ -22,6 +22,7 @@ const DmCard := preload("res://ui/dm_card.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
 const DmStrip := preload("res://ui/dm_strip.gd")
 const DmRail := preload("res://ui/dm_rail.gd")
+const LootPage := preload("res://ui/loot_page.gd")
 const Fight := preload("res://core/fight.gd")
 const TablePanel := preload("res://ui/table_panel.gd")
 const MapMenu := preload("res://ui/map_menu.gd")
@@ -162,7 +163,7 @@ var _refresh_again := false
 # refresh: a player's map refreshes whenever the table's map changes (anyone's token moves) or their
 # own sheet saves, and History closed with it (the user, 2026-12-11: "for a player, the history chip
 # goes away after any click, not so for the dm"). Each fills itself from the table as lines come.
-const DRAWERS := ["CombatLog", "NotesLog", "RewardsLog"]
+const DRAWERS := ["CombatLog", "NotesLog", "RewardsLog", "LootPage"]
 
 func refresh() -> void:
 	if _refreshing:
@@ -2916,7 +2917,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["All targets", "Tools", "Notes", "Rewards", "Send a note", "Ask", "Freeze", "Moves", "Turns", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+const LEAVE := ["Loot", "All targets", "Tools", "Notes", "Rewards", "Send a note", "Ask", "Freeze", "Moves", "Turns", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
 	"Fit", "Light", "Back to my token", "History", "DM", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
@@ -3003,6 +3004,15 @@ func _top_bar(rec: Dictionary) -> Control:
 				K.tour(wc, "tools")
 				wc.tooltip_text = "The DM's tools: rooms, walls, doors, windows"
 				_item(items, wc, "Tools", "rooms, walls and doors: only you see them", walls_t, wl_on)
+				# The map's loot tables (ui/loot_page.gd): on Prep's rail, else in •••.
+				var lp_on := get_node_or_null("LootPage") != null
+				var loot_t := func():
+					LootPage.toggle(self)
+					_rebuild_bar()
+				var lpc := _chip(K.L("Loot", t.fb, 13, t.bg.fill2 if lp_on else t.text), loot_t, lp_on)
+				lpc.name = "LootChip"
+				lpc.tooltip_text = "This map's loot tables: rolled when an encounter is beaten, or now (a chest)"
+				_item(items, lpc, "Loot", "this map's loot tables", loot_t, lp_on)
 			if dm_here:
 				# In a fight too: another one in another room (the party split, the user, 2026-12-13).
 				var fc := _chip(K.L("Fight!", t.fb, 13, t.bg.fill2 if not _fight_chip_on else t.text), _fight_pick, not _fight_chip_on)

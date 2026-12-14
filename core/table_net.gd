@@ -1368,12 +1368,62 @@ func _fight_over(was: Dictionary) -> void:
 	if r.who.is_empty() or not Rewards.worth_keeping(r):
 		return  # no players, or nothing beaten or hurt
 	r["pool"] = Loot.build(r)  # the loot claim: what they carried, and the random drops
+	_roll_enc_loot(r)
 	var list := rewards()
 	list.append(r)
 	while list.size() > 30:
 		list.pop_front()
 	reward_changed()
 	rewards_ready.emit(str(r.id))
+
+# The DM's own record of the table's map (its encounters and loot tables: core/map_prep.gd).
+func dm_prep_rec() -> Dictionary:
+	if role == "host":
+		return host_rec()
+	for m in ch.get("maps", []) if ch.get("maps") is Array else []:
+		if m is Dictionary and MP.map_file(m) == shared_file:
+			return m
+	return {}
+
+# Each encounter whose creatures were beaten, with a loot table: rolled once into the claim.
+func _roll_enc_loot(r: Dictionary, rng: RandomNumberGenerator = null) -> void:
+	var MapPrep = load("res://core/map_prep.gd")
+	var rec := dm_prep_rec()
+	var done := {}
+	for fo in r.get("foes", []):
+		var en := str(fo.get("enc", ""))
+		if en == "" or done.has(en) or not fo.get("on", false):
+			continue
+		done[en] = true
+		var e: Dictionary = MapPrep.encounter(rec, en)
+		var lt: Dictionary = MapPrep.loot_table(rec, str(e.get("loot", "")))
+		if not lt.is_empty():
+			Loot.add_roll(r, MapPrep.roll_loot(lt, rng), "%s (%s)" % [str(lt.name), str(e.name)])
+
+# A loot table rolled at the table (a chest, outside a fight): a record of its own for the
+# Rewards, the players at the table to get it (the DM unticks who wasn't there). Its id, or "".
+func reward_found(lt: Dictionary, rng: RandomNumberGenerator = null) -> String:
+	if role == "" or not is_dm() or ch.is_empty():
+		return ""
+	var MapPrep = load("res://core/map_prep.gd")
+	var who := []
+	for pl in players():
+		if not pl.get("dm", false) and not (pl.get("host", false) and is_dm_profile(ch)) and str(pl.id) != device_id():
+			who.append({"dev": str(pl.id), "name": str(pl.name), "on": not pl.get("away", false)})
+	if who.is_empty():
+		return ""
+	var now := Time.get_unix_time_from_system()
+	var t := Time.get_datetime_dict_from_unix_time(int(now) + int(Time.get_time_zone_from_system().get("bias", 0)) * 60)
+	var r := {"id": "found-%d-%03d" % [int(now), randi() % 1000], "at": now, "title": "%s · %02d:%02d" % [str(lt.name), int(t.hour), int(t.minute)],
+		"way": "split", "given": false, "foes": [], "extra": [], "who": who, "loot": [], "pool": []}
+	Loot.add_roll(r, MapPrep.roll_loot(lt, rng), str(lt.name))
+	var list := rewards()
+	list.append(r)
+	while list.size() > 30:
+		list.pop_front()
+	reward_changed()
+	rewards_ready.emit(str(r.id))
+	return str(r.id)
 
 # This device's character when a fight ends: what ends with it (core/play.gd end_of_fight), said
 # on the banner with an Undo, for a spell meant to go on (Hunter's Mark can last an hour).

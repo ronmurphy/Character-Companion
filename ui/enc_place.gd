@@ -119,6 +119,31 @@ static func edit(map, id: String) -> void:
 		v.add_child(row)
 	show_total.call()
 	v.add_child(total)
+	# Its loot (core/map_prep.gd loot tables): beaten, the table is rolled into the fight's claim.
+	var pick := {"loot": str(en.get("loot", ""))}
+	var tables := MapPrep.loot_tables(mrec)
+	if tables.is_empty():
+		v.add_child(K.L("Its loot: none. Loot (on Prep's rail, or in •••) makes a table for this map.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	else:
+		var lf := HFlowContainer.new()
+		lf.name = "EncLoot"
+		lf.add_theme_constant_override("h_separation", int(6 * K.S))
+		lf.add_theme_constant_override("v_separation", int(6 * K.S))
+		var fill := {}
+		fill["f"] = func():
+			for c in lf.get_children():
+				lf.remove_child(c)
+				c.queue_free()
+			lf.add_child(K.center_v(K.L("Its loot:", t.fb, 13, t.text2)))
+			for lt in [{"id": "", "name": "None"}] + tables:
+				var on: bool = str(lt.id) == pick.loot
+				var c: Control = map._chip(K.L(str(lt.name), t.fb, 13, t.bg.fill2 if on else t.text), func():
+					pick.loot = str(lt.id)
+					fill.f.call_deferred(), on)
+				c.name = "EncLoot_" + (str(lt.id) if str(lt.id) != "" else "none")
+				lf.add_child(c)
+		fill.f.call()
+		v.add_child(lf)
 	var btn := func(text: String, main: bool, fn: Callable) -> Control:
 		var b := K.P({"fill": t.accent if main else Color(0, 0, 0, 0), "radius": 10, "border": t.accent if main else t.text2, "bw": 1.5},
 			K.L(text, t.fb, 15, t.bg.fill2 if main else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [14, 6, 14, 6])
@@ -152,6 +177,7 @@ static func edit(map, id: String) -> void:
 			if n > 0:
 				who.append({"key": str(x.key), "ed": str(x.ed), "n": n})
 		en.who = who
+		en["loot"] = pick.loot
 		MapPrep.put_encounter(mrec, en)
 		map._changed()
 		map._close_pop()
@@ -470,7 +496,9 @@ func bring(rng: RandomNumberGenerator = null) -> Array:
 	var at := MapPrep.spots(rec, e, cr.x, cr.y, taken, span_of, rng)
 	var put := []
 	for s in at:
-		put.append(mv.add_monster(str(s.key), str(s.ed), Vector2i(int(s.c), int(s.r))))
+		var tk: Dictionary = mv.add_monster(str(s.key), str(s.ed), Vector2i(int(s.c), int(s.r)))
+		tk["enc"] = str(e.id)  # beaten, its encounter's loot table is rolled (core/table_net.gd _fight_over)
+		put.append(tk)
 	if put.is_empty():
 		# Nobody fitted: it stays waiting, and the placer open for a bigger area (Antigravity's
 		# review, 2026-12-13: it was marked brought in with nobody on the map).

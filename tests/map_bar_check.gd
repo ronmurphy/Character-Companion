@@ -187,7 +187,7 @@ func _run() -> void:
 	var pop: Control = mv._pop_node
 	var rows: Array = pop.find_children("*", "Label", true, false).map(func(l): return l.text) if is_instance_valid(pop) else []
 	var order: Array = rows.filter(func(x): return x in mv.LEAVE)
-	ok("••• lists what left, in the order they leave, each with its line", rows.size() >= 4 and rows[0] == "All targets" and rows[1] == "everyone's arrows" and order == mv.LEAVE.filter(func(x): return x in order), rows)
+	ok("••• lists what left, in the order they leave, each with its line", rows.size() >= 4 and rows[0] == "Loot" and rows[1] == "this map's loot tables" and rows[2] == "All targets" and order == mv.LEAVE.filter(func(x): return x in order), rows)
 	net.show_aims("")
 	_tap(_chip_of(pop.find_children("*", "Label", true, false).filter(func(l): return l.text == "All targets")[0]))
 	await _frames()

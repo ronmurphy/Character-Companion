@@ -46,7 +46,8 @@ static func _id(key: String, ed: String) -> String:
 # and 1 pirate ... the monsters are randomly placed in that area, ready for interaction"; my pick A
 # of mockups/shots/app/encounter-options.jpg) ----------
 # encounters: [{"id": "en…", "name": "Ambush", "who": [{"key", "ed", "n"}], "room": a room's id
-#   (core/walls.gd) or "", "box": [c, r, w, h] in squares or [], "in": true once brought in}]
+#   (core/walls.gd) or "", "box": [c, r, w, h] in squares or [], "in": true once brought in,
+#   "loot": a loot table's id or "" (its creatures beaten: rolled into the fight's loot claim)}]
 # The area is the room when it's still there, else the box. Kept with the map; never sent.
 const ENC_MOST := 40  # encounters on one map
 const ENC_N_MOST := 20  # of one creature in one encounter
@@ -68,7 +69,7 @@ static func encounters(rec: Dictionary) -> Array:
 			if box[2] <= 0 or box[3] <= 0:
 				box = []
 		out.append({"id": str(e.id), "name": str(e.get("name", "")).left(40), "who": who, "room": str(e.get("room", "")),
-			"box": box, "in": e.get("in", false) == true})
+			"box": box, "in": e.get("in", false) == true, "loot": str(e.get("loot", ""))})
 		if out.size() >= ENC_MOST:
 			break
 	return out
@@ -84,7 +85,7 @@ static func new_encounter(rec: Dictionary) -> Dictionary:
 	var names := encounters(rec).map(func(e): return e.name)
 	while names.has("Encounter %d" % n):
 		n += 1
-	return {"id": "en%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000], "name": "Encounter %d" % n, "who": [], "room": "", "box": [], "in": false}
+	return {"id": "en%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000], "name": "Encounter %d" % n, "who": [], "room": "", "box": [], "in": false, "loot": ""}
 
 # Saves it (in its place, or added at the end).
 static func put_encounter(rec: Dictionary, e: Dictionary) -> void:
@@ -190,3 +191,139 @@ static func spots(rec: Dictionary, e: Dictionary, cols: int, rows: int, taken: D
 				out.append({"key": u.key, "ed": u.ed, "c": q.x, "r": q.y})
 				break
 	return out
+
+# ---------- loot tables (the user's idea as a DM, 2026-12-13: "we would also need a loot drop editor
+# for the loot tables"; my pick B of mockups/shots/app/loot-table-options.jpg) ----------
+# loot: [{"id": "lt…", "name": "Bandit stash", "rows": [{"what": "Potion of Healing" (or a coin:
+#   "gp"…), "n": "1" / "2d6" / "1d4+1", "chance": 100 / 75 / 50 / 25 / 10}]}]
+# Each row is rolled on its own: its chance, then how many. An encounter can name one (its "loot"):
+# its creatures beaten, the table is rolled into the fight's loot claim (core/table_net.gd
+# _fight_over); or the DM rolls one at the table (a chest): straight to the Rewards. Never sent.
+const LOOT_MOST := 30  # tables on one map
+const ROWS_MOST := 24  # rows in one table
+const CHANCES := [100, 75, 50, 25, 10]
+const COIN_KINDS := ["pp", "gp", "ep", "sp", "cp"]
+
+static func loot_tables(rec: Dictionary) -> Array:
+	var out := []
+	var seen := {}
+	for lt in rec.get("loot", []) if rec.get("loot") is Array else []:
+		if not (lt is Dictionary) or str(lt.get("id", "")) == "" or seen.has(str(lt.id)):
+			continue
+		seen[str(lt.id)] = true
+		var rows := []
+		for x in lt.get("rows", []) if lt.get("rows") is Array else []:
+			if x is Dictionary and str(x.get("what", "")).strip_edges() != "":
+				var ch := int(x.get("chance", 100))
+				rows.append({"what": str(x.what).strip_edges().left(60), "n": _n_text(str(x.get("n", "1"))),
+					"chance": ch if ch in CHANCES else 100})
+			if rows.size() >= ROWS_MOST:
+				break
+		out.append({"id": str(lt.id), "name": str(lt.get("name", "")).left(40), "rows": rows})
+		if out.size() >= LOOT_MOST:
+			break
+	return out
+
+static func loot_table(rec: Dictionary, id: String) -> Dictionary:
+	for lt in loot_tables(rec):
+		if lt.id == id:
+			return lt
+	return {}
+
+static func new_loot(rec: Dictionary) -> Dictionary:
+	var names := loot_tables(rec).map(func(x): return x.name)
+	var n := names.size() + 1
+	while names.has("Loot %d" % n):
+		n += 1
+	return {"id": "lt%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000], "name": "Loot %d" % n, "rows": []}
+
+# Saves it (in its place, or added at the end).
+static func put_loot(rec: Dictionary, lt: Dictionary) -> void:
+	var list := loot_tables(rec)
+	var at := -1
+	for i in list.size():
+		if list[i].id == str(lt.get("id", "")):
+			at = i
+	if at >= 0:
+		list[at] = lt
+	else:
+		list.append(lt)
+	rec["loot"] = list
+	rec["loot"] = loot_tables(rec)
+
+# Gone, and no encounter names it any more.
+static func drop_loot(rec: Dictionary, id: String) -> void:
+	rec["loot"] = loot_tables(rec).filter(func(x): return x.id != id)
+	var encs := encounters(rec)
+	for e in encs:
+		if e.loot == id:
+			e.loot = ""
+	rec["encounters"] = encs
+
+# The encounters that roll it.
+static func loot_used_by(rec: Dictionary, id: String) -> Array:
+	return encounters(rec).filter(func(e): return e.loot == id and id != "")
+
+# "2d6 gp, Potion of Healing, 1d4 Arrows" (the DM's line): rows, each Always to begin with.
+static func parse_rows(text: String) -> Array:
+	var out := []
+	var lead := RegEx.create_from_string("^(\\d+(?:d\\d+(?:\\s*[+-]\\s*\\d+)?)?)\\s*[x×]?\\s+(.+)$")
+	for bit in text.split(","):
+		var s := bit.strip_edges().left(60)
+		if s == "":
+			continue
+		var n := "1"
+		var m := lead.search(s.to_lower())
+		if m != null:
+			n = _n_text(m.get_string(1))
+			s = s.substr(s.length() - m.get_string(2).length()).strip_edges()
+		var coin := s.to_lower().trim_suffix(".")
+		if coin in COIN_KINDS:
+			s = coin
+		out.append({"what": s, "n": n, "chance": 100})
+	return out
+
+# "2d6", "1d4+1", "3" (anything else: "1"), as it's shown.
+static func _n_text(s: String) -> String:
+	var t := s.to_lower().replace(" ", "")
+	var m := RegEx.create_from_string("^(\\d{1,3})(?:d(\\d{1,3})(?:([+-])(\\d{1,3}))?)?$").search(t)
+	if m == null or int(m.get_string(1)) <= 0 or (m.get_string(2) != "" and int(m.get_string(2)) <= 0):
+		return "1"
+	return t
+
+# How many: "2d6" rolled, "3" as it is; never under 1.
+static func roll_n(n: String, rng: RandomNumberGenerator) -> int:
+	var m := RegEx.create_from_string("^(\\d{1,3})(?:d(\\d{1,3})(?:([+-])(\\d{1,3}))?)?$").search(_n_text(n))
+	if m == null:
+		return 1
+	if m.get_string(2) == "":
+		return maxi(1, int(m.get_string(1)))
+	var total := 0
+	for i in int(m.get_string(1)):
+		total += rng.randi_range(1, int(m.get_string(2)))
+	if m.get_string(3) != "":
+		total += int(m.get_string(4)) * (1 if m.get_string(3) == "+" else -1)
+	return maxi(1, total)
+
+# A row as it's shown: "2d6 gp", "Potion of Healing", "1d4 × Arrows".
+static func row_text(x: Dictionary) -> String:
+	if str(x.what) in COIN_KINDS:
+		return "%s %s" % [x.n, x.what]
+	return str(x.what) if str(x.n) == "1" else "%s × %s" % [x.n, x.what]
+
+# One roll of a table: {"coins": {"gp": 7…}, "items": [{"what", "qty"}]}.
+static func roll_loot(lt: Dictionary, rng: RandomNumberGenerator = null) -> Dictionary:
+	if rng == null:
+		rng = RandomNumberGenerator.new()
+		rng.randomize()
+	var coins := {}
+	var items := []
+	for x in lt.get("rows", []):
+		if int(x.chance) < 100 and rng.randi_range(1, 100) > int(x.chance):
+			continue
+		var q := roll_n(str(x.n), rng)
+		if str(x.what) in COIN_KINDS:
+			coins[x.what] = int(coins.get(x.what, 0)) + q
+		else:
+			items.append({"what": str(x.what), "qty": q})
+	return {"coins": coins, "items": items}

@@ -15,7 +15,7 @@ const DmDock := preload("res://ui/dm_dock.gd")
 # "Moves" holds Turns and Free | Speed on the rail; Notes has the envelope (its drawer writes one),
 # so Send a note itself is in •••.
 const ON := {
-	"prep": ["+ Token", "Tools", "Fit"],
+	"prep": ["+ Token", "Tools", "Loot", "Fit"],
 	"play": ["+ Token", "Tools", "Moves", "Fight!", "All targets", "History", "Notes", "Rewards", "Ask"],
 	"fight": ["+ Token", "Tools", "All targets", "Fight!", "History", "Rewards", "Notes", "Ask"],
 }

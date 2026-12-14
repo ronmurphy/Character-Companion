@@ -1,0 +1,253 @@
+# The DM's loot tables (core/map_prep.gd, ui/loot_page.gd; my pick B of
+# mockups/shots/app/loot-table-options.jpg, from the user's idea as a DM, 2026-12-13): a table per
+# map, rows with how many and a chance; an encounter names one, and its creatures beaten roll it
+# into the fight's loot claim; Roll it now gives it out at the table; the Rewards roll one in.
+# godot --headless --path . -s res://tests/loot_table_check.gd -- OUT_DIR
+extends SceneTree
+
+const MapView := preload("res://ui/map_view.gd")
+const Themes := preload("res://ui/themes.gd")
+const TableNet := preload("res://core/table_net.gd")
+const MapPrep := preload("res://core/map_prep.gd")
+const Loot := preload("res://core/loot.gd")
+const DmRail := preload("res://ui/dm_rail.gd")
+const EncPlace := preload("res://ui/enc_place.gd")
+
+var failed := 0
+
+func ok(name: String, cond: bool, got = null) -> void:
+	print(("PASS " if cond else "FAIL ") + name + ("" if cond else "  got: " + str(got)))
+	if not cond:
+		failed += 1
+
+func tap(c: Control) -> void:
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		c.gui_input.emit(ev)
+
+func _rng(seed_: int) -> RandomNumberGenerator:
+	var r := RandomNumberGenerator.new()
+	r.seed = seed_
+	return r
+
+func _frames(n := 3) -> void:
+	for i in n:
+		await process_frame
+
+func _said(n: Node, text: String) -> bool:
+	return n != null and n.find_children("*", "Label", true, false).any(func(l): return str(l.text) == text)
+
+func _initialize() -> void:
+	var out: String = OS.get_cmdline_user_args()[0]
+
+	# ---- 1. the rows, typed in a line ----
+	var rows := MapPrep.parse_rows("2d6 gp, Potion of Healing, 1d4 Arrows, 3 x Torch, 1d4+1 SP, , 0 Rope")
+	ok("1. typed: 2d6 gp, a potion, 1d4 arrows, 3 torches, 1d4+1 sp (the empty one left out)", rows.size() == 6 and rows[0] == {"what": "gp", "n": "2d6", "chance": 100}
+		and rows[1] == {"what": "Potion of Healing", "n": "1", "chance": 100} and rows[2].n == "1d4" and rows[2].what == "Arrows"
+		and rows[3].n == "3" and rows[3].what == "Torch" and rows[4] == {"what": "sp", "n": "1d4+1", "chance": 100}, rows)
+	ok("1. …shown as 2d6 gp, Potion of Healing, 1d4 × Arrows", MapPrep.row_text(rows[0]) == "2d6 gp" and MapPrep.row_text(rows[1]) == "Potion of Healing" and MapPrep.row_text(rows[2]) == "1d4 × Arrows")
+	ok("1. how many that isn't a number or dice: 1", MapPrep._n_text("lots") == "1" and MapPrep._n_text("0d6") == "1" and MapPrep._n_text("2D8") == "2d8")
+	var rng := _rng(5)
+	var lo := 99
+	var hi := 0
+	for i in 400:
+		var q := MapPrep.roll_n("2d6", rng)
+		lo = mini(lo, q)
+		hi = maxi(hi, q)
+	ok("1. 2d6 rolls 2 to 12", lo == 2 and hi == 12, [lo, hi])
+	var lo2 := 99
+	var hi2 := 0
+	for i in 400:
+		var q := MapPrep.roll_n("1d4+1", rng)
+		lo2 = mini(lo2, q)
+		hi2 = maxi(hi2, q)
+	ok("1. 1d4+1 rolls 2 to 5; 3 is 3", lo2 == 2 and hi2 == 5 and MapPrep.roll_n("3", rng) == 3, [lo2, hi2])
+
+	# ---- 2. a table: its chances, kept tidy ----
+	var rec := {"map": "x.png", "grid": {"across": 20, "down": 20}, "tokens": []}
+	var lt := MapPrep.new_loot(rec)
+	lt.name = "Bandit stash"
+	lt.rows = [{"what": "gp", "n": "2d6", "chance": 100}, {"what": "Potion of Healing", "n": "1", "chance": 10}, {"what": "Rope", "n": "1", "chance": 33}]
+	MapPrep.put_loot(rec, lt)
+	var kept := MapPrep.loot_table(rec, str(lt.id))
+	ok("2. kept with the map; a chance that isn't one of the five: Always", kept.name == "Bandit stash" and kept.rows.size() == 3 and int(kept.rows[2].chance) == 100, kept)
+	var gp_ok := true
+	var potions := 0
+	for i in 1000:
+		var got := MapPrep.roll_loot(kept, rng)
+		var gp := int(got.coins.get("gp", 0))
+		if gp < 2 or gp > 12:
+			gp_ok = false
+		if got.items.any(func(x): return x.what == "Potion of Healing"):
+			potions += 1
+	ok("2. Always: 2d6 gp every time; 10%: about 1 in 10 (of 1000)", gp_ok and potions > 60 and potions < 140, potions)
+	var many := []
+	for i in 40:
+		many.append({"what": "Thing %d" % i, "n": "1", "chance": 100})
+	kept.rows = many
+	MapPrep.put_loot(rec, kept)
+	ok("2. at most %d rows" % MapPrep.ROWS_MOST, MapPrep.loot_table(rec, str(lt.id)).rows.size() == MapPrep.ROWS_MOST)
+	kept.rows = [{"what": "gp", "n": "2d6", "chance": 100}, {"what": "Potion of Healing", "n": "1", "chance": 100}]
+	MapPrep.put_loot(rec, kept)
+	var en := MapPrep.new_encounter(rec)
+	en.name = "Ambush"
+	en.who = [{"key": "bandit", "ed": "", "n": 2}]
+	en.box = [2, 2, 4, 4]
+	en.loot = str(lt.id)
+	MapPrep.put_encounter(rec, en)
+	ok("2. an encounter names it", MapPrep.encounter(rec, str(en.id)).loot == str(lt.id) and MapPrep.loot_used_by(rec, str(lt.id)).size() == 1)
+	var copy: Dictionary = rec.duplicate(true)
+	MapPrep.drop_loot(copy, str(lt.id))
+	ok("2. deleted: no encounter names it any more", MapPrep.loot_tables(copy).is_empty() and MapPrep.encounter(copy, str(en.id)).loot == "")
+
+	# ---- 3. a roll into a record: items into the claim, coins to the party ----
+	var r := {"foes": [], "pool": [], "loot": []}
+	var said := Loot.add_roll(r, {"coins": {"gp": 7}, "items": [{"what": "Potion of Healing", "qty": 2}]}, "Bandit stash")
+	ok("3. into the claim (from: the table), coins to the party", r.pool.size() == 1 and r.pool[0].kind == "table" and r.pool[0].src == "Bandit stash" and int(r.pool[0].qty) == 2
+		and r.pool[0].on and r.loot.size() == 1 and r.loot[0].to == "party" and int(r.loot[0].coins.gp) == 7 and said == "7 gp, 2 × Potion of Healing", [r, said])
+	r["pool"] = Loot.refresh(r)
+	ok("3. kept when the DM ticks a creature (the claim follows the creatures)", r.pool.any(func(e): return e.kind == "table"))
+	ok("3. nothing came: said so", Loot.add_roll({}, {"coins": {}, "items": []}, "x") == "nothing this time")
+
+	# ---- 4. the map: the DM on a laptop, hosting with Eri ----
+	var img := Image.create(640, 640, false, Image.FORMAT_RGB8)
+	img.save_png(out.path_join("l.png"))
+	rec["map"] = out.path_join("l.png")
+	rec["tokens"] = [{"id": "eri", "name": "Eri", "owner": "devE", "c": 10, "r": 10}]
+	var dm := {"kind": "dm", "identity": {"name": "DM"}, "maps": [rec]}
+	var net = TableNet.get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.save_cb = func(): pass
+	net.maps_dir = out
+	net.ch = dm
+	net.role = "host"
+	net.shared_file = "l.png"
+	net.peers = {1: {"tcp": null, "out": [], "device": "devE", "name": "Eri's phone", "char": "Eri", "state": "in"}}
+	var me: String = net.device_id()
+	var mv = MapView.new().setup(dm, Themes.get_theme("obsidian"))
+	mv.on_save = func(): pass
+	root.add_child(mv)
+	mv.size = Vector2(1100, 760)
+	await _frames(4)
+	DmRail.set_mode("prep")
+	mv._rebuild_bar()
+	await _frames()
+	var rail: Control = null
+	for c in mv.get_children():
+		if c.has_meta("cc_rail") and not c.is_queued_for_deletion():
+			rail = c
+	var lc: Control = rail.find_child("LootChip", true, false) if rail != null else null
+	ok("4. Prep's rail: Loot, after Tools", lc != null and rail.find_child("WallsChip", true, false) != null)
+	if lc != null:
+		tap(lc)
+	await _frames()
+	var page: Node = mv.get_node_or_null("LootPage")
+	var card: Control = page.find_child("LootCard", true, false) if page != null else null
+	ok("4. a tap: the loot page, beside the rail", card != null and card.position.x >= mv.rail_rect().end.x, [card.position if card else null, mv.rail_rect()])
+	ok("4. …on Bandit stash, its 2 rows", page != null and page.find_child("LootRow0", true, false) != null and page.find_child("LootRow1", true, false) != null and page.find_child("LootRow2", true, false) == null)
+	ok("4. …the Loot chip lit, the page kept when the bar is built again", mv.get_node_or_null("LootPage") != null)
+	tap(page.find_child("LootNew", true, false))
+	await _frames()
+	page = mv.get_node_or_null("LootPage")
+	ok("4. + A table: Loot 2, picked, empty", MapPrep.loot_tables(rec).size() == 2 and MapPrep.loot_tables(rec)[1].name == "Loot 2" and page.find_child("LootRow0", true, false) == null
+		and _said(page, "Nothing in it yet."), MapPrep.loot_tables(rec))
+	var nm: LineEdit = page.find_child("LootName", true, false)
+	nm.text = "Captain's chest"
+	nm.text_submitted.emit(nm.text)
+	await _frames()
+	page = mv.get_node_or_null("LootPage")
+	var le: LineEdit = page.find_child("LootRows", true, false)
+	le.text = "3d6 gp, Shortsword, 1d4 Arrows"
+	tap(page.find_child("LootRowsAdd", true, false))
+	await _frames()
+	page = mv.get_node_or_null("LootPage")
+	var t2: Dictionary = MapPrep.loot_tables(rec)[1]
+	ok("4. renamed, and three rows typed in", t2.name == "Captain's chest" and t2.rows.size() == 3 and page.find_child("LootRow2", true, false) != null, t2)
+	tap(page.find_child("LootRow1", true, false).find_child("Chance", true, false))
+	await _frames()
+	page = mv.get_node_or_null("LootPage")
+	ok("4. a tap on Always: 75%", int(MapPrep.loot_tables(rec)[1].rows[1].chance) == 75 and _said(page.find_child("LootRow1", true, false), "75%"))
+	tap(page.find_child("LootRow2", true, false).find_child("RowGone", true, false))
+	await _frames()
+	page = mv.get_node_or_null("LootPage")
+	ok("4. ✕: the arrows gone", MapPrep.loot_tables(rec)[1].rows.size() == 2)
+	var before: int = net.rewards().size()
+	tap(page.find_child("LootTry", true, false))
+	await _frames()
+	ok("4. A try: said, nothing given", net.rewards().size() == before and str(mv._note_node.find_children("", "Label", true, false)[0].text).begins_with("A try of Captain's chest:"))
+	tap(page.find_child("LootRollNow", true, false))
+	await _frames()
+	var found: Array = net.rewards().filter(func(x): return str(x.get("id", "")).begins_with("found-"))
+	ok("4. Roll it now: a record in the Rewards, Eri's, with the chest's gold; the page shut", found.size() == 1 and found[0].who.size() == 1 and found[0].who[0].dev == "devE"
+		and found[0].loot.size() == 1 and found[0].title.begins_with("Captain's chest") and mv.get_node_or_null("LootPage") == null, found)
+	net.rewards().clear()
+
+	# ---- 5. the encounter's card picks it; brought in, beaten: rolled into the fight's claim ----
+	EncPlace.edit(mv, str(en.id))
+	await _frames()
+	var ee: Node = mv.find_child("EncEdit", true, false)
+	var pick_none: Control = ee.find_child("EncLoot_none", true, false) if ee != null else null
+	ok("5. the encounter's card: its loot, Bandit stash picked", ee != null and pick_none != null and ee.find_child("EncLoot_" + str(lt.id), true, false) != null)
+	if pick_none != null:
+		tap(pick_none)
+	await _frames()
+	tap(ee.find_child("BtnSave", true, false))
+	await _frames()
+	ok("5. None, saved: the encounter rolls nothing", MapPrep.encounter(rec, str(en.id)).loot == "")
+	var en2 := MapPrep.encounter(rec, str(en.id))
+	en2.loot = str(lt.id)
+	MapPrep.put_encounter(rec, en2)
+	if mv.area_place != null:
+		mv.area_place._finish()
+	var put: Array = EncPlace.start(mv, str(en.id)).bring(_rng(3))
+	ok("5. brought in: each knows its encounter", put.size() == 2 and put.all(func(tk): return str(tk.get("enc", "")) == str(en.id)), put)
+	for tk in put:
+		tk["hp"] = 0
+	var list := [{"id": "eri", "dev": "devE", "name": "Eri"}]
+	for tk in put:
+		list.append({"id": str(tk.id), "name": str(tk.name), "art": "bandit"})
+	net._fight_over({"id": "f1", "at": 0.0, "list": list})
+	var fr: Array = net.rewards()
+	var tpool: Array = fr[0].pool.filter(func(e): return e.kind == "table") if fr.size() else []
+	ok("5. both beaten: the table rolled once into the claim (Bandit stash (Ambush)), its gold to the party", fr.size() == 1 and tpool.size() == 1 and tpool[0].src == "Bandit stash (Ambush)"
+		and fr[0].loot.size() == 1, fr)
+	net.rewards().clear()
+	put[0]["hp"] = 7
+	put[1]["hp"] = 7
+	net.combat_log.append({"k": "hit", "by_dev": "devE", "to_id": str(put[0].id), "taken": 3, "at": Time.get_unix_time_from_system()})
+	net._fight_over({"id": "f2", "at": 0.0, "list": list})
+	fr = net.rewards()
+	ok("5. none beaten: nothing rolled", fr.size() == 1 and fr[0].pool.filter(func(e): return e.kind == "table").is_empty() and fr[0].loot.is_empty(), fr)
+
+	# ---- 6. the Rewards: roll a table into the claim ----
+	if mv.get_node_or_null("RewardsLog") == null:  # (the fight's end may have opened it)
+		load("res://ui/rewards_log.gd").toggle(mv)
+	await _frames()
+	var rl: Node = mv.get_node_or_null("RewardsLog")
+	var roll_c: Control = rl.find_child("RollTable_" + str(lt.id), true, false) if rl != null else null
+	ok("6. the Rewards' claim: Roll a table, this map's", roll_c != null)
+	var n0: int = fr[0].pool.size()
+	if roll_c != null:
+		tap(roll_c)
+	await _frames()
+	ok("6. …a tap: in the claim, and said", fr[0].pool.size() == n0 + 1 and fr[0].loot.size() == 1, fr[0])
+	load("res://ui/rewards_log.gd").toggle(mv)
+
+	# ---- 7. a phone: Loot in ••• ----
+	mv.phone = true
+	mv._rebuild_bar()
+	await _frames()
+	var more := ""
+	for c in mv._bar.find_children("*", "", true, false):
+		if c is Control and str(c.tooltip_text).begins_with("More: "):
+			more = str(c.tooltip_text)
+	ok("7. a phone: Loot on the bar or in •••", mv._bar.find_child("LootChip", true, false) != null or "Loot" in more, more)
+
+	net.peers = {}
+	net.role = ""
+	mv.free()
+	net.free()
+	print("loot_table_check: %d failed" % failed)
+	quit(1 if failed else 0)

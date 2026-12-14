@@ -5,7 +5,7 @@
 # changes it (ui/rewards_log.gd), and Give out sends each player their part (ui/reward_card.gd).
 #
 # A record: {id, at, title, way: "split" | "most" | "milestone", given: false,
-#   foes: [{id, name, art, xp, on, dmg: {device: damage}}], extra: [{what, xp}],
+#   foes: [{id, name, art, xp, on, dmg: {device: damage}, enc: the encounter it came in with}], extra: [{what, xp}],
 #   who: [{dev, name, on}], loot: [{what, qty, coins: {gp: 12…}, to: device | "party"}]}
 extends RefCounted
 
@@ -66,7 +66,7 @@ static func from_fight(f: Dictionary, log_: Array, tokens: Array, now: float) ->
 		var st: Dictionary = Monsters.of(e)
 		var down := not tk.is_empty() and tk.has("hp") and int(tk.hp) <= 0
 		foes.append({"id": str(e.id), "name": str(e.get("name", "?")), "art": str(e.get("art", "")), "xp": int(st.get("xp", 0)),
-			"on": down, "dmg": {}})
+			"on": down, "dmg": {}, "enc": str(tk.get("enc", ""))})
 	foes.sort_custom(func(a, b): return str(a.name).naturalnocasecmp_to(str(b.name)) < 0)  # Goblin 2 before Goblin 10
 	var start := float(f.get("at", 0.0))
 	var names := {}

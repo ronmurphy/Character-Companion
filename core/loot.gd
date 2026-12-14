@@ -5,7 +5,7 @@
 # Then the players claim in turn: "1 claim, on that player's turn only"; the order turns round each
 # round; Pass is "not this round"; a full round where nobody claims ends it, and so can the DM.
 #
-# A pool entry (on the DM's record, r.pool): {k, name, qty, of, on, src, art, kind: gear|drop|added,
+# A pool entry (on the DM's record, r.pool): {k, name, qty, of, on, src, art, kind: gear|drop|added|table,
 #   tier, y14, y24}: qty is how many go into the claim (of: how many there are), y14/y24 the item's
 #   name in each year's rules (a drop's; "" = the same).
 # A claim (core/table_net.gd keeps it on the host, everyone sees it): {rid, on, round, order: [dev],
@@ -163,8 +163,29 @@ static func refresh(r: Dictionary, rng: RandomNumberGenerator = null) -> Array:
 			var d := _pick(tier, out, rng)
 			if not d.is_empty():
 				out.append(d)
-	out += old.filter(func(e): return e.get("kind", "") == "added")
+	out += old.filter(func(e): return e.get("kind", "") in ["added", "table"])
 	return out
+
+# A loot table's roll (core/map_prep.gd roll_loot) into a record: its items into the claim (kind
+# "table", from: the table's name), its coins into the loot, for the party to split. Says what came.
+static func add_roll(r: Dictionary, got: Dictionary, src: String) -> String:
+	if not (r.get("pool") is Array):
+		r["pool"] = []
+	if not (r.get("loot") is Array):
+		r["loot"] = []
+	var said := []
+	for it in got.get("items", []):
+		var nm := str(it.what).substr(0, 80)
+		var q := clampi(int(it.qty), 1, 99)
+		r.pool.append({"k": "t-%s-%d" % [slug(nm), randi() % 100000], "name": nm, "qty": q, "of": q, "on": true, "src": src,
+			"art": art_of(nm), "kind": "table", "tier": "", "y14": "", "y24": ""})
+		said.append(nm if q == 1 else "%d × %s" % [q, nm])
+	var coins: Dictionary = got.get("coins", {})
+	if not coins.is_empty():
+		var Rw = load("res://core/rewards.gd")
+		r.loot.append({"what": Rw.coins_text(coins), "coins": coins.duplicate(), "to": "party"})
+		said.push_front(Rw.coins_text(coins))
+	return ", ".join(said) if said.size() else "nothing this time"
 
 static func _pick(tier: String, pool: Array, rng: RandomNumberGenerator) -> Dictionary:
 	var list: Array = drops().get(tier, [])

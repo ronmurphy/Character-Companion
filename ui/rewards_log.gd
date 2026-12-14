@@ -435,6 +435,19 @@ static func _pool(mv, v: VBoxContainer, net, r: Dictionary, devs: Array) -> void
 	v.add_child(_adder(mv, r, "claim", "Longsword, 2 Potion of Healing", func(text: String, _n: int):
 		Loot.add(pool, text)
 		changed.call()))
+	# This map's loot tables (ui/loot_page.gd): a roll of one into the claim (its coins to the loot).
+	var MapPrep = load("res://core/map_prep.gd")
+	var tables: Array = MapPrep.loot_tables(mv.current()) if mv.has_method("current") else []
+	if tables.size():
+		var kids: Array = [K.center_v(K.L("Roll a table:", t.fb, 12, t.text2))]
+		for lt in tables:
+			var c: Control = mv._chip(K.L(str(lt.name), t.fb, 12, t.accent), func():
+				var said: String = Loot.add_roll(r, MapPrep.roll_loot(lt), str(lt.name))
+				mv.map_note("%s: %s." % [str(lt.name), said], Callable(), 5.0)
+				changed.call())
+			c.name = "RollTable_" + str(lt.id)
+			kids.append(c)
+		v.add_child(_flow(kids))
 	if devs.size() and not Loot.in_claim(pool).is_empty():
 		var names := devs.map(func(d): return _name_of(r, d))
 		v.add_child(K.L("Order: %s (initiative), turning round each round." % " › ".join(names), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
