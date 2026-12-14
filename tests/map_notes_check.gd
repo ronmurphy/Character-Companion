@@ -308,6 +308,8 @@ func _initialize() -> void:
 	var reply: Control = fv._card.find_child("Reply", true, false) if fv != null else null
 	var quiet: bool = fv != null and ([fv._card] + fv._card.find_children("*", "Control", true, false)).all(func(x): return x.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	ok("8. a familiar's note on its way: nothing in its unseen card takes a press", fv != null and not fv._open and quiet)
+	await create_timer(0.3).timeout  # a moment into its flight (it unfolds at 1.65 s)
+	ok("8. …and a moment into its flight, the card is still unseen", fv != null and not fv._open and fv._card.modulate.a < 0.05, fv._card.modulate.a if fv else null)
 	if reply != null:
 		for down in [true, false]:
 			var b3 := InputEventMouseButton.new()
@@ -316,8 +318,9 @@ func _initialize() -> void:
 			_push(b3, reply.get_global_rect().get_center())
 	await _frames()
 	ok("8. …a tap where its Reply will be opens the note now (not Reply)", reply != null and fv._open and FamNote.showing(self) == fv, [reply != null, fv._open if fv else null])
-	await _frames(20)
-	ok("8. …and open, its buttons take taps again", reply != null and reply.mouse_filter == Control.MOUSE_FILTER_STOP and fv._card.mouse_filter == Control.MOUSE_FILTER_STOP)
+	await create_timer(0.45).timeout  # its unfold (0.32 s)
+	ok("8. …and open, its buttons take taps again, the card all there", reply != null and reply.mouse_filter == Control.MOUSE_FILTER_STOP and fv._card.mouse_filter == Control.MOUSE_FILTER_STOP
+		and fv._card.modulate.a > 0.99 and fv._card.scale.is_equal_approx(Vector2.ONE), [fv._card.modulate.a, fv._card.scale] if fv else null)
 	fv.close()
 	await _frames()
 	net.free()
