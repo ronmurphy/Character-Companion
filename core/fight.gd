@@ -4,7 +4,8 @@
 # it (core/table_net.gd) and sends it whole after every change. No drawing here.
 #
 # f: {on, id, round (0 = rolling initiative, not started), cur (an entry's id, "" before the
-#     start), list: [entry...] in turn order}
+#     start), list: [entry...] in turn order, area (a fight in one room: {room: its id} or
+#     {box: [c, r, w, h]}; none: the whole map), out: [ids the DM left out]}
 # entry: {id (the token's), name, dev (the player's device, "" for a monster), art, color,
 #         init (int, or null while waiting for the player's roll), d (the d20), tie (Dex score),
 #         conds: [{n, left (rounds; -1 = until removed)}]}
@@ -69,27 +70,62 @@ static func entry_for(tk: Dictionary, host_dev: String) -> Dictionary:
 		e.tie = dex
 	return e
 
-# The DM starts a fight with the tokens on the map.
-static func start(tokens: Array, host_dev: String) -> Dictionary:
+# The DM starts a fight with the tokens on the map: all of them, or those in ids (a fight in one
+# room, the user as a DM, 2026-12-13: "the dm should pick the room, then roll for the player and the
+# enemies in that room"; ui/fight_pick.gd). area: that room or box, kept so whoever comes into it
+# later joins; out: those in it the DM left out (they don't join by being there).
+static func start(tokens: Array, host_dev: String, ids: Array = [], area := {}, out: Array = []) -> Dictionary:
 	var f := new_fight()
+	var keep := {}
+	for x in ids:
+		keep[str(x)] = true
+	if not area.is_empty():
+		f["area"] = area
+	if not out.is_empty():
+		f["out"] = out.map(func(x): return str(x))
 	for tk in tokens:
 		if tk is Dictionary and str(tk.get("id", "")) != "" and not tk.has("of"):  # a player's summoned weapon: no turn of its own
-			_insert(f, entry_for(tk, host_dev))
+			if keep.is_empty() or keep.has(str(tk.id)):
+				_insert(f, entry_for(tk, host_dev))
 	return f
 
+# Whether a token stands in the fight's area (its middle in the room, inner rooms not counted, or
+# in the box). rooms: the map's (core/walls.gd rooms_of).
+static func in_area(area: Dictionary, rooms: Array, tk: Dictionary) -> bool:
+	if not (tk.has("c") and tk.has("r")):
+		return false
+	var n := Monsters.squares(Monsters.token_size(tk))
+	var mid := Vector2(int(tk.c), int(tk.r)) + Vector2(n, n) * 0.5
+	var b = area.get("box")
+	if b is Array and b.size() == 4:
+		return Rect2(float(b[0]), float(b[1]), float(b[2]), float(b[3])).has_point(mid)
+	var rid := str(area.get("room", ""))
+	for ri in rooms.size():
+		if str(rooms[ri].get("id", "")) == rid and rid != "":
+			return Walls.in_area(rooms, ri, mid)
+	return false
+
 # Tokens added or removed on the map during the fight: new ones join (a monster rolls at once),
-# gone ones leave. True when something changed.
-static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String) -> bool:
+# gone ones leave. A fight in one room (f.area): only those that come into it join (inside:
+# Callable(token) -> bool), and a copy of one in the fight; those the DM left out (f.out) don't.
+# True when something changed.
+static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside := Callable()) -> bool:
 	if not f.get("on", false):
 		return false
 	var ids := {}
 	var changed := false
+	var out: Array = f.get("out", []) if f.get("out") is Array else []
 	for tk in tokens:
 		if tk is Dictionary and str(tk.get("id", "")) != "" and not tk.has("of"):
 			ids[str(tk.id)] = tk
 			var e := entry(f, str(tk.id))
 			if e.is_empty():
-				_join(f, entry_for(tk, host_dev), str(tk.get("join_as", "")))
+				var as_id := str(tk.get("join_as", ""))
+				if str(tk.id) in out:
+					continue
+				if f.has("area") and inside.is_valid() and not inside.call(tk) and (as_id == "" or entry(f, as_id).is_empty()):
+					continue
+				_join(f, entry_for(tk, host_dev), as_id)
 				changed = true
 			elif str(e.name) != str(tk.get("name", e.name)):
 				e.name = str(tk.get("name", e.name))
@@ -155,7 +191,15 @@ static func move_to(f: Dictionary, id: String, to: int) -> void:
 	f.list.remove_at(i)
 	f.list.insert(clampi(to, 0, f.list.size()), e)
 
-static func remove(f: Dictionary, id: String) -> void:
+# Out of the fight. keep_out (the DM's Take out of the fight): it stays out while its token is on
+# the map, rather than joining again with the next move (a player who left the table and comes
+# back joins again).
+static func remove(f: Dictionary, id: String, keep_out := false) -> void:
+	if keep_out:
+		if not (f.get("out") is Array):
+			f["out"] = []
+		if not (id in f.out):
+			f.out.append(id)
 	var i := index_of(f, id)
 	if i < 0:
 		return

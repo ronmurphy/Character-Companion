@@ -1,0 +1,242 @@
+# Fight!: where is it? (the user as a DM, 2026-12-13: "in a map with 3 rooms and the players are only
+# fighting in one room, the other two rooms would not know. so when rolling inititive, the dm should
+# pick the room, then roll for the player and the enemies in that room"; my pick A of
+# mockups/shots/app/fight-room-options.jpg). The DM taps a room (or drags a box): it lights up, with
+# a tick on each token in it; a tap on a token adds or takes it out (one in the doorway, an archer
+# next door). Whole map ticks everyone. Roll initiative starts the fight with those ticked; the room
+# is kept, so whoever comes into it later joins (core/fight.gd follow_tokens), and those in it the
+# DM left out stay out. A map without rooms starts with everyone ticked: one more tap than before.
+# The room and box picking are the encounter placer's (ui/enc_place.gd).
+extends "res://ui/enc_place.gd"
+
+const Fight := preload("res://core/fight.gd")
+
+var picked := {}  # token id → true
+var _area_was := ""
+
+static func open(map) -> Control:
+	var was = map.area_place
+	if was != null and is_instance_valid(was):
+		if not is_instance_of(was, load("res://ui/enc_place.gd")):
+			map._close_pop()
+			map.map_note("Place or cancel the spell's area first.", Callable(), 4.0)
+			return null
+		was._finish()  # an encounter's placer, or this one: this one instead
+	map._close_pop()
+	var p = load("res://ui/fight_pick.gd").new()
+	p.name = "FightPick"
+	p.mv = map
+	p.rec = map.current()
+	p.t = map.t
+	p.e = {"id": "", "name": "The fight", "who": [], "room": "", "box": [], "in": false}
+	map.add_child(p)
+	p._start()
+	return p
+
+func _start() -> void:
+	for tk in mv._tokens():
+		if tk is Dictionary and str(tk.get("id", "")) == "":
+			tk["id"] = load("res://core/table_net.gd").new_id()  # each can be ticked
+	if Walls.rooms_of(rec).is_empty():
+		for tk in _choosable():
+			picked[str(tk.id)] = true
+	_area_was = _area_key()
+	super._start()
+
+# The tokens that can be in a fight: on the map (not a player away from the table, on the strip
+# beside it), with an id, not a summoned weapon.
+func _choosable() -> Array:
+	var out := []
+	var bench: Dictionary = mv._bench()
+	var toks: Array = mv._tokens()
+	for i in toks.size():
+		var tk = toks[i]
+		if tk is Dictionary and not bench.has(i) and str(tk.get("id", "")) != "" and not tk.has("of") and tk.has("c"):
+			out.append(tk)
+	return out
+
+func _area() -> Dictionary:
+	if str(e.room) != "":
+		return {"room": str(e.room)}
+	if e.box.size() == 4:
+		return {"box": e.box.duplicate()}
+	return {}
+
+func _area_key() -> String:
+	return JSON.stringify(_area())
+
+func _inside() -> Array:
+	var area := _area()
+	if area.is_empty():
+		return []
+	var rooms := Walls.rooms_of(rec)
+	return _choosable().filter(func(tk): return Fight.in_area(area, rooms, tk))
+
+# ---------- taps: a token in or out, a room ----------
+
+func release(p: Vector2) -> void:
+	if not _moved and not _two:
+		var i: int = mv._token_at(p)
+		if i >= 0 and not mv._bench().has(i):
+			var tk: Dictionary = mv._tokens()[i]
+			var id := str(tk.get("id", ""))
+			if id != "" and not tk.has("of"):
+				if picked.has(id):
+					picked.erase(id)
+				else:
+					picked[id] = true
+				_build_bar()
+				mv._canvas.queue_redraw()
+				return
+	super.release(p)
+
+# Everyone on the map, in the fight wherever they stand (as Fight! was before).
+func _whole_map() -> void:
+	e.room = ""
+	e.box = []
+	_area_was = _area_key()
+	picked.clear()
+	for tk in _choosable():
+		picked[str(tk.id)] = true
+	_build_bar()
+	mv._canvas.queue_redraw()
+
+# ---------- drawing: the area lit, a tick on each one in the fight ----------
+
+func draw_on(c: Control) -> void:
+	if not is_same(mv.current(), rec):
+		return
+	# Every room the DM drew, faint, so it's clear where to tap (they show only with Tools out).
+	for rm in Walls.rooms_of(rec):
+		if str(rm.get("id", "")) == str(e.room):
+			continue
+		var pts := Walls.pts_of(rm)
+		for k in pts.size():
+			c.draw_dashed_line(_to_screen(mv, pts[k]), _to_screen(mv, pts[(k + 1) % pts.size()]), Color(t.text, 0.55), 2.0 * K.S, 8 * K.S)
+	_draw_area(mv, c, rec, e, true, false)
+	var bench: Dictionary = mv._bench()
+	var toks: Array = mv._tokens()
+	var sq: float = mv._grid()[1].x * mv._scale
+	var gold: Color = t.accent
+	for i in toks.size():
+		if bench.has(i) or not picked.has(str(toks[i].get("id", ""))):
+			continue
+		var at: Vector2 = mv._token_pos(i, toks[i], bench)
+		var r: float = mv._token_r(toks[i], sq)
+		var rad := maxf(8.0 * K.S, r * 0.32)
+		var mid := at + Vector2(r * 0.72, -r * 0.72)
+		c.draw_circle(mid, rad, gold)
+		c.draw_polyline(PackedVector2Array([mid + Vector2(-0.5, 0.0) * rad, mid + Vector2(-0.12, 0.4) * rad, mid + Vector2(0.55, -0.42) * rad]), t.bg.fill2, maxf(2.0, rad * 0.3), true)
+
+# ---------- the bar ----------
+
+func _who_line() -> String:
+	var players := []
+	var mons := {}
+	var order := []
+	for tk in _choosable():
+		if not picked.has(str(tk.id)):
+			continue
+		if str(tk.get("owner", "")) != "" or tk.get("me", false) or not mv.is_monster(str(tk.get("art", ""))):
+			players.append(str(tk.get("name", "?")))
+		else:
+			var nm: String = mv.monster_name(str(tk.get("art", "")))
+			if not mons.has(nm):
+				mons[nm] = 0
+				order.append(nm)
+			mons[nm] += 1
+	var parts: Array = players.duplicate()
+	for nm in order:
+		parts.append(nm if mons[nm] == 1 else "%s × %d" % [nm, mons[nm]])
+	return ", ".join(parts)
+
+func _build_bar() -> void:
+	if _area_key() != _area_was:
+		# A room tapped or a box dragged: who's in it, ticked (and only them).
+		_area_was = _area_key()
+		picked.clear()
+		for tk in _inside():
+			picked[str(tk.id)] = true
+	if is_instance_valid(_bar):
+		_bar.queue_free()
+	var short := _short
+	var n := picked.size()
+	var who := _who_line()
+	var has_rooms := not Walls.rooms_of(rec).is_empty()
+	var area := _area()
+	var where := ""
+	if area.is_empty() and n > 0:
+		where = "Everyone on the map. Tap a token to take it out%s." % (", or tap a room" if has_rooms else ", or drag a box around the fight")
+	elif area.is_empty():
+		where = "Tap the room where the fight is, or drag a box. Whole map: everyone."
+	else:
+		where = "Tap a token to add or take it out. Another room, or drag a box."
+	var v := K.VB(2)
+	var head := "Where's the fight?" if n == 0 else "The fight: %d in it" % n
+	if short:
+		v.add_child(K.L(head + (" · " + who if who != "" else ""), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	else:
+		v.add_child(K.L(head, t.fh, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+		if who != "":
+			v.add_child(K.L(who, t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(K.L(where, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var btns := HFlowContainer.new()
+	btns.alignment = FlowContainer.ALIGNMENT_END
+	btns.add_theme_constant_override("h_separation", int(8 * K.S))
+	btns.add_theme_constant_override("v_separation", int(6 * K.S))
+	btns.add_child(_btn("Cancel", false, func(): _finish()))
+	if not (area.is_empty() and n == _choosable().size()):
+		btns.add_child(_btn("Whole map", false, func(): _whole_map()))
+	btns.add_child(_btn("Roll initiative", n > 0, func():
+		if n > 0:
+			go()))
+	var inner: Control = v
+	if short:
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var row := K.HB(6, btns.get_children().map(func(b):
+			b.get_parent().remove_child(b)
+			return K.center_v(b)))
+		btns.free()
+		inner = K.HB(12, [v, row])
+	else:
+		v.add_child(K.gap(0, 4))
+		v.add_child(btns)
+	_bar = K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 14, "border": t.accent, "bw": 2.0, "shadow": true}, inner, [14, 8 if short else 10, 14, 8 if short else 10])
+	_bar.name = "FightBar"
+	_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_bar)
+	_place_bar()
+
+# Roll initiative: the fight starts with those ticked. Everyone on the whole map: as before (anyone
+# added later joins); else the area is kept, and whoever the DM left out stays out.
+func go() -> void:
+	if picked.is_empty() or not is_same(mv.current(), rec):
+		return
+	var net = load("res://core/table_net.gd").running(get_tree())
+	if net != null and net.in_fight():
+		_finish()
+		return
+	var all := _choosable()
+	var area := _area()
+	var map = mv
+	_finish()
+	if area.is_empty() and picked.size() == all.size():
+		map._start_fight()
+		return
+	var pool: Array = _inside() if not area.is_empty() else all
+	var out := pool.filter(func(tk): return not picked.has(str(tk.id))).map(func(tk): return str(tk.id))
+	map._start_fight(picked.keys(), area, out)
+
+# What the bar keeps clear of: the area, and every token ticked (one outside it, the tick above one
+# at its top edge).
+func _area_rect() -> Rect2:
+	var r := super._area_rect()
+	var bench: Dictionary = mv._bench()
+	var toks: Array = mv._tokens()
+	var sq: float = mv._grid()[1].x * mv._scale
+	for i in toks.size():
+		if bench.has(i) or not picked.has(str(toks[i].get("id", ""))):
+			continue
+		var tr := Rect2(mv._token_pos(i, toks[i], bench), Vector2.ZERO).grow(mv._token_r(toks[i], sq) + 10 * K.S)
+		r = tr if r.size == Vector2.ZERO else r.merge(tr)
+	return r

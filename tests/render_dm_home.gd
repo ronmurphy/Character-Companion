@@ -2,7 +2,9 @@
 # dm-home (the DM screen), dm-map (the DM's map, with ‹), dm-fight (a fight started with nobody at
 # the table), dm-fight-down (every monster down), dm-roster | dm-roster-all | dm-roster-phone | dm-roster-upright (+ Token
 # on the map's roster, on All with its stars, a phone on its side and upright), dm-enc-pick | dm-enc-edit |
-# dm-enc-place | dm-enc-place-phone | dm-enc-place-top (its bar steps down off a room at the top) | dm-enc-kept | dm-enc-in (encounters: ui/enc_place.gd). Needs a window (godot-offscreen.sh):
+# dm-enc-place | dm-enc-place-phone | dm-enc-place-top (its bar steps down off a room at the top) | dm-enc-kept | dm-enc-in (encounters: ui/enc_place.gd),
+# dm-room-pick | dm-room-pick-phone (Fight!'s room: ui/fight_pick.gd), dm-walk (hosting with Turns on: ui/walk_bar.gd; run it on
+# its own: it hosts). Needs a window (godot-offscreen.sh):
 #   godot --path app -s res://tests/render_dm_home.gd -- OUT CHARACTER_JSON MAP_JPG [SHOT...]
 extends SceneTree
 
@@ -36,8 +38,8 @@ func _run() -> void:
 		shots = a.slice(3)
 	for shot in shots:
 		var vp := SubViewport.new()
-		vp.size = Vector2i(int(412 * K.S), int(915 * K.S)) if not (shot in ["dm-map", "dm-roster-phone", "dm-enc-place-phone", "dm-enc-place-top"] or shot.begins_with("dm-fight")) else Vector2i(int(915 * K.S), int(412 * K.S))
-		if shot.begins_with("dm-fight") or shot in ["dm-roster", "dm-roster-all", "dm-enc-pick", "dm-enc-place", "dm-enc-kept", "dm-enc-in"]:
+		vp.size = Vector2i(int(412 * K.S), int(915 * K.S)) if not (shot in ["dm-map", "dm-roster-phone", "dm-enc-place-phone", "dm-enc-place-top", "dm-room-pick-phone"] or shot.begins_with("dm-fight")) else Vector2i(int(915 * K.S), int(412 * K.S))
+		if shot.begins_with("dm-fight") or shot in ["dm-roster", "dm-roster-all", "dm-enc-pick", "dm-enc-place", "dm-enc-kept", "dm-enc-in", "dm-room-pick", "dm-walk"]:
 			vp.size = Vector2i(int(1100 * K.S), int(700 * K.S))  # the laptop
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		root.add_child(vp)
@@ -46,7 +48,7 @@ func _run() -> void:
 			c = Roster.new().setup(st)
 		else:
 			c = DmHome.new().setup(st)
-			c.phone = shot in ["dm-map", "dm-roster-phone", "dm-roster-upright", "dm-enc-edit", "dm-enc-place-phone", "dm-enc-place-top"]
+			c.phone = shot in ["dm-map", "dm-roster-phone", "dm-roster-upright", "dm-enc-edit", "dm-enc-place-phone", "dm-enc-place-top", "dm-room-pick-phone"]
 		c.size = Vector2(vp.size)
 		vp.add_child(c)
 		await process_frame
@@ -103,6 +105,42 @@ func _run() -> void:
 					var rng := RandomNumberGenerator.new()
 					rng.seed = 5
 					EncPlace.start(c.mv, str(en.id)).bring(rng)
+		if shot.begins_with("dm-room") or shot == "dm-walk":
+			# Two rooms: Eri, a goblin and a bandit in the left one, two wolves next door, Jenna outside.
+			c._open_map()
+			await process_frame
+			var Walls = load("res://core/walls.gd")
+			var rec: Dictionary = c.mv.current()
+			var ra: Dictionary = Walls.new_room(Walls.box_pts(Vector2(2, 2), Vector2(9, 9)))
+			var rb: Dictionary = Walls.new_room(Walls.box_pts(Vector2(9, 3), Vector2(16, 10)))
+			rec["rooms"] = [ra, rb]
+			rec.tokens = [{"name": "Goblin", "art": "goblin", "color": "#3a8a3a", "c": 5, "r": 5, "id": "g"},
+				{"name": "Bandit", "art": "bandit", "c": 7, "r": 7, "id": "b"},
+				{"name": "Wolf", "art": "wolf", "c": 11, "r": 5, "id": "w1"}, {"name": "Wolf", "art": "wolf", "c": 13, "r": 8, "id": "w2"},
+				{"name": "Eri", "owner": "devE", "color": "#5a96e6", "c": 3, "r": 3, "id": "e"},
+				{"name": "Jenna", "owner": "devJ", "color": "#5aa3a4", "c": 18, "r": 12, "id": "j"}]
+			c.mv._canvas.queue_redraw()
+			if shot == "dm-walk":
+				var net = load("res://core/table_net.gd").get_net(self)
+				net.host(c.dm, c._save)
+				net.process_mode = Node.PROCESS_MODE_DISABLED
+				net.peers = {1: {"tcp": null, "out": [], "device": "devE", "name": "Eri's phone", "char": "Eri", "state": "in"},
+					2: {"tcp": null, "out": [], "device": "devJ", "name": "Jenna's phone", "char": "Jenna", "state": "in"}}
+				net.share(rec)
+				net.walk = {"on": true, "cur": "devE"}
+				c.mv.refresh()
+			else:
+				var FightPick = load("res://ui/fight_pick.gd")
+				var EncPlace = load("res://ui/enc_place.gd")
+				var pl = FightPick.open(c.mv)
+				await process_frame
+				var mid: Vector2 = EncPlace._to_screen(c.mv, Vector2(5.5, 3.5))
+				pl.press(mid)
+				pl.release(mid)
+				var toks: Array = c.mv._tokens()
+				var wp: Vector2 = c.mv._token_pos(2, toks[2], {})
+				pl.press(wp)
+				pl.release(wp)  # the wolf by the door: added
 		var tu: Control = null
 		if shot.begins_with("dm-fight"):
 			# dm-fight: the DM starts a fight with nobody at the table (the user, 2026-12-07: a bar

@@ -82,10 +82,19 @@ using it. Reliability matters more than new features: a bad night can lose the t
   attack, cast or Grapple; on it, one Attack action (Extra Attack, Action Surge), one action spell,
   one bonus action. What's locked shows greyed with a lock and the reason. Reactions, saves the
   DM calls for, initiative and checks stay open, and so does everything to read. Outside a fight
-  the app counts and never stops anyone: a used-up feature shows greyed but stays tappable.
-- **The DM has the final say**: the DM is never locked, has Freeze (every player paused) and +1
-  attack (Haste, a magic item), and when the dice decide something (hit or miss, a door check),
-  the app ticks the dice's answer and the DM can pick another.
+  the app counts and never stops anyone: a used-up feature shows greyed but stays tappable. The
+  one exception is the DM's **Turns** (the owner, 2026-12-13: "players can always only move on
+  their turn, even in free play"; `walk` in `core/table_net.gd`, `ui/walk_bar.gd`). With Turns
+  on, outside a fight only moves wait: the players move one at a time, and Done passes the move on.
+- **A fight can be in one room** (the owner, 2026-12-13). Fight! asks where the fight is
+  (`ui/fight_pick.gd`), and only the creatures there roll initiative. Anyone who comes into that
+  room later joins; anyone the DM left out stays out (`core/fight.gd` `follow_tokens`). Players
+  outside the room play on as before.
+- **The DM has the final say**: the DM is never locked. Outside a fight the DM moves any token
+  without counting feet; in a fight, only a monster's own turn counts its feet.
+  The DM has Freeze (every player paused), Turns, +1 attack (Haste, a magic item), and Into / Out
+  of the fight on a token. When the dice decide something (hit or miss, a door check), the app
+  ticks the dice's answer and the DM can pick another.
 - **Real dice are always welcome.** Every roll a player makes can be typed in from their own dice
   (`ui/roll_pad.gd`) or rolled by the app. It's each player's setting.
 - **Honest History.** Every roll at a table goes in History with its dice. The DM rolls monsters in

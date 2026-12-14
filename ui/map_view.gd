@@ -29,6 +29,8 @@ const DoorCard := preload("res://ui/door_card.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const MapPrep := preload("res://core/map_prep.gd")
 const EncPlace := preload("res://ui/enc_place.gd")
+const FightPick := preload("res://ui/fight_pick.gd")
+const WalkBar := preload("res://ui/walk_bar.gd")
 const NameTags := preload("res://ui/name_tags.gd")
 
 const COLORS := ["#d94f4f", "#4f8fd9", "#4fb36b", "#d9a84f", "#9b5fd0", "#e07bb5", "#5fc9c9", "#e0e0e0"]
@@ -2026,19 +2028,42 @@ func turn_reset_token(c: int, r: int) -> void:
 	_changed()
 	_canvas.queue_redraw()
 
-# The DM starts the fight: every token on the map joins; monsters roll, players are asked.
-func _start_fight() -> void:
+# Fight!: the DM picks where it is first (a room, a box, or the whole map; ui/fight_pick.gd).
+func _fight_pick() -> void:
+	FightPick.open(self)
+
+# The DM starts the fight: every token on the map joins, or those in ids (a fight in one room: its
+# area, and who in it the DM left out); monsters roll, players are asked.
+func _start_fight(ids: Array = [], area := {}, out: Array = []) -> void:
+	var net = TableNet.get_net(get_tree())
+	var op := {"op": "start"}
+	if not ids.is_empty():
+		op["ids"] = ids
+		op["area"] = area
+		op["out"] = out
+	net.fight_op(op, _fight_tokens())
+	_rebuild_bar()
+
+# The map's tokens as the table has them (each with an id, your own as yours), for a fight off a
+# table (the host and a guest DM use the host's).
+func _fight_tokens() -> Array:
 	var net = TableNet.get_net(get_tree())
 	for tk in _tokens():
 		if str(tk.get("id", "")) == "":
 			tk["id"] = TableNet.new_id()
-	net.fight_op({"op": "start"}, _tokens().map(func(x):
+	return _tokens().map(func(x):
 		var y: Dictionary = x.duplicate()
 		if y.get("me", false):
 			y.erase("me")
 			y["owner"] = net.device_id()
-		return y))
-	_rebuild_bar()
+		return y)
+
+# The DM's hold menu in a fight: a token into it (rolls initiative), or out of it.
+func fight_join(tk: Dictionary, on: bool) -> void:
+	var net = TableNet.running(get_tree())
+	if net == null or not net.in_fight() or str(tk.get("id", "")) == "":
+		return
+	net.fight_op({"op": "join" if on else "remove", "id": str(tk.id)}, _fight_tokens())
 
 # Who's attacking whom (the user's pick, 2026-12-07: option D of
 # mockups/shots/app/combat-target-markers-options.png): a dot on a target's rim for each token
@@ -2709,6 +2734,7 @@ func _put_bar(at := -1) -> void:
 	add_child(_bar)
 	if at >= 0:
 		move_child(_bar, at)
+	WalkBar.put(self)  # the DM's Turns: whose move it is
 
 func _changed() -> void:
 	MP.touch(current())
@@ -2736,7 +2762,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["All targets", "Tools", "Notes", "Rewards", "Send a note", "Ask", "Freeze", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+const LEAVE := ["All targets", "Tools", "Notes", "Rewards", "Send a note", "Ask", "Freeze", "Turns", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
 	"Fit", "Light", "Back to my token", "History", "DM", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
@@ -2771,6 +2797,14 @@ func _top_bar(rec: Dictionary) -> Control:
 					var fzc := _chip(K.L("Frozen · go on" if fz else "Freeze", t.fb, 13, t.bg.fill2 if fz else t.text), ftog, fz)
 					fzc.name = "FreezeChip"
 					_item(items, fzc, "Freeze", "pause every player: no moves or rolls", ftog, fz)
+					# Turns outside a fight (the user's pick, 2026-12-13, ui/walk_bar.gd): the players move
+					# one at a time; the DM moves anyone, never counted.
+					var wk: bool = neta.walk_on()
+					var wtog := func(): neta.walk_op("off" if neta.walk_on() else "on")
+					var wkc := _chip(K.L("Turns: on" if wk else "Turns", t.fb, 13, t.bg.fill2 if wk else t.text), wtog, wk)
+					wkc.name = "TurnsChip"
+					wkc.tooltip_text = "Outside a fight, the players move one at a time"
+					_item(items, wkc, "Turns", "outside a fight, players move one at a time", wtog, wk)
 				if neta.is_dm():
 					var all_on: bool = neta.aims_now() == "all"
 					var aim_all := func(): neta.show_aims("" if neta.aims_now() == "all" else "all")
@@ -2797,10 +2831,10 @@ func _top_bar(rec: Dictionary) -> Control:
 				wc.tooltip_text = "The DM's tools: rooms, walls, doors, windows"
 				_item(items, wc, "Tools", "rooms, walls and doors: only you see them", walls_t, wl_on)
 			if dm_here and not _fight_chip_on:
-				var fc := _chip(K.L("Fight!", t.fb, 13, t.bg.fill2), _start_fight, true)
-				fc.tooltip_text = "Start a fight: everyone rolls initiative"
+				var fc := _chip(K.L("Fight!", t.fb, 13, t.bg.fill2), _fight_pick, true)
+				fc.tooltip_text = "Start a fight: pick the room, then they roll initiative"
 				K.tour(fc, "fight")
-				_item(items, fc, "Fight!", "everyone rolls initiative", _start_fight)
+				_item(items, fc, "Fight!", "pick the room; they roll initiative", _fight_pick)
 		# The ruler is in the map's menu (hold or right-click: Measure from here); the bar shows it
 		# only while measuring, to stop (the user's pick A, 2026-12-09).
 		if _ruler_on:
@@ -4346,6 +4380,7 @@ func _net_hook(net) -> void:
 		net.opp_answered.connect(_opp_answered)
 		net.fight_changed.connect(_net_fight_changed)
 		net.turn_changed.connect(_net_fight_changed)
+		net.walk_changed.connect(_rebuild_bar)
 		net.combat_changed.connect(_area_landed)
 		net.combat_changed.connect(_asked_back)
 		net.notes_changed.connect(_net_notes_changed)
@@ -4393,6 +4428,8 @@ func _net_fight_changed() -> void:
 	var on: bool = net != null and net.in_fight()
 	if on != _fight_chip_on:
 		_rebuild_bar()
+	elif net != null and net.walk_on():
+		WalkBar.put(self)  # who's in the fight changed: who takes turns outside it
 	_monster_turn(net)
 	_leg_refresh()
 

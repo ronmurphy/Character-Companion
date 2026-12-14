@@ -1990,6 +1990,8 @@ func act_block(kind: String, n := 0) -> String:
 		return ""
 	var e := my_entry()
 	if not in_fight() or e.is_empty():
+		if kind == "move" and walk_on() and walk_mover() != device_id():
+			return "Not your move: %s is up." % walk_name()
 		return ""
 	if int(fight.get("round", 0)) <= 0:
 		return "Not yet: initiative first."
@@ -2063,12 +2065,110 @@ func _may_walk(dev: String) -> bool:
 		return true
 	if frozen:
 		return false
-	if not in_fight():
-		return true
-	for e in fight.get("list", []):
+	for e in fight.get("list", []) if in_fight() else []:
 		if str(e.get("dev", "")) == dev:
 			return int(fight.get("round", 0)) > 0 and str(fight.get("cur", "")) == str(e.id)
-	return true
+	return not walk_on() or walk_mover() == dev  # outside the fight: the DM's Turns
+
+# ---------- Turns outside a fight (the user as a DM, 2026-12-13: "players can always only move on
+# their turn, even in free play"; their pick, mockups/shots/app/move-turns-options.jpg: "a combo of A
+# and C. the players take turns, and the dm is allowed to move without needing to take their speed or
+# movement in to account") ----------
+# With the DM's Turns on, the players at the table move one at a time, in the players' order: Done
+# passes it on, and the DM can give anyone the move. Only moves wait (sheets, rolls, spells don't);
+# a player in a fight goes by the fight's turns instead. The DM moves any token, never counted.
+# The host keeps it; guests hear it with the players list. walk: {on, cur: a device}.
+signal walk_changed
+var walk := {}
+
+func walk_on() -> bool:
+	return walk.get("on", false) == true
+
+# The players taking turns: at the table (not away), not the DM, not in the fight; in the players'
+# order. Each device works it out the same from the list and the fight.
+func walk_order() -> Array:
+	var out := []
+	var dmd := dm_device()
+	for pl in players():
+		var d := str(pl.get("id", ""))
+		if d == "" or d == dmd or pl.get("dm", false) or pl.get("away", false) or d in out:
+			continue
+		if in_fight() and fight.get("list", []).any(func(x): return str(x.get("dev", "")) == d):
+			continue
+		out.append(d)
+	return out
+
+# Whose move it is: the one the DM or Done gave it to; gone from the order (left, or in the fight
+# now), the next one after them.
+func walk_mover() -> String:
+	if not walk_on():
+		return ""
+	var order := walk_order()
+	if order.is_empty():
+		return ""
+	var cur := str(walk.get("cur", ""))
+	if cur in order:
+		return cur
+	# Who was taking turns when it became theirs (they may have left the table since).
+	var all: Array = players().map(func(pl): return str(pl.get("id", "")))
+	if not (cur in all) and walk.get("seen") is Array:
+		all = walk.seen
+	var at := all.find(cur)
+	if at >= 0:
+		for k in range(1, all.size() + 1):
+			var d := str(all[(at + k) % all.size()])
+			if d in order:
+				return d
+	return order[0]
+
+func walk_name(dev := "") -> String:
+	var d := dev if dev != "" else walk_mover()
+	for pl in players():
+		if str(pl.get("id", "")) == d:
+			return str(pl.get("name", "?"))
+	return "someone else"
+
+# op: "on", "off" (the DM), "done" (the one whose move it is, or the DM: the next one's move),
+# "give" with dev (the DM: theirs now).
+func walk_op(op: String, dev := "") -> void:
+	if role == "guest":
+		_queue(_out, {"t": "walk", "op": op, "dev": dev})
+	elif role == "host":
+		_walk_apply(device_id(), op, dev)
+
+func _walk_apply(from: String, op: String, dev: String) -> void:
+	var dm_ok := from == dm_device()
+	var was := JSON.stringify(walk)
+	match op:
+		"on":
+			if dm_ok and not walk_on():
+				var order := walk_order()
+				walk = {"on": true, "cur": order[0] if order.size() else ""}
+		"off":
+			if dm_ok:
+				walk = {}
+		"done":
+			var now := walk_mover()
+			if walk_on() and now != "" and (dm_ok or from == now):
+				var order := walk_order()
+				walk.cur = order[(order.find(now) + 1) % order.size()]
+		"give":
+			if dm_ok and walk_on() and dev in walk_order():
+				walk.cur = dev
+	if walk_on():
+		walk["seen"] = walk_order()
+	if JSON.stringify(walk) != was:
+		_send_players()
+		_walk_here()
+
+# Turns changed here: the locks and the map's bar redraw; your move: the banner says so.
+func _walk_here() -> void:
+	if walk_on() and walk_mover() == device_id() and not is_dm():
+		say("walk", "Your move. Tap Done on the map when you're there.", 5.0)
+	elif str(alert.get("kind", "")) == "walk":
+		dismiss()
+	walk_changed.emit()
+	map_changed.emit()
 
 # The Freeze changed here: the locks redraw; a player sees the strip (it lets touches through).
 func _frozen_here() -> void:
@@ -2113,7 +2213,11 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if not dm_ok:
 				return
 			var toks: Array = _tokens_for_guests(host_rec()) if role == "host" else tokens
-			fight = Fight.start(toks, device_id())
+			# A fight in one room (ui/fight_pick.gd): who's in it, the room or box, and who in it the
+			# DM left out; none: everyone on the map.
+			var ids: Array = (op.get("ids", []) as Array).slice(0, 300).map(func(x): return str(x).left(40)) if op.get("ids") is Array else []
+			var left_out: Array = (op.get("out", []) as Array).slice(0, 300).map(func(x): return str(x).left(40)) if op.get("out") is Array else []
+			fight = Fight.start(toks, device_id(), ids, _fight_area(op.get("area")), left_out)
 			_fight_undo = []
 			if role == "host" and _clear_absent_aims():
 				_saved()
@@ -2288,7 +2392,21 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 		"remove":
 			if not dm_ok:
 				return
-			Fight.remove(fight, id)
+			Fight.remove(fight, id, true)
+		"join":
+			# The DM brings a token into the fight (the hold menu's Into the fight: someone outside its
+			# room, or one taken out): a monster rolls at once, a player is asked.
+			if not dm_ok or not in_fight() or id == "" or not e.is_empty():
+				return
+			var toks2: Array = _tokens_for_guests(host_rec()) if role == "host" else tokens
+			for tk in toks2:
+				if tk is Dictionary and str(tk.get("id", "")) == id and not tk.has("of"):
+					if fight.get("out") is Array:
+						fight.out.erase(id)
+					var en := Fight.entry_for(tk, device_id())
+					Fight._insert(fight, en)
+					_monster_inits([en])
+					break
 		"sheet_conds":
 			var names: Array = op.get("names", []) if op.get("names") is Array else []
 			var ds: Dictionary = op.get("ds", {}) if op.get("ds") is Dictionary else {}
@@ -2325,6 +2443,16 @@ func _down_ids() -> Array:
 			out.append(str(tk.get("id", "")))
 	return out
 
+# A fight's room or box from a message: {room: id} or {box: [c, r, w, h]}, else {} (the whole map).
+static func _fight_area(a) -> Dictionary:
+	if not (a is Dictionary):
+		return {}
+	var b = a.get("box")
+	if b is Array and b.size() == 4:
+		return {"box": b.map(func(x): return clampi(int(x), 0, 1000))}
+	var rid := str(a.get("room", "")).left(40)
+	return {"room": rid} if rid != "" else {}
+
 func _fight_log(text: String) -> void:
 	log_put({"k": "fight", "text": text, "at": Time.get_unix_time_from_system()})
 
@@ -2355,7 +2483,9 @@ func _fight_follow() -> void:
 		var had := {}
 		for x in fight.get("list", []):
 			had[str(x.get("id", ""))] = true
-		if Fight.follow_tokens(fight, _tokens_for_guests(host_rec()), device_id()):
+		var rooms: Array = Walls.rooms_of(host_rec())
+		var area: Dictionary = fight.get("area", {}) if fight.get("area") is Dictionary else {}
+		if Fight.follow_tokens(fight, _tokens_for_guests(host_rec()), device_id(), func(tk): return Fight.in_area(area, rooms, tk)):
 			# A monster joining the fight rolled at once: its initiative in History too (the DM's line).
 			_monster_inits(fight.get("list", []).filter(func(x): return not had.has(str(x.get("id", "")))))
 			_fight_send()
@@ -3170,7 +3300,7 @@ func _send_players() -> void:
 	house_rule("potion")  # the host's table rules, read from its settings the first time
 	for id in peers:
 		if peers[id].state == "in":
-			_send_to(peers[id], {"t": "players", "list": list, "dm": dm_device(), "house": house, "frozen": frozen})
+			_send_to(peers[id], {"t": "players", "list": list, "dm": dm_device(), "house": house, "frozen": frozen, "walk": walk})
 
 func players() -> Array:
 	if role == "guest":
@@ -3233,6 +3363,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 		"freeze":
 			if p.state == "in" and str(p.device) == dm_device():
 				_set_frozen(m.get("on", false) == true)
+		"walk":
+			if p.state == "in":
+				_walk_apply(str(p.device), str(m.get("op", "")), str(m.get("dev", "")).left(40))
 		"move":
 			if p.state != "in" or str(m.get("file", "")) != shared_file:
 				return
@@ -4045,6 +4178,10 @@ func _guest_message(m: Dictionary) -> void:
 			if (m.get("frozen", false) == true) != frozen:
 				frozen = m.get("frozen", false) == true
 				_frozen_here()
+			var wk: Dictionary = m.get("walk", {}) if m.get("walk") is Dictionary else {}
+			if JSON.stringify(wk) != JSON.stringify(walk):
+				walk = {"on": true, "cur": str(wk.get("cur", "")).left(40), "seen": (wk.get("seen", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if wk.get("seen") is Array else []} if wk.get("on", false) == true else {}
+				_walk_here()
 			if was != _dm and not is_dm():
 				sheets = {}  # not the DM any more: the players' sheets go
 				sheets_changed.emit()  # at once, from an open card too
@@ -4295,6 +4432,7 @@ func stop() -> void:
 	shared_file = ""
 	found.clear()
 	_guest_players = []
+	walk = {}
 	dm = ""
 	_dm = ""
 	aim_show = ""

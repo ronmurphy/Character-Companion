@@ -18,6 +18,7 @@ const InApp := preload("res://core/in_app.gd")
 const U := preload("res://core/util.gd")
 const Walls := preload("res://core/walls.gd")
 const DoorCard := preload("res://ui/door_card.gd")
+const Fight := preload("res://core/fight.gd")
 
 const COPIES := [1, 2, 3, 5]
 static var hint_file := "user://map_menu.cfg"  # tests: their own
@@ -80,6 +81,12 @@ static func open(mv, p: Vector2) -> void:
 				mv._sel = mv._tokens().find(tk)
 				mv._show_token_bar()
 				mv._canvas.queue_redraw()))
+			# A fight in one room (ui/fight_pick.gd): someone from outside it brought in (an archer
+			# next door), or one taken out.
+			var netf = TableNet.running(mv.get_tree())
+			if netf != null and netf.in_fight() and str(tk.get("id", "")) != "" and not tk.has("of") and not mv._bench().has(i):
+				var in_it: bool = not Fight.entry(netf.fight, str(tk.id)).is_empty()
+				v.add_child(row(mv, "Out of the fight" if in_it else "Into the fight", func(): mv.fight_join(tk, not in_it), null, "no more turns" if in_it else "rolls initiative"))
 			v.add_child(_layer_row(mv, tk))
 			if mv.names_on() and mv.unnamed_monsters().has(tk):
 				v.add_child(_names_row(mv))

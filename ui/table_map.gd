@@ -16,6 +16,7 @@ const MapStill := preload("res://ui/map_still.gd")
 const MP := preload("res://core/map_photo.gd")
 const Fight := preload("res://core/fight.gd")
 const Rules := preload("res://core/engine.gd")
+const WalkBar := preload("res://ui/walk_bar.gd")
 const LightPick := preload("res://ui/light_pick.gd")
 
 const GREEN := Color("#58c25f")  # the dot: at the table
@@ -87,6 +88,8 @@ func _ready() -> void:
 		net.turn_changed.connect(_on_turn)  # Dash while moving: more squares lit
 		net.fight_changed.connect(_on_turn)
 		net.sheets_changed.connect(_on_turn)  # a player's sheet: Invisible outside a fight fades its token
+		net.walk_changed.connect(_on_changed)  # the DM's Turns (ui/walk_bar.gd): whose move it is
+		net.fight_changed.connect(_on_changed)  # (one in the fight takes the fight's turns instead)
 	_on_changed()
 	_on_map()
 
@@ -98,7 +101,9 @@ func _on_changed() -> void:
 		return
 	var host: bool = net.role == "host"
 	var waits: Array = net.waiting() if host else []
-	var key := "%s|%s|%s|%s|%d" % [net.role, net.status, net.table_name, TablePanel.players_line(net), waits.size()]
+	var walking: bool = WalkBar.shows(net)
+	var key := "%s|%s|%s|%s|%d|%s" % [net.role, net.status, net.table_name, TablePanel.players_line(net), waits.size(),
+		(net.walk_mover() + "/" + ",".join(net.walk_order())) if walking else ""]
 	if key == _key:
 		return
 	_key = key
@@ -121,6 +126,10 @@ func _on_changed() -> void:
 	_top.add_child(K.HB(10, [K.center_v(back), K.expand(words), K.center_v(leave)]))
 	for w in TablePanel.waiting(net, t) if host else []:
 		_top.add_child(w)
+	if walking:
+		var wp := K.P({"fill": Color(t.sheet.fill, 0.96), "radius": 12, "border": t.accent, "bw": 1.5}, WalkBar.row(net, t, false), [12, 6, 12, 6])
+		wp.name = "WalkPanel"
+		_top.add_child(wp)
 
 # The map: the picture follows the tokens; a map put up (or taken down) swaps the frame.
 func _on_map() -> void:

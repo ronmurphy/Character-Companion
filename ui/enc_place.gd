@@ -33,11 +33,11 @@ var _short := false  # the bar's layout: one line (a phone on its side)
 static func start(map, id: String) -> Control:
 	var was = map.area_place
 	if was != null and is_instance_valid(was):
-		if was.get_script() != load("res://ui/enc_place.gd"):
+		if not is_instance_of(was, load("res://ui/enc_place.gd")):
 			map._close_pop()
 			map.map_note("Place or cancel the spell's area first.", Callable(), 4.0)
 			return null
-		was._finish()  # another encounter's placer: this one instead (Antigravity's review, 2026-12-13)
+		was._finish()  # another encounter's placer (or Fight!'s): this one instead (Antigravity's review, 2026-12-13)
 	var en := MapPrep.encounter(map.current(), id)
 	if en.is_empty():
 		return null
@@ -214,7 +214,7 @@ static func draw_markers(map, c: Control) -> void:
 			continue
 		_draw_area(map, c, mrec, en, false)
 
-static func _draw_area(map, c: Control, mrec: Dictionary, en: Dictionary, open: bool) -> void:
+static func _draw_area(map, c: Control, mrec: Dictionary, en: Dictionary, open: bool, label := true) -> void:
 	var pts := _outline(mrec, en)
 	if pts.size() < 3:
 		return
@@ -240,6 +240,8 @@ static func _draw_area(map, c: Control, mrec: Dictionary, en: Dictionary, open: 
 	else:  # kept: dashed
 		for i in scr.size():
 			c.draw_dashed_line(scr[i], scr[(i + 1) % scr.size()], gold, 2.0 * K.S, 10 * K.S)
+	if not label:
+		return
 	var lr := _label_rect(map, mrec, en)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(map.t.bg.fill2, 0.88)

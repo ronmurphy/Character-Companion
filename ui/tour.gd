@@ -54,7 +54,7 @@ const PARTS := {
 		["token", "+ Token: monsters and tokens onto the map. The star on a monster keeps it in This map, a short list for this map; + Encounter there sets who waits where. Hold a token for its menu.", false, ""],
 		["tools", "Tools: rooms, doors, fog and lights.", false, "next"],
 		["together", "Play together: host the table. The players Join from their phones.", false, ""],
-		["fight", "Fight! Everyone rolls initiative, and Next moves the turn on.", false, ""]],
+		["fight", "Fight! Tap the room where it is (or Whole map): those in it roll initiative, and Next moves the turn on.", false, ""]],
 }
 # The part that follows each one, shown when its screen opens.
 const AFTER := {"player_list": "player_sheet", "dm_list": "dm_home", "dm_home": "dm_map"}
