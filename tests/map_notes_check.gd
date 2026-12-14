@@ -45,11 +45,12 @@ func _move(mv, at: Vector2) -> void:
 	ev.button_mask = MOUSE_BUTTON_MASK_LEFT
 	mv._canvas.gui_input.emit(ev)
 
-# Through the window, as the real mouse: whatever is on top at that point gets it.
+# Through the window, as the real mouse: whatever is on top at that point gets it. In the root's own
+# units (true): the window's are stretched, so a press given in those would land elsewhere.
 func _push(ev: InputEventMouse, at: Vector2) -> void:
 	ev.position = at
 	ev.global_position = at
-	root.push_input(ev)
+	root.push_input(ev, true)
 
 func _card(mv) -> Control:
 	var h: Node = mv.get_node_or_null("DmNotes")
@@ -177,6 +178,13 @@ func _initialize() -> void:
 	var hov := InputEventMouseMotion.new()
 	_push(hov, mid)
 	await _frames()
+	ok("6b. the mouse over a note: its tip (drag to move, tap to change)", mv._canvas.tooltip_text == MapNotes.TIP, mv._canvas.tooltip_text)
+	var off := InputEventMouseMotion.new()
+	_push(off, mid + Vector2(0, c.size.y + 40))
+	await _frames()
+	ok("6b. …and off it, none", mv._canvas.tooltip_text == "", mv._canvas.tooltip_text)
+	_push(hov, mid)
+	await _frames()
 	_push(wh, mid)
 	await _frames()
 	ok("6b. the wheel over a note zooms the map", mv._scale > sc0 * 1.05, [sc0, mv._scale])
@@ -186,6 +194,7 @@ func _initialize() -> void:
 	mid = c.global_position + c.size / 2.0
 	st.pick("box")
 	await _frames()
+	ok("6b. (the press below is on the note)", MapNotes.under(mv, mv._canvas.get_global_transform().affine_inverse() * mid) != null)
 	for down in [true, false]:
 		var b := InputEventMouseButton.new()
 		b.button_index = MOUSE_BUTTON_LEFT
@@ -196,6 +205,33 @@ func _initialize() -> void:
 	st.pick("box")
 	mv._close_pop()
 	await _frames()
+	# No tool: a tap and a drag through the window, as a real mouse (the note's own words once took
+	# them, so the map never had them: Build 13:22).
+	for down in [true, false]:
+		var b := InputEventMouseButton.new()
+		b.button_index = MOUSE_BUTTON_LEFT
+		b.pressed = down
+		_push(b, mid)
+	await _frames()
+	ok("6b. a real tap on a note: its card", mv.find_child("NoteEdit", true, false) != null)
+	mv._close_pop()
+	await _frames()
+	var before: Vector2 = _card(mv).position
+	var pr := InputEventMouseButton.new()
+	pr.button_index = MOUSE_BUTTON_LEFT
+	pr.pressed = true
+	_push(pr, mid)
+	for step in [Vector2(30, 0), Vector2(70, 20)]:
+		var mm := InputEventMouseMotion.new()
+		mm.button_mask = MOUSE_BUTTON_MASK_LEFT
+		_push(mm, mid + step)
+	var rl := InputEventMouseButton.new()
+	rl.button_index = MOUSE_BUTTON_LEFT
+	_push(rl, mid + Vector2(70, 20))
+	await _frames()
+	mv._canvas.queue_redraw()
+	await _frames()
+	ok("6b. a real drag on a note: it moves", _card(mv).position.distance_to(before + Vector2(70, 20)) < 2.0, [before, _card(mv).position])
 	# Moved on another device (the same id and words): where the record says now.
 	var keep_id: String = str(MapNotes.notes(rec)[0].id)
 	rec.dm_notes[0].x = float(rec.dm_notes[0].x) + 3.0

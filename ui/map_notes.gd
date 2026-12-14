@@ -112,7 +112,9 @@ static func _card(mv, n: Dictionary) -> Control:
 	var card := K.P({"fill": Color(t.sheet.fill, 0.95), "radius": 8, "border": t.accent, "bw": 1.5, "shadow": true}, l, [9, 5, 9, 6])
 	card.name = "Note_" + str(n.id)
 	card.set_meta("note", n)
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE  # the map takes the press (at, drag, let_go)
+	# The map takes the press (at, drag, let_go): nothing in the card may catch it, or it goes to the
+	# card's parents (the map view) and never reaches the map's canvas.
+	mv._let_through(card)
 	return card
 
 static func _card_of(mv, id: String) -> Control:
@@ -122,19 +124,27 @@ static func _card_of(mv, id: String) -> Control:
 	var c: Node = holder.get_node_or_null("Note_" + id)
 	return c if c is Control and not c.is_queued_for_deletion() else null
 
-# The note under a press (map-view point), the top one first: its id (and it's taken hold of), or "".
-static func at(mv, p: Vector2) -> String:
+const TIP := "Your note (only you see it): drag to move, tap to change"
+
+# The note's card at a map-view point, the top one first, or null.
+static func under(mv, p: Vector2) -> Control:
 	var holder: Node = mv.get_node_or_null("DmNotes")
 	if holder == null or holder.is_queued_for_deletion():
-		return ""
+		return null
 	for i in range(holder.get_child_count() - 1, -1, -1):
 		var c: Control = holder.get_child(i)
-		if c.is_queued_for_deletion() or not Rect2(c.position, c.size).has_point(p):
-			continue
-		c.set_meta("grab", p - c.position)
-		c.set_meta("drag_at", c.position)
-		return str(c.get_meta("note").id)
-	return ""
+		if not c.is_queued_for_deletion() and Rect2(c.position, c.size).has_point(p):
+			return c
+	return null
+
+# The note under a press: its id (and it's taken hold of), or "".
+static func at(mv, p: Vector2) -> String:
+	var c := under(mv, p)
+	if c == null:
+		return ""
+	c.set_meta("grab", p - c.position)
+	c.set_meta("drag_at", c.position)
+	return str(c.get_meta("note").id)
 
 # Being dragged: it follows the finger.
 static func drag(mv, id: String, p: Vector2) -> void:

@@ -2405,6 +2405,9 @@ func _on_input_inner(ev: InputEvent) -> void:
 	# Touches come as touches; the mouse copies Android makes of them are skipped.
 	if ev is InputEventMouse and ev.device == InputEvent.DEVICE_ID_EMULATION:
 		return
+	if ev is InputEventMouseMotion and ev.button_mask == 0:
+		# The notes are pictures (the map takes their presses): the mouse over one, its tip.
+		_canvas.tooltip_text = MapNotes.TIP if MapNotes.under(self, ev.position) != null else ""
 	if ev is InputEventScreenTouch:
 		if ev.pressed:
 			_touch[ev.index] = ev.position
