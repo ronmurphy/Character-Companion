@@ -364,10 +364,15 @@ static func _adder(mv, r: Dictionary, kind: String, hint: String, done: Callable
 
 # ---------- the loot claim (core/loot.gd; the user's pick, 2026-12-12: mockups/shots/app/loot-claim-dm.png) ----------
 
-static func _item_pic(t: Dictionary, art: String, sz: float, dim := false) -> Control:
+static func _item_pic(t: Dictionary, art: String, sz: float, dim := false, nm := "") -> Control:
 	var p := Loot.pic(art)
 	if p == null:
-		return K.gap(sz, sz)
+		if nm == "":
+			return K.gap(sz, sz)
+		var no: Control = load("res://ui/loot_page.gd")._no_pic(t, nm, sz)  # its letter (the user's yes, 2026-12-14)
+		if dim:
+			no.modulate.a = 0.4
+		return no
 	var tr := TextureRect.new()
 	tr.texture = p
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -399,7 +404,7 @@ static func _pool(mv, v: VBoxContainer, net, r: Dictionary, devs: Array) -> void
 		var words := K.expand(K.VB(0, [nm, K.L(str(e.get("src", "")), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})]))
 		var tick := _tick(t, on)
 		tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var kids: Array = [K.center_v(tick), K.center_v(_item_pic(t, str(e.get("art", "")), 30, not on)), words]
+		var kids: Array = [K.center_v(tick), K.center_v(_item_pic(t, str(e.get("art", "")), 30, not on, str(e.name))), words]
 		if on and str(e.get("kind", "")) == "drop":
 			var k := str(e.k)
 			var again: Control = mv._chip(K.L("Roll another", t.fb, 12, t.text), func():
@@ -530,7 +535,7 @@ static func _live(mv, v: VBoxContainer, net, c: Dictionary) -> void:
 		var pics := []
 		for x in rest:
 			var q := int(x.qty)
-			var tile := K.VB(0, [K.center(_item_pic(t, str(x.get("art", "")), 34)), K.L(("%d × %s" % [q, str(x.name)]) if q > 1 else str(x.name), t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})])
+			var tile := K.VB(0, [K.center(_item_pic(t, str(x.get("art", "")), 34, false, str(x.name))), K.L(("%d × %s" % [q, str(x.name)]) if q > 1 else str(x.name), t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})])
 			tile.custom_minimum_size.x = 62 * K.S
 			pics.append(tile)
 		v.add_child(_flow(pics))

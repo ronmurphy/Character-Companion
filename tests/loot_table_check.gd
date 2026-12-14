@@ -605,6 +605,121 @@ func _initialize() -> void:
 		root.push_input(mb3, true)
 	await _frames()
 	ok("12. a tap elsewhere on the page (not a box) shuts it too, so it's never over a button", was_up2 and words12 != null and not sug12.visible, [was_up2, words12 != null, sug12.visible])
+
+	# ---- 13. Antigravity's batch 9, the sort button, the downsides (2026-12-14) ----
+	var two_y := [MapPrep.parse_rows("Dragon Slayer, Longsword", "2024"), MapPrep.parse_rows("Oathbow, Longbow", "2014")]
+	ok("13. two things stay two, though the other year has \"Dragon Slayer (Longsword)\" or \"Oathbow (Longbow)\"",
+		two_y.map(func(rs): return rs.map(func(x): return x.what)) == [["Dragon Slayer", "Longsword"], ["Oathbow", "Longbow"]], two_y.map(func(rs): return rs.map(func(x): return x.what)))
+	var caps := [MapPrep.parse_rows("2 X Longsword, +1", "2014"), MapPrep.parse_rows("1D4 Lantern, hooded", "2014")]
+	ok("13. a capital X or D in how many: 2 Longsword, +1 and 1d4 Lantern, hooded, each one row",
+		caps.map(func(rs): return rs.map(func(x): return [x.n, x.what])) == [[["2", "Longsword, +1"]], [["1d4", "Lantern, hooded"]]], caps.map(func(rs): return rs.map(func(x): return [x.n, x.what])))
+	var RL = load("res://ui/rewards_log.gd")
+	var disc: Control = RL._item_pic(mv.t, "", 30, false, "Barrel")
+	ok("13. the Rewards' claim: an item with no picture has its letter too", disc.name == "NoPicture")
+	disc.free()
+	# A key, a press and a wheel turn, as the window sends them.
+	var key13 := func(code: Key) -> void:
+		for down in [true, false]:
+			var kev := InputEventKey.new()
+			kev.keycode = code
+			kev.physical_keycode = code
+			kev.pressed = down
+			root.push_input(kev)
+	var press13 := func(at: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
+		for down in [true, false]:
+			var mbe := InputEventMouseButton.new()
+			mbe.button_index = button
+			mbe.pressed = down
+			mbe.position = at
+			mbe.global_position = at
+			root.push_input(mbe, true)
+	var open13 := func(text: String) -> Array:  # [the page, its box, the list]
+		var pg_: Node = mv.get_node("LootPage")
+		var le_: LineEdit = pg_.find_child("LootRows", true, false)
+		le_.grab_focus()
+		le_.text = text
+		le_.caret_column = text.length()
+		le_.text_changed.emit(text)
+		return [pg_, le_, pg_.find_child("LootSuggest", true, false)]
+	# 1d4 arrows: Enter adds them as typed, not Arrows (20).
+	var o13: Array = open13.call("1d4 arrows")
+	await _frames()
+	var hint13: bool = _labels(o13[2]).has("Tab") and not _labels(o13[2]).has("Enter")
+	var n13: int = MapPrep.loot_table(mv.current(), str(t12.id)).rows.size()
+	key13.call(KEY_ENTER)
+	await _frames()
+	var cur13 := MapPrep.loot_table(mv.current(), str(t12.id))
+	ok("13. \"1d4 arrows\" and Enter: 1d4 arrows, not 1d4 Arrows (20) (Antigravity); the list says Tab, not Enter",
+		hint13 and cur13.rows.size() == n13 + 1 and cur13.rows[-1].n == "1d4" and str(cur13.rows[-1].what).to_lower() == "arrows", [hint13, cur13.rows.map(func(x): return [x.n, x.what])])
+	# Shut by a button (a chip stops the press), the map, a wheel turn, Escape.
+	var shut_by := {}
+	for how in ["chip", "map", "wheel", "escape"]:
+		o13 = open13.call("long s")
+		await _frames()
+		var up: bool = o13[2].visible
+		var try_r: Rect2 = o13[0].find_child("LootTry", true, false).get_global_rect()
+		var box_r: Rect2 = o13[2].get_global_rect()
+		match how:
+			"chip":
+				var at13: Vector2 = try_r.get_center() if not box_r.has_point(try_r.get_center()) else o13[0].find_child("LootSort", true, false).get_global_rect().get_center()
+				press13.call(at13)
+			"map":
+				press13.call(Vector2(1060, 300))
+			"wheel":
+				press13.call(o13[0].find_child("LootName", true, false).get_global_rect().get_center(), MOUSE_BUTTON_WHEEL_DOWN)
+			"escape":
+				key13.call(KEY_ESCAPE)
+		await _frames()
+		var pg_now: Node = mv.get_node_or_null("LootPage")
+		var sug_now: Node = pg_now.find_child("LootSuggest", true, false) if pg_now != null else null
+		shut_by[how] = up and (sug_now == null or not sug_now.visible)
+	ok("13. the list shuts on a button, the map, a wheel turn and Escape (Antigravity: only a box or the words did)", shut_by.values().all(func(b): return b), shut_by)
+	ok("13. …and Escape only shut the list, not the page", LootPage.is_open(mv))
+	# A long table scrolled to its end: the list goes over the box, on the screen.
+	var long13 := MapPrep.loot_table(mv.current(), str(t12.id))
+	while long13.rows.size() < 18:
+		long13.rows.append({"what": "Dagger", "n": "1", "chance": 100})
+	MapPrep.put_loot(mv.current(), long13)
+	LootPage.fill(mv)
+	await _frames()
+	var sc13: ScrollContainer = null
+	var p13: Node = mv.get_node("LootPage").find_child("LootRows", true, false)
+	while p13 != null and not (p13 is ScrollContainer):
+		p13 = p13.get_parent()
+	sc13 = p13
+	sc13.scroll_vertical = 100000
+	await _frames()
+	o13 = open13.call("potion of h")
+	await _frames()
+	var view13: Rect2 = sc13.get_global_rect()
+	ok("13. at the end of a long table the list stays on the page, over the box (Antigravity: it went off the bottom)",
+		o13[2].visible and o13[2].get_global_rect().end.y <= view13.end.y + 1 and o13[2].get_global_rect().end.y <= o13[1].get_global_rect().position.y + 1,
+		[o13[2].get_global_rect(), o13[1].get_global_rect(), view13])
+	sc13.scroll_vertical = 0
+	await _frames()
+	ok("13. scrolled away from the box: the list shuts", not o13[2].visible)
+	# The sort button: most likely first, rarest first, as added.
+	LootPage.sort_by = 0  # (a tap above may have been on it)
+	var srt := MapPrep.new_loot(mv.current())
+	srt.name = "Sorted"
+	srt.rows = [{"what": "Dagger", "n": "1", "chance": 25}, {"what": "Club", "n": "1", "chance": 100}, {"what": "Sling", "n": "1", "chance": 10}, {"what": "Oathbow (Longbow)", "n": "1", "chance": 50}]
+	MapPrep.put_loot(mv.current(), srt)
+	var pg13: Node = mv.get_node("LootPage")
+	pg13.set_meta("sel", str(srt.id))
+	LootPage.fill(mv)
+	await _frames()
+	var seen_order := func() -> Array:
+		var inner13: Node = mv.get_node("LootPage").find_child("LootInner", true, false)
+		return inner13.get_children().filter(func(c): return str(c.name).begins_with("LootRow") and str(c.name) != "LootRows").map(func(c): return int(str(c.name).trim_prefix("LootRow")))
+	var orders := [seen_order.call()]
+	for k13 in 3:
+		tap(mv.get_node("LootPage").find_child("LootSort", true, false))
+		await _frames()
+		orders.append(seen_order.call())
+	ok("13. the sort icon: as added, most likely first, rarest first, as added again (the user's idea)", orders == [[0, 1, 2, 3], [1, 3, 0, 2], [2, 0, 3, 1], [0, 1, 2, 3]], orders)
+	var ob: Node = mv.get_node("LootPage").find_child("LootRow3", true, false)
+	ok("13. Oathbow (Longbow) at a 2014 table says \"2024 only\"; a Club doesn't", ob != null and ob.find_child("OtherYear", true, false) != null
+		and mv.get_node("LootPage").find_child("LootRow1", true, false).find_child("OtherYear", true, false) == null)
 	LootPage.toggle(mv)
 	await _frames()
 

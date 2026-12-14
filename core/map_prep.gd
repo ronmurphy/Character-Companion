@@ -297,8 +297,8 @@ static func parse_rows(text: String, year := "") -> Array:
 		out.append({"what": s, "n": n, "chance": 100})
 	return out
 
-# How many before a thing: "2 ", "1d4+1 ", "3 x ".
-const LEAD := "^(\\d+(?:d\\d+(?:\\s*[+-]\\s*\\d+)?)?)\\s*[x×]?\\s+(.+)$"
+# How many before a thing: "2 ", "1d4+1 ", "3 x ", "1D4 " (any case).
+const LEAD := "(?i)^(\\d+(?:d\\d+(?:\\s*[+-]\\s*\\d+)?)?)\\s*[x×]?\\s+(.+)$"
 
 # A typed line's things, split at its commas, but not inside a name: "Longsword, +1", "Lantern,
 # hooded" and "Ball Bearings (bag of 1,000)" are one thing each (Antigravity, batch 8: 181 of the
@@ -325,7 +325,10 @@ static func pieces(text: String, year := "") -> Array:
 		var joined := str(raw[i])
 		for j in range(i + 1, mini(i + 3, raw.size())):
 			joined += "," + str(raw[j])
-			if str(raw[j]).strip_edges() != "" and _known(_bare(joined), year) != "":
+			# Only into a name that has the comma itself: "Dragon Slayer, Longsword" is two things,
+			# though 2014's Dragon Slayer (Longsword) reads the same without its brackets (Antigravity,
+			# batch 9).
+			if str(raw[j]).strip_edges() != "" and _known(_bare(joined), year).contains(","):
 				upto = j
 		out.append(",".join(raw.slice(i, upto + 1)))
 		i = upto + 1

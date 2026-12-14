@@ -193,10 +193,12 @@ static func fill(mv) -> void:
 		picks.name = "LootPicks"
 		picks.tooltip_text = "How many rows one roll picks: 1, 2, 3 or 1d3 (each row once at most)"
 		how_row.add_child(K.center_v(picks))
+	how_row.add_child(K.expand(K.gap(0)))
+	how_row.add_child(K.center_v(_sort_button(mv, redo)))
 	v.add_child(how_row)
 	v.add_child(K.L("One roll picks a row by its weight: ×3 is three times as likely as ×1 (its share beside it). Tap a weight to change it." if picking
 		else "Each row is rolled on its own: its chance, then how many. Tap a chance to change it.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	for i in lt.rows.size():
+	for i in _order(lt):
 		v.add_child(_row(mv, lt, i, save))
 	if lt.rows.is_empty():
 		v.add_child(K.L("Nothing in it yet.", t.fb, 13, t.text2))
@@ -273,6 +275,50 @@ static func fill(mv) -> void:
 	v.add_child(K.gap(0, 2))
 	v.add_child(K.HB(8, [now, try_, K.expand(K.gap(0)), K.center_v(del)]))
 
+# An item only the other rules year has (Oathbow (Longbow) at a 2024 table): a player on this
+# table's rules gets its name with no stats, so it says so (the user's yes, 2026-12-14). Else nothing.
+static func _only_in(mv, what: String) -> Control:
+	var year := _year(mv)
+	var other := "2024" if year == "2014" else "2014"
+	if what in MapPrep.COIN_KINDS or not SRD.find(what, year).is_empty() or SRD.find(what, other).is_empty():
+		return K.gap(0)
+	var t: Dictionary = mv.t
+	var tag := K.P({"fill": Color(t.text, 0.08), "radius": 8}, K.L("%s only" % other, t.fb, 11, t.text2), [7, 1, 7, 1])
+	tag.name = "OtherYear"
+	tag.tooltip_text = "Only in the %s rules: a player on %s rules gets its name, with no stats" % [other, year]
+	tag.mouse_filter = Control.MOUSE_FILTER_PASS
+	return tag
+
+# The rows' order on the page (the user's idea, 2026-12-14: "the more common items are shown at the
+# top by a sort icon button ... most weight first, rarest first, and then as built"): by weight in
+# Pick one, by chance otherwise; a tie stays as added. Only the page's order: rolls don't care.
+const SORTS := [["sort_built", "As added"], ["sort_most", "Most likely first"], ["sort_rare", "Rarest first"]]
+static var sort_by := 0  # (while the app runs)
+
+static func _order(lt: Dictionary) -> Array:
+	var order := range(lt.rows.size())
+	if sort_by == 0:
+		return order
+	var picking := str(lt.get("pick", "")) != ""
+	var odds := order.map(func(i): return MapPrep.weight(lt.rows[i]) if picking else int(lt.rows[i].chance))
+	order.sort_custom(func(a, b):
+		if odds[a] == odds[b]:
+			return a < b
+		return odds[a] > odds[b] if sort_by == 1 else odds[a] < odds[b])
+	return order
+
+# The sort icon (no menu): a tap, the next order, said for a moment on the map (a phone has no
+# hover text).
+static func _sort_button(mv, redo: Callable) -> Control:
+	var t: Dictionary = mv.t
+	var b: Control = mv._chip(K.glyph(SORTS[sort_by][0], t.text if sort_by == 0 else t.accent, 18), func():
+		sort_by = (sort_by + 1) % SORTS.size()
+		mv.map_note("Loot rows: %s." % SORTS[sort_by][1].to_lower(), Callable(), 2.5)
+		redo.call())
+	b.name = "LootSort"
+	b.tooltip_text = "%s (tap: %s)" % [SORTS[sort_by][1], SORTS[(sort_by + 1) % SORTS.size()][1].to_lower()]
+	return b
+
 # One of the app's items with no picture of its own yet: its first letter on a plain disc, so it
 # isn't taken for a ? (the user's yes, 2026-12-14).
 static func _no_pic(t: Dictionary, nm: String, sz: float) -> Control:
@@ -287,7 +333,7 @@ static func _no_pic(t: Dictionary, nm: String, sz: float) -> Control:
 # under the box: a tap, Tab or Enter puts the top one in (the user's idea and pick A, 2026-12-14:
 # mockups/shots/app/loot-typing-options.jpg; Enter too, their yes the same day). With no match
 # shown, Enter adds the line as typed. The list floats over the page, so nothing under it moves.
-const LEAD := "^\\s*(\\d+(?:d\\d+(?:\\s*[+-]\\s*\\d+)?)?\\s*[x×]?\\s+)?(.*)$"
+const LEAD := "(?i)^\\s*(\\d+(?:d\\d+(?:\\s*[+-]\\s*\\d+)?)?\\s*[x×]?\\s+)?(.*)$"
 
 # Where the thing being typed starts: after the last comma, or the one before it when the two
 # together begin one of the app's names ("Lantern, h" is Lantern, hooded's start; Antigravity,
@@ -323,7 +369,7 @@ static func _suggest(mv, v: VBoxContainer, le: LineEdit) -> void:
 	box.mouse_filter = Control.MOUSE_FILTER_STOP
 	v.add_child(box)
 	var year := _year(mv)
-	var found := [[]]  # the names shown, the top one first
+	var found := [[], false]  # the names shown, the top one first; what's typed is an item already
 	var take := func(nm: String) -> void:
 		var at := _part_at(le.text, year)
 		var before := le.text.substr(0, at) + (" " if at > 0 else "")
@@ -333,17 +379,29 @@ static func _suggest(mv, v: VBoxContainer, le: LineEdit) -> void:
 		le.caret_column = le.text.length()
 		le.grab_focus()
 		le.text_changed.emit(le.text)
-	# Under the box, as wide as its row, wherever the page has scrolled it to.
+	# Under the box, as wide as its row, wherever the page has scrolled it to; over the box when
+	# there's no room under it (a long table scrolled to its end); shut when the box is scrolled out
+	# of the page (Antigravity, batch 9: it went off the bottom of the screen).
 	var row_of: Control = le.get_parent() if le.get_parent() is Control else le
+	var sc: Node = le.get_parent()
+	while sc != null and not (sc is ScrollContainer):
+		sc = sc.get_parent()
 	var place := func():
 		if not is_instance_valid(box) or not box.visible or not row_of.is_inside_tree():
 			return
 		var r := row_of.get_global_rect()
+		if sc != null and not (sc as Control).get_global_rect().has_point(r.get_center()):
+			box.visible = false
+			return
+		var h := box.get_combined_minimum_size().y
+		var view: Rect2 = (sc as Control).get_global_rect() if sc != null else box.get_viewport_rect()  # the page's own room
 		var at := Vector2(r.position.x, r.end.y + 4 * K.S)
+		if at.y + h > view.end.y:
+			at.y = maxf(view.position.y, r.position.y - 4 * K.S - h)
 		if box.global_position != at:
 			box.global_position = at
-		if box.size != Vector2(r.size.x, box.get_combined_minimum_size().y):
-			box.size = Vector2(r.size.x, box.get_combined_minimum_size().y)
+		if box.size != Vector2(r.size.x, h):
+			box.size = Vector2(r.size.x, h)
 	var tree: SceneTree = mv.get_tree()
 	tree.process_frame.connect(place)
 	box.tree_exiting.connect(func():
@@ -356,6 +414,9 @@ static func _suggest(mv, v: VBoxContainer, le: LineEdit) -> void:
 		found[0] = []
 		var m := RegEx.create_from_string(LEAD).search(text.substr(_part_at(text, year)))
 		var part := m.get_string(2).strip_edges() if m != null else ""
+		# "1d4 arrows" are arrows (with their picture), "long sword" a Longsword: Enter adds them as
+		# typed, and doesn't make them Arrows (20) (Antigravity, batch 9). Tab or a tap still can.
+		found[1] = SRD.known(part, year) != "" or Loot.art_of(part) != ""
 		if part.length() < 2 or part.to_lower().trim_suffix(".") in MapPrep.COIN_KINDS:
 			box.visible = false
 			return
@@ -380,7 +441,7 @@ static func _suggest(mv, v: VBoxContainer, le: LineEdit) -> void:
 			var art := Loot.art_of(nm)
 			var kids: Array = [K.center_v(load("res://ui/rewards_log.gd")._item_pic(t, art, 26) if art != "" else _no_pic(t, nm, 26)), K.expand(words)]
 			if top:
-				kids.append(K.center_v(K.P({"fill": Color(t.text, 0.08), "radius": 8}, K.L("Enter", t.fb, 11, t.text2), [7, 1, 7, 1])))
+				kids.append(K.center_v(K.P({"fill": Color(t.text, 0.08), "radius": 8}, K.L("Tab" if found[1] else "Enter", t.fb, 11, t.text2), [7, 1, 7, 1])))
 			var row := K.P({"fill": Color(t.accent, 0.16) if top else Color(0, 0, 0, 0), "radius": 8}, K.HB(10, kids), [8, 4, 8, 4])
 			row.name = "Suggest_" + nm.replace(" ", "").replace(",", "")
 			row.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -390,23 +451,29 @@ static func _suggest(mv, v: VBoxContainer, le: LineEdit) -> void:
 		place.call()
 	le.text_changed.connect(update)
 	le.gui_input.connect(func(ev: InputEvent):
-		if ev is InputEventKey and ev.pressed and ev.keycode in [KEY_TAB, KEY_ENTER, KEY_KP_ENTER] and box.visible and found[0].size() > 0:
+		if ev is InputEventKey and ev.pressed and (ev.keycode == KEY_TAB or (ev.keycode in [KEY_ENTER, KEY_KP_ENTER] and not found[1])) and box.visible and found[0].size() > 0:
 			take.call(found[0][0])
 			le.accept_event())
-	# Gone when the box is left: another box tapped, or a tap anywhere else on the page (a button's
-	# press reaches the page's card), so it never sits over a button the DM wants.
+	# Gone when the DM goes elsewhere, so it never sits over a button: another box, a press or a
+	# wheel turn anywhere but on it (a button, the map, the rail), or Escape (that one Escape only
+	# shuts it). A press in the box being typed in keeps it.
 	le.focus_exited.connect(func():
 		if is_instance_valid(box):
 			box.visible = false)
-	var card: Control = mv.get_node_or_null("LootPage/LootCard")
-	if card != null:
-		var shut := func(ev: InputEvent):
-			if ev is InputEventMouseButton and ev.pressed and is_instance_valid(box):
-				box.visible = false
-		card.gui_input.connect(shut)
-		box.tree_exiting.connect(func():
-			if is_instance_valid(card) and card.gui_input.is_connected(shut):
-				card.gui_input.disconnect(shut))
+	var watch: Node = load("res://ui/press_watch.gd").new()
+	watch.fn = func(ev: InputEvent):
+		if not is_instance_valid(box) or not box.visible:
+			return
+		if ev is InputEventKey:
+			box.visible = false
+			box.get_viewport().set_input_as_handled()
+			return
+		var at: Vector2 = ev.position
+		var wheel: bool = ev is InputEventMouseButton and not (ev.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE])
+		if box.get_global_rect().has_point(at) or (not wheel and le.get_global_rect().has_point(at)):
+			return
+		box.visible = false
+	box.add_child(watch)
 
 # One row: its picture, what and how many, its chance (a tap: the next one), ✕.
 static func _row(mv, lt: Dictionary, i: int, save: Callable) -> Control:
@@ -460,6 +527,6 @@ static func _row(mv, lt: Dictionary, i: int, save: Callable) -> Control:
 		MapPrep.put_loot(mv.current(), cur)
 		save.call())
 	var row := K.P({"fill": Color(t.text, 0.04), "radius": 10, "border": Color(t.text, 0.1), "bw": 1.0},
-		K.HB(10, [K.center_v(pic), K.expand(K.center_v(K.L(MapPrep.row_text(x), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))), K.center_v(share), K.center_v(chance), K.center_v(gone)]), [8, 4, 8, 4])
+		K.HB(10, [K.center_v(pic), K.expand(K.center_v(K.L(MapPrep.row_text(x), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))), K.center_v(_only_in(mv, str(x.what))), K.center_v(share), K.center_v(chance), K.center_v(gone)]), [8, 4, 8, 4])
 	row.name = "LootRow%d" % i
 	return row
