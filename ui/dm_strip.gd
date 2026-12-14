@@ -292,6 +292,9 @@ func _place() -> void:
 	match dock:
 		"left":
 			x = EDGE * K.S
+			var rail: Rect2 = mv.rail_rect() if mv.has_method("rail_rect") else Rect2()
+			if rail.size.x > 0:
+				x = maxf(x, rail.end.x + 8 * K.S)  # right of the DM's rail (ui/dm_rail.gd)
 			if col.size.x > 0 and col.position.x < mv.size.x / 2.0:
 				x = col.end.x + 8 * K.S
 		"right":

@@ -1,0 +1,59 @@
+# The DM's rail (option C, the user's pick, 2026-12-14: mockups/shots/app/dm-rail-how-it-works.jpg):
+# the bar's buttons for this part of the night, one under the other down the left, under the map's
+# bar. Prep | Play on the bar picks them (Prep: setting up; Play: exploring); a fight picks the
+# fight's by itself, and gives the switch back when it ends. What isn't on the rail now is in •••,
+# so nothing is lost; today's turn order stays as it is, in the DM's column beside the rail. On a
+# tablet or a computer; a phone keeps its bar.
+extends RefCounted
+
+const K := preload("res://ui/kit.gd")
+const DmDock := preload("res://ui/dm_dock.gd")
+
+# The bar's buttons each part of the night puts on the rail, by their names (ui/map_view.gd _item;
+# "Moves" is the Free | Speed switch, "All targets" everyone's arrows). + Token and Tools in each:
+# monsters come in mid-fight, and the fog (in Tools) lifts room by room while the party explores.
+const ON := {
+	"prep": ["+ Token", "Tools", "Fit"],
+	"play": ["+ Token", "Tools", "Turns", "Moves", "Fight!", "All targets", "History", "Notes", "Send a note", "Rewards", "Ask"],
+	"fight": ["+ Token", "Tools", "All targets", "Fight!", "History", "Rewards", "Notes", "Send a note", "Ask"],
+}
+# What stays on the bar whatever the part (unnamed ones, the way back, the map and the table's
+# button, always do): Freeze one tap away, stopping the ruler, and a DM's own token's buttons.
+const BAR := ["Freeze", "Ruler", "Show to the table", "Get maps", "Back to my token", "My target", "Light"]
+const MIN_H := 560.0  # the map's height (units) the rail needs: under it, the bar as before
+const MIN_W := 700.0  # and its width (a phone upright, a narrow window: the bar as before)
+
+# "prep", "play" or "fight" (a fight on: whatever the switch says).
+static func mode(net) -> String:
+	if net != null and net.in_fight():
+		return "fight"
+	return "prep" if DmDock.pref("dm_rail_mode", "play") == "prep" else "play"
+
+static func set_mode(m: String) -> void:
+	DmDock.set_pref("dm_rail_mode", "prep" if m == "prep" else "play")
+
+# Where a bar button goes now: "rail", "bar" or "more" (•••).
+static func place(name: String, m: String) -> String:
+	if name == "":
+		return "bar"
+	var base := name.split(":")[0]  # "Moves: speed"
+	if base in ON.get(m, []):
+		return "rail"
+	if base in BAR:
+		return "bar"
+	return "more"
+
+# The rail: the same chips, one under the other, as wide as the widest, their words centred.
+static func build(t: Dictionary, chips: Array) -> Control:
+	var v := K.VB(8)
+	for c in chips:
+		c.size_flags_horizontal = Control.SIZE_FILL
+		for l in c.find_children("*", "Label", true, false):
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		for b in c.find_children("*", "HBoxContainer", true, false):
+			b.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_child(c)
+	var p := K.P({"fill": Color(t.bg.fill, 0.94), "radius": 14, "border": Color(t.accent, 0.35), "bw": 1.0}, v, [8, 8, 8, 8])
+	p.name = "DmRail"
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	return p

@@ -231,7 +231,8 @@ func _run() -> void:
 	# The grip: dropped near the left edge, it docks there (remembered).
 	st._strip.position = Vector2(20, 300)
 	st.drop()
-	eq("dropped by the left edge: docked there, kept", [st.dock, st._strip.position.x, DmStrip._pref("dm_strip", "").begins_with("left,")], ["left", DmStrip.EDGE, true])
+	var left_at: float = maxf(DmStrip.EDGE, st.mv.rail_rect().end.x + 8) if st.mv.rail_rect().size.x > 0 else DmStrip.EDGE  # right of the DM's rail
+	eq("dropped by the left edge: docked there, kept", [st.dock, st._strip.position.x, DmStrip._pref("dm_strip", "").begins_with("left,")], ["left", left_at, true])
 	st._strip.position = Vector2(500, 120)
 	st.drop()
 	eq("dropped in the middle: it floats there", [st.dock, st._strip.position], ["", Vector2(500, 120)])

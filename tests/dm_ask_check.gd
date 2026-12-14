@@ -126,7 +126,7 @@ func _run() -> void:
 	var da: Control = home.get_node_or_null("DmAsk")
 	ok("the map has the wizard, put away at first", da != null and not da.is_on() and not is_instance_valid(da._hat))
 	var ask_chip := func() -> Control:
-		var ls := _labels(home.mv._bar, "Ask")
+		var ls := _labels(home.mv._bar, "Ask") + (_labels(home.mv._rail, "Ask") if is_instance_valid(home.mv._rail) else [])  # the DM's rail
 		return ls[0].get_parent().get_parent() if ls.size() else null
 	ok("Ask in the map's bar", ask_chip.call() != null)
 	_tap(ask_chip.call())
@@ -174,7 +174,7 @@ func _run() -> void:
 	net.role = "host"  # History is there at a table
 	home.mv._rebuild_bar()
 	await _frames()
-	var hist := _labels(home.mv._bar, "History")
+	var hist := _labels(home.mv._bar, "History") + (_labels(home.mv._rail, "History") if is_instance_valid(home.mv._rail) else [])  # the DM's rail
 	if hist.size():
 		_tap(hist[0].get_parent().get_parent())
 		await _frames()

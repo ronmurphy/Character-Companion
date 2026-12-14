@@ -21,6 +21,7 @@ const Edition := preload("res://core/edition.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
 const DmStrip := preload("res://ui/dm_strip.gd")
+const DmRail := preload("res://ui/dm_rail.gd")
 const Fight := preload("res://core/fight.gd")
 const TablePanel := preload("res://ui/table_panel.gd")
 const MapMenu := preload("res://ui/map_menu.gd")
@@ -110,8 +111,9 @@ func _ready() -> void:
 	resized.connect(func():
 		if _fit_for != size:
 			_fit(false)
-		if is_instance_valid(_bar) and absf(size.x - _bar_w) > 1.0:
-			_rebuild_bar.call_deferred()  # turned, or the window: buttons in or out of •••
+		if is_instance_valid(_bar) and (absf(size.x - _bar_w) > 1.0 or _rail_was != _rail_on(current())):
+			_rebuild_bar.call_deferred()  # turned, or the window: buttons in or out of •••, the rail
+		_place_rail()
 		_canvas.queue_redraw())
 	var net = TableNet.running(get_tree())
 	if net != null:
@@ -313,7 +315,11 @@ var _auto_view := false  # the view is the app's (centred on you), not yet moved
 # The part of the map view that shows the map: under the bar, beside a floating sheet.
 func _view_area() -> Rect2:
 	# The DM's column (ui/dm_dock.gd): the map's part is beside it (Fit fits there; the bar centres there).
-	return _area_beside(column_rect() if is_inside_tree() else Rect2())
+	# No column: beside the DM's rail (ui/dm_rail.gd), not under it.
+	if not is_inside_tree():
+		return _area_beside(Rect2())
+	var col := column_rect()
+	return _area_beside(col if col.size.x > 0 else rail_rect())
 
 func _area_beside(col: Rect2) -> Rect2:
 	var top := 50 * K.S  # under the bar
@@ -2770,14 +2776,67 @@ func _rebuild_bar() -> void:
 # The top bar, built again; every older one goes, so there's only ever one on the map.
 func _put_bar(at := -1) -> void:
 	for c in get_children():
-		if c.has_meta("cc_bar"):
+		if c.has_meta("cc_bar") or c.has_meta("cc_rail"):
 			c.queue_free()
 	_bar = _top_bar(current())
 	_bar.set_meta("cc_bar", true)
 	add_child(_bar)
 	if at >= 0:
 		move_child(_bar, at)
+	_rail = null
+	if _rail_items.size():
+		_rail = DmRail.build(t, _rail_items)
+		_rail.set_meta("cc_rail", true)
+		add_child(_rail)
+		move_child(_rail, _bar.get_index())  # under the bar (its pop-ups over it)
+		_place_rail()
+		_place_rail.call_deferred()  # the bar's height known
+	_rail_items = []
 	WalkBar.put(self)  # the DM's Turns: whose move it is
+
+# ---------- the DM's rail (ui/dm_rail.gd; the user's pick C, 2026-12-14) ----------
+
+var _rail: Control = null
+var _rail_items := []  # the chips _top_bar put aside for the rail
+var _rail_was := false  # whether the bar was last built with a rail
+var _rail_fitted := {}  # map file → fitted beside the rail once (after, the DM's own zoom stays)
+
+# The DM's own map, or the table's map they run, on a tablet or a computer tall enough.
+func _rail_on(rec: Dictionary) -> bool:
+	if phone or rec.is_empty() or size.y / K.S < DmRail.MIN_H or size.x / K.S < DmRail.MIN_W or not _runs_tokens(rec):
+		return false
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	return (net != null and net.role != "" and net.is_dm()) or TableNet.is_dm_profile(ch)
+
+# The rail (local), or an empty rect without one.
+func rail_rect() -> Rect2:
+	if not is_instance_valid(_rail) or _rail.is_queued_for_deletion():
+		return Rect2()
+	return Rect2(_rail.position, _rail.size)
+
+# Down the left under the bar; what sits on the left moves over (the DM's column, the tools).
+func _place_rail() -> void:
+	if not is_instance_valid(_rail) or not is_inside_tree():
+		return
+	var was := rail_rect()
+	_rail.position = Vector2(8 * K.S, _dock_top())
+	_rail.size = _rail.get_combined_minimum_size()
+	var k := MP.map_file(current())
+	if not _rail_fitted.has(k) and _rail.size.x > 0:
+		_rail_fitted[k] = true
+		_fit()  # the first time the rail is up on this map: the map beside it, not under it
+	if rail_rect() != was:
+		var st := get_node_or_null("DmStrip")
+		if st != null and st.has_method("_place"):
+			st._place()
+		get_tree().call_group("cc_turn_ui", "mark_dirty")
+		_lay_card()
+		_canvas.queue_redraw()
+
+# Where the left's things start: right of the rail, else the map's edge.
+func _left_x() -> float:
+	var r := rail_rect()
+	return r.end.x + 8 * K.S if r.size.x > 0 else 8 * K.S
 
 func _changed() -> void:
 	MP.touch(current())
@@ -3005,10 +3064,48 @@ func _top_bar(rec: Dictionary) -> Control:
 	_item(items, K.tour(_chip(K.L(_table_chip_text(), t.fb, 13, t.accent), _table_menu), "together"))
 	if on_sync.is_valid():
 		_item(items, _chip(K.HB(6, [K.center_v(K.icon("refresh", t.accent, 13)), K.L("Get maps", t.fb, 13, t.text)]), _sync), "Get maps", "from your computer", _sync)
+	# The DM's rail (ui/dm_rail.gd, the user's pick C, 2026-12-14): this part of the night's buttons
+	# down the left, Prep | Play on the bar after the map, the rest in •••. The DM chip goes: the
+	# table's button opens the same menu.
+	var pre_gone := []
+	_rail_items = []
+	_rail_was = _rail_on(rec)
+	if _rail_was:
+		var netr = TableNet.running(get_tree()) if is_inside_tree() else null
+		var m: String = DmRail.mode(netr)
+		var map_it = items[map_at] if map_at >= 0 else null
+		var keep := []
+		for it in items:
+			if it.name == "DM":
+				it.node.free()
+				continue
+			var where: String = DmRail.place(str(it.name), m)
+			if where == "rail":
+				_rail_items.append(it.node)
+			else:
+				keep.append(it)
+				if where == "more":
+					pre_gone.append(it)
+		var sw: Control
+		if m == "fight":
+			sw = _chip(K.L("In a fight", t.fb, 13, t.text), func(): map_note("A fight is on: the rail has its buttons. Prep and Play come back when it ends.", Callable(), 4.0))
+			sw.tooltip_text = "The rail has the fight's buttons until it ends"
+		else:
+			var flip := func():
+				var nn = TableNet.running(get_tree()) if is_inside_tree() else null
+				DmRail.set_mode("play" if DmRail.mode(nn) == "prep" else "prep")
+				_rebuild_bar()
+			sw = _slide_chip("Prep", "Play", m == "play", flip)
+			sw.tooltip_text = "Prep: the buttons for setting up. Play: for exploring. A fight brings its own."
+		sw.name = "RailSwitch"
+		var sw_at: int = (keep.find(map_it) + 1) if map_it != null else mini(1, keep.size())
+		keep.insert(sw_at, {"node": sw, "name": "", "sub": "", "fn": Callable(), "lit": false})
+		items = keep
+		map_at = items.find(map_it) if map_it != null else -1
 	# Too wide: the map's date without its year, then buttons into ••• until the rest fits.
 	_bar_w = size.x if size.x > 0 else get_viewport_rect().size.x
 	var room := _bar_w - 20 * K.S
-	var gone := []
+	var gone := pre_gone
 	if _row_w(items, gone) > room and map_at >= 0:
 		items[map_at].node.free()
 		var when := _when(rec)  # "2026-12-11 20:00" → "12-11 20:00"
@@ -3017,7 +3114,7 @@ func _top_bar(rec: Dictionary) -> Control:
 		if _row_w(items, gone) <= room:
 			break
 		for it in items:
-			if it.name == nm or str(it.name).begins_with(nm + ":"):  # "Moves: speed"
+			if (it.name == nm or str(it.name).begins_with(nm + ":")) and not (it in gone):  # "Moves: speed"
 				gone.append(it)
 	var kids := []
 	var gone_marks := []  # the intro tour's marks on the buttons going into ••• (ui/tour.gd lights •••)
@@ -4426,7 +4523,7 @@ func column_rect() -> Rect2:
 		return Rect2()
 	var top := _dock_top()
 	var w := DmDock.W * K.S
-	var x := 8 * K.S if DmDock.side() == "left" else size.x - w - 8 * K.S
+	var x := _left_x() if DmDock.side() == "left" else size.x - w - 8 * K.S  # right of the rail
 	return Rect2(x, top, w, size.y - top - 8 * K.S)
 
 var _turn_used := 0.0  # the docked turn order's height (ui/turn_ui.gd says)
@@ -4451,12 +4548,12 @@ func dock_turn() -> Dictionary:
 	if DmDock.floats("turn"):
 		var at := DmDock.float_at("turn") * K.S
 		if at.x < 0:
-			at = Vector2(8 * K.S if DmDock.side() == "left" else size.x - (DmDock.W + 8) * K.S, top)
+			at = Vector2(_left_x() if DmDock.side() == "left" else size.x - (DmDock.W + 8) * K.S, top)
 		at = DmDock.clamp_at(at / K.S, DmDock.W, size / K.S, top / K.S) * K.S
 		return {"mode": "float", "at": global_position + at, "w": DmDock.W * K.S, "max_h": size.y - at.y - 8 * K.S, "top": global_position.y + top}
 	var col := column_rect()
 	if col.size.x <= 0:
-		col = Rect2(8 * K.S if DmDock.side() == "left" else size.x - (DmDock.W + 8) * K.S, top, DmDock.W * K.S, size.y - top - 8 * K.S)
+		col = Rect2(_left_x() if DmDock.side() == "left" else size.x - (DmDock.W + 8) * K.S, top, DmDock.W * K.S, size.y - top - 8 * K.S)
 	var half := _card_docked()
 	return {"mode": DmDock.side(), "at": global_position + col.position, "w": col.size.x,
 		"max_h": (col.size.y - 6 * K.S) * 0.5 if half else col.size.y, "top": global_position.y + top}

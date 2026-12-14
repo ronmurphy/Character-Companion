@@ -134,7 +134,7 @@ func _run() -> void:
 	var col: Rect2 = mv.column_rect()
 	var tr: Rect2 = tu._tracker.get_global_rect() if is_instance_valid(tu._tracker) else Rect2()
 	var cr: Rect2 = mv._card_node.get_global_rect()
-	ok("the column is down the left, 330 wide", col.size.x > 0 and col.position.x < 20 and absf(col.size.x - DmDock.W) < 1, col)
+	ok("the column is down the left (right of the DM's rail), 330 wide", col.size.x > 0 and absf(col.position.x - mv._left_x()) < 1 and absf(col.size.x - DmDock.W) < 1, [col, mv.rail_rect()])
 	ok("the turn order is at the top of the column, its width", absf(tr.position.x - col.position.x) < 2 and absf(tr.size.x - col.size.x) < 2 and absf(tr.position.y - col.position.y) < 2, [tr, col])
 	ok("three in the fight: the turn order takes only what it needs (well under half)", tr.size.y < col.size.y * 0.4 and tr.size.y > 100 and tr.size.y <= tu._tracker.get_combined_minimum_size().y + 2, [tr.size.y, tu._tracker.get_combined_minimum_size().y, col.size.y])
 	ok("the card fills the column under it", cr.position.y >= tr.end.y and cr.position.y - tr.end.y < 12 and absf(cr.end.y - col.end.y) < 2 and absf(cr.position.x - col.position.x) < 2, [cr, tr, col])
@@ -285,7 +285,7 @@ func _run() -> void:
 		ask._show_hat()
 		await _frames(4)
 	ok("dock right: the wizard's hat leaves the map", ask != null and is_instance_valid(ask._hat) and not ask._hat.visible, ask._hat.visible if ask != null and is_instance_valid(ask._hat) else "no hat")
-	ok("dock right: the wizard is in the bar's Ask button", is_instance_valid(mv._bar) and mv._bar.find_child("AskInBar", true, false) != null, _labels(mv._bar) if is_instance_valid(mv._bar) else "no bar")
+	ok("dock right: the wizard is in the bar's Ask button (on the DM's rail)", is_instance_valid(mv._bar) and (mv._bar.find_child("AskInBar", true, false) != null or (is_instance_valid(mv._rail) and mv._rail.find_child("AskInBar", true, false) != null)), _labels(mv._bar) if is_instance_valid(mv._bar) else "no bar")
 	# Ask in the bar opens the chat, beside the column, not over the card.
 	if ask != null:
 		mv.ask_tap.call()

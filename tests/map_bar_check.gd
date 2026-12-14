@@ -48,6 +48,10 @@ func _token_bars(mv: Control) -> int:
 func _names(mv: Control) -> Array:
 	return mv._bar.find_children("*", "Label", true, false).map(func(l): return l.text)
 
+# The DM's rail (ui/dm_rail.gd): its buttons' words, [] without one.
+func _rail_names(mv: Control) -> Array:
+	return mv._rail.find_children("*", "Label", true, false).map(func(l): return l.text) if is_instance_valid(mv._rail) else []
+
 func _chip_of(l: Control) -> Control:
 	var c: Node = l
 	while c != null and not (c is PanelContainer):
@@ -164,7 +168,11 @@ func _run() -> void:
 
 	# ---- ••• ---- (on the table's map: the DM's buttons are there)
 	var names := _names(mv)
-	ok("the tablet: no •••, every button on the bar (the Ruler is in the map's menu now)", not ("•••" in names) and ["DM", "All targets", "+ Token", "Fit", "History", "Ask"].all(func(n): return n in names) and not names.any(func(n): return n.begins_with("Ruler")) and _fits(mv), names)
+	# The tablet: the DM's rail (the user's pick C, 2026-12-14) has the fight's buttons; the bar keeps
+	# the way back, the map, Freeze and the table (no DM chip: the table's button opens its menu).
+	var rl := _rail_names(mv)
+	ok("the tablet: All targets, + Token, History and Ask on the DM's rail; the bar fits, no DM chip (the Ruler is in the map's menu now)",
+		["All targets", "+ Token", "History", "Ask"].all(func(n): return n in rl) and not ("DM" in names) and "In a fight" in names and not names.any(func(n): return n.begins_with("Ruler")) and _fits(mv), [names, rl])
 	ok("the tablet: the date with its year", names.any(func(n): return n.begins_with("2026-")), names)
 	await _resize(home, 700, 412)
 	names = _names(mv)
@@ -190,7 +198,8 @@ func _run() -> void:
 	ok("a phone upright: ••• and the bar fits", "•••" in names and _fits(mv), [names, mv._bar.get_child(0).get_combined_minimum_size().x, mv.size.x])
 	await _resize(home, 1465, 915)
 	names = _names(mv)
-	ok("back on the tablet: no •••, everything back", not ("•••" in names) and "All targets" in names and "Ask" in names and _fits(mv), names)
+	rl = _rail_names(mv)
+	ok("back on the tablet: the rail back, All targets and Ask on it", "All targets" in rl and "Ask" in rl and not ("All targets" in names) and _fits(mv), [names, rl])
 	ok("one bar after all that", _bars(mv) == 1, _bars(mv))
 
 	# + Token: a tap on a monster's picture adds it, as a tap on its name does (2026-12-09: the

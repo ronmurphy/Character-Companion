@@ -979,6 +979,7 @@ func _run() -> void:
 	vp2.add_child(pv)
 	pv.size = Vector2(vp2.size)
 	await frames(4)
+	pv._fit()  # its own view: the DM's of this map (beside the DM's rail and column) is kept for its size, smaller
 	var pw: Array = pv.current().walls
 	Checks.apply(pw[di], "unlock")
 	Checks.apply(pw[di], "shut")
