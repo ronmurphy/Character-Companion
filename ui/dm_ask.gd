@@ -295,6 +295,11 @@ func _hat_at() -> Vector2:
 		var top: float = tu.covered_top(area)
 		if top < INF and at.y + s > top - global_position.y:
 			at.y = top - global_position.y - s - 10 * K.S
+	# The DM's rail down the left: the hat waits right of it (it would cover the rail's buttons). First,
+	# so the column's check below sees where that put it (the column down the left is right of the rail).
+	var rail := _rail()
+	if rail.size.x > 0 and Rect2(at, Vector2(s, s)).intersects(rail.grow(4 * K.S)):
+		at.x = rail.end.x + 12 * K.S
 	# The DM's column (ui/dm_dock.gd): the hat waits beside it, off the card: left of it down the
 	# right, right of it down the left (left of it there is the rail).
 	var col := _column()
@@ -307,10 +312,6 @@ func _hat_at() -> Vector2:
 	var log_card := _log_card()
 	if log_card != null and at.x + s > log_card.global_position.x - global_position.x:
 		at.x = log_card.global_position.x - global_position.x - s - 12 * K.S
-	# The DM's rail down the left: the hat waits right of it (it would cover the rail's buttons).
-	var rail := _rail()
-	if rail.size.x > 0 and Rect2(at, Vector2(s, s)).intersects(rail.grow(4 * K.S)):
-		at.x = rail.end.x + 12 * K.S
 	return at
 
 # The DM's column, global (empty when there's none).
@@ -455,6 +456,7 @@ func _page() -> void:
 
 var _log_was := false
 var _col_was := Rect2()
+var _rail_was := Rect2()
 
 func _process(_d: float) -> void:
 	var kb := _kb_h()
@@ -471,9 +473,11 @@ func _process(_d: float) -> void:
 			Tools.dm_map_file = f  # the table tool reads this map off a table
 	var log_now := _log_card() != null
 	var col_now := _column()
-	if log_now != _log_was or col_now != _col_was:
+	var rail_now := _rail()  # the rail grows (Prep to Play), comes or goes: the hat and the drawer clear of it
+	if log_now != _log_was or col_now != _col_was or rail_now != _rail_was:
 		_log_was = log_now
 		_col_was = col_now
+		_rail_was = rail_now
 		_place()
 
 # The on-screen keyboard's height in this view's pixels (0 when it's down).

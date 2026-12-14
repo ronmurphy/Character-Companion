@@ -14,6 +14,7 @@ const CombatLog := preload("res://ui/combat_log.gd")
 const Loot := preload("res://core/loot.gd")
 const DmRail := preload("res://ui/dm_rail.gd")
 const EncPlace := preload("res://ui/enc_place.gd")
+const MPh := preload("res://core/map_photo.gd")
 
 var failed := 0
 
@@ -295,6 +296,12 @@ func _initialize() -> void:
 	fresh["tokens"] = [{"id": "z1", "name": "Zombie", "art": "zombie", "c": 2, "r": 2, "enc": "en1"}]
 	net._got_tokens("m2.png", [{"id": "z1", "name": "Zombie", "art": "zombie", "c": 3, "r": 2}])
 	ok("9. the host's tokens back: the guest DM keeps which encounter each came in with", str(fresh.tokens[0].get("enc", "")) == "en1" and int(fresh.tokens[0].c) == 3, fresh.tokens)
+	# The whole map sent again (a reconnect, someone joining): kept too (batch 7).
+	net._got_map({"rec": {"file": "m2.png", "grid": {"across": 20, "down": 20}, "tokens": [{"id": "z1", "name": "Zombie", "art": "zombie", "c": 4, "r": 2}]}, "data": ""})
+	var again: Array = net.ch.maps.filter(func(x): return x is Dictionary and MPh.map_file(x) == "m2.png")
+	ok("9. the whole map sent again: the guest DM still knows the zombie came with Encounter en1", again.size() == 1 and again[0] != fresh and str(again[0].tokens[0].get("enc", "")) == "en1" and int(again[0].tokens[0].c) == 4,
+		again[0].tokens if again.size() else again)
+	fresh = again[0] if again.size() else fresh
 	net._guest_players = [{"name": "Hosty", "device": "Host's tablet", "host": true, "id": "devH"}, {"name": "DM", "device": "x", "id": me, "dm": true}]
 	var gid: String = net.reward_found({"id": "lt9", "name": "Crypt hoard", "rows": [{"what": "gp", "n": "50", "chance": 100}]})
 	var gr: Array = net.rewards().filter(func(x): return str(x.get("id", "")) == gid)
@@ -302,6 +309,71 @@ func _initialize() -> void:
 	net.rewards().clear()
 	net._guest_players = []
 	net._dm = ""
+
+	# ---- 10. the loot page's edges (Antigravity, batch 7) ----
+	# A double tap on Delete: its toast's Undo still brings the table back.
+	net.role = "host"
+	net.shared_file = "m2.png"
+	if not LootPage.is_open(mv):
+		LootPage.toggle(mv)
+	await _frames()
+	var lp: Node = mv.get_node("LootPage")
+	var sel10 := str(lp.get_meta("sel", ""))
+	var name10 := str(MapPrep.loot_table(mv.current(), sel10).get("name", ""))
+	var del10: Control = lp.find_child("LootDelete", true, false)
+	tap(del10)
+	tap(del10)  # the same frame: not drawn again yet
+	tap(lp.find_child("LootTry", true, false))  # nor A try on the deleted table
+	await _frames()
+	ok("10. (deleted)", sel10 != "" and MapPrep.loot_table(mv.current(), sel10).is_empty(), sel10)
+	var und: Node = mv.find_child("NoteUndo", true, false)
+	var had_undo := und != null
+	if had_undo:
+		tap(und)
+	await _frames()
+	ok("10. a double tap on Delete, then Undo: the table is back", had_undo and str(MapPrep.loot_table(mv.current(), sel10).get("name", "")) == name10 and name10 != "",
+		[name10, MapPrep.loot_tables(mv.current()).map(func(x): return x.name)])
+	LootPage.toggle(mv)
+	await _frames()
+	# Opened before any table (no TableNet yet), then hosting: Roll it now gives it out.
+	root.remove_child(net)
+	LootPage.toggle(mv)
+	await _frames()
+	root.add_child(net)
+	net.role = "host"
+	net.peers = {1: {"tcp": null, "out": [], "device": "devE", "name": "Eri's phone", "char": "Eri", "state": "in"}}
+	var lt10 := MapPrep.loot_table(mv.current(), str(mv.get_node("LootPage").get_meta("sel", "")))  # the one the page shows
+	if lt10.rows.is_empty():
+		lt10.rows = [{"what": "gp", "n": "5", "chance": 100}]
+		MapPrep.put_loot(mv.current(), lt10)
+	var n_before: int = net.rewards().size()
+	tap(mv.get_node("LootPage").find_child("LootRollNow", true, false))
+	await _frames()
+	ok("10. the page opened before hosting, then hosting: Roll it now gives it out", net.rewards().size() == n_before + 1, net.rewards().size())
+	net.rewards().clear()
+	if LootPage.is_open(mv):
+		LootPage.toggle(mv)
+	await _frames()
+	# A player made the DM at someone else's table opens it; the host gives the DM to someone else: shut.
+	var pl := {"identity": {"name": "Eri"}, "maps": [mv.current().duplicate(true)]}
+	net.ch = pl
+	net.role = "guest"
+	net._dm = me
+	var pv = MapView.new().setup(pl, Themes.get_theme("obsidian"))
+	pv.on_save = func(): pass
+	root.add_child(pv)
+	pv.size = Vector2(1100, 760)
+	await _frames(4)
+	LootPage.toggle(pv)
+	await _frames()
+	ok("10. (a player made the DM: the loot page open)", LootPage.is_open(pv) and pv._dm_here())
+	net._dm = "devE"
+	pv._net_changed()
+	await _frames()
+	ok("10. the DM given to someone else: the loot page shuts", not LootPage.is_open(pv))
+	pv.free()
+	net._dm = ""
+	net.ch = dm
 
 	net.peers = {}
 	net.role = ""

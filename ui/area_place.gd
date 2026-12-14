@@ -284,6 +284,18 @@ func _build_bar() -> void:
 	add_child(_bar)
 	_place_bar()
 
+# Placed again when what it sits beside changes: the window, a floating card, the rail or the column
+# (Prep to Play, a fight's column: batch 7).
+var _beside_was := []
+
+func _process(_d: float) -> void:
+	if not is_instance_valid(_bar) or not is_instance_valid(mv):
+		return
+	var now := [mv.size, mv.avoid, mv.free_span()]
+	if now != _beside_was:
+		_beside_was = now
+		_place_bar()
+
 # At the top of the map, under its chips and the round counter (the turn strip is at the bottom),
 # beside a floating sheet rather than under it.
 func _place_bar() -> void:

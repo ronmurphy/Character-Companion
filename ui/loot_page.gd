@@ -63,13 +63,14 @@ static func toggle(mv) -> void:
 	dim.set_meta("sel", str(first[0].id) if first.size() else "")
 	fill(mv)
 
-# The map shown changed under it (another map, or none): that map's tables, or shut. A refresh of
+# The map shown changed under it (another map, or none): that map's tables, or shut; shut too when
+# this device isn't the DM's any more (the host gave the DM to someone else: batch 7). A refresh of
 # the same map leaves it as it is (a name being typed isn't lost to a player's move).
 static func follow(mv) -> void:
 	var dim = mv.get_node_or_null("LootPage")
 	if dim == null:
 		return
-	if mv.current().is_empty():
+	if mv.current().is_empty() or not mv._dm_here():
 		toggle(mv)
 		mv._rebuild_bar.call_deferred()
 	elif str(dim.get_meta("file", "")) != MP.map_file(mv.current()):
@@ -162,6 +163,8 @@ static func fill(mv) -> void:
 		if got.is_empty():
 			return
 		var cur := MapPrep.loot_table(mv.current(), sel)
+		if cur.is_empty():  # deleted a moment ago (a double tap): nothing to add to
+			return
 		cur.rows = (cur.rows + got).slice(0, MapPrep.ROWS_MOST)
 		MapPrep.put_loot(mv.current(), cur)
 		save.call()
@@ -174,13 +177,15 @@ static func fill(mv) -> void:
 	v.add_child(K.L(("Rolled when they're beaten: " + ", ".join(by.map(func(e): return str(e.name)))) if by.size()
 		else "No encounter rolls it yet: pick it in an encounter's card (+ Token, Encounters, then the encounter).", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	# Roll it now (a chest at the table), or a try that gives nothing.
-	var net = TableNet.running(mv.get_tree())
 	var now: Control = mv._chip(K.L("Roll it now: give it out", t.fb, 14, t.bg.fill2), func():
 		rename.call()  # a name still being typed counts
 		var cur := MapPrep.loot_table(mv.current(), sel)
+		if cur.is_empty():
+			return
 		if cur.rows.is_empty():
 			mv.map_note("There's nothing in it yet.", Callable(), 3.0)
 			return
+		var net = TableNet.running(mv.get_tree())  # now: a table hosted or joined since it opened counts
 		var id := ""
 		if net != null and net.role != "" and net.is_dm():
 			id = net.reward_found(cur)
@@ -194,6 +199,8 @@ static func fill(mv) -> void:
 	var try_: Control = mv._chip(K.L("A try", t.fb, 14, t.text), func():
 		rename.call()
 		var cur := MapPrep.loot_table(mv.current(), sel)
+		if cur.is_empty():
+			return
 		var got := MapPrep.roll_loot(cur)
 		var r := {"pool": [], "loot": []}
 		mv.map_note("A try of %s: %s. Nothing was given." % [str(cur.name), Loot.add_roll(r, got, str(cur.name))], Callable(), 6.0))
@@ -203,6 +210,8 @@ static func fill(mv) -> void:
 	del.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(del, func():
 		var was := MapPrep.loot_table(mv.current(), sel)
+		if was.is_empty():  # a second tap before it's drawn again: its Undo stays the real one
+			return
 		var encs := MapPrep.loot_used_by(mv.current(), sel).map(func(e): return str(e.id))
 		MapPrep.drop_loot(mv.current(), sel)
 		save.call()

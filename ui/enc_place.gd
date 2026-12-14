@@ -435,7 +435,7 @@ func _process(_d: float) -> void:
 		_hide_turn()
 		_build_bar()
 		return
-	var now := [mv._off, mv._scale, mv.size, _bar.size.y]
+	var now := [mv._off, mv._scale, mv.size, _bar.size.y, mv.avoid, mv.free_span()]  # a card, the rail or the column too (batch 7)
 	if now != _view_was:
 		_view_was = now
 		_place_bar()

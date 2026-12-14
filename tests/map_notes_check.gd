@@ -251,13 +251,27 @@ func _initialize() -> void:
 	tap(mv.find_child("NoteUndo", true, false))
 	await _frames()
 	ok("6b. its record replaced: Undo puts the note in the map shown now", MapNotes.notes(rec3).any(func(x): return x.id == keep_id), MapNotes.notes(rec3))
+	# Its card open, then the record replaced: Delete takes it from the map shown now (Antigravity, batch 7).
+	mv._canvas.queue_redraw()
+	await _frames()
+	c = _card(mv)
+	_mouse(mv, true, c.global_position + Vector2(5, 5))
+	_mouse(mv, false, c.global_position + Vector2(5, 5))
+	await _frames()
+	var rec4: Dictionary = rec3.duplicate(true)
+	dm.maps[0] = rec4
+	tap(mv.find_child("NoteEdit", true, false).find_child("BtnDelete", true, false))
+	await _frames()
+	ok("6b. its card open, the record replaced: Delete takes it from the map shown now", not MapNotes.notes(rec4).any(func(x): return x.id == keep_id), MapNotes.notes(rec4))
 
 	# ---- 7. a player's map: no notes, even with them in its record ----
 	mv.free()
 	net.peers = {}
 	net.role = ""
 	net.ch = {}
-	var me := {"identity": {"name": "Eri"}, "maps": [rec.duplicate(true)]}
+	var prec: Dictionary = rec.duplicate(true)
+	MapNotes.put(prec, {"id": "p1", "text": "The witch is upstairs", "x": 2.0, "y": 2.0})  # the DM's notes left in it (none are left above)
+	var me := {"identity": {"name": "Eri"}, "maps": [prec]}
 	var pv = MapView.new().setup(me, Themes.get_theme("obsidian"))
 	root.add_child(pv)
 	pv.size = Vector2(1100, 760)

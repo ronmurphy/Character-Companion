@@ -13,6 +13,16 @@ const DmRail := preload("res://ui/dm_rail.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
 const DmStrip := preload("res://ui/dm_strip.gd")
 const K := preload("res://ui/kit.gd")
+const DmAsk := preload("res://ui/dm_ask.gd")
+const MapPrep := preload("res://core/map_prep.gd")
+const EncPlace := preload("res://ui/enc_place.gd")
+
+# The DM screen, as far as the wizard (ui/dm_ask.gd) needs it.
+class FakeHome extends Control:
+	var t: Dictionary
+	var dm: Dictionary
+	func _save() -> void:
+		pass
 
 var failed := 0
 
@@ -270,6 +280,18 @@ func _initialize() -> void:
 	ok("5. …shut by the DM: it stays shut through the next redraw", (func():
 		mv._net_map_changed()
 		return true).call() and mv.find_child("TurnsChip", true, false) == null or mv.find_child("TurnsChip", true, false).is_queued_for_deletion())
+	# Another card in its place (a player knocks: the Table menu; a monster's target), then shut: the
+	# next redraw (a player moving) doesn't bring the Moves card back (batch 7).
+	mv._moves_pop()
+	await _frames()
+	mv._pop(K.L("Someone at the door", mv.t.fb, 15, mv.t.text), Vector2(12, 52))
+	await _frames()
+	mv._close_pop()
+	await _frames()
+	mv._net_map_changed()
+	await _frames()
+	var back: Node = mv.find_child("TurnsChip", true, false)
+	ok("5. the Moves card replaced by another card, that one shut: a redraw doesn't bring Moves back", back == null or back.is_queued_for_deletion())
 	# The wizard (Ask): on Prep's rail too, and in •••, a row that puts it away (its hold on the bar).
 	var put_away := [false]
 	mv.on_ask = func(): put_away[0] = true
@@ -297,6 +319,101 @@ func _initialize() -> void:
 		tap(row)
 	ok("5. a phone, Ask in •••: a row there puts the wizard away", "Ask" in _more(mv) and row != null and put_away[0], [_more(mv), row != null])
 	mv.phone = false
+
+
+	# ---- 6. the wizard's hat and drawer, the rail and the column (Antigravity's batch 7) ----
+	mv.size = Vector2(1100, 760)
+	DmDock.set_pref("dm_side", "left")
+	DmRail.set_mode("prep")
+	mv._rebuild_bar()
+	await _frames()
+	var fh := FakeHome.new()
+	fh.t = mv.t
+	fh.dm = dm
+	dm["display"] = {"ask_hat": true}
+	root.add_child(fh)
+	fh.size = mv.size
+	var da = DmAsk.new().setup(fh, mv)
+	fh.add_child(da)
+	await _frames(4)
+	var hs: float = DmAsk.HAT * K.S
+	var hat_to := func(x: float, y: float) -> void:  # where a drag left it (kept as the gap to the corner)
+		dm.display["ask_hat_at"] = [(da.size.x - hs - x) / K.S, (da.size.y - hs - y) / K.S]
+		da._place()
+	var clear := func(r: Rect2) -> bool:
+		return not Rect2(da._hat.position, Vector2(hs, hs)).intersects(r)
+	# Prep's rail is short: the hat left below it, then Play's longer rail grows down to it.
+	var prr: Rect2 = da._rail()
+	hat_to.call(20.0, prr.end.y + 40)
+	ok("6. (the hat below Prep's rail, at the left edge)", is_instance_valid(da._hat) and da._hat.position.x < prr.end.x and clear.call(prr), [da._hat.position if is_instance_valid(da._hat) else null, prr])
+	tap(mv._bar.find_child("RailSwitch", true, false))
+	await _frames(4)
+	var grr: Rect2 = da._rail()
+	ok("6. Prep to Play, the rail grown down to the hat: the hat moves clear of it", grr.end.y > prr.end.y and clear.call(grr), [da._hat.position, grr])
+	# A fight, the column down the left: the hat dragged onto the rail waits right of both.
+	net._fight_apply(me, {"op": "start", "ids": ["eri", "b1"]})
+	await _frames(4)
+	var lcol: Rect2 = da._column()
+	var lcl := Rect2(lcol.position - da.global_position, lcol.size)
+	hat_to.call(20.0, 200.0)
+	await _frames()
+	ok("6. the column down the left, the hat dragged onto the rail: clear of the rail and the column", lcol.size.x > 0 and clear.call(da._rail()) and clear.call(lcl), [da._hat.position, da._rail(), lcl])
+	net._fight_apply(me, {"op": "end"})
+	await _frames()
+	# A narrow window (720) with the column down the right: the chat's drawer stops at the rail (batch 5).
+	DmDock.set_pref("dm_side", "right")
+	mv.size = Vector2(720, 760)
+	fh.size = mv.size
+	await _frames(4)
+	net._fight_apply(me, {"op": "start", "ids": ["eri", "b1"]})
+	await _frames(4)
+	var nr: Rect2 = da._rail()
+	ok("6. 720 across, the column down the right: the chat's drawer stops at the rail", nr.size.x > 0 and da._col_right() and da._right() - da._drawer_w() >= nr.end.x,
+		[nr, da._right(), da._drawer_w(), da._col_right()])
+	net._fight_apply(me, {"op": "end"})
+	DmDock.set_pref("dm_side", "left")
+	fh.free()
+
+	# ---- 7. the bars over the map follow the rail as it changes (Antigravity's batch 7) ----
+	var ov := func(a: Control, r: Rect2) -> bool:  # a bar over the rail (r in the map's frame)
+		return a.get_global_rect().intersects(Rect2(mv.global_position + r.position, r.size))
+	mv.size = Vector2(1100, 600)  # short: Play's rail reaches down to the bottom bars
+	DmRail.set_mode("prep")
+	mv._rebuild_bar()
+	await _frames(4)
+	net.walk_op("on")
+	mv._rebuild_bar()
+	await _frames(6)
+	var wb: Node = mv.find_child("WalkBar", true, false)
+	var wp: Control = wb._panel if wb != null else null
+	ok("7. (Turns on in Prep: the Turns bar, clear of the short rail)", wp != null and not ov.call(wp, mv.rail_rect()), [wp.get_global_rect() if wp else null, mv.rail_rect()])
+	tap(mv._bar.find_child("RailSwitch", true, false))
+	await _frames(6)
+	wb = mv.find_child("WalkBar", true, false)
+	wp = wb._panel if wb != null else null
+	ok("7. Prep to Play, the rail grown down beside the Turns bar: the bar moves clear of it", wp != null and not ov.call(wp, mv.rail_rect()), [wp.get_global_rect() if wp else null, mv.rail_rect()])
+	net.walk_op("off")
+	await _frames()
+	# Placing an encounter, then a DM's card floats in on the right (mv.avoid): the bar moves out of its way.
+	mv.size = Vector2(900, 760)
+	await _frames(4)
+	var en7 := MapPrep.new_encounter(mv.current())
+	en7.who = [{"key": "bandit", "ed": "", "n": 2}]
+	en7.box = [12, 12, 2, 2]
+	MapPrep.put_encounter(mv.current(), en7)
+	var pl7 = EncPlace.start(mv, str(en7.id))
+	await _frames(4)
+	var card7 := Rect2(mv.size.x - 420, 0, 420, mv.size.y)
+	mv.avoid = card7
+	await _frames(4)
+	ok("7. placing an encounter, a DM's card comes in on the right: the bar moves clear of it", pl7 != null and is_instance_valid(pl7._bar) and pl7._bar.get_global_rect().end.x <= card7.position.x + 1,
+		[pl7._bar.get_global_rect() if pl7 != null and is_instance_valid(pl7._bar) else null, card7])
+	mv.avoid = Rect2()
+	if pl7 != null and is_instance_valid(pl7):
+		pl7._finish()
+	DmDock.set_pref("dm_side", "left")
+	mv.size = Vector2(1100, 760)
+	await _frames()
 
 	net.peers = {}
 	net.role = ""

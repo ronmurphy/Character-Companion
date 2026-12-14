@@ -199,9 +199,9 @@ static func edit(mv, id: String, sq := Vector2.ZERO) -> void:
 		var s := box.text.strip_edges()
 		if s == "":
 			if have.size():
-				drop(rec, id)
+				drop(mv.current(), id)  # the map shown now: the host's copy may have replaced the record
 		else:
-			if have.is_empty() and notes(rec).size() >= MOST:
+			if have.is_empty() and notes(mv.current()).size() >= MOST:
 				mv._close_pop()
 				mv.map_note("That's %d notes on this map: the most." % MOST, Callable(), 4.0)
 				return
@@ -232,7 +232,7 @@ static func edit(mv, id: String, sq := Vector2.ZERO) -> void:
 				mv._canvas.queue_redraw(), 6.0)))
 		row.add_child(btn.call("Delete", false, func():
 			var was: Dictionary = n.duplicate()
-			drop(rec, id)
+			drop(mv.current(), id)
 			mv._changed()
 			mv._close_pop()
 			mv._canvas.queue_redraw()

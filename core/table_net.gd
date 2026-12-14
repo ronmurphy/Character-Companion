@@ -4997,10 +4997,14 @@ func _got_map(m: Dictionary) -> void:
 	mine["map"] = path
 	mine["table"] = table_name
 	mine["tokens"] = _mark_mine(rec.get("tokens", []))
-	_remember_seen(mine.tokens)
 	if not (ch.get("maps") is Array):
 		ch["maps"] = []
 	var maps: Array = ch.maps
+	for r in maps:
+		if r is Dictionary and MP.map_file(r) == file:
+			_keep_enc(r.get("tokens", []), mine.tokens)  # sent again (a reconnect): the encounters stay
+			break
+	_remember_seen(mine.tokens)
 	for i in maps.size():
 		if maps[i] is Dictionary and MP.map_file(maps[i]) == file:
 			for k in MP.DM_ONLY:  # sent again (someone joined): what the DM did with them stays
@@ -5025,15 +5029,9 @@ func _got_tokens(file: String, toks, feet := 0) -> void:
 			# The DM at someone else's table: which encounter each creature came in with stays here
 			# (it never goes to the host, which sends the tokens back without it), so the encounter's
 			# loot table is rolled when they're beaten (Antigravity, 2026-12-14).
-			var encs := {}
-			if is_dm():
-				for tk in r.get("tokens", []) if r.get("tokens") is Array else []:
-					if tk is Dictionary and str(tk.get("enc", "")) != "":
-						encs[str(tk.get("id", ""))] = str(tk.enc)
+			var was = r.get("tokens", [])
 			r["tokens"] = _mark_mine(toks)
-			for tk in r.tokens:
-				if encs.has(str(tk.get("id", ""))):
-					tk["enc"] = encs[str(tk.id)]
+			_keep_enc(was, r.tokens)
 			_remember_seen(r.tokens)
 			if feet > 0 and r.get("grid") is Dictionary:
 				r.grid["feet"] = feet  # the host changed the square size
@@ -5041,6 +5039,19 @@ func _got_tokens(file: String, toks, feet := 0) -> void:
 			_saved()
 			map_changed.emit()
 			return
+
+# Which encounter each creature came in with: the DM's own device keeps it (at someone else's table the
+# host sends the tokens back without it), whole map or tokens, so the encounter's loot table is rolled
+# when they're beaten (Antigravity, 2026-12-14 and batch 7). Only this device ever set it; one the
+# host sends wins.
+static func _keep_enc(was, toks: Array) -> void:
+	var encs := {}
+	for tk in was if was is Array else []:
+		if tk is Dictionary and str(tk.get("enc", "")) != "":
+			encs[str(tk.get("id", ""))] = str(tk.enc)
+	for tk in toks:
+		if tk is Dictionary and encs.has(str(tk.get("id", ""))) and str(tk.get("enc", "")) == "":
+			tk["enc"] = encs[str(tk.id)]
 
 func _remember_seen(toks: Array) -> void:
 	_seen_toks = {}

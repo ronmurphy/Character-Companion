@@ -220,7 +220,9 @@ func _process(_d: float) -> void:
 	refresh()
 	if not is_instance_valid(_panel):
 		return
-	var now := [mv.size, mv.avoid, _panel.get_combined_minimum_size(), _bottom(), mv.free_span()]  # the rail or the column came or went too
+	var bot := _bottom()
+	# The rail or the column came, went or grew down into the bar's band (Prep to Play: batch 7).
+	var now := [mv.size, mv.avoid, _panel.get_combined_minimum_size(), bot, mv.free_span(Vector2(bot - _panel.get_combined_minimum_size().y, bot))]
 	if now != _was:
 		_was = now
 		_place(_panel)

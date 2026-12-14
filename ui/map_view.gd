@@ -3524,6 +3524,10 @@ var _pop_node: Control
 # so its rules sit above the fold on a laptop or tablet (seen 2026-12-11: capped at 420, they didn't).
 func _pop(content: Control, at: Vector2, tall := 420.0) -> void:
 	_close_pop()
+	# Another card in its place: the Moves card and the Table menu aren't open now (their callers set
+	# theirs again after this), or a redraw would bring them back (Antigravity, batch 7).
+	_moves_open = false
+	_table_open = false
 	var dim := Control.new()
 	K.full(dim)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -5342,6 +5346,7 @@ func _net_changed() -> void:
 	elif _table_open:
 		_table_menu()
 	_put_bar(_bar.get_index() if is_instance_valid(_bar) else -1)
+	LootPage.follow(self)  # no longer the DM (the host gave it to someone else): the loot page shuts
 	if not _table_open:
 		_check_table_year()
 
@@ -5517,6 +5522,7 @@ func _table_menu() -> void:
 	_table_open = true
 	var node := _pop_node
 	node.tree_exiting.connect(func():
-		if _pop_node == node:  # closed, not redrawn
+		if _pop_node == node or not _table_open:  # closed, or another card in its place: not redrawn
 			_table_open = false
-			net.stop_looking())
+			if is_instance_valid(net):
+				net.stop_looking())
