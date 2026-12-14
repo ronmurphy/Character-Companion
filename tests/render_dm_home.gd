@@ -1,7 +1,7 @@
 # Renders the DM's way in (ui/dm_home.gd) to OUT: dm-list (the character list with the DM card),
 # dm-home (the DM screen), dm-map (the DM's map, with ‹), dm-fight (a fight started with nobody at
 # the table), dm-fight-down (every monster down), dm-roster | dm-roster-all | dm-roster-phone | dm-roster-upright (+ Token
-# on the map's roster, on All with its stars, a phone on its side and upright), dm-enc-pick | dm-enc-edit |
+# on the map's roster, on All with its stars, a phone on its side and upright), dm-enc-pick | dm-enc-tab | dm-enc-edit |
 # dm-enc-place | dm-enc-place-phone | dm-enc-place-top (its bar steps down off a room at the top) | dm-enc-kept | dm-enc-in (encounters: ui/enc_place.gd),
 # dm-room-pick | dm-room-pick-phone (Fight!'s room: ui/fight_pick.gd), dm-walk (hosting with Turns on: ui/walk_bar.gd; run it on
 # its own: it hosts). Needs a window (godot-offscreen.sh):
@@ -97,6 +97,15 @@ func _run() -> void:
 			match shot:
 				"dm-enc-pick":
 					await c.mv._open_picker()
+				"dm-enc-tab":
+					# + Token's Encounters tab (the user's pick A, 2026-12-13).
+					await c.mv._open_picker()
+					var tb: Control = c.mv._picker.find_child("Tab_encounters", true, false)
+					for down in [true, false]:
+						var ev := InputEventMouseButton.new()
+						ev.button_index = MOUSE_BUTTON_LEFT
+						ev.pressed = down
+						tb.gui_input.emit(ev)
 				"dm-enc-edit":
 					EncPlace.edit(c.mv, str(en.id))
 				"dm-enc-place", "dm-enc-place-phone", "dm-enc-place-top":

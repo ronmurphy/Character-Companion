@@ -3552,14 +3552,31 @@ func _notification(what: int) -> void:
 		_picker.free()
 
 func _build_picker() -> Control:
+	var dm := TableNet.is_dm_profile(ch)
 	var title := K.L("Add a token", t.fh, 19, t.text)
-	var v := K.VB(8, [title])
+	# Tabs across the top (the user's pick A, 2026-12-13, mockups/shots/app/token-panel-options.jpg:
+	# "let's go with A> Tabs across the top"): the DM's Tokens and the map's Encounters (loot and NPC
+	# lists join them); a player's picker, and a plain token's stat block, keep their title. The
+	# plain token and the names switch went into •••, so the pictures come sooner.
+	var tabs := K.HB(0)
+	tabs.name = "PickerTabs"
+	var tabs_box := K.P(t.chip, tabs, [2, 2, 2, 2])
+	var more := K.P({"fill": Color(t.text, 0.06), "radius": 10}, K.icon("dots", t.text, 18), [9, 7, 9, 7])
+	more.name = "PickerMore"
+	more.tooltip_text = "A plain token, and monsters' names"
+	more.mouse_filter = Control.MOUSE_FILTER_STOP
+	var v := K.VB(8, [K.HB(8, [K.center_v(title), K.center_v(tabs_box), K.expand(K.gap(0)), K.center_v(more)])])
+	var extras := K.VB(8)
+	extras.name = "PickerExtras"
+	extras.visible = false
+	v.add_child(extras)
+	K.on_tap(more, func(): extras.visible = not extras.visible)
 	var plain := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0},
 		K.L("A plain token (colour and initials)", t.fb, 14, t.text), [10, 8, 10, 8])
 	K.on_tap(plain, func():
 		_close_pop()
 		_place_token("plain"))
-	v.add_child(plain)
+	extras.add_child(plain)
 	# The DM's switch: monsters get names of their own ("Kenny (Bandit)", core/monster_names.gd).
 	var sw := K.drawn(Vector2(40, 22), func(c: Control):
 		var sb := StyleBoxFlat.new()
@@ -3573,7 +3590,8 @@ func _build_picker() -> Control:
 	K.on_tap(names_row, func():
 		set_names_on(not names_on())
 		sw.queue_redraw())
-	v.add_child(names_row)
+	extras.add_child(names_row)
+	extras.add_child(K.line(Color(t.text2, 0.25)))
 	# Search: "gob" leaves the goblins (not focused at first, so a phone's keyboard stays down).
 	var find := K.field(LineEdit.new(), t, 14, 8)
 	find.placeholder_text = "Search"
@@ -3584,13 +3602,14 @@ func _build_picker() -> Control:
 	# monster-year-picker-options.jpg): 2014 · 2024 · All, starting on the table's year.
 	var years := K.HB(4)
 	years.name = "YearSwitch"
-	v.add_child(K.HB(8, [K.expand(find), K.center_v(years)]))
+	var search_row := K.HB(8, [K.expand(find), K.center_v(years)])
+	v.add_child(search_row)
 	# The user's pick A with D's headings (mockups/shots/app/picker-chips-options.png, 2026-12-07):
 	# one row of chips, All · Monsters · NPCs · Beasts · CR ▾; every stat block, easiest first,
 	# under CR headings while CR is Any.
 	# kind: "" all, monster, npc, creature; cr: a PICK_CR index; year: "2014", "2024" or "all";
 	# table: the table's year when the switch was last set by it.
-	var f := {"kind": "", "cr": 0, "q": "", "give": false, "year": Monsters.table_year(), "table": Monsters.table_year()}
+	var f := {"kind": "", "cr": 0, "q": "", "give": false, "year": Monsters.table_year(), "table": Monsters.table_year(), "tab": "tokens"}
 	# A flow, so "This map" doesn't widen the picker past an upright phone: the chips wrap.
 	var chips := HFlowContainer.new()
 	chips.name = "KindChips"
@@ -3604,7 +3623,6 @@ func _build_picker() -> Control:
 	# mockups/shots/app/map-roster-options.jpg): "This map" first in the chips, opened first when
 	# the map has a list, each creature with its HP and AC; the star on any picture adds it or
 	# takes it off. The DM's alone.
-	var dm := TableNet.is_dm_profile(ch)
 	var map_grid := GridContainer.new()
 	map_grid.name = "MapRoster"
 	map_grid.columns = 4
@@ -3619,6 +3637,10 @@ func _build_picker() -> Control:
 	enc_row.add_theme_constant_override("v_separation", int(6 * K.S))
 	enc_row.visible = false
 	v.add_child(enc_row)
+	var enc_hint := K.L("A group of this map's creatures waits in a room or a box until you bring them in. Tap one to see where it waits.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	enc_hint.name = "EncHint"
+	enc_hint.visible = false
+	v.add_child(enc_hint)
 	var fill_enc := func():
 		for c in enc_row.get_children():
 			enc_row.remove_child(c)
@@ -3698,13 +3720,24 @@ func _build_picker() -> Control:
 					gr.move_child(cell, c.get_index() + 1)
 					break
 	var apply := func():
+		var encs: bool = f.tab == "encounters" and dm and not f.give
+		enc_row.visible = encs
+		enc_hint.visible = encs
+		search_row.visible = not encs
+		chips.visible = not encs
+		if encs:
+			cr_row.visible = false
+			fill_enc.call()
+			for c in [map_grid, map_hint, map_head]:
+				c.visible = false
+			for sec in sections.values():
+				sec[0].visible = false
+				sec[1].visible = false
+			return
 		var on_map: bool = f.kind == "map"
 		map_grid.visible = on_map
 		map_hint.visible = false
 		map_head.visible = false
-		enc_row.visible = on_map and dm and not f.give
-		if enc_row.visible:
-			fill_enc.call()
 		if on_map:
 			for c in map_grid.get_children():
 				map_grid.remove_child(c)
@@ -3752,6 +3785,19 @@ func _build_picker() -> Control:
 			sec[0].visible = any and int(f.cr) == 0
 			sec[1].visible = any
 	var redo_chips := func(self_ref: Callable):
+		for c in tabs.get_children():
+			c.queue_free()
+		var n_enc := MapPrep.encounters(current()).size()
+		for tb in [["tokens", "Tokens"], ["encounters", "Encounters %d" % n_enc if n_enc else "Encounters"]]:
+			var on: bool = f.tab == tb[0]
+			var c := K.P({"fill": Color(t.accent, 0.18) if on else Color(0, 0, 0, 0), "radius": 10}, K.L(tb[1], t.fb, 14, t.accent if on else t.text2), [12, 5, 12, 5])
+			c.name = "Tab_" + str(tb[0])
+			c.mouse_filter = Control.MOUSE_FILTER_STOP
+			K.on_tap(c, func():
+				f.tab = tb[0]
+				self_ref.call(self_ref)
+				apply.call())
+			tabs.add_child(c)
 		for c in chips.get_children():
 			c.queue_free()
 		var kinds := [["All", ""], ["Monsters", "monster"], ["NPCs", "npc"], ["Beasts", "creature"]]
@@ -3798,8 +3844,13 @@ func _build_picker() -> Control:
 	# Adding a token, or a stat block for a plain one (only those with stats, its name searched).
 	v.set_meta("mode", func(give: bool, q: String):
 		title.text = "Its stat block" if give else "Add a token"
-		plain.visible = not give
+		title.visible = give or not dm
+		tabs_box.visible = dm and not give
+		more.visible = not give
+		extras.visible = false
 		f.give = give
+		if give:
+			f.tab = "tokens"
 		# The map's list first when it has one; a plain token's name searches everything.
 		var has_list := dm and not MapPrep.roster(current()).is_empty()
 		var qn := q.strip_edges().to_lower()  # as the Search box's own (a search kept from All: "Goblin")

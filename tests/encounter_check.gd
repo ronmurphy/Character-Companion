@@ -73,7 +73,11 @@ func _initialize() -> void:
 	await mv._open_picker()
 	var pk: Control = mv._picker
 	var row: Control = pk.find_child("MapEncounters", true, false)
-	ok("This map: the encounters' row, with + Encounter", row != null and row.visible and row.find_child("EncAdd", true, false) != null)
+	# Tabs across the top (the user's pick A, 2026-12-13, mockups/shots/app/token-panel-options.jpg).
+	ok("+ Token opens on Tokens: the encounters behind their tab", row != null and not row.visible and (pk.find_child("Tab_encounters", true, false) as Control).is_visible_in_tree())
+	tap(pk.find_child("Tab_encounters", true, false))
+	ok("the Encounters tab: the encounters' row, with + Encounter; no search or chips", row.visible and row.find_child("EncAdd", true, false) != null
+		and not (pk.find_child("KindChips", true, false) as Control).visible and not (pk.find_child("MapRoster", true, false) as Control).visible)
 	tap(row.find_child("EncAdd", true, false))
 	await process_frame
 	var ed: Control = mv.find_child("EncEdit", true, false)
@@ -222,7 +226,10 @@ func _initialize() -> void:
 	var pp: Control = pv._build_picker()
 	pv.add_child(pp)
 	pp.get_meta("mode").call(false, "")
-	ok("a player's picker: no encounters", not (pp.find_child("MapEncounters", true, false) as Control).visible)
+	ok("a player's picker: no encounters, no tabs; its title", not (pp.find_child("MapEncounters", true, false) as Control).visible
+		and not (pp.find_child("PickerTabs", true, false) as Control).is_visible_in_tree() and pp.find_children("*", "Label", true, false).any(func(l): return l.text == "Add a token" and l.visible))
+	tap(pp.find_child("PickerMore", true, false))
+	ok("a player's •••: the plain token and the names switch", (pp.find_child("PickerExtras", true, false) as Control).visible and pp.find_child("NamesSwitch", true, false).is_visible_in_tree())
 	pp.free()
 	pv.free()
 	# The table's messages (Antigravity's review, 2026-12-13: shared_record sent them along).
