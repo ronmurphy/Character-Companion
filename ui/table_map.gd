@@ -440,7 +440,9 @@ func _process(_d: float) -> void:
 		_margin.add_theme_constant_override("margin_bottom", int(14 * K.S + lift))
 
 func _unhandled_input(ev: InputEvent) -> void:
-	if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+	# As Back: not while a window is up over it (Wild Shape, a light, the tour), which Escape
+	# would close the map under (Antigravity's review, 2026-12-13).
+	if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE and get_tree().get_nodes_in_group("cc_modal").is_empty():
 		get_viewport().set_input_as_handled()
 		_back()
 
@@ -453,9 +455,13 @@ static func ask_leave(parent: Control, t: Dictionary) -> void:
 		return
 	var host: bool = net.role == "host"
 	var name := str(net.table_name) if str(net.table_name) != "" else "the table"
-	TablePanel.ask(parent, t, ("Stop hosting %s?" if host else "Leave %s?") % name,
+	# On the Map screen it goes with the sheet's questions (pops), so Back cancels it first and
+	# keeps the map (Antigravity's review, 2026-12-13).
+	var layer: Control = parent.call("pops") if parent.has_method("pops") else parent
+	var dim: Control = TablePanel.ask(layer, t, ("Stop hosting %s?" if host else "Leave %s?") % name,
 		"Everyone at the table is let go. Your map and tokens stay on this device." if host else "Your map and tokens stay on this device. Join again any time.",
 		"Keep hosting" if host else "Stay", "Stop hosting" if host else "Leave", func():
 			var n = TableNet.running(parent.get_tree()) if parent.is_inside_tree() else null
 			if n != null:
 				n.stop(), true)
+	dim.add_to_group("cc_popup")

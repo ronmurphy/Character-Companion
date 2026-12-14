@@ -94,6 +94,43 @@ func _initialize() -> void:
 	tap(shown[0].find_child("RosterStar", true, false))
 	await process_frame
 	ok("the last one off: the hint shows", hint.visible and grid.get_children().filter(func(c): return not c.is_queued_for_deletion()).is_empty())
+	# Antigravity's review (2026-12-13): both years of one creature, a search kept with its capital,
+	# the CR chip, and a search from All kept on All.
+	MapPrep.flip(rec, "ogre", "2014")
+	MapPrep.flip(rec, "ogre", "2024")
+	MapPrep.flip(rec, "wolf", "")
+	mv._close_pop()
+	await mv._open_picker()
+	var on_list := func(key: String) -> Array: return live.call().filter(func(c): return c.get_meta("key") == key)
+	var ogres: Array = on_list.call("ogre")
+	ok("both years of the ogre on This map: each shows its year", ogres.size() == 2 and ogres.all(func(c): return c.get_meta("tag").visible) and not on_list.call("wolf")[0].get_meta("tag").visible)
+	var find: LineEdit = pk.find_children("", "LineEdit", true, false)[0]
+	find.text = "Wol"  # as a year's swap opens it again with the search typed
+	pk.get_meta("mode").call(false, "Wol")
+	ok("a search with a capital, the picker opened again: still finds the wolf", grid.visible and live.call().filter(func(c): return c.visible).map(func(c): return c.get_meta("key")) == ["wolf"], live.call().filter(func(c): return c.visible).map(func(c): return c.get_meta("key")))
+	find.text = ""
+	find.text_changed.emit("")
+	var tap_text := func(text: String) -> void:
+		for l in pk.find_children("", "Label", true, false):
+			if l.text == text and not l.is_queued_for_deletion() and l.is_visible_in_tree():
+				var n: Node = l
+				while n != null and not (n is PanelContainer):
+					n = n.get_parent()
+				tap(n)
+				return
+	tap_text.call("CR")
+	tap_text.call("1 – 4")
+	await process_frame
+	ok("CR 1 – 4 on This map: the ogres (CR 2), not the wolf", live.call().filter(func(c): return c.visible).map(func(c): return c.get_meta("key")) == ["ogre", "ogre"], live.call().filter(func(c): return c.visible).map(func(c): return c.get_meta("key")))
+	tap_text.call("CR")
+	tap_text.call("Any")
+	await process_frame
+	tap(pk.find_child("KindChips", true, false).get_children().filter(func(c): return not c.is_queued_for_deletion())[1])  # All
+	await process_frame
+	find.text = "Goblin"
+	pk.get_meta("mode").call(false, "Goblin")
+	await process_frame
+	ok("a search on All, the picker opened again: still on All, the goblin found", not grid.visible and cell_of.call("goblin") != null)
 	mv._close_pop()
 	mv.free()  # its kept picker with it
 	# A player's own map: no stars, no "This map".
@@ -111,7 +148,8 @@ func _initialize() -> void:
 	ok("a player's picker: no This map", not texts.any(func(x): return str(x).begins_with("This map")))
 	pp.free()
 	pv.free()
-	# What the host sends: the map's fields by name, never the roster.
-	var src := FileAccess.get_file_as_string("res://core/table_net.gd")
-	ok("the table's messages never carry the roster", not src.contains("roster"))
+	# What the table's players get of a map: never its roster (the messages themselves:
+	# tests/encounter_check.gd).
+	var wire: Dictionary = load("res://core/map_photo.gd").table_record({"map": "m.png", "roster": [{"key": "wolf", "ed": ""}], "tokens": []})
+	ok("the table's players never get the roster", not wire.has("roster") and wire.has("tokens"), wire.keys())
 	quit(failed)

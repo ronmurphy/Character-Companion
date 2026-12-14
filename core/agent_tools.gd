@@ -56,7 +56,7 @@ static func list() -> Array:
 				"limit": {"type": "integer", "minimum": 1, "maximum": 30, "description": "At most this many (default 8)"}}, "required": ["text"]}},
 		{"name": "voice", "description": "Turns reading your answers aloud on or off in the app, in the device's own voice (the speaker in the chat's header does the same). Use it when the player asks you to talk, speak or read your answers aloud (on: true), or to stop talking or be quiet (on: false). It stays as set for every character until changed.",
 			"inputSchema": {"type": "object", "properties": {"on": {"type": "boolean"}}, "required": ["on"]}},
-		{"name": "change_status", "description": "Whether a change asked for with propose_change was applied: pending, applied, rejected or stale.",
+		{"name": "change_status", "description": "Whether a change asked for with propose_change was applied: pending, applied, rejected, stale or in_fight (a rest asked before a fight began: none during a fight).",
 			"inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
 	]
 
@@ -543,6 +543,7 @@ static func outcome(desk, id: String) -> Dictionary:
 		"applied": return text("applied: the player said Yes. Changed: " + lines)
 		"rejected": return text("rejected: the player said No. Nothing changed.")
 		"stale": return text("stale: the character changed before the player answered; nothing changed. Read the sheet again and ask again if still needed.")
+		"in_fight": return text("in_fight: a fight began before the player answered, and there's no rest during a fight; nothing changed. " + Play.NO_REST)
 	return text("pending (id %s): the player hasn't answered yet. Tell them it's waiting in the chat; check later with change_status." % id)
 
 static func _error_help(e: String) -> String:

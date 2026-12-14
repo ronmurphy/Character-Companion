@@ -102,7 +102,7 @@ var _sent_me := {}
 # The DM (the user, 2026-12-06: "the DM isn't always the host"; the host makes someone DM). The DM
 # adds monsters and moves any token. Host: the DM's device ("" = the host); guest: from the host.
 var dm := ""
-var _dm := ""  # what this device last told the table about its frame and portrait
+var _dm := ""  # a guest: the table's DM (a device id), as the host said
 var _me_check_at := 0
 
 # ---------- the players' sheets, for the DM only ----------
@@ -3132,7 +3132,7 @@ func _send_map_to(p: Dictionary) -> void:
 	var bytes := map_bytes(str(rec.get("map", "")))
 	if bytes.is_empty():
 		return
-	var shared: Dictionary = MP.shared_record(rec)
+	var shared: Dictionary = MP.table_record(rec)
 	shared["tokens"] = _tokens_for_guests(rec)
 	_send_to(p, {"t": "map", "rec": shared, "data": Marshalls.raw_to_base64(bytes)})
 
@@ -3979,6 +3979,10 @@ func dm_tokens(file: String, toks: Array) -> void:
 	if set_.size() or gone.size() or m.has("order"):
 		_queue(_out, m)
 
+# The DM's own lists of a map put up with dm_share (core/map_photo.gd DM_ONLY), by the host's name
+# for it ("table-<file>"): the players never get them, so the DM's copy takes them from here.
+var _dm_lists := {}
+
 # The DM at someone else's table puts up one of their own maps, with their monsters on it.
 func dm_share(rec: Dictionary) -> bool:
 	if role != "guest" or _tcp == null or not is_dm() or rec.is_empty():
@@ -3986,8 +3990,14 @@ func dm_share(rec: Dictionary) -> bool:
 	var bytes := map_bytes(str(rec.get("map", "")))
 	if bytes.is_empty():
 		return false
-	var shared: Dictionary = MP.shared_record(rec)
+	var shared: Dictionary = MP.table_record(rec)
 	shared.erase("table")
+	# Its roster and encounters stay on this device: they go on the host's copy when it comes back.
+	var lists := {}
+	for k in MP.DM_ONLY:
+		if rec.has(k):
+			lists[k] = rec[k]
+	_dm_lists["table-" + MP.map_file(rec).trim_prefix("table-")] = lists.duplicate(true)
 	var toks := []
 	for tk in rec.get("tokens", []):
 		if tk is Dictionary and str(tk.get("owner", "")) == "" and not tk.get("me", false):
@@ -4151,8 +4161,15 @@ func _got_map(m: Dictionary) -> void:
 	var maps: Array = ch.maps
 	for i in maps.size():
 		if maps[i] is Dictionary and MP.map_file(maps[i]) == file:
+			for k in MP.DM_ONLY:  # sent again (someone joined): what the DM did with them stays
+				if maps[i].has(k) and not mine.has(k):
+					mine[k] = maps[i][k]
 			maps.remove_at(i)
 			break
+	# The DM's own map, just put up (dm_share): its roster and encounters, as the DM prepared them.
+	if _dm_lists.has(file):
+		mine.merge(_dm_lists[file], true)
+		_dm_lists.erase(file)
 	maps.push_front(mine)
 	shared_file = file
 	_saved()

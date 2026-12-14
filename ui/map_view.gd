@@ -3663,10 +3663,20 @@ func _build_picker() -> Control:
 				map_grid.remove_child(c)
 				c.queue_free()
 			var list := MapPrep.roster(current()).filter(func(e): return not f.give or _cr_of(e.key, e.ed) >= 0)
+			var twice := {}  # a creature on the list in both years: each shows its year
 			for e in list:
 				_fill_picker(map_grid, [e.key], e.ed, true)
+				twice[e.key] = twice.has(e.key)
+			# Its search and CR chip, as on All (Antigravity's review, 2026-12-13); not its year
+			# switch: the DM picked each one's year when starring it.
+			var lo_hi: Array = PICK_CR[int(f.cr)][1]
 			for c in map_grid.get_children():
-				c.visible = str(f.q) == "" or str(c.get_meta("name")).contains(str(f.q))
+				var cr := _cr_of(str(c.get_meta("key")), str(c.get_meta("year")))
+				c.visible = (str(f.q) == "" or str(c.get_meta("name")).contains(str(f.q))) and (int(f.cr) == 0 or (cr >= lo_hi[0] and cr <= lo_hi[1]))
+				var tg: Control = c.get_meta("tag")
+				tg.visible = str(c.get_meta("year")) != "" and twice.get(c.get_meta("key"), false)
+				var bd: Control = tg.get_meta("badge")
+				bd.visible = bd.get_meta("cr") or tg.visible
 			map_hint.visible = list.is_empty()
 			map_head.visible = not list.is_empty() and not f.give
 			for sec in sections.values():
@@ -3745,9 +3755,10 @@ func _build_picker() -> Control:
 		f.give = give
 		# The map's list first when it has one; a plain token's name searches everything.
 		var has_list := dm and not MapPrep.roster(current()).is_empty()
-		if has_list and not give:
+		var qn := q.strip_edges().to_lower()  # as the Search box's own (a search kept from All: "Goblin")
+		if has_list and not give and qn == "":
 			f.kind = "map"
-		elif f.kind == "map" and (not has_list or q != ""):
+		elif f.kind == "map" and (not has_list or (give and qn != "")):
 			f.kind = ""
 		# The table's year changed since the switch was set: it starts there again.
 		if f.table != Monsters.table_year():
@@ -3756,7 +3767,7 @@ func _build_picker() -> Control:
 		v.set_meta("year", f.year)
 		if give or find.text != "":
 			find.text = q
-			f.q = q
+			f.q = qn
 		apply.call())
 	return v
 

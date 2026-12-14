@@ -326,6 +326,8 @@ func answer(id: String, yes: bool) -> String:
 		p.status = "rejected"
 	elif _hash() != p.at_hash and not only_fills(p.ops):  # a fill-in adds; it can't go stale
 		p.status = "stale"
+	elif p.ops.any(func(o): return o is Dictionary and str(o.get("op", "")) == "rest") and load("res://core/table_net.gd").fight_now():
+		p.status = "in_fight"  # asked before the fight began (Antigravity's review, 2026-12-13)
 	else:
 		last_damage = 0
 		var tie: bool = not levelup_tie.is_empty() and only_fills(p.ops) and int(id.substr(1)) >= int(levelup_tie.get("from", 1 << 30))
@@ -339,7 +341,7 @@ func answer(id: String, yes: bool) -> String:
 				Portraits.save_bytes(str(ch.get("id", "")), portrait_offers[str(o.url)])
 				portrait_offers.erase(str(o.url))
 		p.status = "applied"
-	_log("change", "%s: %s" % [{"applied": "Yes, done", "rejected": "No", "stale": "Not changed (the sheet changed first)"}.get(p.status, str(p.status)), "; ".join(p.lines)])
+	_log("change", "%s: %s" % [{"applied": "Yes, done", "rejected": "No", "stale": "Not changed (the sheet changed first)", "in_fight": "Not changed (no rest during a fight)"}.get(p.status, str(p.status)), "; ".join(p.lines)])
 	changed.emit()
 	if p.status == "applied":
 		applied.emit()

@@ -145,6 +145,44 @@ func _initialize() -> void:
 	ok("a player's picker: no encounters", not (pp.find_child("MapEncounters", true, false) as Control).visible)
 	pp.free()
 	pv.free()
-	var src := FileAccess.get_file_as_string("res://core/table_net.gd")
-	ok("the table's messages never carry the encounters", not src.contains("encounters"))
+	# The table's messages (Antigravity's review, 2026-12-13: shared_record sent them along).
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.save_cb = func(): pass
+	net.maps_dir = out
+	net.ch = dm
+	net.role = "host"
+	net.shared_file = "e.png"
+	var peer := {"out": []}
+	net._send_map_to(peer)
+	var sent := _unqueue(peer.out)
+	ok("the host's map to a player: no roster, no encounters", sent.get("t") == "map" and not sent.rec.has("roster") and not sent.rec.has("encounters") and sent.rec.has("tokens"), sent.get("rec", {}).keys())
+	# A DM at someone else's table puts their map up: the host gets neither, and the DM's own copy
+	# of the host's map ("table-e.png") gets them back.
+	net.role = "guest"
+	net._dm = net.device_id()
+	net._tcp = StreamPeerTCP.new()
+	net._out = []
+	ok("the DM's map to the host", net.dm_share(rec))
+	sent = _unqueue(net._out)
+	ok("to the host: no roster, no encounters", sent.get("t") == "dm_map" and not sent.rec.has("roster") and not sent.rec.has("encounters"), sent.get("rec", {}).keys())
+	var back: Dictionary = sent.rec.duplicate(true)
+	back["file"] = "table-e.png"
+	var pngb := FileAccess.get_file_as_bytes(out.path_join("e.png"))
+	net._got_map({"rec": back, "data": Marshalls.raw_to_base64(pngb)})
+	var tcopy: Dictionary = dm.maps[0]
+	ok("the host's map back on the DM's device: its roster and encounters, as the DM made them", str(tcopy.get("map", "")).ends_with("table-e.png") and tcopy.get("roster") == rec.roster and tcopy.get("encounters") == rec.encounters, tcopy.keys())
+	tcopy.encounters[0]["name"] = "Ambush, at the table"
+	net._got_map({"rec": back, "data": ""})
+	ok("sent again (someone joined): what the DM did with them stays", str(dm.maps[0].get("encounters", [{}])[0].get("name", "")) == "Ambush, at the table" and dm.maps.size() == 2, dm.maps.size())
+	net._tcp = null
+	net.free()
 	quit(failed)
+
+# A queued message back as a Dictionary (core/table_net.gd _queue).
+func _unqueue(chunks: Array) -> Dictionary:
+	var b := PackedByteArray()
+	for c in chunks:
+		b.append_array(c)
+	var p = JSON.parse_string(b.get_string_from_utf8().strip_edges())
+	return p if p is Dictionary else {}

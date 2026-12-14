@@ -56,6 +56,44 @@ func _init() -> void:
 		sh.rail_cast(at)
 		await process_frame
 		ok("no level 1 slot left: \"Cast it with a higher slot?\" is on screen", _seen(root, "Cast it with a higher slot?"))
+		# A spell comes in at the top of the list before the answer (Antigravity's review, 2026-12-13):
+		# the level 2 slot still casts this one, not the one that moved into its place.
+		var Rules = load("res://core/engine.gd")
+		var want := str(sh.s.spells[at].name)
+		var extra: Dictionary = ch.spells[at].duplicate(true)
+		extra["name"] = "Zz Test Spell"
+		ch.spells.insert(0, extra)
+		sh.s = Rules.compute(ch)
+		for l in root.find_children("*", "Label", true, false):
+			if str(l.text).begins_with("Level 2 slot") and l.is_visible_in_tree():
+				var n: Node = l
+				while n != null and not (n is PanelContainer):
+					n = n.get_parent()
+				for down in [true, false]:
+					var ev := InputEventMouseButton.new()
+					ev.button_index = MOUSE_BUTTON_LEFT
+					ev.pressed = down
+					n.gui_input.emit(ev)
+				break
+		for i in 3:
+			await process_frame
+		# A healing spell asks who it's for first (ui/heal_pick.gd), else the cast's message: either
+		# names the spell cast.
+		var asked: Array = sh._toast_node.find_children("*", "Label", true, false).map(func(l): return str(l.text)) if is_instance_valid(sh._toast_node) else []
+		for w in get_nodes_in_group("cc_modal"):
+			asked.append_array(w.find_children("*", "Label", true, false).map(func(l): return str(l.text)))
+		ok("the list changed before the answer: the level 2 slot casts that same spell", asked.any(func(x): return x.contains(want)) and not asked.any(func(x): return x.contains("Zz Test")), [want, asked])
+		for w in get_nodes_in_group("cc_modal"):
+			w.free()
+		for i in 3:
+			await process_frame
+		ch.spells.remove_at(0)
+		for sl in ch.spellSlots.standard:
+			sl["used"] = int(sl.max) if int(sl.level) == 1 else 0
+		for x in get_nodes_in_group("cc_sheets"):
+			x.s = Rules.compute(ch)
+		for n in get_nodes_in_group("cc_popup"):
+			n.free()
 		# A phone on its side, the sheet tucked into the corner's portrait (2026-12-13, Jenna's
 		# Shield of Faith from the Bonus action: the question waited on a hidden sheet).
 		for n in get_nodes_in_group("cc_popup"):
@@ -72,6 +110,18 @@ func _init() -> void:
 		TU.pick_sheet(self, ch).rail_cast(at)
 		await process_frame
 		ok("the sheet comes out of the corner with the question on it", tb.rail_open and tb.slid and _seen(root, "Cast it with a higher slot?"), [tb.rail_open, tb.slid])
+		# Any other question from the strip (Chromatic Orb's type, the steed, a concentration check;
+		# Antigravity's review, 2026-12-13): the sheet comes out with it too.
+		for n in get_nodes_in_group("cc_popup"):
+			n.free()
+		tb.slid = false
+		tb.rail_open = false
+		tb._layout()
+		await process_frame
+		ok("tucked again: nothing on screen", not TU.pick_sheet(self, ch).is_visible_in_tree() and not _seen(root, "Which type?"))
+		TU.pick_sheet(self, ch)._info_sheet("Chromatic Orb", Color.WHITE, "Which type?", [["Fire", Color.WHITE, func(): pass]])
+		await process_frame
+		ok("a question from the strip on the tucked sheet: it comes out with it", tb.rail_open and tb.slid and _seen(root, "Which type?"), [tb.rail_open, tb.slid])
 		await _upright(ch, at)
 	quit(1 if fails else 0)
 
@@ -112,8 +162,26 @@ func _upright(ch: Dictionary, at: int) -> void:
 	ok("upright: Back closes the question first, the map stays", is_instance_valid(m) and not m.is_queued_for_deletion() and get_nodes_in_group("cc_popup").is_empty())
 	sh._toast("Shield of Faith", "Cast.", "")
 	ok("upright: a roll message shows over the map too", m.pops().find_children("*", "Label", true, false).any(func(l): return l.text == "Cast."))
+	# Antigravity's review (2026-12-13): Leave? goes with them, so Back cancels it, not the map; and
+	# Escape leaves a window over the map (Wild Shape, a light, the tour) alone.
+	TableMap.ask_leave(m, sh.t)
+	await process_frame
+	ok("upright: Leave? over the map", m.pops().find_children("*", "Label", true, false).any(func(l): return str(l.text).begins_with("Leave")))
 	m.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
-	ok("upright: Back again, back to the sheet", not is_instance_valid(m) or m.is_queued_for_deletion())
+	ok("upright: Back cancels Leave?, the map stays", is_instance_valid(m) and not m.is_queued_for_deletion() and not m.pops().find_children("*", "Label", true, false).any(func(l): return str(l.text).begins_with("Leave")))
+	var win := Control.new()
+	win.add_to_group("cc_modal")
+	m.add_child(win)
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	m._unhandled_input(esc)
+	await process_frame
+	ok("upright: Escape with a window over the map leaves the map", is_instance_valid(m) and not m.is_queued_for_deletion())
+	win.free()
+	m._unhandled_input(esc)
+	await process_frame
+	ok("upright: Escape, nothing over it: back to the sheet", not is_instance_valid(m) or m.is_queued_for_deletion())
 	scr.free()
 	net.free()

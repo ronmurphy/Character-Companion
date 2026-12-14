@@ -263,6 +263,17 @@ static func shared_record(rec: Dictionary) -> Dictionary:
 	out["file"] = map_file(rec)
 	return out
 
+# What only the DM's own devices keep of a map (core/map_prep.gd: the map's list of creatures, its
+# encounters): never sent to the table's players (Antigravity's review, 2026-12-13).
+const DM_ONLY := ["roster", "encounters"]
+
+# A map record as the table's players get it: shared_record without the DM's own lists.
+static func table_record(rec: Dictionary) -> Dictionary:
+	var out := shared_record(rec)
+	for k in DM_ONLY:
+		out.erase(k)
+	return out
+
 # A record from maps.json, saved here at local_path.
 static func local_record(shared: Dictionary, local_path: String) -> Dictionary:
 	var out := shared.duplicate(true)

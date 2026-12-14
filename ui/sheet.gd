@@ -1878,7 +1878,7 @@ func conc_line_ui(size := 13.0, after := Callable()) -> Control:
 	var si := _spell_at(str(cl.spell))
 	if si >= 0 and s.spells[si].computed.damage != null and SrdSpells.damage_when(ch, str(cl.spell)) == "later":
 		row.add_child(chip.call("Damage", func():
-			await roll_later(si)
+			await roll_later(_spell_at(str(cl.spell)))  # by its name on the tap: the list may have changed
 			then.call(), false))
 	row.add_child(chip.call("Drop", func():
 		_status_set("conc", "")
@@ -2137,6 +2137,11 @@ func _sheet(content: Control) -> Control:
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	dim.add_to_group("cc_popup")  # the intro tour (ui/tour.gd) waits while one is open
 	var layer := pop_layer()
+	# The sheet tucked away (a phone on its side, the tablet folded to its rail): it comes out with
+	# its question, as the rail's own does (show_from_rail): Chromatic Orb's type, the steed, a
+	# concentration check from the strip waited out of sight (Antigravity's review, 2026-12-13).
+	if layer == overlay and is_inside_tree() and not is_visible_in_tree() and reveal.is_valid():
+		reveal.call()
 	layer.add_child(dim)
 	var card := K.P(t.sheet, content, [20, 16, 20, 22])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -2225,6 +2230,8 @@ func _rest_menu() -> void:
 # pick how many, roll them (the app's dice or your own), as often as you like; Rest spends them,
 # adds up the hit points and then does the short rest (pact slots, short-rest uses).
 func _short_rest_menu() -> void:
+	if _no_rest():  # its menu opened before the fight began (Antigravity's review, 2026-12-13)
+		return
 	var v := K.VB(10)
 	var st := {"n": 0, "die": 0, "rolls": [], "hp": 0}  # rolls: [{die, n, text, hp}]
 	var holder := _sheet(v)
@@ -3209,6 +3216,8 @@ static func _spell_key(x) -> String:
 	return "%s|%s|%s" % [str(x.get("name", "")), str(x.get("source", "")), str(it.get("key", "")) if it is Dictionary else ""]
 
 func _cast(i: int, at_level: int, ritual := false) -> void:
+	if i < 0 or i >= s.spells.size():
+		return
 	var sp: Dictionary = s.spells[i]
 	if ritual:
 		_toast(sp.name + " · ritual", "No slot spent. It takes 10 minutes longer to cast (%s + 10 minutes)." % sp.castingTime, "")
@@ -3687,8 +3696,15 @@ func rail_cast(i: int) -> void:
 				_toast(s.spells[i].name, "No slots left. A rest brings them back.", "")
 				return
 			var btns := []
+			var sp0: Dictionary = s.spells[i]
 			for o in higher.slice(0, 2):
-				btns.append([("Pact slot, level %d (%d left)" if o.pact else "Level %d slot (%d left)") % [o.level, o.left], t.accent, _cast.bind(i, o.level)])
+				# Found again on the tap: the list may have changed meanwhile (a spell added, an
+				# item's taken off; Antigravity's review, 2026-12-13).
+				var lv_o: int = o.level
+				btns.append([("Pact slot, level %d (%d left)" if o.pact else "Level %d slot (%d left)") % [o.level, o.left], t.accent, func():
+					var j := _spell_again(i, sp0)
+					if j >= 0:
+						_cast(j, lv_o)])
 			btns.append(["Not now", t.text, func(): pass])
 			show_from_rail(_info_sheet.bind(s.spells[i].name, t.accent,
 				"No level %d slots left. Cast it with a higher slot?" % int(s.spells[i].level), btns))
@@ -3701,6 +3717,11 @@ func rail_cast(i: int) -> void:
 # up to its number, more with a higher slot), the caster's pick of a damage type or a form, then on
 # each one's sheet: yours here, a player's sent to their device (TableNet.send_buff), a creature's
 # the DM's to count. Lines for the cast's message.
+# How far a buff reaches: the spell's range, or the step's own for one of range Self that reaches
+# others (Pass without Trace: 30 feet; Antigravity's review, 2026-12-13).
+static func buff_reach(fx: Dictionary, sp: Dictionary) -> int:
+	return int(fx.get("reach", HealPick.reach_of(sp)))
+
 func _buff_cast(i: int, sp: Dictionary, got: int) -> Array:
 	var fx := InApp.buff_of(str(sp.name), _rules())
 	if fx.is_empty():
@@ -3709,8 +3730,9 @@ func _buff_cast(i: int, sp: Dictionary, got: int) -> Array:
 	var lv := maxi(got, base)
 	var most := int(fx.get("who", 1)) + int(fx.get("up", 0)) * maxi(0, lv - base)
 	var targets := [{"kind": "me", "name": "You"}]
-	if most > 0 and HealPick.reach_of(sp) > 0 and is_inside_tree():
-		var hr: Dictionary = await HealPick.ask(get_tree(), t, ch, "%s · %s" % [sp.name, str(fx.get("text", "")).get_slice(":", 0)], HealPick.reach_of(sp), most)
+	var reach := buff_reach(fx, sp)
+	if most > 0 and reach > 0 and is_inside_tree():
+		var hr: Dictionary = await HealPick.ask(get_tree(), t, ch, "%s · %s" % [sp.name, str(fx.get("text", "")).get_slice(":", 0)], reach, most)
 		if hr.has("cancel"):
 			return [["%s: on nobody (the picker was closed)" % sp.name, t.text2]]
 		targets = hr.get("to", [])
@@ -4385,12 +4407,23 @@ func _gear_row(it: Dictionary) -> Control:
 		K.center_v(_gear_col(K.L(_lb(U.num(it.get("weight")) * q), t.fn, 14, t.text2, HORIZONTAL_ALIGNMENT_RIGHT), 34)), hit])
 	var rp := K.P({"fill": Color(0, 0, 0, 0)}, row, [0, 6, 2, 6])
 	if fits.size():
-		rp.resized.connect(func():
-			var room := maxf(0.0, rp.size.x - 182 * K.S)
+		# The row's room from the sheet's own width, not the row's: a row is never narrower than
+		# its tags, so the sheet made narrower (the table's panel dragged smaller) left them as wide
+		# and its quantity, weight and equip box off the edge (Antigravity's review, 2026-12-13).
+		var fit := func():
+			if not rp.is_inside_tree():
+				return
+			var side := rp.global_position.x - global_position.x  # the sheet's margin, each side
+			var room := maxf(0.0, minf(rp.size.x, size.x - 2.0 * side) - 182 * K.S)
 			for f in fits:
 				var w := minf(float(f[1]), room)
 				if absf(f[0].custom_minimum_size.x - w) > 1.0:
-					f[0].custom_minimum_size.x = w)
+					f[0].custom_minimum_size.x = w
+		rp.resized.connect(fit)
+		resized.connect(fit)
+		rp.tree_exiting.connect(func():
+			if resized.is_connected(fit):
+				resized.disconnect(fit))
 	K.on_tap(rp, _item_pop.bind(id))
 	var nmk := str(it.get("name", "?"))
 	return _hl(rp, ["item:" + nmk, "equipped:" + nmk, "attuned:" + nmk])

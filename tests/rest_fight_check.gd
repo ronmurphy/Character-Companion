@@ -46,13 +46,23 @@ func _init() -> void:
 	var desk = load("res://core/agent_desk.gd").new()  # not for_character: nothing kept on disk
 	desk.ch = ch
 
-	# Before the fight: the menu opens (it stays open as the fight begins).
+	# Before the fight: the menu opens (it stays open as the fight begins), and the agent asks for a
+	# long rest the player hasn't answered yet.
 	sh._rest_menu()
 	await process_frame
 	ok("out of a fight: Rest opens \"Take a rest\"", _seen(root, "Take a rest"))
 	var before: Array = get_nodes_in_group("cc_popup")
+	var asked: Dictionary = desk.propose([{"op": "rest", "kind": "long"}])
+	ok("out of a fight: the agent's long rest is asked", asked.get("ok", false), asked)
 
 	net.fight = {"on": true, "id": "f1", "round": 1, "order": []}
+	# Antigravity's review (2026-12-13): a Yes once the fight began, and the menu's Short rest.
+	var st: String = desk.answer(str(asked.get("id", "")), true)
+	ok("in a fight: Yes to the agent's rest asked before it does nothing", st == "in_fight" and used.call() == 1, [st, used.call()])
+	ok("and the agent's told why", str(Tools.outcome(desk, str(asked.get("id", ""))).get("content", [{}])[0].get("text", "")).contains("Not during a fight"))
+	sh._short_rest_menu()
+	await process_frame
+	ok("in a fight: the menu's Short rest doesn't open the Hit Dice", root.find_child("ShortRest", true, false) == null)
 	var dummy := Control.new()
 	root.add_child(dummy)
 	sh._do_rest(true, dummy)  # its Long rest, tapped now

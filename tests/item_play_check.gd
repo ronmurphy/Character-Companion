@@ -627,5 +627,12 @@ func buff_looks(y: String) -> void:
 		if SpellFx.shader(SpellFx.pick(n, "")) == null:
 			none.append(n)
 	ok(y + " every spell on friends has a look", none.is_empty(), none)
+	# Pass without Trace is range Self (the SRD), yet for everyone within 30 feet: who's it for asks
+	# (Antigravity's review, 2026-12-13: it only ever went on the caster).
+	var pwt := {"name": "Pass without Trace", "computed": {"range": {"origin": "Self", "feet": 0}}}
+	var bless := {"name": "Bless", "computed": {"range": {"origin": "Ranged", "feet": 30}}}
+	var InApp = load("res://core/in_app.gd")
+	ok(y + " Pass without Trace reaches 30 feet, Bless its range", sh.buff_reach(InApp.buff_of("Pass without Trace", y), pwt) == 30 and sh.buff_reach(InApp.buff_of("Bless", y), bless) == 30,
+		[sh.buff_reach(InApp.buff_of("Pass without Trace", y), pwt), sh.buff_reach(InApp.buff_of("Bless", y), bless)])
 	sh.queue_free()
 	await process_frame
