@@ -72,6 +72,7 @@ var _remove_armed := ""  # the map file whose Remove was tapped once
 
 static var _cache := {}  # path → Texture2D (a map is a 2048 px JPEG: load it once)
 static var _views := {}  # map file → [scale, offset, view size]: kept when the sheet is redrawn
+static var _fitted := {}  # map file → [scale, offset] of the app's own last fit (not moved since: fit again)
 var _sig := ""
 
 func setup(character: Dictionary, theme: Dictionary) -> Control:
@@ -305,6 +306,7 @@ func _fit(force := true) -> void:
 	# Up against the bar (no empty band above it), centred across.
 	_off = Vector2(r.position.x + (r.size.x - ts.x * _scale) / 2, r.position.y)
 	_keep()
+	_fitted[k] = [_scale, _off]
 
 # Floating: the part of the screen the sheet doesn't cover, so the map fits beside it.
 var fit_area := Rect2()
@@ -2775,6 +2777,7 @@ func _rebuild_bar() -> void:
 
 # The top bar, built again; every older one goes, so there's only ever one on the map.
 func _put_bar(at := -1) -> void:
+	var had := rail_rect()
 	for c in get_children():
 		if c.has_meta("cc_bar") or c.has_meta("cc_rail"):
 			c.queue_free()
@@ -2791,6 +2794,8 @@ func _put_bar(at := -1) -> void:
 		move_child(_rail, _bar.get_index())  # under the bar (its pop-ups over it)
 		_place_rail()
 		_place_rail.call_deferred()  # the bar's height known
+	elif had.size.x > 0 and is_inside_tree():
+		_clear_rail()  # the rail went (a narrow window): the map it was fitted beside, across again
 	_rail_items = []
 	WalkBar.put(self)  # the DM's Turns: whose move it is
 
@@ -2799,7 +2804,6 @@ func _put_bar(at := -1) -> void:
 var _rail: Control = null
 var _rail_items := []  # the chips _top_bar put aside for the rail
 var _rail_was := false  # whether the bar was last built with a rail
-var _rail_fitted := {}  # map file → fitted beside the rail once (after, the DM's own zoom stays)
 
 # The DM's own map, or the table's map they run, on a tablet or a computer tall enough.
 func _rail_on(rec: Dictionary) -> bool:
@@ -2821,16 +2825,64 @@ func _place_rail() -> void:
 	var was := rail_rect()
 	_rail.position = Vector2(8 * K.S, _dock_top())
 	_rail.size = _rail.get_combined_minimum_size()
-	var k := MP.map_file(current())
-	if not _rail_fitted.has(k) and _rail.size.x > 0:
-		_rail_fitted[k] = true
-		_fit()  # the first time the rail is up on this map: the map beside it, not under it
 	if rail_rect() != was:
+		_clear_rail()
 		var st := get_node_or_null("DmStrip")
 		if st != null and st.has_method("_place"):
 			st._place()
 		get_tree().call_group("cc_turn_ui", "mark_dirty")
 		_lay_card()
+		_canvas.queue_redraw()
+
+# The rail's Moves: Turns and Free | Speed, beside it (from •••: where ••• opens). Each switch works
+# at once and the card stays, so the DM sees what's on now.
+func _moves_pop() -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or not net.is_dm():
+		return
+	var again := func():
+		_rebuild_bar()
+		_moves_pop.call_deferred()
+	var tc := _slide_chip("Off", "On", net.walk_on(), func():
+		net.walk_op("off" if net.walk_on() else "on")
+		again.call())
+	tc.name = "TurnsChip"
+	var sc := _slide_chip("Free", "Speed", net.pace_on(), func():
+		net.walk_op("speed_off" if net.pace_on() else "speed_on")
+		again.call())
+	sc.name = "SpeedChip"
+	var row := func(title: String, sub: String, chip: Control) -> Control:
+		return K.HB(10, [K.expand(K.VB(0, [K.L(title, t.fb, 15, t.text), K.L(sub, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(chip)])
+	var v := K.VB(10)
+	v.add_child(K.L("Moves outside a fight", t.fh, 19, t.accent))
+	v.add_child(row.call("Turns", "the players move one at a time, in order; you move anyone", tc))
+	v.add_child(row.call("How far", "Free: any distance. Speed: up to each one's speed, with Reset", sc))
+	var at := Vector2(maxf(12.0, size.x / K.S - 300 - 24 - 10), 52)
+	var chip: Control = _rail.find_child("MovesChip", true, false) if is_instance_valid(_rail) else null
+	if chip != null and chip.is_visible_in_tree():
+		at = Vector2(rail_rect().end.x + 8 * K.S, chip.global_position.y - global_position.y) / K.S
+	_pop(v, at, 220.0)
+
+# The rail came, went or changed: a view the app fitted and nobody moved since is fitted again,
+# beside it; a view the DM zoomed keeps its zoom, and only slides out from under the rail when the
+# whole map's width fits beside it. The DM's zoom is never lost.
+func _clear_rail() -> void:
+	if _tex == null or size.x < 1:
+		return
+	var k := MP.map_file(current())
+	var f: Array = _fitted.get(k, [])
+	if f.size() == 2 and is_equal_approx(f[0], _scale) and f[1].is_equal_approx(_off):
+		_fit()
+		_canvas.queue_redraw()
+		return
+	var r := rail_rect()
+	if r.size.x <= 0:
+		return
+	var area := _view_area()
+	var w := float(_tex.get_width()) * _scale
+	if _off.x < area.position.x and w <= area.size.x:
+		_off.x = area.position.x
+		_keep()
 		_canvas.queue_redraw()
 
 # Where the left's things start: right of the rail, else the map's edge.
@@ -2875,6 +2927,7 @@ func _item(items: Array, node: Control, name := "", sub := "", fn := Callable(),
 
 func _top_bar(rec: Dictionary) -> Control:
 	var items := []
+	_rail_was = _rail_on(rec)  # the DM's rail: some buttons are built for it (Moves, Notes with ✉)
 	if not rec.is_empty() and not _hinted and not MapMenu.seen():
 		_hinted = true
 		map_note.call_deferred(MapMenu.hint(), Callable(), 8.0)
@@ -2902,19 +2955,29 @@ func _top_bar(rec: Dictionary) -> Control:
 					# Turns outside a fight (the user's pick, 2026-12-13, ui/walk_bar.gd): the players move
 					# one at a time; the DM moves anyone, never counted.
 					var wk: bool = neta.walk_on()
-					var wtog := func(): neta.walk_op("off" if neta.walk_on() else "on")
-					var wkc := _chip(K.L("Turns: on" if wk else "Turns", t.fb, 13, t.bg.fill2 if wk else t.text), wtog, wk)
-					wkc.name = "TurnsChip"
-					wkc.tooltip_text = "Outside a fight, the players move one at a time"
-					_item(items, wkc, "Turns", "outside a fight, players move one at a time", wtog, wk)
-					# Moves: Free | Speed (the user, 2026-12-13: "a simple slide toggle, free / speed"):
-					# outside a fight, each player up to their speed, with or without Turns.
 					var sp: bool = neta.pace_on()
-					var stog := func(): neta.walk_op("speed_off" if neta.pace_on() else "speed_on")
-					var spc := _slide_chip("Free", "Speed", sp, stog)
-					spc.name = "SpeedChip"
-					spc.tooltip_text = "Outside a fight: Free, players move any distance; Speed, up to their speed, with Reset"
-					_item(items, spc, "Moves: %s" % ("speed" if sp else "free"), "outside a fight: any distance, or up to each one's speed", stog, sp)
+					if _rail_was:
+						# On the rail, one Moves button for both (the drawing's Moves; the rail was 11 long):
+						# it opens Turns and Free | Speed beside it, and says what's on.
+						var m_sub := ("turns · " if wk else "") + ("speed" if sp else "free")
+						var mvc := _chip(K.VB(0, [K.L("Moves", t.fb, 13, t.bg.fill2 if wk or sp else t.text, HORIZONTAL_ALIGNMENT_CENTER),
+							K.L(m_sub, t.fb, 11, Color(t.bg.fill2, 0.8) if wk or sp else t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), _moves_pop, wk or sp)
+						mvc.name = "MovesChip"
+						mvc.tooltip_text = "Outside a fight: Turns (one at a time) and Free | Speed (how far)"
+						_item(items, mvc, "Moves", "outside a fight: turns, and how far", _moves_pop, wk or sp)
+					else:
+						var wtog := func(): neta.walk_op("off" if neta.walk_on() else "on")
+						var wkc := _chip(K.L("Turns: on" if wk else "Turns", t.fb, 13, t.bg.fill2 if wk else t.text), wtog, wk)
+						wkc.name = "TurnsChip"
+						wkc.tooltip_text = "Outside a fight, the players move one at a time"
+						_item(items, wkc, "Turns", "outside a fight, players move one at a time", wtog, wk)
+						# Moves: Free | Speed (the user, 2026-12-13: "a simple slide toggle, free / speed"):
+						# outside a fight, each player up to their speed, with or without Turns.
+						var stog := func(): neta.walk_op("speed_off" if neta.pace_on() else "speed_on")
+						var spc := _slide_chip("Free", "Speed", sp, stog)
+						spc.name = "SpeedChip"
+						spc.tooltip_text = "Outside a fight: Free, players move any distance; Speed, up to their speed, with Reset"
+						_item(items, spc, "Moves: %s" % ("speed" if sp else "free"), "outside a fight: any distance, or up to each one's speed", stog, sp)
 				if neta.is_dm():
 					var all_on: bool = neta.aims_now() == "all"
 					var aim_all := func(): neta.show_aims("" if neta.aims_now() == "all" else "all")
@@ -3034,8 +3097,15 @@ func _top_bar(rec: Dictionary) -> Control:
 			if get_node_or_null("NotesLog") != null and on_history.is_valid():
 				on_history.call()  # the wizard's chat shuts: one drawer at a time
 			_rebuild_bar()
-		var nl := K.L("Notes" + (" · %d" % unread if unread else ""), t.fb, 13, t.bg.fill2 if open_notes else (t.accent if unread else t.text))
-		_item(items, _chip(nl, nts, open_notes), "Notes", "notes passed by familiar", nts, open_notes)
+		var n_col: Color = t.bg.fill2 if open_notes else (t.accent if unread else t.text)
+		var nl: Control = K.L("Notes" + (" · %d" % unread if unread else ""), t.fb, 13, n_col)
+		if _rail_was:
+			# On the rail, the envelope is on Notes (its drawer writes one: To everyone, To one player);
+			# Send a note itself is in •••.
+			nl = K.HB(6, [K.center_v(load("res://ui/note_write.gd").envelope_icon({"accent": n_col})), nl])
+		var nc := _chip(nl, nts, open_notes)
+		nc.name = "NotesChip"
+		_item(items, nc, "Notes", "notes passed by familiar; write one from there", nts, open_notes)
 		# Rewards after a fight (ui/rewards_log.gd): shown while one waits to be given out.
 		var waiting: int = netb.rewards_open().size()
 		var open_rw := get_node_or_null("RewardsLog") != null
@@ -3069,7 +3139,6 @@ func _top_bar(rec: Dictionary) -> Control:
 	# table's button opens the same menu.
 	var pre_gone := []
 	_rail_items = []
-	_rail_was = _rail_on(rec)
 	if _rail_was:
 		var netr = TableNet.running(get_tree()) if is_inside_tree() else null
 		var m: String = DmRail.mode(netr)
@@ -3081,11 +3150,14 @@ func _top_bar(rec: Dictionary) -> Control:
 				continue
 			var where: String = DmRail.place(str(it.name), m)
 			if where == "rail":
-				_rail_items.append(it.node)
+				_rail_items.append(it)
 			else:
 				keep.append(it)
 				if where == "more":
 					pre_gone.append(it)
+		# In the list's order, so + Token and Tools keep their place at the top whatever the part.
+		_rail_items.sort_custom(func(a, b): return DmRail.order(str(a.name), m) < DmRail.order(str(b.name), m))
+		_rail_items = _rail_items.map(func(it): return it.node)
 		var sw: Control
 		if m == "fight":
 			sw = _chip(K.L("In a fight", t.fb, 13, t.text), func(): map_note("A fight is on: the rail has its buttons. Prep and Play come back when it ends.", Callable(), 4.0))
@@ -4593,7 +4665,8 @@ func _table_chip_text() -> String:
 		return "Play together"
 	if net.role == "host":
 		var w: int = net.waiting().size()
-		return "Hosting · %d%s" % [net.players().size(), (" · %d waiting" % w) if w else ""]
+		# With the rail, the DM chip has gone into this one (the same menu): the table, not only hosting.
+		return "%s · %d%s" % ["Table" if _rail_was else "Hosting", net.players().size(), (" · %d waiting" % w) if w else ""]
 	return net.status if net.status != "" else "At the table"
 
 var _table_open := false

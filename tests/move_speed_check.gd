@@ -169,7 +169,12 @@ func _initialize() -> void:
 	mv._rebuild_bar()
 	await process_frame
 	var sc: Control = mv.find_child("SpeedChip", true, false)
-	ok("the DM's bar: Free | Speed", sc != null and _said(sc, "Free") and _said(sc, "Speed"))
+	var mvs: Control = mv.find_child("MovesChip", true, false)
+	if sc == null and mvs != null:
+		tap(mvs)  # on the DM's rail (ui/dm_rail.gd), Moves holds Turns and Free | Speed
+		await process_frame
+		sc = mv.find_child("SpeedChip", true, false)
+	ok("the DM's bar (or the rail's Moves): Free | Speed", sc != null and _said(sc, "Free") and _said(sc, "Speed"))
 	if sc != null:
 		tap(sc)
 	ok("a tap: Speed", net.pace_on())

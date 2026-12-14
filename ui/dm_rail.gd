@@ -12,10 +12,12 @@ const DmDock := preload("res://ui/dm_dock.gd")
 # The bar's buttons each part of the night puts on the rail, by their names (ui/map_view.gd _item;
 # "Moves" is the Free | Speed switch, "All targets" everyone's arrows). + Token and Tools in each:
 # monsters come in mid-fight, and the fog (in Tools) lifts room by room while the party explores.
+# "Moves" holds Turns and Free | Speed on the rail; Notes has the envelope (its drawer writes one),
+# so Send a note itself is in •••.
 const ON := {
 	"prep": ["+ Token", "Tools", "Fit"],
-	"play": ["+ Token", "Tools", "Turns", "Moves", "Fight!", "All targets", "History", "Notes", "Send a note", "Rewards", "Ask"],
-	"fight": ["+ Token", "Tools", "All targets", "Fight!", "History", "Rewards", "Notes", "Send a note", "Ask"],
+	"play": ["+ Token", "Tools", "Moves", "Fight!", "All targets", "History", "Notes", "Rewards", "Ask"],
+	"fight": ["+ Token", "Tools", "All targets", "Fight!", "History", "Rewards", "Notes", "Ask"],
 }
 # What stays on the bar whatever the part (unnamed ones, the way back, the map and the table's
 # button, always do): Freeze one tap away, stopping the ruler, and a DM's own token's buttons.
@@ -42,6 +44,10 @@ static func place(name: String, m: String) -> String:
 	if base in BAR:
 		return "bar"
 	return "more"
+
+# Where a rail button stands in its part's list (the rail goes in this order).
+static func order(name: String, m: String) -> int:
+	return (ON.get(m, []) as Array).find(name.split(":")[0])
 
 # The rail: the same chips, one under the other, as wide as the widest, their words centred.
 static func build(t: Dictionary, chips: Array) -> Control:

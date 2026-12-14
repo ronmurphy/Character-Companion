@@ -37,7 +37,7 @@ func _bars(mv: Control) -> int:
 	for c in mv.get_children():
 		if c.is_queued_for_deletion() or not (c is MarginContainer):
 			continue
-		if c.find_children("*", "Label", true, false).any(func(l): return l.text.begins_with("Hosting") or l.text == "Play together"):
+		if c.find_children("*", "Label", true, false).any(func(l): return l.text.begins_with("Hosting") or l.text.begins_with("Table · ") or l.text == "Play together"):
 			n += 1
 	return n
 
