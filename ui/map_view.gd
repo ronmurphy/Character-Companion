@@ -174,7 +174,7 @@ func refresh() -> void:
 
 func _refresh_body() -> void:
 	for c in get_children():
-		if c != _canvas and c != area_place and c != _fx_layer and c != _note_node and not (str(c.name) in DRAWERS) and not c.has_meta("cc_walk"):  # placing an area spell, the effects, a note (its Undo), an open drawer and the Turns box stay (WalkBar.put in _put_bar: it keeps or takes away its box; a new one was out of sight for a frame, a blink)
+		if c != _canvas and c != area_place and c != _fx_layer and c != _note_node and not (str(c.name) in DRAWERS) and not c.has_meta("cc_walk") and not c.has_meta("cc_stay"):  # placing an area spell, the effects, a note (its Undo), an open drawer and the Turns box stay (WalkBar.put in _put_bar: it keeps or takes away its box; a new one was out of sight for a frame, a blink)
 			c.queue_free()
 	# The card stays open through a refresh (a player's move, an echo from the host), found by id.
 	var keep_id := str(_tokens()[_sel].get("id", "")) if _sel >= 0 and _sel < _tokens().size() else ""
@@ -2549,9 +2549,11 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 	var opp := _opp_check(tk, was, to)
 	if not opp.is_empty():
 		to = opp.at
+	var netm = TableNet.running(get_tree())
+	if netm != null and tk.get("me", false):
+		netm.free_start()  # Speed: the move begins where it stands (a DM's drag seen) before it goes
 	tk.c = to.x
 	tk.r = to.y
-	var netm = TableNet.running(get_tree())
 	var jp: Dictionary = netm.jump_now() if netm != null and tk.get("me", false) else {}
 	var tj := token_jump_now()
 	if not tj.is_empty() and str(tk.get("id", "-")) == str(tj.id) and Fight.squares_between(was, to) * MP.feet(current()) <= int(tj.ft):
@@ -3251,6 +3253,7 @@ func _pop(content: Control, at: Vector2, tall := 420.0) -> void:
 			card.position = moved.position - global_position
 			var room := size.y - card.position.y - 20 * K.S
 			sc.custom_minimum_size.y = maxf(120 * K.S, minf(moved.size.y - pad.y, room - pad.y))
+	sc.set_meta("full_h", sc.custom_minimum_size.y)  # as tall as it may be (_pop_refit)
 	# Only a press outside the card closes it: presses inside come up here too (scrolling the
 	# monster list on a phone closed it and moved the map, 2026-12-06).
 	dim.gui_input.connect(func(ev):
@@ -3273,6 +3276,28 @@ func _pop(content: Control, at: Vector2, tall := 420.0) -> void:
 			s2.custom_minimum_size.y = minf(s2.custom_minimum_size.y, c2.get_combined_minimum_size().y + 4 * K.S)
 			k2.size = Vector2(k2.size.x, 0)
 	fit.call_deferred()
+
+# What's in an open card changed (+ Token's tabs, its •••): as tall as it may be again, then no
+# taller than what's in it (the review, 2026-12-14: opened on a short Encounters tab, Tokens was
+# left in a 120 px slit).
+func _pop_refit(content: Control) -> void:
+	var sc = content.get_parent() if is_instance_valid(content) else null
+	if not (sc is ScrollContainer) or not sc.has_meta("full_h"):
+		return
+	sc.custom_minimum_size.y = float(sc.get_meta("full_h"))
+	var ws: WeakRef = weakref(sc)
+	var wc: WeakRef = weakref(content)
+	(func():
+		var s2 = ws.get_ref()
+		var c2 = wc.get_ref()
+		if s2 == null or c2 == null:
+			return
+		s2.custom_minimum_size.y = minf(float(s2.get_meta("full_h")), c2.get_combined_minimum_size().y + 4 * K.S)
+		var k2 = s2.get_parent()
+		while k2 != null and not (k2 is PanelContainer):
+			k2 = k2.get_parent()
+		if k2 is Control:
+			k2.size = Vector2(k2.size.x, 0)).call_deferred()
 
 func _close_pop() -> void:
 	if not _menu_mark.is_empty() and is_instance_valid(_canvas):
@@ -3604,7 +3629,9 @@ func _build_picker() -> Control:
 	extras.name = "PickerExtras"
 	extras.visible = false
 	v.add_child(extras)
-	K.on_tap(more, func(): extras.visible = not extras.visible)
+	K.on_tap(more, func():
+		extras.visible = not extras.visible
+		_pop_refit(_picker))
 	var plain := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0},
 		K.L("A plain token (colour and initials)", t.fb, 14, t.text), [10, 8, 10, 8])
 	K.on_tap(plain, func():
@@ -3830,7 +3857,8 @@ func _build_picker() -> Control:
 			K.on_tap(c, func():
 				f.tab = tb[0]
 				self_ref.call(self_ref)
-				apply.call())
+				apply.call()
+				_pop_refit(_picker))
 			tabs.add_child(c)
 		for c in chips.get_children():
 			c.queue_free()
@@ -4251,6 +4279,9 @@ func _attack_chip(tk: Dictionary) -> Control:
 	if mine < 0 or tk.get("me", false) or tk.has("of"):  # of: a player's summoned weapon, nobody's target
 		return null
 	var toks := _tokens()
+	var netm = TableNet.running(get_tree()) if is_inside_tree() else null
+	if netm != null and netm.elsewhere_ids(str(toks[mine].get("id", ""))).has(str(tk.get("id", ""))):
+		return null  # fighting in another room's fight (the party split)
 	var already := str(tk.get("id", "")) != "" and str(toks[mine].get("target", "")) == str(tk.id)
 	var j := _sel
 	var c := _chip(K.L("Stop attacking" if already else "Attack it", t.fb, 13, t.text if already else t.danger), func():
@@ -4523,8 +4554,8 @@ func _net_fight_changed() -> void:
 	var on: bool = net != null and net.in_fight()
 	if on != _fight_chip_on:
 		_rebuild_bar()
-	elif net != null and net.walk_on():
-		WalkBar.put(self)  # who's in the fight changed: who takes turns outside it
+	elif net != null:
+		WalkBar.put(self)  # who's in the fight changed: who takes turns, or moves by Speed, outside it
 	_monster_turn(net)
 	_leg_refresh()
 	FightChips.watch(self)  # a round over with other fights waiting: the next one's round
@@ -4651,9 +4682,10 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 	var best := {}
 	var toks := _tokens()
 	var done: Array = _opp_done.get("foes", []) if str(_opp_done.get("mover_id", "")) == str(tk.get("id", "")) and _opp_done.get("at") == was else []
+	var away: Dictionary = net.elsewhere_ids(str(tk.get("id", "")))  # in another room's fight: no reach across
 	for k in toks.size():
 		var o: Dictionary = toks[k]
-		if k == me_i or _bench().has(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or _opp_reacted(net, o):
+		if k == me_i or _bench().has(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or _opp_reacted(net, o) or away.has(str(o.get("id", ""))):
 			continue
 		if done.has(str(o.get("id", ""))):
 			continue  # let go (or attacked) as it left from this very square: on it goes

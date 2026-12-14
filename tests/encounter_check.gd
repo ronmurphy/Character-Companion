@@ -216,6 +216,22 @@ func _initialize() -> void:
 	await process_frame
 	tap(mv.find_child("EncEdit", true, false).find_child("BtnRemove", true, false))
 	ok("Remove takes it off", MapPrep.encounter(rec, str(e2.id)).is_empty())
+	# The review, 2026-12-14: + Token opened again on the short Encounters tab, then Tokens: the list
+	# was left in a slit (the card is measured once, on opening).
+	mv._close_pop()
+	await mv._open_picker()
+	pk = mv._picker
+	tap(pk.find_child("Tab_encounters", true, false))
+	mv._close_pop()
+	await mv._open_picker()
+	for i in 3:
+		await process_frame
+	var psc := pk.get_parent() as ScrollContainer
+	var short_h := psc.custom_minimum_size.y
+	tap(pk.find_child("Tab_tokens", true, false))
+	for i in 3:
+		await process_frame
+	ok("13. opened on Encounters, then Tokens: the list as tall as it may be again", psc.custom_minimum_size.y > short_h + 40, [short_h, psc.custom_minimum_size.y])
 	mv._close_pop()
 	mv.free()
 	# A player's own map: no encounters' row.

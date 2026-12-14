@@ -1824,11 +1824,12 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 # The fight's id ("" out of one): a lasting spell belongs to the fight it was cast in.
 func _fight_id() -> String:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
-	return str(net.fight.get("id", "")) if net != null and net.in_fight() else ""
+	return str(net.my_fight().get("id", "")) if net != null else ""
 
 func _fight_round() -> int:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
-	return int(net.fight.get("round", 0)) if net != null and net.in_fight() else -1
+	var f: Dictionary = net.my_fight() if net != null else {}
+	return int(f.get("round", 0)) if not f.is_empty() else -1
 
 # Move the mark of the spell you concentrate on (Hunter's Mark, Hex): pick again; on your turn in a
 # fight it takes your bonus action. From the concentration line, the opened spell, the Status card.
@@ -2351,7 +2352,9 @@ func roll_hit_dice_app(st: Dictionary) -> void:
 # In a fight there's no rest: a message says why (core/play.gd NO_REST). Also when the menu was
 # opened before the fight began.
 func _no_rest() -> bool:
-	if _fight_id() == "":
+	# Any fight at the table, this player's or another room's (time passes for everyone).
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net == null or not net.in_fight():
 		return false
 	_toast("Rest", Play.NO_REST, "")
 	return true
@@ -4014,7 +4017,7 @@ func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> Str
 	# Another one: tap its token, or "Target: … · change" in the turn strip's Attack list.
 	# An enemy come up beside you while your target is further off (the user, 2026-12-10:
 	# "immediate threats"): the question again, saying who.
-	var tg: Dictionary = get_tree().root.get_node("TableNet").my_target()
+	var tg: Dictionary = get_tree().root.get_node("TableNet").my_target()  # never one in another room's fight
 	var up := TargetPick.threat_near(get_tree(), str(tg.get("id", ""))) if not tg.is_empty() else {}
 	if not tg.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) and TargetPick.can_reach(get_tree(), str(tg.get("id", "")), max_ft if max_ft > 0 else reach_ft) and up.is_empty() \
 			and not (many and TargetPick.beside_count(get_tree()) > 1):

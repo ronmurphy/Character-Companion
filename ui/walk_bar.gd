@@ -215,6 +215,10 @@ func _process(_d: float) -> void:
 			_panel.queue_free()
 		_panel = _next
 		_next = null
+	# Turns and Speed off, the table gone, or this player in a fight now: no bar.
+	if not shows(TableNet.running(get_tree())):
+		queue_free()
+		return
 	# A move, Reset or Done: the line again (feet left, who's done).
 	refresh()
 	if not is_instance_valid(_panel):

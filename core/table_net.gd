@@ -669,9 +669,7 @@ static func drop_aims(toks: Array, tk: Dictionary) -> void:
 # tonight, aimed at last session) aims at nobody (the review, 2026-12-09: the Goblin's "Target: Eri").
 # True when one was cleared.
 func _clear_absent_aims() -> bool:
-	var here := {}
-	for e in fight.get("list", []):
-		here[str(e.get("id", ""))] = true
+	var here := _busy_ids()  # in this fight or a waiting one (the party split)
 	var changed := false
 	for tk in host_rec().get("tokens", []):
 		if tk is Dictionary and str(tk.get("target", "")) != "" and not here.has(str(tk.target)):
@@ -766,11 +764,13 @@ func table_token(id: String) -> Dictionary:
 func my_target() -> Dictionary:
 	var toks := table_tokens()
 	var aim := ""
+	var mine := ""
 	for tk in toks:
 		if tk is Dictionary and (tk.get("me", false) or (str(tk.get("owner", "")) == device_id() and device_id() != "")):
 			aim = str(tk.get("target", ""))
-	if aim == "":
-		return {}
+			mine = str(tk.get("id", ""))
+	if aim == "" or elsewhere_ids(mine).has(aim):
+		return {}  # none, or one fighting in another room's fight now (aimed at before the party split)
 	for tk in toks:
 		if tk is Dictionary and str(tk.get("id", "")) == aim and not tk.get("me", false) and str(tk.get("owner", "")) == "":
 			return tk
@@ -950,7 +950,7 @@ func _buff_in(from: String, r) -> void:
 		"hours": clampf(float(r.get("hours", 0)), 0.0, 24.0)}
 	if r.has("hp"):
 		rec["hp"] = clampi(int(r.hp), 0, 50)
-	if int(rec.rounds) > 0 and str(rec.fight) != "" and (not in_fight() or str(fight.get("id", "")) != str(rec.fight)):
+	if int(rec.rounds) > 0 and str(rec.fight) != "" and not _busy_fight_ids().has(str(rec.fight)):
 		return  # a minute's spell from a fight that's over (it waited while their phone was away)
 	var said: String = IP.add_spell(ch, rec)
 	_saved()
@@ -1371,6 +1371,8 @@ var _fight_end_at := 0
 func _my_fight_over(was: Dictionary) -> void:
 	if role == "" or ch.is_empty() or is_dm_profile(ch):
 		return
+	if not (_dev_in(was, device_id()) or _mine_in(was.get("went"))):
+		return  # another room's fight (the party split): nothing of this player's ends with it
 	var Play = load("res://core/play.gd")
 	var conc: String = Play.concentration(ch)
 	var gone := false
@@ -1966,6 +1968,16 @@ func my_entry() -> Dictionary:
 			return e
 	return {}
 
+# The fight this device's player is in, running or waiting; {} when none (the party split: a spell
+# cast outside every fight belongs to none, not to another room's).
+func my_fight() -> Dictionary:
+	if not in_fight():
+		return {}
+	for f in [fight] + held:
+		if _dev_in(f, device_id()):
+			return f
+	return {}
+
 func is_my_turn() -> bool:
 	var e := my_entry()
 	return in_fight() and int(fight.get("round", 0)) > 0 and not e.is_empty() and str(fight.get("cur", "")) == str(e.id)
@@ -2081,6 +2093,8 @@ func _may_walk(dev: String) -> bool:
 			return int(fight.get("round", 0)) > 0 and str(fight.get("cur", "")) == str(e.id)
 	if in_fight() and held.any(func(h): return _dev_in(h, dev)):
 		return false  # their fight waits while the DM is with another
+	if pace_on() and not walk_on() and dev in (pace.get("done", []) as Array):
+		return false  # Speed: they tapped Done, so they wait for the others
 	return not walk_on() or walk_mover() == dev  # outside the fight: the DM's Turns
 
 # ---------- Turns outside a fight (the user as a DM, 2026-12-13: "players can always only move on
@@ -2161,11 +2175,12 @@ func _walk_apply(from: String, op: String, dev: String) -> void:
 		"off":
 			if dm_ok:
 				walk = {}
-				pace["n"] = _fresh_n()  # Speed without Turns: everyone's speed again
-				pace["done"] = []
+				if pace_on():
+					pace["n"] = _fresh_n()  # Speed without Turns: everyone's speed again
+					pace["done"] = []
 		"done":
 			var now := walk_mover()
-			if walk_on() and now != "" and (dm_ok or from == now):
+			if walk_on() and now != "" and (dm_ok or (from == now and not frozen)):
 				var order := walk_order()
 				walk.cur = order[(order.find(now) + 1) % order.size()]
 				walk.n = int(walk.get("n", 0)) + 1  # a new move: the next one's whole speed
@@ -2180,7 +2195,7 @@ func _walk_apply(from: String, op: String, dev: String) -> void:
 			if dm_ok:
 				pace = {}
 		"pace_done":  # a player, Speed without Turns: done moving this round
-			if pace_on() and not walk_on() and from in walk_order() and not (from in pace.done):
+			if pace_on() and not walk_on() and not frozen and from in walk_order() and not (from in pace.done):
 				pace.done.append(from)
 				if walk_order().all(func(d): return d in pace.done):
 					_pace_next()
@@ -2243,10 +2258,33 @@ func my_free_move() -> Dictionary:
 		return {}
 	var key := pace_key()
 	if str(free_turn.get("key", "")) != key:
-		free_turn = {"key": key, "moved": 0, "from": _my_square()}
+		var sq := _my_square()
+		free_turn = {"key": key, "moved": 0, "from": sq, "at": sq}
 	elif (free_turn.get("from", []) as Array).is_empty() and int(free_turn.get("moved", 0)) == 0:
 		free_turn["from"] = _my_square()  # no token on the map when the move began: from where it is now
+		free_turn["at"] = free_turn.from
 	return free_turn
+
+# Before this device's own move (ui/map_view.gd _drop, ui/table_map.gd _move_to, Reset): the move
+# begun from where the token stands, and when someone else moved it since this device's last step
+# (the DM's drag), Reset's square is where they put it; the feet spent so far stay spent.
+func free_start() -> Dictionary:
+	var fm := my_free_move()
+	if fm.is_empty():
+		return fm
+	var sq := _my_square()
+	var at = fm.get("at", [])
+	if sq.size() == 2 and at is Array and at.size() == 2 and (int(at[0]) != int(sq[0]) or int(at[1]) != int(sq[1])):
+		fm["from"] = sq
+		fm["at"] = sq
+	return fm
+
+# In a fight now: Speed's move outside it starts fresh after (no feet from before the fight, and
+# Reset never takes them back to where they stood before it).
+func _free_fight_check() -> void:
+	var me := device_id()
+	if not free_turn.is_empty() and in_fight() and ([fight] + held).any(func(f): return _dev_in(f, me)):
+		free_turn = {}
 
 # Feet left outside a fight (kit: core/fight.gd turn_kit's speeds), or -1 when they aren't counted.
 func free_left(kit: Dictionary) -> int:
@@ -2265,20 +2303,36 @@ func free_moved(squares: int, feet: int) -> void:
 	if fm.is_empty():
 		return
 	fm.moved = int(fm.moved) + squares * feet
+	fm["at"] = _my_square()  # where this device's own move left it
 	pace_changed.emit()
 
 # Reset: the square this move started on (the caller puts the token there), the feet back.
 func free_reset() -> Array:
-	var fm := my_free_move()
-	if fm.is_empty() or pace_done_here() or (fm.get("from", []) as Array).size() != 2:
-		return []
+	var fm := free_start()
+	if fm.is_empty() or frozen or pace_done_here() or (fm.get("from", []) as Array).size() != 2:
+		return []  # the Freeze: no moves, Reset's neither (the review, 2026-12-14)
 	fm.moved = 0
+	fm["at"] = (fm.from as Array).duplicate()  # the caller puts the token there
 	pace_changed.emit()
 	return fm.get("from", []) if fm.get("from") is Array else []
 
 func _pace_next() -> void:
 	pace.n = int(pace.get("n", 0)) + 1
 	pace.done = []
+
+# The host, Speed without Turns: Done only counts those still moving here (one who left, went away
+# or joined a fight drops out of it), and when all who are left are done, everyone moves again
+# (the review, 2026-12-14: one leaving stalled the others on "Done" until the DM's Next). True when
+# it changed.
+func _pace_check() -> bool:
+	if role != "host" or not pace_on() or walk_on():
+		return false
+	var order := walk_order()
+	var was := JSON.stringify(pace)
+	pace.done = (pace.get("done", []) as Array).filter(func(d): return d in order)
+	if order.size() and order.all(func(d): return d in pace.done):
+		_pace_next()
+	return JSON.stringify(pace) != was
 
 # The Freeze changed here: the locks redraw; a player sees the strip (it lets touches through).
 func _frozen_here() -> void:
@@ -2325,6 +2379,7 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			_held_quiet = true
 			_fight_apply_one(from, op, tokens)  # the running fight's too
 			_held_quiet = false
+		var was_held := JSON.stringify(held)
 		for k in ks:
 			if k < 0:
 				continue
@@ -2336,7 +2391,13 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			held[k] = fight
 			fight = run
 		if ks != [-1]:
-			_fight_send()
+			# A waiting fight the DM took its last player out of: over (as when they walk out).
+			var hf: Dictionary = held[ks[0]] if o == "remove" and ks.size() == 1 and int(ks[0]) >= 0 else {}
+			if not hf.is_empty() and not Fight.has_players(hf):
+				held.erase(hf)
+				_close_fight(hf, "Nobody's left in %s: it's over." % Fight.label(hf))
+			if JSON.stringify(held) != was_held or o == "spell_end":
+				_fight_send()
 			return
 	_fight_apply_one(from, op, tokens)
 
@@ -2617,7 +2678,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 		"remove":
 			if not dm_ok:
 				return
-			Fight.remove(fight, id, true)
+			Fight.remove(fight, id, true, _down_ids())
 		"join":
 			# The DM brings a token into the fight (the hold menu's Into the fight: someone outside its
 			# room, or one taken out): a monster rolls at once, a player is asked.
@@ -2706,10 +2767,14 @@ func _fight_send() -> void:
 		return  # a waiting fight's op: sent once it's back in its place
 	if not in_fight():
 		held = []  # no fight runs: none waits
+	_free_fight_check()
 	if role == "host":
 		for pid in peers:
 			if peers[pid].state == "in":
 				_send_to(peers[pid], {"t": "fight", "f": fight, "held": held})
+		if _pace_check():
+			_send_players()
+			_walk_here()
 	_conds_sent = ""  # say this device's conditions again (a new fight)
 	fight_changed.emit()
 	_wait_note()
@@ -2775,7 +2840,9 @@ func _fight_follow() -> void:
 					busy.merge(Fight.ids_in(g))
 			var before := Fight.ids_in(f)
 			var left := []
-			if Fight.follow_tokens(f, toks, device_id(), func(tk): return Fight.in_area(area, rooms, tk), left, busy):
+			# Its room gone: those in it stay, and nobody walks in or out (the room can't say).
+			var inside := (func(tk): return before.has(str(tk.get("id", "")))) if Fight.area_gone(area, rooms) else (func(tk): return Fight.in_area(area, rooms, tk))
+			if Fight.follow_tokens(f, toks, device_id(), inside, left, busy, _down_ids()):
 				any = true
 				for x in left:
 					lefts.append([f, x])
@@ -3370,7 +3437,7 @@ func let_in(id: int, yes: bool, as_dm := false) -> void:
 		_send_to(p, {"t": "log_all", "list": combat_log})
 	if in_fight():
 		_fight_follow()
-		_send_to(p, {"t": "fight", "f": fight})
+		_send_to(p, {"t": "fight", "f": fight, "held": held})  # the waiting fights too (a phone back from away)
 	if claim.get("on", false):
 		_send_to(p, {"t": "claim", "c": claim})
 	_send_players()
@@ -3620,6 +3687,8 @@ func _send_pics() -> void:
 			_send_to(peers[id], {"t": "pics", "pics": out})
 
 func _send_players() -> void:
+	if _pace_check():
+		_walk_here()
 	var list := players()
 	house_rule("potion")  # the host's table rules, read from its settings the first time
 	for id in peers:
@@ -4502,13 +4571,15 @@ func _guest_message(m: Dictionary) -> void:
 			if (m.get("frozen", false) == true) != frozen:
 				frozen = m.get("frozen", false) == true
 				_frozen_here()
+			# Compared as kept here: the wire's numbers come as floats, so the message itself never
+			# matched, and every players message redrew the map (the review, 2026-12-14).
 			var wk: Dictionary = m.get("walk", {}) if m.get("walk") is Dictionary else {}
-			if JSON.stringify(wk) != JSON.stringify(walk):
-				walk = {"on": true, "cur": str(wk.get("cur", "")).left(40), "n": int(wk.get("n", 0)), "seen": (wk.get("seen", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if wk.get("seen") is Array else []} if wk.get("on", false) == true else {}
-				_walk_here()
+			var nw: Dictionary = {"on": true, "cur": str(wk.get("cur", "")).left(40), "n": int(wk.get("n", 0)), "seen": (wk.get("seen", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if wk.get("seen") is Array else []} if wk.get("on", false) == true else {}
 			var pc: Dictionary = m.get("pace", {}) if m.get("pace") is Dictionary else {}
-			if JSON.stringify(pc) != JSON.stringify(pace):
-				pace = {"on": true, "n": int(pc.get("n", 0)), "done": (pc.get("done", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if pc.get("done") is Array else []} if pc.get("on", false) == true else {}
+			var np: Dictionary = {"on": true, "n": int(pc.get("n", 0)), "done": (pc.get("done", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if pc.get("done") is Array else []} if pc.get("on", false) == true else {}
+			if JSON.stringify(nw) != JSON.stringify(walk) or JSON.stringify(np) != JSON.stringify(pace):
+				walk = nw
+				pace = np
 				_walk_here()
 			if was != _dm and not is_dm():
 				sheets = {}  # not the DM any more: the players' sheets go
@@ -4571,6 +4642,7 @@ func _guest_message(m: Dictionary) -> void:
 			var was_held := held
 			fight = m.get("f", {}) if m.get("f") is Dictionary else {}
 			held = (m.get("held", []) as Array).filter(func(x): return x is Dictionary).slice(0, 500) if m.get("held") is Array and in_fight() else []
+			_free_fight_check()
 			_conds_sent = ""
 			fight_changed.emit()
 			_wait_note()
@@ -4720,6 +4792,12 @@ func _leave_quietly() -> void:
 	role = ""
 	_sync_edition()
 	held = []
+	# The table ended: its Turns and Speed too (the review, 2026-12-14: the bar stayed, as the DM's).
+	walk = {}
+	pace = {}
+	free_turn = {}
+	_was_waiting = false
+	walk_changed.emit()
 	if not fight.is_empty():
 		fight = {}  # the table ended: its fight too (the tracker and turn strip go)
 		fight_changed.emit()
@@ -4773,6 +4851,7 @@ func stop() -> void:
 	walk = {}
 	pace = {}
 	free_turn = {}
+	_was_waiting = false
 	dm = ""
 	_dm = ""
 	aim_show = ""

@@ -17,8 +17,8 @@ const GO_IN := 5  # seconds before Go swaps by itself
 # Every fight on the table: the running one first, then the waiting ones (none: one fight or none).
 static func fights(map) -> Array:
 	var net = TableNet.running(map.get_tree()) if map.is_inside_tree() else null
-	if net == null or not net.in_fight() or net.held.is_empty() or not map._dm_here():
-		return []
+	if net == null or not net.in_fight() or net.held.is_empty() or not map._dm_here() or not map._table_map(map.current()):
+		return []  # (peeking at another map: not on its picture)
 	return [net.fight] + net.held
 
 static func _text(f: Dictionary, running: bool) -> String:
@@ -108,8 +108,8 @@ static func watch(map) -> void:
 	var r := int(net.fight.get("round", 0)) if id != "" else 0
 	map.set_meta("fc_seen", [id, r])
 	var card: Control = map.get_node_or_null("RoundOver")
-	if card != null and str(card.get_meta("fight", "")) != id:
-		card.queue_free()  # the DM went elsewhere (or the fight ended)
+	if card != null and (str(card.get_meta("fight", "")) != id or r < int(card.get_meta("round", 0))):
+		card.queue_free()  # the DM went elsewhere, the fight ended, or Undo took the round back
 		card = null
 	if id == "" or id != str(seen[0]) or r <= int(seen[1]) or int(seen[1]) <= 0 or fights(map).is_empty() or not net.swap_rounds:
 		return
@@ -133,6 +133,8 @@ static func _round_over(map, net, was_round: int) -> void:
 	card.name = "RoundOver"
 	card.custom_minimum_size.x = minf(380.0 * K.S, map.size.x - 24 * K.S)
 	card.set_meta("fight", str(net.fight.get("id", "")))
+	card.set_meta("round", int(net.fight.get("round", 0)))
+	card.set_meta("cc_stay", true)  # through a map refresh (a move during the countdown)
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	var left := [GO_IN]
 	var go := func():

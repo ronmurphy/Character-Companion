@@ -93,6 +93,14 @@ static func start(tokens: Array, host_dev: String, ids: Array = [], area := {}, 
 				_insert(f, e)
 	return f
 
+# The fight's room is gone (the DM erased it, or merged it into another): its area can't say who's
+# inside any more (the review, 2026-12-14: everyone 'walked out' and the fight ended on the next move).
+static func area_gone(area: Dictionary, rooms: Array) -> bool:
+	if area.is_empty() or area.get("box") is Array:
+		return false
+	var rid := str(area.get("room", ""))
+	return rid == "" or not rooms.any(func(rm): return rm is Dictionary and str(rm.get("id", "")) == rid)
+
 # Whether a token stands in the fight's area (its middle in the room, inner rooms not counted, or
 # in the box). rooms: the map's (core/walls.gd rooms_of).
 static func in_area(area: Dictionary, rooms: Array, tk: Dictionary) -> bool:
@@ -119,7 +127,7 @@ static func in_area(area: Dictionary, rooms: Array, tk: Dictionary) -> bool:
 # archer in the doorway) stays until they've been in. Monsters stay (the DM moves them: a chase).
 # left: those who walked out are added to it. busy: ids in another fight (the party split, more
 # than one fight at once): they don't join this one. True when something changed.
-static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside := Callable(), left: Array = [], busy := {}) -> bool:
+static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside := Callable(), left: Array = [], busy := {}, skip: Array = []) -> bool:
 	if not f.get("on", false):
 		return false
 	var ids := {}
@@ -158,11 +166,11 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 						f["went"] = []
 					f.went.append(e)
 					left.append(e)
-					remove(f, str(e.id))
+					remove(f, str(e.id), false, skip)
 					changed = true
 	for e in f.list.duplicate():
 		if not ids.has(str(e.id)):
-			remove(f, str(e.id))
+			remove(f, str(e.id), false, skip)
 			changed = true
 	return changed
 
@@ -261,7 +269,7 @@ static func move_to(f: Dictionary, id: String, to: int) -> void:
 # Out of the fight. keep_out (the DM's Take out of the fight): it stays out while its token is on
 # the map, rather than joining again with the next move (a player who left the table and comes
 # back joins again).
-static func remove(f: Dictionary, id: String, keep_out := false) -> void:
+static func remove(f: Dictionary, id: String, keep_out := false, skip: Array = []) -> void:
 	if keep_out:
 		if not (f.get("out") is Array):
 			f["out"] = []
@@ -271,8 +279,20 @@ static func remove(f: Dictionary, id: String, keep_out := false) -> void:
 	if i < 0:
 		return
 	if str(f.cur) == id:
-		var l: Array = f.list
-		f.cur = str(l[(i + 1) % l.size()].id) if l.size() > 1 else ""
+		# The turn goes on as Next would take it: past a monster that's down or one not rolled yet;
+		# past the end of the list, a new round (the review, 2026-12-14: the last one walking out on
+		# their turn wrapped to the first in the same round, whose turn was already spent).
+		var takers := _turn_takers(f, skip).filter(func(e): return str(e.id) != id)
+		var nxt := ""
+		for k in range(i + 1, f.list.size()):
+			if f.list[k] in takers:
+				nxt = str(f.list[k].id)
+				break
+		if nxt == "" and takers.size():
+			nxt = str(takers[0].id)
+			if int(f.get("round", 0)) > 0:
+				f.round = int(f.round) + 1
+		f.cur = nxt
 	f.list.remove_at(i)
 
 # Who takes turns: rolled, and not a monster that's down (skip: ids of tokens at 0 HP).

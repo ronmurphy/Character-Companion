@@ -171,16 +171,22 @@ static func can_reach(tree: SceneTree, target_id: String, reach_ft: int) -> bool
 # asked again for the same two (told).
 static var _told := {}
 
+# Those fighting in another room's fight than my token's (the party split): never beside me for this.
+static func _away(tree: SceneTree, me: Dictionary) -> Dictionary:
+	var net = tree.root.get_node_or_null("TableNet") if tree != null else null
+	return net.elsewhere_ids(str(me.get("id", ""))) if net != null and net.has_method("elsewhere_ids") else {}
+
 static func threat_near(tree: SceneTree, target_id: String) -> Dictionary:
 	var f := table_toks(tree)
 	if f.mine < 0 or target_id == "":
 		return {}
 	var me: Dictionary = f.toks[f.mine]
 	var walls := walls_of(f)
+	var away := _away(tree, me)
 	var best := {}
 	var best_d := 2
 	for tk in f.toks:
-		if not (tk is Dictionary) or not _monster(tk) or str(tk.get("id", "")) == "":
+		if not (tk is Dictionary) or not _monster(tk) or str(tk.get("id", "")) == "" or away.has(str(tk.get("id", ""))):
 			continue
 		if tk.has("hp") and int(tk.hp) <= 0:
 			continue
@@ -204,9 +210,10 @@ static func beside_count(tree: SceneTree) -> int:
 		return 0
 	var me: Dictionary = f.toks[f.mine]
 	var walls := walls_of(f)
+	var away := _away(tree, me)
 	var n := 0
 	for tk in f.toks:
-		if tk is Dictionary and _monster(tk) and str(tk.get("id", "")) != "" and not (tk.has("hp") and int(tk.hp) <= 0) \
+		if tk is Dictionary and _monster(tk) and str(tk.get("id", "")) != "" and not away.has(str(tk.get("id", ""))) and not (tk.has("hp") and int(tk.hp) <= 0) \
 				and gap(me, tk) <= 1 and not walled(walls, me, tk):
 			n += 1
 	return n

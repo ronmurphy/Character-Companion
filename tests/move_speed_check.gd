@@ -126,6 +126,31 @@ func _initialize() -> void:
 	net._walk_apply("devD", "give", me)
 	ok("the move back to you: your whole speed again", net.free_left(kit) == 30)
 
+	# ---- the review, 2026-12-14: the first move, the DM's drag, a fight in between ----
+	net.free_turn = {}
+	var c0 := int(tk.c)
+	mv._drop(tk, Vector2i(c0 + 2, 2))  # the first step of this move: 10 ft
+	ok("6. the first move: Reset's square is where it began", net.free_turn.get("from") == [c0, 2], net.free_turn)
+	var dm_put := Vector2i(c0 + 4, 6)
+	tk.c = dm_put.x  # the DM drags Bram
+	tk.r = dm_put.y
+	mv._drop(tk, Vector2i(dm_put.x + 1, dm_put.y))  # one more step: 5 ft
+	r = WalkBar.row(net, t, false, func(c: int, rr: int): mv.turn_reset_token(c, rr))
+	root.add_child(r)
+	tap(r.find_child("WalkReset", true, false))
+	r.free()
+	ok("6. Reset after the DM's drag: where the DM put him, not before it", int(tk.c) == dm_put.x and int(tk.r) == dm_put.y, [tk.c, tk.r])
+	mv._drop(tk, Vector2i(dm_put.x + 2, dm_put.y))
+	net.fight = {"on": true, "id": "f0", "round": 1, "cur": "w", "list": [{"id": "w", "name": "Wolf", "dev": "", "init": 15, "tie": 12, "conds": []},
+		{"id": "me", "name": "Bram", "dev": me, "init": 10, "tie": 10, "conds": []}]}
+	net._fight_send()
+	net.fight = {}
+	net._fight_send()
+	ok("6. a fight in between: a whole speed after it, from where he stands", net.free_left(kit) == 30 and net.my_free_move().get("from") == [int(tk.c), int(tk.r)], [net.free_left(kit), net.free_turn])
+	net.frozen = true
+	ok("4. frozen: Reset does nothing", net.free_reset().is_empty())
+	net.frozen = false
+
 	# ---- in a fight: the fight's turns, not this ----
 	net.fight = {"on": true, "id": "f1", "round": 1, "cur": "w", "list": [{"id": "w", "name": "Wolf", "dev": "", "init": 15, "tie": 12, "conds": []},
 		{"id": "me", "name": "Bram", "dev": me, "init": 10, "tie": 10, "conds": []}]}

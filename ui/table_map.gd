@@ -378,6 +378,7 @@ func _can_stand(net, q: Vector2i, me: Dictionary) -> bool:
 func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 	var rec: Dictionary = net.host_rec()
 	var was := Vector2i(int(me.c), int(me.r))
+	net.free_start()  # Speed: the move begins where it stands (a DM's drag seen) before it goes
 	me.c = at.x
 	me.r = at.y
 	MP.touch(rec)

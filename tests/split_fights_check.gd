@@ -177,6 +177,17 @@ func _initialize() -> void:
 	FightChips.watch(mv)
 	var card: Control = mv.find_child("RoundOver", true, false)
 	ok("round 1 over here: the card, the next fight named", card != null and _said(card, "Round 1 is over here.") and _said(card, "Next: Bram's fight, round 1."))
+	# The review, 2026-12-14: a map refresh during the countdown, and the DM's Undo.
+	mv._refresh_body()
+	await process_frame
+	ok("12. a map refresh during the countdown keeps the card", mv.find_child("RoundOver", true, false) != null)
+	net.fight.round = 1  # Undo takes the round back
+	FightChips.watch(mv)
+	await process_frame
+	ok("12. Undo: the round back, the card goes (no swap when it runs out)", mv.find_child("RoundOver", true, false) == null)
+	net.fight.round = 2
+	FightChips.watch(mv)
+	card = mv.find_child("RoundOver", true, false)
 	tap(card.find_child("RoundStay", true, false))
 	await process_frame
 	ok("Stay here: the card goes, the fight stays", mv.find_child("RoundOver", true, false) == null and str(net.fight.id) == fa)
