@@ -102,6 +102,7 @@ func _initialize() -> void:
 	r.free()
 	net._walk_apply(me, "off", "")
 	ok("Turns off: everyone moves again", not net.walk_on() and net._may_walk("devE") and not WalkBar.shows(net))
+	await _bar_check(net, me, t)
 	# A player's phone hears it.
 	net.role = "guest"
 	net.peers = {}
@@ -120,6 +121,59 @@ func _initialize() -> void:
 	net.free()
 	print("walk_turns_check: %d failed" % failed)
 	quit(1 if failed else 0)
+
+# What WalkBar.put needs of the map.
+class FakeMap extends Control:
+	var t := {}
+	var avoid := Rect2()
+	func current() -> Dictionary:
+		return {}
+	func _table_map(_rec) -> bool:
+		return true
+	func turn_reset_token(_c: int, _r: int) -> void:
+		pass
+
+func _walk_bars(map: Control) -> Array:
+	return map.get_children().filter(func(c): return c.has_meta("cc_walk") and not c.is_queued_for_deletion())
+
+# The boxes in a bar: the one seen, and the next one while it's made.
+func _boxes(bar: Node) -> Array:
+	return bar.get_children().filter(func(c): return c is PanelContainer and not c.is_queued_for_deletion())
+
+# The DM's bar on the map (the user, 2026-12-13: "i will briefly see a modal flash"): a new box was
+# measured before it had its width, so it showed big over the map for a frame. Now a new box comes in
+# out of sight and is seen the frame after; the one that's there stays, and is swapped for the new line
+# only once that is ready; with nothing changed, put leaves it alone.
+func _bar_check(net, me: String, t: Dictionary) -> void:
+	await process_frame  # the tree is running: nodes are in it
+	net._walk_apply(me, "on", "")
+	var map := FakeMap.new()
+	map.t = t
+	map.size = Vector2(1200, 800)
+	root.add_child(map)
+	WalkBar.put(map)
+	var bars: Array = _walk_bars(map)
+	var first: Control = _boxes(bars[0])[0] if bars.size() == 1 and _boxes(bars[0]).size() == 1 else null
+	ok("Turns on: one bar, its box not seen yet", first != null and first.modulate.a == 0.0, bars.size())
+	for i in 3:
+		await process_frame
+	ok("a frame on: it's seen, at its own height, low on the map", first != null and first.modulate.a == 1.0 and first.size.y < 200 and first.position.y > 600, [first.modulate.a, first.size, first.position] if first != null else "none")
+	WalkBar.put(map)
+	await process_frame
+	ok("put again, nothing changed: the same bar and box, no new one", _walk_bars(map) == bars and _boxes(bars[0]) == [first])
+	net._walk_apply(me, "give", "devE")
+	WalkBar.put(map)
+	var boxes: Array = _boxes(bars[0])
+	ok("the move passed on: the old box stays seen while the new one is made", boxes.size() == 2 and first.modulate.a == 1.0 and boxes[1].modulate.a == 0.0, boxes.map(func(b): return b.modulate.a))
+	for i in 3:
+		await process_frame
+	boxes = _boxes(bars[0])
+	ok("a frame on: the new box is seen and the old one gone", boxes.size() == 1 and boxes[0] != first and boxes[0].modulate.a == 1.0 and _said(boxes[0], "Eri's move"), boxes.size())
+	net._walk_apply(me, "off", "")
+	WalkBar.put(map)
+	await process_frame
+	ok("Turns off: the bar goes", _walk_bars(map).is_empty())
+	map.free()
 
 func _said(n: Node, text: String) -> bool:
 	return n.find_children("*", "Label", true, false).any(func(l): return text in str(l.text))

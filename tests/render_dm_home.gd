@@ -4,7 +4,9 @@
 # on the map's roster, on All with its stars, a phone on its side and upright), dm-enc-pick | dm-enc-tab | dm-enc-edit |
 # dm-enc-place | dm-enc-place-phone | dm-enc-place-top (its bar steps down off a room at the top) | dm-enc-kept | dm-enc-in (encounters: ui/enc_place.gd),
 # dm-room-pick | dm-room-pick-phone (Fight!'s room: ui/fight_pick.gd), dm-walk | dm-walk-speed (hosting with Turns on / Moves: Speed: ui/walk_bar.gd; run it on
-# its own: it hosts), dm-split | dm-split-round (a fight in each room: ui/fight_chips.gd; each on its own). Needs a window (godot-offscreen.sh):
+# its own: it hosts), dm-split | dm-split-round (a fight in each room: ui/fight_chips.gd; each on its own),
+# dm-flash-fight | dm-flash-fight-atk | dm-flash-walk (the DM's laptop screen with its column, hosting with Eri and Jenna: every frame
+# after Jenna's End turn, or after Turns, saved as dm-flash-*-N.png, to find what shows for a frame or two). Needs a window (godot-offscreen.sh):
 #   godot --path app -s res://tests/render_dm_home.gd -- OUT CHARACTER_JSON MAP_JPG [SHOT...]
 extends SceneTree
 
@@ -37,6 +39,9 @@ func _run() -> void:
 	if a.size() > 3:
 		shots = a.slice(3)
 	for shot in shots:
+		if shot.begins_with("dm-flash"):
+			await _flash(shot, out)
+			continue
 		var vp := SubViewport.new()
 		vp.size = Vector2i(int(412 * K.S), int(915 * K.S)) if not (shot in ["dm-map", "dm-roster-phone", "dm-enc-place-phone", "dm-enc-place-top", "dm-room-pick-phone"] or shot.begins_with("dm-fight")) else Vector2i(int(915 * K.S), int(412 * K.S))
 		if shot.begins_with("dm-fight") or shot in ["dm-roster", "dm-roster-all", "dm-enc-pick", "dm-enc-place", "dm-enc-kept", "dm-enc-in", "dm-room-pick", "dm-walk", "dm-walk-tap", "dm-walk-speed", "dm-split", "dm-split-round"]:
@@ -243,3 +248,123 @@ func _run() -> void:
 		vp.queue_free()
 		await process_frame
 	quit()
+
+# The DM's laptop screen, hosting with Eri and Jenna in; every frame after a change saved, to see what
+# shows for a frame or two and then goes (the user, 2026-12-13: "something flash quick on the DM
+# screen" when Jenna ended her turn, and "a modal flash" when the DM tapped Turns).
+# dm-flash-fight: Jenna's turn, then her End turn reaches the host (the goblin is next, nobody to attack yet);
+# dm-flash-fight-turns: the same with Turns on (Bo, outside the fight, has the move); dm-flash-walk: no fight, the DM
+# turns Turns on; dm-flash-walk-next: Turns on, then the DM gives Jenna the move.
+func _flash(shot: String, out: String) -> void:
+	var DmDock := load("res://ui/dm_dock.gd")
+	var Fight := load("res://core/fight.gd")
+	DmDock.PREFS = out.path_join("app.cfg")  # never the app's own
+	DmDock._memo = {}
+	load("res://ui/map_menu.gd").hint_file = out.path_join("menu-hint.cfg")  # the hint was seen long ago
+	var hf := FileAccess.open(out.path_join("menu-hint.cfg"), FileAccess.WRITE)
+	hf.store_string("[map]\n\nmenu_seen=true\n")
+	hf.close()
+	var st = load("res://core/storage.gd").new(out.path_join("chars"))
+	var vp := SubViewport.new()
+	vp.size = Vector2i(int(1200 * K.S), int(800 * K.S))  # a laptop tall enough for the DM's column
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(vp)
+	var c: Control = DmHome.new().setup(st)
+	c.size = Vector2(vp.size)
+	vp.add_child(c)
+	var tu: Control = load("res://ui/turn_ui.gd").new()  # over every screen, as main.gd has it
+	vp.add_child(tu)
+	tu.set_character({}, DmHome.dm_theme(c.dm))
+	tu.active = true
+	await process_frame
+	var net = load("res://core/table_net.gd").get_net(self)
+	c._host()  # Host a table, as the DM's button does: the map opens on it
+	await process_frame
+	var Walls = load("res://core/walls.gd")
+	var rec: Dictionary = c.mv.current()
+	var ra: Dictionary = Walls.new_room(Walls.box_pts(Vector2(2, 2), Vector2(9, 9)))
+	var rb: Dictionary = Walls.new_room(Walls.box_pts(Vector2(9, 3), Vector2(16, 10)))
+	rec["rooms"] = [ra, rb]
+	rec.tokens = [{"name": "Goblin", "art": "goblin", "color": "#3a8a3a", "c": 5, "r": 5, "id": "g", "hp": 7},
+		{"name": "Bandit", "art": "bandit", "c": 7, "r": 7, "id": "b", "hp": 11},
+		{"name": "Eri", "owner": "devE", "color": "#5a96e6", "c": 3, "r": 3, "id": "e"},
+		{"name": "Jenna", "owner": "devJ", "color": "#5aa3a4", "c": 6, "r": 4, "id": "j"}]
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.peers = {1: {"tcp": null, "out": [], "device": "devE", "name": "Eri's phone", "char": "Eri", "state": "in"},
+		2: {"tcp": null, "out": [], "device": "devJ", "name": "Jenna's phone", "char": "Jenna", "state": "in"}}
+	if shot.contains("turns"):
+		net.peers[3] = {"tcp": null, "out": [], "device": "devB", "name": "Bo's phone", "char": "Bo", "state": "in"}  # no token: out of the fight
+	net.share(rec)
+	c.mv.refresh()
+	for k in 6:
+		await process_frame
+	if shot.contains("turns") or shot == "dm-flash-walk-next":
+		net.walk_op("on")  # the DM turned Turns on earlier
+		for k in 10:
+			await process_frame
+	if not shot.begins_with("dm-flash-walk"):
+		c.mv._start_fight()
+		for k in 4:
+			await process_frame
+		for p in [["j", 18], ["g", 15], ["e", 12], ["b", 9]]:
+			Fight.set_init(net.fight, p[0], p[1])
+		net._fight_send()
+		await process_frame
+		net.fight_op({"op": "next"})  # Begin: Jenna first
+	# Let it settle (the card, the turn order, the bars), then a quiet picture of how it stands.
+	for k in 40:
+		await process_frame
+	await RenderingServer.frame_post_draw
+	vp.get_texture().get_image().save_png(out.path_join(shot + "-before.png"))
+	if shot == "dm-flash-fight-atk":
+		# Jenna's attack on the goblin comes to the DM's screen (a hit card).
+		net._attack_ui({"id": "a1", "dev": "devJ", "attack": "Longsword", "to": "Goblin", "to_id": "g", "roll": 17, "dmg": 6, "type": "slashing", "who": "Jenna"})
+		for k in 30:
+			await process_frame
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(out.path_join(shot + "-hit.png"))
+	print("BEFORE ", _flash_look(c, tu))
+	# As it comes in the app: in the table's own _process (the last node of the tree), after every
+	# screen has had its frame's _process, and before the frame is drawn.
+	var late := Late.new()
+	root.add_child(late)
+	if shot == "dm-flash-walk":
+		late.fn = func(): net.walk_op("on")  # the DM taps Turns
+	elif shot == "dm-flash-walk-next":
+		late.fn = func(): net.walk_op("give", "devJ")  # the DM gives Jenna the move
+	else:
+		late.fn = func(): net._fight_apply("devJ", {"op": "next"})  # Jenna's End turn reaches the host
+	for k in 14:
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(out.path_join("%s-%02d.png" % [shot, k]))
+		print("FRAME %02d " % k, _flash_look(c, tu))
+	net.fight = {}
+	net.walk = {}
+	late.queue_free()
+	vp.queue_free()
+	await process_frame
+
+# Where the parts of the DM's screen are this frame (global rects), to read beside the pictures.
+func _flash_look(c: Control, tu: Control) -> String:
+	var parts := {"tracker": tu._tracker, "strip": tu._strip, "tu_pop": tu._pop, "card": c.mv._card_node,
+		"mv_pop": c.mv._pop_node, "bar": c.mv._bar}
+	for w in c.mv.get_children():  # every walk bar there is, the ones going too
+		if w.has_meta("cc_walk"):
+			parts["walk%s%s" % [w.get_index(), "(going)" if w.is_queued_for_deletion() else ""]] = w.get_child(0) if w.get_child_count() else null
+	var s := []
+	for k in parts:
+		var n = parts[k]
+		if n != null and is_instance_valid(n) and n is Control and n.is_inside_tree():
+			var r: Rect2 = n.get_global_rect()
+			s.append("%s=%s%s%s" % [k, "" if n.is_visible_in_tree() else "(hidden)", "" if n.modulate.a >= 1.0 else "(a=%.1f)" % n.modulate.a, [int(r.position.x), int(r.position.y), int(r.size.x), int(r.size.y)]])
+	s.append("sel=%d mv_kids=%d tu_kids=%d" % [c.mv._sel, c.mv.get_child_count(), tu.get_child_count()])
+	return " ".join(s)
+
+# Runs `fn` once, from its own _process: it is the last node of the tree, as the table is.
+class Late extends Node:
+	var fn := Callable()
+	func _process(_d: float) -> void:
+		if fn.is_valid():
+			var f := fn
+			fn = Callable()
+			f.call()

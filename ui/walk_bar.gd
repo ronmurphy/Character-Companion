@@ -12,22 +12,32 @@ const Fight := preload("res://core/fight.gd")
 const Rules := preload("res://core/engine.gd")
 
 var mv
-var _panel: Control
+var _panel: Control  # the box on the screen
+var _next: Control  # its replacement: laid out out of sight, swapped in by _process
 
-# The map's bar, made again (or taken away: Turns off, or this player in the fight).
+# The map's bar: there while it shows, taken away when it doesn't (Turns off, or this player in the
+# fight). The one that's there stays, and makes its line again only when what it shows changed (the
+# map's top bar is built again for all sorts of reasons, and each time the box flashed big for a frame:
+# the user, 2026-12-13, "a modal flash").
 static func put(map) -> void:
-	for c in map.get_children():
-		if c.has_meta("cc_walk"):
-			c.queue_free()
 	var net = TableNet.running(map.get_tree()) if map.is_inside_tree() else null
-	if not shows(net) or not map._table_map(map.current()):
+	var want: bool = shows(net) and map._table_map(map.current())
+	var bar = null
+	for c in map.get_children():
+		if c.has_meta("cc_walk") and not c.is_queued_for_deletion():
+			if want and bar == null:
+				bar = c
+			else:
+				c.queue_free()
+	if not want:
 		return
-	var w = load("res://ui/walk_bar.gd").new()
-	w.set_meta("cc_walk", true)
-	w.name = "WalkBar"
-	w.mv = map
-	map.add_child(w)
-	w._build()
+	if bar == null:
+		bar = load("res://ui/walk_bar.gd").new()
+		bar.set_meta("cc_walk", true)
+		bar.name = "WalkBar"
+		bar.mv = map
+		map.add_child(bar)
+	bar.refresh()
 
 # Whether this device sees it: Turns or Speed on (core/table_net.gd pace), and the DM, or a player
 # outside a fight.
@@ -136,23 +146,40 @@ static func _pace_row(net, t: Dictionary, narrow: bool, put_back: Callable) -> C
 		out.add_child(K.center_v(b))
 	return out
 
+# What the box shows, and how (the narrow one has no second line), to make it again when it changes.
+func _want_key(net) -> String:
+	return state_key(net) + ("|narrow" if mv.size.y < 560 * K.S else "")
+
+# The line again if what it shows changed, or if there's no box yet.
+func refresh() -> void:
+	var net = TableNet.running(get_tree())
+	if net != null and (not (is_instance_valid(_panel) or is_instance_valid(_next)) or _want_key(net) != _key):
+		_build()
+
+# A new box, not seen yet. Its wrapped lines are measured before the box has its width, so for the
+# first frame it is very tall (the user, 2026-12-13: "a modal flash", the box big over the map, then
+# down at the bottom). It's laid out out of sight, and _process puts it where it goes next frame,
+# when it has its real size; the one on the screen stays until then.
 func _build() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var net = TableNet.running(get_tree())
 	var t: Dictionary = mv.t
 	var narrow: bool = mv.size.y < 560 * K.S
-	_key = state_key(net)
+	_key = _want_key(net)
 	var m = mv
-	_panel = K.P({"fill": Color(t.sheet.fill, 0.96), "radius": 14, "border": t.accent, "bw": 1.5, "shadow": true}, row(net, t, narrow, func(c: int, r: int): m.turn_reset_token(c, r)), [12, 6, 12, 6])
-	_panel.name = "WalkPanel"
-	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(_panel)
-	_place()
+	if is_instance_valid(_next):
+		_next.queue_free()
+	_next = K.P({"fill": Color(t.sheet.fill, 0.96), "radius": 14, "border": t.accent, "bw": 1.5, "shadow": true}, row(net, t, narrow, func(c: int, r: int): m.turn_reset_token(c, r)), [12, 6, 12, 6])
+	_next.name = "WalkPanel"
+	_next.mouse_filter = Control.MOUSE_FILTER_STOP
+	_next.modulate.a = 0.0
+	add_child(_next)
+	_place(_next)  # its width now: the lines wrap to it while it's laid out
 
 # At the bottom of the map, over the turn strip and the tracker, clear of a floating sheet.
-func _place() -> void:
-	if not is_instance_valid(_panel) or not is_instance_valid(mv):
+func _place(panel: Control) -> void:
+	if not is_instance_valid(panel) or not is_instance_valid(mv):
 		return
 	var left := 0.0
 	var right: float = mv.size.x
@@ -163,9 +190,9 @@ func _place() -> void:
 		else:
 			left = maxf(left, av.end.x)
 	var w := minf(right - left - 24 * K.S, 520.0 * K.S)
-	_panel.custom_minimum_size.x = w
-	_panel.reset_size()
-	_panel.position = Vector2(left + (right - left - w) / 2.0, _bottom() - _panel.get_combined_minimum_size().y)
+	panel.custom_minimum_size.x = w
+	panel.reset_size()
+	panel.position = Vector2(left + (right - left - w) / 2.0, _bottom() - panel.get_combined_minimum_size().y)
 
 func _bottom() -> float:
 	var bottom: float = mv.size.y - 12 * K.S
@@ -177,16 +204,22 @@ func _bottom() -> float:
 var _was := []
 var _key := ""
 func _process(_d: float) -> void:
-	if not is_instance_valid(mv) or not is_instance_valid(_panel):
+	if not is_instance_valid(mv):
 		return
-	var net = TableNet.running(get_tree())
-	if net != null and state_key(net) != _key:
-		# A move, Reset or Done: the line again (feet left, who's done).
-		_panel.queue_free()
-		_panel = null
-		_build()
+	if is_instance_valid(_next):
+		# Laid out since it was built: its lines have their width, so it measures right. Placed, seen,
+		# and it takes the old box's place.
+		_place(_next)
+		_next.modulate.a = 1.0
+		if is_instance_valid(_panel):
+			_panel.queue_free()
+		_panel = _next
+		_next = null
+	# A move, Reset or Done: the line again (feet left, who's done).
+	refresh()
+	if not is_instance_valid(_panel):
 		return
 	var now := [mv.size, mv.avoid, _panel.get_combined_minimum_size(), _bottom()]
 	if now != _was:
 		_was = now
-		_place()
+		_place(_panel)

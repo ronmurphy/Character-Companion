@@ -174,7 +174,7 @@ func refresh() -> void:
 
 func _refresh_body() -> void:
 	for c in get_children():
-		if c != _canvas and c != area_place and c != _fx_layer and c != _note_node and not (str(c.name) in DRAWERS):  # placing an area spell, the effects, a note (its Undo) and an open drawer stay
+		if c != _canvas and c != area_place and c != _fx_layer and c != _note_node and not (str(c.name) in DRAWERS) and not c.has_meta("cc_walk"):  # placing an area spell, the effects, a note (its Undo), an open drawer and the Turns box stay (WalkBar.put in _put_bar: it keeps or takes away its box; a new one was out of sight for a frame, a blink)
 			c.queue_free()
 	# The card stays open through a refresh (a player's move, an echo from the host), found by id.
 	var keep_id := str(_tokens()[_sel].get("id", "")) if _sel >= 0 and _sel < _tokens().size() else ""
