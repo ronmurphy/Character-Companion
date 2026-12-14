@@ -3,7 +3,7 @@
 # the table), dm-fight-down (every monster down), dm-roster | dm-roster-all | dm-roster-phone | dm-roster-upright (+ Token
 # on the map's roster, on All with its stars, a phone on its side and upright), dm-enc-pick | dm-enc-tab | dm-enc-edit |
 # dm-enc-place | dm-enc-place-phone | dm-enc-place-top (its bar steps down off a room at the top) | dm-enc-kept | dm-enc-in (encounters: ui/enc_place.gd),
-# dm-room-pick | dm-room-pick-phone (Fight!'s room: ui/fight_pick.gd), dm-walk (hosting with Turns on: ui/walk_bar.gd; run it on
+# dm-room-pick | dm-room-pick-phone (Fight!'s room: ui/fight_pick.gd), dm-walk | dm-walk-speed (hosting with Turns on / Moves: Speed: ui/walk_bar.gd; run it on
 # its own: it hosts), dm-split | dm-split-round (a fight in each room: ui/fight_chips.gd; each on its own). Needs a window (godot-offscreen.sh):
 #   godot --path app -s res://tests/render_dm_home.gd -- OUT CHARACTER_JSON MAP_JPG [SHOT...]
 extends SceneTree
@@ -39,7 +39,7 @@ func _run() -> void:
 	for shot in shots:
 		var vp := SubViewport.new()
 		vp.size = Vector2i(int(412 * K.S), int(915 * K.S)) if not (shot in ["dm-map", "dm-roster-phone", "dm-enc-place-phone", "dm-enc-place-top", "dm-room-pick-phone"] or shot.begins_with("dm-fight")) else Vector2i(int(915 * K.S), int(412 * K.S))
-		if shot.begins_with("dm-fight") or shot in ["dm-roster", "dm-roster-all", "dm-enc-pick", "dm-enc-place", "dm-enc-kept", "dm-enc-in", "dm-room-pick", "dm-walk", "dm-split", "dm-split-round"]:
+		if shot.begins_with("dm-fight") or shot in ["dm-roster", "dm-roster-all", "dm-enc-pick", "dm-enc-place", "dm-enc-kept", "dm-enc-in", "dm-room-pick", "dm-walk", "dm-walk-tap", "dm-walk-speed", "dm-split", "dm-split-round"]:
 			vp.size = Vector2i(int(1100 * K.S), int(700 * K.S))  # the laptop
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		root.add_child(vp)
@@ -114,7 +114,7 @@ func _run() -> void:
 					var rng := RandomNumberGenerator.new()
 					rng.seed = 5
 					EncPlace.start(c.mv, str(en.id)).bring(rng)
-		if shot.begins_with("dm-room") or shot == "dm-walk" or shot.begins_with("dm-split"):
+		if shot.begins_with("dm-room") or shot.begins_with("dm-walk") or shot.begins_with("dm-split"):
 			# Two rooms: Eri, a goblin and a bandit in the left one, two wolves next door, Jenna outside.
 			c._open_map()
 			await process_frame
@@ -156,15 +156,32 @@ func _run() -> void:
 				for k in 8:
 					await process_frame
 					c.mv._close_pop()  # the table's year (not this shot's)
-			elif shot == "dm-walk":
+			elif shot.begins_with("dm-walk"):
 				var net = load("res://core/table_net.gd").get_net(self)
 				net.host(c.dm, c._save)
 				net.process_mode = Node.PROCESS_MODE_DISABLED
 				net.peers = {1: {"tcp": null, "out": [], "device": "devE", "name": "Eri's phone", "char": "Eri", "state": "in"},
 					2: {"tcp": null, "out": [], "device": "devJ", "name": "Jenna's phone", "char": "Jenna", "state": "in"}}
 				net.share(rec)
-				net.walk = {"on": true, "cur": "devE"}
+				if shot == "dm-walk":
+					net.walk = {"on": true, "cur": "devE"}
+				if shot == "dm-walk-speed":
+					net.pace = {"on": true, "n": 3, "done": ["devE"]}  # Moves: Speed, no Turns; Eri's done
 				c.mv.refresh()
+				if shot == "dm-walk-tap":
+					# The DM taps Turns: each of the frames after it (the user, 2026-12-13: "a modal flash").
+					for k in 10:
+						await process_frame
+						c.mv._close_pop()
+					var tc: Control = c.mv.find_child("TurnsChip", true, false)
+					for down in [true, false]:
+						var ev := InputEventMouseButton.new()
+						ev.button_index = MOUSE_BUTTON_LEFT
+						ev.pressed = down
+						tc.gui_input.emit(ev)
+					for k in 4:
+						await RenderingServer.frame_post_draw
+						vp.get_texture().get_image().save_png(out.path_join("dm-walk-tap-%d.png" % k))
 			else:
 				var FightPick = load("res://ui/fight_pick.gd")
 				var EncPlace = load("res://ui/enc_place.gd")

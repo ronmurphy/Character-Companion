@@ -89,6 +89,8 @@ func _ready() -> void:
 		net.fight_changed.connect(_on_turn)
 		net.sheets_changed.connect(_on_turn)  # a player's sheet: Invisible outside a fight fades its token
 		net.walk_changed.connect(_on_changed)  # the DM's Turns (ui/walk_bar.gd): whose move it is
+		net.walk_changed.connect(_on_turn)  # the DM's Speed: the lit squares again
+		net.pace_changed.connect(_on_changed)  # your feet outside a fight: the line again
 		net.fight_changed.connect(_on_changed)  # (one in the fight takes the fight's turns instead)
 	_on_changed()
 	_on_map()
@@ -103,7 +105,7 @@ func _on_changed() -> void:
 	var waits: Array = net.waiting() if host else []
 	var walking: bool = WalkBar.shows(net)
 	var key := "%s|%s|%s|%s|%d|%s" % [net.role, net.status, net.table_name, TablePanel.players_line(net), waits.size(),
-		(net.walk_mover() + "/" + ",".join(net.walk_order())) if walking else ""]
+		WalkBar.state_key(net) if walking else ""]
 	if key == _key:
 		return
 	_key = key
@@ -127,7 +129,7 @@ func _on_changed() -> void:
 	for w in TablePanel.waiting(net, t) if host else []:
 		_top.add_child(w)
 	if walking:
-		var wp := K.P({"fill": Color(t.sheet.fill, 0.96), "radius": 12, "border": t.accent, "bw": 1.5}, WalkBar.row(net, t, false), [12, 6, 12, 6])
+		var wp := K.P({"fill": Color(t.sheet.fill, 0.96), "radius": 12, "border": t.accent, "bw": 1.5}, WalkBar.row(net, t, false, func(c: int, r: int): _put_back(Vector2i(c, r))), [12, 6, 12, 6])
 		wp.name = "WalkPanel"
 		_top.add_child(wp)
 
@@ -301,7 +303,24 @@ func _start(net, zoom: bool) -> void:
 		if is_instance_valid(_dash):
 			var speed := int(Fight.turn_kit(net.ch, Rules.compute(net.ch)).get(mode, 0))
 			_set_dash(free_action, "Dash · +%d ft" % speed if speed > 0 else "Dash")
-	elif net.in_fight():
+	elif net.pace_counts() and net.act_block("move") == "":
+		# The DM's Speed outside a fight (core/table_net.gd pace): up to your speed, round the walls.
+		_free = false
+		var left: int = net.free_left(Fight.turn_kit(net.ch, Rules.compute(net.ch)))
+		var n := left / maxi(1, MP.feet(rec))
+		text = "Walk · %d ft left · tap a lit square" % left if n > 0 else "No movement left: Done, or Reset"
+		var walls: Array = Walls.of(rec)
+		var gw: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+		var can: Dictionary = Walls.reach(walls, from, n, int(gw.get("across", 0)), int(gw.get("down", 0))) if walls.size() else {}
+		for dx in range(-n, n + 1):
+			for dy in range(-n, n + 1):
+				var q := from + Vector2i(dx, dy)
+				if q != from and _can_stand(net, q, me) and (walls.is_empty() or can.has(q)):
+					_reach[q] = true
+		if zoom and n > 0:
+			_pic.show_squares(from - Vector2i(n, n), from + Vector2i(n, n))
+		_set_dash(false)
+	elif net.in_fight() and not net.my_entry().is_empty():
 		text = "Not your turn"
 	_pic.lit = _reach
 	_pic.lit_fly = net.in_fight() and net.is_my_turn() and str(net.my_turn().get("mode", "walk")) == "fly"
@@ -373,11 +392,32 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 	var jp: Dictionary = net.jump_now()
 	if not jp.is_empty() and Fight.squares_between(was, at) * MP.feet(rec) <= int(jp.ft):
 		net.jump_done()  # a teleport: no feet spent
-	elif net.is_my_turn():
+	elif net.is_my_turn() or net.pace_counts():
 		var gw: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
 		var steps: int = Walls.walk_steps(Walls.of(rec), was, at, int(gw.get("across", 0)), int(gw.get("down", 0)))
-		net.turn_moved(steps if steps >= 0 else Fight.squares_between(was, at), MP.feet(rec))
+		if net.is_my_turn():
+			net.turn_moved(steps if steps >= 0 else Fight.squares_between(was, at), MP.feet(rec))
+		else:
+			net.free_moved(steps if steps >= 0 else Fight.squares_between(was, at), MP.feet(rec))  # the DM's Speed
 	net.map_changed.emit()  # this picture and the sheet's map
+
+# Reset outside a fight (ui/walk_bar.gd): your token back where the move started, no feet counted.
+func _put_back(at: Vector2i) -> void:
+	var net = TableNet.running(get_tree())
+	var me := my_token(net) if net != null else {}
+	if me.is_empty():
+		return
+	me.c = at.x
+	me.r = at.y
+	var rec: Dictionary = net.host_rec()
+	MP.touch(rec)
+	net._saved()
+	if net.role == "host":
+		net.tokens_changed(rec)
+	else:
+		net.move_mine(MP.map_file(rec), at.x, at.y)
+	_stop()
+	net.map_changed.emit()
 
 # This device's own token, drawn in gold: {id: true}.
 static func _mine(net) -> Dictionary:

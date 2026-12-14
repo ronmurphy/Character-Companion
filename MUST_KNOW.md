@@ -86,6 +86,11 @@ using it. Reliability matters more than new features: a bad night can lose the t
   one exception is the DM's **Turns** (the owner, 2026-12-13: "players can always only move on
   their turn, even in free play"; `walk` in `core/table_net.gd`, `ui/walk_bar.gd`). With Turns
   on, outside a fight only moves wait: the players move one at a time, and Done passes the move on.
+  The DM's **Moves: Free | Speed** (the owner, 2026-12-13: "a simple slide toggle, free / speed, and
+  it works on either move even if turns is or is not enforced"; `pace` in `core/table_net.gd`): on
+  Speed, outside a fight a player moves up to their speed, with the blue squares and Reset as on a
+  fight turn. With Turns, a whole speed each time the move comes round; without, everyone at once,
+  and again once they've all tapped Done or the DM taps Next. The DM is never counted.
 - **A fight can be in one room** (the owner, 2026-12-13). Fight! asks where the fight is
   (`ui/fight_pick.gd`), and only the creatures there roll initiative. Anyone who comes into that
   room later joins; anyone the DM left out stays out (`core/fight.gd` `follow_tokens`). Players

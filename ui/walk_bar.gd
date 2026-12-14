@@ -8,6 +8,8 @@ extends Control
 
 const K := preload("res://ui/kit.gd")
 const TableNet := preload("res://core/table_net.gd")
+const Fight := preload("res://core/fight.gd")
+const Rules := preload("res://core/engine.gd")
 
 var mv
 var _panel: Control
@@ -27,14 +29,43 @@ static func put(map) -> void:
 	map.add_child(w)
 	w._build()
 
-# Whether this device sees it: Turns on, and the DM, or a player taking turns.
+# Whether this device sees it: Turns or Speed on (core/table_net.gd pace), and the DM, or a player
+# outside a fight.
 static func shows(net) -> bool:
-	if net == null or net.role == "" or not net.walk_on():
+	if net == null or net.role == "" or not (net.walk_on() or net.pace_on()):
 		return false
 	return net.is_dm() or net.device_id() in net.walk_order()
 
+# What the line shows, to build it again when it changes (a move, Reset, Done).
+static func state_key(net) -> String:
+	return JSON.stringify([net.walk, net.pace, net.free_turn.get("key", ""), net.free_turn.get("moved", 0), net.walk_order(), net.is_dm()])
+
+# Speed outside a fight: "25 of 30 ft left" (Speed on, this device counted), else "".
+static func feet_line(net) -> String:
+	if not net.pace_counts():
+		return ""
+	if net.pace_done_here():
+		return "Done moving"
+	var kit: Dictionary = Fight.turn_kit(net.ch, Rules.compute(net.ch))
+	return "%d of %d ft left" % [net.free_left(kit), TableNet.free_speed(kit)]
+
+# Reset (as on a fight turn): back where this move started, the feet back. put_back(c, r) moves the
+# token on this screen's map.
+static func _reset_chip(net, t: Dictionary, put_back: Callable) -> Control:
+	var rs := K.P({"fill": Color(t.text, 0.06), "radius": 10, "border": t.accent, "bw": 1.0}, K.L("Reset", t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_CENTER), [12, 6, 12, 6])
+	rs.name = "WalkReset"
+	rs.mouse_filter = Control.MOUSE_FILTER_STOP
+	rs.tooltip_text = "Back where this move started, your feet back"
+	K.on_tap(rs, func():
+		var sq: Array = net.free_reset()
+		if sq.size() == 2 and put_back.is_valid():
+			put_back.call(int(sq[0]), int(sq[1])))
+	return rs
+
 # The line itself: the names (the one moving in gold), "Your move" or whose, Done or Next.
-static func row(net, t: Dictionary, narrow := false) -> Control:
+static func row(net, t: Dictionary, narrow := false, put_back := Callable()) -> Control:
+	if not net.walk_on():
+		return _pace_row(net, t, narrow, put_back)
 	var dm: bool = net.is_dm()
 	var me: String = net.device_id()
 	var now: String = net.walk_mover()
@@ -53,6 +84,11 @@ static func row(net, t: Dictionary, narrow := false) -> Control:
 		names.add_child(c)
 	var said := "Nobody to take turns" if now == "" else ("Your move" if now == me else "%s's move" % net.walk_name(now))
 	var sub := "Tap Done when you're there." if now == me else ("Tap a name to give them the move." if dm else "Moves wait for your turn.")
+	var feet := feet_line(net) if now == me else ""
+	if feet != "":
+		said += " · " + feet  # the DM's Speed: up to your speed this move
+	elif dm and net.pace_on():
+		sub += " Each moves up to their speed."
 	var words := K.VB(1, [K.L(said, t.fh, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
 	if not narrow:
 		words.add_child(K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -63,6 +99,40 @@ static func row(net, t: Dictionary, narrow := false) -> Control:
 		b.mouse_filter = Control.MOUSE_FILTER_STOP
 		b.tooltip_text = "Done moving: the next one's move" if now == me else "The next one's move"
 		K.on_tap(b, func(): net.walk_op("done"))
+		if now == me and net.pace_counts() and int(net.free_turn.get("moved", 0)) > 0:
+			out.add_child(K.center_v(_reset_chip(net, t, put_back)))
+		out.add_child(K.center_v(b))
+	return out
+
+# Speed without Turns: everyone moves at once, up to their speed. A player: what's left, Reset and
+# Done; the DM: who's done, and Next (everyone's speed again). All done: everyone's again by itself.
+static func _pace_row(net, t: Dictionary, narrow: bool, put_back: Callable) -> Control:
+	var dm: bool = net.is_dm()
+	var done: Array = net.pace.get("done", [])
+	var names := HFlowContainer.new()
+	names.add_theme_constant_override("h_separation", int(6 * K.S))
+	names.add_theme_constant_override("v_separation", int(4 * K.S))
+	for d in net.walk_order():
+		var did: bool = d in done
+		var c := K.P({"fill": Color(t.accent, 0.18) if did else Color(0, 0, 0, 0), "radius": 12, "border": t.accent if did else Color(t.text2, 0.5), "bw": 1.0},
+			K.L(("✓ " if did else "") + net.walk_name(d), t.fb, 12, t.text if did else t.text2), [9, 2, 9, 2])
+		c.name = "Walk_" + d.left(12)
+		names.add_child(c)
+	var said := "Moves: up to each one's speed" if dm else ("Done: the others are still moving" if net.pace_done_here() else "Your speed · " + feet_line(net))
+	var sub := ("Done: %d of %d. Next gives everyone their speed again." % [done.size(), net.walk_order().size()]) if dm \
+		else ("Everyone moves again once they're all done." if net.pace_done_here() else "Move up to your speed, then tap Done. Reset puts you back.")
+	var words := K.VB(1, [K.L(said, t.fh, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+	if not narrow:
+		words.add_child(K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var out := K.HB(10, [K.expand(K.VB(4, [words, names]))])
+	if not dm and not net.pace_done_here() and int(net.free_turn.get("moved", 0)) > 0:
+		out.add_child(K.center_v(_reset_chip(net, t, put_back)))
+	if dm or not net.pace_done_here():
+		var b := K.P({"fill": t.accent, "radius": 10}, K.L("Next" if dm else "Done", t.fb, 14, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [14, 6, 14, 6])
+		b.name = "WalkDone"
+		b.mouse_filter = Control.MOUSE_FILTER_STOP
+		b.tooltip_text = "Everyone's speed again" if dm else "Done moving this round"
+		K.on_tap(b, func(): net.walk_op("pace_next" if dm else "pace_done"))
 		out.add_child(K.center_v(b))
 	return out
 
@@ -72,7 +142,9 @@ func _build() -> void:
 	var net = TableNet.running(get_tree())
 	var t: Dictionary = mv.t
 	var narrow: bool = mv.size.y < 560 * K.S
-	_panel = K.P({"fill": Color(t.sheet.fill, 0.96), "radius": 14, "border": t.accent, "bw": 1.5, "shadow": true}, row(net, t, narrow), [12, 6, 12, 6])
+	_key = state_key(net)
+	var m = mv
+	_panel = K.P({"fill": Color(t.sheet.fill, 0.96), "radius": 14, "border": t.accent, "bw": 1.5, "shadow": true}, row(net, t, narrow, func(c: int, r: int): m.turn_reset_token(c, r)), [12, 6, 12, 6])
 	_panel.name = "WalkPanel"
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_panel)
@@ -103,8 +175,16 @@ func _bottom() -> float:
 	return bottom
 
 var _was := []
+var _key := ""
 func _process(_d: float) -> void:
 	if not is_instance_valid(mv) or not is_instance_valid(_panel):
+		return
+	var net = TableNet.running(get_tree())
+	if net != null and state_key(net) != _key:
+		# A move, Reset or Done: the line again (feet left, who's done).
+		_panel.queue_free()
+		_panel = null
+		_build()
 		return
 	var now := [mv.size, mv.avoid, _panel.get_combined_minimum_size(), _bottom()]
 	if now != _was:

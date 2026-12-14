@@ -2001,6 +2001,8 @@ func act_block(kind: String, n := 0) -> String:
 	if not in_fight() or e.is_empty():
 		if kind == "move" and walk_on() and walk_mover() != device_id():
 			return "Not your move: %s is up." % walk_name()
+		if kind == "move" and pace_done_here():
+			return "You're done moving: the others are still going."
 		return ""
 	if int(fight.get("round", 0)) <= 0:
 		return "Not yet: initiative first."
@@ -2150,36 +2152,133 @@ func walk_op(op: String, dev := "") -> void:
 func _walk_apply(from: String, op: String, dev: String) -> void:
 	var dm_ok := from == dm_device()
 	var was := JSON.stringify(walk)
+	var was_pace := JSON.stringify(pace)
 	match op:
 		"on":
 			if dm_ok and not walk_on():
 				var order := walk_order()
-				walk = {"on": true, "cur": order[0] if order.size() else ""}
+				walk = {"on": true, "cur": order[0] if order.size() else "", "n": _fresh_n()}
 		"off":
 			if dm_ok:
 				walk = {}
+				pace["n"] = _fresh_n()  # Speed without Turns: everyone's speed again
+				pace["done"] = []
 		"done":
 			var now := walk_mover()
 			if walk_on() and now != "" and (dm_ok or from == now):
 				var order := walk_order()
 				walk.cur = order[(order.find(now) + 1) % order.size()]
+				walk.n = int(walk.get("n", 0)) + 1  # a new move: the next one's whole speed
 		"give":
 			if dm_ok and walk_on() and dev in walk_order():
 				walk.cur = dev
+				walk.n = int(walk.get("n", 0)) + 1
+		"speed_on":
+			if dm_ok and not pace_on():
+				pace = {"on": true, "n": _fresh_n(), "done": []}
+		"speed_off":
+			if dm_ok:
+				pace = {}
+		"pace_done":  # a player, Speed without Turns: done moving this round
+			if pace_on() and not walk_on() and from in walk_order() and not (from in pace.done):
+				pace.done.append(from)
+				if walk_order().all(func(d): return d in pace.done):
+					_pace_next()
+		"pace_next":  # the DM: everyone's speed again
+			if dm_ok and pace_on() and not walk_on():
+				_pace_next()
 	if walk_on():
 		walk["seen"] = walk_order()
-	if JSON.stringify(walk) != was:
+	if JSON.stringify(walk) != was or JSON.stringify(pace) != was_pace:
 		_send_players()
 		_walk_here()
 
 # Turns changed here: the locks and the map's bar redraw; your move: the banner says so.
 func _walk_here() -> void:
+	var fresh := pace_counts() and str(free_turn.get("key", "")) != pace_key() and not free_turn.is_empty()
+	my_free_move()  # a new move: it starts from where the token stands now (Reset's square)
 	if walk_on() and walk_mover() == device_id() and not is_dm():
 		say("walk", "Your move. Tap Done on the map when you're there.", 5.0)
+	elif fresh and not walk_on():
+		say("pace", "Everyone's moved: your whole speed again.", 4.0)
 	elif str(alert.get("kind", "")) == "walk":
 		dismiss()
 	walk_changed.emit()
 	map_changed.emit()
+
+# ---------- Speed outside a fight (the user as a DM, 2026-12-13: "a simple slide toggle, free / speed,
+# and it works on either move even if turns is or is not enforced. the DM would set it, like turns,
+# and the players would have to use it") ----------
+# Speed on: outside a fight a player moves up to their speed, with the blue squares and Reset as on
+# a fight turn (ui/map_view.gd _draw_reach and _drop, ui/walk_bar.gd, ui/table_map.gd). With Turns:
+# their whole speed each time the move comes to them. Without: everyone at once, up to their speed;
+# when they've all tapped Done, or the DM taps Next, everyone has it again. The DM is never counted.
+# The host keeps it; guests hear it with the players list. pace: {on, n (a new round), done: [devices]}.
+signal pace_changed  # this device's feet outside a fight changed (a move, Reset)
+var pace := {}
+var free_turn := {}  # this device's move outside a fight: {key, moved (feet), from: [c, r]}
+
+func pace_on() -> bool:
+	return pace.get("on", false) == true
+
+static func _fresh_n() -> int:
+	return int(Time.get_unix_time_from_system()) % 1000000 * 10  # never an old move's again
+
+# Whether this device's moves are counted: Speed on, a player at the table, not in a fight.
+func pace_counts() -> bool:
+	if not pace_on() or role == "" or is_dm():
+		return false
+	var me := device_id()
+	return not (in_fight() and ([fight] + held).any(func(f): return _dev_in(f, me)))
+
+# Which move it is: with Turns, each time the move comes round; without, the round.
+func pace_key() -> String:
+	return ("w%d" % int(walk.get("n", 0))) if walk_on() else ("p%d" % int(pace.get("n", 0)))
+
+func pace_done_here() -> bool:
+	return pace_counts() and not walk_on() and device_id() in (pace.get("done", []) as Array)
+
+func my_free_move() -> Dictionary:
+	if not pace_counts():
+		return {}
+	var key := pace_key()
+	if str(free_turn.get("key", "")) != key:
+		free_turn = {"key": key, "moved": 0, "from": _my_square()}
+	elif (free_turn.get("from", []) as Array).is_empty() and int(free_turn.get("moved", 0)) == 0:
+		free_turn["from"] = _my_square()  # no token on the map when the move began: from where it is now
+	return free_turn
+
+# Feet left outside a fight (kit: core/fight.gd turn_kit's speeds), or -1 when they aren't counted.
+func free_left(kit: Dictionary) -> int:
+	var fm := my_free_move()
+	if fm.is_empty():
+		return -1
+	if pace_done_here():
+		return 0
+	return maxi(0, free_speed(kit) - int(fm.moved))
+
+static func free_speed(kit: Dictionary) -> int:
+	return int(kit.get("walk", 30)) if int(kit.get("walk", 30)) > 0 else 30
+
+func free_moved(squares: int, feet: int) -> void:
+	var fm := my_free_move()
+	if fm.is_empty():
+		return
+	fm.moved = int(fm.moved) + squares * feet
+	pace_changed.emit()
+
+# Reset: the square this move started on (the caller puts the token there), the feet back.
+func free_reset() -> Array:
+	var fm := my_free_move()
+	if fm.is_empty() or pace_done_here() or (fm.get("from", []) as Array).size() != 2:
+		return []
+	fm.moved = 0
+	pace_changed.emit()
+	return fm.get("from", []) if fm.get("from") is Array else []
+
+func _pace_next() -> void:
+	pace.n = int(pace.get("n", 0)) + 1
+	pace.done = []
 
 # The Freeze changed here: the locks redraw; a player sees the strip (it lets touches through).
 func _frozen_here() -> void:
@@ -3525,7 +3624,7 @@ func _send_players() -> void:
 	house_rule("potion")  # the host's table rules, read from its settings the first time
 	for id in peers:
 		if peers[id].state == "in":
-			_send_to(peers[id], {"t": "players", "list": list, "dm": dm_device(), "house": house, "frozen": frozen, "walk": walk})
+			_send_to(peers[id], {"t": "players", "list": list, "dm": dm_device(), "house": house, "frozen": frozen, "walk": walk, "pace": pace})
 
 func players() -> Array:
 	if role == "guest":
@@ -4405,7 +4504,11 @@ func _guest_message(m: Dictionary) -> void:
 				_frozen_here()
 			var wk: Dictionary = m.get("walk", {}) if m.get("walk") is Dictionary else {}
 			if JSON.stringify(wk) != JSON.stringify(walk):
-				walk = {"on": true, "cur": str(wk.get("cur", "")).left(40), "seen": (wk.get("seen", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if wk.get("seen") is Array else []} if wk.get("on", false) == true else {}
+				walk = {"on": true, "cur": str(wk.get("cur", "")).left(40), "n": int(wk.get("n", 0)), "seen": (wk.get("seen", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if wk.get("seen") is Array else []} if wk.get("on", false) == true else {}
+				_walk_here()
+			var pc: Dictionary = m.get("pace", {}) if m.get("pace") is Dictionary else {}
+			if JSON.stringify(pc) != JSON.stringify(pace):
+				pace = {"on": true, "n": int(pc.get("n", 0)), "done": (pc.get("done", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if pc.get("done") is Array else []} if pc.get("on", false) == true else {}
 				_walk_here()
 			if was != _dm and not is_dm():
 				sheets = {}  # not the DM any more: the players' sheets go
@@ -4668,6 +4771,8 @@ func stop() -> void:
 	found.clear()
 	_guest_players = []
 	walk = {}
+	pace = {}
+	free_turn = {}
 	dm = ""
 	_dm = ""
 	aim_show = ""

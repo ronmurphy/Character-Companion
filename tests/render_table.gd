@@ -4,6 +4,7 @@
 # spec: float | left | right | folded | slid (folded on the left with Spells slid out) | wide (docked left, 560 wide) | list (the character list, wide) | coins (docked right, Gear in the area, Coins open)
 # phone | phonerail | phoneslid: a phone on its side (915 × 412), the rail tucked away / out / with Spells.
 # tablehost | tablejoin: floating, with the map, the Play together panel (made-up people).
+# tablespeed: hosting as a player, the DM's Speed on outside a fight: 20 ft left, the bar with Reset and Done.
 # tablelost: a player's view when the host went quiet (ui/table_banner.gd).
 # tableaway: hosting with the panel shut; a missing player's token in the "Not here" strip.
 # railstatus: folded, with a few statuses (icons under the portrait).
@@ -161,7 +162,7 @@ func _run() -> void:
 			await process_frame
 			continue
 		tb.float_rect = Rect2(1465 - 400 - 32, 24, 400, 760)
-		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "mapcard24", "mapcard24look", "mappick24", "mapswap", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightmonsterwalls", "fightleg", "fightonslaught", "fightcharge", "fightopp", "fightrisk", "fightriskdm", "fightriskfar", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"] else ("right" if spec in ["right", "coins"] else "left")
+		tb.mode = "float" if spec in ["float", "mapfloat", "mappick", "mapplain", "mapplainhp", "mapplainpick", "mapsizes", "mapcard", "mapcardphone", "mapcardchecks", "mapcard24", "mapcard24look", "mappick24", "mapswap", "maptarget", "mapdown", "maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls", "fightbar", "fightlist", "fightturn", "fightask", "fightdm", "fightlistturn", "fightmonster", "fightmonsterwalls", "fightleg", "fightonslaught", "fightcharge", "fightopp", "fightrisk", "fightriskdm", "fightriskfar", "fightadv", "fightadvpick", "fightmenu", "fightmenucopy", "fightmenusquare", "fightdmhit", "fightdmray", "fightdmwait", "fightdmgrapple", "fightarea", "fightcone", "fightline", "fightcube", "fightfx", "fightfxcone", "fightfxline", "fightfxcube", "fightfxcold", "fightpick", "fightlistpick", "fightlistatk", "fightbaratk", "fightdown", "fightdownlist", "fightdowndm", "fightstable", "tablehost", "tabledm", "tablejoin", "tableaway", "tablelost", "tablespeed"] else ("right" if spec in ["right", "coins"] else "left")
 		tb.panel_w = 560.0 if spec == "wide" else 400.0
 		tb.folded = spec in ["folded", "slid", "maprail", "railroll", "railcast", "railstatus", "railhigher", "railchip"]
 		tb.slid = false
@@ -171,7 +172,7 @@ func _run() -> void:
 			tb.area_sheet.rebuild()
 			await process_frame
 			tb.map_view.refresh()
-		if spec in ["tablehost", "tabledm", "tablejoin", "tableaway", "tablelost"]:
+		if spec in ["tablehost", "tabledm", "tablejoin", "tableaway", "tablelost", "tablespeed"]:
 			# Play together: the panel, with made-up people (no network: the table node is paused).
 			await process_frame
 			var net = load("res://core/table_net.gd").get_net(self)
@@ -183,7 +184,7 @@ func _run() -> void:
 				net.peers = {1: {"tcp": StreamPeerTCP.new(), "buf": PackedByteArray(), "out": [], "device": "x", "name": "Tablet", "char": "Snag Bentnose", "state": "waiting"},
 					2: {"tcp": StreamPeerTCP.new(), "buf": PackedByteArray(), "out": [], "device": "y", "name": "Phone", "char": "Sela", "state": "in"}}
 				# Blue's player (y) is in; Grey's isn't here, so the host sees Grey faded.
-				if spec == "tabledm":
+				if spec == "tabledm" or spec == "tablespeed":
 					net.dm = "y"  # Sela is the DM: the host's bar has no + Token
 					net.peers[1]["device"] = "x"
 				if spec == "tablehost":
@@ -220,6 +221,15 @@ func _run() -> void:
 				var bn = load("res://ui/table_banner.gd").new()
 				vp.add_child(bn)
 				bn.size = Vector2(vp.size)
+			elif spec == "tablespeed":
+				# The DM's Speed outside a fight (core/table_net.gd pace): Snag walked 10 ft of 30.
+				net.peers[1].state = "in"
+				net.pace = {"on": true, "n": 5, "done": ["x"]}
+				var mi: int = tb.map_view._my_token()
+				var mt: Dictionary = tb.map_view._tokens()[mi]
+				net.my_free_move()
+				tb.map_view._drop(mt, Vector2i(int(mt.c), int(mt.r) - 2))
+				tb.map_view._rebuild_bar()
 			elif spec != "tableaway":
 				tb.map_view._table_menu()
 			tb.map_view._net_changed()  # the bar's chip as it would be

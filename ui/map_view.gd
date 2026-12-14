@@ -1634,9 +1634,12 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 		jp = net.jump_now()
 		if jp.is_empty() and not net.is_my_turn():
 			mt = _turn_monster_index(net)
-			if mt < 0:
+			if mt >= 0:
+				i = mt
+			elif net.pace_counts() and net.act_block("move") == "":
+				i = _my_token()  # the DM's Speed outside a fight: your squares, as on a fight turn
+			else:
 				return
-			i = mt
 		else:
 			i = _my_token()
 	if i < 0:
@@ -1776,10 +1779,12 @@ var _reach_kit := {}
 # turn strip's own count, ui/turn_ui.gd move_left); -1 when it isn't your turn.
 func my_feet_left() -> int:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
-	if net == null or not net.is_my_turn():
+	if net == null or not (net.is_my_turn() or net.pace_counts()):
 		return -1
 	if _reach_kit.is_empty():
 		_reach_kit = Fight.turn_kit(ch, _computed())
+	if not net.is_my_turn():
+		return net.free_left(_reach_kit)  # the DM's Speed outside a fight (core/table_net.gd pace)
 	return int(load("res://ui/turn_ui.gd").move_left(net.my_turn(), _reach_kit)[0])
 
 var _computed_cache := {}
@@ -2574,6 +2579,20 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 			_canvas.queue_redraw()
 			return
 		netm.turn_moved(steps, MP.feet(current()))
+	elif tk.get("me", false) and netm != null and netm.pace_counts():
+		# The DM's Speed outside a fight (the user, 2026-12-13): never past the feet left, as on a turn.
+		var steps := _walk(tk, was, to)
+		if steps < 0:
+			steps = Fight.squares_between(was, to)
+		var left := my_feet_left()
+		if steps * MP.feet(current()) > left:
+			tk.c = was.x
+			tk.r = was.y
+			map_note(("That's %d ft away: you have %d ft left. Reset puts you back where you started." % [steps * MP.feet(current()), left]) if left > 0 else
+				("No movement left: tap Done, or Reset." if not netm.pace_done_here() else "You're done moving: the others are still going."), Callable(), 3.5)
+			_canvas.queue_redraw()
+			return
+		netm.free_moved(steps, MP.feet(current()))
 	elif is_turn_of(tk):
 		var w := _walk(tk, was, to)  # around the walls, as its squares count them
 		var steps := w if w >= 0 else Fight.squares_between(was, to)
@@ -2767,7 +2786,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["All targets", "Tools", "Notes", "Rewards", "Send a note", "Ask", "Freeze", "Turns", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+const LEAVE := ["All targets", "Tools", "Notes", "Rewards", "Send a note", "Ask", "Freeze", "Moves", "Turns", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
 	"Fit", "Light", "Back to my token", "History", "DM", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
@@ -2810,6 +2829,14 @@ func _top_bar(rec: Dictionary) -> Control:
 					wkc.name = "TurnsChip"
 					wkc.tooltip_text = "Outside a fight, the players move one at a time"
 					_item(items, wkc, "Turns", "outside a fight, players move one at a time", wtog, wk)
+					# Moves: Free | Speed (the user, 2026-12-13: "a simple slide toggle, free / speed"):
+					# outside a fight, each player up to their speed, with or without Turns.
+					var sp: bool = neta.pace_on()
+					var stog := func(): neta.walk_op("speed_off" if neta.pace_on() else "speed_on")
+					var spc := _slide_chip("Free", "Speed", sp, stog)
+					spc.name = "SpeedChip"
+					spc.tooltip_text = "Outside a fight: Free, players move any distance; Speed, up to their speed, with Reset"
+					_item(items, spc, "Moves: %s" % ("speed" if sp else "free"), "outside a fight: any distance, or up to each one's speed", stog, sp)
 				if neta.is_dm():
 					var all_on: bool = neta.aims_now() == "all"
 					var aim_all := func(): neta.show_aims("" if neta.aims_now() == "all" else "all")
@@ -2971,7 +2998,7 @@ func _top_bar(rec: Dictionary) -> Control:
 		if _row_w(items, gone) <= room:
 			break
 		for it in items:
-			if it.name == nm:
+			if it.name == nm or str(it.name).begins_with(nm + ":"):  # "Moves: speed"
 				gone.append(it)
 	var kids := []
 	var gone_marks := []  # the intro tour's marks on the buttons going into ••• (ui/tour.gd lights •••)
@@ -3878,6 +3905,16 @@ func _build_picker() -> Control:
 
 # CR ranges for the picker's CR chip: [label, [low, high]].
 const PICK_CR := [["Any", [-1.0, 99.0]], ["0 – ½", [0.0, 0.5]], ["1 – 4", [1.0, 4.0]], ["5 – 10", [5.0, 10.0]], ["11 +", [11.0, 99.0]]]
+
+# Two words, the one that's on in a gold pill (a slide switch): a tap swaps them.
+func _slide_chip(a: String, b: String, on_b: bool, fn: Callable) -> Control:
+	var seg := func(text: String, lit: bool) -> Control:
+		return K.P({"fill": t.accent if lit else Color(0, 0, 0, 0), "radius": 12}, K.L(text, t.fb, 13, t.bg.fill2 if lit else t.text2), [9, 2, 9, 2])
+	var p := K.P({"fill": Color(t.bg.fill2, 0.92), "radius": 16, "border": Color(t.accent, 0.5), "bw": 1.0},
+		K.HB(2, [seg.call(a, not on_b), seg.call(b, on_b)]), [4, 4, 4, 4])
+	K.on_tap(p, fn)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	return p
 
 func _pick_chip(text: String, on: bool, fn: Callable, arrow := false) -> Control:
 	var kids: Array = [K.L(text, t.fb, 13, t.bg.fill2 if on else t.text)]
