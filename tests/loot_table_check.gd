@@ -102,6 +102,9 @@ func _initialize() -> void:
 	MapPrep.drop_loot(copy, str(lt.id))
 	ok("2. deleted: no encounter names it any more", MapPrep.loot_tables(copy).is_empty() and MapPrep.encounter(copy, str(en.id)).loot == "")
 
+	var MPh = load("res://core/map_photo.gd")
+	ok("2. never sent: the players' copy of the map has no loot tables", not MPh.table_record(rec).has("loot") and rec.has("loot"))
+
 	# ---- 3. a roll into a record: items into the claim, coins to the party ----
 	var r := {"foes": [], "pool": [], "loot": []}
 	var said := Loot.add_roll(r, {"coins": {"gp": 7}, "items": [{"what": "Potion of Healing", "qty": 2}]}, "Bandit stash")
