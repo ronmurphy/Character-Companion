@@ -89,7 +89,9 @@ using it. Reliability matters more than new features: a bad night can lose the t
 - **A fight can be in one room** (the owner, 2026-12-13). Fight! asks where the fight is
   (`ui/fight_pick.gd`), and only the creatures there roll initiative. Anyone who comes into that
   room later joins; anyone the DM left out stays out (`core/fight.gd` `follow_tokens`). Players
-  outside the room play on as before.
+  outside the room play on as before. A player who walks out of the room leaves the fight (back in,
+  their initiative is kept), and when the last player walks out, the fight is over. Monsters stay
+  in it wherever the DM moves them.
 - **The DM has the final say**: the DM is never locked. Outside a fight the DM moves any token
   without counting feet; in a fight, only a monster's own turn counts its feet.
   The DM has Freeze (every player paused), Turns, +1 attack (Haste, a magic item), and Into / Out

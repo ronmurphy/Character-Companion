@@ -2217,7 +2217,9 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			# DM left out; none: everyone on the map.
 			var ids: Array = (op.get("ids", []) as Array).slice(0, 300).map(func(x): return str(x).left(40)) if op.get("ids") is Array else []
 			var left_out: Array = (op.get("out", []) as Array).slice(0, 300).map(func(x): return str(x).left(40)) if op.get("out") is Array else []
-			fight = Fight.start(toks, device_id(), ids, _fight_area(op.get("area")), left_out)
+			var area := _fight_area(op.get("area"))
+			var rooms: Array = Walls.rooms_of(host_rec()) if role == "host" else []
+			fight = Fight.start(toks, device_id(), ids, area, left_out, func(tk): return Fight.in_area(area, rooms, tk))
 			_fight_undo = []
 			if role == "host" and _clear_absent_aims():
 				_saved()
@@ -2228,12 +2230,7 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 		"end":
 			if not dm_ok or not in_fight():
 				return
-			var was := fight
-			fight = {}
-			_fight_undo = []
-			_fight_log("The fight is over.")
-			_fight_over(was)
-			_my_fight_over(was)
+			_end_fight("The fight is over.")
 		"next":
 			if not in_fight() or not (dm_ok or (str(fight.get("cur", "")) != "" and from == str(Fight.entry(fight, str(fight.cur)).get("dev", "-")))):
 				return
@@ -2255,10 +2252,7 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			_fight_log(("Round %d. " % int(fight.round) if r.new_round else "") + "%s's turn." % str(cur.get("name", "?")))
 			# A monster's turn: its legendary actions back, and a d6 for each spent breath (Recharge 5–6),
 			# rolled where only the DM sees it ("DMs roll in secret").
-			for x in Fight.turn_start(cur):
-				log_put({"k": "check", "who": str(cur.get("name", "?")), "what": "%s recharge" % str(x.name), "total": int(x.d),
-					"said": "d6 (%d): %s" % [int(x.d), "it's back" if x.back else "not yet"], "ok": x.back, "dm_only": true,
-					"at": Time.get_unix_time_from_system()})
+			_turn_start(cur)
 		"undo_next":
 			# The DM's Undo after Next: the fight back as it was before it; what wore off with that
 			# Next is back on the players' sheets.
@@ -2284,10 +2278,7 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			fight.round = maxi(1, int(fight.get("round", 0)))
 			e.erase("reacted")
 			_fight_log("The DM made it %s's turn." % str(e.get("name", "?")))
-			for x in Fight.turn_start(e):
-				log_put({"k": "check", "who": str(e.get("name", "?")), "what": "%s recharge" % str(x.name), "total": int(x.d),
-					"said": "d6 (%d): %s" % [int(x.d), "it's back" if x.back else "not yet"], "ok": x.back, "dm_only": true,
-					"at": Time.get_unix_time_from_system()})
+			_turn_start(e)
 		"leg":
 			# A monster's counts (ui/dm_card.gd, the user's pick B, 2026-12-12, mockups/shots/app/
 			# legendary-options.jpg), in the fight so a second DM sees them too: k "use" a legendary
@@ -2403,9 +2394,16 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 				if tk is Dictionary and str(tk.get("id", "")) == id and not tk.has("of"):
 					if fight.get("out") is Array:
 						fight.out.erase(id)
-					var en := Fight.entry_for(tk, device_id())
+					# One who walked out of the room: their initiative back. Put in by the DM where they
+					# stand, they don't leave again until they've been back in the room.
+					var en := Fight._came_back(fight, id)
+					var back := not en.is_empty()
+					if not back:
+						en = Fight.entry_for(tk, device_id())
+					en.erase("inside")
 					Fight._insert(fight, en)
-					_monster_inits([en])
+					if not back:
+						_monster_inits([en])
 					break
 		"sheet_conds":
 			var names: Array = op.get("names", []) if op.get("names") is Array else []
@@ -2477,7 +2475,25 @@ func _fight_send() -> void:
 	_conds_sent = ""  # say this device's conditions again (a new fight)
 	fight_changed.emit()
 
-# The host: tokens came or went; the fight follows (a monster joins rolling, a player waits).
+# A turn begins: a monster's legendary actions back, and a d6 for each spent breath (Recharge 5–6),
+# rolled where only the DM sees it ("DMs roll in secret").
+func _turn_start(e: Dictionary) -> void:
+	for x in Fight.turn_start(e):
+		log_put({"k": "check", "who": str(e.get("name", "?")), "what": "%s recharge" % str(x.name), "total": int(x.d),
+			"said": "d6 (%d): %s" % [int(x.d), "it's back" if x.back else "not yet"], "ok": x.back, "dm_only": true,
+			"at": Time.get_unix_time_from_system()})
+
+func _end_fight(said: String) -> void:
+	var was := fight
+	fight = {}
+	_fight_undo = []
+	_fight_log(said)
+	_fight_over(was)
+	_my_fight_over(was)
+
+# The host: tokens came or went; the fight follows (a monster joins rolling, a player waits). A
+# player who walks out of the fight's room leaves it; the last one out ends it (the user as a DM,
+# 2026-12-13: "with no players in a room, then combat should have stopped for the enemies").
 func _fight_follow() -> void:
 	if role == "host" and in_fight():
 		var had := {}
@@ -2485,10 +2501,32 @@ func _fight_follow() -> void:
 			had[str(x.get("id", ""))] = true
 		var rooms: Array = Walls.rooms_of(host_rec())
 		var area: Dictionary = fight.get("area", {}) if fight.get("area") is Dictionary else {}
-		if Fight.follow_tokens(fight, _tokens_for_guests(host_rec()), device_id(), func(tk): return Fight.in_area(area, rooms, tk)):
-			# A monster joining the fight rolled at once: its initiative in History too (the DM's line).
-			_monster_inits(fight.get("list", []).filter(func(x): return not had.has(str(x.get("id", "")))))
+		var left := []
+		var cur_was := str(fight.get("cur", ""))
+		if Fight.follow_tokens(fight, _tokens_for_guests(host_rec()), device_id(), func(tk): return Fight.in_area(area, rooms, tk), left):
+			for x in left:
+				_fight_log("%s walked out of the fight." % str(x.get("name", "?")))
+				if str(x.get("dev", "")) == device_id():
+					_walked_out_note()
+			if not left.is_empty() and not Fight.has_players(fight):
+				_end_fight("Nobody's left in the fight: it's over.")
+			else:
+				# A monster joining the fight rolled at once: its initiative in History too (the DM's line).
+				_monster_inits(fight.get("list", []).filter(func(x): return not had.has(str(x.get("id", "")))))
+				# The one walking out was up: the next one's turn.
+				var cur: Dictionary = Fight.entry(fight, str(fight.get("cur", "")))
+				if int(fight.get("round", 0)) > 0 and cur_was != "" and str(fight.get("cur", "")) != cur_was and not cur.is_empty():
+					cur.erase("reacted")
+					_fight_log("%s's turn." % str(cur.get("name", "?")))
+					_turn_start(cur)
 			_fight_send()
+
+func _mine_in(list) -> bool:
+	return list is Array and list.any(func(x): return x is Dictionary and str(x.get("dev", "")) == device_id())
+
+# This device's player walked out of the fight's room.
+func _walked_out_note() -> void:
+	say("fight_left", "You walked out of the fight's room, so you're out of the fight. Walk back in to join it again.", 8.0)
 
 # This device's conditions, from its sheet, to the fight (once a second at most, when they change).
 func _fight_tick() -> void:
@@ -4246,6 +4284,9 @@ func _guest_message(m: Dictionary) -> void:
 			if was.get("on", false) == true and not in_fight() and str(was.get("id", "")) != str(fight.get("id", "-")):
 				_fight_over(was)  # a DM who isn't the host: its rewards
 				_my_fight_over(was)  # a player: what ends with the fight
+			elif in_fight() and str(was.get("id", "")) == str(fight.get("id", "")) and my_entry().is_empty() and _mine_in(was.get("list")) \
+					and _mine_in(fight.get("went")):
+				_walked_out_note()  # out of the room: out of the fight
 		"pics":
 			pics = m.get("pics", {}) if m.get("pics") is Dictionary else {}
 			map_changed.emit()

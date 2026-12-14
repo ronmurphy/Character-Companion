@@ -51,7 +51,9 @@ static func from_fight(f: Dictionary, log_: Array, tokens: Array, now: float) ->
 	var who := []
 	var seen := {}
 	var foes := []
-	for e in f.get("list", []):
+	# Those who walked out of the fight's room before it ended (core/fight.gd follow_tokens) count too.
+	var went: Array = f.get("went", []) if f.get("went") is Array else []
+	for e in f.get("list", []) + went:
 		if not (e is Dictionary):
 			continue
 		var dev := str(e.get("dev", ""))

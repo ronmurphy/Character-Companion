@@ -11,6 +11,7 @@ const MapView := preload("res://ui/map_view.gd")
 const Themes := preload("res://ui/themes.gd")
 const Walls := preload("res://core/walls.gd")
 const Fight := preload("res://core/fight.gd")
+const Rewards := preload("res://core/rewards.gd")
 const FightPick := preload("res://ui/fight_pick.gd")
 const EncPlace := preload("res://ui/enc_place.gd")
 
@@ -79,6 +80,33 @@ func _initialize() -> void:
 	var more := _toks()
 	more.append({"id": "g2", "name": "Goblin", "art": "goblin", "c": 15, "r": 15})
 	ok("the whole map (as before): everyone, and anyone put down joins", _ids(fw).size() == 5 and Fight.follow_tokens(fw, more, "host", inside) and not Fight.entry(fw, "g2").is_empty())
+	# Walking out of the room (the user as a DM, 2026-12-13: "i just moved jenna, by her map, out of the
+	# room the fight was happening in. she should have left the combat, and with no players in a room,
+	# then combat should have stopped for the enemies").
+	var tw := _toks()
+	var fo := Fight.start(tw, "host", ["eri", "jen", "b1", "bram"], area, [], inside)
+	ok("start: those standing in the room marked in it; Bram, put in from next door, not", Fight.entry(fo, "jen").get("inside", false) and not Fight.entry(fo, "bram").get("inside", false))
+	Fight.set_init(fo, "jen", 15)
+	Fight.set_init(fo, "eri", 9)
+	fo.round = 1
+	fo.cur = "jen"
+	tw[1].c = 12  # Jenna walks out on her turn, her first move
+	var left := []
+	ok("Jenna walks out of the room: out of the fight", Fight.follow_tokens(fo, tw, "host", inside, left) and Fight.entry(fo, "jen").is_empty() and left.size() == 1 and str(left[0].id) == "jen", _ids(fo))
+	ok("her turn passes on", str(fo.cur) != "jen" and str(fo.cur) != "", fo.cur)
+	ok("Bram, next door all along, stays in it; players still in", not Fight.entry(fo, "bram").is_empty() and Fight.has_players(fo))
+	ok("the rewards still count her", Rewards.from_fight(fo, [], tw, 0.0).who.any(func(w): return str(w.dev) == "devJ"))
+	tw[1].c = 4  # back in
+	ok("back into the room: in again, her initiative kept", Fight.follow_tokens(fo, tw, "host", inside) and Fight.entry(fo, "jen").get("init") == 15 and fo.get("went", []).is_empty())
+	tw[2].c = 12  # the bandit chases out: a monster stays
+	ok("a monster leaving the room: still in it", not Fight.follow_tokens(fo, tw, "host", inside) and not Fight.entry(fo, "b1").is_empty())
+	for k in [0, 1, 4]:
+		tw[k].c = 3  # Bram comes in, so he leaves when he goes
+	Fight.follow_tokens(fo, tw, "host", inside)
+	for k in [0, 1, 4]:
+		tw[k].c = 14
+	Fight.follow_tokens(fo, tw, "host", inside)
+	ok("all the players walk out: only the bandit left", not Fight.has_players(fo) and _ids(fo) == ["b1"], _ids(fo))
 
 	# ---- Fight! on the DM's map ----
 	var img := Image.create(640, 640, false, Image.FORMAT_RGB8)
@@ -196,12 +224,42 @@ func _initialize() -> void:
 	ok("the host: the wolf walks in, and joins", _ids(net.fight) == ["b1", "w1"], _ids(net.fight))
 	net._fight_apply(net.device_id(), {"op": "start", "ids": ["b1"], "area": {"box": [1, 2, "x", -5]}})
 	ok("a box from a message: whole numbers, none below 0", net.fight.get("area") == {"box": [1, 2, 0, 0]}, net.fight.get("area"))
+	# The host: Jenna walks out, then Eri: the fight is over.
+	var people := [{"id": "jen", "name": "Jenna", "owner": "devJ", "c": 3, "r": 3}, {"id": "eri", "name": "Eri", "owner": "devE", "c": 4, "r": 3},
+		{"id": "b1", "name": "Bandit", "art": "bandit", "c": 5, "r": 3}]
+	rec.tokens = people
+	for k in 2:
+		net.peers[k + 1] = {"tcp": null, "out": [], "device": ["devJ", "devE"][k], "name": "phone", "char": ["Jenna", "Eri"][k], "state": "in"}
+	net._fight_apply(net.device_id(), {"op": "start", "ids": ["jen", "eri", "b1"], "area": {"room": str(ra.id)}})
+	ok("the host's start: those in the room marked in it", Fight.entry(net.fight, "jen").get("inside", false) and Fight.entry(net.fight, "eri").get("inside", false))
+	Fight.set_init(net.fight, "jen", 15)
+	Fight.set_init(net.fight, "eri", 9)
+	net.fight.round = 1
+	net.fight.cur = "jen"
+	people[0].c = 12
+	net._fight_follow()
+	ok("the host: Jenna walks out on her turn: out, and the next one's turn", net.in_fight() and Fight.entry(net.fight, "jen").is_empty() and str(net.fight.cur) not in ["jen", ""], [_ids(net.fight), net.fight.cur])
+	ok("History: Jenna walked out, and whose turn", _logged(net, "Jenna walked out of the fight.") and _logged(net, "'s turn."))
+	people[1].c = 12
+	net._fight_follow()
+	ok("the last player walks out: the fight is over for the bandit", not net.in_fight() and _logged(net, "Nobody's left in the fight: it's over."))
+	# A phone: its player walked out, and is told.
+	net.peers = {}
+	net.role = "guest"
+	var mine := {"id": "me", "name": "Me", "dev": net.device_id(), "init": 12, "tie": 10, "conds": [], "inside": true}
+	var band := {"id": "b1", "name": "Bandit", "dev": "", "init": 3, "tie": 10, "conds": []}
+	net.fight = {"on": true, "id": "g", "round": 1, "cur": "b1", "list": [mine, band]}
+	net._guest_message({"t": "fight", "f": {"on": true, "id": "g", "round": 1, "cur": "b1", "list": [band], "went": [mine]}})
+	ok("a phone: walked out, and told so", str(net.alert.get("kind", "")) == "fight_left", net.alert)
 	net.role = ""
 	net.fight = {}
 	mv.free()
 	net.free()
 	print("fight_room_check: %d failed" % failed)
 	quit(1 if failed else 0)
+
+func _logged(net, text: String) -> bool:
+	return net.combat_log.any(func(x): return x is Dictionary and text in str(x.get("text", "")))
 
 func _sorted(a: Array) -> Array:
 	var b := a.duplicate()

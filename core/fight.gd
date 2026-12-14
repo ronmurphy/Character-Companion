@@ -73,8 +73,9 @@ static func entry_for(tk: Dictionary, host_dev: String) -> Dictionary:
 # The DM starts a fight with the tokens on the map: all of them, or those in ids (a fight in one
 # room, the user as a DM, 2026-12-13: "the dm should pick the room, then roll for the player and the
 # enemies in that room"; ui/fight_pick.gd). area: that room or box, kept so whoever comes into it
-# later joins; out: those in it the DM left out (they don't join by being there).
-static func start(tokens: Array, host_dev: String, ids: Array = [], area := {}, out: Array = []) -> Dictionary:
+# later joins; out: those in it the DM left out (they don't join by being there). inside: whether a
+# token stands in the area (follow_tokens): those that do leave the fight when they walk out.
+static func start(tokens: Array, host_dev: String, ids: Array = [], area := {}, out: Array = [], inside := Callable()) -> Dictionary:
 	var f := new_fight()
 	var keep := {}
 	for x in ids:
@@ -86,7 +87,10 @@ static func start(tokens: Array, host_dev: String, ids: Array = [], area := {}, 
 	for tk in tokens:
 		if tk is Dictionary and str(tk.get("id", "")) != "" and not tk.has("of"):  # a player's summoned weapon: no turn of its own
 			if keep.is_empty() or keep.has(str(tk.id)):
-				_insert(f, entry_for(tk, host_dev))
+				var e := entry_for(tk, host_dev)
+				if not area.is_empty() and inside.is_valid() and inside.call(tk):
+					e["inside"] = true
+				_insert(f, e)
 	return f
 
 # Whether a token stands in the fight's area (its middle in the room, inner rooms not counted, or
@@ -108,33 +112,72 @@ static func in_area(area: Dictionary, rooms: Array, tk: Dictionary) -> bool:
 # Tokens added or removed on the map during the fight: new ones join (a monster rolls at once),
 # gone ones leave. A fight in one room (f.area): only those that come into it join (inside:
 # Callable(token) -> bool), and a copy of one in the fight; those the DM left out (f.out) don't.
-# True when something changed.
-static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside := Callable()) -> bool:
+# A player who walks out of the room leaves the fight (the user as a DM, 2026-12-13: "i just moved
+# jenna, by her map, out of the room the fight was happening in. she should have left the combat");
+# their entry is kept in f.went, so walking back in brings their initiative back, and the rewards
+# still count them. Only one who stood in the room leaves: one the DM put in from next door (an
+# archer in the doorway) stays until they've been in. Monsters stay (the DM moves them: a chase).
+# left: those who walked out are added to it. True when something changed.
+static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside := Callable(), left: Array = []) -> bool:
 	if not f.get("on", false):
 		return false
 	var ids := {}
 	var changed := false
 	var out: Array = f.get("out", []) if f.get("out") is Array else []
+	var rooms := f.has("area") and inside.is_valid()
 	for tk in tokens:
 		if tk is Dictionary and str(tk.get("id", "")) != "" and not tk.has("of"):
 			ids[str(tk.id)] = tk
+			var here: bool = rooms and inside.call(tk)
 			var e := entry(f, str(tk.id))
 			if e.is_empty():
 				var as_id := str(tk.get("join_as", ""))
 				if str(tk.id) in out:
 					continue
-				if f.has("area") and inside.is_valid() and not inside.call(tk) and (as_id == "" or entry(f, as_id).is_empty()):
+				if rooms and not here and (as_id == "" or entry(f, as_id).is_empty()):
 					continue
-				_join(f, entry_for(tk, host_dev), as_id)
+				var back := _came_back(f, str(tk.id))
+				if not back.is_empty():
+					_insert(f, back)
+				else:
+					var ne := entry_for(tk, host_dev)
+					if here:
+						ne["inside"] = true
+					_join(f, ne, as_id)
 				changed = true
-			elif str(e.name) != str(tk.get("name", e.name)):
+				continue
+			if str(e.name) != str(tk.get("name", e.name)):
 				e.name = str(tk.get("name", e.name))
 				changed = true
+			if rooms and str(e.get("dev", "")) != "":
+				if here:
+					e["inside"] = true
+				elif e.get("inside", false):
+					if not (f.get("went") is Array):
+						f["went"] = []
+					f.went.append(e)
+					left.append(e)
+					remove(f, str(e.id))
+					changed = true
 	for e in f.list.duplicate():
 		if not ids.has(str(e.id)):
 			remove(f, str(e.id))
 			changed = true
 	return changed
+
+# A player who walked out of the fight's room and back in: their entry as it was (their initiative).
+static func _came_back(f: Dictionary, id: String) -> Dictionary:
+	var went: Array = f.get("went", []) if f.get("went") is Array else []
+	for i in went.size():
+		if went[i] is Dictionary and str(went[i].get("id", "")) == id:
+			var e: Dictionary = went[i]
+			went.remove_at(i)
+			return e
+	return {}
+
+# Whether a player is still in the fight (not only monsters).
+static func has_players(f: Dictionary) -> bool:
+	return f.get("list", []).any(func(e): return e is Dictionary and str(e.get("dev", "")) != "")
 
 # A copy of a monster (core/token_copy.gd) joins on its original's initiative, right after it and
 # its copies before it (the rules: one roll for a group of the same monster); without its original
