@@ -117,8 +117,9 @@ static func in_area(area: Dictionary, rooms: Array, tk: Dictionary) -> bool:
 # their entry is kept in f.went, so walking back in brings their initiative back, and the rewards
 # still count them. Only one who stood in the room leaves: one the DM put in from next door (an
 # archer in the doorway) stays until they've been in. Monsters stay (the DM moves them: a chase).
-# left: those who walked out are added to it. True when something changed.
-static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside := Callable(), left: Array = []) -> bool:
+# left: those who walked out are added to it. busy: ids in another fight (the party split, more
+# than one fight at once): they don't join this one. True when something changed.
+static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside := Callable(), left: Array = [], busy := {}) -> bool:
 	if not f.get("on", false):
 		return false
 	var ids := {}
@@ -132,7 +133,7 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 			var e := entry(f, str(tk.id))
 			if e.is_empty():
 				var as_id := str(tk.get("join_as", ""))
-				if str(tk.id) in out:
+				if str(tk.id) in out or busy.has(str(tk.id)):
 					continue
 				if rooms and not here and (as_id == "" or entry(f, as_id).is_empty()):
 					continue
@@ -174,6 +175,29 @@ static func _came_back(f: Dictionary, id: String) -> Dictionary:
 			went.remove_at(i)
 			return e
 	return {}
+
+# A fight's name, by its players ("Bram's fight", "Eri and Jenna's fight"), else its first
+# creature's: the DM's chips and notes when the party split into more than one fight.
+static func label(f: Dictionary) -> String:
+	var names := []
+	var went: Array = f.get("went", []) if f.get("went") is Array else []
+	for e in f.get("list", []) + went:  # those who walked out too: it was theirs
+		if e is Dictionary and str(e.get("dev", "")) != "" and not (str(e.get("name", "")) in names):
+			names.append(str(e.get("name", "?")))
+	if names.is_empty():
+		var l: Array = f.get("list", [])
+		return "the %s fight" % str(l[0].get("name", "")) if l.size() and l[0] is Dictionary else "the other fight"
+	if names.size() > 2:
+		names = [", ".join(names.slice(0, -1)), names[-1]]
+	return "%s's fight" % " and ".join(names)
+
+# Every id in a fight's turns.
+static func ids_in(f: Dictionary) -> Dictionary:
+	var out := {}
+	for e in f.get("list", []):
+		if e is Dictionary:
+			out[str(e.get("id", ""))] = true
+	return out
 
 # Whether a player is still in the fight (not only monsters).
 static func has_players(f: Dictionary) -> bool:

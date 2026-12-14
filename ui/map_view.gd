@@ -30,6 +30,7 @@ const MonsterNames := preload("res://core/monster_names.gd")
 const MapPrep := preload("res://core/map_prep.gd")
 const EncPlace := preload("res://ui/enc_place.gd")
 const FightPick := preload("res://ui/fight_pick.gd")
+const FightChips := preload("res://ui/fight_chips.gd")
 const WalkBar := preload("res://ui/walk_bar.gd")
 const NameTags := preload("res://ui/name_tags.gd")
 
@@ -680,6 +681,7 @@ func _draw_map_inner() -> void:
 	_draw_menu_mark(c)
 	if _dm_here():
 		EncPlace.draw_markers(self, c)  # kept encounters: the DM's own
+		FightChips.draw(self, c)  # more than one fight: This fight by each room
 	if area_place != null and is_instance_valid(area_place):
 		area_place.draw_on(c)
 	_draw_bursts(c)
@@ -2631,6 +2633,9 @@ func _up(p: Vector2) -> void:
 				_drop(tk, to)
 		# A drag only moves: the card opens on a deliberate tap (the user, 2026-12-07).
 		_sel = _drag_token if _sel == _drag_token else -1
+	elif not _moved and _token_at(p) < 0 and _dm_here() and FightChips.at(self, p) != "":
+		_sel = -1
+		FightChips.tap(self, FightChips.at(self, p))  # the party split: go to that fight
 	elif not _moved and _token_at(p) < 0 and _dm_here() and EncPlace.marker_at(self, p) != "":
 		_sel = -1  # a token's card open: it closes (below), the placer over the map
 		EncPlace.start(self, EncPlace.marker_at(self, p))  # a kept encounter: Bring them in
@@ -2830,11 +2835,13 @@ func _top_bar(rec: Dictionary) -> Control:
 				K.tour(wc, "tools")
 				wc.tooltip_text = "The DM's tools: rooms, walls, doors, windows"
 				_item(items, wc, "Tools", "rooms, walls and doors: only you see them", walls_t, wl_on)
-			if dm_here and not _fight_chip_on:
-				var fc := _chip(K.L("Fight!", t.fb, 13, t.bg.fill2), _fight_pick, true)
-				fc.tooltip_text = "Start a fight: pick the room, then they roll initiative"
-				K.tour(fc, "fight")
-				_item(items, fc, "Fight!", "pick the room; they roll initiative", _fight_pick)
+			if dm_here:
+				# In a fight too: another one in another room (the party split, the user, 2026-12-13).
+				var fc := _chip(K.L("Fight!", t.fb, 13, t.bg.fill2 if not _fight_chip_on else t.text), _fight_pick, not _fight_chip_on)
+				fc.tooltip_text = "Another fight, in another room: the one on now waits" if _fight_chip_on else "Start a fight: pick the room, then they roll initiative"
+				if not _fight_chip_on:
+					K.tour(fc, "fight")  # the tour's step is for starting one
+				_item(items, fc, "Fight!", "another fight, in another room" if _fight_chip_on else "pick the room; they roll initiative", _fight_pick, not _fight_chip_on)
 		# The ruler is in the map's menu (hold or right-click: Measure from here); the bar shows it
 		# only while measuring, to stop (the user's pick A, 2026-12-09).
 		if _ruler_on:
@@ -4483,6 +4490,7 @@ func _net_fight_changed() -> void:
 		WalkBar.put(self)  # who's in the fight changed: who takes turns outside it
 	_monster_turn(net)
 	_leg_refresh()
+	FightChips.watch(self)  # a round over with other fights waiting: the next one's round
 
 # The open monster card's counts changed in the fight (legendary actions left, a breath used or back
 # at its turn; a guest DM's change coming back from the host): the card again, unless a roll is

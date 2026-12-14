@@ -92,6 +92,13 @@ using it. Reliability matters more than new features: a bad night can lose the t
   outside the room play on as before. A player who walks out of the room leaves the fight (back in,
   their initiative is kept), and when the last player walks out, the fight is over. Monsters stay
   in it wherever the DM moves them.
+- **More than one fight at once** (the party split; the owner, 2026-12-13: "we have had as many as
+  12 fights, each in a different room ... this does not need to have a max fight code limit"). One
+  fight runs (`TableNet.fight`); the others wait in `held`, as they stopped. Never put a limit on
+  how many. Fight! in a fight starts another (those already in one can't be picked; a token is in
+  one fight at most). The DM swaps with the "This fight" chip by each room (`ui/fight_chips.gd`),
+  and at a round's end gets the next fight's round (Stay here, or Go in 5 s; "Swap each round"
+  turns that off). Players in a waiting fight can't move or act.
 - **The DM has the final say**: the DM is never locked. Outside a fight the DM moves any token
   without counting feet; in a fight, only a monster's own turn counts its feet.
   The DM has Freeze (every player paused), Turns, +1 attack (Haste, a magic item), and Into / Out

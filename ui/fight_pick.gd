@@ -44,14 +44,17 @@ func _start() -> void:
 	super._start()
 
 # The tokens that can be in a fight: on the map (not a player away from the table, on the strip
-# beside it), with an id, not a summoned weapon.
+# beside it), with an id, not a summoned weapon, and not in a fight already (the party split: a
+# second fight in another room).
 func _choosable() -> Array:
 	var out := []
 	var bench: Dictionary = mv._bench()
 	var toks: Array = mv._tokens()
+	var net = load("res://core/table_net.gd").running(mv.get_tree()) if mv.is_inside_tree() else null
+	var busy: Dictionary = net._busy_ids() if net != null and net.in_fight() else {}
 	for i in toks.size():
 		var tk = toks[i]
-		if tk is Dictionary and not bench.has(i) and str(tk.get("id", "")) != "" and not tk.has("of") and tk.has("c"):
+		if tk is Dictionary and not bench.has(i) and str(tk.get("id", "")) != "" and not tk.has("of") and tk.has("c") and not busy.has(str(tk.id)):
 			out.append(tk)
 	return out
 
@@ -80,7 +83,7 @@ func release(p: Vector2) -> void:
 		if i >= 0 and not mv._bench().has(i):
 			var tk: Dictionary = mv._tokens()[i]
 			var id := str(tk.get("id", ""))
-			if id != "" and not tk.has("of"):
+			if id != "" and not tk.has("of") and _choosable().has(tk):
 				if picked.has(id):
 					picked.erase(id)
 				else:
@@ -211,10 +214,6 @@ func _build_bar() -> void:
 # added later joins); else the area is kept, and whoever the DM left out stays out.
 func go() -> void:
 	if picked.is_empty() or not is_same(mv.current(), rec):
-		return
-	var net = load("res://core/table_net.gd").running(get_tree())
-	if net != null and net.in_fight():
-		_finish()
 		return
 	var all := _choosable()
 	var area := _area()

@@ -85,7 +85,7 @@ static func open(mv, p: Vector2) -> void:
 			# next door), or one taken out.
 			var netf = TableNet.running(mv.get_tree())
 			if netf != null and netf.in_fight() and str(tk.get("id", "")) != "" and not tk.has("of") and not mv._bench().has(i):
-				var in_it: bool = not Fight.entry(netf.fight, str(tk.id)).is_empty()
+				var in_it: bool = netf._busy_ids().has(str(tk.id))  # in this fight, or one waiting (the party split)
 				v.add_child(row(mv, "Out of the fight" if in_it else "Into the fight", func(): mv.fight_join(tk, not in_it), null, "no more turns" if in_it else "rolls initiative"))
 			v.add_child(_layer_row(mv, tk))
 			if mv.names_on() and mv.unnamed_monsters().has(tk):

@@ -1,0 +1,157 @@
+# The party split: more than one fight on the map (the user as a DM, 2026-12-13: "when a combat is
+# running in more than one place, put a button on the map, by the room (This Fight) and clicking on it
+# swaps the combat to that room, and the DM can click at any time to different rooms"; their pick B + A
+# of mockups/shots/app/split-fights-options.jpg). The DM's map shows a chip by each fight's room: the
+# running one "Running · Round 3", each waiting one "This fight · Round 2", a tap there goes to it. At
+# the end of a round, the next fight's round: a card with Stay here and Go (in 5 s); the running
+# chip's tap turns that off or on. No limit on how many fights (core/table_net.gd held).
+extends RefCounted
+
+const K := preload("res://ui/kit.gd")
+const Fight := preload("res://core/fight.gd")
+const TableNet := preload("res://core/table_net.gd")
+const EncPlace := preload("res://ui/enc_place.gd")
+
+const GO_IN := 5  # seconds before Go swaps by itself
+
+# Every fight on the table: the running one first, then the waiting ones (none: one fight or none).
+static func fights(map) -> Array:
+	var net = TableNet.running(map.get_tree()) if map.is_inside_tree() else null
+	if net == null or not net.in_fight() or net.held.is_empty() or not map._dm_here():
+		return []
+	return [net.fight] + net.held
+
+static func _text(f: Dictionary, running: bool) -> String:
+	var r := int(f.get("round", 0))
+	var when := "Round %d" % r if r > 0 else "initiative"
+	return ("Running · " if running else "This fight · ") + when
+
+# Where a fight's chip sits on screen: on the top wall of its room or box (the whole map: its top
+# left corner), the same size at any zoom.
+static func _rect(map, f: Dictionary, running: bool) -> Rect2:
+	var a: Dictionary = f.get("area", {}) if f.get("area") is Dictionary else {}
+	var pts := EncPlace._outline(map.current(), {"room": str(a.get("room", "")), "box": a.get("box", []) if a.get("box") is Array else []})
+	var lo := Vector2.ZERO
+	if not pts.is_empty():
+		lo = pts[0]
+		for p in pts:
+			lo = lo.min(p)
+	var at: Vector2 = EncPlace._to_screen(map, lo) + Vector2(6, -14) * K.S
+	var fs := int(13 * K.S)
+	var w: float = map.t.fb.get_string_size(_text(f, running), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + (24 if running else 40) * K.S
+	return Rect2(at, Vector2(w, 28 * K.S))
+
+static func draw(map, c: Control) -> void:
+	var list := fights(map)
+	for i in list.size():
+		var f: Dictionary = list[i]
+		var running := i == 0
+		var r := _rect(map, f, running)
+		var gold: Color = map.t.accent
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = gold if running else Color(map.t.bg.fill2, 0.92)
+		sb.border_color = gold
+		sb.set_border_width_all(int(maxf(1.0, 2.0 * K.S)))
+		sb.set_corner_radius_all(int(14 * K.S))
+		c.draw_style_box(sb, r)
+		var tx := r.position.x + 12 * K.S
+		if not running:  # a play triangle: go there
+			var m := Vector2(r.position.x + 16 * K.S, r.position.y + r.size.y / 2)
+			var s := 6.0 * K.S
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(-s * 0.6, -s), m + Vector2(-s * 0.6, s), m + Vector2(s, 0)]), gold)
+			tx = r.position.x + 28 * K.S
+		c.draw_string(map.t.fb, Vector2(tx, r.position.y + r.size.y / 2 + 5 * K.S), _text(f, running), HORIZONTAL_ALIGNMENT_LEFT, -1, int(13 * K.S),
+			map.t.bg.fill2 if running else map.t.text)
+
+# The fight whose chip is under a tap, or "".
+static func at(map, p: Vector2) -> String:
+	var list := fights(map)
+	for i in list.size():
+		if _rect(map, list[i], i == 0).grow(6 * K.S).has_point(p):
+			return str(list[i].get("id", ""))
+	return ""
+
+# A tap on a chip: a waiting fight, go there; the running one, its card (the swap after each round).
+static func tap(map, id: String) -> void:
+	var net = TableNet.running(map.get_tree())
+	if net == null:
+		return
+	if id != str(net.fight.get("id", "")):
+		net.fight_op({"op": "swap", "id": id})
+		return
+	var t: Dictionary = map.t
+	var n: int = 1 + net.held.size()
+	var v := K.VB(8, [K.L("%d fights at once" % n, t.fh, 19, t.accent),
+		K.L("Tap This fight by a room to go there. The fight you leave waits as it stopped: the same round and turn.", t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	var row := K.HB(10)
+	var flip := func(self_ref: Callable):
+		for c in row.get_children():
+			c.queue_free()
+		var on: bool = net.swap_rounds
+		var ch: Control = map._pick_chip("Swap each round: %s" % ("on" if on else "off"), on, func():
+			net.swap_rounds = not net.swap_rounds
+			self_ref.call(self_ref))
+		ch.name = "SwapRounds"
+		row.add_child(ch)
+	flip.call(flip)
+	v.add_child(row)
+	v.add_child(K.L("On: at the end of each round, the next fight's round (Stay here keeps you).", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	map._pop(v, Vector2(maxf(12, (map.size.x / K.S - 360) / 2), 52), 260.0)
+
+# ---------- the swap after each round ----------
+
+# The fight changed: a new round in the running one, with others waiting: the card (the DM's).
+static func watch(map) -> void:
+	var net = TableNet.running(map.get_tree()) if map.is_inside_tree() else null
+	var seen: Array = map.get_meta("fc_seen", ["", 0])
+	var id := str(net.fight.get("id", "")) if net != null and net.in_fight() else ""
+	var r := int(net.fight.get("round", 0)) if id != "" else 0
+	map.set_meta("fc_seen", [id, r])
+	var card: Control = map.get_node_or_null("RoundOver")
+	if card != null and str(card.get_meta("fight", "")) != id:
+		card.queue_free()  # the DM went elsewhere (or the fight ended)
+		card = null
+	if id == "" or id != str(seen[0]) or r <= int(seen[1]) or int(seen[1]) <= 0 or fights(map).is_empty() or not net.swap_rounds:
+		return
+	if card != null:
+		card.queue_free()
+	_round_over(map, net, int(seen[1]))
+
+static func _round_over(map, net, was_round: int) -> void:
+	var t: Dictionary = map.t
+	var nxt: Dictionary = net.held[0]
+	var go_l := K.L("Go (%d)" % GO_IN, t.fb, 15, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER)
+	var stay := K.P({"fill": Color(t.text, 0.06), "radius": 12, "border": t.accent, "bw": 1.0}, K.L("Stay here", t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_CENTER), [16, 8, 16, 8])
+	stay.name = "RoundStay"
+	var gob := K.P({"fill": t.accent, "radius": 12}, go_l, [16, 8, 16, 8])
+	gob.name = "RoundGo"
+	var r := int(nxt.get("round", 0))
+	var v := K.VB(6, [K.L("Round %d is over here." % was_round, t.fh, 18, t.text),
+		K.L("Next: %s, %s." % [Fight.label(nxt), "round %d" % r if r > 0 else "initiative"], t.fb, 14, t.text2),
+		K.HB(10, [stay, gob])])
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 14, "border": t.accent, "bw": 2.0, "shadow": true}, v, [16, 12, 16, 12])
+	card.name = "RoundOver"
+	card.custom_minimum_size.x = minf(380.0 * K.S, map.size.x - 24 * K.S)
+	card.set_meta("fight", str(net.fight.get("id", "")))
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	var left := [GO_IN]
+	var go := func():
+		if is_instance_valid(card) and not card.is_queued_for_deletion():
+			card.queue_free()
+			if net.in_fight() and net.held.any(func(h): return str(h.get("id", "")) == str(nxt.get("id", ""))):
+				net.fight_op({"op": "swap", "id": str(nxt.get("id", ""))})
+	K.on_tap(stay, func(): card.queue_free())
+	K.on_tap(gob, go)
+	map.add_child(card)
+	card.reset_size()
+	var area: Rect2 = map._view_area()
+	card.position = Vector2(area.position.x + (area.size.x - card.size.x) / 2.0, area.position.y + 56 * K.S)
+	var tm := Timer.new()
+	tm.wait_time = 1.0
+	card.add_child(tm)
+	tm.timeout.connect(func():
+		left[0] -= 1
+		go_l.text = "Go (%d)" % maxi(0, left[0])
+		if left[0] <= 0:
+			go.call())
+	tm.start()

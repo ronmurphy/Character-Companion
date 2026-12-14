@@ -222,6 +222,7 @@ func _initialize() -> void:
 	mons[1].c = 4
 	net._fight_follow()
 	ok("the host: the wolf walks in, and joins", _ids(net.fight) == ["b1", "w1"], _ids(net.fight))
+	net._fight_apply(net.device_id(), {"op": "end"})
 	net._fight_apply(net.device_id(), {"op": "start", "ids": ["b1"], "area": {"box": [1, 2, "x", -5]}})
 	ok("a box from a message: whole numbers, none below 0", net.fight.get("area") == {"box": [1, 2, 0, 0]}, net.fight.get("area"))
 	# The host: Jenna walks out, then Eri: the fight is over.
@@ -230,6 +231,7 @@ func _initialize() -> void:
 	rec.tokens = people
 	for k in 2:
 		net.peers[k + 1] = {"tcp": null, "out": [], "device": ["devJ", "devE"][k], "name": "phone", "char": ["Jenna", "Eri"][k], "state": "in"}
+	net._fight_apply(net.device_id(), {"op": "end"})
 	net._fight_apply(net.device_id(), {"op": "start", "ids": ["jen", "eri", "b1"], "area": {"room": str(ra.id)}})
 	ok("the host's start: those in the room marked in it", Fight.entry(net.fight, "jen").get("inside", false) and Fight.entry(net.fight, "eri").get("inside", false))
 	Fight.set_init(net.fight, "jen", 15)

@@ -1918,6 +1918,13 @@ func _note_in(n: Dictionary, copy: bool) -> void:
 signal fight_changed
 const Fight := preload("res://core/fight.gd")
 var fight := {}
+# The party split (the user as a DM, 2026-12-13: "the DM needs a way to run multiple combat sessions,
+# in multiple rooms"; their pick B + A of mockups/shots/app/split-fights-options.jpg; "we have had as
+# many as 12 fights, each in a different room ... this does not need to have a max fight code
+# limit"): one fight runs (fight), the others wait here as they stopped (same round, same turn), the
+# one waiting longest first. No limit on how many.
+var held: Array = []
+var swap_rounds := true  # the DM's: at the end of a round, the next fight's round (ui/fight_chips.gd)
 var host_device := ""  # a guest: the host's device id (in its welcome)
 var _conds_sent := ""  # this device's conditions as last told to the fight
 var _conds_at := 0
@@ -1986,6 +1993,8 @@ func act_block(kind: String, n := 0) -> String:
 		return ""
 	if frozen:
 		return "Paused by the DM."
+	if fight_waits():
+		return "Your fight waits: the DM is with the others."
 	if kind == "reaction":
 		return ""
 	var e := my_entry()
@@ -2068,6 +2077,8 @@ func _may_walk(dev: String) -> bool:
 	for e in fight.get("list", []) if in_fight() else []:
 		if str(e.get("dev", "")) == dev:
 			return int(fight.get("round", 0)) > 0 and str(fight.get("cur", "")) == str(e.id)
+	if in_fight() and held.any(func(h): return _dev_in(h, dev)):
+		return false  # their fight waits while the DM is with another
 	return not walk_on() or walk_mover() == dev  # outside the fight: the DM's Turns
 
 # ---------- Turns outside a fight (the user as a DM, 2026-12-13: "players can always only move on
@@ -2093,7 +2104,7 @@ func walk_order() -> Array:
 		var d := str(pl.get("id", ""))
 		if d == "" or d == dmd or pl.get("dm", false) or pl.get("away", false) or d in out:
 			continue
-		if in_fight() and fight.get("list", []).any(func(x): return str(x.get("dev", "")) == d):
+		if in_fight() and ([fight] + held).any(func(f): return _dev_in(f, d)):
 			continue
 		out.append(d)
 	return out
@@ -2202,7 +2213,83 @@ func fight_op(op: Dictionary, tokens: Array = []) -> void:
 	else:
 		_fight_apply(device_id(), op, tokens)
 
+# A player's roll, their sheet's conditions, a condition, a spell ending, the DM's Out of the fight:
+# to a waiting fight when it has them (it's swapped in while the op runs, quietly).
+const HELD_OPS := ["init", "sheet_conds", "cond", "remove", "spell_end"]
+var _held_quiet := false
+
 func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
+	var o := str(op.get("op", ""))
+	if o in HELD_OPS and not held.is_empty() and in_fight():
+		var ks: Array = range(held.size()) if o == "spell_end" else [_held_index(op, from)]
+		if o == "spell_end":
+			_held_quiet = true
+			_fight_apply_one(from, op, tokens)  # the running fight's too
+			_held_quiet = false
+		for k in ks:
+			if k < 0:
+				continue
+			var run := fight
+			fight = held[k]
+			_held_quiet = true
+			_fight_apply_one(from, op, tokens)
+			_held_quiet = false
+			held[k] = fight
+			fight = run
+		if ks != [-1]:
+			_fight_send()
+			return
+	_fight_apply_one(from, op, tokens)
+
+# The waiting fight an op is for: the entry it names, else the player's own; -1: the running one's.
+func _held_index(op: Dictionary, from: String) -> int:
+	var id := str(op.get("id", ""))
+	if id != "":
+		if not Fight.entry(fight, id).is_empty():
+			return -1
+		for k in held.size():
+			if not Fight.entry(held[k], id).is_empty():
+				return k
+		return -1
+	if _dev_in(fight, from):
+		return -1
+	for k in held.size():
+		if _dev_in(held[k], from):
+			return k
+	return -1
+
+static func _dev_in(f: Dictionary, dev: String) -> bool:
+	return dev != "" and f.get("list", []).any(func(x): return x is Dictionary and str(x.get("dev", "")) == dev)
+
+# Every token id in a fight, running or waiting.
+func _busy_ids() -> Dictionary:
+	var out := {}
+	for f in [fight] + held:
+		out.merge(Fight.ids_in(f))
+	return out
+
+func _busy_fight_ids() -> Dictionary:
+	var out := {}
+	for f in [fight] + held:
+		if f.get("on", false) == true:
+			out[str(f.get("id", ""))] = true
+	return out
+
+# This device's player is in a waiting fight: they wait too.
+func fight_waits() -> bool:
+	return in_fight() and my_entry().is_empty() and held.any(func(h): return _dev_in(h, device_id()))
+
+var _was_waiting := false
+
+func _wait_note() -> void:
+	var w := fight_waits()
+	if w and not _was_waiting:
+		say("fight_wait", "Your fight waits: the DM is with the others. Your place in its turns is kept.", 8.0)
+	elif _was_waiting and not w and not my_entry().is_empty():
+		say("fight_back", "The DM is back with your fight.", 6.0)
+	_was_waiting = w
+
+func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 	var dm_ok := from == dm_device()
 	var o := str(op.get("op", ""))
 	var id := str(op.get("id", ""))
@@ -2217,6 +2304,19 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			# DM left out; none: everyone on the map.
 			var ids: Array = (op.get("ids", []) as Array).slice(0, 300).map(func(x): return str(x).left(40)) if op.get("ids") is Array else []
 			var left_out: Array = (op.get("out", []) as Array).slice(0, 300).map(func(x): return str(x).left(40)) if op.get("out") is Array else []
+			# Another fight while one is on (the party split): those already in one stay in theirs;
+			# the one running waits, as it stopped.
+			var another := in_fight()
+			if another:
+				var busy := _busy_ids()
+				if ids.is_empty():
+					ids = toks.filter(func(tk): return tk is Dictionary and str(tk.get("id", "")) != "" and not tk.has("of")).map(func(tk): return str(tk.id))
+				ids = ids.filter(func(x): return not busy.has(x))
+				if ids.is_empty():
+					return
+				fight.erase("undo_n")
+				fight.erase("undo_at")
+				held.append(fight)
 			var area := _fight_area(op.get("area"))
 			var rooms: Array = Walls.rooms_of(host_rec()) if role == "host" else []
 			fight = Fight.start(toks, device_id(), ids, area, left_out, func(tk): return Fight.in_area(area, rooms, tk))
@@ -2225,12 +2325,31 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 				_saved()
 				_send_tokens()
 				map_changed.emit()
-			_fight_log("The fight begins: roll for initiative!")
+			_fight_log("Another fight begins: roll for initiative!" if another else "The fight begins: roll for initiative!")
 			_monster_inits(fight.get("list", []))
 		"end":
 			if not dm_ok or not in_fight():
 				return
-			_end_fight("The fight is over.")
+			_end_fight(_over_line(fight))
+		"swap":
+			# The DM goes to a waiting fight (This fight by its room, or Go after a round): the running
+			# one waits, as it stopped.
+			if not dm_ok or not in_fight():
+				return
+			var k := -1
+			for i in held.size():
+				if str(held[i].get("id", "")) == id:
+					k = i
+			if k < 0:
+				return
+			var to: Dictionary = held[k]
+			held.remove_at(k)
+			fight.erase("undo_n")
+			fight.erase("undo_at")
+			held.append(fight)
+			fight = to
+			_fight_undo = []
+			_fight_log(_on_to_line(fight, "The DM went to"))
 		"next":
 			if not in_fight() or not (dm_ok or (str(fight.get("cur", "")) != "" and from == str(Fight.entry(fight, str(fight.cur)).get("dev", "-")))):
 				return
@@ -2387,8 +2506,8 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 		"join":
 			# The DM brings a token into the fight (the hold menu's Into the fight: someone outside its
 			# room, or one taken out): a monster rolls at once, a player is asked.
-			if not dm_ok or not in_fight() or id == "" or not e.is_empty():
-				return
+			if not dm_ok or not in_fight() or id == "" or not e.is_empty() or _busy_ids().has(id):
+				return  # in this fight, or in a waiting one
 			var toks2: Array = _tokens_for_guests(host_rec()) if role == "host" else tokens
 			for tk in toks2:
 				if tk is Dictionary and str(tk.get("id", "")) == id and not tk.has("of"):
@@ -2468,12 +2587,17 @@ func _monster_inits(list: Array) -> void:
 			"dm_only": true, "rolls": rolls, "at": Time.get_unix_time_from_system()})
 
 func _fight_send() -> void:
+	if _held_quiet:
+		return  # a waiting fight's op: sent once it's back in its place
+	if not in_fight():
+		held = []  # no fight runs: none waits
 	if role == "host":
 		for pid in peers:
 			if peers[pid].state == "in":
-				_send_to(peers[pid], {"t": "fight", "f": fight})
+				_send_to(peers[pid], {"t": "fight", "f": fight, "held": held})
 	_conds_sent = ""  # say this device's conditions again (a new fight)
 	fight_changed.emit()
+	_wait_note()
 
 # A turn begins: a monster's legendary actions back, and a d6 for each spent breath (Recharge 5–6),
 # rolled where only the DM sees it ("DMs roll in secret").
@@ -2487,39 +2611,86 @@ func _end_fight(said: String) -> void:
 	var was := fight
 	fight = {}
 	_fight_undo = []
+	_close_fight(was, said)
+	# The party split: the fight waiting longest runs now.
+	if not held.is_empty():
+		fight = held.pop_front()
+		_fight_log(_on_to_line(fight, "On to"))
+
+func _close_fight(was: Dictionary, said: String) -> void:
 	_fight_log(said)
 	_fight_over(was)
 	_my_fight_over(was)
+
+# "Eri's fight is over." (more than one fight), else "The fight is over."
+func _over_line(f: Dictionary) -> String:
+	if held.is_empty():
+		return "The fight is over."
+	var l := Fight.label(f)
+	return l.left(1).to_upper() + l.substr(1) + " is over."
+
+# "The DM went to Bram's fight: round 2, the Wolf's turn."
+func _on_to_line(f: Dictionary, how: String) -> String:
+	var cur := str(Fight.entry(f, str(f.get("cur", ""))).get("name", ""))
+	if int(f.get("round", 0)) <= 0:
+		return "%s %s: initiative." % [how, Fight.label(f)]
+	return "%s %s: round %d%s." % [how, Fight.label(f), int(f.round), (", %s's turn" % cur) if cur != "" else ""]
 
 # The host: tokens came or went; the fight follows (a monster joins rolling, a player waits). A
 # player who walks out of the fight's room leaves it; the last one out ends it (the user as a DM,
 # 2026-12-13: "with no players in a room, then combat should have stopped for the enemies").
 func _fight_follow() -> void:
-	if role == "host" and in_fight():
-		var had := {}
-		for x in fight.get("list", []):
-			had[str(x.get("id", ""))] = true
-		var rooms: Array = Walls.rooms_of(host_rec())
-		var area: Dictionary = fight.get("area", {}) if fight.get("area") is Dictionary else {}
-		var left := []
-		var cur_was := str(fight.get("cur", ""))
-		if Fight.follow_tokens(fight, _tokens_for_guests(host_rec()), device_id(), func(tk): return Fight.in_area(area, rooms, tk), left):
-			for x in left:
-				_fight_log("%s walked out of the fight." % str(x.get("name", "?")))
-				if str(x.get("dev", "")) == device_id():
-					_walked_out_note()
-			if not left.is_empty() and not Fight.has_players(fight):
-				_end_fight("Nobody's left in the fight: it's over.")
-			else:
-				# A monster joining the fight rolled at once: its initiative in History too (the DM's line).
-				_monster_inits(fight.get("list", []).filter(func(x): return not had.has(str(x.get("id", "")))))
-				# The one walking out was up: the next one's turn.
-				var cur: Dictionary = Fight.entry(fight, str(fight.get("cur", "")))
-				if int(fight.get("round", 0)) > 0 and cur_was != "" and str(fight.get("cur", "")) != cur_was and not cur.is_empty():
-					cur.erase("reacted")
-					_fight_log("%s's turn." % str(cur.get("name", "?")))
-					_turn_start(cur)
-			_fight_send()
+	if role != "host" or not in_fight():
+		return
+	var rooms: Array = Walls.rooms_of(host_rec())
+	var toks := _tokens_for_guests(host_rec())
+	var cur_was := str(fight.get("cur", ""))
+	var fights: Array = [fight] + held
+	var any := false
+	var lefts := []  # [the fight, the entry]
+	var joined := []
+	# Twice: one who walked from one fight's room into another's leaves the first, then joins the
+	# second (a token is in one fight at most).
+	for pass_n in 2:
+		for f in fights:
+			var area: Dictionary = f.get("area", {}) if f.get("area") is Dictionary else {}
+			var busy := {}
+			for g in fights:
+				if not is_same(g, f):
+					busy.merge(Fight.ids_in(g))
+			var before := Fight.ids_in(f)
+			var left := []
+			if Fight.follow_tokens(f, toks, device_id(), func(tk): return Fight.in_area(area, rooms, tk), left, busy):
+				any = true
+				for x in left:
+					lefts.append([f, x])
+				for x in f.list:
+					if not before.has(str(x.get("id", ""))):
+						joined.append(x)
+	if not any:
+		return
+	for lx in lefts:
+		_fight_log("%s walked out of the fight." % str(lx[1].get("name", "?")))
+		if str(lx[1].get("dev", "")) == device_id():
+			_walked_out_note()
+	# A monster joining a fight rolled at once: its initiative in History too (the DM's line).
+	_monster_inits(joined.filter(func(x): return str(x.get("dev", "")) == ""))
+	var lost := func(f): return lefts.any(func(lx): return is_same(lx[0], f))
+	# A waiting fight its last player walked out of: over.
+	for f in held.duplicate():
+		if lost.call(f) and not Fight.has_players(f):
+			held.erase(f)
+			_close_fight(f, "Nobody's left in %s: it's over." % Fight.label(f))
+	if lost.call(fight) and not Fight.has_players(fight):
+		_end_fight("Nobody's left in the fight: it's over.")
+	else:
+		# The one walking out was up: the next one's turn.
+		var cur: Dictionary = Fight.entry(fight, str(fight.get("cur", "")))
+		if int(fight.get("round", 0)) > 0 and cur_was != "" and str(fight.get("cur", "")) != cur_was and not cur.is_empty():
+			cur.erase("reacted")
+			_fight_log("%s's turn." % str(cur.get("name", "?")))
+			_turn_start(cur)
+	_fight_send()
 
 func _mine_in(list) -> bool:
 	return list is Array and list.any(func(x): return x is Dictionary and str(x.get("dev", "")) == device_id())
@@ -4278,13 +4449,19 @@ func _guest_message(m: Dictionary) -> void:
 			combat_changed.emit()
 		"fight":
 			var was := fight
+			var was_held := held
 			fight = m.get("f", {}) if m.get("f") is Dictionary else {}
+			held = (m.get("held", []) as Array).filter(func(x): return x is Dictionary).slice(0, 500) if m.get("held") is Array and in_fight() else []
 			_conds_sent = ""
 			fight_changed.emit()
-			if was.get("on", false) == true and not in_fight() and str(was.get("id", "")) != str(fight.get("id", "-")):
-				_fight_over(was)  # a DM who isn't the host: its rewards
-				_my_fight_over(was)  # a player: what ends with the fight
-			elif in_fight() and str(was.get("id", "")) == str(fight.get("id", "")) and my_entry().is_empty() and _mine_in(was.get("list")) \
+			_wait_note()
+			# Fights that are over (not only waiting while the DM is with another).
+			var now := _busy_fight_ids()
+			for w in [was] + was_held:
+				if w.get("on", false) == true and not now.has(str(w.get("id", ""))):
+					_fight_over(w)  # a DM who isn't the host: its rewards
+					_my_fight_over(w)  # a player: what ends with the fight
+			if in_fight() and str(was.get("id", "")) == str(fight.get("id", "")) and my_entry().is_empty() and _mine_in(was.get("list")) \
 					and _mine_in(fight.get("went")):
 				_walked_out_note()  # out of the room: out of the fight
 		"pics":
@@ -4423,6 +4600,7 @@ func _leave_quietly() -> void:
 	_tcp = null
 	role = ""
 	_sync_edition()
+	held = []
 	if not fight.is_empty():
 		fight = {}  # the table ended: its fight too (the tracker and turn strip go)
 		fight_changed.emit()
@@ -4479,6 +4657,7 @@ func stop() -> void:
 	aim_show = ""
 	sheets = {}
 	_sheet_sent = {}
+	held = []
 	if in_fight():
 		fight = {}
 		fight_changed.emit()

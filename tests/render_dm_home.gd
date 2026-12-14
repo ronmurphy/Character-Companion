@@ -4,7 +4,7 @@
 # on the map's roster, on All with its stars, a phone on its side and upright), dm-enc-pick | dm-enc-tab | dm-enc-edit |
 # dm-enc-place | dm-enc-place-phone | dm-enc-place-top (its bar steps down off a room at the top) | dm-enc-kept | dm-enc-in (encounters: ui/enc_place.gd),
 # dm-room-pick | dm-room-pick-phone (Fight!'s room: ui/fight_pick.gd), dm-walk (hosting with Turns on: ui/walk_bar.gd; run it on
-# its own: it hosts). Needs a window (godot-offscreen.sh):
+# its own: it hosts), dm-split | dm-split-round (a fight in each room: ui/fight_chips.gd; each on its own). Needs a window (godot-offscreen.sh):
 #   godot --path app -s res://tests/render_dm_home.gd -- OUT CHARACTER_JSON MAP_JPG [SHOT...]
 extends SceneTree
 
@@ -39,7 +39,7 @@ func _run() -> void:
 	for shot in shots:
 		var vp := SubViewport.new()
 		vp.size = Vector2i(int(412 * K.S), int(915 * K.S)) if not (shot in ["dm-map", "dm-roster-phone", "dm-enc-place-phone", "dm-enc-place-top", "dm-room-pick-phone"] or shot.begins_with("dm-fight")) else Vector2i(int(915 * K.S), int(412 * K.S))
-		if shot.begins_with("dm-fight") or shot in ["dm-roster", "dm-roster-all", "dm-enc-pick", "dm-enc-place", "dm-enc-kept", "dm-enc-in", "dm-room-pick", "dm-walk"]:
+		if shot.begins_with("dm-fight") or shot in ["dm-roster", "dm-roster-all", "dm-enc-pick", "dm-enc-place", "dm-enc-kept", "dm-enc-in", "dm-room-pick", "dm-walk", "dm-split", "dm-split-round"]:
 			vp.size = Vector2i(int(1100 * K.S), int(700 * K.S))  # the laptop
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		root.add_child(vp)
@@ -114,7 +114,7 @@ func _run() -> void:
 					var rng := RandomNumberGenerator.new()
 					rng.seed = 5
 					EncPlace.start(c.mv, str(en.id)).bring(rng)
-		if shot.begins_with("dm-room") or shot == "dm-walk":
+		if shot.begins_with("dm-room") or shot == "dm-walk" or shot.begins_with("dm-split"):
 			# Two rooms: Eri, a goblin and a bandit in the left one, two wolves next door, Jenna outside.
 			c._open_map()
 			await process_frame
@@ -129,7 +129,34 @@ func _run() -> void:
 				{"name": "Eri", "owner": "devE", "color": "#5a96e6", "c": 3, "r": 3, "id": "e"},
 				{"name": "Jenna", "owner": "devJ", "color": "#5aa3a4", "c": 18, "r": 12, "id": "j"}]
 			c.mv._canvas.queue_redraw()
-			if shot == "dm-walk":
+			if shot.begins_with("dm-split"):
+				# The party split (ui/fight_chips.gd): a fight in each room, the right one running.
+				rec.tokens[5].c = 12
+				rec.tokens[5].r = 6
+				var net = load("res://core/table_net.gd").get_net(self)
+				net.host(c.dm, c._save)
+				net.process_mode = Node.PROCESS_MODE_DISABLED
+				net.peers = {1: {"tcp": null, "out": [], "device": "devE", "name": "Eri's phone", "char": "Eri", "state": "in"},
+					2: {"tcp": null, "out": [], "device": "devJ", "name": "Jenna's phone", "char": "Jenna", "state": "in"}}
+				net.share(rec)
+				net.fight_op({"op": "start", "ids": ["g", "b", "e"], "area": {"room": str(ra.id)}})
+				load("res://core/fight.gd").set_init(net.fight, "e", 14)
+				net.fight.round = 2
+				net.fight.cur = "b"
+				net.fight_op({"op": "start", "ids": ["w1", "w2", "j"], "area": {"room": str(rb.id)}})
+				load("res://core/fight.gd").set_init(net.fight, "j", 12)
+				net.fight.round = 3
+				net.fight.cur = "j"
+				net._fight_send()
+				c.mv.refresh()
+				if shot == "dm-split-round":
+					load("res://ui/fight_chips.gd").watch(c.mv)
+					net.fight.round = 4
+					load("res://ui/fight_chips.gd").watch(c.mv)
+				for k in 8:
+					await process_frame
+					c.mv._close_pop()  # the table's year (not this shot's)
+			elif shot == "dm-walk":
 				var net = load("res://core/table_net.gd").get_net(self)
 				net.host(c.dm, c._save)
 				net.process_mode = Node.PROCESS_MODE_DISABLED
