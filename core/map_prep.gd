@@ -283,8 +283,16 @@ static func parse_rows(text: String) -> Array:
 		var coin := s.to_lower().trim_suffix(".")
 		if coin in COIN_KINDS:
 			s = coin
+		else:
+			s = item_name(s)
 		out.append({"what": s, "n": n, "chance": 100})
 	return out
+
+# The app's name for a typed item (Longsword for "long sword"), so it comes with its picture and
+# stats; anything else as typed (a goblin's ear is loot too).
+static func item_name(typed: String) -> String:
+	var k: String = load("res://core/srd_items.gd").known(typed)
+	return k if k != "" else typed.strip_edges()
 
 # How many: up to 99999 of a thing (1000 gp), or up to 999 dice ("2d6", "1d4+1").
 const N_FORM := "^(\\d{1,5})(?:d(\\d{1,3})(?:([+-])(\\d{1,3}))?)?$"
@@ -331,5 +339,5 @@ static func roll_loot(lt: Dictionary, rng: RandomNumberGenerator = null) -> Dict
 		if str(x.what) in COIN_KINDS:
 			coins[x.what] = int(coins.get(x.what, 0)) + q
 		else:
-			items.append({"what": str(x.what), "qty": q})
+			items.append({"what": item_name(str(x.what)), "qty": q})
 	return {"coins": coins, "items": items}

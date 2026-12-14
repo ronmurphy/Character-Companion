@@ -371,6 +371,45 @@ static func find(name: String, year := "2014") -> Dictionary:
 			return e.duplicate(true)
 	return {}
 
+# The app's own name for what a DM typed, or "": "long sword" is Longsword, "potions of healing" Potion
+# of Healing, "acid" Acid (vial). Spaces, case, hyphens and a plural s don't count (the user, 2026-12-14:
+# three of five typed loot rows had no picture and would have come with no stats).
+static var _keys := {}
+
+static func known(typed: String) -> String:
+	var k := _key(typed)
+	if k.length() < 2:
+		return ""
+	if _keys.is_empty():
+		var later := {}
+		for y in ["2014", "2024"]:
+			for e in all(y):
+				var nm := str(e.name)
+				if not _keys.has(_key(nm)):
+					_keys[_key(nm)] = nm
+				var cut := nm.find("(")
+				# "Acid (vial)" by "acid", when nothing else is; not a bundle ("Arrows (20)": 1d4 arrows
+				# are arrows, not 1d4 bundles of 20)
+				if cut > 0 and not nm.substr(cut + 1).trim_suffix(")").is_valid_int() and not later.has(_key(nm.substr(0, cut))):
+					later[_key(nm.substr(0, cut))] = nm
+		for lk in later:
+			if not _keys.has(lk):
+				_keys[lk] = later[lk]
+	for c in [k, k.trim_suffix("s"), k.trim_suffix("es")]:
+		if _keys.has(c):
+			return _keys[c]
+	var of := k.find("sof")  # "potionsofhealing": the plural before "of"
+	if of > 0 and _keys.has(k.substr(0, of) + k.substr(of + 1)):
+		return _keys[k.substr(0, of) + k.substr(of + 1)]
+	return ""
+
+static func _key(s: String) -> String:
+	var out := ""
+	for ch in s.to_lower().replace("armour", "armor"):  # the app's words say armour; the rules' names, Armor
+		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9") or ch == "+":
+			out += ch
+	return out
+
 # Up to `limit` entries matching the text (copies): names starting with it first, then containing
 # it, then having every word of it ("+1 longsword" finds "Longsword, +1").
 static func search(q: String, limit := 4, year := "2014") -> Array:

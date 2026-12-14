@@ -54,6 +54,13 @@ func _initialize() -> void:
 	var big := MapPrep.parse_rows("1000 gp, 10gp, 2d6gp, 250 sp.")
 	ok("1. 1000 gp is 1000 (not 1); 10gp and 2d6gp without a space are coins (Antigravity, batch 6)", big.size() == 4 and big[0] == {"what": "gp", "n": "1000", "chance": 100}
 		and big[1] == {"what": "gp", "n": "10", "chance": 100} and big[2] == {"what": "gp", "n": "2d6", "chance": 100} and big[3] == {"what": "sp", "n": "250", "chance": 100}, big)
+	var typed := MapPrep.parse_rows("long sword, short sword, long bow, 2 potions of healing, acid, 1d4 arrows, plate armour, a goblin's ear")
+	ok("1. typed the way a DM types: the app's own names (the user, 2026-12-14: long sword had no picture)", typed.map(func(x): return x.what) ==
+		["Longsword", "Shortsword", "Longbow", "Potion of Healing", "Acid (vial)", "arrows", "Plate Armor", "a goblin's ear"] and typed[3].n == "2" and typed[5].n == "1d4",
+		typed.map(func(x): return [x.n, x.what]))
+	ok("1. …so each comes with its picture", ["Longsword", "Shortsword", "Longbow"].all(func(n): return Loot.art_of(n) != ""))
+	var old_row := MapPrep.roll_loot({"rows": [{"what": "long sword", "n": "1", "chance": 100}]}, _rng(3))
+	ok("1. a row typed before (long sword) is rolled as Longsword, so it comes with its stats", old_row.items == [{"what": "Longsword", "qty": 1}], old_row)
 	ok("1. how many that isn't a number or dice: 1", MapPrep._n_text("lots") == "1" and MapPrep._n_text("0d6") == "1" and MapPrep._n_text("2D8") == "2d8")
 	var rng := _rng(5)
 	var lo := 99

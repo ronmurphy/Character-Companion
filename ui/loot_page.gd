@@ -231,6 +231,9 @@ static func _row(mv, lt: Dictionary, i: int, save: Callable) -> Control:
 	var t: Dictionary = mv.t
 	var x: Dictionary = lt.rows[i]
 	var coin: bool = str(x.what) in MapPrep.COIN_KINDS
+	if not coin:
+		x = x.duplicate()
+		x.what = MapPrep.item_name(str(x.what))  # rows typed before the app knew "long sword" (rolled the same way)
 	var art := "coin-pouch" if coin else Loot.art_of(str(x.what))
 	var pic: Control = load("res://ui/rewards_log.gd")._item_pic(t, art, 26)
 	var ch := int(x.chance)
