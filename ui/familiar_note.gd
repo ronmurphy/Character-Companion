@@ -88,7 +88,7 @@ func _ready() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card = _build_card()
 	_card.modulate.a = 0.0
-	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hush(true)  # unseen while the familiar flies: a tap goes to _dim (open it now), not a hidden button
 	center.add_child(_card)
 	add_child(center)
 	create_tween().tween_property(_dim, "color:a", 0.6, 0.3)
@@ -133,7 +133,22 @@ func _unfold() -> void:
 	_open = true
 	_card.pivot_offset = _card.size / 2.0
 	_card.scale = Vector2(0.55, 0.08)
+	_hush(false)
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
+
+# The card and all in it let presses through (on), or take them as built (off) (Antigravity, batch 7:
+# its Reply, Keep and Close took taps while it was still unseen).
+var _built_filters := {}
+
+func _hush(on: bool) -> void:
+	for x in [_card] + _card.find_children("*", "Control", true, false):
+		if on:
+			_built_filters[x] = x.mouse_filter
+			x.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		elif _built_filters.has(x):
+			x.mouse_filter = _built_filters[x]
+	if not on:
+		_built_filters.clear()
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(_card, "modulate:a", 1.0, 0.18)
 	tw.tween_property(_card, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

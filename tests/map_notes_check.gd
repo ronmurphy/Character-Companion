@@ -10,6 +10,7 @@ const TableNet := preload("res://core/table_net.gd")
 const MapNotes := preload("res://ui/map_notes.gd")
 const DmStrip := preload("res://ui/dm_strip.gd")
 const MPh := preload("res://core/map_photo.gd")
+const FamNote := preload("res://ui/familiar_note.gd")
 
 var failed := 0
 
@@ -51,6 +52,14 @@ func _push(ev: InputEventMouse, at: Vector2) -> void:
 	ev.position = at
 	ev.global_position = at
 	root.push_input(ev, true)
+
+# A wheel turn, as the real mouse sends it: a press and a release.
+func _wheel(button: MouseButton, at: Vector2) -> void:
+	for down in [true, false]:
+		var w := InputEventMouseButton.new()
+		w.button_index = button
+		w.pressed = down
+		_push(w, at)
 
 func _card(mv) -> Control:
 	var h: Node = mv.get_node_or_null("DmNotes")
@@ -172,9 +181,6 @@ func _initialize() -> void:
 	c = _card(mv)
 	var mid: Vector2 = c.global_position + c.size / 2.0
 	var sc0: float = mv._scale
-	var wh := InputEventMouseButton.new()
-	wh.button_index = MOUSE_BUTTON_WHEEL_UP
-	wh.pressed = true
 	var hov := InputEventMouseMotion.new()
 	_push(hov, mid)
 	await _frames()
@@ -185,9 +191,23 @@ func _initialize() -> void:
 	ok("6b. …and off it, none", mv._canvas.tooltip_text == "", mv._canvas.tooltip_text)
 	_push(hov, mid)
 	await _frames()
-	_push(wh, mid)
+	_wheel(MOUSE_BUTTON_WHEEL_UP, mid)
 	await _frames()
 	ok("6b. the wheel over a note zooms the map", mv._scale > sc0 * 1.05, [sc0, mv._scale])
+	# The bar's empty middle (its note for a few seconds fills it): the wheel there zooms the map too (batch 7).
+	var bn: Control = mv._bar.find_child("BarNote", true, false)
+	if bn == null:  # (before it had a name: the box round the bar's cut-short note)
+		for l in mv._bar.find_children("*", "Label", true, false):
+			if l.clip_text and l.text_overrun_behavior == TextServer.OVERRUN_TRIM_ELLIPSIS:
+				bn = l.get_parent()
+	var sc1: float = mv._scale
+	if bn != null:
+		_wheel(MOUSE_BUTTON_WHEEL_UP, bn.get_global_rect().get_center())
+		await _frames()
+	ok("6b. the wheel over the bar's empty middle zooms the map", bn != null and bn.size.x > 40 and mv._scale > sc1 * 1.05, [bn.get_global_rect() if bn else null, sc1, mv._scale])
+	if bn != null:  # back as it was (the drag below measures in squares)
+		_wheel(MOUSE_BUTTON_WHEEL_DOWN, bn.get_global_rect().get_center())
+		await _frames()
 	mv._canvas.queue_redraw()
 	await _frames()
 	c = _card(mv)
@@ -280,6 +300,26 @@ func _initialize() -> void:
 	await _frames()
 	ok("7. a player's map: no notes", pv.get_node_or_null("DmNotes") == null)
 	pv.free()
+
+	# ---- 8. a familiar's note (ui/familiar_note.gd) while it flies: unseen, its buttons take no taps (batch 7) ----
+	FamNote.came(self, {"id": "f1", "from": "Eri", "fam": "raven", "text": "Meet me by the stables", "at": 0}, null)
+	await _frames()
+	var fv: Control = FamNote.showing(self)
+	var reply: Control = fv._card.find_child("Reply", true, false) if fv != null else null
+	var quiet: bool = fv != null and ([fv._card] + fv._card.find_children("*", "Control", true, false)).all(func(x): return x.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	ok("8. a familiar's note on its way: nothing in its unseen card takes a press", fv != null and not fv._open and quiet)
+	if reply != null:
+		for down in [true, false]:
+			var b3 := InputEventMouseButton.new()
+			b3.button_index = MOUSE_BUTTON_LEFT
+			b3.pressed = down
+			_push(b3, reply.get_global_rect().get_center())
+	await _frames()
+	ok("8. …a tap where its Reply will be opens the note now (not Reply)", reply != null and fv._open and FamNote.showing(self) == fv, [reply != null, fv._open if fv else null])
+	await _frames(20)
+	ok("8. …and open, its buttons take taps again", reply != null and reply.mouse_filter == Control.MOUSE_FILTER_STOP and fv._card.mouse_filter == Control.MOUSE_FILTER_STOP)
+	fv.close()
+	await _frames()
 	net.free()
 	print("map_notes_check: %d failed" % failed)
 	quit(1 if failed else 0)

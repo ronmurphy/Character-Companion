@@ -3300,7 +3300,10 @@ func _top_bar(rec: Dictionary) -> Control:
 	note.clip_text = true
 	note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	note.custom_minimum_size.x = 0
-	kids.insert(kids.size() - (1 if on_sync.is_valid() and not gone.any(func(x): return x.name == "Get maps") else 0), K.center_v(K.expand(note)))
+	var note_box := K.center_v(K.expand(note))
+	note_box.name = "BarNote"
+	_let_through(note_box)  # it fills the bar's empty middle: presses there go on to the map (Antigravity, batch 7)
+	kids.insert(kids.size() - (1 if on_sync.is_valid() and not gone.any(func(x): return x.name == "Get maps") else 0), note_box)
 	if gone.size():
 		var more := _chip(K.L("•••", t.fb, 13, t.accent), _more_menu.bind(gone))
 		more.tooltip_text = "More: " + ", ".join(gone.map(func(x): return x.name))
