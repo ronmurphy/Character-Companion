@@ -48,7 +48,7 @@ func _initialize() -> void:
 	var grid: GridContainer = pk.find_child("MapRoster", true, false)
 	var hint: Control = pk.find_child("MapRosterHint", true, false)
 	var chip_texts := func() -> Array:
-		var row: Control = grid.get_parent().get_child(grid.get_index() - 3)  # chips, the CR row, the line over the roster
+		var row: Control = pk.find_child("KindChips", true, false)
 		return row.get_children().filter(func(c): return not c.is_queued_for_deletion()).map(func(c): return (c.find_children("", "Label", true, false)[0] as Label).text)
 	ok("an empty list: the picker opens on All, \"This map\" first in the chips", not grid.visible and chip_texts.call().slice(0, 2) == ["This map", "All"], chip_texts.call())
 	var cell_of := func(key: String) -> Control:

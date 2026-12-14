@@ -51,7 +51,7 @@ const PARTS := {
 	"dm_map": [
 		["new_map", "No map yet. Map from a photo: photograph the table's map and straighten it, and the grid goes over it. The rest of the tour comes when your first map opens.", false, "go"],
 		["maps", "Your maps: switch between them here, or add one from a photo.", false, ""],
-		["token", "+ Token: monsters and tokens onto the map. The star on a monster keeps it in This map, a short list for this map. Hold a token for its menu.", false, ""],
+		["token", "+ Token: monsters and tokens onto the map. The star on a monster keeps it in This map, a short list for this map; + Encounter there sets who waits where. Hold a token for its menu.", false, ""],
 		["tools", "Tools: rooms, doors, fog and lights.", false, "next"],
 		["together", "Play together: host the table. The players Join from their phones.", false, ""],
 		["fight", "Fight! Everyone rolls initiative, and Next moves the turn on.", false, ""]],

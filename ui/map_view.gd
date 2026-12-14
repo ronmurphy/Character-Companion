@@ -28,6 +28,7 @@ const Checks := preload("res://core/checks.gd")
 const DoorCard := preload("res://ui/door_card.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const MapPrep := preload("res://core/map_prep.gd")
+const EncPlace := preload("res://ui/enc_place.gd")
 const NameTags := preload("res://ui/name_tags.gd")
 
 const COLORS := ["#d94f4f", "#4f8fd9", "#4fb36b", "#d9a84f", "#9b5fd0", "#e07bb5", "#5fc9c9", "#e0e0e0"]
@@ -666,6 +667,8 @@ func _draw_map_inner() -> void:
 	_draw_points(c)
 	_draw_fog_pills(c)
 	_draw_menu_mark(c)
+	if _dm_here():
+		EncPlace.draw_markers(self, c)  # kept encounters: the DM's own
 	if area_place != null and is_instance_valid(area_place):
 		area_place.draw_on(c)
 	_draw_bursts(c)
@@ -2591,6 +2594,8 @@ func _up(p: Vector2) -> void:
 				_drop(tk, to)
 		# A drag only moves: the card opens on a deliberate tap (the user, 2026-12-07).
 		_sel = _drag_token if _sel == _drag_token else -1
+	elif not _moved and _token_at(p) < 0 and _dm_here() and EncPlace.marker_at(self, p) != "":
+		EncPlace.start(self, EncPlace.marker_at(self, p))  # a kept encounter: Bring them in
 	elif not _moved and (on_knob(p) or _token_at(p) < 0) and _door_tap(p):
 		pass  # the DM opened or closed a door
 	elif not _moved and _token_at(p) < 0 and not _dm_here() and DoorCard.door_near(self, p) >= 0:
@@ -3541,6 +3546,7 @@ func _build_picker() -> Control:
 	var f := {"kind": "", "cr": 0, "q": "", "give": false, "year": Monsters.table_year(), "table": Monsters.table_year()}
 	# A flow, so "This map" doesn't widen the picker past an upright phone: the chips wrap.
 	var chips := HFlowContainer.new()
+	chips.name = "KindChips"
 	chips.add_theme_constant_override("h_separation", int(6 * K.S))
 	chips.add_theme_constant_override("v_separation", int(6 * K.S))
 	v.add_child(chips)
@@ -3558,6 +3564,40 @@ func _build_picker() -> Control:
 	map_grid.add_theme_constant_override("h_separation", int(6 * K.S))
 	map_grid.add_theme_constant_override("v_separation", int(6 * K.S))
 	map_grid.visible = false
+	# The map's encounters above its creatures (ui/enc_place.gd): a tap opens one on the map (where
+	# they wait, Bring them in); + Encounter makes one from the creatures below.
+	var enc_row := HFlowContainer.new()
+	enc_row.name = "MapEncounters"
+	enc_row.add_theme_constant_override("h_separation", int(6 * K.S))
+	enc_row.add_theme_constant_override("v_separation", int(6 * K.S))
+	enc_row.visible = false
+	v.add_child(enc_row)
+	var fill_enc := func():
+		for c in enc_row.get_children():
+			enc_row.remove_child(c)
+			c.queue_free()
+		for en in MapPrep.encounters(current()):
+			var where := "no place yet"
+			if en.in:
+				where = "brought in"
+			elif not MapPrep.room_of(current(), en).is_empty():
+				where = "in a room"
+			elif (en.box as Array).size() == 4:
+				where = "in a box"
+			var words := K.VB(0, [K.L("%s · %d" % [str(en.name), MapPrep.count(en)], t.fb, 14, t.text), K.L(where, t.fb, 11, t.text2)])
+			var chip := K.P({"fill": Color(t.accent, 0.08), "radius": 12, "border": Color(t.accent, 0.4 if en.in else 0.85), "bw": 1.5}, words, [12, 5, 12, 5])
+			chip.name = "Enc"
+			chip.set_meta("id", str(en.id))
+			var id := str(en.id)
+			K.on_tap(chip, func(): EncPlace.start(self, id))
+			chip.mouse_filter = Control.MOUSE_FILTER_STOP
+			enc_row.add_child(chip)
+		var add := K.P({"fill": Color(0, 0, 0, 0), "radius": 12, "border": Color(t.text2, 0.5), "bw": 1.0},
+			K.L("+ Encounter", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 9, 12, 9])
+		add.name = "EncAdd"
+		K.on_tap(add, func(): EncPlace.edit(self, ""))
+		add.mouse_filter = Control.MOUSE_FILTER_STOP
+		enc_row.add_child(add)
 	var map_head := K.L("Tap one to put it on the map; its star takes it off this list.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	map_head.name = "MapRosterHead"
 	map_head.visible = false
@@ -3615,6 +3655,9 @@ func _build_picker() -> Control:
 		map_grid.visible = on_map
 		map_hint.visible = false
 		map_head.visible = false
+		enc_row.visible = on_map and dm and not f.give
+		if enc_row.visible:
+			fill_enc.call()
 		if on_map:
 			for c in map_grid.get_children():
 				map_grid.remove_child(c)
@@ -3848,8 +3891,6 @@ func _roster_flip(key: String, year: String) -> void:
 # year: a monster's stat block year ("" or "all": the table's).
 func _place_token(kind: String, year := "") -> void:
 	var toks := _tokens()
-	var mine := kind != ""
-	var name := str(U.dg(ch, "identity").get("name", "Me")) if not mine else "Token %d" % (toks.size() + (0 if mine else 1))
 	var sq := _square_at(size / 2) if _place_at == null else Vector2i(_place_at)
 	_place_at = null
 	# The next free square from the middle of the view (or the one held: Add a token here).
@@ -3858,6 +3899,25 @@ func _place_token(kind: String, year := "") -> void:
 		taken[Vector2i(int(x.c), int(x.r))] = true
 	while taken.has(sq):
 		sq.x += 1
+	toks.append(_token_for(kind, year, sq, toks))
+	_sel = toks.size() - 1
+	_changed()
+	_show_token_bar()
+	_canvas.queue_redraw()
+
+# A monster's token on a square, named as + Token names one, for an encounter brought in
+# (ui/enc_place.gd); the caller saves the map once they're all down.
+func add_monster(kind: String, year: String, sq: Vector2i) -> Dictionary:
+	var toks := _tokens()
+	var tk := _token_for(kind, year, sq, toks)
+	toks.append(tk)
+	_canvas.queue_redraw()
+	return tk
+
+# A new token: "" is yours, "plain" a colour and initials, else a monster's key.
+func _token_for(kind: String, year: String, sq: Vector2i, toks: Array) -> Dictionary:
+	var mine := kind != ""
+	var name := str(U.dg(ch, "identity").get("name", "Me")) if not mine else "Token %d" % (toks.size() + (0 if mine else 1))
 	if is_monster(kind):
 		# A name of its own, "Kenny (Bandit)" (core/monster_names.gd); with the DM's switch off, or
 		# every name taken: Goblin, Goblin 2, Goblin 3, so the DM can tell them apart.
@@ -3875,11 +3935,7 @@ func _place_token(kind: String, year := "") -> void:
 		tk["ed"] = year if year in Edition.EDITIONS else Monsters.table_year()  # its stat block's year stays with it (core/monsters.gd of)
 	if not mine:
 		tk["me"] = true
-	toks.append(tk)
-	_sel = toks.size() - 1
-	_changed()
-	_show_token_bar()
-	_canvas.queue_redraw()
+	return tk
 
 func _swatches(tk: Dictionary) -> Control:
 	var swatches := K.HB(4)

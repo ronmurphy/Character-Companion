@@ -1,7 +1,8 @@
 # Renders the DM's way in (ui/dm_home.gd) to OUT: dm-list (the character list with the DM card),
 # dm-home (the DM screen), dm-map (the DM's map, with ‹), dm-fight (a fight started with nobody at
 # the table), dm-fight-down (every monster down), dm-roster | dm-roster-all | dm-roster-phone | dm-roster-upright (+ Token
-# on the map's roster, on All with its stars, a phone on its side and upright). Needs a window (godot-offscreen.sh):
+# on the map's roster, on All with its stars, a phone on its side and upright), dm-enc-pick | dm-enc-edit |
+# dm-enc-place | dm-enc-place-phone | dm-enc-kept | dm-enc-in (encounters: ui/enc_place.gd). Needs a window (godot-offscreen.sh):
 #   godot --path app -s res://tests/render_dm_home.gd -- OUT CHARACTER_JSON MAP_JPG [SHOT...]
 extends SceneTree
 
@@ -35,8 +36,8 @@ func _run() -> void:
 		shots = a.slice(3)
 	for shot in shots:
 		var vp := SubViewport.new()
-		vp.size = Vector2i(int(412 * K.S), int(915 * K.S)) if not (shot in ["dm-map", "dm-roster-phone"] or shot.begins_with("dm-fight")) else Vector2i(int(915 * K.S), int(412 * K.S))
-		if shot.begins_with("dm-fight") or shot in ["dm-roster", "dm-roster-all"]:
+		vp.size = Vector2i(int(412 * K.S), int(915 * K.S)) if not (shot in ["dm-map", "dm-roster-phone", "dm-enc-place-phone"] or shot.begins_with("dm-fight")) else Vector2i(int(915 * K.S), int(412 * K.S))
+		if shot.begins_with("dm-fight") or shot in ["dm-roster", "dm-roster-all", "dm-enc-pick", "dm-enc-place", "dm-enc-kept", "dm-enc-in"]:
 			vp.size = Vector2i(int(1100 * K.S), int(700 * K.S))  # the laptop
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		root.add_child(vp)
@@ -45,7 +46,7 @@ func _run() -> void:
 			c = Roster.new().setup(st)
 		else:
 			c = DmHome.new().setup(st)
-			c.phone = shot in ["dm-map", "dm-roster-phone", "dm-roster-upright"]
+			c.phone = shot in ["dm-map", "dm-roster-phone", "dm-roster-upright", "dm-enc-edit", "dm-enc-place-phone"]
 		c.size = Vector2(vp.size)
 		vp.add_child(c)
 		await process_frame
@@ -68,6 +69,40 @@ func _run() -> void:
 				for e in list.slice(0, 3):
 					load("res://core/map_prep.gd").flip(rec, e[0], e[1])
 				call_group("roster_stars", "queue_redraw")
+		if shot.begins_with("dm-enc"):
+			# Encounters (ui/enc_place.gd): Ambush (3 bandits and a wolf) in a room; The captain's in a box.
+			c._open_map()
+			await process_frame
+			var MapPrep = load("res://core/map_prep.gd")
+			var Walls = load("res://core/walls.gd")
+			var EncPlace = load("res://ui/enc_place.gd")
+			var rec: Dictionary = c.mv.current()
+			rec["roster"] = [{"key": "bandit", "ed": ""}, {"key": "bandit-captain", "ed": ""}, {"key": "thug", "ed": ""}, {"key": "wolf", "ed": ""}]
+			var room: Dictionary = Walls.new_room(Walls.box_pts(Vector2(9, 4), Vector2(15, 10)))
+			rec["rooms"] = [room]
+			var en: Dictionary = MapPrep.new_encounter(rec)
+			en.name = "Ambush"
+			en.who = [{"key": "bandit", "ed": "", "n": 3}, {"key": "wolf", "ed": "", "n": 1}]
+			en.room = str(room.id)
+			MapPrep.put_encounter(rec, en)
+			var e2: Dictionary = MapPrep.new_encounter(rec)
+			e2.name = "The captain"
+			e2.who = [{"key": "bandit-captain", "ed": "", "n": 1}, {"key": "thug", "ed": "", "n": 2}]
+			if shot == "dm-enc-kept":
+				e2.box = [17, 9, 4, 4]
+			MapPrep.put_encounter(rec, e2)
+			c.mv._canvas.queue_redraw()
+			match shot:
+				"dm-enc-pick":
+					await c.mv._open_picker()
+				"dm-enc-edit":
+					EncPlace.edit(c.mv, str(en.id))
+				"dm-enc-place", "dm-enc-place-phone":
+					EncPlace.start(c.mv, str(en.id))
+				"dm-enc-in":
+					var rng := RandomNumberGenerator.new()
+					rng.seed = 5
+					EncPlace.start(c.mv, str(en.id)).bring(rng)
 		var tu: Control = null
 		if shot.begins_with("dm-fight"):
 			# dm-fight: the DM starts a fight with nobody at the table (the user, 2026-12-07: a bar

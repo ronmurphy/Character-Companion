@@ -1,0 +1,435 @@
+# The DM's encounters on a map (core/map_prep.gd; the user's idea as a DM, 2026-12-13: "in this
+# encounter this is 3 bandits and 1 pirate ... a encounter token ... assign a area on the map as just
+# that encounter, say a single room in a house of 10 rooms ... the monsters are randomly placed in
+# that area, ready for interaction"; my pick A of mockups/shots/app/encounter-options.jpg).
+# From + Token's "This map": + Encounter (a name, and how many of each of the map's creatures), then
+# its area: a tap in a room the DM drew, or a box dragged across the squares (two fingers move the
+# map). Kept, it stays a dashed outline with its name on the DM's map only; a tap on its name opens
+# it again: Bring them in puts each on a free square inside, at random.
+# The map (ui/map_view.gd) hands its taps and drags here while this is up (area_place), as for an
+# area spell (ui/area_place.gd).
+extends Control
+
+const K := preload("res://ui/kit.gd")
+const MapPrep := preload("res://core/map_prep.gd")
+const Walls := preload("res://core/walls.gd")
+const Monsters := preload("res://core/monsters.gd")
+
+var mv  # the map (ui/map_view.gd)
+var t: Dictionary
+var e: Dictionary  # the encounter as it's being set; saved by Keep and Bring them in
+var _bar: Control
+var _hid: Array = []
+var _grab := true  # the map passes every release here (ui/map_view.gd _up)
+var _moved := false
+var _press := Vector2.ZERO
+var _over := false
+
+# The placer for one of the map's encounters, or null (none by that id, or something else is being
+# placed on the map).
+static func start(map, id: String) -> Control:
+	if map.area_place != null and is_instance_valid(map.area_place):
+		return null
+	var en := MapPrep.encounter(map.current(), id)
+	if en.is_empty():
+		return null
+	map._close_pop()
+	var p = load("res://ui/enc_place.gd").new()
+	p.name = "EncPlace"
+	p.mv = map
+	p.t = map.t
+	p.e = en
+	map.add_child(p)
+	p._start()
+	return p
+
+func _start() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mv.area_place = self
+	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+		if tu.visible and mv.size.y < 560 * K.S:
+			tu.visible = false
+			_hid.append(tu)
+	_build_bar()
+	mv._canvas.queue_redraw()
+
+# ---------- the editor: its name, and how many of each of the map's creatures ----------
+
+# id "": a new one. Saved, its placer opens (where they wait).
+static func edit(map, id: String) -> void:
+	var rec: Dictionary = map.current()
+	var en := MapPrep.encounter(rec, id) if id != "" else {}
+	var is_new := en.is_empty()
+	if is_new:
+		en = MapPrep.new_encounter(rec)
+	var t: Dictionary = map.t
+	var counts := {}  # key|ed → how many
+	for w in en.who:
+		counts[str(w.key) + "|" + str(w.ed)] = int(w.n)
+	# The map's creatures, and any in it since taken off the map's list.
+	var list := MapPrep.roster(rec)
+	for w in en.who:
+		if not list.any(func(x): return x.key == w.key and x.ed == w.ed):
+			list.append({"key": str(w.key), "ed": str(w.ed)})
+	var v := K.VB(8, [K.L("A new encounter" if is_new else "Encounter", t.fh, 19, t.text)])
+	v.name = "EncEdit"
+	var name_box := K.field(LineEdit.new(), t, 15, 8)
+	name_box.name = "EncName"
+	name_box.text = str(en.name)
+	name_box.placeholder_text = "Its name (Ambush, The crypt's guards)"
+	name_box.add_theme_font_override("font", t.fb)
+	name_box.add_theme_font_size_override("font_size", int(15 * K.S))
+	v.add_child(name_box)
+	if list.is_empty():
+		v.add_child(K.L("This map's list is empty. In + Token, tap All, then the star on each creature for this map: they show up here.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	else:
+		v.add_child(K.L("How many of each:", t.fb, 13, t.text2))
+	var total := K.L("", t.fb, 13, t.accent)
+	var sum := func() -> int:
+		var n := 0
+		for k in counts:
+			n += int(counts[k])
+		return n
+	var show_total := func(): total.text = "%d in it" % sum.call()
+	for x in list:
+		var key := str(x.key) + "|" + str(x.ed)
+		var num := K.L(str(counts.get(key, 0)), t.fn, 18, t.text, HORIZONTAL_ALIGNMENT_CENTER)
+		num.custom_minimum_size.x = 30 * K.S
+		var step := func(d: int):
+			counts[key] = clampi(int(counts.get(key, 0)) + d, 0, MapPrep.ENC_N_MOST)
+			num.text = str(counts[key])
+			show_total.call()
+		var label := str(map.monster_name(str(x.key))) + (" (%s)" % x.ed if str(x.ed) != "" else "")
+		var minus: Control = map._chip(K.L("−", t.fb, 18, t.accent, HORIZONTAL_ALIGNMENT_CENTER), step.bind(-1))
+		var plus: Control = map._chip(K.L("+", t.fb, 18, t.accent, HORIZONTAL_ALIGNMENT_CENTER), step.bind(1))
+		minus.name = "Less"
+		plus.name = "More"
+		var row := K.HB(8, [K.expand(K.L(label, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})), K.center_v(minus), K.center_v(num), K.center_v(plus)])
+		row.name = "Who_%s_%s" % [str(x.key), str(x.ed)]  # each its own (sibling names must differ)
+		row.set_meta("key", str(x.key))
+		row.set_meta("ed", str(x.ed))
+		v.add_child(row)
+	show_total.call()
+	v.add_child(total)
+	var btn := func(text: String, main: bool, fn: Callable) -> Control:
+		var b := K.P({"fill": t.accent if main else Color(0, 0, 0, 0), "radius": 10, "border": t.accent if main else t.text2, "bw": 1.5},
+			K.L(text, t.fb, 15, t.bg.fill2 if main else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [14, 6, 14, 6])
+		b.name = "Btn" + text.replace(" ", "")
+		K.on_tap(b, fn)
+		b.mouse_filter = Control.MOUSE_FILTER_STOP
+		return b
+	var row_b := HFlowContainer.new()
+	row_b.alignment = FlowContainer.ALIGNMENT_END
+	row_b.add_theme_constant_override("h_separation", int(8 * K.S))
+	row_b.add_theme_constant_override("v_separation", int(6 * K.S))
+	if not is_new:
+		row_b.add_child(btn.call("Remove", false, func():
+			var was := MapPrep.encounter(rec, id)
+			MapPrep.drop_encounter(rec, id)
+			map._changed()
+			map._close_pop()
+			map._canvas.queue_redraw()
+			map.map_note("%s removed." % str(was.get("name", "The encounter")), func():
+				MapPrep.put_encounter(rec, was)
+				map._changed()
+				map._canvas.queue_redraw())))
+	row_b.add_child(btn.call("Cancel", false, func(): map._close_pop()))
+	row_b.add_child(btn.call("Save", true, func():
+		var nm := name_box.text.strip_edges()
+		if nm != "":
+			en.name = nm.left(40)
+		var who := []
+		for x in list:
+			var n := int(counts.get(str(x.key) + "|" + str(x.ed), 0))
+			if n > 0:
+				who.append({"key": str(x.key), "ed": str(x.ed), "n": n})
+		en.who = who
+		MapPrep.put_encounter(rec, en)
+		map._changed()
+		map._close_pop()
+		start(map, str(en.id))))
+	v.add_child(row_b)
+	map._pop(v, Vector2(12, 52))
+
+# ---------- the grid ----------
+
+static func _cols_rows(rec: Dictionary) -> Vector2i:
+	var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+	return Vector2i(maxi(1, int(g.get("across", 100))), maxi(1, int(g.get("down", 100))))
+
+static func _to_screen(map, sq: Vector2) -> Vector2:
+	var g: Array = map._grid()
+	return map._off + (g[0] + sq * g[1]) * map._scale
+
+static func _sq(map, screen: Vector2) -> Vector2:
+	var g: Array = map._grid()
+	return ((screen - map._off) / map._scale - g[0]) / g[1]
+
+# ---------- the outlines on the DM's map ----------
+
+# Its outline in squares: a room's corners, or the box's; [] without an area.
+static func _outline(rec: Dictionary, en: Dictionary) -> PackedVector2Array:
+	var rm := MapPrep.room_of(rec, en)
+	if not rm.is_empty():
+		return Walls.pts_of(rm)
+	var b: Array = en.get("box", [])
+	if b.size() != 4:
+		return PackedVector2Array()
+	var x0 := float(b[0])
+	var y0 := float(b[1])
+	return PackedVector2Array([Vector2(x0, y0), Vector2(x0 + b[2], y0), Vector2(x0 + b[2], y0 + b[3]), Vector2(x0, y0 + b[3])])
+
+static func _label(en: Dictionary) -> String:
+	return "%s · %d" % [str(en.name), MapPrep.count(en)]
+
+# Where its name sits on screen (a tap there opens it): at the top left of its area, the same
+# size at any zoom.
+static func _label_rect(map, rec: Dictionary, en: Dictionary) -> Rect2:
+	var pts := _outline(rec, en)
+	if pts.is_empty():
+		return Rect2()
+	var lo := pts[0]
+	for p in pts:
+		lo = lo.min(p)
+	var at := _to_screen(map, lo) + Vector2(4, 4) * K.S
+	var fs := int(13 * K.S)
+	var w: float = map.t.fb.get_string_size(_label(en), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 20 * K.S
+	return Rect2(at, Vector2(w, 26 * K.S))
+
+# Kept encounters, not yet brought in: a dashed outline and its name (the one being set is drawn
+# by its placer).
+static func draw_markers(map, c: Control) -> void:
+	var rec: Dictionary = map.current()
+	var open_id := str(map.area_place.e.id) if map.area_place != null and is_instance_valid(map.area_place) and map.area_place.get("e") is Dictionary else ""
+	for en in MapPrep.encounters(rec):
+		if en.in or en.id == open_id:
+			continue
+		_draw_area(map, c, rec, en, false)
+
+static func _draw_area(map, c: Control, rec: Dictionary, en: Dictionary, open: bool) -> void:
+	var pts := _outline(rec, en)
+	if pts.size() < 3:
+		return
+	var gold: Color = map.t.accent
+	var scr := PackedVector2Array()
+	for p in pts:
+		scr.append(_to_screen(map, p))
+	if open:  # being set: filled, a solid line
+		c.draw_colored_polygon(scr, Color(gold, 0.24))
+		var ring := scr.duplicate()
+		ring.append(scr[0])
+		c.draw_polyline(ring, gold, 3.0 * K.S, true)
+	else:  # kept: dashed
+		for i in scr.size():
+			c.draw_dashed_line(scr[i], scr[(i + 1) % scr.size()], gold, 2.0 * K.S, 10 * K.S)
+	var lr := _label_rect(map, rec, en)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(map.t.bg.fill2, 0.88)
+	sb.border_color = gold
+	sb.set_border_width_all(int(maxf(1.0, 1.5 * K.S)))
+	sb.set_corner_radius_all(int(9 * K.S))
+	c.draw_style_box(sb, lr)
+	c.draw_string(map.t.fb, lr.position + Vector2(10 * K.S, lr.size.y / 2 + 5 * K.S), _label(en), HORIZONTAL_ALIGNMENT_LEFT, -1, int(13 * K.S), gold)
+
+# The kept encounter whose name is under a tap, or "".
+static func marker_at(map, p: Vector2) -> String:
+	var rec: Dictionary = map.current()
+	for en in MapPrep.encounters(rec):
+		if not en.in and _label_rect(map, rec, en).grow(6 * K.S).has_point(p):
+			return str(en.id)
+	return ""
+
+func draw_on(c: Control) -> void:
+	_draw_area(mv, c, mv.current(), e, true)
+
+# ---------- taps and drags: a room, or a box ----------
+
+func press(p: Vector2) -> void:
+	_press = p
+	_moved = false
+
+# A drag draws the box (two fingers still move the map).
+func drag(p: Vector2) -> bool:
+	if not _moved and p.distance_to(_press) < 10 * K.S:
+		return true
+	_moved = true
+	var a := _sq(mv, _press).floor()
+	var b := _sq(mv, p).floor()
+	var lo := a.min(b)
+	var hi := a.max(b)
+	var cr := _cols_rows(mv.current())
+	lo = lo.clamp(Vector2.ZERO, Vector2(cr - Vector2i.ONE))
+	hi = hi.clamp(Vector2.ZERO, Vector2(cr - Vector2i.ONE))
+	var box := [int(lo.x), int(lo.y), int(hi.x - lo.x) + 1, int(hi.y - lo.y) + 1]
+	if box != e.box or str(e.room) != "":
+		e.box = box
+		e.room = ""
+		_build_bar()
+	mv._canvas.queue_redraw()
+	return true
+
+# A tap in a room takes the room (the smallest one there).
+func release(p: Vector2) -> void:
+	if not _moved:
+		var rooms := Walls.rooms_of(mv.current())
+		var i := Walls.room_at(rooms, _sq(mv, p))
+		if i >= 0:
+			e.room = str(rooms[i].get("id", ""))
+			e.box = []
+			_build_bar()
+	mv._canvas.queue_redraw()
+
+# ---------- the bar ----------
+
+func _name_of(key: String) -> String:
+	return str(mv.monster_name(key))
+
+func _build_bar() -> void:
+	if is_instance_valid(_bar):
+		_bar.queue_free()
+	var rec: Dictionary = mv.current()
+	var cr := _cols_rows(rec)
+	var n := MapPrep.squares(rec, e, cr.x, cr.y).size()
+	# A short screen (a phone on its side): one line for its name and who's in it, the buttons beside.
+	var short: bool = mv.size.y < 560 * K.S
+	var who := MapPrep.who_line(e, _name_of)
+	var v := K.VB(2)
+	if short:
+		v.add_child(K.L("%s · %s" % [str(e.name), who if who != "" else "nobody in it yet: Edit"], t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	else:
+		v.add_child(K.L(str(e.name), t.fh, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+		v.add_child(K.L(who if who != "" else "No creatures in it yet: Edit to add them.", t.fb, 13, t.text if who != "" else t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var where := "Tap a room, or drag a box, where they wait."
+	if not MapPrep.room_of(rec, e).is_empty():
+		where = "In a room: %d squares. Tap another room, or drag a box." % n
+	elif e.box.size() == 4:
+		where = "A box, %d × %d squares. Drag again, or tap a room." % [int(e.box[2]), int(e.box[3])]
+	if e.in:
+		where += " Brought in already: again adds them again."
+	v.add_child(K.L(where, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var ready: bool = n > 0 and who != ""
+	var btns := HFlowContainer.new()
+	btns.alignment = FlowContainer.ALIGNMENT_END
+	btns.add_theme_constant_override("h_separation", int(8 * K.S))
+	btns.add_theme_constant_override("v_separation", int(6 * K.S))
+	btns.add_child(_btn("Cancel", false, func(): _finish()))
+	btns.add_child(_btn("Edit", false, func():
+		_finish()
+		edit(mv, str(e.id))))
+	btns.add_child(_btn("Keep", n > 0 and not ready, func(): _keep()))
+	btns.add_child(_btn("Bring them in", ready, func():
+		if ready:
+			bring()))
+	var inner: Control = v
+	if short:
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var row := K.HB(6, [btns.get_child(0), btns.get_child(1), btns.get_child(2), btns.get_child(3)].map(func(b):
+			b.get_parent().remove_child(b)
+			return K.center_v(b)))
+		btns.free()
+		inner = K.HB(12, [v, row])
+	else:
+		v.add_child(K.gap(0, 4))
+		v.add_child(btns)
+	_bar = K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 14, "border": t.accent, "bw": 2.0, "shadow": true}, inner, [14, 8 if short else 10, 14, 8 if short else 10])
+	_bar.name = "EncBar"
+	_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_bar)
+	_place_bar()
+
+func _place_bar() -> void:
+	if not is_instance_valid(_bar):
+		return
+	var left := 0.0
+	var right: float = mv.size.x
+	var av: Rect2 = mv.avoid
+	if av.size.x > 0:
+		if av.position.x > mv.size.x / 2.0:
+			right = minf(right, av.position.x)
+		else:
+			left = maxf(left, av.end.x)
+	var w := minf(right - left - 24 * K.S, (900.0 if mv.size.y < 560 * K.S else 560.0) * K.S)
+	_bar.custom_minimum_size.x = w
+	_bar.reset_size()
+	_bar.call_deferred("reset_size")
+	var y := 56 * K.S
+	var gp: Vector2 = mv.global_position
+	var below: float = load("res://ui/turn_ui.gd").top_clear(get_tree(), Rect2(gp + Vector2(left, y), Vector2(w, 300 * K.S)))
+	if below > -INF:
+		y = maxf(y, below - gp.y + 10 * K.S)
+	_bar.position = Vector2(left + (right - left - w) / 2.0, y)
+
+func _btn(text: String, main: bool, fn: Callable) -> Control:
+	var b := K.P({"fill": t.accent if main else Color(0, 0, 0, 0), "radius": 10, "border": t.accent if main else t.text2, "bw": 1.5},
+		K.L(text, t.fb, 15, t.bg.fill2 if main else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [14, 6, 14, 6])
+	b.name = "Btn" + text.replace(" ", "")
+	K.on_tap(b, fn)
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	return b
+
+# ---------- keep, bring them in ----------
+
+func _save() -> void:
+	MapPrep.put_encounter(mv.current(), e)
+	mv._changed()
+
+func _keep() -> void:
+	_save()
+	mv.map_note("%s kept: a dashed outline on your map only. Tap its name to bring them in." % str(e.name), Callable(), 6.0)
+	_finish()
+
+# Each on a free square of its area, at random (the big ones first); those that don't fit are said.
+# Returns the tokens put down.
+func bring(rng: RandomNumberGenerator = null) -> Array:
+	var rec: Dictionary = mv.current()
+	var cr := _cols_rows(rec)
+	var taken := {}
+	for tk in mv._tokens():
+		if tk.has("c") and tk.has("r"):
+			var s: int = mv._span(tk)
+			for dx in s:
+				for dy in s:
+					taken[Vector2i(int(tk.c) + dx, int(tk.r) + dy)] = true
+	if rng == null:
+		rng = RandomNumberGenerator.new()
+		rng.randomize()
+	var span_of := func(k: String, ed: String) -> int: return Monsters.squares(Monsters.token_size({"art": k, "ed": ed}))
+	var at := MapPrep.spots(rec, e, cr.x, cr.y, taken, span_of, rng)
+	var put := []
+	for s in at:
+		put.append(mv.add_monster(str(s.key), str(s.ed), Vector2i(int(s.c), int(s.r))))
+	e.in = true
+	_save()
+	var short := MapPrep.count(e) - at.size()
+	var said := "%s: %d brought in." % [str(e.name), put.size()]
+	if short > 0:
+		said += " %d didn't fit in its area (no free squares left)." % short
+	mv.map_note(said, Callable(), 6.0)
+	_finish()
+	return put
+
+# ---------- done ----------
+
+func _finish() -> void:
+	if _over:
+		return
+	_over = true
+	_show_turn()
+	if is_instance_valid(mv):
+		if mv.area_place == self:
+			mv.area_place = null
+		mv._canvas.queue_redraw()
+	queue_free()
+
+func _show_turn() -> void:
+	for tu in _hid:
+		if is_instance_valid(tu):
+			tu.visible = true
+	_hid.clear()
+
+func _exit_tree() -> void:
+	_show_turn()
+	_over = true
+	if is_instance_valid(mv) and mv.area_place == self:
+		mv.area_place = null
