@@ -110,6 +110,10 @@ func _initialize() -> void:
 	ok("Bring them in: four tokens, 3 bandits and a wolf", put.size() == 4 and put.filter(func(tk): return tk.get("art") == "bandit").size() == 3 and put.any(func(tk): return tk.get("art") == "wolf"), put)
 	ok("each inside the room, on a square of its own, not Eri's", sqs.all(func(q): return Walls.in_room(room, Vector2(q) + Vector2(0.5, 0.5))) and not sqs.has(Vector2i(3, 3)) and sqs.size() == 4 and {sqs[0]: 1, sqs[1]: 1, sqs[2]: 1, sqs[3]: 1}.size() == 4, sqs)
 	ok("on the map, and the encounter marked brought in (its outline goes)", rec.tokens.size() == 5 and MapPrep.encounters(rec)[0].in and EncPlace.marker_at(mv, lr.get_center()) == "" and mv.area_place == null)
+	tap(mv._note_node.find_child("NoteUndo", true, false))
+	ok("Undo: the four go again, and it waits as it was (its outline back)", rec.tokens.size() == 1 and not MapPrep.encounters(rec)[0].in and EncPlace.marker_at(mv, lr.get_center()) == str(en.id), rec.tokens.size())
+	put = EncPlace.start(mv, str(en.id)).bring(_rng(7))
+	ok("and brought in again", rec.tokens.size() == 5 and MapPrep.encounters(rec)[0].in)
 	# A box too small: who didn't fit is said.
 	var e2 := MapPrep.new_encounter(rec)
 	e2.who = [{"key": "bandit", "ed": "", "n": 3}]

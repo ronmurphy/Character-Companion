@@ -358,7 +358,38 @@ func _place_bar() -> void:
 	var below: float = load("res://ui/turn_ui.gd").top_clear(get_tree(), Rect2(gp + Vector2(left, y), Vector2(w, 300 * K.S)))
 	if below > -INF:
 		y = maxf(y, below - gp.y + 10 * K.S)
-	_bar.position = Vector2(left + (right - left - w) / 2.0, y)
+	# Over the area being set: at the bottom instead (above the turn strip), when it's clear there.
+	var bh: float = _bar.get_combined_minimum_size().y
+	var ar := _area_rect()
+	var x := left + (right - left - w) / 2.0
+	if ar.size != Vector2.ZERO and Rect2(Vector2(x, y), Vector2(w, bh)).intersects(ar):
+		var bottom: float = mv.size.y - 12 * K.S
+		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+			if tu.has_method("covered_top") and tu.is_visible_in_tree():
+				bottom = minf(bottom, tu.covered_top(mv.get_global_rect()) - gp.y - 10 * K.S)
+		if not Rect2(Vector2(x, bottom - bh), Vector2(w, bh)).intersects(ar):
+			y = bottom - bh
+	_bar.position = Vector2(x, y)
+
+# The map moved or zoomed (or settled after opening): the bar is placed again, off the area.
+var _view_was := []
+func _process(_d: float) -> void:
+	if not is_instance_valid(mv) or not is_instance_valid(_bar):
+		return
+	var now := [mv._off, mv._scale, mv.size, _bar.size.y]
+	if now != _view_was:
+		_view_was = now
+		_place_bar()
+
+# The area being set, on screen (zero size without one).
+func _area_rect() -> Rect2:
+	var pts := _outline(mv.current(), e)
+	if pts.is_empty():
+		return Rect2()
+	var r := Rect2(_to_screen(mv, pts[0]), Vector2.ZERO)
+	for p in pts:
+		r = r.expand(_to_screen(mv, p))
+	return r
 
 func _btn(text: String, main: bool, fn: Callable) -> Control:
 	var b := K.P({"fill": t.accent if main else Color(0, 0, 0, 0), "radius": 10, "border": t.accent if main else t.text2, "bw": 1.5},
@@ -394,6 +425,7 @@ func bring(rng: RandomNumberGenerator = null) -> Array:
 	if rng == null:
 		rng = RandomNumberGenerator.new()
 		rng.randomize()
+	var was_in: bool = e.in
 	var span_of := func(k: String, ed: String) -> int: return Monsters.squares(Monsters.token_size({"art": k, "ed": ed}))
 	var at := MapPrep.spots(rec, e, cr.x, cr.y, taken, span_of, rng)
 	var put := []
@@ -405,7 +437,21 @@ func bring(rng: RandomNumberGenerator = null) -> Array:
 	var said := "%s: %d brought in." % [str(e.name), put.size()]
 	if short > 0:
 		said += " %d didn't fit in its area (no free squares left)." % short
-	mv.map_note(said, Callable(), 6.0)
+	# Undo: they go again, and the encounter waits as it was.
+	var map = mv
+	var ids := put.map(func(tk): return str(tk.id))
+	var en: Dictionary = e.duplicate(true)
+	map.map_note(said, func():
+		if not is_instance_valid(map) or not is_same(map.current(), rec):
+			return
+		var toks: Array = map._tokens()
+		for i in range(toks.size() - 1, -1, -1):
+			if ids.has(str(toks[i].get("id", ""))):
+				toks.remove_at(i)
+		en.in = was_in
+		MapPrep.put_encounter(rec, en)
+		map._changed()
+		map._canvas.queue_redraw(), 10.0)
 	_finish()
 	return put
 
