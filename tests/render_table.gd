@@ -6,6 +6,7 @@
 # tablehost | tablejoin: floating, with the map, the Play together panel (made-up people).
 # tablespeed: hosting as a player, the DM's Speed on outside a fight: 20 ft left, the bar with Reset and Done.
 # tablelost: a player's view when the host went quiet (ui/table_banner.gd).
+# tablefightback | phonefightback: hosting again after the app closed mid-fight: the question (ui/table_banner.gd).
 # tableaway: hosting with the panel shut; a missing player's token in the "Not here" strip.
 # railstatus: folded, with a few statuses (icons under the portrait).
 # railhigher: Fireball's level used up ("0 · n higher", the higher-slot choice). railchip: a status chip tapped.
@@ -151,6 +152,10 @@ func _run() -> void:
 				tb.set_rail(false)
 				for i in 4:
 					await process_frame
+			if spec == "phonefightback":
+				_fight_back(vp, ch)
+				for i in 6:
+					await process_frame
 			await RenderingServer.frame_post_draw
 			if spec.begins_with("fight"):
 				await _fight(spec, tb, vp, ch)
@@ -172,12 +177,12 @@ func _run() -> void:
 			tb.area_sheet.rebuild()
 			await process_frame
 			tb.map_view.refresh()
-		if spec in ["tablehost", "tabledm", "tablejoin", "tableaway", "tablelost", "tablespeed"]:
+		if spec in ["tablehost", "tabledm", "tablejoin", "tableaway", "tablelost", "tablespeed", "tablefightback"]:
 			# Play together: the panel, with made-up people (no network: the table node is paused).
 			await process_frame
 			var net = load("res://core/table_net.gd").get_net(self)
 			net.process_mode = Node.PROCESS_MODE_DISABLED
-			if spec not in ["tablejoin", "tablelost"]:
+			if spec not in ["tablejoin", "tablelost", "tablefightback"]:
 				net.role = "host"
 				net.table_name = "Tamsin's table"
 				net.ch = ch
@@ -212,7 +217,10 @@ func _run() -> void:
 				net.role = ""
 				net.peers = {}
 				net.found = {"a": {"name": "Tamsin's table", "device": "Computer", "players": 2, "ip": "192.168.1.20", "port": 47232, "at": 0}}
-			if spec == "tablelost":
+			if spec == "tablefightback":
+				# The host's app closed mid-fight; hosting that map again asks (core/table_net.gd fight_resume).
+				_fight_back(vp, ch)
+			elif spec == "tablelost":
 				# A player's view when the host went quiet: the banner over everything.
 				net.role = "guest"
 				net.peers = {}
@@ -230,7 +238,7 @@ func _run() -> void:
 				net.my_free_move()
 				tb.map_view._drop(mt, Vector2i(int(mt.c), int(mt.r) - 2))
 				tb.map_view._rebuild_bar()
-			elif spec != "tableaway":
+			elif spec not in ["tableaway", "tablefightback"]:
 				tb.map_view._table_menu()
 			tb.map_view._net_changed()  # the bar's chip as it would be
 			if spec == "tablejoin" and net._udp != null:
@@ -546,6 +554,18 @@ func _run() -> void:
 		vp.queue_free()
 		await process_frame
 	quit()
+
+# Hosting again after the app closed mid-fight: the question over everything (made-up fight).
+func _fight_back(vp: SubViewport, ch: Dictionary) -> void:
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.role = "host"
+	net.ch = ch
+	net.say("fight_back", net.fight_back_text({"at": Time.get_unix_time_from_system() - 3 * 86400, "held": [{}],
+		"fight": {"on": true, "round": 3, "cur": "g", "list": [{"id": "g", "name": "Goblin"}, {"id": "e", "name": "Eri", "dev": "x"}, {"id": "j", "name": "Jenna", "dev": "y"}]}}))
+	var bn = load("res://ui/table_banner.gd").new()
+	vp.add_child(bn)
+	bn.size = Vector2(vp.size)
 
 # A made-up fight on the map (ui/turn_ui.gd) for the fight* specs.
 func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:

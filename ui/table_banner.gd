@@ -5,6 +5,7 @@
 #   left   (host) a player left or dropped off, for a few seconds
 #   back   back at the table / a player is back, for a few seconds
 #   hostaway  the host's screen went off or it's in another app: waiting, with Leave
+#   fight_back  (host) a fight saved on this map: Pick it up or No (core/table_net.gd fight_resume)
 extends Control
 
 const K := preload("res://ui/kit.gd")
@@ -80,6 +81,17 @@ func _build(a: Dictionary) -> void:
 		row.add_child(K.center_v(_button("OK", t, func():
 			if net != null:
 				net.dismiss())))
+	elif kind == "fight_back":
+		# The host's saved fight (core/table_net.gd fight_resume): pick it up, or No (it's over).
+		var yes := _button("Pick it up", t, func():
+			if net != null:
+				net.fight_resume())
+		yes.name = "FightBackYes"
+		var no := _button("No", t, func():
+			if net != null:
+				net.fight_forget(), true)
+		no.name = "FightBackNo"
+		row.add_child(K.center_v(K.VB(6, [yes, no])))
 	_card = K.P({"fill": Color(t.bg.fill2, 0.97), "radius": 14, "border": Color(col, 0.7), "bw": 1.5, "shadow": true},
 		row, [14, 10, 12, 10])
 	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE if ice else Control.MOUSE_FILTER_STOP
@@ -87,8 +99,8 @@ func _build(a: Dictionary) -> void:
 		msg.add_theme_color_override("font_color", ICE)
 		for n in _card.find_children("*", "Control", true, false):
 			n.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# A tap on a passing message closes it.
-	if not bad and not ice:
+	# A tap on a passing message closes it (not a question: its buttons answer it).
+	if not bad and not ice and kind != "fight_back":
 		K.on_tap(_card, func():
 			if net != null:
 				net.dismiss())
@@ -104,8 +116,10 @@ func _build(a: Dictionary) -> void:
 	add_child(holder)
 	_card = holder
 
-func _button(text: String, t: Dictionary, fn: Callable) -> Control:
-	var b := K.P({"fill": Color(t.accent, 0.9), "radius": 14}, K.L(text, t.fb, 13, t.bg.fill), [12, 5, 12, 5])
+# quiet: the other answer (an outline), so the two don't look the same.
+func _button(text: String, t: Dictionary, fn: Callable, quiet := false) -> Control:
+	var b := K.P({"fill": Color(t.accent, 0.12), "radius": 14, "border": Color(t.accent, 0.7), "bw": 1.5} if quiet else {"fill": Color(t.accent, 0.9), "radius": 14},
+		K.L(text, t.fb, 13, t.accent if quiet else t.bg.fill, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
 	K.on_tap(b, fn)
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	return b

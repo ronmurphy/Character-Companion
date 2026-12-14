@@ -5171,7 +5171,7 @@ func _table_menu() -> void:
 				v.add_child(w)
 			v.add_child(K.L("AT THE TABLE", t.fb, 11, t.accent))
 			for pl in net.players():
-				var who := K.L("● %s · %s%s%s" % [pl.name, pl.device, " · host" if pl.get("host", false) else "", " · away" if pl.get("away", false) else ""], t.fb, 14, t.text)
+				var who := K.L("● %s%s%s%s" % [pl.name, (" · %s" % pl.device) if str(pl.device) != "" else "", " · host" if pl.get("host", false) else "", " · away" if pl.get("away", false) else ""], t.fb, 14, t.text)
 				who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				var pid := str(pl.get("id", ""))
 				var tag: Control
@@ -5206,7 +5206,7 @@ func _table_menu() -> void:
 			if net.players().size():
 				v.add_child(K.L("AT THE TABLE", t.fb, 11, t.accent))
 				for pl in net.players():
-					v.add_child(K.L("● %s · %s%s%s%s" % [pl.name, pl.device, " · DM" if pl.get("dm", false) else "", " · host" if pl.get("host", false) else "", " · away" if pl.get("away", false) else ""], t.fb, 14, t.text))
+					v.add_child(K.L("● %s%s%s%s%s" % [pl.name, (" · %s" % pl.device) if str(pl.device) != "" else "", " · DM" if pl.get("dm", false) else "", " · host" if pl.get("host", false) else "", " · away" if pl.get("away", false) else ""], t.fb, 14, t.text))
 			if net.is_dm():
 				v.add_child(_save_call_chip(net, small))
 				v.add_child(small.call("Clear all targets (the fight is over)", _clear_targets, false))

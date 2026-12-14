@@ -1927,6 +1927,162 @@ var fight := {}
 # one waiting longest first. No limit on how many.
 var held: Array = []
 var swap_rounds := true  # the DM's: at the end of a round, the next fight's round (ui/fight_chips.gd)
+
+# The fight kept on the host's own storage (2026-12-14, the user: "yes to your suggested fixes"):
+# it lived only in the host's memory, so when Android closed the app (the screen off too long, a
+# call) it was gone. Every change writes it (the fight, the waiting fights, Turns, Speed, the
+# History) under its map's file name; hosting that map again asks "Pick up Eri's fight where it
+# stopped?" (ui/table_banner.gd). A fight that ends takes its save with it; one still on when the
+# table ends stays, to finish next time. The DM's maps already keep the tokens and the monsters'
+# hit points. Later (the Adventures plan, TASKLIST) this file moves into the adventure's folder.
+var _fight_offers := {}  # map file → the fight saved there, until the host answers (read at hosting)
+var _fight_save_due := false
+
+static func _fight_file() -> String:
+	var args := OS.get_cmdline_args()
+	var si := args.find("-s")
+	if si >= 0 and si + 1 < args.size() and str(args[si + 1]).begins_with("res://"):
+		return OS.get_cache_dir().path_join("cc-test-table-fight.json")  # a check or a tool: never the player's
+	return "user://table_fight.json"
+
+# Every saved fight, map file → {at, fight, held, walk, pace, swap, log}; the numbers whole again
+# (JSON reads 3 back as 3.0).
+static func fights_saved() -> Dictionary:
+	var fa := FileAccess.open(_fight_file(), FileAccess.READ)
+	if fa == null:
+		return {}
+	var j = JSON.parse_string(fa.get_as_text())
+	if not (j is Dictionary) or not (j.get("maps") is Dictionary):
+		return {}
+	var out := {}
+	for k in j.maps:
+		var s = j.maps[k]
+		if s is Dictionary and s.get("fight") is Dictionary and s.fight.get("on", false) == true and s.fight.get("list") is Array:
+			out[str(k)] = _whole(s)
+	return out
+
+static func _whole(v):
+	if v is float and v == floorf(v) and absf(v) < 9.0e15:
+		return int(v)
+	if v is Dictionary:
+		var d := {}
+		for k in v:
+			d[k] = _whole(v[k])
+		return d
+	if v is Array:
+		return (v as Array).map(func(x): return _whole(x))
+	return v
+
+static func _fights_write(all: Dictionary) -> void:
+	var file := _fight_file()
+	if all.is_empty():
+		if FileAccess.file_exists(file):
+			DirAccess.remove_absolute(file)
+		return
+	DirAccess.make_dir_recursive_absolute(file.get_base_dir())
+	var fa := FileAccess.open(file + ".new", FileAccess.WRITE)
+	if fa == null:
+		return
+	fa.store_string(JSON.stringify({"v": 1, "maps": all}, "", false, true))
+	fa.close()
+	DirAccess.rename_absolute(file + ".new", file)  # whole or not at all (the app closed mid-write)
+
+func _fight_save_soon() -> void:
+	if role == "host" and not _fight_save_due:
+		_fight_save_due = true
+		_fight_save.call_deferred()
+
+func _fight_save() -> void:
+	_fight_save_due = false
+	if role != "host" or shared_file == "":
+		return
+	var all := fights_saved()
+	if in_fight():
+		all[shared_file] = {"at": Time.get_unix_time_from_system(), "table": table_name, "fight": fight, "held": held,
+			"walk": walk, "pace": pace, "swap": swap_rounds, "log": combat_log}
+		if _fight_offers.has(shared_file):
+			_fight_offers.erase(shared_file)  # a new fight here: the old one's question goes
+			if str(alert.get("kind", "")) == "fight_back":
+				dismiss()
+	elif all.has(shared_file) and not _fight_offers.has(shared_file):
+		all.erase(shared_file)  # its fight is over
+	else:
+		return
+	_fights_write(all)
+
+# Hosting: this map has a fight saved, so the host is asked (again after another message passes).
+func _fight_ask() -> void:
+	if role != "host" or in_fight() or not _fight_offers.has(shared_file) or str(alert.get("kind", "")) == "fight_back":
+		return
+	say("fight_back", fight_back_text(_fight_offers[shared_file]))
+
+# "Pick up Eri and Jenna's fight where it stopped? Round 3, the Bandit's turn, and 1 more fight
+# waiting. Saved Friday at 21:40." (the day and time only when it's from another session)
+static func fight_back_text(s: Dictionary) -> String:
+	var f: Dictionary = s.get("fight", {})
+	var cur := str(Fight.entry(f, str(f.get("cur", ""))).get("name", ""))
+	var at := ("Round %d, %s's turn" % [int(f.round), cur]) if int(f.get("round", 0)) > 0 and cur != "" else "Rolling initiative"
+	var more: int = (s.held as Array).size() if s.get("held") is Array else 0
+	if more > 0:
+		at += ", and %d more fight%s waiting" % [more, "" if more == 1 else "s"]
+	var t := "Pick up %s where it stopped? %s." % [Fight.label(f), at]
+	var when := float(s.get("at", 0))
+	if when > 0 and Time.get_unix_time_from_system() - when > 6 * 3600:
+		var d := Time.get_datetime_dict_from_unix_time(int(when) + int(Time.get_time_zone_from_system().get("bias", 0)) * 60)
+		var days := ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+		t += " Saved %s at %02d:%02d." % [days[int(d.weekday) % 7], int(d.hour), int(d.minute)]
+	return t
+
+# The host's Pick it up: the fight as it stopped. The players not back yet keep their spot (away,
+# as when a phone sleeps), so the fight waits for them instead of seeing them gone and ending.
+func fight_resume() -> void:
+	var s: Dictionary = _fight_offers.get(shared_file, {})
+	_fight_offers.erase(shared_file)
+	if str(alert.get("kind", "")) == "fight_back":
+		dismiss()
+	if role != "host" or s.is_empty() or in_fight():
+		return
+	fight = s.fight
+	held = (s.held as Array).filter(func(x): return x is Dictionary and x.get("on", false) == true) if s.get("held") is Array else []
+	walk = s.walk if s.get("walk") is Dictionary else {}
+	pace = s.pace if s.get("pace") is Dictionary else {}
+	if s.get("swap") is bool:
+		swap_rounds = s.swap
+	_fight_undo = []
+	if combat_log.is_empty() and s.get("log") is Array:
+		combat_log = (s.log as Array).filter(func(x): return x is Dictionary and str(x.get("id", "")) != "")
+	var here := {}
+	for pid in peers:
+		if peers[pid].state == "in":
+			here[str(peers[pid].device)] = true
+	var now := Time.get_ticks_msec()
+	for f in [fight] + held:
+		for e in f.get("list", []):
+			var d := str(e.get("dev", "")) if e is Dictionary else ""
+			if d != "" and d != device_id() and not here.has(d) and not away.has(d):
+				away[d] = {"char": str(e.get("name", "?")), "name": "", "until": now + AWAY_SAID_MS, "said": true}
+	for pid in peers:
+		if peers[pid].state == "in":
+			_send_to(peers[pid], {"t": "log_all", "list": combat_log})
+	combat_changed.emit()
+	_fight_log(_on_to_line(fight, "Picked up"))
+	_send_players()
+	_send_tokens()
+	_fight_send()
+	_walk_here()
+	map_changed.emit()
+	changed.emit()
+
+# The host's No: that fight is over; its save goes.
+func fight_forget() -> void:
+	_fight_offers.erase(shared_file)
+	var all := fights_saved()
+	if all.has(shared_file):
+		all.erase(shared_file)
+		_fights_write(all)
+	if str(alert.get("kind", "")) == "fight_back":
+		dismiss()
+
 var host_device := ""  # a guest: the host's device id (in its welcome)
 var _conds_sent := ""  # this device's conditions as last told to the fight
 var _conds_at := 0
@@ -3141,6 +3297,10 @@ func _ready() -> void:
 	history.name = "History"
 	add_child(history)
 	fight_changed.connect(_buzz_turn)
+	# The host's fight kept on its storage as it changes (_fight_save).
+	fight_changed.connect(_fight_save_soon)
+	combat_changed.connect(_fight_save_soon)
+	walk_changed.connect(_fight_save_soon)
 
 # The phone buzzes when its player's turn comes, and lightly when they're next (core/buzz.gd), once
 # for each turn.
@@ -3410,6 +3570,7 @@ func host(c: Dictionary, save: Callable) -> String:
 		pics[device_id()] = mine
 	table_name = "%s's table" % char_name(ch).split(" ")[0]
 	status = ""
+	_fight_offers = fights_saved()  # a fight saved on a map: asked when that map is shared
 	changed.emit()
 	return ""
 
@@ -3457,6 +3618,9 @@ func share(rec: Dictionary) -> void:
 	if f == shared_file:
 		return
 	shared_file = f
+	if str(alert.get("kind", "")) == "fight_back":
+		dismiss()  # another map's saved fight: asked again when it's back
+	_fight_ask()
 	_add_host_token(rec)
 	for id in peers:
 		if peers[id].state == "in":
@@ -4858,6 +5022,7 @@ func stop() -> void:
 	sheets = {}
 	_sheet_sent = {}
 	held = []
+	_fight_offers = {}
 	if in_fight():
 		fight = {}
 		fight_changed.emit()
@@ -4937,6 +5102,8 @@ func _process(_d: float) -> void:
 		dismiss()
 	if frozen and alert.is_empty() and role != "" and not is_dm():
 		_frozen_here()  # another message took its place and has gone: the Freeze's strip comes back
+	if alert.is_empty() and not _fight_offers.is_empty():
+		_fight_ask()  # the same for the saved fight's question
 	if role != "":
 		_check_me()
 		_check_sheet()
@@ -4955,7 +5122,8 @@ func _process(_d: float) -> void:
 			_claim_tick()
 		for d in away.keys():
 			if now0 > int(away[d].until):
-				say("left", "%s (%s) didn't come back. Their token is in \"Not here\"." % [away[d].char, away[d].name], 6)
+				var nm := str(away[d].name)  # "" for one the saved fight kept a spot for
+				say("left", "%s%s didn't come back. Their token is in \"Not here\"." % [away[d].char, (" (%s)" % nm) if nm != "" else ""], 6)
 				away.erase(d)
 				_send_players()
 				_send_tokens()
