@@ -66,9 +66,10 @@ static func toggle(mv) -> void:
 		var x: float = mv._left_x()
 		var top: float = mv._dock_top()
 		var w := minf(560 * K.S, mv.size.x - x - 12 * K.S)
+		var sz := Vector2(w, maxf(120 * K.S, mv.size.y - top - 12 * K.S))
 		card.position = Vector2(x, top)
-		card.size = Vector2(w, maxf(120 * K.S, mv.size.y - top - 12 * K.S))
-		card.custom_minimum_size = card.size
+		card.custom_minimum_size = sz  # first: a size under the old least is kept at it (a phone turned on its side; Antigravity, batch 10)
+		card.size = sz
 	place.call()
 	mv.resized.connect(place)
 	mv.rail_moved.connect(place)
@@ -319,6 +320,14 @@ static func _sort_button(mv, redo: Callable) -> Control:
 	b.tooltip_text = "%s (tap: %s)" % [SORTS[sort_by][1], SORTS[(sort_by + 1) % SORTS.size()][1].to_lower()]
 	return b
 
+# A thing's picture: one of the app's items', or a plain word's ("arrows"). Not a name cut short:
+# "Longsword, +" or "Spell Scroll (3" would get the Longsword's or the scroll's (the picture's
+# name drops what's after a comma or a bracket; Antigravity, batch 10).
+static func _art(what: String, year: String) -> String:
+	if SRD.known(what, year) == "" and (what.contains("(") or what.contains(",") or what.contains("+")):
+		return ""
+	return Loot.art_of(what)
+
 # One of the app's items with no picture of its own yet: its first letter on a plain disc, so it
 # isn't taken for a ? (the user's yes, 2026-12-14).
 static func _no_pic(t: Dictionary, nm: String, sz: float) -> Control:
@@ -393,15 +402,28 @@ static func _suggest(mv, v: VBoxContainer, le: LineEdit) -> void:
 		if sc != null and not (sc as Control).get_global_rect().has_point(r.get_center()):
 			box.visible = false
 			return
-		var h := box.get_combined_minimum_size().y
 		var view: Rect2 = (sc as Control).get_global_rect() if sc != null else box.get_viewport_rect()  # the page's own room
-		var at := Vector2(r.position.x, r.end.y + 4 * K.S)
-		if at.y + h > view.end.y:
-			at.y = maxf(view.position.y, r.position.y - 4 * K.S - h)
-		if box.global_position != at:
-			box.global_position = at
-		if box.size != Vector2(r.size.x, h):
-			box.size = Vector2(r.size.x, h)
+		var key := [r, view, list.get_child_count()]
+		if box.get_meta("placed", []) == key:
+			return  # (as it was: nothing to do this frame)
+		box.set_meta("placed", key)
+		# Under the box when it all fits there; else over it, up to the window's top; else on the
+		# roomier side with fewer matches. Never over the box itself (Antigravity, batch 10: a short
+		# phone on its side).
+		var rows := list.get_children()
+		for c in rows:
+			c.visible = true
+		var below := view.end.y - (r.end.y + 4 * K.S)
+		var above := r.position.y - 4 * K.S - box.get_viewport_rect().position.y
+		var h := box.get_combined_minimum_size().y
+		var down := h <= below or below >= above
+		var k := rows.size()
+		while h > (below if down else above) and k > 1:
+			k -= 1
+			rows[k].visible = false
+			h = box.get_combined_minimum_size().y
+		box.global_position = Vector2(r.position.x, r.end.y + 4 * K.S if down else r.position.y - 4 * K.S - h)
+		box.size = Vector2(r.size.x, h)
 	var tree: SceneTree = mv.get_tree()
 	tree.process_frame.connect(place)
 	box.tree_exiting.connect(func():
@@ -416,7 +438,7 @@ static func _suggest(mv, v: VBoxContainer, le: LineEdit) -> void:
 		var part := m.get_string(2).strip_edges() if m != null else ""
 		# "1d4 arrows" are arrows (with their picture), "long sword" a Longsword: Enter adds them as
 		# typed, and doesn't make them Arrows (20) (Antigravity, batch 9). Tab or a tap still can.
-		found[1] = SRD.known(part, year) != "" or Loot.art_of(part) != ""
+		found[1] = SRD.known(part, year) != "" or _art(part, year) != ""
 		if part.length() < 2 or part.to_lower().trim_suffix(".") in MapPrep.COIN_KINDS:
 			box.visible = false
 			return
@@ -448,6 +470,7 @@ static func _suggest(mv, v: VBoxContainer, le: LineEdit) -> void:
 			K.on_tap(row, take.bind(nm))
 			list.add_child(row)
 		box.visible = hits.size() > 0
+		box.set_meta("placed", [])
 		place.call()
 	le.text_changed.connect(update)
 	le.gui_input.connect(func(ev: InputEvent):
@@ -483,7 +506,7 @@ static func _row(mv, lt: Dictionary, i: int, save: Callable) -> Control:
 	if not coin:
 		x = x.duplicate()
 		x.what = MapPrep.item_name(str(x.what), _year(mv))  # rows typed before the app knew "long sword" (rolled the same way)
-	var art := "coin-pouch" if coin else Loot.art_of(str(x.what))
+	var art := "coin-pouch" if coin else _art(str(x.what), _year(mv))
 	var pic: Control
 	if art != "":
 		pic = load("res://ui/rewards_log.gd")._item_pic(t, art, 26)

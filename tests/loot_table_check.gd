@@ -636,13 +636,20 @@ func _initialize() -> void:
 	var open13 := func(text: String) -> Array:  # [the page, its box, the list]
 		var pg_: Node = mv.get_node("LootPage")
 		var le_: LineEdit = pg_.find_child("LootRows", true, false)
+		var up_: Node = le_.get_parent()  # in view, as a tap on it would have it
+		while up_ != null and not (up_ is ScrollContainer):
+			up_ = up_.get_parent()
+		if up_ != null:
+			(up_ as ScrollContainer).ensure_control_visible(le_)
+		await process_frame
+		await process_frame
 		le_.grab_focus()
 		le_.text = text
 		le_.caret_column = text.length()
 		le_.text_changed.emit(text)
 		return [pg_, le_, pg_.find_child("LootSuggest", true, false)]
 	# 1d4 arrows: Enter adds them as typed, not Arrows (20).
-	var o13: Array = open13.call("1d4 arrows")
+	var o13: Array = await open13.call("1d4 arrows")
 	await _frames()
 	var hint13: bool = _labels(o13[2]).has("Tab") and not _labels(o13[2]).has("Enter")
 	var n13: int = MapPrep.loot_table(mv.current(), str(t12.id)).rows.size()
@@ -654,7 +661,7 @@ func _initialize() -> void:
 	# Shut by a button (a chip stops the press), the map, a wheel turn, Escape.
 	var shut_by := {}
 	for how in ["chip", "map", "wheel", "escape"]:
-		o13 = open13.call("long s")
+		o13 = await open13.call("long s")
 		await _frames()
 		var up: bool = o13[2].visible
 		var try_r: Rect2 = o13[0].find_child("LootTry", true, false).get_global_rect()
@@ -689,7 +696,7 @@ func _initialize() -> void:
 	sc13 = p13
 	sc13.scroll_vertical = 100000
 	await _frames()
-	o13 = open13.call("potion of h")
+	o13 = await open13.call("potion of h")
 	await _frames()
 	var view13: Rect2 = sc13.get_global_rect()
 	ok("13. at the end of a long table the list stays on the page, over the box (Antigravity: it went off the bottom)",
@@ -720,6 +727,49 @@ func _initialize() -> void:
 	var ob: Node = mv.get_node("LootPage").find_child("LootRow3", true, false)
 	ok("13. Oathbow (Longbow) at a 2014 table says \"2024 only\"; a Club doesn't", ob != null and ob.find_child("OtherYear", true, false) != null
 		and mv.get_node("LootPage").find_child("LootRow1", true, false).find_child("OtherYear", true, false) == null)
+	LootPage.toggle(mv)
+	await _frames()
+
+	# ---- 14. Antigravity's batch 10 (2026-12-14) ----
+	LootPage.toggle(mv)
+	await _frames()
+	mv.get_node("LootPage").set_meta("sel", str(t12.id))
+	LootPage.fill(mv)
+	await _frames()
+	o13 = await open13.call("Longsword, +")
+	await _frames()
+	var hint14: bool = _labels(o13[2]).has("Enter")
+	key13.call(KEY_ENTER)
+	await _frames()
+	var le14: LineEdit = mv.get_node("LootPage").find_child("LootRows", true, false)
+	ok("14. \"Longsword, +\" and Enter: Longsword, +1 is taken (not a Longsword and a ?)", hint14 and le14.text == "Longsword, +1, ", [hint14, le14.text])
+	var cut14 := MapPrep.loot_table(mv.current(), str(t12.id))
+	cut14.rows.append({"what": "Spell Scroll (3", "n": "1", "chance": 100})
+	MapPrep.put_loot(mv.current(), cut14)
+	LootPage.fill(mv)
+	await _frames()
+	var last14: Node = mv.get_node("LootPage").find_child("LootRow%d" % (cut14.rows.size() - 1), true, false)
+	ok("14. a row \"Spell Scroll (3\" is ?, not the scroll's picture", last14 != null and last14.find_child("Unknown", true, false) != null)
+	# A phone turned on its side: the page shrinks with it, and the list never covers the box.
+	var big14: Vector2 = mv.size
+	mv.size = Vector2(844, 360)
+	await _frames()
+	var card14: Control = mv.get_node("LootPage").find_child("LootCard", true, false)
+	ok("14. the map made short: the page fits in it (Antigravity: it stayed as tall as before)", card14.get_global_rect().end.y <= mv.get_global_rect().end.y + 1, [card14.get_global_rect(), mv.get_global_rect()])
+	var sc14: ScrollContainer = null
+	var n14: Node = mv.get_node("LootPage").find_child("LootRows", true, false)
+	while n14 != null and not (n14 is ScrollContainer):
+		n14 = n14.get_parent()
+	sc14 = n14
+	sc14.scroll_vertical = 100000
+	await _frames()
+	o13 = await open13.call("potion of h")
+	await _frames()
+	var b14: Rect2 = o13[2].get_global_rect()
+	ok("14. short and scrolled to the end: the list is on the screen and not over the box", o13[2].visible and not b14.intersects(o13[1].get_global_rect()) and b14.position.y >= -1,
+		[b14, o13[1].get_global_rect()])
+	mv.size = big14
+	await _frames()
 	LootPage.toggle(mv)
 	await _frames()
 
