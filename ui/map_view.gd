@@ -23,6 +23,7 @@ const DmDock := preload("res://ui/dm_dock.gd")
 const DmStrip := preload("res://ui/dm_strip.gd")
 const DmRail := preload("res://ui/dm_rail.gd")
 const LootPage := preload("res://ui/loot_page.gd")
+const MapNotes := preload("res://ui/map_notes.gd")
 const Fight := preload("res://core/fight.gd")
 const TablePanel := preload("res://ui/table_panel.gd")
 const MapMenu := preload("res://ui/map_menu.gd")
@@ -103,6 +104,7 @@ func _ready() -> void:
 	_canvas.add_child(_back, false, Node.INTERNAL_MODE_FRONT)
 	_canvas.draw.connect(_back.queue_redraw)
 	_canvas.draw.connect(_place_zoom)
+	_canvas.draw.connect(_place_notes)
 	# Whoever can add tokens gets the picker built while the splash is still up, so + Token opens
 	# at once (the user, 2026-12-07).
 	get_tree().create_timer(0.4).timeout.connect(func():
@@ -2885,6 +2887,10 @@ func _clear_rail() -> void:
 		_off.x = area.position.x
 		_keep()
 		_canvas.queue_redraw()
+
+# The DM's notes on the map (ui/map_notes.gd), where they belong each time the map is drawn.
+func _place_notes() -> void:
+	MapNotes.place(self)
 
 # Where the left's things start: right of the rail, else the map's edge.
 func _left_x() -> float:

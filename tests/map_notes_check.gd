@@ -1,0 +1,171 @@
+# The DM's notes on the map (ui/map_notes.gd; my pick A of mockups/shots/app/map-note-options.jpg,
+# the user's idea, 2026-12-13): Tools › Note, a tap and words; only the DM's map shows them; drag
+# to move, tap to change, delete, or hide them all; the Note tool shows them again; never sent.
+# godot --headless --path . -s res://tests/map_notes_check.gd -- OUT_DIR
+extends SceneTree
+
+const MapView := preload("res://ui/map_view.gd")
+const Themes := preload("res://ui/themes.gd")
+const TableNet := preload("res://core/table_net.gd")
+const MapNotes := preload("res://ui/map_notes.gd")
+const DmStrip := preload("res://ui/dm_strip.gd")
+const MPh := preload("res://core/map_photo.gd")
+
+var failed := 0
+
+func ok(name: String, cond: bool, got = null) -> void:
+	print(("PASS " if cond else "FAIL ") + name + ("" if cond else "  got: " + str(got)))
+	if not cond:
+		failed += 1
+
+func tap(c: Control) -> void:
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		c.gui_input.emit(ev)
+
+func _frames(n := 3) -> void:
+	for i in n:
+		await process_frame
+
+func _mouse(c: Control, down: bool, at: Vector2) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = down
+	ev.global_position = at
+	c.gui_input.emit(ev)
+
+func _move(c: Control, at: Vector2) -> void:
+	var ev := InputEventMouseMotion.new()
+	ev.global_position = at
+	ev.button_mask = MOUSE_BUTTON_MASK_LEFT
+	c.gui_input.emit(ev)
+
+func _card(mv) -> Control:
+	var h: Node = mv.get_node_or_null("DmNotes")
+	if h == null or h.is_queued_for_deletion() or h.get_child_count() == 0:
+		return null
+	return h.get_child(0)
+
+func _initialize() -> void:
+	var out: String = OS.get_cmdline_user_args()[0]
+
+	# ---- 1. kept tidy, and never sent ----
+	var rec := {"map": out.path_join("n.png"), "grid": {"across": 20, "down": 20}, "tokens": [{"id": "eri", "name": "Eri", "owner": "devE", "c": 3, "r": 3}],
+		"dm_notes": [{"id": "a", "text": "  Put 2 bandits and a witch in here  ", "x": 4, "y": 5}, {"id": "b", "text": "   "}, {"id": "a", "text": "twice"}, {"text": "no id"}]}
+	ok("1. the empty, the repeated and the nameless left out; spaces trimmed", MapNotes.notes(rec) == [{"id": "a", "text": "Put 2 bandits and a witch in here", "x": 4.0, "y": 5.0}], MapNotes.notes(rec))
+	MapNotes.put(rec, {"id": "c", "text": "x".repeat(400), "x": 1.0, "y": 1.0})
+	ok("1. at most %d letters" % MapNotes.LONG, MapNotes.notes(rec)[1].text.length() == MapNotes.LONG)
+	MapNotes.drop(rec, "c")
+	ok("1. never sent: the players' copy of the map has no notes", not MPh.table_record(rec).has("dm_notes") and rec.has("dm_notes"))
+
+	# ---- 2. the DM's map on a laptop, hosting with Eri: the note shows ----
+	var img := Image.create(640, 640, false, Image.FORMAT_RGB8)
+	img.save_png(rec.map)
+	var dm := {"kind": "dm", "identity": {"name": "DM"}, "maps": [rec]}
+	var net = TableNet.get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.save_cb = func(): pass
+	net.maps_dir = out
+	net.ch = dm
+	net.role = "host"
+	net.shared_file = "n.png"
+	net.peers = {1: {"tcp": null, "out": [], "device": "devE", "name": "Eri's phone", "char": "Eri", "state": "in"}}
+	MapNotes.set_hidden(false)
+	var mv = MapView.new().setup(dm, Themes.get_theme("obsidian"))
+	mv.on_save = func(): pass
+	root.add_child(mv)
+	mv.size = Vector2(1100, 760)
+	await _frames(4)
+	mv._canvas.queue_redraw()
+	await _frames()
+	var c := _card(mv)
+	var want: Vector2 = MapNotes.to_screen(mv, Vector2(4, 5))
+	ok("2. the DM's map: the note, at its square", c != null and c.position.distance_to(want) < 1.0 and str(c.find_children("*", "Label", true, false)[0].text) == "Put 2 bandits and a witch in here",
+		[c.position if c else null, want])
+
+	# ---- 3. Tools › Note: a tap, words, Save ----
+	DmStrip.toggle(mv)
+	await _frames()
+	var st = mv.get_node("DmStrip")
+	st.pick("note")
+	ok("3. the Note tool takes the map's taps", mv._drawing() and not st.drags())
+	var p: Vector2 = MapNotes.to_screen(mv, Vector2(10.5, 12.5))
+	st.tap(p)
+	await _frames()
+	var ed: Node = mv.find_child("NoteEdit", true, false)
+	ok("3. a tap: a new note's card", ed != null and ed.find_child("BtnDelete", true, false) == null)
+	var box: LineEdit = ed.find_child("NoteText", true, false)
+	box.text = "Trapdoor under the rug (DC 15)"
+	box.text_submitted.emit(box.text)
+	await _frames()
+	var list: Array = MapNotes.notes(rec)
+	ok("3. saved where the tap was", list.size() == 2 and list[1].text == "Trapdoor under the rug (DC 15)" and absf(list[1].x - 10.5) < 0.06 and absf(list[1].y - 12.5) < 0.06, list)
+	ok("3. …and shown", mv.get_node("DmNotes").get_child_count() == 2)
+	st.pick("note")  # the tool off again
+
+	# ---- 4. drag a note ----
+	c = _card(mv)
+	var from: Vector2 = c.global_position + Vector2(10, 10)
+	_mouse(c, true, from)
+	_move(c, from + Vector2(40, 0))
+	_move(c, from + Vector2(90, 30))
+	_mouse(c, false, from + Vector2(90, 30))
+	await _frames()
+	var moved: Dictionary = MapNotes.notes(rec)[0]
+	var sq: Vector2 = mv.squares_at(MapNotes.to_screen(mv, Vector2(4, 5)) + Vector2(90, 30))
+	ok("4. dragged: it stays where it was let go", absf(moved.x - sq.x) < 0.06 and absf(moved.y - sq.y) < 0.06 and mv.find_child("NoteEdit", true, false) == null, [moved, sq])
+
+	# ---- 5. a tap: its card; change it; Hide all; the Note tool shows them again ----
+	c = _card(mv)
+	_mouse(c, true, c.global_position + Vector2(5, 5))
+	_mouse(c, false, c.global_position + Vector2(5, 5))
+	await _frames()
+	ed = mv.find_child("NoteEdit", true, false)
+	ok("5. a tap: its card, with Delete and Hide all my notes", ed != null and ed.find_child("BtnDelete", true, false) != null and ed.find_child("BtnHideallmynotes", true, false) != null)
+	box = ed.find_child("NoteText", true, false)
+	box.text = "2 bandits, a witch and her cat"
+	tap(ed.find_child("BtnSave", true, false))
+	await _frames()
+	ok("5. changed", MapNotes.notes(rec)[0].text == "2 bandits, a witch and her cat" and MapNotes.notes(rec).size() == 2)
+	c = _card(mv)
+	_mouse(c, true, c.global_position + Vector2(5, 5))
+	_mouse(c, false, c.global_position + Vector2(5, 5))
+	await _frames()
+	tap(mv.find_child("NoteEdit", true, false).find_child("BtnHideallmynotes", true, false))
+	await _frames()
+	ok("5. Hide all my notes: none on the map", MapNotes.hidden() and _card(mv) == null)
+	st.pick("note")
+	mv._canvas.queue_redraw()
+	await _frames()
+	ok("5. the Note tool: they're back", not MapNotes.hidden() and _card(mv) != null)
+	st.pick("note")
+
+	# ---- 6. Delete (Undo) ----
+	c = _card(mv)
+	var gone_id: String = str(c.get_meta("note").id)
+	_mouse(c, true, c.global_position + Vector2(5, 5))
+	_mouse(c, false, c.global_position + Vector2(5, 5))
+	await _frames()
+	tap(mv.find_child("NoteEdit", true, false).find_child("BtnDelete", true, false))
+	await _frames()
+	ok("6. Delete: gone", MapNotes.notes(rec).size() == 1 and not MapNotes.notes(rec).any(func(x): return x.id == gone_id))
+
+	# ---- 7. a player's map: no notes, even with them in its record ----
+	mv.free()
+	net.peers = {}
+	net.role = ""
+	net.ch = {}
+	var me := {"identity": {"name": "Eri"}, "maps": [rec.duplicate(true)]}
+	var pv = MapView.new().setup(me, Themes.get_theme("obsidian"))
+	root.add_child(pv)
+	pv.size = Vector2(1100, 760)
+	await _frames(4)
+	pv._canvas.queue_redraw()
+	await _frames()
+	ok("7. a player's map: no notes", pv.get_node_or_null("DmNotes") == null)
+	pv.free()
+	net.free()
+	print("map_notes_check: %d failed" % failed)
+	quit(1 if failed else 0)

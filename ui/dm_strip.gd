@@ -22,16 +22,17 @@ extends Control
 
 const K := preload("res://ui/kit.gd")
 const Walls := preload("res://core/walls.gd")
+const MapNotes := preload("res://ui/map_notes.gd")
 const PREFS := "user://app.cfg"
 const NONE := Vector2(-99999, -99999)
 const BTN := 42.0  # a button, in units: about a finger
 # Docked, this far in from the screen's side: Android takes a drag that starts at the very edge for
 # its own swipe (the user, 2026-12-10: "android reads it as, swipe right to hide").
 const EDGE := 40.0
-const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "handles", "erase", "undo", "", "snap", "", "light", "fog", "nogo"]
+const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "handles", "erase", "undo", "", "snap", "", "light", "fog", "nogo", "note"]
 const SOON := []
 const NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "merge": "Merge rooms", "door": "Door", "window": "Window",
-	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog", "nogo": "No-go squares"}
+	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog", "nogo": "No-go squares", "note": "Note"}
 const HOW := {
 	"box": "Drag from corner to corner: four walls and a room.",
 	"shape": "Tap corner after corner. Back to the first corner closes the room; End the wall (by the last corner) leaves it a wall.",
@@ -43,6 +44,7 @@ const HOW := {
 	"erase": "Tap a wall, door or window. Tap inside a room, away from its walls, to take the room away.",
 	"fog": "Tap Reveal in a room's middle: the players see that room. Hide covers it again. A room inside a room reveals on its own.",
 	"light": "Tap a token: it carries the light picked below (again: out). Tap the floor: the light stays there; tap it to put it out, drag it to move it.",
+	"note": "Tap the map: a note there that only you see (never on the players' maps). Drag a note to move it; tap it to change it, delete it or hide them all.",
 	"nogo": "Paint squares monsters must go round (a river, a pit). Players can still walk there. Only you see the red, while this tool is picked.",
 }
 # The Light tool (the user, 2026-12-10: "walls, doors, light sources"; mockups/shots/app/light-options.jpg).
@@ -267,6 +269,10 @@ static func icon(c: Control, k: String, m: Vector2, s: float, ink: Color, on := 
 		"nogo":  # no entry: a ring with a slash
 			c.draw_arc(m, s * .36, 0, TAU, 28, ink, w * 1.3, true)
 			c.draw_line(m + Vector2(-.25, .25) * s, m + Vector2(.25, -.25) * s, ink, w * 1.3, true)
+		"note":  # a card with lines of writing
+			c.draw_rect(Rect2(m - Vector2(.32, .26) * s, Vector2(.64, .52) * s), ink, false, w)
+			for i in 3:
+				c.draw_line(m + Vector2(-.2, -.12 + i * .12) * s, m + Vector2(.2 - (.12 if i == 2 else 0.0), -.12 + i * .12) * s, ink, w * .8, true)
 		"fog":
 			c.draw_circle(m + Vector2(-.18, .04) * s, s * .17, ink)
 			c.draw_circle(m + Vector2(.05, -.07) * s, s * .22, ink)
@@ -349,7 +355,7 @@ func _show_tip(text := "") -> void:
 		box.add_child(K.L(HOW.get(tool, ""), t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		var moves := "Two fingers move the map." if tool in ["box", "round", "door", "window", "nogo"] else "Drag to move the map."
 		box.add_child(K.L(moves, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-		if tool != "nogo":
+		if not (tool in ["nogo", "note"]):
 			box.add_child(K.L(_fog_line() if tool == "fog" else Walls.summary(_list(), _rooms()), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var st: Dictionary = (t.sheet as Dictionary).duplicate()
 	st["radius"] = 10
@@ -403,6 +409,9 @@ func pick(k: String) -> void:
 		_show_tip("Snap to grid: on. Corners go on the grid." if snap else "Snap to grid: off. Points go where you put them; one near a wall's end lands on it.")
 		return
 	tool = "" if tool == k else k
+	if tool == "note" and MapNotes.hidden():
+		MapNotes.set_hidden(false)  # the Note tool shows the DM's notes again
+		mv._canvas.queue_redraw()
 	_stop_run()
 	cancel()
 	fill()
@@ -410,7 +419,7 @@ func pick(k: String) -> void:
 # Whether the map's taps and drags come here (a tool is picked), and whether a one-finger drag
 # draws (else it moves the map).
 func drawing() -> bool:
-	return tool in ["box", "shape", "round", "merge", "door", "window", "handles", "erase", "fog", "light", "nogo"]
+	return tool in ["box", "shape", "round", "merge", "door", "window", "handles", "erase", "fog", "light", "nogo", "note"]
 
 # Whether a one-finger drag draws (else it moves the map): Handles only from a handle.
 func drags() -> bool:
@@ -537,6 +546,8 @@ func _room(pts: PackedVector2Array) -> void:
 func tap(p: Vector2) -> void:
 	var sq: Vector2 = mv.squares_at(p)
 	match tool:
+		"note":
+			MapNotes.edit(mv, "", sq)  # a new note there (a tap on a note opens that one: ui/map_notes.gd)
 		"shape":
 			_shape_tap(pt(sq))
 		"handles":

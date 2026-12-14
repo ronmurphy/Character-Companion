@@ -3,7 +3,7 @@
 # the table), dm-fight-down (every monster down), dm-roster | dm-roster-all | dm-roster-phone | dm-roster-upright (+ Token
 # on the map's roster, on All with its stars, a phone on its side and upright), dm-enc-pick | dm-enc-tab | dm-enc-edit |
 # dm-enc-place | dm-enc-place-phone | dm-enc-place-top (its bar steps down off a room at the top) | dm-enc-kept | dm-enc-in (encounters: ui/enc_place.gd),
-# dm-room-pick | dm-room-pick-phone (Fight!'s room: ui/fight_pick.gd), dm-walk | dm-walk-speed | dm-walk-moves | dm-walk-loot (hosting with Turns on / Moves: Speed: ui/walk_bar.gd; the rail's Moves card open; run it on
+# dm-room-pick | dm-room-pick-phone (Fight!'s room: ui/fight_pick.gd), dm-walk | dm-walk-speed | dm-walk-moves | dm-walk-loot | dm-walk-notes (hosting with Turns on / Moves: Speed: ui/walk_bar.gd; the rail's Moves card open; run it on
 # its own: it hosts), dm-split | dm-split-round (a fight in each room: ui/fight_chips.gd; each on its own),
 # dm-flash-fight | dm-flash-fight-atk | dm-flash-walk (the DM's laptop screen with its column, hosting with Eri and Jenna: every frame
 # after Jenna's End turn, or after Turns, saved as dm-flash-*-N.png, to find what shows for a frame or two). Needs a window (godot-offscreen.sh):
@@ -44,7 +44,7 @@ func _run() -> void:
 			continue
 		var vp := SubViewport.new()
 		vp.size = Vector2i(int(412 * K.S), int(915 * K.S)) if not (shot in ["dm-map", "dm-roster-phone", "dm-enc-place-phone", "dm-enc-place-top", "dm-room-pick-phone"] or shot.begins_with("dm-fight")) else Vector2i(int(915 * K.S), int(412 * K.S))
-		if shot.begins_with("dm-fight") or shot in ["dm-roster", "dm-roster-all", "dm-enc-pick", "dm-enc-place", "dm-enc-kept", "dm-enc-in", "dm-room-pick", "dm-walk", "dm-walk-tap", "dm-walk-speed", "dm-walk-moves", "dm-walk-loot", "dm-split", "dm-split-round"]:
+		if shot.begins_with("dm-fight") or shot in ["dm-roster", "dm-roster-all", "dm-enc-pick", "dm-enc-place", "dm-enc-kept", "dm-enc-in", "dm-room-pick", "dm-walk", "dm-walk-tap", "dm-walk-speed", "dm-walk-moves", "dm-walk-loot", "dm-walk-notes", "dm-split", "dm-split-round"]:
 			vp.size = Vector2i(int(1100 * K.S), int(700 * K.S))  # the laptop
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		root.add_child(vp)
@@ -173,6 +173,21 @@ func _run() -> void:
 				if shot == "dm-walk-speed":
 					net.pace = {"on": true, "n": 3, "done": ["devE"]}  # Moves: Speed, no Turns; Eri's done
 				c.mv.refresh()
+				if shot == "dm-walk-notes":
+					# The DM's notes on the map (ui/map_notes.gd), the Note tool picked.
+					var MN = load("res://ui/map_notes.gd")
+					MN.set_hidden(false)
+					MN.put(c.mv.current(), {"id": "n1", "text": "Put 2 bandits and a witch in here", "x": 3.2, "y": 2.4})
+					MN.put(c.mv.current(), {"id": "n2", "text": "Trapdoor under the rug (DC 15)", "x": 15.0, "y": 9.0})
+					load("res://ui/dm_rail.gd").set_mode("prep")
+					for k in 30:
+						await process_frame
+					c.mv._close_pop()
+					c.mv._rebuild_bar()
+					if c.mv.get_node_or_null("DmStrip") == null:
+						load("res://ui/dm_strip.gd").toggle(c.mv)
+					c.mv.get_node("DmStrip").pick("note")
+					c.mv._canvas.queue_redraw()
 				if shot == "dm-walk-loot":
 					# Prep's rail: Loot, its page open on a table (ui/loot_page.gd).
 					var MP2 = load("res://core/map_prep.gd")
