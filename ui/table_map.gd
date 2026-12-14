@@ -12,6 +12,7 @@ const K := preload("res://ui/kit.gd")
 const TableNet := preload("res://core/table_net.gd")
 const Walls := preload("res://core/walls.gd")
 const TablePanel := preload("res://ui/table_panel.gd")
+const BackRule := preload("res://ui/back_rule.gd")
 const MapStill := preload("res://ui/map_still.gd")
 const MP := preload("res://core/map_photo.gd")
 const Fight := preload("res://core/fight.gd")
@@ -466,16 +467,16 @@ func _exit_tree() -> void:
 	get_tree().call_group("cc_turn_ui", "fold_for_map", false)
 
 func _notification(what: int) -> void:
-	# Not while a question is up over it (who's it for, who's in it): Back cancels that one. The
-	# sheet's own question here (pops) closes first, as a tap beside it does.
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and get_tree().get_nodes_in_group("cc_modal").is_empty():
+	# Not while a question is up over it (who's it for, who's in it): Back cancels that one.
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and not BackRule.modal_up(get_tree()):
 		_back()
 
+# The window on top over the map closes first, as a tap beside it does: the sheet's question here
+# (pops), the turn order's card, the roll pad (ui/back_rule.gd). Only ones over the map: one left
+# open on the sheet under it isn't on screen, and the turn order's card is drawn over pops
+# (Antigravity's review, 2026-12-14).
 func _back() -> void:
-	var up: Array = _pops.get_children().filter(func(c): return c.is_in_group("cc_popup") and not c.is_queued_for_deletion()) if is_instance_valid(_pops) else []
-	if up.size():
-		up[-1].queue_free()
-	elif not load("res://ui/back_rule.gd").close_top(get_tree()):  # the turn order's card over the map
+	if not BackRule.close_top(get_tree(), self):
 		close()
 
 # In a fight the turn strip sits over the bottom of the screen: the map and its hint stay above it.
@@ -493,7 +494,7 @@ func _process(_d: float) -> void:
 func _unhandled_input(ev: InputEvent) -> void:
 	# As Back: not while a window is up over it (Wild Shape, a light, the tour), which Escape
 	# would close the map under (Antigravity's review, 2026-12-13).
-	if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE and get_tree().get_nodes_in_group("cc_modal").is_empty():
+	if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE and not BackRule.modal_up(get_tree()):
 		get_viewport().set_input_as_handled()
 		_back()
 

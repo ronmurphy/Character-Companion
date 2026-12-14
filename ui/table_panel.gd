@@ -111,6 +111,7 @@ static func ask(parent: Control, t: Dictionary, title: String, sub: String, no_t
 	holder.add_child(card)
 	dim.add_child(holder)
 	K.on_tap(dim, dim.queue_free)
+	load("res://ui/back_rule.gd").claim(dim, dim.queue_free)  # the phone's Back is the first button, as a tap beside it
 	parent.add_child(dim)
 	# Above the fight's turn order and strip, which sit over the bottom of every screen (the
 	# render, 2026-12-08: the turn order covered "It's not your turn").

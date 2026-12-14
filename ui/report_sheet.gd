@@ -34,6 +34,7 @@ func setup(theme: Dictionary, characters: Array, intro := "") -> Control:
 	K.full(dim)
 	add_child(dim)
 	K.on_tap(dim, queue_free)
+	load("res://ui/back_rule.gd").claim(self, queue_free)  # the phone's Back too
 	var v := K.VB(10)
 	v.add_child(K.L("Report a problem", t.fh, 22, t.text))
 	if intro != "":

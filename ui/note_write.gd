@@ -60,6 +60,7 @@ func _ready() -> void:
 	K.full(dim)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(dim, queue_free)
+	load("res://ui/back_rule.gd").claim(self, queue_free)  # the phone's Back too
 	add_child(dim)
 	var v := K.VB(10)
 	v.add_child(K.L("Send a note", t.fh, 22, t.accent))

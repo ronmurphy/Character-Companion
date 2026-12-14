@@ -73,6 +73,7 @@ func _ready() -> void:
 	K.full(dim)
 	add_child(dim)
 	K.on_tap(dim, close)
+	load("res://ui/back_rule.gd").claim(self, close)  # the phone's Back too
 	# Who: the players (not the DM); in a fight, those in it; away ones unticked.
 	var fighting := {}
 	if net.in_fight():

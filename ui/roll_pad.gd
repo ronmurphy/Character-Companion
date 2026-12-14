@@ -68,6 +68,9 @@ func setup(theme: Dictionary, title: String, dice: String, add: int, note := "",
 	dim.color = Color(0.02, 0.03, 0.05, 0.55)
 	K.full(dim)
 	add_child(dim)
+	# The phone's Back is Cancel, as Escape is: not the app, nor the window under the pad (the level-up
+	# window, a short rest, the Map screen), which the answer goes back to (Antigravity, 2026-12-14).
+	load("res://ui/back_rule.gd").claim(self, _finish.bind({"cancel": true}))
 	K.on_tap(dim, _finish.bind({"cancel": true}))
 	var v := K.VB(10)
 	v.add_child(K.L(title, t.fb, 14, t.text2))

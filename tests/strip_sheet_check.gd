@@ -180,8 +180,27 @@ func _upright(ch: Dictionary, at: int) -> void:
 	await process_frame
 	ok("upright: Escape with a window over the map leaves the map", is_instance_valid(m) and not m.is_queued_for_deletion())
 	win.free()
+	# Antigravity's review (2026-12-14): Back takes what's on top. The turn order's card, drawn over
+	# the map's own question, closes first; then the question; a question left open on the sheet
+	# under the map isn't on screen, so it stays when the map closes.
+	var left := ColorRect.new()
+	left.add_to_group("cc_popup")
+	sh.add_child(left)
+	TableMap.ask_leave(m, sh.t)
+	var card := Control.new()
+	load("res://ui/back_rule.gd").claim(card, card.queue_free)
+	scr.add_child(card)  # after the map, as main.gd keeps the turn order
+	await process_frame
+	m.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	var leave_up := func(): return m.pops().find_children("*", "Label", true, false).any(func(l): return str(l.text).begins_with("Leave"))
+	ok("upright: Back closes the turn order's card over the map first", not is_instance_valid(card) and leave_up.call())
+	m.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	ok("upright: …then Leave?, the map stays", not leave_up.call() and is_instance_valid(m) and not m.is_queued_for_deletion())
 	m._unhandled_input(esc)
 	await process_frame
 	ok("upright: Escape, nothing over it: back to the sheet", not is_instance_valid(m) or m.is_queued_for_deletion())
+	ok("upright: …and the question left on the sheet stays for it", is_instance_valid(left) and not left.is_queued_for_deletion())
 	scr.free()
 	net.free()

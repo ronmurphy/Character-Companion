@@ -42,6 +42,7 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	dim.color = Color(0.02, 0.03, 0.05, 0.5)
 	K.full(dim)
 	add_child(dim)
+	load("res://ui/back_rule.gd").hold(self)  # Back leaves it up: the save has to be rolled, and the map under it stays
 	var v := K.VB(10)
 	# The DM's call, or a save against another player's spell (core/table_net.gd _hit_in: every save
 	# asks): "Sela's Fireball".

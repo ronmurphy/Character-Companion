@@ -128,6 +128,7 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	dim.color = Color(0.02, 0.03, 0.05, 0.5)
 	K.full(dim)
 	add_child(dim)
+	load("res://ui/back_rule.gd").hold(self)  # Back leaves it up (Attack or No), and the map under it stays
 	var v := K.VB(10)
 	var dm: bool = net.is_dm()
 	var mover := str(q.get("mover", "?"))

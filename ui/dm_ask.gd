@@ -253,6 +253,7 @@ func ask_present(content: Control) -> Control:
 	holder.add_child(card)
 	dim.add_child(holder)
 	K.on_tap(dim, dim.queue_free)
+	load("res://ui/back_rule.gd").claim(dim, dim.queue_free)  # the phone's Back too
 	add_child(dim)
 	return dim
 

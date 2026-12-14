@@ -50,6 +50,7 @@ func _ready() -> void:
 	K.full(dim)
 	add_child(dim)
 	K.on_tap(dim, close)
+	load("res://ui/back_rule.gd").claim(self, close)  # the phone's Back too
 	var fighting := {}
 	if net.in_fight():
 		for e in net.fight.get("list", []):

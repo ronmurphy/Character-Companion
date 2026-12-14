@@ -194,6 +194,7 @@ func _sheet(v: Control, tap_out := true) -> ColorRect:
 	overlay.add_child(dim)
 	if tap_out:
 		K.on_tap(dim, dim.queue_free)
+		load("res://ui/back_rule.gd").claim(dim, dim.queue_free)  # the phone's Back too
 	var card := K.P(t.sheet, v, [20, 18, 20, 22])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	var holder := MarginContainer.new()
@@ -539,6 +540,7 @@ func _done_button(v: VBoxContainer) -> void:
 	v.add_child(done)
 	var dim := _sheet(v, false)
 	K.on_tap(done, _close_result.bind(dim))
+	load("res://ui/back_rule.gd").claim(dim, _close_result.bind(dim))  # the phone's Back is Done
 	var x := K.P({"fill": Color(t.text2, 0.12), "radius": 16}, K.icon("close", t.text2, 14), [9, 9, 9, 9])
 	K.on_tap(x, _close_result.bind(dim))
 	var top := v.get_child(0)

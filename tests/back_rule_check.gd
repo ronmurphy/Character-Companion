@@ -1,5 +1,8 @@
 # The phone's Back (ui/back_rule.gd). Seen on the tablet 2026-12-14, mid-fight: the turn order's
-# menu (Make it their turn, Earlier…) was open and Back closed the whole app.
+# menu (Make it their turn, Earlier…) was open and Back closed the whole app. Then Antigravity's
+# review (2026-12-14): a window opening in the same frame as a Back kept the wrong setting; the Map
+# screen closed a question hidden under it, or one under the turn order's card; the roll pad, a save
+# and other windows let Back through to what's under them.
 #   godot --headless --path app -s res://tests/back_rule_check.gd -- OUTDIR
 extends SceneTree
 
@@ -9,6 +12,9 @@ const BackRule := preload("res://ui/back_rule.gd")
 const TurnUI := preload("res://ui/turn_ui.gd")
 const MapView := preload("res://ui/map_view.gd")
 const TableNet := preload("res://core/table_net.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
+const TablePanel := preload("res://ui/table_panel.gd")
+const Tour := preload("res://ui/tour.gd")
 
 var fails := 0
 
@@ -23,11 +29,34 @@ func _frames(n := 3) -> void:
 	for i in n:
 		await process_frame
 
-func _back() -> void:
+# The phone's Back; true when the app would close (the engine reads quit_on_go_back once it's through).
+func _press() -> bool:
 	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	return quit_on_go_back
 
 func _live(n) -> bool:
 	return is_instance_valid(n) and not n.is_queued_for_deletion()
+
+# A window like the pickers (ui/hp_pad.gd): it answers Back itself, and keeps the app's setting
+# while it's up, to give back when it closes. `aside`: a tour stepped aside (takes_back false).
+func _modal(aside := false) -> Control:
+	var s := GDScript.new()
+	s.source_code = """extends Control
+var aside := false
+var _q := true
+func _enter_tree():
+	add_to_group("cc_modal")
+	_q = get_tree().quit_on_go_back
+	get_tree().quit_on_go_back = false
+func _exit_tree():
+	get_tree().quit_on_go_back = _q
+func takes_back() -> bool:
+	return not aside
+"""
+	s.reload()
+	var m: Control = s.new()
+	m.aside = aside
+	return m
 
 func _initialize() -> void:
 	var out: String = OS.get_cmdline_user_args()[0]
@@ -35,6 +64,8 @@ func _initialize() -> void:
 	var rule := BackRule.new()
 	root.add_child(rule)
 	quit_on_go_back = true
+	var net = TableNet.get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
 
 	# ---- 1. the turn order's card (the one seen on the tablet) ----
 	var tu := TurnUI.new()
@@ -44,12 +75,10 @@ func _initialize() -> void:
 	tu._popup("Lump (Guard)", [K.L("Initiative 6", t.fb, 13, t.text2)], [["Make it their turn", func(): pass]])
 	var card = tu._pop
 	ok("1. the turn order's card is up", _live(card))
-	_back()
-	ok("1. Back: the app stays", quit_on_go_back == false)
+	ok("1. Back: the app stays", _press() == false)
 	# Straight after Back: with no fight, the turn order tidies its card away itself a few frames on.
 	ok("1. …and Back closed the card", not _live(card) and tu._pop == null)
 	await _frames(2)
-	ok("1. Back is the app's again after", quit_on_go_back == true)
 
 	# ---- 2. the map's menu (map_view's pop-up) ----
 	var img := Image.create(320, 320, false, Image.FORMAT_RGB8)
@@ -63,11 +92,10 @@ func _initialize() -> void:
 	mv._pop(K.L("A menu", t.fb, 13, t.text), Vector2(40, 40))
 	var menu = mv._pop_node
 	ok("2. the map's menu is up", _live(menu))
-	_back()
-	ok("2. Back: the app stays", quit_on_go_back == false)
+	ok("2. Back: the app stays", _press() == false)
 	ok("2. …and Back closed the menu", not _live(menu))
 	await _frames(2)
-	ok("2. Back is the app's again after", quit_on_go_back == true)
+	ok("2. then Back with nothing open closes the app, as before", _press() == true)
 
 	# ---- 3. two up: Back closes the top one only ----
 	var under := Control.new()
@@ -77,10 +105,10 @@ func _initialize() -> void:
 	sheet_q.add_to_group("cc_popup")
 	root.add_child(sheet_q)
 	await _frames()
-	_back()
+	_press()
 	await _frames(2)
 	ok("3. Back closes the top one (the sheet's question)", not _live(sheet_q) and _live(under))
-	_back()
+	_press()
 	await _frames(2)
 	ok("3. …then the one under it", not _live(under))
 
@@ -88,44 +116,160 @@ func _initialize() -> void:
 	var card4 := Control.new()
 	BackRule.claim(card4, card4.queue_free)
 	root.add_child(card4)
-	var modal := Control.new()
-	modal.add_to_group("cc_modal")
+	var modal := _modal()
 	root.add_child(modal)
 	await _frames()
-	_back()
+	ok("4. with a picker up (cc_modal), Back is the picker's: the app stays", _press() == false)
 	await _frames(2)
-	ok("4. with a picker up (cc_modal), Back is the picker's: the card under it stays", _live(card4))
+	ok("4. …and the card under it stays", _live(card4))
 	modal.queue_free()
 	card4.queue_free()
 	await _frames(2)
 
 	# ---- 5. nothing open ----
-	_back()
-	ok("5. nothing open, no table: Back closes the app, as before", quit_on_go_back == true)
-	var net = TableNet.get_net(self)
-	net.process_mode = Node.PROCESS_MODE_DISABLED
+	ok("5. nothing open, no table: Back closes the app, as before", _press() == true)
 	net.role = "host"
-	_back()
-	ok("5. nothing open, hosting a table: the app stays", quit_on_go_back == false)
+	ok("5. nothing open, hosting a table: the app stays", _press() == false)
 	await _frames(2)
 	net.role = "guest"
-	_back()
-	ok("5. nothing open, at someone's table: the app stays", quit_on_go_back == false)
+	ok("5. nothing open, at someone's table: the app stays", _press() == false)
 	await _frames(2)
 	net.role = ""
 	net.fight = {"on": true}
-	_back()
-	ok("5. nothing open, a fight on this device without a table: the app stays", quit_on_go_back == false)
+	ok("5. nothing open, a fight on this device without a table: the app stays", _press() == false)
 	await _frames(2)
 	net.fight = {}
-	ok("5. Back is the app's again after", quit_on_go_back == true)
+	ok("5. the table left: Back closes the app again", _press() == true)
 
 	# ---- 6. the app has one (main.gd), and the Map screen goes first ----
 	var main_src := FileAccess.get_file_as_string("res://main.gd")
 	ok("6. main.gd adds the rule", "BackRule.new()" in main_src)
 	var tm_src := FileAccess.get_file_as_string("res://ui/table_map.gd")
-	ok("6. the Map screen answers Back itself (the rule leaves it be) and closes a card over it first",
-		"add_to_group(\"cc_back_self\")" in tm_src and "close_top(get_tree())" in tm_src)
+	ok("6. the Map screen answers Back itself (the rule leaves it be) and closes what's over it first",
+		"add_to_group(\"cc_back_self\")" in tm_src and "close_top(get_tree(), self)" in tm_src)
+
+	# ---- 7. a window opening in the same frame as a Back (Antigravity, 1A and 1B) ----
+	# 1A: at a table, Back; the Map screen opens that frame (a join request opens it). Back on the Map
+	# screen must not close the app when the map closes.
+	net.role = "host"
+	_press()
+	var map7 := Control.new()
+	map7.add_to_group("cc_back_self")
+	root.add_child(map7)
+	await _frames(2)
+	ok("7. the Map screen opened in Back's frame: Back on it doesn't close the app", _press() == false)
+	map7.queue_free()
+	await _frames(2)
+	# 1B: a picker opens in Back's frame and keeps "stay" to give back; after it closes and the
+	# table is left, Back is the app's again (it stayed "stay" for good).
+	_press()
+	var pick7 := _modal()
+	root.add_child(pick7)
+	await _frames(2)
+	pick7.queue_free()
+	await _frames(2)
+	net.role = ""
+	ok("7. a picker opened in Back's frame: once it's closed and the table left, Back closes the app", _press() == true)
+
+	# ---- 8. what's on top over the Map screen (Antigravity, 2A and 2B) ----
+	# The Map screen covers the sheet without hiding it; the turn order sits after it (main.gd).
+	var sheet8 := Control.new()
+	root.add_child(sheet8)
+	var left8 := ColorRect.new()  # a question left open on the sheet, under the map
+	left8.add_to_group("cc_popup")
+	sheet8.add_child(left8)
+	var map8 := Control.new()
+	root.add_child(map8)
+	var pops8 := ColorRect.new()  # the map's own question (its pops)
+	pops8.add_to_group("cc_popup")
+	map8.add_child(pops8)
+	var card8 := Control.new()  # the turn order's card, drawn over the map's pops
+	BackRule.claim(card8, card8.queue_free)
+	root.add_child(card8)
+	await _frames()
+	ok("8. over the map, Back closes the turn order's card first", BackRule.close_top(self, map8) and not _live(card8) and _live(pops8))
+	ok("8. …then the map's own question", BackRule.close_top(self, map8) and not _live(pops8))
+	ok("8. …then nothing over the map: the map closes, the sheet's question stays", BackRule.close_top(self, map8) == false and _live(left8))
+	sheet8.queue_free()
+	map8.queue_free()
+	await _frames(2)
+
+	# ---- 9. the roll pad (Antigravity, 3): Back is Cancel, the window under it stays ----
+	var q9 := ColorRect.new()  # the level-up window, a short rest: the pad's answer goes back to it
+	q9.add_to_group("cc_popup")
+	root.add_child(q9)
+	var got9 := []
+	var ask9 := func(): got9.append(await RollPad.ask(self, t, "Hit points", "1d8", 2))
+	ask9.call()
+	await _frames()
+	ok("9. Back with the roll pad up: the app stays", _press() == false)
+	await _frames(2)
+	ok("9. …the pad answers Cancel, and the window under it stays", got9 == [{"cancel": true}] and _live(q9), got9)
+	q9.queue_free()
+	await _frames(2)
+
+	# ---- 10. a question that has to be answered (a save, an opportunity attack; Antigravity, 5) ----
+	var map10 := Control.new()
+	root.add_child(map10)
+	var save10 := Control.new()
+	BackRule.hold(save10)
+	root.add_child(save10)
+	await _frames()
+	ok("10. a save up, no table: Back leaves it up and the app stays", _press() == false)
+	await _frames(2)
+	ok("10. …and nothing under it closes", _live(save10) and BackRule.close_top(self, map10) and _live(save10))
+	var got10 := []
+	var ask10 := func(): got10.append(await RollPad.ask(self, t, "Dexterity save", "d20", 2))
+	ask10.call()
+	await _frames()
+	_press()
+	await _frames(2)
+	ok("10. its \"Enter my roll\" pad over it: Back cancels the pad only", got10 == [{"cancel": true}] and _live(save10), got10)
+	save10.queue_free()
+	map10.queue_free()
+	await _frames(2)
+
+	# ---- 11. the tour stepped aside for a pop-up (Antigravity, 4) ----
+	Tour.welcome(self, t)
+	await _frames()
+	var tour11 = Tour.running(self)
+	ok("11. the tour is up", tour11 != null)
+	tour11._paused = true  # stepped aside (_wait_out): hidden while where a number comes from is open
+	tour11._show_all(false)
+	var q11 := ColorRect.new()
+	q11.add_to_group("cc_popup")
+	root.add_child(q11)
+	await _frames()
+	ok("11. Back with the tour stepped aside for a pop-up: the app stays", _press() == false)
+	await _frames(2)
+	ok("11. …Back closed the pop-up on screen, not the tour behind it", not _live(q11) and Tour.running(self) == tour11 and _live(tour11))
+	ok("11. stepped aside with nothing over it: Back skips the tour, as before, and the app stays", _press() == false)
+	await _frames(2)
+	ok("11. …the tour is gone", Tour.running(self) == null)
+	var aside11 := _modal(true)  # a window that lets Back through (takes_back false)
+	var q11b := ColorRect.new()
+	q11b.add_to_group("cc_popup")
+	root.add_child(q11b)
+	root.add_child(aside11)
+	await _frames()
+	_press()
+	await _frames(2)
+	ok("11. a window that lets Back through: the pop-up closes", not _live(q11b) and _live(aside11))
+	aside11.queue_free()
+	await _frames(2)
+
+	# ---- 12. the other windows (Antigravity, 5) ----
+	var host12 := Control.new()
+	root.add_child(host12)
+	var dim12: Control = TablePanel.ask(host12, t, "Leave the table to open Eri?", "", "Stay", "Leave", func(): pass)
+	await _frames()
+	ok("12. the table's questions (Leave the table to open …?): Back closes them", _press() == false and not _live(dim12))
+	host12.queue_free()
+	await _frames(2)
+	for f in ["roster", "report_sheet", "dm_home", "dm_ask", "note_write", "hurt_heal", "save_call", "roll_pad"]:
+		ok("12. %s.gd: Back closes it" % f, "back_rule.gd\").claim(" in FileAccess.get_file_as_string("res://ui/%s.gd" % f))
+	for f in ["save_ask", "opp_card"]:
+		ok("12. %s.gd: Back leaves it up" % f, "back_rule.gd\").hold(self)" in FileAccess.get_file_as_string("res://ui/%s.gd" % f))
 
 	print("back_rule: %d failed" % fails)
 	quit(1 if fails else 0)

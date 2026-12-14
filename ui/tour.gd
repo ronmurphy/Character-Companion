@@ -152,8 +152,21 @@ func _give_back() -> void:
 # Skipped just after: the engine looks at quit_on_go_back once this notification is through, and a skip
 # now would have put the app's "quit" back already (seen on the emulator: Back closed the app).
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _has_back:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _has_back and takes_back():
 		skip.call_deferred()
+
+# Back is the tour's (a skip), except while it has stepped aside for a pop-up: then the pop-up (where
+# a number comes from) is the one on screen, and Back closes that (ui/back_rule.gd), not the hidden
+# tour behind it (Antigravity's review, 2026-12-14). One closed by this same Back counts: it goes at
+# the frame's end, and the tour hears Back after the rule has closed it.
+func takes_back() -> bool:
+	if not _paused or not is_inside_tree():
+		return true
+	for g in ["cc_popup", "cc_back"]:
+		for n in get_tree().get_nodes_in_group(g):
+			if n is CanvasItem and n.is_visible_in_tree():
+				return false
+	return true
 
 # A tap on the lit control, when its step lets it through: seen here, before the control has it, so a
 # "go" ends this part first and the screen the tap opens can start its own.
