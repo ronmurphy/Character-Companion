@@ -11,6 +11,7 @@ const K := preload("res://ui/kit.gd")
 const TableNet := preload("res://core/table_net.gd")
 const MapPrep := preload("res://core/map_prep.gd")
 const Loot := preload("res://core/loot.gd")
+const MP := preload("res://core/map_photo.gd")
 
 static func is_open(mv) -> bool:
 	return mv.get_node_or_null("LootPage") != null
@@ -62,6 +63,19 @@ static func toggle(mv) -> void:
 	dim.set_meta("sel", str(first[0].id) if first.size() else "")
 	fill(mv)
 
+# The map shown changed under it (another map, or none): that map's tables, or shut. A refresh of
+# the same map leaves it as it is (a name being typed isn't lost to a player's move).
+static func follow(mv) -> void:
+	var dim = mv.get_node_or_null("LootPage")
+	if dim == null:
+		return
+	if mv.current().is_empty():
+		toggle(mv)
+		mv._rebuild_bar.call_deferred()
+	elif str(dim.get_meta("file", "")) != MP.map_file(mv.current()):
+		dim.set_meta("sel", "")
+		fill(mv)
+
 # Drawn again after each change.
 static func fill(mv) -> void:
 	var dim = mv.get_node_or_null("LootPage")
@@ -74,7 +88,8 @@ static func fill(mv) -> void:
 		v.remove_child(c)
 		c.queue_free()
 	var t: Dictionary = mv.t
-	var rec: Dictionary = mv.current()
+	var rec: Dictionary = mv.current()  # to draw it; each action looks up the map shown then (a record the host sent can replace it)
+	dim.set_meta("file", MP.map_file(rec))
 	var tables := MapPrep.loot_tables(rec)
 	var sel := str(dim.get_meta("sel", ""))
 	if MapPrep.loot_table(rec, sel).is_empty():
@@ -107,8 +122,8 @@ static func fill(mv) -> void:
 		if tables.size() >= MapPrep.LOOT_MOST:
 			mv.map_note("That's %d tables on this map: the most." % MapPrep.LOOT_MOST, Callable(), 4.0)
 			return
-		var nt := MapPrep.new_loot(rec)
-		MapPrep.put_loot(rec, nt)
+		var nt := MapPrep.new_loot(mv.current())
+		MapPrep.put_loot(mv.current(), nt)
 		dim.set_meta("sel", str(nt.id))
 		save.call())
 	add_t.name = "LootNew"
@@ -125,17 +140,17 @@ static func fill(mv) -> void:
 	nm.placeholder_text = "Its name (Bandit stash, The captain's chest)"
 	var rename := func():
 		var s := nm.text.strip_edges().left(40)
-		var cur := MapPrep.loot_table(rec, sel)
+		var cur := MapPrep.loot_table(mv.current(), sel)
 		if s != "" and not cur.is_empty() and s != str(cur.name):
 			cur.name = s
-			MapPrep.put_loot(rec, cur)
+			MapPrep.put_loot(mv.current(), cur)
 			save.call()
 	nm.text_submitted.connect(func(_s): rename.call())
 	nm.focus_exited.connect(rename)
 	v.add_child(nm)
 	v.add_child(K.L("Each row is rolled on its own: its chance, then how many. Tap a chance to change it.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	for i in lt.rows.size():
-		v.add_child(_row(mv, rec, lt, i, save))
+		v.add_child(_row(mv, lt, i, save))
 	if lt.rows.is_empty():
 		v.add_child(K.L("Nothing in it yet.", t.fb, 13, t.text2))
 	# Rows typed in a line: "2d6 gp, Potion of Healing, 1d4 Arrows".
@@ -146,9 +161,9 @@ static func fill(mv) -> void:
 		var got := MapPrep.parse_rows(le.text)
 		if got.is_empty():
 			return
-		var cur := MapPrep.loot_table(rec, sel)
+		var cur := MapPrep.loot_table(mv.current(), sel)
 		cur.rows = (cur.rows + got).slice(0, MapPrep.ROWS_MOST)
-		MapPrep.put_loot(rec, cur)
+		MapPrep.put_loot(mv.current(), cur)
 		save.call()
 	le.text_submitted.connect(func(_s): add.call())
 	var ok: Control = mv._chip(K.L("Add", t.fb, 13, t.bg.fill2), add, true)
@@ -161,7 +176,8 @@ static func fill(mv) -> void:
 	# Roll it now (a chest at the table), or a try that gives nothing.
 	var net = TableNet.running(mv.get_tree())
 	var now: Control = mv._chip(K.L("Roll it now: give it out", t.fb, 14, t.bg.fill2), func():
-		var cur := MapPrep.loot_table(rec, sel)
+		rename.call()  # a name still being typed counts
+		var cur := MapPrep.loot_table(mv.current(), sel)
 		if cur.rows.is_empty():
 			mv.map_note("There's nothing in it yet.", Callable(), 3.0)
 			return
@@ -171,11 +187,13 @@ static func fill(mv) -> void:
 		if id == "":
 			mv.map_note("It goes to the players at the table: host or join one first, with players in.", Callable(), 5.0)
 			return
-		toggle(mv)
+		if is_open(mv):
+			toggle(mv)  # (the Rewards opening for it may have shut it already)
 		mv._rebuild_bar(), true)
 	now.name = "LootRollNow"
 	var try_: Control = mv._chip(K.L("A try", t.fb, 14, t.text), func():
-		var cur := MapPrep.loot_table(rec, sel)
+		rename.call()
+		var cur := MapPrep.loot_table(mv.current(), sel)
 		var got := MapPrep.roll_loot(cur)
 		var r := {"pool": [], "loot": []}
 		mv.map_note("A try of %s: %s. Nothing was given." % [str(cur.name), Loot.add_roll(r, got, str(cur.name))], Callable(), 6.0))
@@ -184,23 +202,23 @@ static func fill(mv) -> void:
 	del.name = "LootDelete"
 	del.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(del, func():
-		var was := MapPrep.loot_table(rec, sel)
-		var encs := MapPrep.loot_used_by(rec, sel).map(func(e): return str(e.id))
-		MapPrep.drop_loot(rec, sel)
+		var was := MapPrep.loot_table(mv.current(), sel)
+		var encs := MapPrep.loot_used_by(mv.current(), sel).map(func(e): return str(e.id))
+		MapPrep.drop_loot(mv.current(), sel)
 		save.call()
 		mv.map_note("%s deleted." % str(was.get("name", "The table")), func():
-			MapPrep.put_loot(rec, was)
-			for e in MapPrep.encounters(rec):
+			MapPrep.put_loot(mv.current(), was)
+			for e in MapPrep.encounters(mv.current()):
 				if str(e.id) in encs:
 					e["loot"] = str(was.id)
-					MapPrep.put_encounter(rec, e)
+					MapPrep.put_encounter(mv.current(), e)
 			mv._changed()
 			fill(mv), 6.0))
 	v.add_child(K.gap(0, 2))
 	v.add_child(K.HB(8, [now, try_, K.expand(K.gap(0)), K.center_v(del)]))
 
 # One row: its picture, what and how many, its chance (a tap: the next one), ✕.
-static func _row(mv, rec: Dictionary, lt: Dictionary, i: int, save: Callable) -> Control:
+static func _row(mv, lt: Dictionary, i: int, save: Callable) -> Control:
 	var t: Dictionary = mv.t
 	var x: Dictionary = lt.rows[i]
 	var coin: bool = str(x.what) in MapPrep.COIN_KINDS
@@ -208,19 +226,23 @@ static func _row(mv, rec: Dictionary, lt: Dictionary, i: int, save: Callable) ->
 	var pic: Control = load("res://ui/rewards_log.gd")._item_pic(t, art, 26)
 	var ch := int(x.chance)
 	var chance: Control = mv._chip(K.L("Always" if ch >= 100 else "%d%%" % ch, t.fb, 12, t.bg.fill2 if ch >= 100 else t.text), func():
-		var cur := MapPrep.loot_table(rec, str(lt.id))
+		var cur := MapPrep.loot_table(mv.current(), str(lt.id))
+		if i >= cur.get("rows", []).size():
+			return  # gone already (a double tap)
 		var at := MapPrep.CHANCES.find(int(cur.rows[i].chance))
 		cur.rows[i].chance = MapPrep.CHANCES[(at + 1) % MapPrep.CHANCES.size()]
-		MapPrep.put_loot(rec, cur)
+		MapPrep.put_loot(mv.current(), cur)
 		save.call(), ch >= 100)
 	chance.name = "Chance"
 	var gone := K.L("✕", t.fb, 14, t.text2)
 	gone.name = "RowGone"
 	gone.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(gone, func():
-		var cur := MapPrep.loot_table(rec, str(lt.id))
+		var cur := MapPrep.loot_table(mv.current(), str(lt.id))
+		if i >= cur.get("rows", []).size():
+			return  # gone already (a double tap)
 		cur.rows.remove_at(i)
-		MapPrep.put_loot(rec, cur)
+		MapPrep.put_loot(mv.current(), cur)
 		save.call())
 	var row := K.P({"fill": Color(t.text, 0.04), "radius": 10, "border": Color(t.text, 0.1), "bw": 1.0},
 		K.HB(10, [K.center_v(pic), K.expand(K.center_v(K.L(MapPrep.row_text(x), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))), K.center_v(chance), K.center_v(gone)]), [8, 4, 8, 4])

@@ -258,6 +258,18 @@ func _initialize() -> void:
 	await _frames()
 	mv._rebuild_bar()
 	await _frames()
+	# The Moves card, the map drawn again (at someone else's table the host's answer does it): back (batch 6).
+	mv._moves_pop()
+	await _frames()
+	mv._net_map_changed()
+	await _frames(4)
+	var mtc: Node = mv.find_child("TurnsChip", true, false)
+	ok("5. the map drawn again with the Moves card open: it's open again", mtc != null and not mtc.is_queued_for_deletion() and is_instance_valid(mv._pop_node) and not mv._pop_node.is_queued_for_deletion())
+	mv._close_pop()
+	await _frames()
+	ok("5. …shut by the DM: it stays shut through the next redraw", (func():
+		mv._net_map_changed()
+		return true).call() and mv.find_child("TurnsChip", true, false) == null or mv.find_child("TurnsChip", true, false).is_queued_for_deletion())
 	# The wizard (Ask): on Prep's rail too, and in •••, a row that puts it away (its hold on the bar).
 	var put_away := [false]
 	mv.on_ask = func(): put_away[0] = true

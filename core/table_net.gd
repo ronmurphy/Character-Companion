@@ -1380,6 +1380,8 @@ func _fight_over(was: Dictionary) -> void:
 func dm_prep_rec() -> Dictionary:
 	if role == "host":
 		return host_rec()
+	if shared_file == "":
+		return {}  # no map up: a map with no file of its own doesn't match
 	for m in ch.get("maps", []) if ch.get("maps") is Array else []:
 		if m is Dictionary and MP.map_file(m) == shared_file:
 			return m
@@ -1408,7 +1410,7 @@ func reward_found(lt: Dictionary, rng: RandomNumberGenerator = null) -> String:
 	var MapPrep = load("res://core/map_prep.gd")
 	var who := []
 	for pl in players():
-		if not pl.get("dm", false) and not (pl.get("host", false) and is_dm_profile(ch)) and str(pl.id) != device_id():
+		if not pl.get("dm", false) and not (pl.get("host", false) and role == "host") and str(pl.id) != device_id():  # a hosting DM isn't a player; a host who plays is
 			who.append({"dev": str(pl.id), "name": str(pl.name), "on": not pl.get("away", false)})
 	if who.is_empty():
 		return ""
@@ -5020,7 +5022,18 @@ func _got_tokens(file: String, toks, feet := 0) -> void:
 		return
 	for r in ch.get("maps", []):
 		if r is Dictionary and MP.map_file(r) == file:
+			# The DM at someone else's table: which encounter each creature came in with stays here
+			# (it never goes to the host, which sends the tokens back without it), so the encounter's
+			# loot table is rolled when they're beaten (Antigravity, 2026-12-14).
+			var encs := {}
+			if is_dm():
+				for tk in r.get("tokens", []) if r.get("tokens") is Array else []:
+					if tk is Dictionary and str(tk.get("enc", "")) != "":
+						encs[str(tk.get("id", ""))] = str(tk.enc)
 			r["tokens"] = _mark_mine(toks)
+			for tk in r.tokens:
+				if encs.has(str(tk.get("id", ""))):
+					tk["enc"] = encs[str(tk.id)]
 			_remember_seen(r.tokens)
 			if feet > 0 and r.get("grid") is Dictionary:
 				r.grid["feet"] = feet  # the host changed the square size

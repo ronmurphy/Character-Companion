@@ -20,6 +20,8 @@ static func toggle(mv) -> void:
 		return
 	if mv.get_node_or_null("RewardsLog") != null:
 		load("res://ui/rewards_log.gd").toggle(mv)  # one drawer at a time
+	if mv.get_node_or_null("LootPage") != null:
+		load("res://ui/loot_page.gd").toggle(mv)  # the loot tables too: one page at a time
 	var log_ = mv.get_node_or_null("CombatLog")
 	if log_ != null:
 		load("res://ui/combat_log.gd").toggle(mv)  # one drawer at a time

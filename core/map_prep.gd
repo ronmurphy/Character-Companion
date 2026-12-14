@@ -268,12 +268,15 @@ static func loot_used_by(rec: Dictionary, id: String) -> Array:
 static func parse_rows(text: String) -> Array:
 	var out := []
 	var lead := RegEx.create_from_string("^(\\d+(?:d\\d+(?:\\s*[+-]\\s*\\d+)?)?)\\s*[x×]?\\s+(.+)$")
+	var coins := RegEx.create_from_string("^(\\d+(?:d\\d+(?:\\s*[+-]\\s*\\d+)?)?)\\s*((?:pp|gp|ep|sp|cp)\\.?)$")  # "10gp", "2d6gp"
 	for bit in text.split(","):
 		var s := bit.strip_edges().left(60)
 		if s == "":
 			continue
 		var n := "1"
-		var m := lead.search(s.to_lower())
+		var m := coins.search(s.to_lower())
+		if m == null:
+			m = lead.search(s.to_lower())
 		if m != null:
 			n = _n_text(m.get_string(1))
 			s = s.substr(s.length() - m.get_string(2).length()).strip_edges()
@@ -283,17 +286,20 @@ static func parse_rows(text: String) -> Array:
 		out.append({"what": s, "n": n, "chance": 100})
 	return out
 
+# How many: up to 99999 of a thing (1000 gp), or up to 999 dice ("2d6", "1d4+1").
+const N_FORM := "^(\\d{1,5})(?:d(\\d{1,3})(?:([+-])(\\d{1,3}))?)?$"
+
 # "2d6", "1d4+1", "3" (anything else: "1"), as it's shown.
 static func _n_text(s: String) -> String:
 	var t := s.to_lower().replace(" ", "")
-	var m := RegEx.create_from_string("^(\\d{1,3})(?:d(\\d{1,3})(?:([+-])(\\d{1,3}))?)?$").search(t)
-	if m == null or int(m.get_string(1)) <= 0 or (m.get_string(2) != "" and int(m.get_string(2)) <= 0):
+	var m := RegEx.create_from_string(N_FORM).search(t)
+	if m == null or int(m.get_string(1)) <= 0 or (m.get_string(2) != "" and (int(m.get_string(2)) <= 0 or m.get_string(1).length() > 3)):
 		return "1"
 	return t
 
 # How many: "2d6" rolled, "3" as it is; never under 1.
 static func roll_n(n: String, rng: RandomNumberGenerator) -> int:
-	var m := RegEx.create_from_string("^(\\d{1,3})(?:d(\\d{1,3})(?:([+-])(\\d{1,3}))?)?$").search(_n_text(n))
+	var m := RegEx.create_from_string(N_FORM).search(_n_text(n))
 	if m == null:
 		return 1
 	if m.get_string(2) == "":

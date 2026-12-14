@@ -26,7 +26,7 @@ static func toggle(mv, open_only := false) -> void:
 	var net = TableNet.running(mv.get_tree())
 	if net == null:
 		return
-	for other in [["NotesLog", "res://ui/notes_log.gd"], ["CombatLog", "res://ui/combat_log.gd"]]:
+	for other in [["NotesLog", "res://ui/notes_log.gd"], ["CombatLog", "res://ui/combat_log.gd"], ["LootPage", "res://ui/loot_page.gd"]]:
 		if mv.get_node_or_null(other[0]) != null:
 			load(other[1]).toggle(mv)  # one drawer at a time
 	var t: Dictionary = mv.t

@@ -9,6 +9,8 @@ const MapView := preload("res://ui/map_view.gd")
 const Themes := preload("res://ui/themes.gd")
 const TableNet := preload("res://core/table_net.gd")
 const MapPrep := preload("res://core/map_prep.gd")
+const LootPage := preload("res://ui/loot_page.gd")
+const CombatLog := preload("res://ui/combat_log.gd")
 const Loot := preload("res://core/loot.gd")
 const DmRail := preload("res://ui/dm_rail.gd")
 const EncPlace := preload("res://ui/enc_place.gd")
@@ -48,6 +50,9 @@ func _initialize() -> void:
 		and rows[1] == {"what": "Potion of Healing", "n": "1", "chance": 100} and rows[2].n == "1d4" and rows[2].what == "Arrows"
 		and rows[3].n == "3" and rows[3].what == "Torch" and rows[4] == {"what": "sp", "n": "1d4+1", "chance": 100}, rows)
 	ok("1. …shown as 2d6 gp, Potion of Healing, 1d4 × Arrows", MapPrep.row_text(rows[0]) == "2d6 gp" and MapPrep.row_text(rows[1]) == "Potion of Healing" and MapPrep.row_text(rows[2]) == "1d4 × Arrows")
+	var big := MapPrep.parse_rows("1000 gp, 10gp, 2d6gp, 250 sp.")
+	ok("1. 1000 gp is 1000 (not 1); 10gp and 2d6gp without a space are coins (Antigravity, batch 6)", big.size() == 4 and big[0] == {"what": "gp", "n": "1000", "chance": 100}
+		and big[1] == {"what": "gp", "n": "10", "chance": 100} and big[2] == {"what": "gp", "n": "2d6", "chance": 100} and big[3] == {"what": "sp", "n": "250", "chance": 100}, big)
 	ok("1. how many that isn't a number or dice: 1", MapPrep._n_text("lots") == "1" and MapPrep._n_text("0d6") == "1" and MapPrep._n_text("2D8") == "2d8")
 	var rng := _rng(5)
 	var lo := 99
@@ -247,6 +252,56 @@ func _initialize() -> void:
 		if c is Control and str(c.tooltip_text).begins_with("More: "):
 			more = str(c.tooltip_text)
 	ok("7. a phone: Loot on the bar or in •••", mv._bar.find_child("LootChip", true, false) != null or "Loot" in more, more)
+	mv.phone = false
+	mv._rebuild_bar()
+	await _frames()
+
+	# ---- 8. the page follows the map shown; one page at a time; a name being typed (Antigravity, batch 6) ----
+	var img2 := Image.create(320, 320, false, Image.FORMAT_RGB8)
+	img2.save_png(out.path_join("m2.png"))
+	var rec2 := {"map": out.path_join("m2.png"), "grid": {"across": 10, "down": 10}, "tokens": [], "loot": [{"id": "lt9", "name": "Crypt hoard", "rows": [{"what": "gp", "n": "50", "chance": 100}]}]}
+	dm.maps.append(rec2)
+	LootPage.toggle(mv)
+	await _frames()
+	ok("8. the loot page open on the first map: its tables", mv.get_node_or_null("LootPage") != null and mv.get_node("LootPage").find_child("LootTab_lt9", true, false) == null)
+	mv._which = "m2.png"
+	mv.refresh()
+	await _frames()
+	page = mv.get_node_or_null("LootPage")
+	ok("8. another map shown: the page has its tables (Crypt hoard), not the last map's", page != null and page.find_child("LootTab_lt9", true, false) != null, page != null)
+	# The host's copy of the map takes the record's place (_got_map): what's done now goes to it.
+	var fresh: Dictionary = rec2.duplicate(true)
+	dm.maps[dm.maps.find(rec2)] = fresh
+	tap(page.find_child("LootNew", true, false))
+	await _frames()
+	ok("8. …its record replaced: + A table goes into the map shown now", MapPrep.loot_tables(fresh).size() == 2 and MapPrep.loot_tables(rec2).size() == 1, [MapPrep.loot_tables(fresh).size(), MapPrep.loot_tables(rec2).size()])
+	page = mv.get_node_or_null("LootPage")
+	var nm2: LineEdit = page.find_child("LootName", true, false)
+	nm2.text = "The vault"  # typed, not yet saved (Enter not pressed)
+	var lt_id: String = str(MapPrep.loot_tables(fresh)[1].id)
+	tap(page.find_child("LootTry", true, false))
+	await _frames()
+	ok("8. a name still being typed: A try saves it first", str(MapPrep.loot_table(fresh, lt_id).name) == "The vault", MapPrep.loot_table(fresh, lt_id))
+	CombatLog.toggle(mv)
+	await _frames()
+	ok("8. History opened: the loot page shuts (one page at a time)", mv.get_node_or_null("CombatLog") != null and mv.get_node_or_null("LootPage") == null)
+	CombatLog.toggle(mv)
+	await _frames()
+
+	# ---- 9. the DM at someone else's table (Antigravity, batch 6) ----
+	net.role = "guest"
+	net._dm = me
+	net.shared_file = "m2.png"
+	fresh["tokens"] = [{"id": "z1", "name": "Zombie", "art": "zombie", "c": 2, "r": 2, "enc": "en1"}]
+	net._got_tokens("m2.png", [{"id": "z1", "name": "Zombie", "art": "zombie", "c": 3, "r": 2}])
+	ok("9. the host's tokens back: the guest DM keeps which encounter each came in with", str(fresh.tokens[0].get("enc", "")) == "en1" and int(fresh.tokens[0].c) == 3, fresh.tokens)
+	net._guest_players = [{"name": "Hosty", "device": "Host's tablet", "host": true, "id": "devH"}, {"name": "DM", "device": "x", "id": me, "dm": true}]
+	var gid: String = net.reward_found({"id": "lt9", "name": "Crypt hoard", "rows": [{"what": "gp", "n": "50", "chance": 100}]})
+	var gr: Array = net.rewards().filter(func(x): return str(x.get("id", "")) == gid)
+	ok("9. Roll it now at someone else's table: the host who plays gets a share", gid != "" and gr.size() == 1 and gr[0].who.size() == 1 and gr[0].who[0].dev == "devH", gr)
+	net.rewards().clear()
+	net._guest_players = []
+	net._dm = ""
 
 	net.peers = {}
 	net.role = ""

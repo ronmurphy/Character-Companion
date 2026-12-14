@@ -29,18 +29,27 @@ func _frames(n := 3) -> void:
 	for i in n:
 		await process_frame
 
-func _mouse(c: Control, down: bool, at: Vector2) -> void:
+# A press, a move, a let-go on the map (the notes are pictures: the map takes them, as from a finger).
+func _mouse(mv, down: bool, at: Vector2) -> void:
 	var ev := InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_LEFT
 	ev.pressed = down
+	ev.position = at
 	ev.global_position = at
-	c.gui_input.emit(ev)
+	mv._canvas.gui_input.emit(ev)
 
-func _move(c: Control, at: Vector2) -> void:
+func _move(mv, at: Vector2) -> void:
 	var ev := InputEventMouseMotion.new()
+	ev.position = at
 	ev.global_position = at
 	ev.button_mask = MOUSE_BUTTON_MASK_LEFT
-	c.gui_input.emit(ev)
+	mv._canvas.gui_input.emit(ev)
+
+# Through the window, as the real mouse: whatever is on top at that point gets it.
+func _push(ev: InputEventMouse, at: Vector2) -> void:
+	ev.position = at
+	ev.global_position = at
+	root.push_input(ev)
 
 func _card(mv) -> Control:
 	var h: Node = mv.get_node_or_null("DmNotes")
@@ -108,10 +117,10 @@ func _initialize() -> void:
 	# ---- 4. drag a note ----
 	c = _card(mv)
 	var from: Vector2 = c.global_position + Vector2(10, 10)
-	_mouse(c, true, from)
-	_move(c, from + Vector2(40, 0))
-	_move(c, from + Vector2(90, 30))
-	_mouse(c, false, from + Vector2(90, 30))
+	_mouse(mv, true, from)
+	_move(mv, from + Vector2(40, 0))
+	_move(mv, from + Vector2(90, 30))
+	_mouse(mv, false, from + Vector2(90, 30))
 	await _frames()
 	var moved: Dictionary = MapNotes.notes(rec)[0]
 	var sq: Vector2 = mv.squares_at(MapNotes.to_screen(mv, Vector2(4, 5)) + Vector2(90, 30))
@@ -119,8 +128,8 @@ func _initialize() -> void:
 
 	# ---- 5. a tap: its card; change it; Hide all; the Note tool shows them again ----
 	c = _card(mv)
-	_mouse(c, true, c.global_position + Vector2(5, 5))
-	_mouse(c, false, c.global_position + Vector2(5, 5))
+	_mouse(mv, true, c.global_position + Vector2(5, 5))
+	_mouse(mv, false, c.global_position + Vector2(5, 5))
 	await _frames()
 	ed = mv.find_child("NoteEdit", true, false)
 	ok("5. a tap: its card, with Delete and Hide all my notes", ed != null and ed.find_child("BtnDelete", true, false) != null and ed.find_child("BtnHideallmynotes", true, false) != null)
@@ -130,8 +139,8 @@ func _initialize() -> void:
 	await _frames()
 	ok("5. changed", MapNotes.notes(rec)[0].text == "2 bandits, a witch and her cat" and MapNotes.notes(rec).size() == 2)
 	c = _card(mv)
-	_mouse(c, true, c.global_position + Vector2(5, 5))
-	_mouse(c, false, c.global_position + Vector2(5, 5))
+	_mouse(mv, true, c.global_position + Vector2(5, 5))
+	_mouse(mv, false, c.global_position + Vector2(5, 5))
 	await _frames()
 	tap(mv.find_child("NoteEdit", true, false).find_child("BtnHideallmynotes", true, false))
 	await _frames()
@@ -145,12 +154,67 @@ func _initialize() -> void:
 	# ---- 6. Delete (Undo) ----
 	c = _card(mv)
 	var gone_id: String = str(c.get_meta("note").id)
-	_mouse(c, true, c.global_position + Vector2(5, 5))
-	_mouse(c, false, c.global_position + Vector2(5, 5))
+	_mouse(mv, true, c.global_position + Vector2(5, 5))
+	_mouse(mv, false, c.global_position + Vector2(5, 5))
 	await _frames()
 	tap(mv.find_child("NoteEdit", true, false).find_child("BtnDelete", true, false))
 	await _frames()
 	ok("6. Delete: gone", MapNotes.notes(rec).size() == 1 and not MapNotes.notes(rec).any(func(x): return x.id == gone_id))
+
+	# ---- 6b. over a note, the map still works (Antigravity, batch 6): a tool, the wheel ----
+	root.size = Vector2i(1100, 760)  # the window the size of the map, so a pushed press lands on it
+	mv._fit()
+	rec.dm_notes[0].x = 3.0  # in sight
+	rec.dm_notes[0].y = 3.0
+	mv._canvas.queue_redraw()
+	await _frames()
+	c = _card(mv)
+	var mid: Vector2 = c.global_position + c.size / 2.0
+	var sc0: float = mv._scale
+	var wh := InputEventMouseButton.new()
+	wh.button_index = MOUSE_BUTTON_WHEEL_UP
+	wh.pressed = true
+	var hov := InputEventMouseMotion.new()
+	_push(hov, mid)
+	await _frames()
+	_push(wh, mid)
+	await _frames()
+	ok("6b. the wheel over a note zooms the map", mv._scale > sc0 * 1.05, [sc0, mv._scale])
+	mv._canvas.queue_redraw()
+	await _frames()
+	c = _card(mv)
+	mid = c.global_position + c.size / 2.0
+	st.pick("box")
+	await _frames()
+	for down in [true, false]:
+		var b := InputEventMouseButton.new()
+		b.button_index = MOUSE_BUTTON_LEFT
+		b.pressed = down
+		_push(b, mid)
+	await _frames()
+	ok("6b. the Box tool on: a tap on a note is the tool's, not the note's card", mv.find_child("NoteEdit", true, false) == null)
+	st.pick("box")
+	mv._close_pop()
+	await _frames()
+	# Moved on another device (the same id and words): where the record says now.
+	var keep_id: String = str(MapNotes.notes(rec)[0].id)
+	rec.dm_notes[0].x = float(rec.dm_notes[0].x) + 3.0
+	mv._canvas.queue_redraw()
+	await _frames()
+	c = _card(mv)
+	ok("6b. the note's place changed in the record: it's drawn there", c != null and c.position.distance_to(MapNotes.to_screen(mv, Vector2(MapNotes.notes(rec)[0].x, MapNotes.notes(rec)[0].y))) < 1.0,
+		[c.position if c else null])
+	# Deleted, then the record replaced (the host's copy): Undo brings it back to the map shown.
+	_mouse(mv, true, c.global_position + Vector2(5, 5))
+	_mouse(mv, false, c.global_position + Vector2(5, 5))
+	await _frames()
+	tap(mv.find_child("NoteEdit", true, false).find_child("BtnDelete", true, false))
+	await _frames()
+	var rec3: Dictionary = rec.duplicate(true)
+	dm.maps[0] = rec3
+	tap(mv.find_child("NoteUndo", true, false))
+	await _frames()
+	ok("6b. its record replaced: Undo puts the note in the map shown now", MapNotes.notes(rec3).any(func(x): return x.id == keep_id), MapNotes.notes(rec3))
 
 	# ---- 7. a player's map: no notes, even with them in its record ----
 	mv.free()

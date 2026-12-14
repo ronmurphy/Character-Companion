@@ -10,6 +10,7 @@ extends RefCounted
 const K := preload("res://ui/kit.gd")
 const TableNet := preload("res://core/table_net.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
+const MP := preload("res://core/map_photo.gd")
 
 const MOST := 60  # notes on one map
 const LONG := 200  # letters in one
@@ -62,7 +63,10 @@ static func to_screen(mv, sq: Vector2) -> Vector2:
 	var g: Array = mv._grid()
 	return (sq * g[1] + g[0]) * mv._scale + mv._off
 
-# The notes on the map, where they belong (each time the map is drawn).
+# The notes on the map, where they belong (each time the map is drawn). They're pictures only: the
+# map's own input (map_view._down, _move, _up) takes a press on one, so a tool, the ruler, something
+# being placed, two fingers, the wheel and a right-click work over a note as anywhere (Antigravity,
+# 2026-12-14).
 static func place(mv) -> void:
 	var holder: Control = mv.get_node_or_null("DmNotes")
 	var show := dm_here(mv) and not hidden()
@@ -80,7 +84,7 @@ static func place(mv) -> void:
 		holder.set_meta("cc_stay", true)  # the map's refresh keeps it
 		mv.add_child(holder)
 		mv.move_child(holder, mv._canvas.get_index() + 1)  # over the map, under the bar and the cards
-	var sig := JSON.stringify(list.map(func(x): return [x.id, x.text]))
+	var sig := JSON.stringify([MP.map_file(mv.current()), list.map(func(x): return [x.id, x.text])])  # another map's notes may share an id
 	if str(holder.get_meta("sig", "")) != sig:
 		holder.set_meta("sig", sig)
 		for c in holder.get_children():
@@ -88,10 +92,16 @@ static func place(mv) -> void:
 			c.queue_free()
 		for n in list:
 			holder.add_child(_card(mv, n))
+	var by := {}
+	for n in list:
+		by[n.id] = n
 	for c in holder.get_children():
-		if c.has_meta("drag_from"):
+		var n: Dictionary = by.get(str(c.get_meta("note").id), {})
+		if n.is_empty():
+			continue
+		c.set_meta("note", n)
+		if c.get_meta("dragging", false):
 			continue  # being dragged: where the finger is
-		var n: Dictionary = c.get_meta("note")
 		c.position = to_screen(mv, Vector2(n.x, n.y))
 
 static func _card(mv, n: Dictionary) -> Control:
@@ -102,41 +112,62 @@ static func _card(mv, n: Dictionary) -> Control:
 	var card := K.P({"fill": Color(t.sheet.fill, 0.95), "radius": 8, "border": t.accent, "bw": 1.5, "shadow": true}, l, [9, 5, 9, 6])
 	card.name = "Note_" + str(n.id)
 	card.set_meta("note", n)
-	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	card.tooltip_text = "Your note (only you see it): drag to move, tap to change"
-	card.gui_input.connect(func(ev: InputEvent): _input(mv, card, ev))
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE  # the map takes the press (at, drag, let_go)
 	return card
 
-# A press, a drag (it follows), a let-go: moved there, or a tap: its card.
-static func _input(mv, card: Control, ev: InputEvent) -> void:
-	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
-		if ev.pressed:
-			card.set_meta("drag_from", ev.global_position)
-			card.set_meta("drag_at", card.position)
-			card.set_meta("moved", false)
-		elif card.has_meta("drag_from"):
-			var moved: bool = card.get_meta("moved", false)
-			card.remove_meta("drag_from")
-			var n: Dictionary = card.get_meta("note")
-			if moved:
-				var sq: Vector2 = mv.squares_at(card.position)
-				var cur := notes(mv.current()).filter(func(x): return x.id == n.id)
-				if cur.size():
-					cur[0].x = snappedf(sq.x, 0.05)
-					cur[0].y = snappedf(sq.y, 0.05)
-					put(mv.current(), cur[0])
-					card.set_meta("note", cur[0])
-					mv._changed()
-			else:
-				edit(mv, str(n.id))
-		card.accept_event()
-	elif ev is InputEventMouseMotion and card.has_meta("drag_from"):
-		var d: Vector2 = ev.global_position - (card.get_meta("drag_from") as Vector2)
-		if d.length() > 6 * K.S:
-			card.set_meta("moved", true)
-		if card.get_meta("moved", false):
-			card.position = (card.get_meta("drag_at") as Vector2) + d
-		card.accept_event()
+static func _card_of(mv, id: String) -> Control:
+	var holder: Node = mv.get_node_or_null("DmNotes")
+	if holder == null or holder.is_queued_for_deletion():
+		return null
+	var c: Node = holder.get_node_or_null("Note_" + id)
+	return c if c is Control and not c.is_queued_for_deletion() else null
+
+# The note under a press (map-view point), the top one first: its id (and it's taken hold of), or "".
+static func at(mv, p: Vector2) -> String:
+	var holder: Node = mv.get_node_or_null("DmNotes")
+	if holder == null or holder.is_queued_for_deletion():
+		return ""
+	for i in range(holder.get_child_count() - 1, -1, -1):
+		var c: Control = holder.get_child(i)
+		if c.is_queued_for_deletion() or not Rect2(c.position, c.size).has_point(p):
+			continue
+		c.set_meta("grab", p - c.position)
+		c.set_meta("drag_at", c.position)
+		return str(c.get_meta("note").id)
+	return ""
+
+# Being dragged: it follows the finger.
+static func drag(mv, id: String, p: Vector2) -> void:
+	var c := _card_of(mv, id)
+	if c != null:
+		c.set_meta("dragging", true)
+		c.position = p - (c.get_meta("grab", Vector2.ZERO) as Vector2)
+
+# Let go: moved there, or a tap: its card.
+static func let_go(mv, id: String, moved: bool) -> void:
+	var c := _card_of(mv, id)
+	if c == null:
+		return
+	c.remove_meta("dragging")
+	if not moved:
+		edit(mv, id)
+		return
+	var sq: Vector2 = mv.squares_at(c.position)
+	var cur := notes(mv.current()).filter(func(x): return x.id == id)
+	if cur.size():
+		cur[0].x = snappedf(sq.x, 0.05)
+		cur[0].y = snappedf(sq.y, 0.05)
+		put(mv.current(), cur[0])
+		c.set_meta("note", cur[0])
+		mv._changed()
+	mv._canvas.queue_redraw()
+
+# A second finger came (the map zooms): the note goes back where it was.
+static func cancel(mv, id: String) -> void:
+	var c := _card_of(mv, id)
+	if c != null:
+		c.remove_meta("dragging")
+		c.position = c.get_meta("drag_at", c.position)
 
 # Its card: the words, Save, Cancel; an old one also Delete (with Undo) and Hide all my notes.
 # id "": a new one at sq.
@@ -165,7 +196,7 @@ static func edit(mv, id: String, sq := Vector2.ZERO) -> void:
 				mv.map_note("That's %d notes on this map: the most." % MOST, Callable(), 4.0)
 				return
 			n.text = s.left(LONG)
-			put(rec, n)
+			put(mv.current(), n)
 		mv._changed()
 		mv._close_pop()
 		mv._canvas.queue_redraw()
@@ -196,7 +227,7 @@ static func edit(mv, id: String, sq := Vector2.ZERO) -> void:
 			mv._close_pop()
 			mv._canvas.queue_redraw()
 			mv.map_note("The note is deleted.", func():
-				put(rec, was)
+				put(mv.current(), was)  # the note's Undo goes with another map (map_view._refresh_body)
 				mv._changed()
 				mv._canvas.queue_redraw(), 6.0)))
 	row.add_child(btn.call("Cancel", false, func(): mv._close_pop()))

@@ -220,6 +220,7 @@ func _refresh_body() -> void:
 	for n in DRAWERS:
 		if get_node_or_null(n) != null:
 			move_child(get_node(n), -1)
+	LootPage.follow(self)  # another map: its own tables (or shut, no map)
 	if is_inside_tree():
 		_monster_turn.call_deferred(net)  # a monster's turn that came while this map was hidden
 
@@ -2413,6 +2414,9 @@ func _on_input_inner(ev: InputEvent) -> void:
 				_down(ev.position)
 			else:
 				_drag_token = -1  # a second finger: zooming, not moving a token
+				if _drag_note != "":
+					MapNotes.cancel(self, _drag_note)  # nor a note
+					_drag_note = ""
 				_moved = true
 				if _drawing():
 					walls_edit.cancel()  # and not drawing: two fingers move the map
@@ -2512,6 +2516,8 @@ func _down(p: Vector2) -> void:
 		return
 	if _drawing():
 		_drag_token = -1  # a DM tool: a tap draws; for Box, Round, Door, Window a drag draws too
+		if walls_edit.tool == "note" and _note_press(p):
+			return  # the Note tool: a press on a note takes it (a drag moves it, a tap opens it)
 		if walls_edit.drags() or walls_edit.tool in ["handles", "light"]:
 			walls_edit.press_at(p)  # Handles: a press on a wall's end grabs it; Light: on a light (else the drag moves the map)
 		return
@@ -2522,6 +2528,9 @@ func _down(p: Vector2) -> void:
 		_ruler = [_ruler[0], _square_at(p)] if _ruler_fixed and _ruler.size() == 2 else [_square_at(p), _square_at(p)]
 		_drag_token = -1
 		_canvas.queue_redraw()
+		return
+	if _note_press(p):
+		_hold_stop()
 		return
 	_drag_token = -1 if on_knob(p) else _token_at(p)
 	var net = TableNet.running(get_tree())
@@ -2547,6 +2556,9 @@ func _move(p: Vector2, rel: Vector2) -> void:
 		return
 	_moved = true
 	_hold_stop()
+	if _drag_note != "":
+		MapNotes.drag(self, _drag_note, p)
+		return
 	if area_place != null and is_instance_valid(area_place) and area_place.drag(p):
 		return
 	if _ruler_on and _ruler.size() == 2:
@@ -2651,6 +2663,11 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 
 func _up(p: Vector2) -> void:
 	_hold_stop()
+	if _drag_note != "":
+		var id := _drag_note
+		_drag_note = ""
+		MapNotes.let_go(self, id, _moved)
+		return
 	if _held:
 		_held = false
 		_drag_token = -1
@@ -2886,6 +2903,15 @@ func _moves_pop() -> void:
 	if chip != null and chip.is_visible_in_tree():
 		at = Vector2(rail_rect().end.x + 8 * K.S, chip.global_position.y - global_position.y) / K.S
 	_pop(v, at, 220.0)
+	# Open again after a refresh: at someone else's table the switch flips when the host answers,
+	# and that answer redraws the map (Antigravity, 2026-12-14: the card shut before it showed).
+	_moves_open = true
+	var node := _pop_node
+	node.tree_exiting.connect(func():
+		if _pop_node == node:  # shut, not drawn again
+			_moves_open = false)
+
+var _moves_open := false
 
 # The rail came, went or changed: a view the app fitted and nobody moved since is fitted again,
 # beside it; a view the DM zoomed keeps its zoom, and only slides out from under the rail when the
@@ -2912,6 +2938,14 @@ func _clear_rail() -> void:
 # The DM's notes on the map (ui/map_notes.gd), where they belong each time the map is drawn.
 func _place_notes() -> void:
 	MapNotes.place(self)
+
+var _drag_note := ""  # the DM's note taken hold of (ui/map_notes.gd), or ""
+
+func _note_press(p: Vector2) -> bool:
+	_drag_note = MapNotes.at(self, p)
+	if _drag_note != "":
+		_drag_token = -1
+	return _drag_note != ""
 
 # Where the left's things start: right of the rail, else the map's edge.
 func _left_x() -> float:
@@ -3055,6 +3089,8 @@ func _top_bar(rec: Dictionary) -> Control:
 				var lp_on := get_node_or_null("LootPage") != null
 				var loot_t := func():
 					LootPage.toggle(self)
+					if LootPage.is_open(self) and on_history.is_valid():
+						on_history.call()  # the wizard's chat shuts: one page at a time
 					_rebuild_bar()
 				var lpc := _chip(K.L("Loot", t.fb, 13, t.bg.fill2 if lp_on else t.text), loot_t, lp_on)
 				lpc.name = "LootChip"
@@ -5346,6 +5382,8 @@ func _net_map_changed() -> void:
 	refresh()
 	if _table_open:
 		_table_menu()
+	elif _moves_open:
+		_moves_pop()
 
 # The DM: "Call for a save" for anything (a trap, a fall), outside a fight too (ui/save_call.gd).
 func _save_call_chip(net, small: Callable) -> Control:
