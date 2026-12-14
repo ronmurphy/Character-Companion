@@ -323,12 +323,16 @@ func _view_area() -> Rect2:
 	# No column: beside the DM's rail (ui/dm_rail.gd), not under it.
 	if not is_inside_tree():
 		return _area_beside(Rect2())
-	var col := column_rect()
-	return _area_beside(col if col.size.x > 0 else rail_rect())
+	return _area_beside(column_rect())
 
+# Beside `col` (a column, or none) and always right of the rail: a column down the right with the
+# rail down the left leaves the map between them (Antigravity, 2026-12-14: Fit went under the rail).
 func _area_beside(col: Rect2) -> Rect2:
 	var top := 50 * K.S  # under the bar
 	var r := fit_area if fit_area.size.x > 0 else Rect2(Vector2.ZERO, size)
+	var rr := rail_rect()
+	if rr.size.x > 0 and rr.end.x + 4 * K.S > r.position.x:
+		r = Rect2(rr.end.x + 4 * K.S, r.position.y, r.end.x - rr.end.x - 4 * K.S, r.size.y)
 	if col.size.x > 0:
 		if col.position.x < size.x / 2.0:
 			r = Rect2(col.end.x + 4 * K.S, r.position.y, r.end.x - col.end.x - 4 * K.S, r.size.y)
@@ -559,8 +563,11 @@ func _bench_r() -> float:
 # when there's room, else just inside.
 func _bench_x() -> float:
 	var r := _bench_r()
-	# Beside the DM's column when it's down the left (it would hide the bench).
+	# Beside the DM's rail, and the DM's column when it's down the left (they would hide the bench).
 	var left := 0.0
+	var rr := rail_rect()
+	if rr.size.x > 0:
+		left = rr.end.x + 4 * K.S
 	var col := column_rect()
 	if col.size.x > 0 and col.position.x < size.x / 2.0:
 		left = col.end.x + 4 * K.S
@@ -1595,13 +1602,10 @@ func map_note(text: String, undo := Callable(), secs := 10.0, label := "Undo") -
 	card.name = "MapNote"
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	# Over the map, clear of a floating sheet and below the fight's turn bar.
-	var full := size.x if size.x > 0 else get_viewport_rect().size.x
-	var span := Vector2(0, full)
-	if avoid.size.x > 0:
-		span = Vector2(0, avoid.position.x) if avoid.position.x > full - avoid.end.x else Vector2(avoid.end.x, full)
+	var y := 56 * K.S
+	var span := free_span(Vector2(y, y + 60 * K.S))
 	var w := minf(span.y - span.x - 24 * K.S, 520 * K.S)
 	var x := span.x + (span.y - span.x - w) / 2.0
-	var y := 56 * K.S
 	if is_inside_tree():
 		var low: float = load("res://ui/turn_ui.gd").top_clear(get_tree(), Rect2(global_position + Vector2(x, y), Vector2(w, 60 * K.S)))
 		if low > -INF:
@@ -1735,7 +1739,8 @@ func _reach_label(c: Control, txt: String, mid: Vector2, top: float, tall: float
 	var fs := int(15 * K.S)
 	var f: Font = t.fb
 	var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var lp := Vector2(clampf(mid.x - w / 2.0, 12 * K.S, maxf(12 * K.S, c.size.x - w - 12 * K.S)),
+	var lo := rail_rect().end.x + 12 * K.S if rail_rect().size.x > 0 else 12 * K.S  # not behind the DM's rail
+	var lp := Vector2(clampf(mid.x - w / 2.0, lo, maxf(lo, c.size.x - w - 12 * K.S)),
 		clampf(top - 10 * K.S, fs + 8 * K.S, maxf(fs + 8 * K.S, c.size.y - 8 * K.S)))
 	# Under the turn order's bar (the top of the map): below the squares instead.
 	var box := Rect2(lp - Vector2(10 * K.S, fs), Vector2(w + 20 * K.S, fs * 1.6))
@@ -2780,7 +2785,6 @@ func _rebuild_bar() -> void:
 
 # The top bar, built again; every older one goes, so there's only ever one on the map.
 func _put_bar(at := -1) -> void:
-	var had := rail_rect()
 	for c in get_children():
 		if c.has_meta("cc_bar") or c.has_meta("cc_rail"):
 			c.queue_free()
@@ -2795,10 +2799,20 @@ func _put_bar(at := -1) -> void:
 		_rail.set_meta("cc_rail", true)
 		add_child(_rail)
 		move_child(_rail, _bar.get_index())  # under the bar (its pop-ups over it)
-		_place_rail()
-		_place_rail.call_deferred()  # the bar's height known
-	elif had.size.x > 0 and is_inside_tree():
-		_clear_rail()  # the rail went (a narrow window): the map it was fitted beside, across again
+		if _rail_had.size.x > 0:
+			# Built again (a tap, a turn, a note): where the last one was until it's measured, so the
+			# map isn't fitted again at every rebuild (Antigravity, 2026-12-14: a DM's pan snapped back).
+			_rail.position = _rail_had.position
+			_rail.size = _rail_had.size
+		else:
+			_place_rail()
+		_place_rail.call_deferred()  # the bar's height known, its padding measured
+	elif _rail_had.size.x > 0:
+		# The rail went (a narrow window, a short one, a refresh): the map it was fitted beside goes
+		# across again, and the tools, the card and the turn order come back to the edge.
+		_rail_had = Rect2()
+		if is_inside_tree():
+			_rail_moved()
 	_rail_items = []
 	WalkBar.put(self)  # the DM's Turns: whose move it is
 
@@ -2807,6 +2821,8 @@ func _put_bar(at := -1) -> void:
 var _rail: Control = null
 var _rail_items := []  # the chips _top_bar put aside for the rail
 var _rail_was := false  # whether the bar was last built with a rail
+var _rail_had := Rect2()  # where the rail is, as last placed (empty: no rail); a rebuild of it the same size moves nothing
+signal rail_moved  # the rail came, went or changed size: what sits beside it moves (ui/loot_page.gd)
 
 # The DM's own map, or the table's map they run, on a tablet or a computer tall enough.
 func _rail_on(rec: Dictionary) -> bool:
@@ -2815,27 +2831,32 @@ func _rail_on(rec: Dictionary) -> bool:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	return (net != null and net.role != "" and net.is_dm()) or TableNet.is_dm_profile(ch)
 
-# The rail (local), or an empty rect without one.
+# The rail (local), or an empty rect without one. As last placed: while a refresh builds it again
+# the map is still fitted beside it.
 func rail_rect() -> Rect2:
-	if not is_instance_valid(_rail) or _rail.is_queued_for_deletion():
-		return Rect2()
-	return Rect2(_rail.position, _rail.size)
+	return _rail_had
 
 # Down the left under the bar; what sits on the left moves over (the DM's column, the tools).
 func _place_rail() -> void:
-	if not is_instance_valid(_rail) or not is_inside_tree():
+	if not is_instance_valid(_rail) or _rail.is_queued_for_deletion() or not is_inside_tree():
 		return
-	var was := rail_rect()
+	var was := _rail_had
 	_rail.position = Vector2(8 * K.S, _dock_top())
 	_rail.size = _rail.get_combined_minimum_size()
-	if rail_rect() != was:
-		_clear_rail()
-		var st := get_node_or_null("DmStrip")
-		if st != null and st.has_method("_place"):
-			st._place()
-		get_tree().call_group("cc_turn_ui", "mark_dirty")
-		_lay_card()
-		_canvas.queue_redraw()
+	_rail_had = Rect2(_rail.position, _rail.size)
+	if _rail_had != was:
+		_rail_moved()
+
+# What sits beside the rail, moved to where it is now (or to the edge, the rail gone).
+func _rail_moved() -> void:
+	_clear_rail()
+	var st := get_node_or_null("DmStrip")
+	if st != null and st.has_method("_place"):
+		st._place()
+	get_tree().call_group("cc_turn_ui", "mark_dirty")
+	_lay_card()
+	_canvas.queue_redraw()
+	rail_moved.emit()
 
 # The rail's Moves: Turns and Free | Speed, beside it (from •••: where ••• opens). Each switch works
 # at once and the card stays, so the DM sees what's on now.
@@ -2896,6 +2917,26 @@ func _place_notes() -> void:
 func _left_x() -> float:
 	var r := rail_rect()
 	return r.end.x + 8 * K.S if r.size.x > 0 else 8 * K.S
+
+# Across, the part clear for a bar or a note over the map (local x: from, to): beside a floating
+# sheet, and beside the DM's rail and column where they reach down to `band` (y: from, to). The
+# bars that centre over the map use it (ui/enc_place.gd, ui/area_place.gd, ui/walk_bar.gd).
+func free_span(band := Vector2(-INF, INF)) -> Vector2:
+	var full := size.x if size.x > 0 else get_viewport_rect().size.x
+	var s := Vector2(0, full)
+	if avoid.size.x > 0:
+		if avoid.position.x > full - avoid.end.x:
+			s.y = minf(s.y, avoid.position.x)
+		else:
+			s.x = maxf(s.x, avoid.end.x)
+	for r in [rail_rect(), column_rect() if is_inside_tree() else Rect2()]:
+		if r.size.x <= 0 or band.y < r.position.y or band.x > r.end.y:
+			continue
+		if r.position.x < full / 2.0:
+			s.x = maxf(s.x, r.end.x)
+		else:
+			s.y = minf(s.y, r.position.x)
+	return s
 
 func _changed() -> void:
 	MP.touch(current())
@@ -3143,6 +3184,7 @@ func _top_bar(rec: Dictionary) -> Control:
 			ak.mouse_filter = Control.MOUSE_FILTER_STOP
 			ak.tooltip_text = "Tap: the wizard's chat · hold: put the wizard away"
 			_item(items, ak, "Ask", "the wizard's chat", ask_tap, true)
+			items[-1]["hold"] = {"name": "Put the wizard away", "sub": "its hat and its chat", "fn": on_ask}  # in •••: no hold there, a row of its own
 		else:
 			var ak := _chip(K.L("Ask", t.fb, 13, t.bg.fill2 if ask_on else t.accent), on_ask, ask_on)
 			ak.tooltip_text = "Put the wizard away (or hold its hat)" if ask_on else "The wizard: its chat, and its hat on the map"
@@ -3290,6 +3332,14 @@ func _more_menu(gone: Array) -> void:
 			_close_pop()
 			fn.call())
 		v.add_child(p)
+		if it.has("hold"):  # what its hold does on the bar (Ask: put the wizard away)
+			var hp := K.P({"fill": Color(t.accent, 0.03), "radius": 10}, K.VB(0, [K.L(it.hold.name, t.fb, 15, t.text), K.L(it.hold.sub, t.fb, 11, t.text2)]), [10, 6, 10, 6])
+			hp.name = "More_" + str(it.hold.name).replace(" ", "")
+			var hfn: Callable = it.hold.fn
+			K.on_tap(hp, func():
+				_close_pop()
+				hfn.call())
+			v.add_child(hp)
 	_pop(v, Vector2(maxf(12.0, size.x / K.S - 300 - 24 - 10), 52))
 
 # A map taken off the list: "Get maps" doesn't bring it back, and its picture goes when no

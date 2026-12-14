@@ -181,14 +181,11 @@ func _build() -> void:
 func _place(panel: Control) -> void:
 	if not is_instance_valid(panel) or not is_instance_valid(mv):
 		return
-	var left := 0.0
-	var right: float = mv.size.x
-	var av: Rect2 = mv.avoid
-	if av.size.x > 0:
-		if av.position.x > mv.size.x / 2.0:
-			right = minf(right, av.position.x)
-		else:
-			left = maxf(left, av.end.x)
+	# Beside a floating sheet, the DM's rail and column where they reach the bottom (map_view.free_span).
+	var bot := _bottom()
+	var span: Vector2 = mv.free_span(Vector2(bot - panel.get_combined_minimum_size().y, bot))
+	var left := span.x
+	var right := span.y
 	var w := minf(right - left - 24 * K.S, 520.0 * K.S)
 	panel.custom_minimum_size.x = w
 	panel.reset_size()
@@ -223,7 +220,7 @@ func _process(_d: float) -> void:
 	refresh()
 	if not is_instance_valid(_panel):
 		return
-	var now := [mv.size, mv.avoid, _panel.get_combined_minimum_size(), _bottom()]
+	var now := [mv.size, mv.avoid, _panel.get_combined_minimum_size(), _bottom(), mv.free_span()]  # the rail or the column came or went too
 	if now != _was:
 		_was = now
 		_place(_panel)

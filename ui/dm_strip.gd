@@ -769,7 +769,7 @@ func _fog_bar_show() -> void:
 	chips[3].name = "AutoReveal"
 	chips[3].tooltip_text = "A player walking into a hidden room reveals it for everyone"
 	var row: Control = K.HB(8, chips)
-	var room: float = mv.size.x - (_strip.size.x if is_instance_valid(_strip) else 0.0) - 60 * K.S
+	var room: float = mv.size.x - (_strip.size.x if is_instance_valid(_strip) else 0.0) - mv.rail_rect().size.x - 60 * K.S
 	if row.get_combined_minimum_size().x > room:
 		for ch in chips:
 			row.remove_child(ch)
@@ -788,7 +788,11 @@ func _place_fog_bar() -> void:
 	_fog_bar.size = sz
 	var right_side: bool = _strip.position.x + _strip.size.x / 2.0 > mv.size.x / 2.0
 	var x: float = _strip.position.x - sz.x - 10 * K.S if right_side else _strip.position.x + _strip.size.x + 10 * K.S
-	_fog_bar.position = Vector2(clampf(x, 4 * K.S, maxf(4 * K.S, mv.size.x - sz.x - 4 * K.S)), maxf(4 * K.S, mv.size.y - sz.y - 12 * K.S))
+	var y := maxf(4 * K.S, mv.size.y - sz.y - 12 * K.S)
+	# Right of the DM's rail when it reaches down this far.
+	var rr: Rect2 = mv.rail_rect()
+	var lo: float = rr.end.x + 8 * K.S if rr.size.x > 0 and rr.end.y > y else 4 * K.S
+	_fog_bar.position = Vector2(clampf(x, lo, maxf(lo, mv.size.x - sz.x - 4 * K.S)), y)
 
 func _fog_switch() -> void:
 	var rec: Dictionary = mv.current()
@@ -839,7 +843,7 @@ func _light_bar_show() -> void:
 	var dvs := [K.center_v(K.L("DARKVISION", t.fb, 10, t.text2)), chip.call("Rules", dv == "rules", _set_dv.bind("rules"), "DvRules"),
 		chip.call("10 ft", dv == "short", _set_dv.bind("short"), "DvShort")]
 	var rows := [K.HB(6, places), K.HB(6, kinds)]
-	var room: float = mv.size.x - (_strip.size.x if is_instance_valid(_strip) else 0.0) - 60 * K.S
+	var room: float = mv.size.x - (_strip.size.x if is_instance_valid(_strip) else 0.0) - mv.rail_rect().size.x - 60 * K.S
 	if rows[1].get_combined_minimum_size().x > room:
 		# A phone: the lights two by two.
 		var two := K.VB(6, [])
@@ -911,7 +915,7 @@ func _nogo_bar_show() -> void:
 		chip.call("1 square", nogo_brush == 1, _nogo_size.bind(1), "NogoOne"), chip.call("3 × 3", nogo_brush == 3, _nogo_size.bind(3), "NogoThree"),
 		chip.call("Clear all", false, _nogo_clear, "NogoClear")]
 	var row: Control = K.HB(8, chips)
-	var room: float = mv.size.x - (_strip.size.x if is_instance_valid(_strip) else 0.0) - 60 * K.S
+	var room: float = mv.size.x - (_strip.size.x if is_instance_valid(_strip) else 0.0) - mv.rail_rect().size.x - 60 * K.S
 	var bar: Control
 	if row.get_combined_minimum_size().x > room:
 		# A phone: two rows.

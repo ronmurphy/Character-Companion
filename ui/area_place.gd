@@ -289,14 +289,10 @@ func _build_bar() -> void:
 func _place_bar() -> void:
 	if not is_instance_valid(_bar):
 		return
-	var left := 0.0
-	var right: float = mv.size.x
-	var av: Rect2 = mv.avoid
-	if av.size.x > 0:
-		if av.position.x > mv.size.x / 2.0:
-			right = minf(right, av.position.x)
-		else:
-			left = maxf(left, av.end.x)
+	# Beside a floating sheet, the DM's rail and column (map_view.free_span).
+	var span: Vector2 = mv.free_span()
+	var left := span.x
+	var right := span.y
 	var w := minf(right - left - 24 * K.S, 640 * K.S)
 	_bar.custom_minimum_size.x = w
 	_bar.reset_size()  # its wrapped lines measured at this width, not taller

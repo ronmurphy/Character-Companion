@@ -163,6 +163,19 @@ func _run() -> void:
 	_tap(ask_chip.call())
 	await _frames()
 	ok("put away and back: the hat where it was dragged", da._hat.position.distance_to(moved_to) < 2.0, [da._hat.position, moved_to])
+	# Dragged over the DM's rail (Antigravity, 2026-12-14): it waits right of it, the rail's buttons clear.
+	var mrr: Rect2 = home.mv.rail_rect()
+	var rr := Rect2(home.mv.global_position + mrr.position - da.global_position, mrr.size) if mrr.size.x > 0 else Rect2()
+	if rr.size.x > 0:
+		var keep_at = home.dm.display.get("ask_hat_at")
+		var hs: float = da.HAT * K.S
+		home.dm.display["ask_hat_at"] = [(da.size.x - hs - rr.position.x - 4) / K.S, (da.size.y - hs - rr.position.y - 20) / K.S]
+		var hat_at: Vector2 = da._hat_at()
+		ok("the hat dragged onto the DM's rail: it waits right of it", hat_at.x >= rr.end.x, [hat_at, rr])
+		ok("…and the chat's drawer never reaches over the rail", da._right() - da._drawer_w() >= rr.end.x, [da._right(), da._drawer_w(), rr])
+		home.dm.display["ask_hat_at"] = keep_at
+	else:
+		ok("the DM's rail on a laptop-sized map (for the hat's check)", false)
 	ring = da._hat.get_child(0)
 	_tap(ring)
 	await _frames()

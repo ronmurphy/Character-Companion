@@ -130,6 +130,8 @@ class FakeMap extends Control:
 		return {}
 	func _table_map(_rec) -> bool:
 		return true
+	func free_span(_band := Vector2(-INF, INF)) -> Vector2:  # ui/map_view.gd's: no rail, no column here
+		return Vector2(avoid.end.x, size.x) if avoid.size.x > 0 and avoid.position.x < size.x / 2.0 else Vector2(0, avoid.position.x if avoid.size.x > 0 else size.x)
 	func turn_reset_token(_c: int, _r: int) -> void:
 		pass
 

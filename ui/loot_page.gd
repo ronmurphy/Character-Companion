@@ -52,9 +52,12 @@ static func toggle(mv) -> void:
 		card.custom_minimum_size = card.size
 	place.call()
 	mv.resized.connect(place)
+	mv.rail_moved.connect(place)
 	dim.tree_exiting.connect(func():
 		if mv.resized.is_connected(place):
-			mv.resized.disconnect(place))
+			mv.resized.disconnect(place)
+		if mv.rail_moved.is_connected(place):
+			mv.rail_moved.disconnect(place))
 	var first: Array = MapPrep.loot_tables(mv.current())
 	dim.set_meta("sel", str(first[0].id) if first.size() else "")
 	fill(mv)

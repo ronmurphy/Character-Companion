@@ -134,7 +134,19 @@ func _new_chat() -> Control:
 
 func _drawer_w() -> float:
 	var w := size.x - 16 * K.S if size.x < 640 * K.S else minf(400 * K.S, maxf(320 * K.S, size.x * 0.42))
-	return minf(w, _right() - 8 * K.S)
+	return minf(w, _right() - _left())
+
+# The drawer's left limit: right of the DM's rail (ui/dm_rail.gd), else the screen's edge.
+func _left() -> float:
+	var r := _rail()
+	return r.end.x + 8 * K.S if r.size.x > 0 else 8 * K.S
+
+# The DM's rail, in this layer's own place (empty when there's none).
+func _rail() -> Rect2:
+	if not is_instance_valid(mv) or not mv.has_method("rail_rect"):
+		return Rect2()
+	var r: Rect2 = mv.rail_rect()
+	return Rect2(mv.global_position + r.position - global_position, r.size) if r.size.x > 0 else Rect2()
 
 # The drawer's right edge: the screen's, or beside the DM's column when it's down the right (the
 # user, 2026-12-09: the chat slides out beside it, not over the card).
@@ -280,14 +292,22 @@ func _hat_at() -> Vector2:
 		var top: float = tu.covered_top(area)
 		if top < INF and at.y + s > top - global_position.y:
 			at.y = top - global_position.y - s - 10 * K.S
-	# The DM's column down the right (ui/dm_dock.gd): the hat waits beside it, off the card.
+	# The DM's column (ui/dm_dock.gd): the hat waits beside it, off the card: left of it down the
+	# right, right of it down the left (left of it there is the rail).
 	var col := _column()
 	if col.size.x > 0 and at.x + s > col.position.x - global_position.x and at.x < col.end.x - global_position.x:
-		at.x = col.position.x - global_position.x - s - 12 * K.S
+		if col.position.x - global_position.x > size.x / 2.0:
+			at.x = col.position.x - global_position.x - s - 12 * K.S
+		else:
+			at.x = col.end.x - global_position.x + 12 * K.S
 	# History open (its drawer runs down the right edge): the hat waits beside it.
 	var log_card := _log_card()
 	if log_card != null and at.x + s > log_card.global_position.x - global_position.x:
 		at.x = log_card.global_position.x - global_position.x - s - 12 * K.S
+	# The DM's rail down the left: the hat waits right of it (it would cover the rail's buttons).
+	var rail := _rail()
+	if rail.size.x > 0 and Rect2(at, Vector2(s, s)).intersects(rail.grow(4 * K.S)):
+		at.x = rail.end.x + 12 * K.S
 	return at
 
 # The DM's column, global (empty when there's none).

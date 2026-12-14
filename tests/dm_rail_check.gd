@@ -10,6 +10,9 @@ const MapView := preload("res://ui/map_view.gd")
 const Themes := preload("res://ui/themes.gd")
 const TableNet := preload("res://core/table_net.gd")
 const DmRail := preload("res://ui/dm_rail.gd")
+const DmDock := preload("res://ui/dm_dock.gd")
+const DmStrip := preload("res://ui/dm_strip.gd")
+const K := preload("res://ui/kit.gd")
 
 var failed := 0
 
@@ -156,19 +159,27 @@ func _initialize() -> void:
 	mv._rebuild_bar()
 	await _frames()
 	ok("4. the rail back: the map fitted beside it again", _rail(mv) != null and mv._off.x >= mv.rail_rect().end.x - 1, [mv._off, mv.rail_rect()])
-	# The DM's own zoom: smaller, its left edge under the rail. It's kept, and slides clear.
+	# The DM's own zoom: smaller, its left edge under the rail. The rail coming back: it's kept, and slides clear.
 	var zs: float = mv._scale * 0.8
+	mv.phone = true
+	mv._rebuild_bar()
+	await _frames()
 	mv._scale = zs
 	mv._off = Vector2(0, 60)
 	mv._keep()
+	mv.phone = false
 	mv._rebuild_bar()
 	await _frames()
 	ok("4. a DM's zoom kept when the rail is built again; the map slid out from under it", is_equal_approx(mv._scale, zs) and mv._off.x >= mv.rail_rect().end.x - 1 and is_equal_approx(mv._off.y, 60.0),
 		[mv._scale, zs, mv._off, mv.rail_rect()])
 	var zb: float = mv._scale * 2.5
+	mv.phone = true
+	mv._rebuild_bar()
+	await _frames()
 	mv._scale = zb
 	mv._off = Vector2(-400, 60)
 	mv._keep()
+	mv.phone = false
 	mv._rebuild_bar()
 	await _frames()
 	ok("4. zoomed in past the screen: left as it is", is_equal_approx(mv._scale, zb) and is_equal_approx(mv._off.x, -400.0), [mv._scale, mv._off])
@@ -183,6 +194,97 @@ func _initialize() -> void:
 	mv.size = Vector2(1100, 760)
 	await _frames()
 	ok("4. tall again: the rail is back", _rail(mv) != null)
+
+	# ---- 5. what sits beside the rail (Antigravity's review, 2026-12-14) ----
+	await _frames()
+	var rr: Rect2 = mv.rail_rect()
+	var far := Rect2(mv.size.x - 338, 0, 330, 0)  # the DM's column down the right
+	ok("5. the map's part beside a column down the right: right of the rail too", mv._area_beside(far).position.x >= rr.end.x and mv._area_beside(far).end.x <= far.position.x,
+		[mv._area_beside(far), rr])
+	DmDock.set_pref("dm_side", "right")
+	net._fight_apply(me, {"op": "start", "ids": ["eri", "b1"]})
+	await _frames()
+	var fcol: Rect2 = mv.column_rect()
+	ok("5. …in a fight, the column down the right: Fit fits between the rail and the column", fcol.position.x > mv.size.x / 2 and mv._view_area().position.x >= mv.rail_rect().end.x
+		and mv.turn_area().position.x - mv.global_position.x >= mv.rail_rect().end.x, [fcol, mv._view_area(), mv.rail_rect()])
+	net._fight_apply(me, {"op": "end"})
+	DmDock.set_pref("dm_side", "left")
+	await _frames()
+	rr = mv.rail_rect()
+	mv._off.x = rr.end.x - 40  # the map's left edge under the rail
+	ok("5. the away players' bench right of the rail, not behind it", mv._bench_x() - mv._bench_r() >= rr.end.x, [mv._bench_x(), mv._bench_r(), rr])
+	mv._fit()
+	ok("5. the clear part across: right of the rail where it reaches, all of it below the rail", mv.has_method("free_span") and mv.free_span(Vector2(rr.position.y, rr.position.y + 40)).x >= rr.end.x
+		and mv.free_span(Vector2(rr.end.y + 10, rr.end.y + 50)).x == 0.0, rr)
+	# A note on a narrower window (720 across): centred, it went over the rail.
+	mv.size = Vector2(720, 760)
+	await _frames()
+	mv.map_note("The fog is lifted in the hall.", func(): pass, 5.0)
+	var nn: Control = mv.find_child("MapNote", true, false)
+	var rn: Control = _rail(mv)
+	ok("5. a note over the map on a 720-wide window: right of the rail", nn != null and rn != null and nn.position.x >= rn.position.x + rn.size.x, [nn.position if nn else null, rn.get_rect() if rn else null])
+	# The rail goes (a window too narrow): the tools docked down the left come back to the edge.
+	DmStrip._pref_set("dm_strip", "left,-1")
+	DmStrip.toggle(mv)
+	await _frames()
+	var st = mv.get_node_or_null("DmStrip")
+	var sx: float = st._strip.position.x if st != null else -1.0
+	mv.size = Vector2(680, 760)
+	await _frames()
+	ok("5. the rail gone (680 across): the DM's tools back at the left edge, not where it was", st != null and _rail(mv) == null and sx > mv.rail_rect().end.x - 1 and st._strip.position.x <= DmStrip.EDGE * K.S + 1,
+		[sx, st._strip.position.x if st != null else null])
+	if st != null:
+		DmStrip.toggle(mv)
+	DmStrip._pref_set("dm_strip", "right,-1")
+	mv.size = Vector2(1100, 760)
+	await _frames()
+	# The rail built again the same (a tap, a turn): the DM's pan stays, even under the rail.
+	mv._fit()
+	mv._scale *= 0.6
+	mv._off.x = mv.rail_rect().end.x - 30
+	var panned: Vector2 = mv._off
+	mv._keep()
+	mv._rebuild_bar()
+	await _frames()
+	mv._rebuild_bar()
+	await _frames()
+	ok("5. the rail built again the same: the DM's pan kept, not snapped clear (Antigravity's batch 6)", mv._off.is_equal_approx(panned), [mv._off, panned])
+	# A dying rail isn't placed again.
+	var dying: Control = mv._rail
+	dying.position = Vector2(77, 77)
+	dying.queue_free()
+	mv._place_rail()
+	ok("5. a rail on its way out isn't placed again", dying.position == Vector2(77, 77))
+	await _frames()
+	mv._rebuild_bar()
+	await _frames()
+	# The wizard (Ask): on Prep's rail too, and in •••, a row that puts it away (its hold on the bar).
+	var put_away := [false]
+	mv.on_ask = func(): put_away[0] = true
+	mv.ask_tap = func(): pass
+	mv.ask_bar = func(): return K.HB(6, [K.L("Ask", mv.t.fb, 13, mv.t.text)])
+	mv.ask_on = true
+	DmRail.set_mode("prep")
+	mv._rebuild_bar()
+	await _frames()
+	ok("5. Prep: Ask on the rail too", _rail(mv) != null and _said(_rail(mv), "Ask") and not ("Ask" in _more(mv)), _more(mv))
+	mv.phone = true
+	mv.size = Vector2(420, 760)
+	await _frames()
+	mv._rebuild_bar()
+	await _frames()
+	var dots: Control = null
+	for c in mv._bar.find_children("*", "", true, false):
+		if c is Control and str(c.tooltip_text).begins_with("More: "):
+			dots = c
+	if dots != null:
+		tap(dots)
+		await _frames()
+	var row: Control = mv.find_child("More_Putthewizardaway", true, false)
+	if row != null:
+		tap(row)
+	ok("5. a phone, Ask in •••: a row there puts the wizard away", "Ask" in _more(mv) and row != null and put_away[0], [_more(mv), row != null])
+	mv.phone = false
 
 	net.peers = {}
 	net.role = ""
