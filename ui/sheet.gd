@@ -4061,7 +4061,7 @@ func _initiative_rolled(r: Array) -> void:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net == null or not net.in_fight():
 		return
-	var e: Dictionary = net.my_entry()
+	var e: Dictionary = net.my_any_entry()  # a waiting fight's call too
 	if not e.is_empty() and e.get("init") == null:
 		net.fight_op({"op": "init", "id": str(e.id), "total": int(r[1]), "d": int(r[2]), "real": RollPad.real_dice()})
 

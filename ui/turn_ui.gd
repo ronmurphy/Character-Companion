@@ -248,7 +248,7 @@ func _build() -> void:
 		_pop = null
 	_waits = net.fight_waits()
 	var f: Dictionary = net.my_fight() if _waits else net.fight
-	var me: Dictionary = net.my_entry()
+	var me: Dictionary = net.my_any_entry()  # waiting: still asked for initiative
 	var mine: bool = net.is_my_turn()
 	var narrow := _area.size.x < 600 * K.S
 	_pdeath = {}
@@ -318,7 +318,13 @@ func _layout() -> void:
 		if _on_map and list_mode():
 			_scroll.custom_minimum_size = Vector2(0, minf(m.y, _area.size.y - 140 * K.S))
 		else:
-			_scroll.custom_minimum_size = Vector2(minf(m.x, _area.size.x - 240 * K.S), m.y)
+			# The faces scroll in what the bar's other buttons leave (Round, Undo, Next, Attack, ≡,
+			# End, "1 more fight ›"): a set width pushed End off the screen with six or more in the
+			# fight (Antigravity's review, 2026-12-14).
+			var others := 0.0
+			if is_instance_valid(_tracker):
+				others = _tracker.get_combined_minimum_size().x - _scroll.get_combined_minimum_size().x
+			_scroll.custom_minimum_size = Vector2(maxf(60 * K.S, minf(m.x, _area.size.x - 16 * K.S - others)), m.y)
 	if is_instance_valid(_tracker) and not (_on_map and list_mode()):
 		var w: float = minf(_tracker.get_combined_minimum_size().x, _area.size.x - 16 * K.S)
 		_tracker.size = Vector2(w, 0)
@@ -943,13 +949,14 @@ func _check_all_down() -> void:
 # ---------- one creature: conditions, place, initiative ----------
 
 func _detail(id: String) -> void:
-	var e: Dictionary = Fight.entry(net.fight, id)
+	var shown: Dictionary = net.my_fight() if _waits else net.fight  # the fight its rows are of
+	var e: Dictionary = Fight.entry(shown, id)
 	if e.is_empty():
 		return
 	var dm: bool = net.is_dm()
 	var own: bool = str(e.get("dev", "")) == net.device_id()
 	var body := []
-	var line := "Waiting for their initiative roll" if e.get("init") == null else "Initiative %d%s · %s in the order" % [int(e.init), (" (d20 %d)" % int(e.d)) if int(e.get("d", 0)) > 0 else "", _nth(Fight.place(net.fight, id))]
+	var line := "Waiting for their initiative roll" if e.get("init") == null else "Initiative %d%s · %s in the order" % [int(e.init), (" (d20 %d)" % int(e.d)) if int(e.get("d", 0)) > 0 else "", _nth(Fight.place(shown, id))]
 	body.append(K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var have := {}
 	for c in e.get("conds", []):
@@ -1104,7 +1111,7 @@ func _ask_card(me: Dictionary) -> Control:
 		elif r.has("app"):
 			app_roll.call()
 	var later := func():
-		_later = str(net.fight.get("id", ""))
+		_later = str(net.my_fight().get("id", ""))  # the fight that asked (a waiting one too)
 		_dirty = true
 	var row := K.HB(8)
 	if real:

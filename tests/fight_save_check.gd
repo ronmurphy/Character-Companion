@@ -42,6 +42,7 @@ func _reopen(net, rec: Dictionary, back: Dictionary) -> void:
 	net.alert = {}
 	net.peers = back
 	net.shared_file = ""
+	net._fight_map = ""  # nothing of the fight in memory
 	net._fight_offers = net.fights_saved()  # as host() does
 	net.share(rec)
 

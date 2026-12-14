@@ -1774,23 +1774,36 @@ func _token_index(id: String) -> int:
 	return -1
 
 var _reach_kit := {}
+var _reach_at := -100000
 
 # On your turn in a fight: the feet you can still move (walking or flying, Dash counted: the
-# turn strip's own count, ui/turn_ui.gd move_left); -1 when it isn't your turn.
-func my_feet_left() -> int:
+# turn strip's own count, ui/turn_ui.gd move_left); -1 when it isn't your turn. fresh: the sheet
+# read again now (a move about to be capped), else at most a second old.
+func my_feet_left(fresh := false) -> int:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	if net == null or not (net.is_my_turn() or net.pace_counts()):
 		return -1
-	if _reach_kit.is_empty():
+	if fresh:
+		_computed_at = -100000
+		_reach_at = -100000
+	if _reach_kit.is_empty() or Time.get_ticks_msec() - _reach_at > 1000:
 		_reach_kit = Fight.turn_kit(ch, _computed())
+		_reach_at = Time.get_ticks_msec()
 	if not net.is_my_turn():
 		return net.free_left(_reach_kit)  # the DM's Speed outside a fight (core/table_net.gd pace)
 	return int(load("res://ui/turn_ui.gd").move_left(net.my_turn(), _reach_kit)[0])
 
+# The sheet worked out (its speeds and senses), again once a second at most: Fly, Wild Shape or
+# winged boots change it while the map is open (Antigravity's review, 2026-12-14: kept forever, the
+# reach stayed 30 ft while the Speed line said 60).
 var _computed_cache := {}
+var _computed_at := -100000
+func _computed_stale() -> bool:
+	return Time.get_ticks_msec() - _computed_at > 1000
 func _computed() -> Dictionary:
-	if _computed_cache.is_empty():
+	if _computed_cache.is_empty() or _computed_stale():
 		_computed_cache = load("res://core/engine.gd").compute(ch)
+		_computed_at = Time.get_ticks_msec()
 	return _computed_cache
 
 # In a fight: each token's place in the turn order, small at its top left (the user's idea,
@@ -1869,9 +1882,13 @@ func risk_zones(toks: Array, bench: Dictionary) -> Array:
 	var walls: Array = Walls.of(current())
 	var key := [walls.hash()]
 	var foes := []
+	# Another room's fight (the party split): its creatures take no opportunity attack on this
+	# one's turn, as _opp_check says (Antigravity's review, 2026-12-14: their stripes still showed).
+	var other: Dictionary = net.elsewhere_ids(str(toks[me_i].get("id", ""))) if me_i >= 0 and me_i < toks.size() else {}
 	for k in toks.size():
 		var o: Dictionary = toks[k]
-		if k == me_i or bench.has(k) or _fog_hides(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or _opp_reacted(net, o):
+		if k == me_i or bench.has(k) or _fog_hides(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or _opp_reacted(net, o) \
+				or other.has(str(o.get("id", ""))):
 			continue
 		var is_player := not _is_monster(o) and str(o.get("owner", "")) != ""
 		if (players and not is_player) or (not players and not _is_monster(o)):
@@ -2573,7 +2590,7 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		# Never past the feet left (the user, 2026-12-10: "i put her 1 block past where i should have
 		# been able to"): the blue squares were only a guide, so a drop farther goes back.
 		var steps := _walk(tk, was, to)
-		var left := my_feet_left()
+		var left := my_feet_left(true)
 		if steps * MP.feet(current()) > left:
 			tk.c = was.x
 			tk.r = was.y
@@ -2586,7 +2603,7 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		var steps := _walk(tk, was, to)
 		if steps < 0:
 			steps = Fight.squares_between(was, to)
-		var left := my_feet_left()
+		var left := my_feet_left(true)
 		if steps * MP.feet(current()) > left:
 			tk.c = was.x
 			tk.r = was.y
