@@ -677,6 +677,19 @@ func _clear_absent_aims() -> bool:
 			changed = true
 	return changed
 
+# A token aimed at one now fighting in another room's fight (the player walked from one fight
+# into the other): the arrow goes (the downside of 2026-12-13: the monster's old dot stayed on
+# them until the DM picked again).
+func _clear_split_aims() -> bool:
+	if held.is_empty() or not in_fight():
+		return false
+	var changed := false
+	for tk in host_rec().get("tokens", []):
+		if tk is Dictionary and str(tk.get("target", "")) != "" and elsewhere_ids(str(tk.get("id", ""))).has(str(tk.target)):
+			tk["target"] = ""
+			changed = true
+	return changed
+
 # Back up from 0 HP: the arrows it had (its own, and those at it) come back, unless one was aimed
 # elsewhere since or its token has gone.
 static func restore_aims(toks: Array, tk: Dictionary) -> void:
@@ -2002,7 +2015,7 @@ func _fight_save() -> void:
 			"walk": walk, "pace": pace, "swap": swap_rounds, "log": combat_log}
 		if _fight_offers.has(shared_file):
 			_fight_offers.erase(shared_file)  # a new fight here: the old one's question goes
-			if str(alert.get("kind", "")) == "fight_back":
+			if str(alert.get("kind", "")) == "fight_saved":
 				dismiss()
 	elif all.has(shared_file) and not _fight_offers.has(shared_file):
 		all.erase(shared_file)  # its fight is over
@@ -2012,9 +2025,9 @@ func _fight_save() -> void:
 
 # Hosting: this map has a fight saved, so the host is asked (again after another message passes).
 func _fight_ask() -> void:
-	if role != "host" or in_fight() or not _fight_offers.has(shared_file) or str(alert.get("kind", "")) == "fight_back":
+	if role != "host" or in_fight() or not _fight_offers.has(shared_file) or str(alert.get("kind", "")) == "fight_saved":
 		return
-	say("fight_back", fight_back_text(_fight_offers[shared_file]))
+	say("fight_saved", fight_back_text(_fight_offers[shared_file]))
 
 # "Pick up Eri and Jenna's fight where it stopped? Round 3, the Bandit's turn, and 1 more fight
 # waiting. Saved Friday at 21:40." (the day and time only when it's from another session)
@@ -2038,7 +2051,7 @@ static func fight_back_text(s: Dictionary) -> String:
 func fight_resume() -> void:
 	var s: Dictionary = _fight_offers.get(shared_file, {})
 	_fight_offers.erase(shared_file)
-	if str(alert.get("kind", "")) == "fight_back":
+	if str(alert.get("kind", "")) == "fight_saved":
 		dismiss()
 	if role != "host" or s.is_empty() or in_fight():
 		return
@@ -2080,7 +2093,7 @@ func fight_forget() -> void:
 	if all.has(shared_file):
 		all.erase(shared_file)
 		_fights_write(all)
-	if str(alert.get("kind", "")) == "fight_back":
+	if str(alert.get("kind", "")) == "fight_saved":
 		dismiss()
 
 var host_device := ""  # a guest: the host's device id (in its welcome)
@@ -2451,8 +2464,11 @@ func free_left(kit: Dictionary) -> int:
 		return 0
 	return maxi(0, free_speed(kit) - int(fm.moved))
 
+# The faster of walking and flying (the downside of 2026-12-13: a character who flies got only
+# their walking speed outside a fight; in a fight they pick Walk or Fly on their turn).
 static func free_speed(kit: Dictionary) -> int:
-	return int(kit.get("walk", 30)) if int(kit.get("walk", 30)) > 0 else 30
+	var best := maxi(int(kit.get("walk", 30)), int(kit.get("fly", 0)))
+	return best if best > 0 else 30
 
 func free_moved(squares: int, feet: int) -> void:
 	var fm := my_free_move()
@@ -3028,6 +3044,10 @@ func _fight_follow() -> void:
 			cur.erase("reacted")
 			_fight_log("%s's turn." % str(cur.get("name", "?")))
 			_turn_start(cur)
+	if _clear_split_aims():
+		_saved()
+		_send_tokens()  # its own follow finds nothing new
+		map_changed.emit()
 	_fight_send()
 
 func _mine_in(list) -> bool:
@@ -3618,7 +3638,7 @@ func share(rec: Dictionary) -> void:
 	if f == shared_file:
 		return
 	shared_file = f
-	if str(alert.get("kind", "")) == "fight_back":
+	if str(alert.get("kind", "")) == "fight_saved":
 		dismiss()  # another map's saved fight: asked again when it's back
 	_fight_ask()
 	_add_host_token(rec)

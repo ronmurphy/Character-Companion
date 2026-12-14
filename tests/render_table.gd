@@ -561,7 +561,7 @@ func _fight_back(vp: SubViewport, ch: Dictionary) -> void:
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.role = "host"
 	net.ch = ch
-	net.say("fight_back", net.fight_back_text({"at": Time.get_unix_time_from_system() - 3 * 86400, "held": [{}],
+	net.say("fight_saved", net.fight_back_text({"at": Time.get_unix_time_from_system() - 3 * 86400, "held": [{}],
 		"fight": {"on": true, "round": 3, "cur": "g", "list": [{"id": "g", "name": "Goblin"}, {"id": "e", "name": "Eri", "dev": "x"}, {"id": "j", "name": "Jenna", "dev": "y"}]}}))
 	var bn = load("res://ui/table_banner.gd").new()
 	vp.add_child(bn)

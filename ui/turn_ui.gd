@@ -54,6 +54,9 @@ var _kit := {}
 var _scroll: ScrollContainer  # the bar's faces, or the list's rows: sized once they're measured
 var _inner: Control
 var _kit_for := ""
+# This player's fight waits (the party split): their own fight's order shows, greyed, "Waiting ·"
+# (the downside of 2026-12-13: the phone showed the other room's fight under the note).
+var _waits := false
 
 func _ready() -> void:
 	add_to_group("cc_turn_ui")  # the sheet's roll messages go above the strip (ui/sheet.gd _toast)
@@ -243,7 +246,8 @@ func _build() -> void:
 			c.queue_free()
 	if not keep_pop:
 		_pop = null
-	var f: Dictionary = net.fight
+	_waits = net.fight_waits()
+	var f: Dictionary = net.my_fight() if _waits else net.fight
 	var me: Dictionary = net.my_entry()
 	var mine: bool = net.is_my_turn()
 	var narrow := _area.size.x < 600 * K.S
@@ -273,6 +277,8 @@ func _build() -> void:
 	else:
 		_tracker = _bar(f, not _on_map)
 	add_child(_tracker)
+	if _waits:
+		_tracker.modulate = Color(1, 1, 1, 0.6)
 	# The call for initiative, or your turn.
 	var bottom: Control = null
 	if not me.is_empty() and me.get("init") == null and _later != str(f.get("id", "")):
@@ -474,10 +480,33 @@ func _panel(content: Control, pad := [8, 6, 8, 6]) -> Control:
 	return p
 
 func _round_text(f: Dictionary) -> String:
+	var pre := "Waiting · " if _waits else ""
 	if int(f.get("round", 0)) == 0:
 		var w := Fight.waiting(f).size()
-		return "Initiative" + (" · %d to roll" % w if w > 0 else "")
-	return "Round %d" % int(f.round)
+		return pre + "Initiative" + (" · %d to roll" % w if w > 0 else "")
+	return pre + "Round %d" % int(f.round)
+
+# The DM: the other fights waiting, one chip each; a tap goes there, as the room's chip does (the
+# downside of 2026-12-13: zoomed in, with a room's chip off screen, a waiting fight was easy to lose).
+# one: the bar's single chip ("2 more fights ›" goes to the one waiting longest).
+func _waiting_fights(size := 12.0, one := false) -> Array:
+	var out := []
+	if not net.is_dm():
+		return out
+	for h in net.held:
+		var id := str(h.get("id", ""))
+		var r := int(h.get("round", 0))
+		var lb := Fight.label(h)
+		var text := "%s · %s ›" % [lb.left(1).to_upper() + lb.substr(1), "round %d" % r if r > 0 else "initiative"]
+		if one:
+			text = "%d more fight%s ›" % [net.held.size(), "" if net.held.size() == 1 else "s"]
+		var c := _chip(text, func(): net.fight_op({"op": "swap", "id": id}), false, size)
+		c.name = "WaitingFight%s" % ("" if out.is_empty() else str(out.size() + 1))  # one name each (Godot renames twins)
+		c.tooltip_text = "Waiting as it stopped: tap to go there" if not one else "%s waits (and %d more): tap to go there" % [lb, net.held.size() - 1] if net.held.size() > 1 else "%s waits: tap to go there" % lb
+		out.append(c)
+		if one:
+			break
+	return out
 
 # ---------- A: the bar ----------
 
@@ -528,6 +557,8 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 		hb.add_child(K.center_v(sw))
 	if net.is_dm():
 		hb.add_child(K.center_v(_chip("End", _end_fight)))
+	for c in _waiting_fights(11, true):
+		hb.add_child(K.center_v(c))
 	if not m.is_empty() and _atk_open == str(m.e.id):
 		var under := _attack_rows(m)
 		under.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -723,6 +754,17 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 	if net.is_dm():
 		head.add_child(_chip("End", _end_fight))
 	v.add_child(head)
+	var wf := _waiting_fights()
+	if not wf.is_empty():
+		# The three waiting longest (twelve fights at once happen: the column keeps its turn order);
+		# every one has its chip by its room on the map.
+		v.add_child(K.L("%d MORE FIGHT%s WAITING%s" % [wf.size(), "" if wf.size() == 1 else "S", " · THE ROOMS' CHIPS HAVE THEM ALL" if wf.size() > 3 else ""], t.fb, 10, t.text2,
+			HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		for c in wf.slice(0, 3):
+			c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			v.add_child(c)
+		for c in wf.slice(3):
+			c.free()
 	var rows := K.VB(3)
 	var cur := str(f.get("cur", ""))
 	var m := _monster_now()

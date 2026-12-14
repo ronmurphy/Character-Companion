@@ -88,7 +88,7 @@ func _initialize() -> void:
 
 	# ---- 2. the app closed: hosting that map again asks ----
 	_reopen(net, rec, {1: _peer("devE", "Eri")})  # only Eri's phone is back yet
-	ok("2. the map shared again: the host is asked", str(net.alert.get("kind", "")) == "fight_back", net.alert)
+	ok("2. the map shared again: the host is asked", str(net.alert.get("kind", "")) == "fight_saved", net.alert)
 	var said := str(net.alert.get("text", ""))
 	ok("2. …in plain words: whose fight, the round and the turn, the one waiting",
 		"Pick up Bram's fight where it stopped?" in said and "Round 2, Wolf's turn" in said and "1 more fight waiting" in said and not ("Saved" in said), said)
@@ -100,14 +100,14 @@ func _initialize() -> void:
 	net.say("back", "Eri is back at the table.", 4)
 	net.dismiss()
 	net._fight_ask()
-	ok("3. another message came and went: asked again", str(net.alert.get("kind", "")) == "fight_back", net.alert)
+	ok("3. another message came and went: asked again", str(net.alert.get("kind", "")) == "fight_saved", net.alert)
 
 	# ---- 4. Pick it up ----
 	net.fight_resume()
 	ok("4. the fight as it stopped: round 2, the wolf's turn", net.in_fight() and int(net.fight.round) == 2 and str(net.fight.cur) == "w1" and typeof(net.fight.round) == TYPE_INT, [net.fight.get("round"), net.fight.get("cur")])
 	ok("4. …room A's fight waiting again", net.held.size() == 1 and Fight.ids_in(net.held[0]).has("eri"), net.held.size())
 	ok("4. …Speed and the History back", net.pace.get("on", false) == true and net.combat_log.any(func(x): return "Bram hits" in str(x.get("text", ""))))
-	ok("4. …the question gone, saved again", str(net.alert.get("kind", "")) != "fight_back" and net._fight_offers.is_empty())
+	ok("4. …the question gone, saved again", str(net.alert.get("kind", "")) != "fight_saved" and net._fight_offers.is_empty())
 	ok("4. Jenna and Bram not back yet: their spot kept (away), Eri's phone is here", net.away.has("devJ") and net.away.has("devB") and not net.away.has("devE"), net.away.keys())
 	var fm: Array = _msgs(net.peers[1].out).filter(func(m): return str(m.get("t", "")) == "fight")
 	ok("4. Eri's phone hears the fight and the waiting one", fm.size() > 0 and int(fm[-1].f.get("round", 0)) == 2 and (fm[-1].get("held", []) as Array).size() == 1)
@@ -118,12 +118,12 @@ func _initialize() -> void:
 
 	# ---- 5. a new fight while asked: the old question goes, the new fight is saved ----
 	_reopen(net, rec, {1: _peer("devE", "Eri"), 2: _peer("devJ", "Jenna"), 3: _peer("devB", "Bram")})
-	ok("5. asked again after another close", str(net.alert.get("kind", "")) == "fight_back")
+	ok("5. asked again after another close", str(net.alert.get("kind", "")) == "fight_saved")
 	net._fight_apply(me, {"op": "start", "ids": ["eri", "jen", "b1"], "area": {"room": str(ra.id)}})
 	net._fight_save()
 	var s5: Dictionary = net.fights_saved().get("fs.png", {})
 	ok("5. the DM started a new fight instead: no question, the new one saved",
-		str(net.alert.get("kind", "")) != "fight_back" and net._fight_offers.is_empty() and Fight.ids_in(s5.get("fight", {})).has("b1") and (s5.get("held", []) as Array).is_empty(),
+		str(net.alert.get("kind", "")) != "fight_saved" and net._fight_offers.is_empty() and Fight.ids_in(s5.get("fight", {})).has("b1") and (s5.get("held", []) as Array).is_empty(),
 		[net.alert.get("kind"), Fight.ids_in(s5.get("fight", {})).keys()])
 
 	# ---- 6. the fight ends: its save goes; another map's stays ----
@@ -138,9 +138,9 @@ func _initialize() -> void:
 	net.fight = JSON.parse_string(fight_was)
 	net._fight_save()
 	_reopen(net, rec, {})
-	ok("7. asked about this map's fight, not the other map's", str(net.alert.get("kind", "")) == "fight_back" and "Bram's fight" in str(net.alert.get("text", "")))
+	ok("7. asked about this map's fight, not the other map's", str(net.alert.get("kind", "")) == "fight_saved" and "Bram's fight" in str(net.alert.get("text", "")))
 	net.fight_forget()
-	ok("7. No: the question gone and the save with it", str(net.alert.get("kind", "")) != "fight_back" and not net.fights_saved().has("fs.png") and not net.in_fight())
+	ok("7. No: the question gone and the save with it", str(net.alert.get("kind", "")) != "fight_saved" and not net.fights_saved().has("fs.png") and not net.in_fight())
 
 	# ---- 8. one from another night says when ----
 	var t8: String = net.fight_back_text({"at": Time.get_unix_time_from_system() - 2 * 86400, "fight": {"on": true, "round": 0, "list": [{"id": "x", "name": "Orc"}]}})

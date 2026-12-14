@@ -5,7 +5,7 @@
 #   left   (host) a player left or dropped off, for a few seconds
 #   back   back at the table / a player is back, for a few seconds
 #   hostaway  the host's screen went off or it's in another app: waiting, with Leave
-#   fight_back  (host) a fight saved on this map: Pick it up or No (core/table_net.gd fight_resume)
+#   fight_saved  (host) a fight saved on this map: Pick it up or No (core/table_net.gd fight_resume)
 extends Control
 
 const K := preload("res://ui/kit.gd")
@@ -81,7 +81,7 @@ func _build(a: Dictionary) -> void:
 		row.add_child(K.center_v(_button("OK", t, func():
 			if net != null:
 				net.dismiss())))
-	elif kind == "fight_back":
+	elif kind == "fight_saved":
 		# The host's saved fight (core/table_net.gd fight_resume): pick it up, or No (it's over).
 		var yes := _button("Pick it up", t, func():
 			if net != null:
@@ -100,7 +100,7 @@ func _build(a: Dictionary) -> void:
 		for n in _card.find_children("*", "Control", true, false):
 			n.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# A tap on a passing message closes it (not a question: its buttons answer it).
-	if not bad and not ice and kind != "fight_back":
+	if not bad and not ice and kind != "fight_saved":
 		K.on_tap(_card, func():
 			if net != null:
 				net.dismiss())

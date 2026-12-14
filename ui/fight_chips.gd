@@ -3,8 +3,8 @@
 # swaps the combat to that room, and the DM can click at any time to different rooms"; their pick B + A
 # of mockups/shots/app/split-fights-options.jpg). The DM's map shows a chip by each fight's room: the
 # running one "Running · Round 3", each waiting one "This fight · Round 2", a tap there goes to it. At
-# the end of a round, the next fight's round: a card with Stay here and Go (in 5 s); the running
-# chip's tap turns that off or on. No limit on how many fights (core/table_net.gd held).
+# the end of a round, the next fight's round: a card with Stay here and Go (in 5 s), and Always
+# stay (swapping off); the running chip's tap turns it off or on. No limit on how many fights (core/table_net.gd held).
 extends RefCounted
 
 const K := preload("res://ui/kit.gd")
@@ -126,9 +126,12 @@ static func _round_over(map, net, was_round: int) -> void:
 	var gob := K.P({"fill": t.accent, "radius": 12}, go_l, [16, 8, 16, 8])
 	gob.name = "RoundGo"
 	var r := int(nxt.get("round", 0))
+	# Swapping off from here too, not only behind the Running chip (the downside of 2026-12-13).
+	var always := K.L("Always stay here (no more swaps)", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER)
+	always.name = "RoundAlways"
 	var v := K.VB(6, [K.L("Round %d is over here." % was_round, t.fh, 18, t.text),
 		K.L("Next: %s, %s." % [Fight.label(nxt), "round %d" % r if r > 0 else "initiative"], t.fb, 14, t.text2),
-		K.HB(10, [stay, gob])])
+		K.HB(10, [stay, gob]), always])
 	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 14, "border": t.accent, "bw": 2.0, "shadow": true}, v, [16, 12, 16, 12])
 	card.name = "RoundOver"
 	card.custom_minimum_size.x = minf(380.0 * K.S, map.size.x - 24 * K.S)
@@ -144,6 +147,11 @@ static func _round_over(map, net, was_round: int) -> void:
 				net.fight_op({"op": "swap", "id": str(nxt.get("id", ""))})
 	K.on_tap(stay, func(): card.queue_free())
 	K.on_tap(gob, go)
+	K.on_tap(always, func():
+		net.swap_rounds = false  # the Running chip turns it back on
+		net.say("swap_off", "Swapping each round is off. Tap the Running chip to turn it on again.", 5.0)
+		card.queue_free())
+	always.mouse_filter = Control.MOUSE_FILTER_STOP  # after on_tap (it sets PASS)
 	map.add_child(card)
 	card.reset_size()
 	var area: Rect2 = map._view_area()
