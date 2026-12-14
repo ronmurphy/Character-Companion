@@ -1771,10 +1771,13 @@ static func _pick_target(mv, state: Dictionary) -> void:
 	var reach := reach_squares(Monsters.of(me))
 	var bench: Dictionary = mv._bench()
 	var net = TableNet.running(mv.get_tree())
+	var away: Dictionary = net.elsewhere_ids(str(me.get("id", ""))) if net != null else {}  # in another fight
 	# The players nearest first (the user's pick, 2026-12-07: option D), "in reach" outlined.
 	var rows := []
 	for i in toks.size():
 		var tk: Dictionary = toks[i]
+		if away.has(str(tk.get("id", ""))):
+			continue
 		if str(tk.get("art", "")) != "" and not Monsters.of(tk).is_empty():
 			continue  # monsters attack players
 		if tk.has("of") and not tk.get("steed", false):

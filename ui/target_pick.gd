@@ -233,6 +233,9 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
 	_find(tree)
 	_from = from_id
+	# Monsters in another fight (the party split) aren't in the list: mine, or the weapon's.
+	var who := str(_toks[_mine].get("id", "")) if _mine >= 0 else from_id
+	var away: Dictionary = _net.elsewhere_ids(who) if _net != null and _net.has_method("elsewhere_ids") else {}
 	if from_id != "":
 		_mine = -1
 		for k in _toks.size():
@@ -247,7 +250,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	var rows := []
 	for i in _toks.size():
 		var tk: Dictionary = _toks[i]
-		if not _monster(tk) or str(tk.get("id", "")) == "" or (tk.has("hp") and int(tk.hp) <= 0):
+		if not _monster(tk) or str(tk.get("id", "")) == "" or (tk.has("hp") and int(tk.hp) <= 0) or away.has(str(tk.id)):
 			continue
 		rows.append({"tk": tk, "i": i, "far": gap(me, tk), "walled": from_id == "" and walled(walls, me, tk, reach_ft > 10)})
 	# The one you're already attacking first, then the nearest.

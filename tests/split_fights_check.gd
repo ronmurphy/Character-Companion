@@ -186,6 +186,35 @@ func _initialize() -> void:
 	tap(card.find_child("RoundGo", true, false))
 	await process_frame
 	ok("Go: to the next fight", str(net.fight.id) == fb and mv.find_child("RoundOver", true, false) == null)
+
+	# ---- who to attack: only those in its own fight (the user, 2026-12-13: Ivo's "Who is it
+	# attacking?" listed Eri, fighting in another room) ----
+	ok("fighting elsewhere: the wolf's are room A's", net.elsewhere_ids("w1").has("eri") and net.elsewhere_ids("w1").has("b1") and not net.elsewhere_ids("w1").has("bram"))
+	ok("…the bandit's are room B's; a token in no fight: none", net.elsewhere_ids("b1").has("bram") and not net.elsewhere_ids("b1").has("jen") and net.elsewhere_ids("g1").is_empty())
+	net.fight.cur = "w1"
+	var tu = load("res://ui/turn_ui.gd").new()
+	tu.t = mv.t
+	tu.net = net
+	tu._map = mv
+	tu._on_map = true
+	root.add_child(tu)
+	var arows: Control = tu._attack_rows(tu._monster_now())
+	tu.add_child(arows)
+	ok("the turn order's Who is it attacking? (the wolf): Bram, not Eri or Jenna", _said(arows, "Bram") and not _said(arows, "Eri") and not _said(arows, "Jenna"))
+	tu.free()
+	mv._sel = 2  # the bandit, in room A's (waiting) fight
+	load("res://ui/dm_card.gd")._pick_target(mv, {})
+	var said_in := func(text: String) -> bool:
+		return mv.find_children("*", "Label", true, false).any(func(l): return l.is_visible_in_tree() and str(l.text) == text)
+	ok("the bandit's card, Target: Eri and Jenna, not Bram", said_in.call("Eri") and said_in.call("Jenna") and not said_in.call("Bram"))
+	mv._close_pop()
+	mv._sel = -1
+	toks[3].owner = me  # Bram's player picks a target: room B's wolf, not room A's bandit
+	var tp = load("res://ui/target_pick.gd").new()
+	var tp_ok: bool = tp.setup(self, mv.t, "Longsword", 5)
+	ok("a player's Who are you attacking?: the wolf, not the bandit", tp_ok and _said(tp, "Wolf") and not _said(tp, "Bandit"))
+	tp.free()
+	toks[3].owner = "devB"
 	net.swap_rounds = false
 	net.fight.round = 2
 	FightChips.watch(mv)

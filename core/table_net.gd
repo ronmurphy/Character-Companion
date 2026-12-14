@@ -2268,6 +2268,22 @@ func _busy_ids() -> Dictionary:
 		out.merge(Fight.ids_in(f))
 	return out
 
+# The tokens fighting elsewhere: in every fight but the one this token is in (the party split: a
+# monster in one room never picks someone fighting in another; the user, 2026-12-13, Ivo's
+# "Who is it attacking?" listed Eri from the other fight). None when it isn't in a fight.
+func elsewhere_ids(id: String) -> Dictionary:
+	var out := {}
+	if id == "" or held.is_empty() or not in_fight():
+		return out
+	var inside := false
+	for f in [fight] + held:
+		var ids := Fight.ids_in(f)
+		if ids.has(id):
+			inside = true
+		else:
+			out.merge(ids)
+	return out if inside else {}
+
 func _busy_fight_ids() -> Dictionary:
 	var out := {}
 	for f in [fight] + held:

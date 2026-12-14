@@ -584,9 +584,12 @@ func _attack_rows(m: Dictionary) -> Control:
 	var bench: Dictionary = _map._bench()
 	var now := str(me.get("target", ""))
 	var left: int = _map.squares_left(me)  # its squares still to move this turn
+	var away: Dictionary = net.elsewhere_ids(str(me.get("id", ""))) if net != null else {}  # in another fight
 	var rows := []
 	for i in toks.size():
 		var tk: Dictionary = toks[i]
+		if away.has(str(tk.get("id", ""))):
+			continue
 		if tk.get("me", false) or str(tk.get("owner", "")) != "":
 			rows.append({"tk": tk, "far": -1 if bench.has(i) else DmCard.gap(me, tk, _map), "out": bench.has(i)})
 	rows.sort_custom(func(x, y): return (x.far if x.far >= 0 else 9999) < (y.far if y.far >= 0 else 9999))
