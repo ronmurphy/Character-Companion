@@ -3766,12 +3766,69 @@ func walls_changed(rec: Dictionary) -> void:
 	var walls: Array = Walls.of(rec)
 	var rooms: Array = Walls.rooms_of(rec)
 	if role == "host" and file == shared_file:
-		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", []))}
+		_lift_seen(rec)  # a door opened, a light put down, Explore switched on: what the players see now
+		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])),
+			"explore": rec.get("explore", false) == true, "seen": Walls.clean_seen(rec.get("seen"))}
 		for id in peers:
 			if peers[id].state == "in":
 				_send_to(peers[id], msg)
 	elif role == "guest" and is_dm() and file == shared_file:
-		_queue(_out, {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", []))})
+		_queue(_out, {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])),
+			"explore": rec.get("explore", false) == true, "seen": Walls.clean_seen(rec.get("seen"))})
+
+# ---------- Explore's fog (core/walls.gd lift; Gabe, the DM, 2026-12-14) ----------
+
+var _dv_of := {}  # a character's id → its darkvision in feet (the host's own player)
+
+# The host lifts Explore's fog where the players' tokens see now: after they move, a light changes,
+# a door opens. Each player's darkvision came with their hello ("dv"); the host's own from its
+# sheet. True when more was lifted.
+func _lift_seen(rec: Dictionary) -> bool:
+	if role != "host" or not Walls.explore_on(rec) or MP.map_file(rec) != shared_file:
+		return false
+	var Shade = load("res://ui/fx/map_shade.gd")
+	var feet := maxf(1.0, float(MP.feet(rec)))
+	var toks: Array = rec.get("tokens", []) if rec.get("tokens") is Array else []
+	var seers := []
+	for tk in toks:
+		if not (tk is Dictionary) or not tk.has("c") or not present(tk):
+			continue
+		var dv := 0
+		if tk.get("me", false):
+			if is_dm_profile(ch):
+				continue
+			var cid := str(ch.get("id", ""))
+			if not _dv_of.has(cid):
+				_dv_of[cid] = Shade.darkvision(ch)
+			dv = int(_dv_of[cid])
+		elif str(tk.get("owner", "")) != "":
+			dv = _peer_dv(str(tk.owner))
+		else:
+			continue  # a monster
+		seers.append({"at": Shade.mid(tk), "eyes": dv / feet if dv > 0 else Shade._half(tk) + Walls.NIGHT_FT / feet})
+	return Walls.lift(rec, seers, Shade.light_list(rec, toks, feet))
+
+func _put_seen(r: Dictionary, sn) -> void:
+	var c := Walls.clean_seen(sn)
+	if c.is_empty():
+		r.erase("seen")
+	else:
+		r["seen"] = c
+
+func _peer_dv(device: String) -> int:
+	for id in peers:
+		if str(peers[id].get("device", "")) == device:
+			return int(peers[id].get("dv", 0))
+	return 0
+
+# What's lifted, to every screen (and the host's own).
+func _send_seen(rec: Dictionary) -> void:
+	var msg := {"t": "seen", "file": shared_file, "seen": Walls.clean_seen(rec.get("seen"))}
+	for id in peers:
+		if peers[id].state == "in":
+			_send_to(peers[id], msg)
+	_saved()
+	map_changed.emit()
 
 # A player did something to a door (ui/door_card.gd: opened it, locked it, picked its lock; core/
 # checks.gd): their own map changed already; on a guest it goes to the host, whose map changes and
@@ -3956,10 +4013,13 @@ func _send_tokens() -> void:
 	for tk in rec.get("tokens", []):
 		if tk is Dictionary and str(tk.get("target", "")) != "" and not ids.has(str(tk.target)):
 			tk["target"] = ""  # its target was removed (a goblin down): nobody to attack
+	var lifted := _lift_seen(rec)
 	var msg := {"t": "tokens", "file": shared_file, "tokens": _tokens_for_guests(rec), "feet": MP.feet(rec)}
 	for id in peers:
 		if peers[id].state == "in":
 			_send_to(peers[id], msg)
+	if lifted:
+		_send_seen(rec)
 	_fight_follow()
 
 # The portraits of everyone at the table, to everyone (a few KB each; sent when someone joins).
@@ -4019,6 +4079,7 @@ func _host_message(id: int, m: Dictionary) -> void:
 			var pic := str(m.get("pic", ""))
 			p.pic = pic if pic.length() < 200000 else ""  # a token's picture, not a photo
 			p.as_dm = m.get("dm", false) == true  # a DM's profile: no token; the host says DM or not
+			p.dv = clampi(int(m.get("dv", 0)), 0, 1000)  # their darkvision in feet: Explore's fog lifts that far round them in the dark
 			if p.state == "new":
 				# The same device on a new connection (back from sleep): the old one goes quietly.
 				for other in peers.keys():
@@ -4171,6 +4232,13 @@ func _host_message(id: int, m: Dictionary) -> void:
 				host_rec()["lights"] = Walls.clean_lights(m.get("lights", []))
 				host_rec()["dv"] = Walls.dv_mode(m)
 				host_rec()["nogo"] = Walls.clean_nogo(m.get("nogo", []))
+				if m.has("explore"):  # the DM's Explore and Cover it all again
+					host_rec()["explore"] = m.get("explore", false) == true
+					var sn := Walls.clean_seen(m.get("seen"))
+					if sn.is_empty():
+						host_rec().erase("seen")
+					else:
+						host_rec()["seen"] = sn
 				MP.touch(host_rec())
 				_saved()
 				walls_changed(host_rec())
@@ -4891,6 +4959,15 @@ func _guest_message(m: Dictionary) -> void:
 					r["lights"] = Walls.clean_lights(m.get("lights", []))
 					r["dv"] = Walls.dv_mode(m)
 					r["nogo"] = Walls.clean_nogo(m.get("nogo", []))
+					r["explore"] = m.get("explore", false) == true
+					_put_seen(r, m.get("seen"))
+					_saved()
+					map_changed.emit()
+					break
+		"seen":
+			for r in ch.get("maps", []):
+				if r is Dictionary and MP.map_file(r) == str(m.get("file", "")):
+					_put_seen(r, m.get("seen"))
 					_saved()
 					map_changed.emit()
 					break
@@ -5343,7 +5420,8 @@ func _process(_d: float) -> void:
 			if not _join_at.get("sent", false):
 				_join_at.sent = true
 				_sent_me = _me_now()
-				_queue(_out, {"t": "hello", "v": VERSION, "device": device_id(), "name": device_name(), "char": char_name(ch), "frame": my_frame(ch), "pic": my_pic(ch), "dm": is_dm_profile(ch)})
+				_queue(_out, {"t": "hello", "v": VERSION, "device": device_id(), "name": device_name(), "char": char_name(ch), "frame": my_frame(ch), "pic": my_pic(ch), "dm": is_dm_profile(ch),
+					"dv": 0 if is_dm_profile(ch) else load("res://ui/fx/map_shade.gd").darkvision(ch)})
 			var holder := {"buf": _buf}
 			var got := _read(_tcp, holder)
 			if got.size():

@@ -34,7 +34,7 @@ func _run() -> void:
 	var only := args.slice(2)
 	var sz := Vector2i(412, 915)
 	var map := OS.get_environment("MAP")
-	for spec in ["join", "joincard", "asking", "mapbtn", "map", "nomap", "leave", "host", "mapfight", "movefight", "moveoff", "jump", "mapask", "light", "lightcard"]:
+	for spec in ["join", "joincard", "asking", "mapbtn", "map", "nomap", "leave", "host", "mapfight", "movefight", "moveoff", "jump", "mapask", "light", "lightcard", "explore"]:
 		if only.size() and not (spec in only):
 			continue
 		var ch := base.duplicate(true)
@@ -45,11 +45,11 @@ func _run() -> void:
 		net.found = {}
 		net.ch = ch
 		net.table_name = "Morrow's table"
-		if spec in ["mapbtn", "map", "nomap", "leave", "mapfight", "movefight", "moveoff", "jump", "mapask", "light", "lightcard"]:
+		if spec in ["mapbtn", "map", "nomap", "leave", "mapfight", "movefight", "moveoff", "jump", "mapask", "light", "lightcard", "explore"]:
 			net.role = "guest"
 			net.status = "At Morrow's table"
 			net._guest_players = [{"name": "Tamsin Vale", "id": net.device_id()}, {"name": "Sela", "id": "y"}, {"name": "Snag Bentnose", "id": "z", "away": true}, {"name": "Morrow", "id": "q", "dm": true}]
-		if spec in ["mapbtn", "map", "leave", "host", "mapfight", "movefight", "moveoff", "jump", "mapask", "light", "lightcard"]:
+		if spec in ["mapbtn", "map", "leave", "host", "mapfight", "movefight", "moveoff", "jump", "mapask", "light", "lightcard", "explore"]:
 			net.shared_file = map.get_file()
 			ch["maps"] = [{"map": map, "table": true, "grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 0.05, "across": 30, "down": 20, "feet": 5},
 				"tokens": [{"id": "a", "name": "Tamsin Vale", "owner": net.device_id(), "c": 12, "r": 12},
@@ -61,6 +61,16 @@ func _run() -> void:
 			ch.maps[0].tokens[0]["me"] = true  # as TableNet._mark_mine marks it on a phone at the table
 			ch["modifiers"] = (ch.get("modifiers") if ch.get("modifiers") is Array else []) + [{"type": "sense", "subType": "darkvision", "value": 60}]
 			ch["items"] = (ch.get("items") if ch.get("items") is Array else []) + [{"name": "Torch", "quantity": 5}]
+		if spec == "explore":  # Explore's fog: lifted where Tamsin walked with a torch, in the dark
+			var W = load("res://core/walls.gd")
+			var mr: Dictionary = ch.maps[0]
+			mr["light"] = "dark"
+			mr["fog"] = true
+			mr["explore"] = true
+			mr.tokens[0]["me"] = true
+			mr.tokens[0]["light"] = OS.get_environment("TORCH")  # TORCH=torch: still carried
+			for at in [Vector2(4.5, 18.5), Vector2(6.5, 16.5), Vector2(8.5, 14.5), Vector2(10.5, 13.5), Vector2(12.5, 12.5)]:
+				W.lift(mr, [{"at": at, "eyes": 1.5}], [{"at": at, "bright": 4.0, "dim": 8.0}])
 		if spec == "nomap":
 			net.shared_file = ""
 		if spec == "joincard":
@@ -115,7 +125,7 @@ func _run() -> void:
 				btn._open_join()
 				net.role = "guest"  # tapped Join on a table: asking
 				net.status = "Waiting for Morrow's table to let you in…"
-			"map", "nomap", "mapfight", "light":
+			"map", "nomap", "mapfight", "light", "explore":
 				btn._tap()
 			"lightcard":
 				btn._tap()

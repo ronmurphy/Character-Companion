@@ -286,6 +286,20 @@ func _run() -> void:
 	st._fog_switch()
 	await frames(2)
 	eq("Fog off: nothing under it", [Walls.fog_on(mv.current()), (mv._shade.unseen.size() if is_instance_valid(mv._shade) and mv._shade.visible else 0)], [false, 0])
+	# Explore (Gabe's fog that lifts as the players see; the user's pick A, 2026-12-14): the bar's
+	# Off · Rooms · Explore; Explore has Cover it all again; Undo goes back.
+	st._fog_mode("explore")
+	await frames(2)
+	fbar = st.find_child("FogBar", true, false)
+	eq("Explore: on, Cover it all again on its bar, no Reveal all", [Walls.explore_on(mv.current()), fbar != null and fbar.find_child("Fog_explore", true, false) != null, fbar != null and fbar.find_child("CoverAll", true, false) != null, fbar != null and fbar.find_child("RevealAll", true, false) == null], [true, true, true, true])
+	st._fog_mode("rooms")
+	await frames(1)
+	eq("Rooms: Explore off, the fog still on, Reveal all back", [Walls.explore_on(mv.current()), Walls.fog_on(mv.current()), st.find_child("RevealAll", true, false) != null], [false, true, true])
+	st.undo()
+	eq("Undo: Explore again", Walls.explore_on(mv.current()), true)
+	st._fog_mode("off")
+	await frames(2)
+	eq("Off: no fog", [Walls.fog_on(mv.current()), Walls.explore_on(mv.current())], [false, false])
 	# Light (the user's pick B, 2026-12-10): the place Dark, a torch carried, a light put down; a
 	# player doesn't see a monster in the dark, unless their own darkvision reaches it.
 	st.pick("light")

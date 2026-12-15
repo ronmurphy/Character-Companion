@@ -4,7 +4,8 @@
 // the dark shows the picture in grey and dim light is clear (by the rules' range). With no
 // darkvision it's black ("a player that does not have dark vision (humans) won't have this, it
 // will be black"), but for night eyes nearly black round them. Past the walls from their token
-// (los): black. The DM's screen (see = 1): see-through (darker than the fog's, so lit and dark
+// (los): black, but where the party has been with Explore's fog on (memo), the map in a dim grey.
+// The DM's screen (see = 1): see-through (darker than the fog's, so lit and dark
 // tell apart), no grey.
 shader_type canvas_item;
 uniform sampler2D mask : filter_linear, repeat_disable;
@@ -18,6 +19,8 @@ uniform float dim_clear = 1.0;  // darkvision makes dim light clear (the rules' 
 uniform float sight_gain = 1.0;  // the grey's strength: darkvision 1; night eyes (no darkvision) very dark
 uniform sampler2D los : filter_linear, repeat_disable;  // the player's line of sight from their token
 uniform float has_los = 0.0;
+uniform sampler2D memo : filter_linear, repeat_disable;  // Explore's fog: 0 where the party has been
+uniform float has_memo = 0.0;
 
 // In this player's line of sight (1 yes, 0 behind a wall from their token); everywhere for the DM.
 float in_los(vec2 uv) { return mix(1.0, smoothstep(0.7, 1.0, texture(los, uv).r), has_los * (1.0 - see)); }
@@ -52,5 +55,11 @@ void fragment() {
 	float v = in_los(UV) * 0.4 + 0.15 * (in_los(UV + vec2(lp.x, 0.0)) + in_los(UV - vec2(lp.x, 0.0)) + in_los(UV + vec2(0.0, lp.y)) + in_los(UV - vec2(0.0, lp.y)));
 	pre = mix(black, pre, v);
 	a = mix(1.0, a, v);
+	// Explore: where the party has been, but it's dark here or past the walls for this player now:
+	// the map remembered, grey and dim, instead of black.
+	float dk = 1.0 - v * (1.0 - (1.0 - up) * (1.0 - g));
+	float r = has_memo * (1.0 - see) * (1.0 - texture(memo, UV).r) * dk;
+	pre = mix(pre, grey * 0.42, r);  // darker than darkvision's grey: seen now and remembered tell apart
+	a = mix(a, 1.0, r);
 	COLOR = vec4(a > 0.001 ? pre / a : vec3(0.0), a);
 }

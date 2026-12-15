@@ -25,6 +25,7 @@ var touched := 0  # when the map was last touched (msec): the fog's drift rests 
 var _fog: ColorRect
 var _light: ColorRect
 var _fog_key := []
+var _fog_tex: ImageTexture  # fog_img's texture: the fog's mask, and Explore's memory in the light
 var _light_key := []
 var _sight_key := []
 var _los_key := []
@@ -77,13 +78,17 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 	to = to_
 	dm = dm_
 	unseen = {}
+	var explore := Walls.explore_on(rec)
 	if Walls.fog_on(rec):
-		var key := [Walls.rooms_of(rec).hash(), from, to]
+		# Explore (Walls.lift): the lifted cells instead of the rooms.
+		var seen = rec.get("seen")
+		var key := [Walls.rooms_of(rec).hash(), from, to, explore, str(seen.get("d", "")) if explore and seen is Dictionary else ""]
 		if key != _fog_key:
 			_fog_key = key
 			touched = Time.get_ticks_msec()  # a room revealed: drift a while
 			fog_img = Walls.fog_image(rec, from, to)
-			_mat(_fog).set_shader_parameter("mask", ImageTexture.create_from_image(fog_img))
+			_fog_tex = ImageTexture.create_from_image(fog_img)
+			_mat(_fog).set_shader_parameter("mask", _fog_tex)
 			_mat(_fog).set_shader_parameter("squares", to - from)
 		_mat(_fog).set_shader_parameter("see", 1.0 if dm else 0.0)
 		_fog.visible = true
@@ -129,6 +134,12 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 			if los_img != null:
 				_mat(_light).set_shader_parameter("los", ImageTexture.create_from_image(los_img))
 		_mat(_light).set_shader_parameter("has_los", 1.0 if los_img != null else 0.0)
+		# Explore: where the party has been but this player can't see now, the map remembered in
+		# grey (the user's pick A, 2026-12-14), not black.
+		var memo := explore and fog_img != null and not dm
+		if memo:
+			_mat(_light).set_shader_parameter("memo", _fog_tex)
+		_mat(_light).set_shader_parameter("has_memo", 1.0 if memo else 0.0)
 		_mat(_light).set_shader_parameter("pic", pic)
 		_mat(_light).set_shader_parameter("squares", to - from)
 		_mat(_light).set_shader_parameter("see", 1.0 if dm else 0.0)

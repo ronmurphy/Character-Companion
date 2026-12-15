@@ -42,7 +42,7 @@ const HOW := {
 	"window": "Drag along a wall: the wall splits there. A window stops a walk.",
 	"handles": "Drag a wall's end (a square handle): the walls there follow. Let go near another end or on a wall: they join there.",
 	"erase": "Tap a wall, door or window. Tap inside a room, away from its walls, to take the room away.",
-	"fog": "Tap Reveal in a room's middle: the players see that room. Hide covers it again. A room inside a room reveals on its own.",
+	"fog": "Rooms: tap Reveal in a room's middle, the players see that room; Hide covers it again. Explore: the fog lifts by itself wherever the players' tokens see.",
 	"light": "Tap a token: it carries the light picked below (again: out). Tap the floor: the light stays there; tap it to put it out, drag it to move it.",
 	"note": "Tap the map: a note there that only you see (never on the players' maps). Drag a note to move it; tap it to change it, delete it or hide them all.",
 	"nogo": "Paint squares monsters must go round (a river, a pit). Players can still walk there. Only you see the red, while this tool is picked.",
@@ -733,6 +733,8 @@ func _fog_line() -> String:
 	for r in _rooms():
 		if r is Dictionary and r.get("shown", false) == true:
 			n += 1
+	if Walls.explore_on(mv.current()):
+		return "Explore: %d%% of the map seen. It lifts as the players see." % roundi(Walls.seen_share(mv.current()) * 100.0)
 	return "%d of %d rooms revealed. Fog is %s on this map." % [n, _rooms().size(), "on" if Walls.fog_on(mv.current()) else "off"]
 
 func _fog_bar_show() -> void:
@@ -758,16 +760,34 @@ func _fog_bar_show() -> void:
 			c.draw_circle(Vector2(c.size.x - c.size.y / 2.0 if on else c.size.y / 2.0, c.size.y / 2.0), kr, t.bg.fill2 if on else Color.WHITE))
 		sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		return sw
-	var chips := [
-		mv._chip(K.HB(8, [K.center_v(K.L("Fog on this map", t.fb, 13, t.text)), K.center_v(switch.call(Walls.fog_on(mv.current())))]), _fog_switch),
-		mv._chip(K.L("Reveal all", t.fb, 13, t.text), _fog_all.bind(true)),
-		mv._chip(K.L("Hide all", t.fb, 13, t.text), _fog_all.bind(false)),
-		mv._chip(K.HB(8, [K.center_v(K.L("Auto-reveal", t.fb, 13, t.text)), K.center_v(switch.call(mv.auto_reveal()))]), _auto_switch)]
-	chips[0].name = "FogSwitch"
-	chips[1].name = "RevealAll"
-	chips[2].name = "HideAll"
-	chips[3].name = "AutoReveal"
-	chips[3].tooltip_text = "A player walking into a hidden room reveals it for everyone"
+	# FOG: Off · Rooms · Explore (Gabe's fog that lifts as the players see; the user's pick A,
+	# 2026-12-14, mockups/shots/app/explore-fog-options.jpg). Rooms: Reveal all, Hide all,
+	# Auto-reveal; Explore: how much is lifted, and Cover it all again.
+	var rec: Dictionary = mv.current()
+	var mode := "off" if not Walls.fog_on(rec) else ("explore" if Walls.explore_on(rec) else "rooms")
+	var modes := K.HB(6, [K.center_v(K.L("FOG", t.fb, 11, t.text2))])
+	modes.name = "FogSwitch"
+	for m in [["off", "Off"], ["rooms", "Rooms"], ["explore", "Explore"]]:
+		var mc: Control = mv._chip(K.L(m[1], t.fb, 13, t.bg.fill2 if mode == m[0] else t.text), _fog_mode.bind(m[0]), mode == m[0])
+		mc.name = "Fog_" + m[0]
+		modes.add_child(mc)
+	modes.get_child(3).tooltip_text = "The whole map in fog; it lifts wherever the players' tokens see, and stays lifted"
+	var chips := [modes]
+	if mode == "rooms":
+		chips.append_array([
+			mv._chip(K.L("Reveal all", t.fb, 13, t.text), _fog_all.bind(true)),
+			mv._chip(K.L("Hide all", t.fb, 13, t.text), _fog_all.bind(false)),
+			mv._chip(K.HB(8, [K.center_v(K.L("Auto-reveal", t.fb, 13, t.text)), K.center_v(switch.call(mv.auto_reveal()))]), _auto_switch)])
+		chips[1].name = "RevealAll"
+		chips[2].name = "HideAll"
+		chips[3].name = "AutoReveal"
+		chips[3].tooltip_text = "A player walking into a hidden room reveals it for everyone"
+	elif mode == "explore":
+		var cover: Control = mv._chip(K.L("Cover it all again", t.fb, 13, t.text), _cover_all)
+		cover.name = "CoverAll"
+		var seen := K.L("%d%% seen" % roundi(Walls.seen_share(rec) * 100.0), t.fb, 12, t.text2)
+		seen.name = "SeenShare"
+		chips.append_array([K.center_v(seen), cover])
 	var row: Control = K.HB(8, chips)
 	var room: float = mv.size.x - (_strip.size.x if is_instance_valid(_strip) else 0.0) - mv.rail_rect().size.x - 60 * K.S
 	if row.get_combined_minimum_size().x > room:
@@ -801,6 +821,26 @@ func _fog_switch() -> void:
 	_saved()
 	_fog_bar_show()
 	_show_tip("Fog on: the players see only the rooms you reveal." if rec.fog else "Fog off: the players see the whole map.")
+
+# Off · Rooms · Explore.
+func _fog_mode(m: String) -> void:
+	var rec: Dictionary = mv.current()
+	_push()
+	rec["fog"] = m != "off"
+	rec["explore"] = m == "explore"
+	_saved()
+	_fog_bar_show()
+	_show_tip({"off": "Fog off: the players see the whole map.",
+		"rooms": "Fog by rooms: the players see only the rooms you reveal.",
+		"explore": "Explore: the whole map starts in fog. It lifts wherever the players' tokens see (their light, darkvision, or line of sight in daylight) and stays lifted."}[m])
+
+# Explore's fog back over the whole map; it lifts again round the tokens as the players see.
+func _cover_all() -> void:
+	_push()
+	Walls.cover_all(mv.current())
+	_saved()
+	_fog_bar_show()
+	_show_tip("Covered again: the fog lifts as the players see.")
 
 # Auto-reveal (map_view auto_reveal): the DM's own setting, on this device.
 func _auto_switch() -> void:
@@ -1119,6 +1159,11 @@ func undo() -> void:
 	mv.current()["walls"] = was.walls
 	mv.current()["rooms"] = was.rooms
 	mv.current()["fog"] = was.get("fog", false) == true
+	mv.current()["explore"] = was.get("explore", false) == true
+	if was.get("seen") is Dictionary:
+		mv.current()["seen"] = was.seen
+	else:
+		mv.current().erase("seen")
 	mv.current()["light"] = str(was.get("light", "day"))
 	mv.current()["lights"] = was.get("lights", [])
 	mv.current()["dv"] = Walls.dv_mode(was)
@@ -1154,7 +1199,7 @@ func _push() -> void:
 			carried[str(tk.get("id", ""))] = Walls.token_light(tk)
 	_undo.append({"walls": _list().duplicate(true), "rooms": _rooms().duplicate(true), "fog": Walls.fog_on(mv.current()),
 		"light": Walls.place(mv.current()), "lights": Walls.lights_of(mv.current()).duplicate(true), "carried": carried, "dv": Walls.dv_mode(mv.current()),
-		"nogo": Walls.clean_nogo(mv.current().get("nogo", []))})
+		"nogo": Walls.clean_nogo(mv.current().get("nogo", [])), "explore": mv.current().get("explore", false) == true, "seen": mv.current().get("seen")})
 	if _undo.size() > 60:
 		_undo.pop_front()
 

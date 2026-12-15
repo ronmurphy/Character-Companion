@@ -1228,6 +1228,8 @@ static func fog_on(rec: Dictionary) -> bool:
 # The fog as a picture, k pixels a square, over the squares from `from` to `to` (floats): 255
 # hidden, 0 seen. Rebuilt when the rooms change, not every frame.
 static func fog_image(rec: Dictionary, from: Vector2, to: Vector2, k := 8) -> Image:
+	if explore_on(rec):
+		return _explore_image(rec, from, to)
 	var size := (to - from).max(Vector2.ONE)
 	k = clampi(mini(k, int(sqrt(1048576.0 / (size.x * size.y)))), 1, 16)
 	var w := clampi(ceili(size.x * k), 1, 4096)
@@ -1336,6 +1338,142 @@ static func reveal_all(rec: Dictionary, on: bool) -> void:
 	for r in rooms_of(rec):
 		if r is Dictionary:
 			r["shown"] = on
+
+# ---------- Explore: a fog that lifts as the players see (Gabe, the DM, 2026-12-14: "a way to make
+# the entire map a fog, and only the player's lights is seen, or in the case of dark vision, a small
+# radius, like a fog of war, that is uncovered as the players move ... the dm would not need to
+# 'erase' that fog"; the user's pick A of mockups/shots/app/explore-fog-options.jpg) ----------
+# rec.explore, with the fog on: the whole map starts fogged (the rooms' reveals aren't used), and
+# what any player's token sees lifts it for everyone, for good. What a token sees: its line of sight
+# past the walls; in the dark only where a light falls or its darkvision (or night eyes) reaches.
+# rec.seen: the lifted cells, SEEN_K to a square's side: {"c0", "r0" (the first cell's square), "w",
+# "h" (cells), "d": base64 of the deflated bytes, 1 lifted}. The host lifts it (TableNet).
+
+const SEEN_K := 2
+
+static func explore_on(rec: Dictionary) -> bool:
+	return fog_on(rec) and rec.get("explore", false) == true
+
+# The map picture's edges in squares, from its grid: [from, to].
+static func grid_span(rec: Dictionary) -> Array:
+	var g = rec.get("grid", {})
+	if not (g is Dictionary) or float(g.get("w", 0.0)) <= 0.0 or float(g.get("h", 0.0)) <= 0.0:
+		return [Vector2.ZERO, Vector2(36, 24)]
+	var sq := Vector2(float(g.w), float(g.h))
+	var o := Vector2(float(g.get("x", 0.0)), float(g.get("y", 0.0)))
+	return [-o / sq, (Vector2.ONE - o) / sq]
+
+# The lifted cells: {"c0", "r0", "w", "h", "b": a byte a cell, 1 lifted}; none yet: {}.
+static func seen_cells(rec: Dictionary) -> Dictionary:
+	var s = rec.get("seen")
+	if not (s is Dictionary):
+		return {}
+	var w := int(s.get("w", 0))
+	var h := int(s.get("h", 0))
+	if w <= 0 or h <= 0 or w * h > 4194304:
+		return {}
+	var raw := Marshalls.base64_to_raw(str(s.get("d", "")))
+	var b := raw.decompress(w * h, FileAccess.COMPRESSION_DEFLATE) if raw.size() > 0 else PackedByteArray()
+	if b.size() != w * h:
+		return {}
+	return {"c0": int(s.get("c0", 0)), "r0": int(s.get("r0", 0)), "w": w, "h": h, "b": b}
+
+# A seen from the table, as kept: its own keys only, a sane size ({} none).
+static func clean_seen(sn) -> Dictionary:
+	if not (sn is Dictionary) or not sn.has("d"):
+		return {}
+	var d := str(sn.d)
+	if d.length() > 2000000:
+		return {}
+	return {"c0": int(sn.get("c0", 0)), "r0": int(sn.get("r0", 0)), "w": clampi(int(sn.get("w", 0)), 0, 2048), "h": clampi(int(sn.get("h", 0)), 0, 2048), "d": d}
+
+# How much of the map is lifted, 0..1 (the DM's bar, the agent's summary).
+static func seen_share(rec: Dictionary) -> float:
+	var c := seen_cells(rec)
+	if c.is_empty():
+		return 0.0
+	var n := 0
+	for v in c.b:
+		n += 1 if v != 0 else 0
+	return float(n) / c.b.size()
+
+# The DM's "Cover it all again".
+static func cover_all(rec: Dictionary) -> void:
+	rec.erase("seen")
+
+# Lifts the fog where these see now. seers: [{"at": Vector2 (squares: the token's middle), "eyes":
+# how far it sees in the dark (squares: its darkvision, else night eyes)}]; lights: MapShade.
+# light_list's ({"at", "bright", "dim"} in squares). True when more was lifted.
+static func lift(rec: Dictionary, seers: Array, lights: Array) -> bool:
+	if seers.is_empty():
+		return false
+	var span := grid_span(rec)
+	var c0 := floori(span[0].x)
+	var r0 := floori(span[0].y)
+	var w := clampi((ceili(span[1].x) - c0) * SEEN_K, 1, 2048)
+	var h := clampi((ceili(span[1].y) - r0) * SEEN_K, 1, 2048)
+	var old := seen_cells(rec)
+	var b := PackedByteArray()
+	var moved: bool = old.is_empty() or old.c0 != c0 or old.r0 != r0 or old.w != w or old.h != h
+	if moved:
+		b.resize(w * h)
+		b.fill(0)
+		if not old.is_empty():  # the grid moved: what was lifted stays lifted where it still falls
+			for y in int(old.h):
+				for x in int(old.w):
+					var nx := x + (int(old.c0) - c0) * SEEN_K
+					var ny := y + (int(old.r0) - r0) * SEEN_K
+					if old.b[y * int(old.w) + x] != 0 and nx >= 0 and ny >= 0 and nx < w and ny < h:
+						b[ny * w + nx] = 1
+	else:
+		b = old.b
+	var from := Vector2(c0, r0)
+	var to := from + Vector2(w, h) / SEEN_K
+	var walls := of(rec)
+	var wk := walls.hash()
+	var light := light_image(walls, place(rec), lights, from, to, SEEN_K)  # null in daylight
+	var lb := light.get_data() if light != null and light.get_width() == w and light.get_height() == h else PackedByteArray()
+	var reach := (to - from).length() + 2.0
+	var k := Vector2(SEEN_K, SEEN_K)
+	var more := false
+	for sr in seers:
+		var at: Vector2 = sr.at
+		var los := PackedByteArray()
+		los.resize(w * h)
+		los.fill(0)
+		los = _fill(los, w, h, [_poly_kept(walls, wk, at, reach)], from, k, 255)
+		var near := PackedByteArray()
+		near.resize(w * h)
+		near.fill(0)
+		near = _fill(near, w, h, [_poly_kept(walls, wk, at, maxf(0.5, float(sr.get("eyes", 0.0))))], from, k, 255)
+		var dark := light != null and lb.is_empty()  # the dark, but its picture didn't fit: only the near part
+		for i in w * h:
+			if b[i] == 0 and (near[i] != 0 or (los[i] != 0 and not dark and (lb.is_empty() or lb[i] != DARK))):
+				b[i] = 1
+				more = true
+	if more or (moved and not old.is_empty()):
+		rec["seen"] = {"c0": c0, "r0": r0, "w": w, "h": h, "d": Marshalls.raw_to_base64(b.compress(FileAccess.COMPRESSION_DEFLATE))}
+	return more
+
+# The fog as Explore has it, as fog_image: 255 still fogged, 0 lifted.
+static func _explore_image(rec: Dictionary, from: Vector2, to: Vector2) -> Image:
+	var p := _pic_size(from, to, SEEN_K * 2)
+	var data := PackedByteArray()
+	data.resize(p.w * p.h)
+	data.fill(255)
+	var c := seen_cells(rec)
+	if not c.is_empty():
+		var cb: PackedByteArray = c.b
+		var cw := int(c.w)
+		for y in p.h:
+			var cy := floori((from.y + (y + 0.5) / p.k.y - int(c.r0)) * SEEN_K)
+			if cy < 0 or cy >= int(c.h):
+				continue
+			for x in p.w:
+				var cx := floori((from.x + (x + 0.5) / p.k.x - int(c.c0)) * SEEN_K)
+				if cx >= 0 and cx < cw and cb[cy * cw + cx] != 0:
+					data[y * p.w + x] = 0
+	return Image.create_from_data(p.w, p.h, false, Image.FORMAT_L8, data)
 
 # Room i's own area as plain polygons to fill: its outline less its holes and the rooms inside it.
 # Each hole is cut with a hair-thin slit up out of the room, so no polygon left has a hole (a
