@@ -128,6 +128,8 @@ static func catch_up(storage) -> void:
 	if _caught or storage == null or not storage.backup:
 		return
 	_caught = true
+	# A copy that couldn't be written (no All files access yet, a folder a former install made) is
+	# tried again the next time the list opens, as after Settings (Codex's review, 2026-12-15).
 	for f in DirAccess.get_files_at(storage.dir):
 		if not f.ends_with(".dndv.json"):
 			continue
@@ -135,13 +137,20 @@ static func catch_up(storage) -> void:
 		if ch == null:
 			continue
 		if not FileAccess.file_exists(_file(str(ch.id))):
-			keep(ch)
+			if not keep(ch):
+				_caught = false
 		else:
 			_pic_sync(str(ch.id))  # a picture downloaded after the last save
 	if FileAccess.file_exists(dm_path) and not FileAccess.file_exists(_file("dm")):
 		var dm = JSON.parse_string(FileAccess.get_file_as_string(dm_path))
-		if dm is Dictionary:
-			keep(dm)
+		if dm is Dictionary and not keep(dm):
+			_caught = false
+
+# A portrait downloaded after the character's copy was written (an import's, core/portraits.gd):
+# into the copy too, not only at the next save (Codex's review, 2026-12-15).
+static func pic_came(id: String) -> void:
+	if id != "" and FileAccess.file_exists(_file(id)) and id in _mine_ids():
+		_pic_sync(id)
 
 # The copies that aren't on this device: [{ch, name, saved (unix time), dm}], characters by name,
 # the DM's last.

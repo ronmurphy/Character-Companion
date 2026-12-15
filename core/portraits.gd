@@ -117,5 +117,7 @@ func _on_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArr
 
 func _finish(ok: bool) -> void:
 	var id: String = _queue.pop_front()[0]
+	if ok:
+		load("res://core/backup.gd").pic_came(id)  # the copy for after an uninstall gets it too
 	finished.emit(id, ok)
 	_next()

@@ -5318,10 +5318,15 @@ func _saved() -> void:
 	if save_cb.is_valid() and (oid == 0 or is_instance_id_valid(oid)):
 		save_cb.call()
 	elif is_dm_profile(ch):
-		var f := FileAccess.open(load("res://ui/dm_home.gd").PATH, FileAccess.WRITE)
+		var path: String = load("res://ui/dm_home.gd").PATH
+		var f := FileAccess.open(path, FileAccess.WRITE)
 		if f != null:
 			f.store_string(JSON.stringify(ch, "\t"))
 			f.close()
+			# The copy for after an uninstall too, as DM Home's own save (Codex's review, 2026-12-15:
+			# back at DM Home with the table running, the moves reached dm.json only).
+			if path == "user://dm.json":
+				load("res://core/backup.gd").keep(ch)
 	elif str(ch.get("id", "")) != "":
 		load("res://core/storage.gd").new().save(ch)
 

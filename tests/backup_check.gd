@@ -189,5 +189,41 @@ func _initialize() -> void:
 	st.save(_char("42", "Eri"))
 	ok("7. the next save writes over this install's own copy", Array(DirAccess.get_files_at(earlier)).filter(func(f): return f.ends_with(".dndv.json")).size() == 1)
 
+	# ---- 8. Codex's review, 2026-12-15 ----
+	# A catch-up that couldn't write (no All files access yet) tries again when the list next opens.
+	var good_dir := Backup.dir
+	var blocker := out.path_join("not_a_folder")
+	var bf := FileAccess.open(blocker, FileAccess.WRITE)
+	bf.store_string("x")
+	bf.close()
+	Backup.dir = blocker.path_join("Characters")  # under a file: nothing can be written
+	var late2 := Storage.new(out.path_join("late2"))
+	late2.save(_char("60", "Tamsin"))
+	late2.backup = true
+	Backup._caught = false
+	Backup.catch_up(late2)
+	ok("8. a catch-up that couldn't write isn't done", Backup._caught == false)
+	Backup.dir = good_dir
+	Backup.catch_up(late2)
+	ok("8. …so the next one makes Tamsin's copy", FileAccess.file_exists(Backup.folder().path_join("60.dndv.json")) and Backup._caught)
+	# A portrait downloaded after the copy (an import's) goes into the copy too.
+	st.save(_char("44", "Rook"))
+	ok("8. Rook's copy, no picture yet", FileAccess.file_exists(Backup.folder().path_join("44.dndv.json")) and not FileAccess.file_exists(Backup.folder().path_join("44.img")))
+	img.save_png(Portraits.path_for("44"))
+	var pd = Portraits.new()
+	pd._queue = [["44", "https://example.invalid/rook.png"]]
+	pd._finish(true)
+	ok("8. the download done: the copy has the picture", FileAccess.file_exists(Backup.folder().path_join("44.img")))
+	pd.free()
+	# The DM's table saves after the map screen closed (back at DM Home): the copy follows.
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.save_cb = Callable()
+	net.ch = {"id": "dm", "kind": "dm", "maps": [{"map": "cave.png", "tokens": [{"id": "g1", "name": "Goblin", "c": 7, "r": 3}]}]}
+	net._saved()
+	var dmc = JSON.parse_string(FileAccess.get_file_as_string(Backup.folder().path_join("dm.dndv.json")))
+	ok("8. a move at the table with the map closed: the DM's copy has it", dmc is Dictionary and int(dmc.maps[0].tokens[0].c) == 7, dmc)
+	DirAccess.remove_absolute("user://dm.json")
+
 	print("backup: %d failed" % fails)
 	quit(1 if fails else 0)
