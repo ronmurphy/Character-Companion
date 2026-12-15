@@ -447,6 +447,11 @@ func _cond_text(e: Dictionary) -> String:
 	var parts := []
 	for c in e.get("conds", []):
 		parts.append(short_cond(str(c.n)) + ((" %d" % int(c.left)) if int(c.get("left", -1)) > 0 else ""))
+	# The Help action on them (core/fight.gd help_add): a foe distracted, an ally's check.
+	for h in e.get("help", []) if e.get("help") is Array else []:
+		parts.append("%s's Help" % str(h.get("name", "?")))
+	if e.get("help_check") is Array and not (e.help_check as Array).is_empty():
+		parts.append("Helped")
 	return " · ".join(parts)
 
 func _down(e: Dictionary) -> bool:
@@ -1447,6 +1452,9 @@ func _action_list() -> void:
 	flow.add_child(_dim(_chip("Cast a spell ›", _spell_list.bind("action"), true, 14), "cast"))
 	_grapple_chips(flow)
 	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search"]:
+		if a == "Help" and net.in_fight() and not net.my_entry().is_empty():
+			flow.add_child(_dim(_chip("Help ›", _help_list, false, 14), "action"))  # an ally's advantage
+			continue
 		flow.add_child(_dim(_chip(a, mark.bind("action", a), false, 14), "action"))
 	var why_a: String = net.act_block("attack")
 	if why_a != "" and net.act_block("action") != "":
@@ -1483,6 +1491,8 @@ func _action_list() -> void:
 		if bu is Dictionary and str(bu.get("turn", "")) == "action":
 			said = _bonus_undo()  # a potion drunk with the Action: back in the pack, its healing gone
 		_grapple_undo(tu)
+		if "Help" in tu.did and net.in_fight() and not net.my_entry().is_empty():
+			net.fight_op({"op": "help_off", "by": str(net.my_entry().id)})  # the ally's advantage goes too
 		tu.attacks = 0
 		tu.action = false
 		tu.did = tu.did.filter(func(x): return x.begins_with("Bonus:") or x == "Stood up")
@@ -1493,6 +1503,114 @@ func _action_list() -> void:
 			_bonus_toast("Not used after all", said)]
 	# Not after a real roll (the turn lock: roll, undo, roll again); the DM's +1 attack is for a mis-tap.
 	_popup("Your action", body, [undo] if (int(tu.get("attacks", 0)) > 0 or tu.get("action", false)) and int(tu.get("rolls", 0)) == 0 else [])
+
+# Help (both years' free rules; my pick A of mockups/shots/app/help-action-options.jpg, 2026-12-15):
+# an ally gets advantage, kept in the fight until your next turn starts (core/fight.gd help_add).
+# An attack: a foe within 5 ft of you, picked as an attack aims; 2014 then the ally you aid (their
+# first attack on it), 2024 any ally's next attack on it. A check: the ally; 2024 then one of your
+# skills. Their device says so; their roll shows "Advantage (Holt's Help)" and uses it up.
+func _help_list() -> void:
+	if _blocked("action"):
+		return
+	var y14 := Bonus.rules(ch) == "2014"
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	flow.add_child(_chip("An attack ›", _help_attack, true, 14))
+	flow.add_child(_chip("A check ›", _help_check_ally, true, 14))
+	var body := [K.L("An ally gets advantage, until your next turn starts.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow,
+		K.L("An attack: a foe within 5 ft of you. %s" % ("The ally you pick has advantage on their first attack on it." if y14 else "The next attack on it by any ally has advantage."), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+		K.L("A check: %s" % ("the ally's next check, for the task you help with." if y14 else "the ally's next check with one of your skills."), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]
+	_popup("Help with what?", body, [["Just mark it", _help_mark]], false)
+
+# Help marked only, as before (no map to pick the foe on, or the table says how).
+func _help_mark() -> void:
+	if _blocked("action"):
+		return
+	net.turn_use("action", "Help")
+	_close_pop()
+
+func _help_attack() -> void:
+	_close_pop()
+	var r: Dictionary = await TargetPick.ask(get_tree(), t, "Help", 5, 5, "", "Which foe are you distracting?")
+	if r.has("skip"):
+		_help_mark()
+		return
+	if str(r.get("id", "")) == "":
+		return  # closed, or nobody in particular
+	var foe := {"id": str(r.id), "name": str(r.get("name", "it"))}
+	if Bonus.rules(ch) == "2014":
+		_help_ally("Whose attack on %s are you helping?" % foe.name, func(al: Dictionary): _help_send("attack", foe, al))
+	else:
+		_help_send("attack", foe, {})
+
+func _help_check_ally() -> void:
+	_help_ally("Whose check are you helping?", func(al: Dictionary):
+		if Bonus.rules(ch) == "2014":
+			_help_send("check", al, {})
+		else:
+			_help_skill(al))
+
+# The others in the fight on players' devices: who Help can be for.
+func _help_allies() -> Array:
+	var me := str(net.my_entry().get("id", ""))
+	return net.fight.get("list", []).filter(func(e): return e is Dictionary and str(e.get("dev", "")) != "" and str(e.get("id", "")) != me)
+
+func _help_ally(q: String, fn: Callable) -> void:
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	for e in _help_allies():
+		flow.add_child(_chip(str(e.get("name", "?")), fn.bind(e), true, 14))
+	var body: Array = [flow]
+	if flow.get_child_count() == 0:
+		body = [K.L("Nobody else in this fight plays from a device.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]
+	_popup(q, body, [["Just mark it", _help_mark]], false)
+
+# 2024: one of your skill proficiencies; their next check with it has advantage.
+func _help_skill(al: Dictionary) -> void:
+	var sh = _sheet()
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	for sk in (sh.s.get("skills", []) if sh != null else []):
+		if sk is Dictionary and float(sk.get("prof", 0)) >= 1:
+			flow.add_child(_chip(str(sk.get("name", "")), _help_send.bind("check", al, {}, str(sk.get("name", ""))), true, 14))
+	flow.add_child(_chip("A tool you know", _help_send.bind("check", al, {}, ""), false, 14))
+	_popup("Which of your skills?", [K.L("%s's next check with it has advantage." % str(al.get("name", "Their")), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow], [], false)
+
+# tgt: the foe ({id, name}, kind "attack") or the ally's entry (kind "check"); ally: 2014's ally for
+# an attack, {} for any ally; skill: 2024's for a check.
+func _help_send(kind: String, tgt: Dictionary, ally: Dictionary, skill := "") -> void:
+	if _blocked("action"):
+		return
+	var me: Dictionary = net.my_entry()
+	if me.is_empty() or not net.in_fight():
+		return
+	var mine := str(me.get("name", "?"))
+	net.fight_op({"op": "help", "kind": kind, "id": str(tgt.get("id", "")), "by": str(me.get("id", "")), "for": str(ally.get("id", "")), "skill": skill})
+	var devs := []
+	var told := ""
+	var said := ""
+	var sk := (skill + " ") if skill != "" else ""
+	if kind == "check":
+		devs = [str(tgt.get("dev", ""))]
+		told = "%s helps you: advantage on your next %scheck, until %s's next turn." % [mine, sk, mine]
+		said = "%s has advantage on their next %scheck, until your next turn." % [str(tgt.get("name", "?")), sk]
+	elif not ally.is_empty():
+		devs = [str(ally.get("dev", ""))]
+		told = "%s helps you: advantage on your first attack on %s, until %s's next turn." % [mine, str(tgt.get("name", "it")), mine]
+		said = "%s's first attack on %s has advantage, until your next turn." % [str(ally.get("name", "?")), str(tgt.get("name", "it"))]
+	else:
+		for e in _help_allies():
+			if not (str(e.dev) in devs):
+				devs.append(str(e.dev))
+		told = "%s is distracting %s: the next attack on it by one of you has advantage, until %s's next turn." % [mine, str(tgt.get("name", "it")), mine]
+		said = "The next attack on %s by one of your allies has advantage, until your next turn." % str(tgt.get("name", "it"))
+	net.help_tell(devs, told)
+	net.turn_use("action", "Help")
+	_close_pop()
+	_bonus_toast("Help", said)
 
 # Haste's extra action (both years): one weapon attack, Dash, Disengage, Hide, or Use an Object
 # (2024: Utilize). The attack adds one to the turn's attacks (core/table_net.gd act_block).

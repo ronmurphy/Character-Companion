@@ -293,7 +293,9 @@ static func remove(f: Dictionary, id: String, keep_out := false, skip: Array = [
 			if int(f.get("round", 0)) > 0:
 				f.round = int(f.round) + 1
 		f.cur = nxt
+		help_end(f, nxt)  # their turn starts: their Help is over
 	f.list.remove_at(i)
+	help_end(f, id)  # out of the fight: their Help with it
 
 # Who takes turns: rolled, and not a monster that's down (skip: ids of tokens at 0 HP).
 static func _turn_takers(f: Dictionary, skip: Array) -> Array:
@@ -332,6 +334,7 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 		f.round = int(f.round) + 1
 		out.new_round = true
 	f.cur = nxt
+	help_end(f, nxt)
 	return out
 
 # The start of a monster's turn (e: its entry): its legendary actions come back, and each spent
@@ -373,6 +376,58 @@ static func set_cond(f: Dictionary, id: String, n: String, on: bool, left := -1)
 	if on and not had:
 		e.conds.append({"n": n, "left": left})
 	return true
+
+# The Help action (both years' free rules; ui/turn_ui.gd _help_list), kept in the fight so every
+# device sees it, until the helper's next turn starts (next, remove, help_end).
+# On the foe's entry, "help": [{by, name, for}]: the next attack on it has advantage; for is the
+# ally's entry id (2014: the ally you aid, their first attack on it), "" for any ally (2024).
+# On the ally's entry, "help_check": [{by, name, skill}]: their next check has advantage; skill is
+# the helper's (2024), "" for any check (2014: the task you help with, the DM's call).
+static func help_add(f: Dictionary, id: String, field: String, rec: Dictionary) -> bool:
+	var e := entry(f, id)
+	if e.is_empty() or not (field in ["help", "help_check"]):
+		return false
+	var list: Array = e.get(field, []) if e.get(field) is Array else []
+	list = list.filter(func(x): return x is Dictionary and str(x.get("by", "")) != str(rec.get("by", "")))
+	list.append(rec)
+	e[field] = list
+	return true
+
+# One helper's Help on that entry, used (the first attack on the foe, the ally's next check).
+static func help_use(f: Dictionary, id: String, field: String, by: String) -> bool:
+	var e := entry(f, id)
+	if e.is_empty() or not (e.get(field) is Array):
+		return false
+	var n: int = e[field].size()
+	e[field] = (e[field] as Array).filter(func(x): return x is Dictionary and str(x.get("by", "")) != by)
+	if (e[field] as Array).is_empty():
+		e.erase(field)
+	return e.get(field, []).size() != n
+
+# Every Help by one helper, gone: their turn starts, they leave, or "Not used after all".
+static func help_end(f: Dictionary, by: String) -> bool:
+	var any := false
+	for e in f.get("list", []):
+		for field in ["help", "help_check"]:
+			if e is Dictionary and e.get(field) is Array:
+				any = help_use(f, str(e.get("id", "")), field, by) or any
+	return any
+
+# The Help that counts for me (my entry's id) on this foe's entry, {} when none: not my own, and
+# for me or for any ally.
+static func help_for(e: Dictionary, me: String) -> Dictionary:
+	for x in e.get("help", []) if e.get("help") is Array else []:
+		if x is Dictionary and str(x.get("by", "")) != me and str(x.get("for", "")) in ["", me]:
+			return x
+	return {}
+
+# The Help on my next check (my entry), {} when none; skill: the check's skill ("" an ability
+# check, which a skill's Help doesn't count for).
+static func help_check_for(e: Dictionary, skill: String) -> Dictionary:
+	for x in e.get("help_check", []) if e.get("help_check") is Array else []:
+		if x is Dictionary and (str(x.get("skill", "")) == "" or str(x.skill).to_lower() == skill.to_lower()):
+			return x
+	return {}
 
 # A player's sheet says which conditions they have: rounds kept for those already there.
 static func sheet_conds(f: Dictionary, id: String, names: Array) -> bool:

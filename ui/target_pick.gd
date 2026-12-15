@@ -73,11 +73,12 @@ static func wanted(tree: SceneTree) -> bool:
 # max_ft: how far it reaches at all (a bow's long range); your target further than that gets the
 # out-of-reach row. why: a line under the question (an enemy beside you: threat_near). {id, name},
 # {cancel}, {cancel, move} (Move first), or {skip}.
-static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_ft := -1, why := "") -> Dictionary:
+static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_ft := -1, why := "", question := "") -> Dictionary:
 	if not wanted(tree):
 		return {"skip": true}
 	var p = load("res://ui/target_pick.gd").new()
 	p._why = why
+	p._question = question
 	if not p.setup(tree, theme, what, reach_ft, max_ft):
 		p.free()
 		return {"skip": true}
@@ -103,6 +104,7 @@ static func ask_from(tree: SceneTree, theme: Dictionary, what: String, from_id: 
 
 var _from := ""  # a summoned weapon's token id: distances from it, and it's its target, not yours
 var _why := ""  # a line under the question (ask's why)
+var _question := ""  # its own question (Help: "Which foe are you distracting?"), else who you're attacking
 
 # The table's tokens: the map's on screen when there is one, else the net's copy.
 func _find(tree: SceneTree) -> void:
@@ -275,7 +277,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	add_child(dim)
 	K.on_tap(dim, _finish.bind({"cancel": true}))
 	# Its top drags it, and it stays where it's put (the user, 2026-12-10; ui/kit.gd drag_keep).
-	var head := K.VB(4, [K.grip(t), K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.L("Who does it go for?" if from_id != "" else "Who are you attacking?", t.fh, 18, t.text)])
+	var head := K.VB(4, [K.grip(t), K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.L(_question if _question != "" else ("Who does it go for?" if from_id != "" else "Who are you attacking?"), t.fh, 18, t.text)])
 	head.name = "Grip"
 	if _why != "":
 		var why := K.L(_why, t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})

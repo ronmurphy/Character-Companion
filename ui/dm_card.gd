@@ -986,6 +986,9 @@ static func player(mv, tk: Dictionary, field: LineEdit, look: Control, close: Co
 	var conds := []
 	for cd in e.get("conds", []):
 		conds.append(str(cd.n) + ((" · %d rounds" % int(cd.left)) if int(cd.get("left", -1)) > 0 else ""))
+	# A player's Help on it (core/fight.gd help_add): the next attack on it has advantage.
+	for h in e.get("help", []) if e.get("help") is Array else []:
+		conds.append("%s's Help: the next attack on it has advantage" % str(h.get("name", "?")))
 	if conds.size():
 		col.add_child(K.L("CONDITIONS", t.fb, 10, t.text2))
 		col.add_child(K.L("  ·  ".join(conds), t.fb, 13, Color("#e0a050") if t.bg.fill.get_luminance() < 0.5 else Color("#9a5a14"), HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))

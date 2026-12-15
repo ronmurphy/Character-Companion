@@ -1017,6 +1017,13 @@ func _buff_in(from: String, r) -> void:
 		get_tree().call_group("cc_sheets", "outside_hit", 0)
 	say("buff", "%s's %s: %s%s" % [rec.by if rec.by != "" else "A player", name, IP.text_of(ch, rec).get_slice(" (from", 0), (" " + said) if said != "" else ""], 10.0)
 
+# The Help action (ui/turn_ui.gd _help_list): the allies it's for hear it on their own device
+# ("Holt helps you: …"); the advantage itself is in the fight (Fight.help_add).
+func help_tell(devs: Array, text: String) -> void:
+	for d in devs:
+		if str(d) != "" and str(d) != device_id():
+			_route(str(d), {"t": "helped", "text": text.substr(0, 200)})
+
 func opp_ask(to_dev: String, q: Dictionary) -> void:
 	_route(to_dev, {"t": "opp_ask", "q": q})
 
@@ -1075,6 +1082,10 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			opp_answered.emit({"id": str(m.get("id", "")), "yes": m.get("yes", false) == true})
 		"buff":
 			_buff_in(from, m.get("rec"))
+		"helped":
+			# Another player's Help for this one (help_tell).
+			if in_fight() and not ch.is_empty() and not is_dm_profile(ch):
+				say("help", str(m.get("text", "")).substr(0, 200), 10.0)
 		"buff_end":
 			var gone: Array = load("res://core/item_play.gd").end_spell(ch, str(m.get("spell", "")).substr(0, 60), from) if not ch.is_empty() else []
 			if gone.size():
@@ -2920,6 +2931,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			_keep_undo()
 			fight.cur = id
 			fight.round = maxi(1, int(fight.get("round", 0)))
+			Fight.help_end(fight, id)  # their turn starts: their Help is over
 			e.erase("reacted")
 			_fight_log("The DM made it %s's turn." % str(e.get("name", "?")))
 			_turn_start(e)
@@ -3003,6 +3015,40 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if not dm_ok:
 				return
 			Fight.move_to(fight, id, int(op.get("to", 0)))
+		"help":
+			# The Help action (ui/turn_ui.gd _help_list): id the foe (kind "attack") or the ally
+			# (kind "check"), by the helper's entry, sent by the helper's own device (or the DM's).
+			var by := str(op.get("by", "")).left(40)
+			var be: Dictionary = Fight.entry(fight, by)
+			if e.is_empty() or be.is_empty() or by == id or not (dm_ok or (from != "" and str(be.get("dev", "")) == from)):
+				return
+			var check := str(op.get("kind", "")) == "check"
+			var rec := {"by": by, "name": str(be.get("name", "?")).substr(0, 40)}
+			if check:
+				rec["skill"] = str(op.get("skill", "")).substr(0, 30)
+			else:
+				rec["for"] = str(op.get("for", "")).left(40)
+			Fight.help_add(fight, id, "help_check" if check else "help", rec)
+			var to_n := str(Fight.entry(fight, str(rec.get("for", ""))).get("name", "")) if not check else ""
+			if check:
+				_fight_log("%s helps %s: advantage on their next %scheck." % [rec.name, str(e.get("name", "?")), (str(rec.skill) + " ") if str(rec.skill) != "" else ""])
+			elif to_n != "":
+				_fight_log("%s distracts %s: %s's first attack on it has advantage." % [rec.name, str(e.get("name", "?")), to_n])
+			else:
+				_fight_log("%s distracts %s: the next attack on it by an ally has advantage." % [rec.name, str(e.get("name", "?"))])
+		"help_used":
+			# The roll it counted for: the foe's first attack (kind "attack"), the ally's check.
+			if e.is_empty() or not (dm_ok or _dev_in(fight, from)):
+				return
+			if not Fight.help_use(fight, id, "help_check" if str(op.get("kind", "")) == "check" else "help", str(op.get("by", "")).left(40)):
+				return
+		"help_off":
+			# The helper's "Not used after all": their Help is taken back.
+			var hb: Dictionary = Fight.entry(fight, str(op.get("by", "")).left(40))
+			if hb.is_empty() or not (dm_ok or (from != "" and str(hb.get("dev", "")) == from)):
+				return
+			if not Fight.help_end(fight, str(hb.id)):
+				return
 		"reacted":
 			# A reaction spent: a monster's by the DM (an opportunity attack, ui/opp_card.gd), a player's
 			# by their own device (use_reaction); in the fight, so every map knows: the DM's stops
