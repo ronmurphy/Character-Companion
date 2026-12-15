@@ -1456,6 +1456,8 @@ func _action_list() -> void:
 			flow.add_child(_dim(_chip("Help ›", _help_list, false, 14), "action"))  # an ally's advantage
 			continue
 		flow.add_child(_dim(_chip(a, mark.bind("action", a), false, 14), "action"))
+	if net.in_fight() and not _downed().is_empty():
+		flow.add_child(_dim(_chip("Stabilize ›", _stable_list, false, 14), "action"))  # someone's down
 	var why_a: String = net.act_block("attack")
 	if why_a != "" and net.act_block("action") != "":
 		body.append(K.L(why_a, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -1550,6 +1552,65 @@ func _help_check_ally() -> void:
 			_help_send("check", al, {})
 		else:
 			_help_skill(al))
+
+# Stabilize (both years' free rules; my pick A of mockups/shots/app/stabilize-options.jpg,
+# 2026-12-15): a DC 10 Wisdom (Medicine) check from your sheet with your action (2024: the Help
+# action); on a success the downed one is Stable on their own device (core/table_net.gd send_stable).
+func _downed() -> Array:
+	return _help_allies().filter(func(e): return str(_player_death(e).get("state", "")) == "down")
+
+func _stable_list() -> void:
+	if _blocked("action"):
+		return
+	_stable_pick("Stabilize who?", "A Wisdom (Medicine) check, DC 10, with your action%s." % (" (the Help action)" if Bonus.rules(ch) == "2024" else ""), _stable_roll)
+
+func _stable_pick(q: String, note: String, fn: Callable) -> bool:
+	var down := _downed()
+	if down.is_empty():
+		net.say("turn", "Nobody in this fight is down.", 3.0)
+		return false
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	for e in down:
+		var pd := _player_death(e)
+		flow.add_child(_chip("%s · %s" % [str(e.get("name", "?")), Play.death_count(int(pd.get("success", 0)), int(pd.get("fail", 0)))], fn.bind(e), true, 14))
+	_popup(q, [K.L(note, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow], [], false)
+	return true
+
+func _stable_roll(e: Dictionary) -> void:
+	if _blocked("action"):
+		return
+	var sh = _sheet()
+	if sh == null:
+		return
+	_close_pop()
+	var med := {}
+	for sk in sh.s.get("skills", []):
+		if sk is Dictionary and str(sk.get("id", "")) == "medicine":
+			med = sk
+	var nm := str(e.get("name", "?"))
+	var r: Array = await sh._d20("check", "wis", int(med.get("total", 0)), "Medicine: stabilize %s (DC 10)" % nm, "", {"adv": med.get("advFrom", []), "dis": med.get("disFrom", [])})
+	if r.is_empty():
+		return
+	net.turn_use("action", "Help" if Bonus.rules(ch) == "2024" else "Stabilize")
+	net.turn["rolls"] = int(net.turn.get("rolls", 0)) + 1  # rolled: the turn lock, as an attack's roll
+	var won := int(r[1]) >= 10
+	if won:
+		net.send_stable(str(e.get("dev", "")), net.char_name(ch), "Medicine %d vs DC 10" % int(r[1]))
+	else:
+		net.log_put({"k": "fight", "text": "%s tried to stabilize %s: Medicine %d, DC 10." % [net.char_name(ch), nm, int(r[1])], "at": Time.get_unix_time_from_system()})
+	sh._toast("Stabilize %s" % nm, r[3] + [[r[0], sh.t.text], ["%s is stable: no more death saves." % nm if won else "Not this time (DC 10).", sh.t.success if won else sh.t.danger]], [[str(r[1]), sh.t.text]])
+	net.turn_changed.emit()
+
+# Spare the Dying, cast from the sheet (ui/sheet.gd _cast): one who's down becomes Stable, no roll
+# (2014: touch; 2024: 15 ft, more at higher levels). False when nobody is.
+func spare_the_dying() -> bool:
+	if net == null or not net.in_fight():
+		return false
+	return _stable_pick("Spare the Dying: who?", "They become Stable, no roll (%s)." % ("touch" if Bonus.rules(ch) == "2014" else "within 15 ft; farther at levels 5, 11 and 17"), func(e: Dictionary):
+		_close_pop()
+		net.send_stable(str(e.get("dev", "")), net.char_name(ch), "Spare the Dying"))
 
 # The others in the fight on players' devices: who Help can be for.
 func _help_allies() -> Array:

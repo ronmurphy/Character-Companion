@@ -1030,6 +1030,27 @@ func _buff_in(from: String, r) -> void:
 		get_tree().call_group("cc_sheets", "outside_hit", 0)
 	say("buff", "%s's %s: %s%s" % [rec.by if rec.by != "" else "A player", name, IP.text_of(ch, rec).get_slice(" (from", 0), (" " + said) if said != "" else ""], 10.0)
 
+# Stabilize (a DC 10 Wisdom (Medicine) check) or Spare the Dying, from another player (ui/turn_ui.gd
+# _stable_list, spare_the_dying; both years' free rules): the downed player's own device makes them
+# Stable (three successes: no more death saves, still at 0 HP). Waits for a device that's away.
+func send_stable(dev: String, by: String, how: String) -> void:
+	if dev != "":
+		_route(dev, {"t": "stable", "by": by.substr(0, 40), "how": how.substr(0, 60)})
+
+func _stable_in(by: String, how: String) -> void:
+	if ch.is_empty() or is_dm_profile(ch):
+		return
+	var Play = load("res://core/play.gd")
+	if Play.death_state(ch) != "down":
+		return  # healed meanwhile, stable already, or dead
+	Play.set_death_saves(ch, 3, 0)
+	_saved()
+	log_put({"k": "fight", "text": "%s stabilized %s%s." % [by if by != "" else "A friend", char_name(ch), (" (%s)" % how) if how != "" else ""], "at": Time.get_unix_time_from_system()})
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s stabilized you" % (by if by != "" else "A friend"), "No more death saves. You're still unconscious at 0 HP, until someone heals you.", false)
+	turn_changed.emit()
+
 # The Help action (ui/turn_ui.gd _help_list): the allies it's for hear it on their own device
 # ("Holt helps you: …"); the advantage itself is in the fight (Fight.help_add).
 func help_tell(devs: Array, text: String) -> void:
@@ -1068,7 +1089,7 @@ func _route(device: String, m: Dictionary) -> void:
 # who's away (their phone asleep), like a note, and comes when they're back (let_in).
 func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
-	var waits: bool = (str(m.get("t", "")) == "hit" and m.get("h") is Dictionary and m.h.get("ask", false) == true) or str(m.get("t", "")) in ["buff", "buff_end", "heal_fix", "heal_back"]
+	var waits: bool = (str(m.get("t", "")) == "hit" and m.get("h") is Dictionary and m.h.get("ask", false) == true) or str(m.get("t", "")) in ["buff", "buff_end", "heal_fix", "heal_back", "stable"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			if waits and peers[id].get("away", false):
@@ -1096,6 +1117,9 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			opp_answered.emit({"id": str(m.get("id", "")), "yes": m.get("yes", false) == true})
 		"buff":
 			_buff_in(from, m.get("rec"))
+		"stable":
+			# Another player stabilized this one (send_stable).
+			_stable_in(str(m.get("by", "")).substr(0, 40), str(m.get("how", "")).substr(0, 60))
 		"helped":
 			# Another player's Help for this one (help_tell).
 			if in_fight() and not ch.is_empty() and not is_dm_profile(ch):

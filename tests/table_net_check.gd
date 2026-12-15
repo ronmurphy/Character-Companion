@@ -289,6 +289,11 @@ func _run() -> void:
 	ok("Heal from 0: up again, the line keeps his saves", await _wait(func(): var sv = net.log_entry(gid4).get("saves"); return sv is Array and sv.size() == 2 and int(sv[1]) == 1 and PlayD.death_state(net.sheet_for("aaaa")) == "", 8000), net.log_entry(gid4))
 	net.fix_heal(gid4)
 	ok("Heal from 0: the DM's Undo: down again, the failed save back", await _wait(func(): return PlayD.death_state(net.sheet_for("aaaa")) == "down" and int(PlayD.death_saves(net.sheet_for("aaaa")).fail) == 1, 8000), net.sheet_for("aaaa").get("state", {}))
+	# Stabilize / Spare the Dying from another player (core/table_net.gd send_stable, 2026-12-15):
+	# Stable on their device, the failed save cleared, still at 0 HP; in the history.
+	net.send_stable("aaaa", "Snag", "Medicine 14 vs DC 10")
+	ok("Stabilize: the downed player is Stable", await _wait(func(): return PlayD.death_state(net.sheet_for("aaaa")) == "stable" and int(PlayD.death_saves(net.sheet_for("aaaa")).fail) == 0, 8000), net.sheet_for("aaaa").get("state", {}))
+	ok("Stabilize: in the history", await _wait(func(): return net.combat_log.any(func(x): return str(x.get("text", "")) == "Snag stabilized Tamsin Vale (Medicine 14 vs DC 10)."), 8000))
 	var gid5: String = net.send_heal("aaaa", {"from": "Snag", "to": "Tamsin Vale", "what": "Cure Wounds", "n": hp_full})
 	ok("Heal from 0: healed to full again", await _wait(func(): return int(net.log_entry(gid5).get("hp", -1)) == hp_full, 8000), net.log_entry(gid5))
 	# The DM's switch for potions (the table's rules): it goes to the host and back to everyone.

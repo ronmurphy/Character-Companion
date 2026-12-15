@@ -3373,6 +3373,11 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		_toast(sp.name, "No %s left. A rest brings them back." % what, "")
 		return
 	Play.count_use(ch, "s:" + str(sp.name))
+	# Spare the Dying (both years): who's down, from the turn panel's list (ui/turn_ui.gd).
+	if str(sp.name) == "Spare the Dying" and is_inside_tree():
+		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+			if tu.has_method("spare_the_dying") and tu.spare_the_dying():
+				break
 	var unseen := ItemPlay.broken_by(ch, "cast")  # casting ends a Potion of Invisibility (and 2014's ring)
 	# The turn strip: a bonus-action spell uses the bonus action, a reaction one the reaction, else the action.
 	var ct := str(sp.get("castingTime", "")).to_lower()
