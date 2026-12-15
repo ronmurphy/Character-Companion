@@ -232,14 +232,20 @@ static func act(mv, a, b, c: Dictionary) -> void:
 	if c.get("roll", false) == true:
 		var dcn := Checks.dc(w, c)
 		var d20 := -1
+		# An ally's Help on my next check (core/fight.gd help_check_for): a 2024 one for this skill only.
+		var me_e: Dictionary = net.my_entry() if net != null and net.in_fight() else {}
+		var hc: Dictionary = load("res://core/fight.gd").help_check_for(me_e, Checks.skill_name(str(c.get("skill", "")))) if not me_e.is_empty() else {}
 		if RollPad.real_dice():
 			var pb := Checks.player_bonus(ch, c)
-			var note := ("Advantage (%s): roll two d20s and keep the higher." % pb.adv) if str(pb.adv) != "" else ""
+			var adv_why := ", ".join(([str(pb.adv)] if str(pb.adv) != "" else []) + (["%s's Help" % str(hc.get("name", ""))] if not hc.is_empty() else []))
+			var note := ("Advantage (%s): roll two d20s and keep the higher." % adv_why) if adv_why != "" else ""
 			var got: Dictionary = await RollPad.ask(mv.get_tree(), t, str(c.name), "d20", int(pb.bonus), note)
 			if got.has("cancel") or not is_instance_valid(mv) or not mv.is_inside_tree():
 				return
 			d20 = int(got.get("n", -1))
-		r = Checks.roll_player(ch, c, dcn, d20)
+		r = Checks.roll_player(ch, c, dcn, d20, str(hc.get("name", "")))
+		if not hc.is_empty():
+			net.fight_op({"op": "help_used", "id": str(me_e.get("id", "")), "kind": "check", "by": str(hc.get("by", ""))})
 		if not r.ok:
 			does = ""
 	var fight: bool = net != null and net.is_my_turn() and Checks.cost_said(c) != ""

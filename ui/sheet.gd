@@ -1510,7 +1510,14 @@ func _target_fx(a := {}) -> Dictionary:
 	var own: Array = a.get("disFrom", []) if a.get("disFrom") is Array else []
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or not TargetPick.wanted(get_tree()):
-		return {"dis": own} if own.size() else {}  # off my turn (an opportunity attack): not my last target's conditions
+		# Off my turn (an opportunity attack, aimed at the one leaving: ui/opp_card.gd): not my last
+		# target's conditions; an ally's Help on it still counts.
+		var off := {"dis": own} if own.size() else {}
+		var hf := _help_fx(net)
+		if not hf.is_empty():
+			off["adv"] = [hf.why]
+			off["help"] = hf.help
+		return off
 	var tg: Dictionary = net.my_target()
 	if tg.is_empty():
 		return {"dis": own} if own.size() else {}
@@ -1522,9 +1529,9 @@ func _target_fx(a := {}) -> Dictionary:
 	var dis: Array = own + r.dis
 	# An ally's Help on it (core/fight.gd help_for): advantage on my first attack on it.
 	var adv: Array = (r.adv as Array).duplicate()
-	var hp: Dictionary = Fight.help_for(Fight.entry(net.fight, str(tg.get("id", ""))), str(net.my_entry().get("id", "")))
-	if not hp.is_empty():
-		adv.append("%s's Help" % str(hp.get("name", "an ally")))
+	var hf := _help_fx(net)
+	if not hf.is_empty():
+		adv.append(hf.why)
 	var sq := maxi(1, int(net.grid_feet()))
 	var reach := TargetPick.attack_reach(a) if not a.is_empty() else 5
 	var ranged: bool = a.get("ranged", false) == true or (str(a.get("kind", "")) == "weapon" and str(a.get("notes", "")).contains("Thrown") and gap * sq > (10 if str(a.get("notes", "")).contains("Reach") else 5))
@@ -1546,9 +1553,23 @@ func _target_fx(a := {}) -> Dictionary:
 	# crit: it's paralyzed or unconscious and you're within 5 ft: a hit is a critical hit (both years;
 	# the DM's card still says whether it hits).
 	var out := {"adv": adv, "dis": dis, "crit": r.crit and not ranged_far(a, gap, sq)}
-	if not hp.is_empty():
-		out["help"] = {"by": str(hp.get("by", "")), "id": str(tg.get("id", "")), "kind": "attack"}
+	if not hf.is_empty():
+		out["help"] = hf.help
 	return out
+
+# An ally's Help on my target (core/fight.gd help_for): {why: "Holt's Help", help: {by, id, kind}},
+# {} when none.
+func _help_fx(net) -> Dictionary:
+	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or net.is_dm():
+		return {}
+	var tg: Dictionary = net.my_target()
+	if tg.is_empty():
+		return {}
+	var F = load("res://core/fight.gd")
+	var hp: Dictionary = F.help_for(F.entry(net.fight, str(tg.get("id", ""))), str(net.my_entry().get("id", "")))
+	if hp.is_empty():
+		return {}
+	return {"why": "%s's Help" % str(hp.get("name", "an ally")), "help": {"by": str(hp.get("by", "")), "id": str(tg.get("id", "")), "kind": "attack"}}
 
 # A ranged attack from more than 5 ft isn't "within 5 feet" (a crit on a paralyzed creature needs it).
 static func ranged_far(a: Dictionary, gap: int, sq: int) -> bool:
