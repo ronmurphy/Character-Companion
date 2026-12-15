@@ -1141,6 +1141,10 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		var net_h = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 		var hlp: Dictionary = (am.get("rules", {}) as Dictionary).get("help", {})
 		for by in hlp.get("bys", []) if net_h != null else []:
+			if net_h.role == "guest" and net_h.fight is Dictionary:
+				# Gone here at once too (Codex's review, 2026-12-15): a Multiattack's next roll before
+				# the host's copy comes back doesn't get it again (as ui/sheet.gd _help_spent).
+				Fight.help_use(net_h.fight, str(hlp.id), "help", str(by))
 			net_h.fight_op({"op": "help_used", "id": str(hlp.id), "kind": "attack", "by": str(by)})  # this attack used it
 		var d1 := randi_range(1, 20)
 		var d2 := randi_range(1, 20)

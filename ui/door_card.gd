@@ -233,10 +233,10 @@ static func act(mv, a, b, c: Dictionary) -> void:
 		var dcn := Checks.dc(w, c)
 		var d20 := -1
 		# Allies' Help on my next check (core/fight.gd help_checks): one for this check's skill, its
-		# tool, or (2014) its ability.
+		# tool, or (2014) its ability: a door is a task.
 		var me_e: Dictionary = net.my_entry() if net != null and net.in_fight() else {}
 		var F = load("res://core/fight.gd")
-		var hc: Dictionary = F.help_got(F.help_checks(me_e, Checks.skill_name(str(c.get("skill", ""))), str(c.get("ability", "")), str(c.get("tool", ""))), str(me_e.get("id", "")), "check") if not me_e.is_empty() else {}
+		var hc: Dictionary = F.help_got(F.help_checks(me_e, Checks.skill_name(str(c.get("skill", ""))), str(c.get("ability", "")), str(c.get("tool", "")), true), str(me_e.get("id", "")), "check") if not me_e.is_empty() else {}
 		if RollPad.real_dice():
 			var pb := Checks.player_bonus(ch, c)
 			var adv_why := ", ".join(([str(pb.adv)] if str(pb.adv) != "" else []) + ([str(hc.name)] if not hc.is_empty() else []))

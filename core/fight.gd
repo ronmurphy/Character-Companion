@@ -439,19 +439,22 @@ static func help_for(e: Dictionary, me: String) -> Dictionary:
 	return all[0] if all.size() else {}
 
 # Every Help on my next check (my entry) that counts for this one: skill, the check's skill ("" a
-# plain ability check); ab, its ability ("str"); tool, the tool it's made with ("" none).
-static func help_checks(e: Dictionary, skill: String, ab := "", tool := "") -> Array:
+# plain ability check); ab, its ability ("str"); tool, the tool it's made with ("" none); task: a
+# task's check (a door's: ui/door_card.gd), which 2014's ability Help counts for even with its
+# skill (a lock is Dexterity (Sleight of Hand)). A skill roll from the sheet isn't a task: a
+# Dexterity Help for the lock doesn't go on a Stealth check (Codex's review, 2026-12-15).
+static func help_checks(e: Dictionary, skill: String, ab := "", tool := "", task := false) -> Array:
 	var out := []
 	for x in e.get("help_check", []) if e.get("help_check") is Array else []:
 		if not (x is Dictionary):
 			continue
 		var sk := _key(str(x.get("skill", "")))
-		if (sk != "" and (sk == _key(skill) or sk == _key(tool))) or (str(x.get("ab", "")) != "" and str(x.ab) == ab):
+		if (sk != "" and (sk == _key(skill) or sk == _key(tool))) or (str(x.get("ab", "")) != "" and str(x.ab) == ab and (skill == "" or task)):
 			out.append(x)
 	return out
 
-static func help_check_for(e: Dictionary, skill: String, ab := "", tool := "") -> Dictionary:
-	var all := help_checks(e, skill, ab, tool)
+static func help_check_for(e: Dictionary, skill: String, ab := "", tool := "", task := false) -> Dictionary:
+	var all := help_checks(e, skill, ab, tool, task)
 	return all[0] if all.size() else {}
 
 # The Help records a roll uses, as ui/sheet.gd _help_spent takes them: {bys, name ("Holt's Help,
