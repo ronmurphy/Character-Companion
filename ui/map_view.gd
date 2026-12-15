@@ -877,12 +877,44 @@ func _invisible(tk: Dictionary) -> bool:
 func _unseen(i: int) -> bool:
 	return is_instance_valid(_shade) and _shade.visible and _shade.unseen.has(i)
 
-# The Fog tool's Reveal (hidden room) and Hide (revealed room) in each room's middle, over the tokens.
+# The fog areas in the Fog tool (Explore; Gabe's grove): a pale blue dashed edge, no walls; and a
+# Shape being drawn for one, its corners joined so far (it has no walls to show it).
+const AREA_INK := Color(0.63, 0.71, 0.9)
+
+func _draw_fog_areas(c: Control, we) -> void:
+	if not Walls.explore_on(current()):
+		return
+	var lw := maxf(1.5, 2.5 * K.S)
+	for a in Walls.fog_areas_of(current()):
+		if not (a is Dictionary):
+			continue
+		var pts := Walls.pts_of(a)
+		for i in pts.size():
+			c.draw_dashed_line(_sq_px(pts[i]), _sq_px(pts[(i + 1) % pts.size()]), Color(0, 0, 0, 0.5), lw + 2 * K.S, 9 * K.S, true)
+			c.draw_dashed_line(_sq_px(pts[i]), _sq_px(pts[(i + 1) % pts.size()]), AREA_INK, lw, 9 * K.S, true)
+	if we.fog_draw == "shape" and we.run.size() >= 2:
+		for i in we.run.size() - 1:
+			c.draw_line(_sq_px(Vector2(we.run[i])), _sq_px(Vector2(we.run[i + 1])), AREA_INK, lw, true)
+
+# The Fog tool's Reveal (hidden room) and Hide (revealed room) in each room's middle, over the
+# tokens; in Explore, "Fog area ✕" in each fog area's.
 func _draw_fog_pills(c: Control) -> void:
 	if not _drawing() or walls_edit.tool != "fog":
 		return
 	var f: Font = t.fb
 	var fs := int(walls_edit.PILL_PX * K.S)
+	for ap in walls_edit.area_pills():
+		var r: Rect2 = walls_edit.area_pill_rect(ap)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(t.bg.fill2, 0.92)
+		sb.set_corner_radius_all(int(r.size.y / 2.0))
+		sb.border_color = Color(AREA_INK, 0.9)
+		sb.set_border_width_all(maxi(1, int(1.5 * K.S)))
+		sb.shadow_color = Color(0, 0, 0, 0.35)
+		sb.shadow_size = int(3 * K.S)
+		c.draw_style_box(sb, r)
+		var tw := f.get_string_size(walls_edit.AREA_PILL, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		c.draw_string(f, Vector2(r.get_center().x - tw / 2.0, r.get_center().y + fs * 0.36), walls_edit.AREA_PILL, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, t.text)
 	for pl in walls_edit.fog_pills():
 		var r: Rect2 = walls_edit.pill_rect(pl)
 		var text := "Hide" if pl[2] else "Reveal"
@@ -1023,12 +1055,15 @@ func _draw_walls(c: Control) -> void:
 		_draw_nogo(c, we)
 		return
 	if we.tool == "fog":
-		return  # its buttons go over the tokens (_draw_fog_pills)
-	# Loose ends, red: a wall's end that meets no other wall (a gap a walk could get through).
-	for q in we.loose_ends():
-		var lp := _sq_px(q)
-		c.draw_circle(lp, 6.5 * K.S, Color(0, 0, 0, 0.6))
-		c.draw_circle(lp, 5 * K.S, Color(0.92, 0.27, 0.22))
+		_draw_fog_areas(c, we)  # its buttons go over the tokens (_draw_fog_pills)
+		if we.fog_draw == "":
+			return
+	else:
+		# Loose ends, red: a wall's end that meets no other wall (a gap a walk could get through).
+		for q in we.loose_ends():
+			var lp := _sq_px(q)
+			c.draw_circle(lp, 6.5 * K.S, Color(0, 0, 0, 0.6))
+			c.draw_circle(lp, 5 * K.S, Color(0.92, 0.27, 0.22))
 	if we.run.size() > 0:
 		# Shape: the first corner ringed (back to it closes the room), the last one where the next
 		# piece starts, and (a mouse) the line to the pointer.
@@ -1044,7 +1079,7 @@ func _draw_walls(c: Control) -> void:
 			c.draw_arc(to, 9 * K.S, 0, TAU, 20, Color.WHITE, 2 * K.S, true)
 	if we.press != we.NONE:
 		var ink := Color(1, 1, 1, 0.9)
-		match str(we.tool):
+		match str(we.fog_draw if we.tool == "fog" else we.tool):
 			"box":
 				var a := _sq_px(we.pt(we.press))
 				var b := _sq_px(we.pt(we.now))

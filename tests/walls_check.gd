@@ -297,6 +297,47 @@ func _run() -> void:
 	eq("Rooms: Explore off, the fog still on, Reveal all back", [Walls.explore_on(mv.current()), Walls.fog_on(mv.current()), st.find_child("RevealAll", true, false) != null], [false, true, true])
 	st.undo()
 	eq("Undo: Explore again", Walls.explore_on(mv.current()), true)
+	# Fog areas (Gabe's grove; the user's pick A, 2026-12-15): FOG AREA Box, Shape, Round on
+	# Explore's bar; drawn with real drags and taps; no walls; SEE once there is one; ✕ takes it away.
+	await frames(1)
+	var walls_before: int = Walls.of(mv.current()).size()
+	eq("Explore's bar: FOG AREA Box, Shape and Round; no SEE before an area", [st.find_child("FogArea_box", true, false) != null, st.find_child("FogArea_shape", true, false) != null, st.find_child("FogArea_round", true, false) != null, st.find_child("FogSee", true, false) == null], [true, true, true, true])
+	_tapc(st.find_child("FogArea_box", true, false))
+	await frames(1)
+	eq("Box picked: a one-finger drag draws", [st.fog_draw, st.drags()], ["box", true])
+	_drag(mv, Vector2(1, 1), Vector2(4, 3))
+	await frames(2)
+	eq("a fog area drawn, no walls; only it is fogged now", [Walls.fog_areas_of(mv.current()).size(), Walls.of(mv.current()).size(), Walls.areas_on(mv.current()), st.find_child("FogSee", true, false) != null], [1, walls_before, true, true])
+	_tapc(st.find_child("FogSee_30", true, false))
+	eq("SEE 30 ft", Walls.fog_see(mv.current()), 30)
+	_tapc(st.find_child("FogArea_shape", true, false))
+	await frames(1)
+	for q in [Vector2(6, 1), Vector2(9, 1), Vector2(8, 4), Vector2(6, 1)]:
+		_tap(mv, q)
+	await frames(2)
+	eq("Shape: corners tapped, back to the first closes a second area, no walls", [Walls.fog_areas_of(mv.current()).size(), Walls.of(mv.current()).size(), st.run.size()], [2, walls_before, 0])
+	_tapc(st.find_child("FogArea_shape", true, false))  # Shape off: taps on the map go to the buttons
+	await frames(1)
+	var aps: Array = st.area_pills()
+	eq("a Fog area ✕ button in each", aps.size(), 2)
+	mv._down(st.area_pill_rect(aps[1]).get_center())
+	mv._up(st.area_pill_rect(aps[1]).get_center())
+	eq("✕: the second area taken away", Walls.fog_areas_of(mv.current()).size(), 1)
+	st.undo()
+	eq("Undo: back", Walls.fog_areas_of(mv.current()).size(), 2)
+	st.pick("erase")
+	var keep_walls: Array = Walls.of(mv.current()).duplicate(true)  # the earlier rooms' walls out of the way a moment
+	var keep_rooms: Array = Walls.rooms_of(mv.current()).duplicate(true)
+	mv.current()["walls"] = []
+	mv.current()["rooms"] = []
+	_tap(mv, Vector2(7.8, 2.0))
+	eq("Erase: a tap inside a fog area takes it away", Walls.fog_areas_of(mv.current()).size(), 1)
+	mv.current()["walls"] = keep_walls
+	mv.current()["rooms"] = keep_rooms
+	st.pick("fog")
+	await frames(1)
+	mv.current()["fog_areas"] = []
+	st._fog_bar_show()
 	st._fog_mode("off")
 	await frames(2)
 	eq("Off: no fog", [Walls.fog_on(mv.current()), Walls.explore_on(mv.current())], [false, false])

@@ -42,7 +42,7 @@ const HOW := {
 	"window": "Drag along a wall: the wall splits there. A window stops a walk.",
 	"handles": "Drag a wall's end (a square handle): the walls there follow. Let go near another end or on a wall: they join there.",
 	"erase": "Tap a wall, door or window. Tap inside a room, away from its walls, to take the room away.",
-	"fog": "Rooms: tap Reveal in a room's middle, the players see that room; Hide covers it again. Explore: the fog lifts by itself wherever the players' tokens see.",
+	"fog": "Rooms: tap Reveal in a room's middle, the players see that room; Hide covers it again. Explore: the fog lifts by itself wherever the players' tokens see. In Explore, Fog area (Box, Shape or Round below) fogs only what you draw, a grove in the woods: inside it the players see only as far as SEE says.",
 	"light": "Tap a token: it carries the light picked below (again: out). Tap the floor: the light stays there; tap it to put it out, drag it to move it.",
 	"note": "Tap the map: a note there that only you see (never on the players' maps). Drag a note to move it; tap it to change it, delete it or hide them all.",
 	"nogo": "Paint squares monsters must go round (a river, a pit). Players can still walk there. Only you see the red, while this tool is picked.",
@@ -90,6 +90,9 @@ var _pills := []  # [room index, where (squares), shown]
 # mistakes"): drag over squares to paint them, or to take them off with Erase; 1 square or 3 × 3.
 var nogo_erase := false
 var nogo_brush := 1
+# Fog areas (Gabe's grove; the user's pick A, 2026-12-15, mockups/shots/app/fog-area-options.jpg):
+# in Explore, the Fog tool draws one with Box, Shape or Round (no walls), picked on its bar.
+var fog_draw := ""
 var _nogo_painted := false  # this drag painted something (Undo saved once, the table told on release)
 
 static func toggle(map_view) -> void:
@@ -409,6 +412,7 @@ func pick(k: String) -> void:
 		_show_tip("Snap to grid: on. Corners go on the grid." if snap else "Snap to grid: off. Points go where you put them; one near a wall's end lands on it.")
 		return
 	tool = "" if tool == k else k
+	fog_draw = ""
 	if tool == "note" and MapNotes.hidden():
 		MapNotes.set_hidden(false)  # the Note tool shows the DM's notes again
 		mv._canvas.queue_redraw()
@@ -423,7 +427,7 @@ func drawing() -> bool:
 
 # Whether a one-finger drag draws (else it moves the map): Handles only from a handle.
 func drags() -> bool:
-	return tool in ["box", "round", "door", "window", "nogo"] or (tool == "handles" and not _grabbed.is_empty()) or (tool == "light" and _light_grab >= 0)
+	return tool in ["box", "round", "door", "window", "nogo"] or (tool == "handles" and not _grabbed.is_empty()) or (tool == "light" and _light_grab >= 0) or (tool == "fog" and fog_draw in ["box", "round"])
 
 func press_at(p: Vector2) -> void:
 	press = mv.squares_at(p)
@@ -533,6 +537,16 @@ func release(p: Vector2) -> void:
 				_nogo_painted = false
 				_saved()
 				_fog_bar_show()
+		"fog":
+			if fog_draw == "box":
+				var pts := Walls.box_pts(pt(press), pt(now))
+				if pts.size():
+					_fog_area(pts)
+			elif fog_draw == "round":
+				var ro := ring_of(press, now)
+				var pts := Walls.ring_pts(ro[0], ro[1])
+				if pts.size():
+					_fog_area(pts)
 	cancel()
 
 func _room(pts: PackedVector2Array) -> void:
@@ -562,6 +576,10 @@ func tap(p: Vector2) -> void:
 				_saved()
 				return
 			var r := Walls.room_at(_rooms(), sq)
+			var fa := Walls.fog_area_at(mv.current(), sq)
+			if fa >= 0 and (r < 0 or absf(Walls._area(Walls.pts_of(Walls.fog_areas_of(mv.current())[fa]))) <= absf(Walls._area(Walls.pts_of(_rooms()[r])))):
+				_area_remove(fa)  # a fog area (in a room: the smaller one goes)
+				return
 			if r >= 0:
 				_push()
 				Walls.remove_room(mv.current(), r)
@@ -615,6 +633,19 @@ func tap(p: Vector2) -> void:
 		"box", "round":
 			_show_tip(HOW[tool])
 		"fog":
+			for ap in area_pills():
+				if run.is_empty() and area_pill_rect(ap).grow(4 * K.S).has_point(p):
+					_area_remove(ap[0])
+					return
+			if fog_draw == "shape":
+				_fog_shape_tap(pt(sq))
+				return
+			if fog_draw != "":
+				_show_tip("Drag from corner to corner: a fog area." if fog_draw == "box" else "Drag from the middle out: a round fog area.")
+				return
+			if Walls.explore_on(mv.current()):
+				_show_tip("Pick Box, Shape or Round by FOG AREA below, then draw: only the fog areas are fogged." if Walls.fog_areas_of(mv.current()).is_empty() else "The fog lifts by itself as the players see. Draw another fog area with Box, Shape or Round below.")
+				return
 			for pl in fog_pills():
 				if pill_rect(pl).grow(4 * K.S).has_point(p):
 					_push()
@@ -705,6 +736,8 @@ func _process(_dt: float) -> void:
 # each room's middle (a room inside a room has its own; the outer one's sits outside it). Rooms
 # that are almost one (drawn again, or walls moved a little) share one (Walls.room_groups).
 func fog_pills() -> Array:
+	if Walls.explore_on(mv.current()):
+		return []  # Explore lifts by itself: no Reveal by hand
 	var rooms := _rooms()
 	var key := [rooms.hash()]
 	if key != _pills_for:
@@ -722,6 +755,81 @@ func fog_pills() -> Array:
 
 const PILL_PX := 13.0
 
+# The fog areas' buttons, in Explore: [area index, where (on the screen)], one in each area's
+# middle; a tap takes the area away (Undo puts it back).
+const AREA_PILL := "Fog area  ✕"
+
+func area_pills() -> Array:
+	if not Walls.explore_on(mv.current()):
+		return []
+	var out := []
+	var areas := Walls.fog_areas_of(mv.current())
+	for i in areas.size():
+		if areas[i] is Dictionary:
+			var pts := Walls.pts_of(areas[i])
+			if pts.size() >= 3:
+				out.append([i, mv._sq_px(Walls.middle(pts))])
+	return out
+
+func area_pill_rect(ap: Array) -> Rect2:
+	var tw := (mv.t.fb as Font).get_string_size(AREA_PILL, HORIZONTAL_ALIGNMENT_LEFT, -1, int(PILL_PX * K.S)).x
+	var sz := Vector2(tw + 26 * K.S, 30 * K.S)
+	return Rect2(Vector2(ap[1]) - sz / 2.0, sz)
+
+# A fog area drawn (Box, Round, or Shape closed): it fogs only inside it, with no walls.
+func _fog_area(pts: PackedVector2Array) -> void:
+	var rec: Dictionary = mv.current()
+	if Walls.fog_areas_of(rec).size() >= Walls.FOG_AREAS_MOST:
+		_show_tip("That's %d fog areas, the most a map can have." % Walls.FOG_AREAS_MOST)
+		return
+	var first := Walls.fog_areas_of(rec).is_empty()
+	_push()
+	if not (rec.get("fog_areas") is Array):
+		rec["fog_areas"] = []
+	rec.fog_areas.append(Walls.new_fog_area(pts))
+	_saved()
+	_fog_bar_show()
+	_show_tip(("A fog area: now only the fog areas are fogged, the rest of the map shows. Inside one the players see %d ft (SEE below); it lifts as they see." if first else "Another fog area: the players see %d ft inside it.") % Walls.fog_see(rec))
+
+# Shape for a fog area: tap corner after corner, back to the first one closes it (no walls).
+func _fog_shape_tap(cn: Vector2) -> void:
+	if run.is_empty():
+		run = [cn]
+	elif run.size() >= 3 and (cn.distance_to(run[0]) < 0.01 or cn.distance_to(run[run.size() - 1]) < 0.01):
+		var pts := PackedVector2Array()
+		for c in run:
+			pts.append(Vector2(c))
+		_stop_run()
+		_fog_area(pts)
+	elif cn.distance_to(run[run.size() - 1]) >= 0.01:
+		run.append(cn)
+	mv._canvas.queue_redraw()
+
+func _area_remove(i: int) -> void:
+	var areas := Walls.fog_areas_of(mv.current())
+	if i < 0 or i >= areas.size():
+		return
+	_push()
+	areas.remove_at(i)
+	_saved()
+	_fog_bar_show()
+	_show_tip("Fog area taken away. Undo puts it back." if not areas.is_empty() else "The last fog area is gone: Explore fogs all of the map again. Undo puts it back.")
+
+func _fog_draw_pick(k: String) -> void:
+	fog_draw = "" if fog_draw == k else k
+	_stop_run()
+	_fog_bar_show()
+	mv._canvas.queue_redraw()
+	if fog_draw != "":
+		_show_tip({"box": "Fog area, Box: drag from corner to corner.", "shape": "Fog area, Shape: tap corner after corner; back to the first one closes it.", "round": "Fog area, Round: drag from the middle out."}[fog_draw])
+
+func _fog_see_set(f: int) -> void:
+	_push()
+	mv.current()["fog_see"] = f
+	_saved()
+	_fog_bar_show()
+	_show_tip("In a fog area the players see %d ft." % f)
+
 func pill_rect(pl: Array) -> Rect2:
 	var f: Font = mv.t.fb
 	var tw := f.get_string_size("Hide" if pl[2] else "Reveal", HORIZONTAL_ALIGNMENT_LEFT, -1, int(PILL_PX * K.S)).x
@@ -733,6 +841,8 @@ func _fog_line() -> String:
 	for r in _rooms():
 		if r is Dictionary and r.get("shown", false) == true:
 			n += 1
+	if Walls.areas_on(mv.current()):
+		return "Fog areas: %d%% seen. Inside one the players see %d ft; it lifts as they see." % [roundi(Walls.seen_share(mv.current()) * 100.0), Walls.fog_see(mv.current())]
 	if Walls.explore_on(mv.current()):
 		return "Explore: %d%% of the map seen. It lifts as the players see." % roundi(Walls.seen_share(mv.current()) * 100.0)
 	return "%d of %d rooms revealed. Fog is %s on this map." % [n, _rooms().size(), "on" if Walls.fog_on(mv.current()) else "off"]
@@ -782,19 +892,50 @@ func _fog_bar_show() -> void:
 		chips[2].name = "HideAll"
 		chips[3].name = "AutoReveal"
 		chips[3].tooltip_text = "A player walking into a hidden room reveals it for everyone"
-	elif mode == "explore":
+	var chips2 := []  # Explore: the fog areas' row
+	if mode == "explore":
 		var cover: Control = mv._chip(K.L("Cover it all again", t.fb, 13, t.text), _cover_all)
 		cover.name = "CoverAll"
-		var seen := K.L("%d%% seen" % roundi(Walls.seen_share(rec) * 100.0), t.fb, 12, t.text2)
+		var seen := K.L(("%d%% of the fog seen" if Walls.areas_on(rec) else "%d%% seen") % roundi(Walls.seen_share(rec) * 100.0), t.fb, 12, t.text2)
 		seen.name = "SeenShare"
 		chips.append_array([K.center_v(seen), cover])
-	var row: Control = K.HB(8, chips)
+		# FOG AREA: Box, Shape, Round (Gabe's grove), and how far the players see in one.
+		var shapes := K.HB(6, [K.center_v(K.L("FOG AREA", t.fb, 11, t.text2))])
+		shapes.name = "FogAreaDraw"
+		for k in ["box", "shape", "round"]:
+			var on: bool = fog_draw == k
+			var ink: Color = t.bg.fill2 if on else t.text
+			var ic := K.drawn(Vector2(22, 18), func(c: Control): icon(c, k, c.size / 2.0, c.size.y, ink))
+			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var kc: Control = mv._chip(ic, _fog_draw_pick.bind(k), on)
+			kc.name = "FogArea_" + k
+			kc.tooltip_text = {"box": "A fog area: drag corner to corner", "shape": "A fog area: tap its corners", "round": "A round fog area: drag from the middle"}[k]
+			shapes.add_child(kc)
+		chips2.append(shapes)
+		if Walls.areas_on(rec):
+			var see := K.HB(6, [K.center_v(K.L("SEE", t.fb, 11, t.text2))])
+			see.name = "FogSee"
+			for f in Walls.FOG_SEES:
+				var on: bool = Walls.fog_see(rec) == f
+				var fc: Control = mv._chip(K.L("%d ft" % f, t.fb, 13, t.bg.fill2 if on else t.text), _fog_see_set.bind(f), on)
+				fc.name = "FogSee_%d" % f
+				see.add_child(fc)
+			see.tooltip_text = "How far the players see inside a fog area"
+			chips2.append(see)
 	var room: float = mv.size.x - (_strip.size.x if is_instance_valid(_strip) else 0.0) - mv.rail_rect().size.x - 60 * K.S
-	if row.get_combined_minimum_size().x > room:
-		for ch in chips:
-			row.remove_child(ch)
-		row.queue_free()
-		row = K.VB(6, chips)  # a phone: one above the other
+	var lines := []  # each row as wide as it fits, else its chips one above the other (a phone)
+	for list in [chips, chips2]:
+		if list.is_empty():
+			continue
+		var hb: Control = K.HB(8, list)
+		if hb.get_combined_minimum_size().x > room:
+			for ch in list:
+				hb.remove_child(ch)
+			hb.queue_free()
+			lines.append_array(list)
+		else:
+			lines.append(hb)
+	var row: Control = lines[0] if lines.size() == 1 else K.VB(6, lines)
 	row.name = "FogBar"
 	_fog_bar = row
 	add_child(row)
@@ -825,6 +966,9 @@ func _fog_switch() -> void:
 # Off · Rooms · Explore.
 func _fog_mode(m: String) -> void:
 	var rec: Dictionary = mv.current()
+	if m != "explore":
+		fog_draw = ""
+		_stop_run()
 	_push()
 	rec["fog"] = m != "off"
 	rec["explore"] = m == "explore"
@@ -1168,6 +1312,8 @@ func undo() -> void:
 	mv.current()["lights"] = was.get("lights", [])
 	mv.current()["dv"] = Walls.dv_mode(was)
 	mv.current()["nogo"] = (was.get("nogo", []) as Array).duplicate(true)
+	mv.current()["fog_areas"] = (was.get("fog_areas", []) as Array).duplicate(true)
+	mv.current()["fog_see"] = Walls.fog_see(was)
 	var carried: Dictionary = was.get("carried", {})
 	var toks_back := false
 	for tk in mv._tokens():
@@ -1199,7 +1345,8 @@ func _push() -> void:
 			carried[str(tk.get("id", ""))] = Walls.token_light(tk)
 	_undo.append({"walls": _list().duplicate(true), "rooms": _rooms().duplicate(true), "fog": Walls.fog_on(mv.current()),
 		"light": Walls.place(mv.current()), "lights": Walls.lights_of(mv.current()).duplicate(true), "carried": carried, "dv": Walls.dv_mode(mv.current()),
-		"nogo": Walls.clean_nogo(mv.current().get("nogo", [])), "explore": mv.current().get("explore", false) == true, "seen": mv.current().get("seen")})
+		"nogo": Walls.clean_nogo(mv.current().get("nogo", [])), "explore": mv.current().get("explore", false) == true, "seen": mv.current().get("seen"),
+		"fog_areas": Walls.fog_areas_of(mv.current()).duplicate(true), "fog_see": Walls.fog_see(mv.current())})
 	if _undo.size() > 60:
 		_undo.pop_front()
 

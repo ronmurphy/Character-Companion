@@ -25,7 +25,8 @@ var touched := 0  # when the map was last touched (msec): the fog's drift rests 
 var _fog: ColorRect
 var _light: ColorRect
 var _fog_key := []
-var _fog_tex: ImageTexture  # fog_img's texture: the fog's mask, and Explore's memory in the light
+var _fog_tex: ImageTexture  # fog_img's texture: the fog's mask
+var _memo_tex: ImageTexture  # Explore's grey memory in the light: _fog_tex, or Walls.memo_image with fog areas
 var _light_key := []
 var _sight_key := []
 var _los_key := []
@@ -82,12 +83,14 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 	if Walls.fog_on(rec):
 		# Explore (Walls.lift): the lifted cells instead of the rooms.
 		var seen = rec.get("seen")
-		var key := [Walls.rooms_of(rec).hash(), from, to, explore, str(seen.get("d", "")) if explore and seen is Dictionary else ""]
+		var key := [Walls.rooms_of(rec).hash(), from, to, explore, str(seen.get("d", "")) if explore and seen is Dictionary else "", Walls.fog_areas_of(rec).hash() if explore else 0]
 		if key != _fog_key:
 			_fog_key = key
 			touched = Time.get_ticks_msec()  # a room revealed: drift a while
 			fog_img = Walls.fog_image(rec, from, to)
 			_fog_tex = ImageTexture.create_from_image(fog_img)
+			# With fog areas, the grey memory only in them (Walls.memo_image).
+			_memo_tex = ImageTexture.create_from_image(Walls.memo_image(rec, fog_img, from, to)) if Walls.areas_on(rec) else _fog_tex
 			_mat(_fog).set_shader_parameter("mask", _fog_tex)
 			_mat(_fog).set_shader_parameter("squares", to - from)
 		_mat(_fog).set_shader_parameter("see", 1.0 if dm else 0.0)
@@ -141,10 +144,10 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 		_mat(_light).set_shader_parameter("warm", 0.0 if day_look else 1.0)  # no lights' warmth by day
 		# What this player's token has a line of sight to (the user, 2026-12-10: "i also agree with
 		# the line of sight"): past the walls, black, whatever the light there.
-		var lkey := [walls.hash(), mid(me) if me.has("c") else null, from, to] if not dm else []
+		var lkey := [walls.hash(), mid(me) if me.has("c") else null, from, to, Walls.fog_areas_of(rec).hash() if Walls.areas_on(rec) else 0, Walls.fog_see(rec), base] if not dm else []
 		if lkey != _los_key:
 			_los_key = lkey
-			los_img = los_for(walls, me, from, to) if not dm else null
+			los_img = los_for(walls, me, from, to, 8, rec) if not dm else null
 			if los_img != null:
 				_mat(_light).set_shader_parameter("los", ImageTexture.create_from_image(los_img))
 		_mat(_light).set_shader_parameter("has_los", 1.0 if los_img != null else 0.0)
@@ -152,7 +155,7 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 		# grey (the user's pick A, 2026-12-14), not black.
 		var memo := explore and fog_img != null and not dm
 		if memo:
-			_mat(_light).set_shader_parameter("memo", _fog_tex)
+			_mat(_light).set_shader_parameter("memo", _memo_tex)
 		_mat(_light).set_shader_parameter("has_memo", 1.0 if memo else 0.0)
 		_mat(_light).set_shader_parameter("pic", pic)
 		_mat(_light).set_shader_parameter("squares", to - from)
@@ -182,11 +185,14 @@ static func _half(tk: Dictionary) -> float:
 
 # A player's line of sight: everything their token can see past the walls (windows and open doors
 # let it through), as a sight_image on the light picture's own grid (8 a square: finer, the light's
-# soft edge would show past a wall). No token: null (all).
-static func los_for(walls: Array, me: Dictionary, from_: Vector2, to_: Vector2, k := 8) -> Image:
+# soft edge would show past a wall). No token: null (all). rec: its map, for the fog areas (in one,
+# only out to its SEE; by daylight, all the rest: Walls.fog_cut).
+static func los_for(walls: Array, me: Dictionary, from_: Vector2, to_: Vector2, k := 8, rec := {}) -> Image:
 	if not me.has("c"):
 		return null
-	return Walls.sight_image(walls, [{"at": mid(me), "range": (to_ - from_).length() + 4.0}], from_, to_, k)
+	var img := Walls.sight_image(walls, [{"at": mid(me), "range": (to_ - from_).length() + 4.0}], from_, to_, k)
+	Walls.fog_cut(img, rec, mid(me), from_, to_, k)
+	return img
 
 # Where this player's darkvision looks from (Walls.dv_mode): "short", their token out to 10 ft and
 # every light out to 10 ft past its dim edge; "rules", their token out to their range. No
@@ -299,7 +305,7 @@ static func hidden_ids(rec: Dictionary, dm: bool, vision := 0) -> Dictionary:
 		for tk in toks:
 			if tk is Dictionary and tk.get("me", false) and tk.has("c"):
 				light = all_bright()
-				los = los_for(Walls.of(rec), tk, Vector2.ZERO, to_, 4)
+				los = los_for(Walls.of(rec), tk, Vector2.ZERO, to_, 4, rec)
 	elif base != "day":
 		var feet := float(MP.feet(rec))
 		var walls := Walls.of(rec)
@@ -309,7 +315,7 @@ static func hidden_ids(rec: Dictionary, dm: bool, vision := 0) -> Dictionary:
 			if tk is Dictionary and tk.get("me", false) and tk.has("c"):
 				var mode := Walls.dv_mode(rec)
 				sight = sight_for(walls, mode, seers_for(mode, lights, tk, vision, feet), tk, vision, feet, Vector2.ZERO, to_, 4)
-				los = los_for(walls, tk, Vector2.ZERO, to_, 4)
+				los = los_for(walls, tk, Vector2.ZERO, to_, 4, rec)
 	if fog == null and light == null:
 		return out
 	for tk in toks:

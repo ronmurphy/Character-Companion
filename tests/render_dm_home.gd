@@ -3,7 +3,7 @@
 # the table), dm-fight-down (every monster down), dm-roster | dm-roster-all | dm-roster-phone | dm-roster-upright (+ Token
 # on the map's roster, on All with its stars, a phone on its side and upright), dm-enc-pick | dm-enc-tab | dm-enc-edit |
 # dm-enc-place | dm-enc-place-phone | dm-enc-place-top (its bar steps down off a room at the top) | dm-enc-kept | dm-enc-in (encounters: ui/enc_place.gd),
-# dm-room-pick | dm-room-pick-phone (Fight!'s room: ui/fight_pick.gd), dm-walk | dm-walk-speed | dm-walk-moves | dm-walk-loot | dm-walk-notes (hosting with Turns on / Moves: Speed: ui/walk_bar.gd; the rail's Moves card open; run it on
+# dm-room-pick | dm-room-pick-phone (Fight!'s room: ui/fight_pick.gd), dm-fogarea (a fog area over the grove; MAP the woods 30 × 20, DRAW=shape), dm-walk | dm-walk-speed | dm-walk-moves | dm-walk-loot | dm-walk-notes (hosting with Turns on / Moves: Speed: ui/walk_bar.gd; the rail's Moves card open; run it on
 # its own: it hosts), dm-split | dm-split-round (a fight in each room: ui/fight_chips.gd; each on its own),
 # dm-flash-fight | dm-flash-fight-atk | dm-flash-walk (the DM's laptop screen with its column, hosting with Eri and Jenna: every frame
 # after Jenna's End turn, or after Turns, saved as dm-flash-*-N.png, to find what shows for a frame or two). Needs a window (godot-offscreen.sh):
@@ -44,7 +44,7 @@ func _run() -> void:
 			continue
 		var vp := SubViewport.new()
 		vp.size = Vector2i(int(412 * K.S), int(915 * K.S)) if not (shot in ["dm-map", "dm-roster-phone", "dm-enc-place-phone", "dm-enc-place-top", "dm-room-pick-phone"] or shot.begins_with("dm-fight")) else Vector2i(int(915 * K.S), int(412 * K.S))
-		if shot.begins_with("dm-fight") or shot in ["dm-roster", "dm-roster-all", "dm-enc-pick", "dm-enc-place", "dm-enc-kept", "dm-enc-in", "dm-room-pick", "dm-walk", "dm-walk-tap", "dm-walk-speed", "dm-walk-moves", "dm-walk-loot", "dm-walk-notes", "dm-split", "dm-split-round"]:
+		if shot.begins_with("dm-fight") or shot in ["dm-fogarea", "dm-roster", "dm-roster-all", "dm-enc-pick", "dm-enc-place", "dm-enc-kept", "dm-enc-in", "dm-room-pick", "dm-walk", "dm-walk-tap", "dm-walk-speed", "dm-walk-moves", "dm-walk-loot", "dm-walk-notes", "dm-split", "dm-split-round"]:
 			vp.size = Vector2i(int(1100 * K.S), int(700 * K.S))  # the laptop
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		root.add_child(vp)
@@ -61,6 +61,34 @@ func _run() -> void:
 			c._open_map()
 		if shot == "dm-monsters":
 			c._monsters()
+		if shot == "dm-fogarea":
+			# Fog areas (Gabe's grove; the user's pick A, 2026-12-15): MAP the woods (30 × 20), by
+			# daylight, Explore, the grove drawn as a fog area, the Fog tool's bar with FOG AREA and SEE.
+			c._open_map()
+			await process_frame
+			var Walls = load("res://core/walls.gd")
+			var rec: Dictionary = c.mv.current()
+			rec["grid"] = {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 0.05, "across": 30, "down": 20, "feet": 5}
+			rec["light"] = "day"
+			rec["fog"] = true
+			rec["explore"] = true
+			rec["fog_see"] = 15
+			rec["fog_areas"] = [Walls.new_fog_area(PackedVector2Array([Vector2(17, 2.2), Vector2(20.5, 0.6), Vector2(25, 0.4), Vector2(28.6, 1.8), Vector2(29.4, 6), Vector2(28.4, 10.6), Vector2(25, 13), Vector2(21, 12.8), Vector2(18, 11.4), Vector2(16.4, 7.5)]))]
+			rec["tokens"] = [{"id": "p1", "name": "Gwark", "owner": "x", "color": "#4fb36b", "c": 19, "r": 8}, {"id": "p2", "name": "Kheldar", "owner": "y", "color": "#c84646", "c": 14, "r": 11},
+				{"id": "b1", "name": "Bandit", "art": "bandit", "c": 20, "r": 9}, {"id": "b2", "name": "Bandit 2", "art": "bandit", "c": 24, "r": 5}, {"id": "b3", "name": "Bandit 3", "art": "bandit", "c": 26, "r": 8}]
+			for at in [Vector2(16.8, 10.2), Vector2(18.2, 9.4), Vector2(19.5, 8.5), Vector2(20.4, 6.2), Vector2(21.0, 3.4), Vector2(20.3, 6.2), Vector2(19.5, 8.5)]:
+				Walls.lift(rec, [{"at": at, "eyes": 1.5}], [])
+			load("res://ui/dm_rail.gd").set_mode("prep")  # the DM's tools are in Prep
+			for k in 30:
+				await process_frame
+			c.mv._close_pop()
+			c.mv._rebuild_bar()
+			if c.mv.get_node_or_null("DmStrip") == null:
+				load("res://ui/dm_strip.gd").toggle(c.mv)
+			c.mv.get_node("DmStrip").pick("fog")
+			c.mv.get_node("DmStrip").fog_draw = OS.get_environment("DRAW")  # DRAW=shape: Shape picked on the bar
+			c.mv.get_node("DmStrip")._fog_bar_show()
+			c.mv._canvas.queue_redraw()
 		if shot.begins_with("dm-roster"):
 			# The map's roster (core/map_prep.gd): bandits, their captain, a thug, wolves, a veteran.
 			c._open_map()

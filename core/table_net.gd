@@ -3768,13 +3768,13 @@ func walls_changed(rec: Dictionary) -> void:
 	if role == "host" and file == shared_file:
 		_lift_seen(rec)  # a door opened, a light put down, Explore switched on: what the players see now
 		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])),
-			"explore": rec.get("explore", false) == true, "seen": Walls.clean_seen(rec.get("seen"))}
+			"explore": rec.get("explore", false) == true, "seen": Walls.clean_seen(rec.get("seen")), "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec)}
 		for id in peers:
 			if peers[id].state == "in":
 				_send_to(peers[id], msg)
 	elif role == "guest" and is_dm() and file == shared_file:
 		var msg := {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])),
-			"explore": rec.get("explore", false) == true}
+			"explore": rec.get("explore", false) == true, "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec)}
 		# What's lifted only when the DM changed it (Cover it all again, Undo): else the host keeps
 		# its own, which may be newer (a player moved meanwhile).
 		var sn := Walls.clean_seen(rec.get("seen"))
@@ -4242,6 +4242,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 				host_rec()["nogo"] = Walls.clean_nogo(m.get("nogo", []))
 				if m.has("explore"):  # the DM's Explore
 					host_rec()["explore"] = m.get("explore", false) == true
+				if m.has("fog_areas"):  # the DM's fog areas (an older DM app sends none: kept)
+					host_rec()["fog_areas"] = Walls.clean_fog_areas(m.get("fog_areas"))
+					host_rec()["fog_see"] = Walls.fog_see(m)
 				if m.has("seen"):  # the DM's Cover it all again, Undo (else the host's own is kept)
 					var sn := Walls.clean_seen(m.get("seen"))
 					if sn.is_empty():
@@ -4969,6 +4972,8 @@ func _guest_message(m: Dictionary) -> void:
 					r["dv"] = Walls.dv_mode(m)
 					r["nogo"] = Walls.clean_nogo(m.get("nogo", []))
 					r["explore"] = m.get("explore", false) == true
+					r["fog_areas"] = Walls.clean_fog_areas(m.get("fog_areas", []))
+					r["fog_see"] = Walls.fog_see(m)
 					_put_seen(r, m.get("seen"))
 					if MP.map_file(r) == shared_file:
 						_seen_in = Walls.clean_seen(m.get("seen"))

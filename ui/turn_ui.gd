@@ -393,7 +393,7 @@ func _hidden_now() -> Dictionary:
 	if net == null or net.role == "" or net.is_dm():
 		return {}
 	var rec: Dictionary = net.host_rec()
-	var key := [rec.get("fog"), rec.get("rooms"), rec.get("light"), rec.get("lights"), rec.get("tokens"), rec.get("walls")].hash()
+	var key := [rec.get("fog"), rec.get("rooms"), rec.get("light"), rec.get("lights"), rec.get("tokens"), rec.get("walls"), rec.get("explore"), rec.get("seen"), rec.get("fog_areas"), rec.get("fog_see")].hash()
 	if key != _hid_key:
 		_hid_key = key
 		if _vision < 0:

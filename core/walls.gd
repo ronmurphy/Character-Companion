@@ -1387,12 +1387,21 @@ static func clean_seen(sn) -> Dictionary:
 		return {}
 	return {"c0": int(sn.get("c0", 0)), "r0": int(sn.get("r0", 0)), "w": clampi(int(sn.get("w", 0)), 0, 2048), "h": clampi(int(sn.get("h", 0)), 0, 2048), "d": d}
 
-# How much of the map is lifted, 0..1 (the DM's bar, the agent's summary).
+# How much of the map is lifted, 0..1 (the DM's bar, the agent's summary); with fog areas, how much
+# of them.
 static func seen_share(rec: Dictionary) -> float:
 	var c := seen_cells(rec)
 	if c.is_empty():
 		return 0.0
 	var n := 0
+	if areas_on(rec):
+		var inside := _areas_data(rec, int(c.w), int(c.h), Vector2(int(c.c0), int(c.r0)), Vector2(SEEN_K, SEEN_K))
+		var all := 0
+		for i in inside.size():
+			if inside[i] != 0:
+				all += 1
+				n += 1 if c.b[i] != 0 else 0
+		return float(n) / all if all > 0 else 0.0
 	for v in c.b:
 		n += 1 if v != 0 else 0
 	return float(n) / c.b.size()
@@ -1435,6 +1444,10 @@ static func lift(rec: Dictionary, seers: Array, lights: Array) -> bool:
 	var lb := light.get_data() if light != null and light.get_width() == w and light.get_height() == h else PackedByteArray()
 	var reach := (to - from).length() + 2.0
 	var k := Vector2(SEEN_K, SEEN_K)
+	# Fog areas: in one, only out to fog_see from a token (outside them it lifts as usual, which
+	# only an older app at the table shows).
+	var areas := areas_on(rec)
+	var inside := _areas_data(rec, w, h, from, k) if areas else PackedByteArray()
 	var more := false
 	for sr in seers:
 		var at: Vector2 = sr.at
@@ -1446,21 +1459,35 @@ static func lift(rec: Dictionary, seers: Array, lights: Array) -> bool:
 		near.resize(w * h)
 		near.fill(0)
 		near = _fill(near, w, h, [_poly_kept(walls, wk, at, maxf(0.5, float(sr.get("eyes", 0.0))))], from, k, 255)
+		var in_fog := PackedByteArray()
+		if areas:
+			in_fog.resize(w * h)
+			in_fog.fill(0)
+			in_fog = _fill(in_fog, w, h, [_poly_kept(walls, wk, at, fog_see_squares(rec))], from, k, 255)
 		var dark := light != null and lb.is_empty()  # the dark, but its picture didn't fit: only the near part
 		for i in w * h:
 			if b[i] == 0 and (near[i] != 0 or (los[i] != 0 and not dark and (lb.is_empty() or lb[i] != DARK))):
+				if areas and inside[i] != 0 and in_fog[i] == 0:
+					continue  # in the fog, too far
 				b[i] = 1
 				more = true
 	if more or (moved and not old.is_empty()):
 		rec["seen"] = {"c0": c0, "r0": r0, "w": w, "h": h, "d": Marshalls.raw_to_base64(b.compress(FileAccess.COMPRESSION_DEFLATE))}
 	return more
 
+# Explore's fog picture, pixels a square: finer with fog areas (their slanted edges don't show steps).
+static func _explore_k(rec: Dictionary) -> int:
+	return SEEN_K * 4 if areas_on(rec) else SEEN_K * 2
+
 # The fog as Explore has it, as fog_image: 255 still fogged, 0 lifted.
 static func _explore_image(rec: Dictionary, from: Vector2, to: Vector2) -> Image:
-	var p := _pic_size(from, to, SEEN_K * 2)
+	var p := _pic_size(from, to, _explore_k(rec))
 	var data := PackedByteArray()
-	data.resize(p.w * p.h)
-	data.fill(255)
+	if areas_on(rec):  # only the fog areas are fogged
+		data = _areas_data(rec, p.w, p.h, from, p.k)
+	else:
+		data.resize(p.w * p.h)
+		data.fill(255)
 	var c := seen_cells(rec)
 	if not c.is_empty():
 		var cb: PackedByteArray = c.b
@@ -1473,7 +1500,118 @@ static func _explore_image(rec: Dictionary, from: Vector2, to: Vector2) -> Image
 				var cx := floori((from.x + (x + 0.5) / p.k.x - int(c.c0)) * SEEN_K)
 				if cx >= 0 and cx < cw and cb[cy * cw + cx] != 0:
 					data[y * p.w + x] = 0
-	return Image.create_from_data(p.w, p.h, false, Image.FORMAT_L8, data)
+	var img := Image.create_from_data(p.w, p.h, false, Image.FORMAT_L8, data)
+	if areas_on(rec) and p.w >= 8 and p.h >= 8:
+		# Smoothed (a quarter the size and back): the lifted half squares and the area's slanted
+		# edge as soft lines on the DM's tint and the players' grey, not blocks.
+		img.resize(p.w / 4, p.h / 4, Image.INTERPOLATE_BILINEAR)
+		img.resize(p.w, p.h, Image.INTERPOLATE_BILINEAR)
+	return img
+
+# ---------- fog areas (Gabe, the DM, 2026-12-14: a woods map where "a grove of trees has the fog";
+# the user's pick A, 2026-12-15, mockups/shots/app/fog-area-options.jpg) ----------
+# Explore's fog only where the DM drew it (Box, Shape or Round in the Fog tool): once a map has a
+# fog area, the rest of it shows as usual. An area has no walls or doors: it never stops a walk or a
+# light. Inside one, everyone sees only rec.fog_see feet, so it lifts bit by bit; where nobody sees
+# now it's remembered in grey, with no monsters. rec.fog_areas: [{"id", "pts": [[x, y]…]}] (squares).
+const FOG_SEES := [5, 10, 15, 30]
+const FOG_AREAS_MOST := 40
+
+static func fog_areas_of(rec: Dictionary) -> Array:
+	return rec.get("fog_areas", []) if rec.get("fog_areas") is Array else []
+
+# Explore's fog only in the areas: Explore on, and at least one drawn.
+static func areas_on(rec: Dictionary) -> bool:
+	return explore_on(rec) and not fog_areas_of(rec).is_empty()
+
+# How far everyone sees in a fog area, in feet (the DM's SEE: 5, 10, 15 or 30).
+static func fog_see(rec: Dictionary) -> int:
+	var v = rec.get("fog_see", 15)
+	var f := int(v) if typeof(v) in [TYPE_INT, TYPE_FLOAT] else 15
+	return f if f in FOG_SEES else 15
+
+static func new_fog_area(pts: PackedVector2Array) -> Dictionary:
+	return {"id": "fa%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000], "pts": _list_of(pts)}
+
+# Fog areas as they came over the network: checked as rooms are, at most FOG_AREAS_MOST.
+static func clean_fog_areas(list) -> Array:
+	var out := []
+	for r in clean_rooms(list):
+		if out.size() >= FOG_AREAS_MOST:
+			break
+		out.append({"id": str(r.id).left(24), "pts": r.pts})
+	return out
+
+# The fog area at a point: the smallest there (-1 none).
+static func fog_area_at(rec: Dictionary, p: Vector2) -> int:
+	return room_at(fog_areas_of(rec), p)
+
+static func _grid_feet(rec: Dictionary) -> float:
+	var g = rec.get("grid", {})
+	var f := int(g.get("feet", 5)) if g is Dictionary and typeof(g.get("feet", 5)) in [TYPE_INT, TYPE_FLOAT] else 5
+	return float(f if f >= 1 else 5)
+
+# How far everyone sees in a fog area, in squares.
+static func fog_see_squares(rec: Dictionary) -> float:
+	return fog_see(rec) / _grid_feet(rec)
+
+# 255 in a fog area, 0 elsewhere, over w × h pixels from `from` (squares), k pixels a square. Each
+# area on its own (the fill is even-odd: two overlapping in one go would cancel).
+static func _areas_data(rec: Dictionary, w: int, h: int, from: Vector2, k: Vector2) -> PackedByteArray:
+	var data := PackedByteArray()
+	data.resize(w * h)
+	data.fill(0)
+	for a in fog_areas_of(rec):
+		if a is Dictionary:
+			var pts := pts_of(a)
+			if pts.size() >= 3:
+				data = _fill(data, w, h, [pts], from, k, 255)
+	return data
+
+# Explore's memory for the light layer (ui/fx/light.gdshader memo; fog: this map's fog_image): 0
+# where the party has been. With fog areas, only in them: elsewhere the map is as it is without
+# Explore (black in the dark and past the walls, not remembered grey).
+static func memo_image(rec: Dictionary, fog: Image, from: Vector2, to: Vector2) -> Image:
+	if fog == null or not areas_on(rec):
+		return fog
+	var p := _pic_size(from, to, _explore_k(rec))
+	if fog.get_width() != p.w or fog.get_height() != p.h:
+		return fog
+	var inside := _areas_data(rec, p.w, p.h, from, p.k)
+	var d := fog.get_data()
+	for i in d.size():
+		if inside[i] == 0:
+			d[i] = 255
+	return Image.create_from_data(p.w, p.h, false, Image.FORMAT_L8, d)
+
+# A player's line of sight (ui/fx/map_shade.gd los_for: 255 where their token sees, from..to, k
+# pixels a square) with fog areas: in an area, only out to fog_see from `at` (the walls still stop
+# it); by daylight, all of the map outside the areas (the woods show as usual).
+static func fog_cut(img: Image, rec: Dictionary, at: Vector2, from: Vector2, to: Vector2, k := 8) -> void:
+	if img == null or not areas_on(rec):
+		return
+	var p := _pic_size(from, to, k)
+	if img.get_width() != p.w or img.get_height() != p.h:
+		return
+	var walls := of(rec)
+	var inside := _areas_data(rec, p.w, p.h, from, p.k)
+	var near := PackedByteArray()
+	near.resize(p.w * p.h)
+	near.fill(0)
+	near = _fill(near, p.w, p.h, [_poly_kept(walls, walls.hash(), at, fog_see_squares(rec))], from, p.k, 255)
+	var day := place(rec) == "day"
+	var d := img.get_data()
+	for i in d.size():
+		if inside[i] != 0:
+			if near[i] == 0:
+				d[i] = 0
+		elif day:
+			d[i] = 255
+	img.set_data(p.w, p.h, false, Image.FORMAT_L8, d)
+	# Smoothed (half the size and back): a slanted area edge as a soft line, not a staircase.
+	if p.w >= 4 and p.h >= 4:
+		img.resize(p.w / 2, p.h / 2, Image.INTERPOLATE_BILINEAR)
+		img.resize(p.w, p.h, Image.INTERPOLATE_BILINEAR)
 
 # Room i's own area as plain polygons to fill: its outline less its holes and the rooms inside it.
 # Each hole is cut with a hair-thin slit up out of the room, so no polygon left has a hole (a

@@ -75,6 +75,23 @@ func _run() -> void:
 				mr["light"] = "day"
 				mr["walls"] = [W.make(Vector2(16, 0), Vector2(16, 20)), W.make(Vector2(16, 6), Vector2(30, 6))]
 				path = [Vector2(20.5, 15.5)] + path
+			if OS.get_environment("PLACE") == "grove":  # PLACE=grove (MAP: the woods, 30 × 20): by daylight, a fog area
+				# over the grove (Gabe's; the user's pick A, 2026-12-15); Tamsin went in, scouted north and came back
+				mr["light"] = "day"
+				var grove := PackedVector2Array([Vector2(17, 2.2), Vector2(20.5, 0.6), Vector2(25, 0.4), Vector2(28.6, 1.8), Vector2(29.4, 6), Vector2(28.4, 10.6), Vector2(25, 13), Vector2(21, 12.8), Vector2(18, 11.4), Vector2(16.4, 7.5)])
+				mr["fog_areas"] = [W.new_fog_area(grove)]
+				mr["fog_see"] = 15
+				mr.tokens[0]["c"] = 19
+				mr.tokens[0]["r"] = 8
+				mr.tokens[1]["c"] = 14  # Sela on the path, outside
+				mr.tokens[1]["r"] = 11
+				mr.tokens[2]["c"] = 9  # Snag further back
+				mr.tokens[2]["r"] = 13
+				mr.tokens[3]["c"] = 20  # a goblin beside Tamsin: seen
+				mr.tokens[3]["r"] = 9
+				mr.tokens[4]["c"] = 24  # one in the clearing: hidden
+				mr.tokens[4]["r"] = 5
+				path = [Vector2(16.8, 10.2), Vector2(18.2, 9.4), Vector2(19.5, 8.5), Vector2(20.4, 6.2), Vector2(21.0, 3.4), Vector2(20.3, 6.2), Vector2(19.5, 8.5)]
 			for at in path:
 				W.lift(mr, [{"at": at, "eyes": 1.5}], [{"at": at, "bright": 4.0, "dim": 8.0}])
 		if spec == "nomap":
