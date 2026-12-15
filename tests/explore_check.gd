@@ -86,6 +86,29 @@ func _initialize() -> void:
 	ok("4. Tam walked on: the phone gets the new part", _lifted(phone, Vector2(17, 2.5)))
 	guest._guest_message({"t": "seen", "file": "keep.jpg", "seen": {}})
 	ok("4. covered again: none on the phone either", not phone.has("seen"))
+	# The DM at someone else's table (a downside of 2026-12-14's build): what's lifted goes to the
+	# host only when the DM changed it; else the host keeps its own, which may be newer.
+	guest.shared_file = "keep.jpg"
+	guest._dm = guest.device_id()
+	guest._guest_message({"t": "walls", "file": "keep.jpg", "walls": host.walls, "rooms": [], "fog": true, "light": "dark", "lights": [], "dv": "rules", "nogo": [], "explore": true, "seen": host.seen})
+	guest._out.clear()
+	guest.walls_changed(phone)
+	var sent = JSON.parse_string((guest._out.back() as PackedByteArray).get_string_from_utf8()) if guest._out.size() else null
+	ok("4. the DM drew a wall: what's lifted doesn't go with it", sent is Dictionary and sent.get("t") == "dm_walls" and sent.get("explore") == true and not sent.has("seen"), sent)
+	Walls.cover_all(phone)
+	guest.walls_changed(phone)
+	sent = JSON.parse_string((guest._out.back() as PackedByteArray).get_string_from_utf8())
+	ok("4. the DM's Cover it all again: it goes (empty)", sent is Dictionary and sent.get("seen") == {}, sent)
+	net.dm = "dev-b"
+	net.peers[7]["out"] = []
+	var kept: Dictionary = host.seen.duplicate(true)
+	var before := Walls.seen_share(host)
+	var dmw := {"t": "dm_walls", "file": "keep.jpg", "walls": host.walls, "rooms": [], "fog": true, "light": "dark", "lights": [], "dv": "rules", "nogo": [], "explore": true}
+	net._host_message(7, dmw)
+	ok("4. the host, the DM's wall without it: what's lifted kept", host.get("seen") == kept)
+	dmw["seen"] = {}
+	net._host_message(7, dmw)
+	ok("4. the host, the DM's Cover it all again: covered, but for what the party sees now", host.has("seen") and Walls.seen_share(host) < before, Walls.seen_share(host))
 	net.role = ""
 	guest.role = ""
 	net.free()
@@ -103,6 +126,31 @@ func _initialize() -> void:
 	ok("5. the light layer has the memory (grey where the party has been)", float((shade._light.material as ShaderMaterial).get_shader_parameter("has_memo")) == 1.0)
 	shade.renew(view, view.tokens, ImageTexture.create_from_image(img), Vector2.ZERO, Vector2(20, 10), true, {}, 0)
 	ok("5. the DM: no memory layer", float((shade._light.material as ShaderMaterial).get_shader_parameter("has_memo")) == 0.0)
+	# ---- 6. by daylight: what the party has seen, but this player can't see now (past the wall), is
+	# remembered in grey with no monsters, as in the dark (the downside of 2026-12-14's build) ----
+	var sun := _rec("day")
+	sun.grid["across"] = 20
+	sun.grid["down"] = 10
+	sun.tokens = [{"id": "a", "name": "Eri", "me": true, "c": 4, "r": 4}, {"id": "b", "name": "Tam", "owner": "dev-b", "c": 14, "r": 4},
+		{"id": "g", "name": "Goblin", "c": 7, "r": 4}, {"id": "g2", "name": "Goblin 2", "c": 16, "r": 4}]
+	Walls.lift(sun, [{"at": Vector2(5, 5), "eyes": 1.5}, {"at": Vector2(15, 5), "eyes": 1.5}], [])
+	ok("6. daylight: both sides lifted (Eri's and Tam's)", _lifted(sun, Vector2(2, 2)) and _lifted(sun, Vector2(16.5, 4.5)))
+	shade.renew(sun, sun.tokens, ImageTexture.create_from_image(img), Vector2.ZERO, Vector2(20, 10), false, sun.tokens[0], 0)
+	ok("6. Eri's screen: the goblin past the wall isn't shown, the near one is, Tam is", [shade.unseen.has(3), shade.unseen.has(2), shade.unseen.has(1)] == [true, false, false], shade.unseen)
+	var lm := shade._light.material as ShaderMaterial
+	ok("6. the light layer shows: line of sight, the memory, no lights' warmth", [shade._light.visible, float(lm.get_shader_parameter("has_los")), float(lm.get_shader_parameter("has_memo")), float(lm.get_shader_parameter("warm"))] == [true, 1.0, 1.0, 0.0])
+	ok("6. without the map on the screen (the turn order), the same goblin hidden", MapShade.hidden_ids(sun, false, 0) == {"g2": true}, MapShade.hidden_ids(sun, false, 0))
+	shade.renew(sun, sun.tokens, ImageTexture.create_from_image(img), Vector2.ZERO, Vector2(20, 10), true, {}, 0)
+	ok("6. the DM: everyone seen, no light layer", shade.unseen.is_empty() and not shade._light.visible)
+	var plain := sun.duplicate(true)
+	plain["explore"] = false
+	plain["fog"] = false
+	shade.renew(plain, plain.tokens, ImageTexture.create_from_image(img), Vector2.ZERO, Vector2(20, 10), false, plain.tokens[0], 0)
+	ok("6. a daylight map without Explore: as before (no line of sight, all shown)", shade.unseen.is_empty() and not shade._light.visible and MapShade.hidden_ids(plain, false, 0).is_empty())
+	var dusk := _rec("dark")
+	dusk.tokens = view.tokens
+	shade.renew(dusk, dusk.tokens, ImageTexture.create_from_image(img), Vector2.ZERO, Vector2(20, 10), false, dusk.tokens[0], 0)
+	ok("6. back in the dark: the lights' warmth again", float(lm.get_shader_parameter("warm")) == 1.0)
 	shade.free()
 
 	print("explore: %d failed" % fails)

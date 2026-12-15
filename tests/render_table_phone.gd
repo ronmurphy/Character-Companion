@@ -69,7 +69,13 @@ func _run() -> void:
 			mr["explore"] = true
 			mr.tokens[0]["me"] = true
 			mr.tokens[0]["light"] = OS.get_environment("TORCH")  # TORCH=torch: still carried
-			for at in [Vector2(4.5, 18.5), Vector2(6.5, 16.5), Vector2(8.5, 14.5), Vector2(10.5, 13.5), Vector2(12.5, 12.5)]:
+			var path := [Vector2(4.5, 18.5), Vector2(6.5, 16.5), Vector2(8.5, 14.5), Vector2(10.5, 13.5), Vector2(12.5, 12.5)]
+			if OS.get_environment("PLACE") == "day":  # PLACE=day: by daylight, a wall down x = 16 and one across to the east at y = 6;
+				# the party went east of it (Goblin 2's side) and came back: remembered in grey there, the room north of it still fogged
+				mr["light"] = "day"
+				mr["walls"] = [W.make(Vector2(16, 0), Vector2(16, 20)), W.make(Vector2(16, 6), Vector2(30, 6))]
+				path = [Vector2(20.5, 15.5)] + path
+			for at in path:
 				W.lift(mr, [{"at": at, "eyes": 1.5}], [{"at": at, "bright": 4.0, "dim": 8.0}])
 		if spec == "nomap":
 			net.shared_file = ""

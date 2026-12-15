@@ -3773,12 +3773,20 @@ func walls_changed(rec: Dictionary) -> void:
 			if peers[id].state == "in":
 				_send_to(peers[id], msg)
 	elif role == "guest" and is_dm() and file == shared_file:
-		_queue(_out, {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])),
-			"explore": rec.get("explore", false) == true, "seen": Walls.clean_seen(rec.get("seen"))})
+		var msg := {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])),
+			"explore": rec.get("explore", false) == true}
+		# What's lifted only when the DM changed it (Cover it all again, Undo): else the host keeps
+		# its own, which may be newer (a player moved meanwhile).
+		var sn := Walls.clean_seen(rec.get("seen"))
+		if sn != _seen_in:
+			msg["seen"] = sn
+			_seen_in = sn
+		_queue(_out, msg)
 
 # ---------- Explore's fog (core/walls.gd lift; Gabe, the DM, 2026-12-14) ----------
 
 var _dv_of := {}  # a character's id → its darkvision in feet (the host's own player)
+var _seen_in := {}  # a DM at someone else's table: what's lifted, as the host last sent it (clean_seen)
 
 # The host lifts Explore's fog where the players' tokens see now: after they move, a light changes,
 # a door opens. Each player's darkvision came with their hello ("dv"); the host's own from its
@@ -4232,8 +4240,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 				host_rec()["lights"] = Walls.clean_lights(m.get("lights", []))
 				host_rec()["dv"] = Walls.dv_mode(m)
 				host_rec()["nogo"] = Walls.clean_nogo(m.get("nogo", []))
-				if m.has("explore"):  # the DM's Explore and Cover it all again
+				if m.has("explore"):  # the DM's Explore
 					host_rec()["explore"] = m.get("explore", false) == true
+				if m.has("seen"):  # the DM's Cover it all again, Undo (else the host's own is kept)
 					var sn := Walls.clean_seen(m.get("seen"))
 					if sn.is_empty():
 						host_rec().erase("seen")
@@ -4961,6 +4970,8 @@ func _guest_message(m: Dictionary) -> void:
 					r["nogo"] = Walls.clean_nogo(m.get("nogo", []))
 					r["explore"] = m.get("explore", false) == true
 					_put_seen(r, m.get("seen"))
+					if MP.map_file(r) == shared_file:
+						_seen_in = Walls.clean_seen(m.get("seen"))
 					_saved()
 					map_changed.emit()
 					break
@@ -4968,6 +4979,8 @@ func _guest_message(m: Dictionary) -> void:
 			for r in ch.get("maps", []):
 				if r is Dictionary and MP.map_file(r) == str(m.get("file", "")):
 					_put_seen(r, m.get("seen"))
+					if MP.map_file(r) == shared_file:
+						_seen_in = Walls.clean_seen(m.get("seen"))
 					_saved()
 					map_changed.emit()
 					break

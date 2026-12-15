@@ -4,7 +4,8 @@
 // the dark shows the picture in grey and dim light is clear (by the rules' range). With no
 // darkvision it's black ("a player that does not have dark vision (humans) won't have this, it
 // will be black"), but for night eyes nearly black round them. Past the walls from their token
-// (los): black, but where the party has been with Explore's fog on (memo), the map in a dim grey.
+// (los): black, but where the party has been with Explore's fog on (memo), the map in a dim grey;
+// by daylight with Explore, the same with all of the map bright (ui/fx/map_shade.gd day_explore).
 // The DM's screen (see = 1): see-through (darker than the fog's, so lit and dark
 // tell apart), no grey.
 shader_type canvas_item;
@@ -21,6 +22,7 @@ uniform sampler2D los : filter_linear, repeat_disable;  // the player's line of 
 uniform float has_los = 0.0;
 uniform sampler2D memo : filter_linear, repeat_disable;  // Explore's fog: 0 where the party has been
 uniform float has_memo = 0.0;
+uniform float warm = 1.0;  // the lights' warmth over bright light; 0 by daylight (Explore's line of sight)
 
 // In this player's line of sight (1 yes, 0 behind a wall from their token); everywhere for the DM.
 float in_los(vec2 uv) { return mix(1.0, smoothstep(0.7, 1.0, texture(los, uv).r), has_los * (1.0 - see)); }
@@ -47,7 +49,7 @@ void fragment() {
 	pre = mix(pre, mix(black, grey, sight_gain), g);
 	a = mix(a, 1.0, g);
 	// The lights' warmth over bright light.
-	float wa = 0.09 * br;
+	float wa = 0.09 * br * warm;
 	pre += vec3(1.0, 0.62, 0.28) * wa * (1.0 - a);
 	a += wa * (1.0 - a);
 	// Past the walls from the player's token: black, whatever the light there.

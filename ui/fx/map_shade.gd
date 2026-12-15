@@ -16,7 +16,7 @@ const LIGHT_SHADER := preload("res://ui/fx/light.gdshader")
 var fog_img: Image
 var light_img: Image
 var sight_img: Image
-var los_img: Image  # a player's line of sight from their token, in the dim or dark (null: all)
+var los_img: Image  # a player's line of sight from their token, in the dim or dark, or Explore by day (null: all)
 var from := Vector2.ZERO
 var to := Vector2.ONE
 var dm := false
@@ -97,7 +97,11 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 		_fog_key = []
 		_fog.visible = false
 	var base := Walls.place(rec)
-	if base == "day":
+	# Explore by daylight, a player with a token: their line of sight as in the dark, the rest of
+	# what the party has seen remembered in grey, with no monsters (pick A: "where you've been but
+	# can't see now is grey and dark, with no monsters shown").
+	var day_look := day_explore(rec, dm, me)
+	if base == "day" and not day_look:
 		light_img = null
 		sight_img = null
 		los_img = null
@@ -108,23 +112,33 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 	else:
 		var feet := float(MP.feet(rec))
 		var walls := Walls.of(rec)
-		var lights := light_list(rec, toks, feet)
-		var key := [walls.hash(), base, lights.hash(), from, to]
-		if key != _light_key:
-			_light_key = key
-			light_img = Walls.light_image(walls, base, lights, from, to)
-			_mat(_light).set_shader_parameter("mask", ImageTexture.create_from_image(light_img))
-		var mode := Walls.dv_mode(rec)
-		var seers := [] if dm else seers_for(mode, lights, me, vision, feet)
-		var skey := [walls.hash(), seers.hash(), from, to, mode]
-		if skey != _sight_key:
-			_sight_key = skey
-			sight_img = sight_for(walls, mode, seers, me, vision, feet, from, to)
-			if sight_img != null:
-				_mat(_light).set_shader_parameter("sight", ImageTexture.create_from_image(sight_img))
-		_mat(_light).set_shader_parameter("has_sight", 1.0 if sight_img != null else 0.0)
-		_mat(_light).set_shader_parameter("dim_clear", 1.0 if mode == "rules" and vision > 0 else 0.0)
-		_mat(_light).set_shader_parameter("sight_gain", 1.0 if vision > 0 else night_gain())
+		if day_look:
+			if _light_key != ["day"]:
+				_light_key = ["day"]
+				light_img = all_bright()
+				_mat(_light).set_shader_parameter("mask", ImageTexture.create_from_image(light_img))
+			sight_img = null
+			_sight_key = []
+			_mat(_light).set_shader_parameter("has_sight", 0.0)
+		else:
+			var lights := light_list(rec, toks, feet)
+			var key := [walls.hash(), base, lights.hash(), from, to]
+			if key != _light_key:
+				_light_key = key
+				light_img = Walls.light_image(walls, base, lights, from, to)
+				_mat(_light).set_shader_parameter("mask", ImageTexture.create_from_image(light_img))
+			var mode := Walls.dv_mode(rec)
+			var seers := [] if dm else seers_for(mode, lights, me, vision, feet)
+			var skey := [walls.hash(), seers.hash(), from, to, mode]
+			if skey != _sight_key:
+				_sight_key = skey
+				sight_img = sight_for(walls, mode, seers, me, vision, feet, from, to)
+				if sight_img != null:
+					_mat(_light).set_shader_parameter("sight", ImageTexture.create_from_image(sight_img))
+			_mat(_light).set_shader_parameter("has_sight", 1.0 if sight_img != null else 0.0)
+			_mat(_light).set_shader_parameter("dim_clear", 1.0 if mode == "rules" and vision > 0 else 0.0)
+			_mat(_light).set_shader_parameter("sight_gain", 1.0 if vision > 0 else night_gain())
+		_mat(_light).set_shader_parameter("warm", 0.0 if day_look else 1.0)  # no lights' warmth by day
 		# What this player's token has a line of sight to (the user, 2026-12-10: "i also agree with
 		# the line of sight"): past the walls, black, whatever the light there.
 		var lkey := [walls.hash(), mid(me) if me.has("c") else null, from, to] if not dm else []
@@ -147,6 +161,15 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 	for i in toks.size():
 		if hides(fog_img, light_img, sight_img, from, to, toks[i], los_img):
 			unseen[i] = true
+
+# Explore by daylight on a player's screen, with their token on the map (renew): the light layer
+# shows their line of sight and the grey memory, all of it bright.
+static func day_explore(rec: Dictionary, dm: bool, me: Dictionary) -> bool:
+	return not dm and me.has("c") and Walls.place(rec) == "day" and Walls.explore_on(rec)
+
+# A light picture that's bright everywhere (light_at: BRIGHT), for day_explore.
+static func all_bright() -> Image:
+	return Image.create_from_data(1, 1, false, Image.FORMAT_L8, PackedByteArray([Walls.BRIGHT]))
 
 # Night eyes' grey strength for the shader (ui/fx/light.gdshader's sight_gain): the picture at
 # 1 - Walls.NIGHT_DARK of its brightness (darkvision's grey is about 64% of it).
@@ -272,7 +295,12 @@ static func hidden_ids(rec: Dictionary, dm: bool, vision := 0) -> Dictionary:
 	var sight: Image = null
 	var los: Image = null
 	var base := Walls.place(rec)
-	if base != "day":
+	if base == "day" and Walls.explore_on(rec):  # Explore by day: their line of sight (renew's day_look)
+		for tk in toks:
+			if tk is Dictionary and tk.get("me", false) and tk.has("c"):
+				light = all_bright()
+				los = los_for(Walls.of(rec), tk, Vector2.ZERO, to_, 4)
+	elif base != "day":
 		var feet := float(MP.feet(rec))
 		var walls := Walls.of(rec)
 		var lights := light_list(rec, toks, feet)
