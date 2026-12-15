@@ -91,6 +91,7 @@ func setup(character: Dictionary, store = null) -> Control:
 func _ready() -> void:
 	K.full(self)
 	add_to_group("cc_sheets")  # the DM's damage arrives through core/table_net.gd take_hit
+	Portraits.downloads(get_tree()).finished.connect(_portrait_came)
 	rebuild()
 	# Asked once: just imported without one (askPicture), or a character from before the question
 	# was there, on its first open since (the review, 2026-12-09). Only the app's sheets (storage).
@@ -959,6 +960,15 @@ func _ask_picture() -> void:
 	holder.name = "AskPicture"
 	row.add_child(K.expand(_button("Not now", t.chip, t.text2, func(): holder.queue_free())))
 	row.add_child(K.expand(_button("Choose a picture", {"fill": t.accent, "radius": 12}, t.bg.fill2, _choose_picture.bind(holder))))
+
+# The picture downloaded after the sheet opened (just imported from a link): shown at once, unless
+# something is open over the sheet, which a redraw would close; then with the next redraw.
+func _portrait_came(id: String, ok: bool) -> void:
+	if not ok or id != str(ch.get("id", "")) or not is_inside_tree():
+		return
+	var br = load("res://ui/back_rule.gd")
+	if br.top(get_tree(), self) == null and not br.modal_up(get_tree()):
+		rebuild()
 
 func _big_portrait() -> Control:
 	return K.portrait(str(U.dg(ch, "identity").get("name", "?")), 112, t, Portraits.texture(str(ch.get("id", ""))), _frame())

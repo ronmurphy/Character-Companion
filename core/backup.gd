@@ -56,13 +56,18 @@ static func keep(ch: Dictionary) -> bool:
 		DirAccess.remove_absolute(tmp)
 		return false
 	_mark(id)
+	_pic_sync(id)
+	return true
+
+# The copy's picture follows the character's: newer copied, taken off (initials) removed, so it
+# isn't brought back later.
+static func _pic_sync(id: String) -> void:
 	var pp := Portraits.path_for(id)
 	var cp := _pic(id)
 	if FileAccess.file_exists(pp) and (not FileAccess.file_exists(cp) or FileAccess.get_modified_time(pp) > FileAccess.get_modified_time(cp)):
 		DirAccess.copy_absolute(pp, cp)
 	elif not FileAccess.file_exists(pp) and FileAccess.file_exists(cp):
-		DirAccess.remove_absolute(cp)  # the picture was taken off (initials): not brought back later
-	return true
+		DirAccess.remove_absolute(cp)
 
 # Whether a copy can be written now (the list's Settings says so when it can't).
 static func writable() -> bool:
@@ -115,7 +120,7 @@ static func _mark(id: String) -> void:
 	cf.save(PREFS)
 
 # Once a run (the list, ui/roster.gd): a copy of each character that has none yet, and of the DM's
-# maps list. Characters from before copies were kept would otherwise get theirs only on their next
+# maps list; a picture that came after a copy, into it. Characters from before copies were kept would otherwise get theirs only on their next
 # save (the phone, 2026-12-14: the folder made, still empty).
 static var _caught := false
 
@@ -124,10 +129,15 @@ static func catch_up(storage) -> void:
 		return
 	_caught = true
 	for f in DirAccess.get_files_at(storage.dir):
-		if f.ends_with(".dndv.json") and not FileAccess.file_exists(folder().path_join(f)):
-			var ch = storage.load_file(storage.dir.path_join(f))
-			if ch != null:
-				keep(ch)
+		if not f.ends_with(".dndv.json"):
+			continue
+		var ch = storage.load_file(storage.dir.path_join(f))
+		if ch == null:
+			continue
+		if not FileAccess.file_exists(_file(str(ch.id))):
+			keep(ch)
+		else:
+			_pic_sync(str(ch.id))  # a picture downloaded after the last save
 	if FileAccess.file_exists(dm_path) and not FileAccess.file_exists(_file("dm")):
 		var dm = JSON.parse_string(FileAccess.get_file_as_string(dm_path))
 		if dm is Dictionary:

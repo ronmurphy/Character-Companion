@@ -31,7 +31,7 @@ var link: LineEdit
 var status: Label
 var busy := false
 var refreshing := ""  # the id being refreshed from D&D Beyond, or ""
-var portraits: Node    # core/portraits.gd: downloads pictures in the background
+var portraits: Node    # core/portraits.gd: the app's picture downloads (they outlive the list)
 
 func setup(store) -> Control:
 	storage = store
@@ -42,9 +42,8 @@ func _ready() -> void:
 	fetcher = Fetch.new()
 	add_child(fetcher)
 	fetcher.finished.connect(_on_fetched)
-	portraits = Portraits.new()
-	add_child(portraits)
-	portraits.finished.connect(func(_id, ok): if ok and is_inside_tree(): rebuild())
+	portraits = Portraits.downloads(get_tree())
+	portraits.finished.connect(_portrait_done)  # a method: it lets go when the list goes
 	resized.connect(func():
 		if _columns() != _built_cols:
 			rebuild())
@@ -602,6 +601,10 @@ func _get_portrait(ch: Dictionary, old: Dictionary) -> void:
 		return
 	if Portraits.texture(str(ch.id)) == null or url != avatar_url(old):
 		portraits.fetch(str(ch.id), url)
+
+func _portrait_done(_id: String, ok: bool) -> void:
+	if ok and is_inside_tree():
+		rebuild()
 
 static func avatar_url(ch: Dictionary) -> String:
 	var u = ch.get("identity", {}).get("avatarUrl") if ch.get("identity") is Dictionary else null

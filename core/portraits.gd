@@ -69,12 +69,35 @@ static func sized_url(url: String) -> String:
 var _http: HTTPRequest
 var _queue: Array = []  # [id, url]
 
+static var _one: Node = null
+
+# The app's own downloader, under the root: a download outlives the screen that asked for it (the
+# user, 2026-12-14: a character imported from a link opened its sheet at once, the list went, and
+# the picture's download with it; it came only with a refresh from the list).
+static func downloads(tree: SceneTree) -> Node:
+	if is_instance_valid(_one):
+		return _one
+	var d = tree.root.get_node_or_null("PortraitDownloads")
+	if d == null:
+		d = load("res://core/portraits.gd").new()
+		d.name = "PortraitDownloads"
+		tree.root.add_child.call_deferred(d)  # the root may be busy adding the first screen
+	_one = d
+	return d
+
 # Download a portrait in the background; finished(id, ok) when done.
 func fetch(id: String, url: String) -> void:
 	if url == "" or not url.begins_with("https://"):
 		return
-	_queue.append([id, sized_url(url)])
-	if _queue.size() == 1:
+	var u := sized_url(url)
+	if _queue.any(func(q): return q[0] == id and q[1] == u):
+		return
+	_queue.append([id, u])
+	if _queue.size() == 1 and is_inside_tree():
+		_next()
+
+func _ready() -> void:
+	if not _queue.is_empty():  # asked before it was in the tree
 		_next()
 
 func _next() -> void:
