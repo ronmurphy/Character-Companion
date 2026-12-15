@@ -1488,6 +1488,10 @@ func _action_list() -> void:
 			flow.add_child(_chip("%s ›" % str(e.name).split(" ×")[0], _bonus_do.bind(pe, "Drink"), false, 14))
 	body.append(flow)
 	var undo := ["Not used after all", func():
+		if _help_gone(tu):
+			_close_pop()
+			net.say("turn", "Your Help was already used: an ally rolled with it.", 4.0)
+			return
 		var said := ""
 		var bu = tu.get("bonus_undo")
 		if bu is Dictionary and str(bu.get("turn", "")) == "action":
@@ -1504,7 +1508,13 @@ func _action_list() -> void:
 		if said != "":
 			_bonus_toast("Not used after all", said)]
 	# Not after a real roll (the turn lock: roll, undo, roll again); the DM's +1 attack is for a mis-tap.
-	_popup("Your action", body, [undo] if (int(tu.get("attacks", 0)) > 0 or tu.get("action", false)) and int(tu.get("rolls", 0)) == 0 else [])
+	# Nor after an ally rolled with your Help (Codex's review, 2026-12-15: the action came back and
+	# the ally kept the advantage).
+	_popup("Your action", body, [undo] if (int(tu.get("attacks", 0)) > 0 or tu.get("action", false)) and int(tu.get("rolls", 0)) == 0 and not _help_gone(tu) else [])
+
+# Whether the Help this turn sent is gone already: an ally's roll used it.
+func _help_gone(tu: Dictionary) -> bool:
+	return tu.get("helpSent", false) == true and net.in_fight() and not Fight.help_by(net.fight, str(net.my_entry().get("id", "")))
 
 # Help (both years' free rules; my pick A of mockups/shots/app/help-action-options.jpg, 2026-12-15):
 # an ally gets advantage, kept in the fight until your next turn starts (core/fight.gd help_add).
@@ -1542,16 +1552,32 @@ func _help_attack() -> void:
 		return  # closed, or nobody in particular
 	var foe := {"id": str(r.id), "name": str(r.get("name", "it"))}
 	if Bonus.rules(ch) == "2014":
-		_help_ally("Whose attack on %s are you helping?" % foe.name, func(al: Dictionary): _help_send("attack", foe, al))
+		_help_ally("Whose attack on %s are you helping?" % foe.name, func(al: Dictionary): _help_send("attack", foe, al), str(foe.id))
 	else:
 		_help_send("attack", foe, {})
 
 func _help_check_ally() -> void:
 	_help_ally("Whose check are you helping?", func(al: Dictionary):
 		if Bonus.rules(ch) == "2014":
-			_help_send("check", al, {})
+			_help_task(al)
 		else:
 			_help_skill(al))
+
+# 2014: the task you help with, as the check it needs (Codex's review, 2026-12-15: it was any
+# check): a skill's, or a plain ability check (a lock with thieves' tools is Dexterity).
+func _help_task(al: Dictionary) -> void:
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	for sk in Rules.SKILLS:
+		flow.add_child(_chip(str(sk[2]), _help_send.bind("check", al, {}, str(sk[2])), true, 14))
+	var abs_ := HFlowContainer.new()
+	abs_.add_theme_constant_override("h_separation", int(6 * K.S))
+	abs_.add_theme_constant_override("v_separation", int(6 * K.S))
+	for ab in ["str", "dex", "con", "int", "wis", "cha"]:
+		abs_.add_child(_chip(str(Rules.FULL[ab]).capitalize(), _help_send.bind("check", al, {}, "", ab), false, 14))
+	_popup("Which check is the task?", [K.L("%s's next check for it has advantage: the one the DM calls for." % str(al.get("name", "Their")), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow,
+		K.L("Or a plain ability check (a lock with thieves' tools is Dexterity):", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), abs_], [], false)
 
 # Stabilize (both years' free rules; my pick A of mockups/shots/app/stabilize-options.jpg,
 # 2026-12-15): a DC 10 Wisdom (Medicine) check from your sheet with your action (2024: the Help
@@ -1617,11 +1643,21 @@ func _help_allies() -> Array:
 	var me := str(net.my_entry().get("id", ""))
 	return net.fight.get("list", []).filter(func(e): return e is Dictionary and str(e.get("dev", "")) != "" and str(e.get("id", "")) != me)
 
-func _help_ally(q: String, fn: Callable) -> void:
+# The DM's NPCs in the fight (their tokens carry "npc": ui/npc_page.gd), not foe: a 2014 attack
+# Help can be for one (Codex's review, 2026-12-15); the DM's card rolls its attack and uses it.
+func _help_npcs(foe: String) -> Array:
+	var npc := {}
+	for tk in TargetPick.table_toks(get_tree()).get("toks", []):
+		if tk is Dictionary and str(tk.get("npc", "")) != "":
+			npc[str(tk.get("id", ""))] = true
+	return net.fight.get("list", []).filter(func(e): return e is Dictionary and str(e.get("dev", "")) == "" and npc.has(str(e.get("id", ""))) and str(e.get("id", "")) != foe)
+
+# foe: a 2014 attack's foe; the NPCs are listed too, after the players.
+func _help_ally(q: String, fn: Callable, foe := "") -> void:
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", int(6 * K.S))
 	flow.add_theme_constant_override("v_separation", int(6 * K.S))
-	for e in _help_allies():
+	for e in _help_allies() + (_help_npcs(foe) if foe != "" else []):
 		flow.add_child(_chip(str(e.get("name", "?")), fn.bind(e), true, 14))
 	var body: Array = [flow]
 	if flow.get_child_count() == 0:
@@ -1637,23 +1673,26 @@ func _help_skill(al: Dictionary) -> void:
 	for sk in (sh.s.get("skills", []) if sh != null else []):
 		if sk is Dictionary and float(sk.get("prof", 0)) >= 1:
 			flow.add_child(_chip(str(sk.get("name", "")), _help_send.bind("check", al, {}, str(sk.get("name", ""))), true, 14))
-	flow.add_child(_chip("A tool you know", _help_send.bind("check", al, {}, ""), false, 14))
-	_popup("Which of your skills?", [K.L("%s's next check with it has advantage." % str(al.get("name", "Their")), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow], [], false)
+	# Your tools by name (Codex's review, 2026-12-15: "A tool you know" counted for any check).
+	for tl in ((sh.s.get("proficiencies", {}) as Dictionary).get("tools", []) if sh != null and sh.s.get("proficiencies") is Dictionary else []):
+		flow.add_child(_chip(str(tl), _help_send.bind("check", al, {}, str(tl)), false, 14))
+	_popup("Which of your skills or tools?", [K.L("%s's next check with it has advantage." % str(al.get("name", "Their")), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow], [["Just mark it", _help_mark]], false)
 
 # tgt: the foe ({id, name}, kind "attack") or the ally's entry (kind "check"); ally: 2014's ally for
-# an attack, {} for any ally; skill: 2024's for a check.
-func _help_send(kind: String, tgt: Dictionary, ally: Dictionary, skill := "") -> void:
+# an attack, {} for any ally; skill: a check's skill or tool; ab: 2014's ability check ("str").
+func _help_send(kind: String, tgt: Dictionary, ally: Dictionary, skill := "", ab := "") -> void:
 	if _blocked("action"):
 		return
 	var me: Dictionary = net.my_entry()
 	if me.is_empty() or not net.in_fight():
 		return
 	var mine := str(me.get("name", "?"))
-	net.fight_op({"op": "help", "kind": kind, "id": str(tgt.get("id", "")), "by": str(me.get("id", "")), "for": str(ally.get("id", "")), "skill": skill})
+	net.fight_op({"op": "help", "kind": kind, "id": str(tgt.get("id", "")), "by": str(me.get("id", "")), "for": str(ally.get("id", "")), "skill": skill, "ab": ab})
 	var devs := []
 	var told := ""
 	var said := ""
-	var sk := (skill + " ") if skill != "" else ""
+	var what := skill if skill != "" else str(Rules.FULL.get(ab, "")).capitalize()
+	var sk := (what + " ") if what != "" else ""
 	if kind == "check":
 		devs = [str(tgt.get("dev", ""))]
 		told = "%s helps you: advantage on your next %scheck, until %s's next turn." % [mine, sk, mine]
@@ -1670,6 +1709,7 @@ func _help_send(kind: String, tgt: Dictionary, ally: Dictionary, skill := "") ->
 		said = "The next attack on %s by one of your allies has advantage, until your next turn." % str(tgt.get("name", "it"))
 	net.help_tell(devs, told)
 	net.turn_use("action", "Help")
+	net.my_turn()["helpSent"] = true  # its Undo goes once an ally rolls with it (_help_gone)
 	_close_pop()
 	_bonus_toast("Help", said)
 

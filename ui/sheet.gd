@@ -1466,10 +1466,10 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	_help_spent(fx.get("help", {}))
 	return ["Hit: " + r[0], r[1], r[2], r[3]]
 
-# An ally's Help on my next check, {by, name, skill, id, kind} or {}: in a fight, on my entry; a
-# skill's Help (2024) counts for that skill's check only, which its title starts with ("Athletics
-# check", "Athletics: shove", "Stealth").
-func _help_check(kind: String, title: String) -> Dictionary:
+# Allies' Help on my next check, {bys, name, id, kind} or {}: in a fight, on my entry; a skill's
+# Help counts for that skill's check only, which its title starts with ("Athletics check",
+# "Athletics: shove", "Stealth"); 2014's ability Help for a check of that ability (ab).
+func _help_check(kind: String, title: String, ab := "") -> Dictionary:
 	if kind != "check" or not is_inside_tree():
 		return {}
 	var net = get_tree().root.get_node_or_null("TableNet")
@@ -1482,21 +1482,21 @@ func _help_check(kind: String, title: String) -> Dictionary:
 	for sk in s.get("skills", []):
 		if sk is Dictionary and title.begins_with(str(sk.get("name", "-"))):
 			skill = str(sk.name)
-	var h: Dictionary = load("res://core/fight.gd").help_check_for(me, skill)
-	if h.is_empty():
-		return {}
-	return {"by": str(h.get("by", "")), "name": str(h.get("name", "")), "id": str(me.get("id", "")), "kind": "check"}
+	var F = load("res://core/fight.gd")
+	return F.help_got(F.help_checks(me, skill, ab), str(me.get("id", "")), "check")
 
-# An ally's Help, used by the roll it counted for: gone for everyone (core/table_net.gd help_used).
+# Allies' Help, used by the roll it counted for: gone for everyone (core/table_net.gd help_used).
 func _help_spent(h: Dictionary) -> void:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if h.is_empty() or net == null:
 		return
-	if net.role == "guest" and net.fight is Dictionary:
-		# Gone here at once too: a second attack (Extra Attack) before the host's copy comes back
-		# doesn't get it again.
-		load("res://core/fight.gd").help_use(net.fight, str(h.get("id", "")), "help_check" if str(h.get("kind", "")) == "check" else "help", str(h.get("by", "")))
-	net.fight_op({"op": "help_used", "id": str(h.get("id", "")), "kind": str(h.get("kind", "")), "by": str(h.get("by", ""))})
+	var field := "help_check" if str(h.get("kind", "")) == "check" else "help"
+	for by in h.get("bys", []):
+		if net.role == "guest" and net.fight is Dictionary:
+			# Gone here at once too: a second attack (Extra Attack) before the host's copy comes back
+			# doesn't get it again.
+			load("res://core/fight.gd").help_use(net.fight, str(h.get("id", "")), field, str(by))
+		net.fight_op({"op": "help_used", "id": str(h.get("id", "")), "kind": str(h.get("kind", "")), "by": str(by)})
 
 # The target's conditions on my attack roll (core/attack_mode.gd, as the monsters' attacks have them;
 # the user, 2026-12-11: "yes to the prone or grappled advantage"): Prone within 5 ft advantage,
@@ -1557,8 +1557,8 @@ func _target_fx(a := {}) -> Dictionary:
 		out["help"] = hf.help
 	return out
 
-# An ally's Help on my target (core/fight.gd help_for): {why: "Holt's Help", help: {by, id, kind}},
-# {} when none.
+# Allies' Help on my target (core/fight.gd help_all): {why: "Holt's Help", help: core/fight.gd help_got's}, {}
+# when none.
 func _help_fx(net) -> Dictionary:
 	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or net.is_dm():
 		return {}
@@ -1566,10 +1566,10 @@ func _help_fx(net) -> Dictionary:
 	if tg.is_empty():
 		return {}
 	var F = load("res://core/fight.gd")
-	var hp: Dictionary = F.help_for(F.entry(net.fight, str(tg.get("id", ""))), str(net.my_entry().get("id", "")))
-	if hp.is_empty():
+	var h: Dictionary = F.help_got(F.help_all(F.entry(net.fight, str(tg.get("id", ""))), str(net.my_entry().get("id", ""))), str(tg.get("id", "")), "attack")
+	if h.is_empty():
 		return {}
-	return {"why": "%s's Help" % str(hp.get("name", "an ally")), "help": {"by": str(hp.get("by", "")), "id": str(tg.get("id", "")), "kind": "attack"}}
+	return {"why": str(h.name), "help": h}
 
 # A ranged attack from more than 5 ft isn't "within 5 feet" (a crit on a paralyzed creature needs it).
 static func ranged_far(a: Dictionary, gap: int, sq: int) -> bool:
@@ -1586,10 +1586,10 @@ static func _spell_aim(sp: Dictionary) -> Dictionary:
 # extra: "adv" or "dis" the roll's own (a skill's, core/grapple.gd athletics).
 func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more := {}) -> Array:
 	# An ally's Help on my next check (core/fight.gd help_check_for).
-	var hc := _help_check(kind, title)
+	var hc := _help_check(kind, title, ab)
 	if not hc.is_empty():
 		more = more.duplicate()
-		more["adv"] = (more.get("adv", []) as Array) + ["%s's Help" % str(hc.get("name", "an ally"))]
+		more["adv"] = (more.get("adv", []) as Array) + [str(hc.name)]
 	var had := Play.next_roll(ch) != ""
 	var r := Play.roll_d20(ch, kind, ab, extra, more)
 	if RollPad.real_dice():

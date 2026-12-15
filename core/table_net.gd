@@ -40,6 +40,7 @@ const Buzz := preload("res://core/buzz.gd")
 const Walls := preload("res://core/walls.gd")
 const Edition := preload("res://core/edition.gd")
 const Monsters := preload("res://core/monsters.gd")
+const AB_WORD := {"str": "Strength", "dex": "Dexterity", "con": "Constitution", "int": "Intelligence", "wis": "Wisdom", "cha": "Charisma"}
 
 signal changed  # the table's state changed: redraw the Play together sheet and the bar
 signal sheets_changed  # the DM got a player's sheet, or a change to one
@@ -3064,12 +3065,15 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var rec := {"by": by, "name": str(be.get("name", "?")).substr(0, 40)}
 			if check:
 				rec["skill"] = str(op.get("skill", "")).substr(0, 30)
+				if str(op.get("ab", "")) in AB_WORD:
+					rec["ab"] = str(op.ab)  # 2014: a plain ability check for the task
 			else:
 				rec["for"] = str(op.get("for", "")).left(40)
 			Fight.help_add(fight, id, "help_check" if check else "help", rec)
 			var to_n := str(Fight.entry(fight, str(rec.get("for", ""))).get("name", "")) if not check else ""
 			if check:
-				_fight_log("%s helps %s: advantage on their next %scheck." % [rec.name, str(e.get("name", "?")), (str(rec.skill) + " ") if str(rec.skill) != "" else ""])
+				var what := str(rec.skill) if str(rec.skill) != "" else str(AB_WORD.get(str(rec.get("ab", "")), ""))
+				_fight_log("%s helps %s: advantage on their next %scheck." % [rec.name, str(e.get("name", "?")), (what + " ") if what != "" else ""])
 			elif to_n != "":
 				_fight_log("%s distracts %s: %s's first attack on it has advantage." % [rec.name, str(e.get("name", "?")), to_n])
 			else:

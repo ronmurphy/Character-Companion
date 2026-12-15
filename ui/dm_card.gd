@@ -1138,6 +1138,10 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		var am := adv_for(mv, tk, st, a, state) if not tk.is_empty() else {"mode": 0}
 		ti = _ac_for(ti, am)
 		mode = int(am.mode)
+		var net_h = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+		var hlp: Dictionary = (am.get("rules", {}) as Dictionary).get("help", {})
+		for by in hlp.get("bys", []) if net_h != null else []:
+			net_h.fight_op({"op": "help_used", "id": str(hlp.id), "kind": "attack", "by": str(by)})  # this attack used it
 		var d1 := randi_range(1, 20)
 		var d2 := randi_range(1, 20)
 		var d := d1 if int(am.mode) == 0 else (maxi(d1, d2) if int(am.mode) == 1 else mini(d1, d2))
@@ -1398,6 +1402,16 @@ static func _fight_conds(net, id: String) -> Array:
 			return (x.get("conds", []) as Array).map(func(c): return str(c.get("n", "")))
 	return []
 
+# The players' Help that a DM token's attack on aim uses (core/fight.gd help_got's), {} when none.
+static func help_on(mv, net, tk: Dictionary, aim: String) -> Dictionary:
+	if net == null or not net.in_fight() or aim == "":
+		return {}
+	var me := str(tk.get("id", ""))
+	var npc := MapPrep.npc(mv.current(), str(tk.get("npc", ""))) if str(tk.get("npc", "")) != "" else {}
+	var friend: bool = str(npc.get("mood", "")) == "friendly"
+	var recs: Array = Fight.help_all(Fight.entry(net.fight, aim), me).filter(func(x): return str(x.get("for", "")) == me or friend)
+	return Fight.help_got(recs, aim, "attack")
+
 # What the rules say for attack a on the token's target: core/attack_mode.gd's answer, {} with no target.
 static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dictionary:
 	var aim := str(tk.get("target", ""))
@@ -1460,7 +1474,13 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		var boots: String = load("res://core/item_play.gd").opp_dis(sh)
 		if boots != "":
 			ex.dis_more.append("%s's %s (an opportunity attack)" % [who, boots])
+	# A player's Help on the target (core/fight.gd help_all; Codex's review, 2026-12-15): 2014's for
+	# this token (a player picked it as the ally), 2024's for any ally: a Friendly NPC's attack.
+	var hlp := help_on(mv, net, tk, aim)
+	if not hlp.is_empty():
+		ex.adv_more.append(str(hlp.name))
 	var r: Dictionary = AttackMode.mode(_fight_conds(net, str(tk.get("id", ""))), tc, at, ranged, who, ex)
+	r["help"] = hlp
 	r["ac_plus"] = int(worn.ac)
 	r["no_crit"] = str(worn.no_crit)
 	r["who"] = who

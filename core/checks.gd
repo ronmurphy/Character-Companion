@@ -195,10 +195,10 @@ static func _letters(s: String) -> String:
 # A player's roll (Play.roll_d20: their conditions, exhaustion, a one-roll advantage), against dc.
 # d20: the player's own die (real dice), else the app rolls. {d, dice, bonus, total, dc, ok, line,
 # how}.
-# help: the ally whose Help gives this check advantage ("Holt": ui/door_card.gd, core/fight.gd).
+# help: whose Help gives this check advantage ("Holt's Help": ui/door_card.gd, core/fight.gd).
 static func roll_player(ch: Dictionary, c: Dictionary, dc_n: int, d20 := -1, help := "") -> Dictionary:
 	var pb := player_bonus(ch, c)
-	var r := Play.roll_d20(ch, "check", str(c.get("ability", "")), "adv" if str(pb.adv) != "" else "", {"adv": ["%s's Help" % help]} if help != "" else {})
+	var r := Play.roll_d20(ch, "check", str(c.get("ability", "")), "adv" if str(pb.adv) != "" else "", {"adv": [help]} if help != "" else {})
 	if str(pb.adv) != "":
 		r.line = str(r.line).replace("this roll's own", str(pb.adv))
 	if d20 >= 1:

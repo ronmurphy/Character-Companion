@@ -381,8 +381,10 @@ static func set_cond(f: Dictionary, id: String, n: String, on: bool, left := -1)
 # device sees it, until the helper's next turn starts (next, remove, help_end).
 # On the foe's entry, "help": [{by, name, for}]: the next attack on it has advantage; for is the
 # ally's entry id (2014: the ally you aid, their first attack on it), "" for any ally (2024).
-# On the ally's entry, "help_check": [{by, name, skill}]: their next check has advantage; skill is
-# the helper's (2024), "" for any check (2014: the task you help with, the DM's call).
+# On the ally's entry, "help_check": [{by, name, skill, ab}]: their next check of that kind has
+# advantage. 2024: skill is one of the helper's skill or tool proficiencies; 2014: the task's skill,
+# or ab its ability ("str") for a plain ability check. Neither: no check counts (Codex's review,
+# 2026-12-15: it was any check).
 static func help_add(f: Dictionary, id: String, field: String, rec: Dictionary) -> bool:
 	var e := entry(f, id)
 	if e.is_empty() or not (field in ["help", "help_check"]):
@@ -413,21 +415,60 @@ static func help_end(f: Dictionary, by: String) -> bool:
 				any = help_use(f, str(e.get("id", "")), field, by) or any
 	return any
 
-# The Help that counts for me (my entry's id) on this foe's entry, {} when none: not my own, and
-# for me or for any ally.
-static func help_for(e: Dictionary, me: String) -> Dictionary:
+# Whether a helper's Help is still waiting somewhere in the fight (not used yet, not over).
+static func help_by(f: Dictionary, by: String) -> bool:
+	for e in f.get("list", []):
+		for field in ["help", "help_check"]:
+			if e is Dictionary and e.get(field) is Array and (e[field] as Array).any(func(x): return x is Dictionary and str(x.get("by", "")) == by):
+				return true
+	return false
+
+# Every Help that counts for me (my entry's id) on this foe's entry: not my own, and for me or for
+# any ally. One attack uses them all (Codex's review, 2026-12-15: two helpers, the second Help was
+# left for the next attack).
+static func help_all(e: Dictionary, me: String) -> Array:
+	var out := []
 	for x in e.get("help", []) if e.get("help") is Array else []:
 		if x is Dictionary and str(x.get("by", "")) != me and str(x.get("for", "")) in ["", me]:
-			return x
-	return {}
+			out.append(x)
+	return out
 
-# The Help on my next check (my entry), {} when none; skill: the check's skill ("" an ability
-# check, which a skill's Help doesn't count for).
-static func help_check_for(e: Dictionary, skill: String) -> Dictionary:
+# The first of them, {} when none.
+static func help_for(e: Dictionary, me: String) -> Dictionary:
+	var all := help_all(e, me)
+	return all[0] if all.size() else {}
+
+# Every Help on my next check (my entry) that counts for this one: skill, the check's skill ("" a
+# plain ability check); ab, its ability ("str"); tool, the tool it's made with ("" none).
+static func help_checks(e: Dictionary, skill: String, ab := "", tool := "") -> Array:
+	var out := []
 	for x in e.get("help_check", []) if e.get("help_check") is Array else []:
-		if x is Dictionary and (str(x.get("skill", "")) == "" or str(x.skill).to_lower() == skill.to_lower()):
-			return x
-	return {}
+		if not (x is Dictionary):
+			continue
+		var sk := _key(str(x.get("skill", "")))
+		if (sk != "" and (sk == _key(skill) or sk == _key(tool))) or (str(x.get("ab", "")) != "" and str(x.ab) == ab):
+			out.append(x)
+	return out
+
+static func help_check_for(e: Dictionary, skill: String, ab := "", tool := "") -> Dictionary:
+	var all := help_checks(e, skill, ab, tool)
+	return all[0] if all.size() else {}
+
+# The Help records a roll uses, as ui/sheet.gd _help_spent takes them: {bys, name ("Holt's Help,
+# Kas's Help"), id (whose entry they're on), kind}, {} when none.
+static func help_got(recs: Array, id: String, kind: String) -> Dictionary:
+	if recs.is_empty():
+		return {}
+	return {"bys": recs.map(func(x): return str(x.get("by", ""))), "name": ", ".join(recs.map(func(x): return "%s's Help" % str(x.get("name", "an ally")))),
+		"id": id, "kind": kind}
+
+# A skill's or tool's name as Help matches it: "Thieves' Tools" and "thieves tools" are the same.
+static func _key(s: String) -> String:
+	var out := ""
+	for c in s.to_lower():
+		if c >= "a" and c <= "z":
+			out += c
+	return out
 
 # A player's sheet says which conditions they have: rounds kept for those already there.
 static func sheet_conds(f: Dictionary, id: String, names: Array) -> bool:
