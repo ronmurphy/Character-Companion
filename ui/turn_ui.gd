@@ -1135,7 +1135,9 @@ func _turn_kit() -> Dictionary:
 	return _kit
 
 # How far the player may still move this turn, in feet, in the mode chosen (walk or fly).
-static func move_left(tu: Dictionary, kit: Dictionary) -> Array:
+static func move_left(tu: Dictionary, kit: Dictionary, ch := {}) -> Array:
+	if not ch.is_empty() and Play.speed_zero(ch) != "":
+		return [0, 0]  # Grappled, Restrained, … (core/play.gd speed_zero)
 	var speed := int(kit.get(str(tu.get("mode", "walk")), 0))
 	if speed <= 0:
 		speed = int(kit.get("walk", 30))
@@ -1185,17 +1187,28 @@ func _turn_strip(narrow: bool) -> Control:
 	else:
 		act_sub = K.HB(6, [K.L("%d attack%s" % [attacks, "" if attacks == 1 else "s"], t.fb, 15, t.text), K.center_v(K.pips(attacks, attacks - mini(used, attacks), t.accent, Color(t.text2, 0.5), 5.0))])
 	var all_used: bool = (used >= attacks) or (used == 0 and tu.get("action", false) and not tu.get("surge", false))
-	flow.add_child(_tile("Action", act_sub, t.accent, all_used, _action_list))
+	# Incapacitated, or Stunned, Paralyzed, Petrified, Unconscious (core/play.gd cant_act): no
+	# action, bonus action or reaction; each tile says why. Moving is the Move tile's own rule.
+	var stop: String = Play.cant_act(ch) if not ch.is_empty() else ""
+	var why := func(): net.say("turn", "%s: no actions, bonus actions or reactions." % stop, 3.0)
+	if stop != "":
+		act_sub = K.L(stop, t.fb, 15, t.text2)
+	flow.add_child(_tile("Action", act_sub, t.accent, all_used or stop != "", _action_list if stop == "" else why))
 	# The Bonus action tile: the one thing to do, "N ready", "Used: X", or "None" (nothing on the
 	# sheet gives one; it still opens the list).
 	var bonus_used: bool = tu.get("bonus", false)
 	var bopts: Array = _bonus_opts().filter(func(x): return x.ok)
 	var bn := "Used: " + bonus_by(tu) if bonus_used else ("None" if bopts.is_empty() else (str(bopts[0].name).split(" ×")[0] if bopts.size() == 1 else "%d ready" % bopts.size()))
-	flow.add_child(_tile("Bonus action", K.L(bn, t.fb, 15, t.text if not bonus_used and bopts.size() else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), BONUS_COL, bonus_used or bopts.is_empty(), _bonus_list))
+	if stop != "":
+		bn = stop
+	flow.add_child(_tile("Bonus action", K.L(bn, t.fb, 15, t.text if not bonus_used and bopts.size() and stop == "" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), BONUS_COL, bonus_used or bopts.is_empty() or stop != "", _bonus_list if stop == "" else why))
 	flow.add_child(_move_tile(tu, kit))
 	var ru: bool = net.reaction_used
-	flow.add_child(_tile("Reaction", K.L("Used" if ru else "Ready", t.fb, 15, t.text if not ru else t.text2), Color("#6cc08a"), ru, func():
-		net.use_reaction(not net.reaction_used)))
+	if stop != "":
+		flow.add_child(_tile("Reaction", K.L(stop, t.fb, 15, t.text2), Color("#6cc08a"), true, why))
+	else:
+		flow.add_child(_tile("Reaction", K.L("Used" if ru else "Ready", t.fb, 15, t.text if not ru else t.text2), Color("#6cc08a"), ru, func():
+			net.use_reaction(not net.reaction_used)))
 	var end := K.P({"fill": t.accent, "radius": 12, "top_hi": Color(1, 1, 1, 0.2)}, K.L("End turn", t.fb, 16, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [16, 10, 16, 10])
 	end.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(end, _end_turn)
@@ -1325,7 +1338,7 @@ func _tile(title: String, sub: Control, col: Color, done: bool, fn: Callable) ->
 	return p
 
 func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
-	var ml := move_left(tu, kit)
+	var ml := move_left(tu, kit, ch)
 	var left: int = ml[0]
 	var allowed: int = ml[1]
 	var head := K.HB(6, [K.expand(K.L("Move", t.fb, 11, t.text2))])

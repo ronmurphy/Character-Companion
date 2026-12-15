@@ -43,6 +43,59 @@ static func damage(ch: Dictionary, amount: int, crit := false) -> void:
 		set_death_saves(ch, 0 if was_stable else ds.success, (0 if was_stable else ds.fail) + (2 if crit else 1))
 	elif through >= hp0:
 		set_death_saves(ch, 0, 0)  # just went down: the saves start again
+	if int(st.damage) >= mx and through - hp0 < mx:
+		_go_down(ch)  # at 0 HP (not killed outright): Unconscious and Prone
+
+# Down at 0 HP, both years: Unconscious, and Prone with it (the SRD audit, 2026-12-14: 0 HP set
+# neither). Not through set_condition: the sheet tells the player their concentration ended at 0 HP
+# (ui/sheet.gd _conc_ask), so it's left for that. Kept in downConds, so a heal ends this
+# Unconscious (a Sleep spell's stays) and Relentless Endurance's "1 HP instead" takes both back.
+static func _go_down(ch: Dictionary) -> void:
+	var st := _state(ch)
+	var have := conditions(ch)
+	var list: Array = U.ag(st, "conditions").duplicate()
+	var mine: Array = (st.get("downConds") as Array).duplicate() if st.get("downConds") is Array else []
+	for n in ["Unconscious", "Prone"]:
+		if not (n in have):
+			list.append({"name": n, "level": null})
+			mine.append(n)
+	st["conditions"] = list
+	if not mine.is_empty():
+		st["downConds"] = mine
+
+# Up from 0 HP: the Unconscious the drop gave goes; Prone stays (both years: you get up on your
+# turn, with half your movement). all: Relentless Endurance's "1 HP instead of 0" (never down):
+# both go.
+static func undo_down(ch: Dictionary, all := true) -> void:
+	var st := _state(ch)
+	if not (st.get("downConds") is Array):
+		return
+	var gone: Array = st.downConds if all else (st.downConds as Array).filter(func(n): return n == "Unconscious")
+	st["conditions"] = U.ag(st, "conditions").filter(func(c): return not (str(c.get("name")) in gone))
+	st.erase("downConds")
+
+# What stops this character moving: Grappled, Restrained, Paralyzed, Petrified, Unconscious (speed
+# 0, both years), and Stunned by the 2014 rules (2024's Stunned is Incapacitated only: it can
+# move). Incapacitated alone doesn't. The condition's name, or "".
+const SPEED_ZERO := ["Grappled", "Restrained", "Paralyzed", "Petrified", "Unconscious"]
+
+static func speed_zero(ch: Dictionary) -> String:
+	var have := conditions(ch)
+	for n in SPEED_ZERO + ([] if _rules(ch) == "2024" else ["Stunned"]):
+		if n in have:
+			return n
+	return ""
+
+# No actions, bonus actions or reactions: Incapacitated, or a condition that includes it (both
+# years). The condition's name, or "".
+static func cant_act(ch: Dictionary) -> String:
+	return cant_act_of(conditions(ch))
+
+static func cant_act_of(conds: Array) -> String:
+	for n in INCAPACITATING:
+		if n in conds:
+			return n
+	return ""
 
 # Any healing brings a character at 0 HP back up: the death saves are cleared.
 static func heal(ch: Dictionary, amount: int) -> void:
@@ -56,6 +109,8 @@ static func heal(ch: Dictionary, amount: int) -> void:
 	st["damage"] = maxi(0, dmg0 - amount)
 	if int(st.damage) < dmg0 and st.get("deathSaves") is Dictionary:
 		st["deathSaves"] = {"success": 0, "fail": 0}
+	if int(st.damage) < dmg0:
+		undo_down(ch, false)  # up from 0 HP: no longer Unconscious (still Prone)
 
 # ---------- death saves (the user's pick, 2026-12-07: mockups/shots/app/death-saves-options.png) ----------
 # At 0 HP, a d20 at the start of each of your turns, with no bonus: 10 or more is a success, 9 or
@@ -418,6 +473,7 @@ static func long_rest(ch: Dictionary) -> Array:
 	var regained := recharge_items(ch, true)
 	var st := _state(ch)
 	st["damage"] = 0
+	undo_down(ch)  # a long rest: up, and on their feet
 	st["tempHp"] = 0
 	st.erase("shape")  # Wild Shape: back in your own shape
 	st.erase("later")  # Fire Shield, Glyph of Warding: over by now (core/srd_spells.gd start_later)

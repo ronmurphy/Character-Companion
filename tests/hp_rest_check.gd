@@ -69,6 +69,48 @@ func _run() -> void:
 	var full := int(Rules.compute(ch).hitPoints.max)
 	Play.heal(ch, 999)  # the sample comes hurt
 
+	# 0. Down at 0 HP and conditions that stop you (the SRD audit, 2026-12-14; both years' rules,
+	# core/play.gd speed_zero, cant_act, _go_down, undo_down).
+	var conds := func(): return Play.conditions(ch).filter(func(n): return n in ["Unconscious", "Prone"])
+	Play.damage(ch, full)
+	eq("0 HP: Unconscious and Prone", [hp(ch), conds.call()], [0, ["Unconscious", "Prone"]])
+	eq("down: can't move, can't act", [Play.speed_zero(ch), Play.cant_act(ch)], ["Unconscious", "Unconscious"])
+	Play.heal(ch, 3)
+	eq("healed: no longer Unconscious, still Prone", [hp(ch), conds.call()], [3, ["Prone"]])
+	Play.set_condition(ch, "Prone", false)
+	Play.damage(ch, 3)
+	Play.undo_down(ch)  # Relentless Endurance: 1 HP instead of 0 (ui/sheet.gd, core/table_net.gd)
+	Play.heal(ch, 1)
+	eq("Relentless Endurance: never down, neither condition", [hp(ch), conds.call()], [1, []])
+	Play.heal(ch, 999)
+	Play.set_condition(ch, "Unconscious", true)  # a Sleep spell's
+	Play.damage(ch, full)
+	Play.heal(ch, 5)
+	eq("a Sleep spell's Unconscious stays after a heal (only the drop's goes)", conds.call(), ["Unconscious", "Prone"])
+	Play.set_condition(ch, "Unconscious", false)
+	Play.set_condition(ch, "Prone", false)
+	Play.heal(ch, 999)
+	Play.damage(ch, full * 2 + 5)
+	eq("killed outright: no conditions added", conds.call(), [])
+	Play.set_death_saves(ch, 0, 0)
+	Play.damage(ch, 0)
+	Play.heal(ch, 999)
+	Play.damage(ch, full)
+	Play.long_rest(ch)
+	eq("a long rest: up, and on their feet", [hp(ch) == full, conds.call()], [true, []])
+	var meta0: Dictionary = (ch.get("meta", {}) as Dictionary).duplicate()
+	if not (ch.get("meta") is Dictionary):
+		ch["meta"] = {}
+	for y in ["2014", "2024"]:
+		ch.meta["rules"] = y
+		for c in ["Grappled", "Restrained", "Stunned", "Incapacitated", "Paralyzed"]:
+			Play.set_condition(ch, c, true)
+			eq("%s %s: can't move / can't act" % [y, c], [Play.speed_zero(ch), Play.cant_act(ch)],
+				[c if c in ["Grappled", "Restrained", "Paralyzed"] or (c == "Stunned" and y == "2014") else "", c if c in ["Stunned", "Incapacitated", "Paralyzed"] else ""])
+			Play.set_condition(ch, c, false)
+	ch["meta"] = meta0
+	Play.heal(ch, 999)
+
 	# 1. The rules underneath.
 	eq("temp HP: the higher stays", [Play.give_temp(ch, 5), Play.give_temp(ch, 3), temp(ch), Play.give_temp(ch, 8), temp(ch)], [true, false, 5, true, 8])
 	Play.set_temp(ch, 0)

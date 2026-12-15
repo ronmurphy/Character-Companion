@@ -69,6 +69,8 @@ func _rows(tree: SceneTree) -> Array:
 		var round_ := str(net.fight.get("round", ""))
 		if mv._opp_reacted(net, tk):
 			return out  # its reaction went on someone already
+		if load("res://core/play.gd").cant_act_of(DmCard._fight_conds(net, str(tk.get("id", "")))) != "":
+			return out  # Stunned, Paralyzed, Unconscious…: no reactions
 		var st := Monsters.of(tk)
 		for a in st.get("actions", []):
 			if not str(a.get("desc", "")).begins_with("Melee") or not (a.has("hit") or a.has("dmg")):
@@ -84,8 +86,8 @@ func _rows(tree: SceneTree) -> Array:
 				mv._sel = i
 				mv._show_token_bar()])
 		return out
-	if net.reaction_used:
-		return out
+	if net.reaction_used or load("res://core/play.gd").cant_act(net.ch) != "":
+		return out  # spent, or Stunned, Paralyzed, Unconscious…: no reactions
 	var sh = load("res://ui/turn_ui.gd").pick_sheet(tree, net.ch)
 	if sh == null:
 		return out

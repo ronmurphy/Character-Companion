@@ -350,7 +350,7 @@ func _start(net, zoom: bool) -> void:
 	elif net.in_fight() and net.is_my_turn():
 		_free = false
 		var tu: Dictionary = net.my_turn()
-		var ml: Array = load("res://ui/turn_ui.gd").move_left(tu, Fight.turn_kit(net.ch, Rules.compute(net.ch)))
+		var ml: Array = load("res://ui/turn_ui.gd").move_left(tu, Fight.turn_kit(net.ch, Rules.compute(net.ch)), net.ch)
 		var n := int(ml[0]) / maxi(1, MP.feet(rec))
 		var mode := str(tu.get("mode", "walk"))
 		text = "%s · %d ft left · tap a lit square" % [mode.capitalize(), int(ml[0])] if n > 0 else "No movement left this turn"
@@ -387,6 +387,14 @@ func _start(net, zoom: bool) -> void:
 		_set_dash(false)
 	elif net.in_fight() and not net.my_entry().is_empty():
 		text = "Not your turn"
+	# Grappled, Restrained, Unconscious… (core/play.gd speed_zero): no squares, and why. A teleport
+	# (Misty Step) still goes: speed 0 doesn't stop it.
+	var stuck: String = load("res://core/play.gd").speed_zero(net.ch)
+	if stuck != "" and jp.is_empty():
+		_reach = {}
+		_free = false
+		_set_dash(false)
+		text = "%s: you can't move" % stuck
 	_pic.lit = _reach
 	_pic.lit_fly = net.in_fight() and net.is_my_turn() and str(net.my_turn().get("mode", "walk")) == "fly"
 	_pic.banner = text

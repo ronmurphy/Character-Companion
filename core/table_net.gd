@@ -1231,6 +1231,7 @@ func take_hit(h: Dictionary) -> void:
 	if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and dmg - hp0 < int(c.hitPoints.max):
 		var saved: String = Effects.fire(ch, "zero_hp")
 		if saved != "":
+			Play.undo_down(ch)  # never down: not Unconscious nor Prone
 			Play.heal(ch, 1)
 			note = (note + "; " if note != "" else "") + saved + ": 1 HP instead of 0"
 	if h.has("save_said"):

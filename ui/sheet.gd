@@ -1134,6 +1134,7 @@ func _hp_pad_done(r: Dictionary) -> void:
 			if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and taken - hp0 < mx:
 				var saved: String = Effects.fire(ch, "zero_hp")
 				if saved != "":
+					Play.undo_down(ch)  # never down: not Unconscious nor Prone
 					Play.heal(ch, 1)
 					lines.append(["%s: 1 HP instead of 0" % saved, t.accent])
 			if str(a[1]) != "":

@@ -1845,6 +1845,8 @@ var _reach_at := -100000
 # read again now (a move about to be capped), else at most a second old.
 func my_feet_left(fresh := false) -> int:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net != null and net.role != "" and not net.is_dm_profile(ch) and load("res://core/play.gd").speed_zero(ch) != "":
+		return 0  # Grappled, Restrained, Unconscious… (core/play.gd speed_zero), in a fight or not
 	if net == null or not (net.is_my_turn() or net.pace_counts()):
 		return -1
 	if fresh:
@@ -1855,7 +1857,7 @@ func my_feet_left(fresh := false) -> int:
 		_reach_at = Time.get_ticks_msec()
 	if not net.is_my_turn():
 		return net.free_left(_reach_kit)  # the DM's Speed outside a fight (core/table_net.gd pace)
-	return int(load("res://ui/turn_ui.gd").move_left(net.my_turn(), _reach_kit)[0])
+	return int(load("res://ui/turn_ui.gd").move_left(net.my_turn(), _reach_kit, ch)[0])
 
 # The sheet worked out (its speeds and senses), again once a second at most: Fly, Wild Shape or
 # winged boots change it while the map is open (Antigravity's review, 2026-12-14: kept forever, the
@@ -2657,6 +2659,13 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 	elif not jp.is_empty() and Fight.squares_between(was, to) * MP.feet(current()) <= int(jp.ft):
 		_jump_said(tk, was, to, str(jp.get("what", "")))
 		netm.jump_done()  # a teleport (Misty Step): no feet spent
+	elif tk.get("me", false) and netm != null and my_feet_left() == 0 and load("res://core/play.gd").speed_zero(ch) != "":
+		# Grappled, Restrained, Unconscious… (core/play.gd speed_zero): back where it was.
+		tk.c = was.x
+		tk.r = was.y
+		map_note("%s: you can't move." % load("res://core/play.gd").speed_zero(ch), Callable(), 3.0)
+		_canvas.queue_redraw()
+		return
 	elif tk.get("me", false) and Walls.of(current()).size() and not _dm_here() and _walk(tk, was, to) < 0:
 		# A wall or a closed door between (core/walls.gd): back where it was.
 		tk.c = was.x
