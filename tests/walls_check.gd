@@ -744,5 +744,13 @@ func _run() -> void:
 		await frames(2)
 	eq("+ zooms in, − back out, the buttons at the right edge", [z_ok, s1 > s0 * 1.2, absf(zmv._scale - s0) < 0.001,
 		z_ok and zin.get_global_rect().end.x > 1100.0], [true, true, true, true])
+	# On a tablet too, for the DM and the players (the user, 2026-12-14); a phone pinches.
+	eq("+ and −: a computer and a tablet, not a phone", [zmv.zoom_wanted(false, false), zmv.zoom_wanted(true, true), zmv.zoom_wanted(true, false)], [true, true, false])
+	# A player's floating sheet down the right (ui/table.gd sets avoid): + and − beside it, not under.
+	zmv.avoid = Rect2(Vector2(860, 60), Vector2(320, 640))
+	zmv._place_zoom()
+	var zb: Rect2 = zmv._zoom_box.get_rect()
+	eq("+ and − beside a floating sheet, not under it", [zb.intersects(zmv.avoid), zb.end.x <= 860.0, zb.end.x > 700.0], [false, true, true])
+	zmv.avoid = Rect2()
 	print("%d failed" % fails)
 	quit(1 if fails else 0)

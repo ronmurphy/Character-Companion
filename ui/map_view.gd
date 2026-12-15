@@ -455,13 +455,21 @@ func _min_scale() -> float:
 
 # + and − for zooming with a laptop's touchpad (the game, 2026-12-11, via the user: "+ / - on the map
 # for zoom in and out for the touchpad users"; a Windows touchpad has no pinch here). On computers
-# only (phones and tablets pinch): two round buttons at the middle of the map's right edge, beside
-# the DM's column when it's docked there. My call while the user was away (2026-12-13).
+# and tablets, for the DM and the players (the user, 2026-12-14: on the tablet the players had none,
+# "it needs to be on both sides"); a phone pinches, its map has no room to spare: two round buttons
+# at the middle of the map's right edge, beside the DM's column when it's docked there.
 var _zoom_box: Control
+static var _tablet_is := -1  # U.is_tablet, asked once
+
+static func zoom_wanted(mobile: bool, tablet: bool) -> bool:
+	return not mobile or tablet
 
 func _place_zoom() -> void:
-	if OS.has_feature("mobile") and not OS.has_feature("zoom_btns"):
-		return
+	if not OS.has_feature("zoom_btns") and OS.has_feature("mobile"):
+		if _tablet_is < 0:
+			_tablet_is = 1 if U.is_tablet() else 0
+		if not zoom_wanted(true, _tablet_is == 1):
+			return
 	if not is_instance_valid(_zoom_box):
 		_zoom_box = K.VB(6)
 		_zoom_box.name = "ZoomButtons"
@@ -482,7 +490,11 @@ func _place_zoom() -> void:
 	var a := _view_area()
 	var sz := _zoom_box.get_combined_minimum_size()
 	_zoom_box.size = sz
-	_zoom_box.position = Vector2(a.end.x - sz.x - 10 * K.S, a.position.y + (a.size.y - sz.y) / 2.0)
+	var at := Vector2(a.end.x - sz.x - 10 * K.S, a.position.y + (a.size.y - sz.y) / 2.0)
+	# Not under a player's floating sheet (ui/table.gd, a tablet or a computer): beside it.
+	if avoid.size.x > 0 and Rect2(at, sz).intersects(avoid):
+		at.x = maxf(a.position.x, avoid.position.x - sz.x - 10 * K.S)
+	_zoom_box.position = at
 
 func _zoom(f: float, at: Vector2) -> void:
 	if _tex == null:
