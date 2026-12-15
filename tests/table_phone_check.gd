@@ -165,7 +165,8 @@ func _run() -> void:
 	ok("it has the map, with the tokens", await _wait(func(): return is_instance_valid(ms._pic) and ms._pic.toks.size() >= 2, 5000),
 		ms._pic.toks if is_instance_valid(ms._pic) else "no picture")
 	ok("its title is the table's name", _labels(ms, str(net.table_name)).size() == 1, net.table_name)
-	ok("Leave on it", _labels(ms, "Leave").size() == 1)
+	ok("no Leave on it (players took it for \"leave the map\"; the sheet's Map button, held, leaves)", _labels(ms, "Leave").is_empty())
+	ok("the round back arrow and your HP on it", ms.find_child("Back", true, false) != null and ms.find_child("HpChip", true, false) != null)
 	var mine: Dictionary = ms._pic.picked if is_instance_valid(ms._pic) else {}
 	ok("my token in gold", mine.size() == 1 and ms._pic.toks.any(func(x): return x.get("me", false) and mine.has(str(x.get("id", "")))), mine)
 	ms._pic._scale = 1.234  # zoomed in by the player

@@ -35,3 +35,5 @@ skull md-skull
 sort_built md-sort_clock_ascending
 sort_most md-sort_variant
 sort_rare md-sort_reverse_variant
+back md-arrow_left
+hp md-heart

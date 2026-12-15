@@ -1,6 +1,7 @@
 # The table's map on a phone held upright, full screen over the sheet (the sheet's ● Map button,
-# ui/table_button.gd; the user's pick B, 2026-12-08). On top: the table's name, who's at it, Leave
-# (or Stop hosting) and ‹ back to the sheet; the host also sees who asks to join. Under it, the map
+# ui/table_button.gd; the user's pick B, 2026-12-08). On top: a round back arrow to the sheet, the
+# table's name and who's at it, and your HP (tap: the HP pad; hold: Take a rest; no Leave here, the
+# user, 2026-12-14); the host also sees who asks to join. Under it, the map
 # as a picture (ui/map_still.gd) with every token and its name, yours in gold, following the table
 # while it's open: pinch to zoom, drag to look around. Tap your token, then a lit square, to move it
 # (the user's pick A, 2026-12-08, mockups/shots/app/portrait-move-options.png): a simple mode for
@@ -34,6 +35,7 @@ var _quit_on_back := true
 static func open(sheet: Control, theme: Dictionary) -> Control:
 	var m = load("res://ui/table_map.gd").new()
 	m.t = theme
+	m.sheet = sheet
 	var parent := sheet.get_parent()
 	parent.add_child(m)
 	parent.move_child(m, sheet.get_index() + 1)
@@ -43,6 +45,7 @@ static func open(sheet: Control, theme: Dictionary) -> Control:
 	return m
 
 var _pops: Control
+var sheet: Control  # the sheet it covers: its HP, the HP pad and Take a rest (the HP chip)
 
 # The sheet's questions and roll messages while this screen covers it (ui/sheet.gd pop_layer): over
 # the map, not under it (the user, 2026-12-13, Jenna on the phone: Bonus action > Shield of Faith >
@@ -94,6 +97,8 @@ func _ready() -> void:
 		net.walk_changed.connect(_on_turn)  # the DM's Speed: the lit squares again
 		net.pace_changed.connect(_on_changed)  # your feet outside a fight: the line again
 		net.fight_changed.connect(_on_changed)  # (one in the fight takes the fight's turns instead)
+	if is_instance_valid(sheet) and sheet.has_signal("play_changed"):
+		sheet.play_changed.connect(_hp_changed)  # a method: it lets go when this screen goes
 	_on_changed()
 	_on_map()
 
@@ -106,8 +111,8 @@ func _on_changed() -> void:
 	var host: bool = net.role == "host"
 	var waits: Array = net.waiting() if host else []
 	var walking: bool = WalkBar.shows(net)
-	var key := "%s|%s|%s|%s|%d|%s" % [net.role, net.status, net.table_name, TablePanel.players_line(net), waits.size(),
-		WalkBar.state_key(net) if walking else ""]
+	var key := "%s|%s|%s|%s|%d|%s|%s" % [net.role, net.status, net.table_name, TablePanel.players_line(net), waits.size(),
+		WalkBar.state_key(net) if walking else "", _hp_key()]
 	if key == _key:
 		return
 	_key = key
@@ -124,10 +129,19 @@ func _on_changed() -> void:
 	if host:
 		sub = "Hosting" + (" · " + who if who != "" else "")
 	var words := K.VB(2, [title, K.L(sub, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
-	var back := TablePanel.chip(t, "‹", close, false)
+	# Two buttons (the user, 2026-12-14): a round back arrow (the ‹ looked "primitive"), and your HP.
+	# No Leave here: players read it as "leave the map" and left the table by it. It's on the sheet:
+	# hold its Map button (ui/table_button.gd).
+	var back := K.P({"fill": Color(t.chip.fill, 0.95), "radius": 21, "border": Color(t.accent, 0.5), "bw": 1.0}, K.glyph("back", t.text, 22), [10, 10, 10, 10])
+	back.name = "Back"
+	K.on_tap(back, close)
+	back.mouse_filter = Control.MOUSE_FILTER_STOP
 	back.tooltip_text = "Back to the sheet"
-	var leave := TablePanel.chip(t, "Stop hosting" if host else "Leave", ask_leave.bind(self, t), false)
-	_top.add_child(K.HB(10, [K.center_v(back), K.expand(words), K.center_v(leave)]))
+	var bar := K.HB(10, [K.center_v(back), K.expand(words)])
+	var hpc := _hp_chip()
+	if hpc != null:
+		bar.add_child(K.center_v(hpc))
+	_top.add_child(bar)
 	for w in TablePanel.waiting(net, t) if host else []:
 		_top.add_child(w)
 	if walking:
@@ -175,6 +189,43 @@ func _on_map() -> void:
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_child(frame)
 	_body.add_child(K.L("Tap your token (in gold) to move it. Pinch to zoom, drag to look around.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+
+# ---------- your HP: a tap, the HP pad; hold, Take a rest ----------
+
+func _hp() -> Dictionary:
+	if not is_instance_valid(sheet) or not (sheet.get("s") is Dictionary):
+		return {}
+	var hp = sheet.s.get("hitPoints")
+	return hp if hp is Dictionary and int(hp.get("max", 0)) > 0 else {}
+
+func _hp_key() -> String:
+	var hp := _hp()
+	return "%d/%d/%d" % [int(hp.current), int(hp.max), int(hp.get("temp", 0))] if not hp.is_empty() else ""
+
+func _hp_chip() -> Control:
+	var hp := _hp()
+	if hp.is_empty():
+		return null
+	var row := K.HB(6, [K.center_v(K.glyph("hp", t.danger, 17)), K.center_v(K.L(str(int(hp.current)), t.fn, 18, t.text)),
+		K.center_v(K.L("/ %d" % int(hp.max), t.fb, 13, t.text2))])
+	if int(hp.get("temp", 0)) > 0:
+		row.add_child(K.center_v(K.L("+%d" % int(hp.temp), t.fb, 13, t.success)))
+	var c := TablePanel.chip_of(t, row, _hp_pad, false)
+	c.name = "HpChip"
+	K.on_hold(c, _rest)
+	c.tooltip_text = "Hit points: tap to change them. Hold: take a rest"
+	return c
+
+func _hp_pad() -> void:
+	if is_instance_valid(sheet):
+		load("res://ui/hp_pad.gd").open(get_tree(), t, sheet.ch, sheet._hp_pad_done)
+
+func _rest() -> void:
+	if is_instance_valid(sheet):
+		sheet._rest_menu()  # over this screen (ui/sheet.gd pop_layer), or "not in a fight"
+
+func _hp_changed() -> void:
+	_on_changed()  # the key has the HP in it: redrawn only when it changed
 
 # ---------- your light: a torch from your gear (ui/light_pick.gd) ----------
 

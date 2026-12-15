@@ -153,6 +153,40 @@ func _upright(ch: Dictionary, at: int) -> void:
 	await process_frame
 	ok("upright: the Map screen is open over the sheet", TableMap.open_by(sh) == m and m.get_index() > sh.get_index())
 	ok("upright: the strip's actions go through this sheet", TU.pick_sheet(self, ch) == sh)
+	# The top (the user, 2026-12-14): the round back arrow and your HP, no Leave (players took it for
+	# "leave the map"). A tap on the HP: the HP pad; hold: Take a rest; a change shows at once.
+	var labels_of := func(n: Node) -> Array: return n.find_children("*", "Label", true, false).map(func(l): return str(l.text))
+	var hpc: Control = m.find_child("HpChip", true, false)
+	var hp0: Dictionary = sh.s.hitPoints
+	ok("upright top: the back arrow, your HP, no Leave", m.find_child("Back", true, false) != null and hpc != null
+		and str(hp0.current) in labels_of.call(hpc) and not ("Leave" in labels_of.call(m)), labels_of.call(m))
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.position = Vector2(4, 4)
+		hpc.gui_input.emit(ev)
+	await process_frame
+	var pad := get_nodes_in_group("cc_modal").filter(func(x): return x.get_script() == load("res://ui/hp_pad.gd"))
+	ok("upright top: a tap on the HP opens the HP pad", pad.size() == 1)
+	for x in pad:
+		x.queue_free()
+	await process_frame
+	var hold := InputEventMouseButton.new()
+	hold.button_index = MOUSE_BUTTON_RIGHT  # as a hold (K.on_hold)
+	hold.pressed = true
+	hpc.gui_input.emit(hold)
+	await process_frame
+	ok("upright top: holding the HP opens Take a rest, over the map", "Take a rest" in labels_of.call(m.pops()), labels_of.call(m.pops()))
+	for c in m.pops().get_children():
+		c.queue_free()
+	ch.state["damage"] = int(ch.get("state", {}).get("damage", 0)) + 2
+	sh._changed()
+	await process_frame
+	await process_frame
+	hpc = m.find_child("HpChip", true, false)
+	ok("upright top: 2 damage shows on the HP at once", hpc != null and str(int(sh.s.hitPoints.current)) in labels_of.call(hpc) and int(sh.s.hitPoints.current) == int(hp0.current) - 2,
+		labels_of.call(hpc) if hpc != null else "none")
 	TU.pick_sheet(self, ch).rail_cast(at)
 	await process_frame
 	var q: Array = m.find_children("*", "Label", true, false).filter(func(l): return "Cast it with a higher slot?" in str(l.text))
