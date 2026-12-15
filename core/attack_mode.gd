@@ -41,7 +41,9 @@ static func mode(att: Array, tgt: Array, gap: int, ranged: bool, who := "the tar
 	for n in t:
 		if TGT_ADV.has(n):
 			adv.append(TGT_ADV[n] % who)
-	if "Prone" in t and not "Unconscious" in t:
+	# Unconscious is Prone too, both years: beyond 5 ft. its advantage and Prone's disadvantage cancel
+	# (SRD 5.1 and 5.2.1; the review, 2026-12-15: a downed character is Unconscious and Prone now).
+	if "Prone" in t:
 		if gap <= 1:
 			adv.append("%s is prone, within 5 ft." % who)
 		else:

@@ -979,6 +979,9 @@ func _initialize() -> void:
 	eq("bow at a prone target 4 squares off: disadvantage", AM.mode([], [{"n": "Prone"}], 4, true, "Eri").mode, -1)
 	eq("why", AM.said(AM.mode([], [{"n": "Prone"}], 4, true, "Eri")), "Disadvantage: Eri is prone, more than 5 ft. away.")
 	eq("scimitar at a prone target side by side: advantage", AM.mode([], ["Prone"], 1, false, "Eri").mode, 1)
+	# Down at 0 HP is Unconscious and Prone (the review, 2026-12-15): beyond 5 ft. they cancel.
+	eq("bow at a downed target 4 squares off: a straight roll (Unconscious's advantage, Prone's disadvantage)", AM.mode([], ["Unconscious", "Prone"], 4, true, "Eri").mode, 0)
+	eq("a sword beside a downed target: advantage", AM.mode([], ["Unconscious", "Prone"], 1, false, "Eri").mode, 1)
 	eq("a poisoned goblin: disadvantage", AM.mode([{"name": "Poisoned"}], [], 1, false).mode, -1)
 	eq("poisoned, at a restrained target: they cancel", AM.mode(["Poisoned"], ["Restrained"], 1, false).mode, 0)
 	eq("paralyzed, side by side: advantage and a hit is a crit", [AM.mode([], ["Paralyzed"], 1, false).mode, AM.mode([], ["Paralyzed"], 1, false).crit, AM.mode([], ["Paralyzed"], 3, true).crit], [1, true, false])

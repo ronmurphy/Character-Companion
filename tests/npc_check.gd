@@ -200,6 +200,32 @@ func _initialize() -> void:
 		tap(off)
 	await _frames()
 	ok("2. Off the map: her token gone, she stays on the list", MapPrep.npc_token(rec, str(n.id)) < 0 and MapPrep.npcs(rec).size() == 1)
+	# Delete while the notes are being typed: what's typed counts, so Undo brings it back too.
+	page = mv.get_node_or_null("NpcPage")
+	var notes2: TextEdit = page.find_child("NpcNotes", true, false)
+	notes2.text = "Typed, then deleted at once."
+	tap(page.find_child("NpcDelete", true, false))
+	await _frames()
+	ok("2. Delete while typing: gone", MapPrep.npcs(rec).is_empty())
+	var und: Node = mv.find_child("NoteUndo", true, false)
+	if und != null:
+		tap(und)
+	await _frames()
+	ok("2. …Undo: back, with the notes typed before Delete", MapPrep.npcs(rec).size() == 1 and MapPrep.npcs(rec)[0].notes == "Typed, then deleted at once.", MapPrep.npcs(rec))
+	# The DM at someone else's table: the host keeps the token's NPC (the review, 2026-12-15).
+	var guest_tok := {"id": "g1", "name": "Wren", "art": "spy", "ed": "2014", "npc": "np9", "c": 2, "r": 2}
+	net._dm_tokens([guest_tok], [])
+	var on_host: Array = rec.tokens.filter(func(x): return str(x.get("id", "")) == "g1")
+	ok("2. a guest DM's NPC token on the host: its NPC kept, so it comes back with it", on_host.size() == 1 and str(on_host[0].get("npc", "")) == "np9", on_host)
+	rec.tokens = rec.tokens.filter(func(x): return str(x.get("id", "")) != "g1")
+	# A player who can't act (Stunned): the sheet's buttons stop too (core/table_net.gd act_block).
+	var ch_was = net.ch
+	net.dm = "devE"  # someone else is the DM: this device is a player
+	net.ch = {"id": "p1", "state": {"conditions": [{"name": "Stunned", "level": null}]}}
+	ok("2. a Stunned player: no attack, no spell, no reaction; moving isn't for act_block to stop", net.act_block("attack").begins_with("Stunned:") and net.act_block("cast").begins_with("Stunned:")
+		and net.act_block("reaction").begins_with("Stunned:") and net.act_block("move") == "", [net.act_block("attack"), net.act_block("move")])
+	net.ch = ch_was
+	net.dm = ""
 	# One page at a time: Loot shuts the NPCs.
 	load("res://ui/loot_page.gd").toggle(mv)
 	await _frames()

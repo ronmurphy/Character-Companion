@@ -389,7 +389,7 @@ func _start(net, zoom: bool) -> void:
 		text = "Not your turn"
 	# Grappled, Restrained, Unconscious… (core/play.gd speed_zero): no squares, and why. A teleport
 	# (Misty Step) still goes: speed 0 doesn't stop it.
-	var stuck: String = load("res://core/play.gd").speed_zero(net.ch)
+	var stuck: String = "" if net.is_dm() else load("res://core/play.gd").speed_zero(net.ch)  # the DM is never stopped
 	if stuck != "" and jp.is_empty():
 		_reach = {}
 		_free = false

@@ -490,6 +490,7 @@ func _heal_fix_in(id: String) -> void:
 	var sv = e.get("saves")
 	if sv is Array and sv.size() == 2 and int(c.hitPoints.current) <= 0:
 		Play.set_death_saves(ch, int(sv[0]), int(sv[1]))
+	Play.back_down(ch)  # at 0 HP again: Unconscious again
 	_saved()
 	get_tree().call_group("cc_sheets", "outside_hit", 0)
 	turn_changed.emit()
@@ -1309,6 +1310,10 @@ func _fix(id: String, back: int, why: String) -> void:
 	if n <= 0:
 		return
 	var hp_back := mini(n, int(rec.hp_lost))
+	# Up from 0 HP by an Undo: the hit never happened, so the drop's Unconscious and Prone both go (a
+	# heal keeps Prone: Play.heal). The review, 2026-12-15: an Undo left them up but Prone.
+	if hp_back > 0 and int(Rules.compute(ch).hitPoints.current) <= 0:
+		Play.undo_down(ch)
 	Play.heal(ch, hp_back)
 	var temp_back := mini(n - hp_back, int(rec.temp_lost))
 	if temp_back > 0:
@@ -2268,6 +2273,12 @@ func act_block(kind: String, n := 0) -> String:
 		return "Paused by the DM."
 	if fight_waits():
 		return "Your fight waits: the DM is with the others."
+	# Incapacitated, Stunned, Paralyzed, Petrified, Unconscious: no actions, bonus actions or
+	# reactions, in a fight or not (the sheet's buttons too; the review, 2026-12-15).
+	if kind in ["attack", "cast", "action", "bonus", "reaction"] and ch is Dictionary and not ch.is_empty():
+		var stop: String = load("res://core/play.gd").cant_act(ch)
+		if stop != "":
+			return "%s: no actions, bonus actions or reactions." % stop
 	if kind == "reaction":
 		return ""
 	var e := my_entry()
@@ -4331,7 +4342,9 @@ func _dm_tokens(list: Array, gone: Array, order: Array = []) -> void:
 			continue
 		tk.c = clampi(int(x.get("c", tk.get("c", 0))), -2, 500)
 		tk.r = clampi(int(x.get("r", tk.get("r", 0))), -2, 500)
-		for k in ["name", "color", "frame", "art", "ed", "size", "target"]:
+		# "npc": the DM's NPC it is (ui/npc_page.gd), else its card loses them when this comes back
+		# (the review, 2026-12-15: the DM at someone else's table).
+		for k in ["name", "color", "frame", "art", "ed", "size", "target", "npc"]:
 			if x.has(k):
 				tk[k] = str(x[k]).substr(0, 60)
 		if x.has("light"):

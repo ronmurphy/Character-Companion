@@ -98,6 +98,40 @@ func _run() -> void:
 	Play.damage(ch, full)
 	Play.long_rest(ch)
 	eq("a long rest: up, and on their feet", [hp(ch) == full, conds.call()], [true, []])
+	# The review, 2026-12-15: an Undo of the hit that dropped them takes both back (it never
+	# happened: core/table_net.gd _fix); an Undo of the heal that got them up: Unconscious again.
+	Play.damage(ch, full)
+	Play.undo_down(ch)  # _fix: up from 0 by an Undo
+	Play.heal(ch, full)
+	eq("an Undo of the hit that dropped them: up, neither condition", [hp(ch) == full, conds.call()], [true, []])
+	Play.damage(ch, full)
+	Play.heal(ch, 4)
+	ch.state["damage"] = int(ch.state.damage) + 4  # the heal's Undo (ui/turn_ui.gd, _heal_fix_in)
+	Play.back_down(ch)
+	eq("an Undo of the heal that got them up: 0 HP, Unconscious again, still Prone", [hp(ch), conds.call()], [0, ["Prone", "Unconscious"]])
+	Play.heal(ch, 2)
+	Play.long_rest(ch)
+	eq("healed, then a long rest: on their feet too (the drop's Prone stays marked)", [hp(ch) == full, conds.call()], [true, []])
+	Play.damage(ch, full)
+	Play.heal(ch, 2)
+	Play.set_condition(ch, "Prone", false)  # stood up
+	Play.set_condition(ch, "Prone", true)  # shoved down again
+	Play.long_rest(ch)
+	eq("stood up, shoved down again: that Prone isn't the drop's (a long rest leaves it)", conds.call(), ["Prone"])
+	Play.set_condition(ch, "Prone", false)
+	Play.heal(ch, 999)
+	var keep_rules = (ch.get("meta", {}) as Dictionary).get("rules") if ch.get("meta") is Dictionary else null
+	if not (ch.get("meta") is Dictionary):
+		ch["meta"] = {}
+	for y in ["2014", "2024"]:
+		ch.meta["rules"] = y
+		Play.set_exhaustion(ch, 5)
+		eq("%s Exhaustion 5: %s" % [y, "speed 0" if y == "2014" else "can still move"], Play.speed_zero(ch), "Exhaustion 5" if y == "2014" else "")
+		Play.set_exhaustion(ch, 0)
+	if keep_rules == null:
+		ch.meta.erase("rules")
+	else:
+		ch.meta["rules"] = keep_rules
 	var meta0: Dictionary = (ch.get("meta", {}) as Dictionary).duplicate()
 	if not (ch.get("meta") is Dictionary):
 		ch["meta"] = {}

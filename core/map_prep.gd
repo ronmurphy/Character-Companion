@@ -437,7 +437,8 @@ static func roll_loot(lt: Dictionary, rng: RandomNumberGenerator = null, year :=
 #   key ("commoner"), "ed": its year, "mood": "friendly" / "indifferent" / "hostile", "shown": what
 #   the players call them ("" = the name; "The innkeeper"), "notes": the DM's own}]
 # Put on the map, a token takes the shown name and the NPC's id ("npc"): the DM's card shows the
-# rest. Never sent (core/map_photo.gd DM_ONLY); the token carries only the name the players know.
+# rest. The list is never sent (core/map_photo.gd DM_ONLY); the token carries the name the players
+# know and its stat block (its picture shows: a "looks like" choice is for after Friday).
 const NPC_MOST := 40  # NPCs on one map
 const MOODS := ["friendly", "indifferent", "hostile"]
 const NPC_KEY := "commoner"  # a new one's stat block

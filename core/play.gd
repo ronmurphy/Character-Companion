@@ -58,21 +58,34 @@ static func _go_down(ch: Dictionary) -> void:
 	for n in ["Unconscious", "Prone"]:
 		if not (n in have):
 			list.append({"name": n, "level": null})
-			mine.append(n)
+			if not (n in mine):
+				mine.append(n)
 	st["conditions"] = list
 	if not mine.is_empty():
 		st["downConds"] = mine
 
 # Up from 0 HP: the Unconscious the drop gave goes; Prone stays (both years: you get up on your
-# turn, with half your movement). all: Relentless Endurance's "1 HP instead of 0" (never down):
-# both go.
+# turn, with half your movement), still marked as the drop's, so a long rest or an Undo of the
+# hit takes it too. all: both go (Relentless Endurance's "1 HP instead of 0", a long rest, an Undo).
 static func undo_down(ch: Dictionary, all := true) -> void:
 	var st := _state(ch)
 	if not (st.get("downConds") is Array):
 		return
-	var gone: Array = st.downConds if all else (st.downConds as Array).filter(func(n): return n == "Unconscious")
+	var mine: Array = st.downConds
+	var gone: Array = mine if all else mine.filter(func(n): return n == "Unconscious")
 	st["conditions"] = U.ag(st, "conditions").filter(func(c): return not (str(c.get("name")) in gone))
-	st.erase("downConds")
+	var left := mine.filter(func(n): return not (n in gone))
+	if left.is_empty():
+		st.erase("downConds")
+	else:
+		st["downConds"] = left
+
+# Back to 0 HP by an Undo of a heal (core/table_net.gd _heal_fix_in, ui/turn_ui.gd): Unconscious
+# again (Prone stayed), as the drop gave it (the review, 2026-12-15: they were at 0 HP, awake).
+static func back_down(ch: Dictionary) -> void:
+	var mx: int = Rules.compute(ch).hitPoints.max
+	if mx > 0 and int(U.num(_state(ch).get("damage"))) >= mx and death_saves(ch).fail < 3:
+		_go_down(ch)
 
 # What stops this character moving: Grappled, Restrained, Paralyzed, Petrified, Unconscious (speed
 # 0, both years), and Stunned by the 2014 rules (2024's Stunned is Incapacitated only: it can
@@ -84,6 +97,9 @@ static func speed_zero(ch: Dictionary) -> String:
 	for n in SPEED_ZERO + ([] if _rules(ch) == "2024" else ["Stunned"]):
 		if n in have:
 			return n
+	# 2014 Exhaustion 5: "Speed reduced to 0" (2024's takes 5 ft. a level instead; the review, 2026-12-15).
+	if _rules(ch) != "2024" and exhaustion(ch) >= 5:
+		return "Exhaustion %d" % exhaustion(ch)
 	return ""
 
 # No actions, bonus actions or reactions: Incapacitated, or a condition that includes it (both
@@ -1027,6 +1043,13 @@ static func set_condition(ch: Dictionary, name: String, on: bool) -> String:
 	if on:
 		list.append({"name": name, "level": null})
 	st["conditions"] = list
+	if st.get("downConds") is Array:
+		# Set or taken off by hand (stood up): no longer the drop's to take back.
+		var left: Array = (st.downConds as Array).filter(func(n): return n != name)
+		if left.is_empty():
+			st.erase("downConds")
+		else:
+			st["downConds"] = left
 	if on and name in INCAPACITATING:
 		return end_concentration(ch)
 	return ""

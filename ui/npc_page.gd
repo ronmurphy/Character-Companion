@@ -86,9 +86,19 @@ static func follow(mv) -> void:
 		toggle(mv)
 		mv._rebuild_bar.call_deferred()
 	elif str(dim.get_meta("file", "")) != MP.map_file(mv.current()):
+		_commit(mv)  # what was being typed goes on the map it was typed for (the review, 2026-12-15)
 		dim.set_meta("sel", "")
-		dim.set_meta("commit", Callable())  # the other map's boxes: nothing of theirs goes on this one
+		dim.set_meta("commit", Callable())
 		fill(mv)
+
+# The DM's record of a map by its file: the one shown, else from the maps list ({} if gone).
+static func _rec_of(mv, file: String) -> Dictionary:
+	if MP.map_file(mv.current()) == file:
+		return mv.current()
+	for r in mv.ch.get("maps", []) if mv.ch is Dictionary and mv.ch.get("maps") is Array else []:
+		if r is Dictionary and MP.map_file(r) == file:
+			return r
+	return {}
 
 # What's typed in the boxes, saved (a name, a line, what the players call them, the notes): each
 # box saves when it's left, and this before a button acts or the page shuts.
@@ -278,10 +288,10 @@ static func _editor(mv, n: Dictionary, save: Callable, redo: Callable) -> Contro
 	notes.scroll_fit_content_height = true
 	_style(notes, t)
 	# Saved when a box is left, and before any button acts (the commit): only into the map it was
-	# made for, and only when the NPC is still there (deleted, or another map shown: nothing).
+	# made for (another may show now), and only when the NPC is still there (deleted: nothing).
 	var commit := func():
-		var rec: Dictionary = mv.current()
-		if MP.map_file(rec) != file:
+		var rec: Dictionary = _rec_of(mv, file)  # the map it was typed for, even when another shows now
+		if rec.is_empty():
 			return
 		var cur := MapPrep.npc(rec, id)
 		if cur.is_empty() or not is_instance_valid(nm):
@@ -365,8 +375,10 @@ static func _editor(mv, n: Dictionary, save: Callable, redo: Callable) -> Contro
 				var tk: Dictionary = mv.current().tokens[at]
 				tk["art"] = key
 				tk["ed"] = year
-				tk.erase("hp")
-				tk.erase("hp_max")
+				# Set, not erased: a key that's gone isn't sent, and the host would keep the old ones.
+				var hp := maxi(1, int(Monsters.stats(key, year).get("hp", 1)))
+				tk["hp"] = hp
+				tk["hp_max"] = hp
 			if dim != null:
 				dim.set_meta("blocks_open", "")
 			save.call()
@@ -437,6 +449,7 @@ static func _editor(mv, n: Dictionary, save: Callable, redo: Callable) -> Contro
 	del.name = "NpcDelete"
 	del.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(del, func():
+		commit.call()  # what's typed counts: its Undo brings it back as it was
 		var was := MapPrep.npc(mv.current(), id)
 		if was.is_empty():
 			return  # a second tap before it's drawn again: its Undo stays the real one

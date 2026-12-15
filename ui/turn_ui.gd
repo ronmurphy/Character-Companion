@@ -2207,6 +2207,7 @@ func _bonus_undo() -> String:
 		if sv is Array and sv.size() == 2 and int(Rules.compute(ch).hitPoints.current) <= 0:
 			Play.set_death_saves(ch, int(sv[0]), int(sv[1]))  # back down: the death saves you had
 			back.append("your death saves")
+		Play.back_down(ch)  # at 0 HP again: Unconscious again (the review, 2026-12-15)
 	if str(u.get("log", "")) != "":
 		net.log_put({"id": str(u.log), "undone": true})  # the history says so too
 	if u.get("rage", false):

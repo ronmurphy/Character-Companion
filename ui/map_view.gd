@@ -1847,7 +1847,7 @@ var _reach_at := -100000
 # read again now (a move about to be capped), else at most a second old.
 func my_feet_left(fresh := false) -> int:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
-	if net != null and net.role != "" and not net.is_dm_profile(ch) and load("res://core/play.gd").speed_zero(ch) != "":
+	if net != null and net.role != "" and not net.is_dm() and not net.is_dm_profile(ch) and load("res://core/play.gd").speed_zero(ch) != "":
 		return 0  # Grappled, Restrained, Unconscious… (core/play.gd speed_zero), in a fight or not
 	if net == null or not (net.is_my_turn() or net.pace_counts()):
 		return -1
