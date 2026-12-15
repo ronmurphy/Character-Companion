@@ -312,14 +312,31 @@ func _run() -> void:
 	eq("SEE 30 ft", Walls.fog_see(mv.current()), 30)
 	_tapc(st.find_child("FogArea_shape", true, false))
 	await frames(1)
-	for q in [Vector2(6, 1), Vector2(9, 1), Vector2(8, 4), Vector2(6, 1)]:
+	for q in [Vector2(6, 1), Vector2(9, 1)]:
+		_tap(mv, q)
+	await frames(1)
+	eq("Shape: no Close it before the third corner", st.find_child("CloseArea", true, false) == null, true)
+	_tap(mv, Vector2(8, 4))
+	await frames(1)
+	var close_it: Control = st.find_child("CloseArea", true, false)
+	eq("Shape: Close it from the third corner", close_it != null, true)
+	if close_it:
+		_tapc(close_it)
+	await frames(2)
+	eq("Shape: Close it closes a second area, no walls", [Walls.fog_areas_of(mv.current()).size(), Walls.of(mv.current()).size(), st.run.size(), st.find_child("CloseArea", true, false) == null], [2, walls_before, 0, true])
+	for q in [Vector2(11, 1), Vector2(14, 1), Vector2(12, 4), Vector2(11, 1)]:
 		_tap(mv, q)
 	await frames(2)
-	eq("Shape: corners tapped, back to the first closes a second area, no walls", [Walls.fog_areas_of(mv.current()).size(), Walls.of(mv.current()).size(), st.run.size()], [2, walls_before, 0])
+	eq("Shape: back to the first corner closes one too", [Walls.fog_areas_of(mv.current()).size(), st.run.size()], [3, 0])
+	st.undo()
+	eq("Undo: that one gone", Walls.fog_areas_of(mv.current()).size(), 2)
 	_tapc(st.find_child("FogArea_shape", true, false))  # Shape off: taps on the map go to the buttons
 	await frames(1)
 	var aps: Array = st.area_pills()
 	eq("a Fog area ✕ button in each", aps.size(), 2)
+	var tri_top: Vector2 = st.area_top(PackedVector2Array([Vector2(6, 1), Vector2(9, 1), Vector2(8, 4)]))
+	var pr: Rect2 = st.area_pill_rect(aps[1])
+	eq("the ✕ on the area's top edge, not on the tokens in its middle", [tri_top, pr.end.y <= Vector2(aps[1][1]).y or pr.position.y >= Vector2(aps[1][1]).y, pr.has_point(mv._sq_px(Walls.middle(Walls.pts_of(Walls.fog_areas_of(mv.current())[1]))))], [Vector2(7.5, 1), true, false])
 	mv._down(st.area_pill_rect(aps[1]).get_center())
 	mv._up(st.area_pill_rect(aps[1]).get_center())
 	eq("✕: the second area taken away", Walls.fog_areas_of(mv.current()).size(), 1)

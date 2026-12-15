@@ -704,16 +704,19 @@ func _stop_run() -> void:
 	_end_chip()
 
 # "End the wall" (with a tick), beside the run's last corner (it follows the map as it moves).
+# A fog area's Shape has "Close it" there instead, from its third corner.
 func _end_chip() -> void:
-	if run.size() < 2:
-		if is_instance_valid(_end):
-			_end.queue_free()
+	var fog_shape := tool == "fog" and fog_draw == "shape"
+	var want := "" if run.size() < (3 if fog_shape else 2) else ("CloseArea" if fog_shape else "EndRun")
+	if is_instance_valid(_end) and str(_end.name) != want:
+		_end.queue_free()
 		_end = null
+	if want == "":
 		return
 	if not is_instance_valid(_end):
 		var t: Dictionary = mv.t
-		_end = mv._chip(K.HB(5, [K.center_v(K.icon("check", t.bg.fill2, 13)), K.L("End the wall", t.fb, 13, t.bg.fill2)]), end_run, true)
-		_end.name = "EndRun"
+		_end = mv._chip(K.HB(5, [K.center_v(K.icon("check", t.bg.fill2, 13)), K.L("Close it" if fog_shape else "End the wall", t.fb, 13, t.bg.fill2)]), _fog_shape_close if fog_shape else end_run, true)
+		_end.name = want
 		_end.mouse_filter = Control.MOUSE_FILTER_STOP
 		add_child(_end)
 	_place_end()
@@ -768,13 +771,32 @@ func area_pills() -> Array:
 		if areas[i] is Dictionary:
 			var pts := Walls.pts_of(areas[i])
 			if pts.size() >= 3:
-				out.append([i, mv._sq_px(Walls.middle(pts))])
+				out.append([i, mv._sq_px(area_top(pts))])
 	return out
 
+# Where an area's button goes: the middle of its outline's top, so it covers no token inside
+# (in its middle it hid a token's name in the grove).
+static func area_top(pts: PackedVector2Array) -> Vector2:
+	var top := INF
+	for v in pts:
+		top = minf(top, v.y)
+	var xs := 0.0
+	var n := 0
+	for v in pts:
+		if v.y - top < 0.01:
+			xs += v.x
+			n += 1
+	return Vector2(xs / maxf(n, 1), top)
+
+# Just above the outline's top; below it when that would be off the screen's top.
 func area_pill_rect(ap: Array) -> Rect2:
 	var tw := (mv.t.fb as Font).get_string_size(AREA_PILL, HORIZONTAL_ALIGNMENT_LEFT, -1, int(PILL_PX * K.S)).x
 	var sz := Vector2(tw + 26 * K.S, 30 * K.S)
-	return Rect2(Vector2(ap[1]) - sz / 2.0, sz)
+	var at := Vector2(ap[1])
+	var y: float = at.y - sz.y - 3 * K.S
+	if y < 4 * K.S:
+		y = at.y + 3 * K.S
+	return Rect2(Vector2(at.x - sz.x / 2.0, y), sz)
 
 # A fog area drawn (Box, Round, or Shape closed): it fogs only inside it, with no walls.
 func _fog_area(pts: PackedVector2Array) -> void:
@@ -791,18 +813,27 @@ func _fog_area(pts: PackedVector2Array) -> void:
 	_fog_bar_show()
 	_show_tip(("A fog area: now only the fog areas are fogged, the rest of the map shows. Inside one the players see %d ft (SEE below); it lifts as they see." if first else "Another fog area: the players see %d ft inside it.") % Walls.fog_see(rec))
 
-# Shape for a fog area: tap corner after corner, back to the first one closes it (no walls).
+# Shape for a fog area: tap corner after corner; Close it, the first one again or the last one
+# again closes it (no walls).
 func _fog_shape_tap(cn: Vector2) -> void:
 	if run.is_empty():
 		run = [cn]
 	elif run.size() >= 3 and (cn.distance_to(run[0]) < 0.01 or cn.distance_to(run[run.size() - 1]) < 0.01):
-		var pts := PackedVector2Array()
-		for c in run:
-			pts.append(Vector2(c))
-		_stop_run()
-		_fog_area(pts)
+		_fog_shape_close()
+		return
 	elif cn.distance_to(run[run.size() - 1]) >= 0.01:
 		run.append(cn)
+	_end_chip()
+	mv._canvas.queue_redraw()
+
+func _fog_shape_close() -> void:
+	if run.size() < 3:
+		return
+	var pts := PackedVector2Array()
+	for c in run:
+		pts.append(Vector2(c))
+	_stop_run()
+	_fog_area(pts)
 	mv._canvas.queue_redraw()
 
 func _area_remove(i: int) -> void:
@@ -821,7 +852,7 @@ func _fog_draw_pick(k: String) -> void:
 	_fog_bar_show()
 	mv._canvas.queue_redraw()
 	if fog_draw != "":
-		_show_tip({"box": "Fog area, Box: drag from corner to corner.", "shape": "Fog area, Shape: tap corner after corner; back to the first one closes it.", "round": "Fog area, Round: drag from the middle out."}[fog_draw])
+		_show_tip({"box": "Fog area, Box: drag from corner to corner.", "shape": "Fog area, Shape: tap corner after corner, then Close it (or tap the first corner again).", "round": "Fog area, Round: drag from the middle out."}[fog_draw])
 
 func _fog_see_set(f: int) -> void:
 	_push()
