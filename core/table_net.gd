@@ -4304,14 +4304,9 @@ func _dm_map(m: Dictionary) -> void:
 	var img := Image.new()
 	if bytes.is_empty() or not (img.load_jpg_from_buffer(bytes) == OK or img.load_png_from_buffer(bytes) == OK or img.load_webp_from_buffer(bytes) == OK):
 		return
-	var dir := maps_dir if maps_dir != "" else MP.maps_dir()
-	DirAccess.make_dir_recursive_absolute(dir)
-	var path := dir.path_join(file)
-	var f := FileAccess.open(path, FileAccess.WRITE)
-	if f == null:
+	var path := MP.write_received(maps_dir if maps_dir != "" else MP.maps_dir(), file, bytes)
+	if path == "":
 		return
-	f.store_buffer(bytes)
-	f.close()
 	var mine: Dictionary = rec.duplicate(true)
 	mine.erase("file")
 	mine.erase("table")
@@ -4976,19 +4971,16 @@ func _got_map(m: Dictionary) -> void:
 	if file == "" or not (file.get_extension().to_lower() in MP.PHOTO_EXT):
 		return
 	var dir := maps_dir if maps_dir != "" else MP.maps_dir()
-	DirAccess.make_dir_recursive_absolute(dir)
-	var path := dir.path_join(file)
+	var path := MP.received_path(dir, file)
 	var bytes := Marshalls.base64_to_raw(str(m.get("data", "")))
 	if bytes.size() > 0:
 		var img := Image.new()
 		var ok := img.load_jpg_from_buffer(bytes) == OK or img.load_png_from_buffer(bytes) == OK or img.load_webp_from_buffer(bytes) == OK
 		if not ok:
 			return
-		var f := FileAccess.open(path, FileAccess.WRITE)
-		if f == null:
+		path = MP.write_received(dir, file, bytes)  # the app's own folder when Documents won't take it
+		if path == "":
 			return
-		f.store_buffer(bytes)
-		f.close()
 	var mine: Dictionary = rec.duplicate(true)
 	mine.erase("file")
 	mine["map"] = path

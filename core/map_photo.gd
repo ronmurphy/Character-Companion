@@ -11,6 +11,31 @@ const U := preload("res://core/util.gd")
 
 const PHOTO_EXT := ["jpg", "jpeg", "png", "webp"]
 
+static var own_maps := "user://maps"  # tests use their own
+
+# Writes a map picture that came from elsewhere (the table's host, the DM, the computer) into dir,
+# the maps folder; when that can't take it, into the app's own folder. Android hides another
+# install's files, so after a reinstall a map from before, sent again under the same name, can't be
+# written over (the phone, 2026-12-14: the laptop's map never came, "The DM hasn't put a map on the
+# table yet"; the old install's copy of it was still in Documents). The path written, or "".
+static func write_received(dir: String, file: String, bytes: PackedByteArray) -> String:
+	for d in [dir, own_maps]:
+		DirAccess.make_dir_recursive_absolute(d)
+		var p: String = d.path_join(file)
+		var f := FileAccess.open(p, FileAccess.WRITE)
+		if f != null:
+			f.store_buffer(bytes)
+			f.close()
+			return p
+	return ""
+
+# Where a received map is now: the maps folder's, else the app's own (write_received).
+static func received_path(dir: String, file: String) -> String:
+	var p := dir.path_join(file)
+	if not FileAccess.file_exists(p) and FileAccess.file_exists(own_maps.path_join(file)):
+		return own_maps.path_join(file)
+	return p
+
 # ---------- folders and files ----------
 
 static func maps_dir() -> String:

@@ -594,21 +594,14 @@ func sync_maps(done: Callable = Callable()) -> void:
 			else:
 				get_file(MapCore.SYNC_DIR + _sep + file, func(b3: PackedByteArray, e4: String):
 					var dir := MapCore.maps_dir()
-					DirAccess.make_dir_recursive_absolute(dir)
-					var p := dir.path_join(file)
-					if e4 == "" and not b3.is_empty() and (FileAccess.file_exists(p) or _write(p, b3)):
+					var p := MapCore.received_path(dir, file)
+					if e4 == "" and not b3.is_empty() and not FileAccess.file_exists(p):
+						p = MapCore.write_received(dir, file, b3)  # the app's own folder when Documents won't take it
+					if e4 == "" and not b3.is_empty() and p != "":
 						MapCore.take_shared(desk.ch, rec, p)
 						counts[1] += 1
 					next_fn.call(next_fn))
 		next.call(next))
-
-static func _write(path: String, b: PackedByteArray) -> bool:
-	var f := FileAccess.open(path, FileAccess.WRITE)
-	if f == null:
-		return false
-	f.store_buffer(b)
-	f.close()
-	return true
 
 func _abs(path: String) -> String:
 	return char_dir() if path == "" else (path if path.begins_with("/") or path.begins_with("~") else char_dir() + _sep + path)
