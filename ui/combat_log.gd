@@ -376,8 +376,9 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 	elif dm and str(e.get("k", "")) == "heal" and (int(e.get("n", 0)) > 0 or (int(e.get("temp", 0)) > 0 and e.has("temp_was"))) and not e.get("undone", false) \
 			and (e.get("told", false) or (e.has("got") and (str(e.get("tok", "")) != "" or str(e.get("to_dev", "")) != ""))):
 		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): net.fix_heal(str(e.id)))))
-	# A player stabilized (core/table_net.gd fix_stable): the DM puts their death saves back.
-	elif dm and e.get("stab", false) and str(e.get("to_dev", "")) != "" and not e.get("undone", false):
+	# A player stabilized (core/table_net.gd fix_stable): the DM puts their death saves back; their
+	# latest stabilize only.
+	elif dm and e.get("stab", false) and str(e.get("to_dev", "")) != "" and not e.get("undone", false) and net.last_stab(str(e.to_dev)) == str(e.id):
 		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): net.fix_stable(str(e.id)))))
 	# A door a check (or a lock) changed: the DM puts it back as it was (their final say).
 	elif dm and str(e.get("k", "")) == "check" and e.get("was") is Dictionary and not e.get("undone", false):

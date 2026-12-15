@@ -302,6 +302,20 @@ func _run() -> void:
 	ok("Stabilize: the DM's Undo: down again, the failed save back", await _wait(func(): return PlayD.death_state(net.sheet_for("aaaa")) == "down" and int(PlayD.death_saves(net.sheet_for("aaaa")).fail) == 1 and net.log_entry(st_id).get("undone", false) == true, 8000), net.sheet_for("aaaa").get("state", {}))
 	net.fix_stable(st_id)
 	ok("Stabilize: a second Undo does nothing", await _wait(func(): return int(PlayD.death_saves(net.sheet_for("aaaa")).fail) == 1, 1500))
+	# Stable (A), hurt while stable (down again), stable again (B): the DM's Undo of A changes
+	# nothing; only B, the latest, can be undone (Codex's review, 2026-12-15).
+	net.send_stable("aaaa", "Snag", "Medicine 15 vs DC 10")
+	ok("Stabilize A: stable", await _wait(func(): return PlayD.death_state(net.sheet_for("aaaa")) == "stable", 8000))
+	var st_a: String = net.last_stab("aaaa")
+	var h7: String = net.send_hit("aaaa", {"from": "Goblin 2", "from_id": "g2x", "art": "goblin", "to": "Tamsin Vale", "attack": "Scimitar", "dmg": 1, "type": "", "roll": 15, "ac": 13})
+	ok("Stabilize A: hurt while stable, down again", await _wait(func(): return PlayD.death_state(net.sheet_for("aaaa")) == "down", 8000), net.log_entry(h7))
+	net.send_stable("aaaa", "Snag", "Spare the Dying")
+	ok("Stabilize B: stable again", await _wait(func(): return PlayD.death_state(net.sheet_for("aaaa")) == "stable" and net.last_stab("aaaa") != st_a, 8000))
+	ok("Stabilize: the DM's Undo is on B only", net.last_stab("aaaa") != st_a and net.last_stab("aaaa") != "")
+	net.fix_stable(st_a)
+	net._route("aaaa", {"t": "stable_fix", "id": st_a})  # past the DM's own guard: the player's device refuses it too
+	await create_timer(2.0).timeout
+	ok("Stabilize: undoing A leaves B (still stable)", PlayD.death_state(net.sheet_for("aaaa")) == "stable" and not net.log_entry(st_a).get("undone", false), net.sheet_for("aaaa").get("state", {}))
 	var gid5: String = net.send_heal("aaaa", {"from": "Snag", "to": "Tamsin Vale", "what": "Cure Wounds", "n": hp_full})
 	ok("Heal from 0: healed to full again", await _wait(func(): return int(net.log_entry(gid5).get("hp", -1)) == hp_full, 8000), net.log_entry(gid5))
 	# Spare the Dying on someone who isn't down (outside a fight it lists every player in reach):

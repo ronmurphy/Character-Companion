@@ -1064,13 +1064,23 @@ func _stable_in(by: String, how: String, from := "") -> void:
 # saves as they were, on their device.
 func fix_stable(id: String) -> void:
 	var e := log_entry(id)
-	if not is_dm() or e.is_empty() or e.get("undone", false) or str(e.get("to_dev", "")) == "":
+	if not is_dm() or e.is_empty() or e.get("undone", false) or str(e.get("to_dev", "")) == "" or last_stab(str(e.to_dev)) != id:
 		return
 	_route(str(e.to_dev), {"t": "stable_fix", "id": id})
 
+# The latest stabilize of the player on this device, its history id ("" none): only that one can be
+# undone (Codex's review, 2026-12-15: undoing an older one, after damage and a second stabilize,
+# put back the first one's death saves and undid the second).
+func last_stab(dev: String) -> String:
+	for i in range(combat_log.size() - 1, -1, -1):
+		var x: Dictionary = combat_log[i]
+		if x.get("stab", false) and str(x.get("to_dev", "")) == dev:
+			return str(x.get("id", ""))
+	return ""
+
 func _stable_fix_in(id: String) -> void:
 	var e := log_entry(id)
-	if e.is_empty() or e.get("undone", false) or ch.is_empty() or is_dm_profile(ch):
+	if e.is_empty() or e.get("undone", false) or ch.is_empty() or is_dm_profile(ch) or last_stab(device_id()) != id:
 		return
 	var Play = load("res://core/play.gd")
 	var up: bool = Play.death_state(ch) != "stable"  # healed since, or down again: nothing to put back
