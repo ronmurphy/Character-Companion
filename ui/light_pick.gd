@@ -6,8 +6,13 @@
 # (Walls.gear_lights) in a small card under it; lit, a tap puts it out. The light shows on every
 # screen (TableNet.light_my_token). The map sideways (ui/map_view.gd) and the phone held upright
 # (ui/table_map.gd) both use it.
+# Darkvision (the user, 2026-12-14: "if the player has darkvision, then let that be a light
+# choice"; A of mockups/shots/app/darkvision-light-options.jpg): a character with darkvision has it
+# as the card's first row, and the button says Darkvision while nothing's lit. The map shows the
+# dark in grey on its own either way (Walls.sight_image); picking it puts your light out.
 #   LightPick.wanted(net, rec, me_tk)   # show the button?
-#   LightPick.content(t, lit)           # the button's flame and words, for the host's own chip
+#   LightPick.content(t, lit, dv)       # the button's flame (or eye) and words, for the host's own chip
+#   LightPick.vision(ch)                # the character's darkvision in feet (0 none)
 #   LightPick.tap(host, t, ch, net, rect, lit, after)  # host: the button's screen; rect: its place there
 extends Control
 
@@ -27,8 +32,15 @@ static func wanted(net, rec: Dictionary, me_tk: Dictionary) -> bool:
 		return false
 	return Walls.token_light(me_tk) != "" or Walls.place(rec) != "day"
 
-# A small flame, then "Light" (out) or "Light · Torch" (lit, in the bar's dark words on gold).
-static func content(t: Dictionary, lit: String) -> Control:
+# The character's darkvision in feet (0 none), from their sheet.
+static func vision(ch: Dictionary) -> int:
+	return MapShade.darkvision(ch)
+
+# A small flame, then "Light" (out) or "Light · Torch" (lit, in the bar's dark words on gold). Out,
+# with darkvision (dv, feet): an eye and "Darkvision", what you see by.
+static func content(t: Dictionary, lit: String, dv := 0) -> Control:
+	if lit == "" and dv > 0:
+		return K.HB(5, [K.center_v(K.glyph("eye", t.text, 16)), K.center_v(K.L("Darkvision", t.fb, 13, t.text))])
 	var col: Color = t.bg.fill2 if lit != "" else t.text
 	# Lit: the flame in a dark ring, to show on the gold.
 	var fl := K.drawn(Vector2(16, 16), func(c: Control): MapShade.flame(c, c.size / 2 + (Vector2.ZERO if lit != "" else Vector2(0, 1) * K.S), (8 if lit != "" else 9) * K.S, lit != ""))
@@ -72,7 +84,21 @@ func _build(ch: Dictionary, net, rect: Rect2, after: Callable) -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var v := K.VB(4)
 	v.name = "LightList"
-	v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, K.VB(0, [K.L("Light", t.fh, 17, t.text), K.L("from your gear", t.fb, 12, t.text2)]), [8, 2, 8, 6]))
+	var dv := vision(ch)
+	v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, K.VB(0, [K.L("Light", t.fh, 17, t.text), K.L("how you see in the dark" if dv > 0 else "from your gear", t.fb, 12, t.text2)]), [8, 2, 8, 6]))
+	# Darkvision first: no light, the dark in grey out to its range (gold-edged while nothing's lit:
+	# the card opens only then).
+	if dv > 0:
+		var eye := K.glyph("eye", t.accent, 18)
+		var drow := K.P({"fill": Color(t.text, 0.04), "radius": 8, "border": t.accent, "bw": 1.5}, K.HB(8, [K.center_v(eye), K.expand(K.L("Darkvision", t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})), K.center_v(K.L("%d ft, in grey" % dv, t.fb, 12, t.text2))]), [10, 9, 10, 9])
+		drow.name = "Light_darkvision"
+		K.on_tap(drow, func():
+			net.light_my_token("")
+			queue_free()
+			if after.is_valid():
+				after.call())
+		drow.mouse_filter = Control.MOUSE_FILTER_STOP
+		v.add_child(drow)
 	var lights := Walls.gear_lights(ch)
 	for g in lights:
 		var k := str(g.k)

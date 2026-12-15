@@ -2,7 +2,8 @@
 # pick B, 2026-12-08): the sheet's Join above Rest, the Join card with tables found, ● Map once at
 # the table, the Map screen (MAP env: a JPEG), with no map yet, the long press's "Leave …?", and a
 # host with a player asking to come in. mapask: on the map in a fight, a spell from the strip asks
-# "Cast it with a higher slot?" over the map (ui/sheet.gd pop_layer, 2026-12-13).
+# "Cast it with a higher slot?" over the map (ui/sheet.gd pop_layer, 2026-12-13). light, lightcard:
+# a dark map, a character with darkvision: the Light button says Darkvision; its card open.
 # Needs a window: godot --path app -s res://tests/render_table_phone.gd -- <D&D Beyond JSON> <out dir> [only…]
 # (CC_TABLE_CFG set; through ~/.config/plasmallm/tools/godot-offscreen.sh while the screen is locked.)
 extends SceneTree
@@ -33,7 +34,7 @@ func _run() -> void:
 	var only := args.slice(2)
 	var sz := Vector2i(412, 915)
 	var map := OS.get_environment("MAP")
-	for spec in ["join", "joincard", "asking", "mapbtn", "map", "nomap", "leave", "host", "mapfight", "movefight", "moveoff", "jump", "mapask"]:
+	for spec in ["join", "joincard", "asking", "mapbtn", "map", "nomap", "leave", "host", "mapfight", "movefight", "moveoff", "jump", "mapask", "light", "lightcard"]:
 		if only.size() and not (spec in only):
 			continue
 		var ch := base.duplicate(true)
@@ -44,17 +45,22 @@ func _run() -> void:
 		net.found = {}
 		net.ch = ch
 		net.table_name = "Morrow's table"
-		if spec in ["mapbtn", "map", "nomap", "leave", "mapfight", "movefight", "moveoff", "jump", "mapask"]:
+		if spec in ["mapbtn", "map", "nomap", "leave", "mapfight", "movefight", "moveoff", "jump", "mapask", "light", "lightcard"]:
 			net.role = "guest"
 			net.status = "At Morrow's table"
 			net._guest_players = [{"name": "Tamsin Vale", "id": net.device_id()}, {"name": "Sela", "id": "y"}, {"name": "Snag Bentnose", "id": "z", "away": true}, {"name": "Morrow", "id": "q", "dm": true}]
-		if spec in ["mapbtn", "map", "leave", "host", "mapfight", "movefight", "moveoff", "jump", "mapask"]:
+		if spec in ["mapbtn", "map", "leave", "host", "mapfight", "movefight", "moveoff", "jump", "mapask", "light", "lightcard"]:
 			net.shared_file = map.get_file()
 			ch["maps"] = [{"map": map, "table": true, "grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 0.05, "across": 30, "down": 20, "feet": 5},
 				"tokens": [{"id": "a", "name": "Tamsin Vale", "owner": net.device_id(), "c": 12, "r": 12},
 				{"id": "k", "name": "Sela", "owner": "y", "color": "#4f8fd9", "c": 11, "r": 10},
 				{"id": "g", "name": "Snag Bentnose", "owner": "z", "color": "#c04040", "c": 15, "r": 13},
 				{"id": "b", "name": "Goblin", "art": "goblin", "c": 14, "r": 8}, {"id": "b2", "name": "Goblin 2", "art": "goblin", "c": 16, "r": 9}]}]
+		if spec in ["light", "lightcard"]:  # a dark place; darkvision 60 ft and a torch
+			ch.maps[0]["light"] = "dark"
+			ch.maps[0].tokens[0]["me"] = true  # as TableNet._mark_mine marks it on a phone at the table
+			ch["modifiers"] = (ch.get("modifiers") if ch.get("modifiers") is Array else []) + [{"type": "sense", "subType": "darkvision", "value": 60}]
+			ch["items"] = (ch.get("items") if ch.get("items") is Array else []) + [{"name": "Torch", "quantity": 5}]
 		if spec == "nomap":
 			net.shared_file = ""
 		if spec == "joincard":
@@ -109,8 +115,16 @@ func _run() -> void:
 				btn._open_join()
 				net.role = "guest"  # tapped Join on a table: asking
 				net.status = "Waiting for Morrow's table to let you in…"
-			"map", "nomap", "mapfight":
+			"map", "nomap", "mapfight", "light":
 				btn._tap()
+			"lightcard":
+				btn._tap()
+				for i in 4:
+					await process_frame
+				var ms = _find(holder, TableMap)
+				print("lightcard: the button there: ", ms._light != null)
+				if ms._light != null:
+					load("res://ui/light_pick.gd").tap(ms, ms.t, net.ch, net, ms._light.get_global_rect(), "")
 			"movefight", "jump":
 				if spec == "jump":  # Misty Step cast: the squares within 30 ft (core/in_app.gd)
 					net.start_jump("Misty Step", 30)

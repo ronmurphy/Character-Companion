@@ -424,6 +424,33 @@ func _run() -> void:
 	eq("nothing in the gear: it says so", lp != null and lp.find_child("NoLight", true, false) != null, true)
 	if lp != null:
 		lp.free()
+	# Darkvision (the user, 2026-12-14: "if the player has darkvision, then let that be a light
+	# choice"; A of mockups/shots/app/darkvision-light-options.jpg): the card's first row, picking it
+	# puts your light out; the button says Darkvision while nothing's lit.
+	var dvch := {"modifiers": [{"type": "sense", "subType": "darkvision", "value": 60}], "items": [{"name": "Torch", "quantity": 1}]}
+	eq("darkvision from the sheet: 60 ft; none without it", [LightPick.vision(dvch), LightPick.vision({"items": []})], [60, 0])
+	net.light_my_token("torch")
+	LightPick.tap(mv, mv.t, dvch, net, Rect2(100, 60, 120, 36), "")
+	await frames(2)
+	lp = mv.get_viewport().get_node_or_null("LightPick")
+	var lrows: Array = lp.find_child("LightList", true, false).get_children() if lp != null else []
+	eq("with darkvision: its row first (after the title), then the torch", [lrows.size() > 2 and lrows[1].name == "Light_darkvision", lp != null and lp.find_child("Light_torch", true, false) != null], [true, true])
+	if lp != null and lp.find_child("Light_darkvision", true, false) != null:
+		_tapc(lp.find_child("Light_darkvision", true, false))
+	await frames(1)
+	eq("Darkvision picked: your light goes out, the card goes", [Walls.token_light(sme), lp == null or lp.is_queued_for_deletion()], ["", true])
+	LightPick.tap(mv, mv.t, {"items": [{"name": "Torch", "quantity": 1}]}, net, Rect2(100, 60, 120, 36), "")
+	await frames(2)
+	lp = mv.get_viewport().get_node_or_null("LightPick")
+	eq("no darkvision: no such row", lp != null and lp.find_child("Light_darkvision", true, false) == null, true)
+	if lp != null:
+		lp.free()
+	var said := []
+	for la in [["", 60], ["torch", 60], ["", 0]]:
+		var c: Control = LightPick.content(mv.t, la[0], la[1])
+		said.append(c.find_children("*", "Label", true, false).map(func(l): return l.text))
+		c.free()
+	eq("the button says: Darkvision while nothing's lit; lit, the light; no darkvision: Light", said, [["Darkvision"], ["Light · Torch"], ["Light"]])
 	net.role = ""
 	net.shared_file = ""
 	# A player's walk into the closed room goes back (the DM's own drags don't).

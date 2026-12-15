@@ -3130,7 +3130,7 @@ func _top_bar(rec: Dictionary) -> Control:
 				mt.tooltip_text = "Shows your arrow on everyone's screen for 5 seconds"
 				_item(items, mt, "My target", "your arrow on every screen for 5 seconds", aim_mine, mine_on)
 			# Your light (ui/light_pick.gd): where it's dim or dark, or while you carry one; lit, a
-			# tap puts it out.
+			# tap puts it out. With darkvision and nothing lit, it says Darkvision.
 			var my_tk: Dictionary = _tokens()[_my_token()]
 			if netm != null and _table_map(rec) and LightPick.wanted(netm, rec, my_tk):
 				var lit := Walls.token_light(my_tk)
@@ -3141,11 +3141,12 @@ func _top_bar(rec: Dictionary) -> Control:
 					if is_instance_valid(c) and c.is_visible_in_tree():
 						r = c.get_global_rect()
 					LightPick.tap(self, t, ch, netm, r, lit, _rebuild_bar)
-				var lc := _chip(LightPick.content(t, lit), light_fn, lit != "")
+				var dv := _darkvision()
+				var lc := _chip(LightPick.content(t, lit, dv), light_fn, lit != "")
 				lc.name = "LightChip"
-				lc.tooltip_text = "Put your light out" if lit != "" else "Light a torch, a lantern or a candle from your gear"
+				lc.tooltip_text = "Put your light out" if lit != "" else ("Darkvision, or a light from your gear" if dv > 0 else "Light a torch, a lantern or a candle from your gear")
 				holder["c"] = lc
-				_item(items, lc, "Light", "out" if lit != "" else "a light from your gear", light_fn, lit != "")
+				_item(items, lc, "Light", "out" if lit != "" else ("darkvision, or a light from your gear" if dv > 0 else "a light from your gear"), light_fn, lit != "")
 	var netb = TableNet.running(get_tree()) if is_inside_tree() else null
 	var show := Callable()
 	if netb != null and netb.role == "guest" and netb.is_dm() and not rec.is_empty() and not rec.has("table"):
