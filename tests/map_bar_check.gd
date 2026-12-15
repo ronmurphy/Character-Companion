@@ -259,7 +259,8 @@ func _tour_checks(home: Control, mv: Control) -> void:
 	var tu = Tour.running(self)
 	var marks: Array = tu.steps.map(func(s): return str(s[0])) if tu != null else []
 	# Fight! is off the bar while a fight is on (one is, here).
-	ok("tour: the DM's map part: the map chip, + Token, Tools, Play together (no Fight! in a fight)", marks == ["maps", "token", "tools", "together"], marks)
+	# Loot is in ••• in a fight (lit there), Ask on the fight's rail; no Prep | Play while it's on.
+	ok("tour: the DM's map part: the map chip, + Token, Tools, Loot, Ask, Play together (no Fight! nor Prep | Play in a fight)", marks == ["maps", "token", "tools", "loot", "dm_ask", "together"], marks)
 	if tu == null:
 		return
 	var lit := []
@@ -283,15 +284,20 @@ func _tour_checks(home: Control, mv: Control) -> void:
 	ok("tour: a tap on the lit Tools does it, and the tour steps aside", strip1 != strip0 and tu._paused and not tu.visible, [strip0, strip1, tu._paused])
 	await _until(func(): return not is_instance_valid(tu) or not tu._paused, 4.0)  # 1.5 s, more when the laptop's busy
 	await _frames()
-	ok("tour: then back, on the next step (Play together)", is_instance_valid(tu) and not tu._paused and tu.visible and tu.at == 3, tu.at)
+	ok("tour: then back, on the next step (Loot)", is_instance_valid(tu) and not tu._paused and tu.visible and tu.at == 3, tu.at)
 	if strip1 != strip0:
 		DmStrip.toggle(mv)
 		mv._rebuild_bar()
 	await _frames()
 	lit.append(lit_now.call())
-	_tap(tu.find_child("TourNext", true, false))
-	await _frames(4)
-	ok("tour: each step lit its chip, its card beside it; Done: gone, nothing waiting", lit.size() == 4 and lit.all(func(x): return x) and Tour.running(self) == null and DmDock.pref(Tour.PENDING, "x") == "", lit)
+	for i in 8:
+		if not is_instance_valid(tu) or tu.is_queued_for_deletion():
+			break
+		_tap(tu.find_child("TourNext", true, false))
+		await _frames(4)
+		if is_instance_valid(tu) and not tu.is_queued_for_deletion():
+			lit.append(lit_now.call())
+	ok("tour: each step lit its chip, its card beside it; Done: gone, nothing waiting", lit.size() == marks.size() and lit.all(func(x): return x) and Tour.running(self) == null and DmDock.pref(Tour.PENDING, "x") == "", lit)
 
 	# A phone upright: the buttons that went into ••• are lit there, "In •••, …", and not tapped through.
 	await _resize(home, 412, 915)
@@ -310,7 +316,7 @@ func _tour_checks(home: Control, mv: Control) -> void:
 			tu.next()
 	await _frames()
 	var line: String = tu.find_child("TourLine", true, false).text if tu != null and is_instance_valid(tu) and not tu.is_queued_for_deletion() else ""
-	ok("tour on a phone: every button still a step; those in ••• light it and say so", tu != null and tu.steps.size() == 4 and in_more.size() > 0 and line.begins_with("In •••, ") and tu._tap_mode() == "", [in_more, line])
+	ok("tour on a phone: every button still a step; those in ••• light it and say so", tu != null and tu.steps.size() == marks.size() and in_more.size() > 0 and line.begins_with("In •••, ") and tu._tap_mode() == "", [in_more, line])
 	if tu != null and is_instance_valid(tu):
 		tu.skip()
 	await _resize(home, 1465, 915)
@@ -327,7 +333,7 @@ func _tour_checks(home: Control, mv: Control) -> void:
 	pop.queue_free()
 	await _until(func(): return tu == null or not is_instance_valid(tu) or not tu._paused, 4.0)
 	await _frames()
-	ok("tour: waits while a pop-up is open, then starts", waited and tu != null and not tu._paused and tu.visible and tu.at == 0 and tu.steps.size() == 4, [waited, tu.at if tu != null else -1])
+	ok("tour: waits while a pop-up is open, then starts", waited and tu != null and not tu._paused and tu.visible and tu.at == 0 and tu.steps.size() == marks.size(), [waited, tu.at if tu != null else -1, tu.steps.size() if tu != null else -1])
 	if tu != null:
 		tu.skip()
 	await _frames()

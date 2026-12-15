@@ -167,6 +167,20 @@ func _run() -> void:
 	ok("its title is the table's name", _labels(ms, str(net.table_name)).size() == 1, net.table_name)
 	ok("no Leave on it (players took it for \"leave the map\"; the sheet's Map button, held, leaves)", _labels(ms, "Leave").is_empty())
 	ok("the round back arrow and your HP on it", ms.find_child("Back", true, false) != null and ms.find_child("HpChip", true, false) != null)
+	# The intro tour's map part (ui/tour.gd), when the tour waits for it (after the sheet's part):
+	# the back arrow, your HP, then the fog's card alone (Light only shows where it's dim or dark).
+	var Tour = load("res://ui/tour.gd")
+	var DmDock = load("res://ui/dm_dock.gd")
+	DmDock.set_pref(Tour.PENDING, "player_map")
+	ms._tour()
+	await _wait(func(): return Tour.running(self) != null and not (Tour.running(self).steps as Array).is_empty(), 3000)
+	var tu = Tour.running(self)
+	var tmarks: Array = tu.steps.map(func(x): return str(x[0])) if tu != null else []
+	ok("the tour's map part: the back arrow, your HP, the fog's card", tmarks == ["map_back", "map_hp", ""], tmarks)
+	if tu != null:
+		tu.skip()
+	await process_frame
+	ok("skipped: gone, nothing waiting", Tour.running(self) == null and DmDock.pref(Tour.PENDING, "x") == "", DmDock.pref(Tour.PENDING, "x"))
 	var mine: Dictionary = ms._pic.picked if is_instance_valid(ms._pic) else {}
 	ok("my token in gold", mine.size() == 1 and ms._pic.toks.any(func(x): return x.get("me", false) and mine.has(str(x.get("id", "")))), mine)
 	ms._pic._scale = 1.234  # zoomed in by the player

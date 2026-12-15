@@ -137,6 +137,7 @@ func _on_changed() -> void:
 	K.on_tap(back, close)
 	back.mouse_filter = Control.MOUSE_FILTER_STOP
 	back.tooltip_text = "Back to the sheet"
+	K.tour(back, "map_back")  # the intro tour's map part (ui/tour.gd)
 	var bar := K.HB(10, [K.center_v(back), K.expand(words)])
 	var hpc := _hp_chip()
 	if hpc != null:
@@ -189,6 +190,12 @@ func _on_map() -> void:
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_child(frame)
 	_body.add_child(K.L("Tap your token (in gold) to move it. Pinch to zoom, drag to look around.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	_tour.call_deferred()
+
+# The intro tour's map part (ui/tour.gd), the first time there's a map here, if the tour waits for it.
+func _tour() -> void:
+	if is_inside_tree() and is_visible_in_tree():
+		load("res://ui/tour.gd").at_table_map(get_tree(), t)
 
 # ---------- your HP: a tap, the HP pad; hold, Take a rest ----------
 
@@ -212,6 +219,7 @@ func _hp_chip() -> Control:
 		row.add_child(K.center_v(K.L("+%d" % int(hp.temp), t.fb, 13, t.success)))
 	var c := TablePanel.chip_of(t, row, _hp_pad, false)
 	c.name = "HpChip"
+	K.tour(c, "map_hp")
 	K.on_hold(c, _rest)
 	c.tooltip_text = "Hit points: tap to change them. Hold: take a rest"
 	return c
@@ -253,6 +261,7 @@ func _light_put(net) -> void:
 			LightPick.tap(self, t, n.ch, n, b.get_global_rect(), lit, func(): _light_put(n)), lit != "")
 	holder["c"] = c
 	c.name = "LightChip"
+	K.tour(c, "map_light")
 	c.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	c.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	c.position += Vector2(10, -10) * K.S

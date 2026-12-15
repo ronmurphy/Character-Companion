@@ -3045,6 +3045,11 @@ var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's
 func _item(items: Array, node: Control, name := "", sub := "", fn := Callable(), lit := false) -> void:
 	items.append({"node": node, "name": name, "sub": sub, "fn": fn, "lit": lit})
 
+# The intro tour's map part (ui/tour.gd) for a player at the table, if the tour waits for it.
+func _tour_map() -> void:
+	if is_inside_tree() and is_visible_in_tree():
+		load("res://ui/tour.gd").at_table_map(get_tree(), t)
+
 func _top_bar(rec: Dictionary) -> Control:
 	var items := []
 	_rail_was = _rail_on(rec)  # the DM's rail: some buttons are built for it (Moves, Notes with ✉)
@@ -3133,7 +3138,7 @@ func _top_bar(rec: Dictionary) -> Control:
 				var lpc := _chip(K.L("Loot", t.fb, 13, t.bg.fill2 if lp_on else t.text), loot_t, lp_on)
 				lpc.name = "LootChip"
 				lpc.tooltip_text = "This map's loot tables: rolled when an encounter is beaten, or now (a chest)"
-				_item(items, lpc, "Loot", "this map's loot tables", loot_t, lp_on)
+				_item(items, K.tour(lpc, "loot"), "Loot", "this map's loot tables", loot_t, lp_on)
 			if dm_here:
 				# In a fight too: another one in another room (the party split, the user, 2026-12-13).
 				var fc := _chip(K.L("Fight!", t.fb, 13, t.bg.fill2 if not _fight_chip_on else t.text), _fight_pick, not _fight_chip_on)
@@ -3158,6 +3163,8 @@ func _top_bar(rec: Dictionary) -> Control:
 			_item(items, me_b, "Back to my token", "the map moves to you", center_me)
 			var netm = TableNet.running(get_tree()) if is_inside_tree() else null
 			var my_id := str(_tokens()[_my_token()].get("id", ""))
+			if netm != null and _table_map(rec):
+				_tour_map.call_deferred()
 			if netm != null and netm.role != "" and _table_map(rec) and my_id != "":
 				var mine_on: bool = netm.aims_now() == my_id
 				var aim_mine := func(): netm.show_aims("" if netm.aims_now() == my_id else my_id)
@@ -3179,6 +3186,7 @@ func _top_bar(rec: Dictionary) -> Control:
 				var dv := _darkvision()
 				var lc := _chip(LightPick.content(t, lit, dv), light_fn, lit != "")
 				lc.name = "LightChip"
+				K.tour(lc, "map_light")  # the intro tour's map part (ui/tour.gd)
 				lc.tooltip_text = "Put your light out" if lit != "" else ("Darkvision, or a light from your gear" if dv > 0 else "Light a torch, a lantern or a candle from your gear")
 				holder["c"] = lc
 				_item(items, lc, "Light", "out" if lit != "" else ("darkvision, or a light from your gear" if dv > 0 else "a light from your gear"), light_fn, lit != "")
@@ -3258,12 +3266,12 @@ func _top_bar(rec: Dictionary) -> Control:
 			K.on_hold(ak, on_ask)
 			ak.mouse_filter = Control.MOUSE_FILTER_STOP
 			ak.tooltip_text = "Tap: the wizard's chat · hold: put the wizard away"
-			_item(items, ak, "Ask", "the wizard's chat", ask_tap, true)
+			_item(items, K.tour(ak, "dm_ask"), "Ask", "the wizard's chat", ask_tap, true)
 			items[-1]["hold"] = {"name": "Put the wizard away", "sub": "its hat and its chat", "fn": on_ask}  # in •••: no hold there, a row of its own
 		else:
 			var ak := _chip(K.L("Ask", t.fb, 13, t.bg.fill2 if ask_on else t.accent), on_ask, ask_on)
 			ak.tooltip_text = "Put the wizard away (or hold its hat)" if ask_on else "The wizard: its chat, and its hat on the map"
-			_item(items, ak, "Ask", "the wizard and its hat", on_ask, ask_on)
+			_item(items, K.tour(ak, "dm_ask"), "Ask", "the wizard and its hat", on_ask, ask_on)
 	_item(items, K.tour(_chip(K.L(_table_chip_text(), t.fb, 13, t.accent), _table_menu), "together"))
 	if on_sync.is_valid():
 		_item(items, _chip(K.HB(6, [K.center_v(K.icon("refresh", t.accent, 13)), K.L("Get maps", t.fb, 13, t.text)]), _sync), "Get maps", "from your computer", _sync)
@@ -3302,6 +3310,7 @@ func _top_bar(rec: Dictionary) -> Control:
 				_rebuild_bar()
 			sw = _slide_chip("Prep", "Play", m == "play", flip)
 			sw.tooltip_text = "Prep: the buttons for setting up. Play: for exploring. A fight brings its own."
+			K.tour(sw, "rail_switch")  # the intro tour (ui/tour.gd); not "In a fight"
 		sw.name = "RailSwitch"
 		var sw_at: int = (keep.find(map_it) + 1) if map_it != null else mini(1, keep.size())
 		keep.insert(sw_at, {"node": sw, "name": "", "sub": "", "fn": Callable(), "lit": false})
