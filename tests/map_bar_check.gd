@@ -356,6 +356,27 @@ func _tour_checks(home: Control, mv: Control) -> void:
 		await _press(tu._hole.get_center())
 		await _frames()
 	ok("tour, no map yet: Map from a photo alone; its tap opens it, and the map's part waits", nm == ["new_map"] and made.size() == 1 and Tour.running(self) == null and DmDock.pref(Tour.PENDING, "") == "dm_map", [nm, made, DmDock.pref(Tour.PENDING, "")])
+	# The DM's empty card says the DM tools come with a map (no rail without one); a player's doesn't.
+	var said := []
+	var stack: Array = [empty_mv]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Label:
+			said.append(n.text)
+		stack.append_array(n.get_children())
+	var pl_mv = load("res://ui/map_view.gd").new().setup({"id": "p0", "identity": {"name": "Eri"}, "maps": []}, mv.t)
+	pl_mv.size = Vector2(1465, 915)
+	root.add_child(pl_mv)
+	await _frames()
+	var pl_said := []
+	stack = [pl_mv]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Label:
+			pl_said.append(n.text)
+		stack.append_array(n.get_children())
+	pl_mv.queue_free()
+	ok("no map yet: the DM's card says the DM tools open beside a map; a player's says photograph it", said.any(func(s): return "DM tools" in s) and not pl_said.any(func(s): return "DM tools" in s) and pl_said.any(func(s): return "Photograph the table's map" in s), [said, pl_said])
 	DmDock.set_pref(Tour.PENDING, "")
 	empty_mv.queue_free()
 	await _frames()

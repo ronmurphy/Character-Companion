@@ -3495,7 +3495,10 @@ static func _when(rec: Dictionary) -> String:
 func _empty() -> Control:
 	var v := K.VB(10)
 	v.add_child(K.L("No maps yet", t.fh, 22, t.text, HORIZONTAL_ALIGNMENT_CENTER))
-	v.add_child(K.L("Photograph the table's map at the end of a session, straighten it, and it shows here with your tokens on it.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
+	# The DM's tools (the rail: + Token, Loot, NPCs) need a map to sit beside: say so, or a new DM
+	# looks for them (the user on a new tablet, 2026-12-15: "the rail in DM mode isnt there").
+	var words := "Add the map you'll run: take or choose a photo of it, then straighten it. Your DM tools (+ Token, Loot, NPCs) open beside it." if TableNet.is_dm_profile(ch) else "Photograph the table's map at the end of a session, straighten it, and it shows here with your tokens on it."
+	v.add_child(K.L(words, t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	var btns := K.HB(10)
 	if on_new.is_valid():
 		btns.add_child(K.tour(_chip(K.L("Map from a photo", t.fb, 15, t.bg.fill2), on_new, true), "new_map"))
