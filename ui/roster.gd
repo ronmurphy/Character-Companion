@@ -17,6 +17,7 @@ const PdfText := preload("res://core/pdf_text.gd")
 const Fetch := preload("res://core/ddb_fetch.gd")
 const Refresh := preload("res://core/refresh.gd")
 const Portraits := preload("res://core/portraits.gd")
+const Backup := preload("res://core/backup.gd")
 const AgentSetup := preload("res://ui/agent_setup.gd")
 const AgentPrefs := preload("res://core/agent_prefs.gd")
 const AgentLink := preload("res://core/agent_link.gd")
@@ -108,6 +109,10 @@ func rebuild() -> void:
 	if ub != null:
 		v.add_child(ub)
 	var rows: Array = storage.list()
+	if rows.is_empty():
+		var wb := _welcome_back()
+		if wb != null:
+			v.add_child(wb)
 	# Wide screens (a tablet in landscape, a laptop window): the cards in a grid.
 	var cols := _columns()
 	var list: Container = v
@@ -181,6 +186,68 @@ func _card(ch: Dictionary, row: Dictionary) -> Control:
 	K.tour(card, "char")
 	return card
 
+# ---------- after an uninstall ----------
+
+var _asked_files := false  # sent to Android's "All files access" switch: look again on coming back
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and _asked_files:
+		_asked_files = false
+		# Later: the app is mid-way through adding its screens here (the emulator, 2026-12-14: a
+		# redraw now failed and left the screen grey).
+		rebuild.call_deferred()
+
+# An empty list with copies an uninstall left in Documents (core/backup.gd): "Welcome back", once
+# (the user's pick A, 2026-12-14: mockups/shots/app/backup-options.jpg). Android hides a former
+# install's copies until All files access is on, so there it asks to look first.
+func _welcome_back() -> Control:
+	if Backup.asked():
+		return null
+	var hidden := Backup.blocked()
+	var found: Array = [] if hidden else Backup.found(storage)
+	if not hidden and found.is_empty():
+		return null
+	var v := K.VB(8)
+	var chars: Array = found.filter(func(x): return not x.dm)
+	var dm: bool = found.any(func(x): return x.dm)
+	if hidden:
+		v.add_child(K.L("Had characters on this phone before?", t.fh, 20, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(K.L("An uninstall leaves a copy of each in Documents. Android hides it until \"All files access\" is on for Character Companion: the switch opens; turn it on and come back.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	else:
+		v.add_child(K.L("Welcome back", t.fh, 20, t.accent))
+		var what := ("1 character" if chars.size() == 1 else "%d characters" % chars.size()) if chars.size() else ""
+		if dm:
+			what = (what + " and " if what != "" else "") + "the DM's maps"
+		v.add_child(K.L("%s from before %s on this device." % [what, "are" if chars.size() > 1 or dm else "is"], t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		var faces := K.HB(6)
+		for x in chars.slice(0, 5):
+			var th: Dictionary = Themes.get_theme(str(x.ch.get("display", {}).get("theme", "obsidian")) if x.ch.get("display") is Dictionary else "obsidian")
+			faces.add_child(K.portrait(x.name, 36, th, Backup.portrait(str(x.ch.id)), ""))
+		if chars.size() > 5:
+			faces.add_child(K.center_v(K.L("+%d" % (chars.size() - 5), t.fb, 14, t.text2)))
+		if chars.size():
+			v.add_child(faces)
+		var last: int = found.map(func(x): return int(x.saved)).max()
+		v.add_child(K.L("Last saved " + Refresh.ago(Time.get_datetime_string_from_unix_time(last)), t.fb, 12, t.text2))
+	var go := K.P({"fill": t.accent, "radius": 18}, K.L("Look for them" if hidden else "Bring them back", t.fb, 16, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [14, 10, 14, 10])
+	K.on_tap(go, func():
+		if hidden:
+			_asked_files = true
+			if OS.request_permission(Backup.ALL_FILES):  # on already
+				_asked_files = false
+				rebuild()
+		else:
+			Backup.bring_back(storage, found)
+			Backup.set_asked()
+			rebuild())
+	var fresh := K.P({"radius": 18, "border": t.accent, "bw": 1.5}, K.L("Start fresh", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [14, 8, 14, 8])
+	K.on_tap(fresh, func():
+		Backup.set_asked()
+		rebuild())
+	v.add_child(go)
+	v.add_child(fresh)
+	return K.P({"fill": t.card.fill, "radius": 16, "border": t.accent, "bw": 1.5}, v, [16, 14, 16, 14])
+
 # ---------- bottom sheets ----------
 
 var _lift: MarginContainer  # the open sheet's holder, lifted above the on-screen keyboard
@@ -243,6 +310,15 @@ func _agent_ready() -> bool:
 	return AgentLink.set_up()
 
 # The gear: the agent's setup, and Report a problem (the user's pick A, 2026-12-07).
+# Settings' line when the copies for after an uninstall can't be written (Android: a folder an
+# earlier install made, until All files access is on). Nothing when they can.
+func _copies_row() -> Array:
+	if not Backup.blocked() or Backup.writable():
+		return []
+	return [["file", "Copies for after an uninstall: off", "Android needs \"All files access\" to keep a copy of your characters in Documents. Tap: the switch opens; turn it on and come back.", func():
+		_asked_files = true
+		OS.request_permission(Backup.ALL_FILES)]]
+
 func _gear_menu() -> void:
 	var v := K.VB(10, [K.L("Settings", t.fh, 22, t.text)])
 	var dim := [null]  # a lambda keeps a copy of a plain variable, so a box it can see filled later
@@ -276,7 +352,7 @@ func _gear_menu() -> void:
 			["buzz", "Buzz: %s" % ("on" if buzz_on else "off"), ("Two long: your turn. A tap: you're next. One: you're hit. Three quick: roll a save. While the app is open. Tap to turn it off." if buzz_on else "Tap to have the phone buzz on your turn, when you're next, when you're hit and when you're asked for a save."), buzz_flip],
 			["sound", "Sounds: %s" % ("on" if sfx_on else "off"), ("Swords, arrows, spells, a natural 20 or 1, critical hits and your turn, on the device of whoever acted. Tap to turn them off." if sfx_on else "Tap to hear swords, arrows, spells, a natural 20 or 1, critical hits and your turn."), sfx_flip],
 			["book", "Show me around", "A short tour of the app, for a player or the DM", func(): load("res://ui/tour.gd").welcome(get_tree(), t)],
-			["gear", "Agent and API key", AgentPrefs.summary(), show_agent_setup], ["file", "Report a problem", "Send the app's log to the host, or save it to email", func(): report_requested.emit()]]:
+			["gear", "Agent and API key", AgentPrefs.summary(), show_agent_setup], ["file", "Report a problem", "Send the app's log to the host, or save it to email", func(): report_requested.emit()]] + _copies_row():
 		var row := K.HB(12, [K.center_v(K.icon(x[0], t.accent, 18)), K.expand(K.VB(0, [K.L(x[1], t.fb, 16, t.text), K.L(x[2], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(K.icon("chevron", t.text2, 14))])
 		var rp := K.P(t.chip, row, [12, 10, 12, 10])
 		var fn: Callable = x[3]

@@ -1,0 +1,155 @@
+# Characters kept for after an uninstall (core/backup.gd; the user's pick A, 2026-12-14): each save
+# keeps a copy in Documents/CharacterCompanion/Characters, and an empty list offers them back.
+#   godot --headless --path app -s res://tests/backup_check.gd -- OUTDIR
+extends SceneTree
+
+const Backup := preload("res://core/backup.gd")
+const Storage := preload("res://core/storage.gd")
+const Portraits := preload("res://core/portraits.gd")
+const Roster := preload("res://ui/roster.gd")
+
+var fails := 0
+
+func ok(what: String, cond: bool, got = null) -> void:
+	if cond:
+		print("PASS ", what)
+	else:
+		fails += 1
+		print("FAIL ", what, "" if got == null else ": got %s" % [got])
+
+func _frames(n := 3) -> void:
+	for i in n:
+		await process_frame
+
+func _char(id: String, name: String) -> Dictionary:
+	return {"format": "dndv-character", "id": id, "identity": {"name": name, "species": "Tiefling"},
+		"classes": [{"name": "Wizard", "level": 5, "hitDie": 6.0}], "meta": {"rules": "2014"}, "display": {"theme": "obsidian"},
+		"abilities": {"str": {"base": 8.0}, "dex": {"base": 14.0}, "con": {"base": 14.0}, "int": {"base": 16.0}, "wis": {"base": 12.0}, "cha": {"base": 12.0}},
+		"state": {"damage": 13}}
+
+func _labels(n: Node) -> Array:
+	return n.find_children("*", "Label", true, false).filter(func(l): return l.is_visible_in_tree()).map(func(l): return str(l.text))
+
+func _tap_label(n: Node, text: String) -> bool:
+	for l in n.find_children("*", "Label", true, false):
+		if str(l.text) == text and l.is_visible_in_tree():
+			var p: Node = l
+			while p != null and not (p is PanelContainer):
+				p = p.get_parent()
+			if p == null:
+				return false
+			for down in [true, false]:
+				var ev := InputEventMouseButton.new()
+				ev.button_index = MOUSE_BUTTON_LEFT
+				ev.pressed = down
+				ev.position = Vector2(4, 4)
+				p.gui_input.emit(ev)
+			return true
+	return false
+
+func _initialize() -> void:
+	var out: String = OS.get_cmdline_user_args()[0]
+	Backup.dir = out.path_join("Documents/CharacterCompanion/Characters")
+	Backup.dm_path = out.path_join("dm.json")
+	Portraits.dir = out.path_join("portraits")
+	DirAccess.make_dir_recursive_absolute(Portraits.dir)
+
+	# ---- 1. every save keeps a copy ----
+	var st := Storage.new(out.path_join("chars"))
+	ok("1. a test's own folder keeps no copies", st.backup == false)
+	ok("1. the app's own list does", Storage.new().backup == true)
+	st.backup = true
+	var img := Image.create(8, 8, false, Image.FORMAT_RGB8)
+	img.fill(Color.RED)
+	img.save_png(Portraits.path_for("42"))
+	var eri := _char("42", "Eri")
+	st.save(eri)
+	st.save(_char("43", "Gwark"))
+	var copy = JSON.parse_string(FileAccess.get_file_as_string(Backup.folder().path_join("42.dndv.json")))
+	ok("1. a save writes the copy", copy is Dictionary and copy.identity.name == "Eri" and int(copy.state.damage) == 13)
+	ok("1. …and the portrait beside it", FileAccess.file_exists(Backup.folder().path_join("42.img")))
+	eri.state.damage = 20
+	st.save(eri)
+	copy = JSON.parse_string(FileAccess.get_file_as_string(Backup.folder().path_join("42.dndv.json")))
+	ok("1. the next save updates it (20 damage taken)", int(copy.state.damage) == 20)
+	ok("1. no temp file left", not FileAccess.file_exists(Backup.folder().path_join("42.dndv.json.tmp")))
+	st.remove("43")
+	ok("1. Remove sets the copy aside (Removed), so it isn't offered back",
+		not FileAccess.file_exists(Backup.folder().path_join("43.dndv.json")) and FileAccess.file_exists(Backup.folder().path_join("Removed/43.dndv.json")))
+	ok("1. the copies can be written here", Backup.writable())
+	Backup.keep({"id": "dm", "kind": "dm", "identity": {"name": "DM"}, "maps": [{"map": "x.jpg", "tokens": []}]})
+
+	# ---- 2. a fresh install: the list is empty, the copies are still there ----
+	for f in DirAccess.get_files_at(Portraits.dir):
+		DirAccess.remove_absolute(Portraits.dir.path_join(f))
+	Portraits._cache.clear()
+	var fresh := Storage.new(out.path_join("fresh"))
+	fresh.backup = true
+	var found := Backup.found(fresh)
+	ok("2. found: Eri and the DM's maps (not the removed Gwark), the DM last",
+		found.map(func(x): return x.name) == ["Eri", "DM"] and found[1].dm == true, found.map(func(x): return x.name))
+	ok("2. the copy's portrait", Backup.portrait("42") != null)
+
+	# ---- 3. the list asks ----
+	var r = Roster.new().setup(fresh)
+	r.size = Vector2(412, 915)
+	root.add_child(r)
+	await _frames(4)
+	var seen := _labels(r)
+	ok("3. Welcome back on the empty list", "Welcome back" in seen, seen)
+	ok("3. what's there", "1 character and the DM's maps from before are on this device." in seen, seen)
+	ok("3. tap Bring them back", _tap_label(r, "Bring them back"))
+	await _frames(4)
+	ok("3. Eri is back, with her 20 damage", fresh.get_character("42") != null and int(fresh.get_character("42").state.damage) == 20)
+	ok("3. her portrait too", FileAccess.file_exists(Portraits.path_for("42")))
+	ok("3. the DM's maps too", FileAccess.file_exists(Backup.dm_path) and JSON.parse_string(FileAccess.get_file_as_string(Backup.dm_path)).maps.size() == 1)
+	seen = _labels(r)
+	ok("3. the question is gone, Eri is on the list", not ("Welcome back" in seen) and "Eri" in seen, seen)
+	ok("3. asked once on this install", Backup.asked())
+	r.queue_free()
+	await _frames()
+
+	# ---- 4. Start fresh ----
+	var cf := ConfigFile.new()
+	cf.load(Backup.PREFS)
+	cf.set_value("app", "backup_asked", "")
+	cf.save(Backup.PREFS)
+	var empty := Storage.new(out.path_join("empty"))
+	r = Roster.new().setup(empty)
+	r.size = Vector2(412, 915)
+	root.add_child(r)
+	await _frames(4)
+	ok("4. asked again on another empty list", "Welcome back" in _labels(r))
+	_tap_label(r, "Start fresh")
+	await _frames(4)
+	ok("4. Start fresh: gone, nothing brought back", not ("Welcome back" in _labels(r)) and empty.list().is_empty())
+	r.rebuild()
+	await _frames(2)
+	ok("4. …and it stays gone", not ("Welcome back" in _labels(r)))
+	r.queue_free()
+	await _frames()
+
+	# ---- 5. Android without All files access: it asks to look first ----
+	cf.set_value("app", "backup_asked", "")
+	cf.save(Backup.PREFS)
+	Backup.hidden_for_test = true
+	r = Roster.new().setup(Storage.new(out.path_join("empty2")))
+	r.size = Vector2(412, 915)
+	root.add_child(r)
+	await _frames(4)
+	seen = _labels(r)
+	ok("5. hidden: \"Had characters on this phone before?\" with Look for them", "Had characters on this phone before?" in seen and "Look for them" in seen, seen)
+	ok("5. Settings shows nothing while copies can be written", r._copies_row().is_empty())
+	# Back from Android's switch (the emulator, 2026-12-14: a redraw during the notification failed
+	# and left the screen grey): as the engine sends it, to the list and everything in it.
+	Backup.hidden_for_test = false
+	r._asked_files = true
+	r.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	await _frames(3)
+	seen = _labels(r)
+	ok("5. back from the switch, the copies can be read: Welcome back (the list redrawn, not grey)", "Welcome back" in seen and "Your characters" in seen, seen)
+	r.queue_free()
+	await _frames()
+
+	print("backup: %d failed" % fails)
+	quit(1 if fails else 0)

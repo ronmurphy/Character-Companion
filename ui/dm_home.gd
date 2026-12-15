@@ -49,6 +49,8 @@ func _save() -> void:
 	if f != null:
 		f.store_string(JSON.stringify(dm, "\t"))
 		f.close()
+		if PATH == "user://dm.json":
+			load("res://core/backup.gd").keep(dm)  # the maps list, for after an uninstall
 
 # The maps of this device's characters: copies, with their monsters only (no players' tokens).
 # A copy follows its character's map when that changes, until the DM changes the copy (the user,
@@ -280,7 +282,7 @@ func _notification(what: int) -> void:
 		Monsters.forget()
 		load("res://core/in_app.gd").forget()  # in_app.json sits beside monsters.json
 		MapView._art_cache.clear()
-		_monsters()
+		_monsters.call_deferred()  # later: a redraw while this notification goes round fails (the list's did, 2026-12-14)
 
 func _monsters() -> void:
 	_clear()

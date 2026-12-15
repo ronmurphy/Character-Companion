@@ -4,11 +4,14 @@
 extends RefCounted
 
 const U := preload("res://core/util.gd")
+const Backup := preload("res://core/backup.gd")
 
 var dir: String
+var backup := false  # the app's own list: each save also keeps a copy an uninstall leaves (core/backup.gd)
 
 func _init(folder := "user://characters") -> void:
 	dir = folder
+	backup = folder == "user://characters"
 	DirAccess.make_dir_recursive_absolute(dir)
 
 func path_for(id: String) -> String:
@@ -59,11 +62,16 @@ func save(ch: Dictionary) -> Error:
 	f.close()
 	if old != null:
 		DirAccess.copy_absolute(path, path + ".bak")
-	return DirAccess.rename_absolute(tmp, path)
+	var err := DirAccess.rename_absolute(tmp, path)
+	if err == OK and backup:
+		Backup.keep(ch)
+	return err
 
 func remove(id: String) -> Error:
 	var path := path_for(id)
 	if FileAccess.file_exists(path):
 		DirAccess.copy_absolute(path, path + ".bak")
+		if backup:
+			Backup.set_aside(id)
 		return DirAccess.remove_absolute(path)
 	return ERR_FILE_NOT_FOUND
