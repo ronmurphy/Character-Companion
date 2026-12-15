@@ -90,11 +90,9 @@ func _swap(c: Control) -> void:
 	if is_instance_valid(banner):
 		move_child(banner, -1)
 
-# A tablet: the screen's short side is at least 3.4 inches (phones are about 2.6 to 3.1).
+# A tablet (core/util.gd is_tablet: a short side of 3.4 inches or more, not phone-shaped).
 func _is_tablet() -> bool:
-	var px := DisplayServer.screen_get_size()
-	var dpi := maxf(1.0, DisplayServer.screen_get_dpi())
-	return minf(px.x, px.y) / dpi >= 3.4
+	return U.is_tablet()
 
 func _is_phone() -> bool:
 	return OS.has_feature("mobile") and not _is_tablet()

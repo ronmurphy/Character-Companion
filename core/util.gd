@@ -75,3 +75,18 @@ static func title(s) -> String:
 		out += ch.to_upper() if (is_word and not prev_word) else ch
 		prev_word = is_word
 	return out
+
+# A tablet, for the layout (main.gd) and the name others see at a table (core/table_net.gd): the
+# screen's short side is at least 3.4 inches (phones are about 2.6 to 3.1), and it isn't
+# phone-shaped. Android's dots per inch follow its Display size setting: the user's phone, set
+# smaller (1220 × 2712 at 382, really 450), measured 7.8 inches across the corners and was named
+# Tablet at the table (2026-12-14). A screen 1.9 times as long as it is wide is a phone's, whatever
+# that setting; tablets are 16:9 (1.78) or squarer.
+static func is_tablet(px := Vector2.ZERO, dpi := 0.0) -> bool:
+	if px == Vector2.ZERO:
+		px = Vector2(DisplayServer.screen_get_size())
+		dpi = DisplayServer.screen_get_dpi()
+	var short := minf(px.x, px.y)
+	if short <= 0.0 or maxf(px.x, px.y) / short >= 1.9:
+		return false
+	return short / maxf(1.0, dpi) >= 3.4

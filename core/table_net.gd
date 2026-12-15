@@ -3521,11 +3521,8 @@ static func device_id() -> String:
 static func device_name() -> String:
 	var m := OS.get_model_name()
 	if OS.get_name() == "Android":
-		# By the screen's size in inches, not pixels (found 2026-12-09: the 1340 × 800 tablet said Phone,
-		# and a 1080 × 2400 phone would say Tablet): 7 inches across the corners or more is a tablet.
-		var px := Vector2(DisplayServer.screen_get_size())
-		var dpi := float(maxi(DisplayServer.screen_get_dpi(), 1))
-		return "Tablet" if px.length() / dpi >= 7.0 else "Phone"
+		# The layout's own rule (core/util.gd is_tablet), so the name matches what the app treats it as.
+		return "Tablet" if load("res://core/util.gd").is_tablet() else "Phone"
 	return "Computer" if m in ["", "GenericDevice"] else m
 
 # This character's portrait, small enough for a token (a few KB), as base64 JPEG; "" for none.
