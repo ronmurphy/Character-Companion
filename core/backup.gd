@@ -55,6 +55,8 @@ static func keep(ch: Dictionary) -> bool:
 	var cp := _pic(id)
 	if FileAccess.file_exists(pp) and (not FileAccess.file_exists(cp) or FileAccess.get_modified_time(pp) > FileAccess.get_modified_time(cp)):
 		DirAccess.copy_absolute(pp, cp)
+	elif not FileAccess.file_exists(pp) and FileAccess.file_exists(cp):
+		DirAccess.remove_absolute(cp)  # the picture was taken off (initials): not brought back later
 	return true
 
 # Whether a copy can be written now (the list's Settings says so when it can't).
@@ -115,6 +117,12 @@ static func bring_back(storage, items: Array) -> int:
 	for it in items:
 		var ch: Dictionary = it.ch
 		var id := str(ch.id)
+		# The portrait first: the save below keeps a copy, and a copy without one drops its picture.
+		var cp := _pic(id)
+		if FileAccess.file_exists(cp) and not FileAccess.file_exists(Portraits.path_for(id)):
+			DirAccess.make_dir_recursive_absolute(Portraits.path_for(id).get_base_dir())
+			DirAccess.copy_absolute(cp, Portraits.path_for(id))
+			Portraits._cache.erase(id)
 		if it.dm:
 			if FileAccess.file_exists(dm_path):
 				continue
@@ -125,11 +133,6 @@ static func bring_back(storage, items: Array) -> int:
 			f.close()
 		elif storage.save(ch) != OK:
 			continue
-		var cp := _pic(id)
-		if FileAccess.file_exists(cp) and not FileAccess.file_exists(Portraits.path_for(id)):
-			DirAccess.make_dir_recursive_absolute(Portraits.path_for(id).get_base_dir())
-			DirAccess.copy_absolute(cp, Portraits.path_for(id))
-			Portraits._cache.erase(id)
 		n += 1
 	return n
 

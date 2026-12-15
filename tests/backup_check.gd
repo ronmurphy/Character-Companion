@@ -73,6 +73,12 @@ func _initialize() -> void:
 	copy = JSON.parse_string(FileAccess.get_file_as_string(Backup.folder().path_join("42.dndv.json")))
 	ok("1. the next save updates it (20 damage taken)", int(copy.state.damage) == 20)
 	ok("1. no temp file left", not FileAccess.file_exists(Backup.folder().path_join("42.dndv.json.tmp")))
+	img.save_png(Portraits.path_for("43"))
+	st.save(_char("43", "Gwark"))
+	Portraits.remove("43")
+	st.save(_char("43", "Gwark"))
+	ok("1. a picture taken off (initials) leaves the copy too, so it isn't brought back",
+		not FileAccess.file_exists(Backup.folder().path_join("43.img")))
 	st.remove("43")
 	ok("1. Remove sets the copy aside (Removed), so it isn't offered back",
 		not FileAccess.file_exists(Backup.folder().path_join("43.dndv.json")) and FileAccess.file_exists(Backup.folder().path_join("Removed/43.dndv.json")))
