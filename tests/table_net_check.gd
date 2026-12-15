@@ -304,6 +304,10 @@ func _run() -> void:
 	ok("Stabilize: a second Undo does nothing", await _wait(func(): return int(PlayD.death_saves(net.sheet_for("aaaa")).fail) == 1, 1500))
 	var gid5: String = net.send_heal("aaaa", {"from": "Snag", "to": "Tamsin Vale", "what": "Cure Wounds", "n": hp_full})
 	ok("Heal from 0: healed to full again", await _wait(func(): return int(net.log_entry(gid5).get("hp", -1)) == hp_full, 8000), net.log_entry(gid5))
+	# Spare the Dying on someone who isn't down (outside a fight it lists every player in reach):
+	# the caster's device is told.
+	net.send_stable("aaaa", "Snag", "Spare the Dying")
+	ok("Stabilize: one who isn't down says so", await _wait(func(): return str(net.alert.get("text", "")) == "Tamsin Vale isn't down: nothing to stabilize.", 8000), net.alert)
 	# The DM's switch for potions (the table's rules): it goes to the host and back to everyone.
 	net.set_house("potion", "action")
 	net.house = {}

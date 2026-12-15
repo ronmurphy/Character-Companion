@@ -1038,11 +1038,16 @@ func send_stable(dev: String, by: String, how: String) -> void:
 	if dev != "":
 		_route(dev, {"t": "stable", "by": by.substr(0, 40), "how": how.substr(0, 60)})
 
-func _stable_in(by: String, how: String) -> void:
+# from: the device that sent it, told when this one isn't down (Spare the Dying outside a fight
+# lists every player in reach: ui/turn_ui.gd _spare_out).
+func _stable_in(by: String, how: String, from := "") -> void:
 	if ch.is_empty() or is_dm_profile(ch):
 		return
 	var Play = load("res://core/play.gd")
-	if Play.death_state(ch) != "down":
+	var now: String = Play.death_state(ch)
+	if now != "down":
+		if from != "" and from != device_id():
+			_route(from, {"t": "stable_no", "name": char_name(ch).substr(0, 40), "state": now})
 		return  # healed meanwhile, stable already, or dead
 	var was: Dictionary = Play.death_saves(ch)
 	Play.set_death_saves(ch, 3, 0)
@@ -1148,7 +1153,11 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			_buff_in(from, m.get("rec"))
 		"stable":
 			# Another player stabilized this one (send_stable).
-			_stable_in(str(m.get("by", "")).substr(0, 40), str(m.get("how", "")).substr(0, 60))
+			_stable_in(str(m.get("by", "")).substr(0, 40), str(m.get("how", "")).substr(0, 60), from)
+		"stable_no":
+			# The one this device tried to stabilize wasn't down (_stable_in).
+			var st := str(m.get("state", ""))
+			say("turn", "%s %s: nothing to stabilize." % [str(m.get("name", "They")).substr(0, 40), {"stable": "is stable already", "dead": "is dead"}.get(st, "isn't down")], 5.0)
 		"stable_fix":
 			# The DM took it back (fix_stable).
 			if from == dm_device():
