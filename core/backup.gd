@@ -13,7 +13,7 @@ const Portraits := preload("res://core/portraits.gd")
 # Android 11 and later hide the files a former install wrote (the folder too) until "All files
 # access" is on for the app (checked on the phone, 2026-12-14).
 const ALL_FILES := "android.permission.MANAGE_EXTERNAL_STORAGE"
-const PREFS := "user://app.cfg"
+static var PREFS := "user://app.cfg"  # tests point it at a file of their own
 
 static var dir := ""  # tests use their own
 static var dm_path := "user://dm.json"  # ui/dm_home.gd's PATH (tests use their own)
@@ -42,6 +42,10 @@ static func keep(ch: Dictionary) -> bool:
 		return false
 	DirAccess.make_dir_recursive_absolute(folder())
 	var path := _file(id)
+	# A copy from before this install isn't written over: a fresh import from D&D Beyond before
+	# "Bring them back" would have lost its HP, notes and portrait. It goes into Earlier.
+	if FileAccess.file_exists(path) and not (id in _mine_ids()) and not _move_to(id, "Earlier", true):
+		return false
 	var tmp := path + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
@@ -51,6 +55,7 @@ static func keep(ch: Dictionary) -> bool:
 	if DirAccess.rename_absolute(tmp, path) != OK:
 		DirAccess.remove_absolute(tmp)
 		return false
+	_mark(id)
 	var pp := Portraits.path_for(id)
 	var cp := _pic(id)
 	if FileAccess.file_exists(pp) and (not FileAccess.file_exists(cp) or FileAccess.get_modified_time(pp) > FileAccess.get_modified_time(cp)):
@@ -72,14 +77,61 @@ static func writable() -> bool:
 
 # A character removed from the list: its copy goes into Removed, so it isn't offered back.
 static func set_aside(id: String) -> void:
+	if FileAccess.file_exists(_file(id)):
+		_move_to(id, "Removed", false)
+
+# Moves a copy and its picture into a folder beside them; `dated`: with the copy's time in the name
+# (Earlier keeps each one). False when the copy couldn't be moved.
+static func _move_to(id: String, sub: String, dated: bool) -> bool:
 	var path := _file(id)
-	if not FileAccess.file_exists(path):
-		return
-	var away := folder().path_join("Removed")
+	var away := folder().path_join(sub)
 	DirAccess.make_dir_recursive_absolute(away)
-	DirAccess.rename_absolute(path, away.path_join(path.get_file()))
+	var stem := U.slug(id) + (".%d" % FileAccess.get_modified_time(path) if dated else "")
+	if DirAccess.rename_absolute(path, away.path_join(stem + ".dndv.json")) != OK:
+		return false
 	if FileAccess.file_exists(_pic(id)):
-		DirAccess.rename_absolute(_pic(id), away.path_join(_pic(id).get_file()))
+		DirAccess.rename_absolute(_pic(id), away.path_join(stem + ".img"))
+	return true
+
+# The ids this install has kept copies of. user:// goes with an uninstall, so a copy of another id
+# is from before: keep() sets it aside rather than write over it.
+static var _mine = null
+
+static func _mine_ids() -> Array:
+	if _mine == null:
+		var cf := ConfigFile.new()
+		cf.load(PREFS)
+		var v = cf.get_value("app", "backup_mine", [])
+		_mine = v if v is Array else []
+	return _mine
+
+static func _mark(id: String) -> void:
+	if id in _mine_ids():
+		return
+	_mine.append(id)
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	cf.set_value("app", "backup_mine", _mine)
+	cf.save(PREFS)
+
+# Once a run (the list, ui/roster.gd): a copy of each character that has none yet, and of the DM's
+# maps list. Characters from before copies were kept would otherwise get theirs only on their next
+# save (the phone, 2026-12-14: the folder made, still empty).
+static var _caught := false
+
+static func catch_up(storage) -> void:
+	if _caught or storage == null or not storage.backup:
+		return
+	_caught = true
+	for f in DirAccess.get_files_at(storage.dir):
+		if f.ends_with(".dndv.json") and not FileAccess.file_exists(folder().path_join(f)):
+			var ch = storage.load_file(storage.dir.path_join(f))
+			if ch != null:
+				keep(ch)
+	if FileAccess.file_exists(dm_path) and not FileAccess.file_exists(_file("dm")):
+		var dm = JSON.parse_string(FileAccess.get_file_as_string(dm_path))
+		if dm is Dictionary:
+			keep(dm)
 
 # The copies that aren't on this device: [{ch, name, saved (unix time), dm}], characters by name,
 # the DM's last.
@@ -117,6 +169,7 @@ static func bring_back(storage, items: Array) -> int:
 	for it in items:
 		var ch: Dictionary = it.ch
 		var id := str(ch.id)
+		_mark(id)  # this install's copy now: the save below writes it, not into Earlier
 		# The portrait first: the save below keeps a copy, and a copy without one drops its picture.
 		var cp := _pic(id)
 		if FileAccess.file_exists(cp) and not FileAccess.file_exists(Portraits.path_for(id)):

@@ -52,6 +52,7 @@ func _ready() -> void:
 	var up = Update.get_up(get_tree())
 	up.changed.connect(_update_changed)  # a method: it lets go when the list goes
 	up.check(true)
+	Backup.catch_up(storage)  # once a run: a copy of each character that has none yet
 	rebuild()
 
 var _built_cols := 1

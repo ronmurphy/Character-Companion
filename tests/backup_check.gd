@@ -51,6 +51,7 @@ func _initialize() -> void:
 	var out: String = OS.get_cmdline_user_args()[0]
 	Backup.dir = out.path_join("Documents/CharacterCompanion/Characters")
 	Backup.dm_path = out.path_join("dm.json")
+	Backup.PREFS = out.path_join("app.cfg")  # never the app's own
 	Portraits.dir = out.path_join("portraits")
 	DirAccess.make_dir_recursive_absolute(Portraits.dir)
 
@@ -89,6 +90,7 @@ func _initialize() -> void:
 	for f in DirAccess.get_files_at(Portraits.dir):
 		DirAccess.remove_absolute(Portraits.dir.path_join(f))
 	Portraits._cache.clear()
+	Backup._mine = []  # a new install: none of the copies are its own
 	var fresh := Storage.new(out.path_join("fresh"))
 	fresh.backup = true
 	var found := Backup.found(fresh)
@@ -112,6 +114,7 @@ func _initialize() -> void:
 	seen = _labels(r)
 	ok("3. the question is gone, Eri is on the list", not ("Welcome back" in seen) and "Eri" in seen, seen)
 	ok("3. asked once on this install", Backup.asked())
+	ok("3. bringing back doesn't set the copies aside as Earlier ones", not DirAccess.dir_exists_absolute(Backup.folder().path_join("Earlier")))
 	r.queue_free()
 	await _frames()
 
@@ -156,6 +159,35 @@ func _initialize() -> void:
 	ok("5. back from the switch, the copies can be read: Welcome back (the list redrawn, not grey)", "Welcome back" in seen and "Your characters" in seen, seen)
 	r.queue_free()
 	await _frames()
+
+	# ---- 6. characters from before copies were kept get theirs when the list opens ----
+	var later := Storage.new(out.path_join("later"))
+	later.save(_char("50", "Pell"))  # no copy: saved as before this version
+	later.backup = true
+	DirAccess.remove_absolute(Backup.folder().path_join("dm.dndv.json"))
+	ok("6. Pell has no copy yet", not FileAccess.file_exists(Backup.folder().path_join("50.dndv.json")))
+	Backup._caught = false
+	r = Roster.new().setup(later)
+	r.size = Vector2(412, 915)
+	root.add_child(r)
+	await _frames(2)
+	ok("6. the list opened: Pell's copy is made", FileAccess.file_exists(Backup.folder().path_join("50.dndv.json")))
+	ok("6. …and the DM's maps list's", FileAccess.file_exists(Backup.folder().path_join("dm.dndv.json")))
+	r.queue_free()
+	await _frames()
+
+	# ---- 7. a new install's import doesn't write over the copy from before ----
+	Backup._mine = []
+	st.save(_char("42", "Eri"))  # imported again from D&D Beyond: 13 damage, not her 20
+	var earlier := Backup.folder().path_join("Earlier")
+	var older := Array(DirAccess.get_files_at(earlier)).filter(func(f): return f.begins_with("42.") and f.ends_with(".dndv.json"))
+	copy = JSON.parse_string(FileAccess.get_file_as_string(Backup.folder().path_join("42.dndv.json")))
+	ok("7. the copy is the new one", int(copy.state.damage) == 13)
+	var old_copy = JSON.parse_string(FileAccess.get_file_as_string(earlier.path_join(older[0]))) if older.size() == 1 else null
+	ok("7. the one from before is in Earlier, with her 20 damage", old_copy is Dictionary and int(old_copy.state.damage) == 20, older)
+	ok("7. …and its portrait", Array(DirAccess.get_files_at(earlier)).any(func(f): return f.begins_with("42.") and f.ends_with(".img")))
+	st.save(_char("42", "Eri"))
+	ok("7. the next save writes over this install's own copy", Array(DirAccess.get_files_at(earlier)).filter(func(f): return f.ends_with(".dndv.json")).size() == 1)
 
 	print("backup: %d failed" % fails)
 	quit(1 if fails else 0)
