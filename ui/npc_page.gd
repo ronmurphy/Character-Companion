@@ -232,6 +232,19 @@ static func blocks(year: String) -> Array:
 	out.sort_custom(func(a, b): return a.name < b.name if a.cr == b.cr else a.cr < b.cr)
 	return out
 
+# Any creature of a year whose name has the words typed (at most 24), by name.
+const FIND_MOST := 24
+static func find_blocks(year: String, text: String) -> Array:
+	var q := text.strip_edges().to_lower()
+	var out := []
+	var all: Dictionary = Monsters.all(year)
+	for key in all:
+		var st = all[key]
+		if st is Dictionary and str(st.get("name", key)).to_lower().contains(q):
+			out.append({"key": str(key), "name": str(st.get("name", key)), "cr": float(st.get("cr", 0))})
+	out.sort_custom(func(a, b): return a.name < b.name)
+	return out.slice(0, FIND_MOST)
+
 # The NPC's card on the page.
 static func _editor(mv, n: Dictionary, save: Callable, redo: Callable) -> Control:
 	var t: Dictionary = mv.t
@@ -329,33 +342,48 @@ static func _editor(mv, n: Dictionary, save: Callable, redo: Callable) -> Contro
 	blk_chip.tooltip_text = "Their stat block: the free rules' people (Commoner, Noble, Guard, Spy…)"
 	v.add_child(K.HB(0, [blk_chip, K.expand(K.gap(0))]))
 	if open_list:
+		# The people first; a name typed finds any creature of the year (a dragon in disguise).
+		var find := K.field(LineEdit.new(), t, 13, 6)
+		find.name = "NpcBlockFind"
+		find.placeholder_text = "Any creature: type its name (Dragon, Hag, Wolf…)"
+		v.add_child(find)
 		var flow := HFlowContainer.new()
 		flow.name = "NpcBlocks"
 		flow.add_theme_constant_override("h_separation", int(6 * K.S))
 		flow.add_theme_constant_override("v_separation", int(6 * K.S))
-		for b in blocks(year):
-			var on: bool = b.key == str(n.key)
-			var c: Control = mv._chip(K.HB(6, [K.center_v(pic(mv, b.key, "", 22)), K.center_v(K.L(b.name, t.fb, 12, t.bg.fill2 if on else t.text))]), func():
-				commit.call()
-				var cur := MapPrep.npc(mv.current(), id)
-				if cur.is_empty():
-					return
-				cur.key = b.key
-				cur.ed = year
-				MapPrep.put_npc(mv.current(), cur)
-				# Their token on the map takes it too, with the new stat block's hit points.
-				var at := MapPrep.npc_token(mv.current(), id)
-				if at >= 0:
-					var tk: Dictionary = mv.current().tokens[at]
-					tk["art"] = b.key
-					tk["ed"] = year
-					tk.erase("hp")
-					tk.erase("hp_max")
-				if dim != null:
-					dim.set_meta("blocks_open", "")
-				save.call(), on)
-			c.name = "NpcBlock_" + b.key
-			flow.add_child(c)
+		var pick_block := func(key: String):
+			commit.call()
+			var cur := MapPrep.npc(mv.current(), id)
+			if cur.is_empty():
+				return
+			cur.key = key
+			cur.ed = year
+			MapPrep.put_npc(mv.current(), cur)
+			# Their token on the map takes it too, with the new stat block's hit points.
+			var at := MapPrep.npc_token(mv.current(), id)
+			if at >= 0:
+				var tk: Dictionary = mv.current().tokens[at]
+				tk["art"] = key
+				tk["ed"] = year
+				tk.erase("hp")
+				tk.erase("hp_max")
+			if dim != null:
+				dim.set_meta("blocks_open", "")
+			save.call()
+		var show := func(text: String):
+			for c in flow.get_children():
+				flow.remove_child(c)
+				c.queue_free()
+			var list := blocks(year) if text.strip_edges().length() < 2 else find_blocks(year, text)
+			if list.is_empty():
+				flow.add_child(K.L("No creature by that name in the %s rules." % year, t.fb, 12, t.text2))
+			for b in list:
+				var on: bool = b.key == str(n.key)
+				var c: Control = mv._chip(K.HB(6, [K.center_v(pic(mv, b.key, "", 22)), K.center_v(K.L(b.name, t.fb, 12, t.bg.fill2 if on else t.text))]), pick_block.bind(b.key), on)
+				c.name = "NpcBlock_" + b.key
+				flow.add_child(c)
+		find.text_changed.connect(show)
+		show.call("")
 		v.add_child(flow)
 	# Their mood: Friendly, Indifferent or Hostile (the free rules' words for an NPC's attitude).
 	var moods := K.HB(6)

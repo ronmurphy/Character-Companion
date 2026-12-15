@@ -122,6 +122,20 @@ func _initialize() -> void:
 	page = mv.get_node_or_null("NpcPage")
 	var noble: Control = page.find_child("NpcBlock_noble", true, false)
 	ok("2. the stat block's chip: the people to pick from", noble != null and page.find_child("NpcBlock_commoner", true, false) != null)
+	var find: LineEdit = page.find_child("NpcBlockFind", true, false)
+	find.text = "red drag"
+	find.text_changed.emit(find.text)
+	await _frames()
+	ok("2. any creature, typed: Red Dragon Wyrmling among them", page.find_child("NpcBlock_red-dragon-wyrmling", true, false) != null and page.find_child("NpcBlock_commoner", true, false) == null)
+	find.text = "zzz"
+	find.text_changed.emit(find.text)
+	await _frames()
+	ok("2. …none by that name: said so", _said(page, "No creature by that name in the 2014 rules."))
+	find.text = ""
+	find.text_changed.emit(find.text)
+	await _frames()
+	noble = page.find_child("NpcBlock_noble", true, false)
+	ok("2. …emptied: the people again", noble != null and not noble.is_queued_for_deletion())
 	if noble != null:
 		tap(noble)
 	await _frames()
