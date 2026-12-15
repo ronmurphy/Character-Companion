@@ -294,6 +294,14 @@ func _run() -> void:
 	net.send_stable("aaaa", "Snag", "Medicine 14 vs DC 10")
 	ok("Stabilize: the downed player is Stable", await _wait(func(): return PlayD.death_state(net.sheet_for("aaaa")) == "stable" and int(PlayD.death_saves(net.sheet_for("aaaa")).fail) == 0, 8000), net.sheet_for("aaaa").get("state", {}))
 	ok("Stabilize: in the history", await _wait(func(): return net.combat_log.any(func(x): return str(x.get("text", "")) == "Snag stabilized Tamsin Vale (Medicine 14 vs DC 10)."), 8000))
+	# The DM's Undo (core/table_net.gd fix_stable): down again, with the death saves he had.
+	var stl: Array = net.combat_log.filter(func(x): return x.get("stab", false) == true)
+	var st_id: String = str(stl[-1].get("id", "")) if stl.size() else ""
+	ok("Stabilize: the line keeps his saves (0 successes, 1 fail)", stl.size() and stl[-1].get("was") is Array and int(stl[-1].was[0]) == 0 and int(stl[-1].was[1]) == 1, stl)
+	net.fix_stable(st_id)
+	ok("Stabilize: the DM's Undo: down again, the failed save back", await _wait(func(): return PlayD.death_state(net.sheet_for("aaaa")) == "down" and int(PlayD.death_saves(net.sheet_for("aaaa")).fail) == 1 and net.log_entry(st_id).get("undone", false) == true, 8000), net.sheet_for("aaaa").get("state", {}))
+	net.fix_stable(st_id)
+	ok("Stabilize: a second Undo does nothing", await _wait(func(): return int(PlayD.death_saves(net.sheet_for("aaaa")).fail) == 1, 1500))
 	var gid5: String = net.send_heal("aaaa", {"from": "Snag", "to": "Tamsin Vale", "what": "Cure Wounds", "n": hp_full})
 	ok("Heal from 0: healed to full again", await _wait(func(): return int(net.log_entry(gid5).get("hp", -1)) == hp_full, 8000), net.log_entry(gid5))
 	# The DM's switch for potions (the table's rules): it goes to the host and back to everyone.

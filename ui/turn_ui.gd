@@ -30,6 +30,7 @@ const MapShade := preload("res://ui/fx/map_shade.gd")
 const MP := preload("res://core/map_photo.gd")
 const Grapple := preload("res://core/grapple.gd")
 const Edition := preload("res://core/edition.gd")
+const Rewards := preload("res://core/rewards.gd")
 
 var t: Dictionary = {}
 var ch: Dictionary = {}  # the open character ({} for the DM's screen)
@@ -1588,9 +1589,11 @@ func _downed() -> Array:
 func _stable_list() -> void:
 	if _blocked("action"):
 		return
-	_stable_pick("Stabilize who?", "A Wisdom (Medicine) check, DC 10, with your action%s." % (" (the Help action)" if Bonus.rules(ch) == "2024" else ""), _stable_roll)
+	_stable_pick("Stabilize who?", "A Wisdom (Medicine) check, DC 10, with your action%s: first aid, beside them." % (" (the Help action)" if Bonus.rules(ch) == "2024" else ""), _stable_roll, 5, false)
 
-func _stable_pick(q: String, note: String, fn: Callable) -> bool:
+# reach: in feet (the user, 2026-12-15: "don't you need to be beside a player at 0 hp"); ranged:
+# through a window too (a spell's range), not for hands-on first aid or a touch.
+func _stable_pick(q: String, note: String, fn: Callable, reach: int, ranged: bool) -> bool:
 	var down := _downed()
 	if down.is_empty():
 		net.say("turn", "Nobody in this fight is down.", 3.0)
@@ -1598,11 +1601,42 @@ func _stable_pick(q: String, note: String, fn: Callable) -> bool:
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", int(6 * K.S))
 	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var far := []
 	for e in down:
+		var why := _out_of_reach(e, reach, ranged)
+		if why != "":
+			far.append("%s (%s)" % [str(e.get("name", "?")), why])
+			continue
 		var pd := _player_death(e)
 		flow.add_child(_chip("%s · %s" % [str(e.get("name", "?")), Play.death_count(int(pd.get("success", 0)), int(pd.get("fail", 0)))], fn.bind(e), true, 14))
-	_popup(q, [K.L(note, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow], [], false)
+	var body: Array = [K.L(note, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow]
+	if far.size():
+		body.append(K.L("Out of reach: %s." % ", ".join(far), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	_popup(q, body, [], false)
 	return true
+
+# Why the entry's token is out of reach of mine ("25 ft away", "a wall between"), "" when it's in
+# reach or either token isn't on the map (nothing held back then).
+func _out_of_reach(e: Dictionary, reach: int, ranged: bool) -> String:
+	var g := _gap_to(e)
+	if g.is_empty():
+		return ""
+	if int(g.ft) > reach:
+		return "%d ft away" % int(g.ft)
+	if TargetPick.walled(g.walls, g.me, g.tk, ranged):
+		return "a wall between"
+	return ""
+
+# My token, theirs, the feet between and the map's walls; {} when either isn't on the map.
+func _gap_to(e: Dictionary) -> Dictionary:
+	var f := TargetPick.table_toks(get_tree())
+	if int(f.mine) < 0:
+		return {}
+	var dev := str(e.get("dev", ""))
+	for tk in f.toks:
+		if tk is Dictionary and not tk.get("me", false) and (str(tk.get("id", "")) == str(e.get("id", "")) or (dev != "" and str(tk.get("owner", "")) == dev)):
+			return {"ft": TargetPick.gap(f.toks[f.mine], tk) * maxi(1, int(net.grid_feet())), "me": f.toks[f.mine], "tk": tk, "walls": TargetPick.walls_of(f)}
+	return {}
 
 func _stable_roll(e: Dictionary) -> void:
 	if _blocked("action"):
@@ -1630,13 +1664,61 @@ func _stable_roll(e: Dictionary) -> void:
 	net.turn_changed.emit()
 
 # Spare the Dying, cast from the sheet (ui/sheet.gd _cast): one who's down becomes Stable, no roll
-# (2014: touch; 2024: 15 ft, more at higher levels). False when nobody is.
+# (2014: touch; 2024: 15 ft, 30 at level 5, 60 at 11, 120 at 17). False when nobody is.
 func spare_the_dying() -> bool:
-	if net == null or not net.in_fight():
+	if net == null:
 		return false
-	return _stable_pick("Spare the Dying: who?", "They become Stable, no roll (%s)." % ("touch" if Bonus.rules(ch) == "2014" else "within 15 ft; farther at levels 5, 11 and 17"), func(e: Dictionary):
+	if not net.in_fight():
+		return _spare_out()
+	var r := _spare_reach()
+	return _stable_pick("Spare the Dying: who?", "They become Stable, no roll (%s)." % ("touch" if r <= 5 else "within %d ft" % r), func(e: Dictionary):
 		_close_pop()
-		net.send_stable(str(e.get("dev", "")), net.char_name(ch), "Spare the Dying"))
+		net.send_stable(str(e.get("dev", "")), net.char_name(ch), "Spare the Dying"), r, r > 5)
+
+# Out of a fight (a fall, a trap): the other players' tokens within its reach; the one picked
+# becomes Stable on their own device if they're down (core/table_net.gd _stable_in). False when
+# none is on the map in reach.
+func _spare_out() -> bool:
+	var f := TargetPick.table_toks(get_tree())
+	if int(f.mine) < 0:
+		return false
+	var r := _spare_reach()
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	for tk in f.toks:
+		if not (tk is Dictionary) or tk.get("me", false) or str(tk.get("owner", "")) in ["", net.device_id()]:
+			continue
+		var e := {"id": str(tk.get("id", "")), "dev": str(tk.owner), "name": str(tk.get("name", "?"))}
+		if _out_of_reach(e, r, r > 5) == "":
+			flow.add_child(_chip(str(e.name), _spare_send.bind(str(e.dev)), true, 14))
+	if flow.get_child_count() == 0:
+		return false
+	_popup("Spare the Dying: who?", [K.L("If they're down at 0 HP, they become Stable on their own phone (%s)." % ("touch" if r <= 5 else "within %d ft" % r), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow], [], false)
+	return true
+
+func _spare_send(dev: String) -> void:
+	_close_pop()
+	net.send_stable(dev, net.char_name(ch), "Spare the Dying")
+
+func _spare_reach() -> int:
+	if Bonus.rules(ch) == "2014":
+		return 5
+	var lv := Rewards.level_of(ch)
+	return 120 if lv >= 17 else (60 if lv >= 11 else (30 if lv >= 5 else 15))
+
+# Before the cantrip is cast (ui/sheet.gd _cast): why it would do nothing in this fight (nobody's
+# down, or nobody who is within its reach), "" when someone can be picked, or out of a fight.
+func spare_why_not() -> String:
+	if net == null or not net.in_fight():
+		return ""
+	var down := _downed()
+	if down.is_empty():
+		return "Nobody in this fight is down."
+	var r := _spare_reach()
+	if down.any(func(e): return _out_of_reach(e, r, r > 5) == ""):
+		return ""
+	return "Nobody who's down is %s." % ("in reach of your touch" if r <= 5 else "within %d ft of you" % r)
 
 # The others in the fight on players' devices: who Help can be for.
 func _help_allies() -> Array:
@@ -1658,7 +1740,10 @@ func _help_ally(q: String, fn: Callable, foe := "") -> void:
 	flow.add_theme_constant_override("h_separation", int(6 * K.S))
 	flow.add_theme_constant_override("v_separation", int(6 * K.S))
 	for e in _help_allies() + (_help_npcs(foe) if foe != "" else []):
-		flow.add_child(_chip(str(e.get("name", "?")), fn.bind(e), true, 14))
+		# How far they are (Codex's review, 2026-12-15): a check Help needs them near enough to help,
+		# the DM's call (no number in either year's rules).
+		var g := _gap_to(e)
+		flow.add_child(_chip(str(e.get("name", "?")) + (" · %d ft" % int(g.ft) if not g.is_empty() else ""), fn.bind(e), true, 14))
 	var body: Array = [flow]
 	if flow.get_child_count() == 0:
 		body = [K.L("Nobody else in this fight plays from a device.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]

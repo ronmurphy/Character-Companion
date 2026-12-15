@@ -3366,6 +3366,16 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	i = _spell_again(i, sp)  # the slot or charge spent is this spell's, not one that moved into its place
 	if i < 0:
 		return
+	# Spare the Dying with nobody it can reach in the fight: not cast, the action kept (the user,
+	# 2026-12-15: "don't you need to be beside a player at 0 hp").
+	if str(sp.name) == "Spare the Dying" and is_inside_tree():
+		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+			if tu.has_method("spare_why_not"):
+				var why: String = tu.spare_why_not()
+				if why != "":
+					_toast(sp.name, why + " It isn't cast.", "")
+					return
+				break
 	var got := Play.cast(ch, i, at_level)
 	var spent: Dictionary = Play.last_spent.duplicate()  # given back if the DM takes the heal back
 	if got < 0:

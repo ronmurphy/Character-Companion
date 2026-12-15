@@ -262,7 +262,7 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 		"fight":
 			# The turn order's lines (core/table_net.gd _fight_log): "Round 2", "Sela: 2 attacks, moved 25 ft".
 			title = str(e.get("text", ""))
-			sub = "the fight"
+			sub = "the fight · undone by the DM" if e.get("undone", false) else "the fight"
 			col = t.text2
 		"later":
 			# A spell whose damage isn't rolled at the cast (ui/sheet.gd _cast), or that damage rolled
@@ -376,6 +376,9 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 	elif dm and str(e.get("k", "")) == "heal" and (int(e.get("n", 0)) > 0 or (int(e.get("temp", 0)) > 0 and e.has("temp_was"))) and not e.get("undone", false) \
 			and (e.get("told", false) or (e.has("got") and (str(e.get("tok", "")) != "" or str(e.get("to_dev", "")) != ""))):
 		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): net.fix_heal(str(e.id)))))
+	# A player stabilized (core/table_net.gd fix_stable): the DM puts their death saves back.
+	elif dm and e.get("stab", false) and str(e.get("to_dev", "")) != "" and not e.get("undone", false):
+		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): net.fix_stable(str(e.id)))))
 	# A door a check (or a lock) changed: the DM puts it back as it was (their final say).
 	elif dm and str(e.get("k", "")) == "check" and e.get("was") is Dictionary and not e.get("undone", false):
 		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): undo_door(mv, net, e))))

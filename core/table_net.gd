@@ -1044,12 +1044,40 @@ func _stable_in(by: String, how: String) -> void:
 	var Play = load("res://core/play.gd")
 	if Play.death_state(ch) != "down":
 		return  # healed meanwhile, stable already, or dead
+	var was: Dictionary = Play.death_saves(ch)
 	Play.set_death_saves(ch, 3, 0)
 	_saved()
-	log_put({"k": "fight", "text": "%s stabilized %s%s." % [by if by != "" else "A friend", char_name(ch), (" (%s)" % how) if how != "" else ""], "at": Time.get_unix_time_from_system()})
+	# stab, to_dev, was: the DM's Undo puts the death saves back (fix_stable).
+	log_put({"k": "fight", "text": "%s stabilized %s%s." % [by if by != "" else "A friend", char_name(ch), (" (%s)" % how) if how != "" else ""], "at": Time.get_unix_time_from_system(),
+		"stab": true, "to_dev": device_id(), "was": [int(was.success), int(was.fail)]})
 	if is_inside_tree():
 		get_tree().call_group("cc_sheets", "outside_hit", 0)
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s stabilized you" % (by if by != "" else "A friend"), "No more death saves. You're still unconscious at 0 HP, until someone heals you.", false)
+	turn_changed.emit()
+
+# The DM takes a stabilize back (the history's Undo: too far, or the DM's call): the player's death
+# saves as they were, on their device.
+func fix_stable(id: String) -> void:
+	var e := log_entry(id)
+	if not is_dm() or e.is_empty() or e.get("undone", false) or str(e.get("to_dev", "")) == "":
+		return
+	_route(str(e.to_dev), {"t": "stable_fix", "id": id})
+
+func _stable_fix_in(id: String) -> void:
+	var e := log_entry(id)
+	if e.is_empty() or e.get("undone", false) or ch.is_empty() or is_dm_profile(ch):
+		return
+	var Play = load("res://core/play.gd")
+	var up: bool = Play.death_state(ch) != "stable"  # healed since, or down again: nothing to put back
+	if not up:
+		var was: Array = e.get("was", [0, 0]) if e.get("was") is Array and (e.was as Array).size() == 2 else [0, 0]
+		Play.set_death_saves(ch, clampi(int(was[0]), 0, 2), clampi(int(was[1]), 0, 2))
+		_saved()
+	log_put({"id": id, "undone": true})
+	if is_inside_tree() and not up:
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		var ds: Dictionary = Play.death_saves(ch)
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back the stabilize", "Death saves again: %s." % Play.death_count(int(ds.success), int(ds.fail)), false)
 	turn_changed.emit()
 
 # The Help action (ui/turn_ui.gd _help_list): the allies it's for hear it on their own device
@@ -1090,7 +1118,7 @@ func _route(device: String, m: Dictionary) -> void:
 # who's away (their phone asleep), like a note, and comes when they're back (let_in).
 func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
-	var waits: bool = (str(m.get("t", "")) == "hit" and m.get("h") is Dictionary and m.h.get("ask", false) == true) or str(m.get("t", "")) in ["buff", "buff_end", "heal_fix", "heal_back", "stable"]
+	var waits: bool = (str(m.get("t", "")) == "hit" and m.get("h") is Dictionary and m.h.get("ask", false) == true) or str(m.get("t", "")) in ["buff", "buff_end", "heal_fix", "heal_back", "stable", "stable_fix"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			if waits and peers[id].get("away", false):
@@ -1121,6 +1149,10 @@ func _combat_in(from: String, m: Dictionary) -> void:
 		"stable":
 			# Another player stabilized this one (send_stable).
 			_stable_in(str(m.get("by", "")).substr(0, 40), str(m.get("how", "")).substr(0, 60))
+		"stable_fix":
+			# The DM took it back (fix_stable).
+			if from == dm_device():
+				_stable_fix_in(str(m.get("id", "")))
 		"helped":
 			# Another player's Help for this one (help_tell).
 			if in_fight() and not ch.is_empty() and not is_dm_profile(ch):
