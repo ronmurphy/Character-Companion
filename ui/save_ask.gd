@@ -72,6 +72,15 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 		var s := str(a).to_lower()
 		if s.contains(str(FULL.get(ab, ab)) + " saving") or s.begins_with("advantage on saving throws"):
 			v.add_child(K.L(str(a), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
+	# What the conditions give this save (Restrained: a DEX save at disadvantage), picked to start.
+	if not ch.is_empty():
+		var fx: Dictionary = load("res://core/play.gd").d20_effects(ch, "save", ab)
+		if (fx.adv.size() > 0) != (fx.dis.size() > 0):
+			_mode = 1 if fx.adv.size() > 0 else 2
+			var why := ", ".join(fx.adv if _mode == 1 else fx.dis)
+			var wl := K.L("%s: %s" % [why, MODES[_mode].to_lower()], t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
+			wl.name = "SaveWhy"
+			v.add_child(wl)
 	_modes = K.HB(6)
 	_modes.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(_modes)

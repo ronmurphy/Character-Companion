@@ -1118,6 +1118,10 @@ func _hit_in(h: Dictionary) -> void:
 	# dice number"): the DM's call, and a save against another player's spell (their Fireball) too,
 	# which the app used to roll unasked unless Settings had real dice. The same card: Roll, or I rolled.
 	var rolls: bool = sab != "" and int(h.get("dc", 0)) > 0
+	# Unconscious, Paralyzed, Petrified, Stunned: a STR or DEX save fails by itself (both years), so
+	# no pad to roll on (take_hit says why; Codex's review, 2026-12-15).
+	if rolls and str(load("res://core/play.gd").d20_effects(ch, "save", sab).fail) != "":
+		rolls = false
 	Buzz.buzz(get_tree(), "save" if rolls else "hit")
 	if rolls and is_inside_tree():
 		var c: Dictionary = load("res://core/engine.gd").compute(ch)
@@ -1189,17 +1193,33 @@ func take_hit(h: Dictionary) -> void:
 	# A spell with a saving throw (a player's Fireball): this character's own save, d20 + bonus.
 	var sab := str(h.get("save_ab", "")).substr(0, 3).to_lower()
 	if sab != "" and int(h.get("dc", 0)) > 0:
+		var fx: Dictionary = Play.d20_effects(ch, "save", sab)
 		var d := int(h.get("save_d", 0))  # the player's own die (_hit_in), else the app's
 		var own: bool = d > 0 and not h.get("save_app", false)
+		var how := str(h.get("save_how", ""))
 		if d <= 0:
+			# The app's die: two, kept higher or lower, when something gives advantage or disadvantage
+			# (Restrained: a DEX save at disadvantage).
 			d = randi_range(1, 20)
+			var a2: bool = fx.adv.size() > 0
+			var b2: bool = fx.dis.size() > 0
+			if a2 != b2:
+				var d2 := randi_range(1, 20)
+				how = "%s: %d and %d" % ["advantage" if a2 else "disadvantage", d, d2]
+				d = maxi(d, d2) if a2 else mini(d, d2)
 		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0))
 		var made := d + b >= int(h.dc)
-		var how := str(h.get("save_how", ""))
-		h["_d"] = d  # for the roll log, below
-		h["_b"] = b
-		h["save_said"] = "%s save: %s (%d%s) %s = %d%s%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
-			("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, "" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc), ": made it" if made else ": failed"]
+		var auto := str(fx.fail)  # Unconscious, Paralyzed, Petrified, Stunned: STR and DEX saves fail
+		if auto != "":
+			made = false
+			h["_d"] = 0  # no roll for the log
+			h["save_said"] = "%s save: fails, %s%s" % [sab.to_upper(), auto.to_lower(), "" if h.get("hide_dc", false) else " (DC %d)" % int(h.dc)]
+		else:
+			h["_d"] = d  # for the roll log, below
+			h["_b"] = b
+			h["save_how"] = how
+			h["save_said"] = "%s save: %s (%d%s) %s = %d%s%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
+				("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, "" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc), ": made it" if made else ": failed"]
 		h["save_made"] = made
 		# The DM's call put a condition on a failed save (ui/save_call.gd "On a fail, also").
 		var cf := str(h.get("cond_fail", ""))
@@ -1244,7 +1264,8 @@ func take_hit(h: Dictionary) -> void:
 	var dstate: String = Play.death_state(ch)
 	# A hit while down: its failed saves (an Undo takes them back, _fix).
 	var fails := int(ds1.fail) - int(ds0.fail) if hp0 <= 0 else 0
-	_hits[str(h.get("id", ""))] = {"hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails), "cond": str(h.get("cond_put", ""))}
+	_hits[str(h.get("id", ""))] = {"hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails), "cond": str(h.get("cond_put", "")),
+		"downed": hp0 > 0 and hp1 <= 0}  # this hit dropped them (an Undo takes the drop's Prone back, _fix)
 	h["taken"] = dmg
 	h["note"] = note
 	h["hp_was"] = hp0
@@ -1311,9 +1332,11 @@ func _fix(id: String, back: int, why: String) -> void:
 		return
 	var hp_back := mini(n, int(rec.hp_lost))
 	# Up from 0 HP by an Undo: the hit never happened, so the drop's Unconscious and Prone both go (a
-	# heal keeps Prone: Play.heal). The review, 2026-12-15: an Undo left them up but Prone.
-	if hp_back > 0 and int(Rules.compute(ch).hitPoints.current) <= 0:
+	# heal keeps Prone: Play.heal). The review, 2026-12-15: an Undo left them up but Prone. Healed
+	# before the Undo, still lying from this hit's drop: its Prone goes too (Codex's review).
+	if hp_back > 0 and (int(Rules.compute(ch).hitPoints.current) <= 0 or rec.get("downed", false) == true):
 		Play.undo_down(ch)
+		rec.downed = false
 	Play.heal(ch, hp_back)
 	var temp_back := mini(n - hp_back, int(rec.temp_lost))
 	if temp_back > 0:

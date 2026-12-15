@@ -452,6 +452,41 @@ func _run() -> void:
 	sh._hp_step(1)
 	var heals: Array = net.combat_log.filter(func(e): return str(e.get("k", "")) == "heal" and str(e.get("what", "")) == "+ on the sheet")
 	eq("then + twice: a heal line of 2", [heals.size(), int(heals[0].got) if heals.size() else -1, hp(ch)], [1, 2, hp_a])
+	# Codex's review, 2026-12-15. A hit drops them, a heal gets them up (still lying), then the DM's
+	# Undo of the hit: the drop never happened, so not Prone either.
+	net.take_hit({"id": "cx1", "from": "Ogre", "dmg": hp(ch), "type": "bludgeoning"})
+	eq("dropped: Unconscious and Prone", [hp(ch), Play.has_condition(ch, "Unconscious"), Play.has_condition(ch, "Prone")], [0, true, true])
+	Play.heal(ch, 1)
+	eq("healed to 1: up, still Prone", [Play.has_condition(ch, "Unconscious"), Play.has_condition(ch, "Prone")], [false, true])
+	net._fix("cx1", -1, "Undo")
+	eq("then the hit's Undo: all HP back, not Prone", [hp(ch), Play.has_condition(ch, "Prone")], [hp_a + 1 if hp_a + 1 <= int(Rules.compute(ch).hitPoints.max) else int(Rules.compute(ch).hitPoints.max), false])
+	ch.state["damage"] = 0
+	# A hit that didn't drop them, undone after a later drop and heal: that drop's Prone stays.
+	net.take_hit({"id": "cx2", "from": "Goblin", "dmg": 2, "type": "slashing"})
+	net.take_hit({"id": "cx3", "from": "Ogre", "dmg": hp(ch), "type": "bludgeoning"})
+	Play.heal(ch, 3)
+	net._fix("cx2", -1, "Undo")
+	eq("an Undo of an earlier hit: the later drop's Prone stays", Play.has_condition(ch, "Prone"), true)
+	Play.set_condition(ch, "Prone", false)
+	ch.state["damage"] = 0
+	# Unconscious, Stunned…: a DEX save fails by itself, with no d20 in the roll log.
+	Play.set_condition(ch, "Stunned", true)
+	net.take_hit({"id": "cx4", "from": "Fireball", "dmg": 8, "type": "fire", "save_ab": "dex", "dc": 5, "save_d": 20})
+	var cx4: Dictionary = net.log_entry("cx4")
+	eq("Stunned: the DEX save fails by itself, full damage, no roll", [cx4.get("saved"), int(cx4.get("taken", -1)), cx4.has("save_roll"), "fails, stunned" in str(cx4.get("note", ""))], [false, 8, false, true])
+	net.take_hit({"id": "cx5", "from": "Poison", "dmg": 4, "type": "poison", "save_ab": "con", "dc": 5, "save_d": 20})
+	eq("Stunned: a CON save is still rolled", net.log_entry("cx5").get("saved"), true)
+	Play.set_condition(ch, "Stunned", false)
+	ch.state["damage"] = 0
+	# Restrained: the save's pad starts at Disadvantage, and says why.
+	Play.set_condition(ch, "Restrained", true)
+	var sk = load("res://ui/save_ask.gd").new()
+	sk.setup(t, ch, {"dc": 12, "attack": "Web"}, "dex", 2)
+	root.add_child(sk)
+	await frames(1)
+	eq("Restrained: the DEX save's pad starts at Disadvantage", [sk._mode, sk.find_child("SaveWhy", true, false) != null], [2, true])
+	sk.queue_free()
+	Play.set_condition(ch, "Restrained", false)
 
 	# 7. The phone held upright: Burning Hands' cone on the still map, aimed by a tap.
 	var spec := {"shape": "cone", "size": 15, "range": 0, "from_self": true, "title": "Burning Hands · 3d6 fire"}
