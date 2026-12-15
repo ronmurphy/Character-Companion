@@ -324,7 +324,7 @@ func send_heal(device: String, g: Dictionary) -> String:
 	g["id"] = new_id()
 	g["from_dev"] = device_id()
 	var le := {"id": g.id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
-		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "at": Time.get_unix_time_from_system()}
+		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "from_dev": device_id(), "at": Time.get_unix_time_from_system()}
 	if int(g.get("temp", 0)) > 0:
 		le["temp"] = int(g.temp)
 	_heal_rolls(le, g)
@@ -401,7 +401,7 @@ func send_heal_token(tok_id: String, g: Dictionary) -> String:
 	g["id"] = new_id()
 	g["tok"] = tok_id
 	var e := {"id": g.id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
-		"n": int(g.get("n", 0)), "tok": tok_id, "at": Time.get_unix_time_from_system()}
+		"n": int(g.get("n", 0)), "tok": tok_id, "from_dev": device_id(), "at": Time.get_unix_time_from_system()}
 	_heal_rolls(e, g)
 	if not dm_here():
 		e["told"] = true
@@ -452,6 +452,51 @@ func fix_heal(id: String) -> void:
 		log_put({"id": id, "undone": true})
 	else:
 		_route(str(e.to_dev), {"t": "heal_fix", "id": id})
+	# The player who cast it gets back what it cost (the user's test, 2026-12-15: the DM undid Holt's
+	# Cure Wounds and Holt "was locked out": his action and slot stayed spent). The DM's own heals
+	# (ui/hurt_heal.gd) cost nothing.
+	if str(e.get("from_dev", "")) != "" and str(e.get("who", "")) != "The DM":
+		_route(str(e.from_dev), {"t": "heal_back", "id": id})
+
+# On the caster's device, this session only: heal id → what casting it spent (core/play.gd
+# last_spent), the turn it was cast in and with what (action, bonus), for heal_back.
+var heal_spent := {}
+
+func heal_spent_keep(id: String, what: String, spent: Dictionary, with_turn: String) -> void:
+	if id == "":
+		return
+	heal_spent[id] = {"what": what, "spent": spent.duplicate(), "turn": with_turn, "key": str(turn.get("key", "")) if is_my_turn() else ""}
+
+# The DM took back a heal this player cast: its slot (or use) back, and the action or bonus action
+# too while it's still the turn it was cast in. Out of the turn lock's rolls as well, so the spell can
+# be cast again, at someone else or rolled again, as the DM says.
+func _heal_back_in(id: String) -> void:
+	var r: Dictionary = heal_spent.get(id, {})
+	heal_spent.erase(id)
+	if r.is_empty() or ch.is_empty():
+		return
+	var back := []
+	var slot: String = load("res://core/play.gd").unspend(ch, r.get("spent", {}))
+	if slot != "":
+		back.append(slot)
+	if str(r.get("key", "")) != "" and is_my_turn() and str(turn.get("key", "")) == str(r.key):
+		var what := str(r.get("what", ""))
+		if str(r.get("turn", "")) == "bonus":
+			turn["bonus"] = false
+			turn["did"] = (turn.get("did", []) as Array).filter(func(x): return str(x) != "Bonus: " + what)
+			back.append("your bonus action")
+		elif str(r.get("turn", "")) == "action":
+			turn["action"] = false
+			turn["did"] = (turn.get("did", []) as Array).filter(func(x): return str(x) != what)
+			turn["rolls"] = maxi(0, int(turn.get("rolls", 0)) - 1)
+			back.append("your action")
+	if back.is_empty():
+		return
+	_saved()
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back %s" % str(r.get("what", "your heal")), "Given back: " + ", ".join(back), false)
+	turn_changed.emit()
 
 # On the healed player's device: the hit points the heal gave go again.
 func _heal_fix_in(id: String) -> void:
@@ -1054,6 +1099,10 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			# The DM took back a heal this player got (fix_heal).
 			if from == dm_device():
 				_heal_fix_in(str(m.get("id", "")))
+		"heal_back":
+			# The DM took back a heal this player cast: what it cost comes back (fix_heal).
+			if from == dm_device():
+				_heal_back_in(str(m.get("id", "")))
 		"save_wait":
 			# A player rolls their own save for an area spell: the DM's card shows it waiting.
 			if is_dm() and m.get("w") is Dictionary:

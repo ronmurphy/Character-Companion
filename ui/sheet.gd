@@ -3297,6 +3297,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if i < 0:
 		return
 	var got := Play.cast(ch, i, at_level)
+	var spent: Dictionary = Play.last_spent.duplicate()  # given back if the DM takes the heal back
 	if got < 0:
 		var what := "uses" if ch.spells[i].get("uses") is Dictionary else ("level %d slots" % at_level if at_level > 0 else "slots")
 		_toast(sp.name, "No %s left. A rest brings them back." % what, "")
@@ -3415,7 +3416,12 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		# To whoever it's for: you at once, a player's device, the DM's for a creature (core/heal_to.gd).
 		var neth = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 		for tg in heal_to:
-			var gl := str(HealTo.give(neth, ch, tg, int(r[1]), str(sp.name), str(r[0]) if hx != "all" else "").line)
+			var gv: Dictionary = HealTo.give(neth, ch, tg, int(r[1]), str(sp.name), str(r[0]) if hx != "all" else "")
+			var gl := str(gv.line)
+			# One other player or creature: the DM's Undo of it gives back the slot and the action
+			# (core/table_net.gd heal_back). Several (Mass Cure Wounds): one slot for all, kept spent.
+			if neth != null and heal_to.size() == 1 and str(tg.get("kind", "")) in ["player", "token"]:
+				neth.heal_spent_keep(str(gv.get("id", "")), str(sp.name), spent, "bonus" if ct.contains("bonus") else ("" if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") else "action"))
 			if hx == "all":
 				gl = gl.replace("+999 HP", "all their hit points")  # Power Word Heal: not a number
 			lines.append([gl, heal_col() if str(tg.kind) == "me" else t.text])

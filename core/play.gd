@@ -533,6 +533,7 @@ static func cast_options(ch: Dictionary, i: int) -> Array:
 # with one left; otherwise a slot of exactly that level. Returns the level cast at,
 # 0 for a cantrip or a spell with uses, or -1 when nothing is left.
 static func cast(ch: Dictionary, i: int, at_level := -1) -> int:
+	last_spent = {}
 	var sp: Dictionary = U.ag(ch, "spells")[i]
 	var lv := int(U.num(sp.get("level")))
 	if sp.get("item") is Dictionary:  # from an item (core/item_spells.gd): its charges, the scroll
@@ -542,14 +543,43 @@ static func cast(ch: Dictionary, i: int, at_level := -1) -> int:
 		if int(U.num(u.get("used"))) >= int(U.num(u.max)):
 			return -1
 		u["used"] = int(U.num(u.get("used"))) + 1
+		last_spent = {"uses": str(sp.get("name", ""))}
 		return lv
 	if lv == 0 or sp.get("usesSlot") == false:
 		return 0
 	for o in cast_options(ch, i):
 		if o.left > 0 and (at_level < 0 or o.level == at_level):
 			set_used(ch, o.key, int(U.num(_target(ch, o.key).get("used"))) + 1)
+			last_spent = {"key": str(o.key), "level": int(o.level)}
 			return o.level
 	return -1
+
+# What the last cast() spent, to give it back when the DM takes the spell back (core/table_net.gd
+# heal_back): {key: "slot:N" / "pact", level} for a slot, {uses: the spell's name} for its own
+# uses, {} for a cantrip or an item's charges (those stay spent).
+static var last_spent := {}
+
+# Gives back what a cast() spent (last_spent's record): the slot, or one of the spell's own uses.
+# The words for it ("your 1st-level slot"), or "" when there was nothing to give back.
+static func unspend(ch: Dictionary, spent: Dictionary) -> String:
+	if str(spent.get("key", "")) != "":
+		var tg = _target(ch, str(spent.key))
+		if not (tg is Dictionary) or int(U.num(tg.get("used"))) <= 0:
+			return ""
+		set_used(ch, str(spent.key), int(U.num(tg.get("used"))) - 1)
+		return "your %s slot" % ("Pact Magic" if str(spent.key) == "pact" else _nth_level(int(spent.get("level", 1))))
+	if str(spent.get("uses", "")) != "":
+		for sp in U.ag(ch, "spells"):
+			if sp is Dictionary and str(sp.get("name", "")) == str(spent.uses) and sp.get("uses") is Dictionary and int(U.num(sp.uses.get("used"))) > 0:
+				sp.uses["used"] = int(U.num(sp.uses.used)) - 1
+				return "a use of %s" % str(spent.uses)
+	return ""
+
+static func _nth_level(n: int) -> String:
+	var suf := "th"
+	if n % 100 < 11 or n % 100 > 13:
+		suf = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+	return "%d%s-level" % [n, suf]
 
 # Whether cast(ch, i, at_level) would work, spending nothing (the target is asked first).
 static func can_cast(ch: Dictionary, i: int, at_level := -1) -> bool:

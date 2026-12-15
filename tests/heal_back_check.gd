@@ -1,0 +1,93 @@
+# The DM's Undo of a heal a player cast gives the caster back what it cost (the user's test,
+# 2026-12-15: the DM undid Holt's Cure Wounds on Eri and Holt "was locked out": his action and his
+# slot stayed spent, and "Not used after all" hides after a roll). core/table_net.gd heal_back,
+# core/play.gd last_spent / unspend.
+#   godot --headless --path . -s res://tests/heal_back_check.gd
+extends SceneTree
+
+const Net := preload("res://core/table_net.gd")
+const Play := preload("res://core/play.gd")
+
+var failed := 0
+
+func ok(name: String, cond: bool, got = null) -> void:
+	print(("PASS " if cond else "FAIL ") + name + ("" if cond else "  got: " + str(got)))
+	if not cond:
+		failed += 1
+
+func _caster() -> Dictionary:
+	return {"id": "holt", "identity": {"name": "Holt"},
+		"spellSlots": {"standard": [{"level": 1, "max": 3, "used": 0}, {"level": 2, "max": 2, "used": 0}], "pact": {"level": 1, "max": 1, "used": 0}},
+		"spells": [{"name": "Cure Wounds", "level": 1, "castingTime": "1 action"},
+			{"name": "Healing Word", "level": 1, "castingTime": "1 bonus action"},
+			{"name": "Lay On Hands Spell", "level": 1, "castingTime": "1 action", "uses": {"max": 2, "used": 0}},
+			{"name": "Sacred Flame", "level": 0, "castingTime": "1 action"}],
+		"state": {}}
+
+func _initialize() -> void:
+	# ---- 1. what a cast spent, and giving it back ----
+	var ch := _caster()
+	ok("1. Cure Wounds at 1st: a 1st-level slot", Play.cast(ch, 0) == 1 and Play.last_spent == {"key": "slot:1", "level": 1} and int(ch.spellSlots.standard[0].used) == 1, Play.last_spent)
+	ok("1. unspend gives it back, with words", Play.unspend(ch, Play.last_spent) == "your 1st-level slot" and int(ch.spellSlots.standard[0].used) == 0, ch.spellSlots)
+	ok("1. at 2nd: that slot", Play.cast(ch, 0, 2) == 2 and Play.last_spent.get("key", "") == "slot:2")
+	ok("1. …and back", Play.unspend(ch, Play.last_spent) == "your 2nd-level slot" and int(ch.spellSlots.standard[1].used) == 0)
+	ok("1. a spell with its own uses: one use", Play.cast(ch, 2) == 1 and Play.last_spent == {"uses": "Lay On Hands Spell"})
+	ok("1. …and back", Play.unspend(ch, Play.last_spent) == "a use of Lay On Hands Spell" and int(ch.spells[2].uses.used) == 0)
+	ok("1. a cantrip spends nothing", Play.cast(ch, 3) == 0 and Play.last_spent.is_empty())
+	ok("1. nothing to give back: no words, nothing changed", Play.unspend(ch, {"key": "slot:1", "level": 1}) == "" and int(ch.spellSlots.standard[0].used) == 0)
+
+	# ---- 2. the caster's device: the DM takes the heal back on the same turn ----
+	var net = Net.new()
+	net.role = "host"
+	ch = _caster()
+	net.ch = ch
+	var me: String = Net.device_id()
+	net.fight = {"on": true, "id": "f1", "round": 2, "cur": "t-holt", "list": [{"id": "t-holt", "name": "Holt", "dev": me}]}
+	ok("2. Holt's turn", net.is_my_turn())
+	Play.cast(ch, 0)
+	var spent: Dictionary = Play.last_spent.duplicate()
+	net.turn_use("action", "Cure Wounds")
+	net.turn["rolls"] = 1
+	net.heal_spent_keep("h1", "Cure Wounds", spent, "action")
+	ok("2. locked: action used, a roll made, the slot spent", net.my_turn().action == true and int(net.turn.rolls) == 1 and int(ch.spellSlots.standard[0].used) == 1)
+	net._heal_back_in("h1")
+	ok("2. the DM's Undo: the action back, out of the roll lock", net.my_turn().action == false and int(net.turn.get("rolls", 0)) == 0 and not ("Cure Wounds" in net.turn.did), net.turn)
+	ok("2. …and the slot", int(ch.spellSlots.standard[0].used) == 0, ch.spellSlots)
+	ok("2. a second Undo of the same heal gives nothing more", (func(): net._heal_back_in("h1"); return int(ch.spellSlots.standard[0].used) == 0 and not net.heal_spent.has("h1")).call())
+
+	# A bonus-action heal (Healing Word): the bonus action back.
+	Play.cast(ch, 1)
+	spent = Play.last_spent.duplicate()
+	net.turn_use("bonus", "Bonus: Healing Word")
+	net.heal_spent_keep("h2", "Healing Word", spent, "bonus")
+	net._heal_back_in("h2")
+	ok("2. Healing Word: the bonus action and the slot back", net.my_turn().bonus == false and int(ch.spellSlots.standard[0].used) == 0 and not ("Bonus: Healing Word" in net.turn.did), net.turn)
+
+	# ---- 3. the turn has passed: the slot back, the old turn left alone ----
+	Play.cast(ch, 0)
+	spent = Play.last_spent.duplicate()
+	net.turn_use("action", "Cure Wounds")
+	net.heal_spent_keep("h3", "Cure Wounds", spent, "action")
+	net.fight["round"] = 3  # Holt's next turn: a new turn record
+	var tu3: Dictionary = net.my_turn()
+	net.turn_use("action", "Dodge")
+	net._heal_back_in("h3")
+	ok("3. a later turn: the slot back, this turn's action stays used", int(ch.spellSlots.standard[0].used) == 0 and tu3.action == true, [ch.spellSlots, tu3])
+
+	# ---- 4. the whole way: the heal's line keeps who cast it; the DM's Undo (fix_heal) sends heal_back
+	# there (here the host is the DM and the caster at once, so it comes straight back), not for the
+	# DM's own heals ----
+	ok("4. this host is the DM", net.is_dm())
+	var gid: String = net.send_heal("dev-eri", {"from": "Holt", "to": "Eri", "what": "Cure Wounds", "n": 9})
+	ok("4. the heal's line keeps the caster's device", str(net.log_entry(gid).get("from_dev", "")) == me, net.log_entry(gid))
+	Play.cast(ch, 0)
+	net.heal_spent_keep(gid, "Cure Wounds", Play.last_spent.duplicate(), "action")
+	ok("4. a slot spent", int(ch.spellSlots.standard[0].used) == 1)
+	net.fix_heal(gid)
+	ok("4. the DM's Undo: the slot back on the caster's device (the healed one marks it undone)", int(ch.spellSlots.standard[0].used) == 0 and not net.heal_spent.has(gid), [net.log_entry(gid), ch.spellSlots])
+	var gid2: String = net.send_heal("dev-eri", {"from": "The DM", "to": "Eri", "what": "healing", "n": 4})
+	net.heal_spent_keep(gid2, "x", {}, "action")
+	net.fix_heal(gid2)
+	ok("4. the DM's own heal: nothing sent back", net.heal_spent.has(gid2))
+	print("heal_back: %d failed" % failed)
+	quit(1 if failed else 0)
