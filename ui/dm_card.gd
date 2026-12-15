@@ -20,6 +20,8 @@ const AttackMode := preload("res://core/attack_mode.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const InApp := preload("res://core/in_app.gd")
 const Fight := preload("res://core/fight.gd")
+const MapPrep := preload("res://core/map_prep.gd")
+const NpcPage := preload("res://ui/npc_page.gd")
 
 static func mod(score) -> String:
 	var m := floori((int(score) - 10) / 2.0)
@@ -70,10 +72,10 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	# "Kenny" as the heading, "Bandit · Medium humanoid · CR 1/8" under it (the user's pick B,
 	# 2026-12-12: the whole "Kenny (Bandit)" didn't fit beside the buttons in the DM's column).
 	var nm := str(tk.get("name", ""))
-	var kind := MonsterNames.kind_of(tk) if MonsterNames.short(nm) != nm else ""
+	var kind := MonsterNames.kind_of(tk) if MonsterNames.short(nm) != nm or str(tk.get("npc", "")) != "" else ""
 	var sub := K.L(("%s · " % kind if kind != "" else "") + "%s %s · CR %s · %s XP" % [str(st.get("size", "")), str(st.get("type", "")), cr_text(st.get("cr", 0)), _thousands(int(st.get("xp", 0)))],
 		t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
-	if mv.names_on():
+	if mv.names_on() and str(tk.get("npc", "")) == "":
 		# New name: another from the list (core/monster_names.gd), while the DM's switch is on.
 		var again: Control = mv._chip(K.L("New name", t.fb, 12, t.text2), func():
 			var given := MonsterNames.pick(mv._tokens().map(func(x): return str(x.get("name", ""))), MonsterNames.kind_of(tk))
@@ -87,6 +89,9 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 		col.add_child(K.HB(8, [K.expand(sub), K.center_v(again)]))
 	else:
 		col.add_child(sub)
+	var npc := npc_box(mv, tk)
+	if npc != null:
+		col.add_child(npc)
 	col.add_child(hp_box(mv, tk, int(tk.get("hp_max", st.get("hp", 1)))))
 	var down := _down_switch(mv, tk)
 	if down != null:
@@ -203,6 +208,81 @@ static func head(mv, field: LineEdit, look: Control, close: Control) -> Control:
 	if close != null:
 		h.add_child(K.center_v(close))
 	return h
+
+# An NPC's token (ui/npc_page.gd): their name when the players know them by another, their mood
+# (a tap: the next), who they are and the DM's notes, from the map's list; Tell them their name;
+# Edit opens the list at them. Only on the DM's device: the list is never sent.
+static func npc_box(mv, tk: Dictionary) -> Control:
+	var id := str(tk.get("npc", ""))
+	if id == "" or not mv._dm_here():
+		return null
+	var n := MapPrep.npc(mv.current(), id)
+	if n.is_empty():
+		return null
+	var t: Dictionary = mv.t
+	var v := K.VB(4)
+	var col := NpcPage.mood_color(t, str(n.mood))
+	var top := K.HB(8)
+	if str(n.name) != "" and str(n.name) != str(tk.get("name", "")):
+		var real := K.L(str(n.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+		real.name = "NpcRealName"
+		real.tooltip_text = "Their name (the players see %s)" % str(tk.get("name", ""))
+		top.add_child(K.expand(K.center_v(real)))
+	else:
+		top.add_child(K.expand(K.gap(0)))
+	var mood := K.P({"fill": Color(col, 0.18), "radius": 12, "border": col, "bw": 1.2}, K.L(NpcPage.MOOD_WORDS.get(str(n.mood), "Indifferent"), t.fb, 12, col), [10, 2, 10, 2])
+	mood.name = "NpcCardMood"
+	mood.tooltip_text = "Their mood: a tap for the next (Friendly, Indifferent, Hostile)"
+	mood.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(mood, func():
+		var cur := MapPrep.npc(mv.current(), id)
+		if cur.is_empty():
+			return
+		cur.mood = MapPrep.MOODS[(MapPrep.MOODS.find(str(cur.mood)) + 1) % MapPrep.MOODS.size()]
+		MapPrep.put_npc(mv.current(), cur)
+		mv._changed()
+		mv._show_token_bar()
+		if NpcPage.is_open(mv):
+			NpcPage.fill(mv))
+	top.add_child(K.center_v(mood))
+	var edit_c: Control = mv._chip(K.L("Edit", t.fb, 12, t.text2), func():
+		if NpcPage.is_open(mv):
+			NpcPage._commit(mv)
+			mv.get_node("NpcPage").set_meta("sel", id)
+			NpcPage.fill(mv)
+		else:
+			NpcPage.toggle(mv, id)
+		mv._rebuild_bar())
+	edit_c.name = "NpcEdit"
+	edit_c.tooltip_text = "Open this map's NPCs at them"
+	top.add_child(K.center_v(edit_c))
+	v.add_child(top)
+	if str(n.who) != "":
+		var who := K.L(str(n.who), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		who.name = "NpcCardWho"
+		v.add_child(who)
+	if str(n.notes).strip_edges() != "":
+		var notes := K.L(str(n.notes).strip_edges(), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		notes.name = "NpcCardNotes"
+		v.add_child(notes)
+	if str(n.name) != "" and str(n.name) != str(tk.get("name", "")):
+		var tell: Control = mv._chip(K.L("Tell them: %s" % str(n.name), t.fb, 12, t.accent), func():
+			var cur := MapPrep.npc(mv.current(), id)
+			if cur.is_empty():
+				return
+			tk["name"] = str(cur.name)
+			cur.shown = ""
+			MapPrep.put_npc(mv.current(), cur)
+			mv._changed()
+			mv._show_token_bar()
+			if NpcPage.is_open(mv):
+				NpcPage.fill(mv))
+		tell.name = "NpcTell"
+		tell.tooltip_text = "The players learn their name: the token shows it"
+		v.add_child(K.HB(0, [tell, K.expand(K.gap(0))]))
+	var p := K.P({"fill": Color(col, 0.07), "radius": 10, "border": Color(col, 0.45), "bw": 1.0}, v, [10, 6, 10, 8])
+	p.name = "NpcBox"
+	return p
 
 # Hit points: type an amount, then − (damage) or + (healing); empty means 1. = sets them to the
 # amount (Gabe at the game, 2026-12-11: "edit on the fly a monsters hp"); more than its most raises

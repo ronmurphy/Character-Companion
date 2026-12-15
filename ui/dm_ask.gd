@@ -114,6 +114,9 @@ func open_chat() -> void:
 	if is_instance_valid(mv) and mv.get_node_or_null("LootPage") != null:
 		load("res://ui/loot_page.gd").toggle(mv)  # and the loot tables
 		mv._rebuild_bar()
+	if is_instance_valid(mv) and mv.get_node_or_null("NpcPage") != null:
+		load("res://ui/npc_page.gd").toggle(mv)  # and the NPCs
+		mv._rebuild_bar()
 	_unread = false
 	_badge_show()
 	chat = _new_chat()

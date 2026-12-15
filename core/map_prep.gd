@@ -429,3 +429,89 @@ static func roll_loot(lt: Dictionary, rng: RandomNumberGenerator = null, year :=
 		else:
 			items.append({"what": item_name(str(x.what), year), "qty": q})
 	return {"coins": coins, "items": items}
+
+# ---------- NPC lists (the user's idea as a DM, 2026-12-13: "linked tables = encounter, loot, npc,
+# etc. … the information tables specific to the map or campaign"; my pick A of
+# mockups/shots/app/npc-list-options.jpg) ----------
+# npcs: [{"id": "np…", "name": "Mara", "who": "Innkeeper, the Rusty Flagon", "key": a stat block's
+#   key ("commoner"), "ed": its year, "mood": "friendly" / "indifferent" / "hostile", "shown": what
+#   the players call them ("" = the name; "The innkeeper"), "notes": the DM's own}]
+# Put on the map, a token takes the shown name and the NPC's id ("npc"): the DM's card shows the
+# rest. Never sent (core/map_photo.gd DM_ONLY); the token carries only the name the players know.
+const NPC_MOST := 40  # NPCs on one map
+const MOODS := ["friendly", "indifferent", "hostile"]
+const NPC_KEY := "commoner"  # a new one's stat block
+
+static func npcs(rec: Dictionary) -> Array:
+	var out := []
+	var seen := {}
+	for n in rec.get("npcs", []) if rec.get("npcs") is Array else []:
+		if not (n is Dictionary) or str(n.get("id", "")) == "" or seen.has(str(n.id)):
+			continue
+		seen[str(n.id)] = true
+		var mood := str(n.get("mood", "indifferent"))
+		out.append({"id": str(n.id), "name": str(n.get("name", "")).strip_edges().left(40),
+			"who": str(n.get("who", "")).left(80), "key": str(n.get("key", NPC_KEY)) if str(n.get("key", "")) != "" else NPC_KEY,
+			"ed": str(n.get("ed", "")), "mood": mood if mood in MOODS else "indifferent",
+			"shown": str(n.get("shown", "")).strip_edges().left(40), "notes": str(n.get("notes", "")).left(2000)})
+		if out.size() >= NPC_MOST:
+			break
+	return out
+
+static func npc(rec: Dictionary, id: String) -> Dictionary:
+	for n in npcs(rec):
+		if n.id == id:
+			return n
+	return {}
+
+# A new one: a name no one on the map has (core/monster_names.gd's own names), a Commoner.
+static func new_npc(rec: Dictionary, year: String, rng: RandomNumberGenerator = null) -> Dictionary:
+	return {"id": "np%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000], "name": npc_name(rec, rng),
+		"who": "", "key": NPC_KEY, "ed": year, "mood": "indifferent", "shown": "", "notes": ""}
+
+# A name from the app's own list that no NPC or token on this map has yet ("" when all are).
+static func npc_name(rec: Dictionary, rng: RandomNumberGenerator = null) -> String:
+	var taken := {}
+	for n in npcs(rec):
+		taken[str(n.name).to_lower()] = true
+		taken[str(n.shown).to_lower()] = true
+	for tk in rec.get("tokens", []) if rec.get("tokens") is Array else []:
+		if tk is Dictionary:
+			taken[str(tk.get("name", "")).get_slice(" (", 0).to_lower()] = true
+	var free: Array = load("res://core/monster_names.gd").NAMES.filter(func(x): return not taken.has(str(x).to_lower()))
+	if free.is_empty():
+		return ""
+	if rng == null:
+		rng = RandomNumberGenerator.new()
+		rng.randomize()
+	return str(free[rng.randi_range(0, free.size() - 1)])
+
+# Saves it (in its place, or added at the end).
+static func put_npc(rec: Dictionary, n: Dictionary) -> void:
+	var list := npcs(rec)
+	var at := -1
+	for i in list.size():
+		if list[i].id == str(n.get("id", "")):
+			at = i
+	if at >= 0:
+		list[at] = n
+	else:
+		list.append(n)
+	rec["npcs"] = list
+	rec["npcs"] = npcs(rec)
+
+static func drop_npc(rec: Dictionary, id: String) -> void:
+	rec["npcs"] = npcs(rec).filter(func(x): return x.id != id)
+
+# What the players call them: the shown name, else the name.
+static func shown_name(n: Dictionary) -> String:
+	var s := str(n.get("shown", "")).strip_edges()
+	return s if s != "" else str(n.get("name", "")).strip_edges()
+
+# Where their token is in the map's list, or -1.
+static func npc_token(rec: Dictionary, id: String) -> int:
+	var toks: Array = rec.get("tokens", []) if rec.get("tokens") is Array else []
+	for i in toks.size():
+		if toks[i] is Dictionary and str(toks[i].get("npc", "")) == id and id != "":
+			return i
+	return -1

@@ -3,7 +3,7 @@
 # the table), dm-fight-down (every monster down), dm-roster | dm-roster-all | dm-roster-phone | dm-roster-upright (+ Token
 # on the map's roster, on All with its stars, a phone on its side and upright), dm-enc-pick | dm-enc-tab | dm-enc-edit |
 # dm-enc-place | dm-enc-place-phone | dm-enc-place-top (its bar steps down off a room at the top) | dm-enc-kept | dm-enc-in (encounters: ui/enc_place.gd),
-# dm-room-pick | dm-room-pick-phone (Fight!'s room: ui/fight_pick.gd), dm-fogarea (a fog area over the grove; MAP the woods 30 × 20, DRAW=shape), dm-walk | dm-walk-speed | dm-walk-moves | dm-walk-loot | dm-walk-notes (hosting with Turns on / Moves: Speed: ui/walk_bar.gd; the rail's Moves card open; run it on
+# dm-room-pick | dm-room-pick-phone (Fight!'s room: ui/fight_pick.gd), dm-fogarea (a fog area over the grove; MAP the woods 30 × 20, DRAW=shape), dm-walk | dm-walk-speed | dm-walk-moves | dm-walk-loot | dm-walk-npc | dm-walk-npc-card | dm-walk-notes (hosting with Turns on / Moves: Speed: ui/walk_bar.gd; the rail's Moves card open; run it on
 # its own: it hosts), dm-split | dm-split-round (a fight in each room: ui/fight_chips.gd; each on its own),
 # dm-flash-fight | dm-flash-fight-atk | dm-flash-walk (the DM's laptop screen with its column, hosting with Eri and Jenna: every frame
 # after Jenna's End turn, or after Turns, saved as dm-flash-*-N.png, to find what shows for a frame or two). Needs a window (godot-offscreen.sh):
@@ -44,7 +44,7 @@ func _run() -> void:
 			continue
 		var vp := SubViewport.new()
 		vp.size = Vector2i(int(412 * K.S), int(915 * K.S)) if not (shot in ["dm-map", "dm-roster-phone", "dm-enc-place-phone", "dm-enc-place-top", "dm-room-pick-phone"] or shot.begins_with("dm-fight")) else Vector2i(int(915 * K.S), int(412 * K.S))
-		if shot.begins_with("dm-fight") or shot in ["dm-fogarea", "dm-roster", "dm-roster-all", "dm-enc-pick", "dm-enc-place", "dm-enc-kept", "dm-enc-in", "dm-room-pick", "dm-walk", "dm-walk-tap", "dm-walk-speed", "dm-walk-moves", "dm-walk-loot", "dm-walk-notes", "dm-split", "dm-split-round"]:
+		if shot.begins_with("dm-fight") or shot in ["dm-fogarea", "dm-roster", "dm-roster-all", "dm-enc-pick", "dm-enc-place", "dm-enc-kept", "dm-enc-in", "dm-room-pick", "dm-walk", "dm-walk-tap", "dm-walk-speed", "dm-walk-moves", "dm-walk-loot", "dm-walk-npc", "dm-walk-npc-card", "dm-walk-notes", "dm-split", "dm-split-round"]:
 			vp.size = Vector2i(int(1100 * K.S), int(700 * K.S))  # the laptop
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		root.add_child(vp)
@@ -234,6 +234,36 @@ func _run() -> void:
 					c.mv._close_pop()
 					c.mv._rebuild_bar()
 					load("res://ui/loot_page.gd").toggle(c.mv)
+					c.mv._rebuild_bar()
+				if shot.begins_with("dm-walk-npc"):
+					# Prep's rail: NPCs, its page open on Mara (ui/npc_page.gd), Mara on the map as
+					# "The innkeeper"; -card: her token's card instead (ui/dm_card.gd npc_box).
+					var MP3 = load("res://core/map_prep.gd")
+					var rec3: Dictionary = c.mv.current()
+					var mara: Dictionary = MP3.new_npc(rec3, "2014")
+					mara.merge({"name": "Mara", "who": "Innkeeper, the Rusty Flagon", "mood": "friendly", "shown": "The innkeeper",
+						"notes": "Knows where the bandits hide. Tells for 10 gp, or a DC 13 Persuasion."}, true)
+					MP3.put_npc(rec3, mara)
+					var aldric: Dictionary = MP3.new_npc(rec3, "2014")
+					aldric.merge({"name": "Lord Aldric", "who": "Owns the mill; owes the bandits", "key": "noble"}, true)
+					MP3.put_npc(rec3, aldric)
+					var wren: Dictionary = MP3.new_npc(rec3, "2014")
+					wren.merge({"name": "Wren", "who": "Bandit lookout, in the stables", "key": "spy", "mood": "hostile"}, true)
+					MP3.put_npc(rec3, wren)
+					load("res://ui/dm_rail.gd").set_mode("prep")
+					for k in 30:
+						await process_frame
+					c.mv._close_pop()
+					c.mv._rebuild_bar()
+					var NP = load("res://ui/npc_page.gd")
+					NP.toggle(c.mv, str(mara.id))
+					NP.put_on_map(c.mv, MP3.npc(rec3, str(mara.id)))
+					if shot == "dm-walk-npc-card":
+						NP.toggle(c.mv)
+						c.mv._sel = MP3.npc_token(rec3, str(mara.id))
+						c.mv._show_token_bar()
+					else:
+						NP.fill(c.mv)
 					c.mv._rebuild_bar()
 				if shot == "dm-walk-moves":
 					# The rail's Moves, open: Turns and Free | Speed beside it.

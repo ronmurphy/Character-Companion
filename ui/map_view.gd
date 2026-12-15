@@ -23,6 +23,7 @@ const DmDock := preload("res://ui/dm_dock.gd")
 const DmStrip := preload("res://ui/dm_strip.gd")
 const DmRail := preload("res://ui/dm_rail.gd")
 const LootPage := preload("res://ui/loot_page.gd")
+const NpcPage := preload("res://ui/npc_page.gd")
 const MapNotes := preload("res://ui/map_notes.gd")
 const Fight := preload("res://core/fight.gd")
 const TablePanel := preload("res://ui/table_panel.gd")
@@ -165,7 +166,7 @@ var _refresh_again := false
 # refresh: a player's map refreshes whenever the table's map changes (anyone's token moves) or their
 # own sheet saves, and History closed with it (the user, 2026-12-11: "for a player, the history chip
 # goes away after any click, not so for the dm"). Each fills itself from the table as lines come.
-const DRAWERS := ["CombatLog", "NotesLog", "RewardsLog", "LootPage"]
+const DRAWERS := ["CombatLog", "NotesLog", "RewardsLog", "LootPage", "NpcPage"]
 
 func refresh() -> void:
 	if _refreshing:
@@ -221,6 +222,7 @@ func _refresh_body() -> void:
 		if get_node_or_null(n) != null:
 			move_child(get_node(n), -1)
 	LootPage.follow(self)  # another map: its own tables (or shut, no map)
+	NpcPage.follow(self)  # and its own NPCs
 	if is_inside_tree():
 		_monster_turn.call_deferred(net)  # a monster's turn that came while this map was hidden
 
@@ -3057,7 +3059,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["Loot", "All targets", "Tools", "Notes", "Rewards", "Send a note", "Ask", "Freeze", "Moves", "Turns", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+const LEAVE := ["Loot", "NPCs", "All targets", "Tools", "Notes", "Rewards", "Send a note", "Ask", "Freeze", "Moves", "Turns", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
 	"Fit", "Light", "Back to my token", "History", "DM", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
@@ -3160,6 +3162,17 @@ func _top_bar(rec: Dictionary) -> Control:
 				lpc.name = "LootChip"
 				lpc.tooltip_text = "This map's loot tables: rolled when an encounter is beaten, or now (a chest)"
 				_item(items, K.tour(lpc, "loot"), "Loot", "this map's loot tables", loot_t, lp_on)
+				# The map's NPCs (ui/npc_page.gd): on Prep's rail, else in •••.
+				var np_on := get_node_or_null("NpcPage") != null
+				var npc_t := func():
+					NpcPage.toggle(self)
+					if NpcPage.is_open(self) and on_history.is_valid():
+						on_history.call()  # the wizard's chat shuts: one page at a time
+					_rebuild_bar()
+				var npc_c := _chip(K.L("NPCs", t.fb, 13, t.bg.fill2 if np_on else t.text), npc_t, np_on)
+				npc_c.name = "NpcChip"
+				npc_c.tooltip_text = "This map's NPCs: who they are, their mood and your notes; put one on the map"
+				_item(items, K.tour(npc_c, "npcs"), "NPCs", "the people on this map", npc_t, np_on)
 			if dm_here:
 				# In a fight too: another one in another room (the party split, the user, 2026-12-13).
 				var fc := _chip(K.L("Fight!", t.fb, 13, t.bg.fill2 if not _fight_chip_on else t.text), _fight_pick, not _fight_chip_on)
@@ -4435,7 +4448,8 @@ func _roster_flip(key: String, year: String) -> void:
 
 # kind: "" your own token, "plain" a coloured one, else a monster's key.
 # year: a monster's stat block year ("" or "all": the table's).
-func _place_token(kind: String, year := "") -> void:
+# extra: fields of its own (an NPC's name and id: ui/npc_page.gd).
+func _place_token(kind: String, year := "", extra := {}) -> void:
 	var toks := _tokens()
 	var sq := _square_at(size / 2) if _place_at == null else Vector2i(_place_at)
 	_place_at = null
@@ -4445,7 +4459,9 @@ func _place_token(kind: String, year := "") -> void:
 		taken[Vector2i(int(x.c), int(x.r))] = true
 	while taken.has(sq):
 		sq.x += 1
-	toks.append(_token_for(kind, year, sq, toks))
+	var tk := _token_for(kind, year, sq, toks)
+	tk.merge(extra, true)
+	toks.append(tk)
 	_sel = toks.size() - 1
 	_changed()
 	_show_token_bar()
@@ -5417,6 +5433,7 @@ func _net_changed() -> void:
 		_table_menu()
 	_put_bar(_bar.get_index() if is_instance_valid(_bar) else -1)
 	LootPage.follow(self)  # no longer the DM (the host gave it to someone else): the loot page shuts
+	NpcPage.follow(self)  # and the NPCs
 	if not _table_open:
 		_check_table_year()
 

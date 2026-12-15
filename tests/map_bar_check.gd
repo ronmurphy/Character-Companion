@@ -187,7 +187,7 @@ func _run() -> void:
 	var pop: Control = mv._pop_node
 	var rows: Array = pop.find_children("*", "Label", true, false).map(func(l): return l.text) if is_instance_valid(pop) else []
 	var order: Array = rows.filter(func(x): return x in mv.LEAVE)
-	ok("••• lists what left, in the order they leave, each with its line", rows.size() >= 4 and rows[0] == "Loot" and rows[1] == "this map's loot tables" and rows[2] == "All targets" and order == mv.LEAVE.filter(func(x): return x in order), rows)
+	ok("••• lists what left, in the order they leave, each with its line", rows.size() >= 4 and rows[0] == "Loot" and rows[1] == "this map's loot tables" and rows[2] == "NPCs" and rows[3] == "the people on this map" and rows[4] == "All targets" and order == mv.LEAVE.filter(func(x): return x in order), rows)
 	net.show_aims("")
 	_tap(_chip_of(pop.find_children("*", "Label", true, false).filter(func(l): return l.text == "All targets")[0]))
 	await _frames()
@@ -260,7 +260,7 @@ func _tour_checks(home: Control, mv: Control) -> void:
 	var marks: Array = tu.steps.map(func(s): return str(s[0])) if tu != null else []
 	# Fight! is off the bar while a fight is on (one is, here).
 	# Loot is in ••• in a fight (lit there), Ask on the fight's rail; no Prep | Play while it's on.
-	ok("tour: the DM's map part: the map chip, + Token, Tools, Loot, Ask, Play together (no Fight! nor Prep | Play in a fight)", marks == ["maps", "token", "tools", "loot", "dm_ask", "together"], marks)
+	ok("tour: the DM's map part: the map chip, + Token, Tools, Loot, NPCs, Ask, Play together (no Fight! nor Prep | Play in a fight)", marks == ["maps", "token", "tools", "loot", "npcs", "dm_ask", "together"], marks)
 	if tu == null:
 		return
 	var lit := []
