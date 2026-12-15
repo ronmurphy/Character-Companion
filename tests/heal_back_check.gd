@@ -53,7 +53,7 @@ func _initialize() -> void:
 	net._heal_back_in("h1")
 	ok("2. the DM's Undo: the action back, out of the roll lock", net.my_turn().action == false and int(net.turn.get("rolls", 0)) == 0 and not ("Cure Wounds" in net.turn.did), net.turn)
 	ok("2. …and the slot", int(ch.spellSlots.standard[0].used) == 0, ch.spellSlots)
-	ok("2. a second Undo of the same heal gives nothing more", (func(): net._heal_back_in("h1"); return int(ch.spellSlots.standard[0].used) == 0 and not net.heal_spent.has("h1")).call())
+	ok("2. a second Undo of the same heal gives nothing more", (func(): net._heal_back_in("h1"); return int(ch.spellSlots.standard[0].used) == 0 and not net.heal_spent().has("h1")).call())
 
 	# A bonus-action heal (Healing Word): the bonus action back.
 	Play.cast(ch, 1)
@@ -84,10 +84,26 @@ func _initialize() -> void:
 	net.heal_spent_keep(gid, "Cure Wounds", Play.last_spent.duplicate(), "action")
 	ok("4. a slot spent", int(ch.spellSlots.standard[0].used) == 1)
 	net.fix_heal(gid)
-	ok("4. the DM's Undo: the slot back on the caster's device (the healed one marks it undone)", int(ch.spellSlots.standard[0].used) == 0 and not net.heal_spent.has(gid), [net.log_entry(gid), ch.spellSlots])
+	ok("4. the DM's Undo: the slot back on the caster's device (the healed one marks it undone)", int(ch.spellSlots.standard[0].used) == 0 and not net.heal_spent().has(gid), [net.log_entry(gid), ch.spellSlots])
 	var gid2: String = net.send_heal("dev-eri", {"from": "The DM", "to": "Eri", "what": "healing", "n": 4})
 	net.heal_spent_keep(gid2, "x", {}, "action")
 	net.fix_heal(gid2)
-	ok("4. the DM's own heal: nothing sent back", net.heal_spent.has(gid2))
+	ok("4. the DM's own heal: nothing sent back", net.heal_spent().has(gid2))
+
+	# ---- 5. Codex's review (2026-12-15): kept with the character, cleared by a rest, a self heal ----
+	Play.cast(ch, 0)
+	net.heal_spent_keep("h5", "Cure Wounds", Play.last_spent.duplicate(), "action")
+	ok("5. kept in the character's state (an app restart keeps it)", (ch.state.get("healSpent", {}) as Dictionary).has("h5"), ch.state)
+	Play.short_rest(ch)
+	ok("5. a rest clears it: an old heal's Undo can't give back a later slot", not (ch.state.get("healSpent", {}) as Dictionary).has("h5"))
+	ch.spellSlots.standard[0].used = 0
+	for i in 12:
+		net.heal_spent_keep("k%d" % i, "x", {}, "")
+	ok("5. only the last 10", net.heal_spent().size() == 10 and net.heal_spent().has("k11") and not net.heal_spent().has("k0"))
+	ok("5. a heal on yourself keeps your device", str(net.log_entry(net.heal_said("Cure Wounds", 5, 10, 20)).get("from_dev", "")) == me)
+	ok("5. so does one told to an away player", str(net.log_entry(net.heal_told("dev-x", {"from": "Holt", "to": "Kas", "what": "Cure Wounds", "n": 5})).get("from_dev", "")) == me)
+	var hb := {"t": "heal_back", "id": "zz"}
+	net._relay_or_wait("dev-away", me, hb)
+	ok("5. a give-back for a device that's away waits for it", (net._note_wait.get("dev-away", []) as Array).size() == 1, net._note_wait)
 	print("heal_back: %d failed" % failed)
 	quit(1 if failed else 0)

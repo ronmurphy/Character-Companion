@@ -367,7 +367,7 @@ func hurt_said(h: Dictionary) -> String:
 func heal_said(what: String, n: int, hp: int, hp_max: int, got := -1, saves := [], beast := false, rolls := []) -> String:
 	var id := new_id()
 	var e := {"id": id, "k": "heal", "who": char_name(ch), "to": char_name(ch), "what": what, "n": n, "got": got if got >= 0 else n,
-		"hp": hp, "hp_max": hp_max, "to_dev": device_id(), "at": Time.get_unix_time_from_system()}
+		"hp": hp, "hp_max": hp_max, "to_dev": device_id(), "from_dev": device_id(), "at": Time.get_unix_time_from_system()}
 	_heal_rolls(e, {"rolls": rolls})
 	if beast:
 		e["beast"] = true
@@ -382,7 +382,7 @@ func heal_said(what: String, n: int, hp: int, hp_max: int, got := -1, saves := [
 func heal_told(device: String, g: Dictionary) -> String:
 	var id := new_id()
 	var e := {"id": id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
-		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "told": true, "at": Time.get_unix_time_from_system()}
+		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "from_dev": device_id(), "told": true, "at": Time.get_unix_time_from_system()}
 	_heal_rolls(e, g)
 	log_put(e)
 	return id
@@ -458,21 +458,34 @@ func fix_heal(id: String) -> void:
 	if str(e.get("from_dev", "")) != "" and str(e.get("who", "")) != "The DM":
 		_route(str(e.from_dev), {"t": "heal_back", "id": id})
 
-# On the caster's device, this session only: heal id → what casting it spent (core/play.gd
-# last_spent), the turn it was cast in and with what (action, bonus), for heal_back.
-var heal_spent := {}
+# On the caster's device, kept with the character (state.healSpent, so an app restart keeps it;
+# Codex's review, 2026-12-15): heal id → what casting it spent (core/play.gd last_spent), the turn
+# it was cast in and with what (action, bonus), for heal_back. The last 10; a rest clears them
+# (core/play.gd short_rest, long_rest: what they spent may be back already).
+func heal_spent() -> Dictionary:
+	if ch.is_empty():
+		return {}
+	var st: Dictionary = load("res://core/play.gd")._state(ch)
+	if not (st.get("healSpent") is Dictionary):
+		st["healSpent"] = {}
+	return st.healSpent
 
 func heal_spent_keep(id: String, what: String, spent: Dictionary, with_turn: String) -> void:
-	if id == "":
+	var hs := heal_spent()
+	if id == "" or ch.is_empty():
 		return
-	heal_spent[id] = {"what": what, "spent": spent.duplicate(), "turn": with_turn, "key": str(turn.get("key", "")) if is_my_turn() else ""}
+	hs[id] = {"what": what, "spent": spent.duplicate(), "turn": with_turn, "key": str(turn.get("key", "")) if is_my_turn() else ""}
+	while hs.size() > 10:
+		hs.erase(hs.keys()[0])
+	_saved()
 
 # The DM took back a heal this player cast: its slot (or use) back, and the action or bonus action
 # too while it's still the turn it was cast in. Out of the turn lock's rolls as well, so the spell can
 # be cast again, at someone else or rolled again, as the DM says.
 func _heal_back_in(id: String) -> void:
-	var r: Dictionary = heal_spent.get(id, {})
-	heal_spent.erase(id)
+	var hs := heal_spent()
+	var r: Dictionary = hs.get(id, {})
+	hs.erase(id)
 	if r.is_empty() or ch.is_empty():
 		return
 	var back := []
@@ -1055,7 +1068,7 @@ func _route(device: String, m: Dictionary) -> void:
 # who's away (their phone asleep), like a note, and comes when they're back (let_in).
 func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
-	var waits: bool = (str(m.get("t", "")) == "hit" and m.get("h") is Dictionary and m.h.get("ask", false) == true) or str(m.get("t", "")) in ["buff", "buff_end"]
+	var waits: bool = (str(m.get("t", "")) == "hit" and m.get("h") is Dictionary and m.h.get("ask", false) == true) or str(m.get("t", "")) in ["buff", "buff_end", "heal_fix", "heal_back"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			if waits and peers[id].get("away", false):
@@ -1063,7 +1076,8 @@ func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 			_send_to(peers[id], out)
 			return
 	# A spell on them (buff, buff_end) waits too, like a note: their phone asleep when Bless was cast
-	# still gets it (and its end) when it's back.
+	# still gets it (and its end) when it's back. So does the DM's Undo of a heal (heal_fix: the HP
+	# go again; heal_back: the caster's slot back; Codex's review, 2026-12-15).
 	if waits:
 		if not _note_wait.has(to):
 			_note_wait[to] = []

@@ -3469,7 +3469,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			var gl := str(gv.line)
 			# One other player or creature: the DM's Undo of it gives back the slot and the action
 			# (core/table_net.gd heal_back). Several (Mass Cure Wounds): one slot for all, kept spent.
-			if neth != null and heal_to.size() == 1 and str(tg.get("kind", "")) in ["player", "token"]:
+			if neth != null and heal_to.size() == 1 and str(tg.get("kind", "")) in ["player", "token", "me", "other"]:
 				neth.heal_spent_keep(str(gv.get("id", "")), str(sp.name), spent, "bonus" if ct.contains("bonus") else ("" if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") else "action"))
 			if hx == "all":
 				gl = gl.replace("+999 HP", "all their hit points")  # Power Word Heal: not a number

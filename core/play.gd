@@ -471,6 +471,7 @@ const NO_REST := "Not during a fight. A short rest takes an hour and a long rest
 
 # Short rest: pact slots and short-rest uses come back. Returns what items regained.
 static func short_rest(ch: Dictionary) -> Array:
+	_state(ch).erase("healSpent")  # a DM's Undo of a heal from before gives nothing back (core/table_net.gd heal_spent)
 	Effects.rest(ch, false)
 	ItemPlay.rest(ch, false)  # what lasts an hour or less, and the switches
 	for t in trackers(ch):
@@ -481,6 +482,7 @@ static func short_rest(ch: Dictionary) -> Array:
 # Long rest: all hit points, every slot and use (dawn ones too), and half the hit dice
 # (at least one), largest dice first. Temporary HP and death saves are cleared.
 static func long_rest(ch: Dictionary) -> Array:
+	_state(ch).erase("healSpent")
 	Effects.rest(ch, true)
 	ItemPlay.rest(ch, true)
 	ItemSpells.rest(ch)  # once a dawn: back
