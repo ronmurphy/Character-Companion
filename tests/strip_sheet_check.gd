@@ -192,9 +192,10 @@ func _upright(ch: Dictionary, at: int) -> void:
 	scr.add_child(card)  # after the map, as main.gd keeps the turn order
 	await process_frame
 	m.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	m.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)  # Android 16 sends each Back twice in one frame
 	await process_frame
 	var leave_up := func(): return m.pops().find_children("*", "Label", true, false).any(func(l): return str(l.text).begins_with("Leave"))
-	ok("upright: Back closes the turn order's card over the map first", not is_instance_valid(card) and leave_up.call())
+	ok("upright: Back (twice in a frame, as Android 16 sends it) closes the turn order's card over the map, only that", not is_instance_valid(card) and leave_up.call())
 	m.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	ok("upright: …then Leave?, the map stays", not leave_up.call() and is_instance_valid(m) and not m.is_queued_for_deletion())

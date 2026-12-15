@@ -44,7 +44,7 @@ func _exit_tree() -> void:
 	get_tree().quit_on_go_back = _quit_back
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and load("res://ui/back_rule.gd").once(self):  # Android 16 sends it twice
 		_finish({"cancel": true})
 
 # The spell's reach in feet: Touch 5, Self 0 (you only), else its range (60 when it says none).

@@ -128,6 +128,7 @@ func _initialize() -> void:
 
 	# ---- 5. nothing open ----
 	ok("5. nothing open, no table: Back closes the app, as before", _press() == true)
+	await _frames()
 	net.role = "host"
 	ok("5. nothing open, hosting a table: the app stays", _press() == false)
 	await _frames(2)
@@ -151,6 +152,7 @@ func _initialize() -> void:
 	# ---- 7. a window opening in the same frame as a Back (Antigravity, 1A and 1B) ----
 	# 1A: at a table, Back; the Map screen opens that frame (a join request opens it). Back on the Map
 	# screen must not close the app when the map closes.
+	await _frames()
 	net.role = "host"
 	_press()
 	var map7 := Control.new()
@@ -270,6 +272,30 @@ func _initialize() -> void:
 		ok("12. %s.gd: Back closes it" % f, "back_rule.gd\").claim(" in FileAccess.get_file_as_string("res://ui/%s.gd" % f))
 	for f in ["save_ask", "opp_card"]:
 		ok("12. %s.gd: Back leaves it up" % f, "back_rule.gd\").hold(self)" in FileAccess.get_file_as_string("res://ui/%s.gd" % f))
+
+	# ---- 13. Android 16 sends each Back twice in one frame (the emulator's log, 2026-12-14: the
+	# first closed "Take a rest", the second found nothing open and closed the app) ----
+	var a13 := Control.new()
+	BackRule.claim(a13, a13.queue_free)
+	root.add_child(a13)
+	var b13 := ColorRect.new()
+	b13.add_to_group("cc_popup")
+	root.add_child(b13)
+	await _frames()
+	var first13 := _press()
+	var second13 := _press()
+	await _frames(2)
+	ok("13. two Backs in one frame: the app stays", first13 == false and second13 == false)
+	ok("13. …and only the top window closed", not _live(b13) and _live(a13))
+	a13.queue_free()
+	await _frames(2)
+	first13 = _press()
+	second13 = _press()
+	ok("13. nothing open, no table, two in one frame: the app closes, as before", first13 == true and second13 == true)
+	await _frames()
+	ok("13. the rule and the windows with their own Back take one per frame",
+		"BackRule.once(self)" in FileAccess.get_file_as_string("res://ui/table_map.gd")
+		and ["hp_pad", "target_pick", "light_pick", "heal_pick", "wild_shape", "map_still", "tour"].all(func(f): return ".once(self)" in FileAccess.get_file_as_string("res://ui/%s.gd" % f)))
 
 	print("back_rule: %d failed" % fails)
 	quit(1 if fails else 0)

@@ -803,7 +803,7 @@ func _exit_tree() -> void:
 		get_tree().quit_on_go_back = _quit_back
 
 func _notification(what: int) -> void:
-	if _modal and what == NOTIFICATION_WM_GO_BACK_REQUEST:
+	if _modal and what == NOTIFICATION_WM_GO_BACK_REQUEST and load("res://ui/back_rule.gd").once(self):  # Android 16 sends it twice
 		_finish({"cancel": true})
 
 func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dictionary) -> void:

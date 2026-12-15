@@ -152,7 +152,7 @@ func _give_back() -> void:
 # Skipped just after: the engine looks at quit_on_go_back once this notification is through, and a skip
 # now would have put the app's "quit" back already (seen on the emulator: Back closed the app).
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _has_back and takes_back():
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _has_back and takes_back() and load("res://ui/back_rule.gd").once(self):
 		skip.call_deferred()
 
 # Back is the tour's (a skip), except while it has stepped aside for a pop-up: then the pop-up (where

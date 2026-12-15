@@ -64,7 +64,7 @@ func _exit_tree() -> void:
 	get_tree().quit_on_go_back = _quit_back
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and load("res://ui/back_rule.gd").once(self):  # Android 16 sends it twice
 		queue_free()
 
 func _build(ch: Dictionary, net, rect: Rect2, after: Callable) -> void:

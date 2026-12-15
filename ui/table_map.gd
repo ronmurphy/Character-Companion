@@ -468,7 +468,7 @@ func _exit_tree() -> void:
 
 func _notification(what: int) -> void:
 	# Not while a question is up over it (who's it for, who's in it): Back cancels that one.
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and not BackRule.modal_up(get_tree()):
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and not BackRule.modal_up(get_tree()) and BackRule.once(self):
 		_back()
 
 # The window on top over the map closes first, as a tap beside it does: the sheet's question here

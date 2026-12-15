@@ -63,11 +63,27 @@ static func at_table(tree: SceneTree) -> bool:
 	var net = TableNet.running(tree)
 	return net != null and (str(net.role) != "" or net.in_fight())
 
+# Android 16 sends each Back twice in one frame (the emulator's log, 2026-12-14: the first closed
+# "Take a rest", the second found nothing open and closed the app; the phone has Android 16): a
+# handler takes the first only. true: this one's the first.
+static func once(n: Object) -> bool:
+	var f := Engine.get_process_frames()
+	if n.get_meta("cc_back_frame", -1) == f:
+		return false
+	n.set_meta("cc_back_frame", f)
+	return true
+
+var _keep := false  # this frame's answer, for Android 16's second Back
+
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_WM_GO_BACK_REQUEST or not is_inside_tree():
 		return
 	var tree := get_tree()
+	if not once(self):
+		tree.quit_on_go_back = not _keep
+		return
 	var keep := true
 	if not modal_up(tree) and tree.get_nodes_in_group("cc_back_self").is_empty():
 		keep = close_top(tree) or at_table(tree)
+	_keep = keep
 	tree.quit_on_go_back = not keep
