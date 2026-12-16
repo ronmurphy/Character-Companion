@@ -2462,7 +2462,8 @@ func _short_back() -> String:
 const NO_LONG_REST := "At 0 hit points there's no long rest: you need at least 1 hit point to start one. Be stabilized and healed first (a stable character at 0 HP gets 1 HP back after 1d4 hours: the DM can give it)."
 
 func _at_zero() -> bool:
-	return int(Rules.compute(ch).hitPoints.current) <= 0
+	var hp: Dictionary = Rules.compute(ch).hitPoints
+	return int(hp.max) > 0 and int(hp.current) <= 0  # no HP set up yet (max 0) isn't "at 0"
 
 func _finish_short_rest(st: Dictionary) -> void:
 	if _no_rest():

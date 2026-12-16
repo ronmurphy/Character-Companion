@@ -119,6 +119,15 @@ func _init() -> void:
 	said = str(r.get("content", [{}])[0].get("text", "")) if r.has("content") else str(r)
 	ok("at 0 HP: the agent's long rest is refused", r.get("isError", false) and said.contains("0 hit points"), said)
 	ch.state["damage"] = 0
+	# No hit points set up yet (max 0, e.g. no class): that isn't "at 0", so a long rest isn't refused.
+	var bare := {"name": "Kai", "identity": {"name": "Kai"}}
+	sh.ch = bare
+	ok("no HP set up (max 0): not 'at 0' for the rest card", not sh._at_zero())
+	sh.ch = ch
+	desk.ch = bare
+	r = Tools.run(desk, "propose_change", {"ops": [{"op": "rest", "kind": "long"}]})
+	ok("no HP set up (max 0): the agent's long rest isn't refused for 0 HP", not str(r).contains("0 hit points"), r)
+	desk.ch = ch
 	sh.free()
 	net.free()
 	quit(1 if fails else 0)

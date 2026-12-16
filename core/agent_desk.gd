@@ -442,7 +442,8 @@ static func _apply_op(c: Dictionary, o) -> String:
 		"rest":
 			if str(o.get("kind", "")) == "long":
 				# At least 1 hit point to start a long rest (SRD 5.1; ui/sheet.gd NO_LONG_REST).
-				if int(Rules.compute(c).hitPoints.current) <= 0:
+				var hp0: Dictionary = Rules.compute(c).hitPoints
+				if int(hp0.max) > 0 and int(hp0.current) <= 0:
 					return "at_zero_hp: no long rest at 0 hit points; be stabilized and healed first"
 				Play.long_rest(c)
 			elif str(o.get("kind", "")) == "short":
