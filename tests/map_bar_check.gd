@@ -299,6 +299,19 @@ func _tour_checks(home: Control, mv: Control) -> void:
 			lit.append(lit_now.call())
 	ok("tour: each step lit its chip, its card beside it; Done: gone, nothing waiting", lit.size() == marks.size() and lit.all(func(x): return x) and Tour.running(self) == null and DmDock.pref(Tour.PENDING, "x") == "", lit)
 
+	# Run the game at a hosted table goes straight to the map (the gauntlet, 2026-12-15): the DM page's
+	# part, with its Maps row nowhere, gives way to the map's.
+	DmDock.set_pref(Tour.PENDING, "dm_home")
+	Tour.opened(self, "dm_home", mv.t)
+	await create_timer(1.0).timeout
+	await _frames()
+	tu = Tour.running(self)
+	ok("tour: the DM page's part on the map gives way to the map's", tu != null and tu.part == "dm_map" and tu.steps.size() == marks.size() and not tu.steps.any(func(s): return str(s[0]) == "dm_maps"),
+		[tu.part if tu != null else "none", tu.steps.size() if tu != null else -1])
+	if tu != null:
+		tu.skip()
+	await _frames()
+
 	# A phone upright: the buttons that went into ••• are lit there, "In •••, …", and not tapped through.
 	await _resize(home, 412, 915)
 	DmDock.set_pref(Tour.PENDING, "dm_map")

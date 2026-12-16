@@ -55,7 +55,7 @@ const PARTS := {
 	"gear_dm": [
 		["gear", "One more: Settings, for dice, sounds, and whether a monster's turn asks who it attacks. Show me around, in here, starts the tour again.", false, "go"]],
 	"dm_home": [
-		["dm_maps", "Maps: your maps, with the monsters and the fight on them. Tap it.", true, "go"]],
+		["dm_maps", "Maps: your maps, with the monsters and the fight on them. Tap it.", false, "go"]],
 	"dm_map": [
 		["new_map", "No map yet. Map from a photo: photograph the table's map and straighten it, and the grid goes over it. The rest of the tour comes when your first map opens.", false, "go"],
 		["maps", "Your maps: switch between them here, or add one from a photo.", false, ""],
@@ -262,6 +262,12 @@ func _part(which: String) -> void:
 		steps = steps.filter(func(s): return str(s[0]) == "new_map")  # no map yet: that, the rest later
 	at = 0
 	if steps.is_empty():
+		# Its screen isn't up, the next part's is (the gauntlet, 2026-12-15: at a hosted table, Run
+		# the game went straight to the map, and the DM page's step showed over it): that part now.
+		var nx := str(AFTER.get(which, ""))
+		if nx != "" and (PARTS.get(nx, []) as Array).any(func(x): return _find(str(x[0])) != null):
+			_part(nx)
+			return
 		_done()
 	else:
 		_show()

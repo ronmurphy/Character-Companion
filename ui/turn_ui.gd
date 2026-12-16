@@ -2612,6 +2612,10 @@ func _attack_list(weapons := false) -> void:
 	# gauntlet, 2026-12-15: Holt's second swing offered Fire Bolt), a swing after a cantrip, a second
 	# cantrip (core/table_net.gd _cantrip_block); Eldritch Blast's next beam stays.
 	var left_out := ""
+	var ends := ""  # a cantrip now ends the Attack action begun: the swings it leaves
+	var tu0: Dictionary = net.my_turn()
+	var used0 := int(tu0.get("attacks", 0))
+	var k0: int = net.per_action() if not tu0.is_empty() else 1
 	if sh != null:
 		for a in sh.s.get("attacks", []):
 			var why: String = net.act_block("attack", sh._beams(a), a) if not a.has("off") else ""
@@ -2620,6 +2624,12 @@ func _attack_list(weapons := false) -> void:
 			if why != "":
 				left_out = why if left_out == "" else left_out
 				continue
+			# Action Surge, a swing made, then a cantrip (the downside of 2026-12-15): the cantrip takes
+			# the next whole action, and this one's other swings go; said before, not found out after.
+			if str(a.get("kind", "")) == "spell" and ends == "" and used0 % k0 != 0 and not Play.cantrip_swings(ch) \
+					and not (str(tu0.get("cantrip", "")) == str(a.get("name", "")) and int(tu0.get("cantrip_rolls", 0)) < int(tu0.get("cantrip_n", 1))):
+				var gone := k0 - used0 % k0
+				ends = "A spell now uses your second action, and %s in this one %s lost." % (["the swing left", "is"] if gone == 1 else ["the %d swings left" % gone, "are"])
 			var go := func(x: Dictionary):
 				_close_pop()
 				sh.rail_attack(x)
@@ -2632,6 +2642,8 @@ func _attack_list(weapons := false) -> void:
 	var body: Array = [flow]
 	if left_out != "":
 		body.append(K.L(left_out, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if ends != "":
+		body.append(K.L(ends, t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var tg: Dictionary = net.my_target()
 	var tl := K.L("Target: %s  ·  change" % str(tg.get("name", "")) if not tg.is_empty() else "Target: you pick when you attack", t.fb, 14, t.accent)
 	tl.mouse_filter = Control.MOUSE_FILTER_STOP

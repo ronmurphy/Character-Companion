@@ -2570,7 +2570,13 @@ func cantrip_used(a: Dictionary, beams: int) -> void:
 
 # Attacks this turn: Extra Attack's, doubled by Action Surge, plus the DM's.
 func attacks_allowed() -> int:
-	var id := str(ch.get("id", "")) if ch is Dictionary else ""
+	# Kept for the character as it is: a level up (Extra Attack at 5) or a feature added makes it anew.
+	var id := ""
+	if ch is Dictionary:
+		var lv := 0
+		for c in (ch.get("classes", []) if ch.get("classes") is Array else []):
+			lv += int(c.get("level", 0)) if c is Dictionary else 0
+		id = "%s|%d|%d" % [str(ch.get("id", "")), (ch.features as Array).size() if ch.get("features") is Array else 0, lv]
 	if _act_kit.is_empty() or _act_kit_for != id:
 		_act_kit = Fight.turn_kit(ch, load("res://core/engine.gd").compute(ch)) if ch is Dictionary and not ch.is_empty() else Fight.turn_kit({}, {})
 		_act_kit_for = id

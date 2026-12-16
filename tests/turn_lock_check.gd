@@ -175,6 +175,15 @@ func _initialize() -> void:
 	sh._turn_used("attack", fb)
 	net.my_turn()["hasteAtk"] = true
 	ok("Haste after Fire Bolt: one Longsword swing, no second Fire Bolt", net.act_block("attack", 0, sw) == "" and net.act_block("attack", 0, fb) != "", [net.act_block("attack", 0, sw), net.act_block("attack", 0, fb)])
+	# A level up mid-session (2026-12-16: the attacks were kept per character id, never made anew):
+	# Extra Attack gained counts at once.
+	var keep: Array = net.ch.features
+	net.ch.features = [{"name": "Action Surge"}]
+	net.ch.classes = [{"name": "Fighter", "level": 4}]
+	var at4: int = net.per_action()
+	net.ch.features = keep
+	net.ch.classes = [{"name": "Fighter", "level": 5}]
+	ok("a level up to 5 mid-session: Extra Attack's two attacks at once", at4 == 1 and net.per_action() == 2, [at4, net.per_action()])
 	sh.queue_free()
 	print("turn lock: %s" % ("ok" if fails == 0 else "%d failed" % fails))
 	quit(1 if fails else 0)

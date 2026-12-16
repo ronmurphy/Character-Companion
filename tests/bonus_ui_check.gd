@@ -309,6 +309,27 @@ func _run() -> void:
 	ui.attack_now()
 	eq("not your turn: it doesn't", _label(ui, "Attack with…") != null, false)
 
+	# Action Surge, one swing, then a cantrip: the list says first that it ends this Attack action
+	# (the downside of 2026-12-15: the swing left went without a word).
+	var sg: Dictionary = tw.duplicate(true)
+	sg.features = (sg.get("features", []) as Array) + [{"name": "Extra Attack"}, {"name": "Action Surge"}]
+	s = await setup(sg)
+	net = s[0]
+	ui = s[1]
+	kept[0].s.attacks.append({"name": "Fire Bolt", "kind": "spell", "toHit": 5})
+	net.turn_use("surge", "Action Surge")
+	net.turn_use("attack")
+	ui._attack_list()
+	var lost_line := "A spell now uses your second action, and the swing left in this one is lost."
+	eq("Surge, one swing: Fire Bolt offered, and the swing it costs said", [_label(ui, "Fire Bolt · +5") != null, _label(ui, lost_line) != null], [true, true])
+	ui._close_pop()
+	await process_frame
+	net.turn_use("attack")
+	ui._attack_list()
+	eq("…after the Attack action's two swings: nothing lost, nothing said", [_label(ui, "Fire Bolt · +5") != null, _label(ui, lost_line) != null], [true, false])
+	ui._close_pop()
+	await process_frame
+
 	# Use an object ›: the pack's gear (core/gear_use.gd; 2026-12-11, the user's pick A).
 	var GearUse = load("res://core/gear_use.gd")
 	var gu: Dictionary = kh.duplicate(true)
