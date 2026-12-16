@@ -11,6 +11,7 @@ const HealTo := preload("res://core/heal_to.gd")
 const MapView := preload("res://ui/map_view.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const Themes := preload("res://ui/themes.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
 
 var fails := 0
 
@@ -114,6 +115,15 @@ func _run() -> void:
 	ok("died in round 3 of this fight: kept", net.ch.state.get("died", {}).get("round", 0) == 3 and str(net.ch.state.died.fight) == "f1", net.ch.state.get("died"))
 	net._died_watch("")
 	ok("alive: forgotten", not net.ch.state.has("died"))
+	# The DM's Undo keeps when they died, so Revivify's minute doesn't start again (Codex's review).
+	net.ch = _dead()
+	net.ch.state["died"] = {"fight": "f1", "round": 3, "at": 100.0}
+	net._revive_in("Holt", "Revivify")
+	rid = net.last_revive(net.device_id())
+	ok("revived: when they died, gone", Play.death_state(net.ch) == "" and not net.ch.state.has("died"))
+	net._revive_fix_in(rid)
+	net._died_watch("dead")
+	ok("…the DM's Undo: dead again, still died in round 3", Play.death_state(net.ch) == "dead" and int(net.ch.state.get("died", {}).get("round", 0)) == 3, net.ch.state.get("died"))
 
 	# The caster's list (ui/turn_ui.gd revive): Eri died two rounds ago, Kip fourteen.
 	var me: String = net.device_id()
@@ -142,6 +152,39 @@ func _run() -> void:
 	who = tu._pop.find_child("ReviveWho", true, false) if tu._pop != null else null  # the new card, not the one closing
 	ok("Raise Dead: Kip too (no minute)", who != null and who.find_child("Revive_devK", true, false) != null)
 	tu._close_pop()
+	ok("Revivify, Eri in time: cast", tu.revive_why_not("Revivify") == "")
+	# Only Kip, too late: Revivify isn't cast (the slot kept), and says why; Raise Dead is (Codex's review).
+	var holt := {"id": "p1", "name": "Holt", "dev": me}
+	net.fight = {"on": true, "id": "f1", "round": 17, "cur": "p1", "list": [holt, {"id": "p3", "name": "Kip", "dev": "devK", "ds": {"state": "dead", "fail": 3, "died": 3}}]}
+	ok("only Kip, too late: Revivify not cast, said why", tu.revive_why_not("Revivify") == "Too late for Revivify: Kip (died 14 rounds ago).", tu.revive_why_not("Revivify"))
+	ok("…Raise Dead: cast", tu.revive_why_not("Raise Dead") == "")
+	# Died outside this fight (no round): can be picked, and the card says the DM decides.
+	net.fight = {"on": true, "id": "f1", "round": 17, "cur": "p1", "list": [holt, {"id": "p2", "name": "Eri", "dev": "devE", "ds": {"state": "dead", "fail": 3}}]}
+	ok("Eri died outside this fight: Revivify cast", tu.revive_why_not("Revivify") == "")
+	tu.revive("Revivify")
+	ok("…a chip, and the DM says if it was within a minute", tu._pop != null and tu._pop.find_child("Revive_devE", true, false) != null
+		and tu._pop.find_children("*", "Label", true, false).any(func(l): return str(l.text).begins_with("Eri died outside this fight: only if it was within a minute")))
+	tu._close_pop()
+	# Real dice for initiative: the −4 back from the dead is taken off, as the app's own roll does.
+	RollPad.set_real_dice(true)
+	tu.ch["state"] = {"backMinus": 4}
+	var card: Control = tu._ask_card({"id": "p1", "name": "Holt"})
+	root.add_child(card)
+	var enter: Array = card.find_children("*", "Label", true, false).filter(func(l): return str(l.text) == "Enter my roll")
+	var chip: Node = enter[0] if enter.size() else null
+	while chip != null and chip.gui_input.get_connections().is_empty():
+		chip = chip.get_parent()
+	if chip != null:
+		tap(chip)
+	await process_frame
+	var pads: Array = root.get_children().filter(func(n): return n.get_script() == RollPad)
+	ok("real dice, back from the dead: initiative's bonus −4 on the pad", pads.size() == 1 and int(pads[0].bonus) == -4, pads.map(func(n): return n.bonus))
+	for pd in pads:
+		pd.done.emit({"cancel": true})
+		pd.queue_free()
+	card.queue_free()
+	tu.ch.erase("state")
+	RollPad.set_real_dice(false)
 	net.fight = {"on": true, "id": "f1", "round": 17, "cur": "p1", "list": [{"id": "p1", "name": "Holt", "dev": me}]}
 	ok("nobody dead: not cast", tu.revive_why_not() == "Nobody at the table is dead.")
 	# Between fights: as their device told the table (the token's ds).

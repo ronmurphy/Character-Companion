@@ -3409,11 +3409,11 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		return
 	# Spare the Dying with nobody it can reach in the fight: not cast, the action kept (the user,
 	# 2026-12-15: "don't you need to be beside a player at 0 hp").
-	# Revivify and the like at a table with nobody dead: not cast (ui/turn_ui.gd revive_why_not).
+	# Revivify and the like with nobody dead it can reach in time: not cast (ui/turn_ui.gd revive_why_not).
 	if not Play.revive_spell(str(sp.name)).is_empty() and is_inside_tree():
 		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
 			if tu.has_method("revive_why_not"):
-				var why_r: String = tu.revive_why_not()
+				var why_r: String = tu.revive_why_not(str(sp.name))
 				if why_r != "":
 					_toast(sp.name, why_r + " It isn't cast.", "")
 					return

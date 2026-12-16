@@ -1119,9 +1119,21 @@ func _ask_card(me: Dictionary) -> Control:
 		var total := int(r.d) + bonus - int(r.minus)
 		net.fight_op({"op": "init", "id": str(me.id), "total": total, "d": int(r.d)})
 		net.say("init", "Initiative: d20 (%s) %s %d = %d" % [", ".join(r.dice.map(func(x): return str(x))), "+" if bonus >= 0 else "−", absi(bonus), total], 5)
+	# Real dice: what the app's own roll would count too (Codex's review, 2026-12-16): advantage or
+	# disadvantage, and a penalty (back from the dead, 2024's exhaustion) taken off the bonus.
 	var pad_roll := func():
-		var r: Dictionary = await RollPad.ask(get_tree(), t, "Initiative · %s" % str(me.name), "d20", bonus, "Roll two d20s and keep the higher (advantage)." if adv else "")
+		var fx: Dictionary = Play.d20_effects(ch, "init", "dex", "", {"adv": c.get("initiative", {}).get("advFrom", []) if c.get("initiative") is Dictionary else []})
+		var a: bool = fx.adv.size() > 0
+		var d: bool = fx.dis.size() > 0
+		var note := ""
+		if a != d:
+			note = "%s: roll two d20s and keep the %s. (%s)" % ["Advantage" if a else "Disadvantage", "higher" if a else "lower", ", ".join(fx.adv if a else fx.dis)]
+		if int(fx.minus) > 0:
+			note += (" " if note != "" else "") + "−%d for %s, taken off already." % [int(fx.minus), str(fx.minus_why)]
+		var r: Dictionary = await RollPad.ask(get_tree(), t, "Initiative · %s" % str(me.name), "d20", bonus - int(fx.minus), note)
 		if r.has("n"):
+			if Play.next_roll(ch) != "":
+				Play.set_next_roll(ch, "")  # the one-roll advantage or disadvantage, used up (as Play.roll_d20)
 			net.fight_op({"op": "init", "id": str(me.id), "total": int(r.total), "d": int(r.n), "real": true})
 		elif r.has("app"):
 			app_roll.call()
@@ -1723,29 +1735,21 @@ func revive(spell: String) -> bool:
 	if net == null or str(net.role) == "":
 		return false
 	var r: Dictionary = Play.revive_spell(spell)
-	var dead := dead_players()
-	if dead.is_empty():
+	if dead_players().is_empty():
 		return false
+	var who := _revive_who(spell)
 	var flow := HFlowContainer.new()
 	flow.name = "ReviveWho"
 	flow.add_theme_constant_override("h_separation", int(6 * K.S))
 	flow.add_theme_constant_override("v_separation", int(6 * K.S))
-	var far := []
-	var late := []
-	for e in dead:
-		var nm := str(e.get("name", "?"))
-		var why := _out_of_reach(e, 5, false)
-		if why != "":
-			far.append("%s (%s)" % [nm, why])
-			continue
+	var unsure := []
+	for e in who.ok:
 		var sub := ""
-		if r.has("rounds") and net.in_fight() and int(e.get("died", 0)) > 0:
-			var ago := int(net.fight.get("round", 0)) - int(e.died)
-			if ago > int(r.rounds):
-				late.append("%s (died %d rounds ago)" % [nm, ago])
-				continue
+		if int(e.get("died", 0)) > 0:
 			sub = " · died in round %d" % int(e.died)
-		var b := _chip(nm + sub, _revive_send.bind(str(e.get("dev", "")), str(r.get("name", spell))), true, 14)
+		elif r.has("rounds"):
+			unsure.append(str(e.get("name", "?")))
+		var b := _chip(str(e.get("name", "?")) + sub, _revive_send.bind(str(e.get("dev", "")), str(r.get("name", spell))), true, 14)
 		b.name = "Revive_" + str(e.get("dev", ""))
 		flow.add_child(b)
 	var back := "all their hit points" if int(r.get("hp", 1)) < 0 else "1 hit point"
@@ -1757,19 +1761,55 @@ func revive(spell: String) -> bool:
 	var body: Array = [K.L(note, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]
 	if flow.get_child_count():
 		body.append(flow)
-	if late.size():
-		body.append(K.L("Too late for %s: %s. Raise Dead still can." % [str(r.get("name", spell)), ", ".join(late)], t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	if far.size():
-		body.append(K.L("Out of reach: %s." % ", ".join(far), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	# Died outside this fight (between fights, or before it began): the app can't tell how long ago
+	# in the game, so they can be picked; the DM says (and can take it back). Codex's review, 2026-12-16.
+	if unsure.size():
+		body.append(K.L("%s died outside this fight: only if it was within a minute. The DM can take it back." % ", ".join(unsure), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if who.late.size():
+		body.append(K.L("Too late for %s: %s. Raise Dead still can." % [str(r.get("name", spell)), ", ".join(who.late)], t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if who.far.size():
+		body.append(K.L("Out of reach: %s." % ", ".join(who.far), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	_popup("%s: who?" % str(r.get("name", spell)), body, [], false)
 	return true
 
-# Before such a spell is cast (ui/sheet.gd _cast): at a table with nobody dead, why it isn't
-# cast (the slot kept); "" otherwise.
-func revive_why_not() -> String:
+# Who `spell` can bring back now: {ok: the dead in a touch's reach and in time (dead_players'
+# entries), late: ["Kip (died 14 rounds ago)"], far: ["Eri (30 ft away)"]}.
+func _revive_who(spell: String) -> Dictionary:
+	var r: Dictionary = Play.revive_spell(spell)
+	var out := {"ok": [], "late": [], "far": []}
+	for e in dead_players():
+		var nm := str(e.get("name", "?"))
+		var why := _out_of_reach(e, 5, false)
+		if why != "":
+			out.far.append("%s (%s)" % [nm, why])
+			continue
+		if r.has("rounds") and net.in_fight() and int(e.get("died", 0)) > 0:
+			var ago := int(net.fight.get("round", 0)) - int(e.died)
+			if ago > int(r.rounds):
+				out.late.append("%s (died %d rounds ago)" % [nm, ago])
+				continue
+		out.ok.append(e)
+	return out
+
+# Before such a spell is cast (ui/sheet.gd _cast): why it isn't cast (the slot kept), "" when it
+# can be: nobody at the table dead, or (with the spell) nobody dead it can reach in time (Codex's
+# review, 2026-12-16: the slot was spent, then the list had nobody to pick).
+func revive_why_not(spell := "") -> String:
 	if net == null or str(net.role) == "":
 		return ""
-	return "Nobody at the table is dead." if dead_players().is_empty() else ""
+	if dead_players().is_empty():
+		return "Nobody at the table is dead."
+	if spell == "":
+		return ""
+	var who := _revive_who(spell)
+	if not who.ok.is_empty():
+		return ""
+	var why := []
+	if who.late.size():
+		why.append("Too late for %s: %s." % [str(Play.revive_spell(spell).get("name", spell)), ", ".join(who.late)])
+	if who.far.size():
+		why.append("Out of reach (a touch): %s." % ", ".join(who.far))
+	return " ".join(why)
 
 # The other players who are dead: those in this fight ({id, dev, name, died: the round, 0 unknown}),
 # then the others at the table, as their devices last told it (core/table_net.gd down_of).

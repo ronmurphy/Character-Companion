@@ -173,14 +173,15 @@ static func revive_spell(name: String) -> Dictionary:
 
 # Back to life by `spell` (a REVIVE name; another: 1 HP): awake, still lying where they fell (Prone),
 # death saves cleared, the spell's penalty on d20 tests. {} when the character isn't dead; else
-# {was: [damage, successes, fails, penalty] (the DM's Undo, unrevive), hp, minus}.
+# {was: [damage, successes, fails, penalty, died] (the DM's Undo, unrevive), hp, minus}.
 static func revive(ch: Dictionary, spell: String) -> Dictionary:
 	if death_state(ch) != "dead":
 		return {}
 	var r := revive_spell(spell)
 	var st := _state(ch)
 	var ds := death_saves(ch)
-	var was := [int(U.num(st.get("damage"))), int(ds.success), int(ds.fail), int(U.num(st.get("backMinus")))]
+	var was := [int(U.num(st.get("damage"))), int(ds.success), int(ds.fail), int(U.num(st.get("backMinus"))),
+		(st.get("died") as Dictionary).duplicate() if st.get("died") is Dictionary else {}]
 	var mx := int(Rules.compute(ch).hitPoints.max)
 	st["damage"] = 0 if int(r.get("hp", 1)) < 0 else maxi(0, mx - 1)
 	st["deathSaves"] = {"success": 0, "fail": 0}
@@ -191,11 +192,15 @@ static func revive(ch: Dictionary, spell: String) -> Dictionary:
 		st["backMinus"] = maxi(int(U.num(st.get("backMinus"))), int(r.minus))
 	return {"was": was, "hp": int(Rules.compute(ch).hitPoints.current), "minus": int(r.get("minus", 0))}
 
-# The DM took it back: dead again, as before (was: revive's).
+# The DM took it back: dead again, as before (was: revive's), when they died too (Revivify's minute
+# doesn't start again; Codex's review, 2026-12-16). Hit points or a heal since are gone with it: the
+# dead have none.
 static func unrevive(ch: Dictionary, was: Array) -> void:
 	if was.size() < 4:
 		return
 	var st := _state(ch)
+	if was.size() > 4 and was[4] is Dictionary and not (was[4] as Dictionary).is_empty():
+		st["died"] = (was[4] as Dictionary).duplicate()
 	st["damage"] = int(was[0])
 	st["deathSaves"] = {"success": clampi(int(was[1]), 0, 3), "fail": clampi(int(was[2]), 0, 3)}
 	if int(was[3]) > 0:
