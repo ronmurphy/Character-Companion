@@ -1,6 +1,6 @@
 # Item pictures
 
-Sheets 1–8 are done, the user's from Gemini, cut into `art/items/` on 2026-12-12 with
+Sheets 1–9 are done, the user's from Gemini, cut into `art/items/` on 2026-12-12 with
 `~/.config/plasmallm/tools/item-sheet-cut.py` (the background taken out, 256 px, transparent):
 sheets 1 and 2 (`art-source/weapons_1.jpeg`, `weapons_2.jpeg`) the weapons, a shield and a treasure
 chest; sheets 3–7 (`art-source/items_3.jpeg`…`items_7.jpeg`) for the loot claim: the armour and
@@ -120,7 +120,7 @@ Cut: `light-hammer war-pick net holy-symbol component-pouch wand rations watersk
 
 A magic weapon (Longsword, +1 and the like) has no picture of its own yet; it could use its weapon's, with a glow.
 
-### Sheet 9: gems and spell materials (to make; asked 2026-12-16)
+### Sheet 9: gems and spell materials (done: `art-source/items_9.jpeg`, cut 2026-12-16)
 
 The gems and costly materials the free rules' spells name (SRD 5.1 and 5.2): Revivify's diamond,
 Identify's pearl, Continual Flame's ruby dust and the rest, for the loot and, later, the DM's
