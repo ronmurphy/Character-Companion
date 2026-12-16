@@ -2347,9 +2347,10 @@ func _draw_token(c: Control, tk: Dictionary, at: Vector2, r: float, on: bool, fa
 	var rim: Color = t.accent if on else (Color(col, 0.95 * fade) if tex != null else Color(1, 1, 1, 0.9 * fade))
 	c.draw_polyline(ring, rim, (3.0 if on else (2.0 if tex != null else 1.5)) * K.S, true)
 
-# A player's token: "" (up), "down", "stable" or "dead": yours from your sheet; another player's
-# from the fight (every player sees it), else on the DM's device from their sheet. Worked out again only when that sheet's damage or saves change: tokens are
-# drawn every frame.
+# A player's token: "" (up), "down", "stable" or "dead": yours from your sheet; another player's on
+# the DM's device from their sheet, else from the fight or what their device last told the table
+# (core/table_net.gd down_of). A sheet's is worked out again only when its damage or saves change:
+# tokens are drawn every frame.
 var _pdown := {}  # "me" or the owner's device → [the sheet's damage and saves, the state]
 
 func _player_down(tk: Dictionary) -> String:
@@ -2361,13 +2362,14 @@ func _player_down(tk: Dictionary) -> String:
 		sh = ch if not TableNet.is_dm_profile(ch) else {}
 	elif is_inside_tree():
 		var net = TableNet.running(get_tree())
-		if net != null and net.in_fight():
-			# In a fight every player's device tells the others (core/table_net.gd _fight_tick).
-			for e in net.fight.get("list", []):
-				if str(e.get("dev", "")) == key:
-					return str(e.ds.get("state", "")) if e.get("ds") is Dictionary else ""
-		if net != null and net.is_dm():
+		if net == null or str(net.role) == "":
+			return ""
+		if net.is_dm():
 			sh = net.sheet_for(key)
+		if sh.is_empty():
+			# The fight they're in (the one on or one waiting), else as their device last told the
+			# table, between fights too (core/table_net.gd down_of; the user, 2026-12-16).
+			return net.down_of(key, tk)
 	if sh.is_empty():
 		return ""
 	var st = sh.get("state")
@@ -4061,6 +4063,7 @@ func _build_picker() -> Control:
 	chips.add_theme_constant_override("v_separation", int(6 * K.S))
 	v.add_child(chips)
 	var cr_row := K.HB(6)
+	cr_row.name = "CrRow"
 	cr_row.visible = false
 	v.add_child(cr_row)
 	# The map's roster (core/map_prep.gd; the user's idea as a DM, 2026-12-13, and my pick A of
@@ -4266,7 +4269,12 @@ func _build_picker() -> Control:
 				apply.call()))
 		# CR opens a row of ranges inside the picker (a PopupMenu couldn't be tapped on the
 		# tablet, 2026-12-07).
-		var flip := func(): cr_row.visible = not cr_row.visible
+		var flip := func():
+			cr_row.visible = not cr_row.visible
+			# The card grows (or shrinks) with the row (Antigravity's review, 2026-12-16), measured
+			# once the row is laid out.
+			await get_tree().process_frame
+			_pop_refit(v)
 		chips.add_child(_pick_chip("CR", int(f.cr) != 0, flip, true))
 		for c in cr_row.get_children():
 			c.queue_free()
@@ -4640,7 +4648,16 @@ func _card_scroll_to() -> void:
 		return
 	sc.scroll_vertical = int(_card_want.keep)
 	var res: Control = _card_rows.find_child("RollResult", true, false) if is_instance_valid(_card_rows) else null
-	if _card_want.new and res != null and res.is_inside_tree():
+	if not _card_want.new or res == null or not res.is_inside_tree():
+		_card_want = {}
+		return
+	# The rows move to the scroll a frame later; ensure_control_visible reads where they are, so
+	# it waits for that (Antigravity's review, 2026-12-16: on the same frame it added the scroll
+	# twice and put the answer above the card's top).
+	await get_tree().process_frame
+	if not is_same(sc, _card_scroll):
+		return  # built again meanwhile: that build puts it back (_card_want goes with it)
+	if is_instance_valid(sc) and is_instance_valid(res) and res.is_inside_tree():
 		sc.ensure_control_visible(res)
 	_card_want = {}
 

@@ -47,8 +47,34 @@ func _run() -> void:
 	ok("in a fight: Eri dead, Kip down, on another player's phone", [p._player_down({"name": "Eri", "owner": "eri-dev"}, net), p._player_down({"name": "Kip", "owner": "kip-dev"}, net)] == ["dead", "down"],
 		[p._player_down({"name": "Eri", "owner": "eri-dev"}, net), p._player_down({"name": "Kip", "owner": "kip-dev"}, net)])
 	ok("a monster's token isn't a player's", p._player_down({"name": "Goblin", "art": "goblin", "owner": "eri-dev"}, net) == "")
+	# The party split (Antigravity's review, 2026-12-16): Eri's fight waits while the DM runs another.
+	net.held = [net.fight]
+	net.fight = {"on": true, "id": "f2", "round": 1, "list": [{"id": "h1", "name": "Holt", "dev": "holt-dev"}]}
+	ok("Eri's fight waiting: still dead on the map", p._player_down({"name": "Eri", "owner": "eri-dev"}, net) == "dead", p._player_down({"name": "Eri", "owner": "eri-dev"}, net))
+	net.held = []
 	net.fight = {}
-	ok("no fight, not the DM: nothing to go by, as on the map sideways", p._player_down({"name": "Eri", "owner": "eri-dev"}, net) == "")
+	ok("no fight, nothing told: up", p._player_down({"name": "Eri", "owner": "eri-dev"}, net) == "")
+	# Between fights (the user, 2026-12-16: "keeping a dead player outside of combat marked as down is
+	# the right thing to do, so a healer can go to them"): as their device last told the table.
+	ok("no fight: dead as Eri's device told the table", p._player_down({"name": "Eri", "owner": "eri-dev", "ds": "dead"}, net) == "dead")
+	ok("no fight: Kip stable", p._player_down({"name": "Kip", "owner": "kip-dev", "ds": "stable"}, net) == "stable")
+	ok("a token's ds that isn't a state: up", p._player_down({"name": "Kip", "owner": "kip-dev", "ds": "x"}, net) == "")
+	# The host's own token, sent to the others: down as the host's sheet last was.
+	net.role = "host"
+	net._sent_me = {"ds": "down"}
+	var rec := {"map": "x.png", "tokens": [{"name": "Holt", "me": true, "id": "t1", "c": 0, "r": 0}]}
+	var sent: Array = net._tokens_for_guests(rec)
+	ok("the host's own token to the others: down, as last looked", sent.size() == 1 and str(sent[0].get("ds", "")) == "down" and str(sent[0].get("owner", "")) == net.device_id(), sent)
+	net._sent_me = {"ds": ""}
+	ok("…up again: no mark", not net._tokens_for_guests(rec)[0].has("ds"))
+	# The upright map's own token, read from this device's sheet: down at 0 HP.
+	var holt2 := {"id": "holt", "identity": {"name": "Holt"}, "classes": [{"name": "Fighter", "level": 1}], "abilities": {}, "items": [], "spells": [],
+		"hitPoints": {"max": 10}, "state": {"damage": 10}}
+	net.ch = holt2
+	ok("this device's own: down at 0 HP (sent to the table)", net.my_down() == "down", net.my_down())
+	net.ch = {}
+	net._sent_me = {}
+	net.role = "guest"
 	p.free()
 	net.role = ""
 	net.pics = {}

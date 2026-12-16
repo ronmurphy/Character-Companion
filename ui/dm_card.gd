@@ -735,9 +735,12 @@ static func _result(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dict
 	# A new answer (a roll, the dice being typed): the card scrolls to it (map_view._card_scroll_to;
 	# the gauntlet, 2026-12-15: on the big tablet Roll's answer landed below the screen, and a Roll
 	# looked like it did nothing).
-	var key := "t%d" % state.typing if state.typing >= 0 else "l%d" % str(state.lines).hash()
-	if str(state.get("shown", "")) != key:
-		state["shown"] = key
+	# New: lines set again (each answer is a new list, even with the same words: a second Roll out of
+	# reach) or typing begun again (after a Cancel); not the same answer drawn again (Antigravity's
+	# review, 2026-12-16: a hash of the words missed those).
+	if not is_same(state.get("shown_lines"), state.lines) or int(state.get("shown_typing", -2)) != int(state.typing):
+		state["shown_lines"] = state.lines
+		state["shown_typing"] = int(state.typing)
 		box.set_meta("new", true)
 	return box
 

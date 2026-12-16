@@ -175,6 +175,42 @@ func _initialize() -> void:
 	sh._turn_used("attack", fb)
 	net.my_turn()["hasteAtk"] = true
 	ok("Haste after Fire Bolt: one Longsword swing, no second Fire Bolt", net.act_block("attack", 0, sw) == "" and net.act_block("attack", 0, fb) != "", [net.act_block("attack", 0, sw), net.act_block("attack", 0, fb)])
+	# Antigravity's review, 2026-12-16: Action Surge's two actions, one of them not an attack.
+	net.fight.round = 10
+	net.turn_use("surge", "Action Surge")
+	net.turn_use("action", "Dash")
+	ok("Surge, Dash: Fire Bolt with the other action", net.act_block("attack", 0, fb) == "", net.act_block("attack", 0, fb))
+	sh._turn_used("attack", fb)
+	ok("…then no second Fire Bolt, no swing (three actions)", net.act_block("attack", 0, fb) != "" and net.act_block("attack", 0, sw) != "", [net.act_block("attack", 0, fb), net.act_block("attack", 0, sw)])
+	net.fight.round = 11
+	net.turn_use("surge", "Action Surge")
+	net.turn_use("action", "Fireball")
+	net.turn_use("attack")
+	net.turn_use("attack")
+	ok("Surge, a spell, then one Attack action's two swings: no third", net.act_block("attack", 0, sw) != "", net.act_block("attack", 0, sw))
+	net.fight.round = 12
+	net.turn_use("surge", "Action Surge")
+	for i in 4:
+		net.turn_use("attack")
+	ok("Surge, four swings: no Dash or spell after (three actions)", net.act_block("action") == "Your actions are used." and net.act_block("cast") == "Your actions are used.", [net.act_block("action"), net.act_block("cast")])
+	net.fight.round = 13
+	net.turn_use("surge", "Action Surge")
+	net.turn_use("attack")
+	net.turn_use("attack")
+	ok("Surge, one Attack action: Dash with the other", net.act_block("action") == "", net.act_block("action"))
+	net.turn_use("action", "Dash")
+	ok("…and then no third", net.act_block("action") != "" and net.act_block("attack", 0, sw) != "", [net.act_block("action"), net.act_block("attack", 0, sw)])
+	# Haste's one weapon attack first: an action of its own, the turn's action still free.
+	net.fight.round = 14
+	net.my_turn()["hasteAtk"] = true
+	net.turn_use("attack")
+	ok("Haste's swing first: Fire Bolt with the action", net.act_block("attack", 0, fb) == "", net.act_block("attack", 0, fb))
+	sh._turn_used("attack", fb)
+	ok("…then no swing (Fire Bolt took the action)", net.act_block("attack", 0, sw) != "", net.act_block("attack", 0, sw))
+	net.fight.round = 15
+	net.my_turn()["hasteAtk"] = true
+	net.turn_use("attack")
+	ok("Haste's swing first: Dash with the action", net.act_block("action") == "", net.act_block("action"))
 	# A level up mid-session (2026-12-16: the attacks were kept per character id, never made anew):
 	# Extra Attack gained counts at once.
 	var keep: Array = net.ch.features

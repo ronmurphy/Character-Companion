@@ -97,11 +97,31 @@ func _initialize() -> void:
 	var w_tokens: float = (pcard as Control).size.x
 	ok("+ Token opens on This map's two: a short card", pk_h < 400 * load("res://ui/kit.gd").S, pk_h)
 	var all_chip: Node = null
+	var cr_chip: Node = null
 	for l in pk.find_child("KindChips", true, false).find_children("*", "Label", true, false):
-		if l.text == "All":
-			all_chip = l
-			while all_chip != null and not (all_chip is PanelContainer):
-				all_chip = all_chip.get_parent()
+		if l.text == "All" or l.text == "CR":
+			var c: Node = l
+			while c != null and not (c is PanelContainer):
+				c = c.get_parent()
+			if l.text == "All":
+				all_chip = c
+			else:
+				cr_chip = c
+	# CR opens its row of ranges: the short card grows with it, nothing cut off at its foot
+	# (Antigravity's review, 2026-12-16). Fitted to its list first.
+	mv._pop_refit(pk)
+	for i in 3:
+		await process_frame
+	var fit_h: float = (pk.get_parent() as Control).custom_minimum_size.y
+	tap(cr_chip)
+	for i in 3:
+		await process_frame
+	var cr_h: float = (pk.get_parent() as Control).custom_minimum_size.y
+	var need: float = pk.get_combined_minimum_size().y
+	ok("CR on the short card: it grows with the row of ranges", (pk.find_child("CrRow", true, false) as Control).visible and cr_h > fit_h + 10 and cr_h >= need, [fit_h, cr_h, need])
+	tap(cr_chip)
+	for i in 3:
+		await process_frame
 	tap(all_chip)
 	for i in 3:
 		await process_frame

@@ -271,8 +271,9 @@ func _pic_of(tk: Dictionary, net) -> Texture2D:
 			return mine
 	return net.pic_texture(o)
 
-# A player's token: "" (up), "down", "stable" or "dead": yours from your sheet; another player's from
-# the fight (every player's device tells the others), else on the DM's device from their sheet.
+# A player's token: "" (up), "down", "stable" or "dead": yours from your sheet; another player's on
+# the DM's device from their sheet, else from the fight they're in or as their device last told the
+# table, between fights too (core/table_net.gd down_of).
 # Worked out again only when that sheet's damage or saves change (drawn every frame).
 var _pdown := {}  # "me" or the owner's device → [the sheet's damage and saves, the state]
 func _player_down(tk: Dictionary, net) -> String:
@@ -287,12 +288,10 @@ func _player_down(tk: Dictionary, net) -> String:
 		key = str(tk.get("owner", ""))
 		if key == "" or net == null:
 			return ""
-		if net.in_fight():
-			for e in net.fight.get("list", []):
-				if str(e.get("dev", "")) == key:
-					return str(e.ds.get("state", "")) if e.get("ds") is Dictionary else ""
-		if net.is_dm():
+		if net.is_dm() and str(net.role) != "":
 			sh = net.sheet_for(key)
+		if sh.is_empty():
+			return net.down_of(key, tk)  # the fight they're in, else as their device last told the table
 	if sh.is_empty():
 		return ""
 	var st = sh.get("state")

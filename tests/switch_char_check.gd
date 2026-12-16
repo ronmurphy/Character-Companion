@@ -125,6 +125,44 @@ func _run() -> void:
 	net._process(0.0)
 	ok("no answer for a minute: given up, and it says so", net.role == "" and str(net.status).begins_with("Couldn't get back to Gabe's table"), [net.role, net.status])
 	ok("…and the seat is forgotten", TN.seat_for(eri).is_empty())
+	ok("…and it stops asking the Wi-Fi", net._udp == null, net._udp)
+	net.status = ""
+
+	# Antigravity's review, 2026-12-16. The first try can't even start (the Wi-Fi still coming up):
+	# still trying, so the retries and the minute's limit run.
+	main.show_list()
+	await process_frame
+	cf.set_value("table", "seat", {"ip": "no.such.address", "port": 9, "id": "", "table": "Gabe's table", "char": "er", "at": Time.get_unix_time_from_system() - 600})
+	cf.save(TN._cfg())
+	main.open_sheet(eri)
+	await process_frame
+	ok("a seat whose first try fails at once: still getting back", net.role == "guest" and str(net.status).begins_with("Getting back to Gabe's table") and net._retry.has("since"), [net.role, net.status, net._retry])
+	net._retry["since"] = Time.get_ticks_msec() - TN.REJOIN_MS - 1000
+	net._process(0.0)
+	ok("…and given up after the minute", net.role == "" and str(net.status).begins_with("Couldn't get back"), [net.role, net.status])
+	# Waiting to be let back in, then the connection drops: a minute again, not for ever.
+	net.role = "guest"
+	net._retry = {"ip": "127.0.0.1", "port": 9, "at": 0, "since": Time.get_ticks_msec()}
+	net._guest_message({"t": "wait", "table": "Gabe's table"})
+	ok("waiting to be let in: no limit while the host decides", not net._retry.has("since"))
+	net._lost()
+	ok("dropped while waiting: the minute's limit again", net._retry.has("since"), net._retry)
+	net._retry["since"] = Time.get_ticks_msec() - TN.REJOIN_MS - 1000
+	net._process(0.0)
+	ok("…and given up after it", net.role == "", [net.role, net.status])
+	# Joined by a typed address: the welcome gives the table's id, to find it again if it moves.
+	net.role = "guest"
+	net._table_id = ""
+	net._join_at = {"ip": "10.0.0.9", "port": 9}
+	net.ch = eri
+	net._guest_message({"t": "welcome", "table": "Gabe's table", "host": "gabe-dev"})
+	ok("joined by address: the table's id kept from its welcome", net._table_id == "gabe-dev" and str(TN.seat_for(eri).get("id", "")) == "gabe-dev", [net._table_id, TN.seat_for(eri)])
+	net._tcp = null
+	net.role = ""
+	# Hosting later: the old seat goes (not back to Gabe's table when Eri opens next).
+	net.host(eri, func(): pass)
+	ok("hosting: the seat from another table is forgotten", TN.seat_for(eri).is_empty())
+	net.stop()
 	net.status = ""
 	print("switch_char: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)

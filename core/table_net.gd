@@ -503,7 +503,8 @@ func _heal_back_in(id: String) -> void:
 			turn["did"] = (turn.get("did", []) as Array).filter(func(x): return str(x) != "Bonus: " + what)
 			back.append("your bonus action")
 		elif str(r.get("turn", "")) == "action":
-			turn["action"] = false
+			turn["acts"] = maxi(0, other_acts(turn) - 1)
+			turn["action"] = int(turn.acts) > 0
 			turn["did"] = (turn.get("did", []) as Array).filter(func(x): return str(x) != what)
 			turn["rolls"] = maxi(0, int(turn.get("rolls", 0)) - 1)
 			back.append("your action")
@@ -2472,7 +2473,8 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 	var tu := my_turn()
 	var used := int(tu.get("attacks", 0))
 	var more := more_attacks() + (1 if tu.get("hasteAtk", false) else 0)  # Haste's one attack (ui/turn_ui.gd)
-	var allowed := attacks_allowed() if n <= 0 else n * (2 if tu.get("surge", false) else 1) + more
+	var acts := attack_acts(tu)
+	var allowed := attacks_allowed() if n <= 0 else n * acts + more
 	var surge: bool = tu.get("surge", false)
 	match kind:
 		"attack":
@@ -2481,18 +2483,18 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 				return ""
 			if cw != "":
 				return cw
+			if acts == 0 and used >= more:
+				return "Your actions are used." if surge else "Your action is used."
 			if used >= allowed:
 				if allowed == 1:
 					return "Your attack is used."
 				return "%s used (%d of %d)." % ["Both attacks" if allowed == 2 else "All %d attacks" % allowed, allowed, allowed]
-			if used == 0 and tu.get("action", false) and not surge and more == 0:
-				return "Your action is used."
 		"cast", "action":
-			if surge:
-				if used >= allowed and tu.get("action", false):
-					return "Your actions are used."
-			elif used > 0 or tu.get("action", false):
-				return "Your action is used."
+			# A whole action left: not taken by the Attack action (begun or done), a cantrip or
+			# another action (Antigravity's review, 2026-12-16: with Action Surge, both actions on
+			# attacks and then Dash made three). Haste's one weapon attack is its own action.
+			if ceili(float(main_swings(tu)) / per_action()) + other_acts(tu) >= (2 if surge else 1):
+				return "Your actions are used." if surge else "Your action is used."
 		"bonus":
 			if tu.get("bonus", false):
 				return "Your bonus action is used."
@@ -2516,19 +2518,20 @@ func _cantrip_block(tu: Dictionary, used: int, more: int, a: Dictionary) -> Stri
 		return ""
 	var beam_left: bool = cn != "" and int(tu.get("cantrip_rolls", 0)) < int(tu.get("cantrip_n", 1))
 	var surge: bool = tu.get("surge", false)
-	var acts := 2 if surge else 1
+	var acts := attack_acts(tu)  # one, two with Action Surge, less those another action took
 	var k := per_action()
+	var main := main_swings(tu)  # not Haste's one weapon attack: its own action
 	var swap: bool = load("res://core/play.gd").cantrip_swings(ch)
 	if spell:
 		if beam_left and cn == str(a.get("name", "")):
 			return "ok"  # its next beam
-		if tu.get("action", false) and not surge:
-			return "Your action is used."
+		if acts == 0:
+			return "Your actions are used." if surge else "Your action is used."
 		if swap:
 			if int(tu.get("cantrip_casts", 0)) >= acts:
 				return "One cantrip in place of an attack, each Attack action: %s was it." % cn
-			return "ok" if used < k * acts else ("Your attacks are used." if surge else "Your action is used.")
-		if ceili(float(used) / k) * k + k <= k * acts:
+			return "ok" if main < k * acts else ("Your attacks are used." if surge else "Your action is used.")
+		if ceili(float(main) / k) * k + k <= k * acts:
 			return "ok"
 		if surge:
 			return "Your actions are used."
@@ -2539,6 +2542,22 @@ func _cantrip_block(tu: Dictionary, used: int, more: int, a: Dictionary) -> Stri
 	if not swap and used >= k * acts + more:
 		return "Your actions are used." if surge else "Your action is used: %s took it." % cn
 	return ""
+
+# The turn's swings that belong to its actions: Haste's one weapon attack (ui/turn_ui.gd _haste_list)
+# is an action of its own, not one of the Attack action's (Antigravity's review, 2026-12-16: taken
+# first, it kept a cantrip out).
+static func main_swings(tu: Dictionary) -> int:
+	var used := int(tu.get("attacks", 0))
+	return maxi(0, used - (1 if tu.get("hasteAtk", false) and used > 0 else 0))
+
+# Actions this turn taken by something other than attacking or a cantrip (Dash, Help, a spell).
+static func other_acts(tu: Dictionary) -> int:
+	return int(tu.get("acts", 1 if tu.get("action", false) else 0))
+
+# Whole actions this turn left for the Attack action and cantrips: one (two with Action Surge),
+# less those another action took (the review: Surge, Fireball, then two Fire Bolts made three).
+static func attack_acts(tu: Dictionary) -> int:
+	return maxi(0, (2 if tu.get("surge", false) else 1) - other_acts(tu))
 
 # Attacks one Attack action has: Extra Attack's, at least 1.
 func per_action() -> int:
@@ -2559,7 +2578,8 @@ func cantrip_used(a: Dictionary, beams: int) -> void:
 		return
 	var used := int(tu.get("attacks", 0))
 	var k := per_action()
-	var take := 1 if load("res://core/play.gd").cantrip_swings(ch) else ceili(float(used) / k) * k + k - used
+	var main := main_swings(tu)  # Haste's one weapon attack isn't the Attack action's
+	var take := 1 if load("res://core/play.gd").cantrip_swings(ch) else ceili(float(main) / k) * k + k - main
 	tu.cantrip = nm
 	tu.cantrip_n = maxi(1, beams)
 	tu.cantrip_rolls = 1
@@ -2580,7 +2600,7 @@ func attacks_allowed() -> int:
 	if _act_kit.is_empty() or _act_kit_for != id:
 		_act_kit = Fight.turn_kit(ch, load("res://core/engine.gd").compute(ch)) if ch is Dictionary and not ch.is_empty() else Fight.turn_kit({}, {})
 		_act_kit_for = id
-	return int(_act_kit.attacks) * (2 if turn.get("surge", false) else 1) + more_attacks() + (1 if turn.get("hasteAtk", false) else 0)
+	return int(_act_kit.attacks) * attack_acts(turn) + more_attacks() + (1 if turn.get("hasteAtk", false) else 0)
 
 # The DM's +1 attacks for this player's turn now.
 func more_attacks() -> int:
@@ -3633,6 +3653,7 @@ func turn_use(kind: String, what := "") -> void:
 		"attack":
 			tu.attacks = int(tu.attacks) + 1
 		"action":
+			tu.acts = other_acts(tu) + 1  # with Action Surge, a second one (attack_acts); before the flag, which other_acts reads
 			tu.action = true
 			if what == "Dash":
 				tu.dash = int(tu.dash) + 1
@@ -3944,6 +3965,12 @@ func rejoin(c: Dictionary, save: Callable) -> bool:
 	_retry = {"ip": str(st.ip), "port": int(st.get("port", GAME_PORT)), "at": Time.get_ticks_msec(), "since": Time.get_ticks_msec()}
 	status = "Getting back to %s…" % table_name
 	_connect(str(st.ip), int(st.get("port", GAME_PORT)))
+	if role == "":
+		# Couldn't even start (the Wi-Fi still coming up; Antigravity's review, 2026-12-16): still
+		# trying, as after a lost connection, so the retries and the minute's limit run.
+		role = "guest"
+		status = "Getting back to %s…" % table_name
+		changed.emit()
 	return true
 
 static func _remember(device: String, who: String) -> void:
@@ -3955,9 +3982,39 @@ static func _remember(device: String, who: String) -> void:
 	cf.save(_cfg())
 
 # This device's frame and portrait as last told: the portrait file's time stands for the picture.
+# ds: down, stable or dead at 0 HP (core/play.gd death_state), for every map between fights too.
 func _me_now() -> Dictionary:
 	var pp: String = load("res://core/portraits.gd").path_for(str(ch.get("id", "")))
-	return {"frame": my_frame(ch), "pic_at": FileAccess.get_modified_time(pp) if FileAccess.file_exists(pp) else 0}
+	return {"frame": my_frame(ch), "pic_at": FileAccess.get_modified_time(pp) if FileAccess.file_exists(pp) else 0, "ds": my_down()}
+
+# This device's character: "" (up), "down", "stable" or "dead"; "" for the DM's profile.
+func my_down() -> String:
+	return "" if ch.is_empty() or is_dm_profile(ch) else str(load("res://core/play.gd").death_state(ch))
+
+const DOWN_STATES := ["down", "stable", "dead"]
+
+# A player's token on the host's map: down, stable or dead as their device last told (_check_me).
+static func _set_down(tk: Dictionary, ds: String) -> void:
+	if ds in DOWN_STATES:
+		tk["ds"] = ds
+	else:
+		tk.erase("ds")
+
+# Another player's state for the maps (their device id): from the fight they're in (the one on, or
+# one waiting while the party's split), else as their device last told the table (the token's ds),
+# so a player who fell stays down between fights and a healer can go to them (the user,
+# 2026-12-16). "" (up), "down", "stable" or "dead".
+func down_of(dev: String, tk := {}) -> String:
+	if dev == "":
+		return ""
+	for f in [fight] + held:
+		if not (f is Dictionary):
+			continue
+		for e in f.get("list", []):
+			if e is Dictionary and str(e.get("dev", "")) == dev:
+				return str(e.ds.get("state", "")) if e.get("ds") is Dictionary else ""
+	var ds := str(tk.get("ds", ""))
+	return ds if ds in DOWN_STATES else ""
 
 # The player changed their frame or portrait: the table sees it (the user, 2026-12-06).
 func _check_me() -> void:
@@ -3971,7 +4028,7 @@ func _check_me() -> void:
 	var pic_changed: bool = me.get("pic_at") != _sent_me.get("pic_at")
 	_sent_me = me
 	if role == "guest" and _tcp != null and status.begins_with("At "):
-		var m := {"t": "me", "frame": me.frame}
+		var m := {"t": "me", "frame": me.frame, "ds": me.ds}
 		if pic_changed:
 			m["pic"] = my_pic(ch)
 		_queue(_out, m)
@@ -3987,6 +4044,7 @@ func _check_me() -> void:
 		for tk in rec.get("tokens", []):
 			if tk.get("me", false):
 				tk["frame"] = me.frame
+				_set_down(tk, str(me.ds))
 		_send_tokens()
 		map_changed.emit()
 
@@ -4018,6 +4076,7 @@ static func char_name(c: Dictionary) -> String:
 
 func host(c: Dictionary, save: Callable) -> String:
 	stop()
+	_forget_seat()  # hosting now: not back to a table sat at before, later (Antigravity's review, 2026-12-16)
 	house = {}  # this device's own saved rules (house_rule loads them), not a table joined before
 	ch = c
 	save_cb = save
@@ -4080,6 +4139,8 @@ func let_in(id: int, yes: bool, as_dm := false) -> void:
 	_send_players()
 	if as_dm:
 		make_dm(str(p.device))
+	elif str(p.device) == dm_device() and str(p.device) != device_id():
+		_all_sheets_to_dm()  # the DM (made so on their character's sheet) back after a restart: every sheet again (Antigravity's review)
 	for nm in _note_wait.get(str(p.device), []):
 		_send_to(p, nm)  # notes that came while they were away
 	_note_wait.erase(str(p.device))
@@ -4268,15 +4329,17 @@ func _add_guest_token(id: int, p: Dictionary) -> void:
 	for tk in rec.tokens:
 		if str(tk.get("owner", "")) == str(p.device):
 			# The same device back: its token, named for the character it plays now, in its frame.
-			if (str(p.char) != "" and str(tk.get("name", "")) != str(p.char)) or str(tk.get("frame", "")) != str(p.get("frame", "")):
+			if (str(p.char) != "" and str(tk.get("name", "")) != str(p.char)) or str(tk.get("frame", "")) != str(p.get("frame", "")) or str(tk.get("ds", "")) != str(p.get("ds", "")):
 				if str(p.char) != "":
 					tk.name = str(p.char)
 				tk["frame"] = str(p.get("frame", ""))
+				_set_down(tk, str(p.get("ds", "")))
 				_saved()
 			return
 	var cols: Array = load("res://ui/map_view.gd").COLORS
 	var sq := _free_square(rec)
 	rec.tokens.append({"name": str(p.char), "color": cols[(rec.tokens.size() + 1) % cols.size()], "c": sq.x, "r": sq.y, "owner": str(p.device), "frame": str(p.get("frame", "")), "id": new_id()})
+	_set_down(rec.tokens[-1], str(p.get("ds", "")))
 	_saved()
 
 # Whether a token's player is at the table now (the user, 2026-12-06: a player's token stays
@@ -4313,6 +4376,7 @@ func _tokens_for_guests(rec: Dictionary) -> Array:
 		if x.get("me", false):
 			x.erase("me")
 			x["owner"] = device_id()
+			_set_down(x, str(_sent_me.get("ds", "")))  # the host's own: down or dead as last looked (_check_me)
 		if role == "host" and str(x.get("owner", "")) != "" and is_away(str(x.owner)):
 			x["away"] = true
 		elif role == "host" and str(x.get("owner", "")) == device_id() and _host_away:
@@ -4438,6 +4502,7 @@ func _host_message(id: int, m: Dictionary) -> void:
 			p.char = str(m.get("char", "A player")).substr(0, 60)
 			var fr := str(m.get("frame", ""))
 			p.frame = fr if fr in load("res://ui/kit.gd").FRAMES else ""
+			p.ds = str(m.get("ds", "")).substr(0, 10)  # down, stable or dead as they come (_check_me after)
 			var pic := str(m.get("pic", ""))
 			p.pic = pic if pic.length() < 200000 else ""  # a token's picture, not a photo
 			p.as_dm = m.get("dm", false) == true  # a DM's profile: no token; the host says DM or not
@@ -4632,9 +4697,11 @@ func _host_message(id: int, m: Dictionary) -> void:
 				return
 			var fr2 := str(m.get("frame", ""))
 			p.frame = fr2 if fr2 in load("res://ui/kit.gd").FRAMES else ""
+			p.ds = str(m.get("ds", "")).substr(0, 10)
 			for tk in host_rec().get("tokens", []):
 				if str(tk.get("owner", "")) == str(p.device):
 					tk["frame"] = p.frame
+					_set_down(tk, str(p.ds))
 			if m.has("pic"):
 				var pic2 := str(m.get("pic", ""))
 				if pic2 != "" and pic2.length() < 200000:
@@ -5265,7 +5332,9 @@ func _guest_message(m: Dictionary) -> void:
 		"wait":
 			table_name = str(m.get("table", "the table"))
 			status = "Waiting for %s to let you in…" % table_name
-			_retry.erase("since")  # back after a restart, the host asks first: as long as it takes
+			if _retry.has("since"):
+				_retry.erase("since")  # back after a restart, the host asks first: as long as it takes
+				_retry["rejoin"] = true
 		"report_ok":
 			_report_waiting = false
 			if m.get("ok", false):
@@ -5276,6 +5345,8 @@ func _guest_message(m: Dictionary) -> void:
 			_sheet_check_at = 0
 			table_name = str(m.get("table", "the table"))
 			host_device = str(m.get("host", ""))
+			if host_device != "":
+				_table_id = host_device  # joined by a typed address: found again on the Wi-Fi if it moves (Antigravity's review, 2026-12-16)
 			status = "At %s" % table_name
 			if not _retry.is_empty():
 				say("back", "Back at %s." % table_name, 4)
@@ -5542,6 +5613,8 @@ func _lost() -> void:
 		_retry = {"ip": str(_join_at.get("ip", "")), "port": int(_join_at.get("port", GAME_PORT))}
 		say("lost", "Lost %s. Trying to get back in…" % (table_name if table_name != "" else "the table"))
 	_retry["at"] = Time.get_ticks_msec()
+	if _retry.get("rejoin", false) and not _retry.has("since"):
+		_retry["since"] = Time.get_ticks_msec()  # lost while waiting to be let back in: a minute again, not for ever (Antigravity's review)
 	status = "Lost %s, trying again…" % (table_name if table_name != "" else "the table")
 	changed.emit()
 
@@ -5550,6 +5623,10 @@ func _leave_quietly() -> void:
 		_tcp.disconnect_from_host()
 	_tcp = null
 	role = ""
+	# Off the table: stop asking the Wi-Fi every second (Antigravity's review, 2026-12-16: after a
+	# rejoin or a lost table gave up it went on for ever). A Join panel still open asks again as it
+	# fills (ui/table_panel.gd join_list: net.look).
+	stop_looking()
 	_forget_seat()
 	_sync_edition()
 	held = []
@@ -5806,7 +5883,7 @@ func _process(_d: float) -> void:
 			if not _join_at.get("sent", false):
 				_join_at.sent = true
 				_sent_me = _me_now()
-				_queue(_out, {"t": "hello", "v": VERSION, "device": device_id(), "name": device_name(), "char": char_name(ch), "frame": my_frame(ch), "pic": my_pic(ch), "dm": is_dm_profile(ch),
+				_queue(_out, {"t": "hello", "v": VERSION, "device": device_id(), "name": device_name(), "char": char_name(ch), "frame": my_frame(ch), "pic": my_pic(ch), "dm": is_dm_profile(ch), "ds": _sent_me.get("ds", ""),
 					"dv": 0 if is_dm_profile(ch) else load("res://ui/fx/map_shade.gd").darkvision(ch)})
 			var holder := {"buf": _buf}
 			var got := _read(_tcp, holder)

@@ -234,6 +234,8 @@ func _rest() -> void:
 
 func _hp_changed() -> void:
 	_on_changed()  # the key has the HP in it: redrawn only when it changed
+	if is_instance_valid(_pic):
+		_pic.queue_redraw()  # your token: down or up again (Antigravity's review, 2026-12-16)
 
 # ---------- your light: a torch from your gear (ui/light_pick.gd) ----------
 

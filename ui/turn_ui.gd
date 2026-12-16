@@ -1192,7 +1192,7 @@ func _turn_strip(narrow: bool) -> Control:
 	flow.add_theme_constant_override("h_separation", int(8 * K.S))
 	flow.add_theme_constant_override("v_separation", int(8 * K.S))
 	# Action: a dot per attack (Extra Attack: two); another action done shows its name.
-	var attacks := int(kit.attacks) * (2 if tu.get("surge", false) else 1)
+	var attacks: int = int(kit.attacks) * net.attack_acts(tu)  # Action Surge's two actions, less one taken by Dash or a spell
 	var used := int(tu.get("attacks", 0))
 	var others: Array = tu.get("did", []).filter(func(x): return x != "" and not x.begins_with("Bonus:"))
 	var act_sub: Control
@@ -1204,7 +1204,10 @@ func _turn_strip(narrow: bool) -> Control:
 		act_sub = K.L(", ".join(others) if others.size() else "Used", t.fb, 15, t.text2)
 	else:
 		act_sub = K.HB(6, [K.L("%d attack%s" % [attacks, "" if attacks == 1 else "s"], t.fb, 15, t.text), K.center_v(K.pips(attacks, attacks - mini(used, attacks), t.accent, Color(t.text2, 0.5), 5.0))])
-	var all_used: bool = by_cantrip or (used >= attacks) or (used == 0 and tu.get("action", false) and not tu.get("surge", false))
+	# Used up: no swing left (Haste's and the DM's extra ones count; Antigravity's review, 2026-12-16)
+	# or the turn's actions all taken by something else.
+	var extra: int = net.more_attacks() + (1 if tu.get("hasteAtk", false) else 0)
+	var all_used: bool = by_cantrip or (used >= attacks + extra) or (net.attack_acts(tu) == 0 and used >= extra)
 	# Incapacitated, or Stunned, Paralyzed, Petrified, Unconscious (core/play.gd cant_act): no
 	# action, bonus action or reaction; each tile says why. Moving is the Move tile's own rule.
 	var stop: String = Play.cant_act(ch) if not ch.is_empty() else ""
@@ -1514,6 +1517,7 @@ func _action_list() -> void:
 			net.fight_op({"op": "help_off", "by": str(net.my_entry().id)})  # the ally's advantage goes too
 		tu.attacks = 0
 		tu.action = false
+		tu.acts = 0  # every action of the turn (core/table_net.gd attack_acts)
 		tu.did = tu.did.filter(func(x): return x.begins_with("Bonus:") or x == "Stood up")
 		tu.dash = 0
 		net.turn_changed.emit()
@@ -2559,7 +2563,8 @@ func _bonus_undo() -> String:
 			tu.did.remove_at(i)
 		back.append("the Dash")
 	if str(u.get("turn", "")) == "action":
-		tu.action = false
+		tu.acts = maxi(0, net.other_acts(tu) - 1)  # one action given back (Action Surge's other stays)
+		tu.action = int(tu.acts) > 0
 		tu.did = tu.did.filter(func(x): return str(x) != str(u.get("what", "")))
 	if back.is_empty():
 		return ""
@@ -2614,7 +2619,7 @@ func _attack_list(weapons := false) -> void:
 	var left_out := ""
 	var ends := ""  # a cantrip now ends the Attack action begun: the swings it leaves
 	var tu0: Dictionary = net.my_turn()
-	var used0 := int(tu0.get("attacks", 0))
+	var used0: int = net.main_swings(tu0)  # Haste's one weapon attack isn't the Attack action's
 	var k0: int = net.per_action() if not tu0.is_empty() else 1
 	if sh != null:
 		for a in sh.s.get("attacks", []):
