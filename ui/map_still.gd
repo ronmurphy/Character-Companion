@@ -246,8 +246,10 @@ func _shape_hold(tk: Dictionary):
 				return str(f.shape_from)
 	return null
 
-# A token's picture: a creature's own, or a player's beast while they're in Wild Shape (the
-# review, 2026-12-09: the druid stayed initials on the phone). null: initials.
+# A token's picture: a creature's own, a player's beast while they're in Wild Shape (the review,
+# 2026-12-09: the druid stayed initials on the phone), else the player's portrait, as on the map
+# sideways (the gauntlet, 2026-12-15: Holt's upright phone drew "Ho" and "Er" while every other
+# screen had their faces). null: initials.
 func _pic_of(tk: Dictionary, net) -> Texture2D:
 	var MV = load("res://ui/map_view.gd")
 	if str(tk.get("art", "")) != "":
@@ -261,7 +263,13 @@ func _pic_of(tk: Dictionary, net) -> Texture2D:
 		return null
 	var hold = _shape_hold(tk)
 	var key: String = str(hold) if hold != null else str(net.shape_of(o))
-	return MV.monster_pic(key) if key != "" else null
+	if key != "" and MV.monster_pic(key) != null:
+		return MV.monster_pic(key)
+	if tk.get("me", false) or o == str(net.device_id()):
+		var mine: Texture2D = load("res://core/portraits.gd").texture(str(ch.get("id", ""))) if not ch.is_empty() else null
+		if mine != null:
+			return mine
+	return net.pic_texture(o)
 
 func _draw_flashes() -> void:
 	var now := Time.get_ticks_msec()
