@@ -1829,7 +1829,7 @@ func _haste_list() -> void:
 		net.turn_changed.emit()
 		_close_pop()
 		if what == "attack":
-			_attack_list()
+			_attack_list(true)
 	flow.add_child(_chip("One weapon attack ›", go.bind("attack"), true, 14))
 	for a in ["Dash", "Disengage", "Hide", "Utilize" if Bonus.rules(ch) == "2024" else "Use an Object"]:
 		flow.add_child(_chip(a, go.bind(a), false, 14))
@@ -1935,7 +1935,7 @@ func _bonus_opts() -> Array:
 			e.note = "Your bonus action is used: another potion takes your Action"
 		elif str(e.kind) == "offhand" and int(tu.get("attacks", 0)) <= 0 and not tu.is_empty():
 			e.note = "Attack first: it comes after your Attack action"
-		elif str(e.kind) == "offhand" and not tu.is_empty() and int(tu.get("attacks", 0)) <= int(tu.get("cantrip_rolls", 0)):
+		elif str(e.kind) == "offhand" and not tu.is_empty() and int(tu.get("attacks", 0)) <= int(tu.get("cantrip_took", 0)):
 			# Only a cantrip rolled: that isn't the Attack action (core/table_net.gd _cantrip_block).
 			e.note = "Attack with a weapon first: a cantrip isn't the Attack action"
 	return opts
@@ -2600,7 +2600,10 @@ func attack_now() -> void:
 		_attack_list()
 
 # "Attack with…": the sheet's attacks; a tap asks who (ui/target_pick.gd), then rolls.
-func _attack_list() -> void:
+const HASTE_WEAPON := "Haste's attack is one weapon attack, not a spell."
+
+# weapons: Haste's one attack, a weapon attack only (not a spell; Codex, 2026-12-15).
+func _attack_list(weapons := false) -> void:
 	var sh = _sheet()
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", int(6 * K.S))
@@ -2612,6 +2615,8 @@ func _attack_list() -> void:
 	if sh != null:
 		for a in sh.s.get("attacks", []):
 			var why: String = net.act_block("attack", sh._beams(a), a) if not a.has("off") else ""
+			if weapons and str(a.get("kind", "")) == "spell":
+				why = HASTE_WEAPON
 			if why != "":
 				left_out = why if left_out == "" else left_out
 				continue
@@ -2633,7 +2638,7 @@ func _attack_list() -> void:
 	K.on_tap(tl, func():
 		_close_pop()
 		await TargetPick.ask(get_tree(), t, "Your target", 5)
-		_attack_list())
+		_attack_list(weapons))
 	body.push_front(tl)
 	_popup("Attack with…", body, [["Just mark one (rolled at the table)", just]], false)
 

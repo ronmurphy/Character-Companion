@@ -2498,32 +2498,72 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 const CANTRIP_WHOLE := "A cantrip takes your whole action, so it can't be one of the Attack action's swings."
 
 # The Attack action and a cantrip with an attack roll (the gauntlet and Codex, 2026-12-15). Without
-# a feature that lets one replace an attack (core/play.gd cantrip_swings), a cantrip is the whole
-# action: not after a swing, no swing after it, and one cast (Eldritch Blast: its beams). With one:
-# one cantrip in place of one attack. The turn keeps the cantrip cast (ui/sheet.gd _turn_used):
-# cantrip, cantrip_n (its rolls: 1, or Eldritch Blast's beams), cantrip_rolls. Returns a reason,
-# "ok" (Eldritch Blast's next beam: the counts don't apply), or "" (the counts decide). With Action
-# Surge's second action, or Haste's or the DM's extra attack, only the counts.
+# a feature that lets one replace an attack (core/play.gd cantrip_swings), a cantrip is a whole
+# action: its first roll takes the rest of the Attack action under way and one whole action's
+# attacks (cantrip_used), so with one action: not after a swing, no swing after it, one cast; with
+# Action Surge's two: two casts, or one and an Attack action. With such a feature: one attack, one
+# cantrip per action. Eldritch Blast's other beams take nothing. The turn keeps cantrip (the last
+# cast), cantrip_n (its rolls: 1, or the beams), cantrip_rolls, cantrip_casts, cantrip_took (the
+# attacks the casts took). Returns a reason, "ok" (allowed: the counts don't apply), or "" (the
+# counts decide). Haste's and the DM's extra attack are weapon attacks: not for a cantrip.
 func _cantrip_block(tu: Dictionary, used: int, more: int, a: Dictionary) -> String:
-	if tu.get("surge", false):
-		return ""
 	var cn := str(tu.get("cantrip", ""))
 	var spell := str(a.get("kind", "")) == "spell"
 	if cn == "" and not spell:
 		return ""
-	var left := int(tu.get("cantrip_n", 1)) - int(tu.get("cantrip_rolls", 0))
+	var beam_left: bool = cn != "" and int(tu.get("cantrip_rolls", 0)) < int(tu.get("cantrip_n", 1))
+	var surge: bool = tu.get("surge", false)
+	var acts := 2 if surge else 1
+	var k := per_action()
 	var swap: bool = load("res://core/play.gd").cantrip_swings(ch)
 	if spell:
-		if cn != "":
-			if cn == str(a.get("name", "")) and left > 0:
-				return "ok"
-			return ("One cantrip in place of an attack, each Attack action: %s was it." if swap else "Your action is used: %s took it.") % cn
-		return CANTRIP_WHOLE if used > 0 and not swap else ""
-	if swap or more > 0:
-		return ""
-	if a.is_empty() and left > 0:
+		if beam_left and cn == str(a.get("name", "")):
+			return "ok"  # its next beam
+		if tu.get("action", false) and not surge:
+			return "Your action is used."
+		if swap:
+			if int(tu.get("cantrip_casts", 0)) >= acts:
+				return "One cantrip in place of an attack, each Attack action: %s was it." % cn
+			return "ok" if used < k * acts else ("Your attacks are used." if surge else "Your action is used.")
+		if ceili(float(used) / k) * k + k <= k * acts:
+			return "ok"
+		if surge:
+			return "Your actions are used."
+		return CANTRIP_WHOLE if cn == "" else "Your action is used: %s took it." % cn
+	# A weapon swing, or "an attack at all" (the turn strip).
+	if a.is_empty() and beam_left:
 		return "ok"
-	return "Your action is used: %s took it." % cn
+	if not swap and used >= k * acts + more:
+		return "Your actions are used." if surge else "Your action is used: %s took it." % cn
+	return ""
+
+# Attacks one Attack action has: Extra Attack's, at least 1.
+func per_action() -> int:
+	attacks_allowed()  # fills the kit
+	return maxi(1, int(_act_kit.attacks))
+
+# A cantrip with an attack roll, rolled as the action (ui/sheet.gd _turn_used): its first roll takes
+# a whole action's attacks, and the rest of the Attack action under way (one attack with a feature
+# that lets it replace one); Eldritch Blast's other beams take none (_cantrip_block).
+func cantrip_used(a: Dictionary, beams: int) -> void:
+	var tu := my_turn()
+	if tu.is_empty():
+		return
+	var nm := str(a.get("name", ""))
+	if str(tu.get("cantrip", "")) == nm and int(tu.get("cantrip_rolls", 0)) < int(tu.get("cantrip_n", 1)):
+		tu.cantrip_rolls = int(tu.cantrip_rolls) + 1  # its next beam
+		turn_changed.emit()
+		return
+	var used := int(tu.get("attacks", 0))
+	var k := per_action()
+	var take := 1 if load("res://core/play.gd").cantrip_swings(ch) else ceili(float(used) / k) * k + k - used
+	tu.cantrip = nm
+	tu.cantrip_n = maxi(1, beams)
+	tu.cantrip_rolls = 1
+	tu.cantrip_casts = int(tu.get("cantrip_casts", 0)) + 1
+	tu.cantrip_took = int(tu.get("cantrip_took", 0)) + take
+	tu.attacks = used + take
+	turn_changed.emit()
 
 # Attacks this turn: Extra Attack's, doubled by Action Surge, plus the DM's.
 func attacks_allowed() -> int:

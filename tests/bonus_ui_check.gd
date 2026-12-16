@@ -288,10 +288,9 @@ func _run() -> void:
 	ui = s[1]
 	eq("off-hand before the Attack action: a reminder", uopt(ui, "offhand").note, "Attack first: it comes after your Attack action")
 	# Only a cantrip rolled (ui/sheet.gd _turn_used keeps it): not the Attack action (2026-12-15).
-	net.my_turn().merge({"cantrip": "Fire Bolt", "cantrip_n": 1, "cantrip_rolls": 1}, true)
-	net.turn_use("attack")
+	net.cantrip_used({"name": "Fire Bolt", "kind": "spell"}, 1)
 	eq("after a cantrip: the reminder says a weapon first", uopt(ui, "offhand").note, "Attack with a weapon first: a cantrip isn't the Attack action")
-	net.my_turn().merge({"attacks": 0, "cantrip": "", "cantrip_rolls": 0}, true)
+	net.my_turn().merge({"attacks": 0, "cantrip": "", "cantrip_rolls": 0, "cantrip_casts": 0, "cantrip_took": 0}, true)
 	net.turn_use("attack")
 	eq("after it: none", uopt(ui, "offhand").note, "")
 	ui._bonus_do(uopt(ui, "offhand"), "Attack ›")

@@ -4190,15 +4190,10 @@ func _move_first(what: String) -> void:
 func _turn_used(kind: String, a := {}) -> void:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net != null:
-		# A cantrip rolled as the action: kept for the turn lock (core/table_net.gd _cantrip_block).
-		var tu: Dictionary = net.my_turn() if kind == "attack" and str(a.get("kind", "")) == "spell" else {}
-		if not tu.is_empty():
-			if str(tu.get("cantrip", "")) == "":
-				tu["cantrip"] = str(a.name)
-				tu["cantrip_n"] = maxi(1, _beams(a))
-				tu["cantrip_rolls"] = 0
-			tu["cantrip_rolls"] = int(tu.cantrip_rolls) + 1
-		net.turn_use(kind)
+		if kind == "attack" and str(a.get("kind", "")) == "spell":
+			net.cantrip_used(a, _beams(a))  # a cantrip: a whole action (core/table_net.gd _cantrip_block)
+		else:
+			net.turn_use(kind)
 		if kind == "attack" and not net.turn.is_empty():
 			net.turn["rolls"] = int(net.turn.get("rolls", 0)) + 1  # rolled, not marked: no undo (ui/turn_ui.gd)
 

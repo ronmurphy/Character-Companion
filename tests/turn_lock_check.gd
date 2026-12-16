@@ -150,7 +150,31 @@ func _initialize() -> void:
 	net.fight.round = 5
 	net.turn_use("attack")
 	ok("a Bladesinger's swing first: Fire Bolt may replace the second", net.act_block("attack", 0, fb) == "", net.act_block("attack", 0, fb))
+	# Codex, 2026-12-15 (1ded435): a multi-beam cantrip replacing one attack takes one, beams or not.
+	net.fight.round = 6
+	sh._turn_used("attack", eb)
+	sh._turn_used("attack", eb)
+	ok("a Bladesinger's Eldritch Blast first (2 beams): one attack taken, the Longsword still swings", net.my_turn().attacks == 1 and net.act_block("attack", 0, sw) == "", [net.my_turn().attacks, net.act_block("attack", 0, sw)])
 	net.ch.features.pop_back()
+	# …Action Surge: two actions, so two casts, or a cast and an Attack action; no more.
+	net.fight.round = 7
+	net.turn_use("surge", "Action Surge")
+	sh._turn_used("attack", fb)
+	ok("Surge: Fire Bolt takes one action (2 of 4 attacks)", net.my_turn().attacks == 2 and net.act_block("attack", 0, fb) == "", [net.my_turn().attacks, net.act_block("attack", 0, fb)])
+	sh._turn_used("attack", fb)
+	ok("Surge: a second Fire Bolt takes the other; no third", net.act_block("attack", 0, fb) == "Your actions are used." and net.act_block("attack", 0, sw) == "Your actions are used.", [net.act_block("attack", 0, fb), net.act_block("attack", 0, sw)])
+	net.fight.round = 8
+	net.turn_use("surge", "Action Surge")
+	sh._turn_used("attack", fb)
+	net.turn_use("attack")
+	ok("Surge: Fire Bolt, then an Attack action's two swings", net.act_block("attack", 0, sw) == "", net.act_block("attack", 0, sw))
+	net.turn_use("attack")
+	ok("…and then nothing", net.act_block("attack", 0, sw) != "" and net.act_block("attack", 0, fb) != "", [net.act_block("attack", 0, sw), net.act_block("attack", 0, fb)])
+	# …Haste's one attack is a weapon's: after a cantrip, the Longsword, not a second cantrip.
+	net.fight.round = 9
+	sh._turn_used("attack", fb)
+	net.my_turn()["hasteAtk"] = true
+	ok("Haste after Fire Bolt: one Longsword swing, no second Fire Bolt", net.act_block("attack", 0, sw) == "" and net.act_block("attack", 0, fb) != "", [net.act_block("attack", 0, sw), net.act_block("attack", 0, fb)])
 	sh.queue_free()
 	print("turn lock: %s" % ("ok" if fails == 0 else "%d failed" % fails))
 	quit(1 if fails else 0)
