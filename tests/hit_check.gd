@@ -45,6 +45,9 @@ func _initialize() -> void:
 	ok("no Shield against a crit", not has_sh.call({"roll": ac0 + 1, "ac": ac0, "crit": true}))
 	ok("no Shield against a save", not has_sh.call({"save_ab": "dex"}) and not has_sh.call({"is_save": true}))
 	ok("Shield when the roll isn't known", has_sh.call({}))
+	ok("no Shield against the DM's Hurt (a trap, a fall: no attack)", not has_sh.call({"attack": "", "dmg": 4}))
+	ok("no reaction when already down (0 HP before the hit)", Reactions.for_hit(chs, "slashing", {"attack": "Scimitar", "roll": ac0 + 1, "ac": ac0, "hp_was": 0, "hp": 0}).is_empty())
+	ok("Shield when this hit is the one that drops you", has_sh.call({"attack": "Scimitar", "roll": ac0 + 1, "ac": ac0, "hp_was": 3, "hp": 0}))
 	# A hit: 7 slashing, straight on.
 	net.take_hit({"id": "h1", "from": "Goblin 1", "art": "goblin", "attack": "Scimitar", "dmg": 7, "type": "slashing", "roll": 19, "ac": 13})
 	ok("7 slashing taken", hp(ch) == full - 7, [full, hp(ch)])

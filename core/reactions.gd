@@ -49,7 +49,18 @@ const ATTACK_ONLY := ["Shield", "Uncanny Dodge", "Deflect Missiles", "Deflect At
 static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	var out := []
 	var seen := {}
-	var save: bool = str(h.get("save_ab", "")) != "" or h.get("is_save", false) == true
+	# Down already, or Incapacitated (Stunned, Paralyzed…): no reactions (seen on the Lenovo,
+	# 2026-12-15: Shield offered to Eri at 0 HP). Unconscious only from this hit (it took them from
+	# above 0 to 0) still counts as able: the reaction comes before the damage.
+	if h.has("hp_was") and int(h.hp_was) <= 0:
+		return out
+	var cant := Play.cant_act(ch)
+	if cant != "" and not (cant == "Unconscious" and int(h.get("hp_was", 0)) > 0 and int(h.get("hp", 1)) <= 0):
+		return out
+	# The DM's Hurt (a trap, a fall: ui/hurt_heal.gd sends no attack and no roll) isn't an attack:
+	# no Shield, Uncanny Dodge or Parry (seen the same night).
+	var save: bool = str(h.get("save_ab", "")) != "" or h.get("is_save", false) == true \
+		or (h.has("attack") and str(h.attack) == "" and int(h.get("roll", 0)) == 0)
 	var no_creature: bool = h.get("ask", false) == true and h.get("from_card", false) != true
 	# Shield's +5 AC can't turn this hit into a miss: a crit, or the roll beats the AC by 5 or more.
 	var roll := int(h.get("roll", 0))
