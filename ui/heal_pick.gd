@@ -196,6 +196,9 @@ func _row(tg: Dictionary, on := false) -> Control:
 	if (not near and (kind == "player" or (_harm and kind == "token" and ft >= 0))) or (not _harm and str(tg.get("state", "")) == "dead"):
 		p.modulate.a = 0.5  # out of reach: still yours to pick (the app counts, it never stops anyone)
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	if not _harm and str(tg.get("state", "")) == "dead":
+		p.name = "Dead_" + str(tg.get("id", ""))
+		return p  # a heal can't bring them back (core/play.gd heal_blocked): not picked, the slot kept
 	K.on_tap(p, _tap.bind(tg))
 	return p
 

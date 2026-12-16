@@ -79,6 +79,19 @@ func _run() -> void:
 	ok("True Resurrection: all hit points, no penalty", _hp(tr) == 30 and Play.back_minus(tr) == 0)
 	ok("Cure Wounds isn't one of them", Play.revive_spell("Cure Wounds").is_empty() and not Play.revive_spell("Revivify").is_empty())
 
+	# The heal list (ui/heal_pick.gd): a dead player is greyed, says why, and can't be picked (the
+	# healer's slot kept); one who's down says a heal brings them up.
+	var hp_pick = load("res://ui/heal_pick.gd").new()
+	hp_pick.t = Themes.get_theme("obsidian")
+	var row_dead: Control = hp_pick._row({"kind": "player", "id": "devE", "name": "Eri", "ft": -1, "state": "dead"})
+	var row_down: Control = hp_pick._row({"kind": "player", "id": "devB", "name": "Bram", "ft": -1, "state": "down"})
+	var said := func(c: Control, text: String): return c.find_children("*", "Label", true, false).any(func(l): return str(l.text) == text)
+	ok("heal list: dead, said, greyed, not tappable", said.call(row_dead, "dead: healing can't bring them back") and row_dead.modulate.a < 0.9 and row_dead.gui_input.get_connections().is_empty())
+	ok("heal list: down, a heal brings them up, tappable", said.call(row_down, "at 0 HP: any healing brings them back up") and not row_down.gui_input.get_connections().is_empty())
+	row_dead.free()
+	row_down.free()
+	hp_pick.free()
+
 	# At the table: a heal that reaches a dead player does nothing; the history says so.
 	var net = load("res://core/table_net.gd").get_net(self)
 	net.process_mode = Node.PROCESS_MODE_DISABLED
