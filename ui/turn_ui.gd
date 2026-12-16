@@ -1935,6 +1935,9 @@ func _bonus_opts() -> Array:
 			e.note = "Your bonus action is used: another potion takes your Action"
 		elif str(e.kind) == "offhand" and int(tu.get("attacks", 0)) <= 0 and not tu.is_empty():
 			e.note = "Attack first: it comes after your Attack action"
+		elif str(e.kind) == "offhand" and not tu.is_empty() and int(tu.get("attacks", 0)) <= int(tu.get("cantrip_rolls", 0)):
+			# Only a cantrip rolled: that isn't the Attack action (core/table_net.gd _cantrip_block).
+			e.note = "Attack with a weapon first: a cantrip isn't the Attack action"
 	return opts
 
 func _bonus_list() -> void:
