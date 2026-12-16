@@ -119,3 +119,20 @@ Row 4: Ink: a small corked bottle of black ink with a quill pen · Spellbook: a 
 Cut: `light-hammer war-pick net holy-symbol component-pouch wand rations waterskin tinderbox mess-kit piton candle blanket lamp book ink spellbook crystal orb sprig-of-mistletoe`
 
 A magic weapon (Longsword, +1 and the like) has no picture of its own yet; it could use its weapon's, with a glow.
+
+### Sheet 9: gems and spell materials (to make; asked 2026-12-16)
+
+The gems and costly materials the free rules' spells name (SRD 5.1 and 5.2): Revivify's diamond,
+Identify's pearl, Continual Flame's ruby dust and the rest, for the loot and, later, the DM's
+"Enforce spell materials" switch. Each item's worth goes with the item in the app, not in the
+picture. The Component Pouch and the focuses are already drawn (sheet 8).
+
+```
+Sheet 9: gems and spell materials.
+Row 1: Diamond: one clear, brilliant-cut diamond, sparkling · Diamonds: a small heap of four clear cut diamonds · Diamond Dust: a tiny corked glass vial of glittering white powder · Ruby: one deep red cut ruby · Ruby Dust: a tiny corked glass vial of glittering red powder
+Row 2: Pearl: one lustrous white pearl · Black Pearl: one glossy black pearl with a faint green sheen · Jade: a polished green jade stone · Jade Dust: a tiny corked glass vial of pale green powder · Agate: a polished agate showing its coloured bands
+Row 3: Sapphire: one deep blue cut sapphire · Emerald: one green cut emerald · Opal: a milky white opal with rainbow flecks · Jacinth: one orange-red cut gem · Black Onyx: a polished black oval stone
+Row 4: Gold Dust: a tiny corked glass vial of gold powder · Platinum Rings: a matching pair of plain platinum rings · Incense: three sticks of incense in a small brass dish, with a thin curl of smoke · Augury Sticks: a bundle of carved bone sticks marked with runes, tied with a cord · Gemstones: a small handful of mixed cut gems (red, blue, green, clear)
+```
+
+Cut: `diamond diamonds diamond-dust ruby ruby-dust pearl black-pearl jade jade-dust agate sapphire emerald opal jacinth black-onyx gold-dust platinum-rings incense augury-sticks gemstones`
