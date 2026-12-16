@@ -68,7 +68,7 @@ func _run() -> void:
 	var out: String = args[1]
 	var only := args.slice(2)
 	var map := OS.get_environment("MAP")
-	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast", "landed", "plain", "askpic", "addpic", "harm", "tgrey", "placeweb", "notice", "ring", "summon", "ringside", "dmsummon"]:  # plain: the sheet as it opens
+	for spec in ["pad", "rest", "wild", "hurt", "standup", "cone", "range", "beast", "landed", "plain", "askpic", "addpic", "harm", "tgrey", "placeweb", "notice", "ring", "summon", "ringside", "dmsummon", "deadtok"]:  # plain: the sheet as it opens
 		if only.size() and not (spec in only):
 			continue
 		_clear()
@@ -81,7 +81,7 @@ func _run() -> void:
 		net.role = ""
 		net.fight = {}
 		net.turn = {}
-		if spec in ["standup", "cone", "hurt", "range", "landed", "harm", "tgrey", "placeweb", "notice", "ring", "summon", "ringside", "dmsummon"]:
+		if spec in ["standup", "cone", "hurt", "range", "landed", "harm", "tgrey", "placeweb", "notice", "ring", "summon", "ringside", "dmsummon", "deadtok"]:
 			net.role = "guest"
 			net.table_name = "Morrow's table"
 			net.shared_file = map.get_file()
@@ -171,6 +171,15 @@ func _run() -> void:
 				sh._changed()
 				await frames(2)
 				sh._shape_info()
+			"deadtok":
+				# Sela dead after three failed saves, on Kheldar's upright phone (ui/map_still.gd; the
+				# gauntlet, 2026-12-15: she still looked alive): darkened, a skull.
+				net.fight = {"on": true, "id": "f1", "round": 2, "list": [{"id": "k", "name": "Sela", "dev": "y", "ds": {"state": "dead", "fail": 3}},
+					{"id": "b", "name": "Goblin", "art": "goblin"}]}
+				var pic = load("res://ui/map_still.gd").make(net, ch, t)
+				holder.add_child(pic)
+				pic.size = holder.size
+				await frames(3)
 			"landed":
 				# Sela's Cone of Cold landing (ui/map_still.gd: the effect between the map and the tokens),
 				# on the picture of the Map screen (ui/table_map.gd).

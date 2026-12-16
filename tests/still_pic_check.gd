@@ -40,6 +40,15 @@ func _run() -> void:
 	ok("another player's token: their portrait from the table", eri != null and eri.get_image().get_pixel(32, 32).b > 0.8, eri)
 	ok("a player with no portrait: initials", p._pic_of({"name": "Kip", "owner": "kip-dev"}, net) == null)
 	ok("a plain token: initials", p._pic_of({"name": "Crate"}, net) == null)
+	# Down and dead, from the fight every player's device tells (the gauntlet, 2026-12-15: Eri dead
+	# after three failed saves still looked alive on Holt's phone).
+	net.fight = {"on": true, "id": "f1", "round": 2, "list": [{"id": "e1", "name": "Eri", "dev": "eri-dev", "ds": {"state": "dead", "fail": 3}},
+		{"id": "k1", "name": "Kip", "dev": "kip-dev", "ds": {"state": "down", "fail": 1}}, {"id": "g1", "name": "Goblin", "art": "goblin"}]}
+	ok("in a fight: Eri dead, Kip down, on another player's phone", [p._player_down({"name": "Eri", "owner": "eri-dev"}, net), p._player_down({"name": "Kip", "owner": "kip-dev"}, net)] == ["dead", "down"],
+		[p._player_down({"name": "Eri", "owner": "eri-dev"}, net), p._player_down({"name": "Kip", "owner": "kip-dev"}, net)])
+	ok("a monster's token isn't a player's", p._player_down({"name": "Goblin", "art": "goblin", "owner": "eri-dev"}, net) == "")
+	net.fight = {}
+	ok("no fight, not the DM: nothing to go by, as on the map sideways", p._player_down({"name": "Eri", "owner": "eri-dev"}, net) == "")
 	p.free()
 	net.role = ""
 	net.pics = {}
