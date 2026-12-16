@@ -112,6 +112,10 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 		sub.append(str(h.attack))
 	if int(h.get("roll", 0)) > 0:
 		sub.append(("%d vs your AC %d" % [int(h.roll), int(h.ac)]) if int(h.get("ac", 0)) > 0 else "rolled %d" % int(h.roll))
+		# Under your AC and still a hit: the DM overruled the miss (the gauntlet, 2026-12-15: "14 vs
+		# your AC 21 · hits you" read like a mistake).
+		if int(h.get("ac", 0)) > 0 and int(h.roll) < int(h.ac) and not h.get("crit", false):
+			sub.append("the DM's call")
 	if h.get("crit", false):
 		sub.append("critical!")
 	if sub.size():

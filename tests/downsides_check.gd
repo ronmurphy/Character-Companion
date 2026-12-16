@@ -155,7 +155,7 @@ func _initialize() -> void:
 	tu._build()
 	ok("4. its turn order: its own fight (%d), not the running one (%d)" % [f_wait.list.size(), f_run.list.size()], is_instance_valid(tu._inner) and tu._inner.get_child_count() == f_wait.list.size(),
 		tu._inner.get_child_count() if is_instance_valid(tu._inner) else null)
-	ok("4. …\"Waiting · Round 2\", greyed", _said(tu, "Waiting · Round 2") and tu._tracker.modulate.a < 0.9)
+	ok("4. …\"Waiting · Round 2\", greyed", _said(tu, "Waiting · Round 2") and tu._tracker.modulate.a == 1.0 and tu._tracker.get_children().any(func(c): return c is MarginContainer and c.modulate.a < 0.9))
 	tu.free()
 
 	# ---- 6. the banner: the host's saved fight asks; a player's "back with your fight" doesn't ----

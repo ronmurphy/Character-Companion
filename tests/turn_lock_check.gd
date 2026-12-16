@@ -112,5 +112,10 @@ func _initialize() -> void:
 	ok("Goblin → Orc: no second notice", net.alert.is_empty(), net.alert)
 	net.role = ""
 	net.fight = {}
+	# A cantrip isn't an Extra Attack swing, unless a feature says it may be (the gauntlet, 2026-12-15).
+	var TU = load("res://ui/turn_ui.gd")
+	ok("a Paladin's Extra Attack: no cantrip swings", not TU.cantrip_swings({"features": [{"name": "Extra Attack", "description": "You can attack twice, instead of once, whenever you take the Attack action on your turn."}]}))
+	ok("a Bladesinger's Extra Attack: a cantrip may replace one", TU.cantrip_swings({"features": [{"name": "Extra Attack", "description": "You can attack twice. Moreover, you can cast one of your cantrips in place of one of those attacks."}]}))
+	ok("2024's War Magic: a cantrip may replace one", TU.cantrip_swings({"features": [{"name": "War Magic", "description": "When you take the Attack action on your turn, you can replace one of the attacks with a casting of one of your Wizard cantrips that has a casting time of an action."}]}))
 	print("turn lock: %s" % ("ok" if fails == 0 else "%d failed" % fails))
 	quit(1 if fails else 0)

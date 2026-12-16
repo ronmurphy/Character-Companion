@@ -5267,9 +5267,9 @@ func _guest_message(m: Dictionary) -> void:
 			pics = m.get("pics", {}) if m.get("pics") is Dictionary else {}
 			map_changed.emit()
 		"bye":
-			status = "%s ended the table." % table_name
+			status = "%s has ended." % table_name
 			_retry = {}
-			say("ended", "%s ended the table. Your map and tokens stay on this device." % table_name)
+			say("ended", "%s has ended. Your map and tokens stay on this device." % table_name)
 			_leave_quietly()
 		"ping":
 			return

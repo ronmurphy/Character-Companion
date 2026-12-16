@@ -730,7 +730,7 @@ static func _fit(ch: Dictionary, s: Dictionary, gear: Dictionary, spell_pages: A
 			for i in armors + shields:
 				i.equipped = false
 			ch["overrides"] = {"ac": s.ac}
-			warnings.append("AC %d: the app can't tell which armour makes it, so it's kept as it is." % s.ac)
+			warnings.append("AC %d: the app can't tell which armor makes it, so it's kept as it is." % s.ac)
 	var r := Rules.compute(ch)
 	var pb: int = r.profBonus
 	for a in ABIL:

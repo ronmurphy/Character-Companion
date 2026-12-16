@@ -279,7 +279,7 @@ static func all(year := "2014") -> Array:
 		bases[w[0]] = e
 	for a in ARMOR:
 		var ac: String = ("+%d AC" % a[2]) if a[1] == "shield" else ("AC %d" % a[2])
-		var e := {"name": a[0], "weight": float(a[3]), "type": "Armor", "line": "%s · %s · %s lb · %s" % ["shield" if a[1] == "shield" else a[1] + " armour", ac, _lb(a[3]), a[4]],
+		var e := {"name": a[0], "weight": float(a[3]), "type": "Armor", "line": "%s · %s · %s lb · %s" % ["shield" if a[1] == "shield" else a[1] + " armor", ac, _lb(a[3]), a[4]],
 			"armor": {"type": a[1], "ac": a[2], "strength": a[5], "stealthDisadvantage": a[6]}}
 		out.append(e)
 		bases[a[0]] = e

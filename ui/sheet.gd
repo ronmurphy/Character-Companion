@@ -1455,7 +1455,7 @@ func _roll_attack(a: Dictionary) -> void:
 	if h[2] == 1:
 		_nat1_said(str(a.name), h)  # its damage won't be sent: the miss is its line
 
-# d20 + bonus for an attack: ["Hit: d20 (14) + 5 = 19  natural 20!", 19, the d20, lines before it].
+# d20 + bonus for an attack: ["To hit: d20 (14) + 5 = 19  natural 20!", 19, the d20, lines before it].
 # Advantage or disadvantage (conditions, or the one set for the next roll) rolls two d20s;
 # the line before says both numbers and why.
 func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
@@ -1464,7 +1464,7 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	if r.is_empty():
 		return []
 	_help_spent(fx.get("help", {}))
-	return ["Hit: " + r[0], r[1], r[2], r[3]]
+	return ["To hit: " + r[0], r[1], r[2], r[3]]
 
 # Allies' Help on my next check, {bys, name, id, kind} or {}: in a fight, on my entry; a skill's
 # Help counts for that skill's check only, which its title starts with ("Athletics check",
@@ -2299,14 +2299,19 @@ func _rest_menu() -> void:
 	var v := K.VB(10)
 	var holder: Control
 	v.add_child(K.L("Take a rest", t.fh, 20, t.text))
-	v.add_child(K.L("Short rest: pact slots and short-rest uses come back.\nLong rest: all hit points, slots and uses, and half your hit dice.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(K.L("Short rest: %s come back.\nLong rest: all hit points, slots and uses, and half your hit dice." % _short_back().to_lower(), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if _at_zero():
+		v.add_child(K.L(NO_LONG_REST, t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var row := K.HB(10)
 	v.add_child(row)
 	holder = _sheet(v)
 	row.add_child(_button("Short rest", t.roll_btn, t.text, func():
 		holder.queue_free()
 		_short_rest_menu()))
-	row.add_child(_button("Long rest", t.roll_btn, t.text, _do_rest.bind(true, holder)))
+	var long_b := _button("Long rest", t.roll_btn, t.text, _do_rest.bind(true, holder))
+	if _at_zero():
+		long_b.modulate.a = 0.45  # a tap says why (_do_rest)
+	row.add_child(long_b)
 
 # A short rest with Hit Dice (the user's pick A, 2026-12-09: mockups/shots/app/batch-turns-options.png):
 # pick how many, roll them (the app's dice or your own), as often as you like; Rest spends them,
@@ -2412,7 +2417,7 @@ func _hd_fill(v: VBoxContainer, st: Dictionary, holder: Control) -> void:
 	st.hp = total
 	if left <= 0 and st.rolls.is_empty() and int(st.die) > 0:
 		v.add_child(_small("No Hit Dice left: a long rest brings half of them back."))
-	v.add_child(_small("Then pact slots and short-rest uses come back, as before."))
+	v.add_child(_small("Then %s come back, as before." % _short_back().to_lower()))
 	var to := mini(int(hp.max), maxi(0, int(hp.current)) + total)
 	var go := _button("Rest: HP %d / %d" % [to, int(hp.max)] if total > 0 else "Rest", t.roll_btn, t.accent, func():
 		holder.queue_free()
@@ -2437,8 +2442,27 @@ func _no_rest() -> bool:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net == null or not net.in_fight():
 		return false
-	_toast("Rest", Play.NO_REST, "")
+	# Not in it (the party split, or your fight just ended): say whose fight it is (the gauntlet,
+	# 2026-12-15: Holt's Rest said "Not during a fight" while the Cobb fight ran in another room).
+	var why: String = Play.NO_REST
+	var dev: String = net.device_id()
+	var mine: bool = ([net.fight] + net.held).any(func(f): return f is Dictionary and net._dev_in(f, dev))
+	if not mine and not (net.fight.get("list", []) as Array).is_empty():
+		why = "Not while %s goes on: a short rest takes an hour and a long rest 8 hours, and time passes for everyone at the table. Rest when it's over." % load("res://core/fight.gd").label(net.fight)
+	_toast("Rest", why, "")
 	return true
+
+# What a short rest brings back, in words: pact slots only for a character with them (the
+# gauntlet, 2026-12-15: Holt and Eri were told "pact slots" come back).
+func _short_back() -> String:
+	return "Pact slots and short-rest uses" if Play.trackers(ch).any(func(x): return str(x.key) == "pact") else "Short-rest uses"
+
+# No long rest at 0 hit points (SRD 5.1: a character must have at least 1 hit point at the start
+# of a long rest to gain its benefits; the gauntlet, 2026-12-15: Eri, dying, rested to full).
+const NO_LONG_REST := "At 0 hit points there's no long rest: you need at least 1 hit point to start one. Be stabilized and healed first (a stable character at 0 HP gets 1 HP back after 1d4 hours: the DM can give it)."
+
+func _at_zero() -> bool:
+	return int(Rules.compute(ch).hitPoints.current) <= 0
 
 func _finish_short_rest(st: Dictionary) -> void:
 	if _no_rest():
@@ -2453,13 +2477,16 @@ func _finish_short_rest(st: Dictionary) -> void:
 		lines.append(["%d Hit %s: +%d HP" % [spent, "Die" if spent == 1 else "Dice", int(g.get("healed", st.hp))], t.success])
 		lines.append([str(g.get("line", "")), t.text])
 	var regained: Array = Play.short_rest(ch)
-	lines.append(["Pact slots and short-rest uses are back", t.text2])
+	lines.append([_short_back() + " are back", t.text2])
 	if regained.size():
 		lines.append(["Items regained charges: " + ", ".join(regained), t.text2])
 	_changed()
 	_toast("Short rest", lines, "")
 
 func _do_rest(long: bool, holder: Control) -> void:
+	if long and _at_zero():
+		_toast("Long rest", NO_LONG_REST, "")
+		return
 	holder.queue_free()
 	if _no_rest():
 		return
@@ -3449,7 +3476,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if sp.get("attack") != null and not multi:
 		var h: Array = await _hit_roll(int(sp.computed.toHit), "%s to hit" % sp.name, _spell_aim(sp))
 		if h.is_empty():
-			h = ["Hit: not rolled", 0, 0, []]  # no number then: the DM would read 0 as a miss
+			h = ["To hit: not rolled", 0, 0, []]  # no number then: the DM would read 0 as a miss
 		else:
 			hit_total = h[1]
 			spell_rolls.append_array(_hit_rolls(h))
@@ -3471,7 +3498,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 				var keep := Play.next_roll(ch)
 				var h: Array = await _hit_roll(int(sp.computed.toHit), "%s, attack %d" % [sp.name, k + 1], _spell_aim(sp))
 				if h.is_empty():
-					h = ["Hit: —", 0, 0, []]
+					h = ["To hit: —", 0, 0, []]
 				Play.set_next_roll(ch, keep)
 				var d: int = h[2]
 				if h[3].size() and hits.is_empty():
@@ -3480,7 +3507,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			each.append(str(r[1]))
 			sum += int(r[1])
 		if sp.get("attack") != null:
-			lines.append(["Hit: " + ", ".join(hits), hit_col()])
+			lines.append(["To hit: " + ", ".join(hits), hit_col()])
 			lines.append(["Damage: %s each: %s = %d %s if all hit" % [dice, " + ".join(each), sum, typ], dmg_col()])
 		else:
 			lines.append(["Damage: %d %s, %s each: %s = %d %s" % [n, word, dice, " + ".join(each), sum, typ], dmg_col()])
@@ -4003,7 +4030,7 @@ func steed_attack(a: Dictionary) -> void:
 	var dm: Array = await _roll_text_real(dice, nm + " damage")
 	_send_attack(nm, hit, d == 20, int(dm[1]), str(a.type), false, {"steed": true, "rolls": [CombatLog.roll("to hit", "d20 (%d) %s %d = %d" % [d, "+" if int(a.hit) >= 0 else "−", absi(int(a.hit)), hit]),
 		CombatLog.roll("damage", str(dm[0]))]})
-	_toast(nm + at, [["Hit: d20 (%d) + %d = %d%s" % [d, int(a.hit), hit, "  natural 20!" if d == 20 else ""], hit_col()], ["Damage: %s %s" % [dm[0], str(a.type)], dmg_col()]],
+	_toast(nm + at, [["To hit: d20 (%d) + %d = %d%s" % [d, int(a.hit), hit, "  natural 20!" if d == 20 else ""], hit_col()], ["Damage: %s %s" % [dm[0], str(a.type)], dmg_col()]],
 		[[str(hit), hit_col()], [" / ", t.text2], [str(dm[1]), dmg_col()]])
 
 # Cast a spell from an item (core/item_spells.gd; the user's picks A and C, 2026-12-13): the free

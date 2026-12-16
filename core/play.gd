@@ -1163,7 +1163,11 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 			st.erase("mark")
 		end_concentration(ch)
 		ended.append(conc)
-	var conds: Array = conditions(ch).filter(func(n): return n in FIGHT_CONDITIONS)
+	# At 0 HP you're unconscious, and so prone and incapacitated, until healed: those stay (the
+	# gauntlet, 2026-12-15: Eri, dying, was told "Ended with it: Prone.").
+	var hp: Dictionary = Rules.compute(ch).hitPoints
+	var out := int(hp.max) > 0 and int(hp.current) <= 0
+	var conds: Array = conditions(ch).filter(func(n): return n in FIGHT_CONDITIONS and not (out and n in ["Prone", "Incapacitated"]))
 	for n in conds:
 		set_condition(ch, n, false)
 		ended.append(n)

@@ -96,6 +96,29 @@ func _init() -> void:
 	Play.set_used(ch, key, 1)
 	r = Tools.run(desk, "propose_change", {"ops": [{"op": "rest", "kind": "long"}]})
 	ok("the fight over: the agent's long rest is asked", r.has("wait"), r)
+
+	# The gauntlet (2026-12-15): another room's fight says whose; no long rest at 0 HP.
+	for n in get_nodes_in_group("cc_popup"):
+		n.free()
+	net.fight = {"on": true, "id": "f2", "round": 1, "order": [], "list": [{"id": "c1", "name": "Cobb", "art": "bandit"}]}
+	sh._rest_menu()
+	await process_frame
+	ok("another room's fight: Rest says whose", _seen(root, "Not while the Cobb fight goes on"))
+	net.fight = {}
+	for n in get_nodes_in_group("cc_popup"):
+		n.free()
+	ch.state["damage"] = 999
+	Play.set_used(ch, key, 1)
+	sh._rest_menu()
+	await process_frame
+	ok("at 0 HP: the menu says there's no long rest", _seen(root, "At 0 hit points there's no long rest"))
+	sh._do_rest(true, get_nodes_in_group("cc_popup")[-1])
+	await process_frame
+	ok("at 0 HP: its Long rest brings nothing back", used.call() == 1, used.call())
+	r = Tools.run(desk, "propose_change", {"ops": [{"op": "rest", "kind": "long"}]})
+	said = str(r.get("content", [{}])[0].get("text", "")) if r.has("content") else str(r)
+	ok("at 0 HP: the agent's long rest is refused", r.get("isError", false) and said.contains("0 hit points"), said)
+	ch.state["damage"] = 0
 	sh.free()
 	net.free()
 	quit(1 if fails else 0)

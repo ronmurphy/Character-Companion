@@ -123,7 +123,7 @@ static func roll_lines(e: Dictionary, dm: bool) -> Array:
 
 # A roll line: what it was ("to hit", "damage") and the dice as the sheet said them.
 static func roll(what: String, dice: String, vs := "", open := false, dm := false) -> Dictionary:
-	var said := dice.strip_edges().trim_prefix("Hit: ").replace("  ", ", ")
+	var said := dice.strip_edges().trim_prefix("To hit: ").trim_prefix("Hit: ").replace("  ", ", ")
 	var r := {"t": ((what + " ") if what != "" else "") + said}
 	if vs != "":
 		r["vs"] = vs

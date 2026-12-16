@@ -98,6 +98,13 @@ func _run() -> void:
 	eq("Undo: back", SrdSpells.summons_on(ch).map(func(x): return x.id), ["w8", "w9"])
 	SrdSpells.end_summon(ch, "Spiritual Weapon")
 	SrdSpells.end_summon(ch, "Arcane Sword")
+	# At 0 HP (unconscious, dying): Prone stays, Frightened ends (the gauntlet, 2026-12-15).
+	ch.state["damage"] = int(load("res://core/engine.gd").compute(ch).hitPoints.max)
+	Play.set_condition(ch, "Prone", true)
+	Play.set_condition(ch, "Frightened", true)
+	eq("at 0 HP, Prone stays with the fight's end; Frightened ends", [Play.end_of_fight(ch, "f1").ended, Play.conditions(ch)], [["Frightened"], ["Prone"]])
+	Play.set_condition(ch, "Prone", false)
+	ch.state["damage"] = 0
 
 	# 2. At the table: a player's device hears the fight is over; the banner says what ended, Undo.
 	var img := Image.create(600, 400, false, Image.FORMAT_RGB8)

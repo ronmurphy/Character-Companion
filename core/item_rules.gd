@@ -209,7 +209,7 @@ static func untrained(ch: Dictionary, mods: Array = []) -> String:
 		var ty := str(it.armor.get("type", ""))
 		var need := "shields" if ty == "shield" else ty + "-armor"
 		if ty in ["light", "medium", "heavy", "shield"] and not have.has(need):
-			return str(it.get("name", "armour"))
+			return str(it.get("name", "armor"))
 	return ""
 
 # The item of this family the character wears now (equipped, attuned if it needs it), or {}.

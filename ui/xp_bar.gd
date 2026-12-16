@@ -87,11 +87,27 @@ func _draw() -> void:
 	draw_style_box(track, r)
 	if float(st.frac) > 0.0:
 		var inset := 2.0 * K.S
-		var w := maxf(size.y - inset * 2, (size.x - inset * 2) * float(st.frac))
-		var fill := StyleBoxFlat.new()
-		fill.bg_color = Color(gold, 0.95 if st.ready else 0.62)
-		fill.set_corner_radius_all(maxi(1, rad - int(inset)))
-		draw_style_box(fill, Rect2(Vector2(inset, inset), Vector2(w, size.y - inset * 2)))
+		var ih := size.y - inset * 2
+		var w := (size.x - inset * 2) * float(st.frac)
+		var fcol := Color(gold, 0.95 if st.ready else 0.62)
+		if w >= ih:
+			var fill := StyleBoxFlat.new()
+			fill.bg_color = fcol
+			fill.set_corner_radius_all(maxi(1, rad - int(inset)))
+			draw_style_box(fill, Rect2(Vector2(inset, inset), Vector2(w, ih)))
+		else:
+			# Narrower than the bar's round end: only that end's sliver, up to the fill's edge (the
+			# gauntlet, 2026-12-15: at 0.3% of a level a whole gold circle sat behind "Le").
+			var rr := ih / 2.0
+			var cap := PackedVector2Array()
+			for i in 17:
+				var a := PI / 2.0 + PI * i / 16.0
+				cap.append(Vector2(inset + rr, inset + rr) + Vector2(cos(a), sin(a)) * rr)
+			cap.append(Vector2(inset + ih, inset))
+			cap.append(Vector2(inset + ih, inset + ih))
+			var cut := PackedVector2Array([Vector2(0, 0), Vector2(inset + maxf(w, 1.0), 0), Vector2(inset + maxf(w, 1.0), size.y), Vector2(0, size.y)])
+			for poly in Geometry2D.intersect_polygons(cap, cut):
+				draw_colored_polygon(poly, fcol)
 	if size.y < 16.0 * K.S:
 		return  # the window's thin bar: its numbers are printed round it
 	var fs := int(12 * K.S)
