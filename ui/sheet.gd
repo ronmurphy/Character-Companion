@@ -1329,7 +1329,7 @@ func _attacks_card() -> Control:
 		var hit := K.P(t.roll_btn, K.HB(5, [d20, K.L(U.signed(a.toHit), t.fn, 17, t.text)]), [9, 5, 10, 5])
 		hit.custom_minimum_size.x = 72 * K.S  # same width for +2 and +11, so the column lines up
 		K.on_tap(hit, _roll_attack.bind(a))
-		_lockable(hit, "attack", d20, _beams(a))
+		_lockable(hit, "attack", d20, _beams(a), a)
 		var dmg_parts := str(a.damage).strip_edges().split(" ", false, 1)
 		var dmg := K.VB(0, [K.L(dmg_parts[0], t.fn, 16, t.text, HORIZONTAL_ALIGNMENT_RIGHT),
 			K.L(dmg_parts[1].to_lower() if dmg_parts.size() > 1 else "", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_RIGHT)])
@@ -1357,13 +1357,13 @@ var _lock_timer: Timer = null
 func _table():
 	return get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 
-func _lockable(c: Control, kind: String, icon: Control = null, n := 0) -> void:
+func _lockable(c: Control, kind: String, icon: Control = null, n := 0, a := {}) -> void:
 	var lk: Control = null
 	if icon != null:
 		lk = K.icon("lock", t.text2, 15)
 		lk.visible = false
 		icon.add_sibling(lk)
-	_locks.append({"c": c, "kind": kind, "icon": icon, "lock": lk, "n": n, "base": c.modulate})
+	_locks.append({"c": c, "kind": kind, "icon": icon, "lock": lk, "n": n, "a": a, "base": c.modulate})
 	if _lock_timer == null or not is_instance_valid(_lock_timer):
 		_lock_timer = Timer.new()
 		_lock_timer.wait_time = 0.4
@@ -1376,7 +1376,7 @@ func _refresh_locks() -> void:
 	_locks = _locks.filter(func(x): return is_instance_valid(x.c))
 	var first := ""
 	for x in _locks:
-		var why: String = net.act_block(str(x.kind), int(x.n)) if net != null else ""
+		var why: String = net.act_block(str(x.kind), int(x.n), x.a) if net != null else ""
 		x.c.modulate = Color(1, 1, 1, 0.45) if why != "" else x.base
 		if x.icon != null and is_instance_valid(x.icon):
 			x.icon.visible = why == ""
@@ -1388,9 +1388,9 @@ func _refresh_locks() -> void:
 		_lock_why.visible = first != ""
 
 # Blocked now: the reason on the banner for a moment, and true (nothing is rolled).
-func _blocked(kind: String, n := 0) -> bool:
+func _blocked(kind: String, n := 0, a := {}) -> bool:
 	var net = _table()
-	var why: String = net.act_block(kind, n) if net != null else ""
+	var why: String = net.act_block(kind, n, a) if net != null else ""
 	if why != "":
 		net.say("turn", why, 3.0)
 	return why != ""
@@ -1436,7 +1436,7 @@ func _roll_attack(a: Dictionary) -> void:
 	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
 		_toast(str(a.name), str(a.off), "")
 		return
-	if _blocked("attack", _beams(a)) or _loading_block(a):
+	if _blocked("attack", _beams(a), a) or _loading_block(a):
 		return
 	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
@@ -1446,7 +1446,7 @@ func _roll_attack(a: Dictionary) -> void:
 		return
 	Play.count_use(ch, "a:" + str(a.name))
 	_changed_quiet()
-	_turn_used("attack")
+	_turn_used("attack", a)
 	_loading_used(a)
 	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "auto": h[2] != 20 and h[2] != 1 and _target_fx(a).get("crit", false) == true,
 		"miss": h[2] == 1, "ms": Time.get_ticks_msec(), "turn": _my_turn_key(),
@@ -1659,7 +1659,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
 		_toast(str(a.name), str(a.off), "")
 		return
-	if _blocked("reaction" if opp else ("bonus" if bonus != "" else "attack"), 0 if opp or bonus != "" else _beams(a)):
+	if _blocked("reaction" if opp else ("bonus" if bonus != "" else "attack"), 0 if opp or bonus != "" else _beams(a), {} if opp or bonus != "" else a):
 		return
 	if not opp and bonus == "" and _loading_block(a):
 		return
@@ -1678,7 +1678,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
 			tu._bonus_mark("bonus", bonus)
 	else:
-		_turn_used("attack")
+		_turn_used("attack", a)
 		_loading_used(a)
 	if h[2] == 1:
 		_toast(a.name + at, h[3] + [[h[0], hit_col()], ["A miss, no damage.", t.text2]], [[str(h[1]), hit_col()]])
@@ -4187,9 +4187,17 @@ func _move_first(what: String) -> void:
 	await load("res://ui/table_map.gd").move_now(self, t)
 
 # The turn strip counts what the player does (core/table_net.gd my_turn): an attack from the sheet.
-func _turn_used(kind: String) -> void:
+func _turn_used(kind: String, a := {}) -> void:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net != null:
+		# A cantrip rolled as the action: kept for the turn lock (core/table_net.gd _cantrip_block).
+		var tu: Dictionary = net.my_turn() if kind == "attack" and str(a.get("kind", "")) == "spell" else {}
+		if not tu.is_empty():
+			if str(tu.get("cantrip", "")) == "":
+				tu["cantrip"] = str(a.name)
+				tu["cantrip_n"] = maxi(1, _beams(a))
+				tu["cantrip_rolls"] = 0
+			tu["cantrip_rolls"] = int(tu.cantrip_rolls) + 1
 		net.turn_use(kind)
 		if kind == "attack" and not net.turn.is_empty():
 			net.turn["rolls"] = int(net.turn.get("rolls", 0)) + 1  # rolled, not marked: no undo (ui/turn_ui.gd)

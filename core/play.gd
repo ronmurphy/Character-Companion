@@ -1147,6 +1147,17 @@ static func end_concentration(ch: Dictionary) -> String:
 #   Charmed and the like can last longer: they stay, for the player or the DM to end;
 # - Rage and Reckless Attack.
 # Returns {ended: [names, for the message], undo: what undo_end_of_fight puts back}.
+# A feature that lets a cantrip take the place of one of the Attack action's attacks: the
+# Bladesinger's Extra Attack ("cast one of your cantrips in place of one of those attacks"), 2024's
+# War Magic ("replace one of the attacks with a casting of one of your Wizard cantrips"). Without
+# one, a cantrip takes the whole action (core/table_net.gd act_block).
+static func cantrip_swings(c: Dictionary) -> bool:
+	for f in c.get("features", []):
+		var d := str(f.get("description", "")).to_lower() if f is Dictionary else ""
+		if d.contains("cantrip") and (d.contains("in place of one of those attacks") or d.contains("replace one of the attacks")):
+			return true
+	return false
+
 const FIGHT_CONDITIONS := ["Frightened", "Grappled", "Incapacitated", "Paralyzed", "Prone", "Restrained", "Stunned"]
 const FIGHT_EFFECTS := ["Rage", "Reckless Attack"]
 
@@ -1163,11 +1174,13 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 			st.erase("mark")
 		end_concentration(ch)
 		ended.append(conc)
-	# At 0 HP you're unconscious, and so prone and incapacitated, until healed: those stay (the
-	# gauntlet, 2026-12-15: Eri, dying, was told "Ended with it: Prone.").
+	# At 0 HP you're unconscious and lying down until healed: Prone stays (the gauntlet, 2026-12-15:
+	# Eri, dying, was told "Ended with it: Prone."). Unconscious, which brings Incapacitated with it,
+	# isn't a fight's condition; a separate Incapacitated (a spell's) still ends, or healing, which
+	# takes only the drop's Unconscious, would leave it behind (Codex, 2026-12-15).
 	var hp: Dictionary = Rules.compute(ch).hitPoints
 	var out := int(hp.max) > 0 and int(hp.current) <= 0
-	var conds: Array = conditions(ch).filter(func(n): return n in FIGHT_CONDITIONS and not (out and n in ["Prone", "Incapacitated"]))
+	var conds: Array = conditions(ch).filter(func(n): return n in FIGHT_CONDITIONS and not (out and n == "Prone"))
 	for n in conds:
 		set_condition(ch, n, false)
 		ended.append(n)

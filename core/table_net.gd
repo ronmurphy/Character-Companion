@@ -2436,10 +2436,11 @@ var _act_kit_for := ""
 # Why this player can't do kind now, or "" when they can. kind: "move", "attack", "cast" (a spell
 # that takes the action), "action" (Dash, Grapple…), "bonus", "turn" (anything else on their turn:
 # a damage roll), "reaction" (only the Freeze stops it). n: attacks this action has instead of
-# Extra Attack's (Eldritch Blast's beams).
+# Extra Attack's (Eldritch Blast's beams). a: the attack tapped, for the cantrip rule (_cantrip_block);
+# {} asks about "an attack at all" (the turn strip).
 var lock_off := false  # tests of other things only
 
-func act_block(kind: String, n := 0) -> String:
+func act_block(kind: String, n := 0, a := {}) -> String:
 	if role == "" or is_dm() or lock_off:
 		return ""
 	if frozen:
@@ -2472,6 +2473,11 @@ func act_block(kind: String, n := 0) -> String:
 	var surge: bool = tu.get("surge", false)
 	match kind:
 		"attack":
+			var cw := _cantrip_block(tu, used, more, a)
+			if cw == "ok":
+				return ""
+			if cw != "":
+				return cw
 			if used >= allowed:
 				if allowed == 1:
 					return "Your attack is used."
@@ -2488,6 +2494,36 @@ func act_block(kind: String, n := 0) -> String:
 			if tu.get("bonus", false):
 				return "Your bonus action is used."
 	return ""
+
+const CANTRIP_WHOLE := "A cantrip takes your whole action, so it can't be one of the Attack action's swings."
+
+# The Attack action and a cantrip with an attack roll (the gauntlet and Codex, 2026-12-15). Without
+# a feature that lets one replace an attack (core/play.gd cantrip_swings), a cantrip is the whole
+# action: not after a swing, no swing after it, and one cast (Eldritch Blast: its beams). With one:
+# one cantrip in place of one attack. The turn keeps the cantrip cast (ui/sheet.gd _turn_used):
+# cantrip, cantrip_n (its rolls: 1, or Eldritch Blast's beams), cantrip_rolls. Returns a reason,
+# "ok" (Eldritch Blast's next beam: the counts don't apply), or "" (the counts decide). With Action
+# Surge's second action, or Haste's or the DM's extra attack, only the counts.
+func _cantrip_block(tu: Dictionary, used: int, more: int, a: Dictionary) -> String:
+	if tu.get("surge", false):
+		return ""
+	var cn := str(tu.get("cantrip", ""))
+	var spell := str(a.get("kind", "")) == "spell"
+	if cn == "" and not spell:
+		return ""
+	var left := int(tu.get("cantrip_n", 1)) - int(tu.get("cantrip_rolls", 0))
+	var swap: bool = load("res://core/play.gd").cantrip_swings(ch)
+	if spell:
+		if cn != "":
+			if cn == str(a.get("name", "")) and left > 0:
+				return "ok"
+			return ("One cantrip in place of an attack, each Attack action: %s was it." if swap else "Your action is used: %s took it.") % cn
+		return CANTRIP_WHOLE if used > 0 and not swap else ""
+	if swap or more > 0:
+		return ""
+	if a.is_empty() and left > 0:
+		return "ok"
+	return "Your action is used: %s took it." % cn
 
 # Attacks this turn: Extra Attack's, doubled by Action Surge, plus the DM's.
 func attacks_allowed() -> int:

@@ -102,7 +102,8 @@ func _run() -> void:
 	ch.state["damage"] = int(load("res://core/engine.gd").compute(ch).hitPoints.max)
 	Play.set_condition(ch, "Prone", true)
 	Play.set_condition(ch, "Frightened", true)
-	eq("at 0 HP, Prone stays with the fight's end; Frightened ends", [Play.end_of_fight(ch, "f1").ended, Play.conditions(ch)], [["Frightened"], ["Prone"]])
+	Play.set_condition(ch, "Incapacitated", true)  # a spell's, not the drop's (Codex, 2026-12-15)
+	eq("at 0 HP, Prone stays with the fight's end; Frightened and a spell's Incapacitated end", [Play.end_of_fight(ch, "f1").ended, Play.conditions(ch)], [["Frightened", "Incapacitated"], ["Prone"]])
 	Play.set_condition(ch, "Prone", false)
 	ch.state["damage"] = 0
 

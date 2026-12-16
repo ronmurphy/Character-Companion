@@ -113,9 +113,44 @@ func _initialize() -> void:
 	net.role = ""
 	net.fight = {}
 	# A cantrip isn't an Extra Attack swing, unless a feature says it may be (the gauntlet, 2026-12-15).
-	var TU = load("res://ui/turn_ui.gd")
-	ok("a Paladin's Extra Attack: no cantrip swings", not TU.cantrip_swings({"features": [{"name": "Extra Attack", "description": "You can attack twice, instead of once, whenever you take the Attack action on your turn."}]}))
-	ok("a Bladesinger's Extra Attack: a cantrip may replace one", TU.cantrip_swings({"features": [{"name": "Extra Attack", "description": "You can attack twice. Moreover, you can cast one of your cantrips in place of one of those attacks."}]}))
-	ok("2024's War Magic: a cantrip may replace one", TU.cantrip_swings({"features": [{"name": "War Magic", "description": "When you take the Attack action on your turn, you can replace one of the attacks with a casting of one of your Wizard cantrips that has a casting time of an action."}]}))
+	ok("a Paladin's Extra Attack: no cantrip swings", not load("res://core/play.gd").cantrip_swings({"features": [{"name": "Extra Attack", "description": "You can attack twice, instead of once, whenever you take the Attack action on your turn."}]}))
+	ok("a Bladesinger's Extra Attack: a cantrip may replace one", load("res://core/play.gd").cantrip_swings({"features": [{"name": "Extra Attack", "description": "You can attack twice. Moreover, you can cast one of your cantrips in place of one of those attacks."}]}))
+	ok("2024's War Magic: a cantrip may replace one", load("res://core/play.gd").cantrip_swings({"features": [{"name": "War Magic", "description": "When you take the Attack action on your turn, you can replace one of the attacks with a casting of one of your Wizard cantrips that has a casting time of an action."}]}))
+	# A cantrip and the Attack action (core/table_net.gd _cantrip_block; Codex, 2026-12-15): the
+	# sheet's _turn_used keeps the cantrip in the turn; the lock reads it.
+	net.role = "guest"
+	net.fight = {"on": true, "id": "f9", "round": 1, "cur": "p1", "list": [{"id": "p1", "name": "Kheldar", "dev": me}, {"id": "g1", "name": "Goblin", "dev": ""}]}
+	var sh = load("res://ui/sheet.gd").new().setup(net.ch)
+	root.add_child(sh)
+	await process_frame  # in the tree now: the sheet finds the TableNet
+	await process_frame
+	var fb := {"name": "Fire Bolt", "kind": "spell", "toHit": 5, "damage": "1d10 fire"}
+	var eb := {"name": "Eldritch Blast", "kind": "spell", "toHit": 5, "damage": "1d10 force"}
+	var sw := {"name": "Longsword", "kind": "weapon", "toHit": 7, "damage": "1d8+4 slashing"}
+	ok("a fresh turn: Fire Bolt may be the action", net.act_block("attack", 0, fb) == "", net.act_block("attack", 0, fb))
+	sh._turn_used("attack", fb)
+	ok("Fire Bolt cast: no Longsword swing after it (Extra Attack or not)", net.act_block("attack", 0, sw) == "Your action is used: Fire Bolt took it.", net.act_block("attack", 0, sw))
+	ok("…nor a second Fire Bolt", net.act_block("attack", 0, fb) == "Your action is used: Fire Bolt took it.", net.act_block("attack", 0, fb))
+	ok("…and the turn strip's Attack is used", net.act_block("attack") != "", net.act_block("attack"))
+	net.fight.round = 2
+	net.turn_use("attack")
+	ok("a Longsword swing made: no Fire Bolt as the second", net.act_block("attack", 0, fb) == net.CANTRIP_WHOLE, net.act_block("attack", 0, fb))
+	ok("…the second swing is fine", net.act_block("attack", 0, sw) == "", net.act_block("attack", 0, sw))
+	net.fight.round = 3
+	sh._turn_used("attack", eb)  # level 5: two beams (ui/sheet.gd _beams)
+	ok("Eldritch Blast's first beam: the second stays, from the strip too", net.act_block("attack", 2, eb) == "" and net.act_block("attack") == "", [net.act_block("attack", 2, eb), net.act_block("attack")])
+	ok("…but no Longsword", net.act_block("attack", 0, sw) == "Your action is used: Eldritch Blast took it.", net.act_block("attack", 0, sw))
+	sh._turn_used("attack", eb)
+	ok("both beams: done", net.act_block("attack", 2, eb) != "" and net.act_block("attack") != "", [net.act_block("attack", 2, eb), net.act_block("attack")])
+	net.ch.features.append({"name": "Extra Attack", "description": "Moreover, you can cast one of your cantrips in place of one of those attacks."})
+	net.fight.round = 4
+	sh._turn_used("attack", fb)
+	ok("a Bladesinger's Fire Bolt as one swing: the Longsword still swings", net.act_block("attack", 0, sw) == "", net.act_block("attack", 0, sw))
+	ok("…but no second Fire Bolt", net.act_block("attack", 0, fb).begins_with("One cantrip in place of an attack"), net.act_block("attack", 0, fb))
+	net.fight.round = 5
+	net.turn_use("attack")
+	ok("a Bladesinger's swing first: Fire Bolt may replace the second", net.act_block("attack", 0, fb) == "", net.act_block("attack", 0, fb))
+	net.ch.features.pop_back()
+	sh.queue_free()
 	print("turn lock: %s" % ("ok" if fails == 0 else "%d failed" % fails))
 	quit(1 if fails else 0)

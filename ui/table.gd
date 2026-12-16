@@ -584,7 +584,7 @@ func _rail_action(pk: Dictionary, s: Dictionary) -> Control:
 		row.modulate.a = 0.45
 	if pk.kind == "attack":
 		K.on_tap(row, panel_sheet.rail_attack.bind(pk.a))
-		panel_sheet._lockable(row, "attack", null, panel_sheet._beams(pk.a))  # the turn lock: greyed when it can't
+		panel_sheet._lockable(row, "attack", null, panel_sheet._beams(pk.a), pk.a)  # the turn lock: greyed when it can't
 	else:
 		K.on_tap(row, panel_sheet.rail_cast.bind(pk.i))
 		panel_sheet._lockable(row, panel_sheet._cast_kind(panel_sheet.s.spells[pk.i]))

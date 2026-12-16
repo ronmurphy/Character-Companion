@@ -1196,11 +1196,15 @@ func _turn_strip(narrow: bool) -> Control:
 	var used := int(tu.get("attacks", 0))
 	var others: Array = tu.get("did", []).filter(func(x): return x != "" and not x.begins_with("Bonus:"))
 	var act_sub: Control
-	if used == 0 and tu.get("action", false):
+	# A cantrip took the whole action (core/table_net.gd _cantrip_block): its name, used.
+	var by_cantrip: bool = str(tu.get("cantrip", "")) != "" and net.act_block("attack") != ""
+	if by_cantrip:
+		act_sub = K.L(str(tu.cantrip), t.fb, 15, t.text2)
+	elif used == 0 and tu.get("action", false):
 		act_sub = K.L(", ".join(others) if others.size() else "Used", t.fb, 15, t.text2)
 	else:
 		act_sub = K.HB(6, [K.L("%d attack%s" % [attacks, "" if attacks == 1 else "s"], t.fb, 15, t.text), K.center_v(K.pips(attacks, attacks - mini(used, attacks), t.accent, Color(t.text2, 0.5), 5.0))])
-	var all_used: bool = (used >= attacks) or (used == 0 and tu.get("action", false) and not tu.get("surge", false))
+	var all_used: bool = by_cantrip or (used >= attacks) or (used == 0 and tu.get("action", false) and not tu.get("surge", false))
 	# Incapacitated, or Stunned, Paralyzed, Petrified, Unconscious (core/play.gd cant_act): no
 	# action, bonus action or reaction; each tile says why. Moving is the Move tile's own rule.
 	var stop: String = Play.cant_act(ch) if not ch.is_empty() else ""
@@ -2598,14 +2602,15 @@ func _attack_list() -> void:
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", int(6 * K.S))
 	flow.add_theme_constant_override("v_separation", int(6 * K.S))
-	# After the Attack action's first swing, no cantrip: it takes the whole action (the gauntlet,
-	# 2026-12-15: Holt's second swing offered Fire Bolt), unless a feature lets one replace an attack.
-	var no_cantrip := int(net.my_turn().get("attacks", 0)) > 0 and not cantrip_swings(ch)
-	var left_out := 0
+	# What the turn lock won't take now is left out, with its reason: a cantrip after a swing (the
+	# gauntlet, 2026-12-15: Holt's second swing offered Fire Bolt), a swing after a cantrip, a second
+	# cantrip (core/table_net.gd _cantrip_block); Eldritch Blast's next beam stays.
+	var left_out := ""
 	if sh != null:
 		for a in sh.s.get("attacks", []):
-			if no_cantrip and str(a.get("kind", "")) == "spell":
-				left_out += 1
+			var why: String = net.act_block("attack", sh._beams(a), a) if not a.has("off") else ""
+			if why != "":
+				left_out = why if left_out == "" else left_out
 				continue
 			var go := func(x: Dictionary):
 				_close_pop()
@@ -2617,8 +2622,8 @@ func _attack_list() -> void:
 		net.turn_use("attack", "")
 		_close_pop()
 	var body: Array = [flow]
-	if left_out > 0:
-		body.append(K.L("A cantrip takes your whole action, so it can't be one of the Attack action's swings.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if left_out != "":
+		body.append(K.L(left_out, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var tg: Dictionary = net.my_target()
 	var tl := K.L("Target: %s  ·  change" % str(tg.get("name", "")) if not tg.is_empty() else "Target: you pick when you attack", t.fb, 14, t.accent)
 	tl.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -2628,16 +2633,6 @@ func _attack_list() -> void:
 		_attack_list())
 	body.push_front(tl)
 	_popup("Attack with…", body, [["Just mark one (rolled at the table)", just]], false)
-
-# A feature that lets a cantrip take the place of one of the Attack action's attacks: the
-# Bladesinger's Extra Attack ("cast one of your cantrips in place of one of those attacks"), 2024's
-# War Magic ("replace one of the attacks with a casting of one of your Wizard cantrips").
-static func cantrip_swings(c: Dictionary) -> bool:
-	for f in c.get("features", []):
-		var d := str(f.get("description", "")).to_lower() if f is Dictionary else ""
-		if d.contains("cantrip") and (d.contains("in place of one of those attacks") or d.contains("replace one of the attacks")):
-			return true
-	return false
 
 # The spells castable as an action (or a bonus action): prepared ones and cantrips. [[index, spell]]
 func _spells(kind: String) -> Array:
