@@ -509,7 +509,7 @@ func _heal_back_in(id: String) -> void:
 	_saved()
 	if is_inside_tree():
 		get_tree().call_group("cc_sheets", "outside_hit", 0)
-		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back %s" % str(r.get("what", "your heal")), "Given back: " + ", ".join(back), false)
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back %s. Given back: %s." % [str(r.get("what", "your heal")), ", ".join(back)], "", false)  # the sentence on the left; big is a short word (seen 2026-12-15: a long one squeezed the text to a letter a line)
 	turn_changed.emit()
 
 # On the healed player's device: the hit points the heal gave go again.
@@ -1057,7 +1057,7 @@ func _stable_in(by: String, how: String, from := "") -> void:
 		"stab": true, "to_dev": device_id(), "was": [int(was.success), int(was.fail)]})
 	if is_inside_tree():
 		get_tree().call_group("cc_sheets", "outside_hit", 0)
-		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s stabilized you" % (by if by != "" else "A friend"), "No more death saves. You're still unconscious at 0 HP, until someone heals you.", false)
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s stabilized you: no more death saves. You're still unconscious at 0 HP, until someone heals you." % (by if by != "" else "A friend"), "Stable", false)
 	turn_changed.emit()
 
 # The DM takes a stabilize back (the history's Undo: too far, or the DM's call): the player's death
@@ -1092,7 +1092,7 @@ func _stable_fix_in(id: String) -> void:
 	if is_inside_tree() and not up:
 		get_tree().call_group("cc_sheets", "outside_hit", 0)
 		var ds: Dictionary = Play.death_saves(ch)
-		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back the stabilize", "Death saves again: %s." % Play.death_count(int(ds.success), int(ds.fail)), false)
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back the stabilize: death saves again (%s)." % Play.death_count(int(ds.success), int(ds.fail)), "", true)
 	turn_changed.emit()
 
 # The Help action (ui/turn_ui.gd _help_list): the allies it's for hear it on their own device

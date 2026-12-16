@@ -224,6 +224,11 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 # A short note on this device ("The DM gave back 5 HP (Shield)").
 # took: something taken back off the sheet (a heal, the spoils): gold, not good news's green.
 static func note(tree: SceneTree, ch: Dictionary, text: String, big := "", took := false) -> void:
+	if big.length() > 14:
+		# big is a short word or number ("+7", "Stable"): a sentence there doesn't wrap and squeezed the
+		# text beside it to a letter a line (seen on the Lenovo, 2026-12-15). It joins the text.
+		text = "%s %s" % [text, big]
+		big = ""
 	var t := _theme(ch)
 	var col: Color = t.accent if took else t.success
 	var holder := K.VB(0)

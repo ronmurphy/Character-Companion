@@ -2926,6 +2926,14 @@ func _spell_button(i: int) -> Control:
 			b = K.P(t.roll_btn, K.HB(4, [d20, K.L(U.signed(sp.computed.toHit), t.fn, 15, t.text)]), [8, 5, 8, 5])
 			K.on_tap(b, _cast.bind(i, -1))
 			_lockable(b, _cast_kind(sp), d20)
+		elif str(sp.name) == "Spare the Dying":
+			# Who's down, and in reach (ui/turn_ui.gd spare_the_dying): outside a fight too, where
+			# there's no Action list (seen on the phone, 2026-12-15: the row had no button).
+			var spot := Control.new()
+			spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b = K.P(t.roll_btn, K.HB(4, [spot, K.expand(K.L("Cast", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER))]), [8, 6, 8, 6])
+			K.on_tap(b, _cast.bind(i, -1))
+			_lockable(b, _cast_kind(sp), spot)
 		else:
 			b = Control.new()
 			b.mouse_filter = Control.MOUSE_FILTER_IGNORE

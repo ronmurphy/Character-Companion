@@ -1609,7 +1609,9 @@ func _stable_pick(q: String, note: String, fn: Callable, reach: int, ranged: boo
 			continue
 		var pd := _player_death(e)
 		flow.add_child(_chip("%s · %s" % [str(e.get("name", "?")), Play.death_count(int(pd.get("success", 0)), int(pd.get("fail", 0)))], fn.bind(e), true, 14))
-	var body: Array = [K.L(note, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow]
+	var body: Array = [K.L(note, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]
+	if flow.get_child_count():
+		body.append(flow)  # none in reach: no empty row (seen on the phone, 2026-12-15)
 	if far.size():
 		body.append(K.L("Out of reach: %s." % ", ".join(far), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	_popup(q, body, [], false)
