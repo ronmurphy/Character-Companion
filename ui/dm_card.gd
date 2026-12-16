@@ -730,7 +730,16 @@ static func _result(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dict
 	if result.get_child_count() == 0:
 		result.queue_free()
 		return null
-	return K.P({"fill": Color(t.accent, 0.1), "radius": 10, "border": t.accent, "bw": 1.5}, result, [12, 8, 12, 8])
+	var box := K.P({"fill": Color(t.accent, 0.1), "radius": 10, "border": t.accent, "bw": 1.5}, result, [12, 8, 12, 8])
+	box.name = "RollResult"
+	# A new answer (a roll, the dice being typed): the card scrolls to it (map_view._card_scroll_to;
+	# the gauntlet, 2026-12-15: on the big tablet Roll's answer landed below the screen, and a Roll
+	# looked like it did nothing).
+	var key := "t%d" % state.typing if state.typing >= 0 else "l%d" % str(state.lines).hash()
+	if str(state.get("shown", "")) != key:
+		state["shown"] = key
+		box.set_meta("new", true)
+	return box
 
 # A charge (the user's pick C with A, 2026-12-12, mockups/shots/app/charge-options.jpg): an attack
 # whose extra damage needs it to have moved N ft straight at the target first (the 2024 boar's Gore:

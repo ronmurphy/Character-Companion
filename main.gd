@@ -142,27 +142,44 @@ func open_sheet(ch: Dictionary) -> void:
 	# At a table as someone else (the game, 2026-12-11: at the table as Gwark, Eri opened from the
 	# list, and the phone was half Eri, half Gwark): leave the table first, or stay. Play Eri there by
 	# joining again as Eri.
-	if net != null and net.role != "" and net.ch is Dictionary and not net.ch.is_empty() and str(net.ch.get("id", "")) != str(ch.get("id", "")) and is_instance_valid(screen):
-		var host: bool = net.role == "host"
-		var was := "the DM" if TableNetScript.is_dm_profile(net.ch) else TableNetScript.char_name(net.ch)
+	if net != null and net.role != "" and net.ch is Dictionary and not net.ch.is_empty() and str(net.ch.get("id", "")) != str(ch.get("id", "")):
 		var now := TableNetScript.char_name(ch)
-		var table := str(net.table_name) if str(net.table_name) != "" else "the table"
-		preload("res://ui/table_panel.gd").ask(screen, preload("res://ui/themes.gd").get_theme("obsidian"),
-			("Stop hosting to open %s?" if host else "Leave the table to open %s?") % now,
-			"You're at %s as %s. %s" % [table, was, "Everyone at the table is let go; your maps stay on this device." if host else "To play %s there, join again from %s's sheet." % [now, now]],
-			"Stay as %s" % was, ("Stop hosting, open %s" if host else "Leave, open %s") % now, func():
-				var n = get_tree().root.get_node_or_null("TableNet")
-				if n != null:
-					n.stop()
-				open_sheet(ch))
-		return
+		if _leave_first("open " + now, "To play %s there, join again from %s's sheet." % [now, now], open_sheet.bind(ch)):
+			return
 	if net != null and net.role != "" and net.ch is Dictionary and str(net.ch.get("id", "")) == str(ch.get("id", "")):
 		ch = net.ch
 	_set_pref("last", str(ch.id))
+	# Back after the app restarted mid-game (the gauntlet, 2026-12-15: Join had to be tapped again):
+	# to that table by itself, as a lost one is tried again (core/table_net.gd rejoin). Before the
+	# screen is built, so its map finds the table running; the sheet's own save after.
+	var back := false
+	if (net == null or str(net.role) == "") and not TableNetScript.seat_for(ch).is_empty():
+		back = TableNetScript.get_net(get_tree()).rejoin(ch, Callable())
 	_show_character(ch)
+	if back and screen.has_method("_map_saved"):
+		TableNetScript.get_net(get_tree()).save_cb = screen._map_saved
 	# The opening screen in this character's theme, fading into the sheet: on launch and
 	# whenever a character is opened from the list (the user's wish).
 	add_child(Splash.new().setup(str(U.dg(ch, "display").get("theme", ""))))
+
+# At a table: ask before leaving it to `what` ("open Eri", "run the game"); Stay keeps the table,
+# the other stops it and calls `go`. False (nothing asked) with no screen to ask over.
+func _leave_first(what: String, rejoin: String, go: Callable) -> bool:
+	var net = get_tree().root.get_node_or_null("TableNet")
+	if net == null or not is_instance_valid(screen):
+		return false
+	var host: bool = net.role == "host"
+	var was := "the DM" if TableNetScript.is_dm_profile(net.ch) else TableNetScript.char_name(net.ch)
+	var table := str(net.table_name) if str(net.table_name) != "" else "the table"
+	preload("res://ui/table_panel.gd").ask(screen, preload("res://ui/themes.gd").get_theme("obsidian"),
+		("Stop hosting to %s?" if host else "Leave the table to %s?") % what,
+		"You're at %s as %s. %s" % [table, was, "Everyone at the table is let go; your maps stay on this device." if host else rejoin],
+		"Stay as %s" % was, ("Stop hosting, %s" if host else "Leave, %s") % what, func():
+			var n = get_tree().root.get_node_or_null("TableNet")
+			if n != null:
+				n.stop()
+			go.call())
+	return true
 
 # A phone turns sideways only with a character open (the map); the list stays upright.
 # Tablets turn anywhere.
@@ -216,6 +233,12 @@ func show_report(intro := "") -> void:
 
 # The DM's screen (ui/dm_home.gd): a name and maps, no sheet. Opens again on launch, like a character.
 func show_dm() -> void:
+	# At a table as a character (the gauntlet, 2026-12-15: Run the game, then Host a table as DM,
+	# ended Sildah's table for everyone without a word): leave it first, or stay.
+	var net = get_tree().root.get_node_or_null("TableNet")
+	if net != null and net.role != "" and net.ch is Dictionary and not net.ch.is_empty() and not TableNetScript.is_dm_profile(net.ch):
+		if _leave_first("run the game", "You can join it again as the DM.", show_dm):
+			return
 	_turning(true)
 	current_ch = null
 	# The DM's monsters away from a table: the rules their table plays (core/monsters.gd).

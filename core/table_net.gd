@@ -84,6 +84,8 @@ const PING_MS := 3000
 const HOST_QUIET_MS := 12000  # a guest gives the host up after this long without a word
 const GUEST_QUIET_MS := 15000  # the host gives a guest up
 const RETRY_MS := 3000
+const SEAT_MIN := 60  # minutes: an app restarted within this long of being at a table goes back to it
+const REJOIN_MS := 60000  # …trying this long
 const AWAY_SAID_MS := 30 * 60 * 1000  # a player who said "away" keeps their spot this long
 const AWAY_QUIET_MS := 3 * 60 * 1000  # one who just went quiet (the user, 2026-12-06: less noise)
 const KNOWN_DAYS := 7  # a device let in comes straight back in for a week
@@ -98,7 +100,8 @@ var alert := {}
 var _alert_n := 0
 var _ping_at := 0
 var _heard := 0  # guest: when the host last said anything
-var _retry := {}  # guest: {ip, port, at} while trying to get back to a lost table
+var _retry := {}  # guest: {ip, port, at} while trying to get back to a lost table ({since}: after a restart)
+var _seat_at := 0  # when the seat was last kept (_save_seat)
 var _sent_me := {}
 # The DM (the user, 2026-12-06: "the DM isn't always the host"; the host makes someone DM). The DM
 # adds monsters and moves any token. Host: the DM's device ("" = the host); guest: from the host.
@@ -3891,6 +3894,52 @@ static func _save_last_dm(device: String) -> void:
 	cf.set_value("table", "last_dm", device)
 	cf.save(_cfg())
 
+# Where this device sat as a guest, kept so an app that restarts mid-game goes back in by itself
+# (rejoin; the gauntlet, 2026-12-15: a player's app restarting mid-fight needed Join tapped again).
+# Kept while at the table (each minute, and going to the background); forgotten on leaving.
+func _save_seat() -> void:
+	_seat_at = Time.get_ticks_msec()
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	cf.set_value("table", "seat", {"ip": str(_join_at.get("ip", "")), "port": int(_join_at.get("port", GAME_PORT)), "id": _table_id,
+		"table": table_name, "char": str(ch.get("id", "")), "at": Time.get_unix_time_from_system()})
+	cf.save(_cfg())
+
+static func _forget_seat() -> void:
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	if cf.has_section_key("table", "seat"):
+		cf.erase_section_key("table", "seat")
+		cf.save(_cfg())
+
+# The seat `c` had, if this device was at a table as `c` in the last SEAT_MIN minutes; else {}.
+static func seat_for(c: Dictionary) -> Dictionary:
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	var s = cf.get_value("table", "seat", {})
+	if not (s is Dictionary) or str(s.get("ip", "")) == "" or str(s.get("char", "")) == "" or str(s.get("char", "")) != str(c.get("id", "")):
+		return {}
+	if Time.get_unix_time_from_system() - float(s.get("at", 0)) > SEAT_MIN * 60:
+		return {}
+	return s
+
+# Back to `c`'s seat after the app restarted (main.gd open_sheet, ui/dm_home.gd): tried as a lost
+# table is (its address found again on the Wi-Fi if it changed; Leave stops it), for REJOIN_MS at
+# most. False when there's no seat to go back to.
+func rejoin(c: Dictionary, save: Callable) -> bool:
+	var st := seat_for(c)
+	if st.is_empty() or role != "":
+		return false
+	look(c, save)
+	alert = {}
+	house = {}
+	_table_id = str(st.get("id", ""))
+	table_name = str(st.get("table", "the table"))
+	_retry = {"ip": str(st.ip), "port": int(st.get("port", GAME_PORT)), "at": Time.get_ticks_msec(), "since": Time.get_ticks_msec()}
+	status = "Getting back to %s…" % table_name
+	_connect(str(st.ip), int(st.get("port", GAME_PORT)))
+	return true
+
 static func _remember(device: String, who: String) -> void:
 	var cf := ConfigFile.new()
 	cf.load(_cfg())
@@ -5210,6 +5259,7 @@ func _guest_message(m: Dictionary) -> void:
 		"wait":
 			table_name = str(m.get("table", "the table"))
 			status = "Waiting for %s to let you in…" % table_name
+			_retry.erase("since")  # back after a restart, the host asks first: as long as it takes
 		"report_ok":
 			_report_waiting = false
 			if m.get("ok", false):
@@ -5226,6 +5276,7 @@ func _guest_message(m: Dictionary) -> void:
 			elif alert.get("kind", "") in ["lost", "ended"]:
 				alert = {}
 			_retry = {}
+			_save_seat()
 		"no":
 			status = str(m.get("why", "The host said no."))
 			_leave_quietly()
@@ -5493,6 +5544,7 @@ func _leave_quietly() -> void:
 		_tcp.disconnect_from_host()
 	_tcp = null
 	role = ""
+	_forget_seat()
 	_sync_edition()
 	held = []
 	# The table ended: its Turns and Speed too (the review, 2026-12-14: the bar stayed, as the DM's).
@@ -5539,6 +5591,8 @@ func stop() -> void:
 	if _udp != null:
 		_udp.close()
 	_udp = null
+	if role == "guest":
+		_forget_seat()  # left by choice: not back in by itself next time
 	role = ""
 	_sync_edition()
 	status = ""
@@ -5661,6 +5715,8 @@ func _process(_d: float) -> void:
 	var ping := now0 - _ping_at > PING_MS
 	if ping:
 		_ping_at = now0
+		if role == "guest" and status.begins_with("At ") and now0 - _seat_at > 60000:
+			_save_seat()
 	if role == "host":
 		_answer_finders()
 		if ping:
@@ -5774,6 +5830,13 @@ func _process(_d: float) -> void:
 				status = "Couldn't reach %s" % str(_join_at.get("ip", "the table"))
 				_leave_quietly()
 				changed.emit()
+	if role == "guest" and _retry.has("since") and now0 - int(_retry.since) > REJOIN_MS:
+		# Back after a restart, but the table didn't answer (it ended, or moved Wi-Fi): stop trying.
+		var was := table_name
+		_retry = {}
+		_leave_quietly()
+		status = "Couldn't get back to %s. Join it again if it's still going." % was
+		changed.emit()
 	if role == "guest" and _tcp == null and not _retry.is_empty() and now0 - int(_retry.get("at", 0)) > RETRY_MS:
 		_retry["at"] = now0
 		_connect(str(_retry.ip), int(_retry.port))
@@ -5783,6 +5846,8 @@ func _process(_d: float) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED:
 		_paused_at = Time.get_ticks_msec()
+		if role == "guest" and status.begins_with("At "):
+			_save_seat()  # the system may end the app while it's away
 		if role == "guest" and _tcp != null and status.begins_with("At "):
 			_queue(_out, {"t": "away"})
 			_flush(_tcp, _out, 1 << 30)

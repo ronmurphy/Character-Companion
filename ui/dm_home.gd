@@ -97,6 +97,11 @@ func _ready() -> void:
 	if net != null and net.role != "" and TableNet.is_dm_profile(net.ch):
 		dm = net.ch  # at a table as the DM already: straight to the map
 		_open_map()
+	elif (net == null or str(net.role) == "") and not TableNet.seat_for(dm).is_empty():
+		# Back after the app restarted mid-game: to that table by itself (core/table_net.gd rejoin),
+		# on the map as Back to the table is.
+		TableNet.get_net(get_tree()).rejoin(dm, _save)
+		_open_map()
 	else:
 		_home()
 

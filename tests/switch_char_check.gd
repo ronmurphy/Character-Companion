@@ -63,6 +63,68 @@ func _run() -> void:
 	main.open_sheet(eri)
 	await process_frame
 	ok("the same character: opened straight away", _label(main.screen, "Leave the table to open Eri?") == null and main.current_ch == eri)
+	# Run the game while hosting as a character (the gauntlet, 2026-12-15: hosting as the DM ended
+	# Sildah's table for everyone without a word): asked first too.
 	net.role = ""
+	list = main.show_list()
+	await process_frame
+	var sildah := {"id": "si", "identity": {"name": "Sildah"}, "classes": [], "abilities": {}, "items": [], "spells": []}
+	net.role = "host"
+	net.ch = sildah
+	net.table_name = "Sildah's table"
+	main.show_dm()
+	await process_frame
+	ok("Run the game while hosting: asked first, the list still there", main.screen == list and _label(list, "Stop hosting to run the game?") != null)
+	_tap(_label(list, "Stay as Sildah"))
+	await process_frame
+	ok("Stay: still hosting as Sildah, on the list", net.role == "host" and net.ch == sildah and main.screen == list and _label(list, "Stop hosting to run the game?") == null)
+	main.show_dm()
+	await process_frame
+	_tap(_label(list, "Stop hosting, run the game"))
+	for k in 3:
+		await process_frame
+	ok("Stop hosting: off the table, the DM's page open", net.role == "" and main.screen != list and main.screen.get_script() == load("res://ui/dm_home.gd"), [net.role, main.screen])
+	# At a table as the DM already: Run the game goes straight there.
+	net.role = "guest"
+	net.ch = {"id": "dm", "kind": "dm", "identity": {"name": "Dungeon Master"}}
+	var was: Control = main.show_list()
+	await process_frame
+	main.show_dm()
+	await process_frame
+	ok("at the table as the DM: no question, the DM's page open", (not is_instance_valid(was) or was.is_queued_for_deletion()) and main.screen.get_script() == load("res://ui/dm_home.gd"), main.screen)
+	net.role = ""
+
+	# Back after a restart (core/table_net.gd rejoin; the two-device check has the real table): a
+	# seat from the last hour takes the sheet back to its table by itself; an older one doesn't;
+	# a table that doesn't answer is given up after a minute.
+	var TN = load("res://core/table_net.gd")
+	var cf := ConfigFile.new()
+	cf.load(TN._cfg())
+	cf.set_value("table", "seat", {"ip": "127.0.0.1", "port": 9, "id": "", "table": "Gabe's table", "char": "er", "at": Time.get_unix_time_from_system() - 2 * 3600})
+	cf.save(TN._cfg())
+	main.show_list()
+	await process_frame
+	main.open_sheet(eri)
+	await process_frame
+	ok("a seat from hours ago: the sheet opens off the table", net.role == "" and main.current_ch == eri, [net.role, net.status])
+	main.show_list()
+	await process_frame
+	cf.set_value("table", "seat", {"ip": "127.0.0.1", "port": 9, "id": "", "table": "Gabe's table", "char": "gw", "at": Time.get_unix_time_from_system() - 600})
+	cf.save(TN._cfg())
+	main.open_sheet(eri)
+	await process_frame
+	ok("another character's seat: Eri opens off the table", net.role == "", [net.role, net.status])
+	main.show_list()
+	await process_frame
+	cf.set_value("table", "seat", {"ip": "127.0.0.1", "port": 9, "id": "", "table": "Gabe's table", "char": "er", "at": Time.get_unix_time_from_system() - 600})
+	cf.save(TN._cfg())
+	main.open_sheet(eri)
+	await process_frame
+	ok("Eri's seat from 10 minutes ago: back to Gabe's table by itself", net.role == "guest" and is_same(net.ch, main.current_ch) and str(net.status).begins_with("Getting back to Gabe's table"), [net.role, net.status])
+	net._retry["since"] = Time.get_ticks_msec() - TN.REJOIN_MS - 1000
+	net._process(0.0)
+	ok("no answer for a minute: given up, and it says so", net.role == "" and str(net.status).begins_with("Couldn't get back to Gabe's table"), [net.role, net.status])
+	ok("…and the seat is forgotten", TN.seat_for(eri).is_empty())
+	net.status = ""
 	print("switch_char: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)

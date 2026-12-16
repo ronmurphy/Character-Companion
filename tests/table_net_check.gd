@@ -68,7 +68,9 @@ func _run() -> void:
 		var froze := false
 		var said_back := false
 		var saw_oval := false
-		while Time.get_ticks_msec() - t0 < 70000:
+		var restart := 0  # the guest's app restarts: 1 said so, 3 back in on a new connection
+		var before_restart: Array = []
+		while Time.get_ticks_msec() - t0 < 100000:
 			await process_frame
 			for w in ([] if vanished else net.waiting()):
 				print("host: letting in ", w.char, " on ", w.device)
@@ -128,7 +130,14 @@ func _run() -> void:
 			if toks.any(func(x): return x.get("owner", "") == "bbbb" and x.get("frame", "") == "oval") and not saw_oval:
 				saw_oval = true
 				print("host: the guest's frame is now oval")
-			if vanished and net.peers.is_empty() and said_back:
+			if restart == 0 and toks.any(func(x): return x.get("owner", "") == "bbbb" and int(x.c) == 0 and int(x.r) == 0):
+				restart = 1
+				before_restart = net.peers.keys()
+				print("host: the guest's app restarts")
+			if restart == 1 and net.peers.keys().any(func(id): return not (id in before_restart) and net.peers[id].state == "in"):
+				restart = 3
+				print("host: the guest is back after its restart")
+			if vanished and net.peers.is_empty() and said_back and restart != 1:
 				break
 		print("host: tokens ", JSON.stringify(ch.maps[0].tokens))
 		net.stop()
@@ -492,7 +501,23 @@ func _run() -> void:
 	ok("back in by itself, no Let in", await _wait(func(): return net.status.begins_with("At ") and net.alert.get("kind", "") == "back", 25000), [net.status, net.alert])
 	print("guest: alert ", net.alert.get("text", ""))
 	ok("the maps still mine (the table's two, and the DM's own)", gch.maps.size() == 3 and FileAccess.file_exists(gch.maps[0].map), gch.maps)
+	# The app restarts mid-game (the gauntlet, 2026-12-15: Join had to be tapped again): the seat
+	# was kept, and the fresh start goes back to it by itself, with no Join and no Let in.
+	ok("the seat is kept while at the table", str(Net.seat_for(gch).get("table", "")) == "Tamsin's table", Net.seat_for(gch))
+	net.move_mine(net.shared_file, 0, 0)  # the host: the app restarts now
+	await _wait(func(): return false, 1500)
+	net._tcp.disconnect_from_host()  # the app ended: no goodbye
+	net._tcp = null
+	root.remove_child(net)
+	net.free()
+	var again := {"id": "g1", "display": {"frame": "oval"}, "identity": {"name": "Snag Bentnose"}, "maps": gch.maps}  # read from the device again
+	net = Net.get_net(self)
+	net.maps_dir = dir + "/guest"
+	ok("restarted: going back to the table by itself", net.rejoin(again, func(): pass) and net.role == "guest" and str(net.status).begins_with("Getting back to"), [net.role, net.status])
+	ok("restarted: back in, no Join, no Let in", await _wait(func(): return net.status.begins_with("At "), 15000), net.status)
+	ok("restarted: it says so", str(net.alert.get("text", "")).begins_with("Back at"), net.alert)
 	net.stop()
+	ok("left by choice: the seat is forgotten (no going back by itself)", Net.seat_for(again).is_empty(), Net.seat_for(again))
 	await _wait(func(): return false, 500)
 	print("%d failed" % _fails)
 	quit(1 if _fails else 0)

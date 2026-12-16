@@ -4548,6 +4548,18 @@ func _show_token_bar() -> void:
 	if is_inside_tree():
 		# The turn order follows: the column's split, a phone's bar while a card is open.
 		get_tree().call_group("cc_turn_ui", "mark_dirty")
+	# The same token's card built again (a roll, a hit point): it stays scrolled where it was.
+	var tid := str(_tokens()[_sel].get("id", "")) if _sel >= 0 and _sel < _tokens().size() else ""
+	var keep := 0
+	var was_new := false
+	if tid != "" and tid == _card_tok:
+		if _card_want.has("keep"):  # built again before the last build's scroll was put back
+			keep = int(_card_want.keep)
+			was_new = _card_want.get("new", false)
+		elif is_instance_valid(_card_scroll) and _card_scroll.is_inside_tree():
+			keep = _card_scroll.scroll_vertical
+	_card_tok = tid
+	_card_want = {}
 	if is_instance_valid(_token_bar):
 		_token_bar.queue_free()
 	_token_bar = Control.new()
@@ -4599,6 +4611,27 @@ func _show_token_bar() -> void:
 	else:
 		rows = K.VB(8, [DmCard.head(self, field, look, close), _plain_hp_row(tk)])
 	_place_card(rows, title)
+	var res := rows.find_child("RollResult", true, false)
+	_card_want = {"keep": keep, "new": was_new or (res != null and res.get_meta("new", false))}
+	_card_scroll_to()
+
+# Once the card is laid out: back where it was scrolled, then down to a new roll's answer.
+func _card_scroll_to() -> void:
+	var sc := _card_scroll
+	if not is_inside_tree():
+		return
+	for i in 2:
+		await get_tree().process_frame
+	if not is_same(sc, _card_scroll):
+		return  # built again meanwhile: that build puts it back
+	if not is_instance_valid(sc) or not sc.is_inside_tree() or _card_want.is_empty():
+		_card_want = {}
+		return
+	sc.scroll_vertical = int(_card_want.keep)
+	var res: Control = _card_rows.find_child("RollResult", true, false) if is_instance_valid(_card_rows) else null
+	if _card_want.new and res != null and res.is_inside_tree():
+		sc.ensure_control_visible(res)
+	_card_want = {}
 
 # What "Token ▾" drops down (made fresh each time it opens): colour, a monster's frame, then
 # Raise, Lower and Remove.
@@ -4678,6 +4711,8 @@ func _attack_chip(tk: Dictionary) -> Control:
 var _card_node: Control
 var _card_rows: Control
 var _card_scroll: ScrollContainer
+var _card_tok := ""  # whose card is up: built again for the same one, it keeps its scroll
+var _card_want := {}  # the scroll to put back once the new card is laid out: {keep, new}
 var _card_float := false
 var _card_drag := {}
 var _look_open := false  # "Token ▾" is down: a colour or frame picked closes it
@@ -4868,6 +4903,9 @@ func _table_chip_text() -> String:
 	return net.status if net.status != "" else "At the table"
 
 var _table_open := false
+# The table menu was opened before getting in (asking, waiting to be let in): it closes once in,
+# as the sheet's Join card does (the gauntlet, 2026-12-15: "At X's table" stayed over the turn order).
+var _table_joining := false
 
 # What the table calls to save the character it changes. A method, not a lambda: once this map is
 # gone (the sheet built again when the tablet turns), it reads as not valid, and the table saves
@@ -5432,6 +5470,8 @@ func _net_changed() -> void:
 	# Someone asks to join: the host sees it at once.
 	if net != null and net.role == "host" and net.waiting().size() and not _table_open:
 		_table_menu()
+	elif _table_open and _table_joining and net != null and net.role == "guest" and str(net.status).begins_with("At "):
+		_close_table()  # let in: the map and its turn order, not the menu
 	elif _table_open:
 		_table_menu()
 	_put_bar(_bar.get_index() if is_instance_valid(_bar) else -1)
@@ -5497,6 +5537,7 @@ func _save_call_chip(net, small: Callable) -> Control:
 
 func _close_table() -> void:
 	_table_open = false
+	_table_joining = false
 	_close_pop()
 
 # The DM ends a fight: nobody attacks anybody, and the arrows shown go too.
@@ -5591,6 +5632,8 @@ func _table_menu() -> void:
 					TableNet.forget_known()
 					net.say("left", "Forgotten: everyone asks to join again next time.", 4), false)]))
 		"guest":
+			if not str(net.status).begins_with("At "):
+				_table_joining = true
 			v.add_child(K.L(str(net.status), t.fh, 18, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 			if net.players().size():
 				v.add_child(K.L("AT THE TABLE", t.fb, 11, t.accent))
@@ -5614,5 +5657,6 @@ func _table_menu() -> void:
 	node.tree_exiting.connect(func():
 		if _pop_node == node or not _table_open:  # closed, or another card in its place: not redrawn
 			_table_open = false
+			_table_joining = false
 			if is_instance_valid(net):
 				net.stop_looking())
