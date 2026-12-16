@@ -1715,6 +1715,92 @@ func _spare_out() -> bool:
 	_popup("Spare the Dying: who?", [K.L("If they're down at 0 HP, they become Stable on their own phone (%s)." % ("touch" if r <= 5 else "within %d ft" % r), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow], [], false)
 	return true
 
+# Revivify, Raise Dead, Resurrection, True Resurrection cast from the sheet (ui/sheet.gd _cast; my
+# pick A of mockups/shots/app/revive-options.jpg, with the DM's Bring back): who's dead at the
+# table, in reach of a touch; Revivify's minute (10 rounds) when they died in this fight. Their own
+# device brings them back (core/table_net.gd _revive_in). False when nobody's dead.
+func revive(spell: String) -> bool:
+	if net == null or str(net.role) == "":
+		return false
+	var r: Dictionary = Play.revive_spell(spell)
+	var dead := dead_players()
+	if dead.is_empty():
+		return false
+	var flow := HFlowContainer.new()
+	flow.name = "ReviveWho"
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var far := []
+	var late := []
+	for e in dead:
+		var nm := str(e.get("name", "?"))
+		var why := _out_of_reach(e, 5, false)
+		if why != "":
+			far.append("%s (%s)" % [nm, why])
+			continue
+		var sub := ""
+		if r.has("rounds") and net.in_fight() and int(e.get("died", 0)) > 0:
+			var ago := int(net.fight.get("round", 0)) - int(e.died)
+			if ago > int(r.rounds):
+				late.append("%s (died %d rounds ago)" % [nm, ago])
+				continue
+			sub = " · died in round %d" % int(e.died)
+		var b := _chip(nm + sub, _revive_send.bind(str(e.get("dev", "")), str(r.get("name", spell))), true, 14)
+		b.name = "Revive_" + str(e.get("dev", ""))
+		flow.add_child(b)
+	var back := "all their hit points" if int(r.get("hp", 1)) < 0 else "1 hit point"
+	var note := "Back to life with %s. A touch; it uses up %s." % [back, str(r.get("cost", "its components"))]
+	if r.has("rounds"):
+		note += " Only within a minute (10 rounds) of dying."
+	if int(r.get("minus", 0)) > 0:
+		note += " They take −%d on attack rolls, saves and checks, one less each long rest." % int(r.minus)
+	var body: Array = [K.L(note, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]
+	if flow.get_child_count():
+		body.append(flow)
+	if late.size():
+		body.append(K.L("Too late for %s: %s. Raise Dead still can." % [str(r.get("name", spell)), ", ".join(late)], t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if far.size():
+		body.append(K.L("Out of reach: %s." % ", ".join(far), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	_popup("%s: who?" % str(r.get("name", spell)), body, [], false)
+	return true
+
+# Before such a spell is cast (ui/sheet.gd _cast): at a table with nobody dead, why it isn't
+# cast (the slot kept); "" otherwise.
+func revive_why_not() -> String:
+	if net == null or str(net.role) == "":
+		return ""
+	return "Nobody at the table is dead." if dead_players().is_empty() else ""
+
+# The other players who are dead: those in this fight ({id, dev, name, died: the round, 0 unknown}),
+# then the others at the table, as their devices last told it (core/table_net.gd down_of).
+func dead_players() -> Array:
+	var out := []
+	var seen := {}
+	if net.in_fight():
+		for e in _help_allies():
+			var pd := _player_death(e)
+			if str(pd.get("state", "")) == "dead":
+				var x: Dictionary = e.duplicate()
+				x["died"] = int(e.ds.get("died", 0)) if e.get("ds") is Dictionary else 0
+				out.append(x)
+			seen[str(e.get("dev", ""))] = true
+	var toks: Array = TargetPick.table_toks(get_tree()).get("toks", [])
+	for pl in net.players():
+		var dev := str(pl.get("id", ""))
+		if dev == "" or dev == net.device_id() or pl.get("dm", false) or seen.has(dev):
+			continue
+		var tk := {}
+		for x in toks:
+			if x is Dictionary and str(x.get("owner", "")) == dev:
+				tk = x
+		if net.down_of(dev, tk) == "dead":
+			out.append({"id": str(tk.get("id", "")), "dev": dev, "name": str(pl.get("name", "?")), "died": 0})
+	return out
+
+func _revive_send(dev: String, spell: String) -> void:
+	_close_pop()
+	net.send_revive(dev, net.char_name(ch), spell)
+
 func _spare_send(dev: String) -> void:
 	_close_pop()
 	net.send_stable(dev, net.char_name(ch), "Spare the Dying")

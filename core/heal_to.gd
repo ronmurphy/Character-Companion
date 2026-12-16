@@ -73,6 +73,7 @@ static func targets(net, ch: Dictionary, reach := 9999, players_only := false) -
 			if tk is Dictionary and str(tk.get("owner", "")) == x.id:
 				x.tk = tk
 				x.ft = _feet(mine, tk, feet)
+		x["state"] = net.down_of(str(x.id), x.tk)  # down: a heal brings them up; dead: it can't
 		pls.append(x)
 	var crs := []
 	if not players_only:
@@ -117,6 +118,8 @@ static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String, dice
 		"other":
 			var id: String = net.heal_told("", {"from": me, "to": "someone else", "what": what, "n": n, "rolls": rl}) if at_table else ""
 			return {"line": "Someone else: +%d HP, nothing changed here" % n, "id": id, "told": true}
+	if Play.heal_blocked(ch) != "":
+		return {"line": Play.heal_blocked(ch), "healed": 0, "id": ""}
 	var hp0 := int(Rules.compute(ch).hitPoints.current)
 	# Down at 0 HP: the heal clears your death saves; kept, so an Undo gives them back.
 	var ds: Dictionary = Play.death_saves(ch)

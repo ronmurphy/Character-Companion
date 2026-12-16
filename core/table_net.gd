@@ -636,6 +636,11 @@ func _heal_in(g: Dictionary) -> void:
 	var Play = load("res://core/play.gd")
 	var Rules = load("res://core/engine.gd")
 	var n := maxi(0, int(g.get("n", 0)))
+	# Dead: a heal does nothing (core/play.gd heal_blocked); the history and the healer see why.
+	if Play.heal_blocked(ch) != "" and (n > 0 or int(g.get("temp", 0)) > 0):
+		log_put({"id": str(g.get("id", "")), "k": "heal", "got": 0, "dead": true})
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's %s does nothing: you're dead. Revivify (within a minute of dying) or another spell that brings you back comes first." % [str(g.get("from", "Someone")), str(g.get("what", "healing"))], "")
+		return
 	# Temporary hit points (the DM's Hurt or heal, ui/hurt_heal.gd): the higher stays.
 	if int(g.get("temp", 0)) > 0:
 		var had := int(Rules.compute(ch).hitPoints.temp)
@@ -1064,6 +1069,79 @@ func _stable_in(by: String, how: String, from := "") -> void:
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s stabilized you: no more death saves. You're still unconscious at 0 HP, until someone heals you." % (by if by != "" else "A friend"), "Stable", false)
 	turn_changed.emit()
 
+# Back from the dead (the user, 2026-12-16; my pick A with D, mockups/shots/app/revive-options.jpg):
+# Revivify and the like cast on a dead player (ui/turn_ui.gd revive), or the DM's Bring back
+# (ui/dm_card.gd): their own device brings them back (core/play.gd revive).
+func send_revive(dev: String, by: String, spell: String) -> void:
+	if dev != "":
+		_route(dev, {"t": "revive", "by": by.substr(0, 40), "spell": spell.substr(0, 40)})
+
+func _revive_in(by: String, spell: String, from := "") -> void:
+	if ch.is_empty() or is_dm_profile(ch):
+		return
+	var Play = load("res://core/play.gd")
+	var now: String = Play.death_state(ch)
+	var r: Dictionary = Play.revive(ch, spell)
+	if r.is_empty():
+		if from != "" and from != device_id():
+			_route(from, {"t": "revive_no", "name": char_name(ch).substr(0, 40), "state": now})
+		return  # not dead (healed, or brought back already)
+	_saved()
+	var who := by if by != "" else "Someone"
+	var how := ("%s's %s" % [who, spell]) if spell != "" and by != "The DM" else who
+	var hp := int(r.hp)
+	log_put({"k": "fight", "text": "%s brought %s back to life: %d HP%s." % [how, char_name(ch), hp, (", −%d on d20 rolls until long rests" % int(r.minus)) if int(r.minus) > 0 else ""],
+		"at": Time.get_unix_time_from_system(), "revive": true, "to_dev": device_id(), "was": r.was})
+	_me_check_at = 0  # every map: up again at once (_check_me)
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s: you're back with %d HP. Awake, still lying where you fell (Prone).%s" % [how if by != "The DM" else "The DM brought you back", hp,
+			(" −%d on attack rolls, saves and checks, one less each long rest." % int(r.minus)) if int(r.minus) > 0 else ""], "+%d HP" % hp, false)
+	turn_changed.emit()
+
+# The latest bringing back of the player on this device, its history id ("" none): only it can be undone.
+func last_revive(dev: String) -> String:
+	for i in range(combat_log.size() - 1, -1, -1):
+		var x: Dictionary = combat_log[i]
+		if x.get("revive", false) and str(x.get("to_dev", "")) == dev:
+			return str(x.get("id", ""))
+	return ""
+
+# The DM takes it back (the history's Undo): dead again, on their device.
+func fix_revive(id: String) -> void:
+	var e := log_entry(id)
+	if not is_dm() or e.is_empty() or e.get("undone", false) or str(e.get("to_dev", "")) == "" or last_revive(str(e.to_dev)) != id:
+		return
+	_route(str(e.to_dev), {"t": "revive_fix", "id": id})
+
+func _revive_fix_in(id: String) -> void:
+	var e := log_entry(id)
+	if e.is_empty() or e.get("undone", false) or ch.is_empty() or is_dm_profile(ch) or last_revive(device_id()) != id:
+		return
+	var Play = load("res://core/play.gd")
+	Play.unrevive(ch, e.get("was", []) if e.get("was") is Array else [])
+	_saved()
+	log_put({"id": id, "undone": true})
+	_me_check_at = 0
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took it back: you're dead again.", "", true)
+	turn_changed.emit()
+
+# When this device's character died (state.died: the fight and round, the time), for Revivify's
+# minute: kept while dead, gone once alive (_fight_tick, _check_me).
+func _died_watch(dstate: String) -> void:
+	var st = ch.get("state") if ch is Dictionary else null
+	if not (st is Dictionary) or is_dm_profile(ch):
+		return
+	if dstate == "dead":
+		if not (st.get("died") is Dictionary):
+			st["died"] = {"fight": str(fight.get("id", "")) if in_fight() else "", "round": int(fight.get("round", 0)) if in_fight() else 0, "at": Time.get_unix_time_from_system()}
+			_saved()
+	elif st.has("died"):
+		st.erase("died")
+		_saved()
+
 # The DM takes a stabilize back (the history's Undo: too far, or the DM's call): the player's death
 # saves as they were, on their device.
 func fix_stable(id: String) -> void:
@@ -1137,7 +1215,7 @@ func _route(device: String, m: Dictionary) -> void:
 # who's away (their phone asleep), like a note, and comes when they're back (let_in).
 func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
-	var waits: bool = (str(m.get("t", "")) == "hit" and m.get("h") is Dictionary and m.h.get("ask", false) == true) or str(m.get("t", "")) in ["buff", "buff_end", "heal_fix", "heal_back", "stable", "stable_fix"]
+	var waits: bool = (str(m.get("t", "")) == "hit" and m.get("h") is Dictionary and m.h.get("ask", false) == true) or str(m.get("t", "")) in ["buff", "buff_end", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			if waits and peers[id].get("away", false):
@@ -1176,6 +1254,15 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			# The DM took it back (fix_stable).
 			if from == dm_device():
 				_stable_fix_in(str(m.get("id", "")))
+		"revive":
+			# Revivify and the like on this player, or the DM's Bring back (send_revive).
+			_revive_in(str(m.get("by", "")).substr(0, 40), str(m.get("spell", "")).substr(0, 40), from)
+		"revive_no":
+			var rs := str(m.get("state", ""))
+			say("turn", "%s isn't dead%s: nothing to bring back." % [str(m.get("name", "They")).substr(0, 40), {"down": " (down: a heal brings them up)", "stable": " (stable: a heal brings them up)"}.get(rs, "")], 6.0)
+		"revive_fix":
+			if from == dm_device():
+				_revive_fix_in(str(m.get("id", "")))
 		"helped":
 			# Another player's Help for this one (help_tell).
 			if in_fight() and not ch.is_empty() and not is_dm_profile(ch):
@@ -3504,6 +3591,11 @@ func _fight_tick() -> void:
 	var dstate: String = Play.death_state(ch)
 	var dsv: Dictionary = Play.death_saves(ch)
 	var ds := {"state": dstate, "success": int(dsv.success), "fail": int(dsv.fail)} if dstate != "" else {}
+	_died_watch(dstate)
+	# Dead in this fight: the round, for Revivify's minute on the others' devices (ui/turn_ui.gd revive).
+	var died = ch.state.get("died") if ch.get("state") is Dictionary else null
+	if dstate == "dead" and died is Dictionary and str(died.get("fight", "")) == str(fight.get("id", "")) and int(died.get("round", 0)) > 0:
+		ds["died"] = int(died.round)
 	var shp: Dictionary = Play.shape(ch)
 	var beast := str(shp.get("key", ""))
 	var s := JSON.stringify(names) + JSON.stringify(ds) + beast
@@ -4023,6 +4115,7 @@ func _check_me() -> void:
 		return
 	_me_check_at = now
 	var me := _me_now()
+	_died_watch(str(me.ds))
 	if me == _sent_me:
 		return
 	var pic_changed: bool = me.get("pic_at") != _sent_me.get("pic_at")

@@ -172,6 +172,12 @@ func _row(tg: Dictionary, on := false) -> Control:
 			sub = "%d / %d HP" % [int(tg.hp), int(tg.hp_max)]
 		"player":
 			sub = "away: you tell them" if tg.get("away", false) else ""
+			if not _harm:
+				match str(tg.get("state", "")):
+					"dead":
+						sub = "dead: healing can't bring them back"
+					"down", "stable":
+						sub = "at 0 HP: any healing brings them back up"
 		"token":
 			sub = "the DM keeps its HP"
 		"other":
@@ -187,7 +193,7 @@ func _row(tg: Dictionary, on := false) -> Control:
 	if _most > 1:
 		hb.add_child(K.center_v(K.L("✓" if on else "○", t.fb, 16, t.accent if on else t.text2)))
 	var p := K.P(_look(near, on), hb, [10, 6, 10, 6])
-	if not near and (kind == "player" or (_harm and kind == "token" and ft >= 0)):
+	if (not near and (kind == "player" or (_harm and kind == "token" and ft >= 0))) or (not _harm and str(tg.get("state", "")) == "dead"):
 		p.modulate.a = 0.5  # out of reach: still yours to pick (the app counts, it never stops anyone)
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(p, _tap.bind(tg))

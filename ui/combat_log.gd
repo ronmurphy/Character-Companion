@@ -233,6 +233,8 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 			if int(e.get("temp", 0)) > 0:
 				# Temporary hit points from the DM (ui/hurt_heal.gd).
 				sub = "%d temp HP" % int(e.temp) + (" · they had %d: the higher stays" % int(e.get("temp_was", 0)) if e.get("kept", false) else "")
+			elif e.get("dead", false):
+				sub = "no effect: %s is dead (healing can't bring them back)" % (to if to != "" else "they")
 			elif n > 0 or int(e.get("n", 0)) > 0:
 				sub = "+%d HP" % n
 				if e.get("dm_away", false):
@@ -380,6 +382,9 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 	# latest stabilize only.
 	elif dm and e.get("stab", false) and str(e.get("to_dev", "")) != "" and not e.get("undone", false) and net.last_stab(str(e.to_dev)) == str(e.id):
 		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): net.fix_stable(str(e.id)))))
+	# A player brought back from the dead (core/table_net.gd fix_revive): the DM can take it back.
+	elif dm and e.get("revive", false) and str(e.get("to_dev", "")) != "" and not e.get("undone", false) and net.last_revive(str(e.to_dev)) == str(e.id):
+		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): net.fix_revive(str(e.id)))))
 	# A door a check (or a lock) changed: the DM puts it back as it was (their final say).
 	elif dm and str(e.get("k", "")) == "check" and e.get("was") is Dictionary and not e.get("undone", false):
 		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): undo_door(mv, net, e))))

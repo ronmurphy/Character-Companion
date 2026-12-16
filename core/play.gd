@@ -143,6 +143,74 @@ static func death_saves(ch: Dictionary) -> Dictionary:
 static func set_death_saves(ch: Dictionary, success: int, fail: int) -> void:
 	_state(ch)["deathSaves"] = {"success": clampi(success, 0, 3), "fail": clampi(fail, 0, 3)}
 
+# Healing does nothing for the dead (both editions: "A creature that has died can't regain hit
+# points until magic such as the revivify spell has restored it to life"; the user, 2026-12-16: a
+# heal brought a dead player back). The reason, or "" when healing works.
+const DEAD_NO_HEAL := "Dead: healing can't help. Revivify (within a minute of dying) or another spell that brings you back comes first."
+static func heal_blocked(ch: Dictionary) -> String:
+	return DEAD_NO_HEAL if death_state(ch) == "dead" else ""
+
+# ---------- back from the dead (the user, 2026-12-16; my pick A with D of
+# mockups/shots/app/revive-options.jpg) ----------
+# The spells that bring the dead back (both editions' free rules): their hit points (1, or -1: all),
+# the penalty on d20 tests they leave (one less each long rest), and how soon after dying they
+# must come, in rounds (Revivify: within a minute; the others in days or years: the DM's call).
+const REVIVE := {
+	"Revivify": {"hp": 1, "minus": 0, "rounds": 10, "cost": "a diamond worth 300+ gp"},
+	"Raise Dead": {"hp": 1, "minus": 4, "cost": "a diamond worth 500+ gp"},
+	"Resurrection": {"hp": -1, "minus": 4, "cost": "a diamond worth 1,000+ gp"},
+	"True Resurrection": {"hp": -1, "minus": 0, "cost": "diamonds worth 25,000+ gp"},
+}
+
+# A spell's entry in REVIVE by its name (any case), {} for one that doesn't bring the dead back.
+static func revive_spell(name: String) -> Dictionary:
+	for k in REVIVE:
+		if str(k).to_lower() == name.strip_edges().to_lower():
+			var r: Dictionary = REVIVE[k].duplicate()
+			r["name"] = k
+			return r
+	return {}
+
+# Back to life by `spell` (a REVIVE name; another: 1 HP): awake, still lying where they fell (Prone),
+# death saves cleared, the spell's penalty on d20 tests. {} when the character isn't dead; else
+# {was: [damage, successes, fails, penalty] (the DM's Undo, unrevive), hp, minus}.
+static func revive(ch: Dictionary, spell: String) -> Dictionary:
+	if death_state(ch) != "dead":
+		return {}
+	var r := revive_spell(spell)
+	var st := _state(ch)
+	var ds := death_saves(ch)
+	var was := [int(U.num(st.get("damage"))), int(ds.success), int(ds.fail), int(U.num(st.get("backMinus")))]
+	var mx := int(Rules.compute(ch).hitPoints.max)
+	st["damage"] = 0 if int(r.get("hp", 1)) < 0 else maxi(0, mx - 1)
+	st["deathSaves"] = {"success": 0, "fail": 0}
+	st["tempHp"] = 0
+	undo_down(ch, false)  # awake; still Prone
+	st.erase("died")
+	if int(r.get("minus", 0)) > 0:
+		st["backMinus"] = maxi(int(U.num(st.get("backMinus"))), int(r.minus))
+	return {"was": was, "hp": int(Rules.compute(ch).hitPoints.current), "minus": int(r.get("minus", 0))}
+
+# The DM took it back: dead again, as before (was: revive's).
+static func unrevive(ch: Dictionary, was: Array) -> void:
+	if was.size() < 4:
+		return
+	var st := _state(ch)
+	st["damage"] = int(was[0])
+	st["deathSaves"] = {"success": clampi(int(was[1]), 0, 3), "fail": clampi(int(was[2]), 0, 3)}
+	if int(was[3]) > 0:
+		st["backMinus"] = int(was[3])
+	else:
+		st.erase("backMinus")
+	var mx: int = Rules.compute(ch).hitPoints.max
+	if mx > 0 and int(was[0]) >= mx:
+		_go_down(ch)  # Unconscious again (and Prone, which stayed)
+
+# Back from the dead by Raise Dead or Resurrection: the penalty on attack rolls, saving throws and
+# ability checks (2024: D20 Tests) left, 0 when none.
+static func back_minus(ch: Dictionary) -> int:
+	return int(U.num(_state(ch).get("backMinus")))
+
 # "" (above 0 HP), "down" (rolling death saves), "stable" or "dead".
 static func death_state(ch: Dictionary) -> String:
 	if ch.is_empty() or int(Rules.compute(ch).hitPoints.current) > 0:
@@ -500,6 +568,11 @@ static func long_rest(ch: Dictionary) -> Array:
 	# A long rest removes one level of exhaustion (both editions).
 	if exhaustion(ch) > 0:
 		set_exhaustion(ch, exhaustion(ch) - 1)
+	# Back from the dead: the penalty one less (Raise Dead, Resurrection).
+	if back_minus(ch) > 1:
+		st["backMinus"] = back_minus(ch) - 1
+	else:
+		st.erase("backMinus")
 	var classes := U.ag(ch, "classes").duplicate()
 	var total := 0
 	for c in classes:
@@ -1291,11 +1364,18 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 				break
 	var ex := exhaustion(ch) if not ("Exhaustion" in skip) else 0
 	var minus := 0
+	var minus_why := []
 	if ex > 0:
 		if _rules(ch) == "2024":
 			minus = 2 * ex
+			minus_why.append("exhaustion")
 		elif kind == "check" or (ex >= 3 and kind in ["attack", "save"]):
 			dis.append("Exhaustion %d" % ex)
+	# Back from the dead (Raise Dead, Resurrection): −4 on attack rolls, saves and checks, one less
+	# each long rest (both editions).
+	if back_minus(ch) > 0 and kind in ["attack", "save", "check", "init"]:
+		minus += back_minus(ch)
+		minus_why.append("back from the dead")
 	match next_roll(ch):
 		"adv": adv.append("next roll")
 		"dis": dis.append("next roll")
@@ -1313,7 +1393,7 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 	for w in more.get("dis", []):
 		if not (w in dis):
 			dis.append(w)
-	return {"adv": adv, "dis": dis, "minus": minus, "fail": fail, "skipped": skip}
+	return {"adv": adv, "dis": dis, "minus": minus, "minus_why": " and ".join(minus_why) if minus_why.size() else "exhaustion", "fail": fail, "skipped": skip}
 
 # "Doesn't apply this time": leave a condition (or "Exhaustion") out of the next d20 roll.
 static func skip_once(ch: Dictionary, name: String) -> void:
@@ -1336,7 +1416,7 @@ static func roll_d20(ch: Dictionary, kind: String, ab := "", extra := "", more :
 	var d2 := randi_range(1, 20)
 	var a: bool = fx.adv.size() > 0
 	var b: bool = fx.dis.size() > 0
-	var out := {"d": d1, "dice": [d1], "mode": "", "why": "", "minus": fx.minus, "fail": fx.fail, "line": "",
+	var out := {"d": d1, "dice": [d1], "mode": "", "why": "", "minus": fx.minus, "minus_why": fx.minus_why, "fail": fx.fail, "line": "",
 		"skipped": ", ".join(fx.skipped)}
 	if a and b:
 		out.why = _why(fx.adv + fx.dis, next_mode)

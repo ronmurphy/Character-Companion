@@ -937,6 +937,25 @@ static func look_button(mv, tk: Dictionary, parts_fn: Callable) -> Control:
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	return b
 
+# Bring back a dead player (my pick D of mockups/shots/app/revive-options.jpg, with A: the casters'
+# own Revivify): for what happens away from the app, a scroll, a temple, a caster who's away. Their
+# device brings them back (core/table_net.gd send_revive); the history's Undo takes it back.
+static func _bring_back(mv, net, dev: String) -> Control:
+	var t: Dictionary = mv.t
+	var flow := HFlowContainer.new()
+	flow.name = "BringBack"
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	for o in [["1 HP", "Revivify"], ["1 HP, −4", "Raise Dead"], ["All HP, −4", "Resurrection"], ["All HP", "True Resurrection"]]:
+		var b: Control = mv._chip(K.L(str(o[0]), t.fb, 13, t.text), func():
+			if net != null:
+				net.send_revive(dev, "The DM", str(o[1])))
+		b.name = "Back_" + str(o[1]).replace(" ", "_")
+		b.tooltip_text = "%s: back with %s" % [o[1], o[0]]
+		flow.add_child(b)
+	return K.VB(4, [K.L("Bring back:", t.fb, 12, t.text2), flow,
+		K.L("Revivify · Raise Dead · Resurrection · True Resurrection. −4: on attack rolls, saves and checks, one less each long rest.", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+
 # A player's card (the user's idea, 2026-12-09: the card follows the turn; mockups/shots/app/
 # dm-turn-card.png): what the DM needs on their turn, from their sheet at the table. Their hit
 # points are their own sheet's (damage comes by Send on a monster's card, healing by Heal).
@@ -969,11 +988,18 @@ static func player(mv, tk: Dictionary, field: LineEdit, look: Control, close: Co
 				e = x
 	if hp == 0:
 		var ds: Dictionary = e.get("ds", {}) if e.get("ds") is Dictionary else {}
-		var state := str(ds.get("state", "down"))
+		# Out of a fight: from their sheet (down, stable or dead between fights too).
+		var state := str(ds.get("state", "down")) if not ds.is_empty() else Play.death_state(sh)
+		if ds.is_empty() and state == "down":
+			var sv: Dictionary = Play.death_saves(sh)
+			ds = {"success": int(sv.success), "fail": int(sv.fail)}
 		var line := K.HB(8, [K.center_v(K.L("Stable" if state == "stable" else ("Dead" if state == "dead" else "Down: death saves on their device"), t.fb, 13, t.success if state == "stable" else t.danger))])
 		if state == "down":
 			line.add_child(K.center_v(load("res://ui/death_saves.gd").pips(t, int(ds.get("success", 0)), int(ds.get("fail", 0)), 13.0)))
-		col.add_child(K.P({"fill": Color(t.danger, 0.1), "radius": 10, "border": Color(t.danger, 0.5), "bw": 1.0}, line, [10, 6, 10, 6]))
+		var box := K.VB(6, [line])
+		if state == "dead":
+			box.add_child(_bring_back(mv, net, dev))
+		col.add_child(K.P({"fill": Color(t.danger, 0.1), "radius": 10, "border": Color(t.danger, 0.5), "bw": 1.0}, box, [10, 6, 10, 6]))
 	var speed := 30
 	for sp in c.get("speeds", []):
 		if str(sp.get("type", "")) == "walk":

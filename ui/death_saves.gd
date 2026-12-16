@@ -62,7 +62,7 @@ static func after_text(state: String) -> String:
 		"stable":
 			return "Unconscious at 0 HP until someone heals you, or up with 1 HP after 1d4 hours."
 		"dead":
-			return "Three failed death saves. What happens next is the DM's call."
+			return "Healing can't help now. Revivify within a minute (10 rounds), or Raise Dead and the like later: the caster picks you from their spells, or the DM brings you back."
 	return ""
 
 # Roll a death save: the app's d20, or the player's own die (real: the roll pad). The result goes

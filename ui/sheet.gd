@@ -676,7 +676,7 @@ func _heroic_reroll() -> void:
 	var nd := randi_range(1, 20)
 	var total: int = nd + int(_last_d20.bonus) - int(_last_d20.minus)
 	_toast("Heroic Inspiration", [["The d20 (%d) rerolled: %d" % [_last_d20.d, nd], t.accent],
-		["d20 (%d) %s %d%s = %d%s" % [nd, "+" if _last_d20.bonus >= 0 else "−", absi(_last_d20.bonus), " − %d exhaustion" % _last_d20.minus if _last_d20.minus > 0 else "", total, "  natural 20!" if nd == 20 else ("  natural 1" if nd == 1 else "")], t.text]], [[str(total), t.accent]])
+		["d20 (%d) %s %d%s = %d%s" % [nd, "+" if _last_d20.bonus >= 0 else "−", absi(_last_d20.bonus), " − %d %s" % [_last_d20.minus, str(_last_d20.get("minus_why", "exhaustion"))] if _last_d20.minus > 0 else "", total, "  natural 20!" if nd == 20 else ("  natural 1" if nd == 1 else "")], t.text]], [[str(total), t.accent]])
 	_last_d20 = {}
 
 # Wild Shape: the beasts, from the status menu or the shape's chip (the turn's Action or Bonus
@@ -1057,6 +1057,8 @@ func _hp_card() -> Control:
 	if hp.temp > 0:
 		hpnum.add_child(K.center_v(K.P({"fill": Color(t.success, 0.18), "radius": 8}, K.L("+%d temp" % hp.temp, t.fb, 13, t.success), [8, 2, 8, 2])))
 	var info := "Temp %d  ·  Hit dice %s" % [hp.temp, Play.hit_dice_text(ch)]
+	if Play.back_minus(ch) > 0:
+		info += "  ·  −%d on d20 rolls (back from the dead)" % Play.back_minus(ch)
 	var dstate: String = Play.death_state(ch) if int(hp.current) <= 0 and int(hp.max) > 0 else ""
 	var label := K.L("HIT POINTS" + ({"down": " · DOWN", "stable": " · STABLE", "dead": " · DEAD"}.get(dstate, "")), t.fb, 11, t.text2 if dstate == "" else (t.success if dstate == "stable" else t.danger))
 	var col := K.VB(4, [label, hpnum,
@@ -1171,6 +1173,9 @@ func _hp_pad_done(r: Dictionary) -> void:
 
 func _hp_step(d: int) -> void:
 	var c0: Dictionary = Rules.compute(ch).hitPoints
+	if d > 0 and Play.heal_blocked(ch) != "":
+		_toast("Healing", Play.heal_blocked(ch), "")
+		return
 	if d < 0:
 		Play.damage(ch, -d)
 		_conc_hit(-d)
@@ -1618,7 +1623,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	var total: int = d + bonus - int(r.minus)
 	var txt := "%s %s %d" % [dice_txt, "+" if bonus >= 0 else "−", absi(bonus)]
 	if r.minus > 0:
-		txt += " − %d exhaustion" % r.minus
+		txt += " − %d %s" % [r.minus, str(r.get("minus_why", "exhaustion"))]
 	# Bless from a Potion of Heroism (core/item_play.gd): a d4 on attack rolls and saving throws.
 	var blessed := ItemPlay.bless(ch) if kind in ["attack", "save"] else ""
 	if blessed != "":
@@ -3404,6 +3409,15 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		return
 	# Spare the Dying with nobody it can reach in the fight: not cast, the action kept (the user,
 	# 2026-12-15: "don't you need to be beside a player at 0 hp").
+	# Revivify and the like at a table with nobody dead: not cast (ui/turn_ui.gd revive_why_not).
+	if not Play.revive_spell(str(sp.name)).is_empty() and is_inside_tree():
+		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+			if tu.has_method("revive_why_not"):
+				var why_r: String = tu.revive_why_not()
+				if why_r != "":
+					_toast(sp.name, why_r + " It isn't cast.", "")
+					return
+				break
 	if str(sp.name) == "Spare the Dying" and is_inside_tree():
 		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
 			if tu.has_method("spare_why_not"):
@@ -3423,6 +3437,11 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if str(sp.name) == "Spare the Dying" and is_inside_tree():
 		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
 			if tu.has_method("spare_the_dying") and tu.spare_the_dying():
+				break
+	# Revivify, Raise Dead, Resurrection, True Resurrection: who's dead (ui/turn_ui.gd revive).
+	if not Play.revive_spell(str(sp.name)).is_empty() and is_inside_tree():
+		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+			if tu.has_method("revive") and tu.revive(str(sp.name)):
 				break
 	var unseen := ItemPlay.broken_by(ch, "cast")  # casting ends a Potion of Invisibility (and 2014's ring)
 	# The turn strip: a bonus-action spell uses the bonus action, a reaction one the reaction, else the action.

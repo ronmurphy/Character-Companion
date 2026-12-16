@@ -275,7 +275,7 @@ static func check(desk, what: String, mode: String, with_damage: bool) -> Dictio
 	var total: int = d + bonus - int(r.minus)
 	var dice := "d20 (%s)" % (str(d) if r.dice.size() == 1 else "%d, %d" % [r.dice[0], r.dice[1]])
 	var extra := ", natural 20!" if d == 20 else (", natural 1" if d == 1 else "")
-	var line := "%s: %s %s %d%s = %d%s" % [title, dice, "+" if bonus >= 0 else "−", absi(bonus), " − %d exhaustion" % r.minus if r.minus > 0 else "", total, extra]
+	var line := "%s: %s %s %d%s = %d%s" % [title, dice, "+" if bonus >= 0 else "−", absi(bonus), " − %d %s" % [r.minus, str(r.get("minus_why", "exhaustion"))] if r.minus > 0 else "", total, extra]
 	if r.line != "":
 		line += " (" + r.line + ")"
 	if r.fail != "":
@@ -550,6 +550,7 @@ static func _error_help(e: String) -> String:
 	match e:
 		"not_found": return "Use the names exactly as the sheet tool shows them."
 		"none_left": return "None left to use."
+		"dead": return "The character is dead: healing does nothing until a spell like Revivify brings them back."
 		"not_enough": return "Not enough coins."
 		"attunement_full": return "Already attuned to 3 items."
 		"no_change": return "That wouldn't change anything."

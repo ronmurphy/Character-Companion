@@ -426,6 +426,7 @@ static func _apply_op(c: Dictionary, o) -> String:
 			Play.damage(c, n)
 		"heal":
 			if n <= 0: return "bad_amount"
+			if Play.heal_blocked(c) != "": return "dead"  # healing can't bring them back
 			Play.heal(c, n)
 		"temp_hp":
 			Play.set_temp(c, n)
