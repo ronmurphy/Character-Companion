@@ -3836,7 +3836,9 @@ func _open_picker(give_to := "", q := "") -> void:
 	if not is_instance_valid(_picker):
 		_picker = _build_picker()
 	_picker.get_meta("mode").call(give_to != "", q)
-	_pop(_picker, Vector2(12, 52))
+	# As tall as the screen lets it (the gauntlet, 2026-12-15: 3 rows of pictures on the big tablet,
+	# with room for many more); _pop keeps it on the screen.
+	_pop(_picker, Vector2(12, 52), size.y / K.S)
 	# Apply the filters now: it makes the list measure itself at once (the tablet, 2026-12-07:
 	# 10 s before the list would scroll, until All was tapped).
 	# What a chip tap does, a frame later: rebuild the chips and re-filter, which makes the
@@ -4161,7 +4163,7 @@ func _build_picker() -> Control:
 				if c != cell and c.get_meta("key") == key:
 					gr.move_child(cell, c.get_index() + 1)
 					break
-	var apply := func():
+	var apply_now := func():
 		var encs: bool = f.tab == "encounters" and dm and not f.give
 		enc_row.visible = encs
 		enc_hint.visible = encs
@@ -4226,8 +4228,15 @@ func _build_picker() -> Control:
 				any = any or c.visible
 			sec[0].visible = any and int(f.cr) == 0
 			sec[1].visible = any
+	# Each change measures the card again (the gauntlet, 2026-12-15: opened on This map's short list,
+	# then All, the big tablet showed 3 rows of pictures in a card that stayed that short).
+	var apply := func():
+		apply_now.call()
+		if v.is_inside_tree():
+			_pop_refit(v)
 	var redo_chips := func(self_ref: Callable):
 		for c in tabs.get_children():
+			tabs.remove_child(c)  # now, so the new ones keep their names (Tab_tokens)
 			c.queue_free()
 		var n_enc := MapPrep.encounters(current()).size()
 		for tb in [["tokens", "Tokens"], ["encounters", "Encounters %d" % n_enc if n_enc else "Encounters"]]:
@@ -4236,6 +4245,8 @@ func _build_picker() -> Control:
 			c.name = "Tab_" + str(tb[0])
 			c.mouse_filter = Control.MOUSE_FILTER_STOP
 			K.on_tap(c, func():
+				# The same width on either tab (the gauntlet, 2026-12-15: it jumped between them).
+				v.custom_minimum_size.x = maxf(v.custom_minimum_size.x, v.size.x)
 				f.tab = tb[0]
 				self_ref.call(self_ref)
 				apply.call()

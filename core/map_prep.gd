@@ -167,6 +167,13 @@ static func spots(rec: Dictionary, e: Dictionary, cols: int, rows: int, taken: D
 		for i in int(w.n):
 			units.append({"key": str(w.key), "ed": str(w.ed), "span": maxi(1, int(span_of.call(str(w.key), str(w.ed))))})
 	units.sort_custom(func(a, b): return a.span > b.span)
+	# The inside first, off the area's edge ring (the gauntlet, 2026-12-15: a goblin put on the room's
+	# wall corner; a room is drawn along the picture's walls, a square thick on many maps); the edge
+	# only when the inside is full.
+	var inner := {}
+	for q in area:
+		if area.has(q + Vector2i(1, 0)) and area.has(q + Vector2i(-1, 0)) and area.has(q + Vector2i(0, 1)) and area.has(q + Vector2i(0, -1)):
+			inner[q] = true
 	var used := taken.duplicate()
 	var out := []
 	for u in units:
@@ -177,18 +184,23 @@ static func spots(rec: Dictionary, e: Dictionary, cols: int, rows: int, taken: D
 			var tmp = cands[i]
 			cands[i] = cands[j]
 			cands[j] = tmp
-		for q in cands:
-			var fits := true
-			for dx in u.span:
-				for dy in u.span:
-					var s: Vector2i = q + Vector2i(dx, dy)
-					if not area.has(s) or used.has(s) or nogo.has(s):
-						fits = false
-			if fits:
+		var put := false
+		for pool in [inner, area]:
+			for q in cands:
+				var fits := true
 				for dx in u.span:
 					for dy in u.span:
-						used[q + Vector2i(dx, dy)] = true
-				out.append({"key": u.key, "ed": u.ed, "c": q.x, "r": q.y})
+						var s: Vector2i = q + Vector2i(dx, dy)
+						if not pool.has(s) or used.has(s) or nogo.has(s):
+							fits = false
+				if fits:
+					for dx in u.span:
+						for dy in u.span:
+							used[q + Vector2i(dx, dy)] = true
+					out.append({"key": u.key, "ed": u.ed, "c": q.x, "r": q.y})
+					put = true
+					break
+			if put:
 				break
 	return out
 

@@ -51,6 +51,17 @@ func _initialize() -> void:
 	var apart := at.map(func(s): return Vector2i(s.c, s.r))
 	ok("three bandits: inside the room, apart, not on the square taken", at.size() == 3 and in_room and not apart.has(Vector2i(3, 3)) and apart.size() == 3 and apart[0] != apart[1] and apart[1] != apart[2] and apart[0] != apart[2], at)
 	ok("the same dice, the same squares", MapPrep.spots(r0, list[0], 20, 20, {Vector2i(3, 3): true}, one, _rng(1)) == at)
+	# Off the edge ring while the inside has room (the gauntlet, 2026-12-15: a goblin on the room's
+	# wall corner); on it once the inside is full. A 5 × 5 box: 9 squares inside, 16 on the edge.
+	var ring := {"who": [{"key": "goblin", "ed": "", "n": 9}], "room": "", "box": [2, 2, 5, 5]}
+	var inside := func(s): return s.c >= 3 and s.c <= 5 and s.r >= 3 and s.r <= 5
+	var all_in := true
+	for sd in 6:
+		all_in = all_in and MapPrep.spots(r0, ring, 20, 20, {}, one, _rng(sd + 10)).all(inside)
+	ok("nine goblins in a 5 × 5 box: all off its edge", all_in)
+	ring.who[0].n = 11
+	var eleven := MapPrep.spots(r0, ring, 20, 20, {}, one, _rng(3))
+	ok("eleven: the inside full, two on the edge", eleven.size() == 11 and eleven.filter(inside).size() == 9, eleven)
 	var big := {"who": [{"key": "ogre", "ed": "", "n": 1}, {"key": "bandit", "ed": "", "n": 1}], "room": "", "box": [0, 0, 2, 2]}
 	var sz := func(k, _e): return 2 if k == "ogre" else 1
 	ok("a Large one first takes 2 × 2; then no room for the bandit", MapPrep.spots(r0, big, 20, 20, {}, sz, _rng(2)).map(func(s): return s.key) == ["ogre"])
@@ -75,7 +86,32 @@ func _initialize() -> void:
 	var row: Control = pk.find_child("MapEncounters", true, false)
 	# Tabs across the top (the user's pick A, 2026-12-13, mockups/shots/app/token-panel-options.jpg).
 	ok("+ Token opens on Tokens: the encounters behind their tab", row != null and not row.visible and (pk.find_child("Tab_encounters", true, false) as Control).is_visible_in_tree())
+	# The gauntlet (2026-12-15): on a tall screen as tall as the room (it was 420, 3 rows of pictures);
+	# the same width on either tab (it jumped).
+	for i in 3:
+		await process_frame
+	var pcard: Node = pk
+	while pcard != null and not (pcard is PanelContainer):
+		pcard = pcard.get_parent()
+	var pk_h: float = (pk.get_parent() as Control).custom_minimum_size.y
+	var w_tokens: float = (pcard as Control).size.x
+	ok("+ Token opens on This map's two: a short card", pk_h < 400 * load("res://ui/kit.gd").S, pk_h)
+	var all_chip: Node = null
+	for l in pk.find_child("KindChips", true, false).find_children("*", "Label", true, false):
+		if l.text == "All":
+			all_chip = l
+			while all_chip != null and not (all_chip is PanelContainer):
+				all_chip = all_chip.get_parent()
+	tap(all_chip)
+	for i in 3:
+		await process_frame
+	pk_h = (pk.get_parent() as Control).custom_minimum_size.y
+	ok("then All, on a tall screen: as tall as the room (it stayed short, 3 rows)", pk_h > 700 * load("res://ui/kit.gd").S, pk_h)
+	w_tokens = (pcard as Control).size.x
 	tap(pk.find_child("Tab_encounters", true, false))
+	for i in 3:
+		await process_frame
+	ok("the Encounters tab: the same width as Tokens", absf((pcard as Control).size.x - w_tokens) < 1.0, [w_tokens, (pcard as Control).size.x])
 	ok("the Encounters tab: the encounters' row, with + Encounter; no search or chips", row.visible and row.find_child("EncAdd", true, false) != null
 		and not (pk.find_child("KindChips", true, false) as Control).visible and not (pk.find_child("MapRoster", true, false) as Control).visible)
 	tap(row.find_child("EncAdd", true, false))
