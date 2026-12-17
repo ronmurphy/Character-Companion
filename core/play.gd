@@ -229,7 +229,7 @@ static func smite_rules(ch: Dictionary) -> String:
 		return ""
 	var has := Effects.class_level(ch, "Paladin") >= 2
 	for f in U.ag(ch, "features"):
-		if f is Dictionary and str(f.get("name", "")).strip_edges().to_lower() in ["divine smite", "paladin's smite"]:
+		if f is Dictionary and str(f.get("name", "")).strip_edges().to_lower().replace("’", "'") in ["divine smite", "paladin's smite"]:
 			has = true
 	for sp in U.ag(ch, "spells"):
 		if sp is Dictionary and str(sp.get("name", "")).strip_edges().to_lower() == "divine smite":
@@ -250,9 +250,23 @@ static func smite_slots(ch: Dictionary) -> Array:
 	out.sort_custom(func(a, b): return a.level < b.level or (a.level == b.level and not a.pact))
 	return out
 
-# 2024's Paladin's Smite: the one cast a long rest without a slot, still there.
+# 2024's Paladin's Smite: the one cast a long rest without a slot, still there. D&D Beyond's import
+# has it as a "Divine Smite" spell with a use of its own (1 a long rest, cast from the bonus actions:
+# the user's test, 2026-12-16); that use is the one counted, so the spell and the question after a
+# hit share it. Without one, the character's state keeps it (smiteFree).
 static func smite_free(ch: Dictionary) -> bool:
-	return smite_rules(ch) == "2024" and Effects.class_level(ch, "Paladin") >= 2 and not _state(ch).get("smiteFree", false)
+	if smite_rules(ch) != "2024" or Effects.class_level(ch, "Paladin") < 2:
+		return false
+	var fs := _smite_free_spell(ch)
+	if not fs.is_empty():
+		return int(U.num(fs.uses.get("used"))) < int(U.num(fs.uses.max))
+	return not _state(ch).get("smiteFree", false)
+
+static func _smite_free_spell(ch: Dictionary) -> Dictionary:
+	for sp in U.ag(ch, "spells"):
+		if sp is Dictionary and str(sp.get("name", "")).strip_edges().to_lower() == "divine smite" and sp.get("uses") is Dictionary and U.num(sp.uses.get("max")) > 0:
+			return sp
+	return {}
 
 # How many d8 a smite with a slot of `level` rolls (before a critical hit doubles them).
 static func smite_d8(ch: Dictionary, level: int, undead_or_fiend: bool) -> int:
@@ -267,7 +281,11 @@ static func smite_spend(ch: Dictionary, key: String) -> bool:
 	if key == "free":
 		if not smite_free(ch):
 			return false
-		_state(ch)["smiteFree"] = true
+		var fs := _smite_free_spell(ch)
+		if fs.is_empty():
+			_state(ch)["smiteFree"] = true
+		else:
+			fs.uses["used"] = int(U.num(fs.uses.get("used"))) + 1
 		return true
 	for o in smite_slots(ch):
 		if str(o.key) == key:

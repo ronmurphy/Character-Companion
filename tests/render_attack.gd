@@ -65,6 +65,13 @@ func _run() -> void:
 			[_tok("a9", "Morrow", 9, 7, "", "q", "#9b6bd9"), _tok("b9", "Orc", 15, 7, "orc"), {"attack": "Acid Splash", "type": "acid", "how": "hit", "spell": true}, 1.5],
 			[_tok("a10", "Kheldar", 9, 9, "", "x", "#d94f4f"), _tok("b10", "Orc", 15, 9, "orc"), {"attack": "Mind Sliver", "type": "psychic", "how": "hit", "spell": true}, 1.5],
 		],
+		# Divine Smite (2026-12-16): the radiant star on the one hit, no bolt; early, middle, late, a critical hit.
+		"smite": [
+			[_tok("a1", "Holt", 1, 1, "", "x", "#d9a84f"), _tok("b1", "Bandit", 2, 1, "bandit"), {"attack": "Divine Smite", "type": "radiant", "how": "hit"}, 4.0],
+			[_tok("a2", "Holt", 5, 1, "", "x", "#d9a84f"), _tok("b2", "Bandit", 6, 1, "bandit"), {"attack": "Divine Smite", "type": "radiant", "how": "hit"}, 8.0],
+			[_tok("a3", "Holt", 9, 1, "", "x", "#d9a84f"), _tok("b3", "Bandit", 10, 1, "bandit"), {"attack": "Divine Smite", "type": "radiant", "how": "hit"}, 14.0],
+			[_tok("a4", "Holt", 13, 1, "", "x", "#d9a84f"), _tok("b4", "Zombie", 14, 1, "zombie"), {"attack": "Divine Smite", "type": "radiant", "how": "hit", "crit": true}, 6.0],
+		],
 		"swings": [
 			[_tok("a1", "Kheldar", 1, 1, "", "x", "#d94f4f"), _tok("b1", "Orc", 2, 1, "orc"), {"attack": "Longsword", "type": "slashing", "how": "hit"}, 0.9],
 			[_tok("a2", "Gwark", 5, 1, "", "y", "#4fb36b"), _tok("b2", "Orc", 6, 1, "orc"), {"attack": "Greataxe", "type": "slashing", "how": "hit"}, 0.92],

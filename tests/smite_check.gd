@@ -28,7 +28,7 @@ static func _paladin(year: String, slots := [3, 2]) -> Dictionary:
 	for i in slots.size():
 		std.append({"level": i + 1, "max": slots[i], "used": 0})
 	return {"id": "pal" + year, "meta": {"rules": year}, "identity": {"name": "Holt"}, "classes": [{"name": "Paladin", "level": 5, "hitDie": 10}],
-		"abilities": {"str": 16, "cha": 14}, "items": [], "spells": [], "features": [{"name": "Divine Smite" if year == "2014" else "Paladin's Smite"}],
+		"abilities": {"str": {"base": 16}, "cha": {"base": 14}}, "items": [], "spells": [], "features": [{"name": "Divine Smite" if year == "2014" else "Paladin's Smite"}],
 		"hp": {"base": 44}, "spellSlots": {"standard": std}, "state": {}}
 
 func _labels(n: Node) -> Array:
@@ -62,6 +62,16 @@ func _run() -> void:
 	ok("2024: once a long rest without a slot", Play.smite_free(p24) and Play.smite_spend(p24, "free") and not Play.smite_free(p24))
 	Play.long_rest(p24)
 	ok("…back after a long rest", Play.smite_free(p24))
+	# D&D Beyond's import: the free one is a "Divine Smite" spell with a use of its own (Bee, the user's
+	# test 2026-12-16): the question after a hit counts that use, so they share it.
+	var pb := _paladin("2024")
+	pb.spells.append({"name": "Divine Smite", "level": 1, "castingTime": "1 bonus action", "usesSlot": false, "uses": {"max": 1, "reset": "long", "used": 0}})
+	ok("D&D Beyond's free Divine Smite: offered while its use is left", Play.smite_free(pb))
+	ok("spending it uses the spell's own use", Play.smite_spend(pb, "free") and int(pb.spells[0].uses.used) == 1 and not pb.state.has("smiteFree"), pb.spells[0])
+	ok("…then not free any more (as after casting it from the bonus actions)", not Play.smite_free(pb))
+	Play.long_rest(pb)
+	ok("…back after a long rest", Play.smite_free(pb), pb.spells[0])
+	ok("\"Paladin’s Smite\" (D&D Beyond's curly ’) counts", Play.smite_rules({"meta": {"rules": "2024"}, "classes": [{"name": "Fighter", "level": 5}], "features": [{"name": "Paladin’s Smite"}]}) == "2024")
 
 	# The sheet: a hit with a longsword, then its damage: the question, a 1st-level slot.
 	var pal := _paladin("2014")
@@ -98,7 +108,64 @@ func _run() -> void:
 	sh._roll_damage({"name": "Longbow", "kind": "weapon", "ranged": true, "damage": "1d8+1 piercing"})
 	await _frames()
 	ok("a longbow: no question", _chip("No smite") == null)
+	# The one-tap attack (the rail's: the hit and its damage at once; the user's test 2026-12-16 never
+	# saw the question): asked too. A natural 1 asks nothing, so tried until it isn't one.
+	var asked := false
+	for i in 6:
+		sh.rail_attack({"name": "Longsword", "kind": "weapon", "toHit": 5, "damage": "1d8+3 slashing"})
+		await _frames(6)
+		if _chip("No smite") != null:
+			asked = true
+			break
+	ok("the one-tap attack: Divine Smite? after it", asked)
+	if asked:
+		tap(_chip("No smite"))
+		await _frames(8)
 	sh.queue_free()
+	await _frames()
+
+	# At a table, aimed at a bandit: the question waits for the DM's device to say it hit (Bee's
+	# second swing missed AC 12 that night, and a slot picked before would have been spent on it).
+	var pt := _paladin("2014")
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.role = "guest"
+	net.ch = pt
+	net.shared_file = "t.jpg"
+	pt["maps"] = [{"map": "user://t.jpg", "table": true, "tokens": [{"id": "me1", "name": "Holt", "me": true, "c": 1, "r": 1, "target": "b1"},
+		{"id": "b1", "name": "Sorrel", "art": "bandit", "c": 2, "r": 1, "hp": 11}]}]
+	var st = load("res://ui/sheet.gd").new().setup(pt)
+	root.add_child(st)
+	await _frames()
+	st._last_hit = {"name": "Longsword", "roll": 11, "crit": false, "auto": false, "miss": false, "ms": Time.get_ticks_msec(), "turn": "", "rolls": []}
+	st._roll_damage(sword)
+	await _frames()
+	ok("at a table: not asked before the DM's device says it hit", _chip("No smite") == null and not st._smite_wait.is_empty(), st._smite_wait)
+	net._log_merge({"id": "h1", "k": "hit", "from": "Longsword (Holt)", "to": "Sorrel", "by_dev": net.device_id(), "miss": true, "down": false, "undone": false, "taken": 0})
+	await _frames()
+	ok("it missed (11 vs AC 12): nothing asked, nothing spent", _chip("No smite") == null and st._smite_wait.is_empty() and int(pt.spellSlots.standard[0].used) == 0)
+	st._last_hit = {"name": "Longsword", "roll": 17, "crit": false, "auto": false, "miss": false, "ms": Time.get_ticks_msec(), "turn": "", "rolls": []}
+	st._roll_damage(sword)
+	await _frames()
+	net._log_merge({"id": "h2", "k": "hit", "from": "Longsword (Bob)", "to": "Sorrel", "by_dev": "other", "miss": false, "down": false, "undone": false, "taken": 5})
+	await _frames()
+	ok("someone else's hit: still waiting", _chip("No smite") == null and not st._smite_wait.is_empty())
+	net._log_merge({"id": "h3", "k": "hit", "from": "Longsword (Holt)", "to": "Sorrel", "by_dev": net.device_id(), "miss": false, "down": false, "undone": false, "taken": 7})
+	await _frames()
+	var c2 := _chip("1st · 2d8")
+	ok("it hit: Divine Smite? now", c2 != null)
+	if c2 != null:
+		tap(c2)
+	await _frames(8)
+	ok("…the 1st-level slot spent, its radiant said on its own", int(pt.spellSlots.standard[0].used) == 1 and _labels(root).any(func(l): return str(l.text).begins_with("Divine Smite: ") and str(l.text).contains("radiant")), pt.spellSlots)
+	st._last_hit = {"name": "Longsword", "roll": 19, "crit": false, "auto": false, "miss": false, "ms": Time.get_ticks_msec(), "turn": "", "rolls": []}
+	st._roll_damage(sword)
+	await _frames()
+	net._log_merge({"id": "h4", "k": "hit", "from": "Longsword (Holt)", "to": "Sorrel", "by_dev": net.device_id(), "miss": false, "down": true, "undone": false, "taken": 9})
+	await _frames()
+	ok("the hit dropped it: nothing asked", _chip("No smite") == null and st._smite_wait.is_empty())
+	st.queue_free()
+	net.role = ""
 	await _frames()
 	print("smite: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)

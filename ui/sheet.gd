@@ -1710,6 +1710,9 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 	var auto: bool = h[2] != 20 and _target_fx(a).get("crit", false) == true
 	var dm: Array = await _damage_roll(a, h[2] == 20 or auto)
 	var rr: Dictionary = await _rider_roll(a, h[2] == 20 or auto)
+	# Divine Smite: at a table it waits for the DM's device to say it hit (_smite_verdict); the user's
+	# test, 2026-12-16: this one-tap attack never asked.
+	await _smite(a, h[2] == 20 or auto, true, rr)
 	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
 		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines)})
 	if auto:
@@ -2090,17 +2093,70 @@ func _rider_roll(a: Dictionary, crit: bool) -> Dictionary:
 # No smite. Its radiant dice on their own line under the weapon's, added to what goes to the DM (rr,
 # _rider_roll's). An undead or a fiend aimed at: +1d8; nobody aimed at: that d8 rolled "if it's an
 # undead or a fiend", not counted. 2024: the bonus action, so not when it's used.
+# At a table, aimed at someone: only the DM's device knows its AC, so the question waits until it
+# says the hit landed (_smite_verdict), and the Smite goes to the DM as its own radiant damage (the
+# user's test, 2026-12-16: Bee's swing missed AC 12, and a slot picked before that would have been
+# spent on the miss).
 func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 	var yr := Play.smite_rules(ch)
 	var kind := str(a.get("kind", ""))
 	if yr == "" or not hit or a.get("ranged", false) == true or _thrown_far(a) or not (kind == "weapon" or (yr == "2024" and kind == "unarmed")):
 		return
 	var net = _table()
-	if yr == "2024" and net != null and net.in_fight() and net.is_my_turn():
-		var why: String = net.act_block("bonus")
-		if why != "":
-			rr.lines.append(["Divine Smite: no. %s" % why, t.text2])
+	if net != null and net.role != "" and not net.is_dm() and not net.my_target().is_empty():
+		_smite_wait = {"name": str(a.name), "a": a.duplicate(), "crit": crit, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net)}
+		if not net.combat_changed.is_connected(_smite_verdict):
+			net.combat_changed.connect(_smite_verdict)
+		return
+	var got := await _smite_roll(a, crit, net)
+	if not got.is_empty():
+		rr.lines.append_array(got.lines)
+		rr.add += int(got.add)
+		rr.maybe += int(got.maybe)
+
+# The Smite waiting for the DM's device to say whether the hit landed: {name, a, crit, ms, seen (the
+# history's hit lines there were)}; {} when none.
+var _smite_wait := {}
+
+func _smite_seen(net) -> Array:
+	return (net.combat_log as Array).filter(func(e): return e is Dictionary and str(e.get("k", "")) == "hit").map(func(e): return str(e.get("id", "")))
+
+# The history changed: the DM's device's line for the hit the Smite waits on. A hit: the question,
+# then its radiant damage to the DM. A miss, a creature already down, or none in a minute: nothing
+# asked, nothing spent.
+func _smite_verdict() -> void:
+	if _smite_wait.is_empty():
+		return
+	var net = _table()
+	if net == null or net.role == "" or Time.get_ticks_msec() - int(_smite_wait.ms) > 60000:
+		_smite_wait = {}
+		return
+	var from := "%s (%s)" % [str(_smite_wait.name), str(U.dg(ch, "identity").get("name", ""))]
+	for e in net.combat_log:
+		if not (e is Dictionary) or str(e.get("k", "")) != "hit" or str(e.get("from", "")) != from or str(e.get("by_dev", "")) != net.device_id() \
+				or (_smite_wait.seen as Array).has(str(e.get("id", ""))):
+			continue
+		var w := _smite_wait
+		_smite_wait = {}
+		if e.get("miss", false) or e.get("down", false) or e.get("undone", false):
 			return
+		var got := await _smite_roll(w.a, w.crit, net)
+		if got.is_empty() or int(got.add) <= 0:
+			return  # (no bonus action left: not said after every hit)
+		_toast("Divine Smite", got.lines, [[str(got.add), dmg_col()]])
+		_send_attack("Divine Smite", -1, false, int(got.add), "radiant", false, {"rolls": _said_rolls(got.lines)})
+		return
+
+# The question, its dice and what it spends: {lines, add, maybe}; {} when nothing was picked.
+func _smite_roll(a: Dictionary, crit: bool, net) -> Dictionary:
+	var yr := Play.smite_rules(ch)
+	var out := {"lines": [], "add": 0, "maybe": 0}
+	if yr == "2024" and net != null and net.in_fight():
+		# A bonus action: on your own turn only (not an opportunity attack's hit).
+		var why: String = net.act_block("bonus") if net.is_my_turn() else "It takes a bonus action: on your turn only."
+		if why != "":
+			out.lines.append(["Divine Smite: no. %s" % why, t.text2])
+			return out
 	var picks := []
 	var words := {}
 	var level_of := {}
@@ -2113,7 +2169,7 @@ func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 		words[str(o.key)] = "%s · %dd8" % ["Pact %d" % int(o.level) if o.pact else Play._nth_level(int(o.level)).trim_suffix("-level"), Play.smite_d8(ch, int(o.level), false) * (2 if crit else 1)]
 		level_of[str(o.key)] = int(o.level)
 	if picks.is_empty():
-		return
+		return {}
 	picks.append("no")
 	words["no"] = "No smite"
 	var st: Dictionary = ch.get("state", {}) if ch.get("state") is Dictionary else {}
@@ -2121,28 +2177,29 @@ func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 		"Radiant damage for a spell slot%s%s. Your last pick first.%s" % [" (doubled: a critical hit)" if crit else "", ", as your bonus action" if yr == "2024" else "",
 		" Melee only: not if you threw it." if str(a.get("notes", "")).contains("Thrown") else ""])
 	if got == "":
-		return
+		return {}
 	if ch.get("state") is Dictionary:
 		ch.state["smiteLast"] = got
 	if got == "no":
 		_changed_quiet()
-		return
+		return {}
 	var ctype := _aim_type().to_lower()
 	var uf := ctype.contains("undead") or ctype.contains("fiend")
 	var n := Play.smite_d8(ch, int(level_of.get(got, 1)), uf) * (2 if crit else 1)
 	var r: Array = await _roll_text_real("%dd8" % n, "Divine Smite (%s)" % a.name)
 	if r.is_empty() or not Play.smite_spend(ch, got):
-		return  # tapped away from the dice: nothing spent
-	rr.lines.append(["Divine Smite: %s radiant%s" % [r[0], " (+1d8: %s)" % ("an undead" if ctype.contains("undead") else "a fiend") if uf else ""], t.accent])
-	rr.add += int(r[1])
+		return {}  # tapped away from the dice: nothing spent
+	out.lines.append(["Divine Smite: %s radiant%s" % [r[0], " (+1d8: %s)" % ("an undead" if ctype.contains("undead") else "a fiend") if uf else ""], t.accent])
+	out.add = int(r[1])
 	if ctype == "":
 		var x: Array = await _roll_text_real("%dd8" % (2 if crit else 1), "Divine Smite, if it's an undead or a fiend")
 		if not x.is_empty():
-			rr.lines.append(["Divine Smite: %s more, if it's an undead or a fiend" % x[0], t.text2])
-			rr.maybe += int(x[1])
+			out.lines.append(["Divine Smite: %s more, if it's an undead or a fiend" % x[0], t.text2])
+			out.maybe = int(x[1])
 	if yr == "2024" and net != null and net.in_fight() and net.is_my_turn():
 		net.turn_use("bonus", "Bonus: Divine Smite")
 	_changed_quiet()
+	return out
 
 # The aimed-at creature's type from its stat block ("" with nobody aimed at, or unknown).
 func _aim_type() -> String:

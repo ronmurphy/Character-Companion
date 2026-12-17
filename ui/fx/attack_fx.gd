@@ -45,6 +45,7 @@ const BEAMS := {"eldritch blast": "crackle", "witch bolt": "crackle", "lightning
 	"ray of frost": "ray", "ray of sickness": "ray", "ray of enfeeblement": "ray", "scorching ray": "ray", "disintegrate": "ray",
 	"finger of death": "ray", "sunbeam": "ray", "negative energy flood": "ray"}
 const BURST := 0.6  # a spell's burst on its target, seconds
+const SMITE_T := 1.0  # a smite's burst, seconds (the user, 2026-12-16: "a small radiant shader showing that smite delt some damage")
 const THROWN := ["spear", "axe", "dagger", "hammer"]  # thrown when the target is out of reach
 
 # The kind of effect: the weapon by its name, else by its damage type (a spell's: a shot in its
@@ -105,6 +106,13 @@ static func start(e: Dictionary, from_tk: Dictionary, to_tk: Dictionary) -> Dict
 		for w in BEAMS:
 			if nm.contains(str(w)):
 				p.look = BEAMS[w]
+	if k == "spell" and str(e.get("attack", "")).to_lower().contains("smite"):
+		# A smite (Divine Smite, Searing Smite…) comes through the weapon already swung: no bolt from
+		# the caster, its burst on the target only (_shot).
+		p["look"] = "smite"
+		p["hit_t"] = 0.05
+		p["life"] = SMITE_T
+		return p
 	if is_shot(k):
 		var fly := clampf(a.distance_to(b) * 0.05, 0.22, 0.55)
 		if str(p.get("look", "")) in ["crackle", "ray"]:
@@ -190,6 +198,10 @@ static func draw(ci: CanvasItem, p: Dictionary, to_px: Callable, sqp: float) -> 
 static func _shot(ci: CanvasItem, p: Dictionary, A: Vector2, B: Vector2, ra: float, rb: float, sqp: float, age: float) -> void:
 	var k := str(p.kind)
 	var cols := _cols(p)
+	if str(p.get("look", "")) == "smite":
+		if p.how in ["hit", "resist"]:
+			_burst(ci, B, p, cols, clampf(age / SMITE_T, 0.0, 1.0), rb, sqp)
+		return
 	var T: float = p.hit_t
 	var d := (B - A).normalized()
 	var side := Vector2(-d.y, d.x) * (1.0 if float(p.seed) > 0.5 else -1.0)
