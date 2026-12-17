@@ -1308,6 +1308,10 @@ func _initialize() -> void:
 			cpad._press(ch_k)
 		cpad._close()  # (it frees itself)
 	eq("roll pad closed: 7 typed → sent (7 + 3); empty → cancel; 1 on 2d6 → cancel", pads_got, [{"n": 7, "total": 10}, {"cancel": true}, {"cancel": true}])
+	var spad = RollPad.new().setup({}, "Dexterity save", "d20", 2)
+	var spad_l: Array = spad.find_children("*", "Label", true, false).map(func(l): return str(l.text))
+	eq("roll pad: Send (the messenger's icon), not OK", ["Send" in spad_l, "OK" in spad_l], [true, false])
+	spad.free()
 
 	# Attacks on the map (ui/fx/attack_fx.gd, the user's pick B, 2026-12-09): the weapon by its name.
 	var AF = load("res://ui/fx/attack_fx.gd")

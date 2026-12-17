@@ -485,6 +485,8 @@ static func _draw_icon(c: Control, kind: String, col: Color, sz: float) -> void:
 			c.draw_line(Vector2(s * 0.5, s * 0.3), Vector2(s * 0.5, s * 0.86), col, 1.5 * S, true)
 		"check":
 			c.draw_polyline(PackedVector2Array([Vector2(s * 0.15, s * 0.52), Vector2(s * 0.4, s * 0.78), Vector2(s * 0.88, s * 0.22)]), col, 2.2 * S, true)
+		"send":  # a messenger's Send: a paper plane pointing right
+			c.draw_colored_polygon(PackedVector2Array([Vector2(s * 0.1, s * 0.12), Vector2(s * 0.92, s * 0.5), Vector2(s * 0.1, s * 0.88), Vector2(s * 0.22, s * 0.56), Vector2(s * 0.58, s * 0.5), Vector2(s * 0.22, s * 0.44)]), col)
 		"dot":
 			c.draw_circle(Vector2(s / 2, s / 2), s * 0.4, col)
 		"dots":  # ••• (more)

@@ -113,9 +113,18 @@ func setup(theme: Dictionary, title: String, dice: String, add: int, note := "",
 	return self
 
 func _key(k: String) -> Control:
-	var main := k == "OK"
-	var l := K.L(k, t.fn if k != "⌫" else t.fb, 22, t.bg.fill2 if main else t.text, HORIZONTAL_ALIGNMENT_CENTER)
-	var p := K.P({"fill": t.accent, "radius": 10} if main else {"fill": Color(t.text, 0.1), "radius": 10, "border": Color(t.text, 0.15), "bw": 1.0}, l, [0, 10, 0, 10])
+	# OK is Send: the messenger's icon and the word (the user's idea and my pick B, 2026-12-17:
+	# mockups/shots/app/dice-pad-send-options.png): it sends the number and the pad closes.
+	if k == "OK":
+		var hb := K.HB(8, [K.center_v(K.icon("send", t.bg.fill2, 20)), K.L("Send", t.fh, 20, t.bg.fill2)])
+		hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		var pb := K.P({"fill": t.accent, "radius": 10}, hb, [0, 10, 0, 10])
+		pb.custom_minimum_size = Vector2(110, 50) * K.S
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		K.on_tap(pb, _press.bind(k))
+		return pb
+	var l := K.L(k, t.fn if k != "⌫" else t.fb, 22, t.text, HORIZONTAL_ALIGNMENT_CENTER)
+	var p := K.P({"fill": Color(t.text, 0.1), "radius": 10, "border": Color(t.text, 0.15), "bw": 1.0}, l, [0, 10, 0, 10])
 	p.custom_minimum_size = Vector2(110, 50) * K.S
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	K.on_tap(p, _press.bind(k))
