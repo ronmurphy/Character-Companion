@@ -3718,10 +3718,12 @@ func my_turn() -> Dictionary:
 			_saved()
 		# Reckless Attack lasts until the start of your next turn (both years; Duet's paladin check,
 		# 2026-12-17: it stayed on all fight). Switched on before your first turn of the fight: kept.
+		# Off now, and the turn bar asks whether again this turn (ui/turn_ui.gd; the user's idea: "Continue
+		# or Drop Reckless Attack?"; it's decided at your first attack each turn, SRD 5.1 and 5.2).
 		var Fx = load("res://core/effects.gd")
 		if had_turn and Fx.is_on(ch, "Reckless Attack"):
 			Fx.set_on(ch, "Reckless Attack", false)
-			say("turn", "Reckless Attack ended: switch it on again if you attack recklessly this turn.", 5.0)
+			turn["reckless_ask"] = true
 			_saved()
 	return turn
 

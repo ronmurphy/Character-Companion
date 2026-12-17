@@ -256,7 +256,22 @@ func _run() -> void:
 	Fight.next(rf)  # round 2: yours again
 	rnet.my_turn()
 	ok("…ends when your next turn starts", rnet.is_my_turn() and not Effects.is_on(rk, "Reckless Attack"), rk.state)
-	Effects.set_on(rk, "Reckless Attack", true)
+	# The turn bar asks: again this turn? (the user's idea, 2026-12-17) Keep it: on again.
+	ok("…and the turn asks whether again", rnet.turn.get("reckless_ask", false) == true, rnet.turn)
+	var tui = load("res://ui/turn_ui.gd").new()
+	root.add_child(tui)
+	tui.set_character(rk, "obsidian")
+	tui.active = true
+	tui.net = rnet
+	await _frames(8)
+	var ask: Node = tui.find_child("RecklessAsk", true, false)
+	ok("the turn bar: \"Attack recklessly again this turn?\"", ask != null)
+	if ask != null:
+		_tap_text(ask, "Keep it")
+	await _frames(6)
+	ok("Keep it: Reckless Attack on again, the question gone", Effects.is_on(rk, "Reckless Attack") and not rnet.turn.has("reckless_ask") and tui.find_child("RecklessAsk", true, false) == null, rk.state)
+	tui.queue_free()
+	await _frames()
 	rnet.my_turn()
 	ok("switched on again this turn: stays on for it", Effects.is_on(rk, "Reckless Attack"))
 	rnet.fight = {}
@@ -273,6 +288,21 @@ func _run() -> void:
 	ok("2014 short rest: Channel Divinity back", int(cd14.resources[0].used) == 0)
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
+
+# Taps the control under the label with this text, inside n (K.on_tap listens on gui_input).
+func _tap_text(n: Node, text: String) -> void:
+	for l in n.find_children("*", "Label", true, false):
+		if str(l.text) == text:
+			var c: Node = l
+			while c != null and not (c is Control and not (c as Control).gui_input.get_connections().is_empty()):
+				c = c.get_parent()
+			if c != null:
+				for down in [true, false]:
+					var ev := InputEventMouseButton.new()
+					ev.button_index = MOUSE_BUTTON_LEFT
+					ev.pressed = down
+					c.gui_input.emit(ev)
+			return
 
 func _walk(ch: Dictionary) -> int:
 	for s in Rules.compute(ch).speeds:

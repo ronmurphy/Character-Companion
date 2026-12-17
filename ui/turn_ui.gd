@@ -1254,6 +1254,22 @@ func _turn_strip(narrow: bool) -> Control:
 		if cl != null:
 			v.add_child(cl)
 			v.move_child(cl, 1)
+	# Reckless Attack ended as this turn began (core/table_net.gd my_turn): again this turn? It's
+	# decided at your first attack, so the question goes once you've attacked (off, then).
+	if tu.get("reckless_ask", false) and int(tu.get("attacks", 0)) == 0:
+		var keep_it := func():
+			Effects.set_on(ch, "Reckless Attack", true)
+			tu.erase("reckless_ask")
+			net._saved()
+			_dirty = true
+		var drop_it := func():
+			tu.erase("reckless_ask")
+			_dirty = true
+		var rl := K.HB(6, [K.expand(K.center_v(K.L("Attack recklessly again this turn?", t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))),
+			_chip("Keep it", keep_it, true, 12), _chip("Drop it", drop_it, false, 12)])
+		rl.name = "RecklessAsk"
+		v.add_child(rl)
+		v.move_child(rl, 1)
 	if narrow:
 		flow.custom_minimum_size.x = _area.size.x - 40 * K.S
 	return _panel(v, [10, 6, 10, 8])
