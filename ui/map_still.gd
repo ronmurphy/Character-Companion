@@ -657,12 +657,12 @@ func area_now() -> Dictionary:
 		return {"shape": "sphere", "size": size, "at": _mid_of(me_tok)}
 	return {"shape": "sphere", "size": size, "at": aim}
 
-# How far the area's middle is from you, in feet (-1: no area, or no token of yours).
+# How far the area is from you, in feet (-1: no area, or no token of yours).
 func area_away_ft() -> int:
 	var a := area_now()
 	if a.is_empty() or me_tok.is_empty():
 		return -1
-	return int(round(_mid_of(me_tok).distance_to(Area.middle(a, sq_feet)) * sq_feet))
+	return Area.feet_from(me_tok, a, sq_feet)  # the table's count, to the area's point (as ui/area_place.gd)
 
 # Past the spell's range (ui/area_place.gd _far): a spell from yourself never is.
 func area_far() -> bool:

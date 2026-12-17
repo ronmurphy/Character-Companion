@@ -91,10 +91,37 @@ static func beside(w: Dictionary, r: Rect2i) -> bool:
 
 # Does a step from square `from` to `to` (a creature n squares on a side) cross a wall? The line
 # between their middles; touching a wall's end counts, so nobody slips diagonally past a corner.
+# A bigger body (Large 2, Huge 3, Gargantuan 4): each of its squares takes the same step, tested as
+# a Medium creature's (a 2x2 or 4x4 body's middle sits on a grid line, right on a wall, and slid
+# along it; a 3x3's middle line missed walls under the rest of it: Duet's code check, 2026-12-17),
+# and it can't end with a wall running through it, unless it already stood over that wall.
 static func blocks(walls: Array, from: Vector2i, to: Vector2i, n := 1, edges := false) -> bool:
 	if walls.is_empty():
 		return false
-	return line_blocked(walls, Vector2(from) + Vector2.ONE * (n * 0.5), Vector2(to) + Vector2.ONE * (n * 0.5), edges)
+	if n <= 1:
+		return line_blocked(walls, Vector2(from) + Vector2.ONE * 0.5, Vector2(to) + Vector2.ONE * 0.5, edges)
+	var d := to - from
+	for y in n:
+		for x in n:
+			var s := Vector2(from + Vector2i(x, y)) + Vector2.ONE * 0.5
+			if line_blocked(walls, s, s + Vector2(d), edges):
+				return true
+	if _splits(walls, to, n, edges):
+		for w in walls:
+			if w is Dictionary and _splits([w], to, n, edges) and not _splits([w], from, n, edges):
+				return true
+	return false
+
+# Whether a wall runs between two squares of a body n squares on a side, its top-left at `at`.
+static func _splits(walls: Array, at: Vector2i, n: int, edges := false) -> bool:
+	for y in n:
+		for x in n:
+			var c := Vector2(at + Vector2i(x, y)) + Vector2.ONE * 0.5
+			if x + 1 < n and line_blocked(walls, c, c + Vector2.RIGHT, edges):
+				return true
+			if y + 1 < n and line_blocked(walls, c, c + Vector2.DOWN, edges):
+				return true
+	return false
 
 # Whether the line between two points (in squares) crosses a wall, a window or a shut door (edges:
 # an open door too).

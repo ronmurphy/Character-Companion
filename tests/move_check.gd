@@ -724,6 +724,21 @@ func _run() -> void:
 	var cw := [Walls.make(Vector2(5, 0), Vector2(5, 5))]  # a wall's end at (5, 5)
 	eq("just past a wall's end: seen (a corner's line passes; the middles' line doesn't); straight through it: not",
 		[Walls.sees(cw, Rect2i(4, 4, 1, 1), Rect2i(5, 5, 1, 1)), Walls.in_reach(cw, Rect2i(4, 4, 1, 1), Rect2i(5, 5, 1, 1), 1), Walls.sees(cw, Rect2i(4, 2, 1, 1), Rect2i(6, 2, 1, 1))], [true, false, false])
+	# Big bodies and walls (Duet's code check and patch, 2026-12-17): each square of a Large, Huge or
+	# Gargantuan body takes the step, and it can't end straddling a wall.
+	var longw := [Walls.make(Vector2(0, 5), Vector2(20, 5))]
+	eq("a Large body can't step across a wall", Walls.blocks(longw, Vector2i(5, 3), Vector2i(5, 4), 2), true)
+	eq("a Large or Gargantuan body's walk stops at the wall (its lowest row 4)",
+		[Walls.reach(longw, Vector2i(5, 0), 8, 0, 0, 2).keys().any(func(p): return p.y + 1 >= 5), Walls.reach(longw, Vector2i(5, 0), 8, 0, 0, 4).keys().any(func(p): return p.y + 3 >= 5)], [false, false])
+	var stub := [Walls.make(Vector2(4, 0), Vector2(4, 1))]
+	eq("a Huge body doesn't straddle a short wall", Walls.reach(stub, Vector2i(0, 0), 4, 0, 0, 3).has(Vector2i(2, 0)), false)
+	eq("a Medium step is as before (beside the wall, not through it)", [Walls.blocks(longw, Vector2i(5, 3), Vector2i(5, 4), 1), Walls.blocks(longw, Vector2i(5, 4), Vector2i(5, 5), 1)], [false, true])
+	# An area spell's range by the table's count (a diagonal step is one square), to the area's point;
+	# a cube to its nearest face (Duet: Shatter 47 ft away said 67).
+	var AreaS = load("res://core/area.gd")
+	eq("Shatter on the diagonal: 48 ft, not 67; a cube to its nearest face: 53; a Large caster from its nearest square: 45",
+		[AreaS.feet_from({"c": 0, "r": 0}, {"shape": "sphere", "at": Vector2(10, 10)}, 5), AreaS.feet_from({"c": 0, "r": 0}, {"shape": "cube", "box": Rect2(11, 0, 4, 4)}, 5),
+		AreaS.feet_from({"c": 0, "r": 0}, {"shape": "sphere", "at": Vector2(10.5, 1.5)}, 5, 2)], [48, 53, 45])
 	var win := [Walls.make(Vector2(5, 0), Vector2(5, 10), "window")]
 	eq("a window: an arrow or a spell sees through, a melee reach doesn't", [Walls.sees(win, Rect2i(3, 4, 1, 1), Rect2i(7, 4, 1, 1), true), Walls.sees(win, Rect2i(3, 4, 1, 1), Rect2i(7, 4, 1, 1))], [true, false])
 	# A monster's crossbow at Eri behind the shut door: total cover, no roll.

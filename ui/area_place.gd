@@ -153,7 +153,7 @@ func _from():
 
 func _away_ft() -> int:
 	var me := _caster()
-	return -1 if me.is_empty() else Area.feet_from(me, Area.middle(_area(), _feet()), _feet())
+	return -1 if me.is_empty() else Area.feet_from(me, _area(), _feet(), mv._span(me))
 
 # ---------- on the map (ui/map_view.gd calls these) ----------
 

@@ -218,9 +218,22 @@ static func from_entry(e: Dictionary) -> Dictionary:
 			a["at"] = Vector2(float(e.get("c", 0)), float(e.get("r", 0)))
 	return a
 
-# How far the area's middle is from the caster's token (its square's middle), in feet.
-static func feet_from(tk: Dictionary, origin: Vector2, sq_feet: int) -> int:
-	return int(round(Vector2(float(tk.c) + 0.5, float(tk.r) + 0.5).distance_to(origin) * sq_feet))
+# How far an area's point of origin is from the caster's token, in feet, by the table's count (a
+# diagonal step is one square, as the target picker counts; Duet's code check, 2026-12-17: Shatter
+# 47 ft away said "67 ft away", measured straight to the area's middle): from the nearest of the
+# caster's squares (n on a side) to the area's point, or for a cube to the nearest point of its box
+# ("a cube's point of origin lies anywhere on a face of the cubic effect", SRD 5.1).
+static func feet_from(tk: Dictionary, a: Dictionary, sq_feet: int, n := 1) -> int:
+	var lo := Vector2(float(tk.c), float(tk.r)) + Vector2.ONE * 0.5  # its first square's middle
+	var hi := lo + Vector2.ONE * float(maxi(1, n) - 1)  # its last square's middle
+	var p: Vector2 = a.get("at", (lo + hi) * 0.5)
+	if str(a.get("shape", "")) == "cube" and a.get("box") is Rect2:
+		var box: Rect2 = a.box
+		var mid := (lo + hi) * 0.5
+		p = Vector2(clampf(mid.x, box.position.x, box.end.x), clampf(mid.y, box.position.y, box.end.y))
+	var dx := maxf(0.0, maxf(lo.x - p.x, p.x - hi.x))
+	var dy := maxf(0.0, maxf(lo.y - p.y, p.y - hi.y))
+	return int(round(maxf(dx, dy) * sq_feet))
 
 # Evocation wizards (Sculpt Spells, 2nd level): when casting an evocation spell, up to 1 + its
 # level creatures are kept safe (no damage; the SRD's School of Evocation). 0: none.
