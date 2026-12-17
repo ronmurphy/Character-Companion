@@ -333,6 +333,7 @@ DAMAGE_WHEN = {
     ("2024", "meld into stone"): "special",  # SRD 5.2: 6d6 force only if the stone is partially destroyed/expelled
     ("2024", "prismatic spray"): "special",  # SRD 5.2: 1d8 in Open5e is the ray-colour die (each ray deals 12d6 of its own type)
     ("2014", "teleport"): "special",         # SRD 5.1: 3d10 force only on a teleport mishap
+    ("2014", "branding smite"): "later",     # SRD 5.1: cast first; the 2d6 comes with the next weapon hit
 }
 
 

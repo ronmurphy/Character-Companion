@@ -1521,13 +1521,14 @@ static func roll_d20(ch: Dictionary, kind: String, ab := "", extra := "", more :
 	var next_mode := next_roll(ch)
 	if next_roll(ch) != "":
 		set_next_roll(ch, "")
+	var skip_was: Array = U.ag(_state(ch), "skipOnce").duplicate()
 	_state(ch).erase("skipOnce")
 	var d1 := randi_range(1, 20)
 	var d2 := randi_range(1, 20)
 	var a: bool = fx.adv.size() > 0
 	var b: bool = fx.dis.size() > 0
 	var out := {"d": d1, "dice": [d1], "mode": "", "why": "", "minus": fx.minus, "minus_why": fx.minus_why, "fail": fx.fail, "line": "",
-		"skipped": ", ".join(fx.skipped)}
+		"skipped": ", ".join(fx.skipped), "next_was": next_mode, "skip_was": skip_was}
 	if a and b:
 		out.why = _why(fx.adv + fx.dis, next_mode)
 		out.line = "Advantage and disadvantage cancel out, so one d20. From " + out.why
@@ -1538,6 +1539,15 @@ static func roll_d20(ch: Dictionary, kind: String, ab := "", extra := "", more :
 		out.why = _why(fx.adv if a else fx.dis, next_mode)
 		out.line = "%s: %d and %d, keeps %d. From %s" % ["Advantage" if a else "Disadvantage", d1, d2, out.d, out.why]
 	return out
+
+# A roll_d20 that wasn't used after all (its roll pad closed): the one-roll advantage or
+# disadvantage and the "not this time" it spent come back (Codex's review, 2026-12-17: a closed
+# death-save pad used up "Not this time" on Exhaustion).
+static func unroll(ch: Dictionary, r: Dictionary) -> void:
+	if str(r.get("next_was", "")) != "":
+		set_next_roll(ch, str(r.next_was))
+	if (r.get("skip_was", []) as Array).size():
+		_state(ch)["skipOnce"] = (r.skip_was as Array).duplicate()
 
 # Says which causes last and which was used up, so a condition that keeps giving
 # disadvantage isn't mistaken for the one-roll one (the user, 2026-12-06).

@@ -304,7 +304,13 @@ static func damage_when(ch: Dictionary, name: String) -> String:
 		if sp is Dictionary and str(sp.get("name", "")) == name and sp.get("damageWhen") != null:
 			return str(sp.damageWhen)
 	var rules := Edition.of(ch)
-	return str(find(name, rules).get("damageWhen", ""))
+	var w := str(find(name, rules).get("damageWhen", ""))
+	# 2014's smite spells (Branding Smite, and D&D Beyond's Searing, Thunderous, Wrathful…) are cast
+	# first and add their damage to the next weapon hit; 2024's are cast after the hit (Codex's
+	# review, 2026-12-17). 2014's Divine Smite is a feature, not a spell.
+	if w == "" and rules == "2014" and name.to_lower().contains("smite") and name.to_lower() != "divine smite":
+		return "later"
+	return w
 
 # A spell with no text of its own (a PDF import's, or none at all).
 # After the rules edition changed (core/edition.gd set_own): the spells filled from the free

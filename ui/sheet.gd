@@ -849,6 +849,13 @@ func _conc_ask() -> void:
 		_status_set("conc", "")
 		_toast(conc, "%s ends: you dropped to 0 hit points." % conc, "")
 		return
+	_conc_sheet(hits)
+
+# The question for these hits (asked again with the saves left when a roll pad is closed).
+func _conc_sheet(hits: Array) -> void:
+	var conc := Play.concentration(ch)
+	if conc == "" or hits.is_empty():
+		return
 	var dcs: Array = hits.map(func(n): return Play.concentration_dc(ch, int(n)))
 	var bonus := int(s.saves.con.total)
 	var said: String
@@ -858,13 +865,15 @@ func _conc_ask() -> void:
 		said = "You took %s damage while keeping %s: a CON save for each hit, DC %s (half its damage, at least 10)." % [
 			" and ".join(hits.map(func(n): return str(n))), conc, " and ".join(dcs.map(func(n): return str(n)))]
 	_info_sheet("Concentration check", t.success, said,
-		[["Roll CON save%s %s" % ["" if hits.size() == 1 else "s", U.signed(bonus)], t.success, _conc_roll.bind(dcs, bonus)],
+		[["Roll CON save%s %s" % ["" if hits.size() == 1 else "s", U.signed(bonus)], t.success, _conc_roll.bind(hits, bonus)],
 		["Lost it", t.danger, _status_set.bind("conc", "")], ["Kept it", t.text, func(): pass]])
 
-# dcs: one save each, in turn; the first that fails ends it.
-func _conc_roll(dcs, bonus: int) -> void:
+# hits: one save each (DC half its damage, at least 10), in turn; the first that fails ends it. A roll
+# pad closed: the question again for the saves not rolled yet (Codex's review, 2026-12-17: the
+# second save was lost), after the ones made.
+func _conc_roll(hits: Array, bonus: int) -> void:
 	var conc := Play.concentration(ch)
-	var list: Array = dcs if dcs is Array else [int(dcs)]
+	var list: Array = hits.map(func(n): return Play.concentration_dc(ch, int(n)))
 	var lines: Array = []
 	var last := 0
 	var kept := true
@@ -872,9 +881,10 @@ func _conc_roll(dcs, bonus: int) -> void:
 		var dc := int(list[k])
 		var r: Array = await _d20("save", "con", bonus, "Concentration save" + ("" if list.size() == 1 else " %d of %d" % [k + 1, list.size()]))
 		if r.is_empty():
-			if k == 0:
-				return
-			break
+			if k > 0:
+				_toast("Concentration save" + ("" if k == 1 else "s"), lines, [[str(last), t.success]])
+			_conc_sheet(hits.slice(k))
+			return
 		kept = int(r[1]) >= dc
 		last = int(r[1])
 		lines += r[3] + [[r[0], t.text], ["DC %d: %s" % [dc, ("you keep " + conc) if kept else (conc + " ends")], t.success if kept else t.danger]]
@@ -1655,8 +1665,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 			note = "%s: roll two d20s and keep the %s. (%s)" % ["Advantage" if r.mode == "adv" else "Disadvantage", "higher" if r.mode == "adv" else "lower", r.why]
 		var got: Dictionary = await RollPad.ask(get_tree(), t, title if title != "" else kind.capitalize(), "d20", bonus - int(r.minus), note)
 		if got.has("cancel"):
-			if had:
-				Play.set_next_roll(ch, "adv" if r.mode == "adv" else "dis")  # not used after all
+			Play.unroll(ch, r)  # not used after all: the one-roll mode and "not this time" come back
 			return []
 		if got.has("n"):
 			r.d = int(got.n)
@@ -1870,10 +1879,14 @@ func _send_attack(what: String, roll: int, crit: bool, dmg: int, type: String, s
 		_status_saved.call_deferred()
 	extra = extra.duplicate()
 	extra.erase("steed")
+	# extra.aim: the one it goes to, when it isn't who's aimed at now (a Smite waiting on the DM's
+	# device goes to the one the swing hit, though the player aimed elsewhere since).
+	var aim: Dictionary = extra.get("aim") if extra.get("aim") is Dictionary else {}
+	extra.erase("aim")
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not extra.has("cond")):
 		return  # (a condition on a failed save goes with no damage: Hold Person)
-	var tg: Dictionary = net.my_target()
+	var tg: Dictionary = aim if not aim.is_empty() else net.my_target()
 	if tg.is_empty():
 		return
 	var r := {"who": str(U.dg(ch, "identity").get("name", "")), "attack": what, "to": str(tg.get("name", "")), "to_id": str(tg.get("id", "")),
@@ -2141,7 +2154,7 @@ func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 		return
 	var net = _table()
 	if net != null and net.role != "" and not net.is_dm() and not net.my_target().is_empty():
-		_smite_wait = {"name": str(a.name), "a": a.duplicate(), "crit": crit, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net)}
+		_smite_wait = {"name": str(a.name), "a": a.duplicate(), "crit": crit, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()}
 		if not net.combat_changed.is_connected(_smite_verdict):
 			net.combat_changed.connect(_smite_verdict)
 		return
@@ -2152,15 +2165,15 @@ func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 		rr.maybe += int(got.maybe)
 
 # The Smite waiting for the DM's device to say whether the hit landed: {name, a, crit, ms, seen (the
-# history's hit lines there were)}; {} when none.
+# history's hit lines there were), tg (who the swing was aimed at)}; {} when none.
 var _smite_wait := {}
 
 func _smite_seen(net) -> Array:
 	return (net.combat_log as Array).filter(func(e): return e is Dictionary and str(e.get("k", "")) == "hit").map(func(e): return str(e.get("id", "")))
 
 # The history changed: the DM's device's line for the hit the Smite waits on. A hit: the question,
-# then its radiant damage to the DM. A miss, a creature already down, or none in a minute: nothing
-# asked, nothing spent.
+# then its radiant damage to the DM, for the one the swing hit. A miss, a creature the hit dropped
+# already (a slot spent on nothing), or none in a minute: nothing asked, nothing spent.
 func _smite_verdict() -> void:
 	if _smite_wait.is_empty():
 		return
@@ -2181,7 +2194,7 @@ func _smite_verdict() -> void:
 		if got.is_empty() or int(got.add) <= 0:
 			return  # (no bonus action left: not said after every hit)
 		_toast("Divine Smite", got.lines, [[str(got.add), dmg_col()]])
-		_send_attack("Divine Smite", -1, false, int(got.add), "radiant", false, {"rolls": _said_rolls(got.lines)})
+		_send_attack("Divine Smite", -1, false, int(got.add), "radiant", false, {"rolls": _said_rolls(got.lines), "aim": w.get("tg", {})})
 		return
 
 # The question, its dice and what it spends: {lines, add, maybe}; {} when nothing was picked.

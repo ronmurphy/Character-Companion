@@ -73,7 +73,6 @@ static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, sav
 	var own := false
 	# A death save is a saving throw (both years): 2024's Exhaustion and Raise Dead's −4 come off it,
 	# 2014's Exhaustion 3 gives disadvantage (core/play.gd d20_effects; Duet's SRD check, 2026-12-17).
-	var had := Play.next_roll(ch)
 	var dr: Dictionary = Play.roll_d20(ch, "save", "")
 	if real:
 		var note := "No bonus: 10 or more is a success. A 1 is two fails; a 20 brings you up with 1 HP."
@@ -86,8 +85,7 @@ static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, sav
 			d = int(r.n)
 			own = true
 		elif not r.has("app"):
-			if had != "":
-				Play.set_next_roll(ch, had)  # not used after all
+			Play.unroll(ch, dr)  # not used after all: the one-roll mode and "not this time" come back
 			return {}
 	if d <= 0:
 		d = int(dr.d)

@@ -164,6 +164,28 @@ func _run() -> void:
 	net._log_merge({"id": "h4", "k": "hit", "from": "Longsword (Holt)", "to": "Sorrel", "by_dev": net.device_id(), "miss": false, "down": true, "undone": false, "taken": 9})
 	await _frames()
 	ok("the hit dropped it: nothing asked", _chip("No smite") == null and st._smite_wait.is_empty())
+	# Aimed elsewhere before the DM's device answers: the Smite goes to the one the swing hit (Codex's
+	# review, 2026-12-17).
+	net._dm = "dmdev"
+	pt.maps[0].tokens.append({"id": "b2", "name": "Thorn", "art": "bandit", "c": 3, "r": 3, "hp": 11})
+	st._last_hit = {"name": "Longsword", "roll": 18, "crit": false, "auto": false, "miss": false, "ms": Time.get_ticks_msec(), "turn": "", "rolls": []}
+	st._roll_damage(sword)
+	await _frames()
+	pt.maps[0].tokens[0]["target"] = "b2"
+	ok("…the player aims at Thorn now", str(net.my_target().get("id", "")) == "b2", net.my_target())
+	net._out.clear()
+	net._log_merge({"id": "h5", "k": "hit", "from": "Longsword (Holt)", "to": "Sorrel", "by_dev": net.device_id(), "miss": false, "down": false, "undone": false, "taken": 6})
+	await _frames()
+	var c5 := _chip("1st · 2d8")
+	if c5 != null:
+		tap(c5)
+	await _frames(8)
+	# (the guest's queue holds each message as JSON bytes)
+	var sm: Array = net._out.map(func(b): return JSON.parse_string((b as PackedByteArray).get_string_from_utf8()) if b is PackedByteArray else b) \
+		.filter(func(m): return m is Dictionary and m.get("m") is Dictionary and str(m.m.get("t", "")) == "attack" and str(m.m.r.get("attack", "")) == "Divine Smite")
+	ok("aimed at Thorn since: the Smite still goes to Sorrel, whom the swing hit", sm.size() == 1 and str(sm[0].m.r.get("to_id", "")) == "b1", sm)
+	net._dm = ""
+	net._out.clear()
 	# Cast up front from the bonus actions (D&D Beyond's Divine Smite, range Self): aimed within your
 	# melee reach, as an attack is (ui/sheet.gd _cast; the user: "side by side").
 	var Sheet = load("res://ui/sheet.gd")

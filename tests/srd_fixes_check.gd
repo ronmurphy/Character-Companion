@@ -9,6 +9,7 @@ extends SceneTree
 const Play := preload("res://core/play.gd")
 const Rules := preload("res://core/engine.gd")
 const Effects := preload("res://core/effects.gd")
+const U := preload("res://core/util.gd")
 
 var fails := 0
 
@@ -178,6 +179,61 @@ func _run() -> void:
 	ok("the save card says the −4 is taken off", p.find_child("SaveMinus", true, false) != null)
 	p.queue_free()
 	await _frames()
+	# --- Codex's midday review, 2026-12-17 ---
+	# A roll pad closed: "Not this time" and the one-roll mode come back (Play.unroll).
+	var nt := _pc("2014")
+	Play.set_exhaustion(nt, 3)
+	Play.skip_once(nt, "Exhaustion")
+	Play.set_next_roll(nt, "adv")
+	var rd := Play.roll_d20(nt, "save", "")
+	ok("a roll spends Not this time and the one-roll advantage", not nt.state.has("skipOnce") and Play.next_roll(nt) == "")
+	Play.unroll(nt, rd)
+	ok("…a closed pad gives both back", Play.d20_effects(nt, "save", "").dis.is_empty() and Play.next_roll(nt) == "adv", nt.state)
+	# The death save's own pad, closed (real dice).
+	var RollPad = load("res://ui/roll_pad.gd")
+	RollPad.set_real_dice(true)
+	var dn := _pc("2014")
+	Play.set_exhaustion(dn, 3)
+	Play.skip_once(dn, "Exhaustion")
+	var DS = load("res://ui/death_saves.gd")
+	var pend := [true]
+	var closed := func():
+		var res: Dictionary = await DS.roll(self, {}, dn, true, Callable())
+		pend[0] = false
+		return res
+	closed.call()
+	await _frames(4)
+	for pd in root.get_children():
+		if pd.get_script() == RollPad:
+			pd._finish({"cancel": true})
+	await _frames(4)
+	ok("a death save's pad closed: Not this time on Exhaustion is still there", not pend[0] and (U.ag(dn.state, "skipOnce") as Array).has("Exhaustion"), dn.state)
+	# Concentration with real dice: two hits, the second pad closed: the question again for that one.
+	var cc := _pc("2014", "Cleric", 5)
+	cc.state["concentration"] = "Bless"
+	var sc = load("res://ui/sheet.gd").new().setup(cc)
+	root.add_child(sc)
+	await _frames()
+	sc._conc_roll([30, 12], 99)
+	await _frames(4)
+	for pd in root.get_children():
+		if pd.get_script() == RollPad:
+			pd._finish({"n": 20})
+	await _frames(4)
+	for pd in root.get_children():
+		if pd.get_script() == RollPad:
+			pd._finish({"cancel": true})
+	await _frames(6)
+	ok("the second save's pad closed: asked again for the hit of 12, still concentrating", Play.concentration(cc) == "Bless" and _labels(root).any(func(l): return str(l.text).contains("You took 12 damage")), Play.concentration(cc))
+	sc.queue_free()
+	RollPad.set_real_dice(false)
+	await _frames()
+	# 2014's smite spells: cast first, the damage on the next hit; 2024's: cast after the hit.
+	var Srd = load("res://core/srd_spells.gd")
+	ok("2014 Branding Smite: damage later", Srd.damage_when(_pc("2014"), "Branding Smite") == "later")
+	ok("2014 Searing Smite (D&D Beyond's): damage later", Srd.damage_when(_pc("2014"), "Searing Smite") == "later")
+	ok("2024 Searing Smite: at the cast (after the hit)", Srd.damage_when(_pc("2024"), "Searing Smite") == "")
+	ok("2024 Divine Smite: at the cast", Srd.damage_when(_pc("2024"), "Divine Smite") == "")
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
