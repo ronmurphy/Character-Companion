@@ -2435,26 +2435,33 @@ func _gear_do(e: Dictionary) -> void:
 				return
 			var tu: Dictionary = net.my_turn()
 			var had := int(tu.get("attacks", 0))
+			var none := false  # tapped away (the target, the roll's pad): not thrown, nothing used
 			if ed != "2024" and str(g.dmg) != "":
 				await sh.rail_attack(GearUse.attack_of(ch, e))  # the sheet's attack: target, roll, damage to the DM
 			else:
 				var at: String = await sh._aim_first(str(g.name), int(g.ft))
-				if at != "-":
-					net.turn_use("attack", str(g.name))
+				none = at == "-"
+				if not none:
 					var dmg := str(g.get("dmg24", g.dmg)) if ed == "2024" else ""
 					if ed != "2024":  # oil, a net: the attack roll; what a hit does is in the history
+						# The attack counted only once rolled (the sweep, 2026-12-17: a closed pad kept the
+						# flask thrown and the attack used).
 						var r: Array = await sh._d20("attack", "dex", int(GearUse.attack_of(ch, e).toHit), str(g.name))
-						if not r.is_empty():
+						none = r.is_empty()
+						if not none:
+							net.turn_use("attack", str(g.name))
 							sh._toast(str(g.name) + at, r[3] + [[r[0], sh.hit_col()]], [[str(r[1]), t.accent]])
 							_gear_log(g, at, "Attack %d. %s" % [int(r[1]), said])
 					elif dmg != "":
+						net.turn_use("attack", str(g.name))
 						var dm: Array = await sh._damage_roll({"name": str(g.name), "damage": dmg}, false)
 						sh._send_attack(str(g.name), -1, false, int(dm[1]), dmg.get_slice(" ", 1), true, {"save_ab": "dex", "dc": int(e.dc), "half": false})
 						sh._toast(str(g.name) + at, [["DEX save, DC %d, or %s" % [int(e.dc), dm[0]], sh.dmg_col()]], [[str(dm[1]), sh.dmg_col()]])
 					else:
+						net.turn_use("attack", str(g.name))
 						_gear_log(g, at, said)
 						_bonus_toast(str(g.name) + at, said)
-			if not tu.is_empty() and int(tu.get("attacks", 0)) == had:
+			if none or (not tu.is_empty() and int(tu.get("attacks", 0)) == had):
 				Play.item(ch, str(e.id))["quantity"] = int(Play.item(ch, str(e.id)).get("quantity", 0)) + 1  # not thrown after all
 			else:
 				_bonus_undo_keep({"item": str(e.id), "turn": "action"})  # "Not used after all" gives it back

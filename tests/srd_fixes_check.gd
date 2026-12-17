@@ -467,6 +467,34 @@ func _run() -> void:
 	ok("…in a fight: the action not used, nothing on the turn's list", rnet.is_my_turn() and rnet.turn.get("action", true) == false and not (rnet.turn.get("did", []) as Array).has("Guiding Bolt"), rnet.turn)
 	rnet.fight = {}
 	rnet.turn = {}
+	# Find Steed's attack with real dice: the pad closed, nothing sent; "Roll it for me", sent (the
+	# sweep, 2026-12-17: a closed pad rolled the app's d20 and sent it).
+	var RP = load("res://ui/roll_pad.gd")
+	RP.set_real_dice(true)
+	var hooves := {"name": "Hooves", "hit": 5, "dice": "1d8 + 3", "type": "bludgeoning"}
+	for how in [{"cancel": true}, {"app": true}]:
+		rnet._out.clear()
+		var pend2 := [true]
+		var go := func():
+			await ss.steed_attack(hooves)
+			pend2[0] = false
+		go.call()
+		await _frames(4)
+		for pd in root.get_children():
+			if pd.get_script() == RP:
+				pd._finish(how)
+		await _frames(4)
+		for pd in root.get_children():
+			if pd.get_script() == RP:
+				pd._finish({"app": true})  # its damage pad
+		await _frames(4)
+		sent = rnet._out.map(func(b): return JSON.parse_string((b as PackedByteArray).get_string_from_utf8()) if b is PackedByteArray else b) \
+			.filter(func(m): return m is Dictionary and m.get("m") is Dictionary and str(m.m.get("t", "")) == "attack")
+		if how.has("cancel"):
+			ok("the steed's to-hit pad closed: no attack sent", not pend2[0] and sent.is_empty(), sent)
+		else:
+			ok("…\"Roll it for me\": the app's d20, the attack sent (a natural 1 aside)", not pend2[0] and (sent.size() == 1 or _labels(root).any(func(l): return str(l.text).begins_with("d20 (1)"))), sent)
+	RP.set_real_dice(false)
 	ss.queue_free()
 	await _frames()
 	rnet.role = ""

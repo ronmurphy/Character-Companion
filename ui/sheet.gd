@@ -4318,10 +4318,16 @@ func steed_attack(a: Dictionary) -> void:
 	var at: String = await _aim_first(nm, 5)
 	if at == "-":
 		return
-	var d20: Array = await _roll_text_real("1d20", nm + " to hit")
-	if d20.is_empty():
-		return
-	var d := int(d20[1])
+	# Real dice: the number pad; tapped away, no attack (as yours: _d20). "Roll it for me": the app's
+	# d20 (the sweep, 2026-12-17: a closed pad rolled the app's d20 and sent the attack all the same).
+	var d := 0
+	if RollPad.real_dice():
+		var got: Dictionary = await RollPad.ask(get_tree(), t, nm + " to hit", "d20", int(a.hit))
+		if got.has("cancel"):
+			return
+		d = clampi(int(got.get("n", 0)), 0, 20)
+	if d <= 0:
+		d = randi_range(1, 20)
 	var hit := d + int(a.hit)
 	if d == 1:
 		_toast(nm + at, [["d20 (1): a miss", hit_col()]], [[str(hit), hit_col()]])

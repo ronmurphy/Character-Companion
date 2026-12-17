@@ -352,6 +352,27 @@ func _run() -> void:
 	eq("antitoxin drunk: one less", int(gu.items[2].quantity), 0)
 	ui._bonus_undo()
 	eq("Not used after all: back in the pack", int(gu.items[2].quantity), 1)
+	# 2014: a net thrown, its to-hit pad closed (real dice): not thrown, no attack used (the sweep,
+	# 2026-12-17: the net stayed thrown and the attack counted).
+	gu.items.append({"id": "n1", "name": "Net", "quantity": 1})
+	var nopt: Array = GearUse.options(gu).filter(func(x): return str(x.gear.name) == "Net")
+	var RP = load("res://ui/roll_pad.gd")
+	RP.set_real_dice(true)
+	var att0 := int(net.my_turn().get("attacks", 0))
+	var pend := [true]
+	var go := func():
+		await ui._gear_do(nopt[0])
+		pend[0] = false
+	go.call()
+	for k in 4:
+		await process_frame
+	for pd in root.get_children():
+		if pd.get_script() == RP:
+			pd._finish({"cancel": true})
+	for k in 4:
+		await process_frame
+	eq("a net's to-hit pad closed: still in the pack, no attack used", [nopt.size(), not pend[0], int(gu.items[-1].quantity), int(net.my_turn().get("attacks", 0))], [1, true, 1, att0])
+	RP.set_real_dice(false)
 	# Grapple and Shove (core/grapple.gd, Antigravity's, merged 2026-12-11): chips in the Action list;
 	# each takes one attack, goes in the history, and "Not used after all" marks its line undone.
 	Fight.next(net.fight)
