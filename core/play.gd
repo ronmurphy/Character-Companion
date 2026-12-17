@@ -639,8 +639,8 @@ const NO_REST := "Not during a fight. A short rest takes an hour and a long rest
 
 # 2024's uses that come back one at a time on a short rest, all on a long rest (SRD 5.2: "You regain
 # one of its expended uses when you finish a Short Rest": the Cleric's and Paladin's Channel
-# Divinity, Wild Shape, Second Wind; Duet's paladin check, 2026-12-17).
-const ONE_ON_SHORT_2024 := ["Channel Divinity", "Wild Shape", "Second Wind"]
+# Divinity, Wild Shape, Second Wind, Rage; Duet's paladin and classes checks, 2026-12-17).
+const ONE_ON_SHORT_2024 := ["Channel Divinity", "Wild Shape", "Second Wind", "Rage"]
 
 # Short rest: pact slots and short-rest uses come back. Returns what items regained.
 static func short_rest(ch: Dictionary) -> Array:
