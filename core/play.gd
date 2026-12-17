@@ -721,7 +721,10 @@ static func cast(ch: Dictionary, i: int, at_level := -1) -> int:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
 	var lv := int(U.num(sp.get("level")))
 	if sp.get("item") is Dictionary:  # from an item (core/item_spells.gd): its charges, the scroll
-		return int(sp.item.get("level", lv)) if ItemSpells.spend(ch, sp.item) else -1
+		if not ItemSpells.spend(ch, sp.item):
+			return -1
+		last_spent = {"item": (sp.item as Dictionary).duplicate()}  # unspend gives it back
+		return int(sp.item.get("level", lv))
 	var u = sp.get("uses")
 	if u is Dictionary and U.num(u.get("max")) > 0:
 		if int(U.num(u.get("used"))) >= int(U.num(u.max)):
@@ -746,6 +749,8 @@ static var last_spent := {}
 # Gives back what a cast() spent (last_spent's record): the slot, or one of the spell's own uses.
 # The words for it ("your 1st-level slot"), or "" when there was nothing to give back.
 static func unspend(ch: Dictionary, spent: Dictionary) -> String:
+	if spent.get("item") is Dictionary:
+		return ItemSpells.unspend(ch, spent.item)
 	if str(spent.get("key", "")) != "":
 		var tg = _target(ch, str(spent.key))
 		if not (tg is Dictionary) or int(U.num(tg.get("used"))) <= 0:

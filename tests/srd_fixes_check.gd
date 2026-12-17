@@ -407,7 +407,7 @@ func _run() -> void:
 	# a natural 20 is a critical. A spell attack whose pad was closed sends nothing (Codex's review,
 	# 2026-12-17: all three rays went as one hit with no roll; a closed pad's damage went as a hit).
 	var sr := _pc("2014", "Wizard", 5, {"spells": [{"name": "Scorching Ray", "level": 2, "source": "Wizard", "prepared": true},
-		{"name": "Fire Bolt", "level": 0, "source": "Wizard", "prepared": true}, {"name": "Guiding Bolt", "level": 1, "source": "Cleric", "prepared": true}],
+		{"name": "Fire Bolt", "level": 0, "source": "Wizard", "prepared": true}, {"name": "Guiding Bolt", "level": 1, "source": "Cleric", "prepared": true}, {"name": "Bless", "level": 1, "source": "Cleric", "prepared": true}],
 		"spellSlots": {"standard": [{"level": 1, "max": 4, "used": 0}, {"level": 2, "max": 3, "used": 0}]}})
 	load("res://core/srd_spells.gd").fill(sr)
 	sr["maps"] = [{"map": "user://t.jpg", "table": true, "tokens": [{"id": "me1", "name": "Wren", "me": true, "c": 1, "r": 1, "target": "b1"},
@@ -447,7 +447,18 @@ func _run() -> void:
 	sent = rnet._out.map(func(b): return JSON.parse_string((b as PackedByteArray).get_string_from_utf8()) if b is PackedByteArray else b) \
 		.filter(func(m): return m is Dictionary and m.get("m") is Dictionary and str(m.m.get("t", "")) == "attack")
 	ok("Guiding Bolt, its pad closed: nothing sent, the 1st-level slot back", sent.is_empty() and int(sr.spellSlots.standard[0].used) == 0, [sent, sr.spellSlots])
-	ok("…said: \"Your 1st-level slot is back.\"", _labels(root).any(func(l): return str(l.text).contains("Your 1st-level slot is back.")))
+	ok("…said: \"Given back: your 1st-level slot.\"", _labels(root).any(func(l): return str(l.text).contains("Given back: your 1st-level slot.")))
+	# From an item: a wand's charge, a scroll, given back the same way (Play.unspend; the review).
+	var wi := _pc("2014", "Wizard", 5, {"items": [{"id": "w1", "name": "Wand of Sparks", "charges": {"max": 7, "used": 0}}, {"id": "s1", "name": "Spell Scroll (Fire Bolt)", "quantity": 1}],
+		"spells": [{"name": "Sparks", "level": 1, "item": {"id": "w1", "n": 2, "level": 1}}, {"name": "Fire Bolt", "level": 0, "item": {"id": "s1", "scroll": true, "level": 0}}]})
+	var w_got := Play.cast(wi, 0)
+	var w_used := int(wi.items[0].charges.used)
+	var w_back := Play.unspend(wi, Play.last_spent)
+	var s_got := Play.cast(wi, 1)
+	var s_q := int(wi.items[1].quantity)
+	var s_back := Play.unspend(wi, Play.last_spent)
+	ok("a wand's 2 charges and a scroll: spent, then given back", w_got == 1 and w_used == 2 and int(wi.items[0].charges.used) == 0 and w_back == "2 charges of your Wand of Sparks"
+		and s_got == 0 and s_q == 0 and int(wi.items[1].quantity) == 1 and s_back == "your Spell Scroll (Fire Bolt)", [w_got, w_used, w_back, s_got, s_q, s_back, wi.items])
 	# The first ray's pad closed: Scorching Ray not cast, its 2nd-level slot back.
 	ss.fake = []
 	var used2 := int(sr.spellSlots.standard[1].used)
@@ -467,6 +478,23 @@ func _run() -> void:
 	ok("…in a fight: the action not used, nothing on the turn's list", rnet.is_my_turn() and rnet.turn.get("action", true) == false and not (rnet.turn.get("did", []) as Array).has("Guiding Bolt"), rnet.turn)
 	rnet.fight = {}
 	rnet.turn = {}
+	# Bless: "who is it for?" first; tapped away, nothing spent, no concentration (the review,
+	# 2026-12-17: the slot, the action and your concentration went, and Bless was on nobody).
+	var HP2 = load("res://ui/heal_pick.gd")
+	var used1 := int(sr.spellSlots.standard[0].used)
+	var pend3 := [true]
+	var go3 := func():
+		await ss._cast(int(si.get("Bless", -1)), 1)
+		pend3[0] = false
+	go3.call()
+	await _frames(4)
+	var picker_up := false
+	for pd in root.get_children():
+		if pd.get_script() == HP2:
+			picker_up = true
+			pd._finish({"cancel": true})
+	await _frames(4)
+	ok("Bless: \"who is it for?\" tapped away: not cast, the slot kept, no concentration", picker_up and not pend3[0] and int(sr.spellSlots.standard[0].used) == used1 and Play.concentration(sr) == "", [picker_up, sr.spellSlots, Play.concentration(sr)])
 	# Find Steed's attack with real dice: the pad closed, nothing sent; "Roll it for me", sent (the
 	# sweep, 2026-12-17: a closed pad rolled the app's d20 and sent it).
 	var RP = load("res://ui/roll_pad.gd")
@@ -494,6 +522,20 @@ func _run() -> void:
 			ok("the steed's to-hit pad closed: no attack sent", not pend2[0] and sent.is_empty(), sent)
 		else:
 			ok("…\"Roll it for me\": the app's d20, the attack sent (a natural 1 aside)", not pend2[0] and (sent.size() == 1 or _labels(root).any(func(l): return str(l.text).begins_with("d20 (1)"))), sent)
+	# An opportunity attack (ui/opp_card.gd spends the reaction, then rail_attack): its to-hit pad
+	# closed, the reaction back (the review, 2026-12-17).
+	rnet.use_reaction(true)
+	var pend4 := [true]
+	var go4 := func():
+		await ss.rail_attack({"name": "Dagger", "kind": "weapon", "toHit": 5, "damage": "1d4 + 3 piercing"}, "", true)
+		pend4[0] = false
+	go4.call()
+	await _frames(4)
+	for pd in root.get_children():
+		if pd.get_script() == RP:
+			pd._finish({"cancel": true})
+	await _frames(4)
+	ok("an opportunity attack's to-hit pad closed: the reaction back", not pend4[0] and rnet.reaction_used == false)
 	RP.set_real_dice(false)
 	ss.queue_free()
 	await _frames()

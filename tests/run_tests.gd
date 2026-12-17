@@ -1310,8 +1310,11 @@ func _initialize() -> void:
 	eq("roll pad closed: 7 typed → sent (7 + 3); empty → cancel; 1 on 2d6 → cancel", pads_got, [{"n": 7, "total": 10}, {"cancel": true}, {"cancel": true}])
 	var spad = RollPad.new().setup({}, "Dexterity save", "d20", 2)
 	var spad_l: Array = spad.find_children("*", "Label", true, false).map(func(l): return str(l.text))
-	eq("roll pad: Send (the messenger's icon), not OK", ["Send" in spad_l, "OK" in spad_l], [true, false])
+	eq("roll pad: Send (the messenger's icon), not OK", ["Send" in spad_l, "OK" in spad_l, "Roll it for me instead" in spad_l], [true, false, true])
 	spad.free()
+	var dpad = RollPad.new().setup({}, "Eri's DEX save", "d20", 2, "", "Eri")
+	eq("roll pad: the DM typing a player's number has no \"Roll it for me\"", dpad.find_children("*", "Label", true, false).any(func(l): return str(l.text) == "Roll it for me instead"), false)
+	dpad.free()
 
 	# Attacks on the map (ui/fx/attack_fx.gd, the user's pick B, 2026-12-09): the weapon by its name.
 	var AF = load("res://ui/fx/attack_fx.gd")

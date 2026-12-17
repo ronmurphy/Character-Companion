@@ -1741,6 +1741,8 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 		return
 	var h: Array = await _hit_roll(int(a.toHit) + _hit_vs(a), a.name, a)
 	if h.is_empty():
+		if opp and _table() != null:
+			_table().use_reaction(false)  # tapped away from its to-hit: no attack, the reaction kept (the review, 2026-12-17)
 		return
 	Play.count_use(ch, "a:" + str(a.name))
 	_changed_quiet()
@@ -3601,6 +3603,16 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		if hr.has("cancel"):
 			return
 		heal_to = hr.get("to", [])
+	# A spell on friends (Bless, Haste: data/in_app.json "buff"): who it's for first, as healing; tapping
+	# away casts nothing (the review, 2026-12-17).
+	var buff_ans := {}
+	if Play.can_cast(ch, i, at_level) and is_inside_tree():
+		buff_ans = await _buff_ask(i, sp, at_level)
+		if buff_ans.has("cancel"):
+			return
+		i = _spell_again(i, sp)
+		if i < 0:
+			return
 	# On your turn at a table: who it's aimed at first (ui/target_pick.gd); tapping away casts nothing.
 	var at := ""
 	i = _spell_again(i, sp)
@@ -3832,7 +3844,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 				netr.conc_recast(str(sp.name))  # Haste on another friend: off the first one
 		var was := Play.concentrate(ch, str(sp.name), _fight_id())
 		lines.append(["Concentrating on %s%s" % [sp.name, " (%s ends)" % was if was != "" else ""], t.success])
-	lines.append_array(await _buff_cast(_spell_again(i, sp), sp, got))  # what it does to its targets (data/in_app.json "buff")
+	lines.append_array(await _buff_cast(_spell_again(i, sp), sp, got, buff_ans))  # what it does to its targets (data/in_app.json "buff")
 	if not InApp.steed_of(str(sp.name), _rules()).is_empty():
 		lines.append_array(await _steed_cast(maxi(got, int(sp.level))))  # Find Steed (core/steed.gd)
 	# inApp tags (the user's idea, 2026-12-08): a mark asks who it's on (its dice only on that one);
@@ -3952,7 +3964,7 @@ func _cast_undo(sp: Dictionary, spent: Dictionary, ct: String) -> void:
 			did.remove_at(j)
 		net.turn_changed.emit()
 	_changed()
-	_toast(str(sp.name), "Not cast: the to-hit roll was closed without a number.%s" % ((" %s%s is back." % [back.left(1).to_upper(), back.substr(1)]) if back != "" else ""), "")
+	_toast(str(sp.name), "Not cast: the to-hit roll was closed without a number.%s" % ((" Given back: %s." % back) if back != "" else ""), "")
 
 # ---------- a summoned weapon (the user's pick B, 2026-12-09) ----------
 # Spiritual Weapon, Arcane Sword, Arcane Hand (core/srd_spells.gd SUMMONS): its token goes on the
@@ -4166,26 +4178,30 @@ func rail_cast(i: int) -> void:
 static func buff_reach(fx: Dictionary, sp: Dictionary) -> int:
 	return int(fx.get("reach", HealPick.reach_of(sp)))
 
-func _buff_cast(i: int, sp: Dictionary, got: int) -> Array:
+# A buff's questions (who it's for, a type, Enlarge or Reduce), asked before anything is spent, as a
+# healing spell's (the review, 2026-12-17: tapped away after the slot, the action and your
+# concentration were spent, Bless was on nobody). {} when there's nothing to ask, {cancel: true}
+# when tapped away, else {targets, pick, choose}. lv: the level it's cast at.
+func _buff_ask(i: int, sp: Dictionary, lv: int) -> Dictionary:
 	var fx := InApp.buff_of(str(sp.name), _rules())
 	if fx.is_empty():
-		return []
+		return {}
 	var base := int(sp.get("level", 0))
-	var lv := maxi(got, base)
+	lv = maxi(lv, base)
 	var most := int(fx.get("who", 1)) + int(fx.get("up", 0)) * maxi(0, lv - base)
 	var targets := [{"kind": "me", "name": "You"}]
 	var reach := buff_reach(fx, sp)
 	if most > 0 and reach > 0 and is_inside_tree():
 		var hr: Dictionary = await HealPick.ask(get_tree(), t, ch, "%s · %s" % [sp.name, str(fx.get("text", "")).get_slice(":", 0)], reach, most)
 		if hr.has("cancel"):
-			return [["%s: on nobody (the picker was closed)" % sp.name, t.text2]]
+			return {"cancel": true}
 		targets = hr.get("to", [])
 	var pick := ""
 	if fx.get("pick") is Array:
 		i = _spell_again(i, sp)
 		pick = await _ask_type(str(sp.name), fx.pick, str(ch.spells[i].get("lastType", "")) if i >= 0 else "", {}, "which type?", "Your pick: its resistance is to that type.")
 		if pick == "":
-			return [["%s: no type picked, so it's on nobody" % sp.name, t.text2]]
+			return {"cancel": true}
 		i = _spell_again(i, sp)
 		if i >= 0:
 			ch.spells[i]["lastType"] = pick
@@ -4193,7 +4209,23 @@ func _buff_cast(i: int, sp: Dictionary, got: int) -> Array:
 	if fx.get("choose") is Dictionary:
 		choose = await _ask_type(str(sp.name), (fx.choose as Dictionary).keys(), "", {}, "which?", "Enlarge for a friend, Reduce for a foe.")
 		if choose == "":
-			return [["%s: nothing picked, so it's on nobody" % sp.name, t.text2]]
+			return {"cancel": true}
+	return {"targets": targets, "pick": pick, "choose": choose}
+
+# ans: _buff_ask's answers (asked before the cast); none given, they're asked now.
+func _buff_cast(i: int, sp: Dictionary, got: int, ans := {}) -> Array:
+	var fx := InApp.buff_of(str(sp.name), _rules())
+	if fx.is_empty():
+		return []
+	var base := int(sp.get("level", 0))
+	var lv := maxi(got, base)
+	if not ans.has("targets"):
+		ans = await _buff_ask(i, sp, lv)
+		if not ans.has("targets"):
+			return [["%s: on nobody (nothing picked)" % sp.name, t.text2]]
+	var targets: Array = ans.targets
+	var pick := str(ans.get("pick", ""))
+	var choose := str(ans.get("choose", ""))
 	var rounds := SrdSpells.rounds_of(str(sp.get("duration", "")))
 	var ab := str(sp.get("computed", {}).get("ability", "")) if sp.get("computed") is Dictionary else ""
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null

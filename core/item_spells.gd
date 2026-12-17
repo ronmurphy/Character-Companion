@@ -1015,6 +1015,29 @@ static func _caster(ch: Dictionary) -> String:
 
 # Spend what the cast takes (core/play.gd cast): its charges, the scroll, or its once a dawn.
 # False when it can't.
+# Gives back what spend() took (a spell attack's to-hit pad closed: not cast; the review,
+# 2026-12-17). The words for it ("your Spell Scroll (Fire Bolt)"), or "".
+static func unspend(ch: Dictionary, isp: Dictionary) -> String:
+	var it = null
+	for x in U.ag(ch, "items"):
+		if str(x.get("id", "")) == str(isp.get("id", "")):
+			it = x
+	if not (it is Dictionary):
+		return ""
+	if isp.get("scroll", false):
+		it["quantity"] = int(U.num(it.get("quantity", 0))) + 1
+		return "your %s" % str(it.get("name", "scroll"))
+	var n := int(isp.get("n", 0))
+	if isp.get("dawn", false) and ch.get("state") is Dictionary and ch.state.get("itemDawn") is Dictionary:
+		var k := str(isp.get("key", ""))
+		if int(ch.state.itemDawn.get(k, 0)) > 0:
+			ch.state.itemDawn[k] = int(ch.state.itemDawn[k]) - 1
+	var c = it.get("charges")
+	if n > 0 and c is Dictionary:
+		c["used"] = maxi(0, int(U.num(c.get("used"))) - n)
+		return "%d charge%s of your %s" % [n, "" if n == 1 else "s", str(it.get("name", ""))]
+	return "your %s's use" % str(it.get("name", ""))
+
 static func spend(ch: Dictionary, isp: Dictionary) -> bool:
 	var it = null
 	for x in U.ag(ch, "items"):

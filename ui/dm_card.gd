@@ -297,18 +297,27 @@ static func hp_box(mv, tk: Dictionary, hp_max: int) -> Control:
 	amt.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	amt.add_theme_font_override("font", t.fb)
 	amt.add_theme_font_size_override("font_size", int(15 * K.S))
+	# Only a whole number counts: junk or "-5" isn't 0 HP (the review, 2026-12-17: "=" with "-5" dropped
+	# the monster; "-5" and − took 1). A minus typed in is the amount (5).
 	var change := func(sign_: int):
-		var n := maxi(1, amt.text.to_int()) if amt.text.strip_edges() != "" else 1
+		var tx := amt.text.strip_edges()
+		if tx != "" and not tx.is_valid_int():
+			amt.text = ""
+			amt.placeholder_text = "HP?"
+			return
+		var n := maxi(1, absi(tx.to_int())) if tx != "" else 1
 		tk["hp_max"] = hp_max
 		set_hp(mv, tk, hp + sign_ * n)
 		mv._changed()
 		mv._show_token_bar()
 		mv._canvas.queue_redraw()
 	var set_to := func():
-		if amt.text.strip_edges() == "":
+		var tx := amt.text.strip_edges()
+		if tx == "" or not tx.is_valid_int() or tx.to_int() < 0:
+			amt.text = ""
 			amt.placeholder_text = "HP?"
 			return
-		var n := maxi(0, amt.text.to_int())
+		var n := tx.to_int()
 		tk["hp_max"] = maxi(hp_max, n)
 		set_hp(mv, tk, n)
 		mv._changed()

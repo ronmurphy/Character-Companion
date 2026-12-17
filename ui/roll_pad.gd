@@ -93,10 +93,13 @@ func setup(theme: Dictionary, title: String, dice: String, add: int, note := "",
 		if k == "OK":
 			_ok = key
 	v.add_child(grid)
-	var link := K.L("Roll it for me instead", t.fb, 15, t.accent, HORIZONTAL_ALIGNMENT_CENTER)
-	link.custom_minimum_size.y = 36 * K.S
-	K.on_tap(link, _finish.bind({"app": true}))
-	v.add_child(link)
+	# The DM typing a player's number (whose), or a total: nothing for the app to roll (the review,
+	# 2026-12-17: the link closed the pad and did nothing).
+	if whose == "" and dice != "total":
+		var link := K.L("Roll it for me instead", t.fb, 15, t.accent, HORIZONTAL_ALIGNMENT_CENTER)
+		link.custom_minimum_size.y = 36 * K.S
+		K.on_tap(link, _finish.bind({"app": true}))
+		v.add_child(link)
 	var card := K.P(t.sheet, v, [20, 16, 20, 14])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_lift = MarginContainer.new()
