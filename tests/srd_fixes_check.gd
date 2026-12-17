@@ -746,6 +746,15 @@ func _run() -> void:
 	var mo := {"state": {}, "ddbBase": {}, "currency": {}, "items": [], "maps": [{"id": "m1", "name": "Cellar"}], "maps_removed": ["m0"]}
 	var mm: Dictionary = Refresh.merge(mo, {"state": {}, "ddbBase": {}, "currency": {}, "items": []})
 	ok("(10) a refresh keeps the maps from a photo", (mm.get("maps", []) as Array).size() == 1 and mm.get("maps_removed", []) == ["m0"], mm.keys())
+	# The spell sweep (2026-12-17): higher-level dice the free rules' data left out, and 2024 Ice
+	# Knife's Cold step not on its Piercing.
+	var SS = load("res://core/srd_spells.gd")
+	var SH = load("res://ui/sheet.gd")
+	var aa: Dictionary = SS.find("Acid Arrow", "2014")
+	var ik: Dictionary = SS.find("Ice Knife", "2024")
+	var gw: Dictionary = SS.find("Glyph of Warding", "2014")
+	ok("2014 Acid Arrow with a 3rd-level slot: 5d4; Glyph of Warding with a 5th: 7d8", SH.dice_at(aa, "4d4", 3) == "5d4" and SH.dice_at(gw, "5d8", 5) == "7d8", [SH.dice_at(aa, "4d4", 3), SH.dice_at(gw, "5d8", 5)])
+	ok("2024 Ice Knife with a 2nd-level slot: still 1d10 Piercing", SH.dice_at(ik, "1d10", 2) == "1d10", SH.dice_at(ik, "1d10", 2))
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 

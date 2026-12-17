@@ -267,7 +267,10 @@ FIXES = {
     # Wrong saving throw ability in Open5e's structured data.
     ("2014", "animal friendship"): {"save": "wis"},      # SRD 5.1: "must succeed on a Wisdom saving throw"
     ("2014", "detect thoughts"): {"save": "wis"},        # SRD 5.1: "the target must make a Wisdom saving throw"
-    ("2014", "glyph of warding"): {"save": "dex"},       # SRD 5.1: Explosive Runes "must make a Dexterity saving throw"
+    ("2014", "glyph of warding"): {                      # SRD 5.1: Explosive Runes "must make a Dexterity saving throw"
+        "save": "dex",                                   # … "the damage of an explosive runes glyph increases by 1d8 for each slot level above 3rd"
+        "damage": {"dice": "5d8", "type": "acid", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d8"}]},
+    },
     ("2014", "ray of enfeeblement"): {"save": "con"},    # SRD 5.1: "can make a Constitution saving throw" at turn end
     ("2024", "conjure animals"): {"save": "dex"},        # SRD 5.2: Str save is caster advantage; targets save Dexterity
     # Wrong damage type / area / bogus leaked fields in Open5e.
@@ -290,6 +293,20 @@ FIXES = {
     ("2024", "prayer of healing"): {                     # SRD 5.2: "Casting Time: 10 minutes" … "regain 2d8 Hit Points" (no modifier)
         "healing": "2d8", "castingTime": "10 minutes",
     },
+    # Higher-level dice Open5e left out (Duet's report and the spell sweep, 2026-12-17).
+    ("2014", "acid arrow"): {                            # SRD 5.1: "the damage (both initial and later) increases by 1d4 for each slot level above 2nd"
+        "damage": {"dice": "4d4", "type": "acid", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d4"}]},
+    },
+    ("2014", "arcane hand"): {                           # SRD 5.1: "the clenched fist option increases by 2d8 … for each slot level above 5th"
+        "damage": {"dice": "4d8", "type": "force", "scaling": "slot-level", "steps": [{"level": 1, "dice": "2d8"}]},
+    },
+    ("2024", "arcane hand"): {                           # SRD 5.2: "The damage of the Clenched Fist increases by 2d8 … for each spell slot level above 5"
+        "damage": {"dice": "5d8", "type": "force", "scaling": "slot-level", "steps": [{"level": 1, "dice": "2d8"}]},
+    },
+    ("2024", "ice knife"): {                             # SRD 5.2: "The Cold damage increases by 1d6": the explosion's, not the 1d10 Piercing
+        "damage": {"dice": "1d10", "type": "piercing", "scaling": None, "steps": []},
+    },
+    ("2014", "reverse gravity"): {"aoeValue": 50},       # SRD 5.1: "a 50-foot-radius, 100-foot high cylinder"
     # A save the spell doesn't have (Duet's SRD check, 2026-12-17).
     ("2014", "shapechange"): {"save": None},             # SRD 5.1: no saving throw (Open5e read "Charisma scores")
 }
