@@ -2201,6 +2201,21 @@ func _smite_roll(a: Dictionary, crit: bool, net) -> Dictionary:
 	_changed_quiet()
 	return out
 
+# A smite cast from the spell list (D&D Beyond's Divine Smite in the bonus actions, Searing Smite…):
+# its range says Self, but its damage comes through a melee hit, so whoever it goes to must be in
+# your melee reach (the user, 2026-12-16: "as long as Devine smite knows that the two (one attacker,
+# one defender) has to be side by side then I am ok").
+static func smite_spell(sp: Dictionary) -> bool:
+	var c: Dictionary = sp.get("computed", {}) if sp.get("computed") is Dictionary else {}
+	return str(sp.get("name", "")).to_lower().contains("smite") and (c.get("damage") != null or sp.get("damage") != null)
+
+# Your melee reach: 5 ft, 10 with a Reach weapon (a glaive, a whip).
+func _melee_reach() -> int:
+	for a in s.get("attacks", []):
+		if a is Dictionary and str(a.get("kind", "")) == "weapon" and a.get("ranged", false) != true and str(a.get("notes", "")).contains("Reach"):
+			return 10
+	return 5
+
 # The aimed-at creature's type from its stat block ("" with nobody aimed at, or unknown).
 func _aim_type() -> String:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
@@ -3532,6 +3547,8 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		return
 	if Play.can_cast(ch, i, at_level) and not place.has("origin") and when == "":
 		var reach := TargetPick.spell_reach(sp)
+		if reach <= 0 and smite_spell(sp):
+			reach = _melee_reach()
 		if reach > 0:
 			at = await _aim_first(str(sp.name), reach)
 			if at == "-":

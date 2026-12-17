@@ -164,6 +164,12 @@ func _run() -> void:
 	net._log_merge({"id": "h4", "k": "hit", "from": "Longsword (Holt)", "to": "Sorrel", "by_dev": net.device_id(), "miss": false, "down": true, "undone": false, "taken": 9})
 	await _frames()
 	ok("the hit dropped it: nothing asked", _chip("No smite") == null and st._smite_wait.is_empty())
+	# Cast up front from the bonus actions (D&D Beyond's Divine Smite, range Self): aimed within your
+	# melee reach, as an attack is (ui/sheet.gd _cast; the user: "side by side").
+	var Sheet = load("res://ui/sheet.gd")
+	ok("D&D Beyond's Divine Smite (range Self) counts as a smite to aim", Sheet.smite_spell({"name": "Divine Smite", "computed": {"damage": {"dice": "2d8", "type": "radiant"}, "range": {"origin": "Self"}}}))
+	ok("…not Shield", not Sheet.smite_spell({"name": "Shield", "computed": {"damage": null}}))
+	ok("melee reach: 5 ft with no Reach weapon", st._melee_reach() == 5)
 	st.queue_free()
 	net.role = ""
 	await _frames()
