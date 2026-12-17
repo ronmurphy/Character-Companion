@@ -1501,10 +1501,16 @@ func _roll_attack(a: Dictionary) -> void:
 # the line before says both numbers and why.
 func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	var fx := _target_fx(a)
+	# The turn bar's "Attack recklessly again this turn?" not answered (ui/turn_ui.gd): off for this
+	# turn, said on the swing it would have counted for.
+	var net = _table()
+	var unasked: bool = net != null and net.is_my_turn() and net.turn.get("reckless_ask", false) == true and _reckless_ab(a) != ""
 	var r: Array = await _d20("attack", _reckless_ab(a), bonus, title, "", fx)
 	if r.is_empty():
 		return []
 	_help_spent(fx.get("help", {}))
+	if unasked:
+		(r[3] as Array).append(["Reckless Attack: off this turn (not kept on the turn bar)", t.text2])
 	return ["To hit: " + r[0], r[1], r[2], r[3]]
 
 # Allies' Help on my next check, {bys, name, id, kind} or {}: in a fight, on my entry; a skill's

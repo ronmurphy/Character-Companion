@@ -1198,7 +1198,15 @@ func _turn_strip(narrow: bool) -> Control:
 			_dirty = true)
 	if _folded and not _on_map:
 		var e2 := _chip("End turn", _end_turn, true, 14)
-		return _panel(K.HB(10, [K.expand(K.center_v(title)), e2]), [12, 6, 8, 6])
+		var row := [K.expand(K.center_v(title)), e2]
+		# Reckless Attack's question (below) folded too: a chip that opens the bar on it.
+		if tu.get("reckless_ask", false) and int(tu.get("attacks", 0)) == 0:
+			var rk := _chip("Reckless?", func():
+				_folded = false
+				_dirty = true)
+			rk.name = "RecklessFolded"
+			row.insert(1, rk)
+		return _panel(K.HB(10, row), [12, 6, 8, 6])
 	var kit := _turn_kit()
 	var flow: Container = HFlowContainer.new() if narrow else K.HB(8)
 	flow.add_theme_constant_override("h_separation", int(8 * K.S))

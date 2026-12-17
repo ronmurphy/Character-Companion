@@ -274,6 +274,26 @@ func _run() -> void:
 	await _frames()
 	rnet.my_turn()
 	ok("switched on again this turn: stays on for it", Effects.is_on(rk, "Reckless Attack"))
+	# Not answered: a folded turn bar shows it as a chip; a Strength attack says it's off.
+	Effects.set_on(rk, "Reckless Attack", false)
+	rnet.turn["reckless_ask"] = true
+	var tui2 = load("res://ui/turn_ui.gd").new()
+	root.add_child(tui2)
+	tui2.set_character(rk, "obsidian")
+	tui2.active = true
+	tui2.net = rnet
+	tui2._folded = true
+	tui2._dirty = true
+	await _frames(8)
+	ok("the folded turn bar: a Reckless? chip", tui2.find_child("RecklessFolded", true, false) != null)
+	tui2.queue_free()
+	var rsh = load("res://ui/sheet.gd").new().setup(rk)
+	root.add_child(rsh)
+	await _frames()
+	var hr: Array = await rsh._hit_roll(5, "Greataxe", {"ab": "str"})
+	ok("not answered, a Strength attack: \"Reckless Attack: off this turn\"", hr.size() == 4 and (hr[3] as Array).any(func(x): return str(x[0]).begins_with("Reckless Attack: off")), hr)
+	rsh.queue_free()
+	await _frames()
 	rnet.fight = {}
 	rnet.turn = {}
 	rnet.ch = {}
