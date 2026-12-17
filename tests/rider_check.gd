@@ -145,6 +145,10 @@ func _run() -> void:
 	var dag := {"name": "Dagger", "kind": "weapon", "notes": "Simple, Finesse, Light, Thrown, Range (20/60)"}
 	ch.maps[0].tokens[2].c = 7
 	eq("a dagger thrown 30 ft (20/60): long range", sh._target_fx(dag).get("dis", []).size() == 1, sh._target_fx(dag))
+	eq("…thrown, so no Divine Smite on it (ui/sheet.gd _thrown_far)", sh._thrown_far(dag) and not sh._thrown_far({"name": "Longsword", "kind": "weapon", "notes": "Martial"}))
+	ch.maps[0].tokens[2].c = int(ch.maps[0].tokens[0].c) + 1
+	ch.maps[0].tokens[2].r = int(ch.maps[0].tokens[0].r)
+	eq("a dagger beside it: melee, Divine Smite asked", not sh._thrown_far(dag))
 	ch.maps[0].tokens[2].c = 3
 	eq("a Heavy weapon's own disadvantage", sh._target_fx({"name": "Maul", "kind": "weapon", "disFrom": ["a Heavy weapon, Strength under 13"]}).get("dis", []).size() == 1)
 	# Paralyzed (a Hold Person, 2026-12-13) and you're beside it: a hit is a critical hit (both years);

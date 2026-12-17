@@ -1580,6 +1580,21 @@ func _help_fx(net) -> Dictionary:
 static func ranged_far(a: Dictionary, gap: int, sq: int) -> bool:
 	return gap * sq > 5 and not a.is_empty()
 
+# A Thrown weapon at my target in the fight past its reach: thrown, so a ranged attack (as _target_fx
+# reads it), and no Divine Smite (_smite). false with no fight or nobody aimed at (it can't tell).
+func _thrown_far(a: Dictionary) -> bool:
+	var notes := str(a.get("notes", ""))
+	if str(a.get("kind", "")) != "weapon" or not notes.contains("Thrown") or not is_inside_tree():
+		return false
+	var net = get_tree().root.get_node_or_null("TableNet")
+	if net == null or not (net.fight is Dictionary) or net.fight.is_empty():
+		return false
+	var tg: Dictionary = net.my_target()
+	var f := TargetPick.table_toks(get_tree())
+	if tg.is_empty() or f.mine < 0:
+		return false
+	return TargetPick.gap(f.toks[f.mine], tg) * maxi(1, int(net.grid_feet())) > (10 if notes.contains("Reach") else 5)
+
 # A spell's attack as _target_fx reads it: ranged unless it's Touch (or Self).
 static func _spell_aim(sp: Dictionary) -> Dictionary:
 	return {"kind": "spell", "name": str(sp.get("name", "")), "ranged": TargetPick.spell_reach(sp) > 5}
@@ -2078,7 +2093,7 @@ func _rider_roll(a: Dictionary, crit: bool) -> Dictionary:
 func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 	var yr := Play.smite_rules(ch)
 	var kind := str(a.get("kind", ""))
-	if yr == "" or not hit or a.get("ranged", false) == true or not (kind == "weapon" or (yr == "2024" and kind == "unarmed")):
+	if yr == "" or not hit or a.get("ranged", false) == true or _thrown_far(a) or not (kind == "weapon" or (yr == "2024" and kind == "unarmed")):
 		return
 	var net = _table()
 	if yr == "2024" and net != null and net.in_fight() and net.is_my_turn():
@@ -2103,7 +2118,8 @@ func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 	words["no"] = "No smite"
 	var st: Dictionary = ch.get("state", {}) if ch.get("state") is Dictionary else {}
 	var got := await _ask_type("Divine Smite", picks, str(st.get("smiteLast", "")), words, "on this hit?",
-		"Radiant damage for a spell slot%s%s. Your last pick first." % [" (doubled: a critical hit)" if crit else "", ", as your bonus action" if yr == "2024" else ""])
+		"Radiant damage for a spell slot%s%s. Your last pick first.%s" % [" (doubled: a critical hit)" if crit else "", ", as your bonus action" if yr == "2024" else "",
+		" Melee only: not if you threw it." if str(a.get("notes", "")).contains("Thrown") else ""])
 	if got == "":
 		return
 	if ch.get("state") is Dictionary:
