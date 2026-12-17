@@ -1751,6 +1751,7 @@ func _roll_damage(a: Dictionary) -> void:
 	var recent := hit_goes_with(lh, str(a.name), Time.get_ticks_msec(), _my_turn_key())
 	var dm: Array = await _damage_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)))
 	var rr: Dictionary = await _rider_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)))
+	await _smite(a, recent and (lh.get("crit", false) or lh.get("auto", false)), recent and not lh.get("miss", false), rr)
 	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
 	if not (recent and lh.get("miss", false)):
 		_send_attack(str(a.name), int(lh.roll) if recent else -1, recent and lh.get("crit", false), int(dm[1]) + int(rr.add), _dmg_type(a), false,
@@ -2068,6 +2069,64 @@ func _rider_roll(a: Dictionary, crit: bool) -> Dictionary:
 		if str(rd.get("note", "")) != "":
 			out.lines.append(["%s: %s" % [label, rd.note], t.text2])
 	return out
+
+# Divine Smite after a hit with a melee weapon (2024: or an Unarmed Strike; core/play.gd smite_rules):
+# a chip for each slot level it can spend (2024: Free, once a long rest), your last pick first, and
+# No smite. Its radiant dice on their own line under the weapon's, added to what goes to the DM (rr,
+# _rider_roll's). An undead or a fiend aimed at: +1d8; nobody aimed at: that d8 rolled "if it's an
+# undead or a fiend", not counted. 2024: the bonus action, so not when it's used.
+func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
+	var yr := Play.smite_rules(ch)
+	var kind := str(a.get("kind", ""))
+	if yr == "" or not hit or a.get("ranged", false) == true or not (kind == "weapon" or (yr == "2024" and kind == "unarmed")):
+		return
+	var net = _table()
+	if yr == "2024" and net != null and net.in_fight() and net.is_my_turn():
+		var why: String = net.act_block("bonus")
+		if why != "":
+			rr.lines.append(["Divine Smite: no. %s" % why, t.text2])
+			return
+	var picks := []
+	var words := {}
+	var level_of := {}
+	if Play.smite_free(ch):
+		picks.append("free")
+		words["free"] = "Free · %dd8" % (Play.smite_d8(ch, 1, false) * (2 if crit else 1))
+		level_of["free"] = 1
+	for o in Play.smite_slots(ch):
+		picks.append(str(o.key))
+		words[str(o.key)] = "%s · %dd8" % ["Pact %d" % int(o.level) if o.pact else Play._nth_level(int(o.level)).trim_suffix("-level"), Play.smite_d8(ch, int(o.level), false) * (2 if crit else 1)]
+		level_of[str(o.key)] = int(o.level)
+	if picks.is_empty():
+		return
+	picks.append("no")
+	words["no"] = "No smite"
+	var st: Dictionary = ch.get("state", {}) if ch.get("state") is Dictionary else {}
+	var got := await _ask_type("Divine Smite", picks, str(st.get("smiteLast", "")), words, "on this hit?",
+		"Radiant damage for a spell slot%s%s. Your last pick first." % [" (doubled: a critical hit)" if crit else "", ", as your bonus action" if yr == "2024" else ""])
+	if got == "":
+		return
+	if ch.get("state") is Dictionary:
+		ch.state["smiteLast"] = got
+	if got == "no":
+		_changed_quiet()
+		return
+	var ctype := _aim_type().to_lower()
+	var uf := ctype.contains("undead") or ctype.contains("fiend")
+	var n := Play.smite_d8(ch, int(level_of.get(got, 1)), uf) * (2 if crit else 1)
+	var r: Array = await _roll_text_real("%dd8" % n, "Divine Smite (%s)" % a.name)
+	if r.is_empty() or not Play.smite_spend(ch, got):
+		return  # tapped away from the dice: nothing spent
+	rr.lines.append(["Divine Smite: %s radiant%s" % [r[0], " (+1d8: %s)" % ("an undead" if ctype.contains("undead") else "a fiend") if uf else ""], t.accent])
+	rr.add += int(r[1])
+	if ctype == "":
+		var x: Array = await _roll_text_real("%dd8" % (2 if crit else 1), "Divine Smite, if it's an undead or a fiend")
+		if not x.is_empty():
+			rr.lines.append(["Divine Smite: %s more, if it's an undead or a fiend" % x[0], t.text2])
+			rr.maybe += int(x[1])
+	if yr == "2024" and net != null and net.in_fight() and net.is_my_turn():
+		net.turn_use("bonus", "Bonus: Divine Smite")
+	_changed_quiet()
 
 # The aimed-at creature's type from its stat block ("" with nobody aimed at, or unknown).
 func _aim_type() -> String:

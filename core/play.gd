@@ -216,6 +216,65 @@ static func unrevive(ch: Dictionary, was: Array) -> void:
 static func back_minus(ch: Dictionary) -> int:
 	return int(U.num(_state(ch).get("backMinus")))
 
+# ---------- Divine Smite (the paladin; both years' free rules; the user, 2026-12-16: "charlie likes
+# to use it with his paladin on friday nights") ----------
+# 2014 (SRD 5.1, Paladin 2nd level): on a hit with a melee weapon attack, spend a spell slot: 2d8
+# radiant, +1d8 for each slot level above 1st, at most 5d8; +1d8 against an undead or a fiend; no
+# action. 2024 (SRD 5.2): the Divine Smite spell, a bonus action taken right after hitting with a
+# melee weapon or an Unarmed Strike: 2d8, +1d8 for each slot level above 1, +1d8 against a fiend
+# or an undead; Paladin's Smite (Paladin 2nd level) keeps it prepared and casts it once a long rest
+# without a slot. The dice double on a critical hit. "" (can't), "2014" or "2024".
+static func smite_rules(ch: Dictionary) -> String:
+	if ch.is_empty():
+		return ""
+	var has := Effects.class_level(ch, "Paladin") >= 2
+	for f in U.ag(ch, "features"):
+		if f is Dictionary and str(f.get("name", "")).strip_edges().to_lower() in ["divine smite", "paladin's smite"]:
+			has = true
+	for sp in U.ag(ch, "spells"):
+		if sp is Dictionary and str(sp.get("name", "")).strip_edges().to_lower() == "divine smite":
+			has = true
+	return _rules(ch) if has else ""
+
+# The slots a smite can spend now (1st level up, one left): [{level, left, key, pact}], lowest first.
+static func smite_slots(ch: Dictionary) -> Array:
+	var out := []
+	var slots := U.dg(ch, "spellSlots")
+	for sl in U.ag(slots, "standard"):
+		var left := int(U.num(sl.get("max"))) - int(U.num(sl.get("used")))
+		if int(U.num(sl.get("level"))) >= 1 and left > 0:
+			out.append({"level": int(U.num(sl.level)), "left": left, "key": "slot:%d" % int(U.num(sl.level)), "pact": false})
+	var pact = slots.get("pact")
+	if pact is Dictionary and int(U.num(pact.get("max"))) - int(U.num(pact.get("used"))) > 0 and int(U.num(pact.get("level"))) >= 1:
+		out.append({"level": int(U.num(pact.level)), "left": int(U.num(pact.max)) - int(U.num(pact.get("used"))), "key": "pact", "pact": true})
+	out.sort_custom(func(a, b): return a.level < b.level or (a.level == b.level and not a.pact))
+	return out
+
+# 2024's Paladin's Smite: the one cast a long rest without a slot, still there.
+static func smite_free(ch: Dictionary) -> bool:
+	return smite_rules(ch) == "2024" and Effects.class_level(ch, "Paladin") >= 2 and not _state(ch).get("smiteFree", false)
+
+# How many d8 a smite with a slot of `level` rolls (before a critical hit doubles them).
+static func smite_d8(ch: Dictionary, level: int, undead_or_fiend: bool) -> int:
+	var n := 1 + maxi(1, level)
+	if _rules(ch) != "2024":
+		n = mini(n, 5)
+	return n + (1 if undead_or_fiend else 0)
+
+# Spends what a smite used: a slot's key (smite_slots) or "free" (2024's once a long rest). False
+# when it's gone.
+static func smite_spend(ch: Dictionary, key: String) -> bool:
+	if key == "free":
+		if not smite_free(ch):
+			return false
+		_state(ch)["smiteFree"] = true
+		return true
+	for o in smite_slots(ch):
+		if str(o.key) == key:
+			set_used(ch, key, int(U.num(_target(ch, key).get("used"))) + 1)
+			return true
+	return false
+
 # "" (above 0 HP), "down" (rolling death saves), "stable" or "dead".
 static func death_state(ch: Dictionary) -> String:
 	if ch.is_empty() or int(Rules.compute(ch).hitPoints.current) > 0:
@@ -569,6 +628,7 @@ static func long_rest(ch: Dictionary) -> Array:
 	st.erase("shape")  # Wild Shape: back in your own shape
 	st.erase("later")  # Fire Shield, Glyph of Warding: over by now (core/srd_spells.gd start_later)
 	st.erase("summons")  # Spiritual Weapon: gone (its token too: core/table_net.gd _summon_tick)
+	st.erase("smiteFree")  # 2024's Paladin's Smite: its free Divine Smite back
 	st["deathSaves"] = {"success": 0, "fail": 0}
 	# A long rest removes one level of exhaustion (both editions).
 	if exhaustion(ch) > 0:
