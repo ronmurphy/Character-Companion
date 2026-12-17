@@ -2640,6 +2640,12 @@ func _walk(tk: Dictionary, was: Vector2i, to: Vector2i) -> int:
 
 func _drop(tk: Dictionary, to: Vector2i) -> void:
 	var was := Vector2i(int(tk.c), int(tk.r))
+	# On the map: a token (a Large one's whole body) stays inside the grid (Duet's code check,
+	# 2026-12-17: dropped off its edge, half a Large one hung off).
+	var gd: Dictionary = current().get("grid", {}) if current().get("grid") is Dictionary else {}
+	if int(gd.get("across", 0)) > 0 and int(gd.get("down", 0)) > 0:
+		var sp: int = int(_span(tk))
+		to = Vector2i(clampi(to.x, 0, maxi(0, int(gd.across) - sp)), clampi(to.y, 0, maxi(0, int(gd.down) - sp)))
 	if not _opp_wait.is_empty() and str(tk.get("id", "")) == str(_opp_wait.mover_id):
 		if Time.get_ticks_msec() - int(_opp_wait.at) < OPP_WAIT_MS:
 			map_note("Waiting for %s: an opportunity attack?" % _opp_waiting_for(), Callable(), 3.5)

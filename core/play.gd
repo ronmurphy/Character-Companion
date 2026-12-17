@@ -1102,6 +1102,9 @@ static func use_item(ch: Dictionary, id: String, charges := 1, heal_me := false)
 		return {"ok": false}
 	var c = it.get("charges")
 	var nm := str(it.get("name", "Item"))
+	# Dead: a healing potion doesn't bring you back, and isn't used up (Duet's code check, 2026-12-17).
+	if heal_me and heal_blocked(ch) != "" and str(SRDItems.use_of(it).get("kind", "")) == "heal":
+		return {"ok": false, "title": nm, "text": heal_blocked(ch)}
 	if c is Dictionary and U.num(c.get("max")) > 0:
 		var left := int(U.num(c.max)) - int(U.num(c.get("used")))
 		charges = clampi(charges, 1, left)

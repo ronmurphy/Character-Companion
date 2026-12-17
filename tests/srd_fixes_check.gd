@@ -555,6 +555,36 @@ func _run() -> void:
 	var cd14 := _pc("2014", "Cleric", 5, {"resources": [{"name": "Channel Divinity", "max": 1, "used": 1, "reset": "short"}]})
 	Play.short_rest(cd14)
 	ok("2014 short rest: Channel Divinity back", int(cd14.resources[0].used) == 0)
+	# --- Duet's code check, 2026-12-17 ---
+	# At 0 HP, − taps less than 8 s apart are one hit: one failed death save, not one a tap.
+	var dw := _pc("2014", "Fighter", 3)
+	var dsh = load("res://ui/sheet.gd").new().setup(dw)
+	root.add_child(dsh)
+	await _frames()
+	Play.damage(dw, int(Rules.compute(dw).hitPoints.current))  # down at 0
+	Play.set_death_saves(dw, 0, 0)
+	for k in 3:
+		dsh._hp_step(-1)
+	ok("at 0 HP, three − taps for one hit: one failed death save", int(Play.death_saves(dw).fail) == 1, Play.death_saves(dw))
+	dsh._minus_burst["at"] = int(dsh._minus_burst.at) - 9000
+	dsh._hp_step(-1)
+	ok("…a tap 9 s later is another hit: two", int(Play.death_saves(dw).fail) == 2, Play.death_saves(dw))
+	dsh.queue_free()
+	await _frames()
+	# Dead: a healing potion isn't drunk and doesn't bring you back; Aid's hit points neither.
+	var dd := _pc("2014", "Fighter", 3, {"items": [{"id": "p1", "name": "Potion of Healing", "quantity": 1}]})
+	Play.damage(dd, int(Rules.compute(dd).hitPoints.current))
+	Play.set_death_saves(dd, 0, 3)
+	var pu: Dictionary = Play.use_item(dd, "p1", 1, true)
+	ok("dead: a Potion of Healing isn't used, still dead", pu.get("ok", true) == false and int(dd.items[0].quantity) == 1 and Play.heal_blocked(dd) != "", [pu, dd.items])
+	var IP = load("res://core/item_play.gd")
+	IP.add_spell(dd, {"name": "Aid", "level": 2, "from": "", "conc": ""})
+	ok("dead: Aid doesn't bring you back", Play.heal_blocked(dd) != "" and int(Rules.compute(dd).hitPoints.current) <= 0, Rules.compute(dd).hitPoints)
+	# Aid at 0 HP (not dead): up, no longer Unconscious.
+	var da := _pc("2014", "Fighter", 3)
+	Play.damage(da, int(Rules.compute(da).hitPoints.current))
+	IP.add_spell(da, {"name": "Aid", "level": 2, "from": "", "conc": ""})
+	ok("Aid at 0 HP: 5 HP, no longer Unconscious", int(Rules.compute(da).hitPoints.current) == 5 and not ("Unconscious" in Play.conditions(da)), [Rules.compute(da).hitPoints, Play.conditions(da)])
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 

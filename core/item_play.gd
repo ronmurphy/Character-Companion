@@ -216,11 +216,16 @@ static func add_spell(ch: Dictionary, r: Dictionary) -> String:
 		return ""
 	var hp_up := (e.get("mods", []) as Array).any(func(row): return row is Array and row.size() > 1 and str(row[1]) == "hit-points")
 	var was0: bool = hp_up and int(load("res://core/engine.gd").compute(ch).hitPoints.current) <= 0
+	# Dead: Aid's hit points don't bring you back (Duet's code check, 2026-12-17).
+	var P = load("res://core/play.gd")
+	if hp_up and P.heal_blocked(ch) != "":
+		return P.heal_blocked(ch)
 	var old := records(ch).filter(func(x): return str(x.get("kind", "")) == "spell" and str(x.get("name", "")) == str(r.name))
 	_put(ch, records(ch).filter(func(x): return not (x in old)) + [r])
 	_conds_after(ch, old)
 	if was0:
-		load("res://core/play.gd").set_death_saves(ch, 0, 0)  # Aid at 0 HP: up again, the saves cleared
+		P.set_death_saves(ch, 0, 0)  # Aid at 0 HP: up again, the saves cleared
+		P.undo_down(ch, false)  # no longer Unconscious (still Prone), as a heal's (Duet)
 	return _cond_on(ch, e)
 
 # A caster's concentration on it ended (their device says, or this one's own): it ends here.

@@ -160,8 +160,9 @@ func _initialize() -> void:
 	net._walk_apply("devD", "speed_off", "")
 	ok("Free: not counted, no bar", not net.pace_counts() and not WalkBar.shows(net))
 	var mx := int(tk.c)
-	mv._drop(tk, Vector2i(mx + 10, 2))
-	ok("Free: any distance", int(tk.c) == mx + 10)
+	var far := mx + 10 if mx + 10 < 20 else mx - 10  # ten squares, on the map (20 across; it keeps tokens on it)
+	mv._drop(tk, Vector2i(far, 2))
+	ok("Free: any distance", int(tk.c) == far, [mx, tk.c])
 
 	# ---- the DM's switch on the map's bar (the host is the DM now) ----
 	net.dm = me

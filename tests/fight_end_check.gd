@@ -447,6 +447,12 @@ func _run() -> void:
 		eq("a drop within 30 ft: free, the teleport used", [int(net.my_turn().get("moved", -1)), net.jump_now().is_empty()], [0, true])
 		mv._drop(tk, from + Vector2i(-6, 2))
 		eq("the next drop is a walk again (2 squares)", int(net.my_turn().get("moved", -1)), 10)
+		# Off the map's edge: kept on the grid (Duet's code check, 2026-12-17).
+		var keep_at := Vector2i(int(tk.c), int(tk.r))
+		tk.c = 0  # on the first column: a square to the left is off the map
+		mv._drop(tk, Vector2i(-1, int(tk.r)))
+		eq("dropped past the map's left edge: on its first column", int(tk.c), 0)
+		mv._drop(tk, keep_at)
 		# Never past the feet left (the user, 2026-12-10: "i put her 1 block past where i should
 		# have been able to"): back where it was, nothing counted; to the last square, it goes.
 		var g_was := []

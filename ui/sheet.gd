@@ -1207,13 +1207,23 @@ func _hp_pad_done(r: Dictionary) -> void:
 			_changed()
 			_toast("Temp HP", lines, [["%d" % (n if up else had), t.success]])
 
+var _minus_burst := {}  # the last − tap: {at} (ms)
+
 func _hp_step(d: int) -> void:
 	var c0: Dictionary = Rules.compute(ch).hitPoints
 	if d > 0 and Play.heal_blocked(ch) != "":
 		_toast("Healing", Play.heal_blocked(ch), "")
 		return
 	if d < 0:
+		# Taps less than 8 s apart are one hit (as their history line is): at 0 HP, one failed death
+		# save for them, not one a tap (Duet's code check, 2026-12-17: three taps for one hit killed).
+		var now := Time.get_ticks_msec()
+		var same: bool = not _minus_burst.is_empty() and now - int(_minus_burst.at) < 8000
+		var ds0 := Play.death_saves(ch)
 		Play.damage(ch, -d)
+		if same:
+			Play.set_death_saves(ch, int(ds0.success), int(ds0.fail))
+		_minus_burst = {"at": now}
 		_conc_hit(-d, false)  # taps add up
 	else:
 		Play.heal(ch, d)
