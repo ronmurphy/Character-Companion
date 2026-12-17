@@ -2,6 +2,7 @@
 # one box for every roll a player makes with their own dice. Whatever asks gets the number back:
 #   var r: Dictionary = await RollPad.ask(get_tree(), t, "Initiative · Snag", "d20", 2)
 #   r = {n: what the dice showed, total: n + bonus} | {app: true} (roll it for me) | {cancel: true}
+#   (closed with a number typed in: that number, as OK; closed empty: cancel)
 # A number pad (big keys, no phone keyboard over the screen); it shows the bonus and adds it.
 # The player's choice, the app's dice or their own, is kept on the device: real_dice().
 extends Control
@@ -70,8 +71,8 @@ func setup(theme: Dictionary, title: String, dice: String, add: int, note := "",
 	add_child(dim)
 	# The phone's Back is Cancel, as Escape is: not the app, nor the window under the pad (the level-up
 	# window, a short rest, the Map screen), which the answer goes back to (Antigravity, 2026-12-14).
-	load("res://ui/back_rule.gd").claim(self, _finish.bind({"cancel": true}))
-	K.on_tap(dim, _finish.bind({"cancel": true}))
+	load("res://ui/back_rule.gd").claim(self, _close)
+	K.on_tap(dim, _close)
 	var v := K.VB(10)
 	v.add_child(K.L(title, t.fb, 14, t.text2))
 	v.add_child(K.L("What's the total?" if dice == "total" else ("What did %s %s show?" % ["your" if whose == "" else whose + "'s", dice] if dice.begins_with("d") else "What did the dice show? (%s)" % dice), t.fh, 21, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -133,6 +134,16 @@ func _press(k: String) -> void:
 				_typed = (_typed + k).lstrip("0")
 	_show()
 
+# Closed (a tap outside, the phone's Back, Escape): a number typed in goes, as OK sends it; only an
+# empty pad (or a number the dice can't show) is Cancel. The user, 2026-12-17: "most people, when
+# they roll, would roll their dice, then expect to open the dice pad, type in the number, send the
+# number to the DM, then close the pad, with the number having been sent."
+func _close() -> void:
+	if _valid():
+		_finish({"n": int(_typed), "total": int(_typed) + bonus})
+	else:
+		_finish({"cancel": true})
+
 func _valid() -> bool:
 	return _typed != "" and int(_typed) >= lo and int(_typed) <= hi
 
@@ -165,7 +176,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 	elif kc == KEY_ENTER or kc == KEY_KP_ENTER:
 		_press("OK")
 	elif kc == KEY_ESCAPE:
-		_finish({"cancel": true})
+		_close()
 	else:
 		return
 	get_viewport().set_input_as_handled()

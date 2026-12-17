@@ -1298,6 +1298,16 @@ func _initialize() -> void:
 	eq("roll pad: a total (the DM typing initiative) takes 1 to 99", [tpad.lo, tpad.hi], [1, 99])
 	tpad.free()
 	eq("roll pad: dice ranges", [RollPad.dice_range("d20"), RollPad.dice_range("2d6"), RollPad.dice_range("1d8 + 1d4")], [Vector2i(1, 20), Vector2i(2, 12), Vector2i(2, 12)])
+	# Closed with a number typed in: it goes, as OK sends it; closed empty, or a number the dice can't
+	# show: Cancel (the user, 2026-12-17: type it in, "then close the pad, with the number having been sent").
+	var pads_got := []
+	for typed in ["7", "", "1"]:
+		var cpad = RollPad.new().setup({}, "Longsword damage", "2d6", 3)
+		cpad.done.connect(func(r): pads_got.append(r))
+		for ch_k in typed:
+			cpad._press(ch_k)
+		cpad._close()  # (it frees itself)
+	eq("roll pad closed: 7 typed → sent (7 + 3); empty → cancel; 1 on 2d6 → cancel", pads_got, [{"n": 7, "total": 10}, {"cancel": true}, {"cancel": true}])
 
 	# Attacks on the map (ui/fx/attack_fx.gd, the user's pick B, 2026-12-09): the weapon by its name.
 	var AF = load("res://ui/fx/attack_fx.gd")

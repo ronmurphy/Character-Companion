@@ -207,6 +207,17 @@ func _initialize() -> void:
 	ok("9. Back with the roll pad up: the app stays", _press() == false)
 	await _frames(2)
 	ok("9. …the pad answers Cancel, and the window under it stays", got9 == [{"cancel": true}] and _live(q9), got9)
+	# A number typed in, then Back: the number goes (the user, 2026-12-17).
+	var got9b := []
+	var ask9b := func(): got9b.append(await RollPad.ask(self, t, "Hit points", "1d8", 2))
+	ask9b.call()
+	await _frames()
+	for pd in root.get_children():
+		if pd.get_script() == RollPad:
+			pd._press("5")
+	ok("9. 5 typed, then Back: the app stays", _press() == false)
+	await _frames(2)
+	ok("9. …the pad sends the 5 (5 + 2), and the window under it stays", got9b == [{"n": 5, "total": 7}] and _live(q9), got9b)
 	q9.queue_free()
 	await _frames(2)
 
