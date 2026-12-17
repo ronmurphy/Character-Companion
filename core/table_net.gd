@@ -2563,7 +2563,9 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 		return "Not your turn: %s is up." % cur_name()
 	var tu := my_turn()
 	var used := int(tu.get("attacks", 0))
-	var more := more_attacks() + (1 if tu.get("hasteAtk", false) else 0)  # Haste's one attack (ui/turn_ui.gd)
+	# Haste's one attack (ui/turn_ui.gd); Flurry of Blows' two unarmed strikes, the bonus action's own
+	# (Duet's classes check, 2026-12-17: the ki was spent, then "Both attacks used").
+	var more := more_attacks() + (1 if tu.get("hasteAtk", false) else 0) + int(tu.get("flurry", 0))
 	var acts := attack_acts(tu)
 	var allowed := attacks_allowed() if n <= 0 else n * acts + more
 	var surge: bool = tu.get("surge", false)
@@ -2691,7 +2693,7 @@ func attacks_allowed() -> int:
 	if _act_kit.is_empty() or _act_kit_for != id:
 		_act_kit = Fight.turn_kit(ch, load("res://core/engine.gd").compute(ch)) if ch is Dictionary and not ch.is_empty() else Fight.turn_kit({}, {})
 		_act_kit_for = id
-	return int(_act_kit.attacks) * attack_acts(turn) + more_attacks() + (1 if turn.get("hasteAtk", false) else 0)
+	return int(_act_kit.attacks) * attack_acts(turn) + more_attacks() + (1 if turn.get("hasteAtk", false) else 0) + int(turn.get("flurry", 0))
 
 # The DM's +1 attacks for this player's turn now.
 func more_attacks() -> int:

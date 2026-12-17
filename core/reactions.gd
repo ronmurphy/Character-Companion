@@ -81,6 +81,13 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 			continue
 		var lv := Play.quick_level(ch, i)
 		if lv < 0:
+			# Its own level spent: a reaction has no time to open the spell, so the lowest higher slot
+			# left (Duet's classes check, 2026-12-17: Shield vanished with level 2 slots left).
+			for o in Play.cast_options(ch, i):
+				if int(o.left) > 0:
+					lv = int(o.level)
+					break
+		if lv < 0:
 			continue  # no slot or use left
 		var e := k.duplicate()
 		if e.is_empty():

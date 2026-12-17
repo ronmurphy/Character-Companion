@@ -2077,11 +2077,16 @@ func _pick_mark(spell: String, reach_ft: int) -> String:
 # weapon's, on its own line with its "if …", not counted in the number on the right)}.
 func _rider_roll(a: Dictionary, crit: bool) -> Dictionary:
 	var out := {"lines": [], "add": 0, "more": 0, "maybe": 0}
-	if not (str(a.get("kind", "")) in ["weapon", "unarmed"]):
+	# A spell attack (Eldritch Blast with Hex): only the spells that add to "an attack", not "a weapon
+	# attack": Hex (both years) and 2024's Hunter's Mark (Duet's classes check, 2026-12-17).
+	var spell_atk := str(a.get("kind", "")) == "spell"
+	if not (str(a.get("kind", "")) in ["weapon", "unarmed"] or spell_atk):
 		return out
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	var aim: Dictionary = net.my_target() if net != null and net.role != "" else {}
 	for rd in SrdSpells.riders_now(ch, _fight_id(), _fight_round()):
+		if spell_atk and not (str(rd.name) == "Hex" or (str(rd.name) == "Hunter's Mark" and Edition.of(ch) == "2024")):
+			continue
 		var sure := true
 		if rd.mark:
 			var mk := SrdSpells.mark_of(ch, str(rd.name))
@@ -3698,6 +3703,10 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	var spell_rolls := []  # its to-hit and damage for the History line (the roll log)
 	var later_dice := ""  # a spell whose damage isn't rolled now: its dice, for the notice and the history
 	var multi: bool = sp.computed.damage != null and upcast_note(sp, got) != ""
+	# A spell attack's natural 20 doubles its damage dice; a natural 1 misses (both years; Duet's
+	# classes check, 2026-12-17: a spell's crit wasn't doubled, its 1 still sent damage).
+	var spell_crit := false
+	var spell_nat1 := false
 	if sp.get("attack") != null and not multi:
 		var h: Array = await _hit_roll(int(sp.computed.toHit), "%s to hit" % sp.name, _spell_aim(sp))
 		if h.is_empty():
@@ -3705,8 +3714,13 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		else:
 			hit_total = h[1]
 			spell_rolls.append_array(_hit_rolls(h))
+			spell_crit = int(h[2]) == 20
+			spell_nat1 = int(h[2]) == 1
 		lines.append_array(h[3])
 		lines.append([h[0], hit_col()])
+		if spell_nat1:
+			lines.append(["A natural 1: it misses", t.danger])
+			_nat1_said(str(sp.name), h)
 	if multi:
 		# Magic Missile, Scorching Ray: each dart or ray rolls its own damage; each ray also its own attack.
 		var n := darts(sp, maxi(got, int(sp.level)))
@@ -3746,11 +3760,22 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			SrdSpells.start_later(ch, str(sp.name))  # on the status row: no concentration line to hold it
 		later_dice = ("%s %s" % [_dice_at(sp, maxi(got, int(sp.level))), str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]).strip_edges()
 		lines.append([later_words(sp, later_dice, when), dmg_col() if when == "later" else t.text2])
+	elif sp.computed.damage != null and spell_nat1:
+		pass  # missed: no damage rolled or sent
 	elif sp.computed.damage != null:
-		var r: Array = await _roll_text_real(_dice_at(sp, maxi(got, int(sp.level))), "%s damage" % sp.name)
+		var dx := _dice_at(sp, maxi(got, int(sp.level)))
+		var r: Array = await _roll_text_real(crit_dice(dx) if spell_crit else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if spell_crit else ""])
+		if spell_crit:
+			r[0] = str(r[0]) + "  critical!"
 		lines.append(["Damage: %s %s" % [r[0], str(U.orv(sp.computed.damage.get("type"), "")).to_lower()], dmg_col()])
 		spell_rolls.append(CombatLog.roll("damage", "%s %s" % [r[0], str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]))
 		dmg_total = r[1]
+		if sp.get("attack") != null:
+			# Hex on its marked creature (2024's Hunter's Mark too): its dice with the spell's.
+			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name)}, spell_crit)
+			lines.append_array(rr.lines)
+			spell_rolls.append_array(_said_rolls(rr.lines))
+			dmg_total = int(dmg_total) + int(rr.add)
 	elif heal_to.size() or HealTo.spell_expr(ch, sp, -1, s.abilities) != "":
 		var hx := HealTo.spell_expr(ch, sp, got, s.abilities)
 		# Power Word Heal (2024): "all its Hit Points" (data/srd_spells.json healing "all"): no
@@ -3865,7 +3890,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		if place.has("origin"):
 			_send_area(sp, place, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how)  # how: its save, if any, and its dice
 		else:
-			_send_attack(str(sp.name), int(hit_total) if hit_total != null else -1, false, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
+			_send_attack(str(sp.name), int(hit_total) if hit_total != null else -1, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
 	if sc_conds.size():
 		_send_attack(str(sp.name), -1, false, 0, "", true, {"save_ab": str(sp.save), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": false,
 			"cond": sc_conds, "cond_note": str(sc.get("note", "")), "conc": sp.get("concentration") == true})
@@ -4442,6 +4467,15 @@ func _real_dice(dice: String, bonus: int, title: String) -> Array:
 	if bonus != 0:
 		txt += " %s %d" % ["+" if bonus > 0 else "−", absi(bonus)]
 	return ["%s = %d" % [txt, int(got.total)], int(got.total)]
+
+# Every die's count doubled, the bonus kept: "1d10 + 4" → "2d10 + 4" (a critical hit).
+static func crit_dice(expr: String) -> String:
+	var out := ""
+	var at := 0
+	for m in RegEx.create_from_string("(\\d+)d(\\d+)").search_all(expr):
+		out += expr.substr(at, m.get_start() - at) + "%dd%s" % [int(m.get_string(1)) * 2, m.get_string(2)]
+		at = m.get_end()
+	return out + expr.substr(at)
 
 func _roll_text_real(expr: String, title: String) -> Array:
 	var m := RegEx.create_from_string("(\\d+)d(\\d+)\\s*([+-]\\s*\\d+)?").search(expr)

@@ -294,6 +294,70 @@ func _run() -> void:
 	ok("not answered, a Strength attack: \"Reckless Attack: off this turn\"", hr.size() == 4 and (hr[3] as Array).any(func(x): return str(x[0]).begins_with("Reckless Attack: off")), hr)
 	rsh.queue_free()
 	await _frames()
+	# --- Duet's classes check, 2026-12-17 ---
+	# Flurry of Blows: its two unarmed strikes come after the Attack action's.
+	var mk := _pc("2024", "Monk", 5, {"features": [{"name": "Extra Attack"}, {"name": "Flurry of Blows"}]})
+	rnet.ch = mk
+	rnet.role = "guest"
+	rnet._dm = "dmdev"
+	rnet.turn = {}
+	var mtu: Dictionary = rnet.my_turn()
+	mtu["attacks"] = 2
+	ok("monk, both attacks made: a third is blocked", rnet.act_block("attack") != "", rnet.act_block("attack"))
+	var tui3 = load("res://ui/turn_ui.gd").new()
+	root.add_child(tui3)
+	tui3.set_character(mk, "obsidian")
+	tui3.net = rnet
+	tui3._bonus_mark("bonus", "Flurry of Blows")
+	ok("Flurry of Blows: two unarmed strikes more", rnet.act_block("attack") == "", rnet.act_block("attack"))
+	mtu["attacks"] = 4
+	ok("…and then no more", rnet.act_block("attack") != "")
+	tui3._bonus_undo()
+	mtu["attacks"] = 2
+	ok("Flurry not used after all: its strikes go too", rnet.act_block("attack") != "")
+	tui3.queue_free()
+	# Action Surge spends its use; none left: no chip.
+	var fi := _pc("2014", "Fighter", 2, {"features": [{"name": "Action Surge"}], "resources": [{"name": "Action Surge", "max": 1, "used": 0, "reset": "short"}]})
+	rnet.ch = fi
+	rnet.turn = {}
+	var tui4 = load("res://ui/turn_ui.gd").new()
+	root.add_child(tui4)
+	tui4.set_character(fi, "obsidian")
+	tui4.active = true
+	tui4.net = rnet
+	await _frames(4)
+	tui4._action_list()
+	await _frames(4)
+	var sgc: Node = root.find_child("SurgeChip", true, false)
+	ok("Action Surge: the chip in the action list", sgc != null)
+	if sgc != null:
+		_tap_text(sgc, "Action Surge: one more action")
+	await _frames(4)
+	ok("…tapped: the use spent, the turn has its second action", int(fi.resources[0].used) == 1 and rnet.turn.get("surge", false) == true, [fi.resources, rnet.turn])
+	rnet.turn = {}
+	tui4._action_list()
+	await _frames(4)
+	ok("…none left next turn: no chip", root.find_child("SurgeChip", true, false) == null or not root.find_child("SurgeChip", true, false).is_visible_in_tree())
+	tui4._close_pop()
+	tui4.queue_free()
+	await _frames()
+	rnet.role = ""
+	rnet._dm = ""
+	# A spell's critical hit: every die twice, the bonus once.
+	var SheetS = load("res://ui/sheet.gd")
+	ok("crit dice: 1d10 + 4 → 2d10 + 4; 2d6 + 1d4 → 4d6 + 2d4", SheetS.crit_dice("1d10 + 4") == "2d10 + 4" and SheetS.crit_dice("2d6 + 1d4") == "4d6 + 2d4", [SheetS.crit_dice("1d10 + 4"), SheetS.crit_dice("2d6 + 1d4")])
+	# Fire Bolt on the attacks card: a ranged attack (an enemy within 5 ft gives disadvantage).
+	var wz := _pc("2014", "Wizard", 3, {"spells": [{"name": "Fire Bolt", "level": 0, "source": "Wizard", "prepared": true}]})
+	load("res://core/srd_spells.gd").fill(wz)
+	var fb: Array = Rules.compute(wz).attacks.filter(func(x): return str(x.name) == "Fire Bolt")
+	ok("Fire Bolt on the attacks card is ranged", fb.size() == 1 and fb[0].get("ranged", false) == true, fb)
+	# Shield with no level 1 slot left but a level 2: still offered, at level 2.
+	var sw := _pc("2014", "Wizard", 3, {"spells": [{"name": "Shield", "level": 1, "source": "Wizard", "prepared": true, "castingTime": "1 reaction"}],
+		"spellSlots": {"standard": [{"level": 1, "max": 4, "used": 4}, {"level": 2, "max": 2, "used": 0}]}})
+	load("res://core/srd_spells.gd").fill(sw)
+	var rx: Array = load("res://core/reactions.gd").for_hit(sw, "slashing", {"roll": 15})
+	var shd: Array = rx.filter(func(x): return str(x.get("name", "")) == "Shield")
+	ok("Shield, level 1 slots spent, a level 2 left: offered at level 2", shd.size() == 1 and int(shd[0].level) == 2, rx)
 	rnet.fight = {}
 	rnet.turn = {}
 	rnet.ch = {}

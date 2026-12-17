@@ -524,7 +524,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 		if U.num(s.get("level")) == 0 and U.truthy(s.get("attack")) and s.computed.damage != null:
 			attacks.append({"name": s.name, "kind": "spell", "toHit": s.computed.toHit,
 				"parts": [{"label": "Proficiency", "value": pb}, {"label": SHORT[s.computed.ability] + " modifier", "value": x.am(s.computed.ability)}],
-				"proficient": true, "damage": s.computed.damage.text, "notes": s.computed.rangeText})
+				"proficient": true, "damage": s.computed.damage.text, "notes": s.computed.rangeText,
+				"ranged": str(s.get("attack", "")) == "ranged"})  # Fire Bolt: a ranged attack (an enemy within 5 ft: disadvantage)
 
 	# Wild Shape (core/play.gd take_shape): the beast's AC, speeds and attacks, 2014 and 2024 alike (its
 	# statistics replace yours, all but your mind; the review, 2026-12-09: the sheet kept the druid's).

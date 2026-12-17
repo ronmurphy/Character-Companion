@@ -1226,7 +1226,7 @@ func _turn_strip(narrow: bool) -> Control:
 		act_sub = K.HB(6, [K.L("%d attack%s" % [attacks, "" if attacks == 1 else "s"], t.fb, 15, t.text), K.center_v(K.pips(attacks, attacks - mini(used, attacks), t.accent, Color(t.text2, 0.5), 5.0))])
 	# Used up: no swing left (Haste's and the DM's extra ones count; Antigravity's review, 2026-12-16)
 	# or the turn's actions all taken by something else.
-	var extra: int = net.more_attacks() + (1 if tu.get("hasteAtk", false) else 0)
+	var extra: int = net.more_attacks() + (1 if tu.get("hasteAtk", false) else 0) + int(tu.get("flurry", 0))
 	var all_used: bool = by_cantrip or (used >= attacks + extra) or (net.attack_acts(tu) == 0 and used >= extra)
 	# Incapacitated, or Stunned, Paralyzed, Petrified, Unconscious (core/play.gd cant_act): no
 	# action, bonus action or reaction; each tile says why. Moving is the Move tile's own rule.
@@ -1523,8 +1523,21 @@ func _action_list() -> void:
 		flow.add_child(_chip("Wild Shape ›", func():
 			_close_pop()
 			_wild_shape("action"), false, 14))
-	if kit.surge and not tu.get("surge", false):
-		flow.add_child(_chip("Action Surge: one more action", mark.bind("surge", "Action Surge"), false, 14))
+	# Action Surge spends a use (Duet's classes check, 2026-12-17: it never did); none left: no chip.
+	# A sheet without the counter (typed in by hand) still gets it.
+	var surge_tr := {}
+	for tr in Play.trackers(ch):
+		if str(tr.name).begins_with("Action Surge") and str(tr.kind) == "resource":
+			surge_tr = tr
+	if kit.surge and not tu.get("surge", false) and (surge_tr.is_empty() or int(surge_tr.used) < int(surge_tr.max)):
+		var surge := func():
+			if not surge_tr.is_empty():
+				Play.set_used(ch, str(surge_tr.key), int(surge_tr.used) + 1)
+				net._saved()
+			mark.call("surge", "Action Surge")
+		var sc := _chip("Action Surge: one more action", surge, false, 14)
+		sc.name = "SurgeChip"
+		flow.add_child(sc)
 	# Hasted (a Potion of Speed, core/item_play.gd): one more action, of a short list.
 	var hasted := ItemPlay.haste(ch)
 	if hasted != "" and not tu.get("haste", false):
@@ -2504,6 +2517,8 @@ func _bonus_mark(kind: String, what: String) -> void:
 	net.turn_use(kind, ("Bonus: " + what) if kind == "bonus" else what)
 	if kind == "bonus":
 		tu_set_by(what)
+	if what.begins_with("Flurry of Blows"):
+		net.my_turn()["flurry"] = 2  # its two unarmed strikes, past the Attack action's (core/table_net.gd act_block)
 
 func _bonus_saved() -> void:
 	net._saved()
@@ -2663,6 +2678,7 @@ func _bonus_undo() -> String:
 	var tu: Dictionary = net.my_turn()
 	var u: Dictionary = tu.get("bonus_undo", {}) if tu.get("bonus_undo") is Dictionary else {}
 	tu.erase("bonus_undo")
+	tu.erase("flurry")  # Flurry of Blows not used after all: its strikes go too
 	var back := []
 	if str(u.get("key", "")) != "" and int(u.get("n", 0)) > 0:
 		for tr in Play.trackers(ch):
