@@ -236,7 +236,7 @@ static func _known(ch: Dictionary, computed: Dictionary, n: String, res: Diction
 		"Flurry of Blows", "Patient Defense", "Step of the Wind":
 			var ki := _ki(res)
 			var word := "1 focus point" if rules(ch) == "2024" else "1 ki"
-			var e := _entry(n, "Features", {"Flurry of Blows": "%s: two unarmed strikes after the Attack action",
+			var e := _entry(n, "Features", {"Flurry of Blows": "%s: two unarmed strikes" + ("" if rules(ch) == "2024" else " after the Attack action"),
 				"Patient Defense": "%s: the Dodge action", "Step of the Wind": "%s: Dash or Disengage, jump twice as far"}[n] % word,
 				"use" if n == "Flurry of Blows" else "move", _uses(ki))
 			e.btns = {"Flurry of Blows": ["Use"], "Patient Defense": ["Dodge"], "Step of the Wind": ["Dash", "Disengage"]}[n]

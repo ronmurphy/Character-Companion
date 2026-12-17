@@ -3707,10 +3707,14 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	# classes check, 2026-12-17: a spell's crit wasn't doubled, its 1 still sent damage).
 	var spell_crit := false
 	var spell_nat1 := false
+	var spell_unrolled := false
 	if sp.get("attack") != null and not multi:
 		var h: Array = await _hit_roll(int(sp.computed.toHit), "%s to hit" % sp.name, _spell_aim(sp))
 		if h.is_empty():
-			h = ["To hit: not rolled", 0, 0, []]  # no number then: the DM would read 0 as a miss
+			# The pad closed with no number: no damage rolled or sent, as a weapon's attack (the DM's card
+			# would take a hit with no roll as a hit; Codex's review, 2026-12-17).
+			spell_unrolled = true
+			h = ["To hit: not rolled, so nothing goes to the DM", 0, 0, []]
 		else:
 			hit_total = h[1]
 			spell_rolls.append_array(_hit_rolls(h))
@@ -3721,8 +3725,12 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		if spell_nat1:
 			lines.append(["A natural 1: it misses", t.danger])
 			_nat1_said(str(sp.name), h)
+	var rays := []  # Scorching Ray: each ray to the DM on its own, {roll, crit, dmg, rolls}
 	if multi:
-		# Magic Missile, Scorching Ray: each dart or ray rolls its own damage; each ray also its own attack.
+		# Magic Missile, Scorching Ray: each dart or ray rolls its own damage; each ray also its own
+		# attack, sent on its own, so the DM's card compares each with the AC (a row each). A natural 1
+		# or a pad closed sends nothing for that ray; a natural 20 doubles its dice; Hex on each hit
+		# (Codex's review, 2026-12-17: all three rays went as one hit with no roll).
 		var n := darts(sp, maxi(got, int(sp.level)))
 		var word: String = MULTI[sp.name][1]
 		var dice := _dice_at(sp, int(sp.level))
@@ -3730,27 +3738,46 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		var each := []
 		var hits := []
 		var sum := 0
+		var pre_said := false
+		var riders := []
 		for k in n:
-			var r: Array = _roll_text(dice)
-			if sp.get("attack") != null:
-				# Each ray is its own attack; a one-roll advantage counts for all of them.
-				var keep := Play.next_roll(ch)
-				var h: Array = await _hit_roll(int(sp.computed.toHit), "%s, attack %d" % [sp.name, k + 1], _spell_aim(sp))
-				if h.is_empty():
-					h = ["To hit: —", 0, 0, []]
-				Play.set_next_roll(ch, keep)
-				var d: int = h[2]
-				if h[3].size() and hits.is_empty():
-					lines.append_array(h[3])
-				hits.append("%d%s" % [h[1], " (nat 20)" if d == 20 else (" (nat 1)" if d == 1 else "")])
-			each.append(str(r[1]))
-			sum += int(r[1])
+			if sp.get("attack") == null:
+				var r0: Array = _roll_text(dice)
+				each.append(str(r0[1]))
+				sum += int(r0[1])
+				continue
+			# Each ray is its own attack; a one-roll advantage counts for all of them.
+			var keep := Play.next_roll(ch)
+			var h: Array = await _hit_roll(int(sp.computed.toHit), "%s, attack %d" % [sp.name, k + 1], _spell_aim(sp))
+			Play.set_next_roll(ch, keep)
+			if h.is_empty():
+				hits.append("—")
+				each.append("not rolled")
+				continue
+			var d: int = h[2]
+			if h[3].size() and not pre_said:
+				lines.append_array(h[3])
+				pre_said = true
+			hits.append("%d%s" % [h[1], " (nat 20)" if d == 20 else (" (nat 1)" if d == 1 else "")])
+			if d == 1:
+				each.append("miss")
+				_nat1_said(str(sp.name), h)
+				continue
+			var r: Array = _roll_text(crit_dice(dice) if d == 20 else dice)
+			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name)}, d == 20)
+			riders.append_array(rr.lines)
+			each.append(str(r[1]) + (" (critical)" if d == 20 else ""))
+			sum += int(r[1]) + int(rr.add)
+			rays.append({"roll": int(h[1]), "crit": d == 20, "dmg": int(r[1]) + int(rr.add),
+				"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [str(r[0]), typ])] + _said_rolls(rr.lines)})
 		if sp.get("attack") != null:
 			lines.append(["To hit: " + ", ".join(hits), hit_col()])
-			lines.append(["Damage: %s each: %s = %d %s if all hit" % [dice, " + ".join(each), sum, typ], dmg_col()])
+			lines.append(["Damage: %s each: %s %s, for the rays that hit" % [dice, " + ".join(each), typ], dmg_col()])
+			lines.append_array(riders)
 		else:
 			lines.append(["Damage: %d %s, %s each: %s = %d %s" % [n, word, dice, " + ".join(each), sum, typ], dmg_col()])
-		spell_rolls.append_array(_said_rolls(lines.slice(-2 if sp.get("attack") != null else -1)))
+		if sp.get("attack") == null:
+			spell_rolls.append_array(_said_rolls(lines.slice(-1)))  # (each ray's go with it)
 		dmg_total = sum
 	elif sp.computed.damage != null and when != "":
 		i = _spell_again(i, sp)
@@ -3760,8 +3787,8 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			SrdSpells.start_later(ch, str(sp.name))  # on the status row: no concentration line to hold it
 		later_dice = ("%s %s" % [_dice_at(sp, maxi(got, int(sp.level))), str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]).strip_edges()
 		lines.append([later_words(sp, later_dice, when), dmg_col() if when == "later" else t.text2])
-	elif sp.computed.damage != null and spell_nat1:
-		pass  # missed: no damage rolled or sent
+	elif sp.computed.damage != null and (spell_nat1 or spell_unrolled):
+		pass  # missed, or not rolled: no damage rolled or sent
 	elif sp.computed.damage != null:
 		var dx := _dice_at(sp, maxi(got, int(sp.level)))
 		var r: Array = await _roll_text_real(crit_dice(dx) if spell_crit else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if spell_crit else ""])
@@ -3889,6 +3916,9 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			how["rolls"] = spell_rolls
 		if place.has("origin"):
 			_send_area(sp, place, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how)  # how: its save, if any, and its dice
+		elif multi and sp.get("attack") != null:
+			for ray in rays:  # Scorching Ray: a row each on the DM's card, each with its own roll
+				_send_attack(str(sp.name), int(ray.roll), ray.crit, int(ray.dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), false, {"rolls": ray.rolls})
 		else:
 			_send_attack(str(sp.name), int(hit_total) if hit_total != null else -1, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
 	if sc_conds.size():

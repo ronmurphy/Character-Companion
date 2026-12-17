@@ -2105,6 +2105,10 @@ func _bonus_opts() -> Array:
 		elif str(e.kind) == "offhand" and not tu.is_empty() and int(tu.get("attacks", 0)) <= int(tu.get("cantrip_took", 0)):
 			# Only a cantrip rolled: that isn't the Attack action (core/table_net.gd _cantrip_block).
 			e.note = "Attack with a weapon first: a cantrip isn't the Attack action"
+		elif str(e.name) == "Flurry of Blows" and Bonus.rules(ch) != "2024" and not tu.is_empty() and int(tu.get("attacks", 0)) <= int(tu.get("cantrip_took", 0)):
+			# 2014: "Immediately after you take the Attack action" (SRD 5.1; Codex's review, 2026-12-17).
+			# 2024's needs no Attack action first (SRD 5.2).
+			e.note = "Attack first: it comes right after your Attack action"
 	return opts
 
 func _bonus_list() -> void:
@@ -2518,7 +2522,10 @@ func _bonus_mark(kind: String, what: String) -> void:
 	if kind == "bonus":
 		tu_set_by(what)
 	if what.begins_with("Flurry of Blows"):
-		net.my_turn()["flurry"] = 2  # its two unarmed strikes, past the Attack action's (core/table_net.gd act_block)
+		var tu: Dictionary = net.my_turn()
+		if not tu.is_empty():
+			tu["flurry"] = 2  # its two unarmed strikes, past the Attack action's (core/table_net.gd act_block)
+			tu["flurry_at"] = int(tu.get("attacks", 0))  # the strikes after it are its own (main_swings)
 
 func _bonus_saved() -> void:
 	net._saved()
@@ -2679,6 +2686,7 @@ func _bonus_undo() -> String:
 	var u: Dictionary = tu.get("bonus_undo", {}) if tu.get("bonus_undo") is Dictionary else {}
 	tu.erase("bonus_undo")
 	tu.erase("flurry")  # Flurry of Blows not used after all: its strikes go too
+	tu.erase("flurry_at")
 	var back := []
 	if str(u.get("key", "")) != "" and int(u.get("n", 0)) > 0:
 		for tr in Play.trackers(ch):

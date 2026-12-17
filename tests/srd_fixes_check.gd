@@ -294,6 +294,17 @@ func _run() -> void:
 	ok("not answered, a Strength attack: \"Reckless Attack: off this turn\"", hr.size() == 4 and (hr[3] as Array).any(func(x): return str(x[0]).begins_with("Reckless Attack: off")), hr)
 	rsh.queue_free()
 	await _frames()
+	# The app restarted (the turn here starts empty): mid-turn, Reckless switched on this turn stays
+	# on; between turns, the next turn still ends it (Codex's review, 2026-12-17).
+	Effects.set_on(rk, "Reckless Attack", true)
+	rnet.turn = {}
+	rnet.my_turn()
+	ok("restarted in the same turn: Reckless stays on", Effects.is_on(rk, "Reckless Attack"), rk.state)
+	Fight.next(rf)
+	Fight.next(rf)
+	rnet.turn = {}
+	rnet.my_turn()
+	ok("restarted between turns: Reckless ends at your next turn all the same", rnet.is_my_turn() and not Effects.is_on(rk, "Reckless Attack") and rnet.turn.get("reckless_ask", false) == true, [rk.state, rnet.turn])
 	# --- Duet's classes check, 2026-12-17 ---
 	# Flurry of Blows: its two unarmed strikes come after the Attack action's.
 	var mk := _pc("2024", "Monk", 5, {"features": [{"name": "Extra Attack"}, {"name": "Flurry of Blows"}]})
@@ -315,6 +326,32 @@ func _run() -> void:
 	tui3._bonus_undo()
 	mtu["attacks"] = 2
 	ok("Flurry not used after all: its strikes go too", rnet.act_block("attack") != "")
+	# Flurry's strikes aren't the Attack action's: Action Surge's second action is still there (Codex's
+	# review, 2026-12-17).
+	tui3._bonus_mark("bonus", "Flurry of Blows")
+	mtu["attacks"] = 4
+	mtu["surge"] = true
+	ok("Attack, Flurry, then Action Surge: an action left (Dash, a spell)", rnet.act_block("action") == "", [rnet.act_block("action"), mtu])
+	mtu["attacks"] = 6
+	ok("…the second Attack action's two swings: now both used", rnet.act_block("action") != "")
+	# 2014 Flurry comes right after the Attack action (SRD 5.1); 2024's needs none first (SRD 5.2).
+	var mk14 := _pc("2014", "Monk", 5, {"features": [{"name": "Extra Attack"}, {"name": "Flurry of Blows"}], "resources": [{"name": "Ki", "max": 5, "used": 0, "reset": "short"}]})
+	rnet.ch = mk14
+	rnet.turn = {}
+	rnet.my_turn()
+	tui3.set_character(mk14, "obsidian")
+	var fl14: Array = tui3._bonus_opts().filter(func(e): return str(e.name) == "Flurry of Blows")
+	ok("2014 Flurry before the Attack action: \"Attack first\"", fl14.size() == 1 and str(fl14[0].get("note", "")).begins_with("Attack first"), fl14)
+	rnet.turn["attacks"] = 2
+	fl14 = tui3._bonus_opts().filter(func(e): return str(e.name) == "Flurry of Blows")
+	ok("…after it: no note", fl14.size() == 1 and str(fl14[0].get("note", "")) == "", fl14)
+	var mk24 := _pc("2024", "Monk", 5, {"features": [{"name": "Extra Attack"}, {"name": "Flurry of Blows"}], "resources": [{"name": "Focus Points", "max": 5, "used": 0, "reset": "short"}]})
+	rnet.ch = mk24
+	rnet.turn = {}
+	rnet.my_turn()
+	tui3.set_character(mk24, "obsidian")
+	var fl24: Array = tui3._bonus_opts().filter(func(e): return str(e.name) == "Flurry of Blows")
+	ok("2024 Flurry first: no note, no \"after the Attack action\"", fl24.size() == 1 and str(fl24[0].get("note", "")) == "" and not str(fl24[0].line).contains("Attack action"), fl24)
 	tui3.queue_free()
 	# Action Surge spends its use; none left: no chip.
 	var fi := _pc("2014", "Fighter", 2, {"features": [{"name": "Action Surge"}], "resources": [{"name": "Action Surge", "max": 1, "used": 0, "reset": "short"}]})
@@ -365,6 +402,49 @@ func _run() -> void:
 	ok("raging, dropped to 0 HP: Rage ends", not Effects.is_on(rg, "Rage") and "Unconscious" in Play.conditions(rg), rg.state)
 	rnet.fight = {}
 	rnet.turn = {}
+	rnet.ch = {}
+	# Scorching Ray: each ray to the DM's device on its own, with its roll; a natural 1 sends nothing,
+	# a natural 20 is a critical. A spell attack whose pad was closed sends nothing (Codex's review,
+	# 2026-12-17: all three rays went as one hit with no roll; a closed pad's damage went as a hit).
+	var sr := _pc("2014", "Wizard", 5, {"spells": [{"name": "Scorching Ray", "level": 2, "source": "Wizard", "prepared": true},
+		{"name": "Fire Bolt", "level": 0, "source": "Wizard", "prepared": true}],
+		"spellSlots": {"standard": [{"level": 1, "max": 4, "used": 0}, {"level": 2, "max": 3, "used": 0}]}})
+	load("res://core/srd_spells.gd").fill(sr)
+	sr["maps"] = [{"map": "user://t.jpg", "table": true, "tokens": [{"id": "me1", "name": "Wren", "me": true, "c": 1, "r": 1, "target": "b1"},
+		{"id": "b1", "name": "Sorrel", "art": "bandit", "c": 4, "r": 1, "hp": 30}]}]
+	rnet.role = "guest"
+	rnet._dm = "dmdev"
+	rnet.ch = sr
+	rnet.shared_file = "t.jpg"
+	var Sub := GDScript.new()
+	Sub.source_code = "extends \"res://ui/sheet.gd\"\nvar fake := []\nfunc _hit_roll(bonus: int, title := \"Attack\", a := {}) -> Array:\n\treturn fake.pop_front() if fake.size() else []\n"
+	Sub.reload()
+	var ss = Sub.new().setup(sr)
+	root.add_child(ss)
+	await _frames()
+	var si := {}
+	for j in ss.s.spells.size():
+		si[str(ss.s.spells[j].name)] = j
+	ss.fake = [["To hit: 15", 15, 10, []], ["To hit: 4", 4, 1, []], ["To hit: 27", 27, 20, []]]
+	rnet._out.clear()
+	await ss._cast(int(si.get("Scorching Ray", -1)), 2)
+	await _frames()
+	var sent: Array = rnet._out.map(func(b): return JSON.parse_string((b as PackedByteArray).get_string_from_utf8()) if b is PackedByteArray else b) \
+		.filter(func(m): return m is Dictionary and m.get("m") is Dictionary and str(m.m.get("t", "")) == "attack").map(func(m): return m.m.r)
+	ok("Scorching Ray: two rays sent on their own (the natural 1 not), each with its roll", sent.size() == 2 and int(sent[0].get("roll", -1)) == 15 and int(sent[1].get("roll", -1)) == 27, sent)
+	ok("…the natural 20 a critical: its dice twice (4d6: 4 or more)", sent.size() == 2 and sent[1].get("crit", false) == true and sent[0].get("crit", true) == false and int(sent[1].dmg) >= 4, sent)
+	ss.fake = []
+	rnet._out.clear()
+	await ss._cast(int(si.get("Fire Bolt", -1)), 0)
+	await _frames()
+	sent = rnet._out.map(func(b): return JSON.parse_string((b as PackedByteArray).get_string_from_utf8()) if b is PackedByteArray else b) \
+		.filter(func(m): return m is Dictionary and m.get("m") is Dictionary and str(m.m.get("t", "")) == "attack")
+	ok("Fire Bolt, its to-hit pad closed: nothing sent to the DM", sent.is_empty(), sent)
+	ss.queue_free()
+	await _frames()
+	rnet.role = ""
+	rnet._dm = ""
+	rnet.shared_file = ""
 	rnet.ch = {}
 	# 2024: Channel Divinity (and Wild Shape, Second Wind) give back one use on a short rest.
 	var cd24 := _pc("2024", "Paladin", 5, {"resources": [{"name": "Channel Divinity", "max": 2, "used": 2, "reset": "short"}, {"name": "Second Wind", "max": 2, "used": 2, "reset": "short"}, {"name": "Action Surge", "max": 1, "used": 1, "reset": "short"}]})

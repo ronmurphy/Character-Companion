@@ -2639,9 +2639,12 @@ func _cantrip_block(tu: Dictionary, used: int, more: int, a: Dictionary) -> Stri
 # The turn's swings that belong to its actions: Haste's one weapon attack (ui/turn_ui.gd _haste_list)
 # is an action of its own, not one of the Attack action's (Antigravity's review, 2026-12-16: taken
 # first, it kept a cantrip out).
+# Flurry of Blows' strikes are the bonus action's, not the Attack action's either (Codex's review,
+# 2026-12-17: after Flurry, Action Surge's action counted as used): the ones made since it (flurry_at).
 static func main_swings(tu: Dictionary) -> int:
 	var used := int(tu.get("attacks", 0))
-	return maxi(0, used - (1 if tu.get("hasteAtk", false) and used > 0 else 0))
+	var fl := mini(int(tu.get("flurry", 0)), maxi(0, used - int(tu.get("flurry_at", 0))))
+	return maxi(0, used - (1 if tu.get("hasteAtk", false) and used > 0 else 0) - fl)
 
 # Actions this turn taken by something other than attacking or a cantrip (Dash, Help, a spell).
 static func other_acts(tu: Dictionary) -> int:
@@ -3712,7 +3715,14 @@ func my_turn() -> Dictionary:
 		return {}
 	var key := "%s:%d" % [str(fight.get("id", "")), int(fight.get("round", 0))]
 	if str(turn.get("key", "")) != key:
-		var had_turn := str(turn.get("key", "")).begins_with(str(fight.get("id", "")) + ":")
+		# Your last turn's key is kept on the character too: after the app restarts between turns the
+		# turn here starts empty (Codex's review, 2026-12-17: Reckless Attack then stayed on).
+		var st_was: String = str(ch.state.get("turnAt", "")) if ch.get("state") is Dictionary else ""
+		var had_turn := str(turn.get("key", "")).begins_with(str(fight.get("id", "")) + ":") \
+			or (st_was.begins_with(str(fight.get("id", "")) + ":") and st_was != key)
+		if ch.get("state") is Dictionary and st_was != key:
+			ch.state["turnAt"] = key
+			_saved()
 		turn = {"key": key, "attacks": 0, "action": false, "bonus": false, "moved": 0, "dash": 0, "surge": false, "from": _my_square(), "mode": "walk", "did": []}
 		reaction_used = false
 		if ch.get("state") is Dictionary and ch.state.has("displacedOff"):
