@@ -4165,6 +4165,14 @@ static func char_name(c: Dictionary) -> String:
 	var n := str(c.get("identity", {}).get("name", "")) if c.get("identity") is Dictionary else ""
 	return n if n != "" else "A player"
 
+# The table's name from the host's: the whole name, not its first word (Gabe, the DM, 2026-12-16:
+# "naming Dungeon Master only shows Dungeon to the players"); a very long one cut at 28.
+static func table_name_of(who: String) -> String:
+	var n := " ".join(Array(who.strip_edges().split(" ", false)))
+	if n.length() > 28:
+		n = n.substr(0, 27).strip_edges() + "…"
+	return "%s's table" % (n if n != "" else "The host")
+
 # ---------- host ----------
 
 func host(c: Dictionary, save: Callable) -> String:
@@ -4191,7 +4199,7 @@ func host(c: Dictionary, save: Callable) -> String:
 	var mine := my_pic(ch)
 	if mine != "":
 		pics[device_id()] = mine
-	table_name = "%s's table" % char_name(ch).split(" ")[0]
+	table_name = table_name_of(char_name(ch))
 	status = ""
 	_fight_offers = fights_saved()  # a fight saved on a map: asked when that map is shared
 	changed.emit()

@@ -153,7 +153,7 @@ func _run() -> void:
 		quit(1)
 		return
 	var t: Dictionary = net.found.values()[0]
-	ok("its name", t.name == "Tamsin's table", t)
+	ok("its name: the host's whole name (Gabe: \"Dungeon Master\" showed as \"Dungeon\")", t.name == "Tamsin Vale's table" and Net.table_name_of("Dungeon Master") == "Dungeon Master's table" and Net.table_name_of("  ") == "The host's table", t)
 	net.join(t.ip, t.port)
 	ok("let in", await _wait(func(): return net.status.begins_with("At "), 8000), net.status)
 	ok("the map came", await _wait(func(): return gch.maps.size() == 1, 8000), gch.maps)
@@ -503,7 +503,7 @@ func _run() -> void:
 	ok("the maps still mine (the table's two, and the DM's own)", gch.maps.size() == 3 and FileAccess.file_exists(gch.maps[0].map), gch.maps)
 	# The app restarts mid-game (the gauntlet, 2026-12-15: Join had to be tapped again): the seat
 	# was kept, and the fresh start goes back to it by itself, with no Join and no Let in.
-	ok("the seat is kept while at the table", str(Net.seat_for(gch).get("table", "")) == "Tamsin's table", Net.seat_for(gch))
+	ok("the seat is kept while at the table", str(Net.seat_for(gch).get("table", "")) == "Tamsin Vale's table", Net.seat_for(gch))
 	net.move_mine(net.shared_file, 0, 0)  # the host: the app restarts now
 	await _wait(func(): return false, 1500)
 	net._tcp.disconnect_from_host()  # the app ended: no goodbye
