@@ -105,5 +105,10 @@ func _initialize() -> void:
 	var hb := {"t": "heal_back", "id": "zz"}
 	net._relay_or_wait("dev-away", me, hb)
 	ok("5. a give-back for a device that's away waits for it", (net._note_wait.get("dev-away", []) as Array).size() == 1, net._note_wait)
+	# A hit, a heal, the DM's Undo of a hit and a fight's condition wait too (the review, 2026-12-17:
+	# a phone asleep past 15 s never got the goblin's 7).
+	for tm in [{"t": "hit", "h": {"id": "h9", "dmg": 7}}, {"t": "heal", "g": {"n": 3}}, {"t": "hit_fix", "id": "h9"}, {"t": "fight_cond", "n": "Prone", "on": true}]:
+		net._relay_or_wait("dev-away", me, tm)
+	ok("5. …a hit, a heal, an Undo and a condition for it wait too, in order", (net._note_wait.get("dev-away", []) as Array).map(func(x): return str(x.m.t)) == ["heal_back", "hit", "heal", "hit_fix", "fight_cond"], net._note_wait.get("dev-away", []))
 	print("heal_back: %d failed" % failed)
 	quit(1 if failed else 0)

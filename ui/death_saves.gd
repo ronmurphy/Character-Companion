@@ -87,6 +87,9 @@ static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, sav
 		elif not r.has("app"):
 			Play.unroll(ch, dr)  # not used after all: the one-roll mode and "not this time" come back
 			return {}
+		if Play.death_state(ch) == "":
+			Play.unroll(ch, dr)  # healed while the pad was up (a friend's Healing Word): no save to make (the review, 2026-12-17)
+			return {}
 	if d <= 0:
 		d = int(dr.d)
 	var out := Play.death_save(ch, d, int(dr.minus), str(dr.minus_why))

@@ -95,6 +95,11 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	var t := _theme(ch)
 	var box := _layer(tree)
 	var reacts := Reactions.for_hit(ch, str(h.get("type", "")), h)
+	# Your reaction spent this round already (Shield on the first of a monster's two hits): none
+	# offered on the next (the review, 2026-12-17: a second slot went).
+	var netr = tree.root.get_node_or_null("TableNet")
+	if netr != null and netr.reaction_spent():
+		reacts = []
 	if is_instance_valid(_open) and _open.get_parent() == box:
 		_open_hits.append(h)
 		_open.queue_free()

@@ -1215,7 +1215,9 @@ func _route(device: String, m: Dictionary) -> void:
 # who's away (their phone asleep), like a note, and comes when they're back (let_in).
 func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
-	var waits: bool = (str(m.get("t", "")) == "hit" and m.get("h") is Dictionary and m.h.get("ask", false) == true) or str(m.get("t", "")) in ["buff", "buff_end", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix"]
+	# Hits, heals, the DM's Undo of a hit, a fight's conditions and Help wait too (the review,
+	# 2026-12-17: a phone asleep past 15 s never got the goblin's 7, though the DM's card said Sent).
+	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "buff", "buff_end", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			if waits and peers[id].get("away", false):
@@ -3743,10 +3745,17 @@ func my_turn() -> Dictionary:
 # for every map (the DM's stops striping this player's reach on a monster's turn).
 func use_reaction(on: bool) -> void:
 	reaction_used = on
+	_react_fight = str(fight.get("id", "")) if fight is Dictionary else ""
 	turn_changed.emit()
 	var e := my_entry()
 	if in_fight() and not e.is_empty():
 		fight_op({"op": "reacted", "id": str(e.id), "on": on})
+
+# Spent in this fight, since your turn (not left over from the last fight: reaction_used is only
+# cleared at your turn; the review, 2026-12-17).
+var _react_fight := ""
+func reaction_spent() -> bool:
+	return reaction_used and in_fight() and _react_fight == str(fight.get("id", ""))
 
 # Whether this player Dodged (the action, or Patient Defense's) and their next turn hasn't come yet.
 # "Not used after all" takes the Dodge out of the turn's list, and with it this.

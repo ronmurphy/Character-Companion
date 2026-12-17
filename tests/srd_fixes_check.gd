@@ -208,6 +208,23 @@ func _run() -> void:
 			pd._finish({"cancel": true})
 	await _frames(4)
 	ok("a death save's pad closed: Not this time on Exhaustion is still there", not pend[0] and (U.ag(dn.state, "skipOnce") as Array).has("Exhaustion"), dn.state)
+	# Healed while the pad was up (a friend's Healing Word), then a 1 typed: no failure on a standing
+	# character (the review, 2026-12-17).
+	var dh := _pc("2014")
+	Play.damage(dh, int(Rules.compute(dh).hitPoints.current))
+	Play.set_death_saves(dh, 0, 0)
+	var pend5 := [true]
+	var go5 := func():
+		await DS.roll(self, {}, dh, true, Callable())
+		pend5[0] = false
+	go5.call()
+	await _frames(4)
+	Play.heal(dh, 5)
+	for pd in root.get_children():
+		if pd.get_script() == RollPad:
+			pd._finish({"n": 1, "total": 1})
+	await _frames(4)
+	ok("healed while the death save's pad was up: a 1 typed counts for nothing", not pend5[0] and int(Play.death_saves(dh).fail) == 0, Play.death_saves(dh))
 	# Concentration with real dice: two hits, the second pad closed: the question again for that one.
 	var cc := _pc("2014", "Cleric", 5)
 	cc.state["concentration"] = "Bless"
@@ -555,6 +572,28 @@ func _run() -> void:
 	var cd14 := _pc("2014", "Cleric", 5, {"resources": [{"name": "Channel Divinity", "max": 1, "used": 1, "reset": "short"}]})
 	Play.short_rest(cd14)
 	ok("2014 short rest: Channel Divinity back", int(cd14.resources[0].used) == 0)
+	# A reaction spent in this fight: the next hit's card offers none; a new fight, it's back (the
+	# review, 2026-12-17: Shield offered on a monster's second hit, a second slot spent).
+	var Fight2 = load("res://core/fight.gd")
+	rnet.role = "guest"
+	rnet._dm = "dmdev"
+	rnet.ch = _pc("2014", "Wizard", 3)
+	for fn in 2:
+		var rfx: Dictionary = Fight2.start([{"id": "a", "name": "Wren", "owner": rnet.device_id()}, {"id": "b", "name": "Goblin", "art": "goblin"}], rnet.device_id())
+		Fight2.set_init(rfx, "a", 18, 14)
+		Fight2.set_init(rfx, "b", 1, 1)
+		Fight2.next(rfx)
+		rnet.fight = rfx
+		if fn == 0:
+			rnet.use_reaction(true)
+			ok("a reaction spent in this fight: spent (no reactions on the next hit)", rnet.reaction_spent(), [rnet.reaction_used, rnet.in_fight()])
+		else:
+			ok("…a new fight: not spent any more", rnet.reaction_used and not rnet.reaction_spent())
+	rnet.fight = {}
+	rnet.reaction_used = false
+	rnet.role = ""
+	rnet._dm = ""
+	rnet.ch = {}
 	# --- Duet's code check, 2026-12-17 ---
 	# At 0 HP, − taps less than 8 s apart are one hit: one failed death save, not one a tap.
 	var dw := _pc("2014", "Fighter", 3)
