@@ -633,14 +633,21 @@ static func set_used(ch: Dictionary, key: String, used: int) -> void:
 # during combat"). The sheet's Rest (ui/sheet.gd _no_rest) and the agent's (core/agent_desk.gd) say it.
 const NO_REST := "Not during a fight. A short rest takes an hour and a long rest 8 hours, with no fighting: rest when the fight is over."
 
+# 2024's uses that come back one at a time on a short rest, all on a long rest (SRD 5.2: "You regain
+# one of its expended uses when you finish a Short Rest": the Cleric's and Paladin's Channel
+# Divinity, Wild Shape, Second Wind; Duet's paladin check, 2026-12-17).
+const ONE_ON_SHORT_2024 := ["Channel Divinity", "Wild Shape", "Second Wind"]
+
 # Short rest: pact slots and short-rest uses come back. Returns what items regained.
 static func short_rest(ch: Dictionary) -> Array:
 	_state(ch).erase("healSpent")  # a DM's Undo of a heal from before gives nothing back (core/table_net.gd heal_spent)
 	Effects.rest(ch, false)
 	ItemPlay.rest(ch, false)  # what lasts an hour or less, and the switches
+	var y24 := _rules(ch) == "2024"
 	for t in trackers(ch):
 		if t.reset == "short" or t.key == "pact":
-			set_used(ch, t.key, 0)
+			var one: bool = y24 and t.kind == "resource" and ONE_ON_SHORT_2024.any(func(n): return str(t.name).contains(n))
+			set_used(ch, t.key, int(t.used) - 1 if one else 0)
 	return recharge_items(ch, false)
 
 # Long rest: all hit points, every slot and use (dawn ones too), and half the hit dice

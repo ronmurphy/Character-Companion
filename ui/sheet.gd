@@ -5676,6 +5676,8 @@ var _map_sync_timer: SceneTreeTimer
 # A token moved: saved now, and sent to the computer a few seconds after the last change.
 func _map_saved() -> void:
 	_changed_quiet()
+	if is_instance_valid(_status_flow):
+		_fill_status(_status_flow)  # what the table changed on you shows (Reckless Attack ended at your turn)
 	play_changed.emit()
 	var link = AgentLink.running(desk(), get_tree())
 	if link == null or not link.has_method("sync_maps") or link.state not in ["ready", "busy"]:

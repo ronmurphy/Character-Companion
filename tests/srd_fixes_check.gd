@@ -234,6 +234,43 @@ func _run() -> void:
 	ok("2014 Searing Smite (D&D Beyond's): damage later", Srd.damage_when(_pc("2014"), "Searing Smite") == "later")
 	ok("2024 Searing Smite: at the cast (after the hit)", Srd.damage_when(_pc("2024"), "Searing Smite") == "")
 	ok("2024 Divine Smite: at the cast", Srd.damage_when(_pc("2024"), "Divine Smite") == "")
+	# --- Duet's paladin check, 2026-12-17: Reckless Attack ends at the start of your next turn ---
+	var Fight = load("res://core/fight.gd")
+	var rk := _pc("2014", "Barbarian", 5)
+	var rnet = load("res://core/table_net.gd").get_net(self)
+	rnet.process_mode = Node.PROCESS_MODE_DISABLED
+	rnet.role = ""
+	rnet.ch = rk
+	rnet.save_cb = func(): pass
+	var rf: Dictionary = Fight.start([{"id": "a", "name": "Wren", "owner": rnet.device_id()}, {"id": "b", "name": "Goblin", "art": "goblin"}], rnet.device_id())
+	Fight.set_init(rf, "a", 18, 14)
+	Fight.set_init(rf, "b", 1, 1)
+	Fight.next(rf)
+	rnet.fight = rf
+	rnet.turn = {}
+	Effects.set_on(rk, "Reckless Attack", true)  # before the first turn of the fight
+	rnet.my_turn()
+	ok("Reckless on before your first turn: still on at it", rnet.is_my_turn() and Effects.is_on(rk, "Reckless Attack"), rf)
+	Fight.next(rf)  # the goblin
+	ok("…on through the goblin's turn (attacks against you: advantage)", Effects.is_on(rk, "Reckless Attack"))
+	Fight.next(rf)  # round 2: yours again
+	rnet.my_turn()
+	ok("…ends when your next turn starts", rnet.is_my_turn() and not Effects.is_on(rk, "Reckless Attack"), rk.state)
+	Effects.set_on(rk, "Reckless Attack", true)
+	rnet.my_turn()
+	ok("switched on again this turn: stays on for it", Effects.is_on(rk, "Reckless Attack"))
+	rnet.fight = {}
+	rnet.turn = {}
+	rnet.ch = {}
+	# 2024: Channel Divinity (and Wild Shape, Second Wind) give back one use on a short rest.
+	var cd24 := _pc("2024", "Paladin", 5, {"resources": [{"name": "Channel Divinity", "max": 2, "used": 2, "reset": "short"}, {"name": "Second Wind", "max": 2, "used": 2, "reset": "short"}, {"name": "Action Surge", "max": 1, "used": 1, "reset": "short"}]})
+	Play.short_rest(cd24)
+	ok("2024 short rest: Channel Divinity 2 used → 1, Second Wind → 1, Action Surge all back", int(cd24.resources[0].used) == 1 and int(cd24.resources[1].used) == 1 and int(cd24.resources[2].used) == 0, cd24.resources)
+	Play.long_rest(cd24)
+	ok("…a long rest: all back", int(cd24.resources[0].used) == 0 and int(cd24.resources[1].used) == 0)
+	var cd14 := _pc("2014", "Cleric", 5, {"resources": [{"name": "Channel Divinity", "max": 1, "used": 1, "reset": "short"}]})
+	Play.short_rest(cd14)
+	ok("2014 short rest: Channel Divinity back", int(cd14.resources[0].used) == 0)
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 

@@ -3710,10 +3710,18 @@ func my_turn() -> Dictionary:
 		return {}
 	var key := "%s:%d" % [str(fight.get("id", "")), int(fight.get("round", 0))]
 	if str(turn.get("key", "")) != key:
+		var had_turn := str(turn.get("key", "")).begins_with(str(fight.get("id", "")) + ":")
 		turn = {"key": key, "attacks": 0, "action": false, "bonus": false, "moved": 0, "dash": 0, "surge": false, "from": _my_square(), "mode": "walk", "did": []}
 		reaction_used = false
 		if ch.get("state") is Dictionary and ch.state.has("displacedOff"):
 			ch.state.erase("displacedOff")  # your turn: a Cloak of Displacement works again
+			_saved()
+		# Reckless Attack lasts until the start of your next turn (both years; Duet's paladin check,
+		# 2026-12-17: it stayed on all fight). Switched on before your first turn of the fight: kept.
+		var Fx = load("res://core/effects.gd")
+		if had_turn and Fx.is_on(ch, "Reckless Attack"):
+			Fx.set_on(ch, "Reckless Attack", false)
+			say("turn", "Reckless Attack ended: switch it on again if you attack recklessly this turn.", 5.0)
 			_saved()
 	return turn
 
