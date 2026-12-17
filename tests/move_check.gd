@@ -275,6 +275,22 @@ func _run() -> void:
 	var off_own: Dictionary = mv._opp_check(gob, Vector2i(8, 6), Vector2i(11, 6), [], true)
 	net.fight["cur"] = "g1"
 	eq("off its turn: a drag doesn't ask, its own move (Pounce) does", [off_plain.is_empty(), off_own.get("at", Vector2i(-1, -1))], [true, Vector2i(9, 6)])
+	# Only "a creature that you can see" (Codex's SRD check, 2026-12-17): a blinded Eri isn't asked, nor
+	# is anyone when the goblin leaving is invisible.
+	var fe := {}
+	for x in net.fight.get("list", []):
+		fe[str(x.get("id", ""))] = x
+	var c_eri = fe.get("p1", {}).get("conds")
+	var c_gob = fe.get("g1", {}).get("conds")
+	fe.get("p1", {})["conds"] = [{"n": "Blinded"}]
+	var opp_blind: Dictionary = mv._opp_check(gob, Vector2i(8, 6), Vector2i(11, 6))
+	fe.get("p1", {})["conds"] = c_eri if c_eri != null else []
+	fe.get("g1", {})["conds"] = [{"n": "Invisible"}]
+	var opp_invis: Dictionary = mv._opp_check(gob, Vector2i(8, 6), Vector2i(11, 6))
+	fe.get("g1", {})["conds"] = c_gob if c_gob != null else []
+	var opp_seen: Dictionary = mv._opp_check(gob, Vector2i(8, 6), Vector2i(11, 6))
+	eq("a blinded Eri: not asked; an invisible goblin: no one asked; seen again: asked", [fe.has("p1") and fe.has("g1"), opp_blind.is_empty(), opp_invis.is_empty(), opp_seen.get("at", Vector2i(-1, -1))],
+		[true, true, true, Vector2i(9, 6)])
 	# A Pounce off its turn stopped by Eri's reach: its attack's row lit with the feet left (half its
 	# Speed, 3 squares, less the 1 walked), so rolling it there walks the rest (the card says so).
 	net.fight["cur"] = "p1"

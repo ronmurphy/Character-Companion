@@ -32,7 +32,9 @@ static func damage(ch: Dictionary, amount: int, crit := false) -> void:
 	var hp0 := maxi(0, mx - dmg0)
 	var through := amount - soak
 	st["damage"] = mini(mx, dmg0 + through)
-	if through <= 0 or mx <= 0:
+	# At 0 HP any damage is a failed death save, even all of it taken by temporary HP ("If you take any
+	# damage while you have 0 Hit Points"; SRD 5.1 and 5.2; Codex's SRD check, 2026-12-17).
+	if mx <= 0 or amount <= 0 or (through <= 0 and hp0 > 0):
 		return
 	var ds := death_saves(ch)
 	if through - hp0 >= mx:
@@ -381,16 +383,23 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false)
 			var rr := roll(str(r.dice))
 			n = maxi(0, n - int(rr.total))
 			cut = "%s: %s less" % [str(r.get("from", "")), rr.text]
-	var sep := "; " if cut != "" else ""
+	# Resistance, then vulnerability: both count when both are there (SRD 5.1 and 5.2: "Resistance and
+	# then vulnerability are applied after all other modifiers"; Codex's SRD check, 2026-12-17: a
+	# resistance stopped the vulnerability). Each counts once, however many give it.
+	var said := [cut] if cut != "" else []
 	if ty in def.get("resistances", []) or has_condition(ch, "Petrified"):
-		return [n / 2, cut + sep + "resistant to " + ty.to_lower()]
-	if not magic and "Nonmagical Damage" in def.get("resistances", []):
-		return [n / 2, cut + sep + "resistant to nonmagical damage"]
-	if not magic and ("Nonmagical " + ty) in def.get("resistances", []):  # 2014's Stoneskin: nonmagical bludgeoning…
-		return [n / 2, cut + sep + "resistant to nonmagical " + ty.to_lower()]
+		n = n / 2
+		said.append("resistant to " + ty.to_lower())
+	elif not magic and "Nonmagical Damage" in def.get("resistances", []):
+		n = n / 2
+		said.append("resistant to nonmagical damage")
+	elif not magic and ("Nonmagical " + ty) in def.get("resistances", []):  # 2014's Stoneskin: nonmagical bludgeoning…
+		n = n / 2
+		said.append("resistant to nonmagical " + ty.to_lower())
 	if ty in def.get("vulnerabilities", []):
-		return [n * 2, cut + sep + "vulnerable to " + ty.to_lower()]
-	return [n, cut]
+		n = n * 2
+		said.append("vulnerable to " + ty.to_lower())
+	return [n, "; ".join(said)]
 
 # The damage types a hit can have, for the pickers (the HP pad, the DM's Hurt or heal).
 const DAMAGE_TYPES := ["Acid", "Bludgeoning", "Cold", "Fire", "Force", "Lightning", "Necrotic", "Piercing", "Poison", "Psychic", "Radiant", "Slashing", "Thunder"]

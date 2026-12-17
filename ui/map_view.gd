@@ -5134,9 +5134,20 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 	var toks := _tokens()
 	var done: Array = _opp_done.get("foes", []) if str(_opp_done.get("mover_id", "")) == str(tk.get("id", "")) and _opp_done.get("at") == was else []
 	var away: Dictionary = net.elsewhere_ids(str(tk.get("id", "")))  # in another room's fight: no reach across
+	# 2014: only a hostile creature leaving draws one (SRD 5.1), so not an NPC the DM marked Friendly or
+	# Indifferent; 2024: any creature (SRD 5.2). (Codex's SRD check, 2026-12-17.)
+	if str(tk.get("npc", "")) != "" and Monsters.table_year() != "2024":
+		var npc: Dictionary = MapPrep.npc(current(), str(tk.npc))
+		if not npc.is_empty() and str(npc.get("mood", "indifferent")) != "hostile":
+			return {}
+	# Both years: "a creature that you can see": not an invisible one leaving, nor from a blinded one.
+	if "Invisible" in DmCard._fight_conds(net, str(tk.get("id", ""))):
+		return {}
 	for k in toks.size():
 		var o: Dictionary = toks[k]
 		if k == me_i or _bench().has(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or _opp_reacted(net, o) or away.has(str(o.get("id", ""))):
+			continue
+		if "Blinded" in DmCard._fight_conds(net, str(o.get("id", ""))):
 			continue
 		if done.has(str(o.get("id", ""))):
 			continue  # let go (or attacked) as it left from this very square: on it goes

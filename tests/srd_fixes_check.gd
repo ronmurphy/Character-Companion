@@ -148,6 +148,19 @@ func _run() -> void:
 	sh.queue_free()
 	await _frames()
 
+	# --- Codex's SRD check, 2026-12-17: resistance then vulnerability; temp HP at 0 HP ---
+	var rv := _pc("2024", "Fighter", 5, {"modifiers": [{"type": "vulnerability", "subType": "fire"}]})
+	Play.set_condition(rv, "Petrified", true)
+	var ad: Array = Play.after_defenses(rv, 5, "fire")
+	ok("Petrified (resistant to all) and vulnerable to fire: 5 → 2 → 4", int(ad[0]) == 4 and str(ad[1]).contains("resistant") and str(ad[1]).contains("vulnerable"), ad)
+	ok("vulnerable alone: 5 → 10", int(Play.after_defenses(_pc("2014", "Fighter", 5, {"modifiers": [{"type": "vulnerability", "subType": "fire"}]}), 5, "fire")[0]) == 10)
+	var down := _pc("2014")
+	Play.damage(down, 999)
+	Play.set_death_saves(down, 3, 0)  # stable
+	down.state["tempHp"] = 3
+	Play.damage(down, 1)
+	ok("stable at 0 HP, 1 damage all taken by temp HP: a failed save, not stable", int(Play.death_saves(down).fail) == 1 and int(Play.death_saves(down).success) == 0 and int(down.state.tempHp) == 2, Play.death_saves(down))
+
 	# --- a save the DM calls for: 2024's Exhaustion off the roll ---
 	var sv := _pc("2024", "Fighter", 5, {"abilities": {"str": {"base": 10}, "dex": {"base": 16}, "con": {"base": 14}, "int": {"base": 10}, "wis": {"base": 10}, "cha": {"base": 10}}})
 	Play.set_exhaustion(sv, 2)
