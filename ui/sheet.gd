@@ -3707,14 +3707,11 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	# classes check, 2026-12-17: a spell's crit wasn't doubled, its 1 still sent damage).
 	var spell_crit := false
 	var spell_nat1 := false
-	var spell_unrolled := false
 	if sp.get("attack") != null and not multi:
 		var h: Array = await _hit_roll(int(sp.computed.toHit), "%s to hit" % sp.name, _spell_aim(sp))
 		if h.is_empty():
-			# The pad closed with no number: no damage rolled or sent, as a weapon's attack (the DM's card
-			# would take a hit with no roll as a hit; Codex's review, 2026-12-17).
-			spell_unrolled = true
-			h = ["To hit: not rolled, so nothing goes to the DM", 0, 0, []]
+			_cast_undo(sp, spent, ct)  # the pad closed with no number: not cast, as a weapon's attack
+			return
 		else:
 			hit_total = h[1]
 			spell_rolls.append_array(_hit_rolls(h))
@@ -3750,6 +3747,9 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			var keep := Play.next_roll(ch)
 			var h: Array = await _hit_roll(int(sp.computed.toHit), "%s, attack %d" % [sp.name, k + 1], _spell_aim(sp))
 			Play.set_next_roll(ch, keep)
+			if h.is_empty() and k == 0:
+				_cast_undo(sp, spent, ct)  # the first ray's pad closed: not cast
+				return
 			if h.is_empty():
 				hits.append("—")
 				each.append("not rolled")
@@ -3787,8 +3787,8 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			SrdSpells.start_later(ch, str(sp.name))  # on the status row: no concentration line to hold it
 		later_dice = ("%s %s" % [_dice_at(sp, maxi(got, int(sp.level))), str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]).strip_edges()
 		lines.append([later_words(sp, later_dice, when), dmg_col() if when == "later" else t.text2])
-	elif sp.computed.damage != null and (spell_nat1 or spell_unrolled):
-		pass  # missed, or not rolled: no damage rolled or sent
+	elif sp.computed.damage != null and spell_nat1:
+		pass  # missed: no damage rolled or sent
 	elif sp.computed.damage != null:
 		var dx := _dice_at(sp, maxi(got, int(sp.level)))
 		var r: Array = await _roll_text_real(crit_dice(dx) if spell_crit else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if spell_crit else ""])
@@ -3929,6 +3929,30 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		i = _spell_again(i, sp)
 		if i >= 0:
 			_summon_start(i, maxi(got, int(sp.level)))
+
+# A spell attack's to-hit pad closed with no number: not cast, as a weapon's attack isn't made. The
+# slot or use back, and the action or bonus action it marked (Codex's review, 2026-12-17: its damage
+# went to the DM as a hit with no roll, which the DM's card takes as a hit).
+func _cast_undo(sp: Dictionary, spent: Dictionary, ct: String) -> void:
+	var back := Play.unspend(ch, spent)
+	var net = _table()
+	var tu: Dictionary = net.my_turn() if net != null and net.role != "" else {}
+	if not tu.is_empty() and not ct.contains("minute") and not ct.contains("hour") and not ct.contains("reaction"):
+		var what := str(sp.name)
+		var did: Array = tu.get("did", [])
+		if ct.contains("bonus"):
+			tu["bonus"] = false
+			what = "Bonus: " + what
+		else:
+			tu["acts"] = maxi(0, net.other_acts(tu) - 1)
+			tu["action"] = int(tu.acts) > 0
+			tu["rolls"] = maxi(0, int(tu.get("rolls", 0)) - 1)
+		var j := did.rfind(what)
+		if j >= 0:
+			did.remove_at(j)
+		net.turn_changed.emit()
+	_changed()
+	_toast(str(sp.name), "Not cast: the to-hit roll was closed without a number.%s" % ((" %s%s is back." % [back.left(1).to_upper(), back.substr(1)]) if back != "" else ""), "")
 
 # ---------- a summoned weapon (the user's pick B, 2026-12-09) ----------
 # Spiritual Weapon, Arcane Sword, Arcane Hand (core/srd_spells.gd SUMMONS): its token goes on the

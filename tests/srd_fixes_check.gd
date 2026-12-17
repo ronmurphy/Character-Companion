@@ -407,7 +407,7 @@ func _run() -> void:
 	# a natural 20 is a critical. A spell attack whose pad was closed sends nothing (Codex's review,
 	# 2026-12-17: all three rays went as one hit with no roll; a closed pad's damage went as a hit).
 	var sr := _pc("2014", "Wizard", 5, {"spells": [{"name": "Scorching Ray", "level": 2, "source": "Wizard", "prepared": true},
-		{"name": "Fire Bolt", "level": 0, "source": "Wizard", "prepared": true}],
+		{"name": "Fire Bolt", "level": 0, "source": "Wizard", "prepared": true}, {"name": "Guiding Bolt", "level": 1, "source": "Cleric", "prepared": true}],
 		"spellSlots": {"standard": [{"level": 1, "max": 4, "used": 0}, {"level": 2, "max": 3, "used": 0}]}})
 	load("res://core/srd_spells.gd").fill(sr)
 	sr["maps"] = [{"map": "user://t.jpg", "table": true, "tokens": [{"id": "me1", "name": "Wren", "me": true, "c": 1, "r": 1, "target": "b1"},
@@ -440,6 +440,33 @@ func _run() -> void:
 	sent = rnet._out.map(func(b): return JSON.parse_string((b as PackedByteArray).get_string_from_utf8()) if b is PackedByteArray else b) \
 		.filter(func(m): return m is Dictionary and m.get("m") is Dictionary and str(m.m.get("t", "")) == "attack")
 	ok("Fire Bolt, its to-hit pad closed: nothing sent to the DM", sent.is_empty(), sent)
+	ok("…and \"Not cast\" said", _labels(root).any(func(l): return str(l.text).begins_with("Not cast: the to-hit roll was closed")))
+	rnet._out.clear()
+	await ss._cast(int(si.get("Guiding Bolt", -1)), 1)
+	await _frames()
+	sent = rnet._out.map(func(b): return JSON.parse_string((b as PackedByteArray).get_string_from_utf8()) if b is PackedByteArray else b) \
+		.filter(func(m): return m is Dictionary and m.get("m") is Dictionary and str(m.m.get("t", "")) == "attack")
+	ok("Guiding Bolt, its pad closed: nothing sent, the 1st-level slot back", sent.is_empty() and int(sr.spellSlots.standard[0].used) == 0, [sent, sr.spellSlots])
+	ok("…said: \"Your 1st-level slot is back.\"", _labels(root).any(func(l): return str(l.text).contains("Your 1st-level slot is back.")))
+	# The first ray's pad closed: Scorching Ray not cast, its 2nd-level slot back.
+	ss.fake = []
+	var used2 := int(sr.spellSlots.standard[1].used)
+	await ss._cast(int(si.get("Scorching Ray", -1)), 2)
+	await _frames()
+	ok("Scorching Ray, the first ray's pad closed: not cast, the slot back", int(sr.spellSlots.standard[1].used) == used2, sr.spellSlots)
+	# In a fight on your turn: the action it marked comes off too.
+	var cf: Dictionary = Fight.start([{"id": "a", "name": "Wren", "owner": rnet.device_id()}, {"id": "b", "name": "Sorrel", "art": "bandit"}], rnet.device_id())
+	Fight.set_init(cf, "a", 18, 14)
+	Fight.set_init(cf, "b", 1, 1)
+	Fight.next(cf)
+	rnet.fight = cf
+	rnet.turn = {}
+	rnet.my_turn()
+	await ss._cast(int(si.get("Guiding Bolt", -1)), 1)
+	await _frames()
+	ok("…in a fight: the action not used, nothing on the turn's list", rnet.is_my_turn() and rnet.turn.get("action", true) == false and not (rnet.turn.get("did", []) as Array).has("Guiding Bolt"), rnet.turn)
+	rnet.fight = {}
+	rnet.turn = {}
 	ss.queue_free()
 	await _frames()
 	rnet.role = ""
