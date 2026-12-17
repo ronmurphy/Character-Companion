@@ -1269,7 +1269,7 @@ func _chips() -> Control:
 		# (or right-clicked). The rest have nothing to roll, so a tap shows it too.
 		var show := _breakdown.bind(c[2], c[1], c[3])
 		match c[0]:
-			"INIT": K.on_tap(pc, _roll_check.bind("Initiative", int(s.initiative.total), "init", "dex"))
+			"INIT": K.on_tap(pc, _roll_check.bind("Initiative", int(s.initiative.total), "init", "dex", {"adv": s.initiative.get("advFrom", [])}))  # Feral Instinct, Alert…: as the turn order's call rolls it
 			"SPELL": K.on_tap(pc, _roll_check.bind("Spell attack", int(s.casting[0].attack), "attack"))
 			_: K.on_tap(pc, show)
 		K.on_hold(pc, show)

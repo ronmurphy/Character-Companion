@@ -65,6 +65,10 @@ static func _go_down(ch: Dictionary) -> void:
 	st["conditions"] = list
 	if not mine.is_empty():
 		st["downConds"] = mine
+	# Rage ends when you're knocked unconscious (2014) or Incapacitated (2024, which Unconscious
+	# includes) (Duet's classes check, 2026-12-17).
+	if Effects.is_on(ch, "Rage"):
+		Effects.set_on(ch, "Rage", false)
 
 # Up from 0 HP: the Unconscious the drop gave goes; Prone stays (both years: you get up on your
 # turn, with half your movement), still marked as the drop's, so a long rest or an Undo of the

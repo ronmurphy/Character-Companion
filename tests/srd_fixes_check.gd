@@ -358,6 +358,11 @@ func _run() -> void:
 	var rx: Array = load("res://core/reactions.gd").for_hit(sw, "slashing", {"roll": 15})
 	var shd: Array = rx.filter(func(x): return str(x.get("name", "")) == "Shield")
 	ok("Shield, level 1 slots spent, a level 2 left: offered at level 2", shd.size() == 1 and int(shd[0].level) == 2, rx)
+	# Rage ends at 0 HP (knocked unconscious).
+	var rg := _pc("2014", "Barbarian", 5, {"features": [{"name": "Rage"}]})
+	Effects.set_on(rg, "Rage", true)
+	Play.damage(rg, int(Rules.compute(rg).hitPoints.current) + 2)  # down, not killed outright
+	ok("raging, dropped to 0 HP: Rage ends", not Effects.is_on(rg, "Rage") and "Unconscious" in Play.conditions(rg), rg.state)
 	rnet.fight = {}
 	rnet.turn = {}
 	rnet.ch = {}
