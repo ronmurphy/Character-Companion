@@ -45,7 +45,9 @@ static func join_list(net, ch: Dictionary, t: Dictionary, save: Callable, hosted
 		v.add_child(row(t, str(tb.name), "%s · %d player%s" % [tb.device, tb.players, "" if tb.players == 1 else "s"],
 			[chip(t, "Join", func(): net.join(tb.ip, tb.port))]))
 	var addr := K.field(LineEdit.new(), t, 13, 8)
-	addr.placeholder_text = "Or the host's address, e.g. 192.168.1.20"
+	# A name works too: Godot looks it up (a Tailscale name like "boston", the user's way to play
+	# from other cities, 2026-12-16; tried on the laptop: "christmas" found its 100.x address).
+	addr.placeholder_text = "Or the host's address or name, e.g. boston"
 	addr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	addr.text_submitted.connect(func(x: String):
 		if x.strip_edges() != "":
