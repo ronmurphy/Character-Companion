@@ -555,6 +555,9 @@ func _refreshed(new: Dictionary, err: String) -> void:
 	var id := refreshing
 	refreshing = ""
 	var old = storage.get_character(id)
+	var net = _seated(id)
+	if net != null and old != null:
+		old = (net.ch as Dictionary).duplicate(true)  # at a table: its copy is the newest
 	if err != "" or old == null:
 		rebuild()
 		_message("Couldn't refresh", err if err != "" else "The character is no longer in the list.", false)
@@ -572,6 +575,13 @@ func _update(old: Dictionary, new: Dictionary) -> void:
 	if err != OK:
 		_message("Couldn't save", "The update couldn't be saved (error %d)." % err, false)
 		return
+	# At a table as this character: the table's copy becomes the refreshed one, in place, so the
+	# sheet, the map and the DM's view have it (Duet, 2026-12-17: the old copy was saved back over
+	# the refresh on the next hit point tap).
+	var net = _seated(str(merged.get("id", "")))
+	if net != null:
+		net.ch.clear()
+		net.ch.merge(merged.duplicate(true))
 	var name := str(merged.get("identity", {}).get("name", "?"))
 	var v := K.VB(10)
 	var title := "%s was updated" % name if diff.size() else "%s is up to date" % name
@@ -585,6 +595,13 @@ func _update(old: Dictionary, new: Dictionary) -> void:
 		var s := Rules.compute(merged)
 		v.add_child(K.L("Kept from this app: hit points (%d of %d), spell slots and uses spent, hit dice." % [s.hitPoints.current, s.hitPoints.max], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	_done_button(v)
+
+# The table this character sits at (core/table_net.gd), or null.
+func _seated(id: String):
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	if net != null and str(net.role) != "" and net.ch is Dictionary and id != "" and str(net.ch.get("id", "")) == id:
+		return net
+	return null
 
 # The D&D Beyond id as digits. A saved file reads numbers back as floats (29030658.0).
 static func source_id(ch: Dictionary) -> String:

@@ -624,6 +624,128 @@ func _run() -> void:
 	Play.damage(da, int(Rules.compute(da).hitPoints.current))
 	IP.add_spell(da, {"name": "Aid", "level": 2, "from": "", "conc": ""})
 	ok("Aid at 0 HP: 5 HP, no longer Unconscious", int(Rules.compute(da).hitPoints.current) == 5 and not ("Unconscious" in Play.conditions(da)), [Rules.compute(da).hitPoints, Play.conditions(da)])
+	# --- Duet's third report, 2026-12-17 ---
+	# (3) The DM's "+1 attack" on a phone: the fight comes over JSON, so its round is 2.0.
+	rnet.role = "guest"
+	rnet._dm = "dmdev"
+	rnet.ch = _pc("2014", "Fighter", 5)
+	var mf := {"on": true, "id": "f9", "round": 2, "cur": "a", "list": [{"id": "a", "name": "Wren", "dev": rnet.device_id(), "more": {"key": "f9/2/a", "n": 1}}]}
+	rnet.fight = JSON.parse_string(JSON.stringify(mf))
+	ok("(3) a phone hears the DM's +1 attack (round 2.0 after JSON)", rnet.more_attacks() == 1, [rnet._turn_key(), rnet.more_attacks()])
+	rnet.fight = {}
+	rnet.role = ""
+	rnet._dm = ""
+	rnet.ch = {}
+	# (14) A table ended while paused: the next one isn't paused.
+	rnet.frozen = true
+	rnet.stop()
+	ok("(14) ending a paused table ends the pause", rnet.frozen == false)
+	# (5) Charges spent in the app on a D&D Beyond item survive a refresh (the saved base is JSON's).
+	var Refresh = load("res://core/refresh.gd")
+	var wbase := {"items": {"w": {"equipped": true, "attuned": true, "quantity": 1, "used": 0, "containerId": null}}}
+	var wold: Dictionary = JSON.parse_string(JSON.stringify({"state": {}, "ddbBase": wbase, "currency": {},
+		"items": [{"id": "w", "name": "Wand of Magic Missiles", "equipped": true, "attuned": true, "quantity": 1, "charges": {"max": 7, "used": 3}}]}))
+	var wnew := {"state": {}, "ddbBase": wbase.duplicate(true), "currency": {}, "items": [{"id": "w", "name": "Wand of Magic Missiles", "equipped": true, "attuned": true, "quantity": 1, "charges": {"max": 7, "used": 0}}]}
+	var wm: Dictionary = Refresh.merge(wold, wnew)
+	ok("(5) a wand used 3 times in the app: still 3 used after a refresh", int(wm.items[0].charges.used) == 3, wm.items[0])
+	# (2) Bless cast at the door, then the DM starts the fight: it lasts the fight's 10 rounds, not a
+	# real minute.
+	var bl := _pc("2014", "Fighter", 3)
+	IP.add_spell(bl, {"name": "Bless", "level": 1, "from": "cleric", "conc": "Bless", "rounds": 10, "fight": "", "at": int(Time.get_unix_time_from_system()) - 20})
+	IP.prune(bl, "f7", 1)
+	var blr: Array = IP.records(bl)
+	ok("(2) Bless cast 20 s before the fight: taken into it at round 1", blr.size() == 1 and str(blr[0].fight) == "f7" and int(blr[0].round) == 1, blr)
+	blr[0]["at"] = int(blr[0].at) - 120  # two real minutes later, round 4
+	ok("…two real minutes later, round 4: still on", IP.prune(bl, "f7", 4).is_empty() and IP.records(bl).size() == 1, IP.records(bl))
+	ok("…round 11: gone", IP.prune(bl, "f7", 11) == ["Bless"], IP.records(bl))
+	var bl2 := _pc("2014", "Fighter", 3)
+	IP.add_spell(bl2, {"name": "Bless", "level": 1, "from": "cleric", "conc": "Bless", "rounds": 10, "fight": "", "at": int(Time.get_unix_time_from_system()) - 900})
+	ok("…cast 15 minutes before: gone when the fight is seen", IP.prune(bl2, "f7", 1) == ["Bless"], IP.records(bl2))
+	# (4) Rests end concentration: Divine Favor cast outside a fight doesn't ride on hits the next day.
+	var df := _pc("2014", "Paladin", 5, {"spells": [{"name": "Divine Favor", "level": 1, "duration": "Concentration, up to 1 minute"},
+		{"name": "Hunter's Mark", "level": 1, "duration": "Concentration, up to 1 hour"}, {"name": "Hold Monster", "level": 5, "duration": "Concentration, up to 8 hours"}]})
+	Play.concentrate(df, "Divine Favor", "")
+	Play.long_rest(df)
+	ok("(4) a long rest ends concentration (Divine Favor)", Play.concentration(df) == "", Play.concentration(df))
+	Play.concentrate(df, "Hunter's Mark", "")
+	df.state["mark"] = {"spell": "Hunter's Mark", "id": "g1", "name": "Goblin"}
+	Play.short_rest(df)
+	ok("…a short rest ends Hunter's Mark (an hour) and its mark", Play.concentration(df) == "" and not df.state.has("mark"), [Play.concentration(df), df.state.get("mark")])
+	Play.concentrate(df, "Hold Monster", "")
+	Play.short_rest(df)
+	ok("…a short rest keeps a spell of 8 hours", Play.concentration(df) == "Hold Monster")
+	Play.concentrate(df, "Bless", "")  # not on the sheet: the free rules' duration (1 minute)
+	Play.short_rest(df)
+	ok("…a spell not on the sheet: the free rules' duration (Bless: ended)", Play.concentration(df) == "")
+	# (6) Plate Armor +1 from loot over Chain Mail: the chain mail comes off, AC 19 (18 + 1).
+	var ar := _pc("2014", "Fighter", 5, {"items": [{"id": "cm", "name": "Chain Mail", "equipped": true, "armor": {"type": "heavy", "ac": 16}},
+		{"id": "s1", "name": "Shield", "equipped": true, "armor": {"type": "shield", "ac": 2}},
+		{"id": "bag", "name": "Bag of Holding", "isContainer": true},
+		{"id": "pl", "name": "Plate Armor", "equipped": false, "containerId": "bag", "armor": {"type": "heavy", "ac": 18}},
+		{"id": "s2", "name": "Shield", "equipped": false, "armor": {"type": "shield", "ac": 2}}]})
+	var took: Array = Play.set_equipped(ar, "pl", true)
+	ok("(6) plate on: the chain mail off, the shield kept, out of the bag", took == ["Chain Mail"] and not ar.items[0].equipped and ar.items[1].equipped and ar.items[3].containerId == null, [took, ar.items])
+	ok("…AC 20 (plate 18 + shield 2)", int(Rules.compute(ar).armorClass.total) == 20, Rules.compute(ar).armorClass)
+	took = Play.set_equipped(ar, "s2", true)
+	ok("…a second shield: the first comes off", took == ["Shield"] and not ar.items[1].equipped and ar.items[4].equipped, took)
+	# (7) A spell scroll is read only when the spell is on one of your classes' lists, with that
+	# class's ability for the check.
+	var ISp = load("res://core/item_spells.gd")
+	var scr := {"items": [{"id": "sc", "name": "Spell Scroll (Cure Wounds)", "quantity": 1}]}
+	var sfi := _pc("2014", "Fighter", 5, scr.duplicate(true))
+	var so: Array = ISp.options(sfi).filter(func(o): return o.scroll)
+	ok("(7) a Fighter can't read a Cure Wounds scroll", so.size() == 1 and str(ISp.why_not(sfi, so[0])).contains("isn't on your class's spell list"), [so.size(), ISp.why_not(sfi, so[0]) if so.size() else ""])
+	var swz := _pc("2014", "Wizard", 5, scr.duplicate(true))
+	swz.classes[0]["spellcasting"] = {"ability": "int"}
+	ok("…nor a Wizard", ISp.why_not(swz, ISp.options(swz).filter(func(o): return o.scroll)[0]) != "")
+	swz.classes.append({"name": "Cleric", "level": 1, "hitDie": 8, "spellcasting": {"ability": "wis"}})
+	var swo: Dictionary = ISp.options(swz).filter(func(o): return o.scroll)[0]
+	ok("…a Wizard 5 / Cleric 1 can, with Wisdom (the cleric's)", ISp.why_not(swz, swo) == "" and str(ISp.spell_entry(swz, swo, 0).get("ability", "")) == "wis", ISp.spell_entry(swz, swo, 0).get("ability"))
+	var sek := _pc("2014", "Fighter", 5, {"items": [{"id": "fb", "name": "Spell Scroll (Fire Bolt)", "quantity": 1}]})
+	sek.classes[0]["subclass"] = "Eldritch Knight"
+	ok("…an Eldritch Knight reads a Fire Bolt scroll (the wizard's list)", ISp.why_not(sek, ISp.options(sek).filter(func(o): return o.scroll)[0]) == "")
+	# (8) A phone silent too long: its token goes to "Not here"; back, its place in the fight too.
+	var ptk := {"id": "p1", "name": "Eri", "owner": "phone1", "c": 1, "r": 1}
+	var gtk := {"id": "g1", "name": "Goblin", "art": "goblin", "c": 3, "r": 1}
+	var af: Dictionary = Fight2.start([ptk, gtk], "host1")
+	Fight2.set_init(af, "p1", 17, 12)
+	Fight2.set_init(af, "g1", 5, 5)
+	Fight2.follow_tokens(af, [gtk], "host1")
+	ok("(8) the player's token gone: out of the list, kept in went", Fight2.entry(af, "p1").is_empty() and (af.get("went", []) as Array).size() == 1, af)
+	Fight2.follow_tokens(af, [gtk, ptk], "host1")
+	ok("…back: initiative 17 kept", int(Fight2.entry(af, "p1").get("init", 0)) == 17, Fight2.entry(af, "p1"))
+	# (1) A refresh from D&D Beyond while at the table: the table's copy is the refreshed one (not
+	# saved back over it on the next tap).
+	var rdir := "user://rf-test"
+	var rst = load("res://core/storage.gd").new(rdir)
+	var rme := _pc("2014", "Wizard", 4, {"id": "rf1", "format": "dndv-character", "ddbBase": {}, "currency": {}, "meta": {"rules": "2014", "source": "dndbeyond"}})
+	rst.save(rme)
+	rnet.role = "guest"
+	rnet._dm = "dmdev"
+	rnet.ch = rst.get_character("rf1")
+	var held: Dictionary = rnet.ch  # the sheet and the map hold this one
+	var rr = load("res://ui/roster.gd").new().setup(rst)
+	root.add_child(rr)
+	await _frames()
+	var rnew: Dictionary = rme.duplicate(true)
+	rnew.classes[0].level = 5
+	rr.refreshing = "rf1"
+	rr._refreshed(rnew, "")
+	await _frames()
+	ok("(1) refreshed at the table: the table's copy is Wizard 5, the same one the sheet holds", int(held.classes[0].level) == 5 and is_same(held, rnet.ch), held.classes)
+	ok("…and the saved file too", int(rst.get_character("rf1").classes[0].level) == 5)
+	rr.queue_free()
+	await _frames()
+	rnet.role = ""
+	rnet._dm = ""
+	rnet.ch = {}
+	for f in DirAccess.get_files_at(rdir):
+		DirAccess.remove_absolute(rdir.path_join(f))
+	DirAccess.remove_absolute(rdir)
+	# (10) A refresh keeps the character's maps from a photo.
+	var mo := {"state": {}, "ddbBase": {}, "currency": {}, "items": [], "maps": [{"id": "m1", "name": "Cellar"}], "maps_removed": ["m0"]}
+	var mm: Dictionary = Refresh.merge(mo, {"state": {}, "ddbBase": {}, "currency": {}, "items": []})
+	ok("(10) a refresh keeps the maps from a photo", (mm.get("maps", []) as Array).size() == 1 and mm.get("maps_removed", []) == ["m0"], mm.keys())
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 

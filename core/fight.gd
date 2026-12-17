@@ -170,6 +170,13 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 					changed = true
 	for e in f.list.duplicate():
 		if not ids.has(str(e.id)):
+			# A player's token gone from the map (their phone silent too long: "Not here"): their entry
+			# is kept in f.went, so coming back brings their initiative back and the rewards still
+			# count them (Duet, 2026-12-17). A monster's just goes.
+			if str(e.get("dev", "")) != "":
+				if not (f.get("went") is Array):
+					f["went"] = []
+				f.went.append(e)
 			remove(f, str(e.id), false, skip)
 			changed = true
 	return changed

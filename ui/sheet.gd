@@ -5030,8 +5030,10 @@ func _item_tile(it: Dictionary, sz: float) -> Control:
 func _toggle_equip(id: String) -> void:
 	var it = Play.item(ch, id)
 	if it is Dictionary:
-		Play.set_equipped(ch, id, not U.truthy(it.get("equipped")))
+		var off: Array = Play.set_equipped(ch, id, not U.truthy(it.get("equipped")))
 		_changed()
+		if off.size():
+			_toast(str(it.get("name", "")), "Took off %s: one at a time." % " and ".join(off), "")
 
 func _fold_gear(key: String) -> void:
 	var f: Dictionary = U.dg(ch, "display").get("gearFolded", {}).duplicate()
@@ -5531,7 +5533,10 @@ func _use_item(heal_me: bool) -> void:
 
 func _move_to(where: String) -> void:
 	if where == "eq":
-		Play.set_equipped(ch, _item_id, true)
+		Play.move_item(ch, _item_id, null)  # worn or in hand: out of its bag (Duet: armour from a Bag of Holding weighed 0)
+		var off: Array = Play.set_equipped(ch, _item_id, true)
+		if off.size():
+			_toast(str(Play.item(ch, _item_id).get("name", "")), "Took off %s: one at a time." % " and ".join(off), "")
 	else:
 		Play.set_equipped(ch, _item_id, false)
 		Play.move_item(ch, _item_id, where.substr(4) if where.begins_with("box:") else null)

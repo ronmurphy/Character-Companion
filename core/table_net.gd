@@ -2486,7 +2486,7 @@ func jump_done() -> void:
 	jump = {}
 
 func _turn_key() -> String:
-	return "%s/%s/%s" % [str(fight.get("id", "")), str(fight.get("round", "")), str(fight.get("cur", ""))] if in_fight() else ""
+	return "%s/%s/%s" % [str(fight.get("id", "")), str(int(fight.get("round", 0))), str(fight.get("cur", ""))] if in_fight() else ""
 
 # This device's entry in the fight (its player's token), or {}.
 func my_entry() -> Dictionary:
@@ -5841,8 +5841,11 @@ func stop() -> void:
 		fight_changed.emit()
 	if not claim.is_empty():
 		claim = {}
-		frozen = false
 		claim_changed.emit()
+	# A pause ends with the table (Duet, 2026-12-17: the next table opened paused).
+	if frozen:
+		frozen = false
+		frozen_changed.emit()
 	changed.emit()
 
 # Saves ch after a remote change (a hit, a token moved, a condition). The callback is the screen's

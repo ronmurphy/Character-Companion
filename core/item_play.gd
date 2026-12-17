@@ -387,6 +387,14 @@ static func end(ch: Dictionary, key: String) -> String:
 # Removed; their names returned.
 static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
 	var now := int(Time.get_unix_time_from_system())
+	# Cast just before the fight (Bless at the door), then the DM started it: it joins this fight
+	# and counts its rounds from now, not the clock (Duet, 2026-12-17: gone after a real minute,
+	# usually still round 1). Cast more than 10 minutes ago: the clock's, gone below.
+	if fight_id != "" and round >= 0:
+		for r in records(ch):
+			if int(r.get("rounds", 0)) > 0 and str(r.get("fight", "")) == "" and now - int(r.get("at", now)) < 600:
+				r["fight"] = fight_id
+				r["round"] = round
 	var gone := records(ch).filter(func(r):
 		var n := int(r.get("rounds", 0))
 		if n <= 0:

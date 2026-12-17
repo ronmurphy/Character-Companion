@@ -979,6 +979,8 @@ static func least(o: Dictionary) -> int:
 static func why_not(ch: Dictionary, o: Dictionary) -> String:
 	if str(o.spell) == "":
 		return "Its spell isn't named: write it in the item's name, as \"Spell Scroll (Fireball)\"."
+	if o.get("scroll", false) and scroll_class(ch, o).is_empty():
+		return "%s isn't on your class's spell list, so the scroll's writing means nothing to you." % str(o.spell)
 	if o.more.get("dawn", false) or int(o.more.get("times", 0)) > 0:
 		var used := int(U.dg(U.dg(ch, "state"), "itemDawn").get(str(o.key), 0))
 		if used >= maxi(1, int(o.more.get("times", 1))):
@@ -1003,9 +1005,35 @@ static func spell_entry(ch: Dictionary, o: Dictionary, n: int) -> Dictionary:
 		"dawn": o.more.get("dawn", false) or int(o.more.get("times", 0)) > 0, "times": maxi(1, int(o.more.get("times", 1))),
 		"dc": null if o.get("dc") == null or str(o.dc) == "yours" else int(o.dc),
 		"atk": null if o.get("atk") == null or str(o.atk) == "yours" else int(o.atk)}
+	if o.get("scroll", false):
+		var sc := scroll_class(ch, o)
+		if sc.get("spellcasting") is Dictionary and str(sc.spellcasting.get("ability", "")) != "":
+			mine = str(sc.spellcasting.ability)  # the check uses the ability of the class whose list has it
+		elif SUB_LIST.has(str(U.orv(sc.get("subclass"), "")).to_lower()):
+			mine = "int"
 	if mine != "":
 		e["ability"] = mine
 	return e
+
+# Subclasses that cast from another class's list (both years).
+const SUB_LIST := {"eldritch knight": "Wizard", "arcane trickster": "Wizard"}
+
+# A scroll's spell on your class's list: that class's entry; {} when none has it (SRD 5.1 and 5.2
+# Spell Scroll: "If the spell is on your class's spell list, you can read the scroll … Otherwise,
+# the scroll is unintelligible"; Duet, 2026-12-17). {"any": true} when the spell's lists aren't
+# known, or it's already one of your own spells (a Bard's Magical Secrets, a patron's list).
+static func scroll_class(ch: Dictionary, o: Dictionary) -> Dictionary:
+	var lists = (o.get("sp", {}) as Dictionary).get("classes") if o.get("sp") is Dictionary else null
+	if not (lists is Array) or (lists as Array).is_empty():
+		return {"any": true}
+	var nm := str(o.get("spell", "")).to_lower()
+	for c in U.ag(ch, "classes"):
+		if c is Dictionary and (str(c.get("name", "")) in lists or str(SUB_LIST.get(str(U.orv(c.get("subclass"), "")).to_lower(), "")) in lists):
+			return c
+	for sp in U.ag(ch, "spells"):
+		if sp is Dictionary and str(sp.get("name", "")).to_lower() == nm and str(sp.get("source", "")) != "item":
+			return {"any": true}
+	return {}
 
 static func _caster(ch: Dictionary) -> String:
 	for c in U.ag(ch, "classes"):

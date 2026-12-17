@@ -647,6 +647,7 @@ static func short_rest(ch: Dictionary) -> Array:
 	_state(ch).erase("healSpent")  # a DM's Undo of a heal from before gives nothing back (core/table_net.gd heal_spent)
 	Effects.rest(ch, false)
 	ItemPlay.rest(ch, false)  # what lasts an hour or less, and the switches
+	_rest_conc(ch, false)
 	var y24 := _rules(ch) == "2024"
 	for t in trackers(ch):
 		if t.reset == "short" or t.key == "pact":
@@ -661,6 +662,7 @@ static func long_rest(ch: Dictionary) -> Array:
 	Effects.rest(ch, true)
 	ItemPlay.rest(ch, true)
 	ItemSpells.rest(ch)  # once a dawn: back
+	_rest_conc(ch, true)
 	for t in trackers(ch):
 		set_used(ch, t.key, 0)
 	var regained := recharge_items(ch, true)
@@ -694,6 +696,28 @@ static func long_rest(ch: Dictionary) -> Array:
 		c["hitDiceUsed"] = used - n
 		back -= n
 	return regained
+
+# A rest ends the spell you concentrate on: a long one (8 hours) any, a short one (1 hour) one that
+# lasts an hour or less; its mark (Hunter's Mark, Hex) goes with it (Duet, 2026-12-17: Divine
+# Favor's +1d4 still on every hit the next day).
+static func _rest_conc(ch: Dictionary, long: bool) -> void:
+	var conc := concentration(ch)
+	if conc != "" and not long:
+		var dur := ""
+		for sp in U.ag(ch, "spells"):
+			if sp is Dictionary and str(sp.get("name", "")) == conc:
+				dur = str(U.orv(sp.get("duration"), ""))
+				break
+		var SS = load("res://core/srd_spells.gd")
+		if dur == "":
+			dur = str(SS.find(conc, _rules(ch)).get("duration", ""))
+		if SS.rounds_of(dur) > 600:
+			return
+	if conc != "":
+		end_concentration(ch)
+	var m = _state(ch).get("mark")
+	if m is Dictionary and (long or str(m.get("spell", "")) == conc):
+		_state(ch).erase("mark")
 
 # The slots a spell can be cast with, lowest first: [{level, left, key}]. A pact slot
 # casts at the pact level. Empty for cantrips and for spells with their own uses.
@@ -896,10 +920,24 @@ const ATTUNE_MAX := 3
 static func attuned_count(ch: Dictionary) -> int:
 	return U.ag(ch, "items").filter(func(i): return U.truthy(i.get("attuned"))).size()
 
-static func set_equipped(ch: Dictionary, id: String, on: bool) -> void:
+# Armour and shields: one suit and one shield at a time, so putting one on takes the other of
+# its kind off (Duet, 2026-12-17: Plate +1 from loot over Chain Mail gave AC 17). Worn, it's out
+# of its bag too. Returns the names taken off.
+static func set_equipped(ch: Dictionary, id: String, on: bool) -> Array:
 	var it = item(ch, id)
-	if it is Dictionary:
-		it["equipped"] = on
+	if not (it is Dictionary):
+		return []
+	it["equipped"] = on
+	var off := []
+	if on and it.get("armor") is Dictionary:
+		var sh: bool = str(it.armor.get("type", "")) == "shield"
+		it["containerId"] = null
+		for o in U.ag(ch, "items"):
+			if o is Dictionary and not is_same(o, it) and U.truthy(o.get("equipped")) and o.get("armor") is Dictionary \
+					and (str(o.armor.get("type", "")) == "shield") == sh:
+				o["equipped"] = false
+				off.append(str(o.get("name", "")))
+	return off
 
 # Attune or end attunement. False when all three slots are taken (nothing changes).
 static func set_attuned(ch: Dictionary, id: String, on: bool) -> bool:

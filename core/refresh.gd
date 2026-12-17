@@ -19,6 +19,10 @@ static func merge(old: Dictionary, new: Dictionary) -> Dictionary:
 		out["display"] = old.display.duplicate(true)
 	if old.get("state") is Dictionary:
 		out["state"] = old.state.duplicate(true)
+	# Maps from a photo (core/map_photo.gd) live on the character, not on D&D Beyond (Duet, 2026-12-17).
+	for k in ["maps", "maps_removed"]:
+		if old.get(k) is Array:
+			out[k] = (old[k] as Array).duplicate(true)
 	# The rules the player picked in the name menu stay (core/edition.gd); else the new guess.
 	if U.dg(old, "meta").get("rulesSet", false) and out.get("meta") is Dictionary:
 		out.meta["rules"] = str(U.dg(old, "meta").get("rules", "2014"))
@@ -96,8 +100,9 @@ static func _merge_gear(old: Dictionary, out: Dictionary) -> void:
 			var was: Dictionary = old_base[id]
 			var now: Dictionary = new_base.get(id, ImportDDB.item_base(it))
 			for f in ["equipped", "attuned", "quantity", "used", "containerId"]:
-				var app_changed: bool = str(mine.get(f)) != str(was.get(f))
-				var ddb_changed: bool = str(now.get(f)) != str(was.get(f))
+				# U.ns: the saved copy comes back from JSON, so its 0 is 0.0 (Duet, 2026-12-17).
+				var app_changed: bool = U.ns(mine.get(f)) != U.ns(was.get(f))
+				var ddb_changed: bool = U.ns(now.get(f)) != U.ns(was.get(f))
 				if app_changed and not ddb_changed:
 					if f == "used":
 						if it.get("charges") is Dictionary:
