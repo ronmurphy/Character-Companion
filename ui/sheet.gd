@@ -817,13 +817,21 @@ func _conc_info() -> void:
 # (the user, 2026-12-06: a longer wait).
 
 var _conc_dmg := 0
+var _conc_whole := []  # whole hits waiting (the DM's, the HP pad's): a save each
 var _conc_gen := 0  # only the last tap's wait asks
 
 # A tree timer, not a child Timer: every − tap rebuilds the sheet, which frees its children.
-func _conc_hit(dmg: int) -> void:
+# whole: one hit (the DM's damage, a number on the HP pad, the agent's), its own save: "If you
+# take damage from multiple sources, such as an arrow and a dragon's breath, you make a separate
+# saving throw for each source" (SRD 5.1; 5.2 the same; Duet's SRD check, 2026-12-17). Only the
+# − taps, 1 at a time, add up into one.
+func _conc_hit(dmg: int, whole := true) -> void:
 	if Play.concentration(ch) == "" or not is_inside_tree():
 		return
-	_conc_dmg += dmg
+	if whole:
+		_conc_whole.append(dmg)
+	else:
+		_conc_dmg += dmg
 	_conc_gen += 1
 	var gen := _conc_gen
 	get_tree().create_timer(2.5).timeout.connect(func():
@@ -831,32 +839,50 @@ func _conc_hit(dmg: int) -> void:
 			_conc_ask())
 
 func _conc_ask() -> void:
-	var dmg := _conc_dmg
+	var hits: Array = ([_conc_dmg] if _conc_dmg > 0 else []) + _conc_whole.filter(func(n): return int(n) > 0)
 	_conc_dmg = 0
+	_conc_whole = []
 	var conc := Play.concentration(ch)
-	if conc == "" or dmg <= 0:
+	if conc == "" or hits.is_empty():
 		return
 	if int(Rules.compute(ch).hitPoints.current) <= 0:
 		_status_set("conc", "")
 		_toast(conc, "%s ends: you dropped to 0 hit points." % conc, "")
 		return
-	var dc := Play.concentration_dc(ch, dmg)
+	var dcs: Array = hits.map(func(n): return Play.concentration_dc(ch, int(n)))
 	var bonus := int(s.saves.con.total)
-	_info_sheet("Concentration check", t.success,
-		"You took %d damage while keeping %s.\nCON save, DC %d (half the damage, at least 10)." % [dmg, conc, dc],
-		[["Roll CON save " + U.signed(bonus), t.success, _conc_roll.bind(dc, bonus)],
+	var said: String
+	if hits.size() == 1:
+		said = "You took %d damage while keeping %s.\nCON save, DC %d (half the damage, at least 10)." % [int(hits[0]), conc, int(dcs[0])]
+	else:
+		said = "You took %s damage while keeping %s: a CON save for each hit, DC %s (half its damage, at least 10)." % [
+			" and ".join(hits.map(func(n): return str(n))), conc, " and ".join(dcs.map(func(n): return str(n)))]
+	_info_sheet("Concentration check", t.success, said,
+		[["Roll CON save%s %s" % ["" if hits.size() == 1 else "s", U.signed(bonus)], t.success, _conc_roll.bind(dcs, bonus)],
 		["Lost it", t.danger, _status_set.bind("conc", "")], ["Kept it", t.text, func(): pass]])
 
-func _conc_roll(dc: int, bonus: int) -> void:
+# dcs: one save each, in turn; the first that fails ends it.
+func _conc_roll(dcs, bonus: int) -> void:
 	var conc := Play.concentration(ch)
-	var r: Array = await _d20("save", "con", bonus, "Concentration save")
-	if r.is_empty():
-		return
-	var kept: bool = int(r[1]) >= dc
-	var lines: Array = r[3] + [[r[0], t.text], ["DC %d: %s" % [dc, ("you keep " + conc) if kept else (conc + " ends")], t.success if kept else t.danger]]
+	var list: Array = dcs if dcs is Array else [int(dcs)]
+	var lines: Array = []
+	var last := 0
+	var kept := true
+	for k in list.size():
+		var dc := int(list[k])
+		var r: Array = await _d20("save", "con", bonus, "Concentration save" + ("" if list.size() == 1 else " %d of %d" % [k + 1, list.size()]))
+		if r.is_empty():
+			if k == 0:
+				return
+			break
+		kept = int(r[1]) >= dc
+		last = int(r[1])
+		lines += r[3] + [[r[0], t.text], ["DC %d: %s" % [dc, ("you keep " + conc) if kept else (conc + " ends")], t.success if kept else t.danger]]
+		if not kept:
+			break
 	if not kept:
 		_status_set("conc", "")
-	_toast("Concentration save", lines, [[str(r[1]), t.success if kept else t.danger]])
+	_toast("Concentration save" + ("" if list.size() == 1 else "s"), lines, [[str(last), t.success if kept else t.danger]])
 
 # ---------- portrait ----------
 
@@ -1178,7 +1204,7 @@ func _hp_step(d: int) -> void:
 		return
 	if d < 0:
 		Play.damage(ch, -d)
-		_conc_hit(-d)
+		_conc_hit(-d, false)  # taps add up
 	else:
 		Play.heal(ch, d)
 	_step_said(d, int(c0.current), int(c0.temp))
@@ -1465,7 +1491,7 @@ func _roll_attack(a: Dictionary) -> void:
 # the line before says both numbers and why.
 func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	var fx := _target_fx(a)
-	var r: Array = await _d20("attack", "", bonus, title, "", fx)
+	var r: Array = await _d20("attack", _reckless_ab(a), bonus, title, "", fx)
 	if r.is_empty():
 		return []
 	_help_spent(fx.get("help", {}))
@@ -1582,6 +1608,17 @@ static func ranged_far(a: Dictionary, gap: int, sq: int) -> bool:
 
 # A Thrown weapon at my target in the fight past its reach: thrown, so a ranged attack (as _target_fx
 # reads it), and no Divine Smite (_smite). false with no fight or nobody aimed at (it can't tell).
+# "str" when this attack uses Strength the way Reckless Attack wants it (core/effects.gd TOGGLES:
+# advantage on [attack, str]), else "": 2014, a melee weapon attack using Strength (a thrown one
+# past your reach isn't); 2024, any attack roll using Strength (Duet's SRD check, 2026-12-17: it
+# never counted, the roll asked with no ability).
+func _reckless_ab(a: Dictionary) -> String:
+	if str(a.get("ab", "")) != "str":
+		return ""
+	if Edition.is_2024(ch):
+		return "str"
+	return "" if a.get("ranged", false) or _thrown_far(a) else "str"
+
 func _thrown_far(a: Dictionary) -> bool:
 	var notes := str(a.get("notes", ""))
 	if str(a.get("kind", "")) != "weapon" or not notes.contains("Thrown") or not is_inside_tree():

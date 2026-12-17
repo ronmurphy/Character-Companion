@@ -287,6 +287,11 @@ FIXES = {
     ("2014", "regenerate"): {"healing": "4d8+15"},       # SRD 5.1: "The target regains 4d8 + 15 hit points"
     ("2024", "regenerate"): {"healing": "4d8+15"},       # SRD 5.2: "A creature you touch regains 4d8 + 15 Hit Points"
     ("2024", "power word heal"): {"healing": "all"},     # SRD 5.2: "The target regains all its Hit Points"
+    ("2024", "prayer of healing"): {                     # SRD 5.2: "Casting Time: 10 minutes" … "regain 2d8 Hit Points" (no modifier)
+        "healing": "2d8", "castingTime": "10 minutes",
+    },
+    # A save the spell doesn't have (Duet's SRD check, 2026-12-17).
+    ("2014", "shapechange"): {"save": None},             # SRD 5.1: no saving throw (Open5e read "Charisma scores")
 }
 
 # Spells whose damage field is NOT dealt when cast (omitted for normal cast-time damage spells):

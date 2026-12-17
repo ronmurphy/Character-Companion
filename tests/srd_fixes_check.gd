@@ -1,0 +1,175 @@
+# The rules Duet's SRD check found wrong (2026-12-17, the freeze before Friday): a DM-called save and
+# a death save take 2024's Exhaustion and Raise Dead's −4; a concentration save for each hit; Reckless
+# Attack's advantage; 2014's Jack of All Trades on initiative; 2024's Incapacitated initiative; 2024's
+# long rest gives back every hit die; 2014's rituals only for the classes with Ritual Casting; Exhaustion's
+# speed; two spells' data (2024 Prayer of Healing, 2014 Shapechange).
+# Run through tests/all.sh (srd_fixes), in its own HOME.
+extends SceneTree
+
+const Play := preload("res://core/play.gd")
+const Rules := preload("res://core/engine.gd")
+const Effects := preload("res://core/effects.gd")
+
+var fails := 0
+
+func ok(what: String, good: bool, got = "") -> void:
+	print(("PASS " if good else "FAIL ") + what + ("" if good else "  got: " + str(got)))
+	if not good:
+		fails += 1
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _frames(n := 4) -> void:
+	for i in n:
+		await process_frame
+
+static func _pc(year: String, cls := "Fighter", level := 5, more := {}) -> Dictionary:
+	var ch := {"id": "pc" + year + cls, "meta": {"rules": year}, "identity": {"name": "Wren"}, "classes": [{"name": cls, "level": level, "hitDie": 10, "hitDiceUsed": 0}],
+		"abilities": {"str": {"base": 16}, "dex": {"base": 12}, "con": {"base": 14}, "int": {"base": 10}, "wis": {"base": 10}, "cha": {"base": 10}},
+		"items": [], "spells": [], "features": [], "modifiers": [], "hp": {"base": 44}, "speeds": {"walk": 30}, "state": {}}
+	ch.merge(more, true)
+	return ch
+
+func _labels(n: Node) -> Array:
+	return n.find_children("*", "Label", true, false)
+
+func _run() -> void:
+	# --- a death save is a saving throw: 2024's Exhaustion, Raise Dead's −4 ---
+	var d24 := _pc("2024")
+	Play.set_exhaustion(d24, 2)
+	var r := Play.death_save(d24, 11, 4, "exhaustion")
+	ok("2024, Exhaustion 2, a death save of 11: 7, a fail", int(r.fail) == 1 and int(r.success) == 0 and str(r.said).contains("11 − 4 exhaustion = 7"), r)
+	var d14 := _pc("2014")
+	r = Play.death_save(d14, 11)
+	ok("2014, no exhaustion, 11: a success", int(r.success) == 1, r)
+	var back := _pc("2014")
+	back.state["backMinus"] = 4
+	var fx := Play.d20_effects(back, "save", "")
+	ok("Raise Dead's −4 counts on a death save (d20_effects, a save with no ability)", int(fx.minus) == 4, fx)
+	r = Play.death_save(back, 12, int(fx.minus), str(fx.minus_why))
+	ok("…12 − 4 = 8: a fail", int(r.fail) == 1, r)
+	r = Play.death_save(_pc("2024"), 20, 6)
+	ok("a natural 20 is still up with 1 HP, whatever the minus", str(r.said).begins_with("up with 1 HP"), r)
+	var one := _pc("2024")
+	r = Play.death_save(one, 1, 0)
+	ok("a natural 1 is still two fails", int(r.fail) == 2, r)
+	var ex3 := _pc("2014")
+	Play.set_exhaustion(ex3, 3)
+	ok("2014 Exhaustion 3: a death save at disadvantage", Play.d20_effects(ex3, "save", "").dis.size() == 1)
+
+	# --- initiative ---
+	var stun := _pc("2024")
+	Play.set_condition(stun, "Stunned", true)
+	ok("2024, Stunned (it includes Incapacitated): initiative at disadvantage", "Stunned" in Play.d20_effects(stun, "init").dis, Play.d20_effects(stun, "init"))
+	var stun14 := _pc("2014")
+	Play.set_condition(stun14, "Stunned", true)
+	ok("2014, Stunned: no such rule on initiative", Play.d20_effects(stun14, "init").dis.is_empty())
+	var bard14 := _pc("2014", "Bard", 2, {"modifiers": [{"type": "half-proficiency", "subType": "ability-checks"}]})
+	ok("2014 bard 2, DEX +1, Jack of All Trades: initiative +2", int(Rules.compute(bard14).initiative.total) == 2, Rules.compute(bard14).initiative)
+	var bard24 := _pc("2024", "Bard", 2, {"modifiers": [{"type": "half-proficiency", "subType": "ability-checks"}]})
+	ok("2024 bard 2: initiative +1 (2024's only counts with a skill)", int(Rules.compute(bard24).initiative.total) == 1, Rules.compute(bard24).initiative)
+
+	# --- 2024's long rest: every hit die back ---
+	var lr24 := _pc("2024", "Fighter", 6)
+	lr24.classes[0]["hitDiceUsed"] = 6
+	Play.long_rest(lr24)
+	ok("2024: a long rest gives back all 6 hit dice", int(lr24.classes[0].hitDiceUsed) == 0, lr24.classes)
+	var lr14 := _pc("2014", "Fighter", 6)
+	lr14.classes[0]["hitDiceUsed"] = 6
+	Play.long_rest(lr14)
+	ok("2014: half of them (3)", int(lr14.classes[0].hitDiceUsed) == 3, lr14.classes)
+
+	# --- rituals ---
+	var dm := {"name": "Detect Magic", "level": 1, "ritual": true, "prepared": true}
+	var so14 := _pc("2014", "Sorcerer", 3, {"spells": [dm.merged({"source": "Sorcerer"})]})
+	ok("2014 sorcerer: no ritual casting", not Play.can_ritual(so14, 0))
+	var cl14 := _pc("2014", "Cleric", 3, {"spells": [dm.merged({"source": "Cleric"})]})
+	ok("2014 cleric, prepared: a ritual", Play.can_ritual(cl14, 0))
+	var so24 := _pc("2024", "Sorcerer", 3, {"spells": [dm.merged({"source": "Sorcerer"})]})
+	ok("2024 sorcerer, prepared: a ritual", Play.can_ritual(so24, 0))
+
+	# --- Exhaustion's speed ---
+	var sp24 := _pc("2024")
+	Play.set_exhaustion(sp24, 2)
+	ok("2024 Exhaustion 2: speed 30 → 20", _walk(sp24) == 20, Rules.compute(sp24).speeds)
+	var sp14 := _pc("2014")
+	Play.set_exhaustion(sp14, 1)
+	ok("2014 Exhaustion 1: speed 30", _walk(sp14) == 30)
+	Play.set_exhaustion(sp14, 2)
+	ok("2014 Exhaustion 2: speed halved, 15", _walk(sp14) == 15, Rules.compute(sp14).speeds)
+
+	# --- spell data ---
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/srd_spells.json"))
+	ok("2024 Prayer of Healing: 2d8, 10 minutes", str(data["2024"]["prayer of healing"].healing) == "2d8" and str(data["2024"]["prayer of healing"].castingTime) == "10 minutes")
+	ok("2014 Shapechange: no save", data["2014"]["shapechange"].save == null)
+
+	# --- Reckless Attack ---
+	var bb := _pc("2014", "Barbarian", 5, {"items": [{"name": "Greataxe", "equipped": true, "weapon": {"damage": "1d12", "damageType": "slashing", "attack": "melee", "category": "martial", "properties": ["Heavy", "Two-Handed"]}}]})
+	var atk: Dictionary = {}
+	for a in Rules.compute(bb).attacks:
+		if str(a.name) == "Greataxe":
+			atk = a
+	ok("a greataxe attacks with Strength", str(atk.get("ab", "")) == "str", atk)
+	bb.state["effects"] = ["Reckless Attack"]  # switched on in Status
+	var sh = load("res://ui/sheet.gd").new().setup(bb)
+	root.add_child(sh)
+	await _frames()
+	ok("Reckless on, a Strength melee attack: advantage", "Reckless Attack" in Play.d20_effects(bb, "attack", sh._reckless_ab(atk)).adv)
+	ok("2014, a ranged attack: not reckless", sh._reckless_ab({"ab": "str", "ranged": true}) == "")
+	ok("a DEX attack: not reckless", sh._reckless_ab({"ab": "dex"}) == "")
+
+	# --- concentration: a save for each hit; − taps add up ---
+	bb.state.erase("effects")
+	bb.state["concentration"] = "Bless"
+	sh._conc_hit(12)
+	sh._conc_hit(12)
+	sh._conc_ask()
+	await _frames()
+	ok("two hits of 12: a save each, DC 10 and DC 10", _labels(root).any(func(l): return str(l.text).contains("a CON save for each hit, DC 10 and 10")))
+	for l in _labels(root):
+		if str(l.text) == "Kept it":
+			var c: Node = l
+			while c != null and not (c is Control and not (c as Control).gui_input.get_connections().is_empty()):
+				c = c.get_parent()
+			if c != null:
+				for down in [true, false]:
+					var ev := InputEventMouseButton.new()
+					ev.button_index = MOUSE_BUTTON_LEFT
+					ev.pressed = down
+					c.gui_input.emit(ev)
+	await _frames(6)
+	sh._conc_hit(1, false)
+	sh._conc_hit(1, false)
+	sh._conc_hit(1, false)
+	sh._conc_ask()
+	await _frames()
+	ok("three − taps: one save, DC 10", _labels(root).any(func(l): return str(l.text).contains("You took 3 damage") and str(l.text).contains("DC 10")))
+	sh.queue_free()
+	await _frames()
+
+	# --- a save the DM calls for: 2024's Exhaustion off the roll ---
+	var sv := _pc("2024", "Fighter", 5, {"abilities": {"str": {"base": 10}, "dex": {"base": 16}, "con": {"base": 14}, "int": {"base": 10}, "wis": {"base": 10}, "cha": {"base": 10}}})
+	Play.set_exhaustion(sv, 2)
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.ch = sv
+	var h := {"id": "sv1", "save_ab": "dex", "dc": 15, "save_d": 13, "dmg": 10, "type": "fire", "half": true, "from": "Fireball", "to": "Wren"}
+	net.take_hit(h)
+	await _frames()
+	ok("2024, Exhaustion 2, DEX +3, d20 13 vs DC 15: 12, failed", h.get("save_made", true) == false and str(h.get("save_said", "")).contains("− 4 exhaustion = 12"), h.get("save_said", ""))
+	var p = load("res://ui/save_ask.gd").new()
+	p.setup({}, sv, {"dc": 15, "ask": true}, "dex", 3 - 4)
+	root.add_child(p)
+	await _frames()
+	ok("the save card says the −4 is taken off", p.find_child("SaveMinus", true, false) != null)
+	p.queue_free()
+	await _frames()
+	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
+	quit(1 if fails else 0)
+
+func _walk(ch: Dictionary) -> int:
+	for s in Rules.compute(ch).speeds:
+		if str(s.type) == "walk":
+			return int(s.value)
+	return 0

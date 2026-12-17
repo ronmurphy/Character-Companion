@@ -71,16 +71,29 @@ static func after_text(state: String) -> String:
 static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, save: Callable) -> Dictionary:
 	var d := 0
 	var own := false
+	# A death save is a saving throw (both years): 2024's Exhaustion and Raise Dead's −4 come off it,
+	# 2014's Exhaustion 3 gives disadvantage (core/play.gd d20_effects; Duet's SRD check, 2026-12-17).
+	var had := Play.next_roll(ch)
+	var dr: Dictionary = Play.roll_d20(ch, "save", "")
 	if real:
-		var r: Dictionary = await RollPad.ask(tree, t, "Death save", "d20", 0, "No bonus: 10 or more is a success. A 1 is two fails; a 20 brings you up with 1 HP.")
+		var note := "No bonus: 10 or more is a success. A 1 is two fails; a 20 brings you up with 1 HP."
+		if str(dr.mode) != "":
+			note = "%s: roll two d20s and keep the %s. (%s) " % ["Advantage" if dr.mode == "adv" else "Disadvantage", "higher" if dr.mode == "adv" else "lower", dr.why] + note
+		if int(dr.minus) > 0:
+			note += " −%d for %s, taken off already." % [int(dr.minus), str(dr.minus_why)]
+		var r: Dictionary = await RollPad.ask(tree, t, "Death save", "d20", -int(dr.minus), note)
 		if r.has("n"):
 			d = int(r.n)
 			own = true
 		elif not r.has("app"):
+			if had != "":
+				Play.set_next_roll(ch, had)  # not used after all
 			return {}
 	if d <= 0:
-		d = randi_range(1, 20)
-	var out := Play.death_save(ch, d)
+		d = int(dr.d)
+	var out := Play.death_save(ch, d, int(dr.minus), str(dr.minus_why))
+	if str(dr.line) != "" and not own:
+		out["said"] = str(dr.line) + ". " + str(out.said)
 	out["real"] = own
 	if save.is_valid():
 		save.call()

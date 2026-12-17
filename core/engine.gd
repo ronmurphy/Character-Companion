@@ -73,6 +73,13 @@ class Ctx:
 				parts.append({"label": src(m) + " (" + U.title(sub) + ")", "value": mval(m)})
 		return parts
 
+# The Exhaustion level on the sheet's Status (core/play.gd exhaustion, read here without it).
+static func exhaustion_of(ch: Dictionary) -> int:
+	for c in U.ag(U.dg(ch, "state"), "conditions"):
+		if c is Dictionary and str(c.get("name")) == "Exhaustion":
+			return int(U.num(c.get("level")))
+	return 0
+
 static func total(parts: Array) -> float:
 	var s := 0.0
 	for p in parts:
@@ -223,6 +230,12 @@ static func compute(ch: Dictionary) -> Dictionary:
 
 	# Initiative
 	var init_parts: Array = [{"label": "DEX modifier", "value": x.am("dex")}]
+	# 2014's Jack of All Trades: half the proficiency bonus on any ability check without it, and
+	# initiative is a DEX check (SRD 5.1). 2024's counts only on a skill's check (SRD 5.2), so not here.
+	# (Duet's SRD check, 2026-12-17.)
+	if not Edition.is_2024(ch) and (x.has("half-proficiency", "initiative") or x.has("half-proficiency", "ability-checks")
+			or x.has("half-proficiency", "dexterity-ability-checks")):
+		init_parts.append({"label": "Half proficiency", "value": floori(pb / 2.0)})
 	init_parts += x.bonus_parts(["initiative"])
 	for m in x.find("bonus", "ability-checks"):  # initiative is a DEX check (both years): the Luckstone's +1
 		if m.get("item"):
@@ -320,6 +333,14 @@ static func compute(ch: Dictionary) -> Dictionary:
 			if x.has("multiply", "speed-walking"):  # Boots of Speed, Haste: doubled (once, however many)
 				v *= 2.0
 			walk = v
+		# Exhaustion (Duet's SRD check, 2026-12-17): 2014 level 2, speed halved (level 5's 0 is
+		# core/play.gd speed_zero); 2024, 5 ft. less a level (SRD 5.1 and 5.2).
+		var exh := exhaustion_of(ch)
+		if v > 0 and exh > 0:
+			if Edition.is_2024(ch):
+				v = maxf(0.0, v - 5.0 * exh)
+			elif exh >= 2:
+				v = floorf(v / 10.0) * 5.0  # half, in whole 5 ft. squares
 		if v != 0:
 			speeds.append({"type": k, "value": int(v)})
 	var senses := []
@@ -457,6 +478,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var atk := {"name": it.name, "kind": "weapon", "toHit": int(total(parts)), "parts": parts, "proficient": is_prof,
 			"damage": str(U.orv(w.get("damage"), "")) + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), "")),
 			"notes": ", ".join(notes)}
+		atk["ab"] = ab  # the ability it attacks with (Reckless Attack: Strength; ui/sheet.gd _hit_roll)
 		if w.get("attack") == "ranged":
 			atk["ranged"] = true  # a ranged weapon (a thrown one is ranged only when thrown: ui/sheet.gd _target_fx)
 		# Heavy: 2014, a Small creature has disadvantage with it; 2024, a melee one without Strength 13,
@@ -497,7 +519,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		u_dmg = "%s%s %s" % [str(m.get("dice", "1d8")), U.signed(ub) if ub != 0 else "", U.title(m.subType)]
 		break
 	attacks.append({"name": "Unarmed Strike", "kind": "unarmed", "toHit": int(total(u_parts)), "parts": u_parts, "proficient": true,
-		"damage": u_dmg, "notes": ""})
+		"damage": u_dmg, "notes": "", "ab": "str"})
 	for s in spells:
 		if U.num(s.get("level")) == 0 and U.truthy(s.get("attack")) and s.computed.damage != null:
 			attacks.append({"name": s.name, "kind": "spell", "toHit": s.computed.toHit,

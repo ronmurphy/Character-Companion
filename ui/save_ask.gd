@@ -54,6 +54,12 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 		line += " · " + _what
 	v.add_child(K.L(line, t.fb, 18, t.text, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	v.add_child(K.L("Your %s save: %s" % [ab.to_upper(), ("+%d" % bonus) if bonus >= 0 else ("−%d" % -bonus)], t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
+	# core/table_net.gd _hit_in took 2024's Exhaustion or Raise Dead's −4 off already: say so.
+	var fx0: Dictionary = load("res://core/play.gd").d20_effects(ch, "save", ab) if not ch.is_empty() else {}
+	if int(fx0.get("minus", 0)) > 0:
+		var ml := K.L("−%d for %s, taken off already." % [int(fx0.minus), str(fx0.minus_why)], t.fb, 14, t.danger, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
+		ml.name = "SaveMinus"
+		v.add_child(ml)
 	var dmg := int(h.get("dmg", 0))
 	var cf := str(h.get("cond_fail", ""))
 	var fail := []

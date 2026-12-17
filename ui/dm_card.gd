@@ -1510,6 +1510,10 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	# disadvantage, an Arrow-Catching Shield's +2 AC against ranged attacks, Adamantine armour.
 	var worn: Dictionary = ItemRules.against_you(sh, ranged, tc, who) if not sh.is_empty() else {"dis": [], "ac": 0, "no_crit": ""}
 	ex.dis_more.append_array(worn.dis)
+	# Reckless Attack on (core/effects.gd): attacks against them have advantage until their next turn
+	# (both years; Duet's SRD check, 2026-12-17: the toggle's "against" was never read).
+	if not sh.is_empty() and load("res://core/effects.gd").is_on(sh, "Reckless Attack"):
+		ex.adv_more.append("%s attacks recklessly" % who)
 	# Boots of Speed clicked on (core/item_play.gd): an opportunity attack, one made in a fight when
 	# it isn't the monster's turn, has disadvantage.
 	if not sh.is_empty() and net != null and net.in_fight() and not mv.is_turn_of(tk) and not ranged:

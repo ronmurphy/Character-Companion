@@ -1366,7 +1366,9 @@ func _hit_in(h: Dictionary) -> void:
 	Buzz.buzz(get_tree(), "save" if rolls else "hit")
 	if rolls and is_inside_tree():
 		var c: Dictionary = load("res://core/engine.gd").compute(ch)
-		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0))
+		# Less by 2024's Exhaustion (−2 a level) and Raise Dead's −4 (core/play.gd d20_effects minus):
+		# the card and the DM's pad show the bonus with it taken off (Duet's SRD check, 2026-12-17).
+		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0)) - int(load("res://core/play.gd").d20_effects(ch, "save", sab).minus)
 		var th: Dictionary = load("res://ui/themes.gd").get_theme(str(ch.get("display", {}).get("theme", "obsidian")) if ch.get("display") is Dictionary else "obsidian")
 		var what := str(h.get("attack", "")) if str(h.get("attack", "")) != "" else str(h.get("from", ""))
 		# The DM sees it waiting, and may type the number the player says out loud (the user's pick,
@@ -1449,7 +1451,8 @@ func take_hit(h: Dictionary) -> void:
 				how = "%s: %d and %d" % ["advantage" if a2 else "disadvantage", d, d2]
 				d = maxi(d, d2) if a2 else mini(d, d2)
 		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0))
-		var made := d + b >= int(h.dc)
+		var mn := int(fx.minus)  # 2024's Exhaustion, Raise Dead's −4: off the roll (SRD 5.1 and 5.2)
+		var made := d + b - mn >= int(h.dc)
 		var auto := str(fx.fail)  # Unconscious, Paralyzed, Petrified, Stunned: STR and DEX saves fail
 		if auto != "":
 			made = false
@@ -1457,10 +1460,11 @@ func take_hit(h: Dictionary) -> void:
 			h["save_said"] = "%s save: fails, %s%s" % [sab.to_upper(), auto.to_lower(), "" if h.get("hide_dc", false) else " (DC %d)" % int(h.dc)]
 		else:
 			h["_d"] = d  # for the roll log, below
-			h["_b"] = b
+			h["_b"] = b - mn
 			h["save_how"] = how
-			h["save_said"] = "%s save: %s (%d%s) %s = %d%s%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
-				("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, "" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc), ": made it" if made else ": failed"]
+			h["save_said"] = "%s save: %s (%d%s) %s%s = %d%s%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
+				("+ %d" % b) if b >= 0 else ("− %d" % -b), (" − %d %s" % [mn, str(fx.minus_why)]) if mn > 0 else "", d + b - mn,
+				"" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc), ": made it" if made else ": failed"]
 		h["save_made"] = made
 		# The DM's call put a condition on a failed save (ui/save_call.gd "On a fail, also").
 		var cf := str(h.get("cond_fail", ""))

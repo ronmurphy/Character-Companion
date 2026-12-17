@@ -304,9 +304,10 @@ static func death_state(ch: Dictionary) -> String:
 		return "stable"
 	return "down"
 
-# A death save rolled (d: the d20). Returns {d, said ("a success", "two fails", "up with 1 HP"…),
-# success, fail, state}.
-static func death_save(ch: Dictionary, d: int) -> Dictionary:
+# A death save rolled (d: the d20 kept). Returns {d, said ("a success", "two fails", "up with 1 HP"…),
+# success, fail, state}. minus: off the roll (d20_effects: 2024's Exhaustion, −2 a level; Raise Dead's
+# −4; Duet's SRD check, 2026-12-17): 10 or more after it succeeds, the 1 and the 20 are the die's own.
+static func death_save(ch: Dictionary, d: int, minus := 0, minus_why := "") -> Dictionary:
 	var ds := death_saves(ch)
 	var said := ""
 	# Periapt of Wound Closure: 2014, you stabilize at the start of your turn; 2024, a roll of 9 or
@@ -316,16 +317,20 @@ static func death_save(ch: Dictionary, d: int) -> Dictionary:
 		set_death_saves(ch, 3, 0)
 		return {"d": d, "said": "stable (Periapt of Wound Closure)", "success": 3, "fail": 0, "state": death_state(ch)}
 	var pre := ""
-	if periapt and d <= 9:
-		pre = "%d made a 10 by the Periapt of Wound Closure: " % d
+	var tot := d - maxi(0, minus)
+	if minus > 0 and d > 1 and d < 20:
+		pre = "%d − %d %s = %d: " % [d, minus, minus_why if minus_why != "" else "exhaustion", tot]
+	if periapt and tot <= 9 and d < 20:
+		pre = "%d made a 10 by the Periapt of Wound Closure: " % tot
 		d = 10
+		tot = 10
 	if d >= 20:
 		heal(ch, 1)
 		said = "up with 1 HP"
 	elif d <= 1:
 		set_death_saves(ch, ds.success, ds.fail + 2)
 		said = "two fails"
-	elif d >= 10:
+	elif tot >= 10:
 		# The third success: stable, and the failures are cleared (both editions).
 		set_death_saves(ch, ds.success + 1, ds.fail if ds.success + 1 < 3 else 0)
 		said = "a success"
@@ -660,7 +665,8 @@ static func long_rest(ch: Dictionary) -> Array:
 	var total := 0
 	for c in classes:
 		total += int(U.num(c.get("level")))
-	var back := maxi(1, total / 2)
+	# 2014: half the hit dice back (at least 1); 2024: "all spent Hit Point Dice" (SRD 5.2; Duet's SRD check, 2026-12-17).
+	var back := total if _rules(ch) == "2024" else maxi(1, total / 2)
 	classes.sort_custom(func(a, b): return U.num(a.get("hitDie")) > U.num(b.get("hitDie")))
 	for c in classes:
 		var used := int(U.num(c.get("hitDiceUsed")))
@@ -767,10 +773,15 @@ static func quick_level(ch: Dictionary, i: int) -> int:
 	return -1
 
 # Can spell i be cast as a ritual (no slot, 10 minutes longer)? A wizard can from the
-# spellbook even when it isn't prepared; other classes need it prepared.
+# spellbook even when it isn't prepared; other classes need it prepared. 2014: only the classes
+# with Ritual Casting (Bard, Cleric, Druid, Wizard; SRD 5.1), so not a sorcerer's, paladin's, ranger's
+# or warlock's; 2024: any spell with the Ritual tag you have prepared (SRD 5.2). (Duet's SRD check, 2026-12-17.)
+const NO_RITUALS_2014 := ["Sorcerer", "Paladin", "Ranger", "Warlock"]
 static func can_ritual(ch: Dictionary, i: int) -> bool:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
 	if not sp.get("ritual") or int(U.num(sp.get("level"))) == 0:
+		return false
+	if _rules(ch) != "2024" and str(sp.get("source", "")) in NO_RITUALS_2014:
 		return false
 	return sp.get("prepared", false) or str(sp.get("source", "")) == "Wizard"
 
@@ -1426,6 +1437,13 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 		ab = "dex"
 		if "Invisible" in conds and _rules(ch) == "2024":
 			adv.append("Invisible")
+		# 2024's Incapacitated: "Surprised. If you're Incapacitated when you roll Initiative, you have
+		# Disadvantage on the roll" (SRD 5.2), the conditions that include it too (Duet's SRD check, 2026-12-17).
+		if _rules(ch) == "2024":
+			for c in ["Incapacitated", "Paralyzed", "Petrified", "Stunned", "Unconscious"]:
+				if c in conds:
+					dis.append(c)
+					break
 	adv.append_array(Effects.adv_for(ch, kind, ab))  # Rage: STR checks and saves
 	adv.append_array(ItemPlay.adv_for(ch, kind, ab))  # items in play: Haste's DEX saves, Growth's Strength
 	dis.append_array(ItemPlay.adv_for(ch, kind, ab, "dis"))  # Diminution's Strength
