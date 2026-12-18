@@ -5091,9 +5091,20 @@ func _sync_turn() -> void:
 			st.erase(k)
 
 # A monster's speed in squares (its stat block's walking speed, 30 ft. by default), and what's left this turn.
+# Under 10 ft. on foot ("0 ft., fly 40 ft.": a ghost, a specter, a swarm of bats), its best speed
+# (the monster sweep, 2026-12-17: they moved a square a turn).
 func speed_squares(tk: Dictionary) -> int:
-	var m := RegEx.create_from_string("(\\d+)").search(str(Monsters.of(tk).get("speed", "30")))
-	return maxi(1, (int(m.get_string(1)) if m != null else 30) / maxi(1, MP.feet(current())))
+	return maxi(1, speed_feet(str(Monsters.of(tk).get("speed", "30"))) / maxi(1, MP.feet(current())))
+
+static func speed_feet(sp: String) -> int:
+	var all := RegEx.create_from_string("(\\d+)").search_all(sp)
+	if all.is_empty():
+		return 30
+	var ft := int(all[0].get_string(1))
+	if ft < 10:
+		for m in all:
+			ft = maxi(ft, int(m.get_string(1)))
+	return ft
 
 func squares_left(tk: Dictionary) -> int:
 	return maxi(0, allowed_squares(tk) - (int(monster_turn.get("moved", 0)) if is_turn_of(tk) else 0))

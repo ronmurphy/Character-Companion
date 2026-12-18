@@ -231,9 +231,35 @@ def shape(m):
         o["ed"] = "2024"
     return o
 
+# SRD fixes applied after shaping, so a rebuild keeps them (the monster sweep, 2026-12-17).
+def _sickle_necrotic(o):  # SRD 5.2 Cultist: "3 (1d4 + 1) Slashing damage plus 1 Necrotic damage"
+    for a in o.get("actions", []):
+        if a.get("name") == "Ritual Sickle" and not any(x.get("type") == "necrotic" for x in a.get("dmg", [])):
+            a.setdefault("dmg", []).append({"dice": "1", "type": "necrotic"})
+
+FIXES = {
+    "2014": {
+        "cult-fanatic": {"hp": 33, "hp_roll": "6d8+6"},     # SRD 5.1: "Hit Points 33 (6d8 + 6)" (5e-bits: 22, 6d8-5)
+        "lizardfolk": {"ac": 15},                          # "Armor Class 15 (natural armor, shield)": armor_class[0] is 13
+        "azer": {"ac": 17},                                # "Armor Class 17 (natural armor, shield)"
+        "basilisk": {"ac": 15},                            # "Armor Class 15 (natural armor)"
+        "brass-dragon-wyrmling": {"xp": 200},              # "Challenge 1 (200 XP)"
+        "deep-gnome-svirfneblin": {"xp": 100},             # "Challenge 1/2 (100 XP)"
+        "dretch": {"xp": 50},                              # "Challenge 1/4 (50 XP)"
+        "riding-horse": {"xp": 50},                        # "Challenge 1/4 (50 XP)"
+    },
+    "2024": {
+        "archmage": {"xp": 8400},                          # SRD 5.2: "CR 12 (XP 8,400; PB +4)"
+        "cultist": _sickle_necrotic,
+    },
+}
+
 def main(src, out):
     data = json.load(open(src))
     monsters = {m["index"]: shape(m) for m in data}
+    for k, fx in FIXES["2024" if Y2024 else "2014"].items():
+        if k in monsters:
+            fx(monsters[k]) if callable(fx) else monsters[k].update(fx)
     json.dump({"_source": "System Reference Document %s by Wizards of the Coast LLC, CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Data shaped from the 5e-bits/5e-database project (MIT)." % ("5.2" if Y2024 else "5.1"),
                "monsters": monsters}, open(out, "w"), indent="\t", ensure_ascii=False)
     print(len(monsters), "creatures →", out)

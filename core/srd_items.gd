@@ -241,8 +241,30 @@ static func _fixed(list: Array, year: String, texts: Dictionary) -> Array:
 		elif year == "2024" and n == "Periapt of Health" and not m.has("charges"):
 			m["charges"] = 1
 			m["reset"] = "can't be used again until the next dawn"
+		# The item sweep, 2026-12-17 (each against the item's own text): magic ammunition is used up
+		# (2024's was typed Weapon: no "Use one"); these need attunement; the Rod of Alertness's +1 is
+		# only inside its aura, 10 minutes once a dawn, not while you carry it.
+		if year == "2024" and m.get("type") == "Weapon" and n.begins_with("Ammunition"):
+			m["type"] = "Ammunition"
+		if ATTUNE_FIX.get(year, []).has(n):
+			m["attune"] = true
+		if n == "Rod of Alertness":
+			m.erase("mods")
+		if year == "2014" and n == "Potion of Fire Giant Strength":
+			m["type"] = "Potion"
 		out.append(m)
+		# SRD 5.2 has the stronger healing potions only in Potions of Healing's table (Open5e's
+		# srd-2024 "Potions of Healing"), so a 2024 character given one from loot got the common one.
+		if year == "2024" and n == "Potion of Healing":
+			texts["potions-of-healing-2024"] = HEALING_2024
+			for v in [["Greater", "uncommon"], ["Superior", "rare"], ["Supreme", "very rare"]]:
+				out.append({"name": "Potion of Healing (%s)" % v[0], "type": "Potion", "rarity": v[1], "weight": 0.5, "text": "potions-of-healing-2024"})
 	return out
+
+const HEALING_2024 := "You regain Hit Points when you drink this potion. The number of Hit Points depends on the potion's rarity, as shown in the table below.\n\nWhatever its potency, the potion's red liquid glimmers when agitated.\n\nPotions of Healing (table)\n\nPotion · HP Regained · Rarity\nPotion of Healing · 2d4 + 2 · Common\nPotion of Healing (greater) · 4d4 + 4 · Uncommon\nPotion of Healing (superior) · 8d4 + 8 · Rare\nPotion of Healing (supreme) · 10d4 + 20 · Very Rare"
+
+const ATTUNE_FIX := {"2014": ["Hammer of Thunderbolts"], "2024": ["Ring of Resistance", "Armor of Resistance (Hide Armor)",
+	"Armor of Resistance (Ring Mail)", "Armor of Resistance (Splint)", "Armor of Vulnerability (Padded Armor)"]}
 
 const MAGIC_FILE := "res://data/srd_magic_items.json"
 static var _magic := {}  # the file, read once
@@ -512,6 +534,6 @@ static func is_consumable(it: Dictionary) -> bool:
 	if ty in ["potion", "scroll", "ammunition", "poison"]:
 		return true
 	for c in CONSUMABLE:
-		if n.begins_with(c) or n.contains(" " + c):
+		if n.begins_with(c) or (n.contains(" " + c) and not n.contains("against " + c)):  # not the Periapt of Proof against Poison
 			return true
 	return false

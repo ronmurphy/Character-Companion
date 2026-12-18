@@ -37,6 +37,16 @@ static func split(dice: String) -> Array:
 		return [0, 0, dice.to_int()]
 	return [int(m.get_string(1)), int(m.get_string(2)), int(m.get_string(3).replace(" ", "")) if m.get_string(3) != "" else 0]
 
+# The DC line under a roll. On an attack (a hit roll) it isn't a save for half: a grapple's escape
+# DC (2024's Grab) or what a hit makes the target save against (a ghoul's paralysis). The monster
+# sweep, 2026-12-17: "DC 12 STR saving throw" and "Half on a save" showed on the bugbear's Grab.
+static func dc_line(a: Dictionary) -> String:
+	if not a.has("hit"):
+		return "DC %d %s saving throw" % [int(a.dc.n), str(a.dc.ab)]
+	if str(a.get("desc", "")).to_lower().contains("escape dc"):
+		return "Escape DC %d (grappled)" % int(a.dc.n)
+	return "On a hit: DC %d %s save against its effect (see the stat block)" % [int(a.dc.n), str(a.dc.ab)]
+
 static func cr_text(cr) -> String:
 	var f := float(cr)
 	return {0.125: "1/8", 0.25: "1/4", 0.5: "1/2"}.get(f, str(int(f)))
@@ -1221,7 +1231,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		if why != "":
 			out.append([why, 12, t.text2])
 	if a.has("dc"):
-		out.append(["DC %d %s saving throw" % [int(a.dc.n), str(a.dc.ab)], 15, t.text])
+		out.append([dc_line(a), 15, t.text])
 	var total := 0
 	var parts := []
 	var dl := dmg_now(mv, tk, st, a, state, mode)
@@ -1238,7 +1248,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		out.append(["Damage: " + "; ".join(parts), 15, t.text])
 		if parts.size() > 1:
 			out.append(["Total %d" % total, 15, t.text])
-		if a.has("dc"):
+		if a.has("dc") and not a.has("hit"):  # an attack's DC is an escape or its rider's, not half its damage
 			out.append(["Half on a save: %d" % (total / 2), 13, t.text2])
 	# What Send takes to the player (a known miss sends nothing).
 	state.erase("sent")

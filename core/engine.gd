@@ -450,8 +450,11 @@ static func compute(ch: Dictionary) -> Dictionary:
 		if "Finesse" in props and x.am("dex") > x.am("str"):
 			ab = "dex"
 		var magic := 0.0
+		# A weapon that needs attunement: its +N only once attuned (the item sweep, 2026-12-17: a worn
+		# Defender kept its +3 unattuned).
+		var unattuned: bool = U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned"))
 		for m in U.ag(it, "modifiers"):
-			if m.get("type") == "bonus" and m.get("subType") == "magic":
+			if m.get("type") == "bonus" and m.get("subType") == "magic" and not unattuned:
 				magic += U.num(m.get("value"))
 		var is_prof := _weapon_proficient(x, it)
 		var parts: Array = [{"label": SHORT[ab] + " modifier", "value": x.am(ab)}]

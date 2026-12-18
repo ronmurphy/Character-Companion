@@ -755,6 +755,39 @@ func _run() -> void:
 	var gw: Dictionary = SS.find("Glyph of Warding", "2014")
 	ok("2014 Acid Arrow with a 3rd-level slot: 5d4; Glyph of Warding with a 5th: 7d8", SH.dice_at(aa, "4d4", 3) == "5d4" and SH.dice_at(gw, "5d8", 5) == "7d8", [SH.dice_at(aa, "4d4", 3), SH.dice_at(gw, "5d8", 5)])
 	ok("2024 Ice Knife with a 2nd-level slot: still 1d10 Piercing", SH.dice_at(ik, "1d10", 2) == "1d10", SH.dice_at(ik, "1d10", 2))
+	# The monster sweep (2026-12-17): stat block numbers, an attack's DC, flyers' speed.
+	var Mo = load("res://core/monsters.gd")
+	var m14: Dictionary = Mo.all("2014")
+	var m24: Dictionary = Mo.all("2024")
+	ok("2014 Cult Fanatic 33 HP, Lizardfolk AC 15, Dretch 50 XP; 2024 Archmage 8,400 XP", int(m14["cult-fanatic"].hp) == 33 and int(m14["lizardfolk"].ac) == 15 and int(m14["dretch"].xp) == 50 and int(m24["archmage"].xp) == 8400,
+		[m14["cult-fanatic"].hp, m14["lizardfolk"].ac, m14["dretch"].xp, m24["archmage"].xp])
+	var sickle: Array = (m24["cultist"].actions as Array).filter(func(a): return str(a.name) == "Ritual Sickle")
+	ok("2024 Cultist's Ritual Sickle: plus 1 Necrotic", sickle.size() == 1 and (sickle[0].dmg as Array).any(func(x): return str(x.type) == "necrotic" and str(x.dice) == "1"), sickle)
+	var DMC = load("res://ui/dm_card.gd")
+	var grab := {"name": "Grab", "hit": 4, "dc": {"n": 12, "ab": "STR"}, "desc": "Melee Attack Roll: +4, reach 10 ft. Hit: 9 (2d6 + 2) Bludgeoning damage, and the target has the Grappled condition (escape DC 12)."}
+	ok("an attack's escape DC isn't a saving throw for half", DMC.dc_line(grab) == "Escape DC 12 (grappled)" and DMC.dc_line({"dc": {"n": 13, "ab": "DEX"}}) == "DC 13 DEX saving throw", DMC.dc_line(grab))
+	var MV = load("res://ui/map_view.gd")
+	ok("a ghost's speed \"0 ft., fly 40 ft.\": 40; a giant eagle's \"10 ft., fly 80 ft.\": 10 on foot", MV.speed_feet("0 ft., fly 40 ft. (hover)") == 40 and MV.speed_feet("10 ft., fly 80 ft.") == 10, [MV.speed_feet("0 ft., fly 40 ft. (hover)"), MV.speed_feet("10 ft., fly 80 ft.")])
+	# The item sweep (2026-12-17).
+	var SI = load("res://core/srd_items.gd")
+	var Lo = load("res://core/loot.gd")
+	var ld: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/loot_drops.json"))
+	var gh: Array = ((ld.get("common", []) as Array) + (ld.get("uncommon", []) as Array)).filter(func(x): return x is Dictionary and str(x.get("name", "")) == "Potion of Greater Healing")
+	var gh24: Dictionary = SI.find(str(gh[0].get("2024", "")) if gh.size() == 1 else "", "2024")
+	ok("loot's Potion of Greater Healing on a 2024 sheet: the 2024 rules' uncommon potion, heals 4d4 + 4", str(SI.use_of(gh24).get("roll", "")) == "4d4+4"
+		and gh24.get("rarity") == "uncommon" and gh24.get("type") == "Potion" and str(gh24.get("description", "")).contains("10d4 + 20"), [gh, gh24])
+	ok("the Periapt of Proof against Poison isn't used up; a Basic Poison is", not SI.is_consumable({"name": "Periapt of Proof against Poison", "type": "Wondrous Item"}) and SI.is_consumable({"name": "Basic Poison (vial)"}))
+	var am24: Dictionary = SI.find("Ammunition, +1", "2024")
+	ok("2024 Ammunition, +1 is used up one at a time", SI.is_consumable(am24), am24.get("type"))
+	ok("2024 Ring of Resistance needs attunement; the Rod of Alertness gives no +1 AC by itself", U.truthy(SI.find("Ring of Resistance", "2024").get("requiresAttunement")) and (SI.find("Rod of Alertness", "2014").get("modifiers", []) as Array).is_empty(),
+		[SI.find("Ring of Resistance", "2024").get("requiresAttunement"), SI.find("Rod of Alertness", "2014").get("modifiers")])
+	var dfw := _pc("2014", "Fighter", 5, {"items": [{"id": "df", "name": "Defender", "equipped": true, "requiresAttunement": true, "attuned": false,
+		"weapon": {"category": "martial", "attack": "melee", "damage": "1d8", "damageType": "slashing", "properties": ["Versatile"], "baseType": "Longsword"},
+		"modifiers": [{"type": "bonus", "subType": "magic", "value": 3}]}]})
+	var hit_un := int(Rules.compute(dfw).attacks.filter(func(a): return str(a.name) == "Defender")[0].toHit)
+	dfw.items[0].attuned = true
+	var hit_at := int(Rules.compute(dfw).attacks.filter(func(a): return str(a.name) == "Defender")[0].toHit)
+	ok("a Defender (+3) unattuned: no +3; attuned: +3", hit_at - hit_un == 3, [hit_un, hit_at])
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 

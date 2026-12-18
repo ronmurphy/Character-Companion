@@ -4101,6 +4101,10 @@
 						{
 							"dice": "1d4+1",
 							"type": "slashing"
+						},
+						{
+							"dice": "1",
+							"type": "necrotic"
 						}
 					]
 				}
@@ -9186,7 +9190,7 @@
 				16
 			],
 			"cr": 12,
-			"xp": 8000,
+			"xp": 8400,
 			"prof": 4,
 			"senses": "passive perception 16",
 			"languages": "Common plus five other languages",

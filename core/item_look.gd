@@ -177,7 +177,7 @@ static func _mod_tag(m: Dictionary) -> String:
 	var v = m.get("value")
 	match ty:
 		"advantage":
-			var rs := str(m.get("restriction", ""))
+			var rs := str(m.get("restriction")) if m.get("restriction") != null else ""  # null: "<null>" on the tag (the item sweep)
 			if rs.contains("spell"):
 				return "Advantage vs spells"
 			var what := "saves" if sub == "saving-throws" else U.title(sub)
