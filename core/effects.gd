@@ -10,6 +10,7 @@
 extends RefCounted
 
 const U := preload("res://core/util.gd")
+const Edition := preload("res://core/edition.gd")
 
 # key: the feature's name on the sheet. Fields (all optional):
 #   resist: damage types halved · adv: [[kind, ability]] (kind "attack", "check", "save")
@@ -48,6 +49,20 @@ static func toggles(ch: Dictionary) -> Array:
 static func active(ch: Dictionary) -> Array:
 	return U.ag(_state(ch), "effects").map(func(x): return str(x))
 
+# The heavy armour this character wears (its name), or "". Rage gives none of its benefits in it
+# (2014: "if you aren't wearing heavy armor"; 2024: you can't start one in it, and putting it on ends
+# it). Duet's night list, 2026-12-18: the resistance, damage and advantage counted in plate.
+static func heavy_armor(ch: Dictionary) -> String:
+	for it in U.ag(ch, "items"):
+		if U.truthy(it.get("equipped")) and it.get("armor") is Dictionary and str(it.armor.get("type", "")) == "heavy":
+			return str(it.get("name", "heavy armour"))
+	return ""
+
+# What's on and working: active(), less a Rage in heavy armour.
+static func _working(ch: Dictionary) -> Array:
+	var on := active(ch)
+	return on.filter(func(n): return n != "Rage") if "Rage" in on and heavy_armor(ch) != "" else on
+
 static func is_on(ch: Dictionary, name: String) -> bool:
 	return name in active(ch)
 
@@ -58,6 +73,11 @@ static func set_on(ch: Dictionary, name: String, on: bool) -> String:
 	var said := ""
 	if on:
 		var e: Dictionary = TOGGLES.get(name, {})
+		var heavy := heavy_armor(ch) if name == "Rage" else ""
+		if heavy != "" and Edition.is_2024(ch):
+			return "No rage in heavy armour: take off your %s first (Gear)." % heavy
+		if heavy != "":
+			said = "In your %s (heavy armour), Rage gives none of its benefits." % heavy
 		if e.has("uses"):
 			for r in U.ag(ch, "resources"):
 				if str(r.get("name", "")) == str(e.uses) and U.num(r.get("max")) > 0:
@@ -65,11 +85,17 @@ static func set_on(ch: Dictionary, name: String, on: bool) -> String:
 						return "No %s left: a long rest brings them back." % str(e.uses).to_lower()
 					r["used"] = int(U.num(r.get("used"))) + 1
 		if e.get("ends_conc", false) and str(U.orv(_state(ch).get("concentration"), "")) != "":
-			said = "%s ends: you can't concentrate while raging." % _state(ch).concentration
+			said = ((said + " ") if said != "" else "") + "%s ends: you can't concentrate while raging." % _state(ch).concentration
 			_state(ch)["concentration"] = ""
 		list.append(name)
 	_state(ch)["effects"] = list
 	return said
+
+# Why this character can't cast a spell now, or "": raging (both years: "you can't cast them or
+# concentrate on them while raging", 2014; "you can't cast spells", 2024). Duet's night list,
+# 2026-12-18: Rage only ended the concentration running when it started.
+static func no_casting(ch: Dictionary) -> String:
+	return "You can't cast spells while raging." if is_on(ch, "Rage") else ""
 
 # Rests end what's on; a long rest gives the once-per-rest passives back.
 static func rest(ch: Dictionary, long: bool) -> void:
@@ -92,7 +118,7 @@ static func rage_bonus(ch: Dictionary) -> int:
 # damage on Strength melee weapon attacks.
 static func resists(ch: Dictionary) -> Array:
 	var out := []
-	for n in active(ch):
+	for n in _working(ch):
 		for r in TOGGLES.get(n, {}).get("resist", []):
 			if not (r in out):
 				out.append(r)
@@ -100,7 +126,7 @@ static func resists(ch: Dictionary) -> Array:
 
 static func melee_bonus(ch: Dictionary) -> int:
 	var n := 0
-	for name in active(ch):
+	for name in _working(ch):
 		if TOGGLES.get(name, {}).get("melee_bonus", "") == "rage":
 			n += rage_bonus(ch)
 	return n
@@ -108,7 +134,7 @@ static func melee_bonus(ch: Dictionary) -> int:
 # Advantage from what's on, for a d20 roll: [why…] (play.gd d20_effects).
 static func adv_for(ch: Dictionary, kind: String, ab: String) -> Array:
 	var out := []
-	for n in active(ch):
+	for n in _working(ch):
 		for a in TOGGLES.get(n, {}).get("adv", []):
 			if a[0] == kind and (a[1] == "" or a[1] == ab):
 				out.append(n)

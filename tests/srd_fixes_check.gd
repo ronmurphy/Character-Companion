@@ -417,6 +417,32 @@ func _run() -> void:
 	Effects.set_on(rg, "Rage", true)
 	Play.damage(rg, int(Rules.compute(rg).hitPoints.current) + 2)  # down, not killed outright
 	ok("raging, dropped to 0 HP: Rage ends", not Effects.is_on(rg, "Rage") and "Unconscious" in Play.conditions(rg), rg.state)
+	# --- Duet's night list, 2026-12-18 ---
+	# Rage in heavy armour: none of its benefits (2014); 2024 can't start one in it.
+	var plate := {"id": "pl", "name": "Plate", "equipped": true, "armor": {"type": "heavy", "ac": 18, "strength": 15}}
+	var rh := _pc("2014", "Barbarian", 5, {"features": [{"name": "Rage"}], "items": [plate.duplicate(true)]})
+	var said_h := Effects.set_on(rh, "Rage", true)
+	ok("2014, raging in plate: no resistance, no extra damage, no advantage, and it says so", Effects.is_on(rh, "Rage") and Effects.resists(rh).is_empty() and Effects.melee_bonus(rh) == 0
+		and Effects.adv_for(rh, "save", "str").is_empty() and Rules.compute(rh).defenses.resistances.is_empty() and said_h.contains("none of its benefits"), [Effects.resists(rh), Effects.melee_bonus(rh), said_h])
+	rh.items[0].equipped = false
+	ok("…plate off: all three back", Effects.resists(rh).size() == 3 and Effects.melee_bonus(rh) == 2 and Effects.adv_for(rh, "save", "str") == ["Rage"], [Effects.resists(rh), Effects.melee_bonus(rh)])
+	var rh24 := _pc("2024", "Barbarian", 5, {"features": [{"name": "Rage"}], "items": [plate.duplicate(true)], "resources": [{"name": "Rage", "max": 3, "used": 0, "reset": "long"}]})
+	var said24 := Effects.set_on(rh24, "Rage", true)
+	ok("2024, in plate: Rage can't start, no use spent", not Effects.is_on(rh24, "Rage") and said24.begins_with("No rage") and int(rh24.resources[0].used) == 0, [said24, rh24.resources])
+	# A Monk's Unarmored Defense doesn't count with a shield; a Barbarian's does.
+	var shield_i := {"id": "sh", "name": "Shield", "equipped": true, "armor": {"type": "shield", "ac": 2}}
+	var abil := {"str": {"base": 10}, "dex": {"base": 16}, "con": {"base": 14}, "int": {"base": 10}, "wis": {"base": 14}, "cha": {"base": 10}}
+	var ud := func(ab: String) -> Dictionary: return {"type": "set", "subType": "unarmored-armor-class", "ability": ab, "value": 0, "source": "class", "from": "Unarmored Defense"}
+	var mac := _pc("2014", "Monk", 5, {"abilities": abil.duplicate(true), "items": [shield_i.duplicate()], "modifiers": [ud.call("wis")]})
+	ok("monk DEX 16 WIS 14 with a shield: AC 15 (10 + 3, the shield's 2), not 17", int(Rules.compute(mac).armorClass.total) == 15, Rules.compute(mac).armorClass)
+	mac.items[0].equipped = false
+	ok("…without it: 15 (10 + 3 + 2)", int(Rules.compute(mac).armorClass.total) == 15, Rules.compute(mac).armorClass)
+	var bac := _pc("2024", "Barbarian", 5, {"abilities": abil.duplicate(true), "items": [shield_i.duplicate()], "modifiers": [ud.call("con")]})
+	ok("barbarian DEX 16 CON 14 with a shield: AC 17 (10 + 3 + 2, the shield's 2)", int(Rules.compute(bac).armorClass.total) == 17, Rules.compute(bac).armorClass)
+	# Raging: no reaction spells either (Shield on the hit card).
+	sw.state["effects"] = ["Rage"]
+	ok("raging: Shield not offered on a hit", load("res://core/reactions.gd").for_hit(sw, "slashing", {"roll": 15}).filter(func(x): return str(x.get("name", "")) == "Shield").is_empty())
+	sw.state["effects"] = []
 	rnet.fight = {}
 	rnet.turn = {}
 	rnet.ch = {}
@@ -434,7 +460,8 @@ func _run() -> void:
 	rnet.ch = sr
 	rnet.shared_file = "t.jpg"
 	var Sub := GDScript.new()
-	Sub.source_code = "extends \"res://ui/sheet.gd\"\nvar fake := []\nfunc _hit_roll(bonus: int, title := \"Attack\", a := {}) -> Array:\n\treturn fake.pop_front() if fake.size() else []\n"
+	Sub.source_code = "extends \"res://ui/sheet.gd\"\nvar fake := []\nvar fx := {}\nfunc _hit_roll(bonus: int, title := \"Attack\", a := {}) -> Array:\n\treturn fake.pop_front() if fake.size() else []\n" \
+		+ "func _target_fx(a := {}) -> Dictionary:\n\treturn fx if fx.size() else super(a)\n"
 	Sub.reload()
 	var ss = Sub.new().setup(sr)
 	root.add_child(ss)
@@ -465,6 +492,46 @@ func _run() -> void:
 		.filter(func(m): return m is Dictionary and m.get("m") is Dictionary and str(m.m.get("t", "")) == "attack")
 	ok("Guiding Bolt, its pad closed: nothing sent, the 1st-level slot back", sent.is_empty() and int(sr.spellSlots.standard[0].used) == 0, [sent, sr.spellSlots])
 	ok("…said: \"Given back: your 1st-level slot.\"", _labels(root).any(func(l): return str(l.text).contains("Given back: your 1st-level slot.")))
+	# Paralyzed and within 5 ft: a spell attack's hit is a critical too, its dice doubled; the DM's card
+	# still compares the roll (crit stays the natural 20). Duet's night list, 2026-12-18.
+	var attacks_sent := func() -> Array:
+		return rnet._out.map(func(b): return JSON.parse_string((b as PackedByteArray).get_string_from_utf8()) if b is PackedByteArray else b) \
+			.filter(func(m): return m is Dictionary and m.get("m") is Dictionary and str(m.m.get("t", "")) == "attack").map(func(m): return m.m.r)
+	ss.fx = {"crit": true}
+	ss.fake = [["To hit: 15", 15, 10, []]]
+	rnet._out.clear()
+	await ss._cast(int(si.get("Fire Bolt", -1)), 0)
+	await _frames()
+	sent = attacks_sent.call()
+	ok("Fire Bolt at a paralyzed one within 5 ft: 4d10 (its 2d10 doubled), not sent as a natural 20", sent.size() == 1 and sent[0].get("crit", true) == false and JSON.stringify(sent[0]).contains("4d10"), sent)
+	ss.fake = [["To hit: 15", 15, 10, []], ["To hit: 16", 16, 11, []], ["To hit: 17", 17, 12, []]]
+	rnet._out.clear()
+	await ss._cast(int(si.get("Scorching Ray", -1)), 2)
+	await _frames()
+	sent = attacks_sent.call()
+	ok("…Scorching Ray at it: each ray 4d6, none a natural 20", sent.size() == 3 and sent.all(func(x): return JSON.stringify(x).contains("4d6") and x.get("crit", true) == false), sent)
+	ss.fx = {}
+	# Raging: no spells, from the spell list or the attacks card.
+	sr.state["effects"] = ["Rage"]
+	ss.fake = [["To hit: 15", 15, 10, []]]
+	rnet._out.clear()
+	var used_r := int(sr.spellSlots.standard[0].used)
+	await ss._cast(int(si.get("Guiding Bolt", -1)), 1)
+	await _frames()
+	ok("raging: Guiding Bolt not cast, no slot spent, and it says why", attacks_sent.call().is_empty() and int(sr.spellSlots.standard[0].used) == used_r and ss.fake.size() == 1
+		and _labels(root).any(func(l): return str(l.text).contains("You can't cast spells while raging.")), [attacks_sent.call(), sr.spellSlots, ss.fake])
+	var fb_a: Array = Rules.compute(sr).attacks.filter(func(x): return str(x.name) == "Fire Bolt")
+	for way in ["card", "rail"]:
+		ss.fake = [["To hit: 15", 15, 10, []]]
+		rnet._out.clear()
+		if way == "card":
+			await ss._roll_attack(fb_a[0])
+		else:
+			await ss.rail_attack(fb_a[0])
+		await _frames()
+		ok("raging: Fire Bolt from the %s not rolled" % ("attacks card" if way == "card" else "rail"), fb_a.size() == 1 and attacks_sent.call().is_empty() and ss.fake.size() == 1, [fb_a.size(), attacks_sent.call(), ss.fake])
+	sr.state["effects"] = []
+	ss.fake = []
 	# From an item: a wand's charge, a scroll, given back the same way (Play.unspend; the review).
 	var wi := _pc("2014", "Wizard", 5, {"items": [{"id": "w1", "name": "Wand of Sparks", "charges": {"max": 7, "used": 0}}, {"id": "s1", "name": "Spell Scroll (Fire Bolt)", "quantity": 1}],
 		"spells": [{"name": "Sparks", "level": 1, "item": {"id": "w1", "n": 2, "level": 1}}, {"name": "Fire Bolt", "level": 0, "item": {"id": "s1", "scroll": true, "level": 0}}]})

@@ -1172,8 +1172,7 @@ func _hp_pad_done(r: Dictionary) -> void:
 			if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and taken - hp0 < mx:
 				var saved: String = Effects.fire(ch, "zero_hp")
 				if saved != "":
-					Play.undo_down(ch)  # never down: not Unconscious nor Prone
-					Play.heal(ch, 1)
+					Play.never_down(ch)  # not Unconscious nor Prone, still raging; 1 HP
 					lines.append(["%s: 1 HP instead of 0" % saved, t.accent])
 			if str(a[1]) != "":
 				lines.append(["%s%s: %d taken" % [str(a[1]).substr(0, 1).to_upper(), str(a[1]).substr(1), taken], t.text])
@@ -1487,6 +1486,9 @@ func _roll_attack(a: Dictionary) -> void:
 	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
 		_toast(str(a.name), str(a.off), "")
 		return
+	if str(a.get("kind", "")) == "spell" and Effects.no_casting(ch) != "":  # a cantrip on the attacks card
+		_toast(str(a.name), Effects.no_casting(ch), "")
+		return
 	if _blocked("attack", _beams(a), a) or _loading_block(a):
 		return
 	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
@@ -1740,6 +1742,9 @@ var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
 func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
 		_toast(str(a.name), str(a.off), "")
+		return
+	if str(a.get("kind", "")) == "spell" and Effects.no_casting(ch) != "":  # a cantrip on the rail
+		_toast(str(a.name), Effects.no_casting(ch), "")
 		return
 	if _blocked("reaction" if opp else ("bonus" if bonus != "" else "attack"), 0 if opp or bonus != "" else _beams(a), {} if opp or bonus != "" else a):
 		return
@@ -3572,6 +3577,9 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		return
 	if _blocked(_cast_kind(sp)):
 		return
+	if Effects.no_casting(ch) != "":
+		_toast(sp.name, Effects.no_casting(ch), "")
+		return
 	# Armour worn without its training: no spellcasting (2014 and 2024; core/item_rules.gd).
 	var untrained := ItemRules.untrained(ch)
 	if untrained != "":
@@ -3729,6 +3737,10 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	# classes check, 2026-12-17: a spell's crit wasn't doubled, its 1 still sent damage).
 	var spell_crit := false
 	var spell_nat1 := false
+	# Paralyzed or unconscious and you're within 5 ft: a hit is a critical hit, a spell's as a weapon's
+	# (_target_fx; both years. Duet's night list, 2026-12-18: only a natural 20 doubled a spell's dice).
+	# Its dice doubled; the DM's card still compares the roll with the AC (crit stays the natural 20).
+	var spell_auto := false
 	if sp.get("attack") != null and not multi:
 		var h: Array = await _hit_roll(int(sp.computed.toHit), "%s to hit" % sp.name, _spell_aim(sp))
 		if h.is_empty():
@@ -3739,8 +3751,11 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			spell_rolls.append_array(_hit_rolls(h))
 			spell_crit = int(h[2]) == 20
 			spell_nat1 = int(h[2]) == 1
+			spell_auto = not spell_crit and not spell_nat1 and _target_fx(_spell_aim(sp)).get("crit", false) == true
 		lines.append_array(h[3])
 		lines.append([h[0], hit_col()])
+		if spell_auto:
+			lines.append(["A critical hit if it hits: it can't move and you're within 5 ft (its dice doubled)", t.accent])
 		if spell_nat1:
 			lines.append(["A natural 1: it misses", t.danger])
 			_nat1_said(str(sp.name), h)
@@ -3785,10 +3800,11 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 				each.append("miss")
 				_nat1_said(str(sp.name), h)
 				continue
-			var r: Array = _roll_text(crit_dice(dice) if d == 20 else dice)
-			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name)}, d == 20)
+			var auto: bool = d != 20 and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
+			var r: Array = _roll_text(crit_dice(dice) if d == 20 or auto else dice)
+			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name)}, d == 20 or auto)
 			riders.append_array(rr.lines)
-			each.append(str(r[1]) + (" (critical)" if d == 20 else ""))
+			each.append(str(r[1]) + (" (critical)" if d == 20 else (" (critical if it hits)" if auto else "")))
 			sum += int(r[1]) + int(rr.add)
 			rays.append({"roll": int(h[1]), "crit": d == 20, "dmg": int(r[1]) + int(rr.add),
 				"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [str(r[0]), typ])] + _said_rolls(rr.lines)})
@@ -3813,7 +3829,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		pass  # missed: no damage rolled or sent
 	elif sp.computed.damage != null:
 		var dx := _dice_at(sp, maxi(got, int(sp.level)))
-		var r: Array = await _roll_text_real(crit_dice(dx) if spell_crit else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if spell_crit else ""])
+		var r: Array = await _roll_text_real(crit_dice(dx) if spell_crit or spell_auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if spell_crit or spell_auto else ""])
 		if spell_crit:
 			r[0] = str(r[0]) + "  critical!"
 		lines.append(["Damage: %s %s" % [r[0], str(U.orv(sp.computed.damage.get("type"), "")).to_lower()], dmg_col()])
@@ -3821,7 +3837,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		dmg_total = r[1]
 		if sp.get("attack") != null:
 			# Hex on its marked creature (2024's Hunter's Mark too): its dice with the spell's.
-			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name)}, spell_crit)
+			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name)}, spell_crit or spell_auto)
 			lines.append_array(rr.lines)
 			spell_rolls.append_array(_said_rolls(rr.lines))
 			dmg_total = int(dmg_total) + int(rr.add)

@@ -285,6 +285,11 @@ static func compute(ch: Dictionary) -> Dictionary:
 	else:
 		var best := {"label": "Unarmored 10 + DEX", "value": 10 + dex}
 		for m in x.find("set", "unarmored-armor-class"):
+			# A Monk's Unarmored Defense (10 + DEX + WIS, the only one by Wisdom) is "while wearing no
+			# armor and not wielding a Shield" (both years); a Barbarian's (CON), Mage Armor's and the
+			# Robe's allow one (Duet's night list, 2026-12-18: the monk's counted with a shield).
+			if shield != null and (U.truthy(m.get("noShield")) or str(m.get("ability")) == "wis"):
+				continue
 			var v: float = 10 + dex + (x.am(m.ability) if m.get("ability") != null else 0) + U.num(m.get("value"))
 			if v > best.value:
 				best = {"label": x.src(m) + " (unarmored)", "value": v}

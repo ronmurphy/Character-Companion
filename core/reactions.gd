@@ -8,6 +8,7 @@ extends RefCounted
 const U := preload("res://core/util.gd")
 const Play := preload("res://core/play.gd")
 const Rules := preload("res://core/engine.gd")
+const Effects := preload("res://core/effects.gd")
 
 # What each known reaction does. effect:
 #   rebuke: damage back at the attacker, a save for half (dice: at the lowest level; up: per level above)
@@ -66,7 +67,7 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	var roll := int(h.get("roll", 0))
 	var ac := int(h.get("ac", 0))
 	var shield_late: bool = h.get("crit", false) == true or (roll > 0 and ac > 0 and roll >= ac + 5)
-	var spells: Array = U.ag(ch, "spells")
+	var spells: Array = U.ag(ch, "spells") if Effects.no_casting(ch) == "" else []  # raging: no spells
 	for i in spells.size():
 		var sp: Dictionary = spells[i]
 		var name := str(sp.get("name", ""))

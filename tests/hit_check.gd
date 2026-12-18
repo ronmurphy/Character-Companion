@@ -141,8 +141,10 @@ func _initialize() -> void:
 	var h0 := hp(ch)
 	net.take_hit({"id": "r2", "from": "Ogre", "dmg": h0 + 3, "type": "fire"})  # not resisted while raging; not killed outright
 	ok("Relentless Endurance: 1 HP instead of 0", hp(ch) == 1 and "Relentless Endurance" in str(net.log_entry("r2").note), [hp(ch), net.log_entry("r2")])
+	# Never down, so the Rage goes on, with no use spent (Duet's night list, 2026-12-18: it ended).
+	ok("…still raging, no Rage use spent", Effects.is_on(ch, "Rage") and int(ch.resources[-1].used) == 1, [Effects.active(ch), ch.resources[-1]])
 	net.take_hit({"id": "r3", "from": "Ogre", "dmg": 4, "type": "fire"})
-	ok("only once: down at 0 the second time", hp(ch) == 0)
+	ok("only once: down at 0 the second time, and the Rage ends", hp(ch) == 0 and not Effects.is_on(ch, "Rage"), [hp(ch), Effects.active(ch)])
 	Play.long_rest(ch)
 	net.take_hit({"id": "r4", "from": "Giant", "dmg": hp(ch) + int(Rules.compute(ch).hitPoints.max), "type": "bludgeoning"})
 	ok("killed outright (damage left ≥ max HP): Relentless can't help", hp(ch) == 0 and not ("Relentless" in str(net.log_entry("r4").note)))

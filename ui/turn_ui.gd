@@ -2234,7 +2234,7 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 			if r.begins_with("No "):
 				_bonus_toast("Rage", r)
 				return
-			said = "Raging: +%d melee damage, resistance to bludgeoning, piercing and slashing." % Effects.rage_bonus(ch) + ((" " + r) if r != "" else "")
+			said = ("Raging." if Effects.heavy_armor(ch) != "" else "Raging: +%d melee damage, resistance to bludgeoning, piercing and slashing." % Effects.rage_bonus(ch)) + ((" " + r) if r != "" else "")
 			undo.rage = true
 			_bonus_mark("bonus", "Rage")
 		"heal":

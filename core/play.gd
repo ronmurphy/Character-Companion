@@ -66,9 +66,27 @@ static func _go_down(ch: Dictionary) -> void:
 	if not mine.is_empty():
 		st["downConds"] = mine
 	# Rage ends when you're knocked unconscious (2014) or Incapacitated (2024, which Unconscious
-	# includes) (Duet's classes check, 2026-12-17).
+	# includes) (Duet's classes check, 2026-12-17). Marked as this drop's, so never_down (Relentless
+	# Endurance) can put it back.
 	if Effects.is_on(ch, "Rage"):
 		Effects.set_on(ch, "Rage", false)
+		st["downRage"] = true
+	else:
+		st.erase("downRage")
+
+# Relentless Endurance and the like: dropped to 0 HP, not killed outright, "you drop to 1 HP
+# instead", so the drop never happened: not Unconscious nor Prone, and a Rage the drop ended goes on,
+# with no use spent (Duet's night list, 2026-12-18: it stayed off). Then 1 HP.
+static func never_down(ch: Dictionary) -> void:
+	var st := _state(ch)
+	undo_down(ch)
+	if st.get("downRage", false) == true:
+		var on := Effects.active(ch)
+		if not ("Rage" in on):
+			on.append("Rage")
+		st["effects"] = on
+	st.erase("downRage")
+	heal(ch, 1)
 
 # Up from 0 HP: the Unconscious the drop gave goes; Prone stays (both years: you get up on your
 # turn, with half your movement), still marked as the drop's, so a long rest or an Undo of the
