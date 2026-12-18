@@ -1,8 +1,25 @@
 # Spell effect shaders (`ui/fx/`)
 
-27 procedural GLES3 (`gl_compatibility`) shaders organized into **9 D&D spell categories** with **3 distinct looks per category**. Every shader is texture-free, uses constant loop bounds, respects `octaves` (5 on desktop, 3 on phones/tablets), and recolours via three ramp uniforms (`col_dark`, `col_mid`, `col_hot`).
+`ui/fx/` holds 30 `.gdshader` files (GLES3, `gl_compatibility`):
 
-## Shared uniforms (`fx_common.gdshaderinc`)
+- **27 spell looks**, organised into **9 D&D spell categories** with **3 distinct looks per category** (sections 1-9 below).
+  Every one is texture-free, uses constant loop bounds, respects `octaves` (5 on desktop, 3 on phones/tablets), and
+  recolours via three ramp uniforms (`col_dark`, `col_mid`, `col_hot`).
+- **1 ring that stays on a token** while a spell lasts: `aura_ring.gdshader` (see the end of this file).
+- **2 map shaders**, not spell effects: `fog.gdshader` and `light.gdshader` (see the end of this file).
+
+Beside them: `spell_fx.gd` (which look a spell gets, its colours and length), `attack_fx.gd` (attacks drawn in code),
+`map_shade.gd` (the fog and light over a map) and `fx_common.gdshaderinc` (shared by the 28 shaders above).
+
+Which look a spell gets: `SpellFx.pick(spell, damage_type, shape)` looks the spell up by name in `BY_NAME`, else picks by
+damage type and shape. `BY_NAME` has a few more spells than the tables below, among them the buff spells that put a look
+on each target's token (Mage Armor, Longstrider, Fly, Darkvision, Death Ward...). `SpellFx.warm_up` draws every look once,
+out of sight, when a map first opens, so a phone doesn't stutter on the first Fireball.
+
+## Shared uniforms
+
+`octaves`, the three colours, `shape`, `dir` and `span` come from `fx_common.gdshaderinc`; `age`, `life` and `seed` are
+declared in each shader, and `arriving` in the three teleport shaders.
 
 | Uniform | Type | Default | Purpose |
 |---|---|---|---|
@@ -17,6 +34,9 @@
 | `dir` | `vec2` | `(1.0, 0.0)` | Unit direction vector in UV space (`y` down) for cones and lines |
 | `span` | `float` | `0.15` | Line width divided by line length (e.g. `5.0 / 60.0 = 0.0833`) |
 | `arriving` | `bool` | `false` | Teleport shaders only (`mist_step`, `portal_rift`, `thunder_blink`): `false` vanishes from departure square, `true` materializes at landing square |
+
+The single-creature looks (sections 7-9) have their own `age` and `life` defaults: the recommended lengths in their tables.
+The app sets `age` as an effect plays.
 
 ### Colour ramps (`SpellFx.ramp(damage_type)`)
 
@@ -117,7 +137,7 @@ Centre the `ColorRect` on the token, 3 × token size wide (`length(p) = 0.4` = t
 | `arcane_veil.gdshader` | Luminous glamer shimmer curtain gliding top-to-bottom across the token with trailing mirage waves, sparkles, and a rim halo | *Disguise Self*, *Seeming*, *Invisibility*, *Greater Invisibility*, *Blur*, *Mirror Image* (teleport, psychic, force) | Single token | `1.8 s` |
 | `primal_burst.gdshader` | Three surging octagonal transmutation rings, radial growth rays, and a pulsing rim flash expanding outward from `r = 0.4` | *Enlarge/Reduce*, *True Polymorph*, *Shapechange*, *Barkskin*, *Stoneskin*, *Haste* (shapeshift, radiant, force) | Single token | `1.8 s` |
 
-## Single-target spells (drawn in code, `attack_fx.gd`)
+## Single-target spells and smites (drawn in code, `attack_fx.gd`)
 
 Not shaders: a spell attack or a single-target save spell between two tokens (the user's pick D,
 2026-12-13, `mockups/shots/app/spell-bolt-options.jpg`). Its look on the way by name (`BEAMS`): a
@@ -126,3 +146,27 @@ crackling beam (*Eldritch Blast*, *Witch Bolt*), a straight ray with glints (*Ra
 burst by damage type (`_burst`): fire flares, force hexagons, ice shards, forked sparks, thunder or
 psychic rings, a radiant star, necrotic wisps, an acid or poison splash. A miss flies past with none.
 Picture: `mockups/shots/app/spell-bolts-built.jpg` (`tests/render_attack.gd`, its "spells" set).
+A smite (Divine Smite, Searing Smite...) comes through the weapon already swung: no bolt from the caster, only a small
+radiant burst on the target (`SMITE_T`, 1 s).
+
+## The ring that stays on a token (`aura_ring.gdshader`)
+
+Not one of the 27: it doesn't end. `t` (seconds) moves it, and `ui/map_view.gd` and `ui/map_still.gd` set it while the
+spell lasts. `SpellFx.aura_material` builds it, `SpellFx.aura_place` sizes it. It uses the shared ramp uniforms
+(default: the radiant ramp) and `octaves` (4 on desktop, 3 on phones/tablets). It moves 20 times a second on a computer
+and 12 on a phone or tablet, for the battery (`aura_step_s`). Two modes (`mode`):
+
+| `mode` | Look | Spell |
+|---|---|---|
+| `0` spirits | Six spirits circling at the spell's edge (`ring`), over a faint glow of its area, so everyone sees who is inside | *Spirit Guardians* |
+| `1` flames | Flames closing round the token, warm (fire's colours) or chill (cold's) | *Fire Shield* |
+
+## Map shaders (`fog.gdshader`, `light.gdshader`, set up by `map_shade.gd`)
+
+Not spell effects. They draw the dark over a map's picture, under the tokens, on the map sideways and on the phone held
+upright. Both read masks made by `core/walls.gd`, so they use textures; the DM's screen sees through them (`see = 1`).
+
+- `fog.gdshader`: fog of war, dark and softly clouded over the rooms the players haven't been in, drifting slowly.
+- `light.gdshader`: light and darkvision. Light levels in the mask: dark, dim, bright. Where a player's darkvision
+  reaches, the dark shows the picture in grey; without it, black. Past the walls from their token, black, except
+  where the party has been with Explore's fog on (the map in a dim grey).

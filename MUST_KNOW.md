@@ -2,19 +2,21 @@
 
 Read this first if you're new to the code, person or AI. It covers what the app is, the rules
 that must never be broken, how it's built, how the dice work, and the traps we've already fallen
-into. Written 2026-12-12. Where it and the code disagree, the code is right: fix this file.
+into. Written 2026-12-12, brought up to date on 2026-12-17 for the code at commit `6a0e4b0` (Build
+2026-12-17 19:27). Where it and the code disagree, the code is right: fix this file.
 
 "The owner" below means the project's owner, who decides what gets built and how it looks.
 Code comments call them "the user" and quote their words with a date. Keep that habit.
 
-AI agents: [AGENTS.md](AGENTS.md) also says to use the tools your host app gives you (PlasmaLLM, T3).
+AI agents: [AGENTS.md](AGENTS.md) also says to use the tools your host app gives you (PlasmaLLM, T3),
+and how to work on a copy of your own, without git, and hand it back ("Working from your own copy").
 
 ---
 
 ## 1. What it is
 
 A D&D 5e character sheet and table app for Android phones and tablets, Windows and Linux, made
-in **Godot 4.7** with **GDScript** only.
+in **Godot 4.8** with **GDScript** only.
 
 - **Import a character** from D&D Beyond: a public link (`core/ddb_fetch.gd`) or the sheet's PDF
   (`core/import_pdf.gd`, `core/pdf_text.gd`, which reads PDFs inside the app with no outside tools).
@@ -26,6 +28,8 @@ in **Godot 4.7** with **GDScript** only.
   every roll. No internet, no accounts.
 - **A DM mode** (`ui/dm_home.gd`): a DM profile rather than a character, with maps, monsters
   from the free rules, monster cards with secret rolls, walls and rooms, and rewards after a fight.
+  Each map also keeps the DM's own encounters, loot tables, NPCs and notes, which the players never
+  get (section 5). On a tablet or computer the DM's buttons stand on a rail (section 3).
 - **A wizard**, an AI helper. It answers rules questions and asks to change the sheet. Only the
   player's Yes applies a change.
 
@@ -60,9 +64,15 @@ using it. Reliability matters more than new features: a bad night can lose the t
   log, print or send them anywhere except the provider.
 - **D&D Beyond's endpoint is unofficial.** Read only, a public character, by the player's own
   action. Never log in and never write back.
-- **Table play never leaves the Wi-Fi.** UDP to find tables, TCP to play.
+- **Table play never leaves the Wi-Fi.** UDP to find tables, TCP to play. A typed address or a
+  Tailscale name also works (2026-12-16, for playing from another city): still device to device,
+  with no server of ours between.
 - **Files travel device to device** (Wi-Fi, or Tailscale to the owner's computer), never inside an
   AI's prompt or reply. That wastes tokens and leaks data.
+- **The DM's own lists never reach the players.** A map's roster, encounters, loot tables, NPCs
+  and notes stay on the DM's device: `MP.DM_ONLY` (`core/map_photo.gd`) names the fields, and every
+  message that carries a map leaves them out. A new DM-only field goes in that list first (2026-12-14:
+  a guest DM's loot tables went to the players through the host).
 - **No private details in the repo:** no real names of players, emails, device serials or keys.
   The repo is public.
 
@@ -72,7 +82,8 @@ using it. Reliability matters more than new features: a bad night can lose the t
 
 - **Pictures before a visible UI change.** Show 3 or 4 options as images (sketches or renders)
   with a recommendation, and let the owner pick or combine them. Comments cite the picked picture
-  (`mockups/shots/app/<name>.png`); the mockups folder sits outside the repo.
+  (`mockups/shots/app/<name>.png`); the mockups folder sits outside the repo. Since 2026-12-13 the
+  owner often lets the agent pick ("my pick A" in a commit; the owner's own is "the user's pick").
 - **After building, list the real downsides,** each with a fix. Say which ones you saw in testing
   and which you only reasoned out. Unfixed downsides come back later as bug reports.
 - **One issue at a time, two at the most.** Small steps, each tried at a real table before the
@@ -81,11 +92,15 @@ using it. Reliability matters more than new features: a bad night can lose the t
   attacking: the turn lock, `core/table_net.gd` `act_block`). Outside their turn they can't move,
   attack, cast or Grapple; on it, one Attack action (Extra Attack, Action Surge), one action spell,
   one bonus action. What's locked shows greyed with a lock and the reason. Reactions, saves the
-  DM calls for, initiative and checks stay open, and so does everything to read. Outside a fight
-  the app counts and never stops anyone: a used-up feature shows greyed but stays tappable. The
-  one exception is the DM's **Turns** (the owner, 2026-12-13: "players can always only move on
-  their turn, even in free play"; `walk` in `core/table_net.gd`, `ui/walk_bar.gd`). With Turns
-  on, outside a fight only moves wait: the players move one at a time, and Done passes the move on.
+  DM calls for, initiative and checks stay open, and so does everything to read. A cantrip is the
+  whole action unless a feature lets a cantrip replace an attack (`Play.cantrip_swings`; 2026-12-15):
+  no swing after Fire Bolt, no second cast. Outside a fight the app counts and never stops anyone:
+  a used-up feature shows greyed but stays tappable. A condition still stops you, in a fight or
+  out: Incapacitated, Stunned, Paralyzed, Petrified and Unconscious allow no action, bonus action or
+  reaction (`Play.cant_act`). The one exception to the counting is the DM's **Turns** (the owner,
+  2026-12-13: "players can always only move on their turn, even in free play"; `walk` in
+  `core/table_net.gd`, `ui/walk_bar.gd`). With Turns on, outside a fight only moves wait: the
+  players move one at a time, and Done passes the move on.
   The DM's **Moves: Free | Speed** (the owner, 2026-12-13: "a simple slide toggle, free / speed, and
   it works on either move even if turns is or is not enforced"; `pace` in `core/table_net.gd`): on
   Speed, outside a fight a player moves up to their speed, with the blue squares and Reset as on a
@@ -108,7 +123,41 @@ using it. Reliability matters more than new features: a bad night can lose the t
   without counting feet; in a fight, only a monster's own turn counts its feet.
   The DM has Freeze (every player paused), Turns, +1 attack (Haste, a magic item), and Into / Out
   of the fight on a token. When the dice decide something (hit or miss, a door check), the app
-  ticks the dice's answer and the DM can pick another.
+  ticks the dice's answer and the DM can pick another. A hit, heal, stabilize or revive has an Undo
+  in the DM's History; a heal's also gives the caster back the slot, and the action in the same turn.
+- **The DM's screen follows the night** (the owner's pick C, 2026-12-14, `ui/dm_rail.gd`). On a
+  tablet or computer the DM's buttons stand on a rail down the left, and Prep | Play on the top bar
+  picks which: Prep for setting up, Play for exploring. A fight puts its own set there by itself and
+  gives Prep | Play back when it ends. + Token and Tools are on every set (monsters come in
+  mid-fight, the fog lifts room by room). What isn't on the rail is in •••. A phone, or a window
+  under 700 × 560, keeps the old bar. Pages opened from the rail show one at a time beside it, and
+  whatever else sits there (turn bar, cards, the wizard's hat) keeps clear of it.
+- **The DM prepares each map** (the owner as a DM, 2026-12-13: "linked tables = encounter, loot,
+  npc, etc."), all in `core/map_prep.gd` and never sent. **+ Token** has two tabs, Tokens and
+  Encounters; its "This map" list is the DM's roster. An **encounter** (`ui/enc_place.gd`) is a
+  name, how many of each creature and an area (a room or a box); Bring them in puts them on free
+  squares inside it, at random. A **loot table** (`ui/loot_page.gd`) is rows of what, how many
+  ("2d6", "1") and a chance, or Pick one with weights; it's rolled when its encounter is beaten, or
+  by Roll it now (a chest). Typed names are matched to the app's own items (`core/srd_items.gd`
+  `known()`: "long sword" is Longsword); anything else stays as typed. An **NPC**
+  (`ui/npc_page.gd`) has a stat block (any creature, by name), a mood and notes; Put on the map is
+  the one part the players see (known downside: the token shows the stat block's picture).
+  **Notes** (`ui/map_notes.gd`) are words on the DM's own map ("never shows on players maps at all").
+- **Rewards, then a claim** (`core/rewards.gd`, `core/loot.gd`; the owner's pick D, 2026-12-12). After
+  a fight the DM shares XP and coins and ticks the loot: what the beaten carried, random drops
+  (`data/loot_drops.json`) and the encounters' tables. The players then claim one thing each, on
+  their own turn only; Pass means "not this round"; a round with no claim ends it, and so can the DM.
+- **A closed question passes nothing** (the owner, 2026-12-17: "make sure that nothing like the
+  dice roll input passes a value without intending to"). If a pad or picker is closed (a tap
+  outside, Back, Escape), nothing is sent and nothing stays spent: the slot, scroll, charge, action
+  or reaction goes back (`Play.unspend`, `Play.unroll`, `_cast_undo`). A question that costs
+  something (who a buff is for) is asked before the cost. One exception, the owner's (2026-12-17:
+  "type in the number, send the number to the DM, then close the pad, with the number having been
+  sent"): closing the dice pad with a number typed sends it, as its Send key does.
+- **Back closes what's on top, never the app at a table** (2026-12-14, after Back closed the whole
+  app mid-fight, `ui/back_rule.gd`): a window that answers Back itself, else the top pop-up, else at
+  a table or in a fight nothing (an edge swipe is Back), else the app. A save or an opportunity
+  attack must be answered, so Back leaves it up.
 - **Real dice are always welcome.** Every roll a player makes can be typed in from their own dice
   (`ui/roll_pad.gd`) or rolled by the app. It's each player's setting.
 - **Honest History.** Every roll at a table goes in History with its dice. The DM rolls monsters in
@@ -122,16 +171,36 @@ using it. Reliability matters more than new features: a bad night can lose the t
   the device of whoever acted plays the sound (`core/sfx.gd`).
 - **2014 rules first, 2024 second.** Each character has an edition (`core/edition.gd`, from its
   books or the player's pick), and the DM can lock the table to one. Everything that differs asks
-  `Edition.of(ch)`.
+  `Edition.of(ch)`. A rule that differs is checked against both free texts (SRD 5.1, SRD 5.2), and
+  its comment says which; never assume the years agree (2024's short rest gives back one use of
+  Rage, Channel Divinity, Wild Shape and Second Wind, not all of them; its long rest all hit dice).
 - **Reuse code.** Before writing something new, look for what already does it (the kit, the
   pickers, the cards). Known debt: the sideways map (`ui/map_view.gd`) and the upright phone's
   still map (`ui/map_still.gd`) draw tokens twice, in two ways.
+
+**The week's rhythm** (the owner's, set in the week of 2026-12-14)
+
+- **Saturday to Wednesday: new code.** Features, new rules, shaders, pictures first for anything on
+  screen. Reviews by other AI agents (Antigravity, Codex, and Claude Duet's nightly check of the free
+  rules) check the work; a commit's body says which review it answers.
+- **Thursday and Friday: a freeze, fixes only.** The owner's line (2026-12-14): "A fix is something broken or a
+  rule the app gets wrong. A missing rule waits for Saturday." A Dodge that never ends is a fix;
+  Sneak Attack, which the app never had, is Saturday's (commit bodies say "left for Saturday").
+  Every fix gets a check that fails without it, and its downsides are fixed the same night.
+- **Friday is game night, at 5:30 pm.** The players update from a GitHub release, so one goes out
+  the night before, and a last one from the 3 pm Friday build only if something changed. Nothing is
+  built after that. During the game the owner passes on what the players find and it is logged, not
+  fixed (2026-12-11: "I'm only reporting issues to you, not asking for fixes right now, ok?").
+- **No game, no freeze** (the owner, 2026-12-16: "i doubt that there will be a game on christmas").
+  A copy of your own sits outside the rhythm, but its log still says whether each change is a fix
+  or something new (AGENTS.md): the owner sorts the same way at the merge.
 
 ---
 
 ## 4. Tech and layout
 
-- **Godot 4.7, GL Compatibility renderer** on every platform (phones need it).
+- **Godot 4.8, GL Compatibility renderer** on every platform (phones need it). The project moved
+  from 4.7 on 2026-12-13, and every build since f339be5 is 4.8.
   `run/low_processor_mode=true`: the screen redraws only on change, so call `queue_redraw()`
   after changing what a `_draw()` shows.
 - **Base viewport 412 × 915** (a phone held upright), stretch `canvas_items` and `expand`.
@@ -141,7 +210,8 @@ using it. Reliability matters more than new features: a bad night can lose the t
   `K.icon`. They use one panel shader (`ui/panel.gdshader`) and free OFL fonts (`fonts/`).
   Icons come from `fonts/AppIcons.ttf`, mapped in `ui/icons.gd`, which
   `tools/make_icons.py` generates.
-- **Themes** (`ui/themes.gd`): ten art themes, picked per character (`display.theme`). A theme is
+- **Themes** (`ui/themes.gd`): ten art themes, picked per character (`display.theme`); the DM's
+  profile picks from four (`DM_IDS`: Obsidian and three of its own). A theme is
   colours, fonts (`t.fh` headings, `t.fb` body, `t.fn` numbers) and panel styles. Use the theme's
   colours, never fixed ones, except where colour carries meaning: blue is a player's reach area,
   orange a monster's, the DM's walls amber, `hit_col()` and `dmg_col()` for to-hit and damage.
@@ -152,12 +222,12 @@ using it. Reliability matters more than new features: a bad night can lose the t
 
 | File | Lines | What |
 |---|---|---|
-| `ui/sheet.gd` | ~4400 | The sheet: tabs, rolls (`_d20`, `rail_attack`, `_damage_roll`), toasts, casting |
-| `ui/map_view.gd` | ~4300 | The battle map, sideways or tablet: tokens, drag, reach, opportunity attacks, the DM's tools on the map |
-| `core/table_net.gd` | ~3800 | Play together: finding, joining, every message, the fight, History |
-| `ui/turn_ui.gd` | ~2000 | The turn order, the initiative card, your turn's strip (Action, Bonus, Move, Reaction, End turn) |
-| `core/walls.gd` | ~1600 | Walls, doors, windows, rooms, fog and light, paths round walls |
-| `ui/dm_card.gd` | ~1400 | The DM's monster card: HP, attacks, Roll or I rolled, Send |
+| `ui/sheet.gd` | ~6100 | The sheet: tabs, rolls (`_d20`, `rail_attack`, `_damage_roll`), toasts, casting, Smite |
+| `ui/map_view.gd` | ~5700 | The battle map, sideways or tablet: tokens, drag, reach, opportunity attacks, the DM's tools and rail on the map |
+| `core/table_net.gd` | ~6100 | Play together: finding, joining, every message, the fight, the turn lock, the loot claim, History |
+| `ui/turn_ui.gd` | ~3000 | The turn order, the initiative card, your turn's strip (Action, Bonus, Move, Reaction, End turn), Help, Stabilize, revive |
+| `core/walls.gd` | ~1900 | Walls, doors, windows, rooms, fog (Explore too) and light, paths round walls |
+| `ui/dm_card.gd` | ~2100 | The DM's monster card: HP, attacks, Roll or I rolled, Send; an NPC's box; Bring back |
 
 **Other files worth knowing**
 
@@ -172,15 +242,33 @@ using it. Reliability matters more than new features: a bad night can lose the t
 - **Map:** `ui/map_still.gd` and `ui/table_map.gd` (the upright phone), `ui/area_place.gd`
   (area spells), `ui/dm_strip.gd` (the DM's drawing tools), `ui/map_menu.gd` (hold or
   right-click menus), `ui/fx/` (spell and attack effect shaders, see `ui/fx/EFFECTS.md`).
+  **Explore** (the DM's idea, 2026-12-14; `core/walls.gd` `lift`): the map starts fogged and the host
+  lifts it where the players' tokens see, past walls, in the dark only by a light or their
+  darkvision. What was seen stays (`rec.seen`) in grey, with no monsters. Fog areas limit it to where
+  the DM draws them.
 - **Cards over every screen:** `ui/hit_card.gd`, `ui/target_pick.gd`, `ui/heal_pick.gd`,
   `ui/opp_card.gd`, `ui/save_ask.gd`, `ui/save_call.gd`, `ui/door_card.gd`,
   `ui/familiar_note.gd`.
+- **The DM's side:** `ui/dm_rail.gd` (the rail), `core/map_prep.gd` (a map's roster, encounters,
+  loot tables, NPCs, notes) with its pages `ui/enc_place.gd`, `ui/loot_page.gd`, `ui/npc_page.gd`,
+  `ui/map_notes.gd`; `ui/fight_pick.gd` and `ui/fight_chips.gd` (where a fight is, the party
+  split); `ui/walk_bar.gd` (Turns); `core/rewards.gd`, `core/loot.gd`, `ui/rewards_log.gd`,
+  `ui/reward_card.gd`, `ui/loot_strip.gd` (XP, coins and the claim); `ui/tour.gd` (the intro tour:
+  parts for the player's list, sheet and map, and the DM's list, home and map; a control is marked
+  where it's built, `K.tour`, so a new DM button wants its step checked).
+- **Rules at play time:** `core/play.gd`, `core/item_play.gd`, `core/item_spells.gd`,
+  `core/item_rules.gd` (section 5), `core/spell_list.gd` (adding spells by class), `core/area.gd`
+  (an area spell's reach), `core/steed.gd`.
+- **Presses and Back:** `ui/back_rule.gd` (the phone's Back), `ui/press_watch.gd` (hears every
+  press before any control, so a floating list can close on a tap elsewhere), `core/backup.gd`
+  (copies of characters, section 5).
 - **Monsters:** `core/monsters.gd` reads `data/srd_monsters.json` (2014) or
   `data/srd_monsters_2024.json` (2024) plus the DM's own
   `Documents/CharacterCompanion/Monsters/monsters.json`, with pictures beside it. The map's
   monsters follow the table's rules (2014 when it's "each sheet's own"); a player's own (Wild
   Shape) follow their sheet's year.
-  `core/token_copy.gd` copies a token at full HP.
+  `core/token_copy.gd` copies a token at full HP. `core/monster_names.gd` gives each monster the
+  DM places a name from our own list ("Kenny (Bandit)").
 - **Wizard:** see section 8.
 
 ---
@@ -195,18 +283,32 @@ rename) and keep a `.bak`. The top level:
 - `features`, `modifiers` (D&D Beyond's model: bonuses, proficiencies, sets), `items`,
   `currency`, `spells`, `spellSlots` (`standard`, `pact`), `resources`, `text`
 - `state`: play-time state (`damage`, `tempHp`, `conditions`, `deathSaves`, `effects`,
-  `inspiration`, uses spent, the one-roll advantage, Wild Shape…). Refresh keeps it.
+  `inspiration`, uses spent, the one-roll advantage, Wild Shape, `itemsOn`, `turnAt` (the last
+  turn's key), `healSpent`…). Refresh keeps it.
 - `display.theme`: kept on re-import
 - `meta`: `rules` ("2014" or "2024"), `rulesSet` (the player picked it), `source`,
   `warnings` (what a PDF import couldn't explain)
-- `maps`: the character's saved battle maps
+- `maps`: the character's saved battle maps. A **map's record** has the picture's file name, the
+  grid, `tokens`, the walls, doors and rooms (`core/walls.gd`), Explore's `explore`, `seen` and
+  `fog_areas`, and the DM's own lists (`core/map_prep.gd`): `roster`, `encounters`, `loot`, `npcs`,
+  `dm_notes`: those five are `MP.DM_ONLY` (section 2). The DM's profile keeps its maps the same
+  way, in `user://dm.json`.
 - `ddbBase`: the last download's gear, so Refresh can tell the player's changes from D&D Beyond's
 
 **Data files** (`data/`): `srd_monsters.json`, `srd_monsters_2024.json`, `srd_spells.json`,
-`srd_magic_items.json` (SRD 5.1 and 5.2, made by
-`tools/srd_*.py`), `checks.json` (skill checks: ability, DC, cost, effect) and `in_app.json`
+`srd_magic_items.json`, `srd_classes.json` (SRD 5.1 and 5.2, made by
+`tools/srd_*.py`), `checks.json` (skill checks: ability, DC, cost, effect), `loot_drops.json` (the
+random drops of a loot claim) and `in_app.json`
 (what a spell does on the map, e.g. Misty Step teleports 30 ft). The DM's or player's own
 `in_app.json` and `monsters.json` add to them, for homebrew the public app can't carry.
+
+**Fixing the free rules' data.** Open5e and 5e-bits are wrong in places (2026-12-17's sweeps of every
+spell, monster and item found many). Fix a number in the tool that writes the file, in its `FIXES`
+table (`tools/srd_spells.py`, `tools/srd_monsters.py`; the classes' is `FIX` in
+`tools/srd_classes.py`), with the SRD's own words in a comment, so a fresh fetch keeps it, and make
+the same change in the JSON. Magic items are fixed as they load, in `core/srd_items.gd` (`_fixed`,
+`ATTUNE_FIX`, `HEALING_2024`). Each fix has a check in `tests/srd_fixes_check.gd` that fails without
+it (2026-12-17: the 2014 Cult Fanatic has 33 HP, not 22).
 
 **What an item does in play** lives in `core/item_rules.gd`, by rules year (`WORN`: modifiers
 while worn and attuned; `PICKS`: a damage type the DM picks). It's worked out with the sheet
@@ -227,12 +329,18 @@ Spells cast from items (wands, staffs, rings, scrolls) are `core/item_spells.gd`
 checked against every item's text): the turn's Cast a spell (FROM YOUR ITEMS), Use an object and
 the item's card cast them through `sheet.gd cast_from_item`, which adds the free rules' spell to the
 character's spells for the cast only (`item: {…}`: its DC, attack bonus, charges) and runs `_cast`.
-A spell with `item` is never the character's own: skip it in lists of their spells.
+A spell with `item` is never the character's own: skip it in lists of their spells. A Spell Scroll
+reads only if its spell is on one of the character's classes' lists (`ItemSpells.scroll_class`; an
+Eldritch Knight or Arcane Trickster reads the wizard's), and its check uses that class's ability. A
+to-hit pad closed on an item's spell gives the scroll or the charges back (`ItemSpells.unspend`).
 What a spell does to its targets (Bless, Shield of Faith, Haste, Mage Armor, Aid…) is the "buff"
-verb in `data/in_app.json`, by year: the sheet's `_buff_cast` asks who it's for, puts it on you
+verb in `data/in_app.json`, by year: the sheet's `_buff_cast` asks who it's for (`_buff_ask`, before
+the slot, the action or your old concentration is spent), puts it on you
 (`ItemPlay.add_spell`, SPELLS ON YOU in Status) or sends it to a player's device
 (`TableNet.send_buff`), which builds it from its own file and rules year; the caster's
-concentration ending ends it everywhere (`_conc_watch`, `buff_end`). New effects: data first.
+concentration ending ends it everywhere (`_conc_watch`, `buff_end`); so does a rest (a long one
+any spell, a short one a spell of an hour or less, `Play._rest_conc`). Bless's d4 (and Heroism's)
+reaches every save, the DM's calls and death saves too. New effects: data first.
 "save_cond" (Hold Person…) puts a condition on the creature that fails the save (the DM's card,
 `hit_card.gd _cond_apply`; off with `spell_end`). "steed" is Find Steed (`core/steed.gd`): its token
 is a summon with `steed: true` (a creature: monsters can attack it, `_is_monster` is false for any
@@ -247,7 +355,13 @@ token with `of`), ridden through a "mount" record in `state.itemsOn`, followed b
   else's table), in `Documents/Companion/`, named like `2026-12-11 19-30 Morrow's table.jsonl`.
   File names have no `:`, because Windows forbids it.
 - **Map photos:** `Documents/CharacterCompanion/Maps`. Android lets the app write there, but not
-  into Pictures or DCIM.
+  into Pictures or DCIM. A map that arrives goes into the app's own folder when Documents won't
+  take it (an old install's file of that name, 2026-12-14: `write_received` in `core/map_photo.gd`).
+- **Copies of characters** (the owner's pick A, 2026-12-14, `core/backup.gd`): every save also
+  writes the character, its portrait and the DM's maps list to `Documents/CharacterCompanion/
+  Characters`, which an uninstall leaves behind. An empty list after a fresh install offers them
+  back (Bring them back or Start fresh); an older copy is moved to `Earlier`, never written over.
+  Android 11 and later need "All files access" on to see them.
 
 ---
 
@@ -261,7 +375,8 @@ Don't roll a d20 for a player anywhere else.
 - `d20_effects` collects what changes the roll:
   - **conditions:** Poisoned, Prone, Restrained, Blinded, Invisible…
   - **exhaustion:** 2014 gives disadvantage on checks, and on attacks and saves from level 3;
-    2024 takes 2 off every d20 per level, as `minus`
+    2024 takes 2 off every d20 per level, as `minus` (`minus_why` says what: Exhaustion, or Raise
+    Dead's 4 off after a return from the dead). The DM's calls for saves and death saves take it too
   - **effects:** Rage and other toggles
   - **the one-roll advantage or disadvantage** (used up by this roll), the roll's own asked-for
     mode, and the target's conditions (`more`, from `core/attack_mode.gd`)
@@ -272,7 +387,10 @@ Don't roll a d20 for a player anywhere else.
 **The sheet's `_d20(kind, ab, bonus, title, extra, more)`** (`ui/sheet.gd`) wraps it.
 
 - With real dice on (Settings → Dice), `RollPad.ask` opens a number pad. It accepts only what the
-  dice can show (1 to 20 for a d20, never 0) and adds the bonus itself.
+  dice can show (1 to 20 for a d20, never 0) and adds the bonus itself. Its big key is **Send**
+  (a paper plane; it said OK until 2026-12-17, the owner's pick B of the options): it sends the
+  number and closes. Closing any other way with a number typed sends it too; with none, or an
+  impossible one, it cancels (section 3, "A closed question passes nothing").
 - It returns `[text, total, d, lines]`. The text reads "d20 (14) + 5 = 19", or "your d20 (14)…" for
   real dice, with "natural 20!" or "natural 1" added.
 - A 20 or a 1 plays a sound (`core/sfx.gd`). On an attack, the sound waits until the hit lands
@@ -283,12 +401,13 @@ Don't roll a d20 for a player anywhere else.
 
 1. Pick a target (`ui/target_pick.gd`: nearest first, those in reach or range outlined).
 2. Roll to hit: `_hit_roll` → `_d20("attack", …)`.
-3. **A natural 1** misses on the player's own device and is never sent.
+3. **A natural 1** misses on the player's own device and is never sent (a spell attack's too).
 4. Otherwise roll damage with `_damage_roll(a, crit)`. It reads the first `NdM ± K` in the
    weapon's damage, and **a critical hit doubles the dice**, not the bonus. Weapon riders roll
-   after it.
+   after it (`_rider_roll`), and after a melee hit Divine Smite is asked (below).
 5. `_send_attack` sends `{roll, dmg, type, crit, rolls…}` to the DM, **only when the damage is
-   over 0 and there's a target.**
+   over 0 (or a failed save puts a condition on them) and there's a target.** If the to-hit pad was
+   closed, nothing is sent and the cost is given back.
 6. The DM's device (`ui/hit_card.gd player_attack`) compares the roll with the monster's AC and
    applies its resistances (`after_defences`). It shows "It hits" or "It misses" with the dice's
    answer ticked, and the DM decides.
@@ -296,10 +415,9 @@ Don't roll a d20 for a player anywhere else.
 The roll's message shows **"to-hit / damage"** as one big number pair, in two colours
 (`hit_col()`, `dmg_col()`), so the two are never mixed up.
 
-**Known weak spot:** a weapon whose damage has no dice the app can read (blank, "—") rolls 0
-damage, and the message shows "17 / 0". A player once reported seeing "a 0" after a to-hit roll.
-This is the likely cause, but it isn't confirmed. Better text there ("no damage dice on the
-sheet") is on the list.
+**Weak spot, said since 2026-12-13:** a weapon whose damage has no dice the app can read (blank,
+"—") does 0 damage and sends nothing. A player once saw "a 0" after a to-hit roll; the message now
+says "no damage dice on the sheet for <weapon>", and a flat number (a Blowgun's 1 + DEX) is summed.
 
 **The other rolls**
 
@@ -321,6 +439,25 @@ sheet") is on the list.
 - **`tests/dice_check.gd`** rolls thousands of every die and fails if any is lopsided or stuck
   (Godot's `randi_range` is PCG32, seeded fresh at every start).
 
+**Rules that change a roll or what it does** (both years; each comment cites SRD 5.1 or 5.2)
+
+- **Saves:** Unconscious, Paralyzed, Petrified and Stunned make a STR or DEX save fail by itself (no
+  pad; History says why). Restrained starts DEX saves at disadvantage. Bless's d4 counts on every
+  save. Concentration is saved for each hit. At 0 HP, damage all taken by temporary HP is still a
+  failed death save. Resistance, then vulnerability: both count.
+- **Initiative:** 2014 Jack of All Trades adds half proficiency; 2024 Incapacitated gives
+  disadvantage; real dice take the same minus and advantage as the app's roll.
+- **Attacks:** a spell attack's natural 20 doubles its dice and goes to the DM as a critical.
+  Scorching Ray sends each ray on its own roll (a row each on the DM's card). Hex, and 2024's
+  Hunter's Mark, add to spell attacks too. **Reckless Attack** gives advantage on Strength attacks
+  (2014: melee only) and ends at the start of your next turn; the turn bar then asks "Attack
+  recklessly again this turn?" (Keep it or Drop it). Rage ends at 0 HP.
+- **Divine Smite** (`Play.smite_*`, `sheet.gd _smite`): asked after a melee weapon hit's damage, a
+  chip for each slot level it can spend (2024: Free too, once a long rest) and No smite. At a table
+  it waits for the DM's device to say the swing hit, then goes to the one it hit as its own radiant
+  damage. Not asked for a thrown weapon past its reach. 2014: a slot, no action; 2024: the spell, a
+  bonus action. Doubled on a critical hit.
+
 **Planned:** 3D physics dice for every roll, our own Godot 4 code and meshes (no copied models,
 art or code). They should replace the plain roll message while keeping the same results path.
 
@@ -331,8 +468,10 @@ art or code). They should replace the plain roll message while keeping the same 
 - **Finding:** a joining device asks "who's hosting?" by UDP broadcast on port **47231** every
   second, and hosts answer on **47233**. Android needs the multicast lock: the
   `change_wifi_multicast_state` permission, and Godot takes the lock.
-- **Playing:** TCP on **47232**, one JSON message per line, a ping every 3 s (a sleeping device is
-  noticed within about 12 s). The message list is at the top of `core/table_net.gd`.
+- **Playing:** TCP on **47232**, one JSON message per line, a ping every 3 s (a guest gives up a
+  quiet host after 12 s, the host a quiet guest after 15 s). The message list is at the top of
+  `core/table_net.gd`. A message name may already be taken: search for it before adding one. The
+  address box takes a number or a name (a Tailscale name works), for playing from another city.
 - **The host is the authority** for the map and tokens. A guest moves only its own token.
 - **The DM** may be the host, or join someone else's table "as DM". `dm_device()` and `is_dm()`
   say who it is. Don't assume the DM is the host.
@@ -341,14 +480,49 @@ art or code). They should replace the plain roll message while keeping the same 
     there (`take_hit`), with resistances, temp HP and concentration worked out on that device.
   - Monsters' HP lives on **the DM's device**.
   - The fight (`core/fight.gd`: round, whose turn, initiatives, conditions) is plain data. It
-    changes through `fight_op` (ops: start, end, next, init, order, cond, remove, sheet_conds,
-    reacted), checked in `_fight_apply` (most need the DM, some only
-    the entry's own player), and is sent whole after every change.
+    changes through `fight_op` (ops such as start, end, swap, next, init, order, cond, help,
+    reacted, remove, join, sheet_conds: the `match` in `_fight_apply_one`), checked in
+    `_fight_apply` (most need the DM, some only the entry's own player), and is sent whole after
+    every change. The fights that wait (the party split) are `held`; a few ops reach a waiting
+    fight too (`HELD_OPS`).
 - **Away and back:** Android pauses an app in the background, so a device says "away" as it goes
   and "here" when it's back. The host keeps an away player's token (marked), and a device let in
-  before comes straight back in. `ui/table_banner.gd` shows what happened.
+  before comes straight back in. `ui/table_banner.gd` shows what happened. A guest's seat is kept
+  (each minute, and as it goes to the background): if the app restarts within the hour, opening
+  that character goes back to the table by itself, for a minute at most. Leaving forgets it.
+- **What waits for a sleeping phone.** A device that said "away" (or went quiet past 15 s) gets
+  these when it's back, in order: notes, buffs, hits, heals and their Undo, a fight's conditions,
+  Help, stabilize and revive (`_relay_or_wait`). A new message that changes a player's sheet must
+  wait there too, or the DM's card says Sent and the sheet never knew (2026-12-17: a phone asleep
+  past 15 s lost a goblin's 7).
+- **The fight survives the app closing** (2026-12-14: Android closed the host's app and the fight
+  was gone). The host writes the fight, the waiting fights, Turns, Speed and History to
+  `user://table_fight.json` on every change, under the map the fight began on. Hosting that map
+  again asks "Pick it up?" (`fight_saved`): Pick it up keeps a spot for players not back yet. A
+  fight that ends takes its save with it.
 - **History:** `log_put({"k": …, …})` adds a line. The host keeps the list, passes it on, and
-  writes the `.jsonl` file. Only the DM can Undo.
+  writes the `.jsonl` file. Only the DM can Undo. A heal's line keeps the caster's device, so its
+  Undo (`heal_back`) gives back the slot and the turn's action (`state.healSpent`, the last 10).
+- **Fight rules the table keeps** (both years):
+  - **Conditions:** Grappled, Restrained, Paralyzed, Petrified, Unconscious (and 2014 Stunned) make
+    speed 0: the Move tile, the lit squares and a dragged token stop and say why. 0 HP is
+    Unconscious and Prone: a heal ends the Unconscious, a long rest the Prone, and there's no long
+    rest at 0 HP. Dodge ends when you're Incapacitated, can't move or are down.
+  - **Reactions:** one a round. It's spent in the fight it was spent in (`reaction_spent`) and comes
+    back on your turn. None for someone at 0 HP, and no Shield, Uncanny Dodge or Parry against a
+    trap or a fall (no attack). An opportunity attack isn't offered against an invisible creature,
+    from a blinded one, or (2014) against a Friendly or Indifferent NPC leaving.
+  - **Help** gives an ally advantage on a coming attack or check; it's kept in the fight until the
+    helper's next turn and used up by the roll it counts for. **Stabilize** (Medicine, DC 10,
+    beside you) and **Spare the Dying** (in its reach) make a downed player Stable on their own
+    phone: no more death saves, still 0 HP.
+  - **Back from the dead:** a heal does nothing to the dead (History says "no effect"). Revivify,
+    Raise Dead, Resurrection and True Resurrection, cast from the sheet, list who's dead in a
+    touch's reach (Revivify: within 10 rounds) and aren't cast with nobody; the DM's card has Bring
+    back. Raise Dead and Resurrection leave -4 on d20 tests.
+  - **Counting:** an area spell's range uses the table's count (a diagonal step is one square,
+    `core/area.gd feet_from`); a Large body takes each square's step round walls; a dragged token
+    stays on the grid.
 
 ---
 
@@ -391,9 +565,12 @@ art or code). They should replace the plain roll message while keeping the same 
 - **`tests/all.sh`** runs every headless check in parallel (`tests/all.sh move hit` runs only
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
-  commit: every check that ran must pass (skipped ones say why).
-- **Table checks shift every port by `CC_TABLE_PORTS`** (100 to 870). A test once joined the
-  owner's live table, so never run a table check without it.
+  commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
+  status (section 12). There are 78 checks now (the `CMD[...]` lines of `tests/all.sh`).
+- **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about
+  -19100 to -19900: 20,000 down, below the ports Linux lends to outgoing connections, which a
+  browser once held). A test once joined the owner's live table, so never run a table check
+  without it.
 - **Two-device checks** start a host and a guest on 127.0.0.1 (`CC_TABLE_ASK`).
 - **The test character.** The owner's is a D&D Beyond download kept out of the repo
   (`../samples/`: book text and account details), so use one of your own:
@@ -401,16 +578,22 @@ art or code). They should replace the plain roll message while keeping the same 
   app by link or PDF, then take `<id>.dndv.json` from its characters folder: on Windows
   `%APPDATA%\Godot\app_userdata\Character Companion\characters\`, on Linux
   `~/.local/share/godot/app_userdata/Character Companion/characters/`) or D&D Beyond's JSON.
-  `tests/test_char.gd` reads either. With it, 29 of the 38 checks run. The other 9 test the
+  `tests/test_char.gd` reads either. With it, 69 of the 78 checks run. The other 9 test the
   owner's character's own features and numbers, or D&D Beyond's PDFs, and say "skip" with the
-  reason. Without any character, 17 run.
-- **What you need:** `godot` (4.7) on the PATH, and bash (Linux, macOS, or Git Bash or WSL on
+  reason. Without any character, 55 run. (Counted from the `NEED` lists in `all.sh`.)
+- **What you need:** `godot` (4.8) on the PATH, and bash (Linux, macOS, or Git Bash or WSL on
   Windows). In a fresh copy, run `godot --headless --path . --import` once first, so the fonts
   and pictures are imported.
 - **`tests/render_*.gd`** make pictures of screens and need a window (or an offscreen X server
   when the screen is locked). Use them for the option pictures and to check a change looks right.
   "Lambda capture freed" errors in renders come from the render scripts and are harmless.
 - **`*_live.gd`** checks use the internet or a real agent account. Run them only when asked.
+- **A fix gets a check that fails without it.** Put the old code back and run the check: commit
+  messages say "each failing without its fix". A check that passes on the old code tests nothing
+  (2026-12-14: `map_notes_check` had no note left to press). A rule the SRD check found wrong goes
+  in `tests/srd_fixes_check.gd`. A new check needs its line in `tests/all.sh` (and a `NEED` entry if
+  it needs a character) and its `.uid`. A check's presses go through the window in the root's own
+  units: the window's are stretched, and a press once landed beside the note it aimed at.
 - **Clean up** after tests: temp folders, background processes. `all.sh` removes its own.
 
 ---
@@ -422,13 +605,18 @@ art or code). They should replace the plain roll message while keeping the same 
   `CREDITS.md`, and leave out `tests/` and `tools/`. The Android signing details live in
   `.godot/`, which isn't committed.
 - **`build_stamp.json`** holds the build's date and time, written at build time and committed with
-  it. Settings shows it, and the update check compares it.
+  it. Settings shows it, and the update check compares it. Each build is a commit of its own that
+  changes only this file ("Build 2026-12-17 19:27"), so the log shows what a build holds. Builds are
+  Godot 4.8 since f339be5 (2026-12-13).
 - **Releases** on GitHub are tagged `build-YYYY-MM-DD-HHMM`, with fixed file names
   (`CharacterCompanion.apk`, `CharacterCompanion-Windows.zip`, `CharacterCompanion-Linux.zip`),
   so `releases/latest/download/<name>` always works. `core/update.gd` checks for a newer one at
-  most twice a day.
+  most twice a day, so a release must be out the night before a game, not that afternoon (section 3).
 - **Android:** the app never asks to install apps itself (no `REQUEST_INSTALL_PACKAGES`, which
-  Play Protect flags). The APK downloads to Download/ and the player taps it.
+  Play Protect flags). The APK downloads to Download/ and the player taps it. It does ask for "All
+  files access" (`manage_external_storage`), for the copies of characters (section 5). **Never
+  install your own build over a player's app:** it's signed with a different key, so Android asks
+  to uninstall the app first, and the characters on it can be lost. Use the desktop build.
 - **Windows** builds aren't signed (SmartScreen warns once).
 - **Public releases never contain `samples/` or `packs/`.** The owner's own devices get local
   builds with the wizard pack.
@@ -445,10 +633,14 @@ art or code). They should replace the plain roll message while keeping the same 
 - **Comments say why**, in plain sentences. Example: "q.foe_id is me, whose reach it is: aimed
   there, the 2026-12-11 test's opportunity attack went at Kheldar himself". The past bug is the
   reason the line exists.
-- **`.uid` files are committed** with their scripts (Godot 4.4+).
+- **`.uid` files are committed** with their scripts (Godot 4.4+). A new script without its `.uid`
+  gets one at the next import, so commit it then.
+- **Numbers from JSON are floats** (a saved `2` comes back `2.0`), in files and in table messages.
+  Compare with `int()`, and show with `U.ns(v)` (`core/util.gd`, no ".0").
 - **Test hooks are environment variables** starting with `CC_` (`CC_TABLE_PORTS`, `CC_TABLE_CFG`,
   `CC_HISTORY_DIR`, `CC_AGENT_CFG`, …), never test-only branches in the UI.
-- **Commit messages** say what changed for the player, in plain words.
+- **Commit messages** say what changed for the player, in plain words. A fix's says which rule or
+  review it answers and which check fails without it.
 
 ---
 
@@ -460,12 +652,35 @@ art or code). They should replace the plain roll message while keeping the same 
   top. Reach areas follow the reachable squares' edge, not a rectangle.
 - **A guest's view of tokens is the host's copy.** Change a token through `table_net`, never only
   locally.
+- **A DM at someone else's table is a second device.** It sends the map up and gets it back from
+  the host, so whatever the host rebuilds or drops, the DM's device must keep: the host once dropped
+  a new NPC token's `npc` and an encounter's mark, and a DM's loot tables went out to the players.
+  Try each DM feature as a guest too. An erased key isn't sent, so the host kept the old stat
+  block's HP (2026-12-15): send the new value.
+- **The two maps are two copies.** The upright phone's `ui/map_still.gd` repeats what
+  `ui/map_view.gd` does for tokens: on 2026-12-16 it showed initials, not faces, and a dead player
+  looked alive; on 2026-12-17 it counted range its old way. Change both, or the shared function
+  (`core/area.gd feet_from`).
+- **A closed pad that keeps the cost** or still sends a value turned up again and again on
+  2026-12-17 (a spell's to-hit pad, Find Steed's attack, a thrown net, a buff's "who?"). Section 3.
+- **A press can land on something you can't see.** A transparent control still takes a press: a
+  note's words, a card still flying in (a familiar's note), a label in the bar's empty middle. A card
+  that is only words lets presses through (`_let_through`); one not yet shown takes none (`_hush`),
+  so don't start its fade-in from `_ready`.
 - **Android:**
   - It pauses the app in the background, so nothing runs there; send "away" first.
   - Use the multicast lock for discovery.
   - Write only to Documents or Download.
   - The keyboard covers the bottom of the screen: lift panels with text boxes.
   - A phone held upright has no live map, only `ui/map_still.gd`.
+  - Android 16 sends each Back twice in one frame (the tablet's 15 sends one): each handler takes the
+    first (`BackRule.once`).
+  - Coming back to the app runs your code inside a notification: a redraw done then once left the
+    list grey. Defer it (`call_deferred`).
+  - A phone's Display size setting changes the dots per inch it reports, so don't measure inches
+    from them: use `U.is_tablet`.
+  - A new install can't write over an old install's files in Documents: use the app's own folder
+    (`write_received`).
 - **Windows:** no `:` in file names. Paths come from `OS.get_system_dir`.
 - **`Edition.lock` is a static var** for the whole device while at a locked table. Use
   `Edition.own(ch)` for the sheet's own edition.
@@ -478,13 +693,27 @@ art or code). They should replace the plain roll message while keeping the same 
 - **A sheet's `rebuild()` (through `_changed()`) frees all its children:** its overlay with any
   open window, and its timers. While a window stays open, save with `_changed_quiet()` and redraw
   when it closes (`ui/level_up.gd`). Make a timer again in `rebuild()`, or check it's still valid.
-- **The SRD data from 5e-bits can be wrong:** the 2014 Warlock's invocations were off by one at
-  levels 4 and 6 (D&D Beyond showed 2 at level 4). Check a number against a real character
-  before trusting it; fix it in the builder (`tools/srd_classes.py` FIX), not in the JSON.
+- **The SRD data from 5e-bits and Open5e can be wrong:** the 2014 Warlock's invocations were off by
+  one at levels 4 and 6 (D&D Beyond showed 2 at level 4); a monster's AC came from the first armour
+  entry; a spell's higher-level dice were missing. Check a number against a real character or the
+  SRD's text; fix it in the builder (`tools/srd_classes.py` FIX, the `FIXES` of `tools/srd_spells.py`
+  and `tools/srd_monsters.py`), not only in the JSON.
+- **Numbers from JSON are floats.** A round saved as `2` came back `2.0`, so the DM's "+1 attack"
+  never reached a phone, and charges spent in the app came back as `0.0` after a Refresh. Compare
+  with `int()`, and show with `U.ns()` (2026-12-14 and 2026-12-17).
+- **Caches keyed too narrowly.** The turn's attack count was cached by character id alone, so a level
+  up to 5 in the middle of a session kept one attack. Key a cache on everything the value depends on.
+- **Commit on `all.sh`'s own exit status,** never on its output piped through `grep` or `tail`: the
+  pipe's status is `tail`'s, so a failing check still commits (2026-12-13: `cc0011d` went in with
+  `dm_column` failing). Write `tests/all.sh > /tmp/x.log 2>&1 && git commit …`, then read the log.
 - **A check run straight from `godot` uses the app's own data and wizard:** a tap on "Fill in with
   the wizard" sent a real question to the laptop's wizard and left a chat folder in user://
   (2026-12-12). Run checks through `tests/all.sh <name>`, which gives each its own HOME and
-  `CC_AGENT_CFG`; a check that taps the wizard refuses to run without them.
+  `CC_AGENT_CFG`; a check that taps the wizard refuses to run without them. If you must run one by
+  hand, set `HOME`, `XDG_DATA_HOME` and `XDG_CONFIG_HOME` to folders inside `/tmp` first (and
+  `CC_AGENT_CFG`, `CC_AGENT_FILES`; a table check also `CC_TABLE_PORTS`), as `all.sh` does. Without
+  them a check writes into the real `user://` and Documents: one put a guest's map in the real
+  Documents (2026-12-10), and a review's check overwrote the real `dm.json` (2026-12-15).
 
 ---
 
@@ -494,23 +723,30 @@ art or code). They should replace the plain roll message while keeping the same 
   the legal ground rules and engine maths still hold), the character format, play together, and
   agent tools notes.
 - `../mockups/shots/app/`: every option picture the comments cite.
-- `../TASKLIST.md`: the to-do list.
+- `../TASKLIST.md`: the to-do list. What waits for Saturday is marked "SATURDAY" with its date.
 - `../viewer/index.html`: the HTML viewer that `engine.gd` and `import_ddb.gd` were ported from.
 - `../samples/`: test characters.
 
-The README's developer list dates from early December. Where it and this file differ, this file
-is newer.
+The README's "Where things are" lists every file and what it's for. Where it and this file differ,
+the code is right: fix both.
 
 ---
 
-## 14. What's next (as of 2026-12-12)
+## 14. What's next (as of 2026-12-17)
 
-The owner picks the order, one or two at a time, pictures first:
+The owner picks the order, one or two at a time, pictures first. Built since the last list: enemy
+names, the intro tour, the hatched risk areas, the party split, the DM's rail, Explore's fog.
 
-- **Enemy names:** each unnamed monster gets a random name from our own list ("Kenny (Bandit)"),
-  with no names from books, films or games. The token's number then means only the turn order.
-- **An intro walkthrough,** one for players and one for the DM, that can be started again from
-  the menu.
-- **Hatched "risk" areas** showing where moving would draw an opportunity attack.
-- **3D dice,** a proper Gear tab, splitting the party into groups with their own maps, more DM
-  tools (fog, light, reveal room), time of day and weather, picture handouts, more spell effects.
+**Saturday 2026-12-19** picks up what waited for the freeze (section 3, the week's rhythm):
+
+- **Rules the app never had:** Sneak Attack, Evasion, Monk's Martial Arts, a Champion's Improved
+  Critical, and the like (class features that change a number).
+- **Rider damage sent by type:** a rider's dice (Hex, Hunter's Mark, Flame Tongue) are added to the
+  attack's damage and go in its type, so resistance to just one of the two types is wrong.
+- **2014 monsters' riders:** the save-for-half poison and the condition DCs the data lacks.
+- **A game clock for the DM** (the owner's pick A): the day and time on the DM's bar, a round adding
+  six seconds, so effects end on time between fights and Revivify's minute is checked.
+- **Spell materials** (the owner's pick C): a DM setting for costly materials, with gems in the loot.
+
+**After that:** 3D dice, time of day and weather, picture handouts, more spell effects, and a way to
+play over the internet (today: the Wi-Fi, or a typed address or Tailscale name).

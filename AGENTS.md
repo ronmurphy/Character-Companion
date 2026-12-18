@@ -7,7 +7,8 @@ issue at a time), how the dice and the table work, and the traps we've already f
 
 ## Sending changes
 
-Everything comes in as a pull request, and the owner's agent reviews it before anything is merged.
+Everything comes in as a pull request, or as a copy handed back (the next section), and the owner's
+agent reviews it before anything is merged.
 
 1. **Start a branch of your own** from the branch the owner builds from: `friday-prep` for now.
    `main` is older.
@@ -22,6 +23,50 @@ Everything comes in as a pull request, and the owner's agent reviews it before a
 5. **Never push to `main` or `friday-prep`,** and never force-push someone else's branch.
 6. **Never commit** `samples/`, `packs/`, builds, keys, or text from D&D books outside the free
    rules (SRD 5.1 and 5.2).
+
+## Working from your own copy, without git
+
+Some of the group would rather work on a copy of their own for a while and hand it back, instead
+of sending pull requests: Gabe's week with Codex, from Friday 2026-12-18, is the first. The owner's
+agent then compares the copy with the code it started from and merges the best of both. That works
+when the start is known and every change is easy to find, so:
+
+**Starting**
+1. Take the code from a release. On the [Releases](https://github.com/ronmurphy/Character-Companion/releases)
+   page, open the build you start from and download **Source code (zip)** under Assets. Its tag (like
+   `build-2026-12-18-1500`) is the exact code in that build. Write the tag at the top of your log (below).
+2. Unzip it into a folder of its own and open the folder in **Godot 4.8**, the version the builds use.
+3. `samples/` and `packs/` aren't in it (they're never published). Checks that need the owner's
+   character say "skip"; use your own character file with `CC_SAMPLE=` (MUST_KNOW.md, section 9).
+
+**While you work**
+- **Keep a log:** `CHANGES-<your name>.md` in the top folder, beside this file. One entry per change:
+  the date, what changed for the players, the files, how you tested it, and whether it's a fix (something
+  broken or a rule the app gets wrong) or something new. An AI writes the entry as it makes the change.
+- **One change at a time:** finish and test it before the next.
+- **Don't move, rename or reformat files.** Don't re-sort lists, re-indent or re-wrap code you aren't
+  changing, and keep tabs for indentation. The comparison is line by line: a moved file or a reformat
+  makes every line look changed, and real fixes get lost among them.
+- **Data files** (`data/*.json`): when a tool in `tools/` writes the file, fix it in the tool's `FIXES`
+  table too (`tools/srd_spells.py`, `tools/srd_monsters.py`), and keep the file's own format.
+- **Run the checks:** `tests/all.sh` needs bash (Linux, macOS, or WSL on Windows) and Godot 4.8 on the
+  PATH as `godot`. Every check must pass or say "skip". Add a check for what you fixed: one that fails
+  without your fix.
+- **The rules in MUST_KNOW.md still hold:** free rules only (SRD 5.1 and 5.2), both years' rules
+  kept apart, the theme colours, plain words. For a change people will see, write in the log the options
+  you weighed and why you chose yours: the owner picks at the merge.
+- **No git needed:** an AI in this copy shouldn't run git commands or try to push anywhere.
+- **Test builds:** don't install your own build over the released app on a player's phone. Your build
+  is signed with a different key, so Android asks to uninstall the app first, and that can lose the
+  characters on it. Use the desktop build, or a device kept for testing.
+
+**Handing it back**
+1. Zip the whole folder, leaving out `.godot/` and any builds (`*.apk`, `*.exe`, `*.x86_64`, `*.pck`).
+2. Give the zip, with your `CHANGES-<your name>.md` inside, to the owner, who says how to send it.
+3. The owner's agent compares it with the tag it started from, checks every change in the code and
+   against the rules, runs the checks, and merges. Where both copies fixed the same thing, the better
+   fix stays (the one with a test, or the simpler one); new ideas come over one at a time, with
+   pictures first for anything on screen. Your log is what makes this quick.
 
 ## Use your host app's tools
 

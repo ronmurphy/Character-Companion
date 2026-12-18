@@ -1,16 +1,26 @@
 # Item pictures
 
-Sheets 1–9 are done, the user's from Gemini, cut into `art/items/` on 2026-12-12 with
-`~/.config/plasmallm/tools/item-sheet-cut.py` (the background taken out, 256 px, transparent):
-sheets 1 and 2 (`art-source/weapons_1.jpeg`, `weapons_2.jpeg`) the weapons, a shield and a treasure
-chest; sheets 3–7 (`art-source/items_3.jpeg`…`items_7.jpeg`) for the loot claim: the armour and
-gear monsters carry, and the random drops in `data/loot_drops.json` (free rules only, SRD 5.1 and
-5.2); sheet 8 the rest of what monsters carry and 14 everyday things from the starting packs. Each
-sheet's "Cut" line names its pictures. `tests/srd_data_check.gd` checks every drop has its picture,
+Sheets 1–9 are done, the user's from Gemini, cut into `art/items/` (sheets 1–8 on 2026-12-12, sheet 9 on
+2026-12-16) with `~/.config/plasmallm/tools/item-sheet-cut.py` (the background taken out, 256 px, transparent). The
+script and the sheets' pictures (`art-source/`) are on the owner's computer, not in this copy. `art/items/` now has
+167 pictures: 38 from sheets 1 and 2, and 129 from sheets 3–9.
+
+- Sheets 1 and 2 (`art-source/weapons_1.jpeg`, `weapons_2.jpeg`): the weapons, a shield and a treasure chest. They
+  have no "Cut" line here: their pictures are named as their files in `art/items/`.
+- Sheets 3–7 (`art-source/items_3.jpeg`…`items_7.jpeg`), for the loot claim: the armour and gear monsters carry, and
+  the random drops in `data/loot_drops.json` (free rules only, SRD 5.1 and 5.2).
+- Sheet 8: the rest of what monsters carry, and 14 everyday things from the starting packs.
+- Sheet 9: the gems and spell materials.
+
+Each sheet's "Cut" line names its pictures. `tests/srd_data_check.gd` checks every drop has its picture,
 `tests/loot_check.gd` everything a monster carries (2014 and 2024).
 
 To cut a sheet again: `item-sheet-cut.py art-source/items_N.jpeg 5 4 OUT 256 <its Cut line>`.
 For more pictures later, add a sheet below in the same way.
+
+The Gear tab uses these pictures too (`core/item_look.gd`): it finds an item's picture by its name (the longest
+picture whose words are in the name: Flame Tongue Longsword shows `longsword`, Potion of Healing (Superior) shows
+`potion-of-healing`), else its weapon's, its armour type's or its kind's; an item with none shows a letter tile.
 
 ## How to make a sheet
 
@@ -118,13 +128,13 @@ Row 4: Ink: a small corked bottle of black ink with a quill pen · Spellbook: a 
 
 Cut: `light-hammer war-pick net holy-symbol component-pouch wand rations waterskin tinderbox mess-kit piton candle blanket lamp book ink spellbook crystal orb sprig-of-mistletoe`
 
-A magic weapon (Longsword, +1 and the like) has no picture of its own yet; it could use its weapon's, with a glow.
+A magic weapon (Longsword, +1 and the like) has no picture of its own: it shows its weapon's, with no glow.
 
 ### Sheet 9: gems and spell materials (done: `art-source/items_9.jpeg`, cut 2026-12-16)
 
 The gems and costly materials the free rules' spells name (SRD 5.1 and 5.2): Revivify's diamond,
 Identify's pearl, Continual Flame's ruby dust and the rest, for the loot and, later, the DM's
-"Enforce spell materials" switch. Each item's worth goes with the item in the app, not in the
+"Enforce spell materials" switch (not built yet). Each item's worth goes with the item in the app, not in the
 picture. The Component Pouch and the focuses are already drawn (sheet 8).
 
 ```
