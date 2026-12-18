@@ -35,6 +35,8 @@ when the start is known and every change is easy to find, so:
 1. Take the code from a release. On the [Releases](https://github.com/ronmurphy/Character-Companion/releases)
    page, open the build you start from and download **Source code (zip)** under Assets. Its tag (like
    `build-2026-12-18-1500`) is the exact code in that build. Write the tag at the top of your log (below).
+   If the owner hands you the zip instead (on a flash drive, say), the tag is in its name and in its
+   folder's name: `Character-Companion-build-2026-12-18-1500`.
 2. Unzip it into a folder of its own and open the folder in **Godot 4.8**, the version the builds use.
 3. `samples/` and `packs/` aren't in it (they're never published). Checks that need the owner's
    character say "skip"; use your own character file with `CC_SAMPLE=` (MUST_KNOW.md, section 9).
