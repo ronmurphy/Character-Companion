@@ -60,6 +60,11 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 		var ml := K.L("−%d for %s, taken off already." % [int(fx0.minus), str(fx0.minus_why)], t.fb, 14, t.danger, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
 		ml.name = "SaveMinus"
 		v.add_child(ml)
+	# Bless: core/table_net.gd take_hit adds its d4 (roll only the d20).
+	if not ch.is_empty() and load("res://core/item_play.gd").bless(ch) != "":
+		var bl := K.L("Blessed: the app adds a d4.", t.fb, 14, t.success, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
+		bl.name = "SaveBless"
+		v.add_child(bl)
 	var dmg := int(h.get("dmg", 0))
 	var cf := str(h.get("cond_fail", ""))
 	var fail := []

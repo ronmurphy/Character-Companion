@@ -294,5 +294,17 @@ func _ui() -> void:
 	ok("…levelled: Fighter 3, a Champion", int(f3.classes[0].level) == 3 and f3.classes[0].subclass == "Champion")
 	s3.queue_free()
 	await _frames()
+	# --- a hand-set maximum and +2 CON at 4 (Duet's six-area check, 2026-12-17): 15 → 17, +2 → +3,
+	# so d10 avg 6 + 3 + one more for each of the 3 levels before = 12
+	var fo := fighter()
+	fo.hp["override"] = 31
+	var ro := LevelUp.apply(fo, 0, {"die": 6, "how": "avg", "up": {"constitution": 2}})
+	ok("+2 CON with a hand-set max: +12 (the toast too), max 43", int(ro.get("hp_add", 0)) == 12 and int(Rules.compute(fo).hitPoints.max) == 43, [ro.get("hp_add"), Rules.compute(fo).hitPoints.max])
+	LevelUp.undo(fo, 0)
+	ok("…taken back: 31 again", int(Rules.compute(fo).hitPoints.max) == 31, Rules.compute(fo).hitPoints.max)
+	var fn := fighter()
+	var max0 := int(Rules.compute(fn).hitPoints.max)
+	var rn := LevelUp.apply(fn, 0, {"die": 6, "how": "avg", "up": {"constitution": 2}})
+	ok("+2 CON, no hand-set max: the toast's +12 is the max's rise", int(rn.get("hp_add", 0)) == 12 and int(Rules.compute(fn).hitPoints.max) == max0 + 12, [rn.get("hp_add"), max0, Rules.compute(fn).hitPoints.max])
 	print("level up: %s" % ("ok" if fails == 0 else "%d failed" % fails))
 	quit(1 if fails else 0)

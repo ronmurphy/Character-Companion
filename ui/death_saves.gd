@@ -80,6 +80,8 @@ static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, sav
 			note = "%s: roll two d20s and keep the %s. (%s) " % ["Advantage" if dr.mode == "adv" else "Disadvantage", "higher" if dr.mode == "adv" else "lower", dr.why] + note
 		if int(dr.minus) > 0:
 			note += " −%d for %s, taken off already." % [int(dr.minus), str(dr.minus_why)]
+		if load("res://core/item_play.gd").bless(ch) != "":
+			note += " Blessed: the app adds a d4."
 		var r: Dictionary = await RollPad.ask(tree, t, "Death save", "d20", -int(dr.minus), note)
 		if r.has("n"):
 			d = int(r.n)
@@ -92,7 +94,9 @@ static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, sav
 			return {}
 	if d <= 0:
 		d = int(dr.d)
-	var out := Play.death_save(ch, d, int(dr.minus), str(dr.minus_why))
+	# Bless: +1d4 (the app's die, for real dice too: the note says so).
+	var b4 := randi_range(1, 4) if load("res://core/item_play.gd").bless(ch) != "" else 0
+	var out := Play.death_save(ch, d, int(dr.minus), str(dr.minus_why), b4)
 	if str(dr.line) != "" and not own:
 		out["said"] = str(dr.line) + ". " + str(out.said)
 	out["real"] = own

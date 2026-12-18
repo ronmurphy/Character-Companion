@@ -209,8 +209,8 @@ static func _caster(ch: Dictionary, c: Dictionary, srd: Dictionary) -> bool:
 # ---------- hit points ----------
 
 # The hit point maximum with classes[ci] one level up and `die` on its hit die (exact: the engine
-# adds CON and anything per level, Dwarven Toughness, say).
-static func max_after(ch: Dictionary, ci: int, die: int) -> Array:
+# adds CON and anything per level, Dwarven Toughness, say). mods: this level's own (an ASI's +2 CON).
+static func max_after(ch: Dictionary, ci: int, die: int, mods: Array = []) -> Array:
 	var a := ch.duplicate(true)
 	if a.get("hp") is Dictionary:
 		a.hp.erase("override")
@@ -219,6 +219,11 @@ static func max_after(ch: Dictionary, ci: int, die: int) -> Array:
 	if not (b.get("hp") is Dictionary):
 		b["hp"] = {}
 	b.hp["base"] = U.num(b.hp.get("base")) + die
+	if mods.size():
+		if not (b.get("modifiers") is Array):
+			b["modifiers"] = []
+		for m in mods:
+			b.modifiers.append((m as Dictionary).duplicate(true))
 	var was := int(Rules.compute(ch).hitPoints.max)
 	var add := int(Rules.compute(b).hitPoints.max) - int(Rules.compute(a).hitPoints.max)
 	return [was, was + add, add]
@@ -353,6 +358,9 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 	for b in choice.get("fills", []):
 		if b is Dictionary:
 			_fill_into(rec, b)
+	# With this level's scores in: an ASI's +2 CON gives one more a level, all levels (both years;
+	# Duet's six-area check, 2026-12-17: a hand-set maximum missed it, and the toast said less).
+	rec["hp_add"] = int(max_after(ch, ci, int(choice.get("die", 0)), rec.mods)[2])
 	do_record(ch, rec)
 	mark_asked(ch, int(p.total_to))
 	return rec

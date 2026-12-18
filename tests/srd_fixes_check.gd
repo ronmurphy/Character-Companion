@@ -788,6 +788,57 @@ func _run() -> void:
 	dfw.items[0].attuned = true
 	var hit_at := int(Rules.compute(dfw).attacks.filter(func(a): return str(a.name) == "Defender")[0].toHit)
 	ok("a Defender (+3) unattuned: no +3; attuned: +3", hit_at - hit_un == 3, [hit_un, hit_at])
+	# --- Duet's six-area check, 2026-12-17 ---
+	# Bless's d4 on a save the DM calls (core/table_net.gd take_hit), and on a death save.
+	var bls := _pc("2014", "Rogue", 5)
+	IP.add_spell(bls, {"name": "Bless", "level": 1, "from": "dev-x", "conc": "Bless", "rounds": 10})
+	ok("Bless is on the rogue", IP.bless(bls) == "Bless", bls.get("state"))
+	var bsb := int(Rules.compute(bls).saves.dex.total)
+	rnet.ch = bls
+	var bh := {"id": "bl1", "save_ab": "dex", "dc": 10 + bsb + 1, "save_d": 10, "dmg": 8, "type": "fire", "half": true, "from": "Fireball", "to": "Rogue"}
+	rnet.take_hit(bh)
+	ok("blessed, d20 10 + DEX vs a DC one more: the d4 makes it", bh.get("save_made") == true and int(bh.get("save_b4", 0)) in [1, 2, 3, 4]
+		and str(bh.get("save_said", "")).contains("+ %d Bless = %d" % [int(bh.get("save_b4", 0)), 10 + bsb + int(bh.get("save_b4", 0))]), bh.get("save_said"))
+	var sbl = load("res://ui/save_ask.gd").new()
+	sbl.setup({}, bls, {"dc": 15, "ask": true}, "dex", bsb)
+	root.add_child(sbl)
+	await _frames()
+	ok("the save card says the app adds Bless's d4", sbl.find_child("SaveBless", true, false) != null)
+	sbl.queue_free()
+	await _frames()
+	ok("a death save of 9 with Bless's 1: 10, a success", str(Play.death_save(_pc("2014"), 9, 0, "", 1).said) == "9 + 1 Bless = 10: a success")
+	Play.damage(bls, int(Rules.compute(bls).hitPoints.current))
+	var dsr := {}
+	for i in 30:
+		Play.set_death_saves(bls, 0, 0)
+		dsr = await load("res://ui/death_saves.gd").roll(self, {}, bls, false, Callable())
+		if int(dsr.get("d", 0)) > 1 and int(dsr.get("d", 0)) < 20:
+			break
+	ok("a blessed death save from the app: the d4 is added", str(dsr.get("said", "")).contains(" Bless = "), dsr)
+	# Dodge is lost when you're Paralyzed, Grappled or down at 0 HP.
+	var dg := _pc("2014", "Fighter", 5)
+	rnet.ch = dg
+	var dgf: Dictionary = Fight.start([{"id": "a", "name": "Wren", "owner": rnet.device_id()}, {"id": "b", "name": "Goblin", "art": "goblin"}], rnet.device_id())
+	Fight.set_init(dgf, "a", 18, 14)
+	Fight.set_init(dgf, "b", 1, 1)
+	Fight.next(dgf)
+	rnet.fight = dgf
+	rnet.turn = {}
+	rnet.my_turn()
+	rnet.turn_use("action", "Dodge")
+	var dg_on: bool = rnet.dodging()
+	Play.set_condition(dg, "Paralyzed", true)
+	var dg_par: bool = rnet.dodging()
+	Play.set_condition(dg, "Paralyzed", false)
+	Play.set_condition(dg, "Grappled", true)
+	var dg_gr: bool = rnet.dodging()
+	Play.set_condition(dg, "Grappled", false)
+	var dg_back: bool = rnet.dodging()
+	Play.damage(dg, int(Rules.compute(dg).hitPoints.current))
+	ok("Dodge: on; off while Paralyzed or Grappled; on again; off at 0 HP", dg_on and not dg_par and not dg_gr and dg_back and not rnet.dodging(), [dg_on, dg_par, dg_gr, dg_back])
+	rnet.fight = {}
+	rnet.turn = {}
+	rnet.ch = {}
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 

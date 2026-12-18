@@ -313,7 +313,8 @@ static func death_state(ch: Dictionary) -> String:
 # A death save rolled (d: the d20 kept). Returns {d, said ("a success", "two fails", "up with 1 HP"…),
 # success, fail, state}. minus: off the roll (d20_effects: 2024's Exhaustion, −2 a level; Raise Dead's
 # −4; Duet's SRD check, 2026-12-17): 10 or more after it succeeds, the 1 and the 20 are the die's own.
-static func death_save(ch: Dictionary, d: int, minus := 0, minus_why := "") -> Dictionary:
+# plus: Bless's d4 (a death save is a saving throw, both years; Duet's six-area check, 2026-12-17).
+static func death_save(ch: Dictionary, d: int, minus := 0, minus_why := "", plus := 0, plus_why := "Bless") -> Dictionary:
 	var ds := death_saves(ch)
 	var said := ""
 	# Periapt of Wound Closure: 2014, you stabilize at the start of your turn; 2024, a roll of 9 or
@@ -323,9 +324,10 @@ static func death_save(ch: Dictionary, d: int, minus := 0, minus_why := "") -> D
 		set_death_saves(ch, 3, 0)
 		return {"d": d, "said": "stable (Periapt of Wound Closure)", "success": 3, "fail": 0, "state": death_state(ch)}
 	var pre := ""
-	var tot := d - maxi(0, minus)
-	if minus > 0 and d > 1 and d < 20:
-		pre = "%d − %d %s = %d: " % [d, minus, minus_why if minus_why != "" else "exhaustion", tot]
+	var tot := d - maxi(0, minus) + maxi(0, plus)
+	if (minus > 0 or plus > 0) and d > 1 and d < 20:
+		pre = "%d%s%s = %d: " % [d, (" − %d %s" % [minus, minus_why if minus_why != "" else "exhaustion"]) if minus > 0 else "",
+			(" + %d %s" % [plus, plus_why]) if plus > 0 else "", tot]
 	if periapt and tot <= 9 and d < 20:
 		pre = "%d made a 10 by the Periapt of Wound Closure: " % tot
 		d = 10

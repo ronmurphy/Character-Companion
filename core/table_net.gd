@@ -1454,7 +1454,14 @@ func take_hit(h: Dictionary) -> void:
 				d = maxi(d, d2) if a2 else mini(d, d2)
 		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0))
 		var mn := int(fx.minus)  # 2024's Exhaustion, Raise Dead's −4: off the roll (SRD 5.1 and 5.2)
-		var made := d + b - mn >= int(h.dc)
+		# Bless (or a Potion of Heroism): +1d4 on saving throws, the DM's call and another player's
+		# spell too (both years; Duet's six-area check, 2026-12-17: only the sheet's own save had it).
+		# The app's d4, kept on the hit so a second look gives the same.
+		var b4 := 0
+		if load("res://core/item_play.gd").bless(ch) != "":
+			b4 = int(h.get("save_b4", 0)) if int(h.get("save_b4", 0)) > 0 else randi_range(1, 4)
+			h["save_b4"] = b4
+		var made := d + b - mn + b4 >= int(h.dc)
 		var auto := str(fx.fail)  # Unconscious, Paralyzed, Petrified, Stunned: STR and DEX saves fail
 		if auto != "":
 			made = false
@@ -1463,9 +1470,10 @@ func take_hit(h: Dictionary) -> void:
 		else:
 			h["_d"] = d  # for the roll log, below
 			h["_b"] = b - mn
+			h["_b4"] = b4
 			h["save_how"] = how
-			h["save_said"] = "%s save: %s (%d%s) %s%s = %d%s%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
-				("+ %d" % b) if b >= 0 else ("− %d" % -b), (" − %d %s" % [mn, str(fx.minus_why)]) if mn > 0 else "", d + b - mn,
+			h["save_said"] = "%s save: %s (%d%s) %s%s%s = %d%s%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
+				("+ %d" % b) if b >= 0 else ("− %d" % -b), (" − %d %s" % [mn, str(fx.minus_why)]) if mn > 0 else "", (" + %d Bless" % b4) if b4 > 0 else "", d + b - mn + b4,
 				"" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc), ": made it" if made else ": failed"]
 		h["save_made"] = made
 		# The DM's call put a condition on a failed save (ui/save_call.gd "On a fail, also").
@@ -1533,8 +1541,9 @@ func take_hit(h: Dictionary) -> void:
 		var sd := int(h.get("_d", 0))  # the d20 the save used (theirs, or the app's)
 		if sd > 0:
 			var sb := int(h.get("_b", 0))
-			e["save_roll"] = load("res://ui/combat_log.gd").roll("%s save" % sab.to_upper(), "d20 (%d%s) %s %d = %d" % [sd, (", " + str(h.get("save_how", ""))) if str(h.get("save_how", "")) != "" else "",
-				"+" if sb >= 0 else "−", absi(sb), sd + sb], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false))
+			var s4 := int(h.get("_b4", 0))  # Bless's d4
+			e["save_roll"] = load("res://ui/combat_log.gd").roll("%s save" % sab.to_upper(), "d20 (%d%s) %s %d%s = %d" % [sd, (", " + str(h.get("save_how", ""))) if str(h.get("save_how", "")) != "" else "",
+				"+" if sb >= 0 else "−", absi(sb), (" + %d Bless" % s4) if s4 > 0 else "", sd + sb + s4], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false))
 	log_put(e)
 	if only:
 		load("res://ui/hit_card.gd").save_card(get_tree(), ch, h)
@@ -3764,6 +3773,12 @@ func dodging() -> bool:
 	if not in_fight() or key == "" or not key.begins_with(str(fight.get("id", "")) + ":"):
 		return false
 	if not (turn.get("did", []) as Array).any(func(x): return str(x) == "Dodge" or str(x).ends_with(": Dodge")):
+		return false
+	# Lost while you're Incapacitated or your speed is 0 (SRD 5.1 and 5.2): Paralyzed, Stunned,
+	# Grappled, down at 0 HP (Duet's six-area check, 2026-12-17: a paralyzed dodger cancelled the
+	# attacker's advantage).
+	var Play = load("res://core/play.gd")
+	if Play.cant_act(ch) != "" or Play.speed_zero(ch) != "" or Play.death_state(ch) != "":
 		return false
 	# Until the start of your next turn.
 	return not (is_my_turn() and "%s:%d" % [str(fight.get("id", "")), int(fight.get("round", 0))] != key)
