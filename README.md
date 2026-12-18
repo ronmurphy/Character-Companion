@@ -187,7 +187,7 @@ Each file is named once, under what it is mostly for. Each line comes from the f
 - `data/in_app.json`: what the app does when a spell is used (`core/in_app.gd`).
 - `data/loot_drops.json`: the random drops for the loot claim.
 - `data/srd_spells.json`, `srd_magic_items.json`, `srd_classes.json`, `srd_monsters.json`, `srd_monsters_2024.json`: the free rules (SRD 5.1 and 5.2), built by the scripts in `tools/`.
-- `art/`: the pictures (`monsters/`, `items/`, `familiars/`, `wizard.png`); how they were made is in `docs/token-art/` and `docs/item-art/`.
+- `art/`: the pictures (`monsters/`, `items/`, `familiars/`, `wizard.png`); how they were made is in `docs/token-art/` and `docs/item-art/`. `docs/3d-view.md` is the brief for a 3D view of the map.
 - `fonts/`: SIL OFL fonts (Google Fonts, Noto Sans Runic) and the icon font. `sounds/`: the sound effects.
 - `samples/sample.dndv.json`: the owner's sample character, on their computer only: it is never in the repo, so a public build has no "Try the sample".
 

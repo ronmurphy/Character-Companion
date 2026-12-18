@@ -27,7 +27,8 @@ agent reviews it before anything is merged.
 ## Working from your own copy, without git
 
 Some of the group would rather work on a copy of their own for a while and hand it back, instead
-of sending pull requests: Gabe's week with Codex, from Friday 2026-12-18, is the first. The owner's
+of sending pull requests: Gabe's week with Codex, from Friday 2026-12-18, is the first (his job: a
+3D view of the map, brief in [docs/3d-view.md](docs/3d-view.md)). The owner's
 agent then compares the copy with the code it started from and merges the best of both. That works
 when the start is known and every change is easy to find, so:
 
