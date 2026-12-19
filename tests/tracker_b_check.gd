@@ -190,6 +190,16 @@ func _run() -> void:
 	var sends: Array = _labels(tu._turn_box).filter(func(x): return x.begins_with("Send "))
 	ok("Holt picked after the roll at Mira: that roll's Send is still Mira's", str(snd.get("to", "")) == "Mira" and str(snd.get("to_dev", "")) == "dev-mi"
 		and sends.all(func(x): return x.ends_with(" to Mira ›")), [snd.get("to"), sends])
+	# The DM's own call on that roll (Miss / Hit), after picking Holt: its swing goes to Mira, who it was at.
+	var res0 = tu._turn_box.find_child("RollResult", true, false)
+	for word in ["Miss", "Hit"]:
+		var sw := _panel_of(res0, word)
+		if sw != null:
+			_tap(sw)
+			await _frames(4)
+			res0 = tu._turn_box.find_child("RollResult", true, false)
+	var fx: Array = net.combat_log.filter(func(x): return str(x.get("k", "")) == "fx")
+	ok("…the DM's Miss / Hit on Mira's roll plays at Mira, not Holt", fx.size() > 0 and str(fx[-1].get("to_id", "")) == "mi", fx.map(func(x): return x.get("to_id")))
 	# Say the roll at Mira hit, and the DM didn't Send it before rolling again.
 	var st0: Dictionary = load("res://ui/dm_card.gd")._state(mv, rusk)
 	if st0.get("send") is Dictionary:
@@ -205,8 +215,9 @@ func _run() -> void:
 	if parked != null:
 		_tap(parked)
 	await _frames(6)
-	ok("…its Send sends it (History has the hit), and the line says Sent", (mv.monster_turn.get("done", [{}]) as Array)[0].has("sent") and net.combat_log.size() > sent_before
-		and tu._turn_box.find_child("SendParked", true, false) == null, [mv.monster_turn.get("done"), net.combat_log.size(), sent_before])
+	var hits: Array = net.combat_log.filter(func(x): return str(x.get("k", "")) == "hit" and str(x.get("to", "")) == "Mira" and not x.get("miss", false) and int(x.get("dmg", 0)) > 0)
+	ok("…its Send sends it (History has the hit on Mira), and the line says Sent", (mv.monster_turn.get("done", [{}]) as Array)[0].has("sent") and hits.size() == 1
+		and tu._turn_box.find_child("SendParked", true, false) == null, [(mv.monster_turn.get("done", [{}]) as Array)[0].has("sent"), hits.size(), sent_before])
 	ok("Roll anyway: it rolls where it stands, 2 of 2 made", int(rusk.c) == 3 and int(rusk.r) == 3 and _count(tu) == "2 of 2 attacks made", [rusk.c, _count(tu)])
 	var d1 = tu._turn_box.find_child("Done1", true, false) if is_instance_valid(tu._turn_box) else null
 	ok("the 1st attack's line above them now: 1st · Shortsword → Mira", d1 != null and _labels(d1).has("1st · Shortsword → Mira:"), _labels(tu._turn_box))

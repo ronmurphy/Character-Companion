@@ -1391,8 +1391,8 @@ static func versus(d: int, tot: int, ac) -> String:
 # The app rolls: the d20 and the damage (doubled dice on a 20). Lines: [text, size, colour].
 # A monster's (an NPC's) attack on every map (ui/fx/attack_fx.gd): its weapon at whoever it's
 # attacking (its token's target), hitting or missing, as the roll against their AC says.
-static func monster_fx(mv, tk: Dictionary, a: Dictionary, how: String, crit: bool, nat1 := false) -> void:
-	var to := str(tk.get("target", ""))
+static func monster_fx(mv, tk: Dictionary, a: Dictionary, how: String, crit: bool, nat1 := false, at := "") -> void:
+	var to := at if at != "" else str(tk.get("target", ""))  # at: who the roll was at (a Send's to_id)
 	if tk.is_empty() or to == "" or not mv.is_inside_tree():
 		return
 	var net = TableNet.running(mv.get_tree())
@@ -1603,7 +1603,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				miss_line(mv, tk, state, str(send.attack), send.get("rolls", []))
 			state.erase("fx_later")
 			# The DM's call, on every map: the attack again, the way they called it.
-			monster_fx(mv, tk, {"name": str(send.attack), "dmg": [{"type": str(send.type).split(" and ")[0]}]}, str(send.dm_call), false)
+			monster_fx(mv, tk, {"name": str(send.attack), "dmg": [{"type": str(send.type).split(" and ")[0]}]}, str(send.dm_call), false, false, to_id)
 			mv._show_token_bar()))
 		if miss != rolled_miss:
 			col.add_child(K.L("Your call: the roll says it %s." % ("missed" if rolled_miss else "hit"), t.fb, 12, t.accent))
@@ -1625,7 +1625,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 			state["cond_id"] = to_id
 		if state.get("fx_later", false):  # no AC known at the roll: the hit plays now
 			state.erase("fx_later")
-			monster_fx(mv, tk, {"name": str(send.attack), "dmg": [{"type": str(send.type).split(" and ")[0]}]}, "hit", send.get("crit", false) == true)
+			monster_fx(mv, tk, {"name": str(send.attack), "dmg": [{"type": str(send.type).split(" and ")[0]}]}, "hit", send.get("crit", false) == true, false, to_id)
 		mv._show_token_bar()
 	if send.get("dc", false) and not send.has("roll"):
 		# The save call (the user, 2026-12-09): the player's phone rolls their save; or the DM's
