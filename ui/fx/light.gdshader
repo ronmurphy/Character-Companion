@@ -26,13 +26,23 @@ uniform float warm = 1.0;  // the lights' warmth over bright light; 0 by dayligh
 
 // In this player's line of sight (1 yes, 0 behind a wall from their token); everywhere for the DM.
 float in_los(vec2 uv) { return mix(1.0, smoothstep(0.7, 1.0, texture(los, uv).r), has_los * (1.0 - see)); }
-// The light there, none past the walls from the token: the soft edge below doesn't bring a lit
-// room's light over the wall to this side.
-float lv(vec2 uv) { return texture(mask, uv).r * in_los(uv); }
+// The light there is the mask times in_los: none past the walls from the token, so the soft edge
+// below doesn't bring a lit room's light over the wall to this side.
 
 void fragment() {
 	vec2 px = soft / squares;
-	float m = lv(UV) * 0.4 + 0.15 * (lv(UV + vec2(px.x, 0.0)) + lv(UV - vec2(px.x, 0.0)) + lv(UV + vec2(0.0, px.y)) + lv(UV - vec2(0.0, px.y)));
+	// This player's line of sight at the five points both softenings use (the light's edge and the
+	// walls', below), read once (Christmas, 2026-12-19: every read counts on a slow tablet).
+	vec2 o1 = UV + vec2(px.x, 0.0);
+	vec2 o2 = UV - vec2(px.x, 0.0);
+	vec2 o3 = UV + vec2(0.0, px.y);
+	vec2 o4 = UV - vec2(0.0, px.y);
+	float l0 = in_los(UV);
+	float l1 = in_los(o1);
+	float l2 = in_los(o2);
+	float l3 = in_los(o3);
+	float l4 = in_los(o4);
+	float m = texture(mask, UV).r * l0 * 0.4 + 0.15 * (texture(mask, o1).r * l1 + texture(mask, o2).r * l2 + texture(mask, o3).r * l3 + texture(mask, o4).r * l4);
 	float dimv = 160.0 / 255.0;
 	float up = clamp(m / dimv, 0.0, 1.0);  // 0 dark .. 1 dim
 	float br = clamp((m - dimv) / (1.0 - dimv), 0.0, 1.0);  // 0 dim .. 1 bright
@@ -53,8 +63,8 @@ void fragment() {
 	pre += vec3(1.0, 0.62, 0.28) * wa * (1.0 - a);
 	a += wa * (1.0 - a);
 	// Past the walls from the player's token: black, whatever the light there.
-	vec2 lp = soft / squares;  // the edge softened like the light's, its steps not showing
-	float v = in_los(UV) * 0.4 + 0.15 * (in_los(UV + vec2(lp.x, 0.0)) + in_los(UV - vec2(lp.x, 0.0)) + in_los(UV + vec2(0.0, lp.y)) + in_los(UV - vec2(0.0, lp.y)));
+	// The edge softened like the light's (the same five points), its steps not showing.
+	float v = l0 * 0.4 + 0.15 * (l1 + l2 + l3 + l4);
 	pre = mix(black, pre, v);
 	a = mix(1.0, a, v);
 	// Explore: where the party has been, but it's dark here or past the walls for this player now:

@@ -38,6 +38,22 @@ func _init() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	_light = _rect("Light", LIGHT_SHADER)
 	_fog = _rect("Fog", FOG_SHADER)  # over the light: a hidden room is dark whatever the light
+	_mat(_fog).set_shader_parameter("noise_tex", noise_tex())
+
+# The fog's clouds' noise (ui/fx/fog.gdshader noise_tex): 256 x 256 random values, the same every
+# run (seeded), made once. Read from a texture, the clouds cost a slow tablet's graphics chip a
+# fraction of four sin() a corner (Christmas, 2026-12-19).
+static var _noise: ImageTexture
+static func noise_tex() -> ImageTexture:
+	if _noise == null:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 11
+		var ints := PackedInt32Array()
+		ints.resize(256 * 256 / 4)
+		for i in ints.size():
+			ints[i] = rng.randi()
+		_noise = ImageTexture.create_from_image(Image.create_from_data(256, 256, false, Image.FORMAT_R8, ints.to_byte_array()))
+	return _noise
 
 func _rect(n: String, sh: Shader) -> ColorRect:
 	var r := ColorRect.new()

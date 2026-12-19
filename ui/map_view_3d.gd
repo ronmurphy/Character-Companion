@@ -1009,7 +1009,7 @@ func _sync_floor_and_fog(rec: Dictionary) -> void:
 	if is_instance_valid(_fog_mi):
 		if shade != null and is_instance_valid(shade._fog) and shade._fog.visible:
 			var src_f: ShaderMaterial = shade._fog.material as ShaderMaterial
-			var f_names := ["mask", "squares", "t", "see", "soft"]
+			var f_names := ["mask", "squares", "t", "see", "soft", "noise_tex"]
 			var f_vals := []
 			for p_name in f_names:
 				f_vals.append(src_f.get_shader_parameter(p_name))

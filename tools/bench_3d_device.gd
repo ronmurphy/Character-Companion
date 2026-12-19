@@ -19,6 +19,7 @@
 extends Node
 
 const SECS := 5.0
+const ONLY := ""
 
 var _draws: Array = []  # frame_post_draw times (µs)
 var _render_cpu := 0.0
@@ -70,23 +71,35 @@ func _run() -> void:
 	V3.force_mobile_for_test = true  # on a laptop: the phone's settings (no shadows, no MSAA, 3 torch lights)
 	say("device %s | %s | %s | screen %s | renderer %s" % [OS.get_model_name(), OS.get_processor_name(), RenderingServer.get_video_adapter_name(),
 		str(root.size) + " (" + str(root.get_visible_rect().size) + " in the app's units)", str(ProjectSettings.get_setting("rendering/renderer/rendering_method.mobile", ""))])
-	# What to run: "real", "dungeon" and the modes ("iso,orbit,fps"); all by default.
+	# What to run: "2d", "real", "dungeon" and the modes ("iso,orbit,fps"); all by default. A device has
+	# no command line: ONLY, set in the copy pushed to it.
 	var only: Array = []
 	for a in OS.get_cmdline_user_args():
 		only.append_array(str(a).split(","))
+	if only.is_empty() and ONLY != "":
+		only.append_array(ONLY.split(","))
+	# "nosleep": without the low-processor mode's sleep between frames (project.godot
+	# run/low_processor_mode: 6.9 ms a frame, on top of the frame's own work).
+	if "nosleep" in only:
+		OS.low_processor_usage_mode = false
+	elif "sleep0" in only:
+		OS.low_processor_usage_mode_sleep_usec = 0
+	say("low-processor mode %s, sleep %d µs" % [str(OS.low_processor_usage_mode), OS.low_processor_usage_mode_sleep_usec])
 	var net = load("res://core/table_net.gd").get_net(get_tree())
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.role = "guest"
 	net.dm = "dev-dm"
 	var t: Dictionary = load("res://ui/themes.gd").get_theme("obsidian")
 	RenderingServer.frame_post_draw.connect(_on_drawn)
+	if _wanted(only, "2d", ["real", "dungeon", "2d"]):
+		await _two_d(t, net)
 	# A build with the walls merged (ui/map_view_3d.gd _bake_walls) runs each scene both ways: "piece by
 	# piece" as before, then "merged".
 	var ways: Array = [true, false] if V3.get("bake_off") != null else [null]
 	for job in ways.size() * 2:
 		var scene: String = ["real", "dungeon"][job / ways.size()]
 		var off = ways[job % ways.size()]
-		if not _wanted(only, scene, ["real", "dungeon"]):
+		if not _wanted(only, scene, ["real", "dungeon", "2d"]):
 			continue
 		if off != null:
 			V3.bake_off = off
@@ -142,6 +155,167 @@ func _run() -> void:
 	get_tree().quit(0)
 
 const Walls := preload("res://core/walls.gd")
+const MS := preload("res://ui/fx/map_shade.gd")
+
+# The 2D map, the real map as a player sees it (game night, 2026-12-18: on Christmas a 2D map draw
+# took 100 to 700 ms, nearly every time): the draw with nothing moving, a pan, this player's token
+# stepping; then each picture of the fog and sight (MapShade.renew) made on its own.
+func _two_d(t: Dictionary, net) -> void:
+	var rec := _real_map()
+	if rec.is_empty():
+		say("2d: no map with walls and your token in user://characters")
+		return
+	say("---- real, 2D ----")
+	var ch := {"id": "char-bench", "identity": {"name": "P0"}, "maps": [rec]}
+	net.ch = ch
+	net.shared_file = load("res://core/map_photo.gd").map_file(rec)
+	var mv = load("res://ui/map_view.gd").new().setup(ch, t)
+	root.add_child(mv)
+	mv.set_anchors_preset(Control.PRESET_FULL_RECT)
+	mv.size = root.get_visible_rect().size
+	await _frames(5)
+	mv.set_view_mode("2d")
+	await _frames(20)
+	for kind in ["still", "pan", "steps"]:
+		await _phase_2d(kind, mv)
+	# The graphics chip's share: frames drawn with no map draw (a dot redrawn each frame makes Godot
+	# draw the whole screen again from what it kept), each layer hidden in turn.
+	var shade = mv._shade
+	var tick := Control.new()
+	tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tick.size = Vector2(2, 2)
+	tick.draw.connect(func(): tick.draw_rect(Rect2(0, 0, 2, 2), Color(0, 0, 0, 0.02)))
+	root.add_child(tick)
+	var layers := [["all layers", []], ["no light layer", [shade._light]], ["no fog layer", [shade._fog]],
+		["no light or fog", [shade._light, shade._fog]], ["no map at all", [mv._canvas]]]
+	for ly in layers:
+		await _chip(ly[0], tick, ly[1], shade)
+	# How much of the fog is clear (ui/fx/fog.gdshader makes no clouds there).
+	var seen := 0
+	if shade.fog_img != null:
+		var d: PackedByteArray = shade.fog_img.get_data()
+		for b in d:
+			if b == 0:
+				seen += 1
+		say("2D fog picture: %d%% of it seen (clear), %s" % [100 * seen / maxi(1, d.size()), str(shade.fog_img.get_format())])
+	# The fog over all of the map (an adventure's start: nothing clear to skip).
+	var fm := shade._fog.material as ShaderMaterial
+	var was_mask = fm.get_shader_parameter("mask")
+	var all_hidden := Image.create(8, 8, false, Image.FORMAT_L8)
+	all_hidden.fill(Color.WHITE)
+	fm.set_shader_parameter("mask", ImageTexture.create_from_image(all_hidden))
+	await _chip("fog over all of it", tick, [], shade)
+	fm.set_shader_parameter("mask", was_mask)
+	tick.queue_free()
+	# Each picture made on its own (as when this player's token moves to a new square: the sight
+	# outlines' cache cleared too), the median of 3, in ms.
+	var toks: Array = mv._tokens()
+	var g: Array = mv._grid()
+	var from: Vector2 = -g[0] / g[1]
+	var to: Vector2 = (Vector2(mv._tex.get_size()) - g[0]) / g[1]
+	var mi: int = mv._my_token()
+	var me: Dictionary = toks[mi] if mi >= 0 else {}
+	var walls := Walls.sight_walls(rec)
+	var feet := float(load("res://core/map_photo.gd").feet(rec))
+	var lights: Array = MS.light_list(rec, toks, feet)
+	var vision: int = mv._darkvision()
+	var mode := Walls.dv_mode(rec)
+	var seers: Array = MS.seers_for(mode, lights, me, vision, feet)
+	var jobs := {
+		"sight walls": func(): Walls.sight_walls(rec),
+		"fog picture": func(): Walls.fog_image(rec, from, to),
+		"light picture": func(): Walls.light_image(walls, Walls.place(rec), lights, from, to),
+		"darkvision picture": func(): MS.sight_for(walls, mode, seers, me, vision, feet, from, to),
+		"line of sight picture": func(): MS.los_for(walls, me, from, to, 8, rec),
+		"all of renew": func():
+			shade._fog_key = []
+			shade._light_key = []
+			shade._sight_key = []
+			shade._los_key = []
+			mv._fog_update(toks),
+		"renew, nothing changed": func(): mv._fog_update(toks),
+	}
+	var out := "2D pictures (ms, median of 3; %d walls, %d lights, %d seers, %s, vision %d, picture %dx%d):" % [walls.size(), lights.size(), seers.size(), mode, vision,
+		int(shade.fog_img.get_width()) if shade.fog_img != null else 0, int(shade.fog_img.get_height()) if shade.fog_img != null else 0]
+	for name in jobs:
+		var ts := []
+		for r in 3:
+			Walls._polys.clear()
+			var t0 := Time.get_ticks_usec()
+			jobs[name].call()
+			ts.append((Time.get_ticks_usec() - t0) / 1000.0)
+		ts.sort()
+		out += " | %s %.1f" % [name, ts[1]]
+	say(out)
+	mv.queue_free()
+	await _frames(5)
+
+# Frames drawn for 3 s with no map draw (tick redrawn each frame), with hide's nodes hidden.
+func _chip(label: String, tick: Control, hide: Array, shade) -> void:
+	var was := []
+	for n in hide:
+		was.append(n.visible)
+		n.visible = false
+	await _frames(3)
+	_draws.clear()
+	var t0 := Time.get_ticks_usec()
+	while Time.get_ticks_usec() - t0 < 3000000:
+		tick.queue_redraw()
+		await get_tree().process_frame
+	var secs := (Time.get_ticks_usec() - t0) / 1000000.0
+	var gaps := []
+	for i in range(1, _draws.size()):
+		gaps.append((_draws[i] - _draws[i - 1]) / 1000.0)
+	gaps.sort()
+	say("2D chip, %-22s %5.1f fps drawn | frame ms median %5.1f p95 %5.1f | draws %d | light %s, fog %s" % [label, _draws.size() / secs,
+		gaps[gaps.size() / 2] if gaps.size() else 0.0, gaps[int(gaps.size() * 0.95)] if gaps.size() else 0.0,
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), str(shade._light.visible), str(shade._fog.visible)])
+	for i in hide.size():
+		hide[i].visible = was[i]
+
+func _shade_keys(shade) -> Array:
+	if not is_instance_valid(shade):
+		return [[], [], [], []]
+	return [shade._fog_key.duplicate(), shade._light_key.duplicate(), shade._sight_key.duplicate(), shade._los_key.duplicate()]
+
+func _phase_2d(kind: String, mv) -> void:
+	var MV = load("res://ui/map_view.gd")
+	var toks: Array = mv._tokens()
+	var mi: int = mv._my_token()
+	var start_c: int = int(toks[mi].c) if mi >= 0 else 0
+	await _frames(3)
+	MV.PERF.fill(0)
+	_draws.clear()
+	var remade := [0, 0, 0, 0]
+	var last := _shade_keys(mv._shade)
+	var t0 := Time.get_ticks_usec()
+	var k := 0
+	while Time.get_ticks_usec() - t0 < int(SECS * 1000000):
+		k += 1
+		match kind:
+			"pan":
+				mv._off += Vector2(3.0 if (k / 60) % 2 == 0 else -3.0, 0.0)
+			"steps":
+				if mi >= 0 and k % 20 == 0:
+					toks[mi]["c"] = start_c + (1 if (k / 20) % 2 == 1 else 0)
+		mv._canvas.queue_redraw()
+		await get_tree().process_frame
+		var now := _shade_keys(mv._shade)
+		for j in 4:
+			if now[j] != last[j]:
+				remade[j] += 1
+		last = now
+	var secs := (Time.get_ticks_usec() - t0) / 1000000.0
+	if mi >= 0:
+		toks[mi]["c"] = start_c
+	var gaps := []
+	for i in range(1, _draws.size()):
+		gaps.append((_draws[i] - _draws[i - 1]) / 1000.0)
+	gaps.sort()
+	var pf: Array = MV.PERF
+	say("2D %-6s %5.1f fps drawn | frame ms median %5.1f p95 %5.1f worst %6.1f | map draws %d, %.1f ms each | pictures remade: fog %d, light %d, darkvision %d, line of sight %d | draws %d" % [
+		kind, _draws.size() / secs, gaps[gaps.size() / 2] if gaps.size() else 0.0, gaps[int(gaps.size() * 0.95)] if gaps.size() else 0.0, gaps[-1] if gaps.size() else 0.0,
+		pf[1], pf[0] / 1000.0 / maxf(1.0, pf[1]), remade[0], remade[1], remade[2], remade[3], Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
 
 static func _wanted(only: Array, what: String, group: Array) -> bool:
 	return not only.any(func(o): return o in group) or what in only

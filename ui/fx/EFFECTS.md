@@ -167,6 +167,9 @@ Not spell effects. They draw the dark over a map's picture, under the tokens, on
 upright. Both read masks made by `core/walls.gd`, so they use textures; the DM's screen sees through them (`see = 1`).
 
 - `fog.gdshader`: fog of war, dark and softly clouded over the rooms the players haven't been in, drifting slowly.
+  The clouds' noise is read from a 256 x 256 tile of random values (`map_shade.gd` `noise_tex`, also given to the
+  3D view's fog), not made with `sin()`, and none is made where the fog is clear: on a slow tablet's graphics chip
+  the clouds had taken more than a frame (Christmas, 2026-12-19: the 2D map at 30 fps with them, 60 without).
 - `light.gdshader`: light and darkvision. Light levels in the mask: dark, dim, bright. Where a player's darkvision
   reaches, the dark shows the picture in grey; without it, black. Past the walls from their token, black, except
   where the party has been with Explore's fog on (the map in a dim grey).

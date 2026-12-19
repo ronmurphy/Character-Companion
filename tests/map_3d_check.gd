@@ -296,6 +296,8 @@ func _run() -> void:
 			east_back_walls += 1
 	eq("unrevealed room's back walls are not extruded on player's 3D screen (no layout spoilers)", east_back_walls, 0)
 	ok("spatial MapShade fog & light overlays active on player's 3D floor", v3_p._fog_mi != null and v3_p._fog_mi.visible)
+	# The clouds' noise from a texture (ui/fx/fog.gdshader; Christmas, 2026-12-19): the 3D fog gets it too.
+	ok("the 3D fog has the clouds' noise texture", v3_p._fog_mat.get_shader_parameter("noise_tex") == load("res://ui/fx/map_shade.gd").noise_tex())
 
 	# Also verify daytime room-fog ("light": "day") never leaks unrevealed room's outer perimeter walls!
 	rec_player["light"] = "day"
