@@ -445,8 +445,16 @@ func _app() -> void:
 			main.open_sheet(ch)
 	await _frames(60)
 	var scr = main.screen
-	var mv = scr.get("map_view") if scr != null else null
-	say("app: %s, wide %s, the map %s, draws %d" % [str(scr.get_script().resource_path.get_file()) if scr != null and scr.get_script() != null else "?", str(main._wide),
+	# The map on screen: floating, the table's own (table.gd map_view); docked, the one in the big
+	# area's Map tab.
+	var MVS = load("res://ui/map_view.gd")
+	var mv = null
+	if scr != null:
+		for n in scr.find_children("*", "Control", true, false):
+			if n.get_script() == MVS and n.is_visible_in_tree():
+				mv = n
+				break
+	say("app: %s (%s), wide %s, the map %s, draws %d" % [str(scr.get_script().resource_path.get_file()) if scr != null and scr.get_script() != null else "?", str(scr.get("mode")) if scr != null else "", str(main._wide),
 		"on screen" if mv != null and mv.is_visible_in_tree() else "not shown", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
 	if mv == null or not mv.is_visible_in_tree():
 		return
