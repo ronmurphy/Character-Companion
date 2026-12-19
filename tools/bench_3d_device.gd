@@ -85,6 +85,16 @@ func _run() -> void:
 	elif "sleep0" in only:
 		OS.low_processor_usage_mode_sleep_usec = 0
 	say("low-processor mode %s, sleep %d µs" % [str(OS.low_processor_usage_mode), OS.low_processor_usage_mode_sleep_usec])
+	if "app" in only:
+		RenderingServer.frame_post_draw.connect(_on_drawn)
+		await _app()
+		say("done")
+		RenderingServer.frame_post_draw.disconnect(_on_drawn)
+		await _frames(3)
+		_put_back()
+		_rm_tree(dir)
+		get_tree().quit(0)
+		return
 	var net = load("res://core/table_net.gd").get_net(get_tree())
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.role = "guest"
@@ -390,6 +400,80 @@ func _real_map() -> Dictionary:
 			if best.is_empty() or m.walls.size() > best.walls.size():
 				best = m
 	return best.duplicate(true)
+
+# The id of the character whose map _real_map picks.
+func _real_map_char() -> String:
+	var best := ""
+	var most := -1
+	var d := DirAccess.open("user://characters")
+	if d == null:
+		return best
+	for f in d.get_files():
+		if not f.ends_with(".dndv.json"):
+			continue
+		var j = JSON.parse_string(FileAccess.get_file_as_string("user://characters".path_join(f)))
+		if not (j is Dictionary) or not (j.get("maps") is Array):
+			continue
+		for m in j.maps:
+			if not (m is Dictionary) or not (m.get("walls") is Array) or not (m.get("tokens") is Array):
+				continue
+			if not m.tokens.any(func(tk): return tk is Dictionary and tk.get("me", false)):
+				continue
+			if not FileAccess.file_exists(str(m.get("map", ""))) and not FileAccess.file_exists(ProjectSettings.globalize_path(str(m.get("map", "")))):
+				continue
+			if m.walls.size() > most:
+				most = m.walls.size()
+				best = str(j.get("id", ""))
+	return best
+
+# The real screen (game night 2026-12-18: Christmas drew 300 to 600 calls a frame, the bench's map
+# alone 100 to 150): the app started as usual (main.gd _start), the character with the real map
+# opened in the tablet's layout (the map with the sheet over it), then the 2D map and the 3D views
+# measured with all of it on screen. Nothing of the character is changed by the bench (the device
+# is backed up and restored anyway).
+func _app() -> void:
+	var main = get_parent()
+	if main == null or not main.has_method("_start"):
+		say("app: not started by the app (main.gd _bench)")
+		return
+	main._start()
+	await _frames(30)
+	var cid := _real_map_char()
+	if cid != "" and (main.current_ch == null or str(main.current_ch.get("id", "")) != cid):
+		var ch = main.storage.get_character(cid)
+		if ch != null:
+			main.open_sheet(ch)
+	await _frames(60)
+	var scr = main.screen
+	var mv = scr.get("map_view") if scr != null else null
+	say("app: %s, wide %s, the map %s, draws %d" % [str(scr.get_script().resource_path.get_file()) if scr != null and scr.get_script() != null else "?", str(main._wide),
+		"on screen" if mv != null and mv.is_visible_in_tree() else "not shown", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
+	if mv == null or not mv.is_visible_in_tree():
+		return
+	var was_mode: String = mv.view_mode()
+	if was_mode != "2d":
+		mv.set_view_mode("2d")
+		await _frames(20)
+	for kind in ["still", "pan"]:
+		await _phase_2d(kind, mv)
+	var rec: Dictionary = mv.current()
+	for mode in ["iso", "fps"]:
+		mv.set_view_mode(mode)
+		await _frames(20)
+		var v3 = mv._view3d
+		if mode != "fps":
+			v3.set_walls_mode("cutaway")
+		await _frames(10)
+		RenderingServer.viewport_set_measure_render_time(v3._vp.get_viewport_rid(), true)
+		await _phase("app %s turn" % mode, v3, rec, false)
+		# The sheet over the map hidden: what it costs.
+		var panel = scr.get("panel")
+		if panel is Control and panel.visible:
+			panel.visible = false
+			await _phase("app %s turn, no sheet" % mode, v3, rec, false)
+			panel.visible = true
+	mv.set_view_mode(was_mode)
+	await _frames(10)
 
 # The made-up dungeon (tools/bench_3d.gd's): 10 x 10 rooms, a door or window in every wall across.
 func _dungeon(dir: String) -> Dictionary:

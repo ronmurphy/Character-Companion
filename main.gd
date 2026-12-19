@@ -46,6 +46,11 @@ func _ready() -> void:
 	_fit_desktop()
 	if _bench():
 		return
+	_start()
+
+# The app's screens. A device test (_bench) can start them itself, to measure the real screen
+# (tools/bench_3d_device.gd "app").
+func _start() -> void:
 	get_viewport().size_changed.connect(_on_resize)
 	_wide = _is_wide()
 	turn_ui = TurnUI.new()
