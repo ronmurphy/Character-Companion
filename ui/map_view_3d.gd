@@ -48,6 +48,19 @@ static var _disc_cache := {}  # cache key -> ImageTexture
 static var _cap_mesh_cache := {}  # radius_key -> ArrayMesh
 static var _wall_mat_cache := {}  # mat_key -> StandardMaterial3D
 
+# The app closing (main.gd _exit_tree): what the 3D view keeps between maps let go, so Godot doesn't
+# list it as "leaked at exit" (the user's terminal, 2026-12-18: 22 textures, about 3 MB).
+static func clear_caches() -> void:
+	_spatial_shaders.clear()
+	_wall_tex = null
+	_wood_tex = null
+	_standee_cache.clear()
+	_shape_mask_cache.clear()
+	_disc_cache.clear()
+	_cap_mesh_cache.clear()
+	_wall_mat_cache.clear()
+	Textures3D.clear()
+
 static func _is_mobile() -> bool:
 	return force_mobile_for_test or OS.has_feature("mobile")
 
@@ -1327,6 +1340,26 @@ func _resolve_door_look(rec: Dictionary, w: Dictionary) -> String:
 	var did := Walls.seg_tex(w)
 	return did if did != "" else Walls.door_tex(rec)
 
+var spans_runs := 0  # how many times every wall's fog spans were worked out (tests/map_3d_check.gd)
+var _spans_key_was := []
+var _spans_kept := [[], []]
+
+# What the walls' fog spans depend on (_sync_walls): the walls (doors open or shut, their art), the
+# rooms (shown), whose screen, Explore and the day, the shade's pictures (by instance: it makes new
+# ones only when theirs change), and the players' tokens (by day a wall side is seen from them).
+func _spans_key(rec: Dictionary, walls: Array, dm: bool) -> Array:
+	var shade = mv._shade if is_instance_valid(mv._shade) and mv._shade.visible else null
+	var imgs := []
+	if shade != null:
+		for im in [shade.fog_img, shade.light_img, shade.sight_img, shade.los_img]:
+			imgs.append(im.get_instance_id() if im != null else 0)
+		imgs.append(shade.dm)
+	var players := []
+	for tk in mv._tokens():
+		if tk is Dictionary and not mv._is_monster(tk):
+			players.append([tk.get("c"), tk.get("r"), tk.get("size")])
+	return [walls.hash(), Walls.rooms_of(rec).hash(), dm, Walls.explore_on(rec), Walls.place(rec), Walls.door_tex(rec), shade != null, imgs, players]
+
 func _sync_walls(rec: Dictionary) -> void:
 	var walls: Array = Walls.of(rec)
 	var lights: Array = Walls.lights_of(rec)
@@ -1340,19 +1373,36 @@ func _sync_walls(rec: Dictionary) -> void:
 	var spans_per_wall := []
 	var spans_sig := []
 	var door_states := []
+	# The fog spans of every wall (up to 64 fog samples a wall, and by day each sample against every
+	# wall for every player) only when what they depend on has changed: the walls, the rooms, the fog,
+	# light and sight pictures (the 2D shade makes new ones only when theirs change), the players'
+	# tokens. A monster's step, a roll or a turn used to redo them all (game night 2026-12-18 on
+	# Christmas: the worst frame each second grew to 125-290 ms).
+	var vkey := _spans_key(rec, walls, dm)
+	if vkey == _spans_key_was:
+		spans_per_wall = _spans_kept[0]
+		spans_sig = _spans_kept[1]
+	else:
+		spans_runs += 1
+		for k in walls.size():
+			var w = walls[k]
+			if not (w is Dictionary):
+				spans_per_wall.append([])
+				spans_sig.append([])
+				continue
+			var sp_list := _visible_wall_spans(rec, w)
+			spans_per_wall.append(sp_list)
+			var s_entry := []
+			for sp in sp_list:
+				s_entry.append([snappedf((sp[0] as Vector2).x, 0.05), snappedf((sp[0] as Vector2).y, 0.05),
+					snappedf((sp[1] as Vector2).x, 0.05), snappedf((sp[1] as Vector2).y, 0.05), snappedf(float(sp[2]), 0.05)])
+			spans_sig.append(s_entry)
+		_spans_key_was = vkey
+		_spans_kept = [spans_per_wall, spans_sig]
 	for k in walls.size():
 		var w = walls[k]
 		if not (w is Dictionary):
-			spans_per_wall.append([])
-			spans_sig.append([])
 			continue
-		var sp_list := _visible_wall_spans(rec, w)
-		spans_per_wall.append(sp_list)
-		var s_entry := []
-		for sp in sp_list:
-			s_entry.append([snappedf((sp[0] as Vector2).x, 0.05), snappedf((sp[0] as Vector2).y, 0.05),
-				snappedf((sp[1] as Vector2).x, 0.05), snappedf((sp[1] as Vector2).y, 0.05), snappedf(float(sp[2]), 0.05)])
-		spans_sig.append(s_entry)
 		if str(w.get("k", "")) == "door":
 			var lk := Walls.locked(w) if dm else (DoorCard.looks(mv, w, me_mid) in ["locked", "mine"])
 			door_states.append([k, w.get("open", false) == true, lk])
@@ -1795,7 +1845,18 @@ func _apply_wall_entry_height(e: Dictionary, target_h: float) -> void:
 			var mi := sd.get("mi") as MeshInstance3D
 			var bm := sd.get("bm") as BoxMesh
 			if is_instance_valid(mi) and bm != null:
-				bm.size = Vector3(bm.size.x, target_h, bm.size.z)
+				# A box for each height it has been, kept and swapped in, not the one resized (a new mesh
+				# each time a wall crossed the cut while the view turned: game night 2026-12-18).
+				var hk := roundi(target_h * 1000.0)
+				if not (sd.get("boxes") is Dictionary):
+					sd["boxes"] = {roundi(prev_h * 1000.0): bm}
+				var box = sd.boxes.get(hk)
+				if box == null:
+					box = BoxMesh.new()
+					box.size = Vector3(bm.size.x, target_h, bm.size.z)
+					sd.boxes[hk] = box
+				mi.mesh = box
+				sd["bm"] = box
 				mi.position.y = target_h * 0.5
 				var new_mat := _get_shared_wall_mat(sd.get("tex") as Texture2D, sd.get("tint", Color.WHITE) as Color, target_h, 0.88)
 				mi.material_override = new_mat
@@ -1811,16 +1872,33 @@ func _apply_wall_entry_height(e: Dictionary, target_h: float) -> void:
 	if not is_instance_valid(seg_node):
 		return
 	var kind := str(e.get("kind", ""))
-	if kind == "window":
-		for ch in seg_node.get_children():
-			ch.free()
-		_build_window_segment(seg_node, float(e.get("len_sq", 1.0)), target_h, e.get("tint", Color.WHITE) as Color, e.get("wall_tex_obj") as Texture2D)
-	elif kind == "door":
-		for ch in seg_node.get_children():
-			ch.free()
-		_build_door_segment(seg_node, float(e.get("len_sq", 1.0)), target_h, e.get("tint", Color.WHITE) as Color, e.get("wall_tex_obj") as Texture2D,
-			str(e.get("door_look", "oak")), e.get("is_open", false) == true, e.get("show_lock", false) == true,
-			e.get("dm", false) == true, float(e.get("vis", 1.0)), float(e.get("full_h", target_h)))
+	if kind != "window" and kind != "door":
+		return
+	# A door or a window: each height it has been built at is kept, and only shown or hidden as the
+	# view turns. It was freed and built again, new materials and all, every time it crossed the cut.
+	var looks: Dictionary = e.get("looks", {}) if e.get("looks") is Dictionary else {}
+	if looks.is_empty():
+		# The first change: what was built becomes its look at the height it was.
+		var was := Node3D.new()
+		for c in seg_node.get_children():
+			c.reparent(was, false)
+		seg_node.add_child(was)
+		looks[roundi(prev_h * 1000.0)] = was
+		e["looks"] = looks
+	var hk := roundi(target_h * 1000.0)
+	if not looks.has(hk):
+		var holder := Node3D.new()
+		seg_node.add_child(holder)
+		if kind == "window":
+			_build_window_segment(holder, float(e.get("len_sq", 1.0)), target_h, e.get("tint", Color.WHITE) as Color, e.get("wall_tex_obj") as Texture2D)
+		else:
+			_build_door_segment(holder, float(e.get("len_sq", 1.0)), target_h, e.get("tint", Color.WHITE) as Color, e.get("wall_tex_obj") as Texture2D,
+				str(e.get("door_look", "oak")), e.get("is_open", false) == true, e.get("show_lock", false) == true,
+				e.get("dm", false) == true, float(e.get("vis", 1.0)), float(e.get("full_h", target_h)))
+		looks[hk] = holder
+	for k in looks:
+		(looks[k] as Node3D).visible = k == hk
+	if kind == "door":
 		var db_idx := int(e.get("door_box_idx", -1))
 		if db_idx >= 0 and db_idx < _door_boxes.size():
 			_door_boxes[db_idx]["h"] = maxf(0.48, target_h)

@@ -34,6 +34,14 @@ static var _wall_texs: Dictionary = {}
 static var _door_imgs: Dictionary = {}
 static var _door_texs: Dictionary = {}
 
+# The app closing (main.gd _exit_tree): the art let go, so Godot doesn't list it as "leaked at exit".
+static func clear() -> void:
+	_wall_imgs.clear()
+	_wall_texs.clear()
+	_door_imgs.clear()
+	_door_texs.clear()
+	_built = false
+
 static func wall_short(id: String) -> String:
 	for item in WALL_LIST:
 		if item[0] == id:

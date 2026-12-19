@@ -823,5 +823,68 @@ func _run() -> void:
 	await frames(2)
 	eq("switching back to 2D restores classic 2D canvas and hides 3D viewport", [mv.view_mode(), mv.is_3d(), mv._canvas.visible, v3.visible], ["2d", false, true, false])
 
+	# 10. Speed (game night 2026-12-18 on Christmas: Table and Iso stuttered, worse as the night went on;
+	# ~/CCA-build/feedback-2026-12-18.md). (a) A cutaway rotate makes and frees no nodes once each wall
+	# has been at both heights: a door or a window was rebuilt, new materials and all, every time it
+	# crossed the cut. (b) The walls' fog spans are worked out again only when what they depend on
+	# changes (the walls, the fog and light pictures, the players' tokens): a monster's move doesn't.
+	mv.set_view_mode("iso")
+	await frames(3)
+	v3.set_walls_mode("cutaway")
+	await frames(2)
+	var ids_under := func(n: Node) -> Array:
+		var out := []
+		for c in n.find_children("*", "", true, false):
+			out.append(c.get_instance_id())
+		out.sort()
+		return out
+	for k in 24:  # once round: every wall at both heights
+		v3.rotate_by(15.0)
+		await frames(1)
+	var ids0: Array = ids_under.call(v3._walls_root)
+	var dw_low := 9.0
+	for k in 24:
+		v3.rotate_by(15.0)
+		await frames(1)
+		for e in v3._wall_entries:
+			if str(e.kind) in ["door", "window"]:
+				dw_low = minf(dw_low, float(e.get("cur_h", 9.0)))
+	var ids1: Array = ids_under.call(v3._walls_root)
+	eq("a cutaway rotate, round again: the door and window were cut, and no node made or freed", [dw_low < 0.6, ids0.size() > 20, ids0 == ids1], [true, true, true])
+	mv.set_view_mode("2d")
+	await frames(2)
+	var rec_sp: Dictionary = rec.duplicate(true)
+	rec_sp.tokens[0]["me"] = true
+	var ch_sp := {"id": "char-eri", "identity": {"name": "Eri"}, "maps": [rec_sp]}
+	net.role = "guest"
+	net.dm = "dev-dm"
+	net.ch = ch_sp
+	net.shared_file = load("res://core/map_photo.gd").map_file(rec_sp)
+	var mv_sp = load("res://ui/map_view.gd").new().setup(ch_sp, t)
+	vp.add_child(mv_sp)
+	mv_sp.size = Vector2(vp.size)
+	mv_sp.set_view_mode("iso")
+	await frames(5)
+	var v3_sp = mv_sp._view3d
+	var runs0: int = v3_sp.spans_runs
+	rec_sp.tokens[1]["c"] = 8  # the goblin steps
+	v3_sp.mark_dirty()
+	await frames(3)
+	var runs1: int = v3_sp.spans_runs
+	rec_sp.tokens[0]["c"] = 4  # Eri steps: what she sees may change
+	v3_sp.mark_dirty()
+	await frames(4)
+	var runs2: int = v3_sp.spans_runs
+	rec_sp.walls[5]["open"] = true  # the door opens
+	v3_sp.mark_dirty()
+	await frames(3)
+	var runs3: int = v3_sp.spans_runs
+	eq("the walls' fog spans: not again for a goblin's step; again for Eri's step and an opened door", [runs0 > 0, runs1 == runs0, runs2 > runs1, runs3 > runs2], [true, true, true, true])
+	mv_sp.queue_free()
+	await frames(1)
+	net.role = "host"
+	net.dm = ""
+	net.ch = ch_dm
+
 	print("map_3d_check: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)

@@ -32,6 +32,11 @@ var _wide := false
 var banner: Control  # Play together's messages, over every screen
 var turn_ui: Control  # the fight: turn tracker, initiative, your turn (ui/turn_ui.gd), over every screen
 
+# The app closing: the 3D view's kept art and materials let go (only when it was used).
+func _exit_tree() -> void:
+	if ResourceLoader.has_cached("res://ui/map_view_3d.gd"):
+		load("res://ui/map_view_3d.gd").clear_caches()
+
 func _ready() -> void:
 	# Tablets and phones may turn to landscape: the table view (on a phone, the map with a rail
 	# that tucks into a corner: the user's pick D, 2026-12-06).
