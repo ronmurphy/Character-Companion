@@ -179,6 +179,31 @@ func _run() -> void:
 	var v3 = mv._view3d
 	eq("switched to 3D Iso: 2D canvas hidden, MapView3D visible", [mv.view_mode(), mv.is_3d(), mv._canvas.visible, v3.visible], ["iso", true, false, true])
 	ok("floor mesh uses loaded map texture", v3._floor_mi != null and v3._floor_mi.visible and mv._tex != null)
+	# The floor in tiles, so each gets only the torch lights that reach it (Christmas, 2026-12-19:
+	# one plane held 3D Iso at 45 fps): more than one, one material, together the whole map, their
+	# picture's coordinates running on from tile to tile (tests/render_floor_tiles.gd compares the look).
+	var tiles: Array = v3._floor_mi.get_children() if v3._floor_mi != null else []
+	var fb: Rect2 = v3._map_bounds_sq()
+	var all_aabb := AABB()
+	var uv_ok := true
+	var mats := {}
+	for ti in tiles.size():
+		var tmi := tiles[ti] as MeshInstance3D
+		if tmi == null:
+			uv_ok = false
+			continue
+		mats[tmi.material_override] = true
+		var ab: AABB = tmi.global_transform * tmi.mesh.get_aabb()
+		all_aabb = ab if ti == 0 else all_aabb.merge(ab)
+		var arr: Array = tmi.mesh.surface_get_arrays(0)
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var us: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		for k in vs.size():
+			var want := Vector2((vs[k].x - fb.position.x) / fb.size.x, (vs[k].z - fb.position.y) / fb.size.y)
+			if us[k].distance_to(want) > 0.0001:
+				uv_ok = false
+	ok("the floor in tiles (%d), one material" % tiles.size(), tiles.size() > 1 and mats.size() == 1)
+	ok("the tiles cover the map, the picture running on across them", uv_ok and Vector2(all_aabb.position.x, all_aabb.position.z).is_equal_approx(fb.position) and Vector2(all_aabb.end.x, all_aabb.end.z).is_equal_approx(fb.end), "%s vs %s" % [all_aabb, fb])
 	ok("CamPad3D shown in 3D Iso, RoomCompass3D only in 1st-person", is_instance_valid(v3._cam_pad) and not is_instance_valid(v3._compass_card))
 
 	# Verify projection round-trip (world XZ -> screen -> floor XZ).

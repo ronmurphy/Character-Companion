@@ -103,7 +103,7 @@ var _fx_root: Node3D
 
 # Cached floor & fog nodes.
 var _plinth_mi: MeshInstance3D
-var _floor_mi: MeshInstance3D
+var _floor_mi: Node3D  # the map's picture: "Floor", its tiles as children (_floor_tiles)
 var _grid_mi: MeshInstance3D
 var _light_mi: MeshInstance3D
 var _fog_mi: MeshInstance3D
@@ -946,18 +946,11 @@ func _sync_floor_and_fog(rec: Dictionary) -> void:
 				_plinth_mi = rmi
 
 		# Map image floor plane (exact 1:1 grid-square alignment with 2D!).
-		var pm := PlaneMesh.new()
-		pm.size = b.size
 		var fmat := StandardMaterial3D.new()
 		fmat.albedo_texture = tex
 		fmat.roughness = 0.90
 		fmat.metallic_specular = 0.12
-		_floor_mi = MeshInstance3D.new()
-		_floor_mi.mesh = pm
-		_floor_mi.material_override = fmat
-		_floor_mi.position = Vector3(mid.x, 0.0, mid.y)
-		if _is_mobile():
-			_floor_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_floor_mi = _floor_tiles(b, fmat)
 		_floor_root.add_child(_floor_mi)
 
 		# Subtle tactical grid overlay lines across the calibrated floor.
@@ -1021,6 +1014,50 @@ func _sync_floor_and_fog(rec: Dictionary) -> void:
 			_fog_mi.visible = true
 		else:
 			_fog_mi.visible = false
+
+# The map's picture as the floor, in tiles of about 6 squares (at most 8 x 8 of them), one material.
+# Each tile gets only the torch lights that reach it: one plane had every pixel of the map work out
+# every torch's light, which held a slow tablet's 3D Iso at 45 fps (Christmas, 2026-12-19: 60 with
+# the floor in tiles, or with no torches). The light is the same at every pixel either way.
+# floor_one: the one plane, for a comparison (tests/render_floor_tiles.gd).
+static var floor_one := false
+
+func _floor_tiles(b: Rect2, fmat: StandardMaterial3D) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Floor"
+	var span := maxf(6.0, ceilf(maxf(b.size.x, b.size.y) / 8.0))
+	var nx := 1 if floor_one else maxi(1, ceili(b.size.x / span))
+	var nz := 1 if floor_one else maxi(1, ceili(b.size.y / span))
+	for j in nz:
+		for i in nx:
+			var x0 := b.position.x + b.size.x * i / nx
+			var x1 := b.position.x + b.size.x * (i + 1) / nx
+			var z0 := b.position.y + b.size.y * j / nz
+			var z1 := b.position.y + b.size.y * (j + 1) / nz
+			var u0 := float(i) / nx
+			var u1 := float(i + 1) / nx
+			var v0 := float(j) / nz
+			var v1 := float(j + 1) / nz
+			var verts := PackedVector3Array([Vector3(x0, 0, z0), Vector3(x1, 0, z0), Vector3(x1, 0, z1), Vector3(x0, 0, z0), Vector3(x1, 0, z1), Vector3(x0, 0, z1)])
+			var uvs := PackedVector2Array([Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1), Vector2(u0, v0), Vector2(u1, v1), Vector2(u0, v1)])
+			var nrm := PackedVector3Array()
+			nrm.resize(6)
+			nrm.fill(Vector3.UP)
+			var arr := []
+			arr.resize(Mesh.ARRAY_MAX)
+			arr[Mesh.ARRAY_VERTEX] = verts
+			arr[Mesh.ARRAY_NORMAL] = nrm
+			arr[Mesh.ARRAY_TEX_UV] = uvs
+			var am := ArrayMesh.new()
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			var mi := MeshInstance3D.new()
+			mi.name = "%d_%d" % [i, j]
+			mi.mesh = am
+			mi.material_override = fmat
+			if _is_mobile():
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(mi)
+	return root
 
 func _build_grid_lines_mesh(b: Rect2, across: int, down: int) -> MeshInstance3D:
 	var st := SurfaceTool.new()

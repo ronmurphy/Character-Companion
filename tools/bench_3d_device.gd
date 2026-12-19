@@ -133,14 +133,12 @@ func _run() -> void:
 			if mode == "iso":
 				await _phase("%s iso turn + steps" % scene, v3, rec, true)
 			if mode != "orbit" and (scene == "real" or "probe" in only) and V3.get("bake_off") != true:
-				# What limits it: the same turn with no walls (the draw calls), then at half the pixels.
-				v3._walls_root.visible = false
-				await _phase("%s %s turn, no walls" % [scene, mode], v3, rec, false)
-				v3._walls_root.visible = true
-				var half := func():
-					v3._low_spec_active = true
-					v3._vp.scaling_3d_scale = 0.5
-				await _phase("%s %s turn, half pixels" % [scene, mode], v3, rec, false, half)
+				# What limits it: the same turn with one part left out each time, by ways the view doesn't
+				# undo while it runs (layers 0, a light that lights nothing; the half pixels held against
+				# the view's own switch: _frame_ema between its two thresholds).
+				for pr in _probes(v3):
+					await _phase("%s %s turn, %s" % [scene, mode, pr[0]], v3, rec, false, pr[1])
+					pr[2].call()
 				v3._low_spec_active = false
 				v3._sync_vp_size()
 		mv.queue_free()
@@ -156,6 +154,48 @@ func _run() -> void:
 
 const Walls := preload("res://core/walls.gd")
 const MS := preload("res://ui/fx/map_shade.gd")
+
+# The 3D probes: [label, each frame, undo].
+func _probes(v3) -> Array:
+	var omnis: Array = v3._root3d.find_children("*", "OmniLight3D", true, false)
+	var masks := omnis.map(func(o): return o.light_cull_mask)
+	var no_lights := func():
+		for o in omnis:
+			if is_instance_valid(o):
+				o.light_cull_mask = 0
+	var lights_back := func():
+		for i in omnis.size():
+			if is_instance_valid(omnis[i]):
+				omnis[i].light_cull_mask = masks[i]
+	# A mesh, or a node of them (the floor's tiles).
+	var hide := func(n): return func():
+		if is_instance_valid(n):
+			for m in ([n] if n is VisualInstance3D else n.get_children()):
+				m.layers = 0
+	var show := func(n): return func():
+		if is_instance_valid(n):
+			for m in ([n] if n is VisualInstance3D else n.get_children()):
+				m.layers = 1
+	var half := func():
+		v3._low_spec_active = true
+		v3._frame_ema = 0.02
+		v3._vp.scaling_3d_scale = 0.5
+	var none := func(): pass
+	return [
+		["no walls", func(): v3._walls_root.visible = false, func(): v3._walls_root.visible = true],
+		["half pixels (held)", half, func(): v3._low_spec_active = false],
+		["no torch lights", no_lights, lights_back],
+		["no light layer", hide.call(v3._light_mi), show.call(v3._light_mi)],
+		["no fog layer", hide.call(v3._fog_mi), show.call(v3._fog_mi)],
+		["no floor picture", hide.call(v3._floor_mi), show.call(v3._floor_mi)],
+		["no torches, light or fog", func():
+			no_lights.call()
+			hide.call(v3._light_mi).call()
+			hide.call(v3._fog_mi).call(), func():
+			lights_back.call()
+			show.call(v3._light_mi).call()
+			show.call(v3._fog_mi).call()],
+	]
 
 # The 2D map, the real map as a player sees it (game night, 2026-12-18: on Christmas a 2D map draw
 # took 100 to 700 ms, nearly every time): the draw with nothing moving, a pan, this player's token
