@@ -414,6 +414,24 @@ func _run() -> void:
 	mv_p.set_view_mode("fps")
 	await frames(4)
 	eq("First-Person mode active with RoomCompass3D & CamPad3D", [mv_p.view_mode(), is_instance_valid(v3_p._compass_card), is_instance_valid(v3_p._cam_pad)], ["fps", true, true])
+	# The room compass asks only the walls that reach its circle whether they're seen (Christmas,
+	# 2026-12-19: asking every wall of a 100-room map on each frame the camera turned held 1st person
+	# at 28 fps). A wall far off the circle, then the compass drawn.
+	rec_player.walls.append({"k": "wall", "a": [60, 60], "b": [62, 60]})
+	v3_p.mark_dirty()
+	await frames(3)
+	v3_p._compass_draw.queue_redraw()
+	await frames(2)
+	var near_n := 0
+	var focus_c := Vector2(v3_p.cam_focus.x, v3_p.cam_focus.z)
+	for w in rec_player.walls:
+		if Geometry2D.get_closest_point_to_segment(focus_c, Walls.a_of(w), Walls.b_of(w)).distance_to(focus_c) <= 6.5:
+			near_n += 1
+	ok("the room compass asks only the walls near it (%d of %d, %d near)" % [v3_p.compass_checked, rec_player.walls.size(), near_n],
+		v3_p.compass_checked > 0 and v3_p.compass_checked <= near_n and near_n < rec_player.walls.size())
+	rec_player.walls.pop_back()
+	v3_p.mark_dirty()
+	await frames(3)
 	eq("First-Person hides player's own upright standee body so camera view isn't blocked", (v3_p._token_nodes["0|p1"].body as Node3D).visible, false)
 	v3_p.fps_yaw = 0.0  # facing +Z (south, from r=3 -> r=4)
 	v3_p._apply_camera()

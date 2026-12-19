@@ -141,6 +141,7 @@ var _hud_fog_sb: StyleBoxFlat
 var _cam_pad: Control
 var _compass_card: Control
 var _compass_draw: Control
+var compass_checked := 0  # the walls the last compass draw asked whether they're seen (a check)
 var _pad_sig := []
 var _fog_pill_rects := []  # [[rect, callable]] when DM Fog tool is active
 
@@ -4489,11 +4490,23 @@ func _draw_room_compass(c: Control) -> void:
 	c.draw_colored_polygon(cone, Color(t.accent, 0.20))
 
 	var focus2 := Vector2(cam_focus.x, cam_focus.z)
+	# Only the walls that reach the circle are asked whether they're seen (a wall outside it was
+	# clipped away anyway): asking every wall of the map, up to 7 points each, on every frame the
+	# camera turned, held a tablet's 1st person at 28 fps on a 100-room map (Christmas, 2026-12-19).
+	var reach := (rad - 2.0 * K.S) / sc + 0.01
+	compass_checked = 0
 	for w in Walls.of(rec):
-		if not (w is Dictionary) or _segment_visibility(rec, w) <= 0.01:
+		if not (w is Dictionary):
 			continue
-		var a := (Walls.a_of(w) - focus2) * sc + mid_px
-		var b := (Walls.b_of(w) - focus2) * sc + mid_px
+		var wa := Walls.a_of(w)
+		var wb := Walls.b_of(w)
+		if Geometry2D.get_closest_point_to_segment(focus2, wa, wb).distance_to(focus2) > reach:
+			continue
+		compass_checked += 1
+		if _segment_visibility(rec, w) <= 0.01:
+			continue
+		var a := (wa - focus2) * sc + mid_px
+		var b := (wb - focus2) * sc + mid_px
 		var clipped := _clip_seg_to_circle(a, b, mid_px, rad - 2.0 * K.S)
 		if clipped.size() < 2:
 			continue
@@ -4503,15 +4516,15 @@ func _draw_room_compass(c: Control) -> void:
 	var toks: Array = mv._tokens()
 	var bench: Dictionary = mv._bench()
 	for i in toks.size():
-		if bench.has(i) or mv._fog_hides(i):
-			continue
 		var tk: Dictionary = toks[i]
 		var sp: int = mv._span(tk)
 		var tmid := Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2(sp, sp) * 0.5
 		var tp := (tmid - focus2) * sc + mid_px
-		if tp.distance_to(mid_px) <= rad - 4 * K.S:
-			var tcol: Color = MONSTER_AREA if mv._is_monster(tk) else (t.accent if tk.get("me", false) else Color(0.45, 0.78, 1.0))
-			c.draw_circle(tp, (4.2 if tk.get("me", false) else 3.2) * K.S, tcol)
+		# In the circle first, then whether it's seen (the same tokens, fewer questions).
+		if tp.distance_to(mid_px) > rad - 4 * K.S or bench.has(i) or mv._fog_hides(i):
+			continue
+		var tcol: Color = MONSTER_AREA if mv._is_monster(tk) else (t.accent if tk.get("me", false) else Color(0.45, 0.78, 1.0))
+		c.draw_circle(tp, (4.2 if tk.get("me", false) else 3.2) * K.S, tcol)
 	c.draw_arc(mid_px, rad, 0, TAU, 36, Color(t.accent, 0.55), 1.5 * K.S, true)
 
 static func _clip_seg_to_circle(a: Vector2, b: Vector2, center: Vector2, r: float) -> Array:
