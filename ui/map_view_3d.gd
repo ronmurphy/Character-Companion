@@ -576,6 +576,8 @@ func _process(delta: float) -> void:
 			_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		set_process(false)
 		return
+	var _t0 := Time.get_ticks_usec()
+	var _parts := []  # [part, µs when it ended], for a slow frame's line (_log_slow)
 	_sync_vp_size()
 	var fast_fx := _has_fast_fx()
 	var ambient_fx := _has_ambient_fx()
@@ -588,6 +590,7 @@ func _process(delta: float) -> void:
 
 	if _dirty:
 		_sync_scene(delta)
+		_parts.append(["scene", Time.get_ticks_usec()])
 		_dirty = false
 		_cam_dirty = false
 		need_vp_frame = true
@@ -598,6 +601,7 @@ func _process(delta: float) -> void:
 		_update_cutaway_walls()
 		_update_active_torch_lights()
 		_cam_dirty = false
+		_parts.append(["camera", Time.get_ticks_usec()])
 		need_vp_frame = true
 		need_hud = true
 		need_compass = true
@@ -611,13 +615,16 @@ func _process(delta: float) -> void:
 			need_vp_frame = true
 			if not mv._points.is_empty() or not mv._swings.is_empty():
 				need_hud = true
+		_parts.append(["effects", Time.get_ticks_usec()])
 
 	if ambient_fx:
 		if _step_ambient_fx(delta):
 			need_vp_frame = true
+		_parts.append(["ambient effects", Time.get_ticks_usec()])
 
 	if _bake_dirty:
 		_bake_walls()
+		_parts.append(["walls merged", Time.get_ticks_usec()])
 	if need_vp_frame and is_instance_valid(_vp):
 		_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	if need_hud and is_instance_valid(_hud):
@@ -625,8 +632,28 @@ func _process(delta: float) -> void:
 	if need_compass and is_instance_valid(_compass_draw) and is_instance_valid(_compass_card) and _compass_card.visible:
 		_compass_draw.queue_redraw()
 
+	_log_slow(_t0, _parts)
 	if not _dirty and not _cam_dirty and not _has_fast_fx() and not _has_ambient_fx():
 		set_process(false)
+
+# A slow frame's parts in the device log, like the 2D map's (ui/map_view.gd _log_slow): game night
+# 2026-12-18, Christmas's 3D had 45 ms peaks every few seconds that the log couldn't explain. Debug
+# builds on a phone or tablet, frames over 30 ms, at most one line a second.
+var _slow_at := -100000
+func _log_slow(t0: int, parts: Array) -> void:
+	var took := Time.get_ticks_usec() - t0
+	if took <= mv.get_script().slow_us or not (mv.get_script().slow_log_test or (OS.is_debug_build() and OS.has_feature("mobile"))):
+		return
+	if Time.get_ticks_msec() - _slow_at < 1000 and not mv.get_script().slow_log_test:
+		return
+	_slow_at = Time.get_ticks_msec()
+	var bits := []
+	var was := t0
+	for pr in parts:
+		bits.append("%s %d" % [pr[0], (pr[1] - was) / 1000])
+		was = pr[1]
+	mv.get_script().last_slow = "CCSLOW 3D frame %d ms (%s): %s | %d walls, %d tokens" % [took / 1000, view_mode, " | ".join(bits) if not bits.is_empty() else "nothing marked", _wall_entries.size(), _token_nodes.size()]
+	print(mv.get_script().last_slow)
 
 func _update_gpu_budget(delta: float, animating: bool) -> void:
 	if not is_instance_valid(_vp):

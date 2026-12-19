@@ -90,7 +90,10 @@ static func light_list(rec: Dictionary, toks: Array, feet: float) -> Array:
 
 # rec: the map; toks: its tokens; pic: its picture; from, to: the picture's corners in squares;
 # dm_: the DM's screen; me: this player's token ({} none) and vision: its darkvision in feet (0 none).
+var remade := []  # the pictures the last renew made again ("fog", "light", "darkvision", "line of sight")
+
 func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Vector2, dm_: bool, me: Dictionary = {}, vision := 0) -> void:
+	remade.clear()
 	from = from_
 	to = to_
 	dm = dm_
@@ -104,6 +107,7 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 			_fog_key = key
 			touched = Time.get_ticks_msec()  # a room revealed: drift a while
 			fog_img = Walls.fog_image(rec, from, to)
+			remade.append("fog")
 			_fog_tex = ImageTexture.create_from_image(fog_img)
 			# With fog areas, the grey memory only in them (Walls.memo_image).
 			_memo_tex = ImageTexture.create_from_image(Walls.memo_image(rec, fog_img, from, to)) if Walls.areas_on(rec) else _fog_tex
@@ -145,6 +149,7 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 			if key != _light_key:
 				_light_key = key
 				light_img = Walls.light_image(walls, base, lights, from, to)
+				remade.append("light")
 				_mat(_light).set_shader_parameter("mask", ImageTexture.create_from_image(light_img))
 			var mode := Walls.dv_mode(rec)
 			var seers := [] if dm else seers_for(mode, lights, me, vision, feet)
@@ -152,6 +157,7 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 			if skey != _sight_key:
 				_sight_key = skey
 				sight_img = sight_for(walls, mode, seers, me, vision, feet, from, to)
+				remade.append("darkvision")
 				if sight_img != null:
 					_mat(_light).set_shader_parameter("sight", ImageTexture.create_from_image(sight_img))
 			_mat(_light).set_shader_parameter("has_sight", 1.0 if sight_img != null else 0.0)
@@ -164,6 +170,7 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 		if lkey != _los_key:
 			_los_key = lkey
 			los_img = los_for(walls, me, from, to, 8, rec) if not dm else null
+			remade.append("line of sight")
 			if los_img != null:
 				_mat(_light).set_shader_parameter("los", ImageTexture.create_from_image(los_img))
 		_mat(_light).set_shader_parameter("has_los", 1.0 if los_img != null else 0.0)

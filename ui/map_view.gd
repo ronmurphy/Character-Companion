@@ -624,11 +624,51 @@ func _token_pos(i: int, tk: Dictionary, bench: Dictionary) -> Vector2:
 
 func _draw_map() -> void:
 	var _t0 := Time.get_ticks_usec()
+	_marks.clear()
+	_marking = slow_log_test or (OS.is_debug_build() and OS.has_feature("mobile"))
 	_draw_map_inner()
-	PERF[0] += Time.get_ticks_usec() - _t0
+	var took := Time.get_ticks_usec() - _t0
+	PERF[0] += took
 	PERF[1] += 1
+	if _marking and took > slow_us:
+		_log_slow(_t0, took)
 
 static var PERF := [0, 0, 0, 0]  # debug: draw µs, draws, input µs, inputs
+
+# A slow map draw's parts, in the device log (debug builds on a phone or tablet): game night
+# 2026-12-18, Christmas's draws took 100 to 700 ms and the parts couldn't be told apart afterwards.
+# "CCSLOW map draw 172 ms: fog and sight 120 (remade light, line of sight) | tokens 31 | …", at most
+# one a second. _mark(part) after each part of _draw_map_inner.
+static var slow_us := 30000  # a draw slower than this is logged (µs)
+static var slow_log_test := false  # a check's: marks on the laptop too
+static var last_slow := ""  # the last line (a check reads it)
+var _marks := []  # [part, µs when it ended]
+var _marking := false
+var _slow_at := -100000
+
+func _mark(part: String) -> void:
+	if _marking:
+		_marks.append([part, Time.get_ticks_usec()])
+
+func _log_slow(t0: int, took: int) -> void:
+	if Time.get_ticks_msec() - _slow_at < 1000 and not slow_log_test:
+		return
+	_slow_at = Time.get_ticks_msec()
+	var parts := []
+	var was := t0
+	for m in _marks:
+		parts.append([m[0], m[1] - was])
+		was = m[1]
+	parts.sort_custom(func(a, b): return a[1] > b[1])
+	var bits := []
+	for pr in parts:
+		if pr[1] >= 1000 or bits.is_empty() or slow_log_test:
+			var name: String = pr[0]
+			if name == "fog and sight" and is_instance_valid(_shade) and not _shade.remade.is_empty():
+				name += " (remade %s)" % ", ".join(_shade.remade)
+			bits.append("%s %d" % [name, pr[1] / 1000])
+	last_slow = "CCSLOW map draw %d ms: %s | %d tokens, %d walls" % [took / 1000, " | ".join(bits), _tokens().size(), Walls.of(current()).size()]
+	print(last_slow)
 
 var _back: Control  # the map's picture and its grid, behind the rings and the tokens
 
@@ -665,10 +705,15 @@ func _draw_map_inner() -> void:
 	var sq: Vector2 = g[1] * _scale
 	var toks := _tokens()
 	_auto_reveal_check(toks)
+	_mark("auto reveal")
 	_fog_update(toks)
+	_mark("fog and sight")
 	_draw_reach(c, toks, sq.x)
+	_mark("movement squares")
 	_draw_risk(c, toks, _bench())
+	_mark("risk squares")
 	_draw_walls(c)  # over a turn's squares: their edge runs along the walls, which stay in sight
+	_mark("walls and doors")
 	# The host sees a missing player's token in a strip beside the map; the others don't get it.
 	var bench := _bench()
 	var net_host = TableNet.running(get_tree()) if is_inside_tree() else null
@@ -690,6 +735,7 @@ func _draw_map_inner() -> void:
 		var fs := int(10 * K.S)
 		var w := f.get_string_size("Not here", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		c.draw_string(f, Vector2(box.get_center().x - w / 2, top + r * 0.95), "Not here", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, t.text2)
+	_mark("strip beside the map")
 	_tok_drawn.clear()
 	# A player's steed first: its rider is drawn over it (core/steed.gd).
 	var order := range(toks.size())
@@ -716,12 +762,16 @@ func _draw_map_inner() -> void:
 			_text_mid(c, t.fb, bc + Vector2(0, br * 1.3 * 0.34), "z", br * 1.3, Color(0.8, 0.85, 1.0))
 		if not bench.has(i) and Walls.token_light(tk) != "":
 			MapShade.flame(c, at + Vector2(r2 * 0.74, r2 * 0.74), maxf(r2 * 0.36, 7 * K.S))  # it carries a light
+	_mark("tokens")
 	_draw_floor_lights(c)
 	_draw_auras()
+	_mark("lights and auras")
 	_draw_names(c, toks, bench, sq.x)
+	_mark("names")
 	_draw_targets(c, toks, bench, sq.x)
 	_draw_knobs(c)
 	_draw_order(c, toks, bench, sq.x)
+	_mark("targets and turn order")
 	_draw_ruler(c)
 	_draw_points(c)
 	_draw_fog_pills(c)
@@ -731,8 +781,10 @@ func _draw_map_inner() -> void:
 		FightChips.draw(self, c)  # more than one fight: This fight by each room
 	if area_place != null and is_instance_valid(area_place):
 		area_place.draw_on(c)
+	_mark("ruler, notes, DM markers")
 	_draw_bursts(c)
 	_draw_swings(c)
+	_mark("effects")
 
 # ---------- fog of war and light (the user, 2026-12-10; ui/fx/map_shade.gd) ----------
 # Once the DM switches fog on for a map, the players see only the rooms the DM revealed: the rest is
