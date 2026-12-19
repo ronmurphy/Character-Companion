@@ -38,10 +38,11 @@ void fragment() {
 	float m = texture(mask, UV).r * 0.4
 		+ 0.15 * (texture(mask, UV + vec2(px.x, 0.0)).r + texture(mask, UV - vec2(px.x, 0.0)).r
 		+ texture(mask, UV + vec2(0.0, px.y)).r + texture(mask, UV - vec2(0.0, px.y)).r);
-	if (m <= 0.0) {
-		// Clear: with no fog here the wisps below come to nothing too (edge 0), so nothing is drawn.
-		COLOR = vec4(0.0);
-	} else {
+	// Clear (m 0): the wisps below come to nothing there too (edge 0), so nothing is drawn and no
+	// clouds are made. One COLOR at the end: the 3D view's copy turns that line into its own
+	// (ui/map_view_3d.gd _spatial_shader).
+	vec4 out_c = vec4(0.0);
+	if (m > 0.0) {
 		vec2 sq = UV * squares;
 		float c = fbm(sq * 0.32 + vec2(t * 0.045, t * 0.02));
 		float c2 = fbm(sq * 0.75 - vec2(t * 0.03, -t * 0.035) + c * 1.6);
@@ -51,6 +52,7 @@ void fragment() {
 		float m2 = clamp(m + (c2 - 0.5) * 0.9 * edge * (1.0 - see), 0.0, 1.0);
 		float a = smoothstep(0.02, 0.5, m2);
 		vec3 col = mix(vec3(0.03, 0.035, 0.05), vec3(0.12, 0.13, 0.17), clamp(c * 0.7 + c2 * 0.5 - 0.15, 0.0, 1.0));
-		COLOR = vec4(col, a * mix(1.0, 0.62, see));
+		out_c = vec4(col, a * mix(1.0, 0.62, see));
 	}
+	COLOR = out_c;
 }

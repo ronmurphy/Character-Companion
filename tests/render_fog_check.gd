@@ -133,6 +133,47 @@ func _run() -> void:
 		print("FOG %s deep fog: before mean %.4f sd %.4f, after mean %.4f sd %.4f (%d pixels)" % [tag, st[0][0], st[0][1], st[1][0], st[1][1], deep[0].size()])
 		ok("fog, %s: the clouds as bright as before" % tag, deep[0].size() > 1000 and absf(st[0][0] - st[1][0]) < 3.0 / 255.0, [st[0][0], st[1][0]])
 		ok("fog, %s: and as cloudy (contrast within a third)" % tag, st[0][1] > 0.0 and absf(st[1][1] / st[0][1] - 1.0) < 0.34, [st[0][1], st[1][1]])
+	# The 3D view's copy of the fog (ui/map_view_3d.gd _spatial_shader), on a plane over a pale floor,
+	# seen from above: dark over the hidden room, the floor where it's clear. A copy that doesn't
+	# compile draws nothing (the first build of this change, 2026-12-19: two COLOR =).
+	var vp3 := SubViewport.new()
+	vp3.size = Vector2i(400, 300)
+	vp3.own_world_3d = true
+	vp3.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(vp3)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = 6.75
+	cam.position = Vector3(0, 10, 0)
+	cam.rotation_degrees = Vector3(-90, 0, 0)
+	vp3.add_child(cam)
+	var fl := MeshInstance3D.new()
+	var fpm := PlaneMesh.new()
+	fpm.size = Vector2(9.0, 6.75)
+	fl.mesh = fpm
+	var flm := StandardMaterial3D.new()
+	flm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flm.albedo_color = Color(0.8, 0.78, 0.72)
+	fl.material_override = flm
+	vp3.add_child(fl)
+	var fog3 := MeshInstance3D.new()
+	fog3.mesh = fpm
+	fog3.position.y = 0.01
+	var f3m := ShaderMaterial.new()
+	f3m.shader = load("res://ui/map_view_3d.gd")._spatial_shader("fog")
+	for k in {"mask": mtex, "squares": squares, "t": 37.0, "see": 0.0, "noise_tex": MapShade.noise_tex()}.keys():
+		f3m.set_shader_parameter(k, {"mask": mtex, "squares": squares, "t": 37.0, "see": 0.0, "noise_tex": MapShade.noise_tex()}[k])
+	fog3.material_override = f3m
+	vp3.add_child(fog3)
+	for i in 4:
+		await process_frame
+	await RenderingServer.frame_post_draw
+	var im3: Image = vp3.get_texture().get_image()
+	im3.save_png(out.path_join("fog-3d.png"))
+	var hidden_l := im3.get_pixel(int(0.28 * 400), int(0.44 * 300)).get_luminance()
+	var clear_l := im3.get_pixel(int(0.47 * 400), int(0.15 * 300)).get_luminance()
+	ok("fog in 3D: drawn, dark over the hidden room (%.2f) and clear elsewhere (%.2f)" % [hidden_l, clear_l], hidden_l < 0.2 and clear_l > 0.45)
+	vp3.queue_free()
 	# The light layer: the same.
 	var pic := Image.create(64, 48, false, Image.FORMAT_RGB8)
 	var rng := RandomNumberGenerator.new()
