@@ -18,6 +18,7 @@ extends SceneTree
 
 const DmHome := preload("res://ui/dm_home.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
+const CardBox := preload("res://ui/card_box.gd")
 
 var fails := 0
 
@@ -142,10 +143,11 @@ func _run() -> void:
 	var col: Rect2 = mv.column_rect()
 	var tr: Rect2 = tu._tracker.get_global_rect() if is_instance_valid(tu._tracker) else Rect2()
 	var cr: Rect2 = mv._card_node.get_global_rect()
-	ok("the column is down the left (right of the DM's rail): the turn order's 330 and the card's 330 beside it", col.size.x > 0 and absf(col.position.x - mv._left_x()) < 1 and absf(col.size.x - (DmDock.W * 2 + 8)) < 1, [col, mv.rail_rect()])
+	# ...and the box of cards' strip of faces on its outer edge (ui/card_box.gd, the user's pick A, 2026-12-19).
+	ok("the column is down the left (right of the DM's rail): the turn order's 330, the card's 330 beside it, the strip of faces", col.size.x > 0 and absf(col.position.x - mv._left_x()) < 1 and absf(col.size.x - (DmDock.W * 2 + 8 + CardBox.W + CardBox.GAP)) < 1, [col, mv.rail_rect()])
 	ok("the turn order is at the top of the column, at its left edge, 330 wide", absf(tr.position.x - col.position.x) < 2 and absf(tr.size.x - DmDock.W) < 2 and absf(tr.position.y - col.position.y) < 2, [tr, col])
 	ok("three in the fight: the turn order takes only what it needs (well under half)", tr.size.y < col.size.y * 0.4 and tr.size.y > 100 and tr.size.y <= tu._tracker.get_combined_minimum_size().y + 2, [tr.size.y, tu._tracker.get_combined_minimum_size().y, col.size.y])
-	ok("the card is beside it (on its right), from the top, as tall as it needs", cr.position.x >= tr.end.x and absf(cr.end.x - col.end.x) < 2 and absf(cr.position.y - col.position.y) < 2 and cr.end.y <= col.end.y + 1, [cr, tr, col])
+	ok("the card is beside it (on its right), from the top, as tall as it needs", cr.position.x >= tr.end.x and absf(cr.end.x - (col.end.x - CardBox.W - CardBox.GAP)) < 2 and absf(cr.position.y - col.position.y) < 2 and cr.end.y <= col.end.y + 1, [cr, tr, col])
 	ok("the map's own part is beside the column (Fit fits there)", mv._view_area().position.x >= col.end.x, [mv._view_area(), col])
 	await create_timer(0.4).timeout  # the glide
 	var ts: Vector2 = Vector2(mv._tex.get_size()) * mv._scale
@@ -229,7 +231,7 @@ func _run() -> void:
 	cr = mv._card_node.get_global_rect()
 	ok("dock right: the column is down the right", col.position.x > mv.size.x / 2.0 - DmDock.W and absf(col.end.x - (mv.size.x - 8)) < 2 and not mv._card_float, [col, mv.size])
 	ok("dock right: the turn order went too", tr.position.x > 1000, tr)
-	ok("dock right: the turn order at the right edge, the card on its left", absf(tr.end.x - col.end.x) < 2 and absf(cr.position.x - col.position.x) < 2 and cr.end.x <= tr.position.x + 1, [cr, tr, col])
+	ok("dock right: the turn order at the right edge, the card on its left, the strip left of it", absf(tr.end.x - col.end.x) < 2 and absf(cr.position.x - (col.position.x + CardBox.W + CardBox.GAP)) < 2 and cr.end.x <= tr.position.x + 1, [cr, tr, col])
 	ok("dock right: the map's part is left of it", mv._view_area().end.x <= col.position.x, [mv._view_area(), col])
 	ok("dock right, zoomed in: the zoom is kept, the map fills the part beside the column", is_equal_approx(mv._scale, zoomed) and mv._off.x <= mv._view_area().position.x + 1 and mv._off.x + mv._tex.get_width() * mv._scale >= col.position.x - 1, [mv._scale, zoomed, mv._off, col])
 	ok("the choice is kept on the device", DmDock.side() == "right" and not DmDock.floats("card"), [DmDock.side(), DmDock.floats("card")])

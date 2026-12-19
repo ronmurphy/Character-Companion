@@ -75,7 +75,7 @@ func _run() -> void:
 		toks.append({"name": names[k], "c": spots[k][0], "r": spots[k][1], "id": "p%d" % k, "owner": "dev-%d" % k, "color": cols[k]})
 	var f := FileAccess.open(DmHome.PATH, FileAccess.WRITE)
 	f.store_string(JSON.stringify({"id": "dm", "kind": "dm", "identity": {"name": "Dungeon Master"},
-		"maps": [{"map": dir.path_join("m.jpg"), "at": "2026-12-19 10:00:00", "grid": {"across": 21, "down": 14}, "tokens": toks}]}))
+		"maps": [{"map": dir.path_join("m.jpg"), "at": "2026-12-19 10:00:00", "grid": {"x": 0, "y": 0, "w": 1.0 / 21, "h": 1.0 / 14, "across": 21, "down": 14}, "tokens": toks}]}))
 	f.close()
 	root.size = Vector2i(1465, 915)
 	var home: Control = DmHome.new().setup(load("res://core/storage.gd").new(dir.path_join("chars")))

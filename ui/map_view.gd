@@ -20,6 +20,7 @@ const Monsters := preload("res://core/monsters.gd")
 const Edition := preload("res://core/edition.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
+const CardBox := preload("res://ui/card_box.gd")
 const DmStrip := preload("res://ui/dm_strip.gd")
 const DmRail := preload("res://ui/dm_rail.gd")
 const LootPage := preload("res://ui/loot_page.gd")
@@ -123,6 +124,7 @@ func _ready() -> void:
 		if is_instance_valid(_bar) and (absf(size.x - _bar_w) > 1.0 or _rail_was != _rail_on(current())):
 			_rebuild_bar.call_deferred()  # turned, or the window: buttons in or out of •••, the rail
 		_place_rail()
+		_lay_strip()
 		_canvas.queue_redraw())
 	var net = TableNet.running(get_tree())
 	if net != null:
@@ -215,6 +217,8 @@ func _refresh_body() -> void:
 				_sel = i
 				_show_token_bar()
 				break
+	if _sel < 0 and CardBox.strip_on(self):
+		_show_token_bar()  # the box of cards folded: its strip
 	# Over the new bar and token card, as when they opened: what's being placed, a note with its
 	# Undo (the same map only: another map's Undo isn't this one's), then an open drawer.
 	if area_place != null and is_instance_valid(area_place) and area_place.get_parent() == self:
@@ -379,6 +383,7 @@ func center_me() -> void:
 # from under it (the user saw the Bandit half under it, 2026-12-09). A whole map stays whole (as big
 # as fits beside the column); a zoomed-in one keeps its zoom and what was in the middle. Not for a
 # card opened outside a fight: the map would slide at every tap on a token.
+var _note_col := Rect2()  # the column when the map's note was last placed clear of it
 var _col_was := Rect2()  # the fight's column, across only, when last looked at
 var _col_for := Vector2.ZERO  # ...at this size (a resize has its own fit)
 var _glide: Tween
@@ -386,6 +391,11 @@ var _glide: Tween
 func _follow_column() -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	var fight: bool = net != null and net.in_fight()
+	var cr := column_rect()
+	if cr != _note_col:
+		_note_col = cr
+		if is_instance_valid(_note_node):
+			_place_note(_note_node)  # a note over the map: clear of the column again
 	if not fight:
 		_peek_card()
 	var col := column_rect() if fight else Rect2()
@@ -1763,17 +1773,7 @@ func map_note(text: String, undo := Callable(), secs := 10.0, label := "Undo") -
 	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 12, "border": t.accent, "bw": 1.5, "shadow": true}, K.HB(10, parts), [14, 8, 10, 8])
 	card.name = "MapNote"
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	# Over the map, clear of a floating sheet and below the fight's turn bar.
-	var y := 56 * K.S
-	var span := free_span(Vector2(y, y + 60 * K.S))
-	var w := minf(span.y - span.x - 24 * K.S, 520 * K.S)
-	var x := span.x + (span.y - span.x - w) / 2.0
-	if is_inside_tree():
-		var low: float = load("res://ui/turn_ui.gd").top_clear(get_tree(), Rect2(global_position + Vector2(x, y), Vector2(w, 60 * K.S)))
-		if low > -INF:
-			y = maxf(y, low - global_position.y + 8 * K.S)
-	card.custom_minimum_size.x = w
-	card.position = Vector2(x, y)
+	_place_note(card)
 	if not undo.is_valid():
 		_let_through(card)  # just words: taps go on to the map under it
 	add_child(card)
@@ -1783,6 +1783,22 @@ func map_note(text: String, undo := Callable(), secs := 10.0, label := "Undo") -
 		var n = wn.get_ref()
 		if n != null:
 			n.queue_free())
+
+# Over the map, clear of a floating sheet, the DM's rail and column, and below the fight's turn bar.
+# Again when the column widens or narrows (a card beside the list, the box of cards' strip): it was
+# left behind them (the render, 2026-12-19: the hint under the card).
+func _place_note(card: Control) -> void:
+	var y := 56 * K.S
+	var span := free_span(Vector2(y, y + 60 * K.S))
+	var w := minf(span.y - span.x - 24 * K.S, 520 * K.S)
+	var x := span.x + (span.y - span.x - w) / 2.0
+	if is_inside_tree():
+		var low: float = load("res://ui/turn_ui.gd").top_clear(get_tree(), Rect2(global_position + Vector2(x, y), Vector2(w, 60 * K.S)))
+		if low > -INF:
+			y = maxf(y, low - global_position.y + 8 * K.S)
+	card.custom_minimum_size.x = w
+	card.size.x = w
+	card.position = Vector2(x, y)
 
 # Your turn: the squares you can still reach glow (the user's table: a diagonal step is one
 # square). Blue walking, paler flying. Walls aren't known: the glow is a guide.
@@ -2672,6 +2688,7 @@ func _mid() -> Vector2:
 var _grab := Vector2i.ZERO
 var avoid := Rect2()  # a floating sheet over the map (ui/table.gd): cards go beside it
 var card_state := {}  # the DM card's target and last roll, by token id (ui/dm_card.gd)
+var card_box := {}  # the DM's box of cards opened in each fight, by fight id (ui/card_box.gd)
 
 func _down(p: Vector2) -> void:
 	_press_at = p
@@ -4906,6 +4923,15 @@ func _show_token_bar() -> void:
 		_token_bar.queue_free()
 	_token_bar = Control.new()
 	add_child(_token_bar)
+	_strip_node = null
+	if _sel >= 0 and _sel < _tokens().size() and _runs_tokens(current()):
+		CardBox.add(self, _tokens()[_sel])  # in a fight: its face in the DM's box of cards
+	if CardBox.strip_on(self):
+		K.full(_token_bar)
+		_token_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_strip_node = CardBox.build(self)
+		_token_bar.add_child(_strip_node)
+		_lay_strip()
 	if _sel < 0 or _sel >= _tokens().size():
 		return
 	var tk: Dictionary = _tokens()[_sel]
@@ -4935,10 +4961,11 @@ func _show_token_bar() -> void:
 	# hit points. "Token ▾" by the name holds the look; × closes it.
 	var look := DmCard.look_button(self, tk, _look_parts.bind(tk))
 	var close := _chip(K.L("×", t.fb, 15, t.text2), func():
+		CardBox.drop(self, tk)  # in a fight: out of the box of cards too
 		_sel = -1
 		_show_token_bar()
 		_canvas.queue_redraw())
-	close.tooltip_text = "Close the card"
+	close.tooltip_text = "Close the card" + (" (its face leaves the strip)" if not CardBox.box(self).is_empty() else "")
 	var rows: Control
 	var title := "Token"
 	if tk.has("of"):
@@ -5125,6 +5152,7 @@ func _place_bottom(rows: Control) -> void:
 # The card where it goes: the column under the turn order (filling it), or floating where it
 # was put (a phone: down the right), as tall as its rows up to the screen's height.
 func _lay_card() -> void:
+	_lay_strip()
 	if not is_instance_valid(_card_node) or not is_instance_valid(_card_scroll) or _card_scroll.get_parent() == null:
 		return
 	var top := _dock_top()
@@ -5183,6 +5211,8 @@ func column_rect() -> Rect2:
 	var w := DmDock.W * K.S
 	if _card_beside():
 		w = w * 2 + 8 * K.S  # the list's column and the card's, side by side
+	if CardBox.strip_on(self):
+		w += (CardBox.W + CardBox.GAP) * K.S  # the box's strip of faces, on the outer edge
 	var x := _left_x() if DmDock.side() == "left" else size.x - w - 8 * K.S  # right of the rail
 	return Rect2(x, top, w, size.y - top - 8 * K.S)
 
@@ -5193,10 +5223,12 @@ func column_rect() -> Rect2:
 func _card_beside() -> bool:
 	return _card_docked() and _turn_docked()
 
-# The list's part of the column, and the card's (both the whole column when not side by side).
+# The list's part of the column, and the card's (both the whole column when not side by side). In a
+# fight the box's strip of faces goes on the outer edge (ui/card_box.gd): list, card, strip from the
+# left; mirrored on the right.
 func _turn_col() -> Rect2:
 	var col := column_rect()
-	if not _card_beside():
+	if not _card_beside() and not CardBox.strip_on(self):
 		return col
 	var w := DmDock.W * K.S
 	return Rect2(col.position.x if DmDock.side() == "left" else col.end.x - w, col.position.y, w, col.size.y)
@@ -5206,7 +5238,27 @@ func _card_col() -> Rect2:
 	if not _card_beside():
 		return col
 	var w := DmDock.W * K.S
+	return Rect2(col.position.x + w + 8 * K.S if DmDock.side() == "left" else col.end.x - 2 * w - 8 * K.S, col.position.y, w, col.size.y)
+
+func _strip_col() -> Rect2:
+	var col := column_rect()
+	var w := CardBox.W * K.S
 	return Rect2(col.end.x - w if DmDock.side() == "left" else col.position.x, col.position.y, w, col.size.y)
+
+var _strip_node: Control  # the box's strip of faces (ui/card_box.gd), in _token_bar
+
+# The strip at the column's outer edge, from its top, as tall as its faces (scrolling past the column).
+func _lay_strip() -> void:
+	if not is_instance_valid(_strip_node) or not _strip_node.is_inside_tree():
+		return
+	var r := _strip_col()
+	var sc: ScrollContainer = _strip_node.get_meta("sc")
+	var inner: Control = _strip_node.get_meta("col")
+	var over: float = _strip_node.get_combined_minimum_size().y - sc.custom_minimum_size.y
+	var h := minf(inner.get_combined_minimum_size().y + over, r.size.y)
+	sc.custom_minimum_size = Vector2(0, maxf(0.0, h - over))
+	_strip_node.position = r.position
+	_strip_node.size = Vector2(r.size.x, h)
 
 var _turn_used := 0.0  # the docked turn order's height (ui/turn_ui.gd says)
 
@@ -5360,6 +5412,8 @@ func _net_fight_changed() -> void:
 	elif net != null:
 		WalkBar.put(self)  # who's in the fight changed: who takes turns, or moves by Speed, outside it
 	_monster_turn(net)
+	if CardBox.strip_on(self) != is_instance_valid(_strip_node):
+		_show_token_bar()  # the fight began or ended: the box of cards' strip comes or goes
 	_leg_refresh()
 	FightChips.watch(self)  # a round over with other fights waiting: the next one's round
 
@@ -5842,18 +5896,14 @@ func _monster_turn(net) -> void:
 		# A player's turn: their card (the user's idea, 2026-12-09: the card follows the turn).
 		for i in toks.size():
 			if str(toks[i].get("id", "")) == str(e.id) or (str(toks[i].get("owner", "")) == str(e.dev) and str(e.dev) != ""):
-				_sel = i
-				_show_token_bar()
-				_canvas.queue_redraw()
+				_turn_card(i)
 				return
 		return
 	for i in toks.size():
 		if str(toks[i].get("id", "")) == str(e.id):
 			# Its card comes up (the user's yes, 2026-12-18), beside the turn order whose row has its
 			# attacks (ui/turn_ui.gd _turn_panel, the user's pick B, 2026-12-19).
-			_sel = i
-			_show_token_bar()
-			_canvas.queue_redraw()
+			_turn_card(i)
 			# Asked only when it has nobody to attack (its target still there: the same one), and
 			# when the DM hasn't switched it off (Settings → "Ask who a monster attacks").
 			var st := DmCard._state(self, toks[i])
@@ -5874,6 +5924,16 @@ func _monster_turn(net) -> void:
 				else:
 					DmCard._pick_target(self, st)
 			return
+
+# Whose turn it is: their card comes up, in the box of cards. The box folded away by the DM stays
+# folded (the user, 2026-12-19: "it can be hidden again"): only its face is ringed.
+func _turn_card(i: int) -> void:
+	if CardBox.folded(self) and _turn_docked():
+		CardBox.add(self, _tokens()[i], false)
+	else:
+		_sel = i
+	_show_token_bar()
+	_canvas.queue_redraw()
 
 # The player nearest token i, in its reach with nothing between them (not one fighting in another
 # room's fight, not off the map, not down at 0 HP), or -1.
