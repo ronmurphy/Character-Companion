@@ -131,6 +131,21 @@ func _run() -> void:
 		_tap(cc)
 	await _frames(8)
 	await _shot(out, "tracker-b-card")
+	# Ammo counted (Settings → count monsters' ammo): the Longbow asks how many, then a shot.
+	load("res://core/ammo.gd").set_on(true)
+	tu.mark_dirty()
+	mv._show_token_bar()
+	await _frames(8)
+	await _shot(out, "tracker-b-ammo-ask")
+	var twenty := _chip_in_row(tu._turn_box, "Longbow", "20")
+	if twenty != null:
+		_tap(twenty)
+	await _frames(8)
+	var shot2 := _chip_in_row(tu._turn_box, "Longbow", "Roll")
+	if shot2 != null:
+		_tap(shot2)
+	await _frames(8)
+	await _shot(out, "tracker-b-ammo")
 	# Its card alone in the column (no fight): the whole card, for the layout pictures.
 	net.fight_op({"op": "end"})
 	await _frames(6)
