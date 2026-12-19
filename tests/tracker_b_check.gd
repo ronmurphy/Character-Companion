@@ -263,6 +263,8 @@ func _run() -> void:
 	mv._show_token_bar()
 	await _frames(8)
 	ok("the turn order as a bar: the card has its attacks back", _chip_in_row(mv._card_node, "Shortsword", "Roll") != null and not ("Its attacks this turn: in the turn order, under its name." in _labels(mv._card_node)), _labels(mv._card_node))
+	var cc = mv._card_node.find_child("AttackCount", true, false)
+	ok("…and its count: Attack 1 of 2", cc != null and str(cc.get_meta("said", "")) == "Attack 1 of 2", cc.get_meta("said", "") if cc != null else null)
 	tu.force_mode = ""
 
 	net.fight_op({"op": "end"})

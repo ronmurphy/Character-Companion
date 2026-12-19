@@ -127,6 +127,10 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 		col.add_child(there)
 		mv.set_meta("target_label", null)  # no Target chip on the card now (map_view._net_sheets_changed)
 	else:
+		if mv.is_turn_of(tk):
+			# Its turn, with the turn order as a bar (or a phone): the count here (attack_counter).
+			var cnt := attack_count(mv, tk)
+			col.add_child(K.HB(0, [K.expand(K.gap(0)), attack_counter(t, int(cnt[0]), int(cnt[1]))]))
 		var adv := _adv_box(mv, tk, st, acts, state)
 		if adv != null:
 			col.add_child(adv)
