@@ -44,6 +44,8 @@ func _ready() -> void:
 		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR)
 	_fit_phone()
 	_fit_desktop()
+	if _bench():
+		return
 	get_viewport().size_changed.connect(_on_resize)
 	_wide = _is_wide()
 	turn_ui = TurnUI.new()
@@ -259,6 +261,27 @@ func show_dm() -> void:
 	d.back_requested.connect(show_list)
 	_swap(d)
 	Tour.opened(get_tree(), "dm_home", preload("res://ui/themes.gd").get_theme("obsidian"))
+
+# A test on a real device (tools/bench_3d_device.gd): a debug build runs a script put into its own
+# folder (with adb's run-as, which only a debug build allows), in place of its screens, once: the
+# file is deleted before it runs, so the next start is the app. Godot 4.8 drops the command line (-s)
+# of an app started from outside (GodotActivity.sanitizeLaunchIntent), so this is the way in. Nothing
+# the app receives is written there (received maps go into a Maps folder, by name only).
+const BENCH := "user://bench_3d_device.gd"
+func _bench() -> bool:
+	if not OS.is_debug_build() or not FileAccess.file_exists(BENCH):
+		return false
+	var gs := GDScript.new()
+	gs.source_code = FileAccess.get_file_as_string(BENCH)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(BENCH))
+	if gs.reload() != OK or not gs.can_instantiate() or gs.get_instance_base_type() != &"Node":
+		print("CCBENCH %s didn't load as a Node script: the app starts as usual" % BENCH)
+		return false
+	var n := Node.new()
+	n.name = "Bench"
+	n.set_script(gs)
+	add_child(n)
+	return true
 
 # Debug builds on a phone or tablet: the frame rate in the device log every 2 s while something
 # moves ("CCFPS 58"), to measure a slow device (adb logcat -s godot).

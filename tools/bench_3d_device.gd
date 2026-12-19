@@ -7,14 +7,16 @@
 # (frames really drawn, not main-loop passes like CCFPS).
 # The app's own settings (user://app.cfg, user://table.cfg) are put back as they were at the end, and
 # its folder (user://bench3d) deleted; back the device up first anyway (cc-dev-backup.sh).
-# Run it on a debug build (tools/ isn't exported, so the script goes into the app's own files):
+# Run it on a debug build: the app runs a copy of it put into its own folder (main.gd _bench: Godot 4.8
+# drops the command line, -s, of an app started from outside), once (the copy is deleted first):
 #   adb push tools/bench_3d_device.gd /data/local/tmp/ && adb shell chmod 644 /data/local/tmp/bench_3d_device.gd
 #   adb shell run-as dev.dndabove.companion --user U cp /data/local/tmp/bench_3d_device.gd files/
-#   adb shell am start --user U -n dev.dndabove.companion/com.godot.game.GodotApp \
-#     --esa command_line_params -s,user://bench_3d_device.gd
+#   adb shell am force-stop --user U dev.dndabove.companion
+#   adb shell am start --user U -n dev.dndabove.companion/com.godot.game.GodotAppLauncher
 #   adb logcat -s godot | grep CCBENCH
-# On the laptop: godot --path . -s res://tools/bench_3d_device.gd (with HOME in /tmp, like all.sh).
-extends SceneTree
+# On the laptop the same way: copy it into the app's user folder under a HOME in /tmp (like all.sh) and
+# start the app (godot --path .), with "-- real" or "-- dungeon,iso" for a part of it.
+extends Node
 
 const SECS := 5.0
 
@@ -22,11 +24,13 @@ var _draws: Array = []  # frame_post_draw times (µs)
 var _render_cpu := 0.0
 var _render_n := 0
 var _keep := {}  # user:// file → its bytes before the bench (or null when it didn't exist)
+var root: Window
 
 func say(s: String) -> void:
 	print("CCBENCH " + s)
 
-func _initialize() -> void:
+func _ready() -> void:
+	root = get_tree().root
 	_run.call_deferred()
 
 func _keep_file(p: String) -> void:
@@ -65,12 +69,12 @@ func _run() -> void:
 	V3.CFG_PATH = dir.path_join("app.cfg")
 	V3.force_mobile_for_test = true  # on a laptop: the phone's settings (no shadows, no MSAA, 3 torch lights)
 	say("device %s | %s | %s | screen %s | renderer %s" % [OS.get_model_name(), OS.get_processor_name(), RenderingServer.get_video_adapter_name(),
-		str(root.size), str(ProjectSettings.get_setting("rendering/renderer/rendering_method.mobile", ""))])
+		str(root.size) + " (" + str(root.get_visible_rect().size) + " in the app's units)", str(ProjectSettings.get_setting("rendering/renderer/rendering_method.mobile", ""))])
 	# What to run: "real", "dungeon" and the modes ("iso,orbit,fps"); all by default.
 	var only: Array = []
 	for a in OS.get_cmdline_user_args():
 		only.append_array(str(a).split(","))
-	var net = load("res://core/table_net.gd").get_net(self)
+	var net = load("res://core/table_net.gd").get_net(get_tree())
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.role = "guest"
 	net.dm = "dev-dm"
@@ -99,7 +103,7 @@ func _run() -> void:
 		var mv = load("res://ui/map_view.gd").new().setup(ch, t)
 		root.add_child(mv)
 		mv.set_anchors_preset(Control.PRESET_FULL_RECT)
-		mv.size = Vector2(root.size)
+		mv.size = root.get_visible_rect().size
 		await _frames(5)
 		for mode in ["iso", "orbit", "fps"]:
 			if not _wanted(only, mode, ["iso", "orbit", "fps"]):
@@ -135,7 +139,7 @@ func _run() -> void:
 	await _frames(3)
 	_put_back()
 	_rm_tree(dir)
-	quit(0)
+	get_tree().quit(0)
 
 const Walls := preload("res://core/walls.gd")
 
@@ -216,7 +220,7 @@ func _dungeon(dir: String) -> Dictionary:
 
 func _frames(n: int) -> void:
 	for i in n:
-		await process_frame
+		await get_tree().process_frame
 
 # Where the draw calls go, standing still: the draws with each part of the scene hidden in turn.
 func _draws_now(v3) -> int:
@@ -322,7 +326,7 @@ func _phase(label: String, v3, rec: Dictionary, steps: bool, each: Callable = Ca
 			var g: Dictionary = toks[(k / 20) % toks.size()]
 			g["c"] = int(g.c) + (1 if (k / 160) % 2 == 0 else -1)
 			v3.mark_dirty()
-		await process_frame
+		await get_tree().process_frame
 		cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(vrid) + RenderingServer.get_frame_setup_time_cpu())
 		proc.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
 	var secs := (Time.get_ticks_usec() - t0) / 1000000.0
