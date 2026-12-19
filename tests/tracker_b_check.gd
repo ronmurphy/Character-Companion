@@ -152,13 +152,12 @@ func _run() -> void:
 	ok("the players as chips, nearest first, then Nobody", chips == ["Target_Mira", "Target_Holt", "Target_Brenna", "Target_Nobody"], chips)
 	var mira_chip = tu._turn_box.find_child("Target_Mira", true, false)
 	ok("Mira's chip: the one picked, in reach", mira_chip != null and mira_chip.get_meta("cur", false) and mira_chip.get_meta("near", false))
-	ok("no card opened by itself: the row has the column (Card on its row)", mv._sel == -1 and tu._tracker.find_child("CardChip", true, false) != null, mv._sel)
-	var cc0 = tu._tracker.find_child("CardChip", true, false)
-	if cc0 != null:
-		_tap(cc0)
-	await _frames(6)
-	ok("Card: the card keeps the rest; its attacks are in the turn order, not twice", mv._sel == mv._token_index("s1") and "Its attacks this turn: in the turn order, under its name." in _labels(mv._card_node)
+	ok("its card came up by itself, beside the list (the list has the column's whole height)", mv._sel == mv._token_index("s1") and mv._card_node.get_global_rect().position.x >= tu._tracker.get_global_rect().end.x
+		and float(tu._dock.get("max_h", 0)) >= mv.column_rect().size.y - 1 and tu._tracker.find_child("CardChip", true, false) == null,
+		[mv._sel, mv._card_node.get_global_rect(), tu._tracker.get_global_rect(), mv.column_rect(), tu._dock, tu._tracker.find_child("CardChip", true, false)])
+	ok("the card keeps the rest; its attacks are in the turn order, not twice", "Its attacks this turn: in the turn order, under its name." in _labels(mv._card_node)
 		and _chip_in_row(mv._card_node, "Shortsword", "Roll") == null, _labels(mv._card_node))
+	ok("no bar switch in the DM's list (the list is always the list)", tu.list_mode() and not ("▭" in _labels(tu._tracker)), _labels(tu._tracker))
 	var sword := _row(tu._turn_box, "Shortsword")
 	var bow := _row(tu._turn_box, "Longbow")
 	ok("melee and ranged look different: the Shortsword's row a sword (melee), the Longbow's a bow (ranged)", sword != null and str(sword.name) == "Attack_melee" and bow != null and str(bow.name) == "Attack_ranged"
@@ -226,6 +225,8 @@ func _run() -> void:
 		_tap(shoot)
 	await _frames(8)
 	ok("a 3rd (the Longbow at Holt): allowed, flagged", _count(tu) == "3rd attack · Multiattack is 2", _count(tu))
+	ok("all that in the list: still 330 wide, nothing runs under the card beside it", tu._tracker.get_global_rect().size.x <= DmDock.W + 1
+		and (not is_instance_valid(mv._card_node) or not mv._card_node.is_visible_in_tree() or mv._card_node.get_global_rect().position.x >= tu._tracker.get_global_rect().end.x), [tu._tracker.get_global_rect(), mv._card_node.get_global_rect() if is_instance_valid(mv._card_node) else null])
 
 	# Look at a player's card: Card brings the monster's back.
 	mv._sel = mv._token_index("mi")

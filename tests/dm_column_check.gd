@@ -137,15 +137,15 @@ func _run() -> void:
 	await _frames(8)
 	ok("round 1 begins on the player", str(net.fight.get("cur", "")) == "p1", net.fight.get("cur"))
 
-	# A player's turn: their card, in the column under the turn order.
+	# A player's turn: their card, beside the turn order (the user, 2026-12-19: card-beside-options.jpg A).
 	ok("the player's turn opens their card", mv._sel >= 0 and str(mv._tokens()[mv._sel].get("id", "")) == "p1" and "Player card" in _labels(mv._card_node), _labels(mv._card_node) if is_instance_valid(mv._card_node) else "no card")
 	var col: Rect2 = mv.column_rect()
 	var tr: Rect2 = tu._tracker.get_global_rect() if is_instance_valid(tu._tracker) else Rect2()
 	var cr: Rect2 = mv._card_node.get_global_rect()
-	ok("the column is down the left (right of the DM's rail), 330 wide", col.size.x > 0 and absf(col.position.x - mv._left_x()) < 1 and absf(col.size.x - DmDock.W) < 1, [col, mv.rail_rect()])
-	ok("the turn order is at the top of the column, its width", absf(tr.position.x - col.position.x) < 2 and absf(tr.size.x - col.size.x) < 2 and absf(tr.position.y - col.position.y) < 2, [tr, col])
+	ok("the column is down the left (right of the DM's rail): the turn order's 330 and the card's 330 beside it", col.size.x > 0 and absf(col.position.x - mv._left_x()) < 1 and absf(col.size.x - (DmDock.W * 2 + 8)) < 1, [col, mv.rail_rect()])
+	ok("the turn order is at the top of the column, at its left edge, 330 wide", absf(tr.position.x - col.position.x) < 2 and absf(tr.size.x - DmDock.W) < 2 and absf(tr.position.y - col.position.y) < 2, [tr, col])
 	ok("three in the fight: the turn order takes only what it needs (well under half)", tr.size.y < col.size.y * 0.4 and tr.size.y > 100 and tr.size.y <= tu._tracker.get_combined_minimum_size().y + 2, [tr.size.y, tu._tracker.get_combined_minimum_size().y, col.size.y])
-	ok("the card fills the column under it", cr.position.y >= tr.end.y and cr.position.y - tr.end.y < 12 and absf(cr.end.y - col.end.y) < 2 and absf(cr.position.x - col.position.x) < 2, [cr, tr, col])
+	ok("the card is beside it (on its right), from the top, as tall as it needs", cr.position.x >= tr.end.x and absf(cr.end.x - col.end.x) < 2 and absf(cr.position.y - col.position.y) < 2 and cr.end.y <= col.end.y + 1, [cr, tr, col])
 	ok("the map's own part is beside the column (Fit fits there)", mv._view_area().position.x >= col.end.x, [mv._view_area(), col])
 	await create_timer(0.4).timeout  # the glide
 	var ts: Vector2 = Vector2(mv._tex.get_size()) * mv._scale
@@ -154,12 +154,8 @@ func _run() -> void:
 	# A monster's turn: its row opens in the turn order (the user's pick B, 2026-12-19), the column
 	# all its; Card on its row brings its card.
 	await _turn_to(net, "g1")
-	var gcard = tu._tracker.find_child("CardChip", true, false) if is_instance_valid(tu._tracker) else null
-	ok("Next turn to the Goblin opens its row in the turn order, with Card; no card by itself", is_instance_valid(tu._turn_box) and mv._sel == -1 and gcard != null, [mv._sel, _labels(tu._tracker) if is_instance_valid(tu._tracker) else "no list"])
-	if gcard != null:
-		_tap(gcard)
-	await _frames(6)
-	ok("Card opens its card", mv._sel >= 0 and str(mv._tokens()[mv._sel].get("id", "")) == "g1" and "Monster card" in _labels(mv._card_node), _labels(mv._card_node) if is_instance_valid(mv._card_node) else "no card")
+	ok("Next turn to the Goblin opens its row in the turn order, and its card beside it", is_instance_valid(tu._turn_box) and mv._sel >= 0 and str(mv._tokens()[mv._sel].get("id", "")) == "g1" and "Monster card" in _labels(mv._card_node)
+		and tu._tracker.find_child("CardChip", true, false) == null, [mv._sel, _labels(mv._card_node) if is_instance_valid(mv._card_node) else "no card"])
 
 	# The name is a heading, not a box to type in (a stray tap brought the keyboard up); its pencil
 	# makes it one, and what's typed renames the token.
@@ -231,9 +227,9 @@ func _run() -> void:
 	col = mv.column_rect()
 	tr = tu._tracker.get_global_rect() if is_instance_valid(tu._tracker) else Rect2()
 	cr = mv._card_node.get_global_rect()
-	ok("dock right: the column is down the right", col.position.x > 1000 and not mv._card_float, col)
+	ok("dock right: the column is down the right", col.position.x > mv.size.x / 2.0 - DmDock.W and absf(col.end.x - (mv.size.x - 8)) < 2 and not mv._card_float, [col, mv.size])
 	ok("dock right: the turn order went too", tr.position.x > 1000, tr)
-	ok("dock right: the card is under it", absf(cr.position.x - col.position.x) < 2 and cr.position.y >= tr.end.y, [cr, tr])
+	ok("dock right: the turn order at the right edge, the card on its left", absf(tr.end.x - col.end.x) < 2 and absf(cr.position.x - col.position.x) < 2 and cr.end.x <= tr.position.x + 1, [cr, tr, col])
 	ok("dock right: the map's part is left of it", mv._view_area().end.x <= col.position.x, [mv._view_area(), col])
 	ok("dock right, zoomed in: the zoom is kept, the map fills the part beside the column", is_equal_approx(mv._scale, zoomed) and mv._off.x <= mv._view_area().position.x + 1 and mv._off.x + mv._tex.get_width() * mv._scale >= col.position.x - 1, [mv._scale, zoomed, mv._off, col])
 	ok("the choice is kept on the device", DmDock.side() == "right" and not DmDock.floats("card"), [DmDock.side(), DmDock.floats("card")])

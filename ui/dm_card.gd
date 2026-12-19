@@ -190,25 +190,29 @@ static func turn_panel(mv, tk: Dictionary) -> Control:
 	for k in shown:
 		var d: Dictionary = done[k]
 		var wc: Color = t.danger if str(d.w) == "MISS" else (t.success if str(d.w) == "HIT" else (t.accent if str(d.w) != "" else t.text2))
-		var hb := K.HB(6, [K.L("%s · %s%s:" % [_nth_word(k + 1), str(d.a), (" → " + str(d.to)) if str(d.to) != "" else ""], t.fb, 11, t.text2)])
-		hb.add_child(K.expand(K.L(("%s, %s" % [str(d.w), str(d.after)]) if str(d.w) != "" else "rolled", t.fb, 11, wc, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))
+		# The words wrap whole (a flow), its Send under them: beside them they squeezed to a letter a line.
+		var fl := HFlowContainer.new()
+		fl.add_theme_constant_override("h_separation", int(5 * K.S))
+		fl.add_child(K.L("%s · %s%s:" % [_nth_word(k + 1), str(d.a), (" → " + str(d.to)) if str(d.to) != "" else ""], t.fb, 11, t.text2))
+		fl.add_child(K.L(("%s, %s" % [str(d.w), str(d.after)]) if str(d.w) != "" else "rolled", t.fb, 11, wc))
+		var hb := K.VB(2, [fl])
 		hb.name = "Done%d" % (k + 1)
 		var pk: Dictionary = d.get("send", {})
 		if not pk.is_empty():
 			if d.has("sent"):
-				hb.add_child(K.center_v(K.L("Sent %d" % int(pk.dmg), t.fb, 11, t.success)))
+				hb.add_child(K.HB(0, [K.expand(K.gap(0)), K.L("Sent %d to %s" % [int(pk.dmg), str(pk.to)], t.fb, 11, t.success)]))
 			else:
 				var sc: Control = mv._chip(K.L("Send %d to %s ›" % [int(pk.dmg), str(pk.to)], t.fb, 12, t.bg.fill2), send_parked.bind(mv, tk, d), true)
 				sc.name = "SendParked"
 				sc.tooltip_text = "This hit wasn't sent before the next roll"
-				hb.add_child(K.center_v(sc))
+				hb.add_child(K.HB(0, [K.expand(K.gap(0)), sc]))
 		col.add_child(hb)
 	var adv := _adv_box(mv, tk, st, acts, state, true)
 	if adv != null:
 		col.add_child(adv)
 	for i in acts.size():
 		if acts[i].has("hit") or acts[i].has("dmg"):
-			col.add_child(_attack_row(mv, tk, st, acts[i], i, state))
+			col.add_child(_attack_row(mv, tk, st, acts[i], i, state, true))
 	var result := _result(mv, tk, st, acts, state)
 	if result != null:
 		col.add_child(result)
@@ -447,7 +451,8 @@ static func boxes(t: Dictionary, pairs: Array) -> Control:
 	return row
 
 # An attack: its name and numbers, then Roll (the app rolls) or I rolled (the DM types the dice).
-static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: int, state: Dictionary) -> Control:
+# under: its buttons on their own line under it (the turn order's narrow row: its words get the width).
+static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: int, state: Dictionary, under := false) -> Control:
 	var t: Dictionary = mv.t
 	var info := []
 	if a.has("hit"):
@@ -508,11 +513,15 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 	if kind != "":
 		row.add_child(K.center_v(icon))
 		row.move_child(row.get_child(-1), 0)
-	var btns: BoxContainer = row
-	if not away.is_empty():
-		# Its buttons under it, Move first: the column is narrow.
-		btns = K.HB(6)
-		if mv.squares_left(tk) > 0:
+	var btns: Container = row
+	if not away.is_empty() or (under and lit.is_empty()):
+		# Its buttons under it, Move first: the column is narrow (they wrap rather than widen it).
+		var fl := HFlowContainer.new()
+		fl.alignment = FlowContainer.ALIGNMENT_END
+		fl.add_theme_constant_override("h_separation", int(6 * K.S))
+		fl.add_theme_constant_override("v_separation", int(4 * K.S))
+		btns = fl
+		if not away.is_empty() and mv.squares_left(tk) > 0:
 			var mvb: Control = mv._chip(K.L("Move", t.fb, 13, t.bg.fill2), func(): await walk_to(mv, str(tk.get("id", "")), str(away.at)), true)
 			mvb.name = "MoveFirstGo"
 			mvb.tooltip_text = "Walk it next to %s, as far as its feet go" % away.who
@@ -576,7 +585,9 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		lp.name = "Lit"
 		lp.set_meta("lit", true)
 		return lp
-	var body: Control = row if btns == row else K.VB(4, [row, K.HB(0, [K.expand(K.gap(0)), btns])])
+	if btns != row:
+		btns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var body: Control = row if btns == row else K.VB(4, [row, btns])
 	var p := K.P({"fill": Color(kcol if kind != "" else t.accent, 0.05), "radius": 8, "border": Color(kcol, 0.6) if kind != "" else Color(t.accent, 0.3), "bw": 1.5 if kind != "" else 1.0}, body, [10, 4, 6, 4])
 	p.name = "Attack_" + kind if kind != "" else "Attack"
 	return p
@@ -1956,7 +1967,13 @@ static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dic
 				var reasons: Array = w.adv if int(w.mode) == 1 else (w.dis if int(w.mode) == -1 else [])
 				v.add_child(K.L("%s: %s%s" % [x[0], ADV_WORD[int(w.mode)], (" (%s)" % "; ".join(reasons)) if reasons.size() else ""], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var picked: int = dm if dm != NO_PICK else (modes[0] if same else NO_PICK)
-	var chips := K.HB(6)
+	var chips: Container = K.HB(6)
+	if compact:
+		# The turn order's row is narrow: it wraps instead of widening the list (2026-12-19: it ran
+		# under the card beside it).
+		chips = HFlowContainer.new()
+		chips.add_theme_constant_override("h_separation", int(6 * K.S))
+		chips.add_theme_constant_override("v_separation", int(4 * K.S))
 	if not any:
 		chips.add_child(K.center_v(K.L("Roll with", t.fb, 12, t.text2)))
 	for m in [0, 1, -1]:

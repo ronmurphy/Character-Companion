@@ -5132,6 +5132,8 @@ func _lay_card() -> void:
 	var rows_h: float = _card_rows.get_combined_minimum_size().y if is_instance_valid(_card_rows) else 0.0
 	if not _card_float:
 		var r := _card_rect()
+		if _card_beside():
+			r.size.y = minf(r.size.y, rows_h + over)  # beside the list: only as tall as it needs
 		_card_node.position = r.position
 		_card_node.size = r.size
 		_card_scroll.custom_minimum_size = Vector2(0, maxf(60 * K.S, r.size.y - over))
@@ -5164,7 +5166,7 @@ func _card_docked() -> bool:
 
 func _turn_docked() -> bool:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
-	return dock_ok() and net != null and net.in_fight() and DmDock.pref("dm_tracker", "list") == "list" and not DmDock.floats("turn")
+	return dock_ok() and net != null and net.in_fight() and not DmDock.floats("turn")
 
 # Under the map's top bar (local).
 func _dock_top() -> float:
@@ -5179,8 +5181,32 @@ func column_rect() -> Rect2:
 		return Rect2()
 	var top := _dock_top()
 	var w := DmDock.W * K.S
+	if _card_beside():
+		w = w * 2 + 8 * K.S  # the list's column and the card's, side by side
 	var x := _left_x() if DmDock.side() == "left" else size.x - w - 8 * K.S  # right of the rail
 	return Rect2(x, top, w, size.y - top - 8 * K.S)
+
+# In a fight, the card beside the turn order instead of under it (the user, 2026-12-19: "if the
+# tracker is left docked or aligned, open the card on the right hand side of the tracker, and vice
+# versa"; mockups/shots/app/card-beside-options.jpg A): a monster's turn opens its row in the list,
+# which needs the whole column. Left: the list at the edge, the card on its right; right: mirrored.
+func _card_beside() -> bool:
+	return _card_docked() and _turn_docked()
+
+# The list's part of the column, and the card's (both the whole column when not side by side).
+func _turn_col() -> Rect2:
+	var col := column_rect()
+	if not _card_beside():
+		return col
+	var w := DmDock.W * K.S
+	return Rect2(col.position.x if DmDock.side() == "left" else col.end.x - w, col.position.y, w, col.size.y)
+
+func _card_col() -> Rect2:
+	var col := column_rect()
+	if not _card_beside():
+		return col
+	var w := DmDock.W * K.S
+	return Rect2(col.end.x - w if DmDock.side() == "left" else col.position.x, col.position.y, w, col.size.y)
 
 var _turn_used := 0.0  # the docked turn order's height (ui/turn_ui.gd says)
 
@@ -5191,6 +5217,8 @@ func turn_used(h: float) -> void:
 	_canvas.queue_redraw()  # the column may have come or gone (_follow_column)
 
 func _card_rect() -> Rect2:
+	if _card_beside():
+		return _card_col()  # from the top, beside the list (_lay_card: as tall as its rows)
 	var col := column_rect()
 	var y := col.position.y + (_turn_used + 6 * K.S if _turn_used > 0 else 0.0)
 	return Rect2(col.position.x, y, col.size.x, col.end.y - y)
@@ -5207,14 +5235,12 @@ func dock_turn() -> Dictionary:
 			at = Vector2(_left_x() if DmDock.side() == "left" else size.x - (DmDock.W + 8) * K.S, top)
 		at = DmDock.clamp_at(at / K.S, DmDock.W, size / K.S, top / K.S) * K.S
 		return {"mode": "float", "at": global_position + at, "w": DmDock.W * K.S, "max_h": size.y - at.y - 8 * K.S, "top": global_position.y + top}
-	var col := column_rect()
+	var col := _turn_col()
 	if col.size.x <= 0:
 		col = Rect2(_left_x() if DmDock.side() == "left" else size.x - (DmDock.W + 8) * K.S, top, DmDock.W * K.S, size.y - top - 8 * K.S)
-	var half := _card_docked()
-	# A monster's turn opens its row in the list (ui/turn_ui.gd _turn_panel): the list takes more.
-	var share := 0.62 if half and str(monster_turn.get("id", "")) != "" and get_tree().get_nodes_in_group("cc_turn_ui").any(func(tu): return tu.has_method("shows_attacks") and tu.shows_attacks(str(monster_turn.id))) else 0.5
+	# The whole column: the card goes beside it (_card_beside), not under it.
 	return {"mode": DmDock.side(), "at": global_position + col.position, "w": col.size.x,
-		"max_h": (col.size.y - 6 * K.S) * share if half else col.size.y, "top": global_position.y + top}
+		"max_h": col.size.y, "top": global_position.y + top}
 
 # A dock button on either part: the column moves, or the part pops out or back in.
 func _dock_mode(mode: String, part: String) -> void:
@@ -5823,11 +5849,9 @@ func _monster_turn(net) -> void:
 		return
 	for i in toks.size():
 		if str(toks[i].get("id", "")) == str(e.id):
-			# Its card comes up (the user's yes, 2026-12-18), unless the DM's turn order opens its row
-			# (ui/turn_ui.gd _turn_panel, the user's pick B, 2026-12-19): its attacks are there, and the
-			# row takes the column; Card on its row opens the card.
-			var in_list := get_tree().get_nodes_in_group("cc_turn_ui").any(func(tu): return tu.has_method("shows_attacks") and tu.shows_attacks(str(e.id)))
-			_sel = -1 if in_list else i
+			# Its card comes up (the user's yes, 2026-12-18), beside the turn order whose row has its
+			# attacks (ui/turn_ui.gd _turn_panel, the user's pick B, 2026-12-19).
+			_sel = i
 			_show_token_bar()
 			_canvas.queue_redraw()
 			# Asked only when it has nobody to attack (its target still there: the same one), and

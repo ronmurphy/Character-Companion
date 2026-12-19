@@ -162,9 +162,10 @@ func list_mode() -> bool:
 		# between them (2026-12-09, mockups/shots/app/dm-turn-card.png 3).
 		if _map.phone and _map.has_method("card_shown") and _map.card_shown():
 			return false
-		# The DM's column (a tablet or a computer): a list in it unless the DM picked the bar.
+		# The DM's column (a tablet or a computer): always the list (the user, 2026-12-19: the bar
+		# form "would take up too much of the map", now a monster's turn opens its row in the list).
 		if _map.has_method("dock_ok") and _map.dock_ok():
-			return DmDock.pref("dm_tracker", "list") == "list"
+			return true
 	return _pref("tracker", "bar") == "list"
 
 func _set_tracker(mode: String) -> void:
@@ -884,11 +885,14 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 	var v := K.VB(4)
 	if strip != null:
 		v.add_child(strip)
-	var sw := _chip("▭", func():
-		_set_tracker("bar")
-		_dirty = true)
-	sw.tooltip_text = "Show the turn order as a bar"
-	var head := K.HB(6, [K.expand(K.L(_round_text(f), t.fh, 16, t.accent)), sw])
+	var head := K.HB(6, [K.expand(K.L(_round_text(f), t.fh, 16, t.accent))])
+	if not (_map != null and is_instance_valid(_map) and _map.has_method("dock_ok") and _map.dock_ok()):
+		# The bar's switch, but not in the DM's column (always the list there).
+		var sw := _chip("▭", func():
+			_set_tracker("bar")
+			_dirty = true)
+		sw.tooltip_text = "Show the turn order as a bar"
+		head.add_child(sw)
 	if net.is_dm():
 		head.add_child(_chip("End", _end_fight))
 	v.add_child(head)

@@ -492,7 +492,10 @@ func _menu_checks(mv: Control, net) -> void:
 		_tap(note.find_children("NoteUndo", "", true, false)[0])
 	await _frames()
 	ok("menu: Undo takes the copies back", toks.size() == n0 and not toks.any(func(x): return str(x.get("join_as", "")) == "gm"), toks.size())
-	# Hold an empty square: its own menu; lifting the finger after does nothing else.
+	# Hold an empty square: its own menu; lifting the finger after does nothing else. (A card open
+	# in a fight sits beside the turn order: the map glides aside first, 2026-12-19.)
+	await create_timer(0.6).timeout
+	await _frames()
 	var sq := Vector2i(0, 5)
 	var sp: Vector2 = mv._square_center(sq)
 	ok("menu: that square is empty", mv._token_at(sp) < 0)
@@ -570,6 +573,9 @@ func _menu_checks(mv: Control, net) -> void:
 		mv._on_input(tch)
 		await _frames()
 	ok("menu: a double-tap on a phone too", not mv._ruler_on and mv._touch.is_empty() and not mv._held, [mv._ruler_on, mv._touch, mv._held])
+	await create_timer(0.6).timeout  # a card's column came or went in the fight: the map glided
+	var gk: int = mv._token_index("gm")
+	at = mv._token_pos(gk, toks[gk], {})
 	await _click(mv, at)
 	await _menu_tap(mv, "Menu_Measurefromhere")
 	ok("menu: measuring from a token counts from it", mv._ruler_tok == "gm" and mv._ruler[0] == Vector2i(3, 2), [mv._ruler_tok, mv._ruler])
@@ -585,6 +591,9 @@ func _menu_checks(mv: Control, net) -> void:
 		await _frames()
 	ok("menu: Add a token here puts it on the square held", toks.size() == before + 1 and Vector2i(toks[-1].c, toks[-1].r) == sq, [toks.size(), toks[-1] if toks.size() else {}])
 	# A slow drag: held still long enough for the menu, then moved on: the menu shuts, the token moves.
+	await create_timer(0.6).timeout  # the map glided (a card's column)
+	gk = mv._token_index("gm")
+	at = mv._token_pos(gk, toks[gk], {})
 	await _click(mv, at, MOUSE_BUTTON_LEFT, true)
 	await create_timer(0.7).timeout
 	await _frames()

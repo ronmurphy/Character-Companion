@@ -2,7 +2,8 @@
 # chips for a big table): the DM's laptop screen (1465 × 915), twelve players round a
 # scout. Shots, into OUT: tracker-b-12 (its turn: the row open, Mira picked, Attack 1 of 2),
 # tracker-b-roll (rolled at Mira, then Holt picked: the Shortsword says Move first, the roll's Send
-# stays Mira's), tracker-b-flag (a 3rd attack: the flag). Needs a window (godot-offscreen.sh), and
+# stays Mira's), tracker-b-flag (a 3rd attack: the flag), tracker-b-card (Card: the card under the
+# list), tracker-b-cardonly (no fight: the card alone in the column). Needs a window (godot-offscreen.sh), and
 # a HOME in /tmp:
 #   godot-offscreen.sh 2200x1400 env HOME=/tmp/x/home XDG_DATA_HOME=/tmp/x/home/.local/share CC_TABLE_PORTS=-19070 CC_TABLE_CFG=/tmp/x/t.cfg CC_AGENT_FILES=/tmp/x/af godot --path . -s res://tests/render_tracker_b.gd -- OUT
 extends SceneTree
@@ -124,6 +125,19 @@ func _run() -> void:
 		_tap(shoot)
 	await _frames(8)
 	await _shot(out, "tracker-b-flag")
+	# Card on its row: the card under the list, sharing the column (as it is now).
+	var cc = tu._tracker.find_child("CardChip", true, false) if is_instance_valid(tu._tracker) else null
+	if cc != null:
+		_tap(cc)
+	await _frames(8)
+	await _shot(out, "tracker-b-card")
+	# Its card alone in the column (no fight): the whole card, for the layout pictures.
+	net.fight_op({"op": "end"})
+	await _frames(6)
+	mv._sel = mv._token_index("s1")
+	mv._show_token_bar()
+	await _frames(8)
+	await _shot(out, "tracker-b-cardonly")
 	net.peers.clear()
 	net.stop()
 	quit(0)
