@@ -70,8 +70,49 @@ static func ensure_built() -> void:
 	if _built:
 		return
 	_built = true
+	if _load_baked():
+		return
 	_make_wall_textures()
 	_make_door_textures()
+
+# The textures as _make_wall_textures and _make_door_textures make them, saved by
+# tools/bake_textures_3d.gd (lossless PNG of the full-size picture; the smaller sizes made again on
+# load, as when they're made): making them took 8.7 s on a slow tablet the first time a map went 3D
+# in each run (Christmas, 2026-12-19), loading them a few ms. Missing files: made as before.
+const BAKED := "res://ui/tex3d"
+
+static func baked(name: String) -> Image:
+	var p := BAKED.path_join(name + ".bin")
+	if not FileAccess.file_exists(p):
+		return null
+	var img := Image.new()
+	if img.load_png_from_buffer(FileAccess.get_file_as_bytes(p)) != OK or img.is_empty():
+		return null
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	img.generate_mipmaps()
+	return img
+
+static func _load_baked() -> bool:
+	var walls := {}
+	var doors := {}
+	for item in WALL_LIST:
+		var img := baked("wall_" + str(item[0]))
+		if img == null:
+			return false
+		walls[item[0]] = img
+	for item in DOOR_LIST:
+		var img := baked("door_" + str(item[0]))
+		if img == null:
+			return false
+		doors[item[0]] = img
+	for id in walls:
+		_wall_imgs[id] = walls[id]
+		_wall_texs[id] = ImageTexture.create_from_image(walls[id])
+	for id in doors:
+		_door_imgs[id] = doors[id]
+		_door_texs[id] = ImageTexture.create_from_image(doors[id])
+	return true
 
 static func wall_tex(id: String) -> Texture2D:
 	ensure_built()

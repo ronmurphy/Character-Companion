@@ -2910,10 +2910,13 @@ static func _build_hp_arc_3d(r_in: float, r_out: float, ratio: float, col: Color
 # ---------- Clean-Room Standee, Disc, Wall & Wood Texture Synthesis ----------
 
 static func _ensure_shared_textures() -> void:
+	# Saved as made (ui/textures_3d.gd baked: tools/bake_textures_3d.gd), else made here.
 	if _wall_tex == null:
-		_wall_tex = _make_stone_wall_texture()
+		var img := Textures3D.baked("v3_stone")
+		_wall_tex = ImageTexture.create_from_image(img) if img != null else _make_stone_wall_texture()
 	if _wood_tex == null:
-		_wood_tex = _make_wood_texture()
+		var img2 := Textures3D.baked("v3_wood")
+		_wood_tex = ImageTexture.create_from_image(img2) if img2 != null else _make_wood_texture()
 
 static func _make_stone_wall_texture() -> ImageTexture:
 	var w := 128
