@@ -57,8 +57,13 @@ func _start() -> void:
 		origin = Vector2(int(tg.c) + 1, int(tg.r) + 1)
 		aim = Vector2(float(tg.c) + 0.5, float(tg.r) + 0.5)
 	else:
-		origin = _corner(mv.size / 2.0)
-		aim = _sq(mv.size / 2.0)
+		if mv.has_method("is_3d") and mv.is_3d():
+			var sq3: Vector2 = mv.screen_to_sq(mv.size / 2.0)
+			origin = Vector2(roundf(sq3.x), roundf(sq3.y))
+			aim = sq3
+		else:
+			origin = _corner(mv.size / 2.0)
+			aim = _sq(mv.size / 2.0)
 	# On a short screen (a phone on its side) the turn strip and the round counter step aside
 	# while it's placed: little map was left between them and the bar. They come back after.
 	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
@@ -67,6 +72,8 @@ func _start() -> void:
 			_hid.append(tu)
 	_build_bar()
 	mv._canvas.queue_redraw()
+	if mv.has_method("mark_3d_dirty"):
+		mv.mark_3d_dirty()
 
 # ---------- the grid ----------
 
@@ -218,6 +225,8 @@ func drag(p: Vector2) -> bool:
 	if _point(p):
 		_build_bar()
 	mv._canvas.queue_redraw()
+	if mv.has_method("mark_3d_dirty"):
+		mv.mark_3d_dirty()
 	return true
 
 func release(p: Vector2) -> void:
@@ -225,6 +234,8 @@ func release(p: Vector2) -> void:
 		_point(p)  # a tap: it lands (or points) there
 		_build_bar()
 	mv._canvas.queue_redraw()
+	if mv.has_method("mark_3d_dirty"):
+		mv.mark_3d_dirty()
 
 # ---------- the bar ----------
 
@@ -348,5 +359,7 @@ func _finish(r: Dictionary) -> void:
 	if is_instance_valid(mv):
 		mv.area_place = null
 		mv._canvas.queue_redraw()
+		if mv.has_method("mark_3d_dirty"):
+			mv.mark_3d_dirty()
 	done.emit(r)
 	queue_free()

@@ -23,6 +23,7 @@ extends Control
 const K := preload("res://ui/kit.gd")
 const Walls := preload("res://core/walls.gd")
 const MapNotes := preload("res://ui/map_notes.gd")
+const Textures3D := preload("res://ui/textures_3d.gd")
 const PREFS := "user://app.cfg"
 const NONE := Vector2(-99999, -99999)
 const BTN := 42.0  # a button, in units: about a finger
@@ -94,6 +95,9 @@ var nogo_brush := 1
 # in Explore, the Fog tool draws one with Box, Shape or Round (no walls), picked on its bar.
 var fog_draw := ""
 var _nogo_painted := false  # this drag painted something (Undo saved once, the table told on release)
+var draw_wall_tex := ""  # "" follows map default; else stone | cavern | tavern | brick | marble | wood
+var draw_door_tex := ""  # "" follows map default; else oak | iron | rustic | grate | secret
+var _art_open := false
 
 static func toggle(map_view) -> void:
 	var have = map_view.get_node_or_null("DmStrip")
@@ -413,6 +417,9 @@ func pick(k: String) -> void:
 		return
 	tool = "" if tool == k else k
 	fog_draw = ""
+	if tool != "" and tool != "fog" and mv != null and mv.has_method("is_3d") and mv.is_3d():
+		mv.set_view_mode("2d")
+		mv.map_note("Switched to 2D for drawing — tap View when done", Callable(), 4.0)
 	if tool == "note" and MapNotes.hidden():
 		MapNotes.set_hidden(false)  # the Note tool shows the DM's notes again
 		mv._canvas.queue_redraw()
@@ -522,7 +529,7 @@ func release(p: Vector2) -> void:
 				_room(pts)
 		"door", "window":
 			_push()
-			if Walls.put_door(_list(), path, tool, snap):
+			if Walls.put_door(_list(), path, tool, snap, draw_door_tex if tool == "door" else draw_wall_tex):
 				_saved()
 			else:
 				_undo.pop_back()
@@ -552,7 +559,9 @@ func release(p: Vector2) -> void:
 func _room(pts: PackedVector2Array) -> void:
 	_push()
 	var r := Walls.new_room(pts)
-	Walls.outline(_list(), pts, str(r.id))
+	if draw_wall_tex != "" and Walls.room_wall_tex({"wall_tex": draw_wall_tex}) != "":
+		r["wall_tex"] = draw_wall_tex
+	Walls.outline(_list(), pts, str(r.id), draw_wall_tex)
 	_rooms().append(r)
 	_saved()
 
@@ -626,7 +635,7 @@ func tap(p: Vector2) -> void:
 				_show_tip("Merged: a room of %d corners. A room can have %d; round rooms add many." % [big, Walls.MOST_PTS])
 		"door", "window":
 			_push()
-			if Walls.put_door(_list(), PackedVector2Array([sq]), tool, snap):
+			if Walls.put_door(_list(), PackedVector2Array([sq]), tool, snap, draw_door_tex if tool == "door" else draw_wall_tex):
 				_saved()
 			else:
 				_undo.pop_back()
@@ -675,7 +684,7 @@ func _shape_tap(cn: Vector2) -> void:
 	elif cn.distance_to(run[0]) < 0.01 and run.size() >= 3:
 		# Back to the first corner: the room closes.
 		_push()
-		_run_walls.append_array(Walls.add(_list(), Vector2(run[run.size() - 1]), Vector2(cn)))
+		_run_walls.append_array(Walls.add(_list(), Vector2(run[run.size() - 1]), Vector2(cn), "wall", "", draw_wall_tex))
 		var pts := PackedVector2Array()
 		for c in run:
 			pts.append(Vector2(c))
@@ -688,7 +697,7 @@ func _shape_tap(cn: Vector2) -> void:
 		return
 	else:
 		_push()
-		_run_walls.append_array(Walls.add(_list(), Vector2(run[run.size() - 1]), Vector2(cn)))
+		_run_walls.append_array(Walls.add(_list(), Vector2(run[run.size() - 1]), Vector2(cn), "wall", "", draw_wall_tex))
 		run.append(cn)
 		_saved()
 	_end_chip()
@@ -848,6 +857,9 @@ func _area_remove(i: int) -> void:
 
 func _fog_draw_pick(k: String) -> void:
 	fog_draw = "" if fog_draw == k else k
+	if fog_draw != "" and mv != null and mv.has_method("is_3d") and mv.is_3d():
+		mv.set_view_mode("2d")
+		mv.map_note("Switched to 2D for drawing fog area — tap View when done", Callable(), 4.0)
 	_stop_run()
 	_fog_bar_show()
 	mv._canvas.queue_redraw()
@@ -888,7 +900,11 @@ func _fog_bar_show() -> void:
 	if tool == "nogo":
 		_nogo_bar_show()
 		return
+	if tool in ["box", "shape", "round", "window", "door"]:
+		_art_bar_show()
+		return
 	if tool != "fog":
+		_art_open = false
 		return
 	var t: Dictionary = mv.t
 	var switch := func(on: bool) -> Control:
@@ -1033,6 +1049,60 @@ func _fog_all(on: bool) -> void:
 	_push()
 	Walls.reveal_all(mv.current(), on)
 	_saved()
+
+# Compact 3D wall/door texture preset chip while drawing rooms or doors in 2D (Option D + A,
+# the user's pick, 2026-12-18: mockups/3d_textures/option_d_gallery_sheet.png).
+func _art_bar_show() -> void:
+	var t: Dictionary = mv.t
+	var rec: Dictionary = mv.current()
+	var is_door := (tool == "door")
+	var cur := draw_door_tex if is_door else draw_wall_tex
+	var map_def := Walls.door_tex(rec) if is_door else Walls.wall_tex(rec)
+	var eff_tex: Texture2D = Textures3D.door_tex(cur if cur != "" else map_def) if is_door else Textures3D.wall_tex(cur if cur != "" else map_def)
+	var word := ("Map" if cur == "" else (Textures3D.door_short(cur) if is_door else Textures3D.wall_short(cur)))
+	var parts: Array = []
+	if _art_open:
+		var gr := GridContainer.new()
+		gr.columns = 3 if is_door else 4
+		gr.add_theme_constant_override("h_separation", int(4 * K.S))
+		gr.add_theme_constant_override("v_separation", int(4 * K.S))
+		var mchip := Textures3D.swatch_chip(t, Textures3D.door_tex(map_def) if is_door else Textures3D.wall_tex(map_def), "Map", cur == "", func():
+			if is_door:
+				draw_door_tex = ""
+			else:
+				draw_wall_tex = ""
+			_art_open = false
+			_fog_bar_show(), true)
+		mchip.name = "DrawArt_map"
+		gr.add_child(mchip)
+		var list: Array = Textures3D.DOOR_LIST if is_door else Textures3D.WALL_LIST
+		for item in list:
+			var tid: String = str(item[0])
+			if not is_door and tid == "auto":
+				continue
+			var tlbl: String = str(item[1])
+			var sw := Textures3D.swatch_chip(t, Textures3D.door_tex(tid) if is_door else Textures3D.wall_tex(tid), tlbl, cur == tid, func():
+				if is_door:
+					draw_door_tex = tid
+				else:
+					draw_wall_tex = tid
+				_art_open = false
+				_fog_bar_show(), true)
+			sw.name = "DrawArt_" + tid
+			gr.add_child(sw)
+		parts.append(K.L("3D door look for new doors" if is_door else "3D wall look for new rooms & walls", t.fb, 11, t.accent))
+		parts.append(gr)
+	var tog := Textures3D.swatch_chip(t, eff_tex, "3D: %s %s" % [word, "▴" if _art_open else "▾"], cur != "", func():
+		_art_open = not _art_open
+		_fog_bar_show(), true)
+	tog.name = "WallArtToggle"
+	parts.append(tog)
+	var card := K.P((t.sheet as Dictionary).duplicate(), K.VB(5, parts) if parts.size() > 1 else parts[0], [8, 6, 8, 6] if parts.size() > 1 else [2, 2, 2, 2])
+	card.name = "WallArtBar"
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_fog_bar = card
+	add_child(card)
+	_place_fog_bar.call_deferred()
 
 # ---------- the Light tool ----------
 

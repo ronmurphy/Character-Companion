@@ -19,6 +19,7 @@ const U := preload("res://core/util.gd")
 const Walls := preload("res://core/walls.gd")
 const DoorCard := preload("res://ui/door_card.gd")
 const Fight := preload("res://core/fight.gd")
+const Textures3D := preload("res://ui/textures_3d.gd")
 
 const COPIES := [1, 2, 3, 5]
 static var hint_file := "user://map_menu.cfg"  # tests: their own
@@ -96,10 +97,17 @@ static func open(mv, p: Vector2) -> void:
 		# A door's knob (the DM's map): lock it, so a monster's walk doesn't open it (the user,
 		# 2026-12-10), or unlock it. A tap on the knob still opens and shuts it.
 		var dk: int = mv.door_at(p)
+		var wk: int = mv.wall_at(p) if (dk < 0 and dm and mv.has_method("wall_at")) else -1
 		if dk >= 0:
 			var locked: bool = Walls.locked(Walls.of(rec)[dk])
 			v.add_child(row(mv, "Unlock the door" if locked else "Lock the door", func(): mv.lock_door(dk, not locked), null, "locked" if locked else "monsters can't open it"))
 			v.add_child(_dc_row(mv, dk))
+			if dm and mv.has_method("set_segment_tex"):
+				v.add_child(_door_tex_box(mv, dk))
+				v.add_child(_line(t))
+		elif wk >= 0 and mv.has_method("set_segment_tex"):
+			v.add_child(_wall_tex_box(mv, wk))
+			v.add_child(_line(t))
 		if near_door >= 0:
 			v.add_child(_door_row(mv, near_door))
 		if dm:
@@ -109,6 +117,10 @@ static func open(mv, p: Vector2) -> void:
 		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(sq), null, "ruler"))
 		if at_table:
 			v.add_child(row(mv, "Point here", func(): mv.point(sq), null, "every screen"))
+	if mv.has_method("is_3d") and not mv._rail_was and (not is_instance_valid(mv._bar) or mv._bar.find_child("ViewChip", true, false) == null):
+		v.add_child(_line(t))
+		var on3d: bool = mv.is_3d()
+		v.add_child(row(mv, "2D map view" if on3d else "3D tabletop view…", func(): mv._view_pop.call_deferred(), null, str(mv._view_label_short()) if on3d else "Iso, Table or 1st"))
 	# On its right, else its left: clear of the map's edge and of a floating sheet (the card is
 	# 300 wide).
 	var w: float = 324 * K.S
@@ -116,7 +128,7 @@ static func open(mv, p: Vector2) -> void:
 	var avoid: Rect2 = mv.avoid
 	if at.x + w > mv.size.x or (avoid.size.x > 0 and Rect2(at, Vector2(w, 260 * K.S)).intersects(avoid)):
 		at.x = maxf(8 * K.S, mid.x - half - 8 * K.S - w)
-	mv._pop(v, at / K.S)
+	mv._pop(v, at / K.S, 520.0)
 	if i < 0:
 		mv._menu_mark["pop"] = mv._pop_node
 		mv._canvas.queue_redraw()
@@ -131,6 +143,84 @@ static func _names_row(mv) -> Control:
 static func _door_row(mv, k: int) -> Control:
 	var walls: Array = Walls.of(mv.current())
 	return row(mv, "The door…", func(): DoorCard.open(mv, k), null, DoorCard.state_word(mv, walls[k]))
+
+static func _wall_tex_box(mv, wk: int) -> Control:
+	var t: Dictionary = mv.t
+	var rec: Dictionary = mv.current()
+	var walls: Array = Walls.of(rec)
+	var w: Dictionary = walls[wk]
+	var cur := Walls.seg_tex(w)
+	var map_def := Walls.wall_tex(rec)
+	var room_id := str(w.get("room", ""))
+	var room_walls := 0
+	if room_id != "":
+		for x in walls:
+			if x is Dictionary and str(x.get("k", "wall")) != "door" and str(x.get("room", "")) == room_id:
+				room_walls += 1
+	var box := K.VB(5)
+	box.name = "WallTexBox"
+	box.add_child(K.L("3D wall look", t.fh, 14, t.accent))
+	var gr := GridContainer.new()
+	gr.columns = 3
+	gr.add_theme_constant_override("h_separation", int(4 * K.S))
+	gr.add_theme_constant_override("v_separation", int(4 * K.S))
+	var map_chip := Textures3D.swatch_chip(t, Textures3D.wall_tex(map_def), "Map", cur == "", func():
+		mv._close_pop()
+		mv.set_segment_tex(wk, ""), true)
+	map_chip.name = "SegWallTex_map"
+	gr.add_child(map_chip)
+	for item in Textures3D.WALL_LIST:
+		var wid: String = str(item[0])
+		if wid == "auto":
+			continue
+		var wlbl: String = str(item[1])
+		var sw := Textures3D.swatch_chip(t, Textures3D.wall_tex(wid), wlbl, cur == wid, func():
+			mv._close_pop()
+			mv.set_segment_tex(wk, wid), true)
+		sw.name = "SegWallTex_" + wid
+		gr.add_child(sw)
+	box.add_child(gr)
+	if room_id != "" and room_walls >= 2:
+		var eff := cur if cur != "" else (map_def if map_def != "auto" else "stone")
+		var apply_lbl := K.L("Apply %s to all %d walls of this room" % [Textures3D.wall_short(eff), room_walls], t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_CENTER)
+		apply_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var apply_btn := K.P({"fill": Color(t.accent, 0.14), "radius": 8, "border": t.accent, "bw": 1.0}, apply_lbl, [8, 5, 8, 5])
+		apply_btn.name = "ApplyRoomTex"
+		K.on_tap(apply_btn, func():
+			mv._close_pop()
+			mv.set_room_wall_tex(room_id, eff))
+		apply_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+		box.add_child(apply_btn)
+	return K.P({"fill": Color(0, 0, 0, 0)}, box, [8, 4, 8, 4])
+
+static func _door_tex_box(mv, dk: int) -> Control:
+	var t: Dictionary = mv.t
+	var rec: Dictionary = mv.current()
+	var w: Dictionary = Walls.of(rec)[dk]
+	var cur := Walls.seg_tex(w)
+	var map_def := Walls.door_tex(rec)
+	var box := K.VB(5)
+	box.name = "DoorTexBox"
+	box.add_child(K.L("3D door look", t.fh, 14, t.accent))
+	var gr := GridContainer.new()
+	gr.columns = 3
+	gr.add_theme_constant_override("h_separation", int(4 * K.S))
+	gr.add_theme_constant_override("v_separation", int(4 * K.S))
+	var map_chip := Textures3D.swatch_chip(t, Textures3D.door_tex(map_def), "Map", cur == "", func():
+		mv._close_pop()
+		mv.set_segment_tex(dk, ""), true)
+	map_chip.name = "SegDoorTex_map"
+	gr.add_child(map_chip)
+	for item in Textures3D.DOOR_LIST:
+		var did: String = str(item[0])
+		var dlbl: String = str(item[1])
+		var sw := Textures3D.swatch_chip(t, Textures3D.door_tex(did), dlbl, cur == did, func():
+			mv._close_pop()
+			mv.set_segment_tex(dk, did), true)
+		sw.name = "SegDoorTex_" + did
+		gr.add_child(sw)
+	box.add_child(gr)
+	return K.P({"fill": Color(0, 0, 0, 0)}, box, [8, 4, 8, 4])
 
 static func _title(t: Dictionary, tk: Dictionary) -> Control:
 	var hp := ""

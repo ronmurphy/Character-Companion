@@ -33,10 +33,12 @@ const DoorCard := preload("res://ui/door_card.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const MapPrep := preload("res://core/map_prep.gd")
 const EncPlace := preload("res://ui/enc_place.gd")
+const Textures3D := preload("res://ui/textures_3d.gd")
 const FightPick := preload("res://ui/fight_pick.gd")
 const FightChips := preload("res://ui/fight_chips.gd")
 const WalkBar := preload("res://ui/walk_bar.gd")
 const NameTags := preload("res://ui/name_tags.gd")
+const MapView3D := preload("res://ui/map_view_3d.gd")
 
 const COLORS := ["#d94f4f", "#4f8fd9", "#4fb36b", "#d9a84f", "#9b5fd0", "#e07bb5", "#5fc9c9", "#e0e0e0"]
 
@@ -60,6 +62,8 @@ var _scale := 1.0
 var _off := Vector2.ZERO
 var _fit_for := Vector2.ZERO
 var _canvas: Control
+var _view3d: Control
+var _view_mode := ""  # "" until read from user://app.cfg ("2d" | "iso" | "orbit" | "fps")
 var _bar: Control
 var _token_bar: Control
 var _sel := -1
@@ -196,12 +200,14 @@ func _refresh_body() -> void:
 		net.share(rec)
 	_load(rec)
 	_fit(false)
+	_sync_view_mode()
 	_put_bar()
 	if rec.is_empty():
 		add_child(_empty())
 	_token_bar = Control.new()
 	add_child(_token_bar)
 	_canvas.queue_redraw()
+	mark_3d_dirty()
 	if keep_id != "" and _which == keep_map:
 		var toks := _tokens()
 		for i in toks.size():
@@ -366,6 +372,8 @@ func center_me() -> void:
 	_auto_view = true
 	_keep()
 	_canvas.queue_redraw()
+	if is_3d() and is_instance_valid(_view3d):
+		_view3d.center_on_token(i)
 
 # The DM's column in a fight: when it comes, goes or changes sides, the map glides sideways out
 # from under it (the user saw the Bandit half under it, 2026-12-09). A whole map stays whole (as big
@@ -488,7 +496,7 @@ func _place_zoom() -> void:
 			b.mouse_filter = Control.MOUSE_FILTER_STOP
 			_zoom_box.add_child(b)
 		add_child(_zoom_box)
-	_zoom_box.visible = _tex != null
+	_zoom_box.visible = _tex != null and not is_3d()
 	var a := _view_area()
 	var sz := _zoom_box.get_combined_minimum_size()
 	_zoom_box.size = sz
@@ -983,11 +991,13 @@ func walls_saved() -> void:
 	MP.touch(current())
 	if on_save.is_valid():
 		on_save.call()
+	mark_3d_dirty()
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	if net != null and net.role != "":
 		net.walls_changed(current())
 	_reach_key = []
 	_canvas.queue_redraw()
+	mark_3d_dirty()
 
 # Only the DM sees the walls (the players see the picture's own).
 func _dm_here() -> bool:
@@ -1144,6 +1154,97 @@ func door_at(p: Vector2, r := 14.0) -> int:
 func on_knob(p: Vector2) -> bool:
 	return door_at(p, 9.0) >= 0
 
+var _menu_wall := -1  # set by 3D wall raycast right before MapMenu.open
+
+# The non-door wall or window segment right under p (the DM's map; never triggered at a square's
+# middle), else -1.
+func wall_at(p: Vector2, r := 12.0) -> int:
+	if not _dm_here():
+		return -1
+	var walls: Array = Walls.of(current())
+	if _menu_wall >= 0 and _menu_wall < walls.size():
+		return _menu_wall
+	var sq_px_w := maxf(1.0, _grid()[1].x * _scale)
+	var tol := clampf((r * K.S) / sq_px_w, 0.08, 0.24)
+	var sq := squares_at(p)
+	var best := -1
+	var best_d := tol
+	for k in walls.size():
+		var w = walls[k]
+		if not (w is Dictionary) or str(w.get("k", "wall")) == "door":
+			continue
+		var d := sq.distance_to(Geometry2D.get_closest_point_to_segment(sq, Walls.a_of(w), Walls.b_of(w)))
+		if d <= best_d:
+			best_d = d
+			best = k
+	return best
+
+func set_map_wall_tex(tex_id: String) -> void:
+	var rec := current()
+	if rec.is_empty():
+		return
+	if tex_id == "" or tex_id == "auto" or not (tex_id in Walls.WALL_TEX_IDS):
+		rec.erase("wall_tex")
+	else:
+		rec["wall_tex"] = tex_id
+	walls_saved()
+	mark_3d_dirty()
+
+func set_map_door_tex(tex_id: String) -> void:
+	var rec := current()
+	if rec.is_empty():
+		return
+	if tex_id == "" or tex_id == "oak" or not (tex_id in Walls.DOOR_TEX_IDS):
+		rec.erase("door_tex")
+	else:
+		rec["door_tex"] = tex_id
+	walls_saved()
+	mark_3d_dirty()
+
+func set_segment_tex(idx: int, tex_id: String) -> void:
+	var walls: Array = Walls.of(current())
+	if idx < 0 or idx >= walls.size() or not (walls[idx] is Dictionary):
+		return
+	var w: Dictionary = walls[idx]
+	var cleaned := Walls.seg_tex({"k": str(w.get("k", "wall")), "tex": tex_id})
+	if cleaned == "":
+		w.erase("tex")
+		w.erase("solo")
+	else:
+		w["tex"] = cleaned
+		if str(w.get("k", "wall")) != "door":
+			w["solo"] = true
+	walls_saved()
+	mark_3d_dirty()
+
+func set_room_wall_tex(room_id: String, tex_id: String) -> int:
+	if room_id == "":
+		return 0
+	var rec := current()
+	var walls: Array = Walls.of(rec)
+	var cleaned := Walls.seg_tex({"k": "wall", "tex": tex_id})
+	var touched_room := false
+	for rm in Walls.rooms_of(rec):
+		if rm is Dictionary and str(rm.get("id", "")) == room_id:
+			if cleaned == "":
+				rm.erase("wall_tex")
+			else:
+				rm["wall_tex"] = cleaned
+			touched_room = true
+	var count := 0
+	for w in walls:
+		if w is Dictionary and str(w.get("k", "wall")) != "door" and str(w.get("room", "")) == room_id:
+			w.erase("solo")
+			if cleaned == "":
+				w.erase("tex")
+			else:
+				w["tex"] = cleaned
+			count += 1
+	if count > 0 or touched_room:
+		walls_saved()
+		mark_3d_dirty()
+	return count
+
 # Locks a door (shut: a monster's walk doesn't open it; the user, 2026-12-10) or unlocks it, from
 # the map menu on its knob.
 func lock_door(k: int, on: bool) -> void:
@@ -1216,6 +1317,7 @@ func _area_landed() -> void:
 					"fx": str(e.get("fx", "")), "dt": str(e.get("dt", "")), "has": SpellFx.shader(str(e.get("fx", ""))) != null})
 	if _bursts.size():
 		set_process(true)
+	mark_3d_dirty()
 
 # ---------- effects on one creature (ui/fx: a heal, a teleport, a Wild Shape), on every screen ----------
 
@@ -1253,6 +1355,7 @@ func _attack_landed(e: Dictionary) -> void:
 		return
 	_swings.append(AttackFx.start(e, a, b))
 	set_process(true)
+	mark_3d_dirty()
 
 func _draw_swings(c: Control) -> void:
 	_swings = _swings.filter(func(p): return not AttackFx.done(p))
@@ -1276,6 +1379,7 @@ func _tok_burst(tk: Dictionary, fx: String, dt: String, delay := 0.0, arriving :
 		"life": SpellFx.life_for(fx), "arriving": arriving}
 	_bursts.append(b)
 	set_process(true)
+	mark_3d_dirty()
 	return b
 
 # While a Wild Shape's swirl rises, the token's picture before it: the beast's key, "" for their
@@ -1408,6 +1512,12 @@ func _aura_step(d: float) -> void:
 func _process(_d: float) -> void:
 	_aura_step(_d)
 	_fog_step(_d)
+	if is_3d():
+		if not _bursts.is_empty() or not _swings.is_empty() or not _points.is_empty() or _fog_drifts():
+			wake_3d_fx()
+		elif _aura_rects.is_empty():
+			set_process(false)
+		return
 	if not _swings.is_empty():
 		_canvas.queue_redraw()
 	if _bursts.is_empty() and not _points.is_empty():
@@ -1589,6 +1699,7 @@ var _points: Array = []  # [{sq, who, t0}]
 func point(sq: Vector2i) -> void:
 	_points.append({"sq": sq, "who": "", "t0": Time.get_ticks_msec()})
 	set_process(true)
+	wake_3d_fx()
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	if net != null and net.role != "":
 		var who := "The DM" if TableNet.is_dm_profile(ch) or net.is_dm() else str(U.dg(ch, "identity").get("name", ""))
@@ -1599,6 +1710,7 @@ func _net_pointed(file: String, sq: Vector2i, who: String) -> void:
 		return
 	_points.append({"sq": sq, "who": who, "t0": Time.get_ticks_msec()})
 	set_process(true)
+	wake_3d_fx()
 
 func _draw_points(c: Control) -> void:
 	var now := Time.get_ticks_msec()
@@ -1823,6 +1935,7 @@ func start_token_jump(tk: Dictionary, what: String, ft: int) -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	token_jump = {"id": str(tk.get("id", "")), "what": what, "ft": ft, "at": Time.get_ticks_msec(), "when": net._turn_key() if net != null else ""}
 	_canvas.queue_redraw()
+	mark_3d_dirty()
 
 func token_jump_now() -> Dictionary:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
@@ -2981,6 +3094,197 @@ func _moves_pop() -> void:
 			_moves_open = false)
 
 var _moves_open := false
+var _view_open := false
+
+# ---------- 2D / 3D tabletop view switcher (ui/map_view_3d.gd; the user's pick, 2026-12-17) ----------
+
+func view_mode() -> String:
+	if _view_mode == "":
+		_view_mode = MapView3D.saved_view_mode()
+	return _view_mode
+
+func is_3d() -> bool:
+	return view_mode() != "2d"
+
+func mark_3d_dirty() -> void:
+	if is_instance_valid(_view3d) and is_3d():
+		_view3d.mark_dirty()
+
+func wake_3d_fx() -> void:
+	if is_instance_valid(_view3d) and is_3d():
+		_view3d.wake_fx()
+
+func screen_to_sq(p: Vector2) -> Vector2:
+	if is_3d() and is_instance_valid(_view3d):
+		return _view3d.screen_to_floor(p)
+	return squares_at(p)
+
+func _ensure_view3d() -> Control:
+	if not is_instance_valid(_view3d):
+		_view3d = MapView3D.new().setup(self)
+		add_child(_view3d)
+	if is_instance_valid(_canvas) and _view3d.get_index() != _canvas.get_index() + 1:
+		move_child(_view3d, _canvas.get_index() + 1)
+	return _view3d
+
+func _sync_view_mode() -> void:
+	var m := view_mode()
+	var on3d := (m != "2d" and not current().is_empty())
+	if is_instance_valid(_canvas):
+		_canvas.visible = not on3d
+	if is_instance_valid(_fx_layer):
+		_fx_layer.visible = not on3d
+	if is_instance_valid(_zoom_box):
+		_zoom_box.visible = (_tex != null and not on3d)
+	if on3d:
+		var v3 := _ensure_view3d()
+		if v3.view_mode != m:
+			v3.set_mode(m)
+		v3.set_active(true)
+	else:
+		if is_instance_valid(_view3d):
+			_view3d.set_active(false)
+		if is_instance_valid(_canvas):
+			_canvas.queue_redraw()
+
+func set_view_mode(m: String) -> void:
+	if not (m in MapView3D.MODES):
+		return
+	_view_mode = m
+	MapView3D.pref_set("map_view_mode", m)
+	if m != "2d":
+		MapView3D.pref_set("map_last_3d", m)
+	_sync_view_mode()
+	_rebuild_bar()
+
+func _view_label_short() -> String:
+	match view_mode():
+		"iso": return "3D · Iso"
+		"orbit": return "3D · Table"
+		"fps": return "3D · 1st"
+		_: return "View"
+
+func _view_pop() -> void:
+	var again := func():
+		_rebuild_bar()
+		_view_pop.call_deferred()
+	var m := view_mode()
+	var v := K.VB(10)
+	v.name = "ViewPopover"
+	v.add_child(K.L("Table view", t.fh, 19, t.accent))
+
+	var mode_btns := []
+	for opt in [["2d", "2D"], ["iso", "3D Iso"], ["orbit", "3D Table"], ["fps", "1st"]]:
+		var code: String = opt[0]
+		var lbl: String = opt[1]
+		var lit := (m == code)
+		var bc := _pick_chip(lbl, lit, func():
+			set_view_mode(code)
+			again.call())
+		bc.name = "ViewMode_" + code
+		bc.mouse_filter = Control.MOUSE_FILTER_STOP
+		mode_btns.append(bc)
+	var mode_sub: String = str({
+		"2d": "Flat overhead map — the classic 2D view",
+		"iso": "Angled 3D tabletop — even squares, drag to move, two fingers or right-drag to turn",
+		"orbit": "Tilted 3D tabletop — natural depth, drag to move, two fingers or right-drag to turn",
+		"fps": "From your token's eyes — drag to look around, tap a lit square or ▲ Step to walk",
+	}.get(m, ""))
+	v.add_child(K.VB(4, [K.HB(6, mode_btns), K.L(mode_sub, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))
+
+	if m != "2d":
+		var v3 := _ensure_view3d()
+		var row := func(title: String, sub: String, right: Control) -> Control:
+			return K.HB(10, [K.expand(K.VB(0, [K.L(title, t.fb, 14, t.text), K.L(sub, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(right)])
+		var tok_sw := _slide_chip("Standees", "Pucks", v3.token_style == "pucks", func():
+			v3.set_tokens_mode("standees" if v3.token_style == "pucks" else "pucks")
+			again.call())
+		tok_sw.name = "TokenStyleChip"
+		v.add_child(row.call("Tokens", "upright paper miniatures, or round discs", tok_sw))
+
+		var wall_btns := []
+		for wopt in [["cutaway", "Cutaway"], ["low", "Low"], ["full", "Full"], ["off", "Off"]]:
+			var wc: String = wopt[0]
+			var wl: String = wopt[1]
+			var wb := _pick_chip(wl, v3.wall_style == wc, func():
+				v3.set_walls_mode(wc)
+				again.call())
+			wb.name = "WallStyle_" + wc
+			wb.mouse_filter = Control.MOUSE_FILTER_STOP
+			wall_btns.append(wb)
+		var wall_hint := "Cutaway lowers front walls so tokens behind stay easy to tap"
+		var wall_hint_col: Color = t.text2
+		if Walls.of(current()).is_empty():
+			wall_hint = "No walls drawn on this map yet — switch to 2D and use Tools to trace rooms and doors" if _dm_here() else "No walls drawn on this map yet — 3D shows the map floor, tokens and spell effects"
+			wall_hint_col = t.accent if _dm_here() else t.text2
+		v.add_child(K.VB(4, [
+			K.L("3D walls & doors", t.fb, 14, t.text),
+			K.HB(6, wall_btns),
+			K.L(wall_hint, t.fb, 11, wall_hint_col, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+		]))
+
+		if _dm_here():
+			var rec_now := current()
+			var cur_wt := Walls.wall_tex(rec_now)
+			var cur_dt := Walls.door_tex(rec_now)
+			var w_grid := GridContainer.new()
+			w_grid.columns = 3
+			w_grid.add_theme_constant_override("h_separation", int(5 * K.S))
+			w_grid.add_theme_constant_override("v_separation", int(5 * K.S))
+			for item in Textures3D.WALL_LIST:
+				var wid: String = str(item[0])
+				var wlbl: String = str(item[1])
+				var sw := Textures3D.swatch_chip(t, Textures3D.wall_tex(wid), wlbl, cur_wt == wid, func():
+					set_map_wall_tex(wid)
+					again.call(), true)
+				sw.name = "MapWallTex_" + wid
+				w_grid.add_child(sw)
+			var d_grid := GridContainer.new()
+			d_grid.columns = 3
+			d_grid.add_theme_constant_override("h_separation", int(5 * K.S))
+			d_grid.add_theme_constant_override("v_separation", int(5 * K.S))
+			for item in Textures3D.DOOR_LIST:
+				var did: String = str(item[0])
+				var dlbl: String = str(item[1])
+				var dsw := Textures3D.swatch_chip(t, Textures3D.door_tex(did), dlbl, cur_dt == did, func():
+					set_map_door_tex(did)
+					again.call(), true)
+				dsw.name = "MapDoorTex_" + did
+				d_grid.add_child(dsw)
+			v.add_child(K.line(Color(t.text2, 0.20)))
+			v.add_child(K.VB(4, [
+				K.L("Default wall look (this map)", t.fb, 13, t.text),
+				w_grid,
+				K.L("Default door look", t.fb, 13, t.text),
+				d_grid,
+				K.L("Auto samples the map floor, falling back to Stone on white maps. Hold or right-click any wall or door to override.", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+			]))
+
+		var cam_btns := []
+		for copt in [
+			["↺ 45°", "CamLeft", func(): v3.rotate_by(-45.0)],
+			["↻ 45°", "CamRight", func(): v3.rotate_by(45.0)],
+			["Tilt", "CamTilt", func(): v3.tilt_step(0.0)],
+			["Reset", "CamReset", func(): v3.fit_map(true)],
+		]:
+			var cfn: Callable = copt[2]
+			var cb := _chip(K.L(str(copt[0]), t.fb, 13, t.text), cfn)
+			cb.name = str(copt[1])
+			cam_btns.append(cb)
+		v.add_child(K.HB(6, cam_btns))
+
+	var at := Vector2(maxf(12.0, size.x / K.S - 324 - 16), 52)
+	var chip: Control = _bar.find_child("ViewChip", true, false) if is_instance_valid(_bar) else null
+	if chip != null and chip.is_visible_in_tree():
+		var cx := clampf((chip.global_position.x - global_position.x) / K.S, 10.0, maxf(10.0, size.x / K.S - 332.0))
+		var cy := (chip.global_position.y - global_position.y + chip.size.y) / K.S + 6.0
+		at = Vector2(cx, cy)
+	_pop(v, at, 640.0)
+	_view_open = true
+	var node := _pop_node
+	node.tree_exiting.connect(func():
+		if _pop_node == node:
+			_view_open = false)
 
 # The rail came, went or changed: a view the app fitted and nobody moved since is fitted again,
 # beside it; a view the DM zoomed keeps its zoom, and only slides out from under the rail when the
@@ -3045,6 +3349,7 @@ func _changed() -> void:
 	MP.touch(current())
 	if on_save.is_valid():
 		on_save.call()
+	mark_3d_dirty()
 	var net = TableNet.running(get_tree())
 	if net != null and net.role == "host":
 		net.tokens_changed(current())
@@ -3067,8 +3372,8 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["Loot", "NPCs", "All targets", "Tools", "Notes", "Rewards", "Send a note", "Ask", "Freeze", "Moves", "Turns", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
-	"Fit", "Light", "Back to my token", "History", "DM", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
+const LEAVE := ["Loot", "NPCs", "All targets", "Tools", "Notes", "Rewards", "View", "Ask", "Freeze", "Moves", "Turns", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+	"Fit", "Light", "Back to my token", "History", "Send a note", "DM", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
 
@@ -3198,7 +3503,17 @@ func _top_bar(rec: Dictionary) -> Control:
 		var fit := func():
 			_fit()
 			_canvas.queue_redraw()
+			if is_3d() and is_instance_valid(_view3d):
+				_view3d.fit_map(true)
 		_item(items, _chip(K.L("Fit", t.fb, 13, t.text2), fit), "Fit", "the whole map on the screen", fit)
+		var on3 := is_3d()
+		var vcol: Color = t.bg.fill2 if on3 else t.text
+		var vc := _chip(K.HB(5, [K.L(_view_label_short(), t.fb, 13, vcol), K.center_v(K.icon("chevron_down", t.bg.fill2 if on3 else t.accent, 10))]), _view_pop, on3)
+		vc.name = "ViewChip"
+		vc.tooltip_text = "Table view: 2D or 3D tabletop, camera and standees (hold to flip 2D / 3D)"
+		K.on_hold(vc, func(): set_view_mode("2d" if is_3d() else MapView3D.saved_last_3d()))
+		vc.mouse_filter = Control.MOUSE_FILTER_STOP
+		_item(items, vc, "View", "2D or 3D tabletop, camera and standees", _view_pop, on3)
 		if _my_token() >= 0:
 			var me_b := _chip(K.center(K.glyph("center", t.accent, 15)), center_me)
 			me_b.tooltip_text = "Back to my token"
@@ -3621,6 +3936,7 @@ func _pop(content: Control, at: Vector2, tall := 420.0) -> void:
 	# theirs again after this), or a redraw would bring them back (Antigravity, batch 7).
 	_moves_open = false
 	_table_open = false
+	_view_open = false
 	var dim := Control.new()
 	K.full(dim)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -4468,6 +4784,7 @@ func _roster_flip(key: String, year: String) -> void:
 	MP.touch(current())
 	if on_save.is_valid():
 		on_save.call()
+	mark_3d_dirty()
 	get_tree().call_group("roster_stars", "queue_redraw")
 	_layer_note(("%s: on this map's list" if on else "%s: off this map's list") % monster_name(key))
 	if is_instance_valid(_picker):
@@ -5007,6 +5324,7 @@ func _net_fight_changed() -> void:
 	if not is_inside_tree():
 		return
 	_canvas.queue_redraw()
+	mark_3d_dirty()
 	var net = TableNet.running(get_tree())
 	var on: bool = net != null and net.in_fight()
 	if on != _fight_chip_on:
@@ -5544,16 +5862,19 @@ func _net_aims_shown() -> void:
 		return
 	_rebuild_bar()
 	_canvas.queue_redraw()
+	mark_3d_dirty()
 	var net = TableNet.running(get_tree())
 	if net != null and net.aim_show_until > 0:
 		get_tree().create_timer(maxf(0.1, (net.aim_show_until - Time.get_ticks_msec()) / 1000.0 + 0.1)).timeout.connect(func():
 			if is_inside_tree():
 				_rebuild_bar()
-				_canvas.queue_redraw())
+				_canvas.queue_redraw()
+				mark_3d_dirty())
 
 func _net_sheets_changed() -> void:
 	if is_instance_valid(_canvas):
 		_canvas.queue_redraw()  # a player down at 0 HP, or up again (_player_down)
+	mark_3d_dirty()
 	if not is_inside_tree() or _sel < 0 or _sel >= _tokens().size():
 		return
 	var st: Dictionary = card_state.get(str(_tokens()[_sel].get("id", "")), {})
@@ -5578,6 +5899,8 @@ func _net_map_changed() -> void:
 		_table_menu()
 	elif _moves_open:
 		_moves_pop()
+	elif _view_open:
+		_view_pop()
 
 # The DM: "Call for a save" for anything (a trap, a fall), outside a fight too (ui/save_call.gd).
 func _save_call_chip(net, small: Callable) -> Control:

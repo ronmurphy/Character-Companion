@@ -114,7 +114,7 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 		_light.visible = false
 	else:
 		var feet := float(MP.feet(rec))
-		var walls := Walls.of(rec)
+		var walls := Walls.sight_walls(rec)
 		if day_look:
 			if _light_key != ["day"]:
 				_light_key = ["day"]

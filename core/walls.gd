@@ -11,11 +11,37 @@
 extends RefCounted
 
 const KINDS := ["wall", "door", "window"]
+const WALL_TEX_IDS := ["auto", "stone", "cavern", "tavern", "brick", "marble", "wood"]
+const DOOR_TEX_IDS := ["oak", "iron", "rustic", "grate", "secret"]
 const MOST_PTS := 512  # a room's corners at most (rooms merged from round ones have many)
 const MANY_PTS := 200  # past this, the strip says how many (the user: "make the user aware of this")
 
 static func of(rec: Dictionary) -> Array:
 	return rec.get("walls", []) if rec.get("walls") is Array else []
+
+static func wall_tex(rec: Dictionary) -> String:
+	var v := str(rec.get("wall_tex", "auto"))
+	return v if v in WALL_TEX_IDS else "auto"
+
+static func door_tex(rec: Dictionary) -> String:
+	var v := str(rec.get("door_tex", "oak"))
+	return v if v in DOOR_TEX_IDS else "oak"
+
+static func seg_tex(w: Dictionary) -> String:
+	var v := str(w.get("tex", ""))
+	if str(w.get("k", "wall")) == "door":
+		return v if v in DOOR_TEX_IDS else ""
+	return v if (v in WALL_TEX_IDS and v != "auto") else ""
+
+static func room_wall_tex(room: Dictionary) -> String:
+	var v := str(room.get("wall_tex", ""))
+	return v if (v in WALL_TEX_IDS and v != "auto") else ""
+
+static func is_grate_door(w: Dictionary, def_door_tex := "") -> bool:
+	if str(w.get("k", "")) != "door":
+		return false
+	var dt := seg_tex(w)
+	return (dt if dt != "" else def_door_tex) == "grate"
 
 static func a_of(w: Dictionary) -> Vector2:
 	return Vector2(float(w.a[0]), float(w.a[1]))
@@ -52,6 +78,11 @@ static func clean(list) -> Array:
 		_keep_lock(x, w)
 		if w.get("room") is String and str(w.room) != "":
 			x["room"] = str(w.room).left(24)
+		var stex := seg_tex(w)
+		if stex != "":
+			x["tex"] = stex
+			if str(x.get("k", "wall")) != "door" and w.get("solo", false) == true:
+				x["solo"] = true
 		if x.a != x.b:
 			out.append(x)
 	return out
@@ -239,7 +270,7 @@ static func reach_line(walls: Array, a: Rect2i, b: Rect2i, reach: int) -> Array:
 static func sees(walls: Array, a: Rect2i, b: Rect2i, windows := false) -> bool:
 	if walls.is_empty():
 		return true
-	var ws: Array = walls.filter(func(w): return w is Dictionary and str(w.get("k", "wall")) != "window") if windows else walls
+	var ws: Array = walls.filter(func(w): return w is Dictionary and stops_light(w)) if windows else walls
 	var pts := func(r: Rect2i) -> Array:
 		var lo := Vector2(r.position) + Vector2.ONE * 0.1
 		var hi := Vector2(r.end) - Vector2.ONE * 0.1
@@ -411,7 +442,7 @@ static func summary(walls: Array, rooms := []) -> String:
 
 # Adds a wall from a to b, leaving out the stretches already walled (so a box drawn over a wall
 # with a door in it keeps the door). Returns the pieces added.
-static func add(walls: Array, a: Vector2, b: Vector2, kind := "wall", room := "") -> Array:
+static func add(walls: Array, a: Vector2, b: Vector2, kind := "wall", room := "", tex := "") -> Array:
 	var ab := b - a
 	var L := ab.length()
 	if L < 0.05:
@@ -445,6 +476,8 @@ static func add(walls: Array, a: Vector2, b: Vector2, kind := "wall", room := ""
 		var w := make(a + u * seg[0], a + u * seg[1], kind)
 		if room != "":
 			w["room"] = room
+		if tex != "" and seg_tex({"k": kind, "tex": tex}) != "":
+			w["tex"] = tex
 		walls.append(w)
 		added.append(w)
 	return added
@@ -516,6 +549,9 @@ static func clean_rooms(list) -> Array:
 		var hs := holes_of(r)
 		if hs.size() and hs.size() <= 16:
 			x["holes"] = hs.filter(func(h): return h.size() <= MOST_PTS).map(func(h): return _list_of(h))
+		var rtex := room_wall_tex(r)
+		if rtex != "":
+			x["wall_tex"] = rtex
 		out.append(x)
 	return out
 
@@ -539,9 +575,9 @@ static func ring_pts(o: Vector2, rad: float) -> PackedVector2Array:
 	return out
 
 # A room's walls, all the way round (the stretches already walled are left as they are).
-static func outline(walls: Array, pts: PackedVector2Array, room_id: String) -> void:
+static func outline(walls: Array, pts: PackedVector2Array, room_id: String, tex := "") -> void:
 	for i in pts.size():
-		add(walls, pts[i], pts[(i + 1) % pts.size()], "wall", room_id)
+		add(walls, pts[i], pts[(i + 1) % pts.size()], "wall", room_id, tex)
 
 # Where a room's Reveal button sits: its middle, unless that's close to a wall, outside it (an L)
 # or in a hole or a room inside it: then the roomiest spot, the one furthest from every wall (so
@@ -636,7 +672,7 @@ static func remove_room(rec: Dictionary, i: int) -> void:
 # split and connected to other walls it's connected to, stopping the walls at the door frame");
 # a tap makes a door one square wide; a tap on a door of that kind turns it back into wall. A
 # round room's short pieces become doors whole. True when something changed.
-static func put_door(walls: Array, path: PackedVector2Array, kind := "door", snap := true) -> bool:
+static func put_door(walls: Array, path: PackedVector2Array, kind := "door", snap := true, tex := "") -> bool:
 	if path.is_empty():
 		return false
 	var tol := 0.4
@@ -673,6 +709,12 @@ static func put_door(walls: Array, path: PackedVector2Array, kind := "door", sna
 		if str(walls[best].get("k", "wall")) == kind:
 			walls[best].k = "wall"
 			walls[best].open = false
+			walls[best].erase("tex")
+			for nb in walls:
+				if nb != walls[best] and nb is Dictionary and str(nb.get("k", "wall")) == "wall" and str(nb.get("room", "")) == str(walls[best].get("room", "")) and seg_tex(nb) != "":
+					if a_of(nb).distance_to(a_of(walls[best])) < 0.03 or b_of(nb).distance_to(a_of(walls[best])) < 0.03 or a_of(nb).distance_to(b_of(walls[best])) < 0.03 or b_of(nb).distance_to(b_of(walls[best])) < 0.03:
+						walls[best]["tex"] = seg_tex(nb)
+						break
 			_join(walls, best)
 			return true
 	var made := []
@@ -715,6 +757,8 @@ static func put_door(walls: Array, path: PackedVector2Array, kind := "door", sna
 			continue
 		var room := str(w.get("room", ""))
 		var was := str(w.get("k", "wall"))
+		var wtex := seg_tex(w)
+		var wsolo: bool = w.get("solo", false) == true
 		walls.remove_at(i)
 		var pieces := []
 		if s0 > 0.0:
@@ -726,6 +770,12 @@ static func put_door(walls: Array, path: PackedVector2Array, kind := "door", sna
 			var x := make(pc[0], pc[1], pc[2])
 			if room != "":
 				x["room"] = room
+			if pc[2] == was and wtex != "":
+				x["tex"] = wtex
+				if wsolo and str(pc[2]) != "door":
+					x["solo"] = true
+			elif pc[2] == kind and tex != "" and seg_tex({"k": kind, "tex": tex}) != "":
+				x["tex"] = tex
 			walls.append(x)
 			if pc[2] == kind:
 				made.append(x)
@@ -748,7 +798,7 @@ static func _join(walls: Array, i: int) -> int:
 		var u := (b - a).normalized()
 		for j in walls.size():
 			var x = walls[j]
-			if j == i or not (x is Dictionary) or str(x.get("k", "wall")) != str(w.get("k", "wall")) or str(x.get("room", "")) != str(w.get("room", "")) or (x.get("open", false) == true) != (w.get("open", false) == true):
+			if j == i or not (x is Dictionary) or str(x.get("k", "wall")) != str(w.get("k", "wall")) or str(x.get("room", "")) != str(w.get("room", "")) or (x.get("open", false) == true) != (w.get("open", false) == true) or seg_tex(x) != seg_tex(w) or (x.get("solo", false) == true) != (w.get("solo", false) == true):
 				continue
 			var xa := a_of(x)
 			var xb := b_of(x)
@@ -971,6 +1021,11 @@ static func merge(rec: Dictionary, ids: Array) -> String:
 			var x := make(a + ab * r[0], a + ab * r[1], str(w.get("k", "wall")))
 			x.open = w.get("open", false) == true
 			_keep_lock(x, w)
+			var stex := seg_tex(w)
+			if stex != "":
+				x["tex"] = stex
+				if str(x.get("k", "wall")) != "door" and w.get("solo", false) == true:
+					x["solo"] = true
 			if mine:
 				x["room"] = id
 			elif str(w.get("room", "")) != "":
@@ -984,9 +1039,12 @@ static func merge(rec: Dictionary, ids: Array) -> String:
 		var j := walls.find(x)
 		if j >= 0:
 			_join(walls, j)
+	var first_tex := room_wall_tex(rooms[first]) if rooms[first] is Dictionary else ""
 	var room := new_room(outer)
 	room.id = id
 	room.shown = shown
+	if first_tex != "":
+		room["wall_tex"] = first_tex
 	if holes.size():
 		room["holes"] = holes.slice(0, 16).map(func(h): return _list_of(h))
 	rooms[first] = room
@@ -1465,7 +1523,7 @@ static func lift(rec: Dictionary, seers: Array, lights: Array) -> bool:
 		b = old.b
 	var from := Vector2(c0, r0)
 	var to := from + Vector2(w, h) / SEEN_K
-	var walls := of(rec)
+	var walls := sight_walls(rec)
 	var wk := walls.hash()
 	var light := light_image(walls, place(rec), lights, from, to, SEEN_K)  # null in daylight
 	var lb := light.get_data() if light != null and light.get_width() == w and light.get_height() == h else PackedByteArray()
@@ -1761,8 +1819,24 @@ static func token_light(tk: Dictionary) -> String:
 	var k := str(tk.get("light", ""))
 	return k if LIGHTS.has(k) else ""
 
-static func stops_light(w: Dictionary) -> bool:
-	return str(w.get("k", "wall")) != "window" and shut(w)
+# Walls for light, line of sight and Explore: when the map's default door look is an iron
+# portcullis ("grate"), doors without their own override let sight and light through too.
+static func sight_walls(rec: Dictionary) -> Array:
+	var ws := of(rec)
+	if door_tex(rec) != "grate":
+		return ws
+	var out := []
+	for w in ws:
+		if w is Dictionary and str(w.get("k", "")) == "door" and seg_tex(w) == "":
+			var x: Dictionary = w.duplicate()
+			x["tex"] = "grate"
+			out.append(x)
+		else:
+			out.append(w)
+	return out
+
+static func stops_light(w: Dictionary, def_door_tex := "") -> bool:
+	return str(w.get("k", "wall")) != "window" and not is_grate_door(w, def_door_tex) and shut(w)
 
 # Where light (or a look) from `at` reaches, out to `radius` squares: a ray cast against the walls
 # that stop it, as a polygon (star-shaped round `at`). Rays evenly round the circle, and two either

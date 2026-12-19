@@ -4414,13 +4414,15 @@ func walls_changed(rec: Dictionary) -> void:
 	if role == "host" and file == shared_file:
 		_lift_seen(rec)  # a door opened, a light put down, Explore switched on: what the players see now
 		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])),
-			"explore": rec.get("explore", false) == true, "seen": Walls.clean_seen(rec.get("seen")), "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec)}
+			"explore": rec.get("explore", false) == true, "seen": Walls.clean_seen(rec.get("seen")), "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec),
+			"wall_tex": Walls.wall_tex(rec), "door_tex": Walls.door_tex(rec)}
 		for id in peers:
 			if peers[id].state == "in":
 				_send_to(peers[id], msg)
 	elif role == "guest" and is_dm() and file == shared_file:
 		var msg := {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])),
-			"explore": rec.get("explore", false) == true, "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec)}
+			"explore": rec.get("explore", false) == true, "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec),
+			"wall_tex": Walls.wall_tex(rec), "door_tex": Walls.door_tex(rec)}
 		# What's lifted only when the DM changed it (Cover it all again, Undo): else the host keeps
 		# its own, which may be newer (a player moved meanwhile).
 		var sn := Walls.clean_seen(rec.get("seen"))
@@ -4890,6 +4892,8 @@ func _host_message(id: int, m: Dictionary) -> void:
 				host_rec()["lights"] = Walls.clean_lights(m.get("lights", []))
 				host_rec()["dv"] = Walls.dv_mode(m)
 				host_rec()["nogo"] = Walls.clean_nogo(m.get("nogo", []))
+				host_rec()["wall_tex"] = Walls.wall_tex(m)
+				host_rec()["door_tex"] = Walls.door_tex(m)
 				if m.has("explore"):  # the DM's Explore
 					host_rec()["explore"] = m.get("explore", false) == true
 				if m.has("fog_areas"):  # the DM's fog areas (an older DM app sends none: kept)
@@ -5632,6 +5636,8 @@ func _guest_message(m: Dictionary) -> void:
 					r["lights"] = Walls.clean_lights(m.get("lights", []))
 					r["dv"] = Walls.dv_mode(m)
 					r["nogo"] = Walls.clean_nogo(m.get("nogo", []))
+					r["wall_tex"] = Walls.wall_tex(m)
+					r["door_tex"] = Walls.door_tex(m)
 					r["explore"] = m.get("explore", false) == true
 					r["fog_areas"] = Walls.clean_fog_areas(m.get("fog_areas", []))
 					r["fog_see"] = Walls.fog_see(m)
