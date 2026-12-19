@@ -6033,9 +6033,22 @@ func _house_rules(net, _row: Callable, small: Callable) -> Control:
 	var ed_words := K.VB(0, [K.L("Rules edition", t.fb, 15, t.text), K.L(ed_sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	var ed_chips := K.HB(6, [small.call("Each sheet's own", pick_ed.bind("own"), ed == "own"), small.call("2014", pick_ed.bind("2014"), ed == "2014"),
 		small.call("2024", pick_ed.bind("2024"), ed == "2024"), K.expand(K.gap(0))])
+	# Ammunition counted (core/ammo.gd): the monsters' on the DM's cards, the players' in their Gear
+	# (Gabe and Ann, 2026-12-19; the user: "needs to also count for the players if the DM has the
+	# option enabled"). Moved here from Settings, so the players' phones hear it.
+	var am: String = net.house_rule("ammo")
+	var pick_am := func(v: String):
+		net.set_house("ammo", v)
+		_table_menu()
+	var am_sub := "Each shot takes one: the monsters' on their cards, the players' from their Gear. Half come back after the fight" if am == "on" else \
+		"Nobody's arrows, bolts or bullets are counted"
+	var am_words := K.VB(0, [K.L("Ammunition", t.fb, 15, t.text), K.L(am_sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	var am_chips := K.HB(6, [small.call("Count it", pick_am.bind("on"), am == "on"), small.call("Don't count", pick_am.bind("off"), am != "on"), K.expand(K.gap(0))])
+	am_chips.name = "AmmoRule"
 	var box := func(c: Control) -> Control:
 		return K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, c, [10, 6, 8, 6])
-	return K.VB(4, [K.L("THE TABLE'S RULES", t.fb, 11, t.accent), box.call(K.VB(6, [ed_words, ed_chips])), box.call(K.VB(6, [words, chips]))])
+	return K.VB(4, [K.L("THE TABLE'S RULES", t.fb, 11, t.accent), box.call(K.VB(6, [ed_words, ed_chips])), box.call(K.VB(6, [words, chips])),
+		box.call(K.VB(6, [am_words, am_chips]))])
 
 func _table_menu() -> void:
 	var net = TableNet.get_net(get_tree())

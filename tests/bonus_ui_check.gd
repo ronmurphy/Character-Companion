@@ -329,6 +329,18 @@ func _run() -> void:
 	eq("…after the Attack action's two swings: nothing lost, nothing said", [_label(ui, "Fire Bolt · +5") != null, _label(ui, lost_line) != null], [true, false])
 	ui._close_pop()
 	await process_frame
+	# The DM counts ammunition (the table's rule, core/ammo.gd): a bow's chip says how many are left.
+	net.house = {"ammo": "on"}
+	kept[0].s.attacks.append({"name": "Shortbow", "kind": "weapon", "toHit": 6, "notes": "Simple, Ammunition, Two-Handed, Range (80/320)"})
+	(kept[0].ch.items as Array).append({"id": "ar1", "name": "Arrows", "quantity": 12, "weight": 0.05})
+	Fight.next(net.fight)
+	Fight.next(net.fight)
+	net.turn = {}
+	ui._attack_list()
+	eq("ammunition counted: \"Shortbow · +6 · 12 arrows\" in Attack with…", _label(ui, "Shortbow · +6 · 12 arrows") != null, true)
+	ui._close_pop()
+	net.house = {}
+	await process_frame
 
 	# Use an object ›: the pack's gear (core/gear_use.gd; 2026-12-11, the user's pick A).
 	var GearUse = load("res://core/gear_use.gd")

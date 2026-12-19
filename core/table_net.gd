@@ -567,8 +567,8 @@ func _heal_fix_in(id: String) -> void:
 # turn, another potion is your action, although the dm could have a switch for that". The DM sets
 # them in the DM menu (ui/map_view.gd _table_menu); the host keeps them and passes them on with
 # the players. potion: "bonus" (the table's way) or "action" (the 2014 rules as written).
-const HOUSE_DEFAULT := {"potion": "bonus", "rules": "own"}
-const HOUSE_CHOICES := {"potion": ["bonus", "action"], "rules": ["own", "2014", "2024"]}
+const HOUSE_DEFAULT := {"potion": "bonus", "rules": "own", "ammo": "off"}
+const HOUSE_CHOICES := {"potion": ["bonus", "action"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"]}  # ammo: core/ammo.gd
 var house := {}
 
 # This device's own saved rule (the DM's table's), with no table running: the DM's screen at home
@@ -1740,7 +1740,18 @@ func _my_fight_over(was: Dictionary) -> void:
 		if not mk.is_empty():
 			gone = not table_tokens().any(func(tk): return tk is Dictionary and str(tk.get("id", "")) == str(mk.id) and not (tk.has("hp") and int(tk.hp) <= 0))
 	var r: Dictionary = Play.end_of_fight(ch, str(was.get("id", "")), gone)
+	# Half the arrows this player shot, back in their Gear (core/ammo.gd; the rules: "you can recover
+	# half your expended ammunition"), said with the fight's end.
+	var got: Dictionary = load("res://core/ammo.gd").pick_up_mine(ch)
+	var back := []
+	for k in got:
+		back.append("%d of the %d %s you shot" % [int(got[k][0]), int(got[k][1]), k])
 	if (r.ended as Array).is_empty():
+		if not back.is_empty():
+			_saved()
+			if is_inside_tree():
+				get_tree().call_group("cc_sheets", "outside_hit", 0)
+			say("fight_over", "The fight is over. You pick up %s." % _and(back), 10)
 		return
 	_fight_end_undo = r.undo
 	_fight_end_said = r.ended
@@ -1749,7 +1760,7 @@ func _my_fight_over(was: Dictionary) -> void:
 	if is_inside_tree():
 		get_tree().call_group("cc_sheets", "outside_hit", 0)
 	turn_changed.emit()
-	say("fight_over", "The fight is over. Ended with it: %s." % _and(r.ended), 12, {"undo_fx": true})
+	say("fight_over", "The fight is over. Ended with it: %s.%s" % [_and(r.ended), (" You pick up %s." % _and(back)) if not back.is_empty() else ""], 12, {"undo_fx": true})
 
 # What ended with the last fight, for 10 minutes after it (the sheet's status row: Keep them;
 # the banner's Undo goes after 12 seconds). [] when nothing, kept or forgotten.

@@ -653,12 +653,14 @@ static func _ammo_line(mv, tk: Dictionary, a: Dictionary, ak: String, n: int, st
 	return line
 
 # A thrown weapon thrown: its target is out of its reach (in reach it's a stab, as _close_in).
+# A thrown weapon thrown now: its target out of its reach. With no target picked, counted as thrown
+# (the DM rolled it from the card; a stab is usually at someone beside it, picked).
 static func _thrown_now(mv, tk: Dictionary, a: Dictionary) -> bool:
 	var aim := str(tk.get("target", ""))
 	for x in mv._tokens():
 		if aim != "" and str(x.get("id", "")) == aim:
 			return not mv.reaches(tk, x, attack_reach(mv, a))
-	return false
+	return true
 
 const KIND_COL := {"melee": Color("de924a"), "ranged": Color("70a4f0"), "thrown": Color("de924a")}
 const KIND_WORD := {"melee": "melee", "ranged": "ranged", "thrown": "melee or thrown"}

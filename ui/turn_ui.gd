@@ -2948,7 +2948,8 @@ func _attack_list(weapons := false) -> void:
 			var go := func(x: Dictionary):
 				_close_pop()
 				sh.rail_attack(x)
-			flow.add_child(_chip("%s · %s" % [str(a.name), ("+%d" if int(a.toHit) >= 0 else "%d") % int(a.toHit)], go.bind(a), true, 14))
+			var amw: String = load("res://core/ammo.gd").mine_words(sh.ch, a)  # "19 arrows", when the DM counts them
+			flow.add_child(_chip("%s · %s%s" % [str(a.name), ("+%d" if int(a.toHit) >= 0 else "%d") % int(a.toHit), (" · " + amw) if amw != "" else ""], go.bind(a), true, 14))
 	var just := func():
 		if _blocked("attack"):
 			return

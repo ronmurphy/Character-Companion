@@ -45,6 +45,7 @@ const ItemLook := preload("res://core/item_look.gd")
 const InApp := preload("res://core/in_app.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
+const Ammo := preload("res://core/ammo.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const HpPad := preload("res://ui/hp_pad.gd")
@@ -1374,6 +1375,9 @@ func _attacks_card() -> Control:
 		var note := str(a.get("notes", ""))
 		var rm := RegEx.create_from_string("Range \\(([^)]*)\\)").search(note)
 		var sub: String = kind + (" · " + rm.get_string(1) + " ft" if rm else (" · " + note if a.kind == "spell" else ""))
+		var amw: String = Ammo.mine_words(ch, a)  # "19 arrows", when the DM counts them
+		if amw != "":
+			sub += " · " + amw
 		var name_col := K.VB(0, [K.L(a.name, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
 		var d20 := K.icon("d20", t.accent, 15)
 		var hit := K.P(t.roll_btn, K.HB(5, [d20, K.L(U.signed(a.toHit), t.fn, 17, t.text)]), [9, 5, 10, 5])
@@ -1471,6 +1475,37 @@ func _loading_used(a: Dictionary) -> void:
 		var tu: Dictionary = net.my_turn()
 		tu["loading"] = int(tu.get("loading", 0)) + 1
 
+# Ammunition, when the DM counts it (core/ammo.gd, the table's rule; the user, 2026-12-19: "needs
+# to also count for the players if the DM has the option enabled"). Before the shot: with none of
+# that kind in Gear, how many (10 · 20 · 40, put in Gear); with none left, "Roll anyway" (arrows the
+# app doesn't know about). True: nothing rolled.
+func _ammo_block(a: Dictionary) -> bool:
+	var k: String = Ammo.player_kind(a) if Ammo.on() else ""
+	if k == "":
+		return false
+	var n: int = Ammo.have(ch, k)
+	if n < 0:
+		var pick := await _ask_type(str(a.name), ["10", "20", "40"], "", {}, "how many %s?" % k,
+			"None in your Gear yet: they go in it. The DM counts ammunition at this table: each shot takes one, and you pick up half after the fight.")
+		if pick == "":
+			return true
+		Ammo.add_stack(ch, k, int(pick))
+		_changed_quiet()
+		return false
+	if n == 0:
+		var go := await _ask_type(str(a.name), ["anyway"], "", {"anyway": "Roll anyway"}, "out of %s" % k,
+			"Your Gear has none left. Roll anyway if you have some the app doesn't know about (add them in Gear).")
+		return go != "anyway"
+	return false
+
+# After the to-hit: one fewer, said under the roll ("19 arrows left").
+func _ammo_used(a: Dictionary, lines: Array) -> void:
+	var k: String = Ammo.player_kind(a) if Ammo.on() else ""
+	if k == "" or Ammo.have(ch, k) <= 0:
+		return
+	var n: int = Ammo.use_one(ch, k)
+	lines.append([("%s left" % Ammo.words(n, k)) if n > 0 else ("That was your last of the %s" % k), t.text2 if n > 0 else t.danger])
+
 # Eldritch Blast's beams: one attack roll each (2 at level 5, 3 at 11, 4 at 17); 0 for the rest.
 func _beams(a: Dictionary) -> int:
 	if str(a.get("name", "")) != "Eldritch Blast":
@@ -1489,7 +1524,7 @@ func _roll_attack(a: Dictionary) -> void:
 	if str(a.get("kind", "")) == "spell" and Effects.no_casting(ch) != "":  # a cantrip on the attacks card
 		_toast(str(a.name), Effects.no_casting(ch), "")
 		return
-	if _blocked("attack", _beams(a), a) or _loading_block(a):
+	if _blocked("attack", _beams(a), a) or _loading_block(a) or await _ammo_block(a):
 		return
 	var at: String = await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
@@ -1498,6 +1533,7 @@ func _roll_attack(a: Dictionary) -> void:
 	if h.is_empty():
 		return
 	Play.count_use(ch, "a:" + str(a.name))
+	_ammo_used(a, h[3])
 	_changed_quiet()
 	_turn_used("attack", a)
 	_loading_used(a)
@@ -1750,6 +1786,8 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 		return
 	if not opp and bonus == "" and _loading_block(a):
 		return
+	if await _ammo_block(a):
+		return
 	var tg0: Dictionary = get_tree().root.get_node("TableNet").my_target() if opp and is_inside_tree() else {}
 	var at: String = (" → " + str(tg0.get("name", ""))) if opp else await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
@@ -1760,6 +1798,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 			_table().use_reaction(false)  # tapped away from its to-hit: no attack, the reaction kept (the review, 2026-12-17)
 		return
 	Play.count_use(ch, "a:" + str(a.name))
+	_ammo_used(a, h[3])
 	_changed_quiet()
 	if opp:
 		pass  # the reaction (ui/opp_card.gd marked it)

@@ -1,4 +1,4 @@
-# Monsters' ammunition, when the DM counts it (Gabe and Ann, 2026-12-19: "tracking ammo is a definite
+# Monsters' and players' ammunition, when the DM counts it (Gabe and Ann, 2026-12-19: "tracking ammo is a definite
 # option the DM should have"; the user's pick B of mockups/shots/app/tracker-attacks-options.jpg, its
 # common pieces). Off by default (Settings → "Count monsters' ammo"). A bow's arrows, a crossbow's
 # bolts, a sling's bullets, a blowgun's needles, a pistol's bullets, and a thrown weapon itself (a
@@ -18,16 +18,15 @@ const SHOOTS := [["crossbow", "bolts"], ["longbow", "arrows"], ["shortbow", "arr
 const THROWN := [["javelin", "javelins"], ["light hammer", "light hammers"], ["handaxe", "handaxes"], ["dagger", "daggers"],
 	["spear", "spears"], ["dart", "darts"], ["trident", "tridents"]]
 
+# One of the table's rules (core/table_net.gd house "ammo", the DM's table menu), so the players'
+# phones hear it too (the user, 2026-12-19: the counter "needs to also count for the players if the
+# DM has the option enabled"). Away from a table: this device's own saved rule.
 static func on() -> bool:
-	var cf := ConfigFile.new()
-	cf.load("user://app.cfg")
-	return str(cf.get_value("app", "track_ammo", "off")) == "on"
-
-static func set_on(yes: bool) -> void:
-	var cf := ConfigFile.new()
-	cf.load("user://app.cfg")
-	cf.set_value("app", "track_ammo", "on" if yes else "off")
-	cf.save("user://app.cfg")
+	var tree := Engine.get_main_loop() as SceneTree
+	var net = tree.root.get_node_or_null("TableNet") if tree != null else null
+	if net != null:
+		return str(net.house_rule("ammo")) == "on"
+	return load("res://core/table_net.gd").saved_house_rule("ammo") == "on"
 
 # What an attack uses up ("arrows", "javelins"), "" for none. thrown: the attack is "melee or
 # thrown" (ui/dm_card.gd attack_kind): only its thrown weapons count, and only when thrown.
@@ -104,3 +103,115 @@ static func words(n: int, kind: String) -> String:
 	if n < 0:
 		return "%s: how many?" % kind
 	return "%d %s" % [n, kind.trim_suffix("s") if n == 1 else kind]
+
+# ---------- a player's own (their Gear) ----------
+# A player's bow takes its arrows from their Gear: an "Arrows" item's quantity, or a bundle's
+# ("Arrows (20)" ×2 is 40). Only the plain ones: magic arrows are shot on purpose, so they aren't
+# taken by an ordinary shot. A thrown dagger or javelin isn't counted for a player (it would leave
+# the sheet's attacks until picked up).
+const PLAIN := {"arrows": ["arrows", "arrow"], "bolts": ["crossbow bolts", "crossbow bolt", "bolts", "bolt"],
+	"sling bullets": ["sling bullets", "sling bullet", "bullets, sling"], "needles": ["blowgun needles", "blowgun needle", "needles"],
+	"bullets": ["firearm bullets", "firearm bullet", "bullets, firearm", "bullets"]}
+# What a new stack in Gear is called, and weighs each (the free rules: 20 arrows 1 lb, 20 bolts or
+# sling bullets 1.5 lb, 50 needles 1 lb, 10 firearm bullets 2 lb).
+const NEW := {"arrows": ["Arrows", 0.05], "bolts": ["Crossbow Bolts", 0.075], "sling bullets": ["Sling Bullets", 0.075],
+	"needles": ["Blowgun Needles", 0.02], "bullets": ["Firearm Bullets", 0.2]}
+
+# What a player's attack shoots ("arrows"), "" for one that isn't an Ammunition weapon.
+static func player_kind(a: Dictionary) -> String:
+	if str(a.get("kind", "")) != "weapon" or not str(a.get("notes", "")).contains("Ammunition"):
+		return ""
+	var n := str(a.get("name", "")).to_lower()
+	for p in SHOOTS:
+		if p[0] in n:
+			return p[1]
+	return ""
+
+# How many one item holds a piece: "Arrows (20)" 20, "Arrows" 1.
+static func bundle(it: Dictionary) -> int:
+	var m := RegEx.create_from_string("\\((\\d+)\\)\\s*$").search(str(it.get("name", "")))
+	return maxi(1, int(m.get_string(1))) if m != null else 1
+
+static func _plain(it: Dictionary, kind: String) -> bool:
+	if it.get("magic", false) == true:
+		return false
+	var n := RegEx.create_from_string("\\s*\\(\\d+\\)\\s*$").sub(str(it.get("name", "")).to_lower(), "").strip_edges()
+	return n in PLAIN.get(kind, [])
+
+static func _stacks(ch: Dictionary, kind: String) -> Array:
+	var out := []
+	for it in ch.get("items", []) if ch.get("items") is Array else []:
+		if it is Dictionary and _plain(it, kind):
+			out.append(it)
+	return out
+
+# How many the player has in Gear, -1 when Gear has none of that kind at all (asked on the first shot).
+static func have(ch: Dictionary, kind: String) -> int:
+	var st := _stacks(ch, kind)
+	if st.is_empty():
+		return -1
+	var n := 0
+	for it in st:
+		n += maxi(0, int(it.get("quantity", 0))) * bundle(it)
+	return n
+
+# A new stack in Gear (the first shot's "how many?").
+static func add_stack(ch: Dictionary, kind: String, n: int) -> void:
+	var nw: Array = NEW.get(kind, [kind.capitalize(), 0.05])
+	load("res://core/play.gd").add_item(ch, {"name": nw[0], "quantity": n, "weight": nw[1], "type": "Ammunition"})
+
+# One shot: one fewer in Gear, and one spent (half picked up after the fight). A bundle opened
+# ("Arrows (20)" ×1) becomes a loose stack ("Arrows" 19), its own item: a refresh from D&D Beyond
+# keeps the bundle's quantity (now one fewer), not a new name.
+static func use_one(ch: Dictionary, kind: String) -> int:
+	var order := _stacks(ch, kind)
+	order.sort_custom(func(x, y): return bundle(x) < bundle(y))  # loose arrows before a bundle is opened
+	for it in order:
+		var q := int(it.get("quantity", 0))
+		if q <= 0:
+			continue
+		var b := bundle(it)
+		if b == 1:
+			it["quantity"] = q - 1
+		else:
+			it["quantity"] = q - 1
+			var loose := _stacks(ch, kind).filter(func(x): return bundle(x) == 1)
+			if loose.is_empty():
+				add_stack(ch, kind, b - 1)
+			else:
+				loose[0]["quantity"] = int(loose[0].get("quantity", 0)) + b - 1
+		var st: Dictionary = load("res://core/play.gd")._state(ch)
+		if not (st.get("ammoSpent") is Dictionary):
+			st["ammoSpent"] = {}
+		st.ammoSpent[kind] = int(st.ammoSpent.get(kind, 0)) + 1
+		return have(ch, kind)
+	return have(ch, kind)
+
+# After the fight: half of what the player shot, rounded down, back in Gear, and the spent counts
+# cleared. {"arrows": [back, shot]}.
+static func pick_up_mine(ch: Dictionary) -> Dictionary:
+	var st: Dictionary = load("res://core/play.gd")._state(ch)
+	var spent = st.get("ammoSpent")
+	st.erase("ammoSpent")
+	var out := {}
+	if not (spent is Dictionary):
+		return out
+	for k in spent:
+		var half := int(spent[k]) / 2
+		if half <= 0:
+			continue
+		var loose := _stacks(ch, k).filter(func(x): return bundle(x) == 1)
+		if loose.is_empty():
+			add_stack(ch, k, half)
+		else:
+			loose[0]["quantity"] = int(loose[0].get("quantity", 0)) + half
+		out[k] = [half, int(spent[k])]
+	return out
+
+# For an attack's row: "19 arrows", "Out of arrows", "no arrows in Gear"; "" when not counted.
+static func mine_words(ch: Dictionary, a: Dictionary) -> String:
+	var k := player_kind(a) if on() else ""
+	if k == "":
+		return ""
+	var n := have(ch, k)
+	return ("no %s in Gear" % k) if n < 0 else (("Out of %s" % k) if n == 0 else words(n, k))
