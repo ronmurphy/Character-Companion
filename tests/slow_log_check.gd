@@ -69,7 +69,7 @@ func _run() -> void:
 	mv._view3d.mark_dirty()
 	await _frames(3)
 	print("  ", MV.last_slow)
-	ok("6. a slow 3D frame logged, its parts named", MV.last_slow.begins_with("CCSLOW 3D frame ") and MV.last_slow.contains("(iso)") and MV.last_slow.contains("scene"), MV.last_slow)
+	ok("6. a slow 3D frame logged, its parts named", MV.last_slow.begins_with("CCSLOW 3D frame ") and MV.last_slow.contains("(iso)") and MV.last_slow.contains("walls") and MV.last_slow.contains("tokens"), MV.last_slow)
 	mv.set_view_mode("2d")
 	await _frames(3)
 	MV.slow_log_test = false

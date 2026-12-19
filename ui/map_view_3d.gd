@@ -589,8 +589,10 @@ func _process(delta: float) -> void:
 	var need_compass := false
 
 	if _dirty:
+		_scene_parts = _parts
 		_sync_scene(delta)
-		_parts.append(["scene", Time.get_ticks_usec()])
+		_scene_parts = []
+		_parts.append(["scene, the rest", Time.get_ticks_usec()])
 		_dirty = false
 		_cam_dirty = false
 		need_vp_frame = true
@@ -640,6 +642,11 @@ func _process(delta: float) -> void:
 # 2026-12-18, Christmas's 3D had 45 ms peaks every few seconds that the log couldn't explain. Debug
 # builds on a phone or tablet, frames over 30 ms, at most one line a second.
 var _slow_at := -100000
+var _scene_parts := []  # this frame's parts while _sync_scene runs (its own marks go in)
+func _scene_mark(part: String) -> void:
+	if _scene_parts.size() < 64:  # called outside _process (tools/bench_3d.gd): not kept growing
+		_scene_parts.append([part, Time.get_ticks_usec()])
+
 func _log_slow(t0: int, parts: Array) -> void:
 	var took := Time.get_ticks_usec() - t0
 	if took <= mv.get_script().slow_us or not (mv.get_script().slow_log_test or (OS.is_debug_build() and OS.has_feature("mobile"))):
@@ -763,6 +770,7 @@ func _sync_scene(_delta: float) -> void:
 	# Keep MapView's auto-reveal and MapShade fog/light masks up-to-date while _canvas is hidden!
 	mv._auto_reveal_check(toks)
 	mv._fog_update(toks)
+	_scene_mark("fog and sight")
 
 	var map_id := MP.map_file(rec)
 	if map_id != _cam_fitted_map:
@@ -776,15 +784,20 @@ func _sync_scene(_delta: float) -> void:
 	_sync_environment()
 	_apply_camera()
 	_sync_floor_and_fog(rec)
+	_scene_mark("floor")
 	_sync_reach_and_risk(rec, toks)
+	_scene_mark("squares")
 	_sync_walls(rec)
 	_update_cutaway_walls()
+	_scene_mark("walls")
 	_sync_tokens(rec, toks)
+	_scene_mark("tokens")
 	_update_active_torch_lights()
 	_sync_auras(rec, toks)
 	_sync_targets_and_overlays(rec, toks)
 	_sync_points_3d()
 	_sync_bursts_and_swings(rec)
+	_scene_mark("auras, targets, effects")
 	if _bake_dirty:
 		_bake_walls()
 	_ensure_overlays()
