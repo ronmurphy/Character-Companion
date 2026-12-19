@@ -228,6 +228,10 @@ func _run() -> void:
 	ok("a shot: 19 left (the bundle opened: Arrows (20) ×0, Arrows 19), one spent, said under the roll",
 		Ammo.have(ann, "arrows") == 19 and int(ann.items[1].quantity) == 0 and loose.size() == 1 and int(loose[0].quantity) == 19 and int(ann.state.get("ammoSpent", {}).get("arrows", 0)) == 1
 		and int(ann.items[2].quantity) == 5 and root.find_children("*", "Label", true, false).any(func(l): return str(l.text) == "19 arrows left"), [ann.items, ann.state])
+	var arl: Array = root.find_children("*", "Label", true, false).filter(func(l): return str(l.text) == "19 arrows left")
+	var hitl: Array = arl[0].get_parent().get_children().filter(func(l): return l is Label and str(l.text).begins_with("To hit")) if arl.size() else []
+	ok("…\"19 arrows left\" under the to-hit line (the number keeps its place), not in the History", hitl.size() == 1 and hitl[0].get_index() < arl[0].get_index()
+		and sh._last_hit.get("rolls", []).size() > 0 and not sh._last_hit.get("rolls", []).any(func(r): return str(r).contains("arrows left")), [hitl.size(), arl.size()])
 	# Out of arrows: asked, Roll anyway rolls without counting.
 	loose[0]["quantity"] = 0
 	sh._last_hit = {}

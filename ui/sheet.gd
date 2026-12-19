@@ -1499,12 +1499,14 @@ func _ammo_block(a: Dictionary) -> bool:
 	return false
 
 # After the to-hit: one fewer, said under the roll ("19 arrows left").
-func _ammo_used(a: Dictionary, lines: Array) -> void:
+# The roll card's last line ("18 arrows left"), [] when nothing was counted: under the to-hit and
+# damage, so the numbers keep their place, and not in the table's History (it isn't a roll).
+func _ammo_used(a: Dictionary) -> Array:
 	var k: String = Ammo.player_kind(a) if Ammo.on() else ""
 	if k == "" or Ammo.have(ch, k) <= 0:
-		return
+		return []
 	var n: int = Ammo.use_one(ch, k)
-	lines.append([("%s left" % Ammo.words(n, k)) if n > 0 else ("That was your last of the %s" % k), t.text2 if n > 0 else t.danger])
+	return [[("%s left" % Ammo.words(n, k)) if n > 0 else ("That was your last of the %s" % k), t.text2 if n > 0 else t.danger]]
 
 # Eldritch Blast's beams: one attack roll each (2 at level 5, 3 at 11, 4 at 17); 0 for the rest.
 func _beams(a: Dictionary) -> int:
@@ -1533,14 +1535,14 @@ func _roll_attack(a: Dictionary) -> void:
 	if h.is_empty():
 		return
 	Play.count_use(ch, "a:" + str(a.name))
-	_ammo_used(a, h[3])
+	var am: Array = _ammo_used(a)
 	_changed_quiet()
 	_turn_used("attack", a)
 	_loading_used(a)
 	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "auto": h[2] != 20 and h[2] != 1 and _target_fx(a).get("crit", false) == true,
 		"miss": h[2] == 1, "ms": Time.get_ticks_msec(), "turn": _my_turn_key(),
 		"rolls": _hit_rolls(h)}
-	_toast("%s to hit%s" % [a.name, at], h[3] + [[h[0], hit_col()]], [[str(h[1]), hit_col()]])
+	_toast("%s to hit%s" % [a.name, at], h[3] + [[h[0], hit_col()]] + am, [[str(h[1]), hit_col()]])
 	if h[2] == 1:
 		_nat1_said(str(a.name), h)  # its damage won't be sent: the miss is its line
 
@@ -1798,7 +1800,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 			_table().use_reaction(false)  # tapped away from its to-hit: no attack, the reaction kept (the review, 2026-12-17)
 		return
 	Play.count_use(ch, "a:" + str(a.name))
-	_ammo_used(a, h[3])
+	var am: Array = _ammo_used(a)
 	_changed_quiet()
 	if opp:
 		pass  # the reaction (ui/opp_card.gd marked it)
@@ -1809,7 +1811,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 		_turn_used("attack", a)
 		_loading_used(a)
 	if h[2] == 1:
-		_toast(a.name + at, h[3] + [[h[0], hit_col()], ["A miss, no damage.", t.text2]], [[str(h[1]), hit_col()]])
+		_toast(a.name + at, h[3] + [[h[0], hit_col()], ["A miss, no damage.", t.text2]] + am, [[str(h[1]), hit_col()]])
 		_miss_fx(str(a.name), _dmg_type(a))
 		_nat1_said(str(a.name), h)
 		return
@@ -1825,7 +1827,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines)})
 	if auto:
 		h[3].append(["A critical hit if it hits: it can't move and you're within 5 ft (its dice doubled)", t.accent])
-	_toast(a.name + at, h[3] + [[h[0], hit_col()], ["Damage: " + dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])),
+	_toast(a.name + at, h[3] + [[h[0], hit_col()], ["Damage: " + dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])) + am,
 		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
 
 # A d20 check, save or attack (a skill, an ability, initiative, the spell attack): d20 + bonus,
