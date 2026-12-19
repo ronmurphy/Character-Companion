@@ -123,7 +123,18 @@ func _initialize() -> void:
 	ok("the box: the facts, each attack's way, no switch picked", box.find_children("Adv_*", "", true, false).all(func(c): return c.get_meta("on") == false) and "Eri is prone, 4 squares away" in texts and "Scimitar: advantage (Eri is prone, within 5 ft.)" in texts
 		and "Shortbow: disadvantage (Eri is prone, more than 5 ft. away)" in texts, texts)
 	var lines: Array = DmCard._roll(gstat, bow, mv, st, gob)
-	ok("Roll: two d20s, disadvantage, the reason under it", str(lines[1][0]).contains("disadvantage: ") and str(lines[2][0]) == "Disadvantage: Eri is prone, more than 5 ft. away.", lines)
+	var hl: Array = lines.filter(func(l): return str(l[0]).begins_with("Hit: "))
+	var why_at: int = lines.map(func(l): return str(l[0])).find("Disadvantage: Eri is prone, more than 5 ft. away.")
+	ok("Roll: two d20s, disadvantage, the reason under it", hl.size() == 1 and str(hl[0][0]).contains("disadvantage: ") and why_at == lines.find(hl[0]) + 1, lines)
+	# MISS or HIT said plainly, big, before the dice (Gabe, game night 2026-12-18; the user's pick B, 2026-12-19).
+	var wl: Array = lines.filter(func(l): return l.size() > 3 and l[3] is Dictionary)
+	ok("…a word, when there is one, comes just before the dice", wl.is_empty() or (wl.size() == 1 and lines.find(wl[0]) == lines.find(hl[0]) - 1), lines)
+	var words := func(d: int, tot: int, ac, crit: bool, miss: bool) -> Array:
+		var w: Array = DmCard.hit_word(mv.t, d, tot, ac, crit, miss, "Mira")
+		return [str(w[0]), str(w[3].after)] if w.size() > 3 else []
+	var got_w := [words.call(7, 11, 16, false, true), words.call(15, 19, 16, false, false), words.call(20, 24, 16, true, false), words.call(1, 5, 16, false, true), words.call(12, 16, null, false, false), words.call(1, 5, null, false, true)]
+	ok("the word: MISS / HIT against her AC, CRITICAL HIT on a 20, MISS on a 1, none with no AC known",
+		got_w == [["MISS", "11 vs Mira's AC 16"], ["HIT", "19 vs Mira's AC 16"], ["CRITICAL HIT", "natural 20"], ["MISS", "natural 1"], [], ["MISS", "natural 1"]], got_w)
 	# The DM's own pick: Advantage for all (Faerie Fire), until the target changes.
 	st["adv_dm"] = 1
 	st["adv_on"] = "eri"

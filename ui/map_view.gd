@@ -5211,8 +5211,10 @@ func dock_turn() -> Dictionary:
 	if col.size.x <= 0:
 		col = Rect2(_left_x() if DmDock.side() == "left" else size.x - (DmDock.W + 8) * K.S, top, DmDock.W * K.S, size.y - top - 8 * K.S)
 	var half := _card_docked()
+	# A monster's turn opens its row in the list (ui/turn_ui.gd _turn_panel): the list takes more.
+	var share := 0.62 if half and str(monster_turn.get("id", "")) != "" and get_tree().get_nodes_in_group("cc_turn_ui").any(func(tu): return tu.has_method("shows_attacks") and tu.shows_attacks(str(monster_turn.id))) else 0.5
 	return {"mode": DmDock.side(), "at": global_position + col.position, "w": col.size.x,
-		"max_h": (col.size.y - 6 * K.S) * 0.5 if half else col.size.y, "top": global_position.y + top}
+		"max_h": (col.size.y - 6 * K.S) * share if half else col.size.y, "top": global_position.y + top}
 
 # A dock button on either part: the column moves, or the part pops out or back in.
 func _dock_mode(mode: String, part: String) -> void:
@@ -5821,7 +5823,11 @@ func _monster_turn(net) -> void:
 		return
 	for i in toks.size():
 		if str(toks[i].get("id", "")) == str(e.id):
-			_sel = i
+			# Its card comes up (the user's yes, 2026-12-18), unless the DM's turn order opens its row
+			# (ui/turn_ui.gd _turn_panel, the user's pick B, 2026-12-19): its attacks are there, and the
+			# row takes the column; Card on its row opens the card.
+			var in_list := get_tree().get_nodes_in_group("cc_turn_ui").any(func(tu): return tu.has_method("shows_attacks") and tu.shows_attacks(str(e.id)))
+			_sel = -1 if in_list else i
 			_show_token_bar()
 			_canvas.queue_redraw()
 			# Asked only when it has nobody to attack (its target still there: the same one), and
@@ -5829,6 +5835,14 @@ func _monster_turn(net) -> void:
 			var st := DmCard._state(self, toks[i])
 			# Nobody to ask about with no players on the map (the DM alone, setting up).
 			var players := toks.any(func(x): return x.get("me", false) or str(x.get("owner", "")) != "")
+			# Nobody picked yet: the nearest player in its reach, if there's one (the user's pick B,
+			# 2026-12-19: "the nearest in reach is picked already"; tap another to change).
+			if str(st.target) == "" and players:
+				var j := nearest_in_reach(i)
+				if j >= 0:
+					aim(i, j)
+					st = DmCard._state(self, toks[i])
+					_show_token_bar()  # its card, built above, says who now
 			if str(st.target) == "" and ask_monster_target() and players:
 				# In the turn order itself (the user's pick, 2026-12-07); the card's pop-up without one.
 				if get_tree().get_nodes_in_group("cc_turn_ui").any(func(tu): return tu.is_visible_in_tree() and tu.active):
@@ -5836,6 +5850,31 @@ func _monster_turn(net) -> void:
 				else:
 					DmCard._pick_target(self, st)
 			return
+
+# The player nearest token i, in its reach with nothing between them (not one fighting in another
+# room's fight, not off the map, not down at 0 HP), or -1.
+func nearest_in_reach(i: int) -> int:
+	var toks := _tokens()
+	if i < 0 or i >= toks.size():
+		return -1
+	var me: Dictionary = toks[i]
+	var reach: int = DmCard.reach_squares(Monsters.of(me))
+	var bench := _bench()
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	var away: Dictionary = net.elsewhere_ids(str(me.get("id", ""))) if net != null else {}
+	var best := -1
+	var best_far := 9999
+	for j in toks.size():
+		var x: Dictionary = toks[j]
+		if j == i or bench.has(j) or away.has(str(x.get("id", ""))) or not (x.get("me", false) or str(x.get("owner", "")) != ""):
+			continue
+		if _player_down(x) != "":
+			continue
+		var far := DmCard.gap(me, x, self)
+		if far >= 0 and far <= reach and far < best_far and reaches(me, x, reach):
+			best = j
+			best_far = far
+	return best
 
 func _net_changed() -> void:
 	if not is_inside_tree():

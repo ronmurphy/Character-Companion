@@ -295,6 +295,36 @@ static func leg_attacks(st: Dictionary, a: Dictionary) -> Array:
 					out.append(x)
 	return out
 
+# How many attacks it makes on its turn, from its Multiattack (Gabe, game night 2026-12-18: a flag
+# for one more than its stat block allows): 1 without one, 0 when the text doesn't say a number
+# ("as many Bite attacks as it has heads", "1d4 Rotting Touch attacks"). The words counted are the
+# number words before "attack(s)"; "or it makes three…" is another way (the most of them counts);
+# "It can replace one attack…" and "in place of one…" swap an attack, they don't add one; a
+# breakdown after "seven attacks:" or between "--" repeats the number.
+const _NUM := {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+
+static func attacks_per_turn(st: Dictionary) -> int:
+	var desc := ""
+	for a in st.get("actions", []):
+		if a is Dictionary and str(a.get("name", "")).to_lower() == "multiattack":
+			desc = str(a.get("desc", "")).to_lower()
+	if desc == "":
+		return 1
+	desc = RegEx.create_from_string("(replace|in place of) (one|two)[^.]*").sub(desc, "", true)
+	desc = RegEx.create_from_string("--[^-]*--").sub(desc, " ", true)
+	desc = RegEx.create_from_string("attacks:[^.]*").sub(desc, "attacks", true)
+	var nums := "|".join(_NUM.keys())
+	var word := RegEx.create_from_string("\\b(%s)\\b((?:\\s+[\\w\\-]+){0,6}?)\\s+attacks?\\b" % nums)
+	var alt := RegEx.create_from_string("\\bor (?:it )?(?:makes |can make )?(?=(?:%s)\\b)" % nums)
+	var best := 0
+	for sentence in desc.split("."):
+		for way in alt.sub(sentence, "|", true).split("|"):
+			var n := 0
+			for m in word.search_all(way):
+				n += int(_NUM[m.get_string(1)])
+			best = maxi(best, n)
+	return best
+
 # The lowest d6 that brings an action back ("Recharge 5–6": 5), 0 for one that doesn't recharge.
 # The SRD data carries "recharge"; a DM's own block may say it in "usage" or the name.
 static func recharge_of(a: Dictionary) -> int:

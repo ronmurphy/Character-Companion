@@ -36,6 +36,14 @@ func _frames(n := 4) -> void:
 func _labels(n: Node) -> Array:
 	return n.find_children("*", "Label", true, false).filter(func(l): return l.is_visible_in_tree()).map(func(l): return l.text)
 
+# Where a monster's attacks are on its turn: its row in the turn order (ui/turn_ui.gd _turn_panel,
+# the user's pick B, 2026-12-19), else its card.
+func _atk_node(mv) -> Node:
+	for tu in root.get_tree().get_nodes_in_group("cc_turn_ui"):
+		if is_instance_valid(tu._turn_box) and tu._turn_box.is_inside_tree():
+			return tu._turn_box
+	return mv._card_node
+
 # A tap as a finger gives it: down and up on the control.
 func _tap(c: Control) -> void:
 	for down in [true, false]:
@@ -143,9 +151,15 @@ func _run() -> void:
 	var ts: Vector2 = Vector2(mv._tex.get_size()) * mv._scale
 	ok("the fight's column came: the whole map glided out from under it, still whole", mv._off.x >= col.end.x - 1 and mv._off.x + ts.x <= mv.size.x + 1, [mv._off, ts, col])
 
-	# A monster's turn: its card follows.
+	# A monster's turn: its row opens in the turn order (the user's pick B, 2026-12-19), the column
+	# all its; Card on its row brings its card.
 	await _turn_to(net, "g1")
-	ok("Next turn to the Goblin opens its card", mv._sel >= 0 and str(mv._tokens()[mv._sel].get("id", "")) == "g1" and "Monster card" in _labels(mv._card_node), _labels(mv._card_node) if is_instance_valid(mv._card_node) else "no card")
+	var gcard = tu._tracker.find_child("CardChip", true, false) if is_instance_valid(tu._tracker) else null
+	ok("Next turn to the Goblin opens its row in the turn order, with Card; no card by itself", is_instance_valid(tu._turn_box) and mv._sel == -1 and gcard != null, [mv._sel, _labels(tu._tracker) if is_instance_valid(tu._tracker) else "no list"])
+	if gcard != null:
+		_tap(gcard)
+	await _frames(6)
+	ok("Card opens its card", mv._sel >= 0 and str(mv._tokens()[mv._sel].get("id", "")) == "g1" and "Monster card" in _labels(mv._card_node), _labels(mv._card_node) if is_instance_valid(mv._card_node) else "no card")
 
 	# The name is a heading, not a box to type in (a stray tap brought the keyboard up); its pencil
 	# makes it one, and what's typed renames the token.
@@ -525,9 +539,12 @@ func _legendary(net, mv: Control) -> void:
 	ok("Arvo's turn: no nudge, its legendary actions back, Fire Breath's d6 rolled for the DM only",
 		str(net.fight.cur) == "d1" and _nudge(mv) == null and not de.has("leg") and not de.has("leg_once") and rech.size() == 1 and rech[0].get("dm_only", false)
 		and (de.has("spent") != rech[0].get("ok", false)), [de, rech])
+	mv._sel = mv._token_index("d1")  # its row in the turn order has its attacks; its card, by Card
+	mv._show_token_bar()
+	await _frames(4)
 	ok("…its card shows 4 of 4 again", "LEGENDARY ACTIONS · 4 of 4 left" in _labels(mv._card_node), _labels(mv._card_node))
 	var d6 := int(rech[0].get("total", 0)) if rech.size() else 0
-	ok("…and Fire Breath's row says what its d6 rolled", (("d6: %d, not yet" % d6) if de.has("spent") else ("Back · d6: %d" % d6)) in _labels(mv._card_node), [d6, _labels(mv._card_node)])
+	ok("…and Fire Breath's row says what its d6 rolled", (("d6: %d, not yet" % d6) if de.has("spent") else ("Back · d6: %d" % d6)) in _labels(_atk_node(mv)), [d6, _labels(_atk_node(mv))])
 	# Its own turn ending asks nothing, and nor does the kobold's.
 	net.fight_op({"op": "next"})
 	await _frames(6)
@@ -617,11 +634,16 @@ func _charge(net, mv: Control) -> void:
 		mv._sel = mv._token_index("x1")
 		mv._show_token_bar()
 		await _frames(2)
-		var gore := _chip_in_row(mv._card_node, "Gore", "Roll")
+		# Out of reach: Move first (the user's pick B, 2026-12-19), then Roll where it stands.
+		var go := _chip_in_row(_atk_node(mv), "Gore", "Move")
+		if go != null:
+			_tap(go)
+		await create_timer(1.4).timeout  # it walks up, a step at a time
+		await _frames(4)
+		var gore := _chip_in_row(_atk_node(mv), "Gore", "Roll")
 		if gore != null:
 			_tap(gore)
-		await create_timer(1.4).timeout  # it walks up, a step at a time
-		await _frames(2)
+		await _frames(4)
 		st = DmCard._state(mv, boar)
 		if not st.get("send", {}).get("miss", false):
 			break
@@ -629,21 +651,21 @@ func _charge(net, mv: Control) -> void:
 		mv.trail_reset(boar)
 	var c: Dictionary = st.get("charge", {})
 	var send: Dictionary = st.get("send", {})
-	var labs := _labels(mv._card_node)
+	var labs := _labels(_atk_node(mv))
 	ok("Roll on Gore: it walked 20 ft straight up to the bandit and charged by itself, Prone with it",
 		int(boar.c) == 4 and c.get("on", false) == true and str(c.get("auto", "")) == "moved 20 ft straight" and str(send.get("cond", "")) == "Prone"
 		and "It charged: moved 20 ft straight  ×" in labs and "Bandit is Prone" in labs and labs.any(func(x): return x.begins_with("Charge: 1d6") or (send.get("crit", false) and x.begins_with("Charge: 2d6"))), [boar.c, c, send, labs])  # a natural 20 doubles it
 	var with_charge := int(send.get("dmg", 0))
-	var chip := _panel_of(mv._card_node, "It charged: moved 20 ft straight  ×")
+	var chip := _panel_of(_atk_node(mv), "It charged: moved 20 ft straight  ×")
 	if chip != null:
 		_tap(chip)
 	await _frames(4)
-	labs = _labels(mv._card_node)
+	labs = _labels(_atk_node(mv))
 	ok("× takes the charge off: its damage and Prone gone, \"+ Charged\" to put it back", int(send.get("dmg", 0)) == with_charge - int(c.get("delta", 0)) and not send.has("cond")
 		and "+ Charged: 1d6 piercing, Prone" in labs and not ("Bandit is Prone" in labs), [send, labs])
 	# A second Gore with no move since the first: no charge by itself, only the chip.
 	for attempt in 3:
-		var again := _chip_in_row(mv._card_node, "Gore", "Roll")
+		var again := _chip_in_row(_atk_node(mv), "Gore", "Roll")
 		if again != null:
 			_tap(again)
 		await create_timer(0.3).timeout
@@ -652,43 +674,43 @@ func _charge(net, mv: Control) -> void:
 		if not st.get("send", {}).get("miss", false):
 			break
 	c = st.get("charge", {})
-	labs = _labels(mv._card_node)
+	labs = _labels(_atk_node(mv))
 	ok("a second Gore without moving: not a charge, \"+ Charged\" offered", c.get("on", true) == false and str(c.get("auto", "x")) == "" and "+ Charged: 1d6 piercing, Prone" in labs, [c, labs])
-	var plus := _panel_of(mv._card_node, "+ Charged: 1d6 piercing, Prone")
+	var plus := _panel_of(_atk_node(mv), "+ Charged: 1d6 piercing, Prone")
 	var before := int(st.get("send", {}).get("dmg", 0))
 	if plus != null:
 		_tap(plus)
 	await _frames(4)
 	ok("+ Charged puts it on: more damage, Prone", c.get("on", false) == true and int(st.get("send", {}).get("dmg", 0)) > before and str(st.get("send", {}).get("cond", "")) == "Prone"
-		and "Charged  ×" in _labels(mv._card_node), [c, st.get("send")])
+		and "Charged  ×" in _labels(_atk_node(mv)), [c, st.get("send")])
 	# I rolled (the DM's own dice): a box for the charge's die too; + Charged uses what was typed.
-	var typed := _chip_in_row(mv._card_node, "Gore", "I rolled")
+	var typed := _chip_in_row(_atk_node(mv), "Gore", "I rolled")
 	if typed != null:
 		_tap(typed)
 	await create_timer(0.3).timeout
 	await _frames(2)
 	var boxes := {}
-	for e in mv._card_node.find_children("*", "LineEdit", true, false):
+	for e in _atk_node(mv).find_children("*", "LineEdit", true, false):
 		boxes[e.name if str(e.name) == "ChargeDie" else e.placeholder_text] = e
-	ok("I rolled on Gore: a box for the charge's 1d6", boxes.has("ChargeDie") and "1d6 if it charged" in _labels(mv._card_node), [boxes.keys(), _labels(mv._card_node)])
+	ok("I rolled on Gore: a box for the charge's 1d6", boxes.has("ChargeDie") and "1d6 if it charged" in _labels(_atk_node(mv)), [boxes.keys(), _labels(_atk_node(mv))])
 	if boxes.has("ChargeDie") and boxes.has("d20"):
 		boxes.d20.text = "15"
 		for k in boxes:
 			if k != "d20" and k != "ChargeDie":
 				boxes[k].text = "4"
 		boxes.ChargeDie.text = "5"
-		var done := _panel_of(mv._card_node, "Done ›")
+		var done := _panel_of(_atk_node(mv), "Done ›")
 		if done != null:
 			_tap(done)
 	await _frames(4)
 	st = DmCard._state(mv, boar)
 	before = int(st.get("send", {}).get("dmg", 0))
-	plus = _panel_of(mv._card_node, "+ Charged: 1d6 piercing, Prone")
+	plus = _panel_of(_atk_node(mv), "+ Charged: 1d6 piercing, Prone")
 	if plus != null:
 		_tap(plus)
 	await _frames(4)
 	c = st.get("charge", {})
 	ok("…+ Charged adds the 5 typed (\"your dice\"), not a roll of its own", c.get("on", false) == true and int(c.get("delta", 0)) == 5 and int(st.get("send", {}).get("dmg", 0)) == before + 5
-		and _labels(mv._card_node).any(func(x): return x.begins_with("Charge: 1d6 (5, your dice) = 5 piercing")), [c, st.get("send"), _labels(mv._card_node)])
+		and _labels(_atk_node(mv)).any(func(x): return x.begins_with("Charge: 1d6 (5, your dice) = 5 piercing")), [c, st.get("send"), _labels(_atk_node(mv))])
 	net.fight_op({"op": "end"})
 	await _frames(4)

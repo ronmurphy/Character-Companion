@@ -213,7 +213,7 @@ func _process(_d: float) -> void:
 			_dirty = true
 			if _map != null and is_instance_valid(_map._canvas):
 				_map._canvas.queue_redraw()  # your token darkens when you're down (map_view._player_down)
-	if _dirty:
+	if _dirty and not _typing_here():
 		_dirty = false
 		_build()
 		var k := _all_down_key(net.fight)
@@ -240,7 +240,40 @@ func _clear() -> void:
 	_ask = null
 	_pop = null
 
+# The DM typing a roll into the monster's row (I rolled): the list waits, so the boxes stay.
+func _typing_here() -> bool:
+	if not is_instance_valid(_turn_box) or _map == null or not is_instance_valid(_map):
+		return false
+	var fo := get_viewport().gui_get_focus_owner()
+	if not (fo is LineEdit) or not _turn_box.is_ancestor_of(fo):
+		return false
+	var m := _monster_now()
+	return not m.is_empty() and int(_map.card_state.get(str(m.e.id), {}).get("typing", -1)) >= 0
+
+var _scrolled_turn := ""  # the turn the list last scrolled to the monster's row for
+
+# Built again (a roll, a hit point), the list stays scrolled where it was; a new monster's turn
+# brings its row into view, and a new roll its answer.
+func _scroll_after(keep: int) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame  # the scroll's own size settles a frame after the list's
+	if not is_instance_valid(_scroll) or not is_instance_valid(_inner):
+		return
+	_scroll.scroll_vertical = keep
+	if not is_instance_valid(_turn_box) or not _scroll.is_ancestor_of(_turn_box):
+		return
+	var key := "%s:%s:%s" % [str(net.fight.get("id", "")), str(net.fight.get("round", "")), str(net.fight.get("cur", ""))]
+	var res := _turn_box.find_child("RollResult", true, false)
+	if key != _scrolled_turn:
+		# Its name at the top, its row under it (the box alone hid whose it was).
+		_scrolled_turn = key
+		var row = _turn_box.get_meta("row", null)
+		_scroll.scroll_vertical = int((row as Control).position.y) if row is Control and is_instance_valid(row) else int(_turn_box.position.y)
+	elif res != null and res.get_meta("new", false):
+		_scroll.ensure_control_visible(res)
+
 func _build() -> void:
+	var keep_scroll: int = _scroll.scroll_vertical if is_instance_valid(_scroll) and _scroll.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED else 0
 	var keep_pop := is_instance_valid(_pop)
 	for c in get_children():
 		if c != _pop:
@@ -300,6 +333,8 @@ func _build() -> void:
 		add_child(_pill)
 	_layout.call_deferred()
 	get_tree().process_frame.connect(_layout, CONNECT_ONE_SHOT)
+	if _on_map and list_mode():
+		_scroll_after(keep_scroll)
 	if _map != null and is_instance_valid(_map._canvas):
 		_map._canvas.queue_redraw()  # a player down or up again: their token (map_view._player_down)
 	if keep_pop:
@@ -685,57 +720,141 @@ func _attack_rows(m: Dictionary) -> Control:
 	v.add_child(none)
 	return v
 
-# Move: the monster aimed at that player and walked into its reach of them (map_view
-# walk_into_reach, as a melee attack's walk-in), then the map says how far it went.
+# ---------- B: a monster's turn in the list ----------
+# The user's pick B, 2026-12-19 (mockups/shots/app/tracker-attacks-options.jpg; Gabe, game night
+# 2026-12-18, closed the monster card and couldn't find its roll again): on its turn, in the DM's
+# list, its row opens by itself: "Attacking" with its attacks counted against its Multiattack, the
+# players as chips (the user's idea, 2026-12-19: "show the players names as chips"; 12 players fit,
+# mockups/shots/app/tracker-targets-options.jpg C), its attacks and their answer (ui/dm_card.gd
+# turn_panel), and Card for the whole card. The bar keeps its Attack ▾.
+
+var _turn_box: Control = null  # the open monster's box in the list, to scroll to
+
+# Whether the list shows this monster's attacks now (ui/dm_card.gd leaves them off its card then).
+func shows_attacks(id: String) -> bool:
+	if not active or net == null or not net.in_fight() or not _on_map or not list_mode() or not is_visible_in_tree():
+		return false
+	var m := _monster_now()
+	return not m.is_empty() and str(m.e.id) == id
+
+func _turn_panel(m: Dictionary) -> Control:
+	var DmCard = load("res://ui/dm_card.gd")
+	var me: Dictionary = m.tk
+	var cnt: Array = DmCard.attack_count(_map, me)
+	var v := K.VB(6, [K.HB(6, [K.expand(K.center_v(K.L("Attacking", t.fb, 12, t.accent))), DmCard.attack_counter(t, int(cnt[0]), int(cnt[1]))])])
+	v.add_child(_target_chips(m))
+	v.add_child(DmCard.turn_panel(_map, me))
+	var p := K.P({"fill": Color(t.accent, 0.07), "radius": 10, "border": Color(t.accent, 0.55), "bw": 1.0}, v, [8, 6, 8, 8])
+	p.name = "MonsterTurn"
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	return p
+
+# Card: the whole monster card again (after a look at a player's card); not while it's the one open.
+func _card_chip(m: Dictionary) -> Control:
+	var i: int = _map._token_index(str(m.e.id))
+	if i < 0 or (_map._sel == i and _map.has_method("card_shown") and _map.card_shown()):
+		return null
+	var mp = _map
+	var hb := K.HB(4, [K.center_v(K.glyph("card", t.accent, 14)), K.center_v(K.L("Card", t.fb, 12, t.accent))])
+	var c := K.P({"fill": Color(t.bg.fill2, 0.95), "radius": 14, "border": Color(t.accent, 0.7), "bw": 1.0}, hb, [8, 4, 10, 4])
+	K.on_tap(c, func():
+		var k: int = mp._token_index(str(m.e.id))
+		if k >= 0:
+			mp._sel = k
+			mp._show_token_bar()
+			mp._canvas.queue_redraw())
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	c.name = "CardChip"
+	c.tooltip_text = "Its whole card: hit points, saves, the stat block"
+	return c
+
+# Who it's attacking: the players as chips, nearest first (in reach outlined in gold, the one it's
+# attacking filled gold), then Nobody, then any not on the map; under them, the one picked: AC, hit
+# points, how far, and Move when it's out of reach. Kept from turn to turn (its token's target).
+func _target_chips(m: Dictionary) -> Control:
+	var DmCard = load("res://ui/dm_card.gd")
+	var me: Dictionary = m.tk
+	var reach: int = DmCard.reach_squares(load("res://core/monsters.gd").of(me))
+	var toks: Array = _map._tokens()
+	var bench: Dictionary = _map._bench()
+	var now := str(me.get("target", ""))
+	var away: Dictionary = net.elsewhere_ids(str(me.get("id", ""))) if net != null else {}  # in another fight
+	var rows := []
+	for i in toks.size():
+		var tk: Dictionary = toks[i]
+		if away.has(str(tk.get("id", ""))):
+			continue
+		if tk.get("me", false) or str(tk.get("owner", "")) != "":
+			rows.append({"tk": tk, "far": -1 if bench.has(i) else DmCard.gap(me, tk, _map), "out": bench.has(i)})
+	rows.sort_custom(func(x, y): return (x.far if x.far >= 0 else 9999) < (y.far if y.far >= 0 else 9999))
+	var flow := HFlowContainer.new()
+	flow.name = "TargetChips"
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var mp = _map
+	var picked := {}
+	var none_at := -1
+	for pass_out in [false, true]:
+		for r in rows:
+			if r.out != pass_out:
+				continue
+			if pass_out and none_at < 0:
+				none_at = flow.get_child_count()
+			var tk: Dictionary = r.tk
+			var near: bool = r.far >= 0 and r.far <= reach and _map.reaches(me, tk, reach)
+			var cur: bool = str(tk.get("id", "")) == now and now != ""
+			if cur:
+				picked = r.merged({"near": near, "walled": r.far >= 0 and r.far <= reach and not near})
+			var face := K.drawn(Vector2(18, 18), func(c: Control): mp._draw_token(c, tk, c.size / 2.0, c.size.x / 2.0 - 1 * K.S, false))
+			var nm := K.L(str(tk.get("name", "")) + (" (not here)" if r.out else ""), t.fb, 13, t.bg.fill2 if cur else (t.text if not r.out else t.text2))
+			var chip := K.P({"fill": t.accent if cur else Color(t.accent, 0.12 if near else 0.03), "radius": 14,
+				"border": t.accent if (cur or near) else Color(t.text2, 0.35), "bw": 1.5 if (cur or near) else 1.0}, K.HB(5, [K.center_v(face), K.center_v(nm)]), [5, 3, 10, 3])
+			chip.name = "Target_" + str(tk.get("name", ""))
+			chip.set_meta("near", near)
+			chip.set_meta("cur", cur)
+			K.on_tap(chip, _aim_monster.bind(str(me.get("id", "")), str(tk.get("id", ""))))
+			chip.mouse_filter = Control.MOUSE_FILTER_STOP
+			chip.tooltip_text = "in reach" if near else ("not on the map" if r.out else ("behind a wall" if r.far >= 0 and r.far <= reach else "%d squares away" % r.far))
+			flow.add_child(chip)
+	var nobody := K.P({"fill": Color(t.text2, 0.18) if now == "" else Color(0, 0, 0, 0), "radius": 14, "border": Color(t.text2, 0.35), "bw": 1.0}, K.L("Nobody", t.fb, 13, t.text2), [10, 3, 10, 3])
+	nobody.name = "Target_Nobody"
+	K.on_tap(nobody, _aim_monster.bind(str(me.get("id", "")), ""))
+	nobody.mouse_filter = Control.MOUSE_FILTER_STOP
+	flow.add_child(nobody)
+	if none_at >= 0:
+		flow.move_child(nobody, none_at)  # before the ones not on the map
+	var v := K.VB(4, [flow])
+	if rows.is_empty():
+		v.add_child(K.L("No players on the map.", t.fb, 12, t.text2))
+	if not picked.is_empty():
+		var tk: Dictionary = picked.tk
+		var dev: String = net.device_id() if tk.get("me", false) else str(tk.get("owner", ""))
+		var info: Dictionary = DmCard.target_info_for(_map, dev)
+		var bits := [str(tk.get("name", ""))]
+		if not info.is_empty():
+			bits.append("AC %d" % int(info.ac))
+			bits.append("HP %d/%d" % [int(info.hp), int(info.hp_max)])
+		bits.append("in reach" if picked.near else ("not on the map" if picked.out else ("behind a wall" if picked.walled else "%d sq away" % int(picked.far))))
+		var line := K.HB(6, [K.expand(K.center_v(K.L(" · ".join(bits), t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))])
+		line.name = "TargetLine"
+		var left: int = _map.squares_left(me)
+		if not picked.near and not picked.out and picked.far >= 0 and left > 0:
+			# Move (the user, 2026-12-10: "a single click for the dm to move the bandit to eri").
+			var mvc := _chip("Move", _move_monster.bind(str(me.get("id", "")), str(tk.get("id", ""))), false, 12)
+			mvc.name = "Move"
+			mvc.tooltip_text = "Walk next to %s (%d ft left)" % [str(tk.get("name", "them")), left * MP.feet(_map.current())]
+			line.add_child(K.center_v(mvc))
+		v.add_child(line)
+	return v
+
+# Move: the monster aimed at that player and walked into its reach of them (ui/dm_card.gd walk_to:
+# map_view walk_into_reach, as a melee attack's walk-in), then the map says how far it went.
 func _move_monster(id: String, at: String) -> void:
 	var mp = _map
 	if mp == null or not is_instance_valid(mp):
 		return
 	_aim_monster(id, at)
-	var toks: Array = mp._tokens()
-	var i := -1
-	var j := -1
-	for k in toks.size():
-		if str(toks[k].get("id", "")) == id:
-			i = k
-		if str(toks[k].get("id", "")) == at:
-			j = k
-	if i < 0 or j < 0:
-		return
-	var tk: Dictionary = toks[i]
-	var who := str(toks[j].get("name", ""))
-	var reach: int = load("res://ui/dm_card.gd").reach_squares(load("res://core/monsters.gd").of(tk))
-	var r: Dictionary = await mp.walk_into_reach(i, j, reach)
-	if not is_instance_valid(mp) or not mp.is_inside_tree():
-		return
-	var ft := MP.feet(mp.current())
-	var nm := str(tk.get("name", "It"))
-	var said := ""
-	var door := (" It opens the door." if int(r.get("doors", 0)) == 1 else " It opens %d doors." % int(r.doors)) if int(r.get("doors", 0)) > 0 else ""
-	if r.has("bash"):
-		# Its action went on a locked door (ui/door_card.gd): no attack this turn.
-		door += " %s Its action is used." % load("res://ui/door_card.gd").bash_said(r.bash)
-	if r.has("waiting"):
-		mp.map_note("Waiting for %s: an opportunity attack? Then Move again." % str(r.waiting), mp._opp_go_on, 8.0, "Go on")
-		_dirty = true
-		return
-	if r.has("opp"):
-		# It stopped as it left someone's reach (map_view walk_into_reach): its note asks them, with Go on.
-		_dirty = true
-		return
-	if int(r.moved) == 0 and not r.reached and r.has("bash"):
-		said = "%s:%s" % [nm, door]
-	elif int(r.moved) > 0 and r.reached:
-		said = "%s moved %d ft to %s.%s" % [nm, int(r.moved) * ft, who, door]
-	elif int(r.moved) > 0:
-		said = "%s moved %d ft toward %s: still %d squares away.%s" % [nm, int(r.moved) * ft, who, int(r.far), door]
-	elif r.reached and r.has("bash"):
-		said = "%s:%s %s is in reach." % [nm, door, who]
-	elif r.reached:
-		said = "%s opens the door: %s is in reach." % [nm, who] if door != "" else "%s is already in reach of %s." % [nm, who]
-	else:
-		said = "%s can't get any closer to %s this turn." % [nm, who]
-	mp.map_note(said, Callable(), 7.0 if r.has("bash") else 4.0)
+	await load("res://ui/dm_card.gd").walk_to(mp, id, at)
 	_dirty = true
 
 # Aims the monster (by id: tokens may have moved since), as its card's picker does.
@@ -761,6 +880,7 @@ func _aim_monster(id: String, at: String) -> void:
 # ---------- B: the list ----------
 
 func _list(f: Dictionary, strip: Control = null) -> Control:
+	_turn_box = null
 	var v := K.VB(4)
 	if strip != null:
 		v.add_child(strip)
@@ -807,14 +927,19 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 		var line := K.HB(8, [K.center_v(num), K.center_v(_face(e, 28, on, waiting or _down(e), _dead(e))), K.expand(info)])
 		var atk := on and not m.is_empty() and str(m.e.id) == str(e.id)
 		if atk:
-			line.add_child(K.center_v(_attack_chip(m)))
+			var cc := _card_chip(m)
+			if cc != null:
+				line.add_child(K.center_v(cc))
 		var row := K.P({"fill": Color(t.accent, 0.18) if on else Color(t.text, 0.04), "radius": 10, "border": Color(t.accent, 0.7) if on else Color(0, 0, 0, 0), "bw": 1.0},
 			line, [6, 4, 8, 4])
 		row.mouse_filter = Control.MOUSE_FILTER_STOP
 		K.on_tap(row, _detail.bind(str(e.id)))
 		rows.add_child(row)
-		if atk and _atk_open == str(e.id):
-			rows.add_child(_attack_rows(m))
+		if atk:
+			# Its turn: its row opens by itself (the user's pick B, 2026-12-19).
+			_turn_box = _turn_panel(m)
+			_turn_box.set_meta("row", row)
+			rows.add_child(_turn_box)
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	K.slim_scrollbar(sc, t)

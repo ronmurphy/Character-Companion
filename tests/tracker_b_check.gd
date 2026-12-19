@@ -1,0 +1,262 @@
+# A monster's turn in the DM's turn order (the user's pick B, 2026-12-19: mockups/shots/app/
+# tracker-attacks-options.jpg; Gabe, game night 2026-12-18, closed the monster card and couldn't find
+# its roll again, tapped the scimitar meaning the crossbow, and wanted a flag past its Multiattack):
+# on its turn its row opens by itself, nearest in reach picked already; the players as chips (the
+# user's idea, 2026-12-19, for 12 at a table: tracker-targets-options.jpg C), kept from turn to turn;
+# its attacks there, a sword or a bow; MISS or HIT said plainly; "Attack 1 of 2" and the flag on a
+# 3rd; a melee attack out of reach says Move first and doesn't walk off by itself; the card keeps
+# the rest, and Card brings it back. Also Monsters.attacks_per_turn on the SRD's Multiattacks.
+# Its own ports and prefs: CC_TABLE_PORTS=-19080 CC_TABLE_CFG=DIR/t.cfg CC_AGENT_FILES=DIR/agent_files godot --headless --path app -s res://tests/tracker_b_check.gd -- DIR
+extends SceneTree
+
+const DmHome := preload("res://ui/dm_home.gd")
+const DmDock := preload("res://ui/dm_dock.gd")
+const Monsters := preload("res://core/monsters.gd")
+
+var fails := 0
+
+func ok(what: String, good: bool, got = "") -> void:
+	print(("PASS " if good else "FAIL ") + what + ("" if good else "  got: " + str(got)))
+	if not good:
+		fails += 1
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _frames(n := 4) -> void:
+	for i in n:
+		await process_frame
+
+func _labels(n: Node) -> Array:
+	if n == null or not is_instance_valid(n):
+		return []
+	return n.find_children("*", "Label", true, false).filter(func(l): return l.is_visible_in_tree()).map(func(l): return l.text)
+
+func _tap(c: Control) -> void:
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.global_position = c.get_global_rect().get_center()
+		c.gui_input.emit(ev)
+
+func _panel_of(root_: Node, text: String) -> Control:
+	if root_ == null or not is_instance_valid(root_):
+		return null
+	for l in root_.find_children("*", "Label", true, false):
+		if l.is_visible_in_tree() and l.text == text:
+			var p: Node = l
+			while p != null and not (p is PanelContainer):
+				p = p.get_parent()
+			return p
+	return null
+
+# In the attack row named row_name, the chip saying chip_text.
+func _chip_in_row(root_: Node, row_name: String, chip_text: String) -> Control:
+	if root_ == null or not is_instance_valid(root_):
+		return null
+	for l in root_.find_children("*", "Label", true, false):
+		if l.is_visible_in_tree() and l.text == row_name:
+			var p: Node = l
+			while p != null and not (p is PanelContainer and str(p.name).begins_with("Attack")):
+				p = p.get_parent()
+			if p != null:
+				return _panel_of(p, chip_text)
+	return null
+
+func _row(root_: Node, row_name: String) -> Control:
+	for l in root_.find_children("*", "Label", true, false) if root_ != null and is_instance_valid(root_) else []:
+		if l.is_visible_in_tree() and l.text == row_name:
+			var p: Node = l
+			while p != null and not (p is PanelContainer and str(p.name).begins_with("Attack")):
+				p = p.get_parent()
+			return p
+	return null
+
+func _count(tu) -> String:
+	var c = tu._turn_box.find_child("AttackCount", true, false) if is_instance_valid(tu._turn_box) else null
+	return str(c.get_meta("said", "")) if c != null else ""
+
+func _tok(mv, id: String) -> Dictionary:
+	var i: int = mv._token_index(id)
+	return mv._tokens()[i] if i >= 0 else {}
+
+func _run() -> void:
+	if OS.get_environment("CC_TABLE_PORTS") == "" or OS.get_environment("CC_AGENT_FILES") == "":
+		print("FAIL set CC_TABLE_PORTS and CC_AGENT_FILES, so this check meets no real table and keeps out of the app's own chats")
+		quit(1)
+		return
+	# ---- how many attacks a turn, from the SRD's Multiattacks ----
+	var per := {}
+	for pair in [["scout", "2014"], ["scout", "2024"], ["bandit", "2014"], ["marilith", "2014"], ["tarrasque", "2014"], ["drider", "2014"], ["wight", "2014"],
+			["gladiator", "2014"], ["hydra", "2014"], ["violet-fungus", "2014"], ["xorn", "2024"], ["medusa", "2024"], ["warrior-veteran", "2024"],
+			["dryad", "2024"], ["mummy-lord", "2024"], ["clay-golem", "2024"], ["oni", "2024"], ["mummy", "2014"]]:
+		per["%s %s" % pair] = Monsters.attacks_per_turn(Monsters.stats(pair[0], pair[1]))
+	var want := {"scout 2014": 2, "scout 2024": 2, "bandit 2014": 1, "marilith 2014": 7, "tarrasque 2014": 5, "drider 2014": 3, "wight 2014": 2,
+		"gladiator 2014": 3, "hydra 2014": 0, "violet-fungus 2014": 0, "xorn 2024": 4, "medusa 2024": 3, "warrior-veteran 2024": 2,
+		"dryad 2024": 1, "mummy-lord 2024": 1, "clay-golem 2024": 3, "oni 2024": 2, "mummy 2014": 1}
+	# A DM's own stat block, the swap in the same sentence: still two.
+	per["own knight"] = Monsters.attacks_per_turn({"actions": [{"name": "Multiattack", "desc": "The knight makes two Longsword attacks and can replace one attack with a Shield Bash."}]})
+	want["own knight"] = 2
+	ok("attacks a turn from its Multiattack: two or the other way (the most), \"replace one\" adds none, a breakdown isn't counted twice, heads or 1d4: unknown (0), none: 1",
+		per == want, per)
+
+	var dir: String = OS.get_cmdline_user_args()[0] if OS.get_cmdline_user_args().size() else "/tmp/cc-tracker-b"
+	DirAccess.make_dir_recursive_absolute(dir)
+	DmDock.PREFS = dir.path_join("app.cfg")
+	DmHome.PATH = dir.path_join("dm.json")
+	Monsters.dir = dir.path_join("mon")
+	DirAccess.make_dir_recursive_absolute(dir.path_join("mon"))
+	var img := Image.create(240, 160, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.4, 0.35, 0.3))
+	img.save_jpg(dir.path_join("m.jpg"))
+	var f := FileAccess.open(DmHome.PATH, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"id": "dm", "kind": "dm", "identity": {"name": "Dungeon Master"},
+		"maps": [{"map": dir.path_join("m.jpg"), "at": "2026-12-19 10:00:00", "grid": {"across": 14, "down": 8}, "tokens": [
+			{"name": "Rusk", "art": "scout", "ed": "2014", "c": 3, "r": 3, "id": "s1", "hp": 16, "hp_max": 16},
+			{"name": "Holt", "c": 8, "r": 3, "id": "ho", "owner": "dev-ho", "color": "#5a96f0"},
+			{"name": "Mira", "c": 4, "r": 3, "id": "mi", "owner": "dev-mi", "color": "#5aa3a4"},
+			{"name": "Brenna", "c": 12, "r": 6, "id": "br", "owner": "dev-br", "color": "#aa78d2"}]}]}))
+	f.close()
+	var home: Control = DmHome.new().setup(load("res://core/storage.gd").new(dir.path_join("chars")))
+	home.size = Vector2(1465, 915)
+	root.size = Vector2i(1465, 915)
+	root.add_child(home)
+	var tu: Control = load("res://ui/turn_ui.gd").new()
+	root.add_child(tu)
+	tu.set_character({}, "obsidian")
+	tu.active = true
+	await _frames()
+	var net = load("res://core/table_net.gd").get_net(self)
+	home._host()
+	await _frames()
+	var mv: Control = home.mv
+	# The three players' phones at the table (as move_check): not on the bench.
+	net.process_mode = Node.PROCESS_MODE_DISABLED  # no real phones to poll (as move_check)
+	for k in 3:
+		net.peers[90 + k] = {"tcp": null, "state": "in", "device": ["dev-ho", "dev-mi", "dev-br"][k], "name": ["Holt", "Mira", "Brenna"][k], "char": "", "out": []}
+	mv._start_fight()
+	await _frames()
+	ok("a laptop-sized window: the DM's column, the turn order a list in it", mv.dock_ok() and tu.list_mode(), [mv.size, mv.phone])
+	net.fight_op({"op": "init", "id": "s1", "total": 18})
+	for p in [["ho", 12], ["mi", 10], ["br", 6]]:  # the players' places, from Fight! (their tokens): the DM types their rolls
+		net.fight_op({"op": "init", "id": p[0], "total": p[1]})
+	net.fight_op({"op": "next"})  # Begin: the scout first (18)
+	await _frames(10)
+	var rusk := _tok(mv, "s1")
+	ok("its turn: its row opened by itself, \"Attacking\" with Attack 1 of 2 (the scout's Multiattack)",
+		str(net.fight.get("cur", "")) == "s1" and is_instance_valid(tu._turn_box) and "Attacking" in _labels(tu._turn_box) and _count(tu) == "Attack 1 of 2",
+		[net.fight.get("cur"), _labels(tu._turn_box), _count(tu)])
+	ok("nobody picked yet: the nearest in reach (Mira, beside it) picked by itself", str(rusk.get("target", "")) == "mi", rusk.get("target"))
+	var chips: Array = tu._turn_box.find_child("TargetChips", true, false).get_children().map(func(c): return str(c.name)) if is_instance_valid(tu._turn_box) else []
+	ok("the players as chips, nearest first, then Nobody", chips == ["Target_Mira", "Target_Holt", "Target_Brenna", "Target_Nobody"], chips)
+	var mira_chip = tu._turn_box.find_child("Target_Mira", true, false)
+	ok("Mira's chip: the one picked, in reach", mira_chip != null and mira_chip.get_meta("cur", false) and mira_chip.get_meta("near", false))
+	ok("no card opened by itself: the row has the column (Card on its row)", mv._sel == -1 and tu._tracker.find_child("CardChip", true, false) != null, mv._sel)
+	var cc0 = tu._tracker.find_child("CardChip", true, false)
+	if cc0 != null:
+		_tap(cc0)
+	await _frames(6)
+	ok("Card: the card keeps the rest; its attacks are in the turn order, not twice", mv._sel == mv._token_index("s1") and "Its attacks this turn: in the turn order, under its name." in _labels(mv._card_node)
+		and _chip_in_row(mv._card_node, "Shortsword", "Roll") == null, _labels(mv._card_node))
+	var sword := _row(tu._turn_box, "Shortsword")
+	var bow := _row(tu._turn_box, "Longbow")
+	ok("melee and ranged look different: the Shortsword's row a sword (melee), the Longbow's a bow (ranged)", sword != null and str(sword.name) == "Attack_melee" and bow != null and str(bow.name) == "Attack_ranged"
+		and "melee" in _labels(sword) and "ranged" in _labels(bow), [sword.name if sword else null, bow.name if bow else null])
+
+	# Roll the Shortsword at Mira: its answer under the attacks; one made.
+	var roll := _chip_in_row(tu._turn_box, "Shortsword", "Roll")
+	if roll != null:
+		_tap(roll)
+	await _frames(8)
+	var res = tu._turn_box.find_child("RollResult", true, false) if is_instance_valid(tu._turn_box) else null
+	ok("Roll: its answer in the turn order, the dice under a MISS / HIT word or the Hit line", res != null and _labels(res).any(func(x): return x.begins_with("Hit: d20")), _labels(tu._turn_box))
+	ok("…and Attack 2 of 2", _count(tu) == "Attack 2 of 2", _count(tu))
+	ok("…without walking: Rusk still where it stood", int(rusk.c) == 3 and int(rusk.r) == 3, [rusk.c, rusk.r])
+
+	# Holt's chip: he's the target now; the Shortsword can't reach him: Move first, Roll anyway.
+	var holt_chip = tu._turn_box.find_child("Target_Holt", true, false)
+	if holt_chip != null:
+		_tap(holt_chip)
+	await _frames(8)
+	ok("tapping Holt's chip aims at Holt", str(rusk.get("target", "")) == "ho", rusk.get("target"))
+	var tline = tu._turn_box.find_child("TargetLine", true, false)
+	ok("under the chips: Holt and how far, with Move", tline != null and _labels(tline).any(func(x): return x.begins_with("Holt") and x.ends_with("sq away")) and _panel_of(tline, "Move") != null, _labels(tline))
+	ok("the Shortsword says Move first (no Roll that walks), Move and Roll anyway", _labels(_row(tu._turn_box, "Shortsword")).any(func(x): return x.begins_with("Holt is ") and x.ends_with(" sq away: Move first"))
+		and _chip_in_row(tu._turn_box, "Shortsword", "Move") != null and _chip_in_row(tu._turn_box, "Shortsword", "Roll anyway") != null and _chip_in_row(tu._turn_box, "Shortsword", "Roll") == null,
+		_labels(_row(tu._turn_box, "Shortsword")))
+	# The roll at Mira, still on screen: its Send stays hers (it said "Send 5 to Holt" before).
+	var snd: Dictionary = load("res://ui/dm_card.gd")._state(mv, rusk).get("send", {})
+	var sends: Array = _labels(tu._turn_box).filter(func(x): return x.begins_with("Send "))
+	ok("Holt picked after the roll at Mira: that roll's Send is still Mira's", str(snd.get("to", "")) == "Mira" and str(snd.get("to_dev", "")) == "dev-mi"
+		and sends.all(func(x): return x.ends_with(" to Mira ›")), [snd.get("to"), sends])
+	# Say the roll at Mira hit, and the DM didn't Send it before rolling again.
+	var st0: Dictionary = load("res://ui/dm_card.gd")._state(mv, rusk)
+	if st0.get("send") is Dictionary:
+		st0.send["miss"] = false
+		st0.send.erase("dm_call")
+	var anyway := _chip_in_row(tu._turn_box, "Shortsword", "Roll anyway")
+	if anyway != null:
+		_tap(anyway)
+	await _frames(8)
+	var parked = tu._turn_box.find_child("SendParked", true, false) if is_instance_valid(tu._turn_box) else null
+	ok("the unsent hit at Mira waits on its line, with its own Send to Mira", parked != null and _labels(parked).any(func(x): return x.begins_with("Send ") and x.ends_with(" to Mira ›")), _labels(tu._turn_box))
+	var sent_before: int = net.combat_log.size()
+	if parked != null:
+		_tap(parked)
+	await _frames(6)
+	ok("…its Send sends it (History has the hit), and the line says Sent", (mv.monster_turn.get("done", [{}]) as Array)[0].has("sent") and net.combat_log.size() > sent_before
+		and tu._turn_box.find_child("SendParked", true, false) == null, [mv.monster_turn.get("done"), net.combat_log.size(), sent_before])
+	ok("Roll anyway: it rolls where it stands, 2 of 2 made", int(rusk.c) == 3 and int(rusk.r) == 3 and _count(tu) == "2 of 2 attacks made", [rusk.c, _count(tu)])
+	var d1 = tu._turn_box.find_child("Done1", true, false) if is_instance_valid(tu._turn_box) else null
+	ok("the 1st attack's line above them now: 1st · Shortsword → Mira", d1 != null and _labels(d1).has("1st · Shortsword → Mira:"), _labels(tu._turn_box))
+	var shoot := _chip_in_row(tu._turn_box, "Longbow", "Roll")
+	if shoot != null:
+		_tap(shoot)
+	await _frames(8)
+	ok("a 3rd (the Longbow at Holt): allowed, flagged", _count(tu) == "3rd attack · Multiattack is 2", _count(tu))
+
+	# Look at a player's card: Card brings the monster's back.
+	mv._sel = mv._token_index("mi")
+	mv._show_token_bar()
+	await _frames(6)
+	var card_chip = tu._tracker.find_child("CardChip", true, false) if is_instance_valid(tu._tracker) else null
+	ok("Mira's card open: Card on Rusk's row", card_chip != null)
+	if card_chip != null:
+		_tap(card_chip)
+	await _frames(6)
+	ok("Card: Rusk's card again, no Card chip while it's open", mv._sel == mv._token_index("s1") and tu._tracker.find_child("CardChip", true, false) == null, mv._sel)
+
+	# Move first: Move walks it next to Holt (its 30 ft), then it can Roll. Disengaged: Mira gets no
+	# opportunity attack as it leaves her (that stop has checks of its own, move_check).
+	mv.monster_turn["disengage"] = true
+	var go := _chip_in_row(tu._turn_box, "Shortsword", "Move")
+	if go != null:
+		_tap(go)
+	await create_timer(1.4).timeout
+	await _frames(8)
+	ok("Move: next to Holt, and the Shortsword's Roll is back", mv.reaches(rusk, _tok(mv, "ho"), 1) and _chip_in_row(tu._turn_box, "Shortsword", "Roll") != null, [rusk.c, rusk.r, _labels(_row(tu._turn_box, "Shortsword"))])
+
+	# Next round: the target is kept (Holt), and the count starts again.
+	for i in 6:
+		net.fight_op({"op": "next"})
+		await _frames(6)
+		if str(net.fight.get("cur", "")) == "s1":
+			break
+	ok("its next turn: still aiming at Holt (kept), Attack 1 of 2 again", str(net.fight.get("cur", "")) == "s1" and str(rusk.get("target", "")) == "ho" and _count(tu) == "Attack 1 of 2", [net.fight.get("cur"), rusk.get("target"), _count(tu)])
+
+	# The bar: no row to open; the card has its attacks again.
+	tu.force_mode = "bar"
+	tu._dirty = true
+	mv._sel = mv._token_index("s1")
+	mv._show_token_bar()
+	await _frames(8)
+	ok("the turn order as a bar: the card has its attacks back", _chip_in_row(mv._card_node, "Shortsword", "Roll") != null and not ("Its attacks this turn: in the turn order, under its name." in _labels(mv._card_node)), _labels(mv._card_node))
+	tu.force_mode = ""
+
+	net.fight_op({"op": "end"})
+	await _frames(4)
+	net.peers.clear()  # the made-up phones have no connection to close
+	net.stop()
+	print("tracker b: %d failed" % fails)
+	quit(1 if fails else 0)

@@ -113,40 +113,101 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	var mvr := _move_row(mv, tk)
 	if mvr != null:
 		col.add_child(mvr)
-	var acts: Array = (st.get("actions", []) as Array).duplicate()
-	# The 2024 rules' bonus actions that roll (a gorgon's Trample, a nalfeshnee's Horror Nimbus),
-	# after the actions.
-	for b in st.get("bonus", []):
-		if b is Dictionary and (b.has("hit") or b.has("dmg")):
-			var c: Dictionary = b.duplicate()
-			c["name"] = "%s (bonus action)" % str(b.get("name", ""))
-			acts.append(c)
+	var acts := _acts(st)
 	for a in acts:
 		if str(a.get("name", "")) == "Multiattack":
 			col.add_child(K.L("ACTIONS · " + str(a.get("desc", "")).replace("The %s " % str(st.get("name", "")).to_lower(), "").trim_suffix("."),
 				t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	var adv := _adv_box(mv, tk, st, acts, state)
-	if adv != null:
-		col.add_child(adv)
-	for i in acts.size():
-		if acts[i].has("hit") or acts[i].has("dmg"):
-			col.add_child(_attack_row(mv, tk, st, acts[i], i, state))
+	# On its turn, with the DM's turn order as a list on the map, its attacks, their answer and who
+	# it's attacking are in its row there (turn_panel; the user's pick B, 2026-12-19): not twice.
+	var in_turn := turn_shown(mv, tk)
+	if in_turn:
+		var there := K.L("Its attacks this turn: in the turn order, under its name.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		there.name = "AttacksInTurnOrder"
+		col.add_child(there)
+		mv.set_meta("target_label", null)  # no Target chip on the card now (map_view._net_sheets_changed)
+	else:
+		var adv := _adv_box(mv, tk, st, acts, state)
+		if adv != null:
+			col.add_child(adv)
+		for i in acts.size():
+			if acts[i].has("hit") or acts[i].has("dmg"):
+				col.add_child(_attack_row(mv, tk, st, acts[i], i, state))
 	var leg := _legendary(mv, tk, st, state)
 	if leg != null:
 		col.add_child(leg)
 	col.add_child(_checks_row(mv, tk, st, state))
-	var result := _result(mv, tk, st, acts, state)
-	if result != null:
-		col.add_child(result)
-	var tl := K.L(target_text(mv, state), t.fb, 13, t.accent)
-	mv.set_meta("target_label", tl)  # a new sheet changes its HP in place (map_view._net_sheets_changed)
-	col.add_child(K.HB(0, [mv._chip(tl, func(): _pick_target(mv, state)), K.expand(K.gap(0))]))
+	if not in_turn:
+		var result := _result(mv, tk, st, acts, state)
+		if result != null:
+			col.add_child(result)
+		var tl := K.L(target_text(mv, state), t.fb, 13, t.accent)
+		mv.set_meta("target_label", tl)  # a new sheet changes its HP in place (map_view._net_sheets_changed)
+		col.add_child(K.HB(0, [mv._chip(tl, func(): _pick_target(mv, state)), K.expand(K.gap(0))]))
 	var traits: Array = (st.get("traits", []) as Array).map(func(x): return str(x.name))
 	var more := K.L(("%s   ›  full stat block" % " · ".join(traits)) if traits.size() else "›  full stat block", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	K.on_tap(more, func(): _block(mv, st))
 	more.mouse_filter = Control.MOUSE_FILTER_STOP
 	col.add_child(more)
 	col.set_meta("counts", counts_key(mv, tk))  # map_view._leg_refresh: built again when the fight changes them
+	return col
+
+# Its actions that roll, in order: the stat block's actions, then the 2024 rules' bonus actions that
+# roll (a gorgon's Trample, a nalfeshnee's Horror Nimbus).
+static func _acts(st: Dictionary) -> Array:
+	var acts: Array = (st.get("actions", []) as Array).duplicate()
+	for b in st.get("bonus", []):
+		if b is Dictionary and (b.has("hit") or b.has("dmg")):
+			var c: Dictionary = b.duplicate()
+			c["name"] = "%s (bonus action)" % str(b.get("name", ""))
+			acts.append(c)
+	return acts
+
+# Whether the DM's turn order shows this monster's attacks in its row now (ui/turn_ui.gd shows_attacks).
+static func turn_shown(mv, tk: Dictionary) -> bool:
+	if not mv.is_inside_tree() or str(tk.get("id", "")) == "":
+		return false
+	return mv.get_tree().get_nodes_in_group("cc_turn_ui").any(func(tu): return tu.has_method("shows_attacks") and tu.shows_attacks(str(tk.id)))
+
+# Its turn in the DM's turn order (the user's pick B, 2026-12-19: mockups/shots/app/tracker-attacks-
+# options.jpg): what it did this turn ("1st · Shortsword → Mira: MISS, 11 vs AC 16"), the advantage
+# box, its attacks and their answer, with the card's own state (mv.card_state), so a roll here is the
+# card's roll. Who it's attacking is above it, in the turn order's chips.
+static func turn_panel(mv, tk: Dictionary) -> Control:
+	var t: Dictionary = mv.t
+	var st := Monsters.of(tk)
+	var state := _state(mv, tk)
+	var acts := _acts(st)
+	var col := K.VB(6)
+	col.name = "TurnAttacks"
+	var done: Array = mv.monster_turn.get("done", []) if mv.is_turn_of(tk) and mv.monster_turn.get("done") is Array else []
+	# The last one is the answer under the attacks while it's showing; the ones before, a line each.
+	var shown := done.size() - (1 if state.lines.size() and done.size() else 0)
+	for k in shown:
+		var d: Dictionary = done[k]
+		var wc: Color = t.danger if str(d.w) == "MISS" else (t.success if str(d.w) == "HIT" else (t.accent if str(d.w) != "" else t.text2))
+		var hb := K.HB(6, [K.L("%s · %s%s:" % [_nth_word(k + 1), str(d.a), (" → " + str(d.to)) if str(d.to) != "" else ""], t.fb, 11, t.text2)])
+		hb.add_child(K.expand(K.L(("%s, %s" % [str(d.w), str(d.after)]) if str(d.w) != "" else "rolled", t.fb, 11, wc, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))
+		hb.name = "Done%d" % (k + 1)
+		var pk: Dictionary = d.get("send", {})
+		if not pk.is_empty():
+			if d.has("sent"):
+				hb.add_child(K.center_v(K.L("Sent %d" % int(pk.dmg), t.fb, 11, t.success)))
+			else:
+				var sc: Control = mv._chip(K.L("Send %d to %s ›" % [int(pk.dmg), str(pk.to)], t.fb, 12, t.bg.fill2), send_parked.bind(mv, tk, d), true)
+				sc.name = "SendParked"
+				sc.tooltip_text = "This hit wasn't sent before the next roll"
+				hb.add_child(K.center_v(sc))
+		col.add_child(hb)
+	var adv := _adv_box(mv, tk, st, acts, state, true)
+	if adv != null:
+		col.add_child(adv)
+	for i in acts.size():
+		if acts[i].has("hit") or acts[i].has("dmg"):
+			col.add_child(_attack_row(mv, tk, st, acts[i], i, state))
+	var result := _result(mv, tk, st, acts, state)
+	if result != null:
+		col.add_child(result)
 	return col
 
 # A player's summoned weapon (Spiritual Weapon, Arcane Sword, Arcane Hand: core/srd_spells.gd
@@ -403,7 +464,22 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 	# 2026-12-12, mockups/shots/app/two-attacks-options.jpg): either roll is that attack, walking
 	# first as far as the action lets it ("moves up to half its Speed").
 	var lit: Dictionary = state.lit if state.get("lit") is Dictionary and str(a.name) in (state.lit.get("names", []) as Array) else {}
-	var names := K.VB(0, [K.L(str(a.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	# Melee and ranged look different (Gabe, game night 2026-12-18: he meant the crossbow, tapped the
+	# scimitar, and the bandit walked off): a sword in orange or a bow in blue, the word, the row's edge.
+	var kind := attack_kind(a)
+	var kcol: Color = KIND_COL.get(kind, t.accent)
+	var kline := K.HB(6, [K.expand(K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))])
+	if kind != "":
+		kline.add_child(K.L(KIND_WORD[kind], t.fb, 11, kcol))
+		kline.move_child(kline.get_child(-1), 0)
+	var names := K.VB(0, [K.L(str(a.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), kline])
+	# A melee attack at someone out of reach, on its turn: "Move first", not a Roll that walks it off
+	# (the user's pick B, 2026-12-19: mockups/shots/app/tracker-attacks-options.jpg).
+	var away := {} if not lit.is_empty() else out_of_reach(mv, tk, a)
+	if not away.is_empty():
+		var al := K.L(("%s is behind a wall: Move first" % away.who) if away.walled else ("%s is %d sq away: Move first" % [away.who, int(away.far)]), t.fb, 11, Color("e0a03c"), HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		al.name = "MoveFirst"
+		names.add_child(al)
 	if not lit.is_empty():
 		# Under its name, what lit it (seen: beside a wrapping name it squeezed it to a letter a line).
 		var tag := K.P({"fill": Color(t.accent, 0.25), "radius": 8, "border": t.accent, "bw": 1.0}, K.L(str(lit.get("from", "")), t.fb, 10, t.accent), [5, 0, 5, 0])
@@ -414,12 +490,33 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		var dl := K.L(("d6: %d, not yet" if spent else "Back · d6: %d") % d6, t.fb, 11, t.text2 if spent else t.success)
 		dl.name = "D6"
 		names.add_child(dl)
-	var how := int(adv_for(mv, tk, st, a, state).mode) if a.has("hit") else 0
+	var am_row := adv_for(mv, tk, st, a, state) if a.has("hit") else {}
+	var how := int(am_row.get("mode", 0))
 	if how != 0:
-		var hl := K.L("Rolls with " + ADV_WORD[how], t.fb, 11, t.accent)
+		# Why, the rules' (not the DM's own call: the switch says that).
+		var r_row: Dictionary = am_row.get("rules", {})
+		var why_row: Array = (r_row.get("adv", []) if how == 1 else r_row.get("dis", [])) if not am_row.get("dm", false) and int(r_row.get("mode", 0)) == how else []
+		var hl := K.L("Rolls with " + ADV_WORD[how] + ((": " + "; ".join(why_row)) if why_row.size() else ""), t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		hl.name = "RollsWith"
 		names.add_child(hl)
+	var icon := K.P({"fill": Color(kcol, 0.16), "radius": 15, "border": kcol, "bw": 1.5}, K.center(K.glyph("ranged" if kind == "ranged" else "melee", kcol, 18)), [4, 4, 4, 4])
 	var row := K.HB(6, [K.expand(names)])
+	if kind != "":
+		row.add_child(K.center_v(icon))
+		row.move_child(row.get_child(-1), 0)
+	var btns: BoxContainer = row
+	if not away.is_empty():
+		# Its buttons under it, Move first: the column is narrow.
+		btns = K.HB(6)
+		if mv.squares_left(tk) > 0:
+			var mvb: Control = mv._chip(K.L("Move", t.fb, 13, t.bg.fill2), func(): await walk_to(mv, str(tk.get("id", "")), str(away.at)), true)
+			mvb.name = "MoveFirstGo"
+			mvb.tooltip_text = "Walk it next to %s, as far as its feet go" % away.who
+			btns.add_child(mvb)
+	# Roll anyway / I rolled out of reach: it rolls where it stands (_close_in walks nowhere).
+	var anyway := func():
+		if not away.is_empty():
+			state["blocked"] = str(a.name)
 	# A breath (Recharge 5–6) used in this fight: "Used · 5–6" till its d6 brings it back at its turn
 	# (core/fight.gd turn_start); a tap gives it back by hand.
 	if spent:
@@ -443,7 +540,8 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			state.erase("lit")
 		elif near.has("left") and state.get("lit") is Dictionary:
 			state.lit["move"] = int(near.left)
-	row.add_child(K.center_v(mv._chip(K.L("Roll", t.fb, 13, t.bg.fill2), func():
+	btns.add_child(K.center_v(mv._chip(K.L("Roll" if away.is_empty() else "Roll anyway", t.fb, 13, t.bg.fill2 if away.is_empty() else t.accent), func():
+			anyway.call()
 			var near: Dictionary = await _close_in(mv, tk, a, state, int(lit.get("move", -1)))
 			walk_lit.call(near)
 			if near.ok:
@@ -454,8 +552,9 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			else:
 				_charge_after(mv, tk, st, a, state)
 			state.typing = -1
-			mv._show_token_bar(), true)))
-	row.add_child(K.center_v(mv._chip(K.L("I rolled", t.fb, 13, t.accent), func():
+			mv._show_token_bar(), away.is_empty())))
+	btns.add_child(K.center_v(mv._chip(K.L("I rolled", t.fb, 13, t.accent), func():
+			anyway.call()
 			var near: Dictionary = await _close_in(mv, tk, a, state, int(lit.get("move", -1)))
 			walk_lit.call(near)
 			if not near.ok:
@@ -473,7 +572,103 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		lp.name = "Lit"
 		lp.set_meta("lit", true)
 		return lp
-	return K.P({"fill": Color(t.accent, 0.04), "radius": 8, "border": Color(t.accent, 0.3), "bw": 1.0}, row, [10, 4, 6, 4])
+	var body: Control = row if btns == row else K.VB(4, [row, K.HB(0, [K.expand(K.gap(0)), btns])])
+	var p := K.P({"fill": Color(kcol if kind != "" else t.accent, 0.05), "radius": 8, "border": Color(kcol, 0.6) if kind != "" else Color(t.accent, 0.3), "bw": 1.5 if kind != "" else 1.0}, body, [10, 4, 6, 4])
+	p.name = "Attack_" + kind if kind != "" else "Attack"
+	return p
+
+const KIND_COL := {"melee": Color("de924a"), "ranged": Color("70a4f0"), "thrown": Color("de924a")}
+const KIND_WORD := {"melee": "melee", "ranged": "ranged", "thrown": "melee or thrown"}
+
+# "melee", "ranged" or "thrown" (a javelin, a dagger: "Melee or Ranged", in reach a stab, past it a
+# throw, as _close_in), "" for one that isn't an attack roll (a breath, a gaze).
+static func attack_kind(a: Dictionary) -> String:
+	var desc := str(a.get("desc", ""))
+	if not a.has("hit"):
+		return ""
+	if desc.begins_with("Melee or Ranged"):
+		return "thrown"
+	if desc.begins_with("Ranged"):
+		return "ranged"
+	if desc.begins_with("Melee"):
+		return "melee"
+	return ""
+
+# A melee attack's reach, in squares ("reach 10 ft." on the attack; 5 ft. without).
+static func attack_reach(mv, a: Dictionary) -> int:
+	var m := RegEx.create_from_string("reach (\\d+) ft").search(str(a.get("desc", "")))
+	return maxi(1, (int(m.get_string(1)) if m != null else 5) / maxi(1, MP.feet(mv.current())))
+
+# On its turn, a melee attack whose target isn't in its reach (too far, or across a wall or a shut
+# door): {who, far (squares), walled, at (their id)}; {} when it is, or it isn't its turn, or nobody's
+# picked.
+static func out_of_reach(mv, tk: Dictionary, a: Dictionary) -> Dictionary:
+	if attack_kind(a) != "melee" or not mv.is_inside_tree() or not mv.is_turn_of(tk):
+		return {}
+	var aim := str(tk.get("target", ""))
+	if aim == "":
+		return {}
+	for x in mv._tokens():
+		if str(x.get("id", "")) != aim:
+			continue
+		var reach := attack_reach(mv, a)
+		if mv.reaches(tk, x, reach):
+			return {}
+		var far := gap(tk, x, mv)
+		return {"who": str(x.get("name", "them")), "far": far, "walled": far >= 0 and far <= reach, "at": aim}
+	return {}
+
+# Move: it walks into its reach of them (map_view walk_into_reach, as a melee attack's walk-in), round
+# walls and through doors, as far as its feet go; the map says how far it went. The turn order's
+# Move and an attack's "Move first" (both aimed at them first).
+static func walk_to(mv, id: String, at: String) -> void:
+	if mv == null or not is_instance_valid(mv):
+		return
+	var toks: Array = mv._tokens()
+	var i := -1
+	var j := -1
+	for k in toks.size():
+		if str(toks[k].get("id", "")) == id:
+			i = k
+		if str(toks[k].get("id", "")) == at:
+			j = k
+	if i < 0 or j < 0:
+		return
+	var tk: Dictionary = toks[i]
+	var who := str(toks[j].get("name", ""))
+	var reach: int = reach_squares(Monsters.of(tk))
+	var r: Dictionary = await mv.walk_into_reach(i, j, reach)
+	if not is_instance_valid(mv) or not mv.is_inside_tree():
+		return
+	var ft := MP.feet(mv.current())
+	var nm := str(tk.get("name", "It"))
+	var said := ""
+	var door := (" It opens the door." if int(r.get("doors", 0)) == 1 else " It opens %d doors." % int(r.doors)) if int(r.get("doors", 0)) > 0 else ""
+	if r.has("bash"):
+		# Its action went on a locked door (ui/door_card.gd): no attack this turn.
+		door += " %s Its action is used." % load("res://ui/door_card.gd").bash_said(r.bash)
+	if r.has("waiting"):
+		mv.map_note("Waiting for %s: an opportunity attack? Then Move again." % str(r.waiting), mv._opp_go_on, 8.0, "Go on")
+		mv._show_token_bar()
+		return
+	if r.has("opp"):
+		# It stopped as it left someone's reach (map_view walk_into_reach): its note asks them, with Go on.
+		mv._show_token_bar()
+		return
+	if int(r.moved) == 0 and not r.reached and r.has("bash"):
+		said = "%s:%s" % [nm, door]
+	elif int(r.moved) > 0 and r.reached:
+		said = "%s moved %d ft to %s.%s" % [nm, int(r.moved) * ft, who, door]
+	elif int(r.moved) > 0:
+		said = "%s moved %d ft toward %s: still %d squares away.%s" % [nm, int(r.moved) * ft, who, int(r.far), door]
+	elif r.reached and r.has("bash"):
+		said = "%s:%s %s is in reach." % [nm, door, who]
+	elif r.reached:
+		said = "%s opens the door: %s is in reach." % [nm, who] if door != "" else "%s is already in reach of %s." % [nm, who]
+	else:
+		said = "%s can't get any closer to %s this turn." % [nm, who]
+	mv.map_note(said, Callable(), 7.0 if r.has("bash") else 4.0)
+	mv._show_token_bar()
 
 # The token's entry in the table's fight, or {} (no table, no fight, or not in it).
 static func _fight_e(mv, tk: Dictionary) -> Dictionary:
@@ -729,10 +924,18 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 static func _result(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dictionary) -> Control:
 	var t: Dictionary = mv.t
 	var result := K.VB(4)
+	var border: Color = t.accent
 	if state.typing >= 0 and state.typing < acts.size():
 		result.add_child(_typed(mv, st, acts[state.typing], state, tk))
 	elif state.lines.size():
 		for ln in state.lines:
+			if ln.size() > 3 and ln[3] is Dictionary:
+				# hit_word: MISS / HIT / CRITICAL HIT big, "11 vs Mira's AC 16" after it; the box takes its colour.
+				var big := K.L(str(ln[0]), t.fh, int(ln[1]), Color(ln[2]))
+				big.name = "HitWord"
+				result.add_child(K.HB(10, [K.center_v(big), K.expand(K.center_v(K.L(str(ln[3].get("after", "")), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))]))
+				border = Color(ln[2])
+				continue
 			result.add_child(K.L(str(ln[0]), t.fb, int(ln[1]), Color(ln[2]), HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		var lr := _lr_row(mv, tk, st, state)
 		if lr != null:
@@ -749,7 +952,7 @@ static func _result(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dict
 	if result.get_child_count() == 0:
 		result.queue_free()
 		return null
-	var box := K.P({"fill": Color(t.accent, 0.1), "radius": 10, "border": t.accent, "bw": 1.5}, result, [12, 8, 12, 8])
+	var box := K.P({"fill": Color(border, 0.1), "radius": 10, "border": border, "bw": 1.5 if border == t.accent else 2.0}, result, [12, 8, 12, 8])
 	box.name = "RollResult"
 	# A new answer (a roll, the dice being typed): the card scrolls to it (map_view._card_scroll_to;
 	# the gauntlet, 2026-12-15: on the big tablet Roll's answer landed below the screen, and a Roll
@@ -1112,6 +1315,69 @@ static func target_info_for(mv, dev: String) -> Dictionary:
 	var c: Dictionary = Rules.compute(sh)
 	return {"ac": int(c.armorClass.total), "hp": int(c.hitPoints.current), "hp_max": int(c.hitPoints.max)}
 
+# The roll's answer in a word, the result's first line (Gabe, game night 2026-12-18: "it should say
+# if there was a miss, not just don't show damage"; the user's pick B, 2026-12-19,
+# mockups/shots/app/tracker-attacks-options.jpg): [word, size, colour, {after}], drawn big by
+# _result. [] while the target's AC isn't known (the DM's Hit or Miss under it says).
+static func hit_word(t: Dictionary, d: int, tot: int, ac, crit: bool, miss: bool, who: String) -> Array:
+	var vs := ""
+	if ac != null:
+		vs = ("%d vs %s's AC %d" % [tot, who, int(ac)]) if who != "" else ("%d vs AC %d" % [tot, int(ac)])
+	if d == 1:
+		return ["MISS", 22, t.danger, {"after": "natural 1"}]
+	if crit:
+		return ["CRITICAL HIT", 22, t.accent, {"after": "natural 20" if d == 20 else vs}]
+	if ac == null:
+		return []
+	return ["MISS", 22, t.danger, {"after": vs}] if miss else ["HIT", 22, t.success, {"after": vs}]
+
+# An attack roll on its own turn, counted against its Multiattack (Gabe, game night 2026-12-18: "a
+# 'flag' that says 'more than normal attacks'"; allowed, the DM's call). Kept in the map's
+# monster_turn, which starts again each turn; an opportunity attack or a legendary action isn't on
+# its turn, so it isn't counted. word: hit_word's line ([] unknown).
+static func count_attack(mv, tk: Dictionary, a: Dictionary, who: String, word: Array) -> void:
+	if tk.is_empty() or not a.has("hit") or not mv.is_inside_tree() or not mv.is_turn_of(tk):
+		return
+	if not (mv.monster_turn.get("done") is Array):
+		mv.monster_turn["done"] = []
+	mv.monster_turn.done.append({"a": str(a.get("name", "")), "to": who, "w": str(word[0]) if word.size() else "", "after": str(word[3].get("after", "")) if word.size() > 3 else ""})
+
+# Its attacks this turn: [made, allowed by its stat block (0: it doesn't say)].
+static func attack_count(mv, tk: Dictionary) -> Array:
+	var n := 0
+	if mv.is_turn_of(tk) and mv.monster_turn.get("done") is Array:
+		n = (mv.monster_turn.done as Array).size()
+	return [n, Monsters.attacks_per_turn(Monsters.of(tk))]
+
+# Before its attacks "Attack 1 of 2", then "Attack 2 of 2", "2 of 2 attacks made"; one more than its
+# stat block gives it, the flag (amber): "3rd attack · Multiattack is 2". n: made so far; of: 0 when
+# its Multiattack doesn't say a number.
+static func attack_counter(t: Dictionary, n: int, of: int) -> Control:
+	var over := of > 0 and n > of
+	var said := ""
+	if over:
+		said = "%s attack · %s" % [_nth_word(n), ("Multiattack is %d" % of) if of > 1 else "its stat block has 1"]
+	elif of > 0 and n == of:
+		said = "%d of %d attacks made" % [n, of]
+	elif of > 0:
+		said = "Attack %d of %d" % [n + 1, of]
+	else:
+		said = "Attack %d" % (n + 1)
+	var col: Color = Color("e0a03c") if over else t.text
+	var hb := K.HB(5, [K.center_v(K.L(said, t.fb, 12, col))])
+	if over:
+		hb.add_child(K.center_v(K.glyph("flag", col, 14)))
+		hb.move_child(hb.get_child(-1), 0)
+	var p := K.P({"fill": Color(col, 0.14) if over else Color(t.text, 0.08), "radius": 12, "border": col if over else Color(0, 0, 0, 0), "bw": 1.0}, hb, [10, 3, 10, 3])
+	p.name = "AttackCount"
+	p.set_meta("said", said)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP  # for its tooltip
+	p.tooltip_text = "More than its stat block gives it this turn: your call" if over else "Its attacks this turn, from its stat block"
+	return p
+
+static func _nth_word(n: int) -> String:
+	return "%d%s" % [n, "st" if n % 10 == 1 and n % 100 != 11 else ("nd" if n % 10 == 2 and n % 100 != 12 else ("rd" if n % 10 == 3 and n % 100 != 13 else "th"))]
+
 # "hits" or "misses" against the target's AC (a 20 always hits, a 1 always misses), or "".
 static func versus(d: int, tot: int, ac) -> String:
 	if d == 20:
@@ -1189,6 +1455,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	var tot := 0
 	var miss := false
 	var rolls := []
+	_park_unsent(mv, tk, state)
 	state.erase("log_id")  # a new roll, a new attack: its own History line
 	var mode := 0
 	if a.has("hit"):
@@ -1218,7 +1485,13 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 			am.erase("crit_said")
 			out.append(["%s: a normal hit, not a critical one" % am.no_crit, 12, t.text2])
 		var hit_said := "d20 (%s) %s = %d" % [dice, signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot]
-		out.append(["Hit: %s%s" % [hit_said, versus(d, tot, ti.get("ac")) if not am.get("crit_said", false) else "  critical!"], 15, t.accent if crit else t.text])
+		var word := hit_word(t, d, tot, ti.get("ac"), crit, miss, who)
+		if not word.is_empty():
+			out.append(word)
+			out.append(["Hit: %s" % hit_said, 13, t.text2])
+		else:
+			out.append(["Hit: %s%s" % [hit_said, versus(d, tot, ti.get("ac")) if not am.get("crit_said", false) else "  critical!"], 15, t.accent if crit else t.text])
+		count_attack(mv, tk, a, who, word)
 		# The roll log (ui/combat_log.gd): a monster's dice are the DM's (its bonus is theirs to tell).
 		rolls.append(CombatLog.roll("to hit", hit_said + (", natural 20" if d == 20 else (", natural 1" if d == 1 else "")), ("AC %d" % int(ti.ac)) if ti.has("ac") else "", false, true))
 		# Played now when the roll settles it; with no AC known for the target, a hit can't be told
@@ -1268,6 +1541,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 			send["roll"] = tot
 			send["miss"] = miss
 		send["rolls"] = rolls
+		_send_to_now(tk, state, send, mv)
 		state["send"] = send
 	# A miss the roll settles goes in History too (it sent nothing, so it was never there): the same
 	# line a later roll on this card, or the DM's Hit and Send, turns into (miss_line).
@@ -1296,11 +1570,16 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		return null
 	if state.has("asked"):
 		return _asked_rows(mv, tk, state, net)
+	# Who it was rolled at: picking another target after the roll (a Multiattack on two players)
+	# doesn't send this one to them (2026-12-19: "Send 5 to Holt" for a hit rolled at Mira).
+	var to_name := str(send.get("to", state.target))
+	var to_dev := str(send.get("to_dev", state.get("target_dev", "")))
+	var to_id := str(send.get("to_id", tk.get("target", "")))
 	var row := K.HB(6)
 	if state.has("sent"):  # kept after the target clears (a monster down), so Undo stays
 		var e: Dictionary = net.log_entry(str(state.sent))
 		var undone: bool = e.get("undone", false)
-		var said := "Undone" if undone else ("%s took %d%s" % [state.target, int(e.get("taken", send.dmg)), (" (%s)" % e.note) if str(e.get("note", "")) != "" else ""] if e.has("taken") else "Sent %d to %s" % [int(send.dmg), state.target])
+		var said := "Undone" if undone else ("%s took %d%s" % [to_name, int(e.get("taken", send.dmg)), (" (%s)" % e.note) if str(e.get("note", "")) != "" else ""] if e.has("taken") else "Sent %d to %s" % [int(send.dmg), to_name])
 		row.add_child(K.center_v(K.L(said, t.fb, 13, t.text2 if undone else t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))
 		if not undone:
 			row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 13, t.text), func():
@@ -1310,7 +1589,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 					state.erase("cond_on")
 				mv._show_token_bar())))
 		return row
-	if str(state.get("target_dev", "")) == "":
+	if to_dev == "":
 		return null
 	# Hit or miss: the roll against the AC decides, ticked; the DM may overrule it either way (the
 	# user, 2026-12-07: "it may be plot"; mockups/shots/app/hit-or-miss-options.png, A).
@@ -1332,18 +1611,18 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 			return col
 	col.add_child(row)
 	var go := func(n: int):
-		var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": str(state.target),
+		var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": to_name,
 			"attack": str(send.attack), "dmg": n, "type": str(send.type), "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 			"rolls": send.get("rolls", []), "id": str(state.get("log_id", "")), "magic": send.get("magic", false)}  # a miss line becomes this hit
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
-		state["sent"] = net.send_hit(str(state.target_dev), h)
+		state["sent"] = net.send_hit(to_dev, h)
 		state.erase("log_id")
 		# A charge's Prone (the 2024 boar's Gore): on the target with the hit, in the fight.
-		if str(send.get("cond", "")) != "" and net.in_fight() and str(tk.get("target", "")) != "":
-			net.fight_op({"op": "cond", "id": str(tk.target), "n": str(send.cond), "on": true})
+		if str(send.get("cond", "")) != "" and net.in_fight() and to_id != "":
+			net.fight_op({"op": "cond", "id": to_id, "n": str(send.cond), "on": true})
 			state["cond_on"] = str(send.cond)
-			state["cond_id"] = str(tk.target)
+			state["cond_id"] = to_id
 		if state.get("fx_later", false):  # no AC known at the roll: the hit plays now
 			state.erase("fx_later")
 			monster_fx(mv, tk, {"name": str(send.attack), "dmg": [{"type": str(send.type).split(" and ")[0]}]}, "hit", send.get("crit", false) == true)
@@ -1352,8 +1631,8 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		# The save call (the user, 2026-12-09): the player's phone rolls their save; or the DM's
 		# own call, Failed or Saved, as before.
 		if send.has("dc_n"):
-			var ask: Control = mv._chip(K.L("Ask %s to roll ›" % state.target, t.fb, 13, t.bg.fill2), func():
-				_ask(mv, tk, state, str(state.target_dev)), true)
+			var ask: Control = mv._chip(K.L("Ask %s to roll ›" % to_name, t.fb, 13, t.bg.fill2), func():
+				_ask(mv, tk, state, to_dev), true)
 			ask.name = "AskToRoll"
 			ask.tooltip_text = "Their phone asks them to roll the %s save; the damage follows" % str(send.dc_ab)
 			var ask_row := K.HB(0, [ask, K.expand(K.gap(0))])
@@ -1363,8 +1642,45 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		row.add_child(mv._chip(K.L("Failed: send %d ›" % int(send.dmg), t.fb, 13, t.bg.fill2 if not send.has("dc_n") else t.text), go.bind(int(send.dmg)), not send.has("dc_n")))
 		row.add_child(mv._chip(K.L("Saved: send %d ›" % (int(send.dmg) / 2), t.fb, 13, t.accent), go.bind(int(send.dmg) / 2)))
 	else:
-		row.add_child(mv._chip(K.L("Send %d to %s ›" % [int(send.dmg), state.target], t.fb, 13, t.bg.fill2), go.bind(int(send.dmg)), true))
+		row.add_child(mv._chip(K.L("Send %d to %s ›" % [int(send.dmg), to_name], t.fb, 13, t.bg.fill2), go.bind(int(send.dmg)), true))
 	return col
+
+# The Send's player: who the roll was at (their name, device and token), kept with it.
+static func _send_to_now(tk: Dictionary, state: Dictionary, send: Dictionary, mv = null) -> void:
+	send["to"] = str(state.get("target", ""))
+	send["to_dev"] = str(state.get("target_dev", ""))
+	send["to_id"] = str(tk.get("target", ""))
+	# Its line in the turn's attacks (count_attack), where it waits if another roll comes first.
+	if mv != null and mv.is_inside_tree() and mv.is_turn_of(tk) and mv.monster_turn.get("done") is Array and send.has("roll"):
+		send["done_at"] = (mv.monster_turn.done as Array).size() - 1
+
+# A new roll while the last one's hit hasn't been sent (Send's on the answer, which the new roll
+# replaces): the hit waits on its line in the turn order, with its own Send (2026-12-19: a
+# Multiattack rolled twice lost the first hit).
+static func _park_unsent(mv, tk: Dictionary, state: Dictionary) -> void:
+	var send: Dictionary = state.get("send", {})
+	if send.is_empty() or state.has("sent") or state.has("asked") or not send.has("done_at") or int(send.get("dmg", 0)) <= 0 or str(send.get("to_dev", "")) == "":
+		return
+	if str(send.get("dm_call", "miss" if send.get("miss", false) else "hit")) == "miss":
+		return
+	if not (mv.monster_turn.get("done") is Array) or int(send.done_at) < 0 or int(send.done_at) >= (mv.monster_turn.done as Array).size():
+		return
+	mv.monster_turn.done[int(send.done_at)]["send"] = send
+	send["log_id"] = str(state.get("log_id", ""))
+
+# Its Send, from its line in the turn order (_park_unsent).
+static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	var send: Dictionary = d.get("send", {})
+	if net == null or send.is_empty() or d.has("sent"):
+		return
+	var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": str(send.to),
+		"attack": str(send.attack), "dmg": int(send.dmg), "type": str(send.type), "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
+		"rolls": send.get("rolls", []), "id": str(send.get("log_id", "")), "magic": send.get("magic", false)}
+	d["sent"] = net.send_hit(str(send.to_dev), h)
+	if str(send.get("cond", "")) != "" and net.in_fight() and str(send.get("to_id", "")) != "":
+		net.fight_op({"op": "cond", "id": str(send.to_id), "n": str(send.cond), "on": true})
+	mv._show_token_bar()
 
 # "Ask Eri to roll": their phone asks for the save, the damage rolled here follows it (core/table_net.gd
 # call_save). Kept in state.asked, so the card shows each answer and asks the others too.
@@ -1602,7 +1918,9 @@ static func adv_said(am: Dictionary) -> String:
 	return said
 
 # Above the attacks: what the rules say and Normal / Advantage / Disadvantage, set for the DM.
-static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dictionary) -> Control:
+# compact (the turn order's row, narrow): only the switch (and "Back to the rules"); each attack's row
+# says its own way and why ("Rolls with disadvantage: an enemy is within 5 ft. of it").
+static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dictionary, compact := false) -> Control:
 	var t: Dictionary = mv.t
 	var rolls := []
 	for a in acts:
@@ -1616,7 +1934,7 @@ static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dic
 	var v := K.VB(6)
 	v.name = "AdvBox"
 	var r0: Dictionary = rolls[0][1]
-	var any: bool = rolls.any(func(x): return not x[1].get("adv", []).is_empty() or not x[1].get("dis", []).is_empty() or x[1].get("crit", false))
+	var any: bool = rolls.any(func(x): return not x[1].get("adv", []).is_empty() or not x[1].get("dis", []).is_empty() or x[1].get("crit", false)) and not compact
 	# What stands: "Eri is prone, 4 squares away", then why, by attack when they differ.
 	var tc: Array = (r0.get("conds", []) as Array).filter(func(c): return AttackMode.TGT_ADV.has(str(c)) or str(c) in ["Prone", "Invisible", "Dodging"])  # only what changes an attack
 	var facts := str(r0.get("who", ""))
@@ -1877,6 +2195,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 	v.add_child(crit_hint)
 	# Done: the typed roll becomes the result, with Send for a player (the same as Roll).
 	v.add_child(K.HB(0, [mv._chip(K.L("Done ›", t.fb, 13, t.bg.fill2), func():
+		_park_unsent(mv, tk, state)
 		var lines: Array = state.get("pre", []) + [["%s%s (your dice)" % [str(a.name), (" → " + str(state.target)) if str(state.target) != "" else ""], 12, t.text2]]
 		state.erase("pre")
 		var tot := 0
@@ -1895,8 +2214,14 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 				crit = false  # Adamantine armour: a critical hit becomes a normal hit
 				auto = false
 				lines.append(["%s: a normal hit, not a critical one" % am.no_crit, 12, t.text2])
-			lines.append(["Hit: d20 (%d%s) %s = %d%s" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot,
-				"  critical!" if auto else versus(n, tot, ti.get("ac"))], 15, t.accent if crit else t.text])
+			var word := hit_word(t, n, tot, ti.get("ac"), crit, miss, str(state.target))
+			if not word.is_empty():
+				lines.append(word)
+				lines.append(["Hit: d20 (%d%s) %s = %d" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot], 13, t.text2])
+			else:
+				lines.append(["Hit: d20 (%d%s) %s = %d%s" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot,
+					"  critical!" if auto else versus(n, tot, ti.get("ac"))], 15, t.accent if crit else t.text])
+			count_attack(mv, tk, a, str(state.target), word)
 			rolls.append(CombatLog.roll("to hit", "d20 (%d%s, the DM's dice) %s = %d" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot],
 				("AC %d" % int(ti.ac)) if ti.has("ac") else "", false, true))
 			state["fx_later"] = not (ti.has("ac") or miss or crit)
@@ -1924,6 +2249,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 				state.send["roll"] = tot
 				state.send["miss"] = miss
 			state.send["rolls"] = rolls
+			_send_to_now(tk, state, state.send, mv)
 		if tot > 0 and miss:
 			miss_line(mv, tk, state, str(a.name), rolls)
 		if dmg_boxes.size():

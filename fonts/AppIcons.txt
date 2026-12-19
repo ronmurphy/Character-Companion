@@ -38,3 +38,8 @@ sort_rare md-sort_reverse_variant
 back md-arrow_left
 hp md-heart
 eye md-eye
+melee md-sword
+ranged md-bow_arrow
+ammo md-arrow_projectile
+flag md-flag
+card md-card_account_details
