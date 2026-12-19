@@ -297,6 +297,7 @@ func _phase(label: String, v3, rec: Dictionary, steps: bool, each: Callable = Ca
 	var bus0: int = int(v3.get("bake_us")) if v3.get("bake_us") != null else 0
 	var vrid: RID = v3._vp.get_viewport_rid()
 	var cpu := []
+	var proc := []
 	var t0 := Time.get_ticks_usec()
 	var k := 0
 	var look_x := 0.0
@@ -323,6 +324,7 @@ func _phase(label: String, v3, rec: Dictionary, steps: bool, each: Callable = Ca
 			v3.mark_dirty()
 		await process_frame
 		cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(vrid) + RenderingServer.get_frame_setup_time_cpu())
+		proc.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
 	var secs := (Time.get_ticks_usec() - t0) / 1000000.0
 	if fps:
 		tch.call(0, c + Vector2(look_x, 0), false)
@@ -334,13 +336,14 @@ func _phase(label: String, v3, rec: Dictionary, steps: bool, each: Callable = Ca
 		gaps.append((_draws[i] - _draws[i - 1]) / 1000.0)
 	gaps.sort()
 	cpu.sort()
+	proc.sort()
 	var med: float = gaps[gaps.size() / 2] if gaps.size() else 0.0
 	var p95: float = gaps[int(gaps.size() * 0.95)] if gaps.size() else 0.0
 	var worst: float = gaps[-1] if gaps.size() else 0.0
 	var bakes: int = (int(v3.get("bake_runs")) if v3.get("bake_runs") != null else 0) - b0
 	var bake_ms: float = ((int(v3.get("bake_us")) if v3.get("bake_us") != null else 0) - bus0) / 1000.0 / maxf(1.0, bakes)
-	say("%-26s %5.1f fps drawn | frame ms median %5.1f p95 %5.1f worst %6.1f | render cpu ms median %4.1f | draws %d objs %d prims %dk | 3D scale %.2f%s | vram %d MB mem %d MB | walls merged %d times, %.1f ms each" % [
-		label, _draws.size() / secs, med, p95, worst, cpu[cpu.size() / 2] if cpu.size() else 0.0,
+	say("%-26s %5.1f fps drawn | frame ms median %5.1f p95 %5.1f worst %6.1f | render cpu ms median %4.1f, scripts median %4.1f p95 %4.1f | draws %d objs %d prims %dk | 3D scale %.2f%s | vram %d MB mem %d MB | walls merged %d times, %.1f ms each" % [
+		label, _draws.size() / secs, med, p95, worst, cpu[cpu.size() / 2] if cpu.size() else 0.0, proc[proc.size() / 2] if proc.size() else 0.0, proc[int(proc.size() * 0.95)] if proc.size() else 0.0,
 		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
 		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000), v3._vp.scaling_3d_scale, " (low)" if v3._low_spec_active else "",
 		int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576), int(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576), bakes, bake_ms])
