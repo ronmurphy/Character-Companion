@@ -1371,10 +1371,14 @@ static func room_groups(rooms: Array) -> Array:
 	return groups
 
 # val under the polygons, pixel centres, even-odd (so a hole or a room inside stays as it was).
+# Each edge visits only the rows it crosses, and each span is written 8 bytes at a time: asking every
+# edge at every row (a light's outline has hundreds), and writing byte by byte, made a tablet's light
+# picture ~20 ms a change (Christmas, 2026-12-19). The same bytes as that way (tests/walls_fill_check.gd).
 static func _fill(data: PackedByteArray, w: int, h: int, polys: Array, from: Vector2, k: Vector2, val := 0) -> PackedByteArray:
-	var edges := []
-	var top := INF
-	var bot := -INF
+	var rows := []  # rows[y]: the x where edges cross that row's centre
+	rows.resize(h)
+	var top := h
+	var bot := -1
 	for poly in polys:
 		var n: int = poly.size()
 		if n < 3:
@@ -1382,26 +1386,43 @@ static func _fill(data: PackedByteArray, w: int, h: int, polys: Array, from: Vec
 		for e in n:
 			var a: Vector2 = (Vector2(poly[e]) - from) * k
 			var b: Vector2 = (Vector2(poly[(e + 1) % n]) - from) * k
-			if a.y != b.y:
-				edges.append([a, b])
-				top = minf(top, minf(a.y, b.y))
-				bot = maxf(bot, maxf(a.y, b.y))
-	if edges.is_empty():
-		return data
-	for y in range(maxi(0, floori(top)), mini(h, ceili(bot) + 1)):
-		var yc := y + 0.5
-		var xs := PackedFloat32Array()
-		for e in edges:
-			var a: Vector2 = e[0]
-			var b: Vector2 = e[1]
-			if (a.y > yc) != (b.y > yc):
-				xs.append(a.x + (yc - a.y) * (b.x - a.x) / (b.y - a.y))
+			if a.y == b.y:
+				continue
+			# The rows whose centre (y + 0.5) the edge crosses: a margin of one each way, then the exact
+			# test, so it's the same rows as testing them all.
+			var y0 := maxi(0, ceili(minf(a.y, b.y) - 0.5) - 1)
+			var y1 := mini(h - 1, ceili(maxf(a.y, b.y) - 0.5))
+			for y in range(y0, y1 + 1):
+				var yc := y + 0.5
+				if (a.y > yc) != (b.y > yc):
+					if rows[y] == null:
+						rows[y] = []
+					rows[y].append(a.x + (yc - a.y) * (b.x - a.x) / (b.y - a.y))
+					top = mini(top, y)
+					bot = maxi(bot, y)
+	var b8 := PackedByteArray()
+	b8.resize(8)
+	b8.fill(val)
+	var v8 := b8.decode_s64(0)  # val in all 8 bytes
+	for y in range(top, bot + 1):
+		if rows[y] == null:
+			continue
+		var xs := PackedFloat32Array(rows[y])  # 32-bit, as before: the same rounding at a span's ends
 		xs.sort()
 		for t in range(0, xs.size() - 1, 2):
 			var x0 := maxi(0, ceili(xs[t] - 0.5))
 			var x1 := mini(w - 1, floori(xs[t + 1] - 0.5))
-			for x in range(x0, x1 + 1):
-				data[y * w + x] = val
+			var i := y * w + x0
+			var end := y * w + x1 + 1
+			while i < end and (i & 7) != 0:
+				data[i] = val
+				i += 1
+			while i + 8 <= end:
+				data.encode_s64(i, v8)
+				i += 8
+			while i < end:
+				data[i] = val
+				i += 1
 	return data
 
 # Whether the players see a point (in squares), from a fog_image over from..to.
