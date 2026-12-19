@@ -1,0 +1,347 @@
+# A benchmark for a real phone or tablet, not a check: the 3D view drawn on the device's own screen
+# (not a SubViewport), on the made-up dungeon of tools/bench_3d.gd (100 rooms, 341 walls, 4 players,
+# 8 goblins, a torch) over a 2048 px map picture, driven the way fingers drive it (two-finger turns,
+# a one-finger look in 1st person). Each phase runs a few seconds and prints one line to the device
+# log, "CCBENCH …": frames drawn a second, the frame times (median, 95th percentile, worst), the
+# render's CPU time, draw calls and objects. The frames are counted by RenderingServer.frame_post_draw
+# (frames really drawn, not main-loop passes like CCFPS).
+# The app's own settings (user://app.cfg, user://table.cfg) are put back as they were at the end, and
+# its folder (user://bench3d) deleted; back the device up first anyway (cc-dev-backup.sh).
+# Run it on a debug build (tools/ isn't exported, so the script goes into the app's own files):
+#   adb push tools/bench_3d_device.gd /data/local/tmp/ && adb shell chmod 644 /data/local/tmp/bench_3d_device.gd
+#   adb shell run-as dev.dndabove.companion --user U cp /data/local/tmp/bench_3d_device.gd files/
+#   adb shell am start --user U -n dev.dndabove.companion/com.godot.game.GodotApp \
+#     --esa command_line_params -s,user://bench_3d_device.gd
+#   adb logcat -s godot | grep CCBENCH
+# On the laptop: godot --path . -s res://tools/bench_3d_device.gd (with HOME in /tmp, like all.sh).
+extends SceneTree
+
+const SECS := 5.0
+
+var _draws: Array = []  # frame_post_draw times (µs)
+var _render_cpu := 0.0
+var _render_n := 0
+var _keep := {}  # user:// file → its bytes before the bench (or null when it didn't exist)
+
+func say(s: String) -> void:
+	print("CCBENCH " + s)
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _keep_file(p: String) -> void:
+	_keep[p] = FileAccess.get_file_as_bytes(p) if FileAccess.file_exists(p) else null
+
+func _put_back() -> void:
+	for p in _keep:
+		if _keep[p] == null:
+			if FileAccess.file_exists(p):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+		else:
+			var f := FileAccess.open(p, FileAccess.WRITE)
+			if f != null:
+				f.store_buffer(_keep[p])
+				f.close()
+
+func _rm_tree(p: String) -> void:
+	var d := DirAccess.open(p)
+	if d == null:
+		return
+	for f in d.get_files():
+		d.remove(f)
+	for sub in d.get_directories():
+		_rm_tree(p.path_join(sub))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+
+func _on_drawn() -> void:
+	_draws.append(Time.get_ticks_usec())
+
+func _run() -> void:
+	for p in ["user://app.cfg", "user://table.cfg", "user://table_fight.json"]:
+		_keep_file(p)
+	var dir := "user://bench3d"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
+	var V3 = load("res://ui/map_view_3d.gd")
+	V3.CFG_PATH = dir.path_join("app.cfg")
+	V3.force_mobile_for_test = true  # on a laptop: the phone's settings (no shadows, no MSAA, 3 torch lights)
+	say("device %s | %s | %s | screen %s | renderer %s" % [OS.get_model_name(), OS.get_processor_name(), RenderingServer.get_video_adapter_name(),
+		str(root.size), str(ProjectSettings.get_setting("rendering/renderer/rendering_method.mobile", ""))])
+	# What to run: "real", "dungeon" and the modes ("iso,orbit,fps"); all by default.
+	var only: Array = []
+	for a in OS.get_cmdline_user_args():
+		only.append_array(str(a).split(","))
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.role = "guest"
+	net.dm = "dev-dm"
+	var t: Dictionary = load("res://ui/themes.gd").get_theme("obsidian")
+	RenderingServer.frame_post_draw.connect(_on_drawn)
+	# A build with the walls merged (ui/map_view_3d.gd _bake_walls) runs each scene both ways: "piece by
+	# piece" as before, then "merged".
+	var ways: Array = [true, false] if V3.get("bake_off") != null else [null]
+	for job in ways.size() * 2:
+		var scene: String = ["real", "dungeon"][job / ways.size()]
+		var off = ways[job % ways.size()]
+		if not _wanted(only, scene, ["real", "dungeon"]):
+			continue
+		if off != null:
+			V3.bake_off = off
+			say("---- %s, walls %s ----" % [scene, "piece by piece" if off else "merged"])
+		var rec: Dictionary = _real_map() if scene == "real" else _dungeon(dir)
+		if rec.is_empty():
+			say("real: no map with walls and your token in user://characters")
+			continue
+		say("%s: %d walls (%s), %d rooms, %d tokens, %d lights, grid %s×%s" % [scene, Walls.of(rec).size(), _kinds(Walls.of(rec)), Walls.rooms_of(rec).size(),
+			(rec.get("tokens", []) as Array).size(), Walls.lights_of(rec).size(), str(rec.grid.get("across")), str(rec.grid.get("down"))])
+		var ch := {"id": "char-bench", "identity": {"name": "P0"}, "maps": [rec]}
+		net.ch = ch
+		net.shared_file = load("res://core/map_photo.gd").map_file(rec)
+		var mv = load("res://ui/map_view.gd").new().setup(ch, t)
+		root.add_child(mv)
+		mv.set_anchors_preset(Control.PRESET_FULL_RECT)
+		mv.size = Vector2(root.size)
+		await _frames(5)
+		for mode in ["iso", "orbit", "fps"]:
+			if not _wanted(only, mode, ["iso", "orbit", "fps"]):
+				continue
+			mv.set_view_mode(mode)
+			await _frames(10)
+			var v3 = mv._view3d
+			if mode != "fps":
+				v3.set_walls_mode("cutaway")
+			await _frames(10)
+			RenderingServer.viewport_set_measure_render_time(v3._vp.get_viewport_rid(), true)
+			await _parts("%s %s" % [scene, mode], v3)
+			await _phase("%s %s turn" % [scene, mode], v3, rec, false)
+			if mode == "iso":
+				await _phase("%s iso turn + steps" % scene, v3, rec, true)
+			if mode != "orbit" and (scene == "real" or "probe" in only) and V3.get("bake_off") != true:
+				# What limits it: the same turn with no walls (the draw calls), then at half the pixels.
+				v3._walls_root.visible = false
+				await _phase("%s %s turn, no walls" % [scene, mode], v3, rec, false)
+				v3._walls_root.visible = true
+				var half := func():
+					v3._low_spec_active = true
+					v3._vp.scaling_3d_scale = 0.5
+				await _phase("%s %s turn, half pixels" % [scene, mode], v3, rec, false, half)
+				v3._low_spec_active = false
+				v3._sync_vp_size()
+		mv.queue_free()
+		await _frames(5)
+	if V3.get("bake_off") != null:
+		V3.bake_off = false
+	say("done")
+	RenderingServer.frame_post_draw.disconnect(_on_drawn)
+	await _frames(3)
+	_put_back()
+	_rm_tree(dir)
+	quit(0)
+
+const Walls := preload("res://core/walls.gd")
+
+static func _wanted(only: Array, what: String, group: Array) -> bool:
+	return not only.any(func(o): return o in group) or what in only
+
+static func _kinds(walls: Array) -> String:
+	var n := {}
+	for w in walls:
+		if w is Dictionary:
+			n[str(w.get("k", "wall"))] = int(n.get(str(w.get("k", "wall")), 0)) + 1
+	return ", ".join(n.keys().map(func(k): return "%d %s" % [n[k], k]))
+
+# The real game's map: the map with the most walls among this device's characters' maps that has
+# your token on it ("me") and its picture here. Read only; a copy is used.
+func _real_map() -> Dictionary:
+	var best := {}
+	var d := DirAccess.open("user://characters")
+	if d == null:
+		return best
+	for f in d.get_files():
+		if not f.ends_with(".dndv.json"):
+			continue
+		var j = JSON.parse_string(FileAccess.get_file_as_string("user://characters".path_join(f)))
+		if not (j is Dictionary) or not (j.get("maps") is Array):
+			continue
+		for m in j.maps:
+			if not (m is Dictionary) or not (m.get("walls") is Array) or not (m.get("tokens") is Array):
+				continue
+			if not m.tokens.any(func(tk): return tk is Dictionary and tk.get("me", false)):
+				continue
+			if not FileAccess.file_exists(str(m.get("map", ""))) and not FileAccess.file_exists(ProjectSettings.globalize_path(str(m.get("map", "")))):
+				continue
+			if best.is_empty() or m.walls.size() > best.walls.size():
+				best = m
+	return best.duplicate(true)
+
+# The made-up dungeon (tools/bench_3d.gd's): 10 x 10 rooms, a door or window in every wall across.
+func _dungeon(dir: String) -> Dictionary:
+	var small := Image.create(256, 256, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for y in 256:
+		for x in 256:
+			var v := rng.randf_range(0.30, 0.55)
+			small.set_pixel(x, y, Color(v, v * 0.9, v * 0.75))
+	small.resize(2048, 2048, Image.INTERPOLATE_BILINEAR)
+	var map_path := ProjectSettings.globalize_path(dir.path_join("bench-map.jpg"))
+	small.save_jpg(map_path, 0.85)
+	var walls := []
+	var rooms := []
+	var N := 10  # 10 x 10 rooms of 4 x 4 squares
+	for i in N:
+		for j in N:
+			var x := 1 + i * 4
+			var y := 1 + j * 4
+			rooms.append({"pts": [[x, y], [x + 4, y], [x + 4, y + 4], [x, y + 4]], "shown": i < 3 and j < 3})
+	for i in N + 1:
+		for j in N:
+			var x := 1 + i * 4
+			var y := 1 + j * 4
+			walls.append({"k": "wall", "a": [x, y], "b": [x, y + 1]})
+			walls.append({"k": "door" if i % 2 == 0 else "window", "a": [x, y + 1], "b": [x, y + 2], "open": false})
+			walls.append({"k": "wall", "a": [x, y + 2], "b": [x, y + 4]})
+	for j in N + 1:
+		var y := 1 + j * 4
+		walls.append({"k": "wall", "a": [1, y], "b": [1 + N * 4, y]})
+	var toks := []
+	for p in 4:
+		toks.append({"id": "p%d" % p, "name": "P%d" % p, "owner": "dev-p%d" % p, "me": p == 0, "color": "#4fb36b", "c": 2 + p, "r": 2, "hp": 20, "hp_max": 20, "vision": {"dark": 60}})
+	for m in 8:
+		toks.append({"id": "g%d" % m, "name": "Goblin %d" % m, "art": "goblin", "c": 3 + m, "r": 6, "hp": 7, "hp_max": 7})
+	var rec := {"map": map_path, "table": true, "fog": true, "explore": true, "light": "dark",
+		"grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 40.0, "h": 1.0 / 40.0, "across": 40, "down": 40, "feet": 5},
+		"walls": walls, "rooms": rooms, "lights": [{"k": "torch", "at": [5.5, 5.0]}], "tokens": toks}
+	Walls.lift(rec, [{"at": Vector2(3.5, 2.5), "eyes": 12.0}], [{"at": Vector2(3.5, 2.5), "bright": 8.0, "dim": 12.0}])
+	return rec
+
+func _frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+# Where the draw calls go, standing still: the draws with each part of the scene hidden in turn.
+func _draws_now(v3) -> int:
+	v3._vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	await _frames(3)
+	var n := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	return n
+
+func _parts(mode: String, v3) -> void:
+	var all: int = await _draws_now(v3)
+	var out := "%s parts: all %d" % [mode, all]
+	var omnis: Array = v3._root3d.find_children("*", "OmniLight3D", true, false).filter(func(o): return o.visible)
+	var parts := [["walls", v3._walls_root], ["tokens", v3._tokens_root], ["floor", v3._floor_root], ["reach", v3._reach_root],
+		["auras", v3._auras_root], ["targets", v3._targets_root], ["points", v3._points_root], ["fx", v3._fx_root], ["fill light", v3._fill], ["sun", v3._sun]]
+	for pr in parts:
+		var n: Node3D = pr[1]
+		if not is_instance_valid(n) or not n.visible:
+			continue
+		n.visible = false
+		var d: int = await _draws_now(v3)
+		n.visible = true
+		out += " | %s %d" % [pr[0], all - d]
+	for o in omnis:
+		o.visible = false
+	var d2: int = await _draws_now(v3)
+	for o in omnis:
+		o.visible = true
+	out += " | %d torch lights %d" % [omnis.size(), all - d2]
+	v3._svc.visible = false
+	v3._vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	await _frames(3)
+	var d3 := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	v3._svc.visible = true
+	out += " | the 3D view %d (the rest, 2D: %d)" % [all - d3, d3]
+	var meshes: Array = v3._root3d.find_children("*", "MeshInstance3D", true, false).filter(func(m): return m.is_visible_in_tree())
+	out += " | %d meshes shown" % meshes.size()
+	# The walls by kind: pieces (spans) and meshes shown.
+	var by := {}
+	for e in v3._wall_entries:
+		var kd := str(e.get("kind", "?"))
+		var nd: Node = e.get("node")
+		var m := 0
+		if is_instance_valid(nd):
+			m = nd.find_children("*", "MeshInstance3D", true, false).filter(func(x): return x.is_visible_in_tree()).size()
+		var cur: Array = by.get(kd, [0, 0])
+		by[kd] = [cur[0] + 1, cur[1] + m]
+	for kd in by:
+		out += " | %s: %d pieces, %d meshes" % [kd, by[kd][0], by[kd][1]]
+	v3._vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	say(out)
+
+# One phase: fingers on the 3D view for SECS seconds; then a line of numbers.
+func _phase(label: String, v3, rec: Dictionary, steps: bool, each: Callable = Callable()) -> void:
+	var c := Vector2(v3.size) / 2.0
+	var r := minf(v3.size.x, v3.size.y) * 0.2
+	var ang := 0.0
+	var fps: bool = v3.view_mode == "fps"
+	var tch := func(i: int, at: Vector2, down: bool):
+		var e := InputEventScreenTouch.new()
+		e.index = i
+		e.position = at
+		e.pressed = down
+		v3._on_gui_input(e)
+	var drag := func(i: int, at: Vector2, rel: Vector2):
+		var e := InputEventScreenDrag.new()
+		e.index = i
+		e.position = at
+		e.relative = rel
+		v3._on_gui_input(e)
+	if fps:
+		tch.call(0, c, true)
+	else:
+		tch.call(0, c + Vector2(r, 0), true)
+		tch.call(1, c - Vector2(r, 0), true)
+	await _frames(2)
+	_draws.clear()
+	var b0: int = int(v3.get("bake_runs")) if v3.get("bake_runs") != null else 0
+	var bus0: int = int(v3.get("bake_us")) if v3.get("bake_us") != null else 0
+	var vrid: RID = v3._vp.get_viewport_rid()
+	var cpu := []
+	var t0 := Time.get_ticks_usec()
+	var k := 0
+	var look_x := 0.0
+	while Time.get_ticks_usec() - t0 < int(SECS * 1000000):
+		k += 1
+		if fps:
+			var dx := 6.0 if (k / 60) % 2 == 0 else -6.0
+			look_x += dx
+			drag.call(0, c + Vector2(look_x, 0), Vector2(dx, 0))
+		else:
+			ang += 0.02
+			var a := c + Vector2(cos(ang), sin(ang)) * r
+			var b := c - Vector2(cos(ang), sin(ang)) * r
+			drag.call(0, a, Vector2.ZERO)
+			drag.call(1, b, Vector2.ZERO)
+		if each.is_valid():
+			each.call()
+		if steps and k % 20 == 0:
+			var toks: Array = rec.tokens.filter(func(x): return x is Dictionary and not x.get("me", false) and str(x.get("owner", "")) == "")
+			if toks.is_empty():
+				toks = rec.tokens.filter(func(x): return x is Dictionary and not x.get("me", false))
+			var g: Dictionary = toks[(k / 20) % toks.size()]
+			g["c"] = int(g.c) + (1 if (k / 160) % 2 == 0 else -1)
+			v3.mark_dirty()
+		await process_frame
+		cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(vrid) + RenderingServer.get_frame_setup_time_cpu())
+	var secs := (Time.get_ticks_usec() - t0) / 1000000.0
+	if fps:
+		tch.call(0, c + Vector2(look_x, 0), false)
+	else:
+		tch.call(1, c, false)
+		tch.call(0, c, false)
+	var gaps := []
+	for i in range(1, _draws.size()):
+		gaps.append((_draws[i] - _draws[i - 1]) / 1000.0)
+	gaps.sort()
+	cpu.sort()
+	var med: float = gaps[gaps.size() / 2] if gaps.size() else 0.0
+	var p95: float = gaps[int(gaps.size() * 0.95)] if gaps.size() else 0.0
+	var worst: float = gaps[-1] if gaps.size() else 0.0
+	var bakes: int = (int(v3.get("bake_runs")) if v3.get("bake_runs") != null else 0) - b0
+	var bake_ms: float = ((int(v3.get("bake_us")) if v3.get("bake_us") != null else 0) - bus0) / 1000.0 / maxf(1.0, bakes)
+	say("%-26s %5.1f fps drawn | frame ms median %5.1f p95 %5.1f worst %6.1f | render cpu ms median %4.1f | draws %d objs %d prims %dk | 3D scale %.2f%s | vram %d MB mem %d MB | walls merged %d times, %.1f ms each" % [
+		label, _draws.size() / secs, med, p95, worst, cpu[cpu.size() / 2] if cpu.size() else 0.0,
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000), v3._vp.scaling_3d_scale, " (low)" if v3._low_spec_active else "",
+		int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576), int(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576), bakes, bake_ms])
+	await _frames(5)

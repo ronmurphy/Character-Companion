@@ -24,6 +24,7 @@ const Textures3D := preload("res://ui/textures_3d.gd")
 
 static var CFG_PATH := "user://app.cfg"
 static var force_mobile_for_test := false
+static var bake_off := false  # the walls' pieces drawn one by one, as before the merge (tests/render_walls_merge.gd compares)
 const MODES := ["2d", "iso", "orbit", "fps"]
 const TOKEN_STYLES := ["standees", "pucks"]
 const WALL_STYLES := ["cutaway", "low", "full", "off"]
@@ -47,6 +48,8 @@ static var _shape_mask_cache := {}  # "shape|tw|th" -> {fill_mask, keyline_img, 
 static var _disc_cache := {}  # cache key -> ImageTexture
 static var _cap_mesh_cache := {}  # radius_key -> ArrayMesh
 static var _wall_mat_cache := {}  # mat_key -> StandardMaterial3D
+static var _uv_meshes := {}  # "mesh|its material's texture placement" -> the mesh with that placement in its UVs
+static var _flat_twins := {}  # a material's look -> its twin that reads the mesh's UVs (_bake_walls)
 
 # The app closing (main.gd _exit_tree): what the 3D view keeps between maps let go, so Godot doesn't
 # list it as "leaked at exit" (the user's terminal, 2026-12-18: 22 textures, about 3 MB).
@@ -59,6 +62,8 @@ static func clear_caches() -> void:
 	_disc_cache.clear()
 	_cap_mesh_cache.clear()
 	_wall_mat_cache.clear()
+	_uv_meshes.clear()
+	_flat_twins.clear()
 	Textures3D.clear()
 
 static func _is_mobile() -> bool:
@@ -113,6 +118,12 @@ var _map_img_tex: Texture2D
 # Cached walls & tokens for incremental updates and cutaway.
 var _wall_sig := []
 var _wall_entries := []  # [{node, body, mid, nrm, kind, idx, full_h, door_pivot, open_now}]
+var _walls_baked: Node3D  # the walls' pieces merged: a mesh for each part of the map, a surface per look (_bake_walls)
+var _bake_dirty := false
+var _bake_parts := {}  # part of the map ("x,y") -> true: to merge again
+var _bake_span := 8.0  # squares a part is across
+var bake_runs := 0  # how many times they were merged (the checks)
+var bake_us := 0  # and the time it took, µs (tools/bench_3d_device.gd)
 var _door_boxes := []  # [{idx, a, b, mid, h}]
 var _reach_sig := []
 var _targets_sig := []
@@ -604,6 +615,8 @@ func _process(delta: float) -> void:
 		if _step_ambient_fx(delta):
 			need_vp_frame = true
 
+	if _bake_dirty:
+		_bake_walls()
 	if need_vp_frame and is_instance_valid(_vp):
 		_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	if need_hud and is_instance_valid(_hud):
@@ -744,6 +757,8 @@ func _sync_scene(_delta: float) -> void:
 	_sync_targets_and_overlays(rec, toks)
 	_sync_points_3d()
 	_sync_bursts_and_swings(rec)
+	if _bake_dirty:
+		_bake_walls()
 	_ensure_overlays()
 
 # ---------- Camera Math & Coordinate Transforms ----------
@@ -1411,9 +1426,14 @@ func _sync_walls(rec: Dictionary) -> void:
 	if sig == _wall_sig:
 		return
 	_wall_sig = sig
+	_bake_dirty = true
+	_bake_parts = {"all": true}
+	var gd: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+	_bake_span = maxf(4.0, ceilf(maxf(float(gd.get("across", 24)), float(gd.get("down", 24))) / 3.0))
 
 	for c in _walls_root.get_children():
-		c.queue_free()
+		if c != _walls_baked:
+			c.queue_free()
 	_wall_entries.clear()
 	_door_boxes.clear()
 	_torch_omni_entries.clear()
@@ -1703,6 +1723,8 @@ func _build_door_segment(parent: Node3D, len_sq: float, h: float, wall_tint: Col
 	var km := SphereMesh.new()
 	km.radius = 0.075 if dm else 0.058
 	km.height = km.radius * 2.0
+	km.radial_segments = 10  # a 6 cm knob: 64 x 32 sides were 2,000 points each
+	km.rings = 5
 	var kmat := StandardMaterial3D.new()
 	kmat.albedo_color = knob_col
 	kmat.emission_enabled = true
@@ -1755,6 +1777,8 @@ func _build_window_segment(parent: Node3D, len_sq: float, h: float, tint: Color,
 			cm.top_radius = 0.022
 			cm.bottom_radius = 0.022
 			cm.height = bar_h
+			cm.radial_segments = 8  # a 2 cm bar (64 sides were 600 points each)
+			cm.rings = 1
 			var cmi := MeshInstance3D.new()
 			cmi.mesh = cm
 			cmi.material_override = bar_mat
@@ -1838,6 +1862,8 @@ func _apply_wall_entry_height(e: Dictionary, target_h: float) -> void:
 	if absf(prev_h - target_h) <= 0.005:
 		return
 	e["cur_h"] = target_h
+	_bake_dirty = true
+	_bake_parts[_bake_part(e)] = true
 	if e.has("slabs"):
 		var slabs: Array = e.slabs
 		for s in slabs:
@@ -1923,6 +1949,234 @@ func _update_cutaway_walls() -> void:
 		var full_h := float(e.get("full_h", WALL_H_FULL))
 		var target_h := minf(WALL_H_LOW, full_h) if cut else full_h
 		_apply_wall_entry_height(e, target_h)
+
+# ---------- The walls as a few meshes ----------
+# Every piece of a wall, door or window is a mesh of its own (a door is about 12), and each was a draw
+# call every frame: the game-night map's 40 walls took about 170, and on Christmas (a Mali-G57) a frame
+# of 500 draws took about 33 ms. The pieces stay as they are (the cutaway, the doors' looks and the
+# checks use them) but out of the camera's sight (layers 0); their meshes are merged by look into one
+# mesh, drawn once per look. Each piece's texture placement (the walls' triplanar mapping, a door's
+# repeat) is written into the merged mesh's UVs, and its colour into its vertex colours, so it looks
+# the same. Merged again when a piece
+# changes: the walls rebuilt, or a wall crossing the cut as the view turns. See-through pieces (the
+# doorways' gold lines) are left as they are: merged, they'd lose their sorting.
+# The part of the map a wall is in: up to 3 x 3 parts, each merged on its own, so a wall crossing
+# the cut as the view turns merges only its part again (all of them: 3 ms a time on the laptop).
+func _bake_part(e: Dictionary) -> String:
+	var m: Vector2 = e.get("mid", Vector2.ZERO)
+	return "%d,%d" % [floori(m.x / _bake_span), floori(m.y / _bake_span)]
+
+func _bake_walls() -> void:
+	var t0 := Time.get_ticks_usec()
+	_bake_dirty = false
+	if bake_off:
+		return
+	bake_runs += 1
+	if not is_instance_valid(_walls_root):
+		return
+	if not is_instance_valid(_walls_baked):
+		_walls_baked = Node3D.new()
+		_walls_baked.name = "WallsBaked"
+		_walls_root.add_child(_walls_baked)
+		_bake_parts = {"all": true}
+	var every := _bake_parts.has("all")
+	var by_part := {}  # part -> its entries
+	for e in _wall_entries:
+		var pk := _bake_part(e)
+		if every or _bake_parts.has(pk):
+			if not by_part.has(pk):
+				by_part[pk] = []
+			by_part[pk].append(e)
+	_bake_parts = {}
+	if every:
+		var keep := by_part.keys().map(func(k): return str(k).replace(",", "_"))
+		for c in _walls_baked.get_children():
+			if not (str(c.name) in keep):
+				_walls_baked.remove_child(c)
+				c.queue_free()
+	var inv := _walls_root.global_transform.affine_inverse()
+	for pk in by_part:
+		var mi_part := _walls_baked.get_node_or_null(pk.replace(",", "_")) as MeshInstance3D
+		if mi_part == null:
+			mi_part = MeshInstance3D.new()
+			mi_part.name = pk.replace(",", "_")
+			_walls_baked.add_child(mi_part)
+		mi_part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if _is_mobile() else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mi_part.mesh = _bake_entries(by_part[pk], inv)
+	bake_us += Time.get_ticks_usec() - t0
+
+# These entries' shown pieces merged into one mesh, a surface per look (null for none); each piece
+# merged is kept out of the camera's sight (layers 0), one that can't be merged is shown as it was.
+func _bake_entries(entries: Array, inv: Transform3D) -> ArrayMesh:
+	var groups := {}  # look -> [its twin, [each piece's arrays]]
+	var order := []
+	for e in entries:
+		var nd = e.get("node")
+		if not is_instance_valid(nd):
+			continue
+		for n in (nd as Node).find_children("*", "MeshInstance3D", true, false):
+			var mi := n as MeshInstance3D
+			if not _shown_in_walls(mi):
+				continue
+			var mat: Material = mi.material_override
+			if mat == null and mi.mesh != null and mi.mesh.get_surface_count() == 1:
+				mat = mi.mesh.surface_get_material(0)
+			var twin := _flat_twin(mat)
+			if twin == null or mi.mesh == null or mi.mesh.get_surface_count() != 1 or mi.transparency > 0.0:
+				if mi.has_meta("cc_baked"):
+					mi.layers = int(mi.get_meta("cc_baked"))
+					mi.remove_meta("cc_baked")
+				continue
+			var look: String = twin.get_meta("cc_look")
+			if not groups.has(look):
+				groups[look] = [twin, []]
+				order.append(look)
+			(groups[look][1] as Array).append(_piece_arrays(mi, mat as BaseMaterial3D, inv * mi.global_transform))
+			if not mi.has_meta("cc_baked"):
+				mi.set_meta("cc_baked", mi.layers)
+			mi.layers = 0
+	if order.is_empty():
+		return null
+	var am := ArrayMesh.new()
+	for look in order:
+		var pv := PackedVector3Array()
+		var pn := PackedVector3Array()
+		var pu := PackedVector2Array()
+		var pc := PackedColorArray()
+		for a in groups[look][1]:
+			pv.append_array(a[0])
+			pn.append_array(a[1])
+			pu.append_array(a[2])
+			pc.append_array(a[3])
+		var arrs := []
+		arrs.resize(Mesh.ARRAY_MAX)
+		arrs[Mesh.ARRAY_VERTEX] = pv
+		arrs[Mesh.ARRAY_NORMAL] = pn
+		arrs[Mesh.ARRAY_TEX_UV] = pu
+		arrs[Mesh.ARRAY_COLOR] = pc
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrs)
+		am.surface_set_material(am.get_surface_count() - 1, groups[look][0])
+	return am
+
+# One piece's triangles in the walls' space, ready to merge: [points, normals, UVs, colours], kept on
+# the piece until its mesh, material or place changes (a wall crossing the cut swaps its box).
+static func _piece_arrays(mi: MeshInstance3D, mat: BaseMaterial3D, xf: Transform3D) -> Array:
+	var key := [mi.mesh.get_rid().get_id(), mat.get_instance_id(), xf]
+	var kept = mi.get_meta("cc_arr") if mi.has_meta("cc_arr") else null
+	if kept is Array and kept[0] == key:
+		return kept[1]
+	var loc := _piece_local(mi.mesh, mat)
+	var out := [xf * (loc[0] as PackedVector3Array), Transform3D(xf.basis.inverse().transposed(), Vector3.ZERO) * (loc[1] as PackedVector3Array), loc[2], loc[3]]
+	mi.set_meta("cc_arr", [key, out])
+	return out
+
+# Shown, counting every holder up to the walls' root (a door's other heights are hidden holders).
+func _shown_in_walls(n: Node) -> bool:
+	while n != null and n != _walls_root:
+		if n is Node3D and not (n as Node3D).visible:
+			return false
+		n = n.get_parent()
+	return n == _walls_root
+
+# The material's twin that takes its texture placement and its colour from the mesh (no triplanar,
+# UV scale 1, offset 0; white, times the mesh's colours), the same one for every material that looks
+# the same but for those (every wall's tint is sampled from the map picture, so each was a look of its
+# own); null for one that can't be merged (see-through, or a feature these pieces don't use).
+static func _flat_twin(mat: Material) -> BaseMaterial3D:
+	if not (mat is BaseMaterial3D):
+		return null
+	if mat.has_meta("cc_flat"):
+		var f = mat.get_meta("cc_flat")
+		return f if f is BaseMaterial3D else null
+	var b := mat as BaseMaterial3D
+	var c := b.albedo_color
+	if b.transparency in [BaseMaterial3D.TRANSPARENCY_ALPHA, BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS] or b.normal_enabled \
+			or b.billboard_mode != BaseMaterial3D.BILLBOARD_DISABLED or b.detail_enabled or b.heightmap_enabled or b.refraction_enabled \
+			or b.rim_enabled or b.clearcoat_enabled or b.ao_enabled or b.subsurf_scatter_enabled or b.backlight_enabled \
+			or b.proximity_fade_enabled or b.distance_fade_mode != BaseMaterial3D.DISTANCE_FADE_DISABLED or b.grow or b.uv1_world_triplanar \
+			or b.vertex_color_use_as_albedo or b.anisotropy_enabled or b.next_pass != null or b.use_point_size or b.fixed_size \
+			or c.r > 1.0 or c.g > 1.0 or c.b > 1.0 or c.r < 0.0 or c.g < 0.0 or c.b < 0.0:
+		b.set_meta("cc_flat", false)
+		return null
+	var look := str([b.albedo_texture, b.roughness, b.metallic, b.metallic_specular, b.emission_enabled, b.emission,
+		b.emission_energy_multiplier, b.emission_operator, b.transparency, b.alpha_scissor_threshold, b.cull_mode, b.shading_mode, b.texture_repeat,
+		b.texture_filter, b.specular_mode, b.diffuse_mode, b.disable_receive_shadows, b.disable_ambient_light, b.disable_fog, b.no_depth_test,
+		b.depth_draw_mode, b.blend_mode, b.metallic_texture, b.roughness_texture, b.emission_texture, b.albedo_texture_force_srgb, b.shadow_to_opacity])
+	var twin: BaseMaterial3D = _flat_twins.get(look)
+	if twin == null:
+		if _flat_twins.size() > 256:
+			_flat_twins.clear()
+		twin = b.duplicate()
+		twin.uv1_triplanar = false
+		twin.uv1_scale = Vector3.ONE
+		twin.uv1_offset = Vector3.ZERO
+		twin.albedo_color = Color.WHITE
+		twin.vertex_color_use_as_albedo = true
+		twin.vertex_color_is_srgb = true  # the colour as the material's own colour is read
+		twin.set_meta("cc_look", look)
+		_flat_twins[look] = twin
+	b.set_meta("cc_flat", twin)
+	return twin
+
+# A piece's mesh in its own space as triangles written out (no index), with its material's colour
+# in the vertex colours and its texture placement in the UVs, as Godot's own shader places it:
+# triplanar (in the mesh's own space) p = vertex * scale + offset, y turned over, each face by its
+# normal's axis (z: p.xy, x: -p.z, p.y, y: p.xz; each checked against Godot's own picture); otherwise
+# UV * scale + offset.
+static func _piece_local(mesh: Mesh, mat: BaseMaterial3D) -> Array:
+	var tri := mat.uv1_triplanar
+	var sc := mat.uv1_scale
+	var off := mat.uv1_offset
+	var col := mat.albedo_color
+	var key := "%d|%s|%s|%s|%s|%s" % [mesh.get_rid().get_id(), tri, sc, off, col, mesh.get_aabb()]
+	if _uv_meshes.has(key):
+		return _uv_meshes[key]
+	if _uv_meshes.size() > 2048:
+		_uv_meshes.clear()
+	var arr := mesh.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL] if arr[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+	var us: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV] if arr[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
+	ns.resize(vs.size())
+	us.resize(vs.size())
+	var place := tri or sc != Vector3.ONE or off != Vector3.ZERO
+	if place:
+		for i in vs.size():
+			if tri:
+				var p := vs[i] * sc + off
+				p.y = -p.y
+				var n := ns[i].abs()
+				if n.z >= n.x and n.z >= n.y:
+					us[i] = Vector2(p.x, p.y)
+				elif n.x >= n.y:
+					us[i] = Vector2(-p.z, p.y)
+				else:
+					us[i] = Vector2(p.x, p.z)
+			else:
+				us[i] = us[i] * Vector2(sc.x, sc.y) + Vector2(off.x, off.y)
+	var idx = arr[Mesh.ARRAY_INDEX]
+	var v2 := vs
+	var n2 := ns
+	var u2 := us
+	if idx is PackedInt32Array and (idx as PackedInt32Array).size() > 0:
+		var ix: PackedInt32Array = idx
+		v2 = PackedVector3Array()
+		n2 = PackedVector3Array()
+		u2 = PackedVector2Array()
+		v2.resize(ix.size())
+		n2.resize(ix.size())
+		u2.resize(ix.size())
+		for i in ix.size():
+			var j := ix[i]
+			v2[i] = vs[j]
+			n2[i] = ns[j]
+			u2[i] = us[j]
+	var cols := PackedColorArray()
+	cols.resize(v2.size())
+	cols.fill(col)
+	var out := [v2, n2, u2, cols]
+	_uv_meshes[key] = out
+	return out
 
 # ---------- Reachable Squares, Opportunity-Attack Risk & Stepping-Stone Path ----------
 

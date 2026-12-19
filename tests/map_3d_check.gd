@@ -886,5 +886,69 @@ func _run() -> void:
 	net.dm = ""
 	net.ch = ch_dm
 
+	# 11. The walls drawn merged (game night's map: its 40 walls were ~170 draw calls a frame, and a frame
+	# of 500 took Christmas's Mali-G57 ~33 ms): every shown wall, door and window piece with a solid look
+	# is out of the camera's sight (layers 0) and in the merged meshes, a surface per look, as many
+	# triangles as the pieces; the doorways' see-through gold lines are left as they were; a cutaway turn
+	# merges again only the parts of the map whose walls changed height. How it looks, merged or not:
+	# tests/render_walls_merge.gd (pixels; needs a window).
+	mv.set_view_mode("iso")
+	await frames(3)
+	v3.set_walls_mode("cutaway")
+	await frames(3)
+	var solid := 0
+	var solid_hidden := 0
+	var tris_pieces := 0
+	var clear_kept := true
+	for e in v3._wall_entries:
+		for mi in (e.node as Node).find_children("*", "MeshInstance3D", true, false):
+			if not v3._shown_in_walls(mi):
+				continue
+			var mt = mi.material_override
+			if mt is BaseMaterial3D and mt.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA:
+				clear_kept = clear_kept and mi.layers != 0
+				continue
+			solid += 1
+			solid_hidden += int(mi.layers == 0)
+			tris_pieces += (MapView3D._piece_local(mi.mesh, mt)[0] as PackedVector3Array).size() / 3
+	var tris_merged := 0
+	var surfaces := 0
+	for part in v3._walls_baked.get_children():
+		if part.mesh != null:
+			for si in part.mesh.get_surface_count():
+				surfaces += 1
+				tris_merged += part.mesh.surface_get_array_len(si) / 3
+	eq("the walls merged: every solid piece out of sight and in the merged meshes (as many triangles), a third fewer surfaces than pieces at least (here 43 in 26: 9 parts of the map), the doorways' see-through lines as they were",
+		[solid > 20, solid_hidden == solid, tris_merged == tris_pieces, surfaces * 3 < solid * 2, clear_kept], [true, true, true, true, true])
+	var parts0 := {}
+	for part in v3._walls_baked.get_children():
+		parts0[str(part.name)] = part.mesh
+	var bakes0: int = v3.bake_runs
+	for k in 12:
+		v3.rotate_by(7.5)
+		await frames(1)
+		if v3.bake_runs > bakes0:
+			break
+	var changed := 0
+	for part in v3._walls_baked.get_children():
+		changed += int(parts0.get(str(part.name)) != part.mesh)
+	eq("a cutaway turn merges again only the parts of the map whose walls changed (%d of %d)" % [changed, parts0.size()], [parts0.size() > 1, v3.bake_runs > bakes0, changed >= 1, changed < parts0.size()], [true, true, true, true])
+	# The texture placement written into the UVs, as Godot's triplanar places it (checked against its
+	# own picture): a 1 x 0.5 x 0.2 box at 0.65 a square, from the floor; its corner (0.5, 0.25, 0.1).
+	var bx := BoxMesh.new()
+	bx.size = Vector3(1.0, 0.5, 0.2)
+	var tm := StandardMaterial3D.new()
+	tm.uv1_triplanar = true
+	tm.uv1_scale = Vector3(0.58, 0.65, 0.58)
+	tm.uv1_offset = Vector3(0.0, 0.1625, 0.0)
+	var loc: Array = MapView3D._piece_local(bx, tm)
+	var got := {}
+	for i in (loc[0] as PackedVector3Array).size():
+		if (loc[0][i] as Vector3).is_equal_approx(Vector3(0.5, 0.25, 0.1)):
+			var nn: Vector3 = loc[1][i]
+			got["top" if nn.y > 0.9 else ("front" if nn.z > 0.9 else ("side" if nn.x > 0.9 else "?"))] = (loc[2][i] as Vector2).snapped(Vector2(0.001, 0.001))
+	var want_uv := {"top": Vector2(0.29, 0.058), "front": Vector2(0.29, -0.325), "side": Vector2(-0.058, -0.325)}
+	ok("a wall's texture placement in its UVs: top x,z; front x,y; side -z,y", got.size() == 3 and want_uv.keys().all(func(k): return got.has(k) and (got[k] as Vector2).is_equal_approx(want_uv[k])), str(got))
+
 	print("map_3d_check: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
