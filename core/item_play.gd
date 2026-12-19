@@ -247,6 +247,20 @@ static func conc_check(ch: Dictionary, conc_now: String) -> Array:
 	_conds_after(ch, gone)
 	return gone.map(func(r): return str(r.name))
 
+# Your turn starts: what lasts "until the start of your next turn" ends (Shield's +5 AC; Duet's night
+# list, 2026-12-19: it counted for the one hit only). core/table_net.gd _buzz_turn. Names ended.
+static func turn_start(ch: Dictionary) -> Array:
+	var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and spell_fx(r).get("until_turn", false))
+	if gone.is_empty():
+		return []
+	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	_conds_after(ch, gone)
+	return gone.map(func(r): return str(r.name))
+
+# Shield is up on you: no damage from Magic Missile (both years).
+static func shielded(ch: Dictionary) -> bool:
+	return records(ch).any(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == "Shield")
+
 # Temporary hit points at the start of your turn (Heroism: the caster's spellcasting modifier).
 static func turn_temp(ch: Dictionary) -> int:
 	var n := 0
@@ -401,6 +415,10 @@ static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
 			return false
 		if str(r.get("fight", "")) != "":
 			if str(r.fight) == fight_id:
+				# Until the start of your next turn (Shield): turn_start ends it; a round more here only in
+				# case this device missed its turn's start.
+				if str(r.get("kind", "")) == "spell" and spell_fx(r).get("until_turn", false):
+					n += 1
 				return round >= 0 and round - int(r.get("round", 0)) >= n
 			# Its fight is over (or another one is on): gone; with no fight to be seen (a phone off the
 			# table for a moment), after an hour.

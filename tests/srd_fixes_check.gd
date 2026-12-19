@@ -903,6 +903,149 @@ func _run() -> void:
 	var dg_back: bool = rnet.dodging()
 	Play.damage(dg, int(Rules.compute(dg).hitPoints.current))
 	ok("Dodge: on; off while Paralyzed or Grappled; on again; off at 0 HP", dg_on and not dg_par and not dg_gr and dg_back and not rnet.dodging(), [dg_on, dg_par, dg_gr, dg_back])
+	# --- Duet's night list, 2026-12-19 ---
+	# 1. 2024's Fighter: Two Extra Attacks (11) is three attacks, Three Extra Attacks (20) four.
+	var F19 = load("res://core/fight.gd")
+	var ka: Array = [F19.turn_kit({"features": [{"name": "Extra Attack"}, {"name": "Two Extra Attacks"}]}, {}).attacks,
+		F19.turn_kit({"features": [{"name": "Extra Attack"}, {"name": "Two Extra Attacks"}, {"name": "Three Extra Attacks"}]}, {}).attacks,
+		F19.turn_kit({"features": [{"name": "Extra Attack (2)"}]}, {}).attacks]
+	ok("2024 Fighter 11: 3 attacks, 20: 4; 2014's Extra Attack (2): 3", ka == [3, 4, 3], ka)
+	# 6. 2024: Rage marked as a long-rest use (a PDF's) still comes back one on a short rest; 2014 not.
+	var rage24 := _pc("2024", "Barbarian", 5, {"resources": [{"name": "Rage", "max": 3, "used": 2, "reset": "long"}]})
+	var rage14 := _pc("2014", "Barbarian", 5, {"resources": [{"name": "Rage", "max": 3, "used": 2, "reset": "long"}]})
+	Play.short_rest(rage24)
+	Play.short_rest(rage14)
+	ok("short rest: 2024's long-marked Rage 2 → 1 used; 2014's stays 2", [int(rage24.resources[0].used), int(rage14.resources[0].used)] == [1, 2], [rage24.resources, rage14.resources])
+	# 4. Dueling: +2 with a one-handed melee weapon, not a Two-Handed one; Great Weapon Fighting's dice.
+	var LS := {"name": "Longsword", "equipped": true, "weapon": {"category": "martial", "attack": "melee", "damage": "1d8", "damageType": "slashing", "properties": ["Versatile"], "baseType": "Longsword", "versatile": "1d10"}}
+	var GS := {"name": "Greatsword", "equipped": true, "weapon": {"category": "martial", "attack": "melee", "damage": "2d6", "damageType": "slashing", "properties": ["Heavy", "Two-Handed"], "baseType": "Greatsword"}}
+	var du := _pc("2014", "Fighter", 1, {"features": [{"name": "Fighting Style"}, {"name": "Dueling", "kind": "option"}], "items": [LS.duplicate(true), GS.duplicate(true)]})
+	var dua := {}
+	for a in Rules.compute(du).attacks:
+		dua[str(a.name)] = a
+	ok("Dueling, STR 16: Longsword 1d8+5, Greatsword (Two-Handed) 2d6+3", str(dua.Longsword.damage).begins_with("1d8+5 ") and str(dua.Greatsword.damage).begins_with("2d6+3 "), [dua.Longsword.damage, dua.Greatsword.damage])
+	var gwf24 := _pc("2024", "Fighter", 1, {"features": [{"name": "Great Weapon Fighting"}], "items": [GS.duplicate(true), LS.duplicate(true)]})
+	var gwa := {}
+	for a in Rules.compute(gwf24).attacks:
+		gwa[str(a.name)] = a
+	ok("Great Weapon Fighting: on the Greatsword (2024), not the Longsword's one-handed line", str(gwa.Greatsword.get("gwf", "")) == "2024" and not gwa.Longsword.has("gwf"), [gwa.Greatsword, gwa.Longsword])
+	ok("gwf_die: 2024 a 1 counts as 3; 2014 a 2 rolled again; a 5 stays; none without it",
+		Play.gwf_die(1, 6, "2024") == [3, "1→3"] and str(Play.gwf_die(2, 6, "2014")[1]).begins_with("2→") and Play.gwf_die(5, 6, "2024") == [5, "5"] and Play.gwf_die(1, 6, "") == [1, "1"])
+	var gsh = load("res://ui/sheet.gd").new().setup(gwf24)
+	var low := 99
+	for k in 40:
+		var dr: Array = await gsh._damage_roll(gwa.Greatsword, false)
+		low = mini(low, int(dr[1]))
+	ok("the sheet's Greatsword damage with 2024's GWF: never under 3 + 3 + 3 = 9 in 40 rolls", low >= 9, low)
+	gsh.free()
+	# 2. Shield: +5 AC until the start of your next turn, and no damage from Magic Missile.
+	var IP19 = load("res://core/item_play.gd")
+	var R19 = load("res://core/reactions.gd")
+	var wiz19 := _pc("2014", "Wizard", 5)
+	var wac := int(Rules.compute(wiz19).armorClass.total)
+	rnet.ch = wiz19
+	rnet.role = "guest"
+	rnet._dm = "dmdev"
+	var wf: Dictionary = Fight.start([{"id": "a", "name": "Wren", "owner": rnet.device_id()}, {"id": "b", "name": "Goblin", "art": "goblin"}], rnet.device_id())
+	Fight.set_init(wf, "a", 18, 14)
+	Fight.set_init(wf, "b", 1, 1)
+	Fight.next(wf)
+	rnet.fight = wf
+	rnet.turn = {}
+	rnet._buzz_turn()  # my turn, round 1
+	Fight.next(wf)  # the goblin's: it attacks, Shield
+	var shr: Dictionary = R19.use(wiz19, {"name": "Shield", "effect": "shield", "kind": "feature"}, {"roll": wac + 2, "from": "Goblin"})
+	ok("Shield: this hit misses, and AC + 5 stays on the sheet", shr.misses == true and int(Rules.compute(wiz19).armorClass.total) == wac + 5, [shr, Rules.compute(wiz19).armorClass.total])
+	var shr2: Dictionary = R19.use(wiz19, {"name": "Shield", "effect": "shield", "kind": "feature"}, {"roll": wac + 2, "from": "Goblin"})
+	ok("…a second look counts from the AC without it (AC %d → %d)" % [wac, wac + 5], int(shr2.ac) == wac and int(shr2.new_ac) == wac + 5, shr2)
+	IP19.prune(wiz19, str(wf.id), int(wf.round))
+	ok("…still on after the round's look", IP19.shielded(wiz19))
+	var hpw := int(Rules.compute(wiz19).hitPoints.current)
+	rnet.take_hit({"id": "mm1", "from": "Magic Missile", "attack": "", "dmg": 7, "type": "force"})
+	ok("…Magic Missile does no damage while it's up", int(Rules.compute(wiz19).hitPoints.current) == hpw, [hpw, Rules.compute(wiz19).hitPoints.current])
+	Fight.next(wf)  # round 2: mine
+	IP19.prune(wiz19, str(wf.id), int(wf.round))
+	ok("…a new round alone doesn't end it", IP19.shielded(wiz19))
+	rnet._buzz_turn()
+	ok("…gone as my turn starts: AC back to %d" % wac, not IP19.shielded(wiz19) and int(Rules.compute(wiz19).armorClass.total) == wac, Rules.compute(wiz19).armorClass.total)
+	# Shield is offered against Magic Missile (the DM's Hurt named so), not against another Hurt.
+	var wizmm := _pc("2014", "Wizard", 5, {"spells": [{"name": "Shield", "level": 1, "castingTime": "1 Reaction", "prepared": true, "uses": {"max": 1, "used": 0}}]})
+	var offer := func(h: Dictionary) -> bool: return R19.for_hit(wizmm, "force", h).any(func(x): return x.name == "Shield")
+	ok("Shield offered against Magic Missile, not a trap's Hurt", offer.call({"attack": "", "from": "Magic Missile", "dmg": 7}) and not offer.call({"attack": "", "from": "The DM", "dmg": 7}))
+	var mmr: Dictionary = R19.use(wizmm, {"name": "Shield", "effect": "shield", "kind": "feature"}, {"attack": "", "from": "Magic Missile", "dmg": 7})
+	ok("…and it takes the damage away (the DM's Undo)", mmr.misses == true, mmr)
+	# 3. Spells in one turn.
+	var sb := func(year: String, done: Array, sp: Dictionary) -> bool: return F19.spell_block(year, done, F19.spell_info(sp)) == ""
+	var HW := {"name": "Healing Word", "level": 1, "castingTime": "1 Bonus Action"}
+	var FB := {"name": "Fireball", "level": 3, "castingTime": "1 Action"}
+	var FBOLT := {"name": "Fire Bolt", "level": 0, "castingTime": "1 Action"}
+	var SW := {"name": "Shillelagh", "level": 0, "castingTime": "1 Bonus Action"}
+	var hw_done := [F19.spell_info(HW).merged({"slot": true})]
+	var fb_done := [F19.spell_info(FB).merged({"slot": true})]
+	ok("2014: Healing Word, then Fireball: no; then Fire Bolt: yes", not sb.call("2014", hw_done, FB) and sb.call("2014", hw_done, FBOLT))
+	ok("2014: Fireball, then Healing Word: no; Fire Bolt, then Healing Word: yes", not sb.call("2014", fb_done, HW) and sb.call("2014", [F19.spell_info(FBOLT)], HW))
+	ok("2014: Shillelagh (a bonus cantrip), then Fire Bolt: yes; then Fireball: no", sb.call("2014", [F19.spell_info(SW)], FBOLT) and not sb.call("2014", [F19.spell_info(SW)], FB))
+	ok("2014: two action spells (Action Surge): yes", sb.call("2014", fb_done, FB))
+	ok("2024: Fireball, then Healing Word with a slot: no; Fire Bolt: yes; a free use: yes",
+		not sb.call("2024", fb_done, HW) and sb.call("2024", fb_done, FBOLT) and sb.call("2024", fb_done, HW.merged({"uses": {"max": 1, "used": 0}})))
+	ok("2024: Healing Word, then Fireball with a slot (Action Surge): no; with none spent yet: yes", not sb.call("2024", hw_done, FB) and sb.call("2024", [], FB))
+	# Through the turn lock: a 2014 cleric after Healing Word, Fireball's button says why.
+	var cl := _pc("2014", "Cleric", 5)
+	rnet.ch = cl
+	rnet.turn = {}
+	var clf: Dictionary = Fight.start([{"id": "a", "name": "Wren", "owner": rnet.device_id()}, {"id": "b", "name": "Goblin", "art": "goblin"}], rnet.device_id())
+	Fight.set_init(clf, "a", 18, 14)
+	Fight.set_init(clf, "b", 1, 1)
+	Fight.next(clf)
+	rnet.fight = clf
+	rnet.my_turn()
+	ok("the lock: Fireball allowed before any spell", rnet.act_block("cast", 0, {"spell": FB}) == "", rnet.act_block("cast", 0, {"spell": FB}))
+	rnet.turn_use("bonus", "Bonus: Healing Word")
+	rnet.spell_cast(F19.spell_info(HW).merged({"slot": true}))
+	ok("…after Healing Word: Fireball locked, Fire Bolt not", rnet.act_block("cast", 0, {"spell": FB}).contains("bonus-action spell") and rnet.act_block("cast", 0, {"spell": FBOLT}) == "", [rnet.act_block("cast", 0, {"spell": FB}), rnet.act_block("cast", 0, {"spell": FBOLT})])
+	# 5. Aura of Protection: the paladin's [bonus, feet]; the allies in it get it on every save.
+	var E19 = load("res://core/effects.gd")
+	var TN = load("res://core/table_net.gd")
+	var pal := _pc("2014", "Paladin", 6, {"features": [{"name": "Aura of Protection"}]})
+	pal.abilities.cha.base = 16
+	var pal18 := _pc("2024", "Paladin", 18, {"features": [{"name": "Aura of Protection"}, {"name": "Aura Expansion"}]})
+	pal18.abilities.cha.base = 8
+	ok("aura_of: CHA 16 → [3, 10]; 2024 level 18, CHA 8 → [1, 30] (at least +1); none without it",
+		E19.aura_of(pal) == [3, 10] and E19.aura_of(pal18) == [1, 30] and E19.aura_of(_pc("2014", "Fighter", 6)) == [], [E19.aura_of(pal), E19.aura_of(pal18)])
+	Play.set_condition(pal, "Stunned", true)
+	Play.set_condition(pal18, "Stunned", true)
+	ok("Stunned: 2014's still on (conscious), 2024's off (Incapacitated)", E19.aura_of(pal) == [3, 10] and E19.aura_of(pal18) == [], [E19.aura_of(pal), E19.aura_of(pal18)])
+	Play.set_condition(pal, "Stunned", false)
+	Play.set_condition(pal18, "Stunned", false)
+	Play.damage(pal, int(Rules.compute(pal).hitPoints.current))
+	ok("down at 0 HP: off", E19.aura_of(pal) == [], E19.aura_of(pal))
+	var me_tk := {"id": "m", "name": "Wren", "c": 0, "r": 0}
+	var at := func(c: int, aura: Array, name := "Gareth") -> Dictionary: return {"id": name, "name": name, "c": c, "r": 0, "aura": aura}
+	ok("aura_from: 10 ft away (2 squares) in it, 15 ft not; the best of two; a paladin in another's gets only the more",
+		TN.aura_from([me_tk, at.call(2, [3, 10])], me_tk, 5) == {"n": 3, "by": "Gareth"} and TN.aura_from([me_tk, at.call(3, [3, 10])], me_tk, 5).is_empty()
+		and int(TN.aura_from([me_tk, at.call(1, [2, 10], "A"), at.call(2, [4, 10], "B")], me_tk, 5).get("n", 0)) == 4
+		and int(TN.aura_from([me_tk, at.call(1, [4, 10])], me_tk, 5, 3).get("n", 0)) == 1 and TN.aura_from([me_tk, at.call(1, [3, 10])], me_tk, 5, 3).is_empty())
+	var tok_a := {}
+	TN._set_aura(tok_a, [50, 99])
+	var tok_b := {"aura": [3, 10]}
+	TN._set_aura(tok_b, [])
+	ok("a token's aura from a device: kept within 1–10 and 10 or 30 ft; none taken off", tok_a.aura == [10, 30] and not tok_b.has("aura"), [tok_a, tok_b])
+	var ally := _pc("2014", "Rogue", 5)
+	var sv0 := int(Rules.compute(ally).saves.wis.total)
+	rnet.ch = ally
+	rnet._aura_put({"n": 3, "by": "Gareth"})
+	var sv1: Dictionary = Rules.compute(ally).saves.wis
+	ok("in Gareth's aura: every save +3, said where from", int(sv1.total) == sv0 + 3 and str(sv1.parts).contains("Aura of Protection, Gareth"), sv1)
+	var ads := {}
+	for k in 60:
+		Play.damage(ally, 999)
+		Play.set_death_saves(ally, 0, 0)
+		ads = await load("res://ui/death_saves.gd").roll(self, {}, ally, false, Callable())
+		if int(ads.get("d", 0)) > 1 and int(ads.get("d", 0)) < 20:
+			break
+	ok("a death save in the aura: + 3 Aura of Protection", str(ads.get("said", "")).contains("+ 3 Aura of Protection"), ads)
+	rnet._aura_put({})
+	ok("out of it: gone from the saves", int(Rules.compute(ally).saves.wis.total) == sv0 and not ally.state.has("aura"))
 	rnet.fight = {}
 	rnet.turn = {}
 	rnet.ch = {}

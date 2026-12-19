@@ -2339,8 +2339,9 @@ func _damage_roll(a: Dictionary, crit: bool) -> Array:
 	var sum := bonus
 	for i in n:
 		var r := randi_range(1, die)
-		rolls.append(str(r))
-		sum += r
+		var g: Array = Play.gwf_die(r, die, str(a.get("gwf", "")))  # Great Weapon Fighting (core/engine.gd)
+		rolls.append(str(g[1]))
+		sum += int(g[0])
 	var txt := "%dd%d (%s)" % [n, die, ", ".join(rolls)]
 	if bonus != 0:
 		txt += " %s %d" % ["+" if bonus > 0 else "−", absi(bonus)]
@@ -3183,7 +3184,7 @@ func _spell_button(i: int) -> Control:
 			var d20 := K.icon("d20", t.accent, 14)
 			b = K.P(t.roll_btn, K.HB(4, [d20, K.L(U.signed(sp.computed.toHit), t.fn, 15, t.text)]), [8, 5, 8, 5])
 			K.on_tap(b, _cast.bind(i, -1))
-			_lockable(b, _cast_kind(sp), d20)
+			_lockable(b, _cast_kind(sp), d20, 0, {"spell": sp})
 		elif str(sp.name) == "Spare the Dying":
 			# Who's down, and in reach (ui/turn_ui.gd spare_the_dying): outside a fight too, where
 			# there's no Action list (seen on the phone, 2026-12-15: the row had no button).
@@ -3191,7 +3192,7 @@ func _spell_button(i: int) -> Control:
 			spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b = K.P(t.roll_btn, K.HB(4, [spot, K.expand(K.L("Cast", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER))]), [8, 6, 8, 6])
 			K.on_tap(b, _cast.bind(i, -1))
-			_lockable(b, _cast_kind(sp), spot)
+			_lockable(b, _cast_kind(sp), spot, 0, {"spell": sp})
 		else:
 			b = Control.new()
 			b.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3204,7 +3205,7 @@ func _spell_button(i: int) -> Control:
 		spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b = K.P(t.roll_btn if ready else t.chip, K.HB(4, [spot, K.expand(K.L("Cast", t.fb, 14, t.accent if ready else t.text2, HORIZONTAL_ALIGNMENT_CENTER))]), [8, 6, 8, 6])
 		K.on_tap(b, _quick_cast.bind(i))
-		_lockable(b, _cast_kind(sp), spot)
+		_lockable(b, _cast_kind(sp), spot, 0, {"spell": sp})
 	b.custom_minimum_size.x = 64 * K.S
 	return b
 
@@ -3575,7 +3576,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if int(sp.level) > 0 and not sp.prepared:
 		_toast(sp.name, "Not prepared. Prepare it in the spellbook first.", "")
 		return
-	if _blocked(_cast_kind(sp)):
+	if _blocked(_cast_kind(sp), 0, {"spell": sp}):  # the one-spell rules too (core/fight.gd spell_block)
 		return
 	if Effects.no_casting(ch) != "":
 		_toast(sp.name, Effects.no_casting(ch), "")
@@ -3666,8 +3667,10 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 					_toast(sp.name, why + " It isn't cast.", "")
 					return
 				break
+	var cast_info: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[i])  # before the cast spends its use (core/fight.gd)
 	var got := Play.cast(ch, i, at_level)
 	var spent: Dictionary = Play.last_spent.duplicate()  # given back if the DM takes the heal back
+	cast_info["slot"] = str(spent.get("key", "")) != ""  # a slot was spent (2024: one a turn)
 	if got < 0:
 		var what := "uses" if ch.spells[i].get("uses") is Dictionary else ("level %d slots" % at_level if at_level > 0 else "slots")
 		_toast(sp.name, "No %s left. A rest brings them back." % what, "")
@@ -3696,6 +3699,8 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			netc.turn_use("action", str(sp.name))
 			if not netc.turn.is_empty():
 				netc.turn["rolls"] = int(netc.turn.get("rolls", 0)) + 1
+		if netc.is_my_turn():
+			netc.spell_cast(cast_info)  # the one-spell rules (core/fight.gd spell_block)
 	# Damage of a type you pick (Chromatic Orb, Dragon's Breath): asked first, your last pick first
 	# (the user's pick A, 2026-12-08). The pick goes with the roll and to the DM.
 	var picks = U.dg(ch.spells[i], "damage").get("choose")

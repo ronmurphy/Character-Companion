@@ -44,6 +44,11 @@ static func active_modifiers(ch: Dictionary) -> Array:
 			c["from"] = it.get("name")
 			out.append(c)
 	out.append_array(ItemPlay.mods(ch))  # items switched on and potions drunk, while they last (core/item_play.gd)
+	# A paladin's Aura of Protection while you're in it, as the table last saw (core/table_net.gd
+	# _aura_check): their bonus on every save.
+	var au = U.dg(ch, "state").get("aura")
+	if au is Dictionary and int(U.num(au.get("n"))) > 0:
+		out.append({"type": "bonus", "subType": "saving-throws", "value": int(U.num(au.n)), "from": "Aura of Protection, %s" % str(au.get("by", "a paladin"))})
 	return out
 
 class Ctx:
@@ -474,7 +479,21 @@ static func compute(ch: Dictionary) -> Dictionary:
 				dmg_bonus += x.mval(m)
 		if ab == "str" and w.get("attack") != "ranged":
 			dmg_bonus += Effects.melee_bonus(ch)  # raging
+		# Fighting styles (both years; Duet's night list, 2026-12-19: neither counted). Dueling: +2 damage
+		# with a melee weapon held in one hand (not a Two-Handed one); the app can't see the other hand,
+		# so it counts on the weapon's own line and not on the off-hand attack below (two weapons).
+		# Great Weapon Fighting: a Two-Handed melee weapon's damage dice (2014: a 1 or 2 rerolled once;
+		# 2024: a 1 or 2 counts as a 3), in ui/sheet.gd _damage_roll. A Versatile weapon's line is its
+		# one-handed damage, so it gets Dueling, not Great Weapon Fighting.
+		var melee: bool = w.get("attack") != "ranged"
+		var duel := 2 if melee and not ("Two-Handed" in props) and Effects.has_feature(ch, "Dueling") else 0
+		dmg_bonus += duel
+		var gwf: bool = melee and "Two-Handed" in props and Effects.has_feature(ch, "Great Weapon Fighting")
 		var notes: Array = [U.title(w.get("category"))] + props
+		if duel:
+			notes.append("Dueling +2 (one weapon in hand)")
+		if gwf:
+			notes.append("Great Weapon Fighting (%s)" % ("1s and 2s count as 3" if Edition.is_2024(ch) else "1s and 2s rolled again"))
 		if (U.truthy(w.get("range")) and w.get("attack") == "ranged") or "Thrown" in props:
 			notes.append("Range (%s/%s)" % [U.ns(w.get("range")), U.ns(w.get("longRange"))])
 		if U.truthy(w.get("versatile")):
@@ -487,6 +506,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 			"damage": str(U.orv(w.get("damage"), "")) + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), "")),
 			"notes": ", ".join(notes)}
 		atk["ab"] = ab  # the ability it attacks with (Reckless Attack: Strength; ui/sheet.gd _hit_roll)
+		if gwf:
+			atk["gwf"] = "2024" if Edition.is_2024(ch) else "2014"
 		if w.get("attack") == "ranged":
 			atk["ranged"] = true  # a ranged weapon (a thrown one is ranged only when thrown: ui/sheet.gd _target_fx)
 		# Heavy: 2014, a Small creature has disadvantage with it; 2024, a melee one without Strength 13,
@@ -515,7 +536,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		# core/bonus.gd): its damage without the ability modifier, unless that's negative or the
 		# Two-Weapon Fighting style adds it.
 		if "Light" in props and w.get("attack") != "ranged":
-			var off: float = dmg_bonus - (x.am(ab) if x.am(ab) > 0 and not Effects.has_feature(ch, "Two-Weapon Fighting") else 0)
+			var off: float = dmg_bonus - duel - (x.am(ab) if x.am(ab) > 0 and not Effects.has_feature(ch, "Two-Weapon Fighting") else 0)
 			atk["offhand"] = str(U.orv(w.get("damage"), "")) + (U.signed(off) if off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 			atk["qty"] = maxi(1, int(U.num(it.get("quantity"))))  # two daggers in one entry are two weapons
 		attacks.append(atk)

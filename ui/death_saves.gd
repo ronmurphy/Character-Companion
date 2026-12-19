@@ -82,6 +82,9 @@ static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, sav
 			note += " −%d for %s, taken off already." % [int(dr.minus), str(dr.minus_why)]
 		if load("res://core/item_play.gd").bless(ch) != "":
 			note += " Blessed: the app adds a d4."
+		var au0 = ch.get("state", {}).get("aura") if ch.get("state") is Dictionary else null
+		if au0 is Dictionary and int(au0.get("n", 0)) > 0:
+			note += " In %s's Aura of Protection: the app adds %d." % [str(au0.get("by", "a paladin")), int(au0.n)]
 		var r: Dictionary = await RollPad.ask(tree, t, "Death save", "d20", -int(dr.minus), note)
 		if r.has("n"):
 			d = int(r.n)
@@ -96,7 +99,12 @@ static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, sav
 		d = int(dr.d)
 	# Bless: +1d4 (the app's die, for real dice too: the note says so).
 	var b4 := randi_range(1, 4) if load("res://core/item_play.gd").bless(ch) != "" else 0
-	var out := Play.death_save(ch, d, int(dr.minus), str(dr.minus_why), b4)
+	# A paladin's Aura of Protection while you're in it (core/table_net.gd _aura_check): a death save
+	# is a saving throw (Duet's night list, 2026-12-19).
+	var au = ch.get("state", {}).get("aura") if ch.get("state") is Dictionary else null
+	var an: int = int(au.get("n", 0)) if au is Dictionary else 0
+	var why := " and ".join((["Bless"] if b4 > 0 else []) + (["Aura of Protection"] if an > 0 else []))
+	var out := Play.death_save(ch, d, int(dr.minus), str(dr.minus_why), b4 + an, why if why != "" else "Bless")
 	if str(dr.line) != "" and not own:
 		out["said"] = str(dr.line) + ". " + str(out.said)
 	out["real"] = own

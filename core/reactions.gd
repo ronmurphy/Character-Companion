@@ -9,10 +9,13 @@ const U := preload("res://core/util.gd")
 const Play := preload("res://core/play.gd")
 const Rules := preload("res://core/engine.gd")
 const Effects := preload("res://core/effects.gd")
+const ItemPlay := preload("res://core/item_play.gd")
 
 # What each known reaction does. effect:
 #   rebuke: damage back at the attacker, a save for half (dice: at the lowest level; up: per level above)
-#   shield: +5 AC against the attack, which may now miss (the DM undoes the damage)
+#   shield: +5 AC against the attack, which may now miss (the DM undoes the damage), and on the
+#     caster until the start of their next turn (core/item_play.gd turn_start); no damage from
+#     Magic Missile (it's offered against one too)
 #   halve: half the damage (the DM gives the rest back)
 #   tell: the DM is told, with a roll when there is one
 const KNOWN := {
@@ -45,6 +48,11 @@ static func _hit_words(text: String) -> bool:
 # offered against a dragon's Poison Breath).
 const ATTACK_ONLY := ["Shield", "Uncanny Dodge", "Deflect Missiles", "Deflect Attacks", "Parry", "Warding Flare", "Defensive Duelist"]
 
+# The hit is Magic Missile: a player's (its attack's name) or the DM's Hurt with "Magic Missile"
+# typed as what it is (its from). Shield is taken against it too (both years).
+static func magic_missile(h: Dictionary) -> bool:
+	return "magic missile" in (str(h.get("attack", "")) + " " + str(h.get("from", ""))).to_lower()
+
 # h: the hit, when known: a save (save_ab) rules out ATTACK_ONLY; the DM's call for a save that isn't
 # a monster's (a trap, a fall: ask without from_card) has no creature to rebuke.
 static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
@@ -66,7 +74,8 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	# Shield's +5 AC can't turn this hit into a miss: a crit, or the roll beats the AC by 5 or more.
 	var roll := int(h.get("roll", 0))
 	var ac := int(h.get("ac", 0))
-	var shield_late: bool = h.get("crit", false) == true or (roll > 0 and ac > 0 and roll >= ac + 5)
+	var mm := magic_missile(h)
+	var shield_late: bool = not mm and (h.get("crit", false) == true or (roll > 0 and ac > 0 and roll >= ac + 5))
 	var spells: Array = U.ag(ch, "spells") if Effects.no_casting(ch) == "" else []  # raging: no spells
 	for i in spells.size():
 		var sp: Dictionary = spells[i]
@@ -78,7 +87,7 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 		var k: Dictionary = KNOWN.get(name, {})
 		if k.is_empty() and not _hit_words(str(sp.get("description", ""))):
 			continue
-		if k.get("effect", "") == "skip" or not _type_ok(k, dmg_type) or (save and name in ATTACK_ONLY) or (no_creature and k.get("effect", "") == "rebuke") or (shield_late and k.get("effect", "") == "shield"):
+		if k.get("effect", "") == "skip" or not _type_ok(k, dmg_type) or (save and name in ATTACK_ONLY and not (mm and name == "Shield")) or (no_creature and k.get("effect", "") == "rebuke") or (shield_late and k.get("effect", "") == "shield"):
 			continue
 		var lv := Play.quick_level(ch, i)
 		if lv < 0:
@@ -176,12 +185,22 @@ static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 			out.merge({"dmg": int(roll.total), "type": r.type, "dc": dc, "save": r.save, "dice": str(roll.text), "target": str(hit.get("from", "")), "target_id": str(hit.get("from_id", ""))})
 			out.lines = ["→ %s · DC %d %s save" % [hit.get("from", "the attacker"), dc, r.save], "%d %s · %s · half on a save" % [int(roll.total), r.type, roll.text]]
 		"shield":
-			var ac := int(c.armorClass.total)
+			var ac := int(c.armorClass.total) - (5 if ItemPlay.shielded(ch) else 0)  # one up already: its +5 isn't the base
 			var roll := int(hit.get("roll", 0))
 			out["ac"] = ac
 			out["new_ac"] = ac + 5
 			out["misses"] = roll > 0 and roll < ac + 5 and not hit.get("crit", false)
 			out.lines = ["AC %d → %d" % [ac, ac + 5] + ((" · %s rolled %d: %s" % [hit.get("from", "it"), roll, "it misses" if out.misses else "it still hits"]) if roll > 0 else "")]
+			if magic_missile(hit):
+				out.misses = true  # the DM's card: Undo the damage
+				out.lines = ["AC %d → %d · no damage from Magic Missile" % [ac, ac + 5]]
+			out.lines.append("Until the start of your next turn")
+			# On the caster until their next turn starts, against every attack (Duet's night list,
+			# 2026-12-19: only the triggering hit had it). The fight joins it at its next look
+			# (core/item_play.gd prune); the DM's card reads the AC from the synced sheet.
+			if str(r.name) == "Shield":
+				ItemPlay.add_spell(ch, {"name": "Shield", "level": int(r.get("level", 1)), "from": "", "by": "", "conc": "",
+					"at": int(Time.get_unix_time_from_system()), "fight": "", "round": 0, "rounds": 1, "hours": 0.0})
 		"halve":
 			var taken := int(hit.get("taken", hit.get("dmg", 0)))
 			out["back"] = taken - taken / 2

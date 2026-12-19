@@ -40,6 +40,8 @@ const Buzz := preload("res://core/buzz.gd")
 const Walls := preload("res://core/walls.gd")
 const Edition := preload("res://core/edition.gd")
 const Monsters := preload("res://core/monsters.gd")
+const U := preload("res://core/util.gd")
+const Eff := preload("res://core/effects.gd")
 const AB_WORD := {"str": "Strength", "dex": "Dexterity", "con": "Constitution", "int": "Intelligence", "wis": "Wisdom", "cha": "Charisma"}
 
 signal changed  # the table's state changed: redraw the Play together sheet and the bar
@@ -1488,6 +1490,10 @@ func take_hit(h: Dictionary) -> void:
 				h["save_said"] = str(h.save_said) + " (now %s)" % cf.to_lower()
 		if made:
 			dmg = dmg / 2 if h.get("half", true) else 0
+	# Shield up (cast as a reaction, until your next turn): no damage from Magic Missile (both years).
+	if dmg > 0 and load("res://core/reactions.gd").magic_missile(h) and load("res://core/item_play.gd").shielded(ch):
+		dmg = 0
+		note = "Shield: no damage from Magic Missile"
 	# Immunity, a cut by a roll (2024's Ring of Warmth), resistance (2014's Armor of Invulnerability
 	# against a hit that isn't magic), vulnerability: core/play.gd after_defenses, as the HP pad has it.
 	var ad: Array = Play.after_defenses(ch, dmg, ty, h.get("magic", false) == true)
@@ -2579,6 +2585,10 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 	var acts := attack_acts(tu)
 	var allowed := attacks_allowed() if n <= 0 else n * acts + more
 	var surge: bool = tu.get("surge", false)
+	# The spells already cast this turn (core/fight.gd spell_block): the spell tapped comes as a.spell.
+	var sb := ""
+	if kind in ["cast", "bonus", "turn"] and a.get("spell") is Dictionary:
+		sb = Fight.spell_block(Edition.of(ch) if ch is Dictionary else "2014", tu.get("spells", []) if tu.get("spells") is Array else [], Fight.spell_info(a.spell))
 	match kind:
 		"attack":
 			var cw := _cantrip_block(tu, used, more, a)
@@ -2601,7 +2611,7 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 		"bonus":
 			if tu.get("bonus", false):
 				return "Your bonus action is used."
-	return ""
+	return sb
 
 const CANTRIP_WHOLE := "A cantrip takes your whole action, so it can't be one of the Attack action's swings."
 
@@ -3811,6 +3821,15 @@ func turn_use(kind: String, what := "") -> void:
 		tu.did.append(what)
 	turn_changed.emit()
 
+# A spell cast on my turn, for the one-spell rules (core/fight.gd spell_info; slot: a slot was spent).
+func spell_cast(info: Dictionary) -> void:
+	var tu := my_turn()
+	if tu.is_empty():
+		return
+	if not (tu.get("spells") is Array):
+		tu["spells"] = []
+	tu.spells.append(info)
+
 func turn_moved(squares: int, feet: int) -> void:
 	var tu := my_turn()
 	if tu.is_empty():
@@ -3906,7 +3925,9 @@ func _buzz_turn() -> void:
 		_turn_ms = Time.get_ticks_msec()
 		# Heroism on you: temporary hit points at the start of your turn (core/item_play.gd).
 		var tt: int = load("res://core/item_play.gd").turn_temp(ch)
-		if tt > 0 and load("res://core/play.gd").give_temp(ch, tt):
+		# Shield's +5 AC ends as your turn starts (core/item_play.gd turn_start).
+		var ended: Array = load("res://core/item_play.gd").turn_start(ch)
+		if (tt > 0 and load("res://core/play.gd").give_temp(ch, tt)) or ended.size():
 			_saved()
 			if is_inside_tree():
 				get_tree().call_group("cc_sheets", "outside_hit", 0)
@@ -4126,7 +4147,58 @@ static func _remember(device: String, who: String) -> void:
 # ds: down, stable or dead at 0 HP (core/play.gd death_state), for every map between fights too.
 func _me_now() -> Dictionary:
 	var pp: String = load("res://core/portraits.gd").path_for(str(ch.get("id", "")))
-	return {"frame": my_frame(ch), "pic_at": FileAccess.get_modified_time(pp) if FileAccess.file_exists(pp) else 0, "ds": my_down()}
+	return {"frame": my_frame(ch), "pic_at": FileAccess.get_modified_time(pp) if FileAccess.file_exists(pp) else 0, "ds": my_down(),
+		"aura": [] if ch.is_empty() or is_dm_profile(ch) else Eff.aura_of(ch)}
+
+# ---------- Aura of Protection (Duet's night list, 2026-12-19) ----------
+# A paladin's device puts its aura ([bonus, feet], core/effects.gd aura_of) on its token with the
+# frame and the down state (_check_me); every device, every look, finds the best one its own token is
+# in and keeps it on its character (state.aura {n, by}), where the engine adds it to every save
+# (core/engine.gd active_modifiers): the DM's calls, a spell's save, the sheet's own. One aura at a
+# time, never two (both years); a paladin in another's gets only what's more than their own.
+static func aura_from(toks: Array, mine: Dictionary, grid_ft: int, own := 0) -> Dictionary:
+	var best := {}
+	if mine.is_empty():
+		return best
+	for tk in toks:
+		if not (tk is Dictionary) or tk == mine or not (tk.get("aura") is Array) or (tk.aura as Array).size() < 2:
+			continue
+		var n := int(U.num(tk.aura[0]))
+		if n <= own or n <= int(best.get("n", 0)):
+			continue
+		if load("res://ui/target_pick.gd").gap(mine, tk) * grid_ft <= int(U.num(tk.aura[1])):
+			best = {"n": n - own, "by": str(tk.get("name", "a paladin"))}
+	return best
+
+func _aura_check() -> void:
+	if ch.is_empty() or is_dm_profile(ch):
+		return
+	var mine := {}
+	var toks: Array = table_tokens()
+	for tk in toks:
+		if tk is Dictionary and (tk.get("me", false) or (str(tk.get("owner", "")) != "" and str(tk.owner) == device_id())):
+			mine = tk
+	var own: Array = Eff.aura_of(ch) if Eff.has_feature(ch, "Aura of Protection") else []
+	var best := aura_from(toks, mine, grid_feet(), int(own[0]) if own.size() else 0)
+	_aura_put(best)
+
+# Puts it on (or takes it off) this device's character, saved and shown when it changes.
+func _aura_put(best: Dictionary) -> void:
+	if ch.is_empty():
+		return
+	var st: Dictionary = ch.get("state") if ch.get("state") is Dictionary else {}
+	var was = st.get("aura")
+	if (best.is_empty() and was == null) or (was is Dictionary and was == best):
+		return
+	if not (ch.get("state") is Dictionary):
+		ch["state"] = {}
+	if best.is_empty():
+		ch.state.erase("aura")
+	else:
+		ch.state["aura"] = best
+	_saved()
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
 
 # This device's character: "" (up), "down", "stable" or "dead"; "" for the DM's profile.
 func my_down() -> String:
@@ -4165,12 +4237,13 @@ func _check_me() -> void:
 	_me_check_at = now
 	var me := _me_now()
 	_died_watch(str(me.ds))
+	_aura_check()
 	if me == _sent_me:
 		return
 	var pic_changed: bool = me.get("pic_at") != _sent_me.get("pic_at")
 	_sent_me = me
 	if role == "guest" and _tcp != null and status.begins_with("At "):
-		var m := {"t": "me", "frame": me.frame, "ds": me.ds}
+		var m := {"t": "me", "frame": me.frame, "ds": me.ds, "aura": me.aura}
 		if pic_changed:
 			m["pic"] = my_pic(ch)
 		_queue(_out, m)
@@ -4187,8 +4260,16 @@ func _check_me() -> void:
 			if tk.get("me", false):
 				tk["frame"] = me.frame
 				_set_down(tk, str(me.ds))
+				_set_aura(tk, me.aura)
 		_send_tokens()
 		map_changed.emit()
+
+# A paladin's aura on their token ([bonus, feet]: a bonus of 1 to 10, 10 or 30 ft), or none.
+static func _set_aura(tk: Dictionary, a) -> void:
+	if a is Array and a.size() >= 2 and int(U.num(a[0])) > 0:
+		tk["aura"] = [clampi(int(U.num(a[0])), 1, 10), 30 if int(U.num(a[1])) >= 30 else 10]
+	else:
+		tk.erase("aura")
 
 # A player's portrait for their token (device id), or null.
 func pic_texture(device: String) -> Texture2D:
@@ -4852,6 +4933,7 @@ func _host_message(id: int, m: Dictionary) -> void:
 				if str(tk.get("owner", "")) == str(p.device):
 					tk["frame"] = p.frame
 					_set_down(tk, str(p.ds))
+					_set_aura(tk, m.get("aura"))
 			if m.has("pic"):
 				var pic2 := str(m.get("pic", ""))
 				if pic2 != "" and pic2.length() < 200000:
@@ -5826,6 +5908,8 @@ func stop() -> void:
 	_udp = null
 	if role == "guest":
 		_forget_seat()  # left by choice: not back in by itself next time
+	if not ch.is_empty():
+		_aura_put({})  # no paladin near you away from the table
 	role = ""
 	_sync_edition()
 	status = ""

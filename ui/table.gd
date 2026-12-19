@@ -587,7 +587,7 @@ func _rail_action(pk: Dictionary, s: Dictionary) -> Control:
 		panel_sheet._lockable(row, "attack", null, panel_sheet._beams(pk.a), pk.a)  # the turn lock: greyed when it can't
 	else:
 		K.on_tap(row, panel_sheet.rail_cast.bind(pk.i))
-		panel_sheet._lockable(row, panel_sheet._cast_kind(panel_sheet.s.spells[pk.i]))
+		panel_sheet._lockable(row, panel_sheet._cast_kind(panel_sheet.s.spells[pk.i]), null, 0, {"spell": panel_sheet.s.spells[pk.i]})
 	return row
 
 static func _speed(s: Dictionary) -> int:

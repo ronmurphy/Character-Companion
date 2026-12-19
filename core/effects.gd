@@ -42,6 +42,25 @@ static func has_feature(ch: Dictionary, name: String) -> bool:
 			return true
 	return false
 
+# Aura of Protection (a Paladin's, level 6; SRD 5.1 and 5.2): [the bonus to saves, feet] it gives
+# the allies near it, or [] when there's none or it's off (2014: "you must be conscious"; 2024: off
+# while Incapacitated). The bonus is the CHA modifier, at least +1; 30 ft from level 18 (2014's Aura
+# Improvements, 2024's Aura Expansion). The paladin's own is on their sheet (D&D Beyond's modifier, a
+# PDF's from core/import_pdf.gd); the table gives it to the others (core/table_net.gd _aura_check).
+# Duet's night list, 2026-12-19: nobody got it.
+static func aura_of(ch: Dictionary) -> Array:
+	if not has_feature(ch, "Aura of Protection"):
+		return []
+	var P = load("res://core/play.gd")
+	if str(P.death_state(ch)) != "":
+		return []  # down, stable or dead: unconscious
+	var cant: String = P.cant_act(ch)
+	if cant != "" and (Edition.is_2024(ch) or cant == "Unconscious"):
+		return []
+	var cha := int(load("res://core/engine.gd").compute(ch).abilities.cha.mod)
+	var far := has_feature(ch, "Aura Improvements") or has_feature(ch, "Aura improvements") or has_feature(ch, "Aura Expansion")
+	return [maxi(1, cha), 30 if far else 10]
+
 # The toggles this character has (their names), for the Status menu.
 static func toggles(ch: Dictionary) -> Array:
 	return TOGGLES.keys().filter(func(n): return has_feature(ch, n))

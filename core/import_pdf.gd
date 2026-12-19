@@ -607,6 +607,10 @@ static func convert(pages: Array, opts := {}) -> Dictionary:
 			mods.append(_mod("set", "unarmored-armor-class", 0, "wis" if f.group == "Monk" else "con", null, f.name))
 		if f.name == "Jack of All Trades":
 			mods.append(_mod("half-proficiency", "ability-checks", null, null, null, f.name))
+		# Aura of Protection: the paladin's own saves, + CHA (core/effects.gd aura_of gives it to the
+		# others near; Duet's night list, 2026-12-19: a PDF's paladin had neither).
+		if f.name == "Aura of Protection":
+			mods.append(_mod("bonus", "saving-throws", 0, "cha", null, f.name))
 		for o in [f] + f.options:
 			if o.name == "Archery":
 				mods.append(_mod("bonus", "ranged-weapon-attacks", 2, null, null, "Archery"))

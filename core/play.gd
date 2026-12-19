@@ -670,9 +670,13 @@ static func short_rest(ch: Dictionary) -> Array:
 	_rest_conc(ch, false)
 	var y24 := _rules(ch) == "2024"
 	for t in trackers(ch):
+		var one: bool = y24 and t.kind == "resource" and ONE_ON_SHORT_2024.any(func(n): return str(t.name).contains(n))
 		if t.reset == "short" or t.key == "pact":
-			var one: bool = y24 and t.kind == "resource" and ONE_ON_SHORT_2024.any(func(n): return str(t.name).contains(n))
 			set_used(ch, t.key, int(t.used) - 1 if one else 0)
+		elif one and int(t.used) > 0:
+			# Marked a long-rest use (a PDF's Rage: "Long Rest"), still one back on a short rest in 2024
+			# (Duet's night list, 2026-12-19).
+			set_used(ch, t.key, int(t.used) - 1)
 	return recharge_items(ch, false)
 
 # Long rest: all hit points, every slot and use (dawn ones too), and half the hit dice
@@ -1131,6 +1135,15 @@ static func pay(ch: Dictionary, n: int, k: String, mode := "change") -> bool:
 	for c in COINS:
 		set_coin(ch, c, have[c])
 	return true
+
+# One damage die with Great Weapon Fighting (year: the attack's "gwf", "" without it): [what it
+# counts for, its text]. 2014: a 1 or 2 is rolled again, once, and the new roll stands ("2→5");
+# 2024: a 1 or 2 counts as a 3 ("1→3"). Duet's night list, 2026-12-19.
+static func gwf_die(r: int, die: int, year: String) -> Array:
+	if r > 2 or year == "":
+		return [r, str(r)]
+	var nr := 3 if year == "2024" else randi_range(1, die)
+	return [nr, "%d→%d" % [r, nr]]
 
 # Roll a dice expression like "2d4+2" or "1d4 + 1": {total, text "2d4+2 (3, 1) + 2"}.
 static func roll(expr: String) -> Dictionary:

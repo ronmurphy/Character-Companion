@@ -13,6 +13,7 @@ extends RefCounted
 
 const Monsters := preload("res://core/monsters.gd")
 const Walls := preload("res://core/walls.gd")
+const U := preload("res://core/util.gd")
 
 static func new_fight() -> Dictionary:
 	return {"on": true, "id": Crypto.new().generate_random_bytes(4).hex_encode(), "round": 0, "cur": "", "list": [],
@@ -503,6 +504,35 @@ static func place(f: Dictionary, id: String) -> int:
 			return n if e.init != null else 0
 	return 0
 
+# Spells in one turn (Duet's night list, 2026-12-19: Healing Word then Fireball went through, and in
+# 2024 two slotted spells with Action Surge). A spell, as the turn keeps it: {lv, ct ("action",
+# "bonus", "reaction", "other": a minute or more), slot (it spends a spell slot: not a cantrip, an
+# item's or scroll's, or one of its own uses)}.
+static func spell_info(sp: Dictionary) -> Dictionary:
+	var ct := str(sp.get("castingTime", "")).to_lower()
+	var lv := int(U.num(sp.get("level", 0)))
+	var u = sp.get("uses")
+	var own_use: bool = u is Dictionary and int(U.num(u.get("max"))) > int(U.num(u.get("used")))
+	var slot: bool = lv > 0 and not (sp.get("item") is Dictionary) and not own_use and sp.get("usesSlot") != false
+	return {"lv": lv, "slot": slot, "ct": "bonus" if ct.contains("bonus") else ("reaction" if ct.contains("reaction") else ("other" if ct.contains("minute") or ct.contains("hour") else "action"))}
+
+# Why this spell can't be cast now, given the ones cast this turn (done), or "". year: the caster's.
+# 2014 (SRD 5.1, Casting Time, Bonus Action): with a bonus-action spell in the turn, the only other
+# spell is a cantrip with a casting time of 1 action, whichever is cast first (the official reading).
+# 2024 (SRD 5.2, One Spell with a Spell Slot per Turn): one slot spent on a spell in a turn.
+static func spell_block(year: String, done: Array, sp: Dictionary) -> String:
+	if year == "2024":
+		if sp.get("slot", false) and done.any(func(d): return d is Dictionary and d.get("slot", false)):
+			return "A spell slot is spent this turn already: one a turn (cantrips and free casts are fine)."
+		return ""
+	var act_cantrip := func(d: Dictionary) -> bool: return int(d.get("lv", 0)) == 0 and str(d.get("ct", "")) == "action"
+	if str(sp.get("ct", "")) == "bonus":
+		if done.any(func(d): return d is Dictionary and not act_cantrip.call(d)):
+			return "Another spell was cast this turn: a bonus-action spell can only go with a cantrip of 1 action."
+	elif done.any(func(d): return d is Dictionary and str(d.get("ct", "")) == "bonus") and not act_cantrip.call(sp):
+		return "You cast a bonus-action spell this turn: only a cantrip of 1 action now."
+	return ""
+
 # What a character may do on a turn, from the sheet: attacks per Attack action (Extra Attack),
 # speeds. {attacks, walk, fly, swim, climb, surge: Action Surge, cunning: Cunning Action}. The
 # bonus actions are core/bonus.gd's.
@@ -517,6 +547,10 @@ static func turn_kit(ch: Dictionary, computed: Dictionary) -> Dictionary:
 		if n.begins_with("Extra Attack"):
 			var m := RegEx.create_from_string("\\((\\d)\\)").search(n)
 			attacks = maxi(attacks, (int(m.get_string(1)) + 1) if m != null else 2)
+		elif n == "Two Extra Attacks" or n == "Three Extra Attacks":
+			# 2024's Fighter at 11 and 20 (SRD 5.2): three and four attacks (Duet's night list, 2026-12-19:
+			# a level 11 fighter got two).
+			attacks = maxi(attacks, 3 if n.begins_with("Two") else 4)
 		elif n == "Action Surge":
 			surge = true
 		elif n == "Cunning Action":
