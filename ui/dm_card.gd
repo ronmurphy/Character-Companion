@@ -22,6 +22,7 @@ const InApp := preload("res://core/in_app.gd")
 const Fight := preload("res://core/fight.gd")
 const MapPrep := preload("res://core/map_prep.gd")
 const NpcPage := preload("res://ui/npc_page.gd")
+const Ammo := preload("res://core/ammo.gd")
 
 static func mod(score) -> String:
 	var m := floori((int(score) - 10) / 2.0)
@@ -499,6 +500,12 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		var dl := K.L(("d6: %d, not yet" if spent else "Back · d6: %d") % d6, t.fb, 11, t.text2 if spent else t.success)
 		dl.name = "D6"
 		names.add_child(dl)
+	# Its ammunition, when the DM counts it (core/ammo.gd): "17 arrows" (a tap: change it), the first
+	# shot's "how many?", "Out of arrows" (Roll anyway).
+	var ak := Ammo.kind_of(a) if Ammo.on() and a.has("hit") else ""
+	var ammo_n := Ammo.left(tk, st, ak) if ak != "" else -1
+	if ak != "":
+		names.add_child(_ammo_line(mv, tk, a, ak, ammo_n, state))
 	var am_row := adv_for(mv, tk, st, a, state) if a.has("hit") else {}
 	var how := int(am_row.get("mode", 0))
 	if how != 0:
@@ -544,6 +551,9 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 		if rc > 0 and net != null and not _fight_e(mv, tk).is_empty():
 			net.fight_op({"op": "leg", "id": str(tk.get("id", "")), "k": "spend", "name": str(a.name), "n": rc})
+		if ak != "" and (not Ammo.is_thrown(ak) or _thrown_now(mv, tk, a)):
+			Ammo.spend(tk, st, ak)  # one arrow; a javelin only when thrown (out of its reach)
+			mv._changed()
 	# A lit row's roll is the legendary action's attack: it walks as far as that lets it, then the
 	# lights go (after a stop for an opportunity attack they stay, with the feet it has left).
 	var walk_lit := func(near: Dictionary) -> void:
@@ -553,7 +563,8 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			state.erase("lit")
 		elif near.has("left") and state.get("lit") is Dictionary:
 			state.lit["move"] = int(near.left)
-	btns.add_child(K.center_v(mv._chip(K.L("Roll" if away.is_empty() else "Roll anyway", t.fb, 13, t.bg.fill2 if away.is_empty() else t.accent), func():
+	var plain_roll: bool = away.is_empty() and ammo_n != 0  # out of reach or out of arrows: "Roll anyway"
+	btns.add_child(K.center_v(mv._chip(K.L("Roll" if plain_roll else "Roll anyway", t.fb, 13, t.bg.fill2 if plain_roll else t.accent), func():
 			anyway.call()
 			var near: Dictionary = await _close_in(mv, tk, a, state, int(lit.get("move", -1)))
 			walk_lit.call(near)
@@ -565,7 +576,7 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			else:
 				_charge_after(mv, tk, st, a, state)
 			state.typing = -1
-			mv._show_token_bar(), away.is_empty())))
+			mv._show_token_bar(), plain_roll)))
 	btns.add_child(K.center_v(mv._chip(K.L("I rolled", t.fb, 13, t.accent), func():
 			anyway.call()
 			var near: Dictionary = await _close_in(mv, tk, a, state, int(lit.get("move", -1)))
@@ -591,6 +602,63 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 	var p := K.P({"fill": Color(kcol if kind != "" else t.accent, 0.05), "radius": 8, "border": Color(kcol, 0.6) if kind != "" else Color(t.accent, 0.3), "bw": 1.5 if kind != "" else 1.0}, body, [10, 4, 6, 4])
 	p.name = "Attack_" + kind if kind != "" else "Attack"
 	return p
+
+# Under an attack's name, its ammunition: "17 arrows" (a tap opens the fix: 10 · 20 · 40, −1, +1),
+# "arrows: how many? 10 · 20 · 40" the first time, "Out of arrows" at none.
+static func _ammo_line(mv, tk: Dictionary, a: Dictionary, ak: String, n: int, state: Dictionary) -> Control:
+	var t: Dictionary = mv.t
+	var open := n < 0 or str(state.get("ammo_fix", "")) == str(a.name)
+	var col: Color = t.danger if n == 0 else t.text2
+	var say := K.L(("Out of %s" % ak) if n == 0 else Ammo.words(n, ak), t.fb, 11, col)
+	var line := HFlowContainer.new()
+	line.add_theme_constant_override("h_separation", int(4 * K.S))
+	line.add_theme_constant_override("v_separation", int(3 * K.S))
+	line.name = "Ammo"
+	line.set_meta("said", say.text)
+	var redo := func():
+		mv._changed()
+		mv._show_token_bar()
+	var small := func(text: String, fn: Callable) -> Control:
+		var c := K.P({"fill": Color(t.bg.fill2, 0.95), "radius": 8, "border": Color(t.accent, 0.5), "bw": 1.0}, K.L(text, t.fb, 11, t.accent), [6, 1, 6, 1])
+		c.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(c, fn)
+		c.name = "Ammo_" + text
+		return c
+	if open:
+		line.add_child(K.center_v(say))
+		for k in Ammo.ASK:
+			line.add_child(small.call(str(k), func():
+				Ammo.set_count(tk, ak, k)
+				state.erase("ammo_fix")
+				redo.call()))
+		if n >= 0:
+			line.add_child(small.call("−1", func():
+				Ammo.set_count(tk, ak, n - 1)
+				redo.call()))
+			line.add_child(small.call("+1", func():
+				Ammo.unspend(tk, ak)
+				redo.call()))
+			line.add_child(small.call("Done", func():
+				state.erase("ammo_fix")
+				mv._show_token_bar()))
+		return line
+	var chip := K.P({"fill": Color(t.bg.fill2, 0.95), "radius": 8, "border": Color(col, 0.6), "bw": 1.0}, K.L(say.text, t.fb, 11, col), [6, 1, 6, 1])
+	chip.mouse_filter = Control.MOUSE_FILTER_STOP
+	chip.name = "Ammo_count"
+	K.on_tap(chip, func():
+		state["ammo_fix"] = str(a.name)
+		mv._show_token_bar())
+	chip.tooltip_text = "Its %s (counted one a shot). Tap: change it" % ak
+	line.add_child(chip)
+	return line
+
+# A thrown weapon thrown: its target is out of its reach (in reach it's a stab, as _close_in).
+static func _thrown_now(mv, tk: Dictionary, a: Dictionary) -> bool:
+	var aim := str(tk.get("target", ""))
+	for x in mv._tokens():
+		if aim != "" and str(x.get("id", "")) == aim:
+			return not mv.reaches(tk, x, attack_reach(mv, a))
+	return false
 
 const KIND_COL := {"melee": Color("de924a"), "ranged": Color("70a4f0"), "thrown": Color("de924a")}
 const KIND_WORD := {"melee": "melee", "ranged": "ranged", "thrown": "melee or thrown"}

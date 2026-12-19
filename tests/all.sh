@@ -100,6 +100,7 @@ CMD[map_bar]="CC_TABLE_PORTS=-19120 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/map
 CMD[map_3d]="CC_TABLE_PORTS=-19090 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/map_3d_check.gd -- \$D"
 CMD[dm_column]="CC_TABLE_PORTS=-19300 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_column_check.gd -- \$D"
 CMD[tracker_b]="CC_TABLE_PORTS=-19080 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/tracker_b_check.gd -- \$D"
+CMD[ammo]="CC_TABLE_PORTS=-19220 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/ammo_check.gd -- \$D"
 CMD[free_wizard]="$G -s res://tests/free_wizard_check.gd"
 CMD[familiars]="$G -s res://tests/familiars_check.gd"
 CMD[sfx]="$G -s res://tests/sfx_check.gd"

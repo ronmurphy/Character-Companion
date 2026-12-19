@@ -163,7 +163,17 @@ static func refresh(r: Dictionary, rng: RandomNumberGenerator = null) -> Array:
 			var d := _pick(tier, out, rng)
 			if not d.is_empty():
 				out.append(d)
-	out += old.filter(func(e): return e.get("kind", "") in ["added", "table"])
+	out += old.filter(func(e): return e.get("kind", "") in ["added", "table", "ammo"])
+	return out
+
+# Arrows and javelins picked up after the fight (core/ammo.gd pick_up: half of what the monsters
+# spent), as claim rows of their own (kind "ammo": kept when the DM ticks creatures).
+static func ammo_rows(got: Dictionary) -> Array:
+	var out := []
+	for k in got:
+		var nm := str(k).capitalize()
+		out.append({"k": "ammo-" + slug(nm), "name": nm, "qty": int(got[k]), "of": int(got[k]), "on": true, "src": "picked up after the fight",
+			"art": art_of(nm), "kind": "ammo", "tier": "", "y14": "", "y24": "", "size": ""})
 	return out
 
 # A loot table's roll (core/map_prep.gd roll_loot) into a record: its items into the claim (kind

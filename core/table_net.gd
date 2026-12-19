@@ -1655,9 +1655,12 @@ func _fight_over(was: Dictionary) -> void:
 	if role == "" or not is_dm() or ch.is_empty():
 		return
 	var r: Dictionary = Rewards.from_fight(was, combat_log, table_tokens(), Time.get_unix_time_from_system())
+	# Half the arrows and javelins the monsters spent can be picked up (core/ammo.gd); counted
+	# or not, the fight's spent counts end here.
+	var picked: Dictionary = load("res://core/ammo.gd").pick_up(table_tokens())
 	if r.who.is_empty() or not Rewards.worth_keeping(r):
 		return  # no players, or nothing beaten or hurt
-	r["pool"] = Loot.build(r)  # the loot claim: what they carried, and the random drops
+	r["pool"] = Loot.build(r) + Loot.ammo_rows(picked)  # the loot claim: what they carried, the random drops, arrows picked up
 	_roll_enc_loot(r)
 	var list := rewards()
 	list.append(r)
