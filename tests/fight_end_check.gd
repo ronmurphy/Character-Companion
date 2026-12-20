@@ -261,7 +261,7 @@ func _run() -> void:
 		eq("its history line", load("res://ui/combat_log.gd").words(lines[0], t).slice(0, 2),
 			["%s casts Spirit Guardians" % me_name, "its damage (3d8 radiant) comes later: %s rolls it when it's needed and reports it to the DM" % me_name])
 	var cl = sh.conc_line_ui()
-	eq("the concentration line: Damage and Drop", cl.find_children("*", "Label", true, false).map(func(l): return str(l.text)).filter(func(x): return x in ["Damage", "Drop"]) if cl != null else [], ["Damage", "Drop"])
+	eq("the concentration line: Damage and End it (it said Drop)", cl.find_children("*", "Label", true, false).map(func(l): return str(l.text)).filter(func(x): return x in ["Damage", "End it", "Drop"]) if cl != null else [], ["Damage", "End it"])
 	if cl != null:
 		cl.free()
 	# Damage for several at once (the review, 2026-12-09): the creatures on the map only, ticked.

@@ -188,7 +188,8 @@ func _upright(ch: Dictionary, at: int) -> void:
 	ok("upright: the Map screen is open over the sheet", TableMap.open_by(sh) == m and m.get_index() > sh.get_index())
 	ok("upright: the strip's actions go through this sheet", TU.pick_sheet(self, ch) == sh)
 	# The top (the user, 2026-12-14): the round back arrow and your HP, no Leave (players took it for
-	# "leave the map"). A tap on the HP: the HP pad; hold: Take a rest; a change shows at once.
+	# "leave the map"). A tap on the HP: the HP pad; a change shows at once. No hold: it was Take a rest,
+	# hidden, and Rest is on the sheet's header (the UI audit's odd controls, 2026-12-20, row 6).
 	var labels_of := func(n: Node) -> Array: return n.find_children("*", "Label", true, false).map(func(l): return str(l.text))
 	var hpc: Control = m.find_child("HpChip", true, false)
 	var hp0: Dictionary = sh.s.hitPoints
@@ -211,7 +212,8 @@ func _upright(ch: Dictionary, at: int) -> void:
 	hold.pressed = true
 	hpc.gui_input.emit(hold)
 	await process_frame
-	ok("upright top: holding the HP opens Take a rest, over the map", "Take a rest" in labels_of.call(m.pops()), labels_of.call(m.pops()))
+	ok("upright top: holding the HP does nothing (no hidden Take a rest), and its tip says only the tap", not ("Take a rest" in labels_of.call(m.pops())) and not ("Take a rest" in labels_of.call(sh))
+		and hpc.tooltip_text == "Hit points: tap to change them", [labels_of.call(m.pops()), hpc.tooltip_text])
 	for c in m.pops().get_children():
 		c.queue_free()
 	ch.state["damage"] = int(ch.get("state", {}).get("damage", 0)) + 2

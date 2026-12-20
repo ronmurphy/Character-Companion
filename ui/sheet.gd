@@ -1036,15 +1036,16 @@ func _ask_portrait() -> void:
 	_chat.field.text = "Find a portrait for %s, a picture from the web that fits the sheet, and offer it to me." % (first if first != "" else "my character")
 	_chat.field.caret_column = _chat.field.text.length()
 
-# Long press on an attack or a spell: put it on the rail's quick actions (tablet, sheet
-# folded), or take it off. Pinned ones come first there, before the most used.
+# Long press on an attack or a spell: put it on the rail's quick actions (the sheet folded beside
+# the map: a tablet, a laptop, a phone on its side; "(tablet)" went, the UI audit's odd controls,
+# row 10), or take it off. Pinned ones come first there, before the most used.
 func _pin_menu(key: String, name: String) -> void:
 	var v := K.VB(10)
 	v.add_child(K.L(name, t.fh, 20, t.text))
 	var holder := _sheet(v)
 	var on := Play.is_pinned(ch, key)
 	var row := K.HB(10, [K.expand(K.VB(0, [K.L("Take it off the rail" if on else "Pin it to the rail", t.fb, 16, t.text),
-		K.L("The quick actions beside the map when the sheet is folded (tablet)", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
+		K.L("The quick actions beside the map when the sheet is folded", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
 		K.center_v(K.icon("chevron", t.accent, 14))])
 	var p := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, row, [12, 8, 10, 8])
 	K.on_tap(p, func():
@@ -1368,12 +1369,15 @@ func _chips() -> Control:
 	for c in chips:
 		var pc := K.P(t.chip, K.VB(0, [K.L(c[0], t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER), K.L(c[1], t.fn, 21, t.text, HORIZONTAL_ALIGNMENT_CENTER)]), [2, 7, 2, 7])
 		pc.add_child(K.corner_dot(Color(t.accent, 0.8)))
-		# Initiative and spell attack roll on a tap; every chip shows its breakdown when held
-		# (or right-clicked). The rest have nothing to roll, so a tap shows it too.
-		var show := _breakdown.bind(c[2], c[1], c[3])
+		# Initiative rolls on a tap; every chip shows its breakdown when held (or right-clicked). The
+		# rest have nothing to roll, so a tap shows it too. SPELL rolled a bare spell attack on a tap,
+		# tied to no spell (no slot, no damage, nothing sent), rarely the right tap: now its tap shows
+		# the breakdown too, with that roll as a button in it, for a spell the app doesn't know (the
+		# UI audit's odd controls, 2026-12-20: mockups/shots/app/ui-audit-odd-controls.jpg, row 5).
+		var more := [["Roll a spell attack anyway", _roll_check.bind("Spell attack", int(s.casting[0].attack), "attack")]] if c[0] == "SPELL" else []
+		var show := _breakdown.bind(c[2], c[1], c[3], more)
 		match c[0]:
 			"INIT": K.on_tap(pc, _roll_check.bind("Initiative", int(s.initiative.total), "init", "dex", {"adv": s.initiative.get("advFrom", [])}))  # Feral Instinct, Alert…: as the turn order's call rolls it
-			"SPELL": K.on_tap(pc, _roll_check.bind("Spell attack", int(s.casting[0].attack), "attack"))
 			_: K.on_tap(pc, show)
 		K.on_hold(pc, show)
 		if c[0] == "AC":
@@ -2239,7 +2243,9 @@ func conc_line_ui(size := 13.0, after := Callable()) -> Control:
 		row.add_child(chip.call("Damage", func():
 			await roll_later(_spell_at(str(cl.spell)))  # by its name on the tap: the list may have changed
 			then.call(), false))
-	row.add_child(chip.call("Drop", func():
+	# "End it", as everywhere else concentration ends (the UI audit's names, 2026-12-20: mockups/shots/
+	# app/ui-audit-names.jpg, row 6; it said Drop).
+	row.add_child(chip.call("End it", func():
 		_status_set("conc", "")
 		then.call(), false))
 	return row
@@ -2686,7 +2692,8 @@ func _sheet(content: Control) -> Control:
 	tw.tween_property(dim, "modulate:a", 1.0, 0.15)
 	return dim
 
-func _breakdown(title: String, total: String, parts: Array) -> void:
+# `more`: [[words, fn]], buttons under the parts; a tap closes the breakdown first.
+func _breakdown(title: String, total: String, parts: Array, more := []) -> void:
 	var v := K.VB(8)
 	v.add_child(K.HB(8, [K.expand(K.L(title, t.fh, 20, t.text)), K.L(total, t.fn, 30, t.accent)]))
 	v.add_child(K.line(Color(t.accent, 0.35)))
@@ -2698,7 +2705,13 @@ func _breakdown(title: String, total: String, parts: Array) -> void:
 		v.add_child(K.HB(8, [K.expand(K.L(str(p.get("label", "")), t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})), K.L(txt, t.fn, 16, t.text)]))
 	if parts.is_empty():
 		v.add_child(K.L("No parts recorded for this number.", t.fb, 14, t.text2))
-	_sheet(v)
+	var holder := _sheet(v)
+	for m in more:
+		var fn: Callable = m[1]
+		v.add_child(K.gap(2))
+		v.add_child(_button(str(m[0]), t.chip, t.accent, func():
+			holder.queue_free()
+			fn.call()))
 
 func _ability_breakdown(a: String) -> void:
 	var ab: Dictionary = s.abilities[a]
@@ -2949,12 +2962,16 @@ func _menu() -> void:
 		K.on_tap(rp, func(): holder.queue_free(); refresh_requested.emit(ch))
 		v.add_child(rp)
 	# A battle map from a photo of the table's map (the players photograph it at the end of a session).
-	var mrow := K.HB(12, [K.center(K.icon("hex", t.accent, 22)),
-		K.expand(K.VB(0, [K.L("Map from a photo", t.fb, 17, t.text), K.L("Take or choose a photo of the table's map, then straighten it", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
-		K.center_v(K.icon("chevron", t.accent, 14))])
-	var mp := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, mrow, [10, 8, 10, 8])
-	K.on_tap(mp, func(): holder.queue_free(); _open_map_photo())
-	v.add_child(mp)
+	# Beside the map (the table view: a tablet, a laptop, a phone on its side) it's the map's own,
+	# its first-open button and Maps ▾, so not here (the UI audit's odd controls, 2026-12-20: mockups/
+	# shots/app/ui-audit-odd-controls.jpg, row 7). An upright phone has no map of its own to have it.
+	if table_button:
+		var mrow := K.HB(12, [K.center(K.icon("hex", t.accent, 22)),
+			K.expand(K.VB(0, [K.L("Map from a photo", t.fb, 17, t.text), K.L("Take or choose a photo of the table's map, then straighten it", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
+			K.center_v(K.icon("chevron", t.accent, 14))])
+		var mp := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, mrow, [10, 8, 10, 8])
+		K.on_tap(mp, func(): holder.queue_free(); _open_map_photo())
+		v.add_child(mp)
 	v.add_child(K.gap(2))
 	v.add_child(K.L("Art theme for this character", t.fh, 20, t.text))
 	for id in Themes.IDS:
@@ -3433,7 +3450,9 @@ func _spell_open(i: int) -> Control:
 	# A mark spell you concentrate on: who it's on, and Move the mark (when it drops: a bonus action).
 	if "mark" in SrdSpells.tags(ch, str(sp.name)) and Play.concentration(ch) == str(sp.name):
 		var mk := SrdSpells.mark_of(ch, str(sp.name))
-		var mv := K.P({"fill": Color(0, 0, 0, 0), "radius": 12, "border": t.accent, "bw": 1.2}, K.L("Move the mark" if not mk.is_empty() else "Pick who it's on", t.fb, 14, t.accent), [10, 6, 10, 6])
+		# "Mark someone", as the concentration line says it (the UI audit's names, row 7; it said
+		# "Pick who it's on").
+		var mv := K.P({"fill": Color(0, 0, 0, 0), "radius": 12, "border": t.accent, "bw": 1.2}, K.L("Move the mark" if not mk.is_empty() else "Mark someone", t.fb, 14, t.accent), [10, 6, 10, 6])
 		K.on_tap(mv, move_mark)
 		v.add_child(K.HB(10, [K.expand(K.L(("Marked: " + str(mk.name)) if not mk.is_empty() else "Nobody marked yet", t.fb, 14, t.text)), K.center_v(mv)]))
 	var srd := str(ch.spells[i].get("srd", "-"))
@@ -5697,7 +5716,10 @@ func _item_build(v: VBoxContainer) -> void:
 				if not oil:
 					K.on_hold(dl, _just_switch.bind(str(it.name), drink_free, "Just drink it"))
 				row.add_child(dl)
-			row.add_child(_small_btn("Use one", _use_item.bind(false)))
+			# Beside Drink or Apply, "Use one" (spend one, no roll) wasn't explained (the UI audit's odd
+			# controls, 2026-12-20: ui-audit-odd-controls.jpg, row 9). Alone (a ration), it says enough.
+			var beside: bool = use.get("kind", "") == "heal" or ItemPlay.lasts(it)
+			row.add_child(_small_btn("Mark one used" if beside else "Use one", _use_item.bind(false)))
 		v.add_child(row)
 	# Its spells (core/item_spells.gd): cast from here outside a fight too (in one, the turn's Cast a
 	# spell and Use an object list them).
