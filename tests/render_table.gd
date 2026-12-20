@@ -326,8 +326,7 @@ func _run() -> void:
 			mv._sel = toks.size() - 1
 			mv.refresh()
 			mv._sel = toks.size() - 1
-			mv._show_token_bar()
-			mv.DmCard._pick_target(mv, mv.DmCard._state(mv, toks[-1]))
+			mv._show_token_bar()  # who it's attacking: its name chips (the UI audit #1, 2026-12-20)
 		if spec in ["maptargets", "maparrows", "maparrowsall", "maphistory", "maprolls"]:
 			# Who's attacking whom: three goblins on Snag, Sela (mine) on Goblin 2, Pink on Goblin 1;
 			# Sela tapped, so her arrow shows.
@@ -980,14 +979,13 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 				var card: Control = tp.get_child(tp.get_child_count() - 1)
 				card.position.x = vp.size.x * float(OS.get_environment("PICK_AT"))
 		if spec == "fightlistpick":
-			# The DM's "Who is it attacking?" with the turn order as a list down the left: beside it,
-			# not under it (the user's laptop, 2026-12-07).
+			# Who it's attacking, with the turn order as a list down the left (the user's laptop,
+			# 2026-12-07): its name chips, in its row (the UI audit #1, 2026-12-20).
 			for i in 4:
 				await process_frame
 			var mv = tb.map_view
 			mv._sel = 1
 			mv._show_token_bar()
-			mv.DmCard._pick_target(mv, mv.DmCard._state(mv, toks[1]))
 		if spec == "fightdownlist":
 			net.my_turn()["dsave"] = {"d": 14, "said": "a success", "success": 2, "fail": 1, "state": "down"}
 		if spec == "fightstable":
@@ -999,13 +997,13 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			load("res://ui/hit_card.gd").death_card(self, load("res://ui/themes.gd").get_theme("obsidian"), {"who": "Sela", "d": 7, "said": "a fail", "success": 2, "fail": 1, "state": "down"})
 			root.get_node("HitCards").reparent(vp)
 		if spec in ["fightlistatk", "fightbaratk"]:
-			# The Attack button on the goblin's turn, opened (the user's pick A, 2026-12-07).
+			# The goblin's turn, out of reach (the bar's Attack ▾ went with the UI audit #1, 2026-12-20:
+			# its name chips are in the list's row, or on its card).
 			toks[1].c = 9
 			toks[1].r = 9
 			toks[0].c = 10
 			toks[0].r = 10
 			for i in 3:
 				await process_frame
-			ui.open_attack("t1")
 		tb.map_view._rebuild_bar()
 		tb.map_view._canvas.queue_redraw()

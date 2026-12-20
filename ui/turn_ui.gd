@@ -600,9 +600,6 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 		if un != null:
 			hb.add_child(K.center_v(un))
 		hb.add_child(K.center_v(_chip("Begin ›" if int(f.get("round", 0)) == 0 else "Next ›", func(): net.fight_op({"op": "next"}), true)))
-	var m := {} if sheet_only else _monster_now()
-	if not m.is_empty():
-		hb.add_child(K.center_v(_attack_chip(m)))
 	if not sheet_only:
 		var sw := _chip("≡", func():
 			_set_tracker("list")
@@ -613,11 +610,6 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 		hb.add_child(K.center_v(_chip("End", _end_fight)))
 	for c in _waiting_fights(11, true):
 		hb.add_child(K.center_v(c))
-	if not m.is_empty() and _atk_open == str(m.e.id):
-		var under := _attack_rows(m)
-		under.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		under.custom_minimum_size.x = 300 * K.S
-		return _panel(K.VB(6, [hb, under]))
 	var hurt := [] if sheet_only else _hurt_start(f)
 	if not hurt.is_empty():
 		var line := _hurt_line(f, hurt)
@@ -626,13 +618,10 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 		return _panel(K.VB(6, [hb, line]))
 	return _panel(hb)
 
-# ---------- the DM: who the monster on its turn attacks ----------
-# A, with B's labels (the user's pick, 2026-12-07: mockups/shots/app/attack-button-options.png):
-# an Attack button on the monster's row in the list, or beside Next on the bar; the players open
-# right there, nearest first, "in reach" outlined, else how far. Nothing else covers it.
-
-var _atk_open := ""  # the monster whose choice is open
-var _nh_open := false  # the "Not here (N)" row in that choice is open
+# ---------- the DM: the monster on its turn ----------
+# Who it attacks is picked in its row in the list (_turn_panel), or on its card with the turn order
+# as a bar or on a phone (ui/dm_card.gd target_chips): the bar's Attack ▾ went with the UI audit #1
+# (the user's pick C, 2026-12-20; it was a second picker, in its own look, beside the card's).
 
 # The DM, on a monster's turn, with the map on screen: {e: its entry, tk: its token}, or {}.
 func _monster_now() -> Dictionary:
@@ -646,88 +635,13 @@ func _monster_now() -> Dictionary:
 			return {"e": e, "tk": tk}
 	return {}
 
-# The map opens it when a monster's turn starts with nobody to attack.
-func open_attack(id: String) -> void:
-	_atk_open = id
-	_nh_open = false
-	_dirty = true
-
-func _attack_chip(m: Dictionary) -> Control:
-	var open := _atk_open == str(m.e.id)
-	var c := _chip("Attack ▴" if open else "Attack ▾", func():
-		_atk_open = "" if open else str(m.e.id)
-		_nh_open = false
-		_dirty = true, not open, 12)
-	c.tooltip_text = "Who is it attacking?"
-	return c
-
-func _attack_rows(m: Dictionary) -> Control:
-	var DmCard = load("res://ui/dm_card.gd")
-	var me: Dictionary = m.tk
-	var reach: int = DmCard.reach_squares(load("res://core/monsters.gd").of(me))
-	var toks: Array = _map._tokens()
-	var bench: Dictionary = _map._bench()
-	var now := str(me.get("target", ""))
-	var left: int = _map.squares_left(me)  # its squares still to move this turn
-	var away: Dictionary = net.elsewhere_ids(str(me.get("id", ""))) if net != null else {}  # in another fight
-	var rows := []
-	for i in toks.size():
-		var tk: Dictionary = toks[i]
-		if away.has(str(tk.get("id", ""))):
-			continue
-		if tk.get("me", false) or str(tk.get("owner", "")) != "":
-			rows.append({"tk": tk, "far": -1 if bench.has(i) else DmCard.gap(me, tk, _map), "out": bench.has(i)})
-	rows.sort_custom(func(x, y): return (x.far if x.far >= 0 else 9999) < (y.far if y.far >= 0 else 9999))
-	var v := K.VB(4, [K.L("Who is it attacking?", t.fb, 12, t.accent)])
-	var out := []
-	var box := K.VB(4)
-	for r in rows:
-		var tk: Dictionary = r.tk
-		# Not across a wall, a window or a shut door (the user, 2026-12-10).
-		var near: bool = r.far >= 0 and r.far <= reach and _map.reaches(me, tk, reach)
-		var walled: bool = r.far >= 0 and r.far <= reach and not near
-		var where := "in reach" if near else ("not here" if r.out else ("away" if r.far < 0 else ("behind a wall" if walled else "%d sq" % r.far)))
-		var mp = _map
-		var face := K.drawn(Vector2(24, 24), func(c: Control): mp._draw_token(c, tk, c.size / 2.0, c.size.x / 2.0 - 1 * K.S, false))
-		var cur: bool = str(tk.get("id", "")) == now and now != ""
-		var hb := K.HB(8, [K.center_v(face), K.expand(K.center_v(K.L(str(tk.get("name", "")) + ("  · now" if cur else ""), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))),
-			K.center_v(K.L(where, t.fb, 11, t.accent if near else t.text2, HORIZONTAL_ALIGNMENT_RIGHT))])
-		if not near and not r.out and r.far >= 0 and left > 0:
-			# Move (the user, 2026-12-10: "a single click for the dm to move the bandit to eri"):
-			# aimed at them, it walks next to them around the walls, as far as its feet go.
-			var mvc := _chip("Move", _move_monster.bind(str(me.get("id", "")), str(tk.get("id", ""))), false, 12)
-			mvc.name = "Move"
-			mvc.tooltip_text = "Walk next to %s (%d ft left)" % [str(tk.get("name", "them")), left * MP.feet(_map.current())]
-			hb.add_child(K.center_v(mvc))
-		var p := K.P({"fill": Color(t.accent, 0.14 if cur else 0.04), "radius": 8, "border": Color(t.accent, 0.9 if near else 0.25), "bw": 1.5 if near else 1.0}, hb, [8, 4, 8, 4])
-		p.mouse_filter = Control.MOUSE_FILTER_STOP
-		K.on_tap(p, _aim_monster.bind(str(me.get("id", "")), str(tk.get("id", ""))))
-		if r.out:
-			out.append(tk)
-			box.add_child(p)
-		else:
-			v.add_child(p)
-	if not out.is_empty():
-		# Players who aren't here: one "Not here (N)" row that opens in place (the user's pick).
-		box.visible = _nh_open
-		v.add_child(DmCard.not_here_row(t, _map, out, box, func(o: bool): _nh_open = o))
-		v.add_child(box)
-	if rows.is_empty():
-		v.add_child(K.L("No players on the map.", t.fb, 12, t.text2))
-	var none := K.L("Nobody", t.fb, 12, t.text2)
-	none.mouse_filter = Control.MOUSE_FILTER_STOP
-	none.custom_minimum_size.y = 26 * K.S
-	K.on_tap(none, _aim_monster.bind(str(me.get("id", "")), ""))
-	v.add_child(none)
-	return v
-
 # ---------- B: a monster's turn in the list ----------
 # The user's pick B, 2026-12-19 (mockups/shots/app/tracker-attacks-options.jpg; Gabe, game night
 # 2026-12-18, closed the monster card and couldn't find its roll again): on its turn, in the DM's
 # list, its row opens by itself: "Attacking" with its attacks counted against its Multiattack, the
 # players as chips (the user's idea, 2026-12-19: "show the players names as chips"; 12 players fit,
 # mockups/shots/app/tracker-targets-options.jpg C), its attacks and their answer (ui/dm_card.gd
-# turn_panel), and Card for the whole card. The bar keeps its Attack ▾.
+# turn_panel), and Card for the whole card. Its move under the chips (ui/dm_card.gd move_line).
 
 var _turn_box: Control = null  # the open monster's box in the list, to scroll to
 
@@ -743,7 +657,13 @@ func _turn_panel(m: Dictionary) -> Control:
 	var me: Dictionary = m.tk
 	var cnt: Array = DmCard.attack_count(_map, me)
 	var v := K.VB(6, [K.HB(6, [K.expand(K.center_v(K.L("Attacking", t.fb, 12, t.accent))), DmCard.attack_counter(t, int(cnt[0]), int(cnt[1]))])])
-	v.add_child(_target_chips(m))
+	# Who, then its move (the UI audit #1 + #2, the user's pick C, 2026-12-20: the whole turn here,
+	# the card only its stat block), then its attacks.
+	var again := func(): _dirty = true
+	v.add_child(DmCard.target_chips(_map, me, again))
+	var mvl: Control = DmCard.move_line(_map, me, again)
+	if mvl != null:
+		v.add_child(mvl)
 	v.add_child(DmCard.turn_panel(_map, me))
 	var p := K.P({"fill": Color(t.accent, 0.07), "radius": 10, "border": Color(t.accent, 0.55), "bw": 1.0}, v, [8, 6, 8, 8])
 	p.name = "MonsterTurn"
@@ -768,115 +688,6 @@ func _card_chip(m: Dictionary) -> Control:
 	c.name = "CardChip"
 	c.tooltip_text = "Its whole card: hit points, saves, the stat block"
 	return c
-
-# Who it's attacking: the players as chips, nearest first (in reach outlined in gold, the one it's
-# attacking filled gold), then Nobody, then any not on the map; under them, the one picked: AC, hit
-# points, how far, and Move when it's out of reach. Kept from turn to turn (its token's target).
-func _target_chips(m: Dictionary) -> Control:
-	var DmCard = load("res://ui/dm_card.gd")
-	var me: Dictionary = m.tk
-	var reach: int = DmCard.reach_squares(load("res://core/monsters.gd").of(me))
-	var toks: Array = _map._tokens()
-	var bench: Dictionary = _map._bench()
-	var now := str(me.get("target", ""))
-	var away: Dictionary = net.elsewhere_ids(str(me.get("id", ""))) if net != null else {}  # in another fight
-	var rows := []
-	for i in toks.size():
-		var tk: Dictionary = toks[i]
-		if away.has(str(tk.get("id", ""))):
-			continue
-		if tk.get("me", false) or str(tk.get("owner", "")) != "":
-			rows.append({"tk": tk, "far": -1 if bench.has(i) else DmCard.gap(me, tk, _map), "out": bench.has(i)})
-	rows.sort_custom(func(x, y): return (x.far if x.far >= 0 else 9999) < (y.far if y.far >= 0 else 9999))
-	var flow := HFlowContainer.new()
-	flow.name = "TargetChips"
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
-	var mp = _map
-	var picked := {}
-	var none_at := -1
-	for pass_out in [false, true]:
-		for r in rows:
-			if r.out != pass_out:
-				continue
-			if pass_out and none_at < 0:
-				none_at = flow.get_child_count()
-			var tk: Dictionary = r.tk
-			var near: bool = r.far >= 0 and r.far <= reach and _map.reaches(me, tk, reach)
-			var cur: bool = str(tk.get("id", "")) == now and now != ""
-			if cur:
-				picked = r.merged({"near": near, "walled": r.far >= 0 and r.far <= reach and not near})
-			var face := K.drawn(Vector2(18, 18), func(c: Control): mp._draw_token(c, tk, c.size / 2.0, c.size.x / 2.0 - 1 * K.S, false))
-			var nm := K.L(str(tk.get("name", "")) + (" (not here)" if r.out else ""), t.fb, 13, t.bg.fill2 if cur else (t.text if not r.out else t.text2))
-			var chip := K.P({"fill": t.accent if cur else Color(t.accent, 0.12 if near else 0.03), "radius": 14,
-				"border": t.accent if (cur or near) else Color(t.text2, 0.35), "bw": 1.5 if (cur or near) else 1.0}, K.HB(5, [K.center_v(face), K.center_v(nm)]), [5, 3, 10, 3])
-			chip.name = "Target_" + str(tk.get("name", ""))
-			chip.set_meta("near", near)
-			chip.set_meta("cur", cur)
-			K.on_tap(chip, _aim_monster.bind(str(me.get("id", "")), str(tk.get("id", ""))))
-			chip.mouse_filter = Control.MOUSE_FILTER_STOP
-			chip.tooltip_text = "in reach" if near else ("not on the map" if r.out else ("behind a wall" if r.far >= 0 and r.far <= reach else "%d squares away" % r.far))
-			flow.add_child(chip)
-	var nobody := K.P({"fill": Color(t.text2, 0.18) if now == "" else Color(0, 0, 0, 0), "radius": 14, "border": Color(t.text2, 0.35), "bw": 1.0}, K.L("Nobody", t.fb, 13, t.text2), [10, 3, 10, 3])
-	nobody.name = "Target_Nobody"
-	K.on_tap(nobody, _aim_monster.bind(str(me.get("id", "")), ""))
-	nobody.mouse_filter = Control.MOUSE_FILTER_STOP
-	flow.add_child(nobody)
-	if none_at >= 0:
-		flow.move_child(nobody, none_at)  # before the ones not on the map
-	var v := K.VB(4, [flow])
-	if rows.is_empty():
-		v.add_child(K.L("No players on the map.", t.fb, 12, t.text2))
-	if not picked.is_empty():
-		var tk: Dictionary = picked.tk
-		var dev: String = net.device_id() if tk.get("me", false) else str(tk.get("owner", ""))
-		var info: Dictionary = DmCard.target_info_for(_map, dev)
-		var bits := [str(tk.get("name", ""))]
-		if not info.is_empty():
-			bits.append("AC %d" % int(info.ac))
-			bits.append("HP %d/%d" % [int(info.hp), int(info.hp_max)])
-		bits.append("in reach" if picked.near else ("not on the map" if picked.out else ("behind a wall" if picked.walled else "%d sq away" % int(picked.far))))
-		var line := K.HB(6, [K.expand(K.center_v(K.L(" · ".join(bits), t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))])
-		line.name = "TargetLine"
-		var left: int = _map.squares_left(me)
-		if not picked.near and not picked.out and picked.far >= 0 and left > 0:
-			# Move (the user, 2026-12-10: "a single click for the dm to move the bandit to eri").
-			var mvc := _chip("Move", _move_monster.bind(str(me.get("id", "")), str(tk.get("id", ""))), false, 12)
-			mvc.name = "Move"
-			mvc.tooltip_text = "Walk next to %s (%d ft left)" % [str(tk.get("name", "them")), left * MP.feet(_map.current())]
-			line.add_child(K.center_v(mvc))
-		v.add_child(line)
-	return v
-
-# Move: the monster aimed at that player and walked into its reach of them (ui/dm_card.gd walk_to:
-# map_view walk_into_reach, as a melee attack's walk-in), then the map says how far it went.
-func _move_monster(id: String, at: String) -> void:
-	var mp = _map
-	if mp == null or not is_instance_valid(mp):
-		return
-	_aim_monster(id, at)
-	await load("res://ui/dm_card.gd").walk_to(mp, id, at)
-	_dirty = true
-
-# Aims the monster (by id: tokens may have moved since), as its card's picker does.
-func _aim_monster(id: String, at: String) -> void:
-	if _map != null and is_instance_valid(_map):
-		var toks: Array = _map._tokens()
-		var i := -1
-		var j := -1
-		for k in toks.size():
-			if str(toks[k].get("id", "")) == id:
-				i = k
-			if at != "" and str(toks[k].get("id", "")) == at:
-				j = k
-		if i >= 0:
-			_map.aim(i, j)
-			if _map._sel == i:
-				_map._show_token_bar()
-			_map._canvas.queue_redraw()
-	_atk_open = ""
-	_nh_open = false
-	_dirty = true
 
 # ---------- B: the list ----------
 

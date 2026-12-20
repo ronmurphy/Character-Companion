@@ -5439,14 +5439,10 @@ func _leg_refresh() -> void:
 	if int(card_state.get(str(tk.get("id", "")), {}).get("typing", -1)) < 0:
 		_show_token_bar()
 
-# A monster's turn on the DM's map: it's picked, its card opens, and "Who is it attacking?" asks
-# straight away (the user, 2026-12-07: the same quick chooser as the card's Target). Once a turn.
+# A monster's turn on the DM's map: it's picked and its card opens, aimed at the nearest player in
+# its reach when it has nobody (who it's attacking: its name chips, ui/dm_card.gd target_chips). Once
+# a turn.
 var _turn_seen := ""
-static func ask_monster_target() -> bool:
-	var cf := ConfigFile.new()
-	cf.load("user://app.cfg")
-	return str(cf.get_value("app", "ask_monster_target", "on")) == "on"
-
 var monster_turn := {}  # the monster whose turn it is: {key, id, moved (squares), trail, trail_from}
 
 # The monster whose turn it is moved: its square on the trail (since its last attack, for a charge).
@@ -5710,7 +5706,7 @@ func _opp_answered(a: Dictionary) -> void:
 	else:
 		map_note(said + " Still waiting for %s." % _opp_waiting_for(), _opp_go_on if not _opp_wait.me else Callable(), OPP_WAIT_MS / 1000.0, "Go on")
 
-# Its squares this turn: its speed, once more for each Dash on its card (ui/dm_card.gd _move_row).
+# Its squares this turn: its speed, once more for each Dash on its card (ui/dm_card.gd move_line).
 func allowed_squares(tk: Dictionary) -> int:
 	return speed_squares(tk) * (1 + (int(monster_turn.get("dash", 0)) if is_turn_of(tk) else 0))
 
@@ -5918,8 +5914,6 @@ func _monster_turn(net) -> void:
 			_sel = i
 			_show_token_bar()
 			_canvas.queue_redraw()
-			# Asked only when it has nobody to attack (its target still there: the same one), and
-			# when the DM hasn't switched it off (Settings → "Ask who a monster attacks").
 			var st := DmCard._state(self, toks[i])
 			# Nobody to ask about with no players on the map (the DM alone, setting up).
 			var players := toks.any(func(x): return x.get("me", false) or str(x.get("owner", "")) != "")
@@ -5931,12 +5925,8 @@ func _monster_turn(net) -> void:
 					aim(i, j)
 					st = DmCard._state(self, toks[i])
 					_show_token_bar()  # its card, built above, says who now
-			if str(st.target) == "" and ask_monster_target() and players:
-				# In the turn order itself (the user's pick, 2026-12-07); the card's pop-up without one.
-				if get_tree().get_nodes_in_group("cc_turn_ui").any(func(tu): return tu.is_visible_in_tree() and tu.active):
-					get_tree().call_group("cc_turn_ui", "open_attack", str(e.id))
-				else:
-					DmCard._pick_target(self, st)
+			# Nobody in reach: its name chips are in the list's row or on its card (the UI audit #1, the
+			# user's pick C, 2026-12-20; no pop-up, and no Settings switch for one).
 			return
 
 # The player nearest token i, in its reach with nothing between them (not one fighting in another
@@ -6007,11 +5997,11 @@ func _net_sheets_changed() -> void:
 	var st: Dictionary = card_state.get(str(_tokens()[_sel].get("id", "")), {})
 	if str(st.get("target_dev", "")) == "":
 		return
-	# Only the Target chip's text changes (HP after a hit): the card stays as it is, a roll
+	# Only the target line's text changes (HP after a hit): the card stays as it is, a roll
 	# being typed included.
 	var tl = get_meta("target_label", null)
-	if tl is Label and is_instance_valid(tl):
-		tl.text = DmCard.target_text(self, st)
+	if tl is Label and is_instance_valid(tl) and tl.has_meta("redo"):
+		tl.text = str((tl.get_meta("redo") as Callable).call())
 	elif int(st.get("typing", -1)) < 0:
 		_show_token_bar()
 

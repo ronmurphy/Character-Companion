@@ -209,16 +209,17 @@ func _initialize() -> void:
 	tu._map = mv
 	tu._on_map = true
 	root.add_child(tu)
-	var arows: Control = tu._attack_rows(tu._monster_now())
+	# Its name chips (ui/dm_card.gd target_chips: the one picker, in the turn list and on its card,
+	# since the UI audit #1, 2026-12-20).
+	var DmC = load("res://ui/dm_card.gd")
+	var arows: Control = DmC.target_chips(mv, tu._monster_now().tk, Callable())
 	tu.add_child(arows)
-	ok("the turn order's Who is it attacking? (the wolf): Bram, not Eri or Jenna", _said(arows, "Bram") and not _said(arows, "Eri") and not _said(arows, "Jenna"))
+	ok("the wolf's name chips: Bram, not Eri or Jenna", _said(arows, "Bram") and not _said(arows, "Eri") and not _said(arows, "Jenna"))
 	tu.free()
-	mv._sel = 2  # the bandit, in room A's (waiting) fight
-	load("res://ui/dm_card.gd")._pick_target(mv, {})
-	var said_in := func(text: String) -> bool:
-		return mv.find_children("*", "Label", true, false).any(func(l): return l.is_visible_in_tree() and str(l.text) == text)
-	ok("the bandit's card, Target: Eri and Jenna, not Bram", said_in.call("Eri") and said_in.call("Jenna") and not said_in.call("Bram"))
-	mv._close_pop()
+	var bchips: Control = DmC.target_chips(mv, toks[2], Callable())  # the bandit, in room A's (waiting) fight
+	root.add_child(bchips)
+	ok("the bandit's name chips: Eri and Jenna, not Bram", _said(bchips, "Eri") and _said(bchips, "Jenna") and not _said(bchips, "Bram"))
+	bchips.free()
 	mv._sel = -1
 	toks[3].owner = me  # Bram's player picks a target: room B's wolf, not room A's bandit
 	var tp = load("res://ui/target_pick.gd").new()

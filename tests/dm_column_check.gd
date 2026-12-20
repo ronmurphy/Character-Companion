@@ -242,22 +242,20 @@ func _run() -> void:
 	ok("dock right: the map's part is left of it", mv._view_area().end.x <= col.position.x, [mv._view_area(), col])
 	ok("dock right, zoomed in: the zoom is kept, the map fills the part beside the column", is_equal_approx(mv._scale, zoomed) and mv._off.x <= mv._view_area().position.x + 1 and mv._off.x + mv._tex.get_width() * mv._scale >= col.position.x - 1, [mv._scale, zoomed, mv._off, col])
 	ok("the choice is kept on the device", DmDock.side() == "right" and not DmDock.floats("card"), [DmDock.side(), DmDock.floats("card")])
-	# "Who is it attacking?": players who aren't here are one "Not here (N)" row that opens in place.
+	# Who it's attacking: one picker, the name chips, on its card too (the UI audit #1, the user's pick
+	# C, 2026-12-20; the "Who is it attacking?" pop-up went): a player who isn't here comes last,
+	# "Eri (not here)", after Nobody.
 	mv._sel = 1  # the Bandit
-	load("res://ui/dm_card.gd")._pick_target(mv, {})
+	mv._show_token_bar()
 	await _frames(4)
-	var nh: Control = null
-	for l in mv.find_children("*", "Label", true, false):
-		if l.is_visible_in_tree() and l.text.begins_with("Not here ("):
-			nh = l
-	ok("the attack choice: Eri (not here) is folded into a Not here row", nh != null and not ("Eri" in _labels(mv)), _labels(mv))
-	while nh != null and not (nh is PanelContainer):
-		nh = nh.get_parent()
-	if nh != null:
-		_tap(nh)
-	await _frames(4)
-	ok("the attack choice: a tap on Not here shows Eri right there", "Eri" in _labels(mv), _labels(mv))
-	mv._close_pop()
+	var eri_chip: Control = null
+	for n in root.find_children("Target_Eri", "", true, false):
+		if n is Control and n.is_visible_in_tree():
+			eri_chip = n
+	var nob: Node = eri_chip.get_parent().get_node_or_null("Target_Nobody") if eri_chip != null else null
+	ok("who it's attacking: Eri (not here) is a chip after Nobody", eri_chip != null and "Eri (not here)" in _labels(eri_chip) and nob != null and nob.get_index() < eri_chip.get_index(),
+		[eri_chip, _labels(eri_chip) if eri_chip != null else []])
+	ok("no \"Who is it attacking?\" pop-up or Not here row", not _labels(mv).any(func(x): return x == "Who is it attacking?" or x.begins_with("Not here (")), _labels(mv))
 	await _frames(2)
 	# A monster at 0 HP stays on the map: tap it, and its card's + brings it back into the fight
 	# (the user, 2026-12-09: the DM adjusts a downed enemy's HP on its card).
@@ -639,8 +637,10 @@ func _charge(net, mv: Control) -> void:
 		mv._sel = mv._token_index("x1")
 		mv._show_token_bar()
 		await _frames(2)
-		# Out of reach: Move first (the user's pick B, 2026-12-19), then Roll where it stands.
-		var go := _chip_in_row(_atk_node(mv), "Gore", "Move")
+		# Out of reach: Move first (the user's pick B, 2026-12-19; the one Move under who it's attacking
+		# since the UI audit #2, 2026-12-20), then Roll where it stands.
+		var ml: Node = _atk_node(mv).find_child("MoveLine", true, false)
+		var go: Control = ml.get_node_or_null("Move") if ml != null else null
 		if go != null:
 			_tap(go)
 		await create_timer(1.4).timeout  # it walks up, a step at a time

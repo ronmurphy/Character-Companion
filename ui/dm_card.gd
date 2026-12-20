@@ -111,27 +111,35 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	var esc := _escape_row(mv, tk)
 	if esc != null:
 		col.add_child(esc)
-	var mvr := _move_row(mv, tk)
-	if mvr != null:
-		col.add_child(mvr)
 	var acts := _acts(st)
 	for a in acts:
 		if str(a.get("name", "")) == "Multiattack":
 			col.add_child(K.L("ACTIONS · " + str(a.get("desc", "")).replace("The %s " % str(st.get("name", "")).to_lower(), "").trim_suffix("."),
 				t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	# On its turn, with the DM's turn order as a list on the map, its attacks, their answer and who
-	# it's attacking are in its row there (turn_panel; the user's pick B, 2026-12-19): not twice.
+	# On its turn, with the DM's turn order as a list on the map, who it's attacking, its move, its
+	# attacks and their answer are in its row there (turn_panel; the user's pick B, 2026-12-19, and the
+	# UI audit #1 + #2's pick C, 2026-12-20): not twice.
 	var in_turn := turn_shown(mv, tk)
 	if in_turn:
 		var there := K.L("Its attacks this turn: in the turn order, under its name.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		there.name = "AttacksInTurnOrder"
 		col.add_child(there)
-		mv.set_meta("target_label", null)  # no Target chip on the card now (map_view._net_sheets_changed)
+		mv.set_meta("target_label", null)  # no target line on the card now (map_view._net_sheets_changed)
 	else:
+		# The turn order as a bar, or a phone: the card is its one panel, so the list's own picker
+		# is here (the UI audit #1 + #2, the user's pick C, 2026-12-20): who it's attacking as name
+		# chips (with its count on its turn), then its feet, Move, Dash and Disengage.
+		var head_row := K.HB(6, [K.expand(K.center_v(K.L("Attacking", t.fb, 12, t.accent)))])
 		if mv.is_turn_of(tk):
-			# Its turn, with the turn order as a bar (or a phone): the count here (attack_counter).
 			var cnt := attack_count(mv, tk)
-			col.add_child(K.HB(0, [K.expand(K.gap(0)), attack_counter(t, int(cnt[0]), int(cnt[1]))]))
+			head_row.add_child(attack_counter(t, int(cnt[0]), int(cnt[1])))
+		col.add_child(head_row)
+		var chips := target_chips(mv, tk, Callable())
+		col.add_child(chips)
+		mv.set_meta("target_label", chips.get_meta("line", null))  # a new sheet changes its HP in place (map_view._net_sheets_changed)
+		var mvr := move_line(mv, tk)
+		if mvr != null:
+			col.add_child(mvr)
 		var adv := _adv_box(mv, tk, st, acts, state)
 		if adv != null:
 			col.add_child(adv)
@@ -146,9 +154,6 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 		var result := _result(mv, tk, st, acts, state)
 		if result != null:
 			col.add_child(result)
-		var tl := K.L(target_text(mv, state), t.fb, 13, t.accent)
-		mv.set_meta("target_label", tl)  # a new sheet changes its HP in place (map_view._net_sheets_changed)
-		col.add_child(K.HB(0, [mv._chip(tl, func(): _pick_target(mv, state)), K.expand(K.gap(0))]))
 	var traits: Array = (st.get("traits", []) as Array).map(func(x): return str(x.name))
 	var more := K.L(("%s   ›  full stat block" % " · ".join(traits)) if traits.size() else "›  full stat block", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	K.on_tap(more, func(): _block(mv, st))
@@ -522,17 +527,14 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		row.move_child(row.get_child(-1), 0)
 	var btns: Container = row
 	if not away.is_empty() or (under and lit.is_empty()):
-		# Its buttons under it, Move first: the column is narrow (they wrap rather than widen it).
+		# Its buttons under it: the column is narrow (they wrap rather than widen it). Out of reach,
+		# no Move of its own: the one Move is under who it's attacking (move_line; the UI audit #2,
+		# the user's pick C, 2026-12-20: Move was there, here and in the bar's Attack ▾).
 		var fl := HFlowContainer.new()
 		fl.alignment = FlowContainer.ALIGNMENT_END
 		fl.add_theme_constant_override("h_separation", int(6 * K.S))
 		fl.add_theme_constant_override("v_separation", int(4 * K.S))
 		btns = fl
-		if not away.is_empty() and mv.squares_left(tk) > 0:
-			var mvb: Control = mv._chip(K.L("Move", t.fb, 13, t.bg.fill2), func(): await walk_to(mv, str(tk.get("id", "")), str(away.at)), true)
-			mvb.name = "MoveFirstGo"
-			mvb.tooltip_text = "Walk it next to %s, as far as its feet go" % away.who
-			btns.add_child(mvb)
 	# Roll anyway / I rolled out of reach: it rolls where it stands (_close_in walks nowhere).
 	var anyway := func():
 		if not away.is_empty():
@@ -1378,15 +1380,6 @@ static func _thousands(n: int) -> String:
 	return s.substr(0, s.length() - 3) + "," + s.substr(s.length() - 3) if n >= 1000 else s
 
 # The target's AC and hit points, from their sheet (sent to the DM at a table), or {}.
-# "Target: Sela · AC 15 · HP 20/31", from the target's sheet when the DM has it.
-static func target_text(mv, state: Dictionary) -> String:
-	var tname := str(state.target)
-	var ti := target_info(mv, state)
-	var tlabel := tname if tname != "" else "pick a player"
-	if not ti.is_empty():
-		tlabel += " · AC %d · HP %d/%d" % [ti.ac, ti.hp, ti.hp_max]
-	return "Target: " + tlabel
-
 static func target_info(mv, state: Dictionary) -> Dictionary:
 	return target_info_for(mv, str(state.get("target_dev", "")))
 
@@ -2159,10 +2152,137 @@ static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary, move
 		out.lines.append([said + " Roll again to roll anyway.", 13, t.accent])
 	return out
 
-# On its turn: its feet left, and Dash and Disengage (the DM's drag is held to its squares: the
-# user, 2026-12-11, "the dm can't drag past it"; a goblin's Nimble Escape, or its Action). A tap
-# again takes it back. Disengage: no opportunity attacks as it leaves a player's reach this turn.
-static func _move_row(mv, tk: Dictionary) -> Control:
+# ---------- who it's attacking, and its move: one picker on every screen ----------
+# The UI audit #1 + #2 (the user's pick C, 2026-12-20: mockups/shots/app/ui-audit-01-02-monster-turn.jpg):
+# who a monster attacks had three pickers in three looks (the turn list's chips, the bar's Attack ▾
+# on a phone, the card's "Target: Mira" and its pop-up), and Move three times (the target line, each
+# out-of-reach melee row, the Attack ▾ rows). Now the turn list's chips (the user's pick B,
+# 2026-12-19) are the one picker, in the list on its turn and on its card otherwise, and under them
+# its one move line (move_line).
+
+# Who it can attack: the players (and a player's steed, or a token with no stat block: a friendly
+# NPC), nearest first, not one fighting in another room's fight: [{tk, i, far (squares; -1 not on
+# the map), out (on the bench)}].
+static func targets_for(mv, me: Dictionary) -> Array:
+	var toks: Array = mv._tokens()
+	var bench: Dictionary = mv._bench()
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	var away: Dictionary = net.elsewhere_ids(str(me.get("id", ""))) if net != null else {}  # in another fight
+	var rows := []
+	for i in toks.size():
+		var tk: Dictionary = toks[i]
+		if is_same(tk, me) or away.has(str(tk.get("id", ""))):
+			continue
+		if not tk.get("me", false) and str(tk.get("owner", "")) == "":
+			if tk.has("of") and not tk.get("steed", false):
+				continue  # a player's summoned weapon (Spiritual Weapon): not a creature (a steed is)
+			if not tk.has("of") and not Monsters.of(tk).is_empty():
+				continue  # monsters attack players
+		rows.append({"tk": tk, "i": i, "far": -1 if bench.has(i) else gap(me, tk, mv), "out": bench.has(i)})
+	rows.sort_custom(func(x, y): return (x.far if x.far >= 0 else 9999) < (y.far if y.far >= 0 else 9999))
+	return rows
+
+# Aims monster id at token at ("": at nobody), by id (tokens may have moved since); its card is
+# built again when it's the one open, then after() (the turn order: built again).
+static func aim_at(mv, id: String, at: String, after := Callable()) -> void:
+	if mv == null or not is_instance_valid(mv):
+		return
+	var i: int = mv._token_index(id)
+	if i < 0:
+		return
+	mv.aim(i, mv._token_index(at))
+	if mv._sel == i:
+		mv._show_token_bar()
+	mv._canvas.queue_redraw()
+	if after.is_valid():
+		after.call()
+
+# Its target in a line: "Holt · AC 16 · HP 20/24 · 5 sq away" (or in reach, behind a wall, not on the
+# map); "" with nobody. AC and hit points from the player's sheet, or a steed's own.
+static func target_line_text(mv, me: Dictionary) -> String:
+	var now := str(me.get("target", ""))
+	for r in targets_for(mv, me):
+		var tk: Dictionary = r.tk
+		if str(tk.get("id", "")) != now or now == "":
+			continue
+		var reach := reach_squares(Monsters.of(me))
+		var near: bool = r.far >= 0 and r.far <= reach and mv.reaches(me, tk, reach)
+		var bits := [str(tk.get("name", ""))]
+		var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+		var dev: String = (TableNet.device_id() if net != null else "") if tk.get("me", false) else str(tk.get("owner", ""))
+		var info: Dictionary = target_info_for(mv, dev)
+		if info.is_empty() and tk.has("ac") and tk.has("hp"):
+			info = {"ac": int(tk.ac), "hp": int(tk.hp), "hp_max": int(tk.get("hp_max", tk.hp))}
+		if not info.is_empty():
+			bits.append("AC %d" % int(info.ac))
+			bits.append("HP %d/%d" % [int(info.hp), int(info.hp_max)])
+		bits.append("in reach" if near else ("not on the map" if r.out else ("behind a wall" if r.far >= 0 and r.far <= reach else "%d sq away" % int(r.far))))
+		return " · ".join(bits)
+	return ""
+
+# Who it's attacking: the players as chips, nearest first (in reach outlined in gold, the one it's
+# attacking filled gold), then Nobody, then any not on the map; under them, the one picked: AC, hit
+# points and how far. Kept from turn to turn (its token's target). after(): once one is picked.
+# The box's meta "line": the line's Label (map_view._net_sheets_changed: its HP after a hit).
+static func target_chips(mv, me: Dictionary, after: Callable) -> Control:
+	var t: Dictionary = mv.t
+	var reach := reach_squares(Monsters.of(me))
+	var now := str(me.get("target", ""))
+	var id := str(me.get("id", ""))
+	var rows := targets_for(mv, me)
+	var flow := HFlowContainer.new()
+	flow.name = "TargetChips"
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var none_at := -1
+	for pass_out in [false, true]:
+		for r in rows:
+			if r.out != pass_out:
+				continue
+			if pass_out and none_at < 0:
+				none_at = flow.get_child_count()
+			var tk: Dictionary = r.tk
+			var near: bool = r.far >= 0 and r.far <= reach and mv.reaches(me, tk, reach)
+			var cur: bool = str(tk.get("id", "")) == now and now != ""
+			var face := K.drawn(Vector2(18, 18), func(c: Control): mv._draw_token(c, tk, c.size / 2.0, c.size.x / 2.0 - 1 * K.S, false))
+			var nm := K.L(str(tk.get("name", "")) + (" (not here)" if r.out else ""), t.fb, 13, t.bg.fill2 if cur else (t.text if not r.out else t.text2))
+			var chip := K.P({"fill": t.accent if cur else Color(t.accent, 0.12 if near else 0.03), "radius": 14,
+				"border": t.accent if (cur or near) else Color(t.text2, 0.35), "bw": 1.5 if (cur or near) else 1.0}, K.HB(5, [K.center_v(face), K.center_v(nm)]), [5, 3, 10, 3])
+			chip.name = "Target_" + str(tk.get("name", ""))
+			chip.set_meta("near", near)
+			chip.set_meta("cur", cur)
+			var at := str(tk.get("id", ""))
+			K.on_tap(chip, func(): aim_at(mv, id, at, after))
+			chip.mouse_filter = Control.MOUSE_FILTER_STOP
+			chip.tooltip_text = "in reach" if near else ("not on the map" if r.out else ("behind a wall" if r.far >= 0 and r.far <= reach else "%d squares away" % r.far))
+			flow.add_child(chip)
+	var nobody := K.P({"fill": Color(t.text2, 0.18) if now == "" else Color(0, 0, 0, 0), "radius": 14, "border": Color(t.text2, 0.35), "bw": 1.0}, K.L("Nobody", t.fb, 13, t.text2), [10, 3, 10, 3])
+	nobody.name = "Target_Nobody"
+	K.on_tap(nobody, func(): aim_at(mv, id, "", after))
+	nobody.mouse_filter = Control.MOUSE_FILTER_STOP
+	flow.add_child(nobody)
+	if none_at >= 0:
+		flow.move_child(nobody, none_at)  # before the ones not on the map
+	var v := K.VB(4, [flow])
+	if rows.is_empty():
+		v.add_child(K.L("No players on the map.", t.fb, 12, t.text2))
+	var said := target_line_text(mv, me)
+	if said != "":
+		var lbl := K.L(said, t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		lbl.set_meta("redo", target_line_text.bind(mv, me))
+		var line := K.HB(6, [K.expand(K.center_v(lbl))])
+		line.name = "TargetLine"
+		v.add_child(line)
+		v.set_meta("line", lbl)
+	return v
+
+# On its turn, under who it's attacking: its feet left; Move while the one it's attacking is out of
+# its reach (it walks next to them round the walls, as far as its feet go: the user, 2026-12-10, "a
+# single click for the dm to move the bandit to eri"); Dash and Disengage (the DM's drag is held to
+# its squares: the user, 2026-12-11, "the dm can't drag past it"; a goblin's Nimble Escape, or its
+# Action; a tap again takes it back; Disengage: no opportunity attacks as it leaves a player's
+# reach this turn). after(): once one is tapped (the turn order: built again).
+static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 	if not mv.is_turn_of(tk):
 		return null
 	var t: Dictionary = mv.t
@@ -2170,21 +2290,48 @@ static func _move_row(mv, tk: Dictionary) -> Control:
 	var turn: Dictionary = mv.monster_turn
 	var dashed := int(turn.get("dash", 0)) > 0
 	var dis: bool = turn.get("disengage", false) == true
+	var id := str(tk.get("id", ""))
 	var redraw := func():
+		if not is_instance_valid(mv):
+			return
 		mv._show_token_bar()
 		mv._canvas.queue_redraw()
-	var dash: Control = mv._chip(K.L("Dashed ✓" if dashed else "Dash", t.fb, 13, t.bg.fill2 if dashed else t.accent), func():
+		if after.is_valid():
+			after.call()
+	var fl := HFlowContainer.new()
+	fl.name = "MoveLine"
+	fl.add_theme_constant_override("h_separation", int(6 * K.S))
+	fl.add_theme_constant_override("v_separation", int(4 * K.S))
+	var left: int = mv.squares_left(tk)
+	var feet := K.L("%d of %d ft left" % [left * ft, mv.allowed_squares(tk) * ft], t.fb, 12, t.text2)
+	feet.name = "FeetLeft"
+	fl.add_child(K.center_v(feet))
+	var at := str(tk.get("target", ""))
+	var j: int = mv._token_index(at)
+	if j >= 0 and left > 0 and not mv._bench().has(j) and not mv.reaches(tk, mv._tokens()[j], reach_squares(Monsters.of(tk))):
+		var who := str(mv._tokens()[j].get("name", "them"))
+		var go: Control = mv._chip(K.L("Move", t.fb, 12, t.bg.fill2), func():
+			await walk_to(mv, id, at)
+			redraw.call(), true)
+		go.name = "Move"
+		go.tooltip_text = "Walk next to %s, round the walls (%d ft left)" % [who, left * ft]
+		fl.add_child(go)
+	var dash: Control = mv._chip(K.L("Dashed ✓" if dashed else "Dash", t.fb, 12, t.bg.fill2 if dashed else t.accent), func():
 		turn["dash"] = 0 if dashed else 1
 		redraw.call(), dashed)
+	dash.name = "Dash"
 	dash.tooltip_text = "Its speed again this turn" if not dashed else "Take the Dash back"
-	var dg: Control = mv._chip(K.L("Disengaged ✓" if dis else "Disengage", t.fb, 13, t.bg.fill2 if dis else t.accent), func():
+	var dg: Control = mv._chip(K.L("Disengaged ✓" if dis else "Disengage", t.fb, 12, t.bg.fill2 if dis else t.accent), func():
 		turn["disengage"] = not dis
 		redraw.call(), dis)
+	dg.name = "Disengage"
 	dg.tooltip_text = "No opportunity attacks against it this turn" if not dis else "Take the Disengage back"
-	return K.HB(6, [K.center_v(K.L("Move: %d of %d ft left" % [mv.squares_left(tk) * ft, mv.allowed_squares(tk) * ft], t.fb, 13, t.text2)), K.expand(K.gap(0)), dash, dg])
+	fl.add_child(dash)
+	fl.add_child(dg)
+	return fl
 
-# After its roll, on its turn: "Missed: move or end?" (the user, 2026-12-07): Move while it has
-# movement left (the card closes so the DM can drag it), End turn passes the turn on.
+# After its roll, on its turn, on its card: "Missed." and Drag it while it has movement left (the
+# user, 2026-12-07, "move or end?": the card closes so the DM can drag it; Next › ends the turn).
 static func _turn_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 	var t: Dictionary = mv.t
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
@@ -2193,23 +2340,22 @@ static func _turn_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 	var send: Dictionary = state.get("send", {})
 	var missed: bool = send.has("roll") and str(send.get("dm_call", "miss" if send.get("miss", false) else "hit")) == "miss"
 	var left: int = mv.squares_left(tk) * MP.feet(mv.current())
+	# In the turn order's list (turn_shown) the map's beside it, to drag on; End turn › went (the UI
+	# audit #2, the user's pick C, 2026-12-20: it sat over Next turn ›, and the bar has Next ›).
+	if left <= 0 or turn_shown(mv, tk):
+		return null
 	var said := "Missed." if missed else ("Sent." if state.has("sent") else "")
 	var row := K.HB(6)
 	if said != "":
 		row.add_child(K.center_v(K.L(said, t.fb, 13, t.text2)))
-	if left > 0:
-		row.add_child(mv._chip(K.L("Move (%d ft left)" % left, t.fb, 13, t.accent), func():
-			mv._sel = -1
-			mv._show_token_bar()
-			mv._canvas.queue_redraw()))
-	row.add_child(mv._chip(K.L("End turn ›", t.fb, 13, t.bg.fill2), func():
-		state.lines = []
-		state.erase("send")
-		state.erase("sent")
-		state.erase("adv_dm")
+	# The card covers the map (a phone): it closes, to drag it (not "Move": that walks it).
+	var drag: Control = mv._chip(K.L("Drag it (%d ft left)" % left, t.fb, 13, t.accent), func():
 		mv._sel = -1
 		mv._show_token_bar()
-		net.fight_op({"op": "next"}), true))
+		mv._canvas.queue_redraw())
+	drag.name = "DragIt"
+	drag.tooltip_text = "Close the card to drag it on the map"
+	row.add_child(drag)
 	return row
 
 # Two choices side by side, one picked: the picked one filled in its colour with a tick (the app's
@@ -2348,115 +2494,6 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		_charge_after(mv, tk, st, a, state, ch_box.text.to_int() if ch_box != null and ch_box.text.strip_edges() != "" else 0)
 		mv._show_token_bar(), true), K.expand(K.gap(0))]))
 	return v
-
-static func _pick_target(mv, state: Dictionary) -> void:
-	var t: Dictionary = mv.t
-	var toks: Array = mv._tokens()
-	var me: Dictionary = toks[mv._sel] if mv._sel >= 0 and mv._sel < toks.size() else {}
-	var reach := reach_squares(Monsters.of(me))
-	var bench: Dictionary = mv._bench()
-	var net = TableNet.running(mv.get_tree())
-	var away: Dictionary = net.elsewhere_ids(str(me.get("id", ""))) if net != null else {}  # in another fight
-	# The players nearest first (the user's pick, 2026-12-07: option D), "in reach" outlined.
-	var rows := []
-	for i in toks.size():
-		var tk: Dictionary = toks[i]
-		if away.has(str(tk.get("id", ""))):
-			continue
-		if str(tk.get("art", "")) != "" and not Monsters.of(tk).is_empty():
-			continue  # monsters attack players
-		if tk.has("of") and not tk.get("steed", false):
-			continue  # a player's summoned weapon (Spiritual Weapon): not a creature (a steed is)
-		var dev := str(tk.get("owner", ""))
-		if tk.get("me", false):
-			dev = TableNet.device_id() if net != null else ""
-		var far := -1 if bench.has(i) or me.is_empty() else gap(me, tk, mv)
-		# Across a wall, a window or a shut door: not in reach (the user, 2026-12-10).
-		var walled: bool = far >= 0 and far <= reach and not mv.reaches(me, tk, reach)
-		rows.append({"tk": tk, "dev": dev, "far": far, "i": i, "out": bench.has(i), "walled": walled})
-	rows.sort_custom(func(x, y): return (x.far if x.far >= 0 else 9999) < (y.far if y.far >= 0 else 9999))
-	var v := K.VB(6, [K.L("Who is it attacking?", t.fh, 18, t.text)])
-	var out := []
-	for row in rows:
-		if row.out:
-			out.append(row)
-		else:
-			v.add_child(_target_row(mv, state, row, reach))
-	if not out.is_empty():
-		var box := K.VB(6)
-		box.visible = false
-		for row in out:
-			box.add_child(_target_row(mv, state, row, reach))
-		v.add_child(not_here_row(t, mv, out.map(func(r): return r.tk), box))
-		v.add_child(box)
-	if rows.is_empty():
-		v.add_child(K.L("No players' tokens on this map.", t.fb, 13, t.text2))
-	var none := K.L("Nobody", t.fb, 13, t.text2)
-	K.on_tap(none, func():
-		mv.aim(mv._sel, -1)
-		mv._close_pop()
-		mv._show_token_bar())
-	v.add_child(none)
-	mv._pop(v, Vector2(12, 52))
-
-# One player in the list: their token, name, HP bar and AC from their sheet, how far away.
-static func _target_row(mv, state: Dictionary, row: Dictionary, reach: int) -> Control:
-	var t: Dictionary = mv.t
-	var tk: Dictionary = row.tk
-	var nm := str(tk.get("name", ""))
-	var near: bool = row.far >= 0 and row.far <= reach and not row.get("walled", false)
-	var face := K.drawn(Vector2(40, 40), func(c: Control):
-		mv._draw_token(c, tk, c.size / 2.0, c.size.x / 2.0 - 2 * K.S, false))
-	var info := target_info_for(mv, str(row.dev))
-	var mid := K.VB(4, [K.L(nm, t.fb, 15, t.text)])
-	var right := K.VB(4, [])
-	var where := "in reach" if near else ("not here" if row.get("out", false) else ("away" if row.far < 0 else ("behind a wall" if row.get("walled", false) else ("%d square%s" % [row.far, "" if row.far == 1 else "s"]))))
-	right.add_child(K.L(where, t.fb, 12, t.accent if near else t.text2, HORIZONTAL_ALIGNMENT_RIGHT))
-	if not info.is_empty():
-		var hp: int = info.hp
-		var mx: int = maxi(1, info.hp_max)
-		var fr := float(hp) / mx
-		var col: Color = t.danger if hp <= 0 or fr <= 0.25 else (t.accent if fr <= 0.5 else t.success)
-		var bar := K.drawn(Vector2(110, 8), func(c: Control):
-			c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(t.text2, 0.22))
-			if hp > 0:
-				c.draw_rect(Rect2(Vector2.ZERO, Vector2(c.size.x * clampf(fr, 0, 1), c.size.y)), col))
-		mid.add_child(K.HB(8, [K.center_v(bar), K.L("%d/%d" % [hp, info.hp_max], t.fb, 12, t.danger if hp <= 0 else t.text)]))
-		right.add_child(K.L("AC %d" % info.ac, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_RIGHT))
-	var hb := K.HB(10, [K.center_v(face), K.expand(mid), right])
-	var p := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.9 if near else 0.25), "bw": 2.0 if near else 1.0}, hb, [10, 6, 10, 6])
-	p.custom_minimum_size.x = 300 * K.S
-	K.on_tap(p, func():
-		mv.aim(mv._sel, row.i)
-		mv._close_pop()
-		mv._show_token_bar())
-	return p
-
-# Players who aren't here (on the map's bench) as one row, "Not here (3)" with their faces
-# (the user's pick, 2026-12-09: "the suggested not here entry is the right answer"). A tap
-# opens them right there in the list (box), no pop-up; on_flip(open) keeps it open on a redraw.
-static func not_here_row(t: Dictionary, mv, toks: Array, box: Control, on_flip := Callable()) -> Control:
-	var lab := K.L("", t.fb, 12, t.text2)
-	var arrow := K.L("", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_RIGHT)
-	var faces := K.HB(2)
-	for tk in toks.slice(0, 5):
-		faces.add_child(K.center_v(K.drawn(Vector2(18, 18), func(c: Control):
-			mv._draw_token(c, tk, c.size / 2.0, c.size.x / 2.0 - 1 * K.S, false))))
-	var show := func():
-		lab.text = "Not here (%d)" % toks.size()
-		arrow.text = "▴" if box.visible else "›"
-		faces.visible = not box.visible
-	show.call()
-	var hb := K.HB(8, [K.center_v(lab), K.expand(faces), K.center_v(arrow)])
-	var p := K.P({"fill": Color(t.text2, 0.06), "radius": 8, "border": Color(t.text2, 0.3), "bw": 1.0}, hb, [8, 4, 8, 4])
-	p.mouse_filter = Control.MOUSE_FILTER_STOP
-	p.tooltip_text = "Players on the map's Not here bench"
-	K.on_tap(p, func():
-		box.visible = not box.visible
-		show.call()
-		if on_flip.is_valid():
-			on_flip.call(box.visible))
-	return p
 
 # Squares between two tokens' edges (side by side is 1, diagonal too: 5e's 5 ft. a square),
 # 0 when they overlap.

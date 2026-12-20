@@ -327,14 +327,6 @@ func _gear_menu() -> void:
 	var dice_flip := func():
 		RollPad.set_real_dice(not RollPad.real_dice())
 		_gear_menu()
-	var MapV = load("res://ui/map_view.gd")
-	var ask_on: bool = MapV.ask_monster_target()
-	var ask_flip := func():
-		var cf := ConfigFile.new()
-		cf.load("user://app.cfg")
-		cf.set_value("app", "ask_monster_target", "off" if ask_on else "on")
-		cf.save("user://app.cfg")
-		_gear_menu()
 	var Buzz = load("res://core/buzz.gd")
 	var buzz_on: bool = Buzz.on()
 	var buzz_flip := func():
@@ -348,7 +340,6 @@ func _gear_menu() -> void:
 			Sfx.play(get_tree(), "turn")  # turned on: a sound, to hear how loud it is
 		_gear_menu()
 	for x in [["d20", "Dice: %s" % ("I roll real dice" if real else "the app rolls"), ("A number pad asks what your dice showed, for every roll. Tap for the app's dice." if real else "Tap if you roll your own dice: a number pad asks what they showed."), dice_flip],
-			["shield", "As DM: %s" % ("ask who a monster attacks" if ask_on else "don't ask who a monster attacks"), ("On a monster's turn with nobody to attack, \"Who is it attacking?\" opens. Tap to stop it." if ask_on else "Its card opens on its turn; you pick its target there. Tap to have it ask."), ask_flip],
 			["buzz", "Buzz: %s" % ("on" if buzz_on else "off"), ("Two long: your turn. A tap: you're next. One: you're hit. Three quick: roll a save. While the app is open. Tap to turn it off." if buzz_on else "Tap to have the phone buzz on your turn, when you're next, when you're hit and when you're asked for a save."), buzz_flip],
 			["sound", "Sounds: %s" % ("on" if sfx_on else "off"), ("Swords, arrows, spells, a natural 20 or 1, critical hits and your turn, on the device of whoever acted. Tap to turn them off." if sfx_on else "Tap to hear swords, arrows, spells, a natural 20 or 1, critical hits and your turn."), sfx_flip],
 			["book", "Show me around", "A short tour of the app, for a player or the DM", func(): load("res://ui/tour.gd").welcome(get_tree(), t)],

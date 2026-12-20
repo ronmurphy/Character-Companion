@@ -1,6 +1,7 @@
 # A monster's move on its turn, the DM's no-go squares, the doors on a player's map and Auto-reveal
 # (the user, 2026-12-10, after the table's try): its blue squares and "N of 30 ft left" on its turn;
-# Move on each player's row of "Who is it attacking?" walks it next to them, round the walls and
+# Move under who it's attacking (ui/dm_card.gd move_line; on each player's row of "Who is it
+# attacking?" before the UI audit #2, 2026-12-20) walks it next to them, round the walls and
 # the no-go squares (a river); a door shows a player its outline only where they see it; a player
 # walking into a hidden room reveals it when the DM has Auto-reveal on, and its Undo keeps it
 # hidden while they stand there.
@@ -41,6 +42,12 @@ func _initialize() -> void:
 
 func _names(c: Node, nm: String) -> Array:
 	return c.find_children(nm, "", true, false)
+
+# The move line's Move (ui/dm_card.gd move_line): aimed at them, then it walks into its reach.
+func _move_to(mv, id: String, at: String) -> void:
+	var DmC = load("res://ui/dm_card.gd")
+	DmC.aim_at(mv, id, at)
+	await DmC.walk_to(mv, id, at)
 
 func _drag(mv, from: Vector2, to: Vector2) -> void:
 	var a: Vector2 = mv._sq_px(from)
@@ -141,23 +148,30 @@ func _run() -> void:
 	if out != "":
 		await _shot(vp, mv, out.path_join("monster-turn.png"))
 
-	# Move on Eri's row (the bar's and the list's chooser are the same rows).
+	# Move under who it's attacking (the UI audit #2, the user's pick C, 2026-12-20: one Move, on the
+	# line under the name chips, in the turn list and on its card).
 	var tu = load("res://ui/turn_ui.gd").new()
 	tu.t = t
 	tu.net = net
 	tu._map = mv
 	tu._on_map = true
 	root.add_child(tu)
-	var rows: Control = tu._attack_rows(tu._monster_now())
+	var DmT = load("res://ui/dm_card.gd")
+	var rows: Control = DmT.target_chips(mv, gob, Callable())
 	tu.add_child(rows)
-	eq("Eri's row has Move (she's 11 squares off)", _names(rows, "Move").size(), 1)
+	eq("the name chips: Eri, not in reach", [rows.find_child("Target_Eri", true, false) != null, rows.find_child("Target_Eri", true, false).get_meta("near", true) if rows.find_child("Target_Eri", true, false) != null else true], [true, false])
 	rows.queue_free()
-	await tu._move_monster("g1", "p1")
+	DmT.aim_at(mv, "g1", "p1")
+	var ml: Control = DmT.move_line(mv, gob)
+	tu.add_child(ml)
+	eq("aimed at Eri (11 squares off): Move on its move line", _names(ml, "Move").size(), 1)
+	ml.queue_free()
+	await _move_to(mv, "g1", "p1")
 	eq("Move: aimed at Eri, walked its 30 ft toward her, 0 left", [str(gob.get("target", "")), int(gob.c), mv.squares_left(gob)], ["p1", 8, 0])
-	rows = tu._attack_rows(tu._monster_now())
-	tu.add_child(rows)
-	eq("no feet left: no Move on her row", _names(rows, "Move").size(), 0)
-	rows.queue_free()
+	ml = DmT.move_line(mv, gob)
+	tu.add_child(ml)
+	eq("no feet left: no Move", _names(ml, "Move").size(), 0)
+	ml.queue_free()
 
 	# Next round, the river between: it goes round by the ford.
 	gob.c = 2
@@ -168,7 +182,7 @@ func _run() -> void:
 		river.append([5, y])
 	mv.current()["nogo"] = river
 	mv.current().tokens[1].c = 8
-	await tu._move_monster("g1", "p1")
+	await _move_to(mv, "g1", "p1")
 	var went: Array = [int(gob.c), int(gob.r)]
 	eq("with a river in the way: it goes round by the ford (row 11), never into it", [went != [2, 5], river.has(went), int(gob.r) > 5], [true, false, true])
 	mv.current().erase("nogo")
@@ -182,9 +196,10 @@ func _run() -> void:
 	eq("its turn: a drop past its 30 ft goes back", [int(gob.c), int(gob.r), mv.squares_left(gob)], [2, 2, 6])
 	mv._drop(gob, Vector2i(6, 2))
 	eq("…inside them it moves, its feet counted", [int(gob.c), mv.squares_left(gob)], [6, 2])
-	var mrow: Control = load("res://ui/dm_card.gd")._move_row(mv, gob)
+	var mrow: Control = load("res://ui/dm_card.gd").move_line(mv, gob)
 	vp.add_child(mrow)
-	eq("its card: the feet left, Dash, Disengage", mrow.find_children("*", "Label", true, false).map(func(l): return l.text), ["Move: 10 of 30 ft left", "Dash", "Disengage"])
+	var mlabs: Array = mrow.find_children("*", "Label", true, false).map(func(l): return l.text)
+	eq("its move line: the feet left, Dash, Disengage", [mlabs[0] if mlabs.size() else "", mlabs.slice(-2)], ["10 of 30 ft left", ["Dash", "Disengage"]])
 	for c in mrow.find_children("*", "", true, false):
 		if c is Label and c.text == "Dash":
 			var chip: Node = c
@@ -659,12 +674,16 @@ func _run() -> void:
 	var ap3 := Fight.approach(Vector2i(9, d0 - 2), 1, Rect2i(10, d0 - 2, 1, 1), 1, [], [], 20, 12, 20, rec.walls)
 	eq("without opening doors (a shut one stops it): no way in, not 'in reach' by the wall", [ap3.reached, ap3.path.any(func(q): return inside.call(q))], [false, false])
 	mv.monster_turn.moved = 0
-	rows = tu._attack_rows(tu._monster_now())
+	gob["target"] = "p1"
+	rows = DmC.target_chips(mv, gob, Callable())
 	tu.add_child(rows)
 	var labels := rows.find_children("*", "Label", true, false).map(func(l): return l.text)
-	eq("Eri's row: 'behind a wall', with Move", [labels.has("behind a wall"), labels.has("in reach"), _names(rows, "Move").size()], [true, false, 1])
+	ml = DmC.move_line(mv, gob)
+	tu.add_child(ml)
+	eq("aimed at Eri: 'behind a wall', with Move", [labels.any(func(x): return x.begins_with("Eri") and x.ends_with("behind a wall")), labels.any(func(x): return x.ends_with("in reach")), _names(ml, "Move").size()], [true, false, 1])
 	rows.queue_free()
-	await tu._move_monster("g1", "p1")
+	ml.queue_free()
+	await _move_to(mv, "g1", "p1")
 	eq("Move: through the door (now open), inside beside her, 20 ft used", [rec.walls[di].get("open", false), inside.call(Vector2i(int(gob.c), int(gob.r))), mv.reaches(gob, eri, 1), mv.squares_left(gob)], [true, true, true, 2])
 	# The attack's walk-in on its card does the same, and says so.
 	rec.walls[di]["open"] = false
@@ -938,7 +957,7 @@ func _run() -> void:
 	lock_up.call()
 	net.combat_log = []
 	DoorCard.auto = 1
-	await tu._move_monster("g1", "p1")
+	await _move_to(mv, "g1", "p1")
 	var bl: Array = net.combat_log.filter(func(e): return str(e.get("k", "")) == "check")
 	eq("the DM lets it burst: open, unlocked, the bandit inside beside her", [rec.walls[di].get("open", false), Walls.locked(rec.walls[di]), mv.reaches(gob, eri, 1)], [true, false, true])
 	eq("the history: Bandit 5, Bash the door, the DM's pick, the door as it was",
@@ -950,7 +969,7 @@ func _run() -> void:
 		eq("the DM's Undo: shut and locked again, the line marked", [rec.walls[di].get("open", false), Walls.locked(rec.walls[di]), net.log_entry(str(bl[0].id)).get("undone", false)], [false, true, true])
 	lock_up.call()
 	DoorCard.auto = 0
-	await tu._move_monster("g1", "p1")
+	await _move_to(mv, "g1", "p1")
 	eq("the DM says it holds: still locked; the bandit outside at the door, not at her", [Walls.locked(rec.walls[di]), int(gob.c) < 10, Walls.beside(rec.walls[di], Rect2i(int(gob.c), int(gob.r), 1, 1)), mv.reaches(gob, eri, 1)], [true, true, true, false])
 	lock_up.call()
 	DoorCard.auto = 1
@@ -961,7 +980,7 @@ func _run() -> void:
 	# The real card: the roll first, two choices, the dice's ticked; the DM taps one.
 	lock_up.call()
 	DoorCard.auto = -1
-	tu._move_monster("g1", "p1")
+	_move_to(mv, "g1", "p1")
 	for k in 60:  # it walks to the door first, a square every 0.14 s
 		if mv.find_child("BashCard", true, false) != null:
 			break

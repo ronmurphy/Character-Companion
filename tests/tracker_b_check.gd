@@ -157,6 +157,16 @@ func _run() -> void:
 		[mv._sel, mv._card_node.get_global_rect(), tu._tracker.get_global_rect(), mv.column_rect(), tu._dock, tu._tracker.find_child("CardChip", true, false)])
 	ok("the card keeps the rest; its attacks are in the turn order, not twice", "Its attacks this turn: in the turn order, under its name." in _labels(mv._card_node)
 		and _chip_in_row(mv._card_node, "Shortsword", "Roll") == null, _labels(mv._card_node))
+	# The UI audit #1 + #2 (the user's pick C, 2026-12-20): the whole turn in the list. Under who it's
+	# attacking, its feet, Move, Dash and Disengage; the card is its stat block (no Dash, no picker).
+	var tchips = tu._turn_box.find_child("TargetChips", true, false)
+	var mline = tu._turn_box.find_child("MoveLine", true, false)
+	ok("UI audit #2: the list's move line under the chips: 30 of 30 ft left, Dash, Disengage (no Move: Mira's in reach)",
+		mline != null and tchips != null and _labels(mline) == ["30 of 30 ft left", "Dash", "Disengage"] and mline.get_parent() == tchips.get_parent().get_parent(), _labels(mline) if mline != null else null)
+	ok("UI audit #1 + #2: the card in the list's time: no move line, no name chips, no Target: chip",
+		mv._card_node.find_child("MoveLine", true, false) == null and mv._card_node.find_child("TargetChips", true, false) == null
+		and not _labels(mv._card_node).any(func(x): return x.begins_with("Target:") or x.begins_with("Move: ")), _labels(mv._card_node))
+	ok("UI audit #1: no Attack menu in the list's bar", not _labels(tu._tracker).any(func(x): return x.begins_with("Attack ▾") or x.begins_with("Attack ▴")), _labels(tu._tracker))
 	ok("no bar switch in the DM's list (the list is always the list)", tu.list_mode() and not ("▭" in _labels(tu._tracker)), _labels(tu._tracker))
 	var sword := _row(tu._turn_box, "Shortsword")
 	var bow := _row(tu._turn_box, "Longbow")
@@ -172,6 +182,8 @@ func _run() -> void:
 	ok("Roll: its answer in the turn order, the dice under a MISS / HIT word or the Hit line", res != null and _labels(res).any(func(x): return x.begins_with("Hit: d20")), _labels(tu._turn_box))
 	ok("…and Attack 2 of 2", _count(tu) == "Attack 2 of 2", _count(tu))
 	ok("…without walking: Rusk still where it stood", int(rusk.c) == 3 and int(rusk.r) == 3, [rusk.c, rusk.r])
+	ok("UI audit #2: after the roll, no End turn › over Next turn ›, and no Move (N ft left) or Drag it in the list",
+		not _labels(tu._turn_box).any(func(x): return x == "End turn ›" or x.begins_with("Move (") or x.begins_with("Drag it")) and "Next turn ›" in _labels(tu._tracker), _labels(tu._tracker))
 
 	# Holt's chip: he's the target now; the Shortsword can't reach him: Move first, Roll anyway.
 	var holt_chip = tu._turn_box.find_child("Target_Holt", true, false)
@@ -180,9 +192,12 @@ func _run() -> void:
 	await _frames(8)
 	ok("tapping Holt's chip aims at Holt", str(rusk.get("target", "")) == "ho", rusk.get("target"))
 	var tline = tu._turn_box.find_child("TargetLine", true, false)
-	ok("under the chips: Holt and how far, with Move", tline != null and _labels(tline).any(func(x): return x.begins_with("Holt") and x.ends_with("sq away")) and _panel_of(tline, "Move") != null, _labels(tline))
-	ok("the Shortsword says Move first (no Roll that walks), Move and Roll anyway", _labels(_row(tu._turn_box, "Shortsword")).any(func(x): return x.begins_with("Holt is ") and x.ends_with(" sq away: Move first"))
-		and _chip_in_row(tu._turn_box, "Shortsword", "Move") != null and _chip_in_row(tu._turn_box, "Shortsword", "Roll anyway") != null and _chip_in_row(tu._turn_box, "Shortsword", "Roll") == null,
+	ok("under the chips: Holt and how far", tline != null and _labels(tline).any(func(x): return x.begins_with("Holt") and x.ends_with("sq away")) and _panel_of(tline, "Move") == null, _labels(tline))
+	mline = tu._turn_box.find_child("MoveLine", true, false)
+	ok("UI audit #2: one Move, on the move line: 30 of 30 ft left, Move, Dash, Disengage", mline != null and _labels(mline) == ["30 of 30 ft left", "Move", "Dash", "Disengage"]
+		and tu._turn_box.find_children("Move", "", true, false).size() == 1, _labels(mline) if mline != null else null)
+	ok("the Shortsword says Move first (no Roll that walks, no Move of its own), and Roll anyway", _labels(_row(tu._turn_box, "Shortsword")).any(func(x): return x.begins_with("Holt is ") and x.ends_with(" sq away: Move first"))
+		and _chip_in_row(tu._turn_box, "Shortsword", "Move") == null and _chip_in_row(tu._turn_box, "Shortsword", "Roll anyway") != null and _chip_in_row(tu._turn_box, "Shortsword", "Roll") == null,
 		_labels(_row(tu._turn_box, "Shortsword")))
 	# The roll at Mira, still on screen: its Send stays hers (it said "Send 5 to Holt" before).
 	var snd: Dictionary = load("res://ui/dm_card.gd")._state(mv, rusk).get("send", {})
@@ -242,7 +257,7 @@ func _run() -> void:
 	# Move first: Move walks it next to Holt (its 30 ft), then it can Roll. Disengaged: Mira gets no
 	# opportunity attack as it leaves her (that stop has checks of its own, move_check).
 	mv.monster_turn["disengage"] = true
-	var go := _chip_in_row(tu._turn_box, "Shortsword", "Move")
+	var go = tu._turn_box.find_child("MoveLine", true, false).get_node_or_null("Move") if tu._turn_box.find_child("MoveLine", true, false) != null else null
 	if go != null:
 		_tap(go)
 	await create_timer(1.4).timeout
@@ -266,6 +281,30 @@ func _run() -> void:
 	ok("the turn order as a bar: the card has its attacks back", _chip_in_row(mv._card_node, "Shortsword", "Roll") != null and not ("Its attacks this turn: in the turn order, under its name." in _labels(mv._card_node)), _labels(mv._card_node))
 	var cc = mv._card_node.find_child("AttackCount", true, false)
 	ok("…and its count: Attack 1 of 2", cc != null and str(cc.get_meta("said", "")) == "Attack 1 of 2", cc.get_meta("said", "") if cc != null else null)
+	# The UI audit #1 + #2: the card is the one panel (a bar, a phone): the same name chips as the list,
+	# not "Target: Holt" and its pop-up; its move line; no Attack menu on the bar.
+	var cchips = mv._card_node.find_child("TargetChips", true, false)
+	ok("UI audit #1: the bar's card: the name chips (Holt picked), its target line, no Target: chip",
+		cchips != null and cchips.get_node_or_null("Target_Holt") != null and cchips.get_node("Target_Holt").get_meta("cur", false)
+		and mv._card_node.find_child("TargetLine", true, false) != null and not _labels(mv._card_node).any(func(x): return x.begins_with("Target:")), _labels(mv._card_node))
+	ok("UI audit #1: no Attack menu on the bar", not _labels(tu._tracker).any(func(x): return x.begins_with("Attack ▾") or x.begins_with("Attack ▴")), _labels(tu._tracker))
+	var cml = mv._card_node.find_child("MoveLine", true, false)
+	ok("UI audit #2: the bar's card: its move line, Dash and Disengage", cml != null and "Dash" in _labels(cml) and "Disengage" in _labels(cml), _labels(cml) if cml != null else null)
+	var mi_chip = cchips.get_node_or_null("Target_Mira") if cchips != null else null
+	if mi_chip != null:
+		_tap(mi_chip)
+	await _frames(6)
+	ok("UI audit #1: a tap on Mira's chip on the card aims at her", str(rusk.get("target", "")) == "mi", rusk.get("target"))
+	var ho_chip = mv._card_node.find_child("Target_Holt", true, false)  # the card was built again
+	if ho_chip != null:
+		_tap(ho_chip)  # back to Holt, beside it since its Move
+	await _frames(6)
+	var croll := _chip_in_row(mv._card_node, "Shortsword", "Roll")
+	if croll != null:
+		_tap(croll)
+	await _frames(8)
+	ok("UI audit #2: after a roll on the card: Drag it (N ft left), no End turn ›", _labels(mv._card_node).any(func(x): return x.begins_with("Drag it (") and x.ends_with(" ft left)"))
+		and not ("End turn ›" in _labels(mv._card_node)), _labels(mv._card_node))
 	tu.force_mode = ""
 
 	net.fight_op({"op": "end"})
