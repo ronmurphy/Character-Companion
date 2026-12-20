@@ -412,6 +412,35 @@ func _run() -> void:
 	var rx: Array = load("res://core/reactions.gd").for_hit(sw, "slashing", {"roll": 15})
 	var shd: Array = rx.filter(func(x): return str(x.get("name", "")) == "Shield")
 	ok("Shield, level 1 slots spent, a level 2 left: offered at level 2", shd.size() == 1 and int(shd[0].level) == 2, rx)
+	# The UI audit #10 (the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-10-cast-no-slot.jpg): the
+	# Spells tab's Cast with its level's slots spent asks the rail's question (before: it opened the spell).
+	var mm10 := _pc("2014", "Wizard", 3, {"spells": [{"name": "Magic Missile", "level": 1, "source": "Wizard", "prepared": true, "castingTime": "1 action"}],
+		"spellSlots": {"standard": [{"level": 1, "max": 4, "used": 4}, {"level": 2, "max": 3, "used": 0}]}})
+	mm10["id"] = "mm10"
+	load("res://core/srd_spells.gd").fill(mm10)
+	var sh10 = load("res://ui/sheet.gd").new().setup(mm10)
+	root.add_child(sh10)
+	await _frames(4)
+	var mi := -1
+	for k in sh10.s.spells.size():
+		if str(sh10.s.spells[k].name) == "Magic Missile":
+			mi = k
+	var cb: Control = sh10._spell_button(mi) if mi >= 0 else null
+	if cb != null:
+		sh10.add_child(cb)
+		for pressed10 in [true, false]:
+			var ev10 := InputEventMouseButton.new()
+			ev10.button_index = MOUSE_BUTTON_LEFT
+			ev10.pressed = pressed10
+			cb.gui_input.emit(ev10)
+	await _frames(4)
+	var said10: Array = _labels(root).map(func(l): return str(l.text))
+	ok("UI audit #10: the Spells tab's Cast, level 1 slots spent: \"No level 1 slots left. Cast it with a higher slot?\", Level 2 slot (3 left)",
+		cb != null and said10.has("No level 1 slots left. Cast it with a higher slot?") and said10.has("Level 2 slot (3 left)"), said10.filter(func(x): return x.contains("slot")))
+	_tap_text(root, "Not now")
+	await _frames(2)
+	sh10.queue_free()
+	await _frames(2)
 	# --- The UI audit #9 (the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-09-free-actions.jpg):
 	# in a fight, Status's Rage and item switches and Gear's Drink go through the turn (the bonus action
 	# marked, the turn lock); a hold just switches (a fix-up); out of a fight, free ---

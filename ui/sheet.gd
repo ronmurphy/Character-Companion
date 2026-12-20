@@ -3354,14 +3354,17 @@ func _spell_button(i: int) -> Control:
 	b.custom_minimum_size.x = 64 * K.S
 	return b
 
-# The row's Cast: the spell's own slot level only. When those are spent it opens the spell
-# so a higher slot is picked on purpose (casting Magic Missile kept taking level 2 and 3 slots).
+# The row's Cast: the spell's own slot level only. When those are spent it asks, as the rail and the
+# turn strip do (the UI audit #10, the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-10-cast-
+# no-slot.jpg): "No level 1 slots left. Cast it with a higher slot?" with the two lowest left. Before,
+# it opened the spell to find a higher level there (casting Magic Missile had kept taking level 2
+# and 3 slots by itself: a higher slot is still picked on purpose).
 func _quick_cast(i: int) -> void:
 	var lv := Play.quick_level(ch, i)
 	if not s.spells[i].prepared or lv >= 0:
 		_cast(i, lv if lv > 0 and ch.spells[i].get("uses") == null else -1)
 		return
-	_open_spell(i)  # the opened card says no slots of its level are left
+	_higher_slot_ask(i, false)
 
 # The row opened in place: facts, the start of the description, Cast at each slot level.
 func _spell_open(i: int) -> Control:
@@ -4322,26 +4325,34 @@ func rail_cast(i: int) -> void:
 	var lv := Play.quick_level(ch, i)
 	if s.spells[i].prepared or int(s.spells[i].level) == 0:
 		if lv < 0:
-			# Its own level is spent: offer the lowest higher slots left (the user, 2026-12-06).
-			var higher := Play.cast_options(ch, i).filter(func(o): return o.level > int(s.spells[i].level) and o.left > 0)
-			if higher.is_empty():
-				_toast(s.spells[i].name, "No slots left. A rest brings them back.", "")
-				return
-			var btns := []
-			var sp0: Dictionary = s.spells[i]
-			for o in higher.slice(0, 2):
-				# Found again on the tap: the list may have changed meanwhile (a spell added, an
-				# item's taken off; Antigravity's review, 2026-12-13).
-				var lv_o: int = o.level
-				btns.append([("Pact slot, level %d (%d left)" if o.pact else "Level %d slot (%d left)") % [o.level, o.left], t.accent, func():
-					var j := _spell_again(i, sp0)
-					if j >= 0:
-						_cast(j, lv_o)])
-			btns.append(["Not now", t.text, func(): pass])
-			show_from_rail(_info_sheet.bind(s.spells[i].name, t.accent,
-				"No level %d slots left. Cast it with a higher slot?" % int(s.spells[i].level), btns))
+			_higher_slot_ask(i, true)
 			return
 	_cast(i, lv if lv > 0 and ch.spells[i].get("uses") == null else -1)
+
+# Its own level is spent: the lowest higher slots left, two at most (the user, 2026-12-06), or "No
+# slots left". from_rail: from the tablet's or sideways rail (show_from_rail: the folded sheet
+# slides out); else the Spells tab's Cast (_quick_cast, the UI audit #10).
+func _higher_slot_ask(i: int, from_rail: bool) -> void:
+	var higher := Play.cast_options(ch, i).filter(func(o): return o.level > int(s.spells[i].level) and o.left > 0)
+	if higher.is_empty():
+		_toast(s.spells[i].name, "No slots left. A rest brings them back.", "")
+		return
+	var btns := []
+	var sp0: Dictionary = s.spells[i]
+	for o in higher.slice(0, 2):
+		# Found again on the tap: the list may have changed meanwhile (a spell added, an
+		# item's taken off; Antigravity's review, 2026-12-13).
+		var lv_o: int = o.level
+		btns.append([("Pact slot, level %d (%d left)" if o.pact else "Level %d slot (%d left)") % [o.level, o.left], t.accent, func():
+			var j := _spell_again(i, sp0)
+			if j >= 0:
+				_cast(j, lv_o)])
+	btns.append(["Not now", t.text, func(): pass])
+	var ask := _info_sheet.bind(s.spells[i].name, t.accent, "No level %d slots left. Cast it with a higher slot?" % int(s.spells[i].level), btns)
+	if from_rail:
+		show_from_rail(ask)
+	else:
+		ask.call()
 
 # What a spell does to its targets (data/in_app.json "buff", core/item_play.gd; the user, 2026-12-13:
 # "the in app tag system works for items and such having its effects applied, we need for that to
