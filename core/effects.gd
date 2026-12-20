@@ -90,6 +90,8 @@ static func is_on(ch: Dictionary, name: String) -> bool:
 static func set_on(ch: Dictionary, name: String, on: bool) -> String:
 	var list := active(ch).filter(func(x): return x != name)
 	var said := ""
+	if name == "Rage" and on != is_on(ch, "Rage"):
+		_state(ch).erase("rageClock")  # a new Rage's clock starts with it (rage_turn_start)
 	if on:
 		var e: Dictionary = TOGGLES.get(name, {})
 		var heavy := heavy_armor(ch) if name == "Rage" else ""
@@ -115,6 +117,131 @@ static func set_on(ch: Dictionary, name: String, on: bool) -> String:
 # 2026-12-18: Rage only ended the concentration running when it started.
 static func no_casting(ch: Dictionary) -> String:
 	return "You can't cast spells while raging." if is_on(ch, "Rage") else ""
+
+# ---------- Rage's own clock (Duet's night list, 2026-12-20: it never ended mid-fight) ----------
+# 2014 (SRD 5.1): it lasts 1 minute (10 rounds), and ends early "if your turn ends and you haven't
+# attacked a hostile creature since your last turn or taken damage since then".
+# 2024 (SRD 5.2): it lasts "until the end of your next turn"; on that turn an attack roll against an
+# enemy, forcing an enemy to make a saving throw (a Grapple or Shove) or a bonus action extends it to
+# the end of the next one; 10 minutes (100 rounds) at most. Taking damage doesn't keep it going.
+# Kept on state: rageKept (what kept it since your last turn ended: "attack", "hurt", "bonus"),
+# rageClock {fight, round it started in, start: the turn it was on at the start of, open: the turn
+# under way}, rageLast {key, kept, clock, off} (the turn that just ended, for the banner's Undo and
+# the DM's Undo of a Next). The table calls rage_turn_start and
+# rage_turn_end as this player's turns come and go (core/table_net.gd _rage_turns).
+const RAGE_ROUNDS := {"2014": 10, "2024": 100}
+
+# Something that keeps a Rage going happened: why "attack" (an attack roll, a Grapple or Shove),
+# "hurt" (damage taken), "bonus" (2024's bonus action to extend it). on_turn: on this player's own
+# turn (2024 counts only those). Kept even before the Rage starts (2014: "since your last turn").
+static func rage_kept(ch: Dictionary, why: String, on_turn: bool) -> void:
+	if not has_feature(ch, "Rage"):
+		return
+	if Edition.is_2024(ch):
+		if not on_turn or why == "hurt" or (why == "bonus" and not is_on(ch, "Rage")):
+			return
+	elif why == "bonus":
+		return
+	if str(_state(ch).get("rageKept", "")) == "":
+		_state(ch)["rageKept"] = why
+
+static func _rage_clock(ch: Dictionary, fight_id: String, round: int) -> Dictionary:
+	var c = _state(ch).get("rageClock")
+	if not (c is Dictionary) or str(c.get("fight", "")) != fight_id:
+		c = {"fight": fight_id, "round": round}
+	return c
+
+# This player's turn starts (key: the turn's, core/table_net.gd _turn_key). Returns what to tell
+# them ("" nothing): the minute (2014) or 10 minutes (2024) are up, or the last turn's end, missed
+# while the app was closed, ended it. The same turn back (the DM's Undo of a Next): what it was.
+static func rage_turn_start(ch: Dictionary, key: String, fight_id: String, round: int) -> String:
+	var st := _state(ch)
+	var last = st.get("rageLast")
+	st.erase("rageLast")
+	if last is Dictionary and str(last.get("key", "")) == key:
+		# The same turn again: what kept the Rage, and the Rage the Next ended, back.
+		if str(last.get("kept", "")) != "":
+			st["rageKept"] = str(last.kept)
+		if last.get("clock") is Dictionary:
+			var c1: Dictionary = (last.clock as Dictionary).duplicate()
+			if last.get("off", false):
+				rage_back(ch, c1)
+			c1["open"] = key
+			st["rageClock"] = c1
+		return ""
+	var said := ""
+	var c0 = st.get("rageClock")
+	if c0 is Dictionary and str(c0.get("open", "")) not in ["", key]:
+		said = rage_turn_end(ch, str(c0.open))  # the last turn's end went by unseen (the app was closed)
+	if not is_on(ch, "Rage"):
+		st.erase("rageClock")
+		return said
+	var c := _rage_clock(ch, fight_id, round)
+	var y := "2024" if Edition.is_2024(ch) else "2014"
+	if round - int(c.round) >= int(RAGE_ROUNDS[y]):
+		set_on(ch, "Rage", false)
+		st.erase("rageClock")
+		st.erase("rageKept")
+		return "Your Rage ends: its %s is up." % ("10 minutes" if y == "2024" else "minute")
+	c["start"] = key
+	c["open"] = key
+	st["rageClock"] = c
+	return ""
+
+# This player's turn ends. Returns what to tell them ("" nothing): the Rage ended, nothing kept it.
+static func rage_turn_end(ch: Dictionary, key: String) -> String:
+	var st := _state(ch)
+	var kept := str(st.get("rageKept", ""))
+	st.erase("rageKept")
+	if not is_on(ch, "Rage"):
+		st.erase("rageClock")
+		st["rageLast"] = {"key": key, "kept": kept}
+		return ""
+	var parts := key.split("/")
+	var c := _rage_clock(ch, parts[0] if parts.size() > 0 else "", int(parts[1]) if parts.size() > 1 else 0)
+	c.erase("open")
+	var started_now := str(c.get("start", "")) != key  # off when this turn started
+	st["rageLast"] = {"key": key, "kept": kept, "clock": c.duplicate()}
+	st["rageClock"] = c
+	if kept != "" or (Edition.is_2024(ch) and started_now):
+		return ""  # kept going; 2024: one started this turn lasts until the end of your next turn
+	set_on(ch, "Rage", false)
+	st.rageLast["off"] = true
+	st.erase("rageClock")
+	if Edition.is_2024(ch):
+		return "Your Rage ended: no attack, no Grapple or Shove, and no bonus action to keep it this turn."
+	return "Your Rage ended: you didn't attack an enemy or take damage since your last turn."
+
+# The Rage the end of a turn took, back on (no use spent): the banner's Undo, the DM's Undo of a Next.
+# clock: the Rage's clock as it was (rageLast's when left out).
+static func rage_back(ch: Dictionary, clock = null) -> bool:
+	var st := _state(ch)
+	var last = st.get("rageLast")
+	if clock == null:
+		if not (last is Dictionary) or not last.get("off", false):
+			return false
+		clock = last.get("clock")
+	if is_on(ch, "Rage"):
+		return false
+	var on := active(ch)
+	on.append("Rage")
+	st["effects"] = on
+	if clock is Dictionary:
+		st["rageClock"] = (clock as Dictionary).duplicate()
+	if last is Dictionary:
+		last.erase("off")
+	return true
+
+# What ends a Rage besides its clock: knocked unconscious (2014), the Incapacitated condition (2024,
+# which Paralyzed, Petrified, Stunned and Unconscious bring). core/play.gd set_condition calls it.
+static func rage_cond(ch: Dictionary, cond: String, incapacitating: bool) -> bool:
+	if not is_on(ch, "Rage"):
+		return false
+	if cond == "Unconscious" or (incapacitating and Edition.is_2024(ch)):
+		set_on(ch, "Rage", false)
+		_state(ch).erase("rageClock")
+		return true
+	return false
 
 # Rests end what's on; a long rest gives the once-per-rest passives back.
 static func rest(ch: Dictionary, long: bool) -> void:

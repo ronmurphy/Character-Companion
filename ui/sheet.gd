@@ -442,7 +442,10 @@ func _status_set(what: String, val, quiet := false) -> void:
 				var imm: String = Play.immune_to(ch, what.substr(5)) if val else ""
 				if imm != "" and not quiet:
 					_toast(what.substr(5), "You're immune to it: %s." % imm, "")
+				var raged := Effects.is_on(ch, "Rage")
 				ended = Play.set_condition(ch, what.substr(5), val)
+				if raged and not Effects.is_on(ch, "Rage") and not quiet:
+					_toast("Rage", "Your Rage ends: you're %s." % what.substr(5).to_lower(), "")
 			elif what.begins_with("fx:"):
 				var said := Effects.set_on(ch, what.substr(3), val)
 				if said != "" and not quiet:
@@ -1535,6 +1538,7 @@ func _roll_attack(a: Dictionary) -> void:
 	if h.is_empty():
 		return
 	Play.count_use(ch, "a:" + str(a.name))
+	Effects.rage_kept(ch, "attack", _table() != null and _table().is_my_turn())  # an attack keeps Rage going
 	var am: Array = _ammo_used(a)
 	_changed_quiet()
 	_turn_used("attack", a)
@@ -1551,6 +1555,12 @@ func _roll_attack(a: Dictionary) -> void:
 # the line before says both numbers and why.
 func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	var fx := _target_fx(a)
+	# Heavily encumbered: a Strength or Dexterity attack has disadvantage (core/play.gd heavy_load);
+	# a spell's (its casting ability) doesn't.
+	var load_dis: String = Play.heavy_load(ch) if str(a.get("ab", "")) in ["str", "dex"] else ""
+	if load_dis != "":
+		fx = fx.duplicate()
+		fx["dis"] = (fx.get("dis", []) as Array) + [load_dis]
 	# The turn bar's "Attack recklessly again this turn?" not answered (ui/turn_ui.gd): off for this
 	# turn, said on the swing it would have counted for.
 	var net = _table()
@@ -1800,6 +1810,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 			_table().use_reaction(false)  # tapped away from its to-hit: no attack, the reaction kept (the review, 2026-12-17)
 		return
 	Play.count_use(ch, "a:" + str(a.name))
+	Effects.rage_kept(ch, "attack", _table() != null and _table().is_my_turn())  # an attack keeps Rage going
 	var am: Array = _ammo_used(a)
 	_changed_quiet()
 	if opp:
@@ -2373,7 +2384,11 @@ func _damage_roll(a: Dictionary, crit: bool) -> Array:
 	var n := int(m.get_string(1)) * (2 if crit else 1)
 	var die := int(m.get_string(2))
 	var bonus := int(m.get_string(3).replace(" ", "")) if m.get_string(3) != "" else 0
-	var real: Array = await _real_dice("%dd%d" % [n, die], bonus, "%s damage%s" % [a.name, " (critical: dice twice)" if crit else ""])
+	# Great Weapon Fighting with real dice: the pad says how to count them (Duet's night list,
+	# 2026-12-20: only the app's own dice had it). The pad takes the dice's total, not each die.
+	var gw := str(a.get("gwf", ""))
+	var gnote := "" if gw == "" else ("Great Weapon Fighting: count any 1 or 2 as a 3." if gw == "2024" else "Great Weapon Fighting: roll any 1 or 2 again (once) and count the new roll.")
+	var real: Array = await _real_dice("%dd%d" % [n, die], bonus, "%s damage%s" % [a.name, " (critical: dice twice)" if crit else ""], gnote)
 	if real.size():
 		return ["%s%s%s" % [real[0], " " + typ if typ != "" else "", "  critical!" if crit else ""], real[1]]
 	var rolls := []
@@ -4621,10 +4636,10 @@ func _initiative_rolled(r: Array) -> void:
 
 # With real dice: what the dice showed (the number pad), plus the bonus: ["2d6 (yours: 7) + 3 = 10", 10],
 # or [] with the app's dice (or the player tapped away: the app rolls then).
-func _real_dice(dice: String, bonus: int, title: String) -> Array:
+func _real_dice(dice: String, bonus: int, title: String, note := "") -> Array:
 	if not RollPad.real_dice():
 		return []
-	var got: Dictionary = await RollPad.ask(get_tree(), t, title, dice, bonus)
+	var got: Dictionary = await RollPad.ask(get_tree(), t, title, dice, bonus, note)
 	if not got.has("n"):
 		return []
 	var txt := "%s (yours: %d)" % [dice, int(got.n)]
@@ -5131,7 +5146,7 @@ func _weight_footer() -> Control:
 	var strength: int = s.abilities.str.score
 	var msg := ""
 	match str(w.status):
-		"over": msg = "Over capacity. You can only push, drag or lift up to %s lb." % U.ns(w.pushDragLift)
+		"over": msg = "Over capacity: speed 5 ft%s. You can only push, drag or lift up to %s lb." % [", disadvantage on Strength, Dexterity and Constitution rolls" if w.rule == "variant" else "", U.ns(w.pushDragLift)]
 		"heavy": msg = "Heavily encumbered (over %s lb): speed −20 ft, disadvantage on Strength, Dexterity and Constitution rolls." % U.ns(w.heavyAt)
 		"encumbered": msg = "Encumbered (over %s lb): speed −10 ft." % U.ns(w.encumberedAt)
 		_:

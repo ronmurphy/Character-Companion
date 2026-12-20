@@ -1485,9 +1485,10 @@ func take_hit(h: Dictionary) -> void:
 			if imm != "":
 				h["save_said"] = str(h.save_said) + " (immune to %s: %s)" % [cf.to_lower(), imm]
 			else:
+				var raged: bool = Eff.is_on(ch, "Rage")
 				Play.set_condition(ch, cf, true)  # the fight hears of it as any condition does (_fight_tick)
 				h["cond_put"] = cf
-				h["save_said"] = str(h.save_said) + " (now %s)" % cf.to_lower()
+				h["save_said"] = str(h.save_said) + " (now %s%s)" % [cf.to_lower(), "; your Rage ends" if raged and not Eff.is_on(ch, "Rage") else ""]
 		if made:
 			dmg = dmg / 2 if h.get("half", true) else 0
 	# Shield up (cast as a reaction, until your next turn): no damage from Magic Missile (both years).
@@ -3877,11 +3878,13 @@ func _fight_cond_in(n: String, on: bool) -> void:
 		_conds_sent = ""  # tell the fight again: the DM's token drops it
 		say("cond", "The DM put %s on you: you're immune (%s)." % [n, imm], 6)
 		return
+	var raged: bool = Eff.is_on(ch, "Rage")
 	Play.set_condition(ch, n, on)
 	_conds_at = 0  # the next tick says it in its own format (not an echo a second later)
 	_saved()
 	get_tree().call_group("cc_sheets", "outside_hit", 0)
-	say("cond", ("The DM put %s on you." % n) if on else ("%s is off now." % n), 4)
+	var rage_off := " Your Rage ends." if raged and not Eff.is_on(ch, "Rage") else ""
+	say("cond", (("The DM put %s on you." % n) if on else ("%s is off now." % n)) + rage_off, 4 if rage_off == "" else 8)
 
 # A token's id on a table, so the DM's changes find the same token on the host.
 static func new_id() -> String:
@@ -3931,6 +3934,7 @@ var _buzzed := ""
 
 func _buzz_turn() -> void:
 	_dm_turn_told()
+	_rage_turns()
 	var me := my_entry()
 	if not in_fight() or is_dm() or me.is_empty() or int(fight.get("round", 0)) <= 0 or _turn_key() == _buzzed:
 		return
@@ -3953,6 +3957,44 @@ func _buzz_turn() -> void:
 	if str(after.get("cur", "")) == str(me.id):
 		_buzzed = _turn_key()
 		Buzz.buzz(get_tree(), "next")
+
+# Rage's clock (core/effects.gd rage_turn_start, rage_turn_end; Duet's night list, 2026-12-20): told
+# as this player's turns start and end. The DM going to another room's fight (the party split) isn't
+# the end of the turn: it waits with that fight. A fight that's over ends Rage itself (end_of_fight).
+var _rage_key := ""  # this player's turn under way ("" none)
+
+func _rage_turns() -> void:
+	if not (ch is Dictionary) or ch.is_empty() or is_dm_profile(ch) or not Eff.has_feature(ch, "Rage"):
+		return
+	var mine := _turn_key() if is_my_turn() else ""
+	if mine == _rage_key:
+		return
+	var said := ""
+	if _rage_key != "":
+		if in_fight() and str(fight.get("id", "")) != _rage_key.get_slice("/", 0):
+			return  # another fight runs now: yours waits, your turn with it
+		if in_fight():
+			said = Eff.rage_turn_end(ch, _rage_key)
+	_rage_key = mine
+	if mine != "":
+		var s2: String = Eff.rage_turn_start(ch, mine, str(fight.get("id", "")), int(fight.get("round", 0)))
+		said = s2 if s2 != "" else said
+	_saved()
+	if said != "":
+		if is_inside_tree():
+			get_tree().call_group("cc_sheets", "outside_hit", 0)
+		var last = ch.state.get("rageLast") if ch.get("state") is Dictionary else null
+		say("rage_over", said, 12, {"undo_rage": last is Dictionary and last.get("off", false) == true})
+
+# The banner's Undo: the Rage the end of the turn took is back (the app didn't see the hit or the
+# attack that kept it going: the DM's word goes).
+func rage_undo() -> void:
+	if Eff.rage_back(ch):
+		_saved()
+		if is_inside_tree():
+			get_tree().call_group("cc_sheets", "outside_hit", 0)
+		turn_changed.emit()
+	dismiss()
 
 # Turn reminders (the game, 2026-12-11, the user): "if some one has not taken their turn after 30
 # seconds, no input at all, then show a reminder notification": on their device, once a turn, the

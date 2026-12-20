@@ -2189,6 +2189,7 @@ func _grapple_go(what: String, how: String, tg: Dictionary, size: int) -> void:
 		e["ath"] = int(ath.total)  # the monster's escape is a contest with it (ui/hit_card.gd grapple_escape)
 		sh._toast("Athletics: " + title, r[3] + [[r[0], sh.t.text], [Grapple.words(e)[1].get_slice(": ", 1), sh.t.text2]], [[str(r[1]), sh.t.accent]])
 	net.turn_use("attack", what)
+	Effects.rage_kept(ch, "attack", true)  # a Grapple or Shove keeps Rage going (2024: an enemy's save)
 	var tu: Dictionary = net.my_turn()
 	if not tu.is_empty():
 		var ids: Array = tu.get("grapple_ids", [])
@@ -2359,13 +2360,22 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 	var undo := {"what": str(e.name), "key": key, "n": 1 if key != "" and Bonus.left_of(ch, key) > 0 else 0}
 	match str(e.kind):
 		"rage":
-			var r: String = Effects.set_on(ch, "Rage", true)
+			var r := ""
+			if b == "Keep raging":
+				# 2024: the bonus action extends it to the end of your next turn (core/effects.gd rage_kept).
+				undo.rage_kept = str(Play._state(ch).get("rageKept", ""))
+				Effects.rage_kept(ch, "bonus", true)
+				said = "Still raging, until the end of your next turn."
+				_bonus_mark("bonus", "Keep raging")
+			else:
+				r = Effects.set_on(ch, "Rage", true)
 			if r.begins_with("No "):
 				_bonus_toast("Rage", r)
 				return
-			said = ("Raging." if Effects.heavy_armor(ch) != "" else "Raging: +%d melee damage, resistance to bludgeoning, piercing and slashing." % Effects.rage_bonus(ch)) + ((" " + r) if r != "" else "")
-			undo.rage = true
-			_bonus_mark("bonus", "Rage")
+			if b != "Keep raging":
+				said = ("Raging." if Effects.heavy_armor(ch) != "" else "Raging: +%d melee damage, resistance to bludgeoning, piercing and slashing." % Effects.rage_bonus(ch)) + ((" " + r) if r != "" else "")
+				undo.rage = true
+				_bonus_mark("bonus", "Rage")
 		"heal":
 			Bonus.spend(ch, e)
 			var r: Array = await _heal_roll(str(e.roll), str(e.name))
@@ -2848,6 +2858,12 @@ func _bonus_undo() -> String:
 	if u.get("rage", false):
 		Effects.set_on(ch, "Rage", false)
 		back.append("Rage is off")
+	if u.has("rage_kept"):
+		# Keep raging not used after all: only what kept it before.
+		if str(u.rage_kept) == "":
+			Play._state(ch).erase("rageKept")
+		else:
+			Play._state(ch)["rageKept"] = str(u.rage_kept)
 	if str(u.get("switch", "")) != "":
 		var sw = Play.item(ch, str(u.switch))
 		if sw is Dictionary:

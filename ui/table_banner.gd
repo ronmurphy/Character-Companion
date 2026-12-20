@@ -77,6 +77,14 @@ func _build(a: Dictionary) -> void:
 				net.undo_fight_end())
 		u.name = "FightEndUndo"
 		row.add_child(K.center_v(u))
+	elif kind == "rage_over" and a.get("undo_rage", false):
+		# Rage ended with the turn (core/table_net.gd _rage_turns): Undo for a hit or an attack the app
+		# didn't see.
+		var u := _button("Undo", t, func():
+			if net != null:
+				net.rage_undo())
+		u.name = "RageUndo"
+		row.add_child(K.center_v(u))
 	elif kind == "ended":
 		row.add_child(K.center_v(_button("OK", t, func():
 			if net != null:

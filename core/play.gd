@@ -18,6 +18,8 @@ const ItemSpells := preload("res://core/item_spells.gd")
 # at 0, kills outright (both editions). crit: the hit was a critical one.
 static func damage(ch: Dictionary, amount: int, crit := false) -> void:
 	var st := _state(ch)
+	if amount > 0:
+		Effects.rage_kept(ch, "hurt", false)  # 2014: damage taken keeps a Rage going
 	var temp := int(U.num(st.get("tempHp")))
 	var soak := mini(temp, amount)
 	st["tempHp"] = temp - soak
@@ -1348,6 +1350,8 @@ static func set_condition(ch: Dictionary, name: String, on: bool) -> String:
 			st.erase("downConds")
 		else:
 			st["downConds"] = left
+	if on:
+		Effects.rage_cond(ch, name, name in INCAPACITATING)  # 2014 Unconscious, 2024 Incapacitated: Rage ends
 	if on and name in INCAPACITATING:
 		return end_concentration(ch)
 	return ""
@@ -1582,6 +1586,13 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 	match extra:
 		"adv": adv.append("asked for")
 		"dis": dis.append("asked for")
+	# Heavily encumbered (the variant rule: 2014's, or D&D Beyond's setting): disadvantage on ability
+	# checks, attack rolls and saves that use Strength, Dexterity or Constitution (Duet's night list,
+	# 2026-12-20: shown on the Gear tab, never applied). An attack's ability comes in ab (Strength) or
+	# from the sheet (ui/sheet.gd _hit_roll, a Dexterity one).
+	var enc := heavy_load(ch)
+	if enc != "" and kind in ["attack", "check", "save"] and ab in ["str", "dex", "con"]:
+		dis.append(enc)
 	# Armour or a shield worn without its training (core/item_rules.gd): disadvantage on attacks and
 	# on STR and DEX checks and saves (2014 and 2024 alike).
 	var untrained := ItemRules.untrained(ch)
@@ -1602,6 +1613,12 @@ static func skip_once(ch: Dictionary, name: String) -> void:
 	if not (name in skip):
 		skip.append(name)
 	st["skipOnce"] = skip
+
+# "Heavily encumbered" when the variant rule's disadvantage is on (over 10 x Strength, or over the
+# capacity), else "".
+static func heavy_load(ch: Dictionary) -> String:
+	var w: Dictionary = Rules.compute(ch).weight
+	return "Heavily encumbered" if str(w.rule) == "variant" and str(w.status) in ["heavy", "over"] else ""
 
 # Roll a d20 with what changes it. Spends the one-roll advantage or disadvantage.
 # {d (the die that counts), dice [one or two], mode ("adv", "dis", ""), why, minus, fail, line}

@@ -208,7 +208,14 @@ static func _known(ch: Dictionary, computed: Dictionary, n: String, res: Diction
 		"Rage":
 			var b := Effects.rage_bonus(ch)
 			var e := _entry(n, "Features", "+%d melee damage · resist bludgeoning, piercing, slashing" % b, "rage", _uses(tr))
-			if Effects.is_on(ch, "Rage"):
+			if Effects.is_on(ch, "Rage") and Edition.is_2024(ch):
+				# 2024: a bonus action keeps it going until the end of your next turn (Duet's night list,
+				# 2026-12-20); an attack or a Grapple or Shove does too.
+				e.line = "Raging now · keep it going until the end of your next turn"
+				e.btns = ["Keep raging"]
+				e.uses = {}
+				e.ok = true
+			elif Effects.is_on(ch, "Rage"):
 				e.note = "Raging now"
 				e.ok = false
 			return e

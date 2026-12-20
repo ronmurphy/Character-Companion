@@ -322,6 +322,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 		armor_class = {"total": int(U.num(ov.ac)), "parts": ac_parts + [{"label": "Override", "value": "= " + U.ns(ov.ac)}]}
 
 	# Speed and senses
+	var strength: int = abilities.str.score
+	var weight := carrying(ch, strength)
 	var sp := U.dg(ch, "speeds")
 	var speeds := []
 	var walk := 0.0
@@ -351,6 +353,14 @@ static func compute(ch: Dictionary) -> Dictionary:
 				v = maxf(0.0, v - 5.0 * exh)
 			elif exh >= 2:
 				v = floorf(v / 10.0) * 5.0  # half, in whole 5 ft. squares
+		# What you carry (Duet's night list, 2026-12-20: shown on the Gear tab, never applied). The
+		# variant rule (2014's, or D&D Beyond's setting): encumbered −10 ft, heavily −20 ft. Over your
+		# capacity (both years: pushing or dragging more than it): 5 ft at most.
+		if v > 0 and not (no_slow and k == "walk"):  # Boots of Striding and Springing: "isn't reduced if you are encumbered"
+			match str(weight.status):
+				"encumbered": v = maxf(0.0, v - 10.0)
+				"heavy": v = maxf(0.0, v - 20.0)
+				"over": v = minf(v, 5.0)
 		if v != 0:
 			speeds.append({"type": k, "value": int(v)})
 	var senses := []
@@ -580,9 +590,6 @@ static func compute(ch: Dictionary) -> Dictionary:
 				var note := ("Range (%s/%s)" % [rg.get_string(1), rg.get_string(2)]) if rg != null else ("Reach" if "reach 10" in desc or "reach 15" in desc else "")
 				attacks.append({"name": str(a.name), "kind": "weapon", "toHit": int(U.num(a.hit)), "parts": [{"label": bname, "value": int(U.num(a.hit))}],
 					"proficient": true, "damage": "%s %s" % [str(a.dmg[0].get("dice", "")), str(a.dmg[0].get("type", "")).capitalize()], "notes": note, "beast": bname})
-
-	var strength: int = abilities.str.score
-	var weight := carrying(ch, strength)
 
 	return {
 		"level": level, "profBonus": pb, "abilities": abilities, "saves": saves, "skills": skills, "passives": passives,
