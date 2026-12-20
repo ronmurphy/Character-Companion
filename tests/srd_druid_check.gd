@@ -1,7 +1,7 @@
 # Wild Shape by the free rules (Duet's SRD gaps, 2026-12-20, docs/srd-gaps-2026-12-20.md): no shape
 # with no use left (#10); the beast of the shape's own year (#25); what's on you (Barkskin, Haste,
-# Exhaustion…) counts on the beast's AC and speeds (#11); the beast's senses (#28). Each part fails
-# without its fix.
+# Exhaustion…) counts on the beast's AC and speeds (#11); the beast's senses (#28); falling
+# unconscious (2014) or Incapacitated (2024) ends the shape (#26). Each part fails without its fix.
 # Needs no character: they're built here.
 # Run through tests/all.sh (srd_druid), in its own HOME.
 extends SceneTree
@@ -67,6 +67,7 @@ func _run() -> void:
 	_year()
 	_ac_speed()
 	_senses()
+	await _out_cold()
 	print("srd_druid: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -230,3 +231,69 @@ func _senses() -> void:
 	var bat := _druid("2024", 8, 0, elf_dv.call(60))
 	Play.take_shape(bat, "bat", "Bat", 1)
 	ok("#28 2024 Elf druid as a Bat: blindsight 60, no darkvision", _senses_of(bat) == {"Blindsight": 60}, _senses_of(bat))
+
+# --- #26: SRD 5.1 "you automatically revert if you fall unconscious, drop to 0 hit points, or die";
+# SRD 5.2: you stay in the form until you "have the Incapacitated condition, or die" ---
+func _out_cold() -> void:
+	var b14 := _druid("2014", 8)
+	Play.take_shape(b14, "brown-bear", "Brown Bear", 34)
+	Play.set_condition(b14, "Stunned", true)
+	ok("#26 2014 Brown Bear Stunned: still a bear (2014 ends it only unconscious)", not Play.shape(b14).is_empty(), b14.state)
+	Play.set_condition(b14, "Stunned", false)
+	Play.set_condition(b14, "Unconscious", true)
+	ok("#26 2014 Brown Bear put to Sleep (Unconscious): back in their own shape, the bear's 34 HP gone, said once",
+		Play.shape(b14).is_empty() and _temp(b14) == 0 and b14.state.get("shapeEnded", {}).get("by", "") == "Unconscious", b14.state)
+	var w24 := _druid("2024", 4)
+	Play.take_shape(w24, "wolf", "Wolf", 11)
+	Play.set_condition(w24, "Prone", true)
+	ok("#26 2024 Wolf knocked Prone: still a wolf", not Play.shape(w24).is_empty())
+	Play.set_condition(w24, "Incapacitated", true)
+	ok("#26 2024 Wolf Incapacitated: back in their own shape, the temp HP kept (2024)", Play.shape(w24).is_empty() and _temp(w24) == 4, w24.state)
+	var s24 := _druid("2024", 4)
+	Play.take_shape(s24, "wolf", "Wolf", 11)
+	Play.set_condition(s24, "Stunned", true)
+	ok("#26 2024 Wolf Stunned (Incapacitated with it): the shape ends", Play.shape(s24).is_empty(), s24.state)
+	# Down at 0 HP in a 2024 shape (its HP are the druid's own): Unconscious, so the shape ends.
+	var d24 := _druid("2024", 4)
+	Play.take_shape(d24, "wolf", "Wolf", 11)
+	Play.damage(d24, int(Rules.compute(d24).hitPoints.current) + 4 + 3)
+	ok("#26 2024 Wolf dropped to 0 HP: Unconscious, the shape ended", "Unconscious" in Play.conditions(d24) and Play.shape(d24).is_empty(), d24.state)
+	var o24 := _druid("2024", 4)
+	Play.take_shape(o24, "wolf", "Wolf", 11)
+	Play.damage(o24, int(Rules.compute(o24).hitPoints.current) + 4 + 3)
+	Play.never_down(o24)  # Relentless Endurance: 1 HP instead, never down
+	ok("#26 …Relentless Endurance (1 HP instead): never down, still a wolf, nothing to say", str(Play.shape(o24).get("key", "")) == "wolf" and not o24.state.has("shapeEnded")
+		and int(Rules.compute(o24).hitPoints.current) == 1, o24.state)
+	# The sheet says it: a condition set on Status, and one from the DM (outside_hit).
+	var sh = load("res://ui/sheet.gd").new().setup(_druid("2014", 8))
+	root.add_child(sh)
+	await _frames(3)
+	Play.take_shape(sh.ch, "brown-bear", "Brown Bear", 34)
+	sh._status_set("cond:Unconscious", true)
+	await _frames(2)
+	var line := "Your Wild Shape ends: you're unconscious, back in your own shape."
+	ok("#26 Status: Unconscious on a bear says the shape ended", Play.shape(sh.ch).is_empty() and _labels(root).any(func(l): return str(l.text) == line) and not sh.ch.state.has("shapeEnded"),
+		_labels(root).map(func(l): return str(l.text)).filter(func(x): return "Wild" in x or "shape" in x))
+	sh._status_set("cond:Unconscious", false)
+	Play.take_shape(sh.ch, "brown-bear", "Brown Bear", 34)
+	if is_instance_valid(sh._toast_node):
+		sh._toast_node.queue_free()
+	await _frames(2)
+	Play.set_condition(sh.ch, "Unconscious", true)  # as the DM's condition arrives (core/table_net.gd _fight_cond_in)
+	sh.outside_hit(0)
+	await _frames(2)
+	ok("#26 the DM's Unconscious: said on the sheet too", _labels(root).any(func(l): return str(l.text) == line), _labels(root).map(func(l): return str(l.text)).filter(func(x): return "shape" in x))
+	# The DM's hit that ends a 2014 beast's hit points: said too (it was lost with the sheet's rebuild).
+	Play.set_condition(sh.ch, "Unconscious", false)
+	Play.set_used(sh.ch, Play.wild_key(sh.ch), 0)
+	Play.take_shape(sh.ch, "brown-bear", "Brown Bear", 34)
+	if is_instance_valid(sh._toast_node):
+		sh._toast_node.queue_free()
+	await _frames(2)
+	Play.damage(sh.ch, 36)
+	sh.outside_hit(36)
+	await _frames(2)
+	ok("#26 (the same toast) the DM's hit ends the bear's hit points: \"…hit points ran out…\" shows",
+		_labels(root).any(func(l): return str(l.text).begins_with("The Brown Bear's hit points ran out")), _labels(root).map(func(l): return str(l.text)).filter(func(x): return "shape" in x))
+	sh.queue_free()
+	await _frames(2)

@@ -75,6 +75,13 @@ static func _go_down(ch: Dictionary) -> void:
 		st["downRage"] = true
 	else:
 		st.erase("downRage")
+	# Wild Shape ends too (2014 "drop to 0 hit points", 2024 Unconscious: _shape_ends), kept as this
+	# drop's for never_down, as Rage is.
+	var sh := _shape_ends(ch, "Unconscious")
+	if sh.is_empty():
+		st.erase("downShape")
+	else:
+		st["downShape"] = sh
 
 # Relentless Endurance and the like: dropped to 0 HP, not killed outright, "you drop to 1 HP
 # instead", so the drop never happened: not Unconscious nor Prone, and a Rage the drop ended goes on,
@@ -88,6 +95,10 @@ static func never_down(ch: Dictionary) -> void:
 			on.append("Rage")
 		st["effects"] = on
 	st.erase("downRage")
+	if st.get("downShape") is Dictionary and shape(ch).is_empty():
+		st["shape"] = st.downShape  # still a wolf, at 1 HP
+		st.erase("shapeEnded")
+	st.erase("downShape")
 	heal(ch, 1)
 
 # Up from 0 HP: the Unconscious the drop gave goes; Prone stays (both years: you get up on your
@@ -611,6 +622,21 @@ static func leave_shape(ch: Dictionary) -> int:
 	var gone := mini(temp, int(sh.get("temp", 0)))
 	st["tempHp"] = temp - gone
 	return gone
+
+# Wild Shape ends when you can't keep it (Duet's SRD gaps, 2026-12-20, #26: a druid put to Sleep stayed
+# a bear, its hit points standing): 2014, "you automatically revert if you fall unconscious, drop to 0
+# hit points, or die" (SRD 5.1); 2024, you stay in the form until you "have the Incapacitated
+# condition, or die" (SRD 5.2; Paralyzed, Petrified, Stunned and Unconscious include it). by: the
+# condition just put on. Back in your own shape as Leave puts you (leave_shape), marked shapeEnded for
+# the sheet to say once (ui/sheet.gd _shape_ended_line; shapeDropped says the beast's hit points ran
+# out). Returns the shape that ended ({}: none).
+static func _shape_ends(ch: Dictionary, by: String) -> Dictionary:
+	var sh := shape(ch)
+	if sh.is_empty() or not (by == "Unconscious" or (shape_rules(ch) == "2024" and by in INCAPACITATING)):
+		return {}
+	leave_shape(ch)
+	_state(ch)["shapeEnded"] = {"name": str(sh.get("name", "")), "by": by}
+	return sh
 
 # Every tracker with uses, in the order the sheet shows them. Each entry:
 # {key, name, sub, max, used, reset, kind}. `key` finds it again for set_used().
@@ -1412,6 +1438,7 @@ static func set_condition(ch: Dictionary, name: String, on: bool) -> String:
 			st["downConds"] = left
 	if on:
 		Effects.rage_cond(ch, name, name in INCAPACITATING)  # 2014 Unconscious, 2024 Incapacitated: Rage ends
+		_shape_ends(ch, name)  # and Wild Shape, by the same steps
 	if on and name in INCAPACITATING:
 		return end_concentration(ch)
 	return ""

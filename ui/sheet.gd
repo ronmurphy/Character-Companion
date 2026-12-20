@@ -106,11 +106,12 @@ func _ready() -> void:
 func outside_hit(dmg: int) -> void:
 	if not is_inside_tree():
 		return
-	_shape_dropped_say()
 	if area:
 		rebuild()
+		_shape_dropped_say()
 		return
 	_changed()
+	_shape_dropped_say()  # after the rebuild, which frees the overlay and a toast in it
 	if dmg > 0:
 		_conc_hit(dmg)
 
@@ -439,6 +440,7 @@ func _exh_info() -> void:
 # (bool), "exh" (0–6). Saved; the row, the rings and the other views follow.
 func _status_set(what: String, val, quiet := false) -> void:
 	var ended := ""
+	var shape_said := ""
 	match what:
 		"next": Play.set_next_roll(ch, val)
 		"insp": Play.set_inspiration(ch, val)
@@ -457,13 +459,16 @@ func _status_set(what: String, val, quiet := false) -> void:
 				ended = Play.set_condition(ch, what.substr(5), val)
 				if raged and not Effects.is_on(ch, "Rage") and not quiet:
 					_toast("Rage", "Your Rage ends: you're %s." % what.substr(5).to_lower(), "")
+				shape_said = _shape_ended_line()  # Wild Shape ends with it (2014 Unconscious, 2024 Incapacitated)
 			elif what.begins_with("fx:"):
 				var said := Effects.set_on(ch, what.substr(3), val)
 				if said != "" and not quiet:
 					_toast(what.substr(3), said, "")
 	_status_saved()
 	if ended != "" and not quiet:
-		_toast(what.substr(5), "%s ends: you can't keep concentrating while %s." % [ended, what.substr(5).to_lower()], "")
+		_toast(what.substr(5), "%s ends: you can't keep concentrating while %s.%s" % [ended, what.substr(5).to_lower(), (" " + shape_said) if shape_said != "" else ""], "")
+	elif shape_said != "" and not quiet:
+		_toast("Wild Shape", shape_said, "")
 
 func _status_saved() -> void:
 	_changed_quiet()
@@ -767,13 +772,27 @@ func _shape_said(r: Dictionary) -> void:
 			_changed()
 			_toast("Wild Shape", "You're back in your own shape" + ("" if _rules() == "2024" else ": the beast's hit points went with it"), "")
 
-# 2014: the beast's hit points ran out (core/play.gd damage): back in your own shape, said once.
+# 2014: the beast's hit points ran out (core/play.gd damage): back in your own shape, said once. So is
+# a shape a condition ended (2014 Unconscious, 2024 Incapacitated: _shape_ended_line).
 func _shape_dropped_say() -> void:
 	var st = ch.get("state")
 	if st is Dictionary and str(st.get("shapeDropped", "")) != "":
 		var nm := str(st.shapeDropped)
 		st.erase("shapeDropped")
 		_toast("Wild Shape", "The %s's hit points ran out: you're back in your own shape, and the rest of the damage carried on to yours." % nm, "")
+	var se := _shape_ended_line()
+	if se != "":
+		_toast("Wild Shape", se, "")
+
+# A condition ended your Wild Shape (core/play.gd _shape_ends; Duet's SRD gaps #26): what to say, once
+# ("" when it didn't).
+func _shape_ended_line() -> String:
+	var st = ch.get("state")
+	if not (st is Dictionary and st.get("shapeEnded") is Dictionary):
+		return ""
+	var by := str(st.shapeEnded.get("by", ""))
+	st.erase("shapeEnded")
+	return "Your Wild Shape ends: you're %s, back in your own shape." % by.to_lower()
 
 # The beast's card (the review, 2026-12-09: there was none): its size, AC, speeds and bodily scores,
 # its traits and the attacks that aren't rolls (Multiattack); its attacks are in the Attacks card
@@ -1282,6 +1301,9 @@ func _hp_pad_done(r: Dictionary) -> void:
 			if ch.get("state") is Dictionary and str(ch.state.get("shapeDropped", "")) != "":
 				lines.append(["The %s's hit points ran out: you're yourself again" % str(ch.state.shapeDropped), t.accent])
 				ch.state.erase("shapeDropped")
+			var se := _shape_ended_line()  # down at 0 HP in a shape (core/play.gd _go_down)
+			if se != "":
+				lines.append([se, t.accent])
 			lines.append(["Now %d / %d HP%s" % [int(hp.current), int(hp.max), (" · %d temp" % int(hp.temp)) if int(hp.temp) > 0 else ""], t.text])
 			# At a table, a line in its history (the DM sees it, and can Undo it).
 			var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
