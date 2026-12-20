@@ -189,6 +189,20 @@ func _run() -> void:
 	ok("2024 bard: within the next hour, when they fail a D20 Test, added to the d20 (not 2014's 10 minutes)", g24.begins_with("a d8") and g24.contains("next hour") and g24.contains("fail a D20 Test")
 		and g24.contains("add it to the d20") and not g24.contains("10 minutes"), g24)
 
+	# --- #13: Relentless Endurance's own counter (D&D Beyond's, a PDF's) is spent, and a spent one stops it ---
+	var Effects = load("res://core/effects.gd")
+	var orc := _pc("2014", "Fighter", 5, {"features": [{"name": "Relentless Endurance", "kind": "race"}],
+		"resources": [{"name": "Relentless Endurance", "max": 1, "used": 0, "reset": "long"}]})
+	ok("dropped to 0: Relentless Endurance, and its counter spent (0 of 1 left)", Effects.fire(orc, "zero_hp") == "Relentless Endurance" and int(orc.resources[0].used) == 1, orc.resources)
+	ok("…not again before a long rest", Effects.fire(orc, "zero_hp") == "" and int(orc.resources[0].used) == 1, orc.resources)
+	Play.long_rest(orc)
+	ok("…a long rest: the counter back, and it works again", int(orc.resources[0].used) == 0 and Effects.fire(orc, "zero_hp") == "Relentless Endurance", orc.resources)
+	var orc24 := _pc("2024", "Barbarian", 5, {"features": [{"name": "Relentless Endurance", "kind": "race"}],
+		"resources": [{"name": "Relentless Endurance", "max": 1, "used": 1, "reset": "long"}]})
+	ok("its counter spent by hand (the DM ruled it used): no 1 HP from the app", Effects.fire(orc24, "zero_hp") == "" and int(orc24.resources[0].used) == 1, [orc24.resources, orc24.state])
+	var orc_no := _pc("2014", "Fighter", 5, {"features": [{"name": "Relentless Endurance", "kind": "race"}]})
+	ok("no counter on the sheet: once a long rest, as before", Effects.fire(orc_no, "zero_hp") == "Relentless Endurance" and Effects.fire(orc_no, "zero_hp") == "")
+
 	net.fight = {}
 	net.role = ""
 	net.ch = {}
