@@ -3818,6 +3818,10 @@ func turn_use(kind: String, what := "") -> void:
 	match kind:
 		"attack":
 			tu.attacks = int(tu.attacks) + 1
+			# Any attack this turn keeps a Rage going, marked only too ("Just mark one (rolled at the
+			# table)": real dice).
+			if ch is Dictionary and not ch.is_empty():
+				Eff.rage_kept(ch, "attack", true)
 		"action":
 			tu.acts = other_acts(tu) + 1  # with Action Surge, a second one (attack_acts); before the flag, which other_acts reads
 			tu.action = true
