@@ -9,7 +9,9 @@
 #      opportunity attack) stays up, and so does the app.
 #   3. Else, at a table (hosting or joined) or in a fight, nothing: an edge swipe on a phone is Back,
 #      and a player shouldn't drop out mid-turn by one.
-#   4. Else the app closes, as Android's Back does.
+#   4. Else, on a character's sheet, back to the character list (the UI audit's #20, pick C,
+#      2026-12-20: mockups/shots/app/ui-audit-20-back.jpg; the sheet's ‹ does the same). On the list,
+#      the app closes, as Android's Back does: from the sheet, two Backs.
 # Decided at each press: the engine reads quit_on_go_back once this notification is through
 # (ui/tour.gd). Not set "off" and given back a frame later: a window opening in that same frame kept
 # the wrong one, "on" under the Map screen or "off" for good (Antigravity's review, 2026-12-14).
@@ -53,6 +55,23 @@ static func close_top(tree: SceneTree, above: Node = null) -> bool:
 		n.queue_free()
 	return true
 
+# For a screen with a place to go back to (a character's sheet: the list): step 4 calls `go`, a
+# frame later (Back comes in a notification, and `go` frees the screen).
+static func home(screen: Node, go: Callable) -> void:
+	screen.add_to_group("cc_back_home")
+	screen.set_meta("cc_back_home", go)
+
+# Goes back from the screen on show (see home()); false when there's none.
+static func go_home(tree: SceneTree) -> bool:
+	for n in tree.get_nodes_in_group("cc_back_home"):
+		if n.is_queued_for_deletion() or (n is CanvasItem and not n.is_visible_in_tree()) or not n.has_meta("cc_back_home"):
+			continue
+		var go = n.get_meta("cc_back_home")
+		if go is Callable and go.is_valid():
+			go.call_deferred()
+			return true
+	return false
+
 # A window up that answers Back itself. Queued ones too: one that has just closed itself on this same
 # Back has answered it. A tour stepped aside for a moment (takes_back) lets Back through.
 static func modal_up(tree: SceneTree) -> bool:
@@ -84,6 +103,6 @@ func _notification(what: int) -> void:
 		return
 	var keep := true
 	if not modal_up(tree) and tree.get_nodes_in_group("cc_back_self").is_empty():
-		keep = close_top(tree) or at_table(tree)
+		keep = close_top(tree) or at_table(tree) or go_home(tree)
 	_keep = keep
 	tree.quit_on_go_back = not keep

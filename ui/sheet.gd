@@ -283,6 +283,18 @@ func _header() -> Control:
 	sub.alignment = BoxContainer.ALIGNMENT_CENTER
 	K.on_tap(sub, _menu)
 	var portrait: Control = K.on_tap(_portrait_frame(PORTRAIT * K.portrait_scale), func(): back_requested.emit())
+	# The UI audit's #20, pick C (2026-12-20: mockups/shots/app/ui-audit-20-back.jpg): a ‹ left of the
+	# portrait goes back to the character list, as ‹ does everywhere else ("‹ Run the game", "‹ Sheet");
+	# only the portrait's own tap did, and nothing said so (it still does). The phone's Back does the
+	# same when nothing is open over the sheet (main.gd, ui/back_rule.gd). 20 dp to see, as tall as
+	# the portrait to tap; the name gives up those 20 dp (a long one already clips).
+	var back := K.P({"fill": Color(0, 0, 0, 0)}, K.L("‹", t.fb, 30, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [0, 0, 0, 0])
+	back.name = "BackToList"
+	back.custom_minimum_size = Vector2(20, PORTRAIT * K.portrait_scale) * K.S
+	back.tooltip_text = "Back to your characters"
+	K.on_tap(back, func(): back_requested.emit())
+	back.mouse_filter = Control.MOUSE_FILTER_STOP
+	portrait = K.HB(0, [back, portrait])
 	if not table_button:
 		var rest1 := K.on_tap(K.P(t.chip, K.L("Rest", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 6, 12, 6]), _rest_menu)
 		return K.HB(12, [portrait, K.expand(sub), K.center_v(rest1)])

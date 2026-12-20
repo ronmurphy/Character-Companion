@@ -308,5 +308,33 @@ func _initialize() -> void:
 		"BackRule.once(self)" in FileAccess.get_file_as_string("res://ui/table_map.gd")
 		and ["hp_pad", "target_pick", "light_pick", "heal_pick", "wild_shape", "map_still", "tour"].all(func(f): return ".once(self)" in FileAccess.get_file_as_string("res://ui/%s.gd" % f)))
 
+	# ---- 14. a character's sheet: Back goes to the character list (the UI audit's #20, pick C,
+	# 2026-12-20: mockups/shots/app/ui-audit-20-back.jpg); at a table, nothing, as before ----
+	var went: Array = []
+	var sheet14 := Control.new()
+	BackRule.home(sheet14, func(): went.append(1))
+	root.add_child(sheet14)
+	var q14 := ColorRect.new()  # a question open on the sheet
+	q14.add_to_group("cc_popup")
+	root.add_child(q14)
+	await _frames()
+	ok("14. a question open on the sheet: Back closes it, the app stays, the sheet stays", _press() == false)
+	await _frames(2)
+	ok("14. …not to the list", not _live(q14) and went.is_empty())
+	net.role = "guest"
+	ok("14. nothing open, at a table: the app stays", _press() == false)
+	await _frames(2)
+	ok("14. …and the sheet stays (no dropping out by an edge swipe)", went.is_empty())
+	net.role = ""
+	var first14 := _press()
+	var second14 := _press()  # Android 16's second
+	ok("14. nothing open, no table: the app stays", first14 == false and second14 == false)
+	await _frames(2)
+	ok("14. …and the sheet goes to the list, once", went.size() == 1)
+	sheet14.queue_free()
+	await _frames(2)
+	ok("14. on the list (no sheet): Back closes the app, as before", _press() == true)
+	ok("14. main.gd: a character's screen goes back to the list", "BackRule.home(sh, show_list)" in FileAccess.get_file_as_string("res://main.gd"))
+
 	print("back_rule: %d failed" % fails)
 	quit(1 if fails else 0)

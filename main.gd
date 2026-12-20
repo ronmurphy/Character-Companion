@@ -1,5 +1,5 @@
 # The app's root: opens the last character's sheet, or the character list when there is none.
-# The sheet's portrait goes back to the list.
+# The sheet's ‹ and portrait, and the phone's Back on the sheet, go back to the list.
 extends Control
 
 const Sheet := preload("res://ui/sheet.gd")
@@ -212,6 +212,9 @@ func _show_character(ch: Dictionary) -> void:
 	if _wide:
 		sh.phone = _is_phone()
 	sh.back_requested.connect(show_list)
+	# The phone's Back, with nothing open over the sheet and no table: the list too (the UI audit's
+	# #20, pick C, 2026-12-20; ui/back_rule.gd step 4). On the list it closes the app.
+	BackRule.home(sh, show_list)
 	sh.refresh_requested.connect(func(c): show_list().refresh_later(c))
 	_swap(sh)
 	Tour.opened(get_tree(), "player_sheet", preload("res://ui/themes.gd").get_theme(str(U.dg(ch, "display").get("theme", "obsidian"))))

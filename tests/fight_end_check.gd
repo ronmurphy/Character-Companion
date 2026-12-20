@@ -432,6 +432,14 @@ func _run() -> void:
 		sh2.ask_close()
 		APrefs.set_values({"kind": "none", "relay_host": ""})
 		await frames(2)
+	# The UI audit's #20, pick C (2026-12-20: mockups/shots/app/ui-audit-20-back.jpg): a ‹ left of the
+	# portrait goes back to the list.
+	var back20: Control = sh2.find_child("BackToList", true, false)
+	var went20: Array = []
+	sh2.back_requested.connect(func(): went20.append(1))
+	if back20 != null:
+		_tap(back20)
+	eq("#20: the ‹ left of the portrait goes back to the list", [back20 != null, went20.size(), back20.get_parent().get_child(1) is Control and back20.get_index() == 0 if back20 != null else false], [true, 1, true])
 	sh2.queue_free()
 	# A character from before the question (no mark): asked on its first open in the app (a sheet
 	# with storage), once; the table view's second sheet doesn't ask again.
