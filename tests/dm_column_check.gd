@@ -82,8 +82,9 @@ func _run() -> void:
 	img.fill(Color(0.4, 0.35, 0.3))
 	img.save_jpg(dir.path_join("m.jpg"))
 	var f := FileAccess.open(DmHome.PATH, FileAccess.WRITE)
+	# "named": its once-over done (ui/map_view.gd _name_old_map), so the plain "Goblin" stays.
 	f.store_string(JSON.stringify({"id": "dm", "kind": "dm", "identity": {"name": "Dungeon Master"},
-		"maps": [{"map": dir.path_join("m.jpg"), "at": "2026-12-11 20:00:00", "grid": {"across": 8, "down": 6}, "tokens": [
+		"maps": [{"map": dir.path_join("m.jpg"), "at": "2026-12-11 20:00:00", "named": true, "grid": {"across": 8, "down": 6}, "tokens": [
 			{"name": "Goblin", "art": "goblin", "c": 3, "r": 2, "id": "g1", "hp": 2, "target": "e1"},
 			{"name": "Bandit", "art": "bandit", "c": 5, "r": 3, "id": "b1", "hp": 11, "target": "g1"},
 			{"name": "Eri", "c": 6, "r": 4, "id": "e1", "owner": "dev-eri", "color": "#c05050"},

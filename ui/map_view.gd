@@ -4165,8 +4165,8 @@ func unnamed_monsters() -> Array:
 		return _is_monster(x) and not x.has("of") and kind != "" and (nm == "" or nm == kind.to_lower() \
 			or (nm.begins_with(kind.to_lower() + " ") and nm.substr(kind.length() + 1).is_valid_int())))
 
-# The DM's "Name the monsters" (ui/map_menu.gd): each of them "Kenny (Bandit)", as a new one would
-# be; the fight's list follows the tokens' names. How many got one.
+# Each monster without a name of its own "Kenny (Bandit)", as a new one would be (an old map, as it
+# loads: _name_old_map); the fight's list follows the tokens' names. How many got one.
 func name_all() -> int:
 	var toks := _tokens()
 	var named := 0
@@ -4397,12 +4397,23 @@ func _do_swap(can: Array, left: int, year: String, then: Callable) -> void:
 # The table's rules moved to a year: the map's monsters of the other year are offered for
 # swapping, once per map and year (its "rules_seen"). Not for "each sheet's own".
 func _check_table_year() -> void:
+	_name_old_map()
 	var rec := current()
 	var y := Monsters.set_year()
 	if rec.is_empty() or y == "" or str(rec.get("rules_seen", "")) == y or not _runs_tokens(rec):
 		return
 	rec["rules_seen"] = y
 	_offer_swap(y, "The table now plays %s" % y)
+
+# A map saved before names came in (2026-12-12): its "Bandit 5"s get names once, as it loads (the UI
+# audit #16, the user's pick B, 2026-12-20: the hold menu's "Name the monsters" went). Once per map
+# ("named"), so a plain "Goblin" the DM types later stays; with the names switch off, not yet.
+func _name_old_map() -> void:
+	var rec := current()
+	if rec.is_empty() or rec.get("named", false) or not names_on() or not TableNet.is_dm_profile(ch):
+		return
+	rec["named"] = true
+	name_all()
 
 # The kept picker isn't in the tree while closed: free it with the map view.
 func _notification(what: int) -> void:

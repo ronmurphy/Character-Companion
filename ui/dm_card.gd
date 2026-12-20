@@ -79,27 +79,21 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	var st := Monsters.of(tk)
 	var state := _state(mv, tk)
 	var col := K.VB(8)
-	col.add_child(head(mv, field, look, close))
+	# The die in the pencil's box: another name from the list (core/monster_names.gd), while the DM's
+	# switch is on; not an NPC's (her name is the DM's). The UI audit #16, the user's pick B,
+	# 2026-12-20: it was "New name" under the heading.
+	var new_name := Callable()
+	if mv.names_on() and str(tk.get("npc", "")) == "":
+		new_name = func() -> String:
+			return MonsterNames.pick(mv._tokens().map(func(x): return str(x.get("name", ""))), MonsterNames.kind_of(tk))
+	col.add_child(head(mv, field, look, close, new_name))
 	# "Kenny" as the heading, "Bandit · Medium humanoid · CR 1/8" under it (the user's pick B,
 	# 2026-12-12: the whole "Kenny (Bandit)" didn't fit beside the buttons in the DM's column).
 	var nm := str(tk.get("name", ""))
 	var kind := MonsterNames.kind_of(tk) if MonsterNames.short(nm) != nm or str(tk.get("npc", "")) != "" else ""
 	var sub := K.L(("%s · " % kind if kind != "" else "") + "%s %s · CR %s · %s XP" % [str(st.get("size", "")), str(st.get("type", "")), cr_text(st.get("cr", 0)), _thousands(int(st.get("xp", 0)))],
 		t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
-	if mv.names_on() and str(tk.get("npc", "")) == "":
-		# New name: another from the list (core/monster_names.gd), while the DM's switch is on.
-		var again: Control = mv._chip(K.L("New name", t.fb, 12, t.text2), func():
-			var given := MonsterNames.pick(mv._tokens().map(func(x): return str(x.get("name", ""))), MonsterNames.kind_of(tk))
-			if given == "" or not is_instance_valid(field):
-				return
-			field.text = given
-			field.text_submitted.emit(given)
-			mv._show_token_bar())
-		again.name = "NewName"
-		again.tooltip_text = "Another name from the list"
-		col.add_child(K.HB(8, [K.expand(sub), K.center_v(again)]))
-	else:
-		col.add_child(sub)
+	col.add_child(sub)
 	var npc := npc_box(mv, tk)
 	if npc != null:
 		col.add_child(npc)
@@ -252,7 +246,8 @@ static func summon(mv, tk: Dictionary, field: LineEdit, close: Control) -> Contr
 
 # The card's head: the name (any token's: its pencil renames it; a monster's own name without its
 # kind, "Kenny" of "Kenny (Bandit)", which the line under it gives), the look button and ×.
-static func head(mv, field: LineEdit, look: Control, close: Control) -> Control:
+# new_name (a monster's, names on): a die in the box, for another name from the list.
+static func head(mv, field: LineEdit, look: Control, close: Control, new_name := Callable()) -> Control:
 	var t: Dictionary = mv.t
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	field.custom_minimum_size.x = 0
@@ -264,7 +259,7 @@ static func head(mv, field: LineEdit, look: Control, close: Control) -> Control:
 	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_l.custom_minimum_size.x = 0
 	name_l.set_meta("full", field.text)  # the whole name, put back if the box is left empty
-	var hold := [null]  # the pencil, for `editing` (made before it: the chip takes its one tap handler)
+	var hold := [null, null]  # the pencil and the die, for `editing` (made before them: a chip takes its one tap handler)
 	var editing := func(on: bool):
 		if not is_instance_valid(field):
 			return
@@ -278,6 +273,8 @@ static func head(mv, field: LineEdit, look: Control, close: Control) -> Control:
 		name_l.visible = not on
 		if is_instance_valid(hold[0]):
 			hold[0].visible = not on
+		if is_instance_valid(hold[1]):
+			hold[1].visible = on
 		if on:
 			field.grab_focus()
 			field.select_all()
@@ -293,6 +290,21 @@ static func head(mv, field: LineEdit, look: Control, close: Control) -> Control:
 	field.focus_exited.connect(editing.bind(false))
 	field.visible = false
 	var h := K.HB(6, [name_l, field, K.center_v(pencil)])
+	if new_name.is_valid():
+		# Not focusable, so a tap on it leaves the box's focus: the name goes in, the box closes.
+		var die: Control = mv._chip(K.icon("d20", t.accent, 16), func():
+			var given: String = new_name.call()
+			if given == "" or not is_instance_valid(field):
+				return
+			field.text = given
+			field.text_submitted.emit(given)
+			mv._show_token_bar())
+		die.name = "NameDie"
+		die.tooltip_text = "Another name from the list"
+		die.focus_mode = Control.FOCUS_NONE
+		die.visible = false
+		hold[1] = die
+		h.add_child(K.center_v(die))
 	if look != null:
 		h.add_child(K.center_v(look))
 	if close != null:

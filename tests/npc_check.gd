@@ -161,7 +161,7 @@ func _initialize() -> void:
 	var box: Control = mv.find_child("NpcBox", true, false)
 	ok("2. her token's card: Mara, Friendly, the line and the notes", box != null and _said(box, "Mara") and _said(box, "Friendly") and _said(box, "Innkeeper, the Rusty Flagon")
 		and _said(box, "Knows where the bandits hide. Tells for 10 gp."), mv.find_children("NpcBox", "", true, false).size())
-	ok("2. …no New name for her (her name is the DM's)", mv.find_child("NewName", true, false) == null)
+	ok("2. …no die for a new name for her (her name is the DM's)", mv.find_child("NameDie", true, false) == null and mv.find_child("NewName", true, false) == null)
 	var tell: Control = box.find_child("NpcTell", true, false) if box != null else null
 	ok("2. Tell them: Mara", tell != null)
 	if tell != null:

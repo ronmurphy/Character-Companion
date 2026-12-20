@@ -109,7 +109,8 @@ func _run() -> void:
 	img.fill(Color(0.4, 0.36, 0.3))
 	var map_path := dir.path_join("move-map.png")
 	img.save_png(map_path)
-	var ch := {"kind": "dm", "identity": {"name": "Morrow"}, "maps": [{"map": map_path, "table": true,
+	# "named": a map that has had its once-over (ui/map_view.gd _name_old_map), so "Bandit 5" stays.
+	var ch := {"kind": "dm", "identity": {"name": "Morrow"}, "maps": [{"map": map_path, "table": true, "named": true,
 		"grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 20, "h": 1.0 / 12, "across": 20, "down": 12, "feet": 5},
 		"tokens": [{"id": "g1", "name": "Bandit 5", "art": "bandit", "c": 2, "r": 5, "hp": 11},
 			{"id": "p1", "name": "Eri", "owner": "dev-eri", "color": "#4fb36b", "c": 14, "r": 5}]}]}
@@ -341,6 +342,39 @@ func _run() -> void:
 		[["g1", "b2"], 2, true, true, "Captain Vex", 0, true])
 	nm_toks.remove_at(mv._token_index("v1"))
 	nm_toks.remove_at(mv._token_index("b2"))
+	# The UI audit #16 (the user's pick B, 2026-12-20): no "Name the monsters" in the hold menu; an
+	# old map's monsters get names once, as it loads; a name given later stays.
+	gob.name = "Bandit 5"
+	var nrec: Dictionary = mv.current()
+	nrec.erase("named")
+	mv._name_old_map()
+	eq("UI audit #16: an old map: its Bandit 5 gets a name as it loads", [str(gob.name).ends_with(" (Bandit)"), nrec.get("named", false)], [true, true])
+	gob.name = "Bandit 5"
+	mv._name_old_map()
+	eq("UI audit #16: …once only: a name the DM gives later stays", str(gob.name), "Bandit 5")
+	# …and the card's "New name" is a die in the pencil's box: hidden until the pencil, then a tap on it
+	# gives another name from the list.
+	mv._sel = mv._token_index("g1")
+	mv._show_token_bar()
+	await frames(3)
+	var ndie: Control = mv.find_child("NameDie", true, false)
+	var npen: Control = null
+	if is_instance_valid(mv._card_node):
+		for c in mv._card_node.find_children("*", "Control", true, false):
+			if str(c.tooltip_text) == "Rename":
+				npen = c
+	var die_hid: bool = ndie != null and not ndie.visible
+	if npen != null:
+		_press(npen)
+		await frames(2)
+	var die_shown: bool = ndie != null and is_instance_valid(ndie) and ndie.visible
+	if die_shown:
+		_press(ndie)
+		await frames(3)
+	eq("UI audit #16: the die: hidden, shown in the pencil's box, a tap names it; no New name chip",
+		[die_hid, die_shown, str(gob.name) != "Bandit 5" and str(gob.name).ends_with(" (Bandit)"), mv.find_child("NewName", true, false) == null], [true, true, true, true])
+	mv._sel = -1
+	mv._show_token_bar()
 	gob.name = "Bandit 5"
 	mv._changed()
 	# The downsides, fixed the same night (2026-12-11). a: her glaive (Reach), from her sheet as the
