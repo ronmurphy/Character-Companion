@@ -2223,6 +2223,14 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 		"offhand":
 			_offhand_list(e)
 			return
+		"quicken":
+			# Quickened Spell (#15): your action spells, a tap casts one as the bonus action (ui/sheet.gd _cast
+			# quick); under 2 points it says so.
+			if not e.ok:
+				_bonus_toast(str(e.name), "%s. A long rest brings them back." % str(e.note))
+				return
+			_spell_list("quick")
+			return
 		"pool", "potion", "give":
 			if e.get("lasting", false):  # a potion that lasts (core/item_play.gd): no target, no roll
 				_drink_lasting(e)
@@ -2991,19 +2999,24 @@ func _spell_index(n: String) -> int:
 			return int(x[0])
 	return -1
 
+# kind "quick": Quickened Spell's list (the Bonus list's row, #15): the action spells of 1 action, each
+# cast as the bonus action for 2 sorcery points.
 func _spell_list(kind: String) -> void:
 	var sh = _sheet()
+	var quick := kind == "quick"
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", int(6 * K.S))
 	flow.add_theme_constant_override("v_separation", int(6 * K.S))
-	for x in _spells(kind):
+	for x in _spells("action" if quick else kind):
 		var sp: Dictionary = x[1]
+		if quick and (not Bonus.quick_ok(sp) or not sh._beam_attack(sp).is_empty()):
+			continue  # (Eldritch Blast's beams: the Attack's path, cast with the action)
 		var lv := int(sp.get("level", 0))
 		var go := func(i: int, spd: Dictionary):
 			_close_pop()
 			var j: int = sh._spell_again(i, spd)  # the list may have changed since the chips were made
 			if j >= 0:
-				sh.rail_cast(j)
+				sh.rail_cast(j, quick)
 		var c := _chip(str(sp.name) + ("" if lv == 0 else "  · " + _nth(lv)), go.bind(int(x[0]), sp), false, 14)
 		if lv > 0 and Play.quick_level(ch, int(x[0])) < 0 and Play.cast_options(ch, int(x[0])).filter(func(o): return o.left > 0).is_empty():
 			c.modulate.a = 0.45  # no slots left
@@ -3011,6 +3024,12 @@ func _spell_list(kind: String) -> void:
 	if flow.get_child_count() == 0:
 		flow.add_child(K.L("No prepared spells cast with %s." % ("a bonus action" if kind == "bonus" else "an action"), t.fb, 13, t.text2))
 	var body: Array = [flow]
+	if quick:
+		var qn: Dictionary = Bonus.sorcery(ch)
+		body.push_front(K.L("Cast one as your bonus action: %d sorcery points (%d left). Your action stays free." % [Bonus.QUICK_COST, maxi(0, int(qn.get("max", 0)) - int(qn.get("used", 0)))],
+			t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		_popup("Quickened Spell", body, [["Back", _bonus_list]], false, "bonus action", true)
+		return
 	# From your items (the user's pick A, 2026-12-13; core/item_spells.gd): wands, staffs, scrolls.
 	var rows := _item_spell_rows(kind)
 	if rows.size():

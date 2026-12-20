@@ -59,6 +59,24 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 			if not e.is_empty():
 				out.append(e)
 				seen[n] = true
+	# Quickened Spell (Metamagic; Duet's SRD gaps, 2026-12-20, #15; the owner's design): with its feature
+	# (any name with "Quickened Spell" in it, as D&D Beyond's Metamagic picks come) and a Sorcery Points
+	# counter, a row whose button opens your action spells (ui/turn_ui.gd _spell_list "quick"); the cast
+	# takes the bonus action and 2 points (ui/sheet.gd _cast quick).
+	var quick := ""
+	for n in feats:
+		if str(n).contains("Quickened Spell"):
+			quick = str(n)
+	var sorc := _sorcery(res)
+	if quick != "" and not sorc.is_empty():
+		var e := _entry("Quickened Spell", "Features", "%d sorcery points: cast an action spell as your bonus action" % QUICK_COST, "quicken", _uses(sorc))
+		e.btns = ["Pick a spell"]
+		e.ok = int(e.uses.get("left", 0)) >= QUICK_COST
+		if not e.ok:
+			e.note = "Not enough sorcery points: it takes %d (%d left)" % [QUICK_COST, int(e.uses.get("left", 0))]
+		out.append(e)
+		seen[quick] = true
+		seen["Quickened Spell"] = true
 	# Wild Shape (the user, 2026-12-09: the Friday druid "always uses the shape shift just for the
 	# animal temp HP boost"): a bonus action in 2024, and for a Moon druid in 2014 (Combat Wild Shape);
 	# otherwise it takes the Action (ui/turn_ui.gd has it there too). Its button opens the beasts
@@ -199,6 +217,31 @@ static func _uses(tr: Dictionary) -> Dictionary:
 		return {}
 	return {"key": str(tr.key), "max": int(tr.max), "left": maxi(0, int(tr.max) - int(tr.used)), "reset": str(tr.get("reset", ""))}
 
+# Quickened Spell's cost (SRD 5.1 and 5.2: "you can spend 2 sorcery points to change the casting time
+# to 1 bonus action for this casting").
+const QUICK_COST := 2
+
+# The Sorcery Points counter (D&D Beyond's names, core/level_up.gd USES: Sorcery Points, Font of Magic).
+static func _sorcery(res: Dictionary) -> Dictionary:
+	for n in res:
+		var l := str(n).to_lower()
+		if l.contains("sorcery point") or l.begins_with("font of magic"):
+			return res[n]
+	return {}
+
+# The Sorcery Points tracker for a sheet ({} without one).
+static func sorcery(ch: Dictionary) -> Dictionary:
+	var res := {}
+	for tr in Play.trackers(ch):
+		if tr.kind == "resource":
+			res[str(tr.name)] = tr
+	return _sorcery(res)
+
+# A spell Quickened Spell can change: a casting time of 1 action (SRD 5.1: "a spell that has a casting
+# time of 1 action"; 5.2: "of an action"), not a bonus action, a reaction or longer.
+static func quick_ok(sp: Dictionary) -> bool:
+	return RegEx.create_from_string("(?i)^\\s*1?\\s*action\\b").search(str(sp.get("castingTime", ""))) != null
+
 static func _ki(res: Dictionary) -> Dictionary:
 	for n in res:
 		var l := str(n).to_lower()
@@ -272,12 +315,15 @@ static func _spell_line(ch: Dictionary, i: int, s: Dictionary) -> String:
 	if s.get("concentration", false):
 		parts.append("Concentration")
 	var lv := int(U.num(s.get("level")))
+	# Its free casts while they last (2024's Favored Enemy counter by its name), then its slots
+	# (2024; Duet's SRD gaps, 2026-12-20, #23).
+	var fc := Play.free_cast(ch, s)
+	var opts: Array = Play.cast_options(ch, i) if lv > 0 and i < U.ag(ch, "spells").size() else []
 	if lv == 0:
 		parts.append("cantrip")
-	elif s.get("uses") is Dictionary and U.num(s.uses.get("max")) > 0:
-		parts.append("%d of %d left" % [int(U.num(s.uses.max)) - int(U.num(s.uses.get("used"))), int(U.num(s.uses.max))])
+	elif not fc.is_empty() and (int(fc.left) > 0 or opts.is_empty()):
+		parts.append(("%d of %d left" if str(fc.key) == "own" else str(fc.name) + ": %d of %d left") % [int(fc.left), int(fc.max)])
 	elif i < U.ag(ch, "spells").size():
-		var opts: Array = Play.cast_options(ch, i)
 		if opts.size():
 			var o: Dictionary = opts[0]
 			for x in opts:

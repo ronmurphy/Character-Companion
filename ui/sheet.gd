@@ -3849,13 +3849,30 @@ static func _spell_key(x) -> String:
 	var it = x.get("item")
 	return "%s|%s|%s" % [str(x.get("name", "")), str(x.get("source", "")), str(it.get("key", "")) if it is Dictionary else ""]
 
-func _cast(i: int, at_level: int, ritual := false) -> void:
+# quick: with Quickened Spell (Metamagic; Duet's SRD gaps, 2026-12-20, #15; the owner's design, from the
+# turn's Bonus list, ui/turn_ui.gd): an action spell cast as the bonus action for 2 sorcery points,
+# spent with its slot (and given back with it, Play.unspend), the action left free.
+func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	if i < 0 or i >= s.spells.size():
 		return
 	var sp: Dictionary = s.spells[i]
 	if ritual:
 		_toast(sp.name + " · ritual", "No slot spent. It takes 10 minutes longer to cast (%s + 10 minutes)." % sp.castingTime, "")
 		return
+	var Bn = load("res://core/bonus.gd")
+	var qpts: Dictionary = Bn.sorcery(ch) if quick else {}
+	if quick:
+		if not Bn.quick_ok(sp):
+			_toast("Quickened Spell", "Only a spell cast with 1 action can be quickened.", "")
+			return
+		if not _beam_attack(sp).is_empty():
+			# (Eldritch Blast's beams go through the Attack's path, which knows no bonus action yet.)
+			_toast("Quickened Spell", "Eldritch Blast's beams can't be quickened here yet: cast it with your action.", "")
+			return
+		var left := int(qpts.get("max", 0)) - int(qpts.get("used", 0))
+		if qpts.is_empty() or left < int(Bn.QUICK_COST):
+			_toast("Quickened Spell", "It takes %d sorcery points: you have %d. A long rest brings them back." % [int(Bn.QUICK_COST), maxi(0, left)], "")
+			return
 	# Eldritch Blast with two beams or more (level 5, 11, 17): the Attacks card's way, a beam a tap,
 	# each its own roll, from the Spells tab and the turn's Cast too (Duet's SRD gaps, 2026-12-20, #2:
 	# they made one beam and took the whole action).
@@ -3866,7 +3883,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if int(sp.level) > 0 and not sp.prepared:
 		_toast(sp.name, "Not prepared. Prepare it in the spellbook first.", "")
 		return
-	if _blocked(_cast_kind(sp), 0, {"spell": sp}):  # the one-spell rules too (core/fight.gd spell_block)
+	if _blocked("bonus" if quick else _cast_kind(sp), 0, {"spell": sp, "quick": quick}):  # the one-spell rules too (core/fight.gd spell_block)
 		return
 	if Effects.no_casting(ch) != "":
 		_toast(sp.name, Effects.no_casting(ch), "")
@@ -3966,7 +3983,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 					_toast(sp.name, why + " It isn't cast.", "")
 					return
 				break
-	var cast_info: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[i])  # before the cast spends its use (core/fight.gd)
+	var cast_info: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[i], {}, quick)  # before the cast spends its use (core/fight.gd)
 	var got := Play.cast(ch, i, at_level)
 	var spent: Dictionary = Play.last_spent.duplicate()  # given back if the DM takes the heal back
 	cast_info["slot"] = str(spent.get("key", "")) != ""  # a slot was spent (2024: one a turn)
@@ -3974,6 +3991,9 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		var what := "uses" if ch.spells[i].get("uses") is Dictionary else ("level %d slots" % at_level if at_level > 0 else "slots")
 		_toast(sp.name, "No %s left. A rest brings them back." % what, "")
 		return
+	if quick:  # Quickened Spell's points, with the slot: given back with it (Play.unspend)
+		Play.set_used(ch, str(qpts.key), int(U.num(Play._target(ch, str(qpts.key)).get("used"))) + int(Bn.QUICK_COST))
+		spent["quick"] = {"key": str(qpts.key), "n": int(Bn.QUICK_COST)}
 	Play.count_use(ch, "s:" + str(sp.name))
 	# Spare the Dying (both years): who's down, from the turn panel's list (ui/turn_ui.gd).
 	if str(sp.name) == "Spare the Dying" and is_inside_tree():
@@ -3987,11 +4007,13 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 				break
 	var unseen := ItemPlay.broken_by(ch, "cast")  # casting ends a Potion of Invisibility (and 2014's ring)
 	# The turn strip: a bonus-action spell uses the bonus action, a reaction one the reaction, else the action.
-	var ct := str(sp.get("castingTime", "")).to_lower()
+	# Quickened: the bonus action, and the action stays free (#15).
+	var ct := "1 bonus action" if quick else str(sp.get("castingTime", "")).to_lower()
+	var did_as := ("Quickened " if quick else "") + str(sp.name)  # its line in the turn (and what an Undo takes off)
 	var netc = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if netc != null and not ct.contains("minute") and not ct.contains("hour"):
 		if ct.contains("bonus"):
-			netc.turn_use("bonus", "Bonus: " + str(sp.name))
+			netc.turn_use("bonus", "Bonus: " + did_as)
 		elif ct.contains("reaction"):
 			netc.turn_use("reaction")
 		else:
@@ -4160,7 +4182,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			# One other player or creature: the DM's Undo of it gives back the slot and the action
 			# (core/table_net.gd heal_back). Several (Mass Cure Wounds): one slot for all, kept spent.
 			if neth != null and heal_to.size() == 1 and str(tg.get("kind", "")) in ["player", "token", "me", "other"]:
-				neth.heal_spent_keep(str(gv.get("id", "")), str(sp.name), spent, "bonus" if ct.contains("bonus") else ("" if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") else "action"))
+				neth.heal_spent_keep(str(gv.get("id", "")), did_as, spent, "bonus" if ct.contains("bonus") else ("" if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") else "action"))
 			if hx == "all":
 				gl = gl.replace("+999 HP", "all their hit points")  # Power Word Heal: not a number
 			lines.append([gl, heal_col() if str(tg.kind) == "me" else t.text])
@@ -4200,11 +4222,18 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	i = _spell_again(i, sp)
 	var raw: Dictionary = ch.spells[i] if i >= 0 else sp
 	var isp = raw.get("item")
-	var head: String = sp.name + at + (" · level %d slot" % got if got > 0 and int(sp.level) > 0 and raw.get("uses") == null and not (isp is Dictionary) else "")
+	var head: String = sp.name + at + (" · level %d slot" % got if got > 0 and int(sp.level) > 0 and str(spent.get("key", "")) != "" and not (isp is Dictionary) else "")
 	if isp is Dictionary:  # from an item (core/item_spells.gd)
 		head = sp.name + at + (" · level %d" % got if got > int(sp.level) else "")
 		lines.append([("From %s: the scroll is used up." % isp.name) if isp.get("scroll", false) else ("From %s%s." % [isp.name,
 			(": %d charge%s spent" % [int(isp.n), "" if int(isp.n) == 1 else "s"]) if int(isp.n) > 0 else ""]), t.text2])
+	# A free cast (2024's Favored Enemy, a feat's or a species' spell, its own uses): said, with how
+	# many are left; a slot once they're gone says its level above (Duet's SRD gaps, 2026-12-20, #23).
+	if spent.has("uses") or spent.has("free"):
+		lines.append([Play.free_words(Play.free_cast(ch, raw)), t.text2])
+	if quick:
+		var qn: Dictionary = Bn.sorcery(ch)
+		lines.append(["Quickened Spell: your bonus action, %d sorcery points (%d left)" % [int(Bn.QUICK_COST), maxi(0, int(qn.get("max", 0)) - int(qn.get("used", 0)))], t.text2])
 	# A condition on a failed save (data/in_app.json "save_cond": Hold Person's Paralyzed): to the DM's
 	# card, which rolls the save; no damage now (Web's fire comes later: sc_on). At the creature aimed at
 	# (_aim_first).
@@ -4305,7 +4334,7 @@ func _cast_undo(sp: Dictionary, spent: Dictionary, ct: String) -> void:
 	var net = _table()
 	var tu: Dictionary = net.my_turn() if net != null and net.role != "" else {}
 	if not tu.is_empty() and not ct.contains("minute") and not ct.contains("hour") and not ct.contains("reaction"):
-		var what := str(sp.name)
+		var what := ("Quickened " if spent.get("quick") is Dictionary else "") + str(sp.name)  # (as _cast put it in the turn)
 		var did: Array = tu.get("did", [])
 		if ct.contains("bonus"):
 			tu["bonus"] = false
@@ -4497,18 +4526,18 @@ func show_from_rail(fn: Callable) -> void:
 		reveal.call()
 	fn.call()
 
-func rail_cast(i: int) -> void:
+func rail_cast(i: int, quick := false) -> void:  # quick: Quickened Spell (_cast)
 	var lv := Play.quick_level(ch, i)
 	if s.spells[i].prepared or int(s.spells[i].level) == 0:
 		if lv < 0:
-			_higher_slot_ask(i, true)
+			_higher_slot_ask(i, true, quick)
 			return
-	_cast(i, lv if lv > 0 and ch.spells[i].get("uses") == null else -1)
+	_cast(i, lv if lv > 0 and ch.spells[i].get("uses") == null else -1, false, quick)
 
 # Its own level is spent: the lowest higher slots left, two at most (the user, 2026-12-06), or "No
 # slots left". from_rail: from the tablet's or sideways rail (show_from_rail: the folded sheet
 # slides out); else the Spells tab's Cast (_quick_cast, the UI audit #10).
-func _higher_slot_ask(i: int, from_rail: bool) -> void:
+func _higher_slot_ask(i: int, from_rail: bool, quick := false) -> void:
 	var higher := Play.cast_options(ch, i).filter(func(o): return o.level > int(s.spells[i].level) and o.left > 0)
 	if higher.is_empty():
 		_toast(s.spells[i].name, "No slots left. A rest brings them back.", "")
@@ -4522,7 +4551,7 @@ func _higher_slot_ask(i: int, from_rail: bool) -> void:
 		btns.append([("Pact slot, level %d (%d left)" if o.pact else "Level %d slot (%d left)") % [o.level, o.left], t.accent, func():
 			var j := _spell_again(i, sp0)
 			if j >= 0:
-				_cast(j, lv_o)])
+				_cast(j, lv_o, false, quick)])
 	btns.append(["Not now", t.text, func(): pass])
 	var ask := _info_sheet.bind(s.spells[i].name, t.accent, "No level %d slots left. Cast it with a higher slot?" % int(s.spells[i].level), btns)
 	if from_rail:

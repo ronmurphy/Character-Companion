@@ -568,8 +568,8 @@ func _rail_action(pk: Dictionary, s: Dictionary) -> Control:
 		var ql := Play.quick_level(ch, pk.i)
 		can = (int(sp.level) == 0 or sp.prepared) and ql >= 0
 		var u = ch.spells[pk.i].get("uses")
-		if u is Dictionary and U.num(u.get("max")) > 0:
-			left = str(int(u.max) - int(U.num(u.get("used"))))
+		if u is Dictionary and U.num(u.get("max")) > 0 and Play.cast_options(ch, pk.i).is_empty():
+			left = str(int(u.max) - int(U.num(u.get("used"))))  # (2024, its free casts spent: its slots below, #23)
 		elif int(sp.level) > 0:
 			var n := 0
 			var up := 0
