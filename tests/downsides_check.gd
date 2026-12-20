@@ -83,47 +83,41 @@ func _initialize() -> void:
 	ok("1. …room A's bandit no longer aims at her (the old dot stayed)", str(toks[2].get("target", "")) == "", toks[2].get("target"))
 	ok("1. …the wolf still aims at Bram, in its own fight", str(toks[4].get("target", "")) == "bram")
 
-	# ---- 2. the DM's turn order lists the fights waiting; a tap goes there ----
+	# ---- 2. the fights waiting: the rooms' chips only (the UI audit #17, the user's pick D,
+	# 2026-12-20: the turn order's list and bar had chips of their own; a room off screen keeps its
+	# chip at the map's edge instead) ----
 	var tu = _tu(net, mv, true)
 	var lst: Control = tu._list(net.fight)
 	tu.add_child(lst)
-	var chips: Array = lst.find_children("WaitingFight*", "", true, false)
-	ok("2. the list: \"1 MORE FIGHT WAITING\" and its chip", _said(lst, "1 MORE FIGHT WAITING") and chips.size() == 1 and _said(chips[0], "Jenna"), chips.size())
 	var bar: Control = tu._bar(net.fight, false)
 	tu.add_child(bar)
-	var bchips: Array = bar.find_children("WaitingFight*", "", true, false)
-	ok("2. the bar: one chip, \"1 more fight ›\"", bchips.size() == 1 and _said(bchips[0], "1 more fight ›"), bchips.size())
-	tap(chips[0])
-	ok("2. a tap on it: the DM goes to that fight", str(net.fight.get("id", "")) == fa and str(net.held[0].get("id", "")) == fb, net.fight.get("id"))
+	ok("UI audit #17: 2. no waiting-fight chips in the turn order's list or bar", lst.find_children("WaitingFight*", "", true, false).is_empty()
+		and bar.find_children("WaitingFight*", "", true, false).is_empty() and not _said(lst, "1 MORE FIGHT WAITING"))
 	tu.free()
-	tu = _tu(net, mv, true)
-	lst = tu._list(net.fight)
-	tu.add_child(lst)
-	ok("2. …and the list now names the other one", lst.find_children("WaitingFight*", "", true, false).size() == 1 and _said(lst, "Bram"))
-	tu.free()
-
-	# Twelve fights at once (the user has had as many): three chips, the heading says how many.
+	# Ten fights waiting, in no room (the whole map's corner): their chips apart, not on top of each other.
 	var many: Array = []
 	for i in 9:
 		many.append({"on": true, "id": "x%d" % i, "round": 1, "list": [{"id": "m%d" % i, "name": "Orc %d" % i, "dev": ""}]})
 	var held_was: Array = net.held
 	net.held = held_was + many
-	tu = _tu(net, mv, true)
-	lst = tu._list(net.fight)
-	tu.add_child(lst)
-	ok("2. ten fights waiting: \"10 MORE FIGHTS WAITING\", three chips (the column keeps its order)", _said(lst, "10 MORE FIGHTS WAITING") and lst.find_children("WaitingFight*", "", true, false).size() == 3,
-		lst.find_children("WaitingFight*", "", true, false).size())
-	tu.free()
+	var pl: Array = FightChips.placed(mv)
+	var apart := true
+	for i in pl.size():
+		for j in range(i + 1, pl.size()):
+			if (pl[i][1] as Rect2).intersects(pl[j][1]):
+				apart = false
+	ok("UI audit #17: 2. eleven fights: eleven chips, none on top of another", pl.size() == 11 and apart, pl.size())
 	net.held = held_was
 
-	# ---- 3. the round's card: Always stay turns swapping off ----
+	# ---- 3. the round's card: its Swap each round switch turns swapping off (the UI audit #17: it
+	# was "Always stay here (no more swaps)") ----
 	net.fight.round = 1
 	FightChips.watch(mv)
 	net.fight.round = 2
 	FightChips.watch(mv)
 	var card: Control = mv.find_child("RoundOver", true, false)
-	var always: Control = card.find_child("RoundAlways", true, false) if card != null else null
-	ok("3. the round's card has Always stay here", always != null)
+	var always: Control = card.find_child("SwapRounds", true, false) if card != null else null
+	ok("3. the round's card has the Swap each round switch, on", always != null and _said(card, "Swap each round") and card.find_child("RoundAlways", true, false) == null)
 	if always != null:
 		tap(always)
 	await process_frame

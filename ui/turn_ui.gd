@@ -556,28 +556,6 @@ func _round_text(f: Dictionary) -> String:
 		return pre + "Initiative" + (" · %d to roll" % w if w > 0 else "")
 	return pre + "Round %d" % int(f.round)
 
-# The DM: the other fights waiting, one chip each; a tap goes there, as the room's chip does (the
-# downside of 2026-12-13: zoomed in, with a room's chip off screen, a waiting fight was easy to lose).
-# one: the bar's single chip ("2 more fights ›" goes to the one waiting longest).
-func _waiting_fights(size := 12.0, one := false) -> Array:
-	var out := []
-	if not net.is_dm():
-		return out
-	for h in net.held:
-		var id := str(h.get("id", ""))
-		var r := int(h.get("round", 0))
-		var lb := Fight.label(h)
-		var text := "%s · %s ›" % [lb.left(1).to_upper() + lb.substr(1), "round %d" % r if r > 0 else "initiative"]
-		if one:
-			text = "%d more fight%s ›" % [net.held.size(), "" if net.held.size() == 1 else "s"]
-		var c := _chip(text, func(): net.fight_op({"op": "swap", "id": id}), false, size)
-		c.name = "WaitingFight%s" % ("" if out.is_empty() else str(out.size() + 1))  # one name each (Godot renames twins)
-		c.tooltip_text = "Waiting as it stopped: tap to go there" if not one else "%s waits (and %d more): tap to go there" % [lb, net.held.size() - 1] if net.held.size() > 1 else "%s waits: tap to go there" % lb
-		out.append(c)
-		if one:
-			break
-	return out
-
 # ---------- A: the bar ----------
 
 func _bar(f: Dictionary, sheet_only: bool) -> Control:
@@ -624,8 +602,6 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 		hb.add_child(K.center_v(sw))
 	if net.is_dm():
 		hb.add_child(K.center_v(_chip("End", _end_fight)))
-	for c in _waiting_fights(11, true):
-		hb.add_child(K.center_v(c))
 	var hurt := [] if sheet_only else _hurt_start(f)
 	if not hurt.is_empty():
 		var line := _hurt_line(f, hurt)
@@ -705,17 +681,6 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 	if net.is_dm():
 		head.add_child(_chip("End", _end_fight))
 	v.add_child(head)
-	var wf := _waiting_fights()
-	if not wf.is_empty():
-		# The three waiting longest (twelve fights at once happen: the column keeps its turn order);
-		# every one has its chip by its room on the map.
-		v.add_child(K.L("%d MORE FIGHT%s WAITING%s" % [wf.size(), "" if wf.size() == 1 else "S", " · THE ROOMS' CHIPS HAVE THEM ALL" if wf.size() > 3 else ""], t.fb, 10, t.text2,
-			HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-		for c in wf.slice(0, 3):
-			c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			v.add_child(c)
-		for c in wf.slice(3):
-			c.free()
 	var rows := K.VB(3)
 	var cur := str(f.get("cur", ""))
 	var m := _monster_now()

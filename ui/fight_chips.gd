@@ -3,8 +3,9 @@
 # swaps the combat to that room, and the DM can click at any time to different rooms"; their pick B + A
 # of mockups/shots/app/split-fights-options.jpg). The DM's map shows a chip by each fight's room: the
 # running one "Running · Round 3", each waiting one "This fight · Round 2", a tap there goes to it. At
-# the end of a round, the next fight's round: a card with Stay here and Go (in 5 s), and Always
-# stay (swapping off); the running chip's tap turns it off or on. No limit on how many fights (core/table_net.gd held).
+# the end of a round, the next fight's round: a card with Stay here and Go (in 5 s), and Swap each
+# round (its switch, off); the running chip's tap turns it off or on. No limit on how many fights (core/table_net.gd held).
+# A room off screen keeps its chip at the map's edge, with an arrow (the UI audit #17).
 extends RefCounted
 
 const K := preload("res://ui/kit.gd")
@@ -41,12 +42,45 @@ static func _rect(map, f: Dictionary, running: bool) -> Rect2:
 	var w: float = map.t.fb.get_string_size(_text(f, running), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + (24 if running else 40) * K.S
 	return Rect2(at, Vector2(w, 28 * K.S))
 
-static func draw(map, c: Control) -> void:
+# Every fight's chip as drawn: [the fight, its rect, the arrow's way or ZERO]. A room off screen
+# (zoomed in) keeps its chip in sight at the map's edge, with an arrow to the room (the UI audit #17,
+# the user's pick D, 2026-12-20: the turn order's "more fights" chips went); kept apart, not stacked.
+static func placed(map) -> Array:
+	var out := []
+	var area: Rect2 = map._view_area().grow(-8 * K.S)
 	var list := fights(map)
 	for i in list.size():
 		var f: Dictionary = list[i]
+		var r := _rect(map, f, i == 0)
+		var dir := Vector2.ZERO
+		if area.size.x > r.size.x + 20 * K.S and area.size.y > r.size.y and not area.encloses(r):
+			var corner := r.position + Vector2(-6, 14) * K.S  # the room's top left (_rect)
+			var off := not area.has_point(corner)
+			if off:
+				r.size.x += 18 * K.S  # room for the arrow
+			r.position = Vector2(clampf(r.position.x, area.position.x, area.end.x - r.size.x), clampf(r.position.y, area.position.y, area.end.y - r.size.y))
+			if off:
+				dir = (corner - r.get_center()).normalized()
+		var up := r.get_center().y > area.get_center().y  # in the lower half: stacked upwards, kept on screen
+		for _k in out.size():
+			var hit := false
+			for o in out:
+				var orr: Rect2 = o[1]
+				if orr.grow(3 * K.S).intersects(r):
+					r.position.y = orr.position.y - r.size.y - 6 * K.S if up else orr.end.y + 6 * K.S
+					hit = true
+			if not hit:
+				break
+		out.append([f, r, dir])
+	return out
+
+static func draw(map, c: Control) -> void:
+	var list := placed(map)
+	for i in list.size():
+		var f: Dictionary = list[i][0]
 		var running := i == 0
-		var r := _rect(map, f, running)
+		var r: Rect2 = list[i][1]
+		var dir: Vector2 = list[i][2]
 		var gold: Color = map.t.accent
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = gold if running else Color(map.t.bg.fill2, 0.92)
@@ -62,13 +96,18 @@ static func draw(map, c: Control) -> void:
 			tx = r.position.x + 28 * K.S
 		c.draw_string(map.t.fb, Vector2(tx, r.position.y + r.size.y / 2 + 5 * K.S), _text(f, running), HORIZONTAL_ALIGNMENT_LEFT, -1, int(13 * K.S),
 			map.t.bg.fill2 if running else map.t.text)
+		if dir != Vector2.ZERO:  # off screen: an arrow at its end, to the room
+			var m := Vector2(r.end.x - 13 * K.S, r.position.y + r.size.y / 2)
+			var s := 6.0 * K.S
+			var n := Vector2(-dir.y, dir.x)
+			c.draw_colored_polygon(PackedVector2Array([m + dir * s, m - dir * s * 0.7 + n * s * 0.8, m - dir * s * 0.7 - n * s * 0.8]),
+				map.t.bg.fill2 if running else gold)
 
 # The fight whose chip is under a tap, or "".
 static func at(map, p: Vector2) -> String:
-	var list := fights(map)
-	for i in list.size():
-		if _rect(map, list[i], i == 0).grow(6 * K.S).has_point(p):
-			return str(list[i].get("id", ""))
+	for it in placed(map):
+		if (it[1] as Rect2).grow(6 * K.S).has_point(p):
+			return str((it[0] as Dictionary).get("id", ""))
 	return ""
 
 # A tap on a chip: a waiting fight, go there; the running one, its card (the swap after each round).
@@ -83,20 +122,27 @@ static func tap(map, id: String) -> void:
 	var n: int = 1 + net.held.size()
 	var v := K.VB(8, [K.L("%d fights at once" % n, t.fh, 19, t.accent),
 		K.L("Tap This fight by a room to go there. The fight you leave waits as it stopped: the same round and turn.", t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	# "Swap each round", a switch here and on the round's card: one name (the UI audit #17).
 	var row := K.HB(10)
 	var flip := func(self_ref: Callable):
 		for c in row.get_children():
 			c.queue_free()
-		var on: bool = net.swap_rounds
-		var ch: Control = map._pick_chip("Swap each round: %s" % ("on" if on else "off"), on, func():
-			net.swap_rounds = not net.swap_rounds
-			self_ref.call(self_ref))
-		ch.name = "SwapRounds"
-		row.add_child(ch)
+		var ch: Control = _swap_switch(map, net, func(): self_ref.call(self_ref))
+		row.add_child(K.expand(K.L("Swap each round", t.fb, 14, t.text)))
+		row.add_child(K.center_v(ch))
 	flip.call(flip)
 	v.add_child(row)
 	v.add_child(K.L("On: at the end of each round, the next fight's round (Stay here keeps you).", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	map._pop(v, Vector2(maxf(12, (map.size.x / K.S - 360) / 2), 52), 260.0)
+
+# The switch: Off | On, named SwapRounds. then: after a flip.
+static func _swap_switch(map, net, then: Callable) -> Control:
+	var ch: Control = map._slide_chip("Off", "On", net.swap_rounds, func():
+		net.swap_rounds = not net.swap_rounds
+		then.call())
+	ch.name = "SwapRounds"
+	ch.tooltip_text = "At the end of each round, the next fight's round"
+	return ch
 
 # ---------- the swap after each round ----------
 
@@ -126,14 +172,20 @@ static func _round_over(map, net, was_round: int) -> void:
 	var gob := K.P({"fill": t.accent, "radius": 12}, go_l, [16, 8, 16, 8])
 	gob.name = "RoundGo"
 	var r := int(nxt.get("round", 0))
-	# Swapping off from here too, not only behind the Running chip (the downside of 2026-12-13).
-	var always := K.L("Always stay here (no more swaps)", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER)
-	always.name = "RoundAlways"
+	# Swapping off from here too, not only behind the Running chip (the downside of 2026-12-13): its
+	# switch, by the same name (the UI audit #17: it was "Always stay here (no more swaps)").
+	var card_ref := [null]
+	var always := _swap_switch(map, net, func():
+		if not net.swap_rounds:
+			net.say("swap_off", "Swap each round is off. Tap the Running chip to turn it on again.", 5.0)
+		if is_instance_valid(card_ref[0]):
+			card_ref[0].queue_free())
 	var v := K.VB(6, [K.L("Round %d is over here." % was_round, t.fh, 18, t.text),
 		K.L("Next: %s, %s." % [Fight.label(nxt), "round %d" % r if r > 0 else "initiative"], t.fb, 14, t.text2),
-		K.HB(10, [stay, gob]), always])
+		K.HB(10, [stay, gob]), K.center(K.HB(8, [K.center_v(K.L("Swap each round", t.fb, 12, t.text2)), K.center_v(always)]))])
 	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 14, "border": t.accent, "bw": 2.0, "shadow": true}, v, [16, 12, 16, 12])
 	card.name = "RoundOver"
+	card_ref[0] = card
 	card.custom_minimum_size.x = minf(380.0 * K.S, map.size.x - 24 * K.S)
 	card.set_meta("fight", str(net.fight.get("id", "")))
 	card.set_meta("round", int(net.fight.get("round", 0)))
@@ -147,11 +199,6 @@ static func _round_over(map, net, was_round: int) -> void:
 				net.fight_op({"op": "swap", "id": str(nxt.get("id", ""))})
 	K.on_tap(stay, func(): card.queue_free())
 	K.on_tap(gob, go)
-	K.on_tap(always, func():
-		net.swap_rounds = false  # the Running chip turns it back on
-		net.say("swap_off", "Swapping each round is off. Tap the Running chip to turn it on again.", 5.0)
-		card.queue_free())
-	always.mouse_filter = Control.MOUSE_FILTER_STOP  # after on_tap (it sets PASS)
 	map.add_child(card)
 	card.reset_size()
 	var area: Rect2 = map._view_area()

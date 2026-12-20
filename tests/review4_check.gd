@@ -200,7 +200,7 @@ func _initialize() -> void:
 	var rz: Array = mv.risk_zones(mv._tokens(), {})
 	ok("10. the wolf's turn: stripes round Bram only, not round Eri and Jenna in the other fight", rz.size() == 1, rz.size())
 
-	# ---- 7. the DM's bar with ten in the fight and one waiting: End and "1 more fight" on screen ----
+	# ---- 7. the DM's bar with ten in the fight and one waiting: End on screen ----
 	for i in 7:
 		net.fight.list.append(_e("z%d" % i, "Zombie %d" % i, 3))
 	var tu = _tu(net, mv, true)
@@ -209,8 +209,9 @@ func _initialize() -> void:
 	tu._build()
 	tu._layout()
 	var room: float = tu._area.size.x - 16 * K.S
-	ok("7. the bar fits the screen (its faces scroll), End and the waiting fight's chip on it",
-		tu._tracker.get_combined_minimum_size().x <= room + 0.5 and tu._tracker.find_children("WaitingFight*", "", true, false).size() == 1,
+	# (No waiting fight's chip since the UI audit #17, 2026-12-20: the room's chip on the map has it.)
+	ok("7. the bar fits the screen (its faces scroll), End on it",
+		tu._tracker.get_combined_minimum_size().x <= room + 0.5 and _said(tu._tracker, "End"),
 		[tu._tracker.get_combined_minimum_size().x, room])
 	tu.free()
 	net._fight_apply(me, {"op": "end"})

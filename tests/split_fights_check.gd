@@ -157,8 +157,20 @@ func _initialize() -> void:
 	var fb := str(net.fight.id)
 	net.fight.round = 1
 	ok("the map: two chips", FightChips.fights(mv).size() == 2)
-	var r_held: Rect2 = FightChips._rect(mv, net.held[0], false)
+	var placed: Array = FightChips.placed(mv)
+	var r_held: Rect2 = placed[1][1] if placed.size() > 1 else Rect2()
 	ok("a tap on the waiting fight's chip finds it", FightChips.at(mv, r_held.get_center()) == fa)
+	# The UI audit #17 (the user's pick D, 2026-12-20): zoomed in, with both rooms off screen, their
+	# chips wait at the map's edge, in sight and apart, each with an arrow; a tap still goes there.
+	var keep_off: Vector2 = mv._off
+	mv._off = Vector2(4000, 4000)  # the map far down and right: every room off screen
+	var area: Rect2 = mv._view_area()
+	var edge: Array = FightChips.placed(mv)
+	ok("UI audit #17: rooms off screen: their chips at the edge, apart, arrows down and right", edge.size() == 2
+		and edge.all(func(it): return area.encloses(it[1]) and (it[2] as Vector2).x > 0 and (it[2] as Vector2).y > 0)
+		and not (edge[0][1] as Rect2).intersects(edge[1][1]), edge.map(func(it): return [it[1], it[2]]))
+	ok("UI audit #17: …a tap on the waiting one's edge chip finds it", edge.size() == 2 and FightChips.at(mv, (edge[1][1] as Rect2).get_center()) == fa)
+	mv._off = keep_off
 	FightChips.tap(mv, FightChips.at(mv, r_held.get_center()))
 	ok("…and goes there", str(net.fight.id) == fa and str(net.held[0].id) == fb)
 	FightChips.tap(mv, str(net.fight.id))
