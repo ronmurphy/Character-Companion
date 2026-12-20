@@ -1607,6 +1607,19 @@ func _refresh_locks() -> void:
 		_lock_why.text = first
 		_lock_why.visible = first != ""
 
+# No spell now, said on a toast, and true: raging (core/effects.gd no_casting), or armour worn without
+# its training (2014 and 2024; core/item_rules.gd untrained; 2024's shield only loses its AC). _cast
+# and a cantrip's attack from the rail or the Attacks card alike (a helper's look at Duet's SRD gaps,
+# 2026-12-20: the cantrip asked only about Rage, so Fire Bolt went off in untrained chain mail).
+func _no_casting(what: String) -> bool:
+	var why := Effects.no_casting(ch)
+	var untrained := ItemRules.untrained(ch, [], true) if why == "" else ""
+	if untrained != "":
+		why = "You can't cast spells while wearing %s: you're not trained with it. Take it off first (Gear)." % untrained
+	if why != "":
+		_toast(what, why, "")
+	return why != ""
+
 # Blocked now: the reason on the banner for a moment, and true (nothing is rolled).
 func _blocked(kind: String, n := 0, a := {}) -> bool:
 	var net = _table()
@@ -1701,8 +1714,7 @@ func _roll_attack(a: Dictionary) -> void:
 	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
 		_toast(str(a.name), str(a.off), "")
 		return
-	if str(a.get("kind", "")) == "spell" and Effects.no_casting(ch) != "":  # a cantrip on the attacks card
-		_toast(str(a.name), Effects.no_casting(ch), "")
+	if str(a.get("kind", "")) == "spell" and _no_casting(str(a.name)):  # a cantrip on the attacks card
 		return
 	if _blocked("attack", _beams(a), a) or _loading_block(a) or await _ammo_block(a):
 		return
@@ -1966,8 +1978,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
 		_toast(str(a.name), str(a.off), "")
 		return
-	if str(a.get("kind", "")) == "spell" and Effects.no_casting(ch) != "":  # a cantrip on the rail
-		_toast(str(a.name), Effects.no_casting(ch), "")
+	if str(a.get("kind", "")) == "spell" and _no_casting(str(a.name)):  # a cantrip on the rail
 		return
 	if _blocked("reaction" if opp else ("bonus" if bonus != "" else "attack"), 0 if opp or bonus != "" else _beams(a), {} if opp or bonus != "" else a):
 		return
@@ -3868,14 +3879,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		return
 	if _blocked(_cast_kind(sp), 0, {"spell": sp}):  # the one-spell rules too (core/fight.gd spell_block)
 		return
-	if Effects.no_casting(ch) != "":
-		_toast(sp.name, Effects.no_casting(ch), "")
-		return
-	# Armour worn without its training: no spellcasting (2014 and 2024; core/item_rules.gd; 2024's
-	# shield only loses its AC).
-	var untrained := ItemRules.untrained(ch, [], true)
-	if untrained != "":
-		_toast(sp.name, "You can't cast spells while wearing %s: you're not trained with it. Take it off first (Gear)." % untrained, "")
+	if _no_casting(str(sp.name)):
 		return
 	# Damage that comes later (Spirit Guardians, Moonbeam 2014, Spike Growth) or only in a rare case
 	# (Dimension Door): nothing placed, aimed or rolled now; roll_later() rolls it when it happens.
