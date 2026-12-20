@@ -216,7 +216,8 @@ func _run() -> void:
 	ok("Look ▾ opens the look, \"Colour\" beside the colours", popped and colour_row, [popped, _labels(pop) if popped else []])
 	# The UI audit #7 (the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-07-raise-lower.jpg): colour
 	# and frame only; Raise, Lower and Remove are the hold menu's ("Over / under").
-	ok("UI audit #7: Look ▾ has no Raise, Lower or Remove", popped and not _labels(pop).any(func(x): return x in ["Raise", "Lower", "Remove"]), _labels(pop) if popped else [])
+	ok("UI audit #7: Look ▾ has no Raise, Lower or Remove, and says where they are", popped and not _labels(pop).any(func(x): return x in ["Raise", "Lower", "Remove"])
+		and pop.find_child("LayerHint", true, false) != null, _labels(pop) if popped else [])
 	var pr: Rect2 = pop.get_child(0).get_global_rect() if popped else Rect2()
 	ok("…beside the card, over the map (the card stays in view)", popped and pr.position.x >= mv._card_node.get_global_rect().end.x, [pr, mv._card_node.get_global_rect()])
 	mv._close_pop()

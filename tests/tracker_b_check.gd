@@ -264,11 +264,13 @@ func _run() -> void:
 	ok("UI audit #4: a tap on Holt's row: his card, no pop-up, \"In the order: 2nd · 12\" and Conditions + Add on it",
 		mv._sel == mv._token_index("ho") and not is_instance_valid(tu._pop) and fr != null and "In the order: 2nd · 12" in _labels(fr) and "+ Add" in _labels(fr)
 		and tu._tracker.find_child("CardChip", true, false) == null, [mv._sel, _labels(fr) if fr != null else null])
+	ok("UI audit #4: Holt's card (not his turn): Their turn now, one tap", fr != null and fr.find_child("TheirTurnNow", true, false) != null)
 	var rusk_row := _list_row(tu, "Rusk")
 	if rusk_row != null:
 		_tap(rusk_row)
 	await _frames(6)
 	ok("UI audit #4: a tap on Rusk's row: its card again (its turn box stays)", mv._sel == mv._token_index("s1") and not is_instance_valid(tu._pop) and is_instance_valid(tu._turn_box), mv._sel)
+	ok("UI audit #4: Rusk's card on its own turn: no Their turn now", mv._card_node.find_child("TheirTurnNow", true, false) == null and mv._card_node.find_child("TurnOrderGo", true, false) != null)
 	# + Add on its card: the rounds and the conditions (the turn order's pop-up's, now cond_pop).
 	var rows_before = mv._card_rows
 	_tap(_panel_of(mv._card_node, "+ Add"))

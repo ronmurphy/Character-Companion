@@ -555,7 +555,7 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 		var fx_tap := func(n: String):
 			var to := not Effects.is_on(ch, n)
 			if n == "Rage" and _through_turn("rage", "", to):
-				_fill_status_menu(v)
+				_status_stays(v)
 				return
 			again.call("fx:" + n, to)
 		v.add_child(_chip_flow(fx.map(func(n):
@@ -586,7 +586,7 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 				# In a fight, through the turn: what the item takes (a bonus action, an action), the turn
 				# lock (ui/turn_ui.gd through_turn, the UI audit #9). A hold: just switch it.
 				if _through_turn("item", str(w.id), not w.on):
-					_fill_status_menu(v)
+					_status_stays(v)
 					return
 				free_it.call(), "effect")
 			K.on_hold(sw_chip, _just_switch.bind(str(w.name), free_it))
@@ -685,6 +685,16 @@ func _through_turn(what: String, id := "", on := true) -> bool:
 		if tu.has_method("through_turn") and tu.active and is_same(tu.ch, ch):
 			return tu.through_turn(what, id, on)
 	return false
+
+# Status after the turn took a tap (Rage on, an item lit): open still, showing it (the sheet is made
+# again after the turn's mark, which closed it: a downside seen in the UI audit #9's check).
+func _status_stays(v: VBoxContainer) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_instance_valid(v) and v.is_inside_tree():
+		_fill_status_menu(v)
+	else:
+		_status_menu()
 
 # A hold on one of them: do it without using the turn (a fix-up: the DM says you raged, the app
 # missed it). fn: the free switch.

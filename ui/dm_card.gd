@@ -804,8 +804,18 @@ static func fight_rows(mv, tk: Dictionary) -> Control:
 		fl.add_child(add)
 	v.add_child(fl)
 	var place := "waiting for initiative" if e.get("init") == null else "%s · %d" % [_nth_word(Fight.place(net.fight, id)), int(e.init)]
-	var row := K.HB(6, [K.expand(K.center_v(K.L("In the order: " + place, t.fb, 12, t.text2)))])
+	var row := HFlowContainer.new()
 	row.name = "InTheOrder"
+	row.add_theme_constant_override("h_separation", int(6 * K.S))
+	row.add_theme_constant_override("v_separation", int(4 * K.S))
+	row.add_child(K.center_v(K.L("In the order: " + place, t.fb, 12, t.text2)))
+	if e.get("init") != null and str(net.fight.get("cur", "")) != id and int(net.fight.get("round", 0)) > 0:
+		# One tap, as the row's pop-up had it (Gabe at the game, 2026-12-11: "click on a enemy and then
+		# set it as their turn"); in Turn order › it was a tap more (a downside of the UI audit #4).
+		var now: Control = mv._chip(K.L("Their turn now", t.fb, 12, t.accent), func(): net.fight_op({"op": "set_turn", "id": id}))
+		now.name = "TheirTurnNow"
+		now.tooltip_text = "Make it their turn"
+		row.add_child(now)
 	if tu != null:
 		var go: Control = mv._chip(K.L("Turn order ›", t.fb, 12, t.accent), func(): tu.order_pop(id))
 		go.name = "TurnOrderGo"
@@ -1303,6 +1313,11 @@ static func look_button(mv, tk: Dictionary, parts_fn: Callable) -> Control:
 		for p in parts.slice(1):
 			if p != null:
 				box.add_child(K.HB(0, [p, K.expand(K.gap(0))]))
+		# Where Raise, Lower and Remove went (the UI audit #7): a tablet shows no tooltip to say so.
+		var hint := K.L("Raise, Lower, Remove: hold the token on the map (or right-click it).", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		hint.name = "LayerHint"
+		hint.custom_minimum_size.x = 260 * K.S
+		box.add_child(hint)
 		# Beside the card, over the map (towards the middle), level with the button: the card stays
 		# in view (2026-12-09, mockups/shots/app/dm-dock-mock-3.png).
 		var r: Rect2 = hold[0].get_global_rect()

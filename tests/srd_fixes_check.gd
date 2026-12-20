@@ -476,9 +476,8 @@ func _run() -> void:
 	await _frames(4)
 	ok("UI audit #9: in a fight, my turn: Status's Rage on marks the bonus action", rnet.is_my_turn() and Effects.is_on(b9, "Rage") and rnet.my_turn().get("bonus", false) == true
 		and str(rnet.my_turn().get("bonus_by", "")) == "Rage", [Effects.is_on(b9, "Rage"), rnet.my_turn()])
+	ok("UI audit #9: …and Status stays open, Rage on in it", menu9.call("ABILITIES IN PLAY") != null and _labels(menu9.call("ABILITIES IN PLAY")).any(func(l): return str(l.text) == "Rage"))
 	f9.cur = "g9"  # the goblin's turn
-	sh9._status_menu()  # the turn's toast closed it (the sheet made again)
-	await _frames(4)
 	_tap_text(menu9.call("ITEMS IN PLAY"), "Flame Tongue")
 	await _frames(4)
 	var ft9: Dictionary = Play.item(b9, "ft9")
