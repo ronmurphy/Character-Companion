@@ -2,7 +2,7 @@
 # traditional, and the pc or laptop users will most likley try to right-click right off the bat on the
 # map"): hold a token or a square, or right-click it, for a short list beside it, in words.
 #   The DM, a token: Copy at full HP ×1 ×2 ×3 ×5 (a DM's request: adding them one at a time "can be a
-#     pain"), Measure from here, Open its card, Raise / Lower, Remove.
+#     pain"), Measure from here, Raise / Lower, Remove.
 #   The DM, a square: Add a token here, Name the monsters (while some are "Bandit 5"), Measure from
 #     here, Point here; on a door's knob, Lock the door (or Unlock it).
 #   A player: Measure from here and Point here; on someone else's token, Attack it; by a door they
@@ -78,10 +78,8 @@ static func open(mv, p: Vector2) -> void:
 			for tp in InApp.teleports_in(Monsters.of(tk)):
 				v.add_child(row(mv, str(tp.name), func(): mv.start_token_jump(tk, str(tp.name), int(tp.ft)), null, "teleport %d ft" % int(tp.ft)))
 		if dm:
-			v.add_child(row(mv, "Open its card", func():
-				mv._sel = mv._tokens().find(tk)
-				mv._show_token_bar()
-				mv._canvas.queue_redraw()))
+			# No "Open its card": a tap on it, or on its row in the turn order, opens it (the UI audit
+			# #4, the user's pick B, 2026-12-20).
 			# A fight in one room (ui/fight_pick.gd): someone from outside it brought in (an archer
 			# next door), or one taken out.
 			var netf = TableNet.running(mv.get_tree())

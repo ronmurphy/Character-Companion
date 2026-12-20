@@ -658,7 +658,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			for i in 3:
 				await process_frame
 			ui._rounds = 1
-			ui._detail("t1")
+			ui.cond_pop("t1")  # the DM's conditions (from its card's + Add since the UI audit #4)
 		if spec in ["fightmenu", "fightmenucopy", "fightmenusquare"]:
 			var mv = tb.map_view
 			f.cur = "t1"

@@ -641,7 +641,8 @@ func _monster_now() -> Dictionary:
 # list, its row opens by itself: "Attacking" with its attacks counted against its Multiattack, the
 # players as chips (the user's idea, 2026-12-19: "show the players names as chips"; 12 players fit,
 # mockups/shots/app/tracker-targets-options.jpg C), its attacks and their answer (ui/dm_card.gd
-# turn_panel), and Card for the whole card. Its move under the chips (ui/dm_card.gd move_line).
+# turn_panel). Its move under the chips (ui/dm_card.gd move_line). A tap on its row (or any row)
+# opens that one's card (the UI audit #4, 2026-12-20: _detail); the Card chip went with it.
 
 var _turn_box: Control = null  # the open monster's box in the list, to scroll to
 
@@ -669,25 +670,6 @@ func _turn_panel(m: Dictionary) -> Control:
 	p.name = "MonsterTurn"
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	return p
-
-# Card: the whole monster card again (after a look at a player's card); not while it's the one open.
-func _card_chip(m: Dictionary) -> Control:
-	var i: int = _map._token_index(str(m.e.id))
-	if i < 0 or (_map._sel == i and _map.has_method("card_shown") and _map.card_shown()):
-		return null
-	var mp = _map
-	var hb := K.HB(4, [K.center_v(K.glyph("card", t.accent, 14)), K.center_v(K.L("Card", t.fb, 12, t.accent))])
-	var c := K.P({"fill": Color(t.bg.fill2, 0.95), "radius": 14, "border": Color(t.accent, 0.7), "bw": 1.0}, hb, [8, 4, 10, 4])
-	K.on_tap(c, func():
-		var k: int = mp._token_index(str(m.e.id))
-		if k >= 0:
-			mp._sel = k
-			mp._show_token_bar()
-			mp._canvas.queue_redraw())
-	c.mouse_filter = Control.MOUSE_FILTER_STOP
-	c.name = "CardChip"
-	c.tooltip_text = "Its whole card: hit points, saves, the stat block"
-	return c
 
 # ---------- B: the list ----------
 
@@ -741,10 +723,6 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 		num.custom_minimum_size.x = 26 * K.S
 		var line := K.HB(8, [K.center_v(num), K.center_v(_face(e, 28, on, waiting or _down(e), _dead(e))), K.expand(info)])
 		var atk := on and not m.is_empty() and str(m.e.id) == str(e.id)
-		if atk:
-			var cc := _card_chip(m)
-			if cc != null:
-				line.add_child(K.center_v(cc))
 		var row := K.P({"fill": Color(t.accent, 0.18) if on else Color(t.text, 0.04), "radius": 10, "border": Color(t.accent, 0.7) if on else Color(0, 0, 0, 0), "bw": 1.0},
 			line, [6, 4, 8, 4])
 		row.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -901,8 +879,14 @@ func _check_all_down() -> void:
 	_end_wait = ""
 
 # ---------- one creature: conditions, place, initiative ----------
+# The DM's tap on a row (or a face on the bar) opens that one's card (the UI audit #4, the user's pick
+# B, 2026-12-20: mockups/shots/app/ui-audit-04-row-tap.jpg): its conditions and its place in the order
+# are on it (ui/dm_card.gd fight_rows: + Add opens cond_pop, Turn order › order_pop). This pop-up is
+# a player's (what's on them, their own Roll initiative), and the DM's for one with no token here.
 
 func _detail(id: String) -> void:
+	if _open_card(id):
+		return
 	var shown: Dictionary = net.my_fight() if _waits else net.fight  # the fight its rows are of
 	var e: Dictionary = Fight.entry(shown, id)
 	if e.is_empty():
@@ -970,6 +954,80 @@ func _detail(id: String) -> void:
 			net.fight_op({"op": "remove", "id": id})
 			_close_pop()])
 	_popup(str(e.name), body, btns)
+
+# The DM, with the map on screen: its token picked and its card up, beside the list (a phone: over
+# the map). False when it has no token on this map (then the pop-up).
+func _open_card(id: String) -> bool:
+	if net == null or not net.is_dm() or not _on_map or _map == null or not is_instance_valid(_map):
+		return false
+	var k: int = _map._token_index(id)
+	if k < 0:
+		return false
+	_close_pop()
+	_map._sel = k
+	_map._show_token_bar()
+	_map._canvas.queue_redraw()
+	return true
+
+# The card's + Add (ui/dm_card.gd fight_rows): how many rounds, then the condition (a tap puts it on,
+# or takes it off).
+func cond_pop(id: String) -> void:
+	var e: Dictionary = Fight.entry(net.fight, id)
+	if e.is_empty() or not net.is_dm():
+		return
+	var have := {}
+	for c in e.get("conds", []):
+		have[str(c.n)] = int(c.get("left", -1))
+	var rr := HFlowContainer.new()
+	rr.add_theme_constant_override("h_separation", int(6 * K.S))
+	rr.add_child(K.center_v(K.L("Rounds:", t.fb, 12, t.text2)))
+	for n in [-1, 1, 2, 3, 10]:
+		rr.add_child(_chip("until removed" if n < 0 else str(n), func():
+			_rounds = n
+			cond_pop(id), _rounds == n, 12))
+	var flow := HFlowContainer.new()
+	flow.name = "CondList"
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	for n in Play.CONDITIONS:
+		var on := have.has(n)
+		var label: String = n + ((" · %d" % have[n]) if on and int(have[n]) > 0 else "")
+		var c := _chip(label, func():
+			net.fight_op({"op": "cond", "id": id, "n": n, "on": not on, "left": _rounds})
+			_close_pop(), on, 12)
+		c.name = "Cond_" + n
+		flow.add_child(c)
+	_popup("Conditions · %s" % str(e.name), [rr, flow], [])
+
+# The card's Turn order › (ui/dm_card.gd fight_rows): its initiative and place, Make it their turn
+# (Gabe at the game, 2026-12-11: "click on a enemy and then set it as their turn"), Earlier, Later,
+# Set initiative, Take out of the fight.
+func order_pop(id: String) -> void:
+	var e: Dictionary = Fight.entry(net.fight, id)
+	if e.is_empty() or not net.is_dm():
+		return
+	var line := "Waiting for their initiative roll" if e.get("init") == null else "Initiative %d%s · %s in the order" % [int(e.init), (" (d20 %d)" % int(e.d)) if int(e.get("d", 0)) > 0 else "", _nth(Fight.place(net.fight, id))]
+	var btns := []
+	if e.get("init") != null and str(net.fight.get("cur", "")) != id and int(net.fight.get("round", 0)) > 0:
+		btns.append(["Make it their turn", func():
+			net.fight_op({"op": "set_turn", "id": id})
+			_close_pop()])
+	var i: int = Fight.index_of(net.fight, id)
+	btns.append(["Earlier", func():
+		net.fight_op({"op": "order", "id": id, "to": maxi(0, i - 1)})
+		_close_pop()])
+	btns.append(["Later", func():
+		net.fight_op({"op": "order", "id": id, "to": i + 1})
+		_close_pop()])
+	btns.append(["Set initiative", func():
+		_close_pop()
+		var r: Dictionary = await RollPad.ask(get_tree(), t, "Initiative · %s" % str(e.name), "total", 0, "Their d20 plus their bonus, added up.")
+		if r.has("n"):
+			net.fight_op({"op": "init", "id": id, "total": int(r.n), "d": 0})])
+	btns.append(["Take out of the fight", func():
+		net.fight_op({"op": "remove", "id": id})
+		_close_pop()])
+	_popup(str(e.name), [K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})], btns)
 
 # The DM's Undo for a minute after Next (or Make it their turn): the turn back as it was
 # (core/table_net.gd undo_next; Gabe at the game, 2026-12-11: a Next tapped twice skips someone).

@@ -5431,13 +5431,31 @@ func _net_fight_changed() -> void:
 # at its turn; a guest DM's change coming back from the host): the card again, unless a roll is
 # being typed in it.
 func _leg_refresh() -> void:
-	if not is_inside_tree() or _sel < 0 or _sel >= _tokens().size() or not is_instance_valid(_card_rows) or not _card_rows.has_meta("counts"):
+	if not is_inside_tree() or _sel < 0 or _sel >= _tokens().size() or not is_instance_valid(_card_rows):
 		return
 	var tk: Dictionary = _tokens()[_sel]
+	_fight_rows_refresh(tk)
+	if not _card_rows.has_meta("counts"):
+		return
 	if DmCard.counts_key(self, tk) == str(_card_rows.get_meta("counts")):
 		return
 	if int(card_state.get(str(tk.get("id", "")), {}).get("typing", -1)) < 0:
 		_show_token_bar()
+
+# The card's conditions and place in the order (ui/dm_card.gd fight_rows) changed in the fight: that
+# box alone made again, in its place (the UI audit #4: a whole new card lost a name being typed).
+func _fight_rows_refresh(tk: Dictionary) -> void:
+	var old: Node = _card_rows.find_child("FightRows", true, false)
+	if old == null or str(old.get_meta("key", "")) == DmCard.rows_key(self, tk):
+		return
+	var parent := old.get_parent()
+	var at := old.get_index()
+	parent.remove_child(old)
+	old.queue_free()
+	var nw: Control = DmCard.fight_rows(self, tk)
+	if nw != null:
+		parent.add_child(nw)
+		parent.move_child(nw, at)
 
 # A monster's turn on the DM's map: it's picked and its card opens, aimed at the nearest player in
 # its reach when it has nobody (who it's attacking: its name chips, ui/dm_card.gd target_chips). Once

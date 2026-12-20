@@ -184,7 +184,7 @@ func _run() -> void:
 		name_box.text = "Goblin boss"
 		name_box.text_submitted.emit("Goblin boss")
 		await _frames()
-	ok("typed and sent: renamed, a heading again", str(mv._tokens()[mv._sel].get("name", "")) == "Goblin boss" and name_box != null and not name_box.visible and "Goblin boss" in _labels(mv._card_node) and pencil.visible, [mv._tokens()[mv._sel].get("name"), _labels(mv._card_node)])
+	ok("typed and sent: renamed, a heading again", str(mv._tokens()[mv._sel].get("name", "")) == "Goblin boss" and name_box != null and not name_box.visible and "Goblin boss" in _labels(mv._card_node) and pencil.visible, [mv._tokens()[mv._sel].get("name"), name_box.visible if name_box != null else null, pencil.visible if pencil != null else null, name_box.is_inside_tree() if name_box != null else null, _labels(mv._card_node)])
 
 	# Token ▾: the look beside the card, "Colour" beside its colours.
 	var look: Control = null

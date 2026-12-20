@@ -476,7 +476,8 @@ func _menu_checks(mv: Control, net) -> void:
 	var at: Vector2 = mv._token_pos(gi, toks[gi], {})
 	await _click(mv, at)
 	var rows := _menu_rows(mv)
-	ok("menu: right-click a monster: Copy, Measure, its card, Raise/Lower, Remove", ["Menu_Measurefromhere", "Menu_Openitscard", "Menu_Raise", "Menu_Lower", "Menu_Remove"].all(func(n): return n in rows) and mv._pop_node.find_children("Copy_3", "", true, false).size() == 1, rows)
+	# No "Open its card" (the UI audit #4, 2026-12-20: a tap on it, or its row in the turn order, opens it).
+	ok("menu: right-click a monster: Copy, Measure, Raise/Lower, Remove (no Open its card)", ["Menu_Measurefromhere", "Menu_Raise", "Menu_Lower", "Menu_Remove"].all(func(n): return n in rows) and not ("Menu_Openitscard" in rows) and mv._pop_node.find_children("Copy_3", "", true, false).size() == 1, rows)
 	ok("menu: opened once, the hint is done", MapMenu.seen())
 	var n0: int = toks.size()
 	await _menu_tap(mv, "Copy_3")

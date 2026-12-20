@@ -116,6 +116,9 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 		if str(a.get("name", "")) == "Multiattack":
 			col.add_child(K.L("ACTIONS · " + str(a.get("desc", "")).replace("The %s " % str(st.get("name", "")).to_lower(), "").trim_suffix("."),
 				t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var fr := fight_rows(mv, tk)
+	if fr != null:
+		col.add_child(fr)
 	# On its turn, with the DM's turn order as a list on the map, who it's attacking, its move, its
 	# attacks and their answer are in its row there (turn_panel; the user's pick B, 2026-12-19, and the
 	# UI audit #1 + #2's pick C, 2026-12-20): not twice.
@@ -757,6 +760,62 @@ static func walk_to(mv, id: String, at: String) -> void:
 	mv.map_note(said, Callable(), 7.0 if r.has("bash") else 4.0)
 	mv._show_token_bar()
 
+# In a fight, on its card (the UI audit #4, the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-04-
+# row-tap.jpg; a row tap in the turn order opens the card, so its pop-up isn't the only place for
+# them): its conditions, each with × to take it off, and + Add (the rounds and the list: ui/turn_ui.gd
+# cond_pop); its place in the order with Turn order › (Make it their turn, Earlier, Later, Set
+# initiative, Take out: turn_ui order_pop). The DM's only; null out of a fight or not in it.
+static func fight_rows(mv, tk: Dictionary) -> Control:
+	var e := _fight_e(mv, tk)
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if e.is_empty() or net == null or not net.is_dm():
+		return null
+	var t: Dictionary = mv.t
+	var id := str(e.id)
+	var tu = null  # the turn order, for its pop-ups
+	for x in mv.get_tree().get_nodes_in_group("cc_turn_ui"):
+		if x.has_method("cond_pop") and x.active:
+			tu = x
+	var v := K.VB(6)
+	v.name = "FightRows"
+	v.set_meta("key", rows_key(mv, tk))  # map_view._leg_refresh: this box again when it changes
+	var fl := HFlowContainer.new()
+	fl.name = "Conditions"
+	fl.add_theme_constant_override("h_separation", int(6 * K.S))
+	fl.add_theme_constant_override("v_separation", int(4 * K.S))
+	fl.add_child(K.center_v(K.L("Conditions", t.fb, 12, t.text2)))
+	var conds: Array = e.get("conds", []) if e.get("conds") is Array else []
+	for c in conds:
+		var n := str(c.get("n", ""))
+		var left := int(c.get("left", -1))
+		var chip: Control = mv._chip(K.L(n + ((" · %d" % left) if left > 0 else "") + "  ×", t.fb, 12, _amber(t)), func():
+			net.fight_op({"op": "cond", "id": id, "n": n, "on": false, "left": -1}))
+		chip.name = "Cond_" + n
+		chip.tooltip_text = ("Take %s off" % n) + ((" (%d rounds left)" % left) if left > 0 else "")
+		fl.add_child(chip)
+	if conds.is_empty() and tu == null:
+		fl.add_child(K.center_v(K.L("none", t.fb, 12, t.text2)))
+	if tu != null:
+		var add: Control = mv._chip(K.L("+ Add", t.fb, 12, t.accent), func(): tu.cond_pop(id))
+		add.name = "CondAdd"
+		add.tooltip_text = "Put a condition on it: how many rounds, then which"
+		fl.add_child(add)
+	v.add_child(fl)
+	var place := "waiting for initiative" if e.get("init") == null else "%s · %d" % [_nth_word(Fight.place(net.fight, id)), int(e.init)]
+	var row := K.HB(6, [K.expand(K.center_v(K.L("In the order: " + place, t.fb, 12, t.text2)))])
+	row.name = "InTheOrder"
+	if tu != null:
+		var go: Control = mv._chip(K.L("Turn order ›", t.fb, 12, t.accent), func(): tu.order_pop(id))
+		go.name = "TurnOrderGo"
+		go.tooltip_text = "Make it their turn, Earlier, Later, Set initiative, Take out of the fight"
+		row.add_child(go)
+	v.add_child(row)
+	return v
+
+# The conditions' colour (as the turn order's): amber, darker on a light theme.
+static func _amber(t: Dictionary) -> Color:
+	return Color("#e0a050") if t.bg.fill.get_luminance() < 0.5 else Color("#9a5a14")
+
 # The token's entry in the table's fight, or {} (no table, no fight, or not in it).
 static func _fight_e(mv, tk: Dictionary) -> Dictionary:
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
@@ -768,6 +827,18 @@ static func _fight_e(mv, tk: Dictionary) -> Dictionary:
 static func counts_key(mv, tk: Dictionary) -> String:
 	var e := _fight_e(mv, tk)
 	return JSON.stringify([e.get("leg", 0), e.get("leg_once", []), e.get("spent", {}), e.get("rolled", {}), tk.get("lr", 0), tk.get("lair", false), mv.is_turn_of(tk)])
+
+# What its fight rows show now (fight_rows): its conditions and place, as whole numbers (the fight
+# back from the host has 15.0 for 15). map_view._leg_refresh makes that box alone again when it
+# changes, not the card: initiatives coming in move everyone's place, and a name or hit points
+# being typed on the card would go.
+static func rows_key(mv, tk: Dictionary) -> String:
+	var e := _fight_e(mv, tk)
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() and not e.is_empty() else null
+	if net == null:
+		return ""
+	var conds: Array = (e.get("conds", []) as Array).map(func(c): return "%s:%d" % [str(c.get("n", "")), int(c.get("left", -1))]) if e.get("conds") is Array else []
+	return JSON.stringify([conds, -1 if e.get("init") == null else int(e.init), Fight.place(net.fight, str(e.id))])
 
 # Legendary actions (the user's pick B, 2026-12-12, mockups/shots/app/legendary-options.jpg): a row
 # each with Use (what it costs); in a fight, how many are left till its turn, counted in the fight
@@ -1277,6 +1348,9 @@ static func player(mv, tk: Dictionary, field: LineEdit, look: Control, close: Co
 	var sh: Dictionary = net.sheet_for(dev) if net != null and net.role != "" and dev != "" else {}
 	if sh.is_empty():
 		col.add_child(K.L("Their sheet isn't at the table yet.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		var fr0 := fight_rows(mv, tk)  # their conditions and place still (a row tap opens this card)
+		if fr0 != null:
+			col.add_child(fr0)
 		return col
 	var c: Dictionary = Rules.compute(sh)
 	var cls := []
@@ -1329,16 +1403,17 @@ static func player(mv, tk: Dictionary, field: LineEdit, look: Control, close: Co
 		saves.append([ab.to_upper(), signed(int(sv.get("total", 0))) if sv is Dictionary else "?"])
 	col.add_child(K.L("SAVES", t.fb, 10, t.text2))
 	col.add_child(boxes(t, saves))
-	# Conditions on them in the fight (with rounds left).
-	var conds := []
-	for cd in e.get("conds", []):
-		conds.append(str(cd.n) + ((" · %d rounds" % int(cd.left)) if int(cd.get("left", -1)) > 0 else ""))
+	# In the fight: their conditions (× and + Add) and their place in the order (fight_rows, the UI
+	# audit #4, 2026-12-20; before, the turn order's pop-up only).
+	var fr := fight_rows(mv, tk)
+	if fr != null:
+		col.add_child(fr)
 	# A player's Help on it (core/fight.gd help_add): the next attack on it has advantage.
+	var helps := []
 	for h in e.get("help", []) if e.get("help") is Array else []:
-		conds.append("%s's Help: the next attack on it has advantage" % str(h.get("name", "?")))
-	if conds.size():
-		col.add_child(K.L("CONDITIONS", t.fb, 10, t.text2))
-		col.add_child(K.L("  ·  ".join(conds), t.fb, 13, Color("#e0a050") if t.bg.fill.get_luminance() < 0.5 else Color("#9a5a14"), HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		helps.append("%s's Help: the next attack on it has advantage" % str(h.get("name", "?")))
+	if helps.size():
+		col.add_child(K.L("  ·  ".join(helps), t.fb, 13, _amber(t), HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	# Who they're aiming at: that monster's AC and hit points, to call a hit; a tap opens its card.
 	var aim := str(tk.get("target", ""))
 	var toks: Array = mv._tokens()

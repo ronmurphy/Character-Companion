@@ -157,6 +157,7 @@ func _initialize() -> void:
 	mv._close_pop()
 	MapMenu.open(mv, at.call("w1"))
 	ok("hold the wolf: Out of the fight", _menu_row(mv, "Out of the fight") != null)
+	ok("UI audit #4: no Open its card in the DM's hold menu (a tap, or its row, opens it)", _menu_row(mv, "Open its card") == null)
 	tap(_menu_row(mv, "Out of the fight"))
 	await process_frame
 	ok("Out of the fight: gone from the turns, and stays out", Fight.entry(net.fight, "w1").is_empty() and "w1" in net.fight.get("out", []))

@@ -12,6 +12,7 @@ extends SceneTree
 const DmHome := preload("res://ui/dm_home.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
 const Monsters := preload("res://core/monsters.gd")
+const Fight := preload("res://core/fight.gd")
 
 var fails := 0
 
@@ -76,6 +77,16 @@ func _row(root_: Node, row_name: String) -> Control:
 func _count(tu) -> String:
 	var c = tu._turn_box.find_child("AttackCount", true, false) if is_instance_valid(tu._turn_box) else null
 	return str(c.get_meta("said", "")) if c != null else ""
+
+# A creature's row in the turn order's list (its name, the row's panel).
+func _list_row(tu, nm: String) -> Control:
+	for l in tu._tracker.find_children("*", "Label", true, false) if is_instance_valid(tu._tracker) else []:
+		if l.is_visible_in_tree() and l.text == nm and not (is_instance_valid(tu._turn_box) and tu._turn_box.is_ancestor_of(l)):
+			var p: Node = l
+			while p != null and not (p is PanelContainer):
+				p = p.get_parent()
+			return p
+	return null
 
 func _tok(mv, id: String) -> Dictionary:
 	var i: int = mv._token_index(id)
@@ -153,8 +164,8 @@ func _run() -> void:
 	var mira_chip = tu._turn_box.find_child("Target_Mira", true, false)
 	ok("Mira's chip: the one picked, in reach", mira_chip != null and mira_chip.get_meta("cur", false) and mira_chip.get_meta("near", false))
 	ok("its card came up by itself, beside the list (the list has the column's whole height)", mv._sel == mv._token_index("s1") and mv._card_node.get_global_rect().position.x >= tu._tracker.get_global_rect().end.x
-		and float(tu._dock.get("max_h", 0)) >= mv.column_rect().size.y - 1 and tu._tracker.find_child("CardChip", true, false) == null,
-		[mv._sel, mv._card_node.get_global_rect(), tu._tracker.get_global_rect(), mv.column_rect(), tu._dock, tu._tracker.find_child("CardChip", true, false)])
+		and float(tu._dock.get("max_h", 0)) >= mv.column_rect().size.y - 1,
+		[mv._sel, mv._card_node.get_global_rect(), tu._tracker.get_global_rect(), mv.column_rect(), tu._dock])
 	ok("the card keeps the rest; its attacks are in the turn order, not twice", "Its attacks this turn: in the turn order, under its name." in _labels(mv._card_node)
 		and _chip_in_row(mv._card_node, "Shortsword", "Roll") == null, _labels(mv._card_node))
 	# The UI audit #1 + #2 (the user's pick C, 2026-12-20): the whole turn in the list. Under who it's
@@ -243,16 +254,46 @@ func _run() -> void:
 	ok("all that in the list: still 330 wide, nothing runs under the card beside it", tu._tracker.get_global_rect().size.x <= DmDock.W + 1
 		and (not is_instance_valid(mv._card_node) or not mv._card_node.is_visible_in_tree() or mv._card_node.get_global_rect().position.x >= tu._tracker.get_global_rect().end.x), [tu._tracker.get_global_rect(), mv._card_node.get_global_rect() if is_instance_valid(mv._card_node) else null])
 
-	# Look at a player's card: Card brings the monster's back.
-	mv._sel = mv._token_index("mi")
-	mv._show_token_bar()
+	# A row tap opens that one's card (the UI audit #4, the user's pick B, 2026-12-20: before, a pop-up;
+	# the Card chip went). Holt's row: his card, his place in the order and Conditions on it.
+	var holt_row := _list_row(tu, "Holt")
+	if holt_row != null:
+		_tap(holt_row)
 	await _frames(6)
-	var card_chip = tu._tracker.find_child("CardChip", true, false) if is_instance_valid(tu._tracker) else null
-	ok("Mira's card open: Card on Rusk's row", card_chip != null)
-	if card_chip != null:
-		_tap(card_chip)
+	var fr = mv._card_node.find_child("FightRows", true, false) if is_instance_valid(mv._card_node) else null
+	ok("UI audit #4: a tap on Holt's row: his card, no pop-up, \"In the order: 2nd · 12\" and Conditions + Add on it",
+		mv._sel == mv._token_index("ho") and not is_instance_valid(tu._pop) and fr != null and "In the order: 2nd · 12" in _labels(fr) and "+ Add" in _labels(fr)
+		and tu._tracker.find_child("CardChip", true, false) == null, [mv._sel, _labels(fr) if fr != null else null])
+	var rusk_row := _list_row(tu, "Rusk")
+	if rusk_row != null:
+		_tap(rusk_row)
 	await _frames(6)
-	ok("Card: Rusk's card again, no Card chip while it's open", mv._sel == mv._token_index("s1") and tu._tracker.find_child("CardChip", true, false) == null, mv._sel)
+	ok("UI audit #4: a tap on Rusk's row: its card again (its turn box stays)", mv._sel == mv._token_index("s1") and not is_instance_valid(tu._pop) and is_instance_valid(tu._turn_box), mv._sel)
+	# + Add on its card: the rounds and the conditions (the turn order's pop-up's, now cond_pop).
+	var rows_before = mv._card_rows
+	_tap(_panel_of(mv._card_node, "+ Add"))
+	await _frames(4)
+	var fright = tu._pop.find_child("Cond_Frightened", true, false) if is_instance_valid(tu._pop) else null
+	ok("UI audit #4: + Add opens the conditions to put on", fright != null and _labels(tu._pop).has("Rounds:"), _labels(tu._pop) if is_instance_valid(tu._pop) else null)
+	if fright != null:
+		_tap(fright)
+	await _frames(8)
+	var on_card = mv._card_node.find_child("Cond_Frightened", true, false)
+	ok("UI audit #4: Frightened put on: on its card with ×, and in the fight", on_card != null and _labels(on_card).any(func(x): return x.begins_with("Frightened") and x.ends_with("×"))
+		and Fight.entry(net.fight, "s1").get("conds", []).any(func(c): return str(c.n) == "Frightened"), _labels(mv._card_node))
+	ok("UI audit #4: …the card not made again, only its fight rows (a name or hit points being typed stay)", is_same(mv._card_rows, rows_before) and is_instance_valid(rows_before))
+	if on_card != null:
+		_tap(on_card)
+	await _frames(8)
+	ok("UI audit #4: its × takes it off", mv._card_node.find_child("Cond_Frightened", true, false) == null and not Fight.entry(net.fight, "s1").get("conds", []).any(func(c): return str(c.n) == "Frightened"))
+	# Turn order ›: its place in the order (Earlier, Later, Set initiative, Take out of the fight).
+	_tap(_panel_of(mv._card_node, "Turn order ›"))
+	await _frames(4)
+	var ol: Array = _labels(tu._pop) if is_instance_valid(tu._pop) else []
+	ok("UI audit #4: Turn order › on its card: its initiative, Earlier, Later, Set initiative, Take out of the fight",
+		ol.has("Earlier") and ol.has("Later") and ol.has("Set initiative") and ol.has("Take out of the fight") and ol.any(func(x): return x.begins_with("Initiative 18")), ol)
+	tu._close_pop()
+	await _frames(2)
 
 	# Move first: Move walks it next to Holt (its 30 ft), then it can Roll. Disengaged: Mira gets no
 	# opportunity attack as it leaves her (that stop has checks of its own, move_check).
