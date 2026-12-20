@@ -1,6 +1,7 @@
 # Wild Shape by the free rules (Duet's SRD gaps, 2026-12-20, docs/srd-gaps-2026-12-20.md): no shape
 # with no use left (#10); the beast of the shape's own year (#25); what's on you (Barkskin, Haste,
-# Exhaustion…) counts on the beast's AC and speeds (#11). Each part fails without its fix.
+# Exhaustion…) counts on the beast's AC and speeds (#11); the beast's senses (#28). Each part fails
+# without its fix.
 # Needs no character: they're built here.
 # Run through tests/all.sh (srd_druid), in its own HOME.
 extends SceneTree
@@ -65,6 +66,7 @@ func _run() -> void:
 	await _uses()
 	_year()
 	_ac_speed()
+	_senses()
 	print("srd_druid: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -196,3 +198,35 @@ func _ac_speed() -> void:
 	ok("(test) Boots of Speed on: your walk 60", _speeds(boots) == {"walk": 60}, _speeds(boots))
 	Play.take_shape(boots, "wolf", "Wolf", 11)
 	ok("#11 …as a Wolf: 40, the boots not counted (worn by the beast is the DM's call)", _speeds(boots) == {"walk": 40}, _speeds(boots))
+
+static func _senses_of(ch: Dictionary) -> Dictionary:
+	var out := {}
+	for x in Rules.compute(ch).senses:
+		out[str(x.name)] = int(x.value)
+	return out
+
+# --- #28: the beast's senses. SRD 5.2: the stat block replaces your game statistics; SRD 5.1: "you
+# can't use any of your special senses, such as darkvision, unless your new form also has that sense" ---
+func _senses() -> void:
+	var MapShade = load("res://ui/fx/map_shade.gd")
+	var elf_dv := func(ft: int) -> Dictionary: return {"modifiers": [{"type": "sense", "subType": "darkvision", "value": ft, "from": "Elf"}]}
+	var human := _druid("2024", 2)
+	ok("(test) a Human druid: no darkvision", MapShade.darkvision(human) == 0)
+	Play.take_shape(human, "wolf", "Wolf", 11)
+	ok("#28 2024 Human druid as a Wolf: the wolf's darkvision 60 on the map", MapShade.darkvision(human) == 60 and _senses_of(human) == {"Darkvision": 60}, _senses_of(human))
+	var elf14 := _druid("2014", 2, 0, elf_dv.call(60))
+	ok("(test) an Elf druid: darkvision 60", MapShade.darkvision(elf14) == 60)
+	Play.take_shape(elf14, "boar", "Boar", 11)
+	ok("#28 2014 Elf druid as a Boar (no darkvision): none", MapShade.darkvision(elf14) == 0 and _senses_of(elf14).is_empty(), _senses_of(elf14))
+	Play.leave_shape(elf14)
+	ok("#28 …back in their own shape: 60 again", MapShade.darkvision(elf14) == 60)
+	var far14 := _druid("2014", 4, 0, elf_dv.call(120))
+	Play.take_shape(far14, "giant-spider", "Giant Spider", 26)
+	ok("#28 2014, darkvision 120 as a Giant Spider (darkvision 60, blindsight 10): both have it, the longer; and its blindsight",
+		_senses_of(far14) == {"Darkvision": 120, "Blindsight": 10}, _senses_of(far14))
+	var far24 := _druid("2024", 4, 0, elf_dv.call(120))
+	Play.take_shape(far24, "wolf", "Wolf", 11)
+	ok("#28 2024, darkvision 120 as a Wolf: the stat block's 60", _senses_of(far24) == {"Darkvision": 60}, _senses_of(far24))
+	var bat := _druid("2024", 8, 0, elf_dv.call(60))
+	Play.take_shape(bat, "bat", "Bat", 1)
+	ok("#28 2024 Elf druid as a Bat: blindsight 60, no darkvision", _senses_of(bat) == {"Blindsight": 60}, _senses_of(bat))

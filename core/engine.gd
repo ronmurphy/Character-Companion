@@ -650,6 +650,23 @@ static func compute(ch: Dictionary) -> Dictionary:
 				v = _exhausted(ch, v)
 				if int(v) > 0:
 					speeds.append({"type": k, "value": int(v)})
+			# Its senses (Duet's SRD gaps, 2026-12-20, #28: the druid's stayed, so a Human as a 2024 Wolf had
+			# no darkvision on the map and an Elf as a Boar saw 60 ft in the dark). 2024: the stat block
+			# replaces your game statistics (SRD 5.2). 2014: "you can't use any of your special senses, such
+			# as darkvision, unless your new form also has that sense" (SRD 5.1): one you both have, the longer.
+			var mine := {}
+			for sn in senses:
+				mine[str(sn.name).to_lower()] = int(sn.value)
+			var theirs := {}
+			for r in RegEx.create_from_string("(" + "|".join(SENSES) + ")\\s+(\\d+)").search_all(str(bm.get("senses", "")).to_lower()):
+				theirs[r.get_string(1)] = int(r.get_string(2))
+			senses = []
+			for k in SENSES:
+				var v := int(theirs.get(k, 0))
+				if v > 0 and _shape_year(ch, shp) != "2024":
+					v = maxi(v, int(mine.get(k, 0)))
+				if v > 0:
+					senses.append({"name": U.title(k), "value": v})
 			attacks = []
 			for a in bm.get("actions", []):
 				if not (a is Dictionary and a.has("hit") and a.get("dmg") is Array and (a.dmg as Array).size() and a.dmg[0] is Dictionary):
