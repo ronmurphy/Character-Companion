@@ -929,9 +929,22 @@ static func cast(ch: Dictionary, i: int, at_level := -1) -> int:
 # {} for a cantrip.
 static var last_spent := {}
 
-# Gives back what a cast() spent (last_spent's record): the slot, or one of the spell's own uses.
-# The words for it ("your 1st-level slot"), or "" when there was nothing to give back.
+# Gives back what a cast() spent (last_spent's record): the slot, or one of the spell's own uses,
+# and Quickened Spell's sorcery points (quick: {key, n}, put in by ui/sheet.gd _cast; #15). The words
+# for it ("your 1st-level slot and 2 sorcery points"), or "" when there was nothing to give back.
 static func unspend(ch: Dictionary, spent: Dictionary) -> String:
+	var said := _unspend_one(ch, spent)
+	var q = spent.get("quick")
+	if q is Dictionary and str(q.get("key", "")) != "":
+		var tg = _target(ch, str(q.key))
+		var n := mini(int(q.get("n", 0)), int(U.num(tg.get("used")))) if tg is Dictionary else 0
+		if n > 0:
+			set_used(ch, str(q.key), int(U.num(tg.used)) - n)
+			var pts := "%d sorcery point%s" % [n, "" if n == 1 else "s"]
+			said = pts if said == "" else said + " and " + pts
+	return said
+
+static func _unspend_one(ch: Dictionary, spent: Dictionary) -> String:
 	if spent.get("item") is Dictionary:
 		return ItemSpells.unspend(ch, spent.item)
 	if str(spent.get("key", "")) != "":

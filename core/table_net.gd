@@ -2606,7 +2606,7 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 	# The spells already cast this turn (core/fight.gd spell_block): the spell tapped comes as a.spell.
 	var sb := ""
 	if kind in ["cast", "bonus", "turn"] and a.get("spell") is Dictionary:
-		sb = Fight.spell_block(Edition.of(ch) if ch is Dictionary else "2014", tu.get("spells", []) if tu.get("spells") is Array else [], Fight.spell_info(a.spell, ch if ch is Dictionary else {}))
+		sb = Fight.spell_block(Edition.of(ch) if ch is Dictionary else "2014", tu.get("spells", []) if tu.get("spells") is Array else [], Fight.spell_info(a.spell, ch if ch is Dictionary else {}, a.get("quick", false) == true))
 	match kind:
 		"attack":
 			var cw := _cantrip_block(tu, used, more, a)

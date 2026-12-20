@@ -509,8 +509,9 @@ static func place(f: Dictionary, id: String) -> int:
 # "bonus", "reaction", "other": a minute or more), slot (it spends a spell slot: not a cantrip, an
 # item's or scroll's, or one of its own uses)}. ch: the caster's sheet, when known: 2024's spell
 # with its free casts spent takes a slot, and a Favored Enemy counter's Hunter's Mark doesn't (core/
-# play.gd spends_slot; Duet's SRD gaps, 2026-12-20, #23).
-static func spell_info(sp: Dictionary, ch := {}) -> Dictionary:
+# play.gd spends_slot; Duet's SRD gaps, 2026-12-20, #23). quick: cast with Quickened Spell (#15): a
+# bonus-action spell this time, kept as quick for 2024's rule (spell_block).
+static func spell_info(sp: Dictionary, ch := {}, quick := false) -> Dictionary:
 	var ct := str(sp.get("castingTime", "")).to_lower()
 	var lv := int(U.num(sp.get("level", 0)))
 	var u = sp.get("uses")
@@ -518,14 +519,23 @@ static func spell_info(sp: Dictionary, ch := {}) -> Dictionary:
 	var slot: bool = lv > 0 and not (sp.get("item") is Dictionary) and not own_use and sp.get("usesSlot") != false
 	if not ch.is_empty():
 		slot = load("res://core/play.gd").spends_slot(ch, sp)
+	if quick:
+		return {"lv": lv, "slot": slot, "ct": "bonus", "quick": true}
 	return {"lv": lv, "slot": slot, "ct": "bonus" if ct.contains("bonus") else ("reaction" if ct.contains("reaction") else ("other" if ct.contains("minute") or ct.contains("hour") else "action"))}
 
 # Why this spell can't be cast now, given the ones cast this turn (done), or "". year: the caster's.
 # 2014 (SRD 5.1, Casting Time, Bonus Action): with a bonus-action spell in the turn, the only other
 # spell is a cantrip with a casting time of 1 action, whichever is cast first (the official reading).
 # 2024 (SRD 5.2, One Spell with a Spell Slot per Turn): one slot spent on a spell in a turn.
+# Quickened Spell (quick, #15): a bonus-action spell, so 2014's rule above counts it; 2024 (SRD 5.2,
+# Metamagic): "You can't modify a spell in this way if you've already cast a level 1+ spell on the
+# current turn, nor can you cast a level 1+ spell on this turn after modifying a spell in this way."
 static func spell_block(year: String, done: Array, sp: Dictionary) -> String:
 	if year == "2024":
+		if sp.get("quick", false) and done.any(func(d): return d is Dictionary and int(d.get("lv", 0)) >= 1):
+			return "A spell of level 1 or higher was cast this turn: no Quickened Spell now."
+		if int(sp.get("lv", 0)) >= 1 and done.any(func(d): return d is Dictionary and d.get("quick", false)):
+			return "After a Quickened Spell, only cantrips this turn."
 		if sp.get("slot", false) and done.any(func(d): return d is Dictionary and d.get("slot", false)):
 			return "A spell slot is spent this turn already: one a turn (cantrips and free casts are fine)."
 		return ""
