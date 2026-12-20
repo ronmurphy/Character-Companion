@@ -401,7 +401,11 @@ func _run() -> void:
 	await frames(3)
 	eq("asked once: the question shows, the mark is gone", [sh2.find_child("AskPicture", true, false) != null, nopic.display.has("askPicture")], [true, false])
 	var addp: Control = sh2.find_child("AddPicture", true, false)
-	eq("Add a picture beside the name (the header no taller)", [addp != null, _texts(addp.get_parent().get_parent()).has(str(nopic.identity.name)) if addp != null else false], [true, true])
+	# On the portrait's lower edge since 2026-12-20 (beside the name it left "Sir B", or no name at all
+	# beside Play together, on a 360 dp phone): the name keeps its row.
+	var name_l: Array = sh2.find_children("*", "Label", true, false).filter(func(l): return l.text == str(nopic.identity.name))
+	eq("Add a picture on the portrait, not beside the name", [addp != null, addp.get_parent() is CenterContainer if addp != null else false,
+		name_l.size() >= 1 and not (name_l[0].get_parent() is HBoxContainer and name_l[0].get_parent().find_child("AddPicture", true, false) != null)], [true, true, true])
 	# The UI audit's #19, pick C (2026-12-20: mockups/shots/app/ui-audit-19-picture.jpg): no picture
 	# yet, the pill only (no + badge); with one, a pencil that opens Portrait at once (not the whole
 	# name menu); the Ask row only with an agent set up, and it opens Ask with a first line typed.

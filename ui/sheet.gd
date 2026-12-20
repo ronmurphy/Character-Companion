@@ -263,17 +263,10 @@ func _header() -> Control:
 	# options.jpg; Gwark's "Kobold (2021 UA) · Ranger 10 (…" was cut): the year, the species without
 	# its brackets, the classes without subclasses. A tap opens all of it (_who_card).
 	var sub_text := "%s · %s · %s  ›" % [Edition.of(ch), _species(id).get_slice(" (", 0), " / ".join(cls)]
+	# No picture yet: "Add a picture" on the portrait's lower edge (_portrait_frame), where the pencil
+	# sits once there is one; the name keeps the row (beside it, the pill left "Sir B" on a 360 dp
+	# phone, or no name at all beside Play together: a downside of the UI audit, 2026-12-20).
 	var name_row: Control = K.L(str(id.get("name", "?")), t.fh, 25, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
-	if _no_picture():
-		# No picture yet: "Add a picture" beside the name, until one is set (the user's pick C,
-		# 2026-12-09; beside the name, not under the portrait, so the header is no taller). Since the
-		# UI audit's #19, pick C (2026-12-20), the portrait has no badge until a picture is set.
-		var add := K.P({"fill": t.accent, "radius": 9}, K.L("Add a picture", t.fb, 11, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [6, 2, 6, 2])
-		add.name = "AddPicture"
-		K.on_tap(add, _choose_picture.bind(null))
-		add.mouse_filter = Control.MOUSE_FILTER_STOP  # after on_tap: not the name's menu as well
-		name_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		name_row = K.HB(6, [name_row, K.center_v(add)])
 	# The XP bar under the class line (the user's pick B, 2026-12-12); the picture as tall as the
 	# three rows. A tap on the bar: the XP and level window (ui/level_up.gd).
 	var xpb: Control = XpBar.new().setup(t, ch)
@@ -984,7 +977,20 @@ func _portrait_frame(size: float) -> Control:
 	holder.add_child(f)
 	holder.add_child(adv_ring(size))
 	if _no_picture():
-		return holder  # the pill by the name instead (_header)
+		# No picture yet: "Add a picture" over the portrait's lower edge (the user's pick C, 2026-12-09,
+		# had it beside the name, the header no taller; it moved here so the name keeps its row on a
+		# narrow phone, 2026-12-20). No badge until a picture is set (the UI audit's #19, pick C).
+		var add := K.P({"fill": t.accent, "radius": 9, "border": t.bg.fill, "bw": 1.5}, K.L("Add a picture", t.fb, 11, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [6, 2, 6, 2])
+		add.name = "AddPicture"
+		K.on_tap(add, _choose_picture.bind(null))
+		add.mouse_filter = Control.MOUSE_FILTER_STOP  # after on_tap: not the portrait's tap as well
+		var foot := CenterContainer.new()
+		foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		foot.position = Vector2(-10, size - 20) * K.S
+		foot.size = Vector2(size + 20, 22) * K.S
+		foot.add_child(add)
+		holder.add_child(foot)
+		return holder
 	# The badge is 22 dp to see; its touch area is 40 dp, and it stops the tap reaching the
 	# portrait.
 	var b := K.P({"fill": t.card.fill, "radius": 11, "border": Color(t.accent, 0.8), "bw": 1.2},

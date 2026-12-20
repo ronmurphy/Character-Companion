@@ -10,6 +10,7 @@
 extends SceneTree
 
 const Play := preload("res://core/play.gd")
+const K := preload("res://ui/kit.gd")
 
 var fails := 0
 
@@ -172,6 +173,31 @@ func _run() -> void:
 		card.free()
 
 	sh.queue_free()
+	await _frames(2)
+
+	# ---- a 360 dp phone, a long name, no picture, at the table's button: the name keeps its room ----
+	# (a downside of the UI audit, 2026-12-20: the pill beside the name and the one-line Play
+	# together left "Sir B", or no name at all.)
+	var ch3: Dictionary = load("res://tests/test_char.gd").read(OS.get_cmdline_user_args()[0])
+	ch3["id"] = "narrow-header-check"
+	ch3.identity["name"] = "Sir Bartholomew Thistlewood"
+	ch3.identity["avatarUrl"] = null
+	if not (ch3.get("display") is Dictionary):
+		ch3["display"] = {}
+	ch3.display["pictureAsked"] = true
+	ch3.display.erase("portrait")
+	var sh3 = load("res://ui/sheet.gd").new().setup(ch3)
+	sh3.table_button = true
+	var h3 := Control.new()  # the phone: the sheet fills its parent
+	h3.size = Vector2(360, 800)
+	root.add_child(h3)
+	h3.add_child(sh3)
+	sh3.size = h3.size
+	await _frames(4)
+	var nl: Array = sh3.find_children("*", "Label", true, false).filter(func(l): return l.text == "Sir Bartholomew Thistlewood" and l.is_visible_in_tree())
+	ok("360 dp, no picture, at the table's button: the long name gets 100 dp or more", nl.size() == 1 and nl[0].size.x >= 100.0 * K.S and sh3.find_child("AddPicture", true, false) != null,
+		nl[0].size.x / K.S if nl.size() == 1 else "no name")
+	h3.queue_free()
 	await _frames(2)
 	print("sheet_audit: %d failed" % fails)
 	quit(1 if fails else 0)

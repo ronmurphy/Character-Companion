@@ -140,7 +140,7 @@ func _run() -> void:
 		quit(1)
 		return
 	var btn: Control = btns[0]
-	ok("it says Play together (the UI audit's #13 C), not Join", btn._state == "" and _labels(btn, "Play together").size() == 1 and _labels(btn, "Join").is_empty())
+	ok("it says Play together (the UI audit's #13 C), not Join", btn._state == "" and _labels(btn, "Play\ntogether").size() == 1 and _labels(btn, "Join").is_empty())
 	_tap(btn)
 	ok("a tap opens the Join card", await _wait(func(): return _labels(sh.overlay, "Play together").size() == 1, 3000))
 	ok("the table is found and listed", await _wait(func(): return _labels(sh.overlay, "Tamsin Vale's table").size() == 1 or _labels(sh.overlay, "Tamsin's table").size() == 1, 8000), net.found)
@@ -255,7 +255,7 @@ func _run() -> void:
 	_tap(_chip(leave[0]))
 	ok("Leave the table leaves the table", await _wait(func(): return net.role == "", 3000), net.role)
 	ok("the Map screen goes with it", await _wait(func(): return not is_instance_valid(ts) or ts.is_queued_for_deletion(), 2000))
-	ok("the button says Play together again", await _wait(func(): return btn._state == "" and _labels(btn, "Play together").size() == 1, 2000), btn._state)
+	ok("the button says Play together again", await _wait(func(): return btn._state == "" and _labels(btn, "Play\ntogether").size() == 1, 2000), btn._state)
 	# Turning the phone sideways frees the sheet: an open Map screen goes with it.
 	print("%d failed" % _fails)
 	await _wait(func(): return false, 1500)  # the host hears the goodbye

@@ -34,6 +34,15 @@ func _init() -> void:
 	# the area is always the map, beside the panel, which keeps its tabs; it had tabs of its own (Map,
 	# Spells, Skills…), five the same as the panel's.
 	ok("docked: the panel's sheet, on screen (the area's is hidden)", TU.pick_sheet(self, ch) == tb.panel_sheet and tb.panel_sheet.is_visible_in_tree() and not tb.area_sheet.is_visible_in_tree())
+	# Its downside (2026-12-20): the hidden area's sheet was made again on every change of the panel's.
+	var area_kids: Array = tb.area_sheet.get_children().filter(func(c): return not c.is_queued_for_deletion())
+	tb.panel_sheet.play_changed.emit()
+	tb.mode = "right"
+	tb._layout()
+	tb.mode = "left"
+	tb._layout()
+	await process_frame
+	ok("the hidden area's sheet isn't made again (a change on the panel, a new width)", area_kids.size() > 0 and area_kids.all(func(c): return is_instance_valid(c) and not c.is_queued_for_deletion()), area_kids.size())
 	ok("#21 docked: the area is the map, beside the panel", tb.map_view.is_visible_in_tree() and tb.map_view.position.x >= tb.panel.size.x - 1.0 and absf(tb.map_view.size.x - (tb.size.x - tb.panel.size.x)) < 2.0,
 		[tb.map_view.visible, tb.map_view.position, tb.map_view.size, tb.panel.size])
 	ok("#21 docked: no area tabs on screen, the panel's tabs along its bottom", tb.find_children("*", "Label", true, false).filter(func(l): return str(l.text) == "Map" and l.is_visible_in_tree()).is_empty() and is_instance_valid(tb.panel_sheet._nav) and tb.panel_sheet._nav.is_visible_in_tree())

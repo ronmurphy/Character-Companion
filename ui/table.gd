@@ -127,7 +127,9 @@ func _ready() -> void:
 
 # One half saved a change: the other half (and the rail) show it.
 func _other_changed(other) -> void:
-	if is_instance_valid(other) and other.is_inside_tree():
+	# Not the area's sheet while it's hidden, which it always is since the UI audit's #21 (a whole
+	# second sheet made again on every change, for nothing: a downside, 2026-12-20).
+	if is_instance_valid(other) and other.is_inside_tree() and other.visible:
 		other.rebuild()
 	t = Themes.get_theme(str(U.dg(ch, "display").get("theme", "obsidian")))
 	if is_instance_valid(map_view) and map_view.t.get("id", "") != t.get("id", ""):
@@ -341,7 +343,7 @@ func _layout() -> void:
 		move_child(toast_layer, -1)
 	# Its content width follows the area's: re-laid out when the width settles (not on every
 	# step of a drag).
-	if not _dragging and absf(_area_w - area_sheet.size.x) > 1.0 and area_sheet.is_inside_tree():
+	if area_sheet.visible and not _dragging and absf(_area_w - area_sheet.size.x) > 1.0 and area_sheet.is_inside_tree():
 		_area_w = area_sheet.size.x
 		area_sheet.rebuild()
 	if folded and mode != "float":

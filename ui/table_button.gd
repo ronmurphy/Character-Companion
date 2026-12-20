@@ -73,7 +73,8 @@ func _build() -> void:
 	var row := K.HB(6)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	if _state == "":
-		row.add_child(K.L("Play together", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER))
+		# On two lines: on one it took the name's room on a 360 dp phone (2026-12-20).
+		row.add_child(K.L("Play\ntogether", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER))
 		tooltip_text = "Join a table on this Wi-Fi, or host one"
 	else:
 		var col: Color = TableMap.GREEN
