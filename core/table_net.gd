@@ -1022,6 +1022,9 @@ func _conc_watch() -> void:
 		_saved()
 		if is_inside_tree():
 			get_tree().call_group("cc_sheets", "outside_hit", 0)
+		var tired: String = load("res://core/item_play.gd").lethargy(ch)  # your own Haste on you ended
+		if tired != "":
+			say("buff", "%s: you can't move or act until your next turn is over." % tired, 8.0)
 
 func _buff_in(from: String, r) -> void:
 	if not (r is Dictionary) or ch.is_empty() or is_dm_profile(ch):
@@ -1280,7 +1283,8 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				_saved()
 				if is_inside_tree():
 					get_tree().call_group("cc_sheets", "outside_hit", 0)
-				say("buff", "%s ended: its caster stopped concentrating." % str(gone[0]), 6.0)
+				var tired: String = load("res://core/item_play.gd").lethargy(ch)
+				say("buff", "%s ended: its caster stopped concentrating.%s" % [str(gone[0]), (" %s: you can't move or act until your next turn is over." % tired) if tired != "" else ""], 8.0 if tired != "" else 6.0)
 		"hit":
 			# From the DM; or a player's area spell that caught this one (ui/area_place.gd), whose
 			# save this device rolls (take_hit).
@@ -2621,6 +2625,13 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 		return "Not yet: initiative first."
 	if not is_my_turn():
 		return "Not your turn: %s is up." % cur_name()
+	# 2014 Haste's end (SRD 5.1): "can't move or take actions until after its next turn" (core/item_play.gd
+	# lethargy; 2024's is the Incapacitated condition, above). A bonus action and reactions aren't named,
+	# so they stay open (Duet's SRD gaps, 2026-12-20, #21).
+	if kind in ["attack", "cast", "action", "turn"] and ch is Dictionary and not ch.is_empty():
+		var tired: String = load("res://core/item_play.gd").lethargy(ch, true)
+		if tired != "":
+			return "%s: you can't move or take actions. A bonus action and reactions are still yours." % tired
 	var tu := my_turn()
 	var used := int(tu.get("attacks", 0))
 	# Haste's one attack (ui/turn_ui.gd); Flurry of Blows' two unarmed strikes, the bonus action's own
@@ -3978,6 +3989,7 @@ var _buzzed := ""
 func _buzz_turn() -> void:
 	_dm_turn_told()
 	_rage_turns()
+	_leth_turns()
 	var me := my_entry()
 	if not in_fight() or is_dm() or me.is_empty() or int(fight.get("round", 0)) <= 0 or _turn_key() == _buzzed:
 		return
@@ -4028,6 +4040,34 @@ func _rage_turns() -> void:
 			get_tree().call_group("cc_sheets", "outside_hit", 0)
 		var last = ch.state.get("rageLast") if ch.get("state") is Dictionary else null
 		say("rage_over", said, 12, {"undo_rage": last is Dictionary and last.get("off", false) == true})
+
+# Haste's lethargy (core/item_play.gd lethargy_turn_start, lethargy_turn_end; Duet's SRD gaps,
+# 2026-12-20, #21), told as this player's turns start and end, as Rage's clock is: it's over when the
+# first turn of theirs that began after it ends. ItemPlay.my_turn: the turn under way, for one that
+# begins in it.
+var _leth_key := ""
+
+func _leth_turns() -> void:
+	if not (ch is Dictionary) or ch.is_empty() or is_dm_profile(ch):
+		return
+	var IP = load("res://core/item_play.gd")
+	var mine := _turn_key() if is_my_turn() else ""
+	if mine == _leth_key:
+		return
+	if _leth_key != "" and in_fight() and str(fight.get("id", "")) != _leth_key.get_slice("/", 0):
+		return  # another fight runs now: yours waits, your turn with it
+	var over: Array = IP.lethargy_turn_end(ch, _leth_key) if _leth_key != "" and in_fight() else []
+	_leth_key = mine
+	IP.my_turn = mine
+	if mine != "":
+		over.append_array(IP.lethargy_turn_start(ch, mine))
+	if IP.lethargy(ch) != "":
+		_saved()  # the turn it ends with, kept (armed) for after a restart
+	if over.size():
+		_saved()
+		if is_inside_tree():
+			get_tree().call_group("cc_sheets", "outside_hit", 0)
+		say("buff", "%s is over: you can move and act again." % str(over[0]).get_slice(" (", 0), 6.0)
 
 # The banner's Undo: the Rage the end of the turn took is back (the app didn't see the hit or the
 # attack that kept it going: the DM's word goes).

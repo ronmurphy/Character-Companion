@@ -9,6 +9,7 @@ const Play := preload("res://core/play.gd")
 const Rules := preload("res://core/engine.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const Fight := preload("res://core/fight.gd")
+const ItemPlay := preload("res://core/item_play.gd")
 const U := preload("res://core/util.gd")
 
 var fails := 0
@@ -327,6 +328,111 @@ func _run() -> void:
 	net.turn = {}
 	ds.queue_free()
 	await _frames()
+
+	# --- #21: Haste's lethargy when it ends. SRD 5.1: "can't move or take actions until after its next
+	# turn"; SRD 5.2: "Incapacitated and has a Speed of 0 until the end of its next turn" ---
+	var tired_of := func(c: Dictionary) -> Array: return ItemPlay.records(c).filter(func(r): return str(r.get("name", "")).begins_with("Lethargy"))
+	var haste := {"name": "Haste", "by": "Eri", "from": "dev-eri", "conc": "Haste", "level": 3}
+	var f24 := _pc("2024", "Fighter", 5)
+	var fs = await _table_sheet(f24)
+	_fight_on()
+	net._buzz_turn()  # Wren's turn, seen
+	Fight.next(ff)
+	net._buzz_turn()  # the bandit's
+	ItemPlay.add_spell(f24, haste.duplicate())
+	ItemPlay.end_spell(f24, "Haste", "dev-eri")  # Eri's concentration broke on the bandit's turn
+	ok("2024 Haste on Wren ends on the bandit's turn: Lethargy (Haste ended) on Status, Incapacitated, Speed 0", tired_of.call(f24).size() == 1
+		and str(tired_of.call(f24)[0].name) == "Lethargy (Haste ended)" and Play.has_condition(f24, "Incapacitated") and Play.speed_zero(f24) != "", [ItemPlay.records(f24), Play.conditions(f24)])
+	Fight.next(ff)
+	net.my_turn()
+	net._buzz_turn()
+	ok("…Wren's next turn: still Incapacitated, the turn lock says so, Status: until the end of this turn", Play.has_condition(f24, "Incapacitated")
+		and net.act_block("action").contains("Incapacitated") and net.act_block("bonus").contains("Incapacitated") and tired_of.call(f24).size() == 1
+		and ItemPlay.time_line(f24, tired_of.call(f24)[0]) == "until the end of this turn", [net.act_block("action"), tired_of.call(f24)])
+	ItemPlay.prune(f24, str(ff.id), int(ff.round))
+	ok("…a look at Status meanwhile doesn't end it", tired_of.call(f24).size() == 1, ItemPlay.records(f24))
+	Fight.next(ff)
+	net._buzz_turn()
+	ok("…that turn over: not Incapacitated, it can move again, gone from Status", not Play.has_condition(f24, "Incapacitated") and Play.speed_zero(f24) == ""
+		and tired_of.call(f24).is_empty(), [Play.conditions(f24), ItemPlay.records(f24)])
+	# An Incapacitated already on from something else stays when the lethargy ends.
+	Play.set_condition(f24, "Incapacitated", true)
+	ItemPlay.add_spell(f24, haste.duplicate())
+	ItemPlay.end_spell(f24, "Haste", "dev-eri")
+	Fight.next(ff)
+	net.my_turn()
+	net._buzz_turn()
+	Fight.next(ff)
+	net._buzz_turn()
+	ok("…an Incapacitated put on before it (the DM's) stays after it", tired_of.call(f24).is_empty() and Play.has_condition(f24, "Incapacitated"), [Play.conditions(f24), ItemPlay.records(f24)])
+	Play.set_condition(f24, "Incapacitated", false)
+	# The app closed through the turn it was to end with: over at the next turn's start.
+	ItemPlay.add_spell(f24, haste.duplicate())
+	ItemPlay.end_spell(f24, "Haste", "dev-eri")
+	Fight.next(ff)
+	net.my_turn()
+	net._buzz_turn()  # armed for this turn
+	net._leth_key = ""  # (the app restarts: it never saw this turn end)
+	Fight.next(ff)
+	Fight.next(ff)
+	net.my_turn()
+	net._buzz_turn()
+	ok("…its turn's end missed (the app closed): over at the start of the next", tired_of.call(f24).is_empty() and not Play.has_condition(f24, "Incapacitated"), ItemPlay.records(f24))
+	net.fight = {}
+	net._buzz_turn()
+	fs.queue_free()
+	await _frames()
+	# 2014: your own Haste on you ends on your turn (you cast another concentration spell): no action or
+	# move through your next turn; a bonus action and reactions stay.
+	var w14 := _pc("2014", "Wizard", 5)
+	var ws14 = await _table_sheet(w14)
+	_fight_on()
+	net._buzz_turn()
+	ItemPlay.add_spell(w14, {"name": "Haste", "by": "", "from": "", "conc": "Haste", "level": 3})
+	Play.concentrate(w14, "Bless", str(ff.id), 1)
+	ItemPlay.conc_check(w14, "Bless")
+	ok("2014 Haste on yourself ends on your turn: no action, no attack, no move; a bonus action and a reaction are still yours", tired_of.call(w14).size() == 1
+		and net.act_block("action").contains("Lethargy") and net.act_block("attack").contains("Lethargy") and Play.speed_zero(w14).begins_with("Lethargy")
+		and net.act_block("bonus") == "" and net.act_block("reaction") == "" and not Play.has_condition(w14, "Incapacitated"),
+		[net.act_block("action"), net.act_block("bonus"), Play.speed_zero(w14), Play.conditions(w14)])
+	Fight.next(ff)
+	net._buzz_turn()
+	ok("…that turn over: still on (it lasts until after your next turn)", tired_of.call(w14).size() == 1, ItemPlay.records(w14))
+	Fight.next(ff)
+	net.my_turn()
+	net._buzz_turn()
+	ok("…your next turn: still no action", net.act_block("action").contains("Lethargy"), net.act_block("action"))
+	Fight.next(ff)
+	net._buzz_turn()
+	ok("…after it: over", tired_of.call(w14).is_empty() and Play.speed_zero(w14) == "", ItemPlay.records(w14))
+	net.fight = {}
+	net._buzz_turn()
+	ws14.queue_free()
+	await _frames()
+	# Potions of Speed: 2014's is the haste spell's effect, its lethargy too; 2024's is "without suffering
+	# the wave of lethargy".
+	for y in ["2014", "2024"]:
+		var pc := _pc(y)
+		ItemPlay.drink(pc, {"id": "ps", "name": "Potion of Speed"})
+		ItemPlay.end(pc, str(ItemPlay.records(pc)[0].key))
+		ok("%s Potion of Speed over: %s" % [y, "its lethargy" if y == "2014" else "no lethargy"], tired_of.call(pc).size() == (1 if y == "2014" else 0), ItemPlay.records(pc))
+	# Out of a fight: a minute of the clock. A rest, or the fight's end, brings none.
+	var o := _pc("2024")
+	ItemPlay.add_spell(o, haste.duplicate())
+	ItemPlay.end_spell(o, "Haste", "dev-eri")
+	ItemPlay.prune(o, "", -1)
+	ok("2024, no fight: Haste ends, the lethargy's on", tired_of.call(o).size() == 1 and Play.has_condition(o, "Incapacitated"), ItemPlay.records(o))
+	if tired_of.call(o).size():
+		tired_of.call(o)[0]["at"] = int(Time.get_unix_time_from_system()) - 61
+	ItemPlay.prune(o, "", -1)
+	ok("…a minute later: over, not Incapacitated", tired_of.call(o).is_empty() and not Play.has_condition(o, "Incapacitated"), [ItemPlay.records(o), Play.conditions(o)])
+	ItemPlay.add_spell(o, haste.duplicate())
+	ItemPlay.rest(o, false)
+	var fo := _pc("2014")
+	ItemPlay.add_spell(fo, haste.merged({"fight": "f1", "round": 1, "rounds": 10}))
+	ItemPlay.end_of_fight(fo, "f1")
+	ok("…Haste ended by a rest, or with its fight: no lethargy", tired_of.call(o).is_empty() and tired_of.call(fo).is_empty() and ItemPlay.records(fo).is_empty(),
+		[ItemPlay.records(o), ItemPlay.records(fo)])
 
 	net.fight = {}
 	net.role = ""
