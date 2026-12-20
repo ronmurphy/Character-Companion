@@ -126,7 +126,7 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	if sub.size():
 		head.add_child(K.L(" · ".join(sub), t.fb, 13, t.text2))
 	red.add_child(K.HB(12, [_face(h, t, 46), K.expand(K.center_v(head))]))
-	var dmg_txt := "%d %s" % [int(h.get("taken", 0)), str(h.get("type", ""))]
+	var dmg_txt := "%d %s" % [int(h.get("taken", 0)), str(h.get("type", "")) + ((" and " + str(h.type2)) if int(h.get("dmg2", 0)) > 0 and str(h.get("type2", "")) != "" else "")]
 	red.add_child(K.HB(14, [K.L(dmg_txt.strip_edges(), t.fh, 28, t.danger), K.center_v(K.L("HP %d → %d" % [int(h.get("hp_was", 0)), int(h.get("hp", 0))], t.fb, 15, t.text))]))
 	# A save with damage: made it or not, and a condition it put on, in words you can't miss (found
 	# 2026-12-09 on the tablet: "now prone" was only in the small line under it).
@@ -384,6 +384,16 @@ static func attack_fx_line(net, r: Dictionary, to_id: String, how: String) -> vo
 		"type": str(r.get("type", "")).substr(0, 16), "glow": str(r.get("glow", "")).substr(0, 16), "how": how,
 		"crit": r.get("crit", false) == true, "spell": r.get("spell", false) == true, "nat1": r.get("nat1", false) == true, "at": Time.get_unix_time_from_system()})
 
+# Damage after the creature's immunity, resistance and vulnerability: [n, what it said]. Each part on
+# its own: a spell's second part of another type (n2, typ2: Ice Storm's cold, Flame Strike's radiant).
+static func _defended(st: Dictionary, n: int, typ: String, n2 := 0, typ2 := "") -> Array:
+	var M = load("res://core/monsters.gd")
+	var a: Array = M.after_defences(st, n, typ)
+	if n2 <= 0:
+		return a
+	var b: Array = M.after_defences(st, n2, typ2)
+	return [int(a[0]) + int(b[0]), "; ".join([str(a[1]), str(b[1])].filter(func(x): return x != ""))]
+
 static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> void:
 	if net == null:
 		return
@@ -394,10 +404,14 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) ->
 	var ac := int(tk.get("ac", st.get("ac", 0)))
 	var n := int(r.get("dmg", 0))
 	var typ := str(r.get("type", ""))
+	# A spell's second part of another type (Ice Storm's cold beside its bludgeoning): through the
+	# creature's resistances on its own, and halved on its own on a save (Duet's SRD gaps, 2026-12-20, #7).
+	var n2 := int(r.get("dmg2", 0))
+	var typ2 := str(r.get("type2", "")) if n2 > 0 else ""
 	var s := {"who": str(r.get("who", "A player")), "to": str(tk.get("name", r.get("to", "it"))), "art": str(tk.get("art", "")),
-		"what": str(r.get("attack", "")), "type": typ, "id": id, "why": "%s (%s)" % [str(r.get("attack", "")), str(r.get("who", ""))],
+		"what": str(r.get("attack", "")), "type": typ + ((" and " + typ2) if typ2 != "" else ""), "id": id, "why": "%s (%s)" % [str(r.get("attack", "")), str(r.get("who", ""))],
 		"missing": tk.is_empty(), "applied": 0, "kind": "plain", "how": "", "log_id": TableNet.new_id(), "dev": str(r.get("dev", ""))}
-	var full: Array = M.after_defences(st, n, typ)
+	var full: Array = _defended(st, n, typ, n2, typ2)
 	s["note"] = full[1]
 	# The dice behind it, for History (ui/combat_log.gd roll_lines): the player's, and here its AC.
 	s["rolls"] = CombatLog.clean_rolls(r.get("rolls", []))
@@ -424,7 +438,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) ->
 			s["short"] = "%s save %d vs DC %d" % [ab.substr(0, 3).to_upper(), d + b, dc]
 		else:
 			s.how = "roll its save; tap if it saved"
-		var half: Array = M.after_defences(st, n / 2 if r.get("half", true) else 0, typ)
+		var half: Array = _defended(st, n / 2 if r.get("half", true) else 0, typ, n2 / 2 if r.get("half", true) else 0, typ2)
 		s["options"] = [{"t": "It fails the save", "k": full[0], "on": true}, {"t": "It saved", "k": half[0], "on": false}]
 		# A condition on a failed save (data/in_app.json "save_cond": Hold Person): on its turn-order entry
 		# while "It fails the save" is picked; held by the caster's concentration (core/table_net.gd

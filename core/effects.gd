@@ -313,3 +313,14 @@ static func fire(ch: Dictionary, when: String) -> String:
 				ctr["used"] = int(U.num(ctr.get("used"))) + 1
 			return n
 	return ""
+
+# The DM's Undo of the hit that set one off (core/table_net.gd _fix): unused again, and its own
+# counter on the sheet one back, as fire spent them.
+static func unfire(ch: Dictionary, n: String) -> void:
+	var used = _state(ch).get("effectsUsed")
+	if used is Dictionary:
+		(used as Dictionary).erase(n)
+	for r in U.ag(ch, "resources"):
+		if r is Dictionary and str(r.get("name", "")) == n and int(U.num(r.get("used"))) > 0:
+			r["used"] = int(U.num(r.get("used"))) - 1
+			return

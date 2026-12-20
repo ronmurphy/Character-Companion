@@ -1030,6 +1030,9 @@ func _conc_watch() -> void:
 		_saved()
 		if is_inside_tree():
 			get_tree().call_group("cc_sheets", "outside_hit", 0)
+		var tired: String = load("res://core/item_play.gd").lethargy(ch)  # your own Haste on you ended
+		if tired != "":
+			say("buff", "%s: you can't move or act until your next turn is over." % tired, 8.0)
 
 func _buff_in(from: String, r) -> void:
 	if not (r is Dictionary) or ch.is_empty() or is_dm_profile(ch):
@@ -1288,7 +1291,8 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				_saved()
 				if is_inside_tree():
 					get_tree().call_group("cc_sheets", "outside_hit", 0)
-				say("buff", "%s ended: its caster stopped concentrating." % str(gone[0]), 6.0)
+				var tired: String = load("res://core/item_play.gd").lethargy(ch)
+				say("buff", "%s ended: its caster stopped concentrating.%s" % [str(gone[0]), (" %s: you can't move or act until your next turn is over." % tired) if tired != "" else ""], 8.0 if tired != "" else 6.0)
 		"hit":
 			# From the DM; or a player's area spell that caught this one (ui/area_place.gd), whose
 			# save this device rolls (take_hit).
@@ -1452,6 +1456,10 @@ func take_hit(h: Dictionary) -> void:
 	var temp0 := int(st.get("tempHp", 0) if st.get("tempHp") != null else 0)
 	var dmg := maxi(0, int(h.get("dmg", 0)))
 	var ty := str(h.get("type", "")).strip_edges().capitalize()
+	# Another player's spell with a second part of another type (Ice Storm's cold): halved on its own on
+	# a save, and through this character's resistances on its own (Duet's SRD gaps, 2026-12-20, #7).
+	var dmg2 := maxi(0, int(h.get("dmg2", 0)))
+	var ty2 := str(h.get("type2", "")).strip_edges().capitalize()
 	var note := ""
 	var only: bool = h.get("save_only", false) == true  # a save with nothing to take (a trap that knocks you prone)
 	# A spell with a saving throw (a player's Fireball): this character's own save, d20 + bonus.
@@ -1512,6 +1520,7 @@ func take_hit(h: Dictionary) -> void:
 				h["save_said"] = str(h.save_said) + " (now %s%s)" % [cf.to_lower(), "; your Rage ends" if raged and not Eff.is_on(ch, "Rage") else ""]
 		if made:
 			dmg = dmg / 2 if h.get("half", true) else 0
+			dmg2 = dmg2 / 2 if h.get("half", true) else 0
 	# Shield up (cast as a reaction, until your next turn): no damage from Magic Missile (both years).
 	if dmg > 0 and load("res://core/reactions.gd").magic_missile(h) and load("res://core/item_play.gd").shielded(ch):
 		dmg = 0
@@ -1522,6 +1531,11 @@ func take_hit(h: Dictionary) -> void:
 	dmg = int(ad[0])
 	if str(ad[1]) != "":
 		note = str(ad[1])
+	if dmg2 > 0:
+		var ad2: Array = Play.after_defenses(ch, dmg2, ty2, h.get("magic", false) == true)
+		dmg += int(ad2[0])
+		if str(ad2[1]) != "":
+			note = (note + "; " if note != "" else "") + str(ad2[1])
 	var ds0: Dictionary = Play.death_saves(ch)
 	if only:
 		dmg = 0
@@ -1532,8 +1546,10 @@ func take_hit(h: Dictionary) -> void:
 			st["displacedOff"] = true  # a Cloak of Displacement stops until the start of your next turn (my_turn)
 	# If … then … (core/effects.gd): Relentless Endurance at 0 HP, not killed outright.
 	var Effects = load("res://core/effects.gd")
+	var fired := ""  # the passive it set off, for the DM's Undo (_fix)
 	if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and dmg - hp0 < int(c.hitPoints.max):
 		var saved: String = Effects.fire(ch, "zero_hp")
+		fired = saved
 		if saved != "":
 			Play.never_down(ch)  # not Unconscious nor Prone, still raging; 1 HP
 			note = (note + "; " if note != "" else "") + saved + ": 1 HP instead of 0"
@@ -1547,7 +1563,7 @@ func take_hit(h: Dictionary) -> void:
 	# A hit while down: its failed saves (an Undo takes them back, _fix).
 	var fails := int(ds1.fail) - int(ds0.fail) if hp0 <= 0 else 0
 	_hits[str(h.get("id", ""))] = {"hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails), "cond": str(h.get("cond_put", "")),
-		"downed": hp0 > 0 and hp1 <= 0}  # this hit dropped them (an Undo takes the drop's Prone back, _fix)
+		"downed": hp0 > 0 and hp1 <= 0, "fired": fired}  # this hit dropped them (an Undo takes the drop's Prone back, _fix)
 	h["taken"] = dmg
 	h["note"] = note
 	h["hp_was"] = hp0
@@ -1587,6 +1603,14 @@ func _fix(id: String, back: int, why: String) -> void:
 	var Rules = load("res://core/engine.gd")
 	var all := int(rec.hp_lost) + int(rec.temp_lost)
 	var n := all if back < 0 else mini(back, all)
+	# An Undo of the hit that set off Relentless Endurance ("1 HP instead of 0"): unused again, its
+	# counter back (a helper's look at Duet's SRD gaps, 2026-12-20: core/effects.gd fire spends both,
+	# and they stayed spent).
+	var re_back := ""
+	if back < 0 and str(rec.get("fired", "")) != "":
+		re_back = str(rec.fired)
+		load("res://core/effects.gd").unfire(ch, re_back)
+		rec.fired = ""
 	# An Undo of a failed save takes off the condition it put on (found 2026-12-09: Eri stayed prone).
 	var cond := str(rec.get("cond", ""))
 	var cond_off: bool = back < 0 and cond != "" and Play.has_condition(ch, cond)
@@ -1613,6 +1637,11 @@ func _fix(id: String, back: int, why: String) -> void:
 			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid the hit: its failed death save is gone", "")
 			return
 	if n <= 0:
+		if re_back != "":  # at 1 HP before the hit too: only that to give back
+			_saved()
+			get_tree().call_group("cc_sheets", "outside_hit", 0)
+			log_put({"id": id, "k": "hit", "undone": true, "why": why})
+			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid the hit: %s is yours again" % re_back, "")
 		return
 	var hp_back := mini(n, int(rec.hp_lost))
 	# Up from 0 HP by an Undo: the hit never happened, so the drop's Unconscious and Prone both go (a
@@ -1634,7 +1663,8 @@ func _fix(id: String, back: int, why: String) -> void:
 	var hp := int(Rules.compute(ch).hitPoints.current)
 	var e := log_entry(id)
 	log_put({"id": id, "k": "hit", "back": int(e.get("back", 0)) + n, "undone": int(rec.hp_lost) + int(rec.temp_lost) == 0, "why": why, "hp": hp})
-	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM gave back %d HP%s%s" % [n, (" (%s)" % why) if why != "" else "", (": you're not %s any more" % cond.to_lower()) if cond_off else ""], "HP %d" % hp)
+	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM gave back %d HP%s%s%s" % [n, (" (%s)" % why) if why != "" else "", (": you're not %s any more" % cond.to_lower()) if cond_off else "",
+		("; %s is yours again" % re_back) if re_back != "" else ""], "HP %d" % hp)
 
 # ---------- rewards (core/rewards.gd) ----------
 # When a fight ends, the DM's device makes a record of it: who fought, what was beaten, who did the
@@ -2614,6 +2644,13 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 		return "Not yet: initiative first."
 	if not is_my_turn():
 		return "Not your turn: %s is up." % cur_name()
+	# 2014 Haste's end (SRD 5.1): "can't move or take actions until after its next turn" (core/item_play.gd
+	# lethargy; 2024's is the Incapacitated condition, above). A bonus action and reactions aren't named,
+	# so they stay open (Duet's SRD gaps, 2026-12-20, #21).
+	if kind in ["attack", "cast", "action", "turn"] and ch is Dictionary and not ch.is_empty():
+		var tired: String = load("res://core/item_play.gd").lethargy(ch, true)
+		if tired != "":
+			return "%s: you can't move or take actions. A bonus action and reactions are still yours." % tired
 	var tu := my_turn()
 	var used := int(tu.get("attacks", 0))
 	# Haste's one attack (ui/turn_ui.gd); Flurry of Blows' two unarmed strikes, the bonus action's own
@@ -3971,6 +4008,7 @@ var _buzzed := ""
 func _buzz_turn() -> void:
 	_dm_turn_told()
 	_rage_turns()
+	_leth_turns()
 	var me := my_entry()
 	if not in_fight() or is_dm() or me.is_empty() or int(fight.get("round", 0)) <= 0 or _turn_key() == _buzzed:
 		return
@@ -4021,6 +4059,34 @@ func _rage_turns() -> void:
 			get_tree().call_group("cc_sheets", "outside_hit", 0)
 		var last = ch.state.get("rageLast") if ch.get("state") is Dictionary else null
 		say("rage_over", said, 12, {"undo_rage": last is Dictionary and last.get("off", false) == true})
+
+# Haste's lethargy (core/item_play.gd lethargy_turn_start, lethargy_turn_end; Duet's SRD gaps,
+# 2026-12-20, #21), told as this player's turns start and end, as Rage's clock is: it's over when the
+# first turn of theirs that began after it ends. ItemPlay.my_turn: the turn under way, for one that
+# begins in it.
+var _leth_key := ""
+
+func _leth_turns() -> void:
+	if not (ch is Dictionary) or ch.is_empty() or is_dm_profile(ch):
+		return
+	var IP = load("res://core/item_play.gd")
+	var mine := _turn_key() if is_my_turn() else ""
+	if mine == _leth_key:
+		return
+	if _leth_key != "" and in_fight() and str(fight.get("id", "")) != _leth_key.get_slice("/", 0):
+		return  # another fight runs now: yours waits, your turn with it
+	var over: Array = IP.lethargy_turn_end(ch, _leth_key) if _leth_key != "" and in_fight() else []
+	_leth_key = mine
+	IP.my_turn = mine
+	if mine != "":
+		over.append_array(IP.lethargy_turn_start(ch, mine))
+	if IP.lethargy(ch) != "":
+		_saved()  # the turn it ends with, kept (armed) for after a restart
+	if over.size():
+		_saved()
+		if is_inside_tree():
+			get_tree().call_group("cc_sheets", "outside_hit", 0)
+		say("buff", "%s is over: you can move and act again." % str(over[0]).get_slice(" (", 0), 6.0)
 
 # The banner's Undo: the Rage the end of the turn took is back (the app didn't see the hit or the
 # attack that kept it going: the DM's word goes).

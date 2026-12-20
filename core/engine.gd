@@ -326,7 +326,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 	# Armour or a shield worn without its training (core/item_rules.gd): 2024's shield gives no AC.
 	var untrained := ItemRules.untrained(ch, x.mods)
 	if shield != null:
-		if untrained == str(shield.name) and Edition.is_2024(ch):
+		# The shield's own training, not the first item worn untrained: chain mail before it in the gear
+		# hid it (a helper's look at Duet's SRD gaps, 2026-12-20).
+		if ItemRules.untrained(ch, x.mods, false, "shield") == str(shield.name) and Edition.is_2024(ch):
 			ac_parts.append({"label": "%s (no AC: not trained with shields)" % shield.name, "value": 0})
 		else:
 			ac_parts.append({"label": shield.name, "value": U.num(shield.armor.ac)})

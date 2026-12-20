@@ -10,6 +10,8 @@
 #
 # Stored in state.itemsOn: [{key, kind ("switch" | "potion"), id (the item's), name, fam, at (the
 # clock), fight, round, rounds (a minute or less: ends with the fight), hours, pick, score}].
+# When Haste (or 2014's Potion of Speed) ends, its lethargy is one more: {kind "spell", tired, made
+# (the turn of yours it began in), armed (the turn of yours it ends with)}: LETHARGY.
 extends RefCounted
 
 const U := preload("res://core/util.gd")
@@ -30,7 +32,8 @@ const InApp := preload("res://core/in_app.gd")
 #   rounds: lasts this many rounds (a minute or less) · hours: lasts this long (a short rest, an
 #     hour, ends what lasts an hour or less) · hours_dice: rolled when drunk ("1d4")
 #   temp: temporary hit points · bless: Bless's d4 on attack rolls and saves · haste: Haste's extra
-#   action · against: disadvantage on attacks against you · opp_dis: on opportunity attacks
+#   action · lethargy: Haste's wave of lethargy when it ends (LETHARGY) · against: disadvantage on
+#   attacks against you · opp_dis: on opportunity attacks
 #   fire: the weapon's own extra damage (core/item_rules.gd RIDERS) counts only while it's on
 #   weapon_dice: more damage on weapon hits (Growth's 1d4) · pick: a damage type (Resistance)
 #   score: Strength set by the giant in the name · text: what it does, in short
@@ -83,7 +86,7 @@ const POTIONS := {
 			"text": "Invisible for 1 hour. It ends early if you make an attack roll, deal damage, or cast a spell."}},
 	"Potion of Heroism": {"all": {"hours": 1, "temp": 10, "bless": true,
 		"text": "10 temporary hit points, and Bless for 1 hour (no concentration): a d4 added to your attack rolls and saving throws."}},
-	"Potion of Speed": {"2014": {"rounds": 10, "haste": true, "adv": [["save", "dex"]], "mods": [["bonus", "armor-class", 2], ["multiply", "speed-walking", 2]],
+	"Potion of Speed": {"2014": {"rounds": 10, "haste": true, "lethargy": true, "adv": [["save", "dex"]], "mods": [["bonus", "armor-class", 2], ["multiply", "speed-walking", 2]],
 			"text": "Haste for 1 minute (no concentration): +2 AC, advantage on Dexterity saves, double speed, and one more action each turn (one weapon attack, Dash, Disengage, Hide or Use an Object). When it ends, you can't move or act until after your next turn."},
 		"2024": {"rounds": 10, "haste": true, "adv": [["save", "dex"]], "mods": [["bonus", "armor-class", 2], ["multiply", "speed-walking", 2]],
 			"text": "Haste for 1 minute (no concentration): +2 AC, Advantage on Dexterity saves, double Speed, and one more action each turn (one weapon attack, Dash, Disengage, Hide or Utilize). No lethargy when it ends."}},
@@ -108,6 +111,21 @@ const POTIONS := {
 	"Oil of Etherealness": {"all": {"hours": 1, "text": "Etherealness for 1 hour (applying it takes 10 minutes)."}},
 }
 const GIANTS := {"hill": 21, "frost": 23, "stone": 23, "fire": 25, "cloud": 27, "storm": 29}
+
+# Haste's end (Duet's SRD gaps, 2026-12-20, #21: the next turn was a normal one). SRD 5.1: "the target
+# can't move or take actions until after its next turn" (no_act: the turn lock's action, core/table_net.gd
+# act_block; a bonus action and reactions aren't named, so they stay); SRD 5.2: "the target is
+# Incapacitated and has a Speed of 0 until the end of its next turn". Speed 0 both years (core/play.gd
+# speed_zero). 2014's Potion of Speed gives "the effect of the haste spell", its lethargy too; 2024's is
+# "without suffering the wave of lethargy" (POTIONS: no "lethargy").
+const LETHARGY := {
+	"2014": {"no_act": true, "text": "Haste is over: you can't move or take actions until after your next turn. A bonus action and reactions are still yours."},
+	"2024": {"cond": "Incapacitated", "text": "Haste is over: you're Incapacitated (no actions, bonus actions or reactions) with a Speed of 0 until the end of your next turn."},
+}
+
+# This device's player's turn under way, its key (core/table_net.gd _leth_turns sets it), "" none: a
+# lethargy that begins in it lasts through the next one.
+static var my_turn := ""
 
 static func _st(ch: Dictionary) -> Dictionary:
 	if not (ch.get("state") is Dictionary):
@@ -179,6 +197,8 @@ static func _put(ch: Dictionary, list: Array) -> void:
 static func entry_of(ch: Dictionary, r: Dictionary) -> Dictionary:
 	if r.get("e") is Dictionary:
 		return r.e  # its own (riding your steed: core/steed.gd)
+	if r.get("tired", false):
+		return LETHARGY.get(str(r.get("year", year_of(ch))), {})
 	var y := str(r.get("year", year_of(ch)))
 	match str(r.get("kind", "")):
 		"switch":
@@ -222,7 +242,7 @@ static func add_spell(ch: Dictionary, r: Dictionary) -> String:
 		return P.heal_blocked(ch)
 	var old := records(ch).filter(func(x): return str(x.get("kind", "")) == "spell" and str(x.get("name", "")) == str(r.name))
 	_put(ch, records(ch).filter(func(x): return not (x in old)) + [r])
-	_conds_after(ch, old)
+	_conds_after(ch, old, false)  # on you again at once: no lethargy between
 	if was0:
 		P.set_death_saves(ch, 0, 0)  # Aid at 0 HP: up again, the saves cleared
 		P.undo_down(ch, false)  # no longer Unconscious (still Prone), as a heal's (Duet)
@@ -368,8 +388,9 @@ static func _cond_on(ch: Dictionary, e: Dictionary) -> String:
 
 # After some went: the conditions they gave, unless something still on gives them too; and their
 # extra hit points (Aid): the most comes down, the hit points you have stay, up to it (both years;
-# the damage taken is counted down by as many, so the drop isn't taken as damage).
-static func _conds_after(ch: Dictionary, gone: Array) -> String:
+# the damage taken is counted down by as many, so the drop isn't taken as damage). Haste among them:
+# its lethargy begins (LETHARGY), unless tired is false (a rest, the fight's end, cast on you again).
+static func _conds_after(ch: Dictionary, gone: Array, tired := true) -> String:
 	var Play = load("res://core/play.gd")
 	for r in gone:
 		var hp := 0
@@ -386,10 +407,61 @@ static func _conds_after(ch: Dictionary, gone: Array) -> String:
 	var said := []
 	for r in gone:
 		var c := str(entry_of(ch, r).get("cond", ""))
-		if c != "" and not still.has(c) and c in Play.conditions(ch):
+		# (had: the lethargy's Incapacitated was on already, from something else: it stays)
+		if c != "" and not still.has(c) and c in Play.conditions(ch) and not r.get("had", false):
 			Play.set_condition(ch, c, false)
 			said.append("You're no longer %s." % c.to_lower())
-	return " ".join(said)
+	for r in gone:
+		if tired and entry_of(ch, r).get("lethargy", false):
+			said.append(_lethargy_on(ch, str(r.get("name", "Haste"))))
+			break
+	return " ".join(said.filter(func(x): return str(x) != ""))
+
+# Haste's lethargy begins (from: what ended, "Haste"). One at a time. Returns what's said.
+static func _lethargy_on(ch: Dictionary, from: String) -> String:
+	var Play = load("res://core/play.gd")
+	var y := year_of(ch)
+	var e: Dictionary = LETHARGY[y]
+	var c := str(e.get("cond", ""))
+	var r := {"key": "sp:lethargy:%d" % Time.get_ticks_usec(), "kind": "spell", "name": "Lethargy (%s ended)" % from, "fam": "Lethargy", "year": y, "tired": true,
+		"made": my_turn, "at": int(Time.get_unix_time_from_system()), "fight": "", "round": 0, "rounds": 1, "hours": 0.0, "had": c != "" and c in Play.conditions(ch)}
+	_put(ch, records(ch).filter(func(x): return not x.get("tired", false)) + [r])
+	var ended := _cond_on(ch, e)  # 2024's Incapacitated: the concentration it ends
+	return str(e.text) + ((" %s ends." % ended) if ended != "" else "")
+
+# The lethargy on you (its name: "Lethargy (Haste ended)"), or "". no_act: only the one that stops your
+# actions without a condition (2014's: the turn lock, core/table_net.gd act_block).
+static func lethargy(ch: Dictionary, no_act := false) -> String:
+	for r in records(ch):
+		if r.get("tired", false) and (not no_act or entry_of(ch, r).get("no_act", false)):
+			return str(r.name)
+	return ""
+
+# Your turn starts (key: core/table_net.gd _turn_key): a lethargy from before it ends with this turn
+# (armed); one begun in it (made) waits for the next. One armed for a turn of yours whose end this
+# device missed (the app closed) is over. Names ended.
+static func lethargy_turn_start(ch: Dictionary, key: String) -> Array:
+	var gone := []
+	for r in records(ch):
+		if not r.get("tired", false):
+			continue
+		var armed := str(r.get("armed", ""))
+		if armed != "" and armed != key:
+			gone.append(r)
+		elif str(r.get("made", "")) != key:
+			r["armed"] = key
+	return _lethargy_off(ch, gone)
+
+# Your turn ends: the lethargy that was to end with it is over. Names ended.
+static func lethargy_turn_end(ch: Dictionary, key: String) -> Array:
+	return _lethargy_off(ch, records(ch).filter(func(r): return r.get("tired", false) and str(r.get("armed", "")) == key))
+
+static func _lethargy_off(ch: Dictionary, gone: Array) -> Array:
+	if gone.is_empty():
+		return []
+	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	_conds_after(ch, gone)
+	return gone.map(func(r): return str(r.name))
 
 # End one (End on its card). Returns what's said about a condition it took away.
 static func end(ch: Dictionary, key: String) -> String:
@@ -413,6 +485,13 @@ static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
 		var n := int(r.get("rounds", 0))
 		if n <= 0:
 			return false
+		if r.get("tired", false):
+			# Haste's lethargy ends with your next turn (lethargy_turn_end). With no fight, after a minute of
+			# the clock (or the first turn of a fight started meanwhile, which takes it in above); in one, two
+			# rounds at most, in case this device missed that turn's end.
+			if str(r.get("fight", "")) == "":
+				return now - int(r.get("at", now)) >= 60
+			n = 2
 		if str(r.get("fight", "")) != "":
 			if str(r.fight) == fight_id:
 				# Until the start of your next turn (Shield): turn_start ends it; a round more here only in
@@ -432,7 +511,10 @@ static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
 	if gone.is_empty():
 		return []
 	_put(ch, records(ch).filter(func(r): return not (r in gone)))
-	_conds_after(ch, gone)
+	# Ended with a fight that's over: no lethargy after it (as end_of_fight).
+	var over := gone.filter(func(r): return str(r.get("fight", "")) != "" and str(r.fight) != fight_id)
+	_conds_after(ch, gone.filter(func(r): return not (r in over)))
+	_conds_after(ch, over, false)
 	return gone.map(func(r): return str(r.name))
 
 # The fight is over: what lasts a minute or less ends with it. Returns the records (for an undo).
@@ -445,7 +527,7 @@ static func end_of_fight(ch: Dictionary, fight_id: String, conc_ended := "") -> 
 		return timed or held)
 	if gone.size():
 		_put(ch, records(ch).filter(func(r): return not (r in gone)))
-		_conds_after(ch, gone)
+		_conds_after(ch, gone, false)  # out of the fight: no turns for a lethargy to last
 	return gone
 
 static func undo_end(ch: Dictionary, back: Array) -> void:
@@ -458,7 +540,7 @@ static func undo_end(ch: Dictionary, back: Array) -> void:
 static func rest(ch: Dictionary, long: bool) -> void:
 	var gone := records(ch).filter(func(r): return long or str(r.get("kind", "")) == "switch" or float(r.get("hours", 0)) <= 1.0)
 	_put(ch, records(ch).filter(func(r): return not (r in gone)))
-	_conds_after(ch, gone)
+	_conds_after(ch, gone, false)  # an hour of rest: its lethargy long over
 
 # You attacked, cast a spell or dealt damage: Invisibility that ends on it ends. Names ended.
 static func broken_by(ch: Dictionary, what: String) -> Array:
@@ -583,6 +665,8 @@ static func _hours(h: float) -> String:
 
 # Its time, in short: "7 rounds left" in a fight, "1 hour · since 20:42", "" for a switch with no end.
 static func time_line(ch: Dictionary, r: Dictionary, fight_id := "", round := -1) -> String:
+	if r.get("tired", false):
+		return "until the end of this turn" if my_turn != "" and str(r.get("armed", "")) == my_turn else "until the end of your next turn"
 	var n := int(r.get("rounds", 0))
 	if n > 0:
 		if str(r.get("fight", "")) != "" and str(r.fight) == fight_id and round >= 0:

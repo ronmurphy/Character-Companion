@@ -123,9 +123,10 @@ func _init() -> void:
 			bad_special.append("%s/%s: when=%s dmg=%s" % [pair[0], pair[1], sp.get("damageWhen"), sp.get("damage") != null])
 	check("9 special-damage spells have damageWhen == special and keep damage", bad_special.is_empty(), bad_special)
 
-	# 2024 spells that now deal damage on cast must NOT be tagged damageWhen.
+	# 2024 spells that now deal damage on cast must NOT be tagged damageWhen "later" (2024 Moonbeam's is
+	# "again": at the cast, and again while it lasts; Duet's SRD gaps, 2026-12-20, #5).
 	for k in ["moonbeam", "black tentacles", "phantasmal killer", "weird"]:
-		check("2024 %s has no damageWhen (deals damage on cast)" % k, not _sp(d, "2024", k).has("damageWhen"))
+		check("2024 %s deals damage on cast (no damageWhen, or again)" % k, str(_sp(d, "2024", k).get("damageWhen", "")) in ["", "again"])
 
 	# 4. Baseline normal spells unchanged (Fire Bolt, Guiding Bolt, Fireball).
 	for r in ["2014", "2024"]:

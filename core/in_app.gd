@@ -5,7 +5,7 @@
 #   teleport {ft}: your token to a square within ft on the map, no movement spent (Misty Step: 30).
 #     The sheet's cast starts it (ui/sheet.gd _cast, TableNet.start_jump); the map lights the
 #     squares (ui/map_view.gd _draw_reach, ui/table_map.gd _start).
-#   buff {who, up, mods, adv, dis, bless, haste, against, cond, breaks, pick, choose, temp_turn,
+#   buff {who, up, mods, adv, dis, bless, haste, lethargy, against, cond, breaks, pick, choose, temp_turn,
 #     hp_up, until_turn, text; "2014" / "2024": what that year says instead}: what the spell does to its targets,
 #     on their sheets while it lasts (core/item_play.gd, the Status card's SPELLS ON YOU; the user,
 #     2026-12-13: "the in app tag system works for items and such having its effects applied").

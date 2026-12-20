@@ -197,7 +197,10 @@ static func trained_anyway(it: Dictionary) -> bool:
 # those on Light, Medium and Heavy armour only: a 2024 shield without its training just gives no AC
 # (engine.gd asks without penalty). SRD 5.1's shield is armour: the full penalty stays (Duet's SRD
 # gaps, 2026-12-20, #22: a 2024 wizard with a shield could cast nothing).
-static func untrained(ch: Dictionary, mods: Array = [], penalty := false) -> String:
+# only: that kind alone ("shield": engine.gd's 2024 shield AC, which asked for the first item worn
+# untrained and missed the shield when untrained armour came before it in the gear; a helper's look
+# at Duet's SRD gaps, 2026-12-20).
+static func untrained(ch: Dictionary, mods: Array = [], penalty := false, only := "") -> String:
 	if mods.is_empty():
 		mods = U.ag(ch, "modifiers")
 	var have := {}
@@ -213,6 +216,8 @@ static func untrained(ch: Dictionary, mods: Array = [], penalty := false) -> Str
 			continue
 		var ty := str(it.armor.get("type", ""))
 		if penalty and ty == "shield" and Edition.is_2024(ch):
+			continue
+		if only != "" and ty != only:
 			continue
 		var need := "shields" if ty == "shield" else ty + "-armor"
 		if ty in ["light", "medium", "heavy", "shield"] and not have.has(need):

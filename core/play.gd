@@ -126,7 +126,7 @@ static func back_down(ch: Dictionary) -> void:
 
 # What stops this character moving: Grappled, Restrained, Paralyzed, Petrified, Unconscious (speed
 # 0, both years), and Stunned by the 2014 rules (2024's Stunned is Incapacitated only: it can
-# move). Incapacitated alone doesn't. The condition's name, or "".
+# move). Incapacitated alone doesn't. Haste's lethargy does. The condition's name, or "".
 const SPEED_ZERO := ["Grappled", "Restrained", "Paralyzed", "Petrified", "Unconscious"]
 
 static func speed_zero(ch: Dictionary) -> String:
@@ -137,7 +137,9 @@ static func speed_zero(ch: Dictionary) -> String:
 	# 2014 Exhaustion 5: "Speed reduced to 0" (2024's takes 5 ft. a level instead; the review, 2026-12-15).
 	if _rules(ch) != "2024" and exhaustion(ch) >= 5:
 		return "Exhaustion %d" % exhaustion(ch)
-	return ""
+	# Haste's end, both years: "can't move" (SRD 5.1), "a Speed of 0" (SRD 5.2) until its next turn is
+	# over (core/item_play.gd lethargy; Duet's SRD gaps, 2026-12-20, #21).
+	return ItemPlay.lethargy(ch)
 
 # No actions, bonus actions or reactions: Incapacitated, or a condition that includes it (both
 # years). The condition's name, or "".
