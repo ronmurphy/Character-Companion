@@ -1017,7 +1017,7 @@ func _portrait_menu() -> void:
 	# the row opens Ask with a first line typed, only when an agent is set up (#19, pick C; it was a
 	# greyed "Coming with the agent link"). A DM's profile has no portrait tool.
 	if AgentLink.set_up() and not load("res://core/table_net.gd").is_dm_profile(ch):
-		rows.append(["Ask the agent for a portrait", "Opens Ask: it finds one, you say Yes", true, func(): holder.queue_free(); _ask_portrait()])
+		rows.append(["Ask the agent for a portrait", "Opens Ask with the question typed: send it with ↑ (or add to it). It finds one, you say Yes", true, func(): holder.queue_free(); _ask_portrait()])
 	for r in rows:
 		var on: bool = r[2]
 		var row := K.HB(10, [K.expand(K.VB(0, [K.L(r[0], t.fb, 16, t.text if on else t.text2), K.L(r[1], t.fb, 12, t.text2)])), K.center_v(K.icon("chevron", t.accent if on else Color(t.text2, 0.4), 14))])
@@ -2248,6 +2248,17 @@ func conc_line_ui(size := 13.0, after := Callable()) -> Control:
 	row.add_child(chip.call("End it", func():
 		_status_set("conc", "")
 		then.call(), false))
+	if row.get_child_count() > 3:
+		# Two buttons (End it, wider than Drop was, with Damage or Mark someone) left the words a narrow
+		# column on a phone (a downside of the UI audit, 2026-12-20): they go under the words, at the end.
+		var btns := K.HB(8)
+		btns.name = "ConcButtons"
+		btns.alignment = BoxContainer.ALIGNMENT_END
+		while row.get_child_count() > 2:
+			var c := row.get_child(2)
+			row.remove_child(c)
+			btns.add_child(c)
+		return K.VB(4, [row, btns])
 	return row
 
 # The sheet's spell by its name (-1 when it hasn't got it).
@@ -5720,6 +5731,13 @@ func _item_build(v: VBoxContainer) -> void:
 			# controls, 2026-12-20: ui-audit-odd-controls.jpg, row 9). Alone (a ration), it says enough.
 			var beside: bool = use.get("kind", "") == "heal" or ItemPlay.lasts(it)
 			row.add_child(_small_btn("Mark one used" if beside else "Use one", _use_item.bind(false)))
+			if beside:
+				# Two buttons squeezed the line ("2d4 + 2 hit points") to three lines on a phone (a
+				# downside of the UI audit, 2026-12-20): the line goes above them, on its own.
+				var line := row.get_child(0)
+				row.remove_child(line)
+				line.name = "ItemLine"
+				v.add_child(line)
 		v.add_child(row)
 	# Its spells (core/item_spells.gd): cast from here outside a fight too (in one, the turn's Cast a
 	# spell and Use an object list them).

@@ -88,6 +88,10 @@ func _run() -> void:
 	eq("the concentration line: Hunter's Mark, Goblin down, a mark spell", cl.spell == "Hunter's Mark" and cl.on == "Goblin" and cl.down and cl.mark, cl)
 	var ui: Control = sh.conc_line_ui()
 	eq("its row has Move the mark and End it", ui != null and _texts(ui).has("Move the mark") and _texts(ui).has("End it") and _texts(ui).any(func(x): return x.contains("Goblin is down")), _texts(ui) if ui != null else null)
+	# Two buttons go under the words, not beside them (a downside of the UI audit, 2026-12-20: End it
+	# is wider than Drop, and the words were a narrow column on a phone).
+	var cb: Control = ui.find_child("ConcButtons", true, false) if ui != null else null
+	eq("…the two buttons on a row under the words", cb != null and _texts(cb).has("Move the mark") and _texts(cb).has("End it") and not _texts(cb).any(func(x): return x.contains("Goblin is down")), _texts(cb) if cb != null else null)
 	ch.maps[0].tokens[1].hp = 7
 	eq("Goblin up again: \"on Goblin\", no Move", _texts(sh.conc_line_ui()).any(func(x): return x.contains("on Goblin")) and not _texts(sh.conc_line_ui()).has("Move the mark"))
 	ch.maps[0].tokens[1].hp = 0

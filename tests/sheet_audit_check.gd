@@ -136,6 +136,11 @@ func _run() -> void:
 	sh._item_pop(pid)
 	await _frames()
 	ok("a potion: Drink and Mark one used (not Use one)", _texts(sh).has("Drink") and _texts(sh).has("Mark one used") and not _texts(sh).has("Use one"), _texts(sh))
+	# Its downside, fixed the same night: the two buttons squeezed "2d4 + 2 hit points" to three lines
+	# on a phone; the line sits above them now, in a row of its own.
+	var il: Control = sh.find_child("ItemLine", true, false)
+	ok("…its line (hit points) on its own row above the buttons", il is Label and "hit points" in str(il.text) and not (il.get_parent() is HBoxContainer)
+		and il.get_parent().find_children("*", "Label", true, false).filter(func(l): return l.text == "Drink").size() == 1, str(il.text) if il is Label else ["no ItemLine"] + _texts(sh))
 	_close_pops()
 	await _frames()
 	sh._item_pop(rid)

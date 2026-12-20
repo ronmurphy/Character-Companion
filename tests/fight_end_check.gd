@@ -424,6 +424,8 @@ func _run() -> void:
 		APrefs.set_values({"kind": "relay", "relay_host": "127.0.0.1:1"})  # the check's own agent.cfg (CC_AGENT_CFG)
 		_tap(sh2.find_child("PictureBadge", true, false))
 		await frames(2)
+		# Its downside (2026-12-20): the line is typed, not sent; the row says ↑ sends it.
+		eq("#19: the Ask row says the question comes typed, ↑ sends it", root.find_children("*", "Label", true, false).any(func(l): return l.is_visible_in_tree() and "send it with ↑" in str(l.text)), true)
 		eq("#19: an agent set up: the Ask row", _tap_text(root, "Ask the agent for a portrait"), true)
 		await frames(3)
 		var chat = sh2._chat
