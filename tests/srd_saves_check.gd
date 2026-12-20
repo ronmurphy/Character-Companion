@@ -38,10 +38,49 @@ static func _sent(net, t: String) -> Array:
 		.filter(func(m): return m is Dictionary and (m.get("m") is Dictionary and str(m.m.get("t", "")) == t or str(m.get("t", "")) == t)) \
 		.map(func(m): return (m.m.r if t == "attack" else m.m) if m.get("m") is Dictionary else (m.op if t == "fight_op" else m))
 
+# A sheet at a table as a guest, out of a fight, aimed at a bandit: its aims and areas answered by
+# the check (no question on screen).
+var net
+var Sub := GDScript.new()
+
+func _table_sheet(ch: Dictionary) -> Node:
+	ch["maps"] = [{"map": "user://t.jpg", "table": true, "tokens": [{"id": "me1", "name": "Wren", "me": true, "c": 1, "r": 1, "target": "b1"},
+		{"id": "b1", "name": "Sorrel", "art": "bandit", "c": 4, "r": 1, "hp": 30}]}]
+	net.role = "guest"
+	net._dm = "dmdev"
+	net.ch = ch
+	net.shared_file = "t.jpg"
+	net.fight = {}
+	net.turn = {}
+	var ss = Sub.new().setup(ch)
+	root.add_child(ss)
+	await _frames()
+	return ss
+
+# The free rules' own spells of that year (range, level, save, concentration), as the class's.
+static func _srd(names: Array, year: String, cls := "Wizard") -> Array:
+	return names.map(func(n): return SrdSpells.find(n, year).duplicate(true).merged({"source": cls, "prepared": true}, true))
+
+const SLOTS := {"standard": [{"level": 1, "max": 9, "used": 0}, {"level": 2, "max": 9, "used": 0}, {"level": 3, "max": 9, "used": 0}, {"level": 4, "max": 9, "used": 0}]}
+
+# Casts the spell of that name at its lowest level; what went to the DM ("attack" messages).
+func _cast_named(ss: Node, n: String) -> Array:
+	var si := -1
+	for j in ss.s.spells.size():
+		if str(ss.s.spells[j].name) == n:
+			si = j
+	net._out.clear()
+	await ss._cast(si, maxi(1, int(ss.s.spells[si].level)))
+	await _frames()
+	return _sent(net, "attack")
+
 func _run() -> void:
-	var net = load("res://core/table_net.gd").get_net(self)
+	net = load("res://core/table_net.gd").get_net(self)
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.save_cb = func(): pass
+	Sub.source_code = "extends \"res://ui/sheet.gd\"\nvar aims := []\nfunc _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:\n\taims.append([what, reach_ft])\n\treturn \"\"\n" \
+		+ "func _area_wanted() -> bool:\n\treturn false\n"
+	Sub.reload()
 
 	# --- #1: a save-only debuff spell sends its condition to the DM's card, by the caster's year ---
 	var sc := func(n: String, y: String) -> Array: return InApp.save_cond_of(n, y).get("cond", [])
@@ -60,36 +99,12 @@ func _run() -> void:
 	ok("a 2024 note over the 2014 one (Entangle: Strength (Athletics))", str(InApp.save_cond_of("Entangle", "2024").get("note", "")).contains("Athletics")
 		and not str(InApp.save_cond_of("Entangle", "2014").get("note", "")).contains("Athletics"))
 	# Cast from the sheet at a table (a guest, out of a fight, aimed at a bandit): the DM's card gets the save.
-	var Sub := GDScript.new()
-	Sub.source_code = "extends \"res://ui/sheet.gd\"\nvar aims := []\nfunc _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:\n\taims.append([what, reach_ft])\n\treturn \"\"\n" \
-		+ "func _area_wanted() -> bool:\n\treturn false\n"
-	Sub.reload()
 	var debuffs := ["Hypnotic Pattern", "Fear", "Web", "Sleep", "Color Spray", "Stinking Cloud", "Banishment", "Entangle"]
 	for y in ["2014", "2024"]:
-		# The free rules' own spells of that year (range, level, save, concentration), the wizard's.
-		var wz := _pc(y, "Wizard", 7, {"spells": debuffs.map(func(n): return SrdSpells.find(n, y).duplicate(true).merged({"source": "Wizard", "prepared": true}, true)),
-			"spellSlots": {"standard": [{"level": 1, "max": 9, "used": 0}, {"level": 2, "max": 9, "used": 0}, {"level": 3, "max": 9, "used": 0}, {"level": 4, "max": 9, "used": 0}]}})
-		wz["maps"] = [{"map": "user://t.jpg", "table": true, "tokens": [{"id": "me1", "name": "Wren", "me": true, "c": 1, "r": 1, "target": "b1"},
-			{"id": "b1", "name": "Sorrel", "art": "bandit", "c": 4, "r": 1, "hp": 30}]}]
-		net.role = "guest"
-		net._dm = "dmdev"
-		net.ch = wz
-		net.shared_file = "t.jpg"
-		net.fight = {}
-		net.turn = {}
-		var ss = Sub.new().setup(wz)
-		root.add_child(ss)
-		await _frames()
+		var ss = await _table_sheet(_pc(y, "Wizard", 7, {"spells": _srd(debuffs, y), "spellSlots": SLOTS.duplicate(true)}))
 		var got := {}
 		for n in debuffs:
-			var si := -1
-			for j in ss.s.spells.size():
-				if str(ss.s.spells[j].name) == n:
-					si = j
-			net._out.clear()
-			await ss._cast(si, maxi(1, int(ss.s.spells[si].level)))
-			await _frames()
-			var at: Array = _sent(net, "attack").filter(func(r): return r.get("cond") is Array)
+			var at: Array = (await _cast_named(ss, n)).filter(func(r): return r.get("cond") is Array)
 			got[n] = at[0] if at.size() == 1 else ({} if at.is_empty() else {"many": at})
 		var cond_of := func(n: String) -> Array: return got[n].get("cond", []) if got[n] is Dictionary else []
 		ok("%s Hypnotic Pattern at the bandit: a WIS save, Charmed and Incapacitated on a failure, held by concentration" % y, cond_of.call("Hypnotic Pattern") == ["Charmed", "Incapacitated"]
@@ -133,6 +148,39 @@ func _run() -> void:
 	await _frames()
 	ops = _sent(net, "fight_op").filter(func(o): return str(o.get("op", "")) == "cond")
 	ok("…Hold Person's Paralyzed still until its concentration ends (left -1)", ops.size() == 1 and int(ops[0].left) == -1 and str(ops[0].get("spell", "")) == "Hold Person", ops)
+	net.fight = {}
+
+	# --- #6: Heat Metal (both years) and 2024 Searing Smite: their damage has no save ---
+	for y in ["2014", "2024"]:
+		var bd = await _table_sheet(_pc(y, "Bard", 5, {"spells": _srd(["Heat Metal", "Shatter"], y, "Bard"), "spellSlots": SLOTS.duplicate(true)}))
+		var hm: Array = await _cast_named(bd, "Heat Metal")
+		ok("%s Heat Metal: its 2d8 fire goes to the DM as a hit, no save to take it to 0" % y, hm.size() == 1 and hm[0].get("save", true) == false and not hm[0].has("save_ab")
+			and int(hm[0].get("dmg", 0)) >= 2, hm)
+		var sh: Array = await _cast_named(bd, "Shatter")
+		ok("%s Shatter still lets it save (half)" % y, sh.size() == 1 and sh[0].get("save", false) == true and str(sh[0].get("save_ab", "")) == "con" and sh[0].get("half", false) == true, sh)
+		# Its fire again on a later turn (the concentration line's Damage: roll_later), to the bandit.
+		net._out.clear()
+		var hi := -1
+		for j in bd.s.spells.size():
+			if str(bd.s.spells[j].name) == "Heat Metal":
+				hi = j
+		bd.roll_later(hi)
+		await _frames()
+		var hq: Array = root.get_children().filter(func(n): return n.get_script() == load("res://ui/heal_pick.gd"))
+		if hq.size():
+			hq[0]._finish({"to": [{"kind": "token", "id": "b1", "name": "Sorrel"}]})
+		await _frames()
+		var again: Array = _sent(net, "attack")
+		ok("%s Heat Metal again on a later turn: no save either" % y, hq.size() == 1 and again.size() == 1 and again[0].get("save", true) == false and not again[0].has("save_ab"), [hq.size(), again])
+		bd.queue_free()
+		await _frames()
+	var pal = await _table_sheet(_pc("2024", "Paladin", 5, {"spells": _srd(["Searing Smite"], "2024", "Paladin"), "spellSlots": SLOTS.duplicate(true)}))
+	var ss24: Array = await _cast_named(pal, "Searing Smite")
+	ok("2024 Searing Smite: the hit's extra 1d6 fire with no save (the save only ends its burning)", ss24.size() == 1 and ss24[0].get("save", true) == false and not ss24[0].has("save_ab")
+		and int(ss24[0].get("dmg", 0)) >= 1, ss24)
+	pal.queue_free()
+	await _frames()
+
 	net.fight = {}
 	net.role = ""
 	net.ch = {}

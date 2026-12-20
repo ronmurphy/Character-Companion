@@ -4194,7 +4194,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 				netl.log_put({"k": "later", "who": str(U.dg(ch, "identity").get("name", "")), "name": str(sp.name), "dice": later_dice, "when": when,
 					"at": Time.get_unix_time_from_system()})
 	if sp.computed.damage != null and dmg_total != null:
-		var saves: bool = sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
+		var saves := _spell_saves(sp)
 		var how := {}
 		if saves:
 			# The DM's device rolls the monster's save against this DC; half on a save when the spell says so.
@@ -4220,6 +4220,16 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		i = _spell_again(i, sp)
 		if i >= 0:
 			_summon_start(i, maxi(got, int(sp.level)))
+
+# Whether a spell's damage lets the creature save (the DM's card rolls it: none on a save, or half when
+# the spell says "half as much"). Not Heat Metal's (both years: whoever touches the object takes it;
+# the save only decides dropping it) nor 2024 Searing Smite's (the hit's extra fire and each burn
+# after: the save only ends the spell). Duet's SRD gaps, 2026-12-20, #6: both went to 0 on a save.
+func _spell_saves(sp: Dictionary) -> bool:
+	var nm := str(sp.get("name", ""))
+	if nm == "Heat Metal" or (nm == "Searing Smite" and _rules() == "2024"):
+		return false
+	return sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
 
 # Who a spell's condition on a failed save goes to (_cast, data/in_app.json "save_cond"): the
 # creatures in its area when it was placed on the map (Web; a phone's "where does it go?" lists none),
@@ -4368,7 +4378,7 @@ func roll_later(i: int) -> void:
 		typ = str(ch.spells[i].lastType)  # Fire Shield's chill: cold (the sheet's own says fire); evil spirits: necrotic
 	var rr: Array = await _roll_text_real(_dice_at(sp, lv), "%s damage" % sp.name)
 	var names: Array = to.map(func(x): return str(x.get("name", "")))
-	var saves: bool = sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
+	var saves := _spell_saves(sp)
 	var sent := to.filter(func(x): return str(x.get("kind", "")) == "token")
 	# Nobody the app can send it to (no table, someone not on the map): the player tells the DM.
 	var tell: bool = (sent.size() < to.size() or to.is_empty()) and not (net != null and net.role != "" and net.is_dm())
