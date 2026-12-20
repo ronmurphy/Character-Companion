@@ -30,11 +30,45 @@ func _init() -> void:
 	tb.mode = "left"
 	tb._layout()
 	await process_frame
-	ok("docked: the area's sheet, on screen", TU.pick_sheet(self, ch) == tb.area_sheet and tb.area_sheet.is_visible_in_tree())
+	# The UI audit's #21, pick C (2026-12-20: mockups/shots/app/ui-audit-21-tablet-tabs.jpg): docked,
+	# the area is always the map, beside the panel, which keeps its tabs; it had tabs of its own (Map,
+	# Spells, Skills…), five the same as the panel's.
+	ok("docked: the panel's sheet, on screen (the area's is hidden)", TU.pick_sheet(self, ch) == tb.panel_sheet and tb.panel_sheet.is_visible_in_tree() and not tb.area_sheet.is_visible_in_tree())
+	ok("#21 docked: the area is the map, beside the panel", tb.map_view.is_visible_in_tree() and tb.map_view.position.x >= tb.panel.size.x - 1.0 and absf(tb.map_view.size.x - (tb.size.x - tb.panel.size.x)) < 2.0,
+		[tb.map_view.visible, tb.map_view.position, tb.map_view.size, tb.panel.size])
+	ok("#21 docked: no area tabs on screen, the panel's tabs along its bottom", tb.find_children("*", "Label", true, false).filter(func(l): return str(l.text) == "Map" and l.is_visible_in_tree()).is_empty() and is_instance_valid(tb.panel_sheet._nav) and tb.panel_sheet._nav.is_visible_in_tree())
 	tb.folded = true
 	tb._layout()
 	await process_frame
 	ok("folded to the rail: the panel's, which slides out", TU.pick_sheet(self, ch) == tb.panel_sheet and tb.panel_sheet.reveal.is_valid())
+	var grid: GridContainer = tb.rail.find_child("RailTabs", true, false)
+	var rail_words: Array = grid.find_children("*", "Label", true, false).map(func(l): return str(l.text)) if grid != null else []
+	ok("#21 folded: the rail's tabs say Features (not Feats), two across", grid != null and grid.columns == 2 and "Features" in rail_words and not ("Feats" in rail_words), [grid.columns if grid else null, rail_words])
+	tb._rail_tab("Spells")
+	await process_frame
+	ok("#21 folded, Spells slid out: the sheet shows no tabs of its own (the rail's are its tabs)", tb.slid and tb.panel_sheet.is_visible_in_tree() and tb.panel_sheet.tab == "Spells"
+		and tb.panel_sheet.find_children("*", "Label", true, false).filter(func(l): return str(l.text) == "Skills" and l.is_visible_in_tree()).is_empty(), tb.panel_sheet.hide_nav)
+	tb.slid = false
+	tb.folded = false
+	tb._layout()
+	await process_frame
+	ok("#21 unfolded: the panel's tabs are back", is_instance_valid(tb.panel_sheet._nav) and tb.panel_sheet._nav.is_visible_in_tree())
+	# The first-open question ("No picture for your token") on the panel's sheet, not the area's,
+	# which is always hidden now (it asked first, out of sight).
+	var nopic: Dictionary = ch.duplicate(true)
+	nopic["id"] = "strip-ask-picture"
+	nopic["identity"]["avatarUrl"] = null
+	nopic["display"] = {"askPicture": true}
+	var tb2 = load("res://ui/table.gd").new().setup(nopic)
+	root.add_child(tb2)
+	tb2.size = Vector2(1340, 744)
+	for i in 4:
+		await process_frame
+	var asks: Array = tb2.find_children("AskPicture", "", true, false)
+	ok("#21 the table view: the picture question shows, once, on the panel's sheet", asks.size() == 1 and asks[0].is_visible_in_tree() and tb2.panel_sheet.is_ancestor_of(asks[0]),
+		[asks.size(), asks.map(func(a): return a.is_visible_in_tree())])
+	tb2.free()
+	await process_frame
 	tb.folded = false
 	tb.mode = "float"
 	tb._layout()
@@ -154,7 +188,8 @@ func _upright(ch: Dictionary, at: int) -> void:
 	ok("upright: the Map screen is open over the sheet", TableMap.open_by(sh) == m and m.get_index() > sh.get_index())
 	ok("upright: the strip's actions go through this sheet", TU.pick_sheet(self, ch) == sh)
 	# The top (the user, 2026-12-14): the round back arrow and your HP, no Leave (players took it for
-	# "leave the map"). A tap on the HP: the HP pad; hold: Take a rest; a change shows at once.
+	# "leave the map"). A tap on the HP: the HP pad; a change shows at once. No hold: it was Take a rest,
+	# hidden, and Rest is on the sheet's header (the UI audit's odd controls, 2026-12-20, row 6).
 	var labels_of := func(n: Node) -> Array: return n.find_children("*", "Label", true, false).map(func(l): return str(l.text))
 	var hpc: Control = m.find_child("HpChip", true, false)
 	var hp0: Dictionary = sh.s.hitPoints
@@ -177,7 +212,8 @@ func _upright(ch: Dictionary, at: int) -> void:
 	hold.pressed = true
 	hpc.gui_input.emit(hold)
 	await process_frame
-	ok("upright top: holding the HP opens Take a rest, over the map", "Take a rest" in labels_of.call(m.pops()), labels_of.call(m.pops()))
+	ok("upright top: holding the HP does nothing (no hidden Take a rest), and its tip says only the tap", not ("Take a rest" in labels_of.call(m.pops())) and not ("Take a rest" in labels_of.call(sh))
+		and hpc.tooltip_text == "Hit points: tap to change them", [labels_of.call(m.pops()), hpc.tooltip_text])
 	for c in m.pops().get_children():
 		c.queue_free()
 	ch.state["damage"] = int(ch.get("state", {}).get("damage", 0)) + 2

@@ -360,7 +360,9 @@ static func place_card(host: Control, card: Control, sc: Control, list: Control,
 # ---------- small drawings ----------
 
 static func pips(total: int, filled: int, on: Color, off: Color, r := 6.0, kind := "circle") -> Control:
-	return drawn(Vector2(total * (r * 2 + 6), r * 2 + 2), _draw_pips.bind(total, filled, on, off, r, kind))
+	var c := drawn(Vector2(total * (r * 2 + 6), r * 2 + 2), _draw_pips.bind(total, filled, on, off, r, kind))
+	c.set_meta("pips", kind)  # what it draws, for the checks (one shape per kind: the UI audit's #22)
+	return c
 
 static func _draw_pips(c: Control, total: int, filled: int, on: Color, off: Color, r: float, kind: String) -> void:
 	for i in total:

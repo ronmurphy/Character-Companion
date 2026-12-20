@@ -1,7 +1,7 @@
 # The table's map on a phone held upright, full screen over the sheet (the sheet's ● Map button,
 # ui/table_button.gd; the user's pick B, 2026-12-08). On top: a round back arrow to the sheet, the
-# table's name and who's at it, and your HP (tap: the HP pad; hold: Take a rest; no Leave here, the
-# user, 2026-12-14); the host also sees who asks to join. Under it, the map
+# table's name and who's at it, and your HP (tap: the HP pad; no hold since the UI audit, 2026-12-20;
+# no Leave here, the user, 2026-12-14); the host also sees who asks to join. Under it, the map
 # as a picture (ui/map_still.gd) with every token and its name, yours in gold, following the table
 # while it's open: pinch to zoom, drag to look around. Tap your token, then a lit square, to move it
 # (the user's pick A, 2026-12-08, mockups/shots/app/portrait-move-options.png): a simple mode for
@@ -45,7 +45,7 @@ static func open(sheet: Control, theme: Dictionary) -> Control:
 	return m
 
 var _pops: Control
-var sheet: Control  # the sheet it covers: its HP, the HP pad and Take a rest (the HP chip)
+var sheet: Control  # the sheet it covers: its HP and the HP pad (the HP chip)
 
 # The sheet's questions and roll messages while this screen covers it (ui/sheet.gd pop_layer): over
 # the map, not under it (the user, 2026-12-13, Jenna on the phone: Bonus action > Shield of Faith >
@@ -197,7 +197,9 @@ func _tour() -> void:
 	if is_inside_tree() and is_visible_in_tree():
 		load("res://ui/tour.gd").at_table_map(get_tree(), t)
 
-# ---------- your HP: a tap, the HP pad; hold, Take a rest ----------
+# ---------- your HP: a tap, the HP pad ----------
+# A hold was Take a rest, hidden and nothing to do with HP; Rest is on the sheet's header (the UI
+# audit's odd controls, 2026-12-20: mockups/shots/app/ui-audit-odd-controls.jpg, row 6).
 
 func _hp() -> Dictionary:
 	if not is_instance_valid(sheet) or not (sheet.get("s") is Dictionary):
@@ -220,17 +222,12 @@ func _hp_chip() -> Control:
 	var c := TablePanel.chip_of(t, row, _hp_pad, false)
 	c.name = "HpChip"
 	K.tour(c, "map_hp")
-	K.on_hold(c, _rest)
-	c.tooltip_text = "Hit points: tap to change them. Hold: take a rest"
+	c.tooltip_text = "Hit points: tap to change them"
 	return c
 
 func _hp_pad() -> void:
 	if is_instance_valid(sheet):
 		load("res://ui/hp_pad.gd").open(get_tree(), t, sheet.ch, sheet._hp_pad_done)
-
-func _rest() -> void:
-	if is_instance_valid(sheet):
-		sheet._rest_menu()  # over this screen (ui/sheet.gd pop_layer), or "not in a fight"
 
 func _hp_changed() -> void:
 	_on_changed()  # the key has the HP in it: redrawn only when it changed

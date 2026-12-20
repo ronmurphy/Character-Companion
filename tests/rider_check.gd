@@ -64,12 +64,13 @@ func _run() -> void:
 	r = await sh._rider_roll(bow, false)
 	eq("aiming at Goblin 2: not your marked target, nothing added", r.lines.size() == 1 and str(r.lines[0][0]).begins_with("Not your marked target (Goblin)") and int(r.add) == 0, r)
 	ch.maps[0].tokens[1].hp = 0
-	# Drop ends it and draws again what shows the line (the Status card stayed stale on the tablet).
+	# End it (it said Drop: the UI audit's names, 2026-12-20) ends it and draws again what shows the
+	# line (the Status card stayed stale on the tablet).
 	var redrawn := {"n": 0}
 	var row: Control = sh.conc_line_ui(13, func(): redrawn.n += 1)
 	root.add_child(row)
 	for c in row.find_children("*", "PanelContainer", true, false):
-		if _texts(c).has("Drop"):
+		if _texts(c).has("End it"):
 			var ev := InputEventMouseButton.new()
 			ev.button_index = MOUSE_BUTTON_LEFT
 			ev.pressed = true
@@ -77,7 +78,7 @@ func _run() -> void:
 			ev = ev.duplicate()
 			ev.pressed = false
 			c.gui_input.emit(ev)
-	eq("Drop: concentration over, the card drawn again", Play.concentration(ch) == "" and redrawn.n == 1, [Play.concentration(ch), redrawn.n])
+	eq("End it: concentration over, the card drawn again", Play.concentration(ch) == "" and redrawn.n == 1, [Play.concentration(ch), redrawn.n])
 	row.queue_free()
 	Play.concentrate(ch, "Hunter's Mark")
 	r = await sh._rider_roll(bow, false)
@@ -86,7 +87,7 @@ func _run() -> void:
 	var cl := SrdSpells.conc_line(ch, net)
 	eq("the concentration line: Hunter's Mark, Goblin down, a mark spell", cl.spell == "Hunter's Mark" and cl.on == "Goblin" and cl.down and cl.mark, cl)
 	var ui: Control = sh.conc_line_ui()
-	eq("its row has Move the mark and Drop", ui != null and _texts(ui).has("Move the mark") and _texts(ui).has("Drop") and _texts(ui).any(func(x): return x.contains("Goblin is down")), _texts(ui) if ui != null else null)
+	eq("its row has Move the mark and End it", ui != null and _texts(ui).has("Move the mark") and _texts(ui).has("End it") and _texts(ui).any(func(x): return x.contains("Goblin is down")), _texts(ui) if ui != null else null)
 	ch.maps[0].tokens[1].hp = 7
 	eq("Goblin up again: \"on Goblin\", no Move", _texts(sh.conc_line_ui()).any(func(x): return x.contains("on Goblin")) and not _texts(sh.conc_line_ui()).has("Move the mark"))
 	ch.maps[0].tokens[1].hp = 0

@@ -68,6 +68,7 @@ var area := false
 const AREA_TABS := ["Map", "Spells", "Skills", "Features", "Gear", "Notes"]
 var top_margin := 30.0
 var table_button := true  # Join / ● Map above Rest; not in the table view, whose map has Play together
+var hide_nav := false  # no tabs along the bottom: the tablet's rail has them (ui/table.gd, the UI audit's #21)
 const AREA_MAX_W := 820.0
 var scroll: ScrollContainer
 var overlay: Control
@@ -96,7 +97,8 @@ func _ready() -> void:
 	rebuild()
 	# Asked once: just imported without one (askPicture), or a character from before the question
 	# was there, on its first open since (the review, 2026-12-09). Only the app's sheets (storage).
-	if U.dg(ch, "display").get("askPicture", false) or (storage != null and not U.dg(ch, "display").get("pictureAsked", false) and _no_picture()):
+	# Not the table view's area sheet, which is always hidden now (#21): the panel's asks.
+	if not area and (U.dg(ch, "display").get("askPicture", false) or (storage != null and not U.dg(ch, "display").get("pictureAsked", false) and _no_picture())):
 		_ask_picture.call_deferred()
 
 # The DM's damage (or a hit given back) changed this character from outside: redraw, save,
@@ -181,8 +183,10 @@ func rebuild() -> void:
 		"Notes": _page_notes(page)
 		"Map": pass
 	page.add_child(K.gap(12))
-	if not area:
+	if not area and not hide_nav:
 		vb.add_child(_bottom_nav())
+	elif hide_nav:
+		_nav = null  # the old one is only queued to go
 	if not area:
 		_ask_pill()
 		if storage != null:
@@ -262,7 +266,8 @@ func _header() -> Control:
 	var name_row: Control = K.L(str(id.get("name", "?")), t.fh, 25, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
 	if _no_picture():
 		# No picture yet: "Add a picture" beside the name, until one is set (the user's pick C,
-		# 2026-12-09; beside the name, not under the portrait, so the header is no taller).
+		# 2026-12-09; beside the name, not under the portrait, so the header is no taller). Since the
+		# UI audit's #19, pick C (2026-12-20), the portrait has no badge until a picture is set.
 		var add := K.P({"fill": t.accent, "radius": 9}, K.L("Add a picture", t.fb, 11, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [6, 2, 6, 2])
 		add.name = "AddPicture"
 		K.on_tap(add, _choose_picture.bind(null))
@@ -282,6 +287,18 @@ func _header() -> Control:
 	sub.alignment = BoxContainer.ALIGNMENT_CENTER
 	K.on_tap(sub, _menu)
 	var portrait: Control = K.on_tap(_portrait_frame(PORTRAIT * K.portrait_scale), func(): back_requested.emit())
+	# The UI audit's #20, pick C (2026-12-20: mockups/shots/app/ui-audit-20-back.jpg): a ‹ left of the
+	# portrait goes back to the character list, as ‹ does everywhere else ("‹ Run the game", "‹ Sheet");
+	# only the portrait's own tap did, and nothing said so (it still does). The phone's Back does the
+	# same when nothing is open over the sheet (main.gd, ui/back_rule.gd). 20 dp to see, as tall as
+	# the portrait to tap; the name gives up those 20 dp (a long one already clips).
+	var back := K.P({"fill": Color(0, 0, 0, 0)}, K.L("‹", t.fb, 30, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [0, 0, 0, 0])
+	back.name = "BackToList"
+	back.custom_minimum_size = Vector2(20, PORTRAIT * K.portrait_scale) * K.S
+	back.tooltip_text = "Back to your characters"
+	K.on_tap(back, func(): back_requested.emit())
+	back.mouse_filter = Control.MOUSE_FILTER_STOP
+	portrait = K.HB(0, [back, portrait])
 	if not table_button:
 		var rest1 := K.on_tap(K.P(t.chip, K.L("Rest", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 6, 12, 6]), _rest_menu)
 		return K.HB(12, [portrait, K.expand(sub), K.center_v(rest1)])
@@ -955,6 +972,10 @@ func _conc_roll(hits: Array, bonus: int) -> void:
 
 # "Portrait" is reached from a row in the name-tap menu and from a pencil badge on the portrait
 # (the user's pick: A plus the badge, so players can see it's there).
+# The UI audit's #19, pick C (2026-12-20: mockups/shots/app/ui-audit-19-picture.jpg): one way in at
+# a time. With no picture yet, only the "Add a picture" pill by the name (the phone's photos, as
+# before) and no badge: a gold + beside a gold pill looked the same and did something else. With a
+# picture, the pencil, which opens Portrait at once instead of the whole name menu.
 
 func _portrait_frame(size: float) -> Control:
 	var f := K.portrait(str(U.dg(ch, "identity").get("name", "?")), size, t, Portraits.texture(str(ch.get("id", ""))), _frame())
@@ -962,19 +983,21 @@ func _portrait_frame(size: float) -> Control:
 	holder.custom_minimum_size = Vector2(size, size) * K.S
 	holder.add_child(f)
 	holder.add_child(adv_ring(size))
+	if _no_picture():
+		return holder  # the pill by the name instead (_header)
 	# The badge is 22 dp to see; its touch area is 40 dp, and it stops the tap reaching the
-	# portrait (which goes back to the list).
-	var none := _no_picture()  # no picture yet: a gold + instead of the pencil (the user's pick C)
-	var b := K.P({"fill": t.accent if none else t.card.fill, "radius": 11, "border": Color(t.accent, 0.8), "bw": 1.2},
-		K.icon("plus" if none else "pencil", t.bg.fill2 if none else t.accent, 11), [5, 5, 5, 5])
+	# portrait.
+	var b := K.P({"fill": t.card.fill, "radius": 11, "border": Color(t.accent, 0.8), "bw": 1.2},
+		K.icon("pencil", t.accent, 11), [5, 5, 5, 5])
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hit := Control.new()
+	hit.name = "PictureBadge"
 	hit.custom_minimum_size = Vector2(40, 40) * K.S
 	hit.size = hit.custom_minimum_size
 	hit.position = Vector2(size - 29, size - 29) * K.S
 	b.position = Vector2(9, 9) * K.S
 	hit.add_child(b)
-	K.on_tap(hit, _menu)  # the full menu: Portrait row and art themes (the user's pick, B)
+	K.on_tap(hit, _portrait_menu)
 	hit.mouse_filter = Control.MOUSE_FILTER_STOP
 	holder.add_child(hit)
 	return holder
@@ -990,7 +1013,11 @@ func _portrait_menu() -> void:
 	if U.truthy(U.dg(ch, "identity").get("avatarUrl")):
 		rows.append(["Use D&D Beyond's picture", "The one on the character's D&D Beyond sheet", mode in ["own", "initials"], _portrait_mode.bind("", holder)])
 	rows.append(["Use the initials", "No picture", mode != "initials", _portrait_mode.bind("initials", holder)])
-	rows.append(["Ask the agent for a portrait", "Coming with the agent link", false, Callable()])
+	# The agent offers a picture with its set_portrait tool (core/agent_tools.gd), Yes or No in Ask:
+	# the row opens Ask with a first line typed, only when an agent is set up (#19, pick C; it was a
+	# greyed "Coming with the agent link"). A DM's profile has no portrait tool.
+	if AgentLink.set_up() and not load("res://core/table_net.gd").is_dm_profile(ch):
+		rows.append(["Ask the agent for a portrait", "Opens Ask: it finds one, you say Yes", true, func(): holder.queue_free(); _ask_portrait()])
 	for r in rows:
 		var on: bool = r[2]
 		var row := K.HB(10, [K.expand(K.VB(0, [K.L(r[0], t.fb, 16, t.text if on else t.text2), K.L(r[1], t.fb, 12, t.text2)])), K.center_v(K.icon("chevron", t.accent if on else Color(t.text2, 0.4), 14))])
@@ -999,15 +1026,26 @@ func _portrait_menu() -> void:
 			K.on_tap(p, r[3])
 		v.add_child(p)
 
-# Long press on an attack or a spell: put it on the rail's quick actions (tablet, sheet
-# folded), or take it off. Pinned ones come first there, before the most used.
+# Ask, with a first line in its box for the player to send or add to (what the picture should
+# show): nothing goes to the agent until they send it.
+func _ask_portrait() -> void:
+	_ask_open()
+	if not is_instance_valid(_chat) or not is_instance_valid(_chat.field):
+		return
+	var first := str(U.dg(ch, "identity").get("name", "")).split(" ")[0]
+	_chat.field.text = "Find a portrait for %s, a picture from the web that fits the sheet, and offer it to me." % (first if first != "" else "my character")
+	_chat.field.caret_column = _chat.field.text.length()
+
+# Long press on an attack or a spell: put it on the rail's quick actions (the sheet folded beside
+# the map: a tablet, a laptop, a phone on its side; "(tablet)" went, the UI audit's odd controls,
+# row 10), or take it off. Pinned ones come first there, before the most used.
 func _pin_menu(key: String, name: String) -> void:
 	var v := K.VB(10)
 	v.add_child(K.L(name, t.fh, 20, t.text))
 	var holder := _sheet(v)
 	var on := Play.is_pinned(ch, key)
 	var row := K.HB(10, [K.expand(K.VB(0, [K.L("Take it off the rail" if on else "Pin it to the rail", t.fb, 16, t.text),
-		K.L("The quick actions beside the map when the sheet is folded (tablet)", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
+		K.L("The quick actions beside the map when the sheet is folded", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
 		K.center_v(K.icon("chevron", t.accent, 14))])
 	var p := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, row, [12, 8, 10, 8])
 	K.on_tap(p, func():
@@ -1331,12 +1369,15 @@ func _chips() -> Control:
 	for c in chips:
 		var pc := K.P(t.chip, K.VB(0, [K.L(c[0], t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER), K.L(c[1], t.fn, 21, t.text, HORIZONTAL_ALIGNMENT_CENTER)]), [2, 7, 2, 7])
 		pc.add_child(K.corner_dot(Color(t.accent, 0.8)))
-		# Initiative and spell attack roll on a tap; every chip shows its breakdown when held
-		# (or right-clicked). The rest have nothing to roll, so a tap shows it too.
-		var show := _breakdown.bind(c[2], c[1], c[3])
+		# Initiative rolls on a tap; every chip shows its breakdown when held (or right-clicked). The
+		# rest have nothing to roll, so a tap shows it too. SPELL rolled a bare spell attack on a tap,
+		# tied to no spell (no slot, no damage, nothing sent), rarely the right tap: now its tap shows
+		# the breakdown too, with that roll as a button in it, for a spell the app doesn't know (the
+		# UI audit's odd controls, 2026-12-20: mockups/shots/app/ui-audit-odd-controls.jpg, row 5).
+		var more := [["Roll a spell attack anyway", _roll_check.bind("Spell attack", int(s.casting[0].attack), "attack")]] if c[0] == "SPELL" else []
+		var show := _breakdown.bind(c[2], c[1], c[3], more)
 		match c[0]:
 			"INIT": K.on_tap(pc, _roll_check.bind("Initiative", int(s.initiative.total), "init", "dex", {"adv": s.initiative.get("advFrom", [])}))  # Feral Instinct, Alert…: as the turn order's call rolls it
-			"SPELL": K.on_tap(pc, _roll_check.bind("Spell attack", int(s.casting[0].attack), "attack"))
 			_: K.on_tap(pc, show)
 		K.on_hold(pc, show)
 		if c[0] == "AC":
@@ -1392,7 +1433,11 @@ func _trackers_card() -> Control:
 		var col := K.VB(4, [K.L(str(tr.name).to_upper(), t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
 		if tr.max <= 8:
 			var r := 7.0 if tr.max <= 5 else 5.0
-			var p := K.pips(tr.max, left, on, on, r, "diamond" if tr.kind == "spell" else "circle")
+			# One shape per kind, everywhere (the UI audit's #22, pick B, 2026-12-20: mockups/shots/app/
+			# ui-audit-22-uses.jpg): diamonds for spells (slots, a spell's own uses, as on the Spells tab
+			# and an item's charges on Gear), circles for a feature's uses (here, the Features tab, the
+			# turn strip). The slots here were circles.
+			var p := K.pips(tr.max, left, on, on, r, "circle" if tr.kind == "resource" else "diamond")
 			p.gui_input.connect(_pip_input.bind(p, tr, r))
 			col.add_child(p)
 		else:
@@ -2198,7 +2243,9 @@ func conc_line_ui(size := 13.0, after := Callable()) -> Control:
 		row.add_child(chip.call("Damage", func():
 			await roll_later(_spell_at(str(cl.spell)))  # by its name on the tap: the list may have changed
 			then.call(), false))
-	row.add_child(chip.call("Drop", func():
+	# "End it", as everywhere else concentration ends (the UI audit's names, 2026-12-20: mockups/shots/
+	# app/ui-audit-names.jpg, row 6; it said Drop).
+	row.add_child(chip.call("End it", func():
 		_status_set("conc", "")
 		then.call(), false))
 	return row
@@ -2645,7 +2692,8 @@ func _sheet(content: Control) -> Control:
 	tw.tween_property(dim, "modulate:a", 1.0, 0.15)
 	return dim
 
-func _breakdown(title: String, total: String, parts: Array) -> void:
+# `more`: [[words, fn]], buttons under the parts; a tap closes the breakdown first.
+func _breakdown(title: String, total: String, parts: Array, more := []) -> void:
 	var v := K.VB(8)
 	v.add_child(K.HB(8, [K.expand(K.L(title, t.fh, 20, t.text)), K.L(total, t.fn, 30, t.accent)]))
 	v.add_child(K.line(Color(t.accent, 0.35)))
@@ -2657,7 +2705,13 @@ func _breakdown(title: String, total: String, parts: Array) -> void:
 		v.add_child(K.HB(8, [K.expand(K.L(str(p.get("label", "")), t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})), K.L(txt, t.fn, 16, t.text)]))
 	if parts.is_empty():
 		v.add_child(K.L("No parts recorded for this number.", t.fb, 14, t.text2))
-	_sheet(v)
+	var holder := _sheet(v)
+	for m in more:
+		var fn: Callable = m[1]
+		v.add_child(K.gap(2))
+		v.add_child(_button(str(m[0]), t.chip, t.accent, func():
+			holder.queue_free()
+			fn.call()))
 
 func _ability_breakdown(a: String) -> void:
 	var ab: Dictionary = s.abilities[a]
@@ -2908,12 +2962,16 @@ func _menu() -> void:
 		K.on_tap(rp, func(): holder.queue_free(); refresh_requested.emit(ch))
 		v.add_child(rp)
 	# A battle map from a photo of the table's map (the players photograph it at the end of a session).
-	var mrow := K.HB(12, [K.center(K.icon("hex", t.accent, 22)),
-		K.expand(K.VB(0, [K.L("Map from a photo", t.fb, 17, t.text), K.L("Take or choose a photo of the table's map, then straighten it", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
-		K.center_v(K.icon("chevron", t.accent, 14))])
-	var mp := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, mrow, [10, 8, 10, 8])
-	K.on_tap(mp, func(): holder.queue_free(); _open_map_photo())
-	v.add_child(mp)
+	# Beside the map (the table view: a tablet, a laptop, a phone on its side) it's the map's own,
+	# its first-open button and Maps ▾, so not here (the UI audit's odd controls, 2026-12-20: mockups/
+	# shots/app/ui-audit-odd-controls.jpg, row 7). An upright phone has no map of its own to have it.
+	if table_button:
+		var mrow := K.HB(12, [K.center(K.icon("hex", t.accent, 22)),
+			K.expand(K.VB(0, [K.L("Map from a photo", t.fb, 17, t.text), K.L("Take or choose a photo of the table's map, then straighten it", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
+			K.center_v(K.icon("chevron", t.accent, 14))])
+		var mp := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, mrow, [10, 8, 10, 8])
+		K.on_tap(mp, func(): holder.queue_free(); _open_map_photo())
+		v.add_child(mp)
 	v.add_child(K.gap(2))
 	v.add_child(K.L("Art theme for this character", t.fh, 20, t.text))
 	for id in Themes.IDS:
@@ -3392,7 +3450,9 @@ func _spell_open(i: int) -> Control:
 	# A mark spell you concentrate on: who it's on, and Move the mark (when it drops: a bonus action).
 	if "mark" in SrdSpells.tags(ch, str(sp.name)) and Play.concentration(ch) == str(sp.name):
 		var mk := SrdSpells.mark_of(ch, str(sp.name))
-		var mv := K.P({"fill": Color(0, 0, 0, 0), "radius": 12, "border": t.accent, "bw": 1.2}, K.L("Move the mark" if not mk.is_empty() else "Pick who it's on", t.fb, 14, t.accent), [10, 6, 10, 6])
+		# "Mark someone", as the concentration line says it (the UI audit's names, row 7; it said
+		# "Pick who it's on").
+		var mv := K.P({"fill": Color(0, 0, 0, 0), "radius": 12, "border": t.accent, "bw": 1.2}, K.L("Move the mark" if not mk.is_empty() else "Mark someone", t.fb, 14, t.accent), [10, 6, 10, 6])
 		K.on_tap(mv, move_mark)
 		v.add_child(K.HB(10, [K.expand(K.L(("Marked: " + str(mk.name)) if not mk.is_empty() else "Nobody marked yet", t.fb, 14, t.text)), K.center_v(mv)]))
 	var srd := str(ch.spells[i].get("srd", "-"))
@@ -4832,7 +4892,7 @@ func _passive_chips() -> Control:
 		hb.add_child(K.expand(c))
 	return hb
 
-# Features (the user's pick, B): limited uses pinned on top with their diamonds, then a card
+# Features (the user's pick, B): limited uses pinned on top with their circles, then a card
 # per species, class (all levels together) and background, each feature with a few lines.
 func _page_features(page: VBoxContainer) -> void:
 	var used := []
@@ -4885,11 +4945,13 @@ func _feat_groups() -> Array:
 		out.append([k, by[k]])
 	return out
 
-# The uses of a feature that has a tracker (Arcane Recovery): tappable diamonds and "0/1 long".
+# The uses of a feature that has a tracker (Arcane Recovery): tappable circles and "0/1 long".
+# Circles in the feature's colour, as on the Sheet tab (#22, pick B; they were gold diamonds, the
+# spells' shape).
 func _feat_uses(f: Dictionary) -> Control:
 	for tr in Play.trackers(ch):
 		if tr.kind == "resource" and tr.name == str(f.name):
-			var p := K.pips(tr.max, tr.max - tr.used, t.accent, Color(t.accent, 0.7), 6.0, "diamond")
+			var p := K.pips(tr.max, tr.max - tr.used, t.success, t.success, 6.0, "circle")
 			p.gui_input.connect(_pip_input.bind(p, tr, 6.0))
 			return K.HB(6, [K.center_v(p), K.center_v(K.L("%d/%d %s" % [tr.max - tr.used, tr.max, tr.reset], t.fn, 12, t.text2))])
 	return null
@@ -5654,7 +5716,10 @@ func _item_build(v: VBoxContainer) -> void:
 				if not oil:
 					K.on_hold(dl, _just_switch.bind(str(it.name), drink_free, "Just drink it"))
 				row.add_child(dl)
-			row.add_child(_small_btn("Use one", _use_item.bind(false)))
+			# Beside Drink or Apply, "Use one" (spend one, no roll) wasn't explained (the UI audit's odd
+			# controls, 2026-12-20: ui-audit-odd-controls.jpg, row 9). Alone (a ration), it says enough.
+			var beside: bool = use.get("kind", "") == "heal" or ItemPlay.lasts(it)
+			row.add_child(_small_btn("Mark one used" if beside else "Use one", _use_item.bind(false)))
 		v.add_child(row)
 	# Its spells (core/item_spells.gd): cast from here outside a fight too (in one, the turn's Cast a
 	# spell and Use an object list them).
@@ -6093,7 +6158,11 @@ func _pill_rest(low := false) -> Vector2:
 	var nav_top := size.y / K.S - 58.0
 	var nav_h := 58.0
 	# The tab row is always at the bottom: measure from there (its position can lag a resize).
-	if is_instance_valid(_nav) and _nav.size.y > 0.0:
+	if hide_nav:  # no tab row (the tablet's rail has the tabs): just above the bottom, and no lower
+		nav_h = 0.0
+		nav_top = size.y / K.S
+		low = false
+	elif is_instance_valid(_nav) and _nav.size.y > 0.0:
 		nav_h = _nav.size.y / K.S + 1.0
 		nav_top = size.y / K.S - nav_h
 	var y := nav_top + (nav_h - PILL.y) / 2.0 if low else nav_top - PILL.y - 10.0
@@ -6126,7 +6195,7 @@ func _pill_input(ev: InputEvent) -> void:
 				tw.tween_property(_pill, "position", _pill_rest(_pill_low), 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 			elif _pill_down != Vector2.INF and ev.global_position.distance_to(_pill_down) < 12 * K.S:
 				# Over the tab row (or just back from it), a tap was meant for the tab under it.
-				if _pill_low or Time.get_ticks_msec() - _pill_up_ms < 300:
+				if (_pill_low or Time.get_ticks_msec() - _pill_up_ms < 300) and not hide_nav:
 					_tap_tab_at(ev.global_position)
 				else:
 					_ask_open()

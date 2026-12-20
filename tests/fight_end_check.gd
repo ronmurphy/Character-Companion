@@ -261,7 +261,7 @@ func _run() -> void:
 		eq("its history line", load("res://ui/combat_log.gd").words(lines[0], t).slice(0, 2),
 			["%s casts Spirit Guardians" % me_name, "its damage (3d8 radiant) comes later: %s rolls it when it's needed and reports it to the DM" % me_name])
 	var cl = sh.conc_line_ui()
-	eq("the concentration line: Damage and Drop", cl.find_children("*", "Label", true, false).map(func(l): return str(l.text)).filter(func(x): return x in ["Damage", "Drop"]) if cl != null else [], ["Damage", "Drop"])
+	eq("the concentration line: Damage and End it (it said Drop)", cl.find_children("*", "Label", true, false).map(func(l): return str(l.text)).filter(func(x): return x in ["Damage", "End it", "Drop"]) if cl != null else [], ["Damage", "End it"])
 	if cl != null:
 		cl.free()
 	# Damage for several at once (the review, 2026-12-09): the creatures on the map only, ticked.
@@ -402,10 +402,44 @@ func _run() -> void:
 	eq("asked once: the question shows, the mark is gone", [sh2.find_child("AskPicture", true, false) != null, nopic.display.has("askPicture")], [true, false])
 	var addp: Control = sh2.find_child("AddPicture", true, false)
 	eq("Add a picture beside the name (the header no taller)", [addp != null, _texts(addp.get_parent().get_parent()).has(str(nopic.identity.name)) if addp != null else false], [true, true])
+	# The UI audit's #19, pick C (2026-12-20: mockups/shots/app/ui-audit-19-picture.jpg): no picture
+	# yet, the pill only (no + badge); with one, a pencil that opens Portrait at once (not the whole
+	# name menu); the Ask row only with an agent set up, and it opens Ask with a first line typed.
+	eq("#19: no picture yet, no badge on the portrait", sh2.find_child("PictureBadge", true, false) == null, true)
 	nopic.display["portrait"] = "initials"
 	sh2.rebuild()
 	await frames(2)
 	eq("initials chosen on purpose: no Add a picture", sh2.find_child("AddPicture", true, false) == null, true)
+	var badge: Control = sh2.find_child("PictureBadge", true, false)
+	eq("#19: a picture (the initials on purpose): the pencil", badge != null, true)
+	if badge != null:
+		_tap(badge)
+		await frames(2)
+		var pt := _texts(root)
+		eq("#19: the pencil opens Portrait, not the name menu", [pt.has("Choose a picture"), pt.has("Use the initials"), pt.has("Art theme for this character")], [true, true, false])
+		eq("#19: no agent set up: no Ask row, no dead row", [pt.has("Ask the agent for a portrait"), pt.has("Coming with the agent link")], [false, false])
+		_tap_text(root, "Use the initials")  # closes it (already the initials)
+		await frames(2)
+		var APrefs = load("res://core/agent_prefs.gd")
+		APrefs.set_values({"kind": "relay", "relay_host": "127.0.0.1:1"})  # the check's own agent.cfg (CC_AGENT_CFG)
+		_tap(sh2.find_child("PictureBadge", true, false))
+		await frames(2)
+		eq("#19: an agent set up: the Ask row", _tap_text(root, "Ask the agent for a portrait"), true)
+		await frames(3)
+		var chat = sh2._chat
+		eq("#19: Ask opens with the portrait line typed, nothing sent", [is_instance_valid(chat), str(chat.field.text).contains("portrait") if is_instance_valid(chat) else false,
+			chat.desk().messages.filter(func(m): return str(m.get("who", "")) == "me").size() if is_instance_valid(chat) else -1], [true, true, 0])
+		sh2.ask_close()
+		APrefs.set_values({"kind": "none", "relay_host": ""})
+		await frames(2)
+	# The UI audit's #20, pick C (2026-12-20: mockups/shots/app/ui-audit-20-back.jpg): a ‹ left of the
+	# portrait goes back to the list.
+	var back20: Control = sh2.find_child("BackToList", true, false)
+	var went20: Array = []
+	sh2.back_requested.connect(func(): went20.append(1))
+	if back20 != null:
+		_tap(back20)
+	eq("#20: the ‹ left of the portrait goes back to the list", [back20 != null, went20.size(), back20.get_parent().get_child(1) is Control and back20.get_index() == 0 if back20 != null else false], [true, 1, true])
 	sh2.queue_free()
 	# A character from before the question (no mark): asked on its first open in the app (a sheet
 	# with storage), once; the table view's second sheet doesn't ask again.
