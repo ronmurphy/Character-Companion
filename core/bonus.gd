@@ -43,6 +43,15 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 	for tr in Play.trackers(ch):
 		if tr.kind == "resource":
 			res[str(tr.name)] = tr
+	# 2024's Monk has the three under one feature, Monk's Focus (SRD 5.2: "Flurry of Blows. You can
+	# expend 1 Focus Point…"): its rows by their names, and no plain row of its own (Duet's SRD gaps,
+	# 2026-12-20, #17).
+	for mf in ["Monk's Focus", "Monk’s Focus"]:
+		if feats.has(mf):
+			for k in ["Flurry of Blows", "Patient Defense", "Step of the Wind"]:
+				if not feats.has(k):
+					feats[k] = {"name": k}
+			seen[mf] = true
 	# Known features first, in a steady order.
 	for n in KNOWN:
 		if feats.has(n) or res.has(n):
@@ -193,7 +202,7 @@ static func _uses(tr: Dictionary) -> Dictionary:
 static func _ki(res: Dictionary) -> Dictionary:
 	for n in res:
 		var l := str(n).to_lower()
-		if l == "ki" or l.begins_with("ki ") or l.contains("focus point"):
+		if l == "ki" or l.begins_with("ki ") or l.contains("focus point") or l.begins_with("monk's focus") or l.begins_with("monk’s focus"):
 			return res[n]
 	return {}
 

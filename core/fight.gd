@@ -534,12 +534,14 @@ static func spell_block(year: String, done: Array, sp: Dictionary) -> String:
 	return ""
 
 # What a character may do on a turn, from the sheet: attacks per Attack action (Extra Attack),
-# speeds. {attacks, walk, fly, swim, climb, surge: Action Surge, cunning: Cunning Action}. The
+# speeds. {attacks, walk, fly, swim, climb, surge: Action Surge, cunning: Cunning Action, horde:
+# Horde Breaker's one more weapon attack a turn}. The
 # bonus actions are core/bonus.gd's.
 static func turn_kit(ch: Dictionary, computed: Dictionary) -> Dictionary:
 	var attacks := 1
 	var surge := false
 	var cunning := false
+	var horde := false
 	for f in ch.get("features", []):
 		if not (f is Dictionary):
 			continue
@@ -551,10 +553,23 @@ static func turn_kit(ch: Dictionary, computed: Dictionary) -> Dictionary:
 			# 2024's Fighter at 11 and 20 (SRD 5.2): three and four attacks (Duet's night list, 2026-12-19:
 			# a level 11 fighter got two).
 			attacks = maxi(attacks, 3 if n.begins_with("Two") else 4)
+		elif n.contains("Thirsting Blade") or n.contains("Devouring Blade"):
+			# The pact weapon twice whenever you take the Attack action (SRD 5.1); 2024: Extra Attack
+			# with it, two extra with Devouring Blade (Duet's SRD gaps, 2026-12-20, #3d). Any weapon
+			# here: the app doesn't know which one is the pact weapon.
+			attacks = maxi(attacks, 3 if n.contains("Devouring Blade") else 2)
+		elif n.contains("Horde Breaker"):
+			horde = true
 		elif n == "Action Surge":
 			surge = true
 		elif n == "Cunning Action":
 			cunning = true
+	# A beast's shape (Wild Shape): its Multiattack (Duet's SRD gaps, 2026-12-20, #3c: a bear's bite
+	# and claws were refused, "Your attack is used").
+	var shp = ch.get("state", {}).get("shape") if ch.get("state") is Dictionary else null
+	if shp is Dictionary and str(shp.get("key", "")) != "":
+		var M = load("res://core/monsters.gd")
+		attacks = maxi(attacks, int(M.attacks_per_turn(M.stats(str(shp.key), str(shp.get("rules", ""))))))
 	var sp := {"walk": 30, "fly": 0, "swim": 0, "climb": 0}
 	var walk_set := false
 	for s in computed.get("speeds", []):
@@ -564,7 +579,7 @@ static func turn_kit(ch: Dictionary, computed: Dictionary) -> Dictionary:
 				walk_set = true
 	if not walk_set:
 		sp.walk = 30
-	return {"attacks": attacks, "walk": sp.walk, "fly": sp.fly, "swim": sp.swim, "climb": sp.climb, "surge": surge, "cunning": cunning}
+	return {"attacks": attacks, "walk": sp.walk, "fly": sp.fly, "swim": sp.swim, "climb": sp.climb, "surge": surge, "cunning": cunning, "horde": horde}
 
 # The free square beside goal (a token's rect) nearest to near: where a summoned weapon appears
 # (beside its target, else beside its caster). others: every token's rect; cols / rows: the map's

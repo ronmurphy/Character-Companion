@@ -1236,7 +1236,7 @@ func _turn_strip(narrow: bool) -> Control:
 		act_sub = K.HB(6, [K.L("%d attack%s" % [attacks, "" if attacks == 1 else "s"], t.fb, 15, t.text), K.center_v(K.pips(attacks, attacks - mini(used, attacks), t.accent, Color(t.text2, 0.5), 5.0))])
 	# Used up: no swing left (Haste's and the DM's extra ones count; Antigravity's review, 2026-12-16)
 	# or the turn's actions all taken by something else.
-	var extra: int = net.more_attacks() + (1 if tu.get("hasteAtk", false) else 0) + int(tu.get("flurry", 0))
+	var extra: int = net.more_attacks() + net.own_more() + (1 if tu.get("hasteAtk", false) else 0) + int(tu.get("flurry", 0))
 	var all_used: bool = by_cantrip or (used >= attacks + extra) or (net.attack_acts(tu) == 0 and used >= extra)
 	# Incapacitated, or Stunned, Paralyzed, Petrified, Unconscious (core/play.gd cant_act): no
 	# action, bonus action or reaction; each tile says why. Moving is the Move tile's own rule.
@@ -2116,9 +2116,9 @@ func _bonus_opts() -> Array:
 		elif str(e.kind) == "offhand" and not tu.is_empty() and int(tu.get("attacks", 0)) <= int(tu.get("cantrip_took", 0)):
 			# Only a cantrip rolled: that isn't the Attack action (core/table_net.gd _cantrip_block).
 			e.note = "Attack with a weapon first: a cantrip isn't the Attack action"
-		elif str(e.name) == "Flurry of Blows" and Bonus.rules(ch) != "2024" and not tu.is_empty() and int(tu.get("attacks", 0)) <= int(tu.get("cantrip_took", 0)):
-			# 2014: "Immediately after you take the Attack action" (SRD 5.1; Codex's review, 2026-12-17).
-			# 2024's needs no Attack action first (SRD 5.2).
+		elif (str(e.name) == "Flurry of Blows" or str(e.name).begins_with("Martial Arts")) and Bonus.rules(ch) != "2024" and not tu.is_empty() and int(tu.get("attacks", 0)) <= int(tu.get("cantrip_took", 0)):
+			# 2014: "Immediately after you take the Attack action" (SRD 5.1; Codex's review, 2026-12-17);
+			# Martial Arts' strike too ("When you use the Attack action…"). 2024's need no Attack action first (SRD 5.2).
 			e.note = "Attack first: it comes right after your Attack action"
 	return opts
 
@@ -2598,10 +2598,14 @@ func _bonus_mark(kind: String, what: String) -> void:
 	net.turn_use(kind, ("Bonus: " + what) if kind == "bonus" else what)
 	if kind == "bonus":
 		tu_set_by(what)
-	if what.begins_with("Flurry of Blows"):
+	# A bonus action that brings its own strikes, past the Attack action's (core/table_net.gd
+	# act_block): Flurry of Blows' two; Martial Arts' one unarmed strike, and 2014 Frenzy's one melee
+	# attack while raging (Duet's SRD gaps, 2026-12-20, #3a and #3e: "Both attacks used").
+	var strikes := 2 if what.begins_with("Flurry of Blows") else (1 if what.begins_with("Martial Arts") or (what.begins_with("Frenzy") and Bonus.rules(ch) != "2024" and Effects.is_on(ch, "Rage")) else 0)
+	if strikes > 0:
 		var tu: Dictionary = net.my_turn()
 		if not tu.is_empty():
-			tu["flurry"] = 2  # its two unarmed strikes, past the Attack action's (core/table_net.gd act_block)
+			tu["flurry"] = strikes
 			tu["flurry_at"] = int(tu.get("attacks", 0))  # the strikes after it are its own (main_swings)
 
 func _bonus_saved() -> void:

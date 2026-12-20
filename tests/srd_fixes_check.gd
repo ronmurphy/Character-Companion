@@ -369,6 +369,66 @@ func _run() -> void:
 	tui3.set_character(mk24, "obsidian")
 	var fl24: Array = tui3._bonus_opts().filter(func(e): return str(e.name) == "Flurry of Blows")
 	ok("2024 Flurry first: no note, no \"after the Attack action\"", fl24.size() == 1 and str(fl24[0].get("note", "")) == "" and not str(fl24[0].line).contains("Attack action"), fl24)
+	# --- Duet's SRD gaps, 2026-12-20, #3 and #17: the other extra attacks ---
+	# 3a: Martial Arts' bonus unarmed strike (2014 after the Attack action, "Attack first" before it).
+	var ma14 := _pc("2014", "Monk", 5, {"features": [{"name": "Extra Attack"}, {"name": "Martial Arts", "description": "When you use the Attack action with an unarmed strike or a monk weapon on your turn, you can make one unarmed strike as a bonus action."}]})
+	rnet.ch = ma14
+	rnet.turn = {}
+	rnet.my_turn()
+	tui3.set_character(ma14, "obsidian")
+	var maro: Array = tui3._bonus_opts().filter(func(e): return str(e.name) == "Martial Arts")
+	ok("#3a: 2014 Martial Arts before the Attack action: \"Attack first\"", maro.size() == 1 and str(maro[0].get("note", "")).begins_with("Attack first"), maro)
+	rnet.turn["attacks"] = 2
+	tui3._bonus_mark("bonus", "Martial Arts")
+	ok("#3a: both attacks made, then Martial Arts: one unarmed strike more", rnet.act_block("attack") == "", rnet.act_block("attack"))
+	rnet.turn["attacks"] = 3
+	ok("#3a: …and then no more", rnet.act_block("attack") != "", rnet.act_block("attack"))
+	# 3e: 2014 Frenzy's melee attack, while raging only.
+	var fz := _pc("2014", "Barbarian", 5, {"features": [{"name": "Extra Attack"}, {"name": "Frenzy"}]})
+	rnet.ch = fz
+	rnet.turn = {}
+	rnet.my_turn()
+	tui3.set_character(fz, "obsidian")
+	rnet.turn["attacks"] = 2
+	tui3._bonus_mark("bonus", "Frenzy")
+	ok("#3e: Frenzy not raging: no attack more", rnet.act_block("attack") != "", rnet.act_block("attack"))
+	rnet.turn = {}
+	rnet.my_turn()
+	fz.state["effects"] = ["Rage"]
+	rnet.turn["attacks"] = 2
+	tui3._bonus_mark("bonus", "Frenzy")
+	ok("#3e: raging, Frenzy: one melee attack more", rnet.act_block("attack") == "", rnet.act_block("attack"))
+	# 3b: Horde Breaker, one more weapon attack a turn.
+	var hb := _pc("2014", "Ranger", 5, {"features": [{"name": "Extra Attack"}, {"name": "Horde Breaker"}]})
+	rnet.ch = hb
+	rnet.turn = {}
+	rnet.my_turn()
+	rnet.turn["attacks"] = 2
+	ok("#3b: Horde Breaker: a third weapon attack after Extra Attack's two", rnet.act_block("attack") == "", rnet.act_block("attack"))
+	rnet.turn["attacks"] = 3
+	ok("#3b: …not a fourth", rnet.act_block("attack") != "", rnet.act_block("attack"))
+	# 3d: Thirsting Blade, Devouring Blade.
+	ok("#3d: Thirsting Blade two attacks, Devouring Blade three", [Fight.turn_kit({"features": [{"name": "Thirsting Blade"}]}, {}).attacks, Fight.turn_kit({"features": [{"name": "Thirsting Blade"}, {"name": "Devouring Blade"}]}, {}).attacks] == [2, 3])
+	# 3c: a beast's Multiattack in Wild Shape; the kit made anew when the shape changes.
+	var bd := _pc("2014", "Druid", 4, {})
+	rnet.ch = bd
+	rnet.turn = {}
+	rnet.my_turn()
+	rnet.turn["attacks"] = 1
+	ok("#3c: a druid, one attack made: no second", rnet.act_block("attack") != "", rnet.act_block("attack"))
+	bd.state["shape"] = {"key": "black-bear", "name": "Black Bear", "temp": 0, "rules": "2014"}
+	ok("#3c: …as a black bear (bite and claws): a second", Fight.turn_kit(bd, {}).attacks == 2 and rnet.act_block("attack") == "", [Fight.turn_kit(bd, {}).attacks, rnet.act_block("attack")])
+	bd.state.erase("shape")
+	# 17: 2024's Monk's Focus: the three rows by name, its counter for their points, no plain row.
+	var mfc := _pc("2024", "Monk", 2, {"features": [{"name": "Monk's Focus", "description": "Flurry of Blows. You can expend 1 Focus Point to make two Unarmed Strikes as a Bonus Action."}],
+		"resources": [{"name": "Monk's Focus", "max": 2, "used": 0, "reset": "short"}]})
+	rnet.ch = mfc
+	rnet.turn = {}
+	rnet.my_turn()
+	tui3.set_character(mfc, "obsidian")
+	var mfo: Array = tui3._bonus_opts().map(func(e): return [str(e.name), int(e.get("uses", {}).get("left", -1)) if e.get("uses") is Dictionary else -1])
+	ok("#17: 2024 Monk's Focus: Flurry of Blows, Patient Defense, Step of the Wind, each with its 2 points; no Monk's Focus row",
+		mfo.filter(func(x): return x[0] in ["Flurry of Blows", "Patient Defense", "Step of the Wind"] and x[1] == 2).size() == 3 and not mfo.any(func(x): return x[0] == "Monk's Focus"), mfo)
 	tui3.queue_free()
 	# Action Surge spends its use; none left: no chip.
 	var fi := _pc("2014", "Fighter", 2, {"features": [{"name": "Action Surge"}], "resources": [{"name": "Action Surge", "max": 1, "used": 0, "reset": "short"}]})

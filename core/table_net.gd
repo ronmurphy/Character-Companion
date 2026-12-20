@@ -2599,7 +2599,7 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 	var used := int(tu.get("attacks", 0))
 	# Haste's one attack (ui/turn_ui.gd); Flurry of Blows' two unarmed strikes, the bonus action's own
 	# (Duet's classes check, 2026-12-17: the ki was spent, then "Both attacks used").
-	var more := more_attacks() + (1 if tu.get("hasteAtk", false) else 0) + int(tu.get("flurry", 0))
+	var more := more_attacks() + own_more() + (1 if tu.get("hasteAtk", false) else 0) + int(tu.get("flurry", 0))
 	var acts := attack_acts(tu)
 	var allowed := attacks_allowed() if n <= 0 else n * acts + more
 	var surge: bool = tu.get("surge", false)
@@ -2724,17 +2724,27 @@ func cantrip_used(a: Dictionary, beams: int) -> void:
 
 # Attacks this turn: Extra Attack's, doubled by Action Surge, plus the DM's.
 func attacks_allowed() -> int:
-	# Kept for the character as it is: a level up (Extra Attack at 5) or a feature added makes it anew.
+	return int(_kit().attacks) * attack_acts(turn) + more_attacks() + own_more() + (1 if turn.get("hasteAtk", false) else 0) + int(turn.get("flurry", 0))
+
+# The sheet's turn kit (core/fight.gd turn_kit), kept for the character as it is: a level up (Extra
+# Attack at 5), a feature added or a beast's shape (its Multiattack) makes it anew.
+func _kit() -> Dictionary:
 	var id := ""
 	if ch is Dictionary:
 		var lv := 0
 		for c in (ch.get("classes", []) if ch.get("classes") is Array else []):
 			lv += int(c.get("level", 0)) if c is Dictionary else 0
-		id = "%s|%d|%d" % [str(ch.get("id", "")), (ch.features as Array).size() if ch.get("features") is Array else 0, lv]
+		var shp = ch.get("state", {}).get("shape") if ch.get("state") is Dictionary else null
+		id = "%s|%d|%d|%s" % [str(ch.get("id", "")), (ch.features as Array).size() if ch.get("features") is Array else 0, lv, str(shp.get("key", "")) if shp is Dictionary else ""]
 	if _act_kit.is_empty() or _act_kit_for != id:
 		_act_kit = Fight.turn_kit(ch, load("res://core/engine.gd").compute(ch)) if ch is Dictionary and not ch.is_empty() else Fight.turn_kit({}, {})
 		_act_kit_for = id
-	return int(_act_kit.attacks) * attack_acts(turn) + more_attacks() + (1 if turn.get("hasteAtk", false) else 0) + int(turn.get("flurry", 0))
+	return _act_kit
+
+# One more weapon attack a turn from the sheet: the Hunter's Horde Breaker (at another creature
+# within 5 ft of the first: the player's call). Duet's SRD gaps, 2026-12-20, #3b.
+func own_more() -> int:
+	return 1 if _kit().get("horde", false) else 0
 
 # The DM's +1 attacks for this player's turn now.
 func more_attacks() -> int:
