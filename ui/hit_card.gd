@@ -440,6 +440,9 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) ->
 		if conds.size():
 			s["cond"] = conds.slice(0, 3)
 			s["cond_by"] = {"dev": str(r.get("dev", "")), "spell": str(r.get("attack", "")).substr(0, 60)} if r.get("conc", false) == true else {}
+			# A spell with no concentration to end it (2024 Color Spray): off after its own turns, else it
+			# stayed until the DM took it off (Duet's SRD gaps, 2026-12-20, #1).
+			s["cond_left"] = clampi(int(r.get("cond_left", -1)), 1, 100) if int(r.get("cond_left", -1)) > 0 else -1
 			s.how = str(s.how) + " · if it fails: %s" % " and ".join(s.cond).to_lower()
 			if str(r.get("cond_note", "")) != "":
 				s.note = str(r.cond_note).substr(0, 200)
@@ -521,7 +524,7 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 		return  # no fight: no turn order to put it in (the card says so)
 	var by: Dictionary = s.get("cond_by", {}) if s.get("cond_by") is Dictionary else {}
 	for n in s.cond:
-		var op := {"op": "cond", "id": str(s.id), "n": str(n), "on": on, "left": -1}
+		var op := {"op": "cond", "id": str(s.id), "n": str(n), "on": on, "left": int(s.get("cond_left", -1)) if on else -1}
 		if on and not by.is_empty():
 			op["by"] = str(by.get("dev", ""))
 			op["spell"] = str(by.get("spell", ""))

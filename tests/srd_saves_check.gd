@@ -1,0 +1,141 @@
+# The saves and rules Duet's SRD gap list found wrong (2026-12-20, docs/srd-gaps-2026-12-20.md):
+# #1 save-only debuff spells send their condition to the DM, by rules year; each check here fails
+# without its fix. No character file needed: each sheet is built in code.
+# Run through tests/all.sh (srd_saves), in its own HOME.
+extends SceneTree
+
+const Play := preload("res://core/play.gd")
+const Rules := preload("res://core/engine.gd")
+const InApp := preload("res://core/in_app.gd")
+const Fight := preload("res://core/fight.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
+const U := preload("res://core/util.gd")
+
+var fails := 0
+
+func ok(what: String, good: bool, got = "") -> void:
+	print(("PASS " if good else "FAIL ") + what + ("" if good else "  got: " + str(got)))
+	if not good:
+		fails += 1
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _frames(n := 4) -> void:
+	for i in n:
+		await process_frame
+
+static func _pc(year: String, cls := "Fighter", level := 5, more := {}) -> Dictionary:
+	var ch := {"id": "pc" + year + cls, "meta": {"rules": year}, "identity": {"name": "Wren"}, "classes": [{"name": cls, "level": level, "hitDie": 10, "hitDiceUsed": 0}],
+		"abilities": {"str": {"base": 16}, "dex": {"base": 12}, "con": {"base": 14}, "int": {"base": 10}, "wis": {"base": 10}, "cha": {"base": 10}},
+		"items": [], "spells": [], "features": [], "modifiers": [], "hp": {"base": 44}, "speeds": {"walk": 30}, "state": {}}
+	ch.merge(more, true)
+	return ch
+
+# What a guest's net sent: the messages of kind t ("attack": each r; "fight_op": each op).
+static func _sent(net, t: String) -> Array:
+	return net._out.map(func(b): return JSON.parse_string((b as PackedByteArray).get_string_from_utf8()) if b is PackedByteArray else b) \
+		.filter(func(m): return m is Dictionary and (m.get("m") is Dictionary and str(m.m.get("t", "")) == t or str(m.get("t", "")) == t)) \
+		.map(func(m): return (m.m.r if t == "attack" else m.m) if m.get("m") is Dictionary else (m.op if t == "fight_op" else m))
+
+func _run() -> void:
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.save_cb = func(): pass
+
+	# --- #1: a save-only debuff spell sends its condition to the DM's card, by the caster's year ---
+	var sc := func(n: String, y: String) -> Array: return InApp.save_cond_of(n, y).get("cond", [])
+	ok("Hypnotic Pattern, both years: Charmed and Incapacitated", sc.call("Hypnotic Pattern", "2014") == ["Charmed", "Incapacitated"] and sc.call("Hypnotic Pattern", "2024") == ["Charmed", "Incapacitated"],
+		[sc.call("Hypnotic Pattern", "2014"), sc.call("Hypnotic Pattern", "2024")])
+	for y in ["2014", "2024"]:
+		ok("%s Fear: Frightened; Entangle and Web: Restrained; Banishment: Incapacitated" % y, sc.call("Fear", y) == ["Frightened"] and sc.call("Entangle", y) == ["Restrained"]
+			and sc.call("Web", y) == ["Restrained"] and sc.call("Banishment", y) == ["Incapacitated"], [sc.call("Fear", y), sc.call("Entangle", y), sc.call("Web", y), sc.call("Banishment", y)])
+	ok("Sleep and Color Spray: nothing in 2014 (a pool of hit points, no save)", InApp.save_cond_of("Sleep", "2014").is_empty() and InApp.save_cond_of("Color Spray", "2014").is_empty(),
+		[InApp.save_cond_of("Sleep", "2014"), InApp.save_cond_of("Color Spray", "2014")])
+	ok("…2024 Sleep: Incapacitated; 2024 Color Spray: Blinded for its next turn", sc.call("Sleep", "2024") == ["Incapacitated"] and sc.call("Color Spray", "2024") == ["Blinded"]
+		and int(InApp.save_cond_of("Color Spray", "2024").get("turns", 0)) == 1, [InApp.save_cond_of("Sleep", "2024"), InApp.save_cond_of("Color Spray", "2024")])
+	ok("Stinking Cloud: 2024 only (Poisoned); 2014's takes the action, no condition", InApp.save_cond_of("Stinking Cloud", "2014").is_empty() and sc.call("Stinking Cloud", "2024") == ["Poisoned"],
+		[InApp.save_cond_of("Stinking Cloud", "2014"), InApp.save_cond_of("Stinking Cloud", "2024")])
+	ok("Hold Person keeps its Paralyzed in both years", sc.call("Hold Person", "2014") == ["Paralyzed"] and sc.call("Hold Person", "2024") == ["Paralyzed"])
+	ok("a 2024 note over the 2014 one (Entangle: Strength (Athletics))", str(InApp.save_cond_of("Entangle", "2024").get("note", "")).contains("Athletics")
+		and not str(InApp.save_cond_of("Entangle", "2014").get("note", "")).contains("Athletics"))
+	# Cast from the sheet at a table (a guest, out of a fight, aimed at a bandit): the DM's card gets the save.
+	var Sub := GDScript.new()
+	Sub.source_code = "extends \"res://ui/sheet.gd\"\nvar aims := []\nfunc _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:\n\taims.append([what, reach_ft])\n\treturn \"\"\n" \
+		+ "func _area_wanted() -> bool:\n\treturn false\n"
+	Sub.reload()
+	var debuffs := ["Hypnotic Pattern", "Fear", "Web", "Sleep", "Color Spray", "Stinking Cloud", "Banishment", "Entangle"]
+	for y in ["2014", "2024"]:
+		# The free rules' own spells of that year (range, level, save, concentration), the wizard's.
+		var wz := _pc(y, "Wizard", 7, {"spells": debuffs.map(func(n): return SrdSpells.find(n, y).duplicate(true).merged({"source": "Wizard", "prepared": true}, true)),
+			"spellSlots": {"standard": [{"level": 1, "max": 9, "used": 0}, {"level": 2, "max": 9, "used": 0}, {"level": 3, "max": 9, "used": 0}, {"level": 4, "max": 9, "used": 0}]}})
+		wz["maps"] = [{"map": "user://t.jpg", "table": true, "tokens": [{"id": "me1", "name": "Wren", "me": true, "c": 1, "r": 1, "target": "b1"},
+			{"id": "b1", "name": "Sorrel", "art": "bandit", "c": 4, "r": 1, "hp": 30}]}]
+		net.role = "guest"
+		net._dm = "dmdev"
+		net.ch = wz
+		net.shared_file = "t.jpg"
+		net.fight = {}
+		net.turn = {}
+		var ss = Sub.new().setup(wz)
+		root.add_child(ss)
+		await _frames()
+		var got := {}
+		for n in debuffs:
+			var si := -1
+			for j in ss.s.spells.size():
+				if str(ss.s.spells[j].name) == n:
+					si = j
+			net._out.clear()
+			await ss._cast(si, maxi(1, int(ss.s.spells[si].level)))
+			await _frames()
+			var at: Array = _sent(net, "attack").filter(func(r): return r.get("cond") is Array)
+			got[n] = at[0] if at.size() == 1 else ({} if at.is_empty() else {"many": at})
+		var cond_of := func(n: String) -> Array: return got[n].get("cond", []) if got[n] is Dictionary else []
+		ok("%s Hypnotic Pattern at the bandit: a WIS save, Charmed and Incapacitated on a failure, held by concentration" % y, cond_of.call("Hypnotic Pattern") == ["Charmed", "Incapacitated"]
+			and str(got["Hypnotic Pattern"].get("save_ab", "")) == "wis" and got["Hypnotic Pattern"].get("conc", false) == true and str(got["Hypnotic Pattern"].get("to_id", "")) == "b1", got["Hypnotic Pattern"])
+		ok("%s Fear: Frightened, aimed as far as its 30-ft cone" % y, cond_of.call("Fear") == ["Frightened"] and ss.aims.any(func(a): return a == ["Fear", 30]), [got["Fear"], ss.aims])
+		ok("%s Web (its fire comes later): Restrained on a failed DEX save, aimed first" % y, cond_of.call("Web") == ["Restrained"] and str(got["Web"].get("save_ab", "")) == "dex"
+			and ss.aims.any(func(a): return a[0] == "Web"), [got["Web"], ss.aims])
+		ok("%s Entangle: Restrained; Banishment: Incapacitated" % y, cond_of.call("Entangle") == ["Restrained"] and cond_of.call("Banishment") == ["Incapacitated"], [got["Entangle"], got["Banishment"]])
+		if y == "2014":
+			ok("2014 Sleep, Color Spray, Stinking Cloud: no save sent", got["Sleep"].is_empty() and got["Color Spray"].is_empty() and got["Stinking Cloud"].is_empty(),
+				[got["Sleep"], got["Color Spray"], got["Stinking Cloud"]])
+		else:
+			ok("2024 Sleep: Incapacitated on a failed WIS save", cond_of.call("Sleep") == ["Incapacitated"] and str(got["Sleep"].get("save_ab", "")) == "wis", got["Sleep"])
+			ok("2024 Color Spray: Blinded on a failed CON save, for one of its turns (no concentration)", cond_of.call("Color Spray") == ["Blinded"] and int(got["Color Spray"].get("cond_left", -1)) == 1
+				and got["Color Spray"].get("conc", true) == false, got["Color Spray"])
+			ok("2024 Stinking Cloud: Poisoned, for one of its turns", cond_of.call("Stinking Cloud") == ["Poisoned"] and int(got["Stinking Cloud"].get("cond_left", -1)) == 1, got["Stinking Cloud"])
+		if y == "2014":
+			# Web placed on the map (not aimed): those in its area, never the one aimed at before.
+			var two := [{"id": "b1", "name": "Sorrel"}, {"id": "b2", "name": "Kenny"}]
+			ok("Web placed over two bandits: the condition goes to both", ss._save_cond_to({"origin": Vector2(4, 1), "monsters": two}) == two, ss._save_cond_to({"origin": Vector2(4, 1), "monsters": two}))
+			ok("…placed with nobody listed (a phone's \"where does it go?\"): to nobody, not the bandit aimed at", ss._save_cond_to({"origin": Vector2(9, 9), "monsters": []}).is_empty())
+			ok("…not placed: the one aimed at", ss._save_cond_to({}).map(func(tk): return str(tk.id)) == ["b1"])
+		ss.queue_free()
+		await _frames()
+	# The DM's card: 2024 Color Spray's Blinded goes on the bandit's fight entry for one turn, not
+	# until the DM takes it off.
+	var f: Dictionary = Fight.start([{"id": "me1", "name": "Wren", "owner": net.device_id()}, {"id": "b1", "name": "Sorrel", "art": "bandit"}], net.device_id())
+	Fight.set_init(f, "me1", 18, 14)
+	Fight.set_init(f, "b1", 1, 1)
+	Fight.next(f)
+	net.fight = f
+	net._out.clear()
+	load("res://ui/hit_card.gd").player_attack(self, load("res://ui/themes.gd").get_theme("obsidian"), {"id": "cs1", "who": "Wren", "attack": "Color Spray", "to": "Sorrel", "to_id": "b1",
+		"dmg": 0, "type": "", "save": true, "save_ab": "con", "dc": 30, "half": false, "cond": ["Blinded"], "cond_left": 1, "conc": false, "dev": "wrendev"}, net)
+	await _frames()
+	var ops: Array = _sent(net, "fight_op").filter(func(o): return str(o.get("op", "")) == "cond")
+	ok("the DM's card: Blinded on for 1 turn (left 1)", ops.size() == 1 and str(ops[0].n) == "Blinded" and ops[0].on == true and int(ops[0].left) == 1, ops)
+	net._out.clear()
+	load("res://ui/hit_card.gd").player_attack(self, load("res://ui/themes.gd").get_theme("obsidian"), {"id": "hp1", "who": "Wren", "attack": "Hold Person", "to": "Sorrel", "to_id": "b1",
+		"dmg": 0, "type": "", "save": true, "save_ab": "wis", "dc": 30, "half": false, "cond": ["Paralyzed"], "conc": true, "dev": "wrendev"}, net)
+	await _frames()
+	ops = _sent(net, "fight_op").filter(func(o): return str(o.get("op", "")) == "cond")
+	ok("…Hold Person's Paralyzed still until its concentration ends (left -1)", ops.size() == 1 and int(ops[0].left) == -1 and str(ops[0].get("spell", "")) == "Hold Person", ops)
+	net.fight = {}
+	net.role = ""
+	net.ch = {}
+
+	print("srd_saves: ", "all passed" if fails == 0 else "%d failed" % fails)
+	quit(1 if fails else 0)

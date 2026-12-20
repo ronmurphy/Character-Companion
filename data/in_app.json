@@ -1,5 +1,5 @@
 {
-	"_about": "What the app does when a spell is used, beyond rolling it (the user's idea, 2026-12-09). Each spell's name, then its steps; a step's \"do\" is one of the app's own verbs (core/in_app.gd VERBS): the file names verbs and holds no code. Free rules (SRD 5.1 / 5.2) only. \"buff\" puts what a spell does to its targets on their sheets while it lasts (core/item_play.gd): who (targets), reach (feet, for a spell of range Self that reaches others: Pass without Trace), up (one more per slot level above the spell's), mods (as an item's modifiers), adv / dis, bless, haste, against, cond, breaks, pick (the caster picks a damage type), choose (the caster picks a form), temp_turn, hp_up, until_turn (it ends at the start of your next turn: Shield), text; \"2014\" / \"2024\" hold what that year's rules say instead. \"save_cond\" puts a condition on the creature it's aimed at when it fails the spell's save (the DM's card rolls it, core/table_net.gd; it comes off when the caster's concentration ends): cond (one or several), choose (the caster picks one), note (for the DM). \"steed\" summons the caster's steed (core/steed.gd): forms (2014: a beast's stat block) or looks (2024: the Otherworldly Steed, block), types (celestial, fey or fiend).",
+	"_about": "What the app does when a spell is used, beyond rolling it (the user's idea, 2026-12-09). Each spell's name, then its steps; a step's \"do\" is one of the app's own verbs (core/in_app.gd VERBS): the file names verbs and holds no code. Free rules (SRD 5.1 / 5.2) only. \"buff\" puts what a spell does to its targets on their sheets while it lasts (core/item_play.gd): who (targets), reach (feet, for a spell of range Self that reaches others: Pass without Trace), up (one more per slot level above the spell's), mods (as an item's modifiers), adv / dis, bless, haste, against, cond, breaks, pick (the caster picks a damage type), choose (the caster picks a form), temp_turn, hp_up, until_turn (it ends at the start of your next turn: Shield), text; \"2014\" / \"2024\" hold what that year's rules say instead. \"save_cond\" puts a condition on the creature it's aimed at when it fails the spell's save (the DM's card rolls it, core/table_net.gd; it comes off when the caster's concentration ends): cond (one or several), choose (the caster picks one), note (for the DM), turns (it comes off after that many of the creature's own turns: a spell without concentration, 2024's Color Spray); \"2014\" / \"2024\" hold what that year's rules say instead, and a year with no cond puts nothing on (2014's Sleep and Color Spray have no save). \"steed\" summons the caster's steed (core/steed.gd): forms (2014: a beast's stat block) or looks (2024: the Otherworldly Steed, block), types (celestial, fey or fiend).",
 	"spells": {
 		"Misty Step": [
 			{
@@ -477,6 +477,96 @@
 					"Charmed"
 				],
 				"note": "Advantage on the save if you're fighting it. It repeats the save each time it takes damage."
+			}
+		],
+		"Hypnotic Pattern": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Charmed",
+					"Incapacitated"
+				],
+				"note": "Only one that can see the pattern. Its speed is 0 while charmed. It ends for it if it takes any damage, or someone uses an action to shake it out of its stupor."
+			}
+		],
+		"Fear": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Frightened"
+				],
+				"note": "It drops what it's holding, and Dashes away from you by the safest route on each of its turns. Ending its turn where it can't see you, it repeats the save."
+			}
+		],
+		"Entangle": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Restrained"
+				],
+				"note": "Each creature in the 20-ft square when it's cast, until the spell ends. It can use its action for a Strength check against your spell save DC to free itself.",
+				"2024": {
+					"note": "Each creature but you in the 20-ft square when it's cast, until the spell ends. It can take an action for a Strength (Athletics) check against your spell save DC to free itself."
+				}
+			}
+		],
+		"Web": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Restrained"
+				],
+				"note": "A creature saves when it starts its turn in the webs or enters them. Restrained while in them; it can use its action for a Strength check against your spell save DC to free itself.",
+				"2024": {
+					"note": "A creature saves the first time on a turn it enters the webs or starts its turn there. Restrained while in them; it can take an action for a Strength (Athletics) check against your spell save DC to free itself."
+				}
+			}
+		],
+		"Banishment": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Incapacitated"
+				],
+				"note": "Banished: one native to this plane to a harmless demiplane, incapacitated there until the spell ends; one from another plane to its home plane, not to come back if the spell lasts the full minute.",
+				"2024": {
+					"note": "Sent to a harmless demiplane until the spell ends. An aberration, celestial, elemental, fey or fiend doesn't come back if the spell lasts the full minute."
+				}
+			}
+		],
+		"Sleep": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"cond": [
+						"Incapacitated"
+					],
+					"note": "Only creatures you choose. At the end of its next turn it saves again: a failure makes it Unconscious until the spell ends. It ends if it takes damage, or someone within 5 ft uses an action to wake it. Creatures that don't sleep (elves) or are immune to Exhaustion succeed."
+				}
+			}
+		],
+		"Color Spray": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"cond": [
+						"Blinded"
+					],
+					"turns": 1,
+					"note": "Until the end of the caster's next turn: the app takes it off when its own next turn ends."
+				}
+			}
+		],
+		"Stinking Cloud": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"cond": [
+						"Poisoned"
+					],
+					"turns": 1,
+					"note": "Each creature that starts its turn in the cloud saves: on a failure it's Poisoned until that turn ends, and can't take an action or a Bonus Action."
+				}
 			}
 		],
 		"Find Steed": [

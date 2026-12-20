@@ -13,9 +13,11 @@
 #     type (pick) or a form (choose); each target's own device builds it from its own rules year.
 #   steed {forms (2014: a beast's stat block), looks and block (2024: the Otherworldly Steed), types}:
 #     the caster's steed on the map beside them, to ride or send in (core/steed.gd).
-#   save_cond {cond: [conditions], choose: [the caster picks one], note}: on the creature it's aimed
-#     at when it fails the spell's save (Hold Person: Paralyzed): the DM's card rolls the save and
-#     puts the condition on its turn-order entry; the caster's concentration ending takes it off.
+#   save_cond {cond: [conditions], choose: [the caster picks one], note, turns; "2014" / "2024": what
+#     that year says instead}: on the creature it's aimed at when it fails the spell's save (Hold
+#     Person: Paralyzed): the DM's card rolls the save and puts the condition on its turn-order entry;
+#     the caster's concentration ending takes it off, or turns: after that many of its own turns
+#     (2024's Color Spray, which isn't concentration).
 # Read once, at the first ask (Reload on the DM's monsters reads it again). A name matches in any case.
 # The app's own file is built in; the DM's or player's own, in_app.json beside their monsters.json
 # (the user, 2026-12-09: "we already have a outside file that is read in, the monsters.json, we
@@ -105,11 +107,22 @@ static func steed_of(name: String, year: String) -> Dictionary:
 			return out
 	return {}
 
-# A spell's condition on a failed save ({} when it has none): the save_cond step.
-static func save_cond_of(name: String) -> Dictionary:
+# A spell's condition on a failed save for a rules year ({} when it has none): the save_cond step
+# with the year's own fields over it, "2014" and "2024" left out, as buff_of. A year that puts no
+# condition on gets {}: 2014's Sleep and Color Spray have no save (a pool of hit points), and 2014's
+# Stinking Cloud only takes the turn's action (Duet's SRD gaps, 2026-12-20, #1).
+static func save_cond_of(name: String, year: String) -> Dictionary:
 	for s in steps("spells", name):
 		if str(s.do) == "save_cond":
-			return (s as Dictionary).duplicate(true)
+			var out: Dictionary = (s as Dictionary).duplicate(true)
+			var own = out.get("2024" if year == "2024" else "2014")
+			out.erase("2014")
+			out.erase("2024")
+			if own is Dictionary:
+				out.merge(own, true)
+			if not (out.get("cond") is Array and (out.cond as Array).size()) and not (out.get("choose") is Array):
+				return {}
+			return out
 	return {}
 
 # How far a spell teleports you, in feet (0: it doesn't).

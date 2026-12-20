@@ -3873,10 +3873,18 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	i = _spell_again(i, sp)
 	if i < 0:
 		return
-	if Play.can_cast(ch, i, at_level) and not place.has("origin") and when == "":
+	# A condition on a failed save (data/in_app.json "save_cond", by the rules year), also when the
+	# spell's damage comes later (Web's burning webs; Duet's SRD gaps, 2026-12-20, #1): aimed at its
+	# creature first, even one that spreads from you (Fear's 30-ft cone: that far), so the condition
+	# goes to the one picked now, not the last one aimed at. Placed on the map (Web): those in it.
+	var sc := InApp.save_cond_of(str(sp.name), _rules())
+	var sc_on: bool = not sc.is_empty() and str(U.orv(sp.get("save"), "")) != "" and (sp.computed.damage == null or when == "later")
+	if Play.can_cast(ch, i, at_level) and not place.has("origin") and (when == "" or sc_on):
 		var reach := TargetPick.spell_reach(sp)
 		if reach <= 0 and smite_spell(sp):
 			reach = _melee_reach()
+		if reach <= 0 and sc_on:
+			reach = int(U.num(U.dg(sp.computed, "range").get("aoeValue")))
 		if reach > 0:
 			at = await _aim_first(str(sp.name), reach)
 			if at == "-":
@@ -4143,17 +4151,17 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		lines.append([("From %s: the scroll is used up." % isp.name) if isp.get("scroll", false) else ("From %s%s." % [isp.name,
 			(": %d charge%s spent" % [int(isp.n), "" if int(isp.n) == 1 else "s"]) if int(isp.n) > 0 else ""]), t.text2])
 	# A condition on a failed save (data/in_app.json "save_cond": Hold Person's Paralyzed): to the DM's
-	# card, which rolls the save; no damage. At the creature aimed at (_aim_first).
-	var sc := InApp.save_cond_of(str(sp.name))
+	# card, which rolls the save; no damage now (Web's fire comes later: sc_on). At the creature aimed at
+	# (_aim_first).
 	var sc_conds := []
-	if not sc.is_empty() and sp.computed.damage == null and str(U.orv(sp.get("save"), "")) != "":
+	if sc_on:
 		sc_conds = (sc.get("cond", []) as Array).duplicate()
 		if sc.get("choose") is Array:
 			var pk := await _ask_type(str(sp.name), sc.choose, "", {}, "which?", "Your pick: it has that condition if it fails the save.")
 			sc_conds = [pk] if pk != "" else []
-		var netc2 = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
-		if sc_conds.size() and netc2 != null and netc2.role != "" and not netc2.my_target().is_empty():
-			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [str(netc2.my_target().get("name", "")), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
+		var sc_names: Array = _save_cond_to(place).map(func(tk): return str(tk.get("name", "")))
+		if sc_conds.size() and sc_names.size():
+			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
 		elif sc_conds.size():
 			lines.append(["On a failed %s save: %s" % [str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
 	if lines.is_empty():
@@ -4201,13 +4209,28 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		else:
 			_send_attack(str(sp.name), int(hit_total) if hit_total != null else -1, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
 	if sc_conds.size():
-		_send_attack(str(sp.name), -1, false, 0, "", true, {"save_ab": str(sp.save), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": false,
-			"cond": sc_conds, "cond_note": str(sc.get("note", "")), "conc": sp.get("concentration") == true})
+		var sc_x := {"save_ab": str(sp.save), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": false,
+			"cond": sc_conds, "cond_note": str(sc.get("note", "")), "conc": sp.get("concentration") == true}
+		if int(sc.get("turns", 0)) > 0:
+			sc_x["cond_left"] = int(sc.turns)  # 2024 Color Spray: no concentration to end it, so its turns
+		for tk in _save_cond_to(place):
+			_send_attack(str(sp.name), -1, false, 0, "", true, sc_x.merged({"aim": tk}))  # a row each on the DM's card
 	# A weapon it summons (Spiritual Weapon): on the map beside its target, then sent each turn.
 	if SrdSpells.SUMMONS.has(str(sp.name)):
 		i = _spell_again(i, sp)
 		if i >= 0:
 			_summon_start(i, maxi(got, int(sp.level)))
+
+# Who a spell's condition on a failed save goes to (_cast, data/in_app.json "save_cond"): the
+# creatures in its area when it was placed on the map (Web; a phone's "where does it go?" lists none),
+# else the one aimed at. None away from a table.
+func _save_cond_to(place: Dictionary) -> Array:
+	var net = _table()
+	if net == null or net.role == "":
+		return []
+	if place.has("origin"):
+		return (place.get("monsters", []) as Array).filter(func(tk): return tk is Dictionary and str(tk.get("id", "")) != "")
+	return [net.my_target()] if not net.my_target().is_empty() else []
 
 # A spell attack's to-hit pad closed with no number: not cast, as a weapon's attack isn't made. The
 # slot or use back, and the action or bonus action it marked (Codex's review, 2026-12-17: its damage
