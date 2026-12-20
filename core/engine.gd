@@ -85,6 +85,23 @@ static func exhaustion_of(ch: Dictionary) -> int:
 			return int(U.num(c.get("level")))
 	return 0
 
+# A speed after Exhaustion (Duet's SRD check, 2026-12-17): 2014 level 2, speed halved (level 5's 0 is
+# core/play.gd speed_zero); 2024, 5 ft. less a level (SRD 5.1 and 5.2). Your own and a beast's.
+static func _exhausted(ch: Dictionary, v: float) -> float:
+	var exh := exhaustion_of(ch)
+	if v > 0 and exh > 0:
+		if Edition.is_2024(ch):
+			return maxf(0.0, v - 5.0 * exh)
+		elif exh >= 2:
+			return floorf(v / 10.0) * 5.0  # half, in whole 5 ft. squares
+	return v
+
+# The rules year of the Wild Shape you're in: the one it was taken under (core/play.gd shape_rules:
+# the DM may change the table's mid-shape), else the sheet's own now.
+static func _shape_year(ch: Dictionary, shp: Dictionary) -> String:
+	var y := str(shp.get("rules", ""))
+	return y if y in Edition.EDITIONS else Edition.of(ch)
+
 static func total(parts: Array) -> float:
 	var s := 0.0
 	for p in parts:
@@ -159,10 +176,13 @@ static func compute(ch: Dictionary) -> Dictionary:
 	var shp0 = (ch.state as Dictionary).get("shape") if ch.get("state") is Dictionary else null
 	var beast := {}  # the beast's stat block while in its shape
 	if shp0 is Dictionary and str(shp0.get("key", "")) != "":
-		var bm0 = load("res://core/monsters.gd").all().get(str(shp0.key))
-		if bm0 is Dictionary:
+		# The beast of the shape's own year, as its AC and attacks below: with no year, the table's
+		# (2014 at home), and a 2024 druid there got the 2014 wolf's STR 12, not 14 (Duet's SRD gaps,
+		# 2026-12-20, #25).
+		var bm0: Dictionary = load("res://core/monsters.gd").stats(str(shp0.key), _shape_year(ch, shp0))
+		if not bm0.is_empty():
 			beast = bm0
-		if bm0 is Dictionary and bm0.get("abilities") is Array and (bm0.abilities as Array).size() >= 3:
+		if bm0.get("abilities") is Array and (bm0.abilities as Array).size() >= 3:
 			for k in 3:
 				var sc := int(U.num(bm0.abilities[k]))
 				abilities[ABILS[k]] = {"score": sc, "mod": U.mod_of(sc), "parts": [{"label": str(bm0.get("name", "")) + " (Wild Shape)", "value": "= %d" % sc}]}
@@ -345,14 +365,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 			if x.has("multiply", "speed-walking"):  # Boots of Speed, Haste: doubled (once, however many)
 				v *= 2.0
 			walk = v
-		# Exhaustion (Duet's SRD check, 2026-12-17): 2014 level 2, speed halved (level 5's 0 is
-		# core/play.gd speed_zero); 2024, 5 ft. less a level (SRD 5.1 and 5.2).
-		var exh := exhaustion_of(ch)
-		if v > 0 and exh > 0:
-			if Edition.is_2024(ch):
-				v = maxf(0.0, v - 5.0 * exh)
-			elif exh >= 2:
-				v = floorf(v / 10.0) * 5.0  # half, in whole 5 ft. squares
+		v = _exhausted(ch, v)
 		# What you carry (Duet's night list, 2026-12-20: shown on the Gear tab, never applied). The
 		# variant rule (2014's, or D&D Beyond's setting): encumbered −10 ft, heavily −20 ft. Over your
 		# capacity (both years: pushing or dragging more than it): 5 ft at most.
@@ -603,16 +616,57 @@ static func compute(ch: Dictionary) -> Dictionary:
 	var shp = (ch.state as Dictionary).get("shape") if ch.get("state") is Dictionary else null
 	if shp is Dictionary and str(shp.get("key", "")) != "":
 		# The beast of the rules the shape was taken under (core/play.gd shape_rules).
-		var bm: Dictionary = load("res://core/monsters.gd").stats(str(shp.key), str(shp.get("rules", "")))
+		var bm: Dictionary = load("res://core/monsters.gd").stats(str(shp.key), _shape_year(ch, shp))
 		if not bm.is_empty():
 			var bname := str(bm.get("name", shp.get("name", "")))
+			# What's on you works on the beast too (Duet's SRD gaps, 2026-12-20, #11: its bare numbers threw
+			# away Barkskin's "can't be less than 16" (2014) / "17 if it's lower" (2024), Shield of Faith,
+			# Shield, Haste, Longstrider, Fly and Exhaustion): the spells, potions and steed in play
+			# (core/item_play.gd), worked out as yours above. Not the items: worn by the beast is the DM's call.
+			var bx := Ctx.new()
+			bx.mods = ItemPlay.mods(ch, false)
+			bx.abilities = abilities
 			var bac := int(U.num(bm.get("ac")))
-			armor_class = {"total": bac, "parts": [{"label": bname + " (Wild Shape)", "value": bac}]}
+			var bac_parts: Array = [{"label": bname + " (Wild Shape)", "value": bac}] + bx.bonus_parts(["armor-class"])
+			for m in bx.find("set", "minimum-armor-class"):
+				var now := int(total(bac_parts))
+				if int(bx.mval(m)) > now:
+					bac_parts.append({"label": "%s: at least %d" % [bx.src(m), int(bx.mval(m))], "value": int(bx.mval(m)) - now})
+			armor_class = {"total": int(total(bac_parts)), "parts": bac_parts}
 			var bsp: Dictionary = load("res://core/play.gd").beast_speeds(bm)
 			speeds = []
+			var bwalk := 0.0
 			for k in ["walk", "fly", "swim", "climb", "burrow"]:
-				if int(bsp.get(k, 0)) > 0:
-					speeds.append({"type": k, "value": int(bsp[k])})
+				var v := float(bsp.get(k, 0))
+				if k == "walk" and v > 0:
+					for m in bx.find("bonus", "speed") + bx.find("bonus", "speed-walking"):
+						v += bx.mval(m)
+				for m in bx.find("set", "innate-speed-" + SPEED_SET[k]):
+					v = maxf(v, bwalk if str(m.get("value")) == "walk" else U.num(m.get("value")))  # "walk": the beast's walking speed
+				if k == "walk":
+					if bx.has("multiply", "speed-walking"):
+						v *= 2.0
+					bwalk = v
+				v = _exhausted(ch, v)
+				if int(v) > 0:
+					speeds.append({"type": k, "value": int(v)})
+			# Its senses (Duet's SRD gaps, 2026-12-20, #28: the druid's stayed, so a Human as a 2024 Wolf had
+			# no darkvision on the map and an Elf as a Boar saw 60 ft in the dark). 2024: the stat block
+			# replaces your game statistics (SRD 5.2). 2014: "you can't use any of your special senses, such
+			# as darkvision, unless your new form also has that sense" (SRD 5.1): one you both have, the longer.
+			var mine := {}
+			for sn in senses:
+				mine[str(sn.name).to_lower()] = int(sn.value)
+			var theirs := {}
+			for r in RegEx.create_from_string("(" + "|".join(SENSES) + ")\\s+(\\d+)").search_all(str(bm.get("senses", "")).to_lower()):
+				theirs[r.get_string(1)] = int(r.get_string(2))
+			senses = []
+			for k in SENSES:
+				var v := int(theirs.get(k, 0))
+				if v > 0 and _shape_year(ch, shp) != "2024":
+					v = maxi(v, int(mine.get(k, 0)))
+				if v > 0:
+					senses.append({"name": U.title(k), "value": v})
 			attacks = []
 			for a in bm.get("actions", []):
 				if not (a is Dictionary and a.has("hit") and a.get("dmg") is Array and (a.dmg as Array).size() and a.dmg[0] is Dictionary):

@@ -4,7 +4,9 @@
 # each with its picture. Become one: a Wild Shape use, its temporary HP (core/play.gd take_shape:
 # 2014 the beast's own hit points, 2024 the druid's level, three times it for the Moon) and its
 # picture on your token (ui/map_view.gd _token_pic). Leave the shape puts you back.
-#   WildShape.open(tree, theme, ch, func(r): ...)   r = {did: "shape" | "leave" | "", name}
+#   WildShape.open(tree, theme, ch, func(r): ..., may)   r = {did: "shape" | "leave" | "", name}
+#   may (optional): may(what) for "shape" or "leave", false to stop it (the turn lock, which says why:
+#   ui/turn_ui.gd _wild_shape; leaving is a bonus action, Duet's SRD gaps #27); the card closes.
 extends Control
 
 const K := preload("res://ui/kit.gd")
@@ -15,6 +17,7 @@ const MapView := preload("res://ui/map_view.gd")
 var t: Dictionary
 var ch: Dictionary
 var _cb: Callable
+var _may: Callable  # may(what) -> bool: the turn's say before a shape is taken or left (none: free)
 var _pick := {}  # the beast tapped: {key, name, cr, hp}
 var _tiles: GridContainer
 var _gives: Control
@@ -32,7 +35,7 @@ var _split := false  # both kinds among the beasts: the chips show
 const TOP := 6
 var _quit_back := true
 
-static func open(tree: SceneTree, theme: Dictionary, character: Dictionary, done: Callable) -> Control:
+static func open(tree: SceneTree, theme: Dictionary, character: Dictionary, done: Callable, may := Callable()) -> Control:
 	var old := tree.root.get_node_or_null("WildShape")
 	if old != null:
 		old.name = "WildShapeGone"
@@ -41,6 +44,7 @@ static func open(tree: SceneTree, theme: Dictionary, character: Dictionary, done
 	p.t = theme
 	p.ch = character
 	p._cb = done
+	p._may = may
 	p.name = "WildShape"
 	tree.root.add_child(p)
 	return p
@@ -248,10 +252,27 @@ func _show() -> void:
 	_gives.add_child(line)
 	_gives.add_child(K.L(why + ((". You have %d: the higher stays" % have) if have >= n else ""), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	_go_l.text = "Become a %s" % str(_pick.name)
-	_go.modulate.a = 1.0
+	var none := _none_left()
+	if none != "":
+		_gives.add_child(K.L(none, t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	_go.modulate.a = 0.45 if none != "" else 1.0
+
+# No Wild Shape use left (core/play.gd wild_left; Duet's SRD gaps, 2026-12-20, #10: Become took the
+# shape anyway): Become stays dim and says so, in the turn's Bonus list's words. "" when there's one.
+func _none_left() -> String:
+	if Play.wild_left(ch) != 0:
+		return ""
+	var reset := ""
+	for tr in Play.trackers(ch):
+		if str(tr.key) == Play.wild_key(ch):
+			reset = str(tr.get("reset", ""))
+	return "None left: %s them back." % {"short": "a short or long rest brings", "long": "a long rest brings"}.get(reset, "a rest brings")
 
 func _become() -> void:
-	if _pick.is_empty() or _sent:
+	if _pick.is_empty() or _sent or _none_left() != "":
+		return  # none left: the old shape stays too
+	if _may.is_valid() and not _may.call("shape"):
+		_finish({"did": ""})
 		return
 	if not Play.shape(ch).is_empty():
 		Play.leave_shape(ch)  # one shape at a time: the old one's HP go (2014) before the new one's
@@ -259,6 +280,9 @@ func _become() -> void:
 	_finish({"did": "shape", "name": str(_pick.name)})
 
 func _leave() -> void:
+	if _may.is_valid() and not _may.call("leave"):
+		_finish({"did": ""})
+		return
 	var name := str(Play.shape(ch).get("name", ""))
 	Play.leave_shape(ch)
 	_finish({"did": "leave", "name": name})

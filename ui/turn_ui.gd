@@ -2302,7 +2302,7 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 # row now, as the strip's Bonus ›, Use an object and potion chips do: the bonus action or the action
 # marked, and the turn lock says no when it isn't your turn. True when the turn took it (or said no);
 # false to do it on the sheet, free: no fight, not in it, ending one, or a switch that takes no action.
-#   what: "rage", "item" (id, on: what the tap does), "shape", "potion" (id)
+#   what: "rage", "item" (id, on: what the tap does), "shape", "leave" (the shape), "potion" (id)
 func through_turn(what: String, id := "", on := true) -> bool:
 	if net == null or ch.is_empty() or not net.in_fight() or net.my_entry().is_empty():
 		return false
@@ -2332,9 +2332,18 @@ func through_turn(what: String, id := "", on := true) -> bool:
 					return true
 		"shape":
 			var turn := "action" if Bonus.rules(ch) == "2014" and not Play.moon_druid(ch) else "bonus"
-			if _blocked(turn):
+			# In a shape the card leaves it too, a bonus action (Duet's SRD gaps #27: a 2014 druid's used
+			# Action stopped that): it opens while either is free, and each choice asks for its own.
+			if (Play.shape(ch).is_empty() or net.act_block("bonus") != "") and _blocked(turn):
 				return true
 			_wild_shape(turn)
+			return true
+		"leave":
+			if _blocked("bonus"):
+				return true
+			var nm := str(Play.shape(ch).get("name", ""))
+			Play.leave_shape(ch)
+			_shape_left(nm)
 			return true
 		"potion":
 			for e in _bonus_opts():
@@ -2576,10 +2585,17 @@ func _gear_log(g: Dictionary, at: String, said: String) -> void:
 	net.log_put({"k": "gear", "who": net.char_name(ch), "name": str(g.name), "to": at.trim_prefix(" → "), "said": said, "at": Time.get_unix_time_from_system()})
 
 # Wild Shape from the turn (kind "action" or "bonus"): the beasts (ui/wild_shape.gd); taking one
-# marks the action or bonus action.
+# marks the action or bonus action, leaving the shape the bonus action (both years: SRD 5.1 "revert
+# ... by using a bonus action on your turn", SRD 5.2 "leave the form early as a Bonus Action"; Duet's
+# SRD gaps #27: it cost nothing). The turn lock is asked at the tap (may), each for its own.
 func _wild_shape(kind: String) -> void:
 	var sh = _sheet()
+	var may := func(what: String) -> bool:
+		return not _blocked("bonus" if what == "leave" else kind)
 	var done := func(r: Dictionary):
+		if str(r.get("did", "")) == "leave":
+			_shape_left(str(r.get("name", "")))
+			return
 		if str(r.get("did", "")) == "shape":
 			net.turn_use(kind, ("Bonus: " if kind == "bonus" else "") + "Wild Shape: " + str(r.get("name", "")))
 			if kind == "bonus":
@@ -2587,7 +2603,16 @@ func _wild_shape(kind: String) -> void:
 		if sh != null:
 			sh.outside_hit(0)
 		net.turn_changed.emit()
-	load("res://ui/wild_shape.gd").open(get_tree(), t, ch, done)
+	load("res://ui/wild_shape.gd").open(get_tree(), t, ch, done, may)
+
+# Out of the shape through the turn (the card's Leave, Status's): the bonus action marked, and the
+# sheet says it as it does out of a fight.
+func _shape_left(nm: String) -> void:
+	_bonus_mark("bonus", "Leave the shape")
+	var sh = _sheet()
+	if sh != null:
+		sh._shape_said({"did": "leave", "name": nm})
+	net.turn_changed.emit()
 
 func tu_set_by(what: String) -> void:
 	var tu: Dictionary = net.my_turn()
