@@ -156,8 +156,9 @@ using it. Reliability matters more than new features: a bad night can lose the t
   sent"): closing the dice pad with a number typed sends it, as its Send key does.
 - **Back closes what's on top, never the app at a table** (2026-12-14, after Back closed the whole
   app mid-fight, `ui/back_rule.gd`): a window that answers Back itself, else the top pop-up, else at
-  a table or in a fight nothing (an edge swipe is Back), else the app. A save or an opportunity
-  attack must be answered, so Back leaves it up.
+  a table or in a fight nothing (an edge swipe is Back), else on a character's sheet the character
+  list (the UI audit's #20, 2026-12-20, as the sheet's ‹ does), else the app. A save or an
+  opportunity attack must be answered, so Back leaves it up.
 - **Real dice are always welcome.** Every roll a player makes can be typed in from their own dice
   (`ui/roll_pad.gd`) or rolled by the app. It's each player's setting.
 - **Honest History.** Every roll at a table goes in History with its dice. The DM rolls monsters in
@@ -566,7 +567,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 78 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 88 checks now (the `CMD[...]` lines of `tests/all.sh`).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about
   -19100 to -19900: 20,000 down, below the ports Linux lends to outgoing connections, which a
   browser once held). A test once joined the owner's live table, so never run a table check
@@ -578,9 +579,9 @@ art or code). They should replace the plain roll message while keeping the same 
   app by link or PDF, then take `<id>.dndv.json` from its characters folder: on Windows
   `%APPDATA%\Godot\app_userdata\Character Companion\characters\`, on Linux
   `~/.local/share/godot/app_userdata/Character Companion/characters/`) or D&D Beyond's JSON.
-  `tests/test_char.gd` reads either. With it, 69 of the 78 checks run. The other 9 test the
+  `tests/test_char.gd` reads either. With it, 79 of the 88 checks run. The other 9 test the
   owner's character's own features and numbers, or D&D Beyond's PDFs, and say "skip" with the
-  reason. Without any character, 55 run. (Counted from the `NEED` lists in `all.sh`.)
+  reason. Without any character, 64 run. (Counted from the `NEED` lists in `all.sh`.)
 - **What you need:** `godot` (4.8) on the PATH, and bash (Linux, macOS, or Git Bash or WSL on
   Windows). In a fresh copy, run `godot --headless --path . --import` once first, so the fonts
   and pictures are imported.

@@ -17,6 +17,24 @@ func _seen(n: Node, text: String) -> bool:
 			return true
 	return false
 
+# The intro tour's sheet part as it would run now: its steps' marks (those on screen).
+func _tour_marks(t: Dictionary) -> Array:
+	var Tour = load("res://ui/tour.gd")
+	var DmDock = load("res://ui/dm_dock.gd")
+	DmDock.set_pref(Tour.PENDING, "player_sheet")
+	Tour.opened(self, "player_sheet", t)
+	var marks: Array = []
+	for k in 60:
+		await process_frame
+		if Tour.running(self) != null and not (Tour.running(self).steps as Array).is_empty():
+			break
+	if Tour.running(self) != null:
+		marks = Tour.running(self).steps.map(func(x): return str(x[0]))
+		Tour.running(self).free()
+	DmDock.set_pref(Tour.PENDING, "")
+	await process_frame
+	return marks
+
 func _init() -> void:
 	var ch: Dictionary = load("res://tests/test_char.gd").read(OS.get_cmdline_user_args()[0])
 	var TU = load("res://ui/turn_ui.gd")
@@ -46,12 +64,22 @@ func _init() -> void:
 	ok("#21 docked: the area is the map, beside the panel", tb.map_view.is_visible_in_tree() and tb.map_view.position.x >= tb.panel.size.x - 1.0 and absf(tb.map_view.size.x - (tb.size.x - tb.panel.size.x)) < 2.0,
 		[tb.map_view.visible, tb.map_view.position, tb.map_view.size, tb.panel.size])
 	ok("#21 docked: no area tabs on screen, the panel's tabs along its bottom", tb.find_children("*", "Label", true, false).filter(func(l): return str(l.text) == "Map" and l.is_visible_in_tree()).is_empty() and is_instance_valid(tb.panel_sheet._nav) and tb.panel_sheet._nav.is_visible_in_tree())
+	var docked_marks: Array = await _tour_marks(tb.t)
+	ok("docked: the tour's sheet part has the ‹ step (back to your characters) and the tabs", "back" in docked_marks and "tabs" in docked_marks, docked_marks)
 	tb.folded = true
 	tb._layout()
 	await process_frame
 	ok("folded to the rail: the panel's, which slides out", TU.pick_sheet(self, ch) == tb.panel_sheet and tb.panel_sheet.reveal.is_valid())
 	var grid: GridContainer = tb.rail.find_child("RailTabs", true, false)
 	var rail_words: Array = grid.find_children("*", "Label", true, false).map(func(l): return str(l.text)) if grid != null else []
+	# The tour's tabs step was left out when folded (the panel's tabs hidden): the rail's are marked
+	# (a downside of the UI audit, 2026-12-20). And a step for the ‹ (back to your characters).
+	var tour_marks: Array = await _tour_marks(tb.t)
+	ok("folded: the tour's sheet part has the tabs step (the rail's tabs)", "tabs" in tour_marks, tour_marks)
+	var Tour = load("res://ui/tour.gd")
+	var map_hp_words := str(Tour.PARTS.player_map.filter(func(x): return x[0] == "map_hp")[0][1])
+	var gear_words := str(Tour.PARTS.dm_list[1][1]) + str(Tour.PARTS.gear_dm[0][1])
+	ok("the tour says no hold on the map's HP, nor Settings' gone \"asks who it attacks\"", not ("hold" in map_hp_words) and not ("asks who it attacks" in gear_words), [map_hp_words, gear_words])
 	ok("#21 folded: the rail's tabs say Features (not Feats), two across", grid != null and grid.columns == 2 and "Features" in rail_words and not ("Feats" in rail_words), [grid.columns if grid else null, rail_words])
 	tb._rail_tab("Spells")
 	await process_frame

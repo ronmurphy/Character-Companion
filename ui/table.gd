@@ -534,7 +534,7 @@ func _build_rail() -> void:
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			K.on_tap(b, _rail_tab.bind(tb))
 			gr.add_child(b)
-		v.add_child(gr)
+		v.add_child(K.tour(gr, "tabs"))  # the intro tour's tabs step, when the sheet is folded (the panel's own are hidden)
 		v.add_child(K.center(_dock_btn("unfold", true, "Unfold the sheet")))
 	var p := K.P({"fill": t.bg.fill2, "top_hi": Color(t.accent, 0.3)}, v, [8, 14, 8, 10])
 	K.full(p)

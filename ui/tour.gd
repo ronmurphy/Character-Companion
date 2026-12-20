@@ -30,6 +30,7 @@ const PARTS := {
 		["gear", "Settings: your dice, sounds and the phone's buzz. Show me around, in here, starts this again.", false, "go"]],
 	"player_sheet": [
 		["me", "Your picture: tap it for your actions, and Sheet › for the whole sheet (rolls, hit points, spells).", false, "next"],
+		["back", "‹ goes back to your characters; so does the phone's Back.", false, ""],
 		["abilities", "Tap any number to roll it. Hold it to see where it comes from.", false, "next"],
 		["hp", "Took a hit, or got healed? − and + change your hit points.", false, ""],
 		["status", "Status: what's on you. + adds advantage, a condition, Rage, or a magic item you switch on (a Flame Tongue's flames, Boots of Speed); a potion you drink shows here while it lasts.", false, ""],
@@ -43,17 +44,17 @@ const PARTS := {
 	# there is left out.
 	"player_map": [
 		["map_back", "The table's map. Tap your token (in gold), then a square, to move it. This arrow goes back to your sheet; to leave the table, tap the table's name.", false, ""],
-		["map_hp", "Your hit points, here too: tap to change them, hold to take a rest.", false, ""],
+		["map_hp", "Your hit points, here too: tap to change them. Rest is on your sheet.", false, ""],
 		["map_light", "Light: a torch or a lantern from your gear. With darkvision you see in the dark too, in grey.", false, ""],
 		["", "In the fog you see what your token sees, and where the party has been stays in grey. In the DM's fog areas, a grove in the woods, you see only a few steps around you.", true, ""]],
 	"dm_list": [
 		["dm", "The DM starts here: your maps, the monsters and the fight. No sheet needed.", true, "go"],
-		["gear", "Settings: dice, sounds, and whether a monster's turn asks who it attacks. Show me around, in here, starts this again.", false, "go"]],
+		["gear", "Settings: your dice and sounds. Show me around, in here, starts this again.", false, "go"]],
 	# The list's gear, back on the list, when a tap on Add, a character or the DM card went on before it.
 	"gear_player": [
 		["gear", "One more: Settings, for your dice, sounds and the phone's buzz. Show me around, in here, starts the tour again.", false, "go"]],
 	"gear_dm": [
-		["gear", "One more: Settings, for dice, sounds, and whether a monster's turn asks who it attacks. Show me around, in here, starts the tour again.", false, "go"]],
+		["gear", "One more: Settings, for your dice and sounds. Show me around, in here, starts the tour again.", false, "go"]],
 	"dm_home": [
 		["dm_maps", "Maps: your maps, with the monsters and the fight on them. Tap it.", false, "go"]],
 	"dm_map": [

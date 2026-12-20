@@ -291,6 +291,7 @@ func _header() -> Control:
 	back.tooltip_text = "Back to your characters"
 	K.on_tap(back, func(): back_requested.emit())
 	back.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.tour(back, "back")  # the intro tour: where your characters are
 	portrait = K.HB(0, [back, portrait])
 	if not table_button:
 		var rest1 := K.on_tap(K.P(t.chip, K.L("Rest", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 6, 12, 6]), _rest_menu)
