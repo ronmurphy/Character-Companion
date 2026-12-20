@@ -1,8 +1,12 @@
 # The table view, for tablets in landscape and wide windows (laptops, Chromebooks):
-# the big area shows a tab (later the battle map and dice), and the character sheet sits in
-# a panel over it. The user's call (2026-12-05): floating by default, so it can be dragged
-# anywhere; or docked left or right; and when docked it can fold to a rail (portrait, HP,
-# AC and a button per tab; a tab slides out beside the rail). The choice is remembered.
+# the big area is the battle map, and the character sheet sits in a panel over it. The user's
+# call (2026-12-05): floating by default, so it can be dragged anywhere; or docked left or right;
+# and when docked it can fold to a rail (portrait, HP, AC and a button per tab; a tab slides out
+# beside the rail). The choice is remembered.
+# Docked, the area was a sheet of its own with tabs along its top (Map, Spells, Skills…), five of
+# them the panel's own: since the UI audit's #21, pick C (2026-12-20: mockups/shots/app/
+# ui-audit-21-tablet-tabs.jpg), it's always the map, as floating and folded; the panel keeps its
+# tabs. The area's sheet (sheet.gd's area mode) is still made, hidden, and never on its Map tab.
 extends Control
 
 signal back_requested
@@ -67,8 +71,8 @@ func _ready() -> void:
 	area_sheet.area = true
 	area_sheet.top_margin = 14.0
 	area_sheet.tab = _pref("table_area_tab", "Spells")
-	if not (area_sheet.tab in Sheet.AREA_TABS):
-		area_sheet.tab = "Spells"
+	if not (area_sheet.tab in Sheet.AREA_TABS) or area_sheet.tab == "Map":
+		area_sheet.tab = "Spells"  # never on Map: no second map, hidden, in it (#21)
 	add_child(area_sheet)
 	panel_sheet = Sheet.new().setup(ch, storage)
 	map_view = panel_sheet.map_view()
@@ -92,6 +96,7 @@ func _ready() -> void:
 	add_child(map_view)
 	panel_sheet.top_margin = 12.0
 	panel_sheet.table_button = false  # the map beside it has Play together
+	panel_sheet.hide_nav = _no_nav()  # before it's built: a change rebuilds it (_layout)
 	panel = _frame(panel_sheet)
 	add_child(panel)
 	rail = Control.new()
@@ -312,20 +317,24 @@ func _layout() -> void:
 	_place(area_sheet, Vector2(ax, 0), Vector2(aw, view.y))
 	# Floating: the map fills the screen; the sheet's own tabs (along its bottom) reach the rest.
 	# Folded to the rail: the map fills the area beside the rail, whose tabs slide the sheet out.
-	var full_map := mode == "float" or folded
-	area_sheet.visible = not full_map
-	map_view.visible = full_map
-	if folded and mode != "float":
+	# Docked: the map fills the area beside the panel (#21, pick C; it was the area's own tabs).
+	area_sheet.visible = false
+	map_view.visible = true
+	# Folded on a tablet, the rail's tabs are the sheet's: the slid-out sheet hides its own (#21).
+	if panel_sheet.hide_nav != _no_nav():
+		panel_sheet.hide_nav = _no_nav()
+		panel_sheet.rebuild()
+	if mode != "float":
 		_place(map_view, Vector2(ax, 0), Vector2(aw, view.y))
 		map_view.refresh_if_changed()
 		map_view.set_fit_area(Rect2())
 		map_view.avoid = Rect2()
-	elif full_map:
+	else:
 		# Floating: the map fills the whole screen, under the sheet (the user, 2026-12-05).
 		_place(map_view, Vector2.ZERO, view)
 		map_view.refresh_if_changed()
 		map_view.set_fit_area(Rect2())
-		map_view.avoid = Rect2(float_rect.position * K.S, float_rect.size * K.S) if mode == "float" and not folded else Rect2()
+		map_view.avoid = Rect2(float_rect.position * K.S, float_rect.size * K.S) if not folded else Rect2()
 	toast_layer.visible = folded and mode != "float"
 	if toast_layer.visible:
 		_place(toast_layer, Vector2(ax, 0), Vector2(aw, view.y))
@@ -346,20 +355,17 @@ func _layout() -> void:
 	if phone:
 		_phone_corner(view)
 
-# An area spell is being placed (ui/sheet.gd _bring_map): the map comes into view. Floating, it
-# already fills the screen; folded, the slid-out sheet goes back in; docked, the area shows Map.
+# An area spell is being placed (ui/sheet.gd _bring_map): the map comes into view. Floating or
+# docked, it's already there (#21); folded, the slid-out sheet goes back in.
 func show_map_for_area() -> void:
-	if mode == "float":
-		return
-	if folded:
-		if slid:
-			slid = false
-			_layout()
-		return
-	if area_sheet.tab != "Map":
-		area_sheet.tab = "Map"
-		area_sheet.rebuild()
-		_pref_set("table_area_tab", "Map")
+	if folded and mode != "float" and slid:
+		slid = false
+		_layout()
+
+# Folded to the rail on a tablet: the rail's tab grid is the slid-out sheet's tabs, so it shows
+# none of its own (#21, pick C). A phone on its side keeps them: its rail has only "Sheet ›".
+func _no_nav() -> bool:
+	return folded and mode != "float" and not phone
 
 func _rail_w() -> float:
 	return 0.0 if phone and not rail_open else RAIL_W
@@ -512,15 +518,17 @@ func _build_rail() -> void:
 			_build_rail())
 		v.add_child(K.HB(6, [sheet_b, pin]))
 	else:
-		# The tabs, now for looking things up: a small 3 × 2 grid.
+		# The tabs, now for looking things up: a small grid, two across so "Features" fits (it said
+		# "Feats", a different thing in D&D: #21, pick C).
 		var gr := GridContainer.new()
-		gr.columns = 3
+		gr.name = "RailTabs"
+		gr.columns = 2
 		gr.add_theme_constant_override("h_separation", 0)
 		gr.add_theme_constant_override("v_separation", int(2 * K.S))
 		for tb in Sheet.TABS:
 			var on: bool = slid and panel_sheet.tab == tb
 			var b := K.P({"fill": Color(t.accent, 0.18) if on else Color(0, 0, 0, 0), "radius": 8},
-				K.L("Feats" if tb == "Features" else tb, t.fb, 12, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [1, 7, 1, 7])
+				K.L(tb, t.fb, 12, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [1, 7, 1, 7])
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			K.on_tap(b, _rail_tab.bind(tb))
 			gr.add_child(b)

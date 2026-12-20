@@ -1,7 +1,7 @@
 # Renders the table view (tablets in landscape, wide windows) for a D&D Beyond character,
 # landscape tablet size (1465 x 915 units, as a 1920 x 1200 tablet shows the app), 1.5x.
 # Needs a window: godot --path app -s res://tests/render_table.gd -- <D&D Beyond JSON> <out dir> <spec>...
-# spec: float | left | right | folded | slid (folded on the left with Spells slid out) | wide (docked left, 560 wide) | list (the character list, wide) | coins (docked right, Gear in the area, Coins open)
+# spec: float | left | right | folded | slid (folded on the left with Spells slid out) | wide (docked left, 560 wide) | list (the character list, wide) | coins (docked right, Gear in the panel, Coins open)
 # phone | phonerail | phoneslid: a phone on its side (915 × 412), the rail tucked away / out / with Spells.
 # tablehost | tablejoin: floating, with the map, the Play together panel (made-up people).
 # tablespeed: hosting as a player, the DM's Speed on outside a fight: 20 ft left, the bar with Reset and Done.
@@ -173,8 +173,7 @@ func _run() -> void:
 		tb.slid = false
 		tb._layout()
 		if spec == "mapdock":
-			tb.area_sheet.tab = "Map"
-			tb.area_sheet.rebuild()
+			# Docked, the area is always the map (the UI audit's #21, pick C, 2026-12-20).
 			await process_frame
 			tb.map_view.refresh()
 		if spec in ["tablehost", "tabledm", "tablejoin", "tableaway", "tablelost", "tablespeed", "tablefightback"]:
@@ -542,10 +541,11 @@ func _run() -> void:
 		if spec == "slid":
 			tb._rail_tab("Spells")
 		if spec == "coins":
-			tb.area_sheet.tab = "Gear"
-			tb.area_sheet.rebuild()
+			# Gear in the panel (#21: the area is the map, so Gear isn't there any more).
+			tb.panel_sheet.tab = "Gear"
+			tb.panel_sheet.rebuild()
 			await process_frame
-			tb.area_sheet._coins_pop()
+			tb.panel_sheet._coins_pop()
 		for i in 12:
 			await process_frame
 		await RenderingServer.frame_post_draw

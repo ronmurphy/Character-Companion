@@ -68,6 +68,7 @@ var area := false
 const AREA_TABS := ["Map", "Spells", "Skills", "Features", "Gear", "Notes"]
 var top_margin := 30.0
 var table_button := true  # Join / ● Map above Rest; not in the table view, whose map has Play together
+var hide_nav := false  # no tabs along the bottom: the tablet's rail has them (ui/table.gd, the UI audit's #21)
 const AREA_MAX_W := 820.0
 var scroll: ScrollContainer
 var overlay: Control
@@ -96,7 +97,8 @@ func _ready() -> void:
 	rebuild()
 	# Asked once: just imported without one (askPicture), or a character from before the question
 	# was there, on its first open since (the review, 2026-12-09). Only the app's sheets (storage).
-	if U.dg(ch, "display").get("askPicture", false) or (storage != null and not U.dg(ch, "display").get("pictureAsked", false) and _no_picture()):
+	# Not the table view's area sheet, which is always hidden now (#21): the panel's asks.
+	if not area and (U.dg(ch, "display").get("askPicture", false) or (storage != null and not U.dg(ch, "display").get("pictureAsked", false) and _no_picture())):
 		_ask_picture.call_deferred()
 
 # The DM's damage (or a hit given back) changed this character from outside: redraw, save,
@@ -181,8 +183,10 @@ func rebuild() -> void:
 		"Notes": _page_notes(page)
 		"Map": pass
 	page.add_child(K.gap(12))
-	if not area:
+	if not area and not hide_nav:
 		vb.add_child(_bottom_nav())
+	elif hide_nav:
+		_nav = null  # the old one is only queued to go
 	if not area:
 		_ask_pill()
 		if storage != null:
@@ -6132,7 +6136,11 @@ func _pill_rest(low := false) -> Vector2:
 	var nav_top := size.y / K.S - 58.0
 	var nav_h := 58.0
 	# The tab row is always at the bottom: measure from there (its position can lag a resize).
-	if is_instance_valid(_nav) and _nav.size.y > 0.0:
+	if hide_nav:  # no tab row (the tablet's rail has the tabs): just above the bottom, and no lower
+		nav_h = 0.0
+		nav_top = size.y / K.S
+		low = false
+	elif is_instance_valid(_nav) and _nav.size.y > 0.0:
 		nav_h = _nav.size.y / K.S + 1.0
 		nav_top = size.y / K.S - nav_h
 	var y := nav_top + (nav_h - PILL.y) / 2.0 if low else nav_top - PILL.y - 10.0
@@ -6165,7 +6173,7 @@ func _pill_input(ev: InputEvent) -> void:
 				tw.tween_property(_pill, "position", _pill_rest(_pill_low), 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 			elif _pill_down != Vector2.INF and ev.global_position.distance_to(_pill_down) < 12 * K.S:
 				# Over the tab row (or just back from it), a tap was meant for the tab under it.
-				if _pill_low or Time.get_ticks_msec() - _pill_up_ms < 300:
+				if (_pill_low or Time.get_ticks_msec() - _pill_up_ms < 300) and not hide_nav:
 					_tap_tab_at(ev.global_position)
 				else:
 					_ask_open()
