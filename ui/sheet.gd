@@ -262,7 +262,8 @@ func _header() -> Control:
 	var name_row: Control = K.L(str(id.get("name", "?")), t.fh, 25, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
 	if _no_picture():
 		# No picture yet: "Add a picture" beside the name, until one is set (the user's pick C,
-		# 2026-12-09; beside the name, not under the portrait, so the header is no taller).
+		# 2026-12-09; beside the name, not under the portrait, so the header is no taller). Since the
+		# UI audit's #19, pick C (2026-12-20), the portrait has no badge until a picture is set.
 		var add := K.P({"fill": t.accent, "radius": 9}, K.L("Add a picture", t.fb, 11, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [6, 2, 6, 2])
 		add.name = "AddPicture"
 		K.on_tap(add, _choose_picture.bind(null))
@@ -955,6 +956,10 @@ func _conc_roll(hits: Array, bonus: int) -> void:
 
 # "Portrait" is reached from a row in the name-tap menu and from a pencil badge on the portrait
 # (the user's pick: A plus the badge, so players can see it's there).
+# The UI audit's #19, pick C (2026-12-20: mockups/shots/app/ui-audit-19-picture.jpg): one way in at
+# a time. With no picture yet, only the "Add a picture" pill by the name (the phone's photos, as
+# before) and no badge: a gold + beside a gold pill looked the same and did something else. With a
+# picture, the pencil, which opens Portrait at once instead of the whole name menu.
 
 func _portrait_frame(size: float) -> Control:
 	var f := K.portrait(str(U.dg(ch, "identity").get("name", "?")), size, t, Portraits.texture(str(ch.get("id", ""))), _frame())
@@ -962,19 +967,21 @@ func _portrait_frame(size: float) -> Control:
 	holder.custom_minimum_size = Vector2(size, size) * K.S
 	holder.add_child(f)
 	holder.add_child(adv_ring(size))
+	if _no_picture():
+		return holder  # the pill by the name instead (_header)
 	# The badge is 22 dp to see; its touch area is 40 dp, and it stops the tap reaching the
-	# portrait (which goes back to the list).
-	var none := _no_picture()  # no picture yet: a gold + instead of the pencil (the user's pick C)
-	var b := K.P({"fill": t.accent if none else t.card.fill, "radius": 11, "border": Color(t.accent, 0.8), "bw": 1.2},
-		K.icon("plus" if none else "pencil", t.bg.fill2 if none else t.accent, 11), [5, 5, 5, 5])
+	# portrait.
+	var b := K.P({"fill": t.card.fill, "radius": 11, "border": Color(t.accent, 0.8), "bw": 1.2},
+		K.icon("pencil", t.accent, 11), [5, 5, 5, 5])
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hit := Control.new()
+	hit.name = "PictureBadge"
 	hit.custom_minimum_size = Vector2(40, 40) * K.S
 	hit.size = hit.custom_minimum_size
 	hit.position = Vector2(size - 29, size - 29) * K.S
 	b.position = Vector2(9, 9) * K.S
 	hit.add_child(b)
-	K.on_tap(hit, _menu)  # the full menu: Portrait row and art themes (the user's pick, B)
+	K.on_tap(hit, _portrait_menu)
 	hit.mouse_filter = Control.MOUSE_FILTER_STOP
 	holder.add_child(hit)
 	return holder
@@ -990,7 +997,11 @@ func _portrait_menu() -> void:
 	if U.truthy(U.dg(ch, "identity").get("avatarUrl")):
 		rows.append(["Use D&D Beyond's picture", "The one on the character's D&D Beyond sheet", mode in ["own", "initials"], _portrait_mode.bind("", holder)])
 	rows.append(["Use the initials", "No picture", mode != "initials", _portrait_mode.bind("initials", holder)])
-	rows.append(["Ask the agent for a portrait", "Coming with the agent link", false, Callable()])
+	# The agent offers a picture with its set_portrait tool (core/agent_tools.gd), Yes or No in Ask:
+	# the row opens Ask with a first line typed, only when an agent is set up (#19, pick C; it was a
+	# greyed "Coming with the agent link"). A DM's profile has no portrait tool.
+	if AgentLink.set_up() and not load("res://core/table_net.gd").is_dm_profile(ch):
+		rows.append(["Ask the agent for a portrait", "Opens Ask: it finds one, you say Yes", true, func(): holder.queue_free(); _ask_portrait()])
 	for r in rows:
 		var on: bool = r[2]
 		var row := K.HB(10, [K.expand(K.VB(0, [K.L(r[0], t.fb, 16, t.text if on else t.text2), K.L(r[1], t.fb, 12, t.text2)])), K.center_v(K.icon("chevron", t.accent if on else Color(t.text2, 0.4), 14))])
@@ -998,6 +1009,16 @@ func _portrait_menu() -> void:
 		if on and r[3].is_valid():
 			K.on_tap(p, r[3])
 		v.add_child(p)
+
+# Ask, with a first line in its box for the player to send or add to (what the picture should
+# show): nothing goes to the agent until they send it.
+func _ask_portrait() -> void:
+	_ask_open()
+	if not is_instance_valid(_chat) or not is_instance_valid(_chat.field):
+		return
+	var first := str(U.dg(ch, "identity").get("name", "")).split(" ")[0]
+	_chat.field.text = "Find a portrait for %s, a picture from the web that fits the sheet, and offer it to me." % (first if first != "" else "my character")
+	_chat.field.caret_column = _chat.field.text.length()
 
 # Long press on an attack or a spell: put it on the rail's quick actions (tablet, sheet
 # folded), or take it off. Pinned ones come first there, before the most used.
