@@ -92,6 +92,21 @@ func _run() -> void:
 		ws.queue_free()
 		await _frames()
 
+	# --- the 2024 shield's AC without its training, whatever armour comes before it in the gear ---
+	var shield_it := {"id": "sh", "name": "Shield", "equipped": true, "armor": {"type": "shield", "ac": 2}}
+	var leather := {"id": "la", "name": "Leather Armor", "equipped": true, "armor": {"type": "light", "ac": 11}}
+	var ac_of := func(c: Dictionary) -> int: return int(Rules.compute(c).armorClass.total)
+	var lone := _pc("2024", "Wizard", 5, {"items": [shield_it.duplicate(true)], "modifiers": daggers.duplicate(true)})
+	var after := _pc("2024", "Wizard", 5, {"items": [leather.duplicate(true), shield_it.duplicate(true)], "modifiers": daggers.duplicate(true)})
+	var none := _pc("2024", "Wizard", 5, {"items": [leather.duplicate(true)], "modifiers": daggers.duplicate(true)})
+	ok("2024: an untrained shield alone gives no AC (10 + DEX 1 = 11)", ac_of.call(lone) == 11, ac_of.call(lone))
+	ok("…untrained leather before it in the gear: still no AC from the shield (12, as without it)", ac_of.call(after) == ac_of.call(none) and ac_of.call(none) == 12,
+		[ac_of.call(after), ac_of.call(none), Rules.compute(after).armorClass.parts])
+	var trained := _pc("2024", "Wizard", 5, {"items": [leather.duplicate(true), shield_it.duplicate(true)], "modifiers": [{"type": "proficiency", "subType": "shields"}]})
+	ok("…trained with shields (not the leather): its +2 counts", ac_of.call(trained) == 14, ac_of.call(trained))
+	var old := _pc("2014", "Wizard", 5, {"items": [leather.duplicate(true), shield_it.duplicate(true)], "modifiers": daggers.duplicate(true)})
+	ok("2014 keeps a shield's AC untrained (its cost is the disadvantage and no spells)", ac_of.call(old) == 14, ac_of.call(old))
+
 	net.fight = {}
 	net.role = ""
 	net.ch = {}
