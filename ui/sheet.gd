@@ -818,11 +818,16 @@ func _shape_info() -> void:
 			% [int(hp.temp), int(shp.get("temp", 0)), int(hp.current), int(hp.max)])
 	else:
 		lines.append("You got temporary HP when you took the shape; they stay when you leave it. A long rest ends the shape.")
+	# In a fight both go through the turn (leaving is a bonus action, both years; Duet's SRD gaps #27).
 	_info_sheet("Wild Shape: " + str(shp.get("name", "")), FX_COL, "\n".join(lines),
 		[["Leave the shape", t.text, func():
+			if _through_turn("leave"):
+				return
 			var nm := str(Play.shape(ch).get("name", ""))
 			Play.leave_shape(ch)
-			_shape_said({"did": "leave", "name": nm})], ["Another beast", t.accent, wild_shape]])
+			_shape_said({"did": "leave", "name": nm})], ["Another beast", t.accent, func():
+			if not _through_turn("shape"):
+				wild_shape()]])
 
 func _fx_info(n: String) -> void:
 	_info_sheet("Raging" if n == "Rage" else n, FX_COL, Effects.text(ch, n), [["End it", t.text, _status_set.bind("fx:" + n, false)]])

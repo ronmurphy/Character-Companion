@@ -1,7 +1,8 @@
 # Wild Shape by the free rules (Duet's SRD gaps, 2026-12-20, docs/srd-gaps-2026-12-20.md): no shape
 # with no use left (#10); the beast of the shape's own year (#25); what's on you (Barkskin, Haste,
 # Exhaustion…) counts on the beast's AC and speeds (#11); the beast's senses (#28); falling
-# unconscious (2014) or Incapacitated (2024) ends the shape (#26). Each part fails without its fix.
+# unconscious (2014) or Incapacitated (2024) ends the shape (#26); leaving it is a bonus action in a
+# fight (#27). Each part fails without its fix.
 # Needs no character: they're built here.
 # Run through tests/all.sh (srd_druid), in its own HOME.
 extends SceneTree
@@ -68,6 +69,7 @@ func _run() -> void:
 	_ac_speed()
 	_senses()
 	await _out_cold()
+	await _leave()
 	print("srd_druid: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -296,4 +298,116 @@ func _out_cold() -> void:
 	ok("#26 (the same toast) the DM's hit ends the bear's hit points: \"…hit points ran out…\" shows",
 		_labels(root).any(func(l): return str(l.text).begins_with("The Brown Bear's hit points ran out")), _labels(root).map(func(l): return str(l.text)).filter(func(x): return "shape" in x))
 	sh.queue_free()
+	await _frames(2)
+
+# --- #27: leaving the shape early is a bonus action (SRD 5.1 "by using a bonus action on your turn";
+# SRD 5.2 "leave the form early as a Bonus Action"), through the turn lock; out of a fight, free ---
+func _leave() -> void:
+	var Fight = load("res://core/fight.gd")
+	var dr := _druid("2024", 4)
+	dr["id"] = "dr27"
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.save_cb = func(): pass
+	net.ch = dr
+	net.role = "guest"  # at a table: the turn lock is on
+	net.dm = "dm-elsewhere"
+	var f: Dictionary = Fight.start([{"id": "d27", "name": "Wren", "owner": net.device_id()}, {"id": "g27", "name": "Goblin", "art": "goblin"}], net.device_id())
+	Fight.set_init(f, "d27", 18, 14)
+	Fight.set_init(f, "g27", 1, 1)
+	Fight.next(f)
+	net.fight = f
+	net.turn = {}
+	var sh = load("res://ui/sheet.gd").new().setup(dr)
+	root.add_child(sh)
+	var tu = load("res://ui/turn_ui.gd").new()
+	root.add_child(tu)
+	tu.set_character(dr, "obsidian")
+	tu.active = true
+	tu.net = net
+	await _frames(6)
+	var card := func() -> Node: return root.get_node_or_null("WildShape")
+	var bonus_by := func() -> String: return str(net.my_turn().get("bonus_by", "")) if net.my_turn().get("bonus", false) else ""
+	# The turn's Bonus → Wild Shape card: Leave the shape uses the bonus action.
+	Play.take_shape(dr, "wolf", "Wolf", 11)
+	ok("(test) my turn, a Wolf, the bonus action free", net.is_my_turn() and bonus_by.call() == "" and not Play.shape(dr).is_empty())
+	tu._wild_shape("bonus")
+	await _frames(3)
+	if card.call() != null:
+		_tap_text(card.call(), "Leave the shape")
+	await _frames(3)
+	ok("#27 2024, the card's Leave the shape in a fight: back in their own shape, the bonus action used", Play.shape(dr).is_empty() and bonus_by.call() == "Leave the shape", [Play.shape(dr), net.my_turn()])
+	# Bonus action used: Leave says why and the wolf stays (the card's, and the shape's own card on Status).
+	Play.take_shape(dr, "wolf", "Wolf", 11)
+	tu._wild_shape("bonus")
+	await _frames(3)
+	if card.call() != null:
+		_tap_text(card.call(), "Leave the shape")
+	await _frames(3)
+	ok("#27 …the bonus action used: Leave says why, still a wolf, the card closed", str(Play.shape(dr).get("key", "")) == "wolf" and str(net.alert.get("text", "")) == "Your bonus action is used." and card.call() == null,
+		[Play.shape(dr), net.alert])
+	sh._shape_info()
+	await _frames(3)
+	_tap_text(root, "Leave the shape")
+	await _frames(3)
+	ok("#27 the shape's card on Status: Leave goes through the turn (used: still a wolf)", str(Play.shape(dr).get("key", "")) == "wolf", Play.shape(dr))
+	net.alert = {}
+	sh._shape_info()
+	await _frames(3)
+	_tap_text(root, "Another beast")
+	await _frames(3)
+	ok("#27 …and its Another beast too (the bonus action used: no beasts, it says why)", card.call() == null and str(net.alert.get("text", "")) == "Your bonus action is used.", net.alert)
+	if card.call() != null:
+		card.call()._finish({"did": ""})
+	net.turn = {}
+	net.my_turn()
+	sh._shape_info()
+	await _frames(3)
+	_tap_text(root, "Leave the shape")
+	await _frames(3)
+	ok("#27 a new turn: the shape's card's Leave uses the bonus action", Play.shape(dr).is_empty() and bonus_by.call() == "Leave the shape", [Play.shape(dr), net.my_turn()])
+	# 2014, not a Moon druid: shaping takes the Action, leaving the bonus action. Action used: the card
+	# still opens from Status to leave, and a new beast says the action is used.
+	var d14 := _druid("2014", 4)
+	d14["id"] = "d14"
+	net.ch = d14
+	net.turn = {}
+	tu.set_character(d14, "obsidian")
+	sh.queue_free()
+	sh = load("res://ui/sheet.gd").new().setup(d14)
+	root.add_child(sh)
+	await _frames(4)
+	Play.take_shape(d14, "wolf", "Wolf", 11)
+	net.turn_use("action", "Dash")
+	ok("(test) 2014 druid, a Wolf, the Action used", net.act_block("action") != "" and net.act_block("bonus") == "")
+	ok("#27 2014, the Action used: Status's shape still opens the card (to leave)", sh._through_turn("shape") and card.call() != null, net.alert)
+	await _frames(3)
+	if card.call() != null:
+		card.call()._pick = Play.wild_beasts(d14)[0]
+		card.call()._show()
+		await _frames(2)
+		_tap_text(card.call(), "Become a " + str(Play.wild_beasts(d14)[0].name))
+	await _frames(3)
+	ok("#27 …a new beast with the Action used: no, it says why, still a wolf", str(Play.shape(d14).get("key", "")) == "wolf" and str(net.alert.get("text", "")) == "Your action is used." and card.call() == null,
+		[Play.shape(d14), net.alert])
+	sh._through_turn("shape")
+	await _frames(3)
+	if card.call() != null:
+		_tap_text(card.call(), "Leave the shape")
+	await _frames(3)
+	ok("#27 …Leave the shape: done, with the bonus action", Play.shape(d14).is_empty() and bonus_by.call() == "Leave the shape", [Play.shape(d14), net.my_turn()])
+	# Out of a fight: free, as before.
+	net.fight = {}
+	net.turn = {}
+	Play.set_used(d14, Play.wild_key(d14), 0)
+	Play.take_shape(d14, "wolf", "Wolf", 11)
+	sh._shape_info()
+	await _frames(3)
+	_tap_text(root, "Leave the shape")
+	await _frames(3)
+	ok("#27 out of a fight: the shape's card's Leave, free", Play.shape(d14).is_empty(), Play.shape(d14))
+	tu.queue_free()
+	sh.queue_free()
+	net.ch = {}
+	net.role = ""
 	await _frames(2)
