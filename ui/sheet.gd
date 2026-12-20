@@ -1425,7 +1425,11 @@ func _trackers_card() -> Control:
 		var col := K.VB(4, [K.L(str(tr.name).to_upper(), t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
 		if tr.max <= 8:
 			var r := 7.0 if tr.max <= 5 else 5.0
-			var p := K.pips(tr.max, left, on, on, r, "diamond" if tr.kind == "spell" else "circle")
+			# One shape per kind, everywhere (the UI audit's #22, pick B, 2026-12-20: mockups/shots/app/
+			# ui-audit-22-uses.jpg): diamonds for spells (slots, a spell's own uses, as on the Spells tab
+			# and an item's charges on Gear), circles for a feature's uses (here, the Features tab, the
+			# turn strip). The slots here were circles.
+			var p := K.pips(tr.max, left, on, on, r, "circle" if tr.kind == "resource" else "diamond")
 			p.gui_input.connect(_pip_input.bind(p, tr, r))
 			col.add_child(p)
 		else:
@@ -4865,7 +4869,7 @@ func _passive_chips() -> Control:
 		hb.add_child(K.expand(c))
 	return hb
 
-# Features (the user's pick, B): limited uses pinned on top with their diamonds, then a card
+# Features (the user's pick, B): limited uses pinned on top with their circles, then a card
 # per species, class (all levels together) and background, each feature with a few lines.
 func _page_features(page: VBoxContainer) -> void:
 	var used := []
@@ -4918,11 +4922,13 @@ func _feat_groups() -> Array:
 		out.append([k, by[k]])
 	return out
 
-# The uses of a feature that has a tracker (Arcane Recovery): tappable diamonds and "0/1 long".
+# The uses of a feature that has a tracker (Arcane Recovery): tappable circles and "0/1 long".
+# Circles in the feature's colour, as on the Sheet tab (#22, pick B; they were gold diamonds, the
+# spells' shape).
 func _feat_uses(f: Dictionary) -> Control:
 	for tr in Play.trackers(ch):
 		if tr.kind == "resource" and tr.name == str(f.name):
-			var p := K.pips(tr.max, tr.max - tr.used, t.accent, Color(t.accent, 0.7), 6.0, "diamond")
+			var p := K.pips(tr.max, tr.max - tr.used, t.success, t.success, 6.0, "circle")
 			p.gui_input.connect(_pip_input.bind(p, tr, 6.0))
 			return K.HB(6, [K.center_v(p), K.center_v(K.L("%d/%d %s" % [tr.max - tr.used, tr.max, tr.reset], t.fn, 12, t.text2))])
 	return null
