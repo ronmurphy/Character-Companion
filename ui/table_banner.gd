@@ -1,10 +1,10 @@
 # What happened at the table, on top of every screen (the user, 2026-12-06: "we need some kind of a
 # message on the screen if the host drops"). It shows core/table_net.gd's `alert`:
-#   lost   the host went quiet: trying to get back in, with Leave
+#   lost   the host went quiet: trying to get back in, with Leave the table
 #   ended  the host ended the table, with OK
 #   left   (host) a player left or dropped off, for a few seconds
 #   back   back at the table / a player is back, for a few seconds
-#   hostaway  the host's screen went off or it's in another app: waiting, with Leave
+#   hostaway  the host's screen went off or it's in another app: waiting, with Leave the table
 #   fight_saved  (host) a fight saved on this map: Pick it up or No (core/table_net.gd fight_resume)
 #   fight_over   the fight is over: Undo for what ended with it (a player's) or its targets (the DM's)
 extends Control
@@ -58,7 +58,7 @@ func _build(a: Dictionary) -> void:
 	row.add_child(msg)
 	var net = TableNet.running(get_tree())
 	if kind in ["lost", "hostaway"]:
-		row.add_child(K.center_v(_button("Leave", t, func():
+		row.add_child(K.center_v(_button("Leave the table", t, func():
 			if net != null:
 				net.stop()
 				net.dismiss())))

@@ -5498,11 +5498,13 @@ func _table_chip_text() -> String:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	if net == null or net.role == "":
 		return "Play together"
-	if net.role == "host":
-		var w: int = net.waiting().size()
-		# With the rail, the DM chip has gone into this one (the same menu): the table, not only hosting.
-		return "%s · %d%s" % ["Table" if _rail_was else "Hosting", net.players().size(), (" · %d waiting" % w) if w else ""]
-	return net.status if net.status != "" else "At the table"
+	# Once in, one name for host and guest (the UI audit's #13 C, 2026-12-20; it was "Hosting · 3",
+	# "Table · 3" with the rail, or "At Morrow's table"); the host also sees who waits to come in.
+	# A guest not in yet (asking, lost, the host away) reads the table's status instead.
+	if net.role == "guest" and not str(net.status).begins_with("At "):
+		return net.status if net.status != "" else "Play together"
+	var w: int = net.waiting().size() if net.role == "host" else 0
+	return "At the table · %d%s" % [net.players().size(), (" · %d waiting" % w) if w else ""]
 
 var _table_open := false
 # The table menu was opened before getting in (asking, waiting to be let in): it closes once in,

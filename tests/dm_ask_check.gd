@@ -121,6 +121,9 @@ func _run() -> void:
 	home.size = holder.size
 	await _frames()
 	ok("the DM screen has \"Ask the wizard\"", _labels(home, "Ask the wizard").size() == 1)
+	# The UI audit's #13 C: one way to a table, named as everywhere else (it was "Host a table as DM"
+	# and "Join a table as DM").
+	ok("the DM screen's way to a table is one \"Play together\"", _labels(home, "Play together").size() == 1 and _labels(home, "Host a table as DM").is_empty() and _labels(home, "Join a table as DM").is_empty())
 	home._open_map()
 	await _frames()
 	var da: Control = home.get_node_or_null("DmAsk")

@@ -1,7 +1,9 @@
 # The table's map on a phone held upright, full screen over the sheet (the sheet's ● Map button,
 # ui/table_button.gd; the user's pick B, 2026-12-08). On top: a round back arrow to the sheet, the
-# table's name and who's at it, and your HP (tap: the HP pad; no hold since the UI audit, 2026-12-20;
-# no Leave here, the user, 2026-12-14); the host also sees who asks to join. Under it, the map
+# table's name and who's at it, and your HP (tap: the HP pad; no hold since the UI audit, 2026-12-20).
+# No Leave chip here (the user, 2026-12-14: read as "leave the map"): a tap on the title (its ▾) opens
+# the table's card, who's at it with Leave the table at its foot (the UI audit's #13 C, 2026-12-20).
+# The host also sees who asks to join. Under it, the map
 # as a picture (ui/map_still.gd) with every token and its name, yours in gold, following the table
 # while it's open: pinch to zoom, drag to look around. Tap your token, then a lit square, to move it
 # (the user's pick A, 2026-12-08, mockups/shots/app/portrait-move-options.png): a simple mode for
@@ -24,7 +26,7 @@ const LightPick := preload("res://ui/light_pick.gd")
 const GREEN := Color("#58c25f")  # the dot: at the table
 
 var t: Dictionary
-var _top: VBoxContainer  # the table's name, who's there, Leave
+var _top: VBoxContainer  # the table's name (its card: Leave the table), who's there, your HP
 var _body: Control  # the map's frame, or "no map yet"
 var _pic: Control  # the picture (ui/map_still.gd), null without a map
 var _key := ""
@@ -123,15 +125,26 @@ func _on_changed() -> void:
 	var lost: bool = str(net.status).begins_with("Lost")
 	var dot_col: Color = GREEN if at else (t.danger if lost else t.accent)
 	var dot := K.drawn(Vector2(10, 10), func(c: Control): c.draw_circle(c.size / 2, c.size.x / 2, dot_col))
-	var title := K.HB(8, [K.center_v(dot), K.expand(K.L(name, t.fh, 21, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))])
+	# The name, then its ▾ beside it: as wide as the name, cut short only when the row is narrower.
+	var name_l := K.L(name, t.fh, 21, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+	var title := K.HB(8, [K.center_v(dot), name_l, K.center_v(K.icon("chevron_down", t.accent, 14)), K.expand(K.gap(0))])
+	title.name = "TableTitle"
+	var ls: LabelSettings = name_l.label_settings
+	var full_w: float = ls.font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, ls.font_size).x + 2
+	title.resized.connect(func():
+		var room: float = title.size.x - (10 + 14 + 8 * 3) * K.S
+		name_l.custom_minimum_size.x = clampf(full_w, 0.0, maxf(room, 0.0)))
 	var who := TablePanel.players_line(net)
 	var sub := who if at and who != "" else str(net.status)
 	if host:
 		sub = "Hosting" + (" · " + who if who != "" else "")
 	var words := K.VB(2, [title, K.L(sub, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	# The title and its line open the table's card, with Leave the table (the UI audit's #13 C).
+	words.mouse_filter = Control.MOUSE_FILTER_STOP
+	words.tooltip_text = "The table: who's at it, and Leave the table"
+	K.on_tap(words, table_card)
 	# Two buttons (the user, 2026-12-14): a round back arrow (the ‹ looked "primitive"), and your HP.
-	# No Leave here: players read it as "leave the map" and left the table by it. It's on the sheet:
-	# hold its Map button (ui/table_button.gd).
+	# No Leave chip here: players read it as "leave the map" and left the table by it.
 	var back := K.P({"fill": Color(t.chip.fill, 0.95), "radius": 21, "border": Color(t.accent, 0.5), "bw": 1.0}, K.glyph("back", t.text, 22), [10, 10, 10, 10])
 	back.name = "Back"
 	K.on_tap(back, close)
@@ -568,22 +581,24 @@ func _unhandled_input(ev: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		_back()
 
-# "Leave Morrow's table?" over `parent` (the Map screen, or the sheet's own layer), with Stay and
-# Leave; the host's is Stop hosting, which lets everyone go. The long press on the sheet's Map and
-# this screen's Leave both ask it.
-static func ask_leave(parent: Control, t: Dictionary) -> void:
-	var net = TableNet.running(parent.get_tree())
+# The title's card: the table, who's at it, and Leave the table (Stop hosting for the host) in red
+# at its foot; Back to the map, a tap beside it or the phone's Back keep the table. One card, not
+# a card then a question: it's reached by a tap on the table's own name, and says what it ends.
+# With the sheet's questions (pops), so Back closes it first and keeps the map (Antigravity's
+# review, 2026-12-13).
+func table_card() -> void:
+	var net = TableNet.running(get_tree())
 	if net == null or net.role == "":
 		return
 	var host: bool = net.role == "host"
-	var name := str(net.table_name) if str(net.table_name) != "" else "the table"
-	# On the Map screen it goes with the sheet's questions (pops), so Back cancels it first and
-	# keeps the map (Antigravity's review, 2026-12-13).
-	var layer: Control = parent.call("pops") if parent.has_method("pops") else parent
-	var dim: Control = TablePanel.ask(layer, t, ("Stop hosting %s?" if host else "Leave %s?") % name,
-		"Everyone at the table is let go. Your map and tokens stay on this device." if host else "Your map and tokens stay on this device. Join again any time.",
-		"Keep hosting" if host else "Stay", "Stop hosting" if host else "Leave", func():
-			var n = TableNet.running(parent.get_tree()) if parent.is_inside_tree() else null
-			if n != null:
-				n.stop(), true)
+	var name := str(net.table_name) if str(net.table_name) != "" else "The table"
+	var who := TablePanel.players_line(net)
+	var line := ("At the table: " + who) if who != "" else str(net.status)
+	line += "\n" + ("Stop hosting lets everyone go. Your map and tokens stay on this device." if host
+		else "Leaving keeps your map and tokens on this device. Join again any time.")
+	var dim: Control = TablePanel.ask(pops(), t, name, line, "Back to the map", "Stop hosting" if host else "Leave the table", func():
+		var n = TableNet.running(get_tree()) if is_inside_tree() else null
+		if n != null:
+			n.stop(), true)
+	dim.name = "TableCard"
 	dim.add_to_group("cc_popup")

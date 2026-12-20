@@ -195,11 +195,16 @@ func _run() -> void:
 					load("res://ui/turn_ui.gd").pick_sheet(self, ch).rail_cast(at)
 			"host":
 				net.peers = {7: {"state": "waiting", "char": "Tamsin Vale", "name": "Phone", "as_dm": false}}
-			"leave":
-				btn._hold()
+			"leave":  # the upright map's title card (the UI audit's #13 C)
+				btn._tap()
+				for i in 4:
+					await process_frame
+				var ms = _find(holder, TableMap)
+				if ms != null:
+					ms.table_card()
 		for i in 14:
 			await process_frame
-		print(spec, ": button says ", btn._state if btn._state != "" else "Join")
+		print(spec, ": button says ", btn._state if btn._state != "" else "Play together")
 		if ui != null and spec != "mapfight":
 			var ms = _find(holder, TableMap)
 			if ms != null:

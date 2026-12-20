@@ -33,7 +33,7 @@ const PARTS := {
 		["abilities", "Tap any number to roll it. Hold it to see where it comes from.", false, "next"],
 		["hp", "Took a hit, or got healed? − and + change your hit points.", false, ""],
 		["status", "Status: what's on you. + adds advantage, a condition, Rage, or a magic item you switch on (a Flame Tongue's flames, Boots of Speed); a potion you drink shows here while it lasts.", false, ""],
-		["join", "Join: find your DM's table on the same Wi-Fi. Your token goes on their map.", false, ""],
+		["join", "Play together: find your DM's table on the same Wi-Fi. Your token goes on their map.", false, ""],
 		["together", "Play together: find your DM's table on the same Wi-Fi. Your token goes on their map.", false, ""],
 		["tabs", "Your spells, skills, features, gear and notes. New spells: Add a spell, under your spells.", false, "next"],
 		["ask", "Ask: a rules question, answered from the free rules.", false, ""],
@@ -42,7 +42,7 @@ const PARTS := {
 	# phone's (ui/table_map.gd) or the map on its side (ui/map_view.gd); a step whose control isn't
 	# there is left out.
 	"player_map": [
-		["map_back", "The table's map. Tap your token (in gold), then a square, to move it. This arrow goes back to your sheet; to leave the table, hold the sheet's Map button.", false, ""],
+		["map_back", "The table's map. Tap your token (in gold), then a square, to move it. This arrow goes back to your sheet; to leave the table, tap the table's name.", false, ""],
 		["map_hp", "Your hit points, here too: tap to change them, hold to take a rest.", false, ""],
 		["map_light", "Light: a torch or a lantern from your gear. With darkvision you see in the dark too, in grey.", false, ""],
 		["", "In the fog you see what your token sees, and where the party has been stays in grey. In the DM's fog areas, a grove in the woods, you see only a few steps around you.", true, ""]],
@@ -65,7 +65,7 @@ const PARTS := {
 		["loot", "Loot: this map's loot tables. An encounter can name one, rolled when its monsters are beaten; Roll it now opens a chest at the table.", false, ""],
 		["npcs", "NPCs: the people the party meets here, with your notes and their mood. Put one on the map and everyone sees the token; a tap on it shows you the rest.", false, ""],
 		["dm_ask", "Ask: the wizard knows the table, the party and the monsters' stat blocks. It answers rules questions and rolls dice only you see.", false, ""],
-		["together", "Play together: host the table. The players Join from their phones.", false, ""],
+		["together", "Play together: host the table. The players tap Play together on their phones.", false, ""],
 		["fight", "Fight! Tap the room where it is (or Whole map): those in it roll initiative, and Next moves the turn on.", false, ""]],
 }
 # The part that follows each one, shown when its screen opens.

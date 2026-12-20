@@ -140,7 +140,7 @@ func _run() -> void:
 		quit(1)
 		return
 	var btn: Control = btns[0]
-	ok("it says Join", btn._state == "" and _labels(btn, "Join").size() == 1)
+	ok("it says Play together (the UI audit's #13 C), not Join", btn._state == "" and _labels(btn, "Play together").size() == 1 and _labels(btn, "Join").is_empty())
 	_tap(btn)
 	ok("a tap opens the Join card", await _wait(func(): return _labels(sh.overlay, "Play together").size() == 1, 3000))
 	ok("the table is found and listed", await _wait(func(): return _labels(sh.overlay, "Tamsin Vale's table").size() == 1 or _labels(sh.overlay, "Tamsin's table").size() == 1, 8000), net.found)
@@ -219,25 +219,43 @@ func _run() -> void:
 		mv.close()
 	await process_frame
 	await process_frame
-	# Hold Map: "Leave …?", and the finger lifting isn't a tap (no Map screen).
+	# The UI audit's #13 C: no hold on Map any more (only the tour told of it); the upright map's
+	# title opens the table's card, with Leave the table at its foot.
 	_press(btn, true)
 	await _wait(func(): return false, 800)
 	_press(btn, false)
 	await process_frame
 	var q := "Leave %s?" % net.table_name
-	ok("a long press asks " + q, _labels(sh.overlay, q).size() == 1)
-	ok("and doesn't open the map too", _find_all(holder, func(x): return x.get_script() == TableMap and not x.is_queued_for_deletion(), []).is_empty())
-	var stay := _labels(sh.overlay, "Stay")
-	ok("Stay is there", stay.size() == 1)
-	var leave := _labels(sh.overlay, "Leave")
-	ok("Leave is there", leave.size() == 1)
+	ok("a long press on Map asks nothing now", _labels(sh.overlay, q).is_empty() and _labels(sh.overlay, "Stay").is_empty())
+	var screens := _find_all(holder, func(x): return x.get_script() == TableMap and not x.is_queued_for_deletion(), [])
+	if screens.is_empty():
+		_tap(btn)
+		await process_frame
+		screens = _find_all(holder, func(x): return x.get_script() == TableMap and not x.is_queued_for_deletion(), [])
+	ok("the Map screen is open", screens.size() == 1, screens)
+	if screens.is_empty():
+		quit(1)
+		return
+	var ts: Control = screens[0]
+	var titles := _find_all(ts, func(x): return x is Control and x.name == "TableTitle", [])
+	ok("its title has the table's name and a ▾", titles.size() == 1 and _labels(titles[0], str(net.table_name)).size() == 1, titles)
+	if titles.is_empty():
+		quit(1)
+		return
+	_tap(titles[0].get_parent())  # the title and its line take the tap
+	await process_frame
+	ok("a tap on the title opens the table's card", _labels(ts, str(net.table_name)).size() == 2 and _find_all(ts, func(x): return x.name == "TableCard", []).size() == 1)
+	ok("it says who's at the table", _find_all(ts, func(x): return x is Label and str(x.text).begins_with("At the table: ") and x.is_visible_in_tree(), []).size() == 1)
+	ok("with Back to the map", _labels(ts, "Back to the map").size() == 1)
+	var leave := _labels(ts, "Leave the table")
+	ok("and Leave the table", leave.size() == 1)
 	if leave.is_empty():
 		quit(1)
 		return
 	_tap(_chip(leave[0]))
-	ok("Leave leaves the table", await _wait(func(): return net.role == "", 3000), net.role)
-	ok("the question goes", await _wait(func(): return _labels(sh.overlay, q).is_empty(), 2000))
-	ok("the button says Join again", await _wait(func(): return btn._state == "" and _labels(btn, "Join").size() == 1, 2000), btn._state)
+	ok("Leave the table leaves the table", await _wait(func(): return net.role == "", 3000), net.role)
+	ok("the Map screen goes with it", await _wait(func(): return not is_instance_valid(ts) or ts.is_queued_for_deletion(), 2000))
+	ok("the button says Play together again", await _wait(func(): return btn._state == "" and _labels(btn, "Play together").size() == 1, 2000), btn._state)
 	# Turning the phone sideways frees the sheet: an open Map screen goes with it.
 	print("%d failed" % _fails)
 	await _wait(func(): return false, 1500)  # the host hears the goodbye

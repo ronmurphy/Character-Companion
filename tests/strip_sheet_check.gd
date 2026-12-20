@@ -233,8 +233,9 @@ func _upright(ch: Dictionary, at: int) -> void:
 	sh._toast("Shield of Faith", "Cast.", "")
 	ok("upright: a roll message shows over the map too", m.pops().find_children("*", "Label", true, false).any(func(l): return l.text == "Cast."))
 	# Antigravity's review (2026-12-13): Leave? goes with them, so Back cancels it, not the map; and
-	# Escape leaves a window over the map (Wild Shape, a light, the tour) alone.
-	TableMap.ask_leave(m, sh.t)
+	# Escape leaves a window over the map (Wild Shape, a light, the tour) alone. Since the UI audit's
+	# #13 C, Leave the table is on the title's card (table_card).
+	m.table_card()
 	await process_frame
 	ok("upright: Leave? over the map", m.pops().find_children("*", "Label", true, false).any(func(l): return str(l.text).begins_with("Leave")))
 	m.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
@@ -256,7 +257,7 @@ func _upright(ch: Dictionary, at: int) -> void:
 	var left := ColorRect.new()
 	left.add_to_group("cc_popup")
 	sh.add_child(left)
-	TableMap.ask_leave(m, sh.t)
+	m.table_card()
 	var card := Control.new()
 	load("res://ui/back_rule.gd").claim(card, card.queue_free)
 	scr.add_child(card)  # after the map, as main.gd keeps the turn order

@@ -1,10 +1,11 @@
 # Play together on the sheet, above Rest, for a phone held upright (the user's pick B, 2026-12-08,
 # mockups/shots/app/portrait-join-map-options.png: before, joining needed the phone turned
-# sideways). One button: "Join" until this device is at a table, then "● Map": the dot green when
-# you're in, gold while asking to join (or the host paused), red when the table was lost; the host
-# sees how many wait to come in. Join opens the tables on this Wi-Fi (ui/table_panel.gd), the same
-# list as the map's; Map opens the table's map full screen (ui/table_map.gd). A long press on Map
-# asks to leave the table (the user's idea), as does Leave on the Map screen.
+# sideways). One button: "Play together" until this device is at a table (the map's bar and the DM's
+# home say it too, the UI audit's #13 C, 2026-12-20), then "● Map": the dot green when you're in,
+# gold while asking to join (or the host paused), red when the table was lost; the host sees how
+# many wait to come in. Play together opens the tables on this Wi-Fi (ui/table_panel.gd), the same
+# list as the map's; Map opens the table's map full screen (ui/table_map.gd), whose title opens the
+# table's card with Leave the table (no hold on Map since #13: only the tour told of it).
 extends MarginContainer
 
 const K := preload("res://ui/kit.gd")
@@ -35,7 +36,6 @@ func _ready() -> void:
 	add_theme_constant_override("margin_left", int(10 * K.S))  # a little wider than it looks
 	custom_minimum_size.y = hit_h * K.S
 	K.on_tap(self, _tap)
-	K.on_hold(self, _hold)
 	_process(0.0)
 
 # Checked every frame (a few string compares): the button changes as soon as the table does.
@@ -69,12 +69,11 @@ static func state(tree: SceneTree) -> String:
 
 func _build() -> void:
 	for c in get_children():
-		if not (c is Timer):  # K.on_hold's
-			c.queue_free()
+		c.queue_free()
 	var row := K.HB(6)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	if _state == "":
-		row.add_child(K.L("Join", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER))
+		row.add_child(K.L("Play together", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER))
 		tooltip_text = "Join a table on this Wi-Fi, or host one"
 	else:
 		var col: Color = TableMap.GREEN
@@ -88,7 +87,7 @@ func _build() -> void:
 			var n := _state.substr(5)
 			var badge := K.P({"fill": t.accent, "radius": 9}, K.L(n, t.fb, 11, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [5, 0, 5, 0])
 			row.add_child(K.center_v(badge))
-		tooltip_text = "The table's map. Hold to leave the table."
+		tooltip_text = "The table's map. Its title has Leave the table."
 	var p := K.P(t.chip, row, [12, 4, 12, 4])
 	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE  # the button itself takes the taps
@@ -99,15 +98,6 @@ func _tap() -> void:
 		_open_join()
 	elif is_instance_valid(sheet) and TableMap.open_by(sheet) == null:
 		TableMap.open(sheet, t)
-
-func _hold() -> void:
-	if _state != "":
-		TableMap.ask_leave(_layer(), t)
-
-# Where a card goes: the sheet's own layer over everything on it.
-func _layer() -> Control:
-	var o = sheet.get("overlay") if is_instance_valid(sheet) else null
-	return o if o is Control and is_instance_valid(o) else sheet
 
 # ---------- Join: the tables on this Wi-Fi ----------
 

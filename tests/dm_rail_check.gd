@@ -96,7 +96,7 @@ func _initialize() -> void:
 	ok("1. the bar: Prep | Play and Freeze; no DM chip (the table's button opens the same menu)",
 		mv._bar.find_child("RailSwitch", true, false) != null and mv._bar.find_child("FreezeChip", true, false) != null and not _said(mv._bar, "DM")
 		and mv._bar.find_child("TurnsChip", true, false) == null)
-	ok("1. the table's button says Table · N, not Hosting (it's the DM's menu too now)", _labels(mv._bar).any(func(x): return x.begins_with("Table · ")) and not _labels(mv._bar).any(func(x): return x.begins_with("Hosting")), _labels(mv._bar))
+	ok("1. the table's button says At the table · N (the UI audit's #13 C), not Hosting or Table · N", _labels(mv._bar).any(func(x): return x.begins_with("At the table · ")) and not _labels(mv._bar).any(func(x): return x.begins_with("Hosting") or x.begins_with("Table · ")), _labels(mv._bar))
 	ok("1. the map fitted beside the rail, not under it", rail != null and mv._off.x >= mv.rail_rect().end.x - 1, [mv._off, mv.rail_rect()])
 	# The UI audit #6 (the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-06-table-menu.jpg): Call a
 	# save and Hurt / heal on the rail, the turn order's names; the table menu keeps the people, its

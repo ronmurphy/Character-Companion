@@ -211,12 +211,12 @@ func _home() -> void:
 		K.on_tap(back_in, _open_map)
 		col.add_child(back_in)
 		return
-	var host := _big("Host a table as DM", "the others join you", true)
-	K.on_tap(host, _host)
-	col.add_child(host)
-	var join := _big("Join a table as DM", "the host lets you in as the DM", false)
-	K.on_tap(join, _join)
-	col.add_child(join)
+	# One way in, named as everywhere else (the UI audit's #13 C, 2026-12-20): the map opens with the
+	# table's card, Host this table at its top and the tables on this Wi-Fi to join as the DM.
+	var play := _big("Play together", "host this table, or join one as the DM", true)
+	play.name = "PlayTogether"
+	K.on_tap(play, _join)
+	col.add_child(play)
 	var net = TableNet.running(get_tree())
 	if net != null and str(net.status) != "" and net.role == "":
 		col.add_child(K.L(str(net.status), t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))

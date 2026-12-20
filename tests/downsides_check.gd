@@ -162,6 +162,12 @@ func _initialize() -> void:
 	net.say("fight_saved", "Pick up Bram's fight where it stopped? Round 2, Wolf's turn.")
 	bn._build(net.alert)
 	ok("6. the host's saved fight: Pick it up and No", bn.find_child("FightBackYes", true, false) != null and bn.find_child("FightBackNo", true, false) != null)
+	# The UI audit's #13 C: one name for leaving, "Leave the table" (it was "Leave" here).
+	net.role = "guest"
+	net.say("lost", "Lost the table. Trying to get back in…")
+	bn._build(net.alert)
+	ok("6. the table lost: its button says Leave the table", _said(bn, "Leave the table") and not bn.find_children("*", "Label", true, false).any(func(l): return l.text == "Leave"))
+	net.role = "host"
 	bn.free()
 
 	net.role = ""
