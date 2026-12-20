@@ -567,7 +567,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 90 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 91 checks now (the `CMD[...]` lines of `tests/all.sh`).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about
   -19100 to -19900: 20,000 down, below the ports Linux lends to outgoing connections, which a
   browser once held). A test once joined the owner's live table, so never run a table check
@@ -579,9 +579,9 @@ art or code). They should replace the plain roll message while keeping the same 
   app by link or PDF, then take `<id>.dndv.json` from its characters folder: on Windows
   `%APPDATA%\Godot\app_userdata\Character Companion\characters\`, on Linux
   `~/.local/share/godot/app_userdata/Character Companion/characters/`) or D&D Beyond's JSON.
-  `tests/test_char.gd` reads either. With it, 81 of the 90 checks run. The other 9 test the
+  `tests/test_char.gd` reads either. With it, 82 of the 91 checks run. The other 9 test the
   owner's character's own features and numbers, or D&D Beyond's PDFs, and say "skip" with the
-  reason. Without any character, 66 run. (Counted from the `NEED` lists in `all.sh`.)
+  reason. Without any character, 67 run. (Counted from the `NEED` lists in `all.sh`.)
 - **What you need:** `godot` (4.8) on the PATH, and bash (Linux, macOS, or Git Bash or WSL on
   Windows). In a fresh copy, run `godot --headless --path . --import` once first, so the fonts
   and pictures are imported.
