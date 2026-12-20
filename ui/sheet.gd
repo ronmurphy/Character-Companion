@@ -1647,6 +1647,15 @@ func _ammo_used(a: Dictionary) -> Array:
 	var n: int = Ammo.use_one(ch, k)
 	return [[("%s left" % Ammo.words(n, k)) if n > 0 else ("That was your last of the %s" % k), t.text2 if n > 0 else t.danger]]
 
+# A cantrip of beams (Eldritch Blast at level 5 or more) on the Attacks card: its entry there, {} else.
+func _beam_attack(sp: Dictionary) -> Dictionary:
+	if int(U.num(sp.get("level"))) != 0:
+		return {}
+	for a in s.attacks:
+		if a is Dictionary and str(a.get("kind", "")) == "spell" and str(a.get("name", "")) == str(sp.get("name", "")) and _beams(a) > 1:
+			return a
+	return {}
+
 # Eldritch Blast's beams: one attack roll each (2 at level 5, 3 at 11, 4 at 17); 0 for the rest.
 func _beams(a: Dictionary) -> int:
 	if str(a.get("name", "")) != "Eldritch Blast":
@@ -3808,6 +3817,13 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	var sp: Dictionary = s.spells[i]
 	if ritual:
 		_toast(sp.name + " · ritual", "No slot spent. It takes 10 minutes longer to cast (%s + 10 minutes)." % sp.castingTime, "")
+		return
+	# Eldritch Blast with two beams or more (level 5, 11, 17): the Attacks card's way, a beam a tap,
+	# each its own roll, from the Spells tab and the turn's Cast too (Duet's SRD gaps, 2026-12-20, #2:
+	# they made one beam and took the whole action).
+	var beam_a := _beam_attack(sp)
+	if not beam_a.is_empty():
+		await rail_attack(beam_a)
 		return
 	if int(sp.level) > 0 and not sp.prepared:
 		_toast(sp.name, "Not prepared. Prepare it in the spellbook first.", "")

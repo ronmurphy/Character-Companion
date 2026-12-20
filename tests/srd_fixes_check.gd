@@ -644,6 +644,36 @@ func _run() -> void:
 		await _frames()
 		ok("raging: Fire Bolt from the %s not rolled" % ("attacks card" if way == "card" else "rail"), fb_a.size() == 1 and attacks_sent.call().is_empty() and ss.fake.size() == 1, [fb_a.size(), attacks_sent.call(), ss.fake])
 	sr.state["effects"] = []
+	# Eldritch Blast at level 5 from the Spells tab or Cast: two beams, each its own roll, as from the
+	# Attacks card; the turn lock lets the second through, not a third (Duet's SRD gaps, 2026-12-20, #2).
+	var ew := _pc("2014", "Warlock", 5, {"spells": [{"name": "Eldritch Blast", "level": 0, "source": "Warlock", "prepared": true}]})
+	load("res://core/srd_spells.gd").fill(ew)
+	ew["maps"] = sr.maps.duplicate(true)
+	rnet.ch = ew
+	var SubEb := GDScript.new()  # its aim taken as Sorrel (the beams are what's checked here)
+	SubEb.source_code = Sub.source_code + "func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:\n\treturn \" → Sorrel\"\n"
+	SubEb.reload()
+	var es = SubEb.new().setup(ew)
+	root.add_child(es)
+	await _frames()
+	var ebi := -1
+	for j in es.s.spells.size():
+		if str(es.s.spells[j].name) == "Eldritch Blast":
+			ebi = j
+	rnet.fight = {"on": true, "id": "feb", "round": 1, "cur": "me1", "list": [{"id": "me1", "name": "Wren", "dev": rnet.device_id()}, {"id": "b1", "name": "Sorrel", "dev": ""}]}  # the map's tokens: a target in this fight
+	rnet.turn = {}
+	es.fake = [["To hit: 15", 15, 10, []], ["To hit: 16", 16, 11, []], ["To hit: 17", 17, 12, []]]
+	rnet._out.clear()
+	for k in 3:
+		await es._cast(ebi, -1)
+		await _frames()
+	sent = attacks_sent.call()
+	ok("#2: Eldritch Blast (Warlock 5) cast from the Spells tab three times: two beams sent, each its own roll; no third", ebi >= 0 and sent.size() == 2 and int(sent[0].get("roll", -1)) == 15 and int(sent[1].get("roll", -1)) == 16 and es.fake.size() == 1,
+		[ebi, sent, es.fake.size()])
+	es.queue_free()
+	rnet.fight = {}
+	rnet.turn = {}
+	rnet.ch = sr
 	# The UI audit #3 (the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-03-attack-tap.jpg): the
 	# Attacks card's to-hit tap is the whole attack, as the rail: the to-hit and its damage sent at once.
 	ss.fx = {}
