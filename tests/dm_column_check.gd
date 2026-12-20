@@ -272,7 +272,7 @@ func _run() -> void:
 	ok("the choice is kept on the device", DmDock.side() == "right" and not DmDock.floats("card"), [DmDock.side(), DmDock.floats("card")])
 	# Who it's attacking: one picker, the name chips, on its card too (the UI audit #1, the user's pick
 	# C, 2026-12-20; the "Who is it attacking?" pop-up went): a player who isn't here comes last,
-	# "Eri (not here)", after Nobody.
+	# faded, after Nobody.
 	mv._sel = 1  # the Bandit
 	mv._show_token_bar()
 	await _frames(4)
@@ -281,8 +281,9 @@ func _run() -> void:
 		if n is Control and n.is_visible_in_tree():
 			eri_chip = n
 	var nob: Node = eri_chip.get_parent().get_node_or_null("Target_Nobody") if eri_chip != null else null
-	ok("who it's attacking: Eri (not here) is a chip after Nobody", eri_chip != null and "Eri (not here)" in _labels(eri_chip) and nob != null and nob.get_index() < eri_chip.get_index(),
-		[eri_chip, _labels(eri_chip) if eri_chip != null else []])
+	# Faces only (the user's pick D, 2026-12-20): her name in its tooltip ("Eri · not on the map").
+	ok("who it's attacking: Eri, not here, is a face after Nobody", eri_chip != null and eri_chip.tooltip_text == "Eri · not on the map" and _labels(eri_chip).is_empty() and nob != null and nob.get_index() < eri_chip.get_index(),
+		[eri_chip, eri_chip.tooltip_text if eri_chip != null else "", _labels(eri_chip) if eri_chip != null else []])
 	ok("no \"Who is it attacking?\" pop-up or Not here row", not _labels(mv).any(func(x): return x == "Who is it attacking?" or x.begins_with("Not here (")), _labels(mv))
 	await _frames(2)
 	# A monster at 0 HP stays on the map: tap it, and its card's + brings it back into the fight

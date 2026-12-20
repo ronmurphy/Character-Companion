@@ -226,11 +226,13 @@ func _initialize() -> void:
 	var DmC = load("res://ui/dm_card.gd")
 	var arows: Control = DmC.target_chips(mv, tu._monster_now().tk, Callable())
 	tu.add_child(arows)
-	ok("the wolf's name chips: Bram, not Eri or Jenna", _said(arows, "Bram") and not _said(arows, "Eri") and not _said(arows, "Jenna"))
+	# Faces only since the user's pick D (2026-12-20): each chip is named Target_<who>.
+	var has := func(n: Node, who: String) -> bool: return n.find_child("Target_" + who, true, false) != null
+	ok("the wolf's chips: Bram, not Eri or Jenna", has.call(arows, "Bram") and not has.call(arows, "Eri") and not has.call(arows, "Jenna"))
 	tu.free()
 	var bchips: Control = DmC.target_chips(mv, toks[2], Callable())  # the bandit, in room A's (waiting) fight
 	root.add_child(bchips)
-	ok("the bandit's name chips: Eri and Jenna, not Bram", _said(bchips, "Eri") and _said(bchips, "Jenna") and not _said(bchips, "Bram"))
+	ok("the bandit's chips: Eri and Jenna, not Bram", has.call(bchips, "Eri") and has.call(bchips, "Jenna") and not has.call(bchips, "Bram"))
 	bchips.free()
 	mv._sel = -1
 	toks[3].owner = me  # Bram's player picks a target: room B's wolf, not room A's bandit

@@ -163,6 +163,31 @@ func _run() -> void:
 	ok("the players as chips, nearest first, then Nobody", chips == ["Target_Mira", "Target_Holt", "Target_Brenna", "Target_Nobody"], chips)
 	var mira_chip = tu._turn_box.find_child("Target_Mira", true, false)
 	ok("Mira's chip: the one picked, in reach", mira_chip != null and mira_chip.get_meta("cur", false) and mira_chip.get_meta("near", false))
+	# Faces only, in one row (the user's pick D of dm-attack-faces-options.jpg, 2026-12-20: names
+	# wrapped to two or three rows); the line under them names the one picked.
+	var tch: Node = tu._turn_box.find_child("TargetChips", true, false)
+	var ys: Array = tch.get_children().map(func(c): return int(c.position.y)) if tch != null else []
+	ok("pick D: faces only, no names on the chips, all on one row", tch != null and tch.find_children("*", "Label", true, false).is_empty() and ys.min() == ys.max()
+		and mira_chip.tooltip_text == "Mira · in reach", [_labels(tch) if tch != null else null, ys, mira_chip.tooltip_text if mira_chip != null else ""])
+	ok("pick D: the line under them names Mira", _labels(tu._turn_box.find_child("TargetLine", true, false)).any(func(x): return x.begins_with("Mira")), _labels(tu._turn_box))
+	# A hold (a right-click here) names a face above it, and doesn't aim at it.
+	var holt_face: Control = tu._turn_box.find_child("Target_Holt", true, false)
+	if holt_face != null:
+		var rc := InputEventMouseButton.new()
+		rc.button_index = MOUSE_BUTTON_RIGHT
+		rc.pressed = true
+		rc.global_position = holt_face.get_global_rect().get_center()
+		holt_face.gui_input.emit(rc)
+	await _frames(3)
+	var ftip: Control = holt_face.get_node_or_null("FaceTip") if holt_face != null else null
+	ok("pick D: a hold on Holt's face shows \"Holt · N squares away\" above it; Mira stays the target", ftip != null and ftip.visible and _labels(ftip).size() == 1
+		and str(_labels(ftip)[0]).begins_with("Holt · ") and ftip.get_global_rect().end.y <= holt_face.get_global_rect().position.y + 1 and str(rusk.get("target", "")) == "mi",
+		[_labels(ftip) if ftip != null else null, ftip.get_global_rect() if ftip != null else null, rusk.get("target")])
+	# Roll with in one row in the list: Normal · Adv. · Disadv.
+	var a0: Control = tu._turn_box.find_child("Adv_0", true, false)
+	var a2: Control = tu._turn_box.find_child("Adv_-1", true, false)
+	ok("pick D: the list's Roll with on one row: Normal, Adv., Disadv.", a0 != null and a2 != null and absf(a0.global_position.y - a2.global_position.y) < 1
+		and _labels(a2) == ["Disadv."] and a2.tooltip_text == "Disadvantage", [a0.global_position if a0 else null, a2.global_position if a2 else null, _labels(a2) if a2 else null])
 	ok("its card came up by itself, beside the list (the list has the column's whole height)", mv._sel == mv._token_index("s1") and mv._card_node.get_global_rect().position.x >= tu._tracker.get_global_rect().end.x
 		and float(tu._dock.get("max_h", 0)) >= mv.column_rect().size.y - 1,
 		[mv._sel, mv._card_node.get_global_rect(), tu._tracker.get_global_rect(), mv.column_rect(), tu._dock])

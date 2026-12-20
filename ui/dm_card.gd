@@ -2163,11 +2163,14 @@ static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dic
 		chips.add_theme_constant_override("v_separation", int(4 * K.S))
 	if not any:
 		chips.add_child(K.center_v(K.L("Roll with", t.fb, 12, t.text2)))
+	# The list's words are short, so the three fit on one row (the user's pick D, 2026-12-20).
+	var words: Array = ["Normal", "Adv.", "Disadv."] if compact else ["Normal", "Advantage", "Disadvantage"]
 	for m in [0, 1, -1]:
 		var on: bool = m == picked
 		var c := K.P({"fill": Color(t.accent, 0.85) if on else Color(t.text, 0.05), "radius": 12, "border": Color(t.accent, 0.5), "bw": 1.0},
-			K.L(["Normal", "Advantage", "Disadvantage"][[0, 1, -1].find(m)], t.fb, 13, t.bg.fill2 if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [10, 4, 10, 4])
+			K.L(words[[0, 1, -1].find(m)], t.fb, 13, t.bg.fill2 if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [8, 4, 8, 4] if compact else [10, 4, 10, 4])
 		c.name = "Adv_%d" % m
+		c.tooltip_text = ["Normal", "Advantage", "Disadvantage"][[0, 1, -1].find(m)] if compact else ""
 		c.set_meta("on", on)
 		var mm: int = m
 		K.on_tap(c, func():
@@ -2344,8 +2347,31 @@ static func target_line_text(mv, me: Dictionary) -> String:
 		return " · ".join(bits)
 	return ""
 
-# Who it's attacking: the players as chips, nearest first (in reach outlined in gold, the one it's
-# attacking filled gold), then Nobody, then any not on the map; under them, the one picked: AC, hit
+# A hold on a face in who it's attacking says whose it is, for two seconds, above it (its tooltip
+# on a laptop; a phone has no hover).
+static func face_tip(chip: Control, t: Dictionary) -> void:
+	for old in chip.get_children():
+		if str(old.name) == "FaceTip":
+			old.queue_free()
+	var tip := K.P({"fill": t.bg.fill, "radius": 8, "border": Color(t.text2, 0.5), "bw": 1.0}, K.L(chip.tooltip_text, t.fb, 12, t.text), [8, 4, 8, 4])
+	tip.name = "FaceTip"
+	tip.top_level = true
+	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.add_child(tip)
+	var place := func():
+		if not is_instance_valid(tip) or not is_instance_valid(chip):
+			return
+		tip.reset_size()
+		var at := chip.global_position + Vector2(chip.size.x / 2.0 - tip.size.x / 2.0, -tip.size.y - 4 * K.S)
+		var vr := chip.get_viewport_rect().size
+		tip.global_position = Vector2(clampf(at.x, 0, maxf(0, vr.x - tip.size.x)), maxf(0, at.y))
+	place.call_deferred()
+	chip.get_tree().create_timer(2.0).timeout.connect(func():
+		if is_instance_valid(tip):
+			tip.queue_free())
+
+# Who it's attacking: the players as their tokens' faces, nearest first (in reach in a thin gold ring,
+# the one it's attacking in a gold ring on a glow), then Nobody, then any not on the map (faded); under them, the one picked: AC, hit
 # points and how far. Kept from turn to turn (its token's target). after(): once one is picked.
 # The box's meta "line": the line's Label (map_view._net_sheets_changed: its HP after a hit).
 static func target_chips(mv, me: Dictionary, after: Callable) -> Control:
@@ -2368,21 +2394,41 @@ static func target_chips(mv, me: Dictionary, after: Callable) -> Control:
 			var tk: Dictionary = r.tk
 			var near: bool = r.far >= 0 and r.far <= reach and mv.reaches(me, tk, reach)
 			var cur: bool = str(tk.get("id", "")) == now and now != ""
-			var face := K.drawn(Vector2(18, 18), func(c: Control): mv._draw_token(c, tk, c.size / 2.0, c.size.x / 2.0 - 1 * K.S, false))
-			var nm := K.L(str(tk.get("name", "")) + (" (not here)" if r.out else ""), t.fb, 13, t.bg.fill2 if cur else (t.text if not r.out else t.text2))
-			var chip := K.P({"fill": t.accent if cur else Color(t.accent, 0.12 if near else 0.03), "radius": 14,
-				"border": t.accent if (cur or near) else Color(t.text2, 0.35), "bw": 1.5 if (cur or near) else 1.0}, K.HB(5, [K.center_v(face), K.center_v(nm)]), [5, 3, 10, 3])
+			# Its token's face only (the user, 2026-12-20, pick D of dm-attack-faces-options.jpg: names
+			# wrapped to two or three rows): the one picked in a gold ring on a gold glow, one in reach a
+			# thin gold ring, one not on the map faded. The line under them names the one picked; a
+			# hover (its tooltip) or a hold names any of them.
+			var out: bool = r.out
+			var chip := K.drawn(Vector2(32, 32), func(c: Control):
+				var mid := c.size / 2.0
+				var rad := 12.0 * K.S
+				if cur:
+					c.draw_circle(mid, rad + 4 * K.S, Color(t.accent, 0.3))
+					c.draw_arc(mid, rad + 3 * K.S, 0, TAU, 40, t.accent, 2.5 * K.S, true)
+				else:
+					c.draw_arc(mid, rad + 2.5 * K.S, 0, TAU, 40, t.accent if near else Color(t.text2, 0.35), (1.5 if near else 1.0) * K.S, true)
+				mv._draw_token(c, tk, mid, rad, false, 0.4 if out else 1.0))
 			chip.name = "Target_" + str(tk.get("name", ""))
 			chip.set_meta("near", near)
 			chip.set_meta("cur", cur)
+			chip.tooltip_text = "%s · %s" % [str(tk.get("name", "")), "in reach" if near else ("not on the map" if out else ("behind a wall" if r.far >= 0 and r.far <= reach else "%d squares away" % r.far))]
 			var at := str(tk.get("id", ""))
 			K.on_tap(chip, func(): aim_at(mv, id, at, after))
+			K.on_hold(chip, func(): face_tip(chip, t))
 			chip.mouse_filter = Control.MOUSE_FILTER_STOP
-			chip.tooltip_text = "in reach" if near else ("not on the map" if r.out else ("behind a wall" if r.far >= 0 and r.far <= reach else "%d squares away" % r.far))
 			flow.add_child(chip)
-	var nobody := K.P({"fill": Color(t.text2, 0.18) if now == "" else Color(0, 0, 0, 0), "radius": 14, "border": Color(t.text2, 0.35), "bw": 1.0}, K.L("Nobody", t.fb, 13, t.text2), [10, 3, 10, 3])
+	var nobody := K.drawn(Vector2(32, 32), func(c: Control):
+		var mid := c.size / 2.0
+		var rad := 13.0 * K.S
+		if now == "":
+			c.draw_circle(mid, rad, Color(t.text2, 0.18))
+		c.draw_arc(mid, rad, 0, TAU, 40, Color(t.text2, 0.7 if now == "" else 0.45), (2.0 if now == "" else 1.0) * K.S, true)
+		var k := rad * 0.55
+		c.draw_line(mid + Vector2(-k, k), mid + Vector2(k, -k), t.text2, 1.5 * K.S, true))
 	nobody.name = "Target_Nobody"
+	nobody.tooltip_text = "Nobody"
 	K.on_tap(nobody, func(): aim_at(mv, id, "", after))
+	K.on_hold(nobody, func(): face_tip(nobody, t))
 	nobody.mouse_filter = Control.MOUSE_FILTER_STOP
 	flow.add_child(nobody)
 	if none_at >= 0:
