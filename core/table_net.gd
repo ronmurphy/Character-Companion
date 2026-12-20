@@ -326,8 +326,9 @@ func fix_hit(id: String, back: int, why := "") -> void:
 	_route(str(e.get("to_dev", "")), {"t": "hit_fix", "id": id, "back": back, "why": why})
 
 # A player heals another player (Healing Light, a potion given; ui/turn_ui.gd _bonus_go), or
-# gives them something to remember (Bardic Inspiration: n 0, text): their device applies it and
-# shows a card, and everyone sees it in the history. g: {from, to, what, n, text}. A heal of your
+# gives them something to remember (Bardic Inspiration: n 0, text, and the die and the bard's year,
+# which their sheet holds: _heal_in): their device applies it and shows a card, and everyone sees it
+# in the history. g: {from, to, what, n, text, die?, rules?}. A heal of your
 # own (Second Wind, a potion drunk) is only a line in the history: heal_said.
 func send_heal(device: String, g: Dictionary) -> String:
 	g["id"] = new_id()
@@ -686,6 +687,13 @@ func _heal_in(g: Dictionary) -> void:
 		log_put(e)
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's %s: now %d / %d HP%s" % [who, what, hp1, int(c.hitPoints.max),
 			" · you're back up" if hp0 <= 0 and hp1 > 0 else ""], "+%d HP" % (hp1 - hp0))
+	elif int(g.get("die", 0)) > 0:
+		# Bardic Inspiration: the die held on this sheet, a new one in place of an old (core/play.gd
+		# inspired; Duet's SRD gaps, 2026-12-20, #8). Its chip on Status; a d20 roll offers it.
+		Play.set_inspired(ch, clampi(int(g.die), 4, 12), who.substr(0, 40), str(g.get("rules", "")))
+		_saved()
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s gives you %s: %s. It's on your Status: after a d20 roll, + d%d Inspiration adds it." % [who, what, str(g.get("text", "")), int(g.die)], "d%d" % int(g.die))
 	else:
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s gives you %s: %s" % [who, what, str(g.get("text", ""))])
 
@@ -1399,6 +1407,12 @@ func _hit_in(h: Dictionary) -> void:
 			h["save_d"] = int(r.n)
 			h["save_app"] = r.get("app", false) == true
 			h["save_how"] = str(r.get("how", ""))
+			# The card offered a held Bardic Inspiration die on this roll (ui/save_ask.gd _inspire): Bless's
+			# d4 rolled there to say whether it fails, and the die if it was used.
+			if int(r.get("b4", 0)) > 0:
+				h["save_b4"] = int(r.b4)
+			if int(r.get("insp", 0)) > 0:
+				h["save_insp"] = int(r.insp)
 	take_hit(h)
 
 var _save_pads := {}  # hit id → the roll pad open for its save (_hit_in), for the DM's number
@@ -1466,7 +1480,9 @@ func take_hit(h: Dictionary) -> void:
 		if load("res://core/item_play.gd").bless(ch) != "":
 			b4 = int(h.get("save_b4", 0)) if int(h.get("save_b4", 0)) > 0 else randi_range(1, 4)
 			h["save_b4"] = b4
-		var made := d + b - mn + b4 >= int(h.dc)
+		# A held Bardic Inspiration die the player added on the save card (ui/save_ask.gd _inspire).
+		var bi := maxi(0, int(h.get("save_insp", 0)))
+		var made := d + b - mn + b4 + bi >= int(h.dc)
 		var auto := str(fx.fail)  # Unconscious, Paralyzed, Petrified, Stunned: STR and DEX saves fail
 		if auto != "":
 			made = false
@@ -1476,9 +1492,11 @@ func take_hit(h: Dictionary) -> void:
 			h["_d"] = d  # for the roll log, below
 			h["_b"] = b - mn
 			h["_b4"] = b4
+			h["_bi"] = bi
 			h["save_how"] = how
-			h["save_said"] = "%s save: %s (%d%s) %s%s%s = %d%s%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
-				("+ %d" % b) if b >= 0 else ("− %d" % -b), (" − %d %s" % [mn, str(fx.minus_why)]) if mn > 0 else "", (" + %d Bless" % b4) if b4 > 0 else "", d + b - mn + b4,
+			h["save_said"] = "%s save: %s (%d%s) %s%s%s%s = %d%s%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
+				("+ %d" % b) if b >= 0 else ("− %d" % -b), (" − %d %s" % [mn, str(fx.minus_why)]) if mn > 0 else "", (" + %d Bless" % b4) if b4 > 0 else "",
+				(" + %d Bardic Inspiration" % bi) if bi > 0 else "", d + b - mn + b4 + bi,
 				"" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc), ": made it" if made else ": failed"]
 		h["save_made"] = made
 		# The DM's call put a condition on a failed save (ui/save_call.gd "On a fail, also").
@@ -1551,8 +1569,9 @@ func take_hit(h: Dictionary) -> void:
 		if sd > 0:
 			var sb := int(h.get("_b", 0))
 			var s4 := int(h.get("_b4", 0))  # Bless's d4
-			e["save_roll"] = load("res://ui/combat_log.gd").roll("%s save" % sab.to_upper(), "d20 (%d%s) %s %d%s = %d" % [sd, (", " + str(h.get("save_how", ""))) if str(h.get("save_how", "")) != "" else "",
-				"+" if sb >= 0 else "−", absi(sb), (" + %d Bless" % s4) if s4 > 0 else "", sd + sb + s4], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false))
+			var si := int(h.get("_bi", 0))  # a Bardic Inspiration die
+			e["save_roll"] = load("res://ui/combat_log.gd").roll("%s save" % sab.to_upper(), "d20 (%d%s) %s %d%s%s = %d" % [sd, (", " + str(h.get("save_how", ""))) if str(h.get("save_how", "")) != "" else "",
+				"+" if sb >= 0 else "−", absi(sb), (" + %d Bless" % s4) if s4 > 0 else "", (" + %d Bardic Inspiration" % si) if si > 0 else "", sd + sb + s4 + si], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false))
 	log_put(e)
 	if only:
 		load("res://ui/hit_card.gd").save_card(get_tree(), ch, h)

@@ -13,11 +13,13 @@
 #     type (pick) or a form (choose); each target's own device builds it from its own rules year.
 #   steed {forms (2014: a beast's stat block), looks and block (2024: the Otherworldly Steed), types}:
 #     the caster's steed on the map beside them, to ride or send in (core/steed.gd).
-#   save_cond {cond: [conditions], choose: [the caster picks one], note, turns; "2014" / "2024": what
+#   save_cond {cond: [conditions], choose: [the caster picks one], note, turns, up; "2014" / "2024": what
 #     that year says instead}: on the creature it's aimed at when it fails the spell's save (Hold
 #     Person: Paralyzed): the DM's card rolls the save and puts the condition on its turn-order entry;
 #     the caster's concentration ending takes it off, or turns: after that many of its own turns
-#     (2024's Color Spray, which isn't concentration).
+#     (2024's Color Spray, which isn't concentration). up: one more creature for each slot level above
+#     the spell's (Hold Person with a 4th-level slot: three), each picked and saving on its own
+#     (ui/sheet.gd _aim_more).
 # Read once, at the first ask (Reload on the DM's monsters reads it again). A name matches in any case.
 # The app's own file is built in; the DM's or player's own, in_app.json beside their monsters.json
 # (the user, 2026-12-09: "we already have a outside file that is read in, the monsters.json, we

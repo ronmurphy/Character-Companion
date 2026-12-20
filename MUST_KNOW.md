@@ -343,7 +343,8 @@ concentration ending ends it everywhere (`_conc_watch`, `buff_end`); so does a r
 any spell, a short one a spell of an hour or less, `Play._rest_conc`). Bless's d4 (and Heroism's)
 reaches every save, the DM's calls and death saves too. New effects: data first.
 "save_cond" (Hold Person…) puts a condition on the creature that fails the save (the DM's card,
-`hit_card.gd _cond_apply`; off with `spell_end`). "steed" is Find Steed (`core/steed.gd`): its token
+`hit_card.gd _cond_apply`; off with `spell_end`); its "up" is one more creature a slot level above the
+spell's, picked after the first (`sheet.gd _aim_more`, `TargetPick.ask_more`). "steed" is Find Steed (`core/steed.gd`): its token
 is a summon with `steed: true` (a creature: monsters can attack it, `_is_monster` is false for any
 token with `of`), ridden through a "mount" record in `state.itemsOn`, followed by `_steed_tick`.
 
@@ -446,6 +447,10 @@ says "no damage dice on the sheet for <weapon>", and a flat number (a Blowgun's 
   pad; History says why). Restrained starts DEX saves at disadvantage. Bless's d4 counts on every
   save. Concentration is saved for each hit. At 0 HP, damage all taken by temporary HP is still a
   failed death save. Resistance, then vulnerability: both count.
+- **Bardic Inspiration** is held on the ally's sheet (`Play.inspired`: the die, the bard, the bard's
+  year; one at a time; 10 minutes in 2014, an hour in 2024, by the clock; a rest ends it). After their
+  next attack, check, save or initiative roll, "+ d8 Inspiration" is asked before the roll goes on
+  (`sheet.gd _inspire_offer`, the DM's save card `save_ask.gd _inspire`, the turn order's initiative).
 - **Initiative:** 2014 Jack of All Trades adds half proficiency; 2024 Incapacitated gives
   disadvantage; real dice take the same minus and advantage as the app's roll.
 - **Attacks:** a spell attack's natural 20 doubles its dice and goes to the DM as a critical.

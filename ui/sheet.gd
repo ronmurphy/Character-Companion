@@ -350,6 +350,10 @@ func status_list() -> Array:
 		"dis": out.append({"key": "dis", "name": "Disadvantage on the next roll", "col": t.danger, "info": _next_info})
 	if Play.inspiration(ch):
 		out.append({"key": "inspiration", "name": "Heroic Inspiration" if _rules() == "2024" else "Inspiration", "col": t.accent, "info": _insp_info})
+	# A bard's Bardic Inspiration die held here (core/play.gd inspired), its size on the badge.
+	var bi := Play.inspired(ch)
+	if not bi.is_empty():
+		out.append({"key": "inspiration", "name": inspired_name(bi), "col": COND_BLUE, "info": _inspired_info, "badge": "d%d" % int(bi.die)})
 	var conc := Play.concentration(ch)
 	if conc != "":
 		out.append({"key": "concentration", "name": "Concentrating on " + conc, "col": t.success, "info": _conc_info})
@@ -546,6 +550,10 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 	var insp := Play.inspiration(ch)
 	v.add_child(K.L("INSPIRATION", t.fb, 11, t.text2))
 	v.add_child(_chip_flow([_toggle("Heroic Inspiration" if _rules() == "2024" else "Inspiration", insp, t.accent, again.bind("insp", not insp), "inspiration")]))
+	# A bard's die held here: what it is and Drop it (_inspired_info).
+	var bi := Play.inspired(ch)
+	if not bi.is_empty():
+		v.add_child(_chip_flow([_toggle("%s · %d min left" % [inspired_name(bi), Play.inspired_left(ch)], true, COND_BLUE, _inspired_info, "inspiration")]))
 	# Concentration: the concentration spells the character can cast
 	var conc := Play.concentration(ch)
 	v.add_child(K.L("CONCENTRATING ON", t.fb, 11, t.text2))
@@ -739,6 +747,23 @@ func _insp_info() -> void:
 			[["Use it", t.accent, func():
 				Play.set_inspiration(ch, false)
 				_status_set("next", "adv")], ["Remove", t.text, _status_set.bind("insp", false)]])
+
+# A bard's die held here (core/play.gd inspired): "Inspired: d8 from Lyra".
+static func inspired_name(bi: Dictionary) -> String:
+	return "Inspired: d%d from %s" % [int(bi.get("die", 6)), str(bi.get("from", "a bard"))]
+
+# Its chip: the bard's rule (by the bard's year, as ui/turn_ui.gd gift_words), the time left, Drop it.
+func _inspired_info() -> void:
+	var bi := Play.inspired(ch)
+	if bi.is_empty():
+		_status_saved()  # run out since the row was made
+		return
+	var rule := ("Once, when you fail an ability check, attack roll or saving throw, roll the d%d and add it: it may turn the failure into a success." if str(bi.get("rules", "")) == "2024"
+		else "Once, roll the d%d and add it to one ability check, attack roll or saving throw. You can wait until after the d20, but decide before the DM says how it went.") % int(bi.die)
+	_info_sheet(inspired_name(bi), COND_BLUE, "%s After each d20 roll, the app asks before the roll goes on. %d min left; a rest ends it, and a new die from a bard takes its place." % [rule, Play.inspired_left(ch)],
+		[["Drop it", t.danger, func():
+			Play.drop_inspired(ch)
+			_status_saved()], ["Keep it", t.text, func(): pass]])
 
 # 2024: spend Heroic Inspiration to reroll the d20 just rolled (within 2 minutes); the new roll stands.
 func _heroic_reroll() -> void:
@@ -1933,6 +1958,12 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 		if not b4.is_empty():
 			total += int(b4[1])
 			txt += " + %d Bless" % int(b4[1])
+	# A bard's die held here (core/play.gd inspired): asked on this roll's result before the roll goes on
+	# (sent to the DM, compared with a DC).
+	var bi := await _inspire_offer(kind, d, str(r.fail), title if title != "" else kind.capitalize(), "%s = %d" % [txt, total], total)
+	if bi > 0:
+		total += bi
+		txt += " + %d Bardic Inspiration" % bi
 	txt += " = %d%s" % [total, "  natural 20!" if d == 20 else ("  natural 1" if d == 1 else "")]
 	# Attacking ends a Potion of Invisibility (and 2014's Ring of Invisibility).
 	if kind == "attack":
@@ -1954,6 +1985,54 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 		else:
 			Sfx.natural(get_tree(), d)
 	return [txt, total, d, pre]
+
+# A bard's die held here (core/play.gd inspired; Duet's SRD gaps, 2026-12-20, #8, the owner's design):
+# after an attack roll, ability check (initiative too) or save, "+ d8 Inspiration" before the roll goes
+# on. SRD 5.1: after the d20, before the DM says how it went; SRD 5.2: when it fails, which the app
+# mostly can't know, so it's asked anyway and the player decides. Not on an attack's natural 1 or 20
+# (a miss or a hit whatever is added), a roll that fails on its own, or the intro tour's practice.
+# The number it added (the die is gone), 0 when not used (kept for another roll).
+func _inspire_offer(kind: String, d: int, fail: String, title: String, said: String, total: int) -> int:
+	var bi := Play.inspired(ch)
+	if bi.is_empty() or not (kind in ["attack", "check", "save", "init"]) or fail != "" or (kind == "attack" and (d == 1 or d == 20)):
+		return 0
+	if not is_inside_tree() or load("res://ui/tour.gd").running(get_tree()) != null:
+		return 0
+	if not await _inspire_ask(bi, title, said, total):
+		return 0
+	var die := int(bi.die)
+	var n := 0
+	if RollPad.real_dice():
+		var got: Dictionary = await RollPad.ask(get_tree(), t, "Bardic Inspiration · " + title, "d%d" % die, 0)
+		if got.has("n"):
+			n = clampi(int(got.n), 1, die)
+		elif got.get("app", false):
+			n = randi_range(1, die)
+		else:
+			return 0  # the pad closed: not used, the die kept
+	else:
+		n = randi_range(1, die)
+	Play.drop_inspired(ch)
+	_status_saved()
+	return n
+
+# The question: the roll so far, "+ d8 Inspiration" or "Keep 17". Tapped away: kept, as Keep.
+func _inspire_ask(bi: Dictionary, title: String, said: String, total: int) -> bool:
+	var v := K.VB(10, [K.L("Bardic Inspiration", t.fh, 20, COND_BLUE)])
+	v.add_child(K.L("%s: %s" % [title, said], t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(K.L(("Add %s's d%d? If this roll fails, it may turn it into a success." if str(bi.get("rules", "")) == "2024"
+		else "Add %s's d%d to this roll? Decide before the DM says how it went.") % [str(bi.get("from", "the bard")), int(bi.die)] + " Keep: the die stays for another roll.",
+		t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var row := K.HB(10)
+	v.add_child(row)
+	var holder := _sheet(v)
+	var got := {"use": false}
+	row.add_child(_button("+ d%d Inspiration" % int(bi.die), t.roll_btn, COND_BLUE, func():
+		got.use = true
+		holder.queue_free()))
+	row.add_child(_button("Keep %d" % total, t.roll_btn, t.text, holder.queue_free))
+	await holder.tree_exited
+	return got.use
 
 var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
 
@@ -3951,6 +4030,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	# goes to the one picked now, not the last one aimed at. Placed on the map (Web): those in it.
 	var sc := InApp.save_cond_of(str(sp.name), _rules())
 	var sc_on: bool = not sc.is_empty() and str(U.orv(sp.get("save"), "")) != "" and (sp.computed.damage == null or when == "later")
+	var sc_more := []  # the creatures after the first (a higher slot's: _aim_more)
 	if Play.can_cast(ch, i, at_level) and not place.has("origin") and (when == "" or sc_on):
 		var reach := TargetPick.spell_reach(sp)
 		if reach <= 0 and smite_spell(sp):
@@ -3961,6 +4041,16 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			at = await _aim_first(str(sp.name), reach)
 			if at == "-":
 				return
+			# One more creature for each slot level above the spell's (data/in_app.json save_cond "up":
+			# Hold Person with a 4th-level slot, three): the picker again after the first. Closed: not cast.
+			var most := 1 + int(sc.get("up", 0)) * maxi(0, _cast_level(i, at_level) - int(sp.level)) if sc_on else 1
+			if most > 1 and at != "":
+				var more := await _aim_more(str(sp.name), reach, most, str(sp.get("description", "")))
+				if more.has("cancel"):
+					return
+				sc_more = more.get("to", [])
+				if sc_more.size():
+					at += ", " + ", ".join(sc_more.map(func(x): return str(x.name)))
 	i = _spell_again(i, sp)  # the slot or charge spent is this spell's, not one that moved into its place
 	if i < 0:
 		return
@@ -4243,7 +4333,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		if sc.get("choose") is Array:
 			var pk := await _ask_type(str(sp.name), sc.choose, "", {}, "which?", "Your pick: it has that condition if it fails the save.")
 			sc_conds = [pk] if pk != "" else []
-		var sc_names: Array = _save_cond_to(place).map(func(tk): return str(tk.get("name", "")))
+		var sc_names: Array = (_save_cond_to(place) + sc_more).map(func(tk): return str(tk.get("name", "")))
 		if sc_conds.size() and sc_names.size():
 			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
 		elif sc_conds.size():
@@ -4297,7 +4387,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			"cond": sc_conds, "cond_note": str(sc.get("note", "")), "conc": sp.get("concentration") == true}
 		if int(sc.get("turns", 0)) > 0:
 			sc_x["cond_left"] = int(sc.turns)  # 2024 Color Spray: no concentration to end it, so its turns
-		for tk in _save_cond_to(place):
+		for tk in _save_cond_to(place) + sc_more:
 			_send_attack(str(sp.name), -1, false, 0, "", true, sc_x.merged({"aim": tk}))  # a row each on the DM's card
 	# A weapon it summons (Spiritual Weapon): on the map beside its target, then sent each turn.
 	if SrdSpells.SUMMONS.has(str(sp.name)):
@@ -4325,6 +4415,49 @@ func _save_cond_to(place: Dictionary) -> Array:
 	if place.has("origin"):
 		return (place.get("monsters", []) as Array).filter(func(tk): return tk is Dictionary and str(tk.get("id", "")) != "")
 	return [net.my_target()] if not net.my_target().is_empty() else []
+
+# The slot level a cast will use, before it's spent (Play.cast): the one picked, else the lowest with
+# one left; an item's own level; the spell's own level at least.
+func _cast_level(i: int, at_level: int) -> int:
+	var raw: Dictionary = ch.spells[i]
+	var lv := int(U.num(raw.get("level")))
+	if raw.get("item") is Dictionary:
+		return maxi(lv, int(raw.item.get("level", lv)))
+	if at_level > 0:
+		return maxi(lv, at_level)
+	for o in Play.cast_options(ch, i):
+		if int(o.left) > 0:
+			return maxi(lv, int(o.level))
+	return lv
+
+const ORDINALS := ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth"]
+
+# More creatures for a spell that takes one more for each slot level above its own (data/in_app.json
+# save_cond "up"; Duet's SRD gaps, 2026-12-20, #20, the owner's design): after the first (_aim_first),
+# the picker again, "Second target (Hold Person, 2 of 3)", those picked not listed, That's all to stop
+# early (ui/target_pick.gd ask_more). Each gets its own save on the DM's card (_cast). {to: [{id, name}]
+# after the first} or {cancel: true} (a picker closed: nothing cast). No picker (out of a fight, not
+# your turn): the first only, as before.
+func _aim_more(what: String, reach_ft: int, most: int, text: String) -> Dictionary:
+	var net = _table()
+	var first: Dictionary = net.my_target() if net != null else {}
+	if first.is_empty():
+		return {"to": []}
+	var picked := [{"id": str(first.get("id", "")), "name": str(first.get("name", ""))}]
+	# SRD 5.1's Hold Person, Hold Monster and Charm Person: "within 30 feet of each other" (the data's
+	# Hold Monster has "o f").
+	var m := RegEx.create_from_string("within (\\d+) feet o ?f each other").search(text)
+	var note := ("They must be within %s ft of each other." % m.get_string(1)) if m != null else ""
+	while picked.size() < most:
+		var k := picked.size()
+		var r: Dictionary = await TargetPick.ask_more(get_tree(), t, what, reach_ft, picked,
+			"%s target (%s, %d of %d)" % [ORDINALS[k] if k < ORDINALS.size() else "Next", what, k + 1, most], note)
+		if r.has("cancel"):
+			return {"cancel": true}
+		if str(r.get("id", "")) == "":
+			break  # That's all, or no picker
+		picked.append({"id": str(r.id), "name": str(r.get("name", ""))})
+	return {"to": picked.slice(1)}
 
 # A spell attack's to-hit pad closed with no number: not cast, as a weapon's attack isn't made. The
 # slot or use back, and the action or bonus action it marked (Codex's review, 2026-12-17: its damage
