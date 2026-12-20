@@ -4013,6 +4013,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	# goes to the one picked now, not the last one aimed at. Placed on the map (Web): those in it.
 	var sc := InApp.save_cond_of(str(sp.name), _rules())
 	var sc_on: bool = not sc.is_empty() and str(U.orv(sp.get("save"), "")) != "" and (sp.computed.damage == null or when == "later")
+	var sc_more := []  # the creatures after the first (a higher slot's: _aim_more)
 	if Play.can_cast(ch, i, at_level) and not place.has("origin") and (when == "" or sc_on):
 		var reach := TargetPick.spell_reach(sp)
 		if reach <= 0 and smite_spell(sp):
@@ -4023,6 +4024,16 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			at = await _aim_first(str(sp.name), reach)
 			if at == "-":
 				return
+			# One more creature for each slot level above the spell's (data/in_app.json save_cond "up":
+			# Hold Person with a 4th-level slot, three): the picker again after the first. Closed: not cast.
+			var most := 1 + int(sc.get("up", 0)) * maxi(0, _cast_level(i, at_level) - int(sp.level)) if sc_on else 1
+			if most > 1 and at != "":
+				var more := await _aim_more(str(sp.name), reach, most, str(sp.get("description", "")))
+				if more.has("cancel"):
+					return
+				sc_more = more.get("to", [])
+				if sc_more.size():
+					at += ", " + ", ".join(sc_more.map(func(x): return str(x.name)))
 	i = _spell_again(i, sp)  # the slot or charge spent is this spell's, not one that moved into its place
 	if i < 0:
 		return
@@ -4293,7 +4304,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		if sc.get("choose") is Array:
 			var pk := await _ask_type(str(sp.name), sc.choose, "", {}, "which?", "Your pick: it has that condition if it fails the save.")
 			sc_conds = [pk] if pk != "" else []
-		var sc_names: Array = _save_cond_to(place).map(func(tk): return str(tk.get("name", "")))
+		var sc_names: Array = (_save_cond_to(place) + sc_more).map(func(tk): return str(tk.get("name", "")))
 		if sc_conds.size() and sc_names.size():
 			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
 		elif sc_conds.size():
@@ -4347,7 +4358,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			"cond": sc_conds, "cond_note": str(sc.get("note", "")), "conc": sp.get("concentration") == true}
 		if int(sc.get("turns", 0)) > 0:
 			sc_x["cond_left"] = int(sc.turns)  # 2024 Color Spray: no concentration to end it, so its turns
-		for tk in _save_cond_to(place):
+		for tk in _save_cond_to(place) + sc_more:
 			_send_attack(str(sp.name), -1, false, 0, "", true, sc_x.merged({"aim": tk}))  # a row each on the DM's card
 	# A weapon it summons (Spiritual Weapon): on the map beside its target, then sent each turn.
 	if SrdSpells.SUMMONS.has(str(sp.name)):
@@ -4375,6 +4386,49 @@ func _save_cond_to(place: Dictionary) -> Array:
 	if place.has("origin"):
 		return (place.get("monsters", []) as Array).filter(func(tk): return tk is Dictionary and str(tk.get("id", "")) != "")
 	return [net.my_target()] if not net.my_target().is_empty() else []
+
+# The slot level a cast will use, before it's spent (Play.cast): the one picked, else the lowest with
+# one left; an item's own level; the spell's own level at least.
+func _cast_level(i: int, at_level: int) -> int:
+	var raw: Dictionary = ch.spells[i]
+	var lv := int(U.num(raw.get("level")))
+	if raw.get("item") is Dictionary:
+		return maxi(lv, int(raw.item.get("level", lv)))
+	if at_level > 0:
+		return maxi(lv, at_level)
+	for o in Play.cast_options(ch, i):
+		if int(o.left) > 0:
+			return maxi(lv, int(o.level))
+	return lv
+
+const ORDINALS := ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth"]
+
+# More creatures for a spell that takes one more for each slot level above its own (data/in_app.json
+# save_cond "up"; Duet's SRD gaps, 2026-12-20, #20, the owner's design): after the first (_aim_first),
+# the picker again, "Second target (Hold Person, 2 of 3)", those picked not listed, That's all to stop
+# early (ui/target_pick.gd ask_more). Each gets its own save on the DM's card (_cast). {to: [{id, name}]
+# after the first} or {cancel: true} (a picker closed: nothing cast). No picker (out of a fight, not
+# your turn): the first only, as before.
+func _aim_more(what: String, reach_ft: int, most: int, text: String) -> Dictionary:
+	var net = _table()
+	var first: Dictionary = net.my_target() if net != null else {}
+	if first.is_empty():
+		return {"to": []}
+	var picked := [{"id": str(first.get("id", "")), "name": str(first.get("name", ""))}]
+	# SRD 5.1's Hold Person, Hold Monster and Charm Person: "within 30 feet of each other" (the data's
+	# Hold Monster has "o f").
+	var m := RegEx.create_from_string("within (\\d+) feet o ?f each other").search(text)
+	var note := ("They must be within %s ft of each other." % m.get_string(1)) if m != null else ""
+	while picked.size() < most:
+		var k := picked.size()
+		var r: Dictionary = await TargetPick.ask_more(get_tree(), t, what, reach_ft, picked,
+			"%s target (%s, %d of %d)" % [ORDINALS[k] if k < ORDINALS.size() else "Next", what, k + 1, most], note)
+		if r.has("cancel"):
+			return {"cancel": true}
+		if str(r.get("id", "")) == "":
+			break  # That's all, or no picker
+		picked.append({"id": str(r.id), "name": str(r.get("name", ""))})
+	return {"to": picked.slice(1)}
 
 # A spell attack's to-hit pad closed with no number: not cast, as a weapon's attack isn't made. The
 # slot or use back, and the action or bonus action it marked (Codex's review, 2026-12-17: its damage

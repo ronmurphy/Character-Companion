@@ -4,6 +4,7 @@
 # player's token's target (the dot and arrow on the map) and tells whoever asked:
 #   var r: Dictionary = await TargetPick.ask(get_tree(), t, "Longsword", 5)
 #   r = {id, name} (id "" for nobody) | {cancel: true} | {skip: true} (no table, no fight: no question)
+# ask_more asks for one more creature after the first (a spell with several: Hold Person's higher slot).
 # Works with the map on screen or the sheet alone (the tokens then come from core/table_net.gd).
 extends Control
 
@@ -102,9 +103,30 @@ static func ask_from(tree: SceneTree, theme: Dictionary, what: String, from_id: 
 	var r: Dictionary = await p.done
 	return r
 
+# One more creature for a spell that takes several (Hold Person with a higher slot: ui/sheet.gd
+# _aim_more; Duet's SRD gaps, 2026-12-20, #20): those picked already aren't listed, "That's all" in
+# the place of "Nobody in particular" stops early, and my token's aim stays where it is (the first).
+# picked: [{id, name}]; note: a line under who's picked (2014 Hold Person: within 30 ft of each
+# other). {id, name}, {done: true} (That's all), {cancel: true} (closed) or {skip: true}.
+static func ask_more(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, picked: Array, question: String, note := "") -> Dictionary:
+	if not wanted(tree):
+		return {"skip": true}
+	var p = load("res://ui/target_pick.gd").new()
+	p._question = question
+	p._picked = picked
+	p._note = note
+	if not p.setup(tree, theme, what, reach_ft):
+		p.free()
+		return {"skip": true}
+	tree.root.add_child(p)
+	var r: Dictionary = await p.done
+	return r
+
 var _from := ""  # a summoned weapon's token id: distances from it, and it's its target, not yours
 var _why := ""  # a line under the question (ask's why)
 var _question := ""  # its own question (Help: "Which foe are you distracting?"), else who you're attacking
+var _picked := []  # ask_more: the creatures picked already, not listed again
+var _note := ""  # ask_more: a line under who's picked
 
 # The table's tokens: the map's on screen when there is one, else the net's copy.
 func _find(tree: SceneTree) -> void:
@@ -261,6 +283,8 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 		var tk: Dictionary = _toks[i]
 		if not _monster(tk) or str(tk.get("id", "")) == "" or (tk.has("hp") and int(tk.hp) <= 0) or away.has(str(tk.id)):
 			continue
+		if _picked.any(func(x): return str(x.get("id", "")) == str(tk.id)):
+			continue  # ask_more: picked already
 		rows.append({"tk": tk, "i": i, "far": gap(me, tk), "walled": from_id == "" and walled(walls, me, tk, reach_ft > 10)})
 	# The one you're already attacking first, then the nearest.
 	rows.sort_custom(func(x, y):
@@ -277,12 +301,17 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	add_child(dim)
 	K.on_tap(dim, _finish.bind({"cancel": true}))
 	# Its top drags it, and it stays where it's put (the user, 2026-12-10; ui/kit.gd drag_keep).
-	var head := K.VB(4, [K.grip(t), K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.L(_question if _question != "" else ("Who does it go for?" if from_id != "" else "Who are you attacking?"), t.fh, 18, t.text)])
+	var head := K.VB(4, [K.grip(t), K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.L(_question if _question != "" else ("Who does it go for?" if from_id != "" else "Who are you attacking?"), t.fh, 18, t.text,
+		HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true} if _picked.size() else {})])  # (ask_more's is long: "Second target (Blindness/Deafness, 2 of 3)")
 	head.name = "Grip"
 	if _why != "":
 		var why := K.L(_why, t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		why.name = "Why"
 		head.add_child(why)
+	if _picked.size():
+		var pk := K.L("Picked: %s.%s" % [", ".join(_picked.map(func(x): return str(x.get("name", "")))), (" " + _note) if _note != "" else ""], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		pk.name = "Picked"
+		head.add_child(pk)
 	var v := K.VB(6, [head])
 	# No map on this screen (a phone held upright): a still picture of the table's map above the
 	# list, names over the tokens, to see who's where (the user's pick A, 2026-12-08).
@@ -303,7 +332,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 			list.add_child(_row(row, reach, cur, most))
 			greyed = greyed or int(row.far) > most
 	if rows.is_empty():
-		list.add_child(K.L("No monsters on the map.", t.fb, 13, t.text2))
+		list.add_child(K.L("No other monsters on the map." if _picked.size() else "No monsters on the map.", t.fb, 13, t.text2))
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	K.slim_scrollbar(sc, t)
@@ -318,10 +347,10 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 		# Past its reach, greyed (the user, 2026-12-09); still there to pick: the app never stops anyone.
 		v.add_child(K.L("Greyed: farther than %s reaches (%s)." % [what if what != "" else "it", reach_words(max_ft if max_ft > 0 else reach_ft)],
 			t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	var none := K.L("Nobody in particular", t.fb, 14, t.accent)
+	var none := K.L("That's all" if _picked.size() else "Nobody in particular", t.fb, 14, t.accent)
 	none.custom_minimum_size.y = 34 * K.S
 	none.mouse_filter = Control.MOUSE_FILTER_STOP
-	K.on_tap(none, _pick.bind(""))
+	K.on_tap(none, _finish.bind({"done": true}) if _picked.size() else _pick.bind(""))
 	v.add_child(none)
 	var card := K.P(t.sheet, v, [16, 12, 16, 10])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -435,7 +464,7 @@ static func reach_words(ft: int) -> String:
 # By id, found again now: tokens may have come or gone while the list was open (review, 2026-12-07).
 func _pick(id: String) -> void:
 	var nm := ""
-	if _from != "":
+	if _from != "" or _picked.size():  # a summoned weapon's, or ask_more's: my token's aim stays
 		for tk in _toks:
 			if id != "" and str(tk.get("id", "")) == id:
 				nm = str(tk.get("name", ""))

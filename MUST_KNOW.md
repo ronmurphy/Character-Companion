@@ -343,7 +343,8 @@ concentration ending ends it everywhere (`_conc_watch`, `buff_end`); so does a r
 any spell, a short one a spell of an hour or less, `Play._rest_conc`). Bless's d4 (and Heroism's)
 reaches every save, the DM's calls and death saves too. New effects: data first.
 "save_cond" (Hold Person…) puts a condition on the creature that fails the save (the DM's card,
-`hit_card.gd _cond_apply`; off with `spell_end`). "steed" is Find Steed (`core/steed.gd`): its token
+`hit_card.gd _cond_apply`; off with `spell_end`); its "up" is one more creature a slot level above the
+spell's, picked after the first (`sheet.gd _aim_more`, `TargetPick.ask_more`). "steed" is Find Steed (`core/steed.gd`): its token
 is a summon with `steed: true` (a creature: monsters can attack it, `_is_monster` is false for any
 token with `of`), ridden through a "mount" record in `state.itemsOn`, followed by `_steed_tick`.
 

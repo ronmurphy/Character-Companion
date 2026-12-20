@@ -1,5 +1,5 @@
 {
-	"_about": "What the app does when a spell is used, beyond rolling it (the user's idea, 2026-12-09). Each spell's name, then its steps; a step's \"do\" is one of the app's own verbs (core/in_app.gd VERBS): the file names verbs and holds no code. Free rules (SRD 5.1 / 5.2) only. \"buff\" puts what a spell does to its targets on their sheets while it lasts (core/item_play.gd): who (targets), reach (feet, for a spell of range Self that reaches others: Pass without Trace), up (one more per slot level above the spell's), mods (as an item's modifiers), adv / dis, bless, haste, against, cond, breaks, pick (the caster picks a damage type), choose (the caster picks a form), temp_turn, hp_up, until_turn (it ends at the start of your next turn: Shield), text; \"2014\" / \"2024\" hold what that year's rules say instead. \"save_cond\" puts a condition on the creature it's aimed at when it fails the spell's save (the DM's card rolls it, core/table_net.gd; it comes off when the caster's concentration ends): cond (one or several), choose (the caster picks one), note (for the DM), turns (it comes off after that many of the creature's own turns: a spell without concentration, 2024's Color Spray); \"2014\" / \"2024\" hold what that year's rules say instead, and a year with no cond puts nothing on (2014's Sleep and Color Spray have no save). \"steed\" summons the caster's steed (core/steed.gd): forms (2014: a beast's stat block) or looks (2024: the Otherworldly Steed, block), types (celestial, fey or fiend).",
+	"_about": "What the app does when a spell is used, beyond rolling it (the user's idea, 2026-12-09). Each spell's name, then its steps; a step's \"do\" is one of the app's own verbs (core/in_app.gd VERBS): the file names verbs and holds no code. Free rules (SRD 5.1 / 5.2) only. \"buff\" puts what a spell does to its targets on their sheets while it lasts (core/item_play.gd): who (targets), reach (feet, for a spell of range Self that reaches others: Pass without Trace), up (one more per slot level above the spell's), mods (as an item's modifiers), adv / dis, bless, haste, against, cond, breaks, pick (the caster picks a damage type), choose (the caster picks a form), temp_turn, hp_up, until_turn (it ends at the start of your next turn: Shield), text; \"2014\" / \"2024\" hold what that year's rules say instead. \"save_cond\" puts a condition on the creature it's aimed at when it fails the spell's save (the DM's card rolls it, core/table_net.gd; it comes off when the caster's concentration ends): cond (one or several), choose (the caster picks one), note (for the DM), turns (it comes off after that many of the creature's own turns: a spell without concentration, 2024's Color Spray), up (one more creature per slot level above the spell's: Hold Person); \"2014\" / \"2024\" hold what that year's rules say instead, and a year with no cond puts nothing on (2014's Sleep and Color Spray have no save). \"steed\" summons the caster's steed (core/steed.gd): forms (2014: a beast's stat block) or looks (2024: the Otherworldly Steed, block), types (celestial, fey or fiend).",
 	"spells": {
 		"Misty Step": [
 			{
@@ -408,6 +408,7 @@
 		"Hold Person": [
 			{
 				"do": "save_cond",
+				"up": 1,
 				"cond": [
 					"Paralyzed"
 				],
@@ -417,6 +418,7 @@
 		"Hold Monster": [
 			{
 				"do": "save_cond",
+				"up": 1,
 				"cond": [
 					"Paralyzed"
 				],
@@ -430,12 +432,16 @@
 					"Prone",
 					"Incapacitated"
 				],
-				"note": "Not on an Intelligence of 4 or less. It repeats the save at the end of each of its turns, and when it takes damage (with advantage)."
+				"note": "Not on an Intelligence of 4 or less. It repeats the save at the end of each of its turns, and when it takes damage (with advantage).",
+				"2024": {
+					"up": 1
+				}
 			}
 		],
 		"Charm Person": [
 			{
 				"do": "save_cond",
+				"up": 1,
 				"cond": [
 					"Charmed"
 				],
@@ -445,6 +451,7 @@
 		"Blindness/Deafness": [
 			{
 				"do": "save_cond",
+				"up": 1,
 				"choose": [
 					"Blinded",
 					"Deafened"
@@ -525,6 +532,7 @@
 		"Banishment": [
 			{
 				"do": "save_cond",
+				"up": 1,
 				"cond": [
 					"Incapacitated"
 				],

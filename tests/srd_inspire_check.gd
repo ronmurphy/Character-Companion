@@ -1,7 +1,7 @@
-# A rule Duet's SRD gap list found missing (2026-12-20, docs/srd-gaps-2026-12-20.md), as the owner
-# designed it: #8 a bard's Bardic Inspiration die held on the other player's sheet, offered after
-# their d20 roll. Each check here fails without its feature. No character file needed: each sheet is
-# built in code.
+# Two rules Duet's SRD gap list found missing (2026-12-20, docs/srd-gaps-2026-12-20.md), as the owner
+# designed them: #8 a bard's Bardic Inspiration die held on the other player's sheet, offered after
+# their d20 roll; #20 a higher slot adds targets to a save-condition spell (Hold Person). Each check
+# here fails without its feature. No character file needed: each sheet is built in code.
 # Run through tests/all.sh (srd_inspire), in its own HOME.
 extends SceneTree
 
@@ -102,6 +102,7 @@ func _run() -> void:
 	Sub.source_code = "extends \"res://ui/sheet.gd\"\nfunc _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:\n\treturn \" → Sorrel\"\n"
 	Sub.reload()
 	await _inspiration()
+	await _upcast_targets()
 	print("srd_inspire: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -319,3 +320,140 @@ func _inspiration() -> void:
 	net.fight = {}
 	await _clear()
 
+# ---------- #20: a higher slot adds targets to a save-condition spell ----------
+const SLOTS := {"standard": [{"level": 1, "max": 9, "used": 0}, {"level": 2, "max": 9, "used": 0}, {"level": 3, "max": 9, "used": 0}, {"level": 4, "max": 9, "used": 0}]}
+
+# The free rules' own spells of that year, as the class's.
+static func _srd(names: Array, year: String, cls := "Wizard") -> Array:
+	return names.map(func(n): return SrdSpells.find(n, year).duplicate(true).merged({"source": cls, "prepared": true}, true))
+
+# The pickers open now (ui/target_pick.gd), not the ones answered.
+func _pickers() -> Array:
+	return root.get_children().filter(func(n): return n.get_script() == load("res://ui/target_pick.gd") and not n.is_queued_for_deletion())
+
+func _upcast_targets() -> void:
+	var InApp = load("res://core/in_app.gd")
+	var up := func(n: String, y: String) -> int: return int(InApp.save_cond_of(n, y).get("up", 0))
+	# The data, by year (data/srd_spells.json: "one additional … for each slot level above …").
+	for y in ["2014", "2024"]:
+		ok("#20: %s Hold Person, Hold Monster, Charm Person, Blindness/Deafness, Banishment: one more for each slot level above" % y,
+			["Hold Person", "Hold Monster", "Charm Person", "Blindness/Deafness", "Banishment"].all(func(n): return up.call(n, y) == 1))
+		ok("…%s Fear, Web, Entangle, Hypnotic Pattern, the Dominates: none (an area, or only longer)" % y,
+			["Fear", "Web", "Entangle", "Hypnotic Pattern", "Dominate Person", "Dominate Beast", "Dominate Monster", "Sleep", "Color Spray", "Stinking Cloud"].all(func(n): return up.call(n, y) == 0))
+	ok("Hideous Laughter: 2024 only (SRD 5.1's has no higher-level text)", up.call("Hideous Laughter", "2014") == 0 and up.call("Hideous Laughter", "2024") == 1)
+
+	for y in ["2014", "2024"]:
+		var wz := _pc(y, "Wizard", 7, {"spells": _srd(["Hold Person", "Hideous Laughter"], y), "spellSlots": SLOTS.duplicate(true)})
+		var ws = await _table_sheet(wz)
+		var ff := Fight.start([{"id": "me1", "name": "Wren", "owner": net.device_id()}, {"id": "b1", "name": "Sorrel", "art": "bandit"},
+			{"id": "b2", "name": "Kenny", "art": "bandit"}, {"id": "b3", "name": "Bram", "art": "bandit"}], net.device_id())
+		Fight.set_init(ff, "me1", 18, 14)
+		for b in ["b1", "b2", "b3"]:
+			Fight.set_init(ff, b, 1, 1)
+		Fight.next(ff)
+		net.fight = ff
+		net.my_turn()
+		var new_turn := func() -> void:
+			for k in 4:
+				Fight.next(ff)
+			net.turn = {}
+			net.my_turn()
+		var si := {}
+		for j in ws.s.spells.size():
+			si[str(ws.s.spells[j].name)] = j
+		var conds := func() -> Array: return _sent(net, "attack").filter(func(r): return r.get("cond") is Array)
+		var cast := func(n: String, lv: int) -> void:
+			net._out.clear()
+			await ws._cast(int(si.get(n, -1)), lv)
+
+		# Hold Person with a 4th-level slot: Sorrel (aimed first), then Kenny, then Bram; three saves.
+		cast.call("Hold Person", 4)
+		await _frames()
+		var p1: Array = _pickers()
+		var l1: Array = _labels(p1[0]) if p1.size() else []
+		ok("%s Hold Person, a 4th-level slot: the picker again, \"Second target (Hold Person, 2 of 3)\", Sorrel (picked) not listed, That's all" % y, p1.size() == 1
+			and l1.has("Second target (Hold Person, 2 of 3)") and l1.has("Kenny") and l1.has("Bram") and not l1.has("Sorrel") and l1.has("That's all"), l1)
+		if p1.size():
+			p1[0]._pick("b2")
+		await _frames()
+		var p2: Array = _pickers()
+		var l2: Array = _labels(p2[0]) if p2.size() else []
+		ok("…then \"Third target (Hold Person, 3 of 3)\", neither Sorrel nor Kenny listed", p2.size() == 1 and l2.has("Third target (Hold Person, 3 of 3)") and l2.has("Bram")
+			and not l2.has("Kenny") and not l2.has("Sorrel"), l2)
+		if p2.size():
+			p2[0]._pick("b3")
+		await _frames()
+		var got: Array = conds.call()
+		ok("…3 save lines on the DM's card, to 3 different creatures, each Paralyzed on a failed WIS save", got.size() == 3 and got.map(func(r): return str(r.to_id)) == ["b1", "b2", "b3"]
+			and got.all(func(r): return r.cond == ["Paralyzed"] and str(r.save_ab) == "wis" and r.get("conc", false) == true), got)
+		ok("…one 4th-level slot spent, my token still aimed at Sorrel", int(wz.spellSlots.standard[3].used) == 1 and str(net.my_target().get("id", "")) == "b1", [wz.spellSlots.standard[3], net.my_target()])
+		# That's all after the second.
+		new_turn.call()
+		cast.call("Hold Person", 4)
+		await _frames()
+		p1 = _pickers()
+		if p1.size():
+			p1[0]._pick("b3")
+		await _frames()
+		var tapped := tap_text("That's all")
+		await _frames()
+		got = conds.call()
+		ok("…That's all after the second: 2 saves (Sorrel, Bram)", tapped and _pickers().is_empty() and got.map(func(r): return str(r.to_id)) == ["b1", "b3"], [tapped, got])
+		# Closed: nothing cast, the slot kept.
+		new_turn.call()
+		var used3 := int(wz.spellSlots.standard[2].used)
+		cast.call("Hold Person", 3)
+		await _frames()
+		p1 = _pickers()
+		if p1.size():
+			p1[0]._finish({"cancel": true})
+		await _frames()
+		ok("…the second picker closed: not cast, nothing sent, the 3rd-level slot kept", p1.size() == 1 and conds.call().is_empty() and int(wz.spellSlots.standard[2].used) == used3,
+			[p1.size(), conds.call(), wz.spellSlots.standard[2]])
+		# At its own level: one, no second question.
+		new_turn.call()
+		cast.call("Hold Person", 2)
+		await _frames()
+		ok("…at its own level (2nd): no second question, 1 save (Sorrel)", _pickers().is_empty() and conds.call().map(func(r): return str(r.to_id)) == ["b1"], [_pickers().size(), conds.call()])
+		for p in _pickers():
+			p._finish({"cancel": true})
+		# Hideous Laughter with a 3rd-level slot: 2014 one creature; 2024 one more each level above 1st.
+		new_turn.call()
+		cast.call("Hideous Laughter", 3)
+		await _frames()
+		if y == "2014":
+			ok("2014 Hideous Laughter with a 3rd-level slot: one target, no second question", _pickers().is_empty() and conds.call().size() == 1, [_pickers().size(), conds.call()])
+		else:
+			p1 = _pickers()
+			l1 = _labels(p1[0]) if p1.size() else []
+			ok("2024 Hideous Laughter with a 3rd-level slot: \"Second target (Hideous Laughter, 2 of 3)\"", l1.has("Second target (Hideous Laughter, 2 of 3)"), l1)
+			if p1.size():
+				p1[0]._pick("b2")
+			await _frames()
+			tap_text("That's all")
+			await _frames()
+			ok("…two saves (Sorrel, Kenny), Prone and Incapacitated", conds.call().map(func(r): return str(r.to_id)) == ["b1", "b2"] and conds.call().all(func(r): return r.cond == ["Prone", "Incapacitated"]), conds.call())
+		for p in _pickers():
+			p._finish({"cancel": true})
+		# 2014's "within 30 feet of each other" said on the picker (SRD 5.1 Hold Person).
+		if y == "2014":
+			new_turn.call()
+			cast.call("Hold Person", 3)
+			await _frames()
+			p1 = _pickers()
+			ok("2014 Hold Person: the picker says they must be within 30 ft of each other", p1.size() == 1 and _labels(p1[0]).any(func(l): return l.contains("within 30 ft of each other")), _labels(p1[0]) if p1.size() else [])
+			for p in p1:
+				p._finish({"cancel": true})
+			await _frames()
+		net.fight = {}
+		net.turn = {}
+		await _clear()
+	# No picker (out of a fight): one target, as before.
+	var wo := _pc("2014", "Wizard", 7, {"spells": _srd(["Hold Person"], "2014"), "spellSlots": SLOTS.duplicate(true)})
+	var wso = await _table_sheet(wo)
+	net._out.clear()
+	await wso._cast(0, 4)
+	await _frames()
+	var out_f: Array = _sent(net, "attack").filter(func(r): return r.get("cond") is Array)
+	ok("out of a fight (no picker): Hold Person with a 4th-level slot goes to the one aimed at, as before", _pickers().is_empty() and out_f.map(func(r): return str(r.to_id)) == ["b1"], out_f)
+	await _clear()
