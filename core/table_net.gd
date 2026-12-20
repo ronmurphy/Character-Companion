@@ -1438,6 +1438,10 @@ func take_hit(h: Dictionary) -> void:
 	var temp0 := int(st.get("tempHp", 0) if st.get("tempHp") != null else 0)
 	var dmg := maxi(0, int(h.get("dmg", 0)))
 	var ty := str(h.get("type", "")).strip_edges().capitalize()
+	# Another player's spell with a second part of another type (Ice Storm's cold): halved on its own on
+	# a save, and through this character's resistances on its own (Duet's SRD gaps, 2026-12-20, #7).
+	var dmg2 := maxi(0, int(h.get("dmg2", 0)))
+	var ty2 := str(h.get("type2", "")).strip_edges().capitalize()
 	var note := ""
 	var only: bool = h.get("save_only", false) == true  # a save with nothing to take (a trap that knocks you prone)
 	# A spell with a saving throw (a player's Fireball): this character's own save, d20 + bonus.
@@ -1494,6 +1498,7 @@ func take_hit(h: Dictionary) -> void:
 				h["save_said"] = str(h.save_said) + " (now %s%s)" % [cf.to_lower(), "; your Rage ends" if raged and not Eff.is_on(ch, "Rage") else ""]
 		if made:
 			dmg = dmg / 2 if h.get("half", true) else 0
+			dmg2 = dmg2 / 2 if h.get("half", true) else 0
 	# Shield up (cast as a reaction, until your next turn): no damage from Magic Missile (both years).
 	if dmg > 0 and load("res://core/reactions.gd").magic_missile(h) and load("res://core/item_play.gd").shielded(ch):
 		dmg = 0
@@ -1504,6 +1509,11 @@ func take_hit(h: Dictionary) -> void:
 	dmg = int(ad[0])
 	if str(ad[1]) != "":
 		note = str(ad[1])
+	if dmg2 > 0:
+		var ad2: Array = Play.after_defenses(ch, dmg2, ty2, h.get("magic", false) == true)
+		dmg += int(ad2[0])
+		if str(ad2[1]) != "":
+			note = (note + "; " if note != "" else "") + str(ad2[1])
 	var ds0: Dictionary = Play.death_saves(ch)
 	if only:
 		dmg = 0

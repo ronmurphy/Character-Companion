@@ -42,9 +42,9 @@ static func _sent(net, t: String) -> Array:
 var net
 var Sub := GDScript.new()
 
-func _table_sheet(ch: Dictionary) -> Node:
+func _table_sheet(ch: Dictionary, more_tokens := []) -> Node:
 	ch["maps"] = [{"map": "user://t.jpg", "table": true, "tokens": [{"id": "me1", "name": "Wren", "me": true, "c": 1, "r": 1, "target": "b1"},
-		{"id": "b1", "name": "Sorrel", "art": "bandit", "c": 2, "r": 1, "hp": 30}]}]
+		{"id": "b1", "name": "Sorrel", "art": "bandit", "c": 2, "r": 1, "hp": 30}] + more_tokens}]
 	net.role = "guest"
 	net._dm = "dmdev"
 	net.ch = ch
@@ -62,6 +62,32 @@ static func _srd(names: Array, year: String, cls := "Wizard") -> Array:
 
 const SLOTS := {"standard": [{"level": 1, "max": 9, "used": 0}, {"level": 2, "max": 9, "used": 0}, {"level": 3, "max": 9, "used": 0}, {"level": 4, "max": 9, "used": 0},
 	{"level": 5, "max": 9, "used": 0}, {"level": 6, "max": 9, "used": 0}, {"level": 7, "max": 9, "used": 0}, {"level": 8, "max": 9, "used": 0}, {"level": 9, "max": 9, "used": 0}]}
+
+# Casts the spell of that name (at its lowest level, or lv); what went to the DM ("attack" messages).
+func _cast_named(ss: Node, n: String, lv := 0) -> Array:
+	var si := -1
+	for j in ss.s.spells.size():
+		if str(ss.s.spells[j].name) == n:
+			si = j
+	net._out.clear()
+	await ss._cast(si, lv if lv > 0 else maxi(1, int(ss.s.spells[si].level)))
+	await _frames()
+	return _sent(net, "attack")
+
+func _spell(ss: Node, n: String) -> Dictionary:
+	for sp in ss.s.spells:
+		if str(sp.name) == n:
+			return sp
+	return {}
+
+# The DM's card's latest row ({options, note, type…}: ui/hit_card.gd player_attack), or {}.
+func _dm_row() -> Dictionary:
+	var box = root.get_node_or_null("HitCards/Box")
+	var out := {}
+	for c in (box.get_children() if box != null else []):
+		if c.has_meta("s") and not c.is_queued_for_deletion():
+			out = c.get_meta("s")
+	return out
 
 func _run() -> void:
 	net = load("res://core/table_net.gd").get_net(self)
@@ -125,6 +151,72 @@ func _run() -> void:
 	net._fix("re2", 10, "Half")
 	ok("…the DM giving back only part of it: still spent", int(orc.resources[0].used) == 1, orc.resources)
 	os.queue_free()
+	await _frames()
+
+	# --- #7: two damage parts (SRD 5.1 / 5.2 Ice Storm, Flame Strike, Meteor Swarm): both rolled, each
+	# through the creature's resistances, each halved on a save ---
+	for y in ["2014", "2024"]:
+		var ist: Dictionary = SrdSpells.find("Ice Storm", y).get("damage", {})
+		var ms: Dictionary = SrdSpells.find("Meteor Swarm", y).get("damage", {})
+		ok("%s Ice Storm: %s bludgeoning and 4d6 cold; Meteor Swarm: 20d6 fire and 20d6 bludgeoning" % [y, "2d8" if y == "2014" else "2d10"],
+			str(ist.get("dice")) == ("2d8" if y == "2014" else "2d10") and str(U.dg(ist, "plus").get("dice")) == "4d6" and str(U.dg(ist, "plus").get("type")) == "cold"
+			and str(U.dg(ms, "plus").get("dice")) == "20d6" and str(U.dg(ms, "plus").get("type")) == "bludgeoning", [ist, ms])
+	var pr := _pc("2014", "Cleric", 11, {"spells": _srd(["Flame Strike", "Ice Storm"], "2014", "Cleric"), "spellSlots": SLOTS.duplicate(true)})
+	var ps = await _table_sheet(pr)
+	var fs14 := _spell(ps, "Flame Strike")
+	var Sheet = load("res://ui/sheet.gd")
+	ok("2014 Flame Strike with a 6th-level slot: 5d6 fire and 4d6 radiant (the fire grows: \"your choice\", the app's pick)",
+		Sheet.dice_at(fs14, "4d6", 6) == "5d6" and Sheet.plus_dice(fs14, SrdSpells.plus_of(pr, fs14), 6) == "4d6", Sheet.plus_dice(fs14, SrdSpells.plus_of(pr, fs14), 6))
+	ok("…its numbers on the spell's row: DEX and both parts' dice", ps._spell_numbers(fs14).ends_with("4d6 + 4d6"), ps._spell_numbers(fs14))
+	var fs24: Dictionary = _srd(["Flame Strike"], "2024", "Cleric")[0]
+	ok("2024 Flame Strike with a 6th-level slot: 6d6 fire and 6d6 radiant (both grow)", Sheet.plus_dice(fs24, SrdSpells.plus_of(_pc("2024"), fs24), 6) == "6d6",
+		Sheet.plus_dice(fs24, SrdSpells.plus_of(_pc("2024"), fs24), 6))
+	var sent: Array = await _cast_named(ps, "Ice Storm")
+	var ice: Dictionary = sent[0] if sent.size() == 1 else {}
+	ok("2014 Ice Storm cast at the bandit: 2d8 bludgeoning and 4d6 cold to the DM, a DEX save for half",
+		str(ice.get("type", "")) == "bludgeoning" and int(ice.get("dmg", 0)) in range(2, 17) and str(ice.get("type2", "")) == "cold" and int(ice.get("dmg2", 0)) in range(4, 25)
+		and str(ice.get("save_ab", "")) == "dex" and ice.get("half", false) == true, sent)
+	ok("…both dice in its History line", (ice.get("rolls", []) as Array).filter(func(x): return str(x).contains("damage")).size() == 2, ice.get("rolls"))
+	ok("…the toast says both, and the big number is their sum", str(ps.toasts[-1][1]).contains("bludgeoning") and str(ps.toasts[-1][1]).contains("cold"), ps.toasts[-1])
+	# D&D Beyond's Ice Storm has its first damage only: the free rules' second part, by its name.
+	var ddb := {"name": "Ice Storm", "level": 4, "damage": {"dice": "2d8", "type": "Bludgeoning", "scaling": "slot-level", "steps": [{"level": 5, "dice": "1d8"}]}}
+	ok("D&D Beyond's Ice Storm (bludgeoning only): its 4d6 cold from the free rules", str(SrdSpells.plus_of(pr, ddb).get("dice", "")) == "4d6"
+		and str(SrdSpells.plus_of(pr, ddb).get("type", "")) == "cold", SrdSpells.plus_of(pr, ddb))
+	ps.queue_free()
+	await _frames()
+	# The DM's card: 10 bludgeoning and 14 cold on a dretch (it resists cold, SRD 5.1): 10 + 7 = 17 on a
+	# failed save; saved, half of each: 5 + 3 = 8.
+	var dm_ch := _pc("2014")
+	var dms = await _table_sheet(dm_ch, [{"id": "d1", "name": "Grub", "art": "dretch", "c": 5, "r": 5, "hp": 18}])
+	var HitCard = load("res://ui/hit_card.gd")
+	HitCard.player_attack(self, load("res://ui/themes.gd").get_theme("obsidian"), {"id": "is1", "to_id": "d1", "save": true, "save_ab": "dex", "dc": 40, "half": true,
+		"dmg": 10, "type": "bludgeoning", "dmg2": 14, "type2": "cold", "attack": "Ice Storm", "who": "Eri", "dev": "dev-eri"}, net)
+	await _frames()
+	var row := _dm_row()
+	var opts: Array = row.get("options", [])
+	ok("the DM's card, Ice Storm on a dretch: fails the save, 17 (its cold halved, the bludgeoning not)", opts.size() >= 2 and int(opts[0].k) == 17 and int(row.get("pick", -1)) == 0
+		and str(row.get("note", "")).contains("resists cold") and str(row.get("type", "")) == "bludgeoning and cold", row)
+	ok("…saved: half of each, then its resistance: 5 + 3 = 8", opts.size() >= 2 and int(opts[1].k) == 8, opts)
+	var hc = root.get_node_or_null("HitCards")
+	if hc != null:
+		hc.free()
+	dms.queue_free()
+	await _frames()
+	# A player caught in another's Ice Storm (their device, take_hit): a raging barbarian resists the
+	# bludgeoning, not the cold: 5 + 14 = 19; made the save: 2 + 7 = 9.
+	var brb := _pc("2014", "Barbarian", 5, {"features": [{"name": "Rage"}], "state": {"effects": ["Rage"]}})
+	var bs = await _table_sheet(brb)
+	var h1 := {"id": "ice1", "from": "Eri's Ice Storm", "attack": "Ice Storm", "dmg": 10, "type": "bludgeoning", "dmg2": 14, "type2": "cold", "magic": true}
+	net.take_hit(h1)
+	ok("a raging barbarian in another player's Ice Storm takes 5 bludgeoning and 14 cold: 19", int(h1.get("taken", -1)) == 19, h1)
+	var h2 := {"id": "ice2", "from": "Eri's Ice Storm", "attack": "Ice Storm", "dmg": 10, "type": "bludgeoning", "dmg2": 14, "type2": "cold", "magic": true,
+		"save_ab": "dex", "dc": 1, "half": true}
+	net.take_hit(h2)
+	ok("…its DEX save made: half of each, the bludgeoning halved again: 2 + 7 = 9", int(h2.get("taken", -1)) == 9, h2)
+	var hc2 = root.get_node_or_null("HitCards")
+	if hc2 != null:
+		hc2.free()
+	bs.queue_free()
 	await _frames()
 
 	net.fight = {}

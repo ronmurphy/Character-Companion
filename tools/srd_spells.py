@@ -9,7 +9,8 @@ and srd-2024 (System Reference Document 5.2), by Wizards of the Coast LLC, CC-BY
 Each spell: name, level, school, castingTime, range {origin, feet, aoeType, aoeValue}, components,
 duration, concentration, ritual, attack ("ranged"/"melee"/null), save ("dex"…/null), damage
 {dice, type, scaling ("slot-level"/"character-level"/null), steps [{level, dice}], slots {"5": dice}
-when a higher slot doesn't add the same dice each level, choose [types] when you pick it}, healing (dice or
+when a higher slot doesn't add the same dice each level, choose [types] when you pick it, plus {dice, type,
+scaling, steps} when a second part of another type comes with it (Ice Storm's cold)}, healing (dice or
 "all" or null), description (HTML: the text, then At Higher Levels), rider {dice, type} (damage it adds to
 your weapon hits while it lasts, or null), inApp [tags] (in_app: what the app does with it), and optional
 damageWhen ("later" when damage is dealt on a later turn or trigger rather than at the cast, "special"
@@ -309,6 +310,27 @@ FIXES = {
     ("2014", "reverse gravity"): {"aoeValue": 50},       # SRD 5.1: "a 50-foot-radius, 100-foot high cylinder"
     # A save the spell doesn't have (Duet's SRD check, 2026-12-17).
     ("2014", "shapechange"): {"save": None},             # SRD 5.1: no saving throw (Open5e read "Charisma scores")
+    # A second damage part of another type, rolled with the first (Duet's SRD gaps, 2026-12-20, #7:
+    # Open5e gives the first only). plus {dice, type, scaling, steps}: its own dice at higher slots.
+    ("2014", "ice storm"): {                             # SRD 5.1: "2d8 bludgeoning damage and 4d6 cold damage"; "the bludgeoning damage increases by 1d8"
+        "damage": {"dice": "2d8", "type": "bludgeoning", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d8"}], "plus": {"dice": "4d6", "type": "cold"}},
+    },
+    ("2024", "ice storm"): {                             # SRD 5.2: "2d10 Bludgeoning damage and 4d6 Cold damage"; "The Bludgeoning damage increases by 1d10"
+        "damage": {"dice": "2d10", "type": "bludgeoning", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d10"}], "plus": {"dice": "4d6", "type": "cold"}},
+    },
+    ("2014", "flame strike"): {                          # SRD 5.1: "4d6 fire damage and 4d6 radiant damage"; "the fire damage or the radiant damage (your choice) increases by 1d6": the fire
+        "damage": {"dice": "4d6", "type": "fire", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d6"}], "plus": {"dice": "4d6", "type": "radiant"}},
+    },
+    ("2024", "flame strike"): {                          # SRD 5.2: "5d6 Fire damage and 5d6 Radiant damage"; "The Fire damage and the Radiant damage increase by 1d6"
+        "damage": {"dice": "5d6", "type": "fire", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d6"}],
+                   "plus": {"dice": "5d6", "type": "radiant", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d6"}]}},
+    },
+    ("2014", "meteor swarm"): {                          # SRD 5.1: "20d6 fire damage and 20d6 bludgeoning damage"
+        "damage": {"dice": "20d6", "type": "fire", "scaling": None, "steps": [], "plus": {"dice": "20d6", "type": "bludgeoning"}},
+    },
+    ("2024", "meteor swarm"): {                          # SRD 5.2: "20d6 Fire damage and 20d6 Bludgeoning damage"
+        "damage": {"dice": "20d6", "type": "fire", "scaling": None, "steps": [], "plus": {"dice": "20d6", "type": "bludgeoning"}},
+    },
 }
 
 # Spells whose damage field is NOT dealt when cast (omitted for normal cast-time damage spells):

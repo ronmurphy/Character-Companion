@@ -312,6 +312,29 @@ static func damage_when(ch: Dictionary, name: String) -> String:
 		return "later"
 	return w
 
+# A spell's second damage part, of another type, rolled with the first and sent beside it (Ice Storm's
+# 4d6 cold with its bludgeoning, Flame Strike's radiant, Meteor Swarm's bludgeoning; Duet's SRD gaps,
+# 2026-12-20, #7: only the first was rolled): {dice, type, scaling, steps}, or {} for one part. The
+# sheet's own (damage.plus, filled from the free rules), else the free rules' by the spell's name when
+# the sheet's one part is one of their two (D&D Beyond's spells bring their first damage only).
+static func plus_of(ch: Dictionary, sp: Dictionary) -> Dictionary:
+	var dm = sp.get("damage")
+	if not (dm is Dictionary):
+		return {}
+	if dm.get("plus") is Dictionary:
+		return dm.plus
+	var e = find(str(sp.get("name", "")), Edition.of(ch)).get("damage")
+	if not (e is Dictionary) or not (e.get("plus") is Dictionary):
+		return {}
+	var ty := str(dm.get("type", "")).to_lower()
+	if ty == str(e.get("type", "")).to_lower():
+		return e.plus
+	if ty == str(e.plus.get("type", "")).to_lower():
+		var first: Dictionary = (e as Dictionary).duplicate(true)
+		first.erase("plus")
+		return first
+	return {}
+
 # A spell with no text of its own (a PDF import's, or none at all).
 # After the rules edition changed (core/edition.gd set_own): the spells filled from the free
 # rules take the new edition's text and in-app rules. What the import gave (the PDF's numbers,

@@ -2179,7 +2179,8 @@ func _miss_fx(what: String, type: String, from_id := "", to_id := "") -> void:
 
 # The area bar's first line: "Fireball · 8d6 fire · DEX DC 14, half on a save".
 func _area_title(sp: Dictionary) -> String:
-	var bits := [str(sp.name), str(sp.computed.damage.get("text", "")).to_lower()]
+	var pl := SrdSpells.plus_of(ch, sp)  # Ice Storm: "2d8 bludgeoning + 4d6 cold"
+	var bits := [str(sp.name), str(sp.computed.damage.get("text", "")).to_lower() + ((" + %s %s" % [str(pl.get("dice", "")), str(pl.get("type", "")).to_lower()]) if not pl.is_empty() else "")]
 	var sv := str(U.orv(sp.get("save"), ""))
 	if sv != "":
 		bits.append("%s DC %d%s" % [sv.substr(0, 3).to_upper(), int(U.orv(sp.computed.get("dc"), 0)), ", half on a save" if str(sp.get("description", "")).contains("half as much") else ""])
@@ -3443,6 +3444,9 @@ func _spell_numbers(sp: Dictionary) -> String:
 		right = "%s %d" % [Rules.SHORT[sp.save], cmp.dc]
 	if cmp.damage != null:
 		right += ("  " if right != "" else "") + str(cmp.damage.dice) + (U.signed(cmp.damage.bonus) if cmp.damage.bonus else "")
+		var pl := SrdSpells.plus_of(ch, sp)  # Ice Storm's second part: "2d8 + 4d6"
+		if not pl.is_empty():
+			right += " + " + str(pl.get("dice", ""))
 	elif sp.get("healing") != null:
 		right += ("  " if right != "" else "") + str(sp.healing)
 	return right
@@ -3813,6 +3817,11 @@ static func dice_at(sp: Dictionary, base: String, lv: int) -> String:
 		return base
 	return "%dd%s" % [int(b.get_string(1)) + up * int(st.get_string(1)), b.get_string(2)] + base.substr(b.get_end())
 
+# A spell's second damage part (core/srd_spells.gd plus_of: Ice Storm's cold) with a slot of level lv:
+# its own steps, if any (2024 Flame Strike's radiant grows too; 2014's, the fire only).
+static func plus_dice(sp: Dictionary, pl: Dictionary, lv: int) -> String:
+	return dice_at({"level": sp.get("level"), "damage": pl}, str(pl.get("dice", "")), lv)
+
 # What a higher slot adds when it isn't extra damage dice: Magic Missile's darts.
 # Spells whose higher slots add darts or rays, each with its own roll: [count at the spell's level, word].
 const MULTI := {"Magic Missile": [3, "darts"], "Scorching Ray": [3, "rays"]}
@@ -4040,6 +4049,8 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	var dmg_total = null
 	var spell_rolls := []  # its to-hit and damage for the History line (the roll log)
 	var later_dice := ""  # a spell whose damage isn't rolled now: its dice, for the notice and the history
+	var dmg2 := 0  # a second part of another type (Ice Storm's cold): its roll and type, sent beside the first
+	var type2 := ""
 	var multi: bool = sp.computed.damage != null and upcast_note(sp, got) != ""
 	# A spell attack's natural 20 doubles its damage dice; a natural 1 misses (both years; Duet's
 	# classes check, 2026-12-17: a spell's crit wasn't doubled, its 1 still sent damage).
@@ -4143,6 +4154,16 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		lines.append(["Damage: %s %s" % [r[0], str(U.orv(sp.computed.damage.get("type"), "")).to_lower()], dmg_col()])
 		spell_rolls.append(CombatLog.roll("damage", "%s %s" % [r[0], str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]))
 		dmg_total = r[1]
+		# Its second part of another type (Ice Storm's 4d6 cold), rolled on its own: the DM's card takes each
+		# through the creature's resistances and halves each on a save (Duet's SRD gaps, 2026-12-20, #7).
+		var pl := SrdSpells.plus_of(ch, sp)
+		if not pl.is_empty():
+			var px := plus_dice(sp, pl, maxi(got, int(sp.level)))
+			var r2: Array = await _roll_text_real(crit_dice(px) if spell_crit or spell_auto else px, "%s damage, %s" % [sp.name, str(pl.get("type", "")).to_lower()])
+			type2 = str(pl.get("type", "")).to_lower()
+			dmg2 = int(r2[1])
+			lines.append(["Damage: %s %s" % [r2[0], type2], dmg_col()])
+			spell_rolls.append(CombatLog.roll("damage", "%s %s" % [r2[0], type2]))
 		if sp.get("attack") != null:
 			# Hex on its marked creature (2024's Hunter's Mark too): its dice with the spell's.
 			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name)}, spell_crit or spell_auto)
@@ -4238,7 +4259,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if dmg_total != null:
 		if total.size():
 			total.append([" / ", t.text2])
-		total.append([str(dmg_total), dcol])
+		total.append([str(int(dmg_total) + dmg2) if dmg2 > 0 else str(dmg_total), dcol])
 	_toast(head, lines, total, 9.0 if later_dice != "" else 4.0)  # longer: it's a thing to remember
 	if jump_go:
 		_start_jump(str(sp.name), jump_ft)
@@ -4260,6 +4281,8 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			how = {"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": str(sp.get("description", "")).contains("half as much")}
 		if spell_rolls.size():
 			how["rolls"] = spell_rolls
+		if dmg2 > 0:
+			how.merge({"dmg2": dmg2, "type2": type2})  # each monster's row on the DM's card, each player caught in it (take_hit)
 		if place.has("origin"):
 			_send_area(sp, place, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how)  # how: its save, if any, and its dice
 		elif multi and sp.get("attack") != null:
