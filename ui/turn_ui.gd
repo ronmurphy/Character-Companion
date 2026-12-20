@@ -2341,6 +2341,56 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 	_bonus_saved()
 	_bonus_toast(str(e.name), said)
 
+# ---------- Status and Gear in a fight (the UI audit #9) ----------
+# The user's pick B, 2026-12-20 (mockups/shots/app/ui-audit-09-free-actions.jpg): Status's switches and
+# Gear's Drink started for free what the strip charges for. In a fight they go through the turn's own
+# row now, as the strip's Bonus ›, Use an object and potion chips do: the bonus action or the action
+# marked, and the turn lock says no when it isn't your turn. True when the turn took it (or said no);
+# false to do it on the sheet, free: no fight, not in it, ending one, or a switch that takes no action.
+#   what: "rage", "item" (id, on: what the tap does), "shape", "potion" (id)
+func through_turn(what: String, id := "", on := true) -> bool:
+	if net == null or ch.is_empty() or not net.in_fight() or net.my_entry().is_empty():
+		return false
+	match what:
+		"rage":
+			if not on:
+				return false  # ending it: no action
+			for e in _bonus_opts():
+				if str(e.kind) == "rage":
+					if _blocked("bonus"):
+						return true
+					_bonus_do(e, "Rage")
+					return true
+		"item":
+			for w in ItemPlay.switches(ch):
+				if str(w.id) != id or bool(w.on) == on:
+					continue
+				var cost := str((w.e as Dictionary).get("on" if on else "off", ""))
+				if cost == "bonus":
+					for e in _bonus_opts():
+						if str(e.kind) == "item_on" and str(e.get("item", "")) == id:
+							_item_switch(e, "bonus")  # the turn lock first
+							return true
+				elif cost == "action":
+					var verbs: Array = (w.e as Dictionary).get("verbs", ["Switch on", "Switch off"])
+					_item_switch({"name": str(w.name), "item": id, "on": on, "btns": [str(verbs[0] if on else verbs[1])]}, "action")
+					return true
+		"shape":
+			var turn := "action" if Bonus.rules(ch) == "2014" and not Play.moon_druid(ch) else "bonus"
+			if _blocked(turn):
+				return true
+			_wild_shape(turn)
+			return true
+		"potion":
+			for e in _bonus_opts():
+				if str(e.kind) == "potion" and str(e.get("item", "")) == id:
+					if not _blocked(str(e.turn)):
+						if str(e.turn) == "action":
+							e["from_action"] = true
+						_bonus_do(e, "Drink")
+					return true
+	return false
+
 # An item switched on or off (core/item_play.gd) with the bonus action, or the Action ("Use an
 # object": 2014 an action, 2024 a Magic action). e: {name, item, on, btns}.
 # A switch item not ready (core/item_play.gd switch_waits): attune to it and take it in hand here, in

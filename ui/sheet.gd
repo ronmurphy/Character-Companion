@@ -550,8 +550,20 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 	var fx := Effects.toggles(ch)
 	if fx.size():
 		v.add_child(K.L("ABILITIES IN PLAY", t.fb, 11, t.text2))
-		v.add_child(_chip_flow(fx.map(func(n): return _toggle(n, Effects.is_on(ch, n), FX_COL, again.bind("fx:" + n, not Effects.is_on(ch, n)), str(Effects.TOGGLES[n].get("icon", "effect"))))))
-		v.add_child(_small("While on, the app counts it: resistances when the DM's damage comes, advantage on rolls, extra damage. A rest ends it."))
+		# In a fight, Rage on goes through the turn (the bonus action; ui/turn_ui.gd through_turn, the UI
+		# audit #9); a hold just switches it (a fix-up). Reckless Attack takes no action.
+		var fx_tap := func(n: String):
+			var to := not Effects.is_on(ch, n)
+			if n == "Rage" and _through_turn("rage", "", to):
+				_fill_status_menu(v)
+				return
+			again.call("fx:" + n, to)
+		v.add_child(_chip_flow(fx.map(func(n):
+			var tg := _toggle(n, Effects.is_on(ch, n), FX_COL, fx_tap.bind(n), str(Effects.TOGGLES[n].get("icon", "effect")))
+			if n == "Rage":
+				K.on_hold(tg, _just_switch.bind(n, func(): again.call("fx:" + n, not Effects.is_on(ch, n))))
+			return tg)))
+		v.add_child(_small("While on, the app counts it: resistances when the DM's damage comes, advantage on rolls, extra damage. In a fight, Rage from here uses your bonus action, as the strip does (hold it to just switch it). A rest ends it."))
 	# Items in play (core/item_play.gd; the user's pick A, 2026-12-13): the items this character can
 	# switch on, and the potions drunk that still last.
 	var sws := ItemPlay.switches(ch)
@@ -567,20 +579,35 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 		v.add_child(K.L("ITEMS IN PLAY", t.fb, 11, t.text2))
 		var chips := []
 		for w in sws:
-			chips.append(_toggle(str(w.name), w.on, FX_COL, func():
+			var free_it := func():
 				item_switch(str(w.id), not w.on)
-				_fill_status_menu(v), "effect"))
+				_fill_status_menu(v)
+			var sw_chip := _toggle(str(w.name), w.on, FX_COL, func():
+				# In a fight, through the turn: what the item takes (a bonus action, an action), the turn
+				# lock (ui/turn_ui.gd through_turn, the UI audit #9). A hold: just switch it.
+				if _through_turn("item", str(w.id), not w.on):
+					_fill_status_menu(v)
+					return
+				free_it.call(), "effect")
+			K.on_hold(sw_chip, _just_switch.bind(str(w.name), free_it))
+			chips.append(sw_chip)
 		for r in pots:
 			var tl := ItemPlay.time_line(ch, r, _fight_id(), _fight_round())
 			chips.append(_toggle(str(r.name) + ((" · " + tl) if tl != "" else ""), true, FX_COL, _item_on_info.bind(str(r.key)), "effect"))
 		v.add_child(_chip_flow(chips))
-		v.add_child(_small("While on, the app counts it: speed, AC, resistances, Strength, advantage, Invisible, extra damage. A tap here switches it without using your turn; in a fight, the Bonus list (or Use an object) marks what it takes. A rest ends it."))
+		v.add_child(_small("While on, the app counts it: speed, AC, resistances, Strength, advantage, Invisible, extra damage. In a fight a tap here uses what it takes of your turn, as the strip does (hold one to just switch it); out of a fight it's free. A rest ends it."))
 	# Wild Shape (a druid): the beasts (ui/wild_shape.gd)
 	if Play.druid_level(ch) >= 2:
 		v.add_child(K.L("WILD SHAPE", t.fb, 11, t.text2))
 		var shp := Play.shape(ch)
-		v.add_child(_chip_flow([_toggle(("A %s: change or leave ›" % str(shp.name)) if not shp.is_empty() else "Take a beast's shape ›", not shp.is_empty(), FX_COL,
-			func(): wild_shape(), "effect")]))
+		# In a fight, through the turn (the action, or the bonus action: ui/turn_ui.gd through_turn, the UI
+		# audit #9); a hold opens the beasts without it.
+		var ws := _toggle(("A %s: change or leave ›" % str(shp.name)) if not shp.is_empty() else "Take a beast's shape ›", not shp.is_empty(), FX_COL,
+			func():
+				if not _through_turn("shape"):
+					wild_shape(), "effect")
+		K.on_hold(ws, _just_switch.bind("Wild Shape", wild_shape, "Open the beasts ›"))
+		v.add_child(_chip_flow([ws]))
 	# Conditions
 	v.add_child(K.L("CONDITIONS", t.fb, 11, t.text2))
 	var have := Play.conditions(ch)
@@ -647,6 +674,22 @@ func _info_sheet(title: String, col: Color, text: String, buttons: Array) -> voi
 		(first if buttons.size() > 2 and i == 0 else row).add_child(_button(b[0], t.roll_btn, b[1], func():
 			holder.queue_free()
 			fn.call()))
+
+# In a fight, Status's switches and Gear's Drink go through the turn (ui/turn_ui.gd through_turn, the
+# UI audit #9, the user's pick B, 2026-12-20): true when the turn took it (or said no), false to do it
+# here, free (no fight, or it takes no action).
+func _through_turn(what: String, id := "", on := true) -> bool:
+	if not is_inside_tree() or _fight_id() == "":
+		return false
+	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+		if tu.has_method("through_turn") and tu.active and is_same(tu.ch, ch):
+			return tu.through_turn(what, id, on)
+	return false
+
+# A hold on one of them: do it without using the turn (a fix-up: the DM says you raged, the app
+# missed it). fn: the free switch.
+func _just_switch(title: String, fn: Callable, word := "Just switch it") -> void:
+	_info_sheet(title, FX_COL, "Without using your turn: for a fix-up (the DM says you did, or the app missed it). A tap uses your turn in a fight, as the strip does.", [[word, t.text, fn], ["Not now", t.text2, func(): pass]])
 
 func _cond_info(c: String) -> void:
 	var eg: String = {"Frightened": " (the source of your fear is out of sight, say)", "Invisible": " (the target can see you, say)"}.get(c, "")
@@ -5565,14 +5608,31 @@ func _item_build(v: VBoxContainer) -> void:
 		if q <= 0:
 			row.add_child(K.center_v(K.L("None left", t.fb, 13, t.danger)))
 		else:
+			# In a fight, Drink goes through the turn (the bonus action or the action, by the table's rule;
+			# the turn lock: ui/turn_ui.gd through_turn, the UI audit #9); a hold just drinks it.
+			var drink_id := _item_id
 			if use.get("kind", "") == "heal":
-				row.add_child(_small_btn("Drink", _use_item.bind(true)))
+				var dk := _small_btn("Drink", func():
+					if _through_turn("potion", drink_id):
+						_close_pop()
+						return
+					_use_item(true))
+				K.on_hold(dk, _just_switch.bind(str(it.name), _use_item.bind(true), "Just drink it"))
+				row.add_child(dk)
 			elif ItemPlay.lasts(it):  # its effect lasts: in play on Status (core/item_play.gd)
-				row.add_child(_small_btn("Apply" if str(it.name).begins_with("Oil") else "Drink", func():
-					var id := _item_id
+				var oil := str(it.name).begins_with("Oil")
+				var drink_free := func():
 					_close_pop()
-					if await drink_item(id):
-						_gear_save()))
+					if await drink_item(drink_id):
+						_gear_save()
+				var dl := _small_btn("Apply" if oil else "Drink", func():
+					if not oil and _through_turn("potion", drink_id):
+						_close_pop()
+						return
+					drink_free.call())
+				if not oil:
+					K.on_hold(dl, _just_switch.bind(str(it.name), drink_free, "Just drink it"))
+				row.add_child(dl)
 			row.add_child(_small_btn("Use one", _use_item.bind(false)))
 		v.add_child(row)
 	# Its spells (core/item_spells.gd): cast from here outside a fight too (in one, the turn's Cast a

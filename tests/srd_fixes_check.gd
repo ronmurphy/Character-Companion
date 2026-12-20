@@ -412,6 +412,91 @@ func _run() -> void:
 	var rx: Array = load("res://core/reactions.gd").for_hit(sw, "slashing", {"roll": 15})
 	var shd: Array = rx.filter(func(x): return str(x.get("name", "")) == "Shield")
 	ok("Shield, level 1 slots spent, a level 2 left: offered at level 2", shd.size() == 1 and int(shd[0].level) == 2, rx)
+	# --- The UI audit #9 (the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-09-free-actions.jpg):
+	# in a fight, Status's Rage and item switches and Gear's Drink go through the turn (the bonus action
+	# marked, the turn lock); a hold just switches (a fix-up); out of a fight, free ---
+	var b9 := _pc("2014", "Barbarian", 5, {"features": [{"name": "Rage"}], "resources": [{"name": "Rage", "max": 3, "used": 0, "reset": "long"}],
+		"items": [{"id": "pot9", "name": "Potion of Healing", "quantity": 2}, {"id": "ft9", "name": "Flame Tongue", "equipped": true, "requiresAttunement": true, "attuned": true}]})
+	b9["id"] = "b9"
+	var keep9 := [rnet.ch, rnet.fight, rnet.turn, rnet.role, rnet.dm]
+	rnet.ch = b9
+	rnet.role = "guest"  # at a table: the turn lock is on (none without one)
+	rnet.dm = "dm-elsewhere"
+	var f9: Dictionary = Fight.start([{"id": "a9", "name": "Bors", "owner": rnet.device_id()}, {"id": "g9", "name": "Goblin", "art": "goblin"}], rnet.device_id())
+	Fight.set_init(f9, "a9", 18, 14)
+	Fight.set_init(f9, "g9", 1, 1)
+	Fight.next(f9)
+	rnet.fight = f9
+	rnet.turn = {}
+	var sh9 = load("res://ui/sheet.gd").new().setup(b9)
+	root.add_child(sh9)
+	var tu9 = load("res://ui/turn_ui.gd").new()
+	root.add_child(tu9)
+	tu9.set_character(b9, "obsidian")
+	tu9.active = true
+	tu9.net = rnet
+	await _frames(6)
+	var menu9 := func(head: String) -> Node:  # a part of the Status menu, by its heading
+		for l in _labels(sh9):
+			if str(l.text) == head:
+				return l.get_parent()
+		return null
+	sh9._status_menu()
+	await _frames(4)
+	_tap_text(menu9.call("ABILITIES IN PLAY"), "Rage")
+	await _frames(4)
+	ok("UI audit #9: in a fight, my turn: Status's Rage on marks the bonus action", rnet.is_my_turn() and Effects.is_on(b9, "Rage") and rnet.my_turn().get("bonus", false) == true
+		and str(rnet.my_turn().get("bonus_by", "")) == "Rage", [Effects.is_on(b9, "Rage"), rnet.my_turn()])
+	f9.cur = "g9"  # the goblin's turn
+	sh9._status_menu()  # the turn's toast closed it (the sheet made again)
+	await _frames(4)
+	_tap_text(menu9.call("ITEMS IN PLAY"), "Flame Tongue")
+	await _frames(4)
+	var ft9: Dictionary = Play.item(b9, "ft9")
+	ok("UI audit #9: not my turn: Status's Flame Tongue isn't lit (the turn lock says why)", not load("res://core/item_play.gd").switches(b9).any(func(w): return str(w.id) == "ft9" and w.on)
+		and str(rnet.alert.get("text", "")) != "", [rnet.alert, ft9])
+	# A hold (a right-click): Just switch it, without the turn.
+	sh9._status_menu()
+	await _frames(4)
+	var ft_chip: Control = null
+	for l in _labels(menu9.call("ITEMS IN PLAY")):
+		if str(l.text) == "Flame Tongue":
+			ft_chip = l
+			while ft_chip != null and ft_chip.gui_input.get_connections().size() < 2:
+				ft_chip = ft_chip.get_parent() as Control
+	if ft_chip != null:
+		var rc := InputEventMouseButton.new()
+		rc.button_index = MOUSE_BUTTON_RIGHT
+		rc.pressed = true
+		ft_chip.gui_input.emit(rc)
+	await _frames(4)
+	ok("UI audit #9: a hold on it: Just switch it", ft_chip != null and _labels(root).any(func(l): return str(l.text) == "Just switch it"))
+	_tap_text(root, "Just switch it")
+	await _frames(4)
+	ok("UI audit #9: Just switch it: lit, no turn used", load("res://core/item_play.gd").switches(b9).any(func(w): return str(w.id) == "ft9" and w.on))
+	# Out of a fight: free, as before.
+	rnet.fight = {}
+	await _frames(2)
+	sh9._status_menu()
+	await _frames(4)
+	_tap_text(menu9.call("ITEMS IN PLAY"), "Flame Tongue")
+	await _frames(4)
+	ok("UI audit #9: out of a fight: Status's Flame Tongue put out, free", not load("res://core/item_play.gd").switches(b9).any(func(w): return str(w.id) == "ft9" and w.on))
+	# Gear's Drink, in a fight on my turn: the turn's potion step (the bonus action by 2014's table rule here: the action).
+	rnet.fight = f9
+	f9.cur = "a9"
+	rnet.turn = {}
+	ok("UI audit #9: Gear's Drink in a fight: the turn's potion step opens", sh9._through_turn("potion", "pot9") and is_instance_valid(tu9._pop) and _labels(tu9._pop).any(func(l): return str(l.text).begins_with("Potion of Healing")),
+		_labels(tu9._pop).map(func(l): return str(l.text)) if is_instance_valid(tu9._pop) else [])
+	tu9._close_pop()
+	tu9.queue_free()
+	sh9.queue_free()
+	rnet.ch = keep9[0]
+	rnet.fight = keep9[1]
+	rnet.turn = keep9[2]
+	rnet.role = keep9[3]
+	rnet.dm = keep9[4]
+	await _frames(2)
 	# Rage ends at 0 HP (knocked unconscious).
 	var rg := _pc("2014", "Barbarian", 5, {"features": [{"name": "Rage"}]})
 	Effects.set_on(rg, "Rage", true)
