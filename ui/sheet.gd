@@ -2475,6 +2475,13 @@ func _smite_roll(a: Dictionary, crit: bool, net) -> Dictionary:
 		if why != "":
 			out.lines.append(["Divine Smite: no. %s" % why, t.text2])
 			return out
+	# 2024's Divine Smite is a spell: one spell slot a turn (SRD 5.2, One Spell with a Spell Slot per
+	# Turn; core/fight.gd spell_block). A slot spent on a spell this turn already: only the free smite
+	# (Duet's SRD gaps, 2026-12-20, #24: a slotted smite and a slotted spell went in one turn).
+	var slot_why := ""
+	if yr == "2024" and net != null and net.in_fight() and net.is_my_turn():
+		var tu: Dictionary = net.my_turn()
+		slot_why = load("res://core/fight.gd").spell_block("2024", tu.get("spells", []) if tu.get("spells") is Array else [], {"lv": 1, "slot": true, "ct": "bonus"})
 	var picks := []
 	var words := {}
 	var level_of := {}
@@ -2482,18 +2489,21 @@ func _smite_roll(a: Dictionary, crit: bool, net) -> Dictionary:
 		picks.append("free")
 		words["free"] = "Free · %dd8" % (Play.smite_d8(ch, 1, false) * (2 if crit else 1))
 		level_of["free"] = 1
-	for o in Play.smite_slots(ch):
+	for o in Play.smite_slots(ch) if slot_why == "" else []:
 		picks.append(str(o.key))
 		words[str(o.key)] = "%s · %dd8" % ["Pact %d" % int(o.level) if o.pact else Play._nth_level(int(o.level)).trim_suffix("-level"), Play.smite_d8(ch, int(o.level), false) * (2 if crit else 1)]
 		level_of[str(o.key)] = int(o.level)
 	if picks.is_empty():
+		if slot_why != "" and not Play.smite_slots(ch).is_empty():
+			out.lines.append(["Divine Smite: no. %s" % slot_why, t.text2])
+			return out
 		return {}
 	picks.append("no")
 	words["no"] = "No smite"
 	var st: Dictionary = ch.get("state", {}) if ch.get("state") is Dictionary else {}
 	var got := await _ask_type("Divine Smite", picks, str(st.get("smiteLast", "")), words, "on this hit?",
 		"Radiant damage for a spell slot%s%s. Your last pick first.%s" % [" (doubled: a critical hit)" if crit else "", ", as your bonus action" if yr == "2024" else "",
-		" Melee only: not if you threw it." if str(a.get("notes", "")).contains("Thrown") else ""])
+		" Melee only: not if you threw it." if str(a.get("notes", "")).contains("Thrown") else ""] + (" A spell slot is spent this turn already: the free one only." if slot_why != "" else ""))
 	if got == "":
 		return {}
 	if ch.get("state") is Dictionary:
@@ -2516,6 +2526,7 @@ func _smite_roll(a: Dictionary, crit: bool, net) -> Dictionary:
 			out.maybe = int(x[1])
 	if yr == "2024" and net != null and net.in_fight() and net.is_my_turn():
 		net.turn_use("bonus", "Bonus: Divine Smite")
+		net.spell_cast({"lv": int(level_of.get(got, 1)), "slot": got != "free", "ct": "bonus"})  # one slot a turn: a spell after it sees this one
 	_changed_quiet()
 	return out
 
@@ -3860,8 +3871,9 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if Effects.no_casting(ch) != "":
 		_toast(sp.name, Effects.no_casting(ch), "")
 		return
-	# Armour worn without its training: no spellcasting (2014 and 2024; core/item_rules.gd).
-	var untrained := ItemRules.untrained(ch)
+	# Armour worn without its training: no spellcasting (2014 and 2024; core/item_rules.gd; 2024's
+	# shield only loses its AC).
+	var untrained := ItemRules.untrained(ch, [], true)
 	if untrained != "":
 		_toast(sp.name, "You can't cast spells while wearing %s: you're not trained with it. Take it off first (Gear)." % untrained, "")
 		return
@@ -3916,10 +3928,18 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	i = _spell_again(i, sp)
 	if i < 0:
 		return
-	if Play.can_cast(ch, i, at_level) and not place.has("origin") and when == "":
+	# A condition on a failed save (data/in_app.json "save_cond", by the rules year), also when the
+	# spell's damage comes later (Web's burning webs; Duet's SRD gaps, 2026-12-20, #1): aimed at its
+	# creature first, even one that spreads from you (Fear's 30-ft cone: that far), so the condition
+	# goes to the one picked now, not the last one aimed at. Placed on the map (Web): those in it.
+	var sc := InApp.save_cond_of(str(sp.name), _rules())
+	var sc_on: bool = not sc.is_empty() and str(U.orv(sp.get("save"), "")) != "" and (sp.computed.damage == null or when == "later")
+	if Play.can_cast(ch, i, at_level) and not place.has("origin") and (when == "" or sc_on):
 		var reach := TargetPick.spell_reach(sp)
 		if reach <= 0 and smite_spell(sp):
 			reach = _melee_reach()
+		if reach <= 0 and sc_on:
+			reach = int(U.num(U.dg(sp.computed, "range").get("aoeValue")))
 		if reach > 0:
 			at = await _aim_first(str(sp.name), reach)
 			if at == "-":
@@ -4186,17 +4206,17 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		lines.append([("From %s: the scroll is used up." % isp.name) if isp.get("scroll", false) else ("From %s%s." % [isp.name,
 			(": %d charge%s spent" % [int(isp.n), "" if int(isp.n) == 1 else "s"]) if int(isp.n) > 0 else ""]), t.text2])
 	# A condition on a failed save (data/in_app.json "save_cond": Hold Person's Paralyzed): to the DM's
-	# card, which rolls the save; no damage. At the creature aimed at (_aim_first).
-	var sc := InApp.save_cond_of(str(sp.name))
+	# card, which rolls the save; no damage now (Web's fire comes later: sc_on). At the creature aimed at
+	# (_aim_first).
 	var sc_conds := []
-	if not sc.is_empty() and sp.computed.damage == null and str(U.orv(sp.get("save"), "")) != "":
+	if sc_on:
 		sc_conds = (sc.get("cond", []) as Array).duplicate()
 		if sc.get("choose") is Array:
 			var pk := await _ask_type(str(sp.name), sc.choose, "", {}, "which?", "Your pick: it has that condition if it fails the save.")
 			sc_conds = [pk] if pk != "" else []
-		var netc2 = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
-		if sc_conds.size() and netc2 != null and netc2.role != "" and not netc2.my_target().is_empty():
-			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [str(netc2.my_target().get("name", "")), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
+		var sc_names: Array = _save_cond_to(place).map(func(tk): return str(tk.get("name", "")))
+		if sc_conds.size() and sc_names.size():
+			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
 		elif sc_conds.size():
 			lines.append(["On a failed %s save: %s" % [str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
 	if lines.is_empty():
@@ -4229,7 +4249,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 				netl.log_put({"k": "later", "who": str(U.dg(ch, "identity").get("name", "")), "name": str(sp.name), "dice": later_dice, "when": when,
 					"at": Time.get_unix_time_from_system()})
 	if sp.computed.damage != null and dmg_total != null:
-		var saves: bool = sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
+		var saves := _spell_saves(sp)
 		var how := {}
 		if saves:
 			# The DM's device rolls the monster's save against this DC; half on a save when the spell says so.
@@ -4244,13 +4264,38 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		else:
 			_send_attack(str(sp.name), int(hit_total) if hit_total != null else -1, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
 	if sc_conds.size():
-		_send_attack(str(sp.name), -1, false, 0, "", true, {"save_ab": str(sp.save), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": false,
-			"cond": sc_conds, "cond_note": str(sc.get("note", "")), "conc": sp.get("concentration") == true})
+		var sc_x := {"save_ab": str(sp.save), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": false,
+			"cond": sc_conds, "cond_note": str(sc.get("note", "")), "conc": sp.get("concentration") == true}
+		if int(sc.get("turns", 0)) > 0:
+			sc_x["cond_left"] = int(sc.turns)  # 2024 Color Spray: no concentration to end it, so its turns
+		for tk in _save_cond_to(place):
+			_send_attack(str(sp.name), -1, false, 0, "", true, sc_x.merged({"aim": tk}))  # a row each on the DM's card
 	# A weapon it summons (Spiritual Weapon): on the map beside its target, then sent each turn.
 	if SrdSpells.SUMMONS.has(str(sp.name)):
 		i = _spell_again(i, sp)
 		if i >= 0:
 			_summon_start(i, maxi(got, int(sp.level)))
+
+# Whether a spell's damage lets the creature save (the DM's card rolls it: none on a save, or half when
+# the spell says "half as much"). Not Heat Metal's (both years: whoever touches the object takes it;
+# the save only decides dropping it) nor 2024 Searing Smite's (the hit's extra fire and each burn
+# after: the save only ends the spell). Duet's SRD gaps, 2026-12-20, #6: both went to 0 on a save.
+func _spell_saves(sp: Dictionary) -> bool:
+	var nm := str(sp.get("name", ""))
+	if nm == "Heat Metal" or (nm == "Searing Smite" and _rules() == "2024"):
+		return false
+	return sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
+
+# Who a spell's condition on a failed save goes to (_cast, data/in_app.json "save_cond"): the
+# creatures in its area when it was placed on the map (Web; a phone's "where does it go?" lists none),
+# else the one aimed at. None away from a table.
+func _save_cond_to(place: Dictionary) -> Array:
+	var net = _table()
+	if net == null or net.role == "":
+		return []
+	if place.has("origin"):
+		return (place.get("monsters", []) as Array).filter(func(tk): return tk is Dictionary and str(tk.get("id", "")) != "")
+	return [net.my_target()] if not net.my_target().is_empty() else []
 
 # A spell attack's to-hit pad closed with no number: not cast, as a weapon's attack isn't made. The
 # slot or use back, and the action or bonus action it marked (Codex's review, 2026-12-17: its damage
@@ -4388,7 +4433,7 @@ func roll_later(i: int) -> void:
 		typ = str(ch.spells[i].lastType)  # Fire Shield's chill: cold (the sheet's own says fire); evil spirits: necrotic
 	var rr: Array = await _roll_text_real(_dice_at(sp, lv), "%s damage" % sp.name)
 	var names: Array = to.map(func(x): return str(x.get("name", "")))
-	var saves: bool = sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
+	var saves := _spell_saves(sp)
 	var sent := to.filter(func(x): return str(x.get("kind", "")) == "token")
 	# Nobody the app can send it to (no table, someone not on the map): the player tells the DM.
 	var tell: bool = (sent.size() < to.size() or to.is_empty()) and not (net != null and net.role != "" and net.is_dm())
@@ -4709,8 +4754,8 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 	if o.scroll and int(o.sp.get("level", 0)) > _top_slot():
 		if _blocked(_cast_kind(o.sp)):
 			return
-		if ItemRules.untrained(ch) != "":
-			_toast(str(o.item), "You can't cast spells while wearing %s: you're not trained with it." % ItemRules.untrained(ch), "")
+		if ItemRules.untrained(ch, [], true) != "":
+			_toast(str(o.item), "You can't cast spells while wearing %s: you're not trained with it." % ItemRules.untrained(ch, [], true), "")
 			return
 		var ab := str(e.get("ability", "int"))
 		var dc := 10 + int(o.sp.level)

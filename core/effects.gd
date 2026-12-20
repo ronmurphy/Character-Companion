@@ -291,12 +291,25 @@ static func text(ch: Dictionary, name: String) -> String:
 	return t % rage_bonus(ch) if "%d" in t else t
 
 # A passive whose "if" just happened, unused: its name, and it's marked used. "" if none.
+# Its own counter on the sheet (D&D Beyond's or a PDF's "Relentless Endurance", 1 / Long Rest)
+# counts too: spent already (by hand, the DM ruling it used), it doesn't fire; fired, it's spent
+# (Duet's SRD gaps, 2026-12-20, #13: the counter still said 1 left after the app used it). Read
+# straight from ch.resources: Effects can't preload Play.
 static func fire(ch: Dictionary, when: String) -> String:
 	var used: Dictionary = _state(ch).get("effectsUsed", {}) if _state(ch).get("effectsUsed") is Dictionary else {}
 	for n in PASSIVES:
 		var p: Dictionary = PASSIVES[n]
 		if p.if == when and has_feature(ch, n) and not used.get(n, false):
+			var ctr := {}
+			for r in U.ag(ch, "resources"):
+				if r is Dictionary and str(r.get("name", "")) == n and int(U.num(r.get("max"))) > 0:
+					ctr = r
+					break
+			if not ctr.is_empty() and int(U.num(ctr.get("used"))) >= int(U.num(ctr.get("max"))):
+				continue
 			used[n] = true
 			_state(ch)["effectsUsed"] = used
+			if not ctr.is_empty():
+				ctr["used"] = int(U.num(ctr.get("used"))) + 1
 			return n
 	return ""
