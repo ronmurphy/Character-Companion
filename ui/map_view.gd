@@ -5270,8 +5270,10 @@ func _place_card(rows: Control, title := "") -> void:
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(rows)
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Dock ▾ on the column's first strip: the card's when the turn order isn't in the column (the UI audit #11).
+	var menu := Callable(self, "dock_menu") if not _card_float and not _turn_docked() else Callable()
 	var card := K.P(t.sheet, K.VB(6, [DmDock.strip(t, "Drag to move" if _card_float else title, mode, _dock_mode.bind("card"),
-		func(ev: InputEvent): DmDock.drag(ev, _card_node, self, "card", _card_drag, _dock_top()), buttons), sc]), [10, 6, 8, 8])
+		func(ev: InputEvent): DmDock.drag(ev, _card_node, self, "card", _card_drag, _dock_top()), buttons, menu), sc]), [10, 6, 8, 8])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_card_node = card
 	_card_rows = rows
@@ -5431,12 +5433,44 @@ func dock_turn() -> Dictionary:
 	return {"mode": DmDock.side(), "at": global_position + col.position, "w": col.size.x,
 		"max_h": col.size.y, "top": global_position.y + top}
 
-# A dock button on either part: the column moves, or the part pops out or back in.
+# Dock it, or a row of Dock ▾: the column moves, or the part pops out or back in.
 func _dock_mode(mode: String, part: String) -> void:
 	DmDock.set_mode(part, mode)
+	_dock_refresh()
+
+func _dock_refresh() -> void:
 	_show_token_bar()
 	get_tree().call_group("cc_turn_ui", "mark_dirty")
 	_canvas.queue_redraw()
+
+# Dock ▾ on the column's first strip (ui/dm_dock.gd strip; the UI audit #11, the user's pick D,
+# 2026-12-20): the column's side, or which part pops out, in words; under the button.
+func dock_menu(from: Control) -> void:
+	var sd := DmDock.side()
+	var v := K.VB(2)
+	v.name = "DockMenuCard"
+	var side_to := func(s2: String):
+		DmDock.set_pref("dm_side", s2)  # the column, one piece: what floats stays out
+		_dock_refresh()
+	var r_left := MapMenu.row(self, "Column on the left", side_to.bind("left"), t.accent if sd == "left" else null, "now" if sd == "left" else "")
+	r_left.name = "DockLeft"
+	v.add_child(r_left)
+	var r_right := MapMenu.row(self, "Column on the right", side_to.bind("right"), t.accent if sd == "right" else null, "now" if sd == "right" else "")
+	r_right.name = "DockRight"
+	v.add_child(r_right)
+	if _turn_docked():
+		var r_turn := MapMenu.row(self, "Pop out the turn order", _dock_mode.bind("float", "turn"), null, "drag it anywhere")
+		r_turn.name = "PopTurn"
+		v.add_child(r_turn)
+	if _card_docked():
+		var r_card := MapMenu.row(self, "Pop out the card", _dock_mode.bind("float", "card"), null, "drag it anywhere")
+		r_card.name = "PopCard"
+		v.add_child(r_card)
+	var at := Vector2(40, 60)
+	if is_instance_valid(from) and from.is_inside_tree():
+		var g := (from.global_position - global_position) / K.S
+		at = Vector2(clampf(g.x + from.size.x / K.S - 300 - 24, 8.0, maxf(8.0, size.x / K.S - 300 - 24 - 8)), g.y + from.size.y / K.S + 4)
+	_pop(v, at, 260.0)
 
 # ---------- play together (core/table_net.gd) ----------
 # The user's pick, 2026-12-06 (option C of mockups/shots/app/host-join-options.png): host this

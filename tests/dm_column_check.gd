@@ -224,13 +224,36 @@ func _run() -> void:
 	mv._close_pop()
 	await _frames()
 
-	# Pop the card out: it floats; the turn order may take the whole column.
-	mv._dock_mode("float", "card")
+	# The UI audit #11 (the user's pick D, 2026-12-20): one Dock ▾ in words, on the column's first
+	# strip (the turn order's in a fight); the card's strip none; no icon buttons.
+	var tdock: Control = tu._tracker.find_child("DockMenu", true, false) if is_instance_valid(tu._tracker) else null
+	ok("UI audit #11: Dock ▾ on the turn order's strip only; no icons", tdock != null and "Dock ▾" in _labels(tdock) and mv._card_node.find_child("DockMenu", true, false) == null
+		and not (tu._tracker.find_children("*", "Control", true, false) + mv._card_node.find_children("*", "Control", true, false)).any(func(c): return str(c.tooltip_text) in ["Dock left", "Pop out", "Dock right"]))
+	if tdock != null:
+		_tap(tdock)
+	await _frames()
+	var dmenu: Node = mv._pop_node.find_child("DockMenuCard", true, false) if is_instance_valid(mv._pop_node) else null
+	ok("UI audit #11: …its menu: Column on the left (now), on the right, Pop out the turn order, Pop out the card", dmenu != null
+		and ["DockLeft", "DockRight", "PopTurn", "PopCard"].all(func(n): return dmenu.find_child(n, true, false) != null) and "Column on the left" in _labels(dmenu) and "Pop out the card" in _labels(dmenu))
+	# Pop the card out (from the menu): it floats; the turn order may take the whole column.
+	var popc: Control = dmenu.find_child("PopCard", true, false) if dmenu != null else null
+	if popc != null:
+		_tap(popc)
+	else:
+		mv._dock_mode("float", "card")
 	await _frames(8)
 	cr = mv._card_node.get_global_rect()
 	ok("popped out: the card floats, off the column", mv._card_float and cr.position.x > col.end.x, [mv._card_float, cr])
 	ok("popped out: its strip has the grip line", "Drag to move" in _labels(mv._card_node), _labels(mv._card_node))
 	ok("popped out: the turn order may have the whole column", float(tu._dock.get("max_h", 0)) > col.size.y * 0.9, tu._dock)
+	var dock_it: Control = mv._card_node.find_child("DockIt", true, false)
+	ok("UI audit #11: popped out, the card's strip has Dock it (no menu)", dock_it != null and "Dock it" in _labels(dock_it) and mv._card_node.find_child("DockMenu", true, false) == null)
+	if dock_it != null:
+		_tap(dock_it)
+	await _frames(8)
+	ok("UI audit #11: …Dock it: back in the column, on its side", not mv._card_float and not DmDock.floats("card") and DmDock.side() == "left")
+	mv._dock_mode("float", "card")
+	await _frames(8)
 
 	# Dock right: the card goes back in, and the column (the turn order too) is down the right.
 	mv._zoom(2.0, mv.size / 2)  # zoomed in: the zoom is kept when the column moves

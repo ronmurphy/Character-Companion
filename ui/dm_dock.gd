@@ -3,7 +3,7 @@
 # turn order and the card share a column down one side of the map, docked left or right as one
 # piece; the turn order takes the room its rows need, up to half, and the card the rest. Either part
 # pops out to float where the DM drags it by its strip. On a phone, or a window too short for the
-# column, the card floats (no dock buttons). Saved on the device, like the player's sheet (ui/table.gd).
+# column, the card floats (no dock controls). Saved on the device, like the player's sheet (ui/table.gd).
 extends RefCounted
 
 const K := preload("res://ui/kit.gd")
@@ -46,8 +46,8 @@ static func float_at(part: String) -> Vector2:
 static func set_float_at(part: String, at: Vector2) -> void:
 	set_pref("dm_float_at_" + part, "%d,%d" % [int(at.x), int(at.y)])
 
-# A dock button: "left" or "right" puts the part in the column on that side (the column is one
-# piece: the other docked part goes too); "float" pops it out.
+# "left" or "right" puts the part in the column on that side (the column is one piece: the other
+# docked part goes too); "float" pops it out.
 static func set_mode(part: String, mode: String) -> void:
 	if mode == "float":
 		set_pref("dm_float_" + part, "1")
@@ -60,9 +60,13 @@ static func clamp_at(at: Vector2, w: float, view: Vector2, top: float) -> Vector
 	return Vector2(clampf(at.x, 8 - w + 120, view.x - 120), clampf(at.y, top, view.y - STRIP_H - 8))
 
 # The strip along a part's top: its grip (floating only: nothing to drag by accident while
-# docked), its title, and the three dock buttons (none on a phone: no column there).
-# on_mode(mode) for a button; on_drag(event) for a press or move on the strip while floating.
-static func strip(t: Dictionary, title: String, mode: String, on_mode: Callable, on_drag: Callable, buttons := true) -> Control:
+# docked), its title, and the dock controls in words (none on a phone: no column there). The UI
+# audit #11 (the user's pick D, 2026-12-20: each strip had three icons, Dock left · Pop out · Dock
+# right, six in a fight, their words only in tooltips a tablet never shows): the column's first
+# strip has one "Dock ▾" (on_menu(chip): the map's menu, ui/map_view.gd dock_menu); the other
+# docked strip none; a part popped out "Dock it" (on_mode(the column's side)).
+# on_drag(event) for a press or move on the strip while floating.
+static func strip(t: Dictionary, title: String, mode: String, on_mode: Callable, on_drag: Callable, buttons := true, on_menu := Callable()) -> Control:
 	var kids := []
 	var floating := mode == "float" or not buttons
 	if floating:
@@ -71,9 +75,17 @@ static func strip(t: Dictionary, title: String, mode: String, on_mode: Callable,
 				for xx in 2:
 					c.draw_circle(Vector2((3 + xx * 6) * K.S, (3 + yy * 5) * K.S), 1.5 * K.S, t.text2))))
 	kids.append(K.expand(K.L(title, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})))
-	if buttons:
-		for k in [["left", "Dock left"], ["float", "Pop out"], ["right", "Dock right"]]:
-			kids.append(_button(t, k[0], k[0] == mode, k[1], on_mode))
+	if buttons and mode == "float":
+		var back := _button(t, "Dock it", func(): on_mode.call(side()))
+		back.name = "DockIt"
+		back.tooltip_text = "Back into the column"
+		kids.append(K.center_v(back))
+	elif buttons and on_menu.is_valid():
+		var menu: Control = null
+		menu = _button(t, "Dock ▾", func(): on_menu.call(menu))
+		menu.name = "DockMenu"
+		menu.tooltip_text = "The column's side, or a part popped out"
+		kids.append(K.center_v(menu))
 	var bar := K.P({"fill": Color(t.bg.fill2, 0.95), "radius": 10, "top_hi": Color(t.accent, 0.3)}, K.HB(6, kids), [10, 2, 6, 2])
 	bar.custom_minimum_size.y = STRIP_H * K.S
 	bar.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -82,22 +94,14 @@ static func strip(t: Dictionary, title: String, mode: String, on_mode: Callable,
 		bar.gui_input.connect(on_drag)
 	return bar
 
-# Bigger than the player's sheet's (a finger at the table): 34 × 24 units.
-static func _button(t: Dictionary, kind: String, on: bool, tip: String, on_mode: Callable) -> Control:
-	var col: Color = t.accent if on else t.text2
-	var d := K.drawn(Vector2(20, 15), func(c: Control):
-		var r := Rect2(Vector2(1, 1) * K.S, c.size - Vector2(2, 2) * K.S)
-		match kind:
-			"left": c.draw_rect(Rect2(r.position, Vector2(r.size.x * 0.4, r.size.y)), col)
-			"right": c.draw_rect(Rect2(r.position + Vector2(r.size.x * 0.6, 0), Vector2(r.size.x * 0.4, r.size.y)), col)
-			"float": c.draw_rect(Rect2(r.position + r.size * Vector2(0.28, 0.25), r.size * Vector2(0.45, 0.5)), col)
-		c.draw_rect(r, col, false, 1.2 * K.S))
-	var b := K.P({"fill": Color(t.accent, 0.18) if on else Color(t.bg.fill, 0.6), "radius": 6, "border": Color(t.accent, 0.35), "bw": 1.0}, K.center(d), [7, 4, 7, 4])
-	b.custom_minimum_size = Vector2(34, 24) * K.S
-	b.tooltip_text = tip
-	K.on_tap(b, on_mode.bind(kind))
+# A word button for the strip, big enough for a finger at the table (24 units tall).
+static func _button(t: Dictionary, text: String, fn: Callable) -> Control:
+	var b := K.P({"fill": Color(t.bg.fill, 0.6), "radius": 8, "border": Color(t.accent, 0.45), "bw": 1.0},
+		K.L(text, t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [9, 3, 9, 3])
+	b.custom_minimum_size.y = 24 * K.S
+	K.on_tap(b, fn)
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
-	return K.center_v(b)
+	return b
 
 # A drag on a floating part's strip: moves `node` (a Control in `host`), then saves where it was
 # dropped. state: {} kept by the caller between events.

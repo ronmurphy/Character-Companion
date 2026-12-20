@@ -31,7 +31,9 @@ func _run() -> void:
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	var img := Image.create(320, 320, false, Image.FORMAT_RGB8)
 	img.save_png(out.path_join("c.png"))
-	var dm := {"kind": "dm", "identity": {"name": "DM"}, "maps": [{"map": out.path_join("c.png"),
+	# "named": its once-over done (ui/map_view.gd _name_old_map), or the Goblin's naming 0.4 s in
+	# rebuilds the card between the scroll and the check (flaky after the UI audit #16).
+	var dm := {"kind": "dm", "identity": {"name": "DM"}, "maps": [{"map": out.path_join("c.png"), "named": true,
 		"tokens": [{"name": "Goblin", "art": "goblin", "c": 3, "r": 2, "id": "g1", "hp": 7}]}]}
 	var mv = MapView.new().setup(dm, t)
 	mv.on_save = func(): pass
