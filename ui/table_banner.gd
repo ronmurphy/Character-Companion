@@ -6,6 +6,7 @@
 #   back   back at the table / a player is back, for a few seconds
 #   hostaway  the host's screen went off or it's in another app: waiting, with Leave
 #   fight_saved  (host) a fight saved on this map: Pick it up or No (core/table_net.gd fight_resume)
+#   fight_over   the fight is over: Undo for what ended with it (a player's) or its targets (the DM's)
 extends Control
 
 const K := preload("res://ui/kit.gd")
@@ -69,6 +70,16 @@ func _build(a: Dictionary) -> void:
 			if net != null:
 				net.take_back_reward(rid))
 		u.name = "RewardsUndo"
+		row.add_child(K.center_v(u))
+	elif kind == "fight_over" and a.get("undo_aims", false):
+		# The DM's End took the targets with it (ui/turn_ui.gd _end_now): Undo puts them back.
+		var u := _button("Undo", t, func():
+			if net != null and net.aims_undo.is_valid():
+				net.aims_undo.call()
+				net.aims_undo = Callable()
+			if net != null:
+				net.dismiss())
+		u.name = "FightEndUndo"
 		row.add_child(K.center_v(u))
 	elif kind == "fight_over" and a.get("undo_fx", false):
 		# What ended with the fight (core/table_net.gd _my_fight_over): Undo puts it all back.

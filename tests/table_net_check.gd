@@ -236,7 +236,7 @@ func _run() -> void:
 	for x in gt:
 		x["target"] = ""
 	net.dm_tokens(net.shared_file, gt)
-	ok("the DM's Clear all targets reaches everyone", await _wait(func(): return gch.maps[0].tokens.all(func(x): return str(x.get("target", "")) == ""), 8000), gch.maps[0].tokens.map(func(x): return x.get("target", "")))
+	ok("the DM's cleared targets (End, since the UI audit #8) reach everyone", await _wait(func(): return gch.maps[0].tokens.all(func(x): return str(x.get("target", "")) == ""), 8000), gch.maps[0].tokens.map(func(x): return x.get("target", "")))
 	gt = gch.maps[0].tokens
 	var top_id := str(gt[0].id)
 	var first: Dictionary = gt[0]

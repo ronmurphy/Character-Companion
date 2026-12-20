@@ -851,9 +851,50 @@ func _end_fight(why := "") -> void:
 	var body := [K.L(why, t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})] if why != "" else []
 	# With another fight waiting (the party split), which one (the gauntlet, 2026-12-15).
 	var title := "End %s?" % Fight.label(net.fight) if not net.held.is_empty() else "End the fight?"
+	# The UI audit #8 (the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-08-end-fight.jpg): End
+	# was one of three buttons in three places (the table menu's Clear all targets, History's Clear the
+	# history). The targets go with it now, Undo on the banner; a tick for the history, off (kept:
+	# the players scroll back through it; History has its own Clear).
+	body.append(K.L("The targets (arrows) go too." if net.held.is_empty() else "Its targets (arrows) go too; the other fight's stay.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var clear_log := [false]
+	var RewardsLog = load("res://ui/rewards_log.gd")
+	var box := K.HB(0)
+	var draw_tick := func():
+		for c in box.get_children():
+			c.queue_free()
+		var row := K.HB(10, [K.center_v(RewardsLog._tick(t, clear_log[0])), K.center_v(K.L("Clear the history too", t.fb, 14, t.text))])
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for c in row.find_children("*", "Control", true, false):
+			c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(row)
+	draw_tick.call()
+	var tick := K.P({"fill": Color(0, 0, 0, 0), "radius": 8}, box, [2, 6, 10, 6])
+	tick.name = "ClearHistoryTick"
+	tick.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(tick, func():
+		clear_log[0] = not clear_log[0]
+		draw_tick.call())
+	body.append(K.HB(0, [tick, K.expand(K.gap(0))]))
 	_popup(title, body, [["End it", func():
 		_close_pop()
-		net.fight_op({"op": "end"})], ["Not yet", _close_pop]])
+		_end_now(clear_log[0])], ["Not yet", _close_pop]])
+
+# End it: the fight ends, its targets go (the DM's map: all of them, or only this fight's with another
+# waiting), the history too when ticked; the banner says so, with Undo for the targets.
+func _end_now(clear_history: bool) -> void:
+	var only: Dictionary = Fight.ids_in(net.fight) if not net.held.is_empty() else {}
+	net.fight_op({"op": "end"})
+	var mp = _map if _map != null and is_instance_valid(_map) and _map.has_method("clear_targets") else null
+	var was: Dictionary = mp.clear_targets(only) if mp != null else {}
+	if clear_history:
+		net.clear_log()
+	var said := "The fight is over." + (" Targets and history cleared." if clear_history else " Targets cleared.") if mp != null else ""
+	if said == "" and clear_history:
+		said = "The fight is over. History cleared."
+	if said == "":
+		return
+	net.aims_undo = (func(): mp.aims_back(was)) if mp != null and not was.is_empty() else Callable()
+	net.say("fight_over", said, 12, {"undo_aims": net.aims_undo.is_valid()})
 
 # The DM: when every monster in the fight is down, "End the fight?" comes up once (the user's
 # suggestion, 2026-12-07), after the damage card has gone (an Undo there would bring one back).

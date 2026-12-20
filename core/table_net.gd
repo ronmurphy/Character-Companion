@@ -99,6 +99,9 @@ var _paused_at := 0
 
 # A message for the screen (ui/table_banner.gd): {kind, text, n, until (ms, 0 = until closed)}.
 var alert := {}
+# The DM's End (ui/turn_ui.gd _end_now): puts the fight's targets back, from the banner's Undo
+# (ui/table_banner.gd), till the next End.
+var aims_undo := Callable()
 var _alert_n := 0
 var _ping_at := 0
 var _heard := 0  # guest: when the host last said anything

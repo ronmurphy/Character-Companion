@@ -233,6 +233,34 @@ func _initialize() -> void:
 	ok("Swap each round off: no card", mv.find_child("RoundOver", true, false) == null)
 	net.swap_rounds = true
 
+	# ---- End with another fight waiting (the UI audit #8, 2026-12-20): its targets go, the other's stay ----
+	for x in toks:
+		if str(x.id) == "w1":
+			x["target"] = "bram"
+		if str(x.id) == "b1":
+			x["target"] = "eri"
+	var keep_run: Dictionary = net.fight.duplicate(true)
+	var keep_held: Array = net.held.duplicate(true)
+	var tu8 = load("res://ui/turn_ui.gd").new()
+	tu8.t = mv.t
+	tu8.net = net
+	tu8._map = mv
+	tu8._on_map = true
+	root.add_child(tu8)
+	var w1_in: bool = Fight.ids_in(net.fight).has("w1") and not Fight.ids_in(net.fight).has("b1")
+	tu8._end_now(false)
+	var tg := func(id: String) -> String:
+		for x in toks:
+			if str(x.id) == id:
+				return str(x.get("target", ""))
+		return "?"
+	ok("UI audit #8: End on the wolf's fight: the wolf's target gone, the bandit's (the waiting fight) kept", w1_in and tg.call("w1") == "" and tg.call("b1") == "eri", [w1_in, tg.call("w1"), tg.call("b1")])
+	tu8.free()
+	net.fight = keep_run
+	net.held = keep_held
+	for x in toks:
+		x.erase("target")
+
 	# ---- a player's phone in the waiting fight ----
 	var f_run: Dictionary = net.fight.duplicate(true)
 	var f_wait: Dictionary = net.held[0].duplicate(true)

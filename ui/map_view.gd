@@ -6062,8 +6062,18 @@ func _close_table() -> void:
 	_close_pop()
 
 # The DM ends a fight: nobody attacks anybody, and the arrows shown go too.
-func _clear_targets() -> void:
+# The fight's end (ui/turn_ui.gd _end_fight, the UI audit #8, the user's pick B, 2026-12-20: before,
+# the table menu's "Clear all targets (the fight is over)"): who aims at whom goes. only: the ended
+# fight's token ids, with another fight still waiting (the party split: its aims stay); empty: all.
+# What it was, for the banner's Undo (aims_back).
+func clear_targets(only := {}) -> Dictionary:
+	var was := {}
 	for x in _tokens():
+		var id := str(x.get("id", ""))
+		if not only.is_empty() and not only.has(id):
+			continue
+		if str(x.get("target", "")) != "" or x.has("aims_was"):
+			was[id] = [str(x.get("target", "")), x.get("aims_was")]
 		if str(x.get("target", "")) != "":
 			x["target"] = ""
 		x.erase("aims_was")  # a downed monster healed later doesn't take up this fight's aim
@@ -6071,7 +6081,19 @@ func _clear_targets() -> void:
 	var net = TableNet.running(get_tree())
 	if net != null and net.aims_now() != "":
 		net.show_aims("")
-	_close_pop()
+	_canvas.queue_redraw()
+	return was
+
+# The banner's Undo after End: the targets back, on the tokens still here that aim at nobody since.
+func aims_back(was: Dictionary) -> void:
+	for x in _tokens():
+		var id := str(x.get("id", ""))
+		if id == "" or not was.has(id) or str(x.get("target", "")) != "":
+			continue
+		x["target"] = str(was[id][0])
+		if was[id][1] != null:
+			x["aims_was"] = was[id][1]
+	_changed()
 	_canvas.queue_redraw()
 
 # The DM's switches for the table's own rules (core/table_net.gd set_house). The user, 2026-12-08:
@@ -6156,7 +6178,6 @@ func _table_menu() -> void:
 				v.add_child(K.L("The play history is saved as you play, in %s" % net.history.shown(str(net.history.path)), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 			if net.is_dm():
 				v.add_child(_save_call_chip(net, small))
-				v.add_child(small.call("Clear all targets (the fight is over)", _clear_targets, false))
 				v.add_child(_house_rules(net, row, small))
 			v.add_child(K.HB(8, [small.call("Stop hosting", func():
 				net.stop()
@@ -6175,7 +6196,6 @@ func _table_menu() -> void:
 					v.add_child(K.L("● %s%s%s%s%s" % [pl.name, (" · %s" % pl.device) if str(pl.device) != "" else "", " · DM" if pl.get("dm", false) else "", " · host" if pl.get("host", false) else "", " · away" if pl.get("away", false) else ""], t.fb, 14, t.text))
 			if net.is_dm():
 				v.add_child(_save_call_chip(net, small))
-				v.add_child(small.call("Clear all targets (the fight is over)", _clear_targets, false))
 				v.add_child(_house_rules(net, row, small))
 			v.add_child(small.call("Leave the table", func():
 				net.stop()

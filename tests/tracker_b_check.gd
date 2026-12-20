@@ -357,7 +357,59 @@ func _run() -> void:
 	mv.phone = false
 	tu.force_mode = ""
 
-	net.fight_op({"op": "end"})
+	# End (the UI audit #8, the user's pick B, 2026-12-20): the targets go with the fight, Undo on the
+	# banner puts them back; a tick clears the history too (off: kept). The table menu's Clear all
+	# targets went.
+	_tok(mv, "mi")["target"] = "s1"
+	await _frames(2)
+	var banner = load("res://ui/table_banner.gd").new()
+	root.add_child(banner)
+	tu._end_fight()
+	await _frames(4)
+	var ep: Array = _labels(tu._pop) if is_instance_valid(tu._pop) else []
+	ok("UI audit #8: End the fight? says the targets go too, with Clear the history too (off)", ep.has("The targets (arrows) go too.") and ep.has("Clear the history too")
+		and tu._pop.find_child("ClearHistoryTick", true, false) != null, ep)
+	var log_n: int = net.combat_log.size()
+	_tap(_panel_of(tu._pop, "End it"))
+	await _frames(8)
+	ok("UI audit #8: End it: the fight over, every target gone (Rusk's at Holt, Mira's at Rusk), the history kept",
+		not net.in_fight() and mv._tokens().all(func(x): return str(x.get("target", "")) == "") and net.combat_log.size() >= log_n and log_n > 0,
+		[net.in_fight(), mv._tokens().map(func(x): return x.get("target", "")), log_n, net.combat_log.size()])
+	var undo = banner.find_child("FightEndUndo", true, false)
+	ok("UI audit #8: the banner: The fight is over. Targets cleared., with Undo", str(net.alert.get("text", "")) == "The fight is over. Targets cleared." and undo != null, net.alert)
+	if undo != null:
+		for pressed in [true, false]:
+			var ev := InputEventMouseButton.new()
+			ev.button_index = MOUSE_BUTTON_LEFT
+			ev.pressed = pressed
+			undo.gui_input.emit(ev)
+	await _frames(4)
+	ok("UI audit #8: Undo: the targets back (Rusk at Holt, Mira at Rusk)", str(rusk.get("target", "")) == "ho" and str(_tok(mv, "mi").get("target", "")) == "s1",
+		[rusk.get("target"), _tok(mv, "mi").get("target")])
+	# A new fight, ended with the tick: the history goes too.
+	mv._start_fight()
+	await _frames(4)
+	net.fight_op({"op": "init", "id": "s1", "total": 18})
+	net.fight_op({"op": "next"})
+	await _frames(4)
+	tu._end_fight()
+	await _frames(4)
+	_tap(tu._pop.find_child("ClearHistoryTick", true, false))
+	await _frames(2)
+	_tap(_panel_of(tu._pop, "End it"))
+	await _frames(8)
+	ok("UI audit #8: ticked: the history cleared too, and said so", not net.in_fight() and net.combat_log.is_empty() and str(net.alert.get("text", "")) == "The fight is over. Targets and history cleared.",
+		[net.in_fight(), net.combat_log.size(), net.alert.get("text")])
+	# The table menu: no Clear all targets (End does it).
+	mv._table_menu()
+	await _frames(4)
+	var tm: Array = _labels(root)
+	ok("UI audit #8: the table menu has no Clear all targets", tm.has("Stop hosting") and not tm.any(func(x): return x.begins_with("Clear all targets")), tm.filter(func(x): return x.length() < 40))
+	mv._close_pop()
+	banner.queue_free()
+
+	if net.in_fight():
+		net.fight_op({"op": "end"})
 	await _frames(4)
 	net.peers.clear()  # the made-up phones have no connection to close
 	net.stop()
