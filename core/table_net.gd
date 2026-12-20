@@ -1514,8 +1514,10 @@ func take_hit(h: Dictionary) -> void:
 			st["displacedOff"] = true  # a Cloak of Displacement stops until the start of your next turn (my_turn)
 	# If … then … (core/effects.gd): Relentless Endurance at 0 HP, not killed outright.
 	var Effects = load("res://core/effects.gd")
+	var fired := ""  # the passive it set off, for the DM's Undo (_fix)
 	if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and dmg - hp0 < int(c.hitPoints.max):
 		var saved: String = Effects.fire(ch, "zero_hp")
+		fired = saved
 		if saved != "":
 			Play.never_down(ch)  # not Unconscious nor Prone, still raging; 1 HP
 			note = (note + "; " if note != "" else "") + saved + ": 1 HP instead of 0"
@@ -1529,7 +1531,7 @@ func take_hit(h: Dictionary) -> void:
 	# A hit while down: its failed saves (an Undo takes them back, _fix).
 	var fails := int(ds1.fail) - int(ds0.fail) if hp0 <= 0 else 0
 	_hits[str(h.get("id", ""))] = {"hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails), "cond": str(h.get("cond_put", "")),
-		"downed": hp0 > 0 and hp1 <= 0}  # this hit dropped them (an Undo takes the drop's Prone back, _fix)
+		"downed": hp0 > 0 and hp1 <= 0, "fired": fired}  # this hit dropped them (an Undo takes the drop's Prone back, _fix)
 	h["taken"] = dmg
 	h["note"] = note
 	h["hp_was"] = hp0
@@ -1568,6 +1570,14 @@ func _fix(id: String, back: int, why: String) -> void:
 	var Rules = load("res://core/engine.gd")
 	var all := int(rec.hp_lost) + int(rec.temp_lost)
 	var n := all if back < 0 else mini(back, all)
+	# An Undo of the hit that set off Relentless Endurance ("1 HP instead of 0"): unused again, its
+	# counter back (a helper's look at Duet's SRD gaps, 2026-12-20: core/effects.gd fire spends both,
+	# and they stayed spent).
+	var re_back := ""
+	if back < 0 and str(rec.get("fired", "")) != "":
+		re_back = str(rec.fired)
+		load("res://core/effects.gd").unfire(ch, re_back)
+		rec.fired = ""
 	# An Undo of a failed save takes off the condition it put on (found 2026-12-09: Eri stayed prone).
 	var cond := str(rec.get("cond", ""))
 	var cond_off: bool = back < 0 and cond != "" and Play.has_condition(ch, cond)
@@ -1594,6 +1604,11 @@ func _fix(id: String, back: int, why: String) -> void:
 			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid the hit: its failed death save is gone", "")
 			return
 	if n <= 0:
+		if re_back != "":  # at 1 HP before the hit too: only that to give back
+			_saved()
+			get_tree().call_group("cc_sheets", "outside_hit", 0)
+			log_put({"id": id, "k": "hit", "undone": true, "why": why})
+			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid the hit: %s is yours again" % re_back, "")
 		return
 	var hp_back := mini(n, int(rec.hp_lost))
 	# Up from 0 HP by an Undo: the hit never happened, so the drop's Unconscious and Prone both go (a
@@ -1615,7 +1630,8 @@ func _fix(id: String, back: int, why: String) -> void:
 	var hp := int(Rules.compute(ch).hitPoints.current)
 	var e := log_entry(id)
 	log_put({"id": id, "k": "hit", "back": int(e.get("back", 0)) + n, "undone": int(rec.hp_lost) + int(rec.temp_lost) == 0, "why": why, "hp": hp})
-	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM gave back %d HP%s%s" % [n, (" (%s)" % why) if why != "" else "", (": you're not %s any more" % cond.to_lower()) if cond_off else ""], "HP %d" % hp)
+	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM gave back %d HP%s%s%s" % [n, (" (%s)" % why) if why != "" else "", (": you're not %s any more" % cond.to_lower()) if cond_off else "",
+		("; %s is yours again" % re_back) if re_back != "" else ""], "HP %d" % hp)
 
 # ---------- rewards (core/rewards.gd) ----------
 # When a fight ends, the DM's device makes a record of it: who fought, what was beaten, who did the

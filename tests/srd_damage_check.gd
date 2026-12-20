@@ -107,6 +107,26 @@ func _run() -> void:
 	var old := _pc("2014", "Wizard", 5, {"items": [leather.duplicate(true), shield_it.duplicate(true)], "modifiers": daggers.duplicate(true)})
 	ok("2014 keeps a shield's AC untrained (its cost is the disadvantage and no spells)", ac_of.call(old) == 14, ac_of.call(old))
 
+	# --- the DM's Undo of the hit that set off Relentless Endurance: unused again, its counter back ---
+	var Effects = load("res://core/effects.gd")
+	var orc := _pc("2014", "Fighter", 5, {"features": [{"name": "Relentless Endurance", "kind": "race"}],
+		"resources": [{"name": "Relentless Endurance", "max": 1, "used": 0, "reset": "long"}]})
+	var os = await _table_sheet(orc)
+	var hp_of := func() -> int: return int(Rules.compute(orc).hitPoints.current)
+	var hp0: int = hp_of.call()
+	net.take_hit({"id": "re1", "from": "Ogre", "dmg": hp0 + 5, "type": "bludgeoning"})
+	ok("a hit to 0 HP: Relentless Endurance, 1 HP, its counter spent", hp_of.call() == 1 and int(orc.resources[0].used) == 1, [hp_of.call(), orc.resources])
+	net._fix("re1", -1, "Undo")
+	ok("…the DM's Undo: HP back, its counter back and not marked used", hp_of.call() == hp0 and int(orc.resources[0].used) == 0
+		and not (orc.state.get("effectsUsed", {}) as Dictionary).get("Relentless Endurance", false), [hp_of.call(), orc.resources, orc.state.get("effectsUsed")])
+	ok("…so the next drop to 0 has it again", Effects.fire(orc, "zero_hp") == "Relentless Endurance")
+	Play.long_rest(orc)
+	net.take_hit({"id": "re2", "from": "Ogre", "dmg": hp0 + 5, "type": "bludgeoning"})
+	net._fix("re2", 10, "Half")
+	ok("…the DM giving back only part of it: still spent", int(orc.resources[0].used) == 1, orc.resources)
+	os.queue_free()
+	await _frames()
+
 	net.fight = {}
 	net.role = ""
 	net.ch = {}
