@@ -568,9 +568,25 @@ static func shape(ch: Dictionary) -> Dictionary:
 	var s = _state(ch).get("shape")
 	return s if s is Dictionary else {}
 
+# The Wild Shape uses left, or -1 when they aren't counted: a sheet with no counter (typed in by
+# hand, or one with no maximum), or a 2014 druid 20 ("Archdruid: you can use your Wild Shape an
+# unlimited number of times", SRD 5.1; 2024's Archdruid only gives one back at initiative, SRD 5.2).
+static func wild_left(ch: Dictionary) -> int:
+	if druid_level(ch) >= 20 and _rules(ch) != "2024":
+		return -1
+	var k := wild_key(ch)
+	for tr in trackers(ch):
+		if k != "" and str(tr.key) == k and int(tr.max) > 0:
+			return maxi(0, int(tr.max) - int(tr.used))
+	return -1
+
 # Take a beast's shape: one Wild Shape use (when the sheet has them) and its temporary HP.
-# Returns the temporary HP it gave (0: you had as many or more already).
+# Returns the temporary HP it gave (0: you had as many or more already), or -1 with none left: no
+# shape (both years: twice, back on a rest; Duet's SRD gaps, 2026-12-20, #10: it was taken anyway,
+# the counter at its max, a free bear's worth of HP).
 static func take_shape(ch: Dictionary, key: String, name: String, beast_hp: int) -> int:
+	if wild_left(ch) == 0:
+		return -1
 	var k := wild_key(ch)
 	if k != "":
 		for tr in trackers(ch):

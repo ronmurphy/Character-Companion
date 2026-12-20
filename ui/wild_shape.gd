@@ -248,11 +248,25 @@ func _show() -> void:
 	_gives.add_child(line)
 	_gives.add_child(K.L(why + ((". You have %d: the higher stays" % have) if have >= n else ""), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	_go_l.text = "Become a %s" % str(_pick.name)
-	_go.modulate.a = 1.0
+	var none := _none_left()
+	if none != "":
+		_gives.add_child(K.L(none, t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	_go.modulate.a = 0.45 if none != "" else 1.0
+
+# No Wild Shape use left (core/play.gd wild_left; Duet's SRD gaps, 2026-12-20, #10: Become took the
+# shape anyway): Become stays dim and says so, in the turn's Bonus list's words. "" when there's one.
+func _none_left() -> String:
+	if Play.wild_left(ch) != 0:
+		return ""
+	var reset := ""
+	for tr in Play.trackers(ch):
+		if str(tr.key) == Play.wild_key(ch):
+			reset = str(tr.get("reset", ""))
+	return "None left: %s them back." % {"short": "a short or long rest brings", "long": "a long rest brings"}.get(reset, "a rest brings")
 
 func _become() -> void:
-	if _pick.is_empty() or _sent:
-		return
+	if _pick.is_empty() or _sent or _none_left() != "":
+		return  # none left: the old shape stays too
 	if not Play.shape(ch).is_empty():
 		Play.leave_shape(ch)  # one shape at a time: the old one's HP go (2014) before the new one's
 	Play.take_shape(ch, str(_pick.key), str(_pick.name), int(_pick.hp))

@@ -275,6 +275,7 @@ func _run() -> void:
 	eq("2014: the bear's HP run out, you're yourself, 3 carry on", [Play.shape(dr), hp(dr), str(dr.state.get("shapeDropped", ""))], [{}, mx - 3, bear.name])
 	dr.state.erase("shapeDropped")
 	Play.heal(dr, 99)
+	Play.set_used(dr, Play.wild_key(dr), 0)  # both uses back: with none left there's no shape (Duet's SRD gaps #10)
 	var l2: Dictionary = dr.duplicate(true)
 	l2["meta"] = {"rules": "2024"}
 	l2.classes[0].subclass = null
