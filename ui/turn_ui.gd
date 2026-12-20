@@ -742,19 +742,8 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 		v.add_child(K.HB(6, [nx, sv, hh]))
 		if un2 != null:
 			v.add_child(K.HB(6, [un2, K.expand(K.gap(0))]))  # its own row: the column is narrow (dm_column check)
-		# A player's turn: the DM can give one more attack (Haste, a magic item, a feature the app
-		# doesn't know): the turn lock's count goes up (core/table_net.gd "more").
-		var cur_e: Dictionary = {}
-		for e in f.get("list", []):
-			if str(e.get("id", "")) == str(f.get("cur", "")):
-				cur_e = e
-		if int(f.get("round", 0)) > 0 and str(cur_e.get("dev", "")) != "":
-			var mo = cur_e.get("more", {})
-			var given: int = int(mo.get("n", 0)) if mo is Dictionary and str(mo.get("key", "")) == "%s/%s/%s" % [str(f.get("id", "")), str(f.get("round", "")), str(f.get("cur", ""))] else 0
-			var ma := _chip("+1 attack for %s%s" % [str(cur_e.get("name", "?")), " (%d given)" % given if given > 0 else ""], func(): net.fight_op({"op": "more", "id": str(cur_e.id)}), false, 13)
-			ma.name = "MoreAttack"
-			ma.tooltip_text = "One more attack this turn: Haste, a magic item, a feature the app doesn't know"
-			v.add_child(ma)
+		# The DM's +1 attack for a player (Haste, a magic item) is on that player's card now, by "In
+		# the order" (the UI audit's odd controls, 2026-12-20: it took a row here on every player's turn).
 	return _panel(v, [10, 8, 10, 10])
 
 # ---------- the DM, before Begin: monsters still hurt from before ----------

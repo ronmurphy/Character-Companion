@@ -394,6 +394,29 @@ func _run() -> void:
 	net.fight_op({"op": "init", "id": "s1", "total": 18})
 	net.fight_op({"op": "next"})
 	await _frames(4)
+	# The UI audit's odd controls: the DM's +1 attack for a player is on that player's card on their
+	# turn, by In the order; no row of the turn order any more.
+	net.fight_op({"op": "init", "id": "ho", "total": 12})
+	net.fight_op({"op": "set_turn", "id": "ho"})
+	await _frames(4)
+	ok("+1 attack: not a row of the turn order", str(net.fight.get("cur", "")) == "ho" and tu.find_child("MoreAttack", true, false) == null, net.fight.get("cur"))
+	var holt_row2 := _list_row(tu, "Holt")
+	if holt_row2 != null:
+		_tap(holt_row2)
+	await _frames(6)
+	var ma = mv._card_node.find_child("MoreAttack", true, false) if is_instance_valid(mv._card_node) else null
+	ok("+1 attack on Holt's card on his turn, by In the order", ma != null and ma.get_parent().name == "InTheOrder" and _labels(ma).has("+1 attack"), _labels(mv._card_node) if is_instance_valid(mv._card_node) else null)
+	if ma != null:
+		_tap(ma)
+	await _frames(6)
+	var ma2 = mv._card_node.find_child("MoreAttack", true, false) if is_instance_valid(mv._card_node) else null
+	ok("…a tap gives one more this turn, and the chip says so", int(Fight.entry(net.fight, "ho").get("more", {}).get("n", 0)) == 1 and ma2 != null and _labels(ma2).has("+1 attack (1 given)"),
+		[Fight.entry(net.fight, "ho").get("more"), _labels(ma2) if ma2 != null else null])
+	var rusk_row2 := _list_row(tu, "Rusk")
+	if rusk_row2 != null:
+		_tap(rusk_row2)
+	await _frames(6)
+	ok("…not on a monster's card", is_instance_valid(mv._card_node) and mv._card_node.find_child("MoreAttack", true, false) == null)
 	tu._end_fight()
 	await _frames(4)
 	_tap(tu._pop.find_child("ClearHistoryTick", true, false))

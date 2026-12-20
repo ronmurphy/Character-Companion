@@ -120,7 +120,19 @@ func open_chat() -> void:
 	_unread = false
 	_badge_show()
 	chat = _new_chat()
-	_card = K.P(t.sheet, chat, [16, 12, 16, 14])
+	var inner: Control = chat
+	if is_instance_valid(mv):
+		# Said at the chat's foot (the UI audit's odd controls, 2026-12-20): only a tooltip told of
+		# the hold, and a tablet shows none. The hold stays too.
+		var away := K.P({"fill": Color(0, 0, 0, 0), "radius": 12, "border": Color(t.accent, 0.6), "bw": 1.2},
+			K.L("Put the wizard away", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 4, 12, 4])
+		away.name = "PutAway"
+		away.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		away.mouse_filter = Control.MOUSE_FILTER_STOP
+		away.tooltip_text = "Its hat and its chat go; Ask brings it back"
+		K.on_tap(away, put_away)
+		inner = K.VB(8, [chat, away])
+	_card = K.P(t.sheet, inner, [16, 12, 16, 14])
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_card)
 	_place()

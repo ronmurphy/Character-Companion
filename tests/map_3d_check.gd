@@ -634,14 +634,24 @@ func _run() -> void:
 	eq("full-screen LootPage pauses 3D SubViewport updates", [v3._is_covered_by_page(), v3._vp.render_target_update_mode], [true, SubViewport.UPDATE_DISABLED])
 	fake_page.free()
 
-	# (d) Narrow 412px phone: ViewChip overflows into •••, so MapMenu adds quick 2D/3D row!
+	# (d) Narrow 412px phone: ViewChip overflows into •••. Since the UI audit's odd controls
+	# (2026-12-20) the hold menu is about the square, with no 2D/3D row: View is in •••.
 	mv.size = Vector2(412, 760)
 	mv._rebuild_bar()
 	await frames(2)
 	load("res://ui/map_menu.gd").open(mv, Vector2(200, 300))
 	await frames(2)
 	var menu_labels: Array = mv._pop_node.find_children("*", "Label", true, false).map(func(l): return l.text)
-	ok("narrow 412px phone MapMenu offers 1-tap 2D/3D view switch", menu_labels.any(func(s): return str(s).contains("2D map view")), str(menu_labels))
+	ok("narrow 412px phone: the hold menu has no 2D/3D row", not menu_labels.any(func(s): return str(s).contains("2D map view") or str(s).contains("3D tabletop view")), str(menu_labels))
+	mv._close_pop()
+	await frames(1)
+	var dots: Array = mv._bar.find_children("*", "Label", true, false).filter(func(l): return l.text == "•••")
+	ok("narrow 412px phone: View isn't on the bar, ••• is", mv._bar.find_child("ViewChip", true, false) == null and dots.size() == 1)
+	if dots.size() == 1:
+		_press(dots[0].get_parent().get_parent())
+		await frames(2)
+		var more_labels: Array = mv._pop_node.find_children("*", "Label", true, false).map(func(l): return l.text) if is_instance_valid(mv._pop_node) else []
+		ok("narrow 412px phone: ••• has View", more_labels.has("View"), str(more_labels))
 	mv._close_pop()
 	mv.size = Vector2(vp.size)
 	mv._rebuild_bar()

@@ -121,8 +121,8 @@ using it. Reliability matters more than new features: a bad night can lose the t
   turns that off). Players in a waiting fight can't move or act.
 - **The DM has the final say**: the DM is never locked. Outside a fight the DM moves any token
   without counting feet; in a fight, only a monster's own turn counts its feet.
-  The DM has Freeze (every player paused), Turns, +1 attack (Haste, a magic item), and Into / Out
-  of the fight on a token. When the dice decide something (hit or miss, a door check), the app
+  The DM has Freeze (every player paused), Moves, +1 attack (Haste, a magic item: on the player's
+  card on their turn), and Into / Out of the fight on a token. When the dice decide something (hit or miss, a door check), the app
   ticks the dice's answer and the DM can pick another. A hit, heal, stabilize or revive has an Undo
   in the DM's History; a heal's also gives the caster back the slot, and the action in the same turn.
 - **The DM's screen follows the night** (the owner's pick C, 2026-12-14, `ui/dm_rail.gd`). On a

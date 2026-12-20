@@ -138,6 +138,17 @@ func _run() -> void:
 	ok("the drawer at the right edge, under the bar", da._card.position.x > holder.size.x / 2 and da._card.position.y >= home.mv._bar.get_global_rect().end.y - 1)
 	ok("the hat in the bottom right corner", da._hat.position.x > holder.size.x * 0.8 and da._hat.position.y > holder.size.y * 0.8, da._hat.position)
 	ok("Ask lit in the bar", home.mv.ask_on)
+	# The UI audit's odd controls: the chat's foot says how to put the wizard away (a tablet shows no
+	# tooltips, and only one told of the hold).
+	var away: Control = da._card.find_child("PutAway", true, false) if da.is_open() else null
+	ok("the chat's foot has Put the wizard away", away != null and _labels(away, "Put the wizard away").size() == 1)
+	if away != null:
+		_tap(away)
+		await _frames()
+		ok("…which puts it away: the chat and the hat go, Ask unlit", not da.is_on() and not da.is_open() and not is_instance_valid(da._hat) and not home.mv.ask_on)
+		_tap(ask_chip.call())
+		await _frames()
+		ok("Ask brings it back", da.is_on() and da.is_open())
 	await _frames()
 	var d2 = AgentDesk.new()
 	d2.ch = home.dm

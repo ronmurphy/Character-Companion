@@ -98,10 +98,8 @@ static func open(mv, p: Vector2) -> void:
 		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(sq), null, "ruler"))
 		if at_table:
 			v.add_child(row(mv, "Point here", func(): mv.point(sq), null, "every screen"))
-	if mv.has_method("is_3d") and not mv._rail_was and (not is_instance_valid(mv._bar) or mv._bar.find_child("ViewChip", true, false) == null):
-		v.add_child(_line(t))
-		var on3d: bool = mv.is_3d()
-		v.add_child(row(mv, "2D map view" if on3d else "3D tabletop view…", func(): mv._view_pop.call_deferred(), null, str(mv._view_label_short()) if on3d else "Iso, Table or 1st"))
+	# No 2D / 3D row here (the UI audit's odd controls, 2026-12-20): the hold menu is about the
+	# square; a bar too narrow for View has it in •••.
 	# On its right, else its left: clear of the map's edge and of a floating sheet (the card is
 	# 300 wide).
 	var w: float = 324 * K.S

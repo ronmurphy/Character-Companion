@@ -828,6 +828,15 @@ static func fight_rows(mv, tk: Dictionary) -> Control:
 		now.name = "TheirTurnNow"
 		now.tooltip_text = "Make it their turn"
 		row.add_child(now)
+	var given := more_given(net.fight, e)
+	if given >= 0:
+		# A player's turn: the DM can give one more attack (Haste, a magic item, a feature the app
+		# doesn't know); the turn lock's count goes up (core/table_net.gd "more"). Here, not a row of
+		# the turn order on every player's turn (the UI audit's odd controls, 2026-12-20).
+		var ma: Control = mv._chip(K.L("+1 attack" + (" (%d given)" % given if given > 0 else ""), t.fb, 12, t.accent), func(): net.fight_op({"op": "more", "id": id}))
+		ma.name = "MoreAttack"
+		ma.tooltip_text = "One more attack this turn: Haste, a magic item, a feature the app doesn't know"
+		row.add_child(ma)
 	if tu != null:
 		var go: Control = mv._chip(K.L("Turn order ›", t.fb, 12, t.accent), func(): tu.order_pop(id))
 		go.name = "TurnOrderGo"
@@ -852,6 +861,14 @@ static func counts_key(mv, tk: Dictionary) -> String:
 	var e := _fight_e(mv, tk)
 	return JSON.stringify([e.get("leg", 0), e.get("leg_once", []), e.get("spent", {}), e.get("rolled", {}), tk.get("lr", 0), tk.get("lair", false), mv.is_turn_of(tk)])
 
+# A player on their turn: how many more attacks the DM gave this turn (0 or more; core/table_net.gd
+# _turn_key's key); -1 for a monster, or not their turn.
+static func more_given(f: Dictionary, e: Dictionary) -> int:
+	if e.is_empty() or str(e.get("dev", "")) == "" or int(f.get("round", 0)) <= 0 or str(f.get("cur", "")) != str(e.get("id", "")):
+		return -1
+	var mo = e.get("more", {})
+	return int(mo.get("n", 0)) if mo is Dictionary and str(mo.get("key", "")) == "%s/%s/%s" % [str(f.get("id", "")), str(int(f.get("round", 0))), str(f.get("cur", ""))] else 0
+
 # What its fight rows show now (fight_rows): its conditions and place, as whole numbers (the fight
 # back from the host has 15.0 for 15). map_view._leg_refresh makes that box alone again when it
 # changes, not the card: initiatives coming in move everyone's place, and a name or hit points
@@ -862,7 +879,8 @@ static func rows_key(mv, tk: Dictionary) -> String:
 	if net == null:
 		return ""
 	var conds: Array = (e.get("conds", []) as Array).map(func(c): return "%s:%d" % [str(c.get("n", "")), int(c.get("left", -1))]) if e.get("conds") is Array else []
-	return JSON.stringify([conds, -1 if e.get("init") == null else int(e.init), Fight.place(net.fight, str(e.id))])
+	return JSON.stringify([conds, -1 if e.get("init") == null else int(e.init), Fight.place(net.fight, str(e.id)),
+		str(net.fight.get("cur", "")) == str(e.id), more_given(net.fight, e)])
 
 # Legendary actions (the user's pick B, 2026-12-12, mockups/shots/app/legendary-options.jpg): a row
 # each with Use (what it costs); in a fight, how many are left till its turn, counted in the fight
