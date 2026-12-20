@@ -461,6 +461,18 @@ static func compute(ch: Dictionary) -> Dictionary:
 
 	# Attacks: equipped weapons, unarmed strike, attack cantrips
 	var attacks := []
+	# Dueling, SRD 5.1: "a melee weapon in one hand and no other weapons". The app can't see hands:
+	# two melee weapons or more that one hand can hold equipped (a stack counts each, as the off-hand
+	# attack does in core/bonus.gd; a Two-Handed one is a weapon to switch to, not a second in hand) and
+	# no shield filling the other hand: no +2 (Duet's SRD gaps, 2026-12-20, #18: two scimitars kept it
+	# on both lines). 2024's Dueling isn't in SRD 5.2: those sheets as before.
+	var melee_held := 0
+	for it in equipped:
+		var wd: Dictionary = ItemRules.weapon_of(it) if it.get("weapon") is Dictionary else {}
+		if not wd.is_empty() and wd.get("attack") != "ranged" and not ("Two-Handed" in U.ag(wd, "properties")):
+			melee_held += maxi(1, int(U.num(it.get("quantity"))))
+	var duel_two: bool = Effects.has_feature(ch, "Dueling") and not Edition.is_2024(ch) and shield == null and melee_held >= 2
+	var dueling: bool = Effects.has_feature(ch, "Dueling") and not duel_two
 	for it in equipped:
 		if not (it.get("weapon") is Dictionary):
 			continue
@@ -513,12 +525,14 @@ static func compute(ch: Dictionary) -> Dictionary:
 			else:
 				hands = 1 if Effects.has_feature(ch, "Dueling") else 2
 		var two: bool = "Two-Handed" in props or hands == 2
-		var duel := 2 if melee and not two and Effects.has_feature(ch, "Dueling") else 0
+		var duel := 2 if melee and not two and dueling else 0
 		dmg_bonus += duel
 		var gwf: bool = melee and two and Effects.has_feature(ch, "Great Weapon Fighting")
 		var notes: Array = [U.title(w.get("category"))] + (props.filter(func(n): return n != "Versatile") if hands else props)
 		if duel:
 			notes.append("Dueling +2 (one weapon in hand)")
+		elif melee and not two and duel_two:
+			notes.append("No Dueling: another weapon equipped")
 		if gwf:
 			notes.append("Great Weapon Fighting (%s)" % ("1s and 2s count as 3" if Edition.is_2024(ch) else "1s and 2s rolled again"))
 		if (U.truthy(w.get("range")) and w.get("attack") == "ranged") or "Thrown" in props:
@@ -545,7 +559,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 				atk["handsLock"] = hands_lock
 			if hands == 2 and "Thrown" in props:
 				# Thrown, it's in one hand: its own die, Dueling as one hand has it (ui/sheet.gd _damage_roll).
-				var one: float = dmg_bonus + (2 if Effects.has_feature(ch, "Dueling") else 0)
+				var one: float = dmg_bonus + (2 if dueling else 0)
 				atk["thrownDamage"] = str(U.orv(w.get("damage"), "")) + (U.signed(one) if one != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 		atk["ab"] = ab  # the ability it attacks with (Reckless Attack: Strength; ui/sheet.gd _hit_roll)
 		if gwf:

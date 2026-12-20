@@ -1,6 +1,9 @@
 # The saves and rules Duet's SRD gap list found wrong (2026-12-20, docs/srd-gaps-2026-12-20.md):
-# #1 save-only debuff spells send their condition to the DM, by rules year; each check here fails
-# without its fix. No character file needed: each sheet is built in code.
+# #1 save-only debuff spells send their condition to the DM, by rules year; #6 Heat Metal's and 2024
+# Searing Smite's damage has no save; #9 2024 Bardic Inspiration's words; #13 Relentless Endurance's
+# counter; #22 a 2024 untrained shield, and reaction spells in untrained armour; #24 2024 Divine Smite
+# and one spell slot a turn; #18 2014 Dueling with two weapons. Each check here fails without its fix.
+# No character file needed: each sheet is built in code.
 # Run through tests/all.sh (srd_saves), in its own HOME.
 extends SceneTree
 
@@ -285,6 +288,32 @@ func _run() -> void:
 			ok("2014: Command first, then the smite still offers the slots", picks.has("slot:1") and picks.has("slot:2") and int(sm.get("add", 0)) > 0, [ps.asks, sm])
 		ps.queue_free()
 		await _frames()
+
+	# --- #18: Dueling (SRD 5.1): a melee weapon in one hand and no other weapons ---
+	var scim := {"name": "Scimitar", "equipped": true, "weapon": {"category": "martial", "attack": "melee", "damage": "1d6", "damageType": "slashing", "properties": ["Finesse", "Light"], "baseType": "Scimitar"}}
+	var lsw := {"name": "Longsword", "equipped": true, "weapon": {"category": "martial", "attack": "melee", "damage": "1d8", "damageType": "slashing", "properties": ["Versatile"], "baseType": "Longsword", "versatile": "1d10"}}
+	var dagger := {"name": "Dagger", "equipped": true, "quantity": 2, "weapon": {"category": "simple", "attack": "melee", "damage": "1d4", "damageType": "piercing", "properties": ["Finesse", "Light", "Thrown"], "baseType": "Dagger", "range": 20, "longRange": 60}}
+	var gsw := {"name": "Greatsword", "equipped": true, "weapon": {"category": "martial", "attack": "melee", "damage": "2d6", "damageType": "slashing", "properties": ["Heavy", "Two-Handed"], "baseType": "Greatsword"}}
+	var duel_f := [{"name": "Fighting Style"}, {"name": "Dueling", "kind": "option"}]
+	var dmg_of := func(c: Dictionary, n: String) -> String:
+		for a in Rules.compute(c).attacks:
+			if str(a.name) == n:
+				return str(a.damage)
+		return ""
+	var two_s := _pc("2014", "Fighter", 3, {"features": duel_f.duplicate(true), "items": [scim.duplicate(true), scim.duplicate(true).merged({"name": "Scimitar of the Left"}, true)]})
+	ok("2014 Dueling with two scimitars (STR 16): 1d6+3 on both, not +5", dmg_of.call(two_s, "Scimitar").begins_with("1d6+3 ") and dmg_of.call(two_s, "Scimitar of the Left").begins_with("1d6+3 "),
+		[dmg_of.call(two_s, "Scimitar"), dmg_of.call(two_s, "Scimitar of the Left")])
+	var two_d := _pc("2014", "Fighter", 3, {"features": duel_f.duplicate(true), "items": [lsw.duplicate(true), dagger.duplicate(true)]})
+	ok("…a longsword and a stack of two daggers: no +2 either, and its line says why", dmg_of.call(two_d, "Longsword").begins_with("1d8+3 ")
+		and Rules.compute(two_d).attacks.any(func(a): return str(a.name) == "Longsword" and str(a.notes).contains("No Dueling")), dmg_of.call(two_d, "Longsword"))
+	var one_s := _pc("2014", "Fighter", 3, {"features": duel_f.duplicate(true), "items": [scim.duplicate(true)]})
+	ok("…one scimitar: 1d6+5", dmg_of.call(one_s, "Scimitar").begins_with("1d6+5 "), dmg_of.call(one_s, "Scimitar"))
+	var shd := _pc("2014", "Fighter", 3, {"features": duel_f.duplicate(true), "items": [lsw.duplicate(true), dagger.duplicate(true), shield_it.duplicate(true)]})
+	ok("…a shield in the other hand (the daggers carried): 1d8+5", dmg_of.call(shd, "Longsword").begins_with("1d8+5 "), dmg_of.call(shd, "Longsword"))
+	var gs := _pc("2014", "Fighter", 3, {"features": duel_f.duplicate(true), "items": [lsw.duplicate(true), gsw.duplicate(true)]})
+	ok("…a greatsword to switch to (Two-Handed, not a second in hand): the longsword keeps 1d8+5", dmg_of.call(gs, "Longsword").begins_with("1d8+5 "), dmg_of.call(gs, "Longsword"))
+	var two24 := _pc("2024", "Fighter", 3, {"features": duel_f.duplicate(true), "items": [scim.duplicate(true), scim.duplicate(true).merged({"name": "Scimitar of the Left"}, true)]})
+	ok("2024 sheets as before (Dueling isn't in SRD 5.2): 1d6+5", dmg_of.call(two24, "Scimitar").begins_with("1d6+5 "), dmg_of.call(two24, "Scimitar"))
 
 	net.fight = {}
 	net.role = ""
