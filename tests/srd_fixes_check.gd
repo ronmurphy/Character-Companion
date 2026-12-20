@@ -870,6 +870,22 @@ func _run() -> void:
 	Play.concentrate(df, "Hold Monster", "")
 	Play.short_rest(df)
 	ok("…a short rest keeps a spell of 8 hours", Play.concentration(df) == "Hold Monster")
+	# Cast with a higher slot it lasts longer (Duet's SRD gaps, 2026-12-20, #14): Hunter's Mark with a
+	# 3rd-level slot, 8 hours.
+	Play.concentrate(df, "Hunter's Mark", "", 3)
+	df.state["mark"] = {"spell": "Hunter's Mark", "id": "g1", "name": "Goblin"}
+	Play.short_rest(df)
+	ok("#14: a short rest keeps Hunter's Mark cast with a 3rd-level slot, and its mark", Play.concentration(df) == "Hunter's Mark" and df.state.has("mark"), [Play.concentration(df), df.state.get("mark")])
+	Play.long_rest(df)
+	ok("#14: …a long rest ends it", Play.concentration(df) == "" and not df.state.has("concLevel"), [Play.concentration(df), df.state.get("concLevel")])
+	var hx := _pc("2024", "Warlock", 5)
+	ok("#14: 2024 Hex at levels 1, 2, 3, 5: an hour, 4, 8, 24 hours (in rounds)", [Play.spell_rounds(hx, "Hex", 1), Play.spell_rounds(hx, "Hex", 2), Play.spell_rounds(hx, "Hex", 3), Play.spell_rounds(hx, "Hex", 5)] == [600, 2400, 4800, 14400],
+		[Play.spell_rounds(hx, "Hex", 1), Play.spell_rounds(hx, "Hex", 2), Play.spell_rounds(hx, "Hex", 3), Play.spell_rounds(hx, "Hex", 5)])
+	var hx14 := _pc("2014", "Warlock", 5)
+	ok("#14: a 2014 Hex (not in SRD 5.1) doesn't take 2024's \"level 2 (up to 4 hours)\"", Play.spell_rounds(hx14, "Hex", 2) == 600, Play.spell_rounds(hx14, "Hex", 2))
+	ok("#14: 2014 Hunter's Mark at 3rd and 5th: 8 and 24 hours; 2014 Dominate Person at 6th: 10 minutes",
+		[Play.spell_rounds(hx14, "Hunter's Mark", 3), Play.spell_rounds(hx14, "Hunter's Mark", 5), Play.spell_rounds(hx14, "Dominate Person", 6), Play.spell_rounds(hx14, "Dominate Person", 5)] == [4800, 14400, 100, 10],
+		[Play.spell_rounds(hx14, "Hunter's Mark", 3), Play.spell_rounds(hx14, "Hunter's Mark", 5), Play.spell_rounds(hx14, "Dominate Person", 6), Play.spell_rounds(hx14, "Dominate Person", 5)])
 	Play.concentrate(df, "Bless", "")  # not on the sheet: the free rules' duration (1 minute)
 	Play.short_rest(df)
 	ok("…a spell not on the sheet: the free rules' duration (Bless: ended)", Play.concentration(df) == "")

@@ -4109,7 +4109,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			var netr = _table()
 			if netr != null and netr.role != "":
 				netr.conc_recast(str(sp.name))  # Haste on another friend: off the first one
-		var was := Play.concentrate(ch, str(sp.name), _fight_id())
+		var was := Play.concentrate(ch, str(sp.name), _fight_id(), maxi(got, int(U.num(sp.get("level")))))
 		lines.append(["Concentrating on %s%s" % [sp.name, " (%s ends)" % was if was != "" else ""], t.success])
 	lines.append_array(await _buff_cast(_spell_again(i, sp), sp, got, buff_ans))  # what it does to its targets (data/in_app.json "buff")
 	if not InApp.steed_of(str(sp.name), _rules()).is_empty():

@@ -723,21 +723,65 @@ static func long_rest(ch: Dictionary) -> Array:
 		back -= n
 	return regained
 
+# How long a spell lasts, in rounds, cast with a slot of `level` (0: not known): its duration, or
+# longer from its higher-level text, the sheet's own first, else the SRD's of the character's year
+# (a 2014 Hex isn't in SRD 5.1: 2024's "level 2 (up to 4 hours)" isn't its rule). "Until dispelled"
+# and the like, with no number: 10 (srd_spells.gd rounds_of).
+static func spell_rounds(ch: Dictionary, spell: String, level := 0) -> int:
+	var SS = load("res://core/srd_spells.gd")
+	var dur := ""
+	var texts := []
+	for sp in U.ag(ch, "spells"):
+		if sp is Dictionary and str(sp.get("name", "")) == spell:
+			dur = str(U.orv(sp.get("duration"), ""))
+			texts.append(str(U.orv(sp.get("description"), "")))
+			break
+	var srd: Dictionary = SS.find(spell, _rules(ch))
+	if dur == "":
+		dur = str(srd.get("duration", ""))
+	if not srd.is_empty() and (SS.data().get(_rules(ch), {}) as Dictionary).has(str(srd.get("name", "")).to_lower().replace("’", "'")):
+		texts.append(str(srd.get("description", "")))
+	var n: int = SS.rounds_of(dur)
+	for tx in texts:
+		var more := longer_at(str(tx), level)
+		if more > 0:
+			return maxi(n, more)
+	return n
+
+# The longest a spell's concentration lasts with a slot of `level`, in rounds, from its higher-level
+# text (0: it says nothing). 2024: "a spell slot of level 2 (up to 4 hours), 3–4 (up to 8 hours), or
+# 5+ (24 hours)", "a level 9 spell slot (up to 8 hours)". 2014: "a spell slot of 3rd or 4th level,
+# you can maintain your concentration on the spell for up to 8 hours", "a 5th-level spell slot, the
+# duration is concentration, up to 10 minutes".
+static func longer_at(text: String, level: int) -> int:
+	if level <= 0 or text == "":
+		return 0
+	var tx := RegEx.create_from_string("<[^>]+>").sub(text.replace("\u00ad", "").replace("–", "-"), " ", true).to_lower()
+	var unit := {"round": 1, "minute": 10, "hour": 600}
+	var best := 0
+	for sent in tx.split("."):
+		if not sent.contains("concentration"):
+			continue
+		if sent.contains("can last longer"):
+			for m in RegEx.create_from_string("(\\d)(?:-\\d)?\\+?(?: spell slot)? \\((?:up to )?(\\d+) (round|minute|hour)").search_all(sent):
+				if level >= int(m.get_string(1)):
+					best = maxi(best, int(m.get_string(2)) * int(unit[m.get_string(3)]))
+		else:
+			var lv := RegEx.create_from_string("(\\d)(?:st|nd|rd|th)\\b").search(sent)
+			var up := RegEx.create_from_string("up to (\\d+) (round|minute|hour)").search(sent)
+			if lv != null and up != null and level >= int(lv.get_string(1)):
+				best = maxi(best, int(up.get_string(1)) * int(unit[up.get_string(2)]))
+	return best
+
 # A rest ends the spell you concentrate on: a long one (8 hours) any, a short one (1 hour) one that
 # lasts an hour or less; its mark (Hunter's Mark, Hex) goes with it (Duet, 2026-12-17: Divine
 # Favor's +1d4 still on every hit the next day).
 static func _rest_conc(ch: Dictionary, long: bool) -> void:
 	var conc := concentration(ch)
 	if conc != "" and not long:
-		var dur := ""
-		for sp in U.ag(ch, "spells"):
-			if sp is Dictionary and str(sp.get("name", "")) == conc:
-				dur = str(U.orv(sp.get("duration"), ""))
-				break
-		var SS = load("res://core/srd_spells.gd")
-		if dur == "":
-			dur = str(SS.find(conc, _rules(ch)).get("duration", ""))
-		if SS.rounds_of(dur) > 600:
+		# At the slot it was cast with: Hunter's Mark or Hex with a 3rd-level slot lasts 8 hours (Duet's
+		# SRD gaps, 2026-12-20, #14: it ended on a short rest).
+		if spell_rounds(ch, conc, int(_state(ch).get("concLevel", 0))) > 600:
 			return
 	if conc != "":
 		end_concentration(ch)
@@ -1397,22 +1441,29 @@ static func concentration(ch: Dictionary) -> String:
 
 # Start concentrating on a spell. Returns the spell it replaces ("" if none or the same).
 # fight_id: the fight it's cast in ("" out of one), so the fight's end can end it (end_of_fight).
-static func concentrate(ch: Dictionary, spell: String, fight_id := "") -> String:
+# level: the slot it was cast with (0: not known), for how long it lasts (spell_rounds).
+static func concentrate(ch: Dictionary, spell: String, fight_id := "", level := 0) -> String:
 	var was := concentration(ch)
 	_state(ch)["concentration"] = spell
 	_state(ch)["concFight"] = fight_id
+	if level > 0:
+		_state(ch)["concLevel"] = level
+	else:
+		_state(ch).erase("concLevel")
 	return was if was != spell else ""
 
 static func end_concentration(ch: Dictionary) -> String:
 	var was := concentration(ch)
 	_state(ch)["concentration"] = ""
 	_state(ch).erase("concFight")
+	_state(ch).erase("concLevel")
 	return was
 
 # The fight is over (the user, 2026-12-09: "if a battle is ended, then conditions should be
 # resolved"; Gwark's Hunter's Mark stayed on a dead goblin). What ends with it:
-# - concentration on a spell cast in that fight, or on a mark whose creature is down or gone
-#   (mark_gone); one cast before the fight (Pass without Trace, say) goes on;
+# - concentration on a spell of a minute or less cast in that fight, or on such a mark whose
+#   creature is down or gone (mark_gone); a longer one (Hunter's Mark, an hour) goes on, its mark off
+#   a creature that's gone; one cast before the fight (Pass without Trace, say) goes on;
 # - the conditions a fight puts on you that stop with it (FIGHT_CONDITIONS). Poisoned, Blinded,
 #   Charmed and the like can last longer: they stay, for the player or the DM to end;
 # - Rage and Reckless Attack.
@@ -1436,14 +1487,24 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 	var ended := []
 	var undo := {}
 	var conc := concentration(ch)
-	if conc != "" and ((fight_id != "" and str(st.get("concFight", "")) == fight_id) or mark_gone):
+	# Only a spell of a minute or less ends with the fight; Hunter's Mark, Hex or Bless at an hour
+	# go on (Duet's SRD gaps, 2026-12-20, #4). A mark on a creature that's down or gone comes off it,
+	# its concentration kept: Mark someone moves it (the user, 2026-12-09: Gwark's Hunter's Mark
+	# stayed on a dead goblin).
+	var short := conc != "" and spell_rounds(ch, conc, int(st.get("concLevel", 0))) <= 10
+	if conc != "" and ((fight_id != "" and str(st.get("concFight", "")) == fight_id and short) or (mark_gone and short)):
 		undo["conc"] = conc
 		undo["concFight"] = str(st.get("concFight", ""))
+		undo["concLevel"] = int(st.get("concLevel", 0))
 		if st.get("mark") is Dictionary and str(st.mark.get("spell", "")) == conc:
 			undo["mark"] = (st.mark as Dictionary).duplicate()
 			st.erase("mark")
 		end_concentration(ch)
 		ended.append(conc)
+	elif conc != "" and mark_gone and st.get("mark") is Dictionary and str(st.mark.get("spell", "")) == conc:
+		undo["mark"] = (st.mark as Dictionary).duplicate()
+		st.erase("mark")
+		ended.append("%s on %s" % [conc, str(undo.mark.get("name", ""))] if str(undo.mark.get("name", "")) != "" else conc + "'s mark")
 	# At 0 HP you're unconscious and lying down until healed: Prone stays (the gauntlet, 2026-12-15:
 	# Eri, dying, was told "Ended with it: Prone."). Unconscious, which brings Incapacitated with it,
 	# isn't a fight's condition; a separate Incapacitated (a spell's) still ends, or healing, which
@@ -1494,8 +1555,12 @@ static func undo_end_of_fight(ch: Dictionary, undo: Dictionary) -> void:
 	if str(undo.get("conc", "")) != "" and concentration(ch) == "":
 		st["concentration"] = str(undo.conc)
 		st["concFight"] = str(undo.get("concFight", ""))
+		if int(undo.get("concLevel", 0)) > 0:
+			st["concLevel"] = int(undo.concLevel)
 		if undo.get("mark") is Dictionary and not (st.get("mark") is Dictionary):
 			st["mark"] = (undo.mark as Dictionary).duplicate()
+	elif str(undo.get("conc", "")) == "" and undo.get("mark") is Dictionary and not (st.get("mark") is Dictionary) and concentration(ch) == str(undo.mark.get("spell", "")):
+		st["mark"] = (undo.mark as Dictionary).duplicate()  # only the mark came off (its concentration went on)
 	var fx: Array = U.ag(st, "effects").duplicate()
 	for x in undo.get("effects", []):
 		if not (x in fx):
