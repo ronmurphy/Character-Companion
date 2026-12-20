@@ -409,6 +409,36 @@ func _run() -> void:
 		st_up.position = Vector2(500, 380)
 		v3_p._on_gui_input(st_up)
 	ok("two-finger touch pinch zooms and twist rotates 3D camera", v3_p.cam_dist < dist_before and absf(v3_p.cam_yaw - yaw_before) > 0.02)
+	# A twist turns the map with the fingers, not against them (the user, 2026-12-19, on Christmas and
+	# the phone: "if i move my finger that is supposed to rotate the map to the left, the map rotates to
+	# the right"; a mouse's right-button drag was right). One finger held, the other turned round it
+	# clockwise on the screen: a point of the floor turns clockwise round the middle of the view too.
+	var pivot := Vector2(600, 380)
+	var floor_mid := Vector3(v3_p.cam_focus.x, 0.0, v3_p.cam_focus.z)
+	var floor_pt := floor_mid + Vector3(2.0, 0.0, 0.0)
+	var pt_ang := func() -> float:
+		var d: Vector2 = v3_p.world_to_screen(floor_pt) - v3_p.world_to_screen(floor_mid)
+		return atan2(d.y, d.x)
+	var map_ang0: float = pt_ang.call()
+	for idx in [0, 1]:
+		var tw := InputEventScreenTouch.new()
+		tw.index = idx
+		tw.pressed = true
+		tw.position = pivot + Vector2(150.0 * idx, 0.0)
+		v3_p._on_gui_input(tw)
+	for step in range(1, 7):
+		var tdrag := InputEventScreenDrag.new()
+		tdrag.index = 1
+		tdrag.position = pivot + Vector2.from_angle(0.05 * step) * 150.0
+		v3_p._on_gui_input(tdrag)
+	for idx in [0, 1]:
+		var tw_up := InputEventScreenTouch.new()
+		tw_up.index = idx
+		tw_up.pressed = false
+		tw_up.position = pivot
+		v3_p._on_gui_input(tw_up)
+	var map_turn := wrapf(pt_ang.call() - map_ang0, -PI, PI)
+	ok("a two-finger twist turns the map the way the fingers turn (fingers +0.30, map %+.2f)" % map_turn, map_turn > 0.1)
 
 	# Switch player to First-Person ("fps")!
 	mv_p.set_view_mode("fps")

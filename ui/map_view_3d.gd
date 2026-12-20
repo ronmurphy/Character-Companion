@@ -4852,8 +4852,10 @@ func _on_gui_input(ev: InputEvent) -> void:
 			if _pinch_dist > 8.0 and sp > 8.0:
 				zoom_by(sp / _pinch_dist)
 			var dang := wrapf(ang - _pinch_ang, -PI, PI)
+			# The map turns with the fingers: a bigger yaw swings the camera anticlockwise round the
+			# middle (seen from above), so the map turns clockwise on the screen, as dang > 0 does.
 			if absf(dang) > 0.004 and view_mode != "fps":
-				cam_yaw = wrapf(cam_yaw - dang, -PI, PI)
+				cam_yaw = wrapf(cam_yaw + dang, -PI, PI)
 			var dmid := mid - _pinch_mid
 			if absf(dmid.y) > 0.5 and absf(dang) < 0.03 and absf(sp - _pinch_dist) < 4.0 and view_mode != "fps":
 				cam_pitch = clampf(cam_pitch + dmid.y * 0.005, deg_to_rad(22.0), deg_to_rad(78.0))
