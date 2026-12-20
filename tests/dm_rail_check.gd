@@ -98,6 +98,31 @@ func _initialize() -> void:
 		and mv._bar.find_child("TurnsChip", true, false) == null)
 	ok("1. the table's button says Table · N, not Hosting (it's the DM's menu too now)", _labels(mv._bar).any(func(x): return x.begins_with("Table · ")) and not _labels(mv._bar).any(func(x): return x.begins_with("Hosting")), _labels(mv._bar))
 	ok("1. the map fitted beside the rail, not under it", rail != null and mv._off.x >= mv.rail_rect().end.x - 1, [mv._off, mv.rail_rect()])
+	# The UI audit #6 (the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-06-table-menu.jpg): Call a
+	# save and Hurt / heal on the rail, the turn order's names; the table menu keeps the people, its
+	# rules and Stop hosting (before: "Call for a save (a trap, a fall…)" and "Hurt or heal a player" there).
+	ok("UI audit #6: Play's rail: Call a save and Hurt / heal", rail != null and rail.find_child("CallSave", true, false) != null and rail.find_child("HurtHealMenu", true, false) != null
+		and _said(rail, "Call a save") and _said(rail, "Hurt / heal"), _labels(rail) if rail != null else null)
+	var cs6: Control = rail.find_child("CallSave", true, false) if rail != null else null
+	if cs6 != null:
+		tap(cs6)
+	await _frames()
+	ok("UI audit #6: Call a save opens the save call", root.find_child("SaveCall", true, false) != null)
+	for n in root.find_children("SaveCall", "", true, false):
+		var top: Node = n
+		while top.get_parent() != root and top.get_parent() != null:
+			top = top.get_parent()
+		top.queue_free()
+	await _frames()
+	mv._table_menu()
+	await _frames()
+	var tm6: Array = _labels(mv)
+	ok("UI audit #6: the table menu: Stop hosting, no Call for a save or Hurt or heal a player", tm6.has("Stop hosting") and not tm6.has("Call for a save (a trap, a fall…)") and not tm6.has("Hurt or heal a player"),
+		tm6.filter(func(x): return x.length() < 40))
+	mv._close_table()
+	mv._rebuild_bar()
+	await _frames()
+	rail = _rail(mv)
 
 	# ---- 1b. Moves: one button for Turns and Free | Speed (the rail was 11 long) ----
 	var mc: Control = rail.find_child("MovesChip", true, false) if rail != null else null
@@ -150,6 +175,7 @@ func _initialize() -> void:
 	rail = _rail(mv)
 	ok("3. a fight: the bar says so; the rail has All targets, History, Notes", _said(mv._bar, "In a fight") and rail != null and _said(rail, "All targets")
 		and _said(rail, "History") and _said(rail, "Notes") and not _said(rail, "Fit"), rail != null)
+	ok("UI audit #6: in a fight too: Call a save and Hurt / heal on the rail", rail != null and _said(rail, "Call a save") and _said(rail, "Hurt / heal"))
 	var col: Rect2 = mv.column_rect()
 	ok("3. …the DM's column (its turn order) right of the rail", col.size.x > 0 and rail != null and col.position.x >= mv.rail_rect().end.x, [col, mv.rail_rect()])
 	net._fight_apply(me, {"op": "end"})

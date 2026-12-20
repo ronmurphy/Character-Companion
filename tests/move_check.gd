@@ -734,8 +734,12 @@ func _run() -> void:
 	# The knob wins over a token standing in the doorway (a tap opens the door, a hold its menu).
 	eri.c = 10
 	eri.r = d0
-	eq("Eri on the doorway: a press on the knob is the door's", [mv._token_at(knob) >= 0, mv.on_knob(knob)], [true, true])
-	MapMenu.open(mv, knob)
+	# 2 px inside her token, as a finger presses: the knob itself is exactly her radius from her middle,
+	# so float rounding decided it (it flipped when the DM's rail widened, the UI audit #6).
+	var ek: int = mv._token_index(str(eri.get("id", "")))
+	var kp: Vector2 = knob.move_toward(mv._token_pos(ek, eri, mv._bench()), 2.0)
+	eq("Eri on the doorway: a press on the knob is the door's", [mv._token_at(kp) >= 0, mv.on_knob(kp)], [true, true])
+	MapMenu.open(mv, kp)
 	await frames(1)
 	eq("…and its hold menu is the door's (Lock the door)", mv.find_child("Menu_Lockthedoor", true, false) != null, true)
 	mv._close_pop()

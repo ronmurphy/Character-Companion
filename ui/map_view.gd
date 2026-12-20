@@ -3436,8 +3436,8 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["Loot", "NPCs", "All targets", "Tools", "Notes", "Rewards", "View", "Ask", "Freeze", "Moves", "Turns", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
-	"Fit", "Light", "Back to my token", "History", "Send a note", "DM", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
+const LEAVE := ["Call a save", "Hurt / heal", "Loot", "NPCs", "All targets", "Tools", "Notes", "Rewards", "View", "Ask", "Freeze", "Moves", "Turns", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+	"Fit", "Light", "Back to my token", "History", "Send a note", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
 
@@ -3467,9 +3467,23 @@ func _top_bar(rec: Dictionary) -> Control:
 		_item(items, K.tour(_map_chip(map_text % _when(rec)), "maps"))
 		if _runs_tokens(rec):
 			if _table_map(rec):
-				_item(items, _chip(K.L("DM", t.fb, 13, t.bg.fill2), _table_menu, true), "DM", "the table and its players", _table_menu)
+				# No "DM" chip (the UI audit #6, the user's pick B, 2026-12-20: it opened the same menu as
+				# the table's chip, "Hosting · 3").
 				var neta = TableNet.running(get_tree())
 				if neta.is_dm():
+					# Call a save and Hurt / heal: on the rail's Play and fight sets (••• on a phone), the
+					# turn order's names for them, in a fight or not (the UI audit #6: before, the table
+					# menu's "Call for a save (a trap, a fall…)" and "Hurt or heal a player").
+					var save_go := func(): load("res://ui/save_call.gd").open(get_tree(), t, neta)
+					var sv := _chip(K.L("Call a save", t.fb, 13, t.text), save_go)
+					sv.name = "CallSave"
+					sv.tooltip_text = "Ask players for a saving throw (a trap, a fall, a spell)"
+					_item(items, sv, "Call a save", "a trap, a fall, a spell", save_go)
+					var hurt_go := func(): load("res://ui/hurt_heal.gd").open(get_tree(), t, neta)
+					var hh := _chip(K.L("Hurt / heal", t.fb, 13, t.text), hurt_go)
+					hh.name = "HurtHealMenu"
+					hh.tooltip_text = "Damage or heal players (a trap, a potion, the DM's call)"
+					_item(items, hh, "Hurt / heal", "damage or heal players", hurt_go)
 					# The DM's Freeze (the user's pick A, 2026-12-12: mockups/shots/app/turn-lock-options.jpg):
 					# every player paused, no moves or rolls, a strip on their screens; another tap lifts it.
 					var fz: bool = neta.frozen
@@ -3707,9 +3721,6 @@ func _top_bar(rec: Dictionary) -> Control:
 		var map_it = items[map_at] if map_at >= 0 else null
 		var keep := []
 		for it in items:
-			if it.name == "DM":
-				it.node.free()
-				continue
 			var where: String = DmRail.place(str(it.name), m)
 			if where == "rail":
 				_rail_items.append(it)
@@ -6130,23 +6141,11 @@ func _net_map_changed() -> void:
 		_view_pop()
 
 # The DM: "Call for a save" for anything (a trap, a fall), outside a fight too (ui/save_call.gd).
-func _save_call_chip(net, small: Callable) -> Control:
-	var c: Control = small.call("Call for a save (a trap, a fall…)", func():
-		_close_table()
-		load("res://ui/save_call.gd").open(get_tree(), t, net))
-	c.name = "CallSave"
-	var h: Control = small.call("Hurt or heal a player", func():
-		_close_table()
-		load("res://ui/hurt_heal.gd").open(get_tree(), t, net))
-	h.name = "HurtHealMenu"
-	return K.VB(6, [K.HB(0, [c, K.expand(K.gap(0))]), K.HB(0, [h, K.expand(K.gap(0))])])
-
 func _close_table() -> void:
 	_table_open = false
 	_table_joining = false
 	_close_pop()
 
-# The DM ends a fight: nobody attacks anybody, and the arrows shown go too.
 # The fight's end (ui/turn_ui.gd _end_fight, the UI audit #8, the user's pick B, 2026-12-20: before,
 # the table menu's "Clear all targets (the fight is over)"): who aims at whom goes. only: the ended
 # fight's token ids, with another fight still waiting (the party split: its aims stay); empty: all.
@@ -6262,7 +6261,6 @@ func _table_menu() -> void:
 				# Where the play history goes (the Friday DM's ask, 2026-12-08), as it happens.
 				v.add_child(K.L("The play history is saved as you play, in %s" % net.history.shown(str(net.history.path)), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 			if net.is_dm():
-				v.add_child(_save_call_chip(net, small))
 				v.add_child(_house_rules(net, row, small))
 			v.add_child(K.HB(8, [small.call("Stop hosting", func():
 				net.stop()
@@ -6280,7 +6278,6 @@ func _table_menu() -> void:
 				for pl in net.players():
 					v.add_child(K.L("● %s%s%s%s%s" % [pl.name, (" · %s" % pl.device) if str(pl.device) != "" else "", " · DM" if pl.get("dm", false) else "", " · host" if pl.get("host", false) else "", " · away" if pl.get("away", false) else ""], t.fb, 14, t.text))
 			if net.is_dm():
-				v.add_child(_save_call_chip(net, small))
 				v.add_child(_house_rules(net, row, small))
 			v.add_child(small.call("Leave the table", func():
 				net.stop()

@@ -13,11 +13,12 @@ const DmDock := preload("res://ui/dm_dock.gd")
 # "Moves" is the Free | Speed switch, "All targets" everyone's arrows). + Token and Tools in each:
 # monsters come in mid-fight, and the fog (in Tools) lifts room by room while the party explores.
 # "Moves" holds Turns and Free | Speed on the rail; Notes has the envelope (its drawer writes one),
-# so Send a note itself is in •••.
+# so Send a note itself is in •••. Call a save and Hurt / heal in Play and the fight (the UI audit #6,
+# the user's pick B, 2026-12-20: before, in the table menu under other names).
 const ON := {
 	"prep": ["+ Token", "Tools", "Loot", "NPCs", "Fit", "Ask"],
-	"play": ["+ Token", "Tools", "Moves", "Fight!", "All targets", "History", "Notes", "Rewards", "Ask"],
-	"fight": ["+ Token", "Tools", "All targets", "Fight!", "History", "Rewards", "Notes", "Ask"],
+	"play": ["+ Token", "Tools", "Moves", "Fight!", "Call a save", "Hurt / heal", "All targets", "History", "Notes", "Rewards", "Ask"],
+	"fight": ["+ Token", "Tools", "All targets", "Fight!", "Call a save", "Hurt / heal", "History", "Rewards", "Notes", "Ask"],
 }
 # What stays on the bar whatever the part (unnamed ones, the way back, the map and the table's
 # button, always do): Freeze one tap away, stopping the ruler, and a DM's own token's buttons.

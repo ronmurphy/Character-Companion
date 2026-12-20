@@ -187,7 +187,10 @@ func _run() -> void:
 	var pop: Control = mv._pop_node
 	var rows: Array = pop.find_children("*", "Label", true, false).map(func(l): return l.text) if is_instance_valid(pop) else []
 	var order: Array = rows.filter(func(x): return x in mv.LEAVE)
-	ok("••• lists what left, in the order they leave, each with its line", rows.size() >= 4 and rows[0] == "Loot" and rows[1] == "this map's loot tables" and rows[2] == "NPCs" and rows[3] == "the people on this map" and rows[4] == "All targets" and order == mv.LEAVE.filter(func(x): return x in order), rows)
+	# Call a save and Hurt / heal first (the UI audit #6, 2026-12-20: on a phone they're in •••, the table
+	# menu has them no more).
+	ok("••• lists what left, in the order they leave, each with its line", rows.size() >= 10 and rows[0] == "Call a save" and rows[1] == "a trap, a fall, a spell" and rows[2] == "Hurt / heal" and rows[3] == "damage or heal players"
+		and rows[4] == "Loot" and rows[5] == "this map's loot tables" and rows[6] == "NPCs" and rows[7] == "the people on this map" and rows[8] == "All targets" and order == mv.LEAVE.filter(func(x): return x in order), rows)
 	net.show_aims("")
 	_tap(_chip_of(pop.find_children("*", "Label", true, false).filter(func(l): return l.text == "All targets")[0]))
 	await _frames()
