@@ -139,7 +139,9 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 		col.add_child(head_row)
 		var chips := target_chips(mv, tk, Callable())
 		col.add_child(chips)
-		mv.set_meta("target_label", chips.get_meta("line", null))  # a new sheet changes its HP in place (map_view._net_sheets_changed)
+		# A new sheet changes its HP in place (map_view._net_sheets_changed). has_meta first: a null
+		# default to get_meta is no default (an error in the log with nobody picked).
+		mv.set_meta("target_label", chips.get_meta("line") if chips.has_meta("line") else null)
 		var mvr := move_line(mv, tk)
 		if mvr != null:
 			col.add_child(mvr)

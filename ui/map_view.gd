@@ -5237,6 +5237,13 @@ func _dock_top() -> float:
 	var top := 50 * K.S
 	if is_instance_valid(_bar):
 		top = maxf(top, _bar.get_global_rect().end.y - global_position.y + 6 * K.S)
+	# The turn order as a bar across the top (a phone): under it too (ui/turn_ui.gd bar_bottom).
+	if is_inside_tree():
+		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+			if tu.has_method("bar_bottom"):
+				var b: float = tu.bar_bottom()
+				if b > 0:
+					top = maxf(top, b - global_position.y + 6 * K.S)
 	return top
 
 # The column (local), or an empty rect when nothing is docked in it.
@@ -6017,7 +6024,7 @@ func _net_sheets_changed() -> void:
 		return
 	# Only the target line's text changes (HP after a hit): the card stays as it is, a roll
 	# being typed included.
-	var tl = get_meta("target_label", null)
+	var tl = get_meta("target_label") if has_meta("target_label") else null
 	if tl is Label and is_instance_valid(tl) and tl.has_meta("redo"):
 		tl.text = str((tl.get_meta("redo") as Callable).call())
 	elif int(st.get("typing", -1)) < 0:

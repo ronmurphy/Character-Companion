@@ -373,6 +373,12 @@ func _layout() -> void:
 		if not _on_map and is_instance_valid(_strip):
 			y = _area.end.y - _strip.get_combined_minimum_size().y - _tracker.get_combined_minimum_size().y - 12 * K.S
 		_tracker.position = Vector2(_area.position.x + (_area.size.x - w) / 2.0, y)
+		# Its bottom moved (it came, or grew a row): the map's floating card goes under it again.
+		var bb := bar_bottom()
+		if bb != _bar_bottom_was:
+			_bar_bottom_was = bb
+			if _map != null and is_instance_valid(_map) and _map.has_method("_lay_card"):
+				_map._lay_card()
 	if is_instance_valid(_tracker) and _on_map and list_mode() and not docked:
 		var room := _area.size.y - (_strip.get_combined_minimum_size().y + 14 * K.S if is_instance_valid(_strip) else 0.0)
 		_tracker.size.y = minf(_tracker.get_combined_minimum_size().y, room)
@@ -393,6 +399,16 @@ func _layout() -> void:
 			if tr.intersects(want):
 				want.position.x = maxf(want.position.x, tr.end.x + 12 * K.S)
 		_pill.position = want.position
+
+# The turn order as a bar on the map: its bottom edge (global), or -1 (a list, or not on the map).
+# ui/map_view.gd _dock_top puts a floating card under it: a phone's card had its heading under the
+# bar (seen in the UI audit's renders, 2026-12-20).
+func bar_bottom() -> float:
+	if not active or not _on_map or list_mode() or not is_instance_valid(_tracker) or not _tracker.is_visible_in_tree():
+		return -1.0
+	return _tracker.get_global_rect().end.y
+
+var _bar_bottom_was := -2.0
 
 # The DM's map: how much of its column the list takes (the card goes under it).
 func _report_used(h: float) -> void:

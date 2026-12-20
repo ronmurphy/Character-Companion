@@ -346,6 +346,15 @@ func _run() -> void:
 	await _frames(8)
 	ok("UI audit #2: after a roll on the card: Drag it (N ft left), no End turn ›", _labels(mv._card_node).any(func(x): return x.begins_with("Drag it (") and x.ends_with(" ft left)"))
 		and not ("End turn ›" in _labels(mv._card_node)), _labels(mv._card_node))
+	# A phone (the card floats): under the turn bar, not under the map's bar only (seen in the UI
+	# audit's renders, 2026-12-20: the card's heading was under the turn bar).
+	mv.phone = true
+	mv._show_token_bar()
+	await _frames(8)
+	var tb_rect: Rect2 = tu._tracker.get_global_rect() if is_instance_valid(tu._tracker) else Rect2()
+	ok("a phone: the floating card starts under the turn bar", mv._card_float and is_instance_valid(mv._card_node) and tb_rect.size.y > 0
+		and mv._card_node.get_global_rect().position.y >= tb_rect.end.y - 1, [mv._card_node.get_global_rect() if is_instance_valid(mv._card_node) else null, tb_rect])
+	mv.phone = false
 	tu.force_mode = ""
 
 	net.fight_op({"op": "end"})
