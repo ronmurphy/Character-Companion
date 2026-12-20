@@ -97,6 +97,9 @@ func _uses() -> void:
 	var pc := _druid("2014", 4, 1)
 	Play.take_shape(pc, "wolf", "Wolf", 11)
 	var said := []
+	var fnet = load("res://core/table_net.gd").get_net(self)  # a fight on: none left is refused
+	fnet.process_mode = Node.PROCESS_MODE_DISABLED
+	fnet.fight = {"on": true, "id": "f10", "round": 1, "cur": "", "list": []}
 	var ws = load("res://ui/wild_shape.gd").open(self, t, pc, func(r): said.append(r))
 	await _frames(3)
 	ws._pick = Play.wild_beasts(pc).filter(func(b): return str(b.key) == "black-bear")[0]
@@ -106,10 +109,23 @@ func _uses() -> void:
 		ws._go.modulate.a < 1.0 and _labels(ws).any(func(l): return str(l.text) == "None left: a short or long rest brings them back."), ws._go.modulate.a)
 	_tap_text(ws, "Become a Black Bear")
 	await _frames(2)
-	ok("#10 Become with none left: still the wolf, its HP kept, the card open", str(Play.shape(pc).get("key", "")) == "wolf" and _temp(pc) == 11 and said.is_empty() and is_instance_valid(ws) and not ws._sent,
+	ok("#10 in a fight, Become with none left: still the wolf, its HP kept, the card open", str(Play.shape(pc).get("key", "")) == "wolf" and _temp(pc) == 11 and said.is_empty() and is_instance_valid(ws) and not ws._sent,
 		[Play.shape(pc), said])
 	if is_instance_valid(ws):
 		ws._finish({"did": ""})
+	await _frames(2)
+	# Outside a fight the app counts and never stops anyone (MUST_KNOW §3): Become is dim, says none
+	# left, and still works, nothing spent.
+	fnet.fight = {}
+	var ws2 = load("res://ui/wild_shape.gd").open(self, t, pc, func(r): said.append(r))
+	await _frames(3)
+	ws2._pick = Play.wild_beasts(pc).filter(func(b): return str(b.key) == "black-bear")[0]
+	ws2._show()
+	await _frames(2)
+	_tap_text(ws2, "Become a Black Bear")
+	await _frames(2)
+	ok("#10 outside a fight, none left: Become (dim) still works, nothing spent", str(Play.shape(pc).get("key", "")) == "black-bear" and _used(pc) == 2, [Play.shape(pc), _used(pc), said])
+	Play.leave_shape(pc)
 	await _frames(2)
 
 # --- #25: a 2024 druid away from a 2024 table gets the 2024 beast's STR, DEX and CON (SRD 5.2: the

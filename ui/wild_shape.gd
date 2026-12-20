@@ -269,15 +269,22 @@ func _none_left() -> String:
 	return "None left: %s them back." % {"short": "a short or long rest brings", "long": "a long rest brings"}.get(reset, "a rest brings")
 
 func _become() -> void:
-	if _pick.is_empty() or _sent or _none_left() != "":
-		return  # none left: the old shape stays too
+	# None left: in a fight it's refused, the old shape staying; outside one Become is dim but works
+	# (MUST_KNOW §3: outside a fight the app counts and never stops anyone).
+	var fighting: bool = _in_fight()
+	if _pick.is_empty() or _sent or (_none_left() != "" and fighting):
+		return
 	if _may.is_valid() and not _may.call("shape"):
 		_finish({"did": ""})
 		return
 	if not Play.shape(ch).is_empty():
 		Play.leave_shape(ch)  # one shape at a time: the old one's HP go (2014) before the new one's
-	Play.take_shape(ch, str(_pick.key), str(_pick.name), int(_pick.hp))
+	Play.take_shape(ch, str(_pick.key), str(_pick.name), int(_pick.hp), fighting)
 	_finish({"did": "shape", "name": str(_pick.name)})
+
+func _in_fight() -> bool:
+	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	return net != null and net.has_method("in_fight") and net.in_fight()
 
 func _leave() -> void:
 	if _may.is_valid() and not _may.call("leave"):

@@ -595,8 +595,10 @@ static func wild_left(ch: Dictionary) -> int:
 # Returns the temporary HP it gave (0: you had as many or more already), or -1 with none left: no
 # shape (both years: twice, back on a rest; Duet's SRD gaps, 2026-12-20, #10: it was taken anyway,
 # the counter at its max, a free bear's worth of HP).
-static func take_shape(ch: Dictionary, key: String, name: String, beast_hp: int) -> int:
-	if wild_left(ch) == 0:
+# counted: refuse with none left (in a fight). Outside one the app counts and never stops anyone
+# (MUST_KNOW §3: a used-up feature shows greyed but stays tappable): false takes it, nothing spent.
+static func take_shape(ch: Dictionary, key: String, name: String, beast_hp: int, counted := true) -> int:
+	if wild_left(ch) == 0 and counted:
 		return -1
 	var k := wild_key(ch)
 	if k != "":
