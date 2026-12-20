@@ -1368,7 +1368,7 @@ func _attacks_card() -> Control:
 	var v := K.VB(8)
 	var as_beast: String = str(s.attacks[0].get("beast", "")) if s.attacks.size() else ""  # Wild Shape: the beast's (core/engine.gd)
 	v.add_child(K.HB(8, [K.expand(K.L("Attacks" + ((" · as a " + as_beast) if as_beast != "" else ""), t.fh, 18, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})),
-		K.L("tap a bonus to roll", t.fb, 12, t.text2)]))
+		K.L("tap a bonus to attack", t.fb, 12, t.text2)]))
 	var first := true
 	for a in s.attacks:
 		if not first:
@@ -1388,7 +1388,10 @@ func _attacks_card() -> Control:
 		var d20 := K.icon("d20", t.accent, 15)
 		var hit := K.P(t.roll_btn, K.HB(5, [d20, K.L(U.signed(a.toHit), t.fn, 17, t.text)]), [9, 5, 10, 5])
 		hit.custom_minimum_size.x = 72 * K.S  # same width for +2 and +11, so the column lines up
-		K.on_tap(hit, _roll_attack.bind(a))
+		# The whole attack in one tap, as the rail and the turn strip's Attack › (the UI audit #3, the
+		# user's pick B, 2026-12-20: mockups/shots/app/ui-audit-03-attack-tap.jpg): the to-hit alone
+		# reached the DM only with a second tap, on the damage, and a forgotten one lost the attack.
+		K.on_tap(hit, rail_attack.bind(a))
 		_lockable(hit, "attack", d20, _beams(a), a)
 		var dmg_parts := str(a.damage).strip_edges().split(" ", false, 1)
 		var dmg := K.VB(0, [K.L(dmg_parts[0], t.fn, 16, t.text, HORIZONTAL_ALIGNMENT_RIGHT),
@@ -1550,6 +1553,9 @@ func _beams(a: Dictionary) -> int:
 
 # ---------- rolls (a plain result for now; the 3D dice tray comes later) ----------
 
+# The to-hit alone, its damage tapped next (_roll_damage). Not on the Attacks card since the UI audit
+# #3 (2026-12-20: its tap is rail_attack); the checks still use it for the ammo and turn-lock paths
+# it shares with rail_attack.
 func _roll_attack(a: Dictionary) -> void:
 	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
 		_toast(str(a.name), str(a.off), "")

@@ -531,6 +531,22 @@ func _run() -> void:
 		await _frames()
 		ok("raging: Fire Bolt from the %s not rolled" % ("attacks card" if way == "card" else "rail"), fb_a.size() == 1 and attacks_sent.call().is_empty() and ss.fake.size() == 1, [fb_a.size(), attacks_sent.call(), ss.fake])
 	sr.state["effects"] = []
+	# The UI audit #3 (the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-03-attack-tap.jpg): the
+	# Attacks card's to-hit tap is the whole attack, as the rail: the to-hit and its damage sent at once.
+	ss.fx = {}
+	ss.fake = [["To hit: 15", 15, 10, []]]
+	rnet._out.clear()
+	var fb_hit := _card_hit(ss, "Fire Bolt")
+	if fb_hit != null:
+		for pressed3 in [true, false]:
+			var ev3 := InputEventMouseButton.new()
+			ev3.button_index = MOUSE_BUTTON_LEFT
+			ev3.pressed = pressed3
+			fb_hit.gui_input.emit(ev3)
+	await _frames(8)
+	sent = attacks_sent.call()
+	ok("UI audit #3: one tap on the Attacks card's Fire Bolt to-hit sends the attack, its roll and its damage",
+		fb_hit != null and sent.size() == 1 and int(sent[0].get("roll", -1)) == 15 and int(sent[0].get("dmg", 0)) > 0, [fb_hit, sent])
 	ss.fake = []
 	# From an item: a wand's charge, a scroll, given back the same way (Play.unspend; the review).
 	var wi := _pc("2014", "Wizard", 5, {"items": [{"id": "w1", "name": "Wand of Sparks", "charges": {"max": 7, "used": 0}}, {"id": "s1", "name": "Spell Scroll (Fire Bolt)", "quantity": 1}],
@@ -1055,6 +1071,21 @@ func _run() -> void:
 	quit(1 if fails else 0)
 
 # Taps the control under the label with this text, inside n (K.on_tap listens on gui_input).
+# The Attacks card's to-hit button on the row named name (ui/sheet.gd _attacks_card).
+func _card_hit(sh: Node, name: String) -> Control:
+	for l in sh.find_children("*", "Label", true, false):
+		if str(l.text) != name or not l.is_visible_in_tree():
+			continue
+		var row: Node = l
+		while row != null and not (row is HBoxContainer and row.get_child_count() == 3):
+			row = row.get_parent()
+		if row == null:
+			continue
+		for c in [row.get_child(1)] + row.get_child(1).find_children("*", "PanelContainer", true, false):
+			if c is Control and not (c as Control).gui_input.get_connections().is_empty():
+				return c
+	return null
+
 func _tap_text(n: Node, text: String) -> void:
 	for l in n.find_children("*", "Label", true, false):
 		if str(l.text) == text:
