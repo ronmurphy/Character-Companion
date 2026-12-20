@@ -2,7 +2,7 @@
 # dm-turn-card.png), on a table hosted from the DM screen with the turn order (ui/turn_ui.gd) as
 # main.gd has it: on a laptop-sized window the turn order and the card share a column down the
 # left, the turn order only as tall as its rows (up to half); Next turn opens the card of whoever's
-# turn it is, a player's too; Token ▾ drops the look beside the card ("Colour" beside its colours);
+# turn it is, a player's too; Look ▾ drops the look beside the card ("Colour" beside its colours);
 # the card pops out and floats, and docks right with the turn order; a window too short, or a phone,
 # has no column (the card floats; a phone's turn order folds to its bar while a card is open).
 # At Fight!, aims at a player who isn't at the table are dropped.
@@ -186,10 +186,10 @@ func _run() -> void:
 		await _frames()
 	ok("typed and sent: renamed, a heading again", str(mv._tokens()[mv._sel].get("name", "")) == "Goblin boss" and name_box != null and not name_box.visible and "Goblin boss" in _labels(mv._card_node) and pencil.visible, [mv._tokens()[mv._sel].get("name"), name_box.visible if name_box != null else null, pencil.visible if pencil != null else null, name_box.is_inside_tree() if name_box != null else null, _labels(mv._card_node)])
 
-	# Token ▾: the look beside the card, "Colour" beside its colours.
+	# Look ▾ ("Token ▾" till the UI audit #7, 2026-12-20): the look beside the card, "Colour" beside its colours.
 	var look: Control = null
 	for l in mv._card_node.find_children("*", "Label", true, false):
-		if l.text == "Token ▾":
+		if l.text == "Look ▾":
 			look = l
 	var lp: Control = look
 	while lp != null and not (lp is PanelContainer):
@@ -213,7 +213,10 @@ func _run() -> void:
 					if up is HBoxContainer and up.get_child_count() >= 2:
 						colour_row = true
 					up = up.get_parent()
-	ok("Token ▾ opens the look, \"Colour\" beside the colours", popped and colour_row, [popped, _labels(pop) if popped else []])
+	ok("Look ▾ opens the look, \"Colour\" beside the colours", popped and colour_row, [popped, _labels(pop) if popped else []])
+	# The UI audit #7 (the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-07-raise-lower.jpg): colour
+	# and frame only; Raise, Lower and Remove are the hold menu's ("Over / under").
+	ok("UI audit #7: Look ▾ has no Raise, Lower or Remove", popped and not _labels(pop).any(func(x): return x in ["Raise", "Lower", "Remove"]), _labels(pop) if popped else [])
 	var pr: Rect2 = pop.get_child(0).get_global_rect() if popped else Rect2()
 	ok("…beside the card, over the map (the card stays in view)", popped and pr.position.x >= mv._card_node.get_global_rect().end.x, [pr, mv._card_node.get_global_rect()])
 	mv._close_pop()

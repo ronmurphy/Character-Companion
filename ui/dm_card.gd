@@ -72,7 +72,7 @@ static func _state(mv, tk: Dictionary) -> Dictionary:
 
 # The card, one column (the user's pick, 2026-12-09: mockups/shots/app/dm-dock-plan.png): it sits
 # in the DM's column, floats where the DM drags it, or floats on a phone. Head: the name (typed
-# to rename), "Token ▾" (colour, frame, layer, remove) and ×; then hit points, the numbers, the
+# to rename), "Look ▾" (colour and frame) and ×; then hit points, the numbers, the
 # attacks with the roll under them, who it attacks, its traits and the whole stat block.
 static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Control) -> Control:
 	var t: Dictionary = mv.t
@@ -1284,14 +1284,15 @@ static func _lr_row(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -> Co
 	c.name = "LegRes"
 	return K.HB(0, [c, K.expand(K.gap(0))])
 
-# "● Token ▾" by the name: colour, frame, Raise / Lower / Remove in a drop-down (the user's pick,
-# 2026-12-09). Its dot shows the token's colour. parts_fn() makes what goes in it.
+# "● Look ▾" by the name: colour and frame in a drop-down (the user's pick, 2026-12-09; "Token ▾" with
+# Raise / Lower / Remove too till the UI audit #7, 2026-12-20: those are the hold menu's now). Its dot
+# shows the token's colour. parts_fn() makes what goes in it.
 static func look_button(mv, tk: Dictionary, parts_fn: Callable) -> Control:
 	var t: Dictionary = mv.t
 	var colr := Color(str(tk.get("color", "#888888"))) if str(tk.get("color", "")) != "" else Color(0.55, 0.55, 0.6)
 	var dot := K.drawn(Vector2(12, 12), func(c: Control): c.draw_circle(c.size / 2, 5.5 * K.S, colr))
 	var hold := [null]  # the button, for where the drop-down opens (made after its tap)
-	var b: Control = mv._chip(K.HB(5, [K.center_v(dot), K.L("Token ▾", t.fb, 13, t.text)]), func():
+	var b: Control = mv._chip(K.HB(5, [K.center_v(dot), K.L("Look ▾", t.fb, 13, t.text)]), func():
 		# Each row's name beside it, as Frame is (the user, 2026-12-09), the same width so they line up.
 		var box := K.VB(10)
 		var parts: Array = parts_fn.call()  # made fresh each time: the last drop-down freed its own
@@ -1315,7 +1316,8 @@ static func look_button(mv, tk: Dictionary, parts_fn: Callable) -> Control:
 		mv._pop(box, Vector2(maxf(8, at.x), at.y))
 		mv._look_open = true)
 	hold[0] = b
-	b.tooltip_text = "Colour, frame, layer, remove"
+	b.name = "LookChip"
+	b.tooltip_text = "Its colour and frame (Raise, Lower, Remove: hold it on the map)"
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	return b
 

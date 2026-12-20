@@ -282,23 +282,38 @@ static func _dc_row(mv, dk: int) -> Control:
 	var box := K.VB(6, [K.HB(8, [K.expand(K.L("How hard to open", t.fb, 15, t.text)), K.center_v(K.L("lock or bash, DC", t.fb, 12, t.text2))]), chips])
 	return K.P({"fill": Color(t.text, 0.04), "radius": 8}, box, [10, 8, 10, 10])
 
+# Over / under (the UI audit #7, the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-07-raise-
+# lower.jpg): Raise and Lower here only, beside Copy and Remove (no card needs to be open, and a
+# laptop's right-click finds it); the card's Look ▾ has colour and frame. Before, the row said "Move
+# it", which reads as moving it on the map, and the card had them too. Dimmed when it's already over
+# (or under) all it overlaps; a hold: to the very top (or bottom), as the card's did.
 static func _layer_row(mv, tk: Dictionary) -> Control:
 	var t: Dictionary = mv.t
+	var was_sel: int = mv._sel
+	mv._sel = mv._tokens().find(tk)
+	var can := {1: mv._can_layer(1), -1: mv._can_layer(-1)}
+	mv._sel = was_sel
 	var b := []
-	for s in [["Raise", 1], ["Lower", -1]]:
+	for s in [["Raise", 1, "Over the next token it overlaps (a hound at a giant's feet). Hold: to the very top"],
+			["Lower", -1, "Under the next token it overlaps. Hold: to the very bottom"]]:
 		var step: int = s[1]
-		var c: Control = mv._chip(K.L(s[0], t.fb, 13, t.text), func():
+		var go := func(far: bool):
 			mv._close_pop()
 			var i: int = mv._tokens().find(tk)
 			var was_open: bool = mv._sel == i
 			mv._sel = i
-			mv._layer(step)
+			mv._layer(step, far)
 			if not was_open:
 				mv._sel = -1
-				mv._show_token_bar())
+				mv._show_token_bar()
+		var c: Control = mv._chip(K.L(s[0], t.fb, 13, t.text), go.bind(false))
+		K.on_hold(c, go.bind(true))
 		c.name = "Menu_" + s[0]
+		c.tooltip_text = s[2]
+		if not can[step]:
+			c.modulate.a = 0.4
 		b.append(c)
-	var h := K.HB(6, [K.expand(K.L("Move it", t.fb, 15, t.text))] + b)
+	var h := K.HB(6, [K.expand(K.L("Over / under", t.fb, 15, t.text))] + b)
 	return K.P({"fill": Color(t.text, 0.04), "radius": 8}, h, [10, 6, 10, 6])
 
 # n copies of tk at full HP beside it (core/token_copy.gd), then a note with Undo.

@@ -481,6 +481,9 @@ func _menu_checks(mv: Control, net) -> void:
 	var rows := _menu_rows(mv)
 	# No "Open its card" (the UI audit #4, 2026-12-20: a tap on it, or its row in the turn order, opens it).
 	ok("menu: right-click a monster: Copy, Measure, Raise/Lower, Remove (no Open its card)", ["Menu_Measurefromhere", "Menu_Raise", "Menu_Lower", "Menu_Remove"].all(func(n): return n in rows) and not ("Menu_Openitscard" in rows) and mv._pop_node.find_children("Copy_3", "", true, false).size() == 1, rows)
+	# The UI audit #7 (the user's pick B, 2026-12-20): the row says "Over / under", not "Move it".
+	var rows_l: Array = mv._pop_node.find_children("*", "Label", true, false).map(func(l): return str(l.text)) if is_instance_valid(mv._pop_node) else []
+	ok("UI audit #7: the hold menu's row is Over / under: Raise | Lower", rows_l.has("Over / under") and not rows_l.has("Move it"), rows_l)
 	ok("menu: opened once, the hint is done", MapMenu.seen())
 	var n0: int = toks.size()
 	await _menu_tap(mv, "Copy_3")

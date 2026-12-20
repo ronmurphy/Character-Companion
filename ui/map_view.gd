@@ -4939,7 +4939,7 @@ func _swatches(tk: Dictionary) -> Control:
 
 func _frames(tk: Dictionary) -> Control:
 	var flab := K.L("Frame", t.fn, 12, t.text2)
-	flab.custom_minimum_size.x = 48 * K.S  # as wide as "Colour" above it in Token ▾ (they line up)
+	flab.custom_minimum_size.x = 48 * K.S  # as wide as "Colour" above it in Look ▾ (they line up)
 	var frames := K.HB(6, [K.center_v(flab)])
 	for fr in K.FRAMES:
 		var on: bool = fr == _token_frame(tk)
@@ -5009,7 +5009,7 @@ func _show_token_bar() -> void:
 			_canvas.queue_redraw())
 	# One card for every token (the user's pick, 2026-12-09: mockups/shots/app/dm-dock-plan.png and
 	# dm-turn-card.png): a monster's with its stat block, a player's from their sheet, a plain one's
-	# hit points. "Token ▾" by the name holds the look; × closes it.
+	# hit points. "Look ▾" by the name holds its colour and frame; × closes it.
 	var look := DmCard.look_button(self, tk, _look_parts.bind(tk))
 	var close := _chip(K.L("×", t.fb, 15, t.text2), func():
 		_sel = -1
@@ -5063,20 +5063,14 @@ func _card_scroll_to() -> void:
 
 # What "Token ▾" drops down (made fresh each time it opens): colour, a monster's frame, then
 # Raise, Lower and Remove.
+# The card's Look ▾ (ui/dm_card.gd look_button): colour and frame (the UI audit #7, the user's pick B,
+# 2026-12-20: Raise, Lower and Remove are the hold menu's, ui/map_menu.gd; they were in both).
 func _look_parts(tk: Dictionary) -> Array:
-	var raise_b := K.on_hold(_chip(K.L("Raise", t.fb, 13, t.text), _layer.bind(1)), _layer.bind(1, true))
-	var lower_b := K.on_hold(_chip(K.L("Lower", t.fb, 13, t.text), _layer.bind(-1)), _layer.bind(-1, true))
-	# Dimmed when it's already on top (or under) everything it touches (the user, 2026-12-07).
-	_layer_chips = [raise_b, lower_b]
-	_dim_layer_chips()
-	raise_b.tooltip_text = "Over the next token it overlaps (a hound at a giant's feet). Hold: to the very top"
-	lower_b.tooltip_text = "Under the next token it overlaps. Hold: to the very bottom"
-	var attack := _attack_chip(tk)
-	var remove := K.HB(6, ([attack] if attack != null else []) + [raise_b, lower_b,
-		_chip(K.L("Remove", t.fb, 13, t.danger), func(): remove_token(_sel))])
+	_layer_chips = []
 	# A token of no player (a monster): the DM picks its frame. A player's is their own choice.
 	var frames: Control = _frames(tk) if not tk.get("me", false) and str(tk.get("owner", "")) == "" else null
-	return [_swatches(tk), frames, remove]
+	var attack := _attack_chip(tk)  # the DM's own character's aim (a DM who plays a token too)
+	return [_swatches(tk), frames, attack]
 
 # A token with no stat block (a plain one, a picture with no SRD numbers): the app can't know its
 # hit points, so a heal or a hit had nothing to count from (the review, 2026-12-08). A stat block
@@ -5226,7 +5220,7 @@ var _card_tok := ""  # whose card is up: built again for the same one, it keeps 
 var _card_want := {}  # the scroll to put back once the new card is laid out: {keep, new}
 var _card_float := false
 var _card_drag := {}
-var _look_open := false  # "Token ▾" is down: a colour or frame picked closes it
+var _look_open := false  # "Look ▾" is down: a colour or frame picked closes it
 
 func _look_done() -> void:
 	if _look_open:
