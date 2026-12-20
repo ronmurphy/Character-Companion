@@ -472,16 +472,18 @@ static func broken_by(ch: Dictionary, what: String) -> Array:
 # ---------- what they do while on ----------
 
 # Their modifiers, as items' (core/engine.gd active_modifiers): speeds, senses, AC, resistances,
-# Strength set by a giant's potion.
-static func mods(ch: Dictionary) -> Array:
+# Strength set by a giant's potion. worn false: the spells, potions and steed on you only, not the
+# items switched on (a Wild Shape beast's numbers: whether it wears them is the DM's call, SRD 5.1
+# and 5.2; Duet's SRD gaps, 2026-12-20, #11).
+static func mods(ch: Dictionary, worn := true) -> Array:
 	var out := []
 	var usable := {}
 	if records(ch).any(func(r): return str(r.get("kind", "")) == "switch"):
 		for w in switches(ch):
 			usable[str(w.id)] = true
 	for r in records(ch):
-		if str(r.get("kind", "")) == "switch" and not usable.has(str(r.get("id", ""))):
-			continue  # its item put away, unattuned or gone
+		if str(r.get("kind", "")) == "switch" and not (worn and usable.has(str(r.get("id", "")))):
+			continue  # its item put away, unattuned or gone (or not asked for)
 		var e := entry_of(ch, r)
 		var rows: Array = (e.get("mods", []) as Array).duplicate()
 		if str(r.get("pick", "")) != "":

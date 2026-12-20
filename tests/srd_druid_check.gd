@@ -1,5 +1,6 @@
 # Wild Shape by the free rules (Duet's SRD gaps, 2026-12-20, docs/srd-gaps-2026-12-20.md): no shape
-# with no use left (#10); the beast of the shape's own year (#25). Each part fails without its fix.
+# with no use left (#10); the beast of the shape's own year (#25); what's on you (Barkskin, Haste,
+# Exhaustion…) counts on the beast's AC and speeds (#11). Each part fails without its fix.
 # Needs no character: they're built here.
 # Run through tests/all.sh (srd_druid), in its own HOME.
 extends SceneTree
@@ -8,6 +9,7 @@ const Play := preload("res://core/play.gd")
 const Rules := preload("res://core/engine.gd")
 const Themes := preload("res://ui/themes.gd")
 const U := preload("res://core/util.gd")
+const ItemPlay := preload("res://core/item_play.gd")
 
 var fails := 0
 
@@ -62,6 +64,7 @@ func _tap_text(n: Node, text: String) -> void:
 func _run() -> void:
 	await _uses()
 	_year()
+	_ac_speed()
 	print("srd_druid: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -127,3 +130,69 @@ func _year() -> void:
 	var w14 := _druid("2014", 2)
 	Play.take_shape(w14, "wolf", "Wolf", 11)
 	ok("#25 a 2014 druid as a Wolf: still the 2014 wolf's STR 12", ab.call(w14) == [12, 15, 12], ab.call(w14))
+
+# A spell on you, as a caster's buff leaves it (core/item_play.gd add_spell).
+static func _spell(ch: Dictionary, name: String) -> void:
+	ItemPlay.add_spell(ch, {"name": name, "level": 2, "by": "Sela", "from": "dev-sela", "conc": name, "rounds": 0, "hours": 1.0})
+
+static func _ac(ch: Dictionary) -> int:
+	return int(Rules.compute(ch).armorClass.total)
+
+static func _speeds(ch: Dictionary) -> Dictionary:
+	var out := {}
+	for x in Rules.compute(ch).speeds:
+		out[str(x.type)] = int(x.value)
+	return out
+
+# --- #11: the beast's AC and speeds keep what's on you (spells, potions, Exhaustion), not the worn
+# items (the DM's call). SRD 5.1 Barkskin: "AC can't be less than 16"; SRD 5.2: "17 if it's lower" ---
+func _ac_speed() -> void:
+	var bark14 := _druid("2014", 4)
+	Play.take_shape(bark14, "wolf", "Wolf", 11)
+	ok("(test) the 2014 wolf: AC 13, walk 40", _ac(bark14) == 13 and _speeds(bark14) == {"walk": 40}, [_ac(bark14), _speeds(bark14)])
+	_spell(bark14, "Barkskin")
+	var parts: Array = Rules.compute(bark14).armorClass.parts
+	ok("#11 2014 Barkskin, then a Wolf: AC 16, said why", _ac(bark14) == 16 and parts.any(func(p): return str(p.label) == "Barkskin: at least 16"), parts)
+	var bark24 := _druid("2024", 4)
+	_spell(bark24, "Barkskin")
+	Play.take_shape(bark24, "wolf", "Wolf", 11)
+	ok("#11 2024 Barkskin, a Wolf (AC 12): 17", _ac(bark24) == 17, _ac(bark24))
+	var bear := _druid("2014", 4)
+	Play.take_shape(bear, "black-bear", "Black Bear", 19)
+	_spell(bear, "Shield of Faith")
+	ok("#11 Shield of Faith on the Black Bear (AC 11): 13", _ac(bear) == 13, Rules.compute(bear).armorClass)
+	_spell(bear, "Shield")
+	ok("#11 …and Shield: 18", _ac(bear) == 18, _ac(bear))
+	var fast := _druid("2014", 4)
+	Play.take_shape(fast, "wolf", "Wolf", 11)
+	_spell(fast, "Haste")
+	ok("#11 Haste on the Wolf: AC 15, walk 80", _ac(fast) == 15 and _speeds(fast) == {"walk": 80}, [_ac(fast), _speeds(fast)])
+	var far := _druid("2014", 4)
+	Play.take_shape(far, "black-bear", "Black Bear", 19)
+	_spell(far, "Longstrider")
+	ok("#11 Longstrider on the Black Bear: walk 50, climb 30", _speeds(far) == {"walk": 50, "climb": 30}, _speeds(far))
+	_spell(far, "Fly")
+	ok("#11 …and Fly: a flying speed of 60", int(_speeds(far).get("fly", 0)) == 60, _speeds(far))
+	var tired24 := _druid("2024", 4)
+	Play.take_shape(tired24, "wolf", "Wolf", 11)
+	Play.set_exhaustion(tired24, 2)
+	ok("#11 2024 Exhaustion 2 as a Wolf: walk 30 (−5 ft a level)", _speeds(tired24) == {"walk": 30}, _speeds(tired24))
+	var tired14 := _druid("2014", 4)
+	Play.take_shape(tired14, "black-bear", "Black Bear", 19)
+	Play.set_exhaustion(tired14, 2)
+	ok("#11 2014 Exhaustion 2 as a Black Bear: speed halved, walk 20, climb 15", _speeds(tired14) == {"walk": 20, "climb": 15}, _speeds(tired14))
+	ok("#11 …your own speed still halved too (30 → 15)", (func():
+		var me := _druid("2014", 4)
+		Play.set_exhaustion(me, 2)
+		return _speeds(me) == {"walk": 15}).call())
+	# Worn: the DM's call, so not counted (Boots of Speed switched on).
+	var boots := _druid("2014", 4)
+	var d: Dictionary = load("res://core/srd_items.gd").find("Boots of Speed", "2014")
+	d["equipped"] = true
+	d["attuned"] = true
+	var bid := Play.add_item(boots, d)
+	Play.set_attuned(boots, bid, true)
+	ItemPlay.set_switch(boots, Play.item(boots, bid), true)
+	ok("(test) Boots of Speed on: your walk 60", _speeds(boots) == {"walk": 60}, _speeds(boots))
+	Play.take_shape(boots, "wolf", "Wolf", 11)
+	ok("#11 …as a Wolf: 40, the boots not counted (worn by the beast is the DM's call)", _speeds(boots) == {"walk": 40}, _speeds(boots))

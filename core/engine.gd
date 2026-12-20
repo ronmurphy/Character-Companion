@@ -85,6 +85,17 @@ static func exhaustion_of(ch: Dictionary) -> int:
 			return int(U.num(c.get("level")))
 	return 0
 
+# A speed after Exhaustion (Duet's SRD check, 2026-12-17): 2014 level 2, speed halved (level 5's 0 is
+# core/play.gd speed_zero); 2024, 5 ft. less a level (SRD 5.1 and 5.2). Your own and a beast's.
+static func _exhausted(ch: Dictionary, v: float) -> float:
+	var exh := exhaustion_of(ch)
+	if v > 0 and exh > 0:
+		if Edition.is_2024(ch):
+			return maxf(0.0, v - 5.0 * exh)
+		elif exh >= 2:
+			return floorf(v / 10.0) * 5.0  # half, in whole 5 ft. squares
+	return v
+
 # The rules year of the Wild Shape you're in: the one it was taken under (core/play.gd shape_rules:
 # the DM may change the table's mid-shape), else the sheet's own now.
 static func _shape_year(ch: Dictionary, shp: Dictionary) -> String:
@@ -354,14 +365,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 			if x.has("multiply", "speed-walking"):  # Boots of Speed, Haste: doubled (once, however many)
 				v *= 2.0
 			walk = v
-		# Exhaustion (Duet's SRD check, 2026-12-17): 2014 level 2, speed halved (level 5's 0 is
-		# core/play.gd speed_zero); 2024, 5 ft. less a level (SRD 5.1 and 5.2).
-		var exh := exhaustion_of(ch)
-		if v > 0 and exh > 0:
-			if Edition.is_2024(ch):
-				v = maxf(0.0, v - 5.0 * exh)
-			elif exh >= 2:
-				v = floorf(v / 10.0) * 5.0  # half, in whole 5 ft. squares
+		v = _exhausted(ch, v)
 		# What you carry (Duet's night list, 2026-12-20: shown on the Gear tab, never applied). The
 		# variant rule (2014's, or D&D Beyond's setting): encumbered −10 ft, heavily −20 ft. Over your
 		# capacity (both years: pushing or dragging more than it): 5 ft at most.
@@ -615,13 +619,37 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var bm: Dictionary = load("res://core/monsters.gd").stats(str(shp.key), _shape_year(ch, shp))
 		if not bm.is_empty():
 			var bname := str(bm.get("name", shp.get("name", "")))
+			# What's on you works on the beast too (Duet's SRD gaps, 2026-12-20, #11: its bare numbers threw
+			# away Barkskin's "can't be less than 16" (2014) / "17 if it's lower" (2024), Shield of Faith,
+			# Shield, Haste, Longstrider, Fly and Exhaustion): the spells, potions and steed in play
+			# (core/item_play.gd), worked out as yours above. Not the items: worn by the beast is the DM's call.
+			var bx := Ctx.new()
+			bx.mods = ItemPlay.mods(ch, false)
+			bx.abilities = abilities
 			var bac := int(U.num(bm.get("ac")))
-			armor_class = {"total": bac, "parts": [{"label": bname + " (Wild Shape)", "value": bac}]}
+			var bac_parts: Array = [{"label": bname + " (Wild Shape)", "value": bac}] + bx.bonus_parts(["armor-class"])
+			for m in bx.find("set", "minimum-armor-class"):
+				var now := int(total(bac_parts))
+				if int(bx.mval(m)) > now:
+					bac_parts.append({"label": "%s: at least %d" % [bx.src(m), int(bx.mval(m))], "value": int(bx.mval(m)) - now})
+			armor_class = {"total": int(total(bac_parts)), "parts": bac_parts}
 			var bsp: Dictionary = load("res://core/play.gd").beast_speeds(bm)
 			speeds = []
+			var bwalk := 0.0
 			for k in ["walk", "fly", "swim", "climb", "burrow"]:
-				if int(bsp.get(k, 0)) > 0:
-					speeds.append({"type": k, "value": int(bsp[k])})
+				var v := float(bsp.get(k, 0))
+				if k == "walk" and v > 0:
+					for m in bx.find("bonus", "speed") + bx.find("bonus", "speed-walking"):
+						v += bx.mval(m)
+				for m in bx.find("set", "innate-speed-" + SPEED_SET[k]):
+					v = maxf(v, bwalk if str(m.get("value")) == "walk" else U.num(m.get("value")))  # "walk": the beast's walking speed
+				if k == "walk":
+					if bx.has("multiply", "speed-walking"):
+						v *= 2.0
+					bwalk = v
+				v = _exhausted(ch, v)
+				if int(v) > 0:
+					speeds.append({"type": k, "value": int(v)})
 			attacks = []
 			for a in bm.get("actions", []):
 				if not (a is Dictionary and a.has("hit") and a.get("dmg") is Array and (a.dmg as Array).size() and a.dmg[0] is Dictionary):
