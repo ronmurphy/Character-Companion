@@ -5,7 +5,7 @@
 #     pain"), Measure from here, Raise / Lower, Remove.
 #   The DM, a square: Add a token here, Name the monsters (while some are "Bandit 5"), Measure from
 #     here, Point here; on a door's knob, Lock the door (or Unlock it).
-#   A player: Measure from here and Point here; on someone else's token, Attack it; by a door they
+#   A player: Measure from here and Point here (aiming is the token tap's chip); by a door they
 #     see, The door… (its card: a token standing in the doorway takes a tap on the door's outline).
 # The Ruler left the bar for it: the bar shows it only while measuring, to stop.
 extends RefCounted
@@ -54,21 +54,8 @@ static func open(mv, p: Vector2) -> void:
 		var mine: bool = tk.get("me", false)
 		if near_door >= 0:
 			v.add_child(_door_row(mv, near_door))
-		if not dm and not mine:
-			var j := i
-			var own: int = mv._my_token()
-			if own >= 0:
-				var already := str(tk.get("id", "")) != "" and str(mv._tokens()[own].get("target", "")) == str(tk.id)
-				# On your turn in a fight it aims and opens Attack with… (the turn strip's, ui/turn_ui.gd),
-				# that target set; otherwise it only marks it, for your next attack (the user's pick,
-				# 2026-12-11: Eri's "Attack it" on a goblin gave it a dot and nothing else).
-				var net = TableNet.running(mv.get_tree())
-				var go: bool = not already and net != null and net.is_my_turn()
-				v.add_child(row(mv, "Stop targeting it" if already else ("Attack it ›" if go else "Mark as target"), func():
-					mv.aim(mv._my_token(), -1 if already else j)
-					mv._show_token_bar()
-					if go:
-						mv.get_tree().call_group("cc_turn_ui", "attack_now"), t.text if already else t.danger, "pick what with" if go else ""))
+		# A player's aim at someone else's token: its tap's chip (Attack it ›, Target it, Stop
+		# targeting: ui/map_view.gd _attack_chip), not rows here too (the UI audit #5, 2026-12-20).
 		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(Vector2i(int(tk.c), int(tk.r)), str(tk.get("id", ""))), null, "ruler"))
 		if not dm and mine and at_table:
 			v.add_child(row(mv, "Point here", func(): mv.point(Vector2i(int(tk.c), int(tk.r))), null, "every screen"))

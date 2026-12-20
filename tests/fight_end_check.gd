@@ -440,6 +440,75 @@ func _run() -> void:
 	var i: int = mv._my_token()
 	eq("the map has Gwark", i >= 0, true)
 	if i >= 0:
+		# The UI audit #5 (the user's pick D, 2026-12-20: mockups/shots/app/ui-audit-05-aim.jpg): a tap on
+		# the goblin on my turn, "Attack it ›" (aimed, then Attack with…); not my turn, "Target it" /
+		# "Stop targeting"; the strip's Attack › with nobody targeted, "Tap who you're attacking" on the
+		# map; the hold menu has no aiming rows for a player.
+		var ui5 = load("res://ui/turn_ui.gd").new()
+		root.add_child(ui5)
+		ui5.set_character(ch, "obsidian")
+		ui5.active = true
+		ui5.net = net
+		await frames(3)
+		var me5: Dictionary = mv._tokens()[i]
+		me5["target"] = ""
+		mv._sel = mv._token_index("g1")
+		mv._show_token_bar()
+		await frames(2)
+		var ai = mv.find_child("AttackIt", true, false)
+		eq("UI audit #5: my turn, the goblin tapped: Attack it ›, no Target it", [net.is_my_turn(), ai != null, mv.find_child("TargetIt", true, false) == null], [true, true, true])
+		if ai != null:
+			_tap(ai)
+		await frames(3)
+		eq("UI audit #5: Attack it ›: aimed at it, Attack with… open", [str(me5.get("target", "")), _texts(ui5).has("Attack with…")], ["g1", true])
+		ui5._close_pop()
+		var cur5 := str(f.cur)
+		f.cur = "g1"  # not my turn
+		mv._sel = mv._token_index("g1")
+		mv._show_token_bar()
+		await frames(2)
+		eq("UI audit #5: not my turn, my target: Stop targeting only", [mv.find_child("StopTargeting", true, false) != null, mv.find_child("AttackIt", true, false) == null, mv.find_child("TargetIt", true, false) == null], [true, true, true])
+		_tap(mv.find_child("StopTargeting", true, false))
+		await frames(2)
+		eq("UI audit #5: Stop targeting: no target, and Target it now", [str(me5.get("target", "")), mv.find_child("TargetIt", true, false) != null], ["", true])
+		_tap(mv.find_child("TargetIt", true, false))
+		await frames(2)
+		eq("UI audit #5: Target it: aimed, no Attack with…", [str(me5.get("target", "")), _texts(ui5).has("Attack with…")], ["g1", false])
+		f.cur = cur5
+		var MapMenu = load("res://ui/map_menu.gd")
+		MapMenu.open(mv, mv._token_pos(mv._token_index("g1"), mv._tokens()[mv._token_index("g1")], {}))
+		await frames(2)
+		var menu5: Array = _texts(mv.find_child("MapMenu", true, false))
+		eq("UI audit #5: the hold menu on the goblin: no Attack it ›, Mark as target, Stop targeting it", [menu5.has("Measure from here"), menu5.any(func(x): return x in ["Attack it ›", "Mark as target", "Stop targeting it"])], [true, false])
+		mv._close_pop()
+		# The strip's Attack › with nobody targeted: one monster up (Goblin 3 is at 0 HP), aimed at it.
+		ui5._map = mv
+		ui5._on_map = true
+		me5["target"] = ""
+		ui5._attack_from_strip()
+		await frames(3)
+		var asked := func() -> bool: return is_instance_valid(mv._note_node) and not mv._note_node.is_queued_for_deletion() and _texts(mv._note_node).has("Tap who you're attacking")
+		eq("UI audit #5: Attack ›, one goblin up: aimed at it, Attack with… open, no question", [str(me5.get("target", "")), _texts(ui5).has("Attack with…"), asked.call()], ["g1", true, false])
+		ui5._close_pop()
+		# Two up: "Tap who you're attacking", a tap on Goblin 3 aims and opens it.
+		var g3: Dictionary = mv._tokens()[mv._token_index("g3")]
+		g3["hp"] = 7
+		me5["target"] = ""
+		ui5._attack_from_strip()
+		await frames(3)
+		var note5 = mv._note_node
+		eq("UI audit #5: Attack ›, two goblins: Tap who you're attacking, From a list", [asked.call(), _texts(note5).has("From a list"), _texts(ui5).has("Attack with…")], [true, true, false])
+		mv._sel = mv._token_index("g3")
+		mv._show_token_bar()
+		await frames(3)
+		eq("UI audit #5: a tap on Goblin 3: aimed at it, Attack with… open, the words gone", [str(me5.get("target", "")), _texts(ui5).has("Attack with…"), not is_instance_valid(note5) or note5.is_queued_for_deletion()], ["g3", true, true])
+		ui5._close_pop()
+		g3["hp"] = 0
+		me5["target"] = ""
+		mv._sel = -1
+		mv._show_token_bar()
+		ui5.queue_free()
+		await frames(2)
 		net.start_jump("Misty Step", 30)
 		var tk: Dictionary = mv._tokens()[i]
 		var from := Vector2i(int(tk.c), int(tk.r))

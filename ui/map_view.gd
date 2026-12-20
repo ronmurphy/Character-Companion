@@ -4975,6 +4975,8 @@ func _show_token_bar() -> void:
 	var tk: Dictionary = _tokens()[_sel]
 	if not _runs_tokens(current()):
 		# The DM names and colours the table's tokens; a player taps someone else's to attack it.
+		if _took_pick(_sel):
+			return
 		var chip := _attack_chip(tk)
 		if chip != null:
 			_place_card(K.HB(10, [K.center_v(K.L(str(tk.get("name", "")), t.fb, 15, t.text)), chip]))
@@ -5104,8 +5106,12 @@ func _plain_hp_row(tk: Dictionary) -> Control:
 		K.center_v(DmCard._round(self, "−", t.danger, func(): change.call(-1))), K.center_v(DmCard._round(self, "+", t.success, func(): change.call(1))),
 		K.center_v(pick)])
 
-# "Attack Goblin 2" on someone else's token when you have a token of your own here; "Stop
-# attacking" when it's already your target.
+# Someone else's token, tapped (the UI audit #5, the user's pick D, 2026-12-20: mockups/shots/app/
+# ui-audit-05-aim.jpg): on your turn in a fight "Attack it ›" (aimed at it, then Attack with…, as
+# the turn strip's Attack ›), with "Stop targeting" beside it when it's your target already; any
+# other time "Target it" / "Stop targeting" (a dot in your colour on it, for everyone: your next
+# attack's). Before, "Attack it" only aimed, even on your turn (the user, 2026-12-09: "should this
+# initiate a fight?"), and the hold menu had three more names for it.
 func _attack_chip(tk: Dictionary) -> Control:
 	var mine := _my_token()
 	if mine < 0 or tk.get("me", false) or tk.has("of"):  # of: a player's summoned weapon, nobody's target
@@ -5116,11 +5122,90 @@ func _attack_chip(tk: Dictionary) -> Control:
 		return null  # fighting in another room's fight (the party split)
 	var already := str(tk.get("id", "")) != "" and str(toks[mine].get("target", "")) == str(tk.id)
 	var j := _sel
-	var c := _chip(K.L("Stop attacking" if already else "Attack it", t.fb, 13, t.text if already else t.danger), func():
-		aim(_my_token(), -1 if already else j)
+	var stop := _chip(K.L("Stop targeting", t.fb, 13, t.text), func():
+		aim(_my_token(), -1)
 		_show_token_bar())
+	stop.name = "StopTargeting"
+	stop.tooltip_text = "Your token aims at nobody: its dot comes off"
+	if netm != null and netm.is_my_turn():
+		var go := _chip(K.L("Attack it ›", t.fb, 13, t.bg.fill2), func():
+			if not already:
+				aim(_my_token(), j)
+			_sel = -1
+			_show_token_bar()
+			get_tree().call_group("cc_turn_ui", "attack_now"), true)
+		go.name = "AttackIt"
+		go.tooltip_text = "Aim at it, then pick what with"
+		return K.HB(6, [go, stop]) if already else go
+	if already:
+		return stop
+	var c := _chip(K.L("Target it", t.fb, 13, t.danger), func():
+		aim(_my_token(), j)
+		_show_token_bar())
+	c.name = "TargetIt"
 	c.tooltip_text = "Your token aims at this one: a dot in your colour on it, for everyone"
 	return c
+
+# The turn strip's Attack › with nobody targeted (ui/turn_ui.gd _attack_from_strip, the UI audit #5:
+# the user's idea, 2026-12-09, "a attack button when in combat > choose / tap a map enemy … then
+# show the attack or spell options"): words on the map, "Tap who you're attacking", with From a list
+# (list(): Attack with…, which asks who); a tap on someone aims at them, then then() (Attack with…
+# aimed). One monster only: aimed at it straight away. False with nobody here to attack.
+var _pick_who := {}
+func ask_who_on_map(then: Callable, list: Callable) -> bool:
+	var mine := _my_token()
+	if mine < 0 or not is_visible_in_tree():
+		return false
+	var toks := _tokens()
+	var who := []
+	var monsters := []
+	for k in toks.size():
+		if _can_aim(k):
+			who.append(k)
+			var x: Dictionary = toks[k]
+			if not x.get("me", false) and str(x.get("owner", "")) == "" and not (x.has("hp") and int(x.hp) <= 0):
+				monsters.append(k)
+	if who.is_empty():
+		return false
+	if monsters.size() == 1:
+		aim(mine, int(monsters[0]))
+		then.call()
+		return true
+	# Only a new tap answers it: a card left open (the map makes it again on many changes) doesn't.
+	_sel = -1
+	_show_token_bar()
+	_pick_who = {"then": then, "until": Time.get_ticks_msec() + 20000}
+	map_note("Tap who you're attacking", func():
+		_pick_who = {}
+		list.call(), 20.0, "From a list")
+	return true
+
+# Token k can be aimed at by mine: not mine, not a summoned weapon, here, not in another fight.
+func _can_aim(k: int) -> bool:
+	var mine := _my_token()
+	var toks := _tokens()
+	if mine < 0 or k < 0 or k >= toks.size() or k == mine or toks[k].get("me", false) or toks[k].has("of") or _bench().has(k):
+		return false
+	var netm = TableNet.running(get_tree()) if is_inside_tree() else null
+	return not (netm != null and netm.elsewhere_ids(str(toks[mine].get("id", ""))).has(str(toks[k].get("id", ""))))
+
+# A tap while "Tap who you're attacking" is up: aimed at them, and Attack with… (ui/turn_ui.gd).
+func _took_pick(k: int) -> bool:
+	if _pick_who.is_empty() or Time.get_ticks_msec() > int(_pick_who.get("until", 0)) or not _can_aim(k):
+		return false
+	var netm = TableNet.running(get_tree()) if is_inside_tree() else null
+	if netm == null or not netm.is_my_turn():
+		_pick_who = {}  # the turn went on: a tap is an ordinary tap again
+		return false
+	var then: Callable = _pick_who.then
+	_pick_who = {}
+	if is_instance_valid(_note_node):
+		_note_node.queue_free()
+	aim(_my_token(), k)
+	_sel = -1
+	_show_token_bar()
+	then.call()
+	return true
 
 # The card at the bottom, in the middle of the map that shows: beside a floating sheet, not under it.
 var _card_node: Control

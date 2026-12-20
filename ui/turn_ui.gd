@@ -1555,7 +1555,7 @@ func _action_list() -> void:
 		_close_pop()
 		if what == "Dodge":
 			get_tree().call_group("cc_sheets", "outside_hit", 0)  # its chip on the sheet's status row
-	flow.add_child(_dim(_chip("Attack ›", _attack_list, true, 14), "attack"))
+	flow.add_child(_dim(_chip("Attack ›", _attack_from_strip, true, 14), "attack"))
 	flow.add_child(_dim(_chip("Cast a spell ›", _spell_list.bind("action"), true, 14), "cast"))
 	_grapple_chips(flow)
 	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search"]:
@@ -2850,11 +2850,21 @@ static func pick_sheet(tree: SceneTree, c: Dictionary):
 			return sh
 	return mine[0] if mine.size() else any
 
-# The map's hold menu on someone else's token, your turn: "Attack it ›" (ui/map_menu.gd) aimed at
+# A tap on someone else's token, your turn: "Attack it ›" (ui/map_view.gd _attack_chip) aimed at
 # it, and this opens Attack with… with it as the target.
 func attack_now() -> void:
 	if net != null and net.is_my_turn() and not ch.is_empty():
 		_attack_list()
+
+# The strip's Attack › (the UI audit #5, the user's pick D, 2026-12-20: their idea, 2026-12-09):
+# nobody targeted and the map in view: "Tap who you're attacking" on it (ui/map_view.gd
+# ask_who_on_map), then Attack with… aimed at them. A target already, or no map in view (a phone
+# held upright): Attack with… at once, as before (an attack in it asks who).
+func _attack_from_strip() -> void:
+	if net != null and net.my_target().is_empty() and _on_map and _map != null and is_instance_valid(_map) \
+			and _map.has_method("ask_who_on_map") and _map.ask_who_on_map(attack_now, _attack_list):
+		return
+	_attack_list()
 
 # "Attack with…": the sheet's attacks; a tap asks who (ui/target_pick.gd), then rolls.
 const HASTE_WEAPON := "Haste's attack is one weapon attack, not a spell."
