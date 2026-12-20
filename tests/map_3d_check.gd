@@ -734,26 +734,26 @@ func _run() -> void:
 	eq("closed Secret Stone door stays tappable for DM but disguised as flush wall for players until opened",
 		[dm_sees_secret, player_closed_doors, player_open_doors], [true, 0, 1])
 
-	# 2D DmStrip compact WallArtBar tags newly drawn rooms & preserves wall texture when split by a door!
+	# The UI audit's #15 (pick B, 2026-12-20): Tools draws in 2D, where no 3D look shows, so it has no
+	# look chip; a room drawn takes the map's look. A door cut into a room's marble walls (its hold
+	# menu's Apply to the room, or an older map's) keeps both halves marble.
 	mv.set_view_mode("2d")
 	await frames(2)
 	load("res://ui/dm_strip.gd").toggle(mv)
 	mv.walls_edit.pick("box")
 	await frames(2)
-	var art_tog: Control = mv.walls_edit.find_child("WallArtToggle", true, false)
-	ok("2D DmStrip shows compact 3D wall art preset chip while Box tool is picked", art_tog != null)
-	_press(art_tog)
-	await frames(2)
-	var pick_marble: Control = mv.walls_edit.find_child("DrawArt_marble", true, false)
-	_press(pick_marble)
-	await frames(2)
+	ok("UI audit #15: Tools' Box tool: no 3D look chip", mv.walls_edit.find_child("WallArtToggle", true, false) == null and mv.walls_edit.find_child("WallArtBar", true, false) == null)
 	mv.walls_edit._room(Walls.box_pts(Vector2(2, 9), Vector2(6, 11)))
 	var new_rm_id := str(rec.rooms[-1].id)
+	var drawn: Array = rec.walls.filter(func(w): return str(w.get("room", "")) == new_rm_id)
+	ok("UI audit #15: a room drawn in Tools takes the map's look", drawn.size() == 4 and drawn.all(func(w): return Walls.seg_tex(w) == "") and Walls.room_wall_tex(rec.rooms[-1]) == "")
+	for w in drawn:
+		w["tex"] = "marble"
 	var marble_walls: Array = rec.walls.filter(func(w): return str(w.get("room", "")) == new_rm_id and Walls.seg_tex(w) == "marble")
 	Walls.put_door(rec.walls, PackedVector2Array([Vector2(4.0, 11.0)]), "door", true, "grate")
 	var split_marble: Array = rec.walls.filter(func(w): return str(w.get("room", "")) == new_rm_id and str(w.get("k", "")) == "wall" and Walls.seg_tex(w) == "marble")
 	var split_grate: Array = rec.walls.filter(func(w): return str(w.get("room", "")) == new_rm_id and str(w.get("k", "")) == "door" and Walls.seg_tex(w) == "grate")
-	eq("2D DmStrip tags drawn room walls with Marble and preserves Marble on split halves when Grate door is cut",
+	eq("a Grate door cut into Marble walls: both halves stay Marble",
 		[marble_walls.size(), split_marble.size(), split_grate.size()], [4, 5, 1])
 	load("res://ui/dm_strip.gd").toggle(mv)
 	mv.set_view_mode("iso")
