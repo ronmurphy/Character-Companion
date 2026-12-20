@@ -16,7 +16,7 @@ const DmDock := preload("res://ui/dm_dock.gd")
 # so Send a note itself is in •••. Call a save and Hurt / heal in Play and the fight (the UI audit #6,
 # the user's pick B, 2026-12-20: before, in the table menu under other names).
 const ON := {
-	"prep": ["+ Token", "Tools", "Loot", "NPCs", "Fit", "Ask"],
+	"prep": ["+ Token", "Tools", "Loot", "NPCs", "Ask"],  # Fit: round, under + and − (the UI audit #14)
 	"play": ["+ Token", "Tools", "Moves", "Fight!", "Call a save", "Hurt / heal", "All targets", "History", "Notes", "Rewards", "Ask"],
 	"fight": ["+ Token", "Tools", "All targets", "Fight!", "Call a save", "Hurt / heal", "History", "Rewards", "Notes", "Ask"],
 }

@@ -179,7 +179,7 @@ func _run() -> void:
 	ok("a narrow phone on its side: •••, and the bar fits", "•••" in names and _fits(mv), [names, mv._bar.get_child(0).get_combined_minimum_size().x, mv.size.x])
 	ok("narrow: the date without its year", names.any(func(n): return n.begins_with("12-10 ")), names)
 	ok("narrow: the back button, the map and the table stay", "‹" in names and names.any(func(n): return n.begins_with("Hosting")), names)
-	ok("narrow: the DM's buttons go first", not ("All targets" in names) and ("Fit" in names), names)
+	ok("narrow: the DM's buttons go first", not ("All targets" in names) and not ("Fit" in names) and mv.find_child("ZoomFit", true, false) != null, names)
 	ok("still one bar", _bars(mv) == 1, _bars(mv))
 	var dots: Control = _chip_of(mv._bar.find_children("*", "Label", true, false).filter(func(l): return l.text == "•••")[0])
 	_tap(dots)

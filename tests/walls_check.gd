@@ -762,6 +762,18 @@ func _run() -> void:
 		await frames(2)
 	eq("+ zooms in, − back out, the buttons at the right edge", [z_ok, s1 > s0 * 1.2, absf(zmv._scale - s0) < 0.001,
 		z_ok and zin.get_global_rect().end.x > 1100.0], [true, true, true, true])
+	# Fit, round, under + and − (the UI audit #14, the user's pick B, 2026-12-20: it was a bar chip,
+	# far from them): a tap after a zoom puts the whole map back; it's off the bar and out of •••.
+	var zfit: Control = zmv.find_child("ZoomFit", true, false)
+	if z_ok:
+		_tapc(zin)
+		await frames(2)
+	if zfit != null:
+		_tapc(zfit)
+		await frames(2)
+	eq("UI audit #14: a round Fit under − puts the whole map back; not on the bar", [zfit != null and zfit.visible and zout != null and zfit.global_position.y > zout.global_position.y,
+		absf(zmv._scale - s0) < 0.001, zmv._bar.find_children("*", "Label", true, false).any(func(l): return l.text == "Fit"), "Fit" in zmv.LEAVE],
+		[true, true, false, false])
 	# On a tablet too, for the DM and the players (the user, 2026-12-14); a phone pinches.
 	eq("+ and −: a computer and a tablet, not a phone", [zmv.zoom_wanted(false, false), zmv.zoom_wanted(true, true), zmv.zoom_wanted(true, false)], [true, true, false])
 	# A player's floating sheet down the right (ui/table.gd sets avoid): + and − beside it, not under.

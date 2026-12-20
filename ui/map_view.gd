@@ -474,6 +474,8 @@ func _min_scale() -> float:
 # and tablets, for the DM and the players (the user, 2026-12-14: on the tablet the players had none,
 # "it needs to be on both sides"); a phone pinches, its map has no room to spare: two round buttons
 # at the middle of the map's right edge, beside the DM's column when it's docked there.
+# Fit is a third under them (the UI audit #14, the user's pick B, 2026-12-20: it was a bar chip, on
+# the rail only in Prep): everywhere, alone on a phone and in 3D (the 3D view's pad has + and −).
 var _zoom_box: Control
 static var _tablet_is := -1  # U.is_tablet, asked once
 
@@ -481,28 +483,34 @@ static func zoom_wanted(mobile: bool, tablet: bool) -> bool:
 	return not mobile or tablet
 
 func _place_zoom() -> void:
+	var pm := true  # + and −
 	if not OS.has_feature("zoom_btns") and OS.has_feature("mobile"):
 		if _tablet_is < 0:
 			_tablet_is = 1 if U.is_tablet() else 0
-		if not zoom_wanted(true, _tablet_is == 1):
-			return
+		pm = zoom_wanted(true, _tablet_is == 1)
 	if not is_instance_valid(_zoom_box):
 		_zoom_box = K.VB(6)
 		_zoom_box.name = "ZoomButtons"
-		for z in [["+", 1.25], ["−", 1.0 / 1.25]]:
+		for z in [["+", 1.25], ["−", 1.0 / 1.25], ["Fit", 0.0]]:
 			var f: float = z[1]
 			var b := K.P({"fill": Color(t.bg.fill2, 0.92), "radius": 18, "border": Color(t.accent, 0.55), "bw": 1.2},
-				K.L(str(z[0]), t.fb, 20, t.text, HORIZONTAL_ALIGNMENT_CENTER), [0, 0, 0, 0])
+				K.L(str(z[0]), t.fb, 20 if f > 0.0 else 12, t.text, HORIZONTAL_ALIGNMENT_CENTER), [0, 0, 0, 0])
 			b.custom_minimum_size = Vector2(36, 36) * K.S
-			b.tooltip_text = "Zoom in" if f > 1.0 else "Zoom out"
-			b.name = "ZoomIn" if f > 1.0 else "ZoomOut"
-			K.on_tap(b, func():
-				var a := _view_area()
-				_zoom(f, a.get_center()))
+			b.tooltip_text = "Zoom in" if f > 1.0 else ("Zoom out" if f > 0.0 else "The whole map on the screen")
+			b.name = "ZoomIn" if f > 1.0 else ("ZoomOut" if f > 0.0 else "ZoomFit")
+			if f > 0.0:
+				K.on_tap(b, func():
+					var a := _view_area()
+					_zoom(f, a.get_center()))
+			else:
+				K.on_tap(b, fit_all)
 			b.mouse_filter = Control.MOUSE_FILTER_STOP
 			_zoom_box.add_child(b)
 		add_child(_zoom_box)
-	_zoom_box.visible = _tex != null and not is_3d()
+	var on3d := is_3d() and not current().is_empty()
+	for nm in ["ZoomIn", "ZoomOut"]:
+		(_zoom_box.get_node(nm) as Control).visible = pm and not on3d
+	_zoom_box.visible = _tex != null
 	var a := _view_area()
 	var sz := _zoom_box.get_combined_minimum_size()
 	_zoom_box.size = sz
@@ -511,6 +519,13 @@ func _place_zoom() -> void:
 	if avoid.size.x > 0 and Rect2(at, sz).intersects(avoid):
 		at.x = maxf(a.position.x, avoid.position.x - sz.x - 10 * K.S)
 	_zoom_box.position = at
+
+# The whole map on the screen, in 2D and in 3D (the round Fit under + and −).
+func fit_all() -> void:
+	_fit()
+	_canvas.queue_redraw()
+	if is_3d() and is_instance_valid(_view3d):
+		_view3d.fit_map(true)
 
 func _zoom(f: float, at: Vector2) -> void:
 	if _tex == null:
@@ -3204,7 +3219,7 @@ func _sync_view_mode() -> void:
 	if is_instance_valid(_fx_layer):
 		_fx_layer.visible = not on3d
 	if is_instance_valid(_zoom_box):
-		_zoom_box.visible = (_tex != null and not on3d)
+		_place_zoom()  # in 3D only Fit (the UI audit #14)
 	if on3d:
 		var v3 := _ensure_view3d()
 		if v3.view_mode != m:
@@ -3442,7 +3457,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
 const LEAVE := ["Call a save", "Hurt / heal", "Loot", "NPCs", "All targets", "Tools", "Notes", "Rewards", "View", "Ask", "Freeze", "Moves", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
-	"Fit", "Light", "Back to my token", "History", "Send a note", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
+	"Light", "Back to my token", "History", "Send a note", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
 
@@ -3572,12 +3587,6 @@ func _top_bar(rec: Dictionary) -> Control:
 			ru.name = "RulerStop"
 			ru.tooltip_text = "Stop measuring"
 			_item(items, ru, "Ruler", "stop measuring", stop_ruler, true)
-		var fit := func():
-			_fit()
-			_canvas.queue_redraw()
-			if is_3d() and is_instance_valid(_view3d):
-				_view3d.fit_map(true)
-		_item(items, _chip(K.L("Fit", t.fb, 13, t.text2), fit), "Fit", "the whole map on the screen", fit)
 		var on3 := is_3d()
 		var vcol: Color = t.bg.fill2 if on3 else t.text
 		var vc := _chip(K.HB(5, [K.L(_view_label_short(), t.fb, 13, vcol), K.center_v(K.icon("chevron_down", t.bg.fill2 if on3 else t.accent, 10))]), _view_pop, on3)

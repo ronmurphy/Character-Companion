@@ -176,14 +176,15 @@ func _initialize() -> void:
 	ok("1c. Notes on the rail with the envelope; Send a note in •••", nc != null and nc.find_children("*", "Control", true, false).size() >= 2 and "Send a note" in _more(mv)
 		and _rail(mv).find_child("Envelope", true, false) == null, [nc, _more(mv)])
 	rail = _rail(mv)
-	ok("1. + Token and Tools on it too (monsters mid-fight, the fog room by room); Fit in •••", _said(rail, "+ Token") and rail.find_child("WallsChip", true, false) != null and "Fit" in _more(mv), _more(mv))
+	ok("1. + Token and Tools on it too (monsters mid-fight, the fog room by room); Fit round, under + and − (the UI audit #14)", _said(rail, "+ Token") and rail.find_child("WallsChip", true, false) != null
+		and not ("Fit" in _more(mv)), _more(mv))
 	ok("1. the rail sits under the bar, down the left", rail != null and rail.position.x < 40 and rail.position.y >= mv._bar.size.y, rail.position if rail else null)
 
 	# ---- 2. Prep: setting up's ----
 	tap(mv._bar.find_child("RailSwitch", true, false))
 	await _frames()
 	rail = _rail(mv)
-	ok("2. Prep: + Token, Tools and Fit on the rail, Turns gone from it", rail != null and _said(rail, "+ Token") and _said(rail, "Fit") and rail.find_child("WallsChip", true, false) != null
+	ok("2. Prep: + Token, Tools and Loot on the rail (Fit is round now), Turns gone from it", rail != null and _said(rail, "+ Token") and _said(rail, "Loot") and not _said(rail, "Fit") and rail.find_child("WallsChip", true, false) != null
 		and rail.find_child("TurnsChip", true, false) == null, rail != null)
 	ok("2. …Moves and History in •••", "Moves" in _more(mv) and "History" in _more(mv), _more(mv))
 	ok("2. …and it's kept (the next time: Prep)", DmRail.mode(net) == "prep")
@@ -200,7 +201,7 @@ func _initialize() -> void:
 	ok("3. …the DM's column (its turn order) right of the rail", col.size.x > 0 and rail != null and col.position.x >= mv.rail_rect().end.x, [col, mv.rail_rect()])
 	net._fight_apply(me, {"op": "end"})
 	await _frames()
-	ok("3. the fight over: back to Prep, as the switch was", _rail(mv) != null and _said(_rail(mv), "Fit") and mv._bar.find_child("RailSwitch", true, false) != null)
+	ok("3. the fight over: back to Prep, as the switch was", _rail(mv) != null and _said(_rail(mv), "Loot") and mv._bar.find_child("RailSwitch", true, false) != null)
 
 	# ---- 4. a phone, or a short window: the bar as before ----
 	DmRail.set_mode("play")

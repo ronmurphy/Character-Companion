@@ -179,6 +179,17 @@ func _run() -> void:
 	var v3 = mv._view3d
 	eq("switched to 3D Iso: 2D canvas hidden, MapView3D visible", [mv.view_mode(), mv.is_3d(), mv._canvas.visible, v3.visible], ["iso", true, false, true])
 	ok("floor mesh uses loaded map texture", v3._floor_mi != null and v3._floor_mi.visible and mv._tex != null)
+	# The UI audit #14 (the user's pick B, 2026-12-20): in 3D the round Fit stays at the map's edge,
+	# over the 3D view (+ and − hide: the camera pad has its own); a tap frames the whole map.
+	var zfit: Control = mv.find_child("ZoomFit", true, false)
+	var zin: Control = mv.find_child("ZoomIn", true, false)
+	ok("UI audit #14: in 3D the round Fit shows, over the 3D view; + and − hide", zfit != null and zfit.is_visible_in_tree() and zin != null and not zin.is_visible_in_tree()
+		and mv._zoom_box.get_index() > v3.get_index())
+	v3.cam_dist = 66.0
+	if zfit != null:
+		_press(zfit)
+	await frames(2)
+	ok("UI audit #14: …its tap frames the whole map in 3D", v3.cam_dist < 60.0, str(v3.cam_dist))
 	# The floor in tiles, so each gets only the torch lights that reach it (Christmas, 2026-12-19:
 	# one plane held 3D Iso at 45 fps): more than one, one material, together the whole map, their
 	# picture's coordinates running on from tile to tile (tests/render_floor_tiles.gd compares the look).
