@@ -446,6 +446,10 @@ says "no damage dice on the sheet for <weapon>", and a flat number (a Blowgun's 
   pad; History says why). Restrained starts DEX saves at disadvantage. Bless's d4 counts on every
   save. Concentration is saved for each hit. At 0 HP, damage all taken by temporary HP is still a
   failed death save. Resistance, then vulnerability: both count.
+- **Bardic Inspiration** is held on the ally's sheet (`Play.inspired`: the die, the bard, the bard's
+  year; one at a time; 10 minutes in 2014, an hour in 2024, by the clock; a rest ends it). After their
+  next attack, check, save or initiative roll, "+ d8 Inspiration" is asked before the roll goes on
+  (`sheet.gd _inspire_offer`, the DM's save card `save_ask.gd _inspire`, the turn order's initiative).
 - **Initiative:** 2014 Jack of All Trades adds half proficiency; 2024 Incapacitated gives
   disadvantage; real dice take the same minus and advantage as the app's roll.
 - **Attacks:** a spell attack's natural 20 doubles its dice and goes to the DM as a critical.

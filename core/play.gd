@@ -711,6 +711,7 @@ const ONE_ON_SHORT_2024 := ["Channel Divinity", "Wild Shape", "Second Wind", "Ra
 # Short rest: pact slots and short-rest uses come back. Returns what items regained.
 static func short_rest(ch: Dictionary) -> Array:
 	_state(ch).erase("healSpent")  # a DM's Undo of a heal from before gives nothing back (core/table_net.gd heal_spent)
+	drop_inspired(ch)  # a bard's die lasts 10 minutes (2014) or an hour (2024): a rest is longer
 	Effects.rest(ch, false)
 	ItemPlay.rest(ch, false)  # what lasts an hour or less, and the switches
 	_rest_conc(ch, false)
@@ -729,6 +730,7 @@ static func short_rest(ch: Dictionary) -> Array:
 # (at least one), largest dice first. Temporary HP and death saves are cleared.
 static func long_rest(ch: Dictionary) -> Array:
 	_state(ch).erase("healSpent")
+	drop_inspired(ch)  # a bard's die (inspired)
 	Effects.rest(ch, true)
 	ItemPlay.rest(ch, true)
 	ItemSpells.rest(ch)  # once a dawn: back
@@ -1480,6 +1482,41 @@ static func inspiration(ch: Dictionary) -> bool:
 
 static func set_inspiration(ch: Dictionary, on: bool) -> void:
 	_state(ch)["inspiration"] = on
+
+# A bard's Bardic Inspiration die, held on this sheet (Duet's SRD gaps, 2026-12-20, #8; the owner's
+# design): state.inspired = {die, from (the bard's name), rules (the bard's year), at (when it came,
+# by this device's clock)}. The bard's device sends it (ui/turn_ui.gd _bonus_go), this one keeps it
+# (core/table_net.gd _heal_in) and offers it after a d20 roll (ui/sheet.gd _inspire_offer,
+# ui/save_ask.gd). Both years: "A creature can have only one Bardic Inspiration die at a time", so
+# a new one replaces the old. SRD 5.1: once within the next 10 minutes; SRD 5.2: once within the
+# next hour. By the clock (no game clock yet); a rest ends it (an hour at least, longer than both).
+const INSPIRED_FOR := {"2014": 600, "2024": 3600}
+
+# The die held, {} when none or its time is up.
+static func inspired(ch: Dictionary, now := -1.0) -> Dictionary:
+	var x = _state(ch).get("inspired")
+	if not (x is Dictionary) or int(x.get("die", 0)) <= 0:
+		return {}
+	if now < 0:
+		now = Time.get_unix_time_from_system()
+	return x if now - float(x.get("at", 0)) < inspired_for(x) else {}
+
+# How long a held die lasts, in seconds, by the bard's year.
+static func inspired_for(x: Dictionary) -> int:
+	return int(INSPIRED_FOR.get("2024" if str(x.get("rules", "")) == "2024" else "2014"))
+
+# Minutes left on the held die (at least 1 while it lasts), 0 when none.
+static func inspired_left(ch: Dictionary) -> int:
+	var x := inspired(ch)
+	if x.is_empty():
+		return 0
+	return maxi(1, ceili((float(x.at) + inspired_for(x) - Time.get_unix_time_from_system()) / 60.0))
+
+static func set_inspired(ch: Dictionary, die: int, from: String, rules: String) -> void:
+	_state(ch)["inspired"] = {"die": die, "from": from, "rules": "2024" if rules == "2024" else "2014", "at": Time.get_unix_time_from_system()}
+
+static func drop_inspired(ch: Dictionary) -> void:
+	_state(ch).erase("inspired")
 
 static func concentration(ch: Dictionary) -> String:
 	return str(U.orv(_state(ch).get("concentration"), ""))

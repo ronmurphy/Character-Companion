@@ -1125,13 +1125,22 @@ func _ask_card(me: Dictionary) -> Control:
 	v.add_child(K.L("%s: d20 %s %d%s" % [str(me.name), "+" if bonus >= 0 else "−", absi(bonus), " with advantage" if adv else ""], t.fb, 14, t.text))
 	var real := RollPad.real_dice()
 	var app_roll := func():
+		if _init_asking:
+			return  # a held Bardic Inspiration die is being asked about (_init_inspire)
 		var r := Play.roll_d20(ch, "init", "dex", "", {"adv": c.get("initiative", {}).get("advFrom", []) if c.get("initiative") is Dictionary else []})
 		var total := int(r.d) + bonus - int(r.minus)
+		var said := "d20 (%s) %s %d" % [", ".join(r.dice.map(func(x): return str(x))), "+" if bonus >= 0 else "−", absi(bonus)]
+		var bi: int = await _init_inspire(int(r.d), said, total)
+		if bi > 0:
+			total += bi
+			said += " + %d Bardic Inspiration" % bi
 		net.fight_op({"op": "init", "id": str(me.id), "total": total, "d": int(r.d)})
-		net.say("init", "Initiative: d20 (%s) %s %d = %d" % [", ".join(r.dice.map(func(x): return str(x))), "+" if bonus >= 0 else "−", absi(bonus), total], 5)
+		net.say("init", "Initiative: %s = %d" % [said, total], 5)
 	# Real dice: what the app's own roll would count too (Codex's review, 2026-12-16): advantage or
 	# disadvantage, and a penalty (back from the dead, 2024's exhaustion) taken off the bonus.
 	var pad_roll := func():
+		if _init_asking:
+			return
 		var fx: Dictionary = Play.d20_effects(ch, "init", "dex", "", {"adv": c.get("initiative", {}).get("advFrom", []) if c.get("initiative") is Dictionary else []})
 		var a: bool = fx.adv.size() > 0
 		var d: bool = fx.dis.size() > 0
@@ -1144,7 +1153,8 @@ func _ask_card(me: Dictionary) -> Control:
 		if r.has("n"):
 			if Play.next_roll(ch) != "":
 				Play.set_next_roll(ch, "")  # the one-roll advantage or disadvantage, used up (as Play.roll_d20)
-			net.fight_op({"op": "init", "id": str(me.id), "total": int(r.total), "d": int(r.n), "real": true})
+			var bi: int = await _init_inspire(int(r.n), "your d20 (%d) %s %d" % [int(r.n), "+" if bonus - int(fx.minus) >= 0 else "−", absi(bonus - int(fx.minus))], int(r.total))
+			net.fight_op({"op": "init", "id": str(me.id), "total": int(r.total) + bi, "d": int(r.n), "real": true})
 		elif r.has("app"):
 			app_roll.call()
 	var later := func():
@@ -1160,6 +1170,19 @@ func _ask_card(me: Dictionary) -> Control:
 	row.add_child(_chip("Later", later, false, 15))
 	v.add_child(row)
 	return _panel(v, [16, 12, 16, 14])
+
+# Initiative is a Dexterity check: a bard's die held on the sheet is asked about before it's sent
+# (ui/sheet.gd _inspire_offer; Duet's SRD gaps, 2026-12-20, #8). What it added, 0 when not used.
+var _init_asking := false
+
+func _init_inspire(d: int, said: String, total: int) -> int:
+	var sh = _sheet()
+	if sh == null or Play.inspired(ch).is_empty():
+		return 0
+	_init_asking = true
+	var n: int = await sh._inspire_offer("init", d, "", "Initiative", "%s = %d" % [said, total], total)
+	_init_asking = false
+	return n
 
 # ---------- your turn: the strip ----------
 
@@ -2757,15 +2780,15 @@ func _bonus_go(e: Dictionary) -> void:
 		undo.key = str(e.uses.key)
 		undo.n = u0 - Bonus.left_of(ch, str(e.uses.key))
 		var gift := gift_words(ch, int(e.die))
-		var g := {"from": net.char_name(ch), "to": to_name, "what": what, "n": 0, "text": gift}
-		if away:
-			net.heal_told(str(tg.id), g)  # said out loud; the history keeps it
-		else:
-			net.send_heal(str(tg.id), g)
+		# The die and the bard's year go with it: their device holds it on their sheet until a roll
+		# uses it (core/play.gd inspired; Duet's SRD gaps, 2026-12-20, #8). Their phone asleep: it
+		# waits for them as a heal does (core/table_net.gd _relay_or_wait), not only said out loud.
+		var g := {"from": net.char_name(ch), "to": to_name, "what": what, "n": 0, "text": gift, "die": int(e.die), "rules": Bonus.rules(ch)}
+		net.send_heal(str(tg.id), g)
 		_bonus_mark("bonus", "%s to %s" % [what, to_name])
 		_bonus_undo_keep(undo)
 		_bonus_saved()
-		_bonus_toast(what, ("Sent to %s: a d%d." if not away else "%s is away from the table: tell them, a d%d (it's in the history).") % [to_name, int(e.die)])
+		_bonus_toast(what, ("Sent to %s: a d%d." if not away else "Sent to %s: a d%d. Their phone is away: it reaches their sheet when they're back.") % [to_name, int(e.die)])
 		return
 	var expr := str(e.roll) if kind == "potion" else "%dd%d" % [int(_bsel.n), int(e.die)]
 	if kind == "potion":

@@ -350,6 +350,10 @@ func status_list() -> Array:
 		"dis": out.append({"key": "dis", "name": "Disadvantage on the next roll", "col": t.danger, "info": _next_info})
 	if Play.inspiration(ch):
 		out.append({"key": "inspiration", "name": "Heroic Inspiration" if _rules() == "2024" else "Inspiration", "col": t.accent, "info": _insp_info})
+	# A bard's Bardic Inspiration die held here (core/play.gd inspired), its size on the badge.
+	var bi := Play.inspired(ch)
+	if not bi.is_empty():
+		out.append({"key": "inspiration", "name": inspired_name(bi), "col": COND_BLUE, "info": _inspired_info, "badge": "d%d" % int(bi.die)})
 	var conc := Play.concentration(ch)
 	if conc != "":
 		out.append({"key": "concentration", "name": "Concentrating on " + conc, "col": t.success, "info": _conc_info})
@@ -546,6 +550,10 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 	var insp := Play.inspiration(ch)
 	v.add_child(K.L("INSPIRATION", t.fb, 11, t.text2))
 	v.add_child(_chip_flow([_toggle("Heroic Inspiration" if _rules() == "2024" else "Inspiration", insp, t.accent, again.bind("insp", not insp), "inspiration")]))
+	# A bard's die held here: what it is and Drop it (_inspired_info).
+	var bi := Play.inspired(ch)
+	if not bi.is_empty():
+		v.add_child(_chip_flow([_toggle("%s · %d min left" % [inspired_name(bi), Play.inspired_left(ch)], true, COND_BLUE, _inspired_info, "inspiration")]))
 	# Concentration: the concentration spells the character can cast
 	var conc := Play.concentration(ch)
 	v.add_child(K.L("CONCENTRATING ON", t.fb, 11, t.text2))
@@ -739,6 +747,23 @@ func _insp_info() -> void:
 			[["Use it", t.accent, func():
 				Play.set_inspiration(ch, false)
 				_status_set("next", "adv")], ["Remove", t.text, _status_set.bind("insp", false)]])
+
+# A bard's die held here (core/play.gd inspired): "Inspired: d8 from Lyra".
+static func inspired_name(bi: Dictionary) -> String:
+	return "Inspired: d%d from %s" % [int(bi.get("die", 6)), str(bi.get("from", "a bard"))]
+
+# Its chip: the bard's rule (by the bard's year, as ui/turn_ui.gd gift_words), the time left, Drop it.
+func _inspired_info() -> void:
+	var bi := Play.inspired(ch)
+	if bi.is_empty():
+		_status_saved()  # run out since the row was made
+		return
+	var rule := ("Once, when you fail an ability check, attack roll or saving throw, roll the d%d and add it: it may turn the failure into a success." if str(bi.get("rules", "")) == "2024"
+		else "Once, roll the d%d and add it to one ability check, attack roll or saving throw. You can wait until after the d20, but decide before the DM says how it went.") % int(bi.die)
+	_info_sheet(inspired_name(bi), COND_BLUE, "%s After each d20 roll, the app asks before the roll goes on. %d min left; a rest ends it, and a new die from a bard takes its place." % [rule, Play.inspired_left(ch)],
+		[["Drop it", t.danger, func():
+			Play.drop_inspired(ch)
+			_status_saved()], ["Keep it", t.text, func(): pass]])
 
 # 2024: spend Heroic Inspiration to reroll the d20 just rolled (within 2 minutes); the new roll stands.
 func _heroic_reroll() -> void:
@@ -1933,6 +1958,12 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 		if not b4.is_empty():
 			total += int(b4[1])
 			txt += " + %d Bless" % int(b4[1])
+	# A bard's die held here (core/play.gd inspired): asked on this roll's result before the roll goes on
+	# (sent to the DM, compared with a DC).
+	var bi := await _inspire_offer(kind, d, str(r.fail), title if title != "" else kind.capitalize(), "%s = %d" % [txt, total], total)
+	if bi > 0:
+		total += bi
+		txt += " + %d Bardic Inspiration" % bi
 	txt += " = %d%s" % [total, "  natural 20!" if d == 20 else ("  natural 1" if d == 1 else "")]
 	# Attacking ends a Potion of Invisibility (and 2014's Ring of Invisibility).
 	if kind == "attack":
@@ -1954,6 +1985,54 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 		else:
 			Sfx.natural(get_tree(), d)
 	return [txt, total, d, pre]
+
+# A bard's die held here (core/play.gd inspired; Duet's SRD gaps, 2026-12-20, #8, the owner's design):
+# after an attack roll, ability check (initiative too) or save, "+ d8 Inspiration" before the roll goes
+# on. SRD 5.1: after the d20, before the DM says how it went; SRD 5.2: when it fails, which the app
+# mostly can't know, so it's asked anyway and the player decides. Not on an attack's natural 1 or 20
+# (a miss or a hit whatever is added), a roll that fails on its own, or the intro tour's practice.
+# The number it added (the die is gone), 0 when not used (kept for another roll).
+func _inspire_offer(kind: String, d: int, fail: String, title: String, said: String, total: int) -> int:
+	var bi := Play.inspired(ch)
+	if bi.is_empty() or not (kind in ["attack", "check", "save", "init"]) or fail != "" or (kind == "attack" and (d == 1 or d == 20)):
+		return 0
+	if not is_inside_tree() or load("res://ui/tour.gd").running(get_tree()) != null:
+		return 0
+	if not await _inspire_ask(bi, title, said, total):
+		return 0
+	var die := int(bi.die)
+	var n := 0
+	if RollPad.real_dice():
+		var got: Dictionary = await RollPad.ask(get_tree(), t, "Bardic Inspiration · " + title, "d%d" % die, 0)
+		if got.has("n"):
+			n = clampi(int(got.n), 1, die)
+		elif got.get("app", false):
+			n = randi_range(1, die)
+		else:
+			return 0  # the pad closed: not used, the die kept
+	else:
+		n = randi_range(1, die)
+	Play.drop_inspired(ch)
+	_status_saved()
+	return n
+
+# The question: the roll so far, "+ d8 Inspiration" or "Keep 17". Tapped away: kept, as Keep.
+func _inspire_ask(bi: Dictionary, title: String, said: String, total: int) -> bool:
+	var v := K.VB(10, [K.L("Bardic Inspiration", t.fh, 20, COND_BLUE)])
+	v.add_child(K.L("%s: %s" % [title, said], t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(K.L(("Add %s's d%d? If this roll fails, it may turn it into a success." if str(bi.get("rules", "")) == "2024"
+		else "Add %s's d%d to this roll? Decide before the DM says how it went.") % [str(bi.get("from", "the bard")), int(bi.die)] + " Keep: the die stays for another roll.",
+		t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var row := K.HB(10)
+	v.add_child(row)
+	var holder := _sheet(v)
+	var got := {"use": false}
+	row.add_child(_button("+ d%d Inspiration" % int(bi.die), t.roll_btn, COND_BLUE, func():
+		got.use = true
+		holder.queue_free()))
+	row.add_child(_button("Keep %d" % total, t.roll_btn, t.text, holder.queue_free))
+	await holder.tree_exited
+	return got.use
 
 var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
 
