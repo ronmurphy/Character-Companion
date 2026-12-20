@@ -185,6 +185,12 @@ func _run() -> void:
 	card.queue_free()
 	tu.ch.erase("state")
 	RollPad.set_real_dice(false)
+	# The UI audit's names (2026-12-20): a death save's other way says what it is (it said "Real dice").
+	var dstrip: Control = tu._death_strip(false, "down")
+	root.add_child(dstrip)
+	ok("UI audit names: a death save's other way: I rolled real dice", dstrip.find_children("*", "Label", true, false).any(func(l): return str(l.text) == "I rolled real dice"),
+		dstrip.find_children("*", "Label", true, false).map(func(l): return str(l.text)))
+	dstrip.queue_free()
 	net.fight = {"on": true, "id": "f1", "round": 17, "cur": "p1", "list": [{"id": "p1", "name": "Holt", "dev": me}]}
 	ok("nobody dead: not cast", tu.revive_why_not() == "Nobody at the table is dead.")
 	# Between fights: as their device told the table (the token's ds).

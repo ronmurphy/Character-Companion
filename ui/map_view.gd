@@ -3565,8 +3565,9 @@ func _top_bar(rec: Dictionary) -> Control:
 				npc_c.tooltip_text = "This map's NPCs: who they are, their mood and your notes; put one on the map"
 				_item(items, K.tour(npc_c, "npcs"), "NPCs", "the people on this map", npc_t, np_on)
 			if dm_here:
-				# In a fight too: another one in another room (the party split, the user, 2026-12-13).
-				var fc := _chip(K.L("Fight!", t.fb, 13, t.bg.fill2 if not _fight_chip_on else t.text), _fight_pick, not _fight_chip_on)
+				# In a fight too: another one in another room (the party split, the user, 2026-12-13); then it
+				# says so (the UI audit's odd controls, 2026-12-20: "Fight!" mid-fight started another one).
+				var fc := _chip(K.L("Another fight…" if _fight_chip_on else "Fight!", t.fb, 13, t.bg.fill2 if not _fight_chip_on else t.text), _fight_pick, not _fight_chip_on)
 				fc.tooltip_text = "Another fight, in another room: the one on now waits" if _fight_chip_on else "Start a fight: pick the room, then they roll initiative"
 				if not _fight_chip_on:
 					K.tour(fc, "fight")  # the tour's step is for starting one

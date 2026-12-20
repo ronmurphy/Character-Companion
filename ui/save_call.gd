@@ -87,7 +87,7 @@ func _ready() -> void:
 		_names[dev] = str(pl.get("name", ""))
 		_who[dev] = not pl.get("away", false) and (fighting.is_empty() or fighting.has(dev))
 	var v := K.VB(10)
-	v.add_child(K.L("Call for a save", t.fh, 21, t.accent))
+	v.add_child(K.L("Call a save", t.fh, 21, t.accent))
 	_what = LineEdit.new()
 	_what.name = "What"
 	_what.placeholder_text = "What is it? A pit trap, a falling rock…"

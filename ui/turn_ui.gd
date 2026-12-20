@@ -768,7 +768,7 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 		# The save call (the user, 2026-12-09): any players, for anything (a trap, a spell the map doesn't know).
 		var sv := _chip("Call a save", func(): load("res://ui/save_call.gd").open(get_tree(), t, net), false, 14)
 		sv.name = "CallSave"
-		sv.tooltip_text = "Call for a save: their phones ask them to roll"
+		sv.tooltip_text = "Call a save: their phones ask them to roll"
 		# Hurt or heal players for anything else: a fall, a potion (ui/hurt_heal.gd).
 		var hh := _chip("Hurt / heal", func(): load("res://ui/hurt_heal.gd").open(get_tree(), t, net), false, 14)
 		hh.name = "HurtHeal"
@@ -1391,7 +1391,7 @@ func _death_strip(narrow: bool, state: String) -> Control:
 	if state == "down" and rolled.is_empty():
 		var real := RollPad.real_dice()
 		row.add_child(K.center_v(_red_btn("Enter my roll" if real else "Roll d20", _roll_death.bind(real), true)))
-		row.add_child(K.center_v(_red_btn("Roll it for me" if real else "Real dice", _roll_death.bind(not real), false)))
+		row.add_child(K.center_v(_red_btn("Roll it for me" if real else "I rolled real dice", _roll_death.bind(not real), false)))
 		inner.add_child(K.L("No bonus. 10 or more: a success · a 1: two fails · a 20: up with 1 HP", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": narrow}))
 	elif not rolled.is_empty():
 		var good := str(rolled.get("said", "")).begins_with("a success")
@@ -2970,7 +2970,7 @@ func _attack_list(weapons := false) -> void:
 		await TargetPick.ask(get_tree(), t, "Your target", 5)
 		_attack_list(weapons))
 	body.push_front(tl)
-	_popup("Attack with…", body, [["Just mark one (rolled at the table)", just]], false)
+	_popup("Attack with…", body, [["Just mark it", just]], false)
 
 # The spells castable as an action (or a bonus action): prepared ones and cantrips. [[index, spell]]
 func _spells(kind: String) -> Array:

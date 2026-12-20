@@ -63,7 +63,7 @@ func _ready() -> void:
 		_names[dev] = str(pl.get("name", ""))
 		_who[dev] = false
 	var v := K.VB(10)
-	v.add_child(K.L("Hurt or heal a player", t.fh, 21, t.accent))
+	v.add_child(K.L("Hurt / heal", t.fh, 21, t.accent))
 	v.add_child(K.L("A trap, a fall, a potion: not a monster's attack.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	_what = LineEdit.new()
 	_what.name = "What"

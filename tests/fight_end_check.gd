@@ -728,7 +728,7 @@ func _run() -> void:
 			root.add_child(card)
 			await frames(1)
 			var cw: Array = _texts(card)
-			eq("the DM's card: whose, going for, Remove; no hit points", [cw.has("%s's spell, not a creature of yours" % str(me_tk.get("name", ""))), cw.has("Going for: " + str(g1.get("name", ""))),
+			eq("the DM's card: whose, attacking, Remove; no hit points", [cw.has("%s's spell, not a creature of yours" % str(me_tk.get("name", ""))), cw.has("Attacking: " + str(g1.get("name", ""))),
 				cw.has("Remove"), cw.any(func(x): return str(x).contains("HIT POINTS") or str(x).contains("stat block"))], [true, true, true, false])
 			card.free()
 		var sent := []

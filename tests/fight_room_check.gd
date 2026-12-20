@@ -150,15 +150,15 @@ func _initialize() -> void:
 	# The DM's hold menu: Bram (outside) into the fight, the wolf out of it.
 	var MapMenu = load("res://ui/map_menu.gd")
 	MapMenu.open(mv, at.call("bram"))
-	ok("hold Bram: Into the fight", _menu_row(mv, "Into the fight") != null)
-	tap(_menu_row(mv, "Into the fight"))
+	ok("hold Bram: Add to the fight", _menu_row(mv, "Add to the fight") != null)
+	tap(_menu_row(mv, "Add to the fight"))
 	await process_frame
 	ok("Into the fight: Bram in it, waiting for his roll", not Fight.entry(net.fight, "bram").is_empty() and Fight.entry(net.fight, "bram").init == null)
 	mv._close_pop()
 	MapMenu.open(mv, at.call("w1"))
-	ok("hold the wolf: Out of the fight", _menu_row(mv, "Out of the fight") != null)
+	ok("hold the wolf: Take out of the fight", _menu_row(mv, "Take out of the fight") != null)
 	ok("UI audit #4: no Open its card in the DM's hold menu (a tap, or its row, opens it)", _menu_row(mv, "Open its card") == null)
-	tap(_menu_row(mv, "Out of the fight"))
+	tap(_menu_row(mv, "Take out of the fight"))
 	await process_frame
 	ok("Out of the fight: gone from the turns, and stays out", Fight.entry(net.fight, "w1").is_empty() and "w1" in net.fight.get("out", []))
 	mv._close_pop()

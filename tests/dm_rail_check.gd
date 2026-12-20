@@ -108,11 +108,30 @@ func _initialize() -> void:
 		tap(cs6)
 	await _frames()
 	ok("UI audit #6: Call a save opens the save call", root.find_child("SaveCall", true, false) != null)
+	# The audit's names (2026-12-20, mockups/shots/app/ui-audit-names.jpg): the window says what its
+	# button says (it said "Call for a save").
+	var scw: Node = root.find_child("SaveCall", true, false)
+	ok("UI audit names: the save call's title is Call a save", scw != null and _said(scw, "Call a save") and not _said(scw, "Call for a save"))
 	for n in root.find_children("SaveCall", "", true, false):
 		var top: Node = n
 		while top.get_parent() != root and top.get_parent() != null:
 			top = top.get_parent()
 		top.queue_free()
+	await _frames()
+	var hh6: Control = rail.find_child("HurtHealMenu", true, false) if rail != null else null
+	if hh6 != null:
+		tap(hh6)
+	await _frames()
+	var hhw: Node = null
+	for n in root.find_children("*", "", true, false):
+		if n.get_script() == preload("res://ui/hurt_heal.gd"):
+			hhw = n
+	ok("UI audit names: Hurt / heal's window says Hurt / heal", hhw != null and _said(hhw, "Hurt / heal") and not _said(hhw, "Hurt or heal a player"))
+	if hhw != null:
+		var top6: Node = hhw
+		while top6.get_parent() != root and top6.get_parent() != null:
+			top6 = top6.get_parent()
+		top6.queue_free()
 	await _frames()
 	mv._table_menu()
 	await _frames()
@@ -176,6 +195,7 @@ func _initialize() -> void:
 	ok("3. a fight: the bar says so; the rail has All targets, History, Notes", _said(mv._bar, "In a fight") and rail != null and _said(rail, "All targets")
 		and _said(rail, "History") and _said(rail, "Notes") and not _said(rail, "Fit"), rail != null)
 	ok("UI audit #6: in a fight too: Call a save and Hurt / heal on the rail", rail != null and _said(rail, "Call a save") and _said(rail, "Hurt / heal"))
+	ok("UI audit odd controls: in a fight the rail's Fight! says Another fight…", rail != null and _said(rail, "Another fight…") and not _said(rail, "Fight!"), _labels(rail) if rail != null else null)
 	var col: Rect2 = mv.column_rect()
 	ok("3. …the DM's column (its turn order) right of the rail", col.size.x > 0 and rail != null and col.position.x >= mv.rail_rect().end.x, [col, mv.rail_rect()])
 	net._fight_apply(me, {"op": "end"})

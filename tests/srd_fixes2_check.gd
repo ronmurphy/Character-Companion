@@ -72,7 +72,7 @@ func _rage() -> void:
 	ok("2014: hit since your last turn: Rage goes on", Effects.is_on(b14, "Rage"), b14.state)
 	turn.call(f)  # round 3, yours
 	net.turn = {}
-	net.turn_use("attack")  # the turn bar's "Just mark one (rolled at the table)"
+	net.turn_use("attack")  # the turn bar's "Just mark it"
 	turn.call(f)
 	ok("2014: you attacked (marked in the turn bar, real dice): Rage goes on", Effects.is_on(b14, "Rage"), b14.state)
 	Effects.rage_kept(b14, "attack", false)  # an opportunity attack on the goblin's turn

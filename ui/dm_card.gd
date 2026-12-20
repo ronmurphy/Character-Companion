@@ -243,7 +243,7 @@ static func summon(mv, tk: Dictionary, field: LineEdit, close: Control) -> Contr
 	col.add_child(K.L("On %s turn they pick who it goes for: it moves, attacks, and its hit comes to you like theirs." % ((who + "'s") if who != "" else "their"),
 		t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var state := _state(mv, tk)
-	col.add_child(K.L(("Going for: " + str(state.target)) if str(state.target) != "" else "Going for: nobody yet", t.fb, 13, mv.aim_color(tk)))
+	col.add_child(K.L(("Attacking: " + str(state.target)) if str(state.target) != "" else "Attacking: nobody yet", t.fb, 13, mv.aim_color(tk)))
 	var remove: Control = mv._chip(K.L("Remove", t.fb, 13, t.danger), func(): mv.remove_token(mv._sel))
 	remove.tooltip_text = "Off the map; %s next Move and attack puts it back while the spell lasts" % ((who + "'s") if who != "" else "its player's")
 	col.add_child(K.HB(8, [K.center_v(remove), K.expand(K.L("It comes back on %s next turn with it if the spell's still on." % ((who + "'s") if who != "" else "their"),
@@ -1440,7 +1440,7 @@ static func player(mv, tk: Dictionary, field: LineEdit, look: Control, close: Co
 		if aim != "" and str(toks[i].get("id", "")) == aim:
 			var m: Dictionary = toks[i]
 			var ms := Monsters.of(m)
-			var txt := "Aiming at: %s" % str(m.get("name", "?"))
+			var txt := "Attacking: %s" % str(m.get("name", "?"))
 			if not ms.is_empty():
 				txt += " · AC %d · HP %d/%d" % [int(ms.get("ac", 0)), int(m.get("hp", ms.get("hp", 0))), int(m.get("hp_max", ms.get("hp", 0)))]
 			var at := i
