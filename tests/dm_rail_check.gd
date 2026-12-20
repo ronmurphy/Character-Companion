@@ -209,7 +209,25 @@ func _initialize() -> void:
 	mv.phone = true
 	mv._rebuild_bar()
 	await _frames()
-	ok("4. a phone: no rail; Turns back on the bar or in •••", _rail(mv) == null and (mv._bar.find_child("TurnsChip", true, false) != null or "Turns" in _more(mv)))
+	ok("4. a phone: no rail", _rail(mv) == null)
+	# The UI audit #12 (the user's pick B, 2026-12-20): one Moves chip on a phone too, not a Turns chip
+	# and a Free | Speed slide; it opens the rail's card under it; in a fight it's in •••.
+	var pm: Control = mv._bar.find_child("MovesChip", true, false)
+	ok("UI audit #12: a phone's bar: one Moves chip, no Turns chip or Free | Speed slide", pm != null and _said(pm, "free")
+		and mv._bar.find_child("TurnsChip", true, false) == null and mv._bar.find_child("SpeedChip", true, false) == null, _labels(mv._bar))
+	if pm != null:
+		tap(pm)
+		await _frames()
+	var mcard: Node = mv._pop_node.get_child(0) if is_instance_valid(mv._pop_node) and mv._pop_node.get_child_count() else null
+	ok("UI audit #12: …a tap opens Turns and Free | Speed, under the bar", mcard != null and mv._pop_node.find_child("TurnsChip", true, false) != null
+		and mv._pop_node.find_child("SpeedChip", true, false) != null and mcard.global_position.y >= mv._bar.get_global_rect().end.y - 4, mcard.global_position if mcard else null)
+	mv._close_pop()
+	net._fight_apply(me, {"op": "start", "ids": ["eri", "b1"]})
+	await _frames()
+	ok("UI audit #12: …in a fight, Moves is in ••• (it's for outside one)", mv._bar.find_child("MovesChip", true, false) == null and "Moves" in _more(mv), _more(mv))
+	net._fight_apply(me, {"op": "end"})
+	await _frames()
+	ok("UI audit #12: …the fight over, back on the bar", mv._bar.find_child("MovesChip", true, false) != null)
 	ok("4. …the map, not moved since its fit, fitted across again (not left beside a rail that's gone)", mv._off.x < beside - 20, [mv._off.x, beside])
 	mv.phone = false
 	mv._rebuild_bar()

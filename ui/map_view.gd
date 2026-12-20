@@ -3121,7 +3121,7 @@ func _rail_moved() -> void:
 	_canvas.queue_redraw()
 	rail_moved.emit()
 
-# The rail's Moves: Turns and Free | Speed, beside it (from •••: where ••• opens). Each switch works
+# Moves: Turns and Free | Speed, beside the rail's chip or under the bar's (from •••: where ••• opens). Each switch works
 # at once and the card stays, so the DM sees what's on now.
 func _moves_pop() -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
@@ -3146,8 +3146,13 @@ func _moves_pop() -> void:
 	v.add_child(row.call("How far", "Free: any distance. Speed: up to each one's speed, with Reset", sc))
 	var at := Vector2(maxf(12.0, size.x / K.S - 300 - 24 - 10), 52)
 	var chip: Control = _rail.find_child("MovesChip", true, false) if is_instance_valid(_rail) else null
+	var on_bar: Control = _bar.find_child("MovesChip", true, false) if is_instance_valid(_bar) else null
 	if chip != null and chip.is_visible_in_tree():
 		at = Vector2(rail_rect().end.x + 8 * K.S, chip.global_position.y - global_position.y) / K.S
+	elif on_bar != null and on_bar.is_visible_in_tree():
+		# A phone's bar (the UI audit #12): under its chip, kept on the screen.
+		var bx := (on_bar.global_position.x - global_position.x) / K.S
+		at = Vector2(clampf(bx, 12.0, maxf(12.0, size.x / K.S - 300 - 24 - 10)), (on_bar.global_position.y - global_position.y + on_bar.size.y) / K.S + 6)
 	_pop(v, at, 220.0)
 	# Open again after a refresh: at someone else's table the switch flips when the host answers,
 	# and that answer redraws the map (Antigravity, 2026-12-14: the card shut before it showed).
@@ -3436,7 +3441,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["Call a save", "Hurt / heal", "Loot", "NPCs", "All targets", "Tools", "Notes", "Rewards", "View", "Ask", "Freeze", "Moves", "Turns", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+const LEAVE := ["Call a save", "Hurt / heal", "Loot", "NPCs", "All targets", "Tools", "Notes", "Rewards", "View", "Ask", "Freeze", "Moves", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
 	"Fit", "Light", "Back to my token", "History", "Send a note", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
@@ -3495,28 +3500,16 @@ func _top_bar(rec: Dictionary) -> Control:
 					# one at a time; the DM moves anyone, never counted.
 					var wk: bool = neta.walk_on()
 					var sp: bool = neta.pace_on()
-					if _rail_was:
-						# On the rail, one Moves button for both (the drawing's Moves; the rail was 11 long):
-						# it opens Turns and Free | Speed beside it, and says what's on.
-						var m_sub := ("turns · " if wk else "") + ("speed" if sp else "free")
-						var mvc := _chip(K.VB(0, [K.L("Moves", t.fb, 13, t.bg.fill2 if wk or sp else t.text, HORIZONTAL_ALIGNMENT_CENTER),
-							K.L(m_sub, t.fb, 11, Color(t.bg.fill2, 0.8) if wk or sp else t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), _moves_pop, wk or sp)
-						mvc.name = "MovesChip"
-						mvc.tooltip_text = "Outside a fight: Turns (one at a time) and Free | Speed (how far)"
-						_item(items, mvc, "Moves", "outside a fight: turns, and how far", _moves_pop, wk or sp)
-					else:
-						var wtog := func(): neta.walk_op("off" if neta.walk_on() else "on")
-						var wkc := _chip(K.L("Turns: on" if wk else "Turns", t.fb, 13, t.bg.fill2 if wk else t.text), wtog, wk)
-						wkc.name = "TurnsChip"
-						wkc.tooltip_text = "Outside a fight, the players move one at a time"
-						_item(items, wkc, "Turns", "outside a fight, players move one at a time", wtog, wk)
-						# Moves: Free | Speed (the user, 2026-12-13: "a simple slide toggle, free / speed"):
-						# outside a fight, each player up to their speed, with or without Turns.
-						var stog := func(): neta.walk_op("speed_off" if neta.pace_on() else "speed_on")
-						var spc := _slide_chip("Free", "Speed", sp, stog)
-						spc.name = "SpeedChip"
-						spc.tooltip_text = "Outside a fight: Free, players move any distance; Speed, up to their speed, with Reset"
-						_item(items, spc, "Moves: %s" % ("speed" if sp else "free"), "outside a fight: any distance, or up to each one's speed", stog, sp)
+					# One Moves button for both, on the rail and a phone's bar (the UI audit #12, the user's pick
+					# B, 2026-12-20: a phone had a Turns chip and a Free | Speed slide): it opens Turns and
+					# Free | Speed in a card, and says what's on. They're for outside a fight, so in one it's in •••.
+					var m_sub := ("turns · " if wk else "") + ("speed" if sp else "free")
+					var mvc := _chip(K.VB(0, [K.L("Moves", t.fb, 13, t.bg.fill2 if wk or sp else t.text, HORIZONTAL_ALIGNMENT_CENTER),
+						K.L(m_sub, t.fb, 11, Color(t.bg.fill2, 0.8) if wk or sp else t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), _moves_pop, wk or sp)
+					mvc.name = "MovesChip"
+					mvc.tooltip_text = "Outside a fight: Turns (one at a time) and Free | Speed (how far)"
+					_item(items, mvc, "Moves", "outside a fight: turns, and how far", _moves_pop, wk or sp)
+					items[-1]["more"] = neta.in_fight()
 				if neta.is_dm():
 					var all_on: bool = neta.aims_now() == "all"
 					var aim_all := func(): neta.show_aims("" if neta.aims_now() == "all" else "all")
@@ -3753,6 +3746,11 @@ func _top_bar(rec: Dictionary) -> Control:
 	_bar_w = size.x if size.x > 0 else get_viewport_rect().size.x
 	var room := _bar_w - 20 * K.S
 	var gone := pre_gone
+	var forced := []  # in ••• whatever the room (Moves in a fight), in its place in LEAVE's order
+	for it in items:
+		if it.get("more", false) and not (it in gone):
+			forced.append(it)
+	gone.append_array(forced)
 	if _row_w(items, gone) > room and map_at >= 0:
 		items[map_at].node.free()
 		var when := _when(rec)  # "2026-12-11 20:00" → "12-11 20:00"
@@ -3763,6 +3761,15 @@ func _top_bar(rec: Dictionary) -> Control:
 		for it in items:
 			if (it.name == nm or str(it.name).begins_with(nm + ":")) and not (it in gone):  # "Moves: speed"
 				gone.append(it)
+	for it in forced:
+		gone.erase(it)
+		var k := LEAVE.find(str(it.name).split(":")[0])
+		var at := gone.size()
+		for j in gone.size():
+			if LEAVE.find(str(gone[j].name).split(":")[0]) > k:
+				at = j
+				break
+		gone.insert(at, it)
 	var kids := []
 	var gone_marks := []  # the intro tour's marks on the buttons going into ••• (ui/tour.gd lights •••)
 	for it in gone:
