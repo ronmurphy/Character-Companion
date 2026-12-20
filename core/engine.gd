@@ -496,25 +496,57 @@ static func compute(ch: Dictionary) -> Dictionary:
 		# 2024: a 1 or 2 counts as a 3), in ui/sheet.gd _damage_roll. A Versatile weapon's line is its
 		# one-handed damage, so it gets Dueling, not Great Weapon Fighting.
 		var melee: bool = w.get("attack") != "ranged"
-		var duel := 2 if melee and not ("Two-Handed" in props) and Effects.has_feature(ch, "Dueling") else 0
+		# A Versatile melee weapon (Duet's night list, 2026-12-20: its line was always one hand, Dueling's
+		# +2 and no Great Weapon Fighting, even in two hands): one hand or two, by hands (option B of
+		# mockups/shots/app/versatile-options.jpg). A shield on: one hand. Else the player's pick
+		# (state.hands, by the item's id: the sheet's tag), else two hands, unless Dueling (one hand
+		# hits harder with it). Two hands: the Versatile die, Great Weapon Fighting, no Dueling.
+		var hands := 0  # 0 not Versatile, 1, 2
+		var hands_lock := ""
+		if melee and U.truthy(w.get("versatile")) and not ("Two-Handed" in props):
+			var pick := int(U.num(U.dg(U.dg(ch, "state"), "hands").get(str(it.get("id", "")))))
+			if shield != null:
+				hands = 1
+				hands_lock = "shield"
+			elif pick in [1, 2]:
+				hands = pick
+			else:
+				hands = 1 if Effects.has_feature(ch, "Dueling") else 2
+		var two: bool = "Two-Handed" in props or hands == 2
+		var duel := 2 if melee and not two and Effects.has_feature(ch, "Dueling") else 0
 		dmg_bonus += duel
-		var gwf: bool = melee and "Two-Handed" in props and Effects.has_feature(ch, "Great Weapon Fighting")
-		var notes: Array = [U.title(w.get("category"))] + props
+		var gwf: bool = melee and two and Effects.has_feature(ch, "Great Weapon Fighting")
+		var notes: Array = [U.title(w.get("category"))] + (props.filter(func(n): return n != "Versatile") if hands else props)
 		if duel:
 			notes.append("Dueling +2 (one weapon in hand)")
 		if gwf:
 			notes.append("Great Weapon Fighting (%s)" % ("1s and 2s count as 3" if Edition.is_2024(ch) else "1s and 2s rolled again"))
 		if (U.truthy(w.get("range")) and w.get("attack") == "ranged") or "Thrown" in props:
 			notes.append("Range (%s/%s)" % [U.ns(w.get("range")), U.ns(w.get("longRange"))])
-		if U.truthy(w.get("versatile")):
+		if hands == 2:
+			notes.append("Versatile: two hands (%s; %s in one)" % [w.versatile, str(U.orv(w.get("damage"), ""))])
+		elif hands == 1:
+			notes.append("Versatile: one hand (%s in two%s)" % [w.versatile, ", not with a shield" if hands_lock != "" else ""])
+		elif U.truthy(w.get("versatile")):
 			notes.append("Versatile (%s)" % w.versatile)
 		if Edition.is_2024(ch) and Effects.has_feature(ch, "Weapon Mastery"):  # 2024: the weapon's mastery
 			var ms: String = load("res://core/srd_items.gd").mastery_of(w, str(it.get("name", "")))
 			if ms != "":
 				notes.append("Mastery: " + ms)
+		var die := str(w.versatile) if hands == 2 else str(U.orv(w.get("damage"), ""))
 		var atk := {"name": it.name, "kind": "weapon", "toHit": int(total(parts)), "parts": parts, "proficient": is_prof,
-			"damage": str(U.orv(w.get("damage"), "")) + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), "")),
+			"damage": die + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), "")),
 			"notes": ", ".join(notes)}
+		if hands:
+			# The sheet's tag (ui/sheet.gd _hands_tag): which, and whether it can change.
+			atk["hands"] = hands
+			atk["handsItem"] = str(it.get("id", ""))
+			if hands_lock != "":
+				atk["handsLock"] = hands_lock
+			if hands == 2 and "Thrown" in props:
+				# Thrown, it's in one hand: its own die, Dueling as one hand has it (ui/sheet.gd _damage_roll).
+				var one: float = dmg_bonus + (2 if Effects.has_feature(ch, "Dueling") else 0)
+				atk["thrownDamage"] = str(U.orv(w.get("damage"), "")) + (U.signed(one) if one != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 		atk["ab"] = ab  # the ability it attacks with (Reckless Attack: Strength; ui/sheet.gd _hit_roll)
 		if gwf:
 			atk["gwf"] = "2024" if Edition.is_2024(ch) else "2014"

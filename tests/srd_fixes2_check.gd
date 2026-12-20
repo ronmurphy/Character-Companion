@@ -37,6 +37,7 @@ func _run() -> void:
 	await _rage()
 	await _gwf_real()
 	_load()
+	await _versatile()
 	print("srd_fixes2: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -246,3 +247,64 @@ func _walk(ch: Dictionary) -> int:
 		if str(s.type) == "walk":
 			return int(s.value)
 	return 0
+
+# --- 2. A Versatile weapon in two hands (the pick B of mockups/shots/app/versatile-options.jpg) ---
+const LS := {"id": "ls1", "name": "Longsword", "equipped": true, "weapon": {"category": "martial", "attack": "melee", "damage": "1d8", "damageType": "slashing", "properties": ["Versatile"], "baseType": "Longsword", "versatile": "1d10"}}
+const SP := {"id": "sp1", "name": "Spear", "equipped": true, "weapon": {"category": "simple", "attack": "melee", "damage": "1d6", "damageType": "piercing", "properties": ["Thrown", "Versatile"], "baseType": "Spear", "versatile": "1d8", "range": 20, "longRange": 60}}
+const SH := {"id": "sh1", "name": "Shield", "equipped": true, "armor": {"type": "shield", "ac": 2}}
+
+func _versatile() -> void:
+	for y in ["2014", "2024"]:
+		var g := _pc(y, "Fighter", 1, {"features": [{"name": "Great Weapon Fighting"}], "items": [LS.duplicate(true), SP.duplicate(true)]})
+		var a := _attack(g, "Longsword")
+		ok("%s GWF, nothing in the other hand: Longsword in two hands, 1d10+3, Great Weapon Fighting" % y,
+			str(a.damage).begins_with("1d10+3 ") and str(a.get("gwf", "")) == y and int(a.get("hands", 0)) == 2 and str(a.notes).contains("two hands"), a)
+		var sp := _attack(g, "Spear")
+		var Sheet = load("res://ui/sheet.gd")
+		ok("%s the Spear in two hands: 1d8+3, GWF; thrown (out of reach), one hand: 1d6+3, no GWF" % y, str(sp.damage).begins_with("1d8+3 ") and sp.has("gwf")
+			and str(Sheet.throw_line(sp, true).damage).begins_with("1d6+3 ") and not Sheet.throw_line(sp, true).has("gwf") and str(Sheet.throw_line(sp, false).damage).begins_with("1d8+3 "), sp)
+		g.state["hands"] = {"ls1": 1}
+		a = _attack(g, "Longsword")
+		ok("%s the player's pick, one hand: 1d8+3, no Great Weapon Fighting" % y, str(a.damage).begins_with("1d8+3 ") and not a.has("gwf") and int(a.hands) == 1, a)
+		g.items.append(SH.duplicate(true))
+		g.state.erase("hands")
+		a = _attack(g, "Longsword")
+		ok("%s a shield on: one hand, 1d8+3, no Great Weapon Fighting, can't switch" % y, str(a.damage).begins_with("1d8+3 ") and not a.has("gwf") and str(a.get("handsLock", "")) == "shield", a)
+		var du := _pc(y, "Fighter", 1, {"features": [{"name": "Dueling"}], "items": [LS.duplicate(true)]})
+		a = _attack(du, "Longsword")
+		ok("%s Dueling: one hand by itself, 1d8+5" % y, str(a.damage).begins_with("1d8+5 ") and int(a.hands) == 1, a)
+		du.state["hands"] = {"ls1": 2}
+		a = _attack(du, "Longsword")
+		ok("%s Dueling, two hands picked: 1d10+3, no Dueling" % y, str(a.damage).begins_with("1d10+3 ") and not str(a.notes).contains("Dueling"), a)
+	var plain := _pc("2014", "Fighter", 1, {"items": [{"id": "gs1"}.merged(GS)]})
+	ok("a Two-Handed weapon: no hands tag", not _attack(plain, "Greatsword").has("hands"))
+	# The sheet's tag: a tap switches it; with a shield, it says so and doesn't switch.
+	var g2 := _pc("2014", "Fighter", 1, {"features": [{"name": "Great Weapon Fighting"}], "items": [LS.duplicate(true)]})
+	var sh = load("res://ui/sheet.gd").new().setup(g2)
+	root.add_child(sh)
+	await _frames()
+	var tag: Node = sh.find_child("HandsTag", true, false)
+	ok("the sheet: the Longsword's row has \"two hands ⇄\"", tag != null and _labels(tag).any(func(l): return str(l.text) == "two hands  ⇄"))
+	if tag != null:
+		_tap(tag)
+	await _frames()
+	ok("…a tap: one hand, 1d8+3, kept for that weapon", int(U.dg(g2.state, "hands").get("ls1", 0)) == 1 and str(_attack(g2, "Longsword").damage).begins_with("1d8+3 ")
+		and sh.find_child("HandsTag", true, false) != null and _labels(sh.find_child("HandsTag", true, false)).any(func(l): return str(l.text) == "one hand  ⇄"), g2.state)
+	g2.items.append(SH.duplicate(true))
+	sh.rebuild()
+	await _frames()
+	tag = sh.find_child("HandsTag", true, false)
+	ok("…a shield on: \"one hand · shield\"", tag != null and _labels(tag).any(func(l): return str(l.text) == "one hand · shield"))
+	if tag != null:
+		_tap(tag)
+	await _frames()
+	ok("…and a tap changes nothing", int(U.dg(g2.state, "hands").get("ls1", 0)) == 1 and str(_attack(g2, "Longsword").damage).begins_with("1d8+3 "))
+	sh.queue_free()
+	await _frames()
+
+func _tap(c: Node) -> void:
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		(c as Control).gui_input.emit(ev)

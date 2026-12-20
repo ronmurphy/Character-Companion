@@ -928,7 +928,9 @@ func _run() -> void:
 	var gwa := {}
 	for a in Rules.compute(gwf24).attacks:
 		gwa[str(a.name)] = a
-	ok("Great Weapon Fighting: on the Greatsword (2024), not the Longsword's one-handed line", str(gwa.Greatsword.get("gwf", "")) == "2024" and not gwa.Longsword.has("gwf"), [gwa.Greatsword, gwa.Longsword])
+	# The Longsword with nothing in the other hand is held in two (Duet's night list, 2026-12-20; its
+	# own checks are in srd_fixes2): Great Weapon Fighting on it too.
+	ok("Great Weapon Fighting: on the Greatsword (2024), and the Longsword in two hands", str(gwa.Greatsword.get("gwf", "")) == "2024" and str(gwa.Longsword.get("gwf", "")) == "2024", [gwa.Greatsword, gwa.Longsword])
 	ok("gwf_die: 2024 a 1 counts as 3; 2014 a 2 rolled again; a 5 stays; none without it",
 		Play.gwf_die(1, 6, "2024") == [3, "1→3"] and str(Play.gwf_die(2, 6, "2014")[1]).begins_with("2→") and Play.gwf_die(5, 6, "2024") == [5, "5"] and Play.gwf_die(1, 6, "") == [1, "1"])
 	var gsh = load("res://ui/sheet.gd").new().setup(gwf24)

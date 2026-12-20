@@ -362,8 +362,11 @@ func _initialize() -> void:
 	var atks: Array = Rules.compute(ch).attacks
 	var a1: Dictionary = atks.filter(func(a): return a.name == "Longsword, +1")[0]
 	var a0: Dictionary = atks.filter(func(a): return a.name == "Longsword")[0]
+	# The same die as the plain one (1d10 when held in two hands: core/engine.gd), its bonus one more.
+	var d0 := str(a0.damage).split(" ")[0]
+	var die0 := d0.get_slice("+", 0).get_slice("-", 0)
 	eq("an added Longsword, +1: +1 to hit and damage", "%d %s" % [int(a1.toHit) - int(a0.toHit), str(a1.damage).split(" ")[0]],
-		"1 1d8%s" % U.signed(int(str(a0.damage).split(" ")[0].trim_prefix("1d8")) + 1))
+		"1 %s%s" % [die0, U.signed(int(d0.trim_prefix(die0)) + 1)])
 	Play.remove_item(ch, lid)
 	Play.remove_item(ch, plain_id)
 	eq("SRD magic: each year's own weight (Bag of Holding 15 lb in 2014, 5 lb in 2024), a container", "%s %s %s" % [U.ns(SRDItems.find("Bag of Holding", "2014").weight),

@@ -1381,7 +1381,10 @@ func _attacks_card() -> Control:
 		var amw: String = Ammo.mine_words(ch, a)  # "19 arrows", when the DM counts them
 		if amw != "":
 			sub += " · " + amw
-		var name_col := K.VB(0, [K.L(a.name, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+		var sub_l: Control = K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+		if a.has("hands"):
+			sub_l = K.HB(6, [sub_l, K.center_v(_hands_tag(a))])  # a Versatile weapon: one hand or two
+		var name_col := K.VB(0, [K.L(a.name, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), sub_l])
 		var d20 := K.icon("d20", t.accent, 15)
 		var hit := K.P(t.roll_btn, K.HB(5, [d20, K.L(U.signed(a.toHit), t.fn, 17, t.text)]), [9, 5, 10, 5])
 		hit.custom_minimum_size.x = 72 * K.S  # same width for +2 and +11, so the column lines up
@@ -1403,6 +1406,31 @@ func _attacks_card() -> Control:
 	v.add_child(_lock_why)
 	_refresh_locks()
 	return K.P(t.card, v, [14, 12, 14, 12])
+
+# A Versatile weapon's hands (core/engine.gd; the pick B of mockups/shots/app/versatile-options.jpg,
+# Duet's night list, 2026-12-20): "two hands ⇄" or "one hand ⇄", a tap switches it (kept for that
+# weapon, state.hands); with a shield on, "one hand · shield", no switch.
+func _hands_tag(a: Dictionary) -> Control:
+	var two := int(a.get("hands", 1)) == 2
+	var locked := str(a.get("handsLock", "")) != ""
+	var col: Color = t.text2 if locked else t.accent
+	var tag := K.P({"fill": Color(col, 0.0 if locked else 0.14), "radius": 9, "border": Color(col, 0.45 if locked else 0.75), "bw": 1.0},
+		K.L(("two hands" if two else "one hand") + (" · " + str(a.handsLock) if locked else "  ⇄"), t.fb, 11, col), [7, 1, 7, 2])
+	tag.name = "HandsTag"
+	if not locked:
+		tag.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(tag, _hands_switch.bind(a))
+	return tag
+
+func _hands_switch(a: Dictionary) -> void:
+	var st := Play._state(ch)
+	var h: Dictionary = st.hands if st.get("hands") is Dictionary else {}
+	h[str(a.get("handsItem", ""))] = 1 if int(a.get("hands", 1)) == 2 else 2
+	st["hands"] = h
+	_changed()
+	for b in s.attacks:
+		if str(b.get("handsItem", "")) == str(a.get("handsItem", "")) and b.has("hands"):
+			_toast(str(b.name), "%s: %s." % ["Two hands" if int(b.hands) == 2 else "One hand", str(b.damage)], "", 3.0)
 
 # ---------- the turn lock (core/table_net.gd act_block; the user's pick A, 2026-12-12:
 # mockups/shots/app/turn-lock-options.jpg): what isn't allowed now is greyed, its d20 a lock, and the
@@ -2367,7 +2395,19 @@ func _rider_right(rr: Dictionary) -> Array:
 	var n := int(rr.add) + int(rr.more)
 	return [[" +%d" % n, t.accent]] if n > 0 else []
 
+# A Versatile weapon held in two hands, thrown (far: the target out of reach): in one hand, its own
+# die and no Great Weapon Fighting (core/engine.gd thrownDamage). Else the attack as it is.
+static func throw_line(a: Dictionary, far: bool) -> Dictionary:
+	if not a.has("thrownDamage") or not far:
+		return a
+	var b := a.duplicate()
+	b["damage"] = a.thrownDamage
+	b.erase("gwf")
+	return b
+
 func _damage_roll(a: Dictionary, crit: bool) -> Array:
+	if a.has("thrownDamage"):
+		a = throw_line(a, _thrown_far(a))
 	var m := RegEx.create_from_string("(\\d+)d(\\d+)\\s*([+-]\\s*\\d+)?").search(str(a.damage))
 	var typ := str(a.damage).get_slice(" ", 1).to_lower() if str(a.damage).contains(" ") else ""
 	if m == null:
