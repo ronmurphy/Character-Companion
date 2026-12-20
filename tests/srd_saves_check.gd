@@ -181,6 +181,14 @@ func _run() -> void:
 	pal.queue_free()
 	await _frames()
 
+	# --- #9: what a bard's Bardic Inspiration tells the one who gets it, by the bard's year ---
+	var TurnUI = load("res://ui/turn_ui.gd")
+	var g14: String = TurnUI.gift_words(_pc("2014", "Bard", 5), 8)
+	var g24: String = TurnUI.gift_words(_pc("2024", "Bard", 5), 8)
+	ok("2014 bard: a d8 for one ability check, attack roll or save in the next 10 minutes", g14 == "a d8 to add to one ability check, attack roll or saving throw in the next 10 minutes", g14)
+	ok("2024 bard: within the next hour, when they fail a D20 Test, added to the d20 (not 2014's 10 minutes)", g24.begins_with("a d8") and g24.contains("next hour") and g24.contains("fail a D20 Test")
+		and g24.contains("add it to the d20") and not g24.contains("10 minutes"), g24)
+
 	net.fight = {}
 	net.role = ""
 	net.ch = {}

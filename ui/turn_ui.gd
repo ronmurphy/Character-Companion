@@ -2696,6 +2696,15 @@ func _pick_chip(text: String, on: bool, fn: Callable) -> Control:
 	K.on_tap(p, fn)
 	return p
 
+# What a bard's Bardic Inspiration tells the one who gets it ("Bram gives you Bardic Inspiration: …"),
+# by the bard's rules year (Duet's SRD gaps, 2026-12-20, #9: a 2024 bard's said 2014's rule). SRD 5.1:
+# once within the next 10 minutes, on one ability check, attack roll or saving throw. SRD 5.2: once
+# within the next hour, when they fail a D20 Test, rolled and added to the d20.
+static func gift_words(ch: Dictionary, die: int) -> String:
+	if Bonus.rules(ch) == "2024":
+		return "a d%d: within the next hour, when you fail a D20 Test (an ability check, attack roll or saving throw), roll it and add it to the d20" % die
+	return "a d%d to add to one ability check, attack roll or saving throw in the next 10 minutes" % die
+
 func _bonus_go(e: Dictionary) -> void:
 	var kind := str(e.kind)
 	var key := str(_bsel.get("to", ""))
@@ -2718,7 +2727,7 @@ func _bonus_go(e: Dictionary) -> void:
 			return
 		undo.key = str(e.uses.key)
 		undo.n = u0 - Bonus.left_of(ch, str(e.uses.key))
-		var gift := "a d%d to add to one ability check, attack roll or saving throw in the next 10 minutes" % int(e.die)
+		var gift := gift_words(ch, int(e.die))
 		var g := {"from": net.char_name(ch), "to": to_name, "what": what, "n": 0, "text": gift}
 		if away:
 			net.heal_told(str(tg.id), g)  # said out loud; the history keeps it
