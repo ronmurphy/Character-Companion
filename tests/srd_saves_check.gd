@@ -79,7 +79,8 @@ func _run() -> void:
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.save_cb = func(): pass
 	Sub.source_code = "extends \"res://ui/sheet.gd\"\nvar aims := []\nfunc _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:\n\taims.append([what, reach_ft])\n\treturn \"\"\n" \
-		+ "func _area_wanted() -> bool:\n\treturn false\n"
+		+ "func _area_wanted() -> bool:\n\treturn false\n" \
+		+ "var asks := []\nvar answers := []\nfunc _ask_type(name: String, picks: Array, last: String, words := {}, ask := \"which type?\", hint := \"\") -> String:\n\tasks.append([name, picks.duplicate(), hint])\n\treturn answers.pop_front() if answers.size() else \"\"\n"
 	Sub.reload()
 
 	# --- #1: a save-only debuff spell sends its condition to the DM's card, by the caster's year ---
@@ -237,6 +238,53 @@ func _run() -> void:
 		ok("%s wizard in chain mail without its training: no Shield spell on the hit card" % y, not shield_offered.call(cw), Reactions.for_hit(cw, "slashing", {"roll": 15}))
 		cw.items[0].equipped = false
 		ok("…out of it: Shield offered", shield_offered.call(cw), Reactions.for_hit(cw, "slashing", {"roll": 15}))
+
+	# --- #24: 2024's Divine Smite from a hit is a spell: one spell slot a turn (SRD 5.2) ---
+	var sword := {"name": "Longsword", "kind": "weapon", "notes": ""}
+	for y in ["2024", "2014"]:
+		var pc := _pc(y, "Paladin", 5, {"features": [{"name": "Paladin's Smite" if y == "2024" else "Divine Smite"}], "spells": _srd(["Command"], y, "Paladin"),
+			"spellSlots": {"standard": [{"level": 1, "max": 4, "used": 0}, {"level": 2, "max": 2, "used": 0}]}})
+		var ps = await _table_sheet(pc)
+		var ff: Dictionary = Fight.start([{"id": "me1", "name": "Wren", "owner": net.device_id()}, {"id": "b1", "name": "Sorrel", "art": "bandit"}], net.device_id())
+		Fight.set_init(ff, "me1", 18, 14)
+		Fight.set_init(ff, "b1", 1, 1)
+		Fight.next(ff)
+		net.fight = ff
+		var new_turn := func() -> void:
+			Fight.next(ff)
+			Fight.next(ff)
+			net.my_turn()
+		net.my_turn()
+		# A slotted smite first: the turn's slot is spent, so Command with a slot after it isn't cast.
+		ps.answers = ["slot:1"]
+		var sm: Dictionary = await ps._smite_roll(sword, false, net)
+		var used1 := int(pc.spellSlots.standard[0].used)
+		await _cast_named(ps, "Command")
+		if y == "2024":
+			ok("2024: a 1st-level smite on the hit, then Command with a slot: not cast (one slot a turn)", int(sm.get("add", 0)) > 0 and used1 == 1 and int(pc.spellSlots.standard[0].used) == 1
+				and net.act_block("cast", 0, {"spell": ps.s.spells[0]}).contains("A spell slot is spent this turn already"), [sm, pc.spellSlots, net.turn.get("spells")])
+		else:
+			ok("2014: Divine Smite isn't a spell: Command still cast after it", int(sm.get("add", 0)) > 0 and used1 == 1 and int(pc.spellSlots.standard[0].used) == 2, [sm, pc.spellSlots])
+		# The other order: Command with a slot first, then a hit.
+		new_turn.call()
+		await _cast_named(ps, "Command")
+		ps.asks.clear()
+		ps.answers = ["free" if y == "2024" else "slot:2"]
+		sm = await ps._smite_roll(sword, false, net)
+		var picks: Array = ps.asks[0][1] if ps.asks.size() else []
+		if y == "2024":
+			ok("2024: Command with a slot, then a hit: only the free smite offered, and it says why", picks == ["free", "no"] and str(ps.asks[0][2]).contains("the free one only")
+				and int(sm.get("add", 0)) > 0, [ps.asks, sm])
+			# Next turn: the free one used, a slot spent on Command: nothing to offer, and the hit says so.
+			new_turn.call()
+			await _cast_named(ps, "Command")
+			ps.asks.clear()
+			sm = await ps._smite_roll(sword, false, net)
+			ok("…free one used, a slot spent this turn: no question, \"Divine Smite: no.\" and why", ps.asks.is_empty() and str(sm.get("lines", [])).contains("A spell slot is spent this turn already"), [ps.asks, sm])
+		else:
+			ok("2014: Command first, then the smite still offers the slots", picks.has("slot:1") and picks.has("slot:2") and int(sm.get("add", 0)) > 0, [ps.asks, sm])
+		ps.queue_free()
+		await _frames()
 
 	net.fight = {}
 	net.role = ""

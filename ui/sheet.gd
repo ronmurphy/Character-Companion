@@ -2439,6 +2439,13 @@ func _smite_roll(a: Dictionary, crit: bool, net) -> Dictionary:
 		if why != "":
 			out.lines.append(["Divine Smite: no. %s" % why, t.text2])
 			return out
+	# 2024's Divine Smite is a spell: one spell slot a turn (SRD 5.2, One Spell with a Spell Slot per
+	# Turn; core/fight.gd spell_block). A slot spent on a spell this turn already: only the free smite
+	# (Duet's SRD gaps, 2026-12-20, #24: a slotted smite and a slotted spell went in one turn).
+	var slot_why := ""
+	if yr == "2024" and net != null and net.in_fight() and net.is_my_turn():
+		var tu: Dictionary = net.my_turn()
+		slot_why = load("res://core/fight.gd").spell_block("2024", tu.get("spells", []) if tu.get("spells") is Array else [], {"lv": 1, "slot": true, "ct": "bonus"})
 	var picks := []
 	var words := {}
 	var level_of := {}
@@ -2446,18 +2453,21 @@ func _smite_roll(a: Dictionary, crit: bool, net) -> Dictionary:
 		picks.append("free")
 		words["free"] = "Free · %dd8" % (Play.smite_d8(ch, 1, false) * (2 if crit else 1))
 		level_of["free"] = 1
-	for o in Play.smite_slots(ch):
+	for o in Play.smite_slots(ch) if slot_why == "" else []:
 		picks.append(str(o.key))
 		words[str(o.key)] = "%s · %dd8" % ["Pact %d" % int(o.level) if o.pact else Play._nth_level(int(o.level)).trim_suffix("-level"), Play.smite_d8(ch, int(o.level), false) * (2 if crit else 1)]
 		level_of[str(o.key)] = int(o.level)
 	if picks.is_empty():
+		if slot_why != "" and not Play.smite_slots(ch).is_empty():
+			out.lines.append(["Divine Smite: no. %s" % slot_why, t.text2])
+			return out
 		return {}
 	picks.append("no")
 	words["no"] = "No smite"
 	var st: Dictionary = ch.get("state", {}) if ch.get("state") is Dictionary else {}
 	var got := await _ask_type("Divine Smite", picks, str(st.get("smiteLast", "")), words, "on this hit?",
 		"Radiant damage for a spell slot%s%s. Your last pick first.%s" % [" (doubled: a critical hit)" if crit else "", ", as your bonus action" if yr == "2024" else "",
-		" Melee only: not if you threw it." if str(a.get("notes", "")).contains("Thrown") else ""])
+		" Melee only: not if you threw it." if str(a.get("notes", "")).contains("Thrown") else ""] + (" A spell slot is spent this turn already: the free one only." if slot_why != "" else ""))
 	if got == "":
 		return {}
 	if ch.get("state") is Dictionary:
@@ -2480,6 +2490,7 @@ func _smite_roll(a: Dictionary, crit: bool, net) -> Dictionary:
 			out.maybe = int(x[1])
 	if yr == "2024" and net != null and net.in_fight() and net.is_my_turn():
 		net.turn_use("bonus", "Bonus: Divine Smite")
+		net.spell_cast({"lv": int(level_of.get(got, 1)), "slot": got != "free", "ct": "bonus"})  # one slot a turn: a spell after it sees this one
 	_changed_quiet()
 	return out
 
