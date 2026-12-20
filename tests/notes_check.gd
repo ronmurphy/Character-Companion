@@ -120,9 +120,11 @@ func _host(net) -> void:
 					img.save_png(dir.path_join("dm.png"))
 					var mv: Control = load("res://ui/map_view.gd").new().setup({"maps": [{"map": dir.path_join("dm.png"), "grid": {"across": 8, "down": 8}, "tokens": []}]}, load("res://ui/themes.gd").get_theme("obsidian"))
 					root.add_child(mv)
-					await _wait(func(): return mv.find_child("Envelope", true, false) != null or _more_has(mv, "Send a note"), 3000)
-					var env: Control = mv.find_child("Envelope", true, false)
-					ok("the DM's map bar has an envelope (or Send a note in ••• when it's narrow)", (env != null and env.is_visible_in_tree()) or _more_has(mv, "Send a note"), [env, mv.size])
+					# Since the UI audit #18 (the user's pick B, 2026-12-20) it's on Notes, whose drawer writes one.
+					await _wait(func(): return mv.find_child("NotesChip", true, false) != null or _more_has(mv, "Notes"), 3000)
+					var nch: Control = mv.find_child("NotesChip", true, false)
+					ok("the DM's map bar: the envelope on Notes (or Notes in ••• when it's narrow), none of its own", ((nch != null and nch.is_visible_in_tree() and nch.find_children("*", "Control", true, false).size() >= 2) or _more_has(mv, "Notes"))
+						and mv.find_child("Envelope", true, false) == null, [nch, mv.size])
 					mv.queue_free()
 	ok("the host saw every step", step == 9, step)
 

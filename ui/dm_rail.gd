@@ -12,8 +12,8 @@ const DmDock := preload("res://ui/dm_dock.gd")
 # The bar's buttons each part of the night puts on the rail, by their names (ui/map_view.gd _item;
 # "Moves" is the Free | Speed switch, "All targets" everyone's arrows). + Token and Tools in each:
 # monsters come in mid-fight, and the fog (in Tools) lifts room by room while the party explores.
-# "Moves" holds Turns and Free | Speed on the rail; Notes has the envelope (its drawer writes one),
-# so Send a note itself is in •••. Call a save and Hurt / heal in Play and the fight (the UI audit #6,
+# "Moves" holds Turns and Free | Speed; Notes has the envelope (its drawer writes one; the DM has no
+# Send a note of its own since the UI audit #18). Call a save and Hurt / heal in Play and the fight (the UI audit #6,
 # the user's pick B, 2026-12-20: before, in the table menu under other names).
 const ON := {
 	"prep": ["+ Token", "Tools", "Loot", "NPCs", "Ask"],  # Fit: round, under + and − (the UI audit #14)

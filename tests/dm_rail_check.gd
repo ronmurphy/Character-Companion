@@ -171,10 +171,10 @@ func _initialize() -> void:
 	mv._rebuild_bar()
 	await _frames()
 
-	# ---- 1c. Notes has the envelope; Send a note itself in ••• ----
+	# ---- 1c. Notes has the envelope; no Send a note of its own (the UI audit #18) ----
 	var nc: Control = _rail(mv).find_child("NotesChip", true, false) if _rail(mv) != null else null
-	ok("1c. Notes on the rail with the envelope; Send a note in •••", nc != null and nc.find_children("*", "Control", true, false).size() >= 2 and "Send a note" in _more(mv)
-		and _rail(mv).find_child("Envelope", true, false) == null, [nc, _more(mv)])
+	ok("1c. Notes on the rail with the envelope; no Send a note in •••", nc != null and nc.find_children("*", "Control", true, false).size() >= 2 and not ("Send a note" in _more(mv))
+		and mv.find_child("Envelope", true, false) == null, [nc, _more(mv)])
 	rail = _rail(mv)
 	ok("1. + Token and Tools on it too (monsters mid-fight, the fog room by room); Fit round, under + and − (the UI audit #14)", _said(rail, "+ Token") and rail.find_child("WallsChip", true, false) != null
 		and not ("Fit" in _more(mv)), _more(mv))
@@ -211,6 +211,11 @@ func _initialize() -> void:
 	mv._rebuild_bar()
 	await _frames()
 	ok("4. a phone: no rail", _rail(mv) == null)
+	# The UI audit #18 (the user's pick B, 2026-12-20): a phone's bar has one Notes chip with the
+	# envelope on it, not the envelope and Notes side by side.
+	var pn: Control = mv._bar.find_child("NotesChip", true, false)
+	ok("UI audit #18: a phone: Notes with the envelope on it, no envelope of its own", (pn != null and pn.find_children("*", "Control", true, false).size() >= 2 or "Notes" in _more(mv))
+		and mv.find_child("Envelope", true, false) == null and not ("Send a note" in _more(mv)), [_labels(mv._bar), _more(mv)])
 	# The UI audit #12 (the user's pick B, 2026-12-20): one Moves chip on a phone too, not a Turns chip
 	# and a Free | Speed slide; it opens the rail's card under it; in a fight it's in •••.
 	var pm: Control = mv._bar.find_child("MovesChip", true, false)

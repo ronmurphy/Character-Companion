@@ -3456,8 +3456,8 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["Call a save", "Hurt / heal", "Loot", "NPCs", "All targets", "Tools", "Notes", "Rewards", "View", "Ask", "Freeze", "Moves", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
-	"Light", "Back to my token", "History", "Send a note", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
+const LEAVE := ["Call a save", "Hurt / heal", "Loot", "NPCs", "All targets", "Tools", "Rewards", "View", "Ask", "Freeze", "Moves", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+	"Light", "Back to my token", "History", "Notes", "Send a note", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
 
@@ -3653,10 +3653,9 @@ func _top_bar(rec: Dictionary) -> Control:
 				on_history.call()  # the DM's wizard's chat shuts: one drawer at a time
 			_rebuild_bar()
 		_item(items, _chip(K.L("History", t.fb, 13, t.bg.fill2 if open_log else t.text), hist, open_log), "History", "the fight so far", hist, open_log)
-	if netb != null and netb.role != "":
-		# The envelope (ui/note_write.gd): a note by familiar. Everyone's, the DM's too (the user,
-		# 2026-12-11 at the table: "the DM does not have a message icon in the toolbar"); a player's
-		# sheet has one too, out of sight while the phone is on its side.
+	if netb != null and netb.role != "" and not netb.is_dm():
+		# The envelope (ui/note_write.gd): a note by familiar; a player's sheet has one too, out of
+		# sight while the phone is on its side. The DM's is on Notes (the UI audit #18, below).
 		var nw := load("res://ui/note_write.gd")
 		var send := func():
 			if nw.at_table(netb):
@@ -3676,11 +3675,12 @@ func _top_bar(rec: Dictionary) -> Control:
 				on_history.call()  # the wizard's chat shuts: one drawer at a time
 			_rebuild_bar()
 		var n_col: Color = t.bg.fill2 if open_notes else (t.accent if unread else t.text)
-		var nl: Control = K.L("Notes" + (" · %d" % unread if unread else ""), t.fb, 13, n_col)
-		if _rail_was:
-			# On the rail, the envelope is on Notes (its drawer writes one: To everyone, To one player);
-			# Send a note itself is in •••.
-			nl = K.HB(6, [K.center_v(load("res://ui/note_write.gd").envelope_icon({"accent": n_col})), nl])
+		# The envelope is on Notes, its drawer writes one (To everyone, To one player): one chip, on the
+		# rail and a phone's bar (the UI audit #18, the user's pick B, 2026-12-20: a phone had the
+		# envelope and Notes · N side by side; the user, 2026-12-11: "the DM does not have a message
+		# icon in the toolbar"). It leaves the bar late, where the envelope did, so the count shows.
+		var nl: Control = K.HB(6, [K.center_v(load("res://ui/note_write.gd").envelope_icon({"accent": n_col})),
+			K.L("Notes" + (" · %d" % unread if unread else ""), t.fb, 13, n_col)])
 		var nc := _chip(nl, nts, open_notes)
 		nc.name = "NotesChip"
 		_item(items, nc, "Notes", "notes passed by familiar; write one from there", nts, open_notes)
