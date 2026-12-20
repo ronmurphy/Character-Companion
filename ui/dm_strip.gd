@@ -558,7 +558,7 @@ func release(p: Vector2) -> void:
 
 func _room(pts: PackedVector2Array) -> void:
 	_push()
-	var r := Walls.new_room(pts)
+	var r := Walls.new_room(pts, _rooms())
 	if draw_wall_tex != "" and Walls.room_wall_tex({"wall_tex": draw_wall_tex}) != "":
 		r["wall_tex"] = draw_wall_tex
 	Walls.outline(_list(), pts, str(r.id), draw_wall_tex)
@@ -688,7 +688,7 @@ func _shape_tap(cn: Vector2) -> void:
 		var pts := PackedVector2Array()
 		for c in run:
 			pts.append(Vector2(c))
-		var r := Walls.new_room(pts)
+		var r := Walls.new_room(pts, _rooms())
 		for w in _run_walls:
 			w["room"] = r.id
 		_rooms().append(r)

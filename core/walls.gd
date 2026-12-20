@@ -492,8 +492,17 @@ static func pts_of(room: Dictionary) -> PackedVector2Array:
 			out.append(Vector2(float(p[0]), float(p[1])))
 	return out
 
-static func new_room(pts: PackedVector2Array) -> Dictionary:
-	return {"id": "rm%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000], "pts": _list_of(pts), "shown": false}
+# taken: the map's rooms, so a new room's tag is its own (two made in the same second had a 1-in-1000
+# chance of the same one, and then their walls counted as both rooms': tests/walls_check.gd).
+static func new_room(pts: PackedVector2Array, taken: Array = []) -> Dictionary:
+	var ids := {}
+	for r in taken:
+		if r is Dictionary:
+			ids[str(r.get("id", ""))] = true
+	var id := "rm%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000]
+	while ids.has(id):
+		id += str(randi() % 10)
+	return {"id": id, "pts": _list_of(pts), "shown": false}
 
 static func _list_of(pts: PackedVector2Array) -> Array:
 	var list := []

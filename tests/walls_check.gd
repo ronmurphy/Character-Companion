@@ -144,6 +144,24 @@ func _run() -> void:
 	_drag(mv, Vector2(11, 7), Vector2(13.1, 7))
 	rooms = Walls.rooms_of(mv.current())
 	eq("Round: a round room of short pieces", [rooms.size(), Walls.pts_of(rooms[2]).size(), Walls.of(mv.current()).filter(func(w): return w.get("room", "") == rooms[2].id).size()], [3, 17, 17])
+	# Two rooms made in the same second get tags of their own (all.sh, 2026-12-19: the round room got
+	# the first room's tag, a 1-in-1000 chance, so its walls counted the first room's too, and Erase in
+	# one would take both rooms' walls). The same random number forced for both; Undo takes them off.
+	var tag_rooms: int = Walls.rooms_of(mv.current()).size()
+	var tag_walls: int = Walls.of(mv.current()).size()
+	var tags := []
+	for attempt in 3:
+		tags = []
+		for i in 2:
+			seed(2026)
+			st._room(Walls.box_pts(Vector2(13 + i, 0), Vector2(14 + i, 1)))
+			tags.append(str(Walls.rooms_of(mv.current()).back().id))
+		st.undo()
+		st.undo()
+		if tags[0].left(12) == tags[1].left(12):
+			break  # both in the same second (else the clock ticked between them: again)
+	randomize()
+	eq("two rooms made in the same second, the same random number: tags of their own", [tags[0] != tags[1], Walls.rooms_of(mv.current()).size(), Walls.of(mv.current()).size()], [true, tag_rooms, tag_walls])
 	# A second finger: the map moves, nothing's drawn.
 	var before: int = Walls.of(mv.current()).size()
 	_drag(mv, Vector2(1, 8), Vector2(4, 9.5), false)
