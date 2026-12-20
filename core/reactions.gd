@@ -24,8 +24,11 @@ const KNOWN := {
 	"Absorb Elements": {"effect": "halve", "types": ["acid", "cold", "fire", "lightning", "thunder"]},
 	"Uncanny Dodge": {"effect": "halve"},
 	"Wrath of the Storm": {"effect": "rebuke", "dice": "2d8", "type": "lightning or thunder", "save": "Dexterity"},
-	"Deflect Missiles": {"effect": "tell", "roll": "1d10", "why": "ranged weapon attacks: the damage drops by the roll + DEX + monk level"},
-	"Deflect Attacks": {"effect": "tell", "roll": "1d10", "why": "the damage drops by the roll + DEX + monk level"},
+	# The damage drops by 1d10 + DEX + monk level (Duet's SRD gaps, 2026-12-20, #16: only told, never
+	# taken off). 2014: a ranged weapon attack; 2024: an attack roll's Bludgeoning, Piercing or
+	# Slashing (any type with Deflect Energy, Monk 13).
+	"Deflect Missiles": {"effect": "reduce", "roll": "1d10", "plus": "dex", "monk": true, "ranged": true},
+	"Deflect Attacks": {"effect": "reduce", "roll": "1d10", "plus": "dex", "monk": true, "types": ["bludgeoning", "piercing", "slashing"]},
 	"Parry": {"effect": "tell", "why": "the damage drops by a superiority die + DEX"},
 	"Warding Flare": {"effect": "tell", "why": "disadvantage on the attack, if it isn't too late"},
 	"Defensive Duelist": {"effect": "tell", "why": "proficiency bonus to AC against this attack"},
@@ -116,7 +119,16 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 		var k: Dictionary = KNOWN.get(name, {})
 		if k.is_empty() and not _hit_words(str(f.get("description", ""))):
 			continue
+		if name == "Deflect Attacks" and U.ag(ch, "features").any(func(x): return x is Dictionary and str(x.get("name", "")) == "Deflect Energy"):
+			k = k.duplicate()
+			k.erase("types")  # Deflect Energy: any damage type
 		if k.get("effect", "") in ["skip", "rebuke"] and name != "Wrath of the Storm" or not _type_ok(k, dmg_type):
+			continue
+		# A ranged weapon attack only (2014 Deflect Missiles): not a melee one. Unknown kind: offered.
+		if k.get("ranged", false) and str(h.get("kind", "")) == "melee":
+			continue
+		# "An attacker that you can see" (Uncanny Dodge, both years; Duet's SRD gaps, 2026-12-20, #19).
+		if name == "Uncanny Dodge" and (Play.has_condition(ch, "Blinded") or h.get("unseen", false) == true):
 			continue
 		if (save and name in ATTACK_ONLY) or (no_creature and k.get("effect", "") == "rebuke"):
 			continue
@@ -136,7 +148,11 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 static func _type_ok(k: Dictionary, dmg_type: String) -> bool:
 	if not k.has("types") or dmg_type == "":
 		return true
-	return dmg_type.to_lower() in k.types
+	# "piercing and poison" (a monster's two damage types): any one of them will do.
+	for part in dmg_type.to_lower().replace(" or ", " and ").replace(",", " and ").split(" and "):
+		if part.strip_edges() in k.types:
+			return true
+	return false
 
 static func _resource(ch: Dictionary, name: String) -> Dictionary:
 	for r in U.ag(ch, "resources"):
@@ -206,10 +222,13 @@ static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 			out["back"] = taken - taken / 2
 			out.lines = ["Half the damage: %d back of %d" % [out.back, taken]]
 		"reduce":
-			# Stone's Endurance: the damage drops by 1d12 + CON.
+			# Stone's Endurance: the damage drops by 1d12 + CON; Deflect Missiles / Attacks by 1d10 + DEX +
+			# monk level.
 			var taken := int(hit.get("taken", hit.get("dmg", 0)))
 			var roll := Play.roll(str(r.roll))
 			var plus := int(U.dg(U.dg(c, "abilities"), str(r.get("plus", ""))).get("mod", 0)) if r.has("plus") else 0
+			if r.get("monk", false):
+				plus += Effects.class_level(ch, "Monk")  # Deflect Missiles / Attacks: + monk level
 			out["back"] = mini(taken, int(roll.total) + plus)
 			out["effect"] = "halve"  # the DM's card: Give back N
 			out.lines = ["%s %s %d = %d off (of %d)" % [roll.text, "+" if plus >= 0 else "−", absi(plus), int(roll.total) + plus, taken]]

@@ -369,6 +369,25 @@ func _run() -> void:
 	tui3.set_character(mk24, "obsidian")
 	var fl24: Array = tui3._bonus_opts().filter(func(e): return str(e.name) == "Flurry of Blows")
 	ok("2024 Flurry first: no note, no \"after the Attack action\"", fl24.size() == 1 and str(fl24[0].get("note", "")) == "" and not str(fl24[0].line).contains("Attack action"), fl24)
+	# --- Duet's SRD gaps, 2026-12-20, #16 and #19: Deflect cuts the damage; Uncanny Dodge needs to see ---
+	var RX = load("res://core/reactions.gd")
+	var dm14 := _pc("2014", "Monk", 5, {"features": [{"name": "Deflect Missiles"}]})
+	var dmx := int(Rules.compute(dm14).abilities.dex.mod)
+	var dfl: Array = RX.for_hit(dm14, "piercing", {"kind": "ranged"}).filter(func(r): return str(r.name) == "Deflect Missiles")
+	ok("#16: 2014 Deflect Missiles against an arrow: offered", dfl.size() == 1, RX.for_hit(dm14, "piercing", {"kind": "ranged"}))
+	ok("#16: …not against a sword", RX.for_hit(dm14, "slashing", {"kind": "melee"}).filter(func(r): return str(r.name) == "Deflect Missiles").is_empty())
+	var dback := int(RX.use(dm14, dfl[0], {"taken": 40}).get("back", -1)) if dfl.size() else -1
+	ok("#16: …the damage drops by 1d10 + DEX + monk level 5 (given back)", dback >= 1 + dmx + 5 and dback <= 10 + dmx + 5, [dback, dmx])
+	var da24 := _pc("2024", "Monk", 5, {"features": [{"name": "Deflect Attacks"}]})
+	ok("#16: 2024 Deflect Attacks: piercing and poison yes, fire no", RX.for_hit(da24, "piercing and poison", {}).any(func(r): return str(r.name) == "Deflect Attacks")
+		and not RX.for_hit(da24, "fire", {}).any(func(r): return str(r.name) == "Deflect Attacks"))
+	da24.features.append({"name": "Deflect Energy"})
+	ok("#16: …with Deflect Energy, fire too", RX.for_hit(da24, "fire", {}).any(func(r): return str(r.name) == "Deflect Attacks"))
+	var udg := _pc("2014", "Rogue", 5, {"features": [{"name": "Uncanny Dodge"}]})
+	var has_ud := func(hh: Dictionary) -> bool: return RX.for_hit(udg, "slashing", hh).any(func(r): return str(r.name) == "Uncanny Dodge")
+	ok("#19: Uncanny Dodge against a seen attacker, not an unseen one", has_ud.call({}) and not has_ud.call({"unseen": true}))
+	Play.set_condition(udg, "Blinded", true)
+	ok("#19: …nor while Blinded", not has_ud.call({}))
 	# --- Duet's SRD gaps, 2026-12-20, #3 and #17: the other extra attacks ---
 	# 3a: Martial Arts' bonus unarmed strike (2014 after the Attack action, "Attack first" before it).
 	var ma14 := _pc("2014", "Monk", 5, {"features": [{"name": "Extra Attack"}, {"name": "Martial Arts", "description": "When you use the Attack action with an unarmed strike or a monk weapon on your turn, you can make one unarmed strike as a bonus action."}]})

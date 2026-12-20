@@ -268,6 +268,18 @@ func _run() -> void:
 	var hits: Array = net.combat_log.filter(func(x): return str(x.get("k", "")) == "hit" and str(x.get("to", "")) == "Mira" and not x.get("miss", false) and int(x.get("dmg", 0)) > 0)
 	ok("…its Send sends it (History has the hit on Mira), and the line says Sent", (mv.monster_turn.get("done", [{}]) as Array)[0].has("sent") and hits.size() == 1
 		and tu._turn_box.find_child("SendParked", true, false) == null, [(mv.monster_turn.get("done", [{}]) as Array)[0].has("sent"), hits.size(), sent_before])
+	# What Mira's phone gets says how it attacked: a melee one, seen (Duet's SRD gaps, 2026-12-20, #16
+	# and #19: no Deflect Missiles against a sword, no Uncanny Dodge against one it can't see).
+	var mira_got: Array = []
+	var buf := PackedByteArray()
+	for b in net.peers[91].out:
+		buf.append_array(b)
+	for line in buf.get_string_from_utf8().split("\n", false):
+		var mm = JSON.parse_string(line)
+		if mm is Dictionary and mm.get("m") is Dictionary and str(mm.m.get("t", "")) == "hit":
+			mira_got.append(mm.m.h)
+	ok("#16/#19: the hit Mira's phone gets: kind melee, not unseen", mira_got.size() >= 1 and str(mira_got[-1].get("kind", "")) == "melee" and mira_got[-1].get("unseen", true) == false,
+		mira_got.map(func(x): return [x.get("attack"), x.get("kind"), x.get("unseen")]))
 	ok("Roll anyway: it rolls where it stands, 2 of 2 made", int(rusk.c) == 3 and int(rusk.r) == 3 and _count(tu) == "2 of 2 attacks made", [rusk.c, _count(tu)])
 	var d1 = tu._turn_box.find_child("Done1", true, false) if is_instance_valid(tu._turn_box) else null
 	ok("the 1st attack's line above them now: 1st · Shortsword → Mira", d1 != null and _labels(d1).has("1st · Shortsword → Mira:"), _labels(tu._turn_box))

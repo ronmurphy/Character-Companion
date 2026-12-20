@@ -1735,7 +1735,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 			if not (str(dm.type) in types):
 				types.append(str(dm.type))
 		var send := {"attack": str(a.name), "dmg": total, "type": types[0] if types.size() == 1 else " and ".join(types), "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
-			"magic": magic_hits(st)}
+			"magic": magic_hits(st), "kind": attack_kind(a)}
 		if a.has("dc"):
 			send["dc_n"] = int(a.dc.n)
 			send["dc_ab"] = str(a.dc.ab)
@@ -1815,7 +1815,8 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 	var go := func(n: int):
 		var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": to_name,
 			"attack": str(send.attack), "dmg": n, "type": str(send.type), "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
-			"rolls": send.get("rolls", []), "id": str(state.get("log_id", "")), "magic": send.get("magic", false)}  # a miss line becomes this hit
+			"rolls": send.get("rolls", []), "id": str(state.get("log_id", "")), "magic": send.get("magic", false),  # a miss line becomes this hit
+			"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk)}  # for its reactions (core/reactions.gd for_hit)
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		state["sent"] = net.send_hit(to_dev, h)
@@ -1878,7 +1879,8 @@ static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
 		return
 	var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": str(send.to),
 		"attack": str(send.attack), "dmg": int(send.dmg), "type": str(send.type), "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
-		"rolls": send.get("rolls", []), "id": str(send.get("log_id", "")), "magic": send.get("magic", false)}
+		"rolls": send.get("rolls", []), "id": str(send.get("log_id", "")), "magic": send.get("magic", false),
+		"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk)}
 	d["sent"] = net.send_hit(str(send.to_dev), h)
 	if str(send.get("cond", "")) != "" and net.in_fight() and str(send.get("to_id", "")) != "":
 		net.fight_op({"op": "cond", "id": str(send.to_id), "n": str(send.cond), "on": true})
@@ -1973,6 +1975,12 @@ const ADV_WORD := {1: "advantage", -1: "disadvantage", 0: "no advantage"}
 const NO_PICK := 9
 
 # The conditions on a token in the fight (the turn list's; a player's sheet's come in there too).
+# The attacker can't be seen: Invisible in the fight (the player's Uncanny Dodge needs "an attacker
+# that you can see"; Duet's SRD gaps, 2026-12-20, #19).
+static func unseen(mv, tk: Dictionary) -> bool:
+	var net = TableNet.running(mv.get_tree()) if mv != null and mv.is_inside_tree() else null
+	return "Invisible" in AttackMode.names(_fight_conds(net, str(tk.get("id", ""))))
+
 static func _fight_conds(net, id: String) -> Array:
 	if net == null or not net.in_fight():
 		return []
@@ -2651,7 +2659,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		state.erase("send")
 		if total > 0:
 			state["send"] = {"attack": str(a.name), "dmg": total, "type": " and ".join(types), "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
-				"magic": magic_hits(st)}
+				"magic": magic_hits(st), "kind": attack_kind(a)}
 			if tot > 0:
 				state.send["roll"] = tot
 				state.send["miss"] = miss
