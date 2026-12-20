@@ -85,6 +85,12 @@ static func exhaustion_of(ch: Dictionary) -> int:
 			return int(U.num(c.get("level")))
 	return 0
 
+# The rules year of the Wild Shape you're in: the one it was taken under (core/play.gd shape_rules:
+# the DM may change the table's mid-shape), else the sheet's own now.
+static func _shape_year(ch: Dictionary, shp: Dictionary) -> String:
+	var y := str(shp.get("rules", ""))
+	return y if y in Edition.EDITIONS else Edition.of(ch)
+
 static func total(parts: Array) -> float:
 	var s := 0.0
 	for p in parts:
@@ -159,10 +165,13 @@ static func compute(ch: Dictionary) -> Dictionary:
 	var shp0 = (ch.state as Dictionary).get("shape") if ch.get("state") is Dictionary else null
 	var beast := {}  # the beast's stat block while in its shape
 	if shp0 is Dictionary and str(shp0.get("key", "")) != "":
-		var bm0 = load("res://core/monsters.gd").all().get(str(shp0.key))
-		if bm0 is Dictionary:
+		# The beast of the shape's own year, as its AC and attacks below: with no year, the table's
+		# (2014 at home), and a 2024 druid there got the 2014 wolf's STR 12, not 14 (Duet's SRD gaps,
+		# 2026-12-20, #25).
+		var bm0: Dictionary = load("res://core/monsters.gd").stats(str(shp0.key), _shape_year(ch, shp0))
+		if not bm0.is_empty():
 			beast = bm0
-		if bm0 is Dictionary and bm0.get("abilities") is Array and (bm0.abilities as Array).size() >= 3:
+		if bm0.get("abilities") is Array and (bm0.abilities as Array).size() >= 3:
 			for k in 3:
 				var sc := int(U.num(bm0.abilities[k]))
 				abilities[ABILS[k]] = {"score": sc, "mod": U.mod_of(sc), "parts": [{"label": str(bm0.get("name", "")) + " (Wild Shape)", "value": "= %d" % sc}]}
@@ -603,7 +612,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 	var shp = (ch.state as Dictionary).get("shape") if ch.get("state") is Dictionary else null
 	if shp is Dictionary and str(shp.get("key", "")) != "":
 		# The beast of the rules the shape was taken under (core/play.gd shape_rules).
-		var bm: Dictionary = load("res://core/monsters.gd").stats(str(shp.key), str(shp.get("rules", "")))
+		var bm: Dictionary = load("res://core/monsters.gd").stats(str(shp.key), _shape_year(ch, shp))
 		if not bm.is_empty():
 			var bname := str(bm.get("name", shp.get("name", "")))
 			var bac := int(U.num(bm.get("ac")))

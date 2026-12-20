@@ -1,5 +1,6 @@
 # Wild Shape by the free rules (Duet's SRD gaps, 2026-12-20, docs/srd-gaps-2026-12-20.md): no shape
-# with no use left (#10). Each part fails without its fix. Needs no character: they're built here.
+# with no use left (#10); the beast of the shape's own year (#25). Each part fails without its fix.
+# Needs no character: they're built here.
 # Run through tests/all.sh (srd_druid), in its own HOME.
 extends SceneTree
 
@@ -60,6 +61,7 @@ func _tap_text(n: Node, text: String) -> void:
 
 func _run() -> void:
 	await _uses()
+	_year()
 	print("srd_druid: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -101,3 +103,27 @@ func _uses() -> void:
 	if is_instance_valid(ws):
 		ws._finish({"did": ""})
 	await _frames(2)
+
+# --- #25: a 2024 druid away from a 2024 table gets the 2024 beast's STR, DEX and CON (SRD 5.2: the
+# Beast's stat block replaces your game statistics) ---
+func _year() -> void:
+	var ab := func(ch: Dictionary) -> Array:
+		var a: Dictionary = Rules.compute(ch).abilities
+		return [int(a.str.score), int(a.dex.score), int(a.con.score)]
+	ok("(test) at home: no table year", load("res://core/edition.gd").lock == "" and load("res://core/monsters.gd").table_year() == "2014")
+	var w := _druid("2024", 2)
+	Play.take_shape(w, "wolf", "Wolf", 11)
+	ok("#25 2024 druid 2 at home as a Wolf: the 2024 wolf's STR 14, DEX 15, CON 12 (not the 2014 one's STR 12)", ab.call(w) == [14, 15, 12], ab.call(w))
+	var h := _druid("2024", 2)
+	Play.take_shape(h, "riding-horse", "Riding Horse", 13)
+	ok("#25 …as a Riding Horse: DEX 13 (2014's is 10)", ab.call(h) == [16, 13, 12], ab.call(h))
+	var s := _druid("2024", 4)
+	Play.take_shape(s, "giant-venomous-snake", "Giant Venomous Snake", 19)
+	ok("#25 …as a Giant Venomous Snake (2024's only): its STR 10, DEX 18, CON 13, not the druid's own", ab.call(s) == [10, 18, 13], ab.call(s))
+	var old := _druid("2024", 2)
+	old.state["shape"] = {"key": "wolf", "name": "Wolf", "temp": 2}  # saved before shapes kept their year
+	ok("#25 a shape with no year: the sheet's (2024 wolf, AC 12 and STR 14)", ab.call(old)[0] == 14 and int(Rules.compute(old).armorClass.total) == 12,
+		[ab.call(old), Rules.compute(old).armorClass.total])
+	var w14 := _druid("2014", 2)
+	Play.take_shape(w14, "wolf", "Wolf", 11)
+	ok("#25 a 2014 druid as a Wolf: still the 2014 wolf's STR 12", ab.call(w14) == [12, 15, 12], ab.call(w14))
