@@ -203,6 +203,41 @@ func _run() -> void:
 	var orc_no := _pc("2014", "Fighter", 5, {"features": [{"name": "Relentless Endurance", "kind": "race"}]})
 	ok("no counter on the sheet: once a long rest, as before", Effects.fire(orc_no, "zero_hp") == "Relentless Endurance" and Effects.fire(orc_no, "zero_hp") == "")
 
+	# --- #22: armour without its training. SRD 5.2: an untrained shield only loses its AC; SRD 5.1:
+	# a shield is armour, no spells. Reaction spells (Shield on the hit card) follow the same rule. ---
+	var ItemRules = load("res://core/item_rules.gd")
+	var Reactions = load("res://core/reactions.gd")
+	var shield_it := {"id": "sh", "name": "Shield", "equipped": true, "armor": {"type": "shield", "ac": 2}}
+	var chain_it := {"id": "cm", "name": "Chain Mail", "equipped": true, "armor": {"type": "heavy", "ac": 16}}
+	var daggers := [{"type": "proficiency", "subType": "daggers"}]  # proficiencies listed, no armour's
+	var shield_spell := [{"name": "Shield", "level": 1, "source": "Wizard", "prepared": true, "castingTime": "1 reaction"}]
+	var shield_offered := func(c: Dictionary) -> bool: return Reactions.for_hit(c, "slashing", {"roll": 15}).any(func(x): return str(x.get("name", "")) == "Shield")
+	for y in ["2014", "2024"]:
+		var wz := _pc(y, "Wizard", 5, {"items": [shield_it.duplicate(true)], "modifiers": daggers.duplicate(true),
+			"spells": _srd(["Burning Hands"], y) + shield_spell.duplicate(true), "spellSlots": SLOTS.duplicate(true)})
+		SrdSpells.fill(wz)
+		ok("%s wizard with a shield, untrained: its AC rule still sees it" % y, ItemRules.untrained(wz) == "Shield")
+		var fx: Dictionary = Play.d20_effects(wz, "save", "dex")
+		var cast_ok: bool
+		var ws = await _table_sheet(wz)
+		await _cast_named(ws, "Burning Hands")
+		cast_ok = int(wz.spellSlots.standard[0].used) == 1
+		if y == "2024":
+			ok("2024: no disadvantage, spells still cast, Shield still offered (SRD 5.2: no AC from it, nothing else)", ItemRules.untrained(wz, [], true) == ""
+				and not fx.dis.any(func(d): return str(d).contains("not trained")) and cast_ok and shield_offered.call(wz), [fx, wz.spellSlots.standard[0], Reactions.for_hit(wz, "slashing", {"roll": 15})])
+			ok("…and its AC still not counted", JSON.stringify(Rules.compute(wz).armorClass.parts).contains("not trained with shields"), Rules.compute(wz).armorClass)
+		else:
+			ok("2014: a shield is armour (SRD 5.1): disadvantage, no spells, no Shield on a hit", ItemRules.untrained(wz, [], true) == "Shield"
+				and fx.dis.any(func(d): return str(d).contains("not trained")) and not cast_ok and not shield_offered.call(wz), [fx, wz.spellSlots.standard[0]])
+		ws.queue_free()
+		await _frames()
+	for y in ["2014", "2024"]:
+		var cw := _pc(y, "Wizard", 5, {"items": [chain_it.duplicate(true)], "modifiers": daggers.duplicate(true), "spells": shield_spell.duplicate(true), "spellSlots": SLOTS.duplicate(true)})
+		SrdSpells.fill(cw)
+		ok("%s wizard in chain mail without its training: no Shield spell on the hit card" % y, not shield_offered.call(cw), Reactions.for_hit(cw, "slashing", {"roll": 15}))
+		cw.items[0].equipped = false
+		ok("…out of it: Shield offered", shield_offered.call(cw), Reactions.for_hit(cw, "slashing", {"roll": 15}))
+
 	net.fight = {}
 	net.role = ""
 	net.ch = {}

@@ -10,6 +10,7 @@ const Play := preload("res://core/play.gd")
 const Rules := preload("res://core/engine.gd")
 const Effects := preload("res://core/effects.gd")
 const ItemPlay := preload("res://core/item_play.gd")
+const ItemRules := preload("res://core/item_rules.gd")
 
 # What each known reaction does. effect:
 #   rebuke: damage back at the attacker, a save for half (dice: at the lowest level; up: per level above)
@@ -76,7 +77,9 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	var ac := int(h.get("ac", 0))
 	var mm := magic_missile(h)
 	var shield_late: bool = not mm and (h.get("crit", false) == true or (roll > 0 and ac > 0 and roll >= ac + 5))
-	var spells: Array = U.ag(ch, "spells") if Effects.no_casting(ch) == "" else []  # raging: no spells
+	# Raging, or in armour without its training (core/item_rules.gd; Duet's SRD gaps, 2026-12-20, #22:
+	# Shield was offered in chain mail a wizard isn't trained for): no spells, reactions too.
+	var spells: Array = U.ag(ch, "spells") if Effects.no_casting(ch) == "" and ItemRules.untrained(ch, [], true) == "" else []
 	for i in spells.size():
 		var sp: Dictionary = spells[i]
 		var name := str(sp.get("name", ""))

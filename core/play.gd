@@ -1659,8 +1659,8 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 	if enc != "" and kind in ["attack", "check", "save"] and ab in ["str", "dex", "con"]:
 		dis.append(enc)
 	# Armour or a shield worn without its training (core/item_rules.gd): disadvantage on attacks and
-	# on STR and DEX checks and saves (2014 and 2024 alike).
-	var untrained := ItemRules.untrained(ch)
+	# on STR and DEX checks and saves (2014 and 2024 alike; 2024's shield only loses its AC).
+	var untrained := ItemRules.untrained(ch, [], true)
 	if untrained != "" and (kind == "attack" or (kind in ["check", "save"] and ab in ["str", "dex"])):
 		dis.append(untrained + " (not trained)")
 	for w in more.get("adv", []):

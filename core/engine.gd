@@ -184,7 +184,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 	for i in U.ag(ch, "items"):
 		if U.truthy(i.get("equipped")) and i.get("armor") is Dictionary and i.armor.get("type") != "shield" and armor_now == null:
 			armor_now = i
-	var untrained_now := ItemRules.untrained(ch, x.mods)
+	var untrained_now := ItemRules.untrained(ch, x.mods, true)  # (2024: not a shield's)
 	for s in SKILLS:
 		var id: String = s[0]
 		var ab: String = s[1]

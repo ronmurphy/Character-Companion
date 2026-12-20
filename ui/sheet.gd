@@ -3817,8 +3817,9 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if Effects.no_casting(ch) != "":
 		_toast(sp.name, Effects.no_casting(ch), "")
 		return
-	# Armour worn without its training: no spellcasting (2014 and 2024; core/item_rules.gd).
-	var untrained := ItemRules.untrained(ch)
+	# Armour worn without its training: no spellcasting (2014 and 2024; core/item_rules.gd; 2024's
+	# shield only loses its AC).
+	var untrained := ItemRules.untrained(ch, [], true)
 	if untrained != "":
 		_toast(sp.name, "You can't cast spells while wearing %s: you're not trained with it. Take it off first (Gear)." % untrained, "")
 		return
@@ -4699,8 +4700,8 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 	if o.scroll and int(o.sp.get("level", 0)) > _top_slot():
 		if _blocked(_cast_kind(o.sp)):
 			return
-		if ItemRules.untrained(ch) != "":
-			_toast(str(o.item), "You can't cast spells while wearing %s: you're not trained with it." % ItemRules.untrained(ch), "")
+		if ItemRules.untrained(ch, [], true) != "":
+			_toast(str(o.item), "You can't cast spells while wearing %s: you're not trained with it." % ItemRules.untrained(ch, [], true), "")
 			return
 		var ab := str(e.get("ability", "int"))
 		var dc := 10 + int(o.sp.level)

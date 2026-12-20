@@ -9,6 +9,7 @@
 extends RefCounted
 
 const U := preload("res://core/util.gd")
+const Edition := preload("res://core/edition.gd")
 
 # While worn (equipped, and attuned when the item needs it): modifiers as D&D Beyond's, [type,
 # subType, value, more], under "2014", "2024" or "all" (both). more's fields:
@@ -192,7 +193,11 @@ static func trained_anyway(it: Dictionary) -> bool:
 # (both years) disadvantage on d20 tests with STR or DEX (2014: checks, saves and attacks) and no
 # spellcasting; 2024 also loses a shield's AC. Only when the sheet lists proficiencies at all (an
 # import without them shouldn't make every roll worse).
-static func untrained(ch: Dictionary, mods: Array = []) -> String:
+# penalty: only what brings the disadvantage and the no spellcasting. SRD 5.2's Armor Training puts
+# those on Light, Medium and Heavy armour only: a 2024 shield without its training just gives no AC
+# (engine.gd asks without penalty). SRD 5.1's shield is armour: the full penalty stays (Duet's SRD
+# gaps, 2026-12-20, #22: a 2024 wizard with a shield could cast nothing).
+static func untrained(ch: Dictionary, mods: Array = [], penalty := false) -> String:
 	if mods.is_empty():
 		mods = U.ag(ch, "modifiers")
 	var have := {}
@@ -207,6 +212,8 @@ static func untrained(ch: Dictionary, mods: Array = []) -> String:
 		if not U.truthy(it.get("equipped")) or not (it.get("armor") is Dictionary) or trained_anyway(it):
 			continue
 		var ty := str(it.armor.get("type", ""))
+		if penalty and ty == "shield" and Edition.is_2024(ch):
+			continue
 		var need := "shields" if ty == "shield" else ty + "-armor"
 		if ty in ["light", "medium", "heavy", "shield"] and not have.has(need):
 			return str(it.get("name", "armor"))
