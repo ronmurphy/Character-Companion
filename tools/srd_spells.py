@@ -13,9 +13,9 @@ when a higher slot doesn't add the same dice each level, choose [types] when you
 scaling, steps} when a second part of another type comes with it (Ice Storm's cold)}, healing (dice or
 "all" or null), description (HTML: the text, then At Higher Levels), rider {dice, type} (damage it adds to
 your weapon hits while it lasts, or null), inApp [tags] (in_app: what the app does with it), and optional
-damageWhen ("later" when damage is dealt on a later turn or trigger rather than at the cast, "special"
-when damage only happens in a rare/conditional case or represents a non-cast roll; omitted for normal
-spells), and classes [names]: the classes whose spell list has it (the class lists only, not a subclass's
+damageWhen ("later" when damage is dealt on a later turn or trigger rather than at the cast, "again" when
+it's dealt at the cast and again on later turns while the spell lasts, "special" when damage only happens
+in a rare/conditional case or represents a non-cast roll; omitted for normal spells), and classes [names]: the classes whose spell list has it (the class lists only, not a subclass's
 extra spells: 2014 from the SRD 5.1 lists as the 5e SRD API gives them, https://www.dnd5eapi.co, since
 Open5e's 2014 data mixes in the Circle of the Land's; 2024 from each spell's own line in SRD 5.2, as
 Open5e gives it). Keyed by the name in lower case."""
@@ -336,6 +336,8 @@ FIXES = {
 # Spells whose damage field is NOT dealt when cast (omitted for normal cast-time damage spells):
 #   "later"   - dealt on a later turn, when entering/starting/ending a turn in the area, moving, or on a trigger
 #   "special" - only in a rare/conditional edge case, optional mode, or a non-cast roll (e.g. colour/HP die)
+# and those dealt at the cast and again while the spell lasts, with no new slot:
+#   "again"   - on your later turns (what it takes of the turn: core/srd_spells.gd AGAIN_COST) or a trigger
 DAMAGE_WHEN = {
     # Later turn / area trigger / summoned attack / stored glyph.
     ("2014", "black tentacles"): "later",    # SRD 5.1: 3d6 when a creature enters or starts its turn there (2024 hits on cast)
@@ -373,6 +375,23 @@ DAMAGE_WHEN = {
     ("2024", "prismatic spray"): "special",  # SRD 5.2: 1d8 in Open5e is the ray-colour die (each ray deals 12d6 of its own type)
     ("2014", "teleport"): "special",         # SRD 5.1: 3d10 force only on a teleport mishap
     ("2014", "branding smite"): "later",     # SRD 5.1: cast first; the 2d6 comes with the next weapon hit
+    # At the cast, and again on later turns while it lasts (Duet's SRD gaps, 2026-12-20, #5: a second
+    # cast and slot was the only way).
+    ("2014", "call lightning"): "again",     # SRD 5.1: "On each of your turns until the spell ends, you can use your action to call down lightning in this way again"
+    ("2024", "call lightning"): "again",     # SRD 5.2: "you can take a Magic action to call down lightning in that way again"
+    ("2014", "heat metal"): "again",         # SRD 5.1: "you can use a bonus action on each of your subsequent turns to cause this damage again"
+    ("2024", "heat metal"): "again",         # SRD 5.2: "you can take a Bonus Action on each of your later turns to deal this damage again"
+    ("2014", "vampiric touch"): "again",     # SRD 5.1: "you can make the attack again on each of your turns as an action"
+    ("2024", "vampiric touch"): "again",     # SRD 5.2: "you can make the attack again on each of your turns as a Magic action"
+    ("2014", "flame blade"): "again",        # SRD 5.1: "You can use your action to make a melee spell attack with the fiery blade"
+    ("2024", "flame blade"): "again",        # SRD 5.2: "As a Magic action, you can make a melee spell attack with the fiery blade"
+    ("2014", "sunbeam"): "again",            # SRD 5.1: "You can create a new line of radiance as your action on any turn until the spell ends"
+    ("2024", "sunbeam"): "again",            # SRD 5.2: "you can take a Magic action to create a new Line of radiance"
+    ("2014", "wall of fire"): "again",       # SRD 5.1: 5d8 "to each creature that ends its turn within 10 feet of that side or inside the wall"
+    ("2024", "wall of fire"): "again",       # SRD 5.2: the same, and "when it enters the wall for the first time on a turn"
+    ("2014", "insect plague"): "again",      # SRD 5.1: "must also make this saving throw when it enters the spell's area for the first time on a turn or ends its turn there"
+    ("2024", "insect plague"): "again",      # SRD 5.2: "also makes this save when it enters the spell's area for the first time on a turn or ends its turn there"
+    ("2024", "moonbeam"): "again",           # SRD 5.2: "also makes this save when the spell's area moves into its space and when it enters the spell's area or ends its turn there"
 }
 
 

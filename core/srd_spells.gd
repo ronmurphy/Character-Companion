@@ -296,9 +296,10 @@ static func data() -> Dictionary:
 	return _data
 
 # When a spell's damage comes: "" at the cast (most), "later" (on a later turn or a trigger: Spirit
-# Guardians, Moonbeam 2014, Spike Growth, a Web set alight) or "special" (only in a rare case:
-# Dimension Door into an occupied space, Teleport's mishap). The spell's own, else the free rules'
-# by its name (tools/srd_spells.py DAMAGE_WHEN), so D&D Beyond's spells get it too.
+# Guardians, Moonbeam 2014, Spike Growth, a Web set alight), "again" (at the cast, and again on later
+# turns while it lasts, with no new slot: Call Lightning, Heat Metal, 2024 Moonbeam) or "special" (only
+# in a rare case: Dimension Door into an occupied space, Teleport's mishap). The spell's own, else the
+# free rules' by its name (tools/srd_spells.py DAMAGE_WHEN), so D&D Beyond's spells get it too.
 static func damage_when(ch: Dictionary, name: String) -> String:
 	for sp in ch.get("spells", []) if ch.get("spells") is Array else []:
 		if sp is Dictionary and str(sp.get("name", "")) == name and sp.get("damageWhen") != null:
@@ -311,6 +312,16 @@ static func damage_when(ch: Dictionary, name: String) -> String:
 	if w == "" and rules == "2014" and name.to_lower().contains("smite") and name.to_lower() != "divine smite":
 		return "later"
 	return w
+
+# What a spell's damage again ("again") takes of your turn, by its text (Duet's SRD gaps, 2026-12-20,
+# #5): SRD 5.1 "your action" / "a bonus action", SRD 5.2 "a Magic action" / "a Bonus Action", the same
+# in both years. Not here: Wall of Fire, Insect Plague and 2024 Moonbeam, whose damage a creature sets
+# off (its move, its turn's end), nothing of yours.
+const AGAIN_COST := {"Call Lightning": "action", "Heat Metal": "bonus", "Vampiric Touch": "action", "Flame Blade": "action", "Sunbeam": "action"}
+
+# "action", "bonus" or "" (nothing, or not a spell whose damage comes again).
+static func again_cost(ch: Dictionary, name: String) -> String:
+	return str(AGAIN_COST.get(name, "")) if damage_when(ch, name) == "again" else ""
 
 # A spell's second damage part, of another type, rolled with the first and sent beside it (Ice Storm's
 # 4d6 cold with its bludgeoning, Flame Strike's radiant, Meteor Swarm's bludgeoning; Duet's SRD gaps,

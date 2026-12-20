@@ -2294,7 +2294,7 @@ func conc_line_ui(size := 13.0, after := Callable()) -> Control:
 			await move_mark()
 			then.call(), true))
 	var si := _spell_at(str(cl.spell))
-	if si >= 0 and s.spells[si].computed.damage != null and SrdSpells.damage_when(ch, str(cl.spell)) == "later":
+	if si >= 0 and s.spells[si].computed.damage != null and SrdSpells.damage_when(ch, str(cl.spell)) in ["later", "again"]:
 		row.add_child(chip.call("Damage", func():
 			await roll_later(_spell_at(str(cl.spell)))  # by its name on the tap: the list may have changed
 			then.call(), false))
@@ -3587,8 +3587,10 @@ func _spell_open(i: int) -> Control:
 			higher = higher or (o.level > int(sp.level) and o.left > 0)
 		note = K.L("No level %d slots left. Tap a higher level to cast it with a bigger slot." % int(sp.level) if higher else "No slots left. A rest brings them back.",
 			t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
-	if sp.computed.damage != null and SrdSpells.damage_when(ch, str(sp.name)) != "":
-		# Its damage comes later or in a rare case: rolled when it happens (roll_later).
+	var dw := SrdSpells.damage_when(ch, str(sp.name)) if sp.computed.damage != null else ""
+	if dw != "" and (dw != "again" or Play.concentration(ch) == str(sp.name)):
+		# Its damage comes later or in a rare case: rolled when it happens (roll_later). Again (Call
+		# Lightning): only while you hold it.
 		var lv := maxi(int(ch.spells[i].get("castAt", 0)), int(sp.level))
 		var db := K.P(t.roll_btn, K.VB(0, [K.L("Damage", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_CENTER),
 			K.L(_dice_at(sp, lv), t.fn, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), [10, 5, 10, 5])
@@ -3891,7 +3893,8 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	if _no_casting(str(sp.name)):
 		return
 	# Damage that comes later (Spirit Guardians, Moonbeam 2014, Spike Growth) or only in a rare case
-	# (Dimension Door): nothing placed, aimed or rolled now; roll_later() rolls it when it happens.
+	# (Dimension Door): nothing placed, aimed or rolled now; roll_later() rolls it when it happens. Damage
+	# that comes again (Call Lightning, Heat Metal): placed, aimed and rolled now as any, and again later.
 	var when := SrdSpells.damage_when(ch, str(sp.name)) if sp.computed.damage != null else ""
 	# An area spell at a table (the user's pick, 2026-12-07: A in
 	# mockups/shots/app/area-spell-options.png): placed on the map first; Cancel casts nothing.
@@ -3947,7 +3950,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	# goes to the one picked now, not the last one aimed at. Placed on the map (Web): those in it.
 	var sc := InApp.save_cond_of(str(sp.name), _rules())
 	var sc_on: bool = not sc.is_empty() and str(U.orv(sp.get("save"), "")) != "" and (sp.computed.damage == null or when == "later")
-	if Play.can_cast(ch, i, at_level) and not place.has("origin") and (when == "" or sc_on):
+	if Play.can_cast(ch, i, at_level) and not place.has("origin") and (when in ["", "again"] or sc_on):
 		var reach := TargetPick.spell_reach(sp)
 		if reach <= 0 and smite_spell(sp):
 			reach = _melee_reach()
@@ -4136,7 +4139,7 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 		if sp.get("attack") == null:
 			spell_rolls.append_array(_said_rolls(lines.slice(-1)))  # (each ray's go with it)
 		dmg_total = sum
-	elif sp.computed.damage != null and when != "":
+	elif sp.computed.damage != null and when != "" and when != "again":
 		i = _spell_again(i, sp)
 		if i >= 0:
 			ch.spells[i]["castAt"] = maxi(got, int(sp.level))  # its dice when the damage comes (roll_later)
@@ -4191,6 +4194,13 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 			lines.append([gl, heal_col() if str(tg.kind) == "me" else t.text])
 	if multi and sp.get("attack") != null:
 		Play.set_next_roll(ch, "")
+	if when == "again" and sp.computed.damage != null:
+		# Its damage again on later turns, at this slot's dice, with no new slot (roll_later; Duet's SRD
+		# gaps, 2026-12-20, #5: casting it again was the only way, a second slot spent).
+		i = _spell_again(i, sp)
+		if i >= 0:
+			ch.spells[i]["castAt"] = maxi(got, int(sp.level))
+		lines.append([again_words(SrdSpells.again_cost(ch, str(sp.name))), t.text2])
 	if sp.get("concentration"):
 		if Play.concentration(ch) == str(sp.name):
 			ItemPlay.end_spell(ch, str(sp.name), "")  # the last casting's copy on you ends too (cast on you again: it's put back)
@@ -4446,6 +4456,15 @@ func roll_later(i: int) -> void:
 		return
 	var sp: Dictionary = s.spells[i]
 	var lv := maxi(int(ch.spells[i].get("castAt", 0)), int(sp.level))
+	# Its damage again on a later turn (damageWhen "again": Call Lightning, Heat Metal; Duet's SRD gaps,
+	# 2026-12-20, #5): what that takes of your turn (SrdSpells.again_cost), asked of the turn lock first and
+	# spent once it's rolled; one with an attack (Vampiric Touch, Flame Blade) rolls to hit, as the cast.
+	var cost := SrdSpells.again_cost(ch, str(sp.name))
+	if cost != "" and _blocked(cost):
+		return
+	if cost != "" and sp.get("attack") != null:
+		await _again_attack(i, sp, lv, cost)
+		return
 	# At a table: tick each creature it hits (several walk into Spirit Guardians at once), one roll.
 	var to := []
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
@@ -4459,6 +4478,8 @@ func roll_later(i: int) -> void:
 	if SrdSpells.AURAS.get(str(sp.name), {}).has("pick") and i >= 0 and str(ch.spells[i].get("lastType", "")) != "":
 		typ = str(ch.spells[i].lastType)  # Fire Shield's chill: cold (the sheet's own says fire); evil spirits: necrotic
 	var rr: Array = await _roll_text_real(_dice_at(sp, lv), "%s damage" % sp.name)
+	if cost != "":
+		_again_spent(sp, cost)
 	var names: Array = to.map(func(x): return str(x.get("name", "")))
 	var saves := _spell_saves(sp)
 	var sent := to.filter(func(x): return str(x.get("kind", "")) == "token")
@@ -4484,6 +4505,47 @@ func roll_later(i: int) -> void:
 		if int(rr[1]) > 0:
 			net.send_attack(a)
 
+# The turn's action or bonus action, for a spell's damage again (roll_later).
+func _again_spent(sp: Dictionary, cost: String) -> void:
+	var net = _table()
+	if net == null or net.role == "":
+		return
+	if cost == "bonus":
+		net.turn_use("bonus", "Bonus: %s again" % sp.name)
+	else:
+		net.turn_use("action", "%s again" % sp.name)
+
+# Vampiric Touch's or Flame Blade's attack again on a later turn (roll_later): who it's at, its own
+# to-hit roll and then the turn's action, as a cantrip's from the rail (a natural 1 misses and sends
+# nothing; a natural 20 doubles its dice). A pad closed spends nothing.
+func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
+	var reach := TargetPick.spell_reach(sp)
+	if reach <= 0:
+		reach = _melee_reach()  # a touch or a blade in your hand (range Self)
+	var at := await _aim_first(str(sp.name), reach)
+	if at == "-":
+		return
+	var h: Array = await _hit_roll(int(U.orv(sp.computed.toHit, 0)), "%s to hit" % sp.name, _spell_aim(sp))
+	if h.is_empty():
+		return
+	_again_spent(sp, cost)
+	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
+	var head := str(sp.name) + at
+	if int(h[2]) == 1:
+		_toast(head, h[3] + [[h[0], hit_col()], ["A natural 1: it misses", t.danger]], [[str(h[1]), hit_col()]])
+		_miss_fx(str(sp.name), typ)
+		_nat1_said(str(sp.name), h)
+		return
+	var crit := int(h[2]) == 20
+	var auto: bool = not crit and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
+	var dx := _dice_at(sp, lv)
+	var r: Array = await _roll_text_real(crit_dice(dx) if crit or auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if crit or auto else ""])
+	var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name)}, crit or auto)  # Hex
+	var dmg := int(r[1]) + int(rr.add)
+	_toast(head, h[3] + [[h[0], hit_col()], ["Damage: %s %s%s" % [r[0], typ, "  critical!" if crit else ""], dmg_col()]] + rr.lines,
+		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dmg), dmg_col()]])
+	_send_attack(str(sp.name), int(h[1]), crit, dmg, typ, false, {"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [r[0], typ])] + _said_rolls(rr.lines)})
+
 # What the player is told (and the table's history keeps, ui/combat_log.gd) when a spell's damage
 # isn't rolled at the cast (the user, 2026-12-09: "if something is supposed to do damage and we don't
 # do it, there needs to be a notification showed and logged"). dice: "3d8 radiant".
@@ -4492,6 +4554,13 @@ static func later_words(sp: Dictionary, dice: String, when: String) -> String:
 		return "Not rolled now: its damage (%s) comes later. When it's needed, roll it with Damage %s and report it to the DM." % [dice,
 			"on the concentration line" if sp.get("concentration") else "on the spell"]
 	return "Not rolled: its damage (%s) only comes in a rare case (see the spell). If it happens, roll it with Damage on the spell and report it to the DM." % dice
+
+# How a spell's damage comes again (damageWhen "again"), said at the cast. cost: what it takes of your
+# turn (SrdSpells.again_cost), "" when a creature sets it off.
+static func again_words(cost: String) -> String:
+	if cost == "":
+		return "Again while it lasts, when a creature sets it off: Damage on the concentration line, no new slot."
+	return "Again on your later turns: Damage on the concentration line (%s), no new slot." % ("your bonus action" if cost == "bonus" else "your action")
 
 # How far a later spell's damage reaches from you, for the greyed rows of who takes it: a Self
 # spell's area or its words (Spirit Guardians: "to a distance of 15 feet", 2024's "15-foot

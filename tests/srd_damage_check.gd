@@ -8,6 +8,7 @@ extends SceneTree
 const Play := preload("res://core/play.gd")
 const Rules := preload("res://core/engine.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
+const Fight := preload("res://core/fight.gd")
 const U := preload("res://core/util.gd")
 
 var fails := 0
@@ -88,6 +89,43 @@ func _dm_row() -> Dictionary:
 		if c.has_meta("s") and not c.is_queued_for_deletion():
 			out = c.get_meta("s")
 	return out
+
+# A fight with this player and the bandit, on this player's turn; new_turn() brings the next one.
+var ff := {}
+
+func _fight_on() -> void:
+	ff = Fight.start([{"id": "me1", "name": "Wren", "owner": net.device_id()}, {"id": "b1", "name": "Sorrel", "art": "bandit"}], net.device_id())
+	Fight.set_init(ff, "me1", 18, 14)
+	Fight.set_init(ff, "b1", 1, 1)
+	Fight.next(ff)
+	net.fight = ff
+	net.my_turn()
+
+func _new_turn() -> void:
+	Fight.next(ff)
+	Fight.next(ff)
+	net.my_turn()
+
+func _idx(ss: Node, n: String) -> int:
+	for j in ss.s.spells.size():
+		if str(ss.s.spells[j].name) == n:
+			return j
+	return -1
+
+# roll_later (the concentration line's Damage), its "who does it hit?" answered with the bandit.
+# What went to the DM, and whether it asked at all.
+func _later(ss: Node, n: String) -> Dictionary:
+	net._out.clear()
+	ss.roll_later(_idx(ss, n))
+	await _frames()
+	var hq: Array = root.get_children().filter(func(x): return x.get_script() == load("res://ui/heal_pick.gd"))
+	if hq.size():
+		hq[0]._finish({"to": [{"kind": "token", "id": "b1", "name": "Sorrel"}]})
+	await _frames()
+	return {"asked": hq.size() > 0, "sent": _sent(net, "attack")}
+
+func _labels_of(n: Node) -> Array:
+	return n.find_children("*", "Label", true, false).map(func(l): return str(l.text)) if n != null else []
 
 func _run() -> void:
 	net = load("res://core/table_net.gd").get_net(self)
@@ -217,6 +255,77 @@ func _run() -> void:
 	if hc2 != null:
 		hc2.free()
 	bs.queue_free()
+	await _frames()
+
+	# --- #5: a concentration spell's damage again on later turns, with no new slot (SRD 5.1 / 5.2 Call
+	# Lightning, Heat Metal, Vampiric Touch, Flame Blade, Sunbeam: on your turn, with what its text says;
+	# Wall of Fire, Insect Plague, 2024 Moonbeam: when a creature sets it off) ---
+	for y in ["2014", "2024"]:
+		var dc := _pc(y)
+		var whens := ["Call Lightning", "Heat Metal", "Vampiric Touch", "Flame Blade", "Sunbeam", "Wall of Fire", "Insect Plague"].map(func(n): return SrdSpells.damage_when(dc, n))
+		ok("%s: Call Lightning, Heat Metal, Vampiric Touch, Flame Blade, Sunbeam, Wall of Fire, Insect Plague come again" % y, whens.all(func(w): return w == "again"), whens)
+		ok("%s: Heat Metal again takes a bonus action, Call Lightning and Vampiric Touch the action, Wall of Fire nothing of yours" % y,
+			SrdSpells.again_cost(dc, "Heat Metal") == "bonus" and SrdSpells.again_cost(dc, "Call Lightning") == "action" and SrdSpells.again_cost(dc, "Vampiric Touch") == "action"
+			and SrdSpells.again_cost(dc, "Wall of Fire") == "", [SrdSpells.again_cost(dc, "Heat Metal"), SrdSpells.again_cost(dc, "Call Lightning")])
+	ok("Moonbeam: 2014's later (SRD 5.1: no damage as it appears), 2024's again", SrdSpells.damage_when(_pc("2014"), "Moonbeam") == "later"
+		and SrdSpells.damage_when(_pc("2024"), "Moonbeam") == "again")
+	var dr := _pc("2014", "Druid", 9, {"spells": _srd(["Call Lightning", "Heat Metal", "Moonbeam", "Vampiric Touch"], "2014", "Druid"), "spellSlots": SLOTS.duplicate(true)})
+	var ds = await _table_sheet(dr)
+	_fight_on()
+	var cl0: Array = await _cast_named(ds, "Call Lightning", 4)
+	var cli := _idx(ds, "Call Lightning")
+	var slots4 := int(dr.spellSlots.standard[3].used)
+	ok("2014 Call Lightning cast with a 4th-level slot: rolled and sent now, as before (a DEX save)", cl0.size() == 1 and str(cl0[0].get("save_ab", "")) == "dex"
+		and int(cl0[0].get("dmg", 0)) >= 4, cl0)
+	ok("…the level it was cast at kept, and the cast says how it comes again", int(dr.spells[cli].get("castAt", 0)) == 4
+		and str(ds.toasts[-1][1]).contains("Again on your later turns"), [dr.spells[cli].get("castAt"), ds.toasts[-1]])
+	var cline: Control = ds.conc_line_ui()
+	ok("…the concentration line has Damage", "Damage" in _labels_of(cline), _labels_of(cline))
+	if cline != null:
+		cline.free()
+	_new_turn()
+	var again: Dictionary = await _later(ds, "Call Lightning")
+	var cl1: Array = again.sent
+	ok("its next turn, Damage: 4d10 lightning (the 4th-level slot's) to the bandit, a DEX save, no slot spent", again.asked and cl1.size() == 1 and int(cl1[0].get("dmg", 0)) >= 4
+		and str(cl1[0].get("save_ab", "")) == "dex" and int(dr.spellSlots.standard[3].used) == slots4, [again, dr.spellSlots.standard[3]])
+	ok("…it took the turn's action", net.turn.get("action", false) == true and (net.turn.get("did", []) as Array).has("Call Lightning again"), net.turn)
+	var twice: Dictionary = await _later(ds, "Call Lightning")
+	ok("…again the same turn: refused, nothing asked or sent (the action is used)", not twice.asked and twice.sent.is_empty(), twice)
+	# Heat Metal: a bonus action.
+	_new_turn()
+	await _cast_named(ds, "Heat Metal")
+	_new_turn()
+	var hm: Dictionary = await _later(ds, "Heat Metal")
+	ok("2014 Heat Metal again: 2d8 fire with no save, the bonus action used, the action still free", hm.sent.size() == 1 and hm.sent[0].get("save", true) == false
+		and net.turn.get("bonus", false) == true and net.turn.get("action", false) != true, [hm, net.turn])
+	# Vampiric Touch: its attack again, with a roll to hit.
+	_new_turn()
+	ds.d20s = [15]
+	await _cast_named(ds, "Vampiric Touch")
+	_new_turn()
+	ds.rolled.clear()
+	ds.d20s = []
+	var vt0: Dictionary = await _later(ds, "Vampiric Touch")
+	ok("2014 Vampiric Touch again, the to-hit pad closed: nothing sent, the action kept", ds.rolled == ["Vampiric Touch to hit"] and vt0.sent.is_empty()
+		and net.turn.get("action", false) != true, [ds.rolled, vt0, net.turn])
+	ds.d20s = [15]
+	var vt: Dictionary = await _later(ds, "Vampiric Touch")
+	ok("…rolled: a melee spell attack (its roll to the DM's card, against the AC), 3d6 necrotic, the action used", vt.sent.size() == 1 and int(vt.sent[0].get("roll", -1)) > 15
+		and str(vt.sent[0].get("type", "")) == "necrotic" and int(vt.sent[0].get("dmg", 0)) >= 3 and net.turn.get("action", false) == true, [vt, net.turn])
+	_new_turn()
+	ds.d20s = [1]
+	var vt1: Dictionary = await _later(ds, "Vampiric Touch")
+	ok("…a natural 1: a miss, nothing sent, the action spent all the same", vt1.sent.is_empty() and net.turn.get("action", false) == true, [vt1, net.turn])
+	# 2014 Moonbeam: its damage comes when a creature sets it off, nothing of your turn.
+	_new_turn()
+	await _cast_named(ds, "Moonbeam")
+	_new_turn()
+	var mb: Dictionary = await _later(ds, "Moonbeam")
+	ok("2014 Moonbeam's damage later (a creature starts its turn in it): sent, nothing of your turn taken", mb.sent.size() == 1 and net.turn.get("action", false) != true
+		and net.turn.get("bonus", false) != true, [mb, net.turn])
+	net.fight = {}
+	net.turn = {}
+	ds.queue_free()
 	await _frames()
 
 	net.fight = {}
