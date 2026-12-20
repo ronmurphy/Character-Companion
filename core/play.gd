@@ -789,12 +789,95 @@ static func _rest_conc(ch: Dictionary, long: bool) -> void:
 	if m is Dictionary and (long or str(m.get("spell", "")) == conc):
 		_state(ch).erase("mark")
 
+# ---------- free casts (Duet's SRD gaps, 2026-12-20, #23; the owner's design) ----------
+# 2024's Favored Enemy (SRD 5.2, Ranger): "You always have the Hunter's Mark spell prepared. You can
+# cast it twice without expending a spell slot" (more at higher levels, the Ranger table's Favored
+# Enemy column). The free cast goes first, by itself, with no question; once they're all spent the
+# spell is cast with a slot as any prepared spell (slots_after_free). The player saw "No uses left"
+# with slots still left.
+
+# A spell's free casts: its own uses (D&D Beyond sends Favored Enemy's Hunter's Mark with them, and a
+# feat's or species' spell), else for 2024's Hunter's Mark with none of its own a counter named Favored
+# Enemy. {key ("own", or the counter's tracker key "res:N"), name (whose: the feature's, "" when
+# unknown), left, max}, or {} when it has none. An item's spell has charges, not free casts.
+static func free_cast(ch: Dictionary, sp: Dictionary) -> Dictionary:
+	if sp.get("item") is Dictionary:
+		return {}
+	var u = sp.get("uses")
+	if u is Dictionary and U.num(u.get("max")) > 0:
+		var mx := int(U.num(u.max))
+		return {"key": "own", "name": _free_name(ch, sp), "left": maxi(0, mx - int(U.num(u.get("used")))), "max": mx, "item": _ddb_item(ch, sp)}
+	if _rules(ch) == "2024" and _hunters_mark(sp):
+		for tr in trackers(ch):
+			if tr.kind == "resource" and str(tr.name).to_lower().begins_with("favored enemy") and int(tr.max) > 0:
+				return {"key": str(tr.key), "name": str(tr.name), "left": maxi(0, int(tr.max) - int(tr.used)), "max": int(tr.max)}
+	return {}
+
+static func _hunters_mark(sp: Dictionary) -> bool:
+	return str(sp.get("name", "")).replace("’", "'") == "Hunter's Mark"
+
+# Whose free cast it is, for the cast's message: the spell's source when it's a feature, a feat or a
+# species (Favored Enemy, Magic Initiate), not a class's name; 2024's Hunter's Mark is Favored Enemy's.
+static func _free_name(ch: Dictionary, sp: Dictionary) -> String:
+	var src := str(sp.get("source", "")).strip_edges()
+	var classes := U.ag(ch, "classes").map(func(c): return str(c.get("name", "")) if c is Dictionary else "")
+	if src != "" and src.to_lower() != "class" and not (src in classes):
+		return src
+	return "Favored Enemy" if _rules(ch) == "2024" and _hunters_mark(sp) else ""
+
+# The cast's message line: "Free cast (Favored Enemy): 1 left", or "Free cast: 1 left"; an item's
+# uses (D&D Beyond's) "From Wand of Webs: 1 left".
+static func free_words(fc: Dictionary) -> String:
+	var n := str(fc.get("name", ""))
+	if fc.get("item", false) and n != "":
+		return "From %s: %d left" % [n, int(fc.get("left", 0))]
+	return "Free cast%s: %d left" % [(" (%s)" % n) if n != "" else "", int(fc.get("left", 0))]
+
+# 2024: once its free casts are spent, the spell is cast with a slot as any prepared spell is (SRD
+# 5.2: Favored Enemy's Hunter's Mark is always prepared; Magic Initiate, data/srd_classes.json: "You
+# can also cast the spell using any spell slots you have"; the species' spells say the same). 2014
+# keeps to its uses (SRD 5.1 says nothing of slots for them). Never an item's spell: one of the app's
+# (item) or D&D Beyond's (its source is the item's name).
+static func slots_after_free(ch: Dictionary, sp: Dictionary) -> bool:
+	return _rules(ch) == "2024" and int(U.num(sp.get("level"))) > 0 and not (sp.get("item") is Dictionary) and not _ddb_item(ch, sp)
+
+# A spell D&D Beyond sends from an item (core/import_ddb.gd: its source is the item's name).
+static func _ddb_item(ch: Dictionary, sp: Dictionary) -> bool:
+	var src := str(sp.get("source", ""))
+	if src.to_lower() == "item":
+		return true
+	return src != "" and U.ag(ch, "items").any(func(it): return it is Dictionary and str(it.get("name", "")) == src)
+
+# A spell with its own uses whose slots count now: all its free casts spent, in 2024 (slots_after_free).
+static func _slots_now(ch: Dictionary, sp: Dictionary) -> bool:
+	var u = sp.get("uses")
+	return u is Dictionary and U.num(u.get("max")) > 0 and int(U.num(u.get("used"))) >= int(U.num(u.max)) and slots_after_free(ch, sp)
+
+# A free cast to spend for a cast at at_level: its own uses at any level asked (they have no slot
+# buttons while they last), a Favored Enemy counter at the spell's own level (a higher slot picked on
+# purpose is a slot: the free cast is at the lowest level). {} when it's a slot's (or nothing's).
+static func _free_now(ch: Dictionary, sp: Dictionary, at_level: int) -> Dictionary:
+	var fc := free_cast(ch, sp)
+	if fc.is_empty() or int(fc.left) <= 0 or (str(fc.key) != "own" and at_level > int(U.num(sp.get("level")))):
+		return {}
+	return fc
+
+# Whether casting it now spends a slot (core/fight.gd spell_info, for 2024's one slot a turn): not a
+# cantrip, an item's spell or a free cast; a spell with its own uses only once 2024 lets slots in.
+static func spends_slot(ch: Dictionary, sp: Dictionary) -> bool:
+	if int(U.num(sp.get("level"))) <= 0 or sp.get("item") is Dictionary or not _free_now(ch, sp, -1).is_empty():
+		return false
+	if (sp.get("uses") is Dictionary and U.num(sp.uses.get("max")) > 0) or sp.get("usesSlot") == false:
+		return _slots_now(ch, sp)
+	return true
+
 # The slots a spell can be cast with, lowest first: [{level, left, key}]. A pact slot
-# casts at the pact level. Empty for cantrips and for spells with their own uses.
+# casts at the pact level. Empty for cantrips and for spells with their own uses (2024: until
+# those are all spent, _slots_now).
 static func cast_options(ch: Dictionary, i: int) -> Array:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
 	var lv := int(U.num(sp.get("level")))
-	if lv == 0 or sp.get("uses") is Dictionary or sp.get("usesSlot") == false:
+	if lv == 0 or ((sp.get("uses") is Dictionary or sp.get("usesSlot") == false) and not _slots_now(ch, sp)):
 		return []
 	var out := []
 	var slots := U.dg(ch, "spellSlots")
@@ -807,9 +890,9 @@ static func cast_options(ch: Dictionary, i: int) -> Array:
 	out.sort_custom(func(a, b): return a.level < b.level or (a.level == b.level and not a.pact))
 	return out
 
-# Cast spell i: spends one of its own uses, or a slot. at_level = -1 takes the lowest slot
-# with one left; otherwise a slot of exactly that level. Returns the level cast at,
-# 0 for a cantrip or a spell with uses, or -1 when nothing is left.
+# Cast spell i: spends a free cast (one of its own uses, Favored Enemy's), or a slot. at_level = -1
+# takes the lowest slot with one left; otherwise a slot of exactly that level. Returns the level
+# cast at, 0 for a cantrip, or -1 when nothing is left.
 static func cast(ch: Dictionary, i: int, at_level := -1) -> int:
 	last_spent = {}
 	var sp: Dictionary = U.ag(ch, "spells")[i]
@@ -819,14 +902,19 @@ static func cast(ch: Dictionary, i: int, at_level := -1) -> int:
 			return -1
 		last_spent = {"item": (sp.item as Dictionary).duplicate()}  # unspend gives it back
 		return int(sp.item.get("level", lv))
-	var u = sp.get("uses")
-	if u is Dictionary and U.num(u.get("max")) > 0:
-		if int(U.num(u.get("used"))) >= int(U.num(u.max)):
-			return -1
-		u["used"] = int(U.num(u.get("used"))) + 1
+	var fc := _free_now(ch, sp, at_level)  # a free cast first, by itself (#23)
+	if str(fc.get("key", "")) == "own":
+		sp.uses["used"] = int(U.num(sp.uses.get("used"))) + 1
 		last_spent = {"uses": str(sp.get("name", ""))}
 		return lv
-	if lv == 0 or sp.get("usesSlot") == false:
+	if not fc.is_empty():
+		set_used(ch, str(fc.key), int(U.num(_target(ch, str(fc.key)).get("used"))) + 1)
+		last_spent = {"free": str(fc.key), "name": str(fc.name)}
+		return lv
+	var u = sp.get("uses")
+	if u is Dictionary and U.num(u.get("max")) > 0 and not _slots_now(ch, sp):
+		return -1  # its uses are spent (2014, or an item's spell): no slot
+	if lv == 0 or (sp.get("usesSlot") == false and not _slots_now(ch, sp)):
 		return 0
 	for o in cast_options(ch, i):
 		if o.left > 0 and (at_level < 0 or o.level == at_level):
@@ -837,7 +925,8 @@ static func cast(ch: Dictionary, i: int, at_level := -1) -> int:
 
 # What the last cast() spent, to give it back when the DM takes the spell back (core/table_net.gd
 # heal_back): {key: "slot:N" / "pact", level} for a slot, {uses: the spell's name} for its own
-# uses, {} for a cantrip or an item's charges (those stay spent).
+# uses, {free: the counter's key, name} for a Favored Enemy counter's, {item} for an item's charges,
+# {} for a cantrip.
 static var last_spent := {}
 
 # Gives back what a cast() spent (last_spent's record): the slot, or one of the spell's own uses.
@@ -856,6 +945,11 @@ static func unspend(ch: Dictionary, spent: Dictionary) -> String:
 			if sp is Dictionary and str(sp.get("name", "")) == str(spent.uses) and sp.get("uses") is Dictionary and int(U.num(sp.uses.get("used"))) > 0:
 				sp.uses["used"] = int(U.num(sp.uses.used)) - 1
 				return "a use of %s" % str(spent.uses)
+	if str(spent.get("free", "")) != "":  # a Favored Enemy counter's free cast (#23)
+		var fe = _target(ch, str(spent.free))
+		if fe is Dictionary and int(U.num(fe.get("used"))) > 0:
+			set_used(ch, str(spent.free), int(U.num(fe.used)) - 1)
+			return "a use of %s" % str(spent.get("name", "Favored Enemy"))
 	return ""
 
 static func _nth_level(n: int) -> String:
@@ -869,23 +963,28 @@ static func can_cast(ch: Dictionary, i: int, at_level := -1) -> bool:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
 	if sp.get("item") is Dictionary:
 		return ItemSpells.can(ch, sp.item)
+	if not _free_now(ch, sp, at_level).is_empty():
+		return true
 	var u = sp.get("uses")
-	if u is Dictionary and U.num(u.get("max")) > 0:
-		return int(U.num(u.get("used"))) < int(U.num(u.max))
-	if int(U.num(sp.get("level"))) == 0 or sp.get("usesSlot") == false:
+	if u is Dictionary and U.num(u.get("max")) > 0 and not _slots_now(ch, sp):
+		return false
+	if int(U.num(sp.get("level"))) == 0 or (sp.get("usesSlot") == false and not _slots_now(ch, sp)):
 		return true
 	return cast_options(ch, i).any(func(o): return o.left > 0 and (at_level < 0 or o.level == at_level))
 
 # The slot level a plain "Cast" uses: the lowest level the spell can be cast at, never a
 # higher one without asking. -1 when that level's slots are all spent (pick a higher slot
-# by hand), 0 when the spell needs no slot.
+# by hand), 0 when the spell needs no slot. A free cast left: the spell's own level (#23).
 static func quick_level(ch: Dictionary, i: int) -> int:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
-	if sp.get("uses") is Dictionary and U.num(sp.uses.get("max")) > 0:
-		return int(U.num(sp.get("level"))) if int(U.num(sp.uses.get("used"))) < int(U.num(sp.uses.max)) else -1
+	if not _free_now(ch, sp, -1).is_empty():
+		return int(U.num(sp.get("level")))
+	var own: bool = sp.get("uses") is Dictionary and U.num(sp.uses.get("max")) > 0
+	if own and not _slots_now(ch, sp):
+		return -1
 	var opts := cast_options(ch, i)
 	if opts.is_empty():
-		return 0
+		return -1 if own else 0  # (2024, its free casts spent and no slots at all)
 	for o in opts:
 		if o.level == opts[0].level and o.left > 0:
 			return o.level

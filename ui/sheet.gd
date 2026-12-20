@@ -4153,11 +4153,15 @@ func _cast(i: int, at_level: int, ritual := false) -> void:
 	i = _spell_again(i, sp)
 	var raw: Dictionary = ch.spells[i] if i >= 0 else sp
 	var isp = raw.get("item")
-	var head: String = sp.name + at + (" · level %d slot" % got if got > 0 and int(sp.level) > 0 and raw.get("uses") == null and not (isp is Dictionary) else "")
+	var head: String = sp.name + at + (" · level %d slot" % got if got > 0 and int(sp.level) > 0 and str(spent.get("key", "")) != "" and not (isp is Dictionary) else "")
 	if isp is Dictionary:  # from an item (core/item_spells.gd)
 		head = sp.name + at + (" · level %d" % got if got > int(sp.level) else "")
 		lines.append([("From %s: the scroll is used up." % isp.name) if isp.get("scroll", false) else ("From %s%s." % [isp.name,
 			(": %d charge%s spent" % [int(isp.n), "" if int(isp.n) == 1 else "s"]) if int(isp.n) > 0 else ""]), t.text2])
+	# A free cast (2024's Favored Enemy, a feat's or a species' spell, its own uses): said, with how
+	# many are left; a slot once they're gone says its level above (Duet's SRD gaps, 2026-12-20, #23).
+	if spent.has("uses") or spent.has("free"):
+		lines.append([Play.free_words(Play.free_cast(ch, raw)), t.text2])
 	# A condition on a failed save (data/in_app.json "save_cond": Hold Person's Paralyzed): to the DM's
 	# card, which rolls the save; no damage. At the creature aimed at (_aim_first).
 	var sc := InApp.save_cond_of(str(sp.name))

@@ -146,8 +146,9 @@ static func _resource(ch: Dictionary, name: String) -> Dictionary:
 
 static func _spell_cost(ch: Dictionary, i: int, lv: int) -> String:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
-	if sp.get("uses") is Dictionary and U.num(sp.uses.get("max")) > 0:
-		return "1 use"
+	var fc := Play.free_cast(ch, sp)
+	if not fc.is_empty() and (int(fc.left) > 0 or not Play.slots_after_free(ch, sp)):
+		return "1 use"  # (2024: a slot once its free casts are spent; Duet's SRD gaps, 2026-12-20, #23)
 	if lv == 0:
 		return "free"
 	for o in Play.cast_options(ch, i):

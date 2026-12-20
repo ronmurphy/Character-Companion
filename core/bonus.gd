@@ -272,12 +272,15 @@ static func _spell_line(ch: Dictionary, i: int, s: Dictionary) -> String:
 	if s.get("concentration", false):
 		parts.append("Concentration")
 	var lv := int(U.num(s.get("level")))
+	# Its free casts while they last (2024's Favored Enemy counter by its name), then its slots
+	# (2024; Duet's SRD gaps, 2026-12-20, #23).
+	var fc := Play.free_cast(ch, s)
+	var opts: Array = Play.cast_options(ch, i) if lv > 0 and i < U.ag(ch, "spells").size() else []
 	if lv == 0:
 		parts.append("cantrip")
-	elif s.get("uses") is Dictionary and U.num(s.uses.get("max")) > 0:
-		parts.append("%d of %d left" % [int(U.num(s.uses.max)) - int(U.num(s.uses.get("used"))), int(U.num(s.uses.max))])
+	elif not fc.is_empty() and (int(fc.left) > 0 or opts.is_empty()):
+		parts.append(("%d of %d left" if str(fc.key) == "own" else str(fc.name) + ": %d of %d left") % [int(fc.left), int(fc.max)])
 	elif i < U.ag(ch, "spells").size():
-		var opts: Array = Play.cast_options(ch, i)
 		if opts.size():
 			var o: Dictionary = opts[0]
 			for x in opts:

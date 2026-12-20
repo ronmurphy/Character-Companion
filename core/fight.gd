@@ -507,13 +507,17 @@ static func place(f: Dictionary, id: String) -> int:
 # Spells in one turn (Duet's night list, 2026-12-19: Healing Word then Fireball went through, and in
 # 2024 two slotted spells with Action Surge). A spell, as the turn keeps it: {lv, ct ("action",
 # "bonus", "reaction", "other": a minute or more), slot (it spends a spell slot: not a cantrip, an
-# item's or scroll's, or one of its own uses)}.
-static func spell_info(sp: Dictionary) -> Dictionary:
+# item's or scroll's, or one of its own uses)}. ch: the caster's sheet, when known: 2024's spell
+# with its free casts spent takes a slot, and a Favored Enemy counter's Hunter's Mark doesn't (core/
+# play.gd spends_slot; Duet's SRD gaps, 2026-12-20, #23).
+static func spell_info(sp: Dictionary, ch := {}) -> Dictionary:
 	var ct := str(sp.get("castingTime", "")).to_lower()
 	var lv := int(U.num(sp.get("level", 0)))
 	var u = sp.get("uses")
 	var own_use: bool = u is Dictionary and int(U.num(u.get("max"))) > int(U.num(u.get("used")))
 	var slot: bool = lv > 0 and not (sp.get("item") is Dictionary) and not own_use and sp.get("usesSlot") != false
+	if not ch.is_empty():
+		slot = load("res://core/play.gd").spends_slot(ch, sp)
 	return {"lv": lv, "slot": slot, "ct": "bonus" if ct.contains("bonus") else ("reaction" if ct.contains("reaction") else ("other" if ct.contains("minute") or ct.contains("hour") else "action"))}
 
 # Why this spell can't be cast now, given the ones cast this turn (done), or "". year: the caster's.
