@@ -19,6 +19,7 @@ const Rules := preload("res://core/engine.gd")
 const Portraits := preload("res://core/portraits.gd")
 const U := preload("res://core/util.gd")
 const Play := preload("res://core/play.gd")
+const TextSize := preload("res://core/text_size.gd")
 
 const PREFS := "user://app.cfg"
 const PANEL_W := 400.0
@@ -42,6 +43,7 @@ var rail_open := true
 var _phone_pic: Control
 var slid := false  # folded, with a tab slid out beside the rail
 var float_rect := Rect2()  # in units (K.S = 1)
+var _float_view := Vector2.ZERO  # the screen (units) float_rect was last kept on
 var panel_w := PANEL_W  # the docked panel's width; the player drags its inner edge
 var _edge: Control  # that drag handle
 var _area_w := -1.0  # the area width its sheet was last laid out for
@@ -64,8 +66,10 @@ func _ready() -> void:
 	var r = _pref("table_float", "")
 	if r != "":
 		var p: PackedStringArray = r.split(",")
-		if p.size() == 4:
+		if p.size() >= 4:
 			float_rect = Rect2(p[0].to_float(), p[1].to_float(), p[2].to_float(), p[3].to_float())
+		if p.size() == 6:  # the screen it was put on: a smaller one now (a bigger text size) moves it in
+			_float_view = Vector2(p[4].to_float(), p[5].to_float())
 	t = Themes.get_theme(str(U.dg(ch, "display").get("theme", "obsidian")))
 	area_sheet = Sheet.new().setup(ch, storage)
 	area_sheet.area = true
@@ -287,6 +291,18 @@ func _on_edge(ev: InputEvent) -> void:
 
 func _clamp_float() -> void:
 	var view := size / K.S
+	# The screen got smaller under it (a bigger text size, core/text_size.gd, or a narrower window):
+	# a floating sheet that was all on screen stays all on screen, moved in from the edge it passed
+	# (the render, 2026-12-20: at Larger the laptop's floating sheet ran off the right edge). One
+	# tucked half off on purpose is left as it was put.
+	if _float_view == Vector2.ZERO and is_inside_tree():
+		_float_view = TextSize.unzoomed(get_window()) / K.S  # a place saved without its screen: the screen before any zoom
+	if _float_view != Vector2.ZERO and view != _float_view:
+		var was := Rect2(Vector2.ZERO, _float_view).grow(1.0)
+		if was.encloses(float_rect):
+			float_rect.size = float_rect.size.min(view - Vector2(16, 16))
+			float_rect.position = float_rect.position.clamp(Vector2(8, 8), (view - float_rect.size - Vector2(8, 8)).max(Vector2(8, 8)))
+	_float_view = view
 	float_rect.size.x = minf(float_rect.size.x, view.x - 16)
 	float_rect.size.y = minf(float_rect.size.y, view.y - 16)
 	# At least the strip stays on screen, so it can always be dragged back.
@@ -294,7 +310,7 @@ func _clamp_float() -> void:
 	float_rect.position.y = clampf(float_rect.position.y, 8, view.y - STRIP_H - 8)
 
 func _save_float() -> void:
-	_pref_set("table_float", "%d,%d,%d,%d" % [float_rect.position.x, float_rect.position.y, float_rect.size.x, float_rect.size.y])
+	_pref_set("table_float", "%d,%d,%d,%d,%d,%d" % [float_rect.position.x, float_rect.position.y, float_rect.size.x, float_rect.size.y, _float_view.x, _float_view.y])
 
 # ---------- layout ----------
 

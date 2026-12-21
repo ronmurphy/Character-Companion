@@ -94,7 +94,7 @@ func _run() -> void:
 
 	# The app at a tablet's size: the table view, the sheet beside the map.
 	OS.add_logger(catch)
-	var main = load("res://main.gd").new()
+	var main = load("res://main.tscn").instantiate()  # full-screen, as the app runs it
 	root.size = Vector2i(1465, 915)
 	root.add_child(main)
 	await _frames()
@@ -108,6 +108,11 @@ func _run() -> void:
 	sh._menu()
 	await _frames()
 	ok("the sheet's menu has Text size: Normal", _words() == "Text size: Normal", _words())
+	# The laptop's sheet floats ("Drag to move"), placed in units: at the right edge for this check.
+	var tb = main.screen
+	tb.mode = "float"
+	tb.float_rect = Rect2(1465 - 412 - 32, 24, 412, 760)
+	tb._layout()
 	var larger := _named(root, "TextSizeLarger")
 	ok("…with Larger to tap", larger != null)
 	if larger != null:
@@ -117,6 +122,23 @@ func _run() -> void:
 	ok("…saved on this device", TextSize.chosen() == "Larger", TextSize.chosen())
 	ok("…the map is still there (still wider than 820)", main._wide and root.get_visible_rect().size.x >= 820, root.get_visible_rect().size)
 	ok("…the menu opens again at the new size, showing Larger", _words() == "Text size: Larger", _words())
+	var view: Vector2 = tb.size
+	ok("…the floating sheet moved in from the right edge, all on screen", Rect2(Vector2.ZERO, view).grow(0.5).encloses(tb.float_rect), [tb.float_rect, view])
+	# The app started again at Larger, with a place saved before (no screen saved with it): moved in.
+	tb._pref_set("table_float", "%d,24,412,760" % (1465 - 412 - 32))
+	main._show_character(eri)
+	await _frames(6)
+	tb = main.screen
+	if str(tb.mode) == "float":
+		view = tb.size
+		ok("a place saved before the zoom: moved in on the next start", Rect2(Vector2.ZERO, view).grow(0.5).encloses(tb.float_rect), [tb.float_rect, view])
+	else:
+		ok("the table opened floating again", false, tb.mode)
+	# Tucked half off the edge on purpose: left as it was put.
+	tb.float_rect = Rect2(view.x - 150, 24, 412, 600)
+	tb._layout()
+	tb._layout()
+	ok("a sheet tucked half off the edge stays tucked", is_equal_approx(tb.float_rect.position.x, view.x - 150), tb.float_rect)
 
 	# A smaller screen: only as far as it has room for, back up when it's bigger again.
 	await _size(1220, 915)
