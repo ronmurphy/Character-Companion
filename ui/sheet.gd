@@ -6134,7 +6134,7 @@ func _item_build(v: VBoxContainer) -> void:
 			row.add_child(_step_btn("+", func(): _item_spend = mini(left, _item_spend + 1); _pop_redraw()))
 		row.add_child(K.expand(K.gap(0)))
 		if left > 0:
-			row.add_child(_small_btn("Use %d" % _item_spend, _use_item.bind(use.get("kind", "") == "heal")))  # a charge that heals heals you
+			row.add_child(_use_btn("Use %d" % _item_spend, str(it.name), use.get("kind", "") == "heal"))  # a charge that heals heals you
 		else:
 			row.add_child(K.center_v(K.L("No charges left", t.fb, 13, t.danger)))
 		v.add_child(row)
@@ -6177,7 +6177,8 @@ func _item_build(v: VBoxContainer) -> void:
 			# Beside Drink or Apply, "Use one" (spend one, no roll) wasn't explained (the UI audit's odd
 			# controls, 2026-12-20: ui-audit-odd-controls.jpg, row 9). Alone (a ration), it says enough.
 			var beside: bool = use.get("kind", "") == "heal" or ItemPlay.lasts(it)
-			row.add_child(_small_btn("Mark one used" if beside else "Use one", _use_item.bind(false)))
+			# Mark one used is a count kept (no roll, no use in the fight); Use one goes through the turn.
+			row.add_child(_small_btn("Mark one used", _use_item.bind(false)) if beside else _use_btn("Use one", str(it.name), false))
 			if beside:
 				# Two buttons squeezed the line ("2d4 + 2 hit points") to three lines on a phone (a
 				# downside of the UI audit, 2026-12-20): the line goes above them, on its own.
@@ -6252,6 +6253,22 @@ func _item_build(v: VBoxContainer) -> void:
 		var rmp := K.P({"fill": Color(0, 0, 0, 0)}, rm, [0, 6, 12, 6])
 		K.on_tap(rmp, func(): _confirm_remove = true; _pop_redraw())
 		v.add_child(K.HB(8, [rmp, K.expand(K.gap(0)), K.center_v(K.L("your own item" if own else "from D&D Beyond", t.fb, 11, t.text2))]))
+
+# Gear's Use one (or Use 1) (the user's test, 2026-12-20: Rations used in a fight showed nothing in the
+# combat history, and the turn still had its 2 attacks; "we need to check the SRD, it may fall under use
+# an item / object"). In a fight it goes through the turn (ui/turn_ui.gd through_turn "use", by the item's
+# own words, core/gear_use.gd turn_of): caltrops, holy water, a scroll take the action (the turn's Use an
+# object), or the turn lock says no; a ration is the free object interaction, with its line in the
+# history. Out of a fight, free as before. A hold just uses it (a fix-up), as Drink's does (the UI audit #9).
+func _use_btn(text: String, nm: String, heal_me: bool) -> Control:
+	var id := _item_id
+	var b := _small_btn(text, func():
+		if _through_turn("use", id):
+			_close_pop()
+			return
+		_use_item(heal_me))
+	K.on_hold(b, _just_switch.bind(nm, _use_item.bind(heal_me), "Just use it"))
+	return b
 
 # Use the open item: a charge (or several) or one of it, and show what it rolled.
 func _use_item(heal_me: bool) -> void:

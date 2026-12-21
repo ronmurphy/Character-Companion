@@ -7,9 +7,12 @@
 #   kind throw: thrown at a creature (2014 a ranged attack, improvised; 2024 in place of one attack,
 #     a DEX save against 8 + DEX + proficiency), one used up.
 #   kind kit: a Healer's Kit use; kind drink: Antitoxin, one used up.
+# turn_of (below) says what Gear's Use one takes in a fight, for any item (the user's test, 2026-12-20).
 const U := preload("res://core/util.gd")
 const Rules := preload("res://core/engine.gd")
 const Edition := preload("res://core/edition.gd")
+const ItemSpells := preload("res://core/item_spells.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
 
 const GEAR := [
 	{"key": "ball bearings", "name": "Ball Bearings", "kind": "area", "btn": "Spill",
@@ -60,6 +63,68 @@ static func options(ch: Dictionary) -> Array:
 				"text": text % dc if text.contains("%d") else text, "dc": dc})
 			break
 	return out
+
+# What using item `it` from Gear (Use one, Use 1) takes in a fight, by the item's own words, each year
+# apart (the user's test, 2026-12-20: Rations used from Gear in a fight left nothing in the combat
+# history and the turn as it was; "we need to check the SRD, it may fall under use an item / object").
+# SRD 5.1's Use an Object: "When an object requires your action for its use, you take the Use an Object
+# action"; SRD 5.2's Utilize the same. Returns:
+#   "gear": one of GEAR above, done by the turn's own Use an object row (ui/turn_ui.gd _gear_do).
+#   "action", "bonus", "reaction": what its own words give it. A potion: the table's potion rule
+#     (core/bonus.gd: 2014 the action; SRD 5.2's Potion of Healing "As a Bonus Action, you can drink
+#     it"). A Spell Scroll: SRD 5.1 "you can use an action to read the scroll"; SRD 5.2 "using its
+#     normal casting time" (its spell's, when the name says which). Basic Poison: SRD 5.1 "Applying the
+#     poison takes an action", SRD 5.2 "As a Bonus Action". Anything else by its text (ACT_WORDS): a
+#     wand's "you can use an action to expend 1 of its charges", 2024's "take a Magic action".
+#   "ammo": arrows, bolts: no line and free (SRD 5.1 "Drawing the ammunition from a quiver, case, or
+#     other container is part of the attack"; SRD 5.2 the same).
+#   "": the free object interaction: Rations, a Torch, a Candle (SRD 5.1 "You can also interact with
+#     one object or feature of the environment for free, during either your move or your action"; SRD
+#     5.2 the same, "If you want to interact with a second object, you need to take the Utilize action").
+# potion: the table's rule (core/table_net.gd house_rule "potion").
+# Someone else's action in an item's text isn't the user's (Drow Poison: "another creature takes an
+# action to shake it awake"), so the words name "you" or the item's own use.
+const ACT_WORDS := "(?i)\\b(?:as an action|you can use an action|you use an action|you can use your action|you use your action|(?:applying|using) [^.]{0,40}takes an action|as a magic action|you can take a magic action|you take a magic action|as a utilize action)\\b"
+const BONUS_WORDS := "(?i)\\b(?:as a bonus action|you can use a bonus action|you can take a bonus action)\\b"
+const REACT_WORDS := "(?i)\\b(?:you can use your reaction|as a reaction)\\b"
+const AMMO := ["arrow", "crossbow bolt", "sling bullet", "firearm bullet", "blowgun needle"]
+
+static func is_potion(it: Dictionary) -> bool:
+	var n := str(it.get("name", "")).strip_edges().to_lower()
+	if n.begins_with("oil"):
+		return false  # an oil is rubbed on, in minutes (its own text)
+	return str(it.get("type", "")).to_lower() == "potion" or n.begins_with("potion") or n.begins_with("philter") or n.begins_with("elixir")
+
+static func turn_of(ch: Dictionary, it: Dictionary, potion := "") -> String:
+	var ed := Edition.of(ch)
+	var id := str(it.get("id", ""))
+	for e in options(ch):
+		if str(e.id) == id:
+			return "gear"
+	var n := str(it.get("name", "")).strip_edges().to_lower()
+	if str(it.get("type", "")).to_lower() == "ammunition" or AMMO.any(func(a): return n.begins_with(a)):
+		return "ammo"
+	if is_potion(it):
+		return "action" if potion == "action" or (potion == "" and ed != "2024") else "bonus"
+	if ItemSpells.is_scroll(it) or str(it.get("type", "")).to_lower() == "scroll":
+		if ed == "2024":
+			var sn := ItemSpells.scroll_spell(str(it.get("name", "")), ed)
+			var ct := str(SrdSpells.find(sn, ed).get("castingTime", "")).to_lower() if sn != "" else ""
+			if ct.contains("bonus"):
+				return "bonus"
+			if ct.contains("reaction"):
+				return "reaction"
+		return "action"
+	if n.begins_with("poison, basic") or n.begins_with("basic poison"):
+		return "bonus" if ed == "2024" else "action"
+	var txt := RegEx.create_from_string("<[^>]+>").sub(str(it.get("description", "")), " ", true)
+	if RegEx.create_from_string(ACT_WORDS).search(txt) != null:
+		return "action"
+	if RegEx.create_from_string(BONUS_WORDS).search(txt) != null:
+		return "bonus"
+	if RegEx.create_from_string(REACT_WORDS).search(txt) != null:
+		return "reaction"
+	return ""
 
 # A 2014 throw as an attack row for the sheet's own attack roll (ui/sheet.gd rail_attack): DEX, no
 # proficiency (an improvised weapon), or the sheet's Net row when it has one.
