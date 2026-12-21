@@ -3,7 +3,9 @@
 # main.gd has it: on a laptop-sized window the turn order and the card share a column down the
 # left, the turn order only as tall as its rows (up to half); Next turn opens the card of whoever's
 # turn it is, a player's too; Look ▾ drops the look beside the card ("Colour" beside its colours);
-# the card pops out and floats, and docks right with the turn order; a window too short, or a phone,
+# the card pops out and floats, and docks right with the turn order; the turn order popped out starts
+# beside the column, off it and the card, either side (a narrow window: as near as fits, under the
+# card's strip), and once dragged stays where it was put; a window too short, or a phone,
 # has no column (the card floats; a phone's turn order folds to its bar while a card is open).
 # At Fight!, aims at a player who isn't at the table are dropped.
 # A legendary monster's counts (the user's pick B with D, 2026-12-12: mockups/shots/app/
@@ -312,6 +314,63 @@ func _run() -> void:
 	at_chip = _menu_at_chip(mv, cdock)
 	ok("…and under the card's Dock ▾ when the turn order is popped out", cdock != null and at_chip[0], at_chip[1])
 	mv._close_pop()
+	# Popped out and never dragged, it starts beside the column on the map's side, at the top, inside
+	# the window: off the column, the card and the rail (the user's bug, 2026-12-20: it started on the
+	# column's own spot, over the column and the card).
+	await _frames(4)
+	var fl: Array = _float_clear(mv, tu)
+	ok("popped out, the column on the right: the turn order starts beside it on its left, at the top, over neither the column, the card nor the rail", fl[0], fl[1])
+	mv._dock_mode("left", "card")  # the column moves; the turn order stays out
+	await _frames(8)
+	fl = _float_clear(mv, tu)
+	ok("…the column on the left: beside it on its right", fl[0], fl[1])
+	# A window too narrow for both: as far toward the map as the window lets it (the least of the
+	# column covered), never over the rail or past the window's edge, under the card's strip.
+	await _resize(home, 720, 915)
+	await _frames(4)
+	fl = _float_clear(mv, tu, true)
+	ok("a narrow window, the column on the left: at the window's right edge, the least of the column covered, under the card's strip", fl[0], fl[1])
+	mv._dock_mode("right", "card")
+	await _frames(8)
+	fl = _float_clear(mv, tu, true)
+	ok("…the column on the right: just right of the rail, the least of the column covered, under the card's strip", fl[0], fl[1])
+	await _resize(home, 1465, 915)
+	await _frames(4)
+	# Dragged by its strip, it stays where the DM drops it (over the column, if that's where), built
+	# again or the column moved.
+	var grip: Control = null
+	for l in tu._tracker.find_children("*", "Label", true, false) if is_instance_valid(tu._tracker) else []:
+		if l.text == "Drag to move":
+			grip = l
+	while grip != null and grip.mouse_default_cursor_shape != Control.CURSOR_MOVE:
+		grip = grip.get_parent() as Control
+	var want: Vector2 = mv.global_position + mv.column_rect().position + Vector2(40, 60)
+	var dropped := Vector2(-1, -1)
+	var grabbed := grip != null  # the grip is built again with the list: freed, it reads as null
+	if grabbed:
+		var from: Vector2 = grip.get_global_rect().get_center()
+		var to: Vector2 = from + want - tu._tracker.position
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		press.global_position = from
+		grip.gui_input.emit(press)
+		var mo := InputEventMouseMotion.new()
+		mo.global_position = to
+		grip.gui_input.emit(mo)
+		var rel := InputEventMouseButton.new()
+		rel.button_index = MOUSE_BUTTON_LEFT
+		rel.global_position = to
+		grip.gui_input.emit(rel)
+		await _frames(2)
+		dropped = tu._tracker.position
+	tu._dirty = true
+	await _frames(8)
+	ok("dragged by its strip: it stays where it was dropped (over the column), built again", grabbed and dropped.distance_to(want) < 2 and tu._tracker.position.distance_to(dropped) < 2, [want, dropped, tu._tracker.position])
+	mv._dock_mode("left", "card")
+	await _frames(8)
+	ok("…and the column moving to the other side leaves it there", tu._tracker.position.distance_to(dropped) < 2 and DmDock.side() == "left", [dropped, tu._tracker.position])
+	DmDock.set_pref("dm_float_at_turn", "")  # not dragged again for what follows
 	mv._dock_mode("right", "turn")
 	await _frames(8)
 	# Who it's attacking: one picker, the name chips, on its card too (the UI audit #1, the user's pick
@@ -813,6 +872,39 @@ func _menu_at_chip(mv, chip: Control) -> Array:
 		and mr.encloses(cr) and cr.position.x >= mr.position.x + mv._left_x() - 1 \
 		and top != null and (top == row or row.is_ancestor_of(top))
 	return [good, {"menu": cr, "chip": ch, "map": mr, "left_x": mv._left_x(), "on_top": top}]
+
+# The popped-out turn order where it starts, never dragged: inside the map, clear of the DM's rail;
+# at the top, beside the column on the map's side, off the column and the card. narrow: a window too
+# narrow for both, pushed as far toward the map as the window lets it, over less than all the column,
+# and under the card's strip (its title and Dock ▾ in reach).
+func _float_clear(mv, tu, narrow := false) -> Array:
+	if not is_instance_valid(tu._tracker) or str(tu._dock.get("mode", "")) != "float":
+		return [false, ["not floating", tu._dock]]
+	var tr: Rect2 = tu._tracker.get_global_rect()
+	var mr: Rect2 = mv.get_global_rect()
+	var g: Vector2 = mv.global_position
+	var top: float = g.y + mv._dock_top()
+	var col: Rect2 = mv.column_rect()
+	col.position += g
+	var rail: Rect2 = mv.rail_rect()
+	rail.position += g
+	var card: Rect2 = mv._card_node.get_global_rect() if mv.card_shown() else Rect2()
+	var strip: Control = mv._card_node.find_child("DockMenu", true, false) if mv.card_shown() else null
+	while strip != null and not (strip is PanelContainer and is_equal_approx(strip.custom_minimum_size.y, DmDock.STRIP_H)):
+		strip = strip.get_parent() as Control
+	var sr: Rect2 = strip.get_global_rect() if strip != null else Rect2()
+	var left := DmDock.side() == "left"
+	var good: bool = col.size.x > 0 and card.size.x > 0 and rail.size.x > 0 and mr.encloses(tr) and not tr.intersects(rail) \
+		and Rect2(Vector2.ZERO, Vector2(root.size)).encloses(tr)
+	if narrow:
+		var fits: bool = mv.size.x >= mv._left_x() + DmDock.W * 2 + 16
+		good = good and not fits and tr.intersection(col).size.x < col.size.x - 1 \
+			and (absf(tr.end.x - (mr.end.x - 8)) < 2 if left else absf(tr.position.x - (g.x + mv._left_x())) < 2) \
+			and sr.size.y > 0 and not tr.intersects(sr) and tr.position.y >= sr.end.y and tr.position.y < top + 60
+	else:
+		good = good and not tr.intersects(col) and not tr.intersects(card) and absf(tr.position.y - top) < 2 \
+			and (tr.position.x >= col.end.x and tr.position.x <= col.end.x + 20 if left else tr.end.x <= col.position.x and tr.end.x >= col.position.x - 20)
+	return [good, {"side": DmDock.side(), "turn": tr, "column": col, "card": card, "card_strip": sr, "rail": rail, "map": mr, "top": top}]
 
 # The row's Card chip lit (its card open).
 func _chip_lit(tu, id: String) -> bool:

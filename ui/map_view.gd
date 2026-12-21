@@ -5474,7 +5474,7 @@ func dock_turn() -> Dictionary:
 	if DmDock.floats("turn"):
 		var at := DmDock.float_at("turn") * K.S
 		if at.x < 0:
-			at = Vector2(_left_x() if DmDock.side() == "left" else size.x - (DmDock.W + 8) * K.S, top)
+			at = _turn_float_first(top)
 		at = DmDock.clamp_at(at / K.S, DmDock.W, size / K.S, top / K.S) * K.S
 		return {"mode": "float", "at": global_position + at, "w": DmDock.W * K.S, "max_h": size.y - at.y - 8 * K.S, "top": global_position.y + top}
 	var col := _turn_col()
@@ -5483,6 +5483,26 @@ func dock_turn() -> Dictionary:
 	# The whole column: the card goes beside it (_card_beside), not under it.
 	return {"mode": DmDock.side(), "at": global_position + col.position, "w": col.size.x,
 		"max_h": col.size.y, "top": global_position.y + top}
+
+# Where a popped-out turn order starts, till the DM drags it (local): at the top, beside the column
+# on the map's side of it (the user's bug, 2026-12-20: it started on the column's own spot, over the
+# card). The column's spot counts with no card in it yet: a card opened later goes there. A window
+# too narrow for both: as far toward the map as the window lets it, so it covers the least of the
+# column's edge, and never the rail or past the window's edge; under the card's strip, so the card's
+# title and Dock ▾ stay in reach (at 720 wide the list covered Dock ▾ on the card's strip).
+func _turn_float_first(top: float) -> Vector2:
+	var w := DmDock.W * K.S
+	var gap := 8 * K.S
+	var left := DmDock.side() == "left"
+	var col := column_rect()
+	if col.size.x <= 0:
+		col = Rect2(_left_x() if left else size.x - w - gap, top, w, 0)
+	var x := col.end.x + gap if left else col.position.x - gap - w
+	var lo := _left_x()  # right of the DM's rail
+	var at := Vector2(clampf(x, lo, maxf(lo, size.x - w - gap)), top)
+	if at.x < col.end.x and at.x + w > col.position.x:
+		at.y += (DmDock.STRIP_H + 12) * K.S  # the card's strip and the card's margins above and below it
+	return at
 
 # Dock it, or a row of Dock ▾: the column moves, or the part pops out or back in.
 func _dock_mode(mode: String, part: String) -> void:
