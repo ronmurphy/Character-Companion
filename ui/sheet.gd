@@ -1095,8 +1095,10 @@ func _portrait_menu(adding := false) -> void:
 		rows.append(["From D&D Beyond", "Downloads the picture on the character's D&D Beyond sheet", true, _picture_from_ddb.bind(holder)])
 	rows.append(["Choose a picture", "From your phone's photos or files", true, _choose_picture.bind(holder)])
 	if not adding:
+		# On too with no picture on the device: before 2026-12-20 this row's download never came
+		# (_portrait_mode), which left D&D Beyond's as the picture with nothing to show, and the row grey.
 		if not _linked() and U.truthy(U.dg(ch, "identity").get("avatarUrl")):  # the sample: no D&D Beyond id
-			rows.append(["Use D&D Beyond's picture", "The one on the character's D&D Beyond sheet", mode in ["own", "initials"], _portrait_mode.bind("", holder)])
+			rows.append(["Use D&D Beyond's picture", "The one on the character's D&D Beyond sheet", mode in ["own", "initials"] or Portraits.texture(str(ch.get("id", ""))) == null, _portrait_mode.bind("", holder)])
 		rows.append(["Use the initials", "No picture", mode != "initials", _portrait_mode.bind("initials", holder)])
 	# The agent offers a picture with its set_portrait tool (core/agent_tools.gd), Yes or No in Ask:
 	# the row opens Ask with a first line typed, only when an agent is set up (#19, pick C; it was a
@@ -1200,15 +1202,20 @@ func _portrait_mode(mode: String, holder: Control) -> void:
 	if mode == "initials":
 		Portraits.remove(id)
 	elif mode == "":
-		Portraits.remove(id)
-		var dl := Portraits.new()
-		add_child(dl)
-		dl.finished.connect(func(_i, ok):
-			dl.queue_free()
-			if not ok:
-				_toast("Portrait", "Couldn't download the D&D Beyond picture.", "")
-			rebuild())
-		dl.fetch(id, str(ch.identity.avatarUrl))
+		# D&D Beyond's picture again, from the link the character came with (the sample: no D&D Beyond
+		# id to ask by). It removed the old picture first and downloaded on a node of the sheet's own,
+		# which the redraw just after (_changed) freed with the download in it: the picture was gone
+		# and never came (the user, 2026-12-20). Now as From D&D Beyond: the app's own downloader,
+		# the old picture kept until the new one is saved; _ddb_pic_came sets it or says why not.
+		if _ddb_busy:
+			return
+		var url := str(U.dg(ch, "identity").get("avatarUrl", ""))
+		if not url.begins_with("https://"):  # the downloader takes only https
+			_toast("Portrait", "The app can't download the picture from that link. Your picture stays as it was.", "", 6.0)
+			return
+		_toast("Portrait", "Getting the picture from D&D Beyond…", "", 30.0)
+		_ddb_download(url)
+		return
 	_set_display("portrait", mode)
 	_changed()
 
@@ -1270,6 +1277,14 @@ func _ddb_came(character: Dictionary, err: String) -> void:
 		var first := str(U.dg(ch, "identity").get("name", "")).split(" ")[0]
 		_toast("Portrait", "There's no picture on %s's D&D Beyond sheet. Your picture stays as it was." % first, "", 6.0)
 		return
+	_ddb_download(_ddb_url)
+
+# The picture at this link through the app's own downloader (core/portraits.gd downloads): it sits
+# under the root, so the sheet's redraw can't cut it off, and it writes over the old picture only
+# once the new one has come whole and is a picture. Also "Use D&D Beyond's picture" (_portrait_mode).
+func _ddb_download(url: String) -> void:
+	_ddb_busy = true
+	_ddb_url = url
 	var dl := Portraits.downloads(get_tree())
 	if not dl.finished.is_connected(_ddb_pic_came):
 		dl.finished.connect(_ddb_pic_came)  # a method: it lets go when the sheet goes

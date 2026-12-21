@@ -4,7 +4,9 @@
 # And "From D&D Beyond" (the user, 2026-12-20, after the UI audit's #19: "i thought that it would
 # offer a 'refresh from dnd beyond' if it was a linked url, if not, then it would do the file
 # browser"): offered for a character brought in by its link, not for one that wasn't; it asks D&D
-# Beyond again and sets the picture, or keeps the old one when it can't. No network: both downloads
+# Beyond again and sets the picture, or keeps the old one when it can't. And "Use D&D Beyond's
+# picture" (the sample: D&D Beyond's link, no id), which lost the picture to the sheet's redraw
+# (2026-12-20): downloaded past a redraw, the old one kept when it can't. No network: both downloads
 # are faked.
 #   godot --headless --path app -s res://tests/portrait_late_check.gd -- OUTDIR
 extends SceneTree
@@ -70,12 +72,24 @@ class FakeFetch extends Node:
 		finished.emit.call_deferred({} if error != "" else answer, error)
 
 # The picture's download without the network: core/portraits.gd's downloader. No bytes: it fails.
+# hold: still on its way until let_go().
 class FakePics extends Node:
 	signal finished(id: String, ok: bool)
 	var asked := []
 	var bytes := PackedByteArray()
+	var hold := false
+	var _held := []
 	func fetch(id: String, url: String) -> void:
 		asked.append([id, url])
+		if hold:
+			_held.append(id)
+			return
+		_done(id)
+	func let_go() -> void:
+		for id in _held:
+			_done(id)
+		_held.clear()
+	func _done(id: String) -> void:
 		var done: bool = not bytes.is_empty() and load("res://core/portraits.gd").save_bytes(id, bytes)
 		finished.emit.call_deferred(id, done)
 
@@ -238,6 +252,80 @@ func _initialize() -> void:
 	ok("5. not linked: Portrait has no From D&D Beyond", [badge5 != null, _texts(sp).has("Portrait"), _texts(sp).has("From D&D Beyond"), ff5.asked.size()] == [true, true, false, 0], _texts(sp))
 	sp.queue_free()
 	ff5.free()  # never asked, so never put in the tree
+	await _frames()
+
+	# ---- 6. "Use D&D Beyond's picture": D&D Beyond's link, no id to ask D&D Beyond by (the sample) ----
+	# It removed the picture, then downloaded on a node of the sheet's own that the redraw just after
+	# freed: the picture was gone and never came (the user, 2026-12-20). Now the app's own downloader,
+	# past a redraw; the old picture stays until the new one is saved.
+	var smp := _char("ddb-6", "Sam Ple")
+	smp.identity["avatarUrl"] = "https://127.0.0.1:9/sample.jpeg"  # never reached: the download is faked
+	smp["meta"] = {"rules": "2014", "source": "dndbeyond", "sourceId": 100000001.0, "sample": true}  # as roster.gd _on_sample
+	smp.display["pictureAsked"] = true
+	smp.display["portrait"] = "own"
+	var blue := Image.create(8, 8, false, Image.FORMAT_RGB8)
+	blue.fill(Color.BLUE)
+	Portraits.save_bytes("ddb-6", blue.save_png_to_buffer())
+	var own_pic := FileAccess.get_file_as_bytes(Portraits.path_for("ddb-6"))
+	st.save(smp)
+	var s6 = Sheet.new().setup(smp, st)
+	s6.size = Vector2(412, 915)
+	var ff6 := FakeFetch.new()
+	s6.set("ddb_fetch", ff6)
+	root.add_child(s6)
+	await _frames(3)
+	pics.asked.clear()
+	pics.bytes = PackedByteArray()  # it fails
+	var badge6: Control = s6.find_child("PictureBadge", true, false)
+	if badge6 != null:
+		_tap(badge6)
+	await _frames(2)
+	ok("6. the sample's Portrait: Use D&D Beyond's picture, no From D&D Beyond", [badge6 != null, _texts(s6).has("Use D&D Beyond's picture"), _texts(s6).has("From D&D Beyond")] == [true, true, false], _texts(s6))
+	ok("6. Use D&D Beyond's picture tapped", _tap_text(s6, "Use D&D Beyond's picture"))
+	await _frames(4)
+	ok("6. the download failed: asked by its link, the own picture kept and still on, said plainly", [pics.asked, FileAccess.get_file_as_bytes(Portraits.path_for("ddb-6")) == own_pic,
+		str(U.dg(smp, "display").get("portrait", "")), _said(s6, "Couldn't download the picture from D&D Beyond"), _said(s6, "Your picture stays as it was"), ff6.asked.size()]
+		== [[["ddb-6", "https://127.0.0.1:9/sample.jpeg"]], true, "own", true, true, 0], [pics.asked, smp.display, _texts(s6)])
+	# It comes, with the sheet redrawn while it's on its way (a hit from the DM, a tab): it still lands.
+	var red6 := Image.create(8, 8, false, Image.FORMAT_RGB8)
+	red6.fill(Color.RED)
+	pics.bytes = red6.save_png_to_buffer()
+	pics.hold = true
+	s6._portrait_menu()
+	await _frames(2)
+	_tap_text(s6, "Use D&D Beyond's picture")
+	await _frames(2)
+	ok("6. on its way: the own picture still there", [pics.asked.size(), FileAccess.get_file_as_bytes(Portraits.path_for("ddb-6")) == own_pic] == [2, true], pics.asked)
+	s6.rebuild()
+	await _frames(2)
+	pics.let_go()
+	await _frames(4)
+	var saved6 = st.get_character("ddb-6")
+	ok("6. it came after a redraw: D&D Beyond's picture on, saved, said", [FileAccess.get_file_as_bytes(Portraits.path_for("ddb-6")) == pics.bytes, Portraits.texture("ddb-6") != null,
+		str(U.dg(smp, "display").get("portrait", "")), str(U.dg(saved6, "display").get("portrait", "")) if saved6 != null else "?", _said(s6, "picture from D&D Beyond is on")]
+		== [true, true, "", "", true], [smp.display, _texts(s6)])
+	# Left by the old row: D&D Beyond's the picture, none on the device. The row is on and brings it.
+	pics.hold = false
+	Portraits.remove("ddb-6")
+	s6.rebuild()
+	await _frames(2)
+	s6._portrait_menu()
+	await _frames(2)
+	_tap_text(s6, "Use D&D Beyond's picture")
+	await _frames(4)
+	ok("6. no picture on the device: the row is on and brings it back", [pics.asked.size(), FileAccess.get_file_as_bytes(Portraits.path_for("ddb-6")) == pics.bytes] == [3, true], [pics.asked, _texts(s6)])
+	# A link the app can't download from: nothing asked, the picture kept, said.
+	smp.identity["avatarUrl"] = "http://127.0.0.1:9/sample.jpeg"
+	smp.display["portrait"] = "own"
+	var kept6 := FileAccess.get_file_as_bytes(Portraits.path_for("ddb-6"))
+	s6._portrait_menu()
+	await _frames(2)
+	_tap_text(s6, "Use D&D Beyond's picture")
+	await _frames(4)
+	ok("6. a link it can't download from: nothing asked, the picture kept, said", [pics.asked.size(), FileAccess.get_file_as_bytes(Portraits.path_for("ddb-6")) == kept6, kept6.size() > 0,
+		str(smp.display.portrait), _said(s6, "can't download the picture from that link")] == [3, true, true, "own", true], [pics.asked, _texts(s6)])
+	s6.queue_free()
+	ff6.free()  # never asked, so never put in the tree
 	Portraits._one = dl
 	pics.queue_free()
 	await _frames()
