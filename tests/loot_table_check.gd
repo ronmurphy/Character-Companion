@@ -150,6 +150,12 @@ func _initialize() -> void:
 	root.add_child(mv)
 	mv.size = Vector2(1100, 760)
 	await _frames(4)
+	# A row while picking one: nothing left behind (a spacer made, then replaced by the share, stayed
+	# until the app closed: the laptop's console, 2026-12-21, "ObjectDB instances were leaked at exit").
+	var orphans_at := Node.get_orphan_node_ids().size()
+	var prow: Control = LootPage._row(mv, {"name": "Pick", "pick": "1", "rows": MapPrep.parse_rows("2d6 gp, Potion of Healing")}, 0, func(): pass)
+	prow.free()
+	ok("a row of a Pick one table: nothing left behind", Node.get_orphan_node_ids().size() == orphans_at, Node.get_orphan_node_ids().size() - orphans_at)
 	DmRail.set_mode("prep")
 	mv._rebuild_bar()
 	await _frames()

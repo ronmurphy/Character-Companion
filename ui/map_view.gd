@@ -6727,6 +6727,7 @@ func _table_menu() -> void:
 				_close_table()
 				refresh(), false))
 		_:
+			v.free()  # not at a table: the list of tables is its own box (this one was left behind each time)
 			v = TablePanel.join_list(net, ch, t, _save_for_net, func():
 				refresh()
 				_table_menu())

@@ -121,6 +121,16 @@ func _initialize() -> void:
 		await process_frame
 	var net = load("res://core/table_net.gd").get_net(self)
 	net.process_mode = Node.PROCESS_MODE_DISABLED
+	# The table menu, not at a table: nothing left behind when it closes (an empty box, replaced by the
+	# list of tables, stayed until the app closed: the laptop's console, 2026-12-21, "leaked at exit").
+	var roots := func() -> int:
+		return Node.get_orphan_node_ids().filter(func(id): return instance_from_id(id) != null and instance_from_id(id).get_parent() == null and instance_from_id(id) != mv._picker).size()
+	var orphans: int = roots.call()
+	mv._table_menu()
+	mv._close_pop()
+	await process_frame
+	await process_frame
+	ok("the table menu off a table: nothing left behind", roots.call() == orphans, roots.call() - orphans)
 	mv._fight_pick()
 	var pl = mv.area_place
 	ok("Fight!: the picker over the map, not a fight yet", pl != null and pl.get_script() == FightPick and pl.find_child("FightBar", true, false) != null and not net.in_fight())

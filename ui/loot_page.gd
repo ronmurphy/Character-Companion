@@ -535,7 +535,7 @@ static func _row(mv, lt: Dictionary, i: int, save: Callable) -> Control:
 		MapPrep.put_loot(mv.current(), cur)
 		save.call(), ch >= 100 and not picking)
 	chance.name = "Weight" if picking else "Chance"
-	var share: Control = K.gap(0)
+	var share: Control = K.gap(0) if not picking else null  # one or the other (a spacer replaced was left behind)
 	if picking:
 		share = K.L("%d%%" % MapPrep.share(lt, i), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_RIGHT)
 		share.name = "Share"

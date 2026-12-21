@@ -2188,11 +2188,10 @@ static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dic
 				var reasons: Array = w.adv if int(w.mode) == 1 else (w.dis if int(w.mode) == -1 else [])
 				v.add_child(K.L("%s: %s%s" % [x[0], ADV_WORD[int(w.mode)], (" (%s)" % "; ".join(reasons)) if reasons.size() else ""], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var picked: int = dm if dm != NO_PICK else (modes[0] if same else NO_PICK)
-	var chips: Container = K.HB(6)
+	# The turn order's row is narrow: it wraps instead of widening the list (2026-12-19: it ran
+	# under the card beside it). Made one or the other (a row made and then replaced was left behind).
+	var chips: Container = HFlowContainer.new() if compact else K.HB(6)
 	if compact:
-		# The turn order's row is narrow: it wraps instead of widening the list (2026-12-19: it ran
-		# under the card beside it).
-		chips = HFlowContainer.new()
 		chips.add_theme_constant_override("h_separation", int(6 * K.S))
 		chips.add_theme_constant_override("v_separation", int(4 * K.S))
 	if not any:

@@ -119,6 +119,14 @@ func _initialize() -> void:
 	ok("prone Eri 4 squares off: the shortbow has disadvantage", int(r_bow.mode) == -1 and str(r_bow.dis) == "[\"Eri is prone, more than 5 ft. away\"]", r_bow)
 	ok("the scimitar walks up first: advantage", int(r_scim.mode) == 1 and int(r_scim.far) == 4, r_scim)
 	var box: Control = DmCard._adv_box(mv, gob, gstat, gstat.actions, st)
+	# The turn order's narrow box: nothing left behind (its row made, then replaced by a wrapping one,
+	# stayed until the app closed: the laptop's console, 2026-12-21).
+	var orphans := Node.get_orphan_node_ids().size()
+	var cbox: Control = DmCard._adv_box(mv, gob, gstat, gstat.actions, st, true)
+	ok("the turn order's advantage box: made", cbox != null)
+	if cbox != null:
+		cbox.free()
+	ok("…nothing left behind", Node.get_orphan_node_ids().size() == orphans, Node.get_orphan_node_ids().size() - orphans)
 	var texts: Array = box.find_children("*", "Label", true, false).map(func(x): return x.text) if box != null else []
 	ok("the box: the facts, each attack's way, no switch picked", box.find_children("Adv_*", "", true, false).all(func(c): return c.get_meta("on") == false) and "Eri is prone, 4 squares away" in texts and "Scimitar: advantage (Eri is prone, within 5 ft.)" in texts
 		and "Shortbow: disadvantage (Eri is prone, more than 5 ft. away)" in texts, texts)
