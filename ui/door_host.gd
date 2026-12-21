@@ -110,6 +110,27 @@ func _pop(content: Control, at: Vector2, _tall := 420.0, _over := false) -> void
 			_close_pop())
 	_pop_node = dim
 	load("res://ui/back_rule.gd").claim(dim, _close_pop)
+	_fit.call_deferred(wcard, weakref(layer))
+
+# No taller than what's in it, measured once it's in (a wrapping line is tall before it has its
+# width: the card reached the bottom of the phone, the user's test, 2026-12-21), then kept on the
+# screen and clear of the turn order (ui/turn_ui.gd avoid), as on the map sideways (map_view _pop).
+func _fit(wcard: WeakRef, wlayer: WeakRef) -> void:
+	var card = wcard.get_ref()
+	var layer = wlayer.get_ref()
+	if card == null or layer == null or not card.is_inside_tree():
+		return
+	card.size = Vector2(card.size.x, 0)
+	var bottom: float = layer.size.y - 8 * K.S
+	if card.position.y + card.size.y > bottom:
+		card.position.y = maxf(8 * K.S, bottom - card.size.y)
+	var want := Rect2(card.global_position, card.size)
+	var moved: Rect2 = load("res://ui/turn_ui.gd").avoid(card.get_tree(), want)
+	var at: Vector2 = moved.position
+	if moved.size.y < want.size.y:  # the strip at the bottom cuts it short: up above it instead
+		at.y = maxf(layer.global_position.y + 8 * K.S, at.y - (want.size.y - moved.size.y))
+	if at != want.position:
+		card.global_position = at
 
 func _close_pop() -> void:
 	if is_instance_valid(_pop_node):

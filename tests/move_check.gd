@@ -1143,12 +1143,20 @@ func _run() -> void:
 	eq("three squares off: 'Walk up to the door first.'", rl.has("Walk up to the door first."), true)
 	pv._close_pop()
 	pv.current().tokens[0].c = 9
-	net.fight = keep_fight
+	# A fight she's in (outside one, the door goes by the walking rule: tests/door_turn_check.gd).
+	net.fight = keep_fight.duplicate(true)
+	DoorCard.open(pv, di)
+	await frames(1)
+	rl = pv.find_children("*", "Label", true, false).map(func(l): return l.text)
+	eq("a fight she isn't in: not 'On your turn.'", rl.has("On your turn."), false)
+	pv._close_pop()
+	net.fight.list.append({"id": "me1", "name": "Lia", "dev": net.device_id(), "init": 3, "d": 1, "tie": 10, "conds": []})
 	DoorCard.open(pv, di)
 	await frames(1)
 	rl = pv.find_children("*", "Label", true, false).map(func(l): return l.text)
 	eq("in a fight, someone else's turn: 'On your turn.'", rl.has("On your turn."), true)
 	pv._close_pop()
+	net.fight = keep_fight
 	# The network: a guest's act goes to the host, and the host's map changes (then every screen's).
 	net.role = "guest"
 	net._out.clear()

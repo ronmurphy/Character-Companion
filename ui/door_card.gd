@@ -134,8 +134,14 @@ static func why_not(mv, w: Dictionary, c: Dictionary) -> String:
 	if not Walls.beside(w, _rect(mv, mv._tokens()[me])):
 		return "Walk up to the door first."
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
-	if net == null or not net.in_fight():
+	if net == null:
 		return ""
+	# Outside the fight (none on, or one this player isn't in): when they may walk, they may open it
+	# (the walking turns, Turns: their move; between the fight's rounds; the DM's Pause). It said "On
+	# your turn." to a player outside the fight (the user's test, 2026-12-21: Boston couldn't open a door
+	# on his move between the rounds).
+	if not _fighting(net):
+		return net.act_block("move")
 	if not net.is_my_turn():
 		return "On your turn."
 	var tu: Dictionary = net.my_turn()
@@ -147,6 +153,10 @@ static func why_not(mv, w: Dictionary, c: Dictionary) -> String:
 			if tu.get("bonus", false) == true:
 				return "Your bonus action is used this turn."
 	return ""
+
+# This device's player is in the fight on now (not outside it, or in another room's waiting one).
+static func _fighting(net) -> bool:
+	return net.in_fight() and not net.my_entry().is_empty()
 
 # The card for door k. said: a roll's result to show at its top ({title, sum, text, ok, line}).
 static func open(mv, k: int, said := {}) -> void:
@@ -179,10 +189,8 @@ static func open(mv, k: int, said := {}) -> void:
 	var stop := why_not(mv, w, {})  # not on the map, not beside it, not your turn: said once, the rows greyed
 	if stop != "":
 		v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, K.L(stop, t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), [8, 2, 8, 4]))
-	var fight := false
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
-	if net != null and net.in_fight():
-		fight = true
+	var fight: bool = net != null and _fighting(net)  # its cost (bonus action) only for one in the fight
 	for c in acts:
 		var why := why_not(mv, w, c)
 		var sub := Checks.skill_name(str(c.get("skill", ""))) if c.get("roll", false) == true else ""
