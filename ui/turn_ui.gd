@@ -559,10 +559,85 @@ func _panel(content: Control, pad := [8, 6, 8, 6]) -> Control:
 
 func _round_text(f: Dictionary) -> String:
 	var pre := "Waiting · " if _waits else ""
+	if _between_here(f):
+		return pre + "Round %d over · moves outside" % (int(net.walk.btw.get("r", 1)) - 1)
 	if int(f.get("round", 0)) == 0:
 		var w := Fight.waiting(f).size()
 		return pre + "Initiative" + (" · %d to roll" % w if w > 0 else "")
 	return pre + "Round %d" % int(f.round)
+
+# ---------- the players outside the fight (core/table_net.gd walk_by_rounds; the user's pick B,
+# 2026-12-21, mockups/shots/app/walk-in-fight-options.jpg): a row after the fight's last, "Outside:
+# Boston, Eri", lit while they move between the rounds; the DM's question there the first time, and
+# after Stay with the fight, "Skipped · Let them move". ----------
+
+# The moves outside this fight are on now (its round is over, the next not begun).
+func _between_here(f: Dictionary) -> bool:
+	return net.between_on() and str(net.walk.btw.get("f", "")) == str(f.get("id", ""))
+
+func _next_text(f: Dictionary, plain: String) -> String:
+	if int(f.get("round", 0)) == 0:
+		return "Begin ›"
+	return "Back to the fight ›" if _between_here(f) else plain
+
+# The row (the list), or null: Turns off, nobody outside, or the fight not begun.
+func _outside_row(f: Dictionary) -> Control:
+	if not net.walk_by_rounds() or int(f.get("round", 0)) < 1:
+		return null
+	var order: Array = net.walk_order()
+	if order.is_empty():
+		return null
+	var on := _between_here(f)
+	var ask: bool = on and net.walk.btw.get("ask", false) == true
+	var dm: bool = net.is_dm()
+	var now: String = net.walk_mover() if on else ""
+	var names := ", ".join(order.map(func(d): return net.walk_name(d)))
+	var title := ("%s's move" % net.walk_name(now)) if now != "" else "Outside: " + names
+	var sub := ""
+	if net.walk_stay():
+		sub = "Skipped: staying with the fight"
+	elif ask:
+		sub = "Their moves now, one at a time? Ask the table first." if dm else "The DM is asking the table"
+	elif on:
+		var after: Array = net.between_left().filter(func(d): return d != now).map(func(d): return net.walk_name(d))
+		sub = ("then " + ", ".join(after)) if after.size() else "then the next round"
+	else:
+		sub = "their moves, after the round"
+	var info := K.VB(0, [K.L(title, t.fb, 14, t.text if on else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+		K.L(sub, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	var mark := K.L("↦", t.fn, 15, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER)
+	mark.custom_minimum_size.x = 26 * K.S
+	var line := K.HB(8, [K.center_v(mark), K.expand(info)])
+	if dm and net.walk_stay():
+		var let := _chip("Let them move", func(): net.walk_op("out_let"))
+		let.name = "OutsideLet"
+		let.tooltip_text = "Their moves again, after this round"
+		line.add_child(K.center_v(let))
+	var v := K.VB(6, [line])
+	if dm and ask:
+		var st := _chip("Stay with the fight", func(): net.walk_op("out_stay"))
+		st.name = "OutsideStay"
+		st.tooltip_text = "Skip the players outside the fight until it's over"
+		var go := _chip("Their moves", func(): net.walk_op("out_go"), true)
+		go.name = "OutsideGo"
+		go.tooltip_text = "The players outside the fight move, one at a time"
+		v.add_child(K.HB(6, [K.expand(K.gap(0)), st, go]))
+	var row := K.P({"fill": Color(t.accent, 0.18) if on else Color(t.text, 0.02), "radius": 10, "border": Color(t.accent, 0.7) if on else Color(t.text2, 0.25), "bw": 1.0},
+		v, [6, 4, 8, 4])
+	row.name = "OutsideRow"
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	return row
+
+# The bar's: a small chip after the faces, gold while they move.
+func _outside_chip(f: Dictionary) -> Control:
+	if not net.walk_by_rounds() or int(f.get("round", 0)) < 1 or net.walk_order().is_empty():
+		return null
+	var on := _between_here(f)
+	var c := K.P({"fill": t.accent if on else Color(0, 0, 0, 0), "radius": 12, "border": t.accent if on else Color(t.text2, 0.5), "bw": 1.0},
+		K.L(("Outside · skipped" if net.walk_stay() else "Outside · %d" % net.walk_order().size()), t.fb, 11, t.bg.fill2 if on else t.text2), [8, 2, 8, 2])
+	c.name = "OutsideChip"
+	c.tooltip_text = "The players outside the fight: their moves after each round"
+	return c
 
 # ---------- A: the bar ----------
 
@@ -592,6 +667,9 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 	var sc := ScrollContainer.new()
 	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	var oc := _outside_chip(f)
+	if oc != null:
+		faces.add_child(K.center_v(oc))
 	sc.add_child(faces)
 	sc.mouse_filter = Control.MOUSE_FILTER_PASS
 	_scroll = sc
@@ -601,7 +679,7 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 		var un := _undo_chip(f)
 		if un != null:
 			hb.add_child(K.center_v(un))
-		hb.add_child(K.center_v(_chip("Begin ›" if int(f.get("round", 0)) == 0 else "Next ›", func(): net.fight_op({"op": "next"}), true)))
+		hb.add_child(K.center_v(_chip(_next_text(f, "Next ›"), func(): net.fight_op({"op": "next"}), true)))
 	if not sheet_only:
 		var sw := _chip("≡", func():
 			_set_tracker("list")
@@ -725,6 +803,9 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 			_turn_box = _turn_panel(m)
 			_turn_box.set_meta("row", row)
 			rows.add_child(_turn_box)
+	var orow := _outside_row(f)
+	if orow != null:
+		rows.add_child(orow)
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	K.slim_scrollbar(sc, t)
@@ -738,7 +819,7 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 	if not hurt.is_empty():
 		v.add_child(_hurt_line(f, hurt))
 	if net.is_dm():
-		var nx := _chip("Begin ›" if int(f.get("round", 0)) == 0 else "Next turn ›", func(): net.fight_op({"op": "next"}), true, 14)
+		var nx := _chip(_next_text(f, "Next turn ›"), func(): net.fight_op({"op": "next"}), true, 14)
 		var un2 := _undo_chip(f, 14)
 		nx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		# The save call (the user, 2026-12-09): any players, for anything (a trap, a spell the map doesn't know).

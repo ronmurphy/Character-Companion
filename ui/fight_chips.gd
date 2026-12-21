@@ -213,6 +213,8 @@ static func _swap_switch(map, net, then: Callable) -> Control:
 # The fight changed: a new round in the running one, with others waiting: the card (the DM's).
 static func watch(map) -> void:
 	var net = TableNet.running(map.get_tree()) if map.is_inside_tree() else null
+	if net != null and net.between_on():
+		return  # the players outside the fights move first: the card comes after (the round seen then)
 	var seen: Array = map.get_meta("fc_seen", ["", 0])
 	var id := str(net.fight.get("id", "")) if net != null and net.in_fight() else ""
 	var r := int(net.fight.get("round", 0)) if id != "" else 0

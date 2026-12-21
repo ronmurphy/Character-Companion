@@ -71,7 +71,8 @@ func _initialize() -> void:
 	net._walk_apply("devD", "give", "devJ")
 	net.fight = {"on": true, "id": "f1", "round": 1, "cur": "w", "list": [{"id": "w", "name": "Wolf", "dev": "", "init": 15, "tie": 12, "conds": []},
 		{"id": "j", "name": "Jenna", "dev": "devJ", "init": 10, "tie": 10, "conds": []}]}
-	ok("Jenna in the fight: out of Turns, the move passes on to the next", net.walk_order() == [me, "devE"] and net.walk_mover() == me, [net.walk_order(), net.walk_mover()])
+	# The others wait for the fight's round to end (the user's pick B, 2026-12-21: tests/walk_rounds_check.gd).
+	ok("Jenna in the fight: out of Turns; the others wait for the fight's round", net.walk_order() == [me, "devE"] and net.walk_mover() == "" and not net._may_walk(me) and not net._may_walk("devE"), [net.walk_order(), net.walk_mover()])
 	ok("in the fight: Jenna waits for the fight's turn (the wolf's now)", not net._may_walk("devJ"))
 	net.fight.cur = "j"
 	ok("her turn in the fight: she moves", net._may_walk("devJ"))

@@ -48,7 +48,8 @@ static func shows(net) -> bool:
 
 # What the line shows, to build it again when it changes (a move, Reset, Done).
 static func state_key(net) -> String:
-	return JSON.stringify([net.walk, net.pace, net.free_turn.get("key", ""), net.free_turn.get("moved", 0), net.walk_order(), net.is_dm()])
+	var fk := [net.fight.get("id", ""), net.fight.get("round", 0), net.fight.get("cur", "")] if net.walk_by_rounds() else []
+	return JSON.stringify([net.walk, net.pace, net.free_turn.get("key", ""), net.free_turn.get("moved", 0), net.walk_order(), net.is_dm(), fk])
 
 # Speed outside a fight: "25 of 30 ft left" (Speed on, this device counted), else "".
 static func feet_line(net) -> String:
@@ -76,6 +77,8 @@ static func _reset_chip(net, t: Dictionary, put_back: Callable) -> Control:
 static func row(net, t: Dictionary, narrow := false, put_back := Callable()) -> Control:
 	if not net.walk_on():
 		return _pace_row(net, t, narrow, put_back)
+	if net.walk_by_rounds():
+		return _rounds_row(net, t, narrow, put_back)
 	var dm: bool = net.is_dm()
 	var me: String = net.device_id()
 	var now: String = net.walk_mover()
@@ -112,6 +115,102 @@ static func row(net, t: Dictionary, narrow := false, put_back := Callable()) -> 
 		if now == me and net.pace_counts() and int(net.free_turn.get("moved", 0)) > 0:
 			out.add_child(K.center_v(_reset_chip(net, t, put_back)))
 		out.add_child(K.center_v(b))
+	return out
+
+# A button on the bar: gold (the main one) or outlined.
+static func _btn(t: Dictionary, text: String, gold: bool, nm: String, tip: String, fn: Callable) -> Control:
+	var b: Control
+	if gold:
+		b = K.P({"fill": t.accent, "radius": 10}, K.L(text, t.fb, 14, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [14, 6, 14, 6])
+	else:
+		b = K.P({"fill": Color(t.text, 0.06), "radius": 10, "border": t.accent, "bw": 1.0}, K.L(text, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_CENTER), [12, 6, 12, 6])
+	b.name = nm
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.tooltip_text = tip
+	K.on_tap(b, fn)
+	return b
+
+# Turns with a fight begun (core/table_net.gd walk_by_rounds; the user's pick B, 2026-12-21,
+# mockups/shots/app/walk-in-fight-options.jpg): the players outside it wait for its round's end, then
+# move one at a time, then the fight's next round. The DM: the first time, Their moves or Stay with
+# the fight; while they move, Next and Back to the fight; after Stay, Let them move.
+static func _rounds_row(net, t: Dictionary, narrow: bool, put_back: Callable) -> Control:
+	var dm: bool = net.is_dm()
+	var me: String = net.device_id()
+	var btw: bool = net.between_on()
+	var ask: bool = btw and net.walk.btw.get("ask", false) == true
+	var now: String = net.walk_mover()
+	var left: Array = net.between_left() if btw else net.walk_order()
+	var who := ", ".join(net.walk_order().map(func(d): return net.walk_name(d)))
+	var r: int = int(net.walk.btw.get("r", 1)) if btw else int(net.fight.get("round", 1))
+	var said := ""
+	var sub := ""
+	var btns := []
+	if net.walk_stay():
+		said = "Staying with the fight"
+		sub = ("The players outside it (%s) wait until it's over." % who) if dm else "The table chose to stay with the fight: you move when it's over, or when the DM adds you."
+		if dm:
+			btns.append(_btn(t, "Let them move", false, "WalkLet", "Their moves again, after this round", func(): net.walk_op("out_let")))
+	elif ask:
+		said = "Round %d is over" % (r - 1)
+		if dm:
+			sub = "%s %s outside the fight. Their moves now, one at a time? Ask the table first." % [who, "is" if net.walk_order().size() == 1 else "are"]
+			btns.append(_btn(t, "Stay with the fight", false, "WalkStay", "Skip the players outside the fight until it's over", func(): net.walk_op("out_stay")))
+			btns.append(_btn(t, "Their moves", true, "WalkGo", "The players outside the fight move, one at a time", func(): net.walk_op("out_go")))
+		else:
+			sub = "The DM is asking the table: your moves now, or stay with the fight?"
+	elif btw:
+		said = "Your move" if now == me else ("%s's move" % net.walk_name(now) if now != "" else "Their moves")
+		var after: Array = left.filter(func(d): return d != now).map(func(d): return net.walk_name(d))
+		sub = ("Then %s, then round %d." % [", ".join(after), r]) if after.size() else ("Then round %d of the fight." % r)
+		if now == me:
+			sub = "Tap Done when you're there. " + sub
+			var feet := feet_line(net)
+			if feet != "":
+				said += " · " + feet
+			if net.pace_counts() and int(net.free_turn.get("moved", 0)) > 0:
+				btns.append(_reset_chip(net, t, put_back))
+			btns.append(_btn(t, "Done", true, "WalkDone", "Done moving: the next one's move", func(): net.walk_op("done")))
+		elif dm:
+			btns.append(_btn(t, "Back to the fight", false, "WalkBack", "Their moves are over: the fight's next round", func(): net.fight_op({"op": "next"})))
+			if now != "":
+				btns.append(_btn(t, "Next", true, "WalkDone", "The next one's move", func(): net.walk_op("done")))
+	else:
+		if dm:
+			said = "Moves outside: after round %d" % maxi(1, r)
+			sub = "%s %s when the fight's round is over." % [who, "moves" if net.walk_order().size() == 1 else "move"]
+		else:
+			said = "Waiting: round %d of %s" % [maxi(1, r), Fight.label(net.fight)]
+			var cur := str(Fight.entry(net.fight, str(net.fight.get("cur", ""))).get("name", ""))
+			sub = ("%s's turn. " % cur if cur != "" else "") + "Your move comes after the round."
+	var names := HFlowContainer.new()
+	names.add_theme_constant_override("h_separation", int(6 * K.S))
+	names.add_theme_constant_override("v_separation", int(4 * K.S))
+	for d in net.walk_order():
+		var on: bool = d == now
+		var still: bool = d in left
+		var c := K.P({"fill": t.accent if on else Color(0, 0, 0, 0), "radius": 12, "border": t.accent if on else Color(t.text2, 0.5 if still or not btw else 0.25), "bw": 1.0},
+			K.L(("✓ " if btw and not still else "") + net.walk_name(d), t.fb, 12, t.bg.fill2 if on else t.text2), [9, 2, 9, 2])
+		c.name = "Walk_" + d.left(12)
+		if dm and btw and not ask and not on and still:
+			c.mouse_filter = Control.MOUSE_FILTER_STOP
+			c.tooltip_text = "Give %s the move" % net.walk_name(d)
+			K.on_tap(c, func(): net.walk_op("give", d))
+		names.add_child(c)
+	var words := K.VB(1, [K.L(said, t.fh, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+	if not narrow or ask or net.walk_stay():
+		words.add_child(K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var col := K.VB(4, [words, names])
+	var out := K.HB(10, [K.expand(col)])
+	if btns.size() >= 2:
+		# Two answers (the DM's question, Back and Next): their own row, under the words.
+		var bar := K.HB(8, [K.expand(K.gap(0))])
+		for b in btns:
+			bar.add_child(b)
+		col.add_child(bar)
+	else:
+		for b in btns:
+			out.add_child(K.center_v(b))
 	return out
 
 # Speed without Turns: everyone moves at once, up to their speed. A player: what's left, Reset and

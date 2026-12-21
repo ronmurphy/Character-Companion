@@ -2586,7 +2586,8 @@ func fight_end_paused(id: String) -> void:
 static func fight_at_text(s: Dictionary) -> String:
 	var f: Dictionary = s.get("fight", {})
 	var cur := str(Fight.entry(f, str(f.get("cur", ""))).get("name", ""))
-	var at := ("Round %d, %s's turn" % [int(f.round), cur]) if int(f.get("round", 0)) > 0 and cur != "" else "Rolling initiative"
+	var at := ("Round %d, %s's turn" % [int(f.round), cur]) if int(f.get("round", 0)) > 0 and cur != "" else \
+		("Round %d over, the moves outside" % (int(f.round) - 1) if int(f.get("round", 0)) > 1 else "Rolling initiative")
 	var more: int = (s.held as Array).size() if s.get("held") is Array else 0
 	if more > 0:
 		at += ", and %d more fight%s waiting" % [more, "" if more == 1 else "s"]
@@ -2825,6 +2826,8 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 		return ""
 	var e := my_entry()
 	if not in_fight() or e.is_empty():
+		if kind == "move" and walk_by_rounds() and walk_mover() != device_id():
+			return outside_wait_line()
 		if kind == "move" and walk_on() and walk_mover() != device_id():
 			return "Not your move: %s is up." % walk_name()
 		if kind == "move" and pace_done_here():
@@ -3152,6 +3155,13 @@ func walk_mover() -> String:
 	var order := walk_order()
 	if order.is_empty():
 		return ""
+	if walk_by_rounds():
+		# A fight has begun: their moves come between its rounds, once the DM has said so.
+		var left := between_left()
+		if left.is_empty() or walk.btw.get("ask", false) == true:
+			return ""
+		var c := str(walk.get("cur", ""))
+		return c if c in left else str(left[0])
 	var cur := str(walk.get("cur", ""))
 	if cur in order:
 		return cur
@@ -3166,6 +3176,106 @@ func walk_mover() -> String:
 			if d in order:
 				return d
 	return order[0]
+
+# ---------- The moves outside a fight, between its rounds (the user, 2026-12-21, after Boston's phone
+# said "Your move" while the DM's screen showed Bee's fight: "the fight should happen for a round,
+# then go to the non combatants, letting them walk ... then eventually back to the fight in
+# progress, however, the DM should have a, agreed upon by the players, all of them, way to skip all
+# non combat and stay with combat"; their pick B of mockups/shots/app/walk-in-fight-options.jpg) ----------
+# With Turns on and a fight begun, the players outside it wait while its round runs. When the round
+# is over they move one at a time in the order (Done passes it on, the DM's Next skips one), and the
+# last one's Done begins the fight's next round. The first time, the DM is asked (Their moves / Stay
+# with the fight); Stay skips them until the DM's Let them move or the fights' end. The party split:
+# once every fight has had its round (or one has had two). The host keeps it in walk:
+# btw {f: the fight, cur: whose turn begins its next round, r: that round, ask: the DM's question
+# open, left: [devices still to move]}; stay; asked; rd: the fights whose round ended since.
+func walk_by_rounds() -> bool:
+	return walk_on() and in_fight() and ([fight] + held).any(func(f): return int(f.get("round", 0)) >= 1)
+
+func between_on() -> bool:
+	return walk_on() and walk.get("btw") is Dictionary and not (walk.btw as Dictionary).is_empty()
+
+func walk_stay() -> bool:
+	return walk_on() and walk.get("stay", false) == true
+
+# Who is still to move between the rounds, in the order (one who left or joined the fight drops out).
+func between_left() -> Array:
+	if not between_on():
+		return []
+	var order := walk_order()
+	return (walk.btw.get("left", []) as Array).filter(func(d): return d in order)
+
+# The host, after a Next that began a new round: the moves outside, if theirs now. True when they
+# began (the fight's turn waits: cur "").
+func _between_start() -> bool:
+	if not walk_on() or walk_stay() or int(fight.get("round", 0)) < 2:
+		return false
+	var order := walk_order()
+	if order.is_empty():
+		return false
+	var fid := str(fight.get("id", ""))
+	var rd: Array = (walk.get("rd", []) as Array).duplicate() if walk.get("rd") is Array else []
+	var again := fid in rd  # this fight's second round since their last moves: theirs anyway
+	if not again:
+		rd.append(fid)
+	walk["rd"] = rd
+	if not again and ([fight] + held).any(func(f): return int(f.get("round", 0)) >= 1 and not (str(f.get("id", "")) in rd)):
+		return false  # the party split: another fight hasn't had its round yet
+	walk["rd"] = []
+	walk["btw"] = {"f": fid, "cur": str(fight.get("cur", "")), "r": int(fight.round), "ask": walk.get("asked", false) != true, "left": order}
+	walk["cur"] = order[0]
+	walk["n"] = int(walk.get("n", 0)) + 1  # a new move: their whole speed
+	walk["seen"] = order
+	fight.cur = ""
+	_fight_log("Round %d is over. The moves outside the fight: %s." % [int(fight.round) - 1, ", ".join(order.map(func(d): return walk_name(d)))])
+	_send_players()
+	_walk_here()
+	return true
+
+# The host: the moves outside are over (the last one's Done, the DM's Next or Stay): the fight's
+# next round begins, with the one whose turn it was to be.
+func _between_end() -> void:
+	var b: Dictionary = walk.get("btw", {}) if walk.get("btw") is Dictionary else {}
+	walk.erase("btw")
+	if b.is_empty():
+		return
+	if in_fight() and str(fight.get("id", "")) == str(b.get("f", "")) and str(fight.get("cur", "")) == "":
+		var e := Fight.entry(fight, str(b.get("cur", "")))
+		if e.is_empty() or e.get("init") == null or str(e.id) in _down_ids():
+			Fight.next(fight, _down_ids())  # gone since: the first one now
+		else:
+			fight.cur = str(e.id)
+			Fight.help_end(fight, str(e.id))
+		var cur := Fight.entry(fight, str(fight.get("cur", "")))
+		if not cur.is_empty():
+			cur.erase("reacted")
+			_fight_log("Round %d. %s's turn." % [int(fight.round), str(cur.get("name", "?"))])
+			_turn_start(cur)
+		_fight_send()
+	_send_players()
+	_walk_here()
+
+# Why a player outside the fight waits (their move lock, the bar's line): "" when it's their move.
+func outside_wait_line() -> String:
+	if not walk_by_rounds():
+		return ""
+	if walk_stay():
+		return "The table is staying with the fight: you move when it's over, or when the DM adds you."
+	if between_on():
+		if walk.btw.get("ask", false) == true:
+			return "Round %d is over: the DM is asking the table about your moves." % (int(walk.btw.get("r", 1)) - 1)
+		var now := walk_mover()
+		return "" if now == device_id() or now == "" else "Not your move: %s is up." % walk_name(now)
+	var cur := str(Fight.entry(fight, str(fight.get("cur", ""))).get("name", ""))
+	return "Waiting: round %d of %s%s. Your move comes after the round." % [maxi(1, int(fight.get("round", 1))), Fight.label(fight), (" (%s's turn)" % cur) if cur != "" else ""]
+
+# The step left behind without its round (the DM's Undo, Make it their turn, a swap, the fight's end):
+# gone, the fight as it is.
+func _between_drop() -> void:
+	if walk.has("btw"):
+		walk.erase("btw")
+		_send_players()
+		_walk_here()
 
 func walk_name(dev := "") -> String:
 	var d := dev if dev != "" else walk_mover()
@@ -3193,6 +3303,8 @@ func _walk_apply(from: String, op: String, dev: String) -> void:
 				walk = {"on": true, "cur": order[0] if order.size() else "", "n": _fresh_n()}
 		"off":
 			if dm_ok:
+				if between_on():
+					_between_end()  # their moves cut short: the fight's round begins
 				walk = {}
 				if pace_on():
 					pace["n"] = _fresh_n()  # Speed without Turns: everyone's speed again
@@ -3200,13 +3312,42 @@ func _walk_apply(from: String, op: String, dev: String) -> void:
 		"done":
 			var now := walk_mover()
 			if walk_on() and now != "" and (dm_ok or (from == now and not frozen)):
-				var order := walk_order()
-				walk.cur = order[(order.find(now) + 1) % order.size()]
-				walk.n = int(walk.get("n", 0)) + 1  # a new move: the next one's whole speed
+				if walk_by_rounds():
+					# Between the fight's rounds: the next one still to move, or the round begins.
+					var left := between_left().filter(func(d): return d != now)
+					walk.btw["left"] = left
+					if left.is_empty():
+						_between_end()
+					else:
+						walk.cur = left[0]
+						walk.n = int(walk.get("n", 0)) + 1
+				else:
+					var order := walk_order()
+					walk.cur = order[(order.find(now) + 1) % order.size()]
+					walk.n = int(walk.get("n", 0)) + 1  # a new move: the next one's whole speed
 		"give":
-			if dm_ok and walk_on() and dev in walk_order():
+			if dm_ok and walk_on() and dev in walk_order() and (not walk_by_rounds() or (dev in between_left() and walk.btw.get("ask", false) != true)):
 				walk.cur = dev
 				walk.n = int(walk.get("n", 0)) + 1
+		"out_go":  # the DM, the first time: their moves now
+			if dm_ok and between_on() and walk.btw.get("ask", false) == true:
+				walk.btw["ask"] = false
+				walk["asked"] = true
+				var left := between_left()
+				if left.is_empty():
+					_between_end()
+				else:
+					walk.cur = left[0]
+					walk.n = int(walk.get("n", 0)) + 1
+		"out_stay":  # the DM, with the table: Stay with the fight, no moves outside it
+			if dm_ok and walk_on():
+				walk["stay"] = true
+				walk["asked"] = true
+				if between_on():
+					_between_end()
+		"out_let":  # the DM: Let them move, after the round
+			if dm_ok and walk_on():
+				walk.erase("stay")
 		"speed_on":
 			if dm_ok and not pace_on():
 				pace = {"on": true, "n": _fresh_n(), "done": []}
@@ -3515,6 +3656,9 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			# Another fight while one is on (the party split): those already in one stay in theirs;
 			# the one running waits, as it stopped.
 			var another := in_fight()
+			if not another and walk_on():
+				for k in ["btw", "stay", "asked", "rd"]:
+					walk.erase(k)
 			if another:
 				var busy := _busy_ids()
 				if ids.is_empty():
@@ -3552,6 +3696,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					k = i
 			if k < 0:
 				return
+			if between_on():
+				_between_end()  # the moves outside are over: this fight's round begins, then waits
 			var to: Dictionary = held[k]
 			held.remove_at(k)
 			fight.erase("undo_n")
@@ -3562,6 +3708,11 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			_fight_log(_on_to_line(fight, "The DM went to"))
 		"next":
 			if not in_fight() or not (dm_ok or (str(fight.get("cur", "")) != "" and from == str(Fight.entry(fight, str(fight.cur)).get("dev", "-")))):
+				return
+			if between_on():
+				# The DM's Next while the players outside move: Back to the fight, its next round.
+				if dm_ok and str(walk.btw.get("f", "")) == str(fight.get("id", "")):
+					_between_end()
 				return
 			var said := str(op.get("said", "")).substr(0, 200)
 			if said != "":
@@ -3576,17 +3727,27 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				_fight_log("%s: %s wore off." % [str(ex.get("name", "?")), str(x.n)])
 				if str(x.get("dev", "")) != "":
 					_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": false})
-			var cur: Dictionary = Fight.entry(fight, str(fight.cur))
-			cur.erase("reacted")  # its turn: its reaction is back
-			_fight_log(("Round %d. " % int(fight.round) if r.new_round else "") + "%s's turn." % str(cur.get("name", "?")))
-			# A monster's turn: its legendary actions back, and a d6 for each spent breath (Recharge 5–6),
-			# rolled where only the DM sees it ("DMs roll in secret").
-			_turn_start(cur)
+			# A new round: the players outside the fight move first (Turns), or (Speed without Turns)
+			# have their whole speed again.
+			if r.new_round and _between_start():
+				pass
+			else:
+				if r.new_round and int(fight.round) >= 2 and pace_on() and not walk_on() and walk_order().size():
+					_pace_next()
+					_send_players()
+					_walk_here()
+				var cur: Dictionary = Fight.entry(fight, str(fight.cur))
+				cur.erase("reacted")  # its turn: its reaction is back
+				_fight_log(("Round %d. " % int(fight.round) if r.new_round else "") + "%s's turn." % str(cur.get("name", "?")))
+				# A monster's turn: its legendary actions back, and a d6 for each spent breath (Recharge 5–6),
+				# rolled where only the DM sees it ("DMs roll in secret").
+				_turn_start(cur)
 		"undo_next":
 			# The DM's Undo after Next: the fight back as it was before it; what wore off with that
 			# Next is back on the players' sheets.
 			if not dm_ok or not in_fight() or _fight_undo.is_empty():
 				return
+			_between_drop()  # the moves outside that Next began go with it
 			var step: Dictionary = _fight_undo.pop_back()
 			var gone: Array = step.get("x", [])
 			var was_name := str(Fight.entry(fight, str(fight.get("cur", ""))).get("name", "?"))
@@ -3596,13 +3757,18 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			for x in gone:
 				if str(x.get("dev", "")) != "":
 					_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": true})
-			_fight_log("The DM took back the turn change: %s's turn again, not %s's." % [str(Fight.entry(fight, str(fight.get("cur", ""))).get("name", "?")), was_name])
+			var back_to := str(Fight.entry(fight, str(fight.get("cur", ""))).get("name", "?"))
+			if was_name == "?":  # the round's end, the moves outside it (walk_by_rounds): nobody's turn yet
+				_fight_log("The DM took back the end of round %d: %s's turn again." % [int(fight.get("round", 1)), back_to])
+			else:
+				_fight_log("The DM took back the turn change: %s's turn again, not %s's." % [back_to, was_name])
 		"set_turn":
 			# The DM makes it someone's turn (a turn-order face's Make it their turn): from now on, the
 			# order goes on from them. Undo puts it back.
 			if not dm_ok or not in_fight() or e.is_empty() or e.get("init") == null or str(fight.get("cur", "")) == id:
 				return
 			_keep_undo()
+			_between_drop()  # the moves outside, cut short: from them on
 			fight.cur = id
 			fight.round = maxi(1, int(fight.get("round", 0)))
 			Fight.help_end(fight, id)  # their turn starts: their Help is over
@@ -3872,6 +4038,15 @@ func _end_fight(said: String) -> void:
 	if not held.is_empty():
 		fight = held.pop_front()
 		_fight_log(_on_to_line(fight, "On to"))
+	# The moves outside it: cut short; with no fight left, Stay and the question are over too.
+	var wk := JSON.stringify(walk)
+	walk.erase("btw")
+	if held.is_empty() and fight.is_empty():
+		for k in ["stay", "asked", "rd"]:
+			walk.erase(k)
+	if JSON.stringify(walk) != wk:
+		_send_players()
+		_walk_here()
 
 func _close_fight(was: Dictionary, said: String) -> void:
 	_fight_log(said)
@@ -6085,6 +6260,15 @@ func _guest_message(m: Dictionary) -> void:
 			# matched, and every players message redrew the map (the review, 2026-12-14).
 			var wk: Dictionary = m.get("walk", {}) if m.get("walk") is Dictionary else {}
 			var nw: Dictionary = {"on": true, "cur": str(wk.get("cur", "")).left(40), "n": int(wk.get("n", 0)), "seen": (wk.get("seen", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if wk.get("seen") is Array else []} if wk.get("on", false) == true else {}
+			if not nw.is_empty():
+				# Between the fight's rounds (walk_by_rounds): the moves outside, Stay, the question asked.
+				var bw: Dictionary = wk.get("btw", {}) if wk.get("btw") is Dictionary else {}
+				if not bw.is_empty():
+					nw["btw"] = {"f": str(bw.get("f", "")).left(40), "cur": str(bw.get("cur", "")).left(40), "r": int(bw.get("r", 0)), "ask": bw.get("ask", false) == true,
+						"left": (bw.get("left", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if bw.get("left") is Array else []}
+				for k in ["stay", "asked"]:
+					if wk.get(k, false) == true:
+						nw[k] = true
 			var pc: Dictionary = m.get("pace", {}) if m.get("pace") is Dictionary else {}
 			var np: Dictionary = {"on": true, "n": int(pc.get("n", 0)), "done": (pc.get("done", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if pc.get("done") is Array else []} if pc.get("on", false) == true else {}
 			if JSON.stringify(nw) != JSON.stringify(walk) or JSON.stringify(np) != JSON.stringify(pace):
