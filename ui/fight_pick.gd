@@ -7,6 +7,11 @@
 # is kept, so whoever comes into it later joins (core/fight.gd follow_tokens), and those in it the
 # DM left out stay out. A map without rooms starts with everyone ticked: one more tap than before.
 # The room and box picking are the encounter placer's (ui/enc_place.gd).
+# A fight saved on this map (the DM's device keeps it; core/table_net.gd saved_here) shows here, its room
+# outlined, with Pick it up (the user's pick B, 2026-12-21, mockups/shots/app/fight-resume-options.jpg:
+# "clicking the Fight! should offer to resume, skipping players not there. a no on this click means
+# everyone rolls a new initiative"). Roll initiative instead: with any of its tokens in the new fight
+# (its room, the whole map) it's over; elsewhere it's paused, a chip by its room (ui/fight_chips.gd).
 extends "res://ui/enc_place.gd"
 
 const Fight := preload("res://core/fight.gd")
@@ -57,6 +62,38 @@ func _choosable() -> Array:
 		if tk is Dictionary and not bench.has(i) and str(tk.get("id", "")) != "" and not tk.has("of") and tk.has("c") and not busy.has(str(tk.id)):
 			out.append(tk)
 	return out
+
+func _net():
+	return load("res://core/table_net.gd").running(mv.get_tree()) if mv.is_inside_tree() else null
+
+# The fight saved on this map, for the DM ({} if none, or one runs now: "Another fight…").
+func saved() -> Dictionary:
+	var net = _net()
+	return net.saved_here() if net != null and not net.in_fight() else {}
+
+# Where the saved fight was: its room's name, or "".
+func _saved_room(s: Dictionary) -> String:
+	var a: Dictionary = s.fight.get("area", {}) if s.fight.get("area") is Dictionary else {}
+	for rm in Walls.rooms_of(rec):
+		if str(rm.get("id", "")) != "" and str(rm.get("id", "")) == str(a.get("room", "")):
+			return str(rm.get("name", ""))
+	return ""
+
+# Whether the new fight takes in any of the saved one's tokens (then it's the same place: it's over).
+func _overlaps(s: Dictionary) -> bool:
+	for f in [s.fight] + (s.get("held", []) if s.get("held") is Array else []):
+		for e in (f.get("list", []) if f is Dictionary else []):
+			if e is Dictionary and picked.has(str(e.get("id", ""))):
+				return true
+	return false
+
+func pick_up() -> void:
+	var net = _net()
+	var map = mv
+	_finish()
+	if net != null:
+		net.fight_resume()
+	map._rebuild_bar()
 
 func _area() -> Dictionary:
 	if str(e.room) != "":
@@ -117,6 +154,14 @@ func draw_on(c: Control) -> void:
 		for k in pts.size():
 			c.draw_dashed_line(_to_screen(mv, pts[k]), _to_screen(mv, pts[(k + 1) % pts.size()]), Color(t.text, 0.55), 2.0 * K.S, 8 * K.S)
 	_draw_area(mv, c, rec, e, true, false)
+	var sv := saved()
+	if not sv.is_empty():
+		var a: Dictionary = sv.fight.get("area", {}) if sv.fight.get("area") is Dictionary else {}
+		var pts := _outline(rec, {"room": str(a.get("room", "")), "box": a.get("box", []) if a.get("box") is Array else []})
+		if pts.size() >= 3:
+			var col := Color(t.get("danger", Color(0.88, 0.4, 0.38)), 0.9)
+			for k in pts.size():
+				c.draw_line(_to_screen(mv, pts[k]), _to_screen(mv, pts[(k + 1) % pts.size()]), col, 3.0 * K.S, true)
 	var bench: Dictionary = mv._bench()
 	var toks: Array = mv._tokens()
 	var sq: float = mv._grid()[1].x * mv._scale
@@ -175,6 +220,22 @@ func _build_bar() -> void:
 	else:
 		where = "Tap a token to add or take it out. Another room, or drag a box."
 	var v := K.VB(2)
+	var sv := saved()
+	if not sv.is_empty():
+		var net = _net()
+		var room := _saved_room(sv)
+		var miss: Array = net.fight_missing(sv) if net != null else []
+		var words := "A fight is saved here%s: %s." % [(" (" + room + ")") if room != "" else "", load("res://core/table_net.gd").fight_at_text(sv)]
+		if not miss.is_empty():
+			words += " %s %s here: passed over until back." % [" and ".join(miss) if miss.size() <= 2 else "%d players" % miss.size(), "isn't" if miss.size() == 1 else "aren't"]
+		var up := _btn("Pick it up", true, func(): pick_up())
+		up.name = "FightPickUp"
+		var sc := K.P({"fill": Color(t.get("danger", t.accent), 0.14), "radius": 10, "border": Color(t.get("danger", t.accent), 0.7), "bw": 1.5},
+			K.HB(10, [K.expand(K.L(words, t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})), K.center_v(up)]), [10, 6, 8, 6])
+		sc.name = "SavedFight"
+		v.add_child(sc)
+		v.add_child(K.L("Or a new fight: everyone rolls. In its room, it's over; in another room, it's paused there.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(K.gap(0, 4))
 	var head := "Where's the fight?" if n == 0 else "The fight: %d in it" % n
 	if short:
 		v.add_child(K.L(head + (" · " + who if who != "" else ""), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -218,6 +279,10 @@ func go() -> void:
 	var all := _choosable()
 	var area := _area()
 	var map = mv
+	var sv := saved()
+	if not sv.is_empty() and _overlaps(sv):
+		_net().fight_drop_saved()  # the same place: No, everyone rolls anew
+	# Another room: the new fight's save pauses the saved one (core/table_net.gd _fight_save), a chip by its room.
 	_finish()
 	if area.is_empty() and picked.size() == all.size():
 		map._start_fight()

@@ -1696,6 +1696,8 @@ func _hold_start() -> void:
 			_held = true
 			_drag_token = -1
 			_canvas.queue_redraw()
+			if _dm_here() and _token_at(_press_at) < 0 and FightChips.hold(self, _press_at):
+				return  # a paused fight's chip: End it
 			MapMenu.open(self, _press_at))
 	_hold_timer.start()
 

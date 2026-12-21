@@ -5,7 +5,7 @@
 #   left   (host) a player left or dropped off, for a few seconds
 #   back   back at the table / a player is back, for a few seconds
 #   hostaway  the host's screen went off or it's in another app: waiting, with Leave the table
-#   fight_saved  (host) a fight saved on this map: Pick it up or No (core/table_net.gd fight_resume)
+#   fight_saved  (the DM) a fight saved on this map, everyone in it back: Pick it up or Not now (core/table_net.gd fight_resume)
 #   fight_over   the fight is over: Undo for what ended with it (a player's) or its targets (the DM's)
 extends Control
 
@@ -101,14 +101,15 @@ func _build(a: Dictionary) -> void:
 			if net != null:
 				net.dismiss())))
 	elif kind == "fight_saved":
-		# The host's saved fight (core/table_net.gd fight_resume): pick it up, or No (it's over).
+		# The DM's saved fight (core/table_net.gd fight_resume): pick it up, or Not now (it stays saved, and
+		# Fight! offers it; the user's pick B, 2026-12-21, mockups/shots/app/fight-resume-options.jpg).
 		var yes := _button("Pick it up", t, func():
 			if net != null:
 				net.fight_resume())
 		yes.name = "FightBackYes"
-		var no := _button("No", t, func():
+		var no := _button("Not now", t, func():
 			if net != null:
-				net.fight_forget(), true)
+				net.fight_not_now(), true)
 		no.name = "FightBackNo"
 		row.add_child(K.center_v(K.VB(6, [yes, no])))
 	_card = K.P({"fill": Color(t.bg.fill2, 0.97), "radius": 14, "border": Color(col, 0.7), "bw": 1.5, "shadow": true},

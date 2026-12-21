@@ -3,6 +3,10 @@
 # turn, Turns and Speed and the History, and keeps a spot for the players not back yet (else the
 # fight saw them gone and ended); a new fight drops the old question; No and a fight that ends
 # take the save with them, another map's stays.
+# 2026-12-21 (the user's pick B, mockups/shots/app/fight-resume-options.jpg): only the DM's device keeps a
+# fight (a player who hosts keeps none); the DM is asked once everyone in it is back, Not now keeps it for
+# Fight!; a new fight elsewhere pauses it (a chip: tap, it joins the fights; hold, End it); the DM at a
+# player's table keeps it too, and Pick it up sends it to the host.
 # godot --headless --path . -s res://tests/fight_save_check.gd -- OUT_DIR
 extends SceneTree
 
@@ -87,9 +91,13 @@ func _initialize() -> void:
 	ok("1. read back as whole numbers (JSON gives 2.0)", typeof(saved.fight.round) == TYPE_INT, typeof(saved.fight.round))
 	var fight_was: String = JSON.stringify(net.fight)
 
-	# ---- 2. the app closed: hosting that map again asks ----
+	# ---- 2. the app closed: hosting that map again; asked once everyone in it is back ----
 	_reopen(net, rec, {1: _peer("devE", "Eri")})  # only Eri's phone is back yet
-	ok("2. the map shared again: the host is asked", str(net.alert.get("kind", "")) == "fight_saved", net.alert)
+	ok("2. Jenna and Bram not back: not asked yet (Fight! offers it)", str(net.alert.get("kind", "")) != "fight_saved" and not net.saved_here().is_empty(), net.alert)
+	ok("2. …who's missing, by name", net.fight_missing(net.saved_here()) == ["Bram", "Jenna"] or net.fight_missing(net.saved_here()) == ["Jenna", "Bram"], net.fight_missing(net.saved_here()))
+	net.peers = {1: _peer("devE", "Eri"), 2: _peer("devJ", "Jenna"), 3: _peer("devB", "Bram")}
+	net._fight_ask()
+	ok("2. everyone back: the DM is asked", str(net.alert.get("kind", "")) == "fight_saved", net.alert)
 	var said := str(net.alert.get("text", ""))
 	ok("2. …in plain words: whose fight, the round and the turn, the one waiting",
 		"Pick up Bram's fight where it stopped?" in said and "Round 2, Wolf's turn" in said and "1 more fight waiting" in said and not ("Saved" in said), said)
@@ -102,6 +110,10 @@ func _initialize() -> void:
 	net.dismiss()
 	net._fight_ask()
 	ok("3. another message came and went: asked again", str(net.alert.get("kind", "")) == "fight_saved", net.alert)
+	net.fight_not_now()
+	net._fight_ask()
+	ok("3. Not now: the question goes and stays gone, the save stays for Fight!", str(net.alert.get("kind", "")) != "fight_saved" and net.fights_saved().has("fs.png") and not net.saved_here().is_empty(), net.alert)
+	net.peers = {1: _peer("devE", "Eri")}  # Jenna's and Bram's phones gone again: Fight!'s Pick it up
 
 	# ---- 4. Pick it up ----
 	net.fight_resume()
@@ -117,15 +129,25 @@ func _initialize() -> void:
 		[net.in_fight(), Fight.ids_in(net.fight).keys(), net.held.size()])
 	net._fight_save()
 
-	# ---- 5. a new fight while asked: the old question goes, the new fight is saved ----
+	# ---- 5. a new fight while asked: the old question goes, the new fight is saved, the old one paused ----
 	_reopen(net, rec, {1: _peer("devE", "Eri"), 2: _peer("devJ", "Jenna"), 3: _peer("devB", "Bram")})
+	net._fight_not_now = {}
+	net._fight_ask()
 	ok("5. asked again after another close", str(net.alert.get("kind", "")) == "fight_saved")
+	var old_id := str(net.saved_here().fight.get("id", ""))
 	net._fight_apply(me, {"op": "start", "ids": ["eri", "jen", "b1"], "area": {"room": str(ra.id)}})
 	net._fight_save()
 	var s5: Dictionary = net.fights_saved().get("fs.png", {})
 	ok("5. the DM started a new fight instead: no question, the new one saved",
 		str(net.alert.get("kind", "")) != "fight_saved" and net._fight_offers.is_empty() and Fight.ids_in(s5.get("fight", {})).has("b1") and (s5.get("held", []) as Array).is_empty(),
 		[net.alert.get("kind"), Fight.ids_in(s5.get("fight", {})).keys()])
+	ok("5. …the old one paused, not lost", net.paused_here().size() == 1 and str(net.paused_here()[0].fight.get("id", "")) == old_id, net.fights_paused().keys())
+	# Its chip tapped: it joins the fights (waiting, with its own waiting one), and isn't paused any more.
+	var held_was: int = net.held.size()
+	net.fight_unpause(old_id)
+	ok("5. the paused chip: it joins the fights (and its waiting one)", net.held.size() == held_was + 2 and net._busy_fight_ids().has(old_id) and net.paused_here().is_empty(), [net.held.size(), net.paused_here().size()])
+	for h in net.held.duplicate():
+		net.held.erase(h)
 
 	# ---- 6. the fight ends: its save goes; another map's stays ----
 	var all: Dictionary = net.fights_saved()
@@ -138,7 +160,9 @@ func _initialize() -> void:
 	# ---- 7. No ----
 	net.fight = JSON.parse_string(fight_was)
 	net._fight_save()
-	_reopen(net, rec, {})
+	_reopen(net, rec, {1: _peer("devE", "Eri"), 2: _peer("devJ", "Jenna"), 3: _peer("devB", "Bram")})
+	net._fight_not_now = {}
+	net._fight_ask()
 	ok("7. asked about this map's fight, not the other map's", str(net.alert.get("kind", "")) == "fight_saved" and "Bram's fight" in str(net.alert.get("text", "")))
 	net.fight_forget()
 	ok("7. No: the question gone and the save with it", str(net.alert.get("kind", "")) != "fight_saved" and not net.fights_saved().has("fs.png") and not net.in_fight())
@@ -146,6 +170,70 @@ func _initialize() -> void:
 	# ---- 8. one from another night says when ----
 	var t8: String = net.fight_back_text({"at": Time.get_unix_time_from_system() - 2 * 86400, "fight": {"on": true, "round": 0, "list": [{"id": "x", "name": "Orc"}]}})
 	ok("8. from two days ago: the day and time", " Saved " in t8 and " at " in t8 and "Rolling initiative" in t8, t8)
+
+	# ---- 9. pause, End it; Fight!'s pause and No ----
+	net.fight = JSON.parse_string(fight_was)
+	net._fight_save()
+	_reopen(net, rec, {1: _peer("devE", "Eri")})
+	var id9 := str(net.saved_here().fight.get("id", ""))
+	net._pause_saved("fs.png", net.fights_saved()["fs.png"])
+	var a9: Dictionary = net.fights_saved()
+	a9.erase("fs.png")
+	net._fights_write(a9)
+	net._fight_offers.erase("fs.png")
+	ok("9. paused: not offered, not lost", net.saved_here().is_empty() and not net.fights_saved().has("fs.png") and net.paused_here().size() == 1)
+	net.fight_end_paused(id9)
+	ok("9. its chip held, End it: gone", net.paused_here().is_empty() and not net.fights_paused().has("fs.png"))
+	net.fight = JSON.parse_string(fight_was)
+	net._fight_save()
+	_reopen(net, rec, {1: _peer("devE", "Eri")})
+	net._pause_saved("fs.png", net.fights_saved()["fs.png"])
+	net._fight_offers.erase("fs.png")
+	net.fight_unpause(id9)
+	ok("9. a paused chip with no fight running: it runs again, Bram (not back) keeps his spot", net.in_fight() and str(net.fight.get("id", "")) == id9 and net.away.has("devB"), [net.in_fight(), net.away.keys()])
+	net._fight_apply(me, {"op": "end"})
+	net.held = []
+	net._fight_save()
+
+	# ---- 10. a player who hosts keeps no fight, and isn't asked ----
+	DirAccess.remove_absolute(file)
+	net.ch = {"identity": {"name": "Tamsin"}, "maps": [rec]}
+	_reopen(net, rec, {1: _peer("devE", "Eri")})
+	net._fight_apply(me, {"op": "start", "ids": ["eri", "b1"]})
+	net._fight_save()
+	ok("10. a player hosting: the fight runs, nothing saved on their device", net.in_fight() and not FileAccess.file_exists(file) and not net.keeps_fights())
+	net._fight_apply(me, {"op": "end"})
+
+	# ---- 11. the DM at a player's table: their device keeps it; Pick it up sends it to the host ----
+	net.ch = dm
+	net.role = "guest"
+	net._dm = me
+	net.peers = {}
+	net.shared_file = "fs.png"
+	net._fight_map = ""
+	net._out = []
+	net.fight = JSON.parse_string(fight_was)
+	net.held = []
+	net._fight_save()
+	ok("11. a guest DM: the fight the host sent is kept on the DM's device", net.keeps_fights() and net.fights_saved().has("fs.png"))
+	net.fight = {}
+	net._fight_offers = net.fights_saved()
+	net._guest_players = [{"id": "host1", "name": "Tamsin", "host": true}]
+	net.fight_resume()
+	var back: Array = _msgs(net._out).filter(func(m): return str(m.get("t", "")) == "fight_back")
+	ok("11. Pick it up: sent to the host, the whole fight", back.size() == 1 and str(back[0].s.fight.get("id", "")) == str(JSON.parse_string(fight_was).id), back.size())
+	# The host (a player's device) takes it from its DM, not from a player.
+	net.role = "host"
+	net.ch = {"identity": {"name": "Tamsin"}, "maps": [rec]}
+	net.dm = "devD"
+	net.fight = {}
+	net.peers = {1: _peer("devE", "Eri"), 4: _peer("devD", "Gabe")}
+	if not back.is_empty():
+		net._host_message(1, back[0])
+		ok("11. a player's fight_back: ignored", not net.in_fight())
+		net._host_message(4, back[0])
+		ok("11. the DM's: the host runs it", net.in_fight() and str(net.fight.get("id", "")) == str(back[0].s.fight.id))
+	net.dm = ""
 
 	DirAccess.remove_absolute(file)
 	net.role = ""
