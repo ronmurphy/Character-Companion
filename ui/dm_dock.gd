@@ -81,8 +81,13 @@ static func strip(t: Dictionary, title: String, mode: String, on_mode: Callable,
 		back.tooltip_text = "Back into the column"
 		kids.append(K.center_v(back))
 	elif buttons and on_menu.is_valid():
-		var menu: Control = null
-		menu = _button(t, "Dock ▾", func(): on_menu.call(menu))
+		# The button reaches its own tap through an array: a lambda keeps a local's value from when
+		# it was made, so `menu` was still null in it, and the menu opened at the map's top left, far
+		# from the chip (the user's test, 2026-12-20: "when the dock is on the right, the menu stays
+		# on the left").
+		var held := []
+		var menu := _button(t, "Dock ▾", func(): on_menu.call(held[0]))
+		held.append(menu)
 		menu.name = "DockMenu"
 		menu.tooltip_text = "The column's side, or a part popped out"
 		kids.append(K.center_v(menu))

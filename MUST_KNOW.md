@@ -707,6 +707,9 @@ art or code). They should replace the plain roll message while keeping the same 
 - **Numbers from JSON are floats.** A round saved as `2` came back `2.0`, so the DM's "+1 attack"
   never reached a phone, and charges spent in the app came back as `0.0` after a Refresh. Compare
   with `int()`, and show with `U.ns()` (2026-12-14 and 2026-12-17).
+- **A lambda keeps a local's value from when it was made.** In `var b = null` then
+  `b = make(func(): use(b))`, `use` gets null: the DM's Dock ▾ never knew its own button, so its menu
+  opened at the map's top left (2026-12-20). Hand it over through an array (`ui/dm_dock.gd` `strip`).
 - **Caches keyed too narrowly.** The turn's attack count was cached by character id alone, so a level
   up to 5 in the middle of a session kept one attack. Key a cache on everything the value depends on.
 - **Commit on `all.sh`'s own exit status,** never on its output piped through `grep` or `tail`: the
