@@ -5542,7 +5542,8 @@ func _attack_chip(tk: Dictionary) -> Control:
 # opened Attack with… first); a tap on someone aims at them, then then() (Attack with… aimed). One
 # monster only: aimed at it straight away. False with nobody here to attack.
 var _pick_who := {}
-func ask_who_on_map(then: Callable, list: Callable) -> bool:
+var _pick_n := 0  # each question's number: a late answer to an old one leaves the new one alone
+func ask_who_on_map(then: Callable, list: Callable, words := "Tap who you're attacking") -> bool:
 	var mine := _my_token()
 	if mine < 0 or not is_visible_in_tree():
 		return false
@@ -5564,11 +5565,46 @@ func ask_who_on_map(then: Callable, list: Callable) -> bool:
 	# Only a new tap answers it: a card left open (the map makes it again on many changes) doesn't.
 	_sel = -1
 	_show_token_bar()
-	_pick_who = {"then": then, "until": Time.get_ticks_msec() + 20000}
-	map_note("Tap who you're attacking", func():
+	_pick_n += 1
+	_pick_who = {"then": then, "until": Time.get_ticks_msec() + 20000, "n": _pick_n}
+	map_note(words, func():
 		_pick_who = {}
 		list.call(), 20.0, "From a list")
 	return true
+
+# The sheet's attack or spell with nobody targeted (ui/sheet.gd _aim_first; the user's test,
+# 2026-12-21: Bonus › Divine Smite › Cast opened the list, where Attack › asks on the map): the same
+# question on the map, "Tap your target for Divine Smite", From a list under it. Answers
+# {id, name} (aimed at them), {list: true}, {cancel: true} (no tap in 20 s) or {skip: true}
+# (nobody here to ask about, or the map not showing).
+class WhoWait extends RefCounted:
+	signal done
+	var said := false
+	var r := {}
+	func say(x: Dictionary) -> void:
+		if not said:
+			said = true
+			r = x
+			done.emit()
+
+func ask_who_on_map_for(what: String) -> Dictionary:
+	var w := WhoWait.new()
+	var netm = TableNet.running(get_tree()) if is_inside_tree() else null
+	var picked := func():
+		var tg: Dictionary = netm.my_target() if netm != null else {}
+		w.say({"id": str(tg.get("id", "")), "name": str(tg.get("name", ""))} if not tg.is_empty() else {"cancel": true})
+	if not ask_who_on_map(picked, func(): w.say({"list": true}), "Tap your target for %s" % what):
+		return {"skip": true}
+	if not w.said:
+		var n := _pick_n
+		var me: WeakRef = weakref(self)
+		get_tree().create_timer(20.5).timeout.connect(func():
+			var m = me.get_ref()
+			if m != null and int(m._pick_who.get("n", -1)) == n:
+				m._pick_who = {}
+			w.say({"cancel": true}))
+		await w.done
+	return w.r
 
 # Token k can be aimed at by mine: not mine, not a summoned weapon, here, not in another fight.
 func _can_aim(k: int) -> bool:

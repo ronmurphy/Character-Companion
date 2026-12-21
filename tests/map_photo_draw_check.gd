@@ -2,7 +2,8 @@
 # 2026-12-21 14:52: "DM agrees" built the grid step again, and the old map picture, still there until
 # the frame ended, drew onto the new one: 73 "Drawing is only allowed inside this node's _draw()"
 # errors. The straighten step's two pictures the same. And a photo folder the device hasn't got
-# (a laptop's Pictures/Camera) is none, without an error in the log each time.
+# (a laptop's Pictures/Camera) is none, without an error in the log each time; a monster pictures
+# folder the device hasn't got the same (core/monsters.gd my_pic).
 # Run through tests/all.sh (map_photo_draw), in its own HOME.
 extends SceneTree
 
@@ -77,6 +78,15 @@ func _run() -> void:
 	var before: int = catch.errs.size()
 	var none: Array = MP.list_photos("/nonexistent-cc-folder/Camera")
 	ok("a photo folder that isn't there: none, and no error", none.is_empty() and catch.errs.size() == before, catch.errs.slice(before))
+	# The same for the monster pictures (Christmas's log, 2026-12-21: "Couldn't open directory
+	# …/CharacterCompanion/Monsters" at each start, drawing the map's tokens).
+	var Mon = load("res://core/monsters.gd")
+	Mon.dir = "/nonexistent-cc-folder/Monsters"
+	Mon._my_files = null
+	before = catch.errs.size()
+	ok("no monster pictures folder: no picture, and no error", Mon.my_pic("goblin") == null and catch.errs.size() == before, catch.errs.slice(before))
+	Mon.dir = ""
+	Mon._my_files = null
 
 	mp.queue_free()
 	await _frames(2)

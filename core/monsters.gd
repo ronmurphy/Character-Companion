@@ -135,7 +135,8 @@ static var _my_files = null  # file name → true
 static func my_pic(key: String) -> Texture2D:
 	if _my_files == null:
 		_my_files = {}
-		for f in DirAccess.get_files_at(my_dir()):
+		# No folder yet (Christmas's log, 2026-12-21: an error each run): no pictures, said quietly.
+		for f in DirAccess.get_files_at(my_dir()) if DirAccess.dir_exists_absolute(my_dir()) else PackedStringArray():
 			_my_files[f.to_lower()] = true
 	for ext in ["png", "jpg", "jpeg", "webp"]:
 		var p := my_dir().path_join("%s.%s" % [key, ext])

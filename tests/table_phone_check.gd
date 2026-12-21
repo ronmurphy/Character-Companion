@@ -207,6 +207,40 @@ func _run() -> void:
 	_tap_pic(pic, to)
 	_tap_pic(pic, to)
 	ok("tapping myself again stops, without moving", not ms._moving and int(me2.c) == to.x, [ms._moving, me2.c])
+	# A door beside me (the user's test, 2026-12-21: "can't tap to open a door on phone upright map
+	# mode?"): a tap on its line opens the door card (ui/door_host.gd), as on the map sideways, and
+	# Open it opens it. Put on this phone's copy of the map: the host doesn't know it (it ignores it).
+	var rec: Dictionary = net.host_rec()
+	var mc := Vector2i(int(me2.c), int(me2.r))
+	if not (rec.get("walls") is Array):
+		rec["walls"] = []
+	var door := {"k": "door", "a": [mc.x + 1, mc.y], "b": [mc.x + 1, mc.y + 1]}
+	rec.walls.append(door)
+	pic.renew(net)
+	await process_frame
+	var dp: Vector2 = pic._off + (pic.g0 + Vector2(mc.x + 1, mc.y + 0.5) * pic.sq) * pic._scale
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.position = dp
+		pic._gui_input(ev)
+	await process_frame
+	var dcard := _find_all(ms, func(x): return x.name == "DoorCard", [])
+	ok("a tap on a door opens its card on the Map screen", dcard.size() == 1 and _labels(ms, "Door").size() >= 1, dcard)
+	ok("not a move: my token stays put", not ms._moving, ms._moving)
+	var open_rows := _find_all(ms, func(x): return x.name == "Door_open", [])
+	ok("with Open it", open_rows.size() == 1, open_rows)
+	if open_rows.size() == 1:
+		_tap(open_rows[0])
+		await process_frame
+		await process_frame
+		var k_door: int = load("res://core/checks.gd").find_door(load("res://core/walls.gd").of(net.host_rec()), door.a, door.b)
+		ok("Open it opens the door, the card closed", k_door >= 0 and net.host_rec().walls[k_door].get("open", false) == true
+			and _find_all(ms, func(x): return x.name == "DoorCard" and not x.is_queued_for_deletion(), []).is_empty(), net.host_rec().walls[k_door] if k_door >= 0 else "no door")
+	ok("the debug log names the square: \"square %d,%d\"" % [mc.x + 1, mc.y], pic.trail_where(dp) == "square %d,%d" % [mc.x + 1, mc.y], pic.trail_where(dp))
+	(rec.walls as Array).erase(door)
+	pic.renew(net)
 	ms.close()
 	await process_frame
 	await process_frame
@@ -219,24 +253,25 @@ func _run() -> void:
 		mv.close()
 	await process_frame
 	await process_frame
-	# The UI audit's #13 C: no hold on Map any more (only the tour told of it); the upright map's
-	# title opens the table's card, with Leave the table at its foot.
+	# A hold on Map (the user's test, 2026-12-21: they held it to leave and the map opened): the Map
+	# screen with the table's card up, as a tap on its title gives (the UI audit's #13 C).
 	_press(btn, true)
 	await _wait(func(): return false, 800)
 	_press(btn, false)
 	await process_frame
-	var q := "Leave %s?" % net.table_name
-	ok("a long press on Map asks nothing now", _labels(sh.overlay, q).is_empty() and _labels(sh.overlay, "Stay").is_empty())
+	await process_frame
 	var screens := _find_all(holder, func(x): return x.get_script() == TableMap and not x.is_queued_for_deletion(), [])
-	if screens.is_empty():
-		_tap(btn)
-		await process_frame
-		screens = _find_all(holder, func(x): return x.get_script() == TableMap and not x.is_queued_for_deletion(), [])
-	ok("the Map screen is open", screens.size() == 1, screens)
+	ok("a long press on Map opens the Map screen", screens.size() == 1, screens)
 	if screens.is_empty():
 		quit(1)
 		return
-	var ts: Control = screens[0]
+	var held: Control = screens[0]
+	ok("with the table's card, Leave the table at its foot", _find_all(held, func(x): return x.name == "TableCard", []).size() == 1 and _labels(held, "Leave the table").size() == 1)
+	ok("the hold didn't count as a tap too (one Map screen, no Join)", _find_all(holder, func(x): return x.get_script() == TableMap and not x.is_queued_for_deletion(), []).size() == 1)
+	for c in _find_all(held, func(x): return x.name == "TableCard", []):
+		c.queue_free()  # Back to the map: the title's card next
+	await process_frame
+	var ts: Control = held
 	var titles := _find_all(ts, func(x): return x is Control and x.name == "TableTitle", [])
 	ok("its title has the table's name and a ▾", titles.size() == 1 and _labels(titles[0], str(net.table_name)).size() == 1, titles)
 	if titles.is_empty():

@@ -58,6 +58,7 @@ static func make(net, ch: Dictionary, theme: Dictionary, chosen: Dictionary = {}
 	if net == null:
 		return null
 	var p = load("res://ui/map_still.gd").new()
+	p.name = "MapStill"  # the debug log's name for a tap on it (core/trail.gd)
 	p.t = theme
 	p.picked = chosen
 	p.ch = ch
@@ -702,6 +703,14 @@ func square_at(p: Vector2) -> Vector2i:
 	var q := ((p - _off) / _scale - g0) / sq
 	return Vector2i(floori(q.x), floori(q.y))
 
+# The debug log (core/trail.gd): a tap's square and the token there ("square 12,7 · Goblin").
+func trail_where(p: Vector2) -> String:
+	if tex == null:
+		return ""
+	var q := square_at(p)
+	var tk := token_at(p)
+	return "square %d,%d" % [q.x, q.y] + (" · " + str(tk.get("name", "a token")) if not tk.is_empty() else "")
+
 func token_at(p: Vector2) -> Dictionary:
 	var best := {}
 	var bd := INF
@@ -803,8 +812,11 @@ func _tap_press(p: Vector2, second_finger: bool) -> void:
 	_tap_at = p
 	_tap_far = false
 
+var last_tap := Vector2(-1e6, -1e6)  # where the last tap was, on the picture: a door near it (ui/door_host.gd)
+
 func _tap_release(p: Vector2) -> void:
 	if _tap_at != null and not _tap_far and p.distance_to(_tap_at) < 12 * K.S:
+		last_tap = p
 		tapped.emit(square_at(p), token_at(p))
 	_tap_at = null
 

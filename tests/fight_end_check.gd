@@ -609,6 +609,34 @@ func _run() -> void:
 		await frames(3)
 		eq("From a list, closed: nobody aimed at, no Attack with…", [had7, str(me5.get("target", "")), _texts(ui5).has("Attack with…")], [true, "", false])
 		ui5._close_pop()
+		# The sheet's spell or attack with nobody targeted (the user's test, 2026-12-21: Bonus › Divine
+		# Smite › Cast opened the list): the map asks first, "Tap your target for Divine Smite", From a
+		# list under it; a tap on Goblin 3 answers it, aimed at them.
+		me5["target"] = ""
+		var aimed_at := ["?"]
+		var go_aim := func(): aimed_at[0] = await sh._aim_first("Divine Smite", 120)
+		go_aim.call()
+		await frames(3)
+		var note8 = mv._note_node
+		eq("Divine Smite, nobody targeted: Tap your target for Divine Smite, From a list, no list yet",
+			[is_instance_valid(note8) and _texts(note8).has("Tap your target for Divine Smite"), is_instance_valid(note8) and _texts(note8).has("From a list"), picker.call() == null], [true, true, true])
+		mv.open_card(mv._token_index("g3"))
+		await frames(3)
+		eq("…a tap on Goblin 3: aimed at them, the spell goes at them", [str(me5.get("target", "")), aimed_at[0]], ["g3", " → Goblin 3"])
+		# From a list: the list, as before.
+		me5["target"] = ""
+		aimed_at[0] = "?"
+		go_aim.call()
+		await frames(3)
+		_tap_text(mv._note_node, "From a list")
+		await frames(3)
+		var pk8 = picker.call()
+		eq("…From a list: the list", pk8 != null, true)
+		if pk8 != null:
+			_tap_text(pk8, "Goblin 3")
+		await frames(3)
+		eq("…Goblin 3 picked there: at them", aimed_at[0], " → Goblin 3")
+		ui5._close_pop()
 		# The Action list after an attack (the user's test, 2026-12-20): what the turn lock stops is
 		# greyed with a lock, and "Cast a spell ›" plain like Dash, not gold as if ready; Attack › gold
 		# while an attack of it is left, plain once it's locked too.
@@ -766,6 +794,14 @@ func _run() -> void:
 		eq("no ring on joining: no line", aura_lines.call().size(), 0)
 		Play.concentrate(ch, "Spirit Guardians")
 		SrdSpells.start_later(ch, "Fire Shield")
+		# Still asking to join: nothing said yet (the host wouldn't have it: the user's test, 2026-12-21,
+		# Boston's Fire Shield on his phone only); once in, the line.
+		var st0: String = net.status
+		net.status = "Waiting for Beastly's table to let you in…"
+		net._aura_at = 0
+		net._aura_tick()
+		eq("asking to join: no line yet", aura_lines.call().size(), 0)
+		net.status = "At Beastly's table"
 		net._aura_at = 0
 		net._aura_tick()
 		eq("Spirit Guardians and Fire Shield: a line", aura_lines.call().map(func(e): return e.auras.map(func(a): return [a.kind, a.feet, a.dt])),
@@ -791,6 +827,7 @@ func _run() -> void:
 		net._aura_at = 0
 		net._aura_tick()
 		eq("ended: an empty line", aura_lines.call()[-1].auras, [])
+		net.status = st0
 		mv._canvas.queue_redraw()
 		await frames(2)
 		eq("the rings gone", mv._aura_rects.size(), 0)

@@ -4057,6 +4057,10 @@ var _aura_at := 0
 func _aura_tick() -> void:
 	if ch.is_empty() or is_dm_profile(ch):
 		return
+	# A guest says it once the host has let them in: said while still asking, the host never had it
+	# (the user's test, 2026-12-21: Boston's Fire Shield on his phone, not on the DM's map).
+	if role == "guest" and not status.begins_with("At "):
+		return
 	var now := Time.get_ticks_msec()
 	if now - _aura_at < 500:
 		return

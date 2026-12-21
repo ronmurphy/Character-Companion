@@ -5294,6 +5294,20 @@ func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> Str
 	if not tg.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) and TargetPick.can_reach(get_tree(), str(tg.get("id", "")), max_ft if max_ft > 0 else reach_ft) and up.is_empty() \
 			and not (many and TargetPick.beside_count(get_tree()) > 1):
 		return " → " + str(tg.get("name", ""))
+	# Nobody targeted (or they're down) and the map showing: the map asks first, "Tap your target for
+	# Divine Smite" with From a list, as the turn strip's Attack › does (the user's test, 2026-12-21:
+	# Bonus › Divine Smite › Cast opened the list). Someone out of reach tapped: the list, with its
+	# Move first.
+	if tg.is_empty() or (tg.has("hp") and int(tg.hp) <= 0):
+		var m = TargetPick.table_toks(get_tree()).get("map")
+		if m != null and m.has_method("ask_who_on_map_for"):
+			var r0: Dictionary = await m.ask_who_on_map_for(what)
+			if not is_inside_tree():
+				return "-"
+			if r0.has("cancel"):
+				return "-"
+			if str(r0.get("id", "")) != "" and TargetPick.can_reach(get_tree(), str(r0.id), max_ft if max_ft > 0 else reach_ft):
+				return " → " + str(r0.name)
 	var why := ("%s is right beside you." % str(up.get("name", "An enemy"))) if not up.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) else ""
 	var r: Dictionary = await TargetPick.ask(get_tree(), t, what, reach_ft, max_ft, why)
 	if not up.is_empty() and not r.has("cancel"):

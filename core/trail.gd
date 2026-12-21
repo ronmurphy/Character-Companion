@@ -119,6 +119,8 @@ static func _is_screen(n: Node) -> bool:
 static func _words(c: Control) -> String:
 	if c is LineEdit or c is TextEdit:
 		return "a text box"
+	if c.has_method("trail_where"):
+		return ""  # a map: where on it says more than a chip laid over it (the phone's "Dash")
 	if (c is Button or c is Label) and str(c.text) != "":
 		return str(c.text).replace("\n", " ").left(40)
 	var todo: Array = [c]

@@ -5,7 +5,9 @@
 # gold while asking to join (or the host paused), red when the table was lost; the host sees how
 # many wait to come in. Play together opens the tables on this Wi-Fi (ui/table_panel.gd), the same
 # list as the map's; Map opens the table's map full screen (ui/table_map.gd), whose title opens the
-# table's card with Leave the table (no hold on Map since #13: only the tour told of it).
+# table's card with Leave the table. A hold on Map opens that card too (the user's test, 2026-12-21:
+# "the long press on the map still showed the map, [not] the disconnect options": #13 had taken the
+# hold away, as only the tour told of it; it's back beside the title, not instead of it).
 extends MarginContainer
 
 const K := preload("res://ui/kit.gd")
@@ -36,6 +38,7 @@ func _ready() -> void:
 	add_theme_constant_override("margin_left", int(10 * K.S))  # a little wider than it looks
 	custom_minimum_size.y = hit_h * K.S
 	K.on_tap(self, _tap)
+	K.on_hold(self, _hold)
 	_process(0.0)
 
 # Checked every frame (a few string compares): the button changes as soon as the table does.
@@ -69,7 +72,8 @@ static func state(tree: SceneTree) -> String:
 
 func _build() -> void:
 	for c in get_children():
-		c.queue_free()
+		if not (c is Timer):  # the hold's timer (K.on_hold) stays
+			c.queue_free()
 	var row := K.HB(6)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	if _state == "":
@@ -88,7 +92,7 @@ func _build() -> void:
 			var n := _state.substr(5)
 			var badge := K.P({"fill": t.accent, "radius": 9}, K.L(n, t.fb, 11, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [5, 0, 5, 0])
 			row.add_child(K.center_v(badge))
-		tooltip_text = "The table's map. Its title has Leave the table."
+		tooltip_text = "The table's map. Hold it, or tap its title, for Leave the table."
 	var p := K.P(t.chip, row, [12, 4, 12, 4])
 	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE  # the button itself takes the taps
@@ -99,6 +103,19 @@ func _tap() -> void:
 		_open_join()
 	elif is_instance_valid(sheet) and TableMap.open_by(sheet) == null:
 		TableMap.open(sheet, t)
+
+# A hold at a table: the Map screen with the table's card up (who's there, Leave the table or Stop
+# hosting), as a tap on its title gives. Off a table it's a tap (Play together).
+func _hold() -> void:
+	if _state == "":
+		_open_join()
+		return
+	if not is_instance_valid(sheet):
+		return
+	var m = TableMap.open_by(sheet)
+	if m == null:
+		m = TableMap.open(sheet, t)
+	m.table_card.call_deferred()  # once its screen is built
 
 # ---------- Join: the tables on this Wi-Fi ----------
 
