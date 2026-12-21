@@ -604,6 +604,140 @@ func _run() -> void:
 	rnet.role = keep9[3]
 	rnet.dm = keep9[4]
 	await _frames(2)
+	# --- Gear's Use one in a fight (the user's test, 2026-12-20: Rations used from Gear left nothing in
+	# the combat history and the turn still had 2 attacks; "we need to check the SRD, it may fall under use
+	# an item / object"). By the item's own words, each year (core/gear_use.gd turn_of): SRD 5.1's Use an
+	# Object and SRD 5.2's Utilize take the action; one object a turn is free, with its line for the DM ---
+	var GU = load("res://core/gear_use.gd")
+	var u14 := _pc("2014")
+	var u24 := _pc("2024")
+	ok("Gear in a fight: Rations, a Torch: the free object interaction, both years (no words give them an action)",
+		[GU.turn_of(u14, {"id": "x", "name": "Rations (1 day)"}), GU.turn_of(u24, {"id": "x", "name": "Rations"}), GU.turn_of(u14, {"id": "x", "name": "Torch"})] == ["", "", ""])
+	ok("…arrows: part of the attack (no line)", GU.turn_of(u14, {"id": "x", "name": "Arrows (20)"}) == "ammo")
+	ok("…Basic Poison: 2014 the action (\"Applying the poison takes an action\"), 2024 the bonus action (\"As a Bonus Action\")",
+		[GU.turn_of(u14, {"id": "x", "name": "Poison, Basic (vial)"}), GU.turn_of(u24, {"id": "x", "name": "Basic Poison"})] == ["action", "bonus"])
+	ok("…a potion with no Drink: the rules (2014 the action, 2024 a bonus action), or the table's rule",
+		[GU.turn_of(u14, {"id": "x", "name": "Potion of Poison", "type": "Potion"}), GU.turn_of(u24, {"id": "x", "name": "Potion of Poison", "type": "Potion"}),
+		GU.turn_of(u14, {"id": "x", "name": "Potion of Poison", "type": "Potion"}, "bonus")] == ["action", "bonus", "bonus"])
+	ok("…a Spell Scroll: 2014 the action (\"use an action to read the scroll\"); 2024 its spell's casting time (Healing Word: a bonus action)",
+		[GU.turn_of(u14, {"id": "x", "name": "Spell Scroll (Healing Word)", "type": "Scroll"}), GU.turn_of(u24, {"id": "x", "name": "Spell Scroll (Healing Word)", "type": "Scroll"}),
+		GU.turn_of(u24, {"id": "x", "name": "Spell Scroll (Fireball)", "type": "Scroll"})] == ["action", "bonus", "action"])
+	ok("…a magic item by its own words (\"you can use an action\", \"take a Magic action\", \"use your reaction\"); someone else's action isn't yours",
+		[GU.turn_of(u14, {"id": "x", "name": "Wand of Secrets", "magic": true, "description": "While holding it, you can use an action to expend 1 of its charges"}),
+		GU.turn_of(u24, {"id": "x", "name": "Wand of Secrets", "magic": true, "description": "<p>While holding it, you can take a Magic action to expend 1 charge</p>"}),
+		GU.turn_of(u14, {"id": "x", "name": "Ring of Evasion", "magic": true, "description": "you can use your reaction to expend 1 of its charges to succeed on that saving throw"}),
+		GU.turn_of(u14, {"id": "x", "name": "Drow Poison", "type": "Poison", "description": "The creature wakes up if it takes damage or if another creature takes an action to shake it awake."})] == ["action", "action", "reaction", ""])
+	var b10 := _pc("2014", "Fighter", 5, {"items": [{"id": "ra10", "name": "Rations (1 day)", "quantity": 3}, {"id": "to10", "name": "Torch", "quantity": 5},
+		{"id": "ca10", "name": "Caltrops (bag of 20)", "quantity": 20}, {"id": "bp10", "name": "Basic Poison", "quantity": 2},
+		{"id": "hk10", "name": "Healer's Kit", "quantity": 1, "charges": {"max": 10, "used": 0}}]})
+	b10["id"] = "b10"
+	b10.identity["name"] = "Bee"
+	ok("…caltrops in the pack: the turn's own Use an object row", GU.turn_of(b10, b10.items[2]) == "gear")
+	var keep10 := [rnet.ch, rnet.fight, rnet.turn, rnet.role, rnet.dm]
+	rnet.ch = b10
+	rnet.role = "guest"  # at a table: the turn lock is on
+	rnet.dm = "dm-elsewhere"
+	var f10: Dictionary = Fight.start([{"id": "a10", "name": "Bee", "owner": rnet.device_id()}, {"id": "g10", "name": "Goblin", "art": "goblin"}], rnet.device_id())
+	Fight.set_init(f10, "a10", 18, 14)
+	Fight.set_init(f10, "g10", 1, 1)
+	Fight.next(f10)
+	rnet.fight = f10
+	rnet.turn = {}
+	var sh10b = load("res://ui/sheet.gd").new().setup(b10)
+	root.add_child(sh10b)
+	var tu10 = load("res://ui/turn_ui.gd").new()
+	root.add_child(tu10)
+	tu10.set_character(b10, "obsidian")
+	tu10.active = true
+	tu10.net = rnet
+	await _frames(6)
+	var lines10 := func() -> Array: return rnet.combat_log.filter(func(x): return str(x.get("k", "")) == "gear")
+	var use10 := func(id: String, btn := "Use one"):
+		sh10b._item_pop(id)
+		await _frames(3)
+		_tap_text(root, btn)
+		await _frames(4)
+	var n10: int = lines10.call().size()
+	await use10.call("ra10")
+	var gl: Array = lines10.call()
+	var tu: Dictionary = rnet.my_turn()
+	ok("Gear's Use one, in a fight on my turn: Rations eaten, no action (the 2 attacks still there), and the history says so (\"Bee · Rations: no action\")",
+		int(Play.item(b10, "ra10").quantity) == 2 and not tu.get("action", false) and int(tu.get("attacks", 0)) == 0 and gl.size() == n10 + 1
+		and str(gl[-1].get("name", "")) == "Rations (1 day)" and str(gl[-1].get("who", "")) == "Bee" and str(gl[-1].get("said", "")).begins_with("no action"), [gl.slice(n10), tu])
+	await use10.call("to10")
+	gl = lines10.call()
+	tu = rnet.my_turn()
+	ok("…a second object this turn (a Torch): it takes the action (SRD 5.1 \"more than one object\", 5.2 \"a second object\"), said in the history",
+		int(Play.item(b10, "to10").quantity) == 4 and tu.get("action", false) and (tu.did as Array).has("Use an object: Torch") and gl.size() == n10 + 2
+		and str(gl[-1].get("said", "")).contains("second object"), [gl.slice(n10), tu])
+	await use10.call("ra10")
+	ok("…a third, the action used: the turn lock says no, nothing eaten, no line", int(Play.item(b10, "ra10").quantity) == 2 and lines10.call().size() == n10 + 2
+		and str(rnet.alert.get("text", "")) == "Your action is used.", [rnet.alert, lines10.call().size()])
+	var back10: String = tu10._bonus_undo()  # the Action's "Not used after all"
+	ok("…Not used after all: the Torch back in the pack, the action back", int(Play.item(b10, "to10").quantity) == 5 and not rnet.my_turn().get("action", false)
+		and back10.contains("Torch"), [back10, rnet.my_turn()])
+	rnet.turn = {}  # a fresh turn
+	await use10.call("ca10")
+	gl = lines10.call()
+	tu = rnet.my_turn()
+	ok("Caltrops from Gear: the turn's own Use an object row (the action; laid down, not used up), its line in the history",
+		tu.get("action", false) and (tu.did as Array).has("Use an object: Caltrops") and int(Play.item(b10, "ca10").quantity) == 20 and gl.size() == n10 + 3
+		and str(gl[-1].get("name", "")) == "Caltrops", [gl.slice(n10), tu])
+	# 2024: Basic Poison is a bonus action (SRD 5.2 "As a Bonus Action, you can use a vial of Basic Poison").
+	b10.meta["rules"] = "2024"
+	await use10.call("bp10")
+	tu = rnet.my_turn()
+	gl = lines10.call()
+	ok("2024: Basic Poison from Gear: the bonus action, one used, its line (\"it takes the bonus action\")",
+		tu.get("bonus", false) and (tu.did as Array).has("Bonus: Basic Poison") and int(Play.item(b10, "bp10").quantity) == 1 and gl.size() == n10 + 4
+		and str(gl[-1].get("said", "")) == "it takes the bonus action", [gl.slice(n10), tu])
+	b10.meta["rules"] = "2014"
+	# A Healer's Kit that counts its 10 uses: the turn's own row, and one use spent (SRD 5.1 "As an action,
+	# you can expend one use of the kit").
+	rnet.turn = {}
+	await use10.call("hk10", "Use 1")
+	tu = rnet.my_turn()
+	gl = lines10.call()
+	ok("A Healer's Kit from Gear (Use 1): the action (Use an object), one of its 10 uses spent, its line",
+		tu.get("action", false) and (tu.did as Array).has("Use an object: Healer's Kit") and int(Play.item(b10, "hk10").charges.used) == 1 and gl.size() == n10 + 5
+		and str(gl[-1].get("name", "")) == "Healer's Kit", [gl.slice(n10), tu, Play.item(b10, "hk10")])
+	# Not my turn: the turn lock says no, a ration too (the free object is on your turn).
+	f10.cur = "g10"
+	await use10.call("ra10")
+	ok("Not my turn: Gear's Rations not eaten (the turn lock says why), no line", int(Play.item(b10, "ra10").quantity) == 2 and lines10.call().size() == n10 + 5
+		and str(rnet.alert.get("text", "")).begins_with("Not your turn"), [rnet.alert, Play.item(b10, "ra10")])
+	# A hold (a right-click): Just use it, free, no line (a fix-up).
+	sh10b._item_pop("ra10")
+	await _frames(3)
+	var ub: Control = null
+	for l in _labels(root):
+		if str(l.text) == "Use one":
+			ub = l
+			while ub != null and ub.gui_input.get_connections().size() < 2:
+				ub = ub.get_parent() as Control
+	if ub != null:
+		var rc10 := InputEventMouseButton.new()
+		rc10.button_index = MOUSE_BUTTON_RIGHT
+		rc10.pressed = true
+		ub.gui_input.emit(rc10)
+	await _frames(4)
+	ok("…a hold on Use one: Just use it", ub != null and _labels(root).any(func(l): return str(l.text) == "Just use it"))
+	_tap_text(root, "Just use it")
+	await _frames(4)
+	ok("…Just use it: eaten, no turn, no line", int(Play.item(b10, "ra10").quantity) == 1 and lines10.call().size() == n10 + 5, Play.item(b10, "ra10"))
+	# Out of a fight: free, as before, no line.
+	rnet.fight = {}
+	await _frames(2)
+	await use10.call("to10")
+	ok("Out of a fight: Gear's Use one, free as before, no line", int(Play.item(b10, "to10").quantity) == 4 and lines10.call().size() == n10 + 5, Play.item(b10, "to10"))
+	tu10.queue_free()
+	sh10b.queue_free()
+	rnet.ch = keep10[0]
+	rnet.fight = keep10[1]
+	rnet.turn = keep10[2]
+	rnet.role = keep10[3]
+	rnet.dm = keep10[4]
+	await _frames(2)
 	# Rage ends at 0 HP (knocked unconscious).
 	var rg := _pc("2014", "Barbarian", 5, {"features": [{"name": "Rage"}]})
 	Effects.set_on(rg, "Rage", true)

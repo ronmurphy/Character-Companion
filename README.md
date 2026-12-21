@@ -117,7 +117,7 @@ Each file is named once, under what it is mostly for. Each line comes from the f
 - `core/item_rules.gd`: what the free rules' items do in play, by the rules year.
 - `core/item_play.gd`: magic items you switch on, and potions that last.
 - `core/item_spells.gd` (1,155 lines): spells cast from wands, staffs, rings and scrolls.
-- `core/gear_use.gd`: adventuring gear that does something in a fight without being a weapon ("Use an object").
+- `core/gear_use.gd`: adventuring gear that does something in a fight without being a weapon ("Use an object"), and what Gear's Use one takes in a fight, by each item's own words (`turn_of`).
 
 **The table and the network**
 - `core/table_net.gd` (6,124 lines): play together in the room: one device hosts a table on the Wi-Fi, the others find it and join. The host is the authority. No internet, no accounts.

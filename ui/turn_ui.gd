@@ -2371,7 +2371,8 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 # row now, as the strip's Bonus ›, Use an object and potion chips do: the bonus action or the action
 # marked, and the turn lock says no when it isn't your turn. True when the turn took it (or said no);
 # false to do it on the sheet, free: no fight, not in it, ending one, or a switch that takes no action.
-#   what: "rage", "item" (id, on: what the tap does), "shape", "leave" (the shape), "potion" (id)
+#   what: "rage", "item" (id, on: what the tap does), "shape", "leave" (the shape), "potion" (id),
+#   "use" (id: Gear's Use one; false after the turn is marked too, for the sheet to spend it)
 func through_turn(what: String, id := "", on := true) -> bool:
 	if net == null or ch.is_empty() or not net.in_fight() or net.my_entry().is_empty():
 		return false
@@ -2422,6 +2423,68 @@ func through_turn(what: String, id := "", on := true) -> bool:
 							e["from_action"] = true
 						_bonus_do(e, "Drink")
 					return true
+		"use":
+			return _gear_used(id)
+	return false
+
+# Gear's Use one (or Use 1) in a fight, by the item's own words (core/gear_use.gd turn_of; the user's
+# test, 2026-12-20: Rations used from Gear left nothing in the combat history and the turn as it was).
+# Caltrops, holy water, a healer's kit: the turn's own Use an object row. A scroll, a potion, Basic
+# Poison, a wand: the action (Use an object; 2024 Utilize, or a Magic action for a magic item), the bonus
+# action or the reaction, the turn lock first. Anything else (a ration, a torch) is the free object
+# interaction: no action, but on your turn only, and one a turn (SRD 5.1 "interact with one object ...
+# for free"; SRD 5.2 "If you want to interact with a second object, you need to take the Utilize
+# action"): a second takes the action. Each goes in the combat history, for the DM. True when the turn
+# did it all or said no; false for the sheet to spend it (the turn marked, the line written).
+func _gear_used(id: String) -> bool:
+	var it = Play.item(ch, id)
+	if not (it is Dictionary):
+		return false
+	var cost := GearUse.turn_of(ch, it, str(net.house_rule("potion")))
+	if cost == "ammo":
+		return false  # part of the attack: free, and no line for each arrow
+	if cost == "gear":
+		for e in GearUse.options(ch):
+			if str(e.id) == id:
+				var k := str(e.gear.kind)
+				if not _blocked("attack" if k == "throw" else ("bonus" if k == "drink" and Bonus.rules(ch) == "2024" else "action")):
+					_gear_do(e)
+				return true
+		return false
+	var y24 := Bonus.rules(ch) == "2024"
+	var nm := str(it.get("name", ""))
+	var magic: bool = it.get("magic", false) == true
+	var act := ("Magic action" if magic else "Utilize") if y24 else "Use an object"
+	var said := ""
+	if cost == "":
+		if _blocked("turn"):
+			return true
+		var tu: Dictionary = net.my_turn()
+		if str(tu.get("obj", "")) == "":
+			tu["obj"] = nm
+			_gear_log({"name": nm}, "", "no action: one object a turn is free")
+			return false
+		cost = "action"
+		said = "a second object this turn: it takes the action (%s)" % act
+	elif cost == "bonus" and GearUse.is_potion(it) and net.my_turn().get("bonus", false):
+		cost = "action"  # as the potion step does (_bonus_opts): another potion takes the Action
+	if cost == "reaction":
+		if _blocked("reaction"):
+			return true
+		if net.reaction_spent():
+			net.say("turn", "Your reaction is used.", 3.0)
+			return true
+	elif _blocked(cost):
+		return true
+	var what: String = {"action": act + ": ", "bonus": "Bonus: "}.get(cost, "") + nm
+	net.turn_use(cost, what)
+	if cost == "bonus":
+		tu_set_by(nm)
+	if cost != "reaction" and not (it.get("charges") is Dictionary):
+		_bonus_undo_keep({"what": what, "item": id, "turn": "action" if cost == "action" else "", "thing": nm})  # "Not used after all" gives it back
+	if said == "":
+		said = {"action": "it takes the action (%s)" % act, "bonus": "it takes the bonus action", "reaction": "it takes the reaction"}.get(cost, "")
+	_gear_log({"name": nm}, "", said)
 	return false
 
 # An item switched on or off (core/item_play.gd) with the bonus action, or the Action ("Use an
@@ -2566,6 +2629,11 @@ func _gear_do(e: Dictionary) -> void:
 	match str(g.kind):
 		"area", "kit":
 			net.turn_use("action", "Use an object: " + str(g.name))
+			# A kit that counts its uses (D&D Beyond's 10) spends one (SRD 5.1 "expend one use of the kit"),
+			# as Gear's Use 1 does out of a fight (_gear_used sends it here in one).
+			if str(g.kind) == "kit" and ItemSpells.charges(Play.item(ch, str(e.id)) if Play.item(ch, str(e.id)) is Dictionary else {})[0] > 0:
+				Play.use_item(ch, str(e.id), 1)
+				_bonus_saved()
 			_gear_log(g, "", said)
 			_bonus_toast(str(g.name), said)
 		"drink":
@@ -2881,7 +2949,7 @@ func _bonus_undo() -> String:
 		var it = Play.item(ch, str(u.item))
 		if it is Dictionary:
 			it["quantity"] = int(it.get("quantity", 0)) + 1
-			back.append("the potion")
+			back.append(str(u.get("thing", "the potion")))  # Gear's Use one keeps its item's name (_gear_used)
 	if int(u.get("healed", 0)) > 0:
 		var st: Dictionary = Play._state(ch)
 		st["damage"] = int(st.get("damage", 0) if st.get("damage") != null else 0) + int(u.healed)
