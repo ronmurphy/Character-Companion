@@ -262,11 +262,12 @@ func _header() -> Control:
 	var id := U.dg(ch, "identity")
 	var cls := []
 	for c in U.ag(ch, "classes"):
-		cls.append("%s %d" % [c.get("name"), int(U.num(c.get("level")))])
+		if c is Dictionary and c.get("name") != null:  # a class with no name (a broken file): not "<null> 4"
+			cls.append("%s %d" % [c.get("name"), int(U.num(c.get("level")))])
 	# Short, so it fits a phone (the user's pick D, 2026-12-13: mockups/shots/app/header-class-
 	# options.jpg; Gwark's "Kobold (2021 UA) · Ranger 10 (…" was cut): the year, the species without
 	# its brackets, the classes without subclasses. A tap opens all of it (_who_card).
-	var sub_text := "%s · %s · %s  ›" % [Edition.of(ch), _species(id).get_slice(" (", 0), " / ".join(cls)]
+	var sub_text := " · ".join([Edition.of(ch), _species(id).get_slice(" (", 0), " / ".join(cls)].filter(func(x): return x != "")) + "  ›"
 	# No picture yet: "Add a picture" on the portrait's lower edge (_portrait_frame), where the pencil
 	# sits once there is one; the name keeps the row (beside it, the pill left "Sir B" on a 360 dp
 	# phone, or no name at all beside Play together: a downside of the UI audit, 2026-12-20).

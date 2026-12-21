@@ -8,6 +8,7 @@ signal report_requested  # the gear's Report a problem (main.gd opens it over an
 signal open_dm  # the "Run the game (DM)" card (the user's pick A, 2026-12-07)
 
 const K := preload("res://ui/kit.gd")
+const U := preload("res://core/util.gd")
 const Update := preload("res://core/update.gd")
 const Themes := preload("res://ui/themes.gd")
 const Rules := preload("res://core/engine.gd")
@@ -160,14 +161,16 @@ func _dm_card() -> Control:
 func _card(ch: Dictionary, row: Dictionary) -> Control:
 	var th := Themes.get_theme(row.theme)
 	var s := Rules.compute(ch)
-	var sp := str(ch.get("identity", {}).get("species", "")).replace(" (Variant)", "")
+	var spv = U.dg(ch, "identity").get("species")
+	var sp := str(spv).replace(" (Variant)", "") if spv != null else ""  # none (a broken file): not "<null>"
 	var cls := []
 	for c in ch.get("classes", []):
-		cls.append("%s %d" % [c.get("name"), int(c.get("level", 0))])
+		if c is Dictionary and c.get("name") != null:  # a class with no name (a broken file): left out, not "<null> 4"
+			cls.append("%s %d" % [c.get("name"), int(U.num(c.get("level", 0)))])
 	var stats := K.HB(4, [K.icon("heart", th.danger, 13), K.L("%d/%d" % [s.hitPoints.current, s.hitPoints.max], th.fn, 14, th.text), K.gap(0, 6),
 		K.icon("shield", th.accent, 13), K.L(str(s.armorClass.total), th.fn, 14, th.text)])
 	var info := K.VB(2, [K.L(row.name, th.fh, 19, th.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
-		K.L("%s · %s" % [sp, " / ".join(cls)], th.fb, 13, th.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), stats])
+		K.L(" · ".join([sp, " / ".join(cls)].filter(func(x): return x != "")), th.fb, 13, th.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), stats])
 	var top := K.HB(14, [K.center_v(K.portrait(row.name, 56 * K.portrait_scale, th, Portraits.texture(str(ch.id)), str(ch.get("display", {}).get("frame", "")) if ch.get("display") is Dictionary else "")), K.expand(info), K.center_v(K.icon("chevron", th.accent, 16))])
 	K.on_tap(top, func(): open_character.emit(ch))
 	var body := K.VB(8, [top])
