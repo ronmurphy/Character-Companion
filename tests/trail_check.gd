@@ -117,6 +117,23 @@ func _run() -> void:
 	pc.add_child(lb)
 	ok("2. a panel button: the label inside it", Trail.describe(pc) == "BtnRollinitiative \"Roll initiative\"", Trail.describe(pc))
 	pc.free()
+	# An icon button with no name on a screen (the list's gear, on the emulator: "tap Main (roster)"):
+	# its icon and screen, not the names above the screen.
+	var top := Control.new()
+	top.name = "MainT"
+	var scr: Control = load("res://ui/roster.gd").new()
+	scr.name = "Roster"
+	top.add_child(scr)
+	var row := HBoxContainer.new()
+	scr.add_child(row)
+	var gear := Control.new()
+	gear.tooltip_text = "No agent set up"
+	row.add_child(gear)
+	gear.add_child(load("res://ui/kit.gd").icon("gear", Color.WHITE, 22))
+	ok("2. an icon button with no name: its icon and its screen, not Main's name", Trail.describe(gear) == "Control \"icon gear\" (roster)", Trail.describe(gear))
+	gear.get_child(0).free()
+	ok("2. …no icon: its tooltip", Trail.describe(gear) == "Control \"No agent set up\" (roster)", Trail.describe(gear))
+	top.free()
 
 	# ---- 3. errors in the file ----
 	Trail.add("before the error")

@@ -427,6 +427,7 @@ static func field(le: LineEdit, t: Dictionary, size := 15.0, pad := 12.0) -> Lin
 static func icon(kind: String, col: Color, sz := 18.0) -> Control:
 	var c := drawn(Vector2(sz, sz), _draw_icon.bind(kind, col, sz))
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.set_meta("icon", kind)  # the debug log's trail names a tap on it (core/trail.gd: "icon gear")
 	return c
 
 static func _draw_icon(c: Control, kind: String, col: Color, sz: float) -> void:

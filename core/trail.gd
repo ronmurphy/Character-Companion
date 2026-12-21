@@ -77,8 +77,8 @@ static func describe(c: Control) -> String:
 	var name := ""
 	var n: Node = c
 	for i in 8:
-		if n == null:
-			break
+		if n == null or (n != c and _is_screen(n)):
+			break  # not the screen's name, nor Main's above it: they say nothing of what was tapped
 		if not str(n.name).begins_with("@") and not (n is Window):
 			name = str(n.name)
 			break
@@ -92,7 +92,12 @@ static func describe(c: Control) -> String:
 		out += " (%s)" % where
 	return out
 
-# A button's or label's words, or the first label inside it; a text box's typing never.
+static func _is_screen(n: Node) -> bool:
+	var s = n.get_script()
+	return s is Script and str(s.resource_path).begins_with("res://ui/")
+
+# A button's or label's words, or the first label inside it, else its icon (ui/kit.gd icon) or its
+# tooltip; a text box's typing never.
 static func _words(c: Control) -> String:
 	if c is LineEdit or c is TextEdit:
 		return "a text box"
@@ -100,24 +105,28 @@ static func _words(c: Control) -> String:
 		return str(c.text).replace("\n", " ").left(40)
 	var todo: Array = [c]
 	var seen := 0
+	var icon := ""
 	while not todo.is_empty() and seen < 40:
 		var n: Node = todo.pop_front()
 		seen += 1
+		if icon == "" and n.has_meta("icon"):
+			icon = "icon " + str(n.get_meta("icon"))
 		for k in n.get_children():
 			if k is LineEdit or k is TextEdit:
 				continue
 			if (k is Label or k is Button) and str(k.text).strip_edges() != "":
 				return str(k.text).replace("\n", " ").left(40)
 			todo.append(k)
-	return ""
+	if icon != "":
+		return icon
+	return str(c.tooltip_text).replace("\n", " ").left(40)
 
 # The nearest script file of res://ui/ above it: the screen or panel ("sheet", "map_view").
 static func _screen_of(c: Node) -> String:
 	var n := c
 	while n != null:
-		var s = n.get_script()
-		if s is Script and str(s.resource_path).begins_with("res://ui/"):
-			return str(s.resource_path).get_file().get_basename()
+		if _is_screen(n):
+			return str(n.get_script().resource_path).get_file().get_basename()
 		n = n.get_parent()
 	return ""
 
