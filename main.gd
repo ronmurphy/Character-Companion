@@ -16,6 +16,7 @@ const Tour := preload("res://ui/tour.gd")
 const Monsters := preload("res://core/monsters.gd")
 const TableNetScript := preload("res://core/table_net.gd")
 const BackRule := preload("res://ui/back_rule.gd")
+const TextSize := preload("res://core/text_size.gd")
 
 # Wider than this (in the app's units, 412 wide on a phone): the table view, with the sheet
 # in a panel beside a big area (tablets in landscape, laptop and Chromebook windows).
@@ -52,6 +53,7 @@ func _ready() -> void:
 # (tools/bench_3d_device.gd "app").
 func _start() -> void:
 	get_viewport().size_changed.connect(_on_resize)
+	TextSize.apply(get_window())  # the player's text size (core/text_size.gd), before the 820 line
 	_wide = _is_wide()
 	turn_ui = TurnUI.new()
 	add_child(turn_ui)
@@ -141,11 +143,35 @@ func _is_wide() -> bool:
 # Turning the tablet (or resizing the window) past the line swaps the sheet and the table view.
 func _on_resize() -> void:
 	_fit_phone()
+	TextSize.apply(get_window())  # as far as the new size has room for
 	var w := _is_wide()
 	if w != _wide:
 		_wide = w
 		if current_ch != null:
 			_show_character(current_ch)
+
+# Ctrl + / Ctrl − / Ctrl 0 on a computer: the text size a step up, down, or back to Normal
+# (core/text_size.gd), as in a web browser. Before the screens, so a text box with the focus
+# doesn't keep the keys.
+func _input(e: InputEvent) -> void:
+	if not (e is InputEventKey) or not e.pressed or e.echo or not (e.ctrl_pressed or e.meta_pressed):
+		return
+	var by := 0
+	match e.keycode:
+		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
+			by = 1
+		KEY_MINUS, KEY_KP_SUBTRACT:
+			by = -1
+		KEY_0, KEY_KP_0:
+			by = -9
+		_:
+			return
+	if by == -9:
+		TextSize.set_chosen("Normal")
+		TextSize.apply(get_window())
+	else:
+		TextSize.step(get_window(), by)
+	get_viewport().set_input_as_handled()
 
 func open_sheet(ch: Dictionary) -> void:
 	# At a table with this character already: the table's copy, which its hits and moves go into

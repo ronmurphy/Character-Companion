@@ -38,6 +38,7 @@ const TableButton := preload("res://ui/table_button.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const ItemRules := preload("res://core/item_rules.gd")
 const ItemPlay := preload("res://core/item_play.gd")
+const TextSize := preload("res://core/text_size.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const Steed := preload("res://core/steed.gd")
 const SpellList := preload("res://core/spell_list.gd")
@@ -2955,10 +2956,14 @@ func _sheet(content: Control) -> Control:
 	over_strip.call_deferred()
 	# A sheet over another (the journal menu over Ask) gives the lift back when it closes, so the
 	# one under it still rises over the keyboard and folds to one line after a Yes.
-	var under := _lift
+	# The one under by its id, not the node: a sheet opened as another closes (the menu's Portrait,
+	# Text size) finds the closing one still there, freed by the time this one closes, and a freed
+	# node in a lambda logs "Lambda capture … was freed".
+	var under_id := _lift.get_instance_id() if is_instance_valid(_lift) else 0
 	_lift = holder
 	dim.tree_exiting.connect(func():
 		if _lift == holder:
+			var under = instance_from_id(under_id) if under_id else null
 			_lift = under if is_instance_valid(under) else null)
 	K.on_tap(dim, dim.queue_free)
 	dim.modulate.a = 0.0
@@ -3246,6 +3251,11 @@ func _menu() -> void:
 		var mp := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, mrow, [10, 8, 10, 8])
 		K.on_tap(mp, func(): holder.queue_free(); _open_map_photo())
 		v.add_child(mp)
+	# The text size (core/text_size.gd): on screens with room to zoom (tablets, computers), not an
+	# upright phone (the user, 2026-12-20: "text is fine on a upright phone … it's just the people on
+	# windows laptops or tablets with the larger displays"; here, not the table's View menu).
+	if is_inside_tree() and TextSize.can_zoom(get_window()):
+		v.add_child(_text_size_row(holder))
 	v.add_child(K.gap(2))
 	v.add_child(K.L("Art theme for this character", t.fh, 20, t.text))
 	for id in Themes.IDS:
@@ -3268,6 +3278,36 @@ func _menu() -> void:
 		v.add_child(_frame_grid(func(shape): return K.portrait(str(U.dg(ch, "identity").get("name", "?")), 46, t, tex, shape), cur,
 			func(shape): _set_frame(shape, holder)))
 	sc.custom_minimum_size.y = minf(v.get_combined_minimum_size().y, size.y * 0.8)
+
+# Text size: Normal · Large · Larger · Largest, for this device (not the character).
+func _text_size_row(holder: Control) -> Control:
+	var cur := TextSize.chosen()
+	var seg := K.HB(0)
+	for step in TextSize.STEPS:
+		var on: bool = step == cur
+		var c := K.P({"fill": t.accent if on else Color(0, 0, 0, 0), "radius": 9}, K.L(step, t.fb, 15, t.bg.fill2 if on else t.text, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
+		c.name = "TextSize" + step
+		if not on:
+			K.on_tap(c, _set_text_size.bind(step, holder))
+		seg.add_child(c)
+	var sub := "Bigger words and buttons, on this device only. Each device keeps its own."
+	var base := TextSize.unzoomed(get_window())
+	var want := float(TextSize.ZOOM[cur])
+	var got := TextSize.zoom_for(cur, base)
+	if got < want - 0.001:
+		sub = "This screen has room for %d%%, not %d%%: turn it on its side, or make the window bigger." % [roundi(got * 100), roundi(want * 100)]
+	var words := K.VB(0, [K.L("Text size: " + cur, t.fb, 17, t.text), K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	words.name = "TextSizeWords"
+	var top := K.HB(12, [K.center(K.L("Aa", t.fh, 20, t.accent, HORIZONTAL_ALIGNMENT_CENTER)), K.expand(words)])
+	var box := K.VB(6, [top, K.P(t.chip, seg, [2, 2, 2, 2])])
+	return K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, box, [10, 8, 10, 8])
+
+# The whole app zooms at once; the menu opens again at the new size, to try the next step.
+func _set_text_size(step: String, holder: Control) -> void:
+	holder.queue_free()
+	TextSize.set_chosen(step)
+	TextSize.apply(get_window())
+	_menu.call_deferred()
 
 func _open_map_photo() -> void:
 	var mp: Control = MapPhoto.new().setup(ch, t)
