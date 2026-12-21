@@ -256,6 +256,10 @@ func _run() -> void:
 	var dmenu: Node = mv._pop_node.find_child("DockMenuCard", true, false) if is_instance_valid(mv._pop_node) else null
 	ok("UI audit #11: …its menu: Column on the left (now), on the right, Pop out the turn order, Pop out the card", dmenu != null
 		and ["DockLeft", "DockRight", "PopTurn", "PopCard"].all(func(n): return dmenu.find_child(n, true, false) != null) and "Column on the left" in _labels(dmenu) and "Pop out the card" in _labels(dmenu))
+	# …just under the chip, over the turn order (the user's test, 2026-12-20, a 1779 × 877 window: on
+	# the right it opened at the top left, over the rail; on the left under the whole list).
+	var at_chip: Array = _menu_at_chip(mv, tdock)
+	ok("…the menu opens just under the Dock ▾ chip, lined up with it, over the turn order: the column on the left", at_chip[0], at_chip[1])
 	# Pop the card out (from the menu): it floats; the turn order may take the whole column.
 	var popc: Control = dmenu.find_child("PopCard", true, false) if dmenu != null else null
 	if popc != null:
@@ -291,6 +295,25 @@ func _run() -> void:
 	ok("dock right: the map's part is left of it", mv._view_area().end.x <= col.position.x, [mv._view_area(), col])
 	ok("dock right, zoomed in: the zoom is kept, the map fills the part beside the column", is_equal_approx(mv._scale, zoomed) and mv._off.x <= mv._view_area().position.x + 1 and mv._off.x + mv._tex.get_width() * mv._scale >= col.position.x - 1, [mv._scale, zoomed, mv._off, col])
 	ok("the choice is kept on the device", DmDock.side() == "right" and not DmDock.floats("card"), [DmDock.side(), DmDock.floats("card")])
+	var rdock: Control = tu._tracker.find_child("DockMenu", true, false) if is_instance_valid(tu._tracker) else null
+	if rdock != null:
+		_tap(rdock)
+	await _frames()
+	at_chip = _menu_at_chip(mv, rdock)
+	ok("…the menu opens just under the Dock ▾ chip, lined up with it, over the turn order: the column on the right", at_chip[0], at_chip[1])
+	mv._close_pop()
+	# The turn order popped out: the card's strip has the Dock ▾, and its menu opens under it there too.
+	mv._dock_mode("float", "turn")
+	await _frames(8)
+	var cdock: Control = mv._card_node.find_child("DockMenu", true, false) if is_instance_valid(mv._card_node) else null
+	if cdock != null:
+		_tap(cdock)
+	await _frames()
+	at_chip = _menu_at_chip(mv, cdock)
+	ok("…and under the card's Dock ▾ when the turn order is popped out", cdock != null and at_chip[0], at_chip[1])
+	mv._close_pop()
+	mv._dock_mode("right", "turn")
+	await _frames(8)
 	# Who it's attacking: one picker, the name chips, on its card too (the UI audit #1, the user's pick
 	# C, 2026-12-20; the "Who is it attacking?" pop-up went): a player who isn't here comes last,
 	# faded, after Nobody.
@@ -768,6 +791,28 @@ func _charge(net, mv: Control) -> void:
 		and _labels(_atk_node(mv)).any(func(x): return x.begins_with("Charge: 1d6 (5, your dice) = 5 piercing")), [c, st.get("send"), _labels(_atk_node(mv))])
 	net.fight_op({"op": "end"})
 	await _frames(4)
+
+# The Dock menu's card just under `chip`: its top a few units below the chip's bottom, its right edge
+# on the chip's (or a little right of it, kept clear of the DM's rail), on the map, and on top there:
+# the window's pointer over its first row finds the row, not the turn order under it. [good, seen]
+func _menu_at_chip(mv, chip: Control) -> Array:
+	var pop: Control = mv._pop_node
+	if chip == null or not is_instance_valid(pop) or not pop.is_inside_tree() or pop.find_child("DockMenuCard", true, false) == null:
+		return [false, ["no menu", chip]]
+	var cr: Rect2 = pop.get_child(0).get_global_rect()
+	var ch: Rect2 = chip.get_global_rect()
+	var mr: Rect2 = mv.get_global_rect()
+	var row: Control = pop.find_child("DockLeft", true, false)
+	var hover := InputEventMouseMotion.new()
+	hover.position = row.get_global_rect().get_center()
+	hover.global_position = hover.position
+	root.push_input(hover, true)
+	var top: Control = root.gui_get_hovered_control()
+	var good: bool = cr.position.y >= ch.end.y - 1 and cr.position.y <= ch.end.y + 12 \
+		and cr.position.x <= ch.position.x and cr.end.x >= ch.end.x - 1 and cr.end.x <= ch.end.x + 30 \
+		and mr.encloses(cr) and cr.position.x >= mr.position.x + mv._left_x() - 1 \
+		and top != null and (top == row or row.is_ancestor_of(top))
+	return [good, {"menu": cr, "chip": ch, "map": mr, "left_x": mv._left_x(), "on_top": top}]
 
 # The row's Card chip lit (its card open).
 func _chip_lit(tu, id: String) -> bool:

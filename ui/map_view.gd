@@ -4022,7 +4022,11 @@ var _pop_node: Control
 
 # tall: the most it grows to (logical px) when the screen has room; the DM's table menu asks more,
 # so its rules sit above the fold on a laptop or tablet (seen 2026-12-11: capped at 420, they didn't).
-func _pop(content: Control, at: Vector2, tall := 420.0) -> void:
+# over: a menu of the DM's column's own (its Dock ▾) opens over the column, in a layer above the
+# turn order, rather than being moved clear of it: the turn order sits over the map, in looks and
+# presses, so a card of the map's there is hidden, and moved clear it opened under the whole list
+# (the user's test, 2026-12-20: "when docked to the left, the menu shows up 'under' the dock").
+func _pop(content: Control, at: Vector2, tall := 420.0, over := false) -> void:
 	_close_pop()
 	# Another card in its place: the Moves card and the Table menu aren't open now (their callers set
 	# theirs again after this), or a redraw would bring them back (Antigravity, batch 7).
@@ -4041,7 +4045,7 @@ func _pop(content: Control, at: Vector2, tall := 420.0) -> void:
 	var card := K.P(t.sheet, sc, [12, 10, 12, 10])
 	card.position = at * K.S
 	# Clear of the turn order and the strip (they sit over the map): beside a list, below a bar.
-	if is_inside_tree():
+	if is_inside_tree() and not over:
 		var pad := Vector2(24, 20) * K.S
 		var want := Rect2(global_position + card.position, sc.custom_minimum_size + pad)
 		var moved: Rect2 = load("res://ui/turn_ui.gd").avoid(get_tree(), want)
@@ -4056,7 +4060,17 @@ func _pop(content: Control, at: Vector2, tall := 420.0) -> void:
 		if ev is InputEventMouseButton and ev.pressed and not card.get_global_rect().has_point(ev.global_position):
 			_close_pop())
 	dim.add_child(card)
-	add_child(dim)
+	if over and is_inside_tree():
+		var layer := CanvasLayer.new()
+		layer.layer = 2  # over the turn order and the banner, under the hit cards (60)
+		add_child(layer)
+		dim.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		dim.position = global_position  # the layer's units are the window's: the map's own rect
+		dim.size = size
+		layer.add_child(dim)
+		dim.tree_exited.connect(layer.queue_free)  # closed (_close_pop frees the dim): the layer goes too
+	else:
+		add_child(dim)
 	_pop_node = dim
 	load("res://ui/back_rule.gd").claim(dim, _close_pop)  # Back closes the card, not the app
 	# No taller than what's in it (a short list left a tall empty card), measured once it's in.
@@ -5500,11 +5514,15 @@ func dock_menu(from: Control) -> void:
 		var r_card := MapMenu.row(self, "Pop out the card", _dock_mode.bind("float", "card"), null, "drag it anywhere")
 		r_card.name = "PopCard"
 		v.add_child(r_card)
+	# Just under the chip, its right edge on the chip's (the card is 300 + 24 wide), over the column
+	# whichever side it's on; kept on the map and right of the DM's rail. `from` is the chip itself
+	# (null till 2026-12-20, ui/dm_dock.gd strip: the menu always opened at the top left).
 	var at := Vector2(40, 60)
 	if is_instance_valid(from) and from.is_inside_tree():
-		var g := (from.global_position - global_position) / K.S
-		at = Vector2(clampf(g.x + from.size.x / K.S - 300 - 24, 8.0, maxf(8.0, size.x / K.S - 300 - 24 - 8)), g.y + from.size.y / K.S + 4)
-	_pop(v, at, 260.0)
+		var g := Rect2((from.global_position - global_position) / K.S, from.size / K.S)
+		var lo := _left_x() / K.S
+		at = Vector2(clampf(g.end.x - 300 - 24, lo, maxf(lo, size.x / K.S - 300 - 24 - 8)), g.end.y + 4)
+	_pop(v, at, 260.0, true)
 
 # ---------- play together (core/table_net.gd) ----------
 # The user's pick, 2026-12-06 (option C of mockups/shots/app/host-join-options.png): host this
