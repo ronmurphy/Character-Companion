@@ -17,6 +17,18 @@ func ok(what: String, cond: bool, got = null) -> void:
 		fails += 1
 		print("FAIL ", what, "  got: ", got)
 
+# The turn strip's Action tile: [its words ("2 attacks"), its dots still full] (K.pips' "filled").
+func _dots(tui) -> Array:
+	var strip: Control = tui._turn_strip(false)
+	var got := []
+	for l in strip.find_children("*", "Label", true, false):
+		if RegEx.create_from_string("^\\d+ attacks?$").search(str(l.text)) != null:
+			for c in l.get_parent().get_children():
+				if c.has_meta("filled"):
+					got = [str(l.text), int(c.get_meta("filled"))]
+	strip.free()
+	return got
+
 func _initialize() -> void:
 	var net = Net.get_net(self)
 	var me: String = net.device_id()
@@ -239,6 +251,100 @@ func _initialize() -> void:
 	net.fight.round = 17
 	net.turn_use("attack")
 	ok("three attacks, one made: \"2 attacks left\"", net.per_action() == 3 and net.act_block("action") == "Your action is the Attack action: 2 attacks left.", [net.per_action(), net.act_block("action")])
+	net.ch = fighter
+	# What the turn still has past the Attack action's own, said after those words (the user's report,
+	# 2026-12-20: "1 attack left" left out the DM's +1, Haste's one attack and Horde Breaker's), and the
+	# turn strip's Action dots the Attack action's own, as the words count them.
+	net.ch["hp"] = {"base": 44}  # up: the strip, not the death saves' (ui/turn_ui.gd _my_death_state)
+	var tui = load("res://ui/turn_ui.gd").new()
+	root.add_child(tui)
+	tui.set_character(net.ch, "obsidian")
+	tui.net = net
+	var me_e: Dictionary = net.fight.list[0]
+	net.fight.round = 18
+	net.turn_use("attack")
+	ok("Extra Attack alone, one swing: the Attack action's 1 left, nothing more", net.act_block("cast") == "Your action is the Attack action: 1 attack left.", net.act_block("cast"))
+	ok("…the strip's Action: 2 attacks, one dot left", _dots(tui) == ["2 attacks", 1], _dots(tui))
+	me_e["more"] = {"key": net._turn_key(), "n": 1}
+	ok("…the DM's +1: said too", net.act_block("cast") == "Your action is the Attack action: 1 attack left. The DM's extra attack is still yours."
+		and net.act_block("action") == net.act_block("cast"), [net.act_block("cast"), net.act_block("action")])
+	net.turn_use("attack")
+	ok("…both swings made, the DM's left: \"Your action is used.\" and the DM's", net.act_block("attack") == ""
+		and net.act_block("cast") == "Your action is used. The DM's extra attack is still yours.", [net.act_block("attack"), net.act_block("cast")])
+	ok("…the strip: no dot left", _dots(tui) == ["2 attacks", 0], _dots(tui))
+	net.turn_use("attack")
+	ok("…the DM's made too: used, nothing more", net.act_block("attack") != "" and net.act_block("cast") == "Your action is used.", net.act_block("cast"))
+	net.fight.round = 19
+	me_e["more"] = {"key": net._turn_key(), "n": 2}
+	net.turn_use("attack")
+	ok("the DM's +1 twice: \"The DM's 2 extra attacks are still yours.\"", net.act_block("cast") == "Your action is the Attack action: 1 attack left. The DM's 2 extra attacks are still yours.", net.act_block("cast"))
+	net.fight.round = 20
+	net.turn_use("surge", "Action Surge")
+	me_e["more"] = {"key": net._turn_key(), "n": 1}
+	for i in 3:
+		net.turn_use("attack")
+	ok("Surge, 3 of 4 swings, the DM's +1: both said", net.act_block("action") == "Both your actions are taken: the Attack action has 1 attack left. The DM's extra attack is still yours.", net.act_block("action"))
+	# Haste (SRD 5.1: "the Attack (one weapon attack only)"; 5.2: "one attack only"): its own action.
+	var IP = load("res://core/item_play.gd")
+	IP.add_spell(net.ch, {"name": "Haste", "level": 3, "from": "", "conc": "Haste", "rounds": 10})
+	net.fight.round = 21
+	net.turn_use("attack")
+	ok("hasted, one swing, Haste's action not taken: Haste's one weapon attack said", IP.haste(net.ch) == "Haste"
+		and net.act_block("cast") == "Your action is the Attack action: 1 attack left. Haste's one weapon attack is still yours.", net.act_block("cast"))
+	net.my_turn()["haste"] = true
+	net.my_turn()["hasteAtk"] = true
+	net.turn_use("attack")
+	ok("…Haste's attack made: the Attack action's 1 left, Haste's not said", net.act_block("cast") == "Your action is the Attack action: 1 attack left.", net.act_block("cast"))
+	ok("…the strip: still one dot left (Haste's attack isn't the Attack action's)", _dots(tui) == ["2 attacks", 1], _dots(tui))
+	net.fight.round = 22
+	net.my_turn()["haste"] = true  # Haste's action taken as Dash
+	net.turn_use("attack")
+	ok("…Haste's action taken as Dash: not said", net.act_block("cast") == "Your action is the Attack action: 1 attack left.", net.act_block("cast"))
+	net.fight.round = 23
+	sh._turn_used("attack", fb)
+	net.my_turn()["haste"] = true
+	net.my_turn()["hasteAtk"] = true
+	ok("Fire Bolt, then Haste's attack picked: the action used (not \"1 attack left\"), Haste's attack said", net.act_block("attack", 0, sw) == ""
+		and net.act_block("cast") == "Your action is used. Haste's one weapon attack is still yours.", [net.act_block("attack", 0, sw), net.act_block("cast")])
+	net.fight.round = 24
+	net.ch["meta"] = {"rules": "2024"}
+	net.turn_use("attack")
+	ok("2024: \"Haste's one attack\" (not a weapon's only)", net.act_block("cast") == "Your action is the Attack action: 1 attack left. Haste's one attack is still yours.", net.act_block("cast"))
+	net.ch.erase("meta")
+	net.ch.state["itemsOn"] = []
+	# Horde Breaker: after an attack with a weapon, one more at another creature.
+	net.ch = {"id": "r1", "identity": {"name": "Kheldar"}, "classes": [{"name": "Ranger", "level": 5}], "hp": {"base": 44}, "features": [{"name": "Extra Attack"}, {"name": "Horde Breaker"}]}
+	tui.set_character(net.ch, "obsidian")
+	net.fight.round = 25
+	net.turn_use("attack")
+	ok("Horde Breaker, one swing: said", net.act_block("cast") == "Your action is the Attack action: 1 attack left. Horde Breaker's attack is still yours.", net.act_block("cast"))
+	net.turn_use("attack")
+	ok("…both swings: \"Your action is used.\" and Horde Breaker's", net.act_block("cast") == "Your action is used. Horde Breaker's attack is still yours.", net.act_block("cast"))
+	net.turn_use("attack")
+	ok("…Horde Breaker's made: nothing more", net.act_block("cast") == "Your action is used." and net.act_block("attack") != "", net.act_block("cast"))
+	net.fight.round = 26
+	net.turn_use("action", "Dash")
+	ok("Horde Breaker, Dashed, no attack made: not said (it comes with an attack)", net.act_block("cast") == "Your action is used.", net.act_block("cast"))
+	net.fight.round = 27
+	me_e["more"] = {"key": net._turn_key(), "n": 1}
+	net.turn_use("attack")
+	ok("Horde Breaker and the DM's +1, one swing: both said", net.act_block("cast") == "Your action is the Attack action: 1 attack left. Horde Breaker's attack and the DM's extra attack are still yours.", net.act_block("cast"))
+	net.turn_use("attack")
+	net.turn_use("attack")
+	ok("…three swings: one more, not named (which was made, the app can't tell)", net.act_block("cast") == "Your action is used. 1 more attack is still yours.", net.act_block("cast"))
+	net.turn_use("attack")
+	ok("…four: nothing more", net.act_block("cast") == "Your action is used." and net.act_block("attack") != "", net.act_block("cast"))
+	# Flurry of Blows' two strikes (the bonus action's, as the strip marks it).
+	net.ch = {"id": "m1", "identity": {"name": "Kheldar"}, "classes": [{"name": "Monk", "level": 5}], "hp": {"base": 44}, "features": [{"name": "Extra Attack"}]}
+	tui.set_character(net.ch, "obsidian")
+	net.fight.round = 28
+	net.turn_use("attack")
+	tui._bonus_mark("bonus", "Flurry of Blows")
+	ok("a swing, then Flurry of Blows: its 2 strikes said", net.act_block("cast") == "Your action is the Attack action: 1 attack left. Flurry of Blows' 2 strikes are still yours.", net.act_block("cast"))
+	net.turn_use("attack")
+	ok("…a strike made: its last said", net.act_block("cast") == "Your action is the Attack action: 1 attack left. Flurry of Blows' last strike is still yours.", net.act_block("cast"))
+	ok("…the strip: still one dot left (the strike isn't the Attack action's)", _dots(tui) == ["2 attacks", 1], _dots(tui))
+	tui.queue_free()
 	net.ch = fighter
 	sh.queue_free()
 	print("turn lock: %s" % ("ok" if fails == 0 else "%d failed" % fails))

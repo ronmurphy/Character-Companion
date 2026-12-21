@@ -2686,12 +2686,14 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 				# The Attack action under way, with swings of it left (Extra Attack's second): that's what
 				# took the action, and those swings are still to come (the user's test, 2026-12-20: "Your
 				# action is used." with an attack left). Counted as the Action tile's dots count: the
-				# Attack action's own, not Haste's or the DM's extra one.
+				# Attack action's own, not Haste's or the DM's extra one; those come after, in a sentence
+				# of their own (_still_yours).
 				var left := (k - main % k) if main % k != 0 and ceili(float(main) / k) <= attack_acts(tu) else 0
+				var still := _still_yours(tu)
 				if left > 0:
 					var lw := "%d attack%s left" % [left, "" if left == 1 else "s"]
-					return ("Both your actions are taken: the Attack action has %s." % lw) if surge else "Your action is the Attack action: %s." % lw
-				return "Your actions are used." if surge else "Your action is used."
+					return (("Both your actions are taken: the Attack action has %s." % lw) if surge else "Your action is the Attack action: %s." % lw) + still
+				return ("Your actions are used." if surge else "Your action is used.") + still
 		"bonus":
 			if tu.get("bonus", false):
 				return "Your bonus action is used."
@@ -2748,7 +2750,13 @@ func _cantrip_block(tu: Dictionary, used: int, more: int, a: Dictionary) -> Stri
 static func main_swings(tu: Dictionary) -> int:
 	var used := int(tu.get("attacks", 0))
 	var fl := mini(int(tu.get("flurry", 0)), maxi(0, used - int(tu.get("flurry_at", 0))))
-	return maxi(0, used - (1 if tu.get("hasteAtk", false) and used > 0 else 0) - fl)
+	return maxi(0, used - (1 if haste_made(tu) else 0) - fl)
+
+# Haste's one attack picked and made. It's a weapon's (ui/turn_ui.gd HASTE_WEAPON), so a cantrip's
+# roll isn't it: Fire Bolt, then Haste's attack picked, counted Fire Bolt's as Haste's and said
+# "Your action is the Attack action: 1 attack left." (the user's report on these words, 2026-12-20).
+static func haste_made(tu: Dictionary) -> bool:
+	return tu.get("hasteAtk", false) == true and int(tu.get("attacks", 0)) - int(tu.get("cantrip_took", 0)) > 0
 
 # Actions this turn taken by something other than attacking or a cantrip (Dash, Help, a spell).
 static func other_acts(tu: Dictionary) -> int:
@@ -2816,6 +2824,56 @@ func own_more() -> int:
 func more_attacks() -> int:
 	var mo = my_entry().get("more", {})
 	return int(mo.get("n", 0)) if mo is Dictionary and str(mo.get("key", "")) == _turn_key() and _turn_key() != "" else 0
+
+# The attacks this turn still has past the Attack action's own, said after the turn lock's words for
+# a spell or another action (the user's report, 2026-12-20: "1 attack left" left out the DM's +1,
+# Haste's attack and Horde Breaker's): " The DM's extra attack is still yours.", or "". Counted as
+# act_block counts them. The swings past the Attack actions' own are the DM's and Horde Breaker's
+# (with both, which one was made the app can't tell: then only how many are left); Haste's attack and
+# a bonus action's strikes are main_swings' own.
+# - Haste (SRD 5.1: "the Attack (one weapon attack only)"; SRD 5.2: "the Attack (one attack only)"):
+#   its action not taken yet, or its attack picked and not made.
+# - Horde Breaker (SRD 5.1 and 5.2: "Once on each of your turns when you make an attack with a
+#   weapon, you can make another attack with the same weapon against a different creature"): only
+#   after an attack that wasn't a cantrip's.
+# - Flurry of Blows' strikes, Martial Arts' strike, 2014 Frenzy's attack (ui/turn_ui.gd _bonus_mark).
+func _still_yours(tu: Dictionary) -> String:
+	var used := int(tu.get("attacks", 0))
+	var over := maxi(0, main_swings(tu) - per_action() * attack_acts(tu))
+	var dm := more_attacks()
+	var hb := own_more() if used - int(tu.get("cantrip_took", 0)) > 0 else 0
+	var said := []
+	var many := false  # one of them is more than one: "are"
+	if over > 0 and dm > 0 and hb > 0:
+		var n := dm + hb - over
+		if n > 0:
+			said.append("%d more attack%s" % [n, "" if n == 1 else "s"])
+			many = n > 1
+	else:
+		if hb - over > 0:
+			said.append("Horde Breaker's attack")
+		var dl := dm - over
+		if dl > 0:
+			said.append("the DM's extra attack" if dl == 1 else "the DM's %d extra attacks" % dl)
+			many = dl > 1
+	var c: Dictionary = ch if ch is Dictionary else {}
+	if (tu.get("hasteAtk", false) == true and not haste_made(tu)) or (not tu.get("haste", false) and not c.is_empty() and load("res://core/item_play.gd").haste(c) != ""):
+		said.append("Haste's one attack" if Edition.of(c) == "2024" else "Haste's one weapon attack")
+	var fl := int(tu.get("flurry", 0))
+	var fl_left := fl - mini(fl, maxi(0, used - int(tu.get("flurry_at", 0))))
+	if fl_left > 0:
+		var by := str(tu.get("bonus_by", ""))
+		var src := "your bonus action's"
+		for nm in ["Flurry of Blows", "Martial Arts", "Frenzy"]:
+			if by.begins_with(nm):
+				src = nm + ("'" if nm.ends_with("s") else "'s")
+		var what := "attack" if by.begins_with("Frenzy") else "strike"
+		said.append("%s %s" % [src, ("%d %ss" % [fl_left, what]) if fl_left > 1 else (("last " if fl > 1 else "") + what)])
+		many = many or fl_left > 1
+	if said.is_empty():
+		return ""
+	var s: String = said[0] if said.size() == 1 else ", ".join(said.slice(0, -1)) + " and " + said[-1]
+	return " %s%s %s still yours." % [s.left(1).to_upper(), s.substr(1), "are" if many or said.size() > 1 else "is"]
 
 # Whose turn it is, by name.
 func cur_name() -> String:
