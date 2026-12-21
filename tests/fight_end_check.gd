@@ -554,10 +554,16 @@ func _run() -> void:
 		g3e.init = 1
 		net.fight.list.append(g3e)
 		me5["target"] = ""
-		ui5._attack_from_strip()
+		# From Your action (the strip's Action): its Attack › (the user's test, 2026-12-20: Your action
+		# stayed up over "Tap who you're attacking").
+		ui5._action_list()
+		await frames(3)
+		var had_list: bool = _texts(ui5).has("Your action")
+		_tap_text(ui5, "Attack ›")
 		await frames(3)
 		var note5 = mv._note_node
 		eq("UI audit #5: Attack ›, two goblins: Tap who you're attacking, From a list", [asked.call(), _texts(note5).has("From a list"), _texts(ui5).has("Attack with…")], [true, true, false])
+		eq("…Your action's Attack ›: the list gone, the question on the map", [had_list, _texts(ui5).has("Your action")], [true, false])
 		mv.open_card(mv._token_index("g3"))
 		await frames(3)
 		eq("UI audit #5: a tap on Goblin 3: aimed at it, Attack with… open, the words gone", [str(me5.get("target", "")), _texts(ui5).has("Attack with…"), not is_instance_valid(note5) or note5.is_queued_for_deletion()], ["g3", true, true])

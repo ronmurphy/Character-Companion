@@ -3041,6 +3041,9 @@ func attack_now() -> void:
 # ask_who_on_map), then Attack with… aimed at them. A target already, or no map in view (a phone
 # held upright): Attack with… at once, as before (an attack in it asks who).
 func _attack_from_strip() -> void:
+	# Your action goes first (the user's test, 2026-12-20: it stayed up over the map's "Tap who you're
+	# attacking"); what comes next opens its own.
+	_close_pop()
 	if net != null and net.my_target().is_empty() and _on_map and _map != null and is_instance_valid(_map) \
 			and _map.has_method("ask_who_on_map") and _map.ask_who_on_map(attack_now, _attack_who_list):
 		return
