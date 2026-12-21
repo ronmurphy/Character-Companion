@@ -19,6 +19,7 @@ const Sfx := preload("res://core/sfx.gd")
 const U := preload("res://core/util.gd")
 const Portraits := preload("res://core/portraits.gd")
 const Refresh := preload("res://core/refresh.gd")
+const DdbFetch := preload("res://core/ddb_fetch.gd")
 const SRD := preload("res://core/srd_items.gd")
 const AgentDesk := preload("res://core/agent_desk.gd")
 const AgentLink := preload("res://core/agent_link.gd")
@@ -127,9 +128,10 @@ func rebuild() -> void:
 	t = Themes.get_theme(str(U.dg(ch, "display").get("theme", "obsidian")))
 	_item_spells_sweep()
 	s = Rules.compute(ch)
-	# Keep the background (the costliest part) unless the theme changed.
+	# Keep the background (the costliest part) unless the theme changed, and a picture's download
+	# from D&D Beyond under way (_picture_from_ddb).
 	for c in get_children():
-		if c != _bg or _bg_theme != t.id:
+		if (c != _bg or _bg_theme != t.id) and c != ddb_fetch:
 			c.queue_free()
 	# The level-up pop-up's check (_level_check), each second; made again with each rebuild.
 	var lt := Timer.new()
@@ -1019,6 +1021,10 @@ func _conc_roll(hits: Array, bonus: int) -> void:
 # a time. With no picture yet, only the "Add a picture" pill by the name (the phone's photos, as
 # before) and no badge: a gold + beside a gold pill looked the same and did something else. With a
 # picture, the pencil, which opens Portrait at once instead of the whole name menu.
+# The user, 2026-12-20, after #19: "i thought that it would offer a 'refresh from dnd beyond' if it
+# was a linked url, if not, then it would do the file browser". A character brought in by its D&D
+# Beyond link (_linked) gets "From D&D Beyond" first, beside Choose a picture: in the pill's small
+# menu and in Portrait. One not linked (a PDF, made by hand) goes from the pill to the file browser.
 
 func _portrait_frame(size: float) -> Control:
 	var f := K.portrait(str(U.dg(ch, "identity").get("name", "?")), size, t, Portraits.texture(str(ch.get("id", ""))), _frame())
@@ -1032,7 +1038,7 @@ func _portrait_frame(size: float) -> Control:
 		# narrow phone, 2026-12-20). No badge until a picture is set (the UI audit's #19, pick C).
 		var add := K.P({"fill": t.accent, "radius": 9, "border": t.bg.fill, "bw": 1.5}, K.L("Add a picture", t.fb, 11, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [6, 2, 6, 2])
 		add.name = "AddPicture"
-		K.on_tap(add, _choose_picture.bind(null))
+		K.on_tap(add, _add_picture)
 		add.mouse_filter = Control.MOUSE_FILTER_STOP  # after on_tap: not the portrait's tap as well
 		var foot := CenterContainer.new()
 		foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1058,21 +1064,44 @@ func _portrait_frame(size: float) -> Control:
 	holder.add_child(hit)
 	return holder
 
-# The Portrait sheet: a large preview, your own picture, D&D Beyond's, the initials.
-func _portrait_menu() -> void:
+# Brought in by its D&D Beyond link (ui/roster.gd's import): the name menu's "Refresh from D&D
+# Beyond" asks the same (core/refresh.gd can_refresh: its D&D Beyond id; not the sample). A PDF
+# import, or a character made by hand, isn't linked.
+func _linked() -> bool:
+	return Refresh.can_refresh(ch)
+
+# "Add a picture" (no picture yet): linked, a small menu, From D&D Beyond or Choose a picture; not
+# linked, the phone's file browser at once, as before.
+func _add_picture() -> void:
+	if _linked():
+		_portrait_menu(true)
+	else:
+		_choose_picture(null)
+
+# The Portrait sheet: a large preview, your own picture, D&D Beyond's, the initials. Adding (the
+# pill's, for a linked character): only the two ways to get a picture.
+func _portrait_menu(adding := false) -> void:
 	var v := K.VB(10)
-	v.add_child(K.L("Portrait", t.fh, 20, t.text))
+	v.add_child(K.L("Add a picture" if adding else "Portrait", t.fh, 20, t.text))
 	var holder := _sheet(v)
-	v.add_child(K.center(_big_portrait()))
+	holder.name = "PictureMenu"
+	if not adding:
+		v.add_child(K.center(_big_portrait()))
 	var mode := str(U.dg(ch, "display").get("portrait", ""))
-	var rows := [["Choose a picture", "From your phone's photos or files", true, _choose_picture.bind(holder)]]
-	if U.truthy(U.dg(ch, "identity").get("avatarUrl")):
-		rows.append(["Use D&D Beyond's picture", "The one on the character's D&D Beyond sheet", mode in ["own", "initials"], _portrait_mode.bind("", holder)])
-	rows.append(["Use the initials", "No picture", mode != "initials", _portrait_mode.bind("initials", holder)])
+	var rows := []
+	# Linked: always on, even when D&D Beyond's is the picture now (it may have changed there, or
+	# its download failed). The old picture stays until the new one has come (_picture_from_ddb).
+	if _linked():
+		rows.append(["From D&D Beyond", "Downloads the picture on the character's D&D Beyond sheet", true, _picture_from_ddb.bind(holder)])
+	rows.append(["Choose a picture", "From your phone's photos or files", true, _choose_picture.bind(holder)])
+	if not adding:
+		if not _linked() and U.truthy(U.dg(ch, "identity").get("avatarUrl")):  # the sample: no D&D Beyond id
+			rows.append(["Use D&D Beyond's picture", "The one on the character's D&D Beyond sheet", mode in ["own", "initials"], _portrait_mode.bind("", holder)])
+		rows.append(["Use the initials", "No picture", mode != "initials", _portrait_mode.bind("initials", holder)])
 	# The agent offers a picture with its set_portrait tool (core/agent_tools.gd), Yes or No in Ask:
 	# the row opens Ask with a first line typed, only when an agent is set up (#19, pick C; it was a
 	# greyed "Coming with the agent link"). A DM's profile has no portrait tool.
-	if AgentLink.set_up() and not load("res://core/table_net.gd").is_dm_profile(ch):
+	if not adding and AgentLink.set_up() and not load("res://core/table_net.gd").is_dm_profile(ch):
 		rows.append(["Ask the agent for a portrait", "Opens Ask with the question typed: send it with ↑ (or add to it). It finds one, you say Yes", true, func(): holder.queue_free(); _ask_portrait()])
 	for r in rows:
 		var on: bool = r[2]
@@ -1202,6 +1231,71 @@ func _choose_picture(holder) -> void:
 			_toast("Portrait", "That file isn't a picture the app can read (PNG, JPEG or WebP).", ""))
 	fd.canceled.connect(fd.queue_free)
 	fd.popup_centered_ratio(0.9)
+
+# "From D&D Beyond": the character's D&D Beyond sheet again (core/ddb_fetch.gd, by its id, as the
+# list's Refresh), for the picture that's there now (one added or changed since the import), then
+# that picture through the app's own downloader, as the import does (ui/roster.gd _get_portrait).
+# The old picture stays until the new one is saved: offline, or with no picture there, nothing
+# changes and a toast says so. Only the picture: the rest of the sheet is the list's Refresh.
+var ddb_fetch: Node = null  # core/ddb_fetch.gd, made on first use, kept through redraws; a check puts its own
+var _ddb_busy := false
+var _ddb_url := ""  # the picture on its way from D&D Beyond, or ""
+
+func _picture_from_ddb(holder) -> void:
+	if holder is Node and is_instance_valid(holder):
+		holder.queue_free()
+	if _ddb_busy:
+		return
+	if not is_instance_valid(ddb_fetch):
+		ddb_fetch = DdbFetch.new()
+	if ddb_fetch.get_parent() == null:
+		add_child(ddb_fetch)
+	if not ddb_fetch.finished.is_connected(_ddb_came):
+		ddb_fetch.finished.connect(_ddb_came)
+	_ddb_busy = true
+	_toast("Portrait", "Getting the picture from D&D Beyond…", "", 30.0)
+	var sid = U.dg(ch, "meta").get("sourceId")  # a saved file reads it back as a float
+	ddb_fetch.fetch(str(int(sid)) if (sid is float or sid is int) else str(sid))
+
+func _ddb_came(character: Dictionary, err: String) -> void:
+	if err != "":
+		_ddb_busy = false
+		_toast("Portrait", "%s Your picture stays as it was." % err, "", 6.0)
+		return
+	var url = U.dg(character, "identity").get("avatarUrl")
+	_ddb_url = str(url) if U.truthy(url) else ""
+	if not _ddb_url.begins_with("https://"):  # the downloader takes only https
+		_ddb_busy = false
+		_ddb_url = ""
+		var first := str(U.dg(ch, "identity").get("name", "")).split(" ")[0]
+		_toast("Portrait", "There's no picture on %s's D&D Beyond sheet. Your picture stays as it was." % first, "", 6.0)
+		return
+	var dl := Portraits.downloads(get_tree())
+	if not dl.finished.is_connected(_ddb_pic_came):
+		dl.finished.connect(_ddb_pic_came)  # a method: it lets go when the sheet goes
+	dl.fetch(str(ch.get("id", "")), _ddb_url)
+
+func _ddb_pic_came(id: String, ok: bool) -> void:
+	if id != str(ch.get("id", "")) or _ddb_url == "":
+		return
+	var url := _ddb_url
+	_ddb_url = ""
+	_ddb_busy = false
+	if not ok:
+		_toast("Portrait", "Couldn't download the picture from D&D Beyond. Check the internet connection and try again. Your picture stays as it was.", "", 6.0)
+		return
+	if ch.get("identity") is Dictionary:
+		ch.identity["avatarUrl"] = url  # the list's Refresh then sees no new link: no second download
+	_set_display("portrait", "")
+	# Saved; redrawn unless something is open over the sheet, which a redraw would close (as
+	# _portrait_came): then with the next redraw.
+	var br = load("res://ui/back_rule.gd")
+	if br.top(get_tree(), self) == null and not br.modal_up(get_tree()):
+		_changed()
+	else:
+		_changed_quiet()
+		play_changed.emit()
+	_toast("Portrait", "The picture from D&D Beyond is on.", "")
 
 # "School of Evocation" → "Evocation", so the header line keeps the rules year on a phone.
 # The header's line in full (the user's pick D): the rules, the species, each class with its
