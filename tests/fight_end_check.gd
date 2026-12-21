@@ -549,6 +549,10 @@ func _run() -> void:
 		# Two up: "Tap who you're attacking", a tap on Goblin 3 aims and opens it.
 		var g3: Dictionary = mv._tokens()[mv._token_index("g3")]
 		g3["hp"] = 7
+		# …and in the fight (the DM's Add to the fight): the list has only those in mine.
+		var g3e := Fight.entry_for(g3, net.device_id())
+		g3e.init = 1
+		net.fight.list.append(g3e)
 		me5["target"] = ""
 		ui5._attack_from_strip()
 		await frames(3)

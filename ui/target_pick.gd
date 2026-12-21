@@ -195,10 +195,16 @@ static func can_reach(tree: SceneTree, target_id: String, reach_ft: int) -> bool
 # asked again for the same two (told).
 static var _told := {}
 
-# Those fighting in another room's fight than my token's (the party split): never beside me for this.
-static func _away(tree: SceneTree, me: Dictionary) -> Dictionary:
+# Who my token is fighting with (core/table_net.gd fight_mates): {} when it's in no fight.
+static func _mates(tree: SceneTree, me: Dictionary) -> Dictionary:
 	var net = tree.root.get_node_or_null("TableNet") if tree != null else null
-	return net.elsewhere_ids(str(me.get("id", ""))) if net != null and net.has_method("elsewhere_ids") else {}
+	return net.fight_mates(str(me.get("id", ""))) if net != null and net.has_method("fight_mates") else {}
+
+# Not one I'm fighting: my token's in a fight and they aren't in it. That's another room's fight (the
+# party split), and those in no fight at all (the user's test, 2026-12-20: Bee's "Who are you
+# attacking?" listed every bandit on the map, the ones in other rooms behind the fog too).
+static func _left_out(mates: Dictionary, id: String) -> bool:
+	return not mates.is_empty() and not mates.has(id)
 
 static func threat_near(tree: SceneTree, target_id: String) -> Dictionary:
 	var f := table_toks(tree)
@@ -206,11 +212,11 @@ static func threat_near(tree: SceneTree, target_id: String) -> Dictionary:
 		return {}
 	var me: Dictionary = f.toks[f.mine]
 	var walls := walls_of(f)
-	var away := _away(tree, me)
+	var mates := _mates(tree, me)
 	var best := {}
 	var best_d := 2
 	for tk in f.toks:
-		if not (tk is Dictionary) or not _monster(tk) or str(tk.get("id", "")) == "" or away.has(str(tk.get("id", ""))):
+		if not (tk is Dictionary) or not _monster(tk) or str(tk.get("id", "")) == "" or _left_out(mates, str(tk.get("id", ""))):
 			continue
 		if tk.has("hp") and int(tk.hp) <= 0:
 			continue
@@ -234,10 +240,10 @@ static func beside_count(tree: SceneTree) -> int:
 		return 0
 	var me: Dictionary = f.toks[f.mine]
 	var walls := walls_of(f)
-	var away := _away(tree, me)
+	var mates := _mates(tree, me)
 	var n := 0
 	for tk in f.toks:
-		if tk is Dictionary and _monster(tk) and str(tk.get("id", "")) != "" and not away.has(str(tk.get("id", ""))) and not (tk.has("hp") and int(tk.hp) <= 0) \
+		if tk is Dictionary and _monster(tk) and str(tk.get("id", "")) != "" and not _left_out(mates, str(tk.get("id", ""))) and not (tk.has("hp") and int(tk.hp) <= 0) \
 				and gap(me, tk) <= 1 and not walled(walls, me, tk):
 			n += 1
 	return n
@@ -264,9 +270,10 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
 	_find(tree)
 	_from = from_id
-	# Monsters in another fight (the party split) aren't in the list: mine, or the weapon's.
+	# Only those in my fight (mine, or the weapon's caster's), when I'm in one: not another room's
+	# (the party split), nor those in none (_left_out).
 	var who := str(_toks[_mine].get("id", "")) if _mine >= 0 else from_id
-	var away: Dictionary = _net.elsewhere_ids(who) if _net != null and _net.has_method("elsewhere_ids") else {}
+	var mates: Dictionary = _net.fight_mates(who) if _net != null and _net.has_method("fight_mates") else {}
 	if from_id != "":
 		_mine = -1
 		for k in _toks.size():
@@ -281,8 +288,10 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	var rows := []
 	for i in _toks.size():
 		var tk: Dictionary = _toks[i]
-		if not _monster(tk) or str(tk.get("id", "")) == "" or (tk.has("hp") and int(tk.hp) <= 0) or away.has(str(tk.id)):
+		if not _monster(tk) or str(tk.get("id", "")) == "" or (tk.has("hp") and int(tk.hp) <= 0) or _left_out(mates, str(tk.id)):
 			continue
+		if _map != null and _map.has_method("fog_hides_id") and _map.fog_hides_id(str(tk.id)):
+			continue  # not drawn on my map (under the fog, or in the dark): not in the list either
 		if _picked.any(func(x): return str(x.get("id", "")) == str(tk.id)):
 			continue  # ask_more: picked already
 		rows.append({"tk": tk, "i": i, "far": gap(me, tk), "walled": from_id == "" and walled(walls, me, tk, reach_ft > 10)})
@@ -332,7 +341,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 			list.add_child(_row(row, reach, cur, most))
 			greyed = greyed or int(row.far) > most
 	if rows.is_empty():
-		list.add_child(K.L("No other monsters on the map." if _picked.size() else "No monsters on the map.", t.fb, 13, t.text2))
+		list.add_child(K.L(("No other monsters in your fight." if _picked.size() else "No monsters in your fight.") if not mates.is_empty() else ("No other monsters on the map." if _picked.size() else "No monsters on the map."), t.fb, 13, t.text2))
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	K.slim_scrollbar(sc, t)

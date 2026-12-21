@@ -11,6 +11,7 @@ extends SceneTree
 
 const DmHome := preload("res://ui/dm_home.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
+const DmCard := preload("res://ui/dm_card.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Fight := preload("res://core/fight.gd")
 
@@ -217,6 +218,36 @@ func _run() -> void:
 	ok("melee and ranged look different: the Shortsword's row a sword (melee), the Longbow's a bow (ranged)", sword != null and str(sword.name) == "Attack_melee" and bow != null and str(bow.name) == "Attack_ranged"
 		and "melee" in _labels(sword) and "ranged" in _labels(bow), [sword.name if sword else null, bow.name if bow else null])
 
+	# The DM's slip (the user, 2026-12-20: "roll to attack without choosing a player ... i have done
+	# it at least 5 times today"): never picked (nobody in reach at its turn's start), Roll is the
+	# reminder, not a roll.
+	rusk["target"] = ""
+	tu.mark_dirty()
+	mv._show_token_bar()
+	await _frames(6)
+	var roll0 := _chip_in_row(tu._turn_box, "Shortsword", "Roll")
+	var had_roll0: bool = roll0 != null  # (the row is built again after the tap)
+	if had_roll0:
+		_tap(roll0)
+	await _frames(6)
+	ok("nobody picked: Roll says \"choose a target from the tokens in the turn order list\", and doesn't roll", had_roll0 and str(rusk.get("target", "")) == ""
+		and str(net.alert.get("text", "")) == DmCard.NO_TARGET_TURN and tu._turn_box.find_child("RollResult", true, false) == null and _count(tu) == "Attack 1 of 2",
+		[had_roll0, rusk.get("target"), net.alert, _count(tu)])
+	net.dismiss()
+	# Its Nobody face tapped: nobody on purpose (a door, someone with no token), so a roll goes.
+	var sword_a: Dictionary = (Monsters.of(rusk).get("actions", []) as Array).filter(func(x): return str(x.get("name", "")) == "Shortsword")[0]
+	var nobody = tu._turn_box.find_child("Target_Nobody", true, false)
+	var had_nobody: bool = nobody != null
+	if had_nobody:
+		_tap(nobody)
+	await _frames(6)
+	ok("…its Nobody face tapped: nobody on purpose, no reminder", had_nobody and not DmCard.no_target(mv, rusk, sword_a) and net.alert.is_empty(), [had_nobody, net.alert])
+	var mira_again = tu._turn_box.find_child("Target_Mira", true, false)
+	if mira_again != null:
+		_tap(mira_again)
+	await _frames(6)
+	ok("…Mira picked again", str(rusk.get("target", "")) == "mi" and not mv.card_state.s1.get("nobody", false), [rusk.get("target"), mv.card_state.s1])
+
 	# Roll the Shortsword at Mira: its answer under the attacks; one made.
 	var roll := _chip_in_row(tu._turn_box, "Shortsword", "Roll")
 	if roll != null:
@@ -364,11 +395,13 @@ func _run() -> void:
 	ok("Move: next to Holt, and the Shortsword's Roll is back", mv.reaches(rusk, _tok(mv, "ho"), 1) and _chip_in_row(tu._turn_box, "Shortsword", "Roll") != null, [rusk.c, rusk.r, _labels(_row(tu._turn_box, "Shortsword"))])
 
 	# Next round: the target is kept (Holt), and the count starts again.
+	mv.card_state.s1["nobody"] = true  # as if its Nobody face was tapped this turn: gone at its next
 	for i in 6:
 		net.fight_op({"op": "next"})
 		await _frames(6)
 		if str(net.fight.get("cur", "")) == "s1":
 			break
+	ok("its next turn: last turn's Nobody on purpose is gone (a roll with nobody picked reminds again)", not mv.card_state.s1.get("nobody", false), mv.card_state.s1)
 	ok("its next turn: still aiming at Holt (kept), Attack 1 of 2 again", str(net.fight.get("cur", "")) == "s1" and str(rusk.get("target", "")) == "ho" and _count(tu) == "Attack 1 of 2", [net.fight.get("cur"), rusk.get("target"), _count(tu)])
 
 	# The bar: no row to open; the card has its attacks again.
@@ -388,6 +421,23 @@ func _run() -> void:
 	ok("UI audit #1: no Attack menu on the bar", not _labels(tu._tracker).any(func(x): return x.begins_with("Attack ▾") or x.begins_with("Attack ▴")), _labels(tu._tracker))
 	var cml = mv._card_node.find_child("MoveLine", true, false)
 	ok("UI audit #2: the bar's card: its move line, Dash and Disengage", cml != null and "Dash" in _labels(cml) and "Disengage" in _labels(cml), _labels(cml) if cml != null else null)
+	# Nobody picked, on the card: the reminder names where its tokens are there.
+	var keep_aim := str(rusk.get("target", ""))
+	rusk["target"] = ""
+	mv._show_token_bar()
+	await _frames(6)
+	var croll0 := _chip_in_row(mv._card_node, "Shortsword", "Roll")
+	var had_croll0: bool = croll0 != null
+	if had_croll0:
+		_tap(croll0)
+	await _frames(6)
+	ok("the bar's card, nobody picked: Roll says \"choose a target from the tokens under Attacking\", and doesn't roll", had_croll0
+		and str(net.alert.get("text", "")) == DmCard.NO_TARGET_CARD and mv._card_node.find_child("RollResult", true, false) == null, [had_croll0, net.alert])
+	net.dismiss()
+	rusk["target"] = keep_aim
+	mv._show_token_bar()
+	await _frames(6)
+	cchips = mv._card_node.find_child("TargetChips", true, false)  # the card was built again
 	var mi_chip = cchips.get_node_or_null("Target_Mira") if cchips != null else null
 	if mi_chip != null:
 		_tap(mi_chip)

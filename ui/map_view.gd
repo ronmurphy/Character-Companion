@@ -6150,6 +6150,7 @@ func _monster_turn(net) -> void:
 			_show_token_bar()
 			_canvas.queue_redraw()
 			var st := DmCard._state(self, toks[i])
+			st.erase("nobody")  # last turn's Nobody on purpose: this turn's roll asks again (DmCard.no_target)
 			# Nobody to ask about with no players on the map (the DM alone, setting up).
 			var players := toks.any(func(x): return x.get("me", false) or str(x.get("owner", "")) != "")
 			# Nobody picked yet: the nearest player in its reach, if there's one (the user's pick B,

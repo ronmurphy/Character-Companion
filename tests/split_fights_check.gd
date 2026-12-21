@@ -283,6 +283,14 @@ func _initialize() -> void:
 	root.add_child(one)
 	ok("one fight, the others in none: the wolf's faces are Bram only", has.call(one, "Bram") and not has.call(one, "Eri") and not has.call(one, "Jenna"))
 	one.free()
+	# …and Bram's "Who are you attacking?": the wolf, not the bandit or the goblin, in no fight now
+	# (the user's test, 2026-12-20: Bee's list had every bandit on the map).
+	toks[3].owner = me
+	var tp1 = load("res://ui/target_pick.gd").new()
+	var tp1_ok: bool = tp1.setup(self, mv.t, "Longsword", 5)
+	ok("one fight: Bram's Who are you attacking? is the wolf only, not those in no fight", tp1_ok and _said(tp1, "Wolf") and not _said(tp1, "Bandit") and not _said(tp1, "Goblin"))
+	tp1.free()
+	toks[3].owner = "devB"
 	net.fight = keep_run
 	net.held = one_held
 

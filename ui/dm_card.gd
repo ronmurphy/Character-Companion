@@ -584,6 +584,8 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			state.lit["move"] = int(near.left)
 	var plain_roll: bool = away.is_empty() and ammo_n != 0  # out of reach or out of arrows: "Roll anyway"
 	btns.add_child(K.center_v(mv._chip(K.L("Roll" if plain_roll else "Roll anyway", t.fb, 13, t.bg.fill2 if plain_roll else t.accent), func():
+			if no_target(mv, tk, a):
+				return
 			anyway.call()
 			var near: Dictionary = await _close_in(mv, tk, a, state, int(lit.get("move", -1)))
 			walk_lit.call(near)
@@ -597,6 +599,8 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			state.typing = -1
 			mv._show_token_bar(), plain_roll)))
 	btns.add_child(K.center_v(mv._chip(K.L("I rolled", t.fb, 13, t.accent), func():
+			if no_target(mv, tk, a):
+				return
 			anyway.call()
 			var near: Dictionary = await _close_in(mv, tk, a, state, int(lit.get("move", -1)))
 			walk_lit.call(near)
@@ -990,15 +994,17 @@ static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 	var cost := Monsters.leg_cost(a)
 	var nm := str(tk.get("name", "It"))
 	var lines := []
+	# Pounce's "makes one Rend attack": its Rend, rolled; "one Claw or Tail attack": the DM picks above.
+	var atts := Monsters.leg_attacks(st, a)
+	var att: Dictionary = a if (a.has("hit") or a.has("dmg")) else (atts[0] if atts.size() == 1 else {})
+	if not att.is_empty() and no_target(mv, tk, att):
+		return  # nobody picked: the reminder, and the legendary action isn't spent
 	if net != null and not e.is_empty():
 		var left := Monsters.leg_left(st, int(e.get("leg", 0)), tk.get("lair", false) == true)
 		net.fight_op({"op": "leg", "id": str(tk.get("id", "")), "k": "use", "n": cost, "name": str(a.name), "once": Monsters.leg_once(a)})
 		lines.append(["%s: %s, a legendary action · %d of %d left till its turn" % [nm, str(a.name), maxi(0, int(left[0]) - cost), int(left[1])], 13, t.text2])
 	else:
 		lines.append(["%s: %s, a legendary action" % [nm, str(a.name)], 13, t.text2])
-	# Pounce's "makes one Rend attack": its Rend, rolled; "one Claw or Tail attack": the DM picks above.
-	var atts := Monsters.leg_attacks(st, a)
-	var att: Dictionary = a if (a.has("hit") or a.has("dmg")) else (atts[0] if atts.size() == 1 else {})
 	if not att.is_empty():
 		if att != a:
 			lines.append([leg_short(st, a), 13, t.text2])
@@ -1646,6 +1652,26 @@ static func _target_hp(mv, tk: Dictionary, state: Dictionary) -> Array:
 				return [int(x.get("hp", x.hp_max)), int(x.hp_max)]
 	var ti := target_info(mv, state)
 	return [int(ti.get("hp", 0)), int(ti.get("hp_max", 0))]
+
+# A roll to hit with nobody picked (the user, 2026-12-20: "it is easy for the DM to have the turn order
+# card open, click a enemy combatant ... then roll to attack without choosing a player"; their own
+# slip, five times that day): the reminder, and no roll. True when it stops one. A target kept from
+# the round before counts, and so does its Nobody face tapped this turn (aim_at); nobody there to pick
+# (no player in its fight), a save's area (no roll to hit) or no table: it rolls, as before.
+const NO_TARGET_TURN := "Please choose a target from the tokens in the turn order list."
+const NO_TARGET_CARD := "Please choose a target from the tokens under Attacking."
+
+static func no_target(mv, tk: Dictionary, a: Dictionary) -> bool:
+	if not a.has("hit") or not mv.is_inside_tree():
+		return false
+	var net = TableNet.running(mv.get_tree())
+	var i: int = mv._token_index(str(tk.get("id", "")))
+	var live: Dictionary = mv._tokens()[i] if i >= 0 else tk  # the token now (its aim may be newer than this row)
+	var st := _state(mv, live)
+	if net == null or str(st.target) != "" or st.get("nobody", false) or targets_for(mv, live).is_empty():
+		return false
+	net.say("turn", NO_TARGET_TURN if turn_shown(mv, live) else NO_TARGET_CARD, 5.0)
+	return true
 
 static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}) -> Array:
 	var t: Dictionary = mv.t
@@ -2330,6 +2356,11 @@ static func aim_at(mv, id: String, at: String, after := Callable()) -> void:
 	var i: int = mv._token_index(id)
 	if i < 0:
 		return
+	# Its Nobody face is nobody on purpose (a door, someone with no token): its roll then goes at
+	# nobody, with no reminder (no_target), till its next turn (map_view's turn start clears it).
+	if not mv.card_state.has(id):
+		mv.card_state[id] = {"target": "", "lines": [], "typing": -1}
+	mv.card_state[id]["nobody"] = at == ""
 	mv.aim(i, mv._token_index(at))
 	if mv._sel == i:
 		mv._show_token_bar()

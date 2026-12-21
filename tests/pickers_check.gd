@@ -119,9 +119,12 @@ func _run() -> void:
 	eq("and Back is the app's again", quit_on_go_back, true)
 
 	# 2. Who are you attacking (in a fight, my turn): Back cancels; the pegboard under it stays.
-	var f := Fight.start([{"id": "me", "name": "Gwark da Nasty", "owner": net.device_id()}, {"id": "g1", "name": "Goblin", "art": "goblin"}], net.device_id())
+	# The three goblins in the fight (the list has only those in my fight: the user's test, 2026-12-20).
+	var f := Fight.start([{"id": "me", "name": "Gwark da Nasty", "owner": net.device_id()}, {"id": "g1", "name": "Goblin", "art": "goblin"},
+		{"id": "g2", "name": "Goblin 2", "art": "goblin"}, {"id": "g3", "name": "Goblin 3", "art": "goblin"}], net.device_id())
 	Fight.set_init(f, "me", 18, 14)
-	Fight.set_init(f, "g1", 1, 1)
+	for gid in ["g1", "g2", "g3"]:
+		Fight.set_init(f, gid, 1, 1)
 	Fight.next(f)
 	net.fight = f
 	net.turn = {}
