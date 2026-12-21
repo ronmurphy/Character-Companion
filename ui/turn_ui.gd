@@ -1291,7 +1291,10 @@ func _turn_strip(narrow: bool) -> Control:
 	elif used == 0 and tu.get("action", false):
 		act_sub = K.L(", ".join(others) if others.size() else "Used", t.fb, 15, t.text2)
 	else:
-		act_sub = K.HB(6, [K.L("%d attack%s" % [attacks, "" if attacks == 1 else "s"], t.fb, 15, t.text), K.center_v(K.pips(attacks, attacks - mini(used, attacks), t.accent, Color(t.text2, 0.5), 5.0))])
+		# The dots are the Attack action's swings (core/table_net.gd main_swings): Haste's attack and a
+		# bonus action's strikes aren't, so they take none (they emptied a dot the turn lock still
+		# called "1 attack left"; the user's report on those words, 2026-12-20).
+		act_sub = K.HB(6, [K.L("%d attack%s" % [attacks, "" if attacks == 1 else "s"], t.fb, 15, t.text), K.center_v(K.pips(attacks, attacks - mini(net.main_swings(tu), attacks), t.accent, Color(t.text2, 0.5), 5.0))])
 	# Used up: no swing left (Haste's and the DM's extra ones count; Antigravity's review, 2026-12-16)
 	# or the turn's actions all taken by something else.
 	var extra: int = net.more_attacks() + net.own_more() + (1 if tu.get("hasteAtk", false) else 0) + int(tu.get("flurry", 0))
