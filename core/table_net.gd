@@ -2680,7 +2680,17 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 			# A whole action left: not taken by the Attack action (begun or done), a cantrip or
 			# another action (Antigravity's review, 2026-12-16: with Action Surge, both actions on
 			# attacks and then Dash made three). Haste's one weapon attack is its own action.
-			if ceili(float(main_swings(tu)) / per_action()) + other_acts(tu) >= (2 if surge else 1):
+			var k := per_action()
+			var main := main_swings(tu)
+			if ceili(float(main) / k) + other_acts(tu) >= (2 if surge else 1):
+				# The Attack action under way, with swings of it left (Extra Attack's second): that's what
+				# took the action, and those swings are still to come (the user's test, 2026-12-20: "Your
+				# action is used." with an attack left). Counted as the Action tile's dots count: the
+				# Attack action's own, not Haste's or the DM's extra one.
+				var left := (k - main % k) if main % k != 0 and ceili(float(main) / k) <= attack_acts(tu) else 0
+				if left > 0:
+					var lw := "%d attack%s left" % [left, "" if left == 1 else "s"]
+					return ("Both your actions are taken: the Attack action has %s." % lw) if surge else "Your action is the Attack action: %s." % lw
 				return "Your actions are used." if surge else "Your action is used."
 		"bonus":
 			if tu.get("bonus", false):

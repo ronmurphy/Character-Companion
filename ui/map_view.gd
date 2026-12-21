@@ -5230,8 +5230,9 @@ func _attack_chip(tk: Dictionary) -> Control:
 # The turn strip's Attack › with nobody targeted (ui/turn_ui.gd _attack_from_strip, the UI audit #5:
 # the user's idea, 2026-12-09, "a attack button when in combat > choose / tap a map enemy … then
 # show the attack or spell options"): words on the map, "Tap who you're attacking", with From a list
-# (list(): Attack with…, which asks who); a tap on someone aims at them, then then() (Attack with…
-# aimed). One monster only: aimed at it straight away. False with nobody here to attack.
+# (list(): "Who are you attacking?" at once, then Attack with… aimed; the user's test, 2026-12-20: it
+# opened Attack with… first); a tap on someone aims at them, then then() (Attack with… aimed). One
+# monster only: aimed at it straight away. False with nobody here to attack.
 var _pick_who := {}
 func ask_who_on_map(then: Callable, list: Callable) -> bool:
 	var mine := _my_token()
