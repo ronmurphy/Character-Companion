@@ -1208,6 +1208,7 @@ func _portrait_mode(mode: String, holder: Control) -> void:
 		# and never came (the user, 2026-12-20). Now as From D&D Beyond: the app's own downloader,
 		# the old picture kept until the new one is saved; _ddb_pic_came sets it or says why not.
 		if _ddb_busy:
+			_toast("Portrait", "Still getting the picture…", "")
 			return
 		var url := str(U.dg(ch, "identity").get("avatarUrl", ""))
 		if not url.begins_with("https://"):  # the downloader takes only https
@@ -1252,6 +1253,7 @@ func _picture_from_ddb(holder) -> void:
 	if holder is Node and is_instance_valid(holder):
 		holder.queue_free()
 	if _ddb_busy:
+		_toast("Portrait", "Still getting the picture…", "")
 		return
 	if not is_instance_valid(ddb_fetch):
 		ddb_fetch = DdbFetch.new()
@@ -1285,6 +1287,7 @@ func _ddb_came(character: Dictionary, err: String) -> void:
 func _ddb_download(url: String) -> void:
 	_ddb_busy = true
 	_ddb_url = url
+	Portraits.ddb_then(str(ch.get("id", "")), url, storage)  # set where it lands: this sheet may be closed by then
 	var dl := Portraits.downloads(get_tree())
 	if not dl.finished.is_connected(_ddb_pic_came):
 		dl.finished.connect(_ddb_pic_came)  # a method: it lets go when the sheet goes
@@ -1299,9 +1302,7 @@ func _ddb_pic_came(id: String, ok: bool) -> void:
 	if not ok:
 		_toast("Portrait", "Couldn't download the picture from D&D Beyond. Check the internet connection and try again. Your picture stays as it was.", "", 6.0)
 		return
-	if ch.get("identity") is Dictionary:
-		ch.identity["avatarUrl"] = url  # the list's Refresh then sees no new link: no second download
-	_set_display("portrait", "")
+	Portraits.mark_ddb(ch, url)  # the downloader did too (ddb_picture_on); a check's fake one doesn't
 	# Saved; redrawn unless something is open over the sheet, which a redraw would close (as
 	# _portrait_came): then with the next redraw.
 	var br = load("res://ui/back_rule.gd")
@@ -1311,6 +1312,13 @@ func _ddb_pic_came(id: String, ok: bool) -> void:
 		_changed_quiet()
 		play_changed.emit()
 	_toast("Portrait", "The picture from D&D Beyond is on.", "")
+
+# The picture from D&D Beyond landed (core/portraits.gd _ddb_on, which saved it in the file): this
+# sheet's copy says so too, or its next save would write the old "own" or "initials" back. The
+# redraw is _portrait_came's.
+func ddb_picture_on(id: String, url: String) -> void:
+	if id == str(ch.get("id", "")):
+		Portraits.mark_ddb(ch, url)
 
 # "School of Evocation" → "Evocation", so the header line keeps the rules year on a phone.
 # The header's line in full (the user's pick D): the rules, the species, each class with its

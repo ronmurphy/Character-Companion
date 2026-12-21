@@ -116,8 +116,43 @@ func _on_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArr
 	_finish(result == HTTPRequest.RESULT_SUCCESS and code == 200 and save_bytes(_queue[0][0], body))
 
 func _finish(ok: bool) -> void:
-	var id: String = _queue.pop_front()[0]
+	var q: Array = _queue.pop_front()
+	var id: String = q[0]
+	var then = _then.get(id)
+	if then != null and sized_url(then.url) == q[1]:  # not another download for the same character
+		_then.erase(id)
+		if ok:
+			_ddb_on(id, then.url, then.store)
 	if ok:
 		load("res://core/backup.gd").pic_came(id)  # the copy for after an uninstall gets it too
 	finished.emit(id, ok)
 	_next()
+
+# What a sheet's "From D&D Beyond" or "Use D&D Beyond's picture" (ui/sheet.gd _ddb_download) is
+# for, besides the picture: id → {url, store}. When it lands, D&D Beyond's is the picture, set
+# here and not by the sheet, which may be gone by then: closed before it came, the picture landed
+# and the file still said "own" or "initials" (2026-12-20).
+static var _then := {}
+
+static func ddb_then(id: String, url: String, store) -> void:
+	_then[id] = {"url": url, "store": store}
+
+# D&D Beyond's picture is the one: its link kept (the list's Refresh then sees no new link: no
+# second download), and not the player's own or the initials.
+static func mark_ddb(ch: Dictionary, url: String) -> void:
+	if ch.get("identity") is Dictionary:
+		ch.identity["avatarUrl"] = url
+	if not (ch.get("display") is Dictionary):
+		ch["display"] = {}
+	ch.display["portrait"] = ""
+
+# In the character's file, and on every sheet open on it (ui/sheet.gd ddb_picture_on), whose next
+# save would write the old choice back: one opened again before it came, or the same character
+# shown again after the screen turned.
+func _ddb_on(id: String, url: String, store) -> void:
+	var c = store.get_character(id) if store != null else null
+	if c is Dictionary:
+		mark_ddb(c, url)
+		store.save(c)
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "ddb_picture_on", id, url)
