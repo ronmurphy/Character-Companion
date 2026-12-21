@@ -380,6 +380,7 @@ func center_me() -> void:
 # as fits beside the column); a zoomed-in one keeps its zoom and what was in the middle. Not for a
 # card opened outside a fight: the map would slide at every tap on a token.
 var _note_col := Rect2()  # the column when the map's note was last placed clear of it
+var _note_float := []  # ...and what floated over the map then (_floating_parts)
 var _col_was := Rect2()  # the fight's column, across only, when last looked at
 var _col_for := Vector2.ZERO  # ...at this size (a resize has its own fit)
 var _glide: Tween
@@ -388,10 +389,12 @@ func _follow_column() -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	var fight: bool = net != null and net.in_fight()
 	var cr := column_rect()
-	if cr != _note_col:
+	var fl := _floating_parts()
+	if cr != _note_col or fl != _note_float:
 		_note_col = cr
+		_note_float = fl
 		if is_instance_valid(_note_node):
-			_place_note(_note_node)  # a note over the map: clear of the column again
+			_place_note(_note_node)  # a note over the map: clear of the column again, and of what floats
 	if not fight:
 		_peek_card()
 	var col := column_rect() if fight else Rect2()
@@ -1851,7 +1854,8 @@ func map_note(text: String, undo := Callable(), secs := 10.0, label := "Undo") -
 
 # Over the map, clear of a floating sheet, the DM's rail and column, and below the fight's turn bar.
 # Again when the column widens or narrows (a card beside the list): it was left behind the card
-# (the render, 2026-12-19: the first-time hint under the card).
+# (the render, 2026-12-19: the first-time hint under the card). Clear of a turn order or card popped
+# out of the column too (_note_clear).
 func _place_note(card: Control) -> void:
 	var y := 56 * K.S
 	var span := free_span(Vector2(y, y + 60 * K.S))
@@ -1861,9 +1865,57 @@ func _place_note(card: Control) -> void:
 		var low: float = load("res://ui/turn_ui.gd").top_clear(get_tree(), Rect2(global_position + Vector2(x, y), Vector2(w, 60 * K.S)))
 		if low > -INF:
 			y = maxf(y, low - global_position.y + 8 * K.S)
-	card.custom_minimum_size.x = w
-	card.size.x = w
-	card.position = Vector2(x, y)
+	var at := _note_clear(Rect2(x, y, w, 60 * K.S), span)
+	card.custom_minimum_size.x = at.size.x
+	card.size.x = at.size.x
+	card.position = at.position
+
+# What floats over the DM's map, popped out of the column (local): the turn order, the card.
+func _floating_parts() -> Array:
+	var out := []
+	if not is_inside_tree() or not dock_ok():
+		return out
+	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+		if tu.has_method("float_rect"):
+			var r: Rect2 = tu.float_rect()
+			if r.size.x > 0:
+				out.append(Rect2(r.position - global_position, r.size))
+	if card_shown() and _card_float:
+		var cr := _card_node.get_global_rect()
+		out.append(Rect2(cr.position - global_position, cr.size))
+	return out
+
+# The note's rect (local) moved clear of what floats over the map (2026-12-20, after the popped-out
+# turn order moved beside the column: a note's right end and its Undo went under the list).
+# Only the note: free_span leaves them out, so the bars and the 3D view's focus keep the whole span.
+# Where it isn't over one it stays; else beside them, in the widest stretch of the span they leave
+# (narrower if it must); none 200 wide (a narrow window): under them.
+func _note_clear(want: Rect2, span: Vector2) -> Rect2:
+	var gap := 8 * K.S
+	var parts := _floating_parts().filter(func(r: Rect2): return r.position.y < want.end.y and r.end.y > want.position.y)
+	if not parts.any(func(r: Rect2): return r.intersects(want)):
+		return want
+	var free := [span]
+	for r in parts:
+		var cut := []
+		for s in free:
+			if r.position.x - gap > s.x:
+				cut.append(Vector2(s.x, minf(s.y, r.position.x - gap)))
+			if r.end.x + gap < s.y:
+				cut.append(Vector2(maxf(s.x, r.end.x + gap), s.y))
+		free = cut
+	var best := Vector2.ZERO
+	for s in free:
+		if s.y - s.x > best.y - best.x:
+			best = s
+	if best.y - best.x >= 200 * K.S:
+		var w := minf(best.y - best.x - 24 * K.S, 520 * K.S)
+		return Rect2(best.x + (best.y - best.x - w) / 2.0, want.position.y, w, want.size.y)
+	var y := want.position.y
+	for r in parts:
+		if r.intersects(want):
+			y = maxf(y, r.end.y + gap)
+	return Rect2(want.position.x, y, want.size.x, want.size.y)
 
 # Your turn: the squares you can still reach glow (the user's table: a diagonal step is one
 # square). Blue walking, paler flying. Walls aren't known: the glow is a guide.
