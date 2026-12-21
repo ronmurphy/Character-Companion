@@ -1571,16 +1571,16 @@ func _action_list() -> void:
 		_close_pop()
 		if what == "Dodge":
 			get_tree().call_group("cc_sheets", "outside_hit", 0)  # its chip on the sheet's status row
-	flow.add_child(_dim(_chip("Attack ›", _attack_from_strip, true, 14), "attack"))
-	flow.add_child(_dim(_chip("Cast a spell ›", _spell_list.bind("action"), true, 14), "cast"))
+	flow.add_child(_dim("Attack ›", _attack_from_strip, "attack", true))
+	flow.add_child(_dim("Cast a spell ›", _spell_list.bind("action"), "cast", true))
 	_grapple_chips(flow)
 	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search"]:
 		if a == "Help" and net.in_fight() and not net.my_entry().is_empty():
-			flow.add_child(_dim(_chip("Help ›", _help_list, false, 14), "action"))  # an ally's advantage
+			flow.add_child(_dim("Help ›", _help_list, "action"))  # an ally's advantage
 			continue
-		flow.add_child(_dim(_chip(a, mark.bind("action", a), false, 14), "action"))
+		flow.add_child(_dim(a, mark.bind("action", a), "action"))
 	if net.in_fight() and not _downed().is_empty():
-		flow.add_child(_dim(_chip("Stabilize ›", _stable_list, false, 14), "action"))  # someone's down
+		flow.add_child(_dim("Stabilize ›", _stable_list, "action"))  # someone's down
 	var why_a: String = net.act_block("attack")
 	if why_a != "" and net.act_block("action") != "":
 		body.append(K.L(why_a, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -2974,9 +2974,32 @@ func attack_now() -> void:
 # held upright): Attack with… at once, as before (an attack in it asks who).
 func _attack_from_strip() -> void:
 	if net != null and net.my_target().is_empty() and _on_map and _map != null and is_instance_valid(_map) \
-			and _map.has_method("ask_who_on_map") and _map.ask_who_on_map(attack_now, _attack_list):
+			and _map.has_method("ask_who_on_map") and _map.ask_who_on_map(attack_now, _attack_who_list):
 		return
 	_attack_list()
+
+# "From a list" under the map's "Tap who you're attacking" (the user's test, 2026-12-20: "tapping
+# 'from a list' should directly show the list, keeping the attack that was clicked prior"). It
+# opened Attack with… instead, as if Attack › hadn't been tapped, and only a weapon's tap there
+# asked who. Now "Who are you attacking?" at once, then Attack with… aimed at the one picked, as a
+# tap on the map does; a weapon tapped there rolls at them with no second question when they're in
+# its reach (ui/sheet.gd _aim_first), else Move first or Attack anyway, as ever. The list outlines
+# and greys by the farthest of the sheet's attacks (a bow's long range). Closed: nothing aimed,
+# nothing opened (MUST_KNOW.md section 3: a closed question passes nothing).
+func _attack_who_list() -> void:
+	var sh = _sheet()
+	var near := 5
+	var most := 5
+	if sh != null:
+		for a in sh.s.get("attacks", []):
+			if a is Dictionary and not a.has("off"):
+				near = maxi(near, TargetPick.attack_reach(a))
+				most = maxi(most, TargetPick.attack_reach_max(a))
+	var r: Dictionary = await TargetPick.ask(get_tree(), t, "Attack", near, most)
+	if r.has("skip"):
+		_attack_list()  # no question here (the turn went on, or no token of mine): Attack with…, as before
+	elif not r.has("cancel"):
+		attack_now()
 
 # "Attack with…": the sheet's attacks; a tap asks who (ui/target_pick.gd), then rolls.
 const HASTE_WEAPON := "Haste's attack is one weapon attack, not a spell."
@@ -3209,10 +3232,14 @@ func _blocked(kind: String) -> bool:
 		net.say("turn", why, 3.0)
 	return why != ""
 
-# A chip for something the turn lock stops now: greyed, a lock before it (it still says why on a tap,
-# through the step it starts).
-func _dim(c: Control, kind: String) -> Control:
-	if net == null or net.act_block(kind) == "":
+# A chip of the Action list that the turn lock may stop (kind: act_block's). Stopped now: greyed, a
+# lock before it, and plain even when it's a main (gold) one (the user's test, 2026-12-20: after the
+# first of two attacks "Cast a spell ›" stayed gold beside its lock, looking ready). It still says
+# why on a tap, through the step it starts.
+func _dim(text: String, fn: Callable, kind: String, main := false) -> Control:
+	var locked: bool = net != null and net.act_block(kind) != ""
+	var c := _chip(text, fn, main and not locked, 14)
+	if not locked:
 		return c
 	c.modulate = Color(1, 1, 1, 0.45)
 	return K.HB(4, [K.center_v(K.icon("lock", t.text2, 13)), c])

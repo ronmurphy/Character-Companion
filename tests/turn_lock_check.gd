@@ -46,7 +46,10 @@ func _initialize() -> void:
 	net._remind_tick(Time.get_ticks_msec() + 62000)
 	ok("once a turn", net.alert.is_empty(), net.alert)
 	net.turn_use("attack")
-	ok("one attack made: one more, and no spell with the action", net.act_block("attack") == "" and net.act_block("cast") == "Your action is used.", net.act_block("cast"))
+	# Locked, it says the Attack action took the action and how many of its attacks are left, not "Your
+	# action is used." (the user's test, 2026-12-20: Cast a spell › and Dash said that with one left).
+	ok("one attack made: one more, and no spell or Dash with the action: the Attack action, 1 attack left", net.act_block("attack") == ""
+		and net.act_block("cast") == "Your action is the Attack action: 1 attack left." and net.act_block("action") == net.act_block("cast"), [net.act_block("cast"), net.act_block("action")])
 	net.turn_use("attack")
 	ok("both made: \"Both attacks used (2 of 2).\"", net.act_block("attack") == "Both attacks used (2 of 2).", net.act_block("attack"))
 	ok("moving is still fine (the feet are counted elsewhere)", net.act_block("move") == "")
@@ -190,8 +193,11 @@ func _initialize() -> void:
 	ok("Surge, a spell, then one Attack action's two swings: no third", net.act_block("attack", 0, sw) != "", net.act_block("attack", 0, sw))
 	net.fight.round = 12
 	net.turn_use("surge", "Action Surge")
-	for i in 4:
+	for i in 3:
 		net.turn_use("attack")
+	ok("Surge, three swings of four: no Dash or spell, the second Attack action's last swing said", net.act_block("attack", 0, sw) == ""
+		and net.act_block("action") == "Both your actions are taken: the Attack action has 1 attack left." and net.act_block("cast") == net.act_block("action"), [net.act_block("action"), net.act_block("cast")])
+	net.turn_use("attack")
 	ok("Surge, four swings: no Dash or spell after (three actions)", net.act_block("action") == "Your actions are used." and net.act_block("cast") == "Your actions are used.", [net.act_block("action"), net.act_block("cast")])
 	net.fight.round = 13
 	net.turn_use("surge", "Action Surge")
@@ -200,6 +206,13 @@ func _initialize() -> void:
 	ok("Surge, one Attack action: Dash with the other", net.act_block("action") == "", net.act_block("action"))
 	net.turn_use("action", "Dash")
 	ok("…and then no third", net.act_block("action") != "" and net.act_block("attack", 0, sw) != "", [net.act_block("action"), net.act_block("attack", 0, sw)])
+	ok("…said as used, no attack left to name", net.act_block("action") == "Your actions are used.", net.act_block("action"))
+	net.fight.round = 16
+	net.turn_use("surge", "Action Surge")
+	net.turn_use("action", "Dash")
+	net.turn_use("attack")
+	ok("Surge, Dash, one swing: the other action is the Attack action, 1 attack left", net.act_block("attack", 0, sw) == ""
+		and net.act_block("action") == "Both your actions are taken: the Attack action has 1 attack left.", net.act_block("action"))
 	# Haste's one weapon attack first: an action of its own, the turn's action still free.
 	net.fight.round = 14
 	net.my_turn()["hasteAtk"] = true
@@ -220,6 +233,13 @@ func _initialize() -> void:
 	net.ch.features = keep
 	net.ch.classes = [{"name": "Fighter", "level": 5}]
 	ok("a level up to 5 mid-session: Extra Attack's two attacks at once", at4 == 1 and net.per_action() == 2, [at4, net.per_action()])
+	# Three attacks an Attack action (Thirsting Blade and Devouring Blade): two left after the first.
+	var fighter: Dictionary = net.ch
+	net.ch = {"id": "w1", "identity": {"name": "Kheldar"}, "classes": [{"name": "Warlock", "level": 12}], "features": [{"name": "Thirsting Blade"}, {"name": "Devouring Blade"}]}
+	net.fight.round = 17
+	net.turn_use("attack")
+	ok("three attacks, one made: \"2 attacks left\"", net.per_action() == 3 and net.act_block("action") == "Your action is the Attack action: 2 attacks left.", [net.per_action(), net.act_block("action")])
+	net.ch = fighter
 	sh.queue_free()
 	print("turn lock: %s" % ("ok" if fails == 0 else "%d failed" % fails))
 	quit(1 if fails else 0)

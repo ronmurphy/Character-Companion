@@ -558,6 +558,62 @@ func _run() -> void:
 		await frames(3)
 		eq("UI audit #5: a tap on Goblin 3: aimed at it, Attack with… open, the words gone", [str(me5.get("target", "")), _texts(ui5).has("Attack with…"), not is_instance_valid(note5) or note5.is_queued_for_deletion()], ["g3", true, true])
 		ui5._close_pop()
+		# From a list (the user's test, 2026-12-20: it opened Attack with… first, "as if the first attack
+		# tap didnt count", and only a weapon's tap there showed the list): "Who are you attacking?" at
+		# once; Goblin 3 picked there: aimed at it, then Attack with… open, as a tap on the map does.
+		var picker := func():
+			for n in root.get_children():
+				if n.get_script() == TargetPick and not n.is_queued_for_deletion():
+					return n
+			return null
+		me5["target"] = ""
+		ui5._attack_from_strip()
+		await frames(3)
+		eq("From a list: tapped", _tap_text(mv._note_node, "From a list"), true)
+		await frames(3)
+		var pk6 = picker.call()
+		eq("From a list: Who are you attacking? at once, not Attack with…", [pk6 != null, _texts(pk6).has("Who are you attacking?"), _texts(ui5).has("Attack with…")], [true, true, false])
+		if pk6 != null:
+			_tap_text(pk6, "Goblin 3")
+		await frames(3)
+		eq("From a list, Goblin 3 picked: aimed at it, Attack with… open, the list gone", [str(me5.get("target", "")), _texts(ui5).has("Attack with…"), picker.call() == null], ["g3", true, true])
+		ui5._close_pop()
+		# Closed without a pick: nothing aimed, nothing opened (a closed question passes nothing).
+		me5["target"] = ""
+		ui5._attack_from_strip()
+		await frames(3)
+		_tap_text(mv._note_node, "From a list")
+		await frames(3)
+		var pk7 = picker.call()
+		var had7: bool = pk7 != null
+		if had7:
+			pk7._finish({"cancel": true})  # as a tap outside it, Back or Escape
+		await frames(3)
+		eq("From a list, closed: nobody aimed at, no Attack with…", [had7, str(me5.get("target", "")), _texts(ui5).has("Attack with…")], [true, "", false])
+		ui5._close_pop()
+		# The Action list after an attack (the user's test, 2026-12-20): what the turn lock stops is
+		# greyed with a lock, and "Cast a spell ›" plain like Dash, not gold as if ready; Attack › gold
+		# while an attack of it is left, plain once it's locked too.
+		var att_was := int(net.my_turn().get("attacks", 0))
+		net.turn_use("attack")
+		ui5._action_list()
+		await frames(2)
+		var chip_of := func(text: String) -> Array:  # [its words' colour, the chip's alpha]
+			for l in ui5.find_children("*", "Label", true, false):
+				if str(l.text) == text:
+					var pc: Node = l
+					while pc != null and not (pc is PanelContainer):
+						pc = pc.get_parent()
+					return [l.label_settings.font_color, (pc as Control).modulate.a if pc != null else -1.0]
+			return [Color.BLACK, -1.0]
+		var cast6: Array = chip_of.call("Cast a spell ›")
+		var dash6: Array = chip_of.call("Dash")
+		var atk6: Array = chip_of.call("Attack ›")
+		var atk_open: bool = net.act_block("attack") == ""
+		eq("Action list after an attack: Cast a spell › locked, greyed and plain like Dash, not gold", [net.act_block("cast") != "", cast6[0] == ui5.t.text, cast6[1] < 0.5, cast6[0] == dash6[0], dash6[1] < 0.5], [true, true, true, true, true])
+		eq("…Attack › gold while an attack is left, plain when it's locked", [atk6[0] == (ui5.t.bg.fill2 if atk_open else ui5.t.text), atk6[1] < 0.5], [true, not atk_open])
+		ui5._close_pop()
+		net.my_turn()["attacks"] = att_was
 		g3["hp"] = 0
 		me5["target"] = ""
 		mv.open_card(-1)
