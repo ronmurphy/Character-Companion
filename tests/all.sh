@@ -29,7 +29,7 @@ PDFS=0; ls ../samples/*.pdf > /dev/null 2>&1 && PDFS=1
 declare -A NEED
 for k in unit bonus bonus_ui edition hit hp_rest; do NEED[$k]=own; done
 for k in pdf pdf_text srd_spells; do NEED[$k]=pdfs; done
-for k in strip_sheet rest_fight gear_width roll_log pickers fight_end mcp links phone_table dm_ask theme two_device riders history sheet_audit; do NEED[$k]=char; done
+for k in strip_sheet rest_fight gear_width roll_log pickers fight_end mcp links phone_table dm_ask theme two_device riders history sheet_audit panel_min; do NEED[$k]=char; done
 # Each check keeps the agent's chats, names and settings in its own folder (CC_AGENT_FILES,
 # CC_AGENT_CFG), not the app's; and its own home (HOME, XDG_*), so the app's user:// (characters,
 # dm.json, app.cfg) and Documents (maps, play histories) are the check's, never the user's.
@@ -70,6 +70,8 @@ CMD[bench_hook]="$G -s res://tests/bench_hook_check.gd"
 CMD[fog_shader]="$G -s res://tests/fog_shader_check.gd"
 CMD[walls_fill]="$G -s res://tests/walls_fill_check.gd"
 CMD[nameless]="$G -s res://tests/nameless_check.gd"
+CMD[panel_min]="$G -s res://tests/panel_min_check.gd -- $SAMPLE"
+CMD[map_pack]="$G -s res://tests/map_pack_check.gd"
 CMD[slow_log]="$G -s res://tests/slow_log_check.gd -- \$D"
 CMD[textures_3d]="$G -s res://tests/textures_3d_check.gd"
 CMD[backup]="$G -s res://tests/backup_check.gd -- \$D"

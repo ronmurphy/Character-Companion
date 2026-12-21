@@ -9,6 +9,7 @@ extends Control
 
 const K := preload("res://ui/kit.gd")
 const MP := preload("res://core/map_photo.gd")
+const MapPack := preload("res://core/map_pack.gd")
 const U := preload("res://core/util.gd")
 const Portraits := preload("res://core/portraits.gd")
 const TableNet := preload("res://core/table_net.gd")
@@ -3988,6 +3989,10 @@ func _empty() -> Control:
 		btns.add_child(K.tour(_chip(K.L("Map from a photo", t.fb, 15, t.bg.fill2), on_new, true), "new_map"))
 	if on_sync.is_valid():
 		btns.add_child(_chip(K.L("Get maps from your computer", t.fb, 15, t.text), _sync))
+	if TableNet.is_dm_profile(ch):
+		var imp := _chip(K.L("Import a map", t.fb, 15, t.text), _import_map)
+		imp.name = "ImportMap"
+		btns.add_child(imp)
 	v.add_child(K.center(btns))
 	var card := K.P(t.sheet, v, [24, 20, 24, 20])
 	card.custom_minimum_size.x = 420 * K.S
@@ -4011,7 +4016,8 @@ func _maps_menu() -> void:
 		var g: Dictionary = r.get("grid", {})
 		var n: int = (r.get("tokens", []) as Array).size() if r.get("tokens") is Array else 0
 		var row := K.HB(10, [K.expand(K.VB(0, [K.L(_when(r), t.fb, 15, t.accent if on else t.text),
-			K.L("%d × %d squares of %d ft%s" % [int(g.get("across", 0)), int(g.get("down", 0)), MP.feet(r), (", %d token%s" % [n, "" if n == 1 else "s"]) if n else ""], t.fb, 12, t.text2)])),
+			K.L("%d × %d squares of %d ft%s%s" % [int(g.get("across", 0)), int(g.get("down", 0)), MP.feet(r), (", %d token%s" % [n, "" if n == 1 else "s"]) if n else "",
+				(" · " + str(r.label)) if str(r.get("label", "")) != "" else ""], t.fb, 12, t.text2)])),
 			K.center_v(K.icon("check" if on else "none", t.accent, 16))])
 		var p := K.P({"fill": Color(t.accent, 0.12 if on else 0.03), "radius": 10}, row, [10, 6, 10, 6])
 		K.on_tap(p, func():
@@ -4030,11 +4036,19 @@ func _maps_menu() -> void:
 					r["grid"] = {}
 				r.grid["feet"] = ft
 				_changed()))
+		# Export this map (the DM's, into a file for another device: core/map_pack.gd; the user's pick A,
+		# 2026-12-21, mockups/shots/app/map-export-options.jpg), beside Remove.
+		var acts := K.HB(6, [K.expand(K.gap(0))])
+		if on and TableNet.is_dm_profile(ch) and FileAccess.file_exists(str(r.get("map", ""))):
+			var ex := _chip(K.L("Export this map", t.fb, 13, t.accent), _export_map.bind(r))
+			ex.name = "ExportMap"
+			acts.add_child(ex)
+			acts.move_child(ex, 0)
 		# Remove a map from this list (two taps; not the one at the table now).
 		var netr = TableNet.running(get_tree())
 		if on and not (netr != null and netr.role != "" and MP.map_file(r) == netr.shared_file):
 			var armed := _remove_armed == MP.map_file(r)
-			v.add_child(K.HB(6, [K.expand(K.gap(0)), _chip(K.L("Tap again to remove it" if armed else "Remove this map", t.fb, 13, t.danger if armed else t.text2), func():
+			acts.add_child(_chip(K.L("Tap again to remove it" if armed else "Remove this map", t.fb, 13, t.danger if armed else t.text2), func():
 				if _remove_armed != MP.map_file(r):
 					_remove_armed = MP.map_file(r)
 					_maps_menu()
@@ -4046,7 +4060,9 @@ func _maps_menu() -> void:
 				_close_pop()
 				if on_save.is_valid():
 					on_save.call()
-				refresh())]))
+				refresh()))
+		if acts.get_child_count() > 1:
+			v.add_child(acts)
 	if on_new.is_valid():
 		var nw := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0},
 			K.HB(10, [K.center_v(K.icon("hex", t.accent, 18)), K.L("Map from a photo", t.fb, 15, t.text)]), [10, 8, 10, 8])
@@ -4054,7 +4070,132 @@ func _maps_menu() -> void:
 			_close_pop()
 			on_new.call())
 		v.add_child(nw)
+	if TableNet.is_dm_profile(ch):
+		var imp := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0},
+			K.HB(10, [K.center_v(K.icon("file", t.accent, 18)), K.L("Import a map", t.fb, 15, t.text)]), [10, 8, 10, 8])
+		imp.name = "ImportMap"
+		K.on_tap(imp, _import_map)
+		v.add_child(imp)
 	_pop(v, Vector2(12, 52))
+
+# ---------- a map to another device, in a file (core/map_pack.gd) ----------
+# Gabe preps on his PC and plays from the laptop (the user, 2026-12-21; their pick A of
+# mockups/shots/app/map-export-options.jpg): Export this map and Import a map in the Maps list, through the
+# device's own Save and Open windows. The DM's maps only.
+func _file_window(save: bool, title: String, file := "") -> FileDialog:
+	var fd := FileDialog.new()
+	fd.file_mode = FileDialog.FILE_MODE_SAVE_FILE if save else FileDialog.FILE_MODE_OPEN_FILE
+	fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.use_native_dialog = true
+	fd.filters = PackedStringArray(["*.zip ; A map from Character Companion"])
+	fd.title = title
+	if file != "":
+		fd.current_file = file
+	add_child(fd)
+	fd.canceled.connect(fd.queue_free)
+	return fd
+
+func _export_map(r: Dictionary) -> void:
+	_close_pop()
+	var fd := _file_window(true, "Export this map", MapPack.file_name(r))
+	fd.file_selected.connect(func(path: String):
+		fd.queue_free()
+		export_to(r, path))
+	fd.popup_centered_ratio(0.9)
+
+# The file written at path (a check calls it straight, without the window).
+func export_to(r: Dictionary, path: String) -> String:
+	if not path.contains("://") and path.get_extension().to_lower() != "zip":
+		path += ".zip"
+	var err := MapPack.export_map(r, path)
+	map_note(err if err != "" else "Saved %s. On the other device: Maps, then Import a map." % path.get_file(), Callable(), 10.0)
+	return err
+
+func _import_map() -> void:
+	_close_pop()
+	var fd := _file_window(false, "Import a map")
+	fd.file_selected.connect(func(path: String):
+		fd.queue_free()
+		import_from(path))
+	fd.popup_centered_ratio(0.9)
+
+# A map's file read: in at once when it's new here, else the question (a check calls it straight).
+func import_from(path: String) -> void:
+	var pack := MapPack.read(path)
+	if str(pack.error) != "":
+		map_note(str(pack.error), Callable(), 10.0)
+		return
+	var here := MapPack.same(ch.maps, pack)
+	if here.is_empty():
+		_import_go(pack, "add")
+	else:
+		_import_ask(pack, here)
+
+# "This map is already here": the two side by side, when each was changed and what's on it; Replace it
+# with the file's, Keep both, Cancel (mockups/shots/app/map-export-import-question.jpg). Not Replace
+# for the map at the table now: the players have it.
+func _import_ask(pack: Dictionary, here: Dictionary) -> void:
+	var v := K.VB(8)
+	v.name = "ImportAsk"
+	v.add_child(K.L("This map is already here", t.fh, 19, t.text))
+	v.add_child(K.L("The file has the map of %s, and so does this device." % _when(pack.record), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var nw := MapPack.newer(here, pack.record)
+	var cols: BoxContainer = K.HB(8) if size.x / K.S >= 640 else K.VB(8)
+	for side in [[here, "On this device", nw < 0], [pack.record, "In the file", nw > 0]]:
+		var col := K.VB(4, [K.L(side[1], t.fb, 15, t.accent if side[2] else t.text),
+			K.L("changed " + MapPack.changed(side[0]) + ("  (newer)" if side[2] else ""), t.fb, 12, t.accent if side[2] else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+		for line in MapPack.summary(side[0]):
+			col.add_child(K.L(line, t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		var card := K.P({"fill": Color(t.accent, 0.12 if side[2] else 0.04), "radius": 10, "border": Color(t.accent, 0.6 if side[2] else 0.15), "bw": 1.0}, col, [10, 8, 10, 8])
+		card.custom_minimum_size.x = 220 * K.S
+		cols.add_child(K.expand(card))
+	v.add_child(cols)
+	var net = TableNet.running(get_tree())
+	var at_table: bool = net != null and net.role != "" and MP.map_file(here) == str(net.shared_file)
+	var btns := K.HB(8)
+	if not at_table:
+		# The gold one: Replace only when the file's copy is the newer; else Keep both (Replace would lose
+		# this device's later work).
+		var rep := _chip(K.L("Replace it with the file's", t.fb, 14, t.bg.fill2 if nw > 0 else t.text), func():
+			_close_pop()
+			_import_go(pack, "replace"), nw > 0)
+		rep.name = "ImportReplace"
+		btns.add_child(rep)
+	var both := _chip(K.L("Keep both", t.fb, 14, t.text if nw > 0 and not at_table else t.bg.fill2), func():
+		_close_pop()
+		_import_go(pack, "both"), not (nw > 0 and not at_table))
+	both.name = "ImportBoth"
+	btns.add_child(both)
+	btns.add_child(_chip(K.L("Cancel", t.fb, 14, t.text2), _close_pop))
+	v.add_child(btns)
+	if at_table:
+		v.add_child(K.L("It's on the table now, so it can't be replaced: keep both, or replace it after the game.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	else:
+		v.add_child(K.L("Replace: this device's copy goes (its tokens, fog and lists). Keep both: the file's comes in beside it, as %s." % MapPack.LABEL, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	_pop(v, Vector2(12, 52))
+
+func _import_go(pack: Dictionary, how: String) -> void:
+	var got := MapPack.import_map(ch.maps, pack, how)
+	if str(got.error) != "":
+		map_note(str(got.error), Callable(), 10.0)
+		return
+	var r: Dictionary = got.record
+	# Opened at once; at a table only on this device, as a map picked from the list is.
+	var net = TableNet.running(get_tree())
+	_peek = net != null and ((net.role == "guest" and net.is_dm()) or (net.role == "host" and MP.map_file(r) != net.shared_file))
+	_which = MP.map_file(r)
+	if on_save.is_valid():
+		on_save.call()
+	refresh()
+	var bits := [MapPack.summary(r)[0].get_slice(", ", 1)]
+	if not (got.added as Array).is_empty():
+		bits.append("%d of your own monster%s" % [got.added.size(), "" if got.added.size() == 1 else "s"])
+	var words := "Imported the map: " + ", ".join(bits) + "."
+	if not (got.kept as Array).is_empty():
+		words += " Kept this device's own %s." % ", ".join(got.kept)
+	if str(got.get("monsters_note", "")) != "":
+		words += " " + str(got.monsters_note)
+	map_note(words, Callable(), 10.0)
 
 # "1 square = 5 ft, or [10] ft" (the user, 2026-12-06: 5, or a number they type, 10 to start).
 # Used when a map is made (ui/map_photo.gd) and in the Maps list to change it later.
