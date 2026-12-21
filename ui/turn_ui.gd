@@ -409,6 +409,13 @@ func bar_bottom() -> float:
 		return -1.0
 	return _tracker.get_global_rect().end.y
 
+# The turn order popped out of the DM's column (global), or an empty rect: the map's note keeps
+# clear of it (ui/map_view.gd _note_clear).
+func float_rect() -> Rect2:
+	if not active or not _on_map or str(_dock.get("mode", "")) != "float" or not is_instance_valid(_tracker) or not _tracker.is_visible_in_tree():
+		return Rect2()
+	return _tracker.get_global_rect()
+
 var _bar_bottom_was := -2.0
 
 # The DM's map: how much of its column the list takes (the card goes under it).

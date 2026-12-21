@@ -5,7 +5,8 @@
 # turn it is, a player's too; Look ▾ drops the look beside the card ("Colour" beside its colours);
 # the card pops out and floats, and docks right with the turn order; the turn order popped out starts
 # beside the column, off it and the card, either side (a narrow window: as near as fits, under the
-# card's strip), and once dragged stays where it was put; a window too short, or a phone,
+# card's strip), and once dragged stays where it was put; a note over the map (an Undo) keeps clear
+# of a popped-out turn order or card (no room beside: under it); a window too short, or a phone,
 # has no column (the card floats; a phone's turn order folds to its bar while a card is open).
 # At Fight!, aims at a player who isn't at the table are dropped.
 # A legendary monster's counts (the user's pick B with D, 2026-12-12: mockups/shots/app/
@@ -273,6 +274,11 @@ func _run() -> void:
 	ok("popped out: the card floats, off the column", mv._card_float and cr.position.x > col.end.x, [mv._card_float, cr])
 	ok("popped out: its strip has the grip line", "Drag to move" in _labels(mv._card_node), _labels(mv._card_node))
 	ok("popped out: the turn order may have the whole column", float(tu._dock.get("max_h", 0)) > col.size.y * 0.9, tu._dock)
+	# A note over the map (an Undo) keeps clear of the popped-out card, beside it (2026-12-20).
+	mv.map_note("A note over the map", func(): pass, 30.0)
+	await _frames(4)
+	var nc: Array = _note_clear_of(mv, [cr])
+	ok("a note with Undo keeps clear of the popped-out card", nc[0], nc[1])
 	var dock_it: Control = mv._card_node.find_child("DockIt", true, false)
 	ok("UI audit #11: popped out, the card's strip has Dock it (no menu)", dock_it != null and "Dock it" in _labels(dock_it) and mv._card_node.find_child("DockMenu", true, false) == null)
 	if dock_it != null:
@@ -320,20 +326,35 @@ func _run() -> void:
 	await _frames(4)
 	var fl: Array = _float_clear(mv, tu)
 	ok("popped out, the column on the right: the turn order starts beside it on its left, at the top, over neither the column, the card nor the rail", fl[0], fl[1])
+	# A note with Undo over the map keeps clear of the popped-out list, on the side with the most room
+	# (2026-12-20: beside the list, the note's right end and its Undo went under it).
+	mv.map_note("A note over the map", func(): pass, 30.0)
+	await _frames(4)
+	nc = _note_clear_of(mv, [tu._tracker.get_global_rect()])
+	ok("a note with Undo keeps clear of the popped-out turn order (the column on the right)", nc[0], nc[1])
 	mv._dock_mode("left", "card")  # the column moves; the turn order stays out
 	await _frames(8)
 	fl = _float_clear(mv, tu)
 	ok("…the column on the left: beside it on its right", fl[0], fl[1])
+	nc = _note_clear_of(mv, [tu._tracker.get_global_rect()])
+	ok("…the note moves clear again when the list moves (the column on the left)", nc[0], nc[1])
 	# A window too narrow for both: as far toward the map as the window lets it (the least of the
 	# column covered), never over the rail or past the window's edge, under the card's strip.
 	await _resize(home, 720, 915)
 	await _frames(4)
 	fl = _float_clear(mv, tu, true)
 	ok("a narrow window, the column on the left: at the window's right edge, the least of the column covered, under the card's strip", fl[0], fl[1])
+	mv.map_note("A note over the map", func(): pass, 30.0)
+	await _frames(4)
+	nc = _note_clear_of(mv, [tu._tracker.get_global_rect()])
+	ok("…no room beside the list: the note goes under it", nc[0] and mv._note_node.get_global_rect().position.y >= tu._tracker.get_global_rect().end.y, nc[1])
 	mv._dock_mode("right", "card")
 	await _frames(8)
 	fl = _float_clear(mv, tu, true)
 	ok("…the column on the right: just right of the rail, the least of the column covered, under the card's strip", fl[0], fl[1])
+	nc = _note_clear_of(mv, [tu._tracker.get_global_rect()])
+	ok("…the note under the list there too", nc[0] and mv._note_node.get_global_rect().position.y >= tu._tracker.get_global_rect().end.y, nc[1])
+	mv._note_node.queue_free()
 	await _resize(home, 1465, 915)
 	await _frames(4)
 	# Dragged by its strip, it stays where the DM drops it (over the column, if that's where), built
@@ -905,6 +926,23 @@ func _float_clear(mv, tu, narrow := false) -> Array:
 		good = good and not tr.intersects(col) and not tr.intersects(card) and absf(tr.position.y - top) < 2 \
 			and (tr.position.x >= col.end.x and tr.position.x <= col.end.x + 20 if left else tr.end.x <= col.position.x and tr.end.x >= col.position.x - 20)
 	return [good, {"side": DmDock.side(), "turn": tr, "column": col, "card": card, "card_strip": sr, "rail": rail, "map": mr, "top": top}]
+
+# The map's note (with its Undo) where it is now: inside the map, off the rail and the column, and
+# off each of `over` (global rects: a popped-out turn order or card), its Undo too.
+func _note_clear_of(mv, over: Array) -> Array:
+	var n: Control = mv._note_node
+	if not is_instance_valid(n) or n.is_queued_for_deletion():
+		return [false, "no note"]
+	var nr: Rect2 = n.get_global_rect()
+	var u: Control = n.find_child("NoteUndo", true, false)
+	var ur: Rect2 = u.get_global_rect() if u != null else Rect2()
+	var col: Rect2 = mv.column_rect()
+	col.position += mv.global_position
+	var rail: Rect2 = mv.rail_rect()
+	rail.position += mv.global_position
+	var good: bool = u != null and mv.get_global_rect().encloses(nr) and nr.encloses(ur) and not nr.intersects(col) and not nr.intersects(rail) \
+		and over.all(func(r: Rect2): return r.size.x > 0 and not nr.intersects(r) and not ur.intersects(r))
+	return [good, {"note": nr, "undo": ur, "over": over, "column": col, "rail": rail}]
 
 # The row's Card chip lit (its card open).
 func _chip_lit(tu, id: String) -> bool:
