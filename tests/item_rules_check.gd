@@ -94,6 +94,7 @@ func _initialize() -> void:
 		armour(y)
 		rolls(y)
 		periapts(y)
+		hit_dice(y)
 		weapon_riders(y)
 	loot_drops()
 	data_fixes()
@@ -242,6 +243,19 @@ func rolls(y: String) -> void:
 	var sk := skill(Rules.compute(ch), "stealth")
 	r = Play.roll_d20(ch, "check", "dex", "", {"adv": sk.advFrom, "dis": sk.disFrom})
 	ok(y + " the Stealth roll takes two d20s (the cloak)", r.mode == "adv" and str(r.why).contains("Cloak of Elvenkind"), r)
+
+# A Hit Die's healing (Duet's SRD night list, 2026-12-21, #2): 2024 at least 1 a die (SRD 5.2:
+# "minimum of 1 Hit Point"), 2014 at least 0 (SRD 5.1 names none). CON 6 (−2). Real dice ("I
+# rolled": a total) the same, and the Periapt of Wound Closure doubles them too.
+func hit_dice(y: String) -> void:
+	var ch := hero(y)
+	ch.abilities = _abil([14, 14, 6, 10, 12, 8])
+	var one := 1 if y == "2024" else 0
+	ok(y + " a Hit Die's 1, CON -2: %d HP" % one, Play.hit_die_hp(ch, 1) == one, Play.hit_die_hp(ch, 1))
+	ok(y + " a Hit Die's 5, CON -2: 3 HP", Play.hit_die_hp(ch, 5) == 3, Play.hit_die_hp(ch, 5))
+	ok(y + " real dice, 2 dice for 3, CON -2: %d HP" % (2 * one), Play.hit_dice_hp(ch, 3, 2) == 2 * one, Play.hit_dice_hp(ch, 3, 2))
+	wear(ch, "Periapt of Wound Closure")
+	ok(y + " real dice with the Periapt: one die's 6, CON -2, doubled = 8", Play.hit_dice_hp(ch, 6, 1) == 8, Play.hit_dice_hp(ch, 6, 1))
 
 func periapts(y: String) -> void:
 	var ch := hero(y)

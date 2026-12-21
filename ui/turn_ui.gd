@@ -1647,6 +1647,8 @@ func _action_list() -> void:
 			net.fight_op({"op": "help_off", "by": str(net.my_entry().id)})  # the ally's advantage goes too
 		tu.attacks = 0
 		tu.erase("haste_at")  # no swing before Haste's attack now (core/table_net.gd haste_made)
+		tu.erase("known_swings")  # nor the swings seen (core/table_net.gd swung)
+		tu.erase("light_swung")
 		tu.action = false
 		tu.acts = 0  # every action of the turn (core/table_net.gd attack_acts)
 		tu.did = tu.did.filter(func(x): return x.begins_with("Bonus:") or x == "Stood up")
@@ -2145,6 +2147,7 @@ func _grapple_go(what: String, how: String, tg: Dictionary, size: int) -> void:
 		e["roll"] = int(r[1])
 		e["ath"] = int(ath.total)  # the monster's escape is a contest with it (ui/hit_card.gd grapple_escape)
 		sh._toast("Athletics: " + title, r[3] + [[r[0], sh.t.text], [Grapple.words(e)[1].get_slice(": ", 1), sh.t.text2]], [[str(r[1]), sh.t.accent]])
+	net.swung({"name": what})  # not a light weapon (the off-hand attack's reminder)
 	net.turn_use("attack", what)
 	Effects.rage_kept(ch, "attack", true)  # a Grapple or Shove keeps Rage going (2024: an enemy's save)
 	var tu: Dictionary = net.my_turn()
@@ -2192,6 +2195,10 @@ func _bonus_opts() -> Array:
 		elif str(e.kind) == "offhand" and not tu.is_empty() and int(tu.get("attacks", 0)) <= int(tu.get("cantrip_took", 0)):
 			# Only a cantrip rolled: that isn't the Attack action (core/table_net.gd _cantrip_block).
 			e.note = "Attack with a weapon first: a cantrip isn't the Attack action"
+		elif str(e.kind) == "offhand" and not tu.is_empty() and not tu.get("light_swung", false) and int(tu.get("known_swings", 0)) >= net.weapon_swings(tu):
+			# Every swing seen, none with a light weapon (core/table_net.gd swung; Duet's SRD night list,
+			# 2026-12-21, #1): a Longsword swing doesn't start it. Extra Attack's swing left can.
+			e.note = ("Attack with a Light weapon first" if Bonus.rules(ch) == "2024" else "Attack with a light melee weapon first") + ": this turn's swings weren't with one"
 		elif (str(e.name) == "Flurry of Blows" or str(e.name).begins_with("Martial Arts")) and Bonus.rules(ch) != "2024" and not tu.is_empty() and int(tu.get("attacks", 0)) <= int(tu.get("cantrip_took", 0)):
 			# 2014: "Immediately after you take the Attack action" (SRD 5.1; Codex's review, 2026-12-17);
 			# Martial Arts' strike too ("When you use the Attack action…"). 2024's need no Attack action first (SRD 5.2).
@@ -2680,15 +2687,18 @@ func _gear_do(e: Dictionary) -> void:
 						var r: Array = await sh._d20("attack", "dex", int(GearUse.attack_of(ch, e).toHit), str(g.name))
 						none = r.is_empty()
 						if not none:
+							net.swung({"name": str(g.name)})  # a flask, not a light weapon
 							net.turn_use("attack", str(g.name))
 							sh._toast(str(g.name) + at, r[3] + [[r[0], sh.hit_col()]], [[str(r[1]), t.accent]])
 							_gear_log(g, at, "Attack %d. %s" % [int(r[1]), said])
 					elif dmg != "":
+						net.swung({"name": str(g.name)})
 						net.turn_use("attack", str(g.name))
 						var dm: Array = await sh._damage_roll({"name": str(g.name), "damage": dmg}, false)
 						sh._send_attack(str(g.name), -1, false, int(dm[1]), dmg.get_slice(" ", 1), true, {"save_ab": "dex", "dc": int(e.dc), "half": false})
 						sh._toast(str(g.name) + at, [["DEX save, DC %d, or %s" % [int(e.dc), dm[0]], sh.dmg_col()]], [[str(dm[1]), sh.dmg_col()]])
 					else:
+						net.swung({"name": str(g.name)})
 						net.turn_use("attack", str(g.name))
 						_gear_log(g, at, said)
 						_bonus_toast(str(g.name) + at, said)

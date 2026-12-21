@@ -3998,6 +3998,28 @@ func turn_use(kind: String, what := "") -> void:
 		tu.did.append(what)
 	turn_changed.emit()
 
+# A swing of the Attack action whose weapon the app saw (the sheet's attack roll, a Grapple or Shove,
+# a thrown flask), for the off-hand attack's reminder (ui/turn_ui.gd _bonus_opts). Duet's SRD night
+# list, 2026-12-21, #1: a Longsword swing, then the off-hand attack with a Dagger, went without a word.
+# SRD 5.1 Two-Weapon Fighting: "When you take the Attack action and attack with a light melee weapon";
+# SRD 5.2's Light property: "When you take the Attack action on your turn and attack with a Light
+# weapon". The turn keeps known_swings (those seen) and light_swung (one was with such a weapon); a
+# swing only marked (rolled at the table) isn't seen, so it says nothing either way.
+func swung(a: Dictionary) -> void:
+	var tu := my_turn()
+	if tu.is_empty():
+		return
+	tu.known_swings = int(tu.get("known_swings", 0)) + 1
+	if light_weapon(a, Edition.of(ch) if ch is Dictionary and not ch.is_empty() else "2014"):
+		tu.light_swung = true
+
+# A weapon that starts the off-hand attack: 2014 a light melee one (core/engine.gd "offhand": a
+# thrown Dagger too), 2024 any Light one (core/engine.gd "light").
+static func light_weapon(a: Dictionary, ed: String) -> bool:
+	if str(a.get("kind", "")) != "weapon":
+		return false
+	return a.get("light", false) == true if ed == "2024" else a.has("offhand")
+
 # A spell cast on my turn, for the one-spell rules (core/fight.gd spell_info; slot: a slot was spent).
 func spell_cast(info: Dictionary) -> void:
 	var tu := my_turn()

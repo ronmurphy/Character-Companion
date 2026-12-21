@@ -11,6 +11,7 @@ const Rules := preload("res://core/engine.gd")
 const Play := preload("res://core/play.gd")
 const Effects := preload("res://core/effects.gd")
 const HealTo := preload("res://core/heal_to.gd")
+const Edition := preload("res://core/edition.gd")
 
 var fails := 0
 var kept := []
@@ -298,6 +299,44 @@ func _run() -> void:
 	for k in 5:
 		await process_frame
 	eq("rolled as the bonus action, not a second attack", [net.my_turn().bonus, ui.bonus_by(net.my_turn()), net.my_turn().attacks], [true, "Off-hand attack", 1])
+
+	# The Attack action's swing with a weapon that isn't light: no off-hand attack after it (Duet's SRD
+	# night list, 2026-12-21, #1; SRD 5.1 Two-Weapon Fighting, SRD 5.2's Light property). Both years.
+	for ed in ["2014", "2024"]:
+		ui._close_pop()
+		await process_frame
+		var ls: Dictionary = tw.duplicate(true)
+		Edition.set_own(ls, ed)
+		ls.items.append({"name": "Longsword", "equipped": true, "quantity": 1, "weapon": {"damage": "1d8", "damageType": "Slashing", "properties": ["Versatile"], "versatile": "1d10", "attack": "melee", "category": "martial"}})
+		s = await setup(ls)
+		net = s[0]
+		ui = s[1]
+		var atks: Array = Rules.compute(ls).attacks
+		var long_a: Dictionary = atks.filter(func(a): return str(a.name) == "Longsword")[0]
+		var short_a: Dictionary = atks.filter(func(a): return str(a.name) == "Shortsword")[0]
+		var not_light := ("Attack with a Light weapon first" if ed == "2024" else "Attack with a light melee weapon first") + ": this turn's swings weren't with one"
+		kept[0]._turn_used("attack", long_a)  # the sheet's roll of the Longsword (ui/sheet.gd rail_attack)
+		eq(ed + " a Longsword swing: the off-hand attack says a light weapon first", uopt(ui, "offhand").note, not_light)
+		kept[0]._turn_used("attack", short_a)  # Extra Attack's second swing, with the Shortsword
+		eq(ed + " …then a Shortsword swing: it's open", uopt(ui, "offhand").note, "")
+		net.turn = {}
+		net.my_turn()
+		net.swung({"name": "Shove"})
+		net.turn_use("attack", "Shove")
+		eq(ed + " a Shove: not a light weapon either", uopt(ui, "offhand").note, not_light)
+		net.turn_use("attack")  # a swing only marked (rolled at the table): the app didn't see it
+		eq(ed + " …and a swing only marked: no word (the app can't tell)", uopt(ui, "offhand").note, "")
+	# 2024: any Light weapon starts it (a Hand Crossbow); 2014: a light melee one. A thrown Dagger both.
+	var hc: Dictionary = tw.duplicate(true)
+	hc.items = [{"name": "Hand Crossbow", "equipped": true, "quantity": 1, "weapon": {"damage": "1d6", "damageType": "Piercing", "properties": ["Ammunition", "Light", "Loading"], "attack": "ranged", "range": 30, "longRange": 120, "category": "martial"}},
+		{"name": "Dagger", "equipped": true, "quantity": 1, "weapon": {"damage": "1d4", "damageType": "Piercing", "properties": ["Finesse", "Light", "Thrown"], "range": 20, "longRange": 60, "attack": "melee", "category": "simple"}}]
+	var TN = load("res://core/table_net.gd")
+	var hca: Array = Rules.compute(hc).attacks
+	var by := func(n): return hca.filter(func(a): return str(a.name) == n)[0]
+	eq("Light weapons: a Hand Crossbow 2024 yes, 2014 no; a Dagger both", [TN.light_weapon(by.call("Hand Crossbow"), "2024"), TN.light_weapon(by.call("Hand Crossbow"), "2014"), TN.light_weapon(by.call("Dagger"), "2024"), TN.light_weapon(by.call("Dagger"), "2014")], [true, false, true, true])
+	s = await setup(tw)
+	net = s[0]
+	ui = s[1]
 
 	# The map's hold menu, your turn: "Attack it ›" opens Attack with… (ui/map_menu.gd; 2026-12-11).
 	ui._close_pop()

@@ -3121,7 +3121,7 @@ func _hd_fill(v: VBoxContainer, st: Dictionary, holder: Control) -> void:
 				roll_hit_dice_app(st)
 				again.call()
 			return
-		st.rolls.append({"die": int(st.die), "n": n, "text": "%dd%d (your dice: %d)" % [n, int(st.die), int(r.n)], "hp": maxi(0, int(r.n) + n * con)})
+		st.rolls.append({"die": int(st.die), "n": n, "text": "%dd%d (your dice: %d)" % [n, int(st.die), int(r.n)], "hp": Play.hit_dice_hp(ch, int(r.n), n)})
 		st.n = 0
 		if is_instance_valid(holder):
 			again.call())
@@ -5324,6 +5324,8 @@ func _turn_used(kind: String, a := {}) -> void:
 		if kind == "attack" and str(a.get("kind", "")) == "spell":
 			net.cantrip_used(a, _beams(a))  # a cantrip: a whole action (core/table_net.gd _cantrip_block)
 		else:
+			if kind == "attack" and not a.is_empty():
+				net.swung(a)  # with a light weapon or not: the off-hand attack's reminder
 			net.turn_use(kind)
 		if kind == "attack" and not net.turn.is_empty():
 			net.turn["rolls"] = int(net.turn.get("rolls", 0)) + 1  # rolled, not marked: no undo (ui/turn_ui.gd)

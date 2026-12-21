@@ -603,6 +603,10 @@ static func compute(ch: Dictionary) -> Dictionary:
 		if ItemPlay.switch_fam(str(it.get("name", ""))) == "Sun Blade" and not ItemPlay.is_on(ch, str(it.get("id", ""))):
 			atk.notes += ", the blade isn't out (a bonus action)"
 			atk["off"] = "The Sun Blade's blade isn't out: bring it out first (a bonus action, in the Bonus list or Status)."
+		# A Light weapon: 2024's Light property starts with an attack with any of them (a Hand Crossbow
+		# too), 2014's two-weapon fighting with a light melee one (core/table_net.gd light_weapon).
+		if "Light" in props:
+			atk["light"] = true
 		# A light melee weapon's off-hand attack (two-weapon fighting, 2014 and 2024's Light property;
 		# core/bonus.gd): its damage without the ability modifier, unless that's negative or the
 		# Two-Weapon Fighting style adds it.

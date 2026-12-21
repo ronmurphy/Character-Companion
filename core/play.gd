@@ -474,9 +474,18 @@ static func spend_hit_dice(ch: Dictionary, die: int, n: int) -> int:
 			break
 	return done
 
-# What one Hit Die gives back: the die plus the Constitution modifier, at least 0 (both editions).
+# What one Hit Die gives back: the die plus the Constitution modifier. 2024 at least 1 (SRD 5.2:
+# "You regain Hit Points equal to the total (minimum of 1 Hit Point)"; Duet's SRD night list,
+# 2026-12-21, #2: a 1 with CON -1 gave 0); 2014 at least 0 (SRD 5.1 names no minimum: never a loss).
 static func hit_die_hp(ch: Dictionary, rolled: int) -> int:
-	var hp := maxi(0, rolled + int(Rules.compute(ch).abilities.get("con", {}).get("mod", 0)))
+	return hit_dice_hp(ch, rolled, 1)
+
+# Hit Dice rolled with real dice (ui/sheet.gd "I rolled"): their total for n dice. 2024's minimum is
+# per die, so at least n: exact for one die, or with CON 0 and up (every die gives 1 or more then).
+# The Periapt of Wound Closure doubles it too (it was left out of real dice).
+static func hit_dice_hp(ch: Dictionary, total: int, n: int) -> int:
+	var con := int(Rules.compute(ch).abilities.get("con", {}).get("mod", 0))
+	var hp := maxi(n if Edition.is_2024(ch) else 0, total + n * con)
 	if not ItemRules.wearing(ch, "Periapt of Wound Closure").is_empty():
 		hp *= 2  # both years: "double the number of hit points it restores"
 	return hp

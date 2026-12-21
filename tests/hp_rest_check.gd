@@ -16,6 +16,7 @@ const Themes := preload("res://ui/themes.gd")
 const HpPad := preload("res://ui/hp_pad.gd")
 const HurtHeal := preload("res://ui/hurt_heal.gd")
 const MapStill := preload("res://ui/map_still.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
 
 var fails := 0
 
@@ -245,6 +246,34 @@ func _run() -> void:
 	eq("2 Hit Dice spent", Play.hit_dice(ch)[0].left, 2)
 	eq("their HP: 2 to 16 + CON each", got >= maxi(0, 2 + 2 * con) and got <= 16 + 2 * con, true)
 	eq("spend back (an Undo) and the long rest", [Play.spend_hit_dice(ch, 8, -1), Play.hit_dice(ch)[0].left], [1, 3])
+	Play.heal(ch, 999)
+	# "I rolled" (real dice) on a 2024 sheet, CON 6 (−2): a 1 still gives 1 HP (SRD 5.2: "minimum of 1
+	# Hit Point"; Duet's SRD night list, 2026-12-21, #2: it gave 0).
+	var meta_hd: Dictionary = (ch.get("meta", {}) as Dictionary).duplicate(true)
+	var con0 = ch.abilities.con.get("override")
+	ch["meta"] = meta_hd.duplicate(true)
+	ch.meta["rules"] = "2024"
+	ch.abilities.con["override"] = 6
+	Play.damage(ch, 20)
+	sh._changed()
+	sh._short_rest_menu()  # one die picked (the window starts at 1)
+	await frames(2)
+	if _named(sh, "HdOwn").size():
+		tap(_named(sh, "HdOwn")[0])
+	await frames(2)
+	for pd in root.get_children():
+		if pd.get_script() == RollPad:
+			pd._press("1")
+			pd._press("OK")
+	await frames(2)
+	var h1 := hp(ch)
+	if _named(sh, "HdRest").size():
+		tap(_named(sh, "HdRest")[0])
+	await frames(2)
+	eq("2024, CON -2, I rolled a 1: 1 HP (at least 1 a die)", [hp(ch) - h1, Play.hit_dice(ch)[0].left], [1, 2])
+	Play.spend_hit_dice(ch, 8, -1)
+	ch["meta"] = meta_hd
+	ch.abilities.con["override"] = con0
 	Play.heal(ch, 999)
 
 	# 5. Wild Shape.
