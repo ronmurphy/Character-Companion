@@ -183,7 +183,7 @@ static func plan(ch: Dictionary, ci: int) -> Dictionary:
 	p["spells"] = sp
 	var hd := 0  # the hit dice of this size, all classes
 	for x in cls:
-		if int(U.num(x.get("hitDie"))) == int(p.die) or (int(U.num(x.get("hitDie"))) == 0 and x == c):
+		if load("res://core/play.gd").class_die(x) == int(p.die) or (load("res://core/play.gd").class_die(x) == 0 and x == c):
 			hd += int(U.num(x.get("level")))
 	p["hit_dice"] = "Hit dice %d → %d (d%d)" % [hd, hd + 1, p.die]
 	var before = slots_for(ch)

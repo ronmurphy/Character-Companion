@@ -1372,7 +1372,9 @@ func _hp_card() -> Control:
 	var dstate: String = Play.death_state(ch) if int(hp.current) <= 0 and int(hp.max) > 0 else ""
 	var label := K.L("HIT POINTS" + ({"down": " · DOWN", "stable": " · STABLE", "dead": " · DEAD"}.get(dstate, "")), t.fb, 11, t.text2 if dstate == "" else (t.success if dstate == "stable" else t.danger))
 	var col := K.VB(4, [label, hpnum,
-		K.bar(float(hp.current) / maxf(1, hp.max), Color(t.text2, 0.2), t.danger, 8), K.L(info, t.fb, 12, t.text2)])
+		K.bar(float(hp.current) / maxf(1, hp.max), Color(t.text2, 0.2), t.danger, 8), K.L(info, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	# The line wraps: a multiclass's hit dice ("4 of 4 d8, 3 of 3 d12") made the card wider than the
+	# narrowest panel (400), pushing its − and + off the side (the render, 2026-12-21).
 
 	# A tap: the HP pad (Damage, Heal, Temp HP; the user's pick A, 2026-12-09); hold or right-click:
 	# where the maximum comes from, as on the other numbers.

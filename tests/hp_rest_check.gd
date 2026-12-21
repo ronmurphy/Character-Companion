@@ -275,6 +275,15 @@ func _run() -> void:
 	ch["meta"] = meta_hd
 	ch.abilities.con["override"] = con0
 	Play.heal(ch, 999)
+	# A class with no hit die in the file (the laptop's Kheldar, 2026-12-21: Barbarian 3 showed "3 of 3 d0"
+	# and a short rest offered no d12s): the free rules' die for it. One the rules don't know: left out.
+	var mc: Dictionary = ch.duplicate(true)
+	mc.classes.append({"name": "Barbarian", "level": 3, "hitDie": null, "hitDiceUsed": 0, "subclass": null, "starting": null})
+	mc.classes.append({"name": "Pirate King", "level": 1, "hitDie": null, "hitDiceUsed": 0})
+	var d8: Dictionary = Play.hit_dice(ch)[0]
+	eq("no hit die in the file: a Barbarian's d12s", Play.hit_dice(mc), [{"die": 12, "left": 3, "total": 3}, d8])
+	eq("…the sheet's line says d12, never d0", Play.hit_dice_text(mc), "%d of 4 d8, 3 of 3 d12" % int(d8.left))
+	eq("…and one can be spent", [Play.spend_hit_dice(mc, 12, 1), Play.hit_dice(mc)[0].left], [1, 2])
 
 	# 5. Wild Shape.
 	var dr: Dictionary = ch.duplicate(true)

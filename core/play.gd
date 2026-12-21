@@ -444,11 +444,23 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false)
 const DAMAGE_TYPES := ["Acid", "Bludgeoning", "Cold", "Fire", "Force", "Lightning", "Necrotic", "Piercing", "Poison", "Psychic", "Radiant", "Slashing", "Thunder"]
 
 # ---------- Hit Dice (a short rest) ----------
+# A class's hit die: the file's, or the free rules' for its class when the file has none (the laptop's
+# Kheldar, 2026-12-21: a Barbarian with no hit die in the file showed "3 of 3 d0", and a short rest
+# offered no d12s). The same dice in 2014 and 2024. 0: a class the free rules don't have, with none.
+const CLASS_DIE := {"barbarian": 12, "fighter": 10, "paladin": 10, "ranger": 10, "bard": 8, "cleric": 8, "druid": 8,
+	"monk": 8, "rogue": 8, "warlock": 8, "sorcerer": 6, "wizard": 6}
+
+static func class_die(c: Dictionary) -> int:
+	var d := int(U.num(c.get("hitDie")))
+	if d > 0:
+		return d
+	return int(CLASS_DIE.get(str(U.orv(c.get("name"), "")).strip_edges().to_lower(), 0))
+
 # The Hit Dice left by die size, largest first: [{die, left, total}].
 static func hit_dice(ch: Dictionary) -> Array:
 	var by := {}
 	for c in U.ag(ch, "classes"):
-		var d := int(U.num(c.get("hitDie")))
+		var d := class_die(c)
 		if d <= 0:
 			continue
 		var e: Array = by.get(d, [0, 0])
@@ -463,7 +475,7 @@ static func hit_dice(ch: Dictionary) -> Array:
 static func spend_hit_dice(ch: Dictionary, die: int, n: int) -> int:
 	var done := 0
 	for c in U.ag(ch, "classes"):
-		if int(U.num(c.get("hitDie"))) != die:
+		if class_die(c) != die:
 			continue
 		var used := int(U.num(c.get("hitDiceUsed")))
 		var lv := int(U.num(c.get("level")))
@@ -772,7 +784,7 @@ static func long_rest(ch: Dictionary) -> Array:
 		total += int(U.num(c.get("level")))
 	# 2014: half the hit dice back (at least 1); 2024: "all spent Hit Point Dice" (SRD 5.2; Duet's SRD check, 2026-12-17).
 	var back := total if _rules(ch) == "2024" else maxi(1, total / 2)
-	classes.sort_custom(func(a, b): return U.num(a.get("hitDie")) > U.num(b.get("hitDie")))
+	classes.sort_custom(func(a, b): return class_die(a) > class_die(b))
 	for c in classes:
 		var used := int(U.num(c.get("hitDiceUsed")))
 		var n := mini(used, back)
@@ -1121,7 +1133,9 @@ static func set_prepared(ch: Dictionary, i: int, on: bool) -> void:
 static func hit_dice_text(ch: Dictionary) -> String:
 	var by := {}
 	for c in U.ag(ch, "classes"):
-		var d := int(U.num(c.get("hitDie")))
+		var d := class_die(c)
+		if d <= 0:
+			continue  # a class the free rules don't know, with no die in the file: no "d0"
 		var e: Array = by.get(d, [0, 0])
 		by[d] = [e[0] + int(U.num(c.get("level"))) - int(U.num(c.get("hitDiceUsed"))), e[1] + int(U.num(c.get("level")))]
 	var out := []

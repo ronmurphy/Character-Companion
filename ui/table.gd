@@ -23,6 +23,10 @@ const TextSize := preload("res://core/text_size.gd")
 
 const PREFS := "user://app.cfg"
 const PANEL_W := 400.0
+# The sheet's narrowest, docked or floating (the user's pick B, 2026-12-21, mockups/shots/app/panel-min-*.jpg):
+# at 340 the rows of six and the HP buttons were cut off on Christmas; every tab fits 400 (Skills needs 360).
+# A width saved narrower opens at this.
+const PANEL_MIN := 400.0
 const RAIL_W := 150.0  # quick actions on it (the user, 2026-12-05: try 150, else 170)
 const STRIP_H := 30.0
 
@@ -67,7 +71,7 @@ func _ready() -> void:
 	if r != "":
 		var p: PackedStringArray = r.split(",")
 		if p.size() >= 4:
-			float_rect = Rect2(p[0].to_float(), p[1].to_float(), p[2].to_float(), p[3].to_float())
+			float_rect = Rect2(p[0].to_float(), p[1].to_float(), maxf(PANEL_MIN, p[2].to_float()), p[3].to_float())
 		if p.size() == 6:  # the screen it was put on: a smaller one now (a bigger text size) moves it in
 			_float_view = Vector2(p[4].to_float(), p[5].to_float())
 	t = Themes.get_theme(str(U.dg(ch, "display").get("theme", "obsidian")))
@@ -115,7 +119,7 @@ func _ready() -> void:
 	area_sheet.play_changed.connect(_other_changed.bind(panel_sheet))
 	panel_sheet.play_changed.connect(_other_changed.bind(area_sheet))
 	panel_sheet.tab_swiped.connect(func(_n: String): _build_rail())  # the rail shows which tab is out
-	panel_w = clampf(_pref("table_width", str(PANEL_W)).to_float(), 340.0, 900.0)
+	panel_w = clampf(_pref("table_width", str(PANEL_W)).to_float(), PANEL_MIN, 900.0)
 	_edge = K.drawn(Vector2(14, 0), func(c: Control):
 		var mid := c.size / 2
 		c.draw_line(Vector2(mid.x, 0), Vector2(mid.x, c.size.y), Color(t.accent, 0.45), 1.0 * K.S)
@@ -271,11 +275,11 @@ func _on_corner(ev: InputEvent) -> void:
 			_layout()  # the map fits beside the sheet where it was dropped
 	elif ev is InputEventMouseMotion and _dragging:
 		var d: Vector2 = (ev.global_position - _drag_from) / K.S
-		float_rect.size = Vector2(maxf(340, _drag_rect.size.x + d.x), maxf(360, _drag_rect.size.y + d.y))
+		float_rect.size = Vector2(maxf(PANEL_MIN, _drag_rect.size.x + d.x), maxf(360, _drag_rect.size.y + d.y))
 		_clamp_float()
 		_place_panel()
 
-# Dragging the docked panel's inner edge sets its width (340 to half the screen).
+# Dragging the docked panel's inner edge sets its width (PANEL_MIN to half the screen).
 func _on_edge(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
 		_dragging = ev.pressed
@@ -286,7 +290,7 @@ func _on_edge(ev: InputEvent) -> void:
 			_layout()
 	elif ev is InputEventMouseMotion and _dragging:
 		var d: float = (ev.global_position.x - _drag_from.x) / K.S
-		panel_w = clampf(_drag_rect.size.x + (d if mode == "left" else -d), 340.0, maxf(340.0, size.x / K.S * 0.5))
+		panel_w = clampf(_drag_rect.size.x + (d if mode == "left" else -d), PANEL_MIN, maxf(PANEL_MIN, size.x / K.S * 0.5))
 		_layout()
 
 func _clamp_float() -> void:
