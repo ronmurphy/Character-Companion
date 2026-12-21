@@ -6,8 +6,9 @@
 # browser"): offered for a character brought in by its link, not for one that wasn't; it asks D&D
 # Beyond again and sets the picture, or keeps the old one when it can't. And "Use D&D Beyond's
 # picture" (the sample: D&D Beyond's link, no id), which lost the picture to the sheet's redraw
-# (2026-12-20): downloaded past a redraw, the old one kept when it can't. No network: both downloads
-# are faked.
+# (2026-12-20): downloaded past a redraw, the old one kept when it can't. Both set D&D Beyond's as
+# the picture where the download lands, the sheet closed or not. No network: both downloads are
+# faked.
 #   godot --headless --path app -s res://tests/portrait_late_check.gd -- OUTDIR
 extends SceneTree
 
@@ -92,6 +93,14 @@ class FakePics extends Node:
 	func _done(id: String) -> void:
 		var done: bool = not bytes.is_empty() and load("res://core/portraits.gd").save_bytes(id, bytes)
 		finished.emit.call_deferred(id, done)
+
+# The app's own downloader (core/portraits.gd), all of it but the network: fetch queues as the
+# app's does, and land() ends the first download as its request would (no bytes: it failed).
+class HeldPics extends "res://core/portraits.gd":
+	func _next() -> void:
+		pass
+	func land(body: PackedByteArray) -> void:
+		_on_done(HTTPRequest.RESULT_SUCCESS if not body.is_empty() else HTTPRequest.RESULT_CANT_CONNECT, 200 if not body.is_empty() else 0, PackedStringArray(), body)
 
 func _char(id: String, name: String) -> Dictionary:
 	return {"format": "dndv-character", "id": id, "identity": {"name": name, "species": "Tiefling",
@@ -326,7 +335,108 @@ func _initialize() -> void:
 		str(smp.display.portrait), _said(s6, "can't download the picture from that link")] == [3, true, true, "own", true], [pics.asked, _texts(s6)])
 	s6.queue_free()
 	ff6.free()  # never asked, so never put in the tree
+	await _frames()
+
+	# ---- 7. the sheet closed before the picture came: D&D Beyond's is still the one ----
+	# The picture landed, but the sheet that set "D&D Beyond's" on it was gone, so the file still
+	# said "own" or "initials" (2026-12-20). The app's own downloader, its network cut out.
+	var held := HeldPics.new()
+	root.add_child(held)
+	Portraits._one = held
+	var grn := Image.create(8, 8, false, Image.FORMAT_RGB8)
+	grn.fill(Color.GREEN)
+	var grn_png := grn.save_png_to_buffer()
+	# "Use D&D Beyond's picture" (the sample), over the player's own picture.
+	var c7 := _char("ddb-7", "Sam Two")
+	c7.identity["avatarUrl"] = "https://127.0.0.1:9/seven.jpeg"
+	c7["meta"] = {"rules": "2014", "source": "dndbeyond", "sourceId": 100000001.0, "sample": true}
+	c7.display["pictureAsked"] = true
+	c7.display["portrait"] = "own"
+	Portraits.save_bytes("ddb-7", blue.save_png_to_buffer())
+	st.save(c7)
+	var s7 = Sheet.new().setup(c7, st)
+	s7.size = Vector2(412, 915)
+	root.add_child(s7)
+	await _frames(3)
+	s7._portrait_menu()
+	await _frames(2)
+	_tap_text(s7, "Use D&D Beyond's picture")
+	await _frames(2)
+	ok("7. Use D&D Beyond's picture: on its way", held._queue.size() == 1, held._queue)
+	# Tapped again while it's on its way: said, not asked twice.
+	s7._portrait_menu()
+	await _frames(2)
+	_tap_text(s7, "Use D&D Beyond's picture")
+	await _frames(2)
+	ok("7. tapped again on its way: still getting it, said", [held._queue.size(), _said(s7, "Still getting the picture")] == [1, true], [held._queue, _texts(s7)])
+	s7.queue_free()  # back to the list
+	await _frames(2)
+	held.land(grn_png)
+	await _frames(2)
+	var f7 = st.get_character("ddb-7")
+	ok("7. closed before it came: the picture, and D&D Beyond's the one in the file", [FileAccess.get_file_as_bytes(Portraits.path_for("ddb-7")) == grn_png,
+		str(U.dg(f7, "display").get("portrait", "?")) if f7 != null else "?", str(U.dg(f7, "identity").get("avatarUrl", "")) if f7 != null else ""]
+		== [true, "", "https://127.0.0.1:9/seven.jpeg"], f7.display if f7 != null else null)
+	# "From D&D Beyond" (linked), over the initials; closed, and opened again before it came.
+	var c8 := _char("ddb-8", "Lin Ked")
+	c8.identity["avatarUrl"] = null
+	c8["meta"] = {"rules": "2014", "source": "dndbeyond", "sourceId": 888888.0}
+	c8.display["pictureAsked"] = true
+	c8.display["portrait"] = "initials"
+	st.save(c8)
+	var s8 = Sheet.new().setup(c8, st)
+	s8.size = Vector2(412, 915)
+	var ff8 := FakeFetch.new()
+	ff8.answer = {"identity": {"name": "Lin Ked", "avatarUrl": "https://127.0.0.1:9/eight.jpeg"}}
+	s8.set("ddb_fetch", ff8)
+	root.add_child(s8)
+	await _frames(3)
+	s8._portrait_menu()
+	await _frames(2)
+	_tap_text(s8, "From D&D Beyond")
+	await _frames(3)
+	ok("7. From D&D Beyond: asked, the picture on its way", [ff8.asked, held._queue.size()] == [["888888"], 1], [ff8.asked, held._queue])
+	s8._portrait_menu()
+	await _frames(2)
+	_tap_text(s8, "From D&D Beyond")
+	await _frames(3)
+	ok("7. From D&D Beyond again on its way: still getting it, said", [ff8.asked.size(), held._queue.size(), _said(s8, "Still getting the picture")] == [1, 1, true], [ff8.asked, _texts(s8)])
+	s8.queue_free()
+	await _frames(2)
+	var s8b = Sheet.new().setup(st.get_character("ddb-8"), st)  # opened again from the list
+	s8b.size = Vector2(412, 915)
+	root.add_child(s8b)
+	await _frames(3)
+	held.land(grn_png)
+	await _frames(3)
+	var f8 = st.get_character("ddb-8")
+	ok("7. it came: in the file, and on the sheet opened again", [FileAccess.get_file_as_bytes(Portraits.path_for("ddb-8")) == grn_png,
+		str(U.dg(f8, "display").get("portrait", "?")), str(U.dg(f8, "identity").get("avatarUrl", "")), str(U.dg(s8b.ch, "display").get("portrait", "?"))]
+		== [true, "", "https://127.0.0.1:9/eight.jpeg", ""], [f8.display, s8b.ch.display])
+	s8b._changed()  # its next save
+	ok("7. that sheet's next save keeps it", str(U.dg(st.get_character("ddb-8"), "display").get("portrait", "?")) == "", st.get_character("ddb-8").display)
+	s8b.queue_free()
+	# Failed with the sheet closed: nothing changes.
+	c7 = st.get_character("ddb-7")
+	c7.display["portrait"] = "own"
+	Portraits.save_bytes("ddb-7", blue.save_png_to_buffer())
+	st.save(c7)
+	var s9 = Sheet.new().setup(c7, st)
+	s9.size = Vector2(412, 915)
+	root.add_child(s9)
+	await _frames(3)
+	s9._portrait_menu()
+	await _frames(2)
+	_tap_text(s9, "Use D&D Beyond's picture")
+	await _frames(2)
+	s9.queue_free()
+	await _frames(2)
+	held.land(PackedByteArray())
+	await _frames(2)
+	ok("7. failed with the sheet closed: the own picture and its choice kept", [held._queue.size(), FileAccess.get_file_as_bytes(Portraits.path_for("ddb-7")) == blue.save_png_to_buffer(),
+		str(U.dg(st.get_character("ddb-7"), "display").get("portrait", "?"))] == [0, true, "own"], st.get_character("ddb-7").display)
 	Portraits._one = dl
+	held.queue_free()
 	pics.queue_free()
 	await _frames()
 
