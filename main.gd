@@ -17,6 +17,7 @@ const Monsters := preload("res://core/monsters.gd")
 const TableNetScript := preload("res://core/table_net.gd")
 const BackRule := preload("res://ui/back_rule.gd")
 const TextSize := preload("res://core/text_size.gd")
+const Trail := preload("res://core/trail.gd")
 
 # Wider than this (in the app's units, 412 wide on a phone): the table view, with the sheet
 # in a panel beside a big area (tablets in landscape, laptop and Chromebook windows).
@@ -35,10 +36,12 @@ var turn_ui: Control  # the fight: turn tracker, initiative, your turn (ui/turn_
 
 # The app closing: the 3D view's kept art and materials let go (only when it was used).
 func _exit_tree() -> void:
+	Trail.add("app closing")
 	if ResourceLoader.has_cached("res://ui/map_view_3d.gd"):
 		load("res://ui/map_view_3d.gd").clear_caches()
 
 func _ready() -> void:
+	Trail.start()  # the debug log: every error with its time and the taps before it (core/trail.gd)
 	# Tablets and phones may turn to landscape: the table view (on a phone, the map with a rail
 	# that tucks into a corner: the user's pick D, 2026-12-06).
 	if OS.has_feature("mobile"):
@@ -63,6 +66,12 @@ func _start() -> void:
 	back.name = "BackRule"
 	add_child(back)
 	storage = Storage.new()
+	# The first screen a frame later: while the app starts, the root is still taking this scene in and
+	# can't take the table (core/table_net.gd get_net, for going back to a table after a restart:
+	# "Parent node is busy setting up children" in the phone's log, 2026-12-16, and no rejoin).
+	_first_screen.call_deferred()
+
+func _first_screen() -> void:
 	var last := _pref("last")
 	var ch = storage.get_character(last) if last != "" and last != "dm" else null
 	if last == "dm":
@@ -95,6 +104,8 @@ func _set_pref(key: String, val: String) -> void:
 	cf.save(PREFS)
 
 func _swap(c: Control) -> void:
+	var s = c.get_script()
+	Trail.add("screen: " + (str(s.resource_path).get_file().get_basename() if s is Script else c.get_class()))
 	if screen:
 		screen.queue_free()
 	screen = c
@@ -154,6 +165,8 @@ func _on_resize() -> void:
 # (core/text_size.gd), as in a web browser. Before the screens, so a text box with the focus
 # doesn't keep the keys.
 func _input(e: InputEvent) -> void:
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		_trail_tap(e)
 	if not (e is InputEventKey) or not e.pressed or e.echo or not (e.ctrl_pressed or e.meta_pressed):
 		return
 	var by := 0
@@ -172,6 +185,20 @@ func _input(e: InputEvent) -> void:
 	else:
 		TextSize.step(get_window(), by)
 	get_viewport().set_input_as_handled()
+
+# The debug log's trail (core/trail.gd): what each tap or drag let go on.
+var _press_at := Vector2.ZERO
+func _trail_tap(e: InputEventMouseButton) -> void:
+	if e.pressed:
+		_press_at = e.position
+	else:
+		Trail.tap(get_viewport().gui_get_hovered_control(), e.position.distance_to(_press_at) > 24.0)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		Trail.add("app to the background")
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		Trail.add("app back")
 
 func open_sheet(ch: Dictionary) -> void:
 	# At a table with this character already: the table's copy, which its hits and moves go into
@@ -317,15 +344,15 @@ func _bench() -> bool:
 	add_child(n)
 	return true
 
-# Debug builds on a phone or tablet: the frame rate in the device log every 2 s while something
-# moves ("CCFPS 58"), to measure a slow device (adb logcat -s godot).
+# Debug builds on a phone or tablet: the frame rate and memory in the device log every 30 s ("CCFPS
+# 58"; every 2 s before 2026-12-21, which buried the errors in a long game), with the time.
 var _fps_at := 0
 func _process(_d: float) -> void:
 	if not OS.is_debug_build() or not OS.has_feature("mobile"):
 		set_process(false)
 		return
-	if Time.get_ticks_msec() - _fps_at > 2000:
+	if _fps_at == 0 or Time.get_ticks_msec() - _fps_at > 30000:
 		_fps_at = Time.get_ticks_msec()
 		var pf: Array = preload("res://ui/map_view.gd").PERF
-		print("CCFPS %d mem %d MB proc %.1f ms draws %d calls/frame | map draw %d×%d µs, input %d×%d µs" % [Engine.get_frames_per_second(), int(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576), Performance.get_monitor(Performance.TIME_PROCESS) * 1000, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), pf[1], pf[0] / maxi(1, pf[1]), pf[3], pf[2] / maxi(1, pf[3])])
+		print("CCFPS %s %d mem %d MB proc %.1f ms draws %d calls/frame | map draw %d×%d µs, input %d×%d µs" % [Time.get_time_string_from_system(), Engine.get_frames_per_second(), int(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576), Performance.get_monitor(Performance.TIME_PROCESS) * 1000, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), pf[1], pf[0] / maxi(1, pf[1]), pf[3], pf[2] / maxi(1, pf[3])])
 		pf.fill(0)

@@ -31,6 +31,7 @@ static var DISCOVER_PORT: int = 47231 + _shift
 static var GAME_PORT: int = 47232 + _shift
 static var ANSWER_PORT: int = 47233 + _shift  # a joining device hears the answers here
 const APP := "charcompanion-table"
+const TrailLog := preload("res://core/trail.gd")  # the debug log's trail: the table's status and history lines
 const VERSION := 8  # 8: the fight (turn order, initiative, conditions); 7: hits, reactions, the combat history (2026-12-07); 2: ping, me, pics; 3: the DM, token ids (2026-12-06); 4: the DM's maps (2026-12-07); 5: the players' sheets to the DM; 6: targets (aim)
 const LINE_MAX := 64 * 1024 * 1024  # a map picture in one line, base64
 const SEND_PER_FRAME := 512 * 1024
@@ -57,8 +58,16 @@ const AIM_SHOW_MS := 5000
 var aim_show := ""
 var aim_show_until := 0  # ticks ms; 0 = until hidden
 
-var role := ""  # "" | "host" | "guest"
-var status := ""  # one line for the sheet ("Asking Tamsin's table…", "Couldn't reach it")
+var role := "":  # "" | "host" | "guest"
+	set(v):
+		if v != role:
+			TrailLog.add("table: " + (v if v != "" else "off the table"))
+		role = v
+var status := "":  # one line for the sheet ("Asking Tamsin's table…", "Couldn't reach it")
+	set(v):
+		if v != status and v != "":
+			TrailLog.add("table: " + v)
+		status = v
 var table_name := ""
 var ch: Dictionary  # this device's character (its maps hold the shared one)
 var save_cb := Callable()  # saves ch after a remote change
@@ -920,11 +929,22 @@ func line_age(e: Dictionary) -> float:
 		return now - float(_came[id])
 	return now - float(e.get("at", 0))
 
+# A history line for the debug log: its words, else its fields (not its id, time or device).
+static func _trail_line(e: Dictionary) -> String:
+	if str(e.get("text", "")) != "":
+		return str(e.text)
+	var d := e.duplicate()
+	for k in ["id", "at", "dev", "to_dev", "pic"]:
+		d.erase(k)
+	return JSON.stringify(d)
+
 func _log_merge(e: Dictionary) -> void:
 	var have := log_entry(str(e.id))
 	if have.is_empty():
 		combat_log.append(e.duplicate(true))
 		_came[str(e.id)] = Time.get_unix_time_from_system()
+		if Time.get_unix_time_from_system() - float(e.get("at", 0)) < 120:  # not the whole history sent at joining
+			TrailLog.add("history: " + _trail_line(e))
 		if combat_log.size() > LOG_MAX:
 			combat_log = combat_log.slice(combat_log.size() - LOG_MAX)
 			var kept := {}

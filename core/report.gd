@@ -25,6 +25,12 @@ static func build(note: String, sheets: Array, with_log := true) -> String:
 			out.append("== The app's log: %s (%s) ==" % ["this run" if i == 0 else "the run before", logs[i].get_file()])
 			out.append(_tail(logs[i]))
 			out.append("")
+		# Every run's errors with their times and the taps before them (core/trail.gd), since the last report.
+		var errs: String = load("res://core/trail.gd").since_reported()
+		if errs != "":
+			out.append("== Errors since the last report, every run (cc-errors.log) ==")
+			out.append(errs)
+			out.append("")
 	for c in sheets:
 		if c is Dictionary:
 			out.append("== Sheet: %s ==" % str(c.get("identity", {}).get("name", "?") if c.get("identity") is Dictionary else "?"))
@@ -121,6 +127,7 @@ static func logs_reported() -> void:
 		if p.get_file() != "godot.log":
 			DirAccess.remove_absolute(p)
 	print(REPORTED)
+	load("res://core/trail.gd").mark_reported()
 
 static func mark_asked(log_name: String) -> void:
 	var cf := ConfigFile.new()
