@@ -134,6 +134,13 @@ func _run() -> void:
 		ok("a place saved before the zoom: moved in on the next start", Rect2(Vector2.ZERO, view).grow(0.5).encloses(tb.float_rect), [tb.float_rect, view])
 	else:
 		ok("the table opened floating again", false, tb.mode)
+	# No maps yet: its card beside the floating sheet, not under it.
+	var empty: Control = null
+	for l in tb.find_children("*", "Label", true, false):
+		if l.text == "No maps yet":
+			empty = l.get_parent().get_parent()  # its words' box, then the card
+	ok("No maps yet: its card clear of the floating sheet", empty != null and not empty.get_global_rect().intersects(tb.panel.get_global_rect()),
+		[empty.get_global_rect() if empty != null else null, tb.panel.get_global_rect()])
 	# Tucked half off the edge on purpose: left as it was put.
 	tb.float_rect = Rect2(view.x - 150, 24, 412, 600)
 	tb._layout()

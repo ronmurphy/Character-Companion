@@ -123,6 +123,7 @@ func _ready() -> void:
 		if is_instance_valid(_bar) and (absf(size.x - _bar_w) > 1.0 or _rail_was != _rail_on(current())):
 			_rebuild_bar.call_deferred()  # turned, or the window: buttons in or out of •••, the rail
 		_place_rail()
+		_fit_empty()
 		_canvas.queue_redraw())
 	var net = TableNet.running(get_tree())
 	if net != null:
@@ -2803,7 +2804,21 @@ func _mid() -> Vector2:
 	return m / ps.size()
 
 var _grab := Vector2i.ZERO
-var avoid := Rect2()  # a floating sheet over the map (ui/table.gd): cards go beside it
+var avoid := Rect2():  # a floating sheet over the map (ui/table.gd): cards go beside it
+	set(r):
+		avoid = r
+		_fit_empty()
+var _empty_box: Control  # "No maps yet" (_empty), centred in the room beside the floating sheet
+
+# "No maps yet" in the middle of the map's free room, not under a floating sheet (the render,
+# 2026-12-20: at a bigger text size, core/text_size.gd, it was half under the laptop's sheet).
+func _fit_empty() -> void:
+	if not is_instance_valid(_empty_box) or not is_inside_tree():
+		return
+	var span := free_span()
+	var full := size.x if size.x > 0 else get_viewport_rect().size.x
+	_empty_box.offset_left = span.x
+	_empty_box.offset_right = -(full - span.y)
 var card_state := {}  # the DM card's target and last roll, by token id (ui/dm_card.gd)
 
 func _down(p: Vector2) -> void:
@@ -3980,6 +3995,8 @@ func _empty() -> Control:
 	K.full(c)
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c.add_child(card)
+	_empty_box = c
+	c.ready.connect(_fit_empty)
 	return c
 
 func _maps_menu() -> void:
