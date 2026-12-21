@@ -484,14 +484,16 @@ func _show_straighten() -> void:
 	_view.custom_minimum_size = Vector2(0, 220 * K.S)
 	_view.mouse_filter = Control.MOUSE_FILTER_STOP
 	_view.clip_contents = true
-	_view.draw.connect(_draw_view)
+	var view := _view
+	view.draw.connect(func(): if view == _view: _draw_view())  # only the current one (see _show_grid)
 	_view.gui_input.connect(_view_input)
 	_body.add_child(_view)
 	_below = Control.new()
 	_below.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_below.custom_minimum_size = Vector2(0, 160 * K.S)
 	_below.clip_contents = true
-	_below.draw.connect(_draw_below)
+	var below := _below
+	below.draw.connect(func(): if below == _below: _draw_below())
 	_preview = ColorRect.new()
 	K.full(_preview)
 	_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -735,7 +737,11 @@ func _show_grid() -> void:
 	_map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_map_view.custom_minimum_size = Vector2(0, 240 * K.S)
 	_map_view.mouse_filter = Control.MOUSE_FILTER_STOP
-	_map_view.draw.connect(_draw_map)
+	# Only the current one draws: a step built again (DM agrees) makes a new one while the old one is
+	# still there until the frame ends, and its last draw went onto the new one (the laptop's log,
+	# 2026-12-21 14:52: 73 "Drawing is only allowed inside this node's _draw()" errors).
+	var view := _map_view
+	view.draw.connect(func(): if view == _map_view: _draw_map())
 	_map_view.gui_input.connect(_map_input)
 	_body.add_child(_map_view)
 	_body.add_child(_note("Drag the gold square onto one printed square, and its corner knob to the same size." if _figures.is_empty() else "Line the gold square up with one printed square; the grid repeats it."))

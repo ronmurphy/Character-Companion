@@ -75,6 +75,8 @@ static func save_photo(img: Image, char_name: String, suffix := "", quality := 0
 # The picture files in dir, newest first: [{path, name, mtime}], at most `limit` (0 = all).
 static func list_photos(dir: String, limit := 0) -> Array:
 	var out := []
+	if not DirAccess.dir_exists_absolute(dir):
+		return out  # none (a laptop has no Pictures/Camera: an error in the log each time, 2026-12-21)
 	for f in DirAccess.get_files_at(dir):
 		if f.begins_with(".") or not (f.get_extension().to_lower() in PHOTO_EXT):
 			continue
