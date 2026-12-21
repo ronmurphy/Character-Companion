@@ -1022,6 +1022,9 @@ func _conc_roll(hits: Array, bonus: int) -> void:
 # a time. With no picture yet, only the "Add a picture" pill by the name (the phone's photos, as
 # before) and no badge: a gold + beside a gold pill looked the same and did something else. With a
 # picture, the pencil, which opens Portrait at once instead of the whole name menu.
+# The user, 2026-12-20, after it: "all of that is supposed to be in that pencil edit button menu"
+# (the Portrait row, the theme, the frame, the text size, the dice to come): the pencil opens the
+# whole name menu again, as before #19 (the user's pick B); its Portrait row opens Portrait.
 # The user, 2026-12-20, after #19: "i thought that it would offer a 'refresh from dnd beyond' if it
 # was a linked url, if not, then it would do the file browser". A character brought in by its D&D
 # Beyond link (_linked) gets "From D&D Beyond" first, beside Choose a picture: in the pill's small
@@ -1060,7 +1063,7 @@ func _portrait_frame(size: float) -> Control:
 	hit.position = Vector2(size - 29, size - 29) * K.S
 	b.position = Vector2(9, 9) * K.S
 	hit.add_child(b)
-	K.on_tap(hit, _portrait_menu)
+	K.on_tap(hit, _menu)  # the whole menu: Portrait first, then the theme and the rest
 	hit.mouse_filter = Control.MOUSE_FILTER_STOP
 	holder.add_child(hit)
 	return holder
@@ -3230,6 +3233,7 @@ func _menu() -> void:
 	var prow := K.HB(12, [K.portrait(str(U.dg(ch, "identity").get("name", "?")), 40, t, Portraits.texture(str(ch.get("id", ""))), _frame()),
 		K.expand(K.VB(0, [K.L("Portrait", t.fb, 17, t.text), K.L("Your own picture, D&D Beyond's, or initials", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(K.icon("chevron", t.accent, 14))])
 	var pp := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, prow, [10, 8, 10, 8])
+	pp.name = "PortraitRow"
 	K.on_tap(pp, func(): holder.queue_free(); _portrait_menu())
 	v.add_child(pp)
 	v.add_child(_rules_row(holder))
@@ -3267,6 +3271,8 @@ func _menu() -> void:
 		var on: bool = id == t.id
 		# The name wraps: a long one in its own heading font made the menu wider than the narrowest
 		# docked panel (340), its right side cut off (Christmas, 2026-12-20).
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER  # round, not stretched when the name takes two lines
+		sw.name = "ThemeSwatches"
 		var rowc := K.HB(12, [sw, K.expand(K.L(th.name, th.fh, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})), K.icon("check" if on else "none", t.accent, 18)])
 		var row := K.P({"fill": Color(t.accent, 0.12 if on else 0.0), "radius": 10, "border": Color(t.accent, 0.5 if on else 0.15), "bw": 1.0}, rowc, [10, 8, 10, 8])
 		K.on_tap(row, _set_theme.bind(id, holder))

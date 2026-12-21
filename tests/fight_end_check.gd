@@ -435,16 +435,24 @@ func _run() -> void:
 	var badge: Control = sh2.find_child("PictureBadge", true, false)
 	eq("#19: a picture (the initials on purpose): the pencil", badge != null, true)
 	if badge != null:
+		# The user, 2026-12-20, after #19: "all of that is supposed to be in that pencil edit button
+		# menu": the pencil opens the whole name menu (as before #19), its Portrait row opens Portrait.
 		_tap(badge)
 		await frames(2)
+		var mt := _texts(root)
+		eq("the pencil opens the whole menu: Portrait, the art theme", [mt.has("Portrait"), mt.has("Art theme for this character"), mt.has("Choose a picture")], [true, true, false])
+		eq("…its Portrait row opens Portrait", _tap_text(root, "Portrait"), true)
+		await frames(2)
 		var pt := _texts(root)
-		eq("#19: the pencil opens Portrait, not the name menu", [pt.has("Choose a picture"), pt.has("Use the initials"), pt.has("Art theme for this character")], [true, true, false])
+		eq("#19: Portrait: Choose a picture, Use the initials", [pt.has("Choose a picture"), pt.has("Use the initials"), pt.has("Art theme for this character")], [true, true, false])
 		eq("#19: no agent set up: no Ask row, no dead row", [pt.has("Ask the agent for a portrait"), pt.has("Coming with the agent link")], [false, false])
 		_tap_text(root, "Use the initials")  # closes it (already the initials)
 		await frames(2)
 		var APrefs = load("res://core/agent_prefs.gd")
 		APrefs.set_values({"kind": "relay", "relay_host": "127.0.0.1:1"})  # the check's own agent.cfg (CC_AGENT_CFG)
 		_tap(sh2.find_child("PictureBadge", true, false))
+		await frames(2)
+		_tap_text(root, "Portrait")
 		await frames(2)
 		# Its downside (2026-12-20): the line is typed, not sent; the row says ↑ sends it.
 		eq("#19: the Ask row says the question comes typed, ↑ sends it", root.find_children("*", "Label", true, false).any(func(l): return l.is_visible_in_tree() and "send it with ↑" in str(l.text)), true)

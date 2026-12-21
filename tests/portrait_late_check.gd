@@ -53,6 +53,16 @@ func _tap_text(n: Node, text: String) -> bool:
 				return true
 	return false
 
+# The pencil: the whole name menu (the user, 2026-12-20, after the UI audit's #19), then its
+# Portrait row.
+func _pencil(s: Node, badge: Control) -> void:
+	_tap(badge)
+	await _frames(2)
+	var row: Control = s.find_child("PortraitRow", true, false)  # not the toast's "Portrait" title
+	ok("the pencil: the whole menu, with its Portrait row", _texts(s).has("Art theme for this character") and row != null, _texts(s))
+	if row != null:
+		_tap(row)
+
 func _texts(n: Node) -> Array:
 	return n.find_children("*", "Label", true, false).filter(func(l): return not l.is_queued_for_deletion()).map(func(l): return str(l.text))
 
@@ -203,7 +213,7 @@ func _initialize() -> void:
 	var old_pic := FileAccess.get_file_as_bytes(Portraits.path_for("ddb-4"))
 	var badge: Control = sv.find_child("PictureBadge", true, false)
 	if badge != null:
-		_tap(badge)
+		await _pencil(sv, badge)
 	await _frames(2)
 	ok("4. the pencil: Portrait, From D&D Beyond and the rest", [_texts(sv).has("Portrait"), _texts(sv).has("From D&D Beyond"), _texts(sv).has("Choose a picture"), _texts(sv).has("Use the initials")] == [true, true, true, true], _texts(sv))
 	ff.error = "Couldn't reach D&D Beyond. Check the internet connection and try again."
@@ -256,7 +266,7 @@ func _initialize() -> void:
 	await _frames(2)
 	var badge5: Control = sp.find_child("PictureBadge", true, false)
 	if badge5 != null:
-		_tap(badge5)
+		await _pencil(sp, badge5)
 	await _frames(2)
 	ok("5. not linked: Portrait has no From D&D Beyond", [badge5 != null, _texts(sp).has("Portrait"), _texts(sp).has("From D&D Beyond"), ff5.asked.size()] == [true, true, false, 0], _texts(sp))
 	sp.queue_free()
@@ -287,7 +297,7 @@ func _initialize() -> void:
 	pics.bytes = PackedByteArray()  # it fails
 	var badge6: Control = s6.find_child("PictureBadge", true, false)
 	if badge6 != null:
-		_tap(badge6)
+		await _pencil(s6, badge6)
 	await _frames(2)
 	ok("6. the sample's Portrait: Use D&D Beyond's picture, no From D&D Beyond", [badge6 != null, _texts(s6).has("Use D&D Beyond's picture"), _texts(s6).has("From D&D Beyond")] == [true, true, false], _texts(s6))
 	ok("6. Use D&D Beyond's picture tapped", _tap_text(s6, "Use D&D Beyond's picture"))

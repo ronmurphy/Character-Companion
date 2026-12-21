@@ -221,6 +221,13 @@ func _run() -> void:
 	psh._menu()
 	await _frames(6)
 	ok("a 340 panel: the name menu fits it", _pop_fits(tb), _pop_widths(tb))
+	# A theme's name on two lines: its four colours stay round, not stretched to the row's height
+	# (Christmas, 2026-12-20: Dragon-Scale Bound's swatches were tall pills).
+	var sws := root.find_children("ThemeSwatches", "", true, false)
+	var tall := sws.filter(func(s): return s.size.y > s.get_combined_minimum_size().y + 0.5)
+	var two_lines := sws.filter(func(s): return s.get_parent().size.y > s.get_combined_minimum_size().y + 20.0)
+	ok("a 340 panel: the theme names that take two lines keep round colours", sws.size() >= 10 and two_lines.size() >= 1 and tall.is_empty(),
+		["themes %d, on two lines %d, stretched %d" % [sws.size(), two_lines.size(), tall.size()]])
 	_close_pops()
 	await _frames(4)
 	psh._portrait_menu()
