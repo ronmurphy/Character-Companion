@@ -237,6 +237,29 @@ static func _join(f: Dictionary, e: Dictionary, as_id: String) -> void:
 		at += 1
 	l.insert(at, e)
 
+# The house rule init "order" (core/table_net.gd party_list; the user's pick, 2026-12-21): the players
+# don't roll; they go first, in the party's order (order: devices), then the monsters by their own
+# rolls. Their initiative is set just above the highest monster's, and "ord" (1, 2, 3) is what the turn
+# order shows for them. A player not in order still rolls.
+static func party_first(f: Dictionary, order: Array) -> void:
+	var top := 0
+	for e in f.get("list", []):
+		if str(e.get("dev", "")) == "" and e.get("init") != null:
+			top = maxi(top, int(e.init))
+	var players := []
+	for d in order:
+		for e in f.get("list", []):
+			if str(e.get("dev", "")) == str(d) and not (e in players):
+				players.append(e)
+	var n := players.size()
+	for i in n:
+		var e: Dictionary = players[i]
+		f.list.erase(e)
+		e.init = top + n - i
+		e.d = 0
+		e["ord"] = i + 1
+		_insert(f, e)
+
 # Put an entry in its place: after everyone with a higher initiative (ties: the higher Dex);
 # waiting ones (no roll yet) go last.
 static func _insert(f: Dictionary, e: Dictionary) -> void:
@@ -259,6 +282,7 @@ static func set_init(f: Dictionary, id: String, total: int, d := 0) -> bool:
 	f.list.remove_at(i)
 	e.init = total
 	e.d = d
+	e.erase("ord")  # rolled after all: its number, not its place in the party
 	_insert(f, e)
 	return true
 

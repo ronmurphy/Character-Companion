@@ -49,7 +49,7 @@ static func shows(net) -> bool:
 # What the line shows, to build it again when it changes (a move, Reset, Done).
 static func state_key(net) -> String:
 	var fk := [net.fight.get("id", ""), net.fight.get("round", 0), net.fight.get("cur", "")] if net.walk_by_rounds() else []
-	return JSON.stringify([net.walk, net.pace, net.free_turn.get("key", ""), net.free_turn.get("moved", 0), net.walk_order(), net.is_dm(), fk])
+	return JSON.stringify([net.walk, net.pace, net.free_turn.get("key", ""), net.free_turn.get("moved", 0), net.walk_order(), net.is_dm(), fk, net.porder])
 
 # Speed outside a fight: "25 of 30 ft left" (Speed on, this device counted), else "".
 static func feet_line(net) -> String:
@@ -95,6 +95,8 @@ static func row(net, t: Dictionary, narrow := false, put_back := Callable()) -> 
 			c.tooltip_text = "Give %s the move" % net.walk_name(d)
 			K.on_tap(c, func(): net.walk_op("give", d))
 		names.add_child(c)
+	if dm:
+		names.add_child(_order_chip(net, t))
 	var said := "Nobody to take turns" if now == "" else ("Your move" if now == me else "%s's move" % net.walk_name(now))
 	var sub := "Tap Done when you're there." if now == me else ("Tap a name to give them the move." if dm else "Moves wait for your turn.")
 	var feet := feet_line(net) if now == me else ""
@@ -116,6 +118,21 @@ static func row(net, t: Dictionary, narrow := false, put_back := Callable()) -> 
 			out.add_child(K.center_v(_reset_chip(net, t, put_back)))
 		out.add_child(K.center_v(b))
 	return out
+
+# The DM's: the party's order box (ui/party_order.gd), after the names.
+static func _order_chip(net, t: Dictionary) -> Control:
+	var c := K.P({"fill": Color(0, 0, 0, 0), "radius": 12, "border": Color(t.accent, 0.7), "bw": 1.0}, K.L("Order ›", t.fb, 12, t.accent), [9, 2, 9, 2])
+	c.name = "WalkOrder"
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	c.tooltip_text = "Set the party's order"
+	K.on_tap(c, func(): load("res://ui/party_order.gd").open(net.get_tree(), t, net))
+	return c
+
+# "Bee", "Bee and Eri", "Bee, Eri and Kheldar".
+static func _and(names: Array) -> String:
+	if names.size() <= 1:
+		return "".join(names)
+	return ", ".join(names.slice(0, -1)) + " and " + str(names[-1])
 
 # A button on the bar: gold (the main one) or outlined.
 static func _btn(t: Dictionary, text: String, gold: bool, nm: String, tip: String, fn: Callable) -> Control:
@@ -141,7 +158,7 @@ static func _rounds_row(net, t: Dictionary, narrow: bool, put_back: Callable) ->
 	var ask: bool = btw and net.walk.btw.get("ask", false) == true
 	var now: String = net.walk_mover()
 	var left: Array = net.between_left() if btw else net.walk_order()
-	var who := ", ".join(net.walk_order().map(func(d): return net.walk_name(d)))
+	var who := _and(net.walk_order().map(func(d): return net.walk_name(d)))
 	var r: int = int(net.walk.btw.get("r", 1)) if btw else int(net.fight.get("round", 1))
 	var said := ""
 	var sub := ""
@@ -162,7 +179,7 @@ static func _rounds_row(net, t: Dictionary, narrow: bool, put_back: Callable) ->
 	elif btw:
 		said = "Your move" if now == me else ("%s's move" % net.walk_name(now) if now != "" else "Their moves")
 		var after: Array = left.filter(func(d): return d != now).map(func(d): return net.walk_name(d))
-		sub = ("Then %s, then round %d." % [", ".join(after), r]) if after.size() else ("Then round %d of the fight." % r)
+		sub = ("Then %s, then round %d." % [_and(after), r]) if after.size() else ("Then round %d of the fight." % r)
 		if now == me:
 			sub = "Tap Done when you're there. " + sub
 			var feet := feet_line(net)
@@ -197,6 +214,8 @@ static func _rounds_row(net, t: Dictionary, narrow: bool, put_back: Callable) ->
 			c.tooltip_text = "Give %s the move" % net.walk_name(d)
 			K.on_tap(c, func(): net.walk_op("give", d))
 		names.add_child(c)
+	if dm:
+		names.add_child(_order_chip(net, t))
 	var words := K.VB(1, [K.L(said, t.fh, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
 	if not narrow or ask or net.walk_stay():
 		words.add_child(K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))

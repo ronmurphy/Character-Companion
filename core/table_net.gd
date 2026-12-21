@@ -580,8 +580,11 @@ func _heal_fix_in(id: String) -> void:
 # turn, another potion is your action, although the dm could have a switch for that". The DM sets
 # them in the DM menu (ui/map_view.gd _table_menu); the host keeps them and passes them on with
 # the players. potion: "bonus" (the table's way) or "action" (the 2014 rules as written).
-const HOUSE_DEFAULT := {"potion": "bonus", "rules": "own", "ammo": "off"}
-const HOUSE_CHOICES := {"potion": ["bonus", "action"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"]}  # ammo: core/ammo.gd
+# init: "roll" (everyone rolls at Fight!, as always) or "order" (the players go in the party's order,
+# first, then the monsters by their rolls; the user, 2026-12-21: "do we use the party order as combat
+# inititive (a DM's option in the map), or roll, my group does roll").
+const HOUSE_DEFAULT := {"potion": "bonus", "rules": "own", "ammo": "off", "init": "roll"}
+const HOUSE_CHOICES := {"potion": ["bonus", "action"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"]}  # ammo: core/ammo.gd
 var house := {}
 
 # This device's own saved rule (the DM's table's), with no table running: the DM's screen at home
@@ -3136,16 +3139,80 @@ func walk_on() -> bool:
 # The players taking turns: at the table (not away), not the DM, not in the fight; in the players'
 # order. Each device works it out the same from the list and the fight.
 func walk_order() -> Array:
+	return party_list().filter(func(d): return not (in_fight() and ([fight] + held).any(func(f): return _dev_in(f, d))))
+
+# ---------- The party's order (the user, 2026-12-21: "we can give the DM a small modal with the player
+# tokens, and a number per player, sequential, the DM can click to assign the order (the players can
+# either roll at the table, use the built in dice, or the dm just has a preferred order)"; their pick
+# B of mockups/shots/app/party-order-options.jpg, ui/party_order.gd) ----------
+# The players at the table in the DM's order: Turns go by it, and with the house rule init "order"
+# the fight's turns too. Those not placed yet (joined since) come after, in the players' order. The
+# host keeps it (saved, so the next game has it) and sends it with the players list.
+var porder: Array = []
+var _porder_read := false
+
+func party_order() -> Array:
+	if role != "guest" and not _porder_read:
+		_porder_read = true
+		var cf := ConfigFile.new()
+		cf.load(_cfg())
+		var v = cf.get_value("table", "porder", [])
+		porder = (v as Array).map(func(x): return str(x).left(40)) if v is Array else []
+	return porder
+
+# The players (not the DM; away ones only with_away), in the party's order.
+func party_list(with_away := false) -> Array:
 	var out := []
 	var dmd := dm_device()
 	for pl in players():
 		var d := str(pl.get("id", ""))
-		if d == "" or d == dmd or pl.get("dm", false) or pl.get("away", false) or d in out:
-			continue
-		if in_fight() and ([fight] + held).any(func(f): return _dev_in(f, d)):
+		if d == "" or d == dmd or pl.get("dm", false) or (pl.get("away", false) and not with_away) or d in out:
 			continue
 		out.append(d)
-	return out
+	var po := party_order()
+	var keyed := []
+	for i in out.size():
+		var k := po.find(out[i])
+		keyed.append([k if k >= 0 else 1000 + i, out[i]])
+	keyed.sort_custom(func(a, b): return int(a[0]) < int(b[0]))
+	return keyed.map(func(x): return x[1])
+
+# The DM sets it (ui/party_order.gd Done): devices, first to last.
+func set_party_order(list: Array) -> void:
+	if not is_dm():
+		return
+	var clean: Array = list.slice(0, 30).map(func(x): return str(x).left(40))
+	if role == "guest":
+		_queue(_out, {"t": "porder", "list": clean})
+	else:
+		_porder_set(clean)
+
+func _porder_set(clean: Array) -> void:
+	party_order()
+	porder = clean
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	cf.set_value("table", "porder", porder)
+	cf.save(_cfg())
+	if walk_on() and not walk_by_rounds():
+		walk["seen"] = walk_order()
+	_send_players()
+	_walk_here()
+	changed.emit()
+
+# A player's last d20 roll from their sheet at the table in the last 5 minutes (History's check lines:
+# a Dexterity check, initiative), for the order's box: {total, what}, or {}.
+func last_roll(dev: String, secs := 300) -> Dictionary:
+	var now := Time.get_unix_time_from_system()
+	for i in range(combat_log.size() - 1, -1, -1):
+		var e = combat_log[i]
+		if not (e is Dictionary) or str(e.get("dev", "")) != dev or str(e.get("k", "")) != "check" or not e.has("total") or e.get("undone", false) == true:
+			continue
+		var at := float(_came.get(str(e.get("id", "")), e.get("at", 0)))
+		if now - at > secs:
+			return {}
+		return {"total": int(e.total), "what": str(e.get("what", ""))}
+	return {}
 
 # Whose move it is: the one the DM or Done gave it to; gone from the order (left, or in the fight
 # now), the next one after them.
@@ -3679,7 +3746,10 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				_saved()
 				_send_tokens()
 				map_changed.emit()
-			_fight_log("Another fight begins: roll for initiative!" if another else "The fight begins: roll for initiative!")
+			var by_order := house_rule("init") == "order"
+			if by_order:
+				Fight.party_first(fight, party_list(true))  # the party first, in its order: no rolls
+			_fight_log(("Another fight begins" if another else "The fight begins") + (": the party in its order, then the monsters." if by_order else ": roll for initiative!"))
 			_monster_inits(fight.get("list", []))
 		"end":
 			if not dm_ok or not in_fight():
@@ -5343,7 +5413,7 @@ func _send_players() -> void:
 	house_rule("potion")  # the host's table rules, read from its settings the first time
 	for id in peers:
 		if peers[id].state == "in":
-			_send_to(peers[id], {"t": "players", "list": list, "dm": dm_device(), "house": house, "frozen": frozen, "walk": walk, "pace": pace})
+			_send_to(peers[id], {"t": "players", "list": list, "dm": dm_device(), "house": house, "frozen": frozen, "walk": walk, "pace": pace, "porder": party_order()})
 
 func players() -> Array:
 	if role == "guest":
@@ -5499,6 +5569,10 @@ func _host_message(id: int, m: Dictionary) -> void:
 			for other in peers:
 				if other != id and peers[other].state == "in":
 					_send_to(peers[other], {"t": "log", "e": m.e})
+		"porder":
+			# The DM at someone else's table set the party's order (set_party_order).
+			if p.state == "in" and str(p.device) == dm_device() and m.get("list") is Array:
+				_porder_set((m.list as Array).slice(0, 30).map(func(x): return str(x).left(40)))
 		"house":
 			# The DM at someone else's table changed one of the table's rules (set_house).
 			var hk := str(m.get("k", ""))
@@ -6269,6 +6343,12 @@ func _guest_message(m: Dictionary) -> void:
 				for k in ["stay", "asked"]:
 					if wk.get(k, false) == true:
 						nw[k] = true
+			var po: Array = (m.porder as Array).slice(0, 30).map(func(x): return str(x).left(40)) if m.get("porder") is Array else []
+			if po != porder:
+				porder = po  # the party's order (party_list): the walking order's names and Turns follow
+				changed.emit()
+				walk_changed.emit()
+				map_changed.emit()
 			var pc: Dictionary = m.get("pace", {}) if m.get("pace") is Dictionary else {}
 			var np: Dictionary = {"on": true, "n": int(pc.get("n", 0)), "done": (pc.get("done", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if pc.get("done") is Array else []} if pc.get("on", false) == true else {}
 			if JSON.stringify(nw) != JSON.stringify(walk) or JSON.stringify(np) != JSON.stringify(pace):

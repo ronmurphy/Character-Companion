@@ -3242,6 +3242,24 @@ func _moves_pop() -> void:
 	v.add_child(K.L("Moves outside a fight", t.fh, 19, t.accent))
 	v.add_child(row.call("Turns", "the players move one at a time, in order; you move anyone", tc))
 	v.add_child(row.call("How far", "Free: any distance. Speed: up to each one's speed, with Reset", sc))
+	# The party's order (ui/party_order.gd; the user's pick B, 2026-12-21) and whether the fight's turns
+	# go by it: Initiative Roll (as always) | Order (the party first, in its order).
+	var names: Array = net.party_list().map(func(d): return net.walk_name(d))
+	var oc := K.P({"fill": Color(t.accent, 0.12), "radius": 12, "border": t.accent, "bw": 1.0},
+		K.L((", ".join(names) if names.size() else "Nobody yet") + " ›", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_CENTER, {"clip": true}), [10, 4, 10, 4])
+	oc.name = "OrderChip"
+	oc.custom_minimum_size.x = 120 * K.S
+	oc.tooltip_text = "Set the party's order: Turns go by it"
+	K.on_tap(oc, func():
+		_close_pop()
+		load("res://ui/party_order.gd").open(get_tree(), t, net))
+	oc.mouse_filter = Control.MOUSE_FILTER_STOP
+	v.add_child(K.HB(10, [K.expand(K.VB(0, [K.L("Order", t.fb, 15, t.text), K.L("the party's, for Turns", t.fb, 11, t.text2)])), K.center_v(oc)]))
+	var ic := _slide_chip("Roll", "Order", net.house_rule("init") == "order", func():
+		net.set_house("init", "roll" if net.house_rule("init") == "order" else "order")
+		again.call())
+	ic.name = "InitChip"
+	v.add_child(row.call("Initiative", "Roll: everyone rolls at Fight!. Order: the party first, in its order, then the monsters", ic))
 	var at := Vector2(maxf(12.0, size.x / K.S - 300 - 24 - 10), 52)
 	var chip: Control = _rail.find_child("MovesChip", true, false) if is_instance_valid(_rail) else null
 	var on_bar: Control = _bar.find_child("MovesChip", true, false) if is_instance_valid(_bar) else null
@@ -3251,7 +3269,7 @@ func _moves_pop() -> void:
 		# A phone's bar (the UI audit #12): under its chip, kept on the screen.
 		var bx := (on_bar.global_position.x - global_position.x) / K.S
 		at = Vector2(clampf(bx, 12.0, maxf(12.0, size.x / K.S - 300 - 24 - 10)), (on_bar.global_position.y - global_position.y + on_bar.size.y) / K.S + 6)
-	_pop(v, at, 220.0)
+	_pop(v, at, 340.0)
 	# Open again after a refresh: at someone else's table the switch flips when the host answers,
 	# and that answer redraws the map (Antigravity, 2026-12-14: the card shut before it showed).
 	_moves_open = true

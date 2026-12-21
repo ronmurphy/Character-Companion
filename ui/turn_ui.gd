@@ -557,6 +557,10 @@ func _panel(content: Control, pad := [8, 6, 8, 6]) -> Control:
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	return p
 
+# Its initiative, or (the house rule init "order", core/fight.gd party_first) its place in the party: "#2".
+static func _init_text(e: Dictionary) -> String:
+	return "#%d" % int(e.ord) if e.has("ord") else str(int(e.init))
+
 func _round_text(f: Dictionary) -> String:
 	var pre := "Waiting · " if _waits else ""
 	if _between_here(f):
@@ -660,7 +664,7 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 		else:
 			col.add_child(K.L(conds if conds != "" else " ", t.fb, 9, _amber(), HORIZONTAL_ALIGNMENT_CENTER))
 		col.add_child(K.center(_face(e, small + (8 if on else 0), on, waiting or _down(e), _dead(e))))
-		col.add_child(K.L("?" if waiting else str(int(e.init)), t.fn, 10, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER))
+		col.add_child(K.L("?" if waiting else _init_text(e), t.fn, 10, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER))
 		col.mouse_filter = Control.MOUSE_FILTER_STOP
 		K.on_tap(col, _detail.bind(str(e.id)))
 		faces.add_child(col)
@@ -786,7 +790,7 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 			info.add_child(dl)
 		elif sub != "" or hp != "":
 			info.add_child(K.L(" · ".join([hp, sub].filter(func(x): return x != "")), t.fb, 11, _amber() if sub != "" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
-		var num := K.L("?" if waiting else str(int(e.init)), t.fn, 15, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER)
+		var num := K.L("?" if waiting else _init_text(e), t.fn, 15, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER)
 		num.custom_minimum_size.x = 26 * K.S
 		var line := K.HB(8, [K.center_v(num), K.center_v(_face(e, 28, on, waiting or _down(e), _dead(e))), K.expand(info)])
 		var cc := _card_chip(str(e.id))
