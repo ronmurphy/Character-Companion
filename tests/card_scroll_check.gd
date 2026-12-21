@@ -41,8 +41,7 @@ func _run() -> void:
 	root.add_child(mv)
 	mv.size = Vector2(900, 330)
 	await _frames()
-	mv._sel = 0
-	mv._show_token_bar()
+	mv.open_card(0)
 	await _frames()
 	var sc: ScrollContainer = mv._card_scroll
 	var most: float = sc.get_v_scroll_bar().max_value - sc.get_v_scroll_bar().page
@@ -132,8 +131,7 @@ func _run() -> void:
 	res = mv._card_rows.find_child("RollResult", true, false)
 	ok("typing begun again after a cancel: the card scrolls to it", res != null and sc.scroll_vertical > 0, [sc.scroll_vertical, res])
 
-	mv._sel = -1
-	mv._show_token_bar()
+	mv.open_card(-1)
 	mv.queue_free()
 	await _frames()
 	print("card_scroll: ", "all passed" if fails == 0 else "%d failed" % fails)

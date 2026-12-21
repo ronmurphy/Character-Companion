@@ -40,8 +40,7 @@ func _run() -> void:
 	root.add_child(mv)
 	mv.size = root.get_viewport().get_visible_rect().size
 	await _frames()
-	mv._sel = 0
-	mv._show_token_bar()
+	mv.open_card(0)
 	await _shot(out.path_join("revive-dm-card.png"))
 	mv.queue_free()
 	# The caster: Holt casts Revivify in round 17; Eri died in 15, Kip in 3.

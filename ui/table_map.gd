@@ -489,10 +489,16 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 
 # Reset outside a fight (ui/walk_bar.gd): your token back where the move started, no feet counted.
 func _put_back(at: Vector2i) -> void:
-	var net = TableNet.running(get_tree())
+	if put_back(TableNet.running(get_tree()), at):
+		_stop()
+
+# Your token back on a square, no feet counted, the table told: Reset outside a fight, and the turn
+# strip's ↺ Reset with no wide map on screen (a phone held upright: the user's test, 2026-12-20,
+# "resets movement, does NOT move the token back"). False with no token of yours.
+static func put_back(net, at: Vector2i) -> bool:
 	var me := my_token(net) if net != null else {}
 	if me.is_empty():
-		return
+		return false
 	me.c = at.x
 	me.r = at.y
 	var rec: Dictionary = net.host_rec()
@@ -500,10 +506,12 @@ func _put_back(at: Vector2i) -> void:
 	net._saved()
 	if net.role == "host":
 		net.tokens_changed(rec)
+	elif net.is_dm():
+		net.dm_tokens(MP.map_file(rec), rec.get("tokens", []))
 	else:
 		net.move_mine(MP.map_file(rec), at.x, at.y)
-	_stop()
 	net.map_changed.emit()
+	return true
 
 # This device's own token, drawn in gold: {id: true}.
 static func _mine(net) -> Dictionary:

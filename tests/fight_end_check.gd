@@ -510,8 +510,7 @@ func _run() -> void:
 		await frames(3)
 		var me5: Dictionary = mv._tokens()[i]
 		me5["target"] = ""
-		mv._sel = mv._token_index("g1")
-		mv._show_token_bar()
+		mv.open_card(mv._token_index("g1"))
 		await frames(2)
 		var ai = mv.find_child("AttackIt", true, false)
 		eq("UI audit #5: my turn, the goblin tapped: Attack it ›, no Target it", [net.is_my_turn(), ai != null, mv.find_child("TargetIt", true, false) == null], [true, true, true])
@@ -522,8 +521,7 @@ func _run() -> void:
 		ui5._close_pop()
 		var cur5 := str(f.cur)
 		f.cur = "g1"  # not my turn
-		mv._sel = mv._token_index("g1")
-		mv._show_token_bar()
+		mv.open_card(mv._token_index("g1"))
 		await frames(2)
 		eq("UI audit #5: not my turn, my target: Stop targeting only", [mv.find_child("StopTargeting", true, false) != null, mv.find_child("AttackIt", true, false) == null, mv.find_child("TargetIt", true, false) == null], [true, true, true])
 		_tap(mv.find_child("StopTargeting", true, false))
@@ -556,15 +554,13 @@ func _run() -> void:
 		await frames(3)
 		var note5 = mv._note_node
 		eq("UI audit #5: Attack ›, two goblins: Tap who you're attacking, From a list", [asked.call(), _texts(note5).has("From a list"), _texts(ui5).has("Attack with…")], [true, true, false])
-		mv._sel = mv._token_index("g3")
-		mv._show_token_bar()
+		mv.open_card(mv._token_index("g3"))
 		await frames(3)
 		eq("UI audit #5: a tap on Goblin 3: aimed at it, Attack with… open, the words gone", [str(me5.get("target", "")), _texts(ui5).has("Attack with…"), not is_instance_valid(note5) or note5.is_queued_for_deletion()], ["g3", true, true])
 		ui5._close_pop()
 		g3["hp"] = 0
 		me5["target"] = ""
-		mv._sel = -1
-		mv._show_token_bar()
+		mv.open_card(-1)
 		ui5.queue_free()
 		await frames(2)
 		net.start_jump("Misty Step", 30)

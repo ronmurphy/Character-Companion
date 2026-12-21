@@ -277,8 +277,7 @@ func _run() -> void:
 				holder.add_child(mv)
 				mv.size = holder.size
 				await frames(4)
-				mv._sel = toks.size() - 1
-				mv._show_token_bar()
+				mv.open_card(toks.size() - 1)
 				mv._aura_t = 1.3
 				mv._aura_set = -1.0
 				mv._aura_step(0.0)

@@ -4988,6 +4988,37 @@ func _frames(tk: Dictionary) -> Control:
 		frames.add_child(b)
 	return frames
 
+# In a fight with the turn order as a list beside the map (a tablet, a computer), a card is a look
+# the DM asks for: its row's Card chip opens it (ui/turn_ui.gd _card_chip), not a tap on its row or
+# its token, which only picks it (the user's test, 2026-12-20: "the dm tools rail, tracker, then the
+# card is over 50% of the screen ... make it a button at the right end of the tracker for that char,
+# it's a reference"). card_for: the token whose card was asked for; "" none.
+var card_for := ""
+
+func card_by_button() -> bool:
+	if phone or not is_inside_tree():
+		return false
+	var net = TableNet.running(get_tree())
+	if net == null or not net.in_fight() or not _runs_tokens(current()):
+		return false
+	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+		if tu._map == self and tu.list_mode():
+			return true
+	return false
+
+# Token i's card, asked for (its row's Card chip; -1 closes it).
+func open_card(i: int) -> void:
+	_sel = i
+	card_for = str(_tokens()[i].get("id", "")) if i >= 0 and i < _tokens().size() else ""
+	_show_token_bar()
+	_canvas.queue_redraw()
+
+# Whether the picked token's card shows: always, but by its Card chip in a fight (card_by_button).
+func _card_wanted() -> bool:
+	if _sel < 0 or _sel >= _tokens().size():
+		return false
+	return not card_by_button() or (card_for != "" and str(_tokens()[_sel].get("id", "")) == card_for)
+
 func _show_token_bar() -> void:
 	_sync_turn()
 	if is_inside_tree():
@@ -5020,6 +5051,8 @@ func _show_token_bar() -> void:
 		if chip != null:
 			_place_card(K.HB(10, [K.center_v(K.L(str(tk.get("name", "")), t.fb, 15, t.text)), chip]))
 		return
+	if not _card_wanted():
+		return  # picked (its ring, to drag it), its card not asked for
 	var field := K.field(LineEdit.new(), t, 14, 8)
 	field.text = str(tk.get("name", ""))
 	field.custom_minimum_size.x = 180 * K.S
@@ -5041,6 +5074,7 @@ func _show_token_bar() -> void:
 	var look := DmCard.look_button(self, tk, _look_parts.bind(tk))
 	var close := _chip(K.L("×", t.fb, 15, t.text2), func():
 		_sel = -1
+		card_for = ""
 		_show_token_bar()
 		_canvas.queue_redraw())
 	close.tooltip_text = "Close the card"
@@ -5346,7 +5380,7 @@ func card_shown() -> bool:
 	return is_instance_valid(_card_node) and is_instance_valid(_card_scroll) and _card_node.is_inside_tree() and _sel >= 0
 
 func _card_docked() -> bool:
-	return dock_ok() and not DmDock.floats("card") and _sel >= 0 and _sel < _tokens().size()
+	return dock_ok() and not DmDock.floats("card") and _sel >= 0 and _sel < _tokens().size() and _card_wanted()
 
 func _turn_docked() -> bool:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
@@ -6076,6 +6110,9 @@ func _monster_turn(net) -> void:
 	var e := Fight.entry(f, str(f.cur))
 	if e.is_empty():
 		return
+	# The next one's token is picked; a card asked for by its Card chip closes (card_by_button: with the
+	# list beside the map the card waits for the chip, the user's test, 2026-12-20).
+	card_for = ""
 	var toks := _tokens()
 	if str(e.get("dev", "")) != "":
 		# A player's turn: their card (the user's idea, 2026-12-09: the card follows the turn).

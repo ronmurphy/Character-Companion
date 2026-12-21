@@ -3197,6 +3197,16 @@ func elsewhere_ids(id: String) -> Dictionary:
 			out.merge(ids)
 	return out if inside else {}
 
+# Who is in id's fight, the one running or a waiting one: {} when id is in none (or no fight).
+func fight_mates(id: String) -> Dictionary:
+	if id == "" or not in_fight():
+		return {}
+	for f in [fight] + held:
+		var ids := Fight.ids_in(f)
+		if ids.has(id):
+			return ids
+	return {}
+
 func _busy_fight_ids() -> Dictionary:
 	var out := {}
 	for f in [fight] + held:

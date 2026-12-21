@@ -274,6 +274,17 @@ func _initialize() -> void:
 	net.held = keep_held
 	for x in toks:
 		x.erase("target")
+	# The party split with one fight only (the user's test, 2026-12-20): Bram and the wolf fight, Eri
+	# and Jenna are in no fight. The wolf's faces: Bram only.
+	var one_held: Array = net.held
+	net.held = []
+	net.fight = keep_run if Fight.ids_in(keep_run).has("w1") else keep_held[0]
+	var one: Control = DmC.target_chips(mv, toks.filter(func(x): return str(x.id) == "w1")[0], Callable())
+	root.add_child(one)
+	ok("one fight, the others in none: the wolf's faces are Bram only", has.call(one, "Bram") and not has.call(one, "Eri") and not has.call(one, "Jenna"))
+	one.free()
+	net.fight = keep_run
+	net.held = one_held
 
 	# ---- a player's phone in the waiting fight ----
 	var f_run: Dictionary = net.fight.duplicate(true)

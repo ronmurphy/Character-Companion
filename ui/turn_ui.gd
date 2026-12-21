@@ -704,6 +704,9 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 		var num := K.L("?" if waiting else str(int(e.init)), t.fn, 15, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER)
 		num.custom_minimum_size.x = 26 * K.S
 		var line := K.HB(8, [K.center_v(num), K.center_v(_face(e, 28, on, waiting or _down(e), _dead(e))), K.expand(info)])
+		var cc := _card_chip(str(e.id))
+		if cc != null:
+			line.add_child(K.center_v(cc))
 		var atk := on and not m.is_empty() and str(m.e.id) == str(e.id)
 		var row := K.P({"fill": Color(t.accent, 0.18) if on else Color(t.text, 0.04), "radius": 10, "border": Color(t.accent, 0.7) if on else Color(0, 0, 0, 0), "bw": 1.0},
 			line, [6, 4, 8, 4])
@@ -976,10 +979,42 @@ func _open_card(id: String) -> bool:
 	if k < 0:
 		return false
 	_close_pop()
+	# The list beside the map: a row tap picks its token (its ring on the map), the card waits for
+	# the row's Card chip (map_view card_by_button; the user's test, 2026-12-20).
+	if not _map.card_by_button():
+		_map.card_for = id
 	_map._sel = k
 	_map._show_token_bar()
 	_map._canvas.queue_redraw()
+	_dirty = true  # the rows' Card chips follow
 	return true
+
+# The row's Card chip, at its right end (the user, 2026-12-19 and 2026-12-20: "a button at the right
+# end of the tracker for that char, it's a reference"): opens that one's card beside the list, and
+# closes it when it's the one open. Null with no token of theirs on this map.
+func _card_chip(id: String) -> Control:
+	if net == null or not net.is_dm() or not _on_map or _map == null or not is_instance_valid(_map) or not _map.card_by_button():
+		return null
+	if _map._token_index(id) < 0:
+		return null
+	var open: bool = _map.card_for == id and _map.card_shown()
+	var hb := K.HB(4, [K.center_v(K.glyph("card", t.bg.fill2 if open else t.accent, 13)), K.center_v(K.L("Card", t.fb, 12, t.bg.fill2 if open else t.accent))])
+	var c := K.P({"fill": t.accent if open else Color(t.bg.fill2, 0.95), "radius": 14, "border": Color(t.accent, 0.7), "bw": 1.0}, hb, [7, 3, 9, 3])
+	var mp = _map
+	K.on_tap(c, func():
+		if not is_instance_valid(mp):
+			return
+		if mp.card_for == id and mp.card_shown():
+			mp.card_for = ""
+			mp._show_token_bar()
+			mp._canvas.queue_redraw()
+		elif mp._token_index(id) >= 0:
+			mp.open_card(mp._token_index(id))
+		_dirty = true)
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	c.name = "CardChip_" + id
+	c.tooltip_text = "Close the card" if open else "Open the card: hit points, saves, conditions, the stat block"
+	return c
 
 # The card's + Add (ui/dm_card.gd fight_rows): how many rounds, then the condition (a tap puts it on,
 # or takes it off).
@@ -1494,8 +1529,11 @@ func _reset_move() -> void:
 	var tu: Dictionary = net.my_turn()
 	if tu.is_empty():
 		return
-	if _map != null and tu.get("from") is Array and tu.from.size() == 2:
-		_map.turn_reset_token(int(tu.from[0]), int(tu.from[1]))
+	if tu.get("from") is Array and tu.from.size() == 2:
+		if _map != null:
+			_map.turn_reset_token(int(tu.from[0]), int(tu.from[1]))
+		else:
+			load("res://ui/table_map.gd").put_back(net, Vector2i(int(tu.from[0]), int(tu.from[1])))  # the phone's upright map
 	tu.moved = 0
 	# Stood up from prone this turn: prone again, with the feet back (_stand_up).
 	if int(tu.get("stood", 0)) > 0:

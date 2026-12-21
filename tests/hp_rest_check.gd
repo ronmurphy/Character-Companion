@@ -424,8 +424,12 @@ func _run() -> void:
 	root.add_child(tui)
 	tui._stand_up(15)
 	eq("Stand up: not prone, 15 ft used", [Play.has_condition(ch, "Prone"), int(net.my_turn().moved)], [false, 15])
+	var mine: Dictionary = load("res://ui/table_map.gd").my_token(net)
+	eq("the turn began on Kheldar's square", net.my_turn().get("from"), [10, 10])
+	mine.c = 13  # walked on the phone's upright map: no wide map on screen (tui._map is null)
 	tui._reset_move()
 	eq("Reset: prone again, the feet back", [Play.has_condition(ch, "Prone"), int(net.my_turn().moved)], [true, 0])
+	eq("Reset with no wide map (a phone upright): the token back too", [int(mine.get("c", -1)), int(mine.get("r", -1))], [10, 10])
 	Play.set_condition(ch, "Prone", false)
 	tui.queue_free()
 	# Damage typed on your own pad, at a table: a line in the history, and the DM's Undo gives it back.

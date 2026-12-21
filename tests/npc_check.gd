@@ -155,8 +155,7 @@ func _initialize() -> void:
 	page = mv.get_node_or_null("NpcPage")
 	ok("2. the page says she's on the map: Off the map instead", page.find_child("NpcPut", true, false) == null and page.find_child("NpcOff", true, false) != null)
 	# The DM's card for her token.
-	mv._sel = at
-	mv._show_token_bar()
+	mv.open_card(at)
 	await _frames()
 	var box: Control = mv.find_child("NpcBox", true, false)
 	ok("2. her token's card: Mara, Friendly, the line and the notes", box != null and _said(box, "Mara") and _said(box, "Friendly") and _said(box, "Innkeeper, the Rusty Flagon")

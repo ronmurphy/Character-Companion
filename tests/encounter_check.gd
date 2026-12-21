@@ -181,8 +181,7 @@ func _initialize() -> void:
 	put = EncPlace.start(mv, str(en.id)).bring(_rng(9))
 	mv.refresh()
 	ok("a refresh after Bring them in: its Undo stays", is_instance_valid(mv._note_node) and not mv._note_node.is_queued_for_deletion() and mv._note_node.find_child("NoteUndo", true, false) != null)
-	mv._sel = mv._tokens().find(put[0])
-	mv._show_token_bar()
+	mv.open_card(mv._tokens().find(put[0]))
 	tap(mv._note_node.find_child("NoteUndo", true, false))
 	ok("Undo with a card open on one of them: they go, the card closes", rec.tokens.size() == before and mv._sel == -1, [rec.tokens.size(), before, mv._sel])
 	# Two fingers move the map: the area stays as it was.
@@ -231,8 +230,7 @@ func _initialize() -> void:
 	ok("upright again: the bar as before", not pl._short and pl._bar.size.y > 0)
 	pl._finish()
 	# A tap on its name with a token's card open: the card closes, its placer opens.
-	mv._sel = 0
-	mv._show_token_bar()
+	mv.open_card(0)
 	var lr3: Rect2 = EncPlace._label_rect(mv, rec, MapPrep.encounter(rec, str(e3.id)))
 	mv._down(lr3.get_center())
 	mv._up(lr3.get_center())

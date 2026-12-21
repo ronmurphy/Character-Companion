@@ -354,8 +354,7 @@ func _run() -> void:
 	eq("UI audit #16: …once only: a name the DM gives later stays", str(gob.name), "Bandit 5")
 	# …and the card's "New name" is a die in the pencil's box: hidden until the pencil, then a tap on it
 	# gives another name from the list.
-	mv._sel = mv._token_index("g1")
-	mv._show_token_bar()
+	mv.open_card(mv._token_index("g1"))
 	await frames(3)
 	var ndie: Control = mv.find_child("NameDie", true, false)
 	var npen: Control = null
@@ -373,8 +372,7 @@ func _run() -> void:
 		await frames(3)
 	eq("UI audit #16: the die: hidden, shown in the pencil's box, a tap names it; no New name chip",
 		[die_hid, die_shown, str(gob.name) != "Bandit 5" and str(gob.name).ends_with(" (Bandit)"), mv.find_child("NewName", true, false) == null], [true, true, true, true])
-	mv._sel = -1
-	mv._show_token_bar()
+	mv.open_card(-1)
 	gob.name = "Bandit 5"
 	mv._changed()
 	# The downsides, fixed the same night (2026-12-11). a: her glaive (Reach), from her sheet as the
@@ -471,8 +469,7 @@ func _run() -> void:
 	# Two questions at once (Eri leaving two bandits' reach): one card, then the next.
 	var g2 := {"id": "g2", "name": "Bandit 6", "art": "bandit", "c": 9, "r": 7, "hp": 11}
 	mv.current().tokens.append(g2)
-	mv._sel = -1
-	mv._show_token_bar()
+	mv.open_card(-1)
 	net._combat_in("dev-eri", {"t": "opp_ask", "q": {"id": "q3", "mover": "Eri", "mover_id": "p1", "foe": "Bandit 5", "foe_id": "g1", "foe_art": "bandit"}})
 	net._combat_in("dev-eri", {"t": "opp_ask", "q": {"id": "q4", "mover": "Eri", "mover_id": "p1", "foe": "Bandit 6", "foe_id": "g2", "foe_art": "bandit"}})
 	await frames(2)
@@ -504,8 +501,7 @@ func _run() -> void:
 	eq("a player's card: their token aims at the one leaving", [str(mine.get("target", "")), str(net.my_target().get("id", ""))], ["g1", "g1"])
 	pc.free()
 	mv.current().tokens.erase(mine)
-	mv._sel = -1
-	mv._show_token_bar()
+	mv.open_card(-1)
 	oeri.c = oeri_was[0]
 	oeri.r = oeri_was[1]
 	mv.monster_turn.moved = 0

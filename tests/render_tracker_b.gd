@@ -126,7 +126,7 @@ func _run() -> void:
 	await _frames(8)
 	await _shot(out, "tracker-b-flag")
 	# Card on its row: the card under the list, sharing the column (as it is now).
-	var cc = tu._tracker.find_child("CardChip", true, false) if is_instance_valid(tu._tracker) else null
+	var cc = tu._tracker.find_child("CardChip_s1", true, false) if is_instance_valid(tu._tracker) else null
 	if cc != null:
 		_tap(cc)
 	await _frames(8)
@@ -160,8 +160,7 @@ func _run() -> void:
 	# Its card alone in the column (no fight): the whole card, for the layout pictures.
 	net.fight_op({"op": "end"})
 	await _frames(6)
-	mv._sel = mv._token_index("s1")
-	mv._show_token_bar()
+	mv.open_card(mv._token_index("s1"))
 	await _frames(8)
 	await _shot(out, "tracker-b-cardonly")
 	net.peers.clear()

@@ -188,7 +188,15 @@ func _run() -> void:
 	var a2: Control = tu._turn_box.find_child("Adv_-1", true, false)
 	ok("pick D: the list's Roll with on one row: Normal, Adv., Disadv.", a0 != null and a2 != null and absf(a0.global_position.y - a2.global_position.y) < 1
 		and _labels(a2) == ["Disadv."] and a2.tooltip_text == "Disadvantage", [a0.global_position if a0 else null, a2.global_position if a2 else null, _labels(a2) if a2 else null])
-	ok("its card came up by itself, beside the list (the list has the column's whole height)", mv._sel == mv._token_index("s1") and mv._card_node.get_global_rect().position.x >= tu._tracker.get_global_rect().end.x
+	# The card waits for its row's Card chip (the user's test, 2026-12-20: "it's a reference, you don't
+	# always need that information").
+	ok("its token picked, its card not up by itself", mv._sel == mv._token_index("s1") and not mv.card_shown(), [mv._sel, mv.card_shown()])
+	var s1_chip: Control = tu._tracker.find_child("CardChip_s1", true, false)
+	ok("…a Card chip on its row", s1_chip != null)
+	if s1_chip != null:
+		_tap(s1_chip)
+	await _frames(6)
+	ok("its Card chip brings the card, beside the list (the list has the column's whole height)", mv._sel == mv._token_index("s1") and mv.card_shown() and mv._card_node.get_global_rect().position.x >= tu._tracker.get_global_rect().end.x
 		and float(tu._dock.get("max_h", 0)) >= mv.column_rect().size.y - 1,
 		[mv._sel, mv._card_node.get_global_rect(), tu._tracker.get_global_rect(), mv.column_rect(), tu._dock])
 	ok("the card keeps the rest; its attacks are in the turn order, not twice", "Its attacks this turn: in the turn order, under its name." in _labels(mv._card_node)
@@ -291,11 +299,17 @@ func _run() -> void:
 	ok("all that in the list: still 330 wide, nothing runs under the card beside it", tu._tracker.get_global_rect().size.x <= DmDock.W + 1
 		and (not is_instance_valid(mv._card_node) or not mv._card_node.is_visible_in_tree() or mv._card_node.get_global_rect().position.x >= tu._tracker.get_global_rect().end.x), [tu._tracker.get_global_rect(), mv._card_node.get_global_rect() if is_instance_valid(mv._card_node) else null])
 
-	# A row tap opens that one's card (the UI audit #4, the user's pick B, 2026-12-20: before, a pop-up;
-	# the Card chip went). Holt's row: his card, his place in the order and Conditions on it.
+	# A row tap picks that one (the UI audit #4, 2026-12-20, then the user's test the same day: the card
+	# by its row's Card chip, "a button at the right end of the tracker"). Holt's: his card, his place
+	# in the order and Conditions on it.
 	var holt_row := _list_row(tu, "Holt")
 	if holt_row != null:
 		_tap(holt_row)
+	await _frames(6)
+	ok("a tap on Holt's row picks him, no card, no pop-up", mv._sel == mv._token_index("ho") and not mv.card_shown() and not is_instance_valid(tu._pop), [mv._sel, mv.card_shown()])
+	var ho_card: Control = tu._tracker.find_child("CardChip_ho", true, false)
+	if ho_card != null:
+		_tap(ho_card)
 	await _frames(6)
 	var fr = mv._card_node.find_child("FightRows", true, false) if is_instance_valid(mv._card_node) else null
 	ok("UI audit #4: a tap on Holt's row: his card, no pop-up, \"In the order: 2nd · 12\" and Conditions + Add on it",
@@ -306,7 +320,12 @@ func _run() -> void:
 	if rusk_row != null:
 		_tap(rusk_row)
 	await _frames(6)
-	ok("UI audit #4: a tap on Rusk's row: its card again (its turn box stays)", mv._sel == mv._token_index("s1") and not is_instance_valid(tu._pop) and is_instance_valid(tu._turn_box), mv._sel)
+	ok("a tap on Rusk's row picks it: Holt's card closed (its turn box stays)", mv._sel == mv._token_index("s1") and not mv.card_shown() and not is_instance_valid(tu._pop) and is_instance_valid(tu._turn_box), mv._sel)
+	var s1_card: Control = tu._tracker.find_child("CardChip_s1", true, false)
+	if s1_card != null:
+		_tap(s1_card)
+	await _frames(6)
+	ok("UI audit #4: Rusk's Card chip: its card again", mv._sel == mv._token_index("s1") and mv.card_shown(), mv._sel)
 	ok("UI audit #4: Rusk's card on its own turn: no Their turn now", mv._card_node.find_child("TheirTurnNow", true, false) == null and mv._card_node.find_child("TurnOrderGo", true, false) != null)
 	# + Add on its card: the rounds and the conditions (the turn order's pop-up's, now cond_pop).
 	var rows_before = mv._card_rows
@@ -355,8 +374,7 @@ func _run() -> void:
 	# The bar: no row to open; the card has its attacks again.
 	tu.force_mode = "bar"
 	tu._dirty = true
-	mv._sel = mv._token_index("s1")
-	mv._show_token_bar()
+	mv.open_card(mv._token_index("s1"))
 	await _frames(8)
 	ok("the turn order as a bar: the card has its attacks back", _chip_in_row(mv._card_node, "Shortsword", "Roll") != null and not ("Its attacks this turn: in the turn order, under its name." in _labels(mv._card_node)), _labels(mv._card_node))
 	var cc = mv._card_node.find_child("AttackCount", true, false)
@@ -437,9 +455,9 @@ func _run() -> void:
 	net.fight_op({"op": "set_turn", "id": "ho"})
 	await _frames(4)
 	ok("+1 attack: not a row of the turn order", str(net.fight.get("cur", "")) == "ho" and tu.find_child("MoreAttack", true, false) == null, net.fight.get("cur"))
-	var holt_row2 := _list_row(tu, "Holt")
-	if holt_row2 != null:
-		_tap(holt_row2)
+	var holt_card2: Control = tu._tracker.find_child("CardChip_ho", true, false)
+	if holt_card2 != null:
+		_tap(holt_card2)  # his row's Card chip (the user's test, 2026-12-20)
 	await _frames(6)
 	var ma = mv._card_node.find_child("MoreAttack", true, false) if is_instance_valid(mv._card_node) else null
 	ok("+1 attack on Holt's card on his turn, by In the order", ma != null and ma.get_parent().name == "InTheOrder" and _labels(ma).has("+1 attack"), _labels(mv._card_node) if is_instance_valid(mv._card_node) else null)
@@ -449,11 +467,11 @@ func _run() -> void:
 	var ma2 = mv._card_node.find_child("MoreAttack", true, false) if is_instance_valid(mv._card_node) else null
 	ok("…a tap gives one more this turn, and the chip says so", int(Fight.entry(net.fight, "ho").get("more", {}).get("n", 0)) == 1 and ma2 != null and _labels(ma2).has("+1 attack (1 given)"),
 		[Fight.entry(net.fight, "ho").get("more"), _labels(ma2) if ma2 != null else null])
-	var rusk_row2 := _list_row(tu, "Rusk")
-	if rusk_row2 != null:
-		_tap(rusk_row2)
+	var rusk_card2: Control = tu._tracker.find_child("CardChip_s1", true, false)
+	if rusk_card2 != null:
+		_tap(rusk_card2)
 	await _frames(6)
-	ok("…not on a monster's card", is_instance_valid(mv._card_node) and mv._card_node.find_child("MoreAttack", true, false) == null)
+	ok("…not on a monster's card", mv.card_shown() and mv._card_node.find_child("MoreAttack", true, false) == null)
 	tu._end_fight()
 	await _frames(4)
 	_tap(tu._pop.find_child("ClearHistoryTick", true, false))

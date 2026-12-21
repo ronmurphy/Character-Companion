@@ -260,8 +260,7 @@ func _run() -> void:
 					NP.put_on_map(c.mv, MP3.npc(rec3, str(mara.id)))
 					if shot == "dm-walk-npc-card":
 						NP.toggle(c.mv)
-						c.mv._sel = MP3.npc_token(rec3, str(mara.id))
-						c.mv._show_token_bar()
+						c.mv.open_card(MP3.npc_token(rec3, str(mara.id)))
 					else:
 						NP.fill(c.mv)
 					c.mv._rebuild_bar()

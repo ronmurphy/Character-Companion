@@ -142,13 +142,23 @@ func _run() -> void:
 	var col_was: Rect2 = mv.column_rect()
 	net.fight_op({"op": "next"})  # Begin: the highest (the player, 30) goes first
 	await _frames(8)
+	# The card waits for its row's Card chip (the user's test, 2026-12-20: "the dm tools rail, tracker,
+	# then the card is over 50% of the screen ... make it a button at the right end of the tracker").
+	ok("Begin: the player's token picked, no card, the column only the list's", mv._sel >= 0 and str(mv._tokens()[mv._sel].get("id", "")) == "p1" and not mv.card_shown()
+		and absf(mv.column_rect().size.x - col_was.size.x) < 1, [mv._sel, mv.card_shown(), mv.column_rect(), col_was])
+	var p1_chip: Control = tu._tracker.find_child("CardChip_p1", true, false) if is_instance_valid(tu._tracker) else null
+	ok("…a Card chip at the right end of each row", p1_chip != null and tu._tracker.find_child("CardChip_g1", true, false) != null
+		and p1_chip.get_global_rect().end.x > tu._tracker.get_global_rect().end.x - 40)
+	if p1_chip != null:
+		_tap(p1_chip)
+	await _frames(8)
 	var note_now: Rect2 = mv._note_node.get_global_rect() if is_instance_valid(mv._note_node) else Rect2()
 	ok("a note beside the list moves clear of the card opening beside it", note_was.position.x < mv.global_position.x + mv.column_rect().end.x
 		and note_now.position.x >= mv.global_position.x + mv.column_rect().end.x - 1 and mv.column_rect().size.x > col_was.size.x, [note_was, note_now, col_was, mv.column_rect()])
 	ok("round 1 begins on the player", str(net.fight.get("cur", "")) == "p1", net.fight.get("cur"))
 
 	# A player's turn: their card, beside the turn order (the user, 2026-12-19: card-beside-options.jpg A).
-	ok("the player's turn opens their card", mv._sel >= 0 and str(mv._tokens()[mv._sel].get("id", "")) == "p1" and "Player card" in _labels(mv._card_node), _labels(mv._card_node) if is_instance_valid(mv._card_node) else "no card")
+	ok("its Card chip opens the player's card", mv._sel >= 0 and str(mv._tokens()[mv._sel].get("id", "")) == "p1" and "Player card" in _labels(mv._card_node), _labels(mv._card_node) if is_instance_valid(mv._card_node) else "no card")
 	var col: Rect2 = mv.column_rect()
 	var tr: Rect2 = tu._tracker.get_global_rect() if is_instance_valid(tu._tracker) else Rect2()
 	var cr: Rect2 = mv._card_node.get_global_rect()
@@ -164,8 +174,19 @@ func _run() -> void:
 	# A monster's turn: its row opens in the turn order (the user's pick B, 2026-12-19), the column
 	# all its; Card on its row brings its card.
 	await _turn_to(net, "g1")
-	ok("Next turn to the Goblin opens its row in the turn order, and its card beside it", is_instance_valid(tu._turn_box) and mv._sel >= 0 and str(mv._tokens()[mv._sel].get("id", "")) == "g1" and "Monster card" in _labels(mv._card_node)
-		and tu._tracker.find_child("CardChip", true, false) == null, [mv._sel, _labels(mv._card_node) if is_instance_valid(mv._card_node) else "no card"])
+	ok("Next turn to the Goblin opens its row in the turn order and picks it; the player's card closed, the Goblin's waits", is_instance_valid(tu._turn_box) and mv._sel >= 0 and str(mv._tokens()[mv._sel].get("id", "")) == "g1"
+		and not mv.card_shown(), [mv._sel, mv.card_shown()])
+	var g1_chip: Control = tu._tracker.find_child("CardChip_g1", true, false)
+	if g1_chip != null:
+		_tap(g1_chip)
+	await _frames(8)
+	ok("…its Card chip brings its card, beside the list; the chip lit, a second tap closes it", "Monster card" in _labels(mv._card_node) and mv.card_shown() and _chip_lit(tu, "g1"),
+		[_labels(mv._card_node) if is_instance_valid(mv._card_node) else "no card"])
+	_tap(tu._tracker.find_child("CardChip_g1", true, false))
+	await _frames(8)
+	ok("…closed: no card, the Goblin still picked", not mv.card_shown() and mv._sel >= 0 and str(mv._tokens()[mv._sel].get("id", "")) == "g1" and not _chip_lit(tu, "g1"))
+	_tap(tu._tracker.find_child("CardChip_g1", true, false))
+	await _frames(8)
 
 	# The name is a heading, not a box to type in (a stray tap brought the keyboard up); its pencil
 	# makes it one, and what's typed renames the token.
@@ -273,7 +294,13 @@ func _run() -> void:
 	# Who it's attacking: one picker, the name chips, on its card too (the UI audit #1, the user's pick
 	# C, 2026-12-20; the "Who is it attacking?" pop-up went): a player who isn't here comes last,
 	# faded, after Nobody.
-	mv._sel = 1  # the Bandit
+	mv.open_card(1)  # the Bandit
+	await _frames(4)
+	# Eri is in no fight (not at the table when it started): not a face at all (the user's test,
+	# 2026-12-20: players out of the fight were listed). In the fight but off the map: faded, last.
+	ok("who it's attacking: Eri, in no fight, isn't a face", root.find_children("Target_Eri", "", true, false).filter(func(n): return n is Control and n.is_visible_in_tree()).is_empty()
+		and root.find_children("Target_Nobody", "", true, false).any(func(n): return n is Control and n.is_visible_in_tree()))
+	net.fight.list.append({"id": "e1", "name": "Eri", "dev": "dev-eri", "init": 1, "tie": 1, "conds": []})
 	mv._show_token_bar()
 	await _frames(4)
 	var eri_chip: Control = null
@@ -284,6 +311,7 @@ func _run() -> void:
 	# Faces only (the user's pick D, 2026-12-20): her name in its tooltip ("Eri · not on the map").
 	ok("who it's attacking: Eri, not here, is a face after Nobody", eri_chip != null and eri_chip.tooltip_text == "Eri · not on the map" and _labels(eri_chip).is_empty() and nob != null and nob.get_index() < eri_chip.get_index(),
 		[eri_chip, eri_chip.tooltip_text if eri_chip != null else "", _labels(eri_chip) if eri_chip != null else []])
+	net.fight.list = net.fight.list.filter(func(e): return str(e.get("id", "")) != "e1")
 	ok("no \"Who is it attacking?\" pop-up or Not here row", not _labels(mv).any(func(x): return x == "Who is it attacking?" or x.begins_with("Not here (")), _labels(mv))
 	await _frames(2)
 	# A monster at 0 HP stays on the map: tap it, and its card's + brings it back into the fight
@@ -297,8 +325,7 @@ func _run() -> void:
 	await _frames(2)
 	var gat0: Vector2 = mv._token_pos(g0, mv._tokens()[g0], mv._bench())
 	ok("a monster at 0 HP can still be tapped on the map", mv._token_at(gat0) == g0, [mv._token_at(gat0), g0])
-	mv._sel = g0
-	mv._show_token_bar()
+	mv.open_card(g0)
 	await _frames(4)
 	var plus: Control = null
 	for l in mv._card_node.find_children("*", "Label", true, false):
@@ -370,8 +397,7 @@ func _run() -> void:
 	await _frames(6)
 	ok("a phone: no column, the card floats", not mv.dock_ok() and mv._card_float, [mv.dock_ok(), mv._card_float])
 	ok("a phone: the turn order folds to its bar while the card is open", not tu.list_mode(), tu.list_mode())
-	mv._sel = -1
-	mv._show_token_bar()
+	mv.open_card(-1)
 	await _frames(6)
 	mv.phone = false
 
@@ -387,8 +413,7 @@ func _run() -> void:
 			gi = i
 	mv._tokens()[gi]["c"] = 0
 	var sc0: float = mv._scale
-	mv._sel = gi
-	mv._show_token_bar()
+	mv.open_card(gi)
 	mv._canvas.queue_redraw()
 	await _frames(6)
 	await create_timer(0.4).timeout
@@ -396,12 +421,12 @@ func _run() -> void:
 	var gat: Vector2 = mv._token_pos(gi, mv._tokens()[gi], mv._bench())
 	ok("no fight: the card opened on a token at the edge, the map moved it out from under the card", col.size.x > 0 and gat.x > col.end.x and is_equal_approx(mv._scale, sc0), [gat, col, mv._scale, sc0])
 	var off0: Vector2 = mv._off
-	mv._sel = -1
-	mv._show_token_bar()
+	mv.open_card(-1)
 	await _frames(4)
 	for i in mv._tokens().size():
 		if str(mv._tokens()[i].get("id", "")) == "b1":
 			mv._sel = i
+			mv.card_for = "b1"
 	mv._show_token_bar()
 	mv._canvas.queue_redraw()
 	await _frames(6)
@@ -469,8 +494,7 @@ func _legendary(net, mv: Control) -> void:
 	ok("legendary: a new fight begins on the bandit, Arvo in it", str(net.fight.get("cur", "")) == "b1" and not _entry(net, "d1").is_empty(), [net.fight.get("cur"), net.fight.get("list")])
 	var di: int = mv._token_index("d1")
 	var dk: Dictionary = mv._tokens()[di]
-	mv._sel = di
-	mv._show_token_bar()
+	mv.open_card(di)
 	await _frames(4)
 	var labs := _labels(mv._card_node)
 	ok("Arvo's card: 3 of 3 legendary actions left, Legendary Resistance 3 of 3 today, its lair box not ticked",
@@ -504,8 +528,7 @@ func _legendary(net, mv: Control) -> void:
 	net.fight_op({"op": "next"})
 	await _frames(6)
 	ok("the bandit's turn ended: no legendary pop-up", _nudge(mv) == null, _labels(_nudge(mv)) if _nudge(mv) != null else [])
-	mv._sel = di
-	mv._show_token_bar()
+	mv.open_card(di)
 	await _frames(3)
 	var pounce := _chip_in_row(mv._card_node, "Pounce", "Use (1)")
 	dk["target"] = "k1"  # the kobold, 3 squares off: Pounce walks up to half its Speed (4 squares) first
@@ -532,8 +555,7 @@ func _legendary(net, mv: Control) -> void:
 	# its Claw and Tail rows (tagged Onslaught); a roll of one is the attack, and the lights go.
 	mv._tokens().append({"name": "Tarrasque", "art": "tarrasque", "ed": "2024", "c": 0, "r": 0, "id": "tq"})
 	mv._changed()
-	mv._sel = mv._token_index("tq")
-	mv._show_token_bar()
+	mv.open_card(mv._token_index("tq"))
 	await _frames(3)
 	var DmC = load("res://ui/dm_card.gd")
 	var tq: Dictionary = mv._tokens()[mv._sel]
@@ -560,6 +582,7 @@ func _legendary(net, mv: Control) -> void:
 		and labs.any(func(x): return x.begins_with("Hit: ")) and str(DmC._state(mv, tq).get("send", {}).get("attack", "")) == "Claw", labs)
 	mv._tokens().remove_at(mv._token_index("tq"))
 	mv._sel = mv._token_index("d1")
+	mv.card_for = "d1"
 	mv._changed()
 	mv._show_token_bar()
 	await _frames(3)
@@ -571,8 +594,7 @@ func _legendary(net, mv: Control) -> void:
 	ok("Arvo's turn: no nudge, its legendary actions back, Fire Breath's d6 rolled for the DM only",
 		str(net.fight.cur) == "d1" and _nudge(mv) == null and not de.has("leg") and not de.has("leg_once") and rech.size() == 1 and rech[0].get("dm_only", false)
 		and (de.has("spent") != rech[0].get("ok", false)), [de, rech])
-	mv._sel = mv._token_index("d1")  # its row in the turn order has its attacks; its card, by Card
-	mv._show_token_bar()
+	mv.open_card(mv._token_index("d1"))  # its row in the turn order has its attacks; its card, by Card
 	await _frames(4)
 	ok("…its card shows 4 of 4 again", "LEGENDARY ACTIONS · 4 of 4 left" in _labels(mv._card_node), _labels(mv._card_node))
 	var d6 := int(rech[0].get("total", 0)) if rech.size() else 0
@@ -582,12 +604,10 @@ func _legendary(net, mv: Control) -> void:
 	await _frames(6)
 	ok("Arvo's own turn ended: no nudge", _nudge(mv) == null, _labels(_nudge(mv)) if _nudge(mv) != null else [])
 	var sel_was: int = mv._sel
-	mv._sel = mv._token_index("d1")
-	mv._show_token_bar()
+	mv.open_card(mv._token_index("d1"))
 	await _frames(3)
 	ok("…and its card's breath row drops the d6 line (its own turn only)", not _labels(mv._card_node).any(func(x): return str(x).begins_with("d6: ") or str(x).begins_with("Back · d6")), _labels(mv._card_node))
-	mv._sel = sel_was
-	mv._show_token_bar()
+	mv.open_card(sel_was)
 	await _frames(3)
 	net.fight_op({"op": "next"})
 	await _frames(6)
@@ -596,6 +616,7 @@ func _legendary(net, mv: Control) -> void:
 	ok("the kobold's and the bandit's turns ended: no pop-up, round 2 on the goblin", _nudge(mv) == null and int(net.fight.round) == 2 and str(net.fight.cur) == "g1", [_nudge(mv), net.fight.round, net.fight.cur])
 	# A save on its card: Succeed instead with Legendary Resistance.
 	mv._sel = mv._token_index("d1")
+	mv.card_for = "d1"
 	var cs: Dictionary = load("res://ui/dm_card.gd")._state(mv, dk)
 	cs["checks"] = true
 	mv._show_token_bar()
@@ -663,8 +684,7 @@ func _charge(net, mv: Control) -> void:
 	ok("charge: the boar's turn, its trail starts where it stands", str(net.fight.get("cur", "")) == "x1" and mv.monster_turn.get("trail", []) == [Vector2i(0, 3)], [net.fight.get("cur"), mv.monster_turn])
 	var st: Dictionary = {}
 	for attempt in 3:  # a natural 1 misses: back to the start and again
-		mv._sel = mv._token_index("x1")
-		mv._show_token_bar()
+		mv.open_card(mv._token_index("x1"))
 		await _frames(2)
 		# Out of reach: Move first (the user's pick B, 2026-12-19; the one Move under who it's attacking
 		# since the UI audit #2, 2026-12-20), then Roll where it stands.
@@ -748,3 +768,8 @@ func _charge(net, mv: Control) -> void:
 		and _labels(_atk_node(mv)).any(func(x): return x.begins_with("Charge: 1d6 (5, your dice) = 5 piercing")), [c, st.get("send"), _labels(_atk_node(mv))])
 	net.fight_op({"op": "end"})
 	await _frames(4)
+
+# The row's Card chip lit (its card open).
+func _chip_lit(tu, id: String) -> bool:
+	var c: Control = tu._tracker.find_child("CardChip_" + id, true, false) if is_instance_valid(tu._tracker) else null
+	return c != null and c.tooltip_text == "Close the card"

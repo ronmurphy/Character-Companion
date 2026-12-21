@@ -290,8 +290,7 @@ func _run() -> void:
 			mv.DmCard.set_hp(mv, toks[-2], 0)
 			mv._sel = toks.size() - 2
 			mv.refresh()
-			mv._sel = toks.size() - 2
-			mv._show_token_bar()
+			mv.open_card(toks.size() - 2)
 		if spec in ["mapplain", "mapplainhp", "mapplainpick"]:
 			# A plain token (no stat block) named Owl: its card asks for a stat block or its HP (the
 			# user, 2026-12-08); mapplainhp: HP typed; mapplainpick: the stat block list, "owl" searched.
@@ -308,8 +307,7 @@ func _run() -> void:
 				toks[-1]["hp_set"] = true
 			mv._sel = toks.size() - 1
 			mv.refresh()
-			mv._sel = toks.size() - 1
-			mv._show_token_bar()
+			mv.open_card(toks.size() - 1)
 			if spec == "mapplainpick":
 				await mv._open_picker(str(toks[-1].id), mv.search_word("Owl"))
 		if spec == "maptarget":
@@ -366,8 +364,7 @@ func _run() -> void:
 						tk["id"] = net.new_id()
 				net.aim_show = "all" if spec == "maparrowsall" else str(toks[me].id)
 			mv.refresh()
-			mv._sel = me if spec == "maptargets" else -1
-			mv._show_token_bar()
+			mv.open_card(me if spec == "maptargets" else -1)
 			mv._canvas.queue_redraw()
 			if spec == "maphistory":
 				# The combat history, as the DM sees it: hits sent and taken, a reaction, one undone.
@@ -424,8 +421,7 @@ func _run() -> void:
 			for i in 5:
 				toks[toks.size() - 5 + i].c = at[i][0]
 				toks[toks.size() - 5 + i].r = at[i][1]
-			mv._sel = -1
-			mv._show_token_bar()
+			mv.open_card(-1)
 			mv.refresh()
 		if spec in ["mappick24", "mapswap"]:
 			# A 2024 table. mappick24: + Token's year switch on All, "og" searched (both ogres, their
@@ -439,8 +435,7 @@ func _run() -> void:
 			toks[-2]["hp"] = 30
 			toks[-2]["hp_max"] = 59
 			load("res://core/edition.gd").lock = "2024"
-			mv._sel = -1
-			mv._show_token_bar()
+			mv.open_card(-1)
 			mv.refresh()
 			await process_frame
 			if spec == "mapswap":
@@ -467,8 +462,7 @@ func _run() -> void:
 			tb.map_view._place_token("goblin")
 			tb.map_view._place_token("goblin")
 			tb.map_view._place_token("young-red-dragon")
-			tb.map_view._sel = -1
-			tb.map_view._show_token_bar()
+			tb.map_view.open_card(-1)
 			tb.map_view._add_token()
 			for i in 3:
 				await process_frame
@@ -513,8 +507,7 @@ func _run() -> void:
 			await _fight(spec, tb, vp, ch)
 		if spec == "mapfloat":
 			await process_frame
-			tb.map_view._sel = 1  # Pink, a monster: its menu has the frames
-			tb.map_view._show_token_bar()
+			tb.map_view.open_card(1)  # Pink, a monster: its menu has the frames
 		if spec == "railhigher":
 			# Fireball's level (3) used up: the rail says "0 · n higher" and offers a higher slot.
 			await process_frame
@@ -699,8 +692,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			var bow: Dictionary = mv.Monsters.stats("goblin").actions.filter(func(a): return str(a.name) == "Shortbow")[0]
 			seed(11)
 			st.lines = mv.DmCard._roll(mv.Monsters.stats("goblin"), bow, mv, st, toks[1])
-			mv._sel = 1
-			mv._show_token_bar()
+			mv.open_card(1)
 		if spec == "fightmonsterwalls":
 			# The goblin's turn inside a room (the user, 2026-12-11: "it's just a blue 'frame'"): its
 			# squares, and their edge, stop at the walls instead of a square drawn across them.
@@ -760,8 +752,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			st.lines = near.lines + mv.DmCard._roll(mv.Monsters.stats("goblin"), sc, mv, st)
 			if st.has("send"):
 				st.send["dm_call"] = "miss"
-			mv._sel = 1
-			mv._show_token_bar()
+			mv.open_card(1)
 		if spec == "fightcharge":
 			# A charge (the user's pick C with A, 2026-12-12): the 2024 boar walks 20 ft straight at
 			# Sela and Gores her: the charge added by itself, Prone with it, × to take it off.
@@ -780,8 +771,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			seed(5)
 			cst.lines = cnear.lines + mv.DmCard._roll(bst, gore, mv, cst, toks[1])
 			mv.DmCard._charge_after(mv, toks[1], bst, gore, cst)
-			mv._sel = 1
-			mv._show_token_bar()
+			mv.open_card(1)
 		if spec == "fightleg":
 			# A legendary monster's counts (the user's pick B with D, 2026-12-12): Arvo's card in its
 			# lair, Fiery Rays and Fire Breath used, one Legendary Resistance gone.
@@ -790,14 +780,12 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			le["leg"] = 1
 			le["leg_once"] = ["Fiery Rays"]
 			le["spent"] = {"Fire Breath": 5}
-			mv._sel = 2
-			mv._show_token_bar()
+			mv.open_card(2)
 		if spec == "fightonslaught":
 			# "one Claw or Tail attack" (the user's pick A, 2026-12-12): the Tarrasque's Onslaught used
 			# on Sela's turn: its Claw and Tail rows lit.
 			var mv = tb.map_view
-			mv._sel = 2
-			mv._show_token_bar()
+			mv.open_card(2)
 			var tq: Dictionary = mv._tokens()[2]
 			var tst: Dictionary = load("res://core/monsters.gd").of(tq)
 			var DmC = load("res://ui/dm_card.gd")
@@ -984,8 +972,7 @@ func _fight(spec: String, tb, vp: SubViewport, ch: Dictionary) -> void:
 			for i in 4:
 				await process_frame
 			var mv = tb.map_view
-			mv._sel = 1
-			mv._show_token_bar()
+			mv.open_card(1)
 		if spec == "fightdownlist":
 			net.my_turn()["dsave"] = {"d": 14, "said": "a success", "success": 2, "fail": 1, "state": "down"}
 		if spec == "fightstable":

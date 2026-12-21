@@ -108,6 +108,7 @@ func _host(net, dir: String) -> void:
 	for i in mv._tokens().size():
 		if str(mv._tokens()[i].get("id", "")) == "d1":
 			mv._sel = i
+			mv.card_for = "d1"
 	mv.card_state["d1"] = {"target": "", "lines": [["Fire Breath → Old Snag", 12, Color.WHITE]], "typing": -1,
 		"send": {"attack": "Fire Breath", "dmg": 40, "type": "fire", "dc": true, "crit": false, "ac": 0, "dc_n": 17, "dc_ab": "DEX"}}
 	mv._show_token_bar()

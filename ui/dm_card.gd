@@ -2303,10 +2303,15 @@ static func targets_for(mv, me: Dictionary) -> Array:
 	var bench: Dictionary = mv._bench()
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 	var away: Dictionary = net.elsewhere_ids(str(me.get("id", ""))) if net != null else {}  # in another fight
+	# A player in no fight isn't one of its targets either (the user's test, 2026-12-20: "of the 3
+	# players, only 1 is in combat, the tracker still lists all players").
+	var mates: Dictionary = net.fight_mates(str(me.get("id", ""))) if net != null else {}
 	var rows := []
 	for i in toks.size():
 		var tk: Dictionary = toks[i]
 		if is_same(tk, me) or away.has(str(tk.get("id", ""))):
+			continue
+		if not mates.is_empty() and not mates.has(str(tk.get("id", ""))) and (tk.get("me", false) or str(tk.get("owner", "")) != ""):
 			continue
 		if not tk.get("me", false) and str(tk.get("owner", "")) == "":
 			if tk.has("of") and not tk.get("steed", false):

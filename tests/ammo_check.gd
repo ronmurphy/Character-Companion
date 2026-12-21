@@ -113,8 +113,7 @@ func _run() -> void:
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	var mv: Control = home.mv
 	var rusk: Dictionary = mv._tokens()[mv._token_index("s1")]
-	mv._sel = mv._token_index("s1")
-	mv._show_token_bar()
+	mv.open_card(mv._token_index("s1"))
 	await _frames(4)
 	var bow := _row(mv._card_node, "Longbow")
 	ok("off: the Longbow's row says nothing of arrows", bow != null and bow.find_child("Ammo", true, false) == null, _said(bow))
@@ -171,8 +170,7 @@ func _run() -> void:
 
 	# A javelin: its gear line says 6; counted only when thrown (out of its 10 ft. reach).
 	var grub: Dictionary = mv._tokens()[mv._token_index("bb")]
-	mv._sel = mv._token_index("bb")
-	mv._show_token_bar()
+	mv.open_card(mv._token_index("bb"))
 	await _frames(4)
 	var jav := _row(mv._card_node, "Javelin")
 	ok("a 2024 bugbear: \"6 javelins\" from its gear line, not asked", _said(jav) == "6 javelins", _said(jav))
