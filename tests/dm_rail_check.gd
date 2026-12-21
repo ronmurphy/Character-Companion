@@ -293,6 +293,12 @@ func _initialize() -> void:
 	rr = mv.rail_rect()
 	mv._off.x = rr.end.x - 40  # the map's left edge under the rail
 	ok("5. the away players' bench right of the rail, not behind it", mv._bench_x() - mv._bench_r() >= rr.end.x, [mv._bench_x(), mv._bench_r(), rr])
+	# Its size is the screen's (the user, 2026-12-20: zoomed in, the "Not here" box grew with the map).
+	var bench_r0: float = mv._bench_r()
+	var keep_z: float = mv._scale
+	mv._scale *= 3.0
+	ok("5. zoomed in 3×: the bench's tokens (and its box) the same size", is_equal_approx(mv._bench_r(), bench_r0), [bench_r0, mv._bench_r()])
+	mv._scale = keep_z
 	mv._fit()
 	ok("5. the clear part across: right of the rail where it reaches, all of it below the rail", mv.has_method("free_span") and mv.free_span(Vector2(rr.position.y, rr.position.y + 40)).x >= rr.end.x
 		and mv.free_span(Vector2(rr.end.y + 10, rr.end.y + 50)).x == 0.0, rr)

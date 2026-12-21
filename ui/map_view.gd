@@ -568,7 +568,7 @@ func _token_at(screen: Vector2) -> int:
 	for i in range(toks.size() - 1, -1, -1):
 		if _fog_hides(i):
 			continue
-		var rr := r * (1 if bench.has(i) else _span(toks[i]))
+		var rr := _bench_r() if bench.has(i) and i != _drag_token else r * _span(toks[i])
 		if _token_pos(i, toks[i], bench).distance_to(screen) <= maxf(rr, 18 * K.S):
 			return i
 	return -1
@@ -600,8 +600,10 @@ func _bench() -> Dictionary:
 			out[i] = out.size()
 	return out
 
+# A token's radius in the strip: the screen's, not the map's (the user, 2026-12-20: zoomed in, the
+# "Not here" box grew with the map).
 func _bench_r() -> float:
-	return maxf(_grid()[1].x * _scale * 0.42, 14 * K.S)
+	return 16 * K.S
 
 # The strip beside the map's left edge (the floating sheet often covers the right): outside it
 # when there's room, else just inside.
