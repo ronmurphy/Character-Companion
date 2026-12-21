@@ -4640,6 +4640,13 @@ func _fps_blocked_note() -> void:
 
 # ---------- 3D Picking (Tokens, Doors, Floor Squares) ----------
 
+# The debug log (core/trail.gd where): the floor square under a point of the window, and the token there.
+func trail_where(p: Vector2) -> String:
+	if mv == null or not is_instance_valid(_cam):
+		return ""
+	var at: Vector2 = get_global_transform_with_canvas().affine_inverse() * p
+	return mv.trail_square(Vector2i(screen_to_floor(at).floor()), pick_token_at(at))
+
 # Picks the visible token under screen_pos: checks both 3D floor base AND upright standee/puck silhouette!
 func pick_token_at(screen_pos: Vector2) -> int:
 	if mv == null or not is_instance_valid(_cam):

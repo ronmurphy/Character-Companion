@@ -186,13 +186,22 @@ func _input(e: InputEvent) -> void:
 		TextSize.step(get_window(), by)
 	get_viewport().set_input_as_handled()
 
-# The debug log's trail (core/trail.gd): what each tap or drag let go on.
+# The debug log's trail (core/trail.gd): what each tap or drag let go on, and on the map where. Where
+# a drag started is read a moment after the press, once Godot has the control under the finger (a
+# finger has no hover before it) and before the drag pans the map.
 var _press_at := Vector2.ZERO
+var _press_where := ""
 func _trail_tap(e: InputEventMouseButton) -> void:
 	if e.pressed:
 		_press_at = e.position
+		_press_where = ""
+		_trail_press.call_deferred(e.position)
 	else:
-		Trail.tap(get_viewport().gui_get_hovered_control(), e.position.distance_to(_press_at) > 24.0)
+		var c := get_viewport().gui_get_hovered_control()
+		Trail.tap(c, e.position.distance_to(_press_at) > 24.0, _press_where, Trail.where(c, e.position))
+
+func _trail_press(p: Vector2) -> void:
+	_press_where = Trail.where(get_viewport().gui_get_hovered_control(), p)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED:

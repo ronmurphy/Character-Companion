@@ -204,6 +204,45 @@ func _run() -> void:
 	t = _file()
 	ok("7. over 1 MB: the newest half, from a run's start", t.length() <= Trail.KEEP_BYTES + 32 and t.begins_with("(older runs cut)\n=== run ") and t.contains("=== run 11 ==="), [t.length(), t.left(40)])
 
+	# ---- 8. on the map: the square and the token (the laptop's log, 2026-12-21: "tap Control (map_view)") ----
+	var img := Image.create(640, 640, false, Image.FORMAT_RGB8)
+	var map_png := ProjectSettings.globalize_path("user://trail_map.png")
+	img.save_png(map_png)
+	var rec := {"map": map_png, "grid": {"across": 20, "down": 20}, "tokens": [
+		{"id": "eri", "name": "Eri", "owner": "devE", "c": 3, "r": 3},
+		{"id": "w1", "name": "Wolf", "art": "wolf", "c": 8, "r": 3}]}
+	var mv = load("res://ui/map_view.gd").new().setup({"kind": "dm", "identity": {"name": "DM"}, "maps": [rec]}, load("res://ui/themes.gd").get_theme("obsidian"))
+	mv.on_save = func(): pass
+	root.add_child(mv)
+	mv.size = Vector2(400, 400)
+	await _frames(4)
+	var tok_at := func(i: int) -> Vector2:
+		return mv._canvas.get_global_transform_with_canvas() * mv._token_pos(i, mv._tokens()[i], {})
+	var eri_at: Vector2 = tok_at.call(0)
+	_mouse(eri_at, true)
+	await _frames(2)
+	for k in 6:
+		var mm := InputEventMouseMotion.new()
+		mm.position = eri_at + Vector2(14 * (k + 1), 0)
+		mm.global_position = mm.position
+		mm.button_mask = MOUSE_BUTTON_MASK_LEFT
+		root.push_input(mm, true)
+		await _frames(1)
+	_mouse(eri_at + Vector2(84, 0), false)
+	await _frames(1)
+	ok("8. a drag on the map: the square and token it started on, and where it ended", _last_crumb().contains("drag to Map2D (map_view) from square 3,3 · Eri to square "), _last_crumb())
+	var wolf_at: Vector2 = tok_at.call(1)
+	_mouse(wolf_at, true)
+	_mouse(wolf_at, false)
+	await _frames(1)
+	ok("8. a tap on a token: its square and name", _last_crumb().contains("tap Map2D (map_view) at square 8,3 · Wolf"), _last_crumb())
+	mv.set_view_mode("orbit")
+	await _frames(4)
+	var v3 = mv._view3d
+	var w3: Vector2 = v3.get_global_transform_with_canvas() * v3.world_to_screen(Vector3(8.5, 0.25, 3.5))
+	ok("8. in 3D: the floor square and the token there", Trail.where(v3, w3) == "square 8,3 · Wolf", Trail.where(v3, w3))
+	mv.queue_free()
+
 	main.queue_free()
 	await _frames(2)
 	print("trail_check: %s" % ("all passed" if fails == 0 else "%d failed" % fails))

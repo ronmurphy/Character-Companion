@@ -94,6 +94,7 @@ func _ready() -> void:
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_canvas = Control.new()
+	_canvas.name = "Map2D"  # its taps in the debug log (core/trail.gd): "tap Map2D (map_view) at square 12,7"
 	_canvas.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # the map's mipmaps (_load_tex)
 	K.full(_canvas)
 	_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -565,6 +566,16 @@ func _tokens() -> Array:
 	if not (rec.get("tokens") is Array):
 		rec["tokens"] = []
 	return rec.tokens
+
+# The debug log (core/trail.gd where): the square under a point of the window and the token on it
+# ("square 12,7 · Goblin"); in 3D, ui/map_view_3d.gd's own.
+func trail_where(p: Vector2) -> String:
+	var at: Vector2 = _canvas.get_global_transform_with_canvas().affine_inverse() * p
+	return trail_square(_square_at(at), _token_at(at))
+
+func trail_square(sq: Vector2i, ti: int) -> String:
+	var toks := _tokens()
+	return "square %d,%d" % [sq.x, sq.y] + (" · " + str(toks[ti].get("name", "a token")) if ti >= 0 and ti < toks.size() else "")
 
 func _token_at(screen: Vector2) -> int:
 	var toks := _tokens()

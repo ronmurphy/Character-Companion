@@ -65,9 +65,27 @@ static func add(what: String) -> void:
 	print("CC " + line)
 
 # A tap or a drag let go (main.gd _input): what was under the finger (Godot's hovered control, which
-# a press updates, so a finger's tap with no move before it finds it too: tests/trail_check.gd).
-static func tap(c: Control, moved: bool) -> void:
-	add(("drag to " if moved else "tap ") + describe(c))
+# a press updates, so a finger's tap with no move before it finds it too: tests/trail_check.gd), and
+# on the map where (where(): "at square 12,7 · Goblin", a drag "from … to …").
+static func tap(c: Control, moved: bool, from := "", at := "") -> void:
+	var s := ("drag to " if moved else "tap ") + describe(c)
+	if moved and from != "":
+		s += " from " + from
+	if at != "":
+		s += (" to " if moved and from != "" else " at ") + at
+	add(s)
+
+# Where a point of the window falls on the screen under it, when that screen can say (a method
+# trail_where(point): the map's square and the token there, ui/map_view.gd and map_view_3d.gd), or "".
+static func where(c: Control, p: Vector2) -> String:
+	var n: Node = c
+	for i in 4:
+		if n == null or not is_instance_valid(n):
+			return ""
+		if n.has_method("trail_where"):
+			return str(n.trail_where(p))
+		n = n.get_parent()
+	return ""
 
 # What a control is, in a few words: the nearest name a person gave it, its words, and the screen
 # it's on ("BtnRollinitiative "Roll initiative" (fight_pick)").
