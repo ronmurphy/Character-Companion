@@ -1108,7 +1108,8 @@ func _portrait_menu(adding := false) -> void:
 		rows.append(["Ask the agent for a portrait", "Opens Ask with the question typed: send it with ↑ (or add to it). It finds one, you say Yes", true, func(): holder.queue_free(); _ask_portrait()])
 	for r in rows:
 		var on: bool = r[2]
-		var row := K.HB(10, [K.expand(K.VB(0, [K.L(r[0], t.fb, 16, t.text if on else t.text2), K.L(r[1], t.fb, 12, t.text2)])), K.center_v(K.icon("chevron", t.accent if on else Color(t.text2, 0.4), 14))])
+		# The second line wraps: the narrowest docked panel (340) cut it off (Christmas, 2026-12-20).
+		var row := K.HB(10, [K.expand(K.VB(0, [K.L(r[0], t.fb, 16, t.text if on else t.text2), K.L(r[1], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(K.icon("chevron", t.accent if on else Color(t.text2, 0.4), 14))])
 		var p := K.P({"fill": Color(t.accent, 0.06 if on else 0.0), "radius": 10, "border": Color(t.accent, 0.35 if on else 0.12), "bw": 1.0}, row, [12, 8, 10, 8])
 		if on and r[3].is_valid():
 			K.on_tap(p, r[3])
@@ -3227,7 +3228,7 @@ func _menu() -> void:
 	var holder := _sheet(sc)
 	# The Portrait row
 	var prow := K.HB(12, [K.portrait(str(U.dg(ch, "identity").get("name", "?")), 40, t, Portraits.texture(str(ch.get("id", ""))), _frame()),
-		K.expand(K.VB(0, [K.L("Portrait", t.fb, 17, t.text), K.L("Your own picture, D&D Beyond's, or initials", t.fb, 12, t.text2)])), K.center_v(K.icon("chevron", t.accent, 14))])
+		K.expand(K.VB(0, [K.L("Portrait", t.fb, 17, t.text), K.L("Your own picture, D&D Beyond's, or initials", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(K.icon("chevron", t.accent, 14))])
 	var pp := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, prow, [10, 8, 10, 8])
 	K.on_tap(pp, func(): holder.queue_free(); _portrait_menu())
 	v.add_child(pp)
@@ -3264,7 +3265,9 @@ func _menu() -> void:
 		for c in [th.bg.fill, th.card.fill, th.accent, th.text]:
 			sw.add_child(K.P({"fill": c, "radius": 7, "border": Color(t.text2, 0.4), "bw": 1.0}, K.gap(14, 14), 0))
 		var on: bool = id == t.id
-		var rowc := K.HB(12, [sw, K.expand(K.L(th.name, th.fh, 17, t.text)), K.icon("check" if on else "none", t.accent, 18)])
+		# The name wraps: a long one in its own heading font made the menu wider than the narrowest
+		# docked panel (340), its right side cut off (Christmas, 2026-12-20).
+		var rowc := K.HB(12, [sw, K.expand(K.L(th.name, th.fh, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})), K.icon("check" if on else "none", t.accent, 18)])
 		var row := K.P({"fill": Color(t.accent, 0.12 if on else 0.0), "radius": 10, "border": Color(t.accent, 0.5 if on else 0.15), "bw": 1.0}, rowc, [10, 8, 10, 8])
 		K.on_tap(row, _set_theme.bind(id, holder))
 		v.add_child(row)
@@ -3285,8 +3288,9 @@ func _text_size_row(holder: Control) -> Control:
 	var seg := K.HB(0)
 	for step in TextSize.STEPS:
 		var on: bool = step == cur
-		var c := K.P({"fill": t.accent if on else Color(0, 0, 0, 0), "radius": 9}, K.L(step, t.fb, 15, t.bg.fill2 if on else t.text, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
+		var c := K.P({"fill": t.accent if on else Color(0, 0, 0, 0), "radius": 9}, K.L(step, t.fb, 14, t.bg.fill2 if on else t.text, HORIZONTAL_ALIGNMENT_CENTER), [7, 5, 7, 5])
 		c.name = "TextSize" + step
+		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL  # the four share the row: they fit the narrowest panel (340)
 		if not on:
 			K.on_tap(c, _set_text_size.bind(step, holder))
 		seg.add_child(c)
@@ -3300,6 +3304,7 @@ func _text_size_row(holder: Control) -> Control:
 	words.name = "TextSizeWords"
 	var top := K.HB(12, [K.center(K.L("Aa", t.fh, 20, t.accent, HORIZONTAL_ALIGNMENT_CENTER)), K.expand(words)])
 	var box := K.VB(6, [top, K.P(t.chip, seg, [2, 2, 2, 2])])
+	seg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, box, [10, 8, 10, 8])
 
 # The whole app zooms at once; the menu opens again at the new size, to try the next step.

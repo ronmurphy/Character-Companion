@@ -71,6 +71,28 @@ func _size(w: int, h: int) -> void:
 	root.size = Vector2i(w, h)
 	await _frames(4)
 
+# The open pop-up's card (the sheet's _sheet: dim > holder > card).
+func _pop_cards() -> Array:
+	var out := []
+	for d in root.get_tree().get_nodes_in_group("cc_popup"):
+		if is_instance_valid(d) and not d.is_queued_for_deletion() and d.get_child_count():
+			var holder: Node = d.get_child(0)
+			if holder.get_child_count():
+				out.append(holder.get_child(0))
+	return out
+
+func _pop_fits(tb) -> bool:
+	var cards := _pop_cards()
+	var pr: Rect2 = tb.panel.get_global_rect()
+	return cards.size() == 1 and cards[0].get_global_rect().end.x <= pr.end.x + 1.0 and cards[0].get_combined_minimum_size().x <= pr.size.x
+
+func _pop_widths(tb) -> Array:
+	return [tb.panel.get_global_rect()] + _pop_cards().map(func(c): return [c.get_global_rect(), c.get_combined_minimum_size().x])
+
+func _close_pops() -> void:
+	for d in root.get_tree().get_nodes_in_group("cc_popup"):
+		d.queue_free()
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -182,6 +204,29 @@ func _run() -> void:
 	await _frames()
 	ok("4:3 tablet at Larger, Ctrl +: Largest, stopped where the map fits", TextSize.chosen() == "Largest" and root.get_visible_rect().size.x >= 819.9 and main._wide, [TextSize.chosen(), root.get_visible_rect().size])
 
+	# The narrowest docked panel (340; Christmas, 2026-12-20: the Portrait card and the name menu ran
+	# off its edge): both fit, at Normal.
+	await _size(1465, 915)
+	TextSize.set_chosen("Normal")
+	TextSize.apply(root)
+	eri.identity["avatarUrl"] = "https://example.invalid/eri.png"  # the long "Use D&D Beyond's picture" row
+	main._show_character(eri)
+	await _frames(6)
+	tb = main.screen
+	tb.mode = "left"
+	tb.panel_w = 340.0
+	tb._layout()
+	await _frames(6)
+	var psh = tb.panel_sheet
+	psh._menu()
+	await _frames(6)
+	ok("a 340 panel: the name menu fits it", _pop_fits(tb), _pop_widths(tb))
+	_close_pops()
+	await _frames(4)
+	psh._portrait_menu()
+	await _frames(6)
+	ok("a 340 panel: the Portrait card fits it", _pop_fits(tb), _pop_widths(tb))
+	_close_pops()
 	OS.remove_logger(catch)
 	print("text_size: %s" % ("all passed" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails else 0)
