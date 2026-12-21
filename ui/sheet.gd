@@ -1762,12 +1762,13 @@ func _no_casting(what: String) -> bool:
 		_toast(what, why, "")
 	return why != ""
 
-# Blocked now: the reason on the banner for a moment, and true (nothing is rolled).
+# Blocked now: the reason on the banner for a moment (long enough to read: core/table_net.gd
+# read_secs), and true (nothing is rolled).
 func _blocked(kind: String, n := 0, a := {}) -> bool:
 	var net = _table()
 	var why: String = net.act_block(kind, n, a) if net != null else ""
 	if why != "":
-		net.say("turn", why, 3.0)
+		net.say("turn", why, net.read_secs(why))
 	return why != ""
 
 # What casting it takes, for the turn lock: the bonus action, the reaction, the action, or (a minute

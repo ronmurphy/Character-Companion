@@ -1646,6 +1646,7 @@ func _action_list() -> void:
 		if "Help" in tu.did and net.in_fight() and not net.my_entry().is_empty():
 			net.fight_op({"op": "help_off", "by": str(net.my_entry().id)})  # the ally's advantage goes too
 		tu.attacks = 0
+		tu.erase("haste_at")  # no swing before Haste's attack now (core/table_net.gd haste_made)
 		tu.action = false
 		tu.acts = 0  # every action of the turn (core/table_net.gd attack_acts)
 		tu.did = tu.did.filter(func(x): return x.begins_with("Bonus:") or x == "Stood up")
@@ -2061,16 +2062,20 @@ func _help_send(kind: String, tgt: Dictionary, ally: Dictionary, skill := "", ab
 	_bonus_toast("Help", said)
 
 # Haste's extra action (both years): one weapon attack, Dash, Disengage, Hide, or Use an Object
-# (2024: Utilize). The attack adds one to the turn's attacks (core/table_net.gd act_block).
+# (2024: Utilize). The attack adds one to the turn's attacks (core/table_net.gd act_block). Its name is
+# each year's: SRD 5.1 "the Attack (one weapon attack only)", SRD 5.2 "the Attack (one attack only)".
 func _haste_list() -> void:
 	var tu: Dictionary = net.my_turn()
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", int(6 * K.S))
 	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var y24: bool = Bonus.rules(ch) == "2024"
 	var go := func(what: String):
 		tu["haste"] = true
 		if what == "attack":
 			tu["hasteAtk"] = true
+			# Only a swing from now on is Haste's (core/table_net.gd haste_made), as flurry_at.
+			tu["haste_at"] = net.weapon_swings(tu)
 		elif what == "Dash":
 			tu.dash = int(tu.get("dash", 0)) + 1
 		tu.did.append("Haste: " + ("one attack" if what == "attack" else what))
@@ -2078,10 +2083,10 @@ func _haste_list() -> void:
 		_close_pop()
 		if what == "attack":
 			_attack_list(true)
-	flow.add_child(_chip("One weapon attack ›", go.bind("attack"), true, 14))
-	for a in ["Dash", "Disengage", "Hide", "Utilize" if Bonus.rules(ch) == "2024" else "Use an Object"]:
+	flow.add_child(_chip("One attack ›" if y24 else "One weapon attack ›", go.bind("attack"), true, 14))
+	for a in ["Dash", "Disengage", "Hide", "Utilize" if y24 else "Use an Object"]:
 		flow.add_child(_chip(a, go.bind(a), false, 14))
-	_popup("Haste: one more action", [K.L("From %s. One weapon attack only (not a spell), or one of these." % ItemPlay.haste(ch), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow],
+	_popup("Haste: one more action", [K.L("From %s. One %sattack only (not a spell), or one of these." % [ItemPlay.haste(ch), "" if y24 else "weapon "], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow],
 		[["Back", _action_list]], false, "haste", true)
 
 # Grapple and Shove (core/grapple.gd): each takes one attack of the Attack action, at a creature
@@ -3307,10 +3312,11 @@ func _end_turn() -> void:
 	net.end_my_turn("%s ends their turn%s." % [who, (": " + ", ".join(parts)) if parts.size() else ""])
 
 # The turn lock (core/table_net.gd act_block): blocked now says why on the banner and does nothing.
+# Up long enough to read (read_secs: the lock's words can be two sentences).
 func _blocked(kind: String) -> bool:
 	var why: String = net.act_block(kind) if net != null else ""
 	if why != "":
-		net.say("turn", why, 3.0)
+		net.say("turn", why, net.read_secs(why))
 	return why != ""
 
 # A chip of the Action list that the turn lock may stop (kind: act_block's). Stopped now: greyed, a

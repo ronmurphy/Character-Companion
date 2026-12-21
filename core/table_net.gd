@@ -2755,8 +2755,15 @@ static func main_swings(tu: Dictionary) -> int:
 # Haste's one attack picked and made. It's a weapon's (ui/turn_ui.gd HASTE_WEAPON), so a cantrip's
 # roll isn't it: Fire Bolt, then Haste's attack picked, counted Fire Bolt's as Haste's and said
 # "Your action is the Attack action: 1 attack left." (the user's report on these words, 2026-12-20).
+# Nor is a swing from before it was picked (haste_at, ui/turn_ui.gd _haste_list, as flurry_at): a
+# swing, then Haste's attack picked, counted that swing as Haste's, and a spell was let through
+# with the Attack action begun.
 static func haste_made(tu: Dictionary) -> bool:
-	return tu.get("hasteAtk", false) == true and int(tu.get("attacks", 0)) - int(tu.get("cantrip_took", 0)) > 0
+	return tu.get("hasteAtk", false) == true and weapon_swings(tu) - int(tu.get("haste_at", 0)) > 0
+
+# The turn's rolls that weren't a cantrip's: weapon attacks (and unarmed strikes).
+static func weapon_swings(tu: Dictionary) -> int:
+	return int(tu.get("attacks", 0)) - int(tu.get("cantrip_took", 0))
 
 # Actions this turn taken by something other than attacking or a cantrip (Dash, Help, a spell).
 static func other_acts(tu: Dictionary) -> int:
@@ -2816,9 +2823,13 @@ func _kit() -> Dictionary:
 	return _act_kit
 
 # One more weapon attack a turn from the sheet: the Hunter's Horde Breaker (at another creature
-# within 5 ft of the first: the player's call). Duet's SRD gaps, 2026-12-20, #3b.
+# within 5 ft of the first: the player's call). Duet's SRD gaps, 2026-12-20, #3b. It comes with an
+# attack with a weapon (SRD 5.1 and 5.2: "Once on each of your turns when you make an attack with a
+# weapon, you can make another attack"), so not before one, nor after only a cantrip: after Dash
+# alone it was let through. 2024's "that you haven't attacked this turn" is the player's call: the
+# turn doesn't keep who was attacked.
 func own_more() -> int:
-	return 1 if _kit().get("horde", false) else 0
+	return 1 if _kit().get("horde", false) and weapon_swings(turn) > 0 else 0
 
 # The DM's +1 attacks for this player's turn now.
 func more_attacks() -> int:
@@ -2835,13 +2846,13 @@ func more_attacks() -> int:
 #   its action not taken yet, or its attack picked and not made.
 # - Horde Breaker (SRD 5.1 and 5.2: "Once on each of your turns when you make an attack with a
 #   weapon, you can make another attack with the same weapon against a different creature"): only
-#   after an attack that wasn't a cantrip's.
+#   after an attack that wasn't a cantrip's (own_more).
 # - Flurry of Blows' strikes, Martial Arts' strike, 2014 Frenzy's attack (ui/turn_ui.gd _bonus_mark).
 func _still_yours(tu: Dictionary) -> String:
 	var used := int(tu.get("attacks", 0))
 	var over := maxi(0, main_swings(tu) - per_action() * attack_acts(tu))
 	var dm := more_attacks()
-	var hb := own_more() if used - int(tu.get("cantrip_took", 0)) > 0 else 0
+	var hb := own_more()
 	var said := []
 	var many := false  # one of them is more than one: "are"
 	if over > 0 and dm > 0 and hb > 0:
@@ -4278,6 +4289,12 @@ func say(kind: String, text: String, seconds := 0.0, extra := {}) -> void:
 	alert = {"kind": kind, "text": text, "n": _alert_n, "until": Time.get_ticks_msec() + int(seconds * 1000) if seconds > 0 else 0}
 	alert.merge(extra)
 	changed.emit()
+
+# How long a turn lock's reason stays up: 3 s, and about 1 s more for each 25 letters past 60, to 8 s
+# at most. The lock's words can be two sentences now (_still_yours), and 3 s was too short to read
+# them on a phone (2026-12-20).
+static func read_secs(text: String) -> float:
+	return minf(8.0, 3.0 + maxf(0.0, text.length() - 60.0) / 25.0)
 
 func dismiss() -> void:
 	alert = {}

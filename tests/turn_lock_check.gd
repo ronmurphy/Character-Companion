@@ -29,6 +29,27 @@ func _dots(tui) -> Array:
 	strip.free()
 	return got
 
+# A tap on the tappable thing holding the label with this text (a chip); false when none.
+func _tap_text(n: Node, text: String) -> bool:
+	for l in n.find_children("*", "Label", true, false):
+		if str(l.text) == text:
+			var c: Node = l
+			while c is Control and (c as Control).gui_input.get_connections().is_empty():
+				c = c.get_parent()
+			if c is Control:
+				var d := InputEventMouseButton.new()
+				d.button_index = MOUSE_BUTTON_LEFT
+				d.pressed = true
+				c.gui_input.emit(d)
+				var u: InputEventMouseButton = d.duplicate()
+				u.pressed = false
+				c.gui_input.emit(u)
+				return true
+	return false
+
+func _texts(n: Node) -> Array:
+	return n.find_children("*", "Label", true, false).map(func(l): return str(l.text))
+
 func _initialize() -> void:
 	var net = Net.get_net(self)
 	var me: String = net.device_id()
@@ -325,6 +346,13 @@ func _initialize() -> void:
 	net.fight.round = 26
 	net.turn_use("action", "Dash")
 	ok("Horde Breaker, Dashed, no attack made: not said (it comes with an attack)", net.act_block("cast") == "Your action is used.", net.act_block("cast"))
+	# …nor let through (SRD 5.1 and 5.2: "when you make an attack with a weapon"): after Dash alone it was.
+	ok("…nor Horde Breaker's attack let through: \"Your action is used.\"", net.act_block("attack") == "Your action is used.", net.act_block("attack"))
+	me_e["more"] = {"key": net._turn_key(), "n": 1}
+	net.turn_use("attack")
+	ok("…the DM's +1 swung after Dash: Horde Breaker's attack comes with it", net.act_block("attack") == "", net.act_block("attack"))
+	net.turn_use("attack")
+	ok("…and then no more", net.act_block("attack") != "", net.act_block("attack"))
 	net.fight.round = 27
 	me_e["more"] = {"key": net._turn_key(), "n": 1}
 	net.turn_use("attack")
@@ -344,6 +372,43 @@ func _initialize() -> void:
 	net.turn_use("attack")
 	ok("…a strike made: its last said", net.act_block("cast") == "Your action is the Attack action: 1 attack left. Flurry of Blows' last strike is still yours.", net.act_block("cast"))
 	ok("…the strip: still one dot left (the strike isn't the Attack action's)", _dots(tui) == ["2 attacks", 1], _dots(tui))
+	# A swing, then Haste's attack picked in Haste's list (ui/turn_ui.gd _haste_list): that swing is the
+	# Attack action's, not Haste's (haste_at), so still no spell with the action.
+	net.ch = fighter
+	tui.set_character(net.ch, "obsidian")
+	IP.add_spell(net.ch, {"name": "Haste", "level": 3, "from": "", "conc": "Haste", "rounds": 10})
+	net.fight.round = 29
+	net.turn_use("attack")
+	tui._haste_list()
+	ok("2014 Haste's list: \"One weapon attack ›\" (SRD 5.1: \"one weapon attack only\")", _tap_text(tui, "One weapon attack ›"), _texts(tui))
+	tui._close_pop()
+	ok("a swing, then Haste's attack picked: no spell (the Attack action begun), Haste's attack said", net.my_turn().get("hasteAtk", false)
+		and net.act_block("cast") == "Your action is the Attack action: 1 attack left. Haste's one weapon attack is still yours.", net.act_block("cast"))
+	net.turn_use("attack")
+	ok("…Haste's swing made: the Attack action's 1 left", net.act_block("cast") == "Your action is the Attack action: 1 attack left.", net.act_block("cast"))
+	# 2024's Haste: "the Attack (one attack only)" (SRD 5.2), not a weapon's only.
+	net.ch["meta"] = {"rules": "2024"}
+	tui._close_pop()
+	await process_frame  # the 2014 lists gone
+	await process_frame
+	tui._haste_list()
+	var ht: Array = _texts(tui)
+	ok("2024 Haste's list: \"One attack ›\", \"One attack only (not a spell)\"", ht.has("One attack ›") and not ht.has("One weapon attack ›")
+		and ht.any(func(x): return x.contains("One attack only (not a spell)")), ht)
+	tui._close_pop()
+	net.ch.erase("meta")
+	net.ch.state["itemsOn"] = []
+	# The banner: up long enough to read the lock's two sentences (3 s, about 1 s per 25 letters past 60).
+	net.fight.round = 30
+	me_e["more"] = {"key": net._turn_key(), "n": 1}
+	net.turn_use("attack")
+	var long_why: String = net.act_block("cast")
+	tui._blocked("cast")
+	var up_t: int = int(net.alert.get("until", 0)) - Time.get_ticks_msec()
+	sh._blocked("cast")
+	var up_s: int = int(net.alert.get("until", 0)) - Time.get_ticks_msec()
+	ok("the lock's two sentences (%d letters): up about 4 s, from the strip and the sheet" % long_why.length(), long_why.length() > 80 and up_t > 3700 and up_t <= 4100 and up_s > 3700 and up_s <= 4100, [long_why, up_t, up_s])
+	ok("…short words 3 s, the longest 8 s at most", net.read_secs("Your action is used.") == 3.0 and net.read_secs("x".repeat(400)) == 8.0, [net.read_secs("Your action is used."), net.read_secs("x".repeat(400))])
 	tui.queue_free()
 	net.ch = fighter
 	sh.queue_free()
