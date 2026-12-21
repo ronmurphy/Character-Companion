@@ -30,10 +30,10 @@ func _frames(n := 3) -> void:
 	for i in n:
 		await process_frame
 
-func _find(n: Node, name: String) -> Node:
+func _find(n, name: String) -> Node:
 	return n.find_child(name, true, false) if n != null and is_instance_valid(n) else null
 
-func _texts(n: Node) -> String:
+func _texts(n) -> String:
 	return " | ".join(n.find_children("*", "Label", true, false).map(func(l): return str(l.text))) if n != null and is_instance_valid(n) else ""
 
 func _view(prof: Dictionary) -> Control:
@@ -208,6 +208,76 @@ func _run() -> void:
 		tap(_find(ask, "ImportBoth"))
 	await _frames(4)
 	ok("Keep both: two maps, the file's copy open", dm2.maps.size() == 2 and str(lv.current().get("label", "")) == MapPack.LABEL, dm2.maps.map(func(x): return str(x.map).get_file()))
+	# Replace: a fight saved on the old copy goes with it (the user, 2026-12-21: "removing active combat
+	# from a map is a good idea too"); another map's stays.
+	var file := "map-20261205-203000.png"
+	var saved := {"at": 1.0, "fight": {"on": true, "round": 2, "list": [{"name": "Gruk", "init": 12}]}, "held": []}
+	TableNet._fights_write({file: saved, "map-other.png": saved})
+	ok("(a fight is saved on that map, and on another)", TableNet.fights_saved().has(file) and TableNet.fights_saved().has("map-other.png"), TableNet.fights_saved().keys())
+	lv._which = file
+	lv.refresh()
+	lv.import_from(out2)
+	await _frames()
+	ask = _find(lv._pop_node, "ImportAsk")
+	ok("…the question says a saved fight goes with Replace", ask != null and _texts(ask).contains("a fight saved on it"), _texts(ask))
+	if ask != null and _find(ask, "ImportReplace") != null:
+		tap(_find(ask, "ImportReplace"))
+	await _frames(4)
+	ok("Replace: that map's saved fight is gone, the other map's stays", dm2.maps.size() == 2 and not TableNet.fights_saved().has(file) and TableNet.fights_saved().has("map-other.png"), TableNet.fights_saved().keys())
+
+	# Name this map (the user's pick A, 2026-12-21, mockups/shots/app/map-name-options.jpg).
+	ok("(the replaced map is open)", MP.map_file(lv.current()) == file, MP.map_file(lv.current()))
+	lv._open_maps()
+	await _frames()
+	var rn: Node = _find(lv._pop_node, "RenameMap")
+	ok("the open map's row: Name this map", rn != null and _texts(rn) == "Name this map", _texts(lv._pop_node))
+	if rn != null:
+		tap(rn)
+	await _frames()
+	var box: Node = _find(lv._pop_node, "MapName")
+	ok("…tapped: a box for it, the date as its hint", box is LineEdit and box.placeholder_text == "2026-12-05 20:30", box)
+	if box is LineEdit:
+		box.text = "  Goblin cave  "
+		box.text_submitted.emit(box.text)
+	await _frames()
+	ok("…kept: the list's title is the name, its date under it", str(lv.current().get("name", "")) == "Goblin cave" and _texts(lv._pop_node).contains("Goblin cave | 2026-12-05 20:30 · 20 × 20"), _texts(lv._pop_node))
+	ok("…the chip says Rename now", _texts(_find(lv._pop_node, "RenameMap")) == "Rename", _texts(lv._pop_node))
+	ok("…the top bar says it", _texts(lv._bar).contains("Goblin cave · 20 × 20"), _texts(lv._bar))
+	ok("…saved (the map was changed)", str(lv.current().get("edited", "")) > "2026-12-21", lv.current().get("edited"))
+	ok("its exported file is named by it", MapPack.file_name(lv.current()) == "Goblin cave.zip", MapPack.file_name(lv.current()))
+	ok("…without the letters Windows won't have", MapPack.file_name({"name": "Lair: the end?", "at": "2026-12-05 20:30:00"}) == "Lair- the end-.zip", MapPack.file_name({"name": "Lair: the end?"}))
+	ok("the players never get the name (the table's copy), the DM's file does", not MP.table_record(lv.current()).has("name") and str(MP.shared_record(lv.current()).get("name", "")) == "Goblin cave")
+	var lv_out := E.path_join("out/named.zip")
+	MapPack.export_map(lv.current(), lv_out)
+	ok("…and it comes in with the map on the other device", str(MapPack.read(lv_out).get("record", {}).get("name", "")) == "Goblin cave")
+	ok("the top bar short of room: the name cut to 14 letters", MapView._short_title({"name": "The Sunless Citadel, level 2"}) == "The Sunless Ci…" and MapView._short_title({"name": "Goblin cave"}) == "Goblin cave" and MapView._short_title({"at": "2026-12-11 20:00:00"}) == "12-11 20:00")
+	lv.rename_map(lv.current(), "x".repeat(60))
+	ok("a name is 40 letters at most", str(lv.current().get("name", "")).length() == 40)
+	lv.rename_map(lv.current(), "   ")
+	ok("an empty box: no name, the date again", not lv.current().has("name") and _texts(lv._bar).contains("12-05 20:30 · 20 × 20"), [lv.current().get("name"), _texts(lv._bar)])
+	lv._close_pop()
+
+	# Remove this map: a fight saved on it goes too.
+	TableNet._fights_write({file: saved, "map-other.png": saved})
+	lv._open_maps()
+	await _frames()
+	var rm: Node = _find(lv._pop_node, "RemoveMap")
+	if rm != null:
+		tap(rm)
+	await _frames()
+	rm = _find(lv._pop_node, "RemoveMap")
+	if rm != null:
+		tap(rm)
+	await _frames(4)
+	ok("Remove this map: gone, its saved fight too, the other map's stays", dm2.maps.size() == 1 and not dm2.maps.any(func(x): return MP.map_file(x) == file) and not TableNet.fights_saved().has(file) and TableNet.fights_saved().has("map-other.png"), [dm2.maps.map(func(x): return MP.map_file(x)), TableNet.fights_saved().keys()])
+	TableNet._fights_write({})
+	# The file comes in again (the list has two again: the -2 copy and this).
+	lv.import_from(out2)
+	await _frames(4)
+	if _find(lv._pop_node, "ImportAsk") != null:
+		tap(_find(lv._pop_node, "ImportBoth"))
+		await _frames(4)
+
 	# Hosting, with the first one on the table: no Replace.
 	var net = TableNet.get_net(self)
 	net.process_mode = Node.PROCESS_MODE_DISABLED
@@ -219,6 +289,24 @@ func _run() -> void:
 	await _frames()
 	ask = _find(lv._pop_node, "ImportAsk")
 	ok("…the map on the table now: Keep both only, and why", ask != null and _find(ask, "ImportReplace") == null and _find(ask, "ImportBoth") != null and _texts(ask).contains("on the table now"), _texts(lv._pop_node))
+	lv._close_pop()
+	# A fight on it, with another map on the table: no Replace, no Remove (the fight plays on its tokens).
+	net.shared_file = "map-other.png"
+	net.fight = {"on": true, "round": 1, "list": [{"name": "Gruk", "init": 12}]}
+	net._fight_map = file
+	lv._which = file
+	lv._peek = true
+	lv.import_from(out2)
+	await _frames()
+	ask = _find(lv._pop_node, "ImportAsk")
+	ok("…a fight on that map now: Keep both only, and why", ask != null and _find(ask, "ImportReplace") == null and _texts(ask).contains("A fight is on it now"), _texts(lv._pop_node))
+	lv._close_pop()
+	lv._open_maps()
+	await _frames()
+	ok("…and its row has no Remove this map", MP.map_file(lv.current()) == file and _find(lv._pop_node, "RemoveMap") == null and _find(lv._pop_node, "RenameMap") != null, _texts(lv._pop_node))
+	lv._close_pop()
+	net.fight = {}
+	net._fight_map = ""
 	net.role = ""
 	net.shared_file = ""
 	lv.queue_free()

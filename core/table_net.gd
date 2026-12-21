@@ -2535,6 +2535,28 @@ func fight_forget() -> void:
 			if peers[pid].state == "in":
 				_send_to(peers[pid], {"t": "fight", "f": {}, "held": [], "dropped": true})
 
+# A map replaced by an imported copy, or removed (ui/map_view.gd): a fight saved on it goes too, or
+# hosting it again would offer to pick up a fight whose tokens aren't there (the user, 2026-12-21:
+# "removing active combat from a map is a good idea too"). net: the running table, whose question about
+# that map goes as well. Never the fight running now (the Maps list offers neither for its map).
+static func forget_saved_fight(file: String, net = null) -> void:
+	if file == "":
+		return
+	var all := fights_saved()
+	if all.has(file):
+		all.erase(file)
+		_fights_write(all)
+	if net != null:
+		net._fight_offers.erase(file)
+		if file == str(net.shared_file) and str(net.alert.get("kind", "")) == "fight_saved":
+			net.dismiss()
+
+# The map a fight runs on now (its waiting fights are on it too): "" with no fight.
+func fight_on_map() -> String:
+	if not in_fight():
+		return ""
+	return _fight_map if _fight_map != "" else shared_file
+
 var host_device := ""  # a guest: the host's device id (in its welcome)
 var _conds_sent := ""  # this device's conditions as last told to the fight
 var _conds_at := 0

@@ -290,8 +290,10 @@ static func shared_record(rec: Dictionary) -> Dictionary:
 
 # What only the DM's own devices keep of a map (core/map_prep.gd: the map's list of creatures, its
 # encounters, its loot tables, its NPCs; ui/map_notes.gd: the DM's notes on it): never sent to the table's
-# players (Antigravity's review, 2026-12-13).
-const DM_ONLY := ["roster", "encounters", "loot", "dm_notes", "npcs"]
+# players (Antigravity's review, 2026-12-13). Its name too (ui/map_view.gd Rename; the user's pick A,
+# 2026-12-21, mockups/shots/app/map-name-options.jpg): "The trap room" would give the surprise away, so the
+# players' bar keeps the date.
+const DM_ONLY := ["roster", "encounters", "loot", "dm_notes", "npcs", "name"]
 
 # A map record as the table's players get it: shared_record without the DM's own lists.
 static func table_record(rec: Dictionary) -> Dictionary:

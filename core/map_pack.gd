@@ -9,7 +9,7 @@
 #   picture/<file>        the map's picture
 #   monsters/<key>.<ext>  the DM's own pictures for the monsters used on it (Monsters/)
 # The record holds the grid, walls, doors, rooms, light, fog, tokens with their HP and conditions, and the
-# DM's lists (map_photo.gd DM_ONLY: roster, encounters, loot, NPCs, notes). Not in the file: a fight in
+# DM's lists and the map's name (map_photo.gd DM_ONLY: roster, encounters, loot, NPCs, notes, name). Not in the file: a fight in
 # progress (user://table_fight.json), house rules and the rules year (user://table.cfg, set on each
 # device), the players' characters.
 extends RefCounted
@@ -42,8 +42,15 @@ static func used_monsters(rec: Dictionary) -> Array:
 			keys[str(n.key)] = true
 	return keys.keys()
 
-# A file name for the map ("Map 2026-12-05 20-30.zip"): the date it's named by in the Maps list.
+# A file name for the map: its name ("Goblin cave.zip"), else the date it's named by in the Maps list
+# ("Map 2026-12-05 20-30.zip"). Not the characters Windows won't have in a file's name.
 static func file_name(rec: Dictionary) -> String:
+	var n := str(rec.get("name", "")).strip_edges()
+	for c in ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"]:
+		n = n.replace(c, "-")
+	n = n.strip_edges().rstrip(".")
+	if n != "":
+		return n + ".zip"
 	var at := str(rec.get("at", ""))
 	return ("Map " + at.substr(0, 16).replace(":", "-") if at.length() >= 16 else "Map") + ".zip"
 

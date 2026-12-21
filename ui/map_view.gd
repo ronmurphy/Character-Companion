@@ -3554,7 +3554,7 @@ func _top_bar(rec: Dictionary) -> Control:
 		var g: Dictionary = rec.get("grid", {})
 		map_text = "%s · %d × %d%s" % ["%s", int(g.get("across", 0)), int(g.get("down", 0)), " · DM checked" if g.get("checked", false) else ""]
 		map_at = items.size()
-		_item(items, K.tour(_map_chip(map_text % _when(rec)), "maps"))
+		_item(items, K.tour(_map_chip(map_text % _title(rec)), "maps"))
 		if _runs_tokens(rec):
 			if _table_map(rec):
 				# No "DM" chip (the UI audit #6, the user's pick B, 2026-12-20: it opened the same menu as
@@ -3832,8 +3832,7 @@ func _top_bar(rec: Dictionary) -> Control:
 	gone.append_array(forced)
 	if _row_w(items, gone) > room and map_at >= 0:
 		items[map_at].node.free()
-		var when := _when(rec)  # "2026-12-11 20:00" → "12-11 20:00"
-		items[map_at].node = K.tour(_map_chip(map_text % (when.substr(5) if when.length() >= 16 else when)), "maps")
+		items[map_at].node = K.tour(_map_chip(map_text % _short_title(rec)), "maps")
 	for nm in LEAVE:
 		if _row_w(items, gone) <= room:
 			break
@@ -3885,7 +3884,7 @@ func _top_bar(rec: Dictionary) -> Control:
 	return bar
 
 func _map_chip(text: String) -> Control:
-	return _chip(K.HB(6, [K.L(text, t.fb, 13, t.text), K.center_v(K.icon("chevron_down", t.accent, 11))]), _maps_menu)
+	return _chip(K.HB(6, [K.L(text, t.fb, 13, t.text), K.center_v(K.icon("chevron_down", t.accent, 11))]), _open_maps)
 
 # How wide the bar's row is without the buttons gone (and with ••• if any have gone).
 func _row_w(items: Array, gone: Array) -> float:
@@ -3977,6 +3976,23 @@ static func _when(rec: Dictionary) -> String:
 	var at := str(rec.get("at", ""))  # "2026-12-05 20:29:00", local time
 	return at.substr(0, 16) if at.length() >= 16 else "Map"
 
+# A map's title: the name it was given (Rename in the Maps list; the user's pick A, 2026-12-21,
+# mockups/shots/app/map-name-options.jpg), else its date. The name stays on the DM's own devices
+# (core/map_photo.gd DM_ONLY): the players' bar keeps the date.
+static func _title(rec: Dictionary) -> String:
+	var n := str(rec.get("name", "")).strip_edges()
+	return n if n != "" else _when(rec)
+
+# The top bar's, when the bar is short of room: "12-11 20:00", or the name cut to 14 letters.
+static func _short_title(rec: Dictionary) -> String:
+	var n := str(rec.get("name", "")).strip_edges()
+	if n != "":
+		return n if n.length() <= 15 else n.substr(0, 14).strip_edges() + "…"
+	var when := _when(rec)  # "2026-12-11 20:00" → "12-11 20:00"
+	return when.substr(5) if when.length() >= 16 else when
+
+const NAME_MAX := 40
+
 func _empty() -> Control:
 	var v := K.VB(10)
 	v.add_child(K.L("No maps yet", t.fh, 22, t.text, HORIZONTAL_ALIGNMENT_CENTER))
@@ -4004,6 +4020,12 @@ func _empty() -> Control:
 	c.ready.connect(_fit_empty)
 	return c
 
+var _renaming := ""  # the map file whose name is being typed in the Maps list
+
+func _open_maps() -> void:
+	_renaming = ""
+	_maps_menu()
+
 func _maps_menu() -> void:
 	var ms := maps()
 	var v := K.VB(6)
@@ -4015,19 +4037,24 @@ func _maps_menu() -> void:
 		var on: bool = r == current()
 		var g: Dictionary = r.get("grid", {})
 		var n: int = (r.get("tokens", []) as Array).size() if r.get("tokens") is Array else 0
-		var row := K.HB(10, [K.expand(K.VB(0, [K.L(_when(r), t.fb, 15, t.accent if on else t.text),
-			K.L("%d × %d squares of %d ft%s%s" % [int(g.get("across", 0)), int(g.get("down", 0)), MP.feet(r), (", %d token%s" % [n, "" if n == 1 else "s"]) if n else "",
-				(" · " + str(r.label)) if str(r.get("label", "")) != "" else ""], t.fb, 12, t.text2)])),
-			K.center_v(K.icon("check" if on else "none", t.accent, 16))])
+		# Named: the name, its date under it (the user's pick A, mockups/shots/app/map-name-options.jpg).
+		var named := str(r.get("name", "")).strip_edges() != ""
+		var sub := "%s%d × %d squares of %d ft%s%s" % [(_when(r) + " · ") if named else "", int(g.get("across", 0)), int(g.get("down", 0)), MP.feet(r),
+			(", %d token%s" % [n, "" if n == 1 else "s"]) if n else "", (" · " + str(r.label)) if str(r.get("label", "")) != "" else ""]
+		var typing: bool = on and _renaming != "" and _renaming == MP.map_file(r)
+		var row := K.HB(10, [K.expand(K.VB(0 if not typing else 4, [_name_box(r) if typing else K.L(_title(r), t.fb, 15, t.accent if on else t.text),
+			K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])),
+			K.center_v(K.icon("check" if on and not typing else "none", t.accent, 16))])  # typing: the box's ✓ alone
 		var p := K.P({"fill": Color(t.accent, 0.12 if on else 0.03), "radius": 10}, row, [10, 6, 10, 6])
-		K.on_tap(p, func():
-			_close_pop()
-			# The DM at someone else's table looks at their own maps privately, then "Show to the table".
-			var net = TableNet.running(get_tree())
-			# The host too (the user, 2026-12-07): looking at a map doesn't put it up.
-			_peek = net != null and ((net.role == "guest" and net.is_dm() and not r.has("table")) or (net.role == "host" and MP.map_file(r) != net.shared_file))
-			_which = MP.map_file(r)
-			refresh())
+		if not typing:
+			K.on_tap(p, func():
+				_close_pop()
+				# The DM at someone else's table looks at their own maps privately, then "Show to the table".
+				var net = TableNet.running(get_tree())
+				# The host too (the user, 2026-12-07): looking at a map doesn't put it up.
+				_peek = net != null and ((net.role == "guest" and net.is_dm() and not r.has("table")) or (net.role == "host" and MP.map_file(r) != net.shared_file))
+				_which = MP.map_file(r)
+				refresh())
 		v.add_child(p)
 		# The shown map's square size, changeable here (not on a table someone else hosts).
 		if on and not _guest_map(r):
@@ -4037,32 +4064,48 @@ func _maps_menu() -> void:
 				r.grid["feet"] = ft
 				_changed()))
 		# Export this map (the DM's, into a file for another device: core/map_pack.gd; the user's pick A,
-		# 2026-12-21, mockups/shots/app/map-export-options.jpg), beside Remove.
-		var acts := K.HB(6, [K.expand(K.gap(0))])
+		# 2026-12-21, mockups/shots/app/map-export-options.jpg), beside Remove. A flow: on an upright
+		# phone the three wrap rather than widen the list past the screen.
+		var acts := HFlowContainer.new()
+		acts.add_theme_constant_override("h_separation", int(6 * K.S))
+		acts.add_theme_constant_override("v_separation", int(6 * K.S))
+		# Rename: any map that's yours (not the table's own on a guest's device), on its row.
+		if on and not typing and not _guest_map(r):
+			var rn := _chip(K.L("Rename" if named else "Name this map", t.fb, 13, t.accent), func():
+				_renaming = MP.map_file(r)
+				_remove_armed = ""
+				_maps_menu())
+			rn.name = "RenameMap"
+			acts.add_child(rn)
 		if on and TableNet.is_dm_profile(ch) and FileAccess.file_exists(str(r.get("map", ""))):
 			var ex := _chip(K.L("Export this map", t.fb, 13, t.accent), _export_map.bind(r))
 			ex.name = "ExportMap"
 			acts.add_child(ex)
-			acts.move_child(ex, 0)
-		# Remove a map from this list (two taps; not the one at the table now).
+		# Remove a map from this list (two taps; not the one at the table now, nor the one a fight is on).
+		# A fight saved on it goes with it (TableNet.forget_saved_fight).
 		var netr = TableNet.running(get_tree())
-		if on and not (netr != null and netr.role != "" and MP.map_file(r) == netr.shared_file):
+		if on and not (netr != null and netr.role != "" and MP.map_file(r) in [netr.shared_file, netr.fight_on_map()]):
 			var armed := _remove_armed == MP.map_file(r)
-			acts.add_child(_chip(K.L("Tap again to remove it" if armed else "Remove this map", t.fb, 13, t.danger if armed else t.text2), func():
+			var rm := _chip(K.L("Tap again to remove it" if armed else "Remove this map", t.fb, 13, t.danger if armed else t.text2), func():
 				if _remove_armed != MP.map_file(r):
 					_remove_armed = MP.map_file(r)
 					_maps_menu()
 					return
 				_remove_armed = ""
 				(ch.maps as Array).erase(r)
+				TableNet.forget_saved_fight(MP.map_file(r), netr)
 				_forget_map(r)
 				_which = ""
 				_close_pop()
 				if on_save.is_valid():
 					on_save.call()
-				refresh()))
-		if acts.get_child_count() > 1:
+				refresh())
+			rm.name = "RemoveMap"
+			acts.add_child(rm)
+		if acts.get_child_count() > 0:
 			v.add_child(acts)
+		else:
+			acts.free()
 	if on_new.is_valid():
 		var nw := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0},
 			K.HB(10, [K.center_v(K.icon("hex", t.accent, 18)), K.L("Map from a photo", t.fb, 15, t.text)]), [10, 8, 10, 8])
@@ -4077,6 +4120,37 @@ func _maps_menu() -> void:
 		K.on_tap(imp, _import_map)
 		v.add_child(imp)
 	_pop(v, Vector2(12, 52))
+
+# The name being typed, in the open map's row (Rename; the user's pick A, 2026-12-21,
+# mockups/shots/app/map-name-options.jpg): Enter or ✓ keeps it, an empty box gives the date back.
+func _name_box(r: Dictionary) -> Control:
+	var field := K.field(LineEdit.new(), t, 15, 6)
+	field.name = "MapName"
+	field.text = str(r.get("name", ""))
+	field.placeholder_text = _when(r)
+	field.max_length = NAME_MAX
+	field.select_all_on_focus = true
+	var keep := func(): rename_map(r, field.text)
+	field.text_submitted.connect(func(_x): keep.call())
+	var ok := _chip(K.icon("check", t.bg.fill2, 14), keep, true)
+	ok.name = "MapNameKeep"
+	field.ready.connect(func(): field.grab_focus.call_deferred())
+	return K.HB(6, [K.expand(field), K.center_v(ok)])
+
+# A map's name kept (a check calls it straight): the list and the top bar show it.
+func rename_map(r: Dictionary, text: String) -> void:
+	var n := text.strip_edges().substr(0, NAME_MAX).strip_edges()
+	_renaming = ""
+	if n != str(r.get("name", "")):
+		if n == "":
+			r.erase("name")
+		else:
+			r["name"] = n
+		MP.touch(r)
+		if on_save.is_valid():
+			on_save.call()
+	_put_bar(_bar.get_index() if is_instance_valid(_bar) and _bar.get_parent() == self else -1)  # in its place, under the drawers
+	_maps_menu()
 
 # ---------- a map to another device, in a file (core/map_pack.gd) ----------
 # Gabe preps on his PC and plays from the laptop (the user, 2026-12-21; their pick A of
@@ -4138,12 +4212,16 @@ func _import_ask(pack: Dictionary, here: Dictionary) -> void:
 	var v := K.VB(8)
 	v.name = "ImportAsk"
 	v.add_child(K.L("This map is already here", t.fh, 19, t.text))
-	v.add_child(K.L("The file has the map of %s, and so does this device." % _when(pack.record), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var what := ("%s, the map of %s" % [_title(pack.record), _when(pack.record)]) if _title(pack.record) != _when(pack.record) else "the map of " + _when(pack.record)
+	v.add_child(K.L("The file has %s, and so does this device." % what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var nw := MapPack.newer(here, pack.record)
 	var cols: BoxContainer = K.HB(8) if size.x / K.S >= 640 else K.VB(8)
 	for side in [[here, "On this device", nw < 0], [pack.record, "In the file", nw > 0]]:
 		var col := K.VB(4, [K.L(side[1], t.fb, 15, t.accent if side[2] else t.text),
 			K.L("changed " + MapPack.changed(side[0]) + ("  (newer)" if side[2] else ""), t.fb, 12, t.accent if side[2] else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+		# Named differently on the two devices: each card says its own.
+		if _title(here) != _title(pack.record):
+			col.add_child(K.L(("named " + _title(side[0])) if str(side[0].get("name", "")).strip_edges() != "" else "no name", t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		for line in MapPack.summary(side[0]):
 			col.add_child(K.L(line, t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		var card := K.P({"fill": Color(t.accent, 0.12 if side[2] else 0.04), "radius": 10, "border": Color(t.accent, 0.6 if side[2] else 0.15), "bw": 1.0}, col, [10, 8, 10, 8])
@@ -4151,7 +4229,8 @@ func _import_ask(pack: Dictionary, here: Dictionary) -> void:
 		cols.add_child(K.expand(card))
 	v.add_child(cols)
 	var net = TableNet.running(get_tree())
-	var at_table: bool = net != null and net.role != "" and MP.map_file(here) == str(net.shared_file)
+	# Nor the map a fight is on now (it plays on the map's tokens).
+	var at_table: bool = net != null and net.role != "" and MP.map_file(here) in [str(net.shared_file), net.fight_on_map()]
 	var btns := K.HB(8)
 	if not at_table:
 		# The gold one: Replace only when the file's copy is the newer; else Keep both (Replace would lose
@@ -4169,9 +4248,10 @@ func _import_ask(pack: Dictionary, here: Dictionary) -> void:
 	btns.add_child(_chip(K.L("Cancel", t.fb, 14, t.text2), _close_pop))
 	v.add_child(btns)
 	if at_table:
-		v.add_child(K.L("It's on the table now, so it can't be replaced: keep both, or replace it after the game.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		var why := "A fight is on it now" if MP.map_file(here) == net.fight_on_map() else "It's on the table now"
+		v.add_child(K.L(why + ", so it can't be replaced: keep both, or replace it after the game.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	else:
-		v.add_child(K.L("Replace: this device's copy goes (its tokens, fog and lists). Keep both: the file's comes in beside it, as %s." % MapPack.LABEL, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(K.L("Replace: this device's copy goes (its tokens, fog and lists, and a fight saved on it). Keep both: the file's comes in beside it, as %s." % MapPack.LABEL, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	_pop(v, Vector2(12, 52))
 
 func _import_go(pack: Dictionary, how: String) -> void:
@@ -4182,6 +4262,9 @@ func _import_go(pack: Dictionary, how: String) -> void:
 	var r: Dictionary = got.record
 	# Opened at once; at a table only on this device, as a map picked from the list is.
 	var net = TableNet.running(get_tree())
+	# Replaced: a fight saved on the old copy goes (its tokens are gone; the user, 2026-12-21).
+	if how == "replace":
+		TableNet.forget_saved_fight(MP.map_file(r), net)
 	_peek = net != null and ((net.role == "guest" and net.is_dm()) or (net.role == "host" and MP.map_file(r) != net.shared_file))
 	_which = MP.map_file(r)
 	if on_save.is_valid():
