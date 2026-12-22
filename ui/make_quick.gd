@@ -1,7 +1,10 @@
-# Quick character: the first page of our own character creator (the user's pick, 2026-12-21, A with C's
-# help: mockups/shots/app/creator-quick-options.jpg; "i want to pick my race and class, i don't care
-# about anything else"). Opened from Add a character (ui/roster.gd show_add) over the whole list.
+# Our own character creator: the first question (quick, or a build: mockups/shots/app/creator-build-flow.jpg),
+# and the quick character (the user's pick, 2026-12-21, A with C's help:
+# mockups/shots/app/creator-quick-options.jpg; "i want to pick my race and class, i don't care about
+# anything else"). Opened from Add a character (ui/roster.gd make_one) over the whole list.
 #
+#   how    the first question
+#   plan   a build, level by level (ui/make_build.gd)
 #   pick   one page: the class, the species, a name, the level and the rules' year
 #   help   "Not sure? Help me pick": what sounds fun, by taps or in the player's own words (core/steer.gd)
 #   fits   the three classes that fit and why, with a question when two are close
@@ -13,6 +16,8 @@
 extends Control
 
 signal made(ch: Dictionary)
+signal import_one  # they have one already: the roster's own ways in
+signal open_file
 
 const K := preload("res://ui/kit.gd")
 const U := preload("res://core/util.gd")
@@ -22,6 +27,7 @@ const Steer := preload("res://core/steer.gd")
 const Rules := preload("res://core/engine.gd")
 const Portraits := preload("res://core/portraits.gd")
 const FillIn := preload("res://core/fill_in.gd")
+const MakeBuild := preload("res://ui/make_build.gd")
 
 const FACE := {"Barbarian": "berserker", "Bard": "noble", "Cleric": "priest", "Druid": "druid", "Fighter": "gladiator", "Monk": "acolyte",
 	"Paladin": "knight", "Ranger": "scout", "Rogue": "assassin", "Sorcerer": "mage", "Warlock": "cult-fanatic", "Wizard": "archmage"}
@@ -31,6 +37,8 @@ var t: Dictionary
 var c := {"year": "2014", "class": "Barbarian"}
 var own := {}  # what the player set themselves (species, name): a new class leaves those alone
 var page := "pick"
+var asks_how := false  # opened at the first question: Back goes there
+var plan: RefCounted  # ui/make_build.gd, once they follow a build
 var wishes := {}
 var words := ""
 var fits := {}
@@ -38,6 +46,7 @@ var hero := {}
 var _sc: ScrollContainer
 var _pad: Control  # under everything, as tall as the phone's keyboard
 var _win: Control
+var _on_close := Callable()  # a window whose changes the page shows once it's closed
 var _name: LineEdit
 
 func setup(theme_: Dictionary, year := "2014") -> Control:
@@ -61,7 +70,9 @@ func back() -> void:
 	match page:
 		"help": page = "pick"
 		"fits": page = "help"
-		"meet": page = "pick"
+		"meet": page = "plan" if c.has("build") else "pick"
+		"plan": page = "how"
+		"pick" when asks_how: page = "how"
 		_:
 			queue_free()
 			return
@@ -205,6 +216,8 @@ func show_page() -> void:
 	_sc.add_child(_in(v))
 	var foot := K.VB(4)
 	match page:
+		"how": _how_page(col, v, foot)
+		"plan": plan.page(col, v, foot)
 		"help": _help_page(col, v, foot)
 		"fits": _fits_page(col, v, foot)
 		"meet": _meet_page(col, v, foot)
@@ -263,6 +276,38 @@ func _class_picked(cn: String) -> void:
 	c = {"year": was.year, "class": cn, "species": was.species if own.get("species", false) else cl.species[0], "level": was.get("level", 1),
 		"name": was.name if own.get("name", false) else cl.names[0]}
 
+# ---------- the first question ----------
+
+func _how_page(col: Control, v: Control, foot: Control) -> void:
+	col.add_child(_head("Make a character"))
+	v.add_child(_dim("How do you want to make it?", 14.5))
+	for w in [["Quick character", "Pick a class, a species and a name. The app does the rest.", ["Barbarian", "Ranger", "Wizard"], _quick],
+			["Follow a build", "You have a plan, or want a strong one. The app keeps it with you as you level up.", ["Paladin", "Monk", "Rogue"], _follow]]:
+		var words := [K.L(w[0], t.fh, 21, t.accent), _l(w[1], 14.5, null, {"wrap": true})]
+		var x: Control
+		if size.x >= 600 * K.S:  # a tablet: the faces beside the words
+			x = _card([K.HB(16, [K.HB(6, w[2].map(func(cn): return _face(cn, 78, 90))), K.expand(K.center_v(K.VB(4, words)))])])
+		else:
+			x = _card([K.HB(6, w[2].map(func(cn): return K.expand(_face(cn, 90, 78 if size.y > 700 * K.S else 56))))] + words, false, 7)
+		x.set_meta("say", w[0])
+		v.add_child(K.on_tap(x, w[3]))
+	v.add_child(_dim("Same kind of character either way."))
+	foot.add_child(K.line(Color(t.text2, 0.25)))
+	foot.add_child(K.gap(2))
+	foot.add_child(_cap("ALREADY HAVE ONE?"))
+	foot.add_child(K.HB(10, [K.expand(_ghost("From D&D Beyond", func(): import_one.emit())), K.expand(_ghost("Open a file", func(): open_file.emit()))]))
+
+func _quick() -> void:
+	_class_picked(c["class"])
+	page = "pick"
+	show_page()
+
+func _follow() -> void:
+	if plan == null:
+		plan = MakeBuild.new(self)
+	page = "plan"
+	show_page()
+
 # ---------- pick ----------
 
 func _pick_page(col: Control, v: Control, foot: Control) -> void:
@@ -270,25 +315,11 @@ func _pick_page(col: Control, v: Control, foot: Control) -> void:
 	col.add_child(_head("Quick character", null if slim else _year_chips()))
 	if slim:
 		v.add_child(K.HB(8, [K.expand(_cap("RULES")), _year_chips()]))
-	var g := GridContainer.new()
-	g.mouse_filter = Control.MOUSE_FILTER_PASS
-	g.columns = 4 if size.x < 700 * K.S else 6
-	g.add_theme_constant_override("h_separation", int(8 * K.S))
-	g.add_theme_constant_override("v_separation", int(8 * K.S))
+	v.add_child(_class_cap())
+	v.add_child(_class_grid(c["class"], func(cn: String):
+		_class_picked(cn)
+		show_page()))
 	var cls := Maker.classes(c.year)
-	for cn in cls:
-		var on: bool = cn == c["class"]
-		var p: Dictionary = t.abil_card.duplicate()
-		if on:
-			p.merge(_lit(), true)
-		var tile := K.P(p, K.VB(3, [K.center(_face(cn, 64, 58)), K.center(_l(cn, 12.5, t.accent if on else t.text)), K.center(_dots(int(cls[cn].hard)))]), [3, 6, 3, 8])
-		tile.set_meta("say", cn)
-		K.on_tap(tile, func():
-			_class_picked(cn)
-			show_page())
-		g.add_child(K.expand(tile))
-	v.add_child(K.HB(0, [K.expand(_cap("CLASS")), K.center_v(K.HB(6, [K.center_v(_dots(1)), _cap("easy"), K.gap(0, 4), K.center_v(_dots(3)), _cap("tricky")]))]))
-	v.add_child(g)
 	var cl: Dictionary = cls[c["class"]]
 	v.add_child(_l("%s: %s" % [c["class"], str(cl.line)], 14, null, {"wrap": true}))
 	v.add_child(_cap("SPECIES"))
@@ -304,6 +335,35 @@ func _pick_page(col: Control, v: Control, foot: Control) -> void:
 	var sp := Maker.species_of(c)
 	v.add_child(_dim("%s: %s" % [sp.name, sp.line] + ("" if c.species in cl.species else " (A %s often picks %s.)" % [str(c["class"]).to_lower(), " or ".join(cl.species)]), 14))
 	v.add_child(_cap("NAME"))
+	v.add_child(_name_row())
+	foot.add_child(_link("Not sure? Help me pick", func():
+		page = "help"
+		show_page()))
+	foot.add_child(_gold("Make my character", _meet))
+
+func _class_cap(text := "CLASS") -> Control:
+	return K.HB(0, [K.expand(_cap(text)), K.center_v(K.HB(6, [K.center_v(_dots(1)), _cap("easy"), K.gap(0, 4), K.center_v(_dots(3)), _cap("tricky")]))])
+
+# The twelve classes, a face each; `on` is lit.
+func _class_grid(on: String, fn: Callable) -> Control:
+	var g := GridContainer.new()
+	g.mouse_filter = Control.MOUSE_FILTER_PASS
+	g.columns = 4 if size.x < 700 * K.S else 6
+	g.add_theme_constant_override("h_separation", int(8 * K.S))
+	g.add_theme_constant_override("v_separation", int(8 * K.S))
+	var cls := Maker.classes(c.year)
+	for cn in cls:
+		var p: Dictionary = t.abil_card.duplicate()
+		if cn == on:
+			p.merge(_lit(), true)
+		var tile := K.P(p, K.VB(3, [K.center(_face(cn, 64, 58)), K.center(_l(cn, 12.5, t.accent if cn == on else t.text)), K.center(_dots(int(cls[cn].hard)))]), [3, 6, 3, 8])
+		tile.set_meta("say", cn)
+		K.on_tap(tile, fn.bind(cn))
+		g.add_child(K.expand(tile))
+	return g
+
+# The name, another one by a tap, and the level.
+func _name_row() -> Control:
 	_name = LineEdit.new()
 	_name.text = str(c.name)
 	_name.max_length = 40
@@ -319,11 +379,7 @@ func _pick_page(col: Control, v: Control, foot: Control) -> void:
 	var lv := K.P(t.chip, K.center_v(_l("Level %d  ▾" % int(c.level), 14.5)), [13, 11, 13, 12])
 	lv.set_meta("say", "Level")
 	K.on_tap(lv, _level_win)
-	v.add_child(K.HB(8, [K.expand(_name), die, lv]))
-	foot.add_child(_link("Not sure? Help me pick", func():
-		page = "help"
-		show_page()))
-	foot.add_child(_gold("Make my character", _meet))
+	return K.HB(8, [K.expand(_name), die, lv])
 
 func _another_name() -> void:
 	var all := []
@@ -449,11 +505,11 @@ func _meet_page(col: Control, v: Control, foot: Control) -> void:
 	var s := Rules.compute(hero)
 	var cn: String = f["class"]
 	var cl: Dictionary = Maker.classes(f.year)[cn]
-	var sub = hero.classes[0].subclass
+	var kinds := " / ".join(hero.classes.map(func(x): return "%s %d%s" % [x.name, int(x.level), " (%s)" % x.subclass if x.subclass != null else ""]))
 	col.add_child(_head("Meet %s" % hero.identity.name))
 	v.add_child(K.HB(14, [K.P({"fill": t.bg.fill2, "radius": 10, "border": t.accent, "bw": 1.6}, _face(cn, 76, 88), 3),
 		K.expand(K.center_v(K.VB(3, [K.L(str(hero.identity.name), t.fh, 25, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
-			_dim("%s %s %d%s · %s rules" % [hero.identity.species, cn, int(f.level), " (%s)" % sub if sub != null else "", f.year], 14)])))]))
+			_dim("%s %s · %s rules" % [hero.identity.species, kinds, f.year], 14)])))]))
 	var walk := 0
 	for x in s.speeds:
 		if x.type == "walk":
@@ -479,8 +535,12 @@ func _meet_page(col: Control, v: Control, foot: Control) -> void:
 	atk = atk.filter(func(a): return int(a.toHit) == top) + atk.filter(func(a): return int(a.toHit) != top)
 	if atk.size():
 		row.call("FIGHTS WITH", "\n".join(atk.slice(0, 3).map(func(a): return "%s: %s to hit, %s" % [a.name, U.signed(a.toHit), a.damage])), _kit_win if cl.kits.size() > 1 else null)
-	if hero.features.any(func(x): return x.source == "Fighting Style"):
-		row.call("FIGHTING STYLE", str(f.style), _style_win)
+	var styles: Array = hero.features.filter(func(x): return x.source == "Fighting Style").map(func(x): return str(x.name))
+	if styles.size():
+		if c.has("build"):
+			row.call("FIGHTING STYLE", ", ".join(styles), back, "In the plan")
+		else:
+			row.call("FIGHTING STYLE", str(f.style), _style_win)
 	row.call("SPECIAL", _special(), _special_win, "Read")
 	if hero.spells.size():
 		row.call("SPELLS", ", ".join(hero.spells.map(func(x): return str(x.name))) + ". Swap them on the sheet's Spells tab.", null)
@@ -540,15 +600,27 @@ func _play() -> void:
 # ---------- the windows that change a line ----------
 
 func _close_win() -> void:
+	_drop_win()
+	var then := _on_close
+	_on_close = Callable()
+	if then.is_valid():
+		then.call()
+
+func _drop_win() -> void:
 	if is_instance_valid(_win):
 		remove_child(_win)
 		_win.queue_free()
 	_win = null
 
+# The same window again (a choice in it changed) stays where it was scrolled to.
 func _window(title: String, kids: Array) -> void:
-	_close_win()
+	var at := 0
+	if is_instance_valid(_win) and _win.get_meta("title", "") == title:
+		at = (_win.get_meta("sc") as ScrollContainer).scroll_vertical
+	_drop_win()
 	var dim := ColorRect.new()
 	dim.name = "Window"
+	dim.set_meta("title", title)
 	dim.color = Color(0.02, 0.03, 0.05, 0.6)
 	K.full(dim)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -559,7 +631,8 @@ func _window(title: String, kids: Array) -> void:
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.mouse_filter = Control.MOUSE_FILTER_PASS
 	K.slim_scrollbar(sc, t)
-	sc.add_child(body)
+	sc.add_child(_in(body))
+	dim.set_meta("sc", sc)
 	var x := K.P({"fill": Color(t.text2, 0.12), "radius": 16}, K.icon("close", t.text2, 14), [9, 9, 9, 9])
 	x.set_meta("say", "Close")
 	K.on_tap(x, _close_win)
@@ -582,9 +655,16 @@ func _window(title: String, kids: Array) -> void:
 	body.minimum_size_changed.connect(fit_)
 	fit_.call()
 	fit_.call_deferred()
+	if at > 0:
+		(func():
+			await get_tree().process_frame
+			if is_instance_valid(sc):
+				sc.scroll_vertical = at).call_deferred()
 
 func _changed(set_: Dictionary) -> void:
 	c.merge(set_, true)
+	if c.has("build"):
+		plan.take(set_)  # the scores and the background are the plan's too
 	_close_win()
 	show_page()
 
@@ -679,8 +759,7 @@ func _skills_win() -> void:
 		_win_note("You already have %s." % ", ".join(fixed.map(func(x): return _title(x))))
 
 func _win_note(s: String) -> void:
-	var sc: ScrollContainer = _win.find_children("*", "ScrollContainer", true, false)[0]
-	var body := sc.get_child(0)
+	var body: Node = (_win.get_meta("sc") as ScrollContainer).get_child(0).get_child(0)
 	body.add_child(_dim(s))
 	body.move_child(body.get_child(-1), 0)
 

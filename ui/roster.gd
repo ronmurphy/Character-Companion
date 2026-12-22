@@ -475,7 +475,7 @@ func show_add() -> void:
 	# Our own first (the user, 2026-12-21: "the very first night the players got the app, their very first
 	# questions was 'how do i make a char?'"): ui/make_quick.gd.
 	var mk := K.HB(12, [K.center_v(K.icon("star", t.accent, 22)), K.expand(K.VB(1, [K.L("Make a character", t.fh, 18, t.accent),
-		K.L("Pick a class and a species. The app does the rest.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(K.icon("chevron", t.accent, 15))])
+		K.L("Quick, or by a build. No D&D Beyond needed.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(K.icon("chevron", t.accent, 15))])
 	var mkp := K.P({"fill": Color(t.accent, 0.1), "radius": 14, "border": t.accent, "bw": 1.6}, mk, [14, 13, 14, 14])
 	mkp.name = "MakeOne"
 	K.on_tap(mkp, make_one)
@@ -519,7 +519,15 @@ func make_one() -> void:
 	for row in storage.list():
 		n += 1 if str(row.rules) == "2024" else -1
 	var mq: Control = load("res://ui/make_quick.gd").new().setup(t, "2024" if n > 0 else "2014")
+	mq.page = "how"
+	mq.asks_how = true
 	mq.made.connect(_add)
+	mq.import_one.connect(func():
+		mq.queue_free()
+		show_add())
+	mq.open_file.connect(func():
+		mq.queue_free()
+		_on_file())
 	overlay.add_child(mq)
 
 func _style_field(le: LineEdit) -> void:

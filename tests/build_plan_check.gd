@@ -71,7 +71,7 @@ func _initialize() -> void:
 	ok("nothing from a book", _texts(c, "book").is_empty(), c.lines)
 	ok("the levels: Paladin 1, 2, Monk 1 to 4", c.rows.map(func(r): return "%s %d" % [r["class"], r.to]) == ["Paladin 1", "Paladin 2", "Monk 1", "Monk 2", "Monk 3", "Monk 4"], c.rows.map(func(r): return [r["class"], r.to]))
 	ok("level 1: Divine Sense, Lay on Hands", c.rows[0].line == "Divine Sense, Lay on Hands", c.rows[0].line)
-	ok("level 2: a fighting style, spells, Divine Smite; to pick: the style", c.rows[1].line == "a fighting style, spells, Divine Smite" and c.rows[1].open == ["style"], [c.rows[1].line, c.rows[1].open])
+	ok("level 2: a fighting style, spells, Divine Smite; to pick: the style", c.rows[1].line == "A fighting style, spells, Divine Smite" and c.rows[1].open == ["style"], [c.rows[1].line, c.rows[1].open])
 	ok("level 4: Ki, faster on foot", c.rows[3].line.begins_with("Ki, ") and Build.brings("2014", "Monk", 2).has("faster on foot"), c.rows[3].line)
 	ok("level 5: Open Hand", c.rows[4].line.begins_with("Open Hand"), c.rows[4].line)
 	ok("level 6: ability scores go up, to pick", c.rows[5].line.begins_with("Ability scores go up") and c.rows[5].open == ["asi"], [c.rows[5].line, c.rows[5].open])

@@ -27,6 +27,10 @@ const POINTS := 27  # SRD 5.2, "Point Cost"
 const NEAR := {"variant human": "Human", "custom lineage": "Human", "drow": "Elf", "duergar": "Dwarf", "deep gnome": "Gnome", "svirfneblin": "Gnome"}
 const SECOND_ATTACK := ["Barbarian", "Fighter", "Monk", "Paladin", "Ranger"]  # at class level 5, both years
 
+# An empty one, to write.
+static func blank(year: String) -> Dictionary:
+	return {"name": "", "url": "", "site": "", "year": "2024" if year == "2024" else "2014", "species": "", "background": "", "subs": {}, "spells": [], "levels": []}
+
 # ---------- what came in ----------
 
 # A plan from anything shaped like one (a page read by the wizard, a file, the screen): names as the rules
@@ -35,7 +39,9 @@ static func clean(raw) -> Dictionary:
 	if not (raw is Dictionary) or U.ag(raw, "levels").is_empty():
 		return {"ok": false, "why": "There are no levels in it."}
 	var y := "2024" if str(raw.get("year", "")).contains("2024") else "2014"
-	var b := {"name": _short(raw.get("name"), 60), "url": "", "site": _short(raw.get("site"), 60), "year": y, "species": "", "background": "", "subs": {}, "spells": [], "levels": []}
+	var b := blank(y)
+	b.name = _short(raw.get("name"), 60)
+	b.site = _short(raw.get("site"), 60)
 	var url := _short(raw.get("url"), 400)
 	if url.begins_with("https://") or url.begins_with("http://"):
 		b.url = url
@@ -219,6 +225,11 @@ static func brings(y: String, cn: String, to: int, step := {}) -> Array:
 		add.call("level %d spells" % top)
 	return out if out.size() else ["More hit points"]
 
+# The same in a line, the first few: "A fighting style, spells, Divine Smite".
+static func line(y: String, cn: String, to: int, step := {}, most := 4) -> String:
+	var s := ", ".join(brings(y, cn, to, step).slice(0, most))
+	return s.left(1).to_upper() + s.substr(1)
+
 static func _top_slot(srd: Dictionary, lv: int) -> int:
 	var row = srd.levels[lv] if lv >= 1 else null
 	var top := 0
@@ -258,16 +269,17 @@ static func choices(b: Dictionary, more := {}) -> Dictionary:
 # Every level of it, by making the character and levelling it: [{n, class, to, sub, line, hp, why: [lines the
 # rules say no with], asks: [core/maker.gd asks], asi: "asi" | "boon" | "", open: the choices nobody made}].
 # cache: an Array of the caller's, so a change at one level does only that one and those after it again
-# (a level takes 10 to 20 ms on a laptop).
-static func walk(b: Dictionary, cache := [], more := {}) -> Array:
+# (a level takes 10 to 20 ms on a laptop). upto: only the first so many levels (the rest of the cache waits).
+static func walk(b: Dictionary, cache := [], upto := 20) -> Array:
 	var rows := []
-	var base := choices(b, more)
+	var base := choices(b)
 	base.erase("build")
 	base.erase("spells")  # neither changes a number here
 	base.erase("cantrips")
 	var key := JSON.stringify([base, b.subs])
 	var ch := {}
-	for i in U.ag(b, "levels").size():
+	var n := mini(upto, U.ag(b, "levels").size())
+	for i in n:
 		var step := Maker.step_of(b, i)
 		key = "%s|%s" % [key.md5_text(), JSON.stringify(step)]
 		if i < cache.size() and cache[i].key == key:
@@ -296,13 +308,14 @@ static func walk(b: Dictionary, cache := [], more := {}) -> Array:
 			row.asks += Maker.asks(who, ci if ci >= 0 else ch.classes.size(), int(p.to), str(step.sub), gained)
 			Maker.level(ch, step, false)
 		row.hp = int(Rules.compute(ch).hitPoints.max)
-		row.line = ", ".join(brings(b.year, step["class"], row.to, step).slice(0, 4))
+		row.line = line(b.year, step["class"], row.to, step)
 		row.open = row.asks.filter(func(a): return picked(step, a).size() < int(a.n)).map(func(a): return a.key)
 		if row.asi != "" and U.dg(step, "up").is_empty() and str(step.get("feat", "")) == "":
 			row.open.append("asi")
 		cache.append({"key": key, "ch": ch, "row": row})
 		rows.append(row)
-	cache.resize(rows.size())
+	if n == b.levels.size():
+		cache.resize(n)
 	return rows
 
 # What a step says for one of its level's choices, those the rules allow there.
@@ -462,6 +475,47 @@ static func from_book(b: Dictionary) -> Array:
 			add.call(str(n))
 	return out
 
+# ---------- scores that fit ----------
+
+# 27 points spent so every class in it is allowed from the first (13s), and the rest where its first class
+# uses them, hit points second; {} when 27 can't. ups: what's added to them (a species' or background's).
+static func fit_scores(b: Dictionary, ups: Dictionary) -> Dictionary:
+	var cls := classes_of(b)
+	var cl: Dictionary = Maker.classes(b.year)[main_class(b)]
+	var order := Maker.by_use(cl)
+	order.erase("con")
+	order.insert(1, "con")
+	var out := {}
+	for a in Maker.ABILS:
+		out[a] = 8
+	for cn in cls:
+		for g in Multi.NEEDS[cn] if cls.size() > 1 else []:
+			var best: String = g[0]  # "STR or DEX": the one its first class uses more
+			for a in g:
+				if order.find(a) < order.find(best):
+					best = a
+			out[best] = clampi(Multi.LEAST - int(U.num(ups.get(best, 0))), int(out[best]), 15)
+	if points(out) > POINTS or cls.any(func(cn): return cls.size() > 1 and Multi.short_of(_plus(out, ups), cn).size() > 0):
+		return {}
+	for even in [true, false]:  # a bonus goes up at the even numbers: those first
+		for a in order:
+			while true:
+				var step := 1
+				if even and (int(out[a]) + int(U.num(ups.get(a, 0)))) % 2 == 0:
+					step = 2
+				var more := out.duplicate()
+				more[a] = int(out[a]) + step
+				if int(more[a]) > 15 or points(more) > POINTS:
+					break
+				out = more
+	return out
+
+static func _plus(scores: Dictionary, ups: Dictionary) -> Dictionary:
+	var out := {}
+	for a in Maker.ABILS:
+		out[a] = int(scores[a]) + int(U.num(ups.get(a, 0)))
+	return out
+
 # ---------- with the character ----------
 
 # The levels of its plan this character hasn't done, in order: [{i, class, to, step, line}]. By each class's
@@ -476,5 +530,5 @@ static func rest(ch: Dictionary) -> Array:
 		var step := Maker.step_of(b, i)
 		var to := class_level(b, i)
 		if to > int(have.get(str(step["class"]).to_lower(), 0)):
-			out.append({"i": i, "class": step["class"], "to": to, "step": step, "line": ", ".join(brings(str(b.year), step["class"], to, step).slice(0, 4))})
+			out.append({"i": i, "class": step["class"], "to": to, "step": step, "line": line(str(b.year), step["class"], to, step)})
 	return out

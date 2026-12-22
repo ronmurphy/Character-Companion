@@ -53,6 +53,7 @@ Each file is named once, under what it is mostly for. Each line comes from the f
 - `core/level_up.gd`: levelling up by the character's own rules: the level, hit points, an ability score improvement or a feat.
 - `core/multiclass.gd`: another class at a level-up, by both years' multiclassing rules: what it asks for and what its first level gives.
 - `core/build_plan.gd`: a build, the plan a character follows level by level: what came in made usable, what's allowed and what's weak, the character made by it, and what's left of it.
+- `ui/make_build.gd`: Follow a build, the creator's page for a plan: what's allowed and weak, each level with its picks, and Start.
 - `core/util.gd`: helpers (JS-like truthiness, number formatting, slug/title).
 - `ui/sheet.gd` (6,077 lines): the table-first sheet: what a player uses every turn on the first screen, the rest in tabs; breakdowns, rest, theme picker, quick rolls.
 - `ui/xp_bar.gd`, `ui/level_up.gd`: the XP bar under the class line; the XP window and the level-up steps.
