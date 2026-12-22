@@ -4454,6 +4454,11 @@ func swung(a: Dictionary) -> void:
 	tu.known_swings = int(tu.get("known_swings", 0)) + 1
 	if light_weapon(a, Edition.of(ch) if ch is Dictionary and not ch.is_empty() else "2014"):
 		tu.light_swung = true
+	# Martial Arts' bonus strike, SRD 5.1: "when you use the Attack action with an unarmed strike or a
+	# monk weapon" (Duet's morning look, 2026-12-22, #5: a longbow opened it). 2014's Grapple and Shove
+	# are special melee attacks, not unarmed strikes.
+	if str(a.get("kind", "")) == "unarmed" or a.get("monk", false) == true:
+		tu.monk_swung = true
 
 # A weapon that starts the off-hand attack: 2014 a light melee one (core/engine.gd "offhand": a
 # thrown Dagger too), 2024 any Light one (core/engine.gd "light").

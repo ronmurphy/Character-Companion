@@ -402,6 +402,55 @@ func _run() -> void:
 	ok("#3a: both attacks made, then Martial Arts: one unarmed strike more", rnet.act_block("attack") == "", rnet.act_block("attack"))
 	rnet.turn["attacks"] = 3
 	ok("#3a: …and then no more", rnet.act_block("attack") != "", rnet.act_block("attack"))
+	# Duet's morning look, 2026-12-22, #5: 2014's strike comes after an unarmed strike or a monk weapon,
+	# not a longbow; and in neither year in armor or with a shield.
+	for y in ["2014", "2024"]:
+		var mnk := _pc(y, "Monk", 5, {"features": [{"name": "Extra Attack"}, {"name": "Martial Arts", "description": "You can make one unarmed strike as a bonus action."}, {"name": "Flurry of Blows"}]})
+		mnk["items"] = []
+		for n in ["Longbow", "Quarterstaff", "Shield", "Leather Armor"]:
+			var it: Dictionary = load("res://core/srd_items.gd").find(n, y)
+			it.merge({"id": n, "equipped": n in ["Longbow", "Quarterstaff"], "quantity": 1}, true)
+			mnk["items"].append(it)
+		rnet.ch = mnk
+		tui3.set_character(mnk, "obsidian")
+		var note_of := func(nm: String) -> String: return str(tui3._bonus_opts().filter(func(e): return str(e.name) == nm)[0].note)
+		var swing := func(nm: String) -> void:
+			rnet.swung(Rules.compute(mnk).attacks.filter(func(a): return str(a.name) == nm)[0])
+			rnet.turn_use("attack")
+		var fresh := func() -> void:
+			rnet.turn = {}
+			rnet.my_turn()
+		fresh.call()
+		swing.call("Longbow")
+		ok("#5a: %s a longbow shot, then Martial Arts" % y, note_of.call("Martial Arts").begins_with("Attack with an unarmed strike or a monk weapon first") == (y == "2014"), note_of.call("Martial Arts"))
+		ok("#5a: %s …Flurry of Blows is open" % y, note_of.call("Flurry of Blows") == "", note_of.call("Flurry of Blows"))
+		swing.call("Quarterstaff")
+		ok("#5a: %s …then the quarterstaff: open" % y, note_of.call("Martial Arts") == "", note_of.call("Martial Arts"))
+		fresh.call()
+		swing.call("Unarmed Strike")
+		ok("#5a: %s an unarmed strike: open" % y, note_of.call("Martial Arts") == "", note_of.call("Martial Arts"))
+		fresh.call()
+		rnet.turn_use("attack")
+		ok("#5a: %s a swing only marked: no word" % y, note_of.call("Martial Arts") == "", note_of.call("Martial Arts"))
+		for i in [2, 3]:
+			mnk["items"][i].equipped = true
+			var row: Dictionary = tui3._bonus_opts().filter(func(e): return str(e.name) == "Martial Arts")[0]
+			ok("#5b: %s with %s on: it says so" % [y, mnk["items"][i].name], str(row.note) == "Only without armor or a shield: you have %s on" % mnk["items"][i].name and not row.ok, row)
+			mnk["items"][i].equipped = false
+	# Flurry of Blows: three strikes from level 10 in 2024 (Heightened Focus), else two.
+	for w in [["2014", 10, 2], ["2024", 9, 2], ["2024", 10, 3]]:
+		var fm := _pc(w[0], "Monk", w[1], {"features": [{"name": "Extra Attack"}, {"name": "Flurry of Blows"}]})
+		rnet.ch = fm
+		rnet.turn = {}
+		rnet.my_turn()
+		tui3.set_character(fm, "obsidian")
+		rnet.turn["attacks"] = 2
+		var line := str(tui3._bonus_opts().filter(func(e): return str(e.name) == "Flurry of Blows")[0].line)
+		tui3._bonus_mark("bonus", "Flurry of Blows")
+		rnet.turn["attacks"] = 2 + int(w[2]) - 1
+		var open_: bool = rnet.act_block("attack") == ""
+		rnet.turn["attacks"] = 2 + int(w[2])
+		ok("%s monk %d: Flurry of Blows is %d strikes" % w, open_ and rnet.act_block("attack") != "" and line.contains("three" if w[2] == 3 else "two"), [open_, rnet.act_block("attack"), line])
 	# 3e: 2014 Frenzy's melee attack, while raging only.
 	var fz := _pc("2014", "Barbarian", 5, {"features": [{"name": "Extra Attack"}, {"name": "Frenzy"}]})
 	rnet.ch = fz

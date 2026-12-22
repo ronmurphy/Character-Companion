@@ -118,7 +118,11 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 			continue
 		seen[n] = true
 		var tr: Dictionary = res.get(n, {})
-		out.append(_entry(n, "Features", _first_line(txt), "use" if not tr.is_empty() else "mark", _uses(tr)))
+		var e := _entry(n, "Features", _first_line(txt), "use" if not tr.is_empty() else "mark", _uses(tr))
+		if n.begins_with("Martial Arts") and arts_off(ch) != "":
+			e.note = "Only without armor or a shield: you have %s on" % arts_off(ch)
+			e.ok = false
+		out.append(e)
 	# The off-hand attack (two-weapon fighting; the user, 2026-12-11: "build out bonus actions a bit"):
 	# with two light melee weapons, after the Attack action, the other one, its damage without the
 	# ability modifier (core/engine.gd "offhand"). Its button picks which (ui/turn_ui.gd).
@@ -208,6 +212,19 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		out.append(e)
 	return out
 
+# What keeps a monk's Martial Arts away: the armor or shield that's on ("" none). SRD 5.1 and 5.2: "you
+# aren't wearing armor or wielding a shield" (Duet's morning look, 2026-12-22, #5); core/engine.gd
+# has the same for the die and Dexterity.
+static func arts_off(ch: Dictionary) -> String:
+	for it in U.ag(ch, "items"):
+		if it is Dictionary and U.truthy(it.get("equipped")) and it.get("armor") is Dictionary:
+			return str(it.get("name", "armor"))
+	return ""
+
+# How many unarmed strikes Flurry of Blows gives: two; three from level 10 in 2024 (Heightened Focus).
+static func flurry(ch: Dictionary) -> int:
+	return 3 if rules(ch) == "2024" and Effects.class_level(ch, "Monk") >= 10 else 2
+
 static func _entry(n: String, group: String, line: String, kind: String, uses: Dictionary) -> Dictionary:
 	return {"id": group.substr(0, 1).to_lower() + ":" + n, "name": n, "group": group, "line": line, "note": "", "btns": ["Use"],
 		"kind": kind, "uses": uses, "ok": uses.is_empty() or int(uses.left) > 0, "turn": "bonus", "ally": false}
@@ -295,7 +312,7 @@ static func _known(ch: Dictionary, computed: Dictionary, n: String, res: Diction
 		"Flurry of Blows", "Patient Defense", "Step of the Wind":
 			var ki := _ki(res)
 			var word := "1 focus point" if rules(ch) == "2024" else "1 ki"
-			var e := _entry(n, "Features", {"Flurry of Blows": "%s: two unarmed strikes" + ("" if rules(ch) == "2024" else " after the Attack action"),
+			var e := _entry(n, "Features", {"Flurry of Blows": "%s: " + ("three" if flurry(ch) == 3 else "two") + " unarmed strikes" + ("" if rules(ch) == "2024" else " after the Attack action"),
 				"Patient Defense": "%s: the Dodge action", "Step of the Wind": "%s: Dash or Disengage, jump twice as far"}[n] % word,
 				"use" if n == "Flurry of Blows" else "move", _uses(ki))
 			e.btns = {"Flurry of Blows": ["Use"], "Patient Defense": ["Dodge"], "Step of the Wind": ["Dash", "Disengage"]}[n]

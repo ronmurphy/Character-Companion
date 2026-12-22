@@ -1742,6 +1742,7 @@ func _action_list() -> void:
 		tu.erase("haste_at")  # no swing before Haste's attack now (core/table_net.gd haste_made)
 		tu.erase("known_swings")  # nor the swings seen (core/table_net.gd swung)
 		tu.erase("light_swung")
+		tu.erase("monk_swung")
 		tu.action = false
 		tu.acts = 0  # every action of the turn (core/table_net.gd attack_acts)
 		tu.did = tu.did.filter(func(x): return x.begins_with("Bonus:") or x == "Stood up")
@@ -2292,10 +2293,16 @@ func _bonus_opts() -> Array:
 			# Every swing seen, none with a light weapon (core/table_net.gd swung; Duet's SRD night list,
 			# 2026-12-21, #1): a Longsword swing doesn't start it. Extra Attack's swing left can.
 			e.note = ("Attack with a Light weapon first" if Bonus.rules(ch) == "2024" else "Attack with a light melee weapon first") + ": this turn's swings weren't with one"
+		elif str(e.name).begins_with("Martial Arts") and str(e.note) != "":
+			pass  # armor or a shield is on (core/bonus.gd arts_off): that's what to say
 		elif (str(e.name) == "Flurry of Blows" or str(e.name).begins_with("Martial Arts")) and Bonus.rules(ch) != "2024" and not tu.is_empty() and int(tu.get("attacks", 0)) <= int(tu.get("cantrip_took", 0)):
 			# 2014: "Immediately after you take the Attack action" (SRD 5.1; Codex's review, 2026-12-17);
 			# Martial Arts' strike too ("When you use the Attack action…"). 2024's need no Attack action first (SRD 5.2).
 			e.note = "Attack first: it comes right after your Attack action"
+		elif str(e.name).begins_with("Martial Arts") and Bonus.rules(ch) != "2024" and not tu.is_empty() and not tu.get("monk_swung", false) and int(tu.get("known_swings", 0)) >= net.weapon_swings(tu):
+			# Every swing seen, none unarmed or with a monk weapon (core/table_net.gd swung), as the
+			# off-hand attack above. Flurry of Blows comes after any Attack action.
+			e.note = "Attack with an unarmed strike or a monk weapon first: this turn's swings weren't with one"
 	return opts
 
 func _bonus_list() -> void:
@@ -2879,9 +2886,9 @@ func _bonus_mark(kind: String, what: String) -> void:
 	if kind == "bonus":
 		tu_set_by(what)
 	# A bonus action that brings its own strikes, past the Attack action's (core/table_net.gd
-	# act_block): Flurry of Blows' two; Martial Arts' one unarmed strike, and 2014 Frenzy's one melee
+	# act_block): Flurry of Blows' two (or three); Martial Arts' one unarmed strike, and 2014 Frenzy's one melee
 	# attack while raging (Duet's SRD gaps, 2026-12-20, #3a and #3e: "Both attacks used").
-	var strikes := 2 if what.begins_with("Flurry of Blows") else (1 if what.begins_with("Martial Arts") or (what.begins_with("Frenzy") and Bonus.rules(ch) != "2024" and Effects.is_on(ch, "Rage")) else 0)
+	var strikes := Bonus.flurry(ch) if what.begins_with("Flurry of Blows") else (1 if what.begins_with("Martial Arts") or (what.begins_with("Frenzy") and Bonus.rules(ch) != "2024" and Effects.is_on(ch, "Rage")) else 0)
 	if strikes > 0:
 		var tu: Dictionary = net.my_turn()
 		if not tu.is_empty():

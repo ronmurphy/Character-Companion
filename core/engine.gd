@@ -508,7 +508,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 	var dueling: bool = Effects.has_feature(ch, "Dueling") and not duel_two
 	# A monk's Martial Arts (both years), with no armour on and no shield: DEX for unarmed strikes and
 	# monk weapons when it's better, and the class's die in place of a smaller one.
-	var arts := martial_arts_die(ch) if armor == null and shield == null else 0
+	var monk_die := martial_arts_die(ch)
+	var arts := monk_die if armor == null and shield == null else 0
 	for it in equipped:
 		if not (it.get("weapon") is Dictionary):
 			continue
@@ -602,6 +603,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 				var one: float = dmg_bonus + (2 if dueling else 0)
 				atk["thrownDamage"] = str(U.orv(w.get("damage"), "")) + (U.signed(one) if one != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 		atk["ab"] = ab  # the ability it attacks with (Reckless Attack: Strength; ui/sheet.gd _hit_roll)
+		if monk_die > 0 and monk_weapon(w, Edition.is_2024(ch)):
+			atk["monk"] = true  # an attack with it opens 2014's bonus strike (core/table_net.gd swung)
 		if gwf:
 			atk["gwf"] = "2024" if Edition.is_2024(ch) else "2014"
 		if w.get("attack") == "ranged":
