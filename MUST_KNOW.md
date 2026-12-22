@@ -253,7 +253,8 @@ using it. Reliability matters more than new features: a bad night can lose the t
   `core/storage.gd` saves files. `core/play.gd` handles play-time changes and `roll_d20`.
   `core/refresh.gd` re-downloads from D&D Beyond and keeps the play state.
 - **Fight:** `core/fight.gd` is the turn order as plain data. `core/attack_mode.gd` works out
-  advantage and disadvantage from conditions and distance. `core/reactions.gd`, `core/bonus.gd`
+  advantage and disadvantage from conditions and distance. `core/cover.gd` works out half and
+  three-quarters cover from the map. `core/reactions.gd`, `core/bonus.gd`
   (the bonus-action list), `core/grapple.gd`, `core/checks.gd` (skill checks from
   `data/checks.json`), `core/effects.gd` (Rage and similar toggles).
 - **Map:** `ui/map_still.gd` and `ui/table_map.gd` (the upright phone), `ui/area_place.gd`
@@ -467,6 +468,21 @@ Don't roll a d20 for a player anywhere else.
 - Keep the tray's materials static (`ui/dice_tray.gd`): Godot drops a shader with its last material,
   and the next throw stops to make it again. `warm` makes it all ready after the sheet or map opens.
 
+**Cover** (`core/cover.gd`, 2026-12-22; both years: half +2, three-quarters +5, to AC and DEX saves):
+
+- The rules don't say how to measure it on a map, so it's our own: lines from where the attacker sees
+  best to points all over the target. Half of them stopped is half cover, three-quarters is
+  three-quarters. A creature between gives half at most, never one that's down, prone or two sizes
+  smaller. Only the best one counts. Total cover stays `Walls.sees`.
+- An area spell's cover is from where it lands (`r.origin`), a breath's from the monster. A monster's
+  spell at a point it picks has no place on the map: only the DM's tap.
+- The DM's device decides for monsters. **One chip everywhere** (`DmCard.cover_chip`): a tap goes none,
+  half, three-quarters. The DM's tap holds until either of the two moves. A new card with an attack or
+  a DEX save gets that chip, not one of its own.
+- What ignores it comes from the words of the player's own sheet (`Cover.ignores`, `spell_ignores`:
+  Sacred Flame, a Wand of the War Mage) and is sent with the attack as `no_cover`.
+- The table's rule "Cover" (`house_rule("cover")`) turns the suggestions off; the chip stays.
+
 **A player's attack** (`rail_attack`, `ui/sheet.gd`):
 
 1. Pick a target (`ui/target_pick.gd`: nearest first, those in reach or range outlined).
@@ -678,7 +694,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 129 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 130 checks now (the `CMD[...]` lines of `tests/all.sh`).
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about

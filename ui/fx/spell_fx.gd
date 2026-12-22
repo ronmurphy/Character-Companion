@@ -341,11 +341,16 @@ static func warm_up(on: Control) -> void:
 			r.material = m
 			on.add_child(r, false, Node.INTERNAL_MODE_FRONT)
 			_warm[fx] = true
-			tree.create_timer(0.5).timeout.connect(func():
-				if is_instance_valid(r):
-					r.queue_free())
+			tree.create_timer(0.5).timeout.connect(_warm_gone.bind(r.get_instance_id()))
 		await tree.process_frame
 	_warming = false
+
+# One done warming. By its id: the map may have closed since, and it with it (tests/text_size_check.gd
+# failed now and then on this: "Lambda capture … was freed", three a frame).
+static func _warm_gone(id: int) -> void:
+	var r = instance_from_id(id)
+	if r is Node:
+		r.queue_free()
 
 # Whether every look has been prepared (the tests).
 static func warmed() -> bool:

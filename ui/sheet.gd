@@ -47,6 +47,7 @@ const ItemLook := preload("res://core/item_look.gd")
 const InApp := preload("res://core/in_app.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
+const Cover := preload("res://core/cover.gd")
 const Ammo := preload("res://core/ammo.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
 const HealTo := preload("res://core/heal_to.gd")
@@ -214,7 +215,7 @@ func rebuild() -> void:
 	add_child(overlay)
 	var keep: int = _scroll_keep.get(tab, 0)
 	if keep > 0:
-		(func(): scroll.scroll_vertical = keep).call_deferred()
+		_scroll_to.call_deferred(scroll.get_instance_id(), keep)
 	if conc_again and Play.conc_due(ch).size():
 		(func(): _conc_sheet(Play.conc_due(ch))).call_deferred()  # what's owed by then: two Undos in a row
 	if _ask_reopen:
@@ -2467,6 +2468,14 @@ func _my_turn_key() -> String:
 		return ""
 	return "%s:%d:%s" % [str(net.fight.get("id", "")), int(net.fight.get("round", 0)), str(net.fight.get("cur", ""))]
 
+# Where the page was, once it's laid out again. By its id: the sheet can be made again twice in a
+# frame (the window's size changed), and the first one's page is gone by then (tests/text_size_check.gd,
+# "Lambda capture … was freed").
+static func _scroll_to(id: int, at: int) -> void:
+	var sc = instance_from_id(id)
+	if sc is ScrollContainer:
+		sc.scroll_vertical = at
+
 static func _dmg_type(a: Dictionary) -> String:
 	var d := str(a.get("damage", ""))
 	return d.get_slice(" ", 1).to_lower() if d.contains(" ") else ""
@@ -2499,8 +2508,22 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 	r.merge(extra)
 	if roll != null:
 		r["roll"] = int(roll)
+	var nc := _no_cover(what, save)
+	if nc > 0:
+		r["no_cover"] = nc
 	_dice_go()
 	_hand.then(net.send_attack.bind(r))
+
+# Cover this attack or spell pays no heed to (core/cover.gd ignores, spell_ignores): 0, 2 or 5. The
+# DM's card leaves it out.
+func _no_cover(what: String, save: bool) -> int:
+	var i := _spell_at(what)
+	if i >= 0:
+		return Cover.spell_ignores(s.spells[i]) if save else Cover.ignores(ch, "spell")
+	for a in s.get("attacks", []):
+		if a is Dictionary and str(a.get("name", "")) == what:
+			return Cover.ignores(ch, "ranged" if str(a.get("notes", "")).contains("Range (") else "melee")
+	return 0
 
 # A weapon's effect on the map burns (ui/fx/attack_fx.gd): Flame Arrows on a bow's or a sling's shot.
 func _glow_for(what: String) -> String:
@@ -2544,10 +2567,21 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	var who := str(U.dg(ch, "identity").get("name", ""))
 	var names := []
 	var attacks := []
+	# Cover comes from where it lands (a Fireball's middle), or from the caster when it starts there (a
+	# cone, a line, Thunderwave): core/cover.gd, on DEX saves.
+	var pa: Dictionary = place.get("area", {}) if place.get("area") is Dictionary else {}
+	var at = null
+	if not (str(pa.get("shape", "sphere")) in ["cone", "line"]) and place.get("from") is Vector2:
+		at = pa.at if pa.get("at") is Vector2 else (place.mid if place.get("mid") is Vector2 else null)
+	var nc := Cover.spell_ignores(sp)
 	for tk in (place.monsters if not later else []):
 		var r := {"who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "to_id": str(tk.get("id", "")), "dmg": dmg, "type": type, "crit": false, "save": how.has("save_ab"),
 			"nofx": true}  # the area's own effect plays (Lightning Bolt's bolts down the line), not a shot at one of them
 		r.merge(how)
+		if at is Vector2:
+			r["origin"] = [at.x, at.y]
+		if nc > 0:
+			r["no_cover"] = nc
 		attacks.append(r)
 		names.append(str(tk.get("name", "")))
 	var kept := []
@@ -2559,6 +2593,10 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		var dev: String = str(net.device_id()) if tk.get("me", false) else str(tk.get("owner", ""))
 		var h := {"from": "%s's %s" % [who, sp.name], "who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "dmg": dmg, "type": type, "magic": true}  # a spell
 		h.merge(how)
+		if str(how.get("save_ab", "")).to_lower().begins_with("dex"):
+			var cov := int(TargetPick.cover_of(get_tree(), "" if at is Vector2 else _my_token_id(net), str(tk.get("id", "")), at).get("n", 0))
+			if cov > nc:
+				h["cover"] = cov
 		hits.append({"dev": dev, "h": h})
 		names.append(str(tk.get("name", "")))
 	# The effect plays on every screen first (ui/map_view.gd _area_landed); the damage after it.
@@ -2583,6 +2621,13 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	_hand.then(net.log_put.bind(e))
 	if not later:
 		_hand.then(net.area_after.bind(SpellFx.delay(fx, place.get("from") is Vector2), attacks, hits))
+
+# My token's id on the table's map, "" when it isn't there.
+func _my_token_id(net) -> String:
+	for tk in net.table_tokens():
+		if tk is Dictionary and not tk.has("of") and (tk.get("me", false) or str(tk.get("owner", "")) == net.device_id()):
+			return str(tk.get("id", ""))
+	return ""
 
 # An attack's damage: ["1d8 (6) + 3 = 9 piercing", 9]. crit: the dice twice.
 # The fight's id ("" out of one): a lasting spell belongs to the fight it was cast in.

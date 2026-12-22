@@ -9,6 +9,7 @@ extends RefCounted
 
 const K := preload("res://ui/kit.gd")
 const CombatLog := preload("res://ui/combat_log.gd")
+const Cover := preload("res://core/cover.gd")
 const U := preload("res://core/util.gd")
 const Themes := preload("res://ui/themes.gd")
 const Reactions := preload("res://core/reactions.gd")
@@ -117,7 +118,7 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	if str(h.get("attack", "")) != "":
 		sub.append(str(h.attack))
 	if int(h.get("roll", 0)) > 0:
-		sub.append(("%d vs your AC %d" % [int(h.roll), int(h.ac)]) if int(h.get("ac", 0)) > 0 else "rolled %d" % int(h.roll))
+		sub.append(("%d vs your AC %d%s" % [int(h.roll), int(h.ac), (" (%s)" % Cover.SHORT[int(h.cover)]) if int(h.get("cover", 0)) in [2, 5] else ""]) if int(h.get("ac", 0)) > 0 else "rolled %d" % int(h.roll))
 		# Under your AC and still a hit: the DM overruled the miss (the gauntlet, 2026-12-15: "14 vs
 		# your AC 21 · hits you" read like a mistake).
 		if int(h.get("ac", 0)) > 0 and int(h.roll) < int(h.ac) and not h.get("crit", false):
@@ -411,17 +412,22 @@ const DM_S := 8.0  # the user, 2026-12-07: "for 8 seconds always, with option to
 # (Magic Missile) hits; immunity, resistance and vulnerability to the damage type count. The red
 # card says so for 8 seconds, with the other outcomes as buttons (it saved after all, it missed,
 # undo). It works on any screen: the token is the table's (core/table_net.gd hurt_token).
-# A player's attack on the map, for every screen (ui/fx/attack_fx.gd): from their token (their
-# summoned weapon's, when it attacked: r.from_id) to the target's.
-static func attack_fx_line(net, r: Dictionary, to_id: String, how: String) -> void:
-	if r.get("nofx", false) == true:
-		return
+# The token an attack comes from: the player's (their summoned weapon's, when it attacked: r.from_id).
+static func _from_id(net, r: Dictionary) -> String:
 	var from_id := str(r.get("from_id", ""))
 	if from_id == "":
 		var dev := str(r.get("dev", ""))
 		for x in net.table_tokens():
 			if x is Dictionary and not x.has("of") and dev != "" and (str(x.get("owner", "")) == dev or (x.get("me", false) and dev == net.device_id())):
 				from_id = str(x.get("id", ""))
+	return from_id
+
+# A player's attack on the map, for every screen (ui/fx/attack_fx.gd): from their token (their
+# summoned weapon's, when it attacked: r.from_id) to the target's.
+static func attack_fx_line(net, r: Dictionary, to_id: String, how: String) -> void:
+	if r.get("nofx", false) == true:
+		return
+	var from_id := _from_id(net, r)
 	if from_id == "" or to_id == "":
 		return
 	net.log_put({"k": "fx", "fx": "attack", "from_id": from_id, "to_id": to_id, "attack": str(r.get("attack", "")).substr(0, 40),
@@ -484,11 +490,12 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	var lands := true
 	if r.has("roll"):
 		s.kind = "roll"
-		lands = r.get("crit", false) or ac <= 0 or int(r.roll) >= ac
 		if ac > 0:
-			CombatLog.set_vs(s.rolls, "to hit", "AC %d" % ac)
-		s.how = ("%d%s vs AC %d" % [int(r.roll), " (natural 20)" if r.get("crit", false) else "", ac]) if ac > 0 else "rolled %d" % int(r.roll)
-		s["short"] = ("%d%s vs AC %d" % [int(r.roll), " (20)" if r.get("crit", false) else "", ac]) if ac > 0 else "rolled %d" % int(r.roll)
+			s["cov"] = {"n": 0, "auto": _auto_cover(tree, net, r, id), "ac": ac, "roll": int(r.roll), "crit": r.get("crit", false) == true}
+			lands = _cover_put(s, int(s.cov.auto.get("n", 0)))
+		else:
+			s.how = "rolled %d" % int(r.roll)
+			s["short"] = s.how
 		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "It misses", "k": 0, "on": false}]
 	elif r.get("save", false):
 		s.kind = "save"
@@ -497,11 +504,10 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		if ab != "" and dc > 0:
 			var d := d20 if d20 > 0 else randi_range(1, 20)
 			var b: int = M.save_bonus(st, ab)
-			lands = d + b < dc
-			s.how = "%s save: d20 (%d) %s = %d vs DC %d" % [ab.substr(0, 3).to_upper(), d, ("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, dc]
 			# Its save: the monster's own dice (its bonus is the DM's to tell).
-			s.rolls.append(CombatLog.roll("%s save" % ab.substr(0, 3).to_upper(), "d20 (%d) %s = %d" % [d, ("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b], "DC %d" % dc, false, true))
-			s["short"] = "%s save %d vs DC %d" % [ab.substr(0, 3).to_upper(), d + b, dc]
+			s.rolls.append(CombatLog.roll("%s save" % ab.substr(0, 3).to_upper(), "", "DC %d" % dc, false, true))
+			s["cov"] = {"n": 0, "auto": _auto_cover(tree, net, r, id) if ab.to_lower().begins_with("dex") else {}, "ab": ab.substr(0, 3).to_upper(), "d": d, "b": b, "dc": dc}
+			lands = _cover_put(s, int(s.cov.auto.get("n", 0)))
 		else:
 			s.how = "roll its save; tap if it saved"
 		var hp := parts.map(func(p): return {"n": int(p.n) / 2 if r.get("half", true) else 0, "type": p.type})
@@ -557,6 +563,54 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	holder.get_meta("hits").append(s)
 	holder.set_meta("s", s)
 	_dm_apply(tree, t, net, s, holder, 0 if lands else 1)
+
+# ---------- cover (core/cover.gd: half +2, three-quarters +5 to AC and DEX saves) ----------
+
+# The map's cover for the creature a player's attack or DEX save is at, from the attacker, or from
+# where an area spell lands (r.origin). What pays no heed to it (r.no_cover: Sacred Flame, a Wand of
+# the War Mage's half) is taken off here; the DM's tap can still put it on.
+static func _auto_cover(tree: SceneTree, net, r: Dictionary, id: String) -> Dictionary:
+	var o = r.get("origin")
+	var got: Dictionary = load("res://ui/target_pick.gd").cover_of(tree, _from_id(net, r), id, Vector2(float(o[0]), float(o[1])) if o is Array and o.size() == 2 else null)
+	return {} if int(got.get("n", 0)) <= int(r.get("no_cover", 0)) else got
+
+# Counts n of cover (0, 2 or 5) in this attack or save: its words (how, short, History's roll) and
+# whether it lands now.
+static func _cover_put(s: Dictionary, n: int) -> bool:
+	var c: Dictionary = s.cov
+	var was := str(s.get("how", ""))
+	var head := str(c.get("head", ""))
+	c.n = n
+	var with := (" (%s)" % Cover.SHORT[n]) if n > 0 else ""
+	var lands := true
+	if c.has("roll"):
+		var ac := int(c.ac) + n
+		lands = c.crit or int(c.roll) >= ac
+		c["head"] = "%d%s vs AC %d%s" % [int(c.roll), " (natural 20)" if c.crit else "", ac, with]
+		s["short"] = "%d%s vs AC %d%s" % [int(c.roll), " (20)" if c.crit else "", ac, with]
+		CombatLog.set_vs(s.rolls, "to hit", "AC %d%s" % [ac, with])
+	else:
+		var b := int(c.b)
+		var tot := int(c.d) + b + n
+		lands = tot < int(c.dc)
+		var sum := "d20 (%d) %s%s = %d" % [int(c.d), ("+ %d" % b) if b >= 0 else ("− %d" % -b), (" + %d cover" % n) if n > 0 else "", tot]
+		c["head"] = "%s save: %s vs DC %d" % [c.ab, sum, int(c.dc)]
+		s["short"] = "%s save %d vs DC %d%s" % [c.ab, tot, int(c.dc), with]
+		for x in s.rolls:
+			if str(x.get("t", "")).begins_with("%s save" % c.ab):
+				x["t"] = "%s save %s" % [c.ab, sum]
+	# What the rest of the card wrote after it (" · if it fails: paralyzed") stays.
+	s.how = str(c.head) + (was.substr(head.length()) if head != "" and was.begins_with(head) else "")
+	return lands
+
+# The DM's tap on the card's cover: counted again, and the roll decides again.
+static func _dm_cover(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control, n: int) -> void:
+	s.cov["dm"] = true
+	_dm_apply(tree, t, net, s, holder, 0 if _cover_put(s, n) else 1)
+
+# Whether a card's cover can matter: an attack roll, or a DEX save.
+static func _cover_fits(s: Dictionary) -> bool:
+	return s.get("cov") is Dictionary and not s.get("missing", false) and (s.cov.has("roll") or str(s.cov.get("ab", "")) == "DEX")
 
 # Puts option k on (the HP moves by the difference from what's on now), then redraws the card.
 static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control, k: int) -> void:
@@ -794,6 +848,14 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		var b := _button(t, label, "", t.danger if int(x.k) > 0 else t.text2, func(): _dm_apply(tree, t, net, s, holder, kk))
 		b.size_flags_horizontal = Control.SIZE_FILL
 		row.add_child(b)
+	if _cover_fits(s):
+		var DmCard = load("res://ui/dm_card.gd")
+		var why: String = DmCard.cover_said(int(s.cov.n), s.cov.auto, s.cov.get("dm", false) == true, "AC" if s.cov.has("roll") else "on the save")
+		if why != "":
+			var wl := K.L(why, t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+			wl.name = "CoverWhy"
+			v.add_child(wl)
+		row.add_child(DmCard.cover_chip(t, int(s.cov.n), func(n: int): _dm_cover(tree, t, net, s, holder, n)))
 	if not s.missing:
 		v.add_child(row)
 	v.add_child(_timer(holder, t, col, DM_S))
@@ -874,6 +936,9 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 			var label := ("%s: %d" % [x.t, int(x.k)]) if int(x.k) > 0 else str(x.t)
 			var kk: int = k
 			btns.add_child(_chip(t, label, t.danger if int(x.k) > 0 else t.text2, func(): _dm_apply(tree, t, net, s, holder, kk)))
+		# Its cover: always on an attack's row; on a save's only when there is some (a Fireball's rows are many).
+		if _cover_fits(s) and (s.cov.has("roll") or int(s.cov.auto.get("n", 0)) > 0 or int(s.cov.n) > 0):
+			btns.add_child(load("res://ui/dm_card.gd").cover_chip(t, int(s.cov.n), func(n: int): _dm_cover(tree, t, net, s, holder, n), true))
 		row.add_child(K.center_v(btns))
 	return row
 

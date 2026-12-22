@@ -70,6 +70,12 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 		var ml := K.L("−%d for %s, taken off already." % [int(fx0.minus), str(fx0.minus_why)], t.fb, 14, t.danger, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
 		ml.name = "SaveMinus"
 		v.add_child(ml)
+	# Half or three-quarters cover on a DEX save (core/cover.gd), in the bonus above.
+	var cov: int = load("res://core/table_net.gd").save_cover(h)
+	if cov > 0:
+		var cl := K.L("%s: +%d, added already." % [load("res://core/cover.gd").WORDS[cov], cov], t.fb, 14, t.success, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
+		cl.name = "SaveCover"
+		v.add_child(cl)
 	# Bless: core/table_net.gd take_hit adds its d4 (roll only the d20).
 	if not ch.is_empty() and load("res://core/item_play.gd").bless(ch) != "":
 		var bl := K.L("Blessed: the app adds a d4.", t.fb, 14, t.success, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})

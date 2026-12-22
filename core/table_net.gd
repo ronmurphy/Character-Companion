@@ -257,6 +257,8 @@ func send_hit(device: String, h: Dictionary) -> String:
 	h["to_dev"] = device
 	var e := {"id": h.id, "k": "hit", "from": str(h.get("from", "")), "from_id": str(h.get("from_id", "")), "art": str(h.get("art", "")), "to": str(h.get("to", "")), "to_dev": device,
 		"attack": str(h.get("attack", "")), "dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "roll": int(h.get("roll", 0)), "ac": int(h.get("ac", 0)), "at": Time.get_unix_time_from_system()}
+	if int(h.get("cover", 0)) > 0:
+		e["cover"] = int(h.cover)  # core/cover.gd: in the AC, or on a DEX save
 	if given != "" and h.id == given:
 		e.merge({"miss": false, "undone": false})  # no "taken" yet: sent, its answer to come
 	var rl: Array = load("res://ui/combat_log.gd").clean_rolls(h.get("rolls", []))
@@ -285,6 +287,8 @@ func call_save(devs: Array, c: Dictionary) -> Array:
 			"dmg": maxi(0, int(c.get("dmg", 0))), "type": str(c.get("type", "")), "save_ab": str(c.get("ab", "dex")).substr(0, 3).to_lower(),
 			"dc": int(c.get("dc", 10)), "half": c.get("half", true) == true, "ask": true, "save_only": int(c.get("dmg", 0)) <= 0,
 			"hide_dc": c.get("hide_dc", false) == true, "cond_fail": str(c.get("cond", "")), "from_card": c.get("from_card", false) == true}
+		if h.save_ab == "dex" and int(c.get("cover", 0)) > 0:
+			h["cover"] = int(c.cover)  # half or three-quarters cover: on DEX saves only (core/cover.gd)
 		ids.append(send_hit(str(dev), h))
 	return ids
 
@@ -583,8 +587,8 @@ func _heal_fix_in(id: String) -> void:
 # init: "roll" (everyone rolls at Fight!, as always) or "order" (the players go in the party's order,
 # first, then the monsters by their rolls; the user, 2026-12-21: "do we use the party order as combat
 # inititive (a DM's option in the map), or roll, my group does roll").
-const HOUSE_DEFAULT := {"potion": "bonus", "rules": "own", "ammo": "off", "init": "roll"}
-const HOUSE_CHOICES := {"potion": ["bonus", "action"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"]}  # ammo: core/ammo.gd
+const HOUSE_DEFAULT := {"potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map"}
+const HOUSE_CHOICES := {"potion": ["bonus", "action"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"]}  # ammo: core/ammo.gd; cover: core/cover.gd, worked out from the map, or only the DM's own tap
 var house := {}
 
 # This device's own saved rule (the DM's table's), with no table running: the DM's screen at home
@@ -1444,7 +1448,7 @@ func _hit_in(h: Dictionary) -> void:
 		var c: Dictionary = load("res://core/engine.gd").compute(ch)
 		# Less by 2024's Exhaustion (−2 a level) and Raise Dead's −4 (core/play.gd d20_effects minus):
 		# the card and the DM's pad show the bonus with it taken off (Duet's SRD check, 2026-12-17).
-		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0)) - int(load("res://core/play.gd").d20_effects(ch, "save", sab).minus)
+		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0)) - int(load("res://core/play.gd").d20_effects(ch, "save", sab).minus) + save_cover(h)
 		var th: Dictionary = load("res://ui/themes.gd").get_theme(str(ch.get("display", {}).get("theme", "obsidian")) if ch.get("display") is Dictionary else "obsidian")
 		var what := str(h.get("attack", "")) if str(h.get("attack", "")) != "" else str(h.get("from", ""))
 		# The DM sees it waiting, and may type the number the player says out loud (the user's pick,
@@ -1506,6 +1510,10 @@ func _card_shows(hid: String) -> bool:
 func send_save_num(device: String, hid: String, n: int) -> void:
 	_route(device, {"t": "save_num", "id": hid, "n": n})
 
+# The cover a hit's save has: +2 or +5 on a DEX save, nothing on another (core/cover.gd; both years).
+static func save_cover(h: Dictionary) -> int:
+	return int(h.get("cover", 0)) if str(h.get("save_ab", "")).substr(0, 3).to_lower() == "dex" and int(h.get("cover", 0)) in [2, 5] else 0
+
 func take_hit(h: Dictionary) -> void:
 	var Play = load("res://core/play.gd")
 	var Rules = load("res://core/engine.gd")
@@ -1563,7 +1571,8 @@ func take_hit(h: Dictionary) -> void:
 			h["save_b4"] = b4
 		# A held Bardic Inspiration die the player added on the save card (ui/save_ask.gd _inspire).
 		var bi := maxi(0, int(h.get("save_insp", 0)))
-		var made := d + b - mn + b4 + bi >= int(h.dc)
+		var cov := save_cover(h)
+		var made := d + b - mn + b4 + bi + cov >= int(h.dc)
 		var auto := str(fx.fail)  # Unconscious, Paralyzed, Petrified, Stunned: STR and DEX saves fail
 		if auto != "":
 			made = false
@@ -1575,9 +1584,9 @@ func take_hit(h: Dictionary) -> void:
 			h["_b4"] = b4
 			h["_bi"] = bi
 			h["save_how"] = how
-			h["save_said"] = "%s save: %s (%d%s) %s%s%s%s = %d%s%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
+			h["save_said"] = "%s save: %s (%d%s) %s%s%s%s%s = %d%s%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
 				("+ %d" % b) if b >= 0 else ("− %d" % -b), (" − %d %s" % [mn, str(fx.minus_why)]) if mn > 0 else "", (" + %d Bless" % b4) if b4 > 0 else "",
-				(" + %d Bardic Inspiration" % bi) if bi > 0 else "", d + b - mn + b4 + bi,
+				(" + %d Bardic Inspiration" % bi) if bi > 0 else "", (" + %d cover" % cov) if cov > 0 else "", d + b - mn + b4 + bi + cov,
 				"" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc), ": made it" if made else ": failed"]
 		h["save_made"] = made
 		# The DM's call put a condition on a failed save (ui/save_call.gd "On a fail, also").
@@ -1671,8 +1680,9 @@ func take_hit(h: Dictionary) -> void:
 			var sb := int(h.get("_b", 0))
 			var s4 := int(h.get("_b4", 0))  # Bless's d4
 			var si := int(h.get("_bi", 0))  # a Bardic Inspiration die
-			e["save_roll"] = load("res://ui/combat_log.gd").roll("%s save" % sab.to_upper(), "d20 (%d%s) %s %d%s%s = %d" % [sd, (", " + str(h.get("save_how", ""))) if str(h.get("save_how", "")) != "" else "",
-				"+" if sb >= 0 else "−", absi(sb), (" + %d Bless" % s4) if s4 > 0 else "", (" + %d Bardic Inspiration" % si) if si > 0 else "", sd + sb + s4 + si], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false))
+			e["save_roll"] = load("res://ui/combat_log.gd").roll("%s save" % sab.to_upper(), "d20 (%d%s) %s %d%s%s%s = %d" % [sd, (", " + str(h.get("save_how", ""))) if str(h.get("save_how", "")) != "" else "",
+				"+" if sb >= 0 else "−", absi(sb), (" + %d Bless" % s4) if s4 > 0 else "", (" + %d Bardic Inspiration" % si) if si > 0 else "",
+				(" + %d cover" % save_cover(h)) if save_cover(h) > 0 else "", sd + sb + s4 + si + save_cover(h)], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false))
 	log_put(e)
 	if only:
 		load("res://ui/hit_card.gd").save_card(get_tree(), ch, h)

@@ -24,6 +24,8 @@ const Fight := preload("res://core/fight.gd")
 const MapPrep := preload("res://core/map_prep.gd")
 const NpcPage := preload("res://ui/npc_page.gd")
 const Ammo := preload("res://core/ammo.gd")
+const Cover := preload("res://core/cover.gd")
+const TargetPick := preload("res://ui/target_pick.gd")
 
 static func mod(score) -> String:
 	var m := floori((int(score) - 10) / 2.0)
@@ -538,6 +540,11 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		var hl := K.L("Rolls with " + ADV_WORD[how] + ((": " + "; ".join(why_row)) if why_row.size() else ""), t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		hl.name = "RollsWith"
 		names.add_child(hl)
+	var cov_row := cover_said(int(am_row.get("cover", 0)), (am_row.get("rules", {}) as Dictionary).get("cover", {}), am_row.get("cover_dm", false) == true)
+	if cov_row != "" and (under or int(am_row.get("cover", 0)) > 0):  # why, in the turn list; on its card the box above says why
+		var cvl := K.L(cov_row if under else Cover.chip_words(int(am_row.get("cover", 0))), t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		cvl.name = "RowCover"
+		names.add_child(cvl)
 	var icon := K.P({"fill": Color(kcol, 0.16), "radius": 15, "border": kcol, "bw": 1.5}, K.center(K.glyph("ranged" if kind == "ranged" else "melee", kcol, 18)), [4, 4, 4, 4])
 	var row := K.HB(6, [K.expand(names)])
 	if kind != "":
@@ -588,7 +595,7 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			if no_target(mv, tk, a):
 				return
 			anyway.call()
-			var near: Dictionary = await _close_in(mv, tk, a, state, int(lit.get("move", -1)))
+			var near: Dictionary = await _attack_near(mv, tk, a, state, int(lit.get("move", -1)))
 			walk_lit.call(near)
 			if near.ok:
 				spend.call()
@@ -603,7 +610,7 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			if no_target(mv, tk, a):
 				return
 			anyway.call()
-			var near: Dictionary = await _close_in(mv, tk, a, state, int(lit.get("move", -1)))
+			var near: Dictionary = await _attack_near(mv, tk, a, state, int(lit.get("move", -1)))
 			walk_lit.call(near)
 			if not near.ok:
 				state.lines = near.lines
@@ -1012,7 +1019,7 @@ static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 		# "moves up to half its Speed, and it makes one Rend attack": it walks that far first.
 		var mm := RegEx.create_from_string("(?i)moves up to (half )?its speed").search(str(a.get("desc", ""))) if att != a else null
 		var move: int = (mv.speed_squares(tk) / (2 if mm.get_string(1) != "" else 1)) if mm != null else -1
-		var near: Dictionary = await _close_in(mv, tk, att, state, move)
+		var near: Dictionary = await _attack_near(mv, tk, att, state, move)
 		state.lines = lines + near.lines + (_roll(st, att, mv, state, tk) if near.ok else [])
 		if not near.ok:
 			state.erase("send")
@@ -1719,6 +1726,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	var tot := 0
 	var miss := false
 	var rolls := []
+	var cov := 0  # the target's cover, in the AC (core/cover.gd)
 	var fx_now := Callable()
 	var hand := DiceHand.new()  # its 3D dice, thrown at the end
 	_park_unsent(mv, tk, state)
@@ -1759,8 +1767,11 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		else:
 			out.append(["Hit: %s%s" % [hit_said, versus(d, tot, ti.get("ac")) if not am.get("crit_said", false) else "  critical!"], 15, t.accent if crit else t.text])
 		count_attack(mv, tk, a, who, word)
+		cov = int(am.get("cover", 0))
+		if cov > 0:
+			out.append([cover_said(cov, (am.rules as Dictionary).get("cover", {}), am.get("cover_dm", false) == true), 12, t.text2])
 		# The roll log (ui/combat_log.gd): a monster's dice are the DM's (its bonus is theirs to tell).
-		rolls.append(CombatLog.roll("to hit", hit_said + (", natural 20" if d == 20 else (", natural 1" if d == 1 else "")), ("AC %d" % int(ti.ac)) if ti.has("ac") else "", false, true))
+		rolls.append(CombatLog.roll("to hit", hit_said + (", natural 20" if d == 20 else (", natural 1" if d == 1 else "")), _ac_said(ti, cov), false, true))
 		# Played now when the roll settles it; with no AC known for the target, a hit can't be told
 		# from a miss: it plays at Send instead (the user, 2026-12-10: "make sure that the to hit
 		# actually plays the right aimation").
@@ -1806,9 +1817,12 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		if a.has("dc"):
 			send["dc_n"] = int(a.dc.n)
 			send["dc_ab"] = str(a.dc.ab)
+			send["from_it"] = _from_it(a)
 		if a.has("hit"):
 			send["roll"] = tot
 			send["miss"] = miss
+			if cov > 0:
+				send["cover"] = cov
 		send["rolls"] = rolls
 		_send_to_now(tk, state, send, mv)
 		state["send"] = send
@@ -1820,6 +1834,31 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	if a.has("hit") and miss:
 		miss_line(mv, tk, state, str(a.name), rolls)
 	return out
+
+# "AC 18 (half cover)", for History.
+static func _ac_said(ti: Dictionary, cov: int) -> String:
+	return ("AC %d%s" % [int(ti.ac), (" (%s)" % Cover.SHORT[cov]) if cov > 0 else ""]) if ti.has("ac") else ""
+
+# Whether a save's effect comes from the creature itself (a breath, a stomp), so cover is from it; one
+# from a point it picks (a mage's Fireball) has no place on the map: the DM's tap.
+static func _from_it(a: Dictionary) -> bool:
+	return not str(a.get("desc", "")).to_lower().contains("point")
+
+# A player's cover on the DEX save sent to them: {n, auto, dm}. The DM's tap is for the one it's
+# aimed at (cover_chip); the others asked have the map's.
+static func save_cover(mv, tk: Dictionary, state: Dictionary, send: Dictionary, to_id: String) -> Dictionary:
+	if not str(send.get("dc_ab", "")).to_lower().begins_with("dex") or not mv.is_inside_tree():
+		return {"n": 0, "auto": {}, "dm": false}
+	var auto: Dictionary = TargetPick.cover_of(mv.get_tree(), str(tk.get("id", "")), to_id) if send.get("from_it", false) else {}
+	var dm := _cover_dm(mv, tk, state) if to_id == str(tk.get("target", "")) else -1
+	return {"n": dm if dm >= 0 else int(auto.get("n", 0)), "auto": auto, "dm": dm >= 0}
+
+# A player's token on the table's map: its id, "" when it isn't there.
+static func _token_of(mv, dev: String) -> String:
+	for x in mv._tokens():
+		if x is Dictionary and dev != "" and (str(x.get("owner", "")) == dev or (x.get("me", false) and dev == TableNet.device_id())):
+			return str(x.get("id", ""))
+	return ""
 
 # A monster's miss in History: "Goblin 2 → Kheldar · missed", its dice the DM's. One line a card's
 # attack (state.log_id): a new roll changes it, and a Send of a hit makes it that hit.
@@ -1886,7 +1925,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": to_name,
 			"attack": str(send.attack), "dmg": n, "type": str(send.type), "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 			"rolls": send.get("rolls", []), "id": str(state.get("log_id", "")), "magic": send.get("magic", false),  # a miss line becomes this hit
-			"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk)}  # for its reactions (core/reactions.gd for_hit)
+			"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "cover": int(send.get("cover", 0))}  # for its reactions (core/reactions.gd for_hit)
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		state["sent"] = net.send_hit(to_dev, h)
@@ -1911,6 +1950,19 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 			var ask_row := K.HB(0, [ask, K.expand(K.gap(0))])
 			col.add_child(ask_row)
 			col.move_child(ask_row, row.get_index())  # the main way first, "or" the DM's own call under it
+			if str(send.dc_ab).to_lower().begins_with("dex"):
+				# Half or three-quarters cover on their DEX save, before they're asked (core/cover.gd).
+				var sc := save_cover(mv, tk, state, send, to_id)
+				var said := cover_said(int(sc.n), sc.auto, sc.dm, "on the save")
+				var cv := K.VB(2, [K.HB(0, [cover_chip(t, int(sc.n), func(n: int):
+					state["cov_dm"] = n
+					state["cov_on"] = _cover_key(mv, tk)
+					mv._show_token_bar()), K.expand(K.gap(0))])])
+				if said != "":
+					cv.add_child(K.L(said, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+				cv.name = "SaveCover"
+				col.add_child(cv)
+				col.move_child(cv, ask_row.get_index())
 			row.add_child(K.center_v(K.L("or", t.fb, 12, t.text2)))
 		row.add_child(mv._chip(K.L("Failed: send %d ›" % int(send.dmg), t.fb, 13, t.bg.fill2 if not send.has("dc_n") else t.text), go.bind(int(send.dmg)), not send.has("dc_n")))
 		row.add_child(mv._chip(K.L("Saved: send %d ›" % (int(send.dmg) / 2), t.fb, 13, t.accent), go.bind(int(send.dmg) / 2)))
@@ -1950,7 +2002,7 @@ static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
 	var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": str(send.to),
 		"attack": str(send.attack), "dmg": int(send.dmg), "type": str(send.type), "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 		"rolls": send.get("rolls", []), "id": str(send.get("log_id", "")), "magic": send.get("magic", false),
-		"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk)}
+		"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "cover": int(send.get("cover", 0))}
 	d["sent"] = net.send_hit(str(send.to_dev), h)
 	if str(send.get("cond", "")) != "" and net.in_fight() and str(send.get("to_id", "")) != "":
 		net.fight_op({"op": "cond", "id": str(send.to_id), "n": str(send.cond), "on": true})
@@ -1963,8 +2015,9 @@ static func _ask(mv, tk: Dictionary, state: Dictionary, dev: String) -> void:
 	var send: Dictionary = state.get("send", {})
 	if net == null or dev == "" or send.is_empty():
 		return
+	var cov := int(save_cover(mv, tk, state, send, _token_of(mv, dev)).n)
 	var ids: Array = net.call_save([dev], {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")),
-		"what": str(send.attack), "ab": str(send.dc_ab), "dc": int(send.dc_n), "dmg": int(send.dmg), "type": str(send.type), "half": true,
+		"what": str(send.attack), "ab": str(send.dc_ab), "dc": int(send.dc_n), "dmg": int(send.dmg), "type": str(send.type), "half": true, "cover": cov,
 		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": true})
 	if not state.has("asked"):
 		state["asked"] = []
@@ -1972,7 +2025,7 @@ static func _ask(mv, tk: Dictionary, state: Dictionary, dev: String) -> void:
 	for pl in net.players():
 		if str(pl.get("id", "")) == dev:
 			who = str(pl.get("name", ""))
-	state.asked.append({"id": str(ids[0]) if ids.size() else "", "dev": dev, "to": who})
+	state.asked.append({"id": str(ids[0]) if ids.size() else "", "dev": dev, "to": who, "cover": cov})
 	mv._show_token_bar()
 
 # The saves asked for: each player's answer (rolling, or what they took and their roll) with Undo,
@@ -2005,6 +2058,7 @@ static func _asked_rows(mv, tk: Dictionary, state: Dictionary, net) -> Control:
 				var sh: Dictionary = net.sheet_for(str(xx.dev))
 				var ab := str(send.get("dc_ab", "")).substr(0, 3).to_lower()
 				var b := int(Rules.compute(sh).get("saves", {}).get(ab, {}).get("total", 0)) if not sh.is_empty() else 0
+				b += int(xx.get("cover", 0))
 				# Evasion's words on a DEX save, a halfling's 1 (ui/hit_card.gd save_pad_note; the card asks for half).
 				var rr: Dictionary = await RollPad.ask(mv.get_tree(), t, "%s's %s save" % [str(xx.to), ab.to_upper()], "d20", b,
 					load("res://ui/hit_card.gd").save_pad_note(int(send.get("dc_n", 0)), false, true, Play.evasion(sh, ab, true) if not sh.is_empty() else "",
@@ -2034,7 +2088,8 @@ static func _asked_rows(mv, tk: Dictionary, state: Dictionary, net) -> Control:
 		flow.add_child(K.center_v(K.L("Also ask:", t.fb, 12, t.text2)))
 		for pl in others:
 			var dev := str(pl.get("id", ""))
-			var chip: Control = mv._chip(K.L(str(pl.get("name", "")), t.fb, 13, t.accent), func(): _ask(mv, tk, state, dev))
+			var ocov := int(save_cover(mv, tk, state, send, _token_of(mv, dev)).n)
+			var chip: Control = mv._chip(K.L(str(pl.get("name", "")) + ((" · " + str(Cover.SHORT[ocov])) if ocov > 0 else ""), t.fb, 13, t.accent), func(): _ask(mv, tk, state, dev))
 			chip.name = "AlsoAsk_" + dev.validate_node_name()
 			flow.add_child(chip)
 		col.add_child(flow)
@@ -2147,6 +2202,8 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	var r: Dictionary = AttackMode.mode(_fight_conds(net, str(tk.get("id", ""))), tc, at, ranged, who, ex)
 	r["help"] = hlp
 	r["ac_plus"] = int(worn.ac)
+	# Its cover from here (core/cover.gd). A melee attack still out of reach walks first: looked at then.
+	r["cover"] = TargetPick.cover_of(mv.get_tree(), str(tk.get("id", "")), aim) if ranged or far <= reach else {}
 	r["no_crit"] = str(worn.no_crit)
 	r["who"] = who
 	r["far"] = far
@@ -2173,12 +2230,60 @@ static func adv_for(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 	var r := adv_rules(mv, tk, st, a)
 	var dm := _adv_dm(tk, state)
 	return {"mode": dm if dm != NO_PICK else int(r.get("mode", 0)), "rules": r, "dm": dm != NO_PICK, "crit": r.get("crit", false),
-		"ac_plus": int(r.get("ac_plus", 0)), "no_crit": str(r.get("no_crit", ""))}
+		"ac_plus": int(r.get("ac_plus", 0)) + cover_n(mv, tk, state, r), "no_crit": str(r.get("no_crit", "")),
+		"cover": cover_n(mv, tk, state, r), "cover_dm": _cover_dm(mv, tk, state) >= 0}
 
 # A creature whose weapon attacks are magical (2014's "Magic Weapons" trait: a balor, a golem): its
 # hits get past resistance to nonmagical damage (2014's Armor of Invulnerability).
 static func magic_hits(st: Dictionary) -> bool:
 	return (st.get("traits", []) as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == "Magic Weapons")
+
+# ---------- cover (core/cover.gd: half +2, three-quarters +5 to AC and DEX saves) ----------
+# The app's own (the table's rule "cover") or the DM's tap, which holds while the target is the same
+# and neither has moved; a walk into reach carries it along (_attack_near).
+static func _cover_key(mv, tk: Dictionary) -> String:
+	var aim := str(tk.get("target", ""))
+	var at := func(id: String) -> String:
+		var i: int = mv._token_index(id)
+		return "%d,%d" % [int(mv._tokens()[i].get("c", 0)), int(mv._tokens()[i].get("r", 0))] if i >= 0 else "-"
+	return "%s|%s|%s" % [aim, at.call(str(tk.get("id", ""))), at.call(aim)] if aim != "" else ""
+
+static func _cover_dm(mv, tk: Dictionary, state: Dictionary) -> int:
+	return int(state.cov_dm) if state.has("cov_dm") and str(state.get("cov_on", "")) == _cover_key(mv, tk) else -1
+
+static func cover_n(mv, tk: Dictionary, state: Dictionary, r: Dictionary) -> int:
+	if r.is_empty():
+		return 0
+	var dm := _cover_dm(mv, tk, state)
+	return dm if dm >= 0 else int((r.get("cover", {}) as Dictionary).get("n", 0))
+
+# Why, in a line: "Half cover (+2 AC): Grik is between them.", or the DM's own call. "" for none.
+static func cover_said(n: int, auto: Dictionary, dm: bool, what := "AC") -> String:
+	var app := int(auto.get("n", 0))
+	if dm and n != app:
+		return "Your call: %s%s.%s" % [str(Cover.WORDS[n]).to_lower(), (" (+%d %s)" % [n, what]) if n > 0 else "", (" The map says %s: %s." % [str(Cover.WORDS[app]).to_lower(), auto.get("why", "")]) if app > 0 else ""]
+	return "%s (+%d %s)%s." % [Cover.WORDS[n], n, what, (": " + str(auto.why)) if str(auto.get("why", "")) != "" else ""] if n > 0 else ""
+
+# The one button for it, the same on every card: a tap goes none, half, three-quarters, none.
+static func cover_chip(t: Dictionary, n: int, fn: Callable, compact := false) -> Control:
+	var on := n > 0
+	var c := K.P({"fill": Color(t.accent, 0.85) if on else Color(t.text, 0.05), "radius": 12, "border": Color(t.accent, 0.5), "bw": 1.0},
+		K.L(Cover.chip_words(n), t.fb, 13, t.bg.fill2 if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [8, 4, 8, 4] if compact else [10, 4, 10, 4])
+	c.name = "CoverChip"
+	c.tooltip_text = "Half cover is +2 to AC and DEX saves, three-quarters +5. Tap to change it"
+	c.set_meta("n", n)
+	K.on_tap(c, func(): fn.call(Cover.next(n)))
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	return c
+
+# Its walk into reach (_close_in), the DM's cover call going with it.
+static func _attack_near(mv, tk: Dictionary, a: Dictionary, state: Dictionary, move := -1) -> Dictionary:
+	var held := _cover_dm(mv, tk, state) >= 0
+	var near: Dictionary = await _close_in(mv, tk, a, state, move)
+	if held:
+		var i: int = mv._token_index(str(tk.get("id", "")))
+		state["cov_on"] = _cover_key(mv, mv._tokens()[i] if i >= 0 else tk)
+	return near
 
 # The target's AC against this attack (an Arrow-Catching Shield's +2 against ranged ones), in ti.
 static func _ac_for(ti: Dictionary, am: Dictionary) -> Dictionary:
@@ -2219,6 +2324,15 @@ static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dic
 	v.name = "AdvBox"
 	var r0: Dictionary = rolls[0][1]
 	var any: bool = rolls.any(func(x): return not x[1].get("adv", []).is_empty() or not x[1].get("dis", []).is_empty() or x[1].get("crit", false)) and not compact
+	# The first attack that has cover speaks for the box (each rolls its own: a scimitar in reach has none).
+	var cov_r: Dictionary = r0
+	for x in rolls:
+		if int((x[1].get("cover", {}) as Dictionary).get("n", 0)) > 0:
+			cov_r = x[1]
+			break
+	var cov := cover_n(mv, tk, state, cov_r)
+	var cov_why := cover_said(cov, cov_r.get("cover", {}), _cover_dm(mv, tk, state) >= 0)
+	any = any or (cov_why != "" and not compact)
 	# What stands: "Eri is prone, 4 squares away", then why, by attack when they differ.
 	var tc: Array = (r0.get("conds", []) as Array).filter(func(c): return AttackMode.TGT_ADV.has(str(c)) or str(c) in ["Prone", "Invisible", "Dodging"])  # only what changes an attack
 	var facts := str(r0.get("who", ""))
@@ -2235,13 +2349,16 @@ static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dic
 				var w: Dictionary = x[1]
 				var reasons: Array = w.adv if int(w.mode) == 1 else (w.dis if int(w.mode) == -1 else [])
 				v.add_child(K.L("%s: %s%s" % [x[0], ADV_WORD[int(w.mode)], (" (%s)" % "; ".join(reasons)) if reasons.size() else ""], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		if cov_why != "":
+			var cl := K.L(cov_why, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+			cl.name = "CoverWhy"
+			v.add_child(cl)
 	var picked: int = dm if dm != NO_PICK else (modes[0] if same else NO_PICK)
 	# The turn order's row is narrow: it wraps instead of widening the list (2026-12-19: it ran
 	# under the card beside it). Made one or the other (a row made and then replaced was left behind).
-	var chips: Container = HFlowContainer.new() if compact else K.HB(6)
-	if compact:
-		chips.add_theme_constant_override("h_separation", int(6 * K.S))
-		chips.add_theme_constant_override("v_separation", int(4 * K.S))
+	var chips: Container = HFlowContainer.new()  # the cover chip wraps under the three on a narrow card
+	chips.add_theme_constant_override("h_separation", int(6 * K.S))
+	chips.add_theme_constant_override("v_separation", int(4 * K.S))
 	if not any:
 		chips.add_child(K.center_v(K.L("Roll with", t.fb, 12, t.text2)))
 	# The list's words are short, so the three fit on one row (the user's pick D, 2026-12-20).
@@ -2260,6 +2377,10 @@ static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dic
 			mv._show_token_bar())
 		c.mouse_filter = Control.MOUSE_FILTER_STOP
 		chips.add_child(c)
+	chips.add_child(cover_chip(t, cov, func(n: int):
+		state["cov_dm"] = n
+		state["cov_on"] = _cover_key(mv, tk)
+		mv._show_token_bar(), compact))
 	v.add_child(chips)
 	# The DM's own call, when it isn't the rules': "Back to the rules".
 	if dm != NO_PICK and not (same and dm == modes[0]):
@@ -2721,7 +2842,9 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 					"  critical!" if auto else versus(n, tot, ti.get("ac"))], 15, t.accent if crit else t.text])
 			count_attack(mv, tk, a, str(state.target), word)
 			rolls.append(CombatLog.roll("to hit", "d20 (%d%s, the DM's dice) %s = %d" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot],
-				("AC %d" % int(ti.ac)) if ti.has("ac") else "", false, true))
+				_ac_said(ti, int(am.get("cover", 0))), false, true))
+			if int(am.get("cover", 0)) > 0:
+				lines.append([cover_said(int(am.cover), (am.rules as Dictionary).get("cover", {}), am.get("cover_dm", false) == true), 12, t.text2])
 			state["fx_later"] = not (ti.has("ac") or miss or crit)
 			if not state.fx_later:
 				monster_fx(mv, tk, a, "miss" if miss else "hit", crit, n == 1)
@@ -2746,6 +2869,8 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			if tot > 0:
 				state.send["roll"] = tot
 				state.send["miss"] = miss
+				if int(am.get("cover", 0)) > 0:
+					state.send["cover"] = int(am.cover)
 			state.send["rolls"] = rolls
 			_send_to_now(tk, state, state.send, mv)
 		if tot > 0 and miss:

@@ -19,6 +19,7 @@ var _ab := "DEX"
 var _dc := 15
 var _half := true
 var _hide := false  # the DC kept from the players (remembered: DmDock pref "save_hide_dc")
+var _cover := 0  # half (2) or three-quarters (5) cover, on a DEX save (core/cover.gd): theirs, all of them
 var _cond := ""  # put on with a failed save
 var _who := {}  # device → ticked
 var _names := {}  # device → name
@@ -26,7 +27,7 @@ var _what: LineEdit
 var _dmg: LineEdit
 var _abs_row: HBoxContainer
 var _dc_num: Label
-var _half_box: HBoxContainer
+var _half_box: HFlowContainer
 var _who_flow: HFlowContainer
 var _cond_flow: HFlowContainer
 var _go: Control
@@ -106,7 +107,9 @@ func _ready() -> void:
 	K.field(_dmg, t, 15)
 	_dmg.text_changed.connect(func(_s): _half_shown())
 	v.add_child(_dmg)
-	_half_box = K.HB(6)
+	_half_box = HFlowContainer.new()  # the cover chip wraps under them on a narrow phone
+	_half_box.add_theme_constant_override("h_separation", int(6 * K.S))
+	_half_box.add_theme_constant_override("v_separation", int(6 * K.S))
 	v.add_child(_half_box)
 	v.add_child(K.L("ON A FAIL, ALSO", t.fb, 11, t.accent))
 	_cond_flow = HFlowContainer.new()
@@ -167,6 +170,10 @@ func _fill() -> void:
 		_hide = not _hide
 		DmDock.set_pref("save_hide_dc", "1" if _hide else "0")
 		_fill(), "HideDc"))
+	if _ab == "DEX":
+		_half_box.add_child(load("res://ui/dm_card.gd").cover_chip(t, _cover, func(n: int):
+			_cover = n
+			_fill()))
 	for cn in [""] + CONDS:
 		var c: String = cn
 		_cond_flow.add_child(_chip(c if c != "" else "Nothing", _cond == c, func():
@@ -206,7 +213,7 @@ func _send() -> void:
 		return
 	var what := _what.text.strip_edges()
 	net.call_save(devs, {"what": what if what != "" else "The DM", "ab": _ab, "dc": _dc, "dmg": int(d.dmg), "type": str(d.type), "half": _half,
-		"hide_dc": _hide, "cond": _cond})
+		"hide_dc": _hide, "cond": _cond, "cover": _cover if _ab == "DEX" else 0})
 	if str(d.text) != "":
 		net.say("info", "%s save, DC %d: %s damage (%s) on a fail" % [_ab, _dc, str(d.dmg), str(d.text)], 5)
 	close()

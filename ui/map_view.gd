@@ -6918,10 +6918,20 @@ func _house_rules(net, _row: Callable, small: Callable) -> Control:
 	var am_words := K.VB(0, [K.L("Ammunition", t.fb, 15, t.text), K.L(am_sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	var am_chips := K.HB(6, [small.call("Count it", pick_am.bind("on"), am == "on"), small.call("Don't count", pick_am.bind("off"), am != "on"), K.expand(K.gap(0))])
 	am_chips.name = "AmmoRule"
+	# Half and three-quarters cover (core/cover.gd): suggested from the map's walls and who stands between.
+	var cv: String = net.house_rule("cover")
+	var pick_cv := func(v: String):
+		net.set_house("cover", v)
+		_table_menu()
+	var cv_sub := "The app looks at the walls and who stands between, adds the +2 or +5, and says why. A tap on the card changes it" if cv == "map" else \
+		"Nothing's added until you tap Cover on the card"
+	var cv_words := K.VB(0, [K.L("Cover", t.fb, 15, t.text), K.L(cv_sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	var cv_chips := K.HB(6, [small.call("From the map", pick_cv.bind("map"), cv == "map"), small.call("Only when I say", pick_cv.bind("off"), cv != "map"), K.expand(K.gap(0))])
+	cv_chips.name = "CoverRule"
 	var box := func(c: Control) -> Control:
 		return K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, c, [10, 6, 8, 6])
 	return K.VB(4, [K.L("THE TABLE'S RULES", t.fb, 11, t.accent), box.call(K.VB(6, [ed_words, ed_chips])), box.call(K.VB(6, [words, chips])),
-		box.call(K.VB(6, [am_words, am_chips]))])
+		box.call(K.VB(6, [cv_words, cv_chips])), box.call(K.VB(6, [am_words, am_chips]))])
 
 func _table_menu() -> void:
 	var net = TableNet.get_net(get_tree())

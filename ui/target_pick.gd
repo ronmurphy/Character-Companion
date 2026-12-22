@@ -11,6 +11,7 @@ extends Control
 const K := preload("res://ui/kit.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Walls := preload("res://core/walls.gd")
+const Cover := preload("res://core/cover.gd")
 const Themes := preload("res://ui/themes.gd")
 
 signal done(r: Dictionary)
@@ -177,6 +178,45 @@ static func walls_of(f: Dictionary) -> Array:
 	var rec: Dictionary = f.map.current() if f.map != null else (f.net.host_rec() if f.net != null else {})
 	return Walls.of(rec)
 
+# The cover the token to_id has from from_id's (core/cover.gd: {n: 0, 2 or 5, why, by}), or from a point
+# in squares (at: where an area spell lands). {} when the table's rule leaves cover to the DM, or either
+# isn't on the map. Prone and down creatures hide nobody; a player's screen counts only those it shows.
+static func cover_of(tree: SceneTree, from_id: String, to_id: String, at = null) -> Dictionary:
+	var f := table_toks(tree)
+	if f.net == null or str(f.net.house_rule("cover")) != "map":
+		return {}
+	var rec: Dictionary = f.map.current() if f.map != null else f.net.host_rec()
+	var a := {}
+	var b := {}
+	var toks := []
+	var low := []
+	for tk in f.toks:
+		if not (tk is Dictionary):
+			continue
+		var id := str(tk.get("id", ""))
+		if id != "" and id == from_id:
+			a = tk
+		if id != "" and id == to_id:
+			b = tk
+		if (f.net.role == "host" and not f.net.present(tk)) or (f.map != null and f.map.has_method("fog_hides_id") and f.map.fog_hides_id(id)):
+			continue
+		toks.append(tk)
+		var dev: String = str(f.net.device_id()) if tk.get("me", false) else str(tk.get("owner", ""))
+		if str(f.net.down_of(dev, tk)) != "" or _lies(f.net, id):
+			low.append(id)
+	if b.is_empty() or (a.is_empty() and not (at is Vector2)):
+		return {}
+	return Cover.from_point(rec, toks, at, b, low) if at is Vector2 else Cover.between(rec, toks, a, b, low)
+
+# Lying down in its fight: Prone or Unconscious.
+static func _lies(net, id: String) -> bool:
+	for f in [net.fight] + net.held:
+		if f is Dictionary:
+			for c in load("res://core/fight.gd").entry(f, id).get("conds", []):
+				if (str(c.get("n", "")) if c is Dictionary else str(c)) in ["Prone", "Unconscious"]:
+					return true
+	return false
+
 # Whether my token reaches the token with this id; true when either isn't on the map, so a missing
 # token never holds an attack back.
 static func can_reach(tree: SceneTree, target_id: String, reach_ft: int) -> bool:
@@ -324,7 +364,9 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 			continue  # not drawn on my map (under the fog, or in the dark): not in the list either
 		if _picked.any(func(x): return str(x.get("id", "")) == str(tk.id)):
 			continue  # ask_more: picked already
-		rows.append({"tk": tk, "i": i, "far": gap(me, tk), "walled": from_id == "" and walled(walls, me, tk, reach_ft > 10)})
+		rows.append({"tk": tk, "i": i, "far": gap(me, tk), "walled": from_id == "" and walled(walls, me, tk, reach_ft > 10),
+			# Cover, as the DM's card will count it: not for a melee swing you'd walk up for first.
+			"cover": int(cover_of(tree, str(me.get("id", "")), str(tk.id)).get("n", 0)) if from_id == "" and (reach_ft > 10 or gap(me, tk) <= reach) else 0})
 	# The one you're already attacking first, then the nearest.
 	rows.sort_custom(func(x, y):
 		var xa: bool = str(x.tk.id) == now
@@ -453,6 +495,10 @@ func _row(row: Dictionary, reach: int, current: bool, most := 9999) -> Control:
 	var mid := K.VB(2, [K.L(str(tk.get("name", "")), t.fb, 15, t.text)])
 	if current:
 		mid.add_child(K.L("your target now", t.fb, 12, t.accent))
+	if int(row.get("cover", 0)) > 0 and not row.get("walled", false):
+		var cv := K.L("%s (+%d AC)" % [Cover.WORDS[int(row.cover)], int(row.cover)], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+		cv.name = "Cover"
+		mid.add_child(cv)
 	var far := int(row.far)
 	var where := ("in reach" if reach <= 2 else "in range") if near else ("behind a wall" if row.get("walled", false) else ("long range" if far <= most else "%d square%s" % [far, "" if far == 1 else "s"]))
 	var hb := K.HB(10, [K.center_v(face), K.expand(K.center_v(mid)), K.center_v(K.L(where, t.fb, 12, t.accent if near else t.text2, HORIZONTAL_ALIGNMENT_RIGHT))])
