@@ -33,6 +33,19 @@ func _atk(s: Dictionary, name: String) -> Dictionary:
 func _names(list: Array) -> Array:
 	return list.map(func(x): return str(x.name))
 
+# The same character in this armor (and shield) alone, with this Strength.
+func _wearing(ch: Dictionary, armor: String, shield: bool, strength: int) -> Dictionary:
+	for it in ch["items"]:
+		it.equipped = false
+	for nm in [armor, "Shield" if shield else ""]:
+		if nm != "":
+			var e := Items.find(nm, str(ch.meta.rules))
+			ok(nm + " is an item the app has", not e.is_empty())
+			e["equipped"] = true
+			ch["items"].append(e)
+	ch.abilities.str = {"base": strength, "bonus": 0, "override": strength}
+	return ch
+
 func _initialize() -> void:
 	# --- everyone with everything: whole, nothing unknown, no place left open at level 1 ---
 	var n := 0
@@ -191,6 +204,64 @@ func _initialize() -> void:
 		ok(y + " warlock 17: four Mystic Arcanum spells, 6 to 9", arc.map(func(x): return int(x.level)) == [6, 7, 8, 9] and arc.all(func(x): return not x.usesSlot and int(x.uses.max) == 1), arc.map(func(x): return [x.name, x.level, x.usesSlot, x.uses]))
 		LevelUp.undo(ch, 0)
 		ok(y + " warlock back at 16: three", ch.spells.filter(func(x): return int(x.level) > 5).size() == 3)
+
+	# --- speed and what you wear (Duet's night list, 2026-12-22) ---
+	for w in [["2014", "Fighter", "Dwarf", 1, "Plate Armor", false, 25, "a 2014 dwarf isn't slowed by heavy armor"], ["2014", "Fighter", "Human", 1, "Plate Armor", false, 20, "a human is, by 10 ft, under its Strength"],
+			["2024", "Fighter", "Dwarf", 1, "Plate Armor", false, 20, "a 2024 dwarf is too"],
+			["2014", "Monk", "Human", 2, "", false, 40, "Unarmored Movement"], ["2014", "Monk", "Human", 2, "", true, 30, "not with a shield"], ["2024", "Monk", "Human", 6, "Leather Armor", false, 30, "not in armor"], ["2024", "Monk", "Human", 6, "", false, 45, "+15 at 6"],
+			["2014", "Barbarian", "Human", 5, "Half Plate Armor", false, 40, "Fast Movement in medium armor"], ["2014", "Barbarian", "Human", 5, "Plate Armor", false, 30, "not in heavy armor"], ["2024", "Barbarian", "Human", 5, "Plate Armor", false, 30, "not in heavy armor"],
+			["2024", "Ranger", "Human", 6, "Studded Leather Armor", false, 40, "Roving"], ["2024", "Ranger", "Human", 6, "Plate Armor", false, 30, "Roving, not in heavy armor"]]:
+		ch = _wearing(Maker.make({"year": w[0], "class": w[1], "species": w[2], "level": w[3]}), w[4], w[5], 13 if w[1] == "Fighter" else 15)
+		s = Rules.compute(ch)
+		ok("%s %s %s %d in %s%s: %d ft (%s)" % [w[0], w[2], w[1], w[3], "nothing" if w[4] == "" else w[4], " and a shield" if w[5] else "", w[6], w[7]], int(s.speeds[0].value) == int(w[6]), s.speeds)
+	ch = _wearing(Maker.make({"class": "Fighter", "species": "Dwarf"}), "Plate Armor", false, 13)
+	ch.erase("made")
+	ch.identity.species = "Mountain Dwarf"  # as D&D Beyond names one
+	ok("an imported 2014 dwarf isn't slowed either", int(Rules.compute(ch).speeds[0].value) == 25, Rules.compute(ch).speeds)
+
+	# --- the choices that go on coming with levels (SRD 5.1 and 5.2), and − takes them back ---
+	for w in [["2014", "Sorcerer", "metamagic", {1: 0, 3: 2, 10: 3, 17: 4}], ["2024", "Sorcerer", "metamagic", {1: 0, 2: 2, 10: 4, 17: 6}],
+			["2014", "Warlock", "invocations", {1: 0, 2: 2, 5: 3, 7: 4, 9: 5, 12: 6, 15: 7, 18: 8}], ["2024", "Warlock", "invocations", {1: 1, 2: 3, 5: 5, 7: 6, 9: 7, 12: 8, 15: 9, 18: 10}]]:
+		var texts: Dictionary = Maker.data(w[0])[w[2]]
+		var picks := func(h): return _names(h.features).filter(func(k): return texts.has(k))
+		var up := Maker.make({"year": w[0], "class": w[1], "level": 20})
+		for lv in range(20, 0, -1):
+			var want := 0
+			for at in w[3]:
+				if lv >= int(at):
+					want = int(w[3][at])
+			var got: Array = picks.call(up)
+			ok("%s %s back at %d: %d %s" % [w[0], w[1], lv, want, w[2]], got.size() == want, got)
+			if w[3].has(lv):
+				var fresh: Array = picks.call(Maker.make({"year": w[0], "class": w[1], "level": lv}))
+				ok("%s %s made at %d: the same %d" % [w[0], w[1], lv, want], fresh == got, [fresh, got])
+			for k in got:
+				var need := RegEx.create_from_string("Level (\\d+)\\+ Warlock|(\\d+)th level").search(str(texts[k]))
+				ok("%s %s %d: may have %s" % [w[0], w[1], lv, k], need == null or lv >= (need.get_string(1) + need.get_string(2)).to_int(), texts[k])
+			LevelUp.undo(up, 0)
+	# One made before this, short of its options, gets them with its next level.
+	ch = Maker.make({"class": "Sorcerer", "level": 10})
+	ch.features = ch.features.filter(func(f): return f.name != "Twinned Spell")
+	LevelUp.apply(ch, 0, {"die": 4, "how": "avg", "text": ""})
+	ok("a sorcerer short of an option gets it at the next level", "Twinned Spell" in _names(ch.features), _names(ch.features))
+	# A Champion's second Fighting Style.
+	for w in [["2014", 10], ["2024", 7]]:
+		for st in ["Defense", "Great Weapon Fighting"]:
+			var styled := func(lv): return Maker.make({"year": w[0], "class": "Fighter", "style": st, "level": lv}).features.filter(func(f): return f.source == "Fighting Style").map(func(f): return f.name)
+			ok("%s fighter: one style before %d" % w, styled.call(w[1] - 1) == [st], styled.call(w[1] - 1))
+			ok("%s fighter: another from %d" % w, styled.call(w[1]).size() == 2 and styled.call(w[1])[1] != st, styled.call(w[1]))
+	# Free casts as many as the proficiency bonus grow with it.
+	ch = Maker.make({"year": "2024", "class": "Fighter", "species": "Gnome", "lineage": "Forest Gnome", "level": 17})
+	var beasts: Dictionary = ch.spells.filter(func(x): return x.name == "Speak with Animals")[0]
+	for w in [[17, 6], [13, 5], [9, 4], [5, 3], [4, 2], [1, 2]]:
+		while int(ch.classes[0].level) > int(w[0]):
+			LevelUp.undo(ch, 0)
+		ok("2024 forest gnome %d: Speak with Animals %d times" % w, int(beasts.uses.max) == int(w[1]), beasts.uses)
+	# The level tables' numbers under 1, and the 2014 sorcerer's fourth option at 17.
+	var t14: Dictionary = LevelUp.data("2014").classes
+	ok("2014 druid: beasts to CR 1/4, 1/2 at 4, 1 at 8", [2, 3, 4, 7, 8, 20].map(func(l): return t14.Druid.levels[l].extra["Wild Shape (highest CR)"]) == ["1/4", "1/4", "1/2", "1/2", "1", "1"])
+	ok("2014 cleric: Destroy Undead CR 1/2 at 5, 1 at 8", [5, 7, 8, 11].map(func(l): return t14.Cleric.levels[l].extra["Destroy Undead (CR)"]) == ["1/2", "1/2", "1", "2"])
+	ok("2014 sorcerer: Metamagic 3 at 16, 4 at 17", [16, 17].map(func(l): return t14.Sorcerer.levels[l].extra["Metamagic options"]) == ["3", "4"])
 
 	# --- the words: no ** marks, no words the PDF broke in two, tools with their apostrophe ---
 	var raw := FileAccess.get_file_as_string("res://data/srd_classes.json") + FileAccess.get_file_as_string("res://data/srd_origins.json")

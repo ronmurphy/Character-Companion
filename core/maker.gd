@@ -413,6 +413,8 @@ static func _own_spell(ch: Dictionary, s: Dictionary, source: String, ability: S
 	x.merge({"source": source, "ability": ability, "alwaysPrepared": true, "prepared": true, "usesSlot": bool(s.get("slots", false)) and lv > 0, "uses": null}, true)
 	if s.get("once", false) or s.get("prof", false):
 		x.uses = {"max": U.prof_bonus(Rewards.level_of(ch)) if s.get("prof", false) else 1, "used": 0, "reset": "long"}
+		if s.get("prof", false):
+			x.uses["maxFrom"] = "prof"  # grows with the character (FillIn.regrow)
 	if s.has("cast_at"):
 		x["castAt"] = int(s.cast_at)
 	_give_spell(ch, rec, x, source)
@@ -645,9 +647,10 @@ static func _class_grown(ch: Dictionary, rec: Dictionary, cn: String, lv: int) -
 		_put(ch, rec, "features", {"name": "Primal Order: Warden"}, "Druid 1", "Trained for battle, you gain proficiency with Martial weapons and training with Medium armor.")
 	if cn == "Warlock":
 		_invocations(ch, rec, lv)
-	if cn == "Sorcerer" and lv == (2 if y == "2024" else 3):
-		for k in data(y).metamagic:
-			_put(ch, rec, "features", {"name": k, "kind": "option"}, "Metamagic", str(data(y).metamagic[k]))
+	if cn == "Sorcerer":
+		_options(ch, rec, data(y).metamagic, metamagic_by(y, lv), "Metamagic", lv)
+	if sub == "Champion" and lv == (7 if y == "2024" else 10):  # Additional Fighting Style
+		_style(ch, rec, _second_style(ch), "%s %d" % [sub, lv])
 	if sub == "Lore" or sub == "College of Lore":
 		if lv == 3:
 			var had: Array = ch.modifiers.filter(func(m): return m.type == "proficiency").map(func(m): return m.subType)
@@ -710,17 +713,50 @@ static func _style(ch: Dictionary, rec: Dictionary, name: String, source: String
 	elif name == "Defense":
 		_put(ch, rec, "modifiers", {"type": "bonus", "subType": "armored-armor-class", "value": 1}, "Defense")
 
+# A Champion's second style (2014 at 10, 2024 at 7): Defense, or with that one already, what suits the
+# weapon in hand (the 2024 free rules have no Dueling).
+static func _second_style(ch: Dictionary) -> String:
+	var all := styles(str(ch.meta.rules))
+	var fit := "Dueling"
+	for it in ch["items"]:
+		if it.get("weapon") is Dictionary:
+			if "Two-Handed" in it.weapon.properties:
+				fit = "Great Weapon Fighting"
+			break
+	for s in ["Defense", fit, "Archery"]:
+		if all.has(s) and not ch.features.any(func(f): return f.name == s and f.source == "Fighting Style"):
+			return s
+	return "Defense"
+
+# How many Metamagic options a sorcerer has at a level. SRD 5.1: two at 3, another at 10 and at 17.
+# SRD 5.2: two at 2, two more at 10 and at 17.
+static func metamagic_by(year: String, lv: int) -> int:
+	if year == "2024":
+		return 6 if lv >= 17 else (4 if lv >= 10 else (2 if lv >= 2 else 0))
+	return 4 if lv >= 17 else (3 if lv >= 10 else (2 if lv >= 3 else 0))
+
+# A class feature's choices, from the data's list, until the character has n of them (Metamagic, Eldritch
+# Invocations): the ones added. One whose "Prerequisite: Level 5+ Warlock" isn't met yet waits.
+static func _options(ch: Dictionary, rec: Dictionary, from: Dictionary, n: int, source: String, lv: int) -> Array:
+	var have := func(k): return ch.features.any(func(f): return f.name == k) or U.ag(rec, "features").any(func(f): return f.name == k)
+	var got := from.keys().filter(have).size()
+	var out := []
+	var asks := RegEx.create_from_string("^Prerequisite: Level (\\d+)\\+")
+	for k in from:
+		if got >= n or have.call(k):
+			continue
+		var need := asks.search(str(from[k]))
+		if need != null and lv < need.get_string(1).to_int():
+			continue
+		got += 1
+		_put(ch, rec, "features", {"name": k, "kind": "option"}, source, str(from[k]))
+		out.append(k)
+	return out
+
 static func _invocations(ch: Dictionary, rec: Dictionary, lv: int) -> void:
 	var y := str(ch.meta.rules)
 	var n: int = str(LevelUp.data(y).classes.Warlock.levels[lv].get("extra", {}).get("Eldritch Invocations", 0)).to_int()
-	var inv: Dictionary = data(y).invocations
-	var have := func(k): return ch.features.any(func(f): return f.name == k) or U.ag(rec, "features").any(func(f): return f.name == k)
-	var got := inv.keys().filter(have).size()
-	for k in inv:
-		if got >= n or have.call(k) or (y == "2024" and lv < 2 and k in ["Agonizing Blast", "Devil's Sight"]):
-			continue
-		got += 1
-		_put(ch, rec, "features", {"name": k, "kind": "option"}, "Eldritch Invocations", str(inv[k]))
+	for k in _options(ch, rec, data(y).invocations, n, "Eldritch Invocations", lv):
 		if k == "Agonizing Blast":
 			_put(ch, rec, "modifiers", {"type": "eldritch-blast", "subType": "bonus-damage", "ability": "cha"}, k)
 		elif k == "Devil's Sight":

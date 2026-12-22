@@ -58,14 +58,21 @@ LABEL = {
 FEET = {"unarmored_movement", "unarmored_movement_bonus", "aura_range"}
 DIE = {"bardic_inspiration_die", "song_of_rest_die", "martial_arts_die"}
 PLUS = {"rage_damage_bonus"}
+CR = {0.25: "1/4", 0.5: "1/2"}
 
 # Where 5e-bits' copy differs from the SRD's own table (checked against D&D Beyond, 2026-12-12: a
 # 2014 Warlock 4 knows 2 invocations; 5e-bits says 3 at levels 4 and 6). SRD 5.1's Warlock table.
 # SRD 5.2's own tables (Antigravity's read, 2026-12-13): the 2024 Druid's cantrips go up at 4 and 10
 # only (5e-bits has 4 at 7 and 5 at 16); the 2024 Wizard prepares 18, 19, 21… from level 14 (5e-bits
 # copied the Cleric's column; core/play.gd PREP_2024 has the same numbers).
+# SRD 5.1 again (2026-12-22): the Sorcerer's fourth Metamagic option comes at 17, not 16; and the
+# challenge ratings under 1, which were written as 0 (Beast Shapes: 1/4 at 2, 1/2 at 4, 1 at 8;
+# Destroy Undead: 1/2 at 5).
 FIX = {("2014", "warlock", "invocations_known"): {2: 2, 3: 2, 4: 2, 5: 3, 6: 3, 7: 4, 8: 4, 9: 5, 10: 5, 11: 5, 12: 6,
                                                   13: 6, 14: 6, 15: 7, 16: 7, 17: 7, 18: 8, 19: 8, 20: 8},
+       ("2014", "sorcerer", "metamagic_known"): {16: 3},
+       ("2014", "druid", "wild_shape_max_cr"): {n: 0.25 if n < 4 else (0.5 if n < 8 else 1) for n in range(2, 21)},
+       ("2014", "cleric", "destroy_undead_cr"): {n: 0.5 for n in (5, 6, 7)},
        ("2024", "druid", "cantrips_known"): {n: 2 if n < 4 else (3 if n < 10 else 4) for n in range(1, 21)},
        ("2024", "wizard", "prepared_spells"): {14: 18, 15: 19, 16: 21, 17: 22, 18: 23, 19: 24, 20: 25}}
 
@@ -76,6 +83,8 @@ def value(k, v):
         return "%dd%d" % (v["dice_count"], v["dice_value"])
     if not isinstance(v, (int, float)) or v == 0:
         return ""
+    if v in CR:
+        return CR[v]
     v = int(v)
     if k.startswith("mystic_arcanum"):
         return "yes"

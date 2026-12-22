@@ -86,6 +86,18 @@ static func exhaustion_of(ch: Dictionary) -> int:
 			return int(U.num(c.get("level")))
 	return 0
 
+# Whether a feature's extra speed counts in what you're wearing (Duet's night list, 2026-12-22: it
+# always did). By the feature's name, so a character made or imported before this has it right too.
+# A Monk's Unarmored Movement: no armor and no shield. A Barbarian's Fast Movement (both years) and a
+# 2024 Ranger's Roving: no heavy armor.
+static func _speed_on(ch: Dictionary, m: Dictionary, armor, shield) -> bool:
+	var from := str(m.get("from", ""))
+	if from.begins_with("Unarmored Movement"):
+		return armor == null and shield == null
+	if from == "Fast Movement" or (from == "Roving" and Edition.own(ch) == "2024"):
+		return armor == null or str(armor.armor.get("type")) != "heavy"
+	return true
+
 # A speed after Exhaustion (Duet's SRD check, 2026-12-17): 2014 level 2, speed halved (level 5's 0 is
 # core/play.gd speed_zero); 2024, 5 ft. less a level (SRD 5.1 and 5.2). Your own and a beast's.
 static func _exhausted(ch: Dictionary, v: float) -> float:
@@ -351,6 +363,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 	var speeds := []
 	var walk := 0.0
 	var no_slow := false
+	# A 2014 dwarf's "speed is not reduced by wearing heavy armor" (SRD 5.1; Duet's night list,
+	# 2026-12-22), wherever the character came from. Only that: what it carries still slows it. Not 2024's.
+	var sturdy := Edition.own(ch) == "2014" and str(U.dg(ch, "identity").get("species", "")).to_lower().contains("dwarf")
 	for m in x.mods:
 		if U.truthy(m.get("noSlow")):
 			no_slow = true  # Boots of Striding and Springing
@@ -358,12 +373,13 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var v := U.num(sp.get(k))
 		if k == "walk":
 			for m in x.find("bonus", "speed") + x.find("bonus", "speed-walking"):
-				v += x.mval(m)
+				if _speed_on(ch, m, armor, shield):
+					v += x.mval(m)
 		for m in x.find("set", "innate-speed-" + SPEED_SET[k]):
 			v = maxf(v, walk if str(m.get("value")) == "walk" else U.num(m.get("value")))  # "walk": your walking speed
 		if k == "walk":
 			# Heavy armour without the Strength it asks: 10 ft slower (both years); not in mithral.
-			if armor != null and U.num(armor.armor.get("strength")) > float(abilities.str.score) and not ItemRules.is_mithral(armor) and not no_slow:
+			if armor != null and U.num(armor.armor.get("strength")) > float(abilities.str.score) and not ItemRules.is_mithral(armor) and not no_slow and not sturdy:
 				v = maxf(0.0, v - 10.0)
 			if x.has("multiply", "speed-walking"):  # Boots of Speed, Haste: doubled (once, however many)
 				v *= 2.0

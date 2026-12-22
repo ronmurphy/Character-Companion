@@ -558,11 +558,18 @@ def sub_spells(year):
     return out
 
 
-# The choices inside a class feature that the maker picks from (core/maker.gd): the texts, by year.
-INVOCATIONS = {"2014": [("Agonizing Blast", " Armor of Shadows "), ("Devil's Sight", " Dreadful Word "), ("Beast Speech", " Beguiling Influence "), ("Armor of Shadows", " Ascendant Step ")],
-               "2024": [("Eldritch Mind", " Eldritch Smite "), ("Agonizing Blast", " Armor of Shadows "), ("Devil's Sight", " Devouring Blade "), ("Armor of Shadows", " Ascendant Step ")]}
+# The choices inside a class feature that the maker picks from (core/maker.gd), in the order it takes them:
+# the texts, by year. As many as a level 20 character has (8 invocations in 2014, 10 in 2024; 4 and 6
+# Metamagic options), none that asks for a pact the maker doesn't choose.
+INVOCATIONS = {"2014": [("Agonizing Blast", " Armor of Shadows "), ("Devil's Sight", " Dreadful Word "), ("Beast Speech", " Beguiling Influence "), ("Armor of Shadows", " Ascendant Step "),
+                        ("Repelling Blast", " Sculptor of Flesh "), ("Mask of Many Faces", " Master of Myriad Forms "), ("Eldritch Sight", " Eldritch Spear "), ("Misty Visions", " One with Shadows ")],
+               "2024": [("Eldritch Mind", " Eldritch Smite "), ("Agonizing Blast", " Armor of Shadows "), ("Devil's Sight", " Devouring Blade "), ("Armor of Shadows", " Ascendant Step "),
+                        ("Repelling Blast", " Thirsting Blade "), ("One with Shadows", " Otherworldly Leap "), ("Mask of Many Faces", " Master of Myriad Forms "), ("Fiendish Vigor", " Gaze of Two Minds "),
+                        ("Misty Visions", " One with Shadows "), ("Ascendant Step", " Devil’s Sight ")]}
 DEVIL_14 = "You can see normally in darkness, both magical and nonmagical, to a distance of 120 feet."
-METAMAGIC = {"2014": [("Quickened Spell", " Subtle Spell "), ("Empowered Spell", " Extended Spell ")], "2024": [("Quickened Spell", " Seeking Spell "), ("Empowered Spell", " Extended Spell ")]}
+METAMAGIC = {"2014": [("Quickened Spell", " Subtle Spell "), ("Empowered Spell", " Extended Spell "), ("Twinned Spell", " Ability Score Improvement "), ("Heightened Spell", " Quickened Spell ")],
+             "2024": [("Quickened Spell", " Seeking Spell "), ("Empowered Spell", " Extended Spell "), ("Heightened Spell", " Quickened Spell "), ("Twinned Spell", " Sorcerer Spell List "),
+                      ("Extended Spell", " Heightened Spell "), ("Careful Spell", " Distant Spell ")]}
 
 
 _B = json.load(open(os.path.join(HERE, "..", "data", "srd_spells.json"), encoding="utf-8"))

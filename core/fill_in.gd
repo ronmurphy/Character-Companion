@@ -517,6 +517,11 @@ static func regrow(c: Dictionary) -> void:
 		if str(r.get("maxFrom", "")) != "":
 			r["max"] = max_from(c, str(r.maxFrom))
 			r["used"] = mini(int(U.num(r.get("used"))), int(r.max))
+	for s in U.ag(c, "spells"):  # a spell's free casts too (a 2024 Forest Gnome's Speak with Animals)
+		var u = s.get("uses")
+		if u is Dictionary and str(u.get("maxFrom", "")) != "":
+			u["max"] = max_from(c, str(u.maxFrom))
+			u["used"] = mini(int(U.num(u.get("used"))), int(u.max))
 
 # Takes a fill-in off again (the feature or spell, its modifiers and counter).
 static func remove(c: Dictionary, name: String) -> void:

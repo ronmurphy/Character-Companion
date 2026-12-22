@@ -195,9 +195,13 @@ using it. Reliability matters more than new features: a bad night can lose the t
   screen. Reviews by other AI agents (Antigravity, Codex, and Claude Duet's nightly check of the free
   rules) check the work; a commit's body says which review it answers.
 - **Thursday and Friday: a freeze, fixes only.** The owner's line (2026-12-14): "A fix is something broken or a
-  rule the app gets wrong. A missing rule waits for Saturday." A Dodge that never ends is a fix;
-  Sneak Attack, which the app never had, is Saturday's (commit bodies say "left for Saturday").
+  rule the app gets wrong. A missing rule waits for Saturday." A Dodge that never ends is a fix.
+  Since 2026-12-20 a missing SRD rule doesn't wait either (the next point).
   Every fix gets a check that fails without it, and its downsides are fixed the same night.
+- **SRD fixes come first, on any day.** The owner, 2026-12-22: "If possible, always try to do Srd fixes soon,
+  they are the game rules that wotc decided, not us." And 2026-12-20: SRD code "is always the exception to
+  the No New or Freeze rules", a missing SRD rule included. Check the finding against the SRD's own text
+  first, give it a check that fails without the fix, and merge and push once `tests/all.sh` passes.
 - **Friday is game night, at 5:30 pm.** The players update from a GitHub release, so one goes out
   the night before, and a last one from the 3 pm Friday build only if something changed. Nothing is
   built after that. During the game the owner passes on what the players find and it is logged, not
