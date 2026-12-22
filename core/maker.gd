@@ -59,6 +59,8 @@ static func _named(list: Array, name: String) -> Dictionary:
 	return {}
 
 static func species_of(c: Dictionary) -> Dictionary:
+	if c.get("own_species") is Dictionary:  # one from a book, put on by the wizard (core/species_op.gd)
+		return c.own_species
 	return _named(species(str(c.year)), str(c.get("species", "")))
 
 static func background_of(c: Dictionary) -> Dictionary:
@@ -257,9 +259,7 @@ static func make(choices: Dictionary) -> Dictionary:
 	var sp := species_of(c)
 	var bg := background_of(c)
 	var srd: Dictionary = LevelUp.data(y).classes[cn]
-	var sname := str(c.lineage) if c.has("lineage") and sp.name in ["Elf", "Gnome"] else str(sp.get("full", sp.name))
-	if sp.name == "Tiefling" and c.has("lineage"):
-		sname = "%s Tiefling" % c.lineage
+	var sname := species_name(c)
 	var id := str(choices.get("id", ""))
 	if id == "":
 		id = "made-%s-%d" % [U.slug(c.name), randi() % 1000000]
@@ -314,6 +314,13 @@ static func make(choices: Dictionary) -> Dictionary:
 	FillIn.regrow(ch)  # uses that follow an ability or the proficiency bonus: their number now
 	return ch
 
+# What the sheet calls the species: "Wood Elf", "Chthonic Tiefling", "Hill Dwarf".
+static func species_name(c: Dictionary) -> String:
+	var sp := species_of(c)
+	if sp.name == "Tiefling" and c.has("lineage"):
+		return "%s Tiefling" % c.lineage
+	return str(c.lineage) if c.has("lineage") and sp.name in ["Elf", "Gnome"] else str(sp.get("full", sp.name))
+
 static func _species(ch: Dictionary, c: Dictionary, sp: Dictionary, sname: String) -> void:
 	var pick := U.dg(sp, "pick")
 	var lin := lineage_of(c)
@@ -341,6 +348,11 @@ static func _species(ch: Dictionary, c: Dictionary, sp: Dictionary, sname: Strin
 # What a character level brings by the species (its spells and uses at 1, 3 and 5) and by the class
 # (uses, bonuses, a caster's numbers). rec: a level-up's record (core/level_up.gd), or {} at the start.
 static func _grown(ch: Dictionary, rec: Dictionary, total: int) -> void:
+	_species_grown(ch, rec, total)
+	var cls: Dictionary = ch.classes[0]
+	_class_grown(ch, rec, str(cls.name), int(cls.level))
+
+static func _species_grown(ch: Dictionary, rec: Dictionary, total: int) -> void:
 	var c: Dictionary = ch.made
 	var sp := species_of(c)
 	var sname := str(ch.identity.species)
@@ -369,8 +381,6 @@ static func _grown(ch: Dictionary, rec: Dictionary, total: int) -> void:
 			for tr in sp.traits:
 				if tr.name == n:
 					_put(ch, rec, "features", {"name": n, "kind": "species"}, sname, tr.text)
-	var cls: Dictionary = ch.classes[0]
-	_class_grown(ch, rec, str(cls.name), int(cls.level))
 
 # Something new with a level: on the character, and in the level-up's record so − takes it back.
 static func _put(ch: Dictionary, rec: Dictionary, what: String, x: Dictionary, source: String, text := "") -> void:
@@ -643,10 +653,7 @@ static func _class_grown(ch: Dictionary, rec: Dictionary, cn: String, lv: int) -
 			var had: Array = ch.modifiers.filter(func(m): return m.type == "proficiency").map(func(m): return m.subType)
 			for s in _pick_skills(GOOD_SKILLS, 3, [], cl.skills.best, had):
 				_put(ch, rec, "modifiers", {"type": "proficiency", "subType": s}, "Bonus Proficiencies")
-	# The class's own always-prepared spells (a 2024 paladin's Divine Smite), some free once a long rest.
-	for r in U.ag(U.dg(data(y), "class_spells"), cn):
-		if int(r.level) == lv:
-			_sub_spell(ch, rec, str(r.name), cn, {"uses": {"max": int(r.free), "used": 0, "reset": "long"}} if int(r.free) > 0 else {})
+	_class_spells(ch, rec, y, cn, lv)
 	# A warlock's Mystic Arcanum: one spell of level 6 at 11, 7 at 13, 8 at 15, 9 at 17, once a long rest
 	# with no slot, theirs to change on the Spells tab (as core/spell_list.gd adds one).
 	if cn == "Warlock" and lv in [11, 13, 15, 17]:
@@ -655,13 +662,22 @@ static func _class_grown(ch: Dictionary, rec: Dictionary, cn: String, lv: int) -
 				_sub_spell(ch, rec, str(n2), cn, {"alwaysPrepared": false, "usesSlot": false, "uses": {"max": 1, "used": 0, "reset": "long"},
 					"added": {"how": "free", "on": Time.get_date_string_from_system()}})
 				break
-	# The subclass's always-prepared spells, all those up to this level the first time.
+	_sub_spells(ch, rec, y, cn, sub, lv)
+	_casting(ch, lv)
+
+# The class's own always-prepared spells (a 2024 paladin's Divine Smite), some free once a long rest.
+static func _class_spells(ch: Dictionary, rec: Dictionary, y: String, cn: String, lv: int) -> void:
+	for r in U.ag(U.dg(data(y), "class_spells"), cn):
+		if int(r.level) == lv:
+			_sub_spell(ch, rec, str(r.name), cn, {"uses": {"max": int(r.free), "used": 0, "reset": "long"}} if int(r.free) > 0 else {})
+
+# The subclass's always-prepared spells, all those up to this level the first time.
+static func _sub_spells(ch: Dictionary, rec: Dictionary, y: String, cn: String, sub: String, lv: int) -> void:
 	var ss: Dictionary = data(y).get("sub_spells", {}).get(sub, {})
 	for at in ss.get("at", {}):
 		if int(at) == lv:
 			for s in ss.at[at]:
 				_sub_spell(ch, rec, str(s), cn)
-	_casting(ch, lv)
 
 static func _sub_spell(ch: Dictionary, rec: Dictionary, name: String, cn: String, more := {}) -> void:
 	var e := SrdSpells.find(name, str(ch.meta.rules))
@@ -680,7 +696,7 @@ static func _give_spell(ch: Dictionary, rec: Dictionary, x: Dictionary, source: 
 	for old in ch.spells:
 		if old.name == x.name:
 			if not old.get("alwaysPrepared", false):
-				old["readyBy"] = {"id": str(rec.get("id", "")), "prepared": old.get("prepared", false)}
+				old["readyBy"] = {"id": str(rec.get("id", "")), "prepared": old.get("prepared", false), "from": source}
 				old["alwaysPrepared"] = true
 				old["prepared"] = true
 				old["uses"] = x.uses
@@ -833,3 +849,84 @@ static func shrink(ch: Dictionary) -> void:
 		for e in ch.resources:
 			if e.name == r.name:
 				e.reset = r.reset
+
+# ---------- another species, on a character already made ----------
+
+# Every name the species' own entries go by on the sheet: its own, and a trait's for what came of it.
+static func _species_marks(ch: Dictionary) -> Array:
+	var c: Dictionary = ch.made
+	var out := [str(ch.identity.species)]
+	for m in species_of(c).get("mods", []) + lineage_of(c).get("mods", []):
+		if m.has("trait"):
+			out.append(str(m.trait))
+	if c.has("dragon"):
+		out.append("Damage Resistance")
+	if _feat(c) == "Alert" and str(background_of(c).get("feat", "")) != "Alert":
+		out.append("Alert")
+	return out
+
+# What the species brought comes off: features, bonuses, uses, spells. A spell of the class's that it
+# made always ready is the class's pick again. The class, background, gear, notes and wounds stay.
+static func species_off(ch: Dictionary) -> void:
+	var marks := _species_marks(ch)
+	var stays := func(e) -> bool: return not (str(e.get("source", "")) in marks or str(e.get("from", "")) in marks)
+	ch.features = ch.features.filter(func(f): return stays.call(f) and str(f.get("kind", "")) != "species")
+	for k in ["modifiers", "resources", "spells"]:
+		ch[k] = ch[k].filter(stays)
+	for sp in ch.spells:
+		if sp.get("readyBy") is Dictionary and str(sp.readyBy.get("from", "")) in marks:
+			sp.alwaysPrepared = false
+			sp.prepared = sp.readyBy.prepared
+			sp.uses = null
+			sp.erase("readyBy")
+
+# The species changes: the old one's things off, the new one's on, for the level the character is now.
+# to: {species, lineage?} of the free rules, or {own_species: {name, size, speed, up, languages, spells}}
+# for a book's, whose traits the wizard's fill-ins put on after (core/species_op.gd).
+static func change_species(ch: Dictionary, to: Dictionary) -> void:
+	var was: Dictionary = ch.made
+	var old_tongues: Array = species_of(was).get("languages", [])
+	species_off(ch)
+	var c := was.duplicate(true)
+	for k in ["own_species", "lineage", "dragon", "up", "free_skills"]:
+		if k != "up" or c.year != "2024":  # 2024's scores come from the background
+			c.erase(k)
+	c["languages"] = U.ag(was, "languages").filter(func(l): return not l in old_tongues)
+	c.merge(to, true)
+	if to.has("own_species"):
+		c["species"] = str(to.own_species.name)
+	c = fill(c)
+	c["skills"] = was.get("skills", [])  # the class's stay as they were picked
+	ch["made"] = c
+	var sp := species_of(c)
+	var sname := species_name(c)
+	ch.identity.species = sname
+	ch.identity.size = c.size
+	ch.speeds.walk = int(sp.speed)
+	if c.year != "2024":
+		for a in c.up:
+			if int(c.up[a]) > 0:
+				ch.modifiers.append(_mod({"type": "bonus", "subType": Rules.FULL[a] + "-score", "value": int(c.up[a])}, sname))
+	_species(ch, c, sp, sname)
+	_give(ch, "proficiency", c.free_skills, sname)
+	_give(ch, "language", c.languages, sname)
+	# What it brings at each level up to now, marked with that level's record, so − takes it back.
+	var total := Rewards.level_of(ch)
+	var recs := {}
+	for r in U.ag(ch, "levelUps"):
+		recs[int(U.num(r.get("total", 0)))] = str(r.get("id", ""))
+	for lv in range(1, total + 1):
+		var rec := {"id": recs[lv]} if recs.has(lv) else {}
+		_species_grown(ch, rec, lv)
+		for kv in [["mods", "modifiers"], ["features", "features"], ["new_res", "resources"], ["spells", "spells"]]:
+			ch[kv[1]].append_array(U.ag(rec, kv[0]))
+	if _feat(c) != "":
+		_origin_feat(ch, _feat(c), sname, classes(c.year)[c["class"]])
+	# A spell the class gives too was the species' row: the class's own again.
+	var cls: Dictionary = ch.classes[0]
+	for lv in range(1, int(cls.level) + 1):
+		var rec := {"id": recs[lv]} if recs.has(lv) else {}
+		_class_spells(ch, rec, str(c.year), str(cls.name), lv)
+		_sub_spells(ch, rec, str(c.year), str(cls.name), str(cls.subclass) if cls.subclass != null else "", lv)
+		ch.spells.append_array(U.ag(rec, "spells"))
+	FillIn.regrow(ch)

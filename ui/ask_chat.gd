@@ -761,6 +761,9 @@ func _change(p: Dictionary) -> Control:
 	for o in p.ops:
 		if str(o.get("op", "")) == "fill_in" and o.get("_built") is Dictionary:
 			v.add_child(load("res://ui/fill_card.gd").card(t, o._built.view))
+		elif str(o.get("op", "")) == "species" and o.get("_built") is Dictionary:
+			for part in o._built.parts:
+				v.add_child(load("res://ui/fill_card.gd").card(t, part.view))
 	# A portrait offer: show the picture itself (it's saved only after Yes).
 	for o in p.ops:
 		if str(o.get("op", "")) == "portrait" and desk().portrait_offers.has(str(o.get("url", ""))):

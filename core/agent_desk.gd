@@ -14,6 +14,7 @@ const Play := preload("res://core/play.gd")
 const SRDItems := preload("res://core/srd_items.gd")
 const Voice := preload("res://core/agent_voice.gd")
 const FillIn := preload("res://core/fill_in.gd")
+const SpeciesOp := preload("res://core/species_op.gd")
 
 const QUESTION := "Should I make that change for you?"
 const MAX_PENDING := 20
@@ -285,7 +286,7 @@ func typed_answer(text: String) -> String:
 #   use {what, count?} · restore {what, count?}   (what: "Level 1 slots", "Pact slots", a resource or spell name)
 #   cast {spell, level?} · rest {kind: short|long}
 #   equip {item, on?} · attune {item, on?} · add_item {name, quantity?} · remove_item {item}
-#   coins {amount, coin?: gp, pay?: true}
+#   coins {amount, coin?: gp, pay?: true} · species {name, traits?…} (core/species_op.gd)
 # note: the agent's own one-line reason ("Shield: +5 AC until your next turn"), shown as its words.
 # Returns {ok, id, lines, question} or {ok: false, error}.
 func propose(ops: Array, note := "") -> Dictionary:
@@ -296,9 +297,11 @@ func propose(ops: Array, note := "") -> Dictionary:
 	# A fill-in is checked now (its page, its own words) and kept built, so the Yes puts on exactly
 	# what the player saw, even after the page is no longer kept.
 	var checked := []
+	var own_web: bool = str(load("res://core/agent_prefs.gd").value("kind", "")) == "relay"
+	ops = ops.map(understood)
 	for o in ops:
-		if o is Dictionary and str(o.get("op", "")) == "fill_in":
-			var b: Dictionary = FillIn.build(ch, o, pages, str(load("res://core/agent_prefs.gd").value("kind", "")) != "relay")
+		if o is Dictionary and str(o.get("op", "")) in ["fill_in", "species"]:
+			var b: Dictionary = FillIn.build(ch, o, pages, not own_web) if str(o.op) == "fill_in" else SpeciesOp.build(ch, o, pages, not own_web)
 			if not b.ok:
 				return {"ok": false, "error": str(b.error), "why": str(b.why)}
 			var o2: Dictionary = (o as Dictionary).duplicate(true)
@@ -316,6 +319,9 @@ func propose(ops: Array, note := "") -> Dictionary:
 		if err != "":
 			return {"ok": false, "error": err}
 	var lines := diff(before, snapshot(trial))
+	if ops.any(func(o): return o is Dictionary and str(o.get("op", "")) == "species"):
+		# The species' own words first; its traits' "Add … to your features" would say them twice.
+		lines = SpeciesOp.lines(ch, trial) + lines.filter(func(l): return not str(l).begins_with("Add ") or not str(l).contains(" to your features (from "))
 	if lines.is_empty():
 		return {"ok": false, "error": "no_change"}
 	var id := "p%d" % _next
@@ -325,6 +331,32 @@ func propose(ops: Array, note := "") -> Dictionary:
 	_log("change", "Asked: " + "; ".join(lines) + (" (" + note + ")" if note != "" else ""))
 	changed.emit()
 	return {"ok": true, "id": id, "lines": lines, "question": QUESTION}
+
+# A wizard's near misses, as it meant them (2026-12-22: a free one wrote {"op": "fill_in", "type":
+# "feature"}, was told twice that kind was wrong, gave up and wrote a note): a change of race by another
+# name, a fill-in's kind under `type`, or left out.
+static func understood(o) -> Variant:
+	if not (o is Dictionary):
+		return o
+	var x: Dictionary = o.duplicate(true)
+	var op := str(x.get("op", "")).to_lower().replace("-", "_").replace(" ", "_")
+	if op in ["race", "change_race", "set_race", "change_species", "set_species", "update_species", "lineage"]:
+		op = "species"
+	if op in ["species", "fill_in"]:
+		x["op"] = op
+	if op == "species" and str(x.get("name", "")) == "":
+		for k in ["species", "race", "to", "value"]:
+			if x.get(k) is String and str(x.get("name", "")) == "":
+				x["name"] = x[k]
+	if op == "fill_in" and not str(x.get("kind", "")).to_lower() in FillIn.KINDS:
+		var ty := str(x.get("type", "")).to_lower()
+		x["kind"] = ty if ty in FillIn.KINDS else ("spell" if x.has("castingTime") else "feature")
+	return x
+
+# Did an answered change only write on the Notes pages? The wizard is told so, plainly.
+static func only_notes(p: Dictionary) -> bool:
+	var ops: Array = p.get("ops", [])
+	return ops.size() > 0 and ops.all(func(o): return o is Dictionary and str(o.get("op", "")) == "note")
 
 # The player's answer. Yes applies it, unless the character changed since it was asked
 # (then it's "stale" and the agent has to ask again with fresh numbers).
@@ -516,10 +548,13 @@ static func _apply_op(c: Dictionary, o) -> String:
 			if url == "": return "bad_url"
 			if not c.has("state"): c["state"] = {}
 			c.state["portraitFrom"] = url
-		"fill_in":
+		"fill_in", "species":
 			if not (o.get("_built") is Dictionary):
 				return "bad_op"
-			FillIn.put(c, o._built)
+			if str(o.op) == "species":
+				SpeciesOp.put(c, o._built)
+			else:
+				FillIn.put(c, o._built)
 		"note":
 			var pg := note_page(o.get("page", "mine"))
 			if pg.is_empty(): return "not_found"

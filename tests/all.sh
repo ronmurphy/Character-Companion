@@ -102,6 +102,7 @@ CMD[srd_spells]="CC_MY_SPELLS=\$D/my_spells.json $G -s res://tests/srd_spells_ch
 CMD[srd_data]="$G -s res://tests/srd_data_check.gd"
 CMD[level_up]="$G -s res://tests/level_up_check.gd"
 CMD[fill_in]="$G -s res://tests/fill_in_check.gd"
+CMD[species_op]="$G -s res://tests/species_op_check.gd"
 CMD[item_rules]="$G -s res://tests/item_rules_check.gd"
 CMD[item_play]="$G -s res://tests/item_play_check.gd"
 CMD[spell_add]="$G -s res://tests/spell_add_check.gd"

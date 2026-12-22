@@ -620,6 +620,12 @@ art or code). They should replace the plain roll message while keeping the same 
   - a feature or spell with its own text (D&D Beyond's, the free rules') is never written over;
   - any site may be read (the owner allows wikidot, named on the sheet). Nothing in the code
     points the wizard at a site, and 5etools stays skipped (`core/web.gd`).
+- **A change of race** (`core/species_op.gd`, the wizard's `species` change; characters made in the
+  app only): `Maker.change_species` takes the old species' things off and puts the new one's on. A
+  free one goes by name; a book's comes with its traits, each checked and built as a fill-in, and
+  is kept in the character's `made.own_species`. `AgentDesk.understood` reads a wizard's near misses
+  (`type` for `kind`, `set_race`), and after a change that only wrote a note the wizard is told the
+  sheet itself is as it was: a free one once wrote a note and said the race was changed.
 - **Local agents get no built-in tools** (no files, shell or web). They get only the app's tools,
   served by `core/mcp_http.gd` on 127.0.0.1 with a random token.
 - **Long chats get a journal entry, then a fresh chat** (`core/agent_journal.gd`), so they stay
@@ -633,7 +639,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 115 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 116 checks now (the `CMD[...]` lines of `tests/all.sh`).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about
   -19100 to -19900: 20,000 down, below the ports Linux lends to outgoing connections, which a
   browser once held). A test once joined the owner's live table, so never run a table check

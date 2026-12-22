@@ -10,9 +10,10 @@ const Play := preload("res://core/play.gd")
 const SRDItems := preload("res://core/srd_items.gd")
 const Web := preload("res://core/web.gd")
 const FillIn := preload("res://core/fill_in.gd")
+const SpeciesOp := preload("res://core/species_op.gd")
 const Prefs := preload("res://core/agent_prefs.gd")
 
-const OPS_HELP := "Each op is an object with `op` and its fields: damage {amount} · heal {amount} · temp_hp {amount} · use {what, count?} / restore {what, count?} (what: a tracker name as in `sheet`, e.g. \"Level 1 slots\", \"Pact slots\", a resource or a spell with its own uses) · cast {spell, level?} (spends the slot) · rest {kind: short|long} · equip {item, on?} · attune {item, on?} · add_item {name, quantity?} (SRD names get their full entry) · remove_item {item} · coins {amount, coin: pp|gp|ep|sp|cp, pay?: true (false = receive)} · condition {name (Blinded, Charmed, Deafened, Frightened, Grappled, Incapacitated, Invisible, Paralyzed, Petrified, Poisoned, Prone, Restrained, Stunned, Unconscious), on?: true (false = end it)} · exhaustion {level: 0–6} · inspiration {on} · concentrate {spell} (an empty spell ends it; casting a concentration spell starts it by itself) · next_roll {mode: advantage|disadvantage|normal} (for the next d20 roll only, e.g. after the Help action) · note {page (a Notes page, e.g. \"My notes\", \"Allies\"), text, append?: true (false = replace the page)} · fill_in {kind: feature|feat|spell, name, text (your own words), source_url (a page you read), …}: writes a feature, feat or spell the sheet hasn't got (or has with no text) in the app's own format, so the app uses it; call fill_in_guide first for its fields."
+const OPS_HELP := "Each op is an object with `op` and its fields: damage {amount} · heal {amount} · temp_hp {amount} · use {what, count?} / restore {what, count?} (what: a tracker name as in `sheet`, e.g. \"Level 1 slots\", \"Pact slots\", a resource or a spell with its own uses) · cast {spell, level?} (spends the slot) · rest {kind: short|long} · equip {item, on?} · attune {item, on?} · add_item {name, quantity?} (SRD names get their full entry) · remove_item {item} · coins {amount, coin: pp|gp|ep|sp|cp, pay?: true (false = receive)} · condition {name (Blinded, Charmed, Deafened, Frightened, Grappled, Incapacitated, Invisible, Paralyzed, Petrified, Poisoned, Prone, Restrained, Stunned, Unconscious), on?: true (false = end it)} · exhaustion {level: 0–6} · inspiration {on} · concentrate {spell} (an empty spell ends it; casting a concentration spell starts it by itself) · next_roll {mode: advantage|disadvantage|normal} (for the next d20 roll only, e.g. after the Help action) · note {page (a Notes page, e.g. \"My notes\", \"Allies\"), text, append?: true (false = replace the page)} (only words on the Notes tab: it changes nothing else, so never use it in place of a change to the race, skills, features or numbers) · fill_in {kind: feature|feat|spell, name, text (your own words), source_url (a page you read), …}: writes a feature, feat or spell the sheet hasn't got (or has with no text) in the app's own format, so the app uses it; call fill_in_guide first for its fields. A skill or other proficiency from a feature is that feature's fill_in with modifiers. · " + SpeciesOp.HELP + " If there's no change for what the player asks, say so; don't say it's done."
 
 static func list() -> Array:
 	return [
@@ -543,7 +544,8 @@ static func outcome(desk, id: String) -> Dictionary:
 	var p: Dictionary = desk.proposals.get(id, {})
 	var lines := "; ".join(p.get("lines", []))
 	match st:
-		"applied": return text("applied: the player said Yes. Changed: " + lines)
+		"applied":
+			return text("applied: the player said Yes. Changed: " + lines + (". That's ONLY words on the Notes tab: the race, skills, features and numbers on the sheet are as they were. Tell the player so; if they asked for more, propose that change now (species, fill_in, …)." if desk.only_notes(p) else ""))
 		"rejected": return text("rejected: the player said No. Nothing changed.")
 		"stale": return text("stale: the character changed before the player answered; nothing changed. Read the sheet again and ask again if still needed.")
 		"in_fight": return text("in_fight: a fight began before the player answered, and there's no rest during a fight; nothing changed. " + Play.NO_REST)
