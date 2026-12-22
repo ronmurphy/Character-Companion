@@ -24,6 +24,11 @@ var then := Callable()  # what to do with it once it's added: (entry)
 var _link := ""
 var _note := ""
 var _part := -1  # the trait whose window is open
+# What they ticked on a page that has several things: {url, title, md, items: [{kind, name, class, state: "" |
+# "reading" | "ready" | "failed", draft, why}], at: the one on the screen, added: [names]}. They're read one
+# after another, the next while this one is checked.
+var _many := {}
+var _many_row: Control  # "2 of 3" and what comes after, on the page
 
 # kind: a core/my_book.gd kind. more: {name, class, traits} to start with.
 func open(kind: String, year: String, more := {}, then_ := Callable()) -> void:
@@ -39,6 +44,7 @@ func open(kind: String, year: String, more := {}, then_ := Callable()) -> void:
 	_again()
 
 func leave() -> void:
+	_drop_many()
 	q.page = from_page
 
 func _start(kind: String, year: String) -> void:
@@ -58,6 +64,31 @@ func page(col: Control, v: Control, foot: Control) -> void:
 	col.add_child(q._head("Add from my book", null if slim else _years()))
 	if slim:
 		v.add_child(K.HB(8, [K.expand(q._cap("RULES")), _years()]))
+	if not _many.is_empty():
+		_many_row = K.VB(0)
+		v.add_child(_many_row)
+		_many_say()
+	else:
+		_ways_in(v)
+	if d.url != "":
+		v.add_child(_read_from())
+	if _note != "":
+		v.add_child(_say(_note, t.accent, "heart"))
+	v.add_child(q._card(_fields(), false, 9))
+	v.add_child(q._card(_traits(), false, 4))
+	var lost := BP.unknown_spells(d)
+	if lost.size():
+		v.add_child(_say("Not in the free rules, so not on the Spells tab: %s." % ", ".join(lost), t.text2, "book"))
+	v.add_child(q._dim("Check it against your book. It stays on this device, for every character you make here."))
+	if not _many.is_empty():
+		foot.add_child(K.HB(10, [K.expand(q._ghost("Skip it", _many_next)), K.expand(q._gold("Keep it" if was != "" else "Add it", _add))]))
+	elif was != "":
+		foot.add_child(K.HB(10, [K.expand(q._ghost("Take it out", _take_out)), K.expand(q._gold("Keep it", _add))]))
+	else:
+		foot.add_child(K.HB(10, [K.expand(q._ghost("Not now", q.back)), K.expand(q._gold("Add it", _add))]))
+
+# Which kind, what's in the book already, and the page's link.
+func _ways_in(v: Control) -> void:
 	v.add_child(q._flow(KINDS.map(func(k): return q._chip("Race" if k[0] == "species" and d.year == "2014" else k[1], d.kind == k[0], func():
 		if d.kind != k[0]:
 			_start(k[0], d.year)
@@ -77,20 +108,6 @@ func page(col: Control, v: Control, foot: Control) -> void:
 			v.add_child(q._dim("Have the book? Paste a link to a page about it, and your wizard fills this in. Or type it in yourself."))
 			if not has_wizard.call():
 				v.add_child(_no_wizard())
-	if d.url != "":
-		v.add_child(_read_from())
-	if _note != "":
-		v.add_child(_say(_note, t.accent, "heart"))
-	v.add_child(q._card(_fields(), false, 9))
-	v.add_child(q._card(_traits(), false, 4))
-	var lost := BP.unknown_spells(d)
-	if lost.size():
-		v.add_child(_say("Not in the free rules, so not on the Spells tab: %s." % ", ".join(lost), t.text2, "book"))
-	v.add_child(q._dim("Check it against your book. It stays on this device, for every character you make here."))
-	if was != "":
-		foot.add_child(K.HB(10, [K.expand(q._ghost("Take it out", _take_out)), K.expand(q._gold("Keep it", _add))]))
-	else:
-		foot.add_child(K.HB(10, [K.expand(q._ghost("Not now", q.back)), K.expand(q._gold("Add it", _add))]))
 
 func _years() -> Control:
 	var row := K.HB(6)
@@ -416,9 +433,15 @@ func _add() -> void:
 		q._window("Not yet", [q._l(str(r.why).trim_suffix(".") + ".", 15, null, {"wrap": true}), q._gold("OK", q._close_win)])
 		return
 	Book.keep(d.kind, r.entry, was)
+	if not _many.is_empty():
+		_many.added.append(str(r.entry.name))
+		_many_next()
+		return
+	if not then.is_valid():
+		_clean_page(d.kind, d.year, [str(r.entry.name)])
+		return
 	leave()
-	if then.is_valid():
-		then.call(Book.find(d.kind, d.year, str(r.entry.name), str(d.get("class", ""))))
+	then.call(Book.find(d.kind, d.year, str(r.entry.name), str(d.get("class", ""))))
 	_again()
 
 # ---------- reading a page ----------
@@ -464,13 +487,186 @@ func _ask_it() -> void:
 			return
 		var a := BP.answer(kind, str(r.text))
 		if a.has("several") and _doing.which == "":
-			_which_win(a.several)
+			_several(a.several)
 		elif a.has("none"):
 			_failed("There's no %s in it, your wizard says: %s" % [BP.what(kind, d.year), a.none])
 		elif not a.has("draft"):
 			_failed("Your wizard's answer wasn't something the app can use. Try again.")
 		else:
 			_own_words(a.draft))
+
+# ---------- several on one page ----------
+# The user, 2026-12-22: "are all of those imported if it's on the linked page?", then "let's just use your
+# tick marks idea". Opened for one thing (a race for this character, a feat at a level-up), it's still one.
+
+func _several(found: Array) -> void:
+	if not then.is_valid():
+		if found.size() == 1:
+			_take_these(found)
+		else:
+			_ticks_win(found, [])
+		return
+	var kind: String = d.kind
+	var names := found.filter(func(x): return x.kind == kind).map(func(x): return x.name)
+	if names.is_empty():
+		_failed("There's no %s in it, only: %s." % [BP.what(kind, d.year), ", ".join(found.map(func(x): return x.name))])
+	elif names.size() == 1:
+		_chosen(names[0])
+	else:
+		_which_win(names)
+
+func _ticks_win(found: Array, on: Array) -> void:
+	var rows := K.VB(6)
+	for k in KINDS:
+		var of := range(found.size()).filter(func(i): return found[i].kind == k[0])
+		if of.is_empty():
+			continue
+		var word := BP.what(k[0], d.year)
+		rows.add_child(q._cap((word if word.ends_with("s") else word + ("es" if word.ends_with("ss") else "s") if of.size() > 1 else word).to_upper()))
+		for i in of:
+			rows.add_child(_tick_row(found[i], i in on, func():
+				_ticks_win(found, on.filter(func(n): return n != i) if i in on else on + [i])))
+	var all := on.size() == found.size()
+	var go: Control = q._gold("Tick what you want" if on.is_empty() else ("Read it" if on.size() == 1 else "Read these %d" % on.size()), func():
+		if on.size():
+			var some := range(found.size()).filter(func(i): return i in on).map(func(i): return found[i])
+			_take_these(some))
+	if on.is_empty():
+		go.modulate.a = 0.45
+	q._on_close = Callable()
+	q._window("What do you want from it?", [q._dim("Your wizard reads them one after another, and you check each one before it's added."), rows],
+		K.HB(10, [K.expand(q._ghost("None of them" if all else "All of them", func(): _ticks_win(found, [] if all else range(found.size())))), K.expand(go)]))
+	q._win.set_meta("stays", true)  # a tap beside it doesn't lose what the wizard found
+	q._on_close = _let_go
+
+func _tick_row(x: Dictionary, on: bool, fn: Callable) -> Control:
+	var box := K.P({"fill": t.accent if on else t.chip.fill, "radius": 6, "border": t.accent, "bw": 1.3}, K.glyph("check", t.bg.fill2, 15) if on else K.gap(15, 15), [4, 4, 4, 4])
+	var have := not Book.find(x.kind, d.year, x.name, x["class"]).is_empty()
+	var row := [K.center_v(box), K.expand(K.center_v(q._l(x.name, 16, t.accent if on else t.text, {"wrap": true})))]
+	var side := ", ".join([x["class"], "in your book" if have else ""].filter(func(s): return s != ""))
+	if side != "":
+		row.append(K.center_v(q._l(side, 12.5, t.text2)))
+	var p := K.P(q._lit().merged({"radius": 12}, true) if on else {"fill": Color(t.text2, 0.07), "radius": 12, "border": Color(t.text2, 0.2), "bw": 1.0}, K.HB(12, row), [12, 9, 13, 9])
+	p.set_meta("say", x.name)
+	return K.on_tap(p, fn)
+
+func _take_these(items: Array) -> void:
+	_many = {"url": _doing.url, "title": _doing.title, "md": _doing.md, "year": d.year, "at": 0, "added": [], "items": items.map(func(x): return x.merged({"state": ""}))}
+	_read_on()
+	_many_show()
+
+# The next of them nobody has read yet.
+func _read_on() -> void:
+	var m := _many
+	var left: Array = m.get("items", []).filter(func(x): return x.state == "")
+	if left.is_empty():
+		return
+	var x: Dictionary = left[0]
+	x.state = "reading"
+	_asking = ask.call(q, BP.brief(x.kind), BP.question(x.kind, m.url, m.title, BP.cut(m.md, x.name), x.name), func(r: Dictionary):
+		if not is_same(m, _many):
+			return
+		_asking = null
+		var a: Dictionary = BP.answer(x.kind, str(r.text)) if r.ok else {}
+		if not a.has("draft"):
+			x.why = str(r.why) if not r.ok else ("Your wizard says: %s" % a.none if a.has("none") else "Your wizard's answer wasn't something the app can use.")
+			_many_done(x, "failed")
+			return
+		x.draft = a.draft
+		x.draft.url = m.url
+		x.draft.site = FillIn.site_of(m.url)
+		if x.kind == "subclasses" and x["class"] in Maker.classes(d.year):
+			x.draft["class"] = x["class"]
+		var near := BP.copied(x.draft, m.md)
+		if near.is_empty():
+			_many_done(x, "ready")
+			return
+		_asking = ask.call(q, BP.brief(x.kind), BP.reword(x.draft, near), func(r2: Dictionary):
+			if not is_same(m, _many):
+				return
+			_asking = null
+			BP.reworded(x.draft, near, str(r2.get("text", "")), m.md)
+			_many_done(x, "ready")))
+
+func _many_done(x: Dictionary, state: String) -> void:
+	x.state = state
+	_read_on()
+	if is_same(_many["items"][_many.at], x):
+		_many_show()
+	else:
+		_many_say()
+
+# The one whose turn it is: on the page once it's read.
+func _many_show() -> void:
+	var x: Dictionary = _many["items"][_many.at]
+	match x.state:
+		"ready":
+			d = BP.blank(x.kind, _many.year)  # the year they chose, to say when the page is the other's
+			_got(x.draft)
+		"failed":
+			_doing = {}
+			q._on_close = Callable()
+			q._window("Couldn't read %s" % x.name, [q._l(x.why, 15, null, {"wrap": true}), K.HB(10, [K.expand(q._ghost("Skip it", _many_next)), K.expand(q._gold("Try again", func():
+				x.state = ""
+				if _asking == null:
+					_read_on()
+				_many_show()))])])
+			q._win.set_meta("stays", true)
+			q._on_close = _let_go
+		_:
+			_doing = {"url": _many.url, "title": _many.title, "md": _many.md, "which": x.name}
+			_wait_win("Your wizard is reading it…" if _many["items"].size() == 1 else "Your wizard is reading it, %d of %d…" % [_many.at + 1, _many["items"].size()])
+
+func _many_next() -> void:
+	_many.at += 1
+	if _many.at < _many["items"].size():
+		_many_show()
+	else:
+		_many_end()
+
+# All of them seen, or stopped: a clean page, saying what went in the book.
+func _many_end() -> void:
+	var added: Array = _many.added
+	var kind: String = _many["items"][0].kind
+	var year: String = _many.year
+	_drop_many()
+	q._on_close = Callable()
+	q._drop_win()
+	_clean_page(kind, year, added)
+
+func _clean_page(kind: String, year: String, added: Array) -> void:
+	_link = ""
+	_start(kind, year)
+	if added.size():
+		_note = "In your book now: %s." % ", ".join(added)
+	_again()
+
+func _drop_many() -> void:
+	if _many.is_empty():
+		return
+	_many = {}
+	if is_instance_valid(_asking):
+		_asking.cancel()
+	_asking = null
+
+func _let_go() -> void:
+	super()
+	if not _many.is_empty():
+		_many_end.call_deferred()
+
+# Where they are in it. Only this row changes while the next is read: they may be typing in the page.
+func _many_say() -> void:
+	if not is_instance_valid(_many_row) or _many.is_empty():
+		return
+	for c in _many_row.get_children():
+		_many_row.remove_child(c)
+		c.queue_free()
+	var items: Array = _many["items"]
+	if items.size() < 2:
+		return
+	var after: Array = items.slice(_many.at + 1)
+	var said: Array = after.map(func(x): return str(x.name) + {"ready": " (read)", "reading": " (being read)", "failed": " (not read)"}.get(x.state, ""))
+	_many_row.add_child(K.VB(2, [q._cap("%d OF %d FROM THIS PAGE" % [_many.at + 1, items.size()]), q._dim("Next: %s." % ", ".join(said) if said.size() else "The last one.")]))
 
 # The page's own sentences don't go in the app: those are asked for once more.
 func _own_words(x: Dictionary) -> void:

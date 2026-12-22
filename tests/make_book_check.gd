@@ -188,7 +188,7 @@ func _run() -> void:
 		type("BookName", "Moorfolk")
 		await tap("Keep it")
 		ok(at + ": renamed", Book.of("species", "2014").map(func(e): return e.name) == ["Moorfolk", "Hill Skyfolk"], Book.of("species", "2014").map(func(e): return e.name))
-		await tap("Add from my book")
+		ok(at + ": still on the page, which says so", mq.page == "book" and texts(mq).contains("In your book now: Moorfolk."), mq.page)
 		await tap("Moorfolk")
 		await tap("Take it out")
 		await tap("Take it out")
@@ -198,6 +198,8 @@ func _run() -> void:
 		ok(at + ": Back: where they came from", mq.page == "how", mq.page)
 		mq.queue_free()
 		await _wait()
+
+	await _several_at_once()
 
 	# --- the level-up window: another feat, from the book ---
 	_empty()
@@ -229,3 +231,97 @@ func _run() -> void:
 	ok("…and has it picked after", root.find_child("MakeQuick", true, false) == null and w.st.pick == "Long Reach", w.st.pick)
 	print("make_book: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
+
+# Everything a page has, ticked (the user, 2026-12-22: "let's just use your tick marks idea"): from the first
+# question, a race, a subclass and two feats on one page.
+const FOUND := {"several": [{"kind": "race", "name": "Moor Skyfolk"}, {"kind": "subclass", "name": "Oath of the Lantern", "class": "Paladin"}, {"kind": "feat", "name": "Long Reach"}, {"kind": "feat", "name": "Keen Nose"}]}
+func _several_at_once() -> void:
+	var moor := {"name": "Moor Skyfolk", "year": "2014", "size": "Medium", "speed": 30, "up": {"dex": 2}, "traits": [{"name": "Bird Talk", "text": "Small birds understand you."}]}
+	var oath := {"name": "Oath of the Lantern", "year": "2014", "traits": [{"name": "Lantern Bearer", "level": 3, "text": "Your lamp never goes out."}]}
+	var reach := {"name": "Long Reach", "year": "2014", "traits": [{"name": "Long Reach", "text": "The bitter cold of the high places never bothers them."}]}
+	for sz in [Vector2i(412, 915), Vector2i(360, 640), Vector2i(1280, 800)]:
+		var at := "several, %d wide" % sz.x
+		_empty()
+		asked.clear()
+		root.size = sz
+		await _wait()
+		mq = Make.new().setup(Themes.get_theme("obsidian"), "2014")
+		mq.page = "how"
+		mq.asks_how = true
+		root.add_child(mq)
+		await _wait()
+		await tap("Add from my book")
+		var p = mq.book
+		pages = {URL: {"ok": true, "html": "", "markdown": MOOR, "title": "Skyfolk"}}
+		_reader(p)
+		type("BookLink", URL)
+		answers = [JSON.stringify(FOUND)]
+		await tap("Read it")
+		await _wait(6)
+		var on := texts(mq)
+		ok(at + ": all of it is listed by kind", on.contains("What do you want from it?") and on.contains("RACE") and on.contains("SUBCLASS") and on.contains("FEATS") and on.contains("Paladin") and on.contains("Tick what you want"), on.right(400))
+		_fits_width(at + ", the list")
+		var go := _find("Tick what you want", mq)
+		ok(at + ": the buttons stay in sight under the list", go != null and root.get_visible_rect().encloses(go.get_global_rect()) and not (mq._win.get_meta("sc") as Control).is_ancestor_of(go), go.get_global_rect() if go != null else null)
+		await tap("Tick what you want")
+		ok(at + ": nothing ticked, nothing read", asked.size() == 1 and is_instance_valid(mq._win), asked.size())
+		await tap("All of them")
+		ok(at + ": all four ticked", texts(mq).contains("Read these 4"))
+		await tap("Keen Nose")
+		# The race, the subclass, the feat (its words are the page's: asked for again).
+		answers = [JSON.stringify(moor), "{\"none\": \"it only links to it\"}", JSON.stringify(reach), "{\"Long Reach\": \"You reach 5 feet further.\"}"]
+		await tap("Read these 3")
+		await _wait(12)
+		ok(at + ": each asked for by its name and kind", asked.size() == 5 and str(asked[1][1]).contains("Read the species called \"Moor Skyfolk\"") and str(asked[2][1]).contains("Read the subclass called \"Oath of the Lantern\"") and str(asked[3][1]).contains("Read the feat called \"Long Reach\""), asked.map(func(a): return str(a[1]).left(60)))
+		on = texts(mq)
+		ok(at + ": the first is on the page, and what's next", mq.page == "book" and p.d.name == "Moor Skyfolk" and on.contains("1 OF 3 FROM THIS PAGE") and on.contains("Next: Oath of the Lantern (not read), Long Reach (read)."), on.left(300))
+		ok(at + ": not in the book before it's checked", Book.of("species", "2014").is_empty())
+		_fits_width(at + ", the first")
+		await tap("Add it")
+		ok(at + ": the one that didn't work says why", texts(mq).contains("Couldn't read Oath of the Lantern") and texts(mq).contains("it only links to it"))
+		answers = [JSON.stringify(oath)]
+		await tap("Try again")
+		await _wait(6)
+		ok(at + ": read the second time, a paladin's", p.d.kind == "subclasses" and p.d.name == "Oath of the Lantern" and p.d["class"] == "Paladin", p.d)
+		await tap("Skip it")
+		ok(at + ": the last, in its own words", p.d.kind == "feats" and p.d.traits[0].text == "You reach 5 feet further." and texts(mq).contains("The last one."), p.d)
+		await tap("Add it")
+		ok(at + ": two in the book, the skipped one not, and it says so", Book.of("species", "2014").size() == 1 and Book.of("feats", "2014").size() == 1 and Book.of("subclasses", "2014").is_empty() and texts(mq).contains("In your book now: Moor Skyfolk, Long Reach."), texts(mq).left(400))
+		ok(at + ": a clean page after", mq.page == "book" and p._many.is_empty() and p.d.name == "" and mq.find_child("BookLink", true, false).text == "")
+		# Stopped while the second is read: the first stays in the book, the rest isn't asked for.
+		type("BookLink", URL)
+		answers = [JSON.stringify(FOUND)]
+		await tap("Read it")
+		await _wait(6)
+		ok(at + ": the list knows what's in the book", texts(mq).contains("in your book"))
+		await tap("Oath of the Lantern")
+		await tap("Keen Nose")
+		var slow := []
+		p.ask = func(_q, _b, question: String, done: Callable) -> Node:
+			slow.append([question, done])
+			var a := Asking.new()
+			root.add_child(a)
+			return a
+		await tap("Read these 2")
+		slow[0][1].call({"ok": true, "why": "", "text": JSON.stringify(oath)})
+		await _wait(4)
+		await tap("Add it")
+		ok(at + ": waits for the second", texts(mq).contains("2 of 2") and slow.size() == 2, texts(mq).right(200))
+		await tap("Stop")
+		await _wait(4)
+		slow[1][1].call({"ok": true, "why": "", "text": JSON.stringify(reach)})
+		await _wait(4)
+		ok(at + ": stopped: the first is kept, a late answer changes nothing", not is_instance_valid(mq._win) and p._many.is_empty() and p.d.name == "" and Book.of("subclasses", "2014").size() == 1 and texts(mq).contains("In your book now: Oath of the Lantern."), p.d)
+		# One thing on it, and not what's lit: read as what it is.
+		_reader(p)
+		await tap("Background")
+		type("BookLink", URL)
+		answers = [JSON.stringify({"several": [{"kind": "feat", "name": "Long Reach"}]}), JSON.stringify(reach), "{}"]
+		await tap("Read it")
+		await _wait(10)
+		ok(at + ": a page with one feat, Background lit: the feat, no list", p.d.kind == "feats" and p.d.name == "Long Reach" and not texts(mq).contains("OF 1"), p.d)
+		mq.back()
+		await _wait()
+		ok(at + ": Back leaves", mq.page == "how" and p._many.is_empty(), mq.page)
+		mq.queue_free()
+		await _wait()

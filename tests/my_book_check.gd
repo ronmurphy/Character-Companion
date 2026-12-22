@@ -169,7 +169,9 @@ func _initialize() -> void:
 	for kind in Book.KINDS:
 		ok("the brief for %s: its shape, own words, the list of what the app runs" % kind, BP.brief(kind).contains("YOUR OWN WORDS") and BP.brief(kind).contains("resistance / immunity") and BP.brief(kind).contains("\"several\""))
 	ok("no site is named to them", not (BP.brief("species") + BP.question("species", URL, "t", "x")).to_lower().contains("wikidot"))
-	ok("several", BP.answer("species", "{\"several\": [\"Hill Brindle\", {\"name\": \"Moor Brindle\"}]}").several == ["Hill Brindle", "Moor Brindle"])
+	ok("several", BP.answer("species", "{\"several\": [\"Hill Brindle\", {\"name\": \"Moor Brindle\"}]}").several.map(func(x): return [x.kind, x.name]) == [["species", "Hill Brindle"], ["species", "Moor Brindle"]])
+	var all: Array = BP.answer("feats", JSON.stringify({"several": [{"kind": "race", "name": "Hill Brindle"}, {"kind": "Subclass", "name": "Oath of the Lantern", "class": "paladin"}, {"kind": "background", "name": "Kettle Mender"}, {"kind": "feat", "name": "Long Reach"}, {"kind": "feat", "name": "long reach"}, {"name": "Odd One"}, {"kind": "race", "name": " "}]})).several
+	ok("everything the page has, each once, with its kind and a subclass's class", all.map(func(x): return [x.kind, x.name, x["class"]]) == [["species", "Hill Brindle", ""], ["subclasses", "Oath of the Lantern", "Paladin"], ["backgrounds", "Kettle Mender", ""], ["feats", "Long Reach", ""], ["feats", "Odd One", ""]], all)
 	ok("none", BP.answer("species", "Sorry! {\"none\": \"a shop\"}").none == "a shop")
 	ok("words around it", BP.answer("species", "Here:\n```json\n%s\n```" % JSON.stringify(kin)).draft.name == "Brindlefolk" and BP.answer("species", "no idea").is_empty())
 	d = BP.clean("species", {"name": "B", "traits": [{"name": "Brave", "text": "Nothing scares you for long, since you roll twice against anything."}, {"name": "Loud", "text": "You shout."}]})
@@ -180,7 +182,7 @@ func _initialize() -> void:
 	BP.reworded(d, [0], "{\"Brave\": \"Nothing scares you for long, since you roll twice against anything.\"}", PAGE)
 	ok("copied again: no words, and the sheet says to look in the book", d.traits[0].text == "" and BP._part(d.traits[0], "B", "species", d).text == BP.NO_WORDS)
 	var long := "\n".join(range(3000).map(func(i): return "line %d of a long page" % i)) + "\n## Moor Brindle\nthe one"
-	ok("a long page: from the one asked for", BP.cut(long, "Moor Brindle").begins_with("## Moor Brindle") and BP.cut(long).length() == BP.BUDGET, BP.cut(long, "Moor Brindle").substr(0, 60))
+	ok("a long page: from the one asked for", BP.cut(long, "Moor Brindle").begins_with("## Moor Brindle") and BP.cut(long).length() <= BP.BUDGET and BP.cut(long).ends_with("only its headings:]\n## Moor Brindle"), BP.cut(long, "Moor Brindle").substr(0, 60))
 	# The wizard's change in a character's chat goes in the book, once said Yes to.
 	var r2 := SpeciesOp.build(again(Maker.make({"class": "Rogue", "year": "2014"})), {"op": "species", "name": "Mudfolk", "source_url": URL, "size": "Small", "speed": 30, "up": {"con": 2}, "languages": ["Terran"], "traits": [{"name": "Muddy", "text": "You like mud."}]}, {URL: PAGE})
 	SpeciesOp.keep(r2)

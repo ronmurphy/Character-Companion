@@ -666,7 +666,8 @@ func _drop_win() -> void:
 	_win = null
 
 # The same window again (a choice in it changed) stays where it was scrolled to.
-func _window(title: String, kids: Array) -> void:
+# foot: buttons that stay under a long list, in sight.
+func _window(title: String, kids: Array, foot: Control = null) -> void:
 	var at := 0
 	if is_instance_valid(_win) and _win.get_meta("title", "") == title:
 		at = (_win.get_meta("sc") as ScrollContainer).scroll_vertical
@@ -696,7 +697,7 @@ func _window(title: String, kids: Array) -> void:
 	var x := K.P({"fill": Color(t.text2, 0.12), "radius": 16}, K.icon("close", t.text2, 14), [9, 9, 9, 9])
 	x.set_meta("say", "Close")
 	K.on_tap(x, _close_win)
-	var card := K.P(t.sheet, K.VB(12, [K.HB(8, [K.expand(K.L(title, t.fh, 21, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})), K.center_v(x)]), sc]), [18, 16, 18, 18])
+	var card := K.P(t.sheet, K.VB(12, [K.HB(8, [K.expand(K.L(title, t.fh, 21, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})), K.center_v(x)]), sc] + ([_in(foot)] if foot != null else [])), [18, 16, 18, 18])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	var holder := MarginContainer.new()
 	holder.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -712,7 +713,7 @@ func _window(title: String, kids: Array) -> void:
 	# As tall as what's in it, up to most of the screen, or what the keyboard leaves of it.
 	var fit_ := func():
 		if is_instance_valid(sc) and is_instance_valid(body):
-			var room := minf(size.y * 0.72, size.y - K.keyboard(self) - 130 * K.S)
+			var room := minf(size.y * 0.72, size.y - K.keyboard(self) - 130 * K.S) - (foot.get_combined_minimum_size().y if is_instance_valid(foot) else 0.0)
 			sc.custom_minimum_size.y = minf(body.get_combined_minimum_size().y, maxf(room, 90 * K.S))
 	dim.set_meta("fit", fit_)
 	body.minimum_size_changed.connect(fit_)
