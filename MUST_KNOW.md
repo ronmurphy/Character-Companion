@@ -2,8 +2,10 @@
 
 Read this first if you're new to the code, person or AI. It covers what the app is, the rules
 that must never be broken, how it's built, how the dice work, and the traps we've already fallen
-into. Written 2026-12-12, brought up to date on 2026-12-17 for the code at commit `6a0e4b0` (Build
-2026-12-17 19:27). Where it and the code disagree, the code is right: fix this file.
+into. Written 2026-12-12 and added to as the code changes, last on 2026-12-21 at commit `0e482d8`
+(Build 2026-12-21 22:52). Where it and the code disagree, the code is right: fix this file.
+
+**Taking over the work?** Section 14 is the handover: what's next, and what to know before starting.
 
 "The owner" below means the project's owner, who decides what gets built and how it looks.
 Code comments call them "the user" and quote their words with a date. Keep that habit.
@@ -47,7 +49,7 @@ using it. Reliability matters more than new features: a bad night can lose the t
   which redistributes paid content. A character imported from D&D Beyond brings text from the
   player's own books; that text stays in the player's files and is never bundled or committed.
 - **Clean room:** no D&D Beyond code, art, layout or branding. No other app's or game's art, code,
-  models or sounds either. Ideas are fine. Example: the 3D dice will be our own code and meshes,
+  models or sounds either. Ideas are fine. Example: the 3D dice are our own code and meshes,
   because the dice project we looked at is GPL.
 - **Our own art and sounds:** the monster tokens and portraits in `art/` were made for this app.
   The sounds in `sounds/` were rendered with earshot (MIT), and what it renders is ours.
@@ -800,21 +802,77 @@ the code is right: fix both.
 
 ---
 
-## 14. What's next (as of 2026-12-17)
+## 14. What's next (as of 2026-12-21)
 
-The owner picks the order, one or two at a time, pictures first. Built since the last list: enemy
-names, the intro tour, the hatched risk areas, the party split, the DM's rail, Explore's fog.
+### The handover: our own character creator
 
-**Saturday 2026-12-19** picks up what waited for the freeze (section 3, the week's rhythm):
+**The owner's next big project,** ahead of furniture on maps and the one-shot (both in the to-do
+list). The first thing the players asked on the first night was "how do I make a char?", and several
+don't want to pay for D&D Beyond. Its import stays, but nobody should need it. No game on Friday
+2026-12-25, so there's no freeze that week. Nothing of the creator is drawn or built yet.
 
-- **Rules the app never had:** Sneak Attack, Evasion, Monk's Martial Arts, a Champion's Improved
-  Critical, and the like (class features that change a number).
-- **Rider damage sent by type:** a rider's dice (Hex, Hunter's Mark, Flame Tongue) are added to the
-  attack's damage and go in its type, so resistance to just one of the two types is wrong.
-- **2014 monsters' riders:** the save-for-half poison and the condition DCs the data lacks.
-- **A game clock for the DM** (the owner's pick A): the day and time on the DM's bar, a round adding
-  six seconds, so effects end on time between fights and Revivify's minute is checked.
-- **Spell materials** (the owner's pick C): a DM setting for costly materials, with gems in the loot.
+**If you're the owner's new chat:** you lead the development now. Read this file, then "Our own
+character creator" in `../TASKLIST.md`, then the project's journal. You commit straight to
+`friday-prep` and push, once `tests/all.sh` exits 0 (the pull requests in AGENTS.md are for
+everyone else). Another agent compares the app with the SRD every night, so stay on the creator.
 
-**After that:** 3D dice, time of day and weather, picture handouts, more spell effects, and a way to
-play over the internet (today: the Wi-Fi, or a typed address or Tailscale name).
+**The order:**
+
+1. **Pictures of 3 or 4 designs,** with your pick, before any screen is built. They're for someone
+   new to D&D, on a phone. The owner picks or combines them.
+2. **The data:** species and backgrounds for both years, and each class's level 1 choices. A tool in
+   `tools/` writes the JSON, and a check compares it with the SRD's text.
+3. **The maker,** in `core/` with no screen: choices in, a character out. Its check makes the four
+   level 5 examples: a Human Wizard (Evocation), a Half-Orc Barbarian (Berserker), a Tiefling
+   Warlock (Fiend) and a Halfling Rogue (Thief). They then become "Try the sample".
+4. **The screens.** "Make a character" comes first in Add a character (`ui/roster.gd show_add`) and
+   on the empty list. The tour's "add" step (`ui/tour.gd`) names only D&D Beyond, so change it too.
+
+**What's there to build on:**
+
+| What | Where |
+|---|---|
+| 12 classes, levels 1 to 20, one subclass each, both years; feats (1 for 2014, 17 for 2024) | `data/srd_classes.json`. `levels[0]` is null, so a level is its own index |
+| Going up a level: hit points, slots, features, a feat | `core/level_up.gd` (`plan`, `apply`, `undo`) |
+| Spells by class, and how many | `core/spell_list.gd`, `ui/spell_add.gd` |
+| Weapons, armour and gear | `core/srd_items.gd` |
+| Every number on the sheet | `core/engine.gd` |
+| A whole character made from plain values: the shape to copy | `core/import_pdf.gd` `convert`, `_mod` |
+
+**What's missing:** species and backgrounds; a class's skills, saves, proficiencies and starting
+gear; the choices inside a feature (a fighting style is only text today); making the ability scores;
+the screens.
+
+**Know before you start** (checked 2026-12-21):
+
+- **The engine reads bonuses from `modifiers`,** which D&D Beyond's import brings. A made character
+  has none until the maker writes them: species traits, proficiencies, saves, Unarmored Defense.
+- **The 2014 free rules don't say how to make ability scores.** The 2024 ones do: the standard
+  array, 4d6 dropping the lowest, and 27 points. Use that text for both years.
+- **What the free rules hold.** 2014: nine races, and one background (Acolyte) with "Customizing a
+  Background". 2024: nine species, and four backgrounds (Acolyte, Criminal, Sage, Soldier). Anything
+  else a player types in from their own book, and it stays in their files (section 2).
+- **2014 subclasses don't all start at level 3:** Cleric, Sorcerer and Warlock choose at 1, Druid
+  and Wizard at 2. In 2024 everyone chooses at 3.
+- **Some class features aren't in the code yet:** Sneak Attack, Evasion, Improved Critical, Brutal
+  Critical and the Monk's Martial Arts die. The example Rogue needs Sneak Attack. A missing SRD rule
+  may go in on any day, freeze or not.
+- **The SRD's text** is outside this repo, in `~/.local/share/dndabove-work/srd`. The 5.1 file has
+  tabs and odd spaces between its words: turn every run of white space into one space before you
+  search it, or you'll wrongly find nothing.
+
+### Still open
+
+- **Not tried on real devices:** the three fixes in Build 2026-12-21 22:52 (one creature a square,
+  an enemy's HP only in the DM's History, a beaten enemy off the map still giving XP and loot), and
+  what "Still to try" at the top of the to-do list names.
+- **Fixed after that build, so it goes out with the next one:** when one attack earned two dice skins,
+  the second's card and History line never came (`ui/dice_hand.gd then`).
+- **Not reproduced from the game of 2026-12-18:** Shield of Faith staying after a failed save, and
+  two bonus actions in one turn.
+- **After the creator:** furniture and objects on maps, with a fire that brings its light; then the
+  one-shot made from the wand's map. Pictures first for both.
+- **Waiting since last week:** the DM's game clock, a rider's damage sent by its own type, 2014
+  monsters' riders, and costly spell materials. Check the code before starting one.
+
+The to-do list has the rest.
