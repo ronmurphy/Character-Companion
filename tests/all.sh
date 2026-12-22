@@ -122,6 +122,7 @@ CMD[steer]="$G -s res://tests/steer_check.gd"
 CMD[make_quick]="$G -s res://tests/make_quick_check.gd"
 CMD[made_sheet]="$G -s res://tests/made_sheet_check.gd"
 CMD[srd_fixes2]="$G -s res://tests/srd_fixes2_check.gd"
+CMD[sneak_innate]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/sneak_innate_check.gd"
 CMD[srd_druid]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_druid_check.gd"
 CMD[srd_saves]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_saves_check.gd"
 CMD[srd_casts]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_casts_check.gd"
@@ -202,6 +203,11 @@ for k in $(printf '%s\n' "${pick[@]}" | sort); do
 	read -r r secs < "$TMP/$k.result"
 	summary=$(grep -E "passed|[0-9]+ failed" "$TMP/$k.log" | tail -1)
 	[ -z "$summary" ] && summary="$(grep -c '^PASS' "$TMP/$k.log") passed"
+	# A script error ends the function it's in: the checks after it never run, and "0 failed" is no pass.
+	# (bench_hook hands the app a broken script on purpose.)
+	if [ "$r" = 0 ] && [ "$k" != bench_hook ] && grep -q "^SCRIPT ERROR" "$TMP/$k.log"; then
+		r="0, but a script error"
+	fi
 	if [ "$r" = 0 ]; then
 		printf "ok    %-11s %3ss  %s\n" "$k" "$secs" "$summary"
 	else

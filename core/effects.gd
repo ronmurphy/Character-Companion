@@ -16,12 +16,16 @@ const Edition := preload("res://core/edition.gd")
 #   resist: damage types halved · adv: [[kind, ability]] (kind "attack", "check", "save")
 #   melee_bonus: "rage" (by barbarian level) · uses: the tracker spent when it's switched on
 #   ends_conc: switching it on ends concentration · against: what attacks against you get
+#   rounds: how long it lasts in a fight (prune; Rage has its own clock, below)
 #   text: one line for the Status sheet · icon: the chip's glyph
 const TOGGLES := {
 	"Rage": {"resist": ["Bludgeoning", "Piercing", "Slashing"], "adv": [["check", "str"], ["save", "str"]], "melee_bonus": "rage", "uses": "Rage", "ends_conc": true, "icon": "rage",
 		"text": "Resistance to bludgeoning, piercing and slashing damage; advantage on Strength checks and saves; +%d damage with Strength melee attacks. No spells or concentration. Lasts 1 minute."},
 	"Reckless Attack": {"adv": [["attack", "str"]], "icon": "effect", "against": "advantage",
 		"text": "Advantage on Strength melee attacks this turn; attacks against you have advantage until your next turn."},
+	# 2024's Sorcerer (SRD 5.2): the DC and the advantage are core/engine.gd's (sorcerer_spell).
+	"Innate Sorcery": {"uses": "Innate Sorcery", "rounds": 10, "icon": "effect",
+		"text": "Your Sorcerer spells: +1 to their save DC, and advantage on their attack rolls. Lasts 1 minute: in a fight the app ends it after 10 rounds; outside one, switch it off yourself."},
 }
 # Passives: if … then … by themselves. once: "long" (once per long rest).
 const PASSIVES := {
@@ -86,8 +90,9 @@ static func is_on(ch: Dictionary, name: String) -> bool:
 	return name in active(ch)
 
 # Switch one on or off. Returns what the player should hear ("" if nothing): no uses left, the
-# concentration it ended.
-static func set_on(ch: Dictionary, name: String, on: bool) -> String:
+# concentration it ended. fight_id, round: the fight it's switched on in ("" none), for one that lasts
+# some rounds (prune).
+static func set_on(ch: Dictionary, name: String, on: bool, fight_id := "", round := -1) -> String:
 	var list := active(ch).filter(func(x): return x != name)
 	var said := ""
 	if name == "Rage" and on != is_on(ch, "Rage"):
@@ -103,6 +108,11 @@ static func set_on(ch: Dictionary, name: String, on: bool) -> String:
 			for r in U.ag(ch, "resources"):
 				if str(r.get("name", "")) == str(e.uses) and U.num(r.get("max")) > 0:
 					if int(U.num(r.get("used"))) >= int(U.num(r.max)):
+						var pts := incarnate(ch) if name == "Innate Sorcery" else {}
+						if int(pts.get("max", 0)) - int(pts.get("used", 0)) >= INCARNATE_COST:
+							load("res://core/play.gd").set_used(ch, str(pts.key), int(pts.used) + INCARNATE_COST)
+							said = "It took %d sorcery points: none of its uses were left." % INCARNATE_COST
+							break
 						return "No %s left: a long rest brings them back." % str(e.uses).to_lower()
 					r["used"] = int(U.num(r.get("used"))) + 1
 		if e.get("ends_conc", false) and str(U.orv(_state(ch).get("concentration"), "")) != "":
@@ -110,7 +120,71 @@ static func set_on(ch: Dictionary, name: String, on: bool) -> String:
 			_state(ch)["concentration"] = ""
 		list.append(name)
 	_state(ch)["effects"] = list
+	if TOGGLES.get(name, {}).has("rounds"):
+		var at: Dictionary = _state(ch).get("fxAt") if _state(ch).get("fxAt") is Dictionary else {}
+		at.erase(name)
+		if on:
+			at[name] = {"fight": fight_id, "round": maxi(0, round)}
+		_state(ch)["fxAt"] = at
 	return said
+
+# Sorcery Incarnate (SRD 5.2, Sorcerer 7): "If you have no uses of Innate Sorcery left, you can use it if
+# you spend 2 Sorcery Points". The Sorcery Points tracker, {} for one who can't.
+const INCARNATE_COST := 2
+static func incarnate(ch: Dictionary) -> Dictionary:
+	if not Edition.is_2024(ch) or not (class_level(ch, "Sorcerer") >= 7 or has_feature(ch, "Sorcery Incarnate")):
+		return {}
+	return load("res://core/bonus.gd").sorcery(ch)
+
+# What lasted its rounds and is over now (Innate Sorcery's minute): off, their names returned. One
+# switched on before the fight joins it, its rounds counted from now; one from a fight that's gone
+# is over. my_turn: at the start of this player's turn, when its last round is up; else a round later,
+# for a device that missed it. Outside a fight nothing ends by itself (a table that keeps no fight in
+# the app takes far longer than a minute over ten rounds).
+static func prune(ch: Dictionary, fight_id: String, round: int, my_turn := false) -> Array:
+	var at = _state(ch).get("fxAt")
+	if not (at is Dictionary) or fight_id == "" or round < 0:
+		return []
+	var gone := []
+	for n in at.keys():
+		var c = at[n]
+		if not (c is Dictionary) or not is_on(ch, n):
+			at.erase(n)
+			continue
+		if str(c.get("fight", "")) == "":
+			at[n] = {"fight": fight_id, "round": round}
+			continue
+		var lasts := int(TOGGLES.get(n, {}).get("rounds", 0)) + (0 if my_turn else 1)
+		if str(c.fight) != fight_id or round - int(U.num(c.get("round"))) >= lasts:
+			gone.append(n)
+	for n in gone:
+		set_on(ch, n, false)
+	return gone
+
+# A Sorcerer spell, for Innate Sorcery: one from the class, or from a feature of the class or its
+# subclass (SRD 5.2: always prepared ones "otherwise count as Sorcerer spells for you"); not a feat's,
+# a species' or an item's. One with no source written: a Sorcerer's with no other casting class.
+static func sorcerer_spell(ch: Dictionary, sp: Dictionary) -> bool:
+	var src := str(sp.get("source", "")) if sp.get("source") != null else ""
+	if sp.get("item") is Dictionary or src == "item":
+		return false
+	var casters := []
+	var sub := ""
+	for c in U.ag(ch, "classes"):
+		if str(c.get("name", "")) == "Sorcerer":
+			sub = str(c.get("subclass", "")) if c.get("subclass") != null else ""
+		if c.get("spellcasting") is Dictionary:
+			casters.append(str(c.get("name", "")))
+	if src == "":
+		return casters == ["Sorcerer"]
+	if src == "Sorcerer" or (sub != "" and src == sub):
+		return true
+	for f in U.ag(ch, "features"):
+		if str(f.get("name", "")) == src and str(f.get("kind", "")) in ["class", "option"]:
+			var from := str(f.get("source", ""))
+			if from.begins_with("Sorcerer") or (sub != "" and from.begins_with(sub)):
+				return true
+	return false
 
 # Why this character can't cast a spell now, or "": raging (both years: "you can't cast them or
 # concentrate on them while raging", 2014; "you can't cast spells", 2024). Duet's night list,

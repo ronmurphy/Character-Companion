@@ -136,6 +136,8 @@ func rebuild() -> void:
 		_scroll_keep[tab] = scroll.scroll_vertical
 	t = Themes.get_theme(str(U.dg(ch, "display").get("theme", "obsidian")))
 	_item_spells_sweep()
+	if Effects.prune(ch, _fight_id(), _fight_round()).size():  # its minute ran out while this device was away
+		_changed_quiet()
 	s = Rules.compute(ch)
 	# Keep the background (the costliest part) unless the theme changed, and a picture's download
 	# from D&D Beyond under way (_picture_from_ddb).
@@ -477,14 +479,26 @@ func _status_set(what: String, val, quiet := false) -> void:
 					_toast("Rage", "Your Rage ends: you're %s." % what.substr(5).to_lower(), "")
 				shape_said = _shape_ended_line()  # Wild Shape ends with it (2014 Unconscious, 2024 Incapacitated)
 			elif what.begins_with("fx:"):
-				var said := Effects.set_on(ch, what.substr(3), val)
+				var said := _fx_switch(what.substr(3), val)
 				if said != "" and not quiet:
 					_toast(what.substr(3), said, "")
+				return
 	_status_saved()
 	if ended != "" and not quiet:
 		_toast(what.substr(5), "%s ends: you can't keep concentrating while %s.%s" % [ended, what.substr(5).to_lower(), (" " + shape_said) if shape_said != "" else ""], "")
 	elif shape_said != "" and not quiet:
 		_toast("Wild Shape", shape_said, "")
+
+# The switches that take the bonus action in a fight: their through_turn words (ui/turn_ui.gd).
+const FX_TURN := {"Rage": "rage", "Innate Sorcery": "innate"}
+
+# A switch of core/effects.gd on or off, free (_status_set, the Status card), and the sheet made again:
+# its numbers follow (Rage's damage, Innate Sorcery's DC; outside a fight Rage's +2 waited for the next
+# rebuild, found 2026-12-22). What the player should hear, "" for nothing.
+func _fx_switch(n: String, to: bool) -> String:
+	var said := Effects.set_on(ch, n, to, _fight_id(), _fight_round())
+	_changed()
+	return said
 
 func _status_saved() -> void:
 	_changed_quiet()
@@ -588,18 +602,24 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 		v.add_child(K.L("ABILITIES IN PLAY", t.fb, 11, t.text2))
 		# In a fight, Rage on goes through the turn (the bonus action; ui/turn_ui.gd through_turn, the UI
 		# audit #9); a hold just switches it (a fix-up). Reckless Attack takes no action.
+		var fx_go := func(n: String, to: bool):
+			var said := _fx_switch(n, to)
+			await _status_stays(v)  # the sheet was made again, which closed it
+			if said != "":
+				_toast(n, said, "")
 		var fx_tap := func(n: String):
 			var to := not Effects.is_on(ch, n)
-			if n == "Rage" and _through_turn("rage", "", to):
+			if FX_TURN.has(n) and _through_turn(str(FX_TURN[n]), "", to):
 				_status_stays(v)
 				return
-			again.call("fx:" + n, to)
+			fx_go.call(n, to)
 		v.add_child(_chip_flow(fx.map(func(n):
 			var tg := _toggle(n, Effects.is_on(ch, n), FX_COL, fx_tap.bind(n), str(Effects.TOGGLES[n].get("icon", "effect")))
-			if n == "Rage":
-				K.on_hold(tg, _just_switch.bind(n, func(): again.call("fx:" + n, not Effects.is_on(ch, n))))
+			if FX_TURN.has(n):
+				K.on_hold(tg, _just_switch.bind(n, func(): fx_go.call(n, not Effects.is_on(ch, n))))
 			return tg)))
-		v.add_child(_small("While on, the app counts it: resistances when the DM's damage comes, advantage on rolls, extra damage. In a fight, Rage from here uses your bonus action, as the strip does (hold it to just switch it). A rest ends it."))
+		var turned := fx.filter(func(n): return FX_TURN.has(n))
+		v.add_child(_small("While on, the app counts it: resistances when the DM's damage comes, advantage on rolls, extra damage, a higher save DC." + ((" In a fight, %s from here uses your bonus action, as the strip does (hold it to just switch it)." % " or ".join(turned)) if turned.size() else "") + " A rest ends it."))
 	# Items in play (core/item_play.gd; the user's pick A, 2026-12-13): the items this character can
 	# switch on, and the potions drunk that still last.
 	var sws := ItemPlay.switches(ch)
@@ -1593,10 +1613,19 @@ func _chips() -> Control:
 		var cst: Dictionary = s.casting[0]
 		var am: int = s.abilities[cst.ability].mod
 		var ab: String = Rules.SHORT[cst.ability]
-		chips.append(["SPELL DC", str(cst.dc), "Spell save DC (%s)" % cst.className,
-			[{"label": "Base", "value": 8, "plain": true}, {"label": "Proficiency", "value": s.profBonus}, {"label": ab + " modifier", "value": am}]])
-		chips.append(["SPELL", U.signed(cst.attack), "Spell attack (%s)" % cst.className,
-			[{"label": "Proficiency", "value": s.profBonus}, {"label": ab + " modifier", "value": am}]])
+		var innate := int(cst.has("advFrom"))  # Innate Sorcery on (core/engine.gd)
+		var dc_parts := [{"label": "Base", "value": 8, "plain": true}, {"label": "Proficiency", "value": s.profBonus}, {"label": ab + " modifier", "value": am}]
+		if innate:
+			dc_parts.append({"label": "Innate Sorcery", "value": 1})
+		var dc_more: int = int(cst.dc) - 8 - int(s.profBonus) - am - innate  # a Wand of the War Mage and the like
+		if dc_more != 0:
+			dc_parts.append({"label": "Items and features", "value": dc_more})
+		var atk_parts := [{"label": "Proficiency", "value": s.profBonus}, {"label": ab + " modifier", "value": am}]
+		var atk_more: int = int(cst.attack) - int(s.profBonus) - am
+		if atk_more != 0:
+			atk_parts.append({"label": "Items and features", "value": atk_more})
+		chips.append(["SPELL DC", str(cst.dc), "Spell save DC (%s)" % cst.className, dc_parts])
+		chips.append(["SPELL", U.signed(cst.attack), "Spell attack (%s)" % cst.className, atk_parts])
 	var row := K.HB(6)
 	for c in chips:
 		var pc := K.P(t.chip, K.VB(0, [K.L(c[0], t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER), K.L(c[1], t.fn, 21, t.text, HORIZONTAL_ALIGNMENT_CENTER)]), [2, 7, 2, 7])
@@ -1606,7 +1635,7 @@ func _chips() -> Control:
 		# tied to no spell (no slot, no damage, nothing sent), rarely the right tap: now its tap shows
 		# the breakdown too, with that roll as a button in it, for a spell the app doesn't know (the
 		# UI audit's odd controls, 2026-12-20: mockups/shots/app/ui-audit-odd-controls.jpg, row 5).
-		var more := [["Roll a spell attack anyway", _roll_check.bind("Spell attack", int(s.casting[0].attack), "attack")]] if c[0] == "SPELL" else []
+		var more := [["Roll a spell attack anyway", _roll_check.bind("Spell attack", int(s.casting[0].attack), "attack", "", {"adv": s.casting[0].get("advFrom", [])})]] if c[0] == "SPELL" else []
 		var show := _breakdown.bind(c[2], c[1], c[3], more)
 		match c[0]:
 			"INIT": K.on_tap(pc, _roll_check.bind("Initiative", int(s.initiative.total), "init", "dex", {"adv": s.initiative.get("advFrom", [])}))  # Feral Instinct, Alert…: as the turn order's call rolls it
@@ -1930,13 +1959,14 @@ func _roll_attack(a: Dictionary) -> void:
 	_turn_used("attack", a)
 	_loading_used(a)
 	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "auto": h[2] != 20 and h[2] != 1 and _target_fx(a).get("crit", false) == true,
-		"miss": h[2] == 1, "ms": Time.get_ticks_msec(), "turn": _my_turn_key(),
+		"miss": h[2] == 1, "ms": Time.get_ticks_msec(), "turn": _my_turn_key(), "mode": str(h[4]) if h.size() > 4 else "?",
 		"rolls": _hit_rolls(h)}
 	_toast("%s to hit%s" % [a.name, at], h[3] + [[h[0], hit_col()]] + am, [[str(h[1]), hit_col()]])
 	if h[2] == 1:
 		_nat1_said(str(a.name), h)  # its damage won't be sent: the miss is its line
 
-# d20 + bonus for an attack: ["To hit: d20 (14) + 5 = 19  natural 20!", 19, the d20, lines before it].
+# d20 + bonus for an attack: ["To hit: d20 (14) + 5 = 19  natural 20!", 19, the d20, lines before it,
+# its mode ("adv", "dis" or "")].
 # Advantage or disadvantage (conditions, or the one set for the next roll) rolls two d20s;
 # the line before says both numbers and why.
 func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
@@ -1954,13 +1984,16 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	if str(a.get("kind", "spell")) == "spell":
 		fx = fx.duplicate()
 		fx["spell"] = true  # (a dice skin's feat: core/dice_feats.gd)
+	if a.get("advFrom") is Array:  # Innate Sorcery, on a Sorcerer spell (core/engine.gd)
+		fx = fx.duplicate()
+		fx["adv"] = (fx.get("adv", []) as Array) + a.advFrom
 	var r: Array = await _d20("attack", _reckless_ab(a), bonus, title, "", fx)
 	if r.is_empty():
 		return []
 	_help_spent(fx.get("help", {}))
 	if unasked:
 		(r[3] as Array).append(["Reckless Attack: off this turn (not kept on the turn bar)", t.text2])
-	return ["To hit: " + r[0], r[1], r[2], r[3]]
+	return ["To hit: " + r[0], r[1], r[2], r[3], r[4]]
 
 # Allies' Help on my next check, {bys, name, id, kind} or {}: in a fight, on my entry; a skill's
 # Help counts for that skill's check only, which its title starts with ("Athletics check",
@@ -2099,10 +2132,13 @@ func _thrown_far(a: Dictionary) -> bool:
 
 # A spell's attack as _target_fx reads it: ranged unless it's Touch (or Self).
 static func _spell_aim(sp: Dictionary) -> Dictionary:
-	return {"kind": "spell", "name": str(sp.get("name", "")), "ranged": TargetPick.spell_reach(sp) > 5}
+	var out := {"kind": "spell", "name": str(sp.get("name", "")), "ranged": TargetPick.spell_reach(sp) > 5}
+	if sp.get("computed") is Dictionary and sp.computed.has("advFrom"):
+		out["advFrom"] = sp.computed.advFrom
+	return out
 
 # A d20 roll: [text "d20 (14) + 5 = 19", total, the d20 that counts, lines [[text, Color]...]
-# to show before it (advantage, disadvantage, exhaustion, an automatic fail)].
+# to show before it (advantage, disadvantage, exhaustion, an automatic fail), its mode].
 # With real dice (Settings → Dice), the number pad asks what the d20 showed (ui/roll_pad.gd);
 # advantage says to roll two and keep the higher. [] when the player tapped away (no roll).
 # extra: "adv" or "dis" the roll's own (a skill's, core/grapple.gd athletics).
@@ -2177,7 +2213,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 			Sfx.natural_later(get_tree(), d)
 		else:
 			Sfx.natural(get_tree(), d)
-	return [txt, total, d, pre]
+	return [txt, total, d, pre, str(r.mode)]
 
 # A bard's die held here (core/play.gd inspired; Duet's SRD gaps, 2026-12-20, #8, the owner's design):
 # after an attack roll, ability check (initiative too) or save, "+ d8 Inspiration" before the roll goes
@@ -2280,7 +2316,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 	# DM's card still compares the roll with its AC).
 	var auto: bool = h[2] != 20 and _target_fx(a).get("crit", false) == true
 	var dm: Array = await _damage_roll(a, h[2] == 20 or auto)
-	var rr: Dictionary = await _rider_roll(a, h[2] == 20 or auto)
+	var rr: Dictionary = await _rider_roll(a, h[2] == 20 or auto, str(h[4]) if h.size() > 4 else "?")
 	# Divine Smite: at a table it waits for the DM's device to say it hit (_smite_verdict); the user's
 	# test, 2026-12-16: this one-tap attack never asked.
 	await _smite(a, h[2] == 20 or auto, true, rr)
@@ -2340,7 +2376,8 @@ func _roll_damage(a: Dictionary) -> void:
 	var lh := _last_hit
 	var recent := hit_goes_with(lh, str(a.name), Time.get_ticks_msec(), _my_turn_key())
 	var dm: Array = await _damage_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)))
-	var rr: Dictionary = await _rider_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)))
+	var rr: Dictionary = await _rider_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)),
+		"?" if not recent else ("miss" if lh.get("miss", false) else str(lh.get("mode", "?"))))
 	await _smite(a, recent and (lh.get("crit", false) or lh.get("auto", false)), recent and not lh.get("miss", false), rr)
 	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
 	if not (recent and lh.get("miss", false)):
@@ -2612,8 +2649,9 @@ func _pick_mark(spell: String, reach_ft: int) -> String:
 # creature: aiming at it, its dice go to the DM with the damage; at another, it says so; with no
 # target known (no table), "if it's your marked target". Then the magic weapon's own riders
 # (core/item_rules.gd RIDERS). {lines, add (sent to the DM), more (a mark's, only if), maybe (a
-# weapon's, on its own line with its "if …", not counted in the number on the right)}.
-func _rider_roll(a: Dictionary, crit: bool) -> Dictionary:
+# weapon's, on its own line with its "if …", not counted in the number on the right)}. A rogue's Sneak
+# Attack comes first (_sneak_roll); mode: the attack roll's (core/play.gd sneak_now), "miss" for none.
+func _rider_roll(a: Dictionary, crit: bool, mode := "?") -> Dictionary:
 	var out := {"lines": [], "add": 0, "more": 0, "maybe": 0}
 	# A spell attack (Eldritch Blast with Hex): only the spells that add to "an attack", not "a weapon
 	# attack": Hex (both years) and 2024's Hunter's Mark (Duet's classes check, 2026-12-17).
@@ -2622,6 +2660,7 @@ func _rider_roll(a: Dictionary, crit: bool) -> Dictionary:
 		return out
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	var aim: Dictionary = net.my_target() if net != null and net.role != "" else {}
+	await _sneak_roll(a, crit, mode, out, net, aim)
 	for rd in SrdSpells.riders_now(ch, _fight_id(), _fight_round()):
 		if spell_atk and not (str(rd.name) == "Hex" or (str(rd.name) == "Hunter's Mark" and Edition.of(ch) == "2024")):
 			continue
@@ -2686,6 +2725,51 @@ func _rider_roll(a: Dictionary, crit: bool) -> Dictionary:
 		if str(rd.get("note", "")) != "":
 			out.lines.append(["%s: %s" % [label, rd.note], t.text2])
 	return out
+
+# A rogue's Sneak Attack on this hit (core/play.gd sneak_now), into _rider_roll's out: its dice, doubled
+# on a critical hit, of the weapon's type, so sent with its damage; or one grey line saying why not.
+func _sneak_roll(a: Dictionary, crit: bool, mode: String, out: Dictionary, net, aim: Dictionary) -> void:
+	var n := Play.sneak_dice(ch)
+	if n <= 0 or mode == "miss" or not Play.sneak_weapon(a):
+		return
+	var turn := _any_turn_key(net)
+	var near = TargetPick.ally_by(get_tree(), str(aim.get("id", ""))) if not aim.is_empty() else null
+	var now: Dictionary = Play.sneak_now(mode, near, _sneak_used(turn, net))
+	if now.go == "":
+		out.lines.append(["No Sneak Attack: %s" % now.why, t.text2])
+		return
+	var r: Array = await _roll_text_real("%dd6" % (n * (2 if crit else 1)), "Sneak Attack (%s)" % a.name)
+	if r.is_empty():
+		return
+	var typ := _dmg_type(a)
+	var said := "Sneak Attack: %s%s" % [r[0], (" " + typ) if typ != "" else ""]
+	if now.go == "if":
+		out.lines.append([said + ", if " + str(now.why), t.text2])
+		out.maybe += int(r[1])
+		return
+	out.lines.append(["%s (%s)" % [said, now.why], t.accent])
+	out.add += int(r[1])
+	if turn != "":
+		_sneak = {"turn": turn, "from": "%s (%s)" % [str(a.name), str(U.dg(ch, "identity").get("name", ""))], "seen": _smite_seen(net)}
+
+# The Sneak Attack last sent with a hit: {turn, from, seen (the history's hit lines there were)}.
+var _sneak := {}
+
+# "fight/round/whose turn" of my fight, anyone's turn; "" with no fight or before its first turn.
+func _any_turn_key(net) -> String:
+	var f: Dictionary = net.my_fight() if net != null and net.role != "" else {}
+	return "%s/%d/%s" % [str(f.get("id", "")), int(f.round), str(f.get("cur", ""))] if int(f.get("round", 0)) > 0 else ""
+
+# Whether this turn's Sneak Attack is used: "" (no: none yet, or the DM's device says that attack missed,
+# or its hit was undone), "yes", or "ask" (it hasn't said yet).
+func _sneak_used(turn: String, net) -> String:
+	if turn == "" or str(_sneak.get("turn", "")) != turn:
+		return ""
+	for e in net.combat_log:
+		if e is Dictionary and str(e.get("k", "")) == "hit" and str(e.get("from", "")) == str(_sneak.from) and str(e.get("by_dev", "")) == net.device_id() \
+				and not (_sneak.seen as Array).has(str(e.get("id", ""))):
+			return "" if e.get("miss", false) or e.get("undone", false) else "yes"
+	return "ask"
 
 # Divine Smite after a hit with a melee weapon (2024: or an Unarmed Strike; core/play.gd smite_rules):
 # a chip for each slot level it can spend (2024: Free, once a long rest), your last pick first, and

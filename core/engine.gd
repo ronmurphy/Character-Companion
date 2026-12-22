@@ -442,11 +442,17 @@ static func compute(ch: Dictionary) -> Dictionary:
 			prof.languages.append(U.title(m.subType))
 
 	# Spellcasting (per ability)
+	# Innate Sorcery on (2024; core/effects.gd): a Sorcerer's spells have +1 to their DC and advantage on
+	# their attack rolls (advFrom, ui/sheet.gd _hit_roll).
+	var innate := Effects.is_on(ch, "Innate Sorcery")
 	var casting := []
 	for c in U.ag(ch, "classes"):
 		if c.get("spellcasting") is Dictionary:
 			var ab: String = c.spellcasting.ability
-			casting.append({"className": c.name, "ability": ab, "dc": _spell_dc(x, ab), "attack": _spell_atk(x, ab)})
+			var mine: bool = innate and str(c.name) == "Sorcerer"
+			casting.append({"className": c.name, "ability": ab, "dc": _spell_dc(x, ab) + int(mine), "attack": _spell_atk(x, ab)})
+			if mine:
+				casting[-1]["advFrom"] = ["Innate Sorcery"]
 	var default_ability: String = casting[0].ability if casting.size() > 0 else "cha"
 
 	var spells := []
@@ -484,6 +490,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var out: Dictionary = s.duplicate()
 		out["computed"] = {"ability": ab, "dc": _spell_dc(x, ab), "toHit": _spell_atk(x, ab) if U.truthy(s.get("attack")) else null,
 			"damage": dmg, "range": rng, "rangeText": range_text(rng), "rangeOnly": range_text(rng, false), "areaText": area_text(rng)}
+		if innate and Effects.sorcerer_spell(ch, s):
+			out.computed.dc += 1
+			out.computed["advFrom"] = ["Innate Sorcery"]
 		var isp = s.get("item")
 		if isp is Dictionary:  # cast from an item (core/item_spells.gd): its own save DC and attack bonus
 			if isp.get("dc") != null:
@@ -662,6 +671,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 				"parts": [{"label": "Proficiency", "value": pb}, {"label": SHORT[s.computed.ability] + " modifier", "value": x.am(s.computed.ability)}],
 				"proficient": true, "damage": s.computed.damage.text, "notes": s.computed.rangeText,
 				"ranged": str(s.get("attack", "")) == "ranged"})  # Fire Bolt: a ranged attack (an enemy within 5 ft: disadvantage)
+			if s.computed.has("advFrom"):
+				attacks[-1]["advFrom"] = s.computed.advFrom
 
 	# Wild Shape (core/play.gd take_shape): the beast's AC, speeds and attacks, 2014 and 2024 alike (its
 	# statistics replace yours, all but your mind; the review, 2026-12-09: the sheet kept the druid's).

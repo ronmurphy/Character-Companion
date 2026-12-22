@@ -308,7 +308,7 @@ func _run() -> void:
 	root.add_child(rsh)
 	await _frames()
 	var hr: Array = await rsh._hit_roll(5, "Greataxe", {"ab": "str"})
-	ok("not answered, a Strength attack: \"Reckless Attack: off this turn\"", hr.size() == 4 and (hr[3] as Array).any(func(x): return str(x[0]).begins_with("Reckless Attack: off")), hr)
+	ok("not answered, a Strength attack: \"Reckless Attack: off this turn\"", hr.size() >= 4 and (hr[3] as Array).any(func(x): return str(x[0]).begins_with("Reckless Attack: off")), hr)
 	rsh.queue_free()
 	await _frames()
 	# The app restarted (the turn here starts empty): mid-turn, Reckless switched on this turn stays

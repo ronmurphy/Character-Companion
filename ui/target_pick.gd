@@ -248,6 +248,36 @@ static func beside_count(tree: SceneTree) -> int:
 			n += 1
 	return n
 
+# Someone on my side within 5 ft of a target, for Sneak Attack (core/play.gd sneak_now): another player
+# or a steed, not incapacitated, not down, in my fight when I'm in one. Their name, "" for nobody, null
+# when it can't be told (either of us isn't on the table's map). A monster the DM plays as a friend
+# isn't seen as one.
+static func ally_by(tree: SceneTree, target_id: String):
+	var f := table_toks(tree)
+	if f.mine < 0 or target_id == "":
+		return null
+	var tg := {}
+	for tk in f.toks:
+		if tk is Dictionary and str(tk.get("id", "")) == target_id:
+			tg = tk
+	if tg.is_empty():
+		return null
+	var mates := _mates(tree, f.toks[f.mine])
+	var fight: Dictionary = f.net.my_fight() if f.net != null and f.net.has_method("my_fight") else {}
+	var Fight = load("res://core/fight.gd")
+	for i in f.toks.size():
+		var tk = f.toks[i]
+		if i == f.mine or not (tk is Dictionary) or _monster(tk) or gap(tk, tg) > 1 or (tk.has("hp") and int(tk.hp) <= 0):
+			continue
+		var steed: bool = tk.get("steed", false) == true
+		if (tk.has("of") and not steed) or (not steed and _left_out(mates, str(tk.get("id", "")))):
+			continue  # a summoned weapon is no creature; one who isn't in this fight isn't there
+		var conds: Array = Fight.entry(fight, str(tk.get("id", ""))).get("conds", [])
+		if conds.any(func(c): return (str(c.get("n", "")) if c is Dictionary else str(c)) in load("res://core/play.gd").INCAPACITATING):
+			continue
+		return str(tk.get("name", "an ally"))
+	return ""
+
 static func told(target_id: String, threat_id: String) -> void:
 	_told[target_id + "|" + threat_id] = true
 

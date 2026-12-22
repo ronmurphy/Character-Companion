@@ -332,6 +332,44 @@ static func smite_spend(ch: Dictionary, key: String) -> bool:
 			return true
 	return false
 
+# ---------- Sneak Attack (the rogue; both years' free rules) ----------
+# SRD 5.1 and 5.2: once per turn (anyone's: an opportunity attack on another's turn counts anew), extra
+# damage on a hit with a Finesse or a ranged weapon, of the weapon's type, with advantage on the roll,
+# or with another enemy of the target (2024: an ally of yours) within 5 ft of it, not incapacitated,
+# and no disadvantage on the roll. ui/sheet.gd _sneak_roll adds it to a hit.
+# How many d6: one at Rogue 1, one more at each odd level (10d6 at 19). 0: not a rogue.
+static func sneak_dice(ch: Dictionary) -> int:
+	return (Effects.class_level(ch, "Rogue") + 1) / 2
+
+# A weapon it works with (an attack of core/engine.gd's).
+static func sneak_weapon(a: Dictionary) -> bool:
+	return str(a.get("kind", "")) == "weapon" and (a.get("ranged", false) == true or str(a.get("notes", "")).contains("Finesse"))
+
+# Whether this hit gets it: {go: "yes", "if" (rolled, shown with its condition, not sent) or "" (no),
+# why: what gives it, the condition, or why not}.
+#   mode: the attack roll's "adv", "dis", "" (one d20: neither, or both, which cancel out) or "?" (not
+#     rolled in the app); near: an ally beside the target ("" none), null: can't be known (no table,
+#     nobody aimed at); used: "" (not yet this turn), "yes", or "ask" (the hit before isn't settled).
+static func sneak_now(mode: String, near, used: String) -> Dictionary:
+	if used == "yes":
+		return {"go": "", "why": "used this turn already"}
+	if mode == "dis":
+		return {"go": "", "why": "you had disadvantage"}
+	var out := {"go": "yes", "why": "advantage"}
+	if mode != "adv":
+		var ifs := ["you had advantage"] if mode == "?" else []
+		if near == null:
+			out = {"go": "if", "why": " or ".join(ifs + ["an ally is within 5 ft of it"])}
+		elif str(near) != "":
+			out.why = "%s is beside it" % near
+		elif ifs.size():
+			out = {"go": "if", "why": ifs[0]}
+		else:
+			return {"go": "", "why": "it needs advantage, or an ally within 5 ft of your target"}
+	if used == "ask":
+		out = {"go": "if", "why": "your hit before this one missed" + ("" if out.go == "yes" else ", and " + str(out.why))}
+	return out
+
 # "" (above 0 HP), "down" (rolling death saves), "stable" or "dead".
 static func death_state(ch: Dictionary) -> String:
 	if ch.is_empty() or int(Rules.compute(ch).hitPoints.current) > 0:
@@ -1710,7 +1748,7 @@ static func cantrip_swings(c: Dictionary) -> bool:
 	return false
 
 const FIGHT_CONDITIONS := ["Frightened", "Grappled", "Incapacitated", "Paralyzed", "Prone", "Restrained", "Stunned"]
-const FIGHT_EFFECTS := ["Rage", "Reckless Attack"]
+const FIGHT_EFFECTS := ["Rage", "Reckless Attack", "Innate Sorcery"]
 
 static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -> Dictionary:
 	var st := _state(ch)

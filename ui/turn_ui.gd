@@ -2424,6 +2424,9 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 			_bsel = {"n": mini(2, Bonus.pool_most(ch, e)) if str(e.kind) == "pool" else 1, "to": "" if not e.get("only_ally", false) else "?"}  # to: _tg_key
 			_bonus_step(e)
 			return
+	if str(e.kind) == "innate" and Effects.is_on(ch, str(e.name)):
+		_bonus_toast(str(e.name), "It's on already.")
+		return
 	if not e.ok and str(e.kind) != "rage":
 		no_left.call()
 		return
@@ -2448,6 +2451,18 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 				said = ("Raging." if Effects.heavy_armor(ch) != "" else "Raging: +%d melee damage, resistance to bludgeoning, piercing and slashing." % Effects.rage_bonus(ch)) + ((" " + r) if r != "" else "")
 				undo.rage = true
 				_bonus_mark("bonus", "Rage")
+		"innate":
+			var pts := Effects.incarnate(ch) if int(undo.n) == 0 else {}
+			var r := Effects.set_on(ch, str(e.name), true, str(net.fight.get("id", "")) if net.in_fight() else "", int(net.fight.get("round", 0)) if net.in_fight() else -1)
+			if r.begins_with("No "):
+				_bonus_toast(str(e.name), r)
+				return
+			if not pts.is_empty():
+				undo.key = str(pts.key)
+				undo.n = Effects.INCARNATE_COST
+			said = "For a minute your Sorcerer spells have +1 to their save DC and advantage on their attack rolls." + ((" " + r) if r != "" else "")
+			undo.fx = str(e.name)
+			_bonus_mark("bonus", str(e.name))
 		"heal":
 			Bonus.spend(ch, e)
 			var r: Array = await _heal_roll(str(e.roll), str(e.name))
@@ -2493,20 +2508,20 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 # row now, as the strip's Bonus ›, Use an object and potion chips do: the bonus action or the action
 # marked, and the turn lock says no when it isn't your turn. True when the turn took it (or said no);
 # false to do it on the sheet, free: no fight, not in it, ending one, or a switch that takes no action.
-#   what: "rage", "item" (id, on: what the tap does), "shape", "leave" (the shape), "potion" (id),
+#   what: "rage", "innate" (Innate Sorcery), "item" (id, on: what the tap does), "shape", "leave" (the shape), "potion" (id),
 #   "use" (id: Gear's Use one; false after the turn is marked too, for the sheet to spend it)
 func through_turn(what: String, id := "", on := true) -> bool:
 	if net == null or ch.is_empty() or not net.in_fight() or net.my_entry().is_empty():
 		return false
 	match what:
-		"rage":
+		"rage", "innate":
 			if not on:
 				return false  # ending it: no action
 			for e in _bonus_opts():
-				if str(e.kind) == "rage":
+				if str(e.kind) == what:
 					if _blocked("bonus"):
 						return true
-					_bonus_do(e, "Rage")
+					_bonus_do(e, "Rage" if what == "rage" else "Start")
 					return true
 		"item":
 			for w in ItemPlay.switches(ch):
@@ -3089,6 +3104,9 @@ func _bonus_undo() -> String:
 	if u.get("rage", false):
 		Effects.set_on(ch, "Rage", false)
 		back.append("Rage is off")
+	if str(u.get("fx", "")) != "":
+		Effects.set_on(ch, str(u.fx), false)
+		back.append("%s is off" % str(u.fx))
 	if u.has("rage_kept"):
 		# Keep raging not used after all: only what kept it before.
 		if str(u.rage_kept) == "":

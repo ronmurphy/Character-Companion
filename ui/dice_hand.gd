@@ -177,7 +177,9 @@ func rolling() -> bool:
 # each earning a skin): to connect() those are one, and the second was dropped. So each in its own.
 func then(fn: Callable) -> void:
 	if rolling():
-		tray.landed.connect(func(): fn.call(), CONNECT_ONE_SHOT)
+		tray.landed.connect(func():
+			if fn.is_valid():  # (a message of a sheet that's gone: the phone turned while they rolled)
+				fn.call(), CONNECT_ONE_SHOT)
 	else:
 		fn.call()
 

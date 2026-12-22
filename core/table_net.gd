@@ -4577,7 +4577,11 @@ func _buzz_turn() -> void:
 		var tt: int = load("res://core/item_play.gd").turn_temp(ch)
 		# Shield's +5 AC ends as your turn starts (core/item_play.gd turn_start).
 		var ended: Array = load("res://core/item_play.gd").turn_start(ch)
-		if (tt > 0 and load("res://core/play.gd").give_temp(ch, tt)) or ended.size():
+		# Innate Sorcery's minute is up (core/effects.gd prune).
+		var over: Array = Eff.prune(ch, str(fight.get("id", "")), int(fight.get("round", 0)), true)
+		if over.size():
+			say("buff", "%s ends: its minute is up." % " and ".join(over), 6.0)
+		if (tt > 0 and load("res://core/play.gd").give_temp(ch, tt)) or ended.size() or over.size():
 			_saved()
 			if is_inside_tree():
 				get_tree().call_group("cc_sheets", "outside_hit", 0)

@@ -8,7 +8,7 @@
 #   uses: {key, max, left} or {}, ok, turn ("bonus", or "action" for a 2014 potion), and by kind:
 #   heal (roll: yourself), pool (die, most: dice from a pool, you or another player), rage,
 #   move (Dash / Disengage / Hide / Dodge), spell (spell: its index), potion (item: its id, roll),
-#   give (die: Bardic Inspiration to another player), use (spend one use), mark (nothing to spend)}.
+#   innate (Innate Sorcery on), give (die: Bardic Inspiration to another player), use (spend one use), mark (nothing to spend)}.
 #   reach: feet, for one that can go to another player (Healing Light 60, a potion 5).
 extends RefCounted
 
@@ -23,7 +23,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 # The bonus actions the app knows how to do, by feature name (SRD 5.1 / 5.2 classes, plus the
 # Celestial warlock's Healing Light, the Friday table's).
 const KNOWN := ["Second Wind", "Rage", "Cunning Action", "Healing Light", "Bardic Inspiration",
-	"Flurry of Blows", "Patient Defense", "Step of the Wind"]
+	"Flurry of Blows", "Patient Defense", "Step of the Wind", "Innate Sorcery"]
 
 # Words in a feature's text that make it a bonus action ("As a bonus action, you can…").
 const SNIFF := "(?i)\\b(?:as a|use a|use your|take a|spend a) bonus action\\b"
@@ -287,6 +287,19 @@ static func _known(ch: Dictionary, computed: Dictionary, n: String, res: Diction
 			elif Effects.is_on(ch, "Rage"):
 				e.note = "Raging now"
 				e.ok = false
+			return e
+		"Innate Sorcery":
+			var e := _entry(n, "Features", "For a minute: +1 to your Sorcerer spells' save DC, advantage on their attack rolls", "innate", _uses(tr))
+			e.btns = ["Start"]
+			if Effects.is_on(ch, n):
+				e.note = "On now"
+				e.ok = false
+			elif not e.ok:
+				var pts := Effects.incarnate(ch)  # level 7: 2 sorcery points when no use is left
+				if not pts.is_empty():
+					var left := maxi(0, int(pts.max) - int(pts.used))
+					e.ok = left >= Effects.INCARNATE_COST
+					e.note = "No uses left: it takes %d sorcery points (%d left)" % [Effects.INCARNATE_COST, left]
 			return e
 		"Cunning Action":
 			var e := _entry(n, "Features", "Dash, Disengage or Hide", "move", {})
