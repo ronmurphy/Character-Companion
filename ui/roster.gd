@@ -351,7 +351,7 @@ func _gear_menu() -> void:
 	var tell_flip := func():
 		Hand.set_pref("dice_tells", "off" if tell else "on")
 		_gear_menu()
-	var dice3d := [["d20", "3D dice: %s" % ("on" if d3 else "off"), ("They roll on the screen for every roll the app makes, yours and the table's. A tap skips to the number. Tap to turn them off, on this device." if d3 else "Tap to see the app's dice roll on this device."), d3_flip]]
+	var dice3d := [["d20", "3D dice: %s" % ("on" if d3 else "off"), ("They roll on the screen for every roll the app makes, yours and the table's. A tap skips to the number. For monsters' rolls the DM picks, in the map's View menu. Tap to turn them off, on this device." if d3 else "Tap to see the app's dice roll on this device."), d3_flip]]
 	if d3:
 		dice3d.append(["star", "Dice tells: %s" % ("on" if tell else "off"), ("A die glows as it rolls when it may be a 20. Tap to turn the glow off." if tell else "Tap to have a die glow as it rolls when it may be a 20."), tell_flip])
 	for x in [["d20", "Dice: %s" % ("I roll real dice" if real else "the app rolls"), ("A number pad asks what your dice showed, for every roll. Tap for the app's dice." if real else "Tap if you roll your own dice: a number pad asks what they showed."), dice_flip]] + dice3d + [

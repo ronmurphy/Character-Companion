@@ -1049,15 +1049,24 @@ static func _escape_row(mv, tk: Dictionary) -> Control:
 	var line := K.L("Grappled by %s · escape: its Athletics or Acrobatics vs %s" % [str(e.get("who", "?")), vs], t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var go: Control = mv._chip(K.L("Escape ›", t.fb, 13, t.bg.fill2), func():
-		var x: Dictionary = HitCard.grapple_escape(net, str(tk.get("id", "")))
-		if x.is_empty():
-			return
 		var st := _state(mv, tk)
-		st.lines = [["%s tries to escape" % str(tk.get("name", "It")), 13, t.text2],
-			["%s: d20 (%d) %s = %d vs %d: %s" % [x.ab, int(x.d), ("+ %d" % int(x.b)) if int(x.b) >= 0 else ("− %d" % -int(x.b)), int(x.tot), int(x.vs), "free" if x.free else "still grappled"], 16, t.success if x.free else t.text]]
-		st.erase("send")
-		st.typing = -1
-		mv._show_token_bar(), true)
+		if st.get("rolling") != null and st.rolling.rolling():
+			return  # tapped again while its die rolls: one try
+		var d := randi_range(1, 20)
+		var hand := DiceHand.new()
+		hand.add(20, d)
+		_dice(mv, st, hand)
+		hand.then(func():
+			if not is_instance_valid(mv) or not mv.is_inside_tree():
+				return
+			var x: Dictionary = HitCard.grapple_escape(net, str(tk.get("id", "")), d)
+			if x.is_empty():
+				return
+			st.lines = [["%s tries to escape" % str(tk.get("name", "It")), 13, t.text2],
+				["%s: d20 (%d) %s = %d vs %d: %s" % [x.ab, int(x.d), ("+ %d" % int(x.b)) if int(x.b) >= 0 else ("− %d" % -int(x.b)), int(x.tot), int(x.vs), "free" if x.free else "still grappled"], 16, t.success if x.free else t.text]]
+			st.erase("send")
+			st.typing = -1
+			mv._show_token_bar()), true)
 	return K.HB(8, [line, K.center_v(go)])
 
 # Any save or check for the monster (the user, 2026-12-11: "this needs to be done for any monster
@@ -1111,10 +1120,11 @@ static func _check_chip(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 	K.on_tap(c, func(): _check_roll(mv, tk, state, what, b))
 	return c
 
-# The 3D dice of a monster's roll (ui/dice_hand.gd), over its card: on the DM's screen only, never sent.
-# The card says "Rolling…" till they lie still (_result), then what they showed.
+# The 3D dice of a monster's roll (ui/dice_hand.gd), over its card, when the DM picked them (the map's
+# View menu; else the answer is there at once): on the DM's screen only, never sent. The card says
+# "Rolling…" till they lie still (_result), then what they showed.
 static func _dice(mv, state: Dictionary, hand) -> void:
-	if not DiceHand.on() or not mv.is_inside_tree():
+	if not DiceHand.monsters() or not mv.is_inside_tree():
 		return
 	var at: Vector2 = mv.get_viewport_rect().get_center()
 	var card = mv.get("_card_node")

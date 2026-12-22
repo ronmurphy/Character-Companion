@@ -16,6 +16,7 @@ const TableNet := preload("res://core/table_net.gd")
 const Play := preload("res://core/play.gd")
 const DeathSaves := preload("res://ui/death_saves.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
+const DiceHand := preload("res://ui/dice_hand.gd")
 
 const SHOW_S := 4.0
 const REACT_S := 8.0
@@ -281,11 +282,45 @@ static func death_card(tree: SceneTree, t: Dictionary, e: Dictionary) -> void:
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	holder.add_child(card)
 
+# ---------- the DM: a monster's save or grapple in 3D dice, when the DM picked them ----------
+
+static var _breath := {}  # the monsters' d20s about to fly together: {hand, tids, who, what, then}
+
+# The monster's d20, rolled here: fn(d) once it lies still, or at once with the quick message (the
+# DM's pick: ui/dice_hand.gd monsters). An area spell's targets come one after the other: those of
+# one breath fly as one throw. No 20's or 1's moment: a save has none in the rules.
+static func _monster_d20(tree: SceneTree, tk: Dictionary, what: String, fn: Callable) -> void:
+	var d := randi_range(1, 20)
+	if not DiceHand.monsters():
+		fn.call(d)
+		return
+	if _breath.is_empty():
+		_breath = {"hand": DiceHand.new(), "tids": [], "who": str(tk.get("name", "It")), "what": what, "then": []}
+		tree.create_timer(0.12).timeout.connect(_breath_fly.bind(tree))
+	_breath.hand.add(20, d)
+	_breath.tids.append(str(tk.get("id", "")))
+	_breath.then.append(fn.bind(d))
+
+static func _breath_fly(tree: SceneTree) -> void:
+	var b := _breath
+	_breath = {}
+	var one: bool = b.tids.size() == 1
+	b.hand.fly_monster(tree, str(b.tids[0]) if one else "", "%s · %s" % [b.who if one else "%d monsters" % b.tids.size(), b.what])
+	b.hand.then(func():
+		for fn in b.then:
+			fn.call())
+
 # ---------- the DM: a player's reaction ----------
 
 # Stays up until the DM picks; several stack. Damage goes on the monster's token through
 # core/table_net.gd hurt_token, whatever screen is open.
-static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> void:
+# d20: its save, already rolled (3D dice: _monster_d20).
+static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0) -> void:
+	if d20 <= 0 and str(r.get("effect", "")) == "rebuke" and int(r.get("dc", 0)) > 0 and net != null and DiceHand.monsters():
+		var whose: Dictionary = net.table_token(str(r.get("target_id", "")))
+		if not load("res://core/monsters.gd").of(whose).is_empty():
+			_monster_d20(tree, whose, "%s save" % str(r.get("save", "")).substr(0, 3).to_upper(), func(d: int): react(tree, t, r, net, d))
+			return
 	var box := _layer(tree)
 	var holder := K.VB(0)
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -321,7 +356,7 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> void:
 			var dc := int(r.get("dc", 0))
 			var rolled := ""
 			if not st.is_empty() and dc > 0:
-				var d := randi_range(1, 20)
+				var d := d20 if d20 > 0 else randi_range(1, 20)
 				var b: int = M.save_bonus(st, str(r.get("save", "")))
 				saved = d + b >= dc
 				rolled = "%s's %s save: d20 (%d) %s = %d vs DC %d" % [str(r.get("target", "It")), str(r.get("save", "")).substr(0, 3).to_upper(), d, ("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, dc]
@@ -398,8 +433,12 @@ static func _defended(st: Dictionary, n: int, typ: String, n2 := 0, typ2 := "") 
 	var b: Array = M.after_defences(st, n2, typ2)
 	return [int(a[0]) + int(b[0]), "; ".join([str(a[1]), str(b[1])].filter(func(x): return x != ""))]
 
-static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> void:
+static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0) -> void:
 	if net == null:
+		return
+	# A spell with a save, the DM's 3D dice on: the monster's d20 first, then all of this.
+	if d20 <= 0 and r.get("save", false) and not r.has("roll") and str(r.get("save_ab", "")) != "" and int(r.get("dc", 0)) > 0 and DiceHand.monsters():
+		_monster_d20(tree, net.table_token(str(r.get("to_id", ""))), "%s save" % str(r.save_ab).substr(0, 3).to_upper(), func(d: int): player_attack(tree, t, r, net, d))
 		return
 	var M = load("res://core/monsters.gd")
 	var id := str(r.get("to_id", ""))
@@ -433,7 +472,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) ->
 		var ab := str(r.get("save_ab", ""))
 		var dc := int(r.get("dc", 0))
 		if ab != "" and dc > 0:
-			var d := randi_range(1, 20)
+			var d := d20 if d20 > 0 else randi_range(1, 20)
 			var b: int = M.save_bonus(st, ab)
 			lands = d + b < dc
 			s.how = "%s save: d20 (%d) %s = %d vs DC %d" % [ab.substr(0, 3).to_upper(), d, ("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, dc]
@@ -826,19 +865,16 @@ static func _player_face(net, who: String, t: Dictionary, size: float) -> Contro
 # or save (2024), who wins, written into the player's history line for everyone, and a win's
 # condition put on its token. Once only: {} when the line has its roll already, or the target has
 # no stat block (a player, a plain token: rolled out loud).
-static func grapple_roll(net, e: Dictionary) -> Dictionary:
+# d20: its die, already rolled (3D dice: dm_grapple).
+static func grapple_roll(net, e: Dictionary, d20 := 0) -> Dictionary:
 	var G = load("res://core/grapple.gd")
-	var now: Dictionary = net.log_entry(str(e.get("id", "")))
+	var now := _grapple_open(net, e)
 	if now.is_empty():
-		now = e
-	if now.has("them") or now.get("undone", false):
 		return {}
 	var tk: Dictionary = net.table_token(str(now.get("to_id", "")))
 	var st: Dictionary = load("res://core/monsters.gd").of(tk)
-	if tk.is_empty() or st.is_empty():
-		return {}
 	var side: Dictionary = G.monster_side(st, now)
-	var d := randi_range(1, 20)
+	var d := d20 if d20 > 0 else randi_range(1, 20)
 	var them := {"ab": str(side.ab), "d": d, "b": int(side.bonus), "tot": d + int(side.bonus)}
 	var won: bool = G.player_wins(now, int(them.tot))
 	net.log_put({"id": str(now.id), "them": them, "won": won})
@@ -846,6 +882,15 @@ static func grapple_roll(net, e: Dictionary) -> Dictionary:
 	var out: Dictionary = now.duplicate(true)
 	out.merge({"them": them, "won": won, "art": str(tk.get("art", ""))}, true)
 	return out
+
+# The line of a grapple the target's side can still be rolled for, else {}.
+static func _grapple_open(net, e: Dictionary) -> Dictionary:
+	var now: Dictionary = net.log_entry(str(e.get("id", "")))
+	if now.is_empty():
+		now = e
+	if now.has("them") or now.get("undone", false) or load("res://core/monsters.gd").of(net.table_token(str(now.get("to_id", "")))).is_empty():
+		return {}
+	return now
 
 # A win's condition (Grappled, Prone) on the target's token in the fight, or taken off again; a
 # push moves it (_push).
@@ -931,14 +976,14 @@ static func grapple_on(net, id: String) -> Dictionary:
 # auto ending"): its better Athletics or Acrobatics against the player's Athletics (2014, a contest:
 # a tie holds) or the grapple's escape DC (2024). Free: Grappled off and the line says so.
 # Returns the escape's numbers {ab, d, b, tot, vs, free}.
-static func grapple_escape(net, id: String) -> Dictionary:
+static func grapple_escape(net, id: String, d20 := 0) -> Dictionary:
 	var e := grapple_on(net, id)
 	if e.is_empty():
 		return {}
 	var G = load("res://core/grapple.gd")
 	var st: Dictionary = load("res://core/monsters.gd").of(net.table_token(id))
 	var side: Dictionary = G.monster_side(st, {"rules": "2014"})  # an escape is a check in both rule sets
-	var d := randi_range(1, 20)
+	var d := d20 if d20 > 0 else randi_range(1, 20)
 	var tot: int = d + int(side.bonus)
 	var vs := int(e.get("dc", 0))
 	var free := tot >= vs
@@ -977,9 +1022,15 @@ static func grapple_typed(net, e: Dictionary, d: int) -> void:
 # The card on the DM's screen when a Grapple or Shove comes in (as a spell's save does): the
 # target's roll, who won, and a button to overrule it. 8 seconds, like the hit cards.
 static func dm_grapple(tree: SceneTree, t: Dictionary, e: Dictionary, net) -> void:
-	var s := grapple_roll(net, e)
-	if s.is_empty():
+	var now := _grapple_open(net, e)
+	if now.is_empty():
 		return
+	_monster_d20(tree, net.table_token(str(now.get("to_id", ""))), "%s: its roll" % str(now.get("what", "Grapple")), func(d: int): _dm_grapple(tree, t, e, net, d))
+
+static func _dm_grapple(tree: SceneTree, t: Dictionary, e: Dictionary, net, d20: int) -> void:
+	var s := grapple_roll(net, e, d20)
+	if s.is_empty():
+		return  # taken back while its die rolled
 	var holder := K.VB(0)
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.set_meta("kind", "dm_grapple")

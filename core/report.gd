@@ -100,7 +100,9 @@ static func host_folder() -> String:
 	return (docs if docs != "" else OS.get_user_data_dir()).path_join("Character Companion reports")
 
 # D's question: the run before this one logged a script error or a crash, and hasn't been asked
-# about. Returns that log's file name, or "".
+# about. Returns that log's file name, or "". Not for a run of another build (the user, 2026-12-21:
+# 'the laptop is showing "report a problem" again', for an error the new build had already fixed): the
+# app was updated since. That error is still in cc-errors.log, and goes with the next report.
 static func last_run_trouble() -> String:
 	var logs := log_files()
 	if logs.size() < 2:
@@ -110,11 +112,24 @@ static func last_run_trouble() -> String:
 	cf.load(PREFS)
 	if str(cf.get_value("app", "report_asked", "")) == prev.get_file():
 		return ""
+	var Trail = load("res://core/trail.gd")
+	if not _has_line(prev, Trail.BUILD + Trail.build()):
+		return ""
 	var t := _tail(prev)
 	var sent := t.rfind(REPORTED)
 	if sent >= 0:
 		t = t.substr(sent)  # only what went wrong after the report
 	return prev.get_file() if (t.contains("SCRIPT ERROR") or t.contains("crashed")) else ""
+
+# Near the top of a log (this run's build is written there as the app starts).
+static func _has_line(path: String, line: String) -> bool:
+	var f := FileAccess.open(path, FileAccess.READ)
+	for i in 200:
+		if f == null or f.eof_reached():
+			return false
+		if f.get_line() == line:
+			return true
+	return false
 
 # Once a report is sent or saved, the older runs' logs go, so the next launch doesn't ask about
 # them again (the user, 2026-12-07: "once a report has been sent, or the file saved, delete the

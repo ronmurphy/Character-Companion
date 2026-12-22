@@ -3512,6 +3512,18 @@ func _view_pop() -> void:
 		v.add_child(K.VB(4, [K.L("Your dice roll", t.fb, 14, t.text), dsw,
 			K.L("By your token, where everyone looks" if on_map else "Everyone else still sees them by your token", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))
 
+	# The DM: a monster's rolls as the quick message, or in 3D dice first (the user, 2026-12-21).
+	if DiceHand.wanted() and _dm_here():
+		var m3 := DiceHand.monsters_wanted()
+		var msw := _slide_chip("Quick message", "3D dice", m3, func():
+			DiceHand.set_pref("dice_monsters", "msg" if m3 else "3d")
+			again.call())
+		msw.name = "MonsterDiceChip"
+		msw.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		v.add_child(K.line(Color(t.text2, 0.20)))
+		v.add_child(K.VB(4, [K.L("Monsters' rolls", t.fb, 14, t.text), msw,
+			K.L("They roll on your screen first, about 2 seconds. A tap skips" if m3 else "The answer at once, no dice to wait for", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))
+
 	var at := Vector2(maxf(12.0, size.x / K.S - 324 - 16), 52)
 	var chip: Control = _bar.find_child("ViewChip", true, false) if is_instance_valid(_bar) else null
 	if chip != null and chip.is_visible_in_tree():
@@ -6512,6 +6524,12 @@ func _door_steps(tk: Dictionary, plan: Array, k: int, opens: bool, info: Diction
 		var r := Checks.roll_monster(tk, c, Checks.dc(w, c))
 		var was := Checks.door_was(w)
 		_changed()  # the steps so far, for every screen: the monster stands at the door it bashes
+		var hand := DiceHand.new()
+		hand.add(20, int(r.d))
+		hand.fly_monster(get_tree(), str(tk.get("id", "")), "Bashes the door")
+		await hand.wait()  # (3D dice, when the DM picked them)
+		if not is_inside_tree():
+			return false
 		var ok: bool = await DoorCard.dm_bash(self, tk, w, r)
 		info["bash"] = {"ok": ok, "dice": r.ok, "total": int(r.total), "dc": int(r.dc), "sum": Checks.sum_said(r)}
 		_bash_said(tk, d, r, ok, was, c)

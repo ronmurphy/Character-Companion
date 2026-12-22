@@ -172,6 +172,14 @@ func _run() -> void:
 	pf.store_string("Godot Engine\nan older build, no trail\n")
 	pf.close()
 	ok("4. …an older build's log (no trail): nothing said", Trail._ended_suddenly() == "")
+	# The question at the next start: about an error of this build, not of one updated since (the user,
+	# 2026-12-21: "the laptop is showing 'report a problem' again", for an error already fixed).
+	for x in [["this build's error: asked", Trail.build(), prev.get_file()], ["an older build's: not asked", "2026-12-01 10:00", ""], ["a build with no line in its log: not asked", "", ""]]:
+		pf = FileAccess.open(prev, FileAccess.WRITE)
+		pf.store_string("Godot Engine\n%sSCRIPT ERROR: Invalid call.\nCC 20:00:05 app closing\n" % ((Trail.BUILD + str(x[1]) + "\n") if x[1] != "" else ""))
+		pf.close()
+		ok("4. %s" % x[0], Report.last_run_trouble() == x[2], Report.last_run_trouble())
+	ok("4. this run's own log says its build", FileAccess.get_file_as_string("user://logs/godot.log").contains(Trail.BUILD + Trail.build()))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(prev))
 
 	# ---- 5. history lines and the table ----

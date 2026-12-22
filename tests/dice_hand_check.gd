@@ -51,6 +51,111 @@ func _hero(id: String) -> Dictionary:
 	return {"id": id, "meta": {"rules": "2014"}, "identity": {"name": "Eri"}, "classes": [{"name": "Fighter", "level": 5, "hitDie": 10}],
 		"abilities": {"str": {"base": 16}, "con": {"base": 14}}, "items": [], "spells": [], "features": [], "hp": {"base": 44}, "state": {}}
 
+func _tap(c: Control) -> void:
+	for held in [true, false]:
+		var mb := InputEventMouseButton.new()
+		mb.button_index = MOUSE_BUTTON_LEFT
+		mb.pressed = held
+		c.gui_input.emit(mb)
+
+# The DM's pick for the monsters (the user, 2026-12-21: "the monster's rolls can be the old notif
+# system, however, we should offer the dm the choice"): with the quick message a save is settled at
+# once; with 3D dice it's settled when they land, with the number they showed. (3D dice are picked
+# when this starts.)
+func _monsters(net) -> void:
+	var HitCard = load("res://ui/hit_card.gd")
+	var Fight = load("res://core/fight.gd")
+	var th: Dictionary = load("res://ui/themes.gd").get_theme("obsidian")
+	net.role = ""
+	net.shared_file = "mon.png"
+	Image.create(320, 320, false, Image.FORMAT_RGB8).save_png("user://mon.png")
+	var toks := [{"id": "a1", "name": "Ogre 1", "art": "ogre", "c": 3, "r": 3}, {"id": "a2", "name": "Ogre 2", "art": "ogre", "c": 7, "r": 3}, {"id": "a3", "name": "Ogre 3", "art": "ogre", "c": 11, "r": 3},
+		{"id": "pc", "name": "Eri", "owner": "y", "c": 5, "r": 3}]
+	var dm := {"kind": "dm", "identity": {"name": "DM"}, "maps": [{"map": "user://mon.png", "table": true, "named": true, "grid": {"x": 0.0, "y": 0.0, "w": 0.05, "h": 0.05, "across": 20, "down": 20}, "tokens": toks}]}
+	net.ch = dm
+	net.fight = Fight.start(toks, net.device_id())
+	var hp := func(id: String) -> int:
+		var x: Dictionary = net.table_token(id)
+		return int(x.get("hp", 59))
+	var ball := func(id: String) -> Dictionary:
+		return {"who": "Eri", "dev": "y", "attack": "Fireball", "to_id": id, "dmg": 20, "type": "fire", "save": true, "save_ab": "dex", "dc": 14, "half": true}
+	var cards := func() -> int:
+		var box = root.get_node_or_null("HitCards/Box")
+		return box.get_children().filter(func(c): return not c.is_queued_for_deletion()).size() if box != null else 0
+	var were: int = cards.call()
+	# The quick message.
+	Hand.set_pref("dice_monsters", "msg")
+	HitCard.player_attack(self, th, ball.call("a1"), net)
+	ok("the quick message: a Fireball's save settled at once, its card up", hp.call("a1") in [39, 49] and cards.call() == were + 1 and _trays().is_empty(), [hp.call("a1"), cards.call(), were])
+	# 3D dice: three ogres in one Fireball.
+	Hand.set_pref("dice_monsters", "3d")
+	net.table_token("a1").hp = 59
+	for id in ["a1", "a2", "a3"]:
+		HitCard.player_attack(self, th, ball.call(id), net)
+	await create_timer(0.3).timeout
+	ok("3D dice: one throw of three d20s, named, no 20's or 1's moment; nobody hurt yet", _trays().size() == 1 and _trays()[0].dice.size() == 3 and _trays()[0].tag == "3 monsters · DEX save"
+		and _trays()[0].dice.all(func(x): return x.kind == "d20" and x.nat == 0 and x.tell == 0.0) and [hp.call("a1"), hp.call("a2"), hp.call("a3")] == [59, 59, 59], [_trays().size(), hp.call("a1")])
+	var showed: Array = _trays()[0].dice.map(func(x): return int(x.n)) if _trays().size() else [0, 0, 0]
+	await _land()
+	ok("…they land: each takes what its own die says (d20 − 1 vs DC 14)", ["a1", "a2", "a3"].map(func(id): return hp.call(id)) == showed.map(func(n): return 49 if n - 1 >= 14 else 39), [showed, ["a1", "a2", "a3"].map(func(id): return hp.call(id))])
+	_clear()
+	# One alone: its name, and only its own.
+	HitCard.player_attack(self, th, ball.call("a2"), net)
+	await create_timer(0.3).timeout
+	ok("one alone: its name by its die", _trays().size() == 1 and _trays()[0].tag == "Ogre 2 · DEX save", _trays().map(func(x): return x.tag))
+	await _land()
+	_clear()
+	# An attack with a roll to hit has no die of the monster's: at once.
+	var h0: int = hp.call("a3")
+	HitCard.player_attack(self, th, {"who": "Eri", "dev": "y", "attack": "Longsword", "to_id": "a3", "dmg": 8, "type": "slashing", "roll": 19}, net)
+	ok("a player's hit: at once, the monster rolls nothing", hp.call("a3") == h0 - 8 and _trays().is_empty(), [h0, hp.call("a3")])
+	# A grapple: its side, the condition and the line when the die lands; taken back meanwhile: nothing.
+	var line := {"k": "grapple", "who": "Eri", "to": "Ogre 1", "to_id": "a1", "what": "Grapple", "rules": "2014", "roll": 40, "size": 1, "dev": "y"}
+	var held := func() -> bool: return Fight.entry(net.fight, "a1").get("conds", []).any(func(c): return str(c.n) == "Grappled")
+	net.log_put(line.merged({"id": "mg1", "at": Time.get_unix_time_from_system()}))
+	await create_timer(0.3).timeout
+	ok("a grapple: the ogre's die first", _trays().size() == 1 and not net.log_entry("mg1").has("them") and not held.call(), net.log_entry("mg1"))
+	var die: int = _trays()[0].dice[0].n if _trays().size() else 0
+	await _land()
+	ok("…then its number in the line, and Grappled", int(net.log_entry("mg1").get("them", {}).get("d", 0)) == die and held.call(), [die, net.log_entry("mg1")])
+	_clear()
+	net.log_put(line.merged({"id": "mg2", "to_id": "a2", "at": Time.get_unix_time_from_system()}))
+	await create_timer(0.3).timeout
+	net.log_put({"id": "mg2", "undone": true})
+	await _land()
+	ok("…one taken back while the die rolled: nothing", not net.log_entry("mg2").has("them") and Fight.entry(net.fight, "a2").get("conds", []).is_empty(), net.log_entry("mg2"))
+	_clear()
+	# Hellish Rebuke: the DM's card once the die lands, with that number.
+	var up: int = cards.call()
+	HitCard.react(self, th, {"who": "Eri", "name": "Hellish Rebuke", "effect": "rebuke", "dmg": 11, "type": "fire", "dc": 13, "save": "Dexterity", "target": "Ogre 1", "target_id": "a1", "lines": []}, net)
+	await create_timer(0.3).timeout
+	ok("Hellish Rebuke: the die, no card yet", _trays().size() == 1 and cards.call() == up, [_trays().size(), cards.call(), up])
+	die = _trays()[0].dice[0].n if _trays().size() else 0
+	await _land()
+	ok("…then the card, the number on it", cards.call() == up + 1 and _said("DEX save: d20 (%d)" % die), [die, cards.call()])
+	_clear()
+	# The switch, in the DM's View menu; a player's has their own dice there, not this.
+	var map = load("res://ui/map_view.gd").new()
+	map.setup(dm, th)
+	map.on_save = func(): pass
+	map.size = Vector2(900, 800)
+	root.add_child(map)
+	await _frames(3)
+	_tap(map._bar.find_child("ViewChip", true, false))
+	await _frames(2)
+	var chip = map._pop_node.find_child("MonsterDiceChip", true, false) if is_instance_valid(map._pop_node) else null
+	ok("the DM's View menu: Monsters' rolls, and not Your dice roll", chip != null and _said("Monsters' rolls") and not _said("Your dice roll"))
+	if chip != null:
+		_tap(chip)
+		await _frames(3)
+		ok("…a tap: back to the quick message, the menu says so", not Hand.monsters() and _said("The answer at once"), Hand.pref("dice_monsters", "?"))
+	map.free()
+	net.fight = {}
+	for c in root.get_node("HitCards/Box").get_children():
+		c.queue_free()
+	Hand.set_pref("dice_monsters", "msg")
+	await _frames(2)
+
 func _run() -> void:
 	await _frames(1)
 	var win := root.get_visible_rect()
@@ -256,11 +361,19 @@ func _run() -> void:
 	var hand := Hand.new()
 	hand.add(6, 3)
 	DmCard._dice(mv, state, hand)
+	var at_once := [0]
+	hand.then(func(): at_once[0] += 1)
+	ok("a monster's roll, the DM hasn't picked: the quick message, no dice", _trays().is_empty() and not state.has("rolling") and at_once[0] == 1, [_trays().size(), state.keys(), at_once])
+	Hand.set_pref("dice_monsters", "3d")
+	hand = Hand.new()
+	hand.add(6, 3)
+	DmCard._dice(mv, state, hand)
 	await _frames(1)
-	ok("the DM's card: Rolling… while a monster's dice are in the air", state.has("rolling") and state.rolling.rolling() and _trays().size() == 1)
+	ok("3D dice picked, the DM's card: Rolling… while a monster's dice are in the air", state.has("rolling") and state.rolling.rolling() and _trays().size() == 1)
 	await _land()
 	ok("…then it's drawn again with the answer", not state.has("rolling") and mv.drawn == 1, [state.keys(), mv.drawn])
 	_clear()
+	await _monsters(net)
 	# ---- after the user's test, 2026-12-21: a heal's hit points moved before its dice landed; the HP
 	# pad, a level up and the agent rolled without dice ----
 	var b := _hero("b")

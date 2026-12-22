@@ -43,6 +43,15 @@ static func on() -> bool:
 static func tells() -> bool:
 	return pref("dice_tells", "on") != "off"
 
+# A monster's rolls on the DM's screen: its 3D dice first, or the quick message, the answer at once
+# (the user, 2026-12-21: "the monster's rolls can be the old notif system, however, we should offer
+# the dm the choice"). The DM's pick, in the map's View menu; the message until they do.
+static func monsters_wanted() -> bool:
+	return pref("dice_monsters", "msg") == "3d"
+
+static func monsters() -> bool:
+	return on() and monsters_wanted()
+
 # The dice made ready a moment after a sheet or the DM's map opens, so the first throw doesn't stop
 # to make them (ui/dice_tray.gd warm).
 static func ready_soon(on_node: Node, look: String) -> void:
@@ -147,6 +156,19 @@ func fly(tree: SceneTree, ch: Dictionary, words: Dictionary) -> void:
 	var net = tree.root.get_node_or_null("TableNet")
 	if tr != null and net != null and load("res://ui/tour.gd").running(tree) == null:
 		net.show_dice(str(ch.get("identity", {}).get("name", "")) if ch.get("identity") is Dictionary else "", tr.sent(), str(opts.look), words)
+
+# A monster's throw, by its token (tid; "": the middle of the map), on the DM's screen only. With the
+# quick message nothing flies, and what waits on it (then, wait) goes on at once.
+func fly_monster(tree: SceneTree, tid: String, tag := "") -> void:
+	if tree == null or not monsters():
+		due = []
+		return
+	var opts := {"look": "theme:obsidian", "at": tree.root.get_visible_rect().get_center(), "size": 64.0, "hold": 1.0, "tag": tag}
+	for mv in tree.get_nodes_in_group("cc_maps"):
+		if mv.is_visible_in_tree():
+			opts.merge(mv.dice_spot(tid if tid != "" else "-"), true)  # "-": nobody's, the middle
+			break
+	throw(tree, opts)
 
 func rolling() -> bool:
 	return is_instance_valid(tray) and not tray.is_queued_for_deletion() and not tray.is_down()

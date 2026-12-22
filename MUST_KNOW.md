@@ -413,7 +413,10 @@ Don't roll a d20 for a player anywhere else.
 - The HP card keeps its old number while the sheet's dice roll (`_hp_held`), so a heal isn't given away.
 - Rolled outside the sheet: `sheet._show_dice(Play.take_dice(), d20, said)` (the HP pad, a level up);
   the agent's rolls go through `desk.say_roll`.
-- Monsters' saves on the DM's cards have no 3D dice: the damage would have to wait for them.
+- Monsters' rolls are the DM's choice (the map's View menu, `DiceHand.monsters()`; the owner,
+  2026-12-21): the quick message, the default, or 3D dice first. Then a monster's save, grapple or
+  bash settles when its die lands, the damage too (`hit_card.gd _monster_d20`; an area spell's fly as
+  one throw). A new monster roll goes through that or `fly_monster`, never straight to `throw`.
 - Keep the tray's materials static (`ui/dice_tray.gd`): Godot drops a shader with its last material,
   and the next throw stops to make it again. `warm` makes it all ready after the sheet or map opens.
 

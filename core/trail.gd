@@ -18,6 +18,7 @@ const KEEP_BYTES := 512 * 1024
 const CRUMBS := 10  # the trail lines kept with each error
 const RUN_MAX := 200  # errors written in one run (one each frame would fill the file)
 const REPORTED := "--- sent in a problem report ---"
+const BUILD := "CCBUILD "  # godot.log's line with this run's build
 
 static var _me = null
 static var _crumbs: Array = []
@@ -34,19 +35,18 @@ static func start() -> void:
 	_trim()
 	_me = load("res://core/trail.gd").new()
 	OS.add_logger(_me)
+	print(BUILD + build())  # (core/report.gd last_run_trouble)
 	_append("\n=== %s · the app started · %s ===\n" % [_stamp(), _about()])
 	var gone := _ended_suddenly()
 	if gone != "":
 		_append("%s The run before (%s) stopped suddenly while open: a crash, or closed by the system.\n" % [_stamp(), gone])
 
+static func build() -> String:
+	var j = JSON.parse_string(FileAccess.get_file_as_string("res://build_stamp.json")) if FileAccess.file_exists("res://build_stamp.json") else null
+	return str(j.get("built", "?")) if j is Dictionary else "?"
+
 static func _about() -> String:
-	var build := ""
-	var f := FileAccess.open("res://build_stamp.json", FileAccess.READ)
-	if f != null:
-		var j = JSON.parse_string(f.get_as_text())
-		if j is Dictionary:
-			build = str(j.get("built", j.get("stamp", "")))
-	return "build %s · %s · %s %s" % [build if build != "" else "?", OS.get_model_name(), OS.get_name(), OS.get_version()]
+	return "build %s · %s · %s %s" % [build(), OS.get_model_name(), OS.get_name(), OS.get_version()]
 
 static func _stamp() -> String:
 	return Time.get_datetime_string_from_system(false, true)
