@@ -1518,6 +1518,7 @@ func _run() -> void:
 	await _review_22b()
 	_review_22c()
 	await _review_22d()
+	await _review_22e()
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -2222,3 +2223,38 @@ func _walk(ch: Dictionary) -> int:
 		if str(s.type) == "walk":
 			return int(s.value)
 	return 0
+
+# 2014's Brutal Critical (Barbarian 9/13/17: one, two, three more weapon dice on a critical hit with a
+# melee attack) and a half-orc's Savage Attacks (one more, a melee weapon attack), SRD 5.1. 2024 has
+# neither. MUST_KNOW's "Not there yet", 2026-12-22.
+func _review_22e() -> void:
+	var axe := {"id": "ga1", "name": "Greataxe", "equipped": true, "quantity": 1, "weapon": {"category": "martial", "attack": "melee", "damage": "1d12", "damageType": "slashing",
+		"properties": ["Heavy", "Two-Handed"], "baseType": "Greataxe"}}
+	var bow := {"id": "lb1", "name": "Longbow", "equipped": true, "quantity": 1, "weapon": {"category": "martial", "attack": "ranged", "damage": "1d8", "damageType": "piercing",
+		"properties": ["Ammunition", "Heavy", "Two-Handed"], "baseType": "Longbow", "range": 150, "longRange": 600}}
+	var attack_of := func(c0: Dictionary, n: String) -> Dictionary:
+		return Rules.compute(c0).attacks.filter(func(a): return str(a.name) == n)[0]
+	for w in [[8, 0], [9, 1], [13, 2], [17, 3]]:
+		var b := _pc("2014", "Barbarian", w[0], {"items": [axe.duplicate(true)]})
+		ok("2014 barbarian %d: %d more dice on a melee critical hit" % [w[0], w[1]], int(Play.crit_more(b, attack_of.call(b, "Greataxe"), true).n) == w[1], Play.crit_more(b, attack_of.call(b, "Greataxe"), true))
+	var b17 := _pc("2014", "Barbarian", 17, {"items": [axe.duplicate(true), bow.duplicate(true)]})
+	ok("…none with a longbow, none thrown at range (melee false)", int(Play.crit_more(b17, attack_of.call(b17, "Longbow"), true).n) == 0
+		and int(Play.crit_more(b17, attack_of.call(b17, "Greataxe"), false).n) == 0)
+	ok("…none on a spell attack", int(Play.crit_more(b17, {"kind": "spell", "name": "Fire Bolt"}, true).n) == 0)
+	var b24 := _pc("2024", "Barbarian", 17, {"items": [axe.duplicate(true)]})
+	ok("2024 barbarian 17: none (Brutal Strike is another thing)", int(Play.crit_more(b24, attack_of.call(b24, "Greataxe"), true).n) == 0)
+	var orc := _pc("2014", "Fighter", 5, {"items": [axe.duplicate(true)], "features": [{"name": "Savage Attacks", "kind": "species"}]})
+	ok("a 2014 half-orc fighter: one more die (Savage Attacks)", Play.crit_more(orc, attack_of.call(orc, "Greataxe"), true) == {"n": 1, "why": "Savage Attacks"}, Play.crit_more(orc, attack_of.call(orc, "Greataxe"), true))
+	var both := _pc("2014", "Barbarian", 9, {"items": [axe.duplicate(true)], "features": [{"name": "Savage Attacks", "kind": "species"}]})
+	ok("a half-orc barbarian 9: two, both named", Play.crit_more(both, attack_of.call(both, "Greataxe"), true) == {"n": 2, "why": "Brutal Critical and Savage Attacks"}, Play.crit_more(both, attack_of.call(both, "Greataxe"), true))
+	var named := _pc("2014", "Fighter", 5, {"items": [axe.duplicate(true)], "features": [{"name": "Brutal Critical (2 dice)"}]})
+	ok("a sheet with only the feature's name, \"(2 dice)\": two", int(Play.crit_more(named, attack_of.call(named, "Greataxe"), true).n) == 2)
+	# The sheet's damage roll: a critical hit's dice twice, and Brutal Critical's one more.
+	var bsh = load("res://ui/sheet.gd").new().setup(both)
+	var ga: Dictionary = attack_of.call(both, "Greataxe")
+	var dc: Array = await bsh._damage_roll(ga, true)
+	ok("the sheet: a half-orc barbarian 9's Greataxe critical rolls 4d12, and says why", str(dc[0]).begins_with("4d12 (") and str(dc[0]).contains("(+2d12 Brutal Critical and Savage Attacks)"), dc)
+	var dn: Array = await bsh._damage_roll(ga, false)
+	ok("…not a critical hit: 1d12", str(dn[0]).begins_with("1d12 (") and not str(dn[0]).contains("Brutal"), dn)
+	bsh.free()
+

@@ -526,7 +526,8 @@ says "no damage dice on the sheet for <weapon>", and a flat number (a Blowgun's 
 - **Initiative:** 2014 Jack of All Trades adds half proficiency (a 2014 Champion's Remarkable Athlete
   half rounded up instead, on STR, DEX and CON checks too: `engine.gd _half_prof`; 2024's is advantage); 2024 Incapacitated gives
   disadvantage; real dice take the same minus and advantage as the app's roll.
-- **Attacks:** a spell attack's natural 20 doubles its dice and goes to the DM as a critical.
+- **Attacks:** 2014's Brutal Critical and a half-orc's Savage Attacks add weapon dice to a critical hit
+  in melee (`Play.crit_more`, in `sheet.gd _damage_roll`). A spell attack's natural 20 doubles its dice and goes to the DM as a critical.
   Scorching Ray sends each ray on its own roll (a row each on the DM's card). Hex, and 2024's
   Hunter's Mark, add to spell attacks too. **Reckless Attack** gives advantage on Strength attacks
   (2014: melee only) and ends at the start of your next turn; the turn bar then asks "Attack
@@ -849,8 +850,7 @@ a class, a species and a name on one page, then who you got, with every line to 
   `mockups/shots/app/creator-build-flow.jpg`) and "Add from my book". The second class at a
   level-up is in (`core/multiclass.gd`); still needed: pickers for a level's choices, and what a book's
   feat does. The to-do list has the owner's words.
-- **Not there yet:** a 2014 barbarian's Brutal Critical (its
-  words are on the sheet). The class faces are tokens standing in. "Try the sample" is still the old one.
+- **Not there yet:** the class faces are tokens standing in. "Try the sample" is still the old one.
 
 **If you're the owner's new chat:** you lead the development now. Read this file, then "Our own
 character creator" in `../TASKLIST.md`, then the project's journal. You commit straight to

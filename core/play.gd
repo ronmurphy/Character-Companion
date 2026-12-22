@@ -306,6 +306,31 @@ static func crit_range(ch: Dictionary, a: Dictionary) -> Dictionary:
 		return {"min": 19, "why": "Improved Critical"}
 	return {"min": 20, "why": ""}
 
+# More weapon dice on a critical hit in melee, 2014 only (SRD 5.1): a Barbarian's Brutal Critical (9th
+# level: "you can roll one additional weapon damage die when determining the extra damage for a critical
+# hit with a melee attack. This increases to two additional dice at 13th level and three additional dice
+# at 17th level") and a half-orc's Savage Attacks ("When you score a critical hit with a melee weapon
+# attack, you can roll one of the weapon's damage dice one additional time and add it to the extra damage
+# of the critical hit"). melee: not a ranged weapon, nor one thrown at range. A weapon's only (an unarmed
+# strike's damage has no weapon die). 2024 has neither (its Brutal Strike is another thing). {n, why}.
+# MUST_KNOW's "Not there yet" had Brutal Critical (2026-12-22).
+static func crit_more(ch: Dictionary, a: Dictionary, melee: bool) -> Dictionary:
+	if ch.is_empty() or _rules(ch) == "2024" or not melee or str(a.get("kind", "")) != "weapon" or a.get("ranged", false) == true:
+		return {"n": 0, "why": ""}
+	var bl := Effects.class_level(ch, "Barbarian")
+	var brutal := 3 if bl >= 17 else (2 if bl >= 13 else (1 if bl >= 9 else 0))
+	if brutal == 0:
+		for f in U.ag(ch, "features"):  # a sheet with the feature and no class levels ("Brutal Critical (2 dice)")
+			var n := str(f.get("name", "")) if f is Dictionary else ""
+			if n.begins_with("Brutal Critical"):
+				var m := RegEx.create_from_string("\\((\\d)").search(n)
+				brutal = maxi(brutal, int(m.get_string(1)) if m != null else 1)
+	var out := {"n": brutal, "why": "Brutal Critical" if brutal > 0 else ""}
+	if Effects.has_feature(ch, "Savage Attacks"):
+		out.n = int(out.n) + 1
+		out.why = " and ".join([str(out.why), "Savage Attacks"].filter(func(x): return x != ""))
+	return out
+
 # The slots a smite can spend now (1st level up, one left): [{level, left, key, pact}], lowest first.
 static func smite_slots(ch: Dictionary) -> Array:
 	var out := []

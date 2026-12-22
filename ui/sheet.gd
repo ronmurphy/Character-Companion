@@ -3005,18 +3005,22 @@ func _damage_roll(a: Dictionary, crit: bool) -> Array:
 		if str(a.get("kind", "")) == "weapon":
 			return ["no damage dice on the sheet for %s" % a.name, 0, true]
 		return [str(a.damage), 0]
-	var n := int(m.get_string(1)) * (2 if crit else 1)
 	var die := int(m.get_string(2))
+	# 2014's Brutal Critical and Savage Attacks: more of the weapon's dice on a critical hit in melee
+	# (core/play.gd crit_more).
+	var more: Dictionary = Play.crit_more(ch, a, not _thrown_far(a)) if crit else {"n": 0, "why": ""}
+	var n := int(m.get_string(1)) * (2 if crit else 1) + int(more.n)
+	var crit_said := "" if not crit else ("  critical!" + ((" (+%dd%d %s)" % [int(more.n), die, more.why]) if int(more.n) > 0 else ""))
 	var bonus := int(m.get_string(3).replace(" ", "")) if m.get_string(3) != "" else 0
 	# Great Weapon Fighting with real dice: the pad says how to count them (Duet's night list,
 	# 2026-12-20: only the app's own dice had it). The pad takes the dice's total, not each die.
 	var gw := str(a.get("gwf", ""))
 	var gnote := "" if gw == "" else ("Great Weapon Fighting: count any 1 or 2 as a 3." if gw == "2024" else "Great Weapon Fighting: roll any 1 or 2 again (once) and count the new roll.")
-	var real: Array = await _real_dice("%dd%d" % [n, die], bonus, "%s damage%s" % [a.name, " (critical: dice twice)" if crit else ""], gnote)
+	var real: Array = await _real_dice("%dd%d" % [n, die], bonus, "%s damage%s" % [a.name, "" if not crit else (" (critical: dice twice%s)" % ((", +%d %s" % [int(more.n), more.why]) if int(more.n) > 0 else ""))], gnote)
 	var own := n if str(a.get("kind", "")) == "weapon" else 0
 	if real.size():
 		_feat_typed(n, die, int(real[1]) - bonus, own)
-		return ["%s%s%s" % [real[0], " " + typ if typ != "" else "", "  critical!" if crit else ""], real[1]]
+		return ["%s%s%s" % [real[0], " " + typ if typ != "" else "", crit_said], real[1]]
 	_feat_start(own)
 	var rolls := []
 	var sum := bonus
@@ -3030,7 +3034,7 @@ func _damage_roll(a: Dictionary, crit: bool) -> Array:
 	var txt := "%dd%d (%s)" % [n, die, ", ".join(rolls)]
 	if bonus != 0:
 		txt += " %s %d" % ["+" if bonus > 0 else "−", absi(bonus)]
-	return ["%s = %d%s%s" % [txt, sum, " " + typ if typ != "" else "", "  critical!" if crit else ""], sum]
+	return ["%s = %d%s%s" % [txt, sum, " " + typ if typ != "" else "", crit_said], sum]
 
 # ---------- the 3D dice (ui/dice_hand.gd) ----------
 # Every roll the app makes here puts its dice in _hand; those of one breath (the to-hit and its
