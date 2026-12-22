@@ -761,6 +761,10 @@ func _on_frame(line: String) -> void:
 					_chunk(str(c.get("text", "")))
 			"tool_call":
 				desk.set_status("Working… " + str(u.get("title", "")).substr(0, 40))
+				var um = u.get("_meta", {})
+				var ucc = um.get("claudeCode", {}) if um is Dictionary else {}
+				if (ucc is Dictionary and str(ucc.get("toolName", "")) in ["WebFetch", "WebSearch"]) or str(u.get("kind", "")) == "fetch":
+					desk.read_web = true  # its own web tools: the DM's `do` shows its plan after this
 	elif method == "_plasmallm/turn" and str(params.get("sessionId", "")) == _session:
 		_turn_running = str(params.get("state", "")) == "started"
 	elif method == "$/cancel_request":

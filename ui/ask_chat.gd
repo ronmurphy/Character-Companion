@@ -446,7 +446,10 @@ func refresh() -> void:
 func _key(m: Dictionary) -> String:
 	var k := "%s|%d|%d|%s|%s|%d|%s" % [m.who, str(m.get("text", "")).length(), str(m.get("text", "")).hash(), m.get("open", false), m.get("shown", false), str(m.get("detail", "")).length(), m.get("_div", "")]
 	if m.has("proposal"):
-		k += "|" + str(desk().proposals[m.proposal].status)
+		var pk: Dictionary = desk().proposals[m.proposal]
+		k += "|" + str(pk.status)
+		if pk.get("plan", false):
+			k += "|%s|%s" % [str(pk.on), str(desk().last_plan == str(pk.id))]
 	if m.has("sources"):
 		k += "|%d" % m.sources.size()
 	if m.has("answer"):  # the consent card, once answered
@@ -563,10 +566,12 @@ func _row(m: Dictionary) -> Control:
 			var pr: Dictionary = d.proposals[m.proposal]
 			if pr.status == "pending":
 				return _change(pr)
+			if pr.get("plan", false) and (desk().last_plan == str(pr.id) or pr.status == "failed"):
+				return _plan_card(pr)  # the last one done stays open, with its Undo
 			if m.get("open", false):
 				return _toggle(m, _change(pr), true)
 			var done: bool = pr.status == "applied"
-			var ln := ("Done: " if done else "Not changed: ") + ", ".join(pr.lines)
+			var ln := ("Done: " if done else ("Undone: " if pr.status == "undone" else ("Not done: " if pr.get("plan", false) else "Not changed: "))) + ", ".join(pr.lines)
 			return _folded(m, K.icon("check" if done else "close", t.success if done else t.text2, 13), ln, t.text if done else t.text2)
 		"consent":
 			# Protocol 34: may the agent on the computer use the app's tools? Asked once (core/plasma_link.gd).
@@ -751,7 +756,73 @@ func _journal_show(es: Array) -> void:
 # ---------- changes, sending ----------
 
 # A change the agent asks for: what would change, then the question with Yes and No.
+# The DM's plan (core/dm_do.gd; the user's pick, 2026-12-22: A of mockups/shots/app/
+# dm-wizard-power-options.jpg, "the Plan as a check list is a smart idea"): its steps with a tick
+# each, a tap leaves one out, then one button does the rest. Done: what happened, and Undo.
+func _plan_card(p: Dictionary) -> Control:
+	var d = desk()
+	var id := str(p.id)
+	var asks: bool = p.status == "pending"
+	var v := K.VB(8, [K.L(str(p.title), t.fh, 18, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	for i in p.steps.size():
+		var s: Dictionary = p.steps[i]
+		var on: bool = p.on[i]
+		var bad := str(s.get("bad", ""))
+		var box := K.P({"fill": t.accent if on and asks else Color(0, 0, 0, 0), "radius": 6, "border": t.accent if on else Color(t.text2, 0.6), "bw": 1.5 if asks else 0.0},
+			K.center(K.icon("close" if bad != "" else ("check" if on else "none"), t.bg.fill2 if asks else (t.danger if bad != "" else t.success), 13)), [2, 2, 2, 2])
+		box.custom_minimum_size = Vector2(22, 22) * K.S
+		var words := K.VB(1, [K.L(str(s.get("said", s.line)) if not asks and on and bad == "" else str(s.line), t.fb, 15, t.text if on else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+		var under: String = ("Didn't work: " + bad) if bad != "" else (("Left out" if not on else "") if not asks else str(s.get("sub", "")))
+		if under != "":
+			words.add_child(K.L(under, t.fb, 12, t.danger if bad != "" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		var row := K.P({"fill": Color(0, 0, 0, 0)}, K.HB(10, [K.VB(0, [K.gap(1), box]), K.expand(words)]), [0, 3, 0, 3])
+		row.name = "PlanStep%d" % i
+		if asks and p.steps.size() > 1:
+			row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			K.on_tap(row, func(): d.plan_tick(id, i))
+		v.add_child(row)
+	match str(p.status):
+		"pending":
+			var n: int = p.on.count(true)
+			var tips := []
+			if p.steps.size() > 1:
+				tips.append("Tap a step to leave it out.")
+			if p.steps.any(func(s): return (s.get("toks", []) as Array).size() > 0):
+				tips.append("Drag a monster to move it.")
+			if tips.size():
+				v.add_child(K.L(" ".join(tips), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			var go := K.P({"fill": t.accent if n > 0 else Color(t.text2, 0.25), "radius": 12},
+				K.L("Do it" if p.steps.size() == 1 else ("Do these %d" % n if n > 0 else "Nothing ticked"), t.fb, 15, t.bg.fill2 if n > 0 else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [16, 9, 16, 9])
+			go.name = "PlanGo"
+			if n > 0:
+				K.on_tap(go, answer.bind(id, true))
+			var no := _small_btn("Not now", answer.bind(id, false), t.text2)
+			no.name = "PlanNo"
+			v.add_child(K.HB(8, [go, no, K.expand(K.gap(0))]))
+		"applied", "undone":
+			if p.status == "undone":
+				v.add_child(K.L("Undone", t.fb, 14, t.text2))
+			elif d.last_plan == id:
+				if range(p.steps.size()).any(func(i): return p.on[i] and p.steps[i].get("stays", false)):
+					v.add_child(K.L("Undo can't take back what the players already have, or a fight's end." if (p.undo as Array).size() else "This can't be undone.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+				if (p.undo as Array).size():
+					var un := _small_btn("Undo", func():
+						var why: String = d.undo_plan(id)
+						if why != "":
+							d.say("note", why))
+					un.name = "PlanUndo"
+					v.add_child(K.HB(8, [un, K.expand(K.gap(0))]))
+		"rejected":
+			v.add_child(K.L("Not now: nothing was done.", t.fb, 13, t.text2))
+		"stale":
+			v.add_child(K.L("Not done: another map is open now. Ask again on this one.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		"closed":
+			v.add_child(K.L("Not done: the chat started fresh first.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	return K.P({"fill": Color(t.accent, 0.07 if asks else 0.03), "radius": 12, "border": Color(t.accent, 0.6 if asks else 0.2), "bw": 1.2}, v, [12, 10, 12, 10])
+
 func _change(p: Dictionary) -> Control:
+	if p.get("plan", false):
+		return _plan_card(p)
 	var v := K.VB(6, [K.L("CHANGE", t.fb, 10, t.accent)])
 	if str(p.note) != "":
 		v.add_child(K.L(str(p.note), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))

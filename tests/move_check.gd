@@ -649,14 +649,14 @@ func _run() -> void:
 	Walls.put_door(rec.walls, PackedVector2Array([Vector2(4.5, 6)]), "door", true)
 	rec.walls.append(Walls.make(Vector2(8, 8), Vector2(8, 10)))
 	var t0 := Time.get_ticks_msec()
-	var txt: String = AT.dm_map_text(ch)
+	var txt: String = AT.DmTools.map_text(ch)
 	var took := Time.get_ticks_msec() - t0
 	eq("the wizard's map: room 2 closed in, the loose wall's two ends, the door between room 1 and outside, the no-go count; quick",
 		[txt.contains("Room 2 is closed in"), txt.contains("Room 1 is closed in"), txt.contains("loose wall end at (8, 8)"), txt.contains("loose wall end at (8, 10)"),
 		txt.contains("between room 1 and outside") or txt.contains("between outside and room 1"), txt.contains("No-go squares: 2"), took < 1500], [true, false, true, true, true, true, true])
 	Walls.put_door(rec.walls, PackedVector2Array([Vector2(12.5, 6)]), "door", true)
 	rec.walls = rec.walls.filter(func(w): return not (Walls.a_of(w) == Vector2(8, 8)))
-	txt = AT.dm_map_text(ch)
+	txt = AT.DmTools.map_text(ch)
 	eq("a door in room 2 and the loose wall gone: nothing wrong", txt.contains("Nothing looks wrong"), true)
 	if not txt.contains("Nothing looks wrong"):
 		print(txt)

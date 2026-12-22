@@ -430,7 +430,7 @@ func _initialize() -> void:
 	Fight.turn_start(fe, func(): return 6)
 	eq("... and its next turn rolls again (Spit back on a 6)", [fe.has("spent"), fe.get("rolled")], [false, {"Spit": 6}])
 	Ed.lock = "2024"
-	var rd_text: String = AgentTools.dm_monster_text("adult red dragon")
+	var rd_text: String = AgentTools.DmTools.monster_text("adult red dragon")
 	Ed.lock = ""
 	eq("the DM's agent reads the 2024 dragon: whole numbers, its legendary count, SRD 5.2",
 		[rd_text.contains("AC 19 · HP 256 ("), rd_text.contains("CR 17 (18000 XP)"), rd_text.contains("Legendary actions (3 a round, 4 in its lair):"), rd_text.contains("SRD 5.2")], [true, true, true, true])

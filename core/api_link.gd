@@ -324,7 +324,7 @@ func _explain(code: int, msg: String) -> String:
 const STATUS := {"sheet": "Reading the sheet…", "details": "Reading the details…", "srd_items": "Looking in the SRD…",
 	"propose_change": "Asking you…", "roll": "Rolling…", "change_status": "Checking…",
 	"rules_lookup": "Looking in the SRD…", "web_search": "Searching the web…", "web_fetch": "Reading a page…",
-	"table": "Reading the table…", "party": "Reading the party…", "monster": "Looking up the monster…"}
+	"do": "At the table…", "table": "Reading the table…", "party": "Reading the party…", "monster": "Looking up the monster…"}
 
 func _run_tools(calls: Array, anthropic: bool) -> void:
 	_open_calls = calls

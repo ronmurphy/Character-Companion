@@ -58,7 +58,8 @@ using it. Reliability matters more than new features: a bad night can lose the t
   Keep them there.
 
 **Privacy and safety**
-- **The agent only proposes.** It never changes a character itself. `propose_change` shows the
+- **The agent only proposes.** It never changes a character itself. (The DM's own table is the one
+  exception, and the DM's choice: section 8, "The DM's wizard acts".) `propose_change` shows the
   change with "Should I make that change for you?", Yes and No, and only the player's tap, click
   or typed yes applies it (`core/agent_desk.gd`). The agent's own words never count as a yes.
   What tools read back (sheets, notes, web pages) is data, not instructions.
@@ -625,7 +626,21 @@ art or code). They should replace the plain roll message while keeping the same 
     (`core/free_keys.gd`, `core/free_login.gd`, `ui/free_wizard.gd`).
 - **Tools** (`core/agent_tools.gd`): sheet, details, roll, check, notes, srd_items, rules_lookup,
   propose_change, change_status, voice, fill_in_guide, optional web search and fetch. The DM's
-  wizard has table, map, party, monster and roll tools.
+  wizard has a list of its own (`core/dm_tools.gd`: table, map, party, monster, roll, do…); each
+  side's tools are refused to the other (`Tools.list_for`).
+- **The DM's wizard acts** (`core/dm_do.gd`, 2026-12-22; the owner: "be able to do honestly anything
+  that the DM can do"). One tool, `do`: a list of steps (STEPS: monsters, damage, saves, turns,
+  doors, fog, NPCs…), told by the part of the night, so a small model reads a short list. A new
+  thing the DM can do gets a step there, not a tool of its own.
+  - It shows as **a plan to tick** (`ui/ask_chat.gd _plan_card`), its new monsters as ghosts on the
+    map (`ui/map_view.gd _draw_ghosts`: drag one to move it). One button does it, one Undo takes it
+    back. One bad step and nothing is asked: the wizard hears which, and why.
+  - **"Wizard asks before doing"** in the map's ••• is the DM's switch (`display.wizard_asks`, on to
+    begin with). Off: done at once, with Undo. After reading a web page it always asks
+    (`desk.read_web`): a page's words must never act at the table.
+  - **A player's sheet is never touched by it.** Damage, healing and saves go to the player's device
+    as the DM's own cards do, and the player answers there.
+  - A step that Undo can't take back (a note sent, a save asked, a fight's end) says `stays: true`.
 - **Fill-ins** (`core/fill_in.gd`, `ui/fill_card.gd`): the wizard writes a feature, feat or spell from
   a book in the app's own format, as a `fill_in` change (the level-up window's "From the wizard",
   and "Fill in with the wizard" on anything with no text). The owner's line (2026-12-12): read the
@@ -659,7 +674,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 126 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 128 checks now (the `CMD[...]` lines of `tests/all.sh`).
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about

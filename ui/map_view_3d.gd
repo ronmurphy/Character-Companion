@@ -400,7 +400,10 @@ func center_on_token(idx: int) -> void:
 		return
 	var tk: Dictionary = toks[idx]
 	var sp: int = mv._span(tk)
-	var mid := Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2(sp, sp) * 0.5
+	center_on(Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2(sp, sp) * 0.5)
+
+# In squares.
+func center_on(mid: Vector2) -> void:
 	cam_focus = Vector3(mid.x, 0.0, mid.y)
 	cam_dist = clampf(minf(cam_dist, 10.5), 4.5, 24.0)
 	if view_mode == "fps":
@@ -4335,6 +4338,14 @@ func _draw_hud() -> void:
 		var top := world_to_screen(Vector3(mid.x, (1.0 * sp) if token_style == "standees" else 0.2, mid.y))
 		var rad := clampf(sq_px * 0.17, 8.0 * K.S, 13.0 * K.S)
 		mv.area_place.draw_tick(_hud, top + Vector2(sq_px * 0.3, 0.0), rad)
+
+	# What the wizard's plan would put down (core/dm_do.gd ghosts; the 2D map drags them).
+	for g in mv._ghosts():
+		var gs: int = mv._span(g)
+		var gm := Vector2(float(g.c), float(g.r)) + Vector2(gs, gs) * 0.5
+		var gp := world_to_screen(Vector3(gm.x, 0.1, gm.y))
+		if gp.x > -200 and gp.y > -200:
+			mv.ghost_mark(_hud, g, gp, clampf(sq_px * 0.36 * gs, 10.0 * K.S, 54.0 * K.S))
 
 	# 3. Reach / Teleport / Monster speed counter pill.
 	var rlabel := str(_last_reach_info.get("label", ""))

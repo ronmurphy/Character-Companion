@@ -13,11 +13,12 @@ const U := preload("res://core/util.gd")
 const AskChat := preload("res://ui/ask_chat.gd")
 const AgentDesk := preload("res://core/agent_desk.gd")
 const AgentLink := preload("res://core/agent_link.gd")
-const Tools := preload("res://core/agent_tools.gd")
+const DmTools := preload("res://core/dm_tools.gd")
+const DmDo := preload("res://core/dm_do.gd")
 const MP := preload("res://core/map_photo.gd")
 
 const HAT := 58.0  # the hat's size (units)
-const HINT := "Ask about a monster, a rule, the party or the fight. The wizard reads the map, the turn order and the players' sheets, and rolls dice only you see. It can't change anything at the table yet."
+const HINT := "Ask about a monster, a rule, the party or the fight. The wizard reads the map, the turn order and the players' sheets, and rolls dice only you see. Tell it what to do, like \"four goblins by the door, then start the fight\", and it shows you a plan to tick."
 
 var home: Control  # ui/dm_home.gd: its profile, theme and saving
 var mv: Control  # the DM's map (ui/map_view.gd), or null: the DM screen's page
@@ -46,6 +47,9 @@ func _ready() -> void:
 	if mv == null:
 		_page()
 		return
+	DmDo.set_map(mv)  # what the wizard does, it does here (core/dm_do.gd)
+	mv.ghost_list = _ghosts  # methods, not lambdas: is_valid() is false once this is gone, and the map may stay
+	mv.ask_switch = _asks
 	mv.on_ask = toggle_on
 	mv.ask_bar = bar_face
 	mv.ask_tap = toggle_chat
@@ -58,6 +62,16 @@ func _ready() -> void:
 
 func desk() -> RefCounted:
 	return AgentDesk.for_character(dm)
+
+func _ghosts() -> Array:
+	return DmDo.ghosts(desk())
+
+# "Wizard asks before doing" in the map's •••: is it on; (true / false) sets it.
+func _asks(on = null) -> bool:
+	if on != null:
+		DmDo.set_asks(dm, on)
+		home._save()
+	return DmDo.asks(dm)
 
 func is_on() -> bool:
 	return bool(U.dg(dm, "display").get("ask_hat", false))
@@ -136,6 +150,22 @@ func open_chat() -> void:
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_card)
 	_place()
+	_see_ghosts.call_deferred()
+
+# A waiting plan's new monsters, brought out from under the chat.
+func _see_ghosts() -> void:
+	if is_instance_valid(mv) and mv.is_inside_tree():
+		mv.bring_in(_ghosts(), _card.get_global_rect() if is_open() else Rect2())
+
+# And the monsters it just put down (with the DM's switch off there were no ghosts first).
+func _see_new(p: Dictionary) -> void:
+	if not is_instance_valid(mv) or not mv.is_inside_tree():
+		return
+	var ids := []
+	for i in p.steps.size():
+		if p.on[i]:
+			ids.append_array((p.steps[i].get("toks", []) as Array).map(func(tk): return str(tk.get("id", ""))))
+	mv.bring_in(mv._tokens().filter(func(tk): return str(tk.get("id", "")) != "" and str(tk.id) in ids), _card.get_global_rect() if is_open() else Rect2())
 
 func close_chat() -> void:
 	if is_open():
@@ -444,8 +474,37 @@ func _badge_show() -> void:
 		_bar_dot.queue_redraw()
 
 # An answer finished while the chat was shut: the gold dot on the hat.
+# A plan waiting for the DM too; and one just done says so on the map, with its Undo.
+var _said_plan := ""
+var _seen_plan := ""  # the waiting one whose ghosts were brought into view
+
 func _desk_changed() -> void:
 	var d = desk()
+	if is_instance_valid(mv):
+		mv._canvas.queue_redraw()  # the plan's ghosts come, move and go
+		mv.mark_3d_dirty()
+		var waits := str(d.pending()[-1]) if d.pending().size() else ""
+		if waits != _seen_plan:
+			_seen_plan = waits
+			if waits != "":
+				_see_ghosts.call_deferred()
+		if d.last_plan != "" and d.last_plan != _said_plan:
+			var done: Dictionary = d.proposals[d.last_plan]
+			# Once the fight's list has come and moved the map itself (map_view _follow_column).
+			get_tree().create_timer(0.35).timeout.connect(func():
+				if is_instance_valid(self):
+					_see_new(done))
+		if d.last_plan != "" and d.last_plan != _said_plan and not is_open():  # in the open chat, its card says it
+			var id: String = d.last_plan
+			var p: Dictionary = d.proposals[id]
+			var undo := (func():
+				var why: String = desk().undo_plan(id)
+				if why != "":
+					mv.map_note(why, Callable(), 4.0)) if (p.undo as Array).size() else Callable()
+			mv.map_note("%s: done" % str(p.title), undo, 8.0)
+		_said_plan = d.last_plan
+	if not is_open() and d.pending().size():
+		_unread = true
 	if not is_open() and not d.busy and d.messages.size() and str(d.messages[-1].get("who", "")) == "agent":
 		_unread = true
 	_badge_show()
@@ -485,8 +544,8 @@ func _process(_d: float) -> void:
 		_card.size = Vector2(_card.size.x, 0)
 	if is_instance_valid(mv):
 		var f := MP.map_file(mv.current())
-		if f != Tools.dm_map_file:
-			Tools.dm_map_file = f  # the table tool reads this map off a table
+		if f != DmTools.map_file:
+			DmTools.map_file = f  # the table tool reads this map off a table
 	var log_now := _log_card() != null
 	var col_now := _column()
 	var rail_now := _rail()  # the rail grows (Prep to Play), comes or goes: the hat and the drawer clear of it

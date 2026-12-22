@@ -54,6 +54,9 @@ var on_back: Callable    # the DM's screen (ui/dm_home.gd): a ‹ chip first in 
 var on_ask: Callable     # the DM's wizard (ui/dm_ask.gd): Ask in the bar, or invalid
 var on_history: Callable # History opened: the wizard's chat shuts (the same edge)
 var ask_on := false      # the wizard is on: Ask lit
+var ask_switch: Callable  # "Wizard asks before doing" (ui/dm_ask.gd): with no argument, is it on; (true / false) sets it
+var ghost_list: Callable  # the monsters a waiting plan would put down (core/dm_do.gd ghosts), or invalid
+var _drag_ghost := {}  # the one under the DM's finger
 var ask_bar: Callable    # the wizard's face for Ask while it's in the bar (null when its hat is on the map)
 var ask_tap: Callable    # Ask while the wizard is in the bar: its chat
 
@@ -460,6 +463,47 @@ func _peek_card() -> void:
 	var dx := (col.end.x + sq * 1.5 - at.x) if col.position.x < size.x / 2.0 else (col.position.x - sq * 1.5 - at.x)
 	_glide_to(_scale, _off + Vector2(dx, 0))
 
+# These tokens (or ghosts) in view, clear of what covers the map (`cover`, on the screen: the wizard's
+# chat): the map glides just far enough, the zoom kept when they fit. Nothing when they're in view already, or when
+# no room is left (a phone's chat covers the map).
+func bring_in(toks: Array, cover := Rect2()) -> void:
+	if toks.is_empty() or _tex == null or not is_inside_tree():
+		return
+	var sq: Vector2 = _grid()[1] * _scale
+	var box := Rect2()
+	var mids := Vector2.ZERO
+	for tk in toks:
+		var n := _span(tk)
+		var at := _square_center(Vector2i(int(tk.c), int(tk.r))) - sq / 2.0
+		var one := Rect2(at, sq * n).grow(sq.x * 0.6)
+		box = one if box.size.x <= 0 else box.merge(one)
+		mids += Vector2(int(tk.c), int(tk.r)) + Vector2(n, n) * 0.5
+	var r := _view_area()
+	var span := free_span()
+	r = Rect2(maxf(r.position.x, span.x), r.position.y, minf(r.end.x, span.y) - maxf(r.position.x, span.x), r.size.y)
+	if cover.size.x > 0:
+		var cx := cover.position.x - global_position.x
+		if cx + cover.size.x / 2.0 > size.x / 2.0:
+			r.size.x = minf(r.end.x, cx) - r.position.x
+		else:
+			r = Rect2(cx + cover.size.x, r.position.y, r.end.x - cx - cover.size.x, r.size.y)
+	if r.size.x < sq.x * 3 or r.encloses(box):
+		return
+	if is_3d():
+		if is_instance_valid(_view3d) and str(_view3d.view_mode) != "fps":
+			_view3d.center_on(mids / toks.size())
+		return
+	_auto_view = false
+	var small := minf(r.size.x / box.size.x, r.size.y / box.size.y)
+	if small < 1.0:  # too far apart to fit beside it: a little further out
+		var sc := maxf(_scale * small, _min_scale())
+		_glide_to(sc, r.get_center() - (box.get_center() - _off) * sc / _scale)
+		return
+	var d := Vector2.ZERO
+	for k in 2:
+		d[k] = maxf(0.0, r.position[k] - box.position[k]) + minf(0.0, r.end[k] - box.end[k])
+	_glide_to(_scale, _off + d)
+
 func _stop_glide() -> void:
 	if _glide != null and _glide.is_valid():
 		_glide.kill()
@@ -821,6 +865,7 @@ func _draw_map_inner() -> void:
 	_draw_points(c)
 	_draw_fog_pills(c)
 	_draw_menu_mark(c)
+	_draw_ghosts(c, sq.x)
 	if _dm_here():
 		EncPlace.draw_markers(self, c)  # kept encounters: the DM's own
 		FightChips.draw(self, c)  # more than one fight: This fight by each room
@@ -1915,6 +1960,9 @@ func map_note(text: String, undo := Callable(), secs := 10.0, label := "Undo") -
 	if not undo.is_valid():
 		_let_through(card)  # just words: taps go on to the map under it
 	add_child(card)
+	# As tall as its words: they wrap at no width at first, and a card doesn't shrink by itself (the
+	# wizard's "done" note came out as tall as the map, the render, 2026-12-22).
+	card.minimum_size_changed.connect(func(): card.set_deferred("size", Vector2(card.size.x, 0)))
 	_note_node = card
 	var wn: WeakRef = weakref(card)
 	get_tree().create_timer(secs).timeout.connect(func():
@@ -2313,6 +2361,36 @@ func risk_zones(toks: Array, bench: Dictionary) -> Array:
 # two monsters' start the same while there are names left, core/monster_names.gd). In a fight, one
 # whose reaction is spent says so ("Kenny · reaction used"): no stripes round it, and this is why.
 # Under the target dots and the turn numbers, which stay on top.
+# What the wizard's plan would put down, see-through in a dashed ring, on the DM's screen only,
+# until the DM says do it (core/dm_do.gd). A drag moves one (_down).
+func _ghosts() -> Array:
+	return ghost_list.call() if ghost_list.is_valid() and _dm_here() else []
+
+func _ghost_at(p: Vector2) -> Dictionary:
+	for g in _ghosts():
+		if _span_center(Vector2i(int(g.c), int(g.r)), _span(g)).distance_to(p) <= maxf(_token_r(g, _grid()[1].x * _scale), 18 * K.S):
+			return g
+	return {}
+
+func _draw_ghosts(c: Control, sqx: float) -> void:
+	for g in _ghosts():
+		var sq := _drag_to if is_same(g, _drag_ghost) else Vector2i(int(g.c), int(g.r))
+		ghost_mark(c, g, _span_center(sq, _span(g)), _token_r(g, sqx))
+
+func ghost_mark(c: Control, g: Dictionary, at: Vector2, r: float) -> void:
+	_draw_token(c, g, at, r, false, 0.55)
+	for k in 12:
+		c.draw_arc(at, r + 5 * K.S, k * TAU / 12.0, (k + 0.55) * TAU / 12.0, 6, t.accent, 2.5 * K.S, true)
+	var fs := 12 * K.S
+	var nm := MonsterNames.short(str(g.get("name", "")))
+	var w: float = t.fb.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_px(fs)).x * fs / _font_px(fs) + 12 * K.S
+	var box := Rect2(at + Vector2(-w / 2.0, r + 8 * K.S), Vector2(w, fs * 1.5))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.08, 0.1, 0.9)
+	sb.set_corner_radius_all(int(6 * K.S))
+	c.draw_style_box(sb, box)
+	_text_mid(c, t.fb, Vector2(at.x, box.position.y + fs * 1.05), nm, fs, t.accent)
+
 func _draw_names(c: Control, toks: Array, bench: Dictionary, sqx: float) -> void:
 	var fs := clampf(sqx * 0.24, 8 * K.S, 14 * K.S)
 	var initial := sqx < 16 * K.S
@@ -2918,6 +2996,12 @@ func _down(p: Vector2) -> void:
 	if _note_press(p):
 		_hold_stop()
 		return
+	_drag_ghost = _ghost_at(p)
+	if not _drag_ghost.is_empty():
+		_hold_stop()
+		_drag_token = -1
+		_drag_to = Vector2i(int(_drag_ghost.c), int(_drag_ghost.r))
+		return
 	_drag_token = -1 if on_knob(p) else _token_at(p)
 	var net = TableNet.running(get_tree())
 	if _drag_token >= 0 and net != null and not net.may_move(_tokens()[_drag_token], current()):
@@ -2954,7 +3038,9 @@ func _move(p: Vector2, rel: Vector2) -> void:
 	if _drawing() and walls_edit.drags():
 		walls_edit.drag(p)
 		return
-	if _drag_token >= 0:
+	if not _drag_ghost.is_empty():
+		_drag_to = _square_at(p)
+	elif _drag_token >= 0:
 		_drag_to = _square_at(p) - _grab
 	else:
 		_stop_glide()
@@ -3077,6 +3163,15 @@ func _up(p: Vector2) -> void:
 		var id := _drag_note
 		_drag_note = ""
 		MapNotes.let_go(self, id, _moved)
+		return
+	if not _drag_ghost.is_empty():
+		var g := _drag_ghost
+		_drag_ghost = {}
+		if _moved:
+			var gd: Dictionary = current().get("grid", {}) if current().get("grid") is Dictionary else {}
+			g.c = clampi(_drag_to.x, 0, maxi(0, int(gd.get("across", 1)) - _span(g)))
+			g.r = clampi(_drag_to.y, 0, maxi(0, int(gd.get("down", 1)) - _span(g)))
+		_canvas.queue_redraw()
 		return
 	if _held:
 		_held = false
@@ -3988,9 +4083,9 @@ func _top_bar(rec: Dictionary) -> Control:
 	note_box.name = "BarNote"
 	_let_through(note_box)  # it fills the bar's empty middle: presses there go on to the map (Antigravity, batch 7)
 	kids.insert(kids.size() - (1 if on_sync.is_valid() and not gone.any(func(x): return x.name == "Get maps") else 0), note_box)
-	if gone.size():
+	if gone.size() or ask_switch.is_valid():
 		var more := _chip(K.L("•••", t.fb, 13, t.accent), _more_menu.bind(gone))
-		more.tooltip_text = "More: " + ", ".join(gone.map(func(x): return x.name))
+		more.tooltip_text = "More: " + ", ".join(gone.map(func(x): return x.name) + (["Wizard asks before doing"] if ask_switch.is_valid() else []))
 		if gone_marks.size():
 			K.tour(more, "more").set_meta("tour_in", gone_marks)
 		kids.append(more)
@@ -4015,7 +4110,7 @@ func _row_w(items: Array, gone: Array) -> float:
 		if not (it in gone):
 			w += _min_w(it.node)
 			n += 1
-	if gone.size():
+	if gone.size() or ask_switch.is_valid():
 		w += (13 * 3 + 24 + 8) * K.S  # ••• and its gap, about
 		n += 1
 	return w + 8 * K.S * maxf(0, n - 1)
@@ -4066,6 +4161,18 @@ func _more_menu(gone: Array) -> void:
 				_close_pop()
 				hfn.call())
 			v.add_child(hp)
+	if ask_switch.is_valid():
+		# The user's own idea, 2026-12-22: "we could add a dm option to the ... menu 'Wizard asks before
+		# doing' as a yes / no slide control" (core/dm_do.gd asks).
+		var on: bool = ask_switch.call()
+		var flip := func():
+			ask_switch.call(not on)
+			_close_pop()
+			_more_menu(gone)
+		var sw := _slide_chip("No", "Yes", on, flip)
+		sw.name = "WizardAsks"
+		var words := K.VB(0, [K.L("Wizard asks before doing", t.fb, 15, t.text), K.L("It shows its plan, and you tick it" if on else "It does things at once, with an Undo", t.fb, 11, t.text2)])
+		v.add_child(K.P({"fill": Color(t.accent, 0.03), "radius": 10}, K.HB(10, [K.expand(words), K.center_v(sw)]), [10, 6, 10, 6]))
 	_pop(v, Vector2(maxf(12.0, size.x / K.S - 300 - 24 - 10), 52))
 
 # A map taken off the list: "Get maps" doesn't bring it back, and its picture goes when no

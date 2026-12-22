@@ -47,6 +47,11 @@ func read_page(url: String, text: String) -> void:
 	while pages.size() > PAGES_KEPT:
 		pages.erase(pages.keys()[0])
 
+# The DM's plans (core/dm_do.gd): the last one done, whose Undo still shows; and whether this answer
+# read a web page, so its plan is shown even with "Wizard asks before doing" off.
+var last_plan := ""
+var read_web := false
+
 signal changed  # a message or a proposal's state changed: redraw the chat
 signal applied  # the character changed: save and redraw the sheet
 signal status_used  # a roll used the one-roll mark or a "not this time": save, redraw the status row
@@ -89,6 +94,7 @@ func say(who: String, text: String, sources := [], short := "", detail := "") ->
 		m["detail"] = detail
 	if who == "me":
 		last_asked = text
+		read_web = false
 	messages.append(m)
 	if who != "app":
 		_log(who, text)
@@ -364,6 +370,8 @@ func answer(id: String, yes: bool) -> String:
 	var p = proposals.get(id)
 	if p == null or p.status != "pending":
 		return "" if p == null else str(p.status)
+	if p.get("plan", false):
+		return _answer_plan(p, yes)
 	if not yes:
 		p.status = "rejected"
 	elif _hash() != p.at_hash and not only_fills(p.ops):  # a fill-in adds; it can't go stale
@@ -390,6 +398,60 @@ func answer(id: String, yes: bool) -> String:
 	if p.status == "applied":
 		applied.emit()
 	return str(p.status)
+
+# ---------- the DM's plans (core/dm_do.gd) ----------
+
+const DM_DO := "res://core/dm_do.gd"  # loaded when used: it knows the map and the table
+
+# A plan for the DM: its steps, all ticked. Kept with the other questions, so a typed yes, a fresh
+# start and `change_status` treat it as one.
+func add_plan(title: String, steps: Array, map_file := "") -> String:
+	var id := "p%d" % _next
+	_next += 1
+	proposals[id] = {"id": id, "plan": true, "ops": [], "title": title, "steps": steps, "on": steps.map(func(_s): return true),
+		"lines": steps.map(func(s): return str(s.line)), "failed": [], "undo": [], "keys": [], "note": "", "map": map_file, "status": "pending", "at_hash": 0}
+	messages.append({"who": "change", "proposal": id, "at": now_at()})
+	_log("change", "Asked: " + "; ".join(proposals[id].lines))
+	changed.emit()
+	return id
+
+# A tap on a step: in, or left out.
+func plan_tick(id: String, i: int) -> void:
+	var p = proposals.get(id)
+	if p != null and p.status == "pending" and i >= 0 and i < p.on.size():
+		p.on[i] = not p.on[i]
+		changed.emit()
+
+func _answer_plan(p: Dictionary, yes: bool) -> String:
+	if not yes or not (true in p.on):
+		p.status = "rejected"
+	else:
+		p.status = "doing"  # its steps redraw the map, which draws the waiting plans' ghosts
+		p.status = load(DM_DO).apply(p)
+		if p.status == "applied":
+			if last_plan != "":
+				proposals[last_plan]["undo"] = []  # one Undo at a time: the newest
+			last_plan = str(p.id)
+	_log("change", {"applied": "Yes, done: " + "; ".join(p.lines), "rejected": "No: " + "; ".join(p.lines)}.get(p.status, "Not done: " + "; ".join(p.steps.map(func(s): return str(s.line)))))
+	changed.emit()
+	if p.status == "applied":
+		applied.emit()
+	return str(p.status)
+
+# "" when it's taken back, else why not.
+func undo_plan(id: String) -> String:
+	var p = proposals.get(id)
+	if p == null or p.status != "applied" or id != last_plan:
+		return "Only the last plan can be undone."
+	var why: String = load(DM_DO).undo(p)
+	if why != "":
+		return why
+	p.status = "undone"
+	last_plan = ""
+	_log("change", "No: undone: " + "; ".join(p.lines))
+	changed.emit()
+	applied.emit()
+	return ""
 
 # All fill-ins (core/fill_in.gd)?
 static func only_fills(ops: Array) -> bool:

@@ -170,7 +170,7 @@ static func _switch(t: Dictionary, on: bool) -> Control:
 		c.draw_circle(Vector2(c.size.x - c.size.y / 2 if on else c.size.y / 2, c.size.y / 2), c.size.y / 2 - 3 * K.S, Color.WHITE))
 
 # A line of the history in words: [title, the line under it, its colour]. The DM's wizard reads
-# the same words (core/agent_tools.gd dm_table_text).
+# the same words (core/dm_tools.gd table_text).
 # dm: the DM's screen (a check's DC shows only there, and a creature's hit points: the user on game
 # night, 2026-12-18, "these values should not be player visible").
 static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:

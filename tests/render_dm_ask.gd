@@ -3,7 +3,8 @@
 #   answer waiting: the gold dot), history (History opened: the chat shut, the hat stays), off (put
 #   away), home (the DM screen on a phone, with "Ask the wizard"), page (its chat on a page), kb (the
 #   tablet with a pretend keyboard up: the drawer stays above it), host (Host on the DM screen, then
-#   Ask: one bar, nothing behind it).
+#   Ask: one bar, nothing behind it), plan (the wizard's plan to tick, core/dm_do.gd, its ghosts on the
+#   map), done (the plan done: the note on the map with Undo), asks (••• with "Wizard asks before doing").
 # Needs a window (godot-offscreen.sh); its own table ports and chat folder, so it never meets a real
 # table or the app's own chats:
 #   CC_TABLE_PORTS=500 CC_AGENT_FILES=OUT/agent_files godot --path app -s res://tests/render_dm_ask.gd -- OUT MAP_JPG [SHOT...]
@@ -57,7 +58,7 @@ func _run() -> void:
 		root.size = vp.size
 		var f := FileAccess.open(DmHome.PATH, FileAccess.WRITE)
 		f.store_string(JSON.stringify({"id": "dm", "kind": "dm", "identity": {"name": "Dungeon Master"}, "display": {"theme": "obsidian"},
-			"maps": [{"map": map_jpg, "at": "2026-12-11 20:00:00", "grid": {"across": 24, "down": 16, "feet": 5},
+			"maps": [{"map": map_jpg, "at": "2026-12-11 20:00:00", "grid": {"across": 24, "down": 16, "feet": 5, "x": 0, "y": 0, "w": 1.0 / 24, "h": 1.0 / 16},
 				"tokens": [{"name": "Goblin", "art": "goblin", "c": 9, "r": 6, "id": "g1", "hp": 7}, {"name": "Goblin 2", "art": "goblin", "c": 12, "r": 8, "id": "g2", "hp": 7},
 					{"name": "Sela", "color": "#d94f4f", "c": 11, "r": 9, "id": "p1"}, {"name": "Harrok", "color": "#4f7fd9", "c": 13, "r": 9, "id": "p2"}]}]}))
 		f.close()
@@ -89,7 +90,8 @@ func _run() -> void:
 			tu.set_character({}, "obsidian")
 			tu.active = true
 			await _frames(3)
-			c.mv._start_fight()
+			if not shot in ["plan", "done", "asks"]:
+				c.mv._start_fight()
 			await _frames(3)
 			var da: Control = c.get_node("DmAsk")
 			da.toggle_on()  # Ask in the bar
@@ -114,6 +116,21 @@ func _run() -> void:
 						chip.gui_input.emit(ev)
 			if shot == "off":
 				da.toggle_on()  # Ask again: put away
+			if shot in ["plan", "done"]:
+				var d = da.desk()
+				d.messages = [{"who": "me", "text": "Four goblins jump out of the trees on the right. Mark the spot, make it dusk, and start the fight.", "at": Time.get_datetime_string_from_system(false, true)}]
+				var r: Dictionary = load("res://core/agent_tools.gd").run(d, "do", {"title": "Goblins from the trees", "steps": [{"do": "add_monster", "monster": "goblin", "count": 4, "at": [18, 5]},
+					{"do": "map_note", "text": "The goblins hid here", "at": [19, 4]}, {"do": "daylight", "to": "dim"}, {"do": "start_fight"}]})
+				print(r)
+				await _frames(3)
+				if shot == "done":
+					await create_timer(0.5).timeout  # the map glides to the ghosts
+					d.plan_tick(r.wait, 2)
+					d.answer(r.wait, true)
+					await create_timer(1.2).timeout
+			if shot == "asks":
+				da.close_chat()
+				c.mv._more_menu([])
 		await _frames(12)
 		vp.get_texture().get_image().save_png(out.path_join("dm-ask-%s.png" % shot))
 		print("saved dm-ask-", shot)

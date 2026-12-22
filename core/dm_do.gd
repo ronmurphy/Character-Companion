@@ -1,0 +1,1220 @@
+# What the DM's wizard does at the table: its one tool, `do`, takes a list of steps (the user,
+# 2026-12-22: "the purpose of the wizard for the DM is be able to do honestly anything that the DM
+# can do"). One tool with steps, not a tool for each action (about 40): a small free model does
+# worse with a long list, and only the steps of Prep, Play or a fight are named to it.
+#
+# The steps become a plan (the user's pick, mockups/shots/app/dm-wizard-power-options.jpg A: "the
+# Plan as a check list is a smart idea ... the permissions is in there, just as a list of things to
+# do"): the DM leaves out what they don't want, then one tap does the rest and one Undo takes it
+# back. With "Wizard asks before doing" off (the map's •••) the steps are done at once, shown the
+# same way; but an answer that read a web page still shows its plan, so words hidden in a page can't
+# act at the table by themselves.
+#
+# Every step goes the way the DM's own tap would (ui/map_view.gd, core/table_net.gd), so the rules,
+# the history and the players' screens follow as always. The DM's desk only: core/agent_tools.gd
+# `run` never reaches this for a player. Its plans are kept with the desk's other questions
+# (core/agent_desk.gd proposals, `plan` true); the card is ui/ask_chat.gd _plan_card.
+extends RefCounted
+
+const U := preload("res://core/util.gd")
+const MP := preload("res://core/map_photo.gd")
+const MapPrep := preload("res://core/map_prep.gd")
+const Monsters := preload("res://core/monsters.gd")
+const Fight := preload("res://core/fight.gd")
+const Walls := preload("res://core/walls.gd")
+const Play := preload("res://core/play.gd")
+const MonsterNames := preload("res://core/monster_names.gd")
+
+const MOST := 20  # steps in one plan
+const MOST_NEW := 20  # monsters in one step
+const ASKS := "wizard_asks"  # the DM's switch, in their profile's display
+const AB := {"str": "Strength", "dex": "Dexterity", "con": "Constitution", "int": "Intelligence", "wis": "Wisdom", "cha": "Charisma"}
+
+# Each step: the parts of the night it's told for (ui/dm_rail.gd mode), and how to write it. A step
+# of another part still works when it's asked for.
+const STEPS := {
+	"add_monster": ["prep play fight", "{monster, count?, at?: [column, row], room?: number, name?} (free squares nearest `at`; in a fight they roll initiative and join)"],
+	"move": ["prep play fight", "{who, to: [column, row]}"],
+	"remove": ["prep play fight", "{who} (a monster's token off the map)"],
+	"damage": ["play fight", "{who, amount: 7 or \"2d6 fire\", why?} (a monster's hit points, or sent to a player's device)"],
+	"heal": ["play fight", "{who, amount: 5 or \"1d8+3\", why?}"],
+	"temp_hp": ["play fight", "{who: players, amount}"],
+	"save": ["play fight", "{who, ability: dex, dc: 13, damage?: \"8d6 fire\", half?: true, what?: \"Fireball\"} (monsters roll here at once; players are asked on their devices)"],
+	"condition": ["fight", "{who, condition, on?: true, rounds?}"],
+	"aim": ["fight", "{who, at: a name (\"\" = nobody)} (who a monster is going for)"],
+	"start_fight": ["play", "{who?: [names], room?: number} (without them, everyone on the map; monsters roll, players are asked)"],
+	"next_turn": ["fight", "{}"],
+	"back_a_turn": ["fight", "{}"],
+	"set_turn": ["fight", "{who} (makes it their turn)"],
+	"initiative": ["fight", "{who, total}"],
+	"join_fight": ["fight", "{who}"],
+	"leave_fight": ["fight", "{who}"],
+	"end_fight": ["fight", "{}"],
+	"reveal_room": ["play fight", "{room: number or \"all\"}"],
+	"hide_room": ["play", "{room: number or \"all\"}"],
+	"fog": ["prep play", "{on: true|false}"],
+	"door": ["prep play fight", "{door: its number in `map`, to: open|shut|locked|unlocked}"],
+	"wall": ["prep", "{from: [x, y], to: [x, y], kind?: wall|door|window} (grid corners, as in `map`)"],
+	"daylight": ["prep play", "{to: day|dim|dark}"],
+	"put_light": ["prep play", "{light: torch|lantern|candle|brazier|lamp, at: [column, row]}"],
+	"map_note": ["prep play", "{text, at: [column, row]} (only the DM sees it)"],
+	"npc": ["prep play", "{name, who?: \"Innkeeper\", monster?: its stat block, mood?: friendly|indifferent|hostile, shown?: what the players call them, notes?, at?: [column, row] to put them on the map}"],
+	"encounter": ["prep", "{name, monsters: [{monster, count}], room?: number, loot?: a loot table's name} (kept ready, not on the map yet)"],
+	"loot_table": ["prep", "{name, rows: \"2d6 gp, Potion of Healing, 1d4 Arrows\"}"],
+	"note": ["play fight", "{to: a player's name or \"everyone\", text} (a note a familiar carries to their device)"],
+	"freeze": ["play fight", "{on: true|false} (nobody moves till you let them)"],
+	"whose_move": ["play", "{who} (with Turns on)"],
+	"point": ["play fight", "{at: [column, row]} (a ring on every screen for a few seconds)"],
+	"give_rewards": ["play", "{} (the XP and loot waiting in Rewards)"],
+	"undo": ["prep play fight", "{} (takes back your last plan)"],
+}
+# A small model's other words for a step.
+const ALSO := {"add": "add_monster", "add_token": "add_monster", "spawn": "add_monster", "place_monster": "add_monster", "add_monsters": "add_monster", "move_token": "move",
+	"remove_token": "remove", "hurt": "damage", "deal_damage": "damage", "call_save": "save", "saving_throw": "save", "set_condition": "condition", "attack_target": "aim", "target": "aim",
+	"fight": "start_fight", "begin_fight": "start_fight", "next": "next_turn", "end_turn": "next_turn", "undo_turn": "back_a_turn", "set_initiative": "initiative",
+	"stop_fight": "end_fight", "show_room": "reveal_room", "reveal": "reveal_room", "open_door": "door", "light": "daylight", "send_note": "note", "message": "note",
+	"add_npc": "npc", "add_encounter": "encounter", "loot": "loot_table", "add_loot_table": "loot_table", "give_loot": "give_rewards", "add_map_note": "map_note"}
+
+# ---------- the map, and the switch ----------
+
+static var _on_map: WeakRef = null
+
+# The DM's open map (ui/dm_ask.gd says which).
+static func set_map(m) -> void:
+	_on_map = weakref(m) if m != null else null
+
+static func map():
+	var m = _on_map.get_ref() if _on_map != null else null
+	return m if m != null and is_instance_valid(m) and m.is_inside_tree() and not m.is_queued_for_deletion() else null
+
+static func net():
+	var tree := Engine.get_main_loop() as SceneTree
+	var n = load("res://core/table_net.gd").running(tree) if tree != null else null
+	return n if n != null and n.role != "" else null
+
+static func asks(dm: Dictionary) -> bool:
+	return bool(U.dg(dm, "display").get(ASKS, true))
+
+static func set_asks(dm: Dictionary, on: bool) -> void:
+	if not (dm.get("display") is Dictionary):
+		dm["display"] = {}
+	dm.display[ASKS] = on
+
+static func mode() -> String:
+	return load("res://ui/dm_rail.gd").mode(net())
+
+# The steps for now, for the wizard.
+static func guide(m := "") -> String:
+	if m == "":
+		m = mode()
+	var L := []
+	for k in STEPS:
+		if m in str(STEPS[k][0]).split(" "):
+			L.append("%s %s" % [k, STEPS[k][1]])
+	return "Steps for `do` now (%s):\n- %s" % [{"prep": "getting ready", "play": "exploring", "fight": "a fight is on"}.get(m, m), "\n- ".join(L)]
+
+# ---------- asking ----------
+
+# The `do` tool. {"wait": id} while the DM looks at the plan, else the answer's text.
+static func ask(desk, args: Dictionary) -> Dictionary:
+	var T = load("res://core/agent_tools.gd")
+	var raw = args.get("steps")
+	if raw is String:  # a small model's list as text
+		raw = JSON.parse_string(raw)
+	if raw is Dictionary:
+		raw = [raw]
+	if not (raw is Array) or (raw as Array).is_empty():
+		return T.text("Give `steps`: a list like [{\"do\": \"next_turn\"}].\n" + guide(), true)
+	if raw.size() > MOST:
+		return T.text("Too many steps (%d): at most %d in one plan." % [raw.size(), MOST], true)
+	if raw.size() == 1 and _name(raw[0]) == "undo":
+		var last: String = desk.last_plan
+		if last == "" or desk.undo_plan(last) != "":
+			return T.text("Nothing of yours to undo.", true)
+		return T.text("Undone: " + "; ".join(desk.proposals[last].lines))
+	if desk.pending().size() >= desk.MAX_PENDING:
+		return T.text("Too many plans are waiting for the DM already.", true)
+	var c := _context()
+	var steps := []
+	for i in raw.size():
+		var s := _check(c, raw[i])
+		if s.has("err"):
+			return T.text("Nothing was done. Step %d (%s): %s" % [i + 1, _name(raw[i]), s.err], true)
+		steps.append(s)
+	var title := str(args.get("title", "")).strip_edges().left(60)
+	if title == "":
+		title = str(steps[0].line) if steps.size() == 1 else "%d things to do" % steps.size()
+	var id: String = desk.add_plan(title, steps, MP.map_file(c.rec) if not c.rec.is_empty() else "")
+	if asks(desk.ch) or desk.read_web:
+		var m = map()
+		if m != null:
+			m._canvas.queue_redraw()  # its ghosts
+			m.mark_3d_dirty()
+		return {"wait": id}
+	desk.answer(id, true)
+	return outcome(desk, id)
+
+# How a plan went, for the wizard.
+static func outcome(desk, id: String) -> Dictionary:
+	var T = load("res://core/agent_tools.gd")
+	var p: Dictionary = desk.proposals.get(id, {})
+	if p.is_empty():
+		return T.text("No plan with that id.", true)
+	var out := []
+	for i in p.steps.size():
+		if not p.on[i]:
+			out.append(str(p.steps[i].line))
+	match str(p.status):
+		"applied":
+			return T.text("done: " + "; ".join(p.lines) + ((". Didn't work: " + "; ".join(p.failed)) if (p.failed as Array).size() else "") + ((". The DM left out: " + "; ".join(out)) if out.size() else ""))
+		"rejected": return T.text("not done: the DM said not now. Nothing changed.")
+		"undone": return T.text("undone: the DM took it back.")
+		"failed": return T.text("not done: " + "; ".join(p.failed) + ". Read `table` and try again.", true)
+		"stale": return T.text("not done: the DM has another map open now. Read `table` and ask again if it's still wanted.")
+		"closed": return T.text("not done: the chat started fresh first.")
+	return T.text("pending (id %s): the plan is waiting for the DM's tap in the chat. Say so in a few words; check later with change_status." % id)
+
+# The monsters a waiting plan would put down, for the map to draw and the DM to drag.
+static func ghosts(desk) -> Array:
+	var out := []
+	var m = map()
+	if desk == null or m == null:
+		return out
+	var file := MP.map_file(m.current())
+	for id in desk.pending():
+		var p: Dictionary = desk.proposals[id]
+		if p.get("plan", false) and str(p.map) == file:
+			for i in p.steps.size():
+				if p.on[i]:
+					out.append_array(p.steps[i].get("toks", []))
+	return out
+
+# ---------- doing ----------
+
+# The ticked steps, in order. Fills p.lines (what was done), p.failed and p.undo.
+static func apply(p: Dictionary) -> String:
+	var c := _context()
+	if str(p.map) != "" and (c.rec.is_empty() or MP.map_file(c.rec) != str(p.map)):
+		return "stale"
+	p["lines"] = []
+	p["failed"] = []
+	p["undo"] = []
+	for i in p.steps.size():
+		if not p.on[i]:
+			continue
+		var s: Dictionary = p.steps[i]
+		var r: Dictionary = _act(c, s)
+		if r.has("err"):
+			p.failed.append("%s: %s" % [str(s.line), str(r.err)])
+			s["bad"] = str(r.err)
+			continue
+		var said := str(r.get("said", "")) if str(r.get("said", "")) != "" else str(s.line)
+		s["said"] = said
+		p.lines.append(said)
+		if r.get("undo") is Callable:
+			p.undo.append(r.undo)
+	return "applied" if (p.lines as Array).size() else "failed"
+
+static func undo(p: Dictionary) -> String:
+	var m = map()
+	if str(p.map) != "" and (m == null or MP.map_file(m.current()) != str(p.map)):
+		return "Open that map again to undo it."
+	var u: Array = p.undo
+	for i in range(u.size() - 1, -1, -1):
+		u[i].call()
+	p["undo"] = []
+	return ""
+
+# ---------- reading a step ----------
+
+static func _context() -> Dictionary:
+	var m = map()
+	var rec: Dictionary = m.current() if m != null else {}
+	return {"m": m, "rec": rec, "net": net(), "new": []}
+
+static func _name(x) -> String:
+	if not (x is Dictionary):
+		return "?"
+	var n := str(x.get("do", x.get("step", x.get("op", x.get("action", ""))))).to_lower().strip_edges().replace("-", "_").replace(" ", "_")
+	return str(ALSO.get(n, n))
+
+static func _plain(s) -> String:
+	return str(s).to_lower().strip_edges().replace("’", "'").replace("_", " ").replace("-", " ")
+
+# A name among names: the same, else the only one starting with it, else the only one having it. -1
+# for none, -2 for more than one.
+static func _pick(names: Array, what) -> int:
+	var w := _plain(what)
+	if w == "":
+		return -1
+	var low := names.map(func(x): return _plain(x))
+	if low.count(w) >= 1:
+		return low.find(w)
+	for how in [func(x: String): return x.begins_with(w), func(x: String): return x.contains(w)]:
+		var hits := range(low.size()).filter(func(i): return how.call(low[i]))
+		if hits.size() == 1:
+			return hits[0]
+		if hits.size() > 1:
+			return -2
+	return -1
+
+# "wolves" → wolves, wolf: what one of them is called.
+static func _ones(w: String) -> Array:
+	var out := [w]
+	for e in [["ves", "f"], ["ies", "y"], ["men", "man"], ["es", ""], ["s", ""]]:
+		if w.ends_with(e[0]):
+			out.append(w.trim_suffix(e[0]) + e[1])
+	return out
+
+# "the wolves", "all goblins": every one still up of a kind, among `all` (_who). [] when it isn't said so.
+static func _of_kind(all: Array, w: String) -> Array:
+	var bare := w
+	for lead in ["all of the ", "all the ", "all ", "every ", "each ", "the "]:
+		if bare.begins_with(lead):
+			bare = bare.trim_prefix(lead)
+			break
+	var ones := _ones(bare)
+	var hits := all.filter(func(a): return not a.player and int(a.tk.get("hp", 1)) > 0 and _plain(MonsterNames.kind_of(a.tk)) in ones)
+	return hits if bare != w or ones.size() > 1 or hits.size() == 1 else []
+
+static func _tokens(c: Dictionary) -> Array:
+	var out := []
+	for tk in c.rec.get("tokens", []) if c.rec.get("tokens") is Array else []:
+		if tk is Dictionary:
+			out.append(tk)
+	return out + c.new
+
+static func _is_player(tk: Dictionary) -> bool:
+	return tk.get("me", false) == true or str(tk.get("owner", "")) != ""
+
+# The players at the table, without the DM: [{dev, name}].
+static func _players(c: Dictionary) -> Array:
+	var out := []
+	if c.net != null:
+		for pl in c.net.players():
+			if not pl.get("dm", false) and str(pl.get("id", "")) != "":
+				out.append({"dev": str(pl.id), "name": str(pl.get("name", "?"))})
+	return out
+
+# Who a step is about: [{tk, dev, name}] (tk {} for a player with no token here), or a String: why not.
+# side: "" anyone, "players", "monsters".
+static func _who(c: Dictionary, x, side := "") -> Variant:
+	var names: Array = x if x is Array else ([x] if x != null and str(x) != "" else [])
+	if names.size() == 1 and names[0] is String and not (names[0] as String).contains("(") and (names[0] as String).contains(","):
+		names = Array((names[0] as String).split(",", false))
+	if names.is_empty():
+		return "Say who (a name from `table`)."
+	var all := []
+	for tk in _tokens(c):
+		if tk.has("of"):
+			continue
+		var pl := _is_player(tk)
+		all.append({"tk": tk, "dev": str(tk.get("owner", "")), "name": str(tk.get("name", "?")), "player": pl})
+	for pl in _players(c):
+		if not all.any(func(a): return a.dev == pl.dev):
+			all.append({"tk": {}, "dev": pl.dev, "name": pl.name, "player": true})
+	if side != "":
+		all = all.filter(func(a): return a.player == (side == "players"))
+	var out := []
+	for n in names:
+		var w := _plain(n)
+		if w in ["everyone", "all", "everybody"]:
+			out.append_array(all)
+		elif w in ["party", "the party", "players", "all players", "the players"]:
+			out.append_array(all.filter(func(a): return a.player))
+		elif w in ["monsters", "all monsters", "the monsters", "enemies", "all enemies"]:
+			out.append_array(all.filter(func(a): return not a.player and (int(a.tk.get("hp", 1)) > 0)))
+		else:
+			var k := _pick(all.map(func(a): return a.name), n)
+			if k < 0:
+				var kind := _of_kind(all, w)
+				if kind.size():
+					out.append_array(kind)
+					continue
+			if k == -2:
+				return "More than one is %s: %s. Say which, or \"all %s\"." % [n, ", ".join(all.filter(func(a): return _plain(a.name).contains(w)).map(func(a): return a.name)), n]
+			if k < 0:
+				return "Nobody called %s%s. Here: %s." % [n, {"players": " among the players", "monsters": " among the monsters"}.get(side, ""), ", ".join(all.map(func(a): return a.name)) if all.size() else "nobody"]
+			out.append(all[k])
+	var seen := []
+	var one := []
+	for a in out:
+		var key: String = str(a.tk.get("id", "")) if str(a.tk.get("id", "")) != "" else a.dev + a.name
+		if not seen.has(key):
+			seen.append(key)
+			one.append(a)
+	return one if one.size() else "Nobody to do that to."
+
+static func _said_who(list: Array) -> String:
+	var names := list.map(func(a): return str(a.name))
+	return names[0] if names.size() == 1 else ", ".join(names.slice(0, -1)) + " and " + names[-1]
+
+static func _size(c: Dictionary) -> Vector2i:
+	var g: Dictionary = c.rec.get("grid", {}) if c.rec.get("grid") is Dictionary else {}
+	return Vector2i(int(g.get("across", 0)), int(g.get("down", 0)))
+
+static func _pair(x) -> Variant:
+	if x is Dictionary:
+		x = [x.get("c", x.get("column", x.get("x"))), x.get("r", x.get("row", x.get("y")))]
+	if x is String:
+		x = Array((x as String).replace("(", "").replace(")", "").split(",", false)).map(func(s): return s.strip_edges())
+	if x is Array and x.size() == 2 and str(x[0]).is_valid_float() and str(x[1]).is_valid_float():
+		return Vector2(float(str(x[0])), float(str(x[1])))
+	return null
+
+# A square on the map, or a String: why not.
+static func _square(c: Dictionary, x) -> Variant:
+	var p = _pair(x)
+	if p == null:
+		return "Give the square as [column, row]."
+	var g := _size(c)
+	var sq := Vector2i((p as Vector2).floor())
+	if g.x > 0 and (sq.x < 0 or sq.y < 0 or sq.x >= g.x or sq.y >= g.y):
+		return "(%d, %d) isn't on the map: it's %d × %d squares, from (0, 0)." % [sq.x, sq.y, g.x, g.y]
+	return sq
+
+# A room by its number in `map` (from 1): its index, or a String.
+static func _room(c: Dictionary, x) -> Variant:
+	var rooms: Array = Walls.rooms_of(c.rec)
+	var n := int(str(x).to_lower().replace("room", "").strip_edges()) if x != null else 0
+	if n < 1 or n > rooms.size():
+		return "There's no room %s: %s." % [str(x), "`map` numbers them 1 to %d" % rooms.size() if rooms.size() else "no rooms are drawn on this map"]
+	return n - 1
+
+# A monster by name: {key, name, ed}, or {}: the same name, else the shortest one starting with it or having it.
+static func _monster(c: Dictionary, what) -> Dictionary:
+	var w := _plain(what)
+	var ones := _ones(w).slice(1)
+	var all: Dictionary = Monsters.all()
+	var best := ""
+	var rank := 9
+	for k in all:
+		var n := _plain(all[k].get("name", k))
+		var r := 0 if n == w or _plain(k) == w else (1 if n.begins_with(w) else (2 if n.contains(w) else 9))
+		if r == 9:
+			for one in ones:
+				r = mini(r, 3 if n == one else (4 if n.begins_with(one) else 9))
+		if w == "" or r == 9 or (c.m != null and not c.m.is_monster(k)):
+			continue
+		if r < rank or (r == rank and str(all[k].get("name", k)).length() < str(all[best].get("name", best)).length()):
+			best = str(k)
+			rank = r
+	if best == "":
+		return {}
+	return {"key": best, "name": str(all[best].get("name", best)), "ed": Monsters.table_year(), "st": all[best]}
+
+# Free squares for n of a size: in a room, or the nearest to `at`, in its room when it's in one.
+static func _free(c: Dictionary, n: int, span: int, at: Vector2i, room: int) -> Array:
+	var g := _size(c)
+	var taken := {}
+	for tk in _tokens(c):
+		if tk.has("c") and tk.has("r"):
+			var s: int = Monsters.squares(Monsters.token_size(tk))
+			for dx in s:
+				for dy in s:
+					taken[Vector2i(int(tk.c) + dx, int(tk.r) + dy)] = true
+	var rooms: Array = Walls.rooms_of(c.rec)
+	var mid := func(q: Vector2i) -> Vector2: return Vector2(q) + Vector2(0.5, 0.5)
+	if room < 0 and at.x >= 0 and rooms.size():
+		room = Walls.room_at(rooms, mid.call(at))
+	var all := []
+	for x in g.x:
+		for y in g.y:
+			all.append(Vector2i(x, y))
+	if room >= 0:
+		all = all.filter(func(q): return Walls.room_at(rooms, mid.call(q)) == room)
+	if at.x < 0 and all.size():
+		var sum := Vector2.ZERO
+		for q in all:
+			sum += Vector2(q)
+		at = Vector2i((sum / all.size()).round())
+	all.sort_custom(func(a, b):
+		var da := Vector2(a).distance_squared_to(Vector2(at))
+		var db := Vector2(b).distance_squared_to(Vector2(at))
+		return da < db or (da == db and (a.y < b.y or (a.y == b.y and a.x < b.x))))
+	var out := []
+	for q in all:
+		if out.size() >= n:
+			break
+		var fits := true
+		for dx in span:
+			for dy in span:
+				var z: Vector2i = q + Vector2i(dx, dy)
+				if taken.has(z) or z.x >= g.x or z.y >= g.y:
+					fits = false
+		if fits:
+			out.append(q)
+			for dx in span:
+				for dy in span:
+					taken[q + Vector2i(dx, dy)] = true
+	return out
+
+static func _amount(x) -> Dictionary:
+	return load("res://ui/hurt_heal.gd").parse(str(int(x)) if x is float else str(x))
+
+static func _on(x: Dictionary, k := "on") -> bool:
+	return not (str(x.get(k, true)).to_lower() in ["false", "off", "no", "0"])
+
+const TABLE := "Not at a table: the DM hosts or joins one first."
+
+# One step, read and worded: {do, line, sub?, stays? (Undo can't take it back), toks?…} or {err}.
+static func _check(c: Dictionary, x) -> Dictionary:
+	var k := _name(x)
+	if not STEPS.has(k):
+		return {"err": "there's no such step. " + guide()}
+	if not (k in ["note", "freeze", "give_rewards", "whose_move", "undo"]) and c.rec.is_empty() and not (k in ["damage", "heal", "temp_hp", "save"] and c.net != null):
+		return {"err": "No map is open: the DM opens one first."}
+	var who = null
+	if k in ["move", "remove", "damage", "heal", "temp_hp", "save", "condition", "aim", "set_turn", "initiative", "join_fight", "leave_fight", "whose_move"]:
+		var side: String = {"remove": "monsters", "temp_hp": "players", "aim": "monsters", "whose_move": "players"}.get(k, "")
+		who = _who(c, x.get("who", x.get("name", x.get("token"))), side)
+		if who is String:
+			return {"err": who}
+		if k in ["move", "set_turn", "initiative", "whose_move"] and who.size() != 1:
+			return {"err": "One at a time: a step for each."}
+		if k in ["move", "remove", "condition", "aim", "set_turn", "initiative", "join_fight", "leave_fight"] and who.any(func(a): return a.tk.is_empty()):
+			return {"err": "%s has no token on this map." % _said_who(who.filter(func(a): return a.tk.is_empty()))}
+	var on_net: bool = c.net != null
+	var fight: Dictionary = c.net.fight if on_net else (_loose_fight())
+	var fighting: bool = fight.get("on", false) == true
+	if k in ["next_turn", "back_a_turn", "set_turn", "initiative", "join_fight", "leave_fight", "end_fight", "condition"] and not fighting and not c.get("starts", false):
+		return {"err": "No fight is on" + (": conditions are kept by the fight's turn order, so start it first." if k == "condition" else ".")}
+	var s := {"do": k, "who": who if who != null else []}
+	match k:
+		"add_monster":
+			var mo := _monster(c, x.get("monster", x.get("kind", x.get("name", ""))))
+			if mo.is_empty():
+				return {"err": "No monster called %s in the app: `monster` without a name lists them." % str(x.get("monster", x.get("name", "")))}
+			var n := clampi(int(U.num(x.get("count", 1))), 1, MOST_NEW)
+			var at := Vector2i(-1, -1)
+			if x.has("at"):
+				var sq = _square(c, x.at)
+				if sq is String:
+					return {"err": sq}
+				at = sq
+			var room := -1
+			if x.has("room") and x.room != null:
+				var rm = _room(c, x.room)
+				if rm is String:
+					return {"err": rm}
+				room = rm
+			if at.x < 0 and room < 0:
+				at = (c.m._square_at(c.m.size / 2.0) as Vector2i).clamp(Vector2i.ZERO, (_size(c) - Vector2i.ONE).max(Vector2i.ZERO))
+			var span: int = Monsters.squares(Monsters.token_size({"art": mo.key, "ed": mo.ed}))
+			var sqs := _free(c, n, span, at, room)
+			if sqs.is_empty():
+				return {"err": "No free squares there."}
+			var toks := []
+			for q in sqs:
+				var tk: Dictionary = c.m._token_for(mo.key, mo.ed, q, _tokens(c))
+				if n == 1 and str(x.get("monster", "")) != "" and str(x.get("name", "")).strip_edges() != "":
+					tk["name"] = str(x.name).strip_edges().left(40)
+				toks.append(tk)
+				c.new.append(tk)
+			s["toks"] = toks
+			s["line"] = "Put %s on the map" % (str(toks[0].name) if toks.size() == 1 else "%d × %s" % [toks.size(), mo.name])
+			s["sub"] = "%s hit points%s, AC %s" % [str(int(U.num(mo.st.get("hp", 0)))), " each" if toks.size() > 1 else "", str(int(U.num(mo.st.get("ac", 10))))] + (" · only %d fit" % toks.size() if toks.size() < n else "")
+		"move":
+			var sq = _square(c, x.get("to", x.get("at")))
+			if sq is String:
+				return {"err": sq}
+			s["to"] = sq
+			s["line"] = "Move %s" % who[0].name
+			s["sub"] = "to square (%d, %d)" % [sq.x, sq.y]
+		"remove":
+			s["line"] = "Take %s off the map" % _said_who(who)
+		"damage", "heal", "temp_hp":
+			var a := _amount(x.get("amount", x.get("damage", "")))
+			if a.is_empty() or int(a.n) <= 0:
+				return {"err": "Write the amount as a number or dice: 7, \"2d6 fire\"."}
+			if who.any(func(w): return w.player) and not on_net:
+				return {"err": TABLE}
+			if who.any(func(w): return w.player and w.dev == ""):
+				return {"err": "The DM's own token has no device to send it to."}
+			s["n"] = int(a.n)
+			s["type"] = str(a.type)
+			s["why"] = str(x.get("why", x.get("what", ""))).strip_edges().left(60)
+			var amt: String = "%d%s" % [s.n, (" " + s.type) if s.type != "" else ""]
+			s["line"] = {"damage": "%s takes %s damage", "heal": "%s gets %s hit points back", "temp_hp": "%s gets %s temporary hit points"}[k] % [_said_who(who), amt]
+			if who.size() > 1:
+				s["line"] = s.line.replace(" takes ", " take ").replace(" gets ", " get ") + " each"
+			var sub := []
+			if str(a.text).contains("d"):
+				sub.append(str(a.text))
+			if who.any(func(w): return w.player):
+				sub.append("on their own device" if who.size() == 1 else "the players' on their own devices")
+			if k == "damage" and s.type != "":
+				for w in who:
+					if not w.player:
+						var d: Array = Monsters.after_defences(Monsters.of(w.tk), s.n, s.type)
+						if int(d[0]) != s.n:
+							sub.append("%s: %s" % [w.name, str(d[1])])
+			s["sub"] = " · ".join(sub)
+		"save":
+			var ab := str(x.get("ability", x.get("save", ""))).to_lower().left(3)
+			if not AB.has(ab):
+				return {"err": "Give the ability: str, dex, con, int, wis or cha."}
+			var dc := int(U.num(x.get("dc", 0)))
+			if dc < 1 or dc > 40:
+				return {"err": "Give the DC, 1 to 40."}
+			if who.any(func(w): return w.player) and not on_net:
+				return {"err": TABLE}
+			who = who.filter(func(w): return not w.player or w.dev != "")
+			if who.is_empty():
+				return {"err": "The DM's own token has no device to ask."}
+			s["who"] = who
+			s["dmg"] = {}
+			if str(x.get("damage", "")) not in ["", "0", "<null>"]:
+				s["dmg"] = _amount(x.damage)
+				if s.dmg.is_empty():
+					return {"err": "Write the damage as dice and a type: \"8d6 fire\"."}
+			s["ab"] = ab
+			s["dc"] = dc
+			s["half"] = _on(x, "half")
+			s["why"] = str(x.get("what", x.get("why", ""))).strip_edges().left(60)
+			s["stays"] = who.any(func(w): return w.player)
+			s["line"] = "%s: %s save, DC %d" % [_said_who(who), AB[ab], dc]
+			var sub := []
+			if s.why != "":
+				sub.append(s.why)
+			if not s.dmg.is_empty():
+				sub.append("%s damage%s" % [str(x.damage).replace(" damage", ""), ", half on a save" if s.half else ""])
+			if s.stays:
+				sub.append("the players roll on their devices")
+			s["sub"] = " · ".join(sub)
+		"condition":
+			var cn := str(x.get("condition", x.get("what", ""))).strip_edges().capitalize()
+			if not cn in Play.CONDITIONS:
+				return {"err": "Conditions: %s." % ", ".join(Play.CONDITIONS)}
+			s["n"] = cn
+			s["on"] = _on(x)
+			s["left"] = clampi(int(U.num(x.get("rounds", 0))), 0, 100)
+			s["line"] = "%s: %s%s" % [_said_who(who), cn, "" if s.on else " ends"]
+			s["sub"] = "for %d round%s" % [s.left, "" if s.left == 1 else "s"] if s.on and s.left > 0 else ""
+		"aim":
+			var to := str(x.get("at", x.get("target", ""))).strip_edges()
+			s["at"] = ""
+			if to != "" and not (to.to_lower() in ["nobody", "none"]):
+				var tg = _who(c, to)
+				if tg is String:
+					return {"err": tg}
+				if tg[0].tk.is_empty():
+					return {"err": "%s has no token on this map." % tg[0].name}
+				s["at"] = tg[0]
+				s["line"] = "%s %s for %s" % [_said_who(who), "goes" if who.size() == 1 else "go", tg[0].name]
+			else:
+				s["line"] = "%s %s at nobody" % [_said_who(who), "aims" if who.size() == 1 else "aim"]
+		"start_fight":
+			if fighting:
+				return {"err": "A fight is on already."}
+			s["who"] = []
+			s["line"] = "Start the fight"
+			s["sub"] = "everyone on the map rolls initiative"
+			if x.has("room") and x.room != null and str(x.room) != "":
+				var rm = _room(c, x.room)
+				if rm is String:
+					return {"err": rm}
+				s["room"] = str(Walls.rooms_of(c.rec)[rm].get("id", ""))
+				s["sub"] = "in room %d" % (rm + 1)
+			elif x.has("who") and not (_plain(x.who) in ["", "all", "everyone"]):
+				var w = _who(c, x.who)
+				if w is String:
+					return {"err": w}
+				s["who"] = w.filter(func(a): return not a.tk.is_empty())
+				s["sub"] = _said_who(s.who) if s.who.size() else ""
+			if _tokens(c).is_empty():
+				return {"err": "Nobody is on the map."}
+			c["starts"] = true
+		"next_turn":
+			s["line"] = "Next turn"
+		"back_a_turn":
+			s["line"] = "Back a turn"
+		"set_turn":
+			s["line"] = "Make it %s's turn" % who[0].name
+		"initiative":
+			if not str(x.get("total", "")).is_valid_float():
+				return {"err": "Give the total."}
+			s["total"] = clampi(int(U.num(x.total)), -10, 60)
+			s["line"] = "%s: initiative %d" % [who[0].name, s.total]
+		"join_fight":
+			s["line"] = "Bring %s into the fight" % _said_who(who)
+		"leave_fight":
+			s["line"] = "Take %s out of the fight" % _said_who(who)
+		"end_fight":
+			s["line"] = "End the fight"
+			s["stays"] = true
+		"reveal_room", "hide_room":
+			var ids := []
+			if _plain(x.get("room", "")) in ["all", "every", "everything"]:
+				ids = range(Walls.rooms_of(c.rec).size())
+				if ids.is_empty():
+					return {"err": "No rooms are drawn on this map."}
+			else:
+				var rm = _room(c, x.get("room"))
+				if rm is String:
+					return {"err": rm}
+				ids = [rm]
+			if not Walls.fog_on(c.rec):
+				return {"err": "The fog is off, so the players see every room already (the fog step turns it on)."}
+			s["rooms"] = ids
+			var what: String = "every room" if ids.size() != 1 else "room %d" % (int(ids[0]) + 1)
+			s["line"] = ("Show the players %s" if k == "reveal_room" else "Hide %s from the players") % what
+		"fog":
+			s["on"] = _on(x)
+			s["line"] = "Fog on" if s.on else "Fog off"
+			s["sub"] = "the players see only the rooms you reveal" if s.on else "the players see the whole map"
+		"door":
+			var doors := range(Walls.of(c.rec).size()).filter(func(i): return str(Walls.of(c.rec)[i].get("k", "")) == "door")
+			var n := int(str(x.get("door", 0)).to_lower().replace("door", "").strip_edges())
+			if n < 1 or n > doors.size():
+				return {"err": "There's no door %s: %s." % [str(x.get("door", "")), "`map` numbers them 1 to %d" % doors.size() if doors.size() else "no doors are drawn on this map"]}
+			var to: String = {"open": "open", "opened": "open", "shut": "shut", "close": "shut", "closed": "shut", "lock": "locked", "locked": "locked", "unlock": "unlocked", "unlocked": "unlocked"}.get(_plain(x.get("to", "open")), "")
+			if to == "":
+				return {"err": "to: open, shut, locked or unlocked."}
+			s["wall"] = doors[n - 1]
+			s["to"] = to
+			s["line"] = "%s door %d" % [{"open": "Open", "shut": "Shut", "locked": "Lock", "unlocked": "Unlock"}[to], n]
+		"wall":
+			var a = _pair(x.get("from"))
+			var b = _pair(x.get("to"))
+			var g := Vector2(_size(c))
+			if a == null or b == null or (a as Vector2).distance_to(b) < 0.1:
+				return {"err": "Give from and to as grid corners: [x, y]."}
+			for q: Vector2 in [a, b]:
+				if q.x < 0 or q.y < 0 or q.x > g.x or q.y > g.y:
+					return {"err": "(%s, %s) isn't on the map." % [q.x, q.y]}
+			var kind := _plain(x.get("kind", "wall"))
+			if not kind in Walls.KINDS:
+				return {"err": "kind: wall, door or window."}
+			s["seg"] = Walls.make(a, b, kind)
+			s["line"] = "Draw a %s" % kind
+			s["sub"] = "from (%s, %s) to (%s, %s)" % [s.seg.a[0], s.seg.a[1], s.seg.b[0], s.seg.b[1]]
+		"daylight":
+			var to: String = {"day": "day", "daylight": "day", "bright": "day", "dim": "dim", "dusk": "dim", "dark": "dark", "night": "dark", "darkness": "dark"}.get(_plain(x.get("to", x.get("light", ""))), "")
+			if to == "":
+				return {"err": "to: day, dim or dark."}
+			s["to"] = to
+			s["line"] = {"day": "Daylight on the map", "dim": "Dim light on the map", "dark": "Darkness on the map"}[to]
+		"put_light":
+			var lk := _plain(x.get("light", x.get("kind", "torch")))
+			if not Walls.LIGHTS.has(lk):
+				return {"err": "light: %s." % ", ".join(Walls.LIGHTS.keys())}
+			var sq = _square(c, x.get("at"))
+			if sq is String:
+				return {"err": sq}
+			s["light"] = {"at": [sq.x + 0.5, sq.y + 0.5], "k": lk}
+			s["line"] = "Put a %s down" % lk
+			s["sub"] = "at square (%d, %d)" % [sq.x, sq.y]
+		"map_note":
+			var tx := str(x.get("text", "")).strip_edges()
+			var sq = _square(c, x.get("at"))
+			if tx == "":
+				return {"err": "Write the note in text."}
+			if sq is String:
+				return {"err": sq}
+			s["text"] = tx
+			s["at"] = sq
+			s["line"] = "A note on the map, for you only"
+			s["sub"] = "“%s”" % tx.left(120)
+		"npc":
+			var nm := str(x.get("name", "")).strip_edges().left(40)
+			if nm == "":
+				return {"err": "Give a name."}
+			var mo := _monster(c, x.get("monster", MapPrep.NPC_KEY) if str(x.get("monster", "")) != "" else MapPrep.NPC_KEY)
+			if mo.is_empty():
+				return {"err": "No stat block called %s in the app." % str(x.get("monster"))}
+			var n: Dictionary = MapPrep.new_npc(c.rec, mo.ed)
+			n.merge({"name": nm, "who": str(x.get("who", x.get("role", ""))).left(80), "key": mo.key, "shown": str(x.get("shown", "")).left(40), "notes": str(x.get("notes", "")).left(2000)}, true)
+			if _plain(x.get("mood", "")) in MapPrep.MOODS:
+				n["mood"] = _plain(x.mood)
+			s["npc"] = n
+			if x.has("at") and x.at != null:
+				var sq = _square(c, x.at)
+				if sq is String:
+					return {"err": sq}
+				var span: int = Monsters.squares(Monsters.token_size({"art": mo.key, "ed": mo.ed}))
+				var fr := _free(c, 1, span, sq, -1)
+				if fr.is_empty():
+					return {"err": "No free square there."}
+				var tk: Dictionary = c.m._token_for(mo.key, mo.ed, fr[0], _tokens(c))
+				tk.merge({"name": MapPrep.shown_name(n), "npc": str(n.id)}, true)
+				s["toks"] = [tk]
+				c.new.append(tk)
+			s["line"] = "%s, an NPC" % nm + (" on the map" if s.has("toks") else "")
+			s["sub"] = " · ".join([str(n.who), str(n.mood), "plays as a %s" % mo.name].filter(func(b): return b != ""))
+		"encounter":
+			var list := []
+			var words := []
+			for w in x.get("monsters", []) if x.get("monsters") is Array else []:
+				var mo := _monster(c, w.get("monster", w.get("name", "")) if w is Dictionary else w)
+				if mo.is_empty():
+					return {"err": "No monster called %s in the app." % str(w.get("monster", w.get("name", "")) if w is Dictionary else w)}
+				var cnt := clampi(int(U.num(w.get("count", 1))) if w is Dictionary else 1, 1, MOST_NEW)
+				list.append({"key": mo.key, "ed": mo.ed, "n": cnt})
+				words.append("%s × %d" % [mo.name, cnt])
+			if list.is_empty():
+				return {"err": "Give monsters: [{monster, count}]."}
+			var e: Dictionary = MapPrep.new_encounter(c.rec)
+			if str(x.get("name", "")).strip_edges() != "":
+				e["name"] = str(x.name).strip_edges().left(40)
+			e["who"] = list
+			if x.has("room") and x.room != null and str(x.room) != "":
+				var rm = _room(c, x.room)
+				if rm is String:
+					return {"err": rm}
+				e["room"] = str(Walls.rooms_of(c.rec)[rm].get("id", ""))
+				words.append("in room %d" % (rm + 1))
+			if str(x.get("loot", "")) != "":
+				var lts: Array = MapPrep.loot_tables(c.rec) + c.get("loot", [])
+				var li := _pick(lts.map(func(l): return l.name), x.loot)
+				if li < 0:
+					return {"err": "No loot table called %s on this map: make it first (loot_table)." % str(x.loot)}
+				e["loot"] = str(lts[li].id)
+				words.append("loot: " + str(lts[li].name))
+			s["enc"] = e
+			s["line"] = "Get ready: %s" % str(e.name)
+			s["sub"] = ", ".join(words)
+		"loot_table":
+			var rows = x.get("rows", x.get("items", ""))
+			if rows is Array:
+				rows = ", ".join(rows.map(func(r): return str(r)))
+			var lt: Dictionary = MapPrep.new_loot(c.rec)
+			if str(x.get("name", "")).strip_edges() != "":
+				lt["name"] = str(x.name).strip_edges().left(40)
+			lt["rows"] = MapPrep.parse_rows(str(rows), Monsters.table_year())
+			if (lt.rows as Array).is_empty():
+				return {"err": "Give rows: \"2d6 gp, Potion of Healing, 1d4 Arrows\"."}
+			s["loot"] = lt
+			c["loot"] = c.get("loot", []) + [lt]
+			s["line"] = "Loot table: %s" % str(lt.name)
+			s["sub"] = ", ".join(lt.rows.map(func(r): return MapPrep.row_text(r))).left(160)
+		"note":
+			if not on_net:
+				return {"err": TABLE}
+			var tx := str(x.get("text", "")).strip_edges()
+			if tx == "":
+				return {"err": "Write the note in text."}
+			s["text"] = tx
+			s["stays"] = true
+			if _plain(x.get("to", x.get("who", ""))) in ["everyone", "all", "the party", "party", "players"]:
+				s["to"] = "all"
+				s["line"] = "Send everyone a note"
+			else:
+				var pls := _players(c)
+				var pi := _pick(pls.map(func(p): return p.name), x.get("to", x.get("who", "")))
+				if pi < 0:
+					return {"err": "No player called %s at the table. Here: %s." % [str(x.get("to", x.get("who", ""))), ", ".join(pls.map(func(p): return p.name)) if pls.size() else "nobody"]}
+				s["to"] = pls[pi].dev
+				s["line"] = "Send %s a note" % pls[pi].name
+			s["sub"] = "“%s”" % tx.left(160)
+		"freeze":
+			if not on_net:
+				return {"err": TABLE}
+			s["on"] = _on(x)
+			s["line"] = "Freeze everyone" if s.on else "Let everyone move again"
+		"whose_move":
+			if not on_net:
+				return {"err": TABLE}
+			if not c.net.walk_on():
+				return {"err": "Turns is off (Moves, on the map's rail)."}
+			s["line"] = "%s's move" % who[0].name
+		"point":
+			var sq = _square(c, x.get("at"))
+			if sq is String:
+				return {"err": sq}
+			s["at"] = sq
+			s["stays"] = true
+			s["line"] = "Point at square (%d, %d)" % [sq.x, sq.y]
+		"give_rewards":
+			if not on_net:
+				return {"err": TABLE}
+			var open: Array = c.net.rewards_open()
+			if open.is_empty():
+				return {"err": "No rewards are waiting."}
+			s["rid"] = str(open[-1].id)
+			s["line"] = "Give out the rewards"
+			s["sub"] = str(open[-1].get("title", ""))
+		"undo":
+			return {"err": "undo goes alone, as the only step."}
+	return s
+
+# The fight on the DM's own map, off a table.
+static func _loose_fight() -> Dictionary:
+	var tree := Engine.get_main_loop() as SceneTree
+	var n = load("res://core/table_net.gd").running(tree) if tree != null else null
+	return n.fight if n != null else {}
+
+# ---------- doing one step ----------
+
+# A plan's token as it is on the map now: a guest DM's list is replaced by the host's, so by id.
+static func _live(c: Dictionary, tk: Dictionary) -> Dictionary:
+	for t in c.rec.get("tokens", []):
+		if t is Dictionary and str(t.get("id", "")) != "" and str(t.get("id", "")) == str(tk.get("id", "-")):
+			return t
+	return tk if (c.rec.get("tokens", []) as Array).any(func(t): return is_same(t, tk)) else {}
+
+static func _i_of(m, id: String) -> int:
+	return m._token_index(id)
+
+# Saved, and on the pages open beside the map (NPCs, Loot).
+static func _kept(m) -> void:
+	m._changed()
+	m._canvas.queue_redraw()
+	for page in ["res://ui/npc_page.gd", "res://ui/loot_page.gd"]:
+		var P = load(page)
+		if P.is_open(m):
+			P.fill(m)
+
+# {said?, undo?: Callable} or {err}.
+static func _act(c: Dictionary, s: Dictionary) -> Dictionary:
+	var m = c.m
+	var rec: Dictionary = c.rec
+	var n = c.net
+	var tree := Engine.get_main_loop() as SceneTree
+	var any_net = load("res://core/table_net.gd").running(tree)  # the fight off a table too
+	var who := []
+	for w in s.who:
+		if w.tk.is_empty():
+			who.append(w)
+			continue
+		var tk := _live(c, w.tk)
+		if not tk.is_empty():
+			who.append({"tk": tk, "dev": w.dev, "name": str(tk.get("name", w.name)), "player": w.player})
+	if (s.who as Array).size() and who.is_empty():
+		return {"err": "they aren't on the map"}
+	match str(s.do):
+		"add_monster", "npc":
+			if s.has("npc"):
+				MapPrep.put_npc(rec, s.npc.duplicate(true))
+			var ids := []
+			for tk in s.get("toks", []):
+				m._tokens().append(tk)
+				ids.append(str(tk.id))
+			_kept(m)
+			return {"undo": func():
+				if s.has("npc"):
+					MapPrep.drop_npc(rec, str(s.npc.id))
+				for id in ids:
+					var i := _i_of(m, id)
+					if i >= 0:
+						m.remove_token(i)
+				_kept(m)}
+		"move":
+			var tk: Dictionary = who[0].tk
+			var was := Vector2i(int(tk.c), int(tk.r))
+			var mt: Dictionary = m.monster_turn.duplicate(true)
+			m._drop(tk, s.to)
+			var now := Vector2i(int(tk.c), int(tk.r))
+			if now == was and was != Vector2i(s.to):
+				return {"err": "it can't go that far, or something is in the way"}
+			var id := str(tk.get("id", ""))
+			return {"said": "%s moved to (%d, %d)" % [who[0].name, now.x, now.y] + ("" if now == Vector2i(s.to) else ", as far as it could"),
+				"undo": func():
+				var i := _i_of(m, id)
+				if i >= 0 and Vector2i(int(m._tokens()[i].c), int(m._tokens()[i].r)) == now:
+					m._tokens()[i].c = was.x
+					m._tokens()[i].r = was.y
+					if str(m.monster_turn.get("key", "")) == str(mt.get("key", "-")):
+						m.monster_turn = mt
+					m._changed()
+					m._canvas.queue_redraw()}
+		"remove":
+			var gone := []
+			for w in who:
+				var i := _i_of(m, str(w.tk.get("id", "")))
+				if i >= 0:
+					gone.append([i, (w.tk as Dictionary).duplicate(true)])
+					m.remove_token(i)
+			return {"undo": func():
+				for k in range(gone.size() - 1, -1, -1):
+					var toks: Array = m._tokens()
+					toks.insert(mini(gone[k][0], toks.size()), gone[k][1])
+				m._changed()
+				m._canvas.queue_redraw()}
+		"damage", "heal", "temp_hp":
+			return _hp(c, s, who)
+		"save":
+			return _save(c, s, who)
+		"condition":
+			var was := []
+			for w in who:
+				var e: Dictionary = Fight.entry(any_net.fight, str(w.tk.get("id", "")))
+				if e.is_empty():
+					return {"err": "%s isn't in the fight" % w.name}
+				var had: Array = e.get("conds", []).filter(func(q): return str(q.get("n", "")) == s.n)
+				was.append([str(e.id), had.size() > 0, int(had[0].get("left", -1)) if had.size() else -1])
+			for w in was:
+				any_net.fight_op({"op": "cond", "id": w[0], "n": s.n, "on": s.on, "left": s.left if s.left > 0 else -1}, m._fight_tokens())
+			return {"undo": func():
+				for w in was:
+					any_net.fight_op({"op": "cond", "id": w[0], "n": s.n, "on": w[1], "left": w[2]}, m._fight_tokens())}
+		"aim":
+			var was := []
+			var to: Dictionary = _live(c, s.at.tk) if s.at is Dictionary else {}
+			if s.at is Dictionary and to.is_empty():
+				return {"err": "they aren't on the map"}
+			for w in who:
+				was.append([str(w.tk.get("id", "")), str(w.tk.get("target", ""))])
+				m.aim(_i_of(m, str(w.tk.id)), _i_of(m, str(to.get("id", ""))) if not to.is_empty() else -1)
+			return {"undo": func():
+				for w in was:
+					if _i_of(m, w[0]) >= 0:
+						m.aim(_i_of(m, w[0]), _i_of(m, w[1]) if w[1] != "" else -1)}
+		"start_fight":
+			var area := {}
+			var ids := who.map(func(w): return str(w.tk.get("id", "")))
+			if s.has("room"):
+				area = {"room": s.room}
+				m._fight_tokens()  # every token an id first
+				ids = _tokens(c).filter(func(tk): return not tk.has("of") and Fight.in_area(area, Walls.rooms_of(rec), tk)).map(func(tk): return str(tk.id))
+				if ids.is_empty():
+					return {"err": "nobody is in that room"}
+			m._start_fight(ids, area)
+			var fnet = load("res://core/table_net.gd").get_net(tree)
+			return {"undo": func():
+				if fnet.in_fight():
+					fnet.fight_op({"op": "end"}, m._fight_tokens())
+					m._rebuild_bar()}
+		"next_turn", "back_a_turn", "set_turn", "initiative", "join_fight", "leave_fight", "end_fight":
+			return _turns(c, s, who, any_net)
+		"reveal_room", "hide_room":
+			var on: bool = s.do == "reveal_room"
+			var rooms: Array = Walls.rooms_of(rec)
+			var was := []
+			for g in Walls.room_groups(rooms):
+				if (g as Array).any(func(j): return j in s.rooms):  # a room drawn over another goes with it
+					for j in g:
+						was.append([j, rooms[j].get("shown", false) == true])
+			for w in was:
+				Walls.reveal(rec, w[0], on)
+			m.walls_saved()
+			return {"undo": func():
+				for w in was:
+					Walls.reveal(rec, w[0], w[1])
+				m.walls_saved()}
+		"fog", "daylight":
+			var key: String = "fog" if s.do == "fog" else "light"
+			var had: bool = rec.has(key)
+			var was = rec.get(key)
+			rec[key] = s.on if s.do == "fog" else s.to
+			m.walls_saved()
+			return {"undo": func():
+				if had:
+					rec[key] = was
+				else:
+					rec.erase(key)
+				m.walls_saved()}
+		"door":
+			var walls: Array = Walls.of(rec)
+			if s.wall >= walls.size() or str(walls[s.wall].get("k", "")) != "door":
+				return {"err": "that door is gone"}
+			var w: Dictionary = walls[s.wall]
+			var was := w.duplicate(true)
+			match s.to:
+				"locked", "unlocked":
+					m.lock_door(s.wall, s.to == "locked")
+				_:
+					w["open"] = s.to == "open"
+					if w.open:
+						w.erase("locked")
+						w.erase("lock_side")
+					m.walls_saved()
+			return {"undo": func():
+				w.clear()
+				w.merge(was)
+				m.walls_saved()}
+		"wall":
+			if not (rec.get("walls") is Array):
+				rec["walls"] = []
+			var seg: Dictionary = s.seg.duplicate(true)
+			rec.walls.append(seg)
+			m.walls_saved()
+			return {"undo": func():
+				for i in range(rec.walls.size() - 1, -1, -1):
+					if is_same(rec.walls[i], seg) or JSON.stringify(rec.walls[i]) == JSON.stringify(seg):
+						rec.walls.remove_at(i)
+						break
+				m.walls_saved()}
+		"put_light":
+			var was: Array = Walls.lights_of(rec).duplicate(true)
+			rec["lights"] = was.duplicate(true) + [s.light.duplicate(true)]
+			m.walls_saved()
+			return {"undo": func():
+				rec["lights"] = was
+				m.walls_saved()}
+		"map_note":
+			var Notes = load("res://ui/map_notes.gd")
+			var id: String = Notes.new_id()
+			Notes.put(rec, {"id": id, "text": s.text, "x": s.at.x + 0.5, "y": s.at.y + 0.5})
+			_kept(m)
+			return {"undo": func():
+				Notes.drop(rec, id)
+				_kept(m)}
+		"encounter":
+			MapPrep.put_encounter(rec, s.enc.duplicate(true))
+			_kept(m)
+			return {"undo": func():
+				MapPrep.drop_encounter(rec, str(s.enc.id))
+				_kept(m)}
+		"loot_table":
+			MapPrep.put_loot(rec, s.loot.duplicate(true))
+			_kept(m)
+			return {"undo": func():
+				MapPrep.drop_loot(rec, str(s.loot.id))
+				_kept(m)}
+		"note":
+			if n == null or n.send_note(s.to, s.text) == "":
+				return {"err": "it couldn't be sent"}
+			return {"said": s.line.replace("Send ", "Sent ")}
+		"freeze":
+			if n == null:
+				return {"err": TABLE}
+			var was: bool = n.frozen
+			n.set_frozen(s.on)
+			return {"undo": func(): n.set_frozen(was)}
+		"whose_move":
+			if n == null or who[0].dev == "":
+				return {"err": TABLE}
+			var was: String = n.walk_mover()
+			n.walk_op("give", who[0].dev)
+			return {"undo": func(): n.walk_op("give", was)}
+		"point":
+			m.point(s.at)
+			return {}
+		"give_rewards":
+			if n == null or not n.give_reward(s.rid):
+				return {"err": "there's nothing to give out"}
+			return {"undo": func(): n.take_back_reward(s.rid)}
+	return {"err": "not a step"}
+
+# Hit points: a monster's on the map, a player's to their own device (as Hurt / heal sends them).
+static func _hp(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
+	var back := []  # callables
+	var said := []
+	for w in who:
+		if w.player:
+			if c.net == null:
+				return {"err": TABLE}
+			var id := ""
+			match str(s.do):
+				"damage":
+					id = c.net.send_hit(w.dev, {"from": s.why if s.why != "" else "The DM", "to": w.name, "attack": "", "dmg": s.n, "type": s.type})
+					back.append(func(): c.net.fix_hit(id, -1, "Undo"))
+				"heal":
+					id = c.net.send_heal(w.dev, {"from": "The DM", "to": w.name, "what": s.why if s.why != "" else "healing", "n": s.n})
+					back.append(func(): c.net.fix_heal(id))
+				"temp_hp":
+					id = c.net.send_heal(w.dev, {"from": "The DM", "to": w.name, "what": s.why if s.why != "" else "temporary hit points", "n": 0, "temp": s.n})
+					back.append(func(): c.net.fix_heal(id))
+			said.append("%s: %s%d%s" % [w.name, "−" if s.do == "damage" else "+", s.n, " temporary" if s.do == "temp_hp" else ""])
+			continue
+		var r := _monster_hp(c, w.tk, s.n if s.do == "damage" else -s.n, s.why if s.why != "" else "The DM", s.type)
+		back.append(r.back)
+		said.append("%s: %d to %d hit points%s" % [w.name, r.was, r.now, ", down" if r.now <= 0 and r.was > 0 else ""])
+	return {"said": "; ".join(said), "undo": func():
+		for i in range(back.size() - 1, -1, -1):
+			back[i].call()}
+
+# n off a monster's hit points (less than 0: back on). {was, now, back: Callable}
+static func _monster_hp(c: Dictionary, tk: Dictionary, n: int, why: String, type := "") -> Dictionary:
+	var m = c.m
+	var mx := int(tk.get("hp_max", Monsters.of(tk).get("hp", 1)))
+	var was := int(tk.get("hp", mx))
+	var id := str(tk.get("id", ""))
+	var on_table: bool = c.net != null and not c.net.table_token(id).is_empty() and m._table_map(c.rec)
+	var put := func(by: int, w: String, ty: String):
+		if on_table:
+			c.net.hurt_token(id, by, w, ty)
+		else:
+			var i := _i_of(m, id)
+			if i >= 0:
+				var t: Dictionary = m._tokens()[i]
+				t["hp_max"] = mx
+				load("res://ui/dm_card.gd").set_hp(m, t, clampi(int(t.get("hp", mx)) - by, 0, mx))
+				m._changed()
+				m._canvas.queue_redraw()
+	put.call(n, why, type)
+	var i2 := _i_of(m, id)
+	var now := int(m._tokens()[i2].get("hp", mx)) if i2 >= 0 else clampi(was - n, 0, mx)
+	var took := was - now
+	return {"was": was, "now": now, "back": func():
+		if took != 0:
+			put.call(-took, "Undo", "")}
+
+# A save: the monsters roll now (and take their damage), the players are asked on their devices.
+static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
+	var said := []
+	var back := []
+	var dmg := int(s.dmg.get("n", 0))
+	var type := str(s.dmg.get("type", ""))
+	for w in who:
+		if w.player:
+			continue
+		var b: int = Monsters.save_bonus(Monsters.of(w.tk), s.ab)
+		var d := randi_range(1, 20)
+		var ok: bool = d + b >= s.dc
+		var bit := "%s %s (%d)" % [w.name, "saves" if ok else "fails", d + b]
+		var take := 0
+		if dmg > 0:
+			take = (floori(dmg / 2.0) if s.half else 0) if ok else dmg
+			if take > 0 and type != "":
+				take = int(Monsters.after_defences(Monsters.of(w.tk), take, type)[0])
+		if take > 0:
+			var r := _monster_hp(c, w.tk, take, s.why if s.why != "" else "The DM", type)
+			back.append(r.back)
+			bit += ", takes %d%s" % [take, ": down" if r.now <= 0 and r.was > 0 else " (%d left)" % r.now]
+		said.append(bit)
+	var pl := who.filter(func(w): return w.player)
+	if pl.size():
+		if c.net == null:
+			return {"err": TABLE}
+		c.net.call_save(pl.map(func(w): return w.dev), {"what": s.why if s.why != "" else "The DM", "ab": s.ab, "dc": s.dc, "dmg": dmg, "type": type, "half": s.half})
+		said.append("%s asked for a %s save" % [_said_who(pl), AB[s.ab]])
+	return {"said": "; ".join(said), "undo": func():
+		for i in range(back.size() - 1, -1, -1):
+			back[i].call()}
+
+# The turn order.
+static func _turns(c: Dictionary, s: Dictionary, who: Array, n) -> Dictionary:
+	var m = c.m
+	if n == null or not n.in_fight():
+		return {"err": "no fight is on"}
+	var op := func(o: Dictionary): n.fight_op(o, m._fight_tokens())
+	var cur_name := func() -> String: return str(Fight.entry(n.fight, str(n.fight.get("cur", ""))).get("name", ""))
+	var id := str(who[0].tk.get("id", "")) if who.size() else ""
+	match str(s.do):
+		"next_turn":
+			op.call({"op": "next"})
+			var nm: String = cur_name.call()
+			return {"said": "Next turn" + ((": " + nm) if nm != "" and n.role != "guest" else ""), "undo": func(): op.call({"op": "undo_next"})}
+		"back_a_turn":
+			op.call({"op": "undo_next"})
+			return {"undo": func(): op.call({"op": "next"})}
+		"set_turn":
+			if Fight.entry(n.fight, id).is_empty():
+				return {"err": "%s isn't in the fight" % who[0].name}
+			op.call({"op": "set_turn", "id": id})
+			return {"undo": func(): op.call({"op": "undo_next"})}
+		"initiative":
+			var e: Dictionary = Fight.entry(n.fight, id)
+			if e.is_empty():
+				return {"err": "%s isn't in the fight" % who[0].name}
+			var was = e.get("init")
+			var d := int(e.get("d", 0))
+			op.call({"op": "init", "id": id, "total": s.total})
+			return {"undo": func():
+				if was != null:
+					op.call({"op": "init", "id": id, "total": int(was), "d": d})}
+		"join_fight", "leave_fight":
+			var go: String = "join" if s.do == "join_fight" else "remove"
+			var ids := who.map(func(w): return str(w.tk.get("id", ""))).filter(func(q): return Fight.entry(n.fight, q).is_empty() == (go == "join"))
+			for q in ids:
+				op.call({"op": go, "id": q})
+			return {"undo": func():
+				for q in ids:
+					op.call({"op": "remove" if go == "join" else "join", "id": q})}
+		"end_fight":
+			op.call({"op": "end"})
+			m._rebuild_bar()
+			return {}
+	return {"err": "not a step"}
