@@ -173,9 +173,11 @@ func fly_monster(tree: SceneTree, tid: String, tag := "") -> void:
 func rolling() -> bool:
 	return is_instance_valid(tray) and not tray.is_queued_for_deletion() and not tray.is_down()
 
+# Two that wait on one throw may be the same function with other words (an attack's 20 and its damage,
+# each earning a skin): to connect() those are one, and the second was dropped. So each in its own.
 func then(fn: Callable) -> void:
 	if rolling():
-		tray.landed.connect(fn, CONNECT_ONE_SHOT)
+		tray.landed.connect(func(): fn.call(), CONNECT_ONE_SHOT)
 	else:
 		fn.call()
 

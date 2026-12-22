@@ -189,6 +189,29 @@ func _run() -> void:
 	load("res://core/agent_tools.gd").run(desk, "check", {"what": "Strength check"})
 	Moment.d20(self, _hero("someone else"), null, 20, "check")
 	ok("the agent's check, another character's sheet: not counted", int(p.dice.n.rolls) == was, p.dice.n)
+	# An attack's 20 and its damage, one throw, a skin each (2026-12-21: the second was dropped).
+	_forget()
+	var both := _hero("both")
+	net.ch = both
+	Feats.d20(both, 20, "check")
+	both.dice.earned = []
+	var hand := Hand.new()
+	hand.add(20, 20)
+	hand.add(8, 8)
+	hand.throw(self, {"look": "theme:obsidian", "at": root.get_visible_rect().get_center()})
+	Moment.d20(self, both, hand, 20, "attack")
+	Moment.damage(self, both, hand, [[8, 8]], 1)
+	await _frames(3)
+	ok("both wait for the throw", hand.rolling() and not root.has_node("DiceMoment"))
+	await _land()
+	var cards := []
+	for i in 6:
+		if root.has_node("DiceMoment"):
+			cards.append_array(["Gold leaf", "Honed steel"].filter(func(n): return _said("New skin: " + n)))
+			_tap(root.get_node("DiceMoment").find_child("Later", true, false))
+			await _frames(3)
+	ok("the 20's skin and the damage's: a card each", cards == ["Gold leaf", "Honed steel"], cards)
+	_clear()
 	# Two in one roll: one card after the other.
 	_forget()
 	var two := _hero("two")
