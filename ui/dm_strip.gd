@@ -11,6 +11,7 @@
 #     user's idea); a tap makes one a square wide, a tap on one turns it back into wall.
 #   Erase: a wall, door or window tapped; a tap inside a room, away from its walls, takes the room.
 #   Undo.
+#   The wand, Walls from a colour copy (Ann's idea, 2026-12-21): ui/wall_copy.gd.
 #   Fog (the user, 2026-12-10: "a simple reveal room button the dm can click on, I like how it is in
 #     your mock up, middle of the defined room"; mockups/shots/app/fog-options.jpg A): Reveal in each
 #     hidden room's middle, Hide in a revealed one's; a bar along the bottom: Fog on this map, Reveal
@@ -23,16 +24,18 @@ extends Control
 const K := preload("res://ui/kit.gd")
 const Walls := preload("res://core/walls.gd")
 const MapNotes := preload("res://ui/map_notes.gd")
+const MPhoto := preload("res://core/map_photo.gd")
+const WallCopy := preload("res://ui/wall_copy.gd")
 const PREFS := "user://app.cfg"
 const NONE := Vector2(-99999, -99999)
 const BTN := 42.0  # a button, in units: about a finger
 # Docked, this far in from the screen's side: Android takes a drag that starts at the very edge for
 # its own swipe (the user, 2026-12-10: "android reads it as, swipe right to hide").
 const EDGE := 40.0
-const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "handles", "erase", "undo", "", "snap", "", "light", "fog", "nogo", "note"]
+const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "handles", "erase", "undo", "", "snap", "", "light", "fog", "nogo", "note", "", "copy"]
 const SOON := []
 const NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "merge": "Merge rooms", "door": "Door", "window": "Window",
-	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog", "nogo": "No-go squares", "note": "Note"}
+	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog", "nogo": "No-go squares", "note": "Note", "copy": "Walls from a colour copy"}
 const HOW := {
 	"box": "Drag from corner to corner: four walls and a room.",
 	"shape": "Tap corner after corner. Back to the first corner closes the room; End the wall (by the last corner) leaves it a wall.",
@@ -45,6 +48,7 @@ const HOW := {
 	"fog": "Rooms: tap Reveal in a room's middle, the players see that room; Hide covers it again. Explore: the fog lifts by itself wherever the players' tokens see. In Explore, Fog area (Box, Shape or Round below) fogs only what you draw, a grove in the woods: inside it the players see only as far as SEE says.",
 	"light": "Tap a token: it carries the light picked below (again: out). Tap the floor: the light stays there; tap it to put it out, drag it to move it.",
 	"note": "Tap the map: a note there that only you see (never on the players' maps). Drag a note to move it; tap it to change it, delete it or hide them all.",
+	"copy": "The walls an AI's colour copy shows. Nothing is kept until Use these.",
 	"nogo": "Paint squares monsters must go round (a river, a pit). Players can still walk there. Only you see the red, while this tool is picked.",
 }
 # The Light tool (the user, 2026-12-10: "walls, doors, light sources"; mockups/shots/app/light-options.jpg).
@@ -52,6 +56,7 @@ const LIGHT_KINDS := ["torch", "lantern", "candle", "brazier"]
 const PLACE_NAMES := {"day": "Daylight", "dim": "Dim", "dark": "Dark"}
 
 var mv
+var for_map := ""  # the map it came out on
 var tool := ""
 var run: Array = []  # Shape: the corners so far (Vector2: grid corners, or anywhere with snap off)
 var _run_walls: Array = []  # the walls this run drew (the room's, when it closes)
@@ -93,6 +98,7 @@ var nogo_brush := 1
 # Fog areas (Gabe's grove; the user's pick A, 2026-12-15, mockups/shots/app/fog-area-options.jpg):
 # in Explore, the Fog tool draws one with Box, Shape or Round (no walls), picked on its bar.
 var fog_draw := ""
+var copy: Control  # Walls from a colour copy: its steps, and the check on the map
 var _nogo_painted := false  # this drag painted something (Undo saved once, the table told on release)
 
 static func toggle(map_view) -> void:
@@ -126,7 +132,18 @@ static func _pref_set(key: String, val: String) -> void:
 	cf.set_value("app", key, val)
 	cf.save(PREFS)
 
+# The map was drawn again (a move, a player who joined): the strip stays, with the tool, what was
+# begun and the Undo, while it's the same map and this is still its DM.
+func stays(rec: Dictionary) -> bool:
+	return not rec.is_empty() and MPhoto.map_file(rec) == for_map and mv._dm_here()
+
+func map_refreshed() -> void:
+	_place()
+	if tool == "fog":
+		_fog_bar_show()  # how much has been seen
+
 func _build() -> void:
+	for_map = MPhoto.map_file(mv.current())
 	K.full(self)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var p := _pref("dm_strip", "right,-1").split(",")
@@ -276,6 +293,12 @@ static func icon(c: Control, k: String, m: Vector2, s: float, ink: Color, on := 
 			c.draw_rect(Rect2(m - Vector2(.32, .26) * s, Vector2(.64, .52) * s), ink, false, w)
 			for i in 3:
 				c.draw_line(m + Vector2(-.2, -.12 + i * .12) * s, m + Vector2(.2 - (.12 if i == 2 else 0.0), -.12 + i * .12) * s, ink, w * .8, true)
+		"copy":  # a wand with sparks
+			c.draw_line(m + Vector2(-.36, .4) * s, m + Vector2(.1, -.08) * s, ink, w * 1.7, true)
+			for q in [[Vector2(.22, -.24), .17], [Vector2(-.14, -.3), .1], [Vector2(.36, .1), .1]]:
+				var at: Vector2 = m + q[0] * s
+				c.draw_line(at - Vector2(q[1] * s, 0), at + Vector2(q[1] * s, 0), ink, w * .8, true)
+				c.draw_line(at - Vector2(0, q[1] * s), at + Vector2(0, q[1] * s), ink, w * .8, true)
 		"fog":
 			c.draw_circle(m + Vector2(-.18, .04) * s, s * .17, ink)
 			c.draw_circle(m + Vector2(.05, -.07) * s, s * .22, ink)
@@ -347,7 +370,7 @@ func _show_tip(text := "") -> void:
 	_tip = null
 	if _tip_tw != null and _tip_tw.is_valid():
 		_tip_tw.kill()
-	if tool == "" and text == "":
+	if text == "" and (tool == "" or (tool == "copy" and not copy_check())):  # the wand's steps say it all
 		return
 	var t: Dictionary = mv.t
 	var box := K.VB(3)
@@ -358,7 +381,7 @@ func _show_tip(text := "") -> void:
 		box.add_child(K.L(HOW.get(tool, ""), t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		var moves := "Two fingers move the map." if tool in ["box", "round", "door", "window", "nogo"] else "Drag to move the map."
 		box.add_child(K.L(moves, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-		if not (tool in ["nogo", "note"]):
+		if not (tool in ["nogo", "note", "copy"]):
 			box.add_child(K.L(_fog_line() if tool == "fog" else Walls.summary(_list(), _rooms()), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var st: Dictionary = (t.sheet as Dictionary).duplicate()
 	st["radius"] = 10
@@ -426,7 +449,11 @@ func pick(k: String) -> void:
 # Whether the map's taps and drags come here (a tool is picked), and whether a one-finger drag
 # draws (else it moves the map).
 func drawing() -> bool:
-	return tool in ["box", "shape", "round", "merge", "door", "window", "handles", "erase", "fog", "light", "nogo", "note"]
+	return tool in ["box", "shape", "round", "merge", "door", "window", "handles", "erase", "fog", "light", "nogo", "note", "copy"]
+
+# Whether the colour copy's walls are up for the check (ui/map_view.gd draws those, not the map's own).
+func copy_check() -> bool:
+	return tool == "copy" and is_instance_valid(copy) and copy.checking()
 
 # Whether a one-finger drag draws (else it moves the map): Handles only from a handle.
 func drags() -> bool:
@@ -565,6 +592,9 @@ func tap(p: Vector2) -> void:
 	match tool:
 		"note":
 			MapNotes.edit(mv, "", sq)  # a new note there (a tap on a note opens that one: ui/map_notes.gd)
+		"copy":
+			if copy_check():
+				copy.tap(p)
 		"shape":
 			_shape_tap(pt(sq))
 		"handles":
@@ -888,6 +918,14 @@ func _fog_bar_show() -> void:
 	if is_instance_valid(_fog_bar):
 		_fog_bar.queue_free()
 	_fog_bar = null
+	if tool == "copy":
+		if not is_instance_valid(copy):
+			copy = WallCopy.new().setup(self)
+			add_child(copy)
+		copy.open()
+		return
+	if is_instance_valid(copy):
+		copy.close()
 	if tool == "light":
 		_light_bar_show()
 		return
@@ -983,8 +1021,11 @@ func _fog_bar_show() -> void:
 
 # Along the map's bottom edge, beside the strip.
 func _place_fog_bar() -> void:
+	if is_instance_valid(copy):
+		copy.place()  # the wand's steps card goes with the strip
 	if not is_instance_valid(_fog_bar) or not is_instance_valid(_strip):
 		return
+	_fog_bar.size = Vector2.ZERO
 	var sz := _fog_bar.get_combined_minimum_size()
 	_fog_bar.size = sz
 	var right_side: bool = _strip.position.x + _strip.size.x / 2.0 > mv.size.x / 2.0

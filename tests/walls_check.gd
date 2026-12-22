@@ -104,7 +104,7 @@ func _run() -> void:
 	var st = mv.get_node_or_null("DmStrip")
 	eq("the strip comes out, no tool picked: the map works as ever", [st != null, mv.walls_edit == st, mv._drawing()], [true, true, false])
 	eq("its buttons", st.find_children("Tool*", "", true, false).map(func(b): return str(b.name)),
-		["ToolBox", "ToolShape", "ToolRound", "ToolMerge", "ToolDoor", "ToolWindow", "ToolHandles", "ToolErase", "ToolUndo", "ToolSnap", "ToolLight", "ToolFog", "ToolNogo", "ToolNote"])
+		["ToolBox", "ToolShape", "ToolRound", "ToolMerge", "ToolDoor", "ToolWindow", "ToolHandles", "ToolErase", "ToolUndo", "ToolSnap", "ToolLight", "ToolFog", "ToolNogo", "ToolNote", "ToolCopy"])
 	var sr: Rect2 = st._strip.get_rect()
 	eq("docked at the right edge (in from it, past Android's edge swipe), under the top bar, about a finger wide", [absf(sr.end.x - (mv.size.x - DmStrip.EDGE)) < 1.5, sr.position.y >= 50, sr.size.x < 60, st._two], [true, true, true, false])
 	# Box: a drag from corner to corner: four walls and a room.
@@ -251,9 +251,9 @@ func _run() -> void:
 	st.drop()
 	var left_at: float = maxf(DmStrip.EDGE, st.mv.rail_rect().end.x + 8) if st.mv.rail_rect().size.x > 0 else DmStrip.EDGE  # right of the DM's rail
 	eq("dropped by the left edge: docked there, kept", [st.dock, st._strip.position.x, DmStrip._pref("dm_strip", "").begins_with("left,")], ["left", left_at, true])
-	st._strip.position = Vector2(500, 120)
+	st._strip.position = Vector2(500, 80)
 	st.drop()
-	eq("dropped in the middle: it floats there", [st.dock, st._strip.position], ["", Vector2(500, 120)])
+	eq("dropped in the middle: it floats there", [st.dock, st._strip.position], ["", Vector2(500, 80)])
 	# No tool: the DM taps the door's knob: it opens; again: it shuts.
 	st.pick("erase")
 	eq("the tool tapped again: off, the map works as ever", mv._drawing(), false)

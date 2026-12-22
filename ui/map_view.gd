@@ -190,7 +190,7 @@ func refresh() -> void:
 
 func _refresh_body() -> void:
 	for c in get_children():
-		if c != _canvas and c != area_place and c != _fx_layer and c != _note_node and not (str(c.name) in DRAWERS) and not c.has_meta("cc_walk") and not c.has_meta("cc_stay"):  # placing an area spell, the effects, a note (its Undo), an open drawer and the Turns box stay (WalkBar.put in _put_bar: it keeps or takes away its box; a new one was out of sight for a frame, a blink)
+		if c != _canvas and c != area_place and c != _fx_layer and c != _note_node and str(c.name) != "DmStrip" and not (str(c.name) in DRAWERS) and not c.has_meta("cc_walk") and not c.has_meta("cc_stay"):  # placing an area spell, the effects, a note (its Undo), an open drawer and the Turns box stay (WalkBar.put in _put_bar: it keeps or takes away its box; a new one was out of sight for a frame, a blink)
 			c.queue_free()
 	# The card stays open through a refresh (a player's move, an echo from the host), found by id.
 	var keep_id := str(_tokens()[_sel].get("id", "")) if _sel >= 0 and _sel < _tokens().size() else ""
@@ -229,6 +229,16 @@ func _refresh_body() -> void:
 			_note_node.queue_free()
 		else:
 			move_child(_note_node, -1)
+	# The DM's tools stay out, with their Undo, on the same map (a player's move closed them, 2026-12-21).
+	var strip := get_node_or_null("DmStrip")
+	if strip != null:
+		if strip.stays(rec):
+			move_child(strip, -1)
+			strip.map_refreshed()
+		else:
+			strip.name = "DmStripClosing"
+			strip.queue_free()
+			walls_edit = null
 	for n in DRAWERS:
 		if get_node_or_null(n) != null:
 			move_child(get_node(n), -1)
@@ -1101,7 +1111,7 @@ func _dm_here() -> bool:
 # arrows and the tokens' rings, so an aim through a doorway never hides one (the user, 2026-12-10).
 func _draw_knobs(c: Control) -> void:
 	var walls: Array = Walls.of(current())
-	if walls.is_empty() or not (_drawing() or _dm_here()):
+	if walls.is_empty() or not (_drawing() or _dm_here()) or (_drawing() and walls_edit.copy_check()):
 		return
 	var col := Color(0.4, 0.75, 1.0)
 	for w in walls:
@@ -1120,6 +1130,9 @@ func _draw_knobs(c: Control) -> void:
 func _draw_walls(c: Control) -> void:
 	var walls: Array = Walls.of(current())
 	var editing: bool = _drawing()
+	if editing and walls_edit.copy_check():
+		walls_edit.copy.draw(c)  # the colour copy's walls, up for the check, in place of the map's own
+		return
 	if not walls.is_empty() and not editing and not _dm_here():
 		MapShade.draw_doors(c, walls, _sq_px, Color(t.accent, 0.95), _shade if is_instance_valid(_shade) else null)
 		return
@@ -4253,12 +4266,12 @@ func rename_map(r: Dictionary, text: String) -> void:
 # Gabe preps on his PC and plays from the laptop (the user, 2026-12-21; their pick A of
 # mockups/shots/app/map-export-options.jpg): Export this map and Import a map in the Maps list, through the
 # device's own Save and Open windows. The DM's maps only.
-func _file_window(save: bool, title: String, file := "") -> FileDialog:
+func _file_window(save: bool, title: String, file := "", filter := "*.zip ; A map from Character Companion") -> FileDialog:
 	var fd := FileDialog.new()
 	fd.file_mode = FileDialog.FILE_MODE_SAVE_FILE if save else FileDialog.FILE_MODE_OPEN_FILE
 	fd.access = FileDialog.ACCESS_FILESYSTEM
 	fd.use_native_dialog = true
-	fd.filters = PackedStringArray(["*.zip ; A map from Character Companion"])
+	fd.filters = PackedStringArray([filter])
 	fd.title = title
 	if file != "":
 		fd.current_file = file

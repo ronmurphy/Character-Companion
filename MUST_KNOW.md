@@ -228,6 +228,7 @@ using it. Reliability matters more than new features: a bad night can lose the t
 | `core/table_net.gd` | ~6100 | Play together: finding, joining, every message, the fight, the turn lock, the loot claim, History |
 | `ui/turn_ui.gd` | ~3000 | The turn order, the initiative card, your turn's strip (Action, Bonus, Move, Reaction, End turn), Help, Stabilize, revive |
 | `core/walls.gd` | ~1900 | Walls, doors, windows, rooms, fog (Explore too) and light, paths round walls |
+| `core/map_colours.gd` | ~560 | Walls, doors and rooms read from an AI's five-colour copy of a map |
 | `ui/dm_card.gd` | ~2100 | The DM's monster card: HP, attacks, Roll or I rolled, Send; an NPC's box; Bring back |
 
 **Other files worth knowing**
@@ -241,7 +242,7 @@ using it. Reliability matters more than new features: a bad night can lose the t
   (the bonus-action list), `core/grapple.gd`, `core/checks.gd` (skill checks from
   `data/checks.json`), `core/effects.gd` (Rage and similar toggles).
 - **Map:** `ui/map_still.gd` and `ui/table_map.gd` (the upright phone), `ui/area_place.gd`
-  (area spells), `ui/dm_strip.gd` (the DM's drawing tools), `ui/map_menu.gd` (hold or
+  (area spells), `ui/dm_strip.gd` (the DM's drawing tools), `ui/wall_copy.gd` (its wand), `ui/map_menu.gd` (hold or
   right-click menus), `ui/fx/` (spell and attack effect shaders, see `ui/fx/EFFECTS.md`).
   **Explore** (the DM's idea, 2026-12-14; `core/walls.gd` `lift`): the map starts fogged and the host
   lifts it where the players' tokens see, past walls, in the dark only by a light or their
@@ -398,6 +399,18 @@ Don't roll a d20 for a player anywhere else.
 - A 20 or a 1 plays a sound (`core/sfx.gd`) as its 3D die lands. With the 3D dice off, an attack's
   waits until the hit lands on the map.
 - `_last_d20` keeps the last roll for 2024's Heroic Inspiration reroll.
+
+**Walls from a colour copy** (Ann's idea, 2026-12-21; the owner's pick A + C, mockups/shots/app/annart-options.jpg):
+- The DM gives any art AI the prompt (`core/map_colours.gd PROMPT`) and the map's picture; its flat
+  five-colour picture is read on the device. The app itself never sends the map anywhere: no key, no
+  agent.
+- The colours mean kinds (wall, door, window, floor, the rest), never rooms: a room is floor closed in
+  by walls.
+- A window is a "maybe" and counts as wall until the DM says otherwise: art AIs make most of them up
+  (11 of 17, then 4 of 5, in the two tests), and a window lets sight through the fog.
+- Lines drawn thin (under two thirds of the usual wall) are caves, bridges and rails: one switch.
+- Nothing changes and nobody else sees it until Use these, which is one Undo. Not on a map with a
+  fight on (its rooms are the fight's). A room in the same place keeps its id, revealed and look.
 
 **The 3D dice only act a roll out** (`ui/dice_hand.gd`, `ui/dice_tray.gd`; the owner's picks,
 2026-12-21). The number is made first, as above, and never by the dice.

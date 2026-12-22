@@ -149,6 +149,13 @@ func _run() -> void:
 		await sh.rail_attack(sword)
 		await _frames(1)
 	await _land()
+	# Two natural 20s on the way (real dice) earn Gold leaf too, and its card comes first: past it.
+	for i in 3:
+		var up = root.get_node_or_null("DiceMoment")
+		if up == null or _said("New skin: Honed steel"):
+			break
+		_tap(up.find_child("Later", true, false))
+		await _frames(4)
 	ok("top damage on the longsword's d8: Honed steel's card", "steel" in Feats.earned(p) and _said("New skin: Honed steel"), p.dice)
 	# (the others that came up in those attacks wait their turn)
 	for i in 6:

@@ -62,7 +62,7 @@ const PARTS := {
 		["maps", "Your maps: switch between them here, or add one from a photo.", false, ""],
 		["rail_switch", "Prep or Play: the buttons down the left for this part of the night. Prep, for setting up; Play, for exploring. A fight brings its own; the rest are in •••.", false, ""],
 		["token", "+ Token: monsters and tokens onto the map. The star on a monster keeps it in This map, a short list for this map; + Encounter there sets who waits where. Hold a token for its menu.", false, ""],
-		["tools", "Tools: rooms, doors, fog, lights, and notes on the map only you see. Fog's Explore lifts as the players see; a fog area fogs just a grove in the woods.", false, "next"],
+		["tools", "Tools: rooms, doors, fog, lights, and notes on the map only you see. The wand gets a map's walls from a colour copy an AI paints. Fog's Explore lifts as the players see; a fog area fogs just a grove in the woods.", false, "next"],
 		["loot", "Loot: this map's loot tables. An encounter can name one, rolled when its monsters are beaten; Roll it now opens a chest at the table.", false, ""],
 		["npcs", "NPCs: the people the party meets here, with your notes and their mood. Put one on the map and everyone sees the token; a tap on it shows you the rest.", false, ""],
 		["dm_ask", "Ask: the wizard knows the table, the party and the monsters' stat blocks. It answers rules questions and rolls dice only you see.", false, ""],
