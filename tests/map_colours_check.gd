@@ -154,6 +154,27 @@ func _initialize() -> void:
 	ok("4. another shape: a warning, still read", C.read(pic, grid, 1.2).warn != "" and C.read(pic, grid, 1.2).error == "")
 	ok("4. the prompt names the five colours", ["#FF0000", "#00FF00", "#0000FF", "#FFFFFF", "#000000"].all(func(c): return C.PROMPT.contains(c)))
 
+	# ---- 4b. a straight wall halfway between two grid lines, other walls ending on it (the user's Tavern) ----
+	img = Image.create(24 * PX, 16 * PX, false, Image.FORMAT_RGB8)
+	rect(2, 2, 20, 14, Color.WHITE)
+	for l in [[Vector2(2, 2), Vector2(20, 2)], [Vector2(2, 14), Vector2(20, 14)], [Vector2(2, 2), Vector2(2, 14)], [Vector2(20, 2), Vector2(20, 14)]]:
+		line(l[0], l[1])
+	rect(9.45, 2, 9.75, 9, R)  # one wall, its middle at 9.6, then 9.72: each half would go its own way
+	rect(9.57, 9, 9.87, 14, R)
+	rect(9.6, 8.8, 20, 9.2, R)
+	rect(9.4, 10, 9.9, 11.2, Color.WHITE)
+	rect(9.65, 10, 9.79, 11.2, G)
+	# A fence on the outside: thin, with posts as thick as the walls.
+	rect(20, 11.95, 23.05, 12.05, R)
+	rect(22.95, 4, 23.05, 12, R)
+	for y in [5.0, 7.0, 9.0]:
+		rect(22.8, y, 23.2, y + 0.8, R)
+	var tav := C.read(img, grid)
+	var mid: Array = tav.pieces.filter(func(p): return minf(p.a.x, p.b.x) > 8.5 and maxf(p.a.x, p.b.x) < 11.0)
+	ok("4b. the wall is one straight line, its door too", mid.size() >= 3 and mid.all(func(p): return p.a.x == mid[0].a.x and p.b.x == mid[0].a.x) and mid.any(func(p): return p.k == "door"), mid.map(func(p): return [p.k, p.a, p.b]))
+	ok("4b. with the thin lines off no post is left standing", C.result(tav, false).walls.all(func(w): return maxf(Walls.a_of(w).x, Walls.b_of(w).x) <= 21.0), C.result(tav, false).walls.filter(func(w): return maxf(Walls.a_of(w).x, Walls.b_of(w).x) > 21.0))
+	ok("4b. with them on the fence is there", C.result(tav, true).walls.any(func(w): return maxf(Walls.a_of(w).x, Walls.b_of(w).x) > 22.0))
+
 	# ---- 5. the wand on the DM's map ----
 	art.resize(24 * PX, 16 * PX)
 	art.save_png(out.path_join("ann.png"))
@@ -292,7 +313,7 @@ func _initialize() -> void:
 	net.role = "host"
 	net.ch = ch
 	net.shared_file = MPh.map_file(rec)
-	net.fight = {"on": true, "order": [{"id": "x", "name": "X"}], "turn": 0, "round": 1}
+	net.fight = {"on": true, "order": [{"id": "x", "name": "X"}], "cur": "x", "turn": 0, "round": 1}
 	st.pick("copy")
 	await st.copy.take(pic)
 	st.copy.use()
@@ -312,5 +333,17 @@ func _initialize() -> void:
 		var got: Dictionary = C.result(real, true, j.rooms)
 		var share := found(j.walls, got.walls)
 		ok("10. %s: the traced walls found, every door, the maybes" % t[0], share >= t[4] and got.walls.filter(func(w): return w.k == "door").size() == t[5] and real.pieces.filter(func(p): return p.as == "maybe").size() == t[6], [share, got.walls.filter(func(w): return w.k == "door").size()])
+	# The user's Tavern (2026-12-21) on every grid size: no bent wall, no fence post left, all 14 windows and 10 doors.
+	if FileAccess.file_exists(REAL + "tavern-colour-copy.jpeg"):
+		var pub := Image.load_from_file(REAL + "tavern-colour-copy.jpeg")
+		var odd := []
+		for n in [28, 30, 37, 40, 43, 44, 46, 54, 59]:
+			var tr := C.read(pub, {"x": 0.0, "y": 0.0, "w": 1.0 / n, "h": 4.0 / 3.0 / n, "across": n, "down": roundi(n * 0.75)}, 4.0 / 3.0)
+			var tg: Dictionary = C.result(tr, false)
+			var bent: bool = tr.pieces.any(func(p): return not p.thin and p.a.distance_to(p.b) > 0.3 and minf(absf(p.a.x - p.b.x), absf(p.a.y - p.b.y)) > 0.001)
+			var post: bool = tg.walls.any(func(w): return w.k == "wall" and minf(Walls.a_of(w).y, Walls.b_of(w).y) > n * 0.4 and maxf(Walls.a_of(w).y, Walls.b_of(w).y) < n * 0.7 and Walls.a_of(w).x > n * 0.94)
+			if bent or post or tg.rooms.size() != 9 or tr.pieces.filter(func(p): return p.k == "door").size() != 10 or tr.pieces.filter(func(p): return p.as == "maybe").size() != 14:
+				odd.append([n, bent, post, tg.rooms.size()])
+		ok("10. the Tavern on nine grid sizes: straight, no posts left, every door and window", odd.is_empty(), odd)
 	print("map_colours_check: %d failed" % failed)
 	quit(1 if failed else 0)

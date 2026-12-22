@@ -418,21 +418,39 @@ static func _simple(p: PackedVector2Array, eps: float) -> PackedVector2Array:
 	return out
 
 # Into squares. A corner where a wall running up and down ends goes to the grid's line beside it, and
-# one where a level wall ends to the row's; a slanting or round wall stays where it was drawn.
+# one where a level wall ends to the row's; a slanting or round wall stays where it was drawn. The
+# corners along one straight wall go to the same line, by where most of it lies: each by itself, one
+# halfway between two lines went half to one and half to the other (the user's Tavern, 2026-12-21: a
+# straight wall came out bent).
 static func _snapped(raw: Array, o: Dictionary) -> Array:
 	var sq := func(p: Vector2) -> Vector2: return (p - o.at) / o.sq
-	var up := {}
-	var level := {}
+	var up := []
+	var level := []
 	for r in raw:
-		var d: Vector2 = (sq.call(r[3]) - sq.call(r[1])).abs()
-		for e in [r[0], r[2]]:
-			if d.y > 0.5 and d.x < 0.2 * d.y:
-				up[e] = true
-			if d.x > 0.5 and d.y < 0.2 * d.x:
-				level[e] = true
+		var a: Vector2 = sq.call(r[1])
+		var b: Vector2 = sq.call(r[3])
+		var d := (b - a).abs()
+		if d.y > 0.5 and d.x < 0.2 * d.y:
+			up.append([r[0], r[2], a.x, b.x, d.y])
+		if d.x > 0.5 and d.y < 0.2 * d.x:
+			level.append([r[0], r[2], a.y, b.y, d.x])
+	# A small jog in the middle of a straight wall joins its two halves.
+	for list in [up, level]:
+		var on := {}
+		for x in list:
+			on[x[0]] = true
+			on[x[1]] = true
+		for r in raw:
+			var a: Vector2 = sq.call(r[1])
+			var b: Vector2 = sq.call(r[3])
+			var d := (b - a).abs()
+			if maxf(d.x, d.y) <= 0.5 and on.has(r[0]) and on.has(r[2]):
+				list.append([r[0], r[2], a.x if is_same(list, up) else a.y, b.x if is_same(list, up) else b.y, 0.0])
+	var xs := _lines(up)
+	var ys := _lines(level)
 	var place := func(key, p: Vector2) -> Vector2:
 		var v: Vector2 = sq.call(p)
-		v = Vector2(_near(v.x) if up.has(key) else snappedf(v.x, 0.01), _near(v.y) if level.has(key) else snappedf(v.y, 0.01))
+		v = Vector2(xs.get(key, snappedf(v.x, 0.01)), ys.get(key, snappedf(v.y, 0.01)))
 		return v.clamp(Vector2.ZERO, o.size)
 	var out := []
 	for r in raw:
@@ -442,7 +460,71 @@ static func _snapped(raw: Array, o: Dictionary) -> Array:
 			continue
 		var kind: String = {GREEN: "door", BLUE: "window"}.get(r[4], "wall")
 		out.append({"a": a, "b": b, "k": kind, "thin": r[4] == THIN, "as": "maybe" if kind == "window" else kind})
-	return _joined(out)
+	return _posts(_joined(out))
+
+# A fence's posts are as thick as walls: built walls that make up no more than a post, on a thin line,
+# go with it, or they're left standing when the thin lines are off (the Tavern's stable yard).
+const POST := 1.2  # squares
+static func _posts(list: Array) -> Array:
+	var at := {}  # a corner → the walls and windows there
+	for p in list:
+		if p.k != "door":
+			for e in [p.a, p.b]:
+				if not at.has(e):
+					at[e] = []
+				at[e].append(p)
+	var seen := {}
+	for first in list:
+		if first.k != "wall" or first.thin or seen.has(first.a):
+			continue
+		var box := Rect2(first.a, Vector2.ZERO)
+		var all := []
+		var on_thin := false
+		var todo := [first.a]
+		while todo.size():
+			var e: Vector2 = todo.pop_back()
+			if seen.has(e):
+				continue
+			seen[e] = true
+			box = box.expand(e)
+			for p in at[e]:
+				if p.thin:
+					on_thin = true
+				else:
+					all.append(p)
+					todo.append(p.b if p.a == e else p.a)
+		if on_thin and maxf(box.size.x, box.size.y) <= POST and all.all(func(p): return p.k == "wall"):
+			for p in all:
+				p.thin = true
+	return list
+
+# Which grid line each corner goes to: {corner: line}. segs: [corner, corner, where the first lies,
+# where the second lies, how long], all running one way. Pieces that meet are one wall while they
+# all lie within MOST_BEND of each other (a long lean isn't pulled flat); the longest say first.
+const MOST_BEND := 0.45
+static func _lines(segs: Array) -> Dictionary:
+	segs.sort_custom(func(p, q): return p[4] > q[4])
+	var of := {}  # a corner → its wall
+	for s in segs:
+		var mine := {"keys": {}, "lo": minf(s[2], s[3]), "hi": maxf(s[2], s[3]), "sum": (s[2] + s[3]) / 2.0 * s[4], "len": s[4]}
+		for key in [s[0], s[1]]:
+			var w = of.get(key)
+			if w == null:
+				mine.keys[key] = true
+			elif not is_same(w, mine) and maxf(mine.hi, w.hi) - minf(mine.lo, w.lo) <= MOST_BEND:
+				mine.keys.merge(w.keys)
+				mine.lo = minf(mine.lo, w.lo)
+				mine.hi = maxf(mine.hi, w.hi)
+				mine.sum += w.sum
+				mine.len += w.len
+				for x in w.keys:
+					of[x] = mine
+		for x in mine.keys:
+			of[x] = mine
+	var out := {}
+	for key in of:
+		out[key] = _near(of[key].sum / of[key].len)
+	return out
 
 static func _near(v: float) -> float:
 	if absf(v - roundf(v)) <= 0.34:
