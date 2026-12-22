@@ -252,6 +252,16 @@ static func _fixed(list: Array, year: String, texts: Dictionary) -> Array:
 			m.erase("mods")
 		if year == "2014" and n == "Potion of Fire Giant Strength":
 			m["type"] = "Potion"
+		# A review, 2026-12-22: Open5e types 2014's Mithral Armor (Half Plate) a Weapon; these have
+		# charges their text gives ("They have 3 charges", "starts with 36 charges", "can be used ten times").
+		if n.begins_with("Mithral Armor"):
+			m["type"] = "Armor"
+		if not m.has("charges"):
+			var ch_fix: Array = CHARGES_FIX.get(year + "|" + n, CHARGES_FIX.get(n, []))
+			if ch_fix.size():
+				m["charges"] = ch_fix[0]
+				if ch_fix[1] != "":
+					m["reset"] = ch_fix[1]
 		out.append(m)
 		# SRD 5.2 has the stronger healing potions only in Potions of Healing's table (Open5e's
 		# srd-2024 "Potions of Healing"), so a 2024 character given one from loot got the common one.
@@ -265,6 +275,16 @@ const HEALING_2024 := "You regain Hit Points when you drink this potion. The num
 
 const ATTUNE_FIX := {"2014": ["Hammer of Thunderbolts"], "2024": ["Ring of Resistance", "Armor of Resistance (Hide Armor)",
 	"Armor of Resistance (Ring Mail)", "Armor of Resistance (Splint)", "Armor of Vulnerability (Padded Armor)"]}
+
+# Charges Open5e leaves out, by the item's text: "year|name" (or the name, both years) -> [charges,
+# how they come back ("" : they don't)]. Each year's own text: 2024's Cube of Force is 10 and 1d6.
+const CHARGES_FIX := {
+	"Pipes of Haunting": [3, "regain 1d3 expended charges daily at dawn"],
+	"Pipes of the Sewers": [3, "regain 1d3 expended charges daily at dawn"],
+	"2014|Cube of Force": [36, "regains 1d20 expended charges daily at dawn"],
+	"2024|Cube of Force": [10, "regains 1d6 expended charges daily at dawn"],
+	"Chime of Opening": [10, ""],  # "can be used ten times. After the tenth time, it cracks"
+}
 
 const MAGIC_FILE := "res://data/srd_magic_items.json"
 static var _magic := {}  # the file, read once
@@ -506,21 +526,29 @@ const USES := {
 	"acid (vial)": {"kind": "damage", "roll": "2d6", "type": "acid", "note": "ranged attack, 20 ft"},
 	"alchemist's fire (flask)": {"kind": "damage", "roll": "1d4", "type": "fire", "note": "at the start of each of its turns"},
 	"holy water (flask)": {"kind": "damage", "roll": "2d6", "type": "radiant", "note": "fiends and undead"},
+	"restorative ointment": {"kind": "heal", "roll": "2d8+2"},  # 2014: "one dose … regains 2d8 + 2 hit points" (not a potion: by name)
 }
 
 # Things used up one at a time (the item pop-up shows "Use one").
 const CONSUMABLE := ["potion", "scroll", "rations", "torch", "candle", "oil (flask)", "acid (vial)", "alchemist's fire", "holy water",
 	"antitoxin", "poison", "arrows", "crossbow bolts", "sling bullets", "firearm bullets", "blowgun needles", "piton", "chalk", "paper", "parchment",
-	"ink", "sealing wax", "soap", "caltrops", "ball bearings"]
+	"ink", "sealing wax", "soap", "caltrops", "ball bearings",
+	# Magic items used up by their text (a review, 2026-12-22): "enough of it for one use", "1d6 + 4
+	# pinches", "single-use", "1d6 + 1 ounces", "1d4 pots", "the bead … is destroyed", the tube's contents.
+	"dust of disappearance", "dust of dryness", "dust of sneezing and choking", "feather token", "universal solvent",
+	"sovereign glue", "marvelous pigments", "bead of force"]
 
-# The roll for using item `it`, or {}: from USES by name, else from its text
-# ("regain 2d4 + 2 hit points").
+# The roll for using item `it`, or {}: from USES by name, else a potion's text ("regain 2d4 + 2 hit
+# points"). Only a potion's: 2014's Ring of Regeneration ("you regain 1d6 hit points every 10 minutes")
+# got a Drink button and was used up (a review, 2026-12-22).
 static func use_of(it: Dictionary) -> Dictionary:
 	var n := str(it.get("name", "")).to_lower()
 	if USES.has(n):
 		if USES[n].get("charged", false) and not (it.get("charges") is Dictionary):
 			return {}  # 2014's Periapt of Health heals nothing
 		return USES[n]
+	if str(it.get("type", "")).to_lower() != "potion" and not n.contains("potion"):
+		return {}
 	var m := RegEx.create_from_string("regains?\\s+(\\d+d\\d+(?:\\s*\\+\\s*\\d+)?)\\s+hit points").search(str(it.get("description", "")))
 	if m != null:
 		return {"kind": "heal", "roll": m.get_string(1).replace(" ", "")}

@@ -46,6 +46,8 @@ static func active_modifiers(ch: Dictionary) -> Array:
 				continue  # a weapon's own +X: attacks only
 			if U.truthy(m.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
 				continue
+			if m.get("classes") is Array and not (m.classes as Array).any(func(k): return Effects.class_level(ch, str(k)) > 0):
+				continue  # only for these classes (2014's talismans: a cleric or paladin)
 			var c: Dictionary = m.duplicate()
 			c["from"] = it.get("name")
 			out.append(c)

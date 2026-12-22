@@ -1516,6 +1516,7 @@ func _run() -> void:
 		ok("2014 %s is on the lists of: %s" % [w[0], ", ".join(w[1])], lists[w[0]].classes == w[1], lists[w[0]].classes)
 	await _review_22()
 	await _review_22b()
+	_review_22c()
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -1818,6 +1819,59 @@ func _review_22b() -> void:
 		if pd.get_script() == RP:
 			pd._finish({"cancel": true})
 	await _frames()
+
+# A review's item and spell data, 2026-12-22, each against the data's own SRD text.
+func _review_22c() -> void:
+	var SI = load("res://core/srd_items.gd")
+	var IR = load("res://core/item_rules.gd")
+	# 1. 2014's Mithral Armor (Half Plate) is armour, not a weapon.
+	ok("2014 Mithral Armor (Half Plate) is Armor", SI.find("Mithral Armor (Half Plate)", "2014").get("type") == "Armor", SI.find("Mithral Armor (Half Plate)", "2014").get("type"))
+	# 2. Only a potion's text heals by "regain XdY hit points": the Ring of Regeneration heals by itself.
+	var regen: Dictionary = SI.find("Ring of Regeneration", "2014")
+	ok("2014 Ring of Regeneration: nothing to drink, not used up", SI.use_of(regen).is_empty() and not SI.is_consumable(regen), SI.use_of(regen))
+	ok("…a potion's text still heals; 2014's Restorative Ointment 2d8+2", str(SI.use_of({"name": "Draught", "type": "Potion", "description": "You regain 2d4 + 2 hit points."}).get("roll", "")) == "2d4+2"
+		and str(SI.use_of(SI.find("Restorative Ointment", "2014")).get("roll", "")) == "2d8+2", SI.use_of(SI.find("Restorative Ointment", "2014")))
+	# 3. Used up, by their text.
+	for y in ["2014", "2024"]:
+		var gone := []
+		for n in ["Dust of Disappearance", "Dust of Dryness", "Dust of Sneezing and Choking", "Feather Token" if y == "2014" else "Feather Token (Bird)",
+				"Universal Solvent", "Sovereign Glue", "Marvelous Pigments", "Bead of Force"]:
+			var e: Dictionary = SI.find(n, y)
+			if e.is_empty() or not SI.is_consumable(e):
+				gone.append(n)
+		ok("%s: the dusts, a feather token, the solvent, the glue, the pigments, a bead of force are used up (Use one)" % y, gone.is_empty(), gone)
+	# 4. Charges the text gives.
+	for w in [["2014", "Pipes of Haunting", 3], ["2024", "Pipes of Haunting", 3], ["2014", "Pipes of the Sewers", 3], ["2024", "Pipes of the Sewers", 3],
+			["2014", "Cube of Force", 36], ["2024", "Cube of Force", 10], ["2014", "Chime of Opening", 10], ["2024", "Chime of Opening", 10]]:
+		var e: Dictionary = SI.find(w[1], w[0])
+		var how := "other" if w[1] == "Chime of Opening" else "dawn"
+		ok("%s %s: %d charges (%s)" % [w[0], w[1], w[2], how], int(e.get("charges", 0)) == w[2] and str(e.get("reset", "")) == how, [e.get("charges"), e.get("reset"), e.get("resetText")])
+	# 5. Dragon Scale Mail: the dragon's type, from its table.
+	ok("Dragon Scale Mail: acid, cold, fire, lightning or poison", IR.choices("Dragon Scale Mail") == ["Acid", "Cold", "Fire", "Lightning", "Poison"], IR.choices("Dragon Scale Mail"))
+	var res := func(c0: Dictionary, ty: String) -> bool:
+		return Rules.active_modifiers(c0).any(func(m): return m.get("type") == "resistance" and m.get("subType") == ty)
+	var item_pc := func(y: String, cls: String, n: String) -> Dictionary:
+		var c0 := _pc(y, cls, 5)
+		var id := Play.add_item(c0, SI.find(n, y))
+		for it in c0.items:
+			if it.id == id:
+				it["equipped"] = true
+				it["attuned"] = true
+		return c0
+	# 6. The staffs' resistance while held.
+	for y in ["2014", "2024"]:
+		ok("%s Staff of Fire held: resistance to fire; Staff of Frost: cold" % y, res.call(item_pc.call(y, "Wizard", "Staff of Fire"), "fire") and res.call(item_pc.call(y, "Wizard", "Staff of Frost"), "cold"))
+	# 7. 2014's talismans: +2 spell attacks for a cleric or paladin only (the alignment isn't checked).
+	var plus2 := func(c0: Dictionary) -> bool:
+		return Rules.active_modifiers(c0).any(func(m): return m.get("type") == "bonus" and m.get("subType") == "spell-attacks" and int(U.num(m.get("value"))) == 2)
+	for n in ["Talisman of Pure Good", "Talisman of Ultimate Evil"]:
+		ok("2014 %s: +2 spell attacks for a cleric, none for a wizard; 2024 a wizard's too" % n, plus2.call(item_pc.call("2014", "Cleric", n)) and not plus2.call(item_pc.call("2014", "Wizard", n))
+			and plus2.call(item_pc.call("2024", "Wizard", n)))
+	# 8. The walls' higher-level dice ("At Higher Levels" / "Using a Higher-Level Spell Slot").
+	var sp: Dictionary = load("res://core/srd_spells.gd").data()
+	for w in [["2014", "wall of fire", "1d8"], ["2014", "wall of ice", "2d6"], ["2014", "wall of thorns", "1d8"], ["2024", "wall of ice", "2d6"]]:
+		var dm = sp[w[0]][w[1]].get("damage")
+		ok("%s %s: +%s a slot level" % w, dm is Dictionary and dm.get("scaling") == "slot-level" and (dm.steps as Array).size() == 1 and str(dm.steps[0].dice) == w[2], dm)
 
 # The sheet's ability card (ui/sheet.gd _abilities) for "STR"…: the panel a tap rolls the check on.
 func _ability_card(sh: Node, short: String) -> Control:

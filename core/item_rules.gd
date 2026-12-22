@@ -60,6 +60,14 @@ const WORN := {
 	"Luck Blade": {"all": [["bonus", "saving-throws", 1]]},
 	"Berserker": {"all": [["bonus", "hit-points-per-level", 1]]},
 	"Frost Brand": {"all": [["resistance", "fire", null]]},
+	# Both years: "You have resistance to fire (cold) damage while you hold this staff" (a review, 2026-12-22).
+	"Staff of Fire": {"all": [["resistance", "fire", null]]},
+	"Staff of Frost": {"all": [["resistance", "cold", null]]},
+	# 2014: "If you are a good (an evil) cleric or paladin, … you gain a +2 bonus to spell attack rolls";
+	# anyone may attune. The app can't know an alignment reliably, so it only checks the class (classes:
+	# engine.gd active_modifiers). 2024's needs no class.
+	"Talisman of Pure Good": {"2014": [["bonus", "spell-attacks", 2, {"classes": ["Cleric", "Paladin"]}]]},
+	"Talisman of Ultimate Evil": {"2014": [["bonus", "spell-attacks", 2, {"classes": ["Cleric", "Paladin"]}]]},
 	"Bracers of Defense": {"all": [["bonus", "unarmored-armor-class", 2, {"noShield": true}]]},
 	"Bracers of Archery": {"all": [["proficiency", "longbow", null], ["proficiency", "shortbow", null], ["bonus", "weapon-damage", 2, {"weapons": ["Longbow", "Shortbow"]}]]},
 	# 2014: resistance to nonmagical damage, every type (Play.after_defenses: a hit that isn't magic);
@@ -81,8 +89,9 @@ const WORN := {
 
 # Items whose effect is one damage type the DM picks or rolls (the rules' d10 table), or a dragon's.
 const PICK_TYPES := ["Acid", "Cold", "Fire", "Force", "Lightning", "Necrotic", "Poison", "Psychic", "Radiant", "Thunder"]
+# Dragon Scale Mail: the dragon's own type (both years' table), so DRAGONS' types only (a review, 2026-12-22).
 const PICKS := {"Armor of Resistance": PICK_TYPES, "Ring of Resistance": PICK_TYPES, "Potion of Resistance": PICK_TYPES,
-	"Armor of Vulnerability": ["Bludgeoning", "Piercing", "Slashing"], "Dragon Scale Mail": PICK_TYPES}
+	"Armor of Vulnerability": ["Bludgeoning", "Piercing", "Slashing"], "Dragon Scale Mail": ["Acid", "Cold", "Fire", "Lightning", "Poison"]}
 const DRAGONS := {"Black": "Acid", "Blue": "Lightning", "Brass": "Fire", "Bronze": "Lightning", "Copper": "Acid",
 	"Gold": "Fire", "Green": "Poison", "Red": "Fire", "Silver": "Cold", "White": "Cold"}
 

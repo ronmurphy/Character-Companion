@@ -275,7 +275,9 @@ FIXES = {
     ("2014", "ray of enfeeblement"): {"save": "con"},    # SRD 5.1: "can make a Constitution saving throw" at turn end
     ("2024", "conjure animals"): {"save": "dex"},        # SRD 5.2: Str save is caster advantage; targets save Dexterity
     # Wrong damage type / area / bogus leaked fields in Open5e.
-    ("2024", "wall of ice"): {"damage_type": "cold"},    # SRD 5.2: "10d6 Cold damage" (Open5e listed fire first)
+    ("2024", "wall of ice"): {                           # SRD 5.2: "10d6 Cold damage" (Open5e listed fire first); "The damage the wall deals when it appears increases by 2d6" (Open5e's 1d6 is the frigid air's)
+        "damage": {"dice": "10d6", "type": "cold", "scaling": "slot-level", "steps": [{"level": 1, "dice": "2d6"}]},
+    },
     ("2014", "flaming sphere"): {"aoeValue": 5},         # SRD 5.1: "A 5-foot-diameter sphere" (20 ft is its light)
     ("2024", "freedom of movement"): {                   # SRD 5.2: Touch buff; Open5e leaked Freezing Sphere's 10d6/con/60ft
         "save": None, "damage": None, "aoeType": None, "aoeValue": None,
@@ -306,6 +308,15 @@ FIXES = {
     },
     ("2024", "ice knife"): {                             # SRD 5.2: "The Cold damage increases by 1d6": the explosion's, not the 1d10 Piercing
         "damage": {"dice": "1d10", "type": "piercing", "scaling": None, "steps": []},
+    },
+    ("2014", "wall of fire"): {                          # SRD 5.1: "the damage increases by 1d8 for each slot level above 4th" (a review, 2026-12-22)
+        "damage": {"dice": "5d8", "type": "fire", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d8"}]},
+    },
+    ("2014", "wall of ice"): {                           # SRD 5.1: "the damage the wall deals when it appears increases by 2d6 … for each slot level above 6th"
+        "damage": {"dice": "10d6", "type": "cold", "scaling": "slot-level", "steps": [{"level": 1, "dice": "2d6"}]},
+    },
+    ("2014", "wall of thorns"): {                        # SRD 5.1: "both types of damage increase by 1d8 for each slot level above 6th"
+        "damage": {"dice": "7d8", "type": "piercing", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d8"}]},
     },
     ("2014", "reverse gravity"): {"aoeValue": 50},       # SRD 5.1: "a 50-foot-radius, 100-foot high cylinder"
     # A save the spell doesn't have (Duet's SRD check, 2026-12-17).
