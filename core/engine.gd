@@ -489,13 +489,17 @@ static func compute(ch: Dictionary) -> Dictionary:
 			melee_held += maxi(1, int(U.num(it.get("quantity"))))
 	var duel_two: bool = Effects.has_feature(ch, "Dueling") and not Edition.is_2024(ch) and shield == null and melee_held >= 2
 	var dueling: bool = Effects.has_feature(ch, "Dueling") and not duel_two
+	# A monk's Martial Arts (both years), with no armour on and no shield: DEX for unarmed strikes and
+	# monk weapons when it's better, and the class's die in place of a smaller one.
+	var arts := martial_arts_die(ch) if armor == null and shield == null else 0
 	for it in equipped:
 		if not (it.get("weapon") is Dictionary):
 			continue
 		var w: Dictionary = ItemRules.weapon_of(it)  # the Sun Blade's radiant and Finesse, the Dwarven Thrower's Thrown
 		var props: Array = U.ag(w, "properties")
 		var ab := "dex" if w.get("attack") == "ranged" else "str"
-		if "Finesse" in props and x.am("dex") > x.am("str"):
+		var monk: bool = arts > 0 and monk_weapon(w, Edition.is_2024(ch))
+		if ("Finesse" in props or monk) and x.am("dex") > x.am("str"):
 			ab = "dex"
 		var magic := 0.0
 		# A weapon that needs attunement: its +N only once attuned (the item sweep, 2026-12-17: a worn
@@ -564,6 +568,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 			if ms != "":
 				notes.append("Mastery: " + ms)
 		var die := str(w.versatile) if hands == 2 else str(U.orv(w.get("damage"), ""))
+		if monk and die.begins_with("1d") and die.substr(2).to_int() < arts:
+			die = "1d%d" % arts
+			notes.append("Martial Arts d%d" % arts)
 		var atk := {"name": it.name, "kind": "weapon", "toHit": int(total(parts)), "parts": parts, "proficient": is_prof,
 			"damage": die + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), "")),
 			"notes": ", ".join(notes)}
@@ -616,15 +623,19 @@ static func compute(ch: Dictionary) -> Dictionary:
 			atk["offhand"] = str(U.orv(w.get("damage"), "")) + (U.signed(off) if off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 			atk["qty"] = maxi(1, int(U.num(it.get("quantity"))))  # two daggers in one entry are two weapons
 		attacks.append(atk)
-	var u_parts: Array = [{"label": "STR modifier", "value": x.am("str")}, {"label": "Proficiency", "value": pb}]
+	var u_ab := "dex" if arts > 0 and x.am("dex") > x.am("str") else "str"
+	var u_parts: Array = [{"label": SHORT[u_ab] + " modifier", "value": x.am(u_ab)}, {"label": "Proficiency", "value": pb}]
 	var u_dmg := "%d Bludgeoning" % maxi(0, 1 + x.am("str") + Effects.melee_bonus(ch))  # STR 8: 0, as D&D Beyond shows it
+	if arts > 0:
+		var ub := x.am(u_ab) + (Effects.melee_bonus(ch) if u_ab == "str" else 0)
+		u_dmg = "1d%d%s Bludgeoning" % [arts, U.signed(ub) if ub != 0 else ""]
 	for m in x.find("unarmed"):  # Demon Armor's claws: 1d8 slashing, +1 to hit and damage
 		u_parts.append({"label": x.src(m), "value": x.mval(m)})
 		var ub := x.am("str") + int(x.mval(m)) + Effects.melee_bonus(ch)
 		u_dmg = "%s%s %s" % [str(m.get("dice", "1d8")), U.signed(ub) if ub != 0 else "", U.title(m.subType)]
 		break
 	attacks.append({"name": "Unarmed Strike", "kind": "unarmed", "toHit": int(total(u_parts)), "parts": u_parts, "proficient": true,
-		"damage": u_dmg, "notes": "", "ab": "str"})
+		"damage": u_dmg, "notes": "Martial Arts d%d" % arts if arts > 0 else "", "ab": u_ab})
 	for s in spells:
 		if U.num(s.get("level")) == 0 and U.truthy(s.get("attack")) and s.computed.damage != null:
 			attacks.append({"name": s.name, "kind": "spell", "toHit": s.computed.toHit,
@@ -704,6 +715,25 @@ static func compute(ch: Dictionary) -> Dictionary:
 		"defenses": defenses, "proficiencies": prof, "casting": casting, "spells": spells, "attacks": attacks,
 		"weight": weight,
 	}
+
+# A monk's Martial Arts die by level (the class table's column; 0: no monk).
+static func martial_arts_die(ch: Dictionary) -> int:
+	for c in U.ag(ch, "classes"):
+		if str(c.get("name", "")).to_lower() == "monk":
+			var lv := clampi(int(U.num(c.get("level"))), 1, 20)
+			var row = load("res://core/level_up.gd").data(Edition.of(ch)).get("classes", {}).get("Monk", {}).get("levels", [])
+			return str(row[lv].get("extra", {}).get("Martial Arts die", "1d4")).get_slice("d", 1).to_int() if row.size() > lv else 4
+	return 0
+
+# A monk weapon. 2014: a shortsword, or a simple melee weapon that isn't Two-Handed or Heavy. 2024: a
+# simple melee weapon, or a martial melee one that's Light.
+static func monk_weapon(w: Dictionary, y24: bool) -> bool:
+	if w.get("attack") == "ranged":
+		return false
+	var props: Array = U.ag(w, "properties")
+	if y24:
+		return w.get("category") == "simple" or "Light" in props
+	return U.slug(w.get("baseType")) == "shortsword" or (w.get("category") == "simple" and not ("Two-Handed" in props or "Heavy" in props))
 
 # How much an item weighs toward carrying: its own weight times every container it's in
 # (a Bag of Holding's contents count 0). Nested containers multiply.

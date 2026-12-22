@@ -1439,6 +1439,27 @@ func _run() -> void:
 	rnet.fight = {}
 	rnet.turn = {}
 	rnet.ch = {}
+	# --- Martial Arts (both years; 2026-12-22): a monk's fists did 1 + STR ---
+	var monk_ := func(y: String, lv: int, extra := {}) -> Dictionary:
+		var m := _pc(y, "Monk", lv, {"abilities": {"str": {"base": 12}, "dex": {"base": 17}, "wis": {"base": 14}}, "modifiers": [{"type": "proficiency", "subType": "simple-weapons"}, {"type": "proficiency", "subType": "shortsword"}]})
+		m["items"] = []
+		for n in ["Shortsword", "Quarterstaff", "Greatclub", "Dart"] + extra.get("more", []):
+			var it: Dictionary = load("res://core/srd_items.gd").find(n, y)
+			it.merge({"id": n, "equipped": true, "quantity": 1}, true)
+			m["items"].append(it)
+		return m
+	var fist := func(ch0: Dictionary, n: String) -> Array:
+		for a in Rules.compute(ch0).attacks:
+			if a.name == n:
+				return [int(a.toHit), str(a.damage)]
+		return []
+	ok("2014 monk 1: fists +5, 1d4+3 by Dexterity", fist.call(monk_.call("2014", 1), "Unarmed Strike") == [5, "1d4+3 Bludgeoning"], fist.call(monk_.call("2014", 1), "Unarmed Strike"))
+	ok("2014 monk 5: 1d6; 2024 monk 1: 1d6, monk 5: 1d8", fist.call(monk_.call("2014", 5), "Unarmed Strike")[1] == "1d6+3 Bludgeoning" and fist.call(monk_.call("2024", 1), "Unarmed Strike")[1] == "1d6+3 Bludgeoning" and fist.call(monk_.call("2024", 5), "Unarmed Strike")[1] == "1d8+3 Bludgeoning")
+	ok("a monk's quarterstaff by Dexterity", fist.call(monk_.call("2014", 1), "Quarterstaff")[0] == 5, fist.call(monk_.call("2014", 1), "Quarterstaff"))
+	ok("2014: a greatclub (Two-Handed) isn't a monk weapon; 2024 it is", fist.call(monk_.call("2014", 1), "Greatclub")[0] == 3 and fist.call(monk_.call("2024", 1), "Greatclub")[0] == 5)
+	ok("2014 monk 11: a d8 in place of the shortsword's d6", fist.call(monk_.call("2014", 11), "Shortsword")[1] == "1d8+3 Piercing", fist.call(monk_.call("2014", 11), "Shortsword"))
+	ok("with a shield up: no Martial Arts", fist.call(monk_.call("2014", 1, {"more": ["Shield"]}), "Unarmed Strike") == [3, "2 Bludgeoning"], fist.call(monk_.call("2014", 1, {"more": ["Shield"]}), "Unarmed Strike"))
+	ok("a fighter's fists as before", fist.call(_pc("2014", "Fighter", 5, {"abilities": {"str": {"base": 16}, "dex": {"base": 17}}}), "Unarmed Strike")[1] == "4 Bludgeoning")
 	# --- the 2014 class spell lists read against SRD 5.1's "Spell Lists" (2026-12-21): five were wrong ---
 	var lists: Dictionary = load("res://core/srd_spells.gd").data()["2014"]
 	for w in [["faerie fire", ["Bard", "Druid"]], ["divination", ["Cleric"]], ["arcane eye", ["Wizard"]], ["meld into stone", ["Cleric", "Druid"]],
