@@ -179,7 +179,7 @@ func review_fixes() -> void:
 	var LevelUp = load("res://core/level_up.gd")
 	var d24: Dictionary = LevelUp.data("2024").classes
 	ok("2024 Druid 7: 3 cantrips (4 only from level 10)", int(d24.Druid.levels[7].cantrips) == 3 and int(d24.Druid.levels[16].cantrips) == 4, [d24.Druid.levels[7].cantrips, d24.Druid.levels[16].cantrips])
-	ok("2024 Wizard 14: prepares 18 (its own column, as PREP_2024)", int(d24.Wizard.levels[14].prepared) == 18 and int(d24.Wizard.levels[20].prepared) == 25, d24.Wizard.levels[14].prepared)
+	ok("2024 Wizard 14: prepares 18 (its own column, as prepare_limits reads it)", int(d24.Wizard.levels[14].prepared) == 18 and int(d24.Wizard.levels[20].prepared) == 25, d24.Wizard.levels[14].prepared)
 	# A spell added goes before the ones being cast from items (they're swept off the end).
 	var w := caster("2014", "Wizard", 5, [4, 3, 2])
 	w.spells.append({"name": "Fireball", "level": 3, "source": "Wand of Fireballs", "item": {"id": "x"}})

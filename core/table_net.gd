@@ -1570,10 +1570,11 @@ func take_hit(h: Dictionary) -> void:
 		Play.damage(ch, dmg, h.get("crit", false) == true)
 		if dmg > 0:
 			st["displacedOff"] = true  # a Cloak of Displacement stops until the start of your next turn (my_turn)
-	# If … then … (core/effects.gd): Relentless Endurance at 0 HP, not killed outright.
+	# If … then … (core/effects.gd): Relentless Endurance at 0 HP, not killed outright (by what got
+	# past the temporary HP, as core/play.gd damage counts it; a review, 2026-12-22).
 	var Effects = load("res://core/effects.gd")
 	var fired := ""  # the passive it set off, for the DM's Undo (_fix)
-	if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and dmg - hp0 < int(c.hitPoints.max):
+	if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and dmg - temp0 - hp0 < int(c.hitPoints.max):
 		var saved: String = Effects.fire(ch, "zero_hp")
 		fired = saved
 		if saved != "":

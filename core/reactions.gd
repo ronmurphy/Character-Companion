@@ -90,6 +90,8 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 			continue
 		if not sp.get("prepared", false):
 			continue  # prepared, always prepared, known (D&D Beyond's import works it out)
+		if Effects.no_casting(ch, name) != "":
+			continue  # in a beast's shape with Beast Spells: this one can't be cast there
 		var k: Dictionary = KNOWN.get(name, {})
 		if k.is_empty() and not _hit_words(str(sp.get("description", ""))):
 			continue
@@ -198,8 +200,13 @@ static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 				expr = "%dd%s" % [int(base[0]) + (lv - 1), base[1]]
 			var roll := Play.roll(expr)
 			var dc := 0
-			for sc in U.ag(c, "casting"):
-				dc = maxi(dc, int(U.num(sc.get("dc"))))
+			if r.kind == "spell" and int(r.i) < U.ag(c, "spells").size():
+				# The spell's own DC, by its own ability: a tiefling's Hellish Rebuke by CHA, a warlock's by
+				# the class's (a review, 2026-12-22: the best class DC, or 13 with no casting class).
+				dc = int(U.num(U.dg(c.spells[int(r.i)], "computed").get("dc")))
+			else:
+				for sc in U.ag(c, "casting"):
+					dc = maxi(dc, int(U.num(sc.get("dc"))))
 			if dc <= 0:
 				dc = 13  # no spellcasting class (a feature): the DM can correct it
 			out.merge({"dmg": int(roll.total), "type": r.type, "dc": dc, "save": r.save, "dice": str(roll.text), "target": str(hit.get("from", "")), "target_id": str(hit.get("from_id", ""))})

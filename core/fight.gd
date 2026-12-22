@@ -607,7 +607,9 @@ static func turn_kit(ch: Dictionary, computed: Dictionary) -> Dictionary:
 			attacks = maxi(attacks, 3 if n.contains("Devouring Blade") else 2)
 		elif n.contains("Horde Breaker"):
 			horde = true
-		elif n == "Action Surge":
+		elif n.begins_with("Action Surge"):
+			# By its start: the 2014 data says "Action Surge (1 use)" and "(2 uses)" (a review, 2026-12-22:
+			# a fighter made or levelled in the app had no chip).
 			surge = true
 		elif n == "Cunning Action":
 			cunning = true

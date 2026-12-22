@@ -1514,8 +1514,145 @@ func _run() -> void:
 	for w in [["faerie fire", ["Bard", "Druid"]], ["divination", ["Cleric"]], ["arcane eye", ["Wizard"]], ["meld into stone", ["Cleric", "Druid"]],
 			["create food and water", ["Cleric", "Paladin"]]]:
 		ok("2014 %s is on the lists of: %s" % [w[0], ", ".join(w[1])], lists[w[0]].classes == w[1], lists[w[0]].classes)
+	await _review_22()
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
+
+# A review's list of 2026-12-22, each checked against SRD 5.1 / 5.2 (the data's text).
+func _review_22() -> void:
+	var Maker = load("res://core/maker.gd")
+	var Fight = load("res://core/fight.gd")
+	var Reactions = load("res://core/reactions.gd")
+	var spell_of := func(n: String, y: String, src := "Druid") -> Dictionary:
+		return load("res://core/srd_spells.gd").find(n, y).duplicate(true).merged({"source": src, "prepared": true}, true)
+	# 1. Action Surge, as the 2014 data names it ("Action Surge (1 use)", "(2 uses)").
+	for w in [["2014", 2], ["2014", 17], ["2024", 2]]:
+		var fi: Dictionary = Maker.make({"year": w[0], "class": "Fighter", "level": w[1]})
+		ok("%s fighter made at %d: Action Surge in the turn" % w, Fight.turn_kit(fi, Rules.compute(fi)).surge == true, fi.features.map(func(f): return f.name))
+	# 2. No spells in a beast's shape (both years), but Beast Spells at druid 18.
+	for y in ["2014", "2024"]:
+		var dr := _pc(y, "Druid", 5, {"spells": [spell_of.call("Cure Wounds", y)]})
+		ok("%s druid: Cure Wounds before the shape" % y, Effects.no_casting(dr, "Cure Wounds") == "")
+		Play.take_shape(dr, "wolf", "Wolf", 11, false)
+		ok("%s druid as a wolf: no spells" % y, Effects.no_casting(dr, "Cure Wounds") != "" and Effects.no_casting(dr) != "", Effects.no_casting(dr, "Cure Wounds"))
+		var dsh = load("res://ui/sheet.gd").new().setup(dr)
+		root.add_child(dsh)
+		await _frames()
+		ok("%s: the sheet won't cast it" % y, dsh._no_casting("Cure Wounds") == true)
+		Play.leave_shape(dr)
+		ok("%s: itself again, it casts" % y, Effects.no_casting(dr, "Cure Wounds") == "" and dsh._no_casting("Cure Wounds") == false)
+		dsh.queue_free()
+		await _frames()
+	var b14 := _pc("2014", "Druid", 18, {"features": [{"name": "Beast Spells"}], "spells": [spell_of.call("Cure Wounds", "2014"), spell_of.call("Barkskin", "2014"),
+		spell_of.call("Stoneskin", "2014"), spell_of.call("Shield", "2014", "Wizard")]})
+	Play.take_shape(b14, "wolf", "Wolf", 11, false)
+	ok("2014 Beast Spells: Cure Wounds (V, S) yes; Barkskin (a material) no; a wizard's Shield no",
+		Effects.no_casting(b14, "Cure Wounds") == "" and Effects.no_casting(b14, "Barkskin") != "" and Effects.no_casting(b14, "Shield") != "",
+		[Effects.no_casting(b14, "Barkskin"), Effects.no_casting(b14, "Shield")])
+	var bsh = load("res://ui/sheet.gd").new().setup(b14)
+	root.add_child(bsh)
+	await _frames()
+	ok("…the sheet asks about the spell cast", bsh._no_casting("Barkskin") == true and bsh._no_casting("Cure Wounds") == false)
+	bsh.queue_free()
+	await _frames()
+	ok("…and Shield isn't offered as a reaction", not Reactions.for_hit(b14, "slashing", {"roll": 15}).any(func(x): return str(x.get("name", "")) == "Shield"))
+	b14.features.append({"name": "Archdruid"})
+	ok("2014 Archdruid: Barkskin's bark it can do without; Stoneskin's 100 gp of diamond dust it can't",
+		Effects.no_casting(b14, "Barkskin") == "" and Effects.no_casting(b14, "Stoneskin") != "", Effects.no_casting(b14, "Barkskin"))
+	var b24 := _pc("2024", "Druid", 18, {"features": [{"name": "Beast Spells"}], "spells": [spell_of.call("Barkskin", "2024"), spell_of.call("Stoneskin", "2024"),
+		spell_of.call("Shield", "2024", "Wizard")]})
+	Play.take_shape(b24, "wolf", "Wolf", 11, false)
+	ok("2024 Beast Spells: Barkskin yes, Shield yes; Stoneskin (a cost, consumed) no",
+		Effects.no_casting(b24, "Barkskin") == "" and Effects.no_casting(b24, "Shield") == "" and Effects.no_casting(b24, "Stoneskin") != "", Effects.no_casting(b24, "Stoneskin"))
+	# 3. Wild Shape: the beast's skill proficiencies and its higher bonus, 2024 as 2014.
+	for w in [["2014", 3], ["2024", 5]]:
+		var wd := _pc(w[0], "Druid", 2)
+		Play.take_shape(wd, "wolf", "Wolf", 11, false)
+		var per: Dictionary = Rules.compute(wd).skills.filter(func(k): return k.id == "perception")[0]
+		var ste: Dictionary = Rules.compute(wd).skills.filter(func(k): return k.id == "stealth")[0]
+		ok("%s druid 2 (WIS +0) as a wolf: Perception +%d, the wolf's; Stealth proficient (+2 DEX, +2)" % w,
+			int(per.total) == int(w[1]) and float(ste.prof) >= 1.0 and int(ste.total) == 4, [per.total, ste.total, ste.prof])
+	# 4. 2024's prepared spells, every class by its table: the Bard's, Sorcerer's and Warlock's too.
+	for w in [["Bard", 5, 9], ["Sorcerer", 3, 6], ["Warlock", 11, 11], ["Wizard", 14, 18]]:
+		var pc: Dictionary = Maker.make({"year": "2024", "class": w[0], "level": w[1]})
+		var lim: Array = Play.prepare_limits(pc, Rules.compute(pc))
+		ok("2024 %s %d: %d prepared at most, %d now" % [w[0], w[1], w[2], int(lim[0].count) if lim.size() else -1], lim.size() == 1 and int(lim[0].max) == int(w[2]) and int(lim[0].count) <= int(w[2]), lim)
+	var arc: Dictionary = Maker.make({"year": "2024", "class": "Warlock", "level": 11})
+	var arc_lim: Array = Play.prepare_limits(arc, Rules.compute(arc))
+	ok("…the warlock's Mystic Arcanum (a use of its own) isn't one of them",
+		arc.spells.any(func(x): return x.get("uses") is Dictionary and int(x.level) == 6) and arc_lim.size() == 1 and int(arc_lim[0].count) == 11, arc_lim)
+	var s14: Dictionary = Maker.make({"year": "2014", "class": "Sorcerer", "level": 3})
+	ok("2014 sorcerer: spells known, no prepared count", Play.prepare_limits(s14, Rules.compute(s14)).is_empty())
+	# 5. Hellish Rebuke's DC: the spell's own, by its ability.
+	var rebuke := {"name": "Hellish Rebuke", "level": 1, "source": "Tiefling", "ability": "cha", "prepared": true, "alwaysPrepared": true, "castingTime": "1 reaction",
+		"usesSlot": false, "uses": {"max": 1, "used": 0, "reset": "long"}, "save": "dex", "components": "V, S"}
+	var hr_dc := func(c0: Dictionary) -> int:
+		var hit := {"roll": 15, "from": "Ogre", "dmg": 5, "type": "bludgeoning"}
+		for r in Reactions.for_hit(c0, "bludgeoning", hit):
+			if str(r.name) == "Hellish Rebuke":
+				return int(Reactions.use(c0, r, hit).get("dc", 0))
+		return -1
+	var tf := _pc("2014", "Fighter", 5, {"spells": [rebuke.duplicate(true)]})
+	tf.abilities.cha.base = 16
+	var dc_f: int = hr_dc.call(tf)  # once: it spends the spell's one use
+	ok("2014 tiefling fighter 5, CHA 16: DC 14 (8 + 3 + 3), not 13", dc_f == 14, dc_f)
+	var tw := _pc("2024", "Wizard", 5, {"classes": [{"name": "Wizard", "level": 5, "hitDie": 6, "hitDiceUsed": 0, "spellcasting": {"ability": "int"}}], "spells": [rebuke.duplicate(true)]})
+	tw.abilities.int.base = 18
+	tw.abilities.cha.base = 12
+	var dc_w: int = hr_dc.call(tw)
+	ok("a tiefling wizard (INT 18, CHA 12): DC 12 by CHA, not the wizard's 15", dc_w == 12, dc_w)
+	# 6. Exhaustion: 2014 level 4 halves the hit point maximum; level 6 is death (both years).
+	var ex := _pc("2014")  # 44 + 2 × 5 = 54
+	Play.damage(ex, 10)
+	Play.set_exhaustion(ex, 4)
+	var hp4: Dictionary = Rules.compute(ex).hitPoints
+	ok("2014 Exhaustion 4: 54 max → 27; 44 HP → 27", int(hp4.max) == 27 and int(hp4.current) == 27, [hp4.max, hp4.current])
+	Play.set_exhaustion(ex, 3)
+	ok("…back to 3: 54 max, still 27 HP (no heal)", int(Rules.compute(ex).hitPoints.max) == 54 and int(Rules.compute(ex).hitPoints.current) == 27, Rules.compute(ex).hitPoints)
+	Play.set_exhaustion(ex, 4)
+	Play.long_rest(ex)
+	ok("…a long rest at 4: level 3, all 54", Play.exhaustion(ex) == 3 and int(Rules.compute(ex).hitPoints.current) == 54, [Play.exhaustion(ex), Rules.compute(ex).hitPoints.current])
+	var ex24 := _pc("2024")
+	Play.set_exhaustion(ex24, 5)
+	ok("2024 Exhaustion 5: the maximum stays 54", int(Rules.compute(ex24).hitPoints.max) == 54)
+	for e6 in [ex, ex24]:
+		Play.set_exhaustion(e6, 6)
+		ok("%s Exhaustion 6: dead, whatever the hit points; no heal helps" % e6.meta.rules, Play.death_state(e6) == "dead" and Play.heal_blocked(e6) != "", [Play.death_state(e6), Rules.compute(e6).hitPoints])
+	var esh = load("res://ui/sheet.gd").new().setup(ex24)
+	root.add_child(esh)
+	await _frames()
+	ok("…the sheet's hit points say DEAD", _labels(esh).any(func(l): return str(l.text) == "HIT POINTS · DEAD"))
+	esh.queue_free()
+	await _frames()
+	Play.set_exhaustion(ex24, 5)
+	ok("…and 5 isn't", Play.death_state(ex24) == "")
+	# 7. Relentless Endurance with temporary HP: killed outright counts only what got past them.
+	var orc_of := func() -> Dictionary:
+		var o := _pc("2014", "Fighter", 5, {"features": [{"name": "Relentless Endurance", "kind": "race"}], "resources": [{"name": "Relentless Endurance", "max": 1, "used": 0, "reset": "long"}]})
+		Play.damage(o, 49)  # 5 of 54 left
+		o.state["tempHp"] = 10
+		return o
+	var o1: Dictionary = orc_of.call()
+	var rnet = load("res://core/table_net.gd").get_net(self)
+	rnet.process_mode = Node.PROCESS_MODE_DISABLED
+	rnet.ch = o1
+	rnet.fight = {}
+	rnet.turn = {}
+	rnet.take_hit({"id": "rv1", "from": "Ogre", "dmg": 60, "type": "bludgeoning"})
+	ok("5 HP and 10 temp, a hit of 60 from the DM: 45 past 0, under 54: Relentless Endurance, 1 HP", int(Rules.compute(o1).hitPoints.current) == 1, [Rules.compute(o1).hitPoints, rnet.log_entry("rv1")])
+	var o2: Dictionary = orc_of.call()
+	var osh = load("res://ui/sheet.gd").new().setup(o2)
+	root.add_child(osh)
+	await _frames()
+	osh._hp_pad_done({"mode": "damage", "n": 60, "type": ""})
+	ok("…the same 60 on the HP pad: 1 HP", int(Rules.compute(o2).hitPoints.current) == 1, Rules.compute(o2).hitPoints)
+	osh.queue_free()
+	await _frames()
+	var o3: Dictionary = orc_of.call()
+	rnet.ch = o3
+	rnet.take_hit({"id": "rv2", "from": "Ogre", "dmg": 69, "type": "bludgeoning"})
+	ok("…69 (54 past 0): killed outright, no Relentless", Play.death_state(o3) == "dead" and int(o3.resources[0].used) == 0, [Play.death_state(o3), o3.resources])
+	rnet.ch = {}
 
 # Taps the control under the label with this text, inside n (K.on_tap listens on gui_input).
 # The Attacks card's to-hit button on the row named name (ui/sheet.gd _attacks_card).

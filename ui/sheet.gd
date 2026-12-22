@@ -1433,7 +1433,7 @@ func _hp_card() -> Control:
 	var info := "Temp %d  ·  Hit dice %s" % [hp.temp, Play.hit_dice_text(ch)]
 	if Play.back_minus(ch) > 0:
 		info += "  ·  −%d on d20 rolls (back from the dead)" % Play.back_minus(ch)
-	var dstate: String = Play.death_state(ch) if int(hp.current) <= 0 and int(hp.max) > 0 else ""
+	var dstate: String = Play.death_state(ch) if (int(hp.current) <= 0 and int(hp.max) > 0) or Play.exhaustion(ch) >= 6 else ""  # Exhaustion 6: dead
 	var label := K.L("HIT POINTS" + ({"down": " · DOWN", "stable": " · STABLE", "dead": " · DEAD"}.get(dstate, "")), t.fb, 11, t.text2 if dstate == "" else (t.success if dstate == "stable" else t.danger))
 	var col := K.VB(4, [label, hpnum,
 		K.bar(float(hp.current) / maxf(1, hp.max), Color(t.text2, 0.2), t.danger, 8), K.L(info, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
@@ -1513,7 +1513,8 @@ func _hp_pad_done(r: Dictionary) -> void:
 			var fails0 := int(Play.death_saves(ch).fail)
 			Play.damage(ch, taken)
 			# Relentless Endurance and the like at 0 HP, as for the DM's hits (core/table_net.gd take_hit).
-			if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and taken - hp0 < mx:
+			# Killed outright counts only what got past the temporary HP (core/play.gd damage).
+			if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and taken - temp0 - hp0 < mx:
 				var saved: String = Effects.fire(ch, "zero_hp")
 				if saved != "":
 					Play.never_down(ch)  # not Unconscious nor Prone, still raging; 1 HP
@@ -1839,7 +1840,7 @@ func _refresh_locks() -> void:
 # and a cantrip's attack from the rail or the Attacks card alike (a helper's look at Duet's SRD gaps,
 # 2026-12-20: the cantrip asked only about Rage, so Fire Bolt went off in untrained chain mail).
 func _no_casting(what: String) -> bool:
-	var why := Effects.no_casting(ch)
+	var why := Effects.no_casting(ch, what)  # a beast's shape too; Beast Spells asks which spell
 	var untrained := ItemRules.untrained(ch, [], true) if why == "" else ""
 	if untrained != "":
 		why = "You can't cast spells while wearing %s: you're not trained with it. Take it off first (Gear)." % untrained

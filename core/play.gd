@@ -370,8 +370,12 @@ static func sneak_now(mode: String, near, used: String) -> Dictionary:
 		out = {"go": "if", "why": "your hit before this one missed" + ("" if out.go == "yes" else ", and " + str(out.why))}
 	return out
 
-# "" (above 0 HP), "down" (rolling death saves), "stable" or "dead".
+# "" (above 0 HP), "down" (rolling death saves), "stable" or "dead". Exhaustion 6 is death too,
+# whatever the hit points (SRD 5.1: level 6 "Death"; SRD 5.2: "You die if your Exhaustion level is
+# 6"; a review, 2026-12-22).
 static func death_state(ch: Dictionary) -> String:
+	if not ch.is_empty() and exhaustion(ch) >= 6:
+		return "dead"
 	if ch.is_empty() or int(Rules.compute(ch).hitPoints.current) > 0:
 		return ""
 	var ds := death_saves(ch)
@@ -810,7 +814,7 @@ static func long_rest(ch: Dictionary) -> Array:
 	st["deathSaves"] = {"success": 0, "fail": 0}
 	# A long rest removes one level of exhaustion (both editions).
 	if exhaustion(ch) > 0:
-		set_exhaustion(ch, exhaustion(ch) - 1)
+		set_exhaustion(ch, exhaustion(ch) - 1, false)
 	# Back from the dead: the penalty one less (Raise Dead, Resurrection).
 	if back_minus(ch) > 1:
 		st["backMinus"] = back_minus(ch) - 1
@@ -1140,14 +1144,18 @@ static func can_ritual(ch: Dictionary, i: int) -> bool:
 
 # How many spells each preparing class may have prepared: [{className, count, max}].
 # 2014: wizard, cleric and druid level + modifier; paladin half level (down), artificer half
-# level (up) + modifier; at least 1. 2024 rules use the class tables.
-const PREP_2024 := {
-	"Wizard": [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 18, 19, 21, 22, 23, 24, 25],
-	"Cleric": [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 17, 18, 18, 19, 20, 21, 22],
-	"Druid": [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 17, 18, 18, 19, 20, 21, 22],
-	"Paladin": [2, 3, 4, 5, 6, 6, 7, 7, 9, 9, 10, 10, 11, 11, 12, 12, 14, 14, 15, 15],
-	"Ranger": [2, 3, 4, 5, 6, 6, 7, 7, 9, 9, 10, 10, 11, 11, 12, 12, 14, 14, 15, 15],
-}
+# level (up) + modifier; at least 1. 2024: every class's Prepared Spells column, read from the class
+# tables (data/srd_classes.json; a review, 2026-12-22: a table of five left out the Bard, Sorcerer
+# and Warlock).
+static func _prep_2024(name: String, lv: int) -> int:
+	var cl: Dictionary = load("res://core/level_up.gd").data("2024").get("classes", {})
+	for k in cl:
+		if str(k).to_lower() == name.to_lower():
+			var levels: Array = cl[k].get("levels", [])
+			var row = levels[clampi(lv, 1, 20)] if clampi(lv, 1, 20) < levels.size() else null
+			if row is Dictionary and row.get("prepared") != null:
+				return int(row.prepared)
+	return -1
 
 static func prepare_limits(ch: Dictionary, computed: Dictionary) -> Array:
 	var out := []
@@ -1161,8 +1169,7 @@ static func prepare_limits(ch: Dictionary, computed: Dictionary) -> Array:
 		var mod: int = computed.abilities[ab].mod if computed.abilities.has(ab) else 0
 		var mx := -1
 		if r2024:
-			if PREP_2024.has(name):
-				mx = PREP_2024[name][clampi(lv, 1, 20) - 1]
+			mx = _prep_2024(name, lv)
 		else:
 			match name:
 				"Wizard", "Cleric", "Druid": mx = maxi(1, lv + mod)
@@ -1172,7 +1179,8 @@ static func prepare_limits(ch: Dictionary, computed: Dictionary) -> Array:
 			continue
 		var n := 0
 		for sp in U.ag(ch, "spells"):
-			if str(sp.get("source", "")) == name and int(U.num(sp.get("level"))) > 0 and sp.get("prepared") and not sp.get("alwaysPrepared", false):
+			# Not one with uses of its own (a warlock's Mystic Arcanum, apart from the prepared ones).
+			if str(sp.get("source", "")) == name and int(U.num(sp.get("level"))) > 0 and sp.get("prepared") and not sp.get("alwaysPrepared", false) and not (sp.get("uses") is Dictionary):
 				n += 1
 		out.append({"className": name, "count": n, "max": mx})
 	return out
@@ -1663,12 +1671,20 @@ static func exhaustion(ch: Dictionary) -> int:
 			return int(U.num(c.get("level")))
 	return 0
 
-static func set_exhaustion(ch: Dictionary, level: int) -> void:
+# keep_hp: the hit points stay as they were, within the maximum, when 2014's level 4 halves it or
+# gives it back (core/engine.gd): down to the new maximum at most, and no heal on the way back up. A
+# long rest heals in full, so it doesn't keep them.
+static func set_exhaustion(ch: Dictionary, level: int, keep_hp := true) -> void:
+	var hp0: Dictionary = Rules.compute(ch).hitPoints if keep_hp else {}
 	var st := _state(ch)
 	var list: Array = U.ag(st, "conditions").filter(func(c): return str(c.get("name")) != "Exhaustion")
 	if level > 0:
 		list.append({"name": "Exhaustion", "level": clampi(level, 1, 6)})
 	st["conditions"] = list
+	if keep_hp and int(hp0.max) > 0:
+		var mx := int(Rules.compute(ch).hitPoints.max)
+		if mx != int(hp0.max):
+			st["damage"] = maxi(0, mx - mini(int(hp0.current), mx))
 
 static func exhaustion_rule(ch: Dictionary, level: int) -> String:
 	if level <= 0:

@@ -253,11 +253,11 @@ static func compute(ch: Dictionary) -> Dictionary:
 			dis_from.append(untrained_now + " (not trained)")
 		skills.append({"id": id, "name": s[2], "ability": ab, "prof": prof, "total": int(total(parts)), "parts": parts,
 			"advantage": adv_from.size() > 0, "disadvantage": dis_from.size() > 0, "advFrom": adv_from, "disFrom": dis_from})
-	# Wild Shape, 2014: you also gain the beast's skill and save proficiencies, and where its stat
-	# block's bonus is higher than yours, you use its bonus (PHB 2014, Wild Shape). 2024 keeps only
-	# your own proficiencies, with your Proficiency Bonus, so nothing more there.
-	# The rules the shape was taken under (core/play.gd shape_rules: the DM may change the table's mid-shape).
-	if not beast.is_empty() and str((shp0 as Dictionary).get("rules", Edition.of(ch))) != "2024":
+	# Wild Shape, both years: you also gain the beast's skill and save proficiencies, and where its stat
+	# block's bonus is higher than yours, you use its bonus (SRD 5.1; SRD 5.2: "in addition to gaining
+	# the proficiencies of the creature. If a skill or saving throw modifier in the Beast's stat block is
+	# higher than yours, use the one in the stat block"). A review, 2026-12-22: 2024 got none of them.
+	if not beast.is_empty():
 		var bn := str(beast.get("name", "The beast"))
 		var bsk := stat_bonuses(str(beast.get("skills", "")))
 		for s in skills:
@@ -315,6 +315,12 @@ static func compute(ch: Dictionary) -> Dictionary:
 		hp_parts.append({"label": "Override", "value": "= " + U.ns(hp.override)})
 		for m in x.find("bonus", "hit-points"):  # Aid over an override too
 			hp_max += x.mval(m)
+	# 2014 Exhaustion 4 and up: "Hit point maximum halved" (SRD 5.1; 2024's has no such level). A review,
+	# 2026-12-22: the maximum stayed whole.
+	if not Edition.is_2024(ch) and exhaustion_of(ch) >= 4 and hp_max > 0:
+		var cut := hp_max - floorf(hp_max / 2.0)
+		hp_parts.append({"label": "Exhaustion %d: halved" % exhaustion_of(ch), "value": -cut})
+		hp_max -= cut
 	var hit_points := {"max": int(hp_max), "current": int(maxf(0, hp_max - U.num(st.get("damage")))), "temp": int(U.num(st.get("tempHp"))), "parts": hp_parts}
 
 	# Armor class

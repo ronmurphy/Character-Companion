@@ -188,9 +188,44 @@ static func sorcerer_spell(ch: Dictionary, sp: Dictionary) -> bool:
 
 # Why this character can't cast a spell now, or "": raging (both years: "you can't cast them or
 # concentrate on them while raging", 2014; "you can't cast spells", 2024). Duet's night list,
-# 2026-12-18: Rage only ended the concentration running when it started.
-static func no_casting(ch: Dictionary) -> String:
-	return "You can't cast spells while raging." if is_on(ch, "Rage") else ""
+# 2026-12-18: Rage only ended the concentration running when it started. Or in a beast's shape
+# (Wild Shape, both years: "You can't cast spells"; one cast before goes on), but for Druid 18's Beast
+# Spells (_beast_spell). A review, 2026-12-22: a druid in a shape could cast anything.
+# spell: the spell's name on the sheet; "" asks about spells at all.
+static func no_casting(ch: Dictionary, spell := "") -> String:
+	if is_on(ch, "Rage"):
+		return "You can't cast spells while raging."
+	var st = ch.get("state")
+	if not (st is Dictionary and st.get("shape") is Dictionary and not (st.shape as Dictionary).is_empty()):
+		return ""
+	if not has_feature(ch, "Beast Spells"):
+		return "You can't cast spells in a beast's shape (Wild Shape)."
+	return _beast_spell(ch, spell)
+
+# Beast Spells in a beast's shape, by the spell's components on the sheet. 2014: "many of your druid
+# spells", but "you aren't able to provide material components" (Archdruid at 20 ignores those "that
+# lack a cost and aren't consumed"). 2024: any spell "except for any spell that has a Material
+# component with a cost specified or that consumes its Material component". A spell not on the
+# sheet (or none named): allowed, the app can't tell.
+static func _beast_spell(ch: Dictionary, spell: String) -> String:
+	var sp := {}
+	for s in U.ag(ch, "spells"):
+		if s is Dictionary and str(s.get("name", "")) == spell:
+			sp = s
+			break
+	if sp.is_empty():
+		return ""
+	var y24 := Edition.is_2024(ch)
+	if not y24 and not (str(sp.get("source", "")) in ["", "Druid"]):
+		return "In a beast's shape, Beast Spells lets you cast only your druid spells."
+	var comps := str(sp.get("components", ""))
+	if not comps.get_slice("(", 0).contains("M"):
+		return ""
+	var what := comps.get_slice("(", 1).to_lower() if comps.contains("(") else ""
+	var costly := what.contains("consume") or RegEx.create_from_string("\\d\\+?\\s*(gp|sp|cp|ep|pp)\\b").search(what) != null
+	if costly or not (y24 or has_feature(ch, "Archdruid")):
+		return "In a beast's shape you can't provide %s's material component." % spell
+	return ""
 
 # ---------- Rage's own clock (Duet's night list, 2026-12-20: it never ended mid-fight) ----------
 # 2014 (SRD 5.1): it lasts 1 minute (10 rounds), and ends early "if your turn ends and you haven't
