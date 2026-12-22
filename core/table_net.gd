@@ -1025,6 +1025,7 @@ func send_buff(to_dev: String, rec: Dictionary) -> void:
 		if not (_buff_sent.get(str(rec.conc)) is Dictionary):
 			_buff_sent[str(rec.conc)] = {}
 		_buff_sent[str(rec.conc)][to_dev] = rec.duplicate()
+		_held_keep()
 	_route(to_dev, {"t": "buff", "rec": rec})
 
 # The same concentration spell cast again (Haste on another friend, Hold Person on another goblin):
@@ -1035,13 +1036,42 @@ func conc_recast(spell: String) -> void:
 		for dev in _buff_sent[spell]:
 			_route(str(dev), {"t": "buff_end", "spell": spell})
 		_buff_sent.erase(spell)
+		_held_keep()
 	if in_fight():
 		fight_op({"op": "spell_end", "spell": spell})
+
+# Who this character's concentration holds a spell on, kept with the character (state.heldOn): after
+# an app restart, or a new table, its end still reaches their devices (it was only in memory, so a
+# friend's Shield of Faith stayed on for good; found 2026-12-22).
+func _held_keep() -> void:
+	if ch.is_empty():
+		return
+	var st: Dictionary = load("res://core/play.gd")._state(ch)
+	if _buff_sent.is_empty():
+		st.erase("heldOn")
+	else:
+		st["heldOn"] = _buff_sent.duplicate(true)
+	_saved()
+
+# The ones kept from before: taken up again, or ended if the concentration ended meanwhile.
+func _held_back(now: String) -> void:
+	var held_on = load("res://core/play.gd")._state(ch).get("heldOn")
+	if not (held_on is Dictionary) or not _buff_sent.is_empty() or not (role == "host" or status.begins_with("At ")):
+		return
+	for spell in held_on:
+		if str(spell) == now:
+			_buff_sent[spell] = held_on[spell]
+		elif held_on[spell] is Dictionary:
+			for dev in held_on[spell]:
+				_route(str(dev), {"t": "buff_end", "spell": str(spell)})
+	_held_keep()
 
 func _conc_watch() -> void:
 	if ch.is_empty() or is_dm_profile(ch):
 		return
 	var now := str(load("res://core/play.gd").concentration(ch))
+	if _buff_sent.is_empty():
+		_held_back(now)
 	if now == _conc_was:
 		return
 	if _conc_was != "" and _buff_sent.get(_conc_was) is Dictionary:
@@ -1049,6 +1079,7 @@ func _conc_watch() -> void:
 			_route(str(dev), {"t": "buff_end", "spell": _conc_was})
 		_buff_ended = {"spell": _conc_was, "sent": _buff_sent[_conc_was]}
 		_buff_sent.erase(_conc_was)
+		_held_keep()
 	if _conc_was != "" and in_fight():
 		fight_op({"op": "spell_end", "spell": _conc_was})  # its conditions on creatures (Hold Person) come off
 	_conc_was = now
@@ -1616,7 +1647,7 @@ func take_hit(h: Dictionary) -> void:
 	var dstate: String = Play.death_state(ch)
 	# A hit while down: its failed saves (an Undo takes them back, _fix).
 	var fails := int(ds1.fail) - int(ds0.fail) if hp0 <= 0 else 0
-	_hits[str(h.get("id", ""))] = {"hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails), "cond": str(h.get("cond_put", "")),
+	_hits[str(h.get("id", ""))] = {"conc": dmg, "hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails), "cond": str(h.get("cond_put", "")),
 		"downed": hp0 > 0 and hp1 <= 0, "fired": fired}  # this hit dropped them (an Undo takes the drop's Prone back, _fix)
 	h["taken"] = dmg
 	h["note"] = note
@@ -1711,6 +1742,10 @@ func _fix(id: String, back: int, why: String) -> void:
 		Play.set_temp(ch, int(st.get("tempHp", 0) if st.get("tempHp") != null else 0) + temp_back)
 	rec.hp_lost = int(rec.hp_lost) - hp_back
 	rec.temp_lost = int(rec.temp_lost) - temp_back
+	# Its concentration save, if it isn't made yet: for what's left of it.
+	var conc_now: int = maxi(0, int(rec.get("conc", 0)) - n) if int(rec.hp_lost) + int(rec.temp_lost) > 0 else 0
+	Play.conc_due_change(ch, int(rec.get("conc", 0)), conc_now)
+	rec["conc"] = conc_now
 	_saved()
 	get_tree().call_group("cc_sheets", "outside_hit", 0)
 	turn_changed.emit()

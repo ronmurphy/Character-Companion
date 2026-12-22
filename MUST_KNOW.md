@@ -608,6 +608,10 @@ art or code). They should replace the plain roll message while keeping the same 
     Raise Dead, Resurrection and True Resurrection, cast from the sheet, list who's dead in a
     touch's reach (Revivify: within 10 rounds) and aren't cast with nobody; the DM's card has Bring
     back. Raise Dead and Resurrection leave -4 on d20 tests.
+  - **A question the rules owe an answer is kept with the character, not only shown:** the sheet is
+    made again at anything from the table, and its pop-ups go with it. The concentration save
+    (`state.concDue`, `Play.conc_due`) is asked until it's answered (game night 2026-12-18: the
+    question vanished and Shield of Faith stayed on).
   - **Counting:** an area spell's range uses the table's count (a diagonal step is one square,
     `core/area.gd feet_from`); a Large body takes each square's step round walls; a dragged token
     stays on the grid.
@@ -674,7 +678,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 128 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 129 checks now (the `CMD[...]` lines of `tests/all.sh`).
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about

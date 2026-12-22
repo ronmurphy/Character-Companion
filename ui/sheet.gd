@@ -139,6 +139,9 @@ func rebuild() -> void:
 	if Effects.prune(ch, _fight_id(), _fight_round()).size():  # its minute ran out while this device was away
 		_changed_quiet()
 	s = Rules.compute(ch)
+	# The concentration question on the sheet goes with this redraw: asked again below.
+	var conc_again: bool = not area and (not _conc_looked or (is_instance_valid(_conc_pop) and not _conc_pop.is_queued_for_deletion() and _conc_pop.get_parent() == overlay))
+	_conc_looked = true
 	# Keep the background (the costliest part) unless the theme changed, and a picture's download
 	# from D&D Beyond under way (_picture_from_ddb).
 	for c in get_children():
@@ -212,6 +215,8 @@ func rebuild() -> void:
 	var keep: int = _scroll_keep.get(tab, 0)
 	if keep > 0:
 		(func(): scroll.scroll_vertical = keep).call_deferred()
+	if conc_again and Play.conc_due(ch).size():
+		(func(): _conc_sheet(Play.conc_due(ch))).call_deferred()  # what's owed by then: two Undos in a row
 	if _ask_reopen:
 		_ask_reopen = false
 		_ask_open(false)
@@ -713,7 +718,7 @@ func _toggle(text: String, on: bool, col: Color, fn: Callable, icon := "") -> Co
 
 # ---------- what each pill means ----------
 
-func _info_sheet(title: String, col: Color, text: String, buttons: Array) -> void:
+func _info_sheet(title: String, col: Color, text: String, buttons: Array) -> Control:
 	var v := K.VB(10)
 	v.add_child(K.L(title, t.fh, 20, col))
 	v.add_child(K.L(text, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -730,6 +735,7 @@ func _info_sheet(title: String, col: Color, text: String, buttons: Array) -> voi
 		(first if buttons.size() > 2 and i == 0 else row).add_child(_button(b[0], t.roll_btn, b[1], func():
 			holder.queue_free()
 			fn.call()))
+	return holder
 
 # In a fight, Status's switches and Gear's Drink go through the turn (ui/turn_ui.gd through_turn, the
 # UI audit #9, the user's pick B, 2026-12-20): true when the turn took it (or said no), false to do it
@@ -973,7 +979,9 @@ func _conc_info() -> void:
 # (the user, 2026-12-06: a longer wait).
 
 var _conc_dmg := 0
-var _conc_whole := []  # whole hits waiting (the DM's, the HP pad's): a save each
+var _conc_pop: Control  # the question on screen: a redraw of the sheet brings it back (rebuild)
+var _conc_looked := false  # a save still owed from before the app closed: asked when the sheet opens
+var _conc_rolling := false
 var _conc_gen := 0  # only the last tap's wait asks
 
 # A tree timer, not a child Timer: every − tap rebuilds the sheet, which frees its children.
@@ -985,7 +993,7 @@ func _conc_hit(dmg: int, whole := true) -> void:
 	if Play.concentration(ch) == "" or not is_inside_tree():
 		return
 	if whole:
-		_conc_whole.append(dmg)
+		Play.conc_due_set(ch, Play.conc_due(ch) + [dmg])
 	else:
 		_conc_dmg += dmg
 	_conc_gen += 1
@@ -995,9 +1003,8 @@ func _conc_hit(dmg: int, whole := true) -> void:
 			_conc_ask())
 
 func _conc_ask() -> void:
-	var hits: Array = ([_conc_dmg] if _conc_dmg > 0 else []) + _conc_whole.filter(func(n): return int(n) > 0)
+	var hits: Array = Play.conc_due(ch) + ([_conc_dmg] if _conc_dmg > 0 else [])
 	_conc_dmg = 0
-	_conc_whole = []
 	var conc := Play.concentration(ch)
 	if conc == "" or hits.is_empty():
 		return
@@ -1005,13 +1012,18 @@ func _conc_ask() -> void:
 		_status_set("conc", "")
 		_toast(conc, "%s ends: you dropped to 0 hit points." % conc, "")
 		return
-	_conc_sheet(hits)
+	Play.conc_due_set(ch, hits)
+	_changed_quiet()  # owed until answered, an app restart or not
+	if not _conc_rolling:  # else asked after the ones being rolled now
+		_conc_sheet(hits)
 
 # The question for these hits (asked again with the saves left when a roll pad is closed).
 func _conc_sheet(hits: Array) -> void:
 	var conc := Play.concentration(ch)
-	if conc == "" or hits.is_empty():
+	if conc == "" or hits.is_empty() or not is_inside_tree():
 		return
+	if is_instance_valid(_conc_pop):
+		_conc_pop.queue_free()
 	var dcs: Array = hits.map(func(n): return Play.concentration_dc(ch, int(n)))
 	var bonus := int(s.saves.con.total)
 	var said: String
@@ -1020,9 +1032,11 @@ func _conc_sheet(hits: Array) -> void:
 	else:
 		said = "You took %s damage while keeping %s: a CON save for each hit, DC %s (half its damage, at least 10)." % [
 			" and ".join(hits.map(func(n): return str(n))), conc, " and ".join(dcs.map(func(n): return str(n)))]
-	_info_sheet("Concentration check", t.success, said,
+	_conc_pop = _info_sheet("Concentration check", t.success, said,
 		[["Roll CON save%s %s" % ["" if hits.size() == 1 else "s", U.signed(bonus)], t.success, _conc_roll.bind(hits, bonus)],
-		["Lost it", t.danger, _status_set.bind("conc", "")], ["Kept it", t.text, func(): pass]])
+		["Lost it", t.danger, _status_set.bind("conc", "")], ["Kept it", t.text, func():
+			Play.conc_due_set(ch, [])
+			_status_saved()]])
 
 # hits: one save each (DC half its damage, at least 10), in turn; the first that fails ends it. A roll
 # pad closed: the question again for the saves not rolled yet (Codex's review, 2026-12-17: the
@@ -1033,13 +1047,17 @@ func _conc_roll(hits: Array, bonus: int) -> void:
 	var lines: Array = []
 	var last := 0
 	var kept := true
+	_conc_rolling = true
+	if Play.conc_due(ch).size() < hits.size():
+		Play.conc_due_set(ch, hits)
 	for k in list.size():
 		var dc := int(list[k])
 		var r: Array = await _d20("save", "con", bonus, "Concentration save" + ("" if list.size() == 1 else " %d of %d" % [k + 1, list.size()]), "", {"adv": Play.concentration_adv(ch)})
 		if r.is_empty():
+			_conc_rolling = false
 			if k > 0:
 				_toast("Concentration save" + ("" if k == 1 else "s"), lines, [[str(last), t.success]])
-			_conc_sheet(hits.slice(k))
+			_conc_sheet(Play.conc_due(ch))
 			return
 		await _dice_wait()
 		kept = int(r[1]) >= dc
@@ -1047,8 +1065,13 @@ func _conc_roll(hits: Array, bonus: int) -> void:
 		lines += r[3] + [[r[0], t.text], ["DC %d: %s" % [dc, ("you keep " + conc) if kept else (conc + " ends")], t.success if kept else t.danger]]
 		if not kept:
 			break
+		Play.conc_due_set(ch, Play.conc_due(ch).slice(1))  # this one is made
+	_conc_rolling = false
 	if not kept:
 		_status_set("conc", "")
+	else:
+		_status_saved()
+		_conc_sheet(Play.conc_due(ch))  # hit again meanwhile
 	_toast("Concentration save" + ("" if list.size() == 1 else "s"), lines, [[str(last), t.success if kept else t.danger]])
 
 # ---------- portrait ----------
@@ -2622,6 +2645,13 @@ func conc_line_ui(size := 13.0, after := Callable()) -> Control:
 		row.add_child(chip.call("Damage", func():
 			await roll_later(_spell_at(str(cl.spell)))  # by its name on the tap: the list may have changed
 			then.call(), false))
+	var due := Play.conc_due(ch)
+	if due.size():  # the question was closed unanswered
+		var ask_chip: Control = chip.call("Save DC %d" % Play.concentration_dc(ch, int(due[0])), func():
+			_conc_sheet(Play.conc_due(ch))
+			then.call(), true)
+		ask_chip.name = "ConcSave"
+		row.add_child(ask_chip)
 	# "End it", as everywhere else concentration ends (the UI audit's names, 2026-12-20: mockups/shots/
 	# app/ui-audit-names.jpg, row 6; it said Drop).
 	row.add_child(chip.call("End it", func():

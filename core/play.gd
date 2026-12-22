@@ -1832,6 +1832,7 @@ static func concentration(ch: Dictionary) -> String:
 # level: the slot it was cast with (0: not known), for how long it lasts (spell_rounds).
 static func concentrate(ch: Dictionary, spell: String, fight_id := "", level := 0) -> String:
 	var was := concentration(ch)
+	_state(ch).erase("concDue")
 	_state(ch)["concentration"] = spell
 	_state(ch)["concFight"] = fight_id
 	if level > 0:
@@ -1840,8 +1841,35 @@ static func concentrate(ch: Dictionary, spell: String, fight_id := "", level := 
 		_state(ch).erase("concLevel")
 	return was if was != spell else ""
 
+# The hits whose concentration save isn't made yet, each its damage (state.concDue). Kept with the
+# character until it's answered: the question was only a pop-up on the sheet, and anything from the
+# table that redrew the sheet closed it for good (game night 2026-12-18: Charlie failed the save and
+# Shield of Faith's +2 AC stayed).
+static func conc_due(ch: Dictionary) -> Array:
+	var d = _state(ch).get("concDue")
+	return d.map(func(n): return int(n)) if d is Array and concentration(ch) != "" else []
+
+static func conc_due_set(ch: Dictionary, hits: Array) -> void:
+	if hits.is_empty() or concentration(ch) == "":
+		_state(ch).erase("concDue")
+	else:
+		_state(ch)["concDue"] = hits
+
+# The DM changed or undid a hit whose save isn't made yet: its damage now (0: no save).
+static func conc_due_change(ch: Dictionary, was: int, now: int) -> void:
+	var hits := conc_due(ch)
+	var i := hits.find(was)
+	if i < 0 or was == now:
+		return
+	if now > 0:
+		hits[i] = now
+	else:
+		hits.remove_at(i)
+	conc_due_set(ch, hits)
+
 static func end_concentration(ch: Dictionary) -> String:
 	var was := concentration(ch)
+	_state(ch).erase("concDue")
 	_state(ch)["concentration"] = ""
 	_state(ch).erase("concFight")
 	_state(ch).erase("concLevel")
