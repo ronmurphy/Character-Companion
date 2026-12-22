@@ -48,6 +48,8 @@ Each file is named once, under what it is mostly for. Each line comes from the f
 - `core/effects.gd`: "if this is on, then that changes": toggles like Rage, and passives that fire by themselves.
 - `core/checks.gd`: skill checks from `data/checks.json`, rolled for a player from their sheet or a monster from its stat block.
 - `core/maker.gd`: our own character creator, without a screen: a class and a species in, a whole character out (either year, any level).
+- `core/steer.gd`: Help me pick: what a player would like to do, in their own words, to the classes that fit.
+- `ui/make_quick.gd`: the quick character's pages (Add a character, Make a character).
 - `core/level_up.gd`: levelling up by the character's own rules: the level, hit points, an ability score improvement or a feat.
 - `core/util.gd`: helpers (JS-like truthiness, number formatting, slug/title).
 - `ui/sheet.gd` (6,077 lines): the table-first sheet: what a player uses every turn on the first screen, the rest in tabs; breakdowns, rest, theme picker, quick rolls.

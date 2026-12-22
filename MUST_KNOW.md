@@ -633,7 +633,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 111 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 116 checks now (the `CMD[...]` lines of `tests/all.sh`).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about
   -19100 to -19900: 20,000 down, below the ports Linux lends to outgoing connections, which a
   browser once held). A test once joined the owner's live table, so never run a table check
@@ -647,7 +647,7 @@ art or code). They should replace the plain roll message while keeping the same 
   `~/.local/share/godot/app_userdata/Character Companion/characters/`) or D&D Beyond's JSON.
   `tests/test_char.gd` reads either. With it, all but 9 of the checks run. The other 9 test the
   owner's character's own features and numbers, or D&D Beyond's PDFs, and say "skip" with the
-  reason. Without any character, 69 run. (Counted from the `NEED` lists in `all.sh`.)
+  reason. Without any character, 74 run. (Counted from the `NEED` lists in `all.sh`.)
 - **What you need:** `godot` (4.8) on the PATH, and bash (Linux, macOS, or Git Bash or WSL on
   Windows). In a fresh copy, run `godot --headless --path . --import` once first, so the fonts
   and pictures are imported.
@@ -802,21 +802,39 @@ the code is right: fix both.
 
 ---
 
-## 14. What's next (as of 2026-12-21)
+## 14. What's next (as of 2026-12-22)
 
 ### The handover: our own character creator
 
 **The owner's next big project,** ahead of furniture on maps and the one-shot (both in the to-do
 list). The first thing the players asked on the first night was "how do I make a char?", and several
 don't want to pay for D&D Beyond. Its import stays, but nobody should need it. No game on Friday
-2026-12-25, so there's no freeze that week. Nothing of the creator is drawn or built yet.
+2026-12-25, so there's no freeze that week.
+
+**Where it is (2026-12-22): the quick character is built.** Add a character › Make a character
+(`ui/make_quick.gd`; the owner's pick, A with C's help, `mockups/shots/app/creator-quick-options.jpg`):
+a class, a species and a name on one page, then who you got, with every line to change.
+
+- `core/maker.gd` makes the character: choices in, a whole one out, either year, any level. What the
+  player doesn't pick, `fill` does. The choices stay in `ch.made`, and changing one makes it again.
+- `core/steer.gd` is Help me pick: a player's own words or taps to the classes that fit, with no
+  wizard and no internet. A new wish is a row in `WISHES`; try sentences in `tests/steer_check.gd`.
+- `data/srd_origins.json` is written by `tools/srd_origins.py`, which stops at anything that isn't in
+  the SRD's text. Change the tool, never the JSON.
+- A made character's bonuses are `modifiers` the maker writes. A class feature that adds a number or a
+  use goes in `class_mods` or `class_uses` there, and a level-up brings it (`LevelUp.apply` calls `grow`).
+- **Next:** builds (the first question, Tabletop Builds or a pasted link, a plan the level-up follows:
+  `mockups/shots/app/creator-build-flow.jpg`) and "Add from my book". They need a second class at a
+  level up, pickers for a level's choices, and what a book's feat does. The to-do list has the owner's words.
+- **Not there yet:** Sneak Attack's dice, Evasion, Improved and Brutal Critical, a halfling's Lucky (their
+  words are on the sheet). The class faces are tokens standing in. "Try the sample" is still the old one.
 
 **If you're the owner's new chat:** you lead the development now. Read this file, then "Our own
 character creator" in `../TASKLIST.md`, then the project's journal. You commit straight to
 `friday-prep` and push, once `tests/all.sh` exits 0 (the pull requests in AGENTS.md are for
 everyone else). Another agent compares the app with the SRD every night, so stay on the creator.
 
-**The order:**
+**The order it was built in** (1 to 3 done, 4 for the quick character):
 
 1. **Pictures of 3 or 4 designs,** with your pick, before any screen is built. They're for someone
    new to D&D, on a phone. The owner picks or combines them.
@@ -839,11 +857,10 @@ everyone else). Another agent compares the app with the SRD every night, so stay
 | Every number on the sheet | `core/engine.gd` |
 | A whole character made from plain values: the shape to copy | `core/import_pdf.gd` `convert`, `_mod` |
 
-**What's missing:** species and backgrounds; a class's skills, saves, proficiencies and starting
-gear; the choices inside a feature (a fighting style is only text today); making the ability scores;
-the screens.
+**What's missing:** the choices inside a feature when a level is taken (the maker picks a made
+character's by itself), and another class at a level up.
 
-**Know before you start** (checked 2026-12-21):
+**Know this** (checked 2026-12-21):
 
 - **The engine reads bonuses from `modifiers`,** which D&D Beyond's import brings. A made character
   has none until the maker writes them: species traits, proficiencies, saves, Unarmored Defense.
@@ -854,8 +871,8 @@ the screens.
   else a player types in from their own book, and it stays in their files (section 2).
 - **2014 subclasses don't all start at level 3:** Cleric, Sorcerer and Warlock choose at 1, Druid
   and Wizard at 2. In 2024 everyone chooses at 3.
-- **Some class features aren't in the code yet:** Sneak Attack, Evasion, Improved Critical, Brutal
-  Critical and the Monk's Martial Arts die. The example Rogue needs Sneak Attack. A missing SRD rule
+- **Some class features aren't in the code yet:** Sneak Attack, Evasion, Improved Critical and Brutal
+  Critical (Martial Arts came on 2026-12-22). The example Rogue needs Sneak Attack. A missing SRD rule
   may go in on any day, freeze or not.
 - **The SRD's text** is outside this repo, in `~/.local/share/dndabove-work/srd`. The 5.1 file has
   tabs and odd spaces between its words: turn every run of white space into one space before you

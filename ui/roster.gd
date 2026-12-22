@@ -1,6 +1,6 @@
 # The character list (design A, mockups/shots/app/roster-a-cards.png): each character a card
 # in their own art theme, then "Add a character", which opens the add sheet (design D):
-# paste a D&D Beyond link, open a file, or try the sample.
+# make one here (ui/make_quick.gd), paste a D&D Beyond link, open a file, or try the sample.
 extends Control
 
 signal open_character(ch: Dictionary)
@@ -132,7 +132,7 @@ func rebuild() -> void:
 	# tablet, 2026-12-07: they ran the whole width beside one narrow character card).
 	list.add_child(K.expand(_dm_card()))
 	if rows.is_empty():
-		v.add_child(K.L("No characters yet. Add one from D&D Beyond, a file, or try the sample." if FileAccess.file_exists(SAMPLE) else "No characters yet. Add one from D&D Beyond or a file.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(K.L("No characters yet. Tap Add a character: make one here, or bring one from D&D Beyond.", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var add := K.HB(10, [K.center_v(K.icon("plus", t.accent, 18)), K.L("Add a character", t.fb, 16, t.accent)])
 	add.alignment = BoxContainer.ALIGNMENT_CENTER
 	var addp := K.P({"fill": Color(t.accent, 0.06), "radius": 16, "stitch": Color(t.accent, 0.7), "stitch_inset": 1.5, "dash": 9}, add, [0, 16, 0, 16])
@@ -472,6 +472,14 @@ func show_agent_setup() -> void:
 func show_add() -> void:
 	var v := K.VB(12)
 	v.add_child(K.L("Add a character", t.fh, 22, t.text))
+	# Our own first (the user, 2026-12-21: "the very first night the players got the app, their very first
+	# questions was 'how do i make a char?'"): ui/make_quick.gd.
+	var mk := K.HB(12, [K.center_v(K.icon("star", t.accent, 22)), K.expand(K.VB(1, [K.L("Make a character", t.fh, 18, t.accent),
+		K.L("Pick a class and a species. The app does the rest.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(K.icon("chevron", t.accent, 15))])
+	var mkp := K.P({"fill": Color(t.accent, 0.1), "radius": 14, "border": t.accent, "bw": 1.6}, mk, [14, 13, 14, 14])
+	mkp.name = "MakeOne"
+	K.on_tap(mkp, make_one)
+	v.add_child(mkp)
 	v.add_child(K.L("FROM D&D BEYOND", t.fb, 11, t.text2))
 	link = LineEdit.new()
 	link.placeholder_text = "dndbeyond.com/characters/…"
@@ -501,6 +509,18 @@ func show_add() -> void:
 		K.on_tap(rp, x[3])
 		v.add_child(rp)
 	_sheet(v)
+
+# Our own character creator, over the whole list. The rules' year starts as most of the characters here
+# (none yet: 2014, as the table plays).
+func make_one() -> void:
+	for c in overlay.get_children():
+		c.queue_free()
+	var n := 0
+	for row in storage.list():
+		n += 1 if str(row.rules) == "2024" else -1
+	var mq: Control = load("res://ui/make_quick.gd").new().setup(t, "2024" if n > 0 else "2014")
+	mq.made.connect(_add)
+	overlay.add_child(mq)
 
 func _style_field(le: LineEdit) -> void:
 	K.field(le, t)
@@ -735,7 +755,7 @@ func _add(ch: Dictionary) -> void:
 	# No picture came with it (a PDF, a D&D Beyond sheet without one): the sheet asks once whether
 	# to set one for the token (the user's pick A, 2026-12-09; ui/sheet.gd _ask_picture).
 	var idn = ch.get("identity")
-	if not (idn is Dictionary and str(idn.get("avatarUrl", "") if idn.get("avatarUrl") != null else "") != "") and not load("res://core/table_net.gd").is_dm_profile(ch):
+	if Portraits.texture(str(ch.get("id", ""))) == null and not (idn is Dictionary and str(idn.get("avatarUrl", "") if idn.get("avatarUrl") != null else "") != "") and not load("res://core/table_net.gd").is_dm_profile(ch):
 		if not (ch.get("display") is Dictionary):
 			ch["display"] = {}
 		ch.display["askPicture"] = true

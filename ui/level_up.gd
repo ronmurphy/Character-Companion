@@ -196,7 +196,7 @@ func _fill_xp() -> void:
 func _undo_ask(ci: int) -> void:
 	if LevelUp.last_of(ch, ci).is_empty():
 		var c: Dictionary = U.ag(ch, "classes")[ci]
-		var from := "D&D Beyond: change it there, then Refresh" if str(U.dg(ch, "meta").get("source", "")) == "dndbeyond" else "your import"
+		var from := "D&D Beyond: change it there, then Refresh" if str(U.dg(ch, "meta").get("source", "")) == "dndbeyond" else ("making the character" if ch.get("made") is Dictionary else "your import")
 		st.why = "%s %d came from %s. − takes back only a level-up made here." % [str(c.get("name", "")), int(U.num(c.get("level"))), from]
 		st.undo = -1
 	else:
@@ -473,14 +473,14 @@ func _sub_part(p: Dictionary) -> void:
 		K.field(le, t, 15, 8)
 		le.text_changed.connect(func(x: String): st.sub_text = x)
 		v.add_child(le)
-		v.add_child(_small("What it brings is in your book or on D&D Beyond (the app has the free rules' only)."))
+		v.add_child(_small("What it brings is in your book%s (the app has the free rules' only)." % ("" if ch.get("made") is Dictionary else " or on D&D Beyond")))
 	elif st.sub != "":
 		for o in p.choose_sub:
 			if str(o.name) == st.sub:
 				for f in o.features:
 					v.add_child(_feature_card(f, "%s %d" % [str(o.name), int(p.to)]))
 	else:
-		v.add_child(_small("The free rules have one; yours may be from a book. Or choose later on D&D Beyond, then Refresh."))
+		v.add_child(_small("The free rules have one; yours may be from a book." + ("" if ch.get("made") is Dictionary else " Or choose later on D&D Beyond, then Refresh.")))
 
 func _auto_part(p: Dictionary) -> void:
 	var lines := []

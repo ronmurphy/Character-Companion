@@ -117,6 +117,9 @@ func _initialize() -> void:
 	s = Rules.compute(ch)
 	ok("2024 rogue: initiative +5 (DEX 3, Alert 2)", s.initiative.total == 5, s.initiative)
 	ok("2024 rogue: Stealth doubled (+7)", _skill(s, "stealth") == 7, _skill(s, "stealth"))
+	ch = Maker.make({"class": "Monk", "species": "Elf"})
+	s = Rules.compute(ch)
+	ok("2014 elf monk: AC 15 (DEX 3, WIS 2), fists +5 1d4+3", s.armorClass.total == 15 and _atk(s, "Unarmed Strike").toHit == 5 and str(_atk(s, "Unarmed Strike").damage) == "1d4+3 Bludgeoning", [s.armorClass.total, _atk(s, "Unarmed Strike")])
 	# 2024 species with a lineage.
 	ch = Maker.make({"year": "2024", "class": "Druid", "species": "Elf"})
 	s = Rules.compute(ch)

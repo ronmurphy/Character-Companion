@@ -25,7 +25,7 @@ const GEAR_LATER := "tour_gear"  # app.cfg: "player" or "dm" when a tap went on 
 # and Next flashes instead.
 const PARTS := {
 	"player_list": [
-		["add", "Your character goes here. Paste its D&D Beyond link, or open the PDF you saved from D&D Beyond. No character yet? Try the sample.", true, "go"],
+		["add", "Your character goes here. No character yet? Make one: pick a class and a species, and the app does the rest. Got one on D&D Beyond? Paste its link, or open its PDF.", true, "go"],
 		["char", "Tap your character to open the sheet.", false, "go"],
 		["gear", "Settings: your dice, sounds and the phone's buzz. Show me around, in here, starts this again.", false, "go"]],
 	"player_sheet": [
