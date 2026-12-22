@@ -37,6 +37,7 @@ const TAKES := {
 	"howl": ["wolf_howl"],
 }
 const FRESH := 4.0  # a line older than this plays nothing (a map opened later: attack_fx.gd's FRESH)
+const FELL_MS := 6000  # ms: an attack's natural 1 isn't sounded again on the map this soon after its die fell
 const BEAST_GAP := 8000  # ms: a beast's growl at most this often (a pack of wolves, hit after hit)
 
 # The weapon's kind (ui/fx/attack_fx.gd kind_of) to its swing and its hit.
@@ -48,6 +49,7 @@ const MAGIC := ["missiles", "spell", "touch"]
 static var last: Array = []  # the sounds asked for, newest last (the tests read it)
 static var _prev := {}  # each event's last take, not picked again next time
 static var _beast_ms := -BEAST_GAP
+static var _fell_ms := -FELL_MS  # when a 3D die's natural 1 last sounded
 static var _asked := {}  # each event: when it was last asked for (µs), for natural_later
 
 static func on() -> bool:
@@ -71,10 +73,10 @@ static func take(what: String) -> String:
 	_prev[what] = f
 	return f
 
-static func play(tree: SceneTree, what: String, after := 0.0) -> void:
+static func play(tree: SceneTree, what: String, after := 0.0, only := "") -> void:
 	if not TAKES.has(what) or not on():
 		return
-	var f := take(what)
+	var f := take(what) if only == "" else only
 	_asked[what] = Time.get_ticks_usec()
 	last.append(what)
 	if last.size() > 30:
@@ -95,12 +97,16 @@ static func play(tree: SceneTree, what: String, after := 0.0) -> void:
 	tree.create_timer(st.get_length() + 1.0).timeout.connect(p.queue_free)
 	p.play()
 
-# A d20 that came up 20 or 1, on the device that rolled it.
-static func natural(tree: SceneTree, d: int) -> void:
+# A d20 that came up 20 or 1, on the device that rolled it. dice: a 3D die just landed on it (ui/
+# dice_hand.gd): always the fanfare with its golden burst, the fall with its crumbling (the user's
+# picks, 2026-12-21); without the 3D dice, either of each one's takes.
+static func natural(tree: SceneTree, d: int, dice := false) -> void:
 	if d == 20:
-		play(tree, "nat20")
+		play(tree, "nat20", 0.0, "nat20_fanfare" if dice else "")
 	elif d == 1:
-		play(tree, "nat1")
+		play(tree, "nat1", 0.0, "nat1_fall" if dice else "")
+		if dice:
+			_fell_ms = Time.get_ticks_msec()
 
 # A 20 or a 1 on an attack at a table: its critical hit or its womp sounds as the attack lands on
 # the map (attack_sounds). Should that not come within `wait` seconds (the DM's device didn't answer,
@@ -181,9 +187,11 @@ static func _attack(tree: SceneTree, net, e: Dictionary) -> void:
 	if a.is_empty() or b.is_empty() or not acted_here(net, a):
 		return
 	var list := attack_sounds(e, a, b)
-	for s in list:
-		play(tree, str(s[0]), float(s[1]))
 	var t := Time.get_ticks_msec()
+	for s in list:
+		if str(s[0]) == "nat1" and t - _fell_ms < FELL_MS:
+			continue  # its 3D die just fell with that sound
+		play(tree, str(s[0]), float(s[1]))
 	if str(e.get("how", "")) == "hit" and beast(b) and t - _beast_ms > BEAST_GAP:
 		_beast_ms = t
 		play(tree, "beast_hurt", (float(list[-1][1]) if list.size() else 0.0) + 0.3)

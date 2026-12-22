@@ -40,6 +40,7 @@ const FightChips := preload("res://ui/fight_chips.gd")
 const WalkBar := preload("res://ui/walk_bar.gd")
 const NameTags := preload("res://ui/name_tags.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
+const DiceHand := preload("res://ui/dice_hand.gd")
 
 const COLORS := ["#d94f4f", "#4f8fd9", "#4fb36b", "#d9a84f", "#9b5fd0", "#e07bb5", "#5fc9c9", "#e0e0e0"]
 
@@ -1798,6 +1799,46 @@ func point(sq: Vector2i) -> void:
 		var who := "The DM" if TableNet.is_dm_profile(ch) or net.is_dm() else str(U.dg(ch, "identity").get("name", ""))
 		net.point_at(net.shared_file, sq, who)
 
+# Where a player's dice land on this map (ui/dice_hand.gd), in the window: beside their token (id; "":
+# this device's own), on the side away from whoever it's attacking, inside the part of the map that
+# shows. The middle of that part when the token isn't here to see. {at, beside: 1 right of `at`, -1
+# left of it, 0 round it}, {} with no map up.
+func dice_spot(id: String) -> Dictionary:
+	if current().is_empty() or not is_visible_in_tree():
+		return {}
+	var a := _view_area()
+	var at := a.get_center()
+	var side := 0
+	var toks := _tokens()
+	for i in toks.size():
+		var tk: Dictionary = toks[i]
+		if not (tk.get("me", false) == true if id == "" else str(tk.get("id", "")) == id) or _fog_hides(i):
+			continue
+		var here := _dice_foot(i, tk)
+		if here.x <= -9000.0:
+			break
+		side = 1
+		for k in toks.size():
+			if str(tk.get("target", "")) != "" and str(toks[k].get("id", "")) == str(tk.target) and _dice_foot(k, toks[k]).x > here.x + 1.0:
+				side = -1
+		var r: float = _grid()[1].x * _scale * _span(tk) * 0.5 if not is_3d() else 30 * K.S
+		var room := 150 * K.S  # two dice and a bit
+		if (side == 1 and here.x + r + room > a.end.x) or (side == -1 and here.x - r - room < a.position.x):
+			side = -side
+		at = here + Vector2(side * (r + 4 * K.S), 0)
+		break
+	var edge := Vector2(20, 44) * K.S
+	if a.size.x > edge.x * 2.0 and a.size.y > edge.y * 2.0:
+		at = at.clamp(a.position + edge, a.end - edge)
+	return {"at": get_global_transform_with_canvas() * at, "beside": side}
+
+# The middle of a token's square on this view, 2D or 3D (-9999: behind the eye).
+func _dice_foot(i: int, tk: Dictionary) -> Vector2:
+	if is_3d() and is_instance_valid(_view3d):
+		var n := _span(tk)
+		return _view3d.world_to_screen(Vector3(float(tk.c) + n / 2.0, 0.1, float(tk.r) + n / 2.0))
+	return _token_pos(i, tk, _bench())
+
 func _net_pointed(file: String, sq: Vector2i, who: String) -> void:
 	if not is_inside_tree() or not _table_map(current()) or MP.map_file(current()) != file:
 		return
@@ -3457,6 +3498,18 @@ func _view_pop() -> void:
 			cb.name = str(copt[1])
 			cam_btns.append(cb)
 		v.add_child(K.HB(6, cam_btns))
+
+	# Your own 3D dice: over the sheet, or on the map by your token (the user's pick D, 2026-12-21).
+	if DiceHand.wanted() and not _dm_here():
+		var on_map: bool = DiceHand.where() == "map"
+		var dsw := _slide_chip("Over the sheet", "On the map", on_map, func():
+			DiceHand.set_pref("dice_where", "sheet" if on_map else "map")
+			again.call())
+		dsw.name = "DiceWhereChip"
+		dsw.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		v.add_child(K.line(Color(t.text2, 0.20)))
+		v.add_child(K.VB(4, [K.L("Your dice roll", t.fb, 14, t.text), dsw,
+			K.L("By your token, where everyone looks" if on_map else "Everyone else still sees them by your token", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))
 
 	var at := Vector2(maxf(12.0, size.x / K.S - 324 - 16), 52)
 	var chip: Control = _bar.find_child("ViewChip", true, false) if is_instance_valid(_bar) else null

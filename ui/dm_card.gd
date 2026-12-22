@@ -15,6 +15,7 @@ const CombatLog := preload("res://ui/combat_log.gd")
 const Rules := preload("res://core/engine.gd")
 const ItemRules := preload("res://core/item_rules.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
+const DiceHand := preload("res://ui/dice_hand.gd")
 const MP := preload("res://core/map_photo.gd")
 const AttackMode := preload("res://core/attack_mode.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
@@ -1110,9 +1111,30 @@ static func _check_chip(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 	K.on_tap(c, func(): _check_roll(mv, tk, state, what, b))
 	return c
 
+# The 3D dice of a monster's roll (ui/dice_hand.gd), over its card: on the DM's screen only, never sent.
+# The card says "Rolling…" till they lie still (_result), then what they showed.
+static func _dice(mv, state: Dictionary, hand) -> void:
+	if not DiceHand.on() or not mv.is_inside_tree():
+		return
+	var at: Vector2 = mv.get_viewport_rect().get_center()
+	var card = mv.get("_card_node")
+	if is_instance_valid(card) and card.is_visible_in_tree():
+		at = card.get_global_rect().get_center()
+	if hand.throw(mv.get_tree(), {"look": "theme:obsidian", "at": at, "size": 64.0, "hold": 1.0}) == null:
+		return
+	state["rolling"] = hand
+	hand.then(func():
+		if state.get("rolling") == hand:
+			state.erase("rolling")
+		if is_instance_valid(mv) and mv.is_inside_tree():
+			mv._show_token_bar())
+
 static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: int) -> void:
 	var t: Dictionary = mv.t
 	var d := randi_range(1, 20)  # a plain d20 (the card's Roll with is for its attacks)
+	var hand := DiceHand.new()
+	hand.add_d20({"d": d, "dice": [d]})
+	_dice(mv, state, hand)
 	var said := "d20 (%d) %s" % [d, ("+ %d" % b) if b >= 0 else ("− %d" % -b)]
 	var name := str(tk.get("name", "It"))
 	state.lines = [["%s · %s" % [name, what], 13, t.text2], ["%s = %d" % [said, d + b], 20, t.text]]
@@ -1133,6 +1155,8 @@ static func _result(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dict
 	var border: Color = t.accent
 	if state.typing >= 0 and state.typing < acts.size():
 		result.add_child(_typed(mv, st, acts[state.typing], state, tk))
+	elif state.get("rolling") != null and state.rolling.rolling():
+		result.add_child(K.L("Rolling…", t.fb, 15, t.text2))
 	elif state.lines.size():
 		for ln in state.lines:
 			if ln.size() > 3 and ln[3] is Dictionary:
@@ -1166,7 +1190,9 @@ static func _result(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dict
 	# New: lines set again (each answer is a new list, even with the same words: a second Roll out of
 	# reach) or typing begun again (after a Cancel); not the same answer drawn again (Antigravity's
 	# review, 2026-12-16: a hash of the words missed those).
-	if not is_same(state.get("shown_lines"), state.lines) or int(state.get("shown_typing", -2)) != int(state.typing):
+	if state.get("rolling") != null and state.rolling.rolling():
+		box.set_meta("new", true)  # (and again when the answer takes its place)
+	elif not is_same(state.get("shown_lines"), state.lines) or int(state.get("shown_typing", -2)) != int(state.typing):
 		state["shown_lines"] = state.lines
 		state["shown_typing"] = int(state.typing)
 		box.set_meta("new", true)
@@ -1683,6 +1709,8 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	var tot := 0
 	var miss := false
 	var rolls := []
+	var fx_now := Callable()
+	var hand := DiceHand.new()  # its 3D dice, thrown at the end
 	_park_unsent(mv, tk, state)
 	state.erase("log_id")  # a new roll, a new attack: its own History line
 	var mode := 0
@@ -1703,6 +1731,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		var d := d1 if int(am.mode) == 0 else (maxi(d1, d2) if int(am.mode) == 1 else mini(d1, d2))
 		var dice := "%d" % d if int(am.mode) == 0 else "%d, %s: %d and %d" % [d, ADV_WORD[int(am.mode)], d1, d2]
 		crit = d == 20
+		hand.add_d20({"d": d, "dice": [d] if int(am.mode) == 0 else [d1, d2]})
 		tot = d + int(a.hit)
 		miss = d == 1 or (not crit and ti.has("ac") and tot < int(ti.ac))
 		if not miss and am.get("crit", false) and not crit:
@@ -1727,7 +1756,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		# actually plays the right aimation").
 		state["fx_later"] = not (ti.has("ac") or miss or crit)
 		if not state.fx_later:
-			monster_fx(mv, tk, a, "miss" if miss else "hit", crit, d == 1)
+			fx_now = monster_fx.bind(mv, tk, a, "miss" if miss else "hit", crit, d == 1)  # as the dice land
 		var why := adv_said(am)
 		if why != "":
 			out.append([why, 12, t.text2])
@@ -1739,7 +1768,9 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	for dmg in dl:
 		var sp := split(str(dmg.dice))
 		var expr := "%dd%d%s" % [sp[0] * (2 if crit else 1), sp[1], ("%+d" % sp[2]) if sp[2] != 0 else ""] if sp[0] > 0 else str(sp[2])
+		Play.take_dice()
 		var r := Play.roll(expr)
+		hand.add_all(Play.take_dice())
 		total += int(r.total)
 		if parts.is_empty():
 			state["first_dmg"] = int(r.total)  # what an "instead" charge replaces (_charge_set)
@@ -1773,6 +1804,9 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		state["send"] = send
 	# A miss the roll settles goes in History too (it sent nothing, so it was never there): the same
 	# line a later roll on this card, or the DM's Hit and Send, turns into (miss_line).
+	_dice(mv, state, hand)
+	if fx_now.is_valid():
+		hand.then(fx_now)
 	if a.has("hit") and miss:
 		miss_line(mv, tk, state, str(a.name), rolls)
 	return out

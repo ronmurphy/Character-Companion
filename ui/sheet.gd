@@ -53,6 +53,9 @@ const HealTo := preload("res://core/heal_to.gd")
 const HpPad := preload("res://ui/hp_pad.gd")
 const WildShape := preload("res://ui/wild_shape.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
+const DiceHand := preload("res://ui/dice_hand.gd")
+const DicePic := preload("res://ui/dice_pic.gd")
+const DiceLooks := preload("res://core/dice_looks.gd")
 const DeathSaves := preload("res://ui/death_saves.gd")
 const AgentToolsMap := preload("res://core/agent_tools.gd")
 
@@ -777,6 +780,8 @@ func _heroic_reroll() -> void:
 	_status_set("insp", false)
 	var nd := randi_range(1, 20)
 	var total: int = nd + int(_last_d20.bonus) - int(_last_d20.minus)
+	_hand.add_d20({"d": nd, "dice": [nd]})
+	_dice_said = {"n": total, "what": ": a reroll"}
 	_toast("Heroic Inspiration", [["The d20 (%d) rerolled: %d" % [_last_d20.d, nd], t.accent],
 		["d20 (%d) %s %d%s = %d%s" % [nd, "+" if _last_d20.bonus >= 0 else "−", absi(_last_d20.bonus), " − %d %s" % [_last_d20.minus, str(_last_d20.get("minus_why", "exhaustion"))] if _last_d20.minus > 0 else "", total, "  natural 20!" if nd == 20 else ("  natural 1" if nd == 1 else "")], t.text]], [[str(total), t.accent]])
 	_last_d20 = {}
@@ -1006,6 +1011,7 @@ func _conc_roll(hits: Array, bonus: int) -> void:
 				_toast("Concentration save" + ("" if k == 1 else "s"), lines, [[str(last), t.success]])
 			_conc_sheet(hits.slice(k))
 			return
+		await _dice_wait()
 		kept = int(r[1]) >= dc
 		last = int(r[1])
 		lines += r[3] + [[r[0], t.text], ["DC %d: %s" % [dc, ("you keep " + conc) if kept else (conc + " ends")], t.success if kept else t.danger]]
@@ -2081,6 +2087,8 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	if had:
 		_roll_spent()
 	var d: int = r.d
+	_hand.add_d20(r)
+	_dice_go.call_deferred()  # with the damage, when that's rolled in the same breath
 	var pre := []
 	if r.line != "":
 		pre.append([r.line, t.success if r.mode == "adv" else (t.danger if r.mode == "dis" else t.text2)])
@@ -2096,6 +2104,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 		if not b4.is_empty():
 			total += int(b4[1])
 			txt += " + %d Bless" % int(b4[1])
+	_dice_said = _said_for(kind, title, total)
 	# A bard's die held here (core/play.gd inspired): asked on this roll's result before the roll goes on
 	# (sent to the DM, compared with a DC).
 	var bi := await _inspire_offer(kind, d, str(r.fail), title if title != "" else kind.capitalize(), "%s = %d" % [txt, total], total)
@@ -2116,7 +2125,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	_last_d20 = {"d": d, "bonus": bonus, "minus": int(r.minus), "ms": Time.get_ticks_msec()}
 	# A 20 or a 1 sounds (core/sfx.gd); an attack's at a table with a target as the attack lands on
 	# the map (its critical hit, its womp), or after a moment if that doesn't come.
-	if d == 20 or d == 1:
+	if (d == 20 or d == 1) and (r.get("real", false) or not DiceHand.on()):  # (a 3D die sounds as it lands)
 		var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 		if kind == "attack" and net != null and net.role != "" and not net.my_target().is_empty():
 			Sfx.natural_later(get_tree(), d)
@@ -2136,6 +2145,7 @@ func _inspire_offer(kind: String, d: int, fail: String, title: String, said: Str
 		return 0
 	if not is_inside_tree() or load("res://ui/tour.gd").running(get_tree()) != null:
 		return 0
+	await _dice_wait()  # the roll seen before the question
 	if not await _inspire_ask(bi, title, said, total):
 		return 0
 	var die := int(bi.die)
@@ -2146,10 +2156,13 @@ func _inspire_offer(kind: String, d: int, fail: String, title: String, said: Str
 			n = clampi(int(got.n), 1, die)
 		elif got.get("app", false):
 			n = randi_range(1, die)
+			_hand.add(die, n)
 		else:
 			return 0  # the pad closed: not used, the die kept
 	else:
 		n = randi_range(1, die)
+		_hand.add(die, n)
+	_dice_go.call_deferred()
 	Play.drop_inspired(ch)
 	_status_saved()
 	return n
@@ -2256,8 +2269,9 @@ func _check_said(title: String, r: Array) -> void:
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 	if net == null or net.role == "":
 		return
-	net.log_put({"k": "check", "who": str(U.dg(ch, "identity").get("name", "")), "what": title, "total": int(r[1]), "dev": net.device_id(),
-		"rolls": _said_rolls(r[3]) + [CombatLog.roll("", str(r[0]))], "at": Time.get_unix_time_from_system()})
+	_dice_go()
+	_hand.then(net.log_put.bind({"k": "check", "who": str(U.dg(ch, "identity").get("name", "")), "what": title, "total": int(r[1]), "dev": net.device_id(),
+		"rolls": _said_rolls(r[3]) + [CombatLog.roll("", str(r[0]))], "at": Time.get_unix_time_from_system()}))
 
 # The themed d20 button with a skill's bonus; a tap rolls the check.
 func _skill_btn(sk: Dictionary, size := 15.0) -> Control:
@@ -2313,8 +2327,9 @@ func _nat1_said(what: String, h: Array) -> void:
 	var tg: Dictionary = net.my_target()
 	if tg.is_empty():
 		return
-	net.log_put({"k": "hit", "from": "%s (%s)" % [what, str(U.dg(ch, "identity").get("name", ""))], "to": str(tg.get("name", "")), "art": str(tg.get("art", "")),
-		"monster": true, "miss": true, "undone": false, "rolls": _hit_rolls(h), "at": Time.get_unix_time_from_system()})
+	_dice_go()
+	_hand.then(net.log_put.bind({"k": "hit", "from": "%s (%s)" % [what, str(U.dg(ch, "identity").get("name", ""))], "to": str(tg.get("name", "")), "art": str(tg.get("art", "")),
+		"monster": true, "miss": true, "undone": false, "rolls": _hit_rolls(h), "at": Time.get_unix_time_from_system()}))
 
 # Lines as the sheet's message shows them ([[text, Color]...]) as roll lines.
 static func _said_rolls(lines: Array) -> Array:
@@ -2360,7 +2375,8 @@ func _send_attack(what: String, roll: int, crit: bool, dmg: int, type: String, s
 	r.merge(extra)
 	if roll >= 0:
 		r["roll"] = roll
-	net.send_attack(r)
+	_dice_go()
+	_hand.then(net.send_attack.bind(r))
 
 # A weapon's effect on the map burns (ui/fx/attack_fx.gd): Flame Arrows on a bow's or a sling's shot.
 func _glow_for(what: String) -> String:
@@ -2380,7 +2396,8 @@ func _miss_fx(what: String, type: String, from_id := "", to_id := "") -> void:
 	var r := {"attack": what, "type": type, "dev": net.device_id(), "glow": _glow_for(what), "spell": _spell_at(what) >= 0, "nat1": true}
 	if from_id != "":
 		r["from_id"] = from_id
-	load("res://ui/hit_card.gd").attack_fx_line(net, r, to_id, "miss")
+	_dice_go()
+	_hand.then(load("res://ui/hit_card.gd").attack_fx_line.bind(net, r, to_id, "miss"))
 
 # The area bar's first line: "Fireball · 8d6 fire · DEX DC 14, half on a save".
 func _area_title(sp: Dictionary) -> String:
@@ -2438,9 +2455,10 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	if later:
 		e["later"] = true
 		e["dice"] = dice  # ui/combat_log.gd: "its damage (2d10 radiant) comes later: Sela rolls it…"
-	net.log_put(e)
+	_dice_go()
+	_hand.then(net.log_put.bind(e))
 	if not later:
-		net.area_after(SpellFx.delay(fx, place.get("from") is Vector2), attacks, hits)
+		_hand.then(net.area_after.bind(SpellFx.delay(fx, place.get("from") is Vector2), attacks, hits))
 
 # An attack's damage: ["1d8 (6) + 3 = 9 piercing", 9]. crit: the dice twice.
 # The fight's id ("" out of one): a lasting spell belongs to the fight it was cast in.
@@ -2826,10 +2844,47 @@ func _damage_roll(a: Dictionary, crit: bool) -> Array:
 		var g: Array = Play.gwf_die(r, die, str(a.get("gwf", "")))  # Great Weapon Fighting (core/engine.gd)
 		rolls.append(str(g[1]))
 		sum += int(g[0])
+		_hand.add(die, int(g[0]))
+	_dice_rolled(sum)
 	var txt := "%dd%d (%s)" % [n, die, ", ".join(rolls)]
 	if bonus != 0:
 		txt += " %s %d" % ["+" if bonus > 0 else "−", absi(bonus)]
 	return ["%s = %d%s%s" % [txt, sum, " " + typ if typ != "" else "", "  critical!" if crit else ""], sum]
+
+# ---------- the 3D dice (ui/dice_hand.gd) ----------
+# Every roll the app makes here puts its dice in _hand; those of one breath (the to-hit and its
+# damage) fly together, thrown by the first thing that says how it went or at the end of the frame.
+# The message, and what goes to the DM and in History, wait till they lie still. The sheet itself
+# (the slot, the action) is marked at once, so a second tap finds it spent.
+var _hand := DiceHand.new()
+var _dice_said := {}  # {n, what}: the throw in words, for the others' screens ("Eri rolled 17 to hit the Thug")
+
+func _said_for(kind: String, title: String, total: int) -> Dictionary:
+	if kind == "attack":
+		var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+		var to := str(net.my_target().get("name", "")) if net != null and net.role != "" else ""
+		return {"n": total, "what": " to hit" + (" " + to if to != "" else "")}
+	return {"n": total, "what": ": " + ("initiative" if kind == "init" else title)}
+
+# Damage or healing dice, rolled: their total, unless a to-hit goes with them.
+func _dice_rolled(sum: int) -> void:
+	if _dice_said.is_empty() or not _hand.due.any(func(x): return x.kind == "d20"):
+		_dice_said = {"n": sum, "what": ""}
+	_dice_go.call_deferred()
+
+func _dice_go() -> void:
+	if _hand.due.is_empty():
+		return
+	var said := _dice_said
+	_dice_said = {}
+	if not is_inside_tree() or not DiceHand.on():
+		_hand.due.clear()
+		return
+	_hand.fly(get_tree(), ch, said)
+
+func _dice_wait() -> void:
+	_dice_go()
+	await _hand.wait()
 
 var _toast_node: Control
 var toast_host: Control  # the table puts roll messages over the map when the sheet is folded
@@ -2846,7 +2901,12 @@ func heal_col() -> Color:
 # A roll message: up for `seconds` (4 for one roll; item uses add 1 per extra dart or charge,
 # the user's rule), then it fades. detail: a String, or lines [[text, Color], ...]; total: a
 # value, or parts [[text, Color], ...] shown side by side.
+# With 3D dice it comes as they land (ui/dice_hand.gd).
 func _toast(title: String, detail, total, seconds := 4.0) -> void:
+	_dice_go()
+	_hand.then(_toast_now.bind(title, detail, total, seconds))
+
+func _toast_now(title: String, detail, total, seconds := 4.0) -> void:
 	if is_instance_valid(_toast_node):
 		_toast_node.queue_free()
 	var words := K.VB(2, [K.L(title, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
@@ -3106,13 +3166,19 @@ func _hd_fill(v: VBoxContainer, st: Dictionary, holder: Control) -> void:
 	var roll := _button("Roll", t.roll_btn, t.accent, func():
 		if int(st.n) <= 0:
 			return
+		Play.take_dice()
 		var r: Dictionary = Play.roll("%dd%d" % [int(st.n), int(st.die)])
+		_hand.add_all(Play.take_dice())
+		_dice_said = {"n": int(r.total), "what": ": Hit Dice"}
+		_dice_go()
 		var got := 0
 		for x in str(r.text).get_slice("(", 1).get_slice(")", 0).split(","):
 			got += Play.hit_die_hp(ch, int(x.strip_edges()))
 		st.rolls.append({"die": int(st.die), "n": int(st.n), "text": str(r.text), "hp": got})
 		st.n = 0
-		again.call())
+		_hand.then(func():
+			if is_instance_valid(holder):
+				again.call()))
 	roll.name = "HdRoll"
 	var own := _button("I rolled", t.roll_btn, t.text, func():
 		if int(st.n) <= 0:
@@ -3280,6 +3346,9 @@ func _menu() -> void:
 		var row := K.P({"fill": Color(t.accent, 0.12 if on else 0.0), "radius": 10, "border": Color(t.accent, 0.5 if on else 0.15), "bw": 1.0}, rowc, [10, 8, 10, 8])
 		K.on_tap(row, _set_theme.bind(id, holder))
 		v.add_child(row)
+	v.add_child(K.gap(2))
+	v.add_child(K.L("Dice for this character", t.fh, 20, t.text))
+	v.add_child(_dice_row(holder))
 	# The frame around the character's portrait (the user, 2026-12-05: the frame is a player's
 	# option, beside the theme; the agent's picture has its own, tapped in Ask).
 	var tex := Portraits.texture(str(ch.get("id", "")))
@@ -3290,6 +3359,42 @@ func _menu() -> void:
 		v.add_child(_frame_grid(func(shape): return K.portrait(str(U.dg(ch, "identity").get("name", "?")), 46, t, tex, shape), cur,
 			func(shape): _set_frame(shape, holder)))
 	sc.custom_minimum_size.y = minf(v.get_combined_minimum_size().y, size.y * 0.8)
+
+# The character's dice (core/dice_looks.gd): the theme's own set or one anyone can wear, each shown as
+# its d20. The one worn is saved with the character (ch.dice.look) and goes to the others' screens.
+func _dice_row(holder: Control) -> Control:
+	var worn := DiceLooks.id_for(ch, str(t.id))
+	var grid := GridContainer.new()
+	grid.name = "DiceLooks"
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", int(6 * K.S))
+	grid.add_theme_constant_override("v_separation", int(6 * K.S))
+	for id in ["theme:" + str(t.id)] + DiceLooks.FREE.keys():
+		var on: bool = id == worn
+		var l := K.L(DiceLooks.name_of(id), t.fb, 11, t.text if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
+		var pic := DicePic.of(id, 40)
+		pic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var c := K.P({"fill": Color(t.accent, 0.12 if on else 0.0), "radius": 10, "border": Color(t.accent, 0.6 if on else 0.15), "bw": 1.0}, K.VB(2, [pic, l]), [2, 6, 2, 5])
+		c.name = "Dice_" + str(id).replace(":", "_")
+		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		K.on_tap(c, _set_dice.bind(id, holder))
+		grid.add_child(c)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return grid
+
+func _set_dice(id: String, holder: Control) -> void:
+	if not (ch.get("dice") is Dictionary):
+		ch["dice"] = {}
+	if id.begins_with("theme:"):
+		ch.dice.erase("look")  # follows the art theme when that changes
+	else:
+		ch.dice["look"] = id
+	_changed()
+	holder.queue_free()
+	_menu.call_deferred()
+	if DiceHand.on():  # a throw to see them, of nothing
+		load("res://ui/dice_tray.gd").throw(get_tree(), {"dice": [{"kind": "d20", "n": randi_range(2, 19)}, {"kind": "d6", "n": randi_range(1, 6)}],
+			"look": DiceLooks.id_for(ch, str(t.id)), "at": get_global_rect().get_center() - Vector2(0, size.y * 0.3), "hold": 0.9, "skip": true})
 
 # Text size: Normal · Large · Larger · Largest, for this device (not the character).
 func _text_size_row(holder: Control) -> Control:
@@ -3889,6 +3994,7 @@ func _toggle_prepared(i: int) -> void:
 
 # "Chromatic Orb · which type?": a chip each, the last one first; a tap answers ("" when closed).
 func _ask_type(name: String, picks: Array, last: String, words := {}, ask := "which type?", hint := "Your last pick first. A tap rolls it.") -> String:
+	await _dice_wait()  # (Divine Smite's question: the hit seen first)
 	var order := picks.duplicate()
 	if last in order:
 		order.erase(last)
@@ -4778,8 +4884,8 @@ func summon_turn(n: String) -> void:
 		lines.append(["Report it to the DM", t.accent])
 	_toast(head, lines, [[str(h[1]), hit_col()], [" / ", t.text2], [str(dm[1]), dmg_col()]], 6.0 if tell else 4.0)
 	if not tell and net != null and int(dm[1]) > 0:
-		net.send_attack({"who": str(U.dg(ch, "identity").get("name", "")), "attack": n, "to": to_name, "to_id": str(r.id),
-			"dmg": int(dm[1]), "type": typ, "crit": h[2] == 20, "save": false, "roll": int(h[1]), "from_id": str(rec.id)})
+		_hand.then(net.send_attack.bind({"who": str(U.dg(ch, "identity").get("name", "")), "attack": n, "to": to_name, "to_id": str(r.id),
+			"dmg": int(dm[1]), "type": typ, "crit": h[2] == 20, "save": false, "roll": int(h[1]), "from_id": str(rec.id)}))
 
 # A spell's damage that comes after the cast (SrdSpells.damage_when: Spirit Guardians as a creature
 # starts its turn there, Moonbeam, a Web set alight), rolled when it happens, with the dice of the
@@ -4837,7 +4943,7 @@ func roll_later(i: int) -> void:
 		if saves:
 			a.merge({"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": str(sp.get("description", "")).contains("half as much")})
 		if int(rr[1]) > 0:
-			net.send_attack(a)
+			_hand.then(net.send_attack.bind(a))
 
 # The turn's action or bonus action, for a spell's damage again (roll_later).
 func _again_spent(sp: Dictionary, cost: String) -> void:
@@ -5153,7 +5259,10 @@ func steed_attack(a: Dictionary) -> void:
 		d = clampi(int(got.get("n", 0)), 0, 20)
 	if d <= 0:
 		d = randi_range(1, 20)
+		_hand.add_d20({"d": d, "dice": [d]})
+		_dice_go.call_deferred()
 	var hit := d + int(a.hit)
+	_dice_said = _said_for("attack", nm, hit)
 	if d == 1:
 		_toast(nm + at, [["d20 (1): a miss", hit_col()]], [[str(hit), hit_col()]])
 		return
@@ -5354,7 +5463,8 @@ func _initiative_rolled(r: Array) -> void:
 		return
 	var e: Dictionary = net.my_any_entry()  # a waiting fight's call too
 	if not e.is_empty() and e.get("init") == null:
-		net.fight_op({"op": "init", "id": str(e.id), "total": int(r[1]), "d": int(r[2]), "real": RollPad.real_dice()})
+		_dice_go()
+		_hand.then(net.fight_op.bind({"op": "init", "id": str(e.id), "total": int(r[1]), "d": int(r[2]), "real": RollPad.real_dice()}))
 
 # With real dice: what the dice showed (the number pad), plus the bonus: ["2d6 (yours: 7) + 3 = 10", 10],
 # or [] with the app's dice (or the player tapped away: the app rolls then).
@@ -5400,6 +5510,8 @@ func _roll_text(expr: String) -> Array:
 		var r := randi_range(1, die)
 		rolls.append(str(r))
 		sum += r
+		_hand.add(die, r)
+	_dice_rolled(sum)
 	var txt := "%dd%d (%s)" % [n, die, ", ".join(rolls)]
 	if bonus != 0:
 		txt += " %s %d" % ["+" if bonus > 0 else "−", absi(bonus)]
@@ -6366,9 +6478,12 @@ func _use_btn(text: String, nm: String, heal_me: bool) -> Control:
 
 # Use the open item: a charge (or several) or one of it, and show what it rolled.
 func _use_item(heal_me: bool) -> void:
+	Play.take_dice()
 	var r: Dictionary = Play.use_item(ch, _item_id, _item_spend, heal_me)
 	if not r.get("ok", false):
 		return
+	_hand.add_all(Play.take_dice())
+	_dice_said = {"n": int(str(r.total).to_int()), "what": ": " + str(r.title)}
 	_gear_save()
 	# Rebuild now (not when the pop-up closes) so the roll message lands on the new page.
 	_gear_dirty = false

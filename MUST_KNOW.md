@@ -395,9 +395,21 @@ Don't roll a d20 for a player anywhere else.
   impossible one, it cancels (section 3, "A closed question passes nothing").
 - It returns `[text, total, d, lines]`. The text reads "d20 (14) + 5 = 19", or "your d20 (14)…" for
   real dice, with "natural 20!" or "natural 1" added.
-- A 20 or a 1 plays a sound (`core/sfx.gd`). On an attack, the sound waits until the hit lands
-  on the map.
+- A 20 or a 1 plays a sound (`core/sfx.gd`) as its 3D die lands. With the 3D dice off, an attack's
+  waits until the hit lands on the map.
 - `_last_d20` keeps the last roll for 2024's Heroic Inspiration reroll.
+
+**The 3D dice only act a roll out** (`ui/dice_hand.gd`, `ui/dice_tray.gd`; the owner's picks,
+2026-12-21). The number is made first, as above, and never by the dice.
+
+- Whatever rolls adds its dice to a hand (`_hand.add`, `add_d20`); those of one breath fly together.
+- Whatever says how it went goes through `_hand.then(…)`: the message, the attack to the DM, the
+  History line. It runs when the dice lie still, or at once with the 3D dice off or no screen (the
+  checks). `then` hangs on the tray, so an attack still goes when the sheet is gone. Mark what a roll
+  spends (a slot, the action) at once, never in `then`.
+- The others at the table get the throw as a `dice` message (`core/table_net.gd show_dice`): to look
+  at only. A monster's dice stay on the DM's screen: `ui/dm_card.gd` never sends them.
+- A new kind of roll needs those two lines, `add` and `then`, or it shows no dice.
 
 **A player's attack** (`rail_attack`, `ui/sheet.gd`):
 

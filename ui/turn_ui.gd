@@ -14,6 +14,7 @@ const Fight := preload("res://core/fight.gd")
 const Play := preload("res://core/play.gd")
 const Rules := preload("res://core/engine.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
+const DiceHand := preload("res://ui/dice_hand.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const Themes := preload("res://ui/themes.gd")
 const Portraits := preload("res://core/portraits.gd")
@@ -1252,17 +1253,21 @@ func _ask_card(me: Dictionary) -> Control:
 	v.add_child(K.L("%s: d20 %s %d%s" % [str(me.name), "+" if bonus >= 0 else "−", absi(bonus), " with advantage" if adv else ""], t.fb, 14, t.text))
 	var real := RollPad.real_dice()
 	var app_roll := func():
-		if _init_asking:
+		if _init_asking or _hand.rolling():
 			return  # a held Bardic Inspiration die is being asked about (_init_inspire)
 		var r := Play.roll_d20(ch, "init", "dex", "", {"adv": c.get("initiative", {}).get("advFrom", []) if c.get("initiative") is Dictionary else []})
 		var total := int(r.d) + bonus - int(r.minus)
 		var said := "d20 (%s) %s %d" % [", ".join(r.dice.map(func(x): return str(x))), "+" if bonus >= 0 else "−", absi(bonus)]
+		_hand.add_d20(r)
+		_hand.fly(get_tree(), ch, {"n": total, "what": ": initiative"})
+		if not Play.inspired(ch).is_empty():
+			await _hand.wait()  # seen before the question
 		var bi: int = await _init_inspire(int(r.d), said, total)
 		if bi > 0:
 			total += bi
 			said += " + %d Bardic Inspiration" % bi
-		net.fight_op({"op": "init", "id": str(me.id), "total": total, "d": int(r.d)})
-		net.say("init", "Initiative: %s = %d" % [said, total], 5)
+		_hand.then(net.fight_op.bind({"op": "init", "id": str(me.id), "total": total, "d": int(r.d)}))
+		_hand.then(net.say.bind("init", "Initiative: %s = %d" % [said, total], 5))
 	# Real dice: what the app's own roll would count too (Codex's review, 2026-12-16): advantage or
 	# disadvantage, and a penalty (back from the dead, 2024's exhaustion) taken off the bonus.
 	var pad_roll := func():
@@ -1301,6 +1306,7 @@ func _ask_card(me: Dictionary) -> Control:
 # Initiative is a Dexterity check: a bard's die held on the sheet is asked about before it's sent
 # (ui/sheet.gd _inspire_offer; Duet's SRD gaps, 2026-12-20, #8). What it added, 0 when not used.
 var _init_asking := false
+var _hand := DiceHand.new()  # the 3D dice of the rolls made here
 
 func _init_inspire(d: int, said: String, total: int) -> int:
 	var sh = _sheet()

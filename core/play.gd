@@ -1375,6 +1375,14 @@ static func gwf_die(r: int, die: int, year: String) -> Array:
 	return [nr, "%d→%d" % [r, nr]]
 
 # Roll a dice expression like "2d4+2" or "1d4 + 1": {total, text "2d4+2 (3, 1) + 2"}.
+static var last_dice := []  # each die roll() rolled, [sides, what it showed]: for the 3D dice (take_dice)
+
+# The dice rolled since the last call, and a clean slate (called before a roll too, for that).
+static func take_dice() -> Array:
+	var out := last_dice
+	last_dice = []
+	return out
+
 static func roll(expr: String) -> Dictionary:
 	var m := RegEx.create_from_string("(\\d+)d(\\d+)\\s*([+-]\\s*\\d+)?").search(expr)
 	if m == null:
@@ -1388,6 +1396,9 @@ static func roll(expr: String) -> Dictionary:
 		var r := randi_range(1, die)
 		rolls.append(str(r))
 		sum += r
+		last_dice.append([die, r])
+	if last_dice.size() > 60:
+		last_dice = last_dice.slice(-60)
 	var txt := "%dd%d (%s)" % [n, die, ", ".join(rolls)]
 	if bonus != 0:
 		txt += " %s %d" % ["+" if bonus > 0 else "−", absi(bonus)]

@@ -342,7 +342,19 @@ func _gear_menu() -> void:
 		if not sfx_on:
 			Sfx.play(get_tree(), "turn")  # turned on: a sound, to hear how loud it is
 		_gear_menu()
-	for x in [["d20", "Dice: %s" % ("I roll real dice" if real else "the app rolls"), ("A number pad asks what your dice showed, for every roll. Tap for the app's dice." if real else "Tap if you roll your own dice: a number pad asks what they showed."), dice_flip],
+	var Hand = load("res://ui/dice_hand.gd")
+	var d3: bool = Hand.wanted()
+	var d3_flip := func():
+		Hand.set_pref("dice3d", "off" if d3 else "on")
+		_gear_menu()
+	var tell: bool = Hand.tells()
+	var tell_flip := func():
+		Hand.set_pref("dice_tells", "off" if tell else "on")
+		_gear_menu()
+	var dice3d := [["d20", "3D dice: %s" % ("on" if d3 else "off"), ("They roll on the screen for every roll the app makes, yours and the table's. A tap skips to the number. Tap to turn them off, on this device." if d3 else "Tap to see the app's dice roll on this device."), d3_flip]]
+	if d3:
+		dice3d.append(["star", "Dice tells: %s" % ("on" if tell else "off"), ("A die glows as it rolls when it may be a 20. Tap to turn the glow off." if tell else "Tap to have a die glow as it rolls when it may be a 20."), tell_flip])
+	for x in [["d20", "Dice: %s" % ("I roll real dice" if real else "the app rolls"), ("A number pad asks what your dice showed, for every roll. Tap for the app's dice." if real else "Tap if you roll your own dice: a number pad asks what they showed."), dice_flip]] + dice3d + [
 			["buzz", "Buzz: %s" % ("on" if buzz_on else "off"), ("Two long: your turn. A tap: you're next. One: you're hit. Three quick: roll a save. While the app is open. Tap to turn it off." if buzz_on else "Tap to have the phone buzz on your turn, when you're next, when you're hit and when you're asked for a save."), buzz_flip],
 			["sound", "Sounds: %s" % ("on" if sfx_on else "off"), ("Swords, arrows, spells, a natural 20 or 1, critical hits and your turn, on the device of whoever acted. Tap to turn them off." if sfx_on else "Tap to hear swords, arrows, spells, a natural 20 or 1, critical hits and your turn."), sfx_flip],
 			["book", "Show me around", "A short tour of the app, for a player or the DM", func(): load("res://ui/tour.gd").welcome(get_tree(), t)],

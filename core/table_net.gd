@@ -5503,6 +5503,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 			if p.state != "in" or str(m.get("file", "")) != shared_file:
 				return
 			point_at(shared_file, Vector2i(int(m.get("c", 0)), int(m.get("r", 0))), str(m.get("who", "")).substr(0, 40), str(p.device))
+		"dice":
+			if p.state == "in":
+				_dice_on(clean_dice(m), str(p.device))
 		"show_aim":
 			if p.state != "in":
 				return
@@ -5904,6 +5907,54 @@ func point_at(file: String, sq: Vector2i, who: String, from := "") -> void:
 				_send_to(peers[id], m)
 		if from != "":
 			pointed.emit(file, sq, who)
+
+# A player's 3D dice on every other screen (ui/dice_hand.gd came; the user's pick D, 2026-12-21:
+# mockups/shots/app/dice-3d-options.jpg): by their token on each map, a line on an upright phone. Only
+# for the eye: the roll itself goes to the DM and in History as before. As point_at: a guest tells the
+# host, the host everyone but who rolled. Never the DM's monsters (ui/dm_card.gd doesn't call it).
+# said: {n, what}, "17" and " to hit the Thug".
+func show_dice(who: String, dice: Array, look: String, said: Dictionary) -> void:
+	if role == "" or dice.is_empty():
+		return
+	var tid := ""
+	for tk in table_tokens():
+		if tk is Dictionary and (tk.get("me", false) or (device_id() != "" and str(tk.get("owner", "")) == device_id())):
+			tid = str(tk.get("id", ""))
+	var m := {"t": "dice", "who": who, "tid": tid, "look": look, "n": int(said.get("n", 0)), "what": str(said.get("what", "")), "dice": dice}
+	if role == "guest" and _tcp != null:
+		_queue(_out, m)
+	elif role == "host":
+		_dice_on(clean_dice(m), "")
+
+func _dice_on(m: Dictionary, from: String) -> void:
+	for id in peers:
+		if peers[id].state == "in" and str(peers[id].device) != from:
+			_send_to(peers[id], m)
+	if from != "" and is_inside_tree():
+		load("res://ui/dice_hand.gd").came(get_tree(), m)
+
+# As it may be shown: known dice only, twelve at most, short words.
+static func clean_dice(m: Dictionary) -> Dictionary:
+	var Hand = load("res://ui/dice_hand.gd")
+	var out := {"t": "dice", "who": str(m.get("who", "")).substr(0, 40), "tid": str(m.get("tid", "")).substr(0, 16), "look": str(m.get("look", "")).substr(0, 40),
+		"n": clampi(int(m.get("n", 0)), -99, 9999), "what": str(m.get("what", "")).substr(0, 80), "dice": []}
+	for d in (m.get("dice") as Array).slice(0, 12) if m.get("dice") is Array else []:
+		if not (d is Dictionary):
+			continue
+		var pct := str(d.get("pct", ""))
+		var got: Array = Hand.dice_of(int(str(d.get("kind", "")).trim_prefix("d")), int(d.get("n", 0)), d.get("drop", false) == true)
+		if got.size() != 1:
+			continue
+		var x: Dictionary = got[0]
+		x["throw"] = clampi(int(d.get("throw", 0)), 0, 99)
+		x["yaw"] = clampf(float(d.get("yaw", 0.0)), -1.0, 1.0)
+		x["nat"] = int(x.n) if x.kind == "d20" and int(x.n) in [1, 20] and int(d.get("nat", 0)) != 0 else 0
+		x["tell"] = clampf(float(d.get("tell", 0.0)), 0.0, 1.0) if Hand.tells() else 0.0
+		if pct in ["tens", "ones"] and x.kind == "d10":
+			x["face"] = Hand.dice_of(100, 100)[0 if pct == "tens" else 1].face
+			x["pct"] = pct
+		out.dice.append(x)
+	return out
 
 # Shows arrows for everyone: a guest asks the host, the host tells every device (itself too).
 func show_aims(who: String) -> void:
@@ -6400,6 +6451,9 @@ func _guest_message(m: Dictionary) -> void:
 					break
 		"point":
 			pointed.emit(str(m.get("file", "")), Vector2i(int(m.get("c", 0)), int(m.get("r", 0))), str(m.get("who", "")))
+		"dice":
+			if is_inside_tree():
+				load("res://ui/dice_hand.gd").came(get_tree(), clean_dice(m))
 		"show_aim":
 			# Its own timer a second behind the host's "", in case that never comes.
 			var ms := int(m.get("ms", AIM_SHOW_MS))

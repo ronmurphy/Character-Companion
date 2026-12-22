@@ -6,6 +6,7 @@ extends RefCounted
 const K := preload("res://ui/kit.gd")
 const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
+const DiceHand := preload("res://ui/dice_hand.gd")
 
 # Three success circles (green, ticked when made) and three failure circles (red, crossed).
 # tap: called with ("success" or "fail", circle 0–2) when one is tapped (the sheet's card, to fix
@@ -68,7 +69,11 @@ static func after_text(state: String) -> String:
 # Roll a death save: the app's d20, or the player's own die (real: the roll pad). The result goes
 # on the sheet, in the table's history and to the DM (core/table_net.gd death_saved). Returns the
 # result ({d, said, success, fail, state}), or {} when the roll pad was closed.
+static var _rolling := false  # its die is in the air: a second tap isn't a second save
+
 static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, save: Callable) -> Dictionary:
+	if _rolling:
+		return {}
 	var d := 0
 	var own := false
 	# A death save is a saving throw (both years): 2024's Exhaustion and Raise Dead's −4 come off it,
@@ -97,6 +102,17 @@ static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, sav
 			return {}
 	if d <= 0:
 		d = int(dr.d)
+		# The 3D die first: the circle would tell. Healed meanwhile (a friend's Healing Word): no save.
+		var hand := DiceHand.new()
+		hand.add_d20(dr)
+		if DiceHand.on():
+			_rolling = true
+			hand.fly(tree, ch, {"n": d - int(dr.minus), "what": ": a death save"})
+			await hand.wait()
+			_rolling = false
+			if Play.death_state(ch) == "":
+				Play.unroll(ch, dr)
+				return {}
 	# Bless: +1d4 (the app's die, for real dice too: the note says so).
 	var b4 := randi_range(1, 4) if load("res://core/item_play.gd").bless(ch) != "" else 0
 	# A paladin's Aura of Protection while you're in it (core/table_net.gd _aura_check): a death save

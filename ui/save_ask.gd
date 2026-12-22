@@ -10,6 +10,7 @@ extends Control
 const K := preload("res://ui/kit.gd")
 const Themes := preload("res://ui/themes.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
+const DiceHand := preload("res://ui/dice_hand.gd")
 const Rules := preload("res://core/engine.gd")
 
 signal done(r: Dictionary)
@@ -19,6 +20,8 @@ const MODES := ["Normal", "Advantage", "Disadvantage"]
 
 var t: Dictionary
 var _sent := false
+var _hand := DiceHand.new()  # the 3D dice (ui/dice_hand.gd)
+var _rolling := false
 var _mode := 0  # 0 normal, 1 advantage, 2 disadvantage
 var _ab := ""
 var _bonus := 0
@@ -151,13 +154,23 @@ func _fill_modes() -> void:
 
 # The app rolls: one d20, or two kept higher (advantage) or lower (disadvantage).
 func _roll() -> void:
-	var a := randi_range(1, 20)
-	if _mode == 0:
-		_finish({"n": a, "app": true})
+	if _rolling:
 		return
+	var a := randi_range(1, 20)
 	var b := randi_range(1, 20)
-	_finish({"n": maxi(a, b) if _mode == 1 else mini(a, b), "app": true,
-		"how": "%s: %d and %d" % ["advantage" if _mode == 1 else "disadvantage", a, b]})
+	var n := a if _mode == 0 else (maxi(a, b) if _mode == 1 else mini(a, b))
+	var r := {"n": n, "app": true}
+	if _mode > 0:
+		r["how"] = "%s: %d and %d" % ["advantage" if _mode == 1 else "disadvantage", a, b]
+	# The 3D dice over the card, which goes on when they lie still. The card stays till then, so the DM
+	# can still type a number said out loud.
+	if DiceHand.on() and is_inside_tree():
+		_rolling = true
+		_hand.add_d20({"d": n, "dice": [a] if _mode == 0 else [a, b]})
+		_hand.fly(get_tree(), _ch, {"n": n + _bonus, "what": ": %s save" % _ab.to_upper()})
+		await _hand.wait()
+		_rolling = false
+	_finish(r)
 
 # Their own dice: the roll pad for the number (the one kept, with two).
 func _own() -> void:

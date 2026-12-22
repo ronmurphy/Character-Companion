@@ -1,0 +1,271 @@
+# The 3D dice acting out the app's rolls (ui/dice_hand.gd and what uses it): a roll's message, its
+# line in History and the attack to the DM wait until the dice lie still, with the numbers unchanged;
+# a tap skips to that; the attack still goes when the sheet is gone; a death save's circle and the save
+# card wait too; the DM's card says "Rolling…"; the others at the table see the same throw; with the 3D
+# dice off everything is at once, as before. The user's picks, 2026-12-21 (dice-3d-options.jpg, D).
+# godot --headless --path . -s res://tests/dice_hand_check.gd
+extends SceneTree
+
+const Hand := preload("res://ui/dice_hand.gd")
+const Play := preload("res://core/play.gd")
+const Sfx := preload("res://core/sfx.gd")
+const TableNet := preload("res://core/table_net.gd")
+const DeathSaves := preload("res://ui/death_saves.gd")
+const DmCard := preload("res://ui/dm_card.gd")
+
+var failed := 0
+
+func ok(name: String, cond: bool, got = null) -> void:
+	print(("PASS " if cond else "FAIL ") + name + ("" if cond else "  got: " + str(got)))
+	if not cond:
+		failed += 1
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _frames(n := 4) -> void:
+	for i in n:
+		await process_frame
+
+func _trays() -> Array:
+	return root.get_children().filter(func(c): return c is CanvasLayer and c.get("dice") is Array and not c.is_queued_for_deletion())
+
+func _clear() -> void:
+	for tr in _trays():
+		tr.free()
+
+# The dice in the air lie still now (as a tap does it).
+func _land() -> void:
+	for tr in _trays():
+		tr._t = tr._rest
+	await _frames(3)
+
+func _said(text: String) -> bool:
+	return root.find_children("*", "Label", true, false).any(func(l): return str(l.text).contains(text) and l.is_visible_in_tree())
+
+func _sent(net, kind: String) -> Array:
+	return net._out.map(func(b): return JSON.parse_string((b as PackedByteArray).get_string_from_utf8()) if b is PackedByteArray else b).filter(func(m):
+		return m is Dictionary and (str(m.get("t", "")) == kind or (m.get("m") is Dictionary and str(m.m.get("t", "")) == kind)))
+
+func _hero(id: String) -> Dictionary:
+	return {"id": id, "meta": {"rules": "2014"}, "identity": {"name": "Eri"}, "classes": [{"name": "Fighter", "level": 5, "hitDie": 10}],
+		"abilities": {"str": {"base": 16}, "con": {"base": 14}}, "items": [], "spells": [], "features": [], "hp": {"base": 44}, "state": {}}
+
+func _run() -> void:
+	await _frames(1)
+	var win := root.get_visible_rect()
+	# ---- the dice of a roll ----
+	var h := Hand.new()
+	h.add_d20({"d": 7, "dice": [15, 7], "mode": "dis"})
+	ok("disadvantage: both dice, the 15 not kept", h.due.map(func(x): return [x.n, x.drop]) == [[15, true], [7, false]], h.due)
+	h.due.clear()
+	h.add_d20({"d": 20, "dice": [20, 20], "mode": "adv"})
+	ok("two 20s: one is kept, one has the moment", h.due.filter(func(x): return not x.drop).size() == 1 and h.due.filter(func(x): return int(x.get("nat", 0)) == 20).size() == 1, h.due)
+	h.due.clear()
+	h.add_d20({"d": 12, "dice": [12], "real": true})
+	ok("their own die, typed in: nothing to act out", h.due.is_empty())
+	var pct := Hand.dice_of(100, 7) + Hand.dice_of(100, 100) + Hand.dice_of(100, 40)
+	ok("a d100: 7 is 00 and 7, 100 is 00 and 0, 40 is 40 and 0", pct.map(func(x): return x.face[x.n]) == ["00", "7", "00", "0", "40", "0"], pct.map(func(x): return x.face[x.n]))
+	ok("a d3 has no shape: not shown", Hand.dice_of(3, 2).is_empty())
+	seed(5)
+	var glow := range(400).map(func(_i): return Hand.tell_for(19)).filter(func(x): return x > 0.0).size()
+	ok("a 20 always glows, a 17 never, a 19 about one time in four", Hand.tell_for(20) == 1.0 and Hand.tell_for(17) == 0.0 and glow > 60 and glow < 140, glow)
+	Hand.set_pref("dice_tells", "off")
+	ok("Dice tells off: not even a 20", Hand.tell_for(20) == 0.0)
+	Hand.set_pref("dice_tells", "on")
+	# ---- off, as before ----
+	ok("no screen: no dice", not Hand.on())
+	Hand.force = true
+	var a := _hero("a")
+	var sh = load("res://ui/sheet.gd").new().setup(a)
+	root.add_child(sh)
+	await _frames()
+	Hand.set_pref("dice3d", "off")
+	sh._roll_check("Athletics check", 6, "check", "str")
+	await _frames(1)
+	ok("3D dice off: the message at once, no dice", _trays().is_empty() and _said("Athletics check") and sh._hand.due.is_empty())
+	sh._toast_node.free()
+	Hand.set_pref("dice3d", "on")
+	# ---- the sheet ----
+	sh._roll_check("Athletics check", 6, "check", "str")
+	await _frames(2)
+	var tr = _trays()[0] if _trays().size() else null
+	ok("a check: one d20 rolls over the sheet, nothing said yet", tr != null and tr.dice.size() == 1 and tr.dice[0].kind == "d20" and not _said("Athletics check"))
+	if tr == null:
+		quit(1)
+		return
+	ok("…in the theme's own dice", tr.dice[0].look == "theme:obsidian", tr.dice[0].look)
+	await _land()
+	ok("they land: the message, with the die's number", _said("Athletics check") and _said("d20 (%d)" % tr.dice[0].n))
+	_clear()
+	# A tap skips.
+	sh._roll_check("Stealth check", 2, "check", "dex")
+	await _frames(2)
+	tr = _trays()[0]
+	tr._t = 0.3
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = true
+	tr._input(ev)
+	await _frames(3)
+	ok("a tap: they lie still at once, and it's said", tr.is_down() and _said("Stealth check"))
+	_clear()
+	# To hit and damage in one throw, the second attack throws the first one's dice off.
+	var sword := {"name": "Longsword", "kind": "weapon", "toHit": 6, "damage": "1d8+3 slashing", "ab": "str"}
+	seed(2)
+	await sh.rail_attack(sword)
+	await _frames(2)
+	tr = _trays()[0]
+	ok("an attack: the d20 and its d8 together", tr.dice.map(func(d): return d.kind) == ["d20", "d8"], tr.dice.map(func(d): return d.kind))
+	await sh.rail_attack(sword)
+	await _frames(2)
+	ok("attacking again before they land: the first one's message came, one throw on the table", _trays().size() == 1 and _trays()[0] != tr and _said("Longsword"))
+	await _land()
+	_clear()
+	# Its natural 20 and 1 sound as they land, once, never at the tap.
+	Sfx.last = []
+	sh._hand.add_d20({"d": 20, "dice": [20]})
+	sh._dice_go()
+	ok("a 20 in the air: no sound yet", Sfx.last.is_empty(), Sfx.last)
+	await _land()
+	ok("…it lands: the fanfare, once", Sfx.last == ["nat20"], Sfx.last)
+	_clear()
+	# Another set of dice.
+	sh._set_dice("metal", Control.new())
+	await _frames(2)
+	ok("Dice for this character: Metal, kept with the character, and shown", str(a.dice.look) == "metal" and _trays().size() == 1 and _trays()[0].dice[0].look == "metal")
+	_clear()
+	var row: Control = sh.find_child("DiceLooks", true, false)
+	ok("the row: the theme's own and the four anyone can wear", row != null and row.get_child_count() == 5, row)
+	sh._set_dice("theme:obsidian", Control.new())
+	ok("back to the theme's own: follows the theme again", not a.dice.has("look"))
+	_clear()
+	sh.free()
+	# ---- at a table: the attack waits for the dice, and goes with the sheet gone ----
+	var p := _hero("p")
+	var net = TableNet.get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.role = "guest"
+	net._tcp = StreamPeerTCP.new()
+	net.ch = p
+	net._dm = "dmdev"
+	net.shared_file = "t.jpg"
+	p["maps"] = [{"map": "user://t.jpg", "table": true, "tokens": [{"id": "me1", "name": "Eri", "me": true, "c": 1, "r": 1, "target": "b1"},
+		{"id": "b1", "name": "Thug", "art": "bandit", "c": 2, "r": 1, "hp": 11}]}]
+	var st = load("res://ui/sheet.gd").new().setup(p)
+	root.add_child(st)
+	await _frames()
+	seed(2)  # (as above: a 1 would send no attack)
+	net._out.clear()
+	await st.rail_attack(sword)
+	await _frames(2)
+	var shown := _sent(net, "dice")
+	ok("the others see the throw as it starts: who, the dice, the words", shown.size() == 1 and str(shown[0].who) == "Eri" and str(shown[0].tid) == "me1" and (shown[0].dice as Array).size() == 2 and str(shown[0].what) == " to hit Thug", shown)
+	ok("…but the DM's card gets nothing before they land", _sent(net, "attack").is_empty(), _sent(net, "attack"))
+	st.free()
+	await _land()
+	var att := _sent(net, "attack")
+	ok("the sheet gone (the phone turned): the attack still goes", att.size() == 1 and str(att[0].m.r.to_id) == "b1", att)
+	ok("…with the number the dice showed", att.size() == 1 and shown.size() == 1 and int(att[0].m.r.roll) == int(shown[0].n) and int(shown[0].dice[0].n) + 6 == int(shown[0].n), [att, shown])
+	_clear()
+	# ---- what the others show ----
+	var m: Dictionary = TableNet.clean_dice(shown[0])
+	ok("the same throw on the other screen", m.dice.map(func(d): return [d.kind, d.n, d.throw]) == (shown[0].dice as Array).map(func(d): return [d.kind, int(d.n), int(d.throw)]), m)
+	ok("…in words, for a phone held upright", Hand.said(m) == "Eri rolled %d to hit Thug" % int(shown[0].n), Hand.said(m))
+	var bad: Dictionary = TableNet.clean_dice({"who": "x".repeat(200), "dice": [{"kind": "d20", "n": 99}, {"kind": "d6", "n": 3, "nat": 20, "throw": 5000}, "?", {"kind": "d10", "n": 10, "pct": "tens"}] + range(30).map(func(_i): return {"kind": "d6", "n": 1})})
+	ok("nonsense is left out: %d dice at most twelve, a d6 has no moment" % bad.dice.size(), bad.dice.size() <= 12 and str(bad.who).length() == 40 and bad.dice[0].kind == "d6" and bad.dice[0].nat == 0 and str(bad.dice[1].face[10]) == "00", bad.dice.slice(0, 2))
+	await Hand.came(self, {"who": "Eri", "n": 17, "what": " to hit the Thug", "look": "metal", "dice": [{"kind": "d20", "n": 11, "throw": 0, "yaw": 0.0}]})
+	var ln := root.get_node_or_null("DiceLine")
+	ok("no map on the screen: one line at the top, inside it", ln != null and _said("Eri rolled 17 to hit the Thug") and win.encloses((ln.get_child(0) as Control).get_global_rect()) and _trays().is_empty())
+	var lbl := "A very long name of a hero ".repeat(6)
+	ln = Hand.line(self, lbl)
+	await _frames(2)
+	ok("a long one is cut short, still inside, and there's only the one", win.encloses((ln.get_child(0) as Control).get_global_rect()) and root.get_children().filter(func(c): return str(c.name).begins_with("DiceLine") and not c.is_queued_for_deletion()).size() == 1, (ln.get_child(0) as Control).get_global_rect())
+	ln.free()
+	# Through the host: to everyone else, not back to who rolled, and only from someone let in.
+	net._tcp = null
+	net.role = "host"
+	net.peers = {1: {"tcp": null, "out": [], "device": "e", "name": "E", "char": "Eri", "state": "in"}, 2: {"tcp": null, "out": [], "device": "f", "name": "F", "char": "Fay", "state": "in"},
+		3: {"tcp": null, "out": [], "device": "g", "name": "G", "char": "Gus", "state": "waiting"}}
+	var wire: Dictionary = JSON.parse_string(JSON.stringify(shown[0]))
+	net._host_message(3, wire)
+	ok("someone still waiting to be let in: nothing", (net.peers[2].out as Array).is_empty() and net.peers[1].out.is_empty())
+	net._host_message(1, wire)
+	ok("the host passes it on to the others only", net.peers[2].out.size() == 1 and net.peers[1].out.is_empty() and net.peers[3].out.is_empty(), [net.peers[1].out.size(), net.peers[2].out.size()])
+	net.role = "guest"
+	net._guest_message(wire)
+	ok("…and a guest's phone takes it (no map up: a line comes when they land)", _trays().is_empty())
+	await create_timer(2.6).timeout
+	ok("…there it is", root.get_node_or_null("DiceLine") != null and _said("Eri rolled %d to hit Thug" % int(shown[0].n)))
+	net.peers = {}
+	# On a map: by the token, on the side away from who it's attacking.
+	var pm := _hero("m")
+	Image.create(320, 320, false, Image.FORMAT_RGB8).save_png("user://dice-map.png")
+	pm["maps"] = [{"map": "user://dice-map.png", "table": true, "named": true, "grid": {"x": 0.0, "y": 0.0, "w": 0.05, "h": 0.05, "across": 20, "down": 20}, "tokens": [
+		{"id": "m1", "name": "Mo", "me": true, "c": 10, "r": 10, "target": "g1"}, {"id": "g1", "name": "Goblin", "art": "goblin", "c": 12, "r": 10}, {"id": "e1", "name": "Eri", "owner": "e", "c": 10, "r": 14}]}]
+	var map = load("res://ui/map_view.gd").new()
+	map.setup(pm, load("res://ui/themes.gd").get_theme("obsidian"))
+	map.on_save = func(): pass
+	map.size = Vector2(400, 800)
+	root.add_child(map)
+	await _frames(3)
+	var mine: Dictionary = map.dice_spot("")
+	var hers: Dictionary = map.dice_spot("e1")
+	ok("on the map: left of a token attacking to its right, right of one that isn't", int(mine.get("beside", 0)) == -1 and int(hers.get("beside", 0)) == 1, [mine, hers])
+	ok("a token that isn't here: the middle of the map", int(map.dice_spot("zz").get("beside", 9)) == 0)
+	await Hand.came(self, {"who": "Eri", "tid": "e1", "n": 17, "what": "", "look": "metal", "dice": [{"kind": "d20", "n": 11, "throw": 4, "yaw": 0.2}, {"kind": "d8", "n": 2, "throw": 1, "yaw": 0.0}]})
+	var on_map := _trays()
+	ok("her dice there, the same throw, her name, all right of her token", on_map.size() == 1 and on_map[0].dice[0].throw == 4 and on_map[0].get_node_or_null("Tag") != null and on_map[0].at.x > hers.at.x, on_map.size())
+	map.free()
+	_clear()
+	# ---- a death save: the circle after the die ----
+	net.role = ""
+	var down := _hero("down")
+	Play.damage(down, int(load("res://core/engine.gd").compute(down).hitPoints.max))
+	ok("(the hero is down)", Play.death_state(down) == "down", [Play.death_state(down), down.state])
+	var box := {"r": null, "second": null}
+	var before: Dictionary = Play.death_saves(down).duplicate()
+	var go := func(): box.r = await DeathSaves.roll(self, {}, down, false, Callable())
+	go.call()
+	await _frames(2)
+	ok("a death save: the die rolls, no circle filled yet", _trays().size() == 1 and box.r == null and Play.death_saves(down) == before, [box, Play.death_saves(down)])
+	box.second = await DeathSaves.roll(self, {}, down, false, Callable())
+	ok("tapped twice: one save", (box.second as Dictionary).is_empty() and _trays().size() == 1)
+	var d: int = _trays()[0].dice[0].n if _trays().size() else 0
+	await _land()
+	ok("it lands: the save it showed", box.r is Dictionary and int(box.r.get("d", 0)) == d, [box, d])
+	_clear()
+	# ---- the save card ----
+	var ask = load("res://ui/save_ask.gd").new().setup({}, _hero("s"), {"dc": 13, "attack": "Fireball"}, "dex", 1)
+	root.add_child(ask)
+	var got := []
+	ask.done.connect(func(r): got.append(r))
+	ask._mode = 1
+	ask._roll()
+	ask._roll()
+	await _frames(2)
+	ok("the save card's Roll with advantage: two dice, no answer yet, a second tap is nothing", got.is_empty() and _trays().size() == 1 and _trays()[0].dice.size() == 2, [got, _trays().size()])
+	var kept: Array = _trays()[0].dice.filter(func(x): return not x.drop)
+	await _land()
+	ok("…then the one kept", got.size() == 1 and kept.size() == 1 and int(got[0].n) == int(kept[0].n), [got, kept.map(func(x): return x.n)])
+	_clear()
+	# ---- the DM's card ----
+	var state := {"typing": -1, "lines": [["Bite", 12, Color.WHITE]]}
+	var mv := FakeMap.new()
+	root.add_child(mv)
+	var hand := Hand.new()
+	hand.add(6, 3)
+	DmCard._dice(mv, state, hand)
+	await _frames(1)
+	ok("the DM's card: Rolling… while a monster's dice are in the air", state.has("rolling") and state.rolling.rolling() and _trays().size() == 1)
+	await _land()
+	ok("…then it's drawn again with the answer", not state.has("rolling") and mv.drawn == 1, [state.keys(), mv.drawn])
+	_clear()
+	print("dice_hand_check: %d failed" % failed)
+	quit(1 if failed else 0)
+
+class FakeMap extends Control:
+	var t := {}
+	var drawn := 0
+	func _show_token_bar() -> void:
+		drawn += 1
