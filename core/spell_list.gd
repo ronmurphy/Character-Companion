@@ -65,7 +65,7 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 		var arc := 0  # a warlock's Mystic Arcanum: one spell of level 6 at 11, 7 at 13, 8 at 15, 9 at 17
 		if name == "Warlock" and lv >= 11:
 			arc = mini(9, 6 + (lv - 11) / 2)
-		var cmax := int(row.get("cantrips", 0))
+		var cmax := int(row.get("cantrips", 0)) + (1 if y == "2024" and _extra_cantrip(ch, name) else 0)
 		if top == 0 and cmax == 0:
 			continue
 		var kind := "prepares"
@@ -127,6 +127,12 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 			"cantrips": [have_c, cmax], "spells": [have_s, smax] if top > 0 else [0, 0],
 			"what": {"book": "in your book", "knows": "known", "prepares": "prepared"}[kind]})
 	return out
+
+# SRD 5.2, Divine Order and Primal Order: a Thaumaturge knows one more Cleric cantrip, a Magician one more
+# Druid cantrip (by the feature's name: ours says "Divine Order: Thaumaturge", an import maybe just that).
+static func _extra_cantrip(ch: Dictionary, name: String) -> bool:
+	var order := str({"Cleric": "Thaumaturge", "Druid": "Magician"}.get(name, ""))
+	return order != "" and U.ag(ch, "features").any(func(f): return f is Dictionary and (str(f.get("name", "")) == order or str(f.get("name", "")).ends_with(": " + order)))
 
 # Does this spell take one of class `name`'s places: its own (not a subclass's always-prepared one,
 # not one with uses of its own like a warlock's Mystic Arcanum, not an item's).

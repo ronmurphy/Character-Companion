@@ -346,7 +346,7 @@ static func feats(ch: Dictionary, kind: String, to_total: int) -> Array:
 # choice: {die (what the hit die gave), how ("roll" | "own" | "avg" | "max"), text (the roll, said),
 # up: {strength: 2} (the ability scores), feat: {name, text} | {}, why (the scores' source), join (a
 # class the character hasn't got, taken now: ci isn't looked at), skill and tool (the one that class's
-# first level lets you pick; none: the app's pick)}
+# first level lets you pick; none: the app's pick), picks: {style: ["Defense"], …} (core/maker.gd asks)}
 static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 	var join := str(choice.get("join", ""))
 	if join != "":
@@ -370,6 +370,8 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 	if p.joins:
 		_gain(rec, p.gains, choice)
 	rec["res"] = p.res.duplicate(true)
+	if not U.dg(choice, "picks").is_empty():
+		rec["picks"] = choice.picks
 	var sub := str(choice.get("sub", "")).strip_edges()
 	if sub != "":
 		rec["sub_set"] = sub

@@ -26,7 +26,6 @@ const FillIn := preload("res://core/fill_in.gd")
 const FACE := {"Barbarian": "berserker", "Bard": "noble", "Cleric": "priest", "Druid": "druid", "Fighter": "gladiator", "Monk": "acolyte",
 	"Paladin": "knight", "Ranger": "scout", "Rogue": "assassin", "Sorcerer": "mage", "Warlock": "cult-fanatic", "Wizard": "archmage"}
 const AB := ["str", "dex", "con", "int", "wis", "cha"]
-const COST := {8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9}  # SRD 5.2, "Point Cost": 27 to spend
 
 var t: Dictionary
 var c := {"year": "2014", "class": "Barbarian"}
@@ -730,7 +729,7 @@ func _scores_win(mode := "", now := {}, picked := "") -> void:
 		modes.add_child(_chip(m[1], mode == m[0], go.bind(m[0]), 13.5))
 	var spent := 0
 	for a in AB:
-		spent += int(COST.get(int(now[a]), 0))
+		spent += int(Maker.COST.get(int(now[a]), 0))
 	var g := GridContainer.new()
 	g.mouse_filter = Control.MOUSE_FILTER_PASS
 	g.columns = 3
@@ -749,7 +748,7 @@ func _scores_win(mode := "", now := {}, picked := "") -> void:
 					n[a] = int(n[a]) + d
 					var lo := 8 if mode == "points" else 3
 					var hi := 15 if mode == "points" else 18
-					if n[a] < lo or n[a] > hi or (mode == "points" and d > 0 and spent - int(COST[int(now[a])]) + int(COST[n[a]]) > 27):
+					if n[a] < lo or n[a] > hi or (mode == "points" and d > 0 and spent - int(Maker.COST[int(now[a])]) + int(Maker.COST[n[a]]) > 27):
 						return
 					again.call(mode, n))
 				return K.expand(b)

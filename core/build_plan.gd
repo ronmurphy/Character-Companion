@@ -1,0 +1,480 @@
+# A build: a character planned level by level (the user, 2026-12-21: "'i optimized this char for a specific
+# build' type … say, a paladin/monk that is specalized in one thing, and it ends up being a glass cannon").
+# The picture: mockups/shots/app/creator-build-flow.jpg. No screen here, and no build of anyone's: the app
+# ships none. A plan is written by the player, or read from a page they gave (its site named and linked,
+# the picks only), and stays with the character (ch.build) as it levels up.
+#
+# {name, url, site, year, species, species_said, lineage, background, scores: {str: 15, …}, up: {str: 2},
+#  subs: {"Paladin": "Devotion"}, spells: [names], levels: [{class, up: {str: 2}, feat, picks: {style:
+#  ["Defense"], …}, skill, tool}, …]}: levels[0] is character level 1. Whatever isn't said, the app picks.
+#
+#   clean    whatever came in, as a plan the app can use, or why not
+#   walk     the character made and levelled by it: a row for each level
+#   check    what to say about it: allowed? weak? what's only in a book?
+#   choices  for core/maker.gd make
+#   rest     what a character still has to do of its plan (the level-up window)
+extends RefCounted
+
+const U := preload("res://core/util.gd")
+const Rules := preload("res://core/engine.gd")
+const LevelUp := preload("res://core/level_up.gd")
+const Maker := preload("res://core/maker.gd")
+const Multi := preload("res://core/multiclass.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
+
+const POINTS := 27  # SRD 5.2, "Point Cost"
+# Species a build names that the free rules have under another: the nearest one, said as such.
+const NEAR := {"variant human": "Human", "custom lineage": "Human", "drow": "Elf", "duergar": "Dwarf", "deep gnome": "Gnome", "svirfneblin": "Gnome"}
+const SECOND_ATTACK := ["Barbarian", "Fighter", "Monk", "Paladin", "Ranger"]  # at class level 5, both years
+
+# ---------- what came in ----------
+
+# A plan from anything shaped like one (a page read by the wizard, a file, the screen): names as the rules
+# write them, what makes no sense left out. {ok, why, build}.
+static func clean(raw) -> Dictionary:
+	if not (raw is Dictionary) or U.ag(raw, "levels").is_empty():
+		return {"ok": false, "why": "There are no levels in it."}
+	var y := "2024" if str(raw.get("year", "")).contains("2024") else "2014"
+	var b := {"name": _short(raw.get("name"), 60), "url": "", "site": _short(raw.get("site"), 60), "year": y, "species": "", "background": "", "subs": {}, "spells": [], "levels": []}
+	var url := _short(raw.get("url"), 400)
+	if url.begins_with("https://") or url.begins_with("http://"):
+		b.url = url
+		if b.site == "":
+			b.site = url.get_slice("://", 1).get_slice("/", 0).trim_prefix("www.")
+	_species(b, _short(raw.get("species"), 60), _short(raw.get("lineage"), 60))
+	b.background = _short(raw.get("background"), 60)
+	var scores := U.dg(raw, "scores")
+	if Maker.ABILS.all(func(a): return int(U.num(scores.get(a))) >= 3 and int(U.num(scores.get(a))) <= 18):
+		b["scores"] = {}
+		for a in Maker.ABILS:
+			b.scores[a] = int(U.num(scores[a]))
+	var up := _up(raw.get("up"), 3)
+	if up.size():
+		b["up"] = up
+	var subs := {}
+	for k in U.dg(raw, "subs"):
+		subs[_class(y, str(k))] = _short(raw.subs[k], 60)
+	for s in U.ag(raw, "levels").slice(0, 20):
+		var d: Dictionary = s if s is Dictionary else {"class": s}
+		var cn := _class(y, str(d.get("class", "")))
+		if cn == "":
+			return {"ok": false, "why": "%s isn't a class in the free rules, so the app can't make this one. A character with it can come from D&D Beyond." % (_short(d.get("class"), 40) if str(d.get("class", "")) != "" else "A level with no class")}
+		if str(d.get("sub", "")) != "" and str(subs.get(cn, "")) == "":
+			subs[cn] = _short(d.sub, 60)
+		var step := {"class": cn}
+		up = _up(d.get("up"), 2)
+		if up.size():
+			step["up"] = up
+		for k in ["feat", "skill", "tool"]:
+			if _short(d.get(k), 60) != "":
+				step[k] = _short(d.get(k), 60) if k == "feat" else U.slug(_short(d.get(k), 60))
+		var picks := {}
+		for k in Maker.PICKS:
+			var list := U.ag(U.dg(d, "picks"), k).map(func(x): return _pick(y, cn, k, str(x))).filter(func(x): return x != "")
+			if list.size():
+				picks[k] = list.slice(0, 6)
+		if picks.size():
+			step["picks"] = picks
+		b.levels.append(step)
+	for cn in subs:
+		if cn != "" and subs[cn] != "" and b.levels.any(func(s): return s["class"] == cn):
+			var srd: Dictionary = LevelUp.data(y).classes[cn]
+			var known := LevelUp.srd_sub(srd, subs[cn])
+			b.subs[cn] = known if known != "" else subs[cn]
+	for n in U.ag(raw, "spells").slice(0, 80):
+		var e := SrdSpells.find(_short(n, 60), y)
+		var said: String = str(e.name) if not e.is_empty() else _short(n, 60)
+		if said != "" and not said in b.spells:
+			b.spells.append(said)
+	return {"ok": true, "why": "", "build": b}
+
+static func _short(x, n: int) -> String:
+	return str(x).strip_edges().substr(0, n) if x is String or x is StringName else ""
+
+static func _class(y: String, name: String) -> String:
+	for k in Maker.classes(y):
+		if k.to_lower() == name.strip_edges().to_lower():
+			return k
+	return ""
+
+# {"STR": 2} or {"strength": 2} → {str: 2}, `most` in all.
+static func _up(x, most: int) -> Dictionary:
+	var out := {}
+	if x is Dictionary:
+		for k in x:
+			var a := str(k).to_lower().substr(0, 3)
+			var n := clampi(int(U.num(x[k])), 0, mini(2, most))
+			if a in Maker.ABILS and n > 0:
+				out[a] = n
+				most -= n
+	return out
+
+# A pick as the data names it: "defense" → "Defense", "Animal Handling" → "animal-handling".
+static func _pick(y: String, cn: String, key: String, said: String) -> String:
+	said = said.strip_edges().substr(0, 60)
+	if key in ["expertise", "skills"]:
+		return U.slug(said) if Rules.SKILLS.any(func(s): return s[0] == U.slug(said)) else ""
+	var all: Array = {"style": Maker.styles_for(y, cn).keys(), "order": U.dg(Maker.ORDERS, cn).keys(), "invocations": Maker.data(y).get("invocations", {}).keys(),
+		"metamagic": Maker.data(y).get("metamagic", {}).keys()}.get(key, [])
+	for x in all:
+		if str(x).to_lower().replace("’", "'").replace("-", " ") == said.to_lower().replace("’", "'").replace("-", " "):
+			return str(x)
+	return said  # from a book: check says so
+
+static func _species(b: Dictionary, said: String, lineage: String) -> void:
+	if said == "":
+		return
+	var low := said.to_lower()
+	for sp in Maker.species(b.year):
+		var kinds: Array = U.dg(sp, "pick").get("lineage", []).map(func(l): return str(l.name))
+		for k in kinds:  # "Wood Elf", "Infernal Tiefling", or the lineage by itself
+			if low in [k.to_lower(), (k + " " + str(sp.name)).to_lower()]:
+				b.species = str(sp.name)
+				b["lineage"] = k
+				return
+		if low in [str(sp.name).to_lower(), str(sp.get("full", sp.name)).to_lower()]:
+			b.species = str(sp.name)
+			for k in kinds:
+				if k.to_lower() == lineage.to_lower():
+					b["lineage"] = k
+			return
+	b["species_said"] = said
+	b.species = str(NEAR.get(low, ""))
+	if b.species == "":  # "Mountain Dwarf" → Dwarf
+		for sp in Maker.species(b.year):
+			if low.ends_with(" " + str(sp.name).to_lower()):
+				b.species = str(sp.name)
+	if Maker.species(b.year).all(func(sp): return sp.name != b.species):
+		b.species = "Human"
+
+# ---------- in words ----------
+
+static func title(b: Dictionary) -> String:
+	return str(b.name) if str(b.get("name", "")) != "" else classes_text(b)
+
+static func classes_of(b: Dictionary) -> Array:
+	var out := []
+	for s in U.ag(b, "levels"):
+		if not s["class"] in out:
+			out.append(s["class"])
+	return out
+
+static func classes_text(b: Dictionary) -> String:
+	return " / ".join(classes_of(b))
+
+# The class's level at step i (levels[i] is its Monk 2).
+static func class_level(b: Dictionary, i: int) -> int:
+	var cn: String = b.levels[i]["class"]
+	return b.levels.slice(0, i + 1).filter(func(s): return s["class"] == cn).size()
+
+# 2014's names for the place a subclass is chosen at (2024's say "Subclass": core/level_up.gd is_placeholder).
+const SUB_PLACES := ["Primal Path", "Bard College", "Divine Domain", "Druid Circle", "Martial Archetype", "Monastic Tradition", "Sacred Oath", "Ranger Archetype",
+	"Roguish Archetype", "Sorcerous Origin", "Otherworldly Patron", "Arcane Tradition"]
+const PLAIN := {"Unarmored Movement": "faster on foot", "Fast Movement": "faster on foot", "Spellcasting": "spells", "Pact Magic": "spells", "Epic Boon": "an Epic Boon"}
+const QUIET := ["Flexible Casting", "Domain Spells", "Oath Spells", "Thieves' Cant", "Druidic", "Ritual Adept"]  # nothing to look forward to by its name
+
+# What a level brings, a few words for each thing: ["Divine Smite", "Defense"]. step: what's picked for it.
+static func brings(y: String, cn: String, to: int, step := {}) -> Array:
+	var srd: Dictionary = LevelUp.data(y).classes[cn]
+	var at: Dictionary = srd.levels[to]
+	var picks := U.dg(step, "picks")
+	var sub := str(step.get("sub", ""))
+	var own := LevelUp.srd_sub(srd, sub) if sub != "" else (str(srd.get("subclasses", {}).keys()[0]) if srd.get("subclasses", {}).size() else "")
+	var out := []
+	var add := func(s: String) -> void:
+		if s != "" and not s in out:
+			out.append(s)
+	for f in at.get("features", []):
+		var n := str(f.name).get_slice(" (", 0)
+		if n.begins_with("Spellcasting"):
+			n = "Spellcasting"
+		if n == "Ability Score Improvement" or n == "Epic Boon":
+			var up := U.dg(step, "up")
+			var got: Array = ([str(step.feat)] if str(step.get("feat", "")) != "" else []) + up.keys().map(func(a): return "%s +%d" % [str(a).to_upper(), int(up[a])])
+			add.call(", ".join(got) if got.size() else ("Ability scores go up" if n != "Epic Boon" else PLAIN[n]))
+		elif n in SUB_PLACES or n == cn + " Subclass":
+			var first: bool = own != "" and int(srd.subclasses[own].keys().map(func(x): return int(x)).min()) == to
+			if first or own == "" or not n.ends_with("Subclass"):
+				add.call(sub if sub != "" else own)
+			else:
+				for g in srd.subclasses[own].get(str(to), []):
+					add.call(str(g.name))
+		elif LevelUp.is_placeholder(n, cn):
+			if own == "":
+				add.call("more of " + sub)
+			else:
+				for g in srd.subclasses[own].get(str(to), []):
+					add.call(str(g.name))
+		elif n == "Fighting Style":
+			add.call(str(picks.style[0]) if U.ag(picks, "style").size() else "a fighting style")
+		elif n == "Divine Order" or n == "Primal Order":
+			add.call(str(picks.order[0]) if U.ag(picks, "order").size() else n)
+		elif not QUIET.any(func(q): return n.replace("’", "'").begins_with(q)):
+			add.call(str(PLAIN.get(n, n)))
+	for k in ["invocations", "metamagic"]:
+		for x in U.ag(picks, k):
+			add.call(str(x))
+	var top := _top_slot(srd, to)
+	if top > 1 and top > _top_slot(srd, to - 1):
+		add.call("level %d spells" % top)
+	return out if out.size() else ["More hit points"]
+
+static func _top_slot(srd: Dictionary, lv: int) -> int:
+	var row = srd.levels[lv] if lv >= 1 else null
+	var top := 0
+	if row is Dictionary:
+		for j in U.ag(row, "slots").size():
+			if int(row.slots[j]) > 0:
+				top = j + 1
+	return top
+
+# The points these scores cost (SRD 5.2's "Point Cost"), or -1 when one can't be bought (under 8, over 15).
+static func points(scores: Dictionary) -> int:
+	var n := 0
+	for a in Maker.ABILS:
+		if not Maker.COST.has(int(U.num(scores.get(a)))):
+			return -1
+		n += int(Maker.COST[int(U.num(scores.get(a)))])
+	return n
+
+# ---------- made and levelled by it ----------
+
+# What core/maker.gd make takes, to make the character by this plan (level 1; `more` on top: a name, a level).
+static func choices(b: Dictionary, more := {}) -> Dictionary:
+	var first: Dictionary = b.levels[0]
+	var c := {"year": b.year, "class": first["class"], "level": 1, "build": b, "sub": str(U.dg(b, "subs").get(first["class"], "")), "spells": U.ag(b, "spells"), "cantrips": U.ag(b, "spells")}
+	for k in ["species", "lineage", "background", "scores", "up"]:
+		if b.has(k) and (not b[k] is String or b[k] != ""):
+			c[k] = b[k]
+	var picks := U.dg(first, "picks")
+	if U.ag(picks, "style").size():
+		c["style"] = str(picks.style[0])
+	if U.ag(picks, "expertise").size():
+		c["expertise"] = picks.expertise
+	c["picks"] = picks
+	c.merge(more, true)
+	return c
+
+# Every level of it, by making the character and levelling it: [{n, class, to, sub, line, hp, why: [lines the
+# rules say no with], asks: [core/maker.gd asks], asi: "asi" | "boon" | "", open: the choices nobody made}].
+# cache: an Array of the caller's, so a change at one level does only that one and those after it again
+# (a level takes 10 to 20 ms on a laptop).
+static func walk(b: Dictionary, cache := [], more := {}) -> Array:
+	var rows := []
+	var base := choices(b, more)
+	base.erase("build")
+	base.erase("spells")  # neither changes a number here
+	base.erase("cantrips")
+	var key := JSON.stringify([base, b.subs])
+	var ch := {}
+	for i in U.ag(b, "levels").size():
+		var step := Maker.step_of(b, i)
+		key = "%s|%s" % [key.md5_text(), JSON.stringify(step)]
+		if i < cache.size() and cache[i].key == key:
+			ch = cache[i].ch
+			rows.append(cache[i].row)
+			continue
+		cache.resize(i)
+		var row := {"n": i + 1, "class": step["class"], "to": class_level(b, i), "sub": step.sub, "line": "", "hp": 0, "why": [], "asks": [], "asi": "", "open": []}
+		if i == 0:
+			row.asks = Maker.first_asks(base)
+			ch = Maker.make(base)
+		else:
+			ch = ch.duplicate(true)
+			var cn: String = step["class"]
+			var ci := Multi.names(ch).find(cn)
+			var who := ch if ci >= 0 else Multi.joined(ch, cn)
+			var p := LevelUp.plan(who, ci if ci >= 0 else ch.classes.size())
+			row.asi = p.asi
+			var gained := {"mods": []}
+			if p.joins:
+				row.why = Multi.why_not(Multi.scores_of(ch), Multi.names(ch), cn)
+				for k in [["skill", "skills", "A skill from the %s" % cn], ["tool", "tools", "An instrument"]]:
+					if p.gains[k[1]].size():
+						row.asks.append({"key": k[0], "title": k[2], "n": 1, "from": p.gains[k[1]].map(func(x): return {"id": x, "name": U.title(x), "text": ""}), "pick": [p.gains[k[0]]]})
+				gained.mods.append({"type": "proficiency", "subType": str(step.get("skill", p.gains.skill))})
+			row.asks += Maker.asks(who, ci if ci >= 0 else ch.classes.size(), int(p.to), str(step.sub), gained)
+			Maker.level(ch, step, false)
+		row.hp = int(Rules.compute(ch).hitPoints.max)
+		row.line = ", ".join(brings(b.year, step["class"], row.to, step).slice(0, 4))
+		row.open = row.asks.filter(func(a): return picked(step, a).size() < int(a.n)).map(func(a): return a.key)
+		if row.asi != "" and U.dg(step, "up").is_empty() and str(step.get("feat", "")) == "":
+			row.open.append("asi")
+		cache.append({"key": key, "ch": ch, "row": row})
+		rows.append(row)
+	cache.resize(rows.size())
+	return rows
+
+# What a step says for one of its level's choices, those the rules allow there.
+static func picked(step: Dictionary, a: Dictionary) -> Array:
+	if a.key in ["skill", "tool"]:
+		return [str(step[a.key])] if step.has(a.key) and a.from.any(func(e): return e.id == step[a.key]) else []
+	return U.ag(U.dg(step, "picks"), a.key).filter(func(x): return a.from.any(func(e): return e.id == x)).slice(0, int(a.n))
+
+static func set_pick(step: Dictionary, key: String, ids: Array) -> void:
+	if key in ["skill", "tool"]:
+		if ids.is_empty():
+			step.erase(key)
+		else:
+			step[key] = ids[0]
+		return
+	if not (step.get("picks") is Dictionary):
+		step["picks"] = {}
+	step.picks[key] = ids
+
+# ---------- what to say about it ----------
+
+# {rows, points: "27 of 27 points used", lines: [{kind, text}]}. kind: "no" (the rules say no; a DM may still
+# say yes), "ok", "weak" (what a plain character of its class does better), "note", "book" (the free rules
+# don't have it).
+static func check(b: Dictionary, cache := []) -> Dictionary:
+	var rows := walk(b, cache)
+	var lines := []
+	var cls := classes_of(b)
+	var bad := false
+	for r in rows:
+		for w in r.why:
+			bad = true
+			lines.append({"kind": "no", "text": "Not allowed at level %d: %s." % [r.n, w]})
+	if cls.size() > 1 and not bad:
+		lines.append({"kind": "ok", "text": "Allowed: %s." % _needs(cls)})
+	lines += _weak(b, rows)
+	lines += _clashes(b)
+	var bk := from_book(b)
+	if bk.size():
+		lines.append({"kind": "book", "text": "Not in the free rules: %s. The app keeps the names; what they do is in your book." % ", ".join(bk)})
+	var pts := ""
+	if b.has("scores"):
+		var n := points(b.scores)
+		pts = "%d of %d points used" % [n, POINTS] if n >= 0 and n <= POINTS else ("Scores worth %d points, the rules give %d" % [n, POINTS] if n > POINTS else "Rolled scores")
+	return {"rows": rows, "points": pts, "lines": lines}
+
+# "13 or more in STR, CHA, DEX and WIS"
+static func _needs(cls: Array) -> String:
+	var bits := []
+	for cn in cls:
+		for g in Multi.NEEDS[cn]:
+			var s := " or ".join(g.map(func(a): return Rules.SHORT[a]))
+			if not s in bits:
+				bits.append(s)
+	return "%d or more in %s" % [Multi.LEAST, bits[0] if bits.size() == 1 else ", ".join(bits.slice(0, -1)) + " and " + bits[-1]]
+
+static func _caster(y: String, cn: String) -> bool:
+	return str(LevelUp.data(y).classes[cn].get("caster", "")) in ["full", "pact"]
+
+# Who it's measured against: its first class, or the spellcaster it's mostly (a wizard who began as a fighter).
+static func main_class(b: Dictionary) -> String:
+	var n := {}
+	for s in b.levels:
+		n[s["class"]] = int(n.get(s["class"], 0)) + 1
+	for cn in n:
+		if n[cn] * 2 > b.levels.size() and _caster(b.year, cn):
+			return cn
+	return b.levels[0]["class"]
+
+static func _weak(b: Dictionary, rows: Array) -> Array:
+	var out := []
+	var plain := main_class(b)
+	if rows.size() >= 3:
+		for at in ([5, rows.size()] if rows.size() > 5 else [rows.size()]):  # where most games are, then the end
+			var hp: int = rows[at - 1].hp
+			var other := plain_hp(b, plain, at)
+			if hp < 0.85 * other:
+				out.append({"kind": "weak", "text": "Goes down fast: %d HP at level %d. A plain %s has about %d." % [hp, at, plain, other]})
+				break
+	var slow := []
+	var at_level := func(good: Callable) -> int:
+		for r in rows:
+			if good.call(r):
+				return r.n
+		return 0
+	if plain in SECOND_ATTACK and rows.size() >= 5:
+		var at: int = at_level.call(func(r): return r["class"] in SECOND_ATTACK and r.to == 5)
+		if at == 0:
+			slow.append("no second attack by level %d (a plain %s's comes at 5)" % [rows.size(), plain])
+		elif at > 5:
+			slow.append("the second attack at level %d, not 5" % at)
+	if rows.size() >= 5:
+		var at: int = at_level.call(func(r): return r.asi != "")
+		if at == 0:
+			slow.append("no ability score improvement by level %d" % rows.size())
+		elif at > 5:
+			slow.append("the first ability score improvement at level %d, not 4" % at)
+	if slow.size():
+		out.append({"kind": "weak", "text": "Slow to grow: %s." % ", and ".join(slow)})
+	return out
+
+static var _plain := {}
+
+# The hit points of the same species in one class all the way, its scores where the app puts them.
+static func plain_hp(b: Dictionary, cn: String, at: int) -> int:
+	var c := {"year": b.year, "class": cn, "species": b.get("species", ""), "level": 1}
+	if b.has("lineage"):
+		c["lineage"] = b.lineage
+	var k := JSON.stringify([c, at])
+	if not _plain.has(k):
+		var ch := Maker.make(c)
+		for i in at - 1:
+			Maker.level(ch, {}, false)
+		_plain[k] = int(Rules.compute(ch).hitPoints.max)
+	return _plain[k]
+
+# Two classes that get in each other's way, by the rules' words.
+static func _clashes(b: Dictionary) -> Array:
+	var out := []
+	var cls := classes_of(b)
+	if cls.size() < 2:
+		return out
+	var lv := {}
+	for s in b.levels:
+		lv[s["class"]] = int(lv.get(s["class"], 0)) + 1
+	if "Monk" in cls:
+		out.append({"kind": "note", "text": "Martial Arts works with no armor and no shield: leave both off."})
+	if "Barbarian" in cls and cls.any(func(cn): return str(LevelUp.data(b.year).classes[cn].get("caster", "")) != ""):
+		out.append({"kind": "note", "text": "No spells while raging: you can't cast one or concentrate on one."})
+	if lv.keys().filter(func(cn): return cn in SECOND_ATTACK and lv[cn] >= 5).size() > 1:
+		out.append({"kind": "note", "text": "Extra Attack from two classes doesn't add up: it stays two attacks."})
+	return out
+
+# The names in it that the free rules don't have.
+static func from_book(b: Dictionary) -> Array:
+	var y: String = b.year
+	var out := []
+	var add := func(s: String) -> void:
+		if s != "" and not s in out:
+			out.append(s)
+	if b.has("species_said"):
+		add.call("%s (the app uses %s)" % [b.species_said, b.species])
+	if str(b.get("background", "")) != "" and Maker._named(Maker.backgrounds(y), b.background).is_empty():
+		add.call(str(b.background))
+	for cn in U.dg(b, "subs"):
+		if LevelUp.srd_sub(LevelUp.data(y).classes[cn], str(b.subs[cn])) == "":
+			add.call(str(b.subs[cn]))
+	for s in b.levels:
+		if str(s.get("feat", "")) != "" and not LevelUp.data(y).get("feats", []).any(func(f): return str(f.name).to_lower() == str(s.feat).to_lower()):
+			add.call(str(s.feat))
+		for k in [["style", Maker.styles_for(y, s["class"])], ["invocations", Maker.data(y).get("invocations", {})], ["metamagic", Maker.data(y).get("metamagic", {})]]:
+			for x in U.ag(U.dg(s, "picks"), k[0]):
+				if not k[1].has(x):
+					add.call(str(x))
+	for n in U.ag(b, "spells"):
+		if SrdSpells.find(str(n), y).is_empty():
+			add.call(str(n))
+	return out
+
+# ---------- with the character ----------
+
+# The levels of its plan this character hasn't done, in order: [{i, class, to, step, line}]. By each class's
+# own level, so a level of something else in between leaves the plan waiting where it was.
+static func rest(ch: Dictionary) -> Array:
+	var b := U.dg(ch, "build")
+	var have := {}
+	for c in U.ag(ch, "classes"):
+		have[str(c.get("name", "")).to_lower()] = int(U.num(c.get("level")))
+	var out := []
+	for i in U.ag(b, "levels").size():
+		var step := Maker.step_of(b, i)
+		var to := class_level(b, i)
+		if to > int(have.get(str(step["class"]).to_lower(), 0)):
+			out.append({"i": i, "class": step["class"], "to": to, "step": step, "line": ", ".join(brings(str(b.year), step["class"], to, step).slice(0, 4))})
+	return out

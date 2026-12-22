@@ -67,7 +67,8 @@ class Ctx:
 
 	func mval(m: Dictionary) -> float:
 		# prof: the proficiency bonus, whatever it is by now (2024's Alert, core/maker.gd).
-		return U.num(m.get("value")) + (am(m.get("ability")) if m.get("ability") != null else 0) + (pb if U.truthy(m.get("prof")) else 0)
+		var v: float = U.num(m.get("value")) + (am(m.get("ability")) if m.get("ability") != null else 0) + (pb if U.truthy(m.get("prof")) else 0)
+		return maxf(v, U.num(m.least)) if m.has("least") else v  # "(minimum of +1)": 2024's Thaumaturge
 
 	func src(m: Dictionary) -> String:
 		return str(m.get("from") if m.get("from") != null else m.get("source"))

@@ -23,6 +23,8 @@ static func merge(old: Dictionary, new: Dictionary) -> Dictionary:
 	for k in ["maps", "maps_removed"]:
 		if old.get(k) is Array:
 			out[k] = (old[k] as Array).duplicate(true)
+	if old.get("build") is Dictionary:  # the plan it follows (core/build_plan.gd)
+		out["build"] = old.build.duplicate(true)
 	# The rules the player picked in the name menu stay (core/edition.gd); else the new guess.
 	if U.dg(old, "meta").get("rulesSet", false) and out.get("meta") is Dictionary:
 		out.meta["rules"] = str(U.dg(old, "meta").get("rules", "2014"))
