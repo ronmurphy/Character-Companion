@@ -27,6 +27,7 @@ const Play := preload("res://core/play.gd")
 const FillIn := preload("res://core/fill_in.gd")
 const Multi := preload("res://core/multiclass.gd")
 const Book := preload("res://core/my_book.gd")
+const Invoke := preload("res://core/invocations.gd")
 
 const ABILS := ["str", "dex", "con", "int", "wis", "cha"]
 const FILE := "res://data/srd_origins.json"
@@ -276,8 +277,11 @@ static func styles(year: String) -> Dictionary:
 # Protection; a ranger's Archery, Defense, Dueling and Two-Weapon Fighting. SRD 5.2: any for all three).
 const STYLES_2014 := {"Paladin": ["Defense", "Dueling", "Great Weapon Fighting", "Protection"], "Ranger": ["Archery", "Defense", "Dueling", "Two-Weapon Fighting"]}
 
+# 2024's paladin has Blessed Warrior in place of a feat, its ranger Druidic Warrior: two cantrips.
 static func styles_for(year: String, cn: String) -> Dictionary:
 	var all := styles(year)
+	if year == "2024" and data(year).get("warriors", {}).has(cn):
+		all.merge(data(year).warriors[cn])
 	if year == "2024" or not STYLES_2014.has(cn):
 		return all
 	var out := {}
@@ -300,8 +304,9 @@ static func _mod(m: Dictionary, from: String) -> Dictionary:
 		"restriction": m.get("restriction"), "requiresAttunement": false}
 	if m.get("prof", false):
 		out["prof"] = true
-	if m.has("least"):  # "minimum of +1"
-		out["least"] = m.least
+	for k in ["least", "per"]:  # "minimum of +1"; so much for each level of a class
+		if m.has(k):
+			out[k] = m[k]
 	return out
 
 static func _give(ch: Dictionary, type: String, subs: Array, from: String) -> void:
@@ -326,11 +331,13 @@ static func make(choices: Dictionary) -> Dictionary:
 	var ch := _begin(choices)
 	var c: Dictionary = ch.made
 	var cl: Dictionary = classes(c.year)[c["class"]]
-	_grown(ch, {}, 1, 0)
+	# The species' and the feats' spells first, then the class's: a Book of Shadows takes what they left.
+	_species_grown(ch, {}, 1)
 	var feat := _feat(c)
 	for x in [[str(background_of(c).get("feat", "")), str(background_of(c).name)], [feat, species_name(c)]]:
 		if x[0] != "":
 			_origin_feat(ch, x[0], x[1], cl)
+	_class_grown(ch, {}, 0)
 	_first_spells(ch)
 	for lv in range(2, int(c.level) + 1):
 		level(ch, step_of(U.dg(ch, "build"), lv - 1))
@@ -522,7 +529,7 @@ static func _put(ch: Dictionary, rec: Dictionary, what: String, x: Dictionary, s
 	var box := {"modifiers": [], "features": [], "resources": [], "spells": []}
 	match what:
 		"modifiers": box.modifiers.append(_mod(x, source))
-		"features": _feature(box, str(x.name), source, str(x.get("kind", "class")), text)
+		"features": _feature(box, str(x.name), source, str(x.get("kind", "class")), text, {"of": x.of} if x.has("of") else {})
 		"resources": _resource(box, x, source, text)
 		"spells": box.spells.append(x)
 	var e: Dictionary = box[what][0]
@@ -554,6 +561,31 @@ static func _own_spell(ch: Dictionary, s: Dictionary, source: String, ability: S
 		x["castAt"] = int(s.cast_at)
 	_give_spell(ch, rec, x, source)
 
+# What an invocation or a pact brings beside its words (core/invocations.gd). Its spell is a row of its own
+# (`apart`), also beside the same spell known another way: that one costs a slot, and isn't only for you.
+static func _invoked(ch: Dictionary, rec: Dictionary, id: String, of: String) -> void:
+	var y := _year(ch)
+	var b := Invoke.brings(y, id, of)
+	for m in U.ag(b, "mods"):
+		_put(ch, rec, "modifiers", m, id)
+	if b.has("uses"):
+		_put(ch, rec, "resources", b.uses, id, str(data(y).invocations.get(id, "")))
+	if not b.has("spell"):
+		return
+	var e := SrdSpells.find(str(b.spell[0]), y)
+	var how := str(b.spell[1])
+	var more: Dictionary = b.spell[2]
+	var x := _class_spell(e, "Warlock")
+	x.merge({"source": id, "apart": true, "usesSlot": how in ["slot", "known"], "description": "%s: %s\n\n%s" % [id, Invoke.how(b.spell), str(e.get("description", ""))]}, true)
+	if how in ["slot", "once"]:
+		x.uses = {"max": 1, "used": 0, "reset": "long"}
+		x.uses["with" if how == "slot" else "only"] = "pact" if how == "slot" else true  # core/play.gd
+	if more.get("self", false):
+		x.range = {"aoeType": null, "aoeValue": null, "feet": 0, "origin": "Self"}
+	if more.has("time"):
+		x.castingTime = more.time
+	_put(ch, rec, "spells", x, id)
+
 static func _best_of(ch: Dictionary, of: Array) -> String:
 	var ab: Dictionary = Rules.compute(ch).abilities
 	var best: String = of[0]
@@ -562,16 +594,16 @@ static func _best_of(ch: Dictionary, of: Array) -> String:
 			best = a
 	return best
 
-static func _origin_feat(ch: Dictionary, name: String, source: String, cl: Dictionary) -> void:
-	var y := str(ch.meta.rules)
+static func _origin_feat(ch: Dictionary, name: String, source: String, cl: Dictionary, rec := {}) -> void:
+	var y := _year(ch)
 	var plain := name.get_slice(" (", 0)
 	var known := feat_of(y, plain)
 	if known.is_empty() or known.get("book", false):
 		feat_on(ch, name, source)
 		return
-	_feature(ch, name, source, "feat", str(known.text))
+	_put(ch, rec, "features", {"name": name, "kind": "feat"}, source, str(known.text))
 	if plain == "Alert":
-		ch.modifiers.append(_mod({"type": "bonus", "subType": "initiative", "prof": true}, "Alert"))
+		_put(ch, rec, "modifiers", {"type": "bonus", "subType": "initiative", "prof": true}, "Alert")
 	if plain != "Magic Initiate":
 		return
 	var list := name.get_slice("(", 1).trim_suffix(")")
@@ -584,11 +616,11 @@ static func _origin_feat(ch: Dictionary, name: String, source: String, cl: Dicti
 	var n := 0
 	for s in from.cantrips + ["Mending", "Message", "Resistance"]:
 		if n < 2 and not mine.has(s) and not ch.spells.any(func(x): return x.name == s) and list in SrdSpells.find(s, y).get("classes", []):
-			_own_spell(ch, {"name": s, "level": 1}, name, ab)
+			_own_spell(ch, {"name": s, "level": 1}, name, ab, rec)
 			n += 1
 	for s in from.spells:
 		if not mine.has(s) and int(SrdSpells.find(s, y).get("level", 0)) == 1:
-			_own_spell(ch, {"name": s, "once": true, "slots": true}, name, ab)
+			_own_spell(ch, {"name": s, "once": true, "slots": true}, name, ab, rec)
 			break
 
 # ---------- gear ----------
@@ -760,8 +792,12 @@ static func _class_grown(ch: Dictionary, rec: Dictionary, ci: int) -> void:
 			if str(old.get("reset", "")) != str(x.reset):
 				old.reset = x.reset  # Font of Inspiration: back on a short rest too
 	# Choices inside the features: the player's (or their build's), else the app's.
-	for a in asks(ch, ci, lv, sub, rec):
-		_choose(ch, rec, a, _picked(c, rec, a))
+	var all := asks(ch, ci, lv, sub, rec)
+	var got := {}
+	for a in all:
+		got[a.key] = _picked(c, rec, a)
+	for a in all:
+		_choose(ch, rec, a, got[a.key], got)
 	_class_spells(ch, rec, y, cn, lv)
 	# A warlock's Mystic Arcanum: one spell of level 6 at 11, 7 at 13, 8 at 15, 9 at 17, once a long rest
 	# with no slot, theirs to change on the Spells tab (as core/spell_list.gd adds one).
@@ -783,11 +819,15 @@ const ORDERS := {
 	"Druid": {"Warden": "Trained for battle, you gain proficiency with Martial weapons and training with Medium armor.",
 		"Magician": "You know one extra cantrip from the Druid spell list. In addition, your mystical connection to nature gives you a bonus to your Intelligence (Arcana or Nature) checks. The bonus equals your Wisdom modifier (minimum bonus of +1)."}}
 const ORDER_NAME := {"Cleric": "Divine Order", "Druid": "Primal Order"}
-const PICKS := ["expertise", "style", "order", "invocations", "metamagic", "skills"]  # the keys there are
+# The keys there are. The second line's follow another's pick: a pact's or a style's spells, the cantrip an
+# invocation is for, a feat.
+const PICKS := ["expertise", "style", "order", "pact", "invocations", "metamagic", "skills",
+	"tome", "tome_rituals", "warrior", "for_agonizing", "for_spear", "for_repelling", "lessons", "lesson_skills"]
 
 # What classes[ci]'s level `to` lets the player choose: [{key, title, n, from: [{id, name, text}], pick: the
 # app's own}]. ch: before that level's numbers are on (the class may be at level 0, core/multiclass.gd
-# joined). sub: the subclass chosen with it. rec: what the level has brought already (a skill to double).
+# joined). sub: the subclass chosen with it. rec: what the level has brought already (a skill to double), and
+# its `picks` so far: some choices are inside another's pick.
 static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Array:
 	var y := _year(ch)
 	var cn := LevelUp._srd_name(ch, str(ch.classes[ci].name))
@@ -799,7 +839,7 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 	var out := []
 	var ask := func(key: String, title: String, n: int, from: Array, pick: Array) -> void:
 		var ids: Array = from.map(func(e): return e.id)
-		out.append({"key": key, "title": title, "n": mini(n, from.size()), "from": from, "pick": pick.filter(func(x): return x in ids).slice(0, n)})
+		out.append({"key": key, "title": title, "n": mini(n, from.size()), "from": from, "pick": pick.filter(func(x): return x in ids).slice(0, n), "cn": cn})
 	var mods := U.ag(ch, "modifiers") + U.ag(rec, "mods")
 	var subs := func(type: String) -> Array: return mods.filter(func(m): return m.type == type).map(func(m): return m.subType)
 	var skills := func(good: Callable) -> Array: return Rules.SKILLS.filter(func(s): return good.call(s[0])).map(func(s): return {"id": s[0], "name": s[2], "text": ""})
@@ -819,24 +859,101 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 		ask.call("style", "Another fighting style" if second else "Your fighting style", 1, free.map(func(k): return {"id": k, "name": k, "text": str(all[k])}), [_second_style(ch, cn) if second else _style_pick(ch, cn)])
 	if y == "2024" and to == 1 and ORDERS.has(cn):
 		ask.call("order", "Your %s" % str(ORDER_NAME[cn]).to_lower(), 1, ORDERS[cn].keys().map(func(k): return {"id": k, "name": k, "text": ORDERS[cn][k]}), ORDERS[cn].keys())
+	if y == "2014" and cn == "Warlock" and to == 3:
+		ask.call("pact", "Your pact boon", 1, _listed(data(y).pacts, data(y).pacts.keys()), data(y).pacts.keys())
 	for o in [["Warlock", "invocations", "Eldritch invocations"], ["Sorcerer", "metamagic", "Metamagic options"]]:
 		if cn != o[0]:
 			continue
 		var by: int = metamagic_by(y, to) if cn == "Sorcerer" else str(LevelUp.data(y).classes.Warlock.levels[to].get("extra", {}).get("Eldritch Invocations", 0)).to_int()
 		var all: Dictionary = data(y)[o[1]]
-		var have := all.keys().filter(func(k): return ch.features.any(func(f): return f.name == k))
-		var free := all.keys().filter(func(k): return not k in have and _may_take(str(all[k]), to))
-		if by > have.size() and free.size():
-			ask.call(o[1], o[2], by - have.size(), free.map(func(k): return {"id": k, "name": k, "text": str(all[k])}), free)
+		var n: int = by - ch.features.filter(func(f): return all.has(str(f.name).get_slice(" (", 0))).size()
+		var beside: Array = U.ag(U.dg(U.dg(ch, "made") if rec.is_empty() else rec, "picks"), o[1])
+		var free := all.keys().filter(func(k): return _may_take(ch, y, k, str(all[k]), to, beside))
+		if n > 0 and free.size():
+			ask.call(o[1], o[2], n, _listed(all, free), free.filter(func(k): return not _has_option(ch, k)))
 	if cn == "Bard" and sub.contains("Lore") and to == 3:
 		var had: Array = subs.call("proficiency")
 		ask.call("skills", "Three more skills", 3, skills.call(func(s): return not s in had), _pick_skills(GOOD_SKILLS, 3, [], cl.skills.best, had))
+	_inside(ch, y, cn, rec, out, ask)
 	return out.filter(func(a): return int(a.n) > 0)
 
-# "Prerequisite: Level 5+ Warlock": the class level an option asks for.
-static func _may_take(text: String, lv: int) -> bool:
-	var need := RegEx.create_from_string("^Prerequisite: Level (\\d+)\\+").search(text)
-	return need == null or lv >= need.get_string(1).to_int()
+static func _listed(all: Dictionary, names: Array) -> Array:
+	var by_name := names.duplicate()
+	by_name.sort()
+	return by_name.map(func(k): return {"id": k, "name": k, "text": str(all[k])})
+
+# An option of the sheet's by its name: "Agonizing Blast" is there as "Agonizing Blast (Chill Touch)" too.
+static func _has_option(ch: Dictionary, id: String) -> bool:
+	return U.ag(ch, "features").any(func(f): return str(f.name) == id or str(f.name).begins_with(id + " ("))
+
+# Whether an option can be learned at this level of its class: not one there already (2024's repeatable ones
+# again, for something else), and what it asks for is on the sheet, or picked beside it.
+static func _may_take(ch: Dictionary, y: String, id: String, text: String, lv: int, beside: Array) -> bool:
+	var need := Invoke.needs(text)
+	if lv < int(need.level) or not need.after.all(func(n): return _has_option(ch, n) or n in beside):
+		return false
+	var there := _has_option(ch, id)
+	if there and not Invoke.again(y, id):
+		return false
+	if need.cantrip == "" or (not there and _cantrips(ch, "").is_empty()):  # a plan's levels have no spells on
+		return true
+	return _for_cantrips(ch, y, id).size() > 0
+
+# The cantrips of the warlock's: all, or the ones that deal damage ("damage"), by an attack roll ("attack").
+static func _cantrips(ch: Dictionary, kind: String) -> Array:
+	return U.ag(ch, "spells").filter(func(x): return x.get("source") == "Warlock" and int(U.num(x.get("level"))) == 0 and (kind == "" or x.get("damage") is Dictionary) and (kind != "attack" or x.get("attack") != null))
+
+# The ones an invocation can be for, without those it's for already. 2014's are for Eldritch Blast.
+static func _for_cantrips(ch: Dictionary, y: String, id: String) -> Array:
+	var out := _cantrips(ch, "attack" if id == "Repelling Blast" else "damage")
+	if id == "Eldritch Spear":
+		out = out.filter(func(x): return U.num(U.dg(x, "range").get("feet")) >= 10)
+	var names: Array = out.map(func(x): return str(x.name)).filter(func(n): return (y == "2024" or n == "Eldritch Blast") and not ch.features.any(func(f): return str(f.name).get_slice(" (", 0) == id and f.get("of", "") == n))
+	# Eldritch Blast first, then the warlock list's, then a Book of Shadows' from another class.
+	var rank := func(n: String) -> int: return 0 if n == "Eldritch Blast" else (1 if "Warlock" in SrdSpells.find(n, y).get("classes", []) else 2)
+	names.sort_custom(func(a, b): return rank.call(a) < rank.call(b) or (rank.call(a) == rank.call(b) and a < b))
+	return names
+
+# The choices inside what's picked above (or inside the app's pick, until the player has one).
+static func _inside(ch: Dictionary, y: String, cn: String, rec: Dictionary, out: Array, ask: Callable) -> void:
+	var c := U.dg(ch, "made")
+	var on := []
+	for a in out:
+		if a.key in ["style", "pact", "invocations"]:
+			on += _picked(c, rec, a)
+	var there := (U.ag(ch, "spells") + U.ag(rec, "spells")).map(func(x): return str(x.name))
+	var spells := func(lv: int, list: String, ritual: bool) -> Array:
+		var es: Array = SrdSpells.data().get(y, {}).values().filter(func(e): return int(e.get("level", 0)) == lv and (list == "" or list in e.get("classes", [])) and (not ritual or e.get("ritual", false)) and not str(e.name) in there)
+		es.sort_custom(func(a, b): return str(a.name) < str(b.name))
+		return es.map(func(e): return {"id": str(e.name), "name": str(e.name), "text": "%s. %s" % [", ".join(e.get("classes", [])), _start(str(e.get("description", "")))]})
+	if "Pact of the Tome" in on:
+		var mine: Array = U.ag(c, "cantrips").filter(func(n): return not "Warlock" in SrdSpells.find(str(n), y).get("classes", []))
+		ask.call("tome", "Your Book of Shadows: three cantrips of any class", 3, spells.call(0, "", false), mine + ["Guidance", "Light", "Shocking Grasp", "Message", "Acid Splash", "Mending", "Fire Bolt"])
+	if ("Pact of the Tome" in on and y == "2024") or "Book of Ancient Secrets" in on:
+		ask.call("tome_rituals", "Your Book of Shadows: two rituals of any class", 2, spells.call(1, "", true), ["Find Familiar", "Detect Magic", "Comprehend Languages", "Identify"])
+	for w in [["Blessed Warrior", "Cleric", "Sacred Flame"], ["Druidic Warrior", "Druid", "Starry Wisp"]]:
+		if w[0] in on:
+			ask.call("warrior", "%s: two %s cantrips" % [w[0], w[1]], 2, spells.call(0, w[1], false), ["Guidance", w[2]])
+	for id in Invoke.FOR_A_CANTRIP:
+		var names := _for_cantrips(ch, y, id) if id in on else []
+		if names.size() > 1:
+			ask.call(Invoke.FOR_A_CANTRIP[id], id + ": for which cantrip?", 1, names.map(func(n): return {"id": n, "name": n, "text": ""}), names)
+	if "Lessons of the First Ones" in on:
+		var feats := []
+		for f in LevelUp.data(y).get("feats", []):
+			if str(f.get("type", "")) == "origin":
+				for n in (["Magic Initiate (Cleric)", "Magic Initiate (Druid)", "Magic Initiate (Wizard)"] if f.name == "Magic Initiate" else [str(f.name)]):
+					if not ch.features.any(func(g): return g.name == n and (n != "Skilled" or g.get("source") == "Lessons of the First Ones")):
+						feats.append({"id": n, "name": n, "text": str(f.text)})
+		ask.call("lessons", "Lessons of the First Ones: an origin feat", 1, feats, ["Alert", "Skilled", "Savage Attacker"])
+		if "Skilled" in _picked(c, rec, out[-1]):
+			var had: Array = (U.ag(ch, "modifiers") + U.ag(rec, "mods")).filter(func(m): return m.type == "proficiency").map(func(m): return m.subType)
+			ask.call("lesson_skills", "Skilled: three skills", 3, Rules.SKILLS.filter(func(s): return not s[0] in had).map(func(s): return {"id": s[0], "name": s[2], "text": ""}), _pick_skills(GOOD_SKILLS, 3, [], classes(y)[cn].skills.best, had))
+
+# A spell's first words, for a list to pick from.
+static func _start(text: String) -> String:
+	var s := FillIn.plain_text(text).replace("\n", " ")
+	return s if s.length() <= 220 else s.substr(0, 220).rstrip(" ,.;:") + "…"
 
 static func _has_style(ch: Dictionary, name: String) -> bool:
 	return U.ag(ch, "features").any(func(f): return f.name == name and f.get("source") == "Fighting Style")
@@ -851,7 +968,8 @@ static func _picked(c: Dictionary, rec: Dictionary, a: Dictionary) -> Array:
 			out.append(x)
 	return out
 
-static func _choose(ch: Dictionary, rec: Dictionary, a: Dictionary, ids: Array) -> void:
+# got: every choice of this level's, {key: ids} (an invocation's cantrip is one of its own).
+static func _choose(ch: Dictionary, rec: Dictionary, a: Dictionary, ids: Array, got := {}) -> void:
 	for id in ids:
 		var text := ""
 		for e in a.from:
@@ -863,7 +981,7 @@ static func _choose(ch: Dictionary, rec: Dictionary, a: Dictionary, ids: Array) 
 			"skills":
 				_put(ch, rec, "modifiers", {"type": "proficiency", "subType": id}, "Bonus Proficiencies")
 			"style":
-				_style(ch, rec, id)
+				_style(ch, rec, id, text)
 			"order":
 				var cn: String = "Cleric" if ORDERS.Cleric.has(id) else "Druid"
 				_put(ch, rec, "features", {"name": "%s: %s" % [ORDER_NAME[cn], id]}, "%s 1" % cn, text)
@@ -871,12 +989,37 @@ static func _choose(ch: Dictionary, rec: Dictionary, a: Dictionary, ids: Array) 
 					_put(ch, rec, "modifiers", {"type": "proficiency", "subType": s}, id)
 				for s in {"Thaumaturge": ["arcana", "religion"], "Magician": ["arcana", "nature"]}.get(id, []):
 					_put(ch, rec, "modifiers", {"type": "bonus", "subType": s, "value": 0, "ability": "wis", "least": 1}, id)
-			"invocations", "metamagic":
-				_put(ch, rec, "features", {"name": id, "kind": "option"}, "Metamagic" if a.key == "metamagic" else "Eldritch Invocations", text)
-				if id == "Agonizing Blast":
-					_put(ch, rec, "modifiers", {"type": "eldritch-blast", "subType": "bonus-damage", "ability": "cha"}, id)
-				elif id == "Devil's Sight":
-					_put(ch, rec, "modifiers", {"type": "set-base", "subType": "darkvision", "value": 120}, id)
+			"metamagic":
+				_put(ch, rec, "features", {"name": id, "kind": "option"}, "Metamagic", text)
+			"pact":
+				_put(ch, rec, "features", {"name": id, "kind": "option"}, "Pact Boon", text)
+				_invoked(ch, rec, id, "")
+			"invocations":
+				var of := ""
+				if Invoke.FOR_A_CANTRIP.has(id):
+					var can := _for_cantrips(ch, _year(ch), id)
+					of = str((U.ag(got, Invoke.FOR_A_CANTRIP[id]) + can + ["Eldritch Blast"])[0])
+				var f := {"name": id, "kind": "option"}
+				if of != "":
+					f["of"] = of
+				if _has_option(ch, id):  # learned again, for something else
+					f.name = "%s (%s)" % [id, of if of != "" else str((U.ag(got, "lessons") + ["again"])[0])]
+				_put(ch, rec, "features", f, "Eldritch Invocations", text if of == "" or _year(ch) == "2014" else "For %s.\n%s" % [of, text])
+				_invoked(ch, rec, id, of)
+			"tome", "warrior":
+				_sub_spell(ch, rec, id, a.cn)
+			"tome_rituals":
+				if _year(ch) == "2024":
+					_sub_spell(ch, rec, id, a.cn)
+				else:  # Book of Ancient Secrets: "You can't cast the spells except as rituals"
+					var x := _class_spell(SrdSpells.find(id, "2014"), a.cn)
+					x.merge({"source": "Book of Ancient Secrets", "apart": true, "usesSlot": false, "castingTime": str(x.castingTime) + " + 10 minutes",
+						"description": "Book of Ancient Secrets: only as a ritual, so it takes 10 minutes longer and no slot.\n\n" + str(x.get("description", ""))}, true)
+					_put(ch, rec, "spells", x, "Book of Ancient Secrets")
+			"lessons":
+				_origin_feat(ch, id, "Lessons of the First Ones", classes(_year(ch))[a.cn], rec)
+			"lesson_skills":
+				_put(ch, rec, "modifiers", {"type": "proficiency", "subType": id}, "Lessons of the First Ones")
 
 # A class's uses as this character's counters. Channel Divinity from two classes: 2014, one counter,
 # the larger number ("getting the feature again doesn't give you an additional use of it", SRD 5.1);
@@ -917,18 +1060,23 @@ static func _sub_spell(ch: Dictionary, rec: Dictionary, name: String, cn: String
 	var e := SrdSpells.find(name, _year(ch))
 	if e.is_empty():
 		return
+	var x := _class_spell(e, cn)
+	x.merge(more, true)
+	_give_spell(ch, rec, x, cn)
+
+# A spell of the free rules as a class's own on a sheet, always ready.
+static func _class_spell(e: Dictionary, cn: String) -> Dictionary:
 	var x := e.duplicate(true)
 	x.erase("classes")
 	x.erase("edition")
 	x.merge({"source": cn, "ability": str(SpellList.ABILITY.get(cn, "wis")), "alwaysPrepared": true, "prepared": true, "usesSlot": int(e.get("level", 0)) > 0, "uses": null}, true)
-	x.merge(more, true)
-	_give_spell(ch, rec, x, cn)
+	return x
 
 # A spell that's always ready from now on. One the class had picked already is that spell, made ready
 # (its place is free again), not a second row; `readyBy` is the level-up it came with (shrink).
 static func _give_spell(ch: Dictionary, rec: Dictionary, x: Dictionary, source: String) -> void:
 	for old in ch.spells:
-		if old.name == x.name:
+		if old.name == x.name and not old.get("apart", false):
 			if not old.get("alwaysPrepared", false):
 				old["readyBy"] = {"id": str(rec.get("id", "")), "prepared": old.get("prepared", false), "from": source}
 				old["alwaysPrepared"] = true
@@ -937,8 +1085,8 @@ static func _give_spell(ch: Dictionary, rec: Dictionary, x: Dictionary, source: 
 			return
 	_put(ch, rec, "spells", x, source)
 
-static func _style(ch: Dictionary, rec: Dictionary, name: String) -> void:
-	_put(ch, rec, "features", {"name": name, "kind": "option"}, "Fighting Style", str(styles(_year(ch)).get(name, "")))
+static func _style(ch: Dictionary, rec: Dictionary, name: String, text: String) -> void:
+	_put(ch, rec, "features", {"name": name, "kind": "option"}, "Fighting Style", text)
 	if name == "Archery":
 		_put(ch, rec, "modifiers", {"type": "bonus", "subType": "ranged-weapon-attacks", "value": 2}, "Archery")
 	elif name == "Defense":

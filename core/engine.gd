@@ -116,6 +116,15 @@ static func _shape_year(ch: Dictionary, shp: Dictionary) -> String:
 	var y := str(shp.get("rules", ""))
 	return y if y in Edition.EDITIONS else Edition.of(ch)
 
+# "30 feet for each warlock level" (2024's Eldritch Spear): the levels of the class a bonus counts by, or 1.
+static func _levels_of(ch: Dictionary, m: Dictionary) -> int:
+	if not m.has("per"):
+		return 1
+	for c in U.ag(ch, "classes"):
+		if str(c.get("name", "")) == str(m.per):
+			return int(U.num(c.get("level")))
+	return 0
+
 static func total(parts: Array) -> float:
 	var s := 0.0
 	for p in parts:
@@ -490,7 +499,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 				"text": str(dice) + (U.signed(bonus) if bonus != 0 else "") + " " + U.title(s.damage.get("type"))}
 		var range_bonus := 0.0
 		for m in x.find(U.slug(s.name), "bonus-range"):
-			range_bonus += U.num(m.get("value"))
+			range_bonus += U.num(m.get("value")) * _levels_of(ch, m)
 		var rng = null
 		if s.get("range") is Dictionary:
 			rng = s.range.duplicate()

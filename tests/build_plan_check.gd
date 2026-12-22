@@ -178,7 +178,7 @@ func _initialize() -> void:
 	Maker.level(sor, {"class": "Sorcerer", "picks": {"metamagic": ["Twinned Spell"]}})
 	ok("Metamagic: Twinned as picked, one more by the app", _has(sor, "Twinned Spell") and sor.features.filter(func(f): return f.source == "Metamagic").size() == 2, sor.features.map(func(f): return f.name))
 	var lock := Maker.first_asks({"year": "2024", "class": "Warlock"})
-	ok("2024 warlock 1: one invocation, none that asks for level 2", lock.size() == 1 and lock[0].n == 1 and lock[0].from.map(func(e): return e.id) == ["Eldritch Mind", "Armor of Shadows"], lock)
+	ok("2024 warlock 1: one invocation, none that asks for level 2", lock[0].n == 1 and lock[0].from.map(func(e): return e.id) == ["Armor of Shadows", "Eldritch Mind", "Pact of the Blade", "Pact of the Chain", "Pact of the Tome"], lock)
 
 	# --- 2024's orders (SRD 5.2, Divine Order and Primal Order)
 	for w in [["Cleric", "Thaumaturge", "Protector", ["arcana", "religion"], "heavy-armor"], ["Druid", "Magician", "Warden", ["arcana", "nature"], "medium-armor"]]:

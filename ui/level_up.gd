@@ -476,7 +476,7 @@ func _open_plan() -> void:
 func _asks(p: Dictionary) -> Array:
 	if not (ch.get("made") is Dictionary or p.joins or U.ag(ch, "classes")[int(st.ci)].get("joined", false)):
 		return []
-	var gained := {"mods": [{"type": "proficiency", "subType": str(st.skill)}] if p.joins and str(st.skill) != "" else []}
+	var gained := {"mods": [{"type": "proficiency", "subType": str(st.skill)}] if p.joins and str(st.skill) != "" else [], "picks": st.picks}
 	return Maker.asks(_who(), _ci(), int(p.to), "" if str(st.sub) in ["", "other"] else str(st.sub), gained)
 
 # One of them: the app's pick lit until the player taps another (as many as the rules give; the oldest lets

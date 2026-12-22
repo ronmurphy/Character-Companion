@@ -559,25 +559,46 @@ def sub_spells(year):
     return out
 
 
-# The choices inside a class feature that the maker picks from (core/maker.gd), in the order it takes them:
-# the texts, by year. As many as a level 20 character has (8 invocations in 2014, 10 in 2024; 4 and 6
-# Metamagic options), none that asks for a pact the maker doesn't choose.
-INVOCATIONS = {"2014": [("Agonizing Blast", " Armor of Shadows "), ("Devil's Sight", " Dreadful Word "), ("Beast Speech", " Beguiling Influence "), ("Armor of Shadows", " Ascendant Step "),
-                        ("Repelling Blast", " Sculptor of Flesh "), ("Mask of Many Faces", " Master of Myriad Forms "), ("Eldritch Sight", " Eldritch Spear "), ("Misty Visions", " One with Shadows ")],
-               "2024": [("Eldritch Mind", " Eldritch Smite "), ("Agonizing Blast", " Armor of Shadows "), ("Devil's Sight", " Devouring Blade "), ("Armor of Shadows", " Ascendant Step "),
-                        ("Repelling Blast", " Thirsting Blade "), ("One with Shadows", " Otherworldly Leap "), ("Mask of Many Faces", " Master of Myriad Forms "), ("Fiendish Vigor", " Gaze of Two Minds "),
-                        ("Misty Visions", " One with Shadows "), ("Ascendant Step", " Devil’s Sight ")]}
-DEVIL_14 = "You can see normally in darkness, both magical and nonmagical, to a distance of 120 feet."
-METAMAGIC = {"2014": [("Quickened Spell", " Subtle Spell "), ("Empowered Spell", " Extended Spell "), ("Twinned Spell", " Ability Score Improvement "), ("Heightened Spell", " Quickened Spell ")],
-             "2024": [("Quickened Spell", " Seeking Spell "), ("Empowered Spell", " Extended Spell "), ("Heightened Spell", " Quickened Spell "), ("Twinned Spell", " Sorcerer Spell List "),
-                      ("Extended Spell", " Heightened Spell "), ("Careful Spell", " Distant Spell ")]}
+# The choices inside a class feature that the maker picks from (core/maker.gd): every one the SRD has, in
+# the order the app takes them when the player doesn't pick (the ones it wouldn't take come last, by name).
+INVOCATIONS = {"2014": ["Agonizing Blast", "Devil's Sight", "Beast Speech", "Armor of Shadows", "Repelling Blast", "Mask of Many Faces", "Eldritch Sight", "Misty Visions",
+                        "Ascendant Step", "Beguiling Influence", "Bewitching Whispers", "Book of Ancient Secrets", "Chains of Carceri", "Dreadful Word", "Eldritch Spear", "Eyes of the Rune Keeper",
+                        "Fiendish Vigor", "Gaze of Two Minds", "Lifedrinker", "Master of Myriad Forms", "Minions of Chaos", "Mire the Mind", "One with Shadows", "Otherworldly Leap", "Sculptor of Flesh",
+                        "Sign of Ill Omen", "Thief of Five Fates", "Thirsting Blade", "Visions of Distant Realms", "Voice of the Chain Master", "Whispers of the Grave", "Witch Sight"],
+               "2024": ["Pact of the Tome", "Agonizing Blast", "Eldritch Mind", "Devil's Sight", "Repelling Blast", "Armor of Shadows", "One with Shadows", "Mask of Many Faces", "Fiendish Vigor", "Misty Visions",
+                        "Ascendant Step", "Devouring Blade", "Eldritch Smite", "Eldritch Spear", "Gaze of Two Minds", "Gift of the Depths", "Gift of the Protectors", "Investment of the Chain Master",
+                        "Lessons of the First Ones", "Lifedrinker", "Master of Myriad Forms", "Otherworldly Leap", "Pact of the Blade", "Pact of the Chain", "Thirsting Blade", "Visions of Distant Realms",
+                        "Whispers of the Grave", "Witch Sight"]}
+# The page of SRD 5.1 with these has two columns whose lines come mixed: (what it asks for, its words).
+MIXED_14 = {"Devil's Sight": ("", "You can see normally in darkness, both magical and nonmagical, to a distance of 120 feet."),
+            "Master of Myriad Forms": ("15th level", "You can cast alter self at will, without expending a spell slot."),
+            "Dreadful Word": ("7th level", "You can cast confusion once using a warlock spell slot. You can’t do so again until you finish a long rest."),
+            "Minions of Chaos": ("9th level", "You can cast conjure elemental once using a warlock spell slot. You can’t do so again until you finish a long rest."),
+            "One with Shadows": ("5th level", "When you are in an area of dim light or darkness, you can use your action to become invisible until you move or take an action or a reaction."),
+            "Fiendish Vigor": ("", "You can cast false life on yourself at will as a 1st-level spell, without expending a spell slot or material components."),
+            "Gaze of Two Minds": ("", "You can use your action to touch a willing humanoid and perceive through its senses until the end of your next turn. As long as the creature is on the same plane of existence as you, "
+                                  "you can use your action on subsequent turns to maintain this connection, extending the duration until the end of your next turn. While perceiving through the other creature’s senses, "
+                                  "you benefit from any special senses possessed by that creature, and you are blinded and deafened to your own surroundings."),
+            "Otherworldly Leap": ("9th level", "You can cast jump on yourself at will, without expending a spell slot or material components.")}
+PACTS_14 = ["Pact of the Tome", "Pact of the Chain", "Pact of the Blade"]
+METAMAGIC = {"2014": ["Quickened Spell", "Empowered Spell", "Twinned Spell", "Heightened Spell", "Careful Spell", "Distant Spell", "Extended Spell", "Subtle Spell"],
+             "2024": ["Quickened Spell", "Empowered Spell", "Heightened Spell", "Twinned Spell", "Extended Spell", "Careful Spell", "Distant Spell", "Seeking Spell", "Subtle Spell", "Transmuted Spell"]}
+# 2024's page with these has two columns whose lines come mixed.
+MIXED_24 = {"Quickened Spell": ("2 Sorcery Points", "When you cast a spell that has a casting time of an action, you can spend 2 Sorcery Points to change the casting time to a Bonus Action for this casting. "
+                                "You can’t modify a spell in this way if you’ve already cast a level 1+ spell on the current turn, nor can you cast a level 1+ spell on this turn after modifying a spell in this way."),
+            "Subtle Spell": ("1 Sorcery Point", "When you cast a spell, you can spend 1 Sorcery Point to cast it without any Verbal, Somatic, or Material components, except Material components that are consumed by the "
+                             "spell or that have a cost specified in the spell."),
+            "Seeking Spell": ("1 Sorcery Point", "If you make an attack roll for a spell and miss, you can spend 1 Sorcery Point to reroll the d20, and you must use the new roll. "
+                              "You can use Seeking Spell even if you’ve already used a different Metamagic option during the casting of the spell.")}
+# 2024's paladin and ranger may take this in place of a Fighting Style feat.
+WARRIORS = {"Paladin": ("Blessed Warrior", " Level 2: Paladin’s Smite "), "Ranger": ("Druidic Warrior", " Level 3: Ranger Subclass ")}
+# What an option asks for or costs, on a line of its own: core/invocations.gd reads it.
+FIRST = re.compile(r"^((?:Prerequisite: (?:Level \d+\+ Warlock(?:, (?:a Warlock Cantrip That Deals Damage(?: via an Attack Roll)?|[A-Z][A-Za-z ]+? Invocation))?"
+                   r"|eldritch blast cantrip|\d+th level(?:, Pact of the \w+ feature)?|Pact of the \w+ feature))|(?:Cost: \d Sorcery Points?)) ")
 
 
 _B = json.load(open(os.path.join(HERE, "..", "data", "srd_spells.json"), encoding="utf-8"))
 BOOK = {"2014": _B["2014"], "2024": _B["2024"]}
-QUICK_24 = ("When you cast a spell that has a casting time of an action, you can spend 2 Sorcery Points to change the casting time to a Bonus Action for this casting. "
-            "You can’t modify a spell in this way if you’ve already cast a level 1+ spell on the current turn, nor can you cast a level 1+ spell on this turn after modifying a spell in this way.")
-
 
 def item_words(n, year):
     """How the SRD's lists of starting gear call an item of core/srd_items.gd."""
@@ -661,34 +682,53 @@ def classes(year):
     return out
 
 
+def own_lines(year, n, w):
+    """An option's words: a dash as the SRD prints it, and what it asks for on a line of its own."""
+    w = re.sub(r" \d\d (?=transcribe the spell|pact weapon if you die)", " ", w.replace("— ", "—").strip())  # a page's number in the middle
+    m = FIRST.match(w)
+    if (w.startswith("Prerequisite") or w.startswith("Cost")) and not m:
+        bad.append("%s %s: how does it start? %r" % (year, n, w[:90]))
+    if not w.endswith("."):
+        bad.append("%s %s: it doesn't end: %r" % (year, n, w[-60:]))
+    return m.group(1) + "\n" + w[m.end():] if m else w
+
+
+def listed(year, names, start, end, mixed):
+    """{name: words} for a list of options under their own headings, from `start` to `end` in the SRD."""
+    body = " " + between(year, start, end) + " "
+    out, at = {}, []
+    for n in names:
+        w = n.replace("'", "’")
+        if n in mixed:
+            asks, words = mixed[n]
+            need(year, words, n)
+            need(year, w, n)
+            if asks:
+                need(year, asks, n)
+                words = ("Cost: " if "Sorcery" in asks else "Prerequisite: ") + asks + " " + words
+            out[n] = own_lines(year, n, words)
+            at.append((body.find(" " + w + " "), None))
+            continue
+        m = re.search(" " + re.escape(w) + r" (?=Prerequisite: |Cost: |You |Your |When |As a |Stitching )", body)
+        if not m:
+            bad.append("%s: no option %r" % (year, n))
+            continue
+        at.append((m.start(), n))
+    at = sorted(x for x in at if x[0] >= 0)
+    for k, (i, n) in enumerate(at):
+        if n:
+            j = at[k + 1][0] if k + 1 < len(at) else len(body)
+            out[n] = own_lines(year, n, body[i + len(n) + 2:j])
+    return {n: out[n] for n in names if n in out}
+
+
 def options():
-    o = {}
-    for y in ("2014", "2024"):
-        inv = {}
-        for n, end in INVOCATIONS[y]:
-            w = n.replace("'", "’")
-            if (y, n) == ("2014", "Devil's Sight"):  # its words and its name are in two columns there
-                need(y, DEVIL_14, n)
-                need(y, w, n)
-                inv[n] = DEVIL_14
-                continue
-            at = [m.start() for m in re.finditer(re.escape(w) + r" (?=Prerequisite|You |When )", T[y])]
-            if not at:
-                bad.append("%s invocation %s" % (y, n))
-                continue
-            i = at[0] + len(w) + 1
-            j = T[y].find(end, i)
-            inv[n] = T[y][i:j if 0 < j < i + 700 else i + 400].strip()
-        meta = {}
-        for n, end in METAMAGIC[y]:
-            if (y, n) == ("2024", "Quickened Spell"):  # its words and its name are in two columns there
-                need(y, QUICK_24, n)
-                meta[n] = QUICK_24
-                continue
-            i = T[y].find(n + " ") + len(n) + 1
-            j = T[y].find(end, i)
-            meta[n] = T[y][i:j if 0 < j < i + 700 else i + 400].strip()
-        o[y] = {"invocations": inv, "metamagic": meta}
+    o = {"2014": {"invocations": listed("2014", INVOCATIONS["2014"], " A level prerequisite refers to your level in this class.", " Otherworldly Patrons ", MIXED_14),
+                  "metamagic": listed("2014", METAMAGIC["2014"], " Metamagic option on a spell when you cast it, unless otherwise noted.", " Ability Score Improvement ", {}),
+                  "pacts": listed("2014", PACTS_14, " You gain one of the following features of your choice.", " Ability Score Improvement ", {})},
+         "2024": {"invocations": listed("2024", INVOCATIONS["2024"], " Eldritch Invocation options appear in alphabetical order.", " Warlock Spell List ", {}),
+                  "metamagic": listed("2024", METAMAGIC["2024"], " The options are presented in alphabetical order.", " Sorcerer Spell List ", MIXED_24)}}
+    o["2024"]["warriors"] = {cn: {n: between("2024", n + ". ", end).strip()} for cn, (n, end) in WARRIORS.items()}
     return o
 
 

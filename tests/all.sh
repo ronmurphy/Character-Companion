@@ -130,6 +130,7 @@ CMD[sneak_innate]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/sneak_innate_check.g
 CMD[multiclass]="$G -s res://tests/multiclass_check.gd"
 CMD[build_plan]="$G -s res://tests/build_plan_check.gd"
 CMD[build_level]="$G -s res://tests/build_level_check.gd"
+CMD[invocations]="$G -s res://tests/invocations_check.gd"
 CMD[srd_druid]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_druid_check.gd"
 CMD[srd_saves]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_saves_check.gd"
 CMD[srd_casts]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_casts_check.gd"

@@ -533,7 +533,8 @@ static func do_record(ch: Dictionary, rec: Dictionary) -> bool:
 		if not (ch.get(pair[0]) is Array):
 			ch[pair[0]] = []
 		for e in rec.get(pair[1], []):
-			if not ch[pair[0]].any(func(x): return str(x.get("name", "")).to_lower() == str(e.get("name", "")).to_lower()):
+			# (An invocation's own row of a spell, "apart", stands beside the same spell known another way.)
+			if not ch[pair[0]].any(func(x): return str(x.get("name", "")).to_lower() == str(e.get("name", "")).to_lower() and x.get("apart", false) == e.get("apart", false)):
 				ch[pair[0]].append((e as Dictionary).duplicate(true))
 	FillIn.regrow(ch)
 	if rec.get("slots_after") is Dictionary:

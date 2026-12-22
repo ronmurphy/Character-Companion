@@ -548,7 +548,7 @@ static func spell_info(sp: Dictionary, ch := {}, quick := false) -> Dictionary:
 	var ct := str(sp.get("castingTime", "")).to_lower()
 	var lv := int(U.num(sp.get("level", 0)))
 	var u = sp.get("uses")
-	var own_use: bool = u is Dictionary and int(U.num(u.get("max"))) > int(U.num(u.get("used")))
+	var own_use: bool = u is Dictionary and int(U.num(u.get("max"))) > int(U.num(u.get("used"))) and not u.has("with")
 	var slot: bool = lv > 0 and not (sp.get("item") is Dictionary) and not own_use and sp.get("usesSlot") != false
 	if not ch.is_empty():
 		slot = load("res://core/play.gd").spends_slot(ch, sp)

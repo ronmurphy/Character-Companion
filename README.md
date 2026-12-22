@@ -53,6 +53,7 @@ Each file is named once, under what it is mostly for. Each line comes from the f
 - `core/level_up.gd`: levelling up by the character's own rules: the level, hit points, an ability score improvement or a feat.
 - `core/multiclass.gd`: another class at a level-up, by both years' multiclassing rules: what it asks for and what its first level gives.
 - `core/build_plan.gd`: a build, the plan a character follows level by level: what came in made usable, what's allowed and what's weak, the character made by it, and what's left of it.
+- `core/invocations.gd`: the warlock's invocations and pact boons: what each asks for, and the spells, bonuses and uses it brings.
 - `core/build_page.gd`: a build on somebody's page: the site's list, the part of the page the wizard needs, and its answer as a plan. Only the picks are taken, and none is shipped.
 - `core/page_reader.gd`: fetches a page and asks the wizard about it, in a chat of its own with no tools, no character and nothing kept.
 - `core/my_book.gd`, `core/book_page.gd`, `ui/my_book.gd`: Add from my book. A race, background, subclass or feat the free rules don't have, read from a link the player gives or typed in, checked by them, and kept on their device only.

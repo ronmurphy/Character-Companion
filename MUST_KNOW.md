@@ -643,7 +643,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 124 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 125 checks now (the `CMD[...]` lines of `tests/all.sh`).
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about
@@ -869,7 +869,8 @@ everyone else). Another agent compares the app with the SRD every night, so stay
 | A build: the plan kept on the character (`ch.build`), its check (allowed, weak, from a book), what's left of it | `core/build_plan.gd`, its page `ui/make_build.gd`; the level-up follows it, `ui/level_up.gd` `_by_plan` |
 | Reading a build from a page: Tabletop Builds' own list (read from its menu, none shipped), what of a page the wizard gets, its answer | `core/build_page.gd`; the fetching and the wizard's own chat with no tools and no character, `core/page_reader.gd`. Real pages: `tests/build_page_live.gd` |
 | What the free rules don't have, from the player's own book: a race, a background, a subclass, a feat | `core/my_book.gd` (the list on this device, `user://my_book.json`; joined after the free ones in `core/maker.gd` and `core/level_up.gd data`, so they work the same; a character carries what it uses), `core/book_page.gd` (what the reader is told, the draft, the entry), `ui/my_book.gd` (the page), `ui/page_ask.gd` (shared with Follow a build). Never ship an entry, never name or suggest a site there, and keep tests to made-up ones. Real pages: `tests/book_page_live.gd` |
-| The choices inside a level (Expertise, a style, an order, invocations, Metamagic): what can be picked, and the app's own pick | `core/maker.gd` `asks`, `choice.picks` of `core/level_up.gd` `apply` |
+| The choices inside a level (Expertise, a style, an order, invocations, Metamagic): what can be picked, and the app's own pick | `core/maker.gd` `asks`, `choice.picks` of `core/level_up.gd` `apply`. A choice inside another's pick (a Pact of the Tome's cantrips): `_inside`, so `asks` needs the level's `picks` so far |
+| What an invocation or a pact asks for, and what the app runs of it (a spell at will, once with a slot, a bonus) | `core/invocations.gd`; the words in `data/srd_origins.json` by `tools/srd_origins.py`. Its spell is a row of its own (`apart`), and `uses.with: "pact"` means each use takes a pact slot too (`core/play.gd` `_slots_now`) |
 | Spells by class, and how many | `core/spell_list.gd`, `ui/spell_add.gd` |
 | Weapons, armour and gear | `core/srd_items.gd` |
 | Every number on the sheet | `core/engine.gd` |

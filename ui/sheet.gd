@@ -1031,7 +1031,7 @@ func _conc_roll(hits: Array, bonus: int) -> void:
 	var kept := true
 	for k in list.size():
 		var dc := int(list[k])
-		var r: Array = await _d20("save", "con", bonus, "Concentration save" + ("" if list.size() == 1 else " %d of %d" % [k + 1, list.size()]))
+		var r: Array = await _d20("save", "con", bonus, "Concentration save" + ("" if list.size() == 1 else " %d of %d" % [k + 1, list.size()]), "", {"adv": Play.concentration_adv(ch)})
 		if r.is_empty():
 			if k > 0:
 				_toast("Concentration save" + ("" if k == 1 else "s"), lines, [[str(last), t.success]])
@@ -4004,6 +4004,8 @@ func _spell_meta(sp: Dictionary) -> String:
 	var u = sp.get("uses")
 	if u is Dictionary and U.num(u.get("max")) > 0:
 		meta.append("%d/%d left" % [int(u.max) - int(U.num(u.get("used"))), int(u.max)])
+	elif sp.get("apart", false) and not sp.get("usesSlot", true):  # a warlock's invocation (core/invocations.gd)
+		meta.append("at will" if not str(sp.castingTime).contains("+ 10 minutes") else "no slot")
 	meta.append_array([str(sp.castingTime), str(sp.computed.get("rangeOnly", sp.computed.rangeText))])
 	if sp.get("concentration"):
 		meta.append("conc.")

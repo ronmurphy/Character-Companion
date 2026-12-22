@@ -911,6 +911,8 @@ static func free_cast(ch: Dictionary, sp: Dictionary) -> Dictionary:
 	if sp.get("item") is Dictionary:
 		return {}
 	var u = sp.get("uses")
+	if u is Dictionary and u.has("with"):  # each use takes a slot: never free
+		return {}
 	if u is Dictionary and U.num(u.get("max")) > 0:
 		var mx := int(U.num(u.max))
 		return {"key": "own", "name": _free_name(ch, sp), "left": maxi(0, mx - int(U.num(u.get("used")))), "max": mx, "item": _ddb_item(ch, sp)}
@@ -956,8 +958,15 @@ static func _ddb_item(ch: Dictionary, sp: Dictionary) -> bool:
 	return src != "" and U.ag(ch, "items").any(func(it): return it is Dictionary and str(it.get("name", "")) == src)
 
 # A spell with its own uses whose slots count now: all its free casts spent, in 2024 (slots_after_free).
+# "Once using a warlock spell slot … until you finish a long rest" (SRD 5.1's Sculptor of Flesh and six more
+# invocations, core/invocations.gd "slot"): `with` is the slot each of its uses takes, so a slot while it has
+# one left. `only`: its uses and no more (2024's Gift of the Depths).
 static func _slots_now(ch: Dictionary, sp: Dictionary) -> bool:
 	var u = sp.get("uses")
+	if u is Dictionary and u.has("with"):
+		return int(U.num(u.get("used"))) < int(U.num(u.get("max")))
+	if u is Dictionary and u.get("only", false):
+		return false
 	return u is Dictionary and U.num(u.get("max")) > 0 and int(U.num(u.get("used"))) >= int(U.num(u.max)) and slots_after_free(ch, sp)
 
 # A free cast to spend for a cast at at_level: its own uses at any level asked (they have no slot
@@ -988,7 +997,7 @@ static func cast_options(ch: Dictionary, i: int) -> Array:
 		return []
 	var out := []
 	var slots := U.dg(ch, "spellSlots")
-	for sl in U.ag(slots, "standard"):
+	for sl in U.ag(slots, "standard") if U.dg(sp, "uses").get("with", "") != "pact" else []:
 		if int(U.num(sl.level)) >= lv and U.num(sl.get("max")) > 0:
 			out.append({"level": int(U.num(sl.level)), "left": int(U.num(sl.max)) - int(U.num(sl.get("used"))), "key": "slot:%d" % int(U.num(sl.level)), "pact": false})
 	var pact = slots.get("pact")
@@ -1027,6 +1036,9 @@ static func cast(ch: Dictionary, i: int, at_level := -1) -> int:
 		if o.left > 0 and (at_level < 0 or o.level == at_level):
 			set_used(ch, o.key, int(U.num(_target(ch, o.key).get("used"))) + 1)
 			last_spent = {"key": str(o.key), "level": int(o.level)}
+			if u is Dictionary and u.has("with"):
+				u["used"] = int(U.num(u.get("used"))) + 1
+				last_spent["with"] = str(sp.get("name", ""))
 			return o.level
 	return -1
 
@@ -1059,6 +1071,9 @@ static func _unspend_one(ch: Dictionary, spent: Dictionary) -> String:
 		if not (tg is Dictionary) or int(U.num(tg.get("used"))) <= 0:
 			return ""
 		set_used(ch, str(spent.key), int(U.num(tg.get("used"))) - 1)
+		for sp in U.ag(ch, "spells"):  # an invocation's once a long rest comes back with its slot
+			if spent.has("with") and sp is Dictionary and str(sp.get("name", "")) == str(spent["with"]) and U.dg(sp, "uses").has("with"):
+				sp.uses["used"] = maxi(0, int(U.num(sp.uses.get("used"))) - 1)
 		return "your %s slot" % ("Pact Magic" if str(spent.key) == "pact" else _nth_level(int(spent.get("level", 1))))
 	if str(spent.get("uses", "")) != "":
 		for sp in U.ag(ch, "spells"):
@@ -1847,6 +1862,17 @@ static func undo_end_of_fight(ch: Dictionary, undo: Dictionary) -> void:
 static func concentration_dc(ch: Dictionary, dmg: int) -> int:
 	var dc := maxi(10, dmg / 2)
 	return mini(dc, 30) if _rules(ch) == "2024" else dc
+
+# What gives advantage on that save alone: a bonus "to maintain Concentration" (2024's Eldritch Mind, and
+# what D&D Beyond sends with such words).
+static func concentration_adv(ch: Dictionary) -> Array:
+	var out := []
+	for m in Rules.active_modifiers(ch):
+		if m is Dictionary and str(m.get("type", "")) == "advantage" and str(m.get("subType", "")) == "constitution-saving-throws" and str(U.orv(m.get("restriction"), "")).to_lower().contains("concentration"):
+			var from := str(U.orv(m.get("from"), U.orv(m.get("source"), "")))
+			if not from in out:
+				out.append(from)
+	return out
 
 static func next_roll(ch: Dictionary) -> String:
 	return str(U.orv(_state(ch).get("nextRoll"), ""))

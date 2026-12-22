@@ -130,8 +130,10 @@ static func _pick(y: String, cn: String, key: String, said: String) -> String:
 	said = said.strip_edges().substr(0, 60)
 	if key in ["expertise", "skills"]:
 		return U.slug(said) if Rules.SKILLS.any(func(s): return s[0] == U.slug(said)) else ""
-	var all: Array = {"style": Maker.styles_for(y, cn).keys(), "order": U.dg(Maker.ORDERS, cn).keys(), "invocations": Maker.data(y).get("invocations", {}).keys(),
-		"metamagic": Maker.data(y).get("metamagic", {}).keys()}.get(key, [])
+	if key in ["tome", "tome_rituals", "warrior"] or key.begins_with("for_"):
+		return str(SrdSpells.find(said, y).get("name", said))
+	var all: Array = {"style": Maker.styles_for(y, cn).keys(), "order": U.dg(Maker.ORDERS, cn).keys(), "pact": Maker.data(y).get("pacts", {}).keys(),
+		"invocations": Maker.data(y).get("invocations", {}).keys(), "metamagic": Maker.data(y).get("metamagic", {}).keys()}.get(key, [])
 	for x in all:
 		if str(x).to_lower().replace("’", "'").replace("-", " ") == said.to_lower().replace("’", "'").replace("-", " "):
 			return str(x)
@@ -243,7 +245,7 @@ static func brings(y: String, cn: String, to: int, step := {}) -> Array:
 			add.call(str(picks.order[0]) if U.ag(picks, "order").size() else n)
 		elif not QUIET.any(func(q): return n.replace("’", "'").begins_with(q)):
 			add.call(str(PLAIN.get(n, n)))
-	for k in ["invocations", "metamagic"]:
+	for k in ["pact", "invocations", "metamagic"]:
 		for x in U.ag(picks, k):
 			add.call(str(x))
 	var top := _top_slot(srd, to)
@@ -339,7 +341,7 @@ static func walk(b: Dictionary, cache := [], upto := 20, who := {}) -> Array:
 				rows.append(row)
 				continue
 			row.asi = p.asi
-			var gained := {"mods": []}
+			var gained := {"mods": [], "picks": U.dg(step, "picks")}
 			if p.joins:
 				row.why = Multi.why_not(Multi.scores_of(ch), Multi.names(ch), cn)
 				for k in [["skill", "skills", "A skill from the %s" % cn], ["tool", "tools", "An instrument"]]:
@@ -550,7 +552,7 @@ static func from_book(b: Dictionary) -> Array:
 	for s in b.levels:
 		if str(s.get("feat", "")) != "" and not LevelUp.data(y).get("feats", []).any(func(f): return str(f.name).to_lower() == str(s.feat).to_lower()):
 			add.call(str(s.feat))
-		for k in [["style", Maker.styles_for(y, s["class"])], ["invocations", Maker.data(y).get("invocations", {})], ["metamagic", Maker.data(y).get("metamagic", {})]]:
+		for k in [["style", Maker.styles_for(y, s["class"])], ["pact", Maker.data(y).get("pacts", {})], ["invocations", Maker.data(y).get("invocations", {})], ["metamagic", Maker.data(y).get("metamagic", {})]]:
 			for x in U.ag(U.dg(s, "picks"), k[0]):
 				if not k[1].has(x):
 					add.call(str(x))
