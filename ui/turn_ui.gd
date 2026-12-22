@@ -2707,6 +2707,9 @@ func _offhand_list(e: Dictionary) -> void:
 		var x: Dictionary = a.duplicate()
 		x.name = str(a.name) + " (off-hand)"
 		x.damage = str(a.offhand)
+		x.erase("thrownDamage")  # the main hand's line, with its ability modifier
+		if a.has("offhandThrown"):
+			x["thrownDamage"] = str(a.offhandThrown)
 		var go := func():
 			_close_pop()
 			if sh != null:

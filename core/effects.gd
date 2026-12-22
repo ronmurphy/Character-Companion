@@ -58,12 +58,18 @@ static func aura_of(ch: Dictionary) -> Array:
 	var P = load("res://core/play.gd")
 	if str(P.death_state(ch)) != "":
 		return []  # down, stable or dead: unconscious
-	var cant: String = P.cant_act(ch)
-	if cant != "" and (Edition.is_2024(ch) or cant == "Unconscious"):
+	if aura_off(ch):
 		return []
-	var cha := int(load("res://core/engine.gd").compute(ch).abilities.cha.mod)
+	var cha :=int(load("res://core/engine.gd").compute(ch).abilities.cha.mod)
 	var far := has_feature(ch, "Aura Improvements") or has_feature(ch, "Aura improvements") or has_feature(ch, "Aura Expansion")
 	return [maxi(1, cha), 30 if far else 10]
+
+# The paladin's conditions turn the aura off, theirs too (core/engine.gd active_modifiers): 2014
+# Unconscious (0 HP sets it: core/play.gd _go_down), 2024 Incapacitated or a condition with it. By the
+# conditions alone, so the engine can ask it without computing the hit points.
+static func aura_off(ch: Dictionary) -> bool:
+	var cant: String = load("res://core/play.gd").cant_act(ch)
+	return cant != "" and (Edition.is_2024(ch) or cant == "Unconscious")
 
 # The toggles this character has (their names), for the Status menu.
 static func toggles(ch: Dictionary) -> Array:

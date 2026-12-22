@@ -261,7 +261,7 @@ static func check(desk, what: String, mode: String, with_damage: bool) -> Dictio
 				ab = a
 			elif w == full or w == a:
 				title = full.capitalize() + " check"
-				bonus = int(s.abilities[a].mod)
+				bonus = int(s.checks[a].total)  # 2014 Jack of All Trades too (core/engine.gd _ability_check)
 				ab = a
 	if bonus == null:
 		for at in s.attacks:
@@ -299,7 +299,9 @@ static func check(desk, what: String, mode: String, with_damage: bool) -> Dictio
 		var dm := RegEx.create_from_string("\\d+d\\d+(\\s*[+-]\\s*\\d+)?").search(str(attack.damage))
 		if dm:
 			var dr: Dictionary = Play.roll(dm.get_string(0))
-			line += " · damage %s = %d%s" % [dr.text, dr.total, (" (crit: roll the dice twice)" if d == 20 else "")]
+			var cr := Play.crit_range(ch, attack)  # a Champion's 19 or 18: a critical hit if it hits
+			line += " · damage %s = %d%s" % [dr.text, dr.total, (" (crit: roll the dice twice)" if d == 20 else
+				(" (%s: a crit if it hits, roll the dice twice)" % cr.why if d >= int(cr.min) else ""))]
 			short += " · damage %d" % dr.total
 	desk.say_roll(line, short, Play.take_dice(), r, {"n": total, "what": ": " + title})
 	return text(line)

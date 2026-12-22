@@ -30,6 +30,12 @@ const SPEED_SET := {"walk": "walking", "fly": "flying", "swim": "swimming", "cli
 # Modifiers that apply now: the character's own plus those of equipped (and attuned, if needed) items.
 static func active_modifiers(ch: Dictionary) -> Array:
 	var out: Array = U.ag(ch, "modifiers").duplicate()
+	# The paladin's own Aura of Protection (D&D Beyond's, a PDF's, the maker's: "from" the feature), off
+	# as the allies' is (core/effects.gd aura_off; 2014: "You must be conscious to grant this bonus", 2024:
+	# "inactive while you have the Incapacitated condition"). A review, 2026-12-22: it counted while down.
+	var own_aura := func(m) -> bool: return m is Dictionary and str(m.get("from", "")) == "Aura of Protection" and str(m.get("subType", "")) == "saving-throws"
+	if out.any(own_aura) and Effects.aura_off(ch):
+		out = out.filter(func(m): return not own_aura.call(m))
 	for it in U.ag(ch, "items"):
 		if not U.truthy(it.get("equipped")):
 			continue
@@ -156,6 +162,19 @@ static func _beast_bonus(s: Dictionary, theirs: int, beast_name: String, pb: int
 		s.parts.append({"label": "%s's own %+d is higher" % [beast_name, theirs], "value": theirs - mine})
 	s["total"] = int(total(s.parts))
 
+# An ability check with no skill (the sheet's STR card, a scroll's spellcasting check, the agent's
+# "Dexterity"): {total, parts}, computed's "checks" by ability. 2014's Jack of All Trades adds half the
+# proficiency bonus to "any ability check you make that doesn't already include your proficiency bonus"
+# (SRD 5.1); 2024's only to a check "that uses a skill proficiency you lack" (SRD 5.2), so not here. And
+# what adds to every check, as a skill has it (a Stone of Good Luck's +1). A review, 2026-12-22: only
+# the modifier was rolled.
+static func _ability_check(x: Ctx, a: String, y24: bool) -> Dictionary:
+	var parts: Array = [{"label": SHORT[a] + " modifier", "value": x.am(a)}]
+	if not y24 and (x.has("half-proficiency", "ability-checks") or x.has("half-proficiency", FULL[a] + "-ability-checks")):
+		parts.append({"label": "Half proficiency", "value": floori(x.pb / 2.0)})
+	parts += x.bonus_parts(["ability-checks", FULL[a] + "-ability-checks"])
+	return {"total": int(total(parts)), "parts": parts}
+
 static func compute(ch: Dictionary) -> Dictionary:
 	var x := Ctx.new()
 	x.mods = active_modifiers(ch)
@@ -267,6 +286,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 		for a in ABILS:
 			if bsv.has(a):
 				_beast_bonus(saves[a], int(bsv[a]), bn, pb)
+	var checks := {}
+	for a in ABILS:
+		checks[a] = _ability_check(x, a, Edition.is_2024(ch))
 	var skill_by := {}
 	for s in skills:
 		skill_by[s.id] = s
@@ -570,8 +592,11 @@ static func compute(ch: Dictionary) -> Dictionary:
 		for m in x.find("bonus", "weapon-damage"):  # Bracers of Archery: +2 with longbows and shortbows
 			if str(U.orv(w.get("baseType"), "")).to_lower() in (m.get("weapons", []) as Array).map(func(n): return str(n).to_lower()):
 				dmg_bonus += x.mval(m)
-		if ab == "str" and w.get("attack") != "ranged":
-			dmg_bonus += Effects.melee_bonus(ch)  # raging
+		# Raging. 2014's is "a melee weapon attack using Strength" (SRD 5.1), so a Thrown weapon thrown
+		# (a ranged attack) gets none: its thrown line below. 2024's is "an attack using Strength", thrown too.
+		var rage: int = Effects.melee_bonus(ch) if ab == "str" and w.get("attack") != "ranged" else 0
+		dmg_bonus += rage
+		var rage_off: int = 0 if Edition.is_2024(ch) else rage
 		# Fighting styles (both years; Duet's night list, 2026-12-19: neither counted). Dueling: +2 damage
 		# with a melee weapon held in one hand (not a Two-Handed one); the app can't see the other hand,
 		# so it counts on the weapon's own line and not on the off-hand attack below (two weapons).
@@ -631,10 +656,13 @@ static func compute(ch: Dictionary) -> Dictionary:
 			atk["handsItem"] = str(it.get("id", ""))
 			if hands_lock != "":
 				atk["handsLock"] = hands_lock
-			if hands == 2 and "Thrown" in props:
-				# Thrown, it's in one hand: its own die, Dueling as one hand has it (ui/sheet.gd _damage_roll).
-				var one: float = dmg_bonus + (2 if dueling else 0)
-				atk["thrownDamage"] = str(U.orv(w.get("damage"), "")) + (U.signed(one) if one != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
+		if "Thrown" in props and (hands == 2 or rage_off != 0):
+			# Thrown (ui/sheet.gd throw_line, past its reach): a Versatile one held in two hands is in one,
+			# its own die, Dueling as one hand has it; and 2014's Rage is off (a review, 2026-12-22: a
+			# raging barbarian's thrown handaxe had it).
+			var one: float = dmg_bonus - rage_off + (2 if dueling and hands == 2 else 0)
+			var tdie := str(U.orv(w.get("damage"), "")) if hands == 2 else die
+			atk["thrownDamage"] = tdie + (U.signed(one) if one != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 		atk["ab"] = ab  # the ability it attacks with (Reckless Attack: Strength; ui/sheet.gd _hit_roll)
 		if monk_die > 0 and monk_weapon(w, Edition.is_2024(ch)):
 			atk["monk"] = true  # an attack with it opens 2014's bonus strike (core/table_net.gd swung)
@@ -674,6 +702,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 		if "Light" in props and w.get("attack") != "ranged":
 			var off: float = dmg_bonus - duel - (x.am(ab) if x.am(ab) > 0 and not Effects.has_feature(ch, "Two-Weapon Fighting") else 0)
 			atk["offhand"] = str(U.orv(w.get("damage"), "")) + (U.signed(off) if off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
+			if atk.has("thrownDamage"):  # thrown off-hand (ui/turn_ui.gd _offhand_list): without 2014's Rage too
+				atk["offhandThrown"] = str(U.orv(w.get("damage"), "")) + (U.signed(off - rage_off) if off - rage_off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 			atk["qty"] = maxi(1, int(U.num(it.get("quantity"))))  # two daggers in one entry are two weapons
 		attacks.append(atk)
 	var u_ab := "dex" if arts > 0 and x.am("dex") > x.am("str") else "str"
@@ -765,7 +795,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 					"proficient": true, "damage": "%s %s" % [str(a.dmg[0].get("dice", "")), str(a.dmg[0].get("type", "")).capitalize()], "notes": note, "beast": bname})
 
 	return {
-		"level": level, "profBonus": pb, "abilities": abilities, "saves": saves, "skills": skills, "passives": passives,
+		"level": level, "profBonus": pb, "abilities": abilities, "saves": saves, "checks": checks, "skills": skills, "passives": passives,
 		"initiative": initiative, "hitPoints": hit_points, "armorClass": armor_class, "speeds": speeds, "senses": senses,
 		"defenses": defenses, "proficiencies": prof, "casting": casting, "spells": spells, "attacks": attacks,
 		"weight": weight,

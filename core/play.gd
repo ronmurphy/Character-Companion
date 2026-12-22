@@ -275,6 +275,37 @@ static func smite_rules(ch: Dictionary) -> String:
 			has = true
 	return _rules(ch) if has else ""
 
+# Paladin 11's d8 on a hit, by the year's rules: its name for this attack, or "" (ui/sheet.gd _rider_roll
+# rolls it, doubled on a critical hit). 2014 Improved Divine Smite: "Whenever you hit a creature with a
+# melee weapon, the creature takes an extra 1d8 radiant damage" (SRD 5.1); 2024 Radiant Strikes: "When
+# you hit a target with an attack roll using a Melee weapon or an Unarmed Strike" (SRD 5.2). Both say the
+# weapon, not a melee attack, so a thrown one counts. A review, 2026-12-22: neither was rolled.
+static func radiant_strikes(ch: Dictionary, a: Dictionary) -> String:
+	var kind := str(a.get("kind", ""))
+	var y24 := _rules(ch) == "2024"
+	var nm := "Radiant Strikes" if y24 else "Improved Divine Smite"
+	if ch.is_empty() or not (Effects.class_level(ch, "Paladin") >= 11 or Effects.has_feature(ch, nm)):
+		return ""
+	return nm if (kind == "weapon" and a.get("ranged", false) != true) or (y24 and kind == "unarmed") else ""
+
+# The lowest d20 that's a critical hit with this attack, and what makes it so: {min, why}. A Champion's
+# Improved Critical (Fighter 3: 19-20) and Superior Critical (Fighter 15: 18-20), both years: 2014 "your
+# weapon attacks" (an unarmed strike is a melee weapon attack, SRD 5.1), 2024 "attack rolls with weapons
+# and Unarmed Strikes". Not a spell attack. Below 20 it's a critical only if it hits: the DM's card still
+# compares it with the AC, as a paralyzed target's (ui/sheet.gd rail_attack). A review, 2026-12-22.
+static func crit_range(ch: Dictionary, a: Dictionary) -> Dictionary:
+	if not (str(a.get("kind", "")) in ["weapon", "unarmed"]):
+		return {"min": 20, "why": ""}
+	var champ := 0
+	for c in U.ag(ch, "classes"):
+		if str(c.get("name", "")) == "Fighter" and str(c.get("subclass", "")) == "Champion":
+			champ = int(U.num(c.get("level")))
+	if Effects.has_feature(ch, "Superior Critical") or champ >= 15:
+		return {"min": 18, "why": "Superior Critical"}
+	if Effects.has_feature(ch, "Improved Critical") or champ >= 3:
+		return {"min": 19, "why": "Improved Critical"}
+	return {"min": 20, "why": ""}
+
 # The slots a smite can spend now (1st level up, one left): [{level, left, key, pact}], lowest first.
 static func smite_slots(ch: Dictionary) -> Array:
 	var out := []
@@ -481,6 +512,18 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false)
 		n = n * 2
 		said.append("vulnerable to " + ty.to_lower())
 	return [n, "; ".join(said)]
+
+# Evasion (2014: Monk 7, Rogue 7, a Hunter's Superior Hunter's Defense; 2024: Monk 7, Rogue 7), on a save
+# of ab for half damage (half: its damage is halved on a success): "When you are subjected to an effect
+# that allows you to make a Dexterity saving throw to take only half damage, you instead take no damage
+# if you succeed on the saving throw, and only half damage if you fail" (SRD 5.1 and 5.2); 2024: not
+# while Incapacitated. "Evasion" when it counts, else "". A review, 2026-12-22: a made save took half.
+static func evasion(ch: Dictionary, ab: String, half: bool) -> String:
+	if ab != "dex" or not half or not Effects.has_feature(ch, "Evasion"):
+		return ""
+	if _rules(ch) == "2024" and cant_act(ch) != "":
+		return ""
+	return "Evasion"
 
 # The damage types a hit can have, for the pickers (the HP pad, the DM's Hurt or heal).
 const DAMAGE_TYPES := ["Acid", "Bludgeoning", "Cold", "Fire", "Force", "Lightning", "Necrotic", "Piercing", "Poison", "Psychic", "Radiant", "Slashing", "Thunder"]

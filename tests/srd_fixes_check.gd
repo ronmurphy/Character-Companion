@@ -1515,6 +1515,7 @@ func _run() -> void:
 			["create food and water", ["Cleric", "Paladin"]]]:
 		ok("2014 %s is on the lists of: %s" % [w[0], ", ".join(w[1])], lists[w[0]].classes == w[1], lists[w[0]].classes)
 	await _review_22()
+	await _review_22b()
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -1653,6 +1654,193 @@ func _review_22() -> void:
 	rnet.take_hit({"id": "rv2", "from": "Ogre", "dmg": 69, "type": "bludgeoning"})
 	ok("…69 (54 past 0): killed outright, no Relentless", Play.death_state(o3) == "dead" and int(o3.resources[0].used) == 0, [Play.death_state(o3), o3.resources])
 	rnet.ch = {}
+
+# The same review's second list (2026-12-22), each against SRD 5.1 / 5.2 (the data's text).
+func _review_22b() -> void:
+	var Sheet = load("res://ui/sheet.gd")
+	var RP = load("res://ui/roll_pad.gd")
+	var attack_of := func(c0: Dictionary, n: String) -> Dictionary:
+		return Rules.compute(c0).attacks.filter(func(a): return str(a.name) == n)[0]
+	# 1. Rage: 2014 "a melee weapon attack using Strength", so not a handaxe thrown past its reach (a
+	# ranged attack); 2024 "an attack using Strength", thrown too.
+	var axe := {"id": "ha1", "name": "Handaxe", "equipped": true, "quantity": 1, "weapon": {"category": "simple", "attack": "melee", "damage": "1d6", "damageType": "slashing",
+		"properties": ["Light", "Thrown"], "baseType": "Handaxe", "range": 20, "longRange": 60}}
+	for y in ["2014", "2024"]:
+		var bb := _pc(y, "Barbarian", 5, {"items": [axe.duplicate(true)]})
+		Effects.set_on(bb, "Rage", true)
+		var ha: Dictionary = attack_of.call(bb, "Handaxe")
+		var thrown := str(Sheet.throw_line(ha, true).damage)
+		if y == "2014":
+			ok("2014 raging, STR +3: a handaxe swung 1d6+5, thrown 1d6+3; thrown off-hand 1d6 (the off-hand's 1d6+2 less the Rage)", str(ha.damage).begins_with("1d6+5 ")
+				and thrown.begins_with("1d6+3 ") and str(ha.get("offhandThrown", "")).begins_with("1d6 ") and str(ha.offhand).begins_with("1d6+2 "), ha)
+		else:
+			ok("2024 raging: thrown it's still 1d6+5", str(ha.damage).begins_with("1d6+5 ") and thrown.begins_with("1d6+5 ") and not ha.has("offhandThrown"), ha)
+	var calm := _pc("2014", "Barbarian", 5, {"items": [axe.duplicate(true)]})
+	ok("…2014 not raging: 1d6+3 either way, no thrown line", str(attack_of.call(calm, "Handaxe").damage).begins_with("1d6+3 ") and not attack_of.call(calm, "Handaxe").has("thrownDamage"))
+	# 2. An ability check with no skill: 2014's Jack of All Trades (half proficiency on "any ability
+	# check"), 2024's only with a skill; a Stone of Good Luck's +1 on every check.
+	var joat := [{"type": "half-proficiency", "subType": "ability-checks", "from": "Jack of All Trades"}]
+	var b14 := _pc("2014", "Bard", 2, {"modifiers": joat.duplicate(true)})
+	var b24 := _pc("2024", "Bard", 2, {"modifiers": joat.duplicate(true)})
+	ok("2014 bard 2, STR +3: a Strength check +4; 2024: +3", int(Rules.compute(b14).checks.str.total) == 4 and int(Rules.compute(b24).checks.str.total) == 3, [Rules.compute(b14).checks.str, Rules.compute(b24).checks.str])
+	var luck := _pc("2024", "Fighter", 5, {"items": [{"id": "sl1", "name": "Stone of Good Luck", "own": true, "equipped": true, "requiresAttunement": true, "attuned": true}]})
+	ok("2024 fighter, DEX +1, a Stone of Good Luck: a Dexterity check +2", int(Rules.compute(luck).checks.dex.total) == 2, Rules.compute(luck).checks.dex)
+	for w in [[b14, 4], [b24, 3]]:
+		var bsh = Sheet.new().setup(w[0])
+		root.add_child(bsh)
+		await _frames()
+		bsh._last_d20 = {}
+		_tap_ctl(_ability_card(bsh, "STR"))
+		await _frames(4)
+		ok("%s: the sheet's STR card rolls d20 + %d" % [w[0].meta.rules, w[1]], int(bsh._last_d20.get("bonus", -99)) == int(w[1]), bsh._last_d20)
+		bsh.queue_free()
+		await _frames()
+	var desk = load("res://core/agent_desk.gd").new()
+	desk.ch = b14
+	var said: String = load("res://core/agent_tools.gd").run(desk, "check", {"what": "Strength"}).content[0].text
+	ok("…the agent's Strength check too: + 4", said.begins_with("Strength check: d20 (") and said.contains(" + 4 = "), said)
+	# 3. A paladin's own Aura of Protection: 2014 "you must be conscious", 2024 off while Incapacitated.
+	for y in ["2014", "2024"]:
+		var pal := _pc(y, "Paladin", 6, {"features": [{"name": "Aura of Protection"}], "modifiers": [{"type": "bonus", "subType": "saving-throws", "value": 0, "ability": "cha", "from": "Aura of Protection"}]})
+		pal.abilities.cha.base = 16
+		var dex_save := func() -> int:
+			return int(Rules.compute(pal).saves.dex.total)
+		ok("%s paladin 6, DEX +1, CHA +3: DEX save +4" % y, dex_save.call() == 4, dex_save.call())
+		Play.set_condition(pal, "Paralyzed", true)
+		ok("…Paralyzed: %s" % ("+1 (it brings Incapacitated)" if y == "2024" else "+4 (still conscious)"), dex_save.call() == (1 if y == "2024" else 4), dex_save.call())
+		Play.set_condition(pal, "Paralyzed", false)
+		Play.damage(pal, 100)
+		ok("…at 0 HP (Unconscious): +1, and no aura for the others", dex_save.call() == 1 and Effects.aura_of(pal).is_empty(), [dex_save.call(), Play.conditions(pal)])
+	# 4. Evasion: a DEX save for half, no damage on a success and half on a fail; 2024 not while
+	# Incapacitated. Only DEX, only half on a success.
+	var rnet = load("res://core/table_net.gd").get_net(self)
+	rnet.process_mode = Node.PROCESS_MODE_DISABLED
+	rnet.fight = {}
+	rnet.turn = {}
+	var took := func(c0: Dictionary, id: String, ab: String, d: int, half := true) -> int:
+		rnet.ch = c0
+		Play.heal(c0, 999)
+		var hp0 := int(Rules.compute(c0).hitPoints.current)
+		rnet.take_hit({"id": id, "from": "Fireball", "dmg": 20, "type": "fire", "save_ab": ab, "dc": 12, "save_d": d, "half": half})
+		return hp0 - int(Rules.compute(c0).hitPoints.current)
+	for y in ["2014", "2024"]:
+		var ro := _pc(y, "Rogue", 7, {"features": [{"name": "Evasion"}]})
+		ok("%s rogue 7, Evasion: a DEX save for half made, 0; failed, 10" % y, took.call(ro, "ev1" + y, "dex", 15) == 0 and took.call(ro, "ev2" + y, "dex", 2) == 10)
+		ok("…History says why", str(rnet.log_entry("ev1" + y).get("note", "")).contains("Evasion: no damage"), rnet.log_entry("ev1" + y))
+		ok("…a CON save for half: made, 10; a DEX save with nothing on a success: failed, 20",
+			took.call(ro, "ev3" + y, "con", 15) == 10 and took.call(ro, "ev4" + y, "dex", 2, false) == 20)
+		Play.set_condition(ro, "Stunned", true)  # a DEX save fails by itself
+		ok("…Stunned: %s" % ("20 (Incapacitated: no Evasion)" if y == "2024" else "10 (still Evasion)"), took.call(ro, "ev5" + y, "dex", 15) == (20 if y == "2024" else 10))
+		Play.set_condition(ro, "Stunned", false)
+		var ask = load("res://ui/save_ask.gd").new()
+		ask.setup({}, ro, {"dmg": 20, "type": "fire", "dc": 12, "half": true, "from": "Fireball"}, "dex", 4)
+		root.add_child(ask)
+		await _frames()
+		ok("…the save card says so", _labels(ask).any(func(l): return str(l.text) == "On a fail: half of 20 fire. On a success: nothing (Evasion)."), _labels(ask).map(func(l): return l.text))
+		ask.queue_free()
+		var no := _pc(y, "Fighter", 7)
+		ok("%s a fighter: made, 10; failed, 20" % y, took.call(no, "ev6" + y, "dex", 15) == 10 and took.call(no, "ev7" + y, "dex", 2) == 20)
+	var hunt := _pc("2014", "Ranger", 15, {"features": [{"name": "Superior Hunter's Defense"}, {"name": "Evasion", "kind": "option"}]})
+	ok("2014 Hunter 15's Evasion: made, 0", took.call(hunt, "ev8", "dex", 15) == 0)
+	rnet.ch = {}
+	await _frames()
+	# 5. 2014 Improved Divine Smite ("hit a creature with a melee weapon"), 2024 Radiant Strikes ("a Melee
+	# weapon or an Unarmed Strike"): 1d8 radiant, doubled on a critical hit.
+	var sword := {"name": "Longsword", "kind": "weapon", "toHit": 5, "damage": "1d8+3 slashing", "ab": "str"}
+	var fist := {"name": "Unarmed Strike", "kind": "unarmed", "damage": "4 Bludgeoning"}
+	var bow := {"name": "Longbow", "kind": "weapon", "ranged": true, "damage": "1d8+1 piercing"}
+	for y in ["2014", "2024"]:
+		var nm := "Improved Divine Smite" if y == "2014" else "Radiant Strikes"
+		var psh = Sheet.new().setup(_pc(y, "Paladin", 11))
+		root.add_child(psh)
+		await _frames()
+		var rr: Dictionary = await psh._rider_roll(sword, false)
+		var rc: Dictionary = await psh._rider_roll(sword, true)
+		ok("%s paladin 11, a longsword hit: %s 1d8, a critical 2d8" % [y, nm], rr.lines.size() == 1 and str(rr.lines[0][0]).begins_with(nm + ": 1d8")
+			and int(rr.add) >= 1 and int(rr.add) <= 8 and str(rc.lines[0][0]).begins_with(nm + ": 2d8") and int(rc.add) >= 2, [rr, rc])
+		ok("…a longbow: none", (await psh._rider_roll(bow, false)).lines.is_empty())
+		var fr: Dictionary = await psh._rider_roll(fist, false)
+		ok("…an unarmed strike: %s" % ("none (not a weapon)" if y == "2014" else "1d8"), fr.lines.size() == (0 if y == "2014" else 1), fr)
+		psh.queue_free()
+		await _frames()
+		var p10 = Sheet.new().setup(_pc(y, "Paladin", 10))
+		root.add_child(p10)
+		await _frames()
+		ok("%s paladin 10: none yet" % y, (await p10._rider_roll(sword, false)).lines.is_empty())
+		p10.queue_free()
+		await _frames()
+	# 6. A Champion's Improved Critical (19-20) and Superior Critical (18-20), both years, weapons and
+	# unarmed strikes, not spells. Below 20 a critical only if it hits: doubled dice, not sent as a 20.
+	for y in ["2014", "2024"]:
+		var c3 := _pc(y, "Fighter", 3, {"features": [{"name": "Improved Critical"}]})
+		var c15 := _pc(y, "Fighter", 15, {"features": [{"name": "Improved Critical"}, {"name": "Superior Critical"}]})
+		ok("%s Champion 3: 19 with a sword or a fist, 20 with a spell; 15: 18; another fighter: 20" % y, int(Play.crit_range(c3, sword).min) == 19
+			and int(Play.crit_range(c3, fist).min) == 19 and int(Play.crit_range(c3, {"name": "Fire Bolt", "kind": "spell"}).min) == 20
+			and int(Play.crit_range(c15, sword).min) == 18 and int(Play.crit_range(_pc(y, "Fighter", 15), sword).min) == 20)
+	RP.set_real_dice(true)
+	var c14 := _pc("2014", "Fighter", 3, {"features": [{"name": "Improved Critical"}]})
+	for w in [[c14, 19, "2d8"], [c14, 18, "1d8"], [_pc("2014", "Fighter", 3), 19, "1d8"]]:
+		var fsh = Sheet.new().setup(w[0])
+		root.add_child(fsh)
+		await _frames()
+		var dice := [""]
+		var go := func():
+			await fsh.rail_attack(sword)
+		go.call()
+		await _frames(4)
+		for pd in root.get_children():
+			if pd.get_script() == RP and str(pd.what) == "d20":
+				pd._finish({"n": w[1]})
+		await _frames(4)
+		for pd in root.get_children():
+			if pd.get_script() == RP and str(pd.what) != "d20":
+				dice[0] = str(pd.what)
+				pd._finish({"app": true})
+		await _frames(4)
+		ok("a %d on the d20 (%s): its damage %s" % [w[1], "Improved Critical" if w[0].features.size() else "no feature", w[2]], dice[0] == w[2], dice[0])
+		if w[2] == "2d8":
+			ok("…said: a critical hit if it hits", _labels(root).any(func(l): return str(l.text).begins_with("A critical hit if it hits: Improved Critical, 19-20")))
+			fsh._last_hit = {}
+			var go2 := func():
+				await fsh._roll_attack(sword)
+			go2.call()
+			await _frames(4)
+			for pd in root.get_children():
+				if pd.get_script() == RP:
+					pd._finish({"n": 19})
+			await _frames(4)
+			ok("…the sheet's to-hit alone: kept as a critical if it hits, not a 20 (the DM's card checks the AC)",
+				fsh._last_hit.get("auto", false) == true and fsh._last_hit.get("crit", true) == false, fsh._last_hit)
+		fsh.queue_free()
+		await _frames()
+	RP.set_real_dice(false)
+	for pd in root.get_children():
+		if pd.get_script() == RP:
+			pd._finish({"cancel": true})
+	await _frames()
+
+# The sheet's ability card (ui/sheet.gd _abilities) for "STR"…: the panel a tap rolls the check on.
+func _ability_card(sh: Node, short: String) -> Control:
+	for l in sh.find_children("*", "Label", true, false):
+		if str(l.text) != short or l.get_parent() == null:
+			continue
+		var col: Node = l.get_parent()
+		if not col.get_children().any(func(c): return c is Control and _labels(c).any(func(x): return str(x.text).begins_with("save ")) or (c is Label and str(c.text).begins_with("save "))):
+			continue
+		var c: Node = col
+		while c != null and not (c is Control and not (c as Control).gui_input.get_connections().is_empty()):
+			c = c.get_parent()
+		return c
+	return null
+
+func _tap_ctl(c: Control) -> void:
+	if c == null:
+		return
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		c.gui_input.emit(ev)
 
 # Taps the control under the label with this text, inside n (K.on_tap listens on gui_input).
 # The Attacks card's to-hit button on the row named name (ui/sheet.gd _attacks_card).

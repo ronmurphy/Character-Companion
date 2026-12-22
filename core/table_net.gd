@@ -1544,7 +1544,14 @@ func take_hit(h: Dictionary) -> void:
 				Play.set_condition(ch, cf, true)  # the fight hears of it as any condition does (_fight_tick)
 				h["cond_put"] = cf
 				h["save_said"] = str(h.save_said) + " (now %s%s)" % [cf.to_lower(), "; your Rage ends" if raged and not Eff.is_on(ch, "Rage") else ""]
-		if made:
+		# Evasion on a DEX save for half (core/play.gd evasion): none on a success, half on a fail.
+		var ev: String = Play.evasion(ch, sab, h.get("half", true) == true)
+		if ev != "" and dmg + dmg2 > 0:
+			dmg = 0 if made else dmg / 2
+			dmg2 = 0 if made else dmg2 / 2
+			h["evasion"] = true
+			h["save_said"] = str(h.save_said) + " (%s: %s)" % [ev, "no damage" if made else "half damage"]
+		elif made:
 			dmg = dmg / 2 if h.get("half", true) else 0
 			dmg2 = dmg2 / 2 if h.get("half", true) else 0
 	# Shield up (cast as a reaction, until your next turn): no damage from Magic Missile (both years).

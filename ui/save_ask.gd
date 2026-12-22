@@ -78,12 +78,15 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	var dmg := int(h.get("dmg", 0))
 	var cf := str(h.get("cond_fail", ""))
 	var fail := []
+	# Evasion (core/play.gd evasion; core/table_net.gd take_hit does it): half on a fail, none on a success.
+	var ev: String = load("res://core/play.gd").evasion(ch, ab, h.get("half", true) == true) if not ch.is_empty() and dmg > 0 else ""
 	if dmg > 0:
-		fail.append(("%d %s" % [dmg, str(h.get("type", ""))]).strip_edges())
+		fail.append(("%s%d %s" % ["half of " if ev != "" else "", dmg, str(h.get("type", ""))]).strip_edges())
 	if cf != "":
 		fail.append(cf.to_lower())
 	if fail.size():
-		v.add_child(K.L("On a fail: %s.%s" % [" and ".join(fail), (" On a success: %s." % ("half" if h.get("half", true) else "nothing")) if dmg > 0 else ""],
+		var win := ("nothing (%s)" % ev) if ev != "" else ("half" if h.get("half", true) else "nothing")
+		v.add_child(K.L("On a fail: %s.%s" % [" and ".join(fail), (" On a success: %s." % win) if dmg > 0 else ""],
 			t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	# The sheet's own advantage on this save (Danger Sense, Gnome Cunning…): a reminder, not picked,
 	# since most of them only count sometimes ("against effects you can see").

@@ -1672,7 +1672,7 @@ func _abilities() -> Control:
 			K.L(str(ab.score), t.fn, 13, t.text2, HORIZONTAL_ALIGNMENT_CENTER), K.gap(2), save_hit])
 		var pc := K.P(t.abil_card_prof if prof else t.abil_card, col, [3, 8, 3, 6])
 		# Tap: an ability check. Hold (or right-click): the breakdown.
-		K.on_tap(pc, _roll_check.bind(Rules.FULL[a].capitalize() + " check", int(ab.mod), "check", a))
+		K.on_tap(pc, _roll_check.bind(Rules.FULL[a].capitalize() + " check", int(s.checks[a].total), "check", a))  # 2014 Jack of All Trades too (core/engine.gd _ability_check)
 		K.on_hold(pc, _ability_breakdown.bind(a))
 		row.add_child(K.expand(pc))
 	var hint := K.L("Tap to roll · hold or right-click for the details", t.fb, 11, Color(t.text2, 0.8), HORIZONTAL_ALIGNMENT_CENTER)
@@ -1959,7 +1959,7 @@ func _roll_attack(a: Dictionary) -> void:
 	_changed_quiet()
 	_turn_used("attack", a)
 	_loading_used(a)
-	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "auto": h[2] != 20 and h[2] != 1 and _target_fx(a).get("crit", false) == true,
+	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "auto": h[2] != 20 and h[2] != 1 and (_target_fx(a).get("crit", false) == true or int(h[2]) >= int(Play.crit_range(ch, a).min)),
 		"miss": h[2] == 1, "ms": Time.get_ticks_msec(), "turn": _my_turn_key(), "mode": str(h[4]) if h.size() > 4 else "?",
 		"rolls": _hit_rolls(h)}
 	_toast("%s to hit%s" % [a.name, at], h[3] + [[h[0], hit_col()]] + am, [[str(h[1]), hit_col()]])
@@ -2315,7 +2315,10 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 		return
 	# Paralyzed or unconscious, and you're within 5 ft: a hit is a critical hit (its dice doubled; the
 	# DM's card still compares the roll with its AC).
-	var auto: bool = h[2] != 20 and _target_fx(a).get("crit", false) == true
+	# A Champion's 19 (or 18) is one too if it hits, the same way (core/play.gd crit_range).
+	var cr := Play.crit_range(ch, a)
+	var by_range: bool = h[2] != 20 and int(h[2]) >= int(cr.min)
+	var auto: bool = h[2] != 20 and (_target_fx(a).get("crit", false) == true or by_range)
 	var dm: Array = await _damage_roll(a, h[2] == 20 or auto)
 	var rr: Dictionary = await _rider_roll(a, h[2] == 20 or auto, str(h[4]) if h.size() > 4 else "?")
 	# Divine Smite: at a table it waits for the DM's device to say it hit (_smite_verdict); the user's
@@ -2323,7 +2326,9 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 	await _smite(a, h[2] == 20 or auto, true, rr)
 	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
 		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines)})
-	if auto:
+	if by_range:
+		h[3].append(["A critical hit if it hits: %s, %d-20 (its dice doubled)" % [str(cr.why), int(cr.min)], t.accent])
+	elif auto:
 		h[3].append(["A critical hit if it hits: it can't move and you're within 5 ft (its dice doubled)", t.accent])
 	_toast(a.name + at, h[3] + [[h[0], hit_col()], ["Damage: " + dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])) + am,
 		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
@@ -2696,6 +2701,14 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?") -> Dictionary:
 		if not r.is_empty():
 			out.lines.append(["Enlarged: %s" % r[0], t.accent])
 			out.add += int(r[1])
+	# Paladin 11: 2014's Improved Divine Smite, 2024's Radiant Strikes (core/play.gd radiant_strikes): 1d8
+	# radiant on the hit, doubled on a critical hit.
+	var rs := Play.radiant_strikes(ch, a)
+	if rs != "":
+		var r: Array = await _roll_text_real("2d8" if crit else "1d8", "%s (%s)" % [rs, a.name])
+		if not r.is_empty():
+			out.lines.append(["%s: %s radiant" % [rs, r[0]], t.accent])
+			out.add += int(r[1])
 	# The weapon's own (core/item_rules.gd RIDERS): Flame Tongue's fire, Holy Avenger on a fiend or an
 	# undead (the aimed-at creature's stat block says which it is; unknown: rolled "if it's …").
 	var ctype := _aim_type()
@@ -2933,7 +2946,8 @@ func _rider_right(rr: Dictionary) -> Array:
 	return [[" +%d" % n, t.accent]] if n > 0 else []
 
 # A Versatile weapon held in two hands, thrown (far: the target out of reach): in one hand, its own
-# die and no Great Weapon Fighting (core/engine.gd thrownDamage). Else the attack as it is.
+# die and no Great Weapon Fighting (core/engine.gd thrownDamage); 2014's Rage is off a thrown one
+# too. Else the attack as it is.
 static func throw_line(a: Dictionary, far: bool) -> Dictionary:
 	if not a.has("thrownDamage") or not far:
 		return a
@@ -5521,7 +5535,7 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 			return
 		var ab := str(e.get("ability", "int"))
 		var dc := 10 + int(o.sp.level)
-		var r: Array = await _d20("check", ab, int(s.abilities[ab].mod), "%s check: DC %d" % [Rules.FULL[ab].capitalize(), dc])
+		var r: Array = await _d20("check", ab, int(s.checks[ab].total), "%s check: DC %d" % [Rules.FULL[ab].capitalize(), dc])
 		if r.is_empty():
 			return
 		if int(r[1]) < dc:

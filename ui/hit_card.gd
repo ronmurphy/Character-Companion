@@ -134,6 +134,8 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	if h.has("save_made"):
 		var cp := str(h.get("cond_put", ""))
 		var said := ("Saved: %s" % ("half damage" if h.get("half", true) else "no damage")) if h.save_made == true else "Failed the save"
+		if h.get("evasion", false) == true:  # core/table_net.gd take_hit
+			said = "Saved: no damage (Evasion)" if h.save_made == true else "Failed the save: half damage (Evasion)"
 		if cp != "":
 			said += ": you're %s now (it's on your sheet)" % cp.to_lower()
 		var sl := K.L(said + ".", t.fb, 15, t.success if h.save_made == true else t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
