@@ -56,6 +56,8 @@ const RollPad := preload("res://ui/roll_pad.gd")
 const DiceHand := preload("res://ui/dice_hand.gd")
 const DicePic := preload("res://ui/dice_pic.gd")
 const DiceLooks := preload("res://core/dice_looks.gd")
+const DiceFeats := preload("res://core/dice_feats.gd")
+const DiceMoment := preload("res://ui/dice_moment.gd")
 const DeathSaves := preload("res://ui/death_saves.gd")
 const AgentToolsMap := preload("res://core/agent_tools.gd")
 
@@ -101,6 +103,8 @@ func _ready() -> void:
 	Portraits.downloads(get_tree()).finished.connect(_portrait_came)
 	rebuild()
 	DiceHand.ready_soon(self, DiceLooks.id_for(ch, str(t.id)))
+	if storage != null:
+		DiceFeats.share(DiceFeats.earned(ch))  # a character from another phone brings its skins here
 	# Asked once: just imported without one (askPicture), or a character from before the question
 	# was there, on its first open since (the review, 2026-12-09). Only the app's sheets (storage).
 	# Not the table view's area sheet, which is always hidden now (#21): the panel's asks.
@@ -786,6 +790,7 @@ func _heroic_reroll() -> void:
 	_toast("Heroic Inspiration", [["The d20 (%d) rerolled: %d" % [_last_d20.d, nd], t.accent],
 		["d20 (%d) %s %d%s = %d%s" % [nd, "+" if _last_d20.bonus >= 0 else "−", absi(_last_d20.bonus), " − %d %s" % [_last_d20.minus, str(_last_d20.get("minus_why", "exhaustion"))] if _last_d20.minus > 0 else "", total, "  natural 20!" if nd == 20 else ("  natural 1" if nd == 1 else "")], t.text]], [[str(total), t.accent]])
 	_last_d20 = {}
+	DiceMoment.d20(get_tree(), ch, _hand, nd, "check")
 
 # Wild Shape: the beasts, from the status menu or the shape's chip (the turn's Action or Bonus
 # action list opens them too, and marks it: ui/turn_ui.gd _wild_shape).
@@ -1946,6 +1951,9 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	# turn, said on the swing it would have counted for.
 	var net = _table()
 	var unasked: bool = net != null and net.is_my_turn() and net.turn.get("reckless_ask", false) == true and _reckless_ab(a) != ""
+	if str(a.get("kind", "spell")) == "spell":
+		fx = fx.duplicate()
+		fx["spell"] = true  # (a dice skin's feat: core/dice_feats.gd)
 	var r: Array = await _d20("attack", _reckless_ab(a), bonus, title, "", fx)
 	if r.is_empty():
 		return []
@@ -2126,6 +2134,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	var d: int = r.d
 	_hand.add_d20(r)
 	_dice_go.call_deferred()  # with the damage, when that's rolled in the same breath
+	DiceMoment.d20(get_tree(), ch, _hand, d, kind, more.get("spell", false) == true)
 	var pre := []
 	if r.line != "":
 		pre.append([r.line, t.success if r.mode == "adv" else (t.danger if r.mode == "dis" else t.text2)])
@@ -2872,8 +2881,11 @@ func _damage_roll(a: Dictionary, crit: bool) -> Array:
 	var gw := str(a.get("gwf", ""))
 	var gnote := "" if gw == "" else ("Great Weapon Fighting: count any 1 or 2 as a 3." if gw == "2024" else "Great Weapon Fighting: roll any 1 or 2 again (once) and count the new roll.")
 	var real: Array = await _real_dice("%dd%d" % [n, die], bonus, "%s damage%s" % [a.name, " (critical: dice twice)" if crit else ""], gnote)
+	var own := n if str(a.get("kind", "")) == "weapon" else 0
 	if real.size():
+		_feat_typed(n, die, int(real[1]) - bonus, own)
 		return ["%s%s%s" % [real[0], " " + typ if typ != "" else "", "  critical!" if crit else ""], real[1]]
+	_feat_start(own)
 	var rolls := []
 	var sum := bonus
 	for i in n:
@@ -2909,7 +2921,29 @@ func _dice_rolled(sum: int) -> void:
 		_dice_said = {"n": sum, "what": ""}
 	_dice_go.call_deferred()
 
+# A hit's damage dice, for the skins they may earn (core/dice_feats.gd): from here on in _hand, own of
+# them the weapon's (0: a spell's), up to the next hit's or the throw.
+var _feat_from := -1
+var _feat_own := 0
+
+func _feat_start(own: int) -> void:
+	_feat_end()
+	_feat_from = _hand.due.size()
+	_feat_own = own
+
+func _feat_end() -> void:
+	if _feat_from < 0:
+		return
+	var dice: Array = _hand.due.slice(_feat_from).filter(func(x): return x.kind != "d20").map(func(x): return [int(str(x.kind).substr(1)), int(x.n)])
+	_feat_from = -1
+	DiceMoment.damage(get_tree() if is_inside_tree() else null, ch, _hand, dice, _feat_own)
+
+# Real dice typed: only their total is known, so all at the top or none (one die: what it showed).
+func _feat_typed(n: int, die: int, sum: int, own: int) -> void:
+	DiceMoment.damage(get_tree() if is_inside_tree() else null, ch, null, range(n).map(func(_i): return [die, die if sum >= n * die else (sum if n == 1 else 0)]), own)
+
 func _dice_go() -> void:
+	_feat_end()
 	if _hand.due.is_empty():
 		return
 	var said := _dice_said
@@ -3406,27 +3440,83 @@ func _menu() -> void:
 			func(shape): _set_frame(shape, holder)))
 	sc.custom_minimum_size.y = minf(v.get_combined_minimum_size().y, size.y * 0.8)
 
-# The character's dice (core/dice_looks.gd): the theme's own set or one anyone can wear, each shown as
-# its d20. The one worn is saved with the character (ch.dice.look) and goes to the others' screens.
+# The character's dice (core/dice_looks.gd): the theme's own set, the ones anyone can wear and the
+# skins earned on this device (core/dice_feats.gd), each shown as its d20; then the locked ones, grey,
+# with how far this character is. The one worn is saved with the character (ch.dice.look) and goes to
+# the others' screens.
 func _dice_row(holder: Control) -> Control:
 	var worn := DiceLooks.id_for(ch, str(t.id))
-	var grid := GridContainer.new()
-	grid.name = "DiceLooks"
-	grid.columns = 5
-	grid.add_theme_constant_override("h_separation", int(6 * K.S))
-	grid.add_theme_constant_override("v_separation", int(6 * K.S))
-	for id in ["theme:" + str(t.id)] + DiceLooks.FREE.keys():
+	var open: Array = DiceFeats.open_to(ch)
+	var pics := []  # [where, id, grey]: drawn one a frame, so the menu opens at once on an old tablet
+	var hint := K.L("Tap a locked one to see what earns it. Your rolls at a table count, real dice too.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	hint.name = "DiceHint"
+	var grid := _dice_grid("DiceLooks")
+	for id in ["theme:" + str(t.id)] + DiceLooks.FREE.keys() + open:
 		var on: bool = id == worn
-		var l := K.L(DiceLooks.name_of(id), t.fb, 11, t.text if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
-		var pic := DicePic.of(id, 40)
-		pic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		var c := K.P({"fill": Color(t.accent, 0.12 if on else 0.0), "radius": 10, "border": Color(t.accent, 0.6 if on else 0.15), "bw": 1.0}, K.VB(2, [pic, l]), [2, 6, 2, 5])
-		c.name = "Dice_" + str(id).replace(":", "_")
-		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var c := _dice_tile(str(id), on, pics, K.L(DiceLooks.name_of(id), t.fb, 11, t.text if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 		K.on_tap(c, _set_dice.bind(id, holder))
 		grid.add_child(c)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	return grid
+	var locked := _dice_grid("DiceLocked")
+	for id in DiceFeats.FEATS:
+		if id in open:
+			continue
+		var p: Array = DiceFeats.progress(ch, id)
+		var words := K.VB(2, [K.L(DiceLooks.name_of(id), t.fb, 11, Color(t.text2, 0.8), HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})])
+		if int(p[1]) > 1:
+			var part := float(p[0]) / float(p[1])
+			var bar := K.drawn(Vector2(20, 4), func(cc: Control):
+				cc.draw_rect(Rect2(Vector2.ZERO, cc.size), Color(t.text2, 0.25))
+				cc.draw_rect(Rect2(Vector2.ZERO, Vector2(cc.size.x * part, cc.size.y)), t.accent))
+			bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			words.add_child(bar)
+			words.add_child(K.L("%d/%d" % p, t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
+		var c := _dice_tile(str(id), false, pics, words, true)
+		K.on_tap(c, func(): hint.text = "%s: %s" % [DiceLooks.name_of(id), DiceFeats.said(ch, id)])
+		locked.add_child(c)
+	_dice_pics.call_deferred(pics)
+	var v := K.VB(8, [grid, K.L("Dice achievements unlocked, %d of %d" % [open.size(), DiceFeats.FEATS.size()], t.fb, 14, t.accent)])
+	if locked.get_child_count() > 0:
+		v.add_child(locked)
+		v.add_child(hint)
+	else:
+		locked.free()
+		hint.free()
+	return v
+
+func _dice_grid(called: String) -> GridContainer:
+	var g := GridContainer.new()
+	g.name = called
+	g.columns = 5
+	g.add_theme_constant_override("h_separation", int(6 * K.S))
+	g.add_theme_constant_override("v_separation", int(6 * K.S))
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return g
+
+func _dice_tile(id: String, on: bool, pics: Array, words: Control, locked := false) -> Control:
+	var at := Control.new()
+	at.custom_minimum_size = Vector2.ONE * 40 * K.S
+	at.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	at.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if locked:
+		var lock: Control = K.icon("lock", Color(t.text2, 0.9), 12)
+		lock.position = Vector2(34, -3) * K.S
+		at.add_child(lock)
+	pics.append([at, id, locked])
+	var c := K.P({"fill": Color(t.accent, 0.12 if on else 0.0), "radius": 10, "border": Color(t.accent, 0.6 if on else 0.15), "bw": 1.0}, K.VB(2, [at, words]), [2, 6, 2, 5])
+	c.name = "Dice_" + id.replace(":", "_")
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return c
+
+func _dice_pics(pics: Array) -> void:
+	for x in pics:
+		if not is_inside_tree() or not is_instance_valid(x[0]):
+			return  # the menu closed meanwhile
+		var pic: Control = DicePic.of(x[1], 40)
+		if x[2]:
+			DicePic.grey(pic)
+		x[0].add_child(pic)
+		x[0].move_child(pic, 0)
+		await get_tree().process_frame
 
 func _set_dice(id: String, holder: Control) -> void:
 	if not (ch.get("dice") is Dictionary):
@@ -4587,7 +4677,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		pass  # missed: no damage rolled or sent
 	elif sp.computed.damage != null:
 		var dx := _dice_at(sp, maxi(got, int(sp.level)))
-		var r: Array = await _roll_text_real(crit_dice(dx) if spell_crit or spell_auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if spell_crit or spell_auto else ""])
+		var r: Array = await _roll_text_real(crit_dice(dx) if spell_crit or spell_auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if spell_crit or spell_auto else ""], true)
 		if spell_crit:
 			r[0] = str(r[0]) + "  critical!"
 		lines.append(["Damage: %s %s" % [r[0], str(U.orv(sp.computed.damage.get("type"), "")).to_lower()], dmg_col()])
@@ -4963,7 +5053,7 @@ func roll_later(i: int) -> void:
 	i = _spell_again(i, sp)  # (after the wait for who it hits)
 	if SrdSpells.AURAS.get(str(sp.name), {}).has("pick") and i >= 0 and str(ch.spells[i].get("lastType", "")) != "":
 		typ = str(ch.spells[i].lastType)  # Fire Shield's chill: cold (the sheet's own says fire); evil spirits: necrotic
-	var rr: Array = await _roll_text_real(_dice_at(sp, lv), "%s damage" % sp.name)
+	var rr: Array = await _roll_text_real(_dice_at(sp, lv), "%s damage" % sp.name, true)
 	if cost != "":
 		_again_spent(sp, cost)
 	var names: Array = to.map(func(x): return str(x.get("name", "")))
@@ -5025,7 +5115,7 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 	var crit := int(h[2]) == 20
 	var auto: bool = not crit and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
 	var dx := _dice_at(sp, lv)
-	var r: Array = await _roll_text_real(crit_dice(dx) if crit or auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if crit or auto else ""])
+	var r: Array = await _roll_text_real(crit_dice(dx) if crit or auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if crit or auto else ""], true)
 	var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name)}, crit or auto)  # Hex
 	var dmg := int(r[1]) + int(rr.add)
 	_toast(head, h[3] + [[h[0], hit_col()], ["Damage: %s %s%s" % [r[0], typ, "  critical!" if crit else ""], dmg_col()]] + rr.lines,
@@ -5307,6 +5397,7 @@ func steed_attack(a: Dictionary) -> void:
 		d = randi_range(1, 20)
 		_hand.add_d20({"d": d, "dice": [d]})
 		_dice_go.call_deferred()
+	DiceMoment.d20(get_tree(), ch, _hand, d, "attack")
 	var hit := d + int(a.hit)
 	_dice_said = _said_for("attack", nm, hit)
 	if d == 1:
@@ -5534,12 +5625,18 @@ static func crit_dice(expr: String) -> String:
 		at = m.get_end()
 	return out + expr.substr(at)
 
-func _roll_text_real(expr: String, title: String) -> Array:
+# dmg: a spell's damage (the dice skins' feats count it).
+func _roll_text_real(expr: String, title: String, dmg := false) -> Array:
 	var m := RegEx.create_from_string("(\\d+)d(\\d+)\\s*([+-]\\s*\\d+)?").search(expr)
 	if m != null:
-		var real: Array = await _real_dice("%sd%s" % [m.get_string(1), m.get_string(2)], int(m.get_string(3).replace(" ", "")) if m.get_string(3) != "" else 0, title)
+		var plus := int(m.get_string(3).replace(" ", "")) if m.get_string(3) != "" else 0
+		var real: Array = await _real_dice("%sd%s" % [m.get_string(1), m.get_string(2)], plus, title)
 		if real.size():
+			if dmg:
+				_feat_typed(int(m.get_string(1)), int(m.get_string(2)), int(real[1]) - plus, 0)
 			return real
+		if dmg:
+			_feat_start(0)
 	return _roll_text(expr)
 
 # Rolls "2d6+3" → ["2d6 (4, 1) + 3 = 8", 8].

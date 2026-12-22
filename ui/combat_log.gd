@@ -311,6 +311,10 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 			if e.get("undone", false):
 				sub = "undone · was " + sub
 				col = t.text2
+		"feat":
+			title = load("res://ui/dice_moment.gd").said(e)  # a dice skin (core/dice_feats.gd)
+			sub = str(e.get("how", ""))
+			col = t.accent
 		"down":
 			title = "%s is down" % str(e.get("who", "?"))
 			sub = "0 HP"

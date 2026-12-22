@@ -113,6 +113,7 @@ static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, sav
 			if Play.death_state(ch) == "":
 				Play.unroll(ch, dr)
 				return {}
+	load("res://ui/dice_moment.gd").d20(tree, ch, null, d, "death")
 	# Bless: +1d4 (the app's die, for real dice too: the note says so).
 	var b4 := randi_range(1, 4) if load("res://core/item_play.gd").bless(ch) != "" else 0
 	# A paladin's Aura of Protection while you're in it (core/table_net.gd _aura_check): a death save

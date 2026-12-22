@@ -36,6 +36,16 @@ static func of(look_id: String, dp: float, kind := "d20") -> Control:
 	pic.texture = vp.get_texture()
 	return pic
 
+# A locked one: no colour, and dimmer.
+static var _grey: ShaderMaterial
+
+static func grey(pic: CanvasItem) -> void:
+	if _grey == null:
+		_grey = ShaderMaterial.new()
+		_grey.shader = Shader.new()
+		_grey.shader.code = "shader_type canvas_item;\nvoid fragment() { vec4 c = texture(TEXTURE, UV); COLOR = vec4(vec3(dot(c.rgb, vec3(0.3, 0.6, 0.1)) * 0.55 + 0.04), c.a * 0.9); }"
+	pic.material = _grey
+
 static var _stills := {}
 
 # The same pose each time: the first throw, turned until its number stands upright.

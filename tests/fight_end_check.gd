@@ -314,7 +314,7 @@ func _run() -> void:
 		hq[0]._finish({"to": [hq[0]._targets[-1]]})
 	await frames(4)
 	words = _texts(sh._toast_node)
-	lines = net.combat_log.slice(n_log0)
+	lines = net.combat_log.slice(n_log0).filter(func(e): return str(e.k) != "feat")  # (a dice skin its first roll here earned)
 	eq("rolled for someone not on the map: told to report it, and logged", [hq.size(), words.has("Report it to the DM"), lines.map(func(e): return str(e.k)), lines[0].get("rolled", 0) > 0 if lines.size() else false],
 		[1, true, ["later"], true])
 	if lines.size():

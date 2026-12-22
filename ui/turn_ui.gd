@@ -1260,6 +1260,7 @@ func _ask_card(me: Dictionary) -> Control:
 		var said := "d20 (%s) %s %d" % [", ".join(r.dice.map(func(x): return str(x))), "+" if bonus >= 0 else "−", absi(bonus)]
 		_hand.add_d20(r)
 		_hand.fly(get_tree(), ch, {"n": total, "what": ": initiative"})
+		load("res://ui/dice_moment.gd").d20(get_tree(), ch, _hand, int(r.d), "init")
 		if not Play.inspired(ch).is_empty():
 			await _hand.wait()  # seen before the question
 		var bi: int = await _init_inspire(int(r.d), said, total)
@@ -1283,6 +1284,7 @@ func _ask_card(me: Dictionary) -> Control:
 			note += (" " if note != "" else "") + "−%d for %s, taken off already." % [int(fx.minus), str(fx.minus_why)]
 		var r: Dictionary = await RollPad.ask(get_tree(), t, "Initiative · %s" % str(me.name), "d20", bonus - int(fx.minus), note)
 		if r.has("n"):
+			load("res://ui/dice_moment.gd").d20(get_tree(), ch, null, int(r.n), "init")
 			if Play.next_roll(ch) != "":
 				Play.set_next_roll(ch, "")  # the one-roll advantage or disadvantage, used up (as Play.roll_d20)
 			var bi: int = await _init_inspire(int(r.n), "your d20 (%d) %s %d" % [int(r.n), "+" if bonus - int(fx.minus) >= 0 else "−", absi(bonus - int(fx.minus))], int(r.total))

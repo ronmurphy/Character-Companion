@@ -130,7 +130,7 @@ var _me_check_at := 0
 var sheets := {}  # device → the player's character, without its maps (on the host, and on the DM)
 var _sheet_sent := {}  # this device's sheet as last sent: key → hash
 var _sheet_check_at := 0
-const SHEET_SKIP := ["maps", "maps_removed", "meta", "ddbBase"]
+const SHEET_SKIP := ["maps", "maps_removed", "meta", "ddbBase", "dice"]  # (dice: counted at each roll, core/dice_feats.gd)
 
 static func sheet_of(c: Dictionary) -> Dictionary:
 	var out := {}
@@ -968,6 +968,8 @@ func _log_merge(e: Dictionary) -> void:
 			load("res://ui/hit_card.gd").dm_grapple(get_tree(), _my_theme(), e, self)
 		# Its sound, on the device of whoever acted (core/sfx.gd).
 		load("res://core/sfx.gd").for_line(self, e)
+		if str(e.get("k", "")) == "feat":
+			load("res://ui/dice_moment.gd").came(self, e)  # a dice skin someone earned
 	else:
 		# A Grapple or Shove the player took back ("Not used after all"): its condition comes off.
 		if str(have.get("k", "")) == "grapple" and e.get("undone", false) == true and not have.get("undone", false) and have.get("won", false) and is_dm():
@@ -989,6 +991,7 @@ func _log_merge(e: Dictionary) -> void:
 			var to := str(have.get("to", "It"))
 			var big: String = ("%s is %s" % [to, G.won_said(have)]) if have.get("won", false) else "%s resists" % to
 			load("res://ui/hit_card.gd").note(get_tree(), ch, ("%s: " % g_said if g_said != "" else "") + G.them_said(have), big, not have.get("won", false))
+	load("res://ui/dice_moment.gd").line(self, log_entry(str(e.id)))  # this player's last blow, for the skins
 	combat_changed.emit()
 
 # The DM ends the fight: the history starts again.

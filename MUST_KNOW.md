@@ -417,6 +417,12 @@ Don't roll a d20 for a player anywhere else.
   2026-12-21): the quick message, the default, or 3D dice first. Then a monster's save, grapple or
   bash settles when its die lands, the damage too (`hit_card.gd _monster_d20`; an area spell's fly as
   one throw). A new monster roll goes through that or `fly_monster`, never straight to `throw`.
+- **Dice skins are earned** (`core/dice_feats.gd` the feats and counts, `ui/dice_moment.gd` the rest;
+  the owner's picks, 2026-12-21). Only a player's own rolls at a table count, typed real dice too;
+  never a monster's, the agent's or the tour's. A new kind of player's d20 needs
+  `DiceMoment.d20(tree, ch, hand, d, kind)` after its throw; a hit's damage dice `_feat_start` before
+  them. The counts are in `ch.dice`, saved 8 seconds after the last roll and never sent with the sheet:
+  don't write the character at each roll (it stops Christmas).
 - Keep the tray's materials static (`ui/dice_tray.gd`): Godot drops a shader with its last material,
   and the next throw stops to make it again. `warm` makes it all ready after the sheet or map opens.
 

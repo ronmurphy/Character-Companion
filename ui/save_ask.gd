@@ -203,6 +203,7 @@ func _finish(r: Dictionary) -> void:
 	# A held Bardic Inspiration die: asked on this roll before it goes on. Not on a number the DM typed
 	# for them (said out loud: the DM's card is waiting on it).
 	if r.has("n") and not r.get("dm", false):
+		load("res://ui/dice_moment.gd").d20(get_tree() if is_inside_tree() else null, _ch, null, int(r.n), "save")
 		await _inspire(r)
 	queue_free()
 	done.emit(r)
