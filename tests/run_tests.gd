@@ -740,6 +740,15 @@ func _initialize() -> void:
 	var sq: Dictionary = MP.default_grid(1.5)
 	eq("map: default grid", MP.grid_counts(sq), Vector2i(36, 24))
 	eq("map: grid count", MP.grid_counts(MP.grid_with_count(sq, 33, true)), Vector2i(33, 24))
+	# A flat picture's squares stay square (the user's Tavern, 2026-12-21: 4:3 saved as 43 × 37).
+	eq("map: a first grid from the picture's shape", [4.0 / 3.0, 16.0 / 9.0, 1.0, 3.0 / 4.0, 9.0 / 16.0].map(func(a): return MP.grid_counts(MP.default_grid(a))), [Vector2i(36, 27), Vector2i(32, 18), Vector2i(36, 36), Vector2i(27, 36), Vector2i(18, 32)])
+	var by43: Dictionary = MP.square_grid(MP.default_grid(4.0 / 3.0), 43, true, 4.0 / 3.0)
+	eq("map: 43 across is 32 down on 4:3, nothing stretched", [MP.grid_counts(by43), snappedf(MP.stretch(by43, 4.0 / 3.0), 0.001)], [Vector2i(43, 32), 1.0])
+	eq("map: 30 down is 40 across", MP.grid_counts(MP.square_grid(by43, 30, false, 4.0 / 3.0)), Vector2i(40, 30))
+	eq("map: 43 × 37 on 4:3 is 15% taller", snappedf(MP.stretch({"w": 1.0 / 43.0, "h": 1.0 / 37.0}, 4.0 / 3.0), 0.01), 1.15)
+	var home: Dictionary = MP.grid_home({"x": 0.512, "y": 0.298, "w": 0.025, "h": 0.1})
+	eq("map: the gold square anywhere, the map starts at its corner", [snappedf(home.x, 0.0001), snappedf(home.y, 0.0001)], [0.012, -0.002])
+	eq("map: flat, cropped, at an angle", [MP.is_flat([Vector2(0, 0), Vector2(800, 0), Vector2(800, 600), Vector2(0, 600)], Vector2(800, 600)), MP.is_flat([Vector2(50, 41), Vector2(700, 40), Vector2(701, 500), Vector2(50, 500)], Vector2(800, 600)), MP.is_flat(cs, Vector2(2048, 1536))], [true, true, false])
 	eq("map: file name", MP.base_name("Sela: the/Bold", Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 12, "day": 5, "hour": 20, "minute": 14, "second": 0}) - Time.get_time_zone_from_system().bias * 60), "Sela- the-Bold 2026-12-05 2014")
 	var chm := {}
 	MP.add_map(chm, "/p.jpg", "/m.jpg", cs, Vector2(2048, 1536), sq)

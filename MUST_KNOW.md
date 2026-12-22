@@ -400,6 +400,14 @@ Don't roll a d20 for a player anywhere else.
   waits until the hit lands on the map.
 - `_last_d20` keeps the last roll for 2024's Heroic Inspiration reroll.
 
+**Fit the grid** (`ui/map_photo.gd`; the owner's pick A, 2026-12-21, mockups/shots/app/grid-fit-options.jpg):
+- On a flat picture (`MP.is_flat`: its corners make an upright rectangle) across and down go together,
+  so the squares stay square and the map isn't stretched; "Square: off" sets both by hand and says how
+  much the map will be stretched. The first number comes from the picture's shape (`MP.default_grid`).
+- A photo taken at an angle sets both by hand: its shape is only a guess.
+- A tap moves the gold square and the three figures and leaves the grid alone; dragging the gold
+  square fits it to a printed one. The map's first square is by the picture's corner (`MP.grid_home`).
+
 **Walls from a colour copy** (Ann's idea, 2026-12-21; the owner's pick A + C, mockups/shots/app/annart-options.jpg):
 - The DM gives any art AI the prompt (`core/map_colours.gd PROMPT`) and the map's picture; its flat
   five-colour picture is read on the device. The app itself never sends the map anywhere: no key, no
@@ -407,7 +415,10 @@ Don't roll a d20 for a player anywhere else.
 - The colours mean kinds (wall, door, window, floor, the rest), never rooms: a room is floor closed in
   by walls.
 - A window is a "maybe" and counts as wall until the DM says otherwise: art AIs make most of them up
-  (11 of 17, then 4 of 5, in the two tests), and a window lets sight through the fog.
+  (11 of 17, then 4 of 5, in the two tests; with the newer prompt 14 of 14 were real), and a window
+  lets sight through the fog.
+- A straight wall snaps to the grid as one piece (`_lines`), never corner by corner: halfway between
+  two lines its ends went apart. A fence's posts go with the thin lines (`_posts`).
 - Lines drawn thin (under two thirds of the usual wall) are caves, bridges and rails: one switch.
 - Nothing changes and nobody else sees it until Use these, which is one Undo. Not on a map with a
   fight on (its rooms are the fight's). A room in the same place keeps its id, revealed and look.

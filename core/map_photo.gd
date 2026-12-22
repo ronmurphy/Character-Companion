@@ -238,12 +238,48 @@ static func grid_with_count(sq: Dictionary, n: int, across: bool) -> Dictionary:
 	out["w" if across else "h"] = 1.0 / maxi(1, n)
 	return out
 
-# A first grid: squares of a 1-inch grid if the map is 36 × 24 (a common battle mat), to adjust.
+# A first grid, to adjust: about 36 squares along the longer side (a common battle mat is 36 × 24),
+# a number that comes out whole both ways where there's one near (4:3 → 36 × 27, 16:9 → 32 × 18).
 static func default_grid(aspect: float) -> Dictionary:
-	var across := 36 if aspect >= 1.0 else 24
-	var w := 1.0 / across
-	var h := w * clampf(aspect, 0.2, 5.0)
-	return {"x": 0.0, "y": 0.0, "w": w, "h": h}
+	aspect = clampf(aspect, 0.2, 5.0)
+	var ratio := maxf(aspect, 1.0 / aspect)
+	var long := 36
+	for d in [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]:
+		if absf((36 + d) / ratio - roundf((36 + d) / ratio)) < 0.04:
+			long = 36 + d
+			break
+	return square_grid({"x": 0.0, "y": 0.0}, long, aspect >= 1.0, aspect)
+
+# The grid with `n` squares across (or down) and as many the other way as keeps them square on a
+# picture of this width : height. Setting the two apart squeezed the user's Tavern, a 4:3 picture
+# saved as 43 × 37 (2026-12-21); the user's pick A, mockups/shots/app/grid-fit-options.jpg.
+static func square_grid(sq: Dictionary, n: int, across: bool, aspect: float) -> Dictionary:
+	var out := grid_with_count(sq, n, across)
+	if across:
+		out["h"] = float(out.w) * aspect
+	else:
+		out["w"] = float(out.h) / aspect
+	return out
+
+# How much taller the map is saved to make this grid's squares square (1: not at all).
+static func stretch(sq: Dictionary, aspect: float) -> float:
+	return float(sq.w) * aspect / maxf(0.0001, float(sq.h))
+
+# The same grid by its square nearest the picture's top-left corner: the map's first square. The
+# gold square may be put anywhere, and the map's squares are counted from there.
+static func grid_home(sq: Dictionary) -> Dictionary:
+	var out := sq.duplicate()
+	out.x = float(sq.x) - roundf(float(sq.x) / float(sq.w)) * float(sq.w)
+	out.y = float(sq.y) - roundf(float(sq.y) / float(sq.h)) * float(sq.h)
+	return out
+
+# Whether the map is a flat picture (its corners make an upright rectangle), so its shape is known
+# for sure; a photo taken at an angle only gives a guess.
+static func is_flat(c: Array, size: Vector2) -> bool:
+	if c.size() != 4:
+		return false
+	var off := maxf(maxf(absf(c[0].y - c[1].y), absf(c[3].y - c[2].y)) / maxf(1.0, size.y), maxf(absf(c[0].x - c[3].x), absf(c[1].x - c[2].x)) / maxf(1.0, size.x))
+	return off < 0.006
 
 # ---------- the record on the character ----------
 

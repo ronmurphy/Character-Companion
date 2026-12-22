@@ -38,7 +38,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var catch := Catch.new()
 	OS.add_logger(catch)
-	var mp = load("res://ui/map_photo.gd").new().setup({"kind": "dm", "identity": {"name": "DM"}, "maps": []}, load("res://ui/themes.gd").get_theme("obsidian"))
+	var mp = load("res://ui/map_photo.gd").new().setup({"identity": {"name": "Eri"}, "maps": []}, load("res://ui/themes.gd").get_theme("obsidian"))
 	root.add_child(mp)
 	mp.size = Vector2(412, 900)
 	await _frames()
@@ -73,6 +73,86 @@ func _run() -> void:
 			agree.gui_input.emit(ev)
 	await _frames()
 	ok("DM agrees: Confirmed, and no drawing outside a draw (73 errors before)", mp._grid_checked and _drawing_errors(catch) == 0, [mp._grid_checked, _drawing_errors(catch)])
+
+	var errs_then: int = catch.errs.size()
+	# A flat picture: one number, the other follows; by hand with Square off (the user's pick A, 2026-12-21).
+	var agreed: Array = mp.find_children("*", "Label", true, false).filter(func(l): return l.text in ["DM agrees", "Confirmed"] and not l.is_queued_for_deletion())
+	ok("a player's own map still asks the DM", not agreed.is_empty())
+	mp.ch["kind"] = "dm"
+	mp._flat = true
+	mp._show_grid()
+	await _frames()
+	ok("the DM isn't told to check with the DM", mp._dm_line() == null)
+	var press := func(what: String, down: bool):
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		mp.find_child(what, true, false).gui_input.emit(ev)
+	var n := func() -> Vector2i: return MP.grid_counts(mp._sq)
+	ok("starts at 36 × 27", n.call() == Vector2i(36, 27) and mp._fields[true].text == "36" and mp._down_label.text == "× 27 down", [n.call(), mp._fields[true].text])
+	press.call("MoreAcross", true)
+	press.call("MoreAcross", false)
+	ok("a tap on +: one more across, the squares still square", n.call().x == 37 and absf(MP.stretch(mp._sq, 4.0 / 3.0) - 1.0) < 0.001 and not mp._stretch_note.visible, n.call())
+	press.call("MoreAcross", true)
+	await create_timer(1.2).timeout
+	press.call("MoreAcross", false)
+	var ran: int = n.call().x
+	await create_timer(0.4).timeout
+	ok("held: it runs, and stops when let go", ran >= 40 and n.call().x == ran, [ran, n.call().x])
+	mp._fields[true].text_changed.emit("43")
+	ok("typed: 43 across is 32 down", n.call() == Vector2i(43, 32) and mp._down_label.text == "× 32 down", n.call())
+	mp._fields[true].text_changed.emit("4x")
+	ok("not a number: nothing changes", n.call() == Vector2i(43, 32), n.call())
+	press.call("SquareChip", true)
+	press.call("SquareChip", false)
+	await _frames()
+	mp._fields[false].text_changed.emit("37")
+	ok("Square off: both by hand, and it says what that does", n.call() == Vector2i(43, 37) and mp._stretch_note.visible and "15% taller" in mp._stretch_note.text, [n.call(), mp._stretch_note.text])
+	press.call("SquareChip", true)
+	press.call("SquareChip", false)
+	await _frames()
+	ok("Square on again: 43 × 32", n.call() == Vector2i(43, 32) and not mp._stretch_note.visible, n.call())
+	# A tap on the map moves the figures, never the grid; dragging the gold square fits it.
+	var r: Rect2 = mp._map_rect()
+	var click := func(at: Vector2, down: bool):
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.position = at
+		mp._map_view.gui_input.emit(ev)
+	click.call(r.position + r.size * Vector2(0.71, 0.33), true)
+	click.call(r.position + r.size * Vector2(0.71, 0.33), false)
+	var home: Dictionary = MP.grid_home(mp._sq)
+	ok("a tap: the gold square goes there, the grid still starts in the corner", absf(mp._sq.x - 0.71) < mp._sq.w and absf(mp._sq.y - 0.33) < mp._sq.h and absf(home.x) < 0.0001 and absf(home.y) < 0.0001, mp._sq)
+	mp._set_count(true, 50)
+	home = MP.grid_home(mp._sq)
+	ok("another count: still in the corner, the gold square about where it was", absf(home.x) < 0.0001 and absf(home.y) < 0.0001 and absf(mp._sq.x - 0.71) < 0.05, mp._sq)
+	var gold: Vector2 = r.position + (Vector2(mp._sq.x, mp._sq.y) + Vector2(mp._sq.w, mp._sq.h) * 0.1) * r.size
+	click.call(gold, true)
+	var mv := InputEventMouseMotion.new()
+	mv.position = gold + Vector2(2.4, 1.6)
+	mp._map_view.gui_input.emit(mv)
+	click.call(gold + Vector2(2.4, 1.6), false)
+	var put := Vector2(mp._sq.x, mp._sq.y)
+	mp._set_count(true, 44)
+	ok("fitted by hand: it stays put when the count changes", mp._fitted and put.is_equal_approx(Vector2(mp._sq.x, mp._sq.y)) and absf(MP.grid_home(mp._sq).x) > 0.0001, [put, mp._sq])
+	mp._sq = MP.grid_with_count(MP.grid_with_count(mp._sq, 40, true), 31, false)
+	mp._counted()
+	ok("an agent's count is kept as counted", n.call() == Vector2i(40, 31) and not mp._square)
+	# A phone turned on its side: Save the map is still on the screen.
+	var save_at := func() -> Rect2:
+		for l in mp.find_children("*", "Label", true, false):
+			if l.text == "Save the map" and not l.is_queued_for_deletion():
+				return l.get_global_rect()
+		return Rect2(0, 9999, 0, 0)
+	mp.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	mp.size = Vector2(780, 360)
+	await _frames(6)
+	ok("on its side: the map beside the rest, Save on the screen", mp._beside and save_at.call().end.y <= 360.0, [mp._beside, save_at.call()])
+	mp.size = Vector2(412, 900)
+	await _frames(6)
+	ok("upright again: Save under the map", not mp._beside and save_at.call().end.y <= 900.0 and save_at.call().position.y > mp._map_view.get_global_rect().end.y, [mp._beside, save_at.call()])
+	ok("no script errors on the way", catch.errs.size() == errs_then, catch.errs.slice(errs_then, errs_then + 3))
 
 	# A folder this device hasn't got.
 	var before: int = catch.errs.size()

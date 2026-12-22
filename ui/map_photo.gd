@@ -682,6 +682,10 @@ func _update_preview() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED and is_instance_valid(_preview):
 		_update_preview.call_deferred()
+	# Turned round on the grid step: laid out again for the new shape.
+	if what == NOTIFICATION_RESIZED and is_instance_valid(_map_view) and not _map_view.is_queued_for_deletion() and _beside != _short():
+		_beside = _short()
+		_show_grid.call_deferred()
 
 # Renders the straightened map at full size (2048 on the long side) on the graphics card.
 func _render_straight(cs: Array, aspect: float) -> Image:
@@ -710,7 +714,12 @@ func _render_straight(cs: Array, aspect: float) -> Image:
 var _map_view: Control
 var _map_tex: ImageTexture
 var _gdrag := ""  # "move" or "size" while the square is dragged
-var _counts_label: Label
+var _flat := false    # a flat picture: its shape is known (MP.is_flat)
+var _square := true   # on one, across and down go together and the squares stay square
+var _fitted := false  # the gold square was dragged into place (onto a printed one)
+var _fields := {}     # true (across) / false (down) → its number's box
+var _down_label: Label
+var _stretch_note: Label
 
 func _to_grid() -> void:
 	var cs := _corners()
@@ -723,11 +732,18 @@ func _to_grid() -> void:
 	if _straight == null or not is_inside_tree():
 		return
 	_map_tex = ImageTexture.create_from_image(_straight)
+	_flat = MP.is_flat(cs, Vector2(_photo.get_size()))
 	if _sq.is_empty():
 		_sq = MP.default_grid(asp)
+		if _flat:  # the gold square and the figures beside it start in the middle, to be seen
+			_sq.x = roundf(0.45 / _sq.w) * _sq.w
+			_sq.y = roundf(0.45 / _sq.h) * _sq.h
+	elif _flat and _square:
+		_sq = MP.square_grid(_sq, MP.grid_counts(_sq).x, true, asp)
 	if _agent_grid != Vector2i.ZERO and not _agent_grid_used:
 		_agent_grid_used = true
 		_sq = MP.grid_with_count(MP.grid_with_count(_sq, _agent_grid.x, true), _agent_grid.y, false)
+		_counted()
 	_clean_for = ""
 	_show_grid()
 
@@ -743,47 +759,89 @@ func _show_grid() -> void:
 	var view := _map_view
 	view.draw.connect(func(): if view == _map_view: _draw_map())
 	_map_view.gui_input.connect(_map_input)
-	_body.add_child(_map_view)
-	_body.add_child(_note("Drag the gold square onto one printed square, and its corner knob to the same size." if _figures.is_empty() else "Line the gold square up with one printed square; the grid repeats it."))
-	_counts_label = K.L("", t.fn, 18, t.text)
-	var row := K.HB(10, [K.L("Squares", t.fb, 15, t.text2), K.expand(_counts_label)])
-	_body.add_child(row)
-	var steps := K.HB(10)
-	steps.add_child(_stepper("across", true))
-	steps.add_child(_stepper("down", false))
-	_body.add_child(steps)
-	_body.add_child(_dm_line())
-	_body.add_child(MapView.feet_row(t, _feet, func(ft: int): _feet = ft))
+	# A phone on its side: the map beside the rest, or the numbers and Save were under the screen's edge.
+	var to: Container = _body
+	var save_in: Container = _body  # Save stays in sight when the rest scrolls
+	_beside = _short()
+	if _beside:
+		var both := K.HB(14)
+		both.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_body.add_child(both)
+		_map_view.custom_minimum_size = Vector2.ZERO
+		_map_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		both.add_child(_map_view)
+		var sc := ScrollContainer.new()
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		sc.custom_minimum_size.x = 310 * K.S
+		sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		save_in = K.VB(8, [sc])
+		both.add_child(save_in)
+		to = K.VB(10)
+		to.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc.add_child(to)
+	else:
+		_body.add_child(_map_view)
+	var say := "Line the gold square up with one printed square; the grid repeats it."
+	if _figures.is_empty():
+		say = "Drag the gold square onto one printed square, and its corner knob to the same size."
+		if _flat:
+			say = "Tap beside a door or a bed: each figure stands on one square. Is a grid printed on the picture? Fit the gold square and its corner knob to one of its squares."
+	to.add_child(_note(say))
+	to.add_child(_count_row())
+	_stretch_note = _note("")
+	to.add_child(_stretch_note)
+	var asks := _dm_line()
+	if asks != null:
+		to.add_child(asks)
+	to.add_child(MapView.feet_row(t, _feet, func(ft: int): _feet = ft))
 	if ask_count.is_valid():
 		_count_note = _note("")
 		_count_note.visible = false
-		_body.add_child(_count_note)
+		to.add_child(_count_note)
 	if not _figures.is_empty():
-		_body.add_child(_figures_card())
-	_body.add_child(_btn("Save the map", _save_map))
+		to.add_child(_figures_card())
+	var save := _btn("Save the map", _save_map)
+	save_in.add_child(save)
 	_update_counts()
 	if _erase and _show_after and not _figures.is_empty():
 		_make_clean()
 
+var _beside := false  # the grid step laid out for a phone on its side
+
+func _short() -> bool:
+	return size.x > size.y and size.y < 520 * K.S
+
 # "Check with your DM": the count the agent made (or the player's), and Confirmed once the DM agrees.
+# The DM's own map: nobody to check with, only an agent to ask.
 func _dm_line() -> Control:
+	if _is_dm():
+		if not ask_count.is_valid():
+			return null
+		var chip_ := _chip("Ask %s to count" % agent_name, false)
+		K.on_tap(chip_, _ask_count)
+		return K.HB(8, [chip_, K.spacer()])
 	var n := MP.grid_counts(_sq)
 	var said := ("%s %s %d × %d squares. " % [agent_name, "guessed about" if _grid_guess else "counted", _agent_grid.x, _agent_grid.y]) if _agent_grid != Vector2i.ZERO and n == _agent_grid else ""
 	var words := K.L(said + ("Checked with your DM." if _grid_checked else "Check the count with your DM."), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	var kids := []
 	if ask_count.is_valid() and not _grid_checked:
-		var ask := K.P({"fill": Color(t.accent, 0.08), "radius": 14, "border": Color(t.accent, 0.7), "bw": 1.0},
-			K.L("Ask %s to count" % agent_name, t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_CENTER), [10, 5, 10, 5])
+		var ask := _chip("Ask %s to count" % agent_name, false)
 		K.on_tap(ask, _ask_count)
 		kids.append(K.center_v(ask))
-	var chip := K.P({"fill": Color(t.accent, 0.85) if _grid_checked else Color(t.accent, 0.08), "radius": 14, "border": Color(t.accent, 0.7), "bw": 1.0},
-		K.L("Confirmed" if _grid_checked else "DM agrees", t.fb, 13, t.sheet.fill if _grid_checked else t.text, HORIZONTAL_ALIGNMENT_CENTER), [10, 5, 10, 5])
+	var chip := _chip("Confirmed" if _grid_checked else "DM agrees", _grid_checked)
 	K.on_tap(chip, func():
 		_grid_checked = not _grid_checked
 		_show_grid())
 	kids.append(K.center_v(chip))
 	kids.append(K.expand(K.gap(0)))
 	return K.VB(6, [words, K.HB(8, kids)])
+
+func _is_dm() -> bool:
+	return str(ch.get("kind", "")) == "dm"
+
+func _chip(text: String, on: bool) -> Control:
+	return K.P({"fill": Color(t.accent, 0.85) if on else Color(t.accent, 0.08), "radius": 14, "border": Color(t.accent, 0.7), "bw": 1.0},
+		K.L(text, t.fb, 13, t.sheet.fill if on else t.text, HORIZONTAL_ALIGNMENT_CENTER), [10, 5, 10, 5])
 
 var _count_note: Label
 var _grid_guess := false
@@ -807,6 +865,7 @@ func _ask_count() -> void:
 		_agent_grid = n
 		_grid_guess = MP.grid_is_guess(text)
 		_sq = MP.grid_from_count(_sq, n, MP.parse_first(text))
+		_counted()
 		_clean_for = ""
 		_show_grid()
 		if said != "" and is_instance_valid(_count_note):
@@ -876,22 +935,117 @@ func _make_clean() -> void:
 	if is_instance_valid(_map_view):
 		_map_view.queue_redraw()
 
+# How many squares (the user's pick A, 2026-12-21, mockups/shots/app/grid-fit-options.jpg: "it should be
+# an option for manually changing the numbers, but you can have the numbers go to a logical default …
+# based off of aspect ratio"). A flat picture: one number, the other follows ("Square: on"), or both
+# by hand. A photo taken at an angle: both by hand, its shape is only a guess.
+func _count_row() -> Control:
+	_fields = {}
+	_down_label = null
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(14 * K.S))
+	flow.add_theme_constant_override("v_separation", int(8 * K.S))
+	var one := _flat and _square
+	var kids := [_stepper("Squares across" if one else "across", true)]
+	if one:
+		_down_label = K.L("", t.fb, 15, t.text2)
+		kids.append(_down_label)
+	else:
+		kids.append(_stepper("down", false))
+	if _flat:
+		var chip := _chip("Square: on" if _square else "Square: off", _square)
+		chip.name = "SquareChip"
+		K.on_tap(chip, func():
+			_square = not _square
+			if _square:
+				_sq = MP.square_grid(_sq, MP.grid_counts(_sq).x, true, _aspect())
+			_show_grid())
+		kids.append(chip)
+	for k in kids:
+		k.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		flow.add_child(k)
+	return flow
+
+func _aspect() -> float:
+	return _straight.get_width() / float(maxi(1, _straight.get_height()))
+
+# − [43] +: tapped, held to run, or typed.
 func _stepper(label: String, across: bool) -> Control:
-	var minus := K.P({"radius": 18, "border": Color(t.accent, 0.7), "bw": 1.2}, K.L("−", t.fb, 20, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [14, 2, 14, 2])
-	var plus := K.P({"radius": 18, "border": Color(t.accent, 0.7), "bw": 1.2}, K.L("+", t.fb, 20, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [14, 2, 14, 2])
-	K.on_tap(minus, _step.bind(across, -1))
-	K.on_tap(plus, _step.bind(across, 1))
-	return K.expand(K.HB(8, [K.L(label, t.fb, 15, t.text), K.spacer(), minus, plus]))
+	var field := K.field(LineEdit.new(), t, 17, 7)
+	field.name = "CountAcross" if across else "CountDown"
+	field.custom_minimum_size.x = 58 * K.S
+	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	field.max_length = 3
+	field.select_all_on_focus = true
+	field.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	field.text_changed.connect(func(x: String):
+		if x.is_valid_int() and int(x) >= 2 and int(x) <= MOST:
+			_set_count(across, int(x)))
+	field.text_submitted.connect(func(_x): field.release_focus())
+	field.focus_exited.connect(_update_counts)  # half a number typed: back to the count as it is
+	_fields[across] = field
+	var row := K.HB(8, [K.center_v(K.L(label, t.fb, 15, t.text))])
+	for d in [-1, 1]:
+		var b := K.P({"radius": 18, "border": Color(t.accent, 0.7), "bw": 1.2}, K.L("−" if d < 0 else "+", t.fb, 20, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [14, 2, 14, 2])
+		b.name = "%s%s" % ["Less" if d < 0 else "More", "Across" if across else "Down"]
+		K.on_tap(b, _step.bind(across, d))
+		_run_held(b, _step.bind(across, d))
+		row.add_child(K.center_v(b))
+		if d < 0:
+			row.add_child(K.center_v(field))
+	return row
+
+const MOST := 200  # squares a side
+
+# Held down, it goes on by itself, about ten a second, until let go.
+func _run_held(c: Control, fn: Callable) -> void:
+	var tm := Timer.new()
+	c.add_child(tm)
+	tm.timeout.connect(func():
+		K._last_hold_ms = Time.get_ticks_msec()  # so letting go isn't one tap more
+		tm.start(0.09)
+		fn.call())
+	c.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			if ev.pressed:
+				tm.start(0.45)
+			else:
+				tm.stop())
 
 func _step(across: bool, d: int) -> void:
+	for f in _fields.values():
+		if f.has_focus():
+			f.release_focus()
 	var n := MP.grid_counts(_sq)
-	_sq = MP.grid_with_count(_sq, maxi(1, (n.x if across else n.y) + d), across)
+	_set_count(across, (n.x if across else n.y) + d)
+
+func _set_count(across: bool, n: int) -> void:
+	n = clampi(n, 1, MOST)
+	var was := MP.grid_home(_sq)
+	_sq = MP.square_grid(_sq, n, across, _aspect()) if _flat and _square else MP.grid_with_count(_sq, n, across)
+	# Fitted by hand onto a printed square, the gold square stays there; else the map's first square
+	# stays in its corner, and the gold one goes to the square nearest where it was.
+	if _flat and not _fitted:
+		_sq.x = was.x + roundf((_sq.x - was.x) / _sq.w) * _sq.w
+		_sq.y = was.y + roundf((_sq.y - was.y) / _sq.h) * _sq.h
 	_update_counts()
+
+# An agent's count is kept as counted: the two go together only if that leaves the squares square.
+func _counted() -> void:
+	_square = absf(MP.stretch(_sq, _aspect()) - 1.0) < 0.005
 
 func _update_counts() -> void:
 	var n := MP.grid_counts(_sq)
-	if is_instance_valid(_counts_label):
-		_counts_label.text = "%d across × %d down" % [n.x, n.y]
+	for across in _fields:
+		var f: LineEdit = _fields[across]
+		if is_instance_valid(f) and not f.has_focus():
+			f.text = str(n.x if across else n.y)
+	if is_instance_valid(_down_label):
+		_down_label.text = "× %d down" % n.y
+	if is_instance_valid(_stretch_note):
+		var by := MP.stretch(_sq, _aspect())
+		_stretch_note.visible = _flat and absf(by - 1.0) > 0.02
+		_stretch_note.text = "These squares aren't square on your picture, so the whole map will be saved %d%% %s." % [roundi(absf(by - 1.0) * 100.0), "taller" if by > 1.0 else "flatter"]
 	if is_instance_valid(_map_view):
 		_map_view.queue_redraw()
 	_refresh_clean()
@@ -932,6 +1086,14 @@ func _draw_map() -> void:
 	_map_view.draw_rect(sr, t.accent, false, 2.5 * K.S)
 	_map_view.draw_circle(sr.end, 8 * K.S, t.accent)
 	_map_view.draw_circle(sr.end, 3 * K.S, t.sheet.fill)
+	# On a flat picture three figures stand beside the gold square, to judge how big a square is.
+	if _flat and _figures.is_empty():
+		var side := Vector2(-1.0 if _sq.x + _sq.w * 4.0 > 1.0 else 1.0, -1.0 if _sq.y + _sq.h * 2.0 > 1.0 else 1.0)
+		for f in [[Vector2(2, 0), "#c2504d"], [Vector2(3, 0), "#4a7fc1"], [Vector2(2, 1), "#5d9a55"]]:
+			var c: Vector2 = sr.position + (f[0] * side + Vector2(0.5, 0.5)) * Vector2(w, h)
+			var rad := minf(w, h) * 0.42
+			_map_view.draw_circle(c, rad, Color(f[1]))
+			_map_view.draw_arc(c, rad, 0, TAU, 24, Color.WHITE, clampf(rad * 0.2, 1.0, 2.0 * K.S), true)
 	# The tokens the figures become, on their squares.
 	if after:
 		for tk in MP.figure_tokens(_figs_on_map(), _sq):
@@ -952,6 +1114,12 @@ func _map_input(ev: InputEvent) -> void:
 			elif sr.grow(14 * K.S).has_point(ev.position):
 				_gdrag = "move"
 				set_meta("gm", ev.position - sr.position)
+			elif _flat:
+				# On a flat picture a tap elsewhere brings the figures there and leaves the grid as it is.
+				var at: Vector2 = (ev.position - r.position) / r.size
+				_sq.x += floorf((at.x - _sq.x) / _sq.w) * _sq.w
+				_sq.y += floorf((at.y - _sq.y) / _sq.h) * _sq.h
+				_map_view.queue_redraw()
 			else:
 				# A tap elsewhere moves the square there (it's small on a phone).
 				_gdrag = "move"
@@ -962,11 +1130,14 @@ func _map_input(ev: InputEvent) -> void:
 			_refresh_clean()
 		_map_view.accept_event()
 	elif ev is InputEventMouseMotion and _gdrag != "":
+		_fitted = true
 		if _gdrag == "move":
 			_move_square(ev.position, r)
 		else:
 			var tl := r.position + Vector2(_sq.x * r.size.x, _sq.y * r.size.y)
 			var d: Vector2 = (ev.position - tl).max(Vector2(4, 4) * K.S)
+			if _flat and _square:
+				d = Vector2.ONE * maxf(d.x, d.y)
 			_sq.w = d.x / r.size.x
 			_sq.h = d.y / r.size.y
 			_update_counts()
@@ -984,6 +1155,7 @@ func _move_square(p: Vector2, r: Rect2) -> void:
 func _save_map() -> void:
 	if _straight == null:
 		return
+	_sq = MP.grid_home(_sq)
 	_clear("Saving the map", func(): pass)
 	_body.add_child(_note("Saving…"))
 	# The figures erased (when chosen), then squares made square: the height stretched to match.
@@ -1015,7 +1187,7 @@ func _save_map() -> void:
 		_body.add_child(_note("Couldn't save the map in Documents/CharacterCompanion/Maps. Is the phone's storage full?"))
 		return
 	var rec := MP.add_map(ch, photo, map_path, _corners(), Vector2(_photo.get_size()), _sq)
-	rec.grid["checked"] = _grid_checked
+	rec.grid["checked"] = _grid_checked or _is_dm()
 	rec.grid["feet"] = _feet
 	if not tokens.is_empty():
 		rec["tokens"] = tokens
