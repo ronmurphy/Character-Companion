@@ -162,9 +162,18 @@ func _roll() -> void:
 	var a := randi_range(1, 20)
 	var b := randi_range(1, 20)
 	var n := a if _mode == 0 else (maxi(a, b) if _mode == 1 else mini(a, b))
+	# A halfling's 1 rolled again (core/play.gd luck_dice), one die of the two.
+	var lk: Dictionary = load("res://core/play.gd").luck_dice(_ch, "save", [a] if _mode == 0 else [a, b], ["", "adv", "dis"][_mode]) if not _ch.is_empty() else {}
+	if not lk.is_empty():
+		n = int(lk.d)
+		a = int(lk.dice[0])
+		if _mode > 0:
+			b = int(lk.dice[1])
 	var r := {"n": n, "app": true}
 	if _mode > 0:
 		r["how"] = "%s: %d and %d" % ["advantage" if _mode == 1 else "disadvantage", a, b]
+	if not lk.is_empty():
+		r["how"] = ", ".join([str(r.get("how", "")), str(lk.said)].filter(func(x): return x != ""))
 	# The 3D dice over the card, which goes on when they lie still. The card stays till then, so the DM
 	# can still type a number said out loud.
 	if DiceHand.on() and is_inside_tree():
@@ -190,8 +199,20 @@ func _own() -> void:
 	_pad = null
 	if _sent:
 		return  # the DM typed it meanwhile
+	# A halfling's 1 (core/play.gd lucky): the pad asks again, and the new roll counts.
+	var luck: String = load("res://core/play.gd").lucky(_ch) if not _ch.is_empty() else ""
+	if luck != "" and r.has("n") and int(r.n) == 1:
+		_pad = RollPad.new()
+		_pad.setup(t, "%s save · %s" % [_ab.to_upper(), _what], "d20", _bonus, RollPad.luck_note(luck, ["", "adv", "dis"][_mode]))
+		get_tree().root.add_child(_pad)
+		r = await _pad.done
+		_pad = null
+		if _sent:
+			return
+		if r.has("n"):
+			r["luck"] = RollPad.luck_said(luck, int(r.n), ["", "adv", "dis"][_mode])
 	if r.has("n"):
-		_finish({"n": int(r.n), "how": MODES[_mode].to_lower() if _mode > 0 else ""})
+		_finish({"n": int(r.n), "how": ", ".join([MODES[_mode].to_lower() if _mode > 0 else "", str(r.get("luck", ""))].filter(func(x): return x != ""))})
 	elif r.get("app", false):
 		_roll()
 	else:

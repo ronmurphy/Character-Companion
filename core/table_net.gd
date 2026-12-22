@@ -1426,7 +1426,9 @@ func _hit_in(h: Dictionary) -> void:
 			_route(dm_device(), {"t": "save_wait", "w": {"hid": hid, "dev": device_id(), "who": who, "what": w_what,
 				"to": str((ch.identity as Dictionary).get("name", h.get("to", ""))) if ch.get("identity") is Dictionary else str(h.get("to", "")),
 				"ab": sab, "dc": int(h.dc), "bonus": b, "half": h.get("half", true), "only": h.get("save_only", false) == true,
-				"from_card": h.get("from_card", false) == true}})
+				"from_card": h.get("from_card", false) == true,
+				# For the DM's "Type the number" pad (ui/hit_card.gd save_pad_note): Evasion's words, a halfling's 1.
+				"ev": load("res://core/play.gd").evasion(ch, sab, h.get("half", true) == true), "luck": load("res://core/play.gd").lucky(ch)}})
 		var p = load("res://ui/save_ask.gd").new()
 		p.setup(th, ch, h, sab, b)
 		get_tree().root.add_child(p)
@@ -1486,6 +1488,10 @@ func take_hit(h: Dictionary) -> void:
 	# a save, and through this character's resistances on its own (Duet's SRD gaps, 2026-12-20, #7).
 	var dmg2 := maxi(0, int(h.get("dmg2", 0)))
 	var ty2 := str(h.get("type2", "")).strip_edges().capitalize()
+	# A rider of its own type, inside dmg (core/play.gd hit_parts: Hex's necrotic beside a sword's
+	# slashing): halved and through the resistances on its own, as the DM's card does (the audit, 2026-12-22).
+	var parts: Array = Play.hit_parts(h)
+	dmg -= Play.parts_sum(parts)
 	var note := ""
 	var only: bool = h.get("save_only", false) == true  # a save with nothing to take (a trap that knocks you prone)
 	# A spell with a saving throw (a player's Fireball): this character's own save, d20 + bonus.
@@ -1501,10 +1507,20 @@ func take_hit(h: Dictionary) -> void:
 			d = randi_range(1, 20)
 			var a2: bool = fx.adv.size() > 0
 			var b2: bool = fx.dis.size() > 0
+			var dice := [d]
 			if a2 != b2:
-				var d2 := randi_range(1, 20)
-				how = "%s: %d and %d" % ["advantage" if a2 else "disadvantage", d, d2]
-				d = maxi(d, d2) if a2 else mini(d, d2)
+				dice.append(randi_range(1, 20))
+			# A halfling's 1 rolled again (core/play.gd luck_dice), one die of the two.
+			var lk: Dictionary = Play.luck_dice(ch, "save", dice, ("adv" if a2 else "dis") if a2 != b2 else "")
+			if not lk.is_empty():
+				dice = lk.dice
+			if a2 != b2:
+				how = "%s: %d and %d" % ["advantage" if a2 else "disadvantage", int(dice[0]), int(dice[1])]
+				d = maxi(int(dice[0]), int(dice[1])) if a2 else mini(int(dice[0]), int(dice[1]))
+			else:
+				d = int(dice[0])
+			if not lk.is_empty():
+				how = ", ".join([how, str(lk.said)].filter(func(x): return x != ""))
 		var b := int(c.get("saves", {}).get(sab, {}).get("total", 0))
 		var mn := int(fx.minus)  # 2024's Exhaustion, Raise Dead's −4: off the roll (SRD 5.1 and 5.2)
 		# Bless (or a Potion of Heroism): +1d4 on saving throws, the DM's call and another player's
@@ -1546,14 +1562,18 @@ func take_hit(h: Dictionary) -> void:
 				h["save_said"] = str(h.save_said) + " (now %s%s)" % [cf.to_lower(), "; your Rage ends" if raged and not Eff.is_on(ch, "Rage") else ""]
 		# Evasion on a DEX save for half (core/play.gd evasion): none on a success, half on a fail.
 		var ev: String = Play.evasion(ch, sab, h.get("half", true) == true)
-		if ev != "" and dmg + dmg2 > 0:
+		if ev != "" and dmg + dmg2 + Play.parts_sum(parts) > 0:
 			dmg = 0 if made else dmg / 2
 			dmg2 = 0 if made else dmg2 / 2
+			for p in parts:
+				p.n = 0 if made else int(p.n) / 2
 			h["evasion"] = true
 			h["save_said"] = str(h.save_said) + " (%s: %s)" % [ev, "no damage" if made else "half damage"]
 		elif made:
 			dmg = dmg / 2 if h.get("half", true) else 0
 			dmg2 = dmg2 / 2 if h.get("half", true) else 0
+			for p in parts:
+				p.n = int(p.n) / 2 if h.get("half", true) else 0
 	# Shield up (cast as a reaction, until your next turn): no damage from Magic Missile (both years).
 	if dmg > 0 and load("res://core/reactions.gd").magic_missile(h) and load("res://core/item_play.gd").shielded(ch):
 		dmg = 0
@@ -1564,8 +1584,8 @@ func take_hit(h: Dictionary) -> void:
 	dmg = int(ad[0])
 	if str(ad[1]) != "":
 		note = str(ad[1])
-	if dmg2 > 0:
-		var ad2: Array = Play.after_defenses(ch, dmg2, ty2, h.get("magic", false) == true)
+	for pt in ([[dmg2, ty2]] if dmg2 > 0 else []) + parts.filter(func(p): return int(p.n) > 0).map(func(p): return [int(p.n), str(p.type).capitalize()]):
+		var ad2: Array = Play.after_defenses(ch, int(pt[0]), str(pt[1]), h.get("magic", false) == true)
 		dmg += int(ad2[0])
 		if str(ad2[1]) != "":
 			note = (note + "; " if note != "" else "") + str(ad2[1])

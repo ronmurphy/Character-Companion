@@ -1258,6 +1258,8 @@ func _ask_card(me: Dictionary) -> Control:
 		var r := Play.roll_d20(ch, "init", "dex", "", {"adv": c.get("initiative", {}).get("advFrom", []) if c.get("initiative") is Dictionary else []})
 		var total := int(r.d) + bonus - int(r.minus)
 		var said := "d20 (%s) %s %d" % [", ".join(r.dice.map(func(x): return str(x))), "+" if bonus >= 0 else "−", absi(bonus)]
+		if str(r.get("luck", "")) != "":
+			said = "%s: %s" % [str(r.luck), said]  # a halfling's 1 rolled again (core/play.gd luck_dice)
 		_hand.add_d20(r)
 		_hand.fly(get_tree(), ch, {"n": total, "what": ": initiative"})
 		load("res://ui/dice_moment.gd").d20(get_tree(), ch, _hand, int(r.d), "init")
@@ -1283,6 +1285,8 @@ func _ask_card(me: Dictionary) -> Control:
 		if int(fx.minus) > 0:
 			note += (" " if note != "" else "") + "−%d for %s, taken off already." % [int(fx.minus), str(fx.minus_why)]
 		var r: Dictionary = await RollPad.ask(get_tree(), t, "Initiative · %s" % str(me.name), "d20", bonus - int(fx.minus), note)
+		# A halfling's 1: rolled again, and the new roll counts (core/play.gd lucky; initiative is a DEX check).
+		r = await RollPad.lucky_again(get_tree(), t, "Initiative · %s" % str(me.name), bonus - int(fx.minus), r, Play.lucky(ch), ("adv" if a else "dis") if a != d else "")
 		if r.has("n"):
 			load("res://ui/dice_moment.gd").d20(get_tree(), ch, null, int(r.n), "init")
 			if Play.next_roll(ch) != "":
@@ -2813,7 +2817,7 @@ func _gear_do(e: Dictionary) -> void:
 						net.swung({"name": str(g.name)})
 						net.turn_use("attack", str(g.name))
 						var dm: Array = await sh._damage_roll({"name": str(g.name), "damage": dmg}, false)
-						sh._send_attack(str(g.name), -1, false, int(dm[1]), dmg.get_slice(" ", 1), true, {"save_ab": "dex", "dc": int(e.dc), "half": false})
+						sh._send_attack(str(g.name), null, false, int(dm[1]), dmg.get_slice(" ", 1), true, {"save_ab": "dex", "dc": int(e.dc), "half": false})
 						sh._toast(str(g.name) + at, [["DEX save, DC %d, or %s" % [int(e.dc), dm[0]], sh.dmg_col()]], [[str(dm[1]), sh.dmg_col()]])
 					else:
 						net.swung({"name": str(g.name)})

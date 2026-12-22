@@ -525,6 +525,27 @@ static func evasion(ch: Dictionary, ab: String, half: bool) -> String:
 		return ""
 	return "Evasion"
 
+# A hit's parts of their own damage type (ui/sheet.gd _rider_add): [{n, type}], of its dmg, each n over 0,
+# at most one a damage type; [] for a hit without them (an older device's, which reads as before). The
+# DM's card (ui/hit_card.gd _defended) and core/table_net.gd take_hit put each through the defences
+# on its own.
+static func hit_parts(h: Dictionary) -> Array:
+	var out := []
+	if not (h.get("parts") is Array):
+		return out
+	var room := int(h.get("dmg", 0))  # never more than the damage they're part of
+	for p in h.parts:
+		if p is Dictionary and int(p.get("n", 0)) > 0 and int(p.n) <= room and str(p.get("type", "")).strip_edges() != "" and out.size() < DAMAGE_TYPES.size():
+			out.append({"n": int(p.n), "type": str(p.type).strip_edges().to_lower().substr(0, 16)})
+			room -= int(p.n)
+	return out
+
+static func parts_sum(parts: Array) -> int:
+	var n := 0
+	for p in parts:
+		n += int(p.n)
+	return n
+
 # The damage types a hit can have, for the pickers (the HP pad, the DM's Hurt or heal).
 const DAMAGE_TYPES := ["Acid", "Bludgeoning", "Cold", "Fire", "Force", "Lightning", "Necrotic", "Piercing", "Poison", "Psychic", "Radiant", "Slashing", "Thunder"]
 
@@ -2063,7 +2084,52 @@ static func roll_d20(ch: Dictionary, kind: String, ab := "", extra := "", more :
 		out.dice = [d1, d2]
 		out.why = _why(fx.adv if a else fx.dis, next_mode)
 		out.line = "%s: %d and %d, keeps %d. From %s" % ["Advantage" if a else "Disadvantage", d1, d2, out.d, out.why]
+	# A halfling's 1 rolled again (lucky): the die kept, the dice and the line say the new roll.
+	var lk := luck_dice(ch, kind, out.dice, out.mode)
+	if not lk.is_empty():
+		out.d = int(lk.d)
+		out.dice = lk.dice
+		out["luck"] = str(lk.said)
+		if out.mode != "":
+			out.line = "%s: %d and %d, keeps %d. From %s" % ["Advantage" if out.mode == "adv" else "Disadvantage", int(lk.dice[0]), int(lk.dice[1]), out.d, out.why]
+		out.line = (str(out.line) + ". " if str(out.line) != "" else "") + str(lk.said)
 	return out
+
+# A halfling's Lucky (2014, SRD 5.1: "When you roll a 1 on the d20 for an attack roll, ability check,
+# or saving throw, you can reroll the die and must use the new roll") or Luck (2024, SRD 5.2: "When you
+# roll a 1 on the d20 of a D20 Test, you can reroll the die, and you must use the new roll"; a D20 Test
+# is an ability check, a saving throw or an attack roll). The trait's name, else "". A species trait
+# only: the feat named Lucky (2024's Luck Points) is another thing. The audit, 2026-12-22: the sheet
+# had the words and the dice never heard of them.
+static func lucky(ch: Dictionary) -> String:
+	for f in U.ag(ch, "features"):
+		var n := str(f.get("name", "")).strip_edges()
+		if (n == "Lucky" or n == "Luck") and str(f.get("kind", "")) == "species":
+			return n
+	return ""
+
+# Lucky on dice just rolled: dice (one d20, or two for advantage or disadvantage), mode ("adv", "dis" or
+# ""). Rolling again is never worse, so it's done at once, and only when the die kept shows a 1 (a 1
+# beside a higher die with advantage changes nothing). With two dice only one 1 is rolled again (the
+# trait says "the die"): with disadvantage and two 1s, the other 1 stays. kind "attack", "check", "save"
+# or "init" (initiative is a Dexterity check). {d, dice, said} with the new roll; {} when nothing changes.
+static func luck_dice(ch: Dictionary, kind: String, dice: Array, mode: String) -> Dictionary:
+	if not (kind in ["attack", "check", "save", "init"]) or dice.is_empty():
+		return {}
+	var kept := int(dice[0]) if dice.size() == 1 or mode == "" else (maxi(int(dice[0]), int(dice[1])) if mode == "adv" else mini(int(dice[0]), int(dice[1])))
+	if kept != 1:
+		return {}
+	var name := lucky(ch)
+	if name == "":
+		return {}
+	var out := dice.map(func(x): return int(x))
+	var i := out.find(1)
+	var nd := randi_range(1, 20)
+	out[i] = nd
+	var d := nd if out.size() == 1 or mode == "" else (maxi(int(out[0]), int(out[1])) if mode == "adv" else mini(int(out[0]), int(out[1])))
+	if mode == "" and out.size() > 1:
+		d = int(out[0])  # advantage and disadvantage cancelled: the one die
+	return {"d": d, "dice": out, "said": "%s: the 1 rolled again, %d" % [name, nd]}
 
 # A roll_d20 that wasn't used after all (its roll pad closed): the one-roll advantage or
 # disadvantage and the "not this time" it spent come back (Codex's review, 2026-12-17: a closed

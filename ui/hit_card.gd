@@ -127,7 +127,10 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	if sub.size():
 		head.add_child(K.L(" · ".join(sub), t.fb, 13, t.text2))
 	red.add_child(K.HB(12, [_face(h, t, 46), K.expand(K.center_v(head))]))
-	var dmg_txt := "%d %s" % [int(h.get("taken", 0)), str(h.get("type", "")) + ((" and " + str(h.type2)) if int(h.get("dmg2", 0)) > 0 and str(h.get("type2", "")) != "" else "")]
+	var tys := [str(h.get("type", ""))] + Play.hit_parts(h).map(func(p): return str(p.type))  # a rider's own type too (take_hit)
+	if int(h.get("dmg2", 0)) > 0 and str(h.get("type2", "")) != "":
+		tys.append(str(h.type2))
+	var dmg_txt := "%d %s" % [int(h.get("taken", 0)), " and ".join(tys.filter(func(x): return x != ""))]
 	red.add_child(K.HB(14, [K.L(dmg_txt.strip_edges(), t.fh, 28, t.danger), K.center_v(K.L("HP %d → %d" % [int(h.get("hp_was", 0)), int(h.get("hp", 0))], t.fb, 15, t.text))]))
 	# A save with damage: made it or not, and a condition it put on, in words you can't miss (found
 	# 2026-12-09 on the tablet: "now prone" was only in the small line under it).
@@ -426,14 +429,23 @@ static func attack_fx_line(net, r: Dictionary, to_id: String, how: String) -> vo
 		"crit": r.get("crit", false) == true, "spell": r.get("spell", false) == true, "nat1": r.get("nat1", false) == true, "at": Time.get_unix_time_from_system()})
 
 # Damage after the creature's immunity, resistance and vulnerability: [n, what it said]. Each part on
-# its own: a spell's second part of another type (n2, typ2: Ice Storm's cold, Flame Strike's radiant).
-static func _defended(st: Dictionary, n: int, typ: String, n2 := 0, typ2 := "") -> Array:
+# its own: a spell's second part of another type (n2, typ2: Ice Storm's cold, Flame Strike's radiant),
+# and parts, of n, a rider's own type ([{n, type}]: Hex's necrotic on a sword's hit, ui/sheet.gd
+# _rider_add); the rest of n is typ.
+static func _defended(st: Dictionary, n: int, typ: String, n2 := 0, typ2 := "", parts: Array = []) -> Array:
 	var M = load("res://core/monsters.gd")
-	var a: Array = M.after_defences(st, n, typ)
-	if n2 <= 0:
-		return a
-	var b: Array = M.after_defences(st, n2, typ2)
-	return [int(a[0]) + int(b[0]), "; ".join([str(a[1]), str(b[1])].filter(func(x): return x != ""))]
+	var a: Array = M.after_defences(st, maxi(0, n - Play.parts_sum(parts)), typ)
+	var got := int(a[0])
+	var said := [str(a[1])]
+	for p in parts:
+		var x: Array = M.after_defences(st, int(p.n), str(p.type))
+		got += int(x[0])
+		said.append(str(x[1]))
+	if n2 > 0:
+		var b: Array = M.after_defences(st, n2, typ2)
+		got += int(b[0])
+		said.append(str(b[1]))
+	return [got, "; ".join(said.filter(func(x): return x != ""))]
 
 static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0) -> void:
 	if net == null:
@@ -453,10 +465,19 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	# creature's resistances on its own, and halved on its own on a save (Duet's SRD gaps, 2026-12-20, #7).
 	var n2 := int(r.get("dmg2", 0))
 	var typ2 := str(r.get("type2", "")) if n2 > 0 else ""
+	# A rider of its own type, inside n (Hex's necrotic beside the sword's slashing; the audit, 2026-12-22:
+	# a goblin resistant to slashing halved the Hex dice too).
+	var parts := Play.hit_parts(r)
+	var types := [typ] if typ != "" else []
+	for p in parts:
+		if not (str(p.type) in types):
+			types.append(str(p.type))
+	if typ2 != "" and not (typ2 in types):
+		types.append(typ2)
 	var s := {"who": str(r.get("who", "A player")), "to": str(tk.get("name", r.get("to", "it"))), "art": str(tk.get("art", "")),
-		"what": str(r.get("attack", "")), "type": typ + ((" and " + typ2) if typ2 != "" else ""), "id": id, "why": "%s (%s)" % [str(r.get("attack", "")), str(r.get("who", ""))],
+		"what": str(r.get("attack", "")), "type": " and ".join(types), "id": id, "why": "%s (%s)" % [str(r.get("attack", "")), str(r.get("who", ""))],
 		"missing": tk.is_empty(), "applied": 0, "kind": "plain", "how": "", "log_id": TableNet.new_id(), "dev": str(r.get("dev", ""))}
-	var full: Array = _defended(st, n, typ, n2, typ2)
+	var full: Array = _defended(st, n, typ, n2, typ2, parts)
 	s["note"] = full[1]
 	# The dice behind it, for History (ui/combat_log.gd roll_lines): the player's, and here its AC.
 	s["rolls"] = CombatLog.clean_rolls(r.get("rolls", []))
@@ -483,7 +504,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			s["short"] = "%s save %d vs DC %d" % [ab.substr(0, 3).to_upper(), d + b, dc]
 		else:
 			s.how = "roll its save; tap if it saved"
-		var half: Array = _defended(st, n / 2 if r.get("half", true) else 0, typ, n2 / 2 if r.get("half", true) else 0, typ2)
+		var hp := parts.map(func(p): return {"n": int(p.n) / 2 if r.get("half", true) else 0, "type": p.type})
+		var half: Array = _defended(st, ((n - Play.parts_sum(parts)) / 2 if r.get("half", true) else 0) + Play.parts_sum(hp), typ, n2 / 2 if r.get("half", true) else 0, typ2, hp)
 		s["options"] = [{"t": "It fails the save", "k": full[0], "on": true}, {"t": "It saved", "k": half[0], "on": false}]
 		# A condition on a failed save (data/in_app.json "save_cond": Hold Person): on its turn-order entry
 		# while "It fails the save" is picked; held by the caster's concentration (core/table_net.gd
@@ -619,7 +641,14 @@ static func save_wait(tree: SceneTree, t: Dictionary, w: Dictionary, net) -> voi
 		box.add_child(holder)
 	var s := {"kind": "wait", "who": who, "what": str(w.get("what", "")), "to": str(w.get("to", "")), "hid": str(w.get("hid", "")),
 		"dev": str(w.get("dev", "")), "ab": str(w.get("ab", "")), "dc": int(w.get("dc", 0)), "bonus": int(w.get("bonus", 0)),
-		"half": w.get("half", true), "only": w.get("only", false) == true, "applied": 0, "type": "", "done": false}
+		"half": w.get("half", true), "only": w.get("only", false) == true, "applied": 0, "type": "", "done": false,
+		"ev": str(w.get("ev", "")), "luck": str(w.get("luck", ""))}
+	# From a device older than these two words: its sheet here says (the DM's copy).
+	if not w.has("ev") and net != null and net.has_method("sheet_for"):
+		var sh: Dictionary = net.sheet_for(str(s.dev))
+		if not sh.is_empty():
+			s.ev = Play.evasion(sh, str(s.ab).substr(0, 3).to_lower(), s.half == true)
+			s.luck = Play.lucky(sh)
 	holder.get_meta("hits").append(s)
 	if not holder.has_meta("wait_cb"):
 		var cb := func(): _wait_check(tree, t, net, holder)
@@ -672,7 +701,7 @@ static func _wait_row(tree: SceneTree, t: Dictionary, net, s: Dictionary) -> Con
 	elif not s.has("typed"):
 		row.add_child(K.center_v(_chip(t, "Type the number", t.accent, func():
 			var r: Dictionary = await RollPad.ask(tree, t, "%s's %s save" % [str(s.to), ab], "d20", int(s.bonus),
-				"The number on their d20. DC %d%s." % [int(s.dc), "" if s.get("only", false) else ": %s on a success" % ("half damage" if s.half else "no damage")], str(s.to))
+				save_pad_note(int(s.dc), s.get("only", false) == true, s.half == true, str(s.get("ev", "")), str(s.get("luck", ""))), str(s.to))
 			if r.has("n") and not s.done:
 				s["typed"] = int(r.n)
 				net.send_save_num(str(s.dev), str(s.hid), int(r.n))
@@ -680,6 +709,19 @@ static func _wait_row(tree: SceneTree, t: Dictionary, net, s: Dictionary) -> Con
 					if c.get_meta("hits", []).has(s):
 						_dm_redraw(tree, t, net, c.get_meta("s", s), c))))
 	return row
+
+# The words on the DM's pad for a player's save said out loud: the DC and what a success does, Evasion's
+# own on a DEX save for half (core/play.gd evasion: none on a success, half on a fail; the audit,
+# 2026-12-22: the pad said half on a success), and a halfling's 1 that they roll again (core/play.gd
+# lucky). The DM's card has the same pad (ui/dm_card.gd _asked_rows).
+static func save_pad_note(dc: int, only: bool, half: bool, ev: String, luck: String) -> String:
+	var said := "The number on their d20. DC %d" % dc
+	if not only:
+		said += (": no damage on a success, half on a fail (%s)" % ev) if ev != "" else (": %s on a success" % ("half damage" if half else "no damage"))
+	said += "."
+	if luck != "":
+		said += " %s: a 1 is rolled again, so type the new roll." % luck
+	return said
 
 # The card's one line in the history, kept up to date as the DM changes the call (a hit, a miss,
 # it saved, undone), instead of a line for each change (downside 3, 2026-12-07 21:40).
@@ -990,7 +1032,10 @@ static func grapple_escape(net, id: String, d20 := 0) -> Dictionary:
 	var vs := int(e.get("dc", 0))
 	var free := tot >= vs
 	if str(e.get("rules", "2014")) != "2024":
-		vs = randi_range(1, 20) + int(e.get("ath", 0))
+		# The grappler's Athletics, rolled here: a halfling's 1 is rolled again (core/play.gd luck_dice).
+		var vd := randi_range(1, 20)
+		var lk: Dictionary = Play.luck_dice(net.sheet_for(str(e.get("dev", ""))), "check", [vd], "") if net.has_method("sheet_for") else {}
+		vs = (int(lk.d) if not lk.is_empty() else vd) + int(e.get("ath", 0))
 		free = tot > vs
 	var x := {"ab": str(side.ab), "d": d, "b": int(side.bonus), "tot": tot, "vs": vs, "free": free}
 	if free:

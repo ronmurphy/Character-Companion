@@ -474,7 +474,10 @@ Don't roll a d20 for a player anywhere else.
    after it (`_rider_roll`), and after a melee hit Divine Smite is asked (below).
 5. `_send_attack` sends `{roll, dmg, type, crit, rolls…}` to the DM, **only when the damage is
    over 0 (or a failed save puts a condition on them) and there's a target.** If the to-hit pad was
-   closed, nothing is sent and the cost is given back.
+   closed, nothing is sent and the cost is given back. `roll` null is "no roll" (a total under 0 is a
+   roll). A rider of its own type (Hex's necrotic, Divine Smite's radiant) is in `dmg` and also in
+   `parts: [{n, type}]`, so the DM's card (`_defended`) and `take_hit` put each type through the
+   defences on its own; a hit without `parts` reads as before.
 6. The DM's device (`ui/hit_card.gd player_attack`) compares the roll with the monster's AC and
    applies its resistances (`after_defences`). It shows "It hits" or "It misses" with the dice's
    answer ticked, and the DM decides.
@@ -512,11 +515,16 @@ says "no damage dice on the sheet for <weapon>", and a flat number (a Blowgun's 
   pad; History says why). Restrained starts DEX saves at disadvantage. Bless's d4 counts on every
   save. Concentration is saved for each hit. At 0 HP, damage all taken by temporary HP is still a
   failed death save. Resistance, then vulnerability: both count.
+- **A halfling's Lucky** (2014) or **Luck** (2024), the species trait only (`Play.lucky`; not the 2024
+  feat Lucky): a d20 test's 1 is rolled again at once (`Play.luck_dice`, in `roll_d20`, the save card,
+  `take_hit`), one die of two with advantage or disadvantage; with real dice the pad asks again
+  (`RollPad.lucky_again`), and the DM's "Type the number" pad says so.
 - **Bardic Inspiration** is held on the ally's sheet (`Play.inspired`: the die, the bard, the bard's
   year; one at a time; 10 minutes in 2014, an hour in 2024, by the clock; a rest ends it). After their
   next attack, check, save or initiative roll, "+ d8 Inspiration" is asked before the roll goes on
   (`sheet.gd _inspire_offer`, the DM's save card `save_ask.gd _inspire`, the turn order's initiative).
-- **Initiative:** 2014 Jack of All Trades adds half proficiency; 2024 Incapacitated gives
+- **Initiative:** 2014 Jack of All Trades adds half proficiency (a 2014 Champion's Remarkable Athlete
+  half rounded up instead, on STR, DEX and CON checks too: `engine.gd _half_prof`; 2024's is advantage); 2024 Incapacitated gives
   disadvantage; real dice take the same minus and advantage as the app's roll.
 - **Attacks:** a spell attack's natural 20 doubles its dice and goes to the DM as a critical.
   Scorching Ray sends each ray on its own roll (a row each on the DM's card). Hex, and 2024's
@@ -841,7 +849,7 @@ a class, a species and a name on one page, then who you got, with every line to 
   `mockups/shots/app/creator-build-flow.jpg`) and "Add from my book". The second class at a
   level-up is in (`core/multiclass.gd`); still needed: pickers for a level's choices, and what a book's
   feat does. The to-do list has the owner's words.
-- **Not there yet:** Evasion, Improved and Brutal Critical, a halfling's Lucky (their
+- **Not there yet:** a 2014 barbarian's Brutal Critical (its
   words are on the sheet). The class faces are tokens standing in. "Try the sample" is still the old one.
 
 **If you're the owner's new chat:** you lead the development now. Read this file, then "Our own
@@ -911,7 +919,7 @@ character's by itself), and another class at a level up.
   two bonus actions in one turn.
 - **After the creator:** furniture and objects on maps, with a fire that brings its light; then the
   one-shot made from the wand's map. Pictures first for both.
-- **Waiting since last week:** the DM's game clock, a rider's damage sent by its own type, 2014
+- **Waiting since last week:** the DM's game clock, 2014
   monsters' riders, and costly spell materials. Check the code before starting one.
 
 The to-do list has the rest.

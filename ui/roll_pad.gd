@@ -56,6 +56,25 @@ static func ask(tree: SceneTree, theme: Dictionary, title: String, dice: String,
 	var r: Dictionary = await p.done
 	return r
 
+# A halfling's 1 on a d20 test, typed from their own dice (core/play.gd lucky: Lucky in 2014, Luck in
+# 2024): the trait rolls that die again and the new roll counts, so the pad asks once more (the audit,
+# 2026-12-22). got: the first pad's answer; luck: the trait's name ("" leaves got as it is); mode "adv"
+# or "dis": two d20s, the one kept was typed. The second pad's answer, {luck: what to say} with its n.
+static func lucky_again(tree: SceneTree, theme: Dictionary, title: String, add: int, got: Dictionary, luck: String, mode := "") -> Dictionary:
+	if luck == "" or not got.has("n") or int(got.n) != 1:
+		return got
+	var r: Dictionary = await ask(tree, theme, title, "d20", add, luck_note(luck, mode))
+	if r.has("n"):
+		r["luck"] = luck_said(luck, int(r.n), mode)
+	return r
+
+static func luck_note(luck: String, mode := "") -> String:
+	return "%s: roll the d20 that shows the 1 again. The new roll counts%s." % [luck,
+		"" if mode != "dis" else ": keep the lower of it and your other d20"]
+
+static func luck_said(luck: String, n: int, mode := "") -> String:
+	return ("%s: the 1 rolled again, %d" if mode != "dis" else "%s: the 1 rolled again, you kept %d") % [luck, n]
+
 func setup(theme: Dictionary, title: String, dice: String, add: int, note := "", whose := "") -> Control:
 	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
 	what = dice

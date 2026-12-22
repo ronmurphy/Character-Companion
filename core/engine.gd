@@ -156,7 +156,7 @@ static func stat_bonuses(s: String) -> Dictionary:
 static func _beast_bonus(s: Dictionary, theirs: int, beast_name: String, pb: int) -> void:
 	var had = s.get("prof")  # a save's: true/false; a skill's: 0, 0.5 (half), 1, 2 (expertise)
 	if not ((had is bool and had) or ((had is float or had is int) and float(had) >= 1.0)):
-		s["parts"] = (s.parts as Array).filter(func(p): return str(p.get("label", "")) != "Half proficiency")
+		s["parts"] = (s.parts as Array).filter(func(p): return not str(p.get("label", "")).begins_with("Half proficiency"))
 		s.parts.append({"label": "Proficiency (%s)" % beast_name, "value": pb})
 		s["prof"] = true if had is bool else 1.0
 	var mine := int(total(s.parts))
@@ -170,12 +170,32 @@ static func _beast_bonus(s: Dictionary, theirs: int, beast_name: String, pb: int
 # (SRD 5.1); 2024's only to a check "that uses a skill proficiency you lack" (SRD 5.2), so not here. And
 # what adds to every check, as a skill has it (a Stone of Good Luck's +1). A review, 2026-12-22: only
 # the modifier was rolled.
-static func _ability_check(x: Ctx, a: String, y24: bool) -> Dictionary:
+static func _ability_check(x: Ctx, a: String, y24: bool, athlete := false) -> Dictionary:
 	var parts: Array = [{"label": SHORT[a] + " modifier", "value": x.am(a)}]
-	if not y24 and (x.has("half-proficiency", "ability-checks") or x.has("half-proficiency", FULL[a] + "-ability-checks")):
-		parts.append({"label": "Half proficiency", "value": floori(x.pb / 2.0)})
+	var half := _half_prof(x, a, not y24 and (x.has("half-proficiency", "ability-checks") or x.has("half-proficiency", FULL[a] + "-ability-checks")), athlete)
+	if not half.is_empty():
+		parts.append(half)
 	parts += x.bonus_parts(["ability-checks", FULL[a] + "-ability-checks"])
 	return {"total": int(total(parts)), "parts": parts}
+
+# Half proficiency on a check that doesn't use the proficiency bonus, the part it adds or {}: jack, Jack of
+# All Trades' (rounded down); athlete, a 2014 Champion's Remarkable Athlete (7th level: "you can add half
+# your proficiency bonus (round up) to any Strength, Dexterity, or Constitution check you make that doesn't
+# already use your proficiency bonus", SRD 5.1). The two don't stack: the higher, Remarkable Athlete's on
+# STR, DEX and CON. The audit, 2026-12-22: Remarkable Athlete was only words on the sheet.
+static func _half_prof(x: Ctx, ab: String, jack: bool, athlete: bool) -> Dictionary:
+	if athlete and ab in ["str", "dex", "con"]:
+		return {"label": "Half proficiency (Remarkable Athlete)", "value": ceili(x.pb / 2.0)}
+	if jack:
+		return {"label": "Half proficiency", "value": floori(x.pb / 2.0)}
+	return {}
+
+# A 2014 Champion's Remarkable Athlete (above): by the feature's name, or a modifier for it (as D&D
+# Beyond may write it). 2024's is advantage on Initiative and Athletics (compute).
+static func athlete_2014(ch: Dictionary, x: Ctx) -> bool:
+	if Edition.is_2024(ch):
+		return false
+	return Effects.has_feature(ch, "Remarkable Athlete") or x.has("half-proficiency-round-up")
 
 static func compute(ch: Dictionary) -> Dictionary:
 	var x := Ctx.new()
@@ -249,6 +269,10 @@ static func compute(ch: Dictionary) -> Dictionary:
 		if U.truthy(i.get("equipped")) and i.get("armor") is Dictionary and i.armor.get("type") != "shield" and armor_now == null:
 			armor_now = i
 	var untrained_now := ItemRules.untrained(ch, x.mods, true)  # (2024: not a shield's)
+	var athlete := athlete_2014(ch, x)
+	# 2024's Remarkable Athlete (Champion 3): "Advantage on Initiative rolls and Strength (Athletics) checks"
+	# (SRD 5.2). The maker writes it as modifiers; a sheet with only the feature's name gets it too.
+	var athlete24 := Edition.is_2024(ch) and Effects.has_feature(ch, "Remarkable Athlete")
 	for s in SKILLS:
 		var id: String = s[0]
 		var ab: String = s[1]
@@ -260,14 +284,18 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var parts: Array = [{"label": SHORT[ab] + " modifier", "value": x.am(ab)}]
 		if prof > 0:
 			parts.append({"label": "Expertise" if prof == 2 else "Proficiency", "value": pb * int(prof)})
-		elif x.has("half-proficiency", id) or x.has("half-proficiency", "ability-checks"):
-			prof = 0.5
-			parts.append({"label": "Half proficiency", "value": floori(pb / 2.0)})
+		else:
+			var half := _half_prof(x, ab, x.has("half-proficiency", id) or x.has("half-proficiency", "ability-checks"), athlete)
+			if not half.is_empty():
+				prof = 0.5
+				parts.append(half)
 		parts += x.bonus_parts([id, "ability-checks", FULL[ab] + "-ability-checks"])
 		# Who gives advantage or disadvantage on it (rolled with it: ui/sheet.gd _skill_btn): an item, a
 		# feature, armour that's loud (Stealth), armour worn untrained (STR and DEX checks).
 		var adv_from: Array = x.find("advantage", id).map(func(m): return x.src(m))
 		var dis_from: Array = x.find("disadvantage", id).map(func(m): return x.src(m))
+		if id == "athletics" and athlete24 and not ("Remarkable Athlete" in adv_from):
+			adv_from.append("Remarkable Athlete")
 		if id == "stealth" and armor_now != null and U.truthy(armor_now.armor.get("stealthDisadvantage")) and not ItemRules.is_mithral(armor_now):
 			dis_from.append(str(armor_now.name))
 		if ab in ["str", "dex"] and untrained_now != "":
@@ -290,7 +318,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 				_beast_bonus(saves[a], int(bsv[a]), bn, pb)
 	var checks := {}
 	for a in ABILS:
-		checks[a] = _ability_check(x, a, Edition.is_2024(ch))
+		checks[a] = _ability_check(x, a, Edition.is_2024(ch), athlete)
 	var skill_by := {}
 	for s in skills:
 		skill_by[s.id] = s
@@ -305,14 +333,18 @@ static func compute(ch: Dictionary) -> Dictionary:
 	# 2014's Jack of All Trades: half the proficiency bonus on any ability check without it, and
 	# initiative is a DEX check (SRD 5.1). 2024's counts only on a skill's check (SRD 5.2), so not here.
 	# (Duet's SRD check, 2026-12-17.)
-	if not Edition.is_2024(ch) and (x.has("half-proficiency", "initiative") or x.has("half-proficiency", "ability-checks")
-			or x.has("half-proficiency", "dexterity-ability-checks")):
-		init_parts.append({"label": "Half proficiency", "value": floori(pb / 2.0)})
+	# 2014's Remarkable Athlete too (a DEX check), rounded up, and not with Jack's (_half_prof).
+	var init_half := _half_prof(x, "dex", not Edition.is_2024(ch) and (x.has("half-proficiency", "initiative") or x.has("half-proficiency", "ability-checks")
+			or x.has("half-proficiency", "dexterity-ability-checks")), athlete)
+	if not init_half.is_empty():
+		init_parts.append(init_half)
 	init_parts += x.bonus_parts(["initiative"])
 	for m in x.find("bonus", "ability-checks"):  # initiative is a DEX check (both years): the Luckstone's +1
 		if m.get("item"):
 			init_parts.append({"label": x.src(m), "value": x.mval(m)})
 	var init_adv: Array = x.find("advantage", "initiative").map(func(m): return x.src(m))
+	if athlete24 and not ("Remarkable Athlete" in init_adv):
+		init_adv.append("Remarkable Athlete")
 	var initiative := {"total": int(total(init_parts)), "parts": init_parts, "advantage": init_adv.size() > 0, "advFrom": init_adv}
 
 	# Hit points. TODO(tracking): current HP, temp HP and death saves become editable here.

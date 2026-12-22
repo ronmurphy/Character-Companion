@@ -76,6 +76,7 @@ static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, sav
 		return {}
 	var d := 0
 	var own := false
+	var luck := ""  # a halfling's 1 typed and rolled again: what to say
 	# A death save is a saving throw (both years): 2024's Exhaustion and Raise Dead's −4 come off it,
 	# 2014's Exhaustion 3 gives disadvantage (core/play.gd d20_effects; Duet's SRD check, 2026-12-17).
 	var dr: Dictionary = Play.roll_d20(ch, "save", "")
@@ -91,6 +92,9 @@ static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, sav
 		if au0 is Dictionary and int(au0.get("n", 0)) > 0:
 			note += " In %s's Aura of Protection: the app adds %d." % [str(au0.get("by", "a paladin")), int(au0.n)]
 		var r: Dictionary = await RollPad.ask(tree, t, "Death save", "d20", -int(dr.minus), note)
+		# A halfling's 1: rolled again, and the new roll counts (core/play.gd lucky; a death save is a save).
+		r = await RollPad.lucky_again(tree, t, "Death save", -int(dr.minus), r, Play.lucky(ch), str(dr.mode))
+		luck = str(r.get("luck", ""))
 		if r.has("n"):
 			d = int(r.n)
 			own = true
@@ -124,6 +128,8 @@ static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, sav
 	var out := Play.death_save(ch, d, int(dr.minus), str(dr.minus_why), b4 + an, why if why != "" else "Bless")
 	if str(dr.line) != "" and not own:
 		out["said"] = str(dr.line) + ". " + str(out.said)
+	elif luck != "" and own:
+		out["said"] = luck + ". " + str(out.said)
 	out["real"] = own
 	if save.is_valid():
 		save.call()

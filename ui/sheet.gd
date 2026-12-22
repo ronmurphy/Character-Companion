@@ -804,10 +804,14 @@ func _heroic_reroll() -> void:
 		return
 	_status_set("insp", false)
 	var nd := randi_range(1, 20)
+	# The reroll is still the d20 of a D20 Test: a halfling's 1 is rolled again (core/play.gd luck_dice).
+	var lk := Play.luck_dice(ch, "check", [nd], "")
+	if not lk.is_empty():
+		nd = int(lk.d)
 	var total: int = nd + int(_last_d20.bonus) - int(_last_d20.minus)
 	_hand.add_d20({"d": nd, "dice": [nd]})
 	_dice_said = {"n": total, "what": ": a reroll"}
-	_toast("Heroic Inspiration", [["The d20 (%d) rerolled: %d" % [_last_d20.d, nd], t.accent],
+	_toast("Heroic Inspiration", [["The d20 (%d) rerolled: %d" % [_last_d20.d, nd] + (" (%s)" % str(lk.said) if not lk.is_empty() else ""), t.accent],
 		["d20 (%d) %s %d%s = %d%s" % [nd, "+" if _last_d20.bonus >= 0 else "−", absi(_last_d20.bonus), " − %d %s" % [_last_d20.minus, str(_last_d20.get("minus_why", "exhaustion"))] if _last_d20.minus > 0 else "", total, "  natural 20!" if nd == 20 else ("  natural 1" if nd == 1 else "")], t.text]], [[str(total), t.accent]])
 	_last_d20 = {}
 	DiceMoment.d20(get_tree(), ch, _hand, nd, "check")
@@ -2156,6 +2160,8 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 		if r.mode != "":
 			note = "%s: roll two d20s and keep the %s. (%s)" % ["Advantage" if r.mode == "adv" else "Disadvantage", "higher" if r.mode == "adv" else "lower", r.why]
 		var got: Dictionary = await RollPad.ask(get_tree(), t, title if title != "" else kind.capitalize(), "d20", bonus - int(r.minus), note)
+		# A halfling's 1: rolled again, and the new roll counts (core/play.gd lucky).
+		got = await RollPad.lucky_again(get_tree(), t, title if title != "" else kind.capitalize(), bonus - int(r.minus), got, Play.lucky(ch), str(r.mode))
 		if got.has("cancel"):
 			Play.unroll(ch, r)  # not used after all: the one-roll mode and "not this time" come back
 			return []
@@ -2163,6 +2169,8 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 			r.d = int(got.n)
 			r.dice = [r.d]
 			r.line = ("%s (%s): you kept %d" % ["Advantage" if r.mode == "adv" else "Disadvantage", r.why, r.d]) if r.mode != "" else ""
+			if got.has("luck"):
+				r.line = (str(r.line) + ". " if str(r.line) != "" else "") + str(got.luck)
 			r["real"] = true
 	if not hc.is_empty():
 		_help_spent(hc)
@@ -2325,7 +2333,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 	# test, 2026-12-16: this one-tap attack never asked.
 	await _smite(a, h[2] == 20 or auto, true, rr)
 	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
-		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines)})
+		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts})
 	if by_range:
 		h[3].append(["A critical hit if it hits: %s, %d-20 (its dice doubled)" % [str(cr.why), int(cr.min)], t.accent])
 	elif auto:
@@ -2387,8 +2395,8 @@ func _roll_damage(a: Dictionary) -> void:
 	await _smite(a, recent and (lh.get("crit", false) or lh.get("auto", false)), recent and not lh.get("miss", false), rr)
 	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
 	if not (recent and lh.get("miss", false)):
-		_send_attack(str(a.name), int(lh.roll) if recent else -1, recent and lh.get("crit", false), int(dm[1]) + int(rr.add), _dmg_type(a), false,
-			{"rolls": (lh.get("rolls", []) if recent else []) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines)})
+		_send_attack(str(a.name), int(lh.roll) if recent else null, recent and lh.get("crit", false), int(dm[1]) + int(rr.add), _dmg_type(a), false,
+			{"rolls": (lh.get("rolls", []) if recent else []) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts})
 	_last_hit = {}
 
 var _last_hit := {}  # the last attack roll from the sheet: its damage, tapped next, goes with it
@@ -2442,8 +2450,10 @@ static func _dmg_type(a: Dictionary) -> String:
 
 # The roll and damage go to the DM when this player's token aims at a monster (core/table_net.gd
 # send_attack): the DM's device works out hit or miss and the monster's HP goes down at once
-# (ui/hit_card.gd player_attack). roll -1: no attack roll. extra: a save's {save_ab, dc, half}.
-func _send_attack(what: String, roll: int, crit: bool, dmg: int, type: String, save: bool, extra := {}) -> void:
+# (ui/hit_card.gd player_attack). roll: the attack roll's total, null for none (a total can be under 0:
+# a 1 with −2 to hit is −1, a roll; the audit, 2026-12-22: "roll >= 0" sent it as no roll). extra: a
+# save's {save_ab, dc, half}; parts: of dmg, a rider's own types (_rider_add), left out when none.
+func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: bool, extra := {}) -> void:
 	# 2024: dealing damage ends Invisibility, at a table or not; your steed's doesn't (extra.steed).
 	if dmg > 0 and not extra.get("steed", false) and ItemPlay.broken_by(ch, "damage").size():
 		_status_saved.call_deferred()
@@ -2461,9 +2471,11 @@ func _send_attack(what: String, roll: int, crit: bool, dmg: int, type: String, s
 		return
 	var r := {"who": str(U.dg(ch, "identity").get("name", "")), "attack": what, "to": str(tg.get("name", "")), "to_id": str(tg.get("id", "")),
 		"dmg": dmg, "type": type, "crit": crit, "save": save, "glow": _glow_for(what), "spell": _spell_at(what) >= 0}
+	if extra.get("parts") is Array and (extra.parts as Array).is_empty():
+		extra.erase("parts")  # a hit with no parts reads as before
 	r.merge(extra)
-	if roll >= 0:
-		r["roll"] = roll
+	if roll != null:
+		r["roll"] = int(roll)
 	_dice_go()
 	_hand.then(net.send_attack.bind(r))
 
@@ -2655,10 +2667,12 @@ func _pick_mark(spell: String, reach_ft: int) -> String:
 # creature: aiming at it, its dice go to the DM with the damage; at another, it says so; with no
 # target known (no table), "if it's your marked target". Then the magic weapon's own riders
 # (core/item_rules.gd RIDERS). {lines, add (sent to the DM), more (a mark's, only if), maybe (a
-# weapon's, on its own line with its "if …", not counted in the number on the right)}. A rogue's Sneak
-# Attack comes first (_sneak_roll); mode: the attack roll's (core/play.gd sneak_now), "miss" for none.
+# weapon's, on its own line with its "if …", not counted in the number on the right), parts (of add,
+# those of their own damage type: _rider_add)}. A rogue's Sneak Attack comes first (_sneak_roll); mode:
+# the attack roll's (core/play.gd sneak_now), "miss" for none. A spell attack's a has its type.
 func _rider_roll(a: Dictionary, crit: bool, mode := "?") -> Dictionary:
-	var out := {"lines": [], "add": 0, "more": 0, "maybe": 0}
+	var out := {"lines": [], "add": 0, "more": 0, "maybe": 0, "parts": []}
+	var own := _dmg_type(a) if a.has("damage") else str(a.get("type", "")).to_lower()
 	# A spell attack (Eldritch Blast with Hex): only the spells that add to "an attack", not "a weapon
 	# attack": Hex (both years) and 2024's Hunter's Mark (Duet's classes check, 2026-12-17).
 	var spell_atk := str(a.get("kind", "")) == "spell"
@@ -2691,7 +2705,9 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?") -> Dictionary:
 			continue
 		out.lines.append(["%s: %s%s" % [rd.name, r[0], (" " + str(rd.type)) if rd.get("type") != null else ""], t.accent])
 		if sure:
-			out.add += int(r[1])
+			# Hex's necrotic, 2024 Hunter's Mark's force, Divine Favor's radiant: their own type; 2014
+			# Hunter's Mark names none, so it's the weapon's (SRD 5.1: "an extra 1d6 damage").
+			_rider_add(out, int(r[1]), str(rd.type) if rd.get("type") != null else "", own)
 		else:
 			out.more += int(r[1])
 	# Enlarged by a Potion of Growth (core/item_play.gd): +1d4 with weapons (doubled on a critical hit).
@@ -2708,7 +2724,7 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?") -> Dictionary:
 		var r: Array = await _roll_text_real("2d8" if crit else "1d8", "%s (%s)" % [rs, a.name])
 		if not r.is_empty():
 			out.lines.append(["%s: %s radiant" % [rs, r[0]], t.accent])
-			out.add += int(r[1])
+			_rider_add(out, int(r[1]), "radiant", own)
 	# The weapon's own (core/item_rules.gd RIDERS): Flame Tongue's fire, Holy Avenger on a fiend or an
 	# undead (the aimed-at creature's stat block says which it is; unknown: rolled "if it's …").
 	var ctype := _aim_type()
@@ -2727,7 +2743,7 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?") -> Dictionary:
 			var sure: bool = now.go == "yes"
 			out.lines.append(["%s: %s%s%s" % [label, r[0], (" " + typ) if typ != "" else "", "" if sure else ", if " + str(now.cond)], t.accent if sure else t.text2])
 			if sure:
-				out.add += int(r[1])
+				_rider_add(out, int(r[1]), typ, own)  # Flame Tongue's fire
 			else:
 				out.maybe += int(r[1])
 			if rd.get("temp", false) and int(r[1]) > 0:  # Life Stealing: as many temporary HP
@@ -2739,6 +2755,23 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?") -> Dictionary:
 		if str(rd.get("note", "")) != "":
 			out.lines.append(["%s: %s" % [label, rd.note], t.text2])
 	return out
+
+# Sure rider damage, n of typ, into _rider_roll's out: add (what's sent), and when typ isn't the attack's
+# own (Hex's necrotic on a sword's slashing), parts too: [{n, type}], a breakdown of that add, so the
+# DM's device puts each type through the creature's resistances on its own (ui/hit_card.gd _defended).
+# The audit, 2026-12-22: a goblin resistant to slashing halved the Hex dice too.
+static func _rider_add(out: Dictionary, n: int, typ: String, own: String) -> void:
+	out.add = int(out.add) + n
+	var ty := typ.strip_edges().to_lower()
+	if n <= 0 or ty == "" or ty == own.strip_edges().to_lower():
+		return
+	if not (out.get("parts") is Array):
+		out["parts"] = []
+	for p in out.parts:
+		if str(p.type) == ty:
+			p.n = int(p.n) + n
+			return
+	out.parts.append({"n": n, "type": ty})
 
 # A rogue's Sneak Attack on this hit (core/play.gd sneak_now), into _rider_roll's out: its dice, doubled
 # on a critical hit, of the weapon's type, so sent with its damage; or one grey line saying why not.
@@ -2808,7 +2841,7 @@ func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 	var got := await _smite_roll(a, crit, net)
 	if not got.is_empty():
 		rr.lines.append_array(got.lines)
-		rr.add += int(got.add)
+		_rider_add(rr, int(got.add), "radiant", _dmg_type(a))
 		rr.maybe += int(got.maybe)
 
 # The Smite waiting for the DM's device to say whether the hit landed: {name, a, crit, ms, seen (the
@@ -2841,7 +2874,7 @@ func _smite_verdict() -> void:
 		if got.is_empty() or int(got.add) <= 0:
 			return  # (no bonus action left: not said after every hit)
 		_toast("Divine Smite", got.lines, [[str(got.add), dmg_col()]])
-		_send_attack("Divine Smite", -1, false, int(got.add), "radiant", false, {"rolls": _said_rolls(got.lines), "aim": w.get("tg", {})})
+		_send_attack("Divine Smite", null, false, int(got.add), "radiant", false, {"rolls": _said_rolls(got.lines), "aim": w.get("tg", {})})
 		return
 
 # The question, its dice and what it spends: {lines, add, maybe}; {} when nothing was picked.
@@ -4680,6 +4713,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	var later_dice := ""  # a spell whose damage isn't rolled now: its dice, for the notice and the history
 	var dmg2 := 0  # a second part of another type (Ice Storm's cold): its roll and type, sent beside the first
 	var type2 := ""
+	var rider_parts := []  # of dmg_total, a rider's own type (Hex's necrotic): _rider_add
 	var multi: bool = sp.computed.damage != null and upcast_note(sp, got) != ""
 	# A spell attack's natural 20 doubles its damage dice; a natural 1 misses (both years; Duet's
 	# classes check, 2026-12-17: a spell's crit wasn't doubled, its 1 still sent damage).
@@ -4750,11 +4784,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 				continue
 			var auto: bool = d != 20 and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
 			var r: Array = _roll_text(crit_dice(dice) if d == 20 or auto else dice)
-			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name)}, d == 20 or auto)
+			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": typ}, d == 20 or auto)
 			riders.append_array(rr.lines)
 			each.append(str(r[1]) + (" (critical)" if d == 20 else (" (critical if it hits)" if auto else "")))
 			sum += int(r[1]) + int(rr.add)
-			rays.append({"roll": int(h[1]), "crit": d == 20, "dmg": int(r[1]) + int(rr.add),
+			rays.append({"roll": int(h[1]), "crit": d == 20, "dmg": int(r[1]) + int(rr.add), "parts": rr.parts,
 				"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [str(r[0]), typ])] + _said_rolls(rr.lines)})
 		if sp.get("attack") != null:
 			lines.append(["To hit: " + ", ".join(hits), hit_col()])
@@ -4795,10 +4829,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			spell_rolls.append(CombatLog.roll("damage", "%s %s" % [r2[0], type2]))
 		if sp.get("attack") != null:
 			# Hex on its marked creature (2024's Hunter's Mark too): its dice with the spell's.
-			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name)}, spell_crit or spell_auto)
+			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": str(U.orv(sp.computed.damage.get("type"), "")).to_lower()}, spell_crit or spell_auto)
 			lines.append_array(rr.lines)
 			spell_rolls.append_array(_said_rolls(rr.lines))
 			dmg_total = int(dmg_total) + int(rr.add)
+			rider_parts = rr.parts  # Hex's necrotic beside Eldritch Blast's force (_rider_add)
 	elif heal_to.size() or HealTo.spell_expr(ch, sp, -1, s.abilities) != "":
 		var hx := HealTo.spell_expr(ch, sp, got, s.abilities)
 		# Power Word Heal (2024): "all its Hit Points" (data/srd_spells.json healing "all"): no
@@ -4926,20 +4961,22 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			how["rolls"] = spell_rolls
 		if dmg2 > 0:
 			how.merge({"dmg2": dmg2, "type2": type2})  # each monster's row on the DM's card, each player caught in it (take_hit)
+		if not rider_parts.is_empty():
+			how["parts"] = rider_parts
 		if place.has("origin"):
 			_send_area(sp, place, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how)  # how: its save, if any, and its dice
 		elif multi and sp.get("attack") != null:
 			for ray in rays:  # Scorching Ray: a row each on the DM's card, each with its own roll
-				_send_attack(str(sp.name), int(ray.roll), ray.crit, int(ray.dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), false, {"rolls": ray.rolls})
+				_send_attack(str(sp.name), int(ray.roll), ray.crit, int(ray.dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), false, {"rolls": ray.rolls, "parts": ray.parts})
 		else:
-			_send_attack(str(sp.name), int(hit_total) if hit_total != null else -1, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
+			_send_attack(str(sp.name), int(hit_total) if hit_total != null else null, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
 	if sc_conds.size():
 		var sc_x := {"save_ab": str(sp.save), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": false,
 			"cond": sc_conds, "cond_note": str(sc.get("note", "")), "conc": sp.get("concentration") == true}
 		if int(sc.get("turns", 0)) > 0:
 			sc_x["cond_left"] = int(sc.turns)  # 2024 Color Spray: no concentration to end it, so its turns
 		for tk in _save_cond_to(place) + sc_more:
-			_send_attack(str(sp.name), -1, false, 0, "", true, sc_x.merged({"aim": tk}))  # a row each on the DM's card
+			_send_attack(str(sp.name), null, false, 0, "", true, sc_x.merged({"aim": tk}))  # a row each on the DM's card
 	# A weapon it summons (Spiritual Weapon): on the map beside its target, then sent each turn.
 	if SrdSpells.SUMMONS.has(str(sp.name)):
 		i = _spell_again(i, sp)
@@ -5216,11 +5253,11 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 	var auto: bool = not crit and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
 	var dx := _dice_at(sp, lv)
 	var r: Array = await _roll_text_real(crit_dice(dx) if crit or auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if crit or auto else ""], true)
-	var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name)}, crit or auto)  # Hex
+	var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto)  # Hex
 	var dmg := int(r[1]) + int(rr.add)
 	_toast(head, h[3] + [[h[0], hit_col()], ["Damage: %s %s%s" % [r[0], typ, "  critical!" if crit else ""], dmg_col()]] + rr.lines,
 		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dmg), dmg_col()]])
-	_send_attack(str(sp.name), int(h[1]), crit, dmg, typ, false, {"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [r[0], typ])] + _said_rolls(rr.lines)})
+	_send_attack(str(sp.name), int(h[1]), crit, dmg, typ, false, {"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [r[0], typ])] + _said_rolls(rr.lines), "parts": rr.parts})
 
 # What the player is told (and the table's history keeps, ui/combat_log.gd) when a spell's damage
 # isn't rolled at the cast (the user, 2026-12-09: "if something is supposed to do damage and we don't

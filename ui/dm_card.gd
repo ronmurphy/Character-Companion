@@ -2005,8 +2005,10 @@ static func _asked_rows(mv, tk: Dictionary, state: Dictionary, net) -> Control:
 				var sh: Dictionary = net.sheet_for(str(xx.dev))
 				var ab := str(send.get("dc_ab", "")).substr(0, 3).to_lower()
 				var b := int(Rules.compute(sh).get("saves", {}).get(ab, {}).get("total", 0)) if not sh.is_empty() else 0
+				# Evasion's words on a DEX save, a halfling's 1 (ui/hit_card.gd save_pad_note; the card asks for half).
 				var rr: Dictionary = await RollPad.ask(mv.get_tree(), t, "%s's %s save" % [str(xx.to), ab.to_upper()], "d20", b,
-					"The number on their d20. DC %d: half damage on a success." % int(send.get("dc_n", 0)), str(xx.to))
+					load("res://ui/hit_card.gd").save_pad_note(int(send.get("dc_n", 0)), false, true, Play.evasion(sh, ab, true) if not sh.is_empty() else "",
+					Play.lucky(sh) if not sh.is_empty() else ""), str(xx.to))
 				if rr.has("n") and not net.log_entry(str(xx.id)).has("taken"):
 					xx["typed"] = int(rr.n)
 					net.send_save_num(str(xx.dev), str(xx.id), int(rr.n))

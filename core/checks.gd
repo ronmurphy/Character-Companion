@@ -142,8 +142,10 @@ static func find_door(walls: Array, a, b) -> int:
 # ---------- Players ----------
 
 # A character's bonus for a check, from their sheet (core/engine.gd): the skill's total; with the
-# tool's proficiency and not the skill's, the ability's modifier and the proficiency bonus; with
-# both, advantage too (2024). {bonus, adv: why ("" none), how: "Sleight of Hand +5"}.
+# tool's proficiency and not the skill's, the ability's modifier, the proficiency bonus and what adds to
+# every check; with both, advantage too (2024). With no skill, the sheet's own ability check.
+# {bonus, adv: why ("" none), how: "Sleight of Hand +5", more: {adv, dis} the skill's (an item's, 2024's
+# Remarkable Athlete on Athletics), for Play.roll_d20}.
 static func player_bonus(ch: Dictionary, c: Dictionary) -> Dictionary:
 	var d := Rules.compute(ch)
 	var ab := str(c.get("ability", ""))
@@ -158,12 +160,32 @@ static func player_bonus(ch: Dictionary, c: Dictionary) -> Dictionary:
 	var skilled: bool = not sk.is_empty() and U.num(sk.get("prof", 0)) >= 1
 	var tool := str(c.get("tool", ""))
 	var tooled := tool != "" and has_tool(d, tool)
-	var bonus: int = int(sk.get("total", ab_mod)) if not sk.is_empty() else ab_mod
+	# The ability's own check (core/engine.gd _ability_check): 2014's Jack of All Trades and Remarkable
+	# Athlete on a check without proficiency, a Stone of Good Luck's +1 on every one (SRD 5.1 and 5.2).
+	var plain: Dictionary = d.get("checks", {}).get(ab, {}) if d.get("checks", {}).get(ab) is Dictionary else {}
+	var bonus: int = int(sk.get("total", ab_mod)) if not sk.is_empty() else int(plain.get("total", ab_mod))
 	var label := skill_name(sk_id) if sk_id != "" else str(NAMES.get(ab, ab))
 	if tooled and not skilled:
-		bonus = ab_mod + int(d.get("profBonus", 2))
+		# The tool's proficiency, so no half of it (Jack of All Trades: "that doesn't already include your
+		# proficiency bonus"), but the rest of what adds to the ability's checks. The audit, 2026-12-22: a
+		# Stone of Good Luck's +1 was left off a lock picked with thieves' tools.
+		bonus = ab_mod + int(d.get("profBonus", 2)) + check_extra(plain)
 		label = tool
-	return {"bonus": bonus, "adv": ("%s and %s" % [skill_name(sk_id), tool]) if tooled and skilled else "", "label": label, "how": "%s %s" % [label, U.signed(bonus)]}
+	return {"bonus": bonus, "adv": ("%s and %s" % [skill_name(sk_id), tool]) if tooled and skilled else "", "label": label, "how": "%s %s" % [label, U.signed(bonus)],
+		"more": {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", [])}}
+
+# What adds to an ability's checks on the sheet besides its modifier and a half proficiency (a Stone of
+# Good Luck's +1, a bonus to Dexterity checks): plain is core/engine.gd's checks[ab].
+static func check_extra(plain: Dictionary) -> int:
+	var n := 0
+	var parts: Array = plain.get("parts", []) if plain.get("parts") is Array else []
+	for i in parts.size():
+		var p = parts[i]
+		if i == 0 or not (p is Dictionary) or str(p.get("label", "")).begins_with("Half proficiency"):
+			continue  # the modifier, Jack of All Trades, Remarkable Athlete
+		if p.get("value") is int or p.get("value") is float:
+			n += int(p.value)
+	return n
 
 # Whether the sheet lists a tool's proficiency ("Thieves' Tools", "Thieves Tools").
 static func has_tool(d: Dictionary, tool: String) -> bool:
@@ -198,7 +220,10 @@ static func _letters(s: String) -> String:
 # help: whose Help gives this check advantage ("Holt's Help": ui/door_card.gd, core/fight.gd).
 static func roll_player(ch: Dictionary, c: Dictionary, dc_n: int, d20 := -1, help := "") -> Dictionary:
 	var pb := player_bonus(ch, c)
-	var r := Play.roll_d20(ch, "check", str(c.get("ability", "")), "adv" if str(pb.adv) != "" else "", {"adv": [help]} if help != "" else {})
+	# The skill's own advantage and disadvantage reach the roll (an item, loud armour, 2024's Remarkable
+	# Athlete on Athletics: forcing a door), as the sheet's skill buttons do.
+	var more := {"adv": (pb.more.adv as Array) + ([help] if help != "" else []), "dis": (pb.more.dis as Array).duplicate()}
+	var r := Play.roll_d20(ch, "check", str(c.get("ability", "")), "adv" if str(pb.adv) != "" else "", more)
 	if str(pb.adv) != "":
 		r.line = str(r.line).replace("this roll's own", str(pb.adv))
 	if d20 >= 1:

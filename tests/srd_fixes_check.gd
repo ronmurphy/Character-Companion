@@ -1517,6 +1517,7 @@ func _run() -> void:
 	await _review_22()
 	await _review_22b()
 	_review_22c()
+	await _review_22d()
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -1872,6 +1873,296 @@ func _review_22c() -> void:
 	for w in [["2014", "wall of fire", "1d8"], ["2014", "wall of ice", "2d6"], ["2014", "wall of thorns", "1d8"], ["2024", "wall of ice", "2d6"]]:
 		var dm = sp[w[0]][w[1]].get("damage")
 		ok("%s %s: +%s a slot level" % w, dm is Dictionary and dm.get("scaling") == "slot-level" and (dm.steps as Array).size() == 1 and str(dm.steps[0].dice) == w[2], dm)
+
+# The audit's batch of 2026-12-22 (d), each against SRD 5.1 / 5.2's own words.
+func _review_22d() -> void:
+	var Sheet = load("res://ui/sheet.gd")
+	var RP = load("res://ui/roll_pad.gd")
+	var HitCard = load("res://ui/hit_card.gd")
+	var Checks = load("res://core/checks.gd")
+	var th: Dictionary = load("res://ui/themes.gd").get_theme("obsidian")
+	var pads := func(what := "d20") -> Array:
+		return root.get_children().filter(func(c): return c.get_script() == RP and str(c.what) == what and not c.is_queued_for_deletion())
+	# 1. A halfling's Lucky (2014: "When you roll a 1 on the d20 for an attack roll, ability check, or saving
+	# throw, you can reroll the die and must use the new roll") and Luck (2024: "the d20 of a D20 Test").
+	var hal := _pc("2014", "Rogue", 5, {"features": [{"name": "Lucky", "source": "Lightfoot Halfling", "kind": "species"}]})
+	var hal24 := _pc("2024", "Rogue", 5, {"features": [{"name": "Luck", "source": "Halfling", "kind": "species"}]})
+	var feat := _pc("2024", "Fighter", 5, {"features": [{"name": "Lucky", "source": "Feat", "kind": "feat"}]})
+	ok("2014 Lucky and 2024 Luck are the species trait; the 2024 feat Lucky (Luck Points) isn't", Play.lucky(hal) == "Lucky" and Play.lucky(hal24) == "Luck" and Play.lucky(feat) == "",
+		[Play.lucky(hal), Play.lucky(hal24), Play.lucky(feat)])
+	ok("…a 1 on one d20: rolled again; on damage, never", not Play.luck_dice(hal, "attack", [1], "").is_empty() and Play.luck_dice(hal, "damage", [1], "").is_empty()
+		and Play.luck_dice(feat, "save", [1], "").is_empty() and Play.luck_dice(hal, "check", [7], "").is_empty())
+	ok("…advantage, a 1 and a 15: the 15 is kept, nothing rolled again", Play.luck_dice(hal, "check", [1, 15], "adv").is_empty())
+	var dl: Dictionary = Play.luck_dice(hal, "save", [1, 15], "dis")
+	ok("…disadvantage, a 1 and a 15: the 1 rolled again, the lower of it and 15 kept", not dl.is_empty() and int(dl.dice[1]) == 15 and int(dl.d) == mini(int(dl.dice[0]), 15)
+		and str(dl.said).begins_with("Lucky: the 1 rolled again"), dl)
+	var d11: Dictionary = Play.luck_dice(hal, "save", [1, 1], "dis")
+	ok("…disadvantage and two 1s: only one rolled again, so a 1 is kept", not d11.is_empty() and (d11.dice as Array).count(1) >= 1 and int(d11.d) == 1, d11)
+	var a11: Dictionary = Play.luck_dice(hal24, "attack", [1, 1], "adv")
+	ok("…advantage and two 1s: one rolled again, kept", not a11.is_empty() and int(a11.d) == maxi(int(a11.dice[0]), int(a11.dice[1])) and str(a11.said).begins_with("Luck: "), a11)
+	# A seed whose first d20 is a 1 and the next two aren't: the app's roll, rolled again.
+	var sd := -1
+	var seq := []
+	for k in range(1, 200000):
+		seed(k)
+		seq = [randi_range(1, 20), randi_range(1, 20), randi_range(1, 20)]
+		if seq[0] == 1 and seq[1] != 1 and seq[2] != 1:
+			sd = k
+			break
+	seed(sd)
+	var rh := Play.roll_d20(hal, "check", "str")
+	ok("the app's d20 shows a 1 (Play.roll_d20): rolled again, %d, and said" % seq[2], int(rh.d) == seq[2] and str(rh.line).contains("Lucky: the 1 rolled again, %d" % seq[2]), rh)
+	seed(sd)
+	var rf := Play.roll_d20(feat, "check", "str")
+	ok("…the feat's owner keeps the 1", int(rf.d) == 1 and not str(rf.line).contains("Luck"), rf)
+	seed(sd)
+	var rnet = load("res://core/table_net.gd").get_net(self)
+	rnet.process_mode = Node.PROCESS_MODE_DISABLED
+	rnet.fight = {}
+	rnet.turn = {}
+	rnet.ch = hal
+	var lh := {"id": "l22d1", "from": "Trap", "dmg": 10, "type": "fire", "save_ab": "dex", "dc": 30, "half": true}
+	rnet.take_hit(lh)
+	ok("a save the DM rolls with the app's die (take_hit): the 1 rolled again, %d" % seq[1], int(lh.get("_d", 0)) == seq[1] and str(lh.get("save_how", "")).contains("Lucky"), lh)
+	rnet.ch = {}
+	var got := [{}]
+	var ask = load("res://ui/save_ask.gd").new()
+	ask.setup(th, hal, {"dc": 12, "from": "Trap", "ask": true}, "dex", 2)
+	root.add_child(ask)
+	ask.done.connect(func(r): got[0] = r)
+	await _frames()
+	seed(sd)
+	ask._roll()
+	await _frames()
+	ok("the save card's Roll: the 1 rolled again, %d" % seq[2], int(got[0].get("n", 0)) == seq[2] and str(got[0].get("how", "")).contains("Lucky"), got[0])
+	randomize()
+	RP.set_real_dice(true)
+	var ask2 = load("res://ui/save_ask.gd").new()
+	ask2.setup(th, hal, {"dc": 12, "from": "Trap", "ask": true}, "dex", 2)
+	root.add_child(ask2)
+	ask2.done.connect(func(r): got[0] = r)
+	await _frames()
+	ask2._own()
+	await _frames()
+	for pd in pads.call():
+		pd._finish({"n": 1})
+	await _frames()
+	var again: Array = pads.call()
+	ok("the save card's I rolled, a 1 typed: the pad asks again, Lucky's words on it", again.size() == 1 and _labels(again[0]).any(func(l): return str(l.text).begins_with("Lucky: roll the d20 that shows the 1 again")),
+		again.map(func(pd): return _labels(pd).map(func(l): return l.text)))
+	for pd in again:
+		pd._finish({"n": 9})
+	await _frames()
+	ok("…9 typed: the save is 9", int(got[0].get("n", 0)) == 9 and str(got[0].get("how", "")).contains("Lucky"), got[0])
+	var hsh = Sheet.new().setup(hal)
+	root.add_child(hsh)
+	await _frames()
+	var go := func():
+		await hsh._roll_check("Athletics check", 3, "check", "str")
+	go.call()
+	await _frames()
+	for pd in pads.call():
+		pd._finish({"n": 1})
+	await _frames()
+	again = pads.call()
+	ok("the sheet's check with real dice, a 1 typed: asked again", again.size() == 1, again.size())
+	for pd in again:
+		pd._finish({"n": 14})
+	await _frames()
+	ok("…14 typed: d20 14 + 3", int(hsh._last_d20.get("d", 0)) == 14, hsh._last_d20)
+	hsh.queue_free()
+	RP.set_real_dice(false)
+	for pd in pads.call():
+		pd._finish({"cancel": true})
+	await _frames()
+	# 2. A rider's dice keep their own type: Hex necrotic (both years), 2024 Hunter's Mark force, 2014's
+	# none (the weapon's), Divine Favor and Improved Divine Smite / Radiant Strikes radiant.
+	var SS = load("res://core/srd_spells.gd")
+	ok("riders' types: Hex necrotic (2014 too), Hunter's Mark 2024 force and 2014 none, Divine Favor radiant",
+		str(SS.rider_of(_pc("2014"), "Hex").get("type")) == "necrotic" and str(SS.rider_of(_pc("2024"), "Hex").get("type")) == "necrotic"
+		and str(SS.rider_of(_pc("2024"), "Hunter's Mark").get("type")) == "force" and SS.rider_of(_pc("2014"), "Hunter's Mark").get("type") == null
+		and str(SS.rider_of(_pc("2014"), "Divine Favor").get("type")) == "radiant")
+	var sword := {"name": "Longsword", "kind": "weapon", "toHit": 5, "damage": "1d8+3 Slashing", "ab": "str"}
+	var pal = Sheet.new().setup(_pc("2014", "Paladin", 11, {"state": {"concentration": "Divine Favor"}}))
+	root.add_child(pal)
+	await _frames()
+	var prr: Dictionary = await pal._rider_roll(sword, false)
+	var radiant := (prr.get("parts", []) as Array).filter(func(p): return str(p.type) == "radiant")
+	ok("2014 paladin 11 with Divine Favor, a longsword hit: the d4 and Improved Divine Smite's d8 go as radiant, apart from the slashing",
+		radiant.size() == 1 and int(radiant[0].n) == int(prr.add) and int(prr.add) >= 2, prr)
+	pal.queue_free()
+	await _frames()
+	var hm = Sheet.new().setup(_pc("2014", "Ranger", 5))
+	root.add_child(hm)
+	await _frames()
+	var out := {"lines": [], "add": 0, "more": 0, "maybe": 0, "parts": []}
+	hm._rider_add(out, 4, "", "slashing")
+	hm._rider_add(out, 3, "slashing", "slashing")
+	ok("…2014 Hunter's Mark (no type) and a rider of the weapon's own type: with the weapon's damage, no part", int(out.add) == 7 and (out.parts as Array).is_empty(), out)
+	hm.queue_free()
+	# The DM's card: a 2014 swarm of rats resists slashing (SRD 5.1). 10 = 6 slashing + 4 Hex necrotic: 3 + 4 = 7.
+	rnet.role = "guest"
+	rnet._dm = "dmdev"
+	var dmch := _pc("2014", "Warlock", 5)
+	dmch["maps"] = [{"map": "user://t.jpg", "table": true, "tokens": [{"id": "me1", "name": "Wren", "me": true, "c": 1, "r": 1, "target": "r1"},
+		{"id": "r1", "name": "Squeak", "art": "swarm-of-rats", "ed": "2014", "c": 2, "r": 1, "hp": 24}]}]
+	rnet.ch = dmch
+	rnet.shared_file = "t.jpg"
+	var dm_row := func() -> Dictionary:
+		var box = root.get_node_or_null("HitCards/Box")
+		var row := {}
+		for c in (box.get_children() if box != null else []):
+			if c.has_meta("s") and not c.is_queued_for_deletion():
+				row = c.get_meta("s")
+		return row
+	HitCard.player_attack(self, th, {"id": "h22d1", "to_id": "r1", "roll": 18, "dmg": 10, "type": "slashing", "parts": [{"n": 4, "type": "necrotic"}],
+		"attack": "Longsword", "who": "Wren", "dev": "dev-w"}, rnet)
+	await _frames()
+	var hx: Dictionary = dm_row.call()
+	ok("the DM's card: 6 slashing and 4 Hex necrotic on a swarm resisting slashing: it hits for 7", int(hx.get("options", [{}])[0].get("k", -1)) == 7 and str(hx.get("type", "")) == "slashing and necrotic", hx)
+	var hcs = root.get_node_or_null("HitCards")
+	if hcs != null:
+		hcs.free()
+	HitCard.player_attack(self, th, {"id": "h22d2", "to_id": "r1", "roll": 18, "dmg": 10, "type": "slashing", "attack": "Longsword", "who": "Wren", "dev": "dev-w"}, rnet)
+	await _frames()
+	var old_hit: Dictionary = dm_row.call()
+	ok("…a hit with no parts reads as before: 10 slashing, 5", int(old_hit.get("options", [{}])[0].get("k", -1)) == 5 and str(old_hit.get("type", "")) == "slashing", old_hit)
+	hcs = root.get_node_or_null("HitCards")
+	if hcs != null:
+		hcs.free()
+	# On a player's device (take_hit): a raging barbarian resists the slashing, not the necrotic.
+	var brb := _pc("2014", "Barbarian", 5, {"features": [{"name": "Rage"}], "state": {"effects": ["Rage"]}})
+	rnet.role = ""
+	rnet.ch = brb
+	var bh := {"id": "h22d3", "from": "Wren", "dmg": 10, "type": "slashing", "parts": [{"n": 4, "type": "necrotic"}]}
+	rnet.take_hit(bh)
+	var bh2 := {"id": "h22d4", "from": "Wren", "dmg": 10, "type": "slashing"}
+	rnet.take_hit(bh2)
+	ok("take_hit, raging: 6 slashing and 4 necrotic, 3 + 4 = 7; 10 slashing alone, 5", int(bh.get("taken", -1)) == 7 and int(bh2.get("taken", -1)) == 5, [bh.get("taken"), bh2.get("taken")])
+	hcs = root.get_node_or_null("HitCards")
+	if hcs != null:
+		hcs.free()
+	# 4. A to-hit total under 0 is a roll (a 1 with −2 is −1): sent as one, and null is "no roll".
+	rnet.role = "guest"
+	rnet.ch = dmch
+	var wsh = Sheet.new().setup(dmch)
+	root.add_child(wsh)
+	await _frames()
+	rnet._out.clear()
+	wsh._send_attack("Longsword", -1, false, 7, "slashing", false, {"parts": [{"n": 3, "type": "necrotic"}]})
+	wsh._send_attack("Longsword", null, false, 7, "slashing", false, {"parts": []})
+	await _frames()
+	var sent: Array = rnet._out.map(func(b): return JSON.parse_string((b as PackedByteArray).get_string_from_utf8()) if b is PackedByteArray else b) \
+		.filter(func(m): return m is Dictionary and m.get("m") is Dictionary and str(m.m.get("t", "")) == "attack").map(func(m): return m.m.r)
+	ok("an attack total of −1 goes to the DM as a roll of −1, with its parts", sent.size() == 2 and sent[0].has("roll") and int(sent[0].roll) == -1
+		and (sent[0].get("parts", []) as Array).size() == 1, sent)
+	ok("…no roll (null): none sent, and no empty parts", sent.size() == 2 and not sent[1].has("roll") and not sent[1].has("parts"), sent)
+	HitCard.player_attack(self, th, {"id": "h22d5", "to_id": "r1", "roll": -1, "dmg": 7, "type": "slashing", "attack": "Club", "who": "Wren", "dev": "dev-w"}, rnet)
+	await _frames()
+	var neg: Dictionary = dm_row.call()
+	ok("…the DM's card: −1 vs its AC, a miss picked", str(neg.get("kind", "")) == "roll" and int(neg.get("pick", 0)) == 1 and str(neg.get("how", "")).begins_with("-1 vs AC"), neg)
+	hcs = root.get_node_or_null("HitCards")
+	if hcs != null:
+		hcs.free()
+	wsh.queue_free()
+	rnet._out.clear()
+	await _frames()
+	# 3. The DM's "Type the number" pad, for a rogue with Evasion on a DEX save for half: "you instead take
+	# no damage if you succeed on the saving throw, and only half damage if you fail" (SRD 5.1 and 5.2).
+	var ro := _pc("2014", "Rogue", 7, {"features": [{"name": "Evasion"}]})
+	rnet.role = ""
+	rnet.ch = {}
+	rnet.sheets["dev-ro"] = ro
+	HitCard.save_wait(self, th, {"hid": "s22d1", "dev": "dev-ro", "who": "Fire trap", "what": "Fireball", "to": "Wren", "ab": "dex", "dc": 15, "bonus": 4, "half": true}, rnet)
+	await _frames()
+	_tap_text(root, "Type the number")
+	await _frames()
+	var dmp: Array = pads.call()
+	var note_of := func(pd) -> String:
+		var ls: Array = _labels(pd).filter(func(l): return str(l.text).begins_with("The number on their d20"))
+		return str(ls[0].text) if ls.size() else ""
+	ok("the floating card's pad (an older device's message, the rogue's sheet here): Evasion's words",
+		dmp.size() == 1 and note_of.call(dmp[0]) == "The number on their d20. DC 15: no damage on a success, half on a fail (Evasion).", dmp.map(func(pd): return note_of.call(pd)))
+	for pd in dmp:
+		pd._finish({"cancel": true})
+	hcs = root.get_node_or_null("HitCards")
+	if hcs != null:
+		hcs.free()
+	await _frames()
+	HitCard.save_wait(self, th, {"hid": "s22d2", "dev": "dev-x", "who": "Fire trap", "what": "Fireball", "to": "Eri", "ab": "dex", "dc": 15, "bonus": 4, "half": true, "ev": "", "luck": "Lucky"}, rnet)
+	await _frames()
+	_tap_text(root, "Type the number")
+	await _frames()
+	dmp = pads.call()
+	ok("…a halfling without Evasion: half on a success, and a 1 is rolled again",
+		dmp.size() == 1 and note_of.call(dmp[0]) == "The number on their d20. DC 15: half damage on a success. Lucky: a 1 is rolled again, so type the new roll.", dmp.map(func(pd): return note_of.call(pd)))
+	for pd in dmp:
+		pd._finish({"cancel": true})
+	hcs = root.get_node_or_null("HitCards")
+	if hcs != null:
+		hcs.free()
+	await _frames()
+	# The DM's monster card (ui/dm_card.gd _asked_rows): the same pad.
+	var MvStub := GDScript.new()
+	MvStub.source_code = "extends Control\nvar t := {}\nvar chips := []\nfunc _chip(l, fn) -> Control:\n\tchips.append(fn)\n\treturn Control.new()\nfunc _show_token_bar() -> void:\n\tpass\n"
+	MvStub.reload()
+	var mv = MvStub.new()
+	mv.t = th
+	root.add_child(mv)
+	await _frames()
+	var rows: Control = load("res://ui/dm_card.gd")._asked_rows(mv, {"id": "m1", "name": "Hell Hound"}, {"send": {"dc_ab": "DEX", "dc_n": 12, "type": "fire", "attack": "Fire Breath", "dmg": 21},
+		"asked": [{"id": "s22d3", "dev": "dev-ro", "to": "Wren"}]}, rnet)
+	mv.chips[0].call()
+	await _frames()
+	dmp = pads.call()
+	ok("the DM's monster card's Type the number: Evasion's words for the rogue", dmp.size() == 1 and note_of.call(dmp[0]).ends_with("no damage on a success, half on a fail (Evasion)."),
+		dmp.map(func(pd): return note_of.call(pd)))
+	for pd in dmp:
+		pd._finish({"cancel": true})
+	rows.free()
+	mv.queue_free()
+	rnet.sheets.erase("dev-ro")
+	rnet.role = ""
+	rnet._dm = ""
+	rnet.ch = {}
+	await _frames()
+	# 5. Tool checks: the ability check's bonuses where the rules give them.
+	var luckstone := {"id": "sl1", "name": "Stone of Good Luck", "own": true, "equipped": true, "requiresAttunement": true, "attuned": true}
+	var thief := _pc("2014", "Rogue", 4, {"modifiers": [{"type": "proficiency", "subType": "thieves-tools"}], "items": [luckstone.duplicate(true)]})
+	thief.abilities.dex.base = 16
+	var pick: Dictionary = Checks.player_bonus(thief, Checks.of("pick_lock"))
+	ok("2014 rogue 4, DEX +3, thieves' tools and a Stone of Good Luck: Pick the lock +6 (3 + 2 + 1)", int(pick.bonus) == 6 and str(pick.label) == "Thieves' Tools", pick)
+	var bard := _pc("2014", "Bard", 2, {"modifiers": [{"type": "half-proficiency", "subType": "ability-checks", "from": "Jack of All Trades"}]})
+	ok("…a check with no skill (a Strength check): the sheet's own, 2014 Jack of All Trades' +1 (+4)", int(Checks.player_bonus(bard, {"ability": "str", "roll": true}).bonus) == 4,
+		Checks.player_bonus(bard, {"ability": "str", "roll": true}))
+	var tooled_bard := _pc("2014", "Bard", 2, {"modifiers": [{"type": "half-proficiency", "subType": "ability-checks", "from": "Jack of All Trades"}, {"type": "proficiency", "subType": "thieves-tools"}]})
+	ok("…with thieves' tools' proficiency, no Jack of All Trades on top (DEX +1, +2: +3)", int(Checks.player_bonus(tooled_bard, Checks.of("pick_lock")).bonus) == 3,
+		Checks.player_bonus(tooled_bard, Checks.of("pick_lock")))
+	# 2014 Remarkable Athlete (Champion 7): "half your proficiency bonus (round up) to any Strength, Dexterity,
+	# or Constitution check you make that doesn't already use your proficiency bonus".
+	var champ := _pc("2014", "Fighter", 7, {"features": [{"name": "Remarkable Athlete", "kind": "class"}], "modifiers": [{"type": "proficiency", "subType": "perception"}]})
+	var cc: Dictionary = Rules.compute(champ)
+	var sk_of := func(c0: Dictionary, id: String) -> int:
+		return int(c0.skills.filter(func(k): return k.id == id)[0].total)
+	ok("2014 Champion 7 (prof +3, STR +3, DEX +1): STR check +5, Athletics +5, Acrobatics +3, initiative +3, a WIS check +0",
+		int(cc.checks.str.total) == 5 and sk_of.call(cc, "athletics") == 5 and sk_of.call(cc, "acrobatics") == 3 and int(cc.initiative.total) == 3 and int(cc.checks.wis.total) == 0,
+		[cc.checks.str.total, sk_of.call(cc, "athletics"), sk_of.call(cc, "acrobatics"), cc.initiative.total, cc.checks.wis.total])
+	ok("…Perception (proficient, WIS): +3, as before", sk_of.call(cc, "perception") == 3)
+	ok("…Force it open (Athletics): +5", int(Checks.player_bonus(champ, Checks.of("force_door")).bonus) == 5)
+	champ.modifiers.append({"type": "half-proficiency", "subType": "ability-checks", "from": "Jack of All Trades"})
+	var cj: Dictionary = Rules.compute(champ)
+	ok("…with Jack of All Trades too: no stacking, the higher (STR +5, a WIS check +1)", int(cj.checks.str.total) == 5 and int(cj.checks.wis.total) == 1, [cj.checks.str, cj.checks.wis])
+	ok("a 2014 fighter 7 without it: STR check +3", int(Rules.compute(_pc("2014", "Fighter", 7)).checks.str.total) == 3)
+	# 2024 Remarkable Athlete (Champion 3): "Advantage on Initiative rolls and Strength (Athletics) checks".
+	var ch24 := _pc("2024", "Fighter", 3, {"features": [{"name": "Remarkable Athlete", "kind": "class"}]})
+	var c24: Dictionary = Rules.compute(ch24)
+	ok("2024 Champion 3 (the feature only): advantage on initiative and Athletics, no half proficiency",
+		c24.initiative.advFrom.has("Remarkable Athlete") and c24.skills.filter(func(k): return k.id == "athletics")[0].advFrom.has("Remarkable Athlete") and int(c24.checks.str.total) == 3,
+		[c24.initiative, c24.checks.str])
+	var made: Dictionary = load("res://core/maker.gd").make({"year": "2024", "class": "Fighter", "level": 3, "subclass": "Champion"})
+	ok("…a made one (its modifiers and the feature): Remarkable Athlete once", Rules.compute(made).initiative.advFrom.count("Remarkable Athlete") == 1, Rules.compute(made).initiative)
+	ok("…forcing a door (Athletics) is rolled with advantage", str(Checks.roll_player(ch24, Checks.of("force_door"), 15).mode) == "adv", Checks.roll_player(ch24, Checks.of("force_door"), 15))
+	await _frames()
 
 # The sheet's ability card (ui/sheet.gd _abilities) for "STR"…: the panel a tap rolls the check on.
 func _ability_card(sh: Node, short: String) -> Control:

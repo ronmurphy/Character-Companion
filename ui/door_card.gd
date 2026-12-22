@@ -240,6 +240,7 @@ static func act(mv, a, b, c: Dictionary) -> void:
 	if c.get("roll", false) == true:
 		var dcn := Checks.dc(w, c)
 		var d20 := -1
+		var luck := ""  # a halfling's 1 typed and rolled again: what to say
 		# Allies' Help on my next check (core/fight.gd help_checks): one for this check's skill, its
 		# tool, or (2014) its ability: a door is a task.
 		var me_e: Dictionary = net.my_entry() if net != null and net.in_fight() else {}
@@ -247,13 +248,19 @@ static func act(mv, a, b, c: Dictionary) -> void:
 		var hc: Dictionary = F.help_got(F.help_checks(me_e, Checks.skill_name(str(c.get("skill", ""))), str(c.get("ability", "")), str(c.get("tool", "")), true), str(me_e.get("id", "")), "check") if not me_e.is_empty() else {}
 		if RollPad.real_dice():
 			var pb := Checks.player_bonus(ch, c)
-			var adv_why := ", ".join(([str(pb.adv)] if str(pb.adv) != "" else []) + ([str(hc.name)] if not hc.is_empty() else []))
+			var adv_why := ", ".join(([str(pb.adv)] if str(pb.adv) != "" else []) + ([str(hc.name)] if not hc.is_empty() else []) + (pb.more.adv as Array).map(func(x): return str(x)))
 			var note := ("Advantage (%s): roll two d20s and keep the higher." % adv_why) if adv_why != "" else ""
 			var got: Dictionary = await RollPad.ask(mv.get_tree(), t, str(c.name), "d20", int(pb.bonus), note)
+			# A halfling's 1: rolled again, and the new roll counts (core/play.gd lucky).
+			if got.has("n") and int(got.n) == 1 and is_instance_valid(mv) and mv.is_inside_tree():
+				got = await RollPad.lucky_again(mv.get_tree(), t, str(c.name), int(pb.bonus), got, load("res://core/play.gd").lucky(ch), "adv" if adv_why != "" else "")
 			if got.has("cancel") or not is_instance_valid(mv) or not mv.is_inside_tree():
 				return
 			d20 = int(got.get("n", -1))
+			luck = str(got.get("luck", ""))
 		r = Checks.roll_player(ch, c, dcn, d20, str(hc.get("name", "")))
+		if luck != "":
+			r.line = luck
 		for by in hc.get("bys", []):
 			net.fight_op({"op": "help_used", "id": str(me_e.get("id", "")), "kind": "check", "by": str(by)})
 		if not r.ok:
