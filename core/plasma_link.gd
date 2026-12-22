@@ -186,7 +186,7 @@ func _new_chat() -> void:
 	# Protocol 32 (the user's choice, 2026-12-05): keep the device's own tab even while it's open
 	# on the laptop, and hand back 2 journal entries, as the app does on its other links.
 	# Older Plasma LLMs ignore both.
-	p["_meta"] = {"plasmallm": {"sameTab": true, "journalEntries": 2}}
+	p["_meta"] = {"plasmallm": {"sameTab": true, "journalEntries": 0 if Tools.is_reader(desk.ch) else 2}}
 	# Protocol 31: Plasma LLM makes the character's folder, so the chat opens there, not at home.
 	if _proto >= 31 and _home != "" and _cwd_now != char_dir():
 		var q := p.duplicate(true)
@@ -237,9 +237,10 @@ func _use_chat(session: String) -> void:
 	_tries = 0
 	state = "ready"
 	desk.set_status(desk.ready_text)
-	_copy_files()
-	sync_maps()
-	_ask_tools()
+	if not Tools.is_reader(desk.ch):
+		_copy_files()
+		sync_maps()
+		_ask_tools()
 	if _queue.size():
 		prompt(_queue.pop_front())
 
@@ -722,7 +723,7 @@ func _tools_on() -> bool:
 	return str(Prefs.value("relay_tools", "")) == "yes"
 
 func _servers() -> Array:
-	if _proto < 34 or not _tools_on():
+	if _proto < 34 or not _tools_on() or Tools.is_reader(desk.ch):
 		return []
 	return [{"type": "acp", "name": "Character Companion", "serverId": Prefs.server_id(), "kind": KIND, "version": Tools.RELAY_TOOLS_VERSION}]
 

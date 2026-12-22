@@ -6,6 +6,7 @@
 # Same surface as core/acp_link.gd: for_desk, start, prompt, cancel, stop, state.
 extends Node
 
+const U := preload("res://core/util.gd")
 const Tools := preload("res://core/agent_tools.gd")
 const WebGet := preload("res://core/web_get.gd")
 const Prefs := preload("res://core/agent_prefs.gd")
@@ -141,6 +142,8 @@ func prompt(text: String) -> void:
 # MUCH faster agent"): the sheet, or the DM's table, goes with the question whenever it changed
 # since the model last saw it, so it needn't call `sheet` or `table` before it can answer.
 func _with_sheet(text: String) -> String:
+	if Tools.is_reader(desk.ch):
+		return text
 	var sh := Tools.sheet_text(desk.ch)
 	if str(sh.hash()) == _sheet_seen:
 		return text
@@ -150,6 +153,8 @@ func _with_sheet(text: String) -> String:
 	return "%s\n%s\n\n%s\n%s" % ["[The table now, from the app]" if dm else "[The character's sheet now, from the app]", sh, who, text]
 
 func _system() -> String:
+	if Tools.is_reader(desk.ch):
+		return Tools.system_prompt(desk.ch)
 	var dm := Tools.is_dm(desk.ch)
 	return Tools.system_prompt(desk.ch) + "\n\n" + ("Answer quickly: whenever the table changed since you last saw it, the app puts it in the DM's message, marked [The table now, from the app] (the map's tokens, the fight, the players in short). The latest copy is current: answer from it without calling `table` first. Call `table` only when something may have changed during your answer, and `party` with a name for a player's whole sheet." if dm
 		else "Answer quickly: whenever the sheet changed since you last saw it, the app puts it in the player's message, marked [The character's sheet now, from the app]. The latest copy is current: answer from it without calling `sheet` first. Call `sheet` only when something changed during your answer (a change the player accepted), and `details` for a spell's or feature's full text.")
@@ -215,6 +220,8 @@ func _send() -> void:
 		# Flash-Lite thinks least by itself ("minimal"); asking for "low" would be more.
 		if _target.provider == "gemini" and not str(_target.model).contains("flash-lite"):
 			body["reasoning_effort"] = "low"
+	if (body.tools as Array).is_empty():
+		body.erase("tools")  # an empty list is refused
 	if is_instance_valid(_http):
 		_http.queue_free()
 	_http = HTTPRequest.new()
@@ -224,7 +231,7 @@ func _send() -> void:
 	var raw_body := JSON.stringify(body)
 	_t_send = Time.get_ticks_msec()
 	# The app's log (never the key or the words): where an answer that never came stopped.
-	print("CCAPI send: %s %s, round %d, %d tools, %d KB" % [_target.provider, _target.model, _rounds, body.tools.size(), raw_body.length() / 1024])
+	print("CCAPI send: %s %s, round %d, %d tools, %d KB" % [_target.provider, _target.model, _rounds, U.ag(body, "tools").size(), raw_body.length() / 1024])
 	if _http.request(url, PackedStringArray(headers), HTTPClient.METHOD_POST, raw_body) != OK:
 		_done("Couldn't reach " + url)
 

@@ -68,7 +68,7 @@ static func voice_id() -> String:
 # The agent's message grew (streaming): speak each paragraph once it's finished; `done` at the
 # end of the answer speaks the rest. The spoken part is kept in the message as "_said".
 static func feed(m: Dictionary, done := false, desk = null) -> void:
-	if not on():
+	if not on() or (desk != null and str(desk.ch.get("kind", "")) == "reader"):  # its answer is for the app
 		m["_said"] = str(m.get("text", "")).length()  # nothing older starts when switched on later
 		return
 	var tx := str(m.get("text", ""))

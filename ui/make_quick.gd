@@ -4,6 +4,7 @@
 # anything else"). Opened from Add a character (ui/roster.gd make_one) over the whole list.
 #
 #   how    the first question
+#   find   a build to follow: Tabletop Builds, another page, or their own (ui/make_build.gd)
 #   plan   a build, level by level (ui/make_build.gd)
 #   pick   one page: the class, the species, a name, the level and the rules' year
 #   help   "Not sure? Help me pick": what sounds fun, by taps or in the player's own words (core/steer.gd)
@@ -72,7 +73,8 @@ func back() -> void:
 		"help": page = "pick"
 		"fits": page = "help"
 		"meet": page = "plan" if c.has("build") else "pick"
-		"plan" when plan.who.is_empty(): page = "how"
+		"plan" when plan.who.is_empty(): page = "find"
+		"find": page = "how" if plan.who.is_empty() else "plan"
 		"pick" when asks_how: page = "how"
 		_:
 			queue_free()
@@ -218,6 +220,7 @@ func show_page() -> void:
 	var foot := K.VB(4)
 	match page:
 		"how": _how_page(col, v, foot)
+		"find": plan.find_page(col, v, foot)
 		"plan": plan.page(col, v, foot)
 		"help": _help_page(col, v, foot)
 		"fits": _fits_page(col, v, foot)
@@ -314,7 +317,7 @@ func _quick() -> void:
 func _follow() -> void:
 	if plan == null:
 		plan = MakeBuild.new(self)
-	page = "plan"
+	page = "find"
 	show_page()
 
 # ---------- pick ----------

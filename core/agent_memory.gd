@@ -113,11 +113,12 @@ static func sheet_hash(ch: Dictionary) -> String:
 # entry; it's updated here, and the caller saves it with set_chat.
 static func wrap(ch: Dictionary, mem: Dictionary, text: String, brief: String, with_sheet: bool) -> String:
 	var out := []
+	var reader := Tools.is_reader(ch)  # core/page_reader.gd: no sheet, and the app asks
 	var bh := str(brief.hash())
 	if str(mem.get("brief", "")) != bh:
 		out.append(("[Instructions from the Character Companion app, updated]\n" if mem.has("brief") else "[Instructions from the Character Companion app]\n") + brief)
 		mem["brief"] = bh
-	if with_sheet:
+	if with_sheet and not reader:
 		var sh := sheet_hash(ch)
 		if str(mem.get("sheet", "")) != sh:
 			out.append(("[The character's sheet now (it changed)]\n" if mem.has("sheet") else "[The character's sheet]\n") + Tools.sheet_text(ch))
@@ -125,5 +126,5 @@ static func wrap(ch: Dictionary, mem: Dictionary, text: String, brief: String, w
 	if out.is_empty():
 		return text
 	# The app's own messages (the journal, a fresh start) aren't the player's: the user, 2026-12-05.
-	var who := "[The app asks]" if text.begins_with("[Sent automatically by the Character Companion app") else "[The player asks]"
+	var who := "[The app asks]" if reader or text.begins_with("[Sent automatically by the Character Companion app") else "[The player asks]"
 	return "\n\n".join(out) + "\n\n" + who + "\n" + text

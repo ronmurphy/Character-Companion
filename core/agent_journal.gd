@@ -133,7 +133,7 @@ static func reread(desk, tree: SceneTree) -> void:
 
 # Connects the desk's turn_ended once (also done by AgentLink.for_desk).
 static func hook(desk, tree: SceneTree) -> void:
-	if desk.get_meta("journal_hooked", false):
+	if desk.get_meta("journal_hooked", false) or Tools.is_reader(desk.ch):
 		return
 	desk.set_meta("journal_hooked", true)
 	desk.turn_ended.connect(func(): _after_turn.call_deferred(desk, tree))

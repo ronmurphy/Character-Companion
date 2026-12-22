@@ -5,7 +5,7 @@
 # the picks only), and stays with the character (ch.build) as it levels up.
 #
 # {name, url, site, year, species, species_said, lineage, background, scores: {str: 15, …}, up: {str: 2},
-#  subs: {"Paladin": "Devotion"}, spells: [names], levels: [{class, up: {str: 2}, feat, picks: {style:
+#  skills: [level 1's], subs: {"Paladin": "Devotion"}, spells: [names], levels: [{class, up: {str: 2}, feat, picks: {style:
 #  ["Defense"], …}, skill, tool}, …]}: levels[0] is character level 1. Whatever isn't said, the app picks.
 #
 #   clean    whatever came in, as a plan the app can use, or why not
@@ -48,19 +48,26 @@ static func clean(raw) -> Dictionary:
 		b.url = url
 		if b.site == "":
 			b.site = url.get_slice("://", 1).get_slice("/", 0).trim_prefix("www.")
-	_species(b, _short(raw.get("species"), 60), _short(raw.get("lineage"), 60))
+	if _short(raw.get("species_said"), 60) != "":  # one of ours again: the other year, or from the file
+		_species(b, _short(raw.species_said, 60), "")
+	else:
+		_species(b, _short(raw.get("species"), 60), _short(raw.get("lineage", raw.get("dragon")), 60))
 	b.background = _short(raw.get("background"), 60)
 	var scores := U.dg(raw, "scores")
 	if Maker.ABILS.all(func(a): return int(U.num(scores.get(a))) >= 3 and int(U.num(scores.get(a))) <= 18):
 		b["scores"] = {}
 		for a in Maker.ABILS:
 			b.scores[a] = int(U.num(scores[a]))
-	var up := _up(raw.get("up"), 3)
+	var up := _up(raw.get("up"), 3 if y == "2024" else 6)  # 2014: a half-elf's come to 4, a human's to 6
 	if up.size():
 		b["up"] = up
+	var skills := U.ag(raw, "skills").map(func(x): return U.slug(_short(x, 60))).filter(func(x): return Rules.SKILLS.any(func(s): return s[0] == x))
+	if skills.size():
+		b["skills"] = skills.slice(0, 10)
 	var subs := {}
 	for k in U.dg(raw, "subs"):
 		subs[_class(y, str(k))] = _short(raw.subs[k], 60)
+	var had := {}  # what a class picked at its levels before: a page often gives the whole list again
 	for s in U.ag(raw, "levels").slice(0, 20):
 		var d: Dictionary = s if s is Dictionary else {"class": s}
 		var cn := _class(y, str(d.get("class", "")))
@@ -77,9 +84,11 @@ static func clean(raw) -> Dictionary:
 				step[k] = _short(d.get(k), 60) if k == "feat" else U.slug(_short(d.get(k), 60))
 		var picks := {}
 		for k in Maker.PICKS:
-			var list := U.ag(U.dg(d, "picks"), k).map(func(x): return _pick(y, cn, k, str(x))).filter(func(x): return x != "")
+			var list := U.ag(U.dg(d, "picks"), k).map(func(x): return _pick(y, cn, k, str(x))).filter(func(x): return x != "" and not [cn, k, x] in had)
 			if list.size():
 				picks[k] = list.slice(0, 6)
+				for x in picks[k]:
+					had[[cn, k, x]] = true
 		if picks.size():
 			step["picks"] = picks
 		b.levels.append(step)
@@ -128,24 +137,19 @@ static func _pick(y: String, cn: String, key: String, said: String) -> String:
 			return str(x)
 	return said  # from a book: check says so
 
+# "Human" and "Variant" are one name: the free rules' human isn't that one.
 static func _species(b: Dictionary, said: String, lineage: String) -> void:
 	if said == "":
 		return
-	var low := said.to_lower()
-	for sp in Maker.species(b.year):
-		var kinds: Array = U.dg(sp, "pick").get("lineage", []).map(func(l): return str(l.name))
-		for k in kinds:  # "Wood Elf", "Infernal Tiefling", or the lineage by itself
-			if low in [k.to_lower(), (k + " " + str(sp.name)).to_lower()]:
-				b.species = str(sp.name)
-				b["lineage"] = k
-				return
-		if low in [str(sp.name).to_lower(), str(sp.get("full", sp.name)).to_lower()]:
-			b.species = str(sp.name)
-			for k in kinds:
-				if k.to_lower() == lineage.to_lower():
-					b["lineage"] = k
-			return
-	b["species_said"] = said
+	var whole := said
+	if lineage.to_lower().contains(said.to_lower()):
+		whole = lineage
+	elif lineage != "" and not said.to_lower().contains(lineage.to_lower()) and not lineage.to_lower() in ["standard", "none", "default"]:
+		whole = "%s %s" % [lineage, said]
+	if _known(b, whole, "") or (whole != said and _known(b, said, lineage) and (b.has("lineage") or b.has("dragon"))):
+		return
+	var low := whole.to_lower()
+	b["species_said"] = whole
 	b.species = str(NEAR.get(low, ""))
 	if b.species == "":  # "Mountain Dwarf" → Dwarf
 		for sp in Maker.species(b.year):
@@ -153,6 +157,27 @@ static func _species(b: Dictionary, said: String, lineage: String) -> void:
 				b.species = str(sp.name)
 	if Maker.species(b.year).all(func(sp): return sp.name != b.species):
 		b.species = "Human"
+
+# Is it one of the free rules'? Then it's put in the plan, with its lineage or its dragon.
+static func _known(b: Dictionary, said: String, lineage: String) -> bool:
+	var low := said.to_lower()
+	for sp in Maker.species(b.year):
+		var kinds: Array = U.dg(sp, "pick").get("lineage", []).map(func(l): return str(l.name))
+		for k in kinds:  # "Wood Elf", "Infernal Tiefling", or the lineage by itself
+			if low in [k.to_lower(), (k + " " + str(sp.name)).to_lower()]:
+				b.species = str(sp.name)
+				b["lineage"] = k
+				return true
+		if low in [str(sp.name).to_lower(), str(sp.get("full", sp.name)).to_lower()]:
+			b.species = str(sp.name)
+			for k in kinds:
+				if k.to_lower() == lineage.to_lower():
+					b["lineage"] = k
+			for k in U.dg(sp, "pick").get("dragon", {}):
+				if lineage.to_lower().contains(str(k).to_lower()):
+					b["dragon"] = str(k)
+			return true
+	return false
 
 # ---------- in words ----------
 
@@ -255,7 +280,7 @@ static func points(scores: Dictionary) -> int:
 static func choices(b: Dictionary, more := {}) -> Dictionary:
 	var first: Dictionary = b.levels[0]
 	var c := {"year": b.year, "class": first["class"], "level": 1, "build": b, "sub": str(U.dg(b, "subs").get(first["class"], "")), "spells": U.ag(b, "spells"), "cantrips": U.ag(b, "spells")}
-	for k in ["species", "lineage", "background", "scores", "up"]:
+	for k in ["species", "lineage", "dragon", "background", "scores", "up", "skills"]:
 		if b.has(k) and (not b[k] is String or b[k] != ""):
 			c[k] = b[k]
 	var picks := U.dg(first, "picks")
@@ -264,6 +289,8 @@ static func choices(b: Dictionary, more := {}) -> Dictionary:
 	if U.ag(picks, "expertise").size():
 		c["expertise"] = picks.expertise
 	c["picks"] = picks
+	if str(first.get("feat", "")) != "":
+		c["feat"] = first.feat
 	c.merge(more, true)
 	return c
 
@@ -368,7 +395,12 @@ static func check(b: Dictionary, cache := [], who := {}) -> Dictionary:
 	lines += _clashes(b)
 	var bk := from_book(b)
 	if bk.size():
-		lines.append({"kind": "book", "text": "Not in the free rules: %s. The app keeps the names; what they do is in your book." % ", ".join(bk)})
+		var words := "Not in the free rules: %s. The app keeps the names; what they do is in your book."
+		var l := {"kind": "book", "text": words % ", ".join(bk)}
+		if bk.size() > 7:
+			l["all"] = l.text
+			l.text = words % (", ".join(bk.slice(0, 6)) + " and %d more" % (bk.size() - 6))
+		lines.append(l)
 	var pts := ""
 	if b.has("scores"):
 		var n := points(b.scores)
@@ -378,10 +410,15 @@ static func check(b: Dictionary, cache := [], who := {}) -> Dictionary:
 # "13 or more in STR, CHA, DEX and WIS"
 static func _needs(cls: Array) -> String:
 	var bits := []
+	var sure := []
+	for cn in cls:
+		for g in Multi.NEEDS[cn]:
+			if g.size() == 1:
+				sure.append(g[0])
 	for cn in cls:
 		for g in Multi.NEEDS[cn]:
 			var s := " or ".join(g.map(func(a): return Rules.SHORT[a]))
-			if not s in bits:
+			if not s in bits and (g.size() == 1 or not g.any(func(a): return a in sure)):  # "STR or DEX" once DEX is asked for
 				bits.append(s)
 	return "%d or more in %s" % [Multi.LEAST, bits[0] if bits.size() == 1 else ", ".join(bits.slice(0, -1)) + " and " + bits[-1]]
 
@@ -474,7 +511,7 @@ static func from_book(b: Dictionary) -> Array:
 	if b.has("species_said"):
 		add.call("%s (the app uses %s)" % [b.species_said, b.species])
 	if str(b.get("background", "")) != "" and Maker._named(Maker.backgrounds(y), b.background).is_empty():
-		add.call(str(b.background))
+		add.call("the background %s (the app uses %s)" % [b.background, Maker.classes(y)[b.levels[0]["class"]].past])
 	for cn in U.dg(b, "subs"):
 		if LevelUp.srd_sub(LevelUp.data(y).classes[cn], str(b.subs[cn])) == "":
 			add.call(str(b.subs[cn]))

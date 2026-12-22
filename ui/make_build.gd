@@ -1,5 +1,7 @@
-# Follow a build: the creator's page for a plan, level by level (mockups/shots/app/creator-build-flow.jpg,
-# 3 "Check the plan"): the scores, what's allowed and what's weak, each level with what it brings and a
+# Follow a build (mockups/shots/app/creator-build-flow.jpg). "Find a build": Tabletop Builds' own list, any
+# page's link, or their own, level by level. A page is read by the wizard (core/page_reader.gd,
+# core/build_page.gd): only its picks are taken, its site is named and linked, and the player looks the plan
+# over before anything is made. Then the page for a plan, "Check the plan": the scores, what's allowed and what's weak, each level with what it brings and a
 # Pick where the player has a choice, and Start at level 1. The plan and its rules: core/build_plan.gd.
 # One of ui/make_quick.gd's pages: q draws the parts, the windows and who they got.
 extends RefCounted
@@ -12,6 +14,10 @@ const Maker := preload("res://core/maker.gd")
 const Multi := preload("res://core/multiclass.gd")
 const Build := preload("res://core/build_plan.gd")
 const FillIn := preload("res://core/fill_in.gd")
+const Page := preload("res://core/build_page.gd")
+const Reader := preload("res://core/page_reader.gd")
+const AgentLink := preload("res://core/agent_link.gd")
+const FreeWizard := preload("res://ui/free_wizard.gd")
 
 var q: Control  # ui/make_quick.gd
 var t: Dictionary
@@ -21,6 +27,20 @@ var cache := []  # core/build_plan.gd walk's
 var _read := {}  # the choice whose words are shown in a level's window: {key: id}
 var _feat_open := false
 var _sub_open := false
+var _all_names := false  # every name the free rules lack, not only the first few
+
+# Finding one.
+static var list := []  # the site's builds, once read (core/build_page.gd menu)
+var kind := "Builds"
+var _no_list := ""  # why there's no list
+var _listing := false
+var _link := ""  # what's typed in the field
+var _doing := {}  # the page being read: {url, title, md, which}
+var _asking: Node
+var _note := ""  # what to say on top of a plan just read
+var fetch: Callable = Reader.fetch  # a check gives its own page and its own wizard
+var ask: Callable = Reader.ask
+var has_wizard: Callable = AgentLink.set_up
 
 func _init(quick: Control) -> void:
 	q = quick
@@ -30,6 +50,237 @@ func _init(quick: Control) -> void:
 func for_character(ch: Dictionary) -> void:
 	who = ch
 	b = Build.caught_up(ch)
+
+# ---------- find a build ----------
+
+func find_page(col: Control, v: Control, foot: Control) -> void:
+	if who.is_empty():
+		q.c.year = b.year
+	var slim: bool = q.size.x < 390 * K.S
+	col.add_child(q._head("Follow a build", null if slim or not who.is_empty() else _years()))
+	if slim and who.is_empty():
+		v.add_child(K.HB(8, [K.expand(q._cap("RULES")), _years()]))
+	if who.is_empty() and b.levels.size():
+		v.add_child(_way("Go on with your plan", "%s, %d level%s." % [Build.title(b), b.levels.size(), "" if b.levels.size() == 1 else "s"], func():
+			q.page = "plan"
+			_again()))
+	if not has_wizard.call():
+		var x := K.P({"fill": Color(t.accent, 0.12), "radius": 12, "border": Color(t.accent, 0.7), "bw": 1.0},
+			K.HB(10, [K.expand(q._l("A wizard reads the page for you, and none is set up yet.", 14, null, {"wrap": true})), K.center_v(q._chip("Set one up", true, _wizard_win, 13.5))]), [13, 10, 10, 11])
+		v.add_child(x)
+	v.add_child(_site_card())
+	v.add_child(_link_card())
+	v.add_child(_way("Write my own", "Pick each level yourself. No wizard needed.", func():
+		if who.is_empty() and str(b.url) != "":  # the one they read is somebody's: theirs starts empty
+			b = Build.blank(b.year)
+			_note = ""
+		q.page = "plan"
+		_again()))
+
+func _way(title: String, words: String, fn: Callable) -> Control:
+	var x: Control = q._card([K.HB(10, [K.expand(K.VB(2, [K.L(title, t.fh, 18, t.text), q._dim(words)])), K.center_v(K.icon("chevron", t.accent, 14))])])
+	x.set_meta("say", title)
+	return K.on_tap(x, fn)
+
+func _site_card() -> Control:
+	var open := K.P({}, q._l("Open the site", 13.5, t.accent), [8, 3, 0, 5])
+	open.set_meta("say", "Open the site")
+	K.on_tap(open, func(): OS.shell_open(Page.SITE + "category/builds/"))
+	var kids := [K.HB(8, [K.expand(K.L(Page.SITE_NAME, t.fh, 20, t.accent)), K.center_v(open)]),
+		q._dim("Written by the people at tabletopbuilds.com. The app reads the one you pick.")]
+	if list.is_empty():
+		if _no_list == "":
+			kids.append(q._l("Looking at the site…", 14, t.text2))
+			_load_list.call_deferred()
+		else:
+			kids.append(q._l(_no_list, 14, null, {"wrap": true}))
+			kids.append(K.HB(0, [q._chip("Try again", false, func():
+				_no_list = ""
+				_again()), K.expand(K.gap(0))]))
+		return q._card(kids, false, 8)
+	kids.append(q._flow(Page.KINDS.filter(func(k): return list.any(func(e): return e.kind == k)).map(func(k): return q._chip(k, kind == k, func():
+		kind = k
+		_again(), 13.5)), 7))
+	var rows := K.VB(0)
+	var these := list.filter(func(e): return e.kind == kind)
+	for i in these.size():
+		if i > 0:
+			rows.add_child(K.line(Color(t.text2, 0.14)))
+		var e: Dictionary = these[i]
+		rows.add_child(_row_of(str(e.title), Page.was_read(e.url), read_one.bind(str(e.url), str(e.title))))
+	kids.append(rows)
+	return q._card(kids, false, 8)
+
+func _row_of(title: String, had: bool, fn: Callable) -> Control:
+	var x := K.P({}, K.HB(8, [K.expand(q._l(title, 15, null, {"wrap": true}))] + ([K.center_v(q._l("Read", 12, t.success))] if had else []) + [K.center_v(K.icon("chevron", t.text2, 12))]), [0, 9, 0, 10])
+	x.set_meta("say", title)
+	return K.on_tap(x, fn)
+
+func _load_list() -> void:
+	if _listing:
+		return
+	_listing = true
+	fetch.call(q, Page.SITE, func(r: Dictionary):
+		_listing = false
+		list = Page.menu(str(r.get("html", ""))) if r.ok else []
+		_no_list = "" if list.size() else (str(r.why) if not r.ok else "The app can't find the list on the site any more. Open the site, and paste a build's link below.")
+		if q.page == "find":
+			_again())
+
+func _link_card() -> Control:
+	var le := _field("BuildLink", _link, "https://…", func(x: String): _link = x)
+	le.max_length = 400
+	le.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL
+	le.text_submitted.connect(func(_x): _read_link())
+	var go := K.P({"fill": t.accent, "radius": 11}, K.center(q._l("Read it", 15, t.bg.fill2)), [15, 8, 15, 9])
+	go.set_meta("say", "Read it")
+	K.on_tap(go, _read_link)
+	return q._card([K.L("Another site", t.fh, 18, t.text), q._dim("Found one somewhere else? Paste its link."),
+		K.HB(8, [K.expand(le), go]), q._dim("Your wizard reads the page. Check the year: 2014 and 2024 builds don't mix.")], false, 8)
+
+func _read_link() -> void:
+	var url := Reader.tidy(_link)
+	if url == "":
+		return
+	read_one(url, "")
+
+func _wizard_win() -> void:
+	var f = FreeWizard.new()
+	f.t = t
+	f.intro = "Reading a page needs a wizard. It's free with an account you may already have, and it takes a minute:"
+	f.outro = "Other ways are behind the gear on the character list."
+	f.done.connect(func(_p):
+		AgentLink.reset_all(q.get_tree())
+		q._close_win()
+		_again())
+	q._window("Set up your wizard", [f])
+
+# ---------- reading it ----------
+
+# A page of theirs or the site's: fetched, "Which one?" when it has several, read by the wizard, then the plan.
+func read_one(url: String, title: String, which := "") -> void:
+	if Page.kept(url, which).size():
+		_got(Page.kept(url, which))
+		return
+	if not has_wizard.call():
+		_wizard_win()
+		return
+	_doing = {"url": url, "title": title, "which": which}
+	_wait_win("Getting the page…")
+	var mine := _doing
+	fetch.call(q, url, func(r: Dictionary):
+		if not is_same(mine, _doing):
+			return  # let go meanwhile
+		if not r.ok:
+			_failed(str(r.why))
+			return
+		_doing["md"] = str(r.markdown)
+		if title == "":
+			_doing["title"] = str(r.title)
+		var parts := Page.parts(_doing.md)
+		if parts.size() and which == "":
+			_which_win(parts)
+		else:
+			_ask_it())
+
+func _ask_it() -> void:
+	_wait_win("Your wizard is reading it…")
+	var mine := _doing
+	_asking = ask.call(q, Page.BRIEF, Page.question(_doing.url, _doing.title, Page.cut(_doing.md, _doing.which), _doing.which), func(r: Dictionary):
+		if not is_same(mine, _doing):
+			return
+		_asking = null
+		if not r.ok:
+			_failed(str(r.why))
+			return
+		var a := Page.answer(str(r.text))
+		if a.has("builds") and _doing.which == "":
+			_which_win(a.builds)
+		elif a.has("none"):
+			_failed("There's no build in it, your wizard says: %s" % a.none)
+		elif not a.has("plan"):
+			_failed("Your wizard's answer wasn't a build the app can follow. Try again.")
+		else:
+			var d: Dictionary = a.plan
+			d["url"] = _doing.url
+			d["site"] = Page.SITE_NAME if str(_doing.url).begins_with(Page.SITE) else ""
+			if str(d.get("name", "")) == "":
+				d["name"] = _doing.which if _doing.which != "" else _doing.title
+			var c := Build.clean(d)
+			if not c.ok:
+				_failed(str(c.why))
+				return
+			Page.keep(_doing.url, _doing.which, c.build)
+			_got(c.build))
+
+# What's going on, with the seconds: a page takes the wizard ten seconds or a minute.
+func _wait_win(words: String) -> void:
+	var secs: Label = q._dim("")
+	var at := Time.get_ticks_msec()
+	var tick := Timer.new()
+	tick.wait_time = 1.0
+	tick.autostart = true
+	tick.timeout.connect(func(): secs.text = "%d seconds" % int((Time.get_ticks_msec() - at) / 1000.0))
+	q._on_close = Callable()
+	q._window(str(_doing.which) if str(_doing.which) != "" else (str(_doing.title) if str(_doing.title) != "" else "Reading the page"),
+		[q._l(words, 16, null, {"wrap": true}), secs, q._ghost("Stop", q._close_win), tick])
+	q._on_close = _let_go
+
+func _let_go() -> void:
+	_doing = {}
+	if is_instance_valid(_asking):
+		_asking.cancel()
+	_asking = null
+
+func _which_win(names: Array) -> void:
+	var rows := K.VB(0)
+	for i in names.size():
+		var n := str(names[i])
+		if i > 0:
+			rows.add_child(K.line(Color(t.text2, 0.14)))
+		rows.add_child(_row_of(n, Page.kept(_doing.url, n).size() > 0, func():
+			if Page.kept(_doing.url, n).size():
+				_got(Page.kept(_doing.url, n))
+				return
+			_doing = _doing.duplicate()
+			_doing["which"] = n
+			_ask_it()))
+	q._on_close = Callable()
+	q._window("Which one?", [q._dim("The page has %d builds." % names.size()), rows])
+	q._on_close = _let_go
+
+func _failed(why: String) -> void:
+	var url := str(_doing.url)
+	var title := str(_doing.title)
+	var which := str(_doing.which)
+	_doing = {}
+	q._on_close = Callable()
+	q._window("Couldn't read it", [q._l(why, 15, null, {"wrap": true}),
+		K.HB(10, [K.expand(q._ghost("Open the page", func(): OS.shell_open(url))), K.expand(q._gold("Try again", read_one.bind(url, title, which)))])])
+
+# A plan read: looked over by the player first. One already in play keeps the levels it has.
+func _got(plan: Dictionary) -> void:
+	_doing = {}
+	_note = ""
+	_all_names = false
+	plan = Build.clean(plan).build  # one read before comes from a file, its numbers with a point
+	if who.is_empty():
+		if plan.year != b.year:
+			_note = "It's written for the %s rules, so this character is made with them." % plan.year
+		b = plan
+	elif plan.year != b.year:
+		q._on_close = Callable()
+		q._window("The other year's rules", [q._l("That build is written for the %s rules, and %s plays by %s's. They don't mix." % [plan.year, who.identity.name, b.year], 15, null, {"wrap": true}), q._gold("OK", q._close_win)])
+		return
+	else:
+		var then := who.duplicate()
+		then["build"] = plan
+		b = Build.caught_up(then)
+	cache.clear()
+	q._on_close = Callable()
+	q._drop_win()
+	q.page = "plan"
+	_again()
 
 # ---------- the page ----------
 
@@ -50,7 +301,9 @@ func page(col: Control, v: Control, foot: Control) -> void:
 	var chk := Build.check(b, cache)
 	var hero: Dictionary = cache[0].ch
 	v.add_child(K.VB(1, [K.L(Build.title(b), t.fh, 22, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]
-		+ ([_from()] if read else [])))
+		+ ([q._dim(Build.classes_text(b), 14)] if read and str(b.name) != "" and b.levels.size() else []) + ([_from()] if read else [])))
+	if _note != "":
+		v.add_child(_line({"kind": "note", "text": _note}))
 	v.add_child(_row("SPECIES", str(hero.identity.species), _species_win))
 	var ab: Dictionary = Rules.compute(hero).abilities
 	var six := K.HB(6)
@@ -92,6 +345,9 @@ func _plan_page(col: Control, v: Control, foot: Control) -> void:
 		v.add_child(_line(l))
 	v.add_child(_levels(chk.rows))
 	v.add_child(_add_part())
+	v.add_child(K.HB(0, [q._chip("Read one from a page", false, func():
+		q.page = "find"
+		_again()), K.expand(K.gap(0))]))
 	var row := []
 	if who.get("build") is Dictionary:
 		row.append(K.expand(q._ghost("Take it off", func(): q.kept.emit({}))))
@@ -112,7 +368,7 @@ func _years() -> Control:
 	return row
 
 func _from() -> Control:
-	var x := K.P({}, q._l("From %s  ›" % b.site, 13, t.accent), [0, 2, 8, 4])
+	var x := K.P({}, q._l("From %s · %s rules  ›" % [b.site, b.year], 13, t.accent), [0, 2, 8, 4])
 	x.set_meta("say", "Open the page")
 	return K.on_tap(x, func(): OS.shell_open(str(b.url)))
 
@@ -125,8 +381,12 @@ func _row(what: String, val: String, fn: Callable) -> Control:
 func _line(l: Dictionary) -> Control:
 	var look: Array = {"no": [t.danger, "close"], "ok": [t.success, "check"], "weak": [t.accent, "heart"], "book": [t.text2, "book"]}.get(l.kind, [t.text2, "dot"])
 	var x := K.P({"fill": Color(look[0], 0.1), "radius": 11, "border": Color(look[0], 0.5), "bw": 1.0},
-		K.HB(10, [K.center_v(K.icon(look[1], look[0], 15)), K.expand(q._l(str(l.text), 14, null, {"wrap": true}))]), [12, 8, 12, 9])
+		K.HB(10, [K.center_v(K.icon(look[1], look[0], 15)), K.expand(q._l(str(l.all if l.has("all") and _all_names else l.text), 14, null, {"wrap": true}))]), [12, 8, 12, 9])
 	x.set_meta("say", "check_" + str(l.kind))
+	if l.has("all"):
+		K.on_tap(x, func():
+			_all_names = not _all_names
+			_again())
 	return x
 
 # Not allowed by the scores: 27 points spent so it is, one tap away.

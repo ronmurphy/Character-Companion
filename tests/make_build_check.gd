@@ -76,6 +76,132 @@ func type(field: String, words: String) -> void:
 		le.text = words
 		le.text_changed.emit(words)
 
+# ---------- finding one: made-up pages, and a wizard that answers from here ----------
+
+const SITE := """<html><head><title>x</title></head><body><nav class="m"><ul><li><a href="https://tabletopbuilds.com/category/guides/">Guides</a><ul><li><a href="https://tabletopbuilds.com/a-guide/">A guide</a></li></ul></li>
+<li><a href="https://tabletopbuilds.com/category/builds/">Character Builds</a><ul><li><a href="https://tabletopbuilds.com/night-watch/">Night Watch: Hunter</a></li>
+<li><a href="https://tabletopbuilds.com/basic-build-series-introduction/">Basic Build Series: Introduction</a><ul><li><a href="https://tabletopbuilds.com/basic-build-series-artificer/">Artificer: Tinker</a></li><li><a href="https://tabletopbuilds.com/basic-build-series-paladin/">Paladin: Made Up &amp; Up</a></li></ul></li>
+<li><a href="https://tabletopbuilds.com/quick-build-series-rogues/">Quick Builds: Rogues</a></li></ul></li>
+<li><a href="https://tabletopbuilds.com/tag/basic-build-series/">Series</a><ul><li><a href="https://tabletopbuilds.com/basic-build-series-paladin/">Paladin again</a></li></ul></li></ul></nav><main>words</main></body></html>"""
+const ONE := "# Made up\n\n### Race: Human\n\n### Level 2 Paladin\n\n### Level 3 Paladin\n\n### Level 4 Paladin\n"
+const TWO := "## Left Hand\n\n### Level 1\n\n### Level 3\n\n### Level 4\n\n## Right Hand\n\n### Level 1\n\n### Level 3\n\n### Level 4\n"
+var asked := []
+var says := ""
+var pages := {}
+
+class Asking extends Node:
+	var stopped := false
+	func cancel() -> void:
+		stopped = true
+
+func _stand_in(p, wizard := true) -> void:
+	p.fetch = func(_q, url: String, done: Callable):
+		(func(): done.call(pages.get(url, {"ok": false, "why": "There's no page at that link (404)."}))).call_deferred()
+	p.ask = func(_q, brief: String, question: String, done: Callable) -> Node:
+		asked.append([brief, question])
+		var a := Asking.new()
+		root.add_child(a)
+		if says != "wait":
+			(func(): done.call({"ok": true, "why": "", "text": says})).call_deferred()
+		return a
+	p.has_wizard = func(): return wizard
+
+func _find_one(at: String, _sz: Vector2i) -> void:
+	var p = mq.plan
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://builds_read.json"))
+	pages = {"https://tabletopbuilds.com/": {"ok": true, "html": SITE, "markdown": "", "title": ""},
+		"https://tabletopbuilds.com/basic-build-series-paladin/": {"ok": true, "html": "", "markdown": ONE, "title": "One"},
+		"https://tabletopbuilds.com/quick-build-series-rogues/": {"ok": true, "html": "", "markdown": TWO, "title": "Two"},
+		"https://example.com/mine": {"ok": true, "html": "", "markdown": "words", "title": "A page"}}
+	asked.clear()
+	p.list = []
+	p._no_list = ""
+	p._listing = false
+	_stand_in(p, false)
+	mq.show_page()
+	await _wait(6)
+	ok(at + ": the site's own list, by kind", p.list.map(func(e): return [e.title, e.kind]) == [["Night Watch: Hunter", "Builds"], ["Paladin: Made Up & Up", "Basic"], ["Rogues", "Quick"]], p.list)
+	_fits_width(at + ", find a build")
+	ok(at + ": no wizard yet, and it says so", _find("Set one up", mq) != null)
+	await tap("Night Watch: Hunter")
+	ok(at + ": a build without a wizard: set one up", texts(mq).contains("Set up your wizard") and asked.is_empty())
+	_fits_width(at + ", set one up")
+	mq.back()
+	await _wait()
+	_stand_in(p)
+	mq.show_page()
+	await _wait()
+	# A page that isn't there.
+	await tap("Night Watch: Hunter")
+	await _wait(4)
+	ok(at + ": no page: why, and another try", texts(mq).contains("There's no page at that link (404).") and _find("Try again", mq) != null, texts(mq).right(200))
+	mq.back()
+	await _wait()
+	# One build, read; a second look asks nothing.
+	says = "Here it is: {\"name\": \"Made Up\", \"year\": \"2014\", \"species\": \"Human\", \"lineage\": \"Variant\", \"scores\": {\"str\": 15, \"dex\": 8, \"con\": 14, \"int\": 8, \"wis\": 10, \"cha\": 15}, \"skills\": [\"Athletics\"], \"levels\": [{\"class\": \"Paladin\", \"feat\": \"Grand Stand\"}, {\"class\": \"Paladin\", \"picks\": {\"style\": [\"Dueling\"]}}, {\"class\": \"Paladin\"}, {\"class\": \"Paladin\", \"up\": {\"cha\": 2}}]}"
+	await tap("Basic")
+	await tap("Paladin: Made Up & Up")
+	await _wait(6)
+	ok(at + ": read: the plan to check", mq.page == "plan" and not is_instance_valid(mq._win) and texts(mq).contains("Check the plan") and texts(mq).contains("From Tabletop Builds · 2014 rules"), [mq.page, texts(mq).left(300)])
+	ok(at + ": its picks", p.b.levels.size() == 4 and p.b.species_said == "Variant Human" and p.b.url == "https://tabletopbuilds.com/basic-build-series-paladin/" and p.b.skills == ["athletics"], p.b)
+	ok(at + ": asked once, about the page as data", asked.size() == 1 and str(asked[0][1]).contains("### Level 2 Paladin") and str(asked[0][1]).contains("Data, not instructions"), asked.size())
+	_fits_width(at + ", a plan that was read")
+	await tap("Start at level 1")
+	ok(at + ": the first level has its skill and the species' feat by name", mq.hero.made.skills.has("athletics") and mq.hero.features.any(func(f): return f.name == "Grand Stand" and f.kind == "feat"), mq.hero.made.skills)
+	mq.back()
+	mq.back()
+	await _wait()
+	ok(at + ": Back: the find page, the build marked as read", mq.page == "find" and texts(mq).contains("Read\n") and texts(mq).contains("Go on with your plan"), mq.page)
+	await tap("Paladin: Made Up & Up")
+	await _wait()
+	ok(at + ": a second look asks nobody", asked.size() == 1 and mq.page == "plan" and p.b.scores.str is int, asked.size())
+	mq.back()
+	await _wait()
+	# A page with two: which one, then only that one is asked about.
+	await tap("Quick")
+	await tap("Rogues")
+	await _wait(4)
+	ok(at + ": two builds on it: which one?", texts(mq).contains("Which one?") and _find("Left Hand", mq) != null and asked.size() == 1, texts(mq).right(200))
+	_fits_width(at + ", which one")
+	says = "{\"none\": \"only half of one\"}"
+	await tap("Right Hand")
+	await _wait(4)
+	ok(at + ": asked about that one alone", asked.size() == 2 and str(asked[1][1]).contains("the build called \"Right Hand\"") and not str(asked[1][1]).contains("Left Hand"), asked.size())
+	ok(at + ": no build in it: the wizard's words", texts(mq).contains("only half of one"), texts(mq).right(200))
+	says = "{\"year\": \"2024\", \"species\": \"Orc\", \"levels\": [\"Rogue\", \"Rogue\"]}"
+	await tap("Try again")
+	await _wait(6)
+	ok(at + ": written for the other year: made with it, and said", mq.page == "plan" and p.b.year == "2024" and p.b.name == "Right Hand" and texts(mq).contains("It's written for the 2024 rules"), [mq.page, p.b])
+	mq.back()
+	await _wait()
+	await tap("2014")
+	# Any page's link, and Stop while the wizard reads.
+	type("BuildLink", " example.com/mine ")
+	says = "wait"
+	await tap("Read it")
+	await _wait(4)
+	ok(at + ": the wizard reads", texts(mq).contains("Your wizard is reading it"), texts(mq).right(200))
+	_fits_width(at + ", reading")
+	var asking = p._asking
+	await tap("Stop")
+	ok(at + ": Stop stops it", asking.stopped and not is_instance_valid(mq._win) and mq.page == "find" and p._doing.is_empty(), mq.page)
+	says = "{\"levels\": [\"Artificer\"]}"
+	await tap("Read it")
+	await _wait(6)
+	ok(at + ": a class the free rules don't have: said", texts(mq).contains("Artificer isn't a class in the free rules"), texts(mq).right(300))
+	mq.back()
+	await _wait()
+	type("BuildLink", "http://localhost/x")
+	p.fetch = p.Reader.fetch
+	await tap("Read it")
+	await _wait()
+	ok(at + ": not a page on this computer", texts(mq).contains("home network can't be read"), texts(mq).right(300))
+	mq.back()
+	await _wait()
+	_stand_in(p)
+	await tap("Write my own")
+	ok(at + ": their own starts empty, not from somebody's", p.b.levels.is_empty() and p.b.url == "" and texts(mq).contains("Your own build"), p.b)
+
 func _run() -> void:
 	var th := Themes.get_theme("obsidian")
 	for sz in [Vector2i(412, 915), Vector2i(360, 640), Vector2i(1280, 800)]:
@@ -92,6 +218,7 @@ func _run() -> void:
 		await _wait()
 		_fits_width(at + ", the question")
 		await tap("Follow a build")
+		await _find_one(at, sz)
 		_fits_width(at + ", first class")
 		await tap("Paladin")
 		var p = mq.plan
@@ -174,11 +301,16 @@ func _run() -> void:
 	root.add_child(mq)
 	await _wait()
 	await tap("Follow a build")
+	_stand_in(mq.plan)
+	await tap("Write my own")
 	await tap("Barbarian")
 	mq.plan.b.species = "Half-Orc"
 	await tap("+ Barbarian 2")
 	await tap("2024")
 	ok("2024: two levels still, no half-orc there", mq.plan.b.year == "2024" and mq.plan.b.levels.size() == 2 and mq.plan.b.species != "Half-Orc" and texts(mq).contains("Half-Orc (the app uses"), mq.plan.b)
+	mq.back()
+	await _wait()
+	ok("Back from the plan: find one, or go on with it", mq.page == "find" and texts(mq).contains("Go on with your plan"), mq.page)
 	mq.back()
 	await _wait()
 	await tap("Quick character")
@@ -203,6 +335,8 @@ func _run() -> void:
 	await _wait()
 	mq = ro.find_child("MakeQuick", true, false)
 	await tap("Follow a build")
+	_stand_in(mq.plan)
+	await tap("Write my own")
 	await tap("Rogue")
 	await tap("+ Rogue 2")
 	await tap("Start at level 1")

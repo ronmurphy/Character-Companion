@@ -643,7 +643,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 121 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 122 checks now (the `CMD[...]` lines of `tests/all.sh`).
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about
@@ -867,6 +867,7 @@ everyone else). Another agent compares the app with the SRD every night, so stay
 | Going up a level: hit points, slots, features, a feat | `core/level_up.gd` (`plan`, `apply`, `undo`) |
 | A second class at a level-up: the 13s, what it trains you in, what isn't gained twice | `core/multiclass.gd` |
 | A build: the plan kept on the character (`ch.build`), its check (allowed, weak, from a book), what's left of it | `core/build_plan.gd`, its page `ui/make_build.gd`; the level-up follows it, `ui/level_up.gd` `_by_plan` |
+| Reading a build from a page: Tabletop Builds' own list (read from its menu, none shipped), what of a page the wizard gets, its answer | `core/build_page.gd`; the fetching and the wizard's own chat with no tools and no character, `core/page_reader.gd`. Real pages: `tests/build_page_live.gd` |
 | The choices inside a level (Expertise, a style, an order, invocations, Metamagic): what can be picked, and the app's own pick | `core/maker.gd` `asks`, `choice.picks` of `core/level_up.gd` `apply` |
 | Spells by class, and how many | `core/spell_list.gd`, `ui/spell_add.gd` |
 | Weapons, armour and gear | `core/srd_items.gd` |

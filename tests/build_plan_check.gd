@@ -123,7 +123,7 @@ func _initialize() -> void:
 	ok("subclasses by class, spells once, only names", b.subs == {"Paladin": "Oath of Conquest", "Warlock": "The Hexblade"} and b.spells == ["Bless", "Spirit Shroud"] and not b.has("evil"), [b.subs, b.spells])
 	ok("a variant human is the free rules' human, and said so", b.species == "Human" and b.species_said == "Variant Human", b.species)
 	var bk := Build.from_book(b)
-	ok("what's in a book only", bk == ["Variant Human (the app uses Human)", "Soldier", "Oath of Conquest", "The Hexblade", "Polearm Master", "Spirit Shroud"], bk)
+	ok("what's in a book only", bk == ["Variant Human (the app uses Human)", "the background Soldier (the app uses Guard)", "Oath of Conquest", "The Hexblade", "Polearm Master", "Spirit Shroud"], bk)
 	ok("a plan cleaned twice is the same plan", JSON.stringify(Build.clean(b).build) == JSON.stringify(b) or Build.clean(b).build.species == "Human", Build.clean(b).build)
 	ok("…and from a file (JSON) too", Build.clean(JSON.parse_string(JSON.stringify(b))).build.levels == b.levels)
 	ok("a javascript: link isn't kept", Build.clean({"url": "javascript:alert(1)", "levels": ["Monk"]}).build.url == "")

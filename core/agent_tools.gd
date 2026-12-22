@@ -99,6 +99,8 @@ static func relay_readme(ch := {}) -> String:
 # how: "tools" (the app's own agents), "relay" (through my computer, the sheet as text and change
 # blocks) or "relay_tools" (through my computer, with this app's tools: protocol 34).
 static func system_prompt(ch: Dictionary, how := "tools", folder := "") -> String:
+	if is_reader(ch):
+		return str(ch.get("brief", ""))
 	if is_dm(ch):
 		return dm_prompt(ch, how, folder)
 	var name := str(U.dg(ch, "identity").get("name", "the character"))
@@ -152,6 +154,8 @@ static func text(t: String, error := false) -> Dictionary:
 # (the caller answers when the player does, or after the time limit).
 static func run(desk, name: String, args: Dictionary) -> Dictionary:
 	var ch: Dictionary = desk.ch
+	if is_reader(ch):
+		return text("There are no tools here: answer from the page.", true)
 	if is_dm(ch):
 		match name:
 			"table", "sheet":  # "sheet": the relay's tool name for it
@@ -593,6 +597,8 @@ static func details(ch: Dictionary, kind: String, name: String) -> String:
 	return "No %s named %s on the sheet." % [kind, name]
 
 static func sheet_text(ch: Dictionary) -> String:
+	if is_reader(ch):
+		return ""
 	if is_dm(ch):
 		return dm_table_text(ch) + "\n\nThe players' characters:\n" + dm_party_text()
 	var s := Rules.compute(ch)
@@ -669,11 +675,16 @@ const DM_TOOLS := ["table", "map", "party", "monster", "roll", "srd_items", "rul
 const DM_NO_SHEET := ["details", "check", "notes", "propose_change", "change_status", "set_portrait"]
 static var dm_map_file := ""  # the map open on the DM's screen (ui/dm_ask.gd), for the table off a table
 
+static func is_reader(ch: Dictionary) -> bool:
+	return str(ch.get("kind", "")) == "reader"
+
 static func is_dm(ch: Dictionary) -> bool:
 	return str(ch.get("kind", "")) == "dm"
 
 # The tools for this desk's character: a player's, or the DM's.
 static func list_for(ch: Dictionary) -> Array:
+	if is_reader(ch):
+		return []
 	if not is_dm(ch):
 		return list()
 	var mine := {

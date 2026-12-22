@@ -343,6 +343,9 @@ static func _begin(choices: Dictionary) -> Dictionary:
 				continue
 			for f in srd.subclasses[k]["1"]:
 				_feature(ch, str(f.name), "%s 1" % k, "class", str(f.get("text", "")), {"level": 1})
+	var feat := str(c.get("feat", ""))  # a build's, from a species or background of a book: its name
+	if c.get("build") is Dictionary and feat != "" and _feat(c) != feat and not str(bg.get("feat", "")).begins_with(feat):
+		_feature(ch, feat, "Feat (level 1)", "feat", _feat_text(y, feat))
 	if bg.has("feature"):
 		_feature(ch, str(bg.feature.name), str(bg.name), "background", str(bg.feature.text))
 	# Gear, before the spells and levels (a level needs nothing of it, but the numbers do).
@@ -356,6 +359,12 @@ static func _begin(choices: Dictionary) -> Dictionary:
 	c.erase("build")  # kept beside the choices, not among them
 	ch["made"] = c
 	return ch
+
+static func _feat_text(y: String, name: String) -> String:
+	for f in LevelUp.data(y).get("feats", []):
+		if str(f.name).to_lower() == name.to_lower():
+			return str(f.text)
+	return ""
 
 # What the sheet calls the species: "Wood Elf", "Chthonic Tiefling", "Hill Dwarf".
 static func species_name(c: Dictionary) -> String:
