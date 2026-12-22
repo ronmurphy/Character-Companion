@@ -1,0 +1,3843 @@
+{
+ "_source": "SRD 5.1 and SRD 5.2.1 (CC-BY-4.0); made by tools/srd_origins.py. \"line\", \"names\" and backgrounds marked \"own\" are ours.",
+ "2014": {
+  "species": [
+   {
+    "name": "Dragonborn",
+    "line": "Breathes fire, cold or lightning. Strong and proud.",
+    "up": {
+     "str": 2,
+     "cha": 1
+    },
+    "size": "Medium",
+    "speed": 30,
+    "languages": [
+     "common",
+     "draconic"
+    ],
+    "pick": {
+     "dragon": {
+      "Black": [
+       "acid",
+       "5 by 30 ft. line",
+       "dex"
+      ],
+      "Blue": [
+       "lightning",
+       "5 by 30 ft. line",
+       "dex"
+      ],
+      "Brass": [
+       "fire",
+       "5 by 30 ft. line",
+       "dex"
+      ],
+      "Bronze": [
+       "lightning",
+       "5 by 30 ft. line",
+       "dex"
+      ],
+      "Copper": [
+       "acid",
+       "5 by 30 ft. line",
+       "dex"
+      ],
+      "Gold": [
+       "fire",
+       "15 ft. cone",
+       "dex"
+      ],
+      "Green": [
+       "poison",
+       "15 ft. cone",
+       "con"
+      ],
+      "Red": [
+       "fire",
+       "15 ft. cone",
+       "dex"
+      ],
+      "Silver": [
+       "cold",
+       "15 ft. cone",
+       "con"
+      ],
+      "White": [
+       "cold",
+       "15 ft. cone",
+       "con"
+      ]
+     }
+    },
+    "uses": [
+     {
+      "name": "Breath Weapon",
+      "max": 1,
+      "reset": "short",
+      "activation": "1 action"
+     }
+    ],
+    "hide": [
+     "Draconic Ancestry"
+    ],
+    "traits": [
+     {
+      "name": "Draconic Ancestry",
+      "text": "You have draconic ancestry. Choose one type of dragon from the Draconic Ancestry table. Your breath weapon and damage resistance are determined by the dragon type, as shown in the table."
+     },
+     {
+      "name": "Breath Weapon",
+      "text": "You can use your action to exhale destructive energy. Your draconic ancestry determines the size, shape, and damage type of the exhalation. When you use your breath weapon, each creature in the area of the exhalation must make a saving throw, the type of which is determined by your draconic ancestry. The DC for this saving throw equals 8 + your Constitution modifier + your proficiency bonus. A creature takes 2d6 damage on a failed save, and half as much damage on a successful 5 one. The damage increases to 3d6 at 6th level, 4d6 at 11th level, and 5d6 at 16th level. After you use your breath weapon, you can’t use it again until you complete a short or long rest."
+     },
+     {
+      "name": "Damage Resistance",
+      "text": "You have resistance to the damage type associated with your draconic ancestry."
+     }
+    ]
+   },
+   {
+    "name": "Dwarf",
+    "full": "Hill Dwarf",
+    "line": "Tough, hard to poison, sees in the dark. A little slow.",
+    "up": {
+     "con": 2,
+     "wis": 1
+    },
+    "size": "Medium",
+    "speed": 25,
+    "languages": [
+     "common",
+     "dwarvish"
+    ],
+    "mods": [
+     {
+      "type": "set-base",
+      "subType": "darkvision",
+      "value": 60
+     },
+     {
+      "type": "resistance",
+      "subType": "poison"
+     },
+     {
+      "type": "advantage",
+      "subType": "saving-throws",
+      "restriction": "against poison"
+     },
+     {
+      "type": "bonus",
+      "subType": "hit-points-per-level",
+      "value": 1,
+      "trait": "Dwarven Toughness"
+     },
+     {
+      "type": "proficiency",
+      "subType": "battleaxe"
+     },
+     {
+      "type": "proficiency",
+      "subType": "handaxe"
+     },
+     {
+      "type": "proficiency",
+      "subType": "light-hammer"
+     },
+     {
+      "type": "proficiency",
+      "subType": "warhammer"
+     }
+    ],
+    "pick": {
+     "tool": [
+      "smiths-tools",
+      "brewers-supplies",
+      "masons-tools"
+     ]
+    },
+    "hide": [
+     "Tool Proficiency"
+    ],
+    "traits": [
+     {
+      "name": "Darkvision",
+      "text": "Accustomed to life underground, you have superior vision in dark and dim conditions. You can see in dim light within 60 feet of you as if it were bright light, and in darkness as if it were dim light. You can’t discern color in darkness, only shades of gray."
+     },
+     {
+      "name": "Dwarven Resilience",
+      "text": "You have advantage on saving throws against poison, and you have resistance against poison damage."
+     },
+     {
+      "name": "Dwarven Combat Training",
+      "text": "You have proficiency with the battleaxe, handaxe, light hammer, and warhammer."
+     },
+     {
+      "name": "Tool Proficiency",
+      "text": "You gain proficiency with the artisan’s tools of your choice: smith’s tools, brewer’s supplies, or mason’s tools."
+     },
+     {
+      "name": "Stonecunning",
+      "text": "Whenever you make an Intelligence (History) check related to the origin of stonework, you are considered proficient in the History skill and add double your proficiency bonus to the check, instead of your normal proficiency bonus."
+     },
+     {
+      "name": "Dwarven Toughness",
+      "text": "Your hit point maximum increases by 1, and it increases by 1 every time you gain a level."
+     }
+    ]
+   },
+   {
+    "name": "Elf",
+    "full": "High Elf",
+    "line": "Quick, with sharp eyes and a little magic.",
+    "up": {
+     "dex": 2,
+     "int": 1
+    },
+    "size": "Medium",
+    "speed": 30,
+    "languages": [
+     "common",
+     "elvish"
+    ],
+    "mods": [
+     {
+      "type": "set-base",
+      "subType": "darkvision",
+      "value": 60
+     },
+     {
+      "type": "proficiency",
+      "subType": "perception"
+     },
+     {
+      "type": "proficiency",
+      "subType": "longsword"
+     },
+     {
+      "type": "proficiency",
+      "subType": "shortsword"
+     },
+     {
+      "type": "proficiency",
+      "subType": "shortbow"
+     },
+     {
+      "type": "proficiency",
+      "subType": "longbow"
+     },
+     {
+      "type": "advantage",
+      "subType": "saving-throws",
+      "restriction": "against being charmed"
+     }
+    ],
+    "pick": {
+     "language": 1,
+     "cantrip": "Wizard"
+    },
+    "spell_ability": "int",
+    "traits": [
+     {
+      "name": "Darkvision",
+      "text": "Accustomed to twilit forests and the night sky, you have superior vision in dark and dim conditions. You can see in dim light within 60 feet of you as if it were bright light, and in darkness as if it were dim light. You can’t discern color in darkness, only shades of gray."
+     },
+     {
+      "name": "Keen Senses",
+      "text": "You have proficiency in the Perception skill."
+     },
+     {
+      "name": "Fey Ancestry",
+      "text": "You have advantage on saving throws against being charmed, and magic can’t put you to sleep."
+     },
+     {
+      "name": "Trance",
+      "text": "Elves don’t need to sleep. Instead, they meditate deeply, remaining semiconscious, for 4 hours a day. (The Common word for such meditation is “trance.”) While meditating, you can dream after a fashion; such dreams are actually mental exercises that have become reflexive through years of practice. After resting in this way, you gain the same benefit that a human does from 8 hours of sleep."
+     },
+     {
+      "name": "Elf Weapon Training",
+      "text": "You have proficiency with the longsword, shortsword, shortbow, and longbow."
+     },
+     {
+      "name": "Cantrip",
+      "text": "You know one cantrip of your choice from the wizard spell list. Intelligence is your spellcasting ability for it."
+     }
+    ]
+   },
+   {
+    "name": "Gnome",
+    "full": "Rock Gnome",
+    "line": "Small and clever. Magic has a hard time with them.",
+    "up": {
+     "int": 2,
+     "con": 1
+    },
+    "size": "Small",
+    "speed": 25,
+    "languages": [
+     "common",
+     "gnomish"
+    ],
+    "mods": [
+     {
+      "type": "set-base",
+      "subType": "darkvision",
+      "value": 60
+     },
+     {
+      "type": "proficiency",
+      "subType": "tinkers-tools"
+     },
+     {
+      "type": "advantage",
+      "subType": "intelligence-saving-throws",
+      "restriction": "against magic"
+     },
+     {
+      "type": "advantage",
+      "subType": "wisdom-saving-throws",
+      "restriction": "against magic"
+     },
+     {
+      "type": "advantage",
+      "subType": "charisma-saving-throws",
+      "restriction": "against magic"
+     }
+    ],
+    "traits": [
+     {
+      "name": "Darkvision",
+      "text": "Accustomed to life underground, you have superior vision in dark and dim conditions. You can see in dim light within 60 feet of you as if it were bright light, and in darkness as if it were dim light. You can’t discern color in darkness, only shades of gray."
+     },
+     {
+      "name": "Gnome Cunning",
+      "text": "You have advantage on all Intelligence, Wisdom, and Charisma saving throws against magic."
+     },
+     {
+      "name": "Artificer's Lore",
+      "text": "Whenever you make an Intelligence (History) check related to magic items, alchemical objects, or technological devices, you can add twice your proficiency bonus, instead of any proficiency bonus you normally apply."
+     },
+     {
+      "name": "Tinker",
+      "text": "You have proficiency with artisan’s tools (tinker’s tools). Using those tools, you can spend 1 hour and 10 gp worth of materials to construct a Tiny clockwork device (AC 5, 1 hp). The device ceases to function after 24 hours (unless you spend 1 hour repairing it to keep the device functioning), or when you use your action to dismantle it; at that time, you can reclaim the materials used to create it. You can have up to three such devices active at a time. When you create a device, choose one of the following options: Clockwork Toy. This toy is a clockwork animal, monster, or person, such as a frog, mouse, bird, dragon, or soldier. When placed on the ground, the toy moves 5 feet across the ground on each of your turns in a random direction. It makes noises as appropriate to the creature it represents. Fire Starter. The device produces a miniature flame, which you can use to light a candle, torch, or campfire. Using the device requires your action. Music Box. When opened, this music box plays a single song at a moderate volume. The box stops playing when it reaches the song’s end or when it is closed."
+     }
+    ]
+   },
+   {
+    "name": "Half-Elf",
+    "line": "Charming, and good at a bit of everything.",
+    "up": {
+     "cha": 2
+    },
+    "size": "Medium",
+    "speed": 30,
+    "languages": [
+     "common",
+     "elvish"
+    ],
+    "mods": [
+     {
+      "type": "set-base",
+      "subType": "darkvision",
+      "value": 60
+     },
+     {
+      "type": "advantage",
+      "subType": "saving-throws",
+      "restriction": "against being charmed"
+     }
+    ],
+    "pick": {
+     "up": 2,
+     "skill": 2,
+     "language": 1
+    },
+    "traits": [
+     {
+      "name": "Darkvision",
+      "text": "Thanks to your elf blood, you have superior vision in dark and dim conditions. You can see in dim light within 60 feet of you as if it were bright light, and in darkness as if it were dim light. You can’t discern color in darkness, only shades of gray."
+     },
+     {
+      "name": "Fey Ancestry",
+      "text": "You have advantage on saving throws against being charmed, and magic can’t put you to sleep."
+     },
+     {
+      "name": "Skill Versatility",
+      "text": "You gain proficiency in two skills of your choice."
+     }
+    ]
+   },
+   {
+    "name": "Half-Orc",
+    "line": "Strong and tough. Gets back up once a day.",
+    "up": {
+     "str": 2,
+     "con": 1
+    },
+    "size": "Medium",
+    "speed": 30,
+    "languages": [
+     "common",
+     "orc"
+    ],
+    "mods": [
+     {
+      "type": "set-base",
+      "subType": "darkvision",
+      "value": 60
+     },
+     {
+      "type": "proficiency",
+      "subType": "intimidation"
+     }
+    ],
+    "uses": [
+     {
+      "name": "Relentless Endurance",
+      "max": 1,
+      "reset": "long",
+      "activation": "special"
+     }
+    ],
+    "traits": [
+     {
+      "name": "Darkvision",
+      "text": "Thanks to your orc blood, you have superior vision in dark and dim conditions. You can see in dim light within 60 feet of you as if it were bright light, and in darkness as if it were dim light. You can’t discern color in darkness, only shades of gray."
+     },
+     {
+      "name": "Menacing",
+      "text": "You gain proficiency in the Intimidation skill."
+     },
+     {
+      "name": "Relentless Endurance",
+      "text": "When you are reduced to 0 hit points but not killed outright, you can drop to 1 hit point instead. You can’t use this feature again until you finish a long rest."
+     },
+     {
+      "name": "Savage Attacks",
+      "text": "When you score a critical hit with a melee weapon attack, you can roll one of the weapon’s damage dice one additional time and add it to the extra damage of the critical hit."
+     }
+    ]
+   },
+   {
+    "name": "Halfling",
+    "full": "Lightfoot Halfling",
+    "line": "Small, brave and lucky. Easily hidden.",
+    "up": {
+     "dex": 2,
+     "cha": 1
+    },
+    "size": "Small",
+    "speed": 25,
+    "languages": [
+     "common",
+     "halfling"
+    ],
+    "mods": [
+     {
+      "type": "advantage",
+      "subType": "saving-throws",
+      "restriction": "against being frightened"
+     }
+    ],
+    "traits": [
+     {
+      "name": "Lucky",
+      "text": "When you roll a 1 on the d20 for an attack roll, ability check, or saving throw, you can reroll the die and must use the new roll."
+     },
+     {
+      "name": "Brave",
+      "text": "You have advantage on saving throws against being frightened."
+     },
+     {
+      "name": "Halfling Nimbleness",
+      "text": "You can move through the space of any creature that is of a size larger than yours."
+     },
+     {
+      "name": "Naturally Stealthy",
+      "text": "You can attempt to hide even when you are obscured only by a creature that is at least one size larger than you."
+     }
+    ]
+   },
+   {
+    "name": "Human",
+    "line": "Good at everything: every score goes up.",
+    "up": {
+     "str": 1,
+     "dex": 1,
+     "con": 1,
+     "int": 1,
+     "wis": 1,
+     "cha": 1
+    },
+    "size": "Medium",
+    "speed": 30,
+    "languages": [
+     "common"
+    ],
+    "pick": {
+     "language": 1
+    },
+    "traits": []
+   },
+   {
+    "name": "Tiefling",
+    "line": "Horns, a tail, and fire doesn't bother them much.",
+    "up": {
+     "cha": 2,
+     "int": 1
+    },
+    "size": "Medium",
+    "speed": 30,
+    "languages": [
+     "common",
+     "infernal"
+    ],
+    "mods": [
+     {
+      "type": "set-base",
+      "subType": "darkvision",
+      "value": 60
+     },
+     {
+      "type": "resistance",
+      "subType": "fire"
+     }
+    ],
+    "spell_ability": "cha",
+    "spells": [
+     {
+      "name": "Thaumaturgy",
+      "level": 1
+     },
+     {
+      "name": "Hellish Rebuke",
+      "level": 3,
+      "once": true,
+      "cast_at": 2
+     },
+     {
+      "name": "Darkness",
+      "level": 5,
+      "once": true
+     }
+    ],
+    "traits": [
+     {
+      "name": "Darkvision",
+      "text": "Thanks to your infernal heritage, you have superior vision in dark and dim conditions. You can see in dim light within 60 feet of you as if it were bright light, and in darkness as if it were dim light. You can’t discern color in darkness, only shades of gray."
+     },
+     {
+      "name": "Hellish Resistance",
+      "text": "You have resistance to fire damage."
+     },
+     {
+      "name": "Infernal Legacy",
+      "text": "You know the thaumaturgy cantrip. When you reach 3rd level, you can cast the hellish rebuke spell as a 2nd-level spell once with this trait and regain the ability to do so when you finish a long rest. When you reach 5th level, you can cast the darkness spell once with this trait and regain the ability to do so when you finish a long rest. Charisma is your spellcasting ability for these spells."
+     }
+    ]
+   }
+  ],
+  "backgrounds": [
+   {
+    "name": "Acolyte",
+    "line": "You served in a temple.",
+    "skills": [
+     "insight",
+     "religion"
+    ],
+    "languages": 2,
+    "items": [
+     "Amulet (holy symbol)",
+     "Book",
+     [
+      "Incense",
+      5
+     ],
+     "Robes",
+     "Clothes, common",
+     "Pouch"
+    ],
+    "gold": 15,
+    "feature": {
+     "name": "Shelter of the Faithful",
+     "text": "As an acolyte, you command the respect of those who share your faith, and you can perform the religious ceremonies of your deity. You and your adventuring companions can expect to receive free healing and care at a temple, shrine, or other established presence of your faith, though you must provide any material components needed for spells. Those who share your religion will support you (but only you) at a modest lifestyle. You might also have ties to a specific temple dedicated to your chosen deity or pantheon, and you have a residence there. This could be the temple where you used to serve, if you remain on good terms with it, or a temple where you have found a new home. While near your temple, you can call upon the priests for assistance, provided the assistance you ask for is not hazardous and you remain in good standing with your temple."
+    }
+   },
+   {
+    "name": "Hunter",
+    "line": "You fed your family from the woods.",
+    "skills": [
+     "survival",
+     "animal-handling"
+    ],
+    "languages": 2,
+    "items": [
+     "Clothes, traveler's",
+     "Pouch"
+    ],
+    "gold": 15,
+    "own": true
+   },
+   {
+    "name": "Guard",
+    "line": "You stood watch at a gate, in all weather.",
+    "skills": [
+     "perception",
+     "intimidation"
+    ],
+    "languages": 2,
+    "items": [
+     "Clothes, traveler's",
+     "Pouch"
+    ],
+    "gold": 15,
+    "own": true
+   },
+   {
+    "name": "Bookworm",
+    "line": "You read everything you could find.",
+    "skills": [
+     "arcana",
+     "history"
+    ],
+    "languages": 2,
+    "items": [
+     "Clothes, traveler's",
+     "Pouch"
+    ],
+    "gold": 15,
+    "own": true
+   },
+   {
+    "name": "Street kid",
+    "line": "You grew up fast, with quick hands.",
+    "skills": [
+     "sleight-of-hand",
+     "stealth"
+    ],
+    "languages": 2,
+    "items": [
+     "Clothes, traveler's",
+     "Pouch"
+    ],
+    "gold": 15,
+    "own": true
+   },
+   {
+    "name": "Farmhand",
+    "line": "Early mornings, heavy sacks, stubborn mules.",
+    "skills": [
+     "athletics",
+     "animal-handling"
+    ],
+    "languages": 2,
+    "items": [
+     "Clothes, traveler's",
+     "Pouch"
+    ],
+    "gold": 15,
+    "own": true
+   },
+   {
+    "name": "Healer's helper",
+    "line": "You held the lamp and learned.",
+    "skills": [
+     "medicine",
+     "insight"
+    ],
+    "languages": 2,
+    "items": [
+     "Clothes, traveler's",
+     "Pouch"
+    ],
+    "gold": 15,
+    "own": true
+   },
+   {
+    "name": "Stage player",
+    "line": "You know how to hold a room.",
+    "skills": [
+     "performance",
+     "persuasion"
+    ],
+    "languages": 2,
+    "items": [
+     "Clothes, traveler's",
+     "Pouch"
+    ],
+    "gold": 15,
+    "own": true
+   },
+   {
+    "name": "Wanderer",
+    "line": "You never stayed in one place for long.",
+    "skills": [
+     "nature",
+     "survival"
+    ],
+    "languages": 2,
+    "items": [
+     "Clothes, traveler's",
+     "Pouch"
+    ],
+    "gold": 15,
+    "own": true
+   },
+   {
+    "name": "Trader",
+    "line": "You can sell a rope to a snake.",
+    "skills": [
+     "persuasion",
+     "insight"
+    ],
+    "languages": 2,
+    "items": [
+     "Clothes, traveler's",
+     "Pouch"
+    ],
+    "gold": 15,
+    "own": true
+   },
+   {
+    "name": "Trickster",
+    "line": "You talked your way out of most of it.",
+    "skills": [
+     "deception",
+     "sleight-of-hand"
+    ],
+    "languages": 2,
+    "items": [
+     "Clothes, traveler's",
+     "Pouch"
+    ],
+    "gold": 15,
+    "own": true
+   }
+  ],
+  "classes": {
+   "Barbarian": {
+    "likes": "Battle",
+    "hard": 2,
+    "line": "Gets angry, hits hard, and takes hits that would drop anyone else.",
+    "scores": {
+     "str": 15,
+     "dex": 13,
+     "con": 14,
+     "int": 10,
+     "wis": 12,
+     "cha": 8
+    },
+    "saves": [
+     "str",
+     "con"
+    ],
+    "armor": [
+     "light-armor",
+     "medium-armor",
+     "shields"
+    ],
+    "weapons": [
+     "simple-weapons",
+     "martial-weapons"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 2,
+     "from": [
+      "animal-handling",
+      "athletics",
+      "intimidation",
+      "nature",
+      "perception",
+      "survival"
+     ],
+     "best": [
+      "athletics",
+      "perception"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A greataxe",
+      "items": [
+       "Greataxe",
+       [
+        "Handaxe",
+        2
+       ],
+       [
+        "Javelin",
+        4
+       ],
+       "Explorer's Pack"
+      ]
+     },
+     {
+      "name": "A greatsword",
+      "items": [
+       "Greatsword",
+       [
+        "Handaxe",
+        2
+       ],
+       [
+        "Javelin",
+        4
+       ],
+       "Explorer's Pack"
+      ]
+     }
+    ],
+    "species": [
+     "Half-Orc",
+     "Dwarf"
+    ],
+    "past": "Hunter",
+    "names": [
+     "Brakka",
+     "Torvald",
+     "Yrsa",
+     "Grum"
+    ]
+   },
+   "Bard": {
+    "likes": "Performing",
+    "hard": 3,
+    "line": "Songs that hurt, heal and charm. The friend everyone wants along.",
+    "scores": {
+     "str": 8,
+     "dex": 14,
+     "con": 12,
+     "int": 13,
+     "wis": 10,
+     "cha": 15
+    },
+    "saves": [
+     "dex",
+     "cha"
+    ],
+    "armor": [
+     "light-armor"
+    ],
+    "weapons": [
+     "simple-weapons",
+     "hand-crossbow",
+     "longsword",
+     "rapier",
+     "shortsword"
+    ],
+    "tools": [
+     "lute",
+     "flute",
+     "drum"
+    ],
+    "skills": {
+     "n": 3,
+     "from": [
+      "acrobatics",
+      "animal-handling",
+      "arcana",
+      "athletics",
+      "deception",
+      "history",
+      "insight",
+      "intimidation",
+      "investigation",
+      "medicine",
+      "nature",
+      "perception",
+      "performance",
+      "persuasion",
+      "religion",
+      "sleight-of-hand",
+      "stealth",
+      "survival"
+     ],
+     "best": [
+      "performance",
+      "persuasion",
+      "perception"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A rapier and a lute",
+      "items": [
+       "Leather Armor",
+       "Rapier",
+       "Dagger",
+       "Lute",
+       "Entertainer's Pack"
+      ]
+     }
+    ],
+    "species": [
+     "Half-Elf",
+     "Tiefling"
+    ],
+    "past": "Stage player",
+    "names": [
+     "Linnet",
+     "Corin",
+     "Jessamy",
+     "Pip"
+    ],
+    "cantrips": [
+     "Vicious Mockery",
+     "Dancing Lights",
+     "Minor Illusion",
+     "Mage Hand"
+    ],
+    "spells": [
+     "Healing Word",
+     "Charm Person",
+     "Faerie Fire",
+     "Thunderwave",
+     "Shatter",
+     "Invisibility",
+     "Hold Person",
+     "Hypnotic Pattern",
+     "Dispel Magic",
+     "Suggestion",
+     "Fear"
+    ]
+   },
+   "Cleric": {
+    "likes": "Gods",
+    "hard": 2,
+    "line": "A god's helper: heals friends, wears armor, and calls down light.",
+    "scores": {
+     "str": 14,
+     "dex": 8,
+     "con": 13,
+     "int": 10,
+     "wis": 15,
+     "cha": 12
+    },
+    "saves": [
+     "wis",
+     "cha"
+    ],
+    "armor": [
+     "light-armor",
+     "medium-armor",
+     "shields"
+    ],
+    "weapons": [
+     "simple-weapons"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 2,
+     "from": [
+      "history",
+      "insight",
+      "medicine",
+      "persuasion",
+      "religion"
+     ],
+     "best": [
+      "medicine",
+      "insight",
+      "persuasion"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A mace and a shield",
+      "items": [
+       "Scale Mail",
+       "Shield",
+       "Mace",
+       "Light Crossbow",
+       "Crossbow Bolts (20)",
+       "Amulet (holy symbol)",
+       "Priest's Pack"
+      ]
+     }
+    ],
+    "species": [
+     "Dwarf",
+     "Human"
+    ],
+    "past": "Acolyte",
+    "names": [
+     "Maud",
+     "Osric",
+     "Tamsin",
+     "Bertil"
+    ],
+    "cantrips": [
+     "Sacred Flame",
+     "Guidance",
+     "Thaumaturgy",
+     "Light",
+     "Spare the Dying"
+    ],
+    "spells": [
+     "Cure Wounds",
+     "Bless",
+     "Guiding Bolt",
+     "Shield of Faith",
+     "Healing Word",
+     "Sanctuary",
+     "Spiritual Weapon",
+     "Aid",
+     "Lesser Restoration",
+     "Hold Person",
+     "Spirit Guardians",
+     "Revivify",
+     "Mass Healing Word",
+     "Dispel Magic"
+    ]
+   },
+   "Druid": {
+    "likes": "Nature",
+    "hard": 3,
+    "line": "A friend to the wild: turns into animals and calls on plants and storms.",
+    "scores": {
+     "str": 8,
+     "dex": 12,
+     "con": 14,
+     "int": 13,
+     "wis": 15,
+     "cha": 10
+    },
+    "saves": [
+     "int",
+     "wis"
+    ],
+    "armor": [
+     "light-armor",
+     "medium-armor",
+     "shields"
+    ],
+    "weapons": [
+     "club",
+     "dagger",
+     "dart",
+     "javelin",
+     "mace",
+     "quarterstaff",
+     "scimitar",
+     "sickle",
+     "sling",
+     "spear"
+    ],
+    "tools": [
+     "herbalism-kit"
+    ],
+    "skills": {
+     "n": 2,
+     "from": [
+      "arcana",
+      "animal-handling",
+      "insight",
+      "medicine",
+      "nature",
+      "perception",
+      "religion",
+      "survival"
+     ],
+     "best": [
+      "animal-handling",
+      "nature",
+      "perception"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A scimitar and a shield",
+      "items": [
+       "Leather Armor",
+       "Shield",
+       "Scimitar",
+       "Sprig of Mistletoe",
+       "Explorer's Pack"
+      ]
+     }
+    ],
+    "species": [
+     "Dwarf",
+     "Human"
+    ],
+    "past": "Wanderer",
+    "names": [
+     "Bracken",
+     "Willa",
+     "Oak",
+     "Sorrel"
+    ],
+    "cantrips": [
+     "Produce Flame",
+     "Druidcraft",
+     "Shillelagh",
+     "Guidance"
+    ],
+    "spells": [
+     "Animal Friendship",
+     "Cure Wounds",
+     "Faerie Fire",
+     "Thunderwave",
+     "Speak with Animals",
+     "Entangle",
+     "Goodberry",
+     "Healing Word",
+     "Moonbeam",
+     "Flaming Sphere",
+     "Barkskin",
+     "Pass without Trace",
+     "Call Lightning",
+     "Conjure Animals",
+     "Dispel Magic"
+    ]
+   },
+   "Fighter": {
+    "likes": "Weapons",
+    "hard": 1,
+    "line": "Good with any weapon. The easiest class to learn.",
+    "scores": {
+     "str": 15,
+     "dex": 14,
+     "con": 13,
+     "int": 8,
+     "wis": 10,
+     "cha": 12
+    },
+    "saves": [
+     "str",
+     "con"
+    ],
+    "armor": [
+     "light-armor",
+     "medium-armor",
+     "heavy-armor",
+     "shields"
+    ],
+    "weapons": [
+     "simple-weapons",
+     "martial-weapons"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 2,
+     "from": [
+      "acrobatics",
+      "animal-handling",
+      "athletics",
+      "history",
+      "insight",
+      "intimidation",
+      "perception",
+      "survival"
+     ],
+     "best": [
+      "perception",
+      "athletics"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A sword and a shield",
+      "items": [
+       "Chain Mail",
+       "Shield",
+       "Longsword",
+       [
+        "Handaxe",
+        2
+       ],
+       "Dungeoneer's Pack"
+      ],
+      "style": "Defense"
+     },
+     {
+      "name": "A big sword",
+      "items": [
+       "Chain Mail",
+       "Greatsword",
+       "Longsword",
+       [
+        "Handaxe",
+        2
+       ],
+       "Dungeoneer's Pack"
+      ],
+      "style": "Great Weapon Fighting"
+     },
+     {
+      "name": "A bow",
+      "items": [
+       "Leather Armor",
+       "Longbow",
+       "Arrows (20)",
+       "Rapier",
+       "Shield",
+       "Dungeoneer's Pack"
+      ],
+      "style": "Archery"
+     }
+    ],
+    "species": [
+     "Human",
+     "Half-Orc"
+    ],
+    "past": "Guard",
+    "names": [
+     "Hale",
+     "Marta",
+     "Dunstan",
+     "Keira"
+    ]
+   },
+   "Monk": {
+    "likes": "Unarmed combat",
+    "hard": 3,
+    "line": "Fights with fists and feet, fast and calm.",
+    "scores": {
+     "str": 12,
+     "dex": 15,
+     "con": 13,
+     "int": 10,
+     "wis": 14,
+     "cha": 8
+    },
+    "saves": [
+     "str",
+     "dex"
+    ],
+    "armor": [],
+    "weapons": [
+     "simple-weapons",
+     "shortsword"
+    ],
+    "tools": [
+     "flute"
+    ],
+    "skills": {
+     "n": 2,
+     "from": [
+      "acrobatics",
+      "athletics",
+      "history",
+      "insight",
+      "religion",
+      "stealth"
+     ],
+     "best": [
+      "acrobatics",
+      "stealth"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A shortsword and darts",
+      "items": [
+       "Shortsword",
+       [
+        "Dart",
+        10
+       ],
+       "Dungeoneer's Pack"
+      ]
+     }
+    ],
+    "species": [
+     "Halfling",
+     "Elf"
+    ],
+    "past": "Wanderer",
+    "names": [
+     "Shen",
+     "Ilse",
+     "Tarn",
+     "Mei"
+    ]
+   },
+   "Paladin": {
+    "likes": "Defense",
+    "hard": 2,
+    "line": "Heavy armor, a holy sword, and a promise to keep.",
+    "scores": {
+     "str": 15,
+     "dex": 10,
+     "con": 13,
+     "int": 8,
+     "wis": 12,
+     "cha": 14
+    },
+    "saves": [
+     "wis",
+     "cha"
+    ],
+    "armor": [
+     "light-armor",
+     "medium-armor",
+     "heavy-armor",
+     "shields"
+    ],
+    "weapons": [
+     "simple-weapons",
+     "martial-weapons"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 2,
+     "from": [
+      "athletics",
+      "insight",
+      "intimidation",
+      "medicine",
+      "persuasion",
+      "religion"
+     ],
+     "best": [
+      "persuasion",
+      "athletics",
+      "insight"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A sword and a shield",
+      "items": [
+       "Chain Mail",
+       "Shield",
+       "Longsword",
+       [
+        "Javelin",
+        5
+       ],
+       "Amulet (holy symbol)",
+       "Priest's Pack"
+      ],
+      "style": "Defense"
+     },
+     {
+      "name": "A big sword",
+      "items": [
+       "Chain Mail",
+       "Greatsword",
+       "Longsword",
+       [
+        "Javelin",
+        5
+       ],
+       "Amulet (holy symbol)",
+       "Priest's Pack"
+      ],
+      "style": "Great Weapon Fighting"
+     }
+    ],
+    "species": [
+     "Dragonborn",
+     "Human"
+    ],
+    "past": "Guard",
+    "names": [
+     "Aldric",
+     "Rosalind",
+     "Gareth",
+     "Ysolde"
+    ],
+    "cantrips": [],
+    "spells": [
+     "Heroism",
+     "Cure Wounds",
+     "Bless",
+     "Shield of Faith",
+     "Command",
+     "Aid",
+     "Lesser Restoration",
+     "Find Steed",
+     "Magic Weapon"
+    ]
+   },
+   "Ranger": {
+    "likes": "Survival",
+    "hard": 2,
+    "line": "A hunter with a bow who knows the wild and its animals.",
+    "scores": {
+     "str": 12,
+     "dex": 15,
+     "con": 13,
+     "int": 8,
+     "wis": 14,
+     "cha": 10
+    },
+    "saves": [
+     "str",
+     "dex"
+    ],
+    "armor": [
+     "light-armor",
+     "medium-armor",
+     "shields"
+    ],
+    "weapons": [
+     "simple-weapons",
+     "martial-weapons"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 3,
+     "from": [
+      "animal-handling",
+      "athletics",
+      "insight",
+      "investigation",
+      "nature",
+      "perception",
+      "stealth",
+      "survival"
+     ],
+     "best": [
+      "animal-handling",
+      "perception",
+      "stealth",
+      "survival"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A bow and two short swords",
+      "items": [
+       "Leather Armor",
+       "Longbow",
+       "Arrows (20)",
+       "Quiver",
+       [
+        "Shortsword",
+        2
+       ],
+       "Explorer's Pack"
+      ],
+      "style": "Archery"
+     }
+    ],
+    "species": [
+     "Elf",
+     "Human"
+    ],
+    "past": "Hunter",
+    "names": [
+     "Thorn",
+     "Faye",
+     "Rowan",
+     "Hollis"
+    ],
+    "cantrips": [],
+    "spells": [
+     "Cure Wounds",
+     "Hunter's Mark",
+     "Speak with Animals",
+     "Animal Friendship",
+     "Longstrider",
+     "Goodberry",
+     "Pass without Trace",
+     "Spike Growth",
+     "Lesser Restoration"
+    ]
+   },
+   "Rogue": {
+    "likes": "Stealth",
+    "hard": 1,
+    "line": "Sneaks, picks locks, and strikes where it hurts.",
+    "scores": {
+     "str": 12,
+     "dex": 15,
+     "con": 13,
+     "int": 14,
+     "wis": 10,
+     "cha": 8
+    },
+    "saves": [
+     "dex",
+     "int"
+    ],
+    "armor": [
+     "light-armor"
+    ],
+    "weapons": [
+     "simple-weapons",
+     "hand-crossbow",
+     "longsword",
+     "rapier",
+     "shortsword"
+    ],
+    "tools": [
+     "thieves-tools"
+    ],
+    "skills": {
+     "n": 4,
+     "from": [
+      "acrobatics",
+      "athletics",
+      "deception",
+      "insight",
+      "intimidation",
+      "investigation",
+      "perception",
+      "performance",
+      "persuasion",
+      "sleight-of-hand",
+      "stealth"
+     ],
+     "best": [
+      "stealth",
+      "perception",
+      "acrobatics",
+      "investigation",
+      "sleight-of-hand"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A rapier and a bow",
+      "items": [
+       "Leather Armor",
+       "Rapier",
+       "Shortbow",
+       "Arrows (20)",
+       "Quiver",
+       [
+        "Dagger",
+        2
+       ],
+       "Thieves' Tools",
+       "Burglar's Pack"
+      ]
+     }
+    ],
+    "species": [
+     "Halfling",
+     "Elf"
+    ],
+    "past": "Street kid",
+    "names": [
+     "Wren",
+     "Silas",
+     "Nettle",
+     "Fenn"
+    ],
+    "expertise": [
+     "stealth",
+     "perception"
+    ]
+   },
+   "Sorcerer": {
+    "likes": "Power",
+    "hard": 3,
+    "line": "Magic in the blood: big spells, and no books.",
+    "scores": {
+     "str": 10,
+     "dex": 13,
+     "con": 14,
+     "int": 8,
+     "wis": 12,
+     "cha": 15
+    },
+    "saves": [
+     "con",
+     "cha"
+    ],
+    "armor": [],
+    "weapons": [
+     "dagger",
+     "dart",
+     "sling",
+     "quarterstaff",
+     "light-crossbow"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 2,
+     "from": [
+      "arcana",
+      "deception",
+      "insight",
+      "intimidation",
+      "persuasion",
+      "religion"
+     ],
+     "best": [
+      "arcana",
+      "persuasion"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A crossbow and daggers",
+      "items": [
+       "Light Crossbow",
+       "Crossbow Bolts (20)",
+       [
+        "Dagger",
+        2
+       ],
+       "Crystal (arcane focus)",
+       "Dungeoneer's Pack"
+      ]
+     }
+    ],
+    "species": [
+     "Tiefling",
+     "Half-Elf"
+    ],
+    "past": "Trickster",
+    "names": [
+     "Ember",
+     "Cassian",
+     "Isolde",
+     "Quill"
+    ],
+    "cantrips": [
+     "Fire Bolt",
+     "Prestidigitation",
+     "Light",
+     "Shocking Grasp",
+     "Ray of Frost",
+     "Mage Hand"
+    ],
+    "spells": [
+     "Burning Hands",
+     "Magic Missile",
+     "Shield",
+     "Detect Magic",
+     "Mage Armor",
+     "Scorching Ray",
+     "Misty Step",
+     "Mirror Image",
+     "Fireball",
+     "Haste",
+     "Fly"
+    ]
+   },
+   "Warlock": {
+    "likes": "Occult lore",
+    "hard": 3,
+    "line": "Made a deal with something strange, and got magic for it.",
+    "scores": {
+     "str": 8,
+     "dex": 14,
+     "con": 13,
+     "int": 12,
+     "wis": 10,
+     "cha": 15
+    },
+    "saves": [
+     "wis",
+     "cha"
+    ],
+    "armor": [
+     "light-armor"
+    ],
+    "weapons": [
+     "simple-weapons"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 2,
+     "from": [
+      "arcana",
+      "deception",
+      "history",
+      "intimidation",
+      "investigation",
+      "nature",
+      "religion"
+     ],
+     "best": [
+      "arcana",
+      "deception"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A crossbow and daggers",
+      "items": [
+       "Leather Armor",
+       "Light Crossbow",
+       "Crossbow Bolts (20)",
+       "Quarterstaff",
+       [
+        "Dagger",
+        2
+       ],
+       "Orb (arcane focus)",
+       "Scholar's Pack"
+      ]
+     }
+    ],
+    "species": [
+     "Tiefling",
+     "Half-Elf"
+    ],
+    "past": "Bookworm",
+    "names": [
+     "Vesper",
+     "Morrow",
+     "Lilith",
+     "Ash"
+    ],
+    "cantrips": [
+     "Eldritch Blast",
+     "Prestidigitation",
+     "Mage Hand",
+     "Chill Touch"
+    ],
+    "spells": [
+     "Hellish Rebuke",
+     "Charm Person",
+     "Misty Step",
+     "Hold Person",
+     "Darkness",
+     "Invisibility",
+     "Counterspell",
+     "Hypnotic Pattern",
+     "Fly"
+    ]
+   },
+   "Wizard": {
+    "likes": "Spellbooks",
+    "hard": 2,
+    "line": "Learns spells from books: the most kinds of magic, and the least armor.",
+    "scores": {
+     "str": 8,
+     "dex": 12,
+     "con": 13,
+     "int": 15,
+     "wis": 14,
+     "cha": 10
+    },
+    "saves": [
+     "int",
+     "wis"
+    ],
+    "armor": [],
+    "weapons": [
+     "dagger",
+     "dart",
+     "sling",
+     "quarterstaff",
+     "light-crossbow"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 2,
+     "from": [
+      "arcana",
+      "history",
+      "insight",
+      "investigation",
+      "medicine",
+      "religion"
+     ],
+     "best": [
+      "arcana",
+      "investigation"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A staff and a spellbook",
+      "items": [
+       "Quarterstaff",
+       "Component Pouch",
+       "Spellbook",
+       "Scholar's Pack"
+      ]
+     }
+    ],
+    "species": [
+     "Gnome",
+     "Elf"
+    ],
+    "past": "Bookworm",
+    "names": [
+     "Aldous",
+     "Mirren",
+     "Percival",
+     "Odette"
+    ],
+    "cantrips": [
+     "Fire Bolt",
+     "Mage Hand",
+     "Light",
+     "Ray of Frost",
+     "Prestidigitation"
+    ],
+    "spells": [
+     "Magic Missile",
+     "Mage Armor",
+     "Shield",
+     "Sleep",
+     "Detect Magic",
+     "Feather Fall",
+     "Thunderwave",
+     "Burning Hands",
+     "Misty Step",
+     "Scorching Ray",
+     "Invisibility",
+     "Web",
+     "Shatter",
+     "Fireball",
+     "Counterspell",
+     "Fly",
+     "Haste"
+    ]
+   }
+  },
+  "styles": {
+   "Archery": "You gain a +2 bonus to attack rolls you make with ranged weapons.",
+   "Defense": "While you are wearing armor, you gain a +1 bonus to AC.",
+   "Dueling": "When you are wielding a melee weapon in one hand and no other weapons, you gain a +2 bonus to damage rolls with that weapon.",
+   "Great Weapon Fighting": "When you roll a 1 or 2 on a damage die for an attack you make with a melee weapon that you are wielding with two hands, you can reroll the die and must use the new roll, even if the new roll is a 1 or a 2.",
+   "Two-Weapon Fighting": "When you engage in two-weapon fighting, you can add your ability modifier to the damage of the second attack."
+  },
+  "invocations": {
+   "Agonizing Blast": "Prerequisite: eldritch blast cantrip When you cast eldritch blast, add your Charisma modifier to the damage it deals on a hit.",
+   "Devil's Sight": "You can see normally in darkness, both magical and nonmagical, to a distance of 120 feet.",
+   "Beast Speech": "You can cast speak with animals at will, without expending a spell slot.",
+   "Armor of Shadows": "You can cast mage armor on yourself at will, without expending a spell slot or material components."
+  },
+  "metamagic": {
+   "Quickened Spell": "When you cast a spell that has a casting time of 1 action, you can spend 2 sorcery points to change the casting time to 1 bonus action for this casting.",
+   "Empowered Spell": "When you roll damage for a spell, you can spend 1 sorcery point to reroll a number of the damage dice up to your Charisma modifier (minimum of one). You must use the new rolls. You can use Empowered Spell even if you have already used a different Metamagic option during the casting of the spell."
+  },
+  "sub_spells": {
+   "Life": {
+    "class": "Cleric",
+    "at": {
+     "1": [
+      "Bless",
+      "Cure Wounds"
+     ],
+     "3": [
+      "Lesser Restoration",
+      "Spiritual Weapon"
+     ],
+     "5": [
+      "Beacon of Hope",
+      "Revivify"
+     ],
+     "7": [
+      "Death Ward",
+      "Guardian of Faith"
+     ],
+     "9": [
+      "Mass Cure Wounds",
+      "Raise Dead"
+     ]
+    }
+   },
+   "Devotion": {
+    "class": "Paladin",
+    "at": {
+     "3": [
+      "Protection from Evil and Good",
+      "Sanctuary"
+     ],
+     "5": [
+      "Lesser Restoration",
+      "Zone of Truth"
+     ],
+     "9": [
+      "Beacon of Hope",
+      "Dispel Magic"
+     ],
+     "13": [
+      "Freedom of Movement",
+      "Guardian of Faith"
+     ],
+     "17": [
+      "Commune",
+      "Flame Strike"
+     ]
+    }
+   },
+   "Land": {
+    "class": "Druid",
+    "at": {
+     "3": [
+      "Barkskin",
+      "Spider Climb"
+     ],
+     "5": [
+      "Call Lightning",
+      "Plant Growth"
+     ],
+     "7": [
+      "Divination",
+      "Freedom of Movement"
+     ],
+     "9": [
+      "Commune with Nature",
+      "Tree Stride"
+     ]
+    }
+   }
+  }
+ },
+ "2024": {
+  "species": [
+   {
+    "name": "Dragonborn",
+    "line": "Breathes fire, cold or lightning, and grows wings at level 5.",
+    "size": [
+     "Medium"
+    ],
+    "speed": 30,
+    "mods": [
+     {
+      "type": "set-base",
+      "subType": "darkvision",
+      "value": 60
+     }
+    ],
+    "pick": {
+     "dragon": {
+      "Black": [
+       "acid",
+       "15-foot Cone or 30-foot Line",
+       "dex"
+      ],
+      "Blue": [
+       "lightning",
+       "15-foot Cone or 30-foot Line",
+       "dex"
+      ],
+      "Brass": [
+       "fire",
+       "15-foot Cone or 30-foot Line",
+       "dex"
+      ],
+      "Bronze": [
+       "lightning",
+       "15-foot Cone or 30-foot Line",
+       "dex"
+      ],
+      "Copper": [
+       "acid",
+       "15-foot Cone or 30-foot Line",
+       "dex"
+      ],
+      "Gold": [
+       "fire",
+       "15-foot Cone or 30-foot Line",
+       "dex"
+      ],
+      "Green": [
+       "poison",
+       "15-foot Cone or 30-foot Line",
+       "dex"
+      ],
+      "Red": [
+       "fire",
+       "15-foot Cone or 30-foot Line",
+       "dex"
+      ],
+      "Silver": [
+       "cold",
+       "15-foot Cone or 30-foot Line",
+       "dex"
+      ],
+      "White": [
+       "cold",
+       "15-foot Cone or 30-foot Line",
+       "dex"
+      ]
+     }
+    },
+    "uses": [
+     {
+      "name": "Breath Weapon",
+      "maxFrom": "prof",
+      "reset": "long",
+      "activation": "special"
+     },
+     {
+      "name": "Draconic Flight",
+      "max": 1,
+      "reset": "long",
+      "activation": "1 bonus action",
+      "level": 5
+     }
+    ],
+    "from_level": {
+     "Draconic Flight": 5
+    },
+    "hide": [
+     "Draconic Ancestry"
+    ],
+    "traits": [
+     {
+      "name": "Draconic Ancestry",
+      "text": "Your lineage stems from a dragon progenitor. Choose the kind of dragon from the Draconic Ancestors table. Your choice affects your Breath Weapon and Damage Resistance traits as well as your appearance."
+     },
+     {
+      "name": "Breath Weapon",
+      "text": "When you take the Attack action on your turn, you can replace one of your attacks with an exhalation of magical energy in either a 15-foot Cone or a 30-foot Line that is 5 feet wide (choose the shape each time). Each creature in that area must make a Dexterity saving throw (DC 8 plus your Constitution modifier and Proficiency Bonus). On a failed save, a creature takes 1d10 damage of the type determined by your Draconic Ancestry trait. On a successful save, a creature takes half as much damage. This damage increases by 1d10 when you reach character levels 5 (2d10), 11 (3d10), and 17 (4d10). You can use this Breath Weapon a number of times equal to your Proficiency Bonus, and you regain all expended uses when you finish a Long Rest."
+     },
+     {
+      "name": "Damage Resistance",
+      "text": "You have Resistance to the damage type determined by your Draconic Ancestry trait."
+     },
+     {
+      "name": "Darkvision",
+      "text": "You have Darkvision with a range of 60 feet."
+     },
+     {
+      "name": "Draconic Flight",
+      "text": "When you reach character level 5, you can channel draconic magic to give yourself temporary flight. As a Bonus Action, you sprout spectral wings on your back that last for 10 minutes or until you retract the wings (no action required) or have the Incapacitated condition. During that time, you have a Fly Speed equal to your Speed. Your wings appear to be made of the same energy as your Breath Weapon. Once you use this trait, you can’t use it again until you finish a Long Rest."
+     }
+    ]
+   },
+   {
+    "name": "Dwarf",
+    "line": "Tough, hard to poison, and feels the stone around them.",
+    "size": [
+     "Medium"
+    ],
+    "speed": 30,
+    "mods": [
+     {
+      "type": "set-base",
+      "subType": "darkvision",
+      "value": 120
+     },
+     {
+      "type": "resistance",
+      "subType": "poison"
+     },
+     {
+      "type": "advantage",
+      "subType": "saving-throws",
+      "restriction": "against being poisoned"
+     },
+     {
+      "type": "bonus",
+      "subType": "hit-points-per-level",
+      "value": 1,
+      "trait": "Dwarven Toughness"
+     }
+    ],
+    "uses": [
+     {
+      "name": "Stonecunning",
+      "maxFrom": "prof",
+      "reset": "long",
+      "activation": "1 bonus action"
+     }
+    ],
+    "traits": [
+     {
+      "name": "Darkvision",
+      "text": "You have Darkvision with a range of 120 feet."
+     },
+     {
+      "name": "Dwarven Resilience",
+      "text": "You have Resistance to Poison damage. You also have Advantage on saving throws you make to avoid or end the Poisoned condition."
+     },
+     {
+      "name": "Dwarven Toughness",
+      "text": "Your Hit Point maximum increases by 1, and it increases by 1 again whenever you gain a level."
+     },
+     {
+      "name": "Stonecunning",
+      "text": "As a Bonus Action, you gain Tremorsense with a range of 60 feet for 10 minutes. You must be on a stone surface or touching a stone surface to use this Tremorsense. The stone can be natural or worked. You can use this Bonus Action a number of times equal to your Proficiency Bonus, and you regain all expended uses when you finish a Long Rest."
+     }
+    ]
+   },
+   {
+    "name": "Elf",
+    "line": "Quick senses and a gift of magic. Never sleeps.",
+    "size": [
+     "Medium"
+    ],
+    "speed": 30,
+    "mods": [
+     {
+      "type": "set-base",
+      "subType": "darkvision",
+      "value": 60
+     },
+     {
+      "type": "advantage",
+      "subType": "saving-throws",
+      "restriction": "against being charmed"
+     }
+    ],
+    "pick": {
+     "skill": 1,
+     "skill_from": [
+      "perception",
+      "insight",
+      "survival"
+     ],
+     "lineage": [
+      {
+       "name": "Wood Elf",
+       "line": "Faster, and at home in the woods.",
+       "spells": [
+        {
+         "name": "Druidcraft",
+         "level": 1
+        },
+        {
+         "name": "Longstrider",
+         "level": 3,
+         "once": true,
+         "slots": true
+        },
+        {
+         "name": "Pass without Trace",
+         "level": 5,
+         "once": true,
+         "slots": true
+        }
+       ],
+       "mods": [
+        {
+         "type": "bonus",
+         "subType": "speed",
+         "value": 5
+        }
+       ]
+      },
+      {
+       "name": "High Elf",
+       "line": "A wizard's trick or two.",
+       "spells": [
+        {
+         "name": "Prestidigitation",
+         "level": 1
+        },
+        {
+         "name": "Detect Magic",
+         "level": 3,
+         "once": true,
+         "slots": true
+        },
+        {
+         "name": "Misty Step",
+         "level": 5,
+         "once": true,
+         "slots": true
+        }
+       ],
+       "mods": []
+      },
+      {
+       "name": "Drow",
+       "line": "Sees twice as far in the dark.",
+       "spells": [
+        {
+         "name": "Dancing Lights",
+         "level": 1
+        },
+        {
+         "name": "Faerie Fire",
+         "level": 3,
+         "once": true,
+         "slots": true
+        },
+        {
+         "name": "Darkness",
+         "level": 5,
+         "once": true,
+         "slots": true
+        }
+       ],
+       "mods": [
+        {
+         "type": "set-base",
+         "subType": "darkvision",
+         "value": 120
+        }
+       ]
+      }
+     ]
+    },
+    "traits": [
+     {
+      "name": "Darkvision",
+      "text": "You have Darkvision with a range of 60 feet."
+     },
+     {
+      "name": "Elven Lineage",
+      "text": "You are part of a lineage that grants you supernatural abilities. Choose a lineage from the Elven Lineages table. You gain the level 1 benefit of that lineage. When you reach character levels 3 and 5, you learn a higher-level spell, as shown on the table. You always have that spell prepared. You can cast it once without a spell slot, and you regain the ability to cast it in that way when you finish a Long Rest. You can also cast the spell using any spell slots you have of the appropriate level. Intelligence, Wisdom, or Charisma is your spellcasting ability for the spells you cast with this trait (choose the ability when you select the lineage)."
+     },
+     {
+      "name": "Fey Ancestry",
+      "text": "You have Advantage on saving throws you make to avoid or end the Charmed condition."
+     },
+     {
+      "name": "Keen Senses",
+      "text": "You have proficiency in the Insight, Perception, or Survival skill."
+     },
+     {
+      "name": "Trance",
+      "text": "You don’t need to sleep, and magic can’t put you to sleep. You can finish a Long Rest in 4 hours if you spend those hours in a trancelike meditation, during which you retain consciousness."
+     }
+    ]
+   },
+   {
+    "name": "Gnome",
+    "line": "Small and clever. Magic has a hard time with them.",
+    "size": [
+     "Small"
+    ],
+    "speed": 30,
+    "mods": [
+     {
+      "type": "set-base",
+      "subType": "darkvision",
+      "value": 60
+     },
+     {
+      "type": "advantage",
+      "subType": "intelligence-saving-throws",
+      "restriction": "always (Gnomish Cunning)"
+     },
+     {
+      "type": "advantage",
+      "subType": "wisdom-saving-throws",
+      "restriction": "always (Gnomish Cunning)"
+     },
+     {
+      "type": "advantage",
+      "subType": "charisma-saving-throws",
+      "restriction": "always (Gnomish Cunning)"
+     }
+    ],
+    "pick": {
+     "lineage": [
+      {
+       "name": "Forest Gnome",
+       "line": "Talks with small animals.",
+       "spells": [
+        {
+         "name": "Minor Illusion",
+         "level": 1
+        },
+        {
+         "name": "Speak with Animals",
+         "level": 1,
+         "prof": true,
+         "slots": true
+        }
+       ],
+       "mods": [],
+       "text": "You know the Minor Illusion cantrip. You also always have the Speak with Animals spell prepared. You can cast it without a spell slot a number of times equal to your Proficiency Bonus, and you regain all expended uses when you finish a Long Rest. You can also use any spell slots you have to cast the spell."
+      },
+      {
+       "name": "Rock Gnome",
+       "line": "Builds little clockwork things.",
+       "spells": [
+        {
+         "name": "Mending",
+         "level": 1
+        },
+        {
+         "name": "Prestidigitation",
+         "level": 1
+        }
+       ],
+       "mods": [],
+       "text": "You know the Mending and Prestidigitation cantrips. In addition, you can spend 10 minutes casting Prestidigitation to create a Tiny clockwork device (AC 5, 1 HP), such as a toy, fire starter, or music box. When you create the device, you determine its function by choosing one effect from Prestidigitation; the device produces that effect whenever you or another creature takes a Bonus Action to activate it with a touch. If the chosen effect has options within it, you choose one of those options for the device when you create it. For example, if you choose the spell’s ignite-extinguish effect, you determine whether the device ignites or extinguishes fire; the device doesn’t do both. You can have three such devices in existence at a time, and each falls apart 8 hours after its creation or when you dismantle it with a touch as a Utilize action."
+      }
+     ]
+    },
+    "traits": [
+     {
+      "name": "Darkvision",
+      "text": "You have Darkvision with a range of 60 feet."
+     },
+     {
+      "name": "Gnomish Cunning",
+      "text": "You have Advantage on Intelligence, Wisdom, and Charisma saving throws."
+     },
+     {
+      "name": "Gnomish Lineage",
+      "text": "You are part of a lineage that grants you supernatural abilities. Choose one of the following options; whichever one you choose, Intelligence, Wisdom, or Charisma is your spellcasting ability for the spells you cast with this trait (choose the ability when you select the lineage):"
+     }
+    ]
+   },
+   {
+    "name": "Goliath",
+    "line": "Very big and very strong, with a giant's gift.",
+    "size": [
+     "Medium"
+    ],
+    "speed": 35,
+    "mods": [],
+    "pick": {
+     "lineage": [
+      {
+       "name": "Stone's Endurance",
+       "line": "Shrug off part of a hit.",
+       "activation": "1 reaction",
+       "text": "When you take damage, you can take a Reaction to roll 1d12. Add your Constitution modifier to the number rolled and reduce the damage by that total."
+      },
+      {
+       "name": "Fire's Burn",
+       "line": "Your hits can burn.",
+       "activation": "special",
+       "text": "When you hit a target with an attack roll and deal damage to it, you can also deal 1d10 Fire damage to that target."
+      },
+      {
+       "name": "Frost's Chill",
+       "line": "Your hits can chill and slow.",
+       "activation": "special",
+       "text": "When you hit a target with an attack roll and deal damage to it, you can also deal 1d6 Cold damage to that target and reduce its Speed by 10 feet until the start of your next turn."
+      },
+      {
+       "name": "Hill's Tumble",
+       "line": "Your hits can knock them down.",
+       "activation": "special",
+       "text": "When you hit a Large or smaller creature with an attack roll and deal damage to it, you can give that target the Prone condition."
+      },
+      {
+       "name": "Cloud's Jaunt",
+       "line": "Teleport 30 feet.",
+       "activation": "1 bonus action",
+       "text": "As a Bonus Action, you magically teleport up to 30 feet to an unoccupied space you can see."
+      },
+      {
+       "name": "Storm's Thunder",
+       "line": "Answer a hit with thunder.",
+       "activation": "1 reaction",
+       "text": "When you take damage from a creature within 60 feet of you, you can take a Reaction to deal 1d8 Thunder damage to that creature."
+      }
+     ]
+    },
+    "uses": [
+     {
+      "name": "Giant Ancestry",
+      "maxFrom": "prof",
+      "reset": "long",
+      "lineage": true
+     },
+     {
+      "name": "Large Form",
+      "max": 1,
+      "reset": "long",
+      "activation": "1 bonus action",
+      "level": 5
+     }
+    ],
+    "from_level": {
+     "Large Form": 5
+    },
+    "hide": [
+     "Giant Ancestry"
+    ],
+    "traits": [
+     {
+      "name": "Giant Ancestry",
+      "text": "You are descended from Giants. Choose one of the following benefits—a supernatural boon from your ancestry; you can use the chosen benefit a number of times equal to your Proficiency Bonus, and you regain all expended uses when you finish a Long Rest:"
+     },
+     {
+      "name": "Large Form",
+      "text": "Starting at character level 5, you can change your size to Large as a Bonus Action if you’re in a big enough space. This transformation lasts for 10 minutes or until you end it (no action required). For that duration, you have Advantage on Strength checks, and your Speed increases by 10 feet. Once you use this trait, you can’t use it again until you finish a Long Rest."
+     },
+     {
+      "name": "Powerful Build",
+      "text": "You have Advantage on any ability check you make to end the Grappled condition. You also count as one size larger when determining your carrying capacity."
+     }
+    ]
+   },
+   {
+    "name": "Halfling",
+    "line": "Small, brave and lucky. Easily hidden.",
+    "size": [
+     "Small"
+    ],
+    "speed": 30,
+    "mods": [
+     {
+      "type": "advantage",
+      "subType": "saving-throws",
+      "restriction": "against being frightened"
+     }
+    ],
+    "traits": [
+     {
+      "name": "Brave",
+      "text": "You have Advantage on saving throws you make to avoid or end the Frightened condition."
+     },
+     {
+      "name": "Halfling Nimbleness",
+      "text": "You can move through the space of any creature that is a size larger than you, but you can’t stop in the same space."
+     },
+     {
+      "name": "Luck",
+      "text": "When you roll a 1 on the d20 of a D20 Test, you can reroll the die, and you must use the new roll."
+     },
+     {
+      "name": "Naturally Stealthy",
+      "text": "You can take the Hide action even when you are obscured only by a creature that is at least one size larger than you."
+     }
+    ]
+   },
+   {
+    "name": "Human",
+    "line": "Good at anything: an extra skill and an extra feat.",
+    "size": [
+     "Medium",
+     "Small"
+    ],
+    "speed": 30,
+    "mods": [],
+    "pick": {
+     "skill": 1,
+     "feat": 1
+    },
+    "traits": [
+     {
+      "name": "Resourceful",
+      "text": "You gain Heroic Inspiration whenever you finish a Long Rest."
+     },
+     {
+      "name": "Skillful",
+      "text": "You gain proficiency in one skill of your choice."
+     },
+     {
+      "name": "Versatile",
+      "text": "You gain an Origin feat of your choice (see “Feats”). Skilled is recommended."
+     }
+    ]
+   },
+   {
+    "name": "Orc",
+    "line": "Strong and hard to stop. Gets back up once a day.",
+    "size": [
+     "Medium"
+    ],
+    "speed": 30,
+    "mods": [
+     {
+      "type": "set-base",
+      "subType": "darkvision",
+      "value": 120
+     }
+    ],
+    "uses": [
+     {
+      "name": "Adrenaline Rush",
+      "maxFrom": "prof",
+      "reset": "short",
+      "activation": "1 bonus action"
+     },
+     {
+      "name": "Relentless Endurance",
+      "max": 1,
+      "reset": "long",
+      "activation": "special"
+     }
+    ],
+    "traits": [
+     {
+      "name": "Adrenaline Rush",
+      "text": "You can take the Dash action as a Bonus Action. When you do so, you gain a number of Temporary Hit Points equal to your Proficiency Bonus. You can use this trait a number of times equal to your Proficiency Bonus, and you regain all expended uses when you finish a Short or Long Rest."
+     },
+     {
+      "name": "Darkvision",
+      "text": "You have Darkvision with a range of 120 feet."
+     },
+     {
+      "name": "Relentless Endurance",
+      "text": "When you are reduced to 0 Hit Points but not killed outright, you can drop to 1 Hit Point instead. Once you use this trait, you can’t do so again until you finish a Long Rest."
+     }
+    ]
+   },
+   {
+    "name": "Tiefling",
+    "line": "Horns, a tail, and a little fiendish magic.",
+    "size": [
+     "Medium",
+     "Small"
+    ],
+    "speed": 30,
+    "mods": [
+     {
+      "type": "set-base",
+      "subType": "darkvision",
+      "value": 60
+     }
+    ],
+    "spells": [
+     {
+      "name": "Thaumaturgy",
+      "level": 1
+     }
+    ],
+    "pick": {
+     "lineage": [
+      {
+       "name": "Infernal",
+       "line": "Fire doesn't bother you much.",
+       "spells": [
+        {
+         "name": "Fire Bolt",
+         "level": 1
+        },
+        {
+         "name": "Hellish Rebuke",
+         "level": 3,
+         "once": true,
+         "slots": true
+        },
+        {
+         "name": "Darkness",
+         "level": 5,
+         "once": true,
+         "slots": true
+        }
+       ],
+       "mods": [
+        {
+         "type": "resistance",
+         "subType": "fire"
+        }
+       ]
+      },
+      {
+       "name": "Abyssal",
+       "line": "Poison doesn't bother you much.",
+       "spells": [
+        {
+         "name": "Poison Spray",
+         "level": 1
+        },
+        {
+         "name": "Ray of Sickness",
+         "level": 3,
+         "once": true,
+         "slots": true
+        },
+        {
+         "name": "Hold Person",
+         "level": 5,
+         "once": true,
+         "slots": true
+        }
+       ],
+       "mods": [
+        {
+         "type": "resistance",
+         "subType": "poison"
+        }
+       ]
+      },
+      {
+       "name": "Chthonic",
+       "line": "Death magic doesn't bother you much.",
+       "spells": [
+        {
+         "name": "Chill Touch",
+         "level": 1
+        },
+        {
+         "name": "False Life",
+         "level": 3,
+         "once": true,
+         "slots": true
+        },
+        {
+         "name": "Ray of Enfeeblement",
+         "level": 5,
+         "once": true,
+         "slots": true
+        }
+       ],
+       "mods": [
+        {
+         "type": "resistance",
+         "subType": "necrotic"
+        }
+       ]
+      }
+     ]
+    },
+    "traits": [
+     {
+      "name": "Darkvision",
+      "text": "You have Darkvision with a range of 60 feet."
+     },
+     {
+      "name": "Fiendish Legacy",
+      "text": "You are the recipient of a legacy that grants you supernatural abilities. Choose a legacy from the Fiendish Legacies table. You gain the level 1 benefit of the chosen legacy. When you reach character levels 3 and 5, you learn a higher-level spell, as shown on the table. You always have that spell prepared. You can cast it once without a spell slot, and you regain the ability to cast it in that way when you finish a Long Rest. You can also cast the spell using any spell slots you have of the appropriate level. Intelligence, Wisdom, or Charisma is your spellcasting ability for the spells you cast with this trait (choose the ability when you select the legacy)."
+     },
+     {
+      "name": "Otherworldly Presence",
+      "text": "You know the Thaumaturgy cantrip. When you cast it with this trait, the spell uses the same spellcasting ability you use for your Fiendish Legacy trait."
+     }
+    ]
+   }
+  ],
+  "backgrounds": [
+   {
+    "name": "Acolyte",
+    "line": "You served in a temple.",
+    "abilities": [
+     "int",
+     "wis",
+     "cha"
+    ],
+    "feat": "Magic Initiate (Cleric)",
+    "skills": [
+     "insight",
+     "religion"
+    ],
+    "tool": "calligraphers-supplies",
+    "items": [
+     "Calligrapher's Supplies",
+     "Book",
+     "Amulet (holy symbol)",
+     [
+      "Parchment (one sheet)",
+      10
+     ],
+     "Robes"
+    ],
+    "gold": 8
+   },
+   {
+    "name": "Criminal",
+    "line": "You lived outside the law, and got good at it.",
+    "abilities": [
+     "dex",
+     "con",
+     "int"
+    ],
+    "feat": "Alert",
+    "skills": [
+     "sleight-of-hand",
+     "stealth"
+    ],
+    "tool": "thieves-tools",
+    "items": [
+     [
+      "Dagger",
+      2
+     ],
+     "Thieves' Tools",
+     "Crowbar",
+     [
+      "Pouch",
+      2
+     ],
+     "Clothes, traveler's"
+    ],
+    "gold": 16
+   },
+   {
+    "name": "Sage",
+    "line": "You spent years with books, and with people who love them.",
+    "abilities": [
+     "con",
+     "int",
+     "wis"
+    ],
+    "feat": "Magic Initiate (Wizard)",
+    "skills": [
+     "arcana",
+     "history"
+    ],
+    "tool": "calligraphers-supplies",
+    "items": [
+     "Quarterstaff",
+     "Calligrapher's Supplies",
+     "Book",
+     [
+      "Parchment (one sheet)",
+      8
+     ],
+     "Robes"
+    ],
+    "gold": 8
+   },
+   {
+    "name": "Soldier",
+    "line": "You trained for war, and saw some.",
+    "abilities": [
+     "str",
+     "dex",
+     "con"
+    ],
+    "feat": "Savage Attacker",
+    "skills": [
+     "athletics",
+     "intimidation"
+    ],
+    "tool": "dice-set",
+    "items": [
+     "Spear",
+     "Shortbow",
+     "Arrows (20)",
+     "Dice Set",
+     "Healer's Kit",
+     "Quiver",
+     "Clothes, traveler's"
+    ],
+    "gold": 14
+   }
+  ],
+  "classes": {
+   "Barbarian": {
+    "likes": "Battle",
+    "hard": 2,
+    "line": "Gets angry, hits hard, and takes hits that would drop anyone else.",
+    "scores": {
+     "str": 15,
+     "dex": 13,
+     "con": 14,
+     "int": 10,
+     "wis": 12,
+     "cha": 8
+    },
+    "saves": [
+     "str",
+     "con"
+    ],
+    "armor": [
+     "light-armor",
+     "medium-armor",
+     "shields"
+    ],
+    "weapons": [
+     "simple-weapons",
+     "martial-weapons"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 2,
+     "from": [
+      "animal-handling",
+      "athletics",
+      "intimidation",
+      "nature",
+      "perception",
+      "survival"
+     ],
+     "best": [
+      "athletics",
+      "perception"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A greataxe",
+      "items": [
+       "Greataxe",
+       [
+        "Handaxe",
+        4
+       ],
+       "Explorer's Pack"
+      ],
+      "gold": 15
+     }
+    ],
+    "species": [
+     "Orc",
+     "Goliath"
+    ],
+    "past": "Soldier",
+    "names": [
+     "Brakka",
+     "Torvald",
+     "Yrsa",
+     "Grum"
+    ]
+   },
+   "Bard": {
+    "likes": "Performing",
+    "hard": 3,
+    "line": "Songs that hurt, heal and charm. The friend everyone wants along.",
+    "scores": {
+     "str": 8,
+     "dex": 14,
+     "con": 12,
+     "int": 13,
+     "wis": 10,
+     "cha": 15
+    },
+    "saves": [
+     "dex",
+     "cha"
+    ],
+    "armor": [
+     "light-armor"
+    ],
+    "weapons": [
+     "simple-weapons"
+    ],
+    "tools": [
+     "lute",
+     "flute",
+     "drum"
+    ],
+    "skills": {
+     "n": 3,
+     "from": [
+      "acrobatics",
+      "animal-handling",
+      "arcana",
+      "athletics",
+      "deception",
+      "history",
+      "insight",
+      "intimidation",
+      "investigation",
+      "medicine",
+      "nature",
+      "perception",
+      "performance",
+      "persuasion",
+      "religion",
+      "sleight-of-hand",
+      "stealth",
+      "survival"
+     ],
+     "best": [
+      "performance",
+      "persuasion",
+      "perception"
+     ]
+    },
+    "kits": [
+     {
+      "name": "Daggers and a lute",
+      "items": [
+       "Leather Armor",
+       [
+        "Dagger",
+        2
+       ],
+       "Lute",
+       "Entertainer's Pack"
+      ],
+      "gold": 19
+     }
+    ],
+    "species": [
+     "Human",
+     "Elf"
+    ],
+    "past": "Acolyte",
+    "names": [
+     "Linnet",
+     "Corin",
+     "Jessamy",
+     "Pip"
+    ],
+    "cantrips": [
+     "Vicious Mockery",
+     "Dancing Lights",
+     "Minor Illusion",
+     "Mage Hand"
+    ],
+    "spells": [
+     "Healing Word",
+     "Charm Person",
+     "Dissonant Whispers",
+     "Faerie Fire",
+     "Thunderwave",
+     "Color Spray",
+     "Shatter",
+     "Invisibility",
+     "Hold Person",
+     "Hypnotic Pattern",
+     "Dispel Magic",
+     "Suggestion",
+     "Fear"
+    ]
+   },
+   "Cleric": {
+    "likes": "Gods",
+    "hard": 2,
+    "line": "A god's helper: heals friends, wears armor, and calls down light.",
+    "scores": {
+     "str": 14,
+     "dex": 8,
+     "con": 13,
+     "int": 10,
+     "wis": 15,
+     "cha": 12
+    },
+    "saves": [
+     "wis",
+     "cha"
+    ],
+    "armor": [
+     "light-armor",
+     "medium-armor",
+     "shields"
+    ],
+    "weapons": [
+     "simple-weapons"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 2,
+     "from": [
+      "history",
+      "insight",
+      "medicine",
+      "persuasion",
+      "religion"
+     ],
+     "best": [
+      "medicine",
+      "insight",
+      "persuasion"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A mace and a shield",
+      "items": [
+       "Chain Shirt",
+       "Shield",
+       "Mace",
+       "Amulet (holy symbol)",
+       "Priest's Pack"
+      ],
+      "gold": 7
+     }
+    ],
+    "species": [
+     "Dwarf",
+     "Human"
+    ],
+    "past": "Acolyte",
+    "names": [
+     "Maud",
+     "Osric",
+     "Tamsin",
+     "Bertil"
+    ],
+    "cantrips": [
+     "Sacred Flame",
+     "Guidance",
+     "Thaumaturgy",
+     "Light",
+     "Spare the Dying"
+    ],
+    "spells": [
+     "Cure Wounds",
+     "Bless",
+     "Guiding Bolt",
+     "Shield of Faith",
+     "Healing Word",
+     "Sanctuary",
+     "Spiritual Weapon",
+     "Aid",
+     "Lesser Restoration",
+     "Hold Person",
+     "Spirit Guardians",
+     "Revivify",
+     "Mass Healing Word",
+     "Dispel Magic"
+    ]
+   },
+   "Druid": {
+    "likes": "Nature",
+    "hard": 3,
+    "line": "A friend to the wild: turns into animals and calls on plants and storms.",
+    "scores": {
+     "str": 8,
+     "dex": 12,
+     "con": 14,
+     "int": 13,
+     "wis": 15,
+     "cha": 10
+    },
+    "saves": [
+     "int",
+     "wis"
+    ],
+    "armor": [
+     "light-armor",
+     "shields"
+    ],
+    "weapons": [
+     "simple-weapons"
+    ],
+    "tools": [
+     "herbalism-kit"
+    ],
+    "skills": {
+     "n": 2,
+     "from": [
+      "animal-handling",
+      "arcana",
+      "insight",
+      "medicine",
+      "nature",
+      "perception",
+      "religion",
+      "survival"
+     ],
+     "best": [
+      "animal-handling",
+      "nature",
+      "perception"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A sickle and a shield",
+      "items": [
+       "Leather Armor",
+       "Shield",
+       "Sickle",
+       "Quarterstaff",
+       "Explorer's Pack",
+       "Herbalism Kit"
+      ],
+      "gold": 9
+     }
+    ],
+    "species": [
+     "Elf",
+     "Gnome"
+    ],
+    "past": "Sage",
+    "names": [
+     "Bracken",
+     "Willa",
+     "Oak",
+     "Sorrel"
+    ],
+    "cantrips": [
+     "Produce Flame",
+     "Druidcraft",
+     "Shillelagh",
+     "Guidance"
+    ],
+    "spells": [
+     "Animal Friendship",
+     "Cure Wounds",
+     "Faerie Fire",
+     "Thunderwave",
+     "Speak with Animals",
+     "Entangle",
+     "Goodberry",
+     "Healing Word",
+     "Moonbeam",
+     "Flaming Sphere",
+     "Barkskin",
+     "Pass without Trace",
+     "Call Lightning",
+     "Conjure Animals",
+     "Dispel Magic"
+    ]
+   },
+   "Fighter": {
+    "likes": "Weapons",
+    "hard": 1,
+    "line": "Good with any weapon. The easiest class to learn.",
+    "scores": {
+     "str": 15,
+     "dex": 14,
+     "con": 13,
+     "int": 8,
+     "wis": 10,
+     "cha": 12
+    },
+    "saves": [
+     "str",
+     "con"
+    ],
+    "armor": [
+     "light-armor",
+     "medium-armor",
+     "heavy-armor",
+     "shields"
+    ],
+    "weapons": [
+     "simple-weapons",
+     "martial-weapons"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 2,
+     "from": [
+      "acrobatics",
+      "animal-handling",
+      "athletics",
+      "history",
+      "insight",
+      "intimidation",
+      "persuasion",
+      "perception",
+      "survival"
+     ],
+     "best": [
+      "perception",
+      "athletics"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A big sword",
+      "items": [
+       "Chain Mail",
+       "Greatsword",
+       "Flail",
+       [
+        "Javelin",
+        8
+       ],
+       "Dungeoneer's Pack"
+      ],
+      "style": "Defense",
+      "gold": 4
+     },
+     {
+      "name": "A bow",
+      "items": [
+       "Studded Leather Armor",
+       "Scimitar",
+       "Shortsword",
+       "Longbow",
+       "Arrows (20)",
+       "Quiver",
+       "Dungeoneer's Pack"
+      ],
+      "style": "Archery",
+      "gold": 11
+     }
+    ],
+    "species": [
+     "Human",
+     "Orc"
+    ],
+    "past": "Soldier",
+    "names": [
+     "Hale",
+     "Marta",
+     "Dunstan",
+     "Keira"
+    ]
+   },
+   "Monk": {
+    "likes": "Unarmed combat",
+    "hard": 3,
+    "line": "Fights with fists and feet, fast and calm.",
+    "scores": {
+     "str": 12,
+     "dex": 15,
+     "con": 13,
+     "int": 10,
+     "wis": 14,
+     "cha": 8
+    },
+    "saves": [
+     "str",
+     "dex"
+    ],
+    "armor": [],
+    "weapons": [
+     "simple-weapons",
+     "scimitar",
+     "shortsword",
+     "hand-crossbow"
+    ],
+    "tools": [
+     "flute"
+    ],
+    "skills": {
+     "n": 2,
+     "from": [
+      "acrobatics",
+      "athletics",
+      "history",
+      "insight",
+      "religion",
+      "stealth"
+     ],
+     "best": [
+      "acrobatics",
+      "stealth"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A spear and daggers",
+      "items": [
+       "Spear",
+       [
+        "Dagger",
+        5
+       ],
+       "Flute",
+       "Explorer's Pack"
+      ],
+      "gold": 11
+     }
+    ],
+    "species": [
+     "Elf",
+     "Halfling"
+    ],
+    "past": "Criminal",
+    "names": [
+     "Shen",
+     "Ilse",
+     "Tarn",
+     "Mei"
+    ]
+   },
+   "Paladin": {
+    "likes": "Defense",
+    "hard": 2,
+    "line": "Heavy armor, a holy sword, and a promise to keep.",
+    "scores": {
+     "str": 15,
+     "dex": 10,
+     "con": 13,
+     "int": 8,
+     "wis": 12,
+     "cha": 14
+    },
+    "saves": [
+     "wis",
+     "cha"
+    ],
+    "armor": [
+     "light-armor",
+     "medium-armor",
+     "heavy-armor",
+     "shields"
+    ],
+    "weapons": [
+     "simple-weapons",
+     "martial-weapons"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 2,
+     "from": [
+      "athletics",
+      "insight",
+      "intimidation",
+      "medicine",
+      "persuasion",
+      "religion"
+     ],
+     "best": [
+      "persuasion",
+      "athletics",
+      "insight"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A sword and a shield",
+      "items": [
+       "Chain Mail",
+       "Shield",
+       "Longsword",
+       [
+        "Javelin",
+        6
+       ],
+       "Amulet (holy symbol)",
+       "Priest's Pack"
+      ],
+      "style": "Defense",
+      "gold": 9
+     }
+    ],
+    "species": [
+     "Human",
+     "Dragonborn"
+    ],
+    "past": "Soldier",
+    "names": [
+     "Aldric",
+     "Rosalind",
+     "Gareth",
+     "Ysolde"
+    ],
+    "cantrips": [],
+    "spells": [
+     "Searing Smite",
+     "Heroism",
+     "Cure Wounds",
+     "Bless",
+     "Shield of Faith",
+     "Command",
+     "Aid",
+     "Lesser Restoration",
+     "Find Steed",
+     "Magic Weapon"
+    ]
+   },
+   "Ranger": {
+    "likes": "Survival",
+    "hard": 2,
+    "line": "A hunter with a bow who knows the wild and its animals.",
+    "scores": {
+     "str": 12,
+     "dex": 15,
+     "con": 13,
+     "int": 8,
+     "wis": 14,
+     "cha": 10
+    },
+    "saves": [
+     "str",
+     "dex"
+    ],
+    "armor": [
+     "light-armor",
+     "medium-armor",
+     "shields"
+    ],
+    "weapons": [
+     "simple-weapons",
+     "martial-weapons"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 3,
+     "from": [
+      "animal-handling",
+      "athletics",
+      "insight",
+      "investigation",
+      "nature",
+      "perception",
+      "stealth",
+      "survival"
+     ],
+     "best": [
+      "animal-handling",
+      "perception",
+      "stealth",
+      "survival"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A bow and two blades",
+      "items": [
+       "Studded Leather Armor",
+       "Longbow",
+       "Arrows (20)",
+       "Quiver",
+       "Scimitar",
+       "Shortsword",
+       "Sprig of Mistletoe",
+       "Explorer's Pack"
+      ],
+      "style": "Archery",
+      "gold": 7
+     }
+    ],
+    "species": [
+     "Elf",
+     "Human"
+    ],
+    "past": "Criminal",
+    "names": [
+     "Thorn",
+     "Faye",
+     "Rowan",
+     "Hollis"
+    ],
+    "cantrips": [],
+    "spells": [
+     "Cure Wounds",
+     "Ensnaring Strike",
+     "Hunter's Mark",
+     "Speak with Animals",
+     "Animal Friendship",
+     "Longstrider",
+     "Goodberry",
+     "Pass without Trace",
+     "Spike Growth",
+     "Lesser Restoration"
+    ]
+   },
+   "Rogue": {
+    "likes": "Stealth",
+    "hard": 1,
+    "line": "Sneaks, picks locks, and strikes where it hurts.",
+    "scores": {
+     "str": 12,
+     "dex": 15,
+     "con": 13,
+     "int": 14,
+     "wis": 10,
+     "cha": 8
+    },
+    "saves": [
+     "dex",
+     "int"
+    ],
+    "armor": [
+     "light-armor"
+    ],
+    "weapons": [
+     "simple-weapons",
+     "rapier",
+     "scimitar",
+     "shortsword",
+     "whip",
+     "hand-crossbow"
+    ],
+    "tools": [
+     "thieves-tools"
+    ],
+    "skills": {
+     "n": 4,
+     "from": [
+      "acrobatics",
+      "athletics",
+      "deception",
+      "insight",
+      "intimidation",
+      "investigation",
+      "perception",
+      "persuasion",
+      "sleight-of-hand",
+      "stealth"
+     ],
+     "best": [
+      "stealth",
+      "perception",
+      "acrobatics",
+      "investigation",
+      "sleight-of-hand"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A short sword and a bow",
+      "items": [
+       "Leather Armor",
+       "Shortsword",
+       "Shortbow",
+       "Arrows (20)",
+       "Quiver",
+       [
+        "Dagger",
+        2
+       ],
+       "Thieves' Tools",
+       "Burglar's Pack"
+      ],
+      "gold": 8
+     }
+    ],
+    "species": [
+     "Halfling",
+     "Elf"
+    ],
+    "past": "Criminal",
+    "names": [
+     "Wren",
+     "Silas",
+     "Nettle",
+     "Fenn"
+    ],
+    "expertise": [
+     "stealth",
+     "perception"
+    ]
+   },
+   "Sorcerer": {
+    "likes": "Power",
+    "hard": 3,
+    "line": "Magic in the blood: big spells, and no books.",
+    "scores": {
+     "str": 10,
+     "dex": 13,
+     "con": 14,
+     "int": 8,
+     "wis": 12,
+     "cha": 15
+    },
+    "saves": [
+     "con",
+     "cha"
+    ],
+    "armor": [],
+    "weapons": [
+     "simple-weapons"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 2,
+     "from": [
+      "arcana",
+      "deception",
+      "insight",
+      "intimidation",
+      "persuasion",
+      "religion"
+     ],
+     "best": [
+      "arcana",
+      "persuasion"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A spear and daggers",
+      "items": [
+       "Spear",
+       [
+        "Dagger",
+        2
+       ],
+       "Crystal (arcane focus)",
+       "Dungeoneer's Pack"
+      ],
+      "gold": 28
+     }
+    ],
+    "species": [
+     "Dragonborn",
+     "Tiefling"
+    ],
+    "past": "Acolyte",
+    "names": [
+     "Ember",
+     "Cassian",
+     "Isolde",
+     "Quill"
+    ],
+    "cantrips": [
+     "Fire Bolt",
+     "Sorcerous Burst",
+     "Prestidigitation",
+     "Light",
+     "Shocking Grasp",
+     "Ray of Frost",
+     "Mage Hand"
+    ],
+    "spells": [
+     "Burning Hands",
+     "Magic Missile",
+     "Shield",
+     "Detect Magic",
+     "Mage Armor",
+     "Scorching Ray",
+     "Misty Step",
+     "Mirror Image",
+     "Fireball",
+     "Haste",
+     "Fly"
+    ]
+   },
+   "Warlock": {
+    "likes": "Occult lore",
+    "hard": 3,
+    "line": "Made a deal with something strange, and got magic for it.",
+    "scores": {
+     "str": 8,
+     "dex": 14,
+     "con": 13,
+     "int": 12,
+     "wis": 10,
+     "cha": 15
+    },
+    "saves": [
+     "wis",
+     "cha"
+    ],
+    "armor": [
+     "light-armor"
+    ],
+    "weapons": [
+     "simple-weapons"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 2,
+     "from": [
+      "arcana",
+      "deception",
+      "history",
+      "intimidation",
+      "investigation",
+      "nature",
+      "religion"
+     ],
+     "best": [
+      "arcana",
+      "deception"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A sickle and daggers",
+      "items": [
+       "Leather Armor",
+       "Sickle",
+       [
+        "Dagger",
+        2
+       ],
+       "Orb (arcane focus)",
+       "Book",
+       "Scholar's Pack"
+      ],
+      "gold": 15
+     }
+    ],
+    "species": [
+     "Tiefling",
+     "Human"
+    ],
+    "past": "Acolyte",
+    "names": [
+     "Vesper",
+     "Morrow",
+     "Lilith",
+     "Ash"
+    ],
+    "cantrips": [
+     "Eldritch Blast",
+     "Prestidigitation",
+     "Mage Hand",
+     "Chill Touch"
+    ],
+    "spells": [
+     "Hex",
+     "Hellish Rebuke",
+     "Charm Person",
+     "Misty Step",
+     "Hold Person",
+     "Darkness",
+     "Invisibility",
+     "Counterspell",
+     "Hypnotic Pattern",
+     "Fly"
+    ]
+   },
+   "Wizard": {
+    "likes": "Spellbooks",
+    "hard": 2,
+    "line": "Learns spells from books: the most kinds of magic, and the least armor.",
+    "scores": {
+     "str": 8,
+     "dex": 12,
+     "con": 13,
+     "int": 15,
+     "wis": 14,
+     "cha": 10
+    },
+    "saves": [
+     "int",
+     "wis"
+    ],
+    "armor": [],
+    "weapons": [
+     "simple-weapons"
+    ],
+    "tools": [],
+    "skills": {
+     "n": 2,
+     "from": [
+      "arcana",
+      "history",
+      "insight",
+      "investigation",
+      "medicine",
+      "nature",
+      "religion"
+     ],
+     "best": [
+      "arcana",
+      "investigation"
+     ]
+    },
+    "kits": [
+     {
+      "name": "A staff and a spellbook",
+      "items": [
+       [
+        "Dagger",
+        2
+       ],
+       "Quarterstaff",
+       "Robes",
+       "Spellbook",
+       "Scholar's Pack"
+      ],
+      "gold": 5
+     }
+    ],
+    "species": [
+     "Gnome",
+     "Elf"
+    ],
+    "past": "Sage",
+    "names": [
+     "Aldous",
+     "Mirren",
+     "Percival",
+     "Odette"
+    ],
+    "cantrips": [
+     "Fire Bolt",
+     "Mage Hand",
+     "Light",
+     "Ray of Frost",
+     "Prestidigitation"
+    ],
+    "spells": [
+     "Magic Missile",
+     "Mage Armor",
+     "Shield",
+     "Sleep",
+     "Detect Magic",
+     "Feather Fall",
+     "Thunderwave",
+     "Burning Hands",
+     "Misty Step",
+     "Scorching Ray",
+     "Invisibility",
+     "Web",
+     "Shatter",
+     "Fireball",
+     "Counterspell",
+     "Fly",
+     "Haste"
+    ]
+   }
+  },
+  "invocations": {
+   "Eldritch Mind": "You have Advantage on Constitution saving throws that you make to maintain Concentration.",
+   "Agonizing Blast": "Prerequisite: Level 2+ Warlock, a Warlock Cantrip That Deals Damage Choose one of your known Warlock cantrips that deals damage. You can add your Charisma modifier to that spell’s damage rolls. Repeatable. You can gain this invocation more than once. Each time you do so, choose a different eligible cantrip.",
+   "Devil's Sight": "Prerequisite: Level 2+ Warlock You can see normally in Dim Light and Darkness— both magical and nonmagical—within 120 feet of yourself.",
+   "Armor of Shadows": "You can cast Mage Armor on yourself without expending a spell slot."
+  },
+  "metamagic": {
+   "Quickened Spell": "When you cast a spell that has a casting time of an action, you can spend 2 Sorcery Points to change the casting time to a Bonus Action for this casting. You can’t modify a spell in this way if you’ve already cast a level 1+ spell on the current turn, nor can you cast a level 1+ spell on this turn after modifying a spell in this way.",
+   "Empowered Spell": "Cost: 1 Sorcery Point When you roll damage for a spell, you can spend 1 Sorcery Point to reroll a number of the damage dice up to your Charisma modifier (minimum of one), and you must use the new rolls. You can use Empowered Spell even if you’ve already used a different Metamagic option during the casting of the spell."
+  },
+  "sub_spells": {
+   "Life Domain": {
+    "class": "Cleric",
+    "at": {
+     "3": [
+      "Aid",
+      "Bless",
+      "Cure Wounds",
+      "Lesser Restoration"
+     ],
+     "5": [
+      "Mass Healing Word",
+      "Revivify"
+     ],
+     "7": [
+      "Aura of Life",
+      "Death Ward"
+     ],
+     "9": [
+      "Greater Restoration",
+      "Mass Cure Wounds"
+     ]
+    }
+   },
+   "Oath of Devotion": {
+    "class": "Paladin",
+    "at": {
+     "3": [
+      "Protection from Evil and Good",
+      "Shield of Faith"
+     ],
+     "5": [
+      "Aid",
+      "Zone of Truth"
+     ],
+     "9": [
+      "Beacon of Hope",
+      "Dispel Magic"
+     ],
+     "13": [
+      "Freedom of Movement",
+      "Guardian of Faith"
+     ],
+     "17": [
+      "Commune",
+      "Flame Strike"
+     ]
+    }
+   },
+   "Fiend Patron": {
+    "class": "Warlock",
+    "at": {
+     "3": [
+      "Burning Hands",
+      "Command",
+      "Scorching Ray",
+      "Suggestion"
+     ],
+     "5": [
+      "Fireball",
+      "Stinking Cloud"
+     ],
+     "7": [
+      "Fire Shield",
+      "Wall of Fire"
+     ],
+     "9": [
+      "Geas",
+      "Insect Plague"
+     ]
+    }
+   },
+   "Draconic Sorcery": {
+    "class": "Sorcerer",
+    "at": {
+     "3": [
+      "Alter Self",
+      "Chromatic Orb",
+      "Command",
+      "Dragon's Breath"
+     ],
+     "5": [
+      "Fear",
+      "Fly"
+     ],
+     "7": [
+      "Arcane Eye",
+      "Charm Monster"
+     ],
+     "9": [
+      "Legend Lore",
+      "Summon Dragon"
+     ]
+    }
+   },
+   "Circle of the Land": {
+    "class": "Druid",
+    "at": {
+     "3": [
+      "Misty Step",
+      "Shocking Grasp",
+      "Sleep"
+     ],
+     "5": [
+      "Lightning Bolt"
+     ],
+     "7": [
+      "Freedom of Movement"
+     ],
+     "9": [
+      "Tree Stride"
+     ]
+    }
+   }
+  }
+ }
+}

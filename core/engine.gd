@@ -66,7 +66,8 @@ class Ctx:
 		return abilities[a].mod if abilities.has(a) else 0
 
 	func mval(m: Dictionary) -> float:
-		return U.num(m.get("value")) + (am(m.get("ability")) if m.get("ability") != null else 0)
+		# prof: the proficiency bonus, whatever it is by now (2024's Alert, core/maker.gd).
+		return U.num(m.get("value")) + (am(m.get("ability")) if m.get("ability") != null else 0) + (pb if U.truthy(m.get("prof")) else 0)
 
 	func src(m: Dictionary) -> String:
 		return str(m.get("from") if m.get("from") != null else m.get("source"))

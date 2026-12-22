@@ -358,6 +358,10 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 	for b in choice.get("fills", []):
 		if b is Dictionary:
 			_fill_into(rec, b)
+	# A character made in the app (core/maker.gd): what the level's features add as numbers and uses, and
+	# its species' spells. D&D Beyond's characters get theirs from D&D Beyond.
+	if ch.get("made") is Dictionary:
+		load("res://core/maker.gd").grow(ch, rec)
 	# With this level's scores in: an ASI's +2 CON gives one more a level, all levels (both years;
 	# Duet's six-area check, 2026-12-17: a hand-set maximum missed it, and the toast said less).
 	rec["hp_add"] = int(max_after(ch, ci, int(choice.get("die", 0)), rec.mods)[2])
@@ -527,6 +531,8 @@ static func undo(ch: Dictionary, ci: int) -> bool:
 		var before: Dictionary = r.slots_before
 		_set_slots(ch, before)
 	ch["levelUps"] = U.ag(ch, "levelUps").filter(func(x): return str(x.get("id", "")) != id)
+	if ch.get("made") is Dictionary:
+		load("res://core/maker.gd").shrink(ch)
 	if asked(ch) >= int(r.get("total", 0)):
 		ch.identity["levelAsked"] = int(r.get("total", 1)) - 1
 	# Hurt no more than the new maximum allows.

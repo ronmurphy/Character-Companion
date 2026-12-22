@@ -47,6 +47,7 @@ Each file is named once, under what it is mostly for. Each line comes from the f
 - `core/edition.gd`: the rules a character plays by, 2014 or 2024; everything that differs between them asks here.
 - `core/effects.gd`: "if this is on, then that changes": toggles like Rage, and passives that fire by themselves.
 - `core/checks.gd`: skill checks from `data/checks.json`, rolled for a player from their sheet or a monster from its stat block.
+- `core/maker.gd`: our own character creator, without a screen: a class and a species in, a whole character out (either year, any level).
 - `core/level_up.gd`: levelling up by the character's own rules: the level, hit points, an ability score improvement or a feat.
 - `core/util.gd`: helpers (JS-like truthiness, number formatting, slug/title).
 - `ui/sheet.gd` (6,077 lines): the table-first sheet: what a player uses every turn on the first screen, the rest in tabs; breakdowns, rest, theme picker, quick rolls.
@@ -186,12 +187,13 @@ Each file is named once, under what it is mostly for. Each line comes from the f
 - `data/checks.json`: the skill checks (`core/checks.gd`).
 - `data/in_app.json`: what the app does when a spell is used (`core/in_app.gd`).
 - `data/loot_drops.json`: the random drops for the loot claim.
-- `data/srd_spells.json`, `srd_magic_items.json`, `srd_classes.json`, `srd_monsters.json`, `srd_monsters_2024.json`: the free rules (SRD 5.1 and 5.2), built by the scripts in `tools/`.
+- `data/srd_spells.json`, `srd_magic_items.json`, `srd_classes.json`, `srd_origins.json`, `srd_monsters.json`, `srd_monsters_2024.json`: the free rules (SRD 5.1 and 5.2), built by the scripts in `tools/`.
 - `art/`: the pictures (`monsters/`, `items/`, `familiars/`, `wizard.png`); how they were made is in `docs/token-art/` and `docs/item-art/`. `docs/3d-view.md` is the brief for a 3D view of the map.
 - `fonts/`: SIL OFL fonts (Google Fonts, Noto Sans Runic) and the icon font. `sounds/`: the sound effects.
 - `samples/sample.dndv.json`: the owner's sample character, on their computer only: it is never in the repo, so a public build has no "Try the sample".
 
 **Tools** (`tools/`, not in the builds)
+- `srd_origins.py`: builds `data/srd_origins.json` (species, backgrounds and each class's start, for `core/maker.gd`) from the free rules' own text, and stops at anything that doesn't match it (`--check`).
 - `srd_spells.py`, `srd_magic_items.py`, `srd_monsters.py`, `srd_classes.py`: build the `data/srd_*.json` files from the free rules (they fetch from the internet).
 - `gen_pdf_metrics.py`, `make_icons.py`: write `core/pdf_metrics.gd`, and the icon font with `ui/icons.gd`.
 - `pdf_to_dndv.gd`: a D&D Beyond sheet PDF → a character file the app opens (needs `pdftotext`).

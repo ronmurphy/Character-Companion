@@ -1,0 +1,826 @@
+# Our own character creator, without a screen: choices in, a whole character out (the user, 2026-12-21:
+# "we definetly need the char creator in … several don't want to pay for dnd beyond"). The screen is
+# ui/make_quick.gd (the user's pick, A with C's help: mockups/shots/app/creator-quick-options.jpg).
+#
+# choices: {year, class, species, name, level, …}: whatever isn't there is picked for the player
+# (`fill`: "i want to pick my race and class, i don't care about anything else"), so a change of one
+# line is a change of one choice and `make` again. The character is the app's own format, as an import
+# makes it (core/import_pdf.gd `convert`), and keeps its choices in `made`.
+#
+# The rules are the free ones: data/srd_origins.json (tools/srd_origins.py) for species, backgrounds and
+# each class's start, data/srd_classes.json for the levels. 2014's free rules don't say how to make
+# ability scores, so both years use 2024's (SRD 5.2: the standard array, and where each class puts it).
+#
+# The engine reads bonuses from `modifiers` only, so everything a species, class or feat gives as a
+# number is written there (`_feature_mods`), and what's counted goes to `resources` (`_uses`). A later
+# level-up does the same through `grow` (core/level_up.gd apply).
+extends RefCounted
+
+const U := preload("res://core/util.gd")
+const Rules := preload("res://core/engine.gd")
+const LevelUp := preload("res://core/level_up.gd")
+const Rewards := preload("res://core/rewards.gd")
+const Items := preload("res://core/srd_items.gd")
+const SpellList := preload("res://core/spell_list.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
+const Play := preload("res://core/play.gd")
+const FillIn := preload("res://core/fill_in.gd")
+
+const ABILS := ["str", "dex", "con", "int", "wis", "cha"]
+const FILE := "res://data/srd_origins.json"
+# Skills most useful at a table, for a pick no class or species speaks for.
+const GOOD_SKILLS := ["perception", "stealth", "insight", "persuasion", "athletics", "investigation", "survival", "acrobatics", "arcana", "medicine",
+	"deception", "nature", "history", "religion", "intimidation", "animal-handling", "sleight-of-hand", "performance"]
+const LANGUAGES := {"2014": ["elvish", "dwarvish", "goblin", "giant", "halfling", "gnomish", "orc"],
+	"2024": ["elvish", "dwarvish", "goblin", "giant", "halfling", "gnomish", "orc", "draconic", "common-sign-language"]}
+const OWN_TONGUE := {"Dwarf": "dwarvish", "Elf": "elvish", "Gnome": "gnomish", "Goliath": "giant", "Halfling": "halfling", "Orc": "orc", "Dragonborn": "draconic"}
+
+static var _data := {}
+
+static func data(year: String) -> Dictionary:
+	if _data.is_empty():
+		var d = JSON.parse_string(FileAccess.get_file_as_string(FILE))
+		_data = d if d is Dictionary else {"2014": {}, "2024": {}}
+	return _data.get("2024" if year == "2024" else "2014", {})
+
+static func classes(year: String) -> Dictionary:
+	return data(year).get("classes", {})
+
+static func species(year: String) -> Array:
+	return data(year).get("species", [])
+
+static func backgrounds(year: String) -> Array:
+	return data(year).get("backgrounds", [])
+
+static func _named(list: Array, name: String) -> Dictionary:
+	for x in list:
+		if str(x.name).to_lower() == name.strip_edges().to_lower():
+			return x
+	return {}
+
+static func species_of(c: Dictionary) -> Dictionary:
+	return _named(species(str(c.year)), str(c.get("species", "")))
+
+static func background_of(c: Dictionary) -> Dictionary:
+	return _named(backgrounds(str(c.year)), str(c.get("background", "")))
+
+static func lineage_of(c: Dictionary) -> Dictionary:
+	return _named(U.dg(species_of(c), "pick").get("lineage", []), str(c.get("lineage", "")))
+
+static func kit_of(c: Dictionary) -> Dictionary:
+	var kits: Array = classes(str(c.year)).get(str(c["class"]), {}).get("kits", [])
+	return kits[clampi(int(c.get("kit", 0)), 0, kits.size() - 1)] if kits.size() else {}
+
+# ---------- the choices ----------
+
+# Every choice made: the player's kept where the rules allow it, the rest picked for them.
+static func fill(choices: Dictionary) -> Dictionary:
+	var c := choices.duplicate(true)
+	c["year"] = "2024" if str(c.get("year", "")) == "2024" else "2014"
+	var y: String = c.year
+	if not classes(y).has(str(c.get("class", ""))):
+		c["class"] = "Fighter"
+	var cl: Dictionary = classes(y)[c["class"]]
+	if species_of(c).is_empty():
+		c["species"] = cl.species[0]
+	var sp := species_of(c)
+	c["species"] = sp.name
+	if background_of(c).is_empty():
+		c["background"] = cl.past
+	var bg := background_of(c)
+	if str(c.get("name", "")).strip_edges() == "":
+		c["name"] = cl.names[0]
+	c["level"] = clampi(int(U.num(c.get("level", 1))), 1, 20)
+	var pick := U.dg(sp, "pick")
+	if pick.has("lineage"):
+		if lineage_of(c).is_empty():
+			c["lineage"] = pick.lineage[0].name
+	else:
+		c.erase("lineage")
+	if pick.has("dragon"):
+		if not pick.dragon.has(str(c.get("dragon", ""))):
+			c["dragon"] = "Red"
+	else:
+		c.erase("dragon")
+	var sizes: Array = sp.size if sp.size is Array else [sp.size]
+	if not str(c.get("size", "")) in sizes:
+		c["size"] = sizes[0]
+	# The scores before anything is added.
+	var base := U.dg(c, "scores")
+	if not ABILS.all(func(a): return int(U.num(base.get(a))) >= 3 and int(U.num(base.get(a))) <= 18):
+		base = cl.scores.duplicate()
+	c["scores"] = {}
+	for a in ABILS:
+		c.scores[a] = int(U.num(base[a]))
+	c["up"] = _ups(c, cl, sp, bg)
+	# Skills: the background's and the species' own first, then the class's, then any that are free.
+	var fixed := fixed_skills(c)
+	var want: Array = U.ag(c, "skills").filter(func(s): return not s in fixed)
+	c["skills"] = _pick_skills(cl.skills.from, int(cl.skills.n), want, cl.skills.best, fixed)
+	var had: Array = fixed + c.skills
+	c["free_skills"] = []
+	var free := int(pick.get("skill", 0)) + (3 if str(_feat(c)) == "Skilled" else 0)
+	if free > 0:
+		var from: Array = pick.skill_from if pick.has("skill_from") else GOOD_SKILLS
+		c.free_skills = _pick_skills(from, int(pick.get("skill", 0)), U.ag(choices, "free_skills"), cl.skills.best, had)
+		if str(_feat(c)) == "Skilled":
+			c.free_skills += _pick_skills(GOOD_SKILLS, 3, U.ag(choices, "free_skills"), cl.skills.best, had + c.free_skills)
+	c["languages"] = _languages(c, sp, bg)
+	c["kit"] = clampi(int(U.num(c.get("kit", 0))), 0, cl.kits.size() - 1)
+	if not str(c.get("style", "")) in styles(y):
+		c["style"] = str(kit_of(c).get("style", "Defense"))
+	return c
+
+# The skills the background and the species give by themselves.
+static func fixed_skills(c: Dictionary) -> Array:
+	var out: Array = background_of(c).get("skills", []).duplicate()
+	for m in species_of(c).get("mods", []):
+		if m.type == "proficiency" and Rules.SKILLS.any(func(s): return s[0] == m.subType) and not m.subType in out:
+			out.append(m.subType)
+	return out
+
+static func _pick_skills(from: Array, n: int, want: Array, best: Array, had: Array) -> Array:
+	var out := []
+	for list in [want, best, GOOD_SKILLS, from]:
+		for s in list:
+			if out.size() < n and s in from and not s in had and not s in out:
+				out.append(s)
+	return out
+
+static func _languages(c: Dictionary, sp: Dictionary, bg: Dictionary) -> Array:
+	var y: String = c.year
+	var out: Array = sp.get("languages", ["common"]).duplicate()
+	var n := out.size() + int(U.dg(sp, "pick").get("language", 0)) + int(bg.get("languages", 0))
+	if y == "2024":  # SRD 5.2: Common and two more, whatever the species
+		n = 3
+	var own := str(OWN_TONGUE.get(sp.name, ""))
+	for list in [U.ag(c, "languages"), [own], LANGUAGES[y]]:
+		for l in list:
+			if out.size() < n and str(l) != "" and not l in out:
+				out.append(l)
+	return out
+
+# The feat a 2024 background or a human brings: its name, without "(Cleric)".
+static func _feat(c: Dictionary) -> String:
+	if c.year == "2024" and U.dg(species_of(c), "pick").has("feat"):
+		return str(c.get("feat", "Skilled")) if str(c.get("feat", "")) in ["Alert", "Savage Attacker", "Skilled"] else "Skilled"
+	return ""
+
+# What's added to the scores, {ability: n}: 2014 the species' (a half-elf's two picked), 2024 the
+# background's (+2 and +1, or +1 to all three), where they do this class the most good.
+static func _ups(c: Dictionary, cl: Dictionary, sp: Dictionary, bg: Dictionary) -> Dictionary:
+	var fixed := {}
+	var ways := []
+	if c.year == "2024":
+		var ab: Array = bg.abilities
+		for a in ab:
+			for b in ab:
+				if a != b:
+					ways.append({a: 2, b: 1})
+		ways.append({ab[0]: 1, ab[1]: 1, ab[2]: 1})
+	else:
+		for a in sp.get("up", {}):
+			fixed[a] = int(sp.up[a])
+		var n := int(U.dg(sp, "pick").get("up", 0))
+		if n == 0:
+			return fixed
+		var free := ABILS.filter(func(a): return not fixed.has(a))
+		for i in free.size():
+			for j in range(i + 1, free.size()):
+				ways.append({free[i]: 1, free[j]: 1})
+	var mine := U.dg(c, "up")
+	for w in ways:  # the player's own pick, when it's one of the ways
+		var all := fixed.duplicate()
+		all.merge(w)
+		if all.size() == mine.size() and all.keys().all(func(a): return int(U.num(mine.get(a))) == all[a]):
+			return all
+	var order := by_use(cl)
+	var best := {}
+	var top := -1.0
+	for w in ways:
+		var v := 0.0
+		for i in 6:
+			var sc: int = int(c.scores[order[i]]) + int(fixed.get(order[i], 0)) + int(w.get(order[i], 0))
+			v += [20.0, 8.0, 6.0, 2.0, 1.5, 1.0][i] * floori((sc - 10) / 2.0) + (0.5 if i == 0 else 0.1) * sc
+		if v > top:
+			top = v
+			best = w
+	fixed.merge(best)
+	return fixed
+
+# The abilities by how much this class uses them (its own order in the standard array).
+static func by_use(cl: Dictionary) -> Array:
+	var out := ABILS.duplicate()
+	out.sort_custom(func(a, b): return int(cl.scores[a]) > int(cl.scores[b]))
+	return out
+
+static func styles(year: String) -> Dictionary:
+	if year != "2024":
+		return data(year).get("styles", {})
+	var out := {}
+	for f in LevelUp.data("2024").get("feats", []):
+		if str(f.get("type", "")) == "fighting-style":
+			out["Two-Weapon Fighting" if str(f.name) == "Two Weapon Fighting" else str(f.name)] = str(f.text)
+	return out
+
+# ---------- the character ----------
+
+static func _mod(m: Dictionary, from: String) -> Dictionary:
+	var out := {"source": from, "from": from, "type": m.type, "subType": m.subType, "value": m.get("value"), "ability": m.get("ability"), "dice": null,
+		"restriction": m.get("restriction"), "requiresAttunement": false}
+	if m.get("prof", false):
+		out["prof"] = true
+	return out
+
+static func _give(ch: Dictionary, type: String, subs: Array, from: String) -> void:
+	for s in subs:
+		if not ch.modifiers.any(func(m): return m.type == type and m.subType == s):
+			ch.modifiers.append(_mod({"type": type, "subType": s}, from))
+
+static func _feature(ch: Dictionary, name: String, source: String, kind: String, text: String, extra := {}) -> void:
+	var f := {"name": name, "source": source, "kind": kind, "description": text}
+	f.merge(extra)
+	ch.features.append(f)
+
+static func _resource(ch: Dictionary, r: Dictionary, source: String, text := "") -> void:
+	var x := {"name": str(r.name), "max": int(r.get("max", 1)), "used": 0, "reset": str(r.reset), "source": source, "description": text}
+	for k in ["maxFrom", "activation"]:
+		if str(r.get(k, "")) != "":
+			x[k] = r[k]
+	ch.resources.append(x)
+
+static func make(choices: Dictionary) -> Dictionary:
+	var c := fill(choices)
+	var y: String = c.year
+	var cn: String = c["class"]
+	var cl: Dictionary = classes(y)[cn]
+	var sp := species_of(c)
+	var bg := background_of(c)
+	var srd: Dictionary = LevelUp.data(y).classes[cn]
+	var sname := str(c.lineage) if c.has("lineage") and sp.name in ["Elf", "Gnome"] else str(sp.get("full", sp.name))
+	if sp.name == "Tiefling" and c.has("lineage"):
+		sname = "%s Tiefling" % c.lineage
+	var id := str(choices.get("id", ""))
+	if id == "":
+		id = "made-%s-%d" % [U.slug(c.name), randi() % 1000000]
+	var ch := {"format": "dndv-character", "version": 1, "id": id,
+		"meta": {"source": "made", "sourceId": null, "importedAt": Time.get_datetime_string_from_system(true) + "Z", "rules": y, "rulesSet": true, "warnings": []},
+		"identity": {"name": str(c.name).strip_edges(), "player": null, "species": sname, "background": bg.name, "alignment": null, "size": c.size, "xp": 0,
+			"faith": null, "age": null, "gender": null, "height": null, "weight": null, "hair": null, "eyes": null, "skin": null, "avatarUrl": null},
+		"classes": [{"name": cn, "subclass": null, "level": 1, "hitDie": int(srd.die), "hitDiceUsed": 0, "starting": true, "spellcasting": null}],
+		"abilities": {}, "modifiers": [], "hp": {"base": int(srd.die), "bonus": 0, "override": null},
+		"speeds": {"walk": int(sp.speed), "fly": 0, "swim": 0, "climb": 0, "burrow": 0}, "items": [], "currency": {"cp": 0, "sp": 0, "ep": 0, "gp": 0, "pp": 0},
+		"gearRules": {"encumbrance": "standard", "coinWeight": true}, "spells": [], "spellSlots": {"pact": null, "standard": []}, "features": [], "resources": [],
+		"text": {}, "state": {"damage": 0, "tempHp": 0, "inspiration": false, "deathSaves": {"success": 0, "fail": 0}, "conditions": []}}
+	for a in ABILS:
+		ch.abilities[a] = {"base": int(c.scores[a]), "bonus": 0, "override": null}
+	for a in c.up:
+		if int(c.up[a]) > 0:
+			ch.modifiers.append(_mod({"type": "bonus", "subType": Rules.FULL[a] + "-score", "value": int(c.up[a])}, str(bg.name) if y == "2024" else sname))
+	# The class's start.
+	_give(ch, "proficiency", cl.saves.map(func(a): return Rules.FULL[a] + "-saving-throws"), cn)
+	_give(ch, "proficiency", cl.armor + cl.weapons + cl.tools, cn)
+	_give(ch, "proficiency", bg.skills + ([bg.tool] if bg.has("tool") else []), str(bg.name))
+	_species(ch, c, sp, sname)
+	_give(ch, "proficiency", c.skills, cn)
+	_give(ch, "proficiency", c.free_skills, sname)
+	_give(ch, "language", c.languages, sname)
+	for f in srd.levels[1].features:
+		if not LevelUp.is_placeholder(str(f.name), cn):
+			_feature(ch, str(f.name), "%s 1" % cn, "class", str(f.get("text", "")), {"level": 1})
+	for k in srd.get("subclasses", {}):  # 2014's clerics, sorcerers and warlocks choose at level 1
+		if srd.subclasses[k].has("1"):
+			ch.classes[0].subclass = str(k)
+			for f in srd.subclasses[k]["1"]:
+				_feature(ch, str(f.name), "%s 1" % k, "class", str(f.get("text", "")), {"level": 1})
+	if bg.has("feature"):
+		_feature(ch, str(bg.feature.name), str(bg.name), "background", str(bg.feature.text))
+	# Gear, before the spells and levels (a level needs nothing of it, but the numbers do).
+	var gp := int(kit_of(c).get("gold", 0)) + int(bg.gold)
+	for it in kit_of(c)["items"] + bg.get("items", []):
+		_gear(ch, it, y)
+	_hands(ch)
+	ch.currency.gp = gp
+	ch["made"] = c
+	_grown(ch, {}, 1)
+	var feat := _feat(c)
+	for x in [[str(bg.get("feat", "")), str(bg.name)], [feat, sname]]:
+		if x[0] != "":
+			_origin_feat(ch, x[0], x[1], cl)
+	_first_spells(ch)
+	for lv in range(2, int(c.level) + 1):
+		_level(ch, c, cl)
+	ch.identity.xp = Rewards.XP_AT[int(c.level) - 1]
+	FillIn.regrow(ch)  # uses that follow an ability or the proficiency bonus: their number now
+	return ch
+
+static func _species(ch: Dictionary, c: Dictionary, sp: Dictionary, sname: String) -> void:
+	var pick := U.dg(sp, "pick")
+	var lin := lineage_of(c)
+	for m in sp.get("mods", []) + lin.get("mods", []):
+		ch.modifiers.append(_mod(m, str(m.get("trait", sname))))
+	for tr in sp.traits:
+		if tr.name in sp.get("hide", []) or int(U.dg(sp, "from_level").get(tr.name, 1)) > 1:
+			continue
+		_feature(ch, tr.name, sname, "species", tr.text)
+	if not lin.is_empty() and str(lin.get("text", "")) != "":
+		_feature(ch, lin.name, sname, "species", lin.text, {"activation": lin.activation} if lin.has("activation") else {})
+	if c.has("dragon"):
+		var d: Array = pick.dragon[c.dragon]
+		_feature(ch, "Draconic Ancestry: %s" % c.dragon, sname, "species", "%s damage. Breath: %s, %s save." % [str(d[0]).capitalize(), d[1], Rules.FULL[d[2]].capitalize()])
+		ch.modifiers.append(_mod({"type": "resistance", "subType": d[0]}, "Damage Resistance"))
+	if pick.has("tool"):
+		_give(ch, "proficiency", [pick.tool[0]], sname)
+	if pick.has("cantrip"):
+		var have := {}
+		for n in classes(c.year)[pick.cantrip].cantrips:
+			if have.is_empty() and not (c["class"] == pick.cantrip and n in classes(c.year)[pick.cantrip].cantrips.slice(0, 3)):
+				have = {"name": n}
+		_own_spell(ch, {"name": have.get("name", "Mage Hand"), "level": 1}, sname, str(sp.get("spell_ability", "int")))
+
+# What a character level brings by the species (its spells and uses at 1, 3 and 5) and by the class
+# (uses, bonuses, a caster's numbers). rec: a level-up's record (core/level_up.gd), or {} at the start.
+static func _grown(ch: Dictionary, rec: Dictionary, total: int) -> void:
+	var c: Dictionary = ch.made
+	var sp := species_of(c)
+	var sname := str(ch.identity.species)
+	var lin := lineage_of(c)
+	var ab := str(sp.get("spell_ability", ""))
+	if ab == "":
+		ab = _best_of(ch, ["int", "wis", "cha"])
+	for s in sp.get("spells", []) + lin.get("spells", []):
+		if int(s.level) == total:
+			_own_spell(ch, s, sname, ab, rec)
+	for r in sp.get("uses", []):
+		if int(r.get("level", 1)) == total:
+			var x: Dictionary = r.duplicate()
+			if r.get("lineage", false):
+				x.name = lin.name
+				x["activation"] = lin.get("activation", "")
+			var txt := ""
+			for tr in sp.traits:
+				if tr.name == r.name:
+					txt = tr.text
+			if r.get("lineage", false):
+				txt = str(lin.get("text", ""))
+			_put(ch, rec, "resources", x, sname, txt)
+	for n in U.dg(sp, "from_level"):
+		if int(sp.from_level[n]) == total:
+			for tr in sp.traits:
+				if tr.name == n:
+					_put(ch, rec, "features", {"name": n, "kind": "species"}, sname, tr.text)
+	var cls: Dictionary = ch.classes[0]
+	_class_grown(ch, rec, str(cls.name), int(cls.level))
+
+# Something new with a level: on the character, and in the level-up's record so − takes it back.
+static func _put(ch: Dictionary, rec: Dictionary, what: String, x: Dictionary, source: String, text := "") -> void:
+	var box := {"modifiers": [], "features": [], "resources": [], "spells": []}
+	match what:
+		"modifiers": box.modifiers.append(_mod(x, source))
+		"features": _feature(box, str(x.name), source, str(x.get("kind", "class")), text)
+		"resources": _resource(box, x, source, text)
+		"spells": box.spells.append(x)
+	var e: Dictionary = box[what][0]
+	if rec.is_empty():
+		ch[what].append(e)
+		return
+	e["levelUp"] = str(rec.id)
+	var k: String = {"modifiers": "mods", "features": "features", "resources": "new_res", "spells": "spells"}[what]
+	if not (rec.get(k) is Array):
+		rec[k] = []
+	rec[k].append(e)
+
+# A species' or feat's own spell: always ready, free once a long rest (or as often as the proficiency
+# bonus), with a slot too when the rules say so.
+static func _own_spell(ch: Dictionary, s: Dictionary, source: String, ability: String, rec := {}) -> void:
+	var e := SrdSpells.find(str(s.name), str(ch.meta.rules))
+	if e.is_empty():
+		return
+	var x := e.duplicate(true)
+	x.erase("classes")
+	x.erase("edition")
+	var lv := int(e.get("level", 0))
+	x.merge({"source": source, "ability": ability, "alwaysPrepared": true, "prepared": true, "usesSlot": bool(s.get("slots", false)) and lv > 0, "uses": null}, true)
+	if s.get("once", false) or s.get("prof", false):
+		x.uses = {"max": U.prof_bonus(Rewards.level_of(ch)) if s.get("prof", false) else 1, "used": 0, "reset": "long"}
+	if s.has("cast_at"):
+		x["castAt"] = int(s.cast_at)
+	_give_spell(ch, rec, x, source)
+
+static func _best_of(ch: Dictionary, of: Array) -> String:
+	var ab: Dictionary = Rules.compute(ch).abilities
+	var best: String = of[0]
+	for a in of:
+		if int(ab[a].score) > int(ab[best].score):
+			best = a
+	return best
+
+static func _origin_feat(ch: Dictionary, name: String, source: String, cl: Dictionary) -> void:
+	var y := str(ch.meta.rules)
+	var plain := name.get_slice(" (", 0)
+	for f in LevelUp.data(y).get("feats", []):
+		if str(f.name) == plain:
+			_feature(ch, name, source, "feat", str(f.text))
+	if plain == "Alert":
+		ch.modifiers.append(_mod({"type": "bonus", "subType": "initiative", "prof": true}, "Alert"))
+	if plain != "Magic Initiate":
+		return
+	var list := name.get_slice("(", 1).trim_suffix(")")
+	var ab := _best_of(ch, ["int", "wis", "cha"])
+	var mine := {}
+	if str(ch.classes[0].name) == list:  # its own class's first picks are taken by the class
+		for n in cl.cantrips.slice(0, 4) + cl.spells.slice(0, 6):
+			mine[n] = true
+	var from: Dictionary = classes(y)[list]
+	var n := 0
+	for s in from.cantrips + ["Mending", "Message", "Resistance"]:
+		if n < 2 and not mine.has(s) and not ch.spells.any(func(x): return x.name == s) and list in SrdSpells.find(s, y).get("classes", []):
+			_own_spell(ch, {"name": s, "level": 1}, name, ab)
+			n += 1
+	for s in from.spells:
+		if not mine.has(s) and int(SrdSpells.find(s, y).get("level", 0)) == 1:
+			_own_spell(ch, {"name": s, "once": true, "slots": true}, name, ab)
+			break
+
+# ---------- gear ----------
+
+static func _gear(ch: Dictionary, it, year: String) -> void:
+	var name := str(it[0]) if it is Array else str(it)
+	var e := Items.find(name, year)
+	if e.is_empty():
+		e = {"name": name, "weight": 0.0, "type": "Gear"}
+	e["quantity"] = int(it[1]) if it is Array else 1
+	for old in ch["items"]:  # the class's dagger and the background's: one row
+		if old.name == e.name:
+			old.quantity = int(old.quantity) + int(e.quantity)
+			return
+	e["equipped"] = e.get("weapon") is Dictionary or e.get("armor") is Dictionary
+	e.erase("line")
+	var nid := Play.add_item(ch, e)
+	ch["items"][-1]["id"] = "%s-%d" % [nid, ch["items"].size()]
+
+# A big weapon needs both hands: with a two-handed melee weapon first in the kit, the shield is put away;
+# else the shield stays up and the two-handed ones wait in the pack (ammunition weapons stay at hand).
+static func _hands(ch: Dictionary) -> void:
+	var first := {}
+	var shield := {}
+	for it in ch["items"]:
+		if it.get("weapon") is Dictionary and first.is_empty():
+			first = it
+		if it.get("armor") is Dictionary and it.armor.type == "shield":
+			shield = it
+	if not shield.is_empty() and not first.is_empty() and "Two-Handed" in first.weapon.properties:
+		shield.equipped = false
+
+# ---------- what the class gives by level ----------
+
+# The uses a class has at a level: [{name, max | maxFrom, reset, activation}] (the names the app knows:
+# core/bonus.gd, core/effects.gd, core/play.gd).
+static func class_uses(year: String, cn: String, lv: int) -> Array:
+	var y24 := year == "2024"
+	var row: Dictionary = LevelUp.data(year).classes[cn].levels[lv].get("extra", {})
+	var n := func(k: String, other := 0) -> int: return str(row.get(k, other)).to_int()
+	var out := []
+	match cn:
+		"Barbarian":
+			out.append({"name": "Rage", "max": n.call("Rages"), "reset": "long", "activation": "1 bonus action"})
+		"Bard":
+			out.append({"name": "Bardic Inspiration", "maxFrom": "cha", "reset": "short" if lv >= 5 else "long", "activation": "1 bonus action"})
+		"Cleric":
+			if lv >= 2:
+				out.append({"name": "Channel Divinity", "max": n.call("Channel Divinity uses"), "reset": "long" if y24 else "short", "activation": "1 action"})
+		"Druid":
+			if lv >= 2:
+				out.append({"name": "Wild Shape", "max": n.call("Wild Shape uses", 2), "reset": "long" if y24 else "short", "activation": "1 bonus action" if y24 else "1 action"})
+		"Fighter":
+			out.append({"name": "Second Wind", "max": n.call("Second Wind uses", 1), "reset": "long" if y24 else "short", "activation": "1 bonus action"})
+			if lv >= 2:
+				out.append({"name": "Action Surge", "max": n.call("Action Surge uses", 2 if lv >= 17 else 1), "reset": "short", "activation": "special"})
+			if lv >= 9:
+				out.append({"name": "Indomitable", "max": n.call("Indomitable uses", 3 if lv >= 17 else (2 if lv >= 13 else 1)), "reset": "long", "activation": "special"})
+		"Monk":
+			if lv >= 2:
+				out.append({"name": "Focus Points", "max": n.call("Focus points"), "reset": "short"} if y24 else {"name": "Ki Points", "max": n.call("Ki points"), "reset": "short"})
+			if y24 and lv >= 2:
+				out.append({"name": "Uncanny Metabolism", "max": 1, "reset": "long", "activation": "special"})
+		"Paladin":
+			out.append({"name": "Lay On Hands" if y24 else "Lay on Hands", "max": 5 * lv, "reset": "long", "activation": "1 bonus action" if y24 else "1 action"})
+			if not y24:
+				out.append({"name": "Divine Sense", "maxFrom": "cha", "plus": 1, "reset": "long", "activation": "1 action"})
+			if lv >= 3:
+				out.append({"name": "Channel Divinity", "max": n.call("Channel Divinity uses", 1), "reset": "long" if y24 else "short", "activation": "special"})
+		"Ranger":
+			if y24:
+				out.append({"name": "Favored Enemy", "max": n.call("Favored enemies"), "reset": "long", "activation": "1 bonus action"})
+		"Sorcerer":
+			if y24:
+				out.append({"name": "Innate Sorcery", "max": 2, "reset": "long", "activation": "1 bonus action"})
+			if lv >= 2:
+				out.append({"name": "Sorcery Points", "max": n.call("Sorcery points"), "reset": "long"})
+		"Warlock":
+			if y24 and lv >= 2:
+				out.append({"name": "Magical Cunning", "max": 1, "reset": "long", "activation": "1 minute"})
+		"Wizard":
+			out.append({"name": "Arcane Recovery", "max": 1, "reset": "long", "activation": "special"})
+	return out.filter(func(r): return r.has("maxFrom") or int(r.max) > 0)
+
+# The bonuses that come with class features at exactly this level: [{type, subType, …, from}].
+static func class_mods(year: String, cn: String, sub: String, lv: int) -> Array:
+	var y24 := year == "2024"
+	var out := []
+	var add := func(from: String, ty: String, st: String, more := {}):
+		var m := {"type": ty, "subType": st, "from": from}
+		m.merge(more)
+		out.append(m)
+	match "%s %d" % [cn, lv]:
+		"Barbarian 1": add.call("Unarmored Defense", "set", "unarmored-armor-class", {"value": 0, "ability": "con"})
+		"Barbarian 2": add.call("Danger Sense", "advantage", "dexterity-saving-throws", {"restriction": "(Danger Sense)" if y24 else "against effects you can see"})
+		"Barbarian 5": add.call("Fast Movement", "bonus", "speed", {"value": 10})
+		"Barbarian 7": add.call("Feral Instinct", "advantage", "initiative")
+		"Monk 1": add.call("Unarmored Defense", "set", "unarmored-armor-class", {"value": 0, "ability": "wis"})
+		"Monk 2": add.call("Unarmored Movement", "bonus", "speed", {"value": 10})
+		"Monk 6", "Monk 10", "Monk 14", "Monk 18": add.call("Unarmored Movement", "bonus", "speed", {"value": 5})
+		"Paladin 6": add.call("Aura of Protection", "bonus", "saving-throws", {"value": 0, "ability": "cha"})
+		"Ranger 6":
+			if y24:
+				add.call("Roving", "bonus", "speed", {"value": 10})
+				add.call("Roving", "set", "innate-speed-climbing", {"value": "walk"})
+				add.call("Roving", "set", "innate-speed-swimming", {"value": "walk"})
+		"Cleric 1":
+			if y24:  # Divine Order: Protector
+				for s in ["martial-weapons", "heavy-armor"]:
+					add.call("Protector", "proficiency", s)
+		"Druid 1":
+			if y24:  # Primal Order: Warden
+				for s in ["martial-weapons", "medium-armor"]:
+					add.call("Warden", "proficiency", s)
+		"Rogue 15":
+			for s in (["wisdom", "charisma"] if y24 else ["wisdom"]):
+				add.call("Slippery Mind", "proficiency", s + "-saving-throws")
+	if (cn == "Monk" and lv == 14):
+		for a in ABILS:
+			add.call("Disciplined Survivor" if y24 else "Diamond Soul", "proficiency", Rules.FULL[a] + "-saving-throws")
+	if cn == "Bard" and lv == 2:
+		add.call("Jack of All Trades", "half-proficiency", "ability-checks")
+	if sub == "Life" and lv == 1:
+		add.call("Bonus Proficiency", "proficiency", "heavy-armor")
+	if (sub == "Draconic" and lv == 1) or (sub == "Draconic Sorcery" and lv == 3):
+		add.call("Draconic Resilience", "bonus", "hit-points-per-level", {"value": 1})
+		add.call("Draconic Resilience", "set", "unarmored-armor-class", {"value": 0, "ability": "cha"} if y24 else {"value": 3})
+	if sub == "Champion" and lv == 3 and y24:
+		add.call("Remarkable Athlete", "advantage", "initiative")
+		add.call("Remarkable Athlete", "advantage", "athletics")
+	return out
+
+# How many skills a class doubles at exactly this level (Expertise).
+static func expertise_at(year: String, cn: String, lv: int) -> int:
+	if cn == "Rogue":
+		return 2 if lv in [1, 6] else 0
+	if cn == "Bard":
+		return 2 if lv in ([2, 9] if year == "2024" else [3, 10]) else 0
+	if cn == "Ranger" and year == "2024":
+		return 1 if lv == 2 else (2 if lv == 9 else 0)
+	return 1 if cn == "Wizard" and year == "2024" and lv == 2 else 0
+
+static func _class_grown(ch: Dictionary, rec: Dictionary, cn: String, lv: int) -> void:
+	var y := str(ch.meta.rules)
+	var c: Dictionary = ch.made
+	var cl: Dictionary = classes(y)[cn]
+	var sub := str(ch.classes[0].subclass) if ch.classes[0].subclass != null else ""
+	if str(rec.get("sub_set", "")) != "":
+		sub = str(rec.sub_set)
+	for m in class_mods(y, cn, sub, lv):
+		_put(ch, rec, "modifiers", m, str(m.from))
+	# Uses: new ones; a bigger number of one that's there goes in the record's `res` (from → to).
+	for r in class_uses(y, cn, lv):
+		var x: Dictionary = r.duplicate()
+		if r.get("plus", 0) > 0:  # Divine Sense: 1 + CHA
+			x.erase("maxFrom")
+			x["max"] = 1 + maxi(0, int(Rules.compute(ch).abilities[r.maxFrom].mod))
+		var old = null
+		for e in ch.resources:
+			if e.name == x.name:
+				old = e
+		if old == null:
+			var txt := ""
+			for f in ch.features + rec.get("features", []):
+				if str(f.name).begins_with(str(x.name)):
+					txt = str(f.description)
+			_put(ch, rec, "resources", x, cn, txt)
+		else:
+			if x.has("max") and int(U.num(old.max)) != int(x.max) and not U.ag(rec, "res").any(func(e): return e.name == old.name):
+				if not (rec.get("res") is Array):
+					rec["res"] = []
+				rec.res.append({"name": old.name, "from": int(U.num(old.max)), "to": int(x.max)})
+			if str(old.reset) != str(x.reset):
+				old.reset = x.reset  # Font of Inspiration: back on a short rest too
+	# Choices inside the features.
+	var n := expertise_at(y, cn, lv)
+	if n > 0:
+		var had: Array = (ch.modifiers + rec.get("mods", [])).filter(func(m): return m.type == "expertise").map(func(m): return m.subType)
+		var prof: Array = ch.modifiers.filter(func(m): return m.type == "proficiency").map(func(m): return m.subType)
+		var want: Array = U.ag(c, "expertise") + cl.get("expertise", []) + cl.skills.best + GOOD_SKILLS
+		if cn == "Wizard":
+			want = ["arcana", "history", "investigation", "medicine", "nature", "religion"]
+		for s in want:
+			if n > 0 and s in prof and not s in had:
+				_put(ch, rec, "modifiers", {"type": "expertise", "subType": s}, "Expertise")
+				had.append(s)
+				n -= 1
+	if (cn == "Fighter" and lv == 1) or (cn in ["Paladin", "Ranger"] and lv == 2):
+		_style(ch, rec, str(c.style), "%s %d" % [cn, lv])
+	if y == "2024" and lv == 1 and cn == "Cleric":
+		_put(ch, rec, "features", {"name": "Divine Order: Protector"}, "Cleric 1", "Trained for battle, you gain proficiency with Martial weapons and training with Heavy armor.")
+	if y == "2024" and lv == 1 and cn == "Druid":
+		_put(ch, rec, "features", {"name": "Primal Order: Warden"}, "Druid 1", "Trained for battle, you gain proficiency with Martial weapons and training with Medium armor.")
+	if cn == "Warlock":
+		_invocations(ch, rec, lv)
+	if cn == "Sorcerer" and lv == (2 if y == "2024" else 3):
+		for k in data(y).metamagic:
+			_put(ch, rec, "features", {"name": k, "kind": "option"}, "Metamagic", str(data(y).metamagic[k]))
+	if sub == "Lore" or sub == "College of Lore":
+		if lv == 3:
+			var had: Array = ch.modifiers.filter(func(m): return m.type == "proficiency").map(func(m): return m.subType)
+			for s in _pick_skills(GOOD_SKILLS, 3, [], cl.skills.best, had):
+				_put(ch, rec, "modifiers", {"type": "proficiency", "subType": s}, "Bonus Proficiencies")
+	# The subclass's always-prepared spells, all those up to this level the first time.
+	var ss: Dictionary = data(y).get("sub_spells", {}).get(sub, {})
+	for at in ss.get("at", {}):
+		if int(at) == lv:
+			for s in ss.at[at]:
+				_sub_spell(ch, rec, str(s), cn)
+	_casting(ch, lv)
+
+static func _sub_spell(ch: Dictionary, rec: Dictionary, name: String, cn: String) -> void:
+	var e := SrdSpells.find(name, str(ch.meta.rules))
+	if e.is_empty():
+		return
+	var x := e.duplicate(true)
+	x.erase("classes")
+	x.erase("edition")
+	x.merge({"source": cn, "ability": str(SpellList.ABILITY.get(cn, "wis")), "alwaysPrepared": true, "prepared": true, "usesSlot": int(e.get("level", 0)) > 0, "uses": null}, true)
+	_give_spell(ch, rec, x, cn)
+
+# A spell that's always ready from now on. One the class had picked already is that spell, made ready
+# (its place is free again), not a second row; `readyBy` is the level-up it came with (shrink).
+static func _give_spell(ch: Dictionary, rec: Dictionary, x: Dictionary, source: String) -> void:
+	for old in ch.spells:
+		if old.name == x.name:
+			if not old.get("alwaysPrepared", false):
+				old["readyBy"] = {"id": str(rec.get("id", "")), "prepared": old.get("prepared", false)}
+				old["alwaysPrepared"] = true
+				old["prepared"] = true
+				old["uses"] = x.uses
+			return
+	_put(ch, rec, "spells", x, source)
+
+static func _style(ch: Dictionary, rec: Dictionary, name: String, source: String) -> void:
+	_put(ch, rec, "features", {"name": name, "kind": "option"}, "Fighting Style", str(styles(str(ch.meta.rules)).get(name, "")))
+	if name == "Archery":
+		_put(ch, rec, "modifiers", {"type": "bonus", "subType": "ranged-weapon-attacks", "value": 2}, "Archery")
+	elif name == "Defense":
+		_put(ch, rec, "modifiers", {"type": "bonus", "subType": "armored-armor-class", "value": 1}, "Defense")
+
+static func _invocations(ch: Dictionary, rec: Dictionary, lv: int) -> void:
+	var y := str(ch.meta.rules)
+	var n: int = str(LevelUp.data(y).classes.Warlock.levels[lv].get("extra", {}).get("Eldritch Invocations", 0)).to_int()
+	var inv: Dictionary = data(y).invocations
+	var have := func(k): return ch.features.any(func(f): return f.name == k) or U.ag(rec, "features").any(func(f): return f.name == k)
+	var got := inv.keys().filter(have).size()
+	for k in inv:
+		if got >= n or have.call(k) or (y == "2024" and lv < 2 and k in ["Agonizing Blast", "Devil's Sight"]):
+			continue
+		got += 1
+		_put(ch, rec, "features", {"name": k, "kind": "option"}, "Eldritch Invocations", str(inv[k]))
+		if k == "Agonizing Blast":
+			_put(ch, rec, "modifiers", {"type": "eldritch-blast", "subType": "bonus-damage", "ability": "cha"}, k)
+		elif k == "Devil's Sight":
+			_put(ch, rec, "modifiers", {"type": "set-base", "subType": "darkvision", "value": 120}, k)
+
+# The class's spellcasting, from the first level it has any (a 2014 paladin's second).
+static func _casting(ch: Dictionary, lv: int) -> void:
+	var cls: Dictionary = ch.classes[0]
+	var srd: Dictionary = LevelUp.data(str(ch.meta.rules)).classes[str(cls.name)]
+	var kind := str(srd.get("caster", ""))
+	if kind == "":
+		return
+	var row: Dictionary = srd.levels[lv]
+	var slots: Array = row.get("slots", [])
+	if not slots.any(func(x): return int(x) > 0) and int(row.get("cantrips", 0)) == 0:
+		cls.spellcasting = null
+		return
+	cls.spellcasting = {"ability": str(SpellList.ABILITY.get(str(cls.name), "int")), "pact": kind == "pact", "slotRow": slots.duplicate(),
+		"multiclassDivisor": 1 if kind in ["full", "pact"] else 2, "multiclassRoundUp": kind == "half" and str(ch.meta.rules) == "2024"}
+
+static func _first_spells(ch: Dictionary) -> void:
+	var s = LevelUp.slots_for(ch)
+	if s is Dictionary and str(LevelUp.data(str(ch.meta.rules)).classes[str(ch.classes[0].name)].get("caster", "")) != "":
+		LevelUp._set_slots(ch, s)
+	fill_spells(ch)
+
+# The class's open places filled from its list of good first spells, the highest level it can cast
+# first (the player's own picks before those). Places it can't fill stay open: the Spells tab says so.
+static func fill_spells(ch: Dictionary) -> void:
+	var y := str(ch.meta.rules)
+	for guard in 40:
+		var now := Rules.compute(ch)
+		var o := SpellList.open(ch, now)
+		if o.is_empty():
+			return
+		var cn: String = o[0].name
+		var cl: Dictionary = classes(y).get(cn, {})
+		var top := int(SpellList.caster(ch, cn, now).max_level)
+		var mine := SpellList.have(ch, cn)
+		var want := ""
+		var kind := "cantrips" if int(o[0].cantrips) > 0 else "spells"
+		var best := -1
+		for list in [U.ag(U.dg(ch, "made"), kind), cl.get(kind, [])]:
+			for n in list:
+				var e := SrdSpells.find(str(n), y)
+				var lv := int(e.get("level", 0))
+				if e.is_empty() or mine.has(str(e.name).to_lower()) or not cn in e.get("classes", []) or lv > top or (kind == "cantrips") != (lv == 0):
+					continue
+				if ch.spells.any(func(x): return x.name == e.name):  # a species' or feat's own
+					continue
+				if lv > best:
+					best = lv
+					want = str(e.name)
+			if want != "":
+				break
+		if want == "" or not SpellList.add(ch, cn, want, "free", now).ok:
+			if kind == "cantrips" and int(o[0].spells) > 0 and want == "":
+				# No cantrip left to give: go on with the spells.
+				var held := int(o[0].spells)
+				_fill_kind(ch, cn, cl, held)
+			return
+
+static func _fill_kind(ch: Dictionary, cn: String, cl: Dictionary, n: int) -> void:
+	for s in cl.get("spells", []):
+		if n > 0 and SpellList.add(ch, cn, str(s), "free", Rules.compute(ch)).ok:
+			n -= 1
+
+# ---------- levels above the first ----------
+
+# One level more, by core/level_up.gd as the player's own would be: the average hit points, the free
+# rules' subclass when it's time, and the class's best ability at an improvement.
+static func _level(ch: Dictionary, c: Dictionary, cl: Dictionary) -> void:
+	var p := LevelUp.plan(ch, 0)
+	if not p.ok:
+		return
+	var choice := {"die": LevelUp.average(int(p.die)), "how": "avg", "text": ""}
+	if p.choose_sub.size():
+		choice["sub"] = str(p.choose_sub[0].name)
+	if p.asi != "":
+		choice["up"] = improve(ch, cl)
+	LevelUp.apply(ch, 0, choice)
+	fill_spells(ch)
+
+# +2 where this class needs it most: its best ability up to 20, then the next (odd scores: +1 and +1).
+static func improve(ch: Dictionary, cl: Dictionary) -> Dictionary:
+	var ab: Dictionary = Rules.compute(ch).abilities
+	var up := {}
+	var left := 2
+	for a in by_use(cl):
+		var room := 20 - int(ab[a].score)
+		if left > 0 and room > 0:
+			if left == 2 and int(ab[a].score) % 2 == 1:
+				for b in by_use(cl).slice(0, 3):
+					if b != a and int(ab[b].score) % 2 == 1 and int(ab[b].score) < 20:
+						return {Rules.FULL[a]: 1, Rules.FULL[b]: 1}
+			var n := mini(left, room)
+			up[Rules.FULL[a]] = n
+			left -= n
+	return up
+
+# core/level_up.gd's apply, for a character made here: what this level adds beside the features'
+# texts. Before the record goes on, so − takes it back too.
+static func grow(ch: Dictionary, rec: Dictionary) -> void:
+	if not (ch.get("made") is Dictionary) or U.ag(ch, "classes").size() != 1:
+		return
+	var was: Dictionary = ch.classes[0]
+	var now := ch.duplicate()  # the class one level up, for what follows the level; the rest is the same
+	var cls := was.duplicate()
+	cls.level = int(rec.to)
+	now.classes = [cls]
+	_grown(now, rec, int(rec.total))
+	was.spellcasting = cls.spellcasting
+
+# core/level_up.gd's undo, for a character made here: the spellcasting and the rests its uses come back
+# on, as they are at the level it's at again.
+static func shrink(ch: Dictionary) -> void:
+	if U.ag(ch, "classes").size() != 1:
+		return
+	var cls: Dictionary = ch.classes[0]
+	_casting(ch, int(cls.level))
+	var still := U.ag(ch, "levelUps").map(func(x): return str(x.get("id", "")))
+	for sp in ch.spells:
+		var by = sp.get("readyBy")
+		if by is Dictionary and str(by.id) != "" and not str(by.id) in still:
+			sp.alwaysPrepared = false
+			sp.prepared = by.prepared
+			sp.uses = null
+			sp.erase("readyBy")
+	for r in class_uses(str(ch.meta.rules), str(cls.name), int(cls.level)):
+		for e in ch.resources:
+			if e.name == r.name:
+				e.reset = r.reset
