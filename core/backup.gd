@@ -145,6 +145,9 @@ static func catch_up(storage) -> void:
 		var dm = JSON.parse_string(FileAccess.get_file_as_string(dm_path))
 		if dm is Dictionary and not keep(dm):
 			_caught = false
+	for path in FILES:
+		if FileAccess.file_exists(path) and not FileAccess.file_exists(folder().path_join(FILES[path])) and not keep_file(path):
+			_caught = false
 
 # A portrait downloaded after the character's copy was written (an import's, core/portraits.gd):
 # into the copy too, not only at the next save (Codex's review, 2026-12-15).
@@ -206,6 +209,10 @@ static func bring_back(storage, items: Array) -> int:
 		elif storage.save(ch) != OK:
 			continue
 		n += 1
+	for path in files_found():
+		if DirAccess.copy_absolute(folder().path_join(FILES[path]), ProjectSettings.globalize_path(path)) == OK:
+			_mark(FILES[path])
+	load("res://core/my_book.gd").reread()
 	return n
 
 # Asked once on this install: brought back, or "Start fresh".
@@ -219,3 +226,36 @@ static func set_asked() -> void:
 	cf.load(PREFS)
 	cf.set_value("app", "backup_asked", "1")
 	cf.save(PREFS)
+
+# ---------- what they added from their books ----------
+# The player's book (core/my_book.gd) and their pages (core/my_pages.gd) went with an uninstall while the
+# characters came back (2026-12-22): a copy beside theirs on every save, brought back with them. A copy from
+# before this install goes into Earlier rather than be written over, as a character's does.
+const FILES := {"user://my_book.json": "my-book.json", "user://my_pages.json": "my-pages.json"}
+
+static func keep_file(path: String) -> bool:
+	var name: String = FILES.get(path, "")
+	if name == "" or not FileAccess.file_exists(path):
+		return false
+	DirAccess.make_dir_recursive_absolute(folder())
+	var copy := folder().path_join(name)
+	if FileAccess.file_exists(copy) and not (name in _mine_ids()):
+		var away := folder().path_join("Earlier")
+		DirAccess.make_dir_recursive_absolute(away)
+		if DirAccess.rename_absolute(copy, away.path_join("%s.%d.json" % [name.get_basename(), FileAccess.get_modified_time(copy)])) != OK:
+			return false
+	var tmp := copy + ".tmp"
+	if DirAccess.copy_absolute(ProjectSettings.globalize_path(path), tmp) != OK or DirAccess.rename_absolute(tmp, copy) != OK:
+		DirAccess.remove_absolute(tmp)
+		return false
+	_mark(name)
+	return true
+
+# Their copies, where this device has none: the user:// paths.
+static func files_found() -> Array:
+	if blocked() or not DirAccess.dir_exists_absolute(folder()):
+		return []
+	return FILES.keys().filter(func(p): return not FileAccess.file_exists(p) and FileAccess.file_exists(folder().path_join(FILES[p])))
+
+static func file_saved(path: String) -> int:
+	return FileAccess.get_modified_time(folder().path_join(FILES[path]))

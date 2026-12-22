@@ -11,6 +11,7 @@ const U := preload("res://core/util.gd")
 const FillIn := preload("res://core/fill_in.gd")
 const Book := preload("res://core/my_book.gd")
 const BP := preload("res://core/book_page.gd")
+const Backup := preload("res://core/backup.gd")
 
 const FILE := "user://my_pages.json"
 const MOST := 30
@@ -43,6 +44,8 @@ static func _save(list: Array) -> void:
 	var f := FileAccess.open(FILE, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(list.slice(0, MOST)))
+		f.close()
+		Backup.keep_file(FILE)  # for after an uninstall, beside the characters' copies
 
 static func same(a: String, b: String) -> bool:
 	return _key(a) == _key(b)

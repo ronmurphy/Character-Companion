@@ -208,7 +208,8 @@ func _welcome_back() -> Control:
 		return null
 	var hidden := Backup.blocked()
 	var found: Array = [] if hidden else Backup.found(storage)
-	if not hidden and found.is_empty():
+	var books: Array = [] if hidden else Backup.files_found()
+	if not hidden and found.is_empty() and books.is_empty():
 		return null
 	var v := K.VB(8)
 	var chars: Array = found.filter(func(x): return not x.dm)
@@ -218,10 +219,16 @@ func _welcome_back() -> Control:
 		v.add_child(K.L("An uninstall leaves a copy of each in Documents. Android hides it until \"All files access\" is on for Character Companion: the switch opens; turn it on and come back.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	else:
 		v.add_child(K.L("Welcome back", t.fh, 20, t.accent))
-		var what := ("1 character" if chars.size() == 1 else "%d characters" % chars.size()) if chars.size() else ""
+		var parts := []
+		if chars.size():
+			parts.append("1 character" if chars.size() == 1 else "%d characters" % chars.size())
 		if dm:
-			what = (what + " and " if what != "" else "") + "the DM's maps"
-		v.add_child(K.L("%s from before %s on this device." % [what, "are" if chars.size() > 1 or dm else "is"], t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			parts.append("the DM's maps")
+		if books.size():
+			parts.append("what you added from your books")
+		var what: String = parts[-1] if parts.size() == 1 else ", ".join(parts.slice(0, -1)) + " and " + parts[-1]
+		what = what[0].to_upper() + what.substr(1)
+		v.add_child(K.L("%s from before %s on this device." % [what, "are" if chars.size() > 1 or parts.size() > 1 else "is"], t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		var faces := K.HB(6)
 		for x in chars.slice(0, 5):
 			var th: Dictionary = Themes.get_theme(str(x.ch.get("display", {}).get("theme", "obsidian")) if x.ch.get("display") is Dictionary else "obsidian")
@@ -230,7 +237,7 @@ func _welcome_back() -> Control:
 			faces.add_child(K.center_v(K.L("+%d" % (chars.size() - 5), t.fb, 14, t.text2)))
 		if chars.size():
 			v.add_child(faces)
-		var last: int = found.map(func(x): return int(x.saved)).max()
+		var last: int = (found.map(func(x): return int(x.saved)) + books.map(func(p): return Backup.file_saved(p))).max()
 		v.add_child(K.L("Last saved " + Refresh.ago(Time.get_datetime_string_from_unix_time(last)), t.fb, 12, t.text2))
 	var go := K.P({"fill": t.accent, "radius": 18}, K.L("Look for them" if hidden else "Bring them back", t.fb, 16, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [14, 10, 14, 10])
 	K.on_tap(go, func():

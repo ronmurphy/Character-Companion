@@ -7,6 +7,8 @@ const Backup := preload("res://core/backup.gd")
 const Storage := preload("res://core/storage.gd")
 const Portraits := preload("res://core/portraits.gd")
 const Roster := preload("res://ui/roster.gd")
+const Book := preload("res://core/my_book.gd")
+const Pages := preload("res://core/my_pages.gd")
 
 var fails := 0
 
@@ -224,6 +226,54 @@ func _initialize() -> void:
 	var dmc = JSON.parse_string(FileAccess.get_file_as_string(Backup.folder().path_join("dm.dndv.json")))
 	ok("8. a move at the table with the map closed: the DM's copy has it", dmc is Dictionary and int(dmc.maps[0].tokens[0].c) == 7, dmc)
 	DirAccess.remove_absolute("user://dm.json")
+
+	# ---- 9. what they added from their books (2026-12-22): copied, and offered back with the characters ----
+	Backup.dir = out.path_join("Documents9/CharacterCompanion/Characters")
+	Backup._mine = []
+	Book.keep("feats", {"name": "Long Reach", "year": "2014", "book": true, "said": {}})
+	Pages.keep("https://example.com/feats", "Feats", "2014", [{"kind": "feats", "name": "Long Reach"}])
+	var bc := Backup.folder().path_join("my-book.json")
+	ok("9. adding to the book keeps a copy", FileAccess.get_file_as_string(bc).contains("Long Reach"))
+	ok("9. …and of their pages", FileAccess.get_file_as_string(Backup.folder().path_join("my-pages.json")).contains("example.com/feats"))
+	# A fresh install: the book and pages are gone, the copies aren't.
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Book.FILE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Pages.FILE))
+	Book.reread()
+	Backup._mine = []
+	cf.set_value("app", "backup_asked", "")
+	cf.save(Backup.PREFS)
+	ok("9. found: both", Backup.files_found().size() == 2, Backup.files_found())
+	var none := Storage.new(out.path_join("none9"))
+	r = Roster.new().setup(none)
+	r.size = Vector2(412, 915)
+	root.add_child(r)
+	await _frames(4)
+	seen = _labels(r)
+	ok("9. with no characters, the book alone is offered", "Welcome back" in seen and "What you added from your books from before is on this device." in seen, seen)
+	_tap_label(r, "Bring them back")
+	await _frames(4)
+	ok("9. brought back: the book has it again", Book.of("feats", "2014").size() == 1 and Pages.all().size() == 1 and Backup.files_found().is_empty())
+	Book.keep("feats", {"name": "Keen Nose", "year": "2014", "book": true, "said": {}})
+	ok("9. …and the copy is this install's: written over, nothing in Earlier", FileAccess.get_file_as_string(bc).contains("Keen Nose") and not DirAccess.dir_exists_absolute(Backup.folder().path_join("Earlier")))
+	r.queue_free()
+	await _frames()
+	# Start fresh, then something added: the copy from before goes into Earlier, not lost.
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Book.FILE))
+	Book.reread()
+	Backup._mine = []
+	Book.keep("feats", {"name": "Sharp Eye", "year": "2014", "book": true, "said": {}})
+	var kept := Array(DirAccess.get_files_at(Backup.folder().path_join("Earlier"))) if DirAccess.dir_exists_absolute(Backup.folder().path_join("Earlier")) else []
+	ok("9. a new install's book doesn't write over the one from before", FileAccess.get_file_as_string(bc).contains("Sharp Eye") and kept.size() == 1 and FileAccess.get_file_as_string(Backup.folder().path_join("Earlier").path_join(kept[0] if kept.size() else "x")).contains("Keen Nose"), kept)
+	# A book from before copies were kept gets one when the list opens.
+	DirAccess.remove_absolute(bc)
+	var on9 := Storage.new(out.path_join("none9"))
+	on9.backup = true
+	Backup._caught = false
+	Backup.catch_up(on9)
+	ok("9. catch-up with copies on: the book's copy is made", FileAccess.get_file_as_string(bc).contains("Sharp Eye"))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Book.FILE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Pages.FILE))
+	Book.reread()
 
 	print("backup: %d failed" % fails)
 	quit(1 if fails else 0)

@@ -13,6 +13,8 @@
 # on another device too.
 extends RefCounted
 
+const Backup := preload("res://core/backup.gd")
+
 const FILE := "user://my_book.json"
 const KINDS := ["species", "backgrounds", "subclasses", "feats"]
 
@@ -60,6 +62,8 @@ static func _save() -> void:
 	var f := FileAccess.open(FILE, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(_all))
+		f.close()
+		Backup.keep_file(FILE)  # for after an uninstall, beside the characters' copies
 
 # The file read again (a check).
 static func reread() -> void:
