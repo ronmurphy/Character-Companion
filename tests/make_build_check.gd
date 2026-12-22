@@ -112,6 +112,13 @@ func _stand_in(p, wizard := true) -> void:
 		return Asking.start(q, done, {"ok": true, "why": "", "text": says} if says != "wait" else null)
 	p.has_wizard = func(): return wizard
 
+# Follow a build, with the stand-ins there before the page opens: it looks for the site's list at once, and
+# the real site's answer came in the middle of a check and took the made-up list's place (2026-12-22).
+func _follow() -> void:
+	mq.plan = Make.MakeBuild.new(mq)
+	_stand_in(mq.plan)
+	await tap("Follow a build")
+
 func _find_one(at: String, _sz: Vector2i) -> void:
 	var p = mq.plan
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://builds_read.json"))
@@ -223,7 +230,7 @@ func _run() -> void:
 		root.add_child(mq)
 		await _wait()
 		_fits_width(at + ", the question")
-		await tap("Follow a build")
+		await _follow()
 		await _find_one(at, sz)
 		_fits_width(at + ", first class")
 		await tap("Paladin")
@@ -306,8 +313,7 @@ func _run() -> void:
 	mq.asks_how = true
 	root.add_child(mq)
 	await _wait()
-	await tap("Follow a build")
-	_stand_in(mq.plan)
+	await _follow()
 	await tap("Write my own")
 	await tap("Barbarian")
 	mq.plan.b.species = "Half-Orc"
@@ -340,8 +346,7 @@ func _run() -> void:
 	ro.make_one()
 	await _wait()
 	mq = ro.find_child("MakeQuick", true, false)
-	await tap("Follow a build")
-	_stand_in(mq.plan)
+	await _follow()
 	await tap("Write my own")
 	await tap("Rogue")
 	await tap("+ Rogue 2")

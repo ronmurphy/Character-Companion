@@ -12,6 +12,7 @@ const Maker := preload("res://core/maker.gd")
 const FillIn := preload("res://core/fill_in.gd")
 const Book := preload("res://core/my_book.gd")
 const BP := preload("res://core/book_page.gd")
+const Pages := preload("res://core/my_pages.gd")
 
 const KINDS := [["species", "Species"], ["backgrounds", "Background"], ["subclasses", "Subclass"], ["feats", "Feat"]]
 const WAYS := [["+1 to two", [[1, 1]]], ["+2 to one", [[2]]], ["+2 and +1", [[2, 1]]], ["+2 and +1, or +1 to three", [[2, 1], [1, 1, 1]]]]
@@ -22,6 +23,8 @@ var was := ""  # the name it has in the book, when it's one of those
 var from_page := "how"  # Back goes there
 var then := Callable()  # what to do with it once it's added: (entry)
 var _link := ""
+var _pasted := ""  # the link they gave: that page is kept (core/my_pages.gd), not the ones it leads to
+var _all_pages := false  # every one of theirs, or the first few
 var _note := ""
 var _part := -1  # the trait whose window is open
 # What they ticked on a page that has several things: {year, page_year: the rules the page says it's for, items:
@@ -37,6 +40,7 @@ func open(kind: String, year: String, more := {}, then_ := Callable()) -> void:
 	from_page = q.page
 	then = then_
 	_link = ""
+	_all_pages = false
 	_start(kind, year)
 	d.merge(more, true)
 	var have := Book.find(kind, year, str(d.name), str(d.get("class", "")))
@@ -107,9 +111,65 @@ func _ways_in(v: Control) -> void:
 		K.on_tap(go, _read_link)
 		v.add_child(K.HB(8, [K.expand(le), go]))
 		if d.url == "":
-			v.add_child(q._dim("Have the book? Paste a link to a page about it, or to a page that lists them all, and your wizard fills this in. Or type it in yourself."))
+			var mine := _my_pages()
+			if mine.is_empty():
+				v.add_child(q._dim("Have the book? Paste a link to a page about it, or to a page that lists them all, and your wizard fills this in. Or type it in yourself."))
 			if not has_wizard.call():
 				v.add_child(_no_wizard())
+			if mine.size():
+				v.add_child(_your_pages(mine))
+
+# ---------- the pages they gave before ----------
+
+# Opened for one thing (a race for this character): only the pages that have such a thing, for these rules.
+func _my_pages() -> Array:
+	return Pages.all().filter(func(e): return not then.is_valid() or (e.year in ["", d.year] and e["items"].any(func(x): return x.kind == d.kind)))
+
+const FEW := 3
+func _your_pages(list: Array) -> Control:
+	var rows := [q._cap("YOUR PAGES")]
+	for e in (list if _all_pages or list.size() <= FEW + 1 else list.slice(0, FEW)):
+		rows.append(_page_row(e))
+	if rows.size() <= list.size():
+		rows.append(q._link("All %d of your pages" % list.size(), func():
+			_all_pages = true
+			_again()))
+	rows.append(q._dim("Each opens its list at once. Hold one to take it off."))
+	return K.VB(7, rows)
+
+func _page_row(e: Dictionary) -> Control:
+	var year: String = e.year if e.year != "" else str(d.year)
+	var items: Array = e["items"]
+	var mine := {}  # by name and by the page it was read from, once: a list can be 200 long
+	for kind in Book.KINDS:
+		for x in Book.of(kind, year):
+			mine[kind + str(x.get("class", "")) + str(x.name).to_lower()] = true
+			mine[kind + str(x.name).to_lower()] = true
+			mine[kind + str(x.get("url", ""))] = true
+	var n := items.filter(func(x): return mine.has(x.kind + x["class"] + x.name.to_lower()) or (x.link != "" and mine.has(x.kind + x.link))).size()
+	var title: String = e.title if e.title != "" else e.site
+	var what := "%d on it" % items.size() if items.size() > 1 else str(items[0].name)
+	var x := K.P({"fill": Color(t.text2, 0.07), "radius": 12, "border": Color(t.text2, 0.2), "bw": 1.0}, K.HB(10, [
+		K.expand(K.VB(1, [q._l(title, 16, null, {"wrap": true}), q._dim(e.site + (" · %s rules" % e.year if e.year != "" else "")),
+			q._dim(what + ("" if n == 0 else (", %d in your book" % n if items.size() > 1 else ", in your book")))])),
+		K.center_v(q._l("Open", 14, t.accent)), K.center_v(K.icon("chevron", t.accent, 12))]), [13, 9, 12, 10])
+	x.set_meta("say", "Open " + title)
+	K.on_hold(x, _page_off.bind(e, title))
+	return K.on_tap(x, _open_page.bind(e))
+
+# Its names are here already: no wizard and no waiting until some of them are ticked.
+func _open_page(e: Dictionary) -> void:
+	Pages.keep(e.url, e.title, e.year, e["items"])  # the last one used first
+	_pasted = e.url
+	_doing = {"url": e.url, "title": e.title, "which": "", "page_year": e.year, "kept": true}
+	_several(e["items"], e.year if e.year != "" else str(d.year))
+
+func _page_off(e: Dictionary, title: String) -> void:
+	q._window("Take it off your pages?", [q._l("%s, %s. What you added from it stays in your book." % [title, e.site], 15, null, {"wrap": true}),
+		K.HB(10, [K.expand(q._ghost("Take it off", func():
+			Pages.drop(e.url)
+			q._close_win()
+			_again())), K.expand(q._gold("Leave it", q._close_win))])])
 
 func _years() -> Control:
 	var row := K.HB(6)
@@ -451,25 +511,30 @@ func _add() -> void:
 func _read_link() -> void:
 	var url := Reader.tidy(_link)
 	if url != "":
+		_pasted = url
 		read_one(url, "")
 
 func read_one(url: String, title: String, which := "") -> void:
+	_doing = {"url": url, "title": title, "which": which}
+	_get_md(_ask_it)
+
+# The page's words, then go: for a new link, and for one of theirs once something on the page itself is asked for.
+func _get_md(go: Callable) -> void:
 	if not has_wizard.call():
 		_wizard_win()
 		return
-	_doing = {"url": url, "title": title, "which": which}
 	_wait_win("Getting the page…")
 	var mine := _doing
-	fetch.call(q, url, func(r: Dictionary):
+	fetch.call(q, str(_doing.url), func(r: Dictionary):
 		if not is_same(mine, _doing):
 			return  # let go meanwhile
 		if not r.ok:
 			_failed(str(r.why))
 			return
 		_doing["md"] = str(r.markdown)
-		if title == "":
+		if _doing.title == "":
 			_doing["title"] = str(r.title)
-		_ask_it())
+		go.call())
 
 func _chosen(which: String) -> void:
 	for x in _doing.get("found", []):
@@ -486,6 +551,9 @@ func _chosen(which: String) -> void:
 	_ask_it()
 
 func _ask_it() -> void:
+	if not _doing.has("md"):
+		_get_md(_ask_it)
+		return
 	_wait_win("Your wizard is reading it…")
 	var mine := _doing
 	var kind: String = d.kind
@@ -499,7 +567,10 @@ func _ask_it() -> void:
 			_failed(str(r.why))
 			return
 		var a := BP.answer(kind, str(r.text), links)
+		var theirs: bool = _doing.which == "" and Pages.same(_doing.url, _pasted)
 		if a.has("several") and _doing.which == "":
+			if theirs:
+				Pages.keep(_doing.url, _doing.title, a.year, a.several)
 			_doing["page_year"] = a.year
 			_several(a.several, a.year if a.year != "" else str(d.year))
 		elif a.has("none"):
@@ -507,6 +578,8 @@ func _ask_it() -> void:
 		elif not a.has("draft"):
 			_failed("Your wizard's answer wasn't something the app can use. Try again.")
 		else:
+			if theirs:
+				Pages.keep(_doing.url, _doing.title, a.draft.year, [{"kind": a.draft.kind, "name": a.draft.name, "class": a.draft.get("class", "")}])
 			_own_words(a.draft))
 
 # ---------- several on one page ----------
@@ -518,7 +591,7 @@ func _several(found: Array, year: String) -> void:
 		_doing.merge({"year": year, "found": found}, true)
 		for x in found:
 			x["had"] = _had_word(x, year)
-		if found.size() == 1 and found[0].had in ["", "in your book"]:
+		if found.size() == 1 and (found[0].had == "" or (found[0].had == "in your book" and not _doing.get("kept", false))):
 			_take_these(found)
 		else:
 			_ticks_win(found)
@@ -541,7 +614,11 @@ func _had_word(x: Dictionary, year: String) -> String:
 		return "no %s in the app yet" % x["class"] if x["class"] != "" else ""
 	if BP.is_free({"kind": x.kind, "year": year, "class": x["class"]}, x.name) and not (x.kind == "species" and year == "2014" and x.link != ""):
 		return "in the app"
-	return "in your book" if not Book.find(x.kind, year, x.name, x["class"]).is_empty() else ""
+	if not Book.find(x.kind, year, x.name, x["class"]).is_empty():
+		return "in your book"
+	return SOME if x.link != "" and Book.of(x.kind, year).any(func(e): return str(e.get("url", "")) == x.link) else ""
+
+const SOME := "some in your book"  # a 2014 race's page has several of it: they're in it by their own names
 
 # Names in a line, the first ones when there are many.
 static func _some(names: Array, most := 8) -> String:
@@ -607,8 +684,13 @@ func _ticks_win(found: Array) -> void:
 	var about := "Your wizard reads them one after another, and you check each one before it's added."
 	if year != d.year:
 		about = "They're for the %s rules. " % year + about
+	var again := []
+	if _doing.get("kept", false):  # the page may have more on it by now
+		var link := K.P({}, q._l("Look at the page again", 14, t.accent), [0, 3, 14, 4])
+		link.set_meta("say", "Look at the page again")
+		again = [K.HB(0, [K.on_tap(link, read_one.bind(str(_doing.url), "")), K.expand(K.gap(0))])]
 	q._on_close = Callable()
-	q._window("What do you want from it?", [q._dim(about), rows], foot)
+	q._window("What do you want from it?", [q._dim(about)] + again + [rows], foot)
 	q._win.set_meta("stays", true)  # a tap beside it doesn't lose what the wizard found
 	q._on_close = _let_go
 
@@ -620,7 +702,7 @@ func _group_head(cap: String, full: bool, fn: Callable) -> Control:
 func _tick_row(x: Dictionary, on: bool, fn: Callable) -> Control:
 	var box := K.P({"fill": t.accent if on else t.chip.fill, "radius": 6, "border": t.accent, "bw": 1.3}, K.glyph("check", t.bg.fill2, 15) if on else K.gap(15, 15), [4, 4, 4, 4])
 	var row := [K.center_v(box), K.expand(K.center_v(q._l(x.name, 16, t.accent if on else t.text, {"wrap": true})))]
-	var never: bool = not x.had in ["", "in your book"]
+	var never: bool = not x.had in ["", "in your book", SOME]
 	var side: String = x.had if never else ", ".join([x["class"], x.had].filter(func(s): return s != ""))
 	if side != "":
 		row.append(K.center_v(q._l(side, 12.5, t.text2)))
@@ -633,7 +715,13 @@ func _tick_row(x: Dictionary, on: bool, fn: Callable) -> Control:
 	return K.on_tap(p, fn)
 
 func _take_these(items: Array) -> void:
-	var page := {"state": "", "url": _doing.url, "title": _doing.title, "md": _doing.md, "deep": 0}
+	if not has_wizard.call():
+		_wizard_win()
+		return
+	if not _doing.has("md") and items.any(func(x): return x.link == ""):
+		_get_md(_take_these.bind(items))
+		return
+	var page := {"state": "", "url": _doing.url, "title": _doing.title, "md": _doing.get("md", ""), "deep": 0}
 	_many = {"year": d.year, "page_year": str(_doing.get("page_year", "")), "at": 0, "added": [], "had": [], "items": items.map(func(x): return x.merged(page).merged({"which": x.name if x.link == "" else ""}))}
 	_read_on()
 	_many_show()

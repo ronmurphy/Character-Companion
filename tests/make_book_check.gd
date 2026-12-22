@@ -1,12 +1,13 @@
 # Add from my book (ui/my_book.gd), pressed through the window as a player would, at a phone's size, a small
 # one's and a tablet's: a race read from a page (which one, the page's own words asked for again), changed by
 # taps, and played; a background, a subclass and a feat typed in; the ones a build names; the feat a book's race
-# gives; what's in the book changed and taken out; the level-up window's way in. All made up.
+# gives; what's in the book changed and taken out; the level-up window's way in; the pages they gave. All made up.
 # Through tests/all.sh (make_book): it writes user://my_book.json. The helpers are make_build_check.gd's.
 extends "res://tests/make_build_check.gd"
 const Book := preload("res://core/my_book.gd")
 const Maker := preload("res://core/maker.gd")
 const LevelUp := preload("res://core/level_up.gd")
+const Pages := preload("res://core/my_pages.gd")
 
 const URL := "https://example.com/skyfolk"
 const MOOR := "Skyfolk. Moor Skyfolk and Hill Skyfolk. The bitter cold of the high places never bothers them the way it bothers others."
@@ -27,6 +28,7 @@ func words(s: String) -> void:
 
 func _empty() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Book.FILE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Pages.FILE))
 	Book.reread()
 
 func _run() -> void:
@@ -130,7 +132,7 @@ func _run() -> void:
 		mq.page = "how"
 		mq.show_page()
 		await _wait()
-		await tap("Follow a build")
+		await _follow()
 		_reader(mq.plan)
 		mq.plan._got({"name": "Lamps", "url": "https://example.com/b", "year": "2014", "species": "Hill Skyfolk", "subs": {"Paladin": "Oath of the Lantern"}, "levels": ["Paladin", "Paladin", "Paladin", {"class": "Paladin", "feat": "Long Reach"}]})
 		await _wait()
@@ -197,6 +199,7 @@ func _run() -> void:
 
 	await _several_at_once()
 	await _a_list()
+	await _your_pages()
 
 	# --- the level-up window: another feat, from the book ---
 	_empty()
@@ -397,3 +400,166 @@ func _a_list() -> void:
 		ok(at + ": read from its own page", p.d.name == "Reed Folk" and p.d.url == "https://example.com/reed-folk", p.d)
 		mq.queue_free()
 		await _wait()
+
+# Held down for half a second, as a finger would, and let go.
+func hold(say: String) -> void:
+	var x := _find(say, mq)
+	ok("there's a \"%s\" to hold" % say, x != null)
+	if x == null:
+		return
+	var at := x.get_global_rect().get_center()
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.position = at
+		ev.global_position = at
+		root.push_input(ev, true)
+		if down:
+			await create_timer(0.7).timeout
+	await _wait(4)
+
+# "Your pages" (the user, 2026-12-22): a page they gave is one tap the next time, its list there with no wizard
+# and no waiting.
+func _your_pages() -> void:
+	var page := func(title: String, md: String) -> Dictionary: return {"ok": true, "html": "", "markdown": md, "title": title}
+	var kin := func(name: String) -> String: return JSON.stringify({"name": name, "year": "2014", "up": {"dex": 2}, "traits": [{"name": "Bird Talk", "text": "Small birds understand you."}]})
+	var folk := {"year": "2014", "several": [{"kind": "race", "from": "Hills", "names": ["Skyfolk {1}", "Moth Folk {2}", "Tide Folk"]}]}
+	var feats := {"year": "2014", "several": [{"kind": "feat", "names": ["Long Reach", "Keen Nose"]}]}
+	pages = {LIST: page.call("Folk - The Site", "Folk\n[Skyfolk](https://example.com/sky)\n[Moth Folk](https://example.com/moth)\nTide Folk. They hum when it rains."),
+		"https://example.com/sky": page.call("Skyfolk", MOOR), "https://example.com/moth": page.call("Moth Folk", "Dusk Moth and Dawn Moth"),
+		"https://example.com/feats": page.call("Feats | The Site", "Long Reach. Keen Nose."), "https://example.com/reed": page.call("Reed Folk", "They hum.")}
+	for sz in [Vector2i(412, 915), Vector2i(360, 640), Vector2i(1280, 800)]:
+		var at := "your pages, %d wide" % sz.x
+		_empty()
+		asked.clear()
+		root.size = sz
+		await _wait()
+		mq = Make.new().setup(Themes.get_theme("obsidian"), "2014")
+		mq.page = "how"
+		mq.asks_how = true
+		root.add_child(mq)
+		await _wait()
+		await tap("Add from my book")
+		var p = mq.book
+		_reader(p)
+		ok(at + ": none until one is given, and no site is named", not texts(mq).contains("YOUR PAGES") and texts(mq).contains("Paste a link"))
+		# Three pages given: a list of races, one of feats, one race.
+		for x in [[LIST, folk, "Close"], ["https://example.com/feats", feats, "Close"]]:
+			type("BookLink", x[0])
+			answers = [JSON.stringify(x[1])]
+			await tap("Read it")
+			await _wait(6)
+			await tap(x[2])
+		type("BookLink", "https://example.com/reed")
+		answers = [kin.call("Reed Folk")]
+		await tap("Read it")
+		await _wait(6)
+		await tap("Add it")
+		var on := texts(mq)
+		ok(at + ": all three, the last one first, by their titles without the site's name", Pages.all().map(func(e): return e.title) == ["Reed Folk", "Feats", "Folk"] and on.contains("YOUR PAGES") and on.contains("example.com · 2014 rules") and not on.contains("The Site"), Pages.all().map(func(e): return e.title))
+		ok(at + ": what's on each, and what's in the book", on.contains("3 on it") and on.contains("2 on it") and on.contains("Reed Folk, in your book"), on.right(400))
+		ok(at + ": only names and links are kept, none of the page's words", not FileAccess.get_file_as_string(Pages.FILE).contains("hum"))
+		_fits_width(at)
+		# Opened with no wizard: the list is there all the same; reading some of it needs one.
+		asked.clear()
+		var went := []
+		p.fetch = func(q, url: String, done: Callable):
+			went.append(url)
+			Asking.start(q, done, pages.get(url, {"ok": false, "why": "There's no page at that link (404)."}))
+		p.has_wizard = func(): return false
+		await tap("Open Folk")
+		ok(at + ": the list at once, nothing fetched, nobody asked", texts(mq).contains("What do you want from it?") and _find("Moth Folk", mq) != null and asked.is_empty() and went.is_empty(), [asked.size(), went])
+		_fits_width(at + ", opened")
+		await tap("Skyfolk")
+		await tap("Read it")
+		ok(at + ": reading one needs a wizard", texts(mq).contains("Set up your wizard") and went.is_empty())
+		await tap("Close")
+		p.has_wizard = func(): return true
+		# One by its link, one with several kinds, one whose words are on the page itself.
+		await tap("Open Folk")
+		await tap("All of them")
+		answers = [kin.call("Skyfolk"), JSON.stringify({"several": [{"kind": "race", "names": ["Dusk Moth", "Dawn Moth"]}]}), kin.call("Dusk Moth"), kin.call("Dawn Moth"), kin.call("Tide Folk")]
+		await tap("Read these 3")
+		await _wait(30)
+		ok(at + ": each page fetched once, and the list's own for the one that's on it", went == [LIST, "https://example.com/sky", "https://example.com/moth"], went)
+		ok(at + ": that one is read from the page's words", asked.size() == 5 and str(asked[4][1]).contains("called \"Tide Folk\"") and str(asked[4][1]).contains("They hum when it rains"), asked.map(func(a): return str(a[1]).left(90)))
+		await tap("Add it")
+		await tap("Add it")
+		for i in 2:
+			await tap("Skip it")
+		on = texts(mq)
+		ok(at + ": counted: one by its name, one by its page", Book.of("species", "2014").size() == 3 and on.contains("3 on it, 2 in your book"), on.right(300))
+		ok(at + ": the last one used is first, and the pages it led to aren't theirs", Pages.all().map(func(e): return e.title) == ["Folk", "Reed Folk", "Feats"], Pages.all().map(func(e): return e.title))
+		await tap("Open Folk")
+		ok(at + ": the list says so too", texts(mq).contains("in your book") and texts(mq).contains("some in your book") and texts(mq).contains("Tick what you want"))
+		await tap("Moth Folk")
+		ok(at + ": …and that one can be read again, for its others", texts(mq).contains("Read it"))
+		# The page has more on it by now.
+		folk.several[0].names.append("Kettle Folk")
+		answers = [JSON.stringify(folk)]
+		await tap("Look at the page again")
+		await _wait(6)
+		folk.several[0].names.pop_back()
+		ok(at + ": looked at again: the new one is on the list, and kept", _find("Kettle Folk", mq) != null and Pages.all()[0]["items"].size() == 4 and Pages.all().size() == 3, Pages.all()[0]["items"].size())
+		await tap("Close")
+		# The one race's page, which is in the book: not read again unless they say so.
+		asked.clear()
+		await tap("Open Reed Folk")
+		ok(at + ": a page with one, in the book: shown first", texts(mq).contains("What do you want from it?") and asked.is_empty())
+		await tap("Close")
+		# The page is gone: says so.
+		var was: Dictionary = pages["https://example.com/feats"]
+		pages.erase("https://example.com/feats")
+		await tap("Open Feats")
+		await tap("Keen Nose")
+		await tap("Read it")
+		await _wait(6)
+		ok(at + ": the page is gone: says so", texts(mq).contains("Couldn't read it") and texts(mq).contains("(404)"), texts(mq).right(200))
+		await tap("Close")
+		pages["https://example.com/feats"] = was
+		# Held: taken off, after asking.
+		await hold("Open Feats")
+		ok(at + ": held: asks first, and the list didn't open", texts(mq).contains("Take it off your pages?") and not texts(mq).contains("What do you want from it?"), texts(mq).right(200))
+		_fits_width(at + ", held")
+		await tap("Leave it")
+		ok(at + ": left", Pages.all().size() == 3)
+		await hold("Open Feats")
+		await tap("Take it off")
+		ok(at + ": taken off", Pages.all().size() == 2 and _find("Open Feats", mq) == null and _find("Open Folk", mq) != null)
+		# More than a few: the rest behind one tap.
+		for i in 4:
+			Pages.keep("https://example.com/f%d" % i, "Feats %d" % i, "2014", [{"kind": "feats", "name": "Long Reach"}])
+		mq.show_page()
+		await _wait()
+		ok(at + ": a few of six", _find("Open Feats 3", mq) != null and _find("Open Folk", mq) == null)
+		await tap("All 6 of your pages")
+		ok(at + ": all of them", _find("Open Folk", mq) != null and _find("Open Reed Folk", mq) != null)
+		# For this character's race: only the pages with a race, and one is picked.
+		mq.back()
+		await _wait()
+		await tap("Quick character")
+		await tap("+ From my book")
+		_reader(p)
+		ok(at + ": for a race: only pages with one", _find("Open Folk", mq) != null and _find("Open Feats 3", mq) == null)
+		await tap("Open Folk")
+		ok(at + ": which one?", texts(mq).contains("Which one?") and _find("Tide Folk", mq) != null)
+		answers = [kin.call("Tide Folk")]
+		await tap("Tide Folk")
+		await _wait(8)
+		ok(at + ": read from the page itself", p.d.name == "Tide Folk" and p.d.url == LIST, p.d)
+		mq.queue_free()
+		await _wait()
+	# The same page under another spelling of its link is one page; a damaged file is no pages.
+	_empty()
+	Pages.keep("https://www.example.com/folk/", "Folk", "", [{"kind": "species", "name": "Skyfolk"}])
+	Pages.keep("http://example.com/folk#hills", "Folk", "2024", [{"kind": "species", "name": "Skyfolk"}, {"kind": "nonsense", "name": "x"}, 7])
+	ok("one page, however its link is written", Pages.all().size() == 1 and Pages.all()[0].year == "2024" and Pages.all()[0]["items"].size() == 1, Pages.all())
+	for i in 40:
+		Pages.keep("https://example.com/%d" % i, "P", "", [{"kind": "species", "name": "Skyfolk"}])
+	ok("thirty at most, the oldest go", Pages.all().size() == Pages.MOST and Pages.all()[0].url == "https://example.com/39")
+	var f := FileAccess.open(Pages.FILE, FileAccess.WRITE)
+	f.store_string("{\"half\": [")
+	f.close()
+	ok("a damaged file: no pages, no fuss", Pages.all().is_empty())
+	_empty()
