@@ -4,14 +4,17 @@
 # title and the names on it, none of the page's words.
 #   {url, title, site, year: "2014" | "2024" | "" when the page doesn't say, items: [{kind, name, class, from, link}]}
 # items as core/book_page.gd _found gives them.
+# And the list it was filling in from one of them, until it's finished (the_list below).
 extends RefCounted
 
 const U := preload("res://core/util.gd")
 const FillIn := preload("res://core/fill_in.gd")
 const Book := preload("res://core/my_book.gd")
+const BP := preload("res://core/book_page.gd")
 
 const FILE := "user://my_pages.json"
 const MOST := 30
+const LIST := "user://book_list.json"
 
 # The last one used first.
 static func all() -> Array:
@@ -52,3 +55,63 @@ static func short(title: String) -> String:
 	for cut in [" - ", " | ", " – ", " — ", " :: "]:
 		title = title.get_slice(cut, 0)
 	return title.strip_edges().substr(0, 60)
+
+# ---------- the list that wasn't finished ----------
+# Back from the list, or the app closed while it was read (A's downside, 2026-12-22: what was read was lost):
+# it comes back as it was, the rest read again then. One at a time, the last one. What's kept is what the
+# wizard wrote, in its own words as the book's are, and not the page's words: those are fetched again.
+#   {url, title, year, page_year, added: [names], had: [names], items: [{kind, name, class, from, state, draft,
+#   on, n, url, title, which, link, deep, renamed}]}, as ui/my_book.gd's _many has them.
+
+const STATES := ["", "reading", "ready", "failed", "had", "added"]
+
+static func keep_list(m: Dictionary) -> void:
+	var items: Array = m.get("items", []).map(func(x: Dictionary):
+		var y := {}
+		for k in ["kind", "name", "class", "from", "state", "on", "n", "url", "title", "which", "link", "deep", "renamed", "why"]:
+			if x.has(k):
+				y[k] = x[k]
+		if x.get("state", "") == "ready":
+			y["draft"] = x.draft
+		elif x.get("state", "") == "reading":
+			y.state = ""
+		return y)
+	var f := FileAccess.open(LIST, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"url": str(m.get("url", "")), "title": str(m.get("title", "")), "year": str(m.get("year", "")),
+			"page_year": str(m.get("page_year", "")), "added": m.get("added", []), "had": m.get("had", []), "items": items}))
+
+# {} when there's none, or nothing in it is still to read or add.
+static func the_list() -> Dictionary:
+	var j := JSON.new()
+	if not FileAccess.file_exists(LIST) or j.parse(FileAccess.get_file_as_string(LIST)) != OK or not j.data is Dictionary:
+		return {}
+	var m: Dictionary = j.data
+	var items := []
+	for x in U.ag(m, "items"):
+		if not x is Dictionary or not str(x.get("kind", "")) in Book.KINDS or str(x.get("name", "")) == "" or not str(x.get("state", "")) in STATES:
+			continue
+		var y := {"kind": str(x.kind), "name": str(x.name).substr(0, 60), "class": str(x.get("class", "")), "from": str(x.get("from", "")),
+			"state": str(x.state), "on": x.get("on", true) == true, "n": int(U.num(x.get("n", items.size()))), "url": str(x.get("url", "")),
+			"title": str(x.get("title", "")), "which": str(x.get("which", "")), "link": str(x.get("link", "")), "deep": int(U.num(x.get("deep", 0))),
+			"md": "", "why": str(x.get("why", ""))}
+		if x.get("renamed", false) == true:
+			y["renamed"] = true
+		if y.state == "reading":
+			y.state = ""
+		if y.state == "ready":
+			if not x.get("draft") is Dictionary or str(x.draft.get("name", "")) == "":
+				y.state = ""
+			else:
+				y["draft"] = BP.clean(y.kind, x.draft)
+		items.append(y)
+	if not items.any(func(x): return x.on and x.state in ["", "ready", "failed"]):
+		return {}
+	var year := str(m.get("year", ""))
+	return {"url": str(m.get("url", "")), "title": str(m.get("title", "")), "year": year if year in ["2014", "2024"] else "2014",
+		"page_year": str(m.get("page_year", "")) if str(m.get("page_year", "")) in ["2014", "2024"] else "",
+		"added": U.ag(m, "added").map(func(s): return str(s)), "had": U.ag(m, "had").map(func(s): return str(s)), "items": items}
+
+static func drop_list() -> void:
+	if FileAccess.file_exists(LIST):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(LIST))

@@ -29,6 +29,7 @@ func words(s: String) -> void:
 func _empty() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Book.FILE))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Pages.FILE))
+	Pages.drop_list()
 	Book.reread()
 
 func _run() -> void:
@@ -200,6 +201,7 @@ func _run() -> void:
 	await _several_at_once()
 	await _a_list()
 	await _your_pages()
+	await _for_later()
 
 	# --- the level-up window: another feat, from the book ---
 	_empty()
@@ -413,12 +415,13 @@ func _a_list() -> void:
 		ok(at + ": unticked", _find("Add these 3", mq) != null and _find("Tick Dusk Elf", mq) != null)
 		mq.back()
 		await _wait()
-		ok(at + ": Back with some read and ticked: asks first", texts(mq).contains("Add the 3 you ticked?"), texts(mq).right(200))
-		_fits_width(at + ", asked")
-		await tap("Close")
-		ok(at + ": still there", texts(mq).contains("From this page") and not p._many.is_empty())
+		ok(at + ": Back: kept for later, on the first page", mq.page == "book" and p._many.is_empty() and texts(mq).contains("NOT FINISHED") and texts(mq).contains("3 read, not in your book yet") and not texts(mq).contains("still to read"), texts(mq).left(500))
+		_fits_width(at + ", kept")
+		await tap("Not finished: Folk")
+		ok(at + ": as it was", texts(mq).contains("From this page") and _row_says("Skyfolk") == "Skyfolk\nread" and _find("Tick Dusk Elf", mq) != null and _find("Tick Tide Folk", mq) != null and _find("Add these 3", mq) != null and texts(mq).contains("All read but one"), texts(mq).left(400))
 		await tap("Add these 3")
 		ok(at + ": the end: what's in the book, and what the app had", p._many.is_empty() and Book.of("species", "2014").map(func(e): return e.name) == ["Skyfolk", "Moth Elf", "Reed Folk"] and texts(mq).contains("In your book now: Skyfolk, Moth Elf, Reed Folk. In the app already: High Elf."), texts(mq).left(500))
+		ok(at + ": nothing kept for later after", Pages.the_list().is_empty() and not texts(mq).contains("NOT FINISHED"))
 		# For this character's race, from the same list: one, by its link.
 		mq.back()
 		await _wait()
@@ -601,4 +604,128 @@ func _your_pages() -> void:
 	f.store_string("{\"half\": [")
 	f.close()
 	ok("a damaged file: no pages, no fuss", Pages.all().is_empty())
+	_empty()
+
+# The big list's downsides (2026-12-22): Done asks about the ticked ones that need a look too; what's read
+# stays when the app closes or they go Back, and comes back as it was; checking one shows no year to change.
+func _for_later() -> void:
+	var moor := {"name": "Moor Skyfolk", "year": "2014", "size": "Medium", "speed": 30, "up": {"dex": 2}, "traits": [{"name": "Bird Talk", "text": "Small birds understand you."}]}
+	var oath := {"name": "Oath of the Lantern", "year": "2014", "traits": [{"name": "Lantern Bearer", "level": 3, "text": "Your lamp never goes out."}]}
+	var reach := {"name": "Long Reach", "year": "2014", "traits": [{"name": "Long Reach", "text": "The bitter cold of the high places never bothers them."}]}
+	var keen := {"name": "Keen Nose", "year": "2014", "traits": [{"name": "Keen Nose", "text": "You smell rain a day ahead."}]}
+	var copied := JSON.stringify({"Long Reach": reach.traits[0].text})
+	for sz in [Vector2i(412, 915), Vector2i(360, 640), Vector2i(1280, 800)]:
+		var at := "for later, %d wide" % sz.x
+		_empty()
+		asked.clear()
+		root.size = sz
+		await _wait()
+		mq = Make.new().setup(Themes.get_theme("obsidian"), "2024")
+		mq.page = "how"
+		mq.asks_how = true
+		root.add_child(mq)
+		await _wait()
+		await tap("Add from my book")
+		var p = mq.book
+		pages = {URL: {"ok": true, "html": "", "markdown": MOOR, "title": "Skyfolk"}}
+		_reader(p)
+		type("BookLink", URL)
+		answers = [JSON.stringify(FOUND)]
+		await tap("Read it")
+		await _wait(6)
+		ok(at + ": the ticks say what the list does", texts(mq).contains("one at a time, and you can check each one as it's read") and not texts(mq).contains("something else"))
+		await tap("All of them")
+		answers = [JSON.stringify(moor), JSON.stringify(oath), JSON.stringify(reach), copied, copied, JSON.stringify(keen)]
+		await tap("Read these 4")
+		await _wait(20)
+		ok(at + ": three ready, one needs a look", _find("Add these 3", mq) != null and _row_says("Long Reach") == "Long Reach\nneeds a look", texts(mq).left(300))
+		# Checking one: its year can't be changed there.
+		await tap("Moor Skyfolk")
+		ok(at + ": checked with no year to change, the page's rules said", texts(mq).contains("Check it") and _find("2024", mq) == null and _find("2014", mq) == null and texts(mq).contains("written for the 2014 rules"), texts(mq).left(300))
+		_fits_width(at + ", checked")
+		mq.back()
+		await _wait()
+		# Done, with one that needs a look among them.
+		await tap("Done")
+		ok(at + ": Done asks, the one that needs a look said too", texts(mq).contains("Add the 3 you ticked?") and texts(mq).contains("One more needs a look first"), texts(mq).right(300))
+		_fits_width(at + ", asked")
+		await tap("Add them")
+		ok(at + ": three in, the list stays for the other", Book.of("species", "2014").size() == 1 and Book.of("subclasses", "2014").size() == 1 and Book.of("feats", "2014").size() == 1 and texts(mq).contains("From this page") and _row_says("Long Reach") == "Long Reach\nneeds a look", texts(mq).left(300))
+		await tap("Done")
+		ok(at + ": then about that one alone", texts(mq).contains("Leave out the one that needs a look?") and _find("Check it", mq) != null, texts(mq).right(300))
+		await tap("Check it")
+		ok(at + ": Check it opens it", p.d.name == "Long Reach" and _find("Looks right", mq) != null)
+		mq.back()
+		await _wait()
+		await tap("Done")
+		await tap("Leave it out")
+		ok(at + ": left out: the end, saying what went in", p._many.is_empty() and Book.of("feats", "2014").size() == 1 and texts(mq).contains("In your book now: Moor Skyfolk, Oath of the Lantern, Keen Nose.") and Pages.the_list().is_empty(), texts(mq).left(300))
+		# The app closes while one is read: what's read is there the next time.
+		Book.take_out("species", Book.of("species", "2014")[0])
+		Book.take_out("feats", Book.of("feats", "2014")[0])
+		type("BookLink", URL)
+		answers = [JSON.stringify(FOUND)]
+		await tap("Read it")
+		await _wait(6)
+		await tap("Moor Skyfolk")
+		await tap("Long Reach")
+		await tap("Keen Nose")
+		var slow := []
+		p.ask = func(_q, _b, question: String, done: Callable) -> Node:
+			slow.append([question, done])
+			var a := Asking.new()
+			root.add_child(a)
+			return a
+		await tap("Read these 3")
+		slow[0][1].call({"ok": true, "why": "", "text": JSON.stringify(moor)})
+		await _wait(4)
+		ok(at + ": one read, the next being read", _row_says("Moor Skyfolk") == "Moor Skyfolk\nread" and _row_says("Long Reach") == "Long Reach\nbeing read…", _row_says("Long Reach"))
+		ok(at + ": kept as it goes, with none of the page's words", Pages.the_list()["items"].size() == 3 and not FileAccess.get_file_as_string(Pages.LIST).contains("high places") and FileAccess.get_file_as_string(Pages.LIST).contains("Small birds"))
+		mq.queue_free()  # the app closed: no Back, no Done
+		await _wait()
+		mq = Make.new().setup(Themes.get_theme("obsidian"), "2024")
+		mq.page = "how"
+		mq.asks_how = true
+		root.add_child(mq)
+		await _wait()
+		await tap("Add from my book")
+		p = mq.book
+		asked.clear()
+		var went := []
+		_reader(p)
+		p.fetch = func(q, url: String, done: Callable):
+			went.append(url)
+			Asking.start(q, done, pages.get(url, {"ok": false, "why": "There's no page at that link (404)."}))
+		var on := texts(mq)
+		ok(at + ": the next time, on the first page", on.contains("NOT FINISHED") and on.contains("1 read, not in your book yet · 2 still to read") and _find("Not finished: Skyfolk", mq) != null, on.left(500))
+		_fits_width(at + ", the card")
+		await tap("Not finished: Skyfolk")
+		on = texts(mq)
+		ok(at + ": as it was, stopped, nothing asked yet", on.contains("From this page") and on.contains("Stopped at 1 of 3.") and _row_says("Moor Skyfolk") == "Moor Skyfolk\nread" and _row_says("Long Reach") == "Long Reach\nnot read" and _find("Add this one", mq) != null and asked.is_empty() and went.is_empty(), on.left(400))
+		await tap("Moor Skyfolk")
+		ok(at + ": its draft came back whole", p.d.name == "Moor Skyfolk" and p.d.traits.size() == 1 and p.d.traits[0].text == "Small birds understand you." and int(p.d.up.get("dex", 0)) == 2, p.d)
+		mq.back()
+		await _wait()
+		answers = [JSON.stringify(reach), "{}", "{}", JSON.stringify(keen)]
+		await tap("Read the rest")
+		await _wait(16)
+		ok(at + ": the page fetched again, once, for the rest", went == [URL] and str(asked[0][1]).contains("Long Reach") and _row_says("Keen Nose") == "Keen Nose\nread", [went, asked.size()])
+		# Back keeps it too; held, it's forgotten after asking.
+		mq.back()
+		await _wait()
+		ok(at + ": Back: kept again", p._many.is_empty() and texts(mq).contains("NOT FINISHED"))
+		await hold("Not finished: Skyfolk")
+		ok(at + ": held: asks first", texts(mq).contains("Forget this list?"))
+		await tap("Keep it")
+		ok(at + ": kept", not Pages.the_list().is_empty())
+		await hold("Not finished: Skyfolk")
+		await tap("Forget it")
+		ok(at + ": forgotten, nothing added", Pages.the_list().is_empty() and not texts(mq).contains("NOT FINISHED") and Book.of("species", "2014").is_empty())
+		mq.queue_free()
+		await _wait()
+	# A damaged file is no list.
+	var f := FileAccess.open(Pages.LIST, FileAccess.WRITE)
+	f.store_string("{\"items\": [7, {\"kind\": \"nonsense\", \"name\": \"x\"}]}")
+	f.close()
+	ok("a damaged list: none, no fuss", Pages.the_list().is_empty())
 	_empty()

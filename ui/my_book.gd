@@ -58,13 +58,9 @@ func leave() -> void:
 	if _listing():
 		if not _many.look.is_empty():
 			_to_list(bool(_many.look.on))  # Back from one of them: the list, its changes kept
-			return
-		if _addable().size():
-			_unadded_win(func():
-				_drop_many()
-				q.page = from_page
-				_again())
-			return
+		else:
+			_list_away()
+		return
 	_drop_many()
 	q.page = from_page
 
@@ -85,8 +81,11 @@ func page(col: Control, v: Control, foot: Control) -> void:
 		_list_page(col, v, foot)
 		return
 	var slim: bool = q.size.x < 390 * K.S
-	col.add_child(q._head("Add from my book", null if slim else _years()))
-	if slim:
+	if _listing():  # one of the list: its rules are the page's, said in the note when they aren't the ones chosen
+		col.add_child(q._head("Check it"))
+	else:
+		col.add_child(q._head("Add from my book", null if slim else _years()))
+	if slim and not _listing():
 		v.add_child(K.HB(8, [K.expand(q._cap("RULES")), _years()]))
 	if not _many.is_empty():
 		_many_row = K.VB(0)
@@ -131,8 +130,11 @@ func _ways_in(v: Control) -> void:
 		K.on_tap(go, _read_link)
 		v.add_child(K.HB(8, [K.expand(le), go]))
 		if d.url == "":
+			var left := Pages.the_list() if not then.is_valid() else {}
+			if not left.is_empty():
+				v.add_child(_unfinished(left))
 			var mine := _my_pages()
-			if mine.is_empty():
+			if mine.is_empty() and left.is_empty():
 				v.add_child(q._dim("Have the book? Paste a link to a page about it, or to a page that lists them all, and your wizard fills this in. Or type it in yourself."))
 			if not has_wizard.call():
 				v.add_child(_no_wizard())
@@ -699,7 +701,7 @@ func _ticks_win(found: Array) -> void:
 				slots[i] = K.VB(0)
 				rows.add_child(slots[i])
 	draw.call(range(found.size()))
-	var about := "Your wizard reads what you tick, while you watch or do something else. Nothing goes in your book until you say so."
+	var about := "Your wizard reads what you tick, one at a time, and you can check each one as it's read. Nothing goes in your book until you say so."
 	if year != d.year:
 		about = "They're for the %s rules. " % year + about
 	var again := []
@@ -744,8 +746,9 @@ func _take_these(items: Array) -> void:
 	for i in all.size():
 		all[i]["n"] = i
 	_many = {"year": d.year, "page_year": str(_doing.get("page_year", "")), "at": 0, "added": [], "had": [], "items": all,
-		"list": all.size() > 1, "look": {}, "stopped": false, "next": all.size(), "scroll": 0}
+		"list": all.size() > 1, "look": {}, "stopped": false, "next": all.size(), "scroll": 0, "url": str(_doing.url), "title": str(_doing.title)}
 	_read_on()
+	_list_keep()
 	if _listing():
 		q._on_close = Callable()
 		q._drop_win()
@@ -768,22 +771,34 @@ func _read_on() -> void:
 func _to_read(x: Dictionary) -> bool:
 	return x.state == "" and x.get("on", true) and (not _many.get("stopped", false) or x.get("now", false))
 
-# Its own page first, when the list had only its name and a link.
+# Its own page first, when the list had only its name and a link; or the page again, for a list kept for later
+# (the page's words aren't kept).
 func _open_it(x: Dictionary) -> void:
-	if x.link == "":
+	if x.link == "" and str(x.get("md", "")) == "" and _many.get("pages", {}).has(x.url):
+		x.md = _many.pages[x.url]
+	if not _needs_page(x):
 		_read_it(x)
 	elif not x.get("coming", false):
 		_get_page(x)
 
+func _needs_page(x: Dictionary) -> bool:
+	return x.link != "" or str(x.get("md", "")) == ""
+
 func _get_page(x: Dictionary) -> void:
 	var m := _many
-	var url: String = x.link
+	var again: bool = x.link == ""
+	var url: String = x.url if again else x.link
 	x["coming"] = true
 	fetch.call(q, url, func(r: Dictionary):
 		if not is_same(m, _many):
 			return
 		x.coming = false
-		if r.ok:
+		if r.ok and again:
+			x.md = str(r.markdown)
+			if not m.has("pages"):
+				m["pages"] = {}
+			m.pages[url] = x.md
+		elif r.ok:
 			x.merge({"link": "", "url": url, "title": str(r.title), "md": str(r.markdown), "deep": x.deep + 1}, true)
 		if x.state != "reading":  # fetched ahead: read when its turn comes, or asked for again then
 			return
@@ -796,8 +811,8 @@ func _get_page(x: Dictionary) -> void:
 func _read_it(x: Dictionary) -> void:
 	var m := _many
 	for y in m["items"]:  # the next one's page meanwhile
-		if y.state == "" and y.link != "":
-			if not y.get("coming", false):
+		if y.state == "" and y.get("on", true) and _needs_page(y) and not (y.link == "" and m.get("pages", {}).has(y.url)):
+			if not y.get("coming", false) and not (y.link == "" and y.url == x.url):
 				_get_page(y)
 			break
 	var links := []
@@ -858,6 +873,7 @@ func _its_kinds(x: Dictionary, found: Array) -> void:
 		q._on_close = Callable()
 		q._drop_win()
 	_read_on()
+	_list_keep()
 	if _many.look.is_empty():
 		_again()
 
@@ -869,6 +885,7 @@ func _many_done(x: Dictionary, state: String) -> void:
 	if state == "ready":
 		x["look"] = _why_not(x.draft)
 	_read_on()
+	_list_keep()
 	if _listing():
 		_list_touch(x)
 	elif is_same(_many["items"][_many.at], x):
@@ -907,6 +924,8 @@ func _many_next() -> void:
 
 # All of them seen, or stopped: a clean page, saying what went in the book.
 func _many_end() -> void:
+	if _listing():
+		Pages.drop_list()
 	var added: Array = _many.added
 	var had: Array = _many.had
 	var kind: String = _many["items"][0].kind
@@ -1103,6 +1122,7 @@ func _flip_one(x: Dictionary) -> void:
 	if x.on and x.state == "" and _many.get("stopped", false):
 		x["now"] = true
 	_read_on()
+	_list_keep()
 	_list_touch(x)
 
 func _look(x: Dictionary) -> void:
@@ -1130,6 +1150,7 @@ func _to_list(keep: bool) -> void:
 	x.on = keep
 	x["look"] = _why_not(d)
 	_many.look = {}
+	_list_keep()
 	_start(x.kind, str(_many.year))
 	if is_instance_valid(q._sc):
 		q._sc.set_meta("page", "")
@@ -1149,11 +1170,13 @@ func _failed_win(x: Dictionary) -> void:
 		K.expand(q._ghost("Leave it out", func():
 			x.on = false
 			q._close_win()
+			_list_keep()
 			_list_touch(x))),
 		K.expand(q._gold("Try again", func():
 			x.merge({"state": "", "on": true, "now": true}, true)
 			q._close_win()
 			_read_on()
+			_list_keep()
 			_list_touch(x)))])])
 
 func _stop() -> void:
@@ -1165,6 +1188,7 @@ func _stop() -> void:
 	if is_instance_valid(_asking):
 		_asking.cancel()
 	_asking = null
+	_list_keep()
 	_again()
 
 func _read_rest() -> void:
@@ -1184,25 +1208,109 @@ func _add_these() -> void:
 		x.state = "added"
 		_many.added.append(str(r.entry.name))
 	q._close_win()
-	if _going() or _many["items"].any(func(x): return x.get("on", true) and x.state == "ready"):
+	if _going() or _to_check().size():
+		_list_keep()
 		_again()  # the rest are still read, or some need a look
 	else:
 		_many_end()
 
+# Finished with the list: what's ticked and not in the book is asked about first, the ones that need a look too.
 func _done() -> void:
-	if _addable().size():
-		_unadded_win(_many_end)
+	if _addable().size() or _to_check().size():
+		_unadded_win()
 	else:
 		_many_end()
 
-# Read and ticked, and not added: asked before they're let go.
-func _unadded_win(leave_: Callable) -> void:
+# Ticked and read, but something in it is still for them to do.
+func _to_check() -> Array:
+	return _many.get("items", []).filter(func(x): return x.get("on", true) and x.state == "ready" and str(x.get("look", "")) != "")
+
+func _unadded_win() -> void:
 	var n := _addable().size()
+	var m := _to_check().size()
+	var one := func(k: int, a: String, b: String) -> String: return a if k == 1 else b
+	var out := func():
+		q._drop_win()
+		_many_end()
 	q._on_close = Callable()
-	q._window("Add the %s you ticked?" % ("one" if n == 1 else str(n)), [q._l("%s read and ready. Left out, %s not in your book." % ["It's" if n == 1 else "They're", "it's" if n == 1 else "they're"], 15, null, {"wrap": true}),
-		K.HB(10, [K.expand(q._ghost("Leave them out" if n > 1 else "Leave it out", func():
-			q._drop_win()
-			leave_.call())), K.expand(q._gold("Add them" if n > 1 else "Add it", _add_these))])])
+	if n == 0:  # only ones that need a look
+		q._window("Leave out the %s that %s a look?" % [one.call(m, "one", str(m)), one.call(m, "needs", "need")], [
+			q._l("Your wizard read %s, but %s something from you before %s can go in your book." % [one.call(m, "it", "them"), one.call(m, "it needs", "each needs"), one.call(m, "it", "they")], 15, null, {"wrap": true}),
+			K.HB(10, [K.expand(q._ghost(one.call(m, "Leave it out", "Leave them out"), out)), K.expand(q._gold(one.call(m, "Check it", "Check them"), func():
+				q._close_win()
+				_look(_to_check()[0])))])])
+		return
+	var said := "%s read and ready. Left out, %s not in your book." % [one.call(n, "It's", "They're"), one.call(n, "it's", "they're")]
+	if m:
+		said += " %s first: close this to check %s." % [one.call(m, "One more needs a look", "%d more need a look" % m), one.call(m, "it", "them")]
+	q._window("Add the %s you ticked?" % one.call(n, "one", str(n)), [q._l(said, 15, null, {"wrap": true}),
+		K.HB(10, [K.expand(q._ghost(one.call(n + m, "Leave it out", "Leave them out"), out)), K.expand(q._gold(one.call(n, "Add it", "Add them"), _add_these))])])
+
+# ---------- a list kept for later ----------
+
+# Something on it is still to be read or added.
+func _worth_keeping() -> bool:
+	return _many.get("items", []).any(func(x): return x.get("on", true) and x.state in ["", "reading", "ready", "failed"])
+
+func _list_keep() -> void:
+	if not _listing():
+		return
+	if _worth_keeping():
+		Pages.keep_list(_many)
+	else:
+		Pages.drop_list()
+
+# Back from the list: kept as it is for later (the card on the first page), and the reading stops.
+func _list_away() -> void:
+	if not _worth_keeping():
+		_many_end()
+		return
+	var kind: String = _many["items"][0].kind
+	var year := _list_year()
+	_list_keep()
+	_drop_many()
+	q._on_close = Callable()
+	q._drop_win()
+	_clean_page(kind, year, [])
+
+func _unfinished(m: Dictionary) -> Control:
+	var items: Array = m["items"].filter(func(x): return x.on)
+	var read := items.filter(func(x): return x.state == "ready").size()
+	var left := items.filter(func(x): return x.state in ["", "failed"]).size()
+	var title: String = m.title if m.title != "" else FillIn.site_of(m.url)
+	var said := []
+	if read:
+		said.append("%d read, not in your book yet" % read)
+	if left:
+		said.append("%d still to read" % left)
+	var x := K.P(q._lit().merged({"radius": 12, "fill": Color(t.accent, 0.08), "bw": 1.0}, true), K.HB(10, [
+		K.expand(K.VB(1, [q._cap("NOT FINISHED"), q._l(title, 16, null, {"wrap": true}), q._dim(" · ".join(said))])),
+		K.center_v(q._l("Open", 14, t.accent)), K.center_v(K.icon("chevron", t.accent, 12))]), [13, 9, 12, 10])
+	x.set_meta("say", "Not finished: " + title)
+	K.on_hold(x, _forget_win.bind(title))
+	return K.on_tap(x, _list_back)
+
+# As it was when they left it; what's still to read waits for "Read the rest".
+func _list_back() -> void:
+	var m := Pages.the_list()
+	if m.is_empty():
+		_again()
+		return
+	_many = m.merged({"at": 0, "list": true, "look": {}, "scroll": 0, "stopped": m["items"].any(func(x): return x.on and x.state == ""),
+		"next": 1 + m["items"].reduce(func(a, x): return maxi(a, int(x.n)), 0)}, true)
+	for x in _many["items"]:
+		if x.state == "ready":
+			x["look"] = _why_not(x.draft)
+	if is_instance_valid(q._sc):
+		q._sc.set_meta("page", "")
+	_again()
+
+func _forget_win(title: String) -> void:
+	q._window("Forget this list?", [q._l("%s. What's read and not added is gone; what you added stays in your book." % title, 15, null, {"wrap": true}),
+		K.HB(10, [K.expand(q._ghost("Forget it", func():
+			Pages.drop_list()
+			q._close_win()
+			_again())), K.expand(q._gold("Keep it", q._close_win))])])
 
 func _own_words(x: Dictionary) -> void:
 	x.url = _doing.url
