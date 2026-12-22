@@ -1,0 +1,356 @@
+# 3D dice acting out a roll the app has already made (the user's picks: D and way 1 of
+# mockups/shots/app/dice-3d-options.jpg, the moments of dice-looks-options.jpg): they fly in from the
+# left, land by a spot on the screen with the app's numbers on top, stay a moment and fade. Nothing
+# here decides a number, and nothing waits for a tap: what's under them stays usable.
+#   DiceTray.throw(get_tree(), {"dice": [{"kind": "d20", "n": 17}], "look": "theme:obsidian"})
+# opts: dice [{kind, n, drop: the one advantage doesn't keep, face: other words for its numbers}],
+# look (core/dice_looks.gd id), at (where they land, in the window; its middle), size (a die's width
+# in dp), tag (whose), nat (20: the golden burst; 1: it crumbles), tell (0..1: it glows as it rolls),
+# hold (seconds they stay), landed (called once, when they all lie still).
+extends CanvasLayer
+
+const K := preload("res://ui/kit.gd")
+const Shapes := preload("res://core/dice_shapes.gd")
+const Throws := preload("res://core/dice_throws.gd")
+const DiceMesh := preload("res://ui/dice_mesh.gd")
+
+const TILT := 0.49  # the eye leans back this far from straight above (28 degrees)
+const MOST := 12  # dice drawn: more (Meteor Swarm's 40) are in the total only
+const GOLD := Color("#ffd36a")
+const FADE := 0.35
+
+static var _env: Environment
+static var _blob: Texture2D
+static var _halo: Texture2D
+
+var dice: Array = []
+var nat := 0
+var tell := 0.0
+var hold := 1.3
+var tag := ""
+var on_landed := Callable()
+var at := Vector2.ZERO
+var ppu := 40.0  # pixels to a die size (half its width)
+
+var _t := 0.0
+var _rest := 0.0  # when the last one lies still
+var _is_landed := false
+var _pic: TextureRect
+var _vp: SubViewport
+var _cam: Camera3D
+var _fx: Control  # light over the dice
+var _under: Control  # and round them, behind
+var _box := Rect2()  # the part of the window the dice are drawn in
+var _pieces: Node3D
+
+static func throw(tree: SceneTree, opts: Dictionary) -> CanvasLayer:
+	var tray = load("res://ui/dice_tray.gd").new()
+	tray._take(opts, tree.root.get_visible_rect().size)
+	if tray.dice.is_empty():
+		tray.free()
+		return null
+	tree.root.add_child(tray)
+	return tray
+
+func _take(opts: Dictionary, win: Vector2) -> void:
+	layer = 58  # over the sheet and the map, under the hit cards (60)
+	name = "DiceTray"
+	nat = int(opts.get("nat", 0))
+	tell = float(opts.get("tell", 0.0))
+	hold = float(opts.get("hold", 1.3))
+	tag = str(opts.get("tag", ""))
+	on_landed = opts.get("landed", Callable())
+	at = opts.get("at", win / 2.0)
+	var look := str(opts.get("look", "theme:obsidian"))
+	var good: Array = opts.get("dice", []).filter(func(x): return int(x.get("n", 0)) >= 1 and int(x.n) <= Shapes.top(str(x.get("kind", ""))))
+	good = good.slice(0, MOST)
+	var many := good.size()
+	var wide: float = float(opts.get("size", 78.0)) * (1.0 if many <= 4 else 0.8 if many <= 8 else 0.68)
+	ppu = wide * K.S / 2.0
+	var row := mini(many, 4 if many <= 8 else 5)
+	for i in many:
+		var d: Dictionary = good[i]
+		var r := i / row
+		var in_row := mini(row, many - r * row)
+		var spot := Vector3((i % row - (in_row - 1) / 2.0) * 2.25, 0, (r - (ceili(many / float(row)) - 1) / 2.0) * 2.35)
+		if many > 1:
+			spot += Vector3(randf_range(-0.14, 0.14), 0, randf_range(-0.2, 0.2))
+		var th := _pick(str(d.kind), int(d.n))
+		dice.append({"kind": str(d.kind), "n": int(d.n), "drop": d.get("drop", false) == true, "look": str(d.get("look", look)), "face": d.get("face", {}),
+			"throw": th[0], "yaw": th[1], "spot": spot, "wait": 0.0 if i == 0 else randf_range(0.02, 0.16), "node": null, "shade": null})
+	for d in dice:
+		_rest = maxf(_rest, d.wait + Throws.length(d.kind, d.throw))
+	# On the screen whole, wherever it was asked for.
+	var need := Rect2(Vector2.ZERO, Vector2.ZERO)
+	for d in dice:
+		need = need.merge(Rect2(_flat(d.spot) * ppu, Vector2.ZERO).grow(ppu * 1.25))
+	if need.size.x < win.x and need.size.y < win.y:
+		at = at.clamp(-need.position, win - need.end)
+
+# A throw whose number ends nearly upright for the reader: [which, the turn of its path].
+static func _pick(kind: String, n: int) -> Array:
+	var best := [0, 0.0]
+	var off := INF
+	var up := Vector3.ZERO
+	for lab in Shapes.solid(kind).labels:
+		if lab.n == n:
+			up = lab.up
+	for k in 20:
+		var i := randi() % maxi(1, Throws.count(kind))
+		var yaw := randf_range(-0.6, 0.6)
+		var u := Basis(Vector3.UP, yaw) * (Throws.pose(kind, i, 99.0, n).basis * up)
+		var a := absf(atan2(u.x, -u.z))
+		if a < off:
+			off = a
+			best = [i, yaw]
+		if a < 0.45:
+			break
+	return best
+
+# Where a point over the table shows, from the landing spot, in die sizes (right, down).
+static func _flat(p: Vector3) -> Vector2:
+	return Vector2(p.x, p.z * cos(TILT) - p.y * sin(TILT))
+
+func _pose(d: Dictionary, t: float) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, d.yaw), d.spot) * Throws.pose(d.kind, d.throw, t - d.wait, d.n)
+
+func _ready() -> void:
+	var win := get_viewport().get_visible_rect()
+	# Only as much of the window as they cross: a 3D picture of a whole tablet costs too much.
+	_box = Rect2(at, Vector2.ZERO)
+	for d in dice:
+		for k in range(0, int(Throws.length(d.kind, d.throw) * 15.0) + 1):
+			_box = _box.expand(at + _flat(_pose(d, d.wait + k / 15.0).origin) * ppu)
+		_box = _box.expand(at + _flat(d.spot) * ppu)
+	_box = _box.grow(ppu * 2.3).intersection(win)
+	_box = Rect2(_box.position.floor(), _box.size.ceil().max(Vector2.ONE * 8.0))
+	_vp = SubViewport.new()
+	# As many pixels as the screen has there (the window's units are bigger than a pixel or smaller).
+	_vp.size = Vector2i((_box.size * get_viewport().get_final_transform().get_scale()).ceil())
+	_vp.transparent_bg = true
+	_vp.own_world_3d = true
+	_vp.msaa_3d = Viewport.MSAA_4X
+	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(_vp)
+	_light()
+	_cam = Camera3D.new()
+	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_cam.size = _box.size.y / ppu
+	_cam.near = 0.1
+	_cam.far = 80.0
+	var turn := Basis(Vector3.RIGHT, -(PI / 2.0 - TILT))
+	var mid := (_box.get_center() - at) / ppu  # the picture's middle, from the landing spot
+	_cam.transform = Transform3D(turn, turn * Vector3(mid.x, -mid.y, 40.0))
+	_vp.add_child(_cam)
+	for d in dice:
+		d.shade = _shadow()
+		_vp.add_child(d.shade)
+		d.node = DiceMesh.die(d.kind, d.look, d.face)
+		_vp.add_child(d.node)
+	_under = _lit(_draw_under)
+	_pic = TextureRect.new()
+	_pic.texture = _vp.get_texture()
+	_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_pic.position = _box.position
+	_pic.size = _box.size
+	_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_pic)
+	_fx = _lit(_draw_fx)
+	if tag != "":
+		_tag()
+	_show(0.0)
+
+# A layer that only adds light.
+func _lit(draw: Callable) -> Control:
+	var c := Control.new()
+	K.full(c)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var add := CanvasItemMaterial.new()
+	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	c.material = add
+	c.draw.connect(draw)
+	add_child(c)
+	return c
+
+func _light() -> void:
+	if _env == null:
+		_env = Environment.new()
+		_env.background_mode = Environment.BG_CLEAR_COLOR
+		var sm := ProceduralSkyMaterial.new()
+		sm.sky_top_color = Color(0.46, 0.48, 0.54)
+		sm.sky_horizon_color = Color(0.62, 0.56, 0.48)
+		sm.ground_bottom_color = Color(0.3, 0.28, 0.26)
+		sm.ground_horizon_color = Color(0.55, 0.5, 0.44)
+		var sky := Sky.new()
+		sky.sky_material = sm
+		sky.radiance_size = Sky.RADIANCE_SIZE_64
+		_env.sky = sky
+		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		_env.ambient_light_energy = 0.55
+		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	var we := WorldEnvironment.new()
+	we.environment = _env
+	_vp.add_child(we)
+	for l in [[1.3, Vector3(-55, -35, 0)], [0.45, Vector3(-30, 140, 0)]]:
+		var sun := DirectionalLight3D.new()
+		sun.light_energy = l[0]
+		sun.rotation_degrees = l[1]
+		_vp.add_child(sun)
+
+# A soft dark spot on the table under a die: small and faint while it's high.
+func _shadow() -> MeshInstance3D:
+	if _blob == null:
+		_blob = _round(Color(0, 0, 0, 0.55), Color(0, 0, 0, 0.34))
+	var q := PlaneMesh.new()
+	q.size = Vector2(2.8, 2.8)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_texture = _blob
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	mi.material_override = m
+	return mi
+
+# A round picture fading out to its edge, by way of `half`.
+static func _round(middle: Color, half: Color) -> Texture2D:
+	var g := Gradient.new()
+	g.set_color(0, middle)
+	g.set_color(1, Color(middle, 0.0))
+	g.add_point(0.45, half)
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 64
+	gt.height = 64
+	return gt
+
+func _tag() -> void:
+	var low := -INF
+	for d in dice:
+		low = maxf(low, _flat(d.spot).y)
+	var l := K.P({"fill": Color(0.05, 0.07, 0.09, 0.86), "radius": 9, "border": Color(GOLD, 0.7), "bw": 1.0},
+		K.L(tag, K.font("IBMPlexSans", 600), 12, GOLD), [8, 3, 8, 3])
+	l.name = "Tag"
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(l)
+	l.reset_size()
+	l.position = at + Vector2(-l.size.x / 2.0, (low + 1.35) * ppu)
+
+func _process(delta: float) -> void:
+	# One slow picture (the first time dice show, an old phone) doesn't skip the throw.
+	_t += minf(delta, 0.05)
+	_show(_t)
+	if not _is_landed and _t >= _rest:
+		_is_landed = true
+		for d in dice:
+			if d.drop:
+				_dim(d)
+		if on_landed.is_valid():
+			on_landed.call()
+	var over := _rest + hold - _t
+	if over < 0.0:
+		for c in [_pic, _fx, _under, get_node_or_null("Tag")]:
+			if c != null:
+				c.modulate.a = clampf(1.0 + over / FADE, 0.0, 1.0)
+	if over < -FADE:
+		queue_free()
+
+func _show(t: float) -> void:
+	for d in dice:
+		var x := _pose(d, t)
+		d.node.transform = x
+		var high: float = maxf(0.0, x.origin.y - 0.8)
+		d.shade.position = Vector3(x.origin.x + 0.12 + high * 0.1, 0.0, x.origin.z + 0.1 + high * 0.08)
+		d.shade.scale = Vector3.ONE * (1.0 + high * 0.12)
+		d.shade.material_override.albedo_color.a = clampf(1.0 - high * 0.2, 0.15, 1.0)
+	if nat == 1 and t > _rest + 0.45:
+		_crumble(t - _rest - 0.45)
+	if nat == 20 or tell > 0.0:
+		_fx.queue_redraw()
+		_under.queue_redraw()
+
+# The kept die: the one whose 20 or 1 it is.
+func _kept() -> Dictionary:
+	for d in dice:
+		if not d.drop:
+			return d
+	return dice[0]
+
+# The die advantage or disadvantage doesn't keep goes dull.
+func _dim(d: Dictionary) -> void:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.13, 0.14, 0.16, 0.66)
+	for c in d.node.get_children():
+		c.material_overlay = m
+
+# A natural 1: it held on the 1 for a moment, then falls apart.
+func _crumble(s: float) -> void:
+	var d := _kept()
+	if _pieces == null:
+		_pieces = DiceMesh.broken(d.kind, d.look)
+		_vp.add_child(_pieces)
+		_pieces.transform = d.node.transform
+		for p in _pieces.get_children():
+			p.set_meta("from", p.transform)
+			p.set_meta("spin", Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 5.0)
+			p.set_meta("push", randf_range(0.7, 1.5))
+		d.node.visible = false
+	var back := _pieces.basis.inverse()
+	for p in _pieces.get_children():
+		var from: Transform3D = p.get_meta("from")
+		var start: Vector3 = _pieces.basis * from.origin + _pieces.position
+		var out: Vector3 = _pieces.basis * (p.get_meta("out") as Vector3)
+		var go := Vector3(out.x, maxf(out.y, 0.0) * 0.6, out.z) * float(p.get_meta("push")) * (1.0 - exp(-3.0 * s)) * 0.75
+		var y := maxf(0.06, start.y + go.y - 9.0 * s * s)
+		var lying := clampf(s * 3.0, 0.0, 1.0)
+		p.position = back * (Vector3(start.x + go.x, y, start.z + go.z) - _pieces.position)
+		p.basis = from.basis * Basis.from_euler((p.get_meta("spin") as Vector3) * 0.22 * lying)
+	d.shade.material_override.albedo_color.a = maxf(0.25, 1.0 - s * 1.5)
+
+# How strong the tell is now: up as it rolls, gone soon after it lands.
+func _telling() -> float:
+	return tell * 0.85 * clampf(_t * 3.0, 0.0, 1.0) * (1.0 if _t < _rest else maxf(0.0, 1.0 - (_t - _rest) * 2.5))
+
+# Behind the dice: the tell's trail, and a natural 20's glow and rays.
+func _draw_under() -> void:
+	var d := _kept()
+	var a := _telling()
+	if a > 0.0:
+		for k in 8:
+			_glow(_under, at + _flat(_pose(d, _t - k * 0.03).origin) * ppu, ppu * (2.5 - k * 0.2), a * (0.75 if k == 0 else 0.34 * (1.0 - k / 8.0)))
+	if nat == 20 and _t > _rest:
+		var s := _t - _rest
+		var go := 1.0 - exp(-4.5 * s)
+		a = clampf(1.0 - s / 1.2, 0.0, 1.0)
+		var here := at + _flat(d.node.position) * ppu
+		_glow(_under, here, ppu * (2.4 + 1.9 * go), 0.95 * a)
+		for k in 16:
+			var way := Vector2.from_angle(k * TAU / 16.0 + 0.08)
+			var far := ppu * (1.0 + (3.0 if k % 2 == 0 else 2.0) * go)
+			var side := way.orthogonal() * ppu * (0.2 if k % 2 == 0 else 0.13)
+			var c := Color(GOLD, 0.62 * a)
+			_under.draw_polygon(PackedVector2Array([here + way * ppu * 0.6 - side, here + way * far, here + way * ppu * 0.6 + side]),
+				PackedColorArray([c, Color(GOLD, 0.0), c]))
+
+# Over them: a little of the light on the die itself, and the ring that runs out.
+func _draw_fx() -> void:
+	var here := at + _flat(_kept().node.position) * ppu
+	_glow(_fx, here, ppu * 1.5, _telling() * 0.3)
+	if nat == 20 and _t > _rest:
+		var s := _t - _rest
+		var go := 1.0 - exp(-4.5 * s)
+		var a := clampf(1.0 - s / 1.2, 0.0, 1.0)
+		_glow(_fx, here, ppu * 1.9, 0.6 * clampf(1.0 - s * 3.0, 0.0, 1.0))
+		_fx.draw_arc(here, ppu * (0.9 + 2.3 * go), 0.0, TAU, 72, Color(GOLD, 0.8 * a), maxf(1.5, ppu * 0.1 * a), true)
+
+func _glow(on: Control, p: Vector2, r: float, a: float) -> void:
+	if a <= 0.01:
+		return
+	if _halo == null:
+		_halo = _round(Color.WHITE, Color(1, 1, 1, 0.4))
+	on.draw_texture_rect(_halo, Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), false, Color(GOLD, a))

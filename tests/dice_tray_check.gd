@@ -1,0 +1,117 @@
+# The dice on the screen (ui/dice_tray.gd, ui/dice_mesh.gd, core/dice_looks.gd): they land with the
+# app's numbers on top, whole on the screen, say so once, and clear themselves away; the 1 falls
+# apart; every look has what it needs and every digit is really drawn.
+# godot --headless --path . -s res://tests/dice_tray_check.gd -- OUT_DIR
+extends SceneTree
+
+const Shapes := preload("res://core/dice_shapes.gd")
+const Looks := preload("res://core/dice_looks.gd")
+const DiceMesh := preload("res://ui/dice_mesh.gd")
+const Tray := preload("res://ui/dice_tray.gd")
+const Themes := preload("res://ui/themes.gd")
+
+var failed := 0
+
+func ok(name: String, cond: bool, got = null) -> void:
+	print(("PASS " if cond else "FAIL ") + name + ("" if cond else "  got: " + str(got)))
+	if not cond:
+		failed += 1
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+# A tray moved on by hand, s seconds in all.
+func _play(tr, s: float) -> void:
+	for i in int(s / 0.04):
+		if is_instance_valid(tr) and not tr.is_queued_for_deletion():
+			tr._process(0.04)
+
+func _throw(opts: Dictionary):
+	var tr = Tray.throw(self, opts)
+	if tr != null:
+		tr.set_process(false)
+	return tr
+
+func _run() -> void:
+	await process_frame
+	# ---- the looks ----
+	var ids := Themes.IDS + Themes.DM_IDS
+	ok("every art theme has a set of its own", ids.all(func(i): return Looks.THEMES.has(i)), ids.filter(func(i): return not Looks.THEMES.has(i)))
+	var bodies := {}
+	for i in Looks.THEMES:
+		bodies[Looks.THEMES[i][0]] = true
+	ok("…no two with the same body colour", bodies.size() == Looks.THEMES.size())
+	ok("twelve skins to earn, each with its picture", Looks.SKINS.size() == 12 and Looks.SKINS.keys().all(func(i): return ResourceLoader.exists(Looks.look(i).tex)),
+		Looks.SKINS.keys().filter(func(i): return not ResourceLoader.exists(Looks.look(i).tex)))
+	ok("a character's dice: the theme's set until they choose", Looks.id_for({}, "walnut") == "theme:walnut" and Looks.id_for({"dice": {"look": "metal"}}, "walnut") == "metal")
+	ok("a look this app doesn't know: the theme's", Looks.id_for({"dice": {"look": "plaid"}}, "walnut") == "theme:walnut" and Looks.look("plaid").id == "theme:obsidian" and Looks.id_for({}, "?") == "theme:obsidian")
+	# ---- the numbers: a font's 6 and 9 weren't drawn at all (2026-12-21) ----
+	var bare := []
+	for c in "0123456789":
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		DiceMesh._print(st, "d6", Shapes.solid("d6").labels[0], c, Vector3.ZERO)
+		var m := st.commit()
+		if m.get_surface_count() == 0 or m.surface_get_array_len(0) < 20:
+			bare.append(c)
+	ok("every digit is drawn", bare.is_empty(), bare)
+	var parts := []
+	for k in Shapes.KINDS:
+		var d := DiceMesh.die(k, "dragon")
+		if d.get_child_count() != 3 or d.get_children().any(func(c): return c.mesh.get_surface_count() != 1):
+			parts.append(k)
+		d.free()
+	ok("each die: a body, rims and numbers, one draw each", parts.is_empty(), parts)
+
+	# ---- a throw ----
+	seed(3)
+	var said := []
+	var win := root.get_visible_rect()
+	var tr = _throw({"dice": [{"kind": "d20", "n": 17}, {"kind": "d6", "n": 4}, {"kind": "d10", "n": 10}, {"kind": "d4", "n": 2}], "at": win.get_center(), "tag": "Bee", "landed": func(): said.append(1)})
+	ok("four dice on the screen, the player's name by them", tr != null and tr.dice.size() == 4 and tr.get_node_or_null("Tag") != null)
+	_play(tr, 0.5)
+	ok("still rolling after half a second", said.is_empty() and not tr._is_landed)
+	_play(tr, 2.6 - 0.5)
+	ok("landed, said once", said.size() == 1, said)
+	ok("the app's numbers on top: 17, 4, 10, 2", tr.dice.map(func(d): return Shapes.value_up(d.kind, d.node.basis)) == [17, 4, 10, 2], tr.dice.map(func(d): return Shapes.value_up(d.kind, d.node.basis)))
+	_play(tr, 3.0)
+	ok("gone by itself after a moment", tr.is_queued_for_deletion() and said.size() == 1)
+	await process_frame
+	# Nearly upright for the reader: the number's top toward the top of the screen.
+	var tilted := 0
+	for i in 60:
+		var th: Array = Tray._pick("d20", 1 + i % 20)
+		var up: Vector3 = Shapes.solid("d20").labels.filter(func(l): return l.n == 1 + i % 20)[0].up
+		var u: Vector3 = Basis(Vector3.UP, th[1]) * (load("res://core/dice_throws.gd").pose("d20", th[0], 99.0, 1 + i % 20).basis * up)
+		if absf(atan2(u.x, -u.z)) > 0.6:
+			tilted += 1
+	ok("the number on top reads nearly upright (57 of 60 at least)", tilted <= 3, tilted)
+	# ---- by the edge: whole on the screen ----
+	tr = _throw({"dice": range(5).map(func(i): return {"kind": "d6", "n": i + 1}), "at": Vector2(2, win.size.y - 2)})
+	_play(tr, 2.6)
+	var off: Array = tr.dice.filter(func(d): return not win.grow(1).encloses(Rect2(tr.at + Tray._flat(d.spot) * tr.ppu, Vector2.ZERO).grow(tr.ppu)))
+	ok("asked for at the corner: every die still on the screen whole", off.is_empty(), [tr.at, tr.ppu, off.size()])
+	tr.free()
+	# ---- many, none, nonsense ----
+	tr = _throw({"dice": range(40).map(func(i): return {"kind": "d6", "n": 6})})
+	ok("40d6 (Meteor Swarm): twelve are drawn", tr.dice.size() == 12, tr.dice.size())
+	tr.free()
+	ok("no dice, or none there's a shape for: nothing", _throw({"dice": []}) == null and _throw({"dice": [{"kind": "d7", "n": 3}, {"kind": "d6", "n": 9}]}) == null)
+	# ---- advantage: the die not kept goes dull; the moments are the kept one's ----
+	tr = _throw({"dice": [{"kind": "d20", "n": 20, "drop": true}, {"kind": "d20", "n": 1}], "nat": 1})
+	_play(tr, 2.8)
+	ok("the die not kept is dimmed, the other isn't", tr.dice[0].node.get_child(0).material_overlay != null and tr.dice[1].node.get_child(0).material_overlay == null)
+	ok("the 1 holds a moment first", tr.dice[1].node.visible or tr._t - tr._rest > 0.45, tr._t - tr._rest)
+	_play(tr, maxf(0.0, tr._rest + 1.1 - tr._t))
+	ok("then the kept die, the 1, falls apart in twenty pieces", tr._pieces != null and tr._pieces.get_child_count() == 20 and not tr.dice[1].node.visible and tr.dice[0].node.visible)
+	var sunk: Array = tr._pieces.get_children().filter(func(p): return (tr._pieces.transform * p.position).y < 0.0) if tr._pieces != null else ["none"]
+	ok("…none of them under the table", sunk.is_empty(), sunk.size())
+	tr.free()
+	tr = _throw({"dice": [{"kind": "d20", "n": 20}], "nat": 20, "tell": 1.0})
+	_play(tr, 0.6)
+	var mid: float = tr._telling()
+	_play(tr, tr._rest + 0.6 - tr._t)
+	ok("a 20 glows as it rolls, and not after", mid > 0.5 and tr._telling() < 0.05, [mid, tr._telling()])
+	tr.free()
+	print("dice_tray_check: %d failed" % failed)
+	quit(1 if failed else 0)
