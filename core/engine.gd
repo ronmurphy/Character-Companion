@@ -289,7 +289,15 @@ static func compute(ch: Dictionary) -> Dictionary:
 		hp_parts.append({"label": "Bonus HP", "value": U.num(hp.bonus)})
 	hp_parts.append({"label": "CON modifier x %d levels" % level, "value": own_con * level})
 	for m in x.find("bonus", "hit-points-per-level"):
-		hp_parts.append({"label": x.src(m) + " x %d" % level, "value": x.mval(m) * level})
+		# Draconic Resilience: 1 for each SORCERER level (both years: "whenever you gain a level in this
+		# class"), not each of a sorcerer / fighter's. A dwarf's toughness: every level.
+		var of := level
+		if x.src(m).begins_with("Draconic Resilience"):
+			of = 0
+			for c in U.ag(ch, "classes"):
+				if str(c.get("name", "")) == "Sorcerer":
+					of += int(U.num(c.get("level")))
+		hp_parts.append({"label": x.src(m) + " x %d" % of, "value": x.mval(m) * of})
 	for m in x.find("bonus", "hit-points"):  # Aid: 5 more (a spell on you, core/item_play.gd)
 		hp_parts.append({"label": x.src(m), "value": x.mval(m)})
 	var hp_max := U.num(hp.override) if hp.get("override") != null else total(hp_parts)

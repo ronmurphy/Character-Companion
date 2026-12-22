@@ -12,6 +12,7 @@ const K := preload("res://ui/kit.gd")
 const U := preload("res://core/util.gd")
 const LevelUp := preload("res://core/level_up.gd")
 const Rewards := preload("res://core/rewards.gd")
+const Multi := preload("res://core/multiclass.gd")
 const Rules := preload("res://core/engine.gd")
 const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
@@ -39,7 +40,8 @@ static func open_xp(sheet) -> void:
 static func open_level(sheet, ci: int) -> void:
 	var w = load("res://ui/level_up.gd").new()
 	w._start(sheet)
-	w.st = {"ci": maxi(0, ci), "how": "", "die": 0, "text": "", "pick": "", "up": {}, "other": "", "sub": "", "sub_text": "", "wz": "", "wz_ids": [], "wz_off": {}, "wz_note": ""}
+	w.st = {"ci": maxi(0, ci), "how": "", "die": 0, "text": "", "pick": "", "up": {}, "other": "", "sub": "", "sub_text": "", "wz": "", "wz_ids": [], "wz_off": {}, "wz_note": "",
+		"rolls": {}, "other_class": false, "join": "", "skill": "", "tool": ""}  # another class: the row open, the one taken, what it lets you pick
 	w._fill_level()
 
 func _start(sheet) -> void:
@@ -171,7 +173,8 @@ func _fill_xp() -> void:
 		v.add_child(K.P({"fill": t.card.fill, "radius": 12}, row, [12, 6, 8, 6]))
 		if int(st.undo) == ci:
 			var r := LevelUp.last_of(ch, ci)
-			v.add_child(_small("Take back %s %d? Its %d hit points, and what it added (scores, a feat, features, slots), go too." % [str(c.get("name", "")), int(r.get("to", 0)), int(r.get("hp_add", 0))], t.text))
+			v.add_child(_small("Take back %s %d%s? Its %d hit points, and what it added (scores, a feat, features, slots), go too." % [str(c.get("name", "")), int(r.get("to", 0)),
+				", and the class with it" if int(r.get("from", 1)) == 0 else "", int(r.get("hp_add", 0))], t.text))
 			v.add_child(K.HB(10, [s._button("Keep it", t.roll_btn, t.text, func():
 				st.undo = -1
 				_fill_xp()), s._button("Take it back", t.roll_btn, t.danger, func():
@@ -194,7 +197,12 @@ func _fill_xp() -> void:
 	_fit.call_deferred()
 
 func _undo_ask(ci: int) -> void:
-	if LevelUp.last_of(ch, ci).is_empty():
+	var newest := LevelUp.newest(ch)
+	var mine := LevelUp.last_of(ch, ci)
+	if not mine.is_empty() and str(mine.id) != str(newest.get("id", "")):
+		st.why = "Take back %s %d first: it came after." % [str(newest.get("class", "")), int(newest.get("to", 0))]
+		st.undo = -1
+	elif mine.is_empty():
 		var c: Dictionary = U.ag(ch, "classes")[ci]
 		var from := "D&D Beyond: change it there, then Refresh" if str(U.dg(ch, "meta").get("source", "")) == "dndbeyond" else ("making the character" if ch.get("made") is Dictionary else "your import")
 		st.why = "%s %d came from %s. − takes back only a level-up made here." % [str(c.get("name", "")), int(U.num(c.get("level"))), from]
@@ -230,26 +238,19 @@ func _save() -> void:
 func _fill_level() -> void:
 	_clear()
 	_go = null
-	var cls: Array = U.ag(ch, "classes")
-	var p := LevelUp.plan(ch, int(st.ci))
+	var p := LevelUp.plan(_who(), _ci())
 	var to_total := Rewards.level_of(ch) + 1
 	v.add_child(K.L("Level %d!" % to_total, t.fh, 26, t.accent))
-	if cls.size() > 1:
-		v.add_child(_head("WHICH CLASS"))
-		var chips := []
-		for i in cls.size():
-			var c: Dictionary = cls[i]
-			chips.append(s._toggle("%s %d → %d" % [str(c.get("name", "")), int(U.num(c.get("level"))), int(U.num(c.get("level"))) + 1], i == int(st.ci), t.accent, func():
-				st.ci = i
-				st.pick = ""
-				st.up = {}
-				if not (str(st.how) in ["roll", "own"]):
-					st.how = ""
-					st.die = 0
-				_fill_level()))
-		v.add_child(s._chip_flow(chips))
-	elif p.ok:
-		v.add_child(K.L("%s %d → %d" % [p["class"], int(p.from), int(p.to)], t.fb, 16, t.text))
+	if to_total <= 20:
+		_class_part()
+	if st.other_class and str(st.join) == "":
+		_go = s._button("Level up", t.roll_btn, t.accent, func(): pass)
+		_go.name = "LevelUpDo"
+		_go.modulate.a = 0.45
+		v.add_child(K.HB(10, [s._button("Not now", t.roll_btn, t.text, _not_now.bind(to_total)), _go]))
+		_fit()
+		_fit.call_deferred()
+		return
 	if not p.ok:
 		v.add_child(_line(str(p.why)))
 		v.add_child(K.HB(10, [s._button("Close", t.roll_btn, t.text, _close)]))
@@ -258,6 +259,8 @@ func _fill_level() -> void:
 	if Rewards.xp_of(ch) > 0 and LevelUp.mode(ch) == "xp":
 		v.add_child(_small("You have %s XP." % XpBar.n(Rewards.xp_of(ch))))
 	_hp_part(p)
+	if p.joins:
+		_training_part(p)
 	_sub_part(p)
 	if str(p.asi) != "":
 		_asi_part(p)
@@ -270,20 +273,104 @@ func _fill_level() -> void:
 		if _ready(p):
 			_apply(p))
 	_go.name = "LevelUpDo"
-	v.add_child(K.HB(10, [s._button("Not now", t.roll_btn, t.text, func():
-		LevelUp.mark_asked(ch, to_total)
-		if s.storage != null:
-			s.storage.save(ch)
-		_close()), _go]))
+	v.add_child(K.HB(10, [s._button("Not now", t.roll_btn, t.text, _not_now.bind(to_total)), _go]))
 	_dim_go(p)
 	_fit()
 	_fit.call_deferred()
+
+func _not_now(to_total: int) -> void:
+	LevelUp.mark_asked(ch, to_total)
+	if s.storage != null:
+		s.storage.save(ch)
+	_close()
+
+# Who levels up, for core/level_up.gd: the character, with the class being taken now at level 0.
+func _who() -> Dictionary:
+	return ch if str(st.join) == "" else Multi.joined(ch, str(st.join))
+
+func _ci() -> int:
+	return int(st.ci) if str(st.join) == "" else U.ag(ch, "classes").size()
+
+# Which class goes up: one the character has, or another (SRD 5.1 and 5.2, "Multiclassing"): those the
+# scores allow first, the others with what they ask for. A DM may allow one anyway: it's said, not blocked.
+func _class_part() -> void:
+	var cls: Array = U.ag(ch, "classes")
+	v.add_child(_head("WHICH CLASS"))
+	var chips := []
+	for i in cls.size():
+		var c: Dictionary = cls[i]
+		chips.append(s._toggle("%s %d → %d" % [str(c.get("name", "")), int(U.num(c.get("level"))), int(U.num(c.get("level"))) + 1], not st.other_class and i == int(st.ci), t.accent, _switch.bind(i, false, "")))
+	var oth: Control = s._toggle("Another class…", st.other_class, t.accent, _switch.bind(int(st.ci), true, ""))
+	oth.name = "OtherClass"
+	chips.append(oth)
+	v.add_child(s._chip_flow(chips))
+	if not st.other_class:
+		return
+	var why := []
+	var more := []
+	var allowed := 0
+	for o in Multi.offers(ch):
+		var can: bool = o.why.is_empty()
+		allowed += int(can)
+		var chip: Control = s._toggle(str(o.name) if can else "%s · %s" % [o.name, o.needs], st.join == o.name, t.accent if can else t.danger, _switch.bind(int(st.ci), true, "" if st.join == o.name else str(o.name)))
+		chip.name = "Join_" + str(o.name)
+		if not can and st.join != o.name:
+			chip.modulate.a = 0.6
+		more.append(chip)
+		if st.join == o.name:
+			why = o.why
+	v.add_child(s._chip_flow(more))
+	if why.size():
+		var w := _small("The rules don't allow this one yet: %s. Take it only if your DM says so." % "; ".join(why), t.danger)
+		w.name = "JoinWarning"
+		v.add_child(w)
+	elif str(st.join) == "":
+		v.add_child(_small("Your new level goes to this class, and the ones you have stay as they are. The rules ask for 13 in the main scores of every class you have and the new one." if allowed > 0
+			else "The rules ask for 13 in the main scores of every class you have and the new one: your scores don't reach that for any yet."))
+
+func _switch(ci: int, other: bool, join: String) -> void:
+	st.ci = ci
+	st.other_class = other
+	st.join = join
+	st.pick = ""
+	st.up = {}
+	st.sub = ""
+	st.skill = ""
+	st.tool = ""
+	st.how = ""  # another class's hit die may be another size; one rolled is remembered by its size (_hp_part)
+	st.die = 0
+	_fill_level()
+
+# What a class that isn't your first trains you in (core/multiclass.gd gains), and the skill or the
+# instrument it lets you pick.
+func _training_part(p: Dictionary) -> void:
+	var g: Dictionary = p.gains
+	v.add_child(K.gap(2))
+	v.add_child(_head("TRAINING"))
+	v.add_child(_line(", ".join(g.prof.map(func(x): return U.title(x).replace("Thieves Tools", "Thieves' Tools")))) if g.prof.size() else _small("No new weapons or armor.", t.text))
+	for pick in [["skill", "skills", "And one skill:"], ["tool", "tools", "And one instrument:"]]:
+		if (g[pick[1]] as Array).is_empty():
+			continue
+		if str(st[pick[0]]) == "":
+			st[pick[0]] = str(g[pick[0]])
+		v.add_child(_small(pick[2]))
+		var chips := []
+		for x in g[pick[1]]:
+			var chip: Control = s._toggle(U.title(x), st[pick[0]] == x, t.accent, func():
+				st[pick[0]] = x
+				_refill())
+			chip.name = "Train_" + str(x)
+			chips.append(chip)
+		v.add_child(s._chip_flow(chips))
+	v.add_child(_small("A second class trains you in less than a first one does, and in no saving throws."))
 
 # Hit points: the app's roll, the player's own dice, the rules' average, or the most.
 func _hp_part(p: Dictionary) -> void:
 	var die := int(p.die)
 	v.add_child(K.gap(2))
 	v.add_child(_head("HIT POINTS · d%d" % die))
+	if st.rolls.has(die):  # rolled already, for this class or another with the same die: it stands
+		st.merge(st.rolls[die], true)
 	var locked: bool = str(st.how) in ["roll", "own"]
 	if not locked:
 		var roll: Control = s._toggle("Roll", false, t.accent, func():
@@ -292,7 +379,9 @@ func _hp_part(p: Dictionary) -> void:
 			var con: int = int(Rules.compute(ch).abilities.con.mod)
 			var r: Dictionary = await RollPad.ask(s.get_tree(), t, "Hit points · %s %d" % [p["class"], int(p.to)], "1d%d" % die, con)
 			if r.has("n"):
-				_set_hp("own", clampi(int(r.n), 1, die), "Your d%d showed %d" % [die, clampi(int(r.n), 1, die)])
+				var said := "Your d%d showed %d" % [die, clampi(int(r.n), 1, die)]
+				st.rolls[die] = {"how": "own", "die": clampi(int(r.n), 1, die), "text": said}
+				_set_hp("own", clampi(int(r.n), 1, die), said)
 			elif r.get("app", false):
 				_roll_hp(die))
 		var avg: Control = s._toggle("Average (%d)" % LevelUp.average(die), st.how == "avg", t.accent, func(): _set_hp("avg", LevelUp.average(die), "The average, %d" % LevelUp.average(die)))
@@ -305,12 +394,19 @@ func _hp_part(p: Dictionary) -> void:
 		if str(st.how) == "":
 			v.add_child(_small("Roll: the app rolls the d%d. I rolled: your own die. Average: the rules' fixed number. Max: your table's rule. Your CON is added either way." % die))
 	if str(st.how) != "":
-		var hp: Array = LevelUp.max_after(ch, int(st.ci), int(st.die))
+		var hp: Array = LevelUp.max_after(_who(), _ci(), int(st.die), _hp_mods(p))
 		var res := K.L("%s: %d more hit points, %d → %d" % [str(st.text), int(hp[2]), int(hp[0]), int(hp[1])], t.fn, 15, t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		res.name = "HpResult"
 		v.add_child(res)
 		var con: int = int(Rules.compute(ch).abilities.con.mod)
 		v.add_child(_small("The d%d's %d, %s CON%s." % [die, int(st.die), U.signed(con), " and what adds per level" if int(hp[2]) != int(st.die) + con else ""]))
+
+# What this level itself adds to the hit points per level (a draconic sorcerer's), for the line above.
+func _hp_mods(p: Dictionary) -> Array:
+	if not (ch.get("made") is Dictionary or p.joins):
+		return []
+	var sub := str(st.sub) if str(st.sub) != "" else str(p.sub)
+	return load("res://core/maker.gd").class_mods(LevelUp.year(ch), str(p["class"]), sub, int(p.to)).filter(func(m): return m.subType == "hit-points-per-level")
 
 # The app's die, once: it counts as it's rolled, and shows when it lands.
 func _roll_hp(die: int) -> void:
@@ -321,6 +417,7 @@ func _roll_hp(die: int) -> void:
 	st.how = "roll"
 	st.die = n
 	st.text = "Rolled %d on the d%d" % [n, die]
+	st.rolls[die] = {"how": "roll", "die": n, "text": st.text}
 	s._show_dice(Play.take_dice(), {}, {"n": n, "what": ": hit points"})
 	s._hand.then(_fill_level)
 
@@ -430,6 +527,9 @@ func _new_part(p: Dictionary) -> void:
 		for f in pair[0]:
 			any = true
 			v.add_child(_feature_card(f, "%s %d" % [pair[1], int(p.to)]))
+	for n in p.notes:
+		any = true
+		v.add_child(_small(str(n), t.text))
 	if str(p.sub_note) != "":
 		v.add_child(_small(str(p.sub_note), t.text))
 	if not any and str(p.sub_note) == "":
@@ -541,6 +641,7 @@ func _apply(p: Dictionary) -> void:
 	var sub := str(st.sub_text).strip_edges() if st.sub == "other" else str(st.sub)
 	var fills := _ticked()
 	var rec := LevelUp.apply(ch, int(st.ci), {"die": int(st.die), "how": str(st.how), "text": str(st.text), "up": st.up.duplicate(), "feat": feat, "why": why, "sub": sub,
+		"join": str(st.join), "skill": str(st.skill), "tool": str(st.tool),
 		"fills": fills.map(func(x): return x.built)})
 	if not rec.is_empty():
 		_wizard_settle(fills, int(rec.to))
@@ -553,7 +654,8 @@ func _apply(p: Dictionary) -> void:
 	# Enough XP for one more: the next one now.
 	if LevelUp.due(ch) > 0:
 		LevelUp.mark_asked(ch, LevelUp.due(ch))
-		(func(): open_level(s, int(st.ci))).call_deferred()
+		var at := U.ag(ch, "classes").size() - 1 if str(st.join) != "" else int(st.ci)
+		(func(): open_level(s, at)).call_deferred()
 
 # ---------- from the wizard (the user's pick C, 2026-12-12) ----------
 # What the free rules don't have at this level (a book subclass, a subclass or feat typed by name):

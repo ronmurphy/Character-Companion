@@ -609,7 +609,7 @@ func _kit_win() -> void:
 
 func _style_win() -> void:
 	var f: Dictionary = hero.made
-	var all := Maker.styles(f.year)
+	var all := Maker.styles_for(f.year, f["class"])
 	_window("Fighting style", all.keys().map(func(n): return _option(n, all[n], f.style == n, _changed.bind({"style": n}))))
 
 func _background_win() -> void:

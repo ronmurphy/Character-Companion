@@ -12,6 +12,7 @@ const Rules := preload("res://core/engine.gd")
 const FillIn := preload("res://core/fill_in.gd")
 const Edition := preload("res://core/edition.gd")
 const Rewards := preload("res://core/rewards.gd")
+const Multi := preload("res://core/multiclass.gd")
 const MC_SLOTS: Array = preload("res://core/import_ddb.gd").MC_SLOTS
 
 static var _data := {}
@@ -92,8 +93,9 @@ static func mark_asked(ch: Dictionary, lv: int) -> void:
 
 # Classes[ci]'s next level: {ok, why, class, sub, from, to, die, prof: [from, to], features: [{name,
 # text}], sub_name, sub_note, asi: "asi" | "boon" | "", slots: "a line" | "", extra: [lines],
-# spells: [lines], hit_dice: "line"}. ok false with why when it can't go up (level 20, a class the
-# free rules don't have).
+# spells: [lines], hit_dice: "line", joins, gains, notes: [lines]}. ok false with why when it can't go up
+# (level 20, a class the free rules don't have). A class at level 0 is one being taken now
+# (core/multiclass.gd joined): joins true, and gains what training it gives.
 static func plan(ch: Dictionary, ci: int) -> Dictionary:
 	var cls: Array = U.ag(ch, "classes")
 	if ci < 0 or ci >= cls.size():
@@ -114,6 +116,9 @@ static func plan(ch: Dictionary, ci: int) -> Dictionary:
 	if int(U.num(c.get("hitDie"))) > 0:
 		p.die = int(U.num(c.get("hitDie")))
 	p["prof"] = [U.prof_bonus(total(ch)), U.prof_bonus(total(ch) + 1)]
+	p["joins"] = lv == 0
+	p["gains"] = Multi.gains(ch, _srd_name(ch, cname)) if lv == 0 else {}
+	p["notes"] = []
 	var feats := []
 	p["asi"] = ""
 	var holders := []  # "Otherworldly Patron feature", "Warlock Subclass": the subclass's place
@@ -125,6 +130,9 @@ static func plan(ch: Dictionary, ci: int) -> Dictionary:
 			p.asi = "boon"
 		elif is_placeholder(n, cname):
 			holders.append(f)
+		elif lv == 0 and n == "Unarmored Defense" and year(ch) == "2014" and Multi.has_unarmored(ch):
+			# SRD 5.1: "If you already have the Unarmored Defense feature, you can't gain it again".
+			p.notes.append("Unarmored Defense: you have it from another class already, and it can't be gained twice.")
 		else:
 			feats.append(f)
 	p["features"] = feats
@@ -167,6 +175,9 @@ static func plan(ch: Dictionary, ci: int) -> Dictionary:
 		var b := str(at.extra[k]).to_int()
 		if names.is_empty() or b <= a or b >= 100:
 			continue
+		var own: Array = names.map(func(x): return Multi.own_use(str(x), cname))  # "Channel Divinity (Paladin)", beside a cleric's
+		if U.ag(ch, "resources").any(func(r): return str(r.get("name", "")) in own):
+			names = own
 		for r in U.ag(ch, "resources"):
 			if str(r.get("name", "")).to_lower() in names.map(func(x): return str(x).to_lower()) and int(U.num(r.get("max"))) == a:
 				res.append({"name": str(r.name), "from": a, "to": b})
@@ -177,9 +188,9 @@ static func plan(ch: Dictionary, ci: int) -> Dictionary:
 		var a := int(was.get(pair[0], 0))
 		var b := int(at.get(pair[0], 0))
 		if b > a:
-			sp.append("%s %d → %d" % [pair[1], a, b])
+			sp.append(("%s %d → %d" % [pair[1], a, b]) if lv > 0 else ("%s: %d" % [pair[1], b]))
 	if str(c.get("name", "")).to_lower() == "wizard":
-		sp.append("Spellbook: 2 new spells")
+		sp.append("Spellbook: 2 new spells" if lv > 0 else "Spellbook: 6 spells")
 	p["spells"] = sp
 	var hd := 0  # the hit dice of this size, all classes
 	for x in cls:
@@ -191,10 +202,12 @@ static func plan(ch: Dictionary, ci: int) -> Dictionary:
 	p["slots"] = ""
 	p["slots_after"] = null
 	if _caster(ch, c, srd):
-		if before == null or after == null or not _same_max(before, U.dg(ch, "spellSlots")):
+		# before null, after not: a subclass caster (an Eldritch Knight) takes a second casting class, and the
+		# multiclass table says what it has from now on.
+		if after == null or (before != null and not _same_max(before, U.dg(ch, "spellSlots"))):
 			p.slots = "Spell slots: check D&D Beyond or your book (the app can't work them out for this class)."
-		elif not _same_max(before, after):
-			p.slots = "Spell slots: %s → %s" % [slots_text(before), slots_text(after)]
+		elif before == null or not _same_max(before, after):
+			p.slots = "Spell slots: %s → %s" % [slots_text(before if before != null else U.dg(ch, "spellSlots")), slots_text(after)]
 			p.slots_after = after
 	return p
 
@@ -202,6 +215,13 @@ static func plan(ch: Dictionary, ci: int) -> Dictionary:
 const USES := {"Rages": ["Rage"], "Second Wind uses": ["Second Wind"], "Action Surge uses": ["Action Surge"],
 	"Indomitable uses": ["Indomitable"], "Channel Divinity uses": ["Channel Divinity"], "Wild Shape uses": ["Wild Shape"],
 	"Ki points": ["Ki Points", "Ki"], "Focus points": ["Focus Points", "Monk's Focus"], "Sorcery points": ["Sorcery Points", "Font of Magic"]}
+
+# The class as the free rules write it ("monk" → "Monk"), or as it is.
+static func _srd_name(ch: Dictionary, cname: String) -> String:
+	for k in data(year(ch)).get("classes", {}):
+		if str(k).to_lower() == cname.strip_edges().to_lower():
+			return str(k)
+	return cname
 
 static func _caster(ch: Dictionary, c: Dictionary, srd: Dictionary) -> bool:
 	return c.get("spellcasting") is Dictionary or str(srd.get("caster", "")) != ""
@@ -247,6 +267,10 @@ static func slots_for(ch: Dictionary, up := -1):
 		var srd := srd_class(ch, str(c.get("name", "")))
 		var sc = c.get("spellcasting")
 		var kind := str(srd.get("caster", ""))
+		if lv < 1:
+			continue  # being taken now
+		if kind != "" and srd.levels[lv] is Dictionary and int(srd.levels[lv].get("cantrips", 0)) == 0 and not U.ag(srd.levels[lv], "slots").any(func(n): return int(n) > 0):
+			continue  # no Spellcasting yet (a 2014 paladin or ranger at 1): "from more than one class" doesn't count it
 		if sc is Dictionary and bool(sc.get("pact", false)) or kind == "pact":
 			if srd.is_empty() or not (srd.levels[lv] is Dictionary):
 				return null
@@ -295,7 +319,7 @@ static func slots_text(s: Dictionary) -> String:
 		bits.append("%d pact (level %d)" % [int(s.pact.max), int(s.pact.level)])
 	var std := U.ag(s, "standard")
 	if std.size():
-		bits.append(" ".join(std.map(func(x): return str(int(x.max)))) + " (levels 1–%d)" % int(std[-1].level))
+		bits.append(" ".join(std.map(func(x): return str(int(x.max)))) + (" (levels 1–%d)" % int(std[-1].level) if int(std[-1].level) > 1 else " (level 1)"))
 	return ", ".join(bits) if bits.size() else "none"
 
 # ---------- feats ----------
@@ -320,10 +344,17 @@ static func feats(ch: Dictionary, kind: String, to_total: int) -> Array:
 # ---------- doing it ----------
 
 # choice: {die (what the hit die gave), how ("roll" | "own" | "avg" | "max"), text (the roll, said),
-# up: {strength: 2} (the ability scores), feat: {name, text} | {}, why (the scores' source)}
+# up: {strength: 2} (the ability scores), feat: {name, text} | {}, why (the scores' source), join (a
+# class the character hasn't got, taken now: ci isn't looked at), skill and tool (the one that class's
+# first level lets you pick; none: the app's pick)}
 static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
+	var join := str(choice.get("join", ""))
+	if join != "":
+		ci = Multi.join(ch, join)
 	var p := plan(ch, ci)
 	if not p.ok:
+		if join != "" and ci >= 0:
+			ch.classes.remove_at(ci)
 		return {}
 	var to := int(p.to)
 	var id := "lu-%d-%d" % [int(p.total_to), Time.get_ticks_msec()]
@@ -336,6 +367,8 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 	for a in up:
 		if int(up[a]) > 0:
 			rec.mods.append({"type": "bonus", "subType": "%s-score" % str(a), "value": int(up[a]), "source": why, "levelUp": id})
+	if p.joins:
+		_gain(rec, p.gains, choice)
 	rec["res"] = p.res.duplicate(true)
 	var sub := str(choice.get("sub", "")).strip_edges()
 	if sub != "":
@@ -359,8 +392,8 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 		if b is Dictionary:
 			_fill_into(rec, b)
 	# A character made in the app (core/maker.gd): what the level's features add as numbers and uses, and
-	# its species' spells. D&D Beyond's characters get theirs from D&D Beyond.
-	if ch.get("made") is Dictionary:
+	# its species' spells. D&D Beyond's characters get theirs from D&D Beyond, but for a class taken here.
+	if ch.get("made") is Dictionary or ch.classes[ci].get("joined", false):
 		load("res://core/maker.gd").grow(ch, rec)
 	# With this level's scores in: an ASI's +2 CON gives one more a level, all levels (both years;
 	# Duet's six-area check, 2026-12-17: a hand-set maximum missed it, and the toast said less).
@@ -368,6 +401,19 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 	do_record(ch, rec)
 	mark_asked(ch, int(p.total_to))
 	return rec
+
+# What a new class's first level trains you in (core/multiclass.gd gains), on the record.
+static func _gain(rec: Dictionary, g: Dictionary, choice: Dictionary) -> void:
+	var subs: Array = g.prof.duplicate()
+	for pair in [["skill", "skills"], ["tool", "tools"]]:
+		var want := str(choice.get(pair[0], ""))
+		if not want in g[pair[1]]:
+			want = str(g[pair[0]])
+		if want != "":
+			subs.append(want)
+			rec[pair[0]] = want
+	for x in subs:
+		rec.mods.append({"type": "proficiency", "subType": str(x), "value": null, "ability": null, "source": rec["class"], "from": rec["class"], "levelUp": rec.id})
 
 # A fill-in (core/fill_in.gd build) as part of record rec: its feature, spell, modifiers and counters,
 # marked with the level-up's id. What it added: {features, spells, mods, new_res}.
@@ -425,11 +471,15 @@ static func tie_fill(ch: Dictionary, tie: Dictionary, b: Dictionary) -> bool:
 # Puts a record's level-up on the character (also on a refreshed one: replay()).
 static func do_record(ch: Dictionary, rec: Dictionary) -> bool:
 	var ci := _class_at(ch, str(rec.get("class", "")), int(rec.get("from", 0)))
+	if ci < 0 and int(rec.get("from", 0)) == 0:  # taken here, and D&D Beyond doesn't have it yet
+		ci = Multi.join(ch, str(rec.get("class", "")))
 	if ci < 0:
 		return false
 	ch.classes[ci]["level"] = int(rec.to)
 	if str(rec.get("sub_set", "")) != "":
 		ch.classes[ci]["subclass"] = str(rec.sub_set)
+	if ch.classes[ci].get("joined", false):
+		load("res://core/maker.gd").casting(ch, ci)
 	_set_uses(ch, rec.get("res", []), "to")
 	if not (ch.get("hp") is Dictionary):
 		ch["hp"] = {"base": 0, "bonus": 0, "override": null}
@@ -508,11 +558,21 @@ static func last_of(ch: Dictionary, ci: int) -> Dictionary:
 			return r
 	return {}
 
+# The newest level-up made here that the character still has, whatever its class, or {}. With two classes,
+# only this one can be taken back: slots, the proficiency bonus and a species' spells follow the order.
+static func newest(ch: Dictionary) -> Dictionary:
+	var recs: Array = U.ag(ch, "levelUps")
+	for i in range(recs.size() - 1, -1, -1):
+		if _class_at(ch, str(recs[i].get("class", "")), int(recs[i].get("to", 0))) >= 0:
+			return recs[i]
+	return {}
+
 # Takes back the last level-up of classes[ci] made here: the level, its hit points, scores, feat,
-# features and slots. False when that level didn't come from the app.
+# features and slots (a class taken here goes with its first level). False when that level didn't come
+# from the app, or another class's came after it.
 static func undo(ch: Dictionary, ci: int) -> bool:
 	var r := last_of(ch, ci)
-	if r.is_empty():
+	if r.is_empty() or str(r.get("id", "")) != str(newest(ch).get("id", "")):
 		return false
 	var id := str(r.id)
 	ch.classes[ci]["level"] = int(r.from)
@@ -531,8 +591,9 @@ static func undo(ch: Dictionary, ci: int) -> bool:
 		var before: Dictionary = r.slots_before
 		_set_slots(ch, before)
 	ch["levelUps"] = U.ag(ch, "levelUps").filter(func(x): return str(x.get("id", "")) != id)
-	if ch.get("made") is Dictionary:
-		load("res://core/maker.gd").shrink(ch)
+	if int(r.from) == 0:
+		ch.classes.remove_at(ci)
+	load("res://core/maker.gd").shrink(ch)
 	if asked(ch) >= int(r.get("total", 0)):
 		ch.identity["levelAsked"] = int(r.get("total", 1)) - 1
 	# Hurt no more than the new maximum allows.

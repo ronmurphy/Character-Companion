@@ -643,7 +643,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 117 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 118 checks now (the `CMD[...]` lines of `tests/all.sh`).
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about
@@ -836,9 +836,10 @@ a class, a species and a name on one page, then who you got, with every line to 
 - A made character's bonuses are `modifiers` the maker writes. A class feature that adds a number or a
   use goes in `class_mods` or `class_uses` there, and a level-up brings it (`LevelUp.apply` calls `grow`).
 - **Next:** builds (the first question, Tabletop Builds or a pasted link, a plan the level-up follows:
-  `mockups/shots/app/creator-build-flow.jpg`) and "Add from my book". They need a second class at a
-  level up, pickers for a level's choices, and what a book's feat does. The to-do list has the owner's words.
-- **Not there yet:** Sneak Attack's dice, Evasion, Improved and Brutal Critical, a halfling's Lucky (their
+  `mockups/shots/app/creator-build-flow.jpg`) and "Add from my book". The second class at a
+  level-up is in (`core/multiclass.gd`); still needed: pickers for a level's choices, and what a book's
+  feat does. The to-do list has the owner's words.
+- **Not there yet:** Evasion, Improved and Brutal Critical, a halfling's Lucky (their
   words are on the sheet). The class faces are tokens standing in. "Try the sample" is still the old one.
 
 **If you're the owner's new chat:** you lead the development now. Read this file, then "Our own
@@ -864,6 +865,7 @@ everyone else). Another agent compares the app with the SRD every night, so stay
 |---|---|
 | 12 classes, levels 1 to 20, one subclass each, both years; feats (1 for 2014, 17 for 2024) | `data/srd_classes.json`. `levels[0]` is null, so a level is its own index |
 | Going up a level: hit points, slots, features, a feat | `core/level_up.gd` (`plan`, `apply`, `undo`) |
+| A second class at a level-up: the 13s, what it trains you in, what isn't gained twice | `core/multiclass.gd` |
 | Spells by class, and how many | `core/spell_list.gd`, `ui/spell_add.gd` |
 | Weapons, armour and gear | `core/srd_items.gd` |
 | Every number on the sheet | `core/engine.gd` |
