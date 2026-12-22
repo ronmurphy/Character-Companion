@@ -377,6 +377,8 @@ func answer(id: String, yes: bool) -> String:
 			if tie and load("res://core/level_up.gd").tie_fill(ch, levelup_tie, o._built):
 				continue  # on with its level (core/level_up.gd tie_fill)
 			_apply_op(ch, o)
+			if str(o.get("op", "")) == "species":
+				SpeciesOp.keep(o._built)
 			if str(o.get("op", "")) == "damage":
 				last_damage += int(U.num(o.get("amount", 0)))
 			if str(o.get("op", "")) == "portrait" and portrait_offers.has(str(o.get("url", ""))):

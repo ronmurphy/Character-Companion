@@ -13,24 +13,37 @@ const FillIn := preload("res://core/fill_in.gd")
 const Edition := preload("res://core/edition.gd")
 const Rewards := preload("res://core/rewards.gd")
 const Multi := preload("res://core/multiclass.gd")
+const Book := preload("res://core/my_book.gd")
 const MC_SLOTS: Array = preload("res://core/import_ddb.gd").MC_SLOTS
 
 static var _data := {}
+static var _with := -1  # the player's own book as it was when it was joined in
 
 static func data(year: String) -> Dictionary:
 	if _data.is_empty():
 		var d = JSON.parse_string(FileAccess.get_file_as_string("res://data/srd_classes.json"))
 		_data = d if d is Dictionary else {"2014": {}, "2024": {}}
+	Book.all()
+	if _with != Book.version:  # their subclasses and feats beside the free ones
+		_with = Book.version
+		Book.join(_data)
 	return _data.get(year, {})
 
 static func year(ch: Dictionary) -> String:
 	return Edition.own(ch)
 
-# The free rules' class (by name, any case), or {}.
+# The free rules' class (by name, any case), or {}. A subclass from a book that this character brought from
+# another device is in it too.
 static func srd_class(ch: Dictionary, cname: String) -> Dictionary:
 	var cl: Dictionary = data(year(ch)).get("classes", {})
 	for k in cl:
 		if str(k).to_lower() == cname.strip_edges().to_lower():
+			for s in Book.carried(ch):
+				if str(s.get("class", "")) == str(k) and s.get("levels") is Dictionary and not cl[k].get("subclasses", {}).has(s.name):
+					var out: Dictionary = cl[k].duplicate()
+					out["subclasses"] = cl[k].get("subclasses", {}).duplicate()
+					out.subclasses[s.name] = s.levels
+					return out
 			return cl[k]
 	return {}
 
@@ -361,7 +374,7 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 	var hp: Array = max_after(ch, ci, int(choice.get("die", 0)))
 	var rec := {"id": id, "class": p["class"], "from": int(p.from), "to": to, "total": int(p.total_to), "die": int(choice.get("die", 0)),
 		"how": str(choice.get("how", "")), "text": str(choice.get("text", "")), "hp_add": int(hp[2]), "mods": [], "features": [],
-		"slots_before": U.dg(ch, "spellSlots").duplicate(true), "slots_after": p.slots_after, "at": Time.get_datetime_string_from_system(true)}
+		"slots_before": U.dg(ch, "spellSlots").duplicate(true), "slots_after": p.slots_after, "at": Time.get_datetime_string_from_system(true), "spells": [], "new_res": []}
 	var why := str(choice.get("why", "Level %d: Ability Score Improvement" % int(p.total_to)))
 	var up: Dictionary = choice.get("up", {}) if choice.get("up") is Dictionary else {}
 	for a in up:
@@ -377,19 +390,24 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 		rec["sub_set"] = sub
 		for o in p.choose_sub:
 			if str(o.name) == sub:
-				for f in o.features:
-					rec.features.append({"name": str(f.name), "source": "%s %d" % [sub, to], "kind": "class", "level": to, "description": str(f.get("text", "")), "levelUp": id})
+				_sub_into(rec, o.features, "%s %d" % [sub, to])
+		var own := Book.find("subclasses", year(ch), sub, _srd_name(ch, str(p["class"])))
+		if not own.is_empty():
+			rec["sub_book"] = own
 	var feat: Dictionary = choice.get("feat", {}) if choice.get("feat") is Dictionary else {}
-	if str(feat.get("name", "")) != "":
+	var known := {}
+	for f in data(year(ch)).get("feats", []):
+		if str(f.name).to_lower() == str(feat.get("name", "")).to_lower():
+			known = f
+	if known.get("part") is Dictionary:  # one from their book, with what the app runs of it
+		_fill_into(rec, FillIn.placed(known.part, "Feat (level %d)" % int(p.total_to)))
+	elif str(feat.get("name", "")) != "":
 		rec.features.append({"name": str(feat.name), "source": "Feat (level %d)" % int(p.total_to), "kind": "feat", "description": str(feat.get("text", "")), "levelUp": id})
 	for f in p.features:
 		rec.features.append({"name": str(f.name), "source": "%s %d" % [p["class"], to], "kind": "class", "level": to, "description": str(f.get("text", "")), "levelUp": id})
-	for f in p.sub_features:
-		rec.features.append({"name": str(f.name), "source": "%s %d" % [p.sub_name, to], "kind": "class", "level": to, "description": str(f.get("text", "")), "levelUp": id})
+	_sub_into(rec, p.sub_features, "%s %d" % [p.sub_name, to])
 	# The wizard's fill-ins the player ticked (core/fill_in.gd builds): with this level, so − takes
 	# them back and a Refresh redoes them with it.
-	rec["spells"] = []
-	rec["new_res"] = []
 	for b in choice.get("fills", []):
 		if b is Dictionary:
 			_fill_into(rec, b)
@@ -417,6 +435,14 @@ static func _gain(rec: Dictionary, g: Dictionary, choice: Dictionary) -> void:
 	for x in subs:
 		rec.mods.append({"type": "proficiency", "subType": str(x), "value": null, "ability": null, "source": rec["class"], "from": rec["class"], "levelUp": rec.id})
 
+# A subclass's features at a level: the free rules' words, or a book's with what the app runs of them.
+static func _sub_into(rec: Dictionary, features: Array, source: String) -> void:
+	for f in features:
+		if f.get("part") is Dictionary:
+			_fill_into(rec, FillIn.placed(f.part, source))
+		else:
+			rec.features.append({"name": str(f.name), "source": source, "kind": "class", "level": int(rec.to), "description": str(f.get("text", "")), "levelUp": str(rec.id)})
+
 # A fill-in (core/fill_in.gd build) as part of record rec: its feature, spell, modifiers and counters,
 # marked with the level-up's id. What it added: {features, spells, mods, new_res}.
 static func _fill_into(rec: Dictionary, b: Dictionary) -> Dictionary:
@@ -425,7 +451,7 @@ static func _fill_into(rec: Dictionary, b: Dictionary) -> Dictionary:
 	if b.get("feature") is Dictionary:
 		var f: Dictionary = b.feature.duplicate(true)
 		f["levelUp"] = id
-		f["level"] = int(rec.to)
+		f["level"] = int(rec.get("to", b.get("level", 1)))
 		got.features.append(f)
 	if b.get("spell") is Dictionary:
 		var sp: Dictionary = b.spell.duplicate(true)
@@ -480,6 +506,8 @@ static func do_record(ch: Dictionary, rec: Dictionary) -> bool:
 	ch.classes[ci]["level"] = int(rec.to)
 	if str(rec.get("sub_set", "")) != "":
 		ch.classes[ci]["subclass"] = str(rec.sub_set)
+	if rec.get("sub_book") is Dictionary:
+		Book.carry(ch, rec.sub_book)
 	if ch.classes[ci].get("joined", false):
 		load("res://core/maker.gd").casting(ch, ci)
 	_set_uses(ch, rec.get("res", []), "to")

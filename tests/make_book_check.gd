@@ -1,0 +1,231 @@
+# Add from my book (ui/my_book.gd), pressed through the window as a player would, at a phone's size, a small
+# one's and a tablet's: a race read from a page (which one, the page's own words asked for again), changed by
+# taps, and played; a background, a subclass and a feat typed in; the ones a build names; the feat a book's race
+# gives; what's in the book changed and taken out; the level-up window's way in. All made up.
+# Through tests/all.sh (make_book): it writes user://my_book.json. The helpers are make_build_check.gd's.
+extends "res://tests/make_build_check.gd"
+const Book := preload("res://core/my_book.gd")
+const Maker := preload("res://core/maker.gd")
+const LevelUp := preload("res://core/level_up.gd")
+
+const URL := "https://example.com/skyfolk"
+const MOOR := "Skyfolk. Moor Skyfolk and Hill Skyfolk. The bitter cold of the high places never bothers them the way it bothers others."
+var answers := []  # the wizard's, in turn
+
+func _reader(p, wizard := true) -> void:
+	_stand_in(p, wizard)
+	p.ask = func(_q, brief: String, question: String, done: Callable) -> Node:
+		asked.append([brief, question])
+		var a := Asking.new()
+		root.add_child(a)
+		var s: String = answers.pop_front()
+		(func(): done.call({"ok": true, "why": "", "text": s})).call_deferred()
+		return a
+
+func words(s: String) -> void:
+	var te: TextEdit = mq.find_child("TraitText", true, false)
+	ok("there's a place for its words", te != null)
+	if te != null:
+		te.text = s
+		te.text_changed.emit()
+
+func _empty() -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Book.FILE))
+	Book.reread()
+
+func _run() -> void:
+	var th := Themes.get_theme("obsidian")
+	for sz in [Vector2i(412, 915), Vector2i(360, 640), Vector2i(1280, 800)]:
+		var at := "%d wide" % sz.x
+		_empty()
+		asked.clear()
+		root.size = sz
+		root.content_scale_size = Vector2i.ZERO
+		await _wait()
+		var got := []
+		mq = Make.new().setup(th, "2014")
+		mq.page = "how"
+		mq.asks_how = true
+		mq.made.connect(func(ch): got.append(ch))
+		root.add_child(mq)
+		await _wait()
+
+		# --- a race, from a page ---
+		await tap("Quick character")
+		await tap("+ From my book")
+		var p = mq.book
+		ok(at + ": the page is open", mq.page == "book" and p.d.kind == "species" and p.d.year == "2014", mq.page)
+		pages = {URL: {"ok": true, "html": "", "markdown": MOOR, "title": "Skyfolk"}}
+		_reader(p, false)
+		mq.show_page()
+		await _wait()
+		ok(at + ": no wizard yet, and it says so", _find("Set one up", mq) != null)
+		_fits_width(at + ", empty")
+		_reader(p)
+		type("BookLink", " example.com/skyfolk ")
+		var kin := {"name": "Moor Skyfolk", "year": "2014", "size": "Medium", "speed": 30, "up_ways": [[1, 1]], "feat": 1, "traits": [
+			{"name": "Thick Skin", "text": "The bitter cold of the high places never bothers them.", "modifiers": [{"type": "resistance", "subType": "cold"}]},
+			{"name": "Bird Talk", "text": "Small birds understand you."}]}
+		answers = ["{\"several\": [\"Moor Skyfolk\", \"Hill Skyfolk\"]}", JSON.stringify(kin), "{\"Thick Skin\": \"Half damage from cold.\"}"]
+		await tap("Read it")
+		await _wait(6)
+		ok(at + ": two on the page: which one?", texts(mq).contains("Which one?"), texts(mq).right(200))
+		await tap("Moor Skyfolk")
+		await _wait(8)
+		ok(at + ": read, and the copied words asked for again", asked.size() == 3 and str(asked[1][1]).contains("called \"Moor Skyfolk\"") and p.d.traits[0].text == "Half damage from cold.", [asked.size(), p.d])
+		var on := texts(mq)
+		ok(at + ": where it's from, large, and what the app uses", on.contains("READ FROM") and on.contains("example.com") and on.contains("not marked as homebrew") and on.contains("The app uses it") and on.contains("Words only") and on.contains("Resistance: cold"), on.right(500))
+		_fits_width(at + ", read")
+		# Changed by taps: +2 DEX, dark sight, a trait's use.
+		await tap("DEX")
+		await tap("DEX +1")
+		type("BookDark", "60")
+		await tap("Trait Bird Talk")
+		_fits_width(at + ", a trait")
+		await tap("Proficiency bonus")
+		await tap("A bonus action")
+		await tap("Stealth")
+		await tap("Frightened")
+		await tap("Done")
+		ok(at + ": the trait does what was tapped", p.d.traits[1].uses == {"max": "prof", "reset": "long"} and p.d.traits[1].activation == "bonus action" and p.d.traits[1].modifiers.size() == 2, p.d.traits[1])
+		await tap("+ A spell")
+		type("SpellName", "light")
+		await tap("Done")
+		await tap("Add it")
+		ok(at + ": added, and picked for this character", mq.page == "pick" and mq.c.species == "Moor Skyfolk" and Book.of("species", "2014").size() == 1, [mq.page, mq.c])
+		await tap("Make my character")
+		var s := Rules.compute(mq.hero)
+		var names: Array = mq.hero.features.map(func(f): return f.name)
+		ok(at + ": on the character", "Bird Talk" in names and "Thick Skin" in names and int(mq.hero.made.up.dex) == 2 and mq.hero.made.up.size() == 3 and "cold" in s.defenses.resistances.map(func(r): return str(r).to_lower())
+			and mq.hero.spells.any(func(x): return x.name == "Light") and s.senses.any(func(x): return int(x.value) == 60), [names, mq.hero.made.up, s.defenses.resistances])
+		# The feat its race gives.
+		await tap("A FEAT, AS A MOOR SKYFOLK")
+		await tap("Grappler")
+		ok(at + ": its feat", mq.hero.features.any(func(f): return f.name == "Grappler" and f.kind == "feat"))
+		await tap("ABILITY SCORES")
+		_fits_width(at + ", the scores")
+		mq.back()
+		await _wait()
+
+		# --- a background, typed in ---
+		await tap("BACKGROUND")
+		await tap("+ From my book")
+		ok(at + ": straight to a background", p.d.kind == "backgrounds")
+		await tap("Add it")
+		ok(at + ": nothing in it: says what's missing", texts(mq).contains("Give it a name."))
+		await tap("OK")
+		type("BookName", "Kettle Mender")
+		await tap("Survival")
+		await tap("Persuasion")
+		type("BookTools", "Tinker's Tools")
+		type("BookThings", "Rope, Candle x 5")
+		type("BookGold", "9")
+		await tap("+ Its feature")
+		type("TraitName", "A Pot to Mend")
+		words("Any village feeds you for an evening's work.")
+		await tap("Done")
+		_fits_width(at + ", a background")
+		await tap("Add it")
+		ok(at + ": the character has it", mq.page == "meet" and mq.hero.identity.background == "Kettle Mender" and mq.hero.features.any(func(f): return f.name == "A Pot to Mend" and f.fill.site == "your book") and mq.hero["items"].any(func(i): return str(i.name).begins_with("Candle") and int(i.quantity) == 5), [mq.page, mq.hero.identity.background, mq.hero["items"].map(func(i): return i.name)])
+		await tap("Play %s" % mq.hero.identity.name)
+		ok(at + ": played", got.size() == 1 and got[0].made.own_species.name == "Moor Skyfolk" and got[0].made.own_background.name == "Kettle Mender")
+
+		# --- a build that names a subclass, a feat and a race the free rules lack ---
+		mq.page = "how"
+		mq.show_page()
+		await _wait()
+		await tap("Follow a build")
+		_reader(mq.plan)
+		mq.plan._got({"name": "Lamps", "url": "https://example.com/b", "year": "2014", "species": "Hill Skyfolk", "subs": {"Paladin": "Oath of the Lantern"}, "levels": ["Paladin", "Paladin", "Paladin", {"class": "Paladin", "feat": "Long Reach"}]})
+		await _wait()
+		await tap("Add from my book")
+		ok(at + ": which first?", texts(mq).contains("Which one first?") and _find("Hill Skyfolk", mq) != null and _find("Long Reach", mq) != null, texts(mq).right(200))
+		await tap("Oath of the Lantern")
+		ok(at + ": its name and class are there", p.d.kind == "subclasses" and p.d.name == "Oath of the Lantern" and p.d["class"] == "Paladin", p.d)
+		await tap("+ A feature")
+		ok(at + ": from the level it's chosen at", p.d.traits[0].level == 3, p.d.traits)
+		type("TraitName", "Lantern Bearer")
+		words("Your lamp never goes out.")
+		await tap("Done")
+		await tap("+ Another feature")
+		type("TraitName", "Warm Glow")
+		await tap("7")
+		await tap("Cold")
+		await tap("Done")
+		_fits_width(at + ", a subclass")
+		await tap("Add it")
+		ok(at + ": back at the plan, which knows it now", mq.page == "plan" and texts(mq).contains("Lantern Bearer") == false and Build.missing(mq.plan.b).size() == 2, [mq.page, Build.missing(mq.plan.b)])
+		await tap("Add from my book")
+		await tap("Long Reach")
+		await tap("STR")
+		await tap("+ Its words")
+		words("You reach further.")
+		await tap("+5 speed")
+		await tap("Done")
+		await tap("Add it")
+		await tap("Add from my book")  # one left: straight there
+		ok(at + ": the race it names", p.d.kind == "species" and p.d.name == "Hill Skyfolk", p.d)
+		await tap("+1 to two")
+		await tap("Add it")
+		ok(at + ": nothing missing now", Build.missing(mq.plan.b).is_empty() and mq.plan.b.species == "Hill Skyfolk" and _find("Add from my book", mq) == null, mq.plan.b)
+		for i in 3:
+			await tap("+ Paladin %d" % (5 + i))
+		ok(at + ": level 7 brings its feature", texts(mq).contains("Warm Glow"), texts(mq).left(600))
+		await tap("Start at level 1")
+		mq.c.level = 7
+		mq.show_page()
+		await _wait()
+		names = mq.hero.features.map(func(f): return f.name)
+		ok(at + ": made at 7: the oath's two features and the feat", ["Lantern Bearer", "Warm Glow", "Long Reach"].all(func(x): return x in names) and mq.hero.identity.species == "Hill Skyfolk", names)
+
+		# --- what's in it: changed, and taken out ---
+		mq.page = "how"
+		mq.show_page()
+		await _wait()
+		await tap("Add from my book")
+		await tap("Moor Skyfolk")
+		ok(at + ": opened as it was", p.was == "Moor Skyfolk" and p.d.up == {"dex": 2} and p.d.traits.size() == 2 and texts(mq).contains("READ FROM"), p.d)
+		type("BookName", "Moorfolk")
+		await tap("Keep it")
+		ok(at + ": renamed", Book.of("species", "2014").map(func(e): return e.name) == ["Moorfolk", "Hill Skyfolk"], Book.of("species", "2014").map(func(e): return e.name))
+		await tap("Add from my book")
+		await tap("Moorfolk")
+		await tap("Take it out")
+		await tap("Take it out")
+		ok(at + ": taken out", Book.of("species", "2014").map(func(e): return e.name) == ["Hill Skyfolk"] and mq.page == "book")
+		mq.back()
+		await _wait()
+		ok(at + ": Back: where they came from", mq.page == "how", mq.page)
+		mq.queue_free()
+		await _wait()
+
+	# --- the level-up window: another feat, from the book ---
+	_empty()
+	root.size = Vector2i(412, 915)
+	var ch: Dictionary = Maker.make({"year": "2014", "class": "Fighter", "level": 3, "name": "Ada", "id": "ada"})
+	ch.identity["levelling"] = "milestone"
+	var sh = load("res://ui/sheet.gd").new().setup(ch)
+	sh.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(sh)
+	await _wait(6)
+	load("res://ui/level_up.gd").open_level(sh, 0)
+	await _wait(6)
+	var w = root.find_child("LevelUpWindow", true, false).get_meta("w")
+	w._set_hp("avg", 6, "The average, 6")
+	w._pick("other")
+	w.st.other = "Long Reach"
+	w._fill_level()
+	await _wait()
+	mq = root.find_child("LevelUpWindow", true, false)
+	await tap("Add what it does from my book")
+	mq = root.find_child("MakeQuick", true, false)
+	ok("the level-up window opens the page, with the feat's name", mq != null and mq.book.d.name == "Long Reach" and mq.book.d.kind == "feats")
+	await tap("+ Its words")
+	words("You reach further.")
+	await tap("+5 speed")
+	await tap("Done")
+	await tap("Add it")
+	await _wait()
+	ok("…and has it picked after", root.find_child("MakeQuick", true, false) == null and w.st.pick == "Long Reach", w.st.pick)
+	print("make_book: ", "all passed" if fails == 0 else "%d failed" % fails)
+	quit(1 if fails else 0)

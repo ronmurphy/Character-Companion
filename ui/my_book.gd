@@ -1,0 +1,503 @@
+# Add from my book (the picture: mockups/shots/app/creator-build-flow.jpg, 5; the user, 2026-12-21: "yes to a
+# direct link …, then we are not supplying information, just parsing what's given to us in the app"): a race,
+# a background, a subclass or a feat the free rules don't have. The wizard reads the player's link, or they
+# type it in; they check it against their book, and it stays on this device for every character made here
+# (core/my_book.gd). What's on the screen is a draft (core/book_page.gd). No site is suggested.
+# One of ui/make_quick.gd's pages.
+extends "res://ui/page_ask.gd"
+
+const Rules := preload("res://core/engine.gd")
+const LevelUp := preload("res://core/level_up.gd")
+const Maker := preload("res://core/maker.gd")
+const FillIn := preload("res://core/fill_in.gd")
+const Book := preload("res://core/my_book.gd")
+const BP := preload("res://core/book_page.gd")
+
+const KINDS := [["species", "Species"], ["backgrounds", "Background"], ["subclasses", "Subclass"], ["feats", "Feat"]]
+const WAYS := [["+1 to two", [[1, 1]]], ["+2 to one", [[2]]], ["+2 and +1", [[2, 1]]], ["+2 and +1, or +1 to three", [[2, 1], [1, 1, 1]]]]
+const FEARS := [["Charmed", "against being charmed"], ["Frightened", "against being frightened"], ["Poisoned", "against being poisoned"], ["Magic", "against magic"]]
+
+var d := {}  # the draft
+var was := ""  # the name it has in the book, when it's one of those
+var from_page := "how"  # Back goes there
+var then := Callable()  # what to do with it once it's added: (entry)
+var _link := ""
+var _note := ""
+var _part := -1  # the trait whose window is open
+
+# kind: a core/my_book.gd kind. more: {name, class, traits} to start with.
+func open(kind: String, year: String, more := {}, then_ := Callable()) -> void:
+	from_page = q.page
+	then = then_
+	_link = ""
+	_start(kind, year)
+	d.merge(more, true)
+	var have := Book.find(kind, year, str(d.name), str(d.get("class", "")))
+	if not have.is_empty():
+		_edit(have, kind)
+	q.page = "book"
+	_again()
+
+func leave() -> void:
+	q.page = from_page
+
+func _start(kind: String, year: String) -> void:
+	d = BP.blank(kind, year)
+	was = ""
+	_note = ""
+
+func _edit(e: Dictionary, kind: String) -> void:
+	d = BP.clean(kind, U.dg(e, "said"))
+	was = str(e.name)
+	_note = ""
+
+# ---------- the page ----------
+
+func page(col: Control, v: Control, foot: Control) -> void:
+	var slim: bool = q.size.x < 390 * K.S
+	col.add_child(q._head("Add from my book", null if slim else _years()))
+	if slim:
+		v.add_child(K.HB(8, [K.expand(q._cap("RULES")), _years()]))
+	v.add_child(q._flow(KINDS.map(func(k): return q._chip("Race" if k[0] == "species" and d.year == "2014" else k[1], d.kind == k[0], func():
+		if d.kind != k[0]:
+			_start(k[0], d.year)
+			_again()))))
+	if was == "" and d.name == "" and Book.of(d.kind, d.year).size():
+		v.add_child(_have())
+	if was == "":
+		var le := _field("BookLink", _link, "The page's link", func(x: String): _link = x)
+		le.max_length = 400
+		le.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL
+		le.text_submitted.connect(func(_x): _read_link())
+		var go := K.P(t.roll_btn, K.center(q._l("Read it", 15, t.accent)), [15, 8, 15, 9])
+		go.set_meta("say", "Read it")
+		K.on_tap(go, _read_link)
+		v.add_child(K.HB(8, [K.expand(le), go]))
+		if d.url == "":
+			v.add_child(q._dim("Have the book? Paste a link to a page about it, and your wizard fills this in. Or type it in yourself."))
+			if not has_wizard.call():
+				v.add_child(_no_wizard())
+	if d.url != "":
+		v.add_child(_read_from())
+	if _note != "":
+		v.add_child(_say(_note, t.accent, "heart"))
+	v.add_child(q._card(_fields(), false, 9))
+	v.add_child(q._card(_traits(), false, 4))
+	var lost := BP.unknown_spells(d)
+	if lost.size():
+		v.add_child(_say("Not in the free rules, so not on the Spells tab: %s." % ", ".join(lost), t.text2, "book"))
+	v.add_child(q._dim("Check it against your book. It stays on this device, for every character you make here."))
+	if was != "":
+		foot.add_child(K.HB(10, [K.expand(q._ghost("Take it out", _take_out)), K.expand(q._gold("Keep it", _add))]))
+	else:
+		foot.add_child(K.HB(10, [K.expand(q._ghost("Not now", q.back)), K.expand(q._gold("Add it", _add))]))
+
+func _years() -> Control:
+	var row := K.HB(6)
+	for y in ["2014", "2024"]:
+		row.add_child(q._chip(y, d.year == y, func():
+			if d.year != y:
+				var x := d.duplicate(true)
+				x.year = y
+				d = BP.clean(d.kind, x)
+				_again(), 13.5))
+	return row
+
+func _say(words: String, col: Color, icon: String) -> Control:
+	return K.P({"fill": Color(col, 0.1), "radius": 11, "border": Color(col, 0.5), "bw": 1.0},
+		K.HB(10, [K.center_v(K.icon(icon, col, 15)), K.expand(q._l(words, 14, null, {"wrap": true}))]), [12, 8, 12, 9])
+
+func _read_from() -> Control:
+	var x := K.P(q._lit().merged({"radius": 12, "fill": Color(t.accent, 0.08), "bw": 1.0}, true), K.VB(1, [q._cap("READ FROM"), K.L(str(d.site), t.fh, 19, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+		q._dim("%s rules · %s" % [d.year, "marked as homebrew: ask your DM" if d.homebrew else "not marked as homebrew"])]), [14, 9, 14, 10])
+	x.set_meta("say", "Open the page")
+	return K.on_tap(x, func(): OS.shell_open(str(d.url)))
+
+# ---------- its fields ----------
+
+func _cell(cap: String, x: Control, grow := 1.0) -> Control:
+	var c: Control = K.expand(K.VB(4, [q._cap(cap), x]))
+	c.size_flags_stretch_ratio = grow
+	return c
+
+func _text(field: String, key: String, hint: String, most := 40) -> LineEdit:
+	var le := _field(field, str(d[key]), hint, func(x: String): d[key] = x.strip_edges())
+	le.max_length = most
+	return le
+
+func _number(field: String, key: String) -> LineEdit:
+	var le := _field(field, str(int(d[key])), "0", func(x: String): d[key] = clampi(x.to_int(), 0, 999))
+	le.max_length = 3
+	le.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	return le
+
+func _chips(cap: String, kids: Array) -> Array:
+	return [q._cap(cap), q._flow(kids.map(func(k): return q._chip(k[0], k[1], func():
+		(k[2] as Callable).call()
+		_again(), 13.5)), 7)]
+
+# Taps on a list: in it, or out of it (at most n: the oldest lets go).
+func _toggle(list: Array, x, n := 99) -> void:
+	if x in list:
+		list.erase(x)
+	else:
+		list.append(x)
+		if list.size() > n:
+			list.pop_front()
+
+func _fields() -> Array:
+	var name_ := _text("BookName", "name", "Its name")
+	match d.kind:
+		"species":
+			var out := [K.HB(8, [_cell("NAME", name_, 2.2), _cell("SPEED", _number("BookSpeed", "speed")), _cell("DARK SIGHT", _number("BookDark", "darkvision"))])]
+			out += _chips("SIZE", [["Small", d.size == "Small", func(): d.size = "Small"], ["Medium", d.size == "Medium", func(): d.size = "Medium"], ["You choose", d.size == "either", func(): d.size = "either"]])
+			if d.year == "2014":
+				out += _chips("ABILITY SCORES: TAP FOR +1, +2", Rules.ABILS.map(func(a):
+					var n := int(d.up.get(a, 0))
+					return [a.to_upper() + (" +%d" % n if n else ""), n > 0, func():
+						if n >= 2:
+							d.up.erase(a)
+						else:
+							d.up[a] = n + 1]))
+				var known := false
+				var ways := []
+				for w in WAYS:
+					var on: bool = d.up_ways == w[1]
+					known = known or on
+					ways.append([w[0], on, func(): d.up_ways = [] if on else w[1].duplicate(true)])
+				if not known and d.up_ways.size():
+					ways.append([_ways_words(), true, func(): d.up_ways = []])
+				out += _chips("OR WHERE THE PLAYER LIKES", ways)
+			out += _chips("THE PLAYER PICKS", [_count("skill", "skills", 2), _count("feat", "feat", 1), _count("language", "languages", 2)])
+			out.append_array(_spell_part("The character level it comes at"))
+			if d.spells.size():
+				out += _chips("CAST WITH", [["int", "INT"], ["wis", "WIS"], ["cha", "CHA"], ["", "The best of them"]].map(func(a): return [a[1], d.spell_ability == a[0], func(): d.spell_ability = a[0]]))
+			return out
+		"backgrounds":
+			var out := [_cell("NAME", name_)]
+			out += _chips("SKILLS: PICK 2", Rules.SKILLS.map(func(s): return [s[2], s[0] in d.skills, func(): _toggle(d.skills, s[0], 2)]))
+			if d.year == "2024":
+				out += _chips("RAISES: PICK 3", Rules.ABILS.map(func(a): return [a.to_upper(), a in d.abilities, func(): _toggle(d.abilities, a, 3)]))
+				var feats: Array = LevelUp.data("2024").feats.filter(func(f): return str(f.get("type", "")) == "origin").map(func(f): return str(f.name))
+				out += [_cell("ITS FEAT", _text("BookFeat", "feat", "Its name", 60))]
+				out += [q._flow(feats.map(func(f): return q._chip(f, str(d.feat).begins_with(f), func():
+					d.feat = "Magic Initiate (Wizard)" if f == "Magic Initiate" else f
+					_again(), 13)), 7)]
+			else:
+				out += _chips("LANGUAGES", [0, 1, 2].map(func(n): return [str(n), int(d.languages) == n, func(): d.languages = n]))
+			var list := func(x: String) -> Array: return Array(x.split(",")).map(func(s): return s.strip_edges()).filter(func(s): return s != "")
+			var tools := _field("BookTools", ", ".join(d.tools.map(func(x): return U.title(x))), "None", func(x: String): d.tools = list.call(x).map(func(s): return BP._slug(s)))
+			var gold := _number("BookGold", "gold")
+			out.append(K.HB(8, [_cell("TOOLS", tools, 2.5), _cell("GOLD", gold)]))
+			var things := _field("BookThings", ", ".join(d["items"].map(func(i): return "%s x %d" % i if i is Array else str(i))), "Book, Candle x 5", func(x: String):
+				d["items"] = list.call(x).map(func(s):
+					var m := RegEx.create_from_string("^(.+?)\\s*[x×]\\s*(\\d+)$").search(s)
+					return [m.get_string(1), m.get_string(2).to_int()] if m else s))
+			things.max_length = 400
+			out.append(_cell("THINGS", things))
+			return out
+		"subclasses":
+			var out := [_cell("NAME", name_)]
+			out += _chips("ITS CLASS", Maker.classes(d.year).keys().map(func(cn): return [cn, d["class"] == cn, func(): d["class"] = cn]))
+			out.append_array(_spell_part("The %s level it comes at" % str(d["class"]).to_lower()))
+			return out
+	var out := [_cell("NAME", name_)]
+	if d.year == "2024":
+		out += _chips("KIND", [["origin", "Origin"], ["general", "General"], ["epic-boon", "Epic Boon"]].map(func(k): return [k[1], d.type == k[0], func(): d.type = k[0]]))
+	out += _chips("ADDS 1 TO ONE OF", Rules.ABILS.map(func(a): return [a.to_upper(), a in d.up, func(): _toggle(d.up, a)]))
+	out.append(_cell("NEEDS", _text("BookNeeds", "prereq", "Nothing", 80)))
+	return out
+
+func _count(word: String, key: String, most: int) -> Array:
+	var n := int(d[key])
+	return ["%d %ss" % [n, word] if n > 1 else "A " + word, n > 0, func(): d[key] = 0 if n >= most else n + 1]
+
+func _ways_words() -> String:
+	return ", or ".join(d.up_ways.map(func(w): return " and ".join(w.map(func(n): return "+%d" % int(n)))))
+
+func _spell_part(when: String) -> Array:
+	var chips: Array = d.spells.map(func(s): return q._chip("%s%s" % [s.name, " · level %d" % int(s.level) if int(s.level) > 1 else ""], true, _spell_win.bind(when, d.spells.find(s)), 13.5))
+	chips.append(q._chip("+ A spell", false, _spell_win.bind(when, -1), 13.5))
+	return [q._cap("SPELLS IT GIVES"), q._flow(chips, 7)]
+
+func _spell_win(when: String, i: int, now := {}) -> void:
+	if now.is_empty():
+		now = d.spells[i].duplicate() if i >= 0 else {"name": "", "level": 3 if d.kind == "subclasses" else 1}
+	var name_ := _field("SpellName", now.name, "The spell's name", func(x: String): now.name = x.strip_edges())
+	var done := func(keep: bool) -> void:
+		if i >= 0:
+			d.spells.remove_at(i)
+		if keep and str(now.name) != "":
+			d.spells.insert(i if i >= 0 else d.spells.size(), now)
+		q._close_win()
+		_again()
+	var levels: Array = [1, 3, 5, 7, 9] if d.kind == "species" else [1, 2, 3, 5, 6, 7, 9, 10, 13, 14, 17]
+	q._window("A spell it gives", [name_, q._cap(when.to_upper()), q._flow(levels.map(func(n): return q._chip(str(n), int(now.level) == n, func():
+		now.level = n
+		_spell_win(when, i, now))), 7),
+		K.HB(10, ([K.expand(q._ghost("Take it out", done.bind(false)))] if i >= 0 else []) + [K.expand(q._gold("Done", done.bind(true)))])])
+
+# ---------- its traits ----------
+
+func _traits() -> Array:
+	var word: String = {"species": "TRAITS", "backgrounds": "ITS FEATURE", "subclasses": "FEATURES", "feats": "WHAT IT DOES"}[d.kind]
+	var out := [q._cap(word)]
+	var order := range(d.traits.size())
+	order.sort_custom(func(a, b): return [int(d.traits[a].level), a] < [int(d.traits[b].level), b])
+	for i in order:
+		var x: Dictionary = d.traits[i]
+		var chips := BP.chips(x)
+		var lv := int(x.level)
+		var head := K.HB(8, [K.expand(q._l((d.name if d.kind == "feats" and d.name != "" else str(x.name)) + (" · level %d" % lv if d.kind in ["species", "subclasses"] and lv > 1 else ""), 15.5, null, {"wrap": true})),
+			K.center_v(q._l("The app uses it" if chips.size() else "Words only", 12, t.success if chips.size() else t.text2))])
+		var kids := [head, q._dim(str(x.text) if str(x.text) != "" else "No words yet: tap to write what it does.", 13)]
+		if chips.size():
+			kids.append(q._l(", ".join(chips), 12.5, t.success, {"wrap": true}))
+		var row := K.P({}, K.VB(1, kids), [0, 7, 0, 8])
+		row.set_meta("say", "Trait " + str(x.name))
+		out.append(K.on_tap(row, _open_trait.bind(i)))
+		out.append(K.line(Color(t.text2, 0.14)))
+	var one: bool = d.kind in ["backgrounds", "feats"]
+	if not one or d.traits.is_empty():
+		var add: String = {"species": "+ Another trait" if d.traits.size() else "+ A trait", "backgrounds": "+ Its feature", "subclasses": "+ Another feature" if d.traits.size() else "+ A feature", "feats": "+ Its words"}[d.kind]
+		if d.kind == "backgrounds" and d.year == "2024":
+			return [q._cap(word), q._dim("A 2024 background has a feat in its place.")]
+		var x := K.P({}, q._l(add, 15, t.accent), [0, 7, 14, 7])
+		x.set_meta("say", add)
+		out.append(K.HB(0, [K.on_tap(x, func():
+			d.traits.append(BP.trait_of({"name": "", "text": "", "level": BP.start_of(d.year, d["class"]) if d.kind == "subclasses" else 1}))
+			_open_trait(d.traits.size() - 1)), K.expand(K.gap(0))]))
+	elif out.size() > 1:
+		out.pop_back()
+	return out
+
+func _open_trait(i: int) -> void:
+	_part = i
+	_trait_win()
+
+# One trait: its words, and what the app can do with it, all by taps.
+func _trait_win() -> void:
+	var i := _part
+	var x: Dictionary = d.traits[i]
+	var kids := []
+	if d.kind != "feats":
+		var le := _field("TraitName", str(x.name), "Its name", func(s: String): x.name = s.strip_edges())
+		kids += [q._cap("NAME"), le]
+	kids += [q._cap("WHAT IT DOES, IN YOUR OWN WORDS"), _words(x)]
+	if d.kind in ["species", "subclasses"]:
+		var levels: Array = [1, 3, 5] if d.kind == "species" else _levels()
+		if not int(x.level) in levels:
+			levels.append(int(x.level))
+			levels.sort()
+		kids += _group("COMES AT LEVEL", levels.map(func(n): return [str(n), int(x.level) == n, func(): x.level = n]))
+	if d.kind != "backgrounds":
+		kids += [K.line(Color(t.text2, 0.25)), K.L("What the app does with it", t.fh, 17, t.text), q._dim("Tap what fits. The rest stays in the words.")]
+		kids += _does(x)
+	kids.append(K.HB(10, [K.expand(q._ghost("Take it out", func():
+		d.traits.remove_at(i)
+		q._close_win())), K.expand(q._gold("Done", q._close_win))]))
+	q._on_close = Callable()
+	q._window("A trait" if d.kind == "species" else ("A feature" if d.kind != "feats" else "What it does"), kids)
+	q._on_close = func():
+		d.traits = d.traits.filter(func(y): return str(y.name) != "" or str(y.text) != "")
+		for y in d.traits:
+			if str(y.name) == "":
+				y.name = str(d.name) if d.kind == "feats" and str(d.name) != "" else "Its feature"
+		_again()
+
+func _words(x: Dictionary) -> TextEdit:
+	var te := TextEdit.new()
+	te.name = "TraitText"
+	te.text = str(x.text)
+	te.placeholder_text = "You can… When you… Once a long rest…"
+	te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	te.custom_minimum_size.y = 104 * K.S
+	var look := LineEdit.new()
+	K.field(look, t, 15, 9)
+	for st in ["normal", "focus", "read_only"]:
+		te.add_theme_stylebox_override(st, look.get_theme_stylebox(st))
+	look.free()
+	te.add_theme_font_override("font", t.fb)
+	te.add_theme_font_size_override("font_size", int(15 * K.S))
+	te.add_theme_color_override("font_color", t.text)
+	te.add_theme_color_override("font_placeholder_color", Color(t.text2, 0.7))
+	te.add_theme_color_override("caret_color", t.accent)
+	te.text_changed.connect(func(): x.text = te.text.strip_edges().substr(0, FillIn.TEXT_MAX))
+	return te
+
+func _group(cap: String, kids: Array) -> Array:
+	return [q._cap(cap), q._flow(kids.map(func(k): return q._chip(k[0], k[1], func():
+		(k[2] as Callable).call()
+		_trait_win(), 13.5)), 7)]
+
+# The levels this class's subclass brings something at, by the free rules' one.
+func _levels() -> Array:
+	var subs: Dictionary = LevelUp.data(d.year).classes[d["class"]].get("subclasses", {})
+	for k in subs:
+		if Book.find("subclasses", d.year, k, d["class"]).is_empty():
+			var out: Array = subs[k].keys().map(func(n): return int(n))
+			out.sort()
+			return out
+	return [3]
+
+func _does(x: Dictionary) -> Array:
+	var out := []
+	var u := U.dg(x, "uses")
+	var mx = u.get("max")
+	var times := []
+	times.append(["Any time", u.is_empty(), func(): x.erase("uses")])
+	for m in [1, 2, 3]:
+		times.append([str(m), not mx is String and int(U.num(mx)) == m, func(): x["uses"] = {"max": m, "reset": str(u.get("reset", "long"))}])
+	for m in ["prof"] + ([mx] if mx is String and mx != "prof" else []):
+		times.append(["Proficiency bonus" if m == "prof" else Rules.SHORT[m] + " bonus", mx is String and mx == m, func(): x["uses"] = {"max": m, "reset": str(u.get("reset", "long"))}])
+	if not mx is String and int(U.num(mx)) > 3:
+		times.append([str(int(mx)), true, func(): pass])
+	out += _group("HOW OFTEN", times)
+	if not u.is_empty():
+		out += _group("BACK AFTER", [["A short rest", "short"], ["A long rest", "long"], ["Dawn", "dawn"]].map(func(r): return [r[0], u.reset == r[1], func(): x.uses.reset = r[1]]))
+	out += _group("IT TAKES", [["Nothing", ""], ["An action", "action"], ["A bonus action", "bonus action"], ["A reaction", "reaction"]].map(func(a): return [a[0], x.activation == a[1], func(): x.activation = a[1]]))
+	var mods := func(cap: String, all: Array) -> void:  # all: [[words, the modifier]]
+		out.append_array(_group(cap, all.map(func(e): return [e[0], _has(x, e[1]), _flip.bind(x, e[1])])))
+	mods.call("HALF DAMAGE FROM", FillIn.DAMAGE.map(func(k): return [U.title(k), {"type": "resistance", "subType": k}]))
+	mods.call("TRAINED IN", Rules.SKILLS.map(func(s): return [s[2], {"type": "proficiency", "subType": s[0]}]))
+	mods.call("TRAINED IN SAVES", Rules.ABILS.map(func(k): return [Rules.SHORT[k], {"type": "proficiency", "subType": Rules.FULL[k] + "-saving-throws"}]))
+	mods.call("ADVANTAGE ON SAVES AGAINST", FEARS.map(func(f): return [f[0], {"type": "advantage", "subType": "saving-throws", "restriction": f[1]}]))
+	var fast: int = int(d.get("speed", 30))
+	mods.call("ALSO MOVES", [["Flies", "flying"], ["Swims", "swimming"], ["Climbs", "climbing"]].map(func(s): return [s[0], {"type": "set", "subType": "innate-speed-" + s[1], "value": fast}]))
+	mods.call("MORE", [["+1 armor class", {"type": "bonus", "subType": "armor-class", "value": 1}], ["+1 hit point a level", {"type": "bonus", "subType": "hit-points-per-level", "value": 1}], ["+5 speed", {"type": "bonus", "subType": "speed", "value": 5}],
+		["Sees 60 feet in the dark", {"type": "sense", "subType": "darkvision", "value": 60}]])
+	# What the page's reader found that has no chip here: in words, a tap takes it off.
+	var shown := []
+	for m in x.modifiers:
+		if not m.has("chip"):
+			shown.append(m)
+	if shown.size():
+		out += [q._cap("AND, AS IT WAS READ"), q._flow(shown.map(func(m): return q._chip(FillIn.mod_words({}, m) + "  ×", true, func():
+			x.modifiers.erase(m)
+			_trait_win(), 13)), 7)]
+	return out
+
+static func _same(a: Dictionary, b: Dictionary) -> bool:
+	return a.type == b.type and a.subType == b.subType and str(a.get("restriction", "")).to_lower() == str(b.get("restriction", "")).to_lower() and (b.type in ["set", "sense"] or int(U.num(a.get("value"))) == int(U.num(b.get("value"))))
+
+func _has(x: Dictionary, m: Dictionary) -> bool:
+	var on := false
+	for e in x.modifiers:
+		if _same(e, m):
+			e["chip"] = true  # shown by this one
+			on = true
+	return on
+
+func _flip(x: Dictionary, m: Dictionary) -> void:
+	if _has(x, m):
+		x.modifiers = x.modifiers.filter(func(e): return not _same(e, m))
+	else:
+		x.modifiers.append(m.duplicate())
+
+# ---------- what's in the book ----------
+
+func _have() -> Control:
+	var mine := Book.of(d.kind, d.year)
+	return K.VB(6, [q._cap("IN YOUR BOOK: TAP TO CHANGE"), q._flow(mine.map(func(e): return q._chip(str(e.name), false, func():
+		_edit(e, d.kind)
+		_again(), 13.5)), 7)])
+
+func _take_out() -> void:
+	q._window("Take %s out?" % was, [q._l("Characters that have it keep it. It's gone from the lists for new ones.", 15, null, {"wrap": true}),
+		K.HB(10, [K.expand(q._ghost("Take it out", func():
+			Book.take_out(d.kind, Book.find(d.kind, d.year, was, str(d.get("class", ""))))
+			q._close_win()
+			_start(d.kind, d.year)
+			_again())), K.expand(q._gold("Leave it", q._close_win))])])
+
+func _add() -> void:
+	var r := BP.build(d)
+	if not r.ok:
+		q._window("Not yet", [q._l(str(r.why).trim_suffix(".") + ".", 15, null, {"wrap": true}), q._gold("OK", q._close_win)])
+		return
+	Book.keep(d.kind, r.entry, was)
+	leave()
+	if then.is_valid():
+		then.call(Book.find(d.kind, d.year, str(r.entry.name), str(d.get("class", ""))))
+	_again()
+
+# ---------- reading a page ----------
+
+func _read_link() -> void:
+	var url := Reader.tidy(_link)
+	if url != "":
+		read_one(url, "")
+
+func read_one(url: String, title: String, which := "") -> void:
+	if not has_wizard.call():
+		_wizard_win()
+		return
+	_doing = {"url": url, "title": title, "which": which}
+	_wait_win("Getting the page…")
+	var mine := _doing
+	fetch.call(q, url, func(r: Dictionary):
+		if not is_same(mine, _doing):
+			return  # let go meanwhile
+		if not r.ok:
+			_failed(str(r.why))
+			return
+		_doing["md"] = str(r.markdown)
+		if title == "":
+			_doing["title"] = str(r.title)
+		_ask_it())
+
+func _chosen(which: String) -> void:
+	_doing = _doing.duplicate()
+	_doing["which"] = which
+	_ask_it()
+
+func _ask_it() -> void:
+	_wait_win("Your wizard is reading it…")
+	var mine := _doing
+	var kind: String = d.kind
+	_asking = ask.call(q, BP.brief(kind), BP.question(kind, _doing.url, _doing.title, BP.cut(_doing.md, _doing.which), _doing.which), func(r: Dictionary):
+		if not is_same(mine, _doing):
+			return
+		_asking = null
+		if not r.ok:
+			_failed(str(r.why))
+			return
+		var a := BP.answer(kind, str(r.text))
+		if a.has("several") and _doing.which == "":
+			_which_win(a.several)
+		elif a.has("none"):
+			_failed("There's no %s in it, your wizard says: %s" % [BP.what(kind, d.year), a.none])
+		elif not a.has("draft"):
+			_failed("Your wizard's answer wasn't something the app can use. Try again.")
+		else:
+			_own_words(a.draft))
+
+# The page's own sentences don't go in the app: those are asked for once more.
+func _own_words(x: Dictionary) -> void:
+	x.url = _doing.url
+	x.site = FillIn.site_of(_doing.url)
+	var near := BP.copied(x, _doing.md)
+	if near.is_empty():
+		_got(x)
+		return
+	_wait_win("Your wizard is putting it in its own words…")
+	var mine := _doing
+	_asking = ask.call(q, BP.brief(d.kind), BP.reword(x, near), func(r: Dictionary):
+		if not is_same(mine, _doing):
+			return
+		_asking = null
+		BP.reworded(x, near, str(r.get("text", "")), _doing.md)
+		_got(x))
+
+func _got(x: Dictionary) -> void:
+	_doing = {}
+	_note = ""
+	if x.year != d.year:
+		_note = "It's written for the %s rules. Check that your book is too." % x.year
+	d = x
+	was = str(Book.find(d.kind, d.year, d.name, str(d.get("class", ""))).get("name", ""))
+	if d.traits.any(func(y): return str(y.text) == ""):
+		_note += (" " if _note != "" else "") + "One has no words: your wizard's were the page's own. Tap it to write yours."
+	q._on_close = Callable()
+	q._drop_win()
+	_again()

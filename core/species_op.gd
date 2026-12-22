@@ -2,7 +2,8 @@
 # on the web, it could only write a note, and said the sheet was changed). One change, `species`: the old
 # species' things come off and the new one's go on (core/maker.gd change_species). A free rules' species
 # goes by its name alone; a book's brings its traits, each checked and written as a fill-in is
-# (core/fill_in.gd: a page it read, its own words, the numbers in fields), on this device only.
+# (core/fill_in.gd: a page it read, its own words, the numbers in fields), on this device only. After the
+# player's Yes it's in their book too (core/my_book.gd), for the next character.
 # For characters made in the app: one from D&D Beyond gets its species there, or a Refresh undoes it.
 extends RefCounted
 
@@ -11,6 +12,8 @@ const Maker := preload("res://core/maker.gd")
 const FillIn := preload("res://core/fill_in.gd")
 const Rules := preload("res://core/engine.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
+const Book := preload("res://core/my_book.gd")
+const BookPage := preload("res://core/book_page.gd")
 
 const MAX_TRAITS := 12
 const HELP := "species {name} changes the character's species (race): the old one's traits come off and the new one's go on. A free rules' species needs only its name (e.g. \"Dwarf\", \"Wood Elf\"). For one from a book, read its page first, then {\"op\": \"species\", \"name\": \"…\", \"source_url\": \"<the page>\", \"size\": \"Small\", \"speed\": 30, \"traits\": [{\"name\": \"…\", \"text\": \"your own words\", \"modifiers\": […], \"uses\": {…}, \"activation\": \"…\"}]}, every trait in this one change (fields as in fill_in_guide)"
@@ -45,7 +48,7 @@ static func build(ch: Dictionary, o: Dictionary, pages: Dictionary, checked := t
 	if not free.is_empty() and traits.is_empty():
 		return {"ok": true, "name": name, "to": free, "parts": []}
 	if traits.is_empty() or traits.size() > MAX_TRAITS:
-		return _err("need_traits", "%s isn't in the free rules (they have %s), so the change needs its traits: read its page, then send every trait in this one change. %s" % [name, ", ".join(Maker.species(year).map(func(s): return str(s.name))), HELP])
+		return _err("need_traits", "%s isn't in the free rules or the player's own book (the app has %s), so the change needs its traits: read its page, then send every trait in this one change. %s" % [name, ", ".join(Maker.species(year).map(func(s): return str(s.name))), HELP])
 	var size := str(o.get("size", "Medium")).strip_edges().capitalize()
 	if not size in ["Small", "Medium"]:
 		return _err("bad_size", "size: Small or Medium")
@@ -85,15 +88,24 @@ static func build(ch: Dictionary, o: Dictionary, pages: Dictionary, checked := t
 		var b := FillIn.build(bare, f, pages, checked)
 		if not b.ok:
 			return _err(str(b.error), "In the trait \"%s\": %s" % [str(tr.get("name", "?")), str(b.why)])
+		if tr.has("level"):
+			b["level"] = clampi(int(U.num(tr.level)), 1, 20)
+		b.erase("view")
 		parts.append(b)
-	own["site"] = str(parts[0].fill.site)
-	own["url"] = str(parts[0].fill.url)
+	own.merge({"parts": parts, "site": str(parts[0].fill.site), "url": str(parts[0].fill.url), "year": year, "book": true,
+		"line": "From %s." % parts[0].fill.site}, true)
+	var said := o.duplicate(true)  # the same as core/book_page.gd's draft, to change it in the player's book
+	said.merge({"year": year, "url": own.url, "site": own.site, "tongues": U.ag(o, "languages"), "languages": 0}, true)
+	own["said"] = BookPage.clean("species", said)
 	return {"ok": true, "name": name, "to": {"own_species": own}, "parts": parts}
 
 static func put(ch: Dictionary, b: Dictionary) -> void:
 	Maker.change_species(ch, (b.to as Dictionary).duplicate(true))
-	for p in b.parts:
-		FillIn.put(ch, p)
+
+# Said Yes to: in the player's book for the next character, unless they have one of that name there.
+static func keep(b: Dictionary) -> void:
+	if b.to.has("own_species") and Book.find("species", str(b.to.own_species.year), str(b.name)).is_empty():
+		Book.keep("species", b.to.own_species)
 
 # The change in words for the player's Yes: who they were and are, what comes off, what goes on.
 static func lines(was: Dictionary, now: Dictionary) -> Array:

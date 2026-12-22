@@ -16,6 +16,7 @@ extends RefCounted
 const U := preload("res://core/util.gd")
 
 const TEXT_MAX := 700
+const YOURS := "your book"  # the site of what the player typed in themselves
 # This many words in a row, the same as on the page: copied, not own words. 8 (was 10, 2026-12-13:
 # lightly reworded copies got through); own words share 5 or 6 at most ("damage rolls against one target").
 const COPY_RUN := 8
@@ -151,6 +152,21 @@ static func mod_error(m) -> String:
 
 # ---------- the wizard's format guide (tool fill_in_guide) ----------
 
+# The modifiers' part of it (core/book_page.gd tells a page's reader the same).
+static func mods_guide() -> Array:
+	return [
+		"## modifiers the app uses (anything else stays as words)",
+		"Each {type, subType, value?, ability?, restriction?}; value is a number, ability (str…cha) adds that modifier.",
+		"- bonus: <ability>-score (strength-score…), saving-throws, <ability>-saving-throws, a skill (stealth, sleight-of-hand…), ability-checks, <ability>-ability-checks, passive-perception, initiative, hit-points-per-level (Tough: 2), armor-class, unarmored-armor-class, speed, weapon-attacks (to hit), spell-save-dc, spell-attacks, spell-damage-<damage type> (added to a spell's damage of that type, e.g. spell-damage-radiant with ability cha; with restriction \"one target\" when the rules give it to one target only: the app then leaves it off area spells, whose one roll hits every target).",
+		"- set: <ability>-score (raises it to the value), unarmored-armor-class (10 + DEX + ability + value), innate-speed-flying / -swimming / -climbing / -burrowing / -walking (feet).",
+		"- sense: darkvision, blindsight, tremorsense, truesight (feet).",
+		"- proficiency: <ability>-saving-throws, a skill, an armor, weapon or tool (as a slug). expertise: a skill. half-proficiency: a skill or ability-checks.",
+		"- resistance / immunity / vulnerability: a damage type (%s)." % ", ".join(DAMAGE),
+		"- advantage / disadvantage: a skill or initiative; with restriction (\"against being frightened\") it's shown as a reminder.",
+		"- language: its name as a slug.",
+		"- One spell's own: {type: \"<spell name as a slug>\", subType: \"bonus-damage\" | \"bonus-range\"} (Agonizing Blast: eldritch-blast, bonus-damage, ability cha).",
+	]
+
 static func guide(ch: Dictionary) -> String:
 	var year := str(load("res://core/edition.gd").own(ch))
 	var casters := []
@@ -176,16 +192,7 @@ static func guide(ch: Dictionary) -> String:
 		"Every trait goes in this ONE change, each with text and the fields of a feature above (modifiers, uses, activation). The old race's traits, resistances and spells come off by themselves. spells: only those the race gives, level = the character level it comes at. languages: a list. %s" % ("up: the race's ability score increases, e.g. {\"dex\": 2, \"cha\": 1}: ask the player when they may choose." if year == "2014" else "In 2024 a race adds nothing to the ability scores (the background does)."),
 		"A race of the free rules needs only {\"op\": \"species\", \"name\": \"Dwarf\"}.",
 		"",
-		"## modifiers the app uses (anything else stays as words)",
-		"Each {type, subType, value?, ability?, restriction?}; value is a number, ability (str…cha) adds that modifier.",
-		"- bonus: <ability>-score (strength-score…), saving-throws, <ability>-saving-throws, a skill (stealth, sleight-of-hand…), ability-checks, <ability>-ability-checks, passive-perception, initiative, hit-points-per-level (Tough: 2), armor-class, unarmored-armor-class, speed, weapon-attacks (to hit), spell-save-dc, spell-attacks, spell-damage-<damage type> (added to a spell's damage of that type, e.g. spell-damage-radiant with ability cha; with restriction \"one target\" when the rules give it to one target only: the app then leaves it off area spells, whose one roll hits every target).",
-		"- set: <ability>-score (raises it to the value), unarmored-armor-class (10 + DEX + ability + value), innate-speed-flying / -swimming / -climbing / -burrowing / -walking (feet).",
-		"- sense: darkvision, blindsight, tremorsense, truesight (feet).",
-		"- proficiency: <ability>-saving-throws, a skill, an armor, weapon or tool (as a slug). expertise: a skill. half-proficiency: a skill or ability-checks.",
-		"- resistance / immunity / vulnerability: a damage type (%s)." % ", ".join(DAMAGE),
-		"- advantage / disadvantage: a skill or initiative; with restriction (\"against being frightened\") it's shown as a reminder.",
-		"- language: its name as a slug.",
-		"- One spell's own: {type: \"<spell name as a slug>\", subType: \"bonus-damage\" | \"bonus-range\"} (Agonizing Blast: eldritch-blast, bonus-damage, ability cha).",
+		"\n".join(mods_guide()),
 		"",
 		"When the player must choose something (an ability, a skill, a damage type), ask them in the chat first. Where you can't ask (the level-up window), leave the choice out and say so in one line.",
 	])
@@ -195,7 +202,8 @@ static func guide(ch: Dictionary) -> String:
 # A fill_in op → {ok, error?, kind, name, feature?, spell?, mods, resources, fill, view}.
 # pages: the desk's pages read (link → text); checked: false for a wizard with its own web tools
 # (the relay), whose page the app can't see.
-static func build(c: Dictionary, o: Dictionary, pages: Dictionary, checked := true) -> Dictionary:
+# by_hand: the player typed it from their book (core/book_page.gd): no page, and the words are theirs.
+static func build(c: Dictionary, o: Dictionary, pages: Dictionary, checked := true, by_hand := false) -> Dictionary:
 	var kind := str(o.get("kind", "")).strip_edges().to_lower()
 	if not kind in KINDS:
 		return _err("bad_kind", "kind must be feature, feat or spell")
@@ -206,7 +214,9 @@ static func build(c: Dictionary, o: Dictionary, pages: Dictionary, checked := tr
 	if text == "" or text.length() > TEXT_MAX:
 		return _err("bad_text", "text: your own words, 1 to %d characters" % TEXT_MAX)
 	var url := str(o.get("source_url", "")).strip_edges()
-	if not (url.begins_with("http://") or url.begins_with("https://")) or site_of(url) == "":
+	if by_hand:
+		checked = false
+	elif not (url.begins_with("http://") or url.begins_with("https://")) or site_of(url) == "":
 		return _err("no_source", "source_url: the link of the page you read (web_fetch it first)")
 	var page := ""
 	if checked:
@@ -222,7 +232,8 @@ static func build(c: Dictionary, o: Dictionary, pages: Dictionary, checked := tr
 		if e is Dictionary and str(e.get("name", "")).to_lower() == name.to_lower() and not (e.get("fill") is Dictionary) \
 				and plain_text(e.get("description")) != "":
 			return _err("has_text", "%s already has its text on the sheet; fill in only what has none" % name)
-	var fill := {"site": site_of(url), "url": url, "at": Time.get_date_string_from_system(), "read": checked}
+	var hand := by_hand and site_of(url) == ""
+	var fill := {"site": YOURS if hand else site_of(url), "url": "" if hand else url, "at": Time.get_date_string_from_system(), "read": checked or by_hand}
 	var out := {"ok": true, "kind": kind, "name": name, "fill": fill, "mods": [], "resources": [], "text": text}
 	var chips := []
 	if kind == "spell":
@@ -300,6 +311,8 @@ static func max_from(c: Dictionary, from: String) -> int:
 		for k in U.ag(c, "classes"):
 			lv += int(U.num(k.get("level")))
 		return U.prof_bonus(lv)
+	if c.is_empty():
+		return 1  # nobody's yet (core/my_book.gd): counted once it's on a character
 	var abil: Dictionary = Rules.compute(c).abilities
 	return maxi(1, int(abil[from].mod)) if abil.has(from) else 1
 
@@ -428,6 +441,9 @@ static func feature_chips(c: Dictionary, f: Dictionary, res: Array, mods: Array)
 	if act in ["bonus action", "reaction", "action"]:
 		out.append({"bonus action": "In your bonus actions", "reaction": "A reaction", "action": "An action"}[act])
 	for r in res:
+		if c.is_empty() and str(r.get("maxFrom", "")) != "":
+			out.append("Uses: your %s, %s" % ["proficiency bonus" if r.maxFrom == "prof" else Rules.SHORT[r.maxFrom] + " bonus", "back at dawn" if r.reset == "dawn" else "per %s rest" % r.reset])
+			continue
 		out.append("%d use%s per %s rest" % [int(r.max), "" if int(r.max) == 1 else "s", str(r.reset)] if r.reset != "dawn" else "%d use%s, back at dawn" % [int(r.max), "" if int(r.max) == 1 else "s"])
 	for m in mods:
 		out.append(mod_words(c, m))
@@ -493,6 +509,16 @@ static func put(c: Dictionary, b: Dictionary, tag := "") -> void:
 	elif b.get("feature") is Dictionary:
 		_put_entry(c, "features", b.feature, tag, ["source", "kind", "level", "levelUp"])
 	regrow(c)
+
+# The same thing at another place on the sheet (a feat: "Feat (level 4)").
+static func placed(b: Dictionary, source: String) -> Dictionary:
+	var out: Dictionary = b.duplicate(true)
+	if out.get("feature") is Dictionary:
+		out.feature["source"] = source
+	for k in ["mods", "resources"]:
+		for e in out.get(k, []):
+			e["source"] = source
+	return out
 
 static func _put_entry(c: Dictionary, key: String, e: Dictionary, tag: String, keep: Array) -> void:
 	if not (c.get(key) is Array):

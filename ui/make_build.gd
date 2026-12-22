@@ -4,10 +4,8 @@
 # over before anything is made. Then the page for a plan, "Check the plan": the scores, what's allowed and what's weak, each level with what it brings and a
 # Pick where the player has a choice, and Start at level 1. The plan and its rules: core/build_plan.gd.
 # One of ui/make_quick.gd's pages: q draws the parts, the windows and who they got.
-extends RefCounted
+extends "res://ui/page_ask.gd"
 
-const K := preload("res://ui/kit.gd")
-const U := preload("res://core/util.gd")
 const Rules := preload("res://core/engine.gd")
 const LevelUp := preload("res://core/level_up.gd")
 const Maker := preload("res://core/maker.gd")
@@ -15,12 +13,7 @@ const Multi := preload("res://core/multiclass.gd")
 const Build := preload("res://core/build_plan.gd")
 const FillIn := preload("res://core/fill_in.gd")
 const Page := preload("res://core/build_page.gd")
-const Reader := preload("res://core/page_reader.gd")
-const AgentLink := preload("res://core/agent_link.gd")
-const FreeWizard := preload("res://ui/free_wizard.gd")
 
-var q: Control  # ui/make_quick.gd
-var t: Dictionary
 var b := {}
 var who := {}  # a character already in play: its levels are done, the plan goes on from them
 var cache := []  # core/build_plan.gd walk's
@@ -35,16 +28,10 @@ var kind := "Builds"
 var _no_list := ""  # why there's no list
 var _listing := false
 var _link := ""  # what's typed in the field
-var _doing := {}  # the page being read: {url, title, md, which}
-var _asking: Node
 var _note := ""  # what to say on top of a plan just read
-var fetch: Callable = Reader.fetch  # a check gives its own page and its own wizard
-var ask: Callable = Reader.ask
-var has_wizard: Callable = AgentLink.set_up
 
 func _init(quick: Control) -> void:
-	q = quick
-	t = q.t
+	super(quick)
 	b = Build.blank(str(q.c.year))
 
 func for_character(ch: Dictionary) -> void:
@@ -65,9 +52,7 @@ func find_page(col: Control, v: Control, foot: Control) -> void:
 			q.page = "plan"
 			_again()))
 	if not has_wizard.call():
-		var x := K.P({"fill": Color(t.accent, 0.12), "radius": 12, "border": Color(t.accent, 0.7), "bw": 1.0},
-			K.HB(10, [K.expand(q._l("A wizard reads the page for you, and none is set up yet.", 14, null, {"wrap": true})), K.center_v(q._chip("Set one up", true, _wizard_win, 13.5))]), [13, 10, 10, 11])
-		v.add_child(x)
+		v.add_child(_no_wizard())
 	v.add_child(_site_card())
 	v.add_child(_link_card())
 	v.add_child(_way("Write my own", "Pick each level yourself. No wizard needed.", func():
@@ -111,11 +96,6 @@ func _site_card() -> Control:
 	kids.append(rows)
 	return q._card(kids, false, 8)
 
-func _row_of(title: String, had: bool, fn: Callable) -> Control:
-	var x := K.P({}, K.HB(8, [K.expand(q._l(title, 15, null, {"wrap": true}))] + ([K.center_v(q._l("Read", 12, t.success))] if had else []) + [K.center_v(K.icon("chevron", t.text2, 12))]), [0, 9, 0, 10])
-	x.set_meta("say", title)
-	return K.on_tap(x, fn)
-
 func _load_list() -> void:
 	if _listing:
 		return
@@ -144,17 +124,6 @@ func _read_link() -> void:
 		return
 	read_one(url, "")
 
-func _wizard_win() -> void:
-	var f = FreeWizard.new()
-	f.t = t
-	f.intro = "Reading a page needs a wizard. It's free with an account you may already have, and it takes a minute:"
-	f.outro = "Other ways are behind the gear on the character list."
-	f.done.connect(func(_p):
-		AgentLink.reset_all(q.get_tree())
-		q._close_win()
-		_again())
-	q._window("Set up your wizard", [f])
-
 # ---------- reading it ----------
 
 # A page of theirs or the site's: fetched, "Which one?" when it has several, read by the wizard, then the plan.
@@ -182,6 +151,17 @@ func read_one(url: String, title: String, which := "") -> void:
 			_which_win(parts)
 		else:
 			_ask_it())
+
+func _had(which: String) -> bool:
+	return Page.kept(_doing.url, which).size() > 0
+
+func _chosen(which: String) -> void:
+	if _had(which):
+		_got(Page.kept(_doing.url, which))
+		return
+	_doing = _doing.duplicate()
+	_doing["which"] = which
+	_ask_it()
 
 func _ask_it() -> void:
 	_wait_win("Your wizard is reading it…")
@@ -212,51 +192,6 @@ func _ask_it() -> void:
 				return
 			Page.keep(_doing.url, _doing.which, c.build)
 			_got(c.build))
-
-# What's going on, with the seconds: a page takes the wizard ten seconds or a minute.
-func _wait_win(words: String) -> void:
-	var secs: Label = q._dim("")
-	var at := Time.get_ticks_msec()
-	var tick := Timer.new()
-	tick.wait_time = 1.0
-	tick.autostart = true
-	tick.timeout.connect(func(): secs.text = "%d seconds" % int((Time.get_ticks_msec() - at) / 1000.0))
-	q._on_close = Callable()
-	q._window(str(_doing.which) if str(_doing.which) != "" else (str(_doing.title) if str(_doing.title) != "" else "Reading the page"),
-		[q._l(words, 16, null, {"wrap": true}), secs, q._ghost("Stop", q._close_win), tick])
-	q._on_close = _let_go
-
-func _let_go() -> void:
-	_doing = {}
-	if is_instance_valid(_asking):
-		_asking.cancel()
-	_asking = null
-
-func _which_win(names: Array) -> void:
-	var rows := K.VB(0)
-	for i in names.size():
-		var n := str(names[i])
-		if i > 0:
-			rows.add_child(K.line(Color(t.text2, 0.14)))
-		rows.add_child(_row_of(n, Page.kept(_doing.url, n).size() > 0, func():
-			if Page.kept(_doing.url, n).size():
-				_got(Page.kept(_doing.url, n))
-				return
-			_doing = _doing.duplicate()
-			_doing["which"] = n
-			_ask_it()))
-	q._on_close = Callable()
-	q._window("Which one?", [q._dim("The page has %d builds." % names.size()), rows])
-	q._on_close = _let_go
-
-func _failed(why: String) -> void:
-	var url := str(_doing.url)
-	var title := str(_doing.title)
-	var which := str(_doing.which)
-	_doing = {}
-	q._on_close = Callable()
-	q._window("Couldn't read it", [q._l(why, 15, null, {"wrap": true}),
-		K.HB(10, [K.expand(q._ghost("Open the page", func(): OS.shell_open(url))), K.expand(q._gold("Try again", read_one.bind(url, title, which)))])])
 
 # A plan read: looked over by the player first. One already in play keeps the levels it has.
 func _got(plan: Dictionary) -> void:
@@ -318,6 +253,8 @@ func page(col: Control, v: Control, foot: Control) -> void:
 		v.add_child(_line(chk.lines[i]))
 		if no and chk.points != "Rolled scores" and (i + 1 == chk.lines.size() or chk.lines[i + 1].kind != "no"):
 			v.add_child(_fit_part(hero))
+		if chk.lines[i].kind == "book":
+			v.add_child(_missing_part())
 	v.add_child(_levels(chk.rows))
 	v.add_child(_add_part())
 	v.add_child(q._cap("NAME"))
@@ -343,6 +280,8 @@ func _plan_page(col: Control, v: Control, foot: Control) -> void:
 		v.add_child(q._dim("Add the levels to come: each says what it brings, and the level-up window follows them.", 14.5))
 	for l in chk.lines:
 		v.add_child(_line(l))
+		if l.kind == "book":
+			v.add_child(_missing_part())
 	v.add_child(_levels(chk.rows))
 	v.add_child(_add_part())
 	v.add_child(K.HB(0, [q._chip("Read one from a page", false, func():
@@ -399,6 +338,31 @@ func _fit_part(hero: Dictionary) -> Control:
 		b["up"] = hero.made.up
 		_again()), K.expand(K.gap(0))])
 
+# What the free rules don't have, one tap from the player's own book (ui/my_book.gd).
+func _missing_part() -> Control:
+	var all := Build.missing(b)
+	if all.is_empty():
+		return K.gap(0)
+	return K.HB(0, [q._chip("Add from my book", true, func():
+		if all.size() == 1:
+			_add_missing(all[0])
+			return
+		var rows := K.VB(0)
+		for i in all.size():
+			if i > 0:
+				rows.add_child(K.line(Color(t.text2, 0.14)))
+			rows.add_child(_row_of(str(all[i].name), false, _add_missing.bind(all[i])))
+		q._window("Which one first?", [q._dim("Once it's in your book, the app knows what it does."), rows])), K.expand(K.gap(0))])
+
+func _add_missing(m: Dictionary) -> void:
+	var more := {"name": m.name}
+	if m.has("class"):
+		more["class"] = m["class"]
+	q.add_from_book(m.kind, b.year, more, func(e: Dictionary):
+		if str(e.year) == b.year:
+			Build.found(b, m, e)
+			cache.clear())
+
 func _levels(rows: Array) -> Control:
 	var body := K.VB(0, [q._cap("LEVEL BY LEVEL"), K.gap(4)])
 	for i in rows.size():
@@ -440,9 +404,6 @@ func _add_part() -> Control:
 	row.append(q._chip("+ Another class", false, _other_win))
 	return K.VB(6, [q._cap("LEVEL %d" % (b.levels.size() + 1)), q._flow(row)])
 
-func _again() -> void:
-	q.show_page()
-
 func _first(cn: String) -> void:
 	b.levels = [{"class": cn}]
 	if str(b.species) == "":
@@ -478,6 +439,10 @@ func _species_win() -> void:
 				b.erase(k)
 			q._close_win()
 			_again()))
+	rows.append(q._book_row("species", func(e: Dictionary):
+		if str(e.year) == b.year:
+			Build.found(b, {"kind": "species"}, e)
+			b.erase("up")))
 	q._window("Species", rows)
 
 # The quick character's scores window, for the plan's first level.
@@ -574,18 +539,20 @@ func _sub_part(i: int, r: Dictionary) -> Array:
 				b.subs[cn] = x.strip_edges()
 			else:
 				b.subs.erase(cn)))
-		out.append(q._dim("The app has the free rules' %s only. It keeps this name, and your book says what it does." % ", ".join(subs.keys())))
+		out.append(q._dim("The app keeps this name, and your book says what it does. Or add it from your book, and the app knows too."))
+		out.append(_what_it_does({"kind": "subclasses", "class": cn}, func(): return str(b.subs.get(cn, "")), func(e: Dictionary): b.subs[cn] = str(e.name)))
 	return out
 
-func _field(name_: String, text: String, hint: String, fn: Callable) -> LineEdit:
-	var le := LineEdit.new()
-	le.name = name_
-	le.text = text
-	le.max_length = 60
-	le.placeholder_text = hint
-	K.field(le, t, 15, 8)
-	le.text_changed.connect(fn)
-	return le
+# From a name typed here to the whole thing in the player's book.
+func _what_it_does(m: Dictionary, name_: Callable, then_: Callable) -> Control:
+	return K.HB(0, [q._chip("Add what it does", false, func():
+		var more := {"name": name_.call()}
+		if m.has("class"):
+			more["class"] = m["class"]
+		q.add_from_book(m.kind, b.year, more, func(e: Dictionary):
+			if str(e.year) == b.year:
+				then_.call(e)
+				cache.clear()), 13.5), K.expand(K.gap(0))])
 
 # An Ability Score Improvement, a feat, or an Epic Boon.
 func _asi_part(i: int, r: Dictionary, step: Dictionary) -> Array:
@@ -626,6 +593,9 @@ func _asi_part(i: int, r: Dictionary, step: Dictionary) -> Array:
 				step["feat"] = x.strip_edges()
 			else:
 				step.erase("feat")))
+		out.append(_what_it_does({"kind": "feats"}, func(): return str(step.get("feat", "")), func(e: Dictionary):
+			step["feat"] = str(e.name)
+			_feat_open = false))
 		out.append(q._dim("Does it add 1 to a score? Tap that too."))
 	elif feat != "":
 		limit = 1 if known.get("asi") is Dictionary else 0

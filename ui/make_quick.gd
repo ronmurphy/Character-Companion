@@ -9,6 +9,7 @@
 #   pick   one page: the class, the species, a name, the level and the rules' year
 #   help   "Not sure? Help me pick": what sounds fun, by taps or in the player's own words (core/steer.gd)
 #   fits   the three classes that fit and why, with a question when two are close
+#   book   Add from my book: what the free rules don't have (ui/my_book.gd)
 #   meet   who they got: every line can be changed, then Play
 #
 # What the player picks is `c`, the choices of core/maker.gd; the maker fills in the rest, and every
@@ -30,6 +31,8 @@ const Rules := preload("res://core/engine.gd")
 const Portraits := preload("res://core/portraits.gd")
 const FillIn := preload("res://core/fill_in.gd")
 const MakeBuild := preload("res://ui/make_build.gd")
+const MyBook := preload("res://ui/my_book.gd")
+const LevelUp := preload("res://core/level_up.gd")
 
 const FACE := {"Barbarian": "berserker", "Bard": "noble", "Cleric": "priest", "Druid": "druid", "Fighter": "gladiator", "Monk": "acolyte",
 	"Paladin": "knight", "Ranger": "scout", "Rogue": "assassin", "Sorcerer": "mage", "Warlock": "cult-fanatic", "Wizard": "archmage"}
@@ -41,6 +44,7 @@ var own := {}  # what the player set themselves (species, name): a new class lea
 var page := "pick"
 var asks_how := false  # opened at the first question: Back goes there
 var plan: RefCounted  # ui/make_build.gd, once they follow a build
+var book: RefCounted  # ui/my_book.gd, once something is added from it
 var wishes := {}
 var words := ""
 var fits := {}
@@ -75,6 +79,7 @@ func back() -> void:
 		"meet": page = "plan" if c.has("build") else "pick"
 		"plan" when plan.who.is_empty(): page = "find"
 		"find": page = "how" if plan.who.is_empty() else "plan"
+		"book" when book.from_page != "": book.leave()
 		"pick" when asks_how: page = "how"
 		_:
 			queue_free()
@@ -222,6 +227,7 @@ func show_page() -> void:
 		"how": _how_page(col, v, foot)
 		"find": plan.find_page(col, v, foot)
 		"plan": plan.page(col, v, foot)
+		"book": book.page(col, v, foot)
 		"help": _help_page(col, v, foot)
 		"fits": _fits_page(col, v, foot)
 		"meet": _meet_page(col, v, foot)
@@ -296,6 +302,7 @@ func _how_page(col: Control, v: Control, foot: Control) -> void:
 		x.set_meta("say", w[0])
 		v.add_child(K.on_tap(x, w[3]))
 	v.add_child(_dim("Same kind of character either way. You can add a build to a quick one later."))
+	v.add_child(_link("Add from my book", add_from_book.bind("species", c.year)))
 	foot.add_child(K.line(Color(t.text2, 0.25)))
 	foot.add_child(K.gap(2))
 	foot.add_child(_cap("ALREADY HAVE ONE?"))
@@ -307,6 +314,23 @@ func setup_plan(theme_: Dictionary, ch: Dictionary) -> Control:
 	plan = MakeBuild.new(self)
 	plan.for_character(ch)
 	page = "plan"
+	return self
+
+# Something the free rules don't have, from the player's own book; then_: what to do with it once it's in.
+func add_from_book(kind: String, year: String, more := {}, then_ := Callable()) -> void:
+	if book == null:
+		book = MyBook.new(self)
+	_on_close = Callable()
+	_drop_win()
+	book.open(kind, year, more, then_)
+
+# That page alone, over the level-up window (ui/level_up.gd): Back closes it.
+func setup_book(theme_: Dictionary, year: String, kind: String, more: Dictionary, then_: Callable) -> Control:
+	setup(theme_, year)
+	add_from_book(kind, year, more, func(e: Dictionary):
+		then_.call(e)
+		queue_free())
+	book.from_page = ""
 	return self
 
 func _quick() -> void:
@@ -343,6 +367,11 @@ func _pick_page(col: Control, v: Control, foot: Control) -> void:
 				c.erase(k)
 			own["species"] = true
 			show_page()))
+	row.append(_chip("+ From my book", false, add_from_book.bind("species", c.year, {}, func(e: Dictionary):
+		c.year = str(e.year)
+		own["species"] = true
+		c.species = e.name
+		_class_picked(c["class"]))))
 	v.add_child(_flow(row))
 	var sp := Maker.species_of(c)
 	v.add_child(_dim("%s: %s" % [sp.name, sp.line] + ("" if c.species in cl.species else " (A %s often picks %s.)" % [str(c["class"]).to_lower(), " or ".join(cl.species)]), 14))
@@ -559,6 +588,9 @@ func _meet_page(col: Control, v: Control, foot: Control) -> void:
 	row.call("GOOD AT", ", ".join(s.skills.filter(func(x): return x.prof >= 1).map(func(x): return str(x.name))), _skills_win)
 	if Maker.species_of(f).has("pick") and (U.dg(Maker.species_of(f), "pick").has("lineage") or f.has("dragon") or _sizes(f).size() > 1):
 		row.call("YOUR KIND OF %s" % str(f.species).to_upper(), str(f.get("lineage", "%s dragon" % f.dragon if f.has("dragon") else f.size)), _kind_win)
+	if U.dg(Maker.species_of(f), "pick").has("feat"):
+		var ft := Maker._feat(f) if f.year == "2024" else str(f.get("feat", ""))
+		row.call("A FEAT, AS A %s" % str(f.species).to_upper(), ft if ft != "" else "Yours to pick.", _feat_win, "Change" if ft != "" else "Pick")
 	row.call("BACKGROUND", "%s. %s" % [f.background, Maker.background_of(f).line], _background_win)
 	row.call("ABILITY SCORES", "Set for a %s. Roll them, buy them or move them." % cn if not c.has("scores") else "Your own.", _scores_win)
 	row.call("SPEAKS", ", ".join(f.languages.map(func(x): return _title(x))), _languages_win)
@@ -714,7 +746,23 @@ func _background_win() -> void:
 			c.erase("up")
 			c.erase("skills")
 			_changed({"background": b.name})))
+	rows.append(_book_row("backgrounds", func(e: Dictionary):
+		c.erase("up")
+		c.erase("skills")
+		_changed({"background": e.name})))
 	_window("What did you do before?", rows)
+
+func _book_row(kind: String, then_: Callable) -> Control:
+	return K.HB(0, [_chip("+ From my book", false, add_from_book.bind(kind, c.year, {}, then_)), K.expand(K.gap(0))])
+
+# The feat a 2024 human or a book's species gives.
+func _feat_win() -> void:
+	var f: Dictionary = hero.made
+	var rows := []
+	for n in Maker.free_feats(f):
+		rows.append(_option(n, FillIn.plain_text(Maker.feat_of(f.year, n.get_slice(" (", 0)).get("text", "")).substr(0, 260), n == str(Maker._feat(f) if f.year == "2024" else f.get("feat", "")), _changed.bind({"feat": n})))
+	rows.append(_book_row("feats", func(e: Dictionary): _changed({"feat": e.name})))
+	_window("Which feat?", rows)
 
 func _kind_win() -> void:
 	var f: Dictionary = hero.made
@@ -863,9 +911,17 @@ func _scores_win(mode := "", now := {}, picked := "") -> void:
 		"points": "%d of 27 points spent." % spent, "own": "Rolled your own dice? Put the numbers in."}[mode]
 	var kids := [modes, _dim(tip), g]
 	var pick := U.dg(Maker.species_of(f), "pick")
-	if f.year == "2024" or pick.has("up"):
+	if f.year == "2024" or pick.has("up") or pick.has("up_ways"):
 		kids.append(_cap("YOUR %s ADDS" % ("BACKGROUND" if f.year == "2024" else "SPECIES")))
-		kids.append(_flow(_ups(f).map(func(u): return _chip(", ".join(u.keys().map(func(k): return "%s +%d" % [k.to_upper(), u[k]])), _same(u, f.up), func():
+		var ways := Maker.up_ways(f)
+		if ways.size() > 15:  # a book's own ways: the best for this class first
+			var best := []
+			for i in 11:
+				best.append(Maker.best_up(now, cl, ways))
+				ways.erase(best[-1])
+			ways = best if best.any(func(u): return _same(u, f.up)) else [f.up] + best
+			ways.append({})
+		kids.append(_flow(ways.map(func(u): return _chip("Another…", false, _ups_win.bind(mode, now), 13) if u.is_empty() else _chip(", ".join(u.keys().map(func(k): return "%s +%d" % [k.to_upper(), u[k]])), _same(u, f.up), func():
 			c["up"] = u
 			hero = Maker.make(c)
 			again.call(mode, now), 13)), 6))
@@ -875,25 +931,22 @@ func _scores_win(mode := "", now := {}, picked := "") -> void:
 func _same(a: Dictionary, b: Dictionary) -> bool:
 	return a.size() == b.size() and a.keys().all(func(k): return int(b.get(k, 0)) == int(a[k]))
 
-# The ways the scores can go up: 2024's background (+2 and +1, or +1 to three), a 2014 half-elf's two.
-func _ups(f: Dictionary) -> Array:
-	var out := []
-	if f.year == "2024":
-		var ab: Array = Maker.background_of(f).abilities
-		for a in ab:
-			for b in ab:
-				if a != b:
-					out.append({a: 2, b: 1})
-		out.append({ab[0]: 1, ab[1]: 1, ab[2]: 1})
-		return out
+# A book's own ways to raise the scores, one tap at a time: what goes up by 2, then by 1.
+func _ups_win(mode: String, now: Dictionary, picked := {}) -> void:
+	var f: Dictionary = hero.made
 	var fixed: Dictionary = Maker.species_of(f).up
-	var free := AB.filter(func(a): return not fixed.has(a))
-	for i in free.size():
-		for j in range(i + 1, free.size()):
-			var u := {}
-			for k in fixed:
-				u[k] = int(fixed[k])
-			u[free[i]] = 1
-			u[free[j]] = 1
-			out.append(u)
-	return out
+	var ways: Array = Maker.up_ways(f).filter(func(u): return picked.keys().all(func(a): return int(u.get(a, 0)) == int(picked[a])))
+	if ways.size() == 1:
+		c["up"] = ways[0]
+		hero = Maker.make(c)
+		_scores_win(mode, now)
+		return
+	var kids := []
+	for n in [2, 1]:
+		var from := AB.filter(func(a): return not fixed.has(a) and not picked.has(a) and ways.any(func(u): return int(u.get(a, 0)) == n))
+		if from.size():
+			kids.append(_cap("+%d TO" % n))
+			kids.append(_flow(from.map(func(a): return _chip("%s %d" % [a.to_upper(), int(now[a])], false, _ups_win.bind(mode, now, picked.merged({a: n}))))))
+	if picked.size():
+		kids.push_front(_l("Now: " + ", ".join(picked.keys().map(func(a): return "%s +%d" % [a.to_upper(), int(picked[a])])), 15, t.accent))
+	_window("What goes up?", kids)

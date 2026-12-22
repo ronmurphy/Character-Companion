@@ -178,7 +178,7 @@ func _run() -> void:
 	ok("the portraits came", await _wait(func(): return net.pics.size() == 2, 8000), net.pics.keys())
 	var ht = net.pic_texture("aaaa")
 	ok("the host's portrait, small and red", ht != null and maxi(ht.get_width(), ht.get_height()) <= Net.PIC_SIDE and ht.get_image().get_pixel(10, 10).r > 0.8, ht)
-	ok("players: two", net.players().size() == 2, net.players())
+	ok("players: two", await _wait(func(): return net.players().size() == 2, 8000), net.players())  # a message of its own: it can come after the portraits
 	net.move_mine(net.shared_file, 5, 4)
 	ok("the host's move comes back", await _wait(func(): return gch.maps[0].tokens.any(func(x): return x.name == "Tamsin Vale" and int(x.c) == 1), 8000), gch.maps[0].tokens)
 	ok("the host's 10 ft squares came", int(gch.maps[0].grid.get("feet", 0)) == 10, gch.maps[0].grid)

@@ -54,5 +54,7 @@ static func chip(t: Dictionary, text: String) -> Control:
 # read false: a wizard with its own web (through the owner's computer) named the page; the app
 # didn't see it, so the line says so.
 static func source_line(t: Dictionary, site: String, read := true) -> Control:
+	if site == "your book":  # typed in by the player (core/fill_in.gd YOURS)
+		return K.L("From your book", t.fb, 11, t.accent)
 	var tail := "in the wizard's words" if read else "as the wizard said (the app didn't see the page)"
 	return K.L("This information came from %s · %s" % [site, tail], t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})

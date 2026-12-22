@@ -501,6 +501,38 @@ static func _clashes(b: Dictionary) -> Array:
 		out.append({"kind": "note", "text": "Extra Attack from two classes doesn't add up: it stays two attacks."})
 	return out
 
+# What it names that the player can add from their own book (ui/my_book.gd): [{kind, name, class}].
+static func missing(b: Dictionary) -> Array:
+	var out := []
+	if b.has("species_said"):
+		out.append({"kind": "species", "name": b.species_said})
+	if str(b.get("background", "")) != "" and Maker._named(Maker.backgrounds(b.year), b.background).is_empty():
+		out.append({"kind": "backgrounds", "name": b.background})
+	for cn in U.dg(b, "subs"):
+		if str(b.subs[cn]) != "" and LevelUp.srd_sub(LevelUp.data(b.year).classes[cn], str(b.subs[cn])) == "":
+			out.append({"kind": "subclasses", "name": str(b.subs[cn]), "class": cn})
+	for s in b.levels:
+		var n := str(s.get("feat", ""))
+		if n != "" and Maker.feat_of(b.year, n).is_empty() and not out.any(func(x): return x.kind == "feats" and x.name == n):
+			out.append({"kind": "feats", "name": n})
+	return out
+
+# One of those is in the book now (its entry): the plan calls it by its name there.
+static func found(b: Dictionary, m: Dictionary, e: Dictionary) -> void:
+	match m.kind:
+		"species":
+			b.species = str(e.name)
+			for k in ["species_said", "lineage", "dragon"]:
+				b.erase(k)
+		"backgrounds":
+			b.background = str(e.name)
+		"subclasses":
+			b.subs[m["class"]] = str(e.name)
+		"feats":
+			for s in b.levels:
+				if str(s.get("feat", "")) == m.name:
+					s.feat = str(e.name)
+
 # The names in it that the free rules don't have.
 static func from_book(b: Dictionary) -> Array:
 	var y: String = b.year
