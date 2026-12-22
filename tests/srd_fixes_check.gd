@@ -1439,6 +1439,11 @@ func _run() -> void:
 	rnet.fight = {}
 	rnet.turn = {}
 	rnet.ch = {}
+	# --- the 2014 class spell lists read against SRD 5.1's "Spell Lists" (2026-12-21): five were wrong ---
+	var lists: Dictionary = load("res://core/srd_spells.gd").data()["2014"]
+	for w in [["faerie fire", ["Bard", "Druid"]], ["divination", ["Cleric"]], ["arcane eye", ["Wizard"]], ["meld into stone", ["Cleric", "Druid"]],
+			["create food and water", ["Cleric", "Paladin"]]]:
+		ok("2014 %s is on the lists of: %s" % [w[0], ", ".join(w[1])], lists[w[0]].classes == w[1], lists[w[0]].classes)
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 

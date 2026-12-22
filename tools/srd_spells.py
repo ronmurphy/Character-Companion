@@ -420,6 +420,17 @@ def _get(url):
         return json.load(r)
 
 
+# The 5e SRD API's class lists, where SRD 5.1's own "Spell Lists" say otherwise (all eight 2014 lists read
+# against its text, 2026-12-21; the 2024 lists agree with SRD 5.2's spell headers).
+CLASS_FIXES = {
+    ("2014", "faerie fire"): ["Bard", "Druid"],
+    ("2014", "divination"): ["Cleric"],
+    ("2014", "arcane eye"): ["Wizard"],
+    ("2014", "meld into stone"): ["Cleric", "Druid"],
+    ("2014", "create food and water"): ["Cleric", "Paladin"],
+}
+
+
 def class_lists():
     """{rules: {spell name in lower case: [class names]}} for both rule sets."""
     out = {"2014": {}, "2024": {}}
@@ -432,6 +443,8 @@ def class_lists():
         for x in d["results"]:
             out["2024"][x["name"].lower()] = sorted(k["name"] for k in x.get("classes") or [])
         url = d.get("next")
+    for (rules, key), names in CLASS_FIXES.items():
+        out[rules][key] = names
     return out
 
 
