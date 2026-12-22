@@ -10,6 +10,8 @@
 #   move (Dash / Disengage / Hide / Dodge), spell (spell: its index), potion (item: its id, roll),
 #   innate (Innate Sorcery on), give (die: Bardic Inspiration to another player), use (spend one use), mark (nothing to spend)}.
 #   reach: feet, for one that can go to another player (Healing Light 60, a potion 5).
+#   paid: the buttons that spend a use, when others on the row are free (a 2024 monk's: _focus); no
+#   paid: every button does. temp: dice of temporary hit points a paid one gives.
 extends RefCounted
 
 const U := preload("res://core/util.gd")
@@ -162,13 +164,22 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		var q := int(U.num(it.get("quantity", 1)))
 		var e := _entry("%s%s" % [str(it.get("name", "")), (" ×%d" % q) if q > 1 else ""], "Items",
 			"Heal %s · you, or a player next to you" % str(u.roll), "potion", {})
-		e.btns = ["Drink"]
+		# A salve isn't drunk, and the table's rule is about potions: it takes the Action (2014's Restorative
+		# Ointment: "As an action, one dose of the ointment can be swallowed or applied to the skin"),
+		# unless its own words say a bonus action.
+		var salve := not SRDItems.is_potion(it)
+		e.btns = ["Use" if salve else "Drink"]
+		e.salve = salve
 		e.item = str(it.get("id", ""))
 		e.roll = str(u.roll)
 		e.ally = true
 		e.reach = 5
 		e.ok = q > 0
-		if potion == "action" or (potion == "" and not r24):
+		if salve:
+			if not str(it.get("description", "")).to_lower().contains("bonus action"):
+				e.turn = "action"
+				e.note = "It takes your action"
+		elif potion == "action" or (potion == "" and not r24):
 			e.turn = "action"
 			e.note = "2014 rules: drinking takes your action" if potion == "" else "The DM's rule: drinking takes your action"
 		out.append(e)
@@ -324,13 +335,60 @@ static func _known(ch: Dictionary, computed: Dictionary, n: String, res: Diction
 			return e
 		"Flurry of Blows", "Patient Defense", "Step of the Wind":
 			var ki := _ki(res)
-			var word := "1 focus point" if rules(ch) == "2024" else "1 ki"
-			var e := _entry(n, "Features", {"Flurry of Blows": "%s: " + ("three" if flurry(ch) == 3 else "two") + " unarmed strikes" + ("" if rules(ch) == "2024" else " after the Attack action"),
-				"Patient Defense": "%s: the Dodge action", "Step of the Wind": "%s: Dash or Disengage, jump twice as far"}[n] % word,
+			if rules(ch) == "2024":
+				return _focus(ch, n, _uses(ki))
+			var e := _entry(n, "Features", {"Flurry of Blows": "1 ki: two unarmed strikes after the Attack action",
+				"Patient Defense": "1 ki: the Dodge action", "Step of the Wind": "1 ki: Dash or Disengage, jump twice as far"}[n],
 				"use" if n == "Flurry of Blows" else "move", _uses(ki))
 			e.btns = {"Flurry of Blows": ["Use"], "Patient Defense": ["Dodge"], "Step of the Wind": ["Dash", "Disengage"]}[n]
 			return e
 	return {}
+
+# A 2024 monk's row (SRD 5.2, Monk's Focus). Patient Defense: "You can take the Disengage action as a
+# Bonus Action. Alternatively, you can expend 1 Focus Point to take both the Disengage and the Dodge
+# actions as a Bonus Action." Step of the Wind: "You can take the Dash action as a Bonus Action.
+# Alternatively, you can expend 1 Focus Point to take both the Disengage and Dash actions as a Bonus
+# Action, and your jump distance is doubled for the turn." Heightened Focus (level 10): the paid Patient
+# Defense gives "Temporary Hit Points equal to two rolls of your Martial Arts die", the paid Step of the
+# Wind takes a willing creature along. Two buttons, the paid one with a dot (the user's pick, 2026-12-22:
+# A in mockups/shots/app/monk-focus-options.jpg). The free ones work with no points left, so the row is ok.
+static func _focus(ch: Dictionary, n: String, uses: Dictionary) -> Dictionary:
+	var e := _entry(n, "Features", "", "use" if n == "Flurry of Blows" else "move", uses)
+	var high := Effects.class_level(ch, "Monk") >= 10
+	match n:
+		"Flurry of Blows":
+			e.line = "1 focus point: %s unarmed strikes" % ("three" if flurry(ch) == 3 else "two")
+			e.paid = ["Use"]
+		"Patient Defense":
+			e.line = "Free: Disengage · 1 focus point: Disengage and Dodge"
+			e.btns = ["Disengage", "Disengage + Dodge"]
+			e.paid = ["Disengage + Dodge"]
+			e.ok = true
+			if high:
+				e.temp = "2d%d" % load("res://core/engine.gd").martial_arts_die(ch)
+				e.note = "With the point: %s temporary HP (Heightened Focus)" % e.temp
+		"Step of the Wind":
+			e.line = "Free: Dash · 1 focus point: Dash and Disengage, jump twice as far"
+			e.btns = ["Dash", "Dash + Disengage"]
+			e.paid = ["Dash + Disengage"]
+			e.ok = true
+			if high:
+				e.note = "With the point: a willing creature within 5 ft moves with you (Heightened Focus)"
+	return e
+
+# Whether a button of this row spends one of its uses.
+static func pays(e: Dictionary, b: String) -> bool:
+	return not e.has("paid") or b in e.paid
+
+# Whether a turn's list of what was done (core/table_net.gd my_turn did) has this one, alone or with
+# another: "Dodge", "Haste: Disengage", "Bonus: Patient Defense: Disengage + Dodge".
+static func did(list, what: String) -> bool:
+	if not (list is Array):
+		return false
+	for x in list:
+		if what in str(x).get_slice(": ", str(x).get_slice_count(": ") - 1).split(" + "):
+			return true
+	return false
 
 # A spell's row: what it does, concentration, what it costs.
 static func _spell_line(ch: Dictionary, i: int, s: Dictionary) -> String:

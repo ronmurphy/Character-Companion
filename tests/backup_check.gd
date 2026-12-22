@@ -264,6 +264,21 @@ func _initialize() -> void:
 	Book.keep("feats", {"name": "Sharp Eye", "year": "2014", "book": true, "said": {}})
 	var kept := Array(DirAccess.get_files_at(Backup.folder().path_join("Earlier"))) if DirAccess.dir_exists_absolute(Backup.folder().path_join("Earlier")) else []
 	ok("9. a new install's book doesn't write over the one from before", FileAccess.get_file_as_string(bc).contains("Sharp Eye") and kept.size() == 1 and FileAccess.get_file_as_string(Backup.folder().path_join("Earlier").path_join(kept[0] if kept.size() else "x")).contains("Keen Nose"), kept)
+	# Settings offers what that one had and this one lacks (the user's ok, 2026-12-22); nothing here is written over.
+	ok("9. the book in Earlier: what this one lacks", Backup.earlier_book().map(func(x): return x.e.name) == ["Long Reach", "Keen Nose"], Backup.earlier_book())
+	r = Roster.new().setup(Storage.new(out.path_join("none9")))
+	r.size = Vector2(412, 915)
+	root.add_child(r)
+	await _frames(4)
+	r._gear_menu()
+	await _frames(4)
+	seen = _labels(r)
+	ok("9. Settings says so", "From your book before" in seen and seen.any(func(x): return str(x).begins_with("Long Reach, Keen Nose. Added on an earlier install.")), seen)
+	_tap_label(r, "From your book before")
+	await _frames(6)
+	ok("9. tapped: all three in the book, and Settings has nothing more to offer", Book.of("feats", "2014").map(func(e): return e.name) == ["Sharp Eye", "Long Reach", "Keen Nose"] and Backup.earlier_book().is_empty() and not ("From your book before" in _labels(r).slice(_labels(r).rfind("Settings"))), Book.of("feats", "2014"))
+	r.queue_free()
+	await _frames()
 	# A book from before copies were kept gets one when the list opens.
 	DirAccess.remove_absolute(bc)
 	var on9 := Storage.new(out.path_join("none9"))

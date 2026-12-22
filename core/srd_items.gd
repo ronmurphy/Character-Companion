@@ -540,19 +540,36 @@ const CONSUMABLE := ["potion", "scroll", "rations", "torch", "candle", "oil (fla
 
 # The roll for using item `it`, or {}: from USES by name, else a potion's text ("regain 2d4 + 2 hit
 # points"). Only a potion's: 2014's Ring of Regeneration ("you regain 1d6 hit points every 10 minutes")
-# got a Drink button and was used up (a review, 2026-12-22).
+# got a Drink button and was used up (a review, 2026-12-22). Another item heals by its text too when the
+# free rules don't have it (a homebrew salve; the user's ok, 2026-12-22) and it's one dose, not something
+# worn or that goes on healing: _dose.
 static func use_of(it: Dictionary) -> Dictionary:
 	var n := str(it.get("name", "")).to_lower()
 	if USES.has(n):
 		if USES[n].get("charged", false) and not (it.get("charges") is Dictionary):
 			return {}  # 2014's Periapt of Health heals nothing
 		return USES[n]
-	if str(it.get("type", "")).to_lower() != "potion" and not n.contains("potion"):
+	if not is_potion(it) and not _dose(it):
 		return {}
 	var m := RegEx.create_from_string("regains?\\s+(\\d+d\\d+(?:\\s*\\+\\s*\\d+)?)\\s+hit points").search(str(it.get("description", "")))
 	if m != null:
 		return {"kind": "heal", "roll": m.get_string(1).replace(" ", "")}
 	return {}
+
+static func is_potion(it: Dictionary) -> bool:
+	return str(it.get("type", "")).to_lower() == "potion" or str(it.get("name", "")).to_lower().contains("potion")
+
+# An item of the player's own that heals once a use: not worn, wielded or attuned to, nothing in its words
+# that heals again and again ("every 10 minutes", "at the start of each of your turns", "each day"), and no
+# free rules item, whose healing is known by name (USES).
+static func _dose(it: Dictionary) -> bool:
+	var text := str(it.get("description", "")).to_lower()
+	if not text.contains("hit points") or it.get("weapon") is Dictionary or it.get("armor") is Dictionary or it.get("requiresAttunement", false) == true:
+		return false
+	if RegEx.create_from_string("\\b((every|each|per) (\\d+|of (your|its|their)|turn|round|minute|hour|day|dawn|morning|night|time|other|short|long)|whenever|daily|at dawn|at the (start|end) of|while (you|wearing|holding))\\b").search(text) != null:
+		return false
+	var n := str(it.get("name", ""))
+	return find(n, "2014").is_empty() and find(n, "2024").is_empty()
 
 static func is_consumable(it: Dictionary) -> bool:
 	if not use_of(it).is_empty() and not (it.get("charges") is Dictionary):

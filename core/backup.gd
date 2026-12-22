@@ -259,3 +259,39 @@ static func files_found() -> Array:
 
 static func file_saved(path: String) -> int:
 	return FileAccess.get_modified_time(folder().path_join(FILES[path]))
+
+# What the book copies in Earlier have that this device's book doesn't: after "Start fresh", or an uninstall
+# that wasn't asked about (the user's ok, 2026-12-22). [{kind, e}], each once, the newest copy's.
+static func earlier_book() -> Array:
+	var away := folder().path_join("Earlier")
+	if blocked() or not DirAccess.dir_exists_absolute(away):
+		return []
+	var stem: String = FILES["user://my_book.json"].get_basename() + "."
+	var files := Array(DirAccess.get_files_at(away)).filter(func(f): return f.begins_with(stem) and f.ends_with(".json"))
+	files.sort()
+	files.reverse()  # the copy's time is in its name
+	var Book = load("res://core/my_book.gd")
+	var out := []
+	var seen := {}
+	for f in files:
+		var j := JSON.new()
+		if j.parse(FileAccess.get_file_as_string(away.path_join(f))) != OK or not j.data is Dictionary:
+			continue
+		for kind in Book.KINDS:
+			for e in U.ag(j.data, kind):
+				if not e is Dictionary or str(e.get("name", "")) == "" or not str(e.get("year", "")) in ["2014", "2024"]:
+					continue
+				var key := "%s|%s|%s|%s" % [kind, str(e.year), str(e.get("class", "")), str(e.name).to_lower()]
+				if seen.has(key) or not Book.find(kind, str(e.year), str(e.name), str(e.get("class", ""))).is_empty():
+					continue
+				seen[key] = true
+				out.append({"kind": kind, "e": e})
+	return out
+
+# Into the book, beside what's there. How many.
+static func bring_earlier() -> int:
+	var Book = load("res://core/my_book.gd")
+	var list := earlier_book()
+	for x in list:
+		Book.keep(x.kind, x.e)
+	return list.size()

@@ -1519,6 +1519,8 @@ func _run() -> void:
 	_review_22c()
 	await _review_22d()
 	await _review_22e()
+	await _monk_focus()
+	await _downsides_22()
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -2258,3 +2260,180 @@ func _review_22e() -> void:
 	ok("…not a critical hit: 1d12", str(dn[0]).begins_with("1d12 (") and not str(dn[0]).contains("Brutal"), dn)
 	bsh.free()
 
+# 2024's Patient Defense and Step of the Wind, free or with a Focus Point, and Heightened Focus's temporary
+# hit points (SRD 5.2, Monk's Focus; the user's pick A, 2026-12-22: two buttons on each row).
+func _monk_focus() -> void:
+	var Bonus = load("res://core/bonus.gd")
+	var net = load("res://core/table_net.gd").get_net(self)
+	var Fight = load("res://core/fight.gd")
+	var monk := func(year: String, lv: int, used := 0) -> Dictionary:
+		return _pc(year, "Monk", lv, {"features": [{"name": "Monk's Focus"}] if year == "2024" else [{"name": "Patient Defense"}, {"name": "Step of the Wind"}],
+			"resources": [{"name": "Monk's Focus" if year == "2024" else "Ki Points", "max": lv, "used": used, "reset": "short"}]})
+	var row := func(ui, n: String) -> Dictionary:
+		return ui._bonus_opts().filter(func(x): return str(x.name) == n)[0]
+	var start := func(c: Dictionary):
+		net.ch = c
+		net.save_cb = func(): pass
+		var f: Dictionary = Fight.start([{"id": "a", "name": "Wren", "owner": net.device_id()}, {"id": "b", "name": "Goblin", "art": "goblin"}], net.device_id())
+		Fight.set_init(f, "a", 18, 14)
+		Fight.set_init(f, "b", 1, 1)
+		Fight.next(f)
+		net.fight = f
+		net.turn = {}
+		var ui = load("res://ui/turn_ui.gd").new()
+		root.add_child(ui)
+		ui.set_character(c, "obsidian")
+		ui.net = net
+		return ui
+	var pts := func(c: Dictionary) -> int: return int(c.resources[0].used)
+	var tmp := func(c: Dictionary) -> int: return int(U.num(c.state.get("tempHp")))
+	var m: Dictionary = monk.call("2024", 5)
+	var ui = start.call(m)
+	var pd: Dictionary = row.call(ui, "Patient Defense")
+	var sw: Dictionary = row.call(ui, "Step of the Wind")
+	ok("2024 monk: Patient Defense and Step of the Wind, a free button and a paid one each", pd.btns == ["Disengage", "Disengage + Dodge"] and pd.paid == ["Disengage + Dodge"]
+		and sw.btns == ["Dash", "Dash + Disengage"] and sw.paid == ["Dash + Disengage"], [pd, sw])
+	ok("…level 5: no temporary HP yet", not pd.has("temp"), pd)
+	await ui._bonus_do(pd, "Disengage")
+	ok("free Patient Defense: no point, Disengaged, not Dodging", pts.call(m) == 0 and Bonus.did(net.my_turn().did, "Disengage") and not net.dodging() and net.my_turn().bonus, [m.resources, net.my_turn()])
+	net.turn = {}
+	await ui._bonus_do(pd, "Disengage + Dodge")
+	ok("with a point: one spent, Disengaged and Dodging, no temporary HP at level 5", pts.call(m) == 1 and Bonus.did(net.my_turn().did, "Disengage") and net.dodging() and tmp.call(m) == 0, [m.resources, net.my_turn()])
+	ui._bonus_undo()
+	ok("Not used after all: the point back", pts.call(m) == 0, m.resources)
+	net.turn = {}
+	await ui._bonus_do(sw, "Dash")
+	ok("free Step of the Wind: no point, a Dash, no Disengage", pts.call(m) == 0 and int(net.my_turn().dash) == 1 and not Bonus.did(net.my_turn().did, "Disengage"), net.my_turn())
+	net.turn = {}
+	await ui._bonus_do(sw, "Dash + Disengage")
+	ok("with a point: one spent, a Dash and a Disengage", pts.call(m) == 1 and int(net.my_turn().dash) == 1 and Bonus.did(net.my_turn().did, "Disengage"), net.my_turn())
+	ui._bonus_undo()
+	ok("…not used after all: the point and the Dash back", pts.call(m) == 0 and int(net.my_turn().dash) == 0, net.my_turn())
+	# Out of points: the free ones still work, the paid ones say so and mark nothing.
+	m.resources[0].used = 5
+	net.turn = {}
+	pd = row.call(ui, "Patient Defense")
+	await ui._bonus_do(pd, "Disengage + Dodge")
+	ok("no points left: the paid one does nothing", not net.my_turn().bonus and not net.dodging() and pts.call(m) == 5, net.my_turn())
+	await ui._bonus_do(pd, "Disengage")
+	ok("…the free one works", net.my_turn().bonus and Bonus.did(net.my_turn().did, "Disengage") and pts.call(m) == 5, net.my_turn())
+	var shown: Control = ui._bonus_row(pd)
+	ok("…and the row draws both buttons, one dot", _labels(shown).filter(func(l): return l.text in ["Disengage", "Disengage + Dodge"]).size() == 2
+		and shown.find_children("PaidDot", "", true, false).size() == 1)
+	shown.free()
+	ui.queue_free()
+	# Heightened Focus (level 10): two Martial Arts dice (d8) of temporary HP with the paid one only.
+	var m10: Dictionary = monk.call("2024", 10)
+	m10.state["tempHp"] = 1
+	ui = start.call(m10)
+	pd = row.call(ui, "Patient Defense")
+	ok("level 10: 2d8", str(pd.get("temp", "")) == "2d8", pd)
+	await ui._bonus_do(pd, "Disengage")
+	ok("…none with the free one", tmp.call(m10) == 1)
+	net.turn = {}
+	await ui._bonus_do(pd, "Disengage + Dodge")
+	ok("…2 to 16 temporary HP with the point", tmp.call(m10) >= 2 and tmp.call(m10) <= 16, m10.state)
+	ui._bonus_undo()
+	ok("…not used after all: the 1 it had", tmp.call(m10) == 1 and pts.call(m10) == 0, [m10.state, m10.resources])
+	m10.state["tempHp"] = 30
+	net.turn = {}
+	await ui._bonus_do(pd, "Disengage + Dodge")
+	ok("…30 already: they don't add up, 30 stays", tmp.call(m10) == 30, m10.state)
+	ui.queue_free()
+	# 2014: as it was, each button a ki point.
+	var k: Dictionary = monk.call("2014", 10)
+	ui = start.call(k)
+	pd = row.call(ui, "Patient Defense")
+	ok("2014 monk: Dodge for 1 ki, no free button", pd.btns == ["Dodge"] and not pd.has("paid") and not pd.has("temp"), pd)
+	await ui._bonus_do(pd, "Dodge")
+	ok("…a ki spent, Dodging", pts.call(k) == 1 and net.dodging(), [k.resources, net.my_turn()])
+	ui.queue_free()
+	net.fight = {}
+	net.turn = {}
+	await _frames()
+
+# The downsides of 2026-12-22 (the user: "ok to your downside fixes"): the DM's pads ask again for a halfling's
+# 1, and a healing salve of the player's own keeps its button.
+func _downsides_22() -> void:
+	var RP = load("res://ui/roll_pad.gd")
+	var SI = load("res://core/srd_items.gd")
+	var Bonus = load("res://core/bonus.gd")
+	var pads := func() -> Array:
+		return root.get_children().filter(func(c): return c.get_script() == RP and not c.is_queued_for_deletion())
+	var typed := func(r: Dictionary):
+		for pd in pads.call():
+			pd._finish(r)
+		await _frames()
+	# The DM types a halfling's initiative total: DEX +1, so a total of 2 is a natural 1.
+	var net = load("res://core/table_net.gd").get_net(self)
+	var Fight = load("res://core/fight.gd")
+	var hal := _pc("2014", "Rogue", 5, {"features": [{"name": "Lucky", "kind": "species"}]})
+	var f: Dictionary = Fight.start([{"id": "a", "name": "Wren", "owner": "dev9"}, {"id": "b", "name": "Goblin", "art": "goblin"}], net.device_id())
+	var dm0: String = net._dm
+	net._dm = net.device_id()
+	net.fight = f
+	net.sheets["dev9"] = hal
+	var ui = load("res://ui/turn_ui.gd").new()
+	root.add_child(ui)
+	ui.set_character(_pc("2014"), "obsidian")
+	ui.net = net
+	var total := func() -> int:
+		var i = Fight.entry(net.fight, "a").get("init")
+		return int(i) if i != null else -99
+	ok("(the DM's device has the halfling's sheet)", net.is_dm() and Play.lucky(net.sheet_for("dev9")) == "Lucky")
+	ui._type_init(Fight.entry(net.fight, "a"))
+	await _frames()
+	await typed.call({"n": 2, "total": 2})
+	ok("the DM types a halfling's total of 2 (a 1 on the d20): the pad asks for the new roll", pads.call().size() == 1 and str(pads.call()[0].what) == "d20"
+		and _labels(pads.call()[0]).any(func(l): return str(l.text).begins_with("Lucky: Wren rolls that 1 again")), pads.call().size())
+	await typed.call({"n": 13, "total": 14})
+	ok("…13 typed: initiative 14", total.call() == 14, net.fight)
+	ui._type_init(Fight.entry(net.fight, "a"))
+	await _frames()
+	await typed.call({"n": 2, "total": 2})
+	await typed.call({"cancel": true})
+	ok("…closed (they'd rolled it again already): the 2 stays", total.call() == 2 and pads.call().is_empty(), net.fight)
+	ui._type_init(Fight.entry(net.fight, "a"))
+	await _frames()
+	await typed.call({"n": 9, "total": 9})
+	ok("…a total of 9: nothing more asked", total.call() == 9 and pads.call().is_empty(), net.fight)
+	net.sheets["dev9"] = _pc("2014", "Rogue", 5)
+	ui._type_init(Fight.entry(net.fight, "a"))
+	await _frames()
+	await typed.call({"n": 2, "total": 2})
+	ok("…not a halfling: a 2 is a 2", total.call() == 2 and pads.call().is_empty(), net.fight)
+	net.sheets.erase("dev9")
+	ui.queue_free()
+	net.fight = {}
+	net._dm = dm0
+	# A save said out loud: the card's pad.
+	var got := [{}]
+	var go := func(luck: String):
+		got[0] = await RP.lucky_again(self, load("res://ui/themes.gd").get_theme("obsidian"), "Wren's DEX save", 3, {"n": 1, "total": 4}, luck, "", "Wren")
+	go.call("Luck")
+	await _frames()
+	ok("a save's 1 typed by the DM: asked again, in Wren's name", pads.call().size() == 1 and _labels(pads.call()[0]).any(func(l): return str(l.text) == "What did Wren's d20 show?"), pads.call().size())
+	await typed.call({"cancel": true})
+	ok("…closed: the 1 stays", int(got[0].get("n", 0)) == 1, got[0])
+	for w in [["ui/hit_card.gd", 1], ["ui/dm_card.gd", 1]]:
+		ok("…%s's Type the number asks it" % w[0], FileAccess.get_file_as_string("res://" + str(w[0])).count("RollPad.lucky_again(") == int(w[1]))
+	# A salve the free rules don't have.
+	var salve := {"id": "sv1", "name": "Marsh Salve", "type": "Gear", "quantity": 2, "description": "Rub it on a wound: the creature regains 1d8 + 1 hit points."}
+	ok("a homebrew salve heals 1d8+1, one at a time", str(SI.use_of(salve).get("roll", "")) == "1d8+1" and SI.is_consumable(salve), SI.use_of(salve))
+	for w in [["a ring that heals every 10 minutes", {"name": "Moss Ring", "description": "You regain 1d6 hit points every 10 minutes."}],
+			["one that heals each turn", {"name": "Moss Stone", "description": "At the start of each of your turns you regain 1d6 hit points."}],
+			["one attuned to", {"name": "Moss Charm", "requiresAttunement": true, "description": "You regain 1d6 hit points."}],
+			["the free rules' Ring of Regeneration", SI.find("Ring of Regeneration", "2014")]]:
+		ok("…not " + str(w[0]), SI.use_of(w[1]).is_empty(), SI.use_of(w[1]))
+	var c := _pc("2024", "Fighter", 5, {"items": [salve, {"id": "ph1", "name": "Potion of Healing", "type": "Potion", "quantity": 1}]})
+	var rows := {}
+	for e in Bonus.options(c, Rules.compute(c), "bonus"):
+		rows[str(e.get("item", ""))] = e
+	ok("in a fight: the salve's button is Use, and it takes the action", rows.has("sv1") and rows.sv1.btns == ["Use"] and rows.sv1.turn == "action", rows.get("sv1"))
+	ok("…a potion is still Drink, a bonus action", rows.has("ph1") and rows.ph1.btns == ["Drink"] and rows.ph1.turn == "bonus", rows.get("ph1"))
+	var ro: Dictionary = SI.find("Restorative Ointment", "2014")
+	ro["id"] = "ro1"
+	ro["quantity"] = 1
+	c = _pc("2014", "Fighter", 5, {"items": [ro]})
+	var re: Array = Bonus.options(c, Rules.compute(c), "bonus").filter(func(e): return str(e.get("item", "")) == "ro1")
+	ok("Restorative Ointment: Use, \"As an action\" (SRD 5.1), whatever the table's potion rule", re.size() == 1 and re[0].btns == ["Use"] and re[0].turn == "action", re)

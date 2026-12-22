@@ -9,6 +9,7 @@
 # The fight itself is core/table_net.gd's (core/fight.gd); this only shows it and asks for changes.
 extends Control
 
+const U := preload("res://core/util.gd")
 const K := preload("res://ui/kit.gd")
 const Fight := preload("res://core/fight.gd")
 const Play := preload("res://core/play.gd")
@@ -1055,9 +1056,7 @@ func _detail(id: String) -> void:
 			_close_pop()])
 		btns.append(["Set initiative", func():
 			_close_pop()
-			var r: Dictionary = await RollPad.ask(get_tree(), t, "Initiative · %s" % str(e.name), "total", 0, "Their d20 plus their bonus, added up.")
-			if r.has("n"):
-				net.fight_op({"op": "init", "id": id, "total": int(r.n), "d": 0})])
+			_type_init(e)])
 		btns.append(["Take out of the fight", func():
 			net.fight_op({"op": "remove", "id": id})
 			_close_pop()])
@@ -1161,13 +1160,28 @@ func order_pop(id: String) -> void:
 		_close_pop()])
 	btns.append(["Set initiative", func():
 		_close_pop()
-		var r: Dictionary = await RollPad.ask(get_tree(), t, "Initiative · %s" % str(e.name), "total", 0, "Their d20 plus their bonus, added up.")
-		if r.has("n"):
-			net.fight_op({"op": "init", "id": id, "total": int(r.n), "d": 0})])
+		_type_init(e)])
 	btns.append(["Take out of the fight", func():
 		net.fight_op({"op": "remove", "id": id})
 		_close_pop()])
 	_popup(str(e.name), [K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})], btns)
+
+# The DM types an initiative total said out loud. A halfling's natural 1 (the total is 1 and their sheet's
+# bonus) is rolled again: the pad asks once more (core/play.gd lucky; the user's ok, 2026-12-22).
+func _type_init(e: Dictionary) -> void:
+	var title := "Initiative · %s" % str(e.name)
+	var r: Dictionary = await RollPad.ask(get_tree(), t, title, "total", 0, "Their d20 plus their bonus, added up.")
+	if not r.has("n"):
+		return
+	var total := int(r.n)
+	var sh: Dictionary = net.sheet_for(str(e.get("dev", "")))
+	if not sh.is_empty() and Play.lucky(sh) != "" and str((sh.get("identity", {}) as Dictionary).get("name", "")) == str(e.name):
+		var ini = Rules.compute(sh).get("initiative")
+		var b := (int(ini.get("total", 0)) if ini is Dictionary else 0) - int(Play.d20_effects(sh, "init", "dex").minus)
+		if total == 1 + b:
+			var again: Dictionary = await RollPad.lucky_again(get_tree(), t, title, b, {"n": 1, "total": total}, Play.lucky(sh), "", str(e.name))
+			total = int(again.n) + b
+	net.fight_op({"op": "init", "id": str(e.id), "total": total, "d": 0})
 
 # The DM's Undo for a minute after Next (or Make it their turn): the turn back as it was
 # (core/table_net.gd undo_next; Gabe at the game, 2026-12-11: a Next tapped twice skips someone).
@@ -2285,7 +2299,7 @@ func _bonus_opts() -> Array:
 	var opts: Array = Bonus.options(ch, Rules.compute(ch), net.house_rule("potion") if net != null else "")
 	var tu: Dictionary = net.my_turn() if net != null else {}
 	for e in opts:
-		if str(e.kind) == "potion" and str(e.turn) == "bonus" and tu.get("bonus", false):
+		if str(e.kind) == "potion" and str(e.turn) == "bonus" and tu.get("bonus", false) and not e.get("salve", false):
 			e.turn = "action"
 			e.note = "Your bonus action is used: another potion takes your Action"
 		elif str(e.kind) == "offhand" and int(tu.get("attacks", 0)) <= 0 and not tu.is_empty():
@@ -2369,7 +2383,7 @@ func _bonus_row(e: Dictionary) -> Control:
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var chips := K.HB(6)
 	for b in e.btns:
-		chips.add_child(K.center_v(_chip(str(b), _bonus_do.bind(e, str(b)), ok, 14)))
+		chips.add_child(K.center_v(_paid_chip(e, str(b)) if e.has("paid") else _chip(str(b), _bonus_do.bind(e, str(b)), ok, 14)))
 	var stripe := ColorRect.new()
 	stripe.color = BONUS_COL if ok else Color(BONUS_COL, 0.35)
 	stripe.custom_minimum_size = Vector2(3 * K.S, 0)
@@ -2380,6 +2394,24 @@ func _bonus_row(e: Dictionary) -> Control:
 	else:
 		inner = K.HB(10, [stripe, words, K.center_v(chips)])
 	return K.P({"fill": Color(t.bg.fill, 0.9), "radius": 10}, inner, [8, 8, 10, 8])
+
+# A button on a row where some are free (a 2024 monk's: core/bonus.gd _focus): the one that spends a
+# point is the gold one with a dot, grey with none left (a tap still says why); the free one is plain.
+func _paid_chip(e: Dictionary, b: String) -> Control:
+	var fn := _bonus_do.bind(e, b)
+	if not Bonus.pays(e, b):
+		return _chip(b, fn, false, 14)
+	var u: Dictionary = e.get("uses", {})
+	var can: bool = u.is_empty() or int(u.left) > 0
+	var ink: Color = t.bg.fill2 if can else t.text2
+	var dot := K.pips(1, 1, ink, ink, 3.5)
+	dot.name = "PaidDot"
+	var p := K.P({"fill": Color(t.accent, 0.92) if can else Color(t.bg.fill2, 0.95), "radius": 14, "border": Color(t.accent, 0.5 if can else 0.2), "bw": 1.0},
+		K.HB(5, [K.L(b, t.fb, 14, ink, HORIZONTAL_ALIGNMENT_CENTER), K.center_v(dot)]), [10, 5, 6, 5])
+	K.on_tap(p, fn)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP  # after on_tap, as _chip
+	p.tooltip_text = "Spends a point" if can else "No points left"
+	return p
 
 # A row's button. Healing that could go to someone else, and Bardic Inspiration, ask first.
 func _bonus_do(e: Dictionary, b: String) -> void:
@@ -2431,12 +2463,13 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 	if str(e.kind) == "innate" and Effects.is_on(ch, str(e.name)):
 		_bonus_toast(str(e.name), "It's on already.")
 		return
-	if not e.ok and str(e.kind) != "rage":
+	var key := str(e.get("uses", {}).get("key", ""))
+	var pays := Bonus.pays(e, b)
+	if (not e.ok and str(e.kind) != "rage") or (e.has("paid") and pays and key != "" and Bonus.left_of(ch, key) <= 0):
 		no_left.call()
 		return
 	var said := ""
-	var key := str(e.get("uses", {}).get("key", ""))
-	var undo := {"what": str(e.name), "key": key, "n": 1 if key != "" and Bonus.left_of(ch, key) > 0 else 0}
+	var undo := {"what": str(e.name), "key": key, "n": 1 if key != "" and pays and Bonus.left_of(ch, key) > 0 else 0}
 	match str(e.kind):
 		"rage":
 			var r := ""
@@ -2477,20 +2510,37 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 			said = "%s · %s" % [str(r[0]), str(g.line)]
 			_bonus_mark("bonus", str(e.name))
 		"move":
-			Bonus.spend(ch, e)
+			if pays:
+				Bonus.spend(ch, e)
 			if b == "Hide" and sh != null:
 				# Hide is a Stealth check: the sheet rolls it (advantage and all), for the DM.
 				var sk: Array = Rules.compute(ch).get("skills", []).filter(func(x): return str(x.get("name", "")) == "Stealth")
 				if sk.size():
 					sh._roll_check("Stealth", int(sk[0].get("total", sk[0].get("bonus", 0))), "check", "dex", {"adv": sk[0].get("advFrom", []), "dis": sk[0].get("disFrom", [])})
-			if b == "Dash":
+			var does := b.split(" + ")  # a 2024 monk's point buys two at once
+			if "Dash" in does:
 				undo.dash = true
 				net.turn_use("bonus", "Dash")
-				tu_set_by(str(e.name) + ": Dash")
+				if does.size() > 1 and not net.my_turn().is_empty():
+					net.my_turn().did.append("Bonus: %s: %s" % [str(e.name), " + ".join(Array(does).filter(func(x): return x != "Dash"))])
+				tu_set_by("%s: %s" % [str(e.name), b])
 			else:
 				_bonus_mark("bonus", "%s: %s" % [str(e.name), b])
-			said = {"Dash": "Your movement this turn doubles.", "Disengage": "No opportunity attacks against you this turn.",
-				"Hide": "Your Stealth check is the DM's to compare.", "Dodge": "Attacks against you have disadvantage until your next turn."}.get(b, "")
+			said = " ".join(Array(does).map(func(x): return {"Dash": "Your movement this turn doubles.", "Disengage": "No opportunity attacks against you this turn.",
+				"Hide": "Your Stealth check is the DM's to compare.", "Dodge": "Attacks against you have disadvantage until your next turn."}.get(x, "")))
+			if pays and str(e.name) == "Step of the Wind" and e.has("paid"):
+				said += " Your jumps go twice as far this turn."
+				if str(e.get("note", "")) != "":
+					said += " A willing creature within 5 ft (Large or smaller) moves with you."
+			if pays and str(e.get("temp", "")) != "":
+				# Heightened Focus: two Martial Arts dice of temporary HP; they don't add up, the higher stays.
+				var was := int(U.num(Play._state(ch).get("tempHp")))
+				var r: Array = await _heal_roll(str(e.temp), "%s: temporary HP" % str(e.name))
+				if Play.give_temp(ch, int(r[1])):
+					undo.temp = [was, int(r[1])]
+					said = "%s temporary HP. %s" % [str(r[0]), said]
+				else:
+					said = "%s: you keep the %d temporary HP you have. %s" % [str(r[0]), was, said]
 			if b == "Hide":
 				_close_pop()
 				_bonus_undo_keep(undo)
@@ -2984,7 +3034,7 @@ func _bonus_step(e: Dictionary) -> void:
 		"pool":
 			go_word = "Roll %dd%d" % [int(_bsel.n), int(e.die)]
 		"potion":
-			go_word = "Drink" if str(_bsel.to) == "" else "Give it"
+			go_word = ("Use it" if e.get("salve", false) else "Drink") if str(_bsel.to) == "" else "Give it"
 		"give":
 			go_word = "Give it"
 	var btns := []
@@ -3106,6 +3156,11 @@ func _bonus_undo() -> String:
 			Play.set_death_saves(ch, int(sv[0]), int(sv[1]))  # back down: the death saves you had
 			back.append("your death saves")
 		Play.back_down(ch)  # at 0 HP again: Unconscious again (the review, 2026-12-15)
+	if u.get("temp") is Array:
+		# What you had before, unless a hit has taken more since.
+		var ts: Dictionary = Play._state(ch)
+		ts["tempHp"] = mini(int(u.temp[0]), int(U.num(ts.get("tempHp"))))
+		back.append("the temporary HP")
 	if str(u.get("log", "")) != "":
 		net.log_put({"id": str(u.log), "undone": true})  # the history says so too
 	if u.get("rage", false):

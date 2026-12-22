@@ -60,10 +60,15 @@ static func ask(tree: SceneTree, theme: Dictionary, title: String, dice: String,
 # 2024): the trait rolls that die again and the new roll counts, so the pad asks once more (the audit,
 # 2026-12-22). got: the first pad's answer; luck: the trait's name ("" leaves got as it is); mode "adv"
 # or "dis": two d20s, the one kept was typed. The second pad's answer, {luck: what to say} with its n.
-static func lucky_again(tree: SceneTree, theme: Dictionary, title: String, add: int, got: Dictionary, luck: String, mode := "") -> Dictionary:
+# whose: the DM typed that player's 1 (the user's ok, 2026-12-22); they may have rolled it again already,
+# so closing the second pad keeps the 1.
+static func lucky_again(tree: SceneTree, theme: Dictionary, title: String, add: int, got: Dictionary, luck: String, mode := "", whose := "") -> Dictionary:
 	if luck == "" or not got.has("n") or int(got.n) != 1:
 		return got
-	var r: Dictionary = await ask(tree, theme, title, "d20", add, luck_note(luck, mode))
+	var r: Dictionary = await ask(tree, theme, title, "d20", add, luck_note(luck, mode) if whose == "" else
+		"%s: %s rolls that 1 again, and the new roll counts. Already done? Close this and the 1 stays." % [luck, whose], whose)
+	if whose != "" and not r.has("n"):
+		return got
 	if r.has("n"):
 		r["luck"] = luck_said(luck, int(r.n), mode)
 	return r

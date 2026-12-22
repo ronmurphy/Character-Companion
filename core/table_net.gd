@@ -4424,7 +4424,7 @@ func dodging() -> bool:
 	var key := str(turn.get("key", ""))
 	if not in_fight() or key == "" or not key.begins_with(str(fight.get("id", "")) + ":"):
 		return false
-	if not (turn.get("did", []) as Array).any(func(x): return str(x) == "Dodge" or str(x).ends_with(": Dodge")):
+	if not load("res://core/bonus.gd").did(turn.get("did", []), "Dodge"):
 		return false
 	# Lost while you're Incapacitated or your speed is 0 (SRD 5.1 and 5.2): Paralyzed, Stunned,
 	# Grappled, down at 0 HP (Duet's six-area check, 2026-12-17: a paralyzed dodger cancelled the

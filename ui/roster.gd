@@ -326,6 +326,18 @@ func _copies_row() -> Array:
 		_asked_files = true
 		OS.request_permission(Backup.ALL_FILES)]]
 
+# What you added from your books on an earlier install, when this one's book lacks it (core/backup.gd
+# earlier_book): after "Start fresh" it was in a folder nobody looks in (the user's ok, 2026-12-22).
+func _old_book_row() -> Array:
+	var old := Backup.earlier_book()
+	if old.is_empty():
+		return []
+	var names: Array = old.map(func(x): return str(x.e.name))
+	var said := ", ".join(names.slice(0, 3)) + (" and %d more" % (names.size() - 3) if names.size() > 3 else "")
+	return [["book", "From your book before", said + ". Added on an earlier install. Tap to put %s in your book." % ("it" if names.size() == 1 else "them"), func():
+		Backup.bring_earlier()
+		_gear_menu()]]
+
 func _gear_menu() -> void:
 	var v := K.VB(10, [K.L("Settings", t.fh, 22, t.text)])
 	var dim := [null]  # a lambda keeps a copy of a plain variable, so a box it can see filled later
@@ -362,7 +374,7 @@ func _gear_menu() -> void:
 			["buzz", "Buzz: %s" % ("on" if buzz_on else "off"), ("Two long: your turn. A tap: you're next. One: you're hit. Three quick: roll a save. While the app is open. Tap to turn it off." if buzz_on else "Tap to have the phone buzz on your turn, when you're next, when you're hit and when you're asked for a save."), buzz_flip],
 			["sound", "Sounds: %s" % ("on" if sfx_on else "off"), ("Swords, arrows, spells, a natural 20 or 1, critical hits and your turn, on the device of whoever acted. Tap to turn them off." if sfx_on else "Tap to hear swords, arrows, spells, a natural 20 or 1, critical hits and your turn."), sfx_flip],
 			["book", "Show me around", "A short tour of the app, for a player or the DM", func(): load("res://ui/tour.gd").welcome(get_tree(), t)],
-			["gear", "Agent and API key", AgentPrefs.summary(), show_agent_setup], ["file", "Report a problem", "Send the app's log to the host, or save it to email", func(): report_requested.emit()]] + _copies_row():
+			["gear", "Agent and API key", AgentPrefs.summary(), show_agent_setup], ["file", "Report a problem", "Send the app's log to the host, or save it to email", func(): report_requested.emit()]] + _copies_row() + _old_book_row():
 		var row := K.HB(12, [K.center_v(K.icon(x[0], t.accent, 18)), K.expand(K.VB(0, [K.L(x[1], t.fb, 16, t.text), K.L(x[2], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(K.icon("chevron", t.text2, 14))])
 		var rp := K.P(t.chip, row, [12, 10, 12, 10])
 		var fn: Callable = x[3]

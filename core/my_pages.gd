@@ -61,12 +61,15 @@ static func short(title: String) -> String:
 
 # ---------- the list that wasn't finished ----------
 # Back from the list, or the app closed while it was read (A's downside, 2026-12-22: what was read was lost):
-# it comes back as it was, the rest read again then. One at a time, the last one. What's kept is what the
+# it comes back as it was, the rest read again then. One for each page (the user's ok, 2026-12-22: starting
+# another replaced it), the last one first. What's kept is what the
 # wizard wrote, in its own words as the book's are, and not the page's words: those are fetched again.
-#   {url, title, year, page_year, added: [names], had: [names], items: [{kind, name, class, from, state, draft,
-#   on, n, url, title, which, link, deep, renamed}]}, as ui/my_book.gd's _many has them.
+#   {lists: [{url, title, year, page_year, added: [names], had: [names], items: [{kind, name, class, from,
+#   state, draft, on, n, url, title, which, link, deep, renamed}]}]}, as ui/my_book.gd's _many has them. (Builds of
+#   2026-12-22 kept the one list on its own: read too.)
 
 const STATES := ["", "reading", "ready", "failed", "had", "added"]
+const MOST_LISTS := 8  # the oldest goes
 
 static func keep_list(m: Dictionary) -> void:
 	var items: Array = m.get("items", []).map(func(x: Dictionary):
@@ -79,17 +82,38 @@ static func keep_list(m: Dictionary) -> void:
 		elif x.get("state", "") == "reading":
 			y.state = ""
 		return y)
+	var url := str(m.get("url", ""))
+	_save_lists([{"url": url, "title": str(m.get("title", "")), "year": str(m.get("year", "")),
+		"page_year": str(m.get("page_year", "")), "added": m.get("added", []), "had": m.get("had", []), "items": items}]
+		+ _raw_lists().filter(func(x): return not same(str(x.get("url", "")), url)))
+
+static func _save_lists(list: Array) -> void:
+	if list.is_empty():
+		if FileAccess.file_exists(LIST):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(LIST))
+		return
 	var f := FileAccess.open(LIST, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"url": str(m.get("url", "")), "title": str(m.get("title", "")), "year": str(m.get("year", "")),
-			"page_year": str(m.get("page_year", "")), "added": m.get("added", []), "had": m.get("had", []), "items": items}))
+		f.store_string(JSON.stringify({"lists": list.slice(0, MOST_LISTS)}))
 
-# {} when there's none, or nothing in it is still to read or add.
-static func the_list() -> Dictionary:
+static func _raw_lists() -> Array:
 	var j := JSON.new()
 	if not FileAccess.file_exists(LIST) or j.parse(FileAccess.get_file_as_string(LIST)) != OK or not j.data is Dictionary:
-		return {}
-	var m: Dictionary = j.data
+		return []
+	return (U.ag(j.data, "lists") if j.data.has("lists") else [j.data]).filter(func(x): return x is Dictionary)
+
+# Those with something still to read or add, the last one first.
+static func lists() -> Array:
+	return _raw_lists().map(_list_of).filter(func(m): return not m.is_empty())
+
+# That page's list, or the last one with no page said. {} when there's none.
+static func the_list(url := "") -> Dictionary:
+	for m in lists():
+		if url == "" or same(m.url, url):
+			return m
+	return {}
+
+static func _list_of(m: Dictionary) -> Dictionary:
 	var items := []
 	for x in U.ag(m, "items"):
 		if not x is Dictionary or not str(x.get("kind", "")) in Book.KINDS or str(x.get("name", "")) == "" or not str(x.get("state", "")) in STATES:
@@ -115,6 +139,6 @@ static func the_list() -> Dictionary:
 		"page_year": str(m.get("page_year", "")) if str(m.get("page_year", "")) in ["2014", "2024"] else "",
 		"added": U.ag(m, "added").map(func(s): return str(s)), "had": U.ag(m, "had").map(func(s): return str(s)), "items": items}
 
-static func drop_list() -> void:
-	if FileAccess.file_exists(LIST):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(LIST))
+# That page's, or every one with no page said (a check).
+static func drop_list(url := "") -> void:
+	_save_lists([] if url == "" else _raw_lists().filter(func(x): return not same(str(x.get("url", "")), url)))

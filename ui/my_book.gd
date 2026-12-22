@@ -130,9 +130,9 @@ func _ways_in(v: Control) -> void:
 		K.on_tap(go, _read_link)
 		v.add_child(K.HB(8, [K.expand(le), go]))
 		if d.url == "":
-			var left := Pages.the_list() if not then.is_valid() else {}
-			if not left.is_empty():
-				v.add_child(_unfinished(left))
+			var left := Pages.lists() if not then.is_valid() else []
+			for m in left:
+				v.add_child(_unfinished(m))
 			var mine := _my_pages()
 			if mine.is_empty() and left.is_empty():
 				v.add_child(q._dim("Have the book? Paste a link to a page about it, or to a page that lists them all, and your wizard fills this in. Or type it in yourself."))
@@ -925,7 +925,7 @@ func _many_next() -> void:
 # All of them seen, or stopped: a clean page, saying what went in the book.
 func _many_end() -> void:
 	if _listing():
-		Pages.drop_list()
+		Pages.drop_list(str(_many.url))
 	var added: Array = _many.added
 	var had: Array = _many.had
 	var kind: String = _many["items"][0].kind
@@ -1258,7 +1258,7 @@ func _list_keep() -> void:
 	if _worth_keeping():
 		Pages.keep_list(_many)
 	else:
-		Pages.drop_list()
+		Pages.drop_list(str(_many.url))
 
 # Back from the list: kept as it is for later (the card on the first page), and the reading stops.
 func _list_away() -> void:
@@ -1287,12 +1287,12 @@ func _unfinished(m: Dictionary) -> Control:
 		K.expand(K.VB(1, [q._cap("NOT FINISHED"), q._l(title, 16, null, {"wrap": true}), q._dim(" · ".join(said))])),
 		K.center_v(q._l("Open", 14, t.accent)), K.center_v(K.icon("chevron", t.accent, 12))]), [13, 9, 12, 10])
 	x.set_meta("say", "Not finished: " + title)
-	K.on_hold(x, _forget_win.bind(title))
-	return K.on_tap(x, _list_back)
+	K.on_hold(x, _forget_win.bind(title, str(m.url)))
+	return K.on_tap(x, _list_back.bind(str(m.url)))
 
 # As it was when they left it; what's still to read waits for "Read the rest".
-func _list_back() -> void:
-	var m := Pages.the_list()
+func _list_back(url: String) -> void:
+	var m := Pages.the_list(url)
 	if m.is_empty():
 		_again()
 		return
@@ -1305,10 +1305,10 @@ func _list_back() -> void:
 		q._sc.set_meta("page", "")
 	_again()
 
-func _forget_win(title: String) -> void:
+func _forget_win(title: String, url: String) -> void:
 	q._window("Forget this list?", [q._l("%s. What's read and not added is gone; what you added stays in your book." % title, 15, null, {"wrap": true}),
 		K.HB(10, [K.expand(q._ghost("Forget it", func():
-			Pages.drop_list()
+			Pages.drop_list(url)
 			q._close_win()
 			_again())), K.expand(q._gold("Keep it", q._close_win))])])
 

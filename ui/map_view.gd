@@ -2250,7 +2250,7 @@ func risk_zones(toks: Array, bench: Dictionary) -> Array:
 	if net.is_my_turn():
 		var tu: Dictionary = net.my_turn()
 		me_i = _my_token()
-		if me_i < 0 or not net.jump_now().is_empty() or (tu.get("did", []) as Array).any(func(x): return str(x).ends_with("Disengage")):
+		if me_i < 0 or not net.jump_now().is_empty() or load("res://core/bonus.gd").did(tu.get("did", []), "Disengage"):
 			return []
 	elif net.is_dm():
 		me_i = _turn_monster_index(net)
@@ -6243,7 +6243,7 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 		return {}
 	var tu: Dictionary = net.my_turn() if tk.get("me", false) else {}
 	var mine: bool = tk.get("me", false) and net.is_my_turn() and net.jump_now().is_empty() \
-		and not (tu.get("did", []) as Array).any(func(x): return str(x).ends_with("Disengage"))
+		and not load("res://core/bonus.gd").did(tu.get("did", []), "Disengage")
 	var turn := is_turn_of(tk)
 	var mon: bool = net.is_dm() and (turn or own_move) and token_jump_now().is_empty() and not (turn and monster_turn.get("disengage", false) == true)
 	if not (mine or mon):

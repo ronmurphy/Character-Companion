@@ -702,6 +702,7 @@ static func _wait_row(tree: SceneTree, t: Dictionary, net, s: Dictionary) -> Con
 		row.add_child(K.center_v(_chip(t, "Type the number", t.accent, func():
 			var r: Dictionary = await RollPad.ask(tree, t, "%s's %s save" % [str(s.to), ab], "d20", int(s.bonus),
 				save_pad_note(int(s.dc), s.get("only", false) == true, s.half == true, str(s.get("ev", "")), str(s.get("luck", ""))), str(s.to))
+			r = await RollPad.lucky_again(tree, t, "%s's %s save" % [str(s.to), ab], int(s.bonus), r, str(s.get("luck", "")), "", str(s.to))
 			if r.has("n") and not s.done:
 				s["typed"] = int(r.n)
 				net.send_save_num(str(s.dev), str(s.hid), int(r.n))

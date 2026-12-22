@@ -2009,6 +2009,8 @@ static func _asked_rows(mv, tk: Dictionary, state: Dictionary, net) -> Control:
 				var rr: Dictionary = await RollPad.ask(mv.get_tree(), t, "%s's %s save" % [str(xx.to), ab.to_upper()], "d20", b,
 					load("res://ui/hit_card.gd").save_pad_note(int(send.get("dc_n", 0)), false, true, Play.evasion(sh, ab, true) if not sh.is_empty() else "",
 					Play.lucky(sh) if not sh.is_empty() else ""), str(xx.to))
+				if not sh.is_empty():
+					rr = await RollPad.lucky_again(mv.get_tree(), t, "%s's %s save" % [str(xx.to), ab.to_upper()], b, rr, Play.lucky(sh), "", str(xx.to))
 				if rr.has("n") and not net.log_entry(str(xx.id)).has("taken"):
 					xx["typed"] = int(rr.n)
 					net.send_save_num(str(xx.dev), str(xx.id), int(rr.n))

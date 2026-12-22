@@ -723,6 +723,40 @@ func _for_later() -> void:
 		ok(at + ": forgotten, nothing added", Pages.the_list().is_empty() and not texts(mq).contains("NOT FINISHED") and Book.of("species", "2014").is_empty())
 		mq.queue_free()
 		await _wait()
+	# Two pages' lists side by side (the user's ok, 2026-12-22: a second one replaced the first).
+	var one := func(url: String, title: String, n: String) -> Dictionary:
+		return {"url": url, "title": title, "year": "2014", "page_year": "", "added": [], "had": [], "items": [{"kind": "feats", "name": n, "class": "", "from": "", "state": "", "on": true, "n": 0}]}
+	_empty()
+	Pages.keep_list(one.call("https://example.com/a", "First page", "Long Reach"))
+	Pages.keep_list(one.call("https://example.com/b", "Second page", "Keen Nose"))
+	ok("two pages: two lists, the last one first", Pages.lists().map(func(m): return m.title) == ["Second page", "First page"], Pages.lists())
+	Pages.keep_list(one.call("http://www.example.com/a/", "First page", "Sharp Eye"))
+	ok("the same page again: in its own place, at the top", Pages.lists().map(func(m): return m["items"][0].name) == ["Sharp Eye", "Keen Nose"], Pages.lists())
+	mq = Make.new().setup(Themes.get_theme("obsidian"), "2024")
+	mq.page = "how"
+	mq.asks_how = true
+	root.add_child(mq)
+	await _wait()
+	await tap("Add from my book")
+	ok("both on the first page", _find("Not finished: First page", mq) != null and _find("Not finished: Second page", mq) != null, texts(mq).left(400))
+	await tap("Not finished: Second page")
+	ok("a tap opens that one", str(mq.book._many.get("title", "")) == "Second page", mq.book._many.get("title"))
+	mq.back()
+	await _wait()
+	ok("Back: both kept", Pages.lists().size() == 2)
+	await hold("Not finished: First page")
+	await tap("Forget it")
+	ok("held and forgotten: only that one", Pages.lists().map(func(m): return m.title) == ["Second page"], Pages.lists())
+	mq.queue_free()
+	await _wait()
+	for k in 12:
+		Pages.keep_list(one.call("https://example.com/p%d" % k, "P%d" % k, "Long Reach"))
+	ok("at most %d, the oldest gone" % Pages.MOST_LISTS, Pages.lists().size() == Pages.MOST_LISTS and Pages.lists()[0].title == "P11")
+	# The file as Build 2026-12-22 13:57 wrote it: the one list on its own.
+	var f0 := FileAccess.open(Pages.LIST, FileAccess.WRITE)
+	f0.store_string(JSON.stringify(one.call("https://example.com/old", "Old page", "Long Reach")))
+	f0.close()
+	ok("a list kept by an older build is still there", Pages.lists().map(func(m): return m.title) == ["Old page"], Pages.lists())
 	# A damaged file is no list.
 	var f := FileAccess.open(Pages.LIST, FileAccess.WRITE)
 	f.store_string("{\"items\": [7, {\"kind\": \"nonsense\", \"name\": \"x\"}]}")

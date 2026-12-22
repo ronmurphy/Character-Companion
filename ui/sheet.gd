@@ -6643,12 +6643,13 @@ func _item_build(v: VBoxContainer) -> void:
 			# the turn lock: ui/turn_ui.gd through_turn, the UI audit #9); a hold just drinks it.
 			var drink_id := _item_id
 			if use.get("kind", "") == "heal":
-				var dk := _small_btn("Drink", func():
+				var salve := not SRD.is_potion(it)  # a salve isn't drunk (core/bonus.gd has the same)
+				var dk := _small_btn("Use" if salve else "Drink", func():
 					if _through_turn("potion", drink_id):
 						_close_pop()
 						return
 					_use_item(true))
-				K.on_hold(dk, _just_switch.bind(str(it.name), _use_item.bind(true), "Just drink it"))
+				K.on_hold(dk, _just_switch.bind(str(it.name), _use_item.bind(true), "Just use it" if salve else "Just drink it"))
 				row.add_child(dk)
 			elif ItemPlay.lasts(it):  # its effect lasts: in play on Status (core/item_play.gd)
 				var oil := str(it.name).begins_with("Oil")
