@@ -14,13 +14,9 @@ var answers := []  # the wizard's, in turn
 
 func _reader(p, wizard := true) -> void:
 	_stand_in(p, wizard)
-	p.ask = func(_q, brief: String, question: String, done: Callable) -> Node:
+	p.ask = func(q, brief: String, question: String, done: Callable) -> Node:
 		asked.append([brief, question])
-		var a := Asking.new()
-		root.add_child(a)
-		var s: String = answers.pop_front()
-		(func(): done.call({"ok": true, "why": "", "text": s})).call_deferred()
-		return a
+		return Asking.start(q, done, {"ok": true, "why": "", "text": answers.pop_front()})
 
 func words(s: String) -> void:
 	var te: TextEdit = mq.find_child("TraitText", true, false)
@@ -200,6 +196,7 @@ func _run() -> void:
 		await _wait()
 
 	await _several_at_once()
+	await _a_list()
 
 	# --- the level-up window: another feat, from the book ---
 	_empty()
@@ -323,5 +320,80 @@ func _several_at_once() -> void:
 		mq.back()
 		await _wait()
 		ok(at + ": Back leaves", mq.page == "how" and p._many.is_empty(), mq.page)
+		mq.queue_free()
+		await _wait()
+
+# A page that is only a list (the user, 2026-12-22: "if an all page is read … check all the links and import
+# everything … some races it could not find info"): each one's own page is opened, and a 2014 one's kinds
+# take its place.
+const LIST := "https://example.com/folk"
+func _a_list() -> void:
+	var page := func(title: String, md: String) -> Dictionary: return {"ok": true, "html": "", "markdown": md, "title": title}
+	var kin := func(name: String) -> String: return JSON.stringify({"name": name, "year": "2014", "up": {"dex": 2}, "traits": [{"name": "Bird Talk", "text": "Small birds understand you."}]})
+	var said := {"year": "2014", "several": [{"kind": "race", "from": "Hills and Moors", "names": ["Skyfolk {1}", "Elf {2}", "Tide Folk {3}"]}, {"kind": "race", "from": "Far Shores", "names": ["Reed Folk {4}", "Kettle Folk {5}"]},
+		{"kind": "subclass", "class": "Artificer", "from": "", "names": ["Kettle Smith {6}"]}, {"kind": "feat", "from": "", "names": ["Grappler {7}"]}]}
+	pages = {LIST: page.call("Folk", "Folk\n[Skyfolk](/sky)".replace("(/", "(https://example.com/") + "\n" + "\n".join(["Elf", "Tide Folk", "Reed Folk", "Kettle Folk", "Kettle Smith", "Grappler"].map(func(n): return "[%s](https://example.com/%s)" % [n, n.to_lower().replace(" ", "-")]))),
+		"https://example.com/sky": page.call("Skyfolk", MOOR), "https://example.com/elf": page.call("Elf", "Moth Elf and High Elf and Reed Folk"), "https://example.com/reed-folk": page.call("Reed Folk", "They hum.")}
+	for sz in [Vector2i(412, 915), Vector2i(360, 640), Vector2i(1280, 800)]:
+		var at := "a list, %d wide" % sz.x
+		_empty()
+		asked.clear()
+		root.size = sz
+		await _wait()
+		mq = Make.new().setup(Themes.get_theme("obsidian"), "2024")
+		mq.page = "how"
+		mq.asks_how = true
+		root.add_child(mq)
+		await _wait()
+		await tap("Add from my book")
+		var p = mq.book
+		_reader(p)
+		type("BookLink", LIST)
+		answers = [JSON.stringify(said)]
+		await tap("Read it")
+		await _wait(6)
+		var on := texts(mq)
+		ok(at + ": by the page's own headings, its year said", on.contains("RACES · HILLS AND MOORS") and on.contains("RACES · FAR SHORES") and on.contains("They're for the 2014 rules."), on.right(500))
+		ok(at + ": what the app has, and what it can't use, say so", on.contains("in the app") and on.contains("no Artificer in the app yet") and _find("Kettle Smith", mq) != null, on.right(300))
+		ok(at + ": the wizard got the links' numbers", str(asked[0][1]).contains("Tide Folk {3}"), str(asked[0][1]).right(300))
+		_fits_width(at)
+		await tap("All of them")
+		ok(at + ": all but those two", texts(mq).contains("Read these 5") and _find("None of them", mq) != null)
+		await tap("Kettle Smith")
+		ok(at + ": that one can't be ticked", texts(mq).contains("Read these 5"))
+		await tap("None of races · Far Shores")
+		await tap("Reed Folk")
+		ok(at + ": a book's in one tap, and one of them back", texts(mq).contains("Read these 4") and _find("All of races · Far Shores", mq) != null, texts(mq).right(200))
+		# Skyfolk's own page; the elf page has two, one of them the app's, and one that's on the list; no page for the Tide Folk.
+		answers = [kin.call("Skyfolk"), JSON.stringify({"several": [{"kind": "race", "from": "Old Tales", "names": ["Moth Elf", "High Elf", "Dusk Elf", "Reed Folk"]}, {"kind": "feat", "names": ["Elf Ears"]}]}), kin.call("Moth Elf"), kin.call("Dusk Elf"), kin.call("Reed Folk")]
+		await tap("Read these 4")
+		await _wait(30)
+		ok(at + ": each from its own page, told what the list called it", asked.size() == 6 and str(asked[1][1]).contains("Link: https://example.com/sky") and str(asked[1][1]).contains("The player chose the species \"Skyfolk\" on a list") and str(asked[3][1]).contains("Read the species called \"Moth Elf\"") and str(asked[3][1]).contains("Link: https://example.com/elf"), asked.map(func(a): return str(a[1]).left(140)))
+		on = texts(mq)
+		ok(at + ": the elf page's take its place", on.contains("1 OF 5 FROM THIS PAGE · HILLS AND MOORS") and on.contains("Next: Moth Elf (read), Dusk Elf (read), Tide Folk (not read), Reed Folk (read)."), on.left(400))
+		ok(at + ": from its own page, for the list's rules", p.d.name == "Skyfolk" and p.d.url == "https://example.com/sky" and p.d.year == "2014", p.d)
+		_fits_width(at + ", the first")
+		await tap("Add it")
+		ok(at + ": then the Moth Elf, its book said", p.d.name == "Moth Elf" and texts(mq).contains("· OLD TALES"), p.d.name)
+		await tap("Add it")
+		await tap("Skip it")
+		ok(at + ": no page for the third: says so", texts(mq).contains("Couldn't read Tide Folk") and texts(mq).contains("(404)"))
+		await tap("Skip it")
+		await tap("Add it")
+		ok(at + ": the end: what's in the book, and what the app had", p._many.is_empty() and Book.of("species", "2014").map(func(e): return e.name) == ["Skyfolk", "Moth Elf", "Reed Folk"] and texts(mq).contains("In your book now: Skyfolk, Moth Elf, Reed Folk. In the app already: High Elf."), texts(mq).left(500))
+		# For this character's race, from the same list: one, by its link.
+		mq.back()
+		await _wait()
+		await tap("Quick character")
+		await tap("+ From my book")
+		_reader(p)
+		type("BookLink", LIST)
+		answers = [JSON.stringify(said), kin.call("Reed Folk")]
+		await tap("Read it")
+		await _wait(6)
+		ok(at + ": which one?", texts(mq).contains("Which one?") and _find("Grappler", mq) == null)
+		await tap("Reed Folk")
+		await _wait(8)
+		ok(at + ": read from its own page", p.d.name == "Reed Folk" and p.d.url == "https://example.com/reed-folk", p.d)
 		mq.queue_free()
 		await _wait()

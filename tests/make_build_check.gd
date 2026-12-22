@@ -89,21 +89,27 @@ var asked := []
 var says := ""
 var pages := {}
 
+# In the window like the real ones (core/page_reader.gd, core/web_get.gd): taken out of it, they never answer.
 class Asking extends Node:
 	var stopped := false
 	func cancel() -> void:
 		stopped = true
+	static func start(q: Node, done: Callable, r) -> Asking:
+		var a := Asking.new()
+		q.add_child(a)
+		if r != null:
+			(func():
+				if is_instance_valid(a) and a.is_inside_tree():
+					done.call(r)
+					a.queue_free()).call_deferred()
+		return a
 
 func _stand_in(p, wizard := true) -> void:
-	p.fetch = func(_q, url: String, done: Callable):
-		(func(): done.call(pages.get(url, {"ok": false, "why": "There's no page at that link (404)."}))).call_deferred()
-	p.ask = func(_q, brief: String, question: String, done: Callable) -> Node:
+	p.fetch = func(q, url: String, done: Callable):
+		Asking.start(q, done, pages.get(url, {"ok": false, "why": "There's no page at that link (404)."}))
+	p.ask = func(q, brief: String, question: String, done: Callable) -> Node:
 		asked.append([brief, question])
-		var a := Asking.new()
-		root.add_child(a)
-		if says != "wait":
-			(func(): done.call({"ok": true, "why": "", "text": says})).call_deferred()
-		return a
+		return Asking.start(q, done, {"ok": true, "why": "", "text": says} if says != "wait" else null)
 	p.has_wizard = func(): return wizard
 
 func _find_one(at: String, _sz: Vector2i) -> void:

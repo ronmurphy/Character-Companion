@@ -207,7 +207,7 @@ func show_page() -> void:
 		return
 	var at := _sc.scroll_vertical if is_instance_valid(_sc) and _sc.get_meta("page", "") == page else 0
 	for x in get_children():
-		if x != _win:
+		if x is Control and x != _win:  # not a page being fetched, or the wizard reading the next one
 			remove_child(x)
 			x.queue_free()
 	add_child(K.background(t))

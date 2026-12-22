@@ -27,17 +27,27 @@ static func tidy(url: String) -> String:
 		url = "https://" + url
 	return url
 
-static func fetch(parent: Node, url: String, done: Callable) -> void:
+const BUSY := [429, 502, 503]
+static var waits := [3.0, 8.0]  # a site that's busy is asked again after these seconds
+
+static func fetch(parent: Node, url: String, done: Callable, tried := 0) -> void:
 	var no := Web.refuse(url)
 	if no != "":
 		done.call({"ok": false, "why": no})
 		return
 	WebGet.run(parent, {"urls": [url], "headers": ["User-Agent: " + Web.UA, "Accept: text/html"]}, func(answers: Array):
 		var a: Dictionary = answers[0]
+		if int(a.code) in BUSY and tried < waits.size() and is_instance_valid(parent) and parent.is_inside_tree():
+			parent.get_tree().create_timer(waits[tried]).timeout.connect(func():
+				if is_instance_valid(parent):
+					fetch(parent, url, done, tried + 1))
+			return
 		var why := ""
 		if int(a.code) == 0:
 			why = "The page didn't open. Is there internet here?"
-		elif int(a.code) in [401, 403, 429]:
+		elif int(a.code) in BUSY:
+			why = "The site is busy just now (%d). Try again in a minute." % int(a.code)
+		elif int(a.code) in [401, 403]:
 			why = "The site won't let the app read that page (%d). Open it in your browser instead." % int(a.code)
 		elif int(a.code) != 200:
 			why = "There's no page at that link (%d)." % int(a.code)

@@ -67,17 +67,26 @@ static func words(s: String) -> PackedStringArray:
 
 # Does the text share COPY_RUN words in a row with the page?
 static func copied(text: String, page: String) -> bool:
+	return shared(text, page).size() > 0
+
+# What it shares, each run as long as it goes on.
+static func shared(text: String, page: String) -> Array:
 	var a := words(text)
 	if a.size() < COPY_RUN:
-		return false
+		return []
 	var b := words(page)
 	var runs := {}
 	for i in range(b.size() - COPY_RUN + 1):
 		runs[" ".join(b.slice(i, i + COPY_RUN))] = true
-	for i in range(a.size() - COPY_RUN + 1):
-		if runs.has(" ".join(a.slice(i, i + COPY_RUN))):
-			return true
-	return false
+	var out := []
+	var from := -1
+	for i in range(a.size() - COPY_RUN + 2):
+		if i <= a.size() - COPY_RUN and runs.has(" ".join(a.slice(i, i + COPY_RUN))):
+			from = i if from < 0 else from
+		elif from >= 0:
+			out.append(" ".join(a.slice(from, i + COPY_RUN - 1)))
+			from = -1
+	return out
 
 # ---------- what the app runs (the catalogue the wizard writes to) ----------
 
