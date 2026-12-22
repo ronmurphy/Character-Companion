@@ -86,17 +86,26 @@ func back() -> void:
 			return
 	show_page()
 
+# The page, and the window over it, end above the phone's keyboard.
 func _process(_d: float) -> void:
-	if not is_instance_valid(_pad):
-		return
-	var kb := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
-	var h := kb * get_viewport_rect().size.y / maxf(1.0, DisplayServer.window_get_size().y)
-	if absf(_pad.custom_minimum_size.y - h) > 1.0:
+	var h := K.keyboard(self)
+	if is_instance_valid(_pad) and absf(_pad.custom_minimum_size.y - h) > 1.0:
 		_pad.custom_minimum_size.y = h
-		if h > 0:
-			var f := get_viewport().gui_get_focus_owner()
-			if f != null and _sc.is_ancestor_of(f):
-				_sc.ensure_control_visible.call_deferred(f)
+		_show_typed(_sc)
+	if is_instance_valid(_win):
+		var holder: Control = _win.get_meta("holder")
+		var want := int(h + 8 * K.S)
+		if holder.get_theme_constant("margin_bottom") != want:
+			holder.add_theme_constant_override("margin_bottom", want)
+			(_win.get_meta("fit") as Callable).call()
+			_show_typed(_win.get_meta("sc"))
+
+# The box being typed in stays in sight as the room above the keyboard changes.
+func _show_typed(sc: ScrollContainer) -> void:
+	await get_tree().process_frame
+	var f := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if f != null and is_instance_valid(sc) and sc.is_ancestor_of(f):
+		sc.ensure_control_visible(f)
 
 # ---------- parts, from the kit ----------
 
@@ -662,13 +671,20 @@ func _window(title: String, kids: Array) -> void:
 	if is_instance_valid(_win) and _win.get_meta("title", "") == title:
 		at = (_win.get_meta("sc") as ScrollContainer).scroll_vertical
 	_drop_win()
+	# The page's box is left, and the phone's keyboard with it: "Reading the page" opened behind it, and
+	# the tap to see what was there stopped the reading (the user's phone, 2026-12-22).
+	var typed := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if typed is LineEdit or typed is TextEdit:
+		typed.release_focus()
 	var dim := ColorRect.new()
 	dim.name = "Window"
 	dim.set_meta("title", title)
 	dim.color = Color(0.02, 0.03, 0.05, 0.6)
 	K.full(dim)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	K.on_tap(dim, _close_win)
+	K.on_tap(dim, func():
+		if not dim.get_meta("stays", false):
+			_close_win())
 	var body := K.VB(10, kids)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sc := ScrollContainer.new()
@@ -690,12 +706,15 @@ func _window(title: String, kids: Array) -> void:
 		holder.add_theme_constant_override("margin_" + side, K.sheet_side(size.x))
 	holder.add_child(card)
 	dim.add_child(holder)
+	dim.set_meta("holder", holder)
 	_win = dim
 	add_child(dim)
-	# As tall as what's in it, up to most of the screen.
+	# As tall as what's in it, up to most of the screen, or what the keyboard leaves of it.
 	var fit_ := func():
 		if is_instance_valid(sc) and is_instance_valid(body):
-			sc.custom_minimum_size.y = minf(body.get_combined_minimum_size().y, size.y * 0.72)
+			var room := minf(size.y * 0.72, size.y - K.keyboard(self) - 130 * K.S)
+			sc.custom_minimum_size.y = minf(body.get_combined_minimum_size().y, maxf(room, 90 * K.S))
+	dim.set_meta("fit", fit_)
 	body.minimum_size_changed.connect(fit_)
 	fit_.call()
 	fit_.call_deferred()

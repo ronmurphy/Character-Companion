@@ -282,10 +282,7 @@ func _sheet(v: Control, tap_out := true) -> ColorRect:
 func _process(_d: float) -> void:
 	if not is_instance_valid(_lift):
 		return
-	var kb := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
-	var win := DisplayServer.window_get_size().y
-	var scale := get_viewport_rect().size.y / maxf(1.0, win)
-	var want := int(maxf(8 * K.S, kb * scale + 8 * K.S))
+	var want := int(K.keyboard(self) + 8 * K.S)
 	if _lift.get_theme_constant("margin_bottom") != want:
 		_lift.add_theme_constant_override("margin_bottom", want)
 

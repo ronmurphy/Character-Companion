@@ -3138,8 +3138,7 @@ func _process(_d: float) -> void:
 func _kb_h() -> float:
 	if _kb_fake >= 0.0:
 		return _kb_fake
-	var kb := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
-	return kb * get_viewport_rect().size.y / maxf(1.0, DisplayServer.window_get_size().y)
+	return K.keyboard(self)
 
 # Where a question or a roll message goes: this sheet's own layer, or over the upright Map screen
 # while it covers the sheet (ui/table_map.gd pops; the user, 2026-12-13, Jenna's Shield of Faith

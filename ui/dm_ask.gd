@@ -500,5 +500,4 @@ func _process(_d: float) -> void:
 func _kb_h() -> float:
 	if _kb_fake >= 0.0:
 		return _kb_fake
-	var kb := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
-	return kb * get_viewport_rect().size.y / maxf(1.0, DisplayServer.window_get_size().y)
+	return K.keyboard(self)

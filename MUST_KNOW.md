@@ -643,7 +643,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 125 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 126 checks now (the `CMD[...]` lines of `tests/all.sh`).
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about
@@ -750,7 +750,9 @@ art or code). They should replace the plain roll message while keeping the same 
   - It pauses the app in the background, so nothing runs there; send "away" first.
   - Use the multicast lock for discovery.
   - Write only to Documents or Download.
-  - The keyboard covers the bottom of the screen: lift panels with text boxes.
+  - The keyboard covers the bottom of the screen: lift panels with text boxes by `K.keyboard(self)`, never
+    `DisplayServer.virtual_keyboard_get_height()` itself. Coming back from another app with its keyboard
+    up, Godot 4.8 keeps that keyboard's height, and every pop-up stood half a screen up (2026-12-22).
   - A phone held upright has no live map, only `ui/map_still.gd`.
   - Android 16 sends each Back twice in one frame (the tablet's 15 sends one): each handler takes the
     first (`BackRule.once`).

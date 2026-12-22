@@ -76,6 +76,7 @@ func _wait_win(words: String) -> void:
 	q._on_close = Callable()
 	q._window(str(_doing.which) if str(_doing.which) != "" else (str(_doing.title) if str(_doing.title) != "" else "Reading the page"),
 		[q._l(words, 16, null, {"wrap": true}), secs, q._ghost("Stop", q._close_win), tick])
+	q._win.set_meta("stays", true)  # a tap beside it doesn't stop the reading: Stop, × and Back do
 	q._on_close = _let_go
 
 func _let_go() -> void:

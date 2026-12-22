@@ -191,6 +191,27 @@ static func safe_top(vp: Viewport) -> float:
 	var px := float(safe.position.y - DisplayServer.window_get_position().y)
 	return maxf(0.0, px * vp.get_visible_rect().size.y / float(win.y))
 
+# How much of the bottom of the app's window the on-screen keyboard covers, in the viewport's units; 0
+# while it's down, and on a computer. Only for a text box of ours: coming back from another app with its
+# keyboard up, Godot 4.8 keeps that keyboard's height until ours next moves, and every pop-up stood half
+# a screen up (the user's phone, 2026-12-22: "the screen in phone mode starts off at half height").
+static var keyboard_fake := -1.0  # tests: a pretend height, in the viewport's units
+static var _typed_at := -1000  # when a text box last had the keyboard (ticks ms)
+const KEYBOARD_SLIDE := 400  # ms: a box just left, and the keyboard is on its way down
+
+static func keyboard(c: CanvasItem) -> float:
+	if c == null or not c.is_inside_tree():
+		return 0.0
+	var f := c.get_viewport().gui_get_focus_owner()
+	if f is LineEdit or f is TextEdit:
+		_typed_at = Time.get_ticks_msec()
+	elif Time.get_ticks_msec() - _typed_at > KEYBOARD_SLIDE:
+		return 0.0
+	if keyboard_fake >= 0.0:
+		return keyboard_fake
+	var px := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
+	return px * c.get_viewport_rect().size.y / maxf(1.0, DisplayServer.window_get_size().y)
+
 static func line(col: Color, h := 1.0) -> Control:
 	var r := ColorRect.new()
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE

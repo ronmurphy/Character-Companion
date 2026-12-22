@@ -149,8 +149,6 @@ func _style_text(te: TextEdit) -> void:
 
 # Above the on-screen keyboard on a phone.
 func _process(_d: float) -> void:
-	var kb := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
-	var scale := get_viewport_rect().size.y / maxf(1.0, DisplayServer.window_get_size().y)
-	var want := int(maxf(8 * K.S, kb * scale + 8 * K.S))
+	var want := int(K.keyboard(self) + 8 * K.S)
 	if _lift.get_theme_constant("margin_bottom") != want:
 		_lift.add_theme_constant_override("margin_bottom", want)

@@ -169,10 +169,8 @@ func _fit_scroll(restore := false) -> void:
 		_scroll.scroll_vertical = _scroll_v
 
 func _room_now() -> float:
-	var kb := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
-	var scale := get_viewport_rect().size.y / maxf(1.0, DisplayServer.window_get_size().y)
 	# Less the title, the sheet's own padding and a little of the screen above it.
-	return maxf(160 * K.S, get_viewport_rect().size.y - kb * scale - 150 * K.S)
+	return maxf(160 * K.S, get_viewport_rect().size.y - K.keyboard(self) - 150 * K.S)
 
 func _process(_dt: float) -> void:
 	if is_instance_valid(_scroll) and absf(_room_now() - _room) > 1.0:
