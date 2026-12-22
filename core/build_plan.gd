@@ -21,6 +21,7 @@ const LevelUp := preload("res://core/level_up.gd")
 const Maker := preload("res://core/maker.gd")
 const Multi := preload("res://core/multiclass.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
+const SpellList := preload("res://core/spell_list.gd")
 
 const POINTS := 27  # SRD 5.2, "Point Cost"
 # Species a build names that the free rules have under another: the nearest one, said as such.
@@ -270,14 +271,16 @@ static func choices(b: Dictionary, more := {}) -> Dictionary:
 # rules say no with], asks: [core/maker.gd asks], asi: "asi" | "boon" | "", open: the choices nobody made}].
 # cache: an Array of the caller's, so a change at one level does only that one and those after it again
 # (a level takes 10 to 20 ms on a laptop). upto: only the first so many levels (the rest of the cache waits).
-static func walk(b: Dictionary, cache := [], upto := 20) -> Array:
+# who: a character already in play (caught_up): the levels it has are `done`, and the rest go on top of it.
+static func walk(b: Dictionary, cache := [], upto := 20, who := {}) -> Array:
 	var rows := []
+	var have := _levels_of(who)
 	var base := choices(b)
 	base.erase("build")
 	base.erase("spells")  # neither changes a number here
 	base.erase("cantrips")
 	var key := JSON.stringify([base, b.subs])
-	var ch := {}
+	var ch := who
 	var n := mini(upto, U.ag(b, "levels").size())
 	for i in n:
 		var step := Maker.step_of(b, i)
@@ -287,16 +290,27 @@ static func walk(b: Dictionary, cache := [], upto := 20) -> Array:
 			rows.append(cache[i].row)
 			continue
 		cache.resize(i)
-		var row := {"n": i + 1, "class": step["class"], "to": class_level(b, i), "sub": step.sub, "line": "", "hp": 0, "why": [], "asks": [], "asi": "", "open": []}
-		if i == 0:
+		var row := {"n": i + 1, "class": step["class"], "to": class_level(b, i), "sub": step.sub, "line": "", "hp": 0, "why": [], "asks": [], "asi": "", "open": [], "done": false}
+		row.line = line(b.year, step["class"], row.to, step)
+		if row.to <= int(have.get(str(step["class"]).to_lower(), 0)):
+			row.done = true
+			cache.append({"key": key, "ch": ch, "row": row})
+			rows.append(row)
+			continue
+		if i == 0 and who.is_empty():
 			row.asks = Maker.first_asks(base)
 			ch = Maker.make(base)
 		else:
 			ch = ch.duplicate(true)
 			var cn: String = step["class"]
 			var ci := Multi.names(ch).find(cn)
-			var who := ch if ci >= 0 else Multi.joined(ch, cn)
-			var p := LevelUp.plan(who, ci if ci >= 0 else ch.classes.size())
+			var now := ch if ci >= 0 else Multi.joined(ch, cn)
+			var p := LevelUp.plan(now, ci if ci >= 0 else ch.classes.size())
+			if not p.ok:  # past level 20: levels of something else took its place
+				row.why = [str(p.why).trim_suffix(".")]
+				cache.append({"key": key, "ch": ch, "row": row})
+				rows.append(row)
+				continue
 			row.asi = p.asi
 			var gained := {"mods": []}
 			if p.joins:
@@ -305,10 +319,9 @@ static func walk(b: Dictionary, cache := [], upto := 20) -> Array:
 					if p.gains[k[1]].size():
 						row.asks.append({"key": k[0], "title": k[2], "n": 1, "from": p.gains[k[1]].map(func(x): return {"id": x, "name": U.title(x), "text": ""}), "pick": [p.gains[k[0]]]})
 				gained.mods.append({"type": "proficiency", "subType": str(step.get("skill", p.gains.skill))})
-			row.asks += Maker.asks(who, ci if ci >= 0 else ch.classes.size(), int(p.to), str(step.sub), gained)
+			row.asks += Maker.asks(now, ci if ci >= 0 else ch.classes.size(), int(p.to), str(step.sub), gained)
 			Maker.level(ch, step, false)
 		row.hp = int(Rules.compute(ch).hitPoints.max)
-		row.line = line(b.year, step["class"], row.to, step)
 		row.open = row.asks.filter(func(a): return picked(step, a).size() < int(a.n)).map(func(a): return a.key)
 		if row.asi != "" and U.dg(step, "up").is_empty() and str(step.get("feat", "")) == "":
 			row.open.append("asi")
@@ -340,8 +353,8 @@ static func set_pick(step: Dictionary, key: String, ids: Array) -> void:
 # {rows, points: "27 of 27 points used", lines: [{kind, text}]}. kind: "no" (the rules say no; a DM may still
 # say yes), "ok", "weak" (what a plain character of its class does better), "note", "book" (the free rules
 # don't have it).
-static func check(b: Dictionary, cache := []) -> Dictionary:
-	var rows := walk(b, cache)
+static func check(b: Dictionary, cache := [], who := {}) -> Dictionary:
+	var rows := walk(b, cache, 20, who)
 	var lines := []
 	var cls := classes_of(b)
 	var bad := false
@@ -390,9 +403,9 @@ static func _weak(b: Dictionary, rows: Array) -> Array:
 	var plain := main_class(b)
 	if rows.size() >= 3:
 		for at in ([5, rows.size()] if rows.size() > 5 else [rows.size()]):  # where most games are, then the end
-			var hp: int = rows[at - 1].hp
+			var hp: int = rows[at - 1].hp  # 0: a level already there, with the hit points it has
 			var other := plain_hp(b, plain, at)
-			if hp < 0.85 * other:
+			if hp > 0 and hp < 0.85 * other:
 				out.append({"kind": "weak", "text": "Goes down fast: %d HP at level %d. A plain %s has about %d." % [hp, at, plain, other]})
 				break
 	var slow := []
@@ -401,6 +414,8 @@ static func _weak(b: Dictionary, rows: Array) -> Array:
 			if good.call(r):
 				return r.n
 		return 0
+	if rows.any(func(r): return r.done):
+		return out  # its first levels are what they are
 	if plain in SECOND_ATTACK and rows.size() >= 5:
 		var at: int = at_level.call(func(r): return r["class"] in SECOND_ATTACK and r.to == 5)
 		if at == 0:
@@ -522,13 +537,83 @@ static func _plus(scores: Dictionary, ups: Dictionary) -> Dictionary:
 # own level, so a level of something else in between leaves the plan waiting where it was.
 static func rest(ch: Dictionary) -> Array:
 	var b := U.dg(ch, "build")
-	var have := {}
-	for c in U.ag(ch, "classes"):
-		have[str(c.get("name", "")).to_lower()] = int(U.num(c.get("level")))
+	var have := _levels_of(ch)
 	var out := []
 	for i in U.ag(b, "levels").size():
 		var step := Maker.step_of(b, i)
 		var to := class_level(b, i)
 		if to > int(have.get(str(step["class"]).to_lower(), 0)):
 			out.append({"i": i, "class": step["class"], "to": to, "step": step, "line": line(str(b.year), step["class"], to, step)})
+	return out
+
+static func _levels_of(ch: Dictionary) -> Dictionary:
+	var out := {}
+	for c in U.ag(ch, "classes"):
+		out[str(c.get("name", "")).to_lower()] = int(U.num(c.get("level")))
+	return out
+
+# Can this character follow one: every class it has is in the free rules, and there are levels to come.
+static func can_follow(ch: Dictionary) -> bool:
+	var cls := U.ag(ch, "classes")
+	return cls.size() > 0 and cls.all(func(c): return not LevelUp.srd_class(ch, str(c.get("name", ""))).is_empty()) and LevelUp.total(ch) < 20
+
+# A character's plan to look at and change: the levels it has first (those the plan didn't have too), then
+# what's left of it. One without a plan: its own levels so far. The character's own plan isn't touched.
+static func caught_up(ch: Dictionary) -> Dictionary:
+	var b: Dictionary = U.dg(ch, "build").duplicate(true)
+	if b.is_empty():
+		b = blank(LevelUp.year(ch))
+		b.species = str(U.dg(ch, "identity").get("species", ""))
+	var have := _levels_of(ch)
+	var done := []
+	var left := []
+	var n := {}
+	for s in b.levels:
+		var k := str(s["class"]).to_lower()
+		n[k] = int(n.get(k, 0)) + 1
+		(done if n[k] <= int(have.get(k, 0)) else left).append(s)
+	for c in U.ag(ch, "classes"):
+		var cn := _class(b.year, str(c.get("name", "")))
+		for i in range(int(n.get(cn.to_lower(), 0)), int(have.get(cn.to_lower(), 0))):
+			done.append({"class": cn})
+		if c.get("subclass") != null and str(c.subclass) != "":
+			b.subs[cn] = str(c.subclass)
+	b.levels = (done + left).slice(0, 20)
+	return b
+
+# After a level-up (its record): the plan's named spells its open places take, the highest it can cast first,
+# marked with that level, so − takes them back. Their names.
+static func learn(ch: Dictionary, rec: Dictionary) -> Array:
+	var out := []
+	var want := U.ag(U.dg(ch, "build"), "spells")
+	var y := LevelUp.year(ch)
+	for guard in 40:
+		var now := Rules.compute(ch)
+		var got := ""
+		for o in SpellList.open(ch, now):
+			var top := int(SpellList.caster(ch, o.name, now).max_level)
+			var mine := SpellList.have(ch, o.name)
+			var best := {}
+			for n in want:
+				var e := SrdSpells.find(str(n), y)
+				var lv := int(e.get("level", 0))
+				if e.is_empty() or not o.name in e.get("classes", []) or lv > top or mine.has(str(e.name).to_lower()) or int(o.cantrips if lv == 0 else o.spells) < 1:
+					continue
+				if ch.spells.any(func(x): return x.name == e.name):  # another class's or a species' own
+					continue
+				if best.is_empty() or lv > int(best.get("level", 0)):
+					best = e
+			if not best.is_empty():
+				var r := SpellList.add(ch, o.name, str(best.name), "free", now)
+				if r.ok:
+					got = str(best.name)
+					var sp: Dictionary = ch.spells[r.index]
+					sp["levelUp"] = str(rec.id)
+					if not (rec.get("spells") is Array):
+						rec["spells"] = []
+					rec.spells.append(sp.duplicate(true))
+					break
+		if got == "":
+			break
+		out.append(got)
 	return out

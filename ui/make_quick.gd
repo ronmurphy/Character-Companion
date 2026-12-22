@@ -16,6 +16,7 @@
 extends Control
 
 signal made(ch: Dictionary)
+signal kept(b: Dictionary)  # a plan for a character already in play ({}: none any more)
 signal import_one  # they have one already: the roster's own ways in
 signal open_file
 
@@ -71,7 +72,7 @@ func back() -> void:
 		"help": page = "pick"
 		"fits": page = "help"
 		"meet": page = "plan" if c.has("build") else "pick"
-		"plan": page = "how"
+		"plan" when plan.who.is_empty(): page = "how"
 		"pick" when asks_how: page = "how"
 		_:
 			queue_free()
@@ -291,11 +292,19 @@ func _how_page(col: Control, v: Control, foot: Control) -> void:
 			x = _card([K.HB(6, w[2].map(func(cn): return K.expand(_face(cn, 90, 78 if size.y > 700 * K.S else 56))))] + words, false, 7)
 		x.set_meta("say", w[0])
 		v.add_child(K.on_tap(x, w[3]))
-	v.add_child(_dim("Same kind of character either way."))
+	v.add_child(_dim("Same kind of character either way. You can add a build to a quick one later."))
 	foot.add_child(K.line(Color(t.text2, 0.25)))
 	foot.add_child(K.gap(2))
 	foot.add_child(_cap("ALREADY HAVE ONE?"))
 	foot.add_child(K.HB(10, [K.expand(_ghost("From D&D Beyond", func(): import_one.emit())), K.expand(_ghost("Open a file", func(): open_file.emit()))]))
+
+# The plan of a character already in play (ui/level_up.gd): its levels so far, and those to come.
+func setup_plan(theme_: Dictionary, ch: Dictionary) -> Control:
+	setup(theme_, str(Rules.Edition.own(ch)))
+	plan = MakeBuild.new(self)
+	plan.for_character(ch)
+	page = "plan"
+	return self
 
 func _quick() -> void:
 	_class_picked(c["class"])

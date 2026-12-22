@@ -16,6 +16,7 @@ const FillIn := preload("res://core/fill_in.gd")
 var q: Control  # ui/make_quick.gd
 var t: Dictionary
 var b := {}
+var who := {}  # a character already in play: its levels are done, the plan goes on from them
 var cache := []  # core/build_plan.gd walk's
 var _read := {}  # the choice whose words are shown in a level's window: {key: id}
 var _feat_open := false
@@ -26,9 +27,16 @@ func _init(quick: Control) -> void:
 	t = q.t
 	b = Build.blank(str(q.c.year))
 
+func for_character(ch: Dictionary) -> void:
+	who = ch
+	b = Build.caught_up(ch)
+
 # ---------- the page ----------
 
 func page(col: Control, v: Control, foot: Control) -> void:
+	if not who.is_empty():
+		_plan_page(col, v, foot)
+		return
 	q.c.year = b.year
 	var read: bool = str(b.url) != ""
 	col.add_child(q._head("Check the plan" if read else "Your own build", null if read or q.size.x < 390 * K.S else _years()))
@@ -67,6 +75,28 @@ func page(col: Control, v: Control, foot: Control) -> void:
 	if todo > 0:
 		v.add_child(q._dim("What you don't pick, the app picks for you. You can still change it when that level comes."))
 	foot.add_child(q._gold("Start at level %d" % int(q.c.level), _go))
+
+# The plan of a character already in play: what it has is what it is, the levels to come are to plan.
+func _plan_page(col: Control, v: Control, foot: Control) -> void:
+	col.add_child(q._head("Your build"))
+	var chk := Build.check(b, cache, who)
+	v.add_child(K.VB(1, [K.L(Build.title(b), t.fh, 22, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})] + ([_from()] if str(b.url) != "" else [])))
+	var ab: Dictionary = Rules.compute(who).abilities
+	var six := K.HB(6)
+	for a in Maker.ABILS:
+		six.add_child(q._stat(a.to_upper(), str(ab[a].score)))
+	v.add_child(six)
+	if chk.rows.all(func(r): return r.done):
+		v.add_child(q._dim("Add the levels to come: each says what it brings, and the level-up window follows them.", 14.5))
+	for l in chk.lines:
+		v.add_child(_line(l))
+	v.add_child(_levels(chk.rows))
+	v.add_child(_add_part())
+	var row := []
+	if who.get("build") is Dictionary:
+		row.append(K.expand(q._ghost("Take it off", func(): q.kept.emit({}))))
+	row.append(K.expand(q._gold("Keep this build", func(): q.kept.emit(b))))
+	foot.add_child(K.HB(10, row))
 
 func _years() -> Control:
 	var row := K.HB(6)
@@ -117,7 +147,9 @@ func _levels(rows: Array) -> Control:
 		var num := K.P({"fill": Color(t.danger if bad else t.text2, 0.18), "radius": 15}, K.center(K.L(str(r.n), t.fn, 14, t.danger if bad else t.text)), 0)
 		num.custom_minimum_size = Vector2(30, 30) * K.S
 		var bits := [K.center_v(num), K.expand(K.VB(0, [q._l("%s %d" % [r["class"], r.to], 15.5), K.L(str(r.line), t.fb, 12.5, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))]
-		if r.open.size():
+		if r.done:
+			bits.append(K.center_v(K.icon("check", t.success, 14)))
+		elif r.open.size():
 			var p: Dictionary = t.chip.duplicate()
 			p.merge({"radius": 15, "border": t.accent, "bw": 1.3, "fill": Color(t.accent, 0.14)}, true)
 			p.erase("fill2")
@@ -126,7 +158,10 @@ func _levels(rows: Array) -> Control:
 			bits.append(K.center_v(K.icon("chevron", t.text2, 12)))
 		var x := K.P({}, K.HB(11, bits), [0, 7, 0, 7])
 		x.set_meta("say", "Level %d" % r.n)
-		K.on_tap(x, _open_level.bind(i))
+		if r.done:
+			x.modulate.a = 0.7
+		else:
+			K.on_tap(x, _open_level.bind(i))
 		if i > 0:
 			body.add_child(K.line(Color(t.text2, 0.12)))
 		body.add_child(x)
@@ -208,7 +243,7 @@ func _open_level(i: int) -> void:
 	_level_win(i)
 
 func _level_win(i: int) -> void:
-	var rows := Build.walk(b, cache, i + 1)
+	var rows := Build.walk(b, cache, i + 1, who)
 	var r: Dictionary = rows[i]
 	var step: Dictionary = b.levels[i]
 	var kids := []

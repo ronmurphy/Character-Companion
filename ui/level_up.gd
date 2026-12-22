@@ -20,6 +20,8 @@ const XpBar := preload("res://ui/xp_bar.gd")
 const FillIn := preload("res://core/fill_in.gd")
 const FillCard := preload("res://ui/fill_card.gd")
 const AgentLink := preload("res://core/agent_link.gd")
+const Maker := preload("res://core/maker.gd")
+const Build := preload("res://core/build_plan.gd")
 
 var s  # the sheet (ui/sheet.gd)
 var t: Dictionary
@@ -41,8 +43,15 @@ static func open_level(sheet, ci: int) -> void:
 	var w = load("res://ui/level_up.gd").new()
 	w._start(sheet)
 	w.st = {"ci": maxi(0, ci), "how": "", "die": 0, "text": "", "pick": "", "up": {}, "other": "", "sub": "", "sub_text": "", "wz": "", "wz_ids": [], "wz_off": {}, "wz_note": "",
-		"rolls": {}, "other_class": false, "join": "", "skill": "", "tool": ""}  # another class: the row open, the one taken, what it lets you pick
+		"rolls": {}, "other_class": false, "join": "", "skill": "", "tool": "",  # another class: the row open, the one taken, what it lets you pick
+		"picks": {}, "read": {}, "rest": Build.rest(w.ch), "by_plan": false}  # the choices inside the level; the build's levels to come
+	if st_follows(w, ci):
+		w._by_plan()
 	w._fill_level()
+
+# The plan speaks when nobody asked for a class, or for the one it's at.
+static func st_follows(w, ci: int) -> bool:
+	return w.st.rest.size() > 0 and (ci < 0 or str(U.ag(w.ch, "classes")[ci].get("name", "")).to_lower() == str(w.st.rest[0]["class"]).to_lower())
 
 func _start(sheet) -> void:
 	s = sheet
@@ -53,7 +62,11 @@ func _start(sheet) -> void:
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	K.slim_scrollbar(sc, t)
-	sc.add_child(v)
+	var clear := MarginContainer.new()  # clear of the scrollbar's strip
+	clear.add_theme_constant_override("margin_right", int(8 * K.S))
+	clear.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clear.add_child(v)
+	sc.add_child(clear)
 	_sc = sc
 	holder = sheet._sheet(sc)  # the dim, with the card in it
 	holder.set_meta("w", self)  # keeps this alive while the window is open
@@ -184,6 +197,16 @@ func _fill_xp() -> void:
 				_fill_xp())]))
 	if str(st.why) != "":
 		v.add_child(_small(str(st.why), t.text))
+	if Build.can_follow(ch):
+		var rest := Build.rest(ch)
+		var b := U.dg(ch, "build")
+		var bl := K.P({"fill": Color(t.accent, 0.08), "radius": 12, "border": Color(t.accent, 0.35), "bw": 1.0}, K.HB(8, [K.expand(K.VB(0, [
+			K.L("Follow a build" if b.is_empty() else "Your build: " + Build.title(b), t.fb, 14.5, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+			_small("Plan the levels to come. The app keeps it with you." if b.is_empty() else ("Next: %s %d. %s" % [rest[0]["class"], int(rest[0].to), rest[0].line] if rest.size() else "Done: every level of it is yours."))])),
+			K.center_v(K.icon("chevron", t.accent, 13))]), [12, 8, 12, 9])
+		bl.name = "BuildRow"
+		K.on_tap(bl, _open_plan)
+		v.add_child(bl)
 	if lv < 20 and (st.mode == "milestone" or Rewards.level_for(int(st.xp)) > lv):
 		v.add_child(_gold("Level up to %d  ›" % (lv + 1), func():
 			_keep()
@@ -241,7 +264,9 @@ func _fill_level() -> void:
 	var p := LevelUp.plan(_who(), _ci())
 	var to_total := Rewards.level_of(ch) + 1
 	v.add_child(K.L("Level %d!" % to_total, t.fh, 26, t.accent))
-	if to_total <= 20:
+	if to_total <= 20 and st.rest.size():
+		_plan_part()
+	if to_total <= 20 and not st.by_plan:
 		_class_part()
 	if st.other_class and str(st.join) == "":
 		_go = s._button("Level up", t.roll_btn, t.accent, func(): pass)
@@ -264,9 +289,12 @@ func _fill_level() -> void:
 	_sub_part(p)
 	if str(p.asi) != "":
 		_asi_part(p)
+	for a in _asks(p):
+		_ask_part(a)
 	_new_part(p)
 	_wizard_part(p)
 	_auto_part(p)
+	_coming_part(to_total)
 	_ddb_note()
 	var adding := _ticked().size()
 	_go = s._button("Level up" if adding == 0 else "Level up, add %d" % adding, t.roll_btn, t.accent, func():
@@ -321,14 +349,16 @@ func _class_part() -> void:
 			why = o.why
 	v.add_child(s._chip_flow(more))
 	if why.size():
-		var w := _small("The rules don't allow this one yet: %s. Take it only if your DM says so." % "; ".join(why), t.danger)
-		w.name = "JoinWarning"
-		v.add_child(w)
+		_not_allowed(why)
 	elif str(st.join) == "":
 		v.add_child(_small("Your new level goes to this class, and the ones you have stay as they are. The rules ask for 13 in the main scores of every class you have and the new one." if allowed > 0
 			else "The rules ask for 13 in the main scores of every class you have and the new one: your scores don't reach that for any yet."))
 
 func _switch(ci: int, other: bool, join: String) -> void:
+	_reset(ci, other, join)
+	_fill_level()
+
+func _reset(ci: int, other: bool, join: String) -> void:
 	st.ci = ci
 	st.other_class = other
 	st.join = join
@@ -337,9 +367,152 @@ func _switch(ci: int, other: bool, join: String) -> void:
 	st.sub = ""
 	st.skill = ""
 	st.tool = ""
+	st.sub_text = ""
+	st.other = ""
+	st.picks = {}
+	st.read = {}
+	st.by_plan = false
 	st.how = ""  # another class's hit die may be another size; one rolled is remembered by its size (_hp_part)
 	st.die = 0
-	_fill_level()
+
+func _not_allowed(why: Array) -> void:
+	var w := _small("The rules don't allow this one yet: %s. Take it only if your DM says so." % "; ".join(why), t.danger)
+	w.name = "JoinWarning"
+	v.add_child(w)
+
+# ---------- by the build (core/build_plan.gd; mockups/shots/app/creator-build-flow.jpg, 4) ----------
+
+# This level as the plan has it: its class, and what it picked for it, each still to change.
+func _by_plan() -> void:
+	var r: Dictionary = st.rest[0]
+	var step: Dictionary = r.step
+	var ci := Multi.names(ch).map(func(n): return n.to_lower()).find(str(r["class"]).to_lower())
+	_reset(maxi(0, ci), ci < 0, "" if ci >= 0 else str(r["class"]))
+	st.by_plan = true
+	st.picks = U.dg(step, "picks").duplicate(true)
+	st.skill = str(step.get("skill", ""))
+	st.tool = str(step.get("tool", ""))
+	var p := LevelUp.plan(_who(), _ci())
+	if not p.ok:
+		return
+	if str(step.sub) != "" and p.choose_sub.size():
+		var known: bool = p.choose_sub.any(func(o): return str(o.name) == str(step.sub))
+		st.sub = str(step.sub) if known else "other"
+		st.sub_text = "" if known else str(step.sub)
+	var feat := str(step.get("feat", ""))
+	if str(p.asi) != "" and (feat != "" or step.has("up")):
+		st.pick = "asi" if feat == "" else (feat if not _feat(p, feat).is_empty() else "other")
+		st.other = feat if st.pick == "other" else ""
+		var ab: Dictionary = Rules.compute(ch).abilities
+		for a in U.dg(step, "up"):
+			var n := mini(int(U.num(step.up[a])), (30 if p.asi == "boon" else 20) - int(ab[a].score))
+			if n > 0:
+				st.up[Rules.FULL[a]] = n
+
+func _plan_part() -> void:
+	var r: Dictionary = st.rest[0]
+	var said := func(more: String) -> String:
+		var bits := U.ag(ch, "classes").map(func(c): return "%s %d" % [c.name, int(U.num(c.level)) + (1 if str(c.name).to_lower() == more.to_lower() else 0)])
+		if more != "" and not Multi.names(ch).any(func(n): return n.to_lower() == more.to_lower()):
+			bits.append(more + " 1")
+		return " / ".join(bits)
+	v.add_child(_line("%s  →  %s" % [said.call(""), said.call(str(r["class"]))] if st.by_plan else said.call("")))
+	v.add_child(_head("YOUR BUILD SAYS"))
+	var others: Array = U.ag(ch, "classes").filter(func(c): return str(c.name).to_lower() != str(r["class"]).to_lower())
+	for x in [["PlanSays", "%s %d" % [r["class"], int(r.to)], str(r.line), st.by_plan, func():
+			_by_plan()
+			_fill_level()],
+			["PlanElse", "Something else", ("%s %d, or another class. " % [others[0].name, int(U.num(others[0].level)) + 1] if others.size() else "Another class. ") + "The plan waits where it is.", not st.by_plan, _switch.bind(0, false, "")]]:
+		var on: bool = x[3]
+		var card := K.P({"fill": Color(t.accent, 0.14) if on else t.card.fill, "radius": 13, "border": t.accent if on else Color(t.text2, 0.25), "bw": 1.5 if on else 1.0},
+			K.HB(10, [K.expand(K.VB(1, [K.L(x[1], t.fh, 17, t.accent if on else t.text), _small(x[2])])), K.center_v(K.icon("check", t.accent, 15) if on else K.gap(15, 15))]), [13, 9, 13, 10])
+		card.name = x[0]
+		K.on_tap(card, x[4])
+		v.add_child(card)
+	if st.by_plan and str(st.join) != "":
+		var why := Multi.why_not(Multi.scores_of(ch), Multi.names(ch), str(st.join))
+		if why.size():
+			_not_allowed(why)
+
+# The next few levels of it, and the whole of it.
+func _coming_part(to_total: int) -> void:
+	if st.rest.is_empty():
+		return
+	var next: Array = (st.rest.slice(1, 4) if st.by_plan else st.rest.slice(0, 3))
+	v.add_child(K.gap(2))
+	if next.size():
+		v.add_child(_head("COMING UP"))
+		for i in next.size():
+			v.add_child(K.HB(10, [K.L("Level %d: %s %d" % [to_total + 1 + i, next[i]["class"], int(next[i].to)], t.fb, 14, t.text), K.expand(K.L(str(next[i].line), t.fb, 12.5, t.text2, HORIZONTAL_ALIGNMENT_RIGHT, {"clip": true}))]))
+	var all := K.L("See the whole plan ›", t.fb, 14, t.accent)
+	all.name = "PlanAll"
+	K.on_tap(all, _open_plan)
+	v.add_child(K.HB(0, [all, K.expand(Control.new())]))
+
+# The plan's own page, over this window (ui/make_build.gd).
+func _open_plan() -> void:
+	var mq: Control = load("res://ui/make_quick.gd").new().setup_plan(t, ch)
+	mq.kept.connect(func(b: Dictionary):
+		if b.is_empty():
+			ch.erase("build")
+		else:
+			ch["build"] = b
+		_save()
+		mq.queue_free()
+		if st.has("xp"):
+			_fill_xp()
+			return
+		st.rest = Build.rest(ch)
+		if st.rest.size():
+			_by_plan()
+		else:
+			st.by_plan = false
+		_fill_level())
+	holder.get_parent().add_child(mq)
+
+# ---------- the choices inside the level ----------
+
+# core/maker.gd asks, for a character made here or a class taken here. D&D Beyond's come with a Refresh.
+func _asks(p: Dictionary) -> Array:
+	if not (ch.get("made") is Dictionary or p.joins or U.ag(ch, "classes")[int(st.ci)].get("joined", false)):
+		return []
+	var gained := {"mods": [{"type": "proficiency", "subType": str(st.skill)}] if p.joins and str(st.skill) != "" else []}
+	return Maker.asks(_who(), _ci(), int(p.to), "" if str(st.sub) in ["", "other"] else str(st.sub), gained)
+
+# One of them: the app's pick lit until the player taps another (as many as the rules give; the oldest lets
+# go), and the words of what's lit, or of the last one tapped.
+func _ask_part(a: Dictionary) -> void:
+	var ids: Array = a.from.map(func(e): return e.id)
+	var on: Array = U.ag(st.picks, a.key).filter(func(x): return x in ids).slice(0, int(a.n))
+	if not st.picks.has(a.key) or (st.by_plan and not st.read.has(a.key)):
+		for x in a.pick:
+			if on.size() < int(a.n) and not x in on:
+				on.append(x)
+	st.picks[a.key] = on
+	v.add_child(K.gap(2))
+	v.add_child(_head(str(a.title).to_upper() + ("" if int(a.n) == 1 else ": PICK %d" % int(a.n))))
+	var chips := []
+	for e in a.from:
+		var chip: Control = s._toggle(str(e.name), e.id in on, t.accent, func():
+			var now: Array = on.duplicate()
+			if e.id in now:
+				now.erase(e.id)
+			else:
+				now.append(e.id)
+				if now.size() > int(a.n):
+					now.pop_front()
+			st.picks[a.key] = now
+			st.read[a.key] = e.id
+			_refill())
+		chip.name = "Pick_" + str(e.id).replace(" ", "").replace("'", "")
+		chips.append(chip)
+	v.add_child(s._chip_flow(chips))
+	var read := str(st.read.get(a.key, on[0] if int(a.n) == 1 and on.size() else ""))
+	for e in a.from:
+		if e.id == read and str(e.text) != "":
+			v.add_child(_small("%s: %s" % [e.name, e.text], t.text))
+	if on.size() < int(a.n):
+		v.add_child(_small("%d more to pick: left like this, the app picks." % (int(a.n) - on.size())))
 
 # What a class that isn't your first trains you in (core/multiclass.gd gains), and the skill or the
 # instrument it lets you pick.
@@ -640,21 +813,24 @@ func _apply(p: Dictionary) -> void:
 		why = "Level %d: Epic Boon" % int(p.total_to)
 	var sub := str(st.sub_text).strip_edges() if st.sub == "other" else str(st.sub)
 	var fills := _ticked()
+	var learned := []
 	var rec := LevelUp.apply(ch, int(st.ci), {"die": int(st.die), "how": str(st.how), "text": str(st.text), "up": st.up.duplicate(), "feat": feat, "why": why, "sub": sub,
-		"join": str(st.join), "skill": str(st.skill), "tool": str(st.tool),
+		"join": str(st.join), "skill": str(st.skill), "tool": str(st.tool), "picks": st.picks.duplicate(true),
 		"fills": fills.map(func(x): return x.built)})
 	if not rec.is_empty():
 		_wizard_settle(fills, int(rec.to))
+		learned = Build.learn(ch, rec)
 		_save()
 	_close()
 	if rec.is_empty():
 		return
 	var name := str(U.dg(ch, "identity").get("name", ""))
-	s._toast("Level up", [["%s is level %d: %s %d" % [name, int(rec.total), str(rec["class"]), int(rec.to)], t.text], ["+%d hit points" % int(rec.hp_add), t.success]], str(int(rec.total)))
+	s._toast("Level up", [["%s is level %d: %s %d" % [name, int(rec.total), str(rec["class"]), int(rec.to)], t.text], ["+%d hit points" % int(rec.hp_add), t.success]]
+		+ ([["Your build's spells: " + ", ".join(learned), t.text]] if learned.size() else []), str(int(rec.total)))
 	# Enough XP for one more: the next one now.
 	if LevelUp.due(ch) > 0:
 		LevelUp.mark_asked(ch, LevelUp.due(ch))
-		var at := U.ag(ch, "classes").size() - 1 if str(st.join) != "" else int(st.ci)
+		var at := -1 if st.by_plan else (U.ag(ch, "classes").size() - 1 if str(st.join) != "" else int(st.ci))
 		(func(): open_level(s, at)).call_deferred()
 
 # ---------- from the wizard (the user's pick C, 2026-12-12) ----------
