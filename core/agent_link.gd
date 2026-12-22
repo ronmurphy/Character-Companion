@@ -45,6 +45,9 @@ static func why_not() -> String:
 
 # After the settings change: stop every running link, so the next question uses the new setup.
 static func reset_all(tree: SceneTree) -> void:
+	var h := tree.root.get_node_or_null("PageHelper")  # core/page_helper.gd: it closes its tab too
+	if h != null:
+		h.drop()
 	for n in tree.root.get_children():
 		if str(n.name).begins_with("AgentLink_") or str(n.name).begins_with("AgentApi_") or str(n.name).begins_with("AgentRelay_"):
 			n.stop()

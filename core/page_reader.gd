@@ -9,12 +9,16 @@ extends Node
 const Web := preload("res://core/web.gd")
 const WebGet := preload("res://core/web_get.gd")
 const AgentLink := preload("res://core/agent_link.gd")
+const Prefs := preload("res://core/agent_prefs.gd")
+const Helper := preload("res://core/page_helper.gd")
 
 const ID := "page-reader"
 const LONGEST_MS := 4 * 60 * 1000
 
 var _desk
 var _link: Node
+var _helper: Node  # the one agent on a computer that reads every page; none with an API key
+var _from := 0  # its messages before this question
 var _done: Callable
 var _until := 0
 
@@ -69,22 +73,36 @@ static func ask(parent: Node, brief: String, question: String, done: Callable) -
 
 func _start(brief: String, question: String, done: Callable) -> void:
 	_done = done
-	_forget()  # a chat an app that was closed left behind
-	_desk = load("res://core/agent_desk.gd").new()
-	_desk.ch = {"id": ID, "kind": "reader", "brief": brief, "identity": {"name": "Page reader"}, "meta": {"rules": "2014"}}
-	_link = AgentLink.for_desk(_desk, get_tree())
+	var ch := {"id": ID, "kind": "reader", "brief": brief, "identity": {"name": "Page reader"}, "meta": {"rules": "2014"}}
+	if str(Prefs.value("kind", "none")) in Helper.KINDS:
+		_helper = Helper.of(get_tree())
+		if _helper.take(ch, get_parent()):
+			_desk = _helper.desk
+			_link = _helper.link
+	else:
+		forget()  # a chat an app that was closed left behind
+		_desk = load("res://core/agent_desk.gd").new()
+		_desk.ch = ch
+		_link = AgentLink.for_desk(_desk, get_tree())
 	if _link == null:
+		_desk = {}
 		_end.call_deferred({"ok": false, "why": AgentLink.why_not()})
 		return
+	_from = _desk.messages.size()
 	_until = Time.get_ticks_msec() + LONGEST_MS
-	_desk.turn_ended.connect(func(): _over.call_deferred())
+	_desk.turn_ended.connect(_turn_over)
 	_link.prompt(question)
+
+func _turn_over() -> void:
+	_over.call_deferred()
 
 # A link that can't start says so in a note and never ends a turn.
 func _process(_d: float) -> void:
-	if _desk == null or not is_instance_valid(_link):
+	if _desk == null or _until == 0:
 		return
-	if str(_link.state) == "failed":
+	if not is_instance_valid(_link) or _link.is_queued_for_deletion():
+		_end({"ok": false, "why": "The wizard was stopped. Try again."})
+	elif str(_link.state) == "failed":
 		_over()
 	elif Time.get_ticks_msec() > _until:
 		_end({"ok": false, "why": "The wizard took too long. Try again."})
@@ -94,7 +112,7 @@ func _over() -> void:
 		return
 	var said := ""
 	var note := ""
-	for m in _desk.messages:
+	for m in _desk.messages.slice(_from):
 		if str(m.who) == "agent":
 			said += str(m.text) + "\n"
 		elif str(m.who) == "note":
@@ -108,8 +126,10 @@ func cancel() -> void:
 func _end(r: Dictionary) -> void:
 	if _desk == null:
 		return
+	if _desk is Object and _desk.turn_ended.is_connected(_turn_over):
+		_desk.turn_ended.disconnect(_turn_over)
 	_desk = null
-	_let_go()
+	_let_go(r.get("ok", false))
 	if _done.is_valid():
 		_done.call(r)
 	queue_free()
@@ -119,7 +139,16 @@ func _exit_tree() -> void:
 		_desk = null
 		_let_go()
 
-func _let_go() -> void:
+# well: it answered, so the helper can take the next page. Stopped, too slow or broken: a new one then.
+func _let_go(well := false) -> void:
+	if _helper != null:
+		if is_instance_valid(_helper) and _link != null and is_same(_helper.link, _link):
+			if well:
+				_helper.done()
+			else:
+				_helper.drop()
+		_link = null
+		return
 	if is_instance_valid(_link):
 		if _link.has_method("cancel"):
 			_link.cancel()
@@ -127,10 +156,10 @@ func _let_go() -> void:
 		_link.queue_free()
 		_link.name = "Done"  # the next one starts its own
 	_link = null
-	_forget()
+	forget()
 
 # Its chat is over: nothing of the page stays in the wizard's folder.
-static func _forget() -> void:
+static func forget() -> void:
 	var dir: String = load("res://core/agent_tools.gd").files_dir({"id": ID})
 	var d := DirAccess.open(dir)
 	if d != null:

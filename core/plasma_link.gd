@@ -59,6 +59,9 @@ var _proto := 0           # the computer's companion protocol (initialize's answ
 var _turn_running := false  # _plasmallm/turn started … ended, for this chat
 var _chat_tools := false  # this chat lists the app's tools (_plasmallm/state: its tab's apps)
 var _calls := {}  # tools/call held open (propose_change, web lookups), by the request's id: {wait?, until}
+var _tab := ""  # the tab this chat is in, on the computer
+var _own_tab := false  # …and it was opened for this link, so it may close it (leave)
+var _leaving := 0  # until when it waits for that (ticks)
 var _switches := {}  # model switch cards (protocol 30) seen before their end, by key: what we answered
 
 static func supported() -> bool:
@@ -161,6 +164,9 @@ func _open(url: String) -> void:
 		"_meta": {"plasmallm": {"protocol": PROTOCOL}}}, _on_initialized)
 
 func _on_initialized(_r: Dictionary, err) -> void:
+	if _leaving > 0:
+		_gone()
+		return
 	if err != null:
 		_fail("Plasma LLM didn't start the agent: " + str(err.get("message", err)))
 		return
@@ -185,8 +191,9 @@ func _new_chat() -> void:
 	var p := {"cwd": _cwd(), "mcpServers": _servers()}
 	# Protocol 32 (the user's choice, 2026-12-05): keep the device's own tab even while it's open
 	# on the laptop, and hand back 2 journal entries, as the app does on its other links.
-	# Older Plasma LLMs ignore both.
-	p["_meta"] = {"plasmallm": {"sameTab": true, "journalEntries": 0 if Tools.is_reader(desk.ch) else 2}}
+	# Older Plasma LLMs ignore both. Only once it has a tab: until then "the device's own tab" is the one in
+	# front on the laptop, and the first chat took the place of whatever the user had there (2026-12-22).
+	p["_meta"] = {"plasmallm": {"sameTab": _session != "", "journalEntries": 0 if Tools.is_reader(desk.ch) else 2}}
 	# Protocol 31: Plasma LLM makes the character's folder, so the chat opens there, not at home.
 	if _proto >= 31 and _home != "" and _cwd_now != char_dir():
 		var q := p.duplicate(true)
@@ -202,7 +209,15 @@ func _new_chat() -> void:
 	_request("session/new", p, _on_session)
 
 func _on_resumed(_r: Dictionary, err, saved: Dictionary) -> void:
+	var reader := Tools.is_reader(desk.ch)
+	if reader:
+		_own_tab = bool(saved.get("own", false))
 	if err == null:
+		_in_tab(_r)
+		if reader:  # core/page_helper.gd: the tab of last time, with an empty chat
+			_session = str(saved.session)
+			_new_chat()
+			return
 		_mem = saved.duplicate()  # what the chat has heard
 		_start_on_sonnet(str(saved.session), _r, false)
 		_use_chat(str(saved.session))
@@ -214,6 +229,7 @@ func _on_resumed(_r: Dictionary, err, saved: Dictionary) -> void:
 	var started := str(pl.get("sessionId", "")) if pl is Dictionary and code == -32603 else ""
 	_mem = {}
 	if started != "" and started != str(saved.session):
+		_in_tab({"_meta": {"plasmallm": pl}})
 		_use_chat(started)
 	else:
 		_new_chat()
@@ -221,6 +237,10 @@ func _on_resumed(_r: Dictionary, err, saved: Dictionary) -> void:
 func _on_session(r: Dictionary, err) -> void:
 	if err != null:
 		_fail("Plasma LLM couldn't open a chat: " + str(err.get("message", err)))
+		return
+	_in_tab(r)
+	if _leaving > 0:
+		_close_tab()
 		return
 	_mem = {}
 	var pm = r.get("_meta", {}).get("plasmallm", {}) if r.get("_meta") is Dictionary else {}
@@ -295,6 +315,8 @@ func _finish_turn() -> void:
 
 func _remember() -> void:
 	_mem.merge({"session": _session, "host": _host, "cwd": _cwd()}, true)
+	if Tools.is_reader(desk.ch):
+		_mem["own"] = _own_tab
 	Memory.set_chat(desk.ch, "relay", _mem)
 
 func prompt(text: String) -> void:
@@ -347,14 +369,53 @@ func fresh() -> void:
 	_asked = []
 	desk.context_used = 0
 	_mem = {}
-	Memory.set_chat(desk.ch, "relay", {})
+	if not Tools.is_reader(desk.ch):  # that one's tab is found again by it, if the connection goes now
+		Memory.set_chat(desk.ch, "relay", {})
 	if state != "ready" or _session == "":
 		return  # the next connection opens a new chat
 	state = "connecting"  # prompts wait in the queue
 	var t0 := Time.get_ticks_msec()
 	while _turn_running and Time.get_ticks_msec() - t0 < 15000:
 		await get_tree().process_frame
-	_new_chat()
+	if _leaving == 0 and _ws != null:
+		_new_chat()
+
+# Which tab the chat is in. The page reader's fresh chat went to another one (its own was busy, or another
+# device follows it): the one it left is closed.
+func _in_tab(r: Dictionary) -> void:
+	var pm = r.get("_meta", {}).get("plasmallm", {}) if r.get("_meta") is Dictionary else {}
+	var id := str(pm.get("tabId", "")) if pm is Dictionary else ""
+	if id == "":
+		return
+	if pm.get("newTab", false):
+		if _tab != "" and _tab != id and _own_tab and Tools.is_reader(desk.ch):
+			_request("_plasmallm/close_tab", {"tabId": _tab, "force": true}, func(_a: Dictionary, _e): pass)
+		_own_tab = true
+	_tab = id
+
+# A chat nobody goes on with (core/page_helper.gd): its tab on the computer is closed, and its agent with it,
+# then the connection. session/close would leave both there. Only a tab that was opened for it.
+func leave() -> void:
+	_queue.clear()
+	_leaving = Time.get_ticks_msec() + 20000
+	if state == "busy":
+		DisplayServer.screen_set_keep_on(false)
+	if _ws == null:
+		_gone()
+	elif _tab != "":
+		cancel()
+		_close_tab()
+	# else it's still being opened: closed once it's there
+
+func _close_tab() -> void:
+	if not _own_tab or _tab == "":
+		_gone()
+		return
+	_request("_plasmallm/close_tab", {"tabId": _tab, "force": true}, func(_r: Dictionary, _e): _gone())
+
+func _gone() -> void:
+	stop()
+	queue_free()
 
 func stop() -> void:
 	if _ws != null:
@@ -631,6 +692,9 @@ func _process(_d: float) -> void:
 	if state == "off" and _retry_at > 0 and Time.get_ticks_msec() >= _retry_at:
 		_retry_at = 0
 		start()
+	if _leaving > 0 and (_ws == null or Time.get_ticks_msec() > _leaving):
+		_gone()
+		return
 	if _ws == null:
 		return
 	_ws.poll()
