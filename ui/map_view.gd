@@ -2982,6 +2982,15 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 			_canvas.queue_redraw()
 			return
 		_opp_go_on()  # no answer in time: on it goes (and isn't stopped there again)
+	# A player's own token doesn't stop on someone's square (the rules; core/fight.gd in_the_way). The
+	# DM's drag may (a shove, a rider, two in a doorway), and is told.
+	var bench := _bench()
+	var toks := _tokens()
+	var on_it: Dictionary = Fight.in_the_way(range(toks.size()).filter(func(i): return not bench.has(i)).map(func(i): return toks[i]), tk, to)
+	if not on_it.is_empty() and tk.get("me", false) and not _dm_here():
+		map_note("%s there already: you can't stop on the same square." % (("%s is" % str(on_it.get("name", "Someone"))) if not fog_hides_id(str(on_it.get("id", ""))) else "Someone's"), Callable(), 3.0)
+		_canvas.queue_redraw()
+		return
 	# Leaving an enemy's reach: it stops on the last square in it, and they're asked (ui/opp_card.gd).
 	var opp := _opp_check(tk, was, to)
 	if not opp.is_empty():
@@ -3055,6 +3064,8 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 			return
 		monster_turn.moved = int(monster_turn.moved) + steps
 		trail_add(tk)
+	if not on_it.is_empty() and opp.is_empty():
+		map_note("%s and %s are on the same square." % [str(tk.get("name", "It")), str(on_it.get("name", "someone"))], Callable(), 3.0)
 	_changed()
 	_canvas.queue_redraw()
 	if not opp.is_empty() and Vector2i(int(tk.c), int(tk.r)) == to:

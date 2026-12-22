@@ -64,9 +64,10 @@ static func from_fight(f: Dictionary, log_: Array, tokens: Array, now: float) ->
 			continue
 		var tk: Dictionary = by_id.get(str(e.get("id", "")), {})
 		var st: Dictionary = Monsters.of(e)
-		var down := not tk.is_empty() and tk.has("hp") and int(tk.hp) <= 0
+		# Beaten: at 0 HP on the map, or it was when the DM took it off (core/fight.gd follow_tokens).
+		var down: bool = (tk.has("hp") and int(tk.hp) <= 0) if not tk.is_empty() else e.get("fell", false) == true
 		foes.append({"id": str(e.id), "name": str(e.get("name", "?")), "art": str(e.get("art", "")), "xp": int(st.get("xp", 0)),
-			"on": down, "dmg": {}, "enc": str(tk.get("enc", ""))})
+			"on": down, "dmg": {}, "enc": str(tk.get("enc", e.get("enc", "")))})
 	foes.sort_custom(func(a, b): return str(a.name).naturalnocasecmp_to(str(b.name)) < 0)  # Goblin 2 before Goblin 10
 	var start := float(f.get("at", 0.0))
 	var names := {}

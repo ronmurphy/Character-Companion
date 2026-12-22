@@ -824,7 +824,7 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "") -> Dict
 		elif n > 0:
 			log_put({"k": "hit", "from": why, "to": str(tk.get("name", "")), "art": str(tk.get("art", "")), "taken": was - int(tk.hp), "type": type, "hp": int(tk.hp), "hp_max": mx, "monster": monster, "at": now})
 		else:
-			log_put({"k": "fight", "text": "%s gets %d HP back (%s): HP %d/%d" % [str(tk.get("name", "")), int(tk.hp) - was, why, int(tk.hp), mx], "at": now})
+			log_put({"k": "fight", "text": "%s gets %d HP back (%s)" % [str(tk.get("name", "")), int(tk.hp) - was, why], "hp": int(tk.hp), "hp_max": mx, "at": now})
 		if was > 0 and int(tk.hp) == 0 and monster:
 			drop_aims(toks, tk)
 			log_put({"id": (log_id + ":down") if log_id != "" else "", "k": "down", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "undone": false, "at": now})
@@ -5271,6 +5271,17 @@ static func _free_square(rec: Dictionary) -> Vector2i:
 					return sq
 	return Vector2i.ZERO
 
+# Where a token may stop: at, or the free square nearest to it when someone stands there
+# (core/fight.gd in_the_way), or where it is with none near.
+func _clear_square(rec: Dictionary, tk: Dictionary, at: Vector2i) -> Vector2i:
+	var here: Array = rec.get("tokens", []).filter(func(x): return x is Dictionary and present(x))
+	if Fight.in_the_way(here, tk, at).is_empty():
+		return at
+	var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+	var was := Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0)))
+	var q = Fight.free_near(here, tk, at, was, int(g.get("across", 0)), int(g.get("down", 0)), Walls.of(rec))
+	return q if q != null else was
+
 func _add_guest_token(id: int, p: Dictionary) -> void:
 	var rec := host_rec()
 	if rec.is_empty() or p.get("as_dm", false):
@@ -5285,6 +5296,13 @@ func _add_guest_token(id: int, p: Dictionary) -> void:
 					tk.name = str(p.char)
 				tk["frame"] = str(p.get("frame", ""))
 				_set_down(tk, str(p.get("ds", "")))
+				_saved()
+			# Someone stopped on its square while it was off the map ("Not here"): beside them.
+			var back := _clear_square(rec, tk, Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0))))
+			if back != Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0))):
+				tk.c = back.x
+				tk.r = back.y
+				MP.touch(rec)
 				_saved()
 			return
 	var cols: Array = load("res://ui/map_view.gd").COLORS
@@ -5493,8 +5511,10 @@ func _host_message(id: int, m: Dictionary) -> void:
 			var rec := host_rec()
 			for tk in rec.get("tokens", []):
 				if str(tk.get("owner", "")) == str(p.device):
-					tk.c = clampi(int(m.get("c", 0)), -2, 500)
-					tk.r = clampi(int(m.get("r", 0)), -2, 500)
+					# Two who moved there at the same moment: the second one beside it.
+					var at := _clear_square(rec, tk, Vector2i(clampi(int(m.get("c", 0)), -2, 500), clampi(int(m.get("r", 0)), -2, 500)))
+					tk.c = at.x
+					tk.r = at.y
 			MP.touch(rec)
 			_saved()
 			_send_tokens()

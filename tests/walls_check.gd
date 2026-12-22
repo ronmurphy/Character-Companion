@@ -548,11 +548,11 @@ func _run() -> void:
 	var me := {"id": "me", "name": "Gwark", "me": true, "c": 0, "r": 3}
 	mv.current().tokens.append(me)
 	mv.current()["walls"] = [Walls.make(Vector2i(2, 0), Vector2i(2, 10))]
-	mv._drop(me, Vector2i(4, 3))
+	mv._drop(me, Vector2i(4, 2))
 	eq("a player's walk through a wall: back where it was", [me.c, me.r], [0, 3])
 	mv.current()["walls"] = [Walls.make(Vector2i(2, 0), Vector2i(2, 5))]
-	mv._drop(me, Vector2i(4, 3))
-	eq("with a way round: it goes", [me.c, me.r], [4, 3])
+	mv._drop(me, Vector2i(4, 2))  # beside the goblin: its own square is taken (tests/game_night_check.gd)
+	eq("with a way round: it goes", [me.c, me.r], [4, 2])
 	vp.queue_free()
 	# The pictures, on the user's keep: the top room as a box with its door, a shape room, a tower.
 	var map := OS.get_environment("MAP")

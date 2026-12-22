@@ -171,7 +171,8 @@ static func _switch(t: Dictionary, on: bool) -> Control:
 
 # A line of the history in words: [title, the line under it, its colour]. The DM's wizard reads
 # the same words (core/agent_tools.gd dm_table_text).
-# dm: the DM's screen (a check's DC shows only there).
+# dm: the DM's screen (a check's DC shows only there, and a creature's hit points: the user on game
+# night, 2026-12-18, "these values should not be player visible").
 static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 	var title := ""
 	var sub := ""
@@ -205,7 +206,7 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 				col = t.text2  # no damage: grey, not red
 			if str(e.get("note", "")) != "":
 				sub += " (%s)" % e.note
-			if e.has("hp") and e.has("hp_max"):
+			if e.has("hp") and e.has("hp_max") and (dm or not _creature(e)):
 				sub += " · HP %d/%d" % [int(e.hp), int(e.hp_max)]
 			if not e.has("taken") and not e.get("miss", false):
 				sub += " · sent"
@@ -244,7 +245,8 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 					# Not connected (or not in the app): said out loud (the user, 2026-12-08).
 					sub += " · told out loud" + (" (away from the table)" if to != "someone else" else "")
 				elif e.has("hp") and e.has("hp_max"):
-					sub += " · HP %d/%d" % [int(e.hp), int(e.hp_max)]
+					if dm or not _creature(e):
+						sub += " · HP %d/%d" % [int(e.hp), int(e.hp_max)]
 				elif to != "" and to != who:
 					sub += " · sent"
 				if e.get("up", false):
@@ -264,6 +266,8 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 		"fight":
 			# The turn order's lines (core/table_net.gd _fight_log): "Round 2", "Sela: 2 attacks, moved 25 ft".
 			title = str(e.get("text", ""))
+			if dm and e.has("hp") and e.has("hp_max"):
+				title += ": HP %d/%d" % [int(e.hp), int(e.hp_max)]
 			sub = "the fight · undone by the DM" if e.get("undone", false) else "the fight"
 			col = t.text2
 		"later":
@@ -342,6 +346,13 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 		_:
 			title = str(e.get("k", ""))
 	return [title, sub, col]
+
+# Whether a hit or a heal was on one the DM runs (a monster, an NPC, a steed), not a player: a hit on
+# a player names their device (to_dev); a creature's heal, its token (tok).
+static func _creature(e: Dictionary) -> bool:
+	if e.has("tok") or e.get("monster", false):
+		return true
+	return str(e.get("k", "")) == "hit" and not e.get("own", false) and str(e.get("to_dev", "")) == ""
 
 # A spell's damage not rolled at the cast (k "later", or an area's later): when it comes, and that
 # its caster rolls it then and tells the DM.

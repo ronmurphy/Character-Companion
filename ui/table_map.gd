@@ -455,18 +455,12 @@ func _walk_ok(net, from: Vector2i, to: Vector2i, me: Dictionary) -> bool:
 	var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
 	return Walls.walk_steps(walls, from, to, int(g.get("across", 0)), int(g.get("down", 0)), _pic._span(me) if is_instance_valid(_pic) else 1) >= 0
 
-# On the map, and nobody else there (a big token covers its squares).
+# On the map, and nobody else there (core/fight.gd in_the_way: the same rule as the map's drag).
 func _can_stand(net, q: Vector2i, me: Dictionary) -> bool:
 	var g: Dictionary = net.host_rec().get("grid", {}) if net.host_rec().get("grid") is Dictionary else {}
 	if q.x < 0 or q.y < 0 or (int(g.get("across", 0)) > 0 and q.x >= int(g.across)) or (int(g.get("down", 0)) > 0 and q.y >= int(g.down)):
 		return false
-	for tk in net.table_tokens():
-		if not (tk is Dictionary) or is_same(tk, me) or not tk.has("c"):
-			continue
-		var n: int = _pic._span(tk) if is_instance_valid(_pic) else 1
-		if Rect2i(int(tk.c), int(tk.r), n, n).has_point(q):
-			return false
-	return true
+	return Fight.in_the_way(net.table_tokens(), me, q).is_empty()
 
 # The move, as the map sideways makes it: this device's map, the turn's feet, and the table told.
 func _move_to(net, me: Dictionary, at: Vector2i) -> void:

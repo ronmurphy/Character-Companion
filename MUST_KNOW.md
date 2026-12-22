@@ -161,6 +161,14 @@ using it. Reliability matters more than new features: a bad night can lose the t
   opportunity attack must be answered, so Back leaves it up.
 - **Real dice are always welcome.** Every roll a player makes can be typed in from their own dice
   (`ui/roll_pad.gd`) or rolled by the app. It's each player's setting.
+- **One creature a square** (SRD, both years; `core/fight.gd` `in_the_way`). A player's own token can't
+  stop where someone stands; two who move there at once, or one coming back from "Not here", are put
+  beside (`core/table_net.gd` `_clear_square`). Bodies, swarms, steeds and summoned weapons share. The
+  DM's drag may, and is told.
+- **An enemy's hit points are the DM's.** A player's History never says them (`ui/combat_log.gd`
+  `_creature`); a new line with "hp" in it must pass there, not write them in its text.
+- **A beaten enemy counts for the rewards even off the map:** its fall is kept on its turn-order entry
+  ("fell", `core/fight.gd` `follow_tokens`).
 - **Honest History.** Every roll at a table goes in History with its dice. The DM rolls monsters in
   secret on the DM's screen: only what the DM sends goes out.
 - **Each person's own layout.** Choices like the turn bar or list, or the docked or floating
@@ -623,7 +631,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 93 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 111 checks now (the `CMD[...]` lines of `tests/all.sh`).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about
   -19100 to -19900: 20,000 down, below the ports Linux lends to outgoing connections, which a
   browser once held). A test once joined the owner's live table, so never run a table check
@@ -635,7 +643,7 @@ art or code). They should replace the plain roll message while keeping the same 
   app by link or PDF, then take `<id>.dndv.json` from its characters folder: on Windows
   `%APPDATA%\Godot\app_userdata\Character Companion\characters\`, on Linux
   `~/.local/share/godot/app_userdata/Character Companion/characters/`) or D&D Beyond's JSON.
-  `tests/test_char.gd` reads either. With it, 84 of the 93 checks run. The other 9 test the
+  `tests/test_char.gd` reads either. With it, all but 9 of the checks run. The other 9 test the
   owner's character's own features and numbers, or D&D Beyond's PDFs, and say "skip" with the
   reason. Without any character, 69 run. (Counted from the `NEED` lists in `all.sh`.)
 - **What you need:** `godot` (4.8) on the PATH, and bash (Linux, macOS, or Git Bash or WSL on

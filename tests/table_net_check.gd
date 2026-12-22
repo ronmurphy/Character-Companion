@@ -62,6 +62,10 @@ func _run() -> void:
 			{"name": "Goblin", "color": "#3a8a3a", "c": 6, "r": 5}, {"name": "Old Snag", "color": "#c04040", "c": 5, "r": 5, "owner": "bbbb"}]}]
 		print("host: ", net.host(ch, func(): pass))
 		net.share(ch.maps[0])
+		for x in ch.maps[0].tokens:
+			if x.get("me", false):
+				x.c = 2  # off 5,4, where the guest goes: nobody stops on a taken square
+				x.r = 1
 		var t0 := Time.get_ticks_msec()
 		var guest_moved := false
 		var vanished := false
@@ -482,8 +486,8 @@ func _run() -> void:
 	ok("the DM's own map is kept as it was", gch.maps.any(func(r): return str(r.get("map", "")) == own_pic and not r.has("table")), gch.maps.size())
 	net.move_mine(net.shared_file, 4, 5)
 	ok("not DM any more", await _wait(func(): return not net.is_dm(), 8000), net.players())
-	net.move_mine(net.shared_file, 5, 4)
-	await _wait(func(): return gch.maps[0].tokens.any(func(x): return x.get("me", false) and int(x.c) == 5 and int(x.r) == 4), 8000)
+	net.move_mine(net.shared_file, 3, 1)  # the host's own token is on 5,4 of this map
+	await _wait(func(): return gch.maps[0].tokens.any(func(x): return x.get("me", false) and int(x.c) == 3 and int(x.r) == 1), 8000)
 	# Screen off: the app says "away" as it pauses; on waking, a fresh connection, straight in.
 	net._notification(NOTIFICATION_APPLICATION_PAUSED)
 	ok("asleep: the table shows me away", await _wait(func(): return net.players().any(func(x): return x.name == "Snag Bentnose" and x.get("away", false)), 8000), net.players())
@@ -491,7 +495,7 @@ func _run() -> void:
 	net._paused_at = Time.get_ticks_msec() - 60000  # an hour asleep, as far as it knows
 	net._notification(NOTIFICATION_APPLICATION_RESUMED)
 	ok("awake: back in, not away", await _wait(func(): return net.status.begins_with("At ") and net._retry.is_empty() and net.players().any(func(x): return x.name == "Snag Bentnose" and not x.get("away", false)), 10000), [net.status, net.players()])
-	ok("my token where it was", gch.maps[0].tokens.any(func(x): return x.get("me", false) and int(x.c) == 5 and int(x.r) == 4), gch.maps[0].tokens)
+	ok("my token where it was", gch.maps[0].tokens.any(func(x): return x.get("me", false) and int(x.c) == 3 and int(x.r) == 1), gch.maps[0].tokens)
 	net.move_mine(net.shared_file, 6, 0)  # the host: go silent now
 	ok("a silent host: a message says so", await _wait(func(): return net.alert.get("kind", "") == "lost", 20000), net.alert)
 	ok("a silent host comes back: back in by itself", await _wait(func(): return net.status.begins_with("At ") and net.alert.get("kind", "") == "back", 25000), [net.status, net.alert])

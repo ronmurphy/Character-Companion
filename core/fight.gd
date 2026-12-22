@@ -159,6 +159,13 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 			if str(e.name) != str(tk.get("name", e.name)):
 				e.name = str(tk.get("name", e.name))
 				changed = true
+			if str(e.get("dev", "")) == "":
+				# At 0 HP, and whose encounter: kept on its entry, for when its token goes (below).
+				if str(tk.id) in skip:
+					e["fell"] = true
+					e["enc"] = str(tk.get("enc", ""))
+				else:
+					e.erase("fell")
 			if rooms and str(e.get("dev", "")) != "":
 				if here:
 					e["inside"] = true
@@ -173,8 +180,10 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 		if not ids.has(str(e.id)):
 			# A player's token gone from the map (their phone silent too long: "Not here"): their entry
 			# is kept in f.went, so coming back brings their initiative back and the rewards still
-			# count them (Duet, 2026-12-17). A monster's just goes.
-			if str(e.get("dev", "")) != "":
+			# count them (Duet, 2026-12-17). A beaten monster's too: the DM clears the bodies off the map
+			# as they fall, and the rewards then had no XP or loot for them (game night 2026-12-18).
+			# A living one's just goes.
+			if str(e.get("dev", "")) != "" or e.get("fell", false):
 				if not (f.get("went") is Array):
 					f["went"] = []
 				f.went.append(e)
@@ -637,6 +646,50 @@ static func beside(goal: Rect2i, near: Vector2i, others: Array, cols: int, rows:
 				best_d = d
 				best = at
 	return best
+
+# Who already stands where a token would stop, or {}. The rules (SRD 5.1, Moving Around Other
+# Creatures; 5.2 the same): friend or enemy, "you can't willingly end your move in its space" (game
+# night 2026-12-18: two players on one square). toks: the map's, without the players not here.
+static func in_the_way(toks: Array, me: Dictionary, at: Vector2i) -> Dictionary:
+	if _shares(me):
+		return {}
+	var n := Monsters.squares(Monsters.token_size(me))
+	var mine := Rect2i(at, Vector2i(n, n))
+	for tk in toks:
+		if not (tk is Dictionary) or is_same(tk, me) or not tk.has("c") or _shares(tk):
+			continue
+		if str(tk.get("id", "")) != "" and str(tk.id) == str(me.get("id", "")):
+			continue
+		var k := Monsters.squares(Monsters.token_size(tk))
+		if mine.intersects(Rect2i(int(tk.c), int(tk.r), k, k)):
+			return tk
+	return {}
+
+# Those that share a square: a summoned weapon, a steed under its rider ("of"), a monster's body,
+# and a swarm ("can occupy another creature's space and vice versa").
+static func _shares(tk: Dictionary) -> bool:
+	var player: bool = tk.get("me", false) or str(tk.get("owner", "")) != ""
+	return tk.has("of") or (not player and tk.has("hp") and int(tk.hp) <= 0) or "swarm" in str(tk.get("art", "")).to_lower()
+
+# The free square nearest to at, the side they came from first (from), never past a wall: for two
+# who moved onto one square at the same moment. null when none is near.
+static func free_near(toks: Array, me: Dictionary, at: Vector2i, from: Vector2i, cols: int, rows: int, walls: Array):
+	var n := Monsters.squares(Monsters.token_size(me))
+	for ring in [1, 2, 3]:
+		var best = null
+		var best_d := 1 << 30
+		for y in range(-ring, ring + 1):
+			for x in range(-ring, ring + 1):
+				var q := at + Vector2i(x, y)
+				if maxi(absi(x), absi(y)) != ring or q.x < 0 or q.y < 0 or (cols > 0 and q.x + n > cols) or (rows > 0 and q.y + n > rows):
+					continue
+				var d := squares_between(q, from) * 100 + absi(q.x - from.x) + absi(q.y - from.y)
+				if d < best_d and in_the_way(toks, me, q).is_empty() and not Walls.blocks(walls, at, q, n):
+					best_d = d
+					best = q
+		if best != null:
+			return best
+	return null
 
 # Squares between two squares, as the user's table counts them: a diagonal step is one square.
 static func squares_between(a: Vector2i, b: Vector2i) -> int:
