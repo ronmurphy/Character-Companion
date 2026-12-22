@@ -68,6 +68,16 @@ static func for_character(c: Dictionary) -> RefCounted:
 # ---------- the chat ----------
 
 # short: a roll's folded line ("Stealth check: 21"); detail: an app line's folded text.
+# A roll the agent made: said as its 3D dice land on the player's sheet (ui/sheet.gd ask_rolled), or
+# now with no sheet to show them. rolled: core/play.gd take_dice's; d20: its roll_d20's.
+var roller := Callable()
+func say_roll(line: String, short: String, rolled: Array, d20: Dictionary, said: Dictionary) -> void:
+	var fn := func(): say("roll", line, [], short)
+	if roller.is_valid():
+		roller.call(rolled, d20, said, fn)
+	else:
+		fn.call()
+
 func say(who: String, text: String, sources := [], short := "", detail := "") -> Dictionary:
 	var m := {"who": who, "text": text, "at": now_at()}
 	if not sources.is_empty():

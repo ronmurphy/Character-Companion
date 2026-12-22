@@ -261,6 +261,70 @@ func _run() -> void:
 	await _land()
 	ok("…then it's drawn again with the answer", not state.has("rolling") and mv.drawn == 1, [state.keys(), mv.drawn])
 	_clear()
+	# ---- after the user's test, 2026-12-21: a heal's hit points moved before its dice landed; the HP
+	# pad, a level up and the agent rolled without dice ----
+	var b := _hero("b")
+	load("res://core/play.gd").damage(b, 20)
+	var sb = load("res://ui/sheet.gd").new().setup(b)
+	root.add_child(sb)
+	await _frames()
+	var shows := func() -> String: return str(sb.find_child("HpNumbers", true, false).get_child(1).get_child(0).text)
+	var was: String = shows.call()
+	sb._hp_pad_done({"mode": "heal", "n": 6, "type": "", "text": "1d8 (6)", "dice": [[8, 6]]})
+	await _frames(2)
+	var now := str(int(was) + 6)
+	ok("the HP pad's d8 rolls; healed at once, the card still says %s" % was, _trays().size() == 1 and _trays()[0].dice[0].kind == "d8" and int(load("res://core/engine.gd").compute(b).hitPoints.current) == int(now) and shows.call() == was and not _said("Healing"), [_trays().size(), was, shows.call()])
+	await _land()
+	ok("…it lands: %s, and the message" % now, shows.call() == now and _said("Healing") and sb.find_children("HpCard", "", true, false).size() == 1, [shows.call(), now])
+	_clear()
+	sb._hp_pad_done({"mode": "damage", "n": 3, "type": "", "text": ""})
+	await _frames(2)
+	ok("a number typed, no dice: the card at once", _trays().is_empty() and shows.call() == str(int(now) - 3), shows.call())
+	var pad = load("res://ui/hp_pad.gd")
+	var gave := []
+	pad.open(self, sb.t, b, func(r): gave.append(r))
+	var pd = root.find_children("*", "", true, false).filter(func(x): return x.get_script() == pad)[0]
+	pd.mode = "heal"
+	pd._typed = "2d4+1"
+	pd._apply()
+	ok("the pad says what each die showed", gave.size() == 1 and gave[0].dice.size() == 2 and gave[0].dice[0][0] == 4 and int(gave[0].dice[0][1]) + int(gave[0].dice[1][1]) + 1 == int(gave[0].n), gave)
+	# The agent's rolls: the chat's line as they land; with no sheet to show them, at once.
+	var desk = load("res://core/agent_desk.gd").new()
+	desk.ch = b
+	desk.roller = sb.ask_rolled
+	var said_it := func() -> int: return desk.messages.filter(func(m): return m.who == "roll").size()
+	load("res://core/agent_tools.gd").run(desk, "roll", {"expr": "2d6+1", "reason": "Luck"})
+	await _frames(1)
+	ok("the agent's 2d6: two dice, its line not in the chat yet", _trays().size() == 1 and _trays()[0].dice.size() == 2 and said_it.call() == 0, [_trays().size(), said_it.call()])
+	await _land()
+	ok("…then it is", said_it.call() == 1, said_it.call())
+	_clear()
+	load("res://core/agent_tools.gd").run(desk, "check", {"what": "Strength check"})
+	await _frames(1)
+	ok("the agent's check: a d20", _trays().size() == 1 and _trays()[0].dice[0].kind == "d20")
+	await _land()
+	_clear()
+	desk.roller = Callable()
+	load("res://core/agent_tools.gd").run(desk, "roll", {"expr": "1d6"})
+	ok("no sheet: said at once, no dice", said_it.call() == 3 and _trays().is_empty(), said_it.call())
+	# A level up's hit points: rolled once, shown as the die lands.
+	load("res://ui/level_up.gd").open_level(sb, 0)
+	await _frames()
+	var hr = root.find_child("HpRoll", true, false)
+	ok("the level up's Roll is there", hr != null)
+	if hr != null:
+		for i in 2:  # a double tap rolls once
+			for held in [true, false]:
+				var mb := InputEventMouseButton.new()
+				mb.button_index = MOUSE_BUTTON_LEFT
+				mb.pressed = held
+				hr.gui_input.emit(mb)
+		await _frames(2)
+		ok("one d10 in the air, the hit points not said yet", _trays().size() == 1 and _trays()[0].dice.size() == 1 and _trays()[0].dice[0].kind == "d10" and not _said("Rolled "), _trays().size())
+		var n: int = _trays()[0].dice[0].n if _trays().size() else 0
+		await _land()
+		ok("…it lands: Rolled %d on the d10" % n, _said("Rolled %d on the d10" % n))
+	_clear()
 	print("dice_hand_check: %d failed" % failed)
 	quit(1 if failed else 0)
 

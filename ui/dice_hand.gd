@@ -43,6 +43,14 @@ static func on() -> bool:
 static func tells() -> bool:
 	return pref("dice_tells", "on") != "off"
 
+# The dice made ready a moment after a sheet or the DM's map opens, so the first throw doesn't stop
+# to make them (ui/dice_tray.gd warm).
+static func ready_soon(on_node: Node, look: String) -> void:
+	if not on() or not on_node.is_inside_tree():
+		return
+	var tree := on_node.get_tree()
+	tree.create_timer(1.5).timeout.connect(func(): load("res://ui/dice_tray.gd").warm(tree, look))
+
 # Where this player's own dice land beside a map: "sheet" or "map" (a tablet's View menu).
 static func where() -> String:
 	return "map" if pref("dice_where", "sheet") == "map" else "sheet"

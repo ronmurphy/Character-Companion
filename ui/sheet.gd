@@ -100,6 +100,7 @@ func _ready() -> void:
 	add_to_group("cc_sheets")  # the DM's damage arrives through core/table_net.gd take_hit
 	Portraits.downloads(get_tree()).finished.connect(_portrait_came)
 	rebuild()
+	DiceHand.ready_soon(self, DiceLooks.id_for(ch, str(t.id)))
 	# Asked once: just imported without one (askPicture), or a character from before the question
 	# was there, on its first open since (the review, 2026-12-09). Only the app's sheets (storage).
 	# Not the table view's area sheet, which is always hidden now (#21): the panel's asks.
@@ -1233,7 +1234,7 @@ func _portrait_mode(mode: String, holder: Control) -> void:
 	_changed()
 
 func _choose_picture(holder) -> void:
-	if holder is Node and is_instance_valid(holder):
+	if is_instance_valid(holder) and holder is Node:
 		holder.queue_free()
 	var fd := FileDialog.new()
 	fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE
@@ -1262,7 +1263,7 @@ var _ddb_busy := false
 var _ddb_url := ""  # the picture on its way from D&D Beyond, or ""
 
 func _picture_from_ddb(holder) -> void:
-	if holder is Node and is_instance_valid(holder):
+	if is_instance_valid(holder) and holder is Node:
 		holder.queue_free()
 	if _ddb_busy:
 		_toast("Portrait", "Still getting the picture…", "")
@@ -1367,8 +1368,40 @@ func _page_sheet(page: VBoxContainer) -> void:
 		page.add_child(tr)
 	page.add_child(_attacks_card())
 
+# While your own dice roll, the card keeps the hit points it showed, so a heal isn't given away before
+# they land (the user's test, 2026-12-21); then this card alone is made again.
+var _hp_seen := {}  # {current, temp}: what it shows
+var _hp_waits := false
+
+func _hp_held(hp: Dictionary) -> Dictionary:
+	var now := {"current": int(hp.current), "temp": int(hp.temp)}
+	if (_hand.due.is_empty() and not _hand.rolling()) or _hp_seen.is_empty() or _hp_seen == now:
+		_hp_seen = now
+		return hp
+	if not _hp_waits:
+		_hp_waits = true
+		_hp_land.call_deferred()
+	return hp.merged(_hp_seen, true)
+
+func _hp_land() -> void:
+	_dice_go()
+	_hand.then(func():
+		_hp_waits = false
+		_hp_seen = {}
+		var old := find_child("HpCard", true, false) if is_inside_tree() else null
+		if old == null or old.is_queued_for_deletion():
+			return
+		var at := old.get_parent()
+		var i := old.get_index()
+		old.name = "HpCardWas"
+		at.remove_child(old)
+		old.queue_free()
+		var card := _hp_card()
+		at.add_child(card)
+		at.move_child(card, i))
+
 func _hp_card() -> Control:
-	var hp: Dictionary = s.hitPoints
+	var hp: Dictionary = _hp_held(s.hitPoints)
 	var hpnum := K.HB(4, [K.L(str(hp.current), t.fn, 40, t.text), K.center_v(K.L("/ %d" % hp.max, t.fn, 20, t.text2))])
 	if hp.temp > 0:
 		hpnum.add_child(K.center_v(K.P({"fill": Color(t.success, 0.18), "radius": 8}, K.L("+%d temp" % hp.temp, t.fb, 13, t.success), [8, 2, 8, 2])))
@@ -1399,7 +1432,9 @@ func _hp_card() -> Control:
 		inner = K.VB(8, [inner, _death_row(dstate)])  # its own line: a phone is too narrow beside the buttons
 		if dstate != "down":
 			inner.add_child(K.L(DeathSaves.after_text(dstate), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	return _hl(K.P(t.card, inner, [16, 12, 12, 12]), ["HP", "Temp HP"])
+	var card := _hl(K.P(t.card, inner, [16, 12, 12, 12]), ["HP", "Temp HP"])
+	card.name = "HpCard"
+	return card
 
 # Down at 0 HP (the user's pick, 2026-12-07, C): the death saves on the Hit Points card. A tap on
 # a circle fixes a mistake (it fills up to that one, or empties the last one); Roll rolls one.
@@ -1438,6 +1473,8 @@ func _hp_pad_done(r: Dictionary) -> void:
 	var n := int(r.get("n", 0))
 	var rolled := str(r.get("text", ""))
 	var lines := []
+	if (r.get("dice", []) as Array).size():
+		_show_dice(r.dice, {}, {"n": n, "what": {"heal": ": healing", "temp": ": temporary hit points"}.get(str(r.get("mode", "")), " damage")})
 	if rolled != "":
 		lines.append(["%s = %d" % [rolled, n], t.text2])
 	match str(r.get("mode", "")):
@@ -2881,6 +2918,15 @@ func _dice_go() -> void:
 		_hand.due.clear()
 		return
 	_hand.fly(get_tree(), ch, said)
+
+# Dice rolled somewhere else (the HP pad, a level up, the agent) fly over this sheet now: rolled is
+# core/play.gd take_dice's, d20 its roll_d20's.
+func _show_dice(rolled: Array, d20: Dictionary, said: Dictionary) -> void:
+	_hand.add_all(rolled)
+	if not d20.is_empty():
+		_hand.add_d20(d20)
+	_dice_said = said
+	_dice_go()
 
 func _dice_wait() -> void:
 	_dice_go()
@@ -6954,6 +7000,11 @@ func ask_max_h() -> float:
 func ask_close() -> void:
 	if is_instance_valid(_ask_dim):
 		_ask_dim.queue_free()
+
+# The agent rolled for the player (core/agent_tools.gd): its line in the chat comes as the dice land.
+func ask_rolled(rolled: Array, d20: Dictionary, said: Dictionary, then: Callable) -> void:
+	_show_dice(rolled, d20, said)
+	_hand.then(then)
 
 func ask_status_used() -> void:
 	_status_saved()

@@ -3386,7 +3386,11 @@ func _sync_targets_and_overlays(rec: Dictionary, toks: Array) -> void:
 		ruler_pair = [a_sq, b_sq]
 
 	var ap_sig = null
-	if mv.area_place != null and is_instance_valid(mv.area_place):
+	# A spell's area, or the DM's room picker (Fight!, an encounter: ui/enc_place.gd) in the same place.
+	var pick = _pick_look()
+	if pick != null:
+		ap_sig = pick
+	elif mv.area_place != null and is_instance_valid(mv.area_place):
 		ap_sig = [mv.area_place._area(), mv.area_place._far()]
 
 	var tsig := [arcs_data, ruler_pair, ap_sig]
@@ -3401,8 +3405,65 @@ func _sync_targets_and_overlays(rec: Dictionary, toks: Array) -> void:
 		_targets_root.add_child(_build_target_arc_3d(arc[0], arc[1], arc[2]))
 	if ruler_pair.size() == 2:
 		_targets_root.add_child(_build_ruler_3d(ruler_pair[0], ruler_pair[1]))
-	if mv.area_place != null and is_instance_valid(mv.area_place):
+	if pick != null:
+		_build_pick_3d(pick)
+	elif mv.area_place != null and is_instance_valid(mv.area_place):
 		_build_area_place_3d(rec, mv.area_place, bench)
+
+# What the room picker shows now (ui/enc_place.gd look_3d), or null when it isn't out.
+func _pick_look() -> Variant:
+	var ap = mv.area_place
+	return ap.look_3d() if ap != null and is_instance_valid(ap) and ap.has_method("look_3d") else null
+
+# The room picker on the floor: the chosen area filled, its outline and the other rooms' dashed. The
+# lines show through the walls that stand on them. The ticks are _draw_hud's.
+func _build_pick_3d(l: Dictionary) -> void:
+	for poly in l.fills:
+		var tris := Geometry2D.triangulate_polygon(poly)
+		if tris.is_empty():
+			continue
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in tris:
+			st.add_vertex(Vector3(poly[i].x, 0.028, poly[i].y))
+		_pick_mesh("PickFill", st, Color(mv.t.accent, 0.3), false)
+	for ln in l.lines:
+		var pts: PackedVector2Array = ln[0]
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var any := false
+		for k in pts.size():
+			var a := pts[k]
+			var b := pts[(k + 1) % pts.size()]
+			var far := a.distance_to(b)
+			if far < 0.01:
+				continue
+			any = true
+			var way := (b - a) / far
+			var side := way.orthogonal() * (0.03 if ln[2] else 0.05)
+			var dash := 0.3 if ln[2] else far
+			var at := 0.0
+			while at < far:
+				var p := a + way * at
+				var q := a + way * minf(far, at + dash)
+				for v in [p - side, p + side, q + side, p - side, q + side, q - side]:
+					st.add_vertex(Vector3(v.x, 0.034, v.y))
+				at += dash * 2.0
+		if any:
+			_pick_mesh("PickLine", st, ln[1], true)
+
+func _pick_mesh(nm: String, st: SurfaceTool, col: Color, through: bool) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.no_depth_test = through
+	mat.albedo_color = col
+	var mi := MeshInstance3D.new()
+	mi.name = nm
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	_targets_root.add_child(mi, true)
 
 func _sync_points_3d() -> void:
 	if not is_instance_valid(_points_root):
@@ -3653,7 +3714,7 @@ func _sync_bursts_and_swings(rec: Dictionary) -> void:
 		var life_b: float = float(b.get("life", SpellFx.LIFE))
 		var age := el - fly
 		if age > ((life_b + (0.1 if b.has("tok") else 0.8)) if has_fx else 1.3):
-			if b.get("rect") is ColorRect and is_instance_valid(b.rect):
+			if is_instance_valid(b.get("rect")) and b.get("rect") is ColorRect:
 				b.rect.queue_free()
 			continue
 		keep_bursts.append(b)
@@ -4262,6 +4323,18 @@ func _draw_hud() -> void:
 			_hud.draw_circle(bc, br, Color(0.08, 0.08, 0.11, 0.95))
 			_hud.draw_arc(bc, br, 0, TAU, 24, mv.t.accent if id == cur_id else Color(1, 1, 1, 0.75), 1.4 * K.S, true)
 			mv._text_mid(_hud, f_num, bc + Vector2(0, br * 0.44), str(place), br * 1.22, mv.t.accent if id == cur_id else Color.WHITE)
+
+	# The room picker's ticks: who's in the fight (ui/fight_pick.gd), beside the head as on the 2D map.
+	var pick = _pick_look()
+	for id in (pick.ticks if pick != null else []):
+		var i: int = mv._token_index(str(id))
+		if i < 0 or i == fps_hide or bench.has(i):
+			continue
+		var sp: int = mv._span(toks[i])
+		var mid := Vector2(float(toks[i].get("c", 0)), float(toks[i].get("r", 0))) + Vector2(sp, sp) * 0.5
+		var top := world_to_screen(Vector3(mid.x, (1.0 * sp) if token_style == "standees" else 0.2, mid.y))
+		var rad := clampf(sq_px * 0.17, 8.0 * K.S, 13.0 * K.S)
+		mv.area_place.draw_tick(_hud, top + Vector2(sq_px * 0.3, 0.0), rad)
 
 	# 3. Reach / Teleport / Monster speed counter pill.
 	var rlabel := str(_last_reach_info.get("label", ""))
@@ -5084,7 +5157,11 @@ func _pointer_up(p: Vector2) -> void:
 		return
 
 	if mv.area_place != null and is_instance_valid(mv.area_place):
-		if not _moved or mv.area_place._grab:
+		# The room picker: a tap on a standing figure is a tap on its token, not on the floor behind it.
+		var on := pick_token_at(p) if not _moved and _pick_look() != null else -1
+		if on >= 0:
+			mv.area_place.release(mv._token_pos(on, mv._tokens()[on], mv._bench()))
+		elif not _moved or mv.area_place._grab:
 			mv.area_place.release(mv._sq_px(screen_to_floor(p)))
 		mark_dirty()
 		return

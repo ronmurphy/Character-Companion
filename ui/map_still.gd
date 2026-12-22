@@ -372,8 +372,8 @@ func _draw_auras() -> void:
 				seen[key] = true
 				var sig := JSON.stringify(a)
 				var r = _aura_rects.get(key)
-				if not (r is ColorRect and is_instance_valid(r)) or str(r.get_meta("sig", "")) != sig:
-					if r is ColorRect and is_instance_valid(r):
+				if not (is_instance_valid(r) and r is ColorRect) or str(r.get_meta("sig", "")) != sig:
+					if is_instance_valid(r) and r is ColorRect:
 						r.queue_free()
 					r = ColorRect.new()
 					r.mouse_filter = Control.MOUSE_FILTER_IGNORE

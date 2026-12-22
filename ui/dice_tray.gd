@@ -27,6 +27,12 @@ const FADE := 0.35
 static var _env: Environment
 static var _blob: Texture2D
 static var _halo: Texture2D
+# Kept for good: when the last material of a kind goes, Godot drops its shader, and the next throw
+# made it again (Christmas, 2026-12-21: 80 ms at the start of every throw).
+static var _shade_mat: StandardMaterial3D
+static var _dull: StandardMaterial3D
+static var _add: CanvasItemMaterial
+static var _warm := false
 
 var dice: Array = []
 var hold := 1.3
@@ -40,6 +46,7 @@ var ppu := 40.0  # pixels to a die size (half its width)
 var _t := 0.0
 var _rest := 0.0  # when the last one lies still
 var _is_landed := false
+var _skipped := false
 var _pic: TextureRect
 var _vp: SubViewport
 var _cam: Camera3D
@@ -48,12 +55,14 @@ var _under: Control  # and round them, behind
 var _box := Rect2()  # the part of the window the dice are drawn in
 
 static func throw(tree: SceneTree, opts: Dictionary) -> CanvasLayer:
+	var t0 := Time.get_ticks_usec()
 	var tray = load("res://ui/dice_tray.gd").new()
 	tray._take(opts, tree.root.get_visible_rect().size)
 	if tray.dice.is_empty():
 		tray.free()
 		return null
 	tree.root.add_child(tray)
+	tray._made = Time.get_ticks_usec() - t0
 	return tray
 
 func _take(opts: Dictionary, win: Vector2) -> void:
@@ -176,9 +185,10 @@ func _lit(draw: Callable) -> Control:
 	var c := Control.new()
 	K.full(c)
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var add := CanvasItemMaterial.new()
-	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	c.material = add
+	if _add == null:
+		_add = CanvasItemMaterial.new()
+		_add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	c.material = _add
 	c.draw.connect(draw)
 	add_child(c)
 	return c
@@ -210,18 +220,72 @@ static func light(vp: SubViewport) -> void:
 
 # A soft dark spot on the table under a die: small and faint while it's high.
 func _shadow() -> MeshInstance3D:
-	if _blob == null:
+	if _shade_mat == null:
 		_blob = _round(Color(0, 0, 0, 0.55), Color(0, 0, 0, 0.34))
+		_shade_mat = StandardMaterial3D.new()
+		_shade_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_shade_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_shade_mat.albedo_texture = _blob
 	var q := PlaneMesh.new()
 	q.size = Vector2(2.8, 2.8)
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_texture = _blob
 	var mi := MeshInstance3D.new()
 	mi.mesh = q
-	mi.material_override = m
+	mi.material_override = _shade_mat.duplicate()  # its own: each die's is as dark as it's low
 	return mi
+
+# The first throw's work, done before anyone rolls: the shapes and their numbers, and each shader, on
+# a small picture nobody sees, one kind of die a picture. Once for the app's run.
+static func warm(tree: SceneTree, look: String) -> void:
+	if _warm or tree == null:
+		return
+	_warm = true
+	Throws.count("d20")
+	var box := CanvasLayer.new()
+	box.name = "DiceWarm"
+	box.layer = -120  # under everything
+	var vp := SubViewport.new()
+	vp.size = Vector2i(64, 64)
+	vp.transparent_bg = true
+	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_4X
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	box.add_child(vp)
+	light(vp)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = 4.0
+	cam.position = Vector3(0, 0, 10)
+	vp.add_child(cam)
+	var glow := ColorRect.new()
+	glow.size = Vector2.ONE
+	glow.color = Color(0, 0, 0, 1)
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(glow)
+	tree.root.add_child(box)
+	for kind in Shapes.KINDS:
+		var d := DiceMesh.die(kind, look)
+		vp.add_child(d)
+		if kind == Shapes.KINDS[0]:
+			var maker = load("res://ui/dice_tray.gd").new()
+			vp.add_child(maker._shadow())
+			var lit: Control = maker._lit(func(): pass)
+			glow.material = lit.material
+			maker.free()
+		else:
+			dull(d)
+		await tree.process_frame
+		await tree.process_frame
+	box.queue_free()
+
+# The die advantage or disadvantage doesn't keep goes dull.
+static func dull(die: Node3D) -> void:
+	if _dull == null:
+		_dull = StandardMaterial3D.new()
+		_dull.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_dull.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_dull.albedo_color = Color(0.13, 0.14, 0.16, 0.66)
+	for c in die.get_children():
+		c.material_overlay = _dull
 
 # A round picture fading out to its edge, by way of `half`.
 static func _round(middle: Color, half: Color) -> Texture2D:
@@ -256,11 +320,15 @@ func _tag() -> void:
 
 var _slowest := 0.0
 var _pictures := 0
+var _first := []  # how long the first few took, ms: making the dice shows there
+var _made := 0  # µs spent making them, before the first picture
 
 func _process(delta: float) -> void:
 	if not _is_landed:
 		_pictures += 1
 		_slowest = maxf(_slowest, delta if _pictures > 1 else 0.0)
+		if _pictures in [2, 3, 4]:
+			_first.append(int(delta * 1000))
 	# One slow picture (the first time dice show, an old phone) doesn't skip the throw.
 	_t += minf(delta, 0.05)
 	_show(_t)
@@ -301,12 +369,13 @@ func _land() -> void:
 	_is_landed = true
 	for d in dice:
 		if d.drop:
-			_dim(d)
+			dull(d.node)
 	if tag != "" and tag2 != "":
 		_tag()
 	# How smoothly they rolled, in the device log (debug builds on a phone or tablet), as CCSLOW's map draws.
 	if OS.is_debug_build() and OS.has_feature("mobile"):
-		print("CCDICE %d dice, %d pictures in %.2f s, slowest %d ms, %s" % [dice.size(), _pictures, _t, int(_slowest * 1000), _vp.size if _vp != null else Vector2i.ZERO])
+		print("CCDICE %d dice, made in %d ms, first pictures %s ms, slowest %d ms, %d pictures in %.2f s%s, %s" % [dice.size(), _made / 1000, _first, int(_slowest * 1000), _pictures, _t,
+			" (skipped)" if _skipped else "", _vp.size if _vp != null else Vector2i.ZERO])
 	if on_landed.is_valid():
 		on_landed.call()
 	landed.emit()
@@ -315,6 +384,7 @@ func _land() -> void:
 func _input(ev: InputEvent) -> void:
 	if skip and not _is_landed and _t > 0.12 and ((ev is InputEventScreenTouch or ev is InputEventMouseButton or ev is InputEventKey) and ev.is_pressed() and not ev.is_echo()):
 		_t = _rest
+		_skipped = true
 
 func _show(t: float) -> void:
 	for d in dice:
@@ -336,15 +406,6 @@ func _kept() -> Dictionary:
 		if not d.drop:
 			return d
 	return dice[0]
-
-# The die advantage or disadvantage doesn't keep goes dull.
-func _dim(d: Dictionary) -> void:
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0.13, 0.14, 0.16, 0.66)
-	for c in d.node.get_children():
-		c.material_overlay = m
 
 # A natural 1: it held on the 1 for a moment, then falls apart.
 func _crumble(d: Dictionary, s: float) -> void:

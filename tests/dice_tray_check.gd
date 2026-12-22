@@ -113,5 +113,21 @@ func _run() -> void:
 	_play(tr, tr._rest + 0.6 - tr._t)
 	ok("a 20 glows as it rolls, and not after", mid > 0.5 and tr._telling(tr.dice[0]) < 0.05, [mid, tr._telling(tr.dice[0])])
 	tr.free()
+	# ---- the first throw's work done ahead, once; what the throws share stays (Christmas, 2026-12-21:
+	# 80 ms at the start of every throw, its shaders made again each time) ----
+	Tray.warm(self, "theme:obsidian")
+	ok("warming up: a small picture under everything, no taps taken", root.get_node_or_null("DiceWarm") != null and root.get_node("DiceWarm").layer < 0)
+	for i in 20:
+		await process_frame
+	ok("…gone again in a moment", root.get_node_or_null("DiceWarm") == null)
+	ok("…every kind of die made: body, rims, numbers", Shapes.KINDS.all(func(k): return ["body " + k, "rims %s %s" % [k, 0.04], "nums %s %s" % [k, {}]].all(func(m): return DiceMesh._meshes.has(m))), DiceMesh._meshes.keys())
+	Tray.warm(self, "metal")
+	ok("only once", root.get_node_or_null("DiceWarm") == null)
+	var kept := [Tray._shade_mat, Tray._dull, Tray._add]
+	tr = _throw({"dice": [{"kind": "d20", "n": 4, "drop": true}, {"kind": "d20", "n": 9}]})
+	_play(tr, 2.8)
+	ok("the dull die, the glow and the shadow use the ones kept", tr.dice[0].node.get_child(0).material_overlay == kept[1] and tr._fx.material == kept[2] and not kept.has(null)
+		and tr.dice[0].shade.material_override != tr.dice[1].shade.material_override and tr.dice[0].shade.material_override.albedo_texture == kept[0].albedo_texture)
+	tr.free()
 	print("dice_tray_check: %d failed" % failed)
 	quit(1 if failed else 0)

@@ -543,6 +543,50 @@ func _run() -> void:
 	ap._finish({"cancel": true})
 	await frames(1)
 
+	# Fight!'s room picker on the 3D table (the laptop's log, 2026-12-21 20:01: "Nonexistent function
+	# '_far' in base 'Control (fight_pick.gd)'", three times: no room lit, no ticks, no aims drawn).
+	mv.set_view_mode("orbit")
+	await frames(3)
+	for i in rooms.size():
+		rec.rooms[i]["id"] = "room%d" % i
+	mv._fight_pick()
+	var fp = mv.area_place
+	await frames(3)
+	var on_floor := func(nm: String) -> int: return v3._targets_root.find_children(nm + "*", "", true, false).filter(func(x): return not x.is_queued_for_deletion()).size()
+	eq("Fight! in 3D: both rooms outlined, none lit yet", [fp != null and fp.has_method("look_3d"), on_floor.call("PickLine"), on_floor.call("PickFill")], [true, 2, 0])
+	_mouse_tap(v3, v3.world_to_screen(Vector3(3.5, 0.0, 3.5)))
+	await frames(3)
+	var ticked: Array = fp.picked.keys()
+	ticked.sort()
+	eq("a tap in the west room: it's lit, Eri and the goblin ticked", [str(fp.e.room), on_floor.call("PickFill"), ticked], ["room0", 1, ["g1", "p1"]])
+	var gob: int = mv._token_index("g1")
+	var head: Vector2 = v3.world_to_screen(Vector3(7.5, 0.55, 5.5))
+	if v3.pick_token_at(head) == gob:
+		_mouse_tap(v3, head)
+	await frames(2)
+	eq("a tap on the goblin's figure takes it out", fp.picked.keys(), ["p1"])
+	fp._whole_map()
+	await frames(2)
+	eq("Whole map, from its bar: no room lit, everyone ticked", [on_floor.call("PickFill"), fp.picked.size()], [0, 3])
+	fp._finish()
+	await frames(2)
+	eq("the picker gone: nothing of it left on the floor", [on_floor.call("PickLine"), on_floor.call("PickFill"), mv.area_place], [0, 0, null])
+	# The DM's card closed while a player's sheet changes (the laptop's log, 18:46: "Left operand of
+	# 'is' is a previously freed instance"): the card is on_floor again, no error.
+	mv._sel = gob
+	mv.card_state["g1"] = {"target": "", "target_dev": "dev-eri", "lines": [], "typing": -1}
+	var gone_l := Label.new()
+	mv.set_meta("target_label", gone_l)
+	gone_l.free()
+	mv._net_sheets_changed()
+	ok("a closed card's target line: the card is made again", not mv.has_meta("target_label") or is_instance_valid(mv.get_meta("target_label")))
+	mv._sel = -1
+	mv._show_token_bar()
+	for i in rooms.size():
+		rec.rooms[i].erase("id")
+	mv.set_view_mode("iso")
+	await frames(3)
+
 	# First person as the DM: a step into a wall stays put too (walking isn't placing), and so does
 	# the free camera when there's no token to look from.
 	mv.set_view_mode("fps")

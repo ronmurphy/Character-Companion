@@ -213,6 +213,14 @@ static func _outline(mrec: Dictionary, en: Dictionary) -> PackedVector2Array:
 	var y0 := float(b[1])
 	return PackedVector2Array([Vector2(x0, y0), Vector2(x0 + b[2], y0), Vector2(x0 + b[2], y0 + b[3]), Vector2(x0, y0 + b[3])])
 
+# What's filled inside that outline: a room less the rooms inside it, as the map tints them.
+static func _polys(mrec: Dictionary, en: Dictionary, pts: PackedVector2Array) -> Array:
+	var rooms: Array = Walls.rooms_of(mrec)
+	for ri in rooms.size():
+		if str(rooms[ri].get("id", "")) == str(en.get("room", "")):
+			return Walls.area_polys(rooms, ri)
+	return [pts] if pts.size() >= 3 else []
+
 static func _label(en: Dictionary) -> String:
 	return "%s · %d" % [str(en.name), MapPrep.count(en)]
 
@@ -249,12 +257,7 @@ static func _draw_area(map, c: Control, mrec: Dictionary, en: Dictionary, open: 
 	for p in pts:
 		scr.append(_to_screen(map, p))
 	if open:  # being set: filled (a room less the rooms inside it, as the map tints them), a solid line
-		var polys: Array = [pts]
-		var rooms: Array = Walls.rooms_of(mrec)
-		for ri in rooms.size():
-			if str(rooms[ri].get("id", "")) == str(en.get("room", "")):
-				polys = Walls.area_polys(rooms, ri)
-		for poly in polys:
+		for poly in _polys(mrec, en, pts):
 			var fill := PackedVector2Array()
 			for q in poly:
 				fill.append(_to_screen(map, q))
@@ -288,6 +291,14 @@ static func marker_at(map, p: Vector2) -> String:
 func draw_on(c: Control) -> void:
 	if is_same(mv.current(), rec):
 		_draw_area(mv, c, rec, e, true)
+
+# The same for the 3D views (ui/map_view_3d.gd _build_pick_3d), in squares: {fills: [corners], lines:
+# [[corners, colour, dashed]], ticks: [a token's id]}.
+func look_3d() -> Dictionary:
+	if not is_same(mv.current(), rec):
+		return {"fills": [], "lines": [], "ticks": []}
+	var pts := _outline(rec, e)
+	return {"fills": _polys(rec, e, pts), "lines": [[pts, mv.t.accent, false]] if pts.size() >= 3 else [], "ticks": []}
 
 # ---------- taps and drags: a room, or a box ----------
 
@@ -338,6 +349,7 @@ func _name_of(key: String) -> String:
 	return str(mv.monster_name(key))
 
 func _build_bar() -> void:
+	mv.mark_3d_dirty()  # what it shows changed (look_3d)
 	if is_instance_valid(_bar):
 		_bar.queue_free()
 	var cr := _cols_rows(rec)
@@ -537,6 +549,7 @@ func _finish() -> void:
 	if is_instance_valid(mv):
 		if mv.area_place == self:
 			mv.area_place = null
+		mv.mark_3d_dirty()
 		mv._canvas.queue_redraw()
 	queue_free()
 

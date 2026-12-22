@@ -92,6 +92,7 @@ func setup(character: Dictionary, theme: Dictionary) -> Control:
 func _ready() -> void:
 	add_to_group("cc_maps")  # ui/target_pick.gd finds the map on screen here
 	SpellFx.warm_up.call_deferred(self)  # the spell effects ready before the first one plays
+	DiceHand.ready_soon(self, "theme:obsidian")  # and the dice
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_canvas = Control.new()
@@ -1494,7 +1495,7 @@ func _jump_said(tk: Dictionary, was: Vector2i, to: Vector2i, what: String) -> vo
 		"c": was.x, "r": was.y, "c2": to.x, "r2": to.y, "at": Time.get_unix_time_from_system()})
 
 func _fx_rect(b: Dictionary) -> ColorRect:
-	if b.get("rect") is ColorRect and is_instance_valid(b.rect):
+	if is_instance_valid(b.get("rect")) and b.get("rect") is ColorRect:
 		return b.rect
 	if not is_instance_valid(_fx_layer):
 		_fx_layer = Control.new()
@@ -1527,7 +1528,7 @@ func _draw_fx_top() -> void:
 		var rt: float = td[2]
 		var a := 0.0
 		for b in _bursts:
-			if not (b.get("rect") is ColorRect and is_instance_valid(b.rect)) or not b.rect.visible:
+			if not (is_instance_valid(b.get("rect")) and b.get("rect") is ColorRect) or not b.rect.visible:
 				continue
 			var rr: Rect2 = Rect2(b.rect.position, b.rect.size)
 			if at.distance_to(rr.get_center()) > rr.size.x / 2.4 * 1.42 + rt:  # a cube's corners too
@@ -1564,8 +1565,8 @@ func _draw_auras() -> void:
 			seen[key] = true
 			var sig := JSON.stringify(a)
 			var r = _aura_rects.get(key)
-			if not (r is ColorRect and is_instance_valid(r)) or str(r.get_meta("sig", "")) != sig:
-				if r is ColorRect and is_instance_valid(r):
+			if not (is_instance_valid(r) and r is ColorRect) or str(r.get_meta("sig", "")) != sig:
+				if is_instance_valid(r) and r is ColorRect:
 					r.queue_free()
 				r = ColorRect.new()
 				r.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1637,7 +1638,7 @@ func _draw_bursts(c: Control) -> void:
 		var has_fx: bool = b.get("has", false)
 		var age := el - fly
 		if age > (float(b.get("life", SpellFx.LIFE)) + (0.1 if b.has("tok") else 0.8) if has_fx else 1.3):
-			if b.get("rect") is ColorRect and is_instance_valid(b.rect):
+			if is_instance_valid(b.get("rect")) and b.get("rect") is ColorRect:
 				b.rect.queue_free()
 			continue
 		keep.append(b)
@@ -6671,7 +6672,7 @@ func _net_sheets_changed() -> void:
 	# Only the target line's text changes (HP after a hit): the card stays as it is, a roll
 	# being typed included.
 	var tl = get_meta("target_label") if has_meta("target_label") else null
-	if tl is Label and is_instance_valid(tl) and tl.has_meta("redo"):
+	if is_instance_valid(tl) and tl is Label and tl.has_meta("redo"):
 		tl.text = str((tl.get_meta("redo") as Callable).call())
 	elif int(st.get("typing", -1)) < 0:
 		_show_token_bar()

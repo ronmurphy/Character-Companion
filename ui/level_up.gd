@@ -287,16 +287,14 @@ func _hp_part(p: Dictionary) -> void:
 	var locked: bool = str(st.how) in ["roll", "own"]
 	if not locked:
 		var roll: Control = s._toggle("Roll", false, t.accent, func():
-			var r: Dictionary = Play.roll("1d%d" % die)
-			_set_hp("roll", clampi(int(r.get("total", 1)), 1, die), "Rolled %d on the d%d" % [int(r.get("total", 1)), die]))
+			_roll_hp(die))
 		var own: Control = s._toggle("I rolled", false, t.accent, func():
 			var con: int = int(Rules.compute(ch).abilities.con.mod)
 			var r: Dictionary = await RollPad.ask(s.get_tree(), t, "Hit points · %s %d" % [p["class"], int(p.to)], "1d%d" % die, con)
 			if r.has("n"):
 				_set_hp("own", clampi(int(r.n), 1, die), "Your d%d showed %d" % [die, clampi(int(r.n), 1, die)])
 			elif r.get("app", false):
-				var a: Dictionary = Play.roll("1d%d" % die)
-				_set_hp("roll", clampi(int(a.get("total", 1)), 1, die), "Rolled %d on the d%d" % [int(a.get("total", 1)), die]))
+				_roll_hp(die))
 		var avg: Control = s._toggle("Average (%d)" % LevelUp.average(die), st.how == "avg", t.accent, func(): _set_hp("avg", LevelUp.average(die), "The average, %d" % LevelUp.average(die)))
 		var mx: Control = s._toggle("Max (%d)" % die, st.how == "max", t.accent, func(): _set_hp("max", die, "The most, %d" % die))
 		roll.name = "HpRoll"
@@ -314,7 +312,21 @@ func _hp_part(p: Dictionary) -> void:
 		var con: int = int(Rules.compute(ch).abilities.con.mod)
 		v.add_child(_small("The d%d's %d, %s CON%s." % [die, int(st.die), U.signed(con), " and what adds per level" if int(hp[2]) != int(st.die) + con else ""]))
 
+# The app's die, once: it counts as it's rolled, and shows when it lands.
+func _roll_hp(die: int) -> void:
+	if str(st.how) in ["roll", "own"]:
+		return
+	Play.take_dice()
+	var n := clampi(int(Play.roll("1d%d" % die).get("total", 1)), 1, die)
+	st.how = "roll"
+	st.die = n
+	st.text = "Rolled %d on the d%d" % [n, die]
+	s._show_dice(Play.take_dice(), {}, {"n": n, "what": ": hit points"})
+	s._hand.then(_fill_level)
+
 func _set_hp(how: String, die: int, text: String) -> void:
+	if str(st.how) == "roll":
+		return  # rolled, the die still on its way
 	st.how = how
 	st.die = die
 	st.text = text

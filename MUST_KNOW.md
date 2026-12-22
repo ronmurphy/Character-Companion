@@ -410,6 +410,12 @@ Don't roll a d20 for a player anywhere else.
 - The others at the table get the throw as a `dice` message (`core/table_net.gd show_dice`): to look
   at only. A monster's dice stay on the DM's screen: `ui/dm_card.gd` never sends them.
 - A new kind of roll needs those two lines, `add` and `then`, or it shows no dice.
+- The HP card keeps its old number while the sheet's dice roll (`_hp_held`), so a heal isn't given away.
+- Rolled outside the sheet: `sheet._show_dice(Play.take_dice(), d20, said)` (the HP pad, a level up);
+  the agent's rolls go through `desk.say_roll`.
+- Monsters' saves on the DM's cards have no 3D dice: the damage would have to wait for them.
+- Keep the tray's materials static (`ui/dice_tray.gd`): Godot drops a shader with its last material,
+  and the next throw stops to make it again. `warm` makes it all ready after the sheet or map opens.
 
 **A player's attack** (`rail_attack`, `ui/sheet.gd`):
 

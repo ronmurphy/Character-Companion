@@ -154,27 +154,50 @@ func draw_on(c: Control) -> void:
 		for k in pts.size():
 			c.draw_dashed_line(_to_screen(mv, pts[k]), _to_screen(mv, pts[(k + 1) % pts.size()]), Color(t.text, 0.55), 2.0 * K.S, 8 * K.S)
 	_draw_area(mv, c, rec, e, true, false)
-	var sv := saved()
-	if not sv.is_empty():
-		var a: Dictionary = sv.fight.get("area", {}) if sv.fight.get("area") is Dictionary else {}
-		var pts := _outline(rec, {"room": str(a.get("room", "")), "box": a.get("box", []) if a.get("box") is Array else []})
-		if pts.size() >= 3:
-			var col := Color(t.get("danger", Color(0.88, 0.4, 0.38)), 0.9)
-			for k in pts.size():
-				c.draw_line(_to_screen(mv, pts[k]), _to_screen(mv, pts[(k + 1) % pts.size()]), col, 3.0 * K.S, true)
+	var kept := _saved_pts()
+	for k in kept.size():
+		c.draw_line(_to_screen(mv, kept[k]), _to_screen(mv, kept[(k + 1) % kept.size()]), _saved_col(), 3.0 * K.S, true)
 	var bench: Dictionary = mv._bench()
 	var toks: Array = mv._tokens()
 	var sq: float = mv._grid()[1].x * mv._scale
-	var gold: Color = t.accent
 	for i in toks.size():
 		if bench.has(i) or not picked.has(str(toks[i].get("id", ""))):
 			continue
 		var at: Vector2 = mv._token_pos(i, toks[i], bench)
 		var r: float = mv._token_r(toks[i], sq)
 		var rad := maxf(8.0 * K.S, r * 0.32)
-		var mid := at + Vector2(r * 0.72, -r * 0.72)
-		c.draw_circle(mid, rad, gold)
-		c.draw_polyline(PackedVector2Array([mid + Vector2(-0.5, 0.0) * rad, mid + Vector2(-0.12, 0.4) * rad, mid + Vector2(0.55, -0.42) * rad]), t.bg.fill2, maxf(2.0, rad * 0.3), true)
+		draw_tick(c, at + Vector2(r * 0.72, -r * 0.72), rad)
+
+func draw_tick(c: Control, mid: Vector2, rad: float) -> void:
+	c.draw_circle(mid, rad, t.accent)
+	c.draw_polyline(PackedVector2Array([mid + Vector2(-0.5, 0.0) * rad, mid + Vector2(-0.12, 0.4) * rad, mid + Vector2(0.55, -0.42) * rad]), t.bg.fill2, maxf(2.0, rad * 0.3), true)
+
+# The room of the fight saved on this map: its corners, or [].
+func _saved_pts() -> PackedVector2Array:
+	var sv := saved()
+	if sv.is_empty():
+		return PackedVector2Array()
+	var a: Dictionary = sv.fight.get("area", {}) if sv.fight.get("area") is Dictionary else {}
+	var pts := _outline(rec, {"room": str(a.get("room", "")), "box": a.get("box", []) if a.get("box") is Array else []})
+	return pts if pts.size() >= 3 else PackedVector2Array()
+
+func _saved_col() -> Color:
+	return Color(t.get("danger", Color(0.88, 0.4, 0.38)), 0.9)
+
+func look_3d() -> Dictionary:
+	var l := super.look_3d()
+	if not is_same(mv.current(), rec):
+		return l
+	var rooms := []
+	for rm in Walls.rooms_of(rec):
+		if str(rm.get("id", "")) != str(e.room):
+			rooms.append([Walls.pts_of(rm), Color(t.text, 0.55), true])
+	l.lines = rooms + l.lines
+	var kept := _saved_pts()
+	if kept.size():
+		l.lines.append([kept, _saved_col(), false])
+	l.ticks = picked.keys()
+	return l
 
 # ---------- the bar ----------
 
@@ -199,6 +222,7 @@ func _who_line() -> String:
 	return ", ".join(parts)
 
 func _build_bar() -> void:
+	mv.mark_3d_dirty()  # what it shows changed (look_3d)
 	if _area_key() != _area_was:
 		# A room tapped or a box dragged: who's in it, ticked (and only them).
 		_area_was = _area_key()

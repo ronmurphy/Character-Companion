@@ -2,7 +2,7 @@
 # hit points opens a number pad with Damage, Heal and Temp HP. Type a number, or dice ("4d6",
 # the d key) that the app rolls. Damage has a type: resistances and the like count as for the DM's
 # hits (Play.after_defenses). The sheet applies what comes back (ui/sheet.gd _hp_pad_done):
-#   HpPad.open(tree, theme, ch, func(r): ...)   r = {mode: damage|heal|temp, n, type, text}
+#   HpPad.open(tree, theme, ch, func(r): ...)   r = {mode: damage|heal|temp, n, type, text, dice}
 # n is the number typed or rolled (before resistances); text says the roll ("4d6 (3, 5, 2, 6)").
 extends Control
 
@@ -206,15 +206,18 @@ func _apply() -> void:
 		return
 	var n := int(_typed)
 	var text := ""
+	var dice := []
 	if _is_dice():
 		var expr := ("1" + _typed) if _typed.begins_with("d") else _typed
+		Play.take_dice()
 		var r: Dictionary = Play.roll(expr)
+		dice = Play.take_dice()
 		n = int(r.total)
 		text = str(r.text)
 	if mode == "temp" and not _is_dice() and n <= int(Rules.compute(ch).hitPoints.temp):
 		return
 	_sent = true
-	var r := {"mode": mode, "n": n, "type": type, "text": text}
+	var r := {"mode": mode, "n": n, "type": type, "text": text, "dice": dice}
 	close()
 	_cb.call(r)
 

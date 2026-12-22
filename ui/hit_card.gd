@@ -205,7 +205,11 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 	var gold := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": t.accent, "bw": 2.0, "shadow": true}, v, [14, 10, 14, 12])
 	for r in reacts:
 		var b := _button(t, str(r.name), str(r.cost), t.accent, func():
+			Play.take_dice()
 			var msg := Reactions.use(ch, r, h)
+			var hand = load("res://ui/dice_hand.gd").new()  # its dice (Hellish Rebuke's, Deflect Missiles')
+			hand.add_all(Play.take_dice())
+			hand.fly(tree, ch, {"n": int(msg.get("dmg", msg.get("roll", msg.get("back", 0)))), "what": ": " + str(r.name)})
 			var net = TableNet.running(tree)
 			if net != null:
 				net._saved()

@@ -83,7 +83,11 @@ func _ready() -> void:
 	d.changed.connect(queue_refresh)
 	d.applied.connect(_applied)
 	d.status_used.connect(_status_used)
+	if host != null and host.has_method("ask_rolled"):
+		d.roller = host.ask_rolled  # the agent's rolls in 3D dice, over the sheet
 	tree_exiting.connect(func():
+		if host != null and host.has_method("ask_rolled") and d.roller == host.ask_rolled:
+			d.roller = Callable()
 		for pair in [[d.changed, queue_refresh], [d.applied, _applied], [d.status_used, _status_used]]:
 			if pair[0].is_connected(pair[1]):
 				pair[0].disconnect(pair[1]))

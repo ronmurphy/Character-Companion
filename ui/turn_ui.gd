@@ -270,7 +270,7 @@ func _scroll_after(keep: int) -> void:
 		# Its name at the top, its row under it (the box alone hid whose it was).
 		_scrolled_turn = key
 		var row = _turn_box.get_meta("row", null)
-		_scroll.scroll_vertical = int((row as Control).position.y) if row is Control and is_instance_valid(row) else int(_turn_box.position.y)
+		_scroll.scroll_vertical = int((row as Control).position.y) if is_instance_valid(row) and row is Control else int(_turn_box.position.y)
 	elif res != null and res.get_meta("new", false):
 		_scroll.ensure_control_visible(res)
 

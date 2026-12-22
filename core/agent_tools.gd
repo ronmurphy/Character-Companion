@@ -172,9 +172,11 @@ static func run(desk, name: String, args: Dictionary) -> Dictionary:
 			var expr := str(args.get("expr", "")).strip_edges()
 			if not RegEx.create_from_string("^\\s*\\d*d\\d+(\\s*[+-]\\s*\\d+)?\\s*$").search(expr):
 				return text("Write the roll as NdM+K, e.g. 1d20+5 or 2d6.", true)
+			Play.take_dice()
 			var r: Dictionary = Play.roll(expr if expr.begins_with("d") == false else "1" + expr)
 			var why := str(args.get("reason", "")).strip_edges()
-			desk.say("roll", "%s%s = %d" % [(why + ": ") if why != "" else "", r.text, r.total], [], "%s%d" % [(why + ": ") if why != "" else expr + ": ", r.total])
+			desk.say_roll("%s%s = %d" % [(why + ": ") if why != "" else "", r.text, r.total], "%s%d" % [(why + ": ") if why != "" else expr + ": ", r.total],
+				Play.take_dice(), {}, {"n": int(r.total), "what": (": " + why) if why != "" else ""})
 			return text("%s = %d" % [r.text, r.total])
 		"srd_items":
 			var out := []
@@ -287,13 +289,14 @@ static func check(desk, what: String, mode: String, with_damage: bool) -> Dictio
 		# only (applied would rebuild the sheet and bring the chat back to the front).
 		desk.status_used.emit()
 	var short := "%s: %d%s" % [title, total, extra]
+	Play.take_dice()
 	if attack != null and with_damage:
 		var dm := RegEx.create_from_string("\\d+d\\d+(\\s*[+-]\\s*\\d+)?").search(str(attack.damage))
 		if dm:
 			var dr: Dictionary = Play.roll(dm.get_string(0))
 			line += " · damage %s = %d%s" % [dr.text, dr.total, (" (crit: roll the dice twice)" if d == 20 else "")]
 			short += " · damage %d" % dr.total
-	desk.say("roll", line, [], short)
+	desk.say_roll(line, short, Play.take_dice(), r, {"n": total, "what": ": " + title})
 	return text(line)
 
 # ---------- chat_search: the character's chat log (core/agent_desk.gd _log) ----------
