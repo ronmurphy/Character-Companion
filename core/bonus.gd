@@ -350,7 +350,7 @@ static func plain(html) -> String:
 	var t := str(html if html != null else "")
 	t = RegEx.create_from_string("(?i)<br\\s*/?>|</p>|</li>").sub(t, "\n", true)
 	t = RegEx.create_from_string("<[^>]+>").sub(t, "", true)
-	return t.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&#39;", "'").replace("&quot;", "\"").replace("&rsquo;", "'").strip_edges()
+	return t.replace("**", "").replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&#39;", "'").replace("&quot;", "\"").replace("&rsquo;", "'").strip_edges()
 
 # ---------- doing it ----------
 

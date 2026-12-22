@@ -643,6 +643,18 @@ static func _class_grown(ch: Dictionary, rec: Dictionary, cn: String, lv: int) -
 			var had: Array = ch.modifiers.filter(func(m): return m.type == "proficiency").map(func(m): return m.subType)
 			for s in _pick_skills(GOOD_SKILLS, 3, [], cl.skills.best, had):
 				_put(ch, rec, "modifiers", {"type": "proficiency", "subType": s}, "Bonus Proficiencies")
+	# The class's own always-prepared spells (a 2024 paladin's Divine Smite), some free once a long rest.
+	for r in U.ag(U.dg(data(y), "class_spells"), cn):
+		if int(r.level) == lv:
+			_sub_spell(ch, rec, str(r.name), cn, {"uses": {"max": int(r.free), "used": 0, "reset": "long"}} if int(r.free) > 0 else {})
+	# A warlock's Mystic Arcanum: one spell of level 6 at 11, 7 at 13, 8 at 15, 9 at 17, once a long rest
+	# with no slot, theirs to change on the Spells tab (as core/spell_list.gd adds one).
+	if cn == "Warlock" and lv in [11, 13, 15, 17]:
+		for n2 in cl.get("spells", []) + _class_list(y, cn, false):
+			if int(SrdSpells.find(str(n2), y).get("level", 0)) == 6 + (lv - 11) / 2:
+				_sub_spell(ch, rec, str(n2), cn, {"alwaysPrepared": false, "usesSlot": false, "uses": {"max": 1, "used": 0, "reset": "long"},
+					"added": {"how": "free", "on": Time.get_date_string_from_system()}})
+				break
 	# The subclass's always-prepared spells, all those up to this level the first time.
 	var ss: Dictionary = data(y).get("sub_spells", {}).get(sub, {})
 	for at in ss.get("at", {}):
@@ -651,7 +663,7 @@ static func _class_grown(ch: Dictionary, rec: Dictionary, cn: String, lv: int) -
 				_sub_spell(ch, rec, str(s), cn)
 	_casting(ch, lv)
 
-static func _sub_spell(ch: Dictionary, rec: Dictionary, name: String, cn: String) -> void:
+static func _sub_spell(ch: Dictionary, rec: Dictionary, name: String, cn: String, more := {}) -> void:
 	var e := SrdSpells.find(name, str(ch.meta.rules))
 	if e.is_empty():
 		return
@@ -659,6 +671,7 @@ static func _sub_spell(ch: Dictionary, rec: Dictionary, name: String, cn: String
 	x.erase("classes")
 	x.erase("edition")
 	x.merge({"source": cn, "ability": str(SpellList.ABILITY.get(cn, "wis")), "alwaysPrepared": true, "prepared": true, "usesSlot": int(e.get("level", 0)) > 0, "uses": null}, true)
+	x.merge(more, true)
 	_give_spell(ch, rec, x, cn)
 
 # A spell that's always ready from now on. One the class had picked already is that spell, made ready
@@ -718,8 +731,8 @@ static func _first_spells(ch: Dictionary) -> void:
 		LevelUp._set_slots(ch, s)
 	fill_spells(ch)
 
-# The class's open places filled from its list of good first spells, the highest level it can cast
-# first (the player's own picks before those). Places it can't fill stay open: the Spells tab says so.
+# The class's open places filled from its picks (data/srd_origins.json), the highest level it can cast
+# first (the player's own picks before those), then from its whole list.
 static func fill_spells(ch: Dictionary) -> void:
 	var y := str(ch.meta.rules)
 	for guard in 40:
@@ -734,7 +747,7 @@ static func fill_spells(ch: Dictionary) -> void:
 		var want := ""
 		var kind := "cantrips" if int(o[0].cantrips) > 0 else "spells"
 		var best := -1
-		for list in [U.ag(U.dg(ch, "made"), kind), cl.get(kind, [])]:
+		for list in [U.ag(U.dg(ch, "made"), kind), cl.get(kind, []), _class_list(y, cn, kind == "cantrips")]:
 			for n in list:
 				var e := SrdSpells.find(str(n), y)
 				var lv := int(e.get("level", 0))
@@ -748,16 +761,12 @@ static func fill_spells(ch: Dictionary) -> void:
 			if want != "":
 				break
 		if want == "" or not SpellList.add(ch, cn, want, "free", now).ok:
-			if kind == "cantrips" and int(o[0].spells) > 0 and want == "":
-				# No cantrip left to give: go on with the spells.
-				var held := int(o[0].spells)
-				_fill_kind(ch, cn, cl, held)
 			return
 
-static func _fill_kind(ch: Dictionary, cn: String, cl: Dictionary, n: int) -> void:
-	for s in cl.get("spells", []):
-		if n > 0 and SpellList.add(ch, cn, str(s), "free", Rules.compute(ch)).ok:
-			n -= 1
+# Every free spell on a class's list, by name: for the places its picks leave open.
+static func _class_list(y: String, cn: String, cantrips: bool) -> Array:
+	var book: Dictionary = SrdSpells.data().get(y, {})
+	return book.values().filter(func(e): return cn in e.get("classes", []) and (int(e.get("level", 0)) == 0) == cantrips).map(func(e): return str(e.name))
 
 # ---------- levels above the first ----------
 

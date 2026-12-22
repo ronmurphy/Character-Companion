@@ -418,8 +418,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 			bucket = "armor"
 		elif s.ends_with("weapons") or s in WEAPONS:
 			bucket = "weapons"
-		if not (U.title(s) in prof[bucket]):
-			prof[bucket].append(U.title(s))
+		var name: String = _tool_name(s) if bucket == "tools" else U.title(s)
+		if not (name in prof[bucket]):
+			prof[bucket].append(name)
 	for m in x.find("language"):
 		if not (U.title(m.subType) in prof.languages):
 			prof.languages.append(U.title(m.subType))
@@ -796,6 +797,16 @@ static func _list(x: Ctx, type: String) -> Array:
 		if not (t in out):
 			out.append(t)
 	return out
+
+# A tool's name from its slug, with the apostrophe the slug has lost: "calligraphers-supplies" →
+# "Calligrapher's Supplies", "thieves-tools" → "Thieves' Tools".
+static func _tool_name(slug: String) -> String:
+	var n := U.title(slug)
+	for end in [" Tools", " Supplies", " Utensils"]:
+		if n.ends_with("s" + end) and not n.contains("'"):
+			var who := n.trim_suffix(end)
+			return (who + "'" if who == "Thieves" else who.trim_suffix("s") + "'s") + end
+	return n
 
 static func _spell_dc(x: Ctx, ab: String) -> int:
 	var v := 8.0 + x.pb + x.am(ab)

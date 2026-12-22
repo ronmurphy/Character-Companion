@@ -3761,7 +3761,7 @@ static func plain(html) -> String:
 	var txt := str(html if html != null else "")
 	txt = RegEx.create_from_string("<br\\s*/?>|</p>|</li>").sub(txt, "\n", true)
 	txt = RegEx.create_from_string("<[^>]+>").sub(txt, "", true)
-	for pair in [["&nbsp;", " "], ["&amp;", "&"], ["&lt;", "<"], ["&gt;", ">"], ["&rsquo;", "’"], ["&ldquo;", "“"], ["&rdquo;", "”"], ["&mdash;", "—"], ["\r", ""]]:
+	for pair in [["&nbsp;", " "], ["&amp;", "&"], ["&lt;", "<"], ["&gt;", ">"], ["&rsquo;", "’"], ["&ldquo;", "“"], ["&rdquo;", "”"], ["&mdash;", "—"], ["\r", ""], ["**", ""]]:
 		txt = txt.replace(pair[0], pair[1])
 	return RegEx.create_from_string("\\n{3,}").sub(txt, "\n\n", true).strip_edges()
 

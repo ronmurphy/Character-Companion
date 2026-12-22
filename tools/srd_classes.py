@@ -6,6 +6,7 @@ CC-BY-4.0; the project MIT). Only the SRD: its one subclass per class, its feats
   for y in 2014 2024; do for f in Classes Levels Features Feats; do
     curl -sfL -o /tmp/srd/$y-$f.json https://raw.githubusercontent.com/5e-bits/5e-database/main/src/$y/en/5e-SRD-$f.json; done; done
   python3 -I app/tools/srd_classes.py /tmp/srd app/data/srd_classes.json
+  python3 -I app/tools/srd_classes.py --tidy app/data/srd_classes.json    only tidies the file's texts again
 Shape: {"2014"|"2024": {"classes": {"Warlock": {"die": 8, "caster": "full"|"half"|"pact"|"",
   "levels": [null, {prof, features: [{name, text}], slots: [9], cantrips, known|prepared,
   extra: {label: value}}, ...], "subclasses": {"Fiend": {"3": [{name, text}]}}}},
@@ -13,6 +14,27 @@ Shape: {"2014"|"2024": {"classes": {"Warlock": {"die": 8, "caster": "full"|"half
 import json, re, sys
 
 SRC, OUT = sys.argv[1], sys.argv[2]
+
+def tidy(x):
+    """The texts as the app shows them: no ** marks (it has no bold there), and the words the PDF's
+    lines broke in two whole again ("Blud- geoning")."""
+    if isinstance(x, dict):
+        return {k: tidy(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [tidy(v) for v in x]
+    if not isinstance(x, str):
+        return x
+    x = x.replace("**", "").replace("at a time- the", "at a time—the")
+    x = re.sub(r"\b(\d+(?:st|nd|rd|th)|two)- (level|handed)\b", r"\1-\2", x)
+    return re.sub(r"\b([A-Za-z]+)- ([a-z]+)\b", r"\1\2", x)
+
+def write(data):
+    with open(OUT, "w") as fh:
+        json.dump(data, fh, ensure_ascii=False, separators=(",", ":"))
+
+if SRC == "--tidy":
+    write(tidy(json.load(open(OUT))))
+    sys.exit()
 CASTER = {"bard": "full", "cleric": "full", "druid": "full", "sorcerer": "full", "wizard": "full",
           "paladin": "half", "ranger": "half", "warlock": "pact"}
 # What each class's own numbers are called, and how a value reads ("" leaves it out).
@@ -142,9 +164,8 @@ def build(y):
                           "min_level": int(lvl or 0), "prereq": prereq})
     return {"classes": out, "feats": feat_list}
 
-data = {"2014": build("2014"), "2024": build("2024")}
-with open(OUT, "w") as fh:
-    json.dump(data, fh, ensure_ascii=False, separators=(",", ":"))
+data = tidy({"2014": build("2014"), "2024": build("2024")})
+write(data)
 for y in data:
     cl = data[y]["classes"]
     gaps = [(n, i) for n, c in cl.items() for i in range(1, 21) if c["levels"][i] is None]

@@ -578,7 +578,7 @@ static func plain(html) -> String:
 	var t := str(html if html != null else "")
 	t = RegEx.create_from_string("(?i)<br\\s*/?>|</p>|</li>").sub(t, "\n", true)
 	t = RegEx.create_from_string("<[^>]+>").sub(t, "", true)
-	return t.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&#39;", "'").replace("&quot;", "\"").strip_edges()
+	return t.replace("**", "").replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&#39;", "'").replace("&quot;", "\"").strip_edges()
 
 static func details(ch: Dictionary, kind: String, name: String) -> String:
 	var key: String = {"spell": "spells", "feature": "features", "item": "items"}.get(kind, "")

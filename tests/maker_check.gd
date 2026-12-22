@@ -9,6 +9,7 @@ const LevelUp := preload("res://core/level_up.gd")
 const SpellList := preload("res://core/spell_list.gd")
 const Items := preload("res://core/srd_items.gd")
 const Bonus := preload("res://core/bonus.gd")
+const Play := preload("res://core/play.gd")
 
 var fails := 0
 
@@ -151,6 +152,55 @@ func _initialize() -> void:
 	ok("tiefling warlock: 6 spells known beside those two", SpellList.caster(ch, "Warlock").spells == [6, 6], SpellList.caster(ch, "Warlock").spells)
 	ch = Maker.make({"year": "2024", "class": "Cleric", "level": 3})
 	ok("2024 life cleric 3: Bless and Cure Wounds always ready, places filled again", ["Bless", "Cure Wounds"].all(func(sn): return ch.spells.any(func(x): return x.name == sn and x.alwaysPrepared)) and SpellList.open(ch, Rules.compute(ch)).is_empty(), SpellList.open(ch, Rules.compute(ch)))
+
+	# --- no spell place left open at any level (2026-12-22: the picks stopped at 3rd-level spells, so a
+	# 2014 cleric was a spell short from level 2 and a wizard 27 short at 20) ---
+	for y in ["2014", "2024"]:
+		for cn in Maker.classes(y):
+			for lv in range(1, 21):
+				var h := Maker.make({"year": y, "class": cn, "level": lv})
+				var left := SpellList.open(h, Rules.compute(h))
+				ok("%s %s %d: every spell place filled" % [y, cn, lv], left.is_empty(), left)
+				var once := {}
+				for x in h.spells:
+					ok("%s %s %d: %s once" % [y, cn, lv, x.name], not once.has(x.name))
+					once[x.name] = true
+	# A feat's Magic Missile isn't picked again: a Sage sorcerer still gets its 10 at level 6.
+	ch = Maker.make({"year": "2024", "class": "Sorcerer", "species": "Tiefling", "background": "Sage", "level": 6})
+	ok("2024 Sage sorcerer 6: 10 prepared", SpellList.caster(ch, "Sorcerer").spells == [10, 10], SpellList.caster(ch, "Sorcerer").spells)
+
+	# --- the spells a class gives by itself (SRD 5.2), always ready ---
+	for w in [["Paladin", 1, "Divine Smite", -1], ["Paladin", 2, "Divine Smite", 1], ["Paladin", 5, "Find Steed", 1], ["Ranger", 1, "Hunter's Mark", 0], ["Druid", 1, "Speak with Animals", 0],
+			["Warlock", 8, "Contact Other Plane", -1], ["Warlock", 9, "Contact Other Plane", 1], ["Bard", 20, "Power Word Heal", 0], ["Bard", 20, "Power Word Kill", 0]]:
+		var h := Maker.make({"year": "2024", "class": w[0], "level": w[1]})
+		var got: Array = h.spells.filter(func(x): return x.name == w[2] and x.alwaysPrepared)
+		var free := -1 if got.is_empty() else (int(got[0].uses.max) if got[0].uses is Dictionary else 0)
+		ok("2024 %s %d: %s, free casts %d (-1: hasn't got it)" % w.slice(0, 4), free == int(w[3]), free)
+		if free >= 0:
+			ok("2024 %s: %s takes a slot too" % [w[0], w[2]], got[0].usesSlot)
+	# A ranger's two free Hunter's Marks are the Favored Enemy counter's.
+	ch = Maker.make({"year": "2024", "class": "Ranger"})
+	for i in ch.spells.size():
+		if ch.spells[i].name == "Hunter's Mark":
+			Play.cast(ch, i)
+	ok("2024 ranger: Hunter's Mark spends Favored Enemy first, no slot", ch.resources.any(func(r): return r.name == "Favored Enemy" and int(r.used) == 1) and int(ch.spellSlots.standard[0].used) == 0, [ch.resources.map(func(r): return [r.name, r.used]), ch.spellSlots])
+	# Mystic Arcanum, both years: one of each level, once a long rest, no slot; − takes it back.
+	for y in ["2014", "2024"]:
+		ch = Maker.make({"year": y, "class": "Warlock", "level": 17})
+		var arc: Array = ch.spells.filter(func(x): return int(x.level) > 5)
+		ok(y + " warlock 17: four Mystic Arcanum spells, 6 to 9", arc.map(func(x): return int(x.level)) == [6, 7, 8, 9] and arc.all(func(x): return not x.usesSlot and int(x.uses.max) == 1), arc.map(func(x): return [x.name, x.level, x.usesSlot, x.uses]))
+		LevelUp.undo(ch, 0)
+		ok(y + " warlock back at 16: three", ch.spells.filter(func(x): return int(x.level) > 5).size() == 3)
+
+	# --- the words: no ** marks, no words the PDF broke in two, tools with their apostrophe ---
+	var raw := FileAccess.get_file_as_string("res://data/srd_classes.json") + FileAccess.get_file_as_string("res://data/srd_origins.json")
+	ok("no ** in the rules' texts", not raw.contains("**"))
+	var broken := RegEx.create_from_string("[a-z]- [a-z]+").search(raw)
+	ok("no word broken in two", broken == null, broken.get_string() if broken != null else "")
+	s = Rules.compute(Maker.make({"year": "2024", "class": "Sorcerer", "background": "Sage"}))
+	ok("Calligrapher's Supplies, with its apostrophe", s.proficiencies.tools == ["Calligrapher's Supplies"], s.proficiencies.tools)
+	s = Rules.compute(Maker.make({"year": "2024", "class": "Rogue"}))
+	ok("Thieves' Tools, with its apostrophe", "Thieves' Tools" in s.proficiencies.tools, s.proficiencies.tools)
 
 	# --- every class to 20 and back to 1 ---
 	for y in ["2014", "2024"]:

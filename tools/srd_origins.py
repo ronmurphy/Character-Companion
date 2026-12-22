@@ -410,24 +410,126 @@ C = {
 LIKES = {"Barbarian": ("Battle", 2), "Bard": ("Performing", 3), "Cleric": ("Gods", 2), "Druid": ("Nature", 3), "Fighter": ("Weapons", 1), "Monk": ("Unarmed combat", 3), "Paladin": ("Defense", 2),
          "Ranger": ("Survival", 2), "Rogue": ("Stealth", 1), "Sorcerer": ("Power", 3), "Warlock": ("Occult lore", 3), "Wizard": ("Spellbooks", 2)}
 
-# The first spells, best first: the ones SRD 5.2 recommends (both years, where the class has them), then
-# more of our own picks. The maker takes as many as the level allows, the highest spell levels first.
+# The spells the maker picks, best first: the ones SRD 5.2 recommends (both years, where the class has
+# them), then our own picks, up to 9th level. It takes as many as the level allows, the highest spell
+# levels first; what's still open after these comes from the class's whole list (core/maker.gd).
+# Each class: (cantrips, spells of level 1, 2, 3 …).
 SPELLS = {
-    "Bard": {"cantrips": ["Vicious Mockery", "Dancing Lights", "Minor Illusion", "Mage Hand"],
-             "spells": ["Healing Word", "Charm Person", "Dissonant Whispers", "Faerie Fire", "Thunderwave", "Color Spray", "Shatter", "Invisibility", "Hold Person", "Hypnotic Pattern", "Dispel Magic", "Suggestion", "Fear"]},
-    "Cleric": {"cantrips": ["Sacred Flame", "Guidance", "Thaumaturgy", "Light", "Spare the Dying"],
-               "spells": ["Cure Wounds", "Bless", "Guiding Bolt", "Shield of Faith", "Healing Word", "Sanctuary", "Spiritual Weapon", "Aid", "Lesser Restoration", "Hold Person", "Spirit Guardians", "Revivify", "Mass Healing Word", "Dispel Magic"]},
-    "Druid": {"cantrips": ["Produce Flame", "Druidcraft", "Shillelagh", "Guidance"],
-              "spells": ["Animal Friendship", "Cure Wounds", "Faerie Fire", "Thunderwave", "Speak with Animals", "Entangle", "Goodberry", "Healing Word", "Moonbeam", "Flaming Sphere", "Barkskin", "Pass without Trace", "Call Lightning", "Conjure Animals", "Dispel Magic"]},
-    "Paladin": {"cantrips": [], "spells": ["Searing Smite", "Heroism", "Cure Wounds", "Bless", "Shield of Faith", "Command", "Aid", "Lesser Restoration", "Find Steed", "Magic Weapon"]},
-    "Ranger": {"cantrips": [], "spells": ["Cure Wounds", "Ensnaring Strike", "Hunter's Mark", "Speak with Animals", "Animal Friendship", "Longstrider", "Goodberry", "Pass without Trace", "Spike Growth", "Lesser Restoration"]},
-    "Sorcerer": {"cantrips": ["Fire Bolt", "Sorcerous Burst", "Prestidigitation", "Light", "Shocking Grasp", "Ray of Frost", "Mage Hand"],
-                 "spells": ["Burning Hands", "Magic Missile", "Shield", "Detect Magic", "Mage Armor", "Scorching Ray", "Misty Step", "Mirror Image", "Fireball", "Haste", "Fly"]},
-    "Warlock": {"cantrips": ["Eldritch Blast", "Prestidigitation", "Mage Hand", "Chill Touch"],
-                "spells": ["Hex", "Hellish Rebuke", "Charm Person", "Misty Step", "Hold Person", "Darkness", "Invisibility", "Counterspell", "Hypnotic Pattern", "Fly"]},
-    "Wizard": {"cantrips": ["Fire Bolt", "Mage Hand", "Light", "Ray of Frost", "Prestidigitation"],
-               "spells": ["Magic Missile", "Mage Armor", "Shield", "Sleep", "Detect Magic", "Feather Fall", "Thunderwave", "Burning Hands", "Misty Step", "Scorching Ray", "Invisibility", "Web", "Shatter", "Fireball", "Counterspell", "Fly", "Haste"]},
+    "Bard": ("Vicious Mockery, Dancing Lights, Minor Illusion, Mage Hand, Light, Prestidigitation",
+             "Healing Word, Charm Person, Dissonant Whispers, Faerie Fire, Thunderwave, Color Spray, Hideous Laughter, Heroism, Cure Wounds, Detect Magic",
+             "Shatter, Invisibility, Hold Person, Suggestion, Lesser Restoration, Heat Metal, Enhance Ability",
+             "Hypnotic Pattern, Dispel Magic, Fear, Mass Healing Word, Major Image, Tiny Hut",
+             "Greater Invisibility, Polymorph, Dimension Door, Confusion, Freedom of Movement",
+             "Mass Cure Wounds, Hold Monster, Greater Restoration, Animate Objects, Dominate Person",
+             "Irresistible Dance, Mass Suggestion, Eyebite, True Seeing",
+             "Regenerate, Teleport, Forcecage, Resurrection",
+             "Power Word Stun, Dominate Monster, Mind Blank",
+             "Foresight, True Polymorph, Power Word Heal, Power Word Kill"),
+    "Cleric": ("Sacred Flame, Guidance, Thaumaturgy, Light, Spare the Dying, Resistance, Mending",
+               "Cure Wounds, Bless, Guiding Bolt, Shield of Faith, Healing Word, Sanctuary, Inflict Wounds, Command, Protection from Evil and Good, Detect Magic, Bane",
+               "Spiritual Weapon, Aid, Lesser Restoration, Hold Person, Prayer of Healing, Silence, Enhance Ability, Warding Bond",
+               "Spirit Guardians, Revivify, Mass Healing Word, Dispel Magic, Beacon of Hope, Daylight, Remove Curse, Bestow Curse",
+               "Guardian of Faith, Death Ward, Banishment, Freedom of Movement, Aura of Life",
+               "Mass Cure Wounds, Flame Strike, Greater Restoration, Raise Dead, Insect Plague",
+               "Heal, Heroes' Feast, Blade Barrier, Harm, True Seeing",
+               "Fire Storm, Regenerate, Resurrection, Divine Word",
+               "Holy Aura, Antimagic Field, Earthquake",
+               "Mass Heal, Power Word Heal, True Resurrection, Gate"),
+    "Druid": ("Produce Flame, Druidcraft, Shillelagh, Guidance, Resistance, Poison Spray, Mending",
+              "Animal Friendship, Cure Wounds, Faerie Fire, Thunderwave, Speak with Animals, Entangle, Goodberry, Healing Word, Longstrider, Detect Magic, Fog Cloud",
+              "Moonbeam, Flaming Sphere, Barkskin, Pass without Trace, Lesser Restoration, Spike Growth, Heat Metal, Hold Person, Enhance Ability",
+              "Call Lightning, Conjure Animals, Dispel Magic, Plant Growth, Sleet Storm, Protection from Energy, Water Breathing",
+              "Polymorph, Ice Storm, Wall of Fire, Freedom of Movement, Giant Insect, Conjure Woodland Beings, Stoneskin",
+              "Mass Cure Wounds, Greater Restoration, Conjure Elemental, Insect Plague, Tree Stride, Wall of Stone",
+              "Heal, Sunbeam, Heroes' Feast, Wall of Thorns, Transport via Plants",
+              "Fire Storm, Regenerate, Reverse Gravity",
+              "Sunburst, Animal Shapes, Earthquake",
+              "Shapechange, Foresight, Storm of Vengeance"),
+    "Paladin": ("",
+                "Searing Smite, Heroism, Cure Wounds, Bless, Shield of Faith, Command, Divine Favor, Protection from Evil and Good, Detect Magic",
+                "Aid, Lesser Restoration, Find Steed, Magic Weapon, Zone of Truth, Branding Smite, Shining Smite",
+                "Revivify, Dispel Magic, Magic Circle, Remove Curse, Daylight, Create Food and Water",
+                "Death Ward, Banishment, Aura of Life, Locate Creature",
+                "Raise Dead, Greater Restoration, Dispel Evil and Good, Geas"),
+    "Ranger": ("",
+               "Cure Wounds, Ensnaring Strike, Hunter's Mark, Speak with Animals, Animal Friendship, Longstrider, Goodberry, Detect Magic, Fog Cloud, Alarm",
+               "Pass without Trace, Spike Growth, Lesser Restoration, Silence, Barkskin, Darkvision, Enhance Ability, Aid",
+               "Conjure Animals, Revivify, Wind Wall, Plant Growth, Dispel Magic, Protection from Energy, Water Breathing",
+               "Freedom of Movement, Stoneskin, Conjure Woodland Beings, Dominate Beast, Locate Creature",
+               "Tree Stride, Commune with Nature, Greater Restoration"),
+    "Sorcerer": ("Fire Bolt, Sorcerous Burst, Prestidigitation, Light, Shocking Grasp, Ray of Frost, Mage Hand, Minor Illusion",
+                 "Burning Hands, Magic Missile, Shield, Detect Magic, Mage Armor, Sleep, Thunderwave, Chromatic Orb, Feather Fall",
+                 "Scorching Ray, Misty Step, Mirror Image, Invisibility, Hold Person, Web, Shatter, Suggestion",
+                 "Fireball, Haste, Fly, Counterspell, Lightning Bolt, Hypnotic Pattern, Dispel Magic, Fear, Slow",
+                 "Greater Invisibility, Polymorph, Wall of Fire, Dimension Door, Banishment, Ice Storm",
+                 "Cone of Cold, Hold Monster, Telekinesis, Animate Objects, Wall of Stone",
+                 "Chain Lightning, Disintegrate, Globe of Invulnerability, Sunbeam",
+                 "Fire Storm, Teleport, Delayed Blast Fireball, Plane Shift",
+                 "Sunburst, Power Word Stun, Dominate Monster",
+                 "Wish, Meteor Swarm, Time Stop, Power Word Kill"),
+    "Warlock": ("Eldritch Blast, Prestidigitation, Mage Hand, Chill Touch, Minor Illusion",
+                "Hex, Hellish Rebuke, Charm Person, Protection from Evil and Good, Comprehend Languages, Unseen Servant, Expeditious Retreat",
+                "Misty Step, Hold Person, Darkness, Invisibility, Mirror Image, Suggestion, Shatter, Spider Climb",
+                "Counterspell, Hypnotic Pattern, Fly, Dispel Magic, Fear, Vampiric Touch, Remove Curse",
+                "Banishment, Dimension Door, Blight, Charm Monster, Hallucinatory Terrain",
+                "Hold Monster, Scrying, Dream, Contact Other Plane, Teleportation Circle",
+                "Circle of Death, True Seeing, Eyebite",
+                "Finger of Death, Forcecage, Plane Shift",
+                "Dominate Monster, Power Word Stun",
+                "Foresight, Power Word Kill, True Polymorph"),
+    "Wizard": ("Fire Bolt, Mage Hand, Light, Ray of Frost, Prestidigitation, Shocking Grasp, Minor Illusion",
+               "Magic Missile, Mage Armor, Shield, Sleep, Detect Magic, Feather Fall, Thunderwave, Burning Hands, Find Familiar, Grease, Fog Cloud, Identify, Comprehend Languages",
+               "Misty Step, Scorching Ray, Invisibility, Web, Shatter, Mirror Image, Hold Person, Suggestion, Levitate",
+               "Fireball, Counterspell, Fly, Haste, Lightning Bolt, Hypnotic Pattern, Dispel Magic, Slow, Fear",
+               "Polymorph, Dimension Door, Greater Invisibility, Banishment, Wall of Fire, Ice Storm, Arcane Eye, Stoneskin",
+               "Cone of Cold, Wall of Force, Telekinesis, Hold Monster, Animate Objects, Scrying, Teleportation Circle",
+               "Chain Lightning, Disintegrate, Globe of Invulnerability, True Seeing, Contingency, Sunbeam",
+               "Teleport, Forcecage, Delayed Blast Fireball, Prismatic Spray, Finger of Death, Plane Shift",
+               "Maze, Power Word Stun, Mind Blank, Sunburst, Dominate Monster",
+               "Wish, Meteor Swarm, Time Stop, Foresight, Prismatic Wall, Power Word Kill"),
 }
+
+
+def picks(name, year):
+    """A class's picks that are on its list this year, each at the level it's written under here."""
+    out = {"cantrips": [], "spells": []}
+    for lv, words in enumerate(SPELLS[name]):
+        for x in [w.strip() for w in words.split(",") if w.strip()]:
+            rows = [BOOK[y][x.lower()] for y in BOOK if name in BOOK[y].get(x.lower(), {}).get("classes", [])]
+            if not rows:
+                bad.append("%s: %s is on neither year's list" % (name, x))
+            if any(int(r["level"]) != lv for r in rows):
+                bad.append("%s: %s isn't a level %d spell" % (name, x, lv))
+            if name in BOOK[year].get(x.lower(), {}).get("classes", []):
+                out["cantrips" if lv == 0 else "spells"].append(x)
+    return out
+
+
+# The spells a class gives by itself, always prepared (2024 only): (class level, spell, castings without
+# a slot a long rest), and the SRD's words for it. A ranger's free ones are the Favored Enemy counter's
+# (core/play.gd), so 0 here.
+CLASS_SPELLS = {
+    "2014": {},
+    "2024": {"Paladin": [(2, "Divine Smite", 1, "You always have the Divine Smite spell prepared. In addition, you can cast it without expending a spell slot"),
+                         (5, "Find Steed", 1, "You always have the Find Steed spell prepared. You can also cast the spell once without expending a spell slot")],
+             "Ranger": [(1, "Hunter's Mark", 0, "You always have the Hunter’s Mark spell prepared. You can cast it twice without expending a spell slot")],
+             "Druid": [(1, "Speak with Animals", 0, "you always have the Speak with Animals spell prepared")],
+             "Warlock": [(9, "Contact Other Plane", 1, "you always have the Contact Other Plane spell prepared. With this feature, you can cast the spell without expending a spell slot")],
+             "Bard": [(20, "Power Word Heal", 0, "always have the Power Word Heal and Power Word Kill spells prepared"), (20, "Power Word Kill", 0, "always have the Power Word Heal and Power Word Kill spells prepared")]},
+}
+
+
+def class_spells(year):
+    out = {}
+    for cls, rows in CLASS_SPELLS[year].items():
+        out[cls] = []
+        for lv, n, free, words in rows:
+            need(year, words, "%s: %s" % (cls, n))
+            if n.lower() not in BOOK[year]:
+                bad.append("%s %s: the data hasn't got %s" % (year, cls, n))
+            out[cls].append({"level": lv, "name": n, "free": free})
+    return out
+
 
 # A subclass's always-prepared spells: {year: {subclass: {class level: [spells]}}}. A land druid's are
 # one land's (2014 forest, 2024 temperate). 2014's Fiend only adds spells to choose from, so it has none.
@@ -546,11 +648,7 @@ def classes(year):
         if "expertise" in c:
             o["expertise"] = c["expertise"]
         if name in SPELLS:  # only what this year's class has on its list
-            for k in ("cantrips", "spells"):
-                o[k] = [x for x in SPELLS[name][k] if name in BOOK[year].get(x.lower(), {}).get("classes", [])]
-                for x in SPELLS[name][k]:
-                    if not any(name in BOOK[z].get(x.lower(), {}).get("classes", []) for z in BOOK):
-                        bad.append("%s: %s is on neither year's list" % (name, x))
+            o.update(picks(name, year))
         out[name] = o
     return out
 
@@ -595,6 +693,7 @@ def main():
     for y, o in options().items():
         data[y].update(o)
         data[y]["sub_spells"] = sub_spells(y)
+        data[y]["class_spells"] = class_spells(y)
     if bad:
         print("%d things don't match the SRD:" % len(bad))
         for x in bad:
