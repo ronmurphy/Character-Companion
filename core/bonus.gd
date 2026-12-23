@@ -34,8 +34,10 @@ static func rules(ch: Dictionary) -> String:
 	return Edition.of(ch)
 
 # potion: the table's rule (core/table_net.gd house_rule): "bonus" (the first potion a turn is the
-# bonus action; the user's table, 2026-12-08), "action", or "" for the rules (2014: the action).
+# bonus action; the user's table, 2026-12-08), "action", or "" and "srd" for the rules (2014: the action).
 static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array:
+	if potion == "srd":
+		potion = ""
 	var out := []
 	var seen := {}
 	var feats := {}

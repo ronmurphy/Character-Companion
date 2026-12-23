@@ -498,7 +498,21 @@ Don't roll a d20 for a player anywhere else.
 
 **The monsters' initiative**: each 2024 creature has its own bonus in the SRD ("init" in the data, read
 from the PDF by `tools/srd_monsters.py`; 106 of them aren't its Dexterity). Both years: one roll for a
-kind of monster (the table's rule `mon_init`: "group", or "each" its own). An NPC rolls their own.
+kind of monster. The house rule `mon_init` has two more ways: "all" (one d20 for every enemy and the
+average of their bonuses; the user's own table) and "each" (Gabe's). Those that share a roll have the
+same `pack` on their entry (`Fight.mates`), so the DM can set it for all of them. An NPC rolls their own.
+
+**House rules** (`core/house.gd` the words, `ui/house_rules.gd` the window, `core/table_net.gd` the
+values; the user, 2026-12-22: one place, with a main switch, "if this is off, then the game runs by the
+srd rules always"):
+- A house rule is a key in `HOUSE_SRD`, whose value there is the free rules' way. A new one needs its
+  default and choices (`HOUSE_DEFAULT`, `HOUSE_CHOICES`), its `HOUSE_SRD` value, a row in `House.RULES`,
+  and its words in `core/dm_do.gd _house_step`. Ask `house_rule(k)` for what holds now, never `house`.
+- The main switch (`use`) off sets each to its `HOUSE_SRD` value and keeps the DM's own in `house.kept`.
+  So `house_rule` needs no second question, and an older phone at the table follows it too.
+- The rules edition and who works out cover aren't house rules: they change with the switch off too.
+- Each DM has their own (`house_of` in the host's table.cfg, by the DM's device): `make_dm` brings them back.
+- What a rule allows on a sheet (Max at a level-up) counts only while that player is at the table.
 
 **A player's attack** (`rail_attack`, `ui/sheet.gd`):
 
@@ -711,7 +725,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 131 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 132 checks now (the `CMD[...]` lines of `tests/all.sh`).
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about

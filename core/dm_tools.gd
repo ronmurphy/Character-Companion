@@ -110,6 +110,8 @@ static func table_text(ch: Dictionary) -> String:
 				bits.append("aiming at " + _tok_name(rec, str(tk.target)))
 			toks.append(" · ".join(bits))
 		L.append("Tokens:\n- " + "\n- ".join(toks) if toks.size() else "Tokens: none")
+	if net != null:
+		L.append("House rules: %s." % load("res://core/house.gd").line(net))
 	var f: Dictionary = net.fight if net != null else {}
 	if f.get("on", false):
 		var order := []

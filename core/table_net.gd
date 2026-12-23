@@ -587,31 +587,49 @@ func _heal_fix_in(id: String) -> void:
 # init: "roll" (everyone rolls at Fight!, as always) or "order" (the players go in the party's order,
 # first, then the monsters by their rolls; the user, 2026-12-21: "do we use the party order as combat
 # inititive (a DM's option in the map), or roll, my group does roll").
-const HOUSE_DEFAULT := {"potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map", "mon_init": "group"}
-const HOUSE_CHOICES := {"potion": ["bonus", "action"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"], "mon_init": ["group", "each"]}  # ammo: core/ammo.gd; cover: core/cover.gd, worked out from the map, or only the DM's own tap; mon_init: one initiative roll per kind of monster (both years' rule), or each its own
+# potion "srd": by each sheet's year. ammo: core/ammo.gd. cover: core/cover.gd, worked out from the map,
+# or only the DM's own tap. mon_init: one initiative roll per kind of monster (both years' rule), one for
+# every enemy ("all": "some DMs do all enemies use the same init (i do this)"), or each its own (Gabe).
+# max_hp: Max is offered beside the roll and the average at a level-up (ui/level_up.gd).
+# use: the House rules window's main switch (ui/house_rules.gd; the user, 2026-12-22: "use house rules is
+# the main slide toggle, if this is off, then the game runs by the srd rules always"). Off sets every
+# rule in HOUSE_SRD to the free rules' way, and house.kept holds the DM's own for when it's on again.
+const HOUSE_DEFAULT := {"use": "on", "potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map", "mon_init": "group", "max_hp": "on"}
+const HOUSE_CHOICES := {"use": ["on", "off"], "potion": ["bonus", "action", "srd"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"], "mon_init": ["group", "all", "each"], "max_hp": ["on", "off"]}
+const HOUSE_SRD := {"potion": "srd", "ammo": "on", "init": "roll", "mon_init": "group", "max_hp": "off"}
 var house := {}
+
+# The rules saved on this device: each DM's own ("house_of", by their device: the group takes turns, and
+# Gabe rolls for every monster where the user rolls once), else the ones last set here ("house").
+static func _house_saved(dev: String, only_own := false) -> Dictionary:
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	var of = cf.get_value("table", "house_of", {})
+	var h = of.get(dev) if of is Dictionary else null
+	if not (h is Dictionary):
+		h = {} if only_own else cf.get_value("table", "house", {})
+	var out: Dictionary = h.duplicate(true) if h is Dictionary else {}
+	if str(out.get("potion", "")) == "action":
+		out["potion"] = "srd"  # the old 2014 pick: by each sheet's year now
+	return out
 
 # This device's own saved rule (the DM's table's), with no table running: the DM's screen at home
 # picks monsters by it (core/monsters.gd dm_year).
 static func saved_house_rule(k: String) -> String:
-	var cf := ConfigFile.new()
-	cf.load(_cfg())
-	var h = cf.get_value("table", "house", {})
-	return str((h if h is Dictionary else {}).get(k, HOUSE_DEFAULT.get(k, "")))
+	return str(_house_saved(device_id()).get(k, HOUSE_DEFAULT.get(k, "")))
 
 func house_rule(k: String) -> String:
 	if role != "guest" and house.is_empty():
-		var cf := ConfigFile.new()
-		cf.load(_cfg())
-		var h = cf.get_value("table", "house", {})
-		house = h.duplicate() if h is Dictionary else {}
+		house = _house_saved(dm_device())
+		if house.is_empty():
+			house["use"] = "on"  # read once, not at every question
 	return str(house.get(k, HOUSE_DEFAULT.get(k, "")))
 
 func set_house(k: String, v: String) -> void:
 	if not is_dm() or not v in HOUSE_CHOICES.get(k, []):
 		return
-	house_rule(k)
-	house[k] = v
+	if not _house_put(k, v):
+		return
 	if k == "rules":
 		Monsters.dm_year = v
 	if role == "guest":
@@ -621,6 +639,28 @@ func set_house(k: String, v: String) -> void:
 		_send_players()
 	_sync_edition()
 	changed.emit()
+
+# One rule set, on the host and on the DM's device. A house rule can't change while house rules are off.
+func _house_put(k: String, v: String) -> bool:
+	var off := house_rule("use") == "off"
+	if k == "use":
+		if (v == "off") == off:
+			return false
+		if v == "off":
+			var kept := {}
+			for r in HOUSE_SRD:
+				kept[r] = house_rule(r)
+				house[r] = HOUSE_SRD[r]
+			house["kept"] = kept
+		else:
+			var kept: Dictionary = house.get("kept", {}) if house.get("kept") is Dictionary else {}
+			for r in HOUSE_SRD:
+				house[r] = str(kept.get(r, HOUSE_DEFAULT[r]))
+			house.erase("kept")
+	elif off and HOUSE_SRD.has(k):
+		return false
+	house[k] = v
+	return true
 
 # The table's rules edition (house "rules", the user's idea, 2026-12-11: the DM picks one and
 # enforces it, or lets it be mixed; my pick B in mockups/shots/app/dm-edition-options.jpg): while
@@ -650,6 +690,11 @@ func _save_house() -> void:
 	var cf := ConfigFile.new()
 	cf.load(_cfg())
 	cf.set_value("table", "house", house)
+	var of = cf.get_value("table", "house_of", {})
+	if not (of is Dictionary):
+		of = {}
+	of[dm_device()] = house
+	cf.set_value("table", "house_of", of)
 	cf.save(_cfg())
 
 func _heal_in(g: Dictionary) -> void:
@@ -3824,7 +3869,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var area := _fight_area(op.get("area"))
 			var rooms: Array = Walls.rooms_of(host_rec()) if role == "host" else []
 			var surp := _surprised_from(toks, op.get("surp"))
-			fight = Fight.start(toks, device_id(), ids, area, left_out, func(tk): return Fight.in_area(area, rooms, tk), surp.years, house_rule("mon_init") == "group")
+			fight = Fight.start(toks, device_id(), ids, area, left_out, func(tk): return Fight.in_area(area, rooms, tk), surp.years, house_rule("mon_init"))
 			_fight_undo = []
 			# Aims at one not fighting, and (another fight begun) at one now in the other fight.
 			var aims_absent := role == "host" and _clear_absent_aims()
@@ -3987,8 +4032,11 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 		"init":
 			if e.is_empty() or not (dm_ok or own):
 				return
-			Fight.set_init(fight, id, int(op.get("total", 0)), int(op.get("d", 0)))
-			var it := {"k": "fight", "text": "%s: initiative %d%s." % [str(e.name), int(op.get("total", 0)), " (real dice)" if op.get("real", false) else ""], "at": Time.get_unix_time_from_system()}
+			# pack (the DM's): for all those that share its roll (a kind, or every enemy).
+			var mates: Array = Fight.mates(fight, id) if dm_ok and op.get("pack", false) == true else [id]
+			for mid in mates:
+				Fight.set_init(fight, mid, int(op.get("total", 0)), int(op.get("d", 0)))
+			var it := {"k": "fight", "text": "%s: initiative %d%s." % [Fight.mates_name(e, mates.size()), int(op.get("total", 0)), " (real dice)" if op.get("real", false) else ""], "at": Time.get_unix_time_from_system()}
 			# The roll log (ui/combat_log.gd): the d20 and the bonus (none when the DM typed the total).
 			if int(op.get("d", 0)) > 0:
 				var b := int(op.get("total", 0)) - int(op.d)
@@ -4234,10 +4282,11 @@ func _monster_inits(list: Array) -> void:
 			var two: Array = e.get("two", []) if e.get("two") is Array else []
 			var dice := "%d" % int(e.d) if str(e.get("surp", "")) != "2024" or two.size() < 2 else "%d and %d, surprised: the lower" % [int(two[0]), int(two[1])]
 			var said := "d20 (%s) %s %d = %d" % [dice, "+" if b >= 0 else "−", absi(b), int(e.init)]
-			var kind := "%s/%s/%s" % [str(e.get("art", "")), str(two), said]
-			if house_rule("mon_init") == "group" and str(e.get("art", "")) != "" and same.has(kind):
+			var pack := str(e.get("pack", ""))
+			var kind := "%s/%s/%s" % [pack, str(two), said]
+			if pack != "" and same.has(kind):
 				same[kind].n += 1
-				rolls[same[kind].i] = CL.roll("%s × %d" % [str(Monsters.stats(str(e.art)).get("name", e.name)), int(same[kind].n)], said, "", false, true)
+				rolls[same[kind].i] = CL.roll("%s × %d" % ["Every enemy" if pack == Fight.ALL else str(Monsters.stats(str(e.art)).get("name", e.name)), int(same[kind].n)], said, "", false, true)
 				continue
 			same[kind] = {"i": rolls.size(), "n": 1}
 			rolls.append(CL.roll(str(e.get("name", "?")), said, "", false, true))
@@ -4334,7 +4383,7 @@ func _fight_follow() -> void:
 			var left := []
 			# Its room gone: those in it stay, and nobody walks in or out (the room can't say).
 			var inside := (func(tk): return before.has(str(tk.get("id", "")))) if Fight.area_gone(area, rooms) else (func(tk): return Fight.in_area(area, rooms, tk))
-			if Fight.follow_tokens(f, toks, device_id(), inside, left, busy, _down_ids(), house_rule("mon_init") == "group"):
+			if Fight.follow_tokens(f, toks, device_id(), inside, left, busy, _down_ids(), house_rule("mon_init")):
 				any = true
 				for x in left:
 					lefts.append([f, x])
@@ -4721,15 +4770,23 @@ func is_dm() -> bool:
 func make_dm(device: String) -> void:
 	if role != "host":
 		return
+	house_rule("use")  # read, before the DM changes
 	dm = "" if device == device_id() else device
 	_save_last_dm(device)
+	# Each DM's own house rules, set the last time they ran a table here.
+	var theirs := _house_saved(device, true)
+	var own_rules := not theirs.is_empty() and HOUSE_DEFAULT.keys().any(func(k): return str(theirs.get(k, HOUSE_DEFAULT[k])) != house_rule(k))
+	if own_rules:
+		house = theirs
+		Monsters.dm_year = house_rule("rules")
+		_sync_edition()
 	var who := char_name(ch)
 	for pl in players():
 		if str(pl.get("id", "")) == device:
 			who = str(pl.name)
 	_send_players()
 	_all_sheets_to_dm()  # after the list that tells them they are the DM
-	say("back", "%s is the DM now." % who, 4)
+	say("back", "%s is the DM now%s." % [who, ", with their own house rules" if own_rules else ""], 4)
 	changed.emit()
 	map_changed.emit()
 
@@ -5799,8 +5856,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 			# The DM at someone else's table changed one of the table's rules (set_house).
 			var hk := str(m.get("k", ""))
 			if p.state == "in" and str(p.device) == dm_device() and str(m.get("v", "")) in HOUSE_CHOICES.get(hk, []):
-				house_rule(hk)
-				house[hk] = str(m.v)
+				if not _house_put(hk, str(m.v)):
+					_send_players()  # refused: their screen shows what holds
+					return
 				_save_house()
 				_send_players()
 				_sync_edition()
@@ -6593,7 +6651,7 @@ func _guest_message(m: Dictionary) -> void:
 		"players":
 			_guest_players = m.get("list", []) if m.get("list") is Array else []
 			if m.get("house") is Dictionary:
-				house = m.house.duplicate()  # the table's rules, the DM's (set_house)
+				house = m.house.duplicate(true)  # the table's rules, the DM's (set_house)
 				_sync_edition()
 			var was := _dm
 			_dm = str(m.get("dm", ""))

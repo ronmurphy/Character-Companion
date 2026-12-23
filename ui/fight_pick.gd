@@ -268,6 +268,30 @@ func _surprise_chip() -> Control:
 	c.mouse_filter = Control.MOUSE_FILTER_STOP
 	return c
 
+# The house rule for the enemies' initiative, right where they're rolled (the user, 2026-12-22: "a slide
+# toggle in the 'roll initiative'"): by kind (the free rules), all together (the user's way) or each its
+# own (Gabe's). It's the same rule as in the House rules window, so it's kept. Only with two enemies or
+# more ticked, and house rules on.
+func _enemies() -> int:
+	return _choosable().filter(func(tk): return picked.has(str(tk.id)) and str(tk.get("owner", "")) == "" and not tk.get("me", false) and str(tk.get("npc", "")) == "" and mv.is_monster(str(tk.get("art", "")))).size()
+
+func _init_chip() -> Control:
+	var net = _net()
+	if net == null:
+		net = load("res://core/table_net.gd").get_net(mv.get_tree())
+	if net.house_rule("use") == "off" or _enemies() < 2:
+		return null
+	var cur: String = net.house_rule("mon_init")
+	var c := K.P({"fill": Color(0, 0, 0, 0), "radius": 10, "border": t.text2, "bw": 1.5},
+		K.L("Enemies roll: %s" % {"group": "by kind", "all": "all together", "each": "each its own"}[cur], t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER), [14, 6, 14, 6])
+	c.name = "EnemyInitChip"
+	c.tooltip_text = "The enemies' initiative: one roll for each kind (the rules), one for all of them, or each its own"
+	K.on_tap(c, func():
+		net.set_house("mon_init", {"group": "all", "all": "each", "each": "group"}[cur])
+		_build_bar())
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	return c
+
 func _build_bar() -> void:
 	mv.mark_3d_dirty()  # what it shows changed (look_3d)
 	if _area_key() != _area_was:
@@ -328,6 +352,9 @@ func _build_bar() -> void:
 	if not (area.is_empty() and n == _choosable().size()):
 		btns.add_child(_btn("Whole map", false, func(): _whole_map()))
 	if n > 0:
+		var ic := _init_chip()
+		if ic != null:
+			btns.add_child(ic)
 		btns.add_child(_surprise_chip())
 	btns.add_child(_btn("Roll initiative", n > 0, func():
 		if n > 0:

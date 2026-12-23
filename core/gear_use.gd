@@ -81,7 +81,7 @@ static func options(ch: Dictionary) -> Array:
 #   "": the free object interaction: Rations, a Torch, a Candle (SRD 5.1 "You can also interact with
 #     one object or feature of the environment for free, during either your move or your action"; SRD
 #     5.2 the same, "If you want to interact with a second object, you need to take the Utilize action").
-# potion: the table's rule (core/table_net.gd house_rule "potion").
+# potion: the table's rule (core/table_net.gd house_rule "potion"); "srd" is the rules', as "".
 # Someone else's action in an item's text isn't the user's (Drow Poison: "another creature takes an
 # action to shake it awake"), so the words name "you" or the item's own use.
 const ACT_WORDS := "(?i)\\b(?:as an action|you can use an action|you use an action|you can use your action|you use your action|(?:applying|using) [^.]{0,40}takes an action|as a magic action|you can take a magic action|you take a magic action|as a utilize action)\\b"
@@ -96,6 +96,8 @@ static func is_potion(it: Dictionary) -> bool:
 	return str(it.get("type", "")).to_lower() == "potion" or n.begins_with("potion") or n.begins_with("philter") or n.begins_with("elixir")
 
 static func turn_of(ch: Dictionary, it: Dictionary, potion := "") -> String:
+	if potion == "srd":
+		potion = ""
 	var ed := Edition.of(ch)
 	var id := str(it.get("id", ""))
 	for e in options(ch):

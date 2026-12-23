@@ -118,16 +118,18 @@ func _run() -> void:
 	var bow := _row(mv._card_node, "Longbow")
 	ok("off: the Longbow's row says nothing of arrows", bow != null and bow.find_child("Ammo", true, false) == null, _said(bow))
 
-	# The switch: one of the table's rules in the DM's table menu (so the players' phones hear it),
-	# not in Settings any more.
+	# The switch: one of the house rules (so the players' phones hear it), not in Settings any more.
 	mv._table_menu()
 	await _frames(4)
-	var rule: Node = mv.find_child("AmmoRule", true, false)
-	ok("the DM's table menu: THE TABLE'S RULES has Ammunition, Count it · Don't count", rule != null and _chip(rule, "Count it") != null and _chip(rule, "Don't count") != null)
-	_tap(_chip(rule, "Count it"))
+	_tap(mv.find_child("HouseRulesRow", true, false))
 	await _frames(4)
-	ok("…Count it: the table's rule is on (sent to the players with the others)", net.house_rule("ammo") == "on" and Ammo.on(), net.house)
-	mv._close_pop()
+	var hr: Node = root.get_node_or_null("HouseRules")
+	var rule: Node = hr.find_child("Rule_ammo", true, false) if hr != null else null
+	ok("the DM's table menu opens House rules, with Endless ammunition on", rule != null and rule.get_meta("on") == true, hr)
+	_tap(rule)
+	await _frames(4)
+	ok("…switched off, it's counted: the table's rule is on (sent to the players with the others)", net.house_rule("ammo") == "on" and Ammo.on(), net.house)
+	hr.close()
 	await _frames(2)
 	mv._show_token_bar()
 	await _frames(4)

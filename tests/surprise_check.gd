@@ -64,7 +64,7 @@ func _initialize() -> void:
 	var one := true
 	var apart := false
 	for i in 30:
-		var f := Fight.start(pack, me, [], {}, [], Callable(), {}, true)
+		var f := Fight.start(pack, me, [], {}, [], Callable(), {}, "group")
 		one = one and range(6).all(func(k): return int(Fight.entry(f, "g%d" % k).init) == int(Fight.entry(f, "g0").init))
 		apart = apart or int(Fight.entry(f, "n").d) != int(Fight.entry(f, "g0").d)
 	ok("six goblins: one roll; an NPC with a goblin's stat block: their own", one and apart)

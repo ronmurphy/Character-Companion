@@ -215,6 +215,15 @@ func _ui() -> void:
 	ok("the level-up pops up by itself", _win() != null and "Level 5!" in _labels(_win()) and "Warlock 4 → 5" in _labels(_win()), _labels(_win()))
 	ok("…once: asked for 5", LevelUp.asked(w) == 5)
 	ok("four ways to the hit points", ["HpRoll", "HpOwn", "HpAvg", "HpMax"].all(func(n): return _win().find_child(n, true, false) != null))
+	var tn = load("res://core/table_net.gd").get_net(self)
+	tn.process_mode = Node.PROCESS_MODE_DISABLED
+	tn.role = "guest"
+	tn.house = {"max_hp": "off"}
+	_tap(_win().find_child("HpAvg", true, false))
+	await _frames()
+	ok("at a table without the house rule Max hit points: no Max", _win().find_child("HpMax", true, false) == null and _win().find_child("HpAvg", true, false) != null)
+	tn.role = ""
+	tn.house = {}
 	_tap(_win().find_child("HpAvg", true, false))
 	await _frames()
 	ok("Average: 5 + 2 CON = 7, 31 → 38", "The average, 5: 7 more hit points, 31 → 38" in _labels(_win()), _labels(_win()))

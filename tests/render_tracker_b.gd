@@ -146,17 +146,11 @@ func _run() -> void:
 		_tap(shot2)
 	await _frames(8)
 	await _shot(out, "tracker-b-ammo")
-	# The switch: THE TABLE'S RULES in the DM's table menu (Ammunition: Count it · Don't count).
-	mv._table_menu()
+	# The switch: House rules (ui/house_rules.gd), from the DM's table menu.
+	var hr = load("res://ui/house_rules.gd").open(self, mv.t, net)
 	await _frames(6)
-	var am: Node = mv.find_child("AmmoRule", true, false)
-	var sc: Node = am
-	while sc != null and not (sc is ScrollContainer):
-		sc = sc.get_parent()
-	if sc != null and am is Control:
-		(sc as ScrollContainer).ensure_control_visible(am)
 	await _shot(out, "tracker-b-table-rules")
-	mv._close_pop()
+	hr.close()
 	# Its card alone in the column (no fight): the whole card, for the layout pictures.
 	net.fight_op({"op": "end"})
 	await _frames(6)

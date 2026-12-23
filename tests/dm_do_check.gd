@@ -238,6 +238,15 @@ func _run() -> void:
 	ok("4. undone: as it was", _entry("Wolf").has("surp") and not _entry("Eri").has("surp"))
 	_yes([{"do": "end_fight"}])
 
+	said = _yes([{"do": "house_rule", "rule": "enemies' initiative", "to": "all together"}, {"do": "house_rule", "rule": "bonus potions", "on": false}])
+	ok("4. house rules: one roll for every enemy, potions by the free rules", net.house_rule("mon_init") == "all" and net.house_rule("potion") == "srd", said)
+	desk.undo_plan(desk.last_plan)
+	ok("4. undone", net.house_rule("mon_init") == "group" and net.house_rule("potion") == "bonus", net.house)
+	_yes([{"do": "house_rule", "rule": "all", "on": false}])
+	ok("4. all of them off, and one under it refused in words", net.house_rule("use") == "off" and _yes([{"do": "house_rule", "rule": "party first", "on": true}]).contains("House rules are off"), net.house)
+	_yes([{"do": "house_rule", "rule": "all", "on": true}])
+	ok("4. on again", net.house_rule("use") == "on")
+
 	# ---- 5. the map and the prep ----
 	var rec: Dictionary = mv.current()
 	_yes([{"do": "move", "who": "Wolf", "to": [15, 10]}])

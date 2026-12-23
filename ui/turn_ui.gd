@@ -1077,9 +1077,7 @@ func _detail(id: String) -> void:
 		btns.append(["Later", func():
 			net.fight_op({"op": "order", "id": id, "to": i + 1})
 			_close_pop()])
-		btns.append(["Set initiative", func():
-			_close_pop()
-			_type_init(e)])
+		btns.append_array(_init_btns(e))
 		btns.append(["Take out of the fight", func():
 			net.fight_op({"op": "remove", "id": id})
 			_close_pop()])
@@ -1184,18 +1182,28 @@ func order_pop(id: String) -> void:
 	btns.append(["Later", func():
 		net.fight_op({"op": "order", "id": id, "to": i + 1})
 		_close_pop()])
-	btns.append(["Set initiative", func():
-		_close_pop()
-		_type_init(e)])
+	btns.append_array(_init_btns(e))
 	btns.append(["Take out of the fight", func():
 		net.fight_op({"op": "remove", "id": id})
 		_close_pop()])
 	_popup(str(e.name), [K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})], btns)
 
+# Set initiative, for one; and for all those that share its roll (a kind of monster, or every enemy).
+func _init_btns(e: Dictionary) -> Array:
+	var out := [["Set initiative", func():
+		_close_pop()
+		_type_init(e)]]
+	var n: int = Fight.mates(net.fight, str(e.id)).size()
+	if n > 1:
+		out.append(["Set it for %s" % (("all %d enemies" % n) if str(e.get("pack", "")) == Fight.ALL else Fight.mates_name(e, n)), func():
+			_close_pop()
+			_type_init(e, n)])
+	return out
+
 # The DM types an initiative total said out loud. A halfling's natural 1 (the total is 1 and their sheet's
 # bonus) is rolled again: the pad asks once more (core/play.gd lucky; the user's ok, 2026-12-22).
-func _type_init(e: Dictionary) -> void:
-	var title := "Initiative · %s" % str(e.name)
+func _type_init(e: Dictionary, n := 1) -> void:
+	var title := "Initiative · %s" % Fight.mates_name(e, n)
 	var r: Dictionary = await RollPad.ask(get_tree(), t, title, "total", 0, "Their d20 plus their bonus, added up." + (" Surprised: the lower of two d20s." if str(e.get("surp", "")) == "2024" else ""))
 	if not r.has("n"):
 		return
@@ -1207,7 +1215,7 @@ func _type_init(e: Dictionary) -> void:
 		if total == 1 + b:
 			var again: Dictionary = await RollPad.lucky_again(get_tree(), t, title, b, {"n": 1, "total": total}, Play.lucky(sh), "", str(e.name))
 			total = int(again.n) + b
-	net.fight_op({"op": "init", "id": str(e.id), "total": total, "d": 0})
+	net.fight_op({"op": "init", "id": str(e.id), "total": total, "d": 0, "pack": n > 1})
 
 # The DM's Undo for a minute after Next (or Make it their turn): the turn back as it was
 # (core/table_net.gd undo_next; Gabe at the game, 2026-12-11: a Next tapped twice skips someone).
@@ -2355,8 +2363,9 @@ func _bonus_opts() -> Array:
 		return []
 	var opts: Array = Bonus.options(ch, Rules.compute(ch), net.house_rule("potion") if net != null else "")
 	var tu: Dictionary = net.my_turn() if net != null else {}
+	var by_rules: bool = net != null and net.house_rule("potion") == "srd"  # SRD 5.2: a potion is a bonus action, never the Action
 	for e in opts:
-		if str(e.kind) == "potion" and str(e.turn) == "bonus" and tu.get("bonus", false) and not e.get("salve", false):
+		if str(e.kind) == "potion" and str(e.turn) == "bonus" and tu.get("bonus", false) and not e.get("salve", false) and not by_rules:
 			e.turn = "action"
 			e.note = "Your bonus action is used: another potion takes your Action"
 		elif str(e.kind) == "offhand" and int(tu.get("attacks", 0)) <= 0 and not tu.is_empty():
@@ -2714,7 +2723,7 @@ func _gear_used(id: String) -> bool:
 			return false
 		cost = "action"
 		said = "a second object this turn: it takes the action (%s)" % act
-	elif cost == "bonus" and GearUse.is_potion(it) and net.my_turn().get("bonus", false):
+	elif cost == "bonus" and GearUse.is_potion(it) and net.my_turn().get("bonus", false) and net.house_rule("potion") != "srd":
 		cost = "action"  # as the potion step does (_bonus_opts): another potion takes the Action
 	if cost == "reaction":
 		if _blocked("reaction"):

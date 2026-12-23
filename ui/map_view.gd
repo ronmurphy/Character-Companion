@@ -3425,7 +3425,10 @@ func _moves_pop() -> void:
 		net.set_house("init", "roll" if net.house_rule("init") == "order" else "order")
 		again.call())
 	ic.name = "InitChip"
-	v.add_child(row.call("Initiative", "Roll: everyone rolls at Fight!. Order: the party first, in its order, then the monsters", ic))
+	if net.house_rule("use") == "off":
+		ic.free()  # house rules are off (ui/house_rules.gd): everyone rolls
+	else:
+		v.add_child(row.call("Initiative", "Roll: everyone rolls at Fight!. Order: the party first, in its order, then the monsters", ic))
 	var at := Vector2(maxf(12.0, size.x / K.S - 300 - 24 - 10), 52)
 	var chip: Control = _rail.find_child("MovesChip", true, false) if is_instance_valid(_rail) else null
 	var on_bar: Control = _bar.find_child("MovesChip", true, false) if is_instance_valid(_bar) else null
@@ -6886,67 +6889,18 @@ func aims_back(was: Dictionary) -> void:
 	_changed()
 	_canvas.queue_redraw()
 
-# The DM's switches for the table's own rules (core/table_net.gd set_house). The user, 2026-12-08:
-# "we treat a potion as a bonus action, but only 1 bonus action potion per turn, another potion
-# is your action, although the dm could have a switch for that".
-func _house_rules(net, _row: Callable, small: Callable) -> Control:
-	var pot: String = net.house_rule("potion")
-	var pick := func(v: String):
-		net.set_house("potion", v)
-		_table_menu()
-	var sub := "The first potion a turn is the bonus action; another takes the Action" if pot == "bonus" else "Drinking a potion takes the Action (the 2014 rules)"
-	var words := K.VB(0, [K.L("Potions", t.fb, 15, t.text), K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
-	var chips := K.HB(6, [small.call("Bonus action", pick.bind("bonus"), pot == "bonus"), small.call("Action", pick.bind("action"), pot == "action"), K.expand(K.gap(0))])
-	# The rules edition for every sheet at the table, or each its own (the user's idea, 2026-12-11:
-	# "what rules edition?" and "enforce?", as one row: my pick B, mockups/shots/app/dm-edition-options.jpg).
-	# A year sets Potions to that year's rule too (the user: "if my potions house rule gets changed
-	# that's fine"); the DM can change Potions after.
+# The table's rules, in the Table menu: a line of what's on, and the House rules window
+# (ui/house_rules.gd), where the DM sets them. The players can open it too, to read.
+func _house_rules(net) -> Control:
 	var ed: String = net.house_rule("rules")
-	var pick_ed := func(v: String):
-		net.set_house("rules", v)
-		if v != "own":
-			net.set_house("potion", "action" if v == "2014" else "bonus")
-		_table_menu()
-	var ed_sub := "Each sheet plays its own rules: 2014 and 2024 players together" if ed == "own" else \
-		"Every sheet here plays %s; each player's own comes back when they leave" % ed
-	var ed_words := K.VB(0, [K.L("Rules edition", t.fb, 15, t.text), K.L(ed_sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
-	var ed_chips := K.HB(6, [small.call("Each sheet's own", pick_ed.bind("own"), ed == "own"), small.call("2014", pick_ed.bind("2014"), ed == "2014"),
-		small.call("2024", pick_ed.bind("2024"), ed == "2024"), K.expand(K.gap(0))])
-	# Ammunition counted (core/ammo.gd): the monsters' on the DM's cards, the players' in their Gear
-	# (Gabe and Ann, 2026-12-19; the user: "needs to also count for the players if the DM has the
-	# option enabled"). Moved here from Settings, so the players' phones hear it.
-	var am: String = net.house_rule("ammo")
-	var pick_am := func(v: String):
-		net.set_house("ammo", v)
-		_table_menu()
-	var am_sub := "Each shot takes one: the monsters' on their cards, the players' from their Gear. Half come back after the fight" if am == "on" else \
-		"Nobody's arrows, bolts or bullets are counted"
-	var am_words := K.VB(0, [K.L("Ammunition", t.fb, 15, t.text), K.L(am_sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
-	var am_chips := K.HB(6, [small.call("Count it", pick_am.bind("on"), am == "on"), small.call("Don't count", pick_am.bind("off"), am != "on"), K.expand(K.gap(0))])
-	am_chips.name = "AmmoRule"
-	# Half and three-quarters cover (core/cover.gd): suggested from the map's walls and who stands between.
-	var cv: String = net.house_rule("cover")
-	var pick_cv := func(v: String):
-		net.set_house("cover", v)
-		_table_menu()
-	var cv_sub := "The app looks at the walls and who stands between, adds the +2 or +5, and says why. A tap on the card changes it" if cv == "map" else \
-		"Nothing's added until you tap Cover on the card"
-	var cv_words := K.VB(0, [K.L("Cover", t.fb, 15, t.text), K.L(cv_sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
-	var cv_chips := K.HB(6, [small.call("From the map", pick_cv.bind("map"), cv == "map"), small.call("Only when I say", pick_cv.bind("off"), cv != "map"), K.expand(K.gap(0))])
-	cv_chips.name = "CoverRule"
-	# The monsters' initiative: one roll for each kind (both years' rule), or each its own.
-	var mi: String = net.house_rule("mon_init")
-	var pick_mi := func(v: String):
-		net.set_house("mon_init", v)
-		_table_menu()
-	var mi_sub := "One roll for each kind, as the rules say: all the goblins go one after another" if mi == "group" else "Every monster rolls its own, so they're spread through the turn order"
-	var mi_words := K.VB(0, [K.L("Monsters' initiative", t.fb, 15, t.text), K.L(mi_sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
-	var mi_chips := K.HB(6, [small.call("One roll a kind", pick_mi.bind("group"), mi == "group"), small.call("Each its own", pick_mi.bind("each"), mi != "group"), K.expand(K.gap(0))])
-	mi_chips.name = "MonInitRule"
-	var box := func(c: Control) -> Control:
-		return K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, c, [10, 6, 8, 6])
-	return K.VB(4, [K.L("THE TABLE'S RULES", t.fb, 11, t.accent), box.call(K.VB(6, [ed_words, ed_chips])), box.call(K.VB(6, [words, chips])),
-		box.call(K.VB(6, [cv_words, cv_chips])), box.call(K.VB(6, [mi_words, mi_chips])), box.call(K.VB(6, [am_words, am_chips]))])
+	var sub := K.L(load("res://core/house.gd").line(net) + ("" if ed == "own" else ". Everyone plays %s" % ed), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	var p := K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0},
+		K.HB(8, [K.expand(K.VB(0, [K.L("House rules", t.fb, 15, t.text), sub])), K.center_v(K.icon("chevron", t.accent, 14))]), [10, 8, 10, 8])
+	p.name = "HouseRulesRow"
+	K.on_tap(p, func():
+		_close_table()
+		load("res://ui/house_rules.gd").open(get_tree(), t, net))
+	return p
 
 func _table_menu() -> void:
 	var net = TableNet.get_net(get_tree())
@@ -6985,8 +6939,7 @@ func _table_menu() -> void:
 			if net.history != null and str(net.history.path) != "":
 				# Where the play history goes (the Friday DM's ask, 2026-12-08), as it happens.
 				v.add_child(K.L("The play history is saved as you play, in %s" % net.history.shown(str(net.history.path)), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-			if net.is_dm():
-				v.add_child(_house_rules(net, row, small))
+			v.add_child(_house_rules(net))
 			v.add_child(K.HB(8, [small.call("Stop hosting", func():
 				net.stop()
 				_close_table()
@@ -7002,8 +6955,7 @@ func _table_menu() -> void:
 				v.add_child(K.L("AT THE TABLE", t.fb, 11, t.accent))
 				for pl in net.players():
 					v.add_child(K.L("● %s%s%s%s%s" % [pl.name, (" · %s" % pl.device) if str(pl.device) != "" else "", " · DM" if pl.get("dm", false) else "", " · host" if pl.get("host", false) else "", " · away" if pl.get("away", false) else ""], t.fb, 14, t.text))
-			if net.is_dm():
-				v.add_child(_house_rules(net, row, small))
+			v.add_child(_house_rules(net))
 			v.add_child(small.call("Leave the table", func():
 				net.stop()
 				_close_table()

@@ -67,6 +67,7 @@ const STEPS := {
 	"whose_move": ["play", "{who} (with Turns on)"],
 	"point": ["play fight", "{at: [column, row]} (a ring on every screen for a few seconds)"],
 	"give_rewards": ["play", "{} (the XP and loot waiting in Rewards)"],
+	"house_rule": ["prep play fight", "{rule: \"enemies initiative\", to: \"by kind\"|\"all together\"|\"each its own\"} or {rule: \"party first\"|\"bonus potions\"|\"endless ammunition\"|\"max hit points\"|\"cover from the map\"|\"all\", on: true|false} (all: the main switch; off is the free rules)"],
 	"undo": ["prep play fight", "{} (takes back your last plan)"],
 }
 # A small model's other words for a step.
@@ -74,7 +75,7 @@ const ALSO := {"add": "add_monster", "add_token": "add_monster", "spawn": "add_m
 	"remove_token": "remove", "hurt": "damage", "deal_damage": "damage", "call_save": "save", "saving_throw": "save", "set_condition": "condition", "attack_target": "aim", "target": "aim",
 	"fight": "start_fight", "begin_fight": "start_fight", "next": "next_turn", "end_turn": "next_turn", "undo_turn": "back_a_turn", "set_initiative": "initiative",
 	"stop_fight": "end_fight", "show_room": "reveal_room", "reveal": "reveal_room", "open_door": "door", "light": "daylight", "send_note": "note", "message": "note",
-	"add_npc": "npc", "add_encounter": "encounter", "loot": "loot_table", "add_loot_table": "loot_table", "give_loot": "give_rewards", "add_map_note": "map_note"}
+	"add_npc": "npc", "add_encounter": "encounter", "loot": "loot_table", "house_rules": "house_rule", "table_rule": "house_rule", "set_rule": "house_rule", "add_loot_table": "loot_table", "give_loot": "give_rewards", "add_map_note": "map_note"}
 
 # ---------- the map, and the switch ----------
 
@@ -458,12 +459,36 @@ static func _on(x: Dictionary, k := "on") -> bool:
 
 const TABLE := "Not at a table: the DM hosts or joins one first."
 
+# A house rule's step in the app's values (core/table_net.gd HOUSE_CHOICES): {k, v, line} or {err}.
+static func _house_step(x: Dictionary) -> Dictionary:
+	var r := _plain(x.get("rule", x.get("name", "")))
+	var to := _plain(x.get("to", ""))
+	var on := _on(x) if x.has("on") else not (to in ["off", "false", "no"])
+	if r.contains("first") or r.contains("order"):
+		return {"k": "init", "v": "order" if on else "roll", "line": "House rule: the party goes first" if on else "Everyone rolls for initiative (the free rules)"}
+	if r.contains("initiative"):
+		var v := "all" if to.contains("all") or to.contains("together") else ("each" if to.contains("each") or to.contains("own") else ("group" if to.contains("kind") or to.contains("rule") or to.contains("group") or not on else ""))
+		if v == "":
+			return {"err": "Enemies' initiative goes \"by kind\", \"all together\" or \"each its own\"."}
+		return {"k": "mon_init", "v": v, "line": {"all": "House rule: one initiative roll for every enemy", "each": "House rule: every enemy rolls its own initiative", "group": "One initiative roll for each kind of enemy (the free rules)"}[v]}
+	if r.contains("potion"):
+		return {"k": "potion", "v": "bonus" if on else "srd", "line": "House rule: potions as a bonus action" if on else "Potions by the free rules"}
+	if r.contains("ammunition") or r.contains("ammo") or r.contains("arrow"):
+		return {"k": "ammo", "v": "off" if on else "on", "line": "House rule: endless ammunition" if on else "Count ammunition (the free rules)"}
+	if r.contains("hit point") or r.contains("max") or r.contains("hp"):
+		return {"k": "max_hp", "v": "on" if on else "off", "line": "House rule: max hit points at level-up" if on else "Level-up hit points rolled or average (the free rules)"}
+	if r.contains("cover"):
+		return {"k": "cover", "v": "map" if on else "off", "line": "Cover worked out from the map" if on else "Cover only when you say"}
+	if r in ["all", "use", "house rules", "every", "everything", "use house rules"]:
+		return {"k": "use", "v": "on" if on else "off", "line": "Use house rules" if on else "House rules off: the game runs by the free rules"}
+	return {"err": "The rules are: enemies initiative, party first, bonus potions, endless ammunition, max hit points, cover from the map, all."}
+
 # One step, read and worded: {do, line, sub?, stays? (Undo can't take it back), toks?…} or {err}.
 static func _check(c: Dictionary, x) -> Dictionary:
 	var k := _name(x)
 	if not STEPS.has(k):
 		return {"err": "there's no such step. " + guide()}
-	if not (k in ["note", "freeze", "give_rewards", "whose_move", "undo"]) and c.rec.is_empty() and not (k in ["damage", "heal", "temp_hp", "save"] and c.net != null):
+	if not (k in ["note", "freeze", "give_rewards", "whose_move", "undo", "house_rule"]) and c.rec.is_empty() and not (k in ["damage", "heal", "temp_hp", "save"] and c.net != null):
 		return {"err": "No map is open: the DM opens one first."}
 	var who = null
 	if k in ["move", "remove", "damage", "heal", "temp_hp", "save", "condition", "aim", "set_turn", "initiative", "join_fight", "leave_fight", "whose_move", "surprised"]:
@@ -637,6 +662,15 @@ static func _check(c: Dictionary, x) -> Dictionary:
 			s["line"] = "Next turn"
 		"back_a_turn":
 			s["line"] = "Back a turn"
+		"house_rule":
+			var hr := _house_step(x)
+			if hr.has("err"):
+				return hr
+			if not on_net:
+				return {"err": TABLE}
+			if hr.k in c.net.HOUSE_SRD and c.net.house_rule("use") == "off":
+				return {"err": "House rules are off at this table: the main switch first ({rule: \"all\", on: true})."}
+			s.merge(hr, true)
 		"set_turn":
 			s["line"] = "Make it %s's turn" % who[0].name
 		"initiative":
@@ -894,6 +928,10 @@ static func _act(c: Dictionary, s: Dictionary) -> Dictionary:
 	if (s.who as Array).size() and who.is_empty():
 		return {"err": "they aren't on the map"}
 	match str(s.do):
+		"house_rule":
+			var had: String = n.house_rule(s.k)
+			n.set_house(s.k, s.v)
+			return {"undo": func(): n.set_house(s.k, had)}
 		"add_monster", "npc":
 			if s.has("npc"):
 				MapPrep.put_npc(rec, s.npc.duplicate(true))

@@ -563,9 +563,14 @@ func _hp_part(p: Dictionary) -> void:
 		own.name = "HpOwn"
 		avg.name = "HpAvg"
 		mx.name = "HpMax"
-		v.add_child(s._chip_flow([roll, own, avg, mx]))
+		var chips := [roll, own, avg, mx]
+		var most := _max_ok()
+		if not most:
+			chips.erase(mx)
+			mx.free()
+		v.add_child(s._chip_flow(chips))
 		if str(st.how) == "":
-			v.add_child(_small("Roll: the app rolls the d%d. I rolled: your own die. Average: the rules' fixed number. Max: your table's rule. Your CON is added either way." % die))
+			v.add_child(_small("Roll: the app rolls the d%d. I rolled: your own die. Average: the rules' fixed number.%s Your CON is added either way." % [die, " Max: your table's rule." if most else ""]))
 	if str(st.how) != "":
 		var hp: Array = LevelUp.max_after(_who(), _ci(), int(st.die), _hp_mods(p))
 		var res := K.L("%s: %d more hit points, %d → %d" % [str(st.text), int(hp[2]), int(hp[0]), int(hp[1])], t.fn, 15, t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
@@ -573,6 +578,12 @@ func _hp_part(p: Dictionary) -> void:
 		v.add_child(res)
 		var con: int = int(Rules.compute(ch).abilities.con.mod)
 		v.add_child(_small("The d%d's %d, %s CON%s." % [die, int(st.die), U.signed(con), " and what adds per level" if int(hp[2]) != int(st.die) + con else ""]))
+
+# Whether Max is offered: the table's house rule (core/table_net.gd max_hp) while at one; away from a
+# table the player knows their own.
+func _max_ok() -> bool:
+	var net = load("res://core/table_net.gd").running(s.get_tree())
+	return net == null or net.role == "" or net.house_rule("max_hp") == "on"
 
 # What this level itself adds to the hit points per level (a draconic sorcerer's), for the line above.
 func _hp_mods(p: Dictionary) -> Array:

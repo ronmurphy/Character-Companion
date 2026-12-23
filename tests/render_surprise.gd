@@ -52,7 +52,7 @@ func _initialize() -> void:
 			net.ch["features"] = [{"name": "Rage"}, {"name": "Feral Instinct"}]
 	if shot != "picker" and shot != "rule":
 		var toks: Array = rec.tokens
-		var f := Fight.start(toks, net.device_id(), [], {}, [], Callable(), {"g1": "2014", "g2": "2014", "o1": "2014"} if not player else {"holt": year}, true)
+		var f := Fight.start(toks, net.device_id(), [], {}, [], Callable(), {"g1": "2014", "g2": "2014", "o1": "2014"} if not player else {"holt": year}, "group")
 		if shot != "roll":
 			for x in [["g1", 17], ["g2", 17], ["holt", 14], ["o1", 9]]:
 				Fight.set_init(f, x[0], x[1])
@@ -88,7 +88,7 @@ func _initialize() -> void:
 		"conds":
 			tu.cond_pop("holt")
 		"rule":
-			mv._table_menu()
+			load("res://ui/house_rules.gd").open(self, th, net)
 	for i in 60:
 		await process_frame
 	root.get_texture().get_image().save_png(out.path_join("surprise-%s.png" % shot))
