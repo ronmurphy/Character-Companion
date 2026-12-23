@@ -34,8 +34,8 @@ const PARTS := {
 		["abilities", "Tap any number to roll it. Hold it to see where it comes from.", false, "next"],
 		["hp", "Took a hit, or got healed? − and + change your hit points.", false, ""],
 		["status", "Status: what's on you. + adds advantage, a condition, Rage, or a magic item you switch on (a Flame Tongue's flames, Boots of Speed); a potion you drink shows here while it lasts.", false, ""],
-		["join", "Play together: find your DM's table on the same Wi-Fi. Your token goes on their map.", false, ""],
-		["together", "Play together: find your DM's table on the same Wi-Fi. Your token goes on their map.", false, ""],
+		["join", "Game night: when your DM opens a table on this Wi-Fi, it comes up here by itself, and you tap Join. Play together looks for it too.", false, ""],
+		["together", "Game night: when your DM opens a table on this Wi-Fi, it comes up here by itself, and you tap Join. Then the DM's map is here, with your token on it.", false, ""],
 		["tabs", "Your spells, skills, features, gear and notes. New spells: Add a spell, under your spells.", false, "next"],
 		["ask", "Ask: a rules question, answered from the free rules.", false, ""],
 		["", "In a fight, your turn comes up at the bottom of the screen: tap what you do, and End turn when you're done. Your potions and magic items are in Bonus and in Action › Use an object.", true, ""]],
@@ -66,7 +66,7 @@ const PARTS := {
 		["loot", "Loot: this map's loot tables. An encounter can name one, rolled when its monsters are beaten; Roll it now opens a chest at the table.", false, ""],
 		["npcs", "NPCs: the people the party meets here, with your notes and their mood. Put one on the map and everyone sees the token; a tap on it shows you the rest.", false, ""],
 		["dm_ask", "Ask: the wizard knows the table, the party and the monsters' stat blocks. It answers rules questions and rolls dice only you see.", false, ""],
-		["together", "Play together: host the table. The players tap Play together on their phones.", false, ""],
+		["together", "Play together: host the table. It comes up on the players' phones by itself, and they tap Join.", false, ""],
 		["fight", "Fight! Tap the room where it is (or Whole map): those in it roll initiative, and Next moves the turn on.", false, ""]],
 }
 # The part that follows each one, shown when its screen opens.

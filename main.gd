@@ -13,6 +13,7 @@ const ReportSheet := preload("res://ui/report_sheet.gd")
 const Report := preload("res://core/report.gd")
 const TurnUI := preload("res://ui/turn_ui.gd")
 const Tour := preload("res://ui/tour.gd")
+const TableCall := preload("res://ui/table_call.gd")
 const Monsters := preload("res://core/monsters.gd")
 const TableNetScript := preload("res://core/table_net.gd")
 const BackRule := preload("res://ui/back_rule.gd")
@@ -279,6 +280,7 @@ func _show_character(ch: Dictionary) -> void:
 	BackRule.home(sh, show_list)
 	sh.refresh_requested.connect(func(c): show_list().refresh_later(c))
 	_swap(sh)
+	TableCall.on(sh, ch, _wide)  # "Gabe's table is open": the table finds the player
 	Tour.opened(get_tree(), "player_sheet", preload("res://ui/themes.gd").get_theme(str(U.dg(ch, "display").get("theme", "obsidian"))))
 
 func show_list() -> Control:

@@ -31,6 +31,12 @@ static func real_dice() -> bool:
 	cf.load(PREFS)
 	return str(cf.get_value("app", "dice", "app")) == "real"
 
+# Said already which dice, here or in Settings (ui/table_call.gd asks once, while a player waits to be let in).
+static func chosen() -> bool:
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	return cf.has_section_key("app", "dice")
+
 static func set_real_dice(on: bool) -> void:
 	var cf := ConfigFile.new()
 	cf.load(PREFS)

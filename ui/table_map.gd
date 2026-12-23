@@ -173,14 +173,16 @@ func _on_map() -> void:
 	var mine := _mine(net)
 	if is_instance_valid(_pic):
 		_pic.picked = mine
-		if _pic.renew(net):
+		if (net.role == "host" or net.map_in or net.is_dm()) and _pic.renew(net):
 			_light_put(net)
 			return
 	for c in _body.get_children():
 		c.queue_free()
-	_pic = MapStill.make(net, net.ch, t, mine)
+	# Just joined, or back from a long sleep: not last week's map, or the one before (core/table_net.gd map_in).
+	var here: bool = net.role == "host" or net.map_in or net.is_dm()
+	_pic = MapStill.make(net, net.ch, t, mine) if here else null
 	if _pic == null:
-		var msg := "The DM hasn't put a map on the table yet." if str(net.status).begins_with("At ") or net.role == "host" else str(net.status)
+		var msg := ("The table's map is on the way." if net.map_there == true else "The DM hasn't put a map on the table yet.") if str(net.status).begins_with("At ") or net.role == "host" else str(net.status)
 		var l := K.L(msg, t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER  # the middle of the frame, across its width

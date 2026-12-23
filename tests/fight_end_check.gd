@@ -130,6 +130,7 @@ func _run() -> void:
 	img.save_png(map_path)
 	var net = load("res://core/table_net.gd").get_net(self)
 	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.map_in = true  # the table's map has come (core/table_net.gd)
 	net.role = "guest"
 	net.ch = ch
 	net.shared_file = map_path.get_file()

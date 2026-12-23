@@ -24,22 +24,26 @@ static func row(t: Dictionary, name: String, sub: String, btns: Array) -> Contro
 		r.add_child(K.center_v(b))
 	return K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, r, [10, 6, 8, 6])
 
-# Not at a table: Play together, Host this table, the tables found on this Wi-Fi, an address to
-# type. Opening it starts looking (net.look); `hosted` is called after Host this table.
+# Not at a table: Play together, the tables found on this Wi-Fi, an address to type, Host this table (first
+# for the DM, who hosts; last for a player). Opening it starts looking (net.look); `hosted` is called after Host this table.
 static func join_list(net, ch: Dictionary, t: Dictionary, save: Callable, hosted: Callable) -> VBoxContainer:
 	net.look(ch, save)
 	var v := K.VB(8)
 	v.add_child(K.L("Play together", t.fh, 19, t.text))
 	if net.status != "":
 		v.add_child(K.L(str(net.status), t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	v.add_child(chip(t, "Host this table", func():
+	var dm: bool = net.is_dm_profile(ch)
+	var hosts := chip(t, "Host this table", func():
 		var err: String = net.host(ch, save)
 		if err != "":
 			net.status = err
-		hosted.call()))
+		hosted.call(), dm)
+	hosts.name = "HostThis"
+	if dm:
+		v.add_child(hosts)
 	v.add_child(K.L("TABLES ON THIS WI-FI", t.fb, 11, t.accent))
 	if net.found.is_empty():
-		v.add_child(K.L("Looking… (the host taps Host this table)", t.fb, 13, t.text2))
+		v.add_child(K.L("Looking… (the DM hosts one, and it shows here)", t.fb, 13, t.text2))
 	for k in net.found:
 		var tb: Dictionary = net.found[k]
 		v.add_child(row(t, str(tb.name), "%s · %d player%s" % [tb.device, tb.players, "" if tb.players == 1 else "s"],
@@ -55,6 +59,10 @@ static func join_list(net, ch: Dictionary, t: Dictionary, save: Callable, hosted
 	v.add_child(K.HB(6, [addr, K.center_v(chip(t, "Join", func():
 		if addr.text.strip_edges() != "":
 			net.join(addr.text.strip_edges()), false))]))
+	if not dm:
+		# Last and plain: first and in gold, players took it for Join (game night, 2026-12-18).
+		v.add_child(K.L("NO TABLE YET?", t.fb, 11, t.accent))
+		v.add_child(K.HB(8, [hosts, K.expand(K.center_v(K.L("Everyone joins this device.", t.fb, 13, t.text2)))]))
 	return v
 
 # The host: each device asking to join, with Let in (as the DM, or as a player) and No.

@@ -33,7 +33,9 @@ for k in strip_sheet rest_fight gear_width roll_log pickers fight_end mcp links 
 # Each check keeps the agent's chats, names and settings in its own folder (CC_AGENT_FILES,
 # CC_AGENT_CFG), not the app's; and its own home (HOME, XDG_*), so the app's user:// (characters,
 # dm.json, app.cfg) and Documents (maps, play histories) are the check's, never the user's.
-G="HOME=\$D/home XDG_DATA_HOME=\$D/home/.local/share XDG_CONFIG_HOME=\$D/home/.config CC_AGENT_FILES=\$D/agent_files CC_AGENT_CFG=\$D/agent.cfg timeout 240 godot --headless --path ."
+# CC_NO_WATCH: an open sheet doesn't look for tables by itself (core/table_net.gd watch), or the checks would
+# find each other's; join_call is the one that does.
+G="HOME=\$D/home XDG_DATA_HOME=\$D/home/.local/share XDG_CONFIG_HOME=\$D/home/.config CC_AGENT_FILES=\$D/agent_files CC_AGENT_CFG=\$D/agent.cfg CC_NO_WATCH=1 timeout 240 godot --headless --path ."
 
 declare -A CMD
 CMD[unit]="$G -s res://tests/run_tests.gd"
@@ -188,6 +190,8 @@ CMD[save_call]="(CC_TABLE_PORTS=-19180 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $
 	sleep 2; CC_TABLE_PORTS=-19180 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/save_call_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[phone_table]="(CC_TABLE_PORTS=-19700 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_phone_check.gd -- host \$D > \$D/host.txt 2>&1 &
 	sleep 2; CC_TABLE_PORTS=-19700 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=cccc $G -s res://tests/table_phone_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
+CMD[join_call]="(CC_TABLE_PORTS=-19050 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/join_call_check.gd -- host \$D > \$D/host.txt 2>&1 &
+	sleep 1; CC_TABLE_PORTS=-19050 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=cccc ${G/CC_NO_WATCH=1/} -s res://tests/join_call_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
 
 pick=()
 for k in "${!CMD[@]}"; do

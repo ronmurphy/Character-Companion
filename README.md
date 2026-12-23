@@ -140,6 +140,7 @@ Each file is named once, under what it is mostly for. Each line comes from the f
 - `ui/table_map.gd`: the table's map on a phone held upright, full screen over the sheet.
 - `ui/map_still.gd`: that map as a still picture, with every token and its name; pinch to zoom.
 - `ui/name_tags.gd`: where names go over a crowd of tokens.
+- `ui/table_call.gd`: the table finds the player: the "Join as …?" card, the gold bar, and the cover over the map until the table's own map has come.
 - `ui/table_panel.gd`: the lists: the tables on this Wi-Fi to join, and who asks to come in.
 - `ui/familiars.gd`, `ui/familiar_note.gd`, `ui/note_write.gd`: notes passed at the table, carried by a familiar (raven, owl, bat, cat, rat, frog).
 - `ui/notes_log.gd`: the DM's list of the notes passed.

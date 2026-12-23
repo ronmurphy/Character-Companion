@@ -53,6 +53,7 @@ var _edge: Control  # that drag handle
 var _area_w := -1.0  # the area width its sheet was last laid out for
 var toast_layer: Control  # folded: roll messages show over the map, not in the hidden sheet
 var map_view: Control  # floating: the battle map fills the screen behind the sheet (ui/map_view.gd)
+var map_covered := false  # ui/table_call.gd is in its place: no table yet, or its map isn't here
 
 func setup(character: Dictionary, store = null) -> Control:
 	ch = character
@@ -341,7 +342,7 @@ func _layout() -> void:
 	# Folded to the rail: the map fills the area beside the rail, whose tabs slide the sheet out.
 	# Docked: the map fills the area beside the panel (#21, pick C; it was the area's own tabs).
 	area_sheet.visible = false
-	map_view.visible = true
+	map_view.visible = not map_covered
 	# Folded on a tablet, the rail's tabs are the sheet's: the slid-out sheet hides its own (#21).
 	if panel_sheet.hide_nav != _no_nav():
 		panel_sheet.hide_nav = _no_nav()

@@ -102,7 +102,7 @@ const SEAT_MIN := 60  # minutes: an app restarted within this long of being at a
 const REJOIN_MS := 60000  # …trying this long
 const AWAY_SAID_MS := 30 * 60 * 1000  # a player who said "away" keeps their spot this long
 const AWAY_QUIET_MS := 3 * 60 * 1000  # one who just went quiet (the user, 2026-12-06: less noise)
-const KNOWN_DAYS := 7  # a device let in comes straight back in for a week
+const KNOWN_DAYS := 30  # a device let in comes straight back in for a month (it was a week: a game missed, and Let in again; the user, 2026-12-23)
 
 # Host: players away (asleep, another app, gone quiet), device → {char, name, until, said}.
 var away := {}
@@ -5482,6 +5482,10 @@ func rejoin(c: Dictionary, save: Callable) -> bool:
 	if st.is_empty() or role != "":
 		return false
 	look(c, save)
+	_list_open = false
+	map_in = false
+	map_there = null
+	greet = false
 	alert = {}
 	house = {}
 	_table_id = str(st.get("id", ""))
@@ -5708,7 +5712,7 @@ func let_in(id: int, yes: bool, as_dm := false) -> void:
 	p.state = "in"
 	if not p.get("test", false):
 		_remember(str(p.device), str(p.char))
-	_send_to(p, {"t": "welcome", "table": table_name, "host": my_id()})
+	_send_to(p, {"t": "welcome", "table": table_name, "host": my_id(), "map": not host_rec().is_empty()})
 	_add_guest_token(id, p)
 	_send_map_to(p)
 	if str(p.get("pic", "")) != "":
@@ -6517,11 +6521,78 @@ func _answer_finders() -> void:
 		var q = JSON.parse_string(pkt)
 		if not (q is Dictionary) or q.get("app") != APP or q.get("ask") != true:
 			continue
-		var ans := {"app": APP, "v": VERSION, "id": my_id(), "name": table_name, "device": device_name(), "players": players().size(), "port": GAME_PORT}
+		var ans := {"app": APP, "v": VERSION, "id": my_id(), "name": table_name, "device": device_name(), "players": players().size(), "port": GAME_PORT, "who": _who_is_here()}
+		if testing():
+			ans["test"] = true  # the DM trying a map out with the test party: in the list, but no card comes up for it
 		_udp.set_dest_address(ip, port)
 		_udp.put_packet(JSON.stringify(ans).to_utf8_buffer())
 
+# Who's at the table, for the card on the players' phones: up to six names, the DM's marked.
+func _who_is_here() -> Array:
+	return players().filter(func(p): return not is_tester(str(p.get("id", "")))).slice(0, 6).map(func(p): return str(p.get("name", "")).substr(0, 24) + (" (DM)" if p.get("dm", false) else ""))
+
 # ---------- guest ----------
+
+# A table nearby, found by itself (the user's pick A, 2026-12-23: mockups/shots/app/join-options-phone.jpg;
+# game night, 2026-12-18: "everyone completely forgot how to join a table"). While a character's sheet is
+# open (ui/table_call.gd) and it's at no table, the app asks the Wi-Fi for one: every second for the first
+# minute and after waking, then every five.
+const WATCH_FAST_MS := 60000
+const WATCH_MS := 5000
+var _watcher := 0  # whose looking it is (ui/table_call.gd's own number; a phone turned sideways: the new screen's before the old one's gone), 0: nobody's
+var _watch_since := 0
+var _list_open := false  # a list of tables is on screen: every second, as long as it is
+var passed := {}  # tables told Not now, left, or that said No (their id): no card for them again till the app restarts
+# The table's own map has come since joining (the user, 2026-12-18: "a map needs to be blanked out or hidden
+# from before a player joins a table, the map may change after the table sync and join"): until then the map's
+# place is covered. A short loss of the Wi-Fi keeps it.
+var map_in := false
+var map_there = null  # the host said it has a map up (true, false; null: an older app, which doesn't say)
+var greet := false  # joined by a tap, not back by itself: let in, the dice question and the map come up
+const AWAY_COVER_S := 60.0  # away longer than this: the map may be another one by now
+var _paused_wall := 0.0  # by the clock on the wall: the engine's own stops while a phone sleeps
+
+func watch(c: Dictionary, save: Callable, by: Object) -> void:
+	if OS.get_environment("CC_NO_WATCH") != "":
+		return  # the other checks: they'd find each other's tables
+	_watcher = by.get_instance_id()
+	_watch_since = Time.get_ticks_msec()
+	if role == "":
+		ch = c
+		save_cb = save
+		_open_finder()
+
+func unwatch(by: Object) -> void:
+	if _watcher == by.get_instance_id():
+		_watcher = 0
+		if not _list_open:
+			stop_looking()
+
+# The tables to tell the player about, those passed over left out.
+func calls() -> Array:
+	return found.values().filter(func(tb): return not tb.get("test", false) and not passed.has(_pass_key(tb)))
+
+func passed_calls() -> Array:
+	return found.values().filter(func(tb): return not tb.get("test", false) and passed.has(_pass_key(tb)))
+
+static func _pass_key(tb: Dictionary) -> String:
+	return str(tb.id) if str(tb.get("id", "")) != "" else "%s:%d" % [tb.ip, tb.port]
+
+func pass_over(tb: Dictionary) -> void:
+	passed[_pass_key(tb)] = true
+	changed.emit()
+
+func _ask_every() -> int:
+	return WATCH_MS if role == "" and not _list_open and Time.get_ticks_msec() - _watch_since > WATCH_FAST_MS else 1000
+
+func _open_finder() -> void:
+	if _udp == null:
+		_udp = PacketPeerUDP.new()
+		_udp.set_broadcast_enabled(true)
+		# A fixed port for the answers, so a computer's firewall can let them in (ANSWER_PORT).
+		if _udp.bind(ANSWER_PORT) != OK:
+			_udp.bind(0)
+	_ask_at = 0
 
 var _guest_players: Array = []
 var _join_at := {}
@@ -6532,22 +6603,22 @@ func look(c: Dictionary, save: Callable) -> void:
 		stop()
 	ch = c
 	save_cb = save
-	if _udp == null:
-		_udp = PacketPeerUDP.new()
-		_udp.set_broadcast_enabled(true)
-		# A fixed port for the answers, so a computer's firewall can let them in (ANSWER_PORT).
-		if _udp.bind(ANSWER_PORT) != OK:
-			_udp.bind(0)
-	_ask_at = 0
+	_list_open = true
+	_open_finder()
 
 func join(ip: String, port := GAME_PORT) -> void:
 	_retry = {}
+	map_in = false
+	map_there = null
+	greet = true
 	alert = {}
 	_table_id = ""
 	house = {}  # this table's rules come with its players list, not those of one hosted here before
 	for k in found:
 		if str(found[k].ip) == ip:
 			_table_id = str(found[k].get("id", ""))
+			passed.erase(_pass_key(found[k]))
+			table_name = str(found[k].name)  # "Joining Gabe's table…" before it answers
 	_connect(ip, port)
 
 func _connect(ip: String, port: int) -> void:
@@ -7033,6 +7104,7 @@ func _guest_message(m: Dictionary) -> void:
 			if host_device != "":
 				_table_id = host_device  # joined by a typed address: found again on the Wi-Fi if it moves (Antigravity's review, 2026-12-16)
 			status = "At %s" % table_name
+			map_there = m.get("map") if m.get("map") is bool else null
 			if is_dm_profile(ch) and not in_fight():
 				_fight_offers = fights_saved()  # the DM at a player's table: their own saved fights
 			if _retry.is_empty():
@@ -7045,6 +7117,8 @@ func _guest_message(m: Dictionary) -> void:
 			_save_seat()
 		"no":
 			status = str(m.get("why", "The host said no."))
+			if _table_id != "":
+				passed[_table_id] = true
 			_leave_quietly()
 		"players":
 			_guest_players = m.get("list", []) if m.get("list") is Array else []
@@ -7240,6 +7314,7 @@ func _got_map(m: Dictionary) -> void:
 		_dm_lists.erase(file)
 	maps.push_front(mine)
 	shared_file = file
+	map_in = true
 	_saved()
 	map_changed.emit()
 
@@ -7332,6 +7407,8 @@ func _leave_quietly() -> void:
 		_tcp.disconnect_from_host()
 	_tcp = null
 	role = ""
+	map_in = false
+	greet = false
 	# Off the table: stop asking the Wi-Fi every second (Antigravity's review, 2026-12-16: after a
 	# rejoin or a lost table gave up it went on for ever). A Join panel still open asks again as it
 	# fills (ui/table_panel.gd join_list: net.look).
@@ -7349,9 +7426,10 @@ func _leave_quietly() -> void:
 		fight = {}  # the table ended: its fight too (the tracker and turn strip go)
 		fight_changed.emit()
 
-# The panel closed without joining: stop asking the Wi-Fi.
+# The panel closed without joining: stop asking the Wi-Fi, unless a sheet is open that watches for a table.
 func stop_looking() -> void:
-	if role == "" and _udp != null:
+	_list_open = false
+	if role == "" and _udp != null and _watcher == 0:
 		_udp.close()
 		_udp = null
 		found.clear()
@@ -7392,6 +7470,12 @@ func stop() -> void:
 	_udp = null
 	if role == "guest":
 		_forget_seat()  # left by choice: not back in by itself next time
+		if _table_id != "":
+			passed[_table_id] = true  # nor asked again: the bar on the sheet has it
+	map_in = false
+	map_there = null
+	greet = false
+	_list_open = false
 	if not ch.is_empty():
 		_aura_put({})  # no paladin near you away from the table
 	role = ""
@@ -7569,17 +7653,21 @@ func _process(_d: float) -> void:
 				_drop(id)
 			elif p.state == "new" and Time.get_ticks_msec() - int(p.at) > 10000:
 				_drop(id)  # connected but never said hello
+	elif _udp == null and role == "" and _watcher != 0:
+		_watch_since = Time.get_ticks_msec()  # left a table, or stopped hosting: looking again
+		_open_finder()
 	elif _udp != null and (role == "" or (role == "guest" and not _retry.is_empty())):
-		# Looking: ask every second, keep the answers seen in the last 5 s.
+		# Looking: ask every second (or every five, _ask_every), keep the answers seen in the last few asks.
 		var now := Time.get_ticks_msec()
-		if now - _ask_at > 1000:
+		var every := _ask_every()
+		if now - _ask_at > every:
 			_ask_at = now
 			# Tests ask one address (CC_TABLE_ASK), as a firewall may keep broadcasts out.
 			_udp.set_dest_address(OS.get_environment("CC_TABLE_ASK") if OS.get_environment("CC_TABLE_ASK") != "" else "255.255.255.255", DISCOVER_PORT)
 			_udp.put_packet(JSON.stringify({"app": APP, "ask": true}).to_utf8_buffer())
 			var stale := false
 			for k in found.keys():
-				if now - int(found[k].at) > 5000:
+				if now - int(found[k].at) > maxi(5000, every * 3):
 					found.erase(k)
 					stale = true
 			if stale:
@@ -7591,9 +7679,10 @@ func _process(_d: float) -> void:
 			if not (a is Dictionary) or a.get("app") != APP or a.has("ask"):
 				continue
 			var key := "%s:%d" % [ip, int(a.get("port", GAME_PORT))]
-			var isnew := not found.has(key)
+			var isnew: bool = not found.has(key) or str(found[key].id) != str(a.get("id", ""))
 			found[key] = {"name": str(a.get("name", "A table")).substr(0, 60), "device": str(a.get("device", "")).substr(0, 40),
-				"players": int(a.get("players", 1)), "ip": ip, "port": int(a.get("port", GAME_PORT)), "at": now, "v": int(a.get("v", 0)), "id": str(a.get("id", ""))}
+				"players": int(a.get("players", 1)), "ip": ip, "port": int(a.get("port", GAME_PORT)), "at": now, "v": int(a.get("v", 0)), "id": str(a.get("id", "")), "test": a.get("test", false) == true,
+				"who": (a.who as Array).slice(0, 6).map(func(x): return str(x).substr(0, 30)) if a.get("who") is Array else []}
 			# Trying to get back to a table whose address changed (the laptop restarted): follow it.
 			if not _retry.is_empty() and _table_id != "" and str(a.get("id", "")) == _table_id and ip != str(_retry.ip):
 				_retry.ip = ip
@@ -7655,6 +7744,7 @@ func _notification(what: int) -> void:
 		return  # a test player sleeps and wakes with the host's own device
 	if what == NOTIFICATION_APPLICATION_PAUSED:
 		_paused_at = Time.get_ticks_msec()
+		_paused_wall = Time.get_unix_time_from_system()
 		if role == "guest" and status.begins_with("At "):
 			_save_seat()  # the system may end the app while it's away
 		if role == "guest" and _tcp != null and status.begins_with("At "):
@@ -7668,8 +7758,13 @@ func _notification(what: int) -> void:
 					_flush(peers[id].tcp, peers[id].out, 1 << 30)
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		var now := Time.get_ticks_msec()
-		var long := _paused_at > 0 and now - _paused_at > 5000
+		var gone := Time.get_unix_time_from_system() - _paused_wall if _paused_wall > 0.0 else 0.0
+		var long := _paused_at > 0 and (now - _paused_at > 5000 or gone > 5.0)
+		if gone > AWAY_COVER_S:
+			map_in = false  # the table may be on another map by now: covered until it's here again
 		_paused_at = 0
+		_paused_wall = 0.0
+		_watch_since = now
 		if role == "guest":
 			_heard = now
 			if _tcp != null and status.begins_with("At "):
