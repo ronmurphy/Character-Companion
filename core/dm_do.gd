@@ -26,6 +26,7 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 const Walls := preload("res://core/walls.gd")
 const Play := preload("res://core/play.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
+const Clock := preload("res://core/clock.gd")
 
 const MOST := 20  # steps in one plan
 const MOST_NEW := 20  # monsters in one step
@@ -70,6 +71,8 @@ const STEPS := {
 	"point": ["play fight", "{at: [column, row]} (a ring on every screen for a few seconds)"],
 	"give_rewards": ["play", "{} (the XP and loot waiting in Rewards)"],
 	"house_rule": ["prep play fight", "{rule: \"enemies initiative\", to: \"by kind\"|\"one d20 for all\"|\"each its own\"}, {rule: \"weight\", to: \"counted\"|\"not counted\"|\"each sheet's own\"}, {rule: \"spell materials\", to: \"needed\"|\"costly ones only\"|\"not needed\"} or {rule: \"party first\"|\"bonus potions\"|\"endless ammunition\"|\"max hit points\"|\"cover from the map\"|\"all\", on: true|false} (all: the main switch; off is the free rules)"],
+	"pass_time": ["play fight", "{time: \"10 minutes\"|\"8 hours\"|\"1 day\", rest?: long|short} (the game clock moves on, and spells end on time by it; rest: also offers every player that rest)"],
+	"set_clock": ["play", "{day: 3, time: \"9:40 am\"} (only what the game clock says: no time passes)"],
 	"undo": ["prep play fight", "{} (takes back your last plan)"],
 }
 # A small model's other words for a step.
@@ -77,7 +80,8 @@ const ALSO := {"add": "add_monster", "add_token": "add_monster", "spawn": "add_m
 	"remove_token": "remove", "hurt": "damage", "deal_damage": "damage", "call_save": "save", "saving_throw": "save", "set_condition": "condition", "attack_target": "aim", "target": "aim",
 	"fight": "start_fight", "begin_fight": "start_fight", "next": "next_turn", "end_turn": "next_turn", "undo_turn": "back_a_turn", "set_initiative": "initiative",
 	"stop_fight": "end_fight", "show_room": "reveal_room", "reveal": "reveal_room", "open_door": "door", "light": "daylight", "send_note": "note", "message": "note",
-	"add_npc": "npc", "add_encounter": "encounter", "loot": "loot_table", "house_rules": "house_rule", "table_rule": "house_rule", "set_rule": "house_rule", "add_loot_table": "loot_table", "give_loot": "give_rewards", "add_map_note": "map_note"}
+	"add_npc": "npc", "add_encounter": "encounter", "loot": "loot_table", "house_rules": "house_rule", "table_rule": "house_rule", "set_rule": "house_rule", "add_loot_table": "loot_table", "give_loot": "give_rewards", "add_map_note": "map_note",
+	"advance_time": "pass_time", "advance_clock": "pass_time", "clock": "set_clock", "set_time": "set_clock", "game_clock": "set_clock"}
 
 # ---------- the map, and the switch ----------
 
@@ -228,6 +232,31 @@ static func apply(p: Dictionary) -> String:
 	return "applied" if (p.lines as Array).size() else "failed"
 
 # What an Undo took back, and what it couldn't.
+# "8 hours", "1 day and 2 hours", "90 min" in seconds; 0 when it says no time.
+static func secs_of(text: String) -> int:
+	var out := 0
+	for m in RegEx.create_from_string("(?:\\b(?:an?|one)\\s+|(\\d+)\\s*)(d(?:ays?)?|h(?:ours?|rs?)?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?|rounds?|weeks?)\\b").search_all(text.to_lower().replace("half an hour", "30 min")):
+		var n := maxi(1, int(m.get_string(1)))
+		var u := m.get_string(2).to_lower()
+		out += n * (6 if u.begins_with("round") else (7 * Clock.DAY if u.begins_with("week") else {"d": Clock.DAY, "h": 3600, "m": 60, "s": 1}[u[0]]))
+	return mini(out, 400 * Clock.DAY)
+
+# "9:40 am", "21:15", "noon" as minutes into the day; -1 when it isn't a time.
+static func minute_of(text: String) -> int:
+	var words := {"midnight": 0, "dawn": 360, "sunrise": 360, "morning": 540, "noon": 720, "midday": 720, "afternoon": 900, "evening": 1080, "dusk": 1140, "sunset": 1140, "night": 1260}
+	var w := text.strip_edges().to_lower()
+	if words.has(w):
+		return words[w]
+	var m := RegEx.create_from_string("^(\\d{1,2})(?::(\\d{2}))?\\s*([ap])?\\.?(?:m\\.?)?$").search(w)
+	if m == null:
+		return -1
+	var h := int(m.get_string(1))
+	if m.get_string(3) != "":
+		if h < 1 or h > 12:
+			return -1
+		h = h % 12 + (12 if m.get_string(3) == "p" else 0)
+	return h * 60 + int(m.get_string(2)) if h < 24 and int(m.get_string(2)) < 60 else -1
+
 static func undone_text(p: Dictionary) -> String:
 	var stayed: Array = p.get("stayed", [])
 	var back: Array = (p.lines as Array).filter(func(l): return not l in stayed)
@@ -513,7 +542,7 @@ static func _check(c: Dictionary, x) -> Dictionary:
 	var k := _name(x)
 	if not STEPS.has(k):
 		return {"err": "there's no such step. " + guide()}
-	if not (k in ["note", "freeze", "give_rewards", "whose_move", "undo", "house_rule"]) and c.rec.is_empty() and not (k in ["damage", "heal", "temp_hp", "save"] and c.net != null):
+	if not (k in ["note", "freeze", "give_rewards", "whose_move", "undo", "house_rule", "pass_time", "set_clock"]) and c.rec.is_empty() and not (k in ["damage", "heal", "temp_hp", "save"] and c.net != null):
 		return {"err": "No map is open: the DM opens one first."}
 	var who = null
 	if k in ["move", "remove", "damage", "heal", "temp_hp", "save", "condition", "aim", "set_turn", "initiative", "join_fight", "leave_fight", "whose_move", "surprised"]:
@@ -906,6 +935,26 @@ static func _check(c: Dictionary, x) -> Dictionary:
 			s["rid"] = str(open[-1].id)
 			s["line"] = "Give out the rewards"
 			s["sub"] = str(open[-1].get("title", ""))
+		"pass_time":
+			if not on_net or c.net.the_clock().is_empty():
+				return {"err": TABLE}
+			s["s"] = secs_of(str(x.get("time", x.get("by", ""))))
+			if s.s <= 0:
+				return {"err": "time: how long, like \"10 minutes\", \"8 hours\" or \"1 day\"."}
+			s["rest"] = str(x.get("rest", "")) if str(x.get("rest", "")) in ["long", "short"] else ""
+			if s.rest != "" and c.net.in_fight():
+				return {"err": "No rest during a fight."}
+			s["line"] = "%s pass%s" % [Clock.long(s.s), ("" if s.rest == "" else ", and everyone is offered a %s rest" % s.rest)]
+		"set_clock":
+			if not on_net or c.net.the_clock().is_empty():
+				return {"err": TABLE}
+			var now: Dictionary = c.net.the_clock()
+			var mins := minute_of(str(x.get("time", ""))) if str(x.get("time", "")) != "" else Clock.secs(now) % Clock.DAY / 60
+			if mins < 0:
+				return {"err": "time: the time of day, like \"9:40 am\" or \"21:15\"."}
+			var dayn := clampi(int(U.num(x.get("day"))), 1, 99999) if x.has("day") else Clock.day(now)
+			s["to"] = (dayn - 1) * Clock.DAY + mins * 60
+			s["line"] = "The game clock says " + Clock.words({"off": s.to, "e": 0})
 		"undo":
 			return {"err": "undo goes alone, as the only step."}
 	return s
@@ -1159,6 +1208,16 @@ static func _act(c: Dictionary, s: Dictionary) -> Dictionary:
 			if n == null or n.send_note(s.to, s.text) == "":
 				return {"err": "it couldn't be sent"}
 			return {"said": s.line.replace("Send ", "Sent ")}
+		"pass_time", "set_clock":
+			if n == null:
+				return {"err": TABLE}
+			if str(s.do) == "set_clock":
+				n.clock_op({"op": "set", "to": s.to})
+			else:
+				n.clock_op({"op": "add", "s": s.s})
+				if s.rest != "":
+					n.offer_rest(s.rest == "long")
+			return {"undo": func(): n.clock_op({"op": "undo"})}
 		"freeze":
 			if n == null:
 				return {"err": TABLE}

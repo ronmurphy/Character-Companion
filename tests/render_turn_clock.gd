@@ -23,7 +23,10 @@ func _run() -> void:
 	var out: String = args[0]
 	var what: String = args[1] if args.size() > 1 else "list"
 
-	K.S = 2.0 if what == "wide" else 1.0  # upright, the window itself is scaled (the project's 412 × 915)
+	if what in ["player", "rest"]:
+		await _player(out, what)
+		return
+	K.S = 2.0 if what in ["wide", "clockwide"] else 1.0  # upright, the window itself is scaled (the project's 412 × 915)
 	var dir := out.path_join("data-" + what)
 	DirAccess.make_dir_recursive_absolute(dir.path_join("mon"))
 	DmDock.PREFS = dir.path_join("app.cfg")
@@ -46,9 +49,9 @@ func _run() -> void:
 	f.store_string(JSON.stringify({"id": "dm", "kind": "dm", "identity": {"name": "Dungeon Master"}, "display": {"theme": OS.get_environment("THEME") if OS.get_environment("THEME") != "" else "obsidian"},
 		"maps": [{"map": dir.path_join("m.jpg"), "name": "Cellar", "at": "2026-12-19 10:00:00", "grid": {"x": 0, "y": 0, "w": 1.0 / 21, "h": 1.0 / 14, "across": 21, "down": 14}, "tokens": toks}]}))
 	f.close()
-	root.size = {"bar": Vector2i(824, 1830), "clockphone": Vector2i(824, 1830), "wide": Vector2i(1830, 824)}.get(what, Vector2i(1465, 915))
+	root.size = {"bar": Vector2i(824, 1830), "clockphone": Vector2i(824, 1830), "phonemap": Vector2i(824, 1830), "clockwide": Vector2i(1830, 824), "wide": Vector2i(1830, 824)}.get(what, Vector2i(1465, 915))
 	var home: Control = DmHome.new().setup(load("res://core/storage.gd").new(dir.path_join("chars")))
-	home.phone = what in ["bar", "wide", "clockphone"]
+	home.phone = what in ["bar", "wide", "clockphone", "phonemap", "clockwide"]
 	home.size = Vector2(root.size)
 	root.add_child(home)
 	var tu: Control = load("res://ui/turn_ui.gd").new()
@@ -81,11 +84,60 @@ func _run() -> void:
 	await _frames(14)
 	if what.begins_with("clock"):
 		mv.open_clock()
+		if OS.get_environment("SET") != "":
+			root.get_node("ClockCard")._set_open()
 		await _frames(8)
 	await _frames(6)
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(out.path_join(what + ".png"))
 	print("scale ", K.S, " root ", root.size, " factor ", root.content_scale_factor, " home ", home.size, " map ", mv.size)
+	print("wrote ", out.path_join(what + ".png"))
+	net.role = ""
+	quit()
+
+# A player's phone: the clock's window with what's running and the message that something ended
+# (player); the sheet's Rest, too soon by the clock (rest).
+func _player(out: String, what: String) -> void:
+	K.S = 1.0
+	root.size = Vector2i(824, 1830)
+	var th: String = OS.get_environment("THEME") if OS.get_environment("THEME") != "" else "obsidian"
+	var t: Dictionary = load("res://ui/themes.gd").get_theme(th)
+	var Play = load("res://core/play.gd")
+	var ch := {"id": "c1", "rules": "2014", "identity": {"name": "Mira", "classes": [{"name": "Wizard", "level": 5}]}, "display": {"theme": th},
+		"abilities": {"con": {"base": 12}, "int": {"base": 16}, "dex": {"base": 14}}, "hp": {"base": 27, "bonus": 0, "override": null},
+		"spells": [{"name": "Fly", "level": 3, "duration": "Concentration, up to 10 minutes", "description": ""}, {"name": "Hold Person", "level": 2, "duration": "Concentration, up to 1 minute", "description": ""}], "state": {}}
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.save_cb = func(): pass
+	var sheet: Control = load("res://ui/sheet.gd").new()
+	sheet.ch = ch
+	sheet.size = Vector2(412, 915)
+	root.add_child(sheet)
+	await _frames()
+	net.ch = ch
+	net.role = "guest"
+	net._dm = "devD"
+	net.clock = {"id": "t1", "e": 20 * 3600, "off": 8 * 3600, "on": true, "u": 0, "undo": 0, "at": 1}
+	load("res://core/clock.gd").rested(ch, net.clock)
+	load("res://core/item_play.gd").add_spell(ch, {"key": "sp:ma", "kind": "spell", "name": "Mage Armor", "year": "2014", "at": int(Time.get_unix_time_from_system()), "fight": "", "round": 0, "rounds": 0, "hours": 8.0})
+	Play.set_inspired(ch, 8, "Eri", "2014")
+	Play.concentrate(ch, "Hold Person")
+	net._clock_tick()
+	net._guest_message({"t": "clock", "c": net.clock.merged({"e": 20 * 3600 + 120}, true)})
+	Play.concentrate(ch, "Fly")
+	net._clock_tick()
+	net._guest_message({"t": "clock", "c": net.clock.merged({"e": 20 * 3600 + 300}, true)})
+	sheet.rebuild()
+	var ban: Control = load("res://ui/table_banner.gd").new()
+	root.add_child(ban)
+	ban.apply_theme(th)
+	if what == "player":
+		load("res://ui/clock_card.gd").open(self, t, net)
+	else:
+		sheet._rest_menu()
+	await _frames(14)
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(out.path_join(what + ".png"))
 	print("wrote ", out.path_join(what + ".png"))
 	net.role = ""
 	quit()

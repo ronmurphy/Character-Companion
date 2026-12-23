@@ -22,6 +22,8 @@ const Edition := preload("res://core/edition.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
 const DmStrip := preload("res://ui/dm_strip.gd")
+const Clock := preload("res://core/clock.gd")
+const ClockCard := preload("res://ui/clock_card.gd")
 const DmRail := preload("res://ui/dm_rail.gd")
 const LootPage := preload("res://ui/loot_page.gd")
 const NpcPage := preload("res://ui/npc_page.gd")
@@ -3821,7 +3823,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
 const LEAVE := ["Call a save", "Hurt / heal", "Loot", "NPCs", "All targets", "Tools", "House rules", "Play test", "Rewards", "View", "Ask", "Freeze", "Moves", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
-	"Light", "Back to my token", "History", "Notes", "Send a note", "Test party", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
+	"Light", "Back to my token", "History", "Notes", "Send a note", "Test party", "Clock", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
 
@@ -3833,6 +3835,54 @@ func _item(items: Array, node: Control, name := "", sub := "", fn := Callable(),
 func _tour_map() -> void:
 	if is_inside_tree() and is_visible_in_tree():
 		load("res://ui/tour.gd").at_table_map(get_tree(), t)
+
+# The game clock (core/clock.gd; the user's pick A, 2026-12-16: mockups/shots/app/clock-options.jpg):
+# the day and time, for the DM always, for the players once the DM uses it. In a fight, its round and
+# how long it has gone on ("the turn tracker can get cramped", the user), with the time after it where
+# there's room. A tap: its window (ui/clock_card.gd).
+func open_clock() -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net != null and net.role != "" and not net.the_clock().is_empty():
+		ClockCard.open(get_tree(), t, net)
+
+func _clock_text(net) -> String:
+	var c: Dictionary = net.the_clock()
+	var wide := size.x >= 700 * K.S
+	var when := Clock.words(c) if wide else Clock.time(c)
+	if not net.in_fight() or int(net.fight.get("round", 0)) <= 0:
+		return when
+	if size.x < 560 * K.S:
+		return ClockCard.fight_time(net.fight)  # a phone upright: the turn order has the round
+	var rd := "Round %d · %s" % [int(net.fight.round), ClockCard.fight_time(net.fight)]
+	return "%s  |  %s" % [rd, when] if size.x >= 1000 * K.S else rd
+
+func _clock_chip(net) -> Control:
+	var c: Dictionary = net.the_clock()
+	var fighting: bool = net.in_fight() and int(net.fight.get("round", 0)) > 0
+	var l := K.L(_clock_text(net), t.fb, 13, t.text)
+	l.name = "ClockText"
+	var p := _chip(K.HB(6, [K.center_v(K.glyph("clock" if fighting else Clock.icon(c), t.accent, 15)), K.center_v(l)]), open_clock)
+	p.name = "ClockChip"
+	p.tooltip_text = "The game clock: %s. %s" % [Clock.words(c), "Move it on, or set it" if net.is_dm() else "What's running on you, and for how long"]
+	return p
+
+# The clock moved, or a round began: its words, or the whole bar when the chip comes or goes.
+func _clock_moved() -> void:
+	if not is_instance_valid(_bar):
+		return
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	var l = _bar.find_child("ClockText", true, false)
+	var want: bool = net != null and _clock_shows(net, current())
+	if (l != null) != want or (l != null and l.text.length() != _clock_text(net).length()):
+		_rebuild_bar()
+	elif l != null and l.text != _clock_text(net):
+		l.text = _clock_text(net)
+
+func _clock_shows(net, rec: Dictionary) -> bool:
+	if net.role == "" or not _table_map(rec):
+		return false
+	var c: Dictionary = net.the_clock()
+	return not c.is_empty() and (net.is_dm() or c.get("on", false) == true)
 
 func _top_bar(rec: Dictionary) -> Control:
 	var items := []
@@ -3993,6 +4043,8 @@ func _top_bar(rec: Dictionary) -> Control:
 				holder["c"] = lc
 				_item(items, lc, "Light", "out" if lit != "" else ("darkvision, or a light from your gear" if dv > 0 else "a light from your gear"), light_fn, lit != "")
 	var netb = TableNet.running(get_tree()) if is_inside_tree() else null
+	if netb != null and _clock_shows(netb, rec):
+		_item(items, _clock_chip(netb), "Clock", Clock.words(netb.the_clock()), open_clock)
 	var show := Callable()
 	if netb != null and netb.role == "guest" and netb.is_dm() and not rec.is_empty() and not rec.has("table"):
 		show = show_to_table
@@ -4136,6 +4188,12 @@ func _top_bar(rec: Dictionary) -> Control:
 	for nm in LEAVE:
 		if _row_w(items, gone) <= room:
 			break
+		if nm == "Clock" and map_at >= 0:
+			# A phone upright: the map's name without its size, before the clock goes.
+			items[map_at].node.free()
+			items[map_at].node = K.tour(_map_chip(_short_title(rec)), "maps")
+			if _row_w(items, gone) <= room:
+				break
 		for it in items:
 			if (it.name == nm or str(it.name).begins_with(nm + ":")) and not (it in gone):  # "Moves: speed"
 				gone.append(it)
@@ -4157,7 +4215,7 @@ func _top_bar(rec: Dictionary) -> Control:
 	for it in items:
 		if it in gone:
 			it.node.free()
-		else:
+		elif it.name != "Clock":
 			kids.append(it.node)
 	# A note for a few seconds (Hidden from players, Up to date…) takes what room is left, cut short.
 	var note := K.L(_status, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -4168,6 +4226,9 @@ func _top_bar(rec: Dictionary) -> Control:
 	note_box.name = "BarNote"
 	_let_through(note_box)  # it fills the bar's empty middle: presses there go on to the map (Antigravity, batch 7)
 	kids.insert(kids.size() - (1 if on_sync.is_valid() and not gone.any(func(x): return x.name == "Get maps") else 0), note_box)
+	for it in items:
+		if it.name == "Clock" and not (it in gone):
+			kids.append(it.node)  # at the bar's right end
 	if gone.size() or ask_switch.is_valid():
 		var more := _chip(K.L("•••", t.fb, 13, t.accent), _more_menu.bind(gone))
 		more.tooltip_text = "More: " + ", ".join(gone.map(func(x): return x.name) + (["Wizard asks before doing"] if ask_switch.is_valid() else []))
@@ -4196,7 +4257,7 @@ func _row_w(items: Array, gone: Array) -> float:
 			w += _min_w(it.node)
 			n += 1
 	if gone.size() or ask_switch.is_valid():
-		w += (13 * 3 + 24 + 8) * K.S  # ••• and its gap, about
+		w += 44 * K.S  # •••, about (its gap: n)
 		n += 1
 	return w + 8 * K.S * maxf(0, n - 1)
 
@@ -6269,6 +6330,7 @@ func _net_hook(net) -> void:
 		net.fight_changed.connect(_net_fight_changed)
 		net.turn_changed.connect(_net_fight_changed)
 		net.walk_changed.connect(_rebuild_bar)
+		net.clock_changed.connect(_clock_moved)
 		net.combat_changed.connect(_area_landed)
 		net.combat_changed.connect(_asked_back)
 		net.notes_changed.connect(_net_notes_changed)

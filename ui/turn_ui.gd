@@ -26,6 +26,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const Effects := preload("res://core/effects.gd")
 const HealTo := preload("res://core/heal_to.gd")
+const Clock := preload("res://core/clock.gd")
 const PREFS := "user://app.cfg"
 const DmDock := preload("res://ui/dm_dock.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
@@ -2202,6 +2203,8 @@ func revive(spell: String) -> bool:
 		var sub := ""
 		if int(e.get("died", 0)) > 0:
 			sub = " · died in round %d" % int(e.died)
+		elif r.has("rounds") and int(e.get("ago", -1)) >= 0:
+			sub = " · died %s ago" % Clock.passed(int(e.ago))
 		elif r.has("rounds"):
 			unsure.append(str(e.get("name", "?")))
 		var b := _chip(str(e.get("name", "?")) + sub, _revive_send.bind(str(e.get("dev", "")), str(r.get("name", spell))), true, 14)
@@ -2244,6 +2247,9 @@ func _revive_who(spell: String) -> Dictionary:
 			if ago > int(r.rounds):
 				out.late.append("%s (died %d rounds ago)" % [nm, ago])
 				continue
+		elif r.has("rounds") and int(e.get("ago", -1)) > int(r.rounds) * 6:
+			out.late.append("%s (died %s ago)" % [nm, Clock.passed(int(e.ago))])  # by the game clock
+			continue
 		out.ok.append(e)
 	return out
 
@@ -2267,7 +2273,8 @@ func revive_why_not(spell := "") -> String:
 		why.append("Out of reach (a touch): %s." % ", ".join(who.far))
 	return " ".join(why)
 
-# The other players who are dead: those in this fight ({id, dev, name, died: the round, 0 unknown}),
+# The other players who are dead: those in this fight ({id, dev, name, died: the round, 0 unknown,
+# ago: seconds since by the game clock, -1 unknown}),
 # then the others at the table, as their devices last told it (core/table_net.gd down_of).
 func dead_players() -> Array:
 	var out := []
@@ -2278,6 +2285,7 @@ func dead_players() -> Array:
 			if str(pd.get("state", "")) == "dead":
 				var x: Dictionary = e.duplicate()
 				x["died"] = int(e.ds.get("died", 0)) if e.get("ds") is Dictionary else 0
+				x["ago"] = net.died_ago(int(e.ds.get("e", -1))) if e.get("ds") is Dictionary else -1
 				out.append(x)
 			seen[str(e.get("dev", ""))] = true
 	var toks: Array = TargetPick.table_toks(get_tree()).get("toks", [])
@@ -2290,7 +2298,7 @@ func dead_players() -> Array:
 			if x is Dictionary and str(x.get("owner", "")) == dev:
 				tk = x
 		if net.down_of(dev, tk) == "dead":
-			out.append({"id": str(tk.get("id", "")), "dev": dev, "name": str(pl.get("name", "?")), "died": 0})
+			out.append({"id": str(tk.get("id", "")), "dev": dev, "name": str(pl.get("name", "?")), "died": 0, "ago": net.died_ago(int(tk.get("de", -1)))})
 	return out
 
 func _revive_send(dev: String, spell: String) -> void:

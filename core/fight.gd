@@ -5,7 +5,8 @@
 #
 # f: {on, id, round (0 = rolling initiative, not started), cur (an entry's id, "" before the
 #     start), list: [entry...] in turn order, area (a fight in one room: {room: its id} or
-#     {box: [c, r, w, h]}; none: the whole map), out: [ids the DM left out]}
+#     {box: [c, r, w, h]}; none: the whole map), out: [ids the DM left out],
+#     t0 (the game clock's second its round 1 began: core/table_net.gd _clock_round)}
 # entry: {id (the token's), name, dev (the player's device, "" for a monster), art, color,
 #         init (int, or null while waiting for the player's roll), d (the d20), tie (Dex score),
 #         conds: [{n, left (rounds; -1 = until removed)}],
@@ -15,6 +16,7 @@ extends RefCounted
 const Monsters := preload("res://core/monsters.gd")
 const Walls := preload("res://core/walls.gd")
 const U := preload("res://core/util.gd")
+const ROUND_SECS := 6  # a round of the game clock (core/clock.gd)
 
 static func new_fight() -> Dictionary:
 	return {"on": true, "id": Crypto.new().generate_random_bytes(4).hex_encode(), "round": 0, "cur": "", "list": [],

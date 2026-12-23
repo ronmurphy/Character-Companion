@@ -18,6 +18,7 @@ const U := preload("res://core/util.gd")
 const Edition := preload("res://core/edition.gd")
 const ItemRules := preload("res://core/item_rules.gd")
 const InApp := preload("res://core/in_app.gd")
+const Clock := preload("res://core/clock.gd")
 
 # An entry's fields (all optional), by family, under "all" and a year ("2014" / "2024" add to or
 # replace "all"'s):
@@ -503,7 +504,7 @@ static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
 			# Its fight is over (or another one is on): gone; with no fight to be seen (a phone off the
 			# table for a moment), after an hour.
 			return fight_id != "" or now - int(r.get("at", now)) >= 3600
-		return now - int(r.get("at", now)) >= n * 6)
+		return not Clock.holds(ch, "item:" + str(r.get("key", ""))) and now - int(r.get("at", now)) >= n * 6)
 	# A switch on an item put away, unattuned or gone: off (its flame doesn't burn in the pack).
 	var usable := {}
 	for w in switches(ch):
@@ -530,6 +531,11 @@ static func end_of_fight(ch: Dictionary, fight_id: String, conc_ended := "") -> 
 		_put(ch, records(ch).filter(func(r): return not (r in gone)))
 		_conds_after(ch, gone, false)  # out of the fight: no turns for a lethargy to last
 	return gone
+
+# These are over (the game clock, core/clock.gd): in a fight Haste's lethargy begins.
+static func end_these(ch: Dictionary, gone: Array) -> String:
+	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	return _conds_after(ch, gone, my_turn != "")
 
 static func undo_end(ch: Dictionary, back: Array) -> void:
 	_put(ch, records(ch) + back)
@@ -669,10 +675,14 @@ static func time_line(ch: Dictionary, r: Dictionary, fight_id := "", round := -1
 	if r.get("tired", false):
 		return "until the end of this turn" if my_turn != "" and str(r.get("armed", "")) == my_turn else "until the end of your next turn"
 	var n := int(r.get("rounds", 0))
+	if n > 0 and str(r.get("fight", "")) != "" and str(r.fight) == fight_id and round >= 0:
+		var left := n - (round - int(r.get("round", 0)))
+		return "%d round%s left" % [left, "" if left == 1 else "s"]
+	var k := "item:" + str(r.get("key", ""))
+	var secs := Clock.item_secs(r)
+	if secs > 0 and Clock.holds(ch, k):  # the DM's game clock
+		return "%s left" % Clock.left_words(Clock.left_of(ch, k, secs))
 	if n > 0:
-		if str(r.get("fight", "")) != "" and str(r.fight) == fight_id and round >= 0:
-			var left := n - (round - int(r.get("round", 0)))
-			return "%d round%s left" % [left, "" if left == 1 else "s"]
 		return "1 minute" if n == 10 else ("until the end of your next turn" if n == 1 else "%d rounds" % n)
 	var h := float(r.get("hours", 0))
 	if h <= 0.0:

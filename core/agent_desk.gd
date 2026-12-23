@@ -562,6 +562,7 @@ static func _apply_op(c: Dictionary, o) -> String:
 				if int(hp0.max) > 0 and int(hp0.current) <= 0:
 					return "at_zero_hp: no long rest at 0 hit points; be stabilized and healed first"
 				Play.long_rest(c)
+				Play.Clock.rested_here(c)
 			elif str(o.get("kind", "")) == "short":
 				Play.short_rest(c)
 			else:

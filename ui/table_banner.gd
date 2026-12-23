@@ -6,6 +6,9 @@
 #   back   back at the table / a player is back, for a few seconds
 #   hostaway  the host's screen went off or it's in another app: waiting, with Leave the table
 #   fight_saved  (the DM) a fight saved on this map, everyone in it back: Pick it up or Not now (core/table_net.gd fight_resume)
+#   time_up      the game clock ended something on this character: Keep it (core/table_net.gd _clock_tick)
+#   rest_ask     (the DM) a player rested: +8 hours (or +1 hour) on the clock, or Not now
+#   rest_offer   the DM's time was long enough for a rest: take it, or Not now
 #   fight_over   the fight is over: Undo for what ended with it (a player's) or its targets (the DM's)
 extends Control
 
@@ -96,6 +99,26 @@ func _build(a: Dictionary) -> void:
 				net.rage_undo())
 		u.name = "RageUndo"
 		row.add_child(K.center_v(u))
+	elif kind == "time_up":
+		var u := _button("Keep it", t, func():
+			if net != null:
+				net.clock_keep())
+		u.name = "TimeKeep"
+		row.add_child(K.center_v(u))
+	elif kind in ["rest_ask", "rest_offer"]:
+		var long: bool = a.get("long", false) == true
+		var yes := _button(("+8 hours" if long else "+1 hour") if kind == "rest_ask" else ("Long rest" if long else "Short rest"), t, func():
+			if net != null:
+				if kind == "rest_ask":
+					net.rest_time(long)
+				else:
+					net.rest_taken(long))
+		yes.name = "RestYes"
+		var no := _button("Not now", t, func():
+			if net != null:
+				net.dismiss(), true)
+		no.name = "RestNo"
+		row.add_child(K.center_v(K.VB(6, [yes, no])))
 	elif kind == "ended":
 		row.add_child(K.center_v(_button("OK", t, func():
 			if net != null:
@@ -120,7 +143,7 @@ func _build(a: Dictionary) -> void:
 		for n in _card.find_children("*", "Control", true, false):
 			n.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# A tap on a passing message closes it (not a question: its buttons answer it).
-	if not bad and not ice and kind != "fight_saved":
+	if not bad and not ice and not kind in ["fight_saved", "rest_ask", "rest_offer"]:
 		K.on_tap(_card, func():
 			if net != null:
 				net.dismiss())

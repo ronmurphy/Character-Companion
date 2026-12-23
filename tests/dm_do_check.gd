@@ -278,6 +278,13 @@ func _run() -> void:
 	ok("5. a note to everyone, and everyone frozen", net.notes.size() == 1 and net.frozen)
 	desk.undo_plan(desk.last_plan)
 	ok("5. Undo lets them move; the note stays sent", not net.frozen and net.notes.size() == 1)
+	# The game clock (core/clock.gd).
+	var day0 := int(net.the_clock().e)
+	said = _yes([{"do": "pass_time", "time": "8 hours", "rest": "long"}, {"do": "set_clock", "day": 3, "time": "9:40 am"}])
+	ok("5. 8 hours pass, and the clock says day 3, 9:40 am", int(net.the_clock().e) == day0 + 28800 and Tools.DmTools.table_text(home.dm).contains("Game clock: Day 3 · 9:40 am (morning)."), [said, net.the_clock()])
+	desk.undo_plan(desk.last_plan)
+	ok("5. …Undo: both taken back", int(net.the_clock().e) == day0 and not net.the_clock().on, net.the_clock())
+	ok("5. a time it can't read is said", _text(_do([{"do": "pass_time", "time": "a while"}])).contains("how long") and _text(_do([{"do": "set_clock", "time": "teatime"}])).contains("9:40 am"))
 
 	# ---- 6. what it can't read ----
 	ok("6. a step that doesn't exist: the ones for now are named", _text(_do([{"do": "dance"}])).contains("no such step") and _text(_do([{"do": "dance"}])).contains("add_monster"))

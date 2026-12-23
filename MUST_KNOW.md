@@ -586,6 +586,20 @@ srd rules always"):
   device's; the host has its own copy of each DM's, so `_rules_to_table` sends them once when it makes them the DM.
 - What a rule allows on a sheet (Max at a level-up) counts only while that player is at the table.
 
+**The game clock** (`core/clock.gd` the time in words and what runs on a sheet, `core/table_net.gd` "the game
+clock", `ui/clock_card.gd` the window; the user's pick A, 2026-12-16):
+- The host keeps it, one for each DM (`clock_of` in table.cfg), and sends it with the players list and when it
+  moves. Read it with `the_clock()` ({} off a table); the DM's steps go through `clock_op`, never by hand.
+- `e` is the seconds passed and is all that effects count by. `off` is only the calendar: Set the day and time
+  changes that, so no spell runs out by it. `on`: the DM has used it; till then the players don't see it.
+- A fight's round is 6 seconds, from the fight's own `t0`, so two fights side by side count once. ‹ Back takes
+  them off again (`sec` in the step kept). A play test's rounds don't move it.
+- Each player's device ends its own: `Clock.running` lists what has a time (a new kind of effect with one goes
+  there, and in `Play.time_up` and `time_up_back`), `stamp` writes when each began, so a cast needs to do nothing.
+  What ended is kept a few steps (`state.clkBack`) for Keep it and for the DM's Undo.
+- While the DM uses it, only its time counts for these, at home too (`Clock.holds`), not this world's.
+- One long rest a day: `Clock.rest_soon` (16 hours between them, both years). "Rest anyway" is the DM's word.
+
 **A player's attack** (`rail_attack`, `ui/sheet.gd`):
 
 1. Pick a target (`ui/target_pick.gd`: nearest first, those in reach or range outlined).

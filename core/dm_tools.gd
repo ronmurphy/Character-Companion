@@ -122,6 +122,10 @@ static func table_text(ch: Dictionary) -> String:
 			L.append("The DM looks at this map by themselves: the players are on another one, and don't see this one or what's put on it till the DM taps Show to the table. A fight can only start on theirs.")
 	if net != null:
 		L.append("House rules: %s." % load("res://core/house.gd").line(net))
+	if net != null and not net.the_clock().is_empty():
+		var gc: Dictionary = net.the_clock()
+		var GC = load("res://core/clock.gd")
+		L.append("Game clock: %s (%s)%s." % [GC.words(gc), GC.part(gc), "" if gc.on else ", not used yet: the players don't see it"])
 	var f: Dictionary = net.fight if net != null else {}
 	if f.get("on", false):
 		var order := []

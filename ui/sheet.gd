@@ -55,6 +55,7 @@ const LayHands := preload("res://core/lay_hands.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const Mastery := preload("res://core/mastery.gd")
 const HealTo := preload("res://core/heal_to.gd")
+const Clock := preload("res://core/clock.gd")
 const HpPad := preload("res://ui/hp_pad.gd")
 const WildShape := preload("res://ui/wild_shape.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
@@ -975,8 +976,12 @@ func _conc_info() -> void:
 	var btns := [["End it", t.text, _status_set.bind("conc", "")]]
 	if "mark" in SrdSpells.tags(ch, conc):
 		btns.push_front(["Move the mark" if not mk.is_empty() else "Mark someone", t.accent, move_mark])
+	var left := ""  # by the DM's game clock
+	for r in Clock.left(ch):
+		if str(r.what) == "conc":
+			left = "%s left of its %s. " % [Clock.left_words(int(r.left)), Clock.long(int(r.s))]
 	_info_sheet("Concentrating on " + conc + ((" (%s)" % mk.name) if not mk.is_empty() else ""), t.success,
-		"It ends if you cast another concentration spell, become incapacitated, or fail the CON save after taking damage (DC 10, or half the damage if higher). Tap − on your hit points and the app asks for the save.",
+		left + "It ends if you cast another concentration spell, become incapacitated, or fail the CON save after taking damage (DC 10, or half the damage if higher). Tap − on your hit points and the app asks for the save.",
 		btns)
 
 # ---------- the concentration check after damage ----------
@@ -3684,13 +3689,16 @@ func _rest_menu() -> void:
 	v.add_child(K.L("Short rest: %s come back.\nLong rest: all hit points, slots and uses, and half your hit dice." % _short_back().to_lower(), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if _at_zero():
 		v.add_child(K.L(NO_LONG_REST, t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	elif _rest_soon() >= 0:
+		v.add_child(K.L(_soon_text(), t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var row := K.HB(10)
 	v.add_child(row)
 	holder = _sheet(v)
 	row.add_child(_button("Short rest", t.roll_btn, t.text, func():
 		holder.queue_free()
 		_short_rest_menu()))
-	var long_b := _button("Long rest", t.roll_btn, t.text, _do_rest.bind(true, holder))
+	var long_b := _button("Long rest" if _rest_soon() < 0 else "Rest anyway", t.roll_btn, t.text, _do_rest.bind(true, holder, true))
+	long_b.name = "LongRest"
 	if _at_zero():
 		long_b.modulate.a = 0.45  # a tap says why (_do_rest)
 	row.add_child(long_b)
@@ -3849,6 +3857,34 @@ func _short_back() -> String:
 # of a long rest to gain its benefits; the gauntlet, 2026-12-15: Eri, dying, rested to full).
 const NO_LONG_REST := "At 0 hit points there's no long rest: you need at least 1 hit point to start one. Be stabilized and healed first (a stable character at 0 HP gets 1 HP back after 1d4 hours: the DM can give it)."
 
+# One long rest a day (core/clock.gd rest_soon), known while the DM uses the game clock: hours since the
+# last one ended when it's too soon, else -1. The DM may still allow it ("Rest anyway").
+func _rest_soon() -> int:
+	var net = _table()
+	return Clock.rest_soon(ch, net.the_clock()) if net != null and net.role != "" else -1
+
+func _soon_text() -> String:
+	var h := _rest_soon()
+	return "Your last long rest ended %s ago by the game clock. The rules allow one a day: 16 hours have to pass before the next one starts." % ("%d hour%s" % [h, "" if h == 1 else "s"] if h > 0 else "less than an hour")
+
+# The rest the DM offered (core/table_net.gd rest_taken): a short one has its Hit Dice.
+func rest_offered(long: bool) -> void:
+	if _no_rest():
+		return
+	if long:
+		_do_rest(true, null)
+	else:
+		_short_rest_menu()
+
+# The table hears of a rest: the DM is asked for its hours (core/table_net.gd rest_told).
+func _rest_done(long: bool) -> void:
+	var net = _table()
+	if net == null or net.role == "":
+		return
+	if long:
+		Clock.rested(ch, net.the_clock())
+	net.rest_told(long)
+
 func _at_zero() -> bool:
 	var hp: Dictionary = Rules.compute(ch).hitPoints
 	return int(hp.max) > 0 and int(hp.current) <= 0  # no HP set up yet (max 0) isn't "at 0"
@@ -3866,20 +3902,26 @@ func _finish_short_rest(st: Dictionary) -> void:
 		lines.append(["%d Hit %s: +%d HP" % [spent, "Die" if spent == 1 else "Dice", int(g.get("healed", st.hp))], t.success])
 		lines.append([str(g.get("line", "")), t.text])
 	var regained: Array = Play.short_rest(ch)
+	_rest_done(false)
 	lines.append([_short_back() + " are back", t.text2])
 	if regained.size():
 		lines.append(["Items regained charges: " + ", ".join(regained), t.text2])
 	_changed()
 	_toast("Short rest", lines, "")
 
-func _do_rest(long: bool, holder: Control) -> void:
+func _do_rest(long: bool, holder: Control, anyway := false) -> void:
 	if long and _at_zero():
 		_toast("Long rest", NO_LONG_REST, "")
 		return
-	holder.queue_free()
+	if holder != null:
+		holder.queue_free()
 	if _no_rest():
 		return
+	if long and not anyway and _rest_soon() >= 0:
+		_rest_menu()  # it says why, with "Rest anyway"
+		return
 	var regained: Array = Play.long_rest(ch) if long else Play.short_rest(ch)
+	_rest_done(long)
 	_changed()
 	if regained.size():
 		_toast("Long rest" if long else "Short rest", "Items regained charges:\n" + "\n".join(regained), "")

@@ -13,6 +13,7 @@ const ItemRules := preload("res://core/item_rules.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const Materials := preload("res://core/materials.gd")
+const Clock := preload("res://core/clock.gd")
 
 # Damage: temporary HP soaks it first; current HP stops at 0. Down at 0 HP, damage is a failed
 # death save (a critical hit two); damage of your hit point maximum or more, left over once you're
@@ -929,6 +930,16 @@ static func long_rest(ch: Dictionary) -> Array:
 # (a 2014 Hex isn't in SRD 5.1: 2024's "level 2 (up to 4 hours)" isn't its rule). "Until dispelled"
 # and the like, with no number: 10 (srd_spells.gd rounds_of).
 static func spell_rounds(ch: Dictionary, spell: String, level := 0) -> int:
+	return int(_spell_time(ch, spell, level)[0])
+
+# The same in seconds for the game clock (core/clock.gd): 0 when its duration has no number (until
+# dispelled, or a spell nobody knows the text of): the clock leaves those alone.
+static func spell_secs(ch: Dictionary, spell: String, level := 0) -> int:
+	var r := _spell_time(ch, spell, level)
+	return int(r[0]) * 6 if r[1] else 0
+
+# [rounds, whether its words gave a number]
+static func _spell_time(ch: Dictionary, spell: String, level: int) -> Array:
 	var SS = load("res://core/srd_spells.gd")
 	var dur := ""
 	var texts := []
@@ -942,12 +953,15 @@ static func spell_rounds(ch: Dictionary, spell: String, level := 0) -> int:
 		dur = str(srd.get("duration", ""))
 	if not srd.is_empty() and (SS.data().get(_rules(ch), {}) as Dictionary).has(str(srd.get("name", "")).to_lower().replace("’", "'")):
 		texts.append(str(srd.get("description", "")))
-	var n: int = SS.rounds_of(dur)
+	# (days too: Geas and the like; rounds_of reads rounds, minutes and hours)
+	var days := RegEx.create_from_string("(\\d+)\\s*day").search(dur.to_lower())
+	var n: int = int(days.get_string(1)) * 14400 if days != null else SS.rounds_of(dur)
+	var known := days != null or RegEx.create_from_string("\\d+\\s*(round|minute|hour)").search(dur.to_lower()) != null
 	for tx in texts:
 		var more := longer_at(str(tx), level)
 		if more > 0:
-			return maxi(n, more)
-	return n
+			return [maxi(n, more), true]
+	return [n, known]
 
 # The longest a spell's concentration lasts with a slot of `level`, in rounds, from its higher-level
 # text (0: it says nothing). 2024: "a spell slot of level 2 (up to 4 hours), 3–4 (up to 8 hours), or
@@ -1845,7 +1859,8 @@ static func set_inspiration(ch: Dictionary, on: bool) -> void:
 # (core/table_net.gd _heal_in) and offers it after a d20 roll (ui/sheet.gd _inspire_offer,
 # ui/save_ask.gd). Both years: "A creature can have only one Bardic Inspiration die at a time", so
 # a new one replaces the old. SRD 5.1: once within the next 10 minutes; SRD 5.2: once within the
-# next hour. By the clock (no game clock yet); a rest ends it (an hour at least, longer than both).
+# next hour. By this world's clock, unless the DM uses the game clock (core/clock.gd: then only its
+# time counts); a rest ends it (an hour at least, longer than both).
 const INSPIRED_FOR := {"2014": 600, "2024": 3600}
 
 # The die held, {} when none or its time is up.
@@ -1854,8 +1869,14 @@ static func inspired(ch: Dictionary, now := -1.0) -> Dictionary:
 	if not (x is Dictionary) or int(x.get("die", 0)) <= 0:
 		return {}
 	if now < 0:
+		if Clock.holds(ch, "bard:%d" % int(U.num(x.get("at", 0)))):
+			return x  # the game clock ends it
 		now = Time.get_unix_time_from_system()
 	return x if now - float(x.get("at", 0)) < inspired_for(x) else {}
+
+static func inspired_raw(ch: Dictionary) -> Dictionary:
+	var x = _state(ch).get("inspired")
+	return x if x is Dictionary else {}
 
 # How long a held die lasts, in seconds, by the bard's year.
 static func inspired_for(x: Dictionary) -> int:
@@ -1866,6 +1887,9 @@ static func inspired_left(ch: Dictionary) -> int:
 	var x := inspired(ch)
 	if x.is_empty():
 		return 0
+	var k := "bard:%d" % int(U.num(x.get("at", 0)))
+	if Clock.holds(ch, k):
+		return maxi(1, ceili(Clock.left_of(ch, k, inspired_for(x)) / 60.0))
 	return maxi(1, ceili((float(x.at) + inspired_for(x) - Time.get_unix_time_from_system()) / 60.0))
 
 static func set_inspired(ch: Dictionary, die: int, from: String, rules: String) -> void:
@@ -1888,6 +1912,7 @@ static func concentrate(ch: Dictionary, spell: String, fight_id := "", level := 
 	_state(ch).erase("concDue")
 	_state(ch)["concentration"] = spell
 	_state(ch)["concFight"] = fight_id
+	_state(ch)["concAt"] = int(Time.get_unix_time_from_system())  # this casting, for the game clock (core/clock.gd)
 	if level > 0:
 		_state(ch)["concLevel"] = level
 	else:
@@ -1942,7 +1967,64 @@ static func end_concentration(ch: Dictionary) -> String:
 	_state(ch)["concentration"] = ""
 	_state(ch).erase("concFight")
 	_state(ch).erase("concLevel")
+	_state(ch).erase("concAt")
 	return was
+
+# What the game clock says has run out ends (core/clock.gd run_out; due: its rows). Returns what
+# time_up_back puts back: as end_of_fight's undo, and the bard's die, a spell waiting to go off, the
+# Wild Shape.
+static func time_up(ch: Dictionary, due: Array) -> Dictionary:
+	var st := _state(ch)
+	var undo := {}
+	var items := []
+	for r in due:
+		match str(r.what):
+			"conc":
+				var conc := concentration(ch)
+				undo.merge({"conc": conc, "concFight": str(st.get("concFight", "")), "concLevel": int(U.num(st.get("concLevel", 0))), "concAt": int(U.num(st.get("concAt", 0)))})
+				if st.get("grown") is Dictionary:
+					undo["grown"] = (st.grown as Dictionary).duplicate()
+				if st.get("mark") is Dictionary and str(st.mark.get("spell", "")) == conc:
+					undo["mark"] = (st.mark as Dictionary).duplicate()
+					st.erase("mark")
+				if st.get("summons") is Dictionary and st.summons.get(conc) is Dictionary:
+					undo["summons"] = {conc: (st.summons[conc] as Dictionary).duplicate()}
+					st.summons.erase(conc)
+				items.append_array(ItemPlay.records(ch).filter(func(x): return str(x.get("conc", "")) == conc and str(x.get("from", "")) == "" and not (x in items)))
+				end_concentration(ch)
+			"item":
+				items.append_array(ItemPlay.records(ch).filter(func(x): return str(x.get("key", "")) == str(r.key) and not (x in items)))
+			"bard":
+				undo["bard"] = (st.inspired as Dictionary).duplicate()
+				drop_inspired(ch)
+			"later":
+				if not undo.has("later"):
+					undo["later"] = {}
+				undo.later[r.key] = st.later[r.key]
+				load("res://core/srd_spells.gd").end_later(ch, str(r.key))
+			"fx":
+				undo["effects"] = undo.get("effects", []) + [r.key]
+				st["effects"] = U.ag(st, "effects").filter(func(x): return str(x) != str(r.key))
+			"shape":
+				undo["shape"] = shape(ch).duplicate()
+				undo["shapeTemp"] = leave_shape(ch)
+	if items.size():
+		undo["items"] = items.map(func(x): return (x as Dictionary).duplicate())
+		ItemPlay.end_these(ch, items)
+	return undo
+
+static func time_up_back(ch: Dictionary, undo: Dictionary) -> void:
+	undo_end_of_fight(ch, undo)
+	var st := _state(ch)
+	if undo.get("bard") is Dictionary and inspired_raw(ch).is_empty():
+		st["inspired"] = (undo.bard as Dictionary).duplicate()
+	if undo.get("later") is Dictionary:
+		if not (st.get("later") is Dictionary):
+			st["later"] = {}
+		st.later.merge(undo.later)
+	if undo.get("shape") is Dictionary and shape(ch).is_empty():
+		st["shape"] = (undo.shape as Dictionary).duplicate()
+		st["tempHp"] = int(U.num(st.get("tempHp"))) + int(undo.get("shapeTemp", 0))
 
 # The fight is over (the user, 2026-12-09: "if a battle is ended, then conditions should be
 # resolved"; Gwark's Hunter's Mark stayed on a dead goblin). What ends with it:
@@ -1981,6 +2063,7 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 		undo["conc"] = conc
 		undo["concFight"] = str(st.get("concFight", ""))
 		undo["concLevel"] = int(st.get("concLevel", 0))
+		undo["concAt"] = int(U.num(st.get("concAt", 0)))
 		if st.get("grown") is Dictionary:
 			undo["grown"] = (st.grown as Dictionary).duplicate()
 		if st.get("mark") is Dictionary and str(st.mark.get("spell", "")) == conc:
@@ -2043,6 +2126,7 @@ static func undo_end_of_fight(ch: Dictionary, undo: Dictionary) -> void:
 	if str(undo.get("conc", "")) != "" and concentration(ch) == "":
 		st["concentration"] = str(undo.conc)
 		st["concFight"] = str(undo.get("concFight", ""))
+		st["concAt"] = int(U.num(undo.get("concAt", 0)))
 		if undo.get("grown") is Dictionary:
 			st["grown"] = (undo.grown as Dictionary).duplicate()
 		if int(undo.get("concLevel", 0)) > 0:
