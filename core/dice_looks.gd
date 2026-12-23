@@ -25,8 +25,26 @@ const THEMES := {
 	"archivists_vellum": ["#f3ebd8", "#1f5a53", "#4d948b"],
 }
 
+# Sets where each kind of die has a look of its own, as the first D&D boxes' dice had (the user's own
+# dice, 2026-12-23: mockups/dice-user/, "each die is a different color"). "d%" is a d100's tens.
+# STARTER is what a character rolls until they choose ("that can be everyone's starter set").
+const STARTER := "starter"
+const SETS := {
+	"starter": {"name": "Starter", "all": {"rough": 0.32, "spec": 0.55, "num": "#ffffff"}, "each": {
+		"d4": {"body": "#efc31c", "num": "#1b1b1f"}, "d6": {"body": "#dd4a1e"}, "d8": {"body": "#23893f"}, "d10": {"body": "#7a3aa8"},
+		"d%": {"body": "#26272c"}, "d12": {"body": "#1f57c0"}, "d20": {"body": "#cfccc3", "num": "#141418"}}},
+	"gummi": {"name": "Gummi", "all": {"gummi": true, "num": "#f3d27a"}, "each": {
+		"d4": {"body": "#1273e0"}, "d6": {"body": "#ee2130"}, "d8": {"body": "#f98a12", "num": "#fff6d6"}, "d10": {"body": "#79d21c", "num": "#234d05"},
+		"d%": {"body": "#f6c417", "num": "#6b3d04"}, "d12": {"body": "#0fb09a", "num": "#fff3c8"}, "d20": {"body": "#a01fa0"}}},
+	"gems": {"name": "Gemstones", "all": {"rough": 0.2, "spec": 0.4, "num": "#f0c95a"}, "each": {
+		"d4": {"tex": "gem_teal", "num": "#ffffff"}, "d6": {"tex": "gem_sodalite", "num": "#f0b91e"}, "d8": {"tex": "gem_malachite", "num": "#0a0d0c"},
+		"d10": {"tex": "gem_howlite", "num": "#0c0c0e"}, "d%": {"tex": "gem_jasper"}, "d12": {"tex": "gem_amethyst", "num": "#ffd76a"},
+		"d20": {"tex": "gem_goldstone", "num": "#ffffff"}}},
+}
+
 # Anyone's, from the start.
 const FREE := {
+	"engraved": {"name": "Engraved gold", "body": "#0d0b08", "metal": 1.0, "rough": 0.2, "num": "#f5bd2e", "engraved": true, "num_k": 0.8},
 	"glass": {"name": "Glass", "body": "#5a9efa6b", "rough": 0.04, "num": "#f7faff", "glass": true, "spec": 0.9},
 	"metal": {"name": "Metal", "body": "#c3c8cf", "rough": 0.38, "metal": 1.0, "num": "#15171c"},
 	"bone": {"name": "Bone", "body": "#e6dbc2", "rough": 0.85, "num": "#5a2318"},
@@ -49,29 +67,44 @@ const SKINS := {
 	"marble": {"name": "Marble", "num": "#2f3a4a", "rough": 0.18},
 }
 
-# The id to roll with: the character's own choice (ch.dice.look), or its art theme's set. One this
-# app doesn't know (a newer app's at the table) rolls as the plain theme.
+# The id to roll with: the character's own choice (ch.dice.look), the starter set until they choose, or
+# their art theme's ("theme": it follows the theme when that changes). One this app doesn't know (a
+# newer app's) rolls as the theme's.
 static func id_for(ch: Dictionary, theme_id: String) -> String:
 	var d = ch.get("dice")
 	var id := str(d.get("look", "")) if d is Dictionary else ""
+	if id == "":
+		return STARTER
 	return id if known(id) else "theme:" + (theme_id if THEMES.has(theme_id) else "obsidian")
 
 static func known(id: String) -> bool:
-	return FREE.has(id) or SKINS.has(id) or (id.begins_with("theme:") and THEMES.has(id.substr(6)))
+	return SETS.has(id) or FREE.has(id) or SKINS.has(id) or (id.begins_with("theme:") and THEMES.has(id.substr(6)))
 
 static func name_of(id: String) -> String:
+	if SETS.has(id):
+		return SETS[id].name
 	if FREE.has(id):
 		return FREE[id].name
 	return SKINS[id].name if SKINS.has(id) else "Theme's own"
 
 # Everything needed to draw it, the gaps filled in: {id, body, tex, rough, metal, spec, num,
-# num_glow, rim, rim_r (0: none), rim_metal, rim_rough, rim_glow, glass}.
-static func look(id: String) -> Dictionary:
+# num_glow, num_k (the numbers' size, 1 as usual), rim, rim_r (0: none), rim_metal, rim_rough, rim_glow,
+# glass, gummi (a soft see-through candy), engraved (metal lines over a dark ground)}. kind: which die
+# of a set ("d%": a d100's tens); the d20 when it isn't said.
+static func look(id: String, kind := "d20") -> Dictionary:
 	if not known(id):
 		id = "theme:obsidian"
 	var l := {"id": id, "body": "#ffffff", "tex": "", "rough": 0.45, "metal": 0.0, "spec": 0.5, "num": "#ffffff", "num_glow": false,
-		"rim": "#ffffff", "rim_r": 0.0, "rim_metal": 0.75, "rim_rough": 0.35, "rim_glow": 0.0, "glass": false}
-	if FREE.has(id):
+		"rim": "#ffffff", "rim_r": 0.0, "rim_metal": 0.75, "rim_rough": 0.35, "rim_glow": 0.0, "glass": false,
+		"gummi": false, "engraved": false, "num_k": 1.0}
+	if SETS.has(id):
+		var s: Dictionary = SETS[id]
+		l.merge(s.all, true)
+		l.merge(s.each.get(kind, s.each.d20), true)
+		l.id = "%s %s" % [id, kind]
+		if l.tex != "":
+			l.tex = ART + l.tex + ".png"
+	elif FREE.has(id):
 		l.merge(FREE[id], true)
 	elif SKINS.has(id):
 		l.merge(SKINS[id], true)

@@ -1,11 +1,12 @@
 # A look's d20 (core/dice_looks.gd), lying on its 20, as a still picture for a row of choices: drawn
-# once in 3D when it comes on the screen, no cost after.
+# once in 3D when it comes on the screen, no cost after. A set whose dice differ: three of them.
 extends RefCounted
 
 const K := preload("res://ui/kit.gd")
 const Shapes := preload("res://core/dice_shapes.gd")
 const Throws := preload("res://core/dice_throws.gd")
 const DiceMesh := preload("res://ui/dice_mesh.gd")
+const Looks := preload("res://core/dice_looks.gd")
 const DiceTray := preload("res://ui/dice_tray.gd")
 
 static func of(look_id: String, dp: float, kind := "d20") -> Control:
@@ -22,11 +23,14 @@ static func of(look_id: String, dp: float, kind := "d20") -> Control:
 	var turn := Basis(Vector3.RIGHT, -(PI / 2.0 - DiceTray.TILT))
 	cam.transform = Transform3D(turn, turn * Vector3(0, 0, 10))
 	vp.add_child(cam)
-	var n := Shapes.top(kind)
-	var d := DiceMesh.die(kind, look_id)
-	var th: Array = _still(kind, n)
-	d.basis = Basis(Vector3.UP, th[1]) * Throws.pose(kind, th[0], 99.0, n).basis
-	vp.add_child(d)
+	# [kind, where on the picture, how high (what's in front), how big]
+	for x in ([["d8", Vector2(-0.5, 0.42), 0.0, 0.66], ["d6", Vector2(0.54, 0.44), 0.0, 0.66], ["d20", Vector2(0.0, -0.3), 3.0, 0.78]] if Looks.SETS.has(look_id) else [[kind, Vector2.ZERO, 0.0, 1.0]]):
+		var n := Shapes.top(x[0])
+		var d := DiceMesh.die(x[0], look_id)
+		var th: Array = _still(x[0], n)
+		d.basis = (Basis(Vector3.UP, th[1]) * Throws.pose(x[0], th[0], 99.0, n).basis).scaled(Vector3.ONE * x[3])
+		d.position = turn * Vector3(x[1].x, x[1].y, x[2])
+		vp.add_child(d)
 	var pic := TextureRect.new()
 	pic.custom_minimum_size = Vector2.ONE * dp * K.S
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE

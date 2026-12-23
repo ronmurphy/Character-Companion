@@ -3956,7 +3956,7 @@ func _menu() -> void:
 			func(shape): _set_frame(shape, holder)))
 	sc.custom_minimum_size.y = minf(v.get_combined_minimum_size().y, size.y * 0.8)
 
-# The character's dice (core/dice_looks.gd): the theme's own set, the ones anyone can wear and the
+# The character's dice (core/dice_looks.gd): the sets with a color for each die, the theme's own, the ones anyone can wear and the
 # skins earned on this device (core/dice_feats.gd), each shown as its d20; then the locked ones, grey,
 # with how far this character is. The one worn is saved with the character (ch.dice.look) and goes to
 # the others' screens.
@@ -3967,7 +3967,7 @@ func _dice_row(holder: Control) -> Control:
 	var hint := K.L("Tap a locked one to see what earns it. Your rolls at a table count, real dice too.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	hint.name = "DiceHint"
 	var grid := _dice_grid("DiceLooks")
-	for id in ["theme:" + str(t.id)] + DiceLooks.FREE.keys() + open:
+	for id in DiceLooks.SETS.keys() + ["theme:" + str(t.id)] + DiceLooks.FREE.keys() + open:
 		var on: bool = id == worn
 		var c := _dice_tile(str(id), on, pics, K.L(DiceLooks.name_of(id), t.fb, 11, t.text if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 		K.on_tap(c, _set_dice.bind(id, holder))
@@ -4025,6 +4025,7 @@ func _dice_tile(id: String, on: bool, pics: Array, words: Control, locked := fal
 
 func _dice_pics(pics: Array) -> void:
 	for x in pics:
+		await get_tree().process_frame  # before the first too: drawn as the menu opened, it stayed empty (2026-12-23)
 		if not is_inside_tree() or not is_instance_valid(x[0]):
 			return  # the menu closed meanwhile
 		var pic: Control = DicePic.of(x[1], 40)
@@ -4032,20 +4033,21 @@ func _dice_pics(pics: Array) -> void:
 			DicePic.grey(pic)
 		x[0].add_child(pic)
 		x[0].move_child(pic, 0)
-		await get_tree().process_frame
 
 func _set_dice(id: String, holder: Control) -> void:
 	if not (ch.get("dice") is Dictionary):
 		ch["dice"] = {}
-	if id.begins_with("theme:"):
-		ch.dice.erase("look")  # follows the art theme when that changes
-	else:
-		ch.dice["look"] = id
+	ch.dice["look"] = "theme" if id.begins_with("theme:") else id  # "theme": it follows the art theme when that changes
 	_changed()
 	holder.queue_free()
 	_menu.call_deferred()
 	if DiceHand.on():  # a throw to see them, of nothing
-		load("res://ui/dice_tray.gd").throw(get_tree(), {"dice": [{"kind": "d20", "n": randi_range(2, 19)}, {"kind": "d6", "n": randi_range(1, 6)}],
+		var some := [{"kind": "d20", "n": randi_range(2, 19)}, {"kind": "d6", "n": randi_range(1, 6)}]
+		if DiceLooks.SETS.has(id):  # each of its dice has a color of its own: all seven
+			some = DiceHand.dice_of(100, randi_range(1, 100)) + some
+			for n in [4, 8, 12]:
+				some.append_array(DiceHand.dice_of(n, randi_range(1, n)))
+		load("res://ui/dice_tray.gd").throw(get_tree(), {"dice": some,
 			"look": DiceLooks.id_for(ch, str(t.id)), "at": get_global_rect().get_center() - Vector2(0, size.y * 0.3), "hold": 0.9, "skip": true})
 
 # Text size: Normal · Large · Larger · Largest, for this device (not the character).

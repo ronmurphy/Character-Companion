@@ -43,8 +43,43 @@ func _run() -> void:
 	ok("…no two with the same body colour", bodies.size() == Looks.THEMES.size())
 	ok("twelve skins to earn, each with its picture", Looks.SKINS.size() == 12 and Looks.SKINS.keys().all(func(i): return ResourceLoader.exists(Looks.look(i).tex)),
 		Looks.SKINS.keys().filter(func(i): return not ResourceLoader.exists(Looks.look(i).tex)))
-	ok("a character's dice: the theme's set until they choose", Looks.id_for({}, "walnut") == "theme:walnut" and Looks.id_for({"dice": {"look": "metal"}}, "walnut") == "metal")
-	ok("a look this app doesn't know: the theme's", Looks.id_for({"dice": {"look": "plaid"}}, "walnut") == "theme:walnut" and Looks.look("plaid").id == "theme:obsidian" and Looks.id_for({}, "?") == "theme:obsidian")
+	ok("a character's dice: the starter set until they choose, the theme's when they say so", Looks.id_for({}, "walnut") == "starter" and Looks.id_for({"dice": {"nat20": 3}}, "walnut") == "starter" and Looks.id_for({"dice": {"look": "theme"}}, "walnut") == "theme:walnut" and Looks.id_for({"dice": {"look": "metal"}}, "walnut") == "metal")
+	ok("a look this app doesn't know: the theme's", Looks.id_for({"dice": {"look": "plaid"}}, "walnut") == "theme:walnut" and Looks.look("plaid").id == "theme:obsidian" and Looks.id_for({"dice": {"look": "theme"}}, "?") == "theme:obsidian")
+	# ---- sets where each die has a color of its own (the user's own dice, 2026-12-23) ----
+	var seven := ["d4", "d6", "d8", "d10", "d%", "d12", "d20"]
+	var light := func(c: Color) -> float:
+		var l := c.srgb_to_linear()
+		return 0.2126 * l.r + 0.7152 * l.g + 0.0722 * l.b + 0.05
+	for id in Looks.SETS:
+		var seen := {}
+		var pale := []
+		for k in seven:
+			var l: Dictionary = Looks.look(id, k)
+			seen[str(l.body) + l.tex] = true
+			var a: float = light.call(l.body)
+			var b: float = light.call(l.num)
+			if l.tex == "" and maxf(a, b) / minf(a, b) < 2.0:
+				pale.append([k, maxf(a, b) / minf(a, b)])
+		ok("%s: seven dice, no two alike" % id, Looks.SETS[id].each.keys().size() == 7 and seen.size() == 7 and Looks.known(id), seen.keys())
+		ok("%s: its pictures are there" % id, seven.all(func(k): return Looks.look(id, k).tex == "" or ResourceLoader.exists(Looks.look(id, k).tex)))
+		ok("%s: its numbers can be read" % id, pale.is_empty(), pale)
+	var pct: Array = load("res://ui/dice_hand.gd").dice_of(100, 42)
+	ok("a d100's tens are a die of their own in a set, its ones the d10", DiceMesh.which("d10", pct[0].face) == "d%" and DiceMesh.which("d10", pct[1].face) == "d10" and DiceMesh.which("d10", {}) == "d10" and DiceMesh.which("d20", {}) == "d20")
+	var body_of := func(kind: String, look: String, face := {}): return DiceMesh.die(kind, look, face).get_node("Body").material_override
+	ok("…each its own color", body_of.call("d10", "starter", pct[0].face).albedo_color == Looks.look("starter", "d%").body and body_of.call("d10", "starter", pct[1].face).albedo_color == Looks.look("starter", "d10").body and body_of.call("d4", "starter").albedo_color == Looks.look("starter", "d4").body)
+	var area := func(m: Mesh) -> float:
+		var v: PackedVector3Array = m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var sum := 0.0
+		for i in range(0, v.size(), 3):
+			sum += (v[i + 1] - v[i]).cross(v[i + 2] - v[i]).length() / 2.0
+		return sum
+	for k in Shapes.KINDS:
+		var a: float = area.call(DiceMesh._body(k))
+		var b: float = area.call(DiceMesh._engraved(k))
+		var uv2: PackedVector2Array = DiceMesh._engraved(k).surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
+		ok("%s engraved: its faces covered once, the edges at 0" % k, absf(a - b) < 0.001 and Array(uv2).any(func(p): return p.x < 0.0001) and Array(uv2).all(func(p): return p.x >= -0.0001), [a, b])
+	ok("gummi: the far side shows through; engraved and gems: three draws", DiceMesh.die("d8", "gummi").get_child_count() == 3 and DiceMesh.die("d8", "gummi").get_child(0).name == "Inside" and DiceMesh.die("d8", "engraved").get_child_count() == 2 and DiceMesh.die("d8", "gems").get_child_count() == 2)
+	ok("…and each breaks on a natural 1", ["starter", "gummi", "gems", "engraved"].all(func(i): return DiceMesh.broken("d20", i).get_child_count() == 20))
 	# ---- the numbers: a font's 6 and 9 weren't drawn at all (2026-12-21) ----
 	var bare := []
 	for c in "0123456789":

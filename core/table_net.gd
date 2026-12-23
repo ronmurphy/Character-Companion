@@ -36,6 +36,7 @@ const VERSION := 8  # 8: the fight (turn order, initiative, conditions); 7: hits
 const LINE_MAX := 64 * 1024 * 1024  # a map picture in one line, base64
 const SEND_PER_FRAME := 512 * 1024
 const CFG := "user://table.cfg"
+const Portraits := preload("res://core/portraits.gd")
 const MP := preload("res://core/map_photo.gd")
 const Buzz := preload("res://core/buzz.gd")
 const Walls := preload("res://core/walls.gd")
@@ -5634,10 +5635,8 @@ func pic_texture(device: String) -> Texture2D:
 	var hit: Array = _pic_tex.get(device, [])
 	if hit.size() and hit[0] == b64:
 		return hit[1]
-	var img := Image.new()
-	var tex: Texture2D = null
-	if img.load_jpg_from_buffer(Marshalls.base64_to_raw(b64)) == OK:
-		tex = ImageTexture.create_from_image(img)
+	var img := Portraits.image_from_bytes(Marshalls.base64_to_raw(b64))
+	var tex: Texture2D = ImageTexture.create_from_image(img) if img != null else null
 	_pic_tex[device] = [b64, tex]
 	return tex
 
@@ -6435,8 +6434,7 @@ func _dm_map(m: Dictionary) -> void:
 	if not file.begins_with("table-"):
 		file = "table-" + file
 	var bytes := Marshalls.base64_to_raw(str(m.get("data", "")))
-	var img := Image.new()
-	if bytes.is_empty() or not (img.load_jpg_from_buffer(bytes) == OK or img.load_png_from_buffer(bytes) == OK or img.load_webp_from_buffer(bytes) == OK):
+	if Portraits.image_from_bytes(bytes) == null:  # by its first bytes: trying each kind in turn logged an error for every PNG map
 		return
 	var path := MP.write_received(maps_dir if maps_dir != "" else MP.maps_dir(), file, bytes)
 	if path == "":
@@ -7205,9 +7203,7 @@ func _got_map(m: Dictionary) -> void:
 	var path := MP.received_path(dir, file)
 	var bytes := Marshalls.base64_to_raw(str(m.get("data", "")))
 	if bytes.size() > 0:
-		var img := Image.new()
-		var ok := img.load_jpg_from_buffer(bytes) == OK or img.load_png_from_buffer(bytes) == OK or img.load_webp_from_buffer(bytes) == OK
-		if not ok:
+		if Portraits.image_from_bytes(bytes) == null:
 			return
 		path = MP.write_received(dir, file, bytes)  # the app's own folder when Documents won't take it
 		if path == "":

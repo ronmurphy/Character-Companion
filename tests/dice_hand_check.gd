@@ -215,7 +215,7 @@ func _run() -> void:
 	if tr == null:
 		quit(1)
 		return
-	ok("…in the theme's own dice", tr.dice[0].look == "theme:obsidian", tr.dice[0].look)
+	ok("…in the starter set, until they choose", tr.dice[0].look == "starter", tr.dice[0].look)
 	await _land()
 	ok("they land: the message, with the die's number", _said("Athletics check") and _said("d20 (%d)" % tr.dice[0].n))
 	_clear()
@@ -257,9 +257,13 @@ func _run() -> void:
 	ok("Dice for this character: Metal, kept with the character, and shown", str(a.dice.look) == "metal" and _trays().size() == 1 and _trays()[0].dice[0].look == "metal")
 	_clear()
 	var row: Control = sh.find_child("DiceLooks", true, false)
-	ok("the row: the theme's own and the four anyone can wear", row != null and row.get_child_count() == 5, row)
+	ok("the row: the three sets, the theme's own and the five anyone can wear", row != null and row.get_child_count() == 9, row.get_child_count() if row != null else 0)
 	sh._set_dice("theme:obsidian", Control.new())
-	ok("back to the theme's own: follows the theme again", not a.dice.has("look"))
+	ok("back to the theme's own: follows the theme again", a.dice.look == "theme" and load("res://core/dice_looks.gd").id_for(a, "walnut") == "theme:walnut")
+	sh._set_dice("gummi", Control.new())
+	await process_frame
+	var seven = root.get_children().filter(func(x): return x is CanvasLayer and x.get("dice") is Array and not x.is_queued_for_deletion()).back()
+	ok("a set picked: all seven of it are thrown", a.dice.look == "gummi" and seven != null and seven.dice.size() == 7 and seven.dice.all(func(x): return x.look == "gummi"), seven.dice.map(func(x): return x.kind) if seven != null else null)
 	_clear()
 	sh.free()
 	# ---- at a table: the attack waits for the dice, and goes with the sheet gone ----

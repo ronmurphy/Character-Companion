@@ -247,10 +247,10 @@ func _run() -> void:
 	nyx.dice.n["nat1"] = 7
 	var row: Control = sh._dice_row(Control.new())
 	root.add_child(row)
-	await _frames(20)
+	await _frames(30)  # a picture a frame
 	var open_g: Control = row.find_child("DiceLooks", true, false)
 	var lock_g: Control = row.find_child("DiceLocked", true, false)
-	ok("the row: five sets, the three earned here, nine locked", open_g.get_child_count() == 8 and lock_g.get_child_count() == 9 and _said("Dice achievements unlocked, 3 of 12"), [open_g.get_child_count(), lock_g.get_child_count()])
+	ok("the row: nine anyone has, the three earned here, nine locked", open_g.get_child_count() == 12 and lock_g.get_child_count() == 9 and _said("Dice achievements unlocked, 3 of 12"), [open_g.get_child_count(), lock_g.get_child_count()])
 	ok("…each with its picture", (open_g.get_children() + lock_g.get_children()).all(func(x): return x.find_children("*", "TextureRect", true, false).size() == 1))
 	ok("…how far: 7/10", lock_g.get_node("Dice_cracked").find_children("*", "Label", true, false).any(func(l): return l.text == "7/10"))
 	_tap(lock_g.get_node("Dice_cracked"))

@@ -473,6 +473,11 @@ Don't roll a d20 for a player anywhere else.
   2026-12-21): the quick message, the default, or 3D dice first. Then a monster's save, grapple or
   bash settles when its die lands, the damage too (`hit_card.gd _monster_d20`; an area spell's fly as
   one throw). A new monster roll goes through that or `fly_monster`, never straight to `throw`.
+- **Dice sets where each die has a color of its own** (`core/dice_looks.gd SETS`: starter, gummi, gems; the
+  owner's own dice, 2026-12-23): ask `Looks.look(id, kind)` with the kind of die, `"d%"` for a d100's tens
+  (`dice_mesh.gd which`). Starter is what a character rolls until they choose; `ch.dice.look` "theme" is the
+  art theme's own. Gummi and "engraved" are shaders in `ui/dice_mesh.gd`, on a mesh that knows how far each
+  point is from its face's edge. The gems' pictures and the curls are drawn in code, no photo in them.
 - **Dice skins are earned** (`core/dice_feats.gd` the feats and counts, `ui/dice_moment.gd` the rest;
   the owner's picks, 2026-12-21). Only a player's own rolls at a table count, typed real dice too;
   never a monster's, the agent's or the tour's. A new kind of player's d20 needs

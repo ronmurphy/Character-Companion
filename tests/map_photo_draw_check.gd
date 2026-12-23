@@ -13,8 +13,9 @@ var fails := 0
 
 class Catch extends Logger:
 	var errs: Array = []
-	func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String, _editor_notify: bool, _error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
-		errs.append(code + " " + rationale)
+	# With where it came from: a picture that couldn't be read failed this once in a full run, 2026-12-23, and nothing said which.
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, _error_type: int, script_backtraces: Array[ScriptBacktrace]) -> void:
+		errs.append("%s %s (%s, %s:%d) %s" % [code, rationale, function, file, line, " ".join(script_backtraces.map(func(b): return b.format()))])
 	func _log_message(_message: String, _error: bool) -> void:
 		pass
 
