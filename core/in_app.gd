@@ -19,7 +19,9 @@
 #     the caster's concentration ending takes it off, or turns: after that many of its own turns
 #     (2024's Color Spray, which isn't concentration). up: one more creature for each slot level above
 #     the spell's (Hold Person with a 4th-level slot: three), each picked and saving on its own
-#     (ui/sheet.gd _aim_more).
+#     (ui/sheet.gd _aim_more). stays: of its conditions, those that don't end with the spell (Earthquake's
+#     Prone: it gets up on its turn). fail: what a failed save does in words, when it's no condition of
+#     the rules (2024 Phantasmal Force), on the DM's card.
 # Read once, at the first ask (Reload on the DM's monsters reads it again). A name matches in any case.
 # The app's own file is built in; the DM's or player's own, in_app.json beside their monsters.json
 # (the user, 2026-12-09: "we already have a outside file that is read in, the monsters.json, we
@@ -122,7 +124,7 @@ static func save_cond_of(name: String, year: String) -> Dictionary:
 			out.erase("2024")
 			if own is Dictionary:
 				out.merge(own, true)
-			if not (out.get("cond") is Array and (out.cond as Array).size()) and not (out.get("choose") is Array):
+			if not (out.get("cond") is Array and (out.cond as Array).size()) and not (out.get("choose") is Array) and str(out.get("fail", "")) == "":
 				return {}
 			return out
 	return {}

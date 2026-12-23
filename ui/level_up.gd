@@ -405,7 +405,7 @@ func _by_plan() -> void:
 		st.other = feat if st.pick == "other" else ""
 		var ab: Dictionary = Rules.compute(ch).abilities
 		for a in U.dg(step, "up"):
-			var n := mini(int(U.num(step.up[a])), (30 if p.asi == "boon" else 20) - int(ab[a].score))
+			var n := mini(int(U.num(step.up[a])), LevelUp.feat_cap(ch, feat) - int(ab[a].score))
 			if n > 0:
 				st.up[Rules.FULL[a]] = n
 

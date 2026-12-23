@@ -2745,7 +2745,7 @@ func _area_title(sp: Dictionary) -> String:
 	var bits := [str(sp.name), str(sp.computed.damage.get("text", "")).to_lower() + ((" + %s %s" % [str(pl.get("dice", "")), str(pl.get("type", "")).to_lower()]) if not pl.is_empty() else "")]
 	var sv := str(U.orv(sp.get("save"), ""))
 	if sv != "":
-		bits.append("%s DC %d%s" % [sv.substr(0, 3).to_upper(), int(U.orv(sp.computed.get("dc"), 0)), ", half on a save" if str(sp.get("description", "")).contains("half as much") else ""])
+		bits.append("%s DC %d%s" % [sv.substr(0, 3).to_upper(), int(U.orv(sp.computed.get("dc"), 0)), ", half on a save" if SrdSpells.half(sp) else ""])
 	return " · ".join(bits.filter(func(x): return str(x) != ""))
 
 # An area spell that landed (ui/area_place.gd): the same damage roll for everyone in it. Each
@@ -2793,7 +2793,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		var mine: Dictionary = each.get(str(tk.get("id", "")), {})
 		h.merge(mine, true)
 		if mine.has("cond"):
-			h["cond_fail"] = str(mine.cond[0])  # put on by their own failed save (core/table_net.gd take_hit)
+			h["cond_fail"] = ", ".join(mine.cond)  # put on by their own failed save, both of them (core/table_net.gd take_hit)
 			h["save_only"] = int(mine.dmg) <= 0
 			h.erase("cond")
 		if str(how.get("save_ab", "")).to_lower().begins_with("dex"):
@@ -4911,12 +4911,12 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		var rlater: bool = sp.computed.damage != null and SrdSpells.damage_when(ch, str(sp.name)) == "later"
 		if rlater:
 			ch.spells[i]["castAt"] = int(sp.level)
+			ch.spells[i].erase("lastType")  # its type (Forbiddance) is this casting's: asked as it's rolled
 			if held == "":
 				SrdSpells.start_later(ch, str(sp.name))
-		_toast(sp.name + " · ritual", " ".join(rl), "")
 		if used_up.size() or held != "" or rlater:
-			rebuild()
-			play_changed.emit()
+			_changed()  # saved, then the sheet drawn again: before the message, which it would take away
+		_toast(sp.name + " · ritual", " ".join(rl), "")
 		return
 	var Bn = load("res://core/bonus.gd")
 	var qpts: Dictionary = Bn.sorcery(ch) if quick else {}
@@ -4946,6 +4946,16 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		return
 	if _no_casting(str(sp.name), sp, again, quick):
 		return
+	# A bead still held, or one that waits to be rolled: it goes off as this casting ends the last one's
+	# concentration (both years), so it's rolled first, at its own slot and turns (the review of 2026-12-23:
+	# the second casting took its place). Closed: nothing cast.
+	if SrdSpells.GROWS.has(str(sp.name)) and sp.computed.damage != null and _bead_waits(str(sp.name)) and Play.can_cast(ch, i, at_level):
+		await roll_later(i, true)
+		if _bead_waits(str(sp.name)):
+			return
+		i = _spell_again(i, sp)
+		if i < 0:
+			return
 	var many := await _how_many(i, sp, at_level)
 	if many <= 0 or not await _worth_ok(sp, many):
 		return
@@ -5162,6 +5172,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	var spray := {}  # Prismatic Spray: each creature's own ray (_prismatic)
 	if str(sp.name) == "Prismatic Spray" and sp.computed.damage != null:
 		spray = await _prismatic(sp, place)
+		if spray.is_empty():
+			_cast_undo(sp, spent, ct, "nobody was said to be in the cone")
+			return
 		lines.append_array(spray.lines)
 	elif multi:
 		# Magic Missile, Scorching Ray: each dart or ray rolls its own damage; each ray also its own
@@ -5352,6 +5365,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
 		elif sc_conds.size():
 			lines.append(["On a failed %s save: %s" % [str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
+		elif str(sc.get("fail", "")) != "":  # no condition of the rules: in words (2024 Phantasmal Force)
+			lines.append(["%sn a failed %s save, %s%s" % [", ".join(sc_names) + ": o" if sc_names.size() else "O", str(sp.save).to_upper(), sc.fail,
+				" (the DM's card rolls it)" if sc_names.size() else ""], t.text2])
 	if lines.is_empty():
 		lines.append(["Cast." if int(sp.level) == 0 else "Slot spent.", t.text])
 	if unseen.size():
@@ -5393,7 +5409,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		var how := {}
 		if saves:
 			# The DM's device rolls the monster's save against this DC; half on a save when the spell says so.
-			how = {"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": str(sp.get("description", "")).contains("half as much")}
+			how = {"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": SrdSpells.half(sp)}
 		if spell_rolls.size():
 			how["rolls"] = spell_rolls
 		if dmg2 > 0:
@@ -5408,9 +5424,13 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		else:
 			how["critical"] = spell_crit or spell_auto
 			_send_attack(str(sp.name), int(hit_total) if hit_total != null else null, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
-	if sc_conds.size():
+	if sc_conds.size() or (sc_on and str(sc.get("fail", "")) != ""):
 		var sc_x := {"save_ab": str(sp.save), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": false,
 			"cond": sc_conds, "cond_note": str(sc.get("note", "")), "conc": sp.get("concentration") == true}
+		if str(sc.get("fail", "")) != "":
+			sc_x["fail"] = str(sc.fail)
+		if sc.get("stays") is Array and (sc.stays as Array).size():
+			sc_x["cond_stays"] = sc.stays  # Earthquake's Prone: it lies there when the spell ends too
 		if int(sc.get("turns", 0)) > 0:
 			sc_x["cond_left"] = int(sc.turns)  # 2024 Color Spray: no concentration to end it, so its turns
 		for tk in _save_cond_to(place) + sc_more:
@@ -5424,7 +5444,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 # Prismatic Spray (SRD 5.1 and 5.2; Duet, 2026-12-23: one ray for everyone, 2014, or nothing sent, 2024):
 # a d8 for each creature in the cone picks its ray, an 8 two of them (8s rolled again); a colour's damage is
 # rolled once for all it hits. Off the map: the one aimed at, or as many as the player says.
-# {lines, each: {token's id: {dmg, type, dmg2, type2, cond, cond_note, rolls}}}.
+# {lines, each: {token's id: {dmg, type, dmg2, type2, cond, cond_note, rolls}}}; {} when that's closed.
 func _prismatic(sp: Dictionary, place: Dictionary) -> Dictionary:
 	var to := []  # [id, name]
 	var net = _table()
@@ -5435,10 +5455,14 @@ func _prismatic(sp: Dictionary, place: Dictionary) -> Dictionary:
 	elif net != null and net.role != "" and not net.my_target().is_empty():
 		to.append([str(net.my_target().get("id", "")), str(net.my_target().get("name", "?"))])
 	else:
-		var n := maxi(1, int(await _ask_type(str(sp.name), range(1, 9).map(func(k): return str(k)), "", {}, "how many are in the cone?", "Each gets a ray of its own.")))
+		var said := await _ask_type(str(sp.name), range(1, 9).map(func(k): return str(k)), "", {}, "how many are in the cone?", "Each gets a ray of its own.")
+		if said == "":
+			return {}  # closed: not cast
+		var n := maxi(1, int(said))
 		for k in n:
 			to.append([str(k), "Creature %d" % (k + 1) if n > 1 else "It"])
-	var dice := str(sp.computed.damage.dice)
+	# The free rules' dice by its name: a sheet's own copy may have the die that picks the ray (1d8), or none.
+	var dice := str(U.dg(SrdSpells.find(str(sp.name), _rules()), "damage").get("dice", sp.computed.damage.dice))
 	var rolled := {}
 	var out := {"lines": [], "each": {}}
 	for x in to:
@@ -5488,7 +5512,8 @@ func _ray_die(who: String) -> int:
 func _spell_saves(sp: Dictionary) -> bool:
 	var nm := str(sp.get("name", ""))
 	# Nor 2024 Ensnaring Strike's, Phantasmal Force's or Geas's, whose save was the cast's own.
-	if nm in ["Heat Metal", "Geas"] or (nm in ["Searing Smite", "Ensnaring Strike", "Phantasmal Force"] and _rules() == "2024"):
+	# Web's fire asks for none (both years: "to any creature that starts its turn in the fire").
+	if nm in ["Heat Metal", "Geas", "Web"] or (nm in ["Searing Smite", "Ensnaring Strike", "Phantasmal Force"] and _rules() == "2024"):
 		return false
 	return sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
 
@@ -5549,7 +5574,7 @@ func _aim_more(what: String, reach_ft: int, most: int, text: String) -> Dictiona
 # A spell attack's to-hit pad closed with no number: not cast, as a weapon's attack isn't made. The
 # slot or use back, and the action or bonus action it marked (Codex's review, 2026-12-17: its damage
 # went to the DM as a hit with no roll, which the DM's card takes as a hit).
-func _cast_undo(sp: Dictionary, spent: Dictionary, ct: String) -> void:
+func _cast_undo(sp: Dictionary, spent: Dictionary, ct: String, why := "the to-hit roll was closed without a number") -> void:
 	var back := Play.unspend(ch, spent)
 	var net = _table()
 	var tu: Dictionary = net.my_turn() if net != null and net.role != "" else {}
@@ -5568,7 +5593,7 @@ func _cast_undo(sp: Dictionary, spent: Dictionary, ct: String) -> void:
 			did.remove_at(j)
 		net.turn_changed.emit()
 	_changed()
-	_toast(str(sp.name), "Not cast: the to-hit roll was closed without a number.%s" % ((" Given back: %s." % back) if back != "" else ""), "")
+	_toast(str(sp.name), "Not cast: %s.%s" % [why, (" Given back: %s." % back) if back != "" else ""], "")
 
 # ---------- a summoned weapon (the user's pick B, 2026-12-09) ----------
 # Spiritual Weapon, Arcane Sword, Arcane Hand (core/srd_spells.gd SUMMONS): its token goes on the
@@ -5663,7 +5688,8 @@ func summon_turn(n: String) -> void:
 # starts its turn there, Moonbeam, a Web set alight), rolled when it happens, with the dice of the
 # level it was cast at. At a table, who takes it is asked (off your turn too), and it goes to the DM
 # with the save to roll, like the cast's own damage.
-func roll_later(i: int) -> void:
+# first: before another casting of it (_cast): the bead held till now.
+func roll_later(i: int, first := false) -> void:
 	if i < 0 or i >= s.spells.size() or s.spells[i].computed.damage == null:
 		return
 	var sp: Dictionary = s.spells[i]
@@ -5693,7 +5719,7 @@ func roll_later(i: int) -> void:
 	var to := []
 	var net = _table()
 	if net != null and net.role != "" and not net.is_dm():
-		var r: Dictionary = await HealPick.ask(get_tree(), t, ch, "%s · %s" % [sp.name, dice], harm_reach(sp), 99, true)
+		var r: Dictionary = await HealPick.ask(get_tree(), t, ch, ("%s · %s" if not first else "The %s you hold goes off first · %s") % [sp.name, dice], harm_reach(sp), 99, true)
 		if r.has("cancel"):
 			return
 		to = r.get("to", [])
@@ -5719,7 +5745,7 @@ func roll_later(i: int) -> void:
 		if Play.concentration(ch) == str(sp.name):
 			Play.end_concentration(ch)
 		SrdSpells.end_later(ch, str(sp.name))
-		_changed.call_deferred()
+		_changed()  # now, not after the message: the sheet drawn again would take that away
 	if cost != "":
 		_again_spent(sp, cost)
 	var names: Array = to.map(func(x): return str(x.get("name", "")))
@@ -5743,9 +5769,13 @@ func roll_later(i: int) -> void:
 		var a := {"who": who, "attack": str(sp.name), "to": str(x.get("name", "")), "to_id": str(x.get("id", "")), "dmg": int(rr[1]), "type": typ, "crit": false, "save": saves,
 			"nofx": true}  # Spirit Guardians' or Moonbeam's burn: nothing flies from the caster
 		if saves:
-			a.merge({"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": str(sp.get("description", "")).contains("half as much")})
+			a.merge({"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": SrdSpells.half(sp)})
 		if int(rr[1]) > 0:
 			_hand.then(net.send_attack.bind(a))
+
+# A growing spell (Delayed Blast Fireball) cast before and not gone off yet: held, or on the status row.
+func _bead_waits(n: String) -> bool:
+	return Play.concentration(ch) == n or n in SrdSpells.later_on(ch)
 
 # The turns a growing spell waited: still concentrated on, or since its concentration ended (core/play.gd).
 func _grown_turns(n: String) -> int:

@@ -432,7 +432,20 @@
 				"cond": [
 					"Prone"
 				],
+				"stays": [
+					"Prone"
+				],
 				"note": "Each creature on the ground there, now and at the end of each of the caster's turns. One that's concentrating also saves (CON) or loses it. A building that falls: Damage on the concentration line."
+			}
+		],
+		"Phantasmal Force": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"cond": [],
+					"fail": "it takes the phantasm for real",
+					"note": "On each of the caster's turns it can take 2d8 psychic if it's in the phantasm's area or within 5 ft of it (Damage on the concentration line)."
+				}
 			}
 		],
 		"Hold Person": [
@@ -463,7 +476,11 @@
 					"Incapacitated"
 				],
 				"note": "Not on an Intelligence of 4 or less. It repeats the save at the end of each of its turns, and when it takes damage (with advantage).",
+				"stays": [
+					"Prone"
+				],
 				"2024": {
+					"stays": [],
 					"up": 1
 				}
 			}

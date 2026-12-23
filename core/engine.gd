@@ -9,6 +9,7 @@ const Effects := preload("res://core/effects.gd")
 const ItemRules := preload("res://core/item_rules.gd")
 const Mastery := preload("res://core/mastery.gd")
 const ItemPlay := preload("res://core/item_play.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
 
 const ABILS := ["str", "dex", "con", "int", "wis", "cha"]
 const FULL := {"str": "strength", "dex": "dexterity", "con": "constitution", "int": "intelligence", "wis": "wisdom", "cha": "charisma"}
@@ -569,6 +570,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 			if U.truthy(rng.get("feet")):
 				rng.feet = U.num(rng.feet) + range_bonus
 		var out: Dictionary = s.duplicate()
+		if str(s.get("srd", "")) != "mine" and SrdSpells.SAVES.has(str(s.get("name", ""))):
+			out["save"] = SrdSpells.SAVES[str(s.name)]  # not another of its saves (Earthquake's CON)
 		out["computed"] = {"ability": ab, "dc": _spell_dc(x, ab), "toHit": _spell_atk(x, ab) if U.truthy(s.get("attack")) else null,
 			"damage": dmg, "range": rng, "rangeText": range_text(rng), "rangeOnly": range_text(rng, false), "areaText": area_text(rng)}
 		if innate and Effects.sorcerer_spell(ch, s):

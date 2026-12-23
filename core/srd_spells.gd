@@ -14,6 +14,7 @@
 extends RefCounted
 
 const Edition := preload("res://core/edition.gd")
+const U := preload("res://core/util.gd")
 
 const FILE := "res://data/srd_spells.json"
 const PDF_NO_TEXT := "The PDF lists no text for this spell"
@@ -300,9 +301,11 @@ static func data() -> Dictionary:
 # turns while it lasts, with no new slot: Call Lightning, Heat Metal, 2024 Moonbeam) or "special" (only
 # in a rare case: Dimension Door into an occupied space, Teleport's mishap). The spell's own, else the
 # free rules' by its name (tools/srd_spells.py DAMAGE_WHEN), so D&D Beyond's spells get it too.
+# A copy filled from the free rules is read from the file, not from itself: it may be older than a fix
+# (2024 Prismatic Spray was "special"; the review of 2026-12-23).
 static func damage_when(ch: Dictionary, name: String) -> String:
 	for sp in ch.get("spells", []) if ch.get("spells") is Array else []:
-		if sp is Dictionary and str(sp.get("name", "")) == name and sp.get("damageWhen") != null:
+		if sp is Dictionary and str(sp.get("name", "")) == name and sp.get("damageWhen") != null and not (str(sp.get("srd", "")) in ["5.1", "5.2"]):
 			return str(sp.damageWhen)
 	var rules := Edition.of(ch)
 	var w := str(find(name, rules).get("damageWhen", ""))
@@ -345,6 +348,46 @@ const RAYS := {1: ["Red", "fire"], 2: ["Orange", "acid"], 3: ["Yellow", "lightni
 
 # Prismatic Wall's layers that deal damage: which one, asked as it's rolled (ui/sheet.gd roll_later).
 const LAYERS := {"Prismatic Wall": ["fire", "acid", "lightning", "poison", "cold"]}
+
+# The save a spell's damage or fall asks for, where a sheet's own copy may name another of its saves
+# (both years, SRD 5.1 and 5.2; the review of 2026-12-23): Earthquake's CON is for concentration only,
+# Prismatic Wall's for being near it, Symbol's INT for its Insanity. Put on by core/engine.gd.
+const SAVES := {"Earthquake": "dex", "Prismatic Wall": "dex", "Symbol": "con"}
+
+# A save made halves its damage: "half as much", as the spell's words have it (2024's Prismatic Wall and
+# Spray: "Half as much damage").
+static func half(sp: Dictionary) -> bool:
+	return str(sp.get("description", "")).to_lower().contains("half as much")
+
+# How many days a spell on the status row (start_later) lasts, by its duration: a long rest ends those
+# under a day (core/play.gd). 0: hours or less; -1: until it's dispelled or triggered (Symbol).
+static func days_of(ch: Dictionary, name: String) -> int:
+	var d := ""
+	for sp in ch.get("spells", []) if ch.get("spells") is Array else []:
+		if sp is Dictionary and str(sp.get("name", "")) == name and sp.get("duration") != null:
+			d = str(sp.duration).to_lower()
+			break
+	if d == "":
+		d = str(find(name, Edition.of(ch)).get("duration", "")).to_lower()
+	if d.contains("dispelled") or d.contains("permanent"):
+		return -1
+	var m := RegEx.create_from_string("(\\d+)\\s*(day|hour)").search(d)
+	if m == null:
+		return 0
+	return int(m.get_string(1)) if m.get_string(2) == "day" else int(m.get_string(1)) / 24
+
+# A long rest: what's on the status row and over by then goes (Fire Shield, Dream); Geas, Forbiddance,
+# Symbol and the like stay for their days, one long rest a day (the review of 2026-12-23: they all went).
+static func later_rest(ch: Dictionary) -> void:
+	for name in later_on(ch):
+		var days := days_of(ch, str(name))
+		var e: Dictionary = ch.state.later[name] if ch.state.later[name] is Dictionary else {}
+		e["rests"] = int(e.get("rests", 0)) + 1
+		ch.state.later[name] = e
+		if days >= 0 and int(e.rests) > days:
+			end_later(ch, str(name))
+	if later_on(ch).is_empty():
+		_st(ch).erase("later")
 
 # A spell that waits and grows: Delayed Blast Fireball, +1d6 at the end of each of the caster's turns (both
 # years), going off when the spell ends (Duet, 2026-12-23). state.grown {turn's key: true}: the turns
@@ -423,6 +466,10 @@ static func refill(ch: Dictionary) -> int:
 # True when it changed something.
 # Also when the app's own data for one of them was put right since (Duet, 2026-12-23: a character made
 # before kept the old Dissonant Whispers, with no dice for a higher slot): only that spell filled again.
+# Its damage too when it was wrong and only the numbers changed: only the old ones, so what a player or
+# the wizard put there stays (the review of 2026-12-23).
+const WAS := {"Prismatic Spray": "1d8"}
+
 static func follow(ch: Dictionary) -> bool:
 	var rules := Edition.of(ch)
 	var old := false
@@ -435,6 +482,10 @@ static func follow(ch: Dictionary) -> bool:
 			return true
 		if e.is_empty():
 			continue
+		if WAS.has(str(sp.get("name", ""))) and str(sp.srd) == "5.2" and str(U.dg(sp, "damage").get("dice", "")) == str(WAS[str(sp.name)]):
+			sp["damage"] = e.damage
+			sp.erase("damageWhen")
+			old = true
 		if not str(sp.get("description", "")).ends_with(str(e.description)) or ["damage", "healing"].any(func(k): return sp.get(k) == null and e.get(k) != null):
 			sp.erase("description")
 			sp.erase("damageWhen")

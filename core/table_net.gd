@@ -1767,15 +1767,17 @@ func take_hit(h: Dictionary) -> void:
 				"" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc), ": made it" if made else ": failed"]
 		h["save_made"] = made
 		# The DM's call put a condition on a failed save (ui/save_call.gd "On a fail, also").
-		var cf := str(h.get("cond_fail", ""))
-		if not made and cf != "" and not Play.has_condition(ch, cf):
+		# Two of them from two rays (Prismatic Spray's 8): "Restrained, Blinded".
+		for cf in str(h.get("cond_fail", "")).split(", ", false):
+			if made or Play.has_condition(ch, cf):
+				continue
 			var imm: String = Play.immune_to(ch, cf)
 			if imm != "":
 				h["save_said"] = str(h.save_said) + " (immune to %s: %s)" % [cf.to_lower(), imm]
 			else:
 				var raged: bool = Eff.is_on(ch, "Rage")
 				Play.set_condition(ch, cf, true)  # the fight hears of it as any condition does (_fight_tick)
-				h["cond_put"] = cf
+				h["cond_put"] = (str(h.cond_put) + ", " if h.has("cond_put") else "") + cf
 				h["save_said"] = str(h.save_said) + " (now %s%s)" % [cf.to_lower(), "; your Rage ends" if raged and not Eff.is_on(ch, "Rage") else ""]
 		# Evasion on a DEX save for half (core/play.gd evasion): none on a success, half on a fail.
 		var ev: String = Play.evasion(ch, sab, h.get("half", true) == true)
@@ -1885,9 +1887,11 @@ func _fix(id: String, back: int, why: String) -> void:
 		rec.fired = ""
 	# An Undo of a failed save takes off the condition it put on (found 2026-12-09: Eri stayed prone).
 	var cond := str(rec.get("cond", ""))
-	var cond_off: bool = back < 0 and cond != "" and Play.has_condition(ch, cond)
+	var conds_on := Array(cond.split(", ", false)).filter(func(c): return Play.has_condition(ch, c))
+	var cond_off: bool = back < 0 and conds_on.size() > 0
 	if cond_off:
-		Play.set_condition(ch, cond, false)  # the fight hears of it as any condition does (_fight_tick)
+		for c in conds_on:
+			Play.set_condition(ch, c, false)  # the fight hears of it as any condition does (_fight_tick)
 		rec.cond = ""
 		if n <= 0:
 			_saved()
@@ -5008,6 +5012,27 @@ func _buzz_turn() -> void:
 # the end of the turn: it waits with that fight. A fight that's over ends Rage itself (end_of_fight).
 var _rage_key := ""  # this player's turn under way ("" none)
 
+# The fight of a turn's key (_turn_key), against the one running now: "here", "waits" (another fight runs
+# now and that one is held, the turn with it) or "over" (no fight now, or a new one and that one's gone:
+# the clocks below waited for it for good; the review of 2026-12-23).
+func _turn_fight(key: String) -> String:
+	var id := key.get_slice("/", 0)
+	if not in_fight():
+		return "over"
+	if str(fight.get("id", "")) == id:
+		return "here"
+	return "waits" if _busy_fight_ids().has(id) else "over"
+
+# That turn is behind the fight now: a later round, or further down the order as it is now (someone above
+# taken out moves every place). Not when the DM's Undo of a Next went back before it.
+func _turn_past(key: String) -> bool:
+	var F = load("res://core/fight.gd")
+	var rnd := int(fight.get("round", 0))
+	var was := int(key.get_slice("/", 1))
+	if rnd != was:
+		return rnd > was
+	return F.index_of(fight, str(fight.get("cur", ""))) > F.index_of(fight, key.get_slice("/", 2))
+
 func _rage_turns() -> void:
 	if not (ch is Dictionary) or ch.is_empty() or is_dm_profile(ch) or not Eff.has_feature(ch, "Rage"):
 		return
@@ -5016,9 +5041,10 @@ func _rage_turns() -> void:
 		return
 	var said := ""
 	if _rage_key != "":
-		if in_fight() and str(fight.get("id", "")) != _rage_key.get_slice("/", 0):
+		var wf := _turn_fight(_rage_key)
+		if wf == "waits":
 			return  # another fight runs now: yours waits, your turn with it
-		if in_fight():
+		if wf == "here":
 			said = Eff.rage_turn_end(ch, _rage_key)
 	_rage_key = mine
 	if mine != "":
@@ -5039,7 +5065,6 @@ var _leth_key := ""
 
 # Delayed Blast Fireball grows as each of the caster's turns ends (core/srd_spells.gd grow_turn).
 var _grow_key := ""
-var _grow_at := 0  # that turn's place in the fight: round, then the order
 
 func _grow_turns() -> void:
 	if not (ch is Dictionary) or ch.is_empty() or is_dm_profile(ch):
@@ -5047,14 +5072,13 @@ func _grow_turns() -> void:
 	var mine := _turn_key() if is_my_turn() else ""
 	if mine == _grow_key:
 		return
-	if _grow_key != "" and in_fight() and str(fight.get("id", "")) != _grow_key.get_slice("/", 0):
+	var wf := _turn_fight(_grow_key) if _grow_key != "" else ""
+	if wf == "waits":
 		return  # another fight runs now: yours waits, your turn with it
 	var Sp = load("res://core/srd_spells.gd")
-	var at: int = int(fight.get("round", 0)) * 1000 + load("res://core/fight.gd").index_of(fight, str(fight.get("cur", ""))) if in_fight() else 0
 	# (Back to an earlier turn, the DM's Undo of a Next: this one hasn't ended.)
-	var changed: bool = _grow_key != "" and in_fight() and at > _grow_at and Sp.grow_turn(ch, _grow_key, true)
+	var changed: bool = wf == "here" and _turn_past(_grow_key) and Sp.grow_turn(ch, _grow_key, true)
 	_grow_key = mine
-	_grow_at = at
 	if mine != "" and Sp.grow_turn(ch, mine, false):
 		changed = true  # the DM's Undo of a Next: the same turn again
 	if changed:
@@ -5069,9 +5093,10 @@ func _leth_turns() -> void:
 	var mine := _turn_key() if is_my_turn() else ""
 	if mine == _leth_key:
 		return
-	if _leth_key != "" and in_fight() and str(fight.get("id", "")) != _leth_key.get_slice("/", 0):
+	var wf := _turn_fight(_leth_key) if _leth_key != "" else ""
+	if wf == "waits":
 		return  # another fight runs now: yours waits, your turn with it
-	var over: Array = IP.lethargy_turn_end(ch, _leth_key) if _leth_key != "" and in_fight() else []
+	var over: Array = IP.lethargy_turn_end(ch, _leth_key) if wf == "here" else []
 	_leth_key = mine
 	IP.my_turn = mine
 	if mine != "":

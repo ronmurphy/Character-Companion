@@ -149,7 +149,7 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 		if h.get("evasion", false) == true:  # core/table_net.gd take_hit
 			said = "Saved: no damage (Evasion)" if h.save_made == true else "Failed the save: half damage (Evasion)"
 		if cp != "":
-			said += ": you're %s now (it's on your sheet)" % cp.to_lower()
+			said += ": you're %s now (it's on your sheet)" % cp.to_lower().replace(", ", " and ")
 		var sl := K.L(said + ".", t.fb, 15, t.success if h.save_made == true else t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		sl.name = "HitSave"
 		red.add_child(sl)
@@ -206,7 +206,7 @@ static func save_card(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	v.add_child(K.L(str(h.get("save_said", "")), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if not made:
 		var cp := str(h.get("cond_put", ""))
-		v.add_child(K.L("You're %s now: it's on your sheet." % cp.to_lower() if cp != "" else "Your DM says what happens.", t.fb, 13, t.text))
+		v.add_child(K.L("You're %s now: it's on your sheet." % cp.to_lower().replace(", ", " and ") if cp != "" else "Your DM says what happens.", t.fb, 13, t.text))
 	v.add_child(_timer(holder, t, col, SHOW_S + 2.0))
 	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": col, "bw": 2.0, "shadow": true}, v, [14, 12, 14, 12])
 	K.on_tap(card, holder.queue_free)
@@ -561,8 +561,14 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			# stayed until the DM took it off (Duet's SRD gaps, 2026-12-20, #1).
 			s["cond_left"] = clampi(int(r.get("cond_left", -1)), 1, 100) if int(r.get("cond_left", -1)) > 0 else -1
 			s.how = str(s.how) + " · if it fails: %s" % " and ".join(s.cond).to_lower()
+			if r.get("cond_stays") is Array:
+				s["cond_stays"] = r.cond_stays
 			if str(r.get("cond_note", "")) != "":
 				s.note = str(r.cond_note).substr(0, 200)
+		elif str(r.get("fail", "")) != "":  # what a failed save does, in words (2024 Phantasmal Force)
+			s["fail"] = str(r.fail).substr(0, 60)
+			s.how = str(s.how) + " · if it fails, %s" % s.fail
+			s.note = str(r.get("cond_note", "")).substr(0, 200)
 		# A legendary monster may succeed instead (the user's pick B, 2026-12-12): one of its Legendary
 		# Resistance a day, counted on its token.
 		var lr: Array = M.lr_left(st, int(tk.get("lr", 0)), tk.get("lair", false) == true)
@@ -741,7 +747,8 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 	var by: Dictionary = s.get("cond_by", {}) if s.get("cond_by") is Dictionary else {}
 	for n in s.cond:
 		var op := {"op": "cond", "id": str(s.id), "n": str(n), "on": on, "left": int(s.get("cond_left", -1)) if on else -1}
-		if on and not by.is_empty():
+		# (One that stays when the spell ends, Earthquake's Prone, isn't its concentration's to take off.)
+		if on and not by.is_empty() and not (s.get("cond_stays") is Array and n in s.cond_stays):
 			op["by"] = str(by.get("dev", ""))
 			op["spell"] = str(by.get("spell", ""))
 		net.fight_op(op)
@@ -999,7 +1006,7 @@ static func _dm_log(net, s: Dictionary) -> void:
 	else:
 		e.merge({"k": "hit", "from": s.why, "to": s.to, "art": s.art, "type": s.type, "monster": true, "undone": false,
 			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on, "saved": s.kind == "save" and not o.on,
-			"how": s.how, "note": s.note if int(s.applied) > 0 or s.get("cond_on", false) == true else "",
+			"how": s.how, "note": s.note if _note_on(s) else "",
 			"by_dev": str(s.get("dev", "")), "to_id": str(s.get("id", ""))})  # for the rewards' "most damage"
 		if s.has("mast"):
 			e["mast"] = str(s.get("mast_said", ""))
@@ -1013,6 +1020,10 @@ static func _dm_log(net, s: Dictionary) -> void:
 			e["at"] = Time.get_unix_time_from_system()
 	s["logged"] = true
 	net.log_put(e)
+
+# Its note is said when something came of it: damage, a condition put on, or a failed save's words.
+static func _note_on(s: Dictionary) -> bool:
+	return int(s.applied) > 0 or s.get("cond_on", false) == true or (str(s.get("fail", "")) != "" and s.options[s.pick].get("on", false) == true)
 
 static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> Control:
 	var o: Dictionary = s.options[s.pick]
@@ -1037,6 +1048,9 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		col = t.accent if s.get("cond_on", false) == true else t.text2
 		if s.get("cond_on", false) == true and net != null and not net.in_fight():
 			big += " (no fight: not in a turn order)"
+	elif str(s.get("fail", "")) != "" and dmg <= 0 and not o.get("undo", false):
+		big = "It failed" if o.on else "It saved"  # Phantasmal Force: no damage yet, no condition of the rules
+		col = t.accent if o.on else t.text2
 	elif s.get("cond") is Array and (s.cond as Array).size() and s.get("cond_on", false) == true:
 		big += " · " + " and ".join(s.cond)  # both (Prismatic Spray's two rays)
 	var hp_txt := ""
@@ -1047,7 +1061,7 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 	else:
 		hp_txt = "HP %d / %d" % [int(s.hp), int(s.hp_max)]
 	v.add_child(K.HB(14, [K.L(big, t.fh, 28, col), K.center_v(K.L(hp_txt, t.fb, 15, t.text))]))
-	if str(s.note) != "" and (dmg > 0 or s.get("cond_on", false) == true):
+	if str(s.note) != "" and _note_on(s):
 		v.add_child(K.L("%s: %s" % [s.to, s.note], t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if str(s.get("mast_line", "")) != "":
 		var ml := K.L(str(s.mast_line), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
@@ -1139,6 +1153,8 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 else ("Undone" if undo else ("Miss" if s.kind == "roll" else ("Saved" if not o.on else "No damage")))
 	if s.get("cond") is Array and (s.cond as Array).size() and dmg <= 0 and s.get("cond_on", false) == true:
 		big = " and ".join(s.cond)  # Hold Person in a joined card: Paralyzed
+	elif str(s.get("fail", "")) != "" and dmg <= 0 and not undo:
+		big = "Failed" if o.on else "Saved"
 	elif s.get("cond") is Array and (s.cond as Array).size() and s.get("cond_on", false) == true:
 		big += " · " + " and ".join(s.cond)
 	var bits := []
@@ -1156,7 +1172,7 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 			bits.append("down")
 	else:
 		bits.append("HP %d / %d" % [int(s.hp), int(s.hp_max)])
-	if str(s.note) != "" and (dmg > 0 or s.get("cond_on", false) == true):
+	if str(s.note) != "" and _note_on(s):
 		bits.append(str(s.note))
 	if str(s.get("mast_line", "")) != "":
 		bits.append(str(s.mast_line))

@@ -361,7 +361,9 @@ any spell, a short one a spell of an hour or less, `Play._rest_conc`). Bless's d
 reaches every save, the DM's calls and death saves too. New effects: data first.
 "save_cond" (Hold Person…) puts a condition on the creature that fails the save (the DM's card,
 `hit_card.gd _cond_apply`; off with `spell_end`); its "up" is one more creature a slot level above the
-spell's, picked after the first (`sheet.gd _aim_more`, `TargetPick.ask_more`). "steed" is Find Steed (`core/steed.gd`): its token
+spell's, picked after the first (`sheet.gd _aim_more`, `TargetPick.ask_more`); "stays" names those that
+don't end with the spell (Earthquake's Prone), "fail" says a failed save in words when it's no condition
+(2024 Phantasmal Force). "steed" is Find Steed (`core/steed.gd`): its token
 is a summon with `steed: true` (a creature: monsters can attack it, `_is_monster` is false for any
 token with `of`), ridden through a "mount" record in `state.itemsOn`, followed by `_steed_tick`.
 **When a spell's damage comes** is `damageWhen` in `data/srd_spells.json`, from `DAMAGE_WHEN` in
@@ -372,7 +374,10 @@ the cast; Damage waits on the concentration line, or on the status row by `SrdSp
 run `tools/srd_spells.py fix data/srd_spells.json`. Characters made before a data fix are filled again
 by `SrdSpells.follow`. By name in `core/srd_spells.gd`: `NO_CONC` (a slot that frees a spell from
 concentration), `GROWS` (Delayed Blast Fireball), `RAYS` (Prismatic Spray, `sheet.gd _prismatic`: each
-creature's own damage goes in `_send_area`'s `how.each`), `LAYERS` (Prismatic Wall).
+creature's own damage goes in `_send_area`'s `how.each`), `LAYERS` (Prismatic Wall), `SAVES` (the save a
+later damage asks for, whatever the sheet's copy says: `engine.gd` puts it on). Half on a save is
+`SrdSpells.half(sp)`, never the words by hand (2024 has "Half"). In the sheet, `_changed()` comes before
+`_toast`: drawing the sheet again takes the message away.
 
 **On the device**
 

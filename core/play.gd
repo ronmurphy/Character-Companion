@@ -898,7 +898,7 @@ static func long_rest(ch: Dictionary) -> Array:
 	undo_down(ch)  # a long rest: up, and on their feet
 	st["tempHp"] = 0
 	st.erase("shape")  # Wild Shape: back in your own shape
-	st.erase("later")  # Fire Shield, Glyph of Warding: over by now (core/srd_spells.gd start_later)
+	load("res://core/srd_spells.gd").later_rest(ch)  # Fire Shield: over by now; Geas stays for its days
 	st.erase("summons")  # Spiritual Weapon: gone (its token too: core/table_net.gd _summon_tick)
 	st.erase("smiteFree")  # 2024's Paladin's Smite: its free Divine Smite back
 	st["deathSaves"] = {"success": 0, "fail": 0}

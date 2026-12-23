@@ -291,7 +291,8 @@ FIXES = {
     ("2014", "delayed blast fireball"): {                # SRD 5.1: "base damage is 12d6", +1d6 per slot above 7th
         "damage": {"dice": "12d6", "type": "fire", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d6"}]},
     },
-    ("2014", "symbol"): {                                # SRD 5.1 Death option: "10d10 necrotic damage" (raw typo "10d 10")
+    ("2014", "symbol"): {                                # SRD 5.1 Death option: "10d10 necrotic damage" (raw typo "10d 10"), "a constitution saving throw" (Open5e took Insanity's)
+        "save": "con",
         "damage": {"dice": "10d10", "type": "necrotic", "scaling": None, "steps": []},
     },
     # Missing healing strings (not matched by "hit points equal to XdY").
@@ -345,6 +346,7 @@ FIXES = {
         "damage": {"dice": "12d6", "type": "fire", "scaling": None, "steps": []},
     },
     ("2024", "prismatic wall"): {                        # SRD 5.2: the first layer, red: "12d6 Fire damage" (Open5e listed lightning, the third's)
+        "save": "dex",                                   # SRD 5.2: "Each layer forces the creature to make a Dexterity saving throw"
         "damage": {"dice": "12d6", "type": "fire", "scaling": None, "steps": []},
     },
     ("2014", "wall of fire"): {                          # SRD 5.1's own words (Open5e's last lines were garbled and one was there twice)
@@ -354,6 +356,10 @@ FIXES = {
                        "<p>One side of the wall, selected by you when you cast this spell, deals 5d8 fire damage to each creature that ends its turn within 10 feet of that side or inside the wall. A creature takes the same damage when it enters the wall for the first time on a turn or ends its turn there. The other side of the wall deals no damage.</p>"
                        "<p><strong>At Higher Levels.</strong> When you cast this spell using a spell slot of 5th level or higher, the damage increases by 1d8 for each slot level above 4th.</p>",
     },
+    # The save its damage asks for, not the spell's first one (the review of 2026-12-23): the app's own
+    # copy of these is core/srd_spells.gd SAVES, for sheets that keep another.
+    ("2014", "earthquake"): {"save": "dex"},             # SRD 5.1: "must make a dexterity saving throw … knocked prone"; CON is only for a concentrating creature's concentration
+    ("2014", "prismatic wall"): {"save": "dex"},         # SRD 5.1: each layer "a dexterity saving throw"; CON is against blindness near the wall
     ("2014", "reverse gravity"): {"aoeValue": 50},       # SRD 5.1: "a 50-foot-radius, 100-foot high cylinder"
     # A save the spell doesn't have (Duet's SRD check, 2026-12-17).
     ("2014", "shapechange"): {"save": None},             # SRD 5.1: no saving throw (Open5e read "Charisma scores")

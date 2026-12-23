@@ -147,7 +147,7 @@ static func set_on(ch: Dictionary, name: String, on: bool, fight_id := "", round
 					r["used"] = int(U.num(r.get("used"))) + 1
 		if e.get("ends_conc", false) and str(U.orv(_state(ch).get("concentration"), "")) != "":
 			said = ((said + " ") if said != "" else "") + "%s ends: you can't concentrate while raging." % _state(ch).concentration
-			_state(ch)["concentration"] = ""
+			load("res://core/play.gd").end_concentration(ch)  # a held bead goes off, its marks and all
 		list.append(name)
 	_state(ch)["effects"] = list
 	if TOGGLES.get(name, {}).has("rounds"):

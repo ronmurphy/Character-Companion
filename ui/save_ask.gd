@@ -89,7 +89,7 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	if dmg > 0:
 		fail.append(("%s%d %s" % ["half of " if ev != "" else "", dmg, str(h.get("type", ""))]).strip_edges())
 	if cf != "":
-		fail.append(cf.to_lower())
+		fail.append(cf.to_lower().replace(", ", " and "))
 	if fail.size():
 		var win := ("nothing (%s)" % ev) if ev != "" else ("half" if h.get("half", true) else "nothing")
 		v.add_child(K.L("On a fail: %s.%s" % [" and ".join(fail), (" On a success: %s." % win) if dmg > 0 else ""],
