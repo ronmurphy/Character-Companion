@@ -24,6 +24,14 @@ static func texture(id: String) -> Texture2D:
 	_cache[id] = tex
 	return tex
 
+# A picture for a character who has no file of their own, for as long as they're here: the test party
+# (core/play_test.gd). null takes it back.
+static func lend(id: String, tex: Texture2D) -> void:
+	if tex != null:
+		_cache[id] = tex
+	else:
+		_cache.erase(id)
+
 # The character's portrait file gone (the sheet's Initials, or before downloading again).
 static func remove(id: String) -> void:
 	DirAccess.remove_absolute(path_for(id))

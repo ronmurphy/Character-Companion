@@ -92,6 +92,7 @@ func _run() -> void:
 		quit(1)
 		return
 	ok("the window is gone, the cards are on the map", get_nodes_in_group("cc_play_test_window").all(func(x): return x.is_queued_for_deletion()) and is_instance_valid(pt.bar) and await _until(func(): return pt.bar._cards.size() == 4))
+	ok("each has her own picture, and the table has it for her token", PT.GIRLS.all(func(g): return PT.face(g.key) == null or str(net.pics.get("test:" + str(g.key), "")).length() > 500), net.pics.keys())  # (no picture file: her initials)
 	ok("a second one isn't started", PT.start(mv).has("why"))
 	# An upright phone: with the test on, the bar still fits (the lit chip pushed ••• off its end, 2026-12-22).
 	var full := home.size

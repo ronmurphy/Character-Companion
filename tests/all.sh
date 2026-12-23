@@ -138,6 +138,7 @@ CMD[sneak_innate]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/sneak_innate_check.g
 CMD[lay_hands]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/lay_hands_check.gd"
 CMD[mastery]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/mastery_check.gd -- \$D"
 CMD[play_test]="CC_TABLE_PORTS=-19870 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/play_test_check.gd -- \$D"
+CMD[adventure]="CC_TABLE_PORTS=-19880 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/adventure_check.gd -- \$D"
 CMD[multiclass]="$G -s res://tests/multiclass_check.gd"
 CMD[build_plan]="$G -s res://tests/build_plan_check.gd"
 CMD[build_level]="$G -s res://tests/build_level_check.gd"

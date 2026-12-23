@@ -412,6 +412,17 @@ func center_on(mid: Vector2) -> void:
 	_update_cutaway_walls()
 	mark_cam_dirty()
 
+# The camera goes over these squares as it is, neither nearer nor farther (ui/map_view.gd follow).
+func look_to(mid: Vector2) -> void:
+	cam_focus = Vector3(mid.x, 0.0, mid.y)
+	_apply_camera()
+	_update_cutaway_walls()
+	mark_cam_dirty()
+
+# A place on the floor (in squares) on the screen.
+func sq_to_screen(mid: Vector2) -> Vector2:
+	return world_to_screen(Vector3(mid.x, 0.0, mid.y))
+
 # ---------- 3D Viewport & Lighting ----------
 
 func _build_viewport_3d() -> void:

@@ -504,6 +504,49 @@ func bring_in(toks: Array, cover := Rect2()) -> void:
 		d[k] = maxf(0.0, r.position[k] - box.position[k]) + minf(0.0, r.end[k] - box.end[k])
 	_glide_to(_scale, _off + d)
 
+# The view goes along with a token that walks by itself (the test party exploring): nothing while it's well in
+# view, else it's in the middle again, the zoom kept. below: how much of the map's bottom is covered.
+func follow(tk: Dictionary, below := 0.0) -> void:
+	if tk.is_empty() or _tex == null or not is_inside_tree() or (_glide != null and _glide.is_running()):
+		return
+	var r := _view_area()
+	var span := free_span()
+	r = Rect2(maxf(r.position.x, span.x), r.position.y, minf(r.end.x, span.y) - maxf(r.position.x, span.x), r.size.y - below)
+	if r.size.x <= 0 or r.size.y <= 0:
+		return
+	var n := _span(tk)
+	var mid := Vector2(int(tk.c), int(tk.r)) + Vector2(n, n) * 0.5
+	var well := r.grow_individual(-r.size.x * 0.12, -r.size.y * 0.12, -r.size.x * 0.12, -r.size.y * 0.12)
+	if is_3d():
+		if is_instance_valid(_view3d) and str(_view3d.view_mode) != "fps" and not well.has_point(_view3d.sq_to_screen(mid)):
+			_view3d.look_to(mid)
+		return
+	var at := _square_center(Vector2i(int(tk.c), int(tk.r)))
+	if well.has_point(at):
+		return
+	# In the middle, but never past the map's edge: one that fits stays whole.
+	var to := _off + r.get_center() - at
+	var ms := Vector2(_tex.get_size()) * _scale
+	for k in 2:
+		to[k] = r.position[k] + (r.size[k] - ms[k]) / 2.0 if ms[k] <= r.size[k] else clampf(to[k], r.end[k] - ms[k], r.position[k])
+	if to.distance_to(_off) < 4.0:
+		return
+	_auto_view = false
+	_glide_to(_scale, to)
+
+# A place (in squares) in the middle of the view, with a ring on it for a moment and what it is (the test
+# party's report: where a fight was).
+func show_place(mid: Vector2, what := "") -> void:
+	if is_3d() and is_instance_valid(_view3d):
+		_view3d.look_to(mid)
+	else:
+		_auto_view = false
+		var g := _grid()
+		_glide_to(_scale, _off + _view_area().get_center() - (_off + (g[0] + mid * g[1]) * _scale))
+	var net = TableNet.running(get_tree())
+	if net != null:
+		net.pointed.emit(net.shared_file, Vector2i(mid.floor()), what)  # the Point here ring, on this screen only
+
 func _stop_glide() -> void:
 	if _glide != null and _glide.is_valid():
 		_glide.kill()

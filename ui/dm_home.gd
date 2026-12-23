@@ -91,9 +91,15 @@ func _gather_maps() -> void:
 func _ready() -> void:
 	K.full(self)
 	dm = load_profile()
+	var net = TableNet.running(get_tree())
+	if net == null or not net.testing():
+		# The app was closed in the middle of a play test: its party goes, and its maps are as they were before
+		# it, before the DM sees them (_gather_maps saves it).
+		for r in dm.maps:
+			if r is Dictionary:
+				TableNet.sweep_testers(r)
 	_use_theme(dm_theme(dm))
 	_gather_maps()
-	var net = TableNet.running(get_tree())
 	if net != null and net.role != "" and TableNet.is_dm_profile(net.ch):
 		dm = net.ch  # at a table as the DM already: straight to the map
 		_open_map()

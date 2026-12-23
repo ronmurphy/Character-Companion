@@ -9,6 +9,7 @@ extends Node
 
 signal changed  # the cards: something she has, or what's going on now
 signal reported(r: Dictionary)  # a fight of the test is over (report, below)
+signal explored(r: Dictionary)  # they've been through the map (core/adventure.gd report)
 
 const U := preload("res://core/util.gd")
 const Play := preload("res://core/play.gd")
@@ -21,6 +22,7 @@ const Monsters := preload("res://core/monsters.gd")
 const MP := preload("res://core/map_photo.gd")
 const Style := preload("res://core/party_style.gd")
 const Checks := preload("res://core/checks.gd")
+const Scout := preload("res://core/scout.gd")
 
 const GIRLS := [
 	{"key": "dorothy", "name": "Dorothy", "class": "Fighter", "color": "#4f8fe6", "does": "Goes in first, and stays on her foe"},
@@ -49,6 +51,11 @@ var note := ""  # said between fights (a rest)
 var last := {}  # key → what she did last ("19 to hit, 9 piercing")
 var asks := {}  # key → the opportunity attack she's asked about (on Me)
 var reports := []  # each fight's
+var adv = null  # them finding their own way (core/adventure.gd), once Explore was tapped
+var runs := []  # each time through the map: its report
+var _start_at := {}  # key → the square she stood on when the first fight or Explore began (Reset map)
+var _brought := false  # the first drag brought the other three along (come_along)
+var lock_dc := 0  # the DC of the last lock tried
 
 var _busy := false
 var _done := ""  # the turn already played ("fight:round:whose")
@@ -111,7 +118,7 @@ func _begin(map, n, o: Dictionary) -> void:
 	leader = str(o.get("leader", Style.FIRST))
 	year = str(net.house_rule("rules"))
 	if not year in ["2014", "2024"]:
-		year = Monsters.table_year()
+		year = map_year(net.host_rec())
 	for g in GIRLS:
 		var ch := make(g, level, year)
 		var dev := "test:" + str(g.key)
@@ -121,6 +128,7 @@ func _begin(map, n, o: Dictionary) -> void:
 		seat.name = "Seat_" + str(g.key)
 		seat.as_dev = dev
 		seat.ch = ch
+		load("res://core/portraits.gd").lend(str(ch.get("id", "")), face(str(g.key)))  # her hello takes it to the table, as a player's
 		net.seat_tester(seat)
 		seats[g.key] = seat
 		seat.opp_asked.connect(_opp_asked.bind(str(g.key)))
@@ -131,7 +139,22 @@ func _begin(map, n, o: Dictionary) -> void:
 	net.attack_came.connect(func(_r): _came += 1)
 	mv._changed()
 	mv._canvas.queue_redraw()
-	doing = "Put them where the party would stand, then Fight!"
+	doing = ""
+
+# Her picture (art/party/<key>.png, cut from the user's sheet, 2026-12-22), or null: her initials then.
+static func face(key: String) -> Texture2D:
+	var p := "res://art/party/%s.png" % key
+	return load(p) if ResourceLoader.exists(p) else null
+
+# The rules they play by when the table hasn't said: those most of this map's monsters are from.
+static func map_year(rec: Dictionary) -> String:
+	var n := {"2014": 0, "2024": 0}
+	for tk in rec.get("tokens", []) if rec.get("tokens") is Array else []:
+		if tk is Dictionary and n.has(str(tk.get("ed", ""))):
+			n[str(tk.ed)] += 1
+	if n["2014"] == n["2024"]:
+		return Monsters.table_year()
+	return "2014" if n["2014"] > n["2024"] else "2024"
 
 # One of them: made by the character maker by the table's rules, with Mage Armor up when she has it.
 static func make(g: Dictionary, lv: int, yr: String) -> Dictionary:
@@ -191,8 +214,12 @@ func stop() -> void:
 	if n.in_fight() and _only_girls():
 		n.fight_op({"op": "end"})
 	set_process(false)
+	if adv != null:
+		adv.on = false
 	name = "PlayTestOver"
 	queue_free()
+	for k in seats:
+		load("res://core/portraits.gd").lend(str(seats[k].ch.get("id", "")), null)
 	n.unseat_testers()
 	if n.role == "host" and not n.host_rec().is_empty():
 		n.walls_changed(n.host_rec())  # the doors and what's been explored, as they were, to the players too
@@ -204,6 +231,116 @@ func stop() -> void:
 	if mv != null and is_instance_valid(mv):
 		mv._canvas.queue_redraw()
 		mv._rebuild_bar()
+
+# ---------- they find their own way ----------
+
+func exploring() -> bool:
+	return adv != null and adv.on
+
+# Explore: what: {} to clear the map, or {id, name}, the monster to kill. What they know of the map stays
+# from one time to the next, until Reset map.
+func explore(what := {}) -> void:
+	if net.in_fight() or exploring() or not _map_ok():
+		return
+	_from_here()
+	var was = adv
+	adv = load("res://core/adventure.gd").new(self)
+	if was != null and was.scout.cols == adv.scout.cols and was.scout.rows == adv.scout.rows and MP.map_file(mv.current()) == _known_of:
+		adv.scout = was.scout
+	_known_of = MP.map_file(mv.current())
+	note = ""
+	adv.start(what)
+
+var _known_of := ""  # the map what they know is about
+
+func stop_exploring() -> void:
+	paused = false
+	if exploring():
+		adv.finish("stopped")
+
+# Where they set out from: kept until Reset map.
+func _from_here() -> void:
+	if _start_at.is_empty():
+		for k in seats:
+			var tk := token(k)
+			if tk.size():
+				_start_at[k] = Vector2i(int(tk.c), int(tk.r))
+
+# Whether anything's happened since the start, for Reset map.
+func changed_map() -> bool:
+	return not _start_at.is_empty()
+
+# The map as it was at the start of the test, to have another go (the user, 2026-12-22: "we need a Reset Map
+# type button somewhere after the fight with the girls, monsters to max hp, original positions, etc"): every
+# monster up, with all its hit points, where it stood before it fought; the doors and what's been explored as
+# they were; the four rested, back where they set out from, knowing nothing of the map. Another map open now:
+# that one. What the DM changes after it (a monster moved, a door locked) stays, unless it's fought again.
+func reset_map() -> void:
+	if not _map_ok():
+		return
+	paused = false
+	if adv != null:
+		adv.on = false
+	_fight = {}  # no report of a fight cut short
+	if net.in_fight() and _only_girls():
+		net.fight_op({"op": "end"})
+	adv = null
+	_again = {}
+	note = ""
+	var rec: Dictionary = net.host_rec()
+	keep(rec, _all_monsters(rec))
+	var was: Dictionary = rec.test_was
+	_seen_doors_back(rec, was)
+	var hurt := []
+	for x in was.tokens:
+		var y: Dictionary = x.duplicate(true)
+		y["fell"] = true  # back even when it was cleared away
+		if y.has("hp") and int(y.hp) < int(y.get("hp_max", y.hp)):
+			hurt.append(x)  # it was hurt before the test: so it is again when the test ends
+		if y.has("hp") and y.has("hp_max"):
+			y["hp"] = int(y.hp_max)
+		y.erase("target")
+		_token_back(rec, y)
+	was["tokens"] = hurt
+	for k in _start_at:
+		var tk := token(k)
+		if tk.size():
+			tk.c = _start_at[k].x
+			tk.r = _start_at[k].y
+			tk.erase("target")
+	_start_at = {}
+	_brought = true  # they're in their places
+	rest(true)
+	note = "As it was: every monster back at full health, the doors shut, everyone rested."
+	net.walls_changed(rec)
+	mv._changed()
+	mv._reach_key = []
+	mv._canvas.queue_redraw()
+	changed.emit()
+
+func _all_monsters(rec: Dictionary) -> Array:
+	return rec.get("tokens", []).filter(func(tk): return tk is Dictionary and mv._is_monster(tk) and str(tk.get("id", "")) != "").map(func(tk): return str(tk.id))
+
+# The first time one of them is dragged somewhere far off, the other three come along, round her: they go
+# down in the middle of the DM's view, and the party's place is by the entrance. After that each goes alone.
+func _come_along(tk: Dictionary, to: Vector2i) -> void:
+	if _brought or net.in_fight() or exploring() or Brain.gap(_rect(tk), Rect2i(to, Vector2i.ONE)) < 5:
+		return
+	_brought = true
+	var w := _world(tk, [])
+	var sq := Brain.squares(Rect2i(to, Vector2i.ONE), 5, w)
+	var free: Array = sq.keys().filter(func(p): return sq[p].stop and p != to and not Walls.nogo_hits(w.nogo, p, 1))
+	for g in GIRLS:
+		var x := token(str(g.key))
+		if x.size() and str(x.get("id", "")) != str(tk.get("id", "")) and free.size():
+			var p: Vector2i = free.pop_front()
+			x.c = p.x
+			x.r = p.y
+	mv.map_note("The other three come along. Now drag any of them to where you want her.", Callable(), 4.5)
+
+# Squares' height at the bottom of the map the cards cover (ui/girls_bar.gd): kept clear when the view follows them.
+func room_below() -> float:
+	return maxf(0.0, mv.size.y - bar.top()) if bar != null and is_instance_valid(bar) else 0.0
 
 # ---------- nothing is kept ----------
 
@@ -228,17 +365,20 @@ static func put_back(rec: Dictionary) -> bool:
 		return false
 	var was: Dictionary = rec.test_was
 	rec.erase("test_was")
+	_seen_doors_back(rec, was)
+	for x in was.get("tokens", []):
+		_token_back(rec, x)
+	return true
+
+static func _seen_doors_back(rec: Dictionary, was: Dictionary) -> void:
 	if was.get("seen") is Dictionary:
-		rec["seen"] = was.seen
+		rec["seen"] = was.seen.duplicate(true)
 	else:
 		rec.erase("seen")
 	for d in was.get("doors", []):
 		for w in rec.get("walls", []):
 			if w is Dictionary and str(w.get("k", "")) == "door" and w.get("a") == d.a and w.get("b") == d.b:
 				Checks.door_back(w, d)
-	for x in was.get("tokens", []):
-		_token_back(rec, x)
-	return true
 
 static func _token_back(rec: Dictionary, x: Dictionary) -> void:
 	var y: Dictionary = x.duplicate(true)
@@ -299,7 +439,10 @@ func sheet(key: String) -> Dictionary:
 
 func hp(key: String) -> Dictionary:
 	var x: Dictionary = sheet(key).hitPoints
-	return {"now": int(x.current), "max": int(x.max), "temp": int(x.get("temp", 0)), "state": Play.death_state(seats[key].ch)}
+	var ch: Dictionary = seats[key].ch
+	# On her feet: no need to work the sheet out again (Play.death_state does; 2 ms, and this is asked all the time).
+	var state: String = "" if int(x.current) > 0 and Play.exhaustion(ch) < 6 else Play.death_state(ch)
+	return {"now": int(x.current), "max": int(x.max), "temp": int(x.get("temp", 0)), "state": state}
 
 func token(key: String) -> Dictionary:
 	for tk in net.table_tokens():
@@ -350,8 +493,14 @@ func _process(delta: float) -> void:
 	if _tick <= 0.0:
 		_tick = 0.25
 		_watch()
-	if _busy or paused or net == null or net.role != "host" or not net.in_fight() or not _map_ok():
+	if _busy or paused or net == null or net.role != "host" or not _map_ok():
 		return
+	if not net.in_fight():
+		if exploring() and _fight.is_empty():  # the last fight's report is in
+			_run(adv.step, "explore")
+		return
+	if exploring():
+		adv.newcomers()
 	var f: Dictionary = net.fight
 	if int(f.get("round", 0)) <= 0:
 		_rolls_in()
@@ -422,10 +571,11 @@ func _only_girls() -> bool:
 
 # One side is out of it: the fight ends by itself when everybody's on Auto.
 func _over() -> bool:
-	if not foes_auto or auto.values().has(false) or not _only_girls():
+	var hands: bool = not foes_auto or auto.values().has(false)
+	if not _only_girls() or (hands and not exploring()):
 		return false
 	var won := _foes().is_empty()
-	var apart := not won and _quiet_rounds() >= 10  # a river, a wall: nobody gets to anybody
+	var apart := not won and not hands and _quiet_rounds() >= 10  # a river, a wall: nobody gets to anybody
 	if not won and not apart and seats.keys().any(func(k): return _in_fight(k) and hp(k).now > 0):
 		return false
 	_run(func():
@@ -472,9 +622,13 @@ func _rect(tk: Dictionary) -> Rect2i:
 
 # The monsters in this fight still up, and hostile (an NPC the DM marked Friendly isn't).
 func _foes() -> Array:
+	return hostiles().filter(func(tk): return not Fight.entry(net.fight, str(tk.get("id", ""))).is_empty())
+
+# …and every one on the map, in this fight or not.
+func hostiles() -> Array:
 	var out := []
 	for tk in net.table_tokens():
-		if not (tk is Dictionary) or not mv._is_monster(tk) or (tk.has("hp") and int(tk.hp) <= 0) or Fight.entry(net.fight, str(tk.get("id", ""))).is_empty():
+		if not (tk is Dictionary) or not mv._is_monster(tk) or (tk.has("hp") and int(tk.hp) <= 0):
 			continue
 		if str(tk.get("npc", "")) != "":
 			var npc: Dictionary = load("res://core/map_prep.gd").npc(mv.current(), str(tk.npc))
@@ -518,15 +672,10 @@ func _world(tk: Dictionary, foes: Array) -> Dictionary:
 # The walls as she takes them: a shut door is one she opens on her way; a locked one is a wall, and so is a
 # secret one, because she can't see it.
 static func doors_for_her(walls: Array) -> Array:
-	return walls.map(func(w):
-		if not (w is Dictionary) or str(w.get("k", "")) != "door" or not Walls.shut(w) or Walls.locked(w) or secret(w):
-			return w
-		var x: Dictionary = w.duplicate()
-		x["open"] = true
-		return x)
+	return Scout.opened(walls)
 
 static func secret(w: Dictionary) -> bool:
-	return Walls.seg_tex(w) == "secret" and Walls.shut(w)
+	return Scout.secret(w)
 
 # The shut doors between two squares side by side, opened by her as she steps through.
 func _open_doors(who: String, from: Vector2i, to: Vector2i) -> void:
@@ -1021,7 +1170,8 @@ func _try_lock(who: String, k: int, key := "") -> bool:
 			_say(who, "at the locked door")
 			return false
 		seat.turn_use("action", str(c.name))
-	var got := Checks.roll_player(seat.ch, c, Checks.dc(w, c))
+	lock_dc = Checks.dc(w, c)
+	var got := Checks.roll_player(seat.ch, c, lock_dc)
 	_say(who, "%s: %d vs DC %d. %s" % ["picks the lock" if c.id == "pick_lock" else "forces the locked door", int(got.total), int(got.dc), str(c.ok if got.ok else c.fail)])
 	if got.ok:
 		Checks.apply(w, "burst")
@@ -1636,6 +1786,8 @@ func walk_shown() -> Array:
 # walls, the opportunity attacks. true: done here; false: an ordinary drag (before the fight, off her turn).
 func drag(tk: Dictionary, to: Vector2i) -> bool:
 	var who := seat_of(str(tk.get("owner", "")))
+	if who != "":
+		_come_along(tk, to)
 	if who == "" or up() != who or auto.get(who, false):
 		return false
 	mv._canvas.queue_redraw()
@@ -1679,6 +1831,9 @@ func _watch() -> void:
 			_mark = ""
 			_hold = {}
 			note = ""
+			_brought = true
+			_from_here()
+			_fight["at"] = _middle(_foes())
 			_remember()
 			for k in seats:
 				_fight.start[k] = {"hp": hp(k).now, "left": Ally.left(seats[k].ch)}
@@ -1700,8 +1855,22 @@ func _watch() -> void:
 		if int(f.get("round", 0)) > 0:
 			var r := report(f)
 			reports.append(r)
-			reported.emit(r)
+			if exploring():
+				adv.fought(r, f.foes.keys(), f.get("at", Vector2i.ZERO))
+			else:
+				reported.emit(r)
 			changed.emit()
+
+# Where a fight is: the monster nearest the middle of them all.
+func _middle(foes: Array) -> Vector2i:
+	if foes.is_empty():
+		return Vector2i.ZERO
+	var sum := Vector2.ZERO
+	for m in foes:
+		sum += Vector2(int(m.c), int(m.r))
+	var far := func(m) -> float: return Vector2(int(m.c), int(m.r)).distance_to(sum / foes.size())
+	var best: Dictionary = foes.reduce(func(a, b): return a if far.call(a) <= far.call(b) else b)
+	return Vector2i(int(best.c), int(best.r))
 
 # Whether a monster of the test is dead now: cleared off the map after that, it still comes back at the end.
 func _fell(id: String, down: bool) -> void:
@@ -1757,19 +1926,22 @@ func report(f: Dictionary) -> Dictionary:
 # A rest between two fights: everyone in full (a long one), or what a short one gives back.
 func rest(long := true) -> void:
 	for k in seats:
-		var ch: Dictionary = seats[k].ch
-		if long:
-			Play.long_rest(ch)
-			ch.state["damage"] = 0
-			Play.set_death_saves(ch, 0, 0)
-			for c in Play.conditions(ch).duplicate():
-				Play.set_condition(ch, str(c.get("n", "")) if c is Dictionary else str(c), false)
-			var i := Ally.spell(ch, "Mage Armor")
-			if i >= 0 and Play.cast(ch, i) >= 0:
-				load("res://core/item_play.gd").add_spell(ch, {"name": "Mage Armor", "level": 1, "by": "", "pick": "", "choose": "", "mod": 0, "conc": "", "from": "",
-					"at": int(Time.get_unix_time_from_system()), "fight": "", "round": 0, "rounds": 0, "hours": 8.0})
-		else:
-			Play.short_rest(ch)
-		seats[k]._saved()
+		rest_one(str(k), long)
 	last.clear()
 	changed.emit()
+
+func rest_one(k: String, long: bool) -> void:
+	var ch: Dictionary = seats[k].ch
+	if long:
+		Play.long_rest(ch)
+		ch.state["damage"] = 0
+		Play.set_death_saves(ch, 0, 0)
+		for c in Play.conditions(ch).duplicate():
+			Play.set_condition(ch, str(c.get("n", "")) if c is Dictionary else str(c), false)
+		var i := Ally.spell(ch, "Mage Armor")
+		if i >= 0 and Play.cast(ch, i) >= 0:
+			load("res://core/item_play.gd").add_spell(ch, {"name": "Mage Armor", "level": 1, "by": "", "pick": "", "choose": "", "mod": 0, "conc": "", "from": "",
+				"at": int(Time.get_unix_time_from_system()), "fight": "", "round": 0, "rounds": 0, "hours": 8.0})
+	else:
+		Play.short_rest(ch)
+	seats[k]._saved()

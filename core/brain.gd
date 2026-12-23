@@ -93,7 +93,11 @@ static func spot(at: Rect2i, foes: Array, sq: Dictionary, w: Dictionary, o: Dict
 	var want := int(o.get("want", reach))
 	var threats: Array = o.get("threats", [])
 	var walls: Array = w.get("sight", w.get("walls", []))
-	var shut: bool = w.has("sight") and walls.any(func(x): return x is Dictionary and str(x.get("k", "")) == "door" and Walls.shut(x))
+	var doors := []  # the shut ones, that she'd open on her way
+	if w.has("sight"):
+		doors = range(walls.size()).filter(func(k): return walls[k] is Dictionary and str(walls[k].get("k", "")) == "door" and Walls.shut(walls[k]))
+	var through := {at.position: []}  # square → the doors on the way there
+	var ends := {[]: Walls.look_ends(walls, true)}  # those doors → what still stops a look
 	for i in foes.size():
 		var f: Dictionary = foes[i]
 		var worth := MARK if i == int(o.get("mark", -1)) else 0.0
@@ -117,10 +121,13 @@ static func spot(at: Rect2i, foes: Array, sq: Dictionary, w: Dictionary, o: Dict
 			if v <= best_v:
 				continue
 			# The costly questions last: can it attack from there, and what does the way there cost?
-			var can: bool = Walls.sees(walls, here, f.at, true) if ranged else Walls.in_reach(walls, here, f.at, reach)
-			if not can and shut and sq[p].d > 0:
-				var then := opened(walls, at.position, way(sq, p))
-				can = then.size() > 0 and (Walls.sees(then, here, f.at, true) if ranged else Walls.in_reach(then, here, f.at, reach))
+			var can: bool = Walls.sees_past(ends[[]], here, f.at) if ranged else Walls.in_reach(walls, here, f.at, reach)
+			if not can and doors.size() and sq[p].d > 0:
+				var ks := _through(p, sq, walls, doors, through)
+				if ks.size():
+					if ranged and not ends.has(ks):
+						ends[ks] = Walls.look_ends(_open_these(walls, ks), true)
+					can = Walls.sees_past(ends[ks], here, f.at) if ranged else Walls.in_reach(_open_these(walls, ks), here, f.at, reach)
 			if not can:
 				continue
 			if not o.get("free", false) and sq[p].d > 0:
@@ -133,6 +140,30 @@ static func spot(at: Rect2i, foes: Array, sq: Dictionary, w: Dictionary, o: Dict
 		best["path"] = way(sq, best.to)
 	return best
 
+# The shut doors on the way to a square of squares(): their places in the walls. known: square → those found so far.
+static func _through(p: Vector2i, sq: Dictionary, walls: Array, doors: Array, known: Dictionary) -> Array:
+	var way_ := []
+	var at := p
+	while not known.has(at):
+		way_.append(at)
+		at = sq[at].from
+	while way_.size():
+		var to: Vector2i = way_.pop_back()
+		var ks: Array = known[at]
+		for k in doors:
+			if not k in ks and Walls.blocks([walls[k]], at, to):
+				ks = ks + [k]
+		known[to] = ks
+		at = to
+	return known[p]
+
+static func _open_these(walls: Array, ks: Array) -> Array:
+	var out := walls.duplicate()
+	for k in ks:
+		out[k] = (walls[k] as Dictionary).duplicate()
+		out[k]["open"] = true
+	return out
+
 # The walls once the doors this path goes through are open: [] when it goes through no shut one.
 static func opened(walls: Array, from: Vector2i, path: Array) -> Array:
 	var ks := {}
@@ -141,13 +172,7 @@ static func opened(walls: Array, from: Vector2i, path: Array) -> Array:
 		for k in Walls.doors_on(walls, at, p):
 			ks[k] = true
 		at = p
-	if ks.is_empty():
-		return []
-	var out := walls.duplicate()
-	for k in ks:
-		out[k] = (walls[k] as Dictionary).duplicate()
-		out[k]["open"] = true
-	return out
+	return _open_these(walls, ks.keys()) if ks.size() else []
 
 # ---------- the party together ----------
 

@@ -2,7 +2,9 @@
 # Auto, her turn on Me, the report. Run off the screen, with a HOME of its own:
 #   godot-offscreen.sh 1400x900 env HOME=/tmp/x XDG_DATA_HOME=/tmp/x/d XDG_CONFIG_HOME=/tmp/x/c CC_TABLE_PORTS=-19900 \
 #     CC_TABLE_CFG=/tmp/x/t.cfg godot --audio-driver Dummy --path . --resolution 1400x900 -s res://tests/render_play_test.gd -- OUT NAME SCALE YEAR [which…]
-# which: start auto me sheet report (all without one).
+# which: start auto me sheet report (all without one). explore: the Explore window, them on their way, the run's
+# report (with CC_DM a DM's own file and CC_DM_MAP the map in it, 0 the first; CC_AT "c,r": where they start;
+# CC_LEAD, CC_LEVEL; CC_GOAL: the start of a monster's name; CC_FIGHTS, CC_STEPS: stopped after so many).
 extends SceneTree
 
 const DmHome := preload("res://ui/dm_home.gd")
@@ -51,6 +53,12 @@ func _run() -> void:
 	f.store_string(JSON.stringify({"id": "dm", "kind": "dm", "identity": {"name": "Dungeon Master"}, "display": {"theme": "obsidian"}, "maps": [
 		{"map": pic, "at": "2026-12-22 20:00:00", "grid": {"across": 24, "down": 16, "feet": 5, "x": 0, "y": 0, "w": 1.0 / 24, "h": 1.0 / 16}, "named": true, "walls": [], "rooms": [], "tokens": toks}]}))
 	f.close()
+	if OS.get_environment("CC_DM") != "":
+		var dm = JSON.parse_string(FileAccess.get_file_as_string(OS.get_environment("CC_DM")))
+		dm.maps = [dm.maps[int(OS.get_environment("CC_DM_MAP"))]]
+		f = FileAccess.open(DmHome.PATH, FileAccess.WRITE)
+		f.store_string(JSON.stringify(dm))
+		f.close()
 	var vs := Vector2(root.size)
 	var home: Control = DmHome.new().setup(load("res://core/storage.gd").new(dir.path_join("chars")))
 	home.phone = minf(vs.x, vs.y) / K.S < 600  # as main.gd: a phone's turn list never docks beside the map
@@ -70,6 +78,10 @@ func _run() -> void:
 		mv._play_test()
 		await _shot("start")
 		get_first_node_in_group("cc_play_test_window").close()
+	if "explore" in which:
+		await _explore(mv)
+		quit()
+		return
 	print("START ", PT.start(mv, {"level": 5, "auto": {"dorothy": not ("me" in which or which.is_empty())}}))
 	mv._rebuild_bar()
 	var pt = PT.of(self)
@@ -113,3 +125,60 @@ func _run() -> void:
 	mv._rebuild_bar()
 	await _shot("after")
 	quit()
+
+func _explore(mv) -> void:
+	var lead := OS.get_environment("CC_LEAD") if OS.get_environment("CC_LEAD") != "" else "rose"
+	print("START ", PT.start(mv, {"level": maxi(1, int(OS.get_environment("CC_LEVEL"))), "leader": lead}))
+	mv._rebuild_bar()
+	var pt = PT.of(self)
+	var W = load("res://ui/play_test.gd")
+	W._was.leader = lead
+	while pt.net.players().size() < 5:
+		await process_frame
+	var at := OS.get_environment("CC_AT").split(",")
+	if at.size() == 2:
+		mv._drop(pt.token("dorothy"), Vector2i(int(at[0]), int(at[1])))
+	if OS.get_environment("CC_3D") != "":
+		mv.set_view_mode(OS.get_environment("CC_3D"))
+		await _shot("placed")
+	elif which.size() < 2:
+		await _shot("placed")
+	for m in pt.hostiles():
+		if OS.get_environment("CC_GOAL") != "" and str(m.name).begins_with(OS.get_environment("CC_GOAL")):
+			W._was.goal = str(m.id)
+	W.explore(mv, pt)
+	await _shot("explore")
+	var got := []
+	pt.explored.connect(func(r): got.append(r))
+	get_first_node_in_group("cc_play_test_window")._go_in()
+	Engine.time_scale = 30.0
+	var t0 := Time.get_ticks_msec()
+	var shot := false
+	var most := int(OS.get_environment("CC_FIGHTS"))  # stopped after so many
+	while got.is_empty() and Time.get_ticks_msec() - t0 < 16000 and (most <= 0 or pt.adv.fights.size() < most):
+		await process_frame
+		if OS.get_environment("CC_STEPS") != "" and pt.adv._steps >= int(OS.get_environment("CC_STEPS")):
+			shot = true
+			Engine.time_scale = 1.0
+			await _shot("onway")
+			break
+		if not shot and pt.exploring() and not pt.net.in_fight() and pt.adv.fights.size() >= 1 and pt.adv._steps > 12:
+			shot = true
+			Engine.time_scale = 1.0
+			await _shot("onway")
+			Engine.time_scale = 30.0
+	Engine.time_scale = 1.0
+	if got.is_empty():
+		pt.stop_exploring()
+	for i in 20: await process_frame
+	await _shot("ran")
+	var w = get_first_node_in_group("cc_play_test_window")
+	if w != null and w._scroll.get_v_scroll_bar().max_value > w._scroll.size.y:
+		w._scroll.scroll_vertical = 100000
+		await _shot("ran2")
+	if w != null:
+		w.close()
+	await _shot("ranshut")
+	pt.reset_map()
+	await _shot("reset")
+	pt.stop()

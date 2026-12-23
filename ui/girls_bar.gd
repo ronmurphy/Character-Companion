@@ -85,7 +85,8 @@ func _ready() -> void:
 	add_child(_box)
 	_scroll.get_h_scroll_bar().value_changed.connect(func(_v): _light_dots())
 	pt.changed.connect(func(): _dirty = true)
-	pt.reported.connect(func(r): load("res://ui/play_test.gd").report(get_tree(), t, pt, r))
+	for sig in [pt.reported, pt.explored]:
+		sig.connect(func(r): load("res://ui/play_test.gd").report(get_tree(), t, pt, r))
 	resized.connect(func(): _dirty = true)
 	refresh()
 
@@ -267,9 +268,14 @@ func _move(k: String, m: Dictionary, small: bool, busy: bool) -> Control:
 func s_done(k: String) -> bool:
 	return pt.moves(k).size() > 1 and pt.moves(k).all(func(m): return str(m.id) in ["end", "move"] or str(m.why) != "")
 
-# Her face: her colour, her initials, a pale ring, as her token.
+# Her face, as her token: her picture in a ring of her colour; without one, her colour, her initials, a pale ring.
 static func circle(th: Dictionary, g: Dictionary, sz: float) -> Control:
 	var c := Color(str(g.color))
+	var pic: Texture2D = load("res://core/play_test.gd").face(str(g.key))
+	if pic != null:
+		var ringed := th.duplicate()
+		ringed["ring"] = {"border": c, "bw": 2.0}
+		return K.portrait(str(g.name), sz, ringed, pic, "circle")
 	var l := K.L(str(g.name).left(2), th.fb, sz * 0.38, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	var p := K.P({"fill": c, "radius": sz / 2.0, "border": Color(1, 1, 1, 0.85), "bw": 2.0}, l, 0)
 	p.custom_minimum_size = Vector2(sz, sz) * K.S
@@ -292,9 +298,11 @@ func words(up: String) -> String:
 	if pt.paused:
 		return "Paused."
 	if not n.in_fight():
+		if pt.exploring():
+			return pt.adv.said + ("" if pt.adv.goal.is_empty() else ", to kill %s" % str(pt.adv.goal.name))
 		if pt.note != "":
 			return pt.note
-		return "Play test, level %d, %s rules. Put them where the party would stand, then Fight!" % [pt.level, pt.year] if pt.reports.is_empty() else "The fight's over. Walk them on, rest, or play the same fight again."
+		return "Play test, level %d, %s rules. Put them where the party would stand, then Explore, or Fight!" % [pt.level, pt.year] if pt.reports.is_empty() else "The fight's over. Walk them on, rest, or play the same fight again."
 	if int(n.fight.get("round", 0)) <= 0:
 		return pt.doing if pt.doing != "" else "Initiative. Tap Begin in the turn order when everyone's is in."
 	if pt.doing != "":
@@ -308,7 +316,7 @@ func _fill_strip(up: String) -> void:
 	var on: bool = pt.net.in_fight()
 	var narrow := _narrow()
 	var say := words(up)
-	var shows := JSON.stringify([on, say, pt.paused, pt.speed, pt.foes_auto, folded, narrow, int(_wide()), _sure > 0, pt.can_again() and pt.reports.size() > 0, K.S])
+	var shows := JSON.stringify([on, say, pt.paused, pt.speed, pt.foes_auto, folded, narrow, int(_wide()), _sure > 0, pt.can_again() and pt.reports.size() > 0, pt.exploring(), pt.changed_map(), K.S])
 	if shows == _strip_shows:
 		return
 	_strip_shows = shows
@@ -323,8 +331,16 @@ func _fill_strip(up: String) -> void:
 	var b := []
 	if on:
 		b.append(_btn("Pause", "Go on" if pt.paused else "Pause", func(): pt.set_paused(not pt.paused), pt.paused))
+		if pt.paused:
+			b.append(_btn("Reset", "Reset map", pt.reset_map))
+	elif pt.exploring():
+		b.append(_btn("Pause", "Go on" if pt.paused else "Pause", func(): pt.set_paused(not pt.paused), pt.paused))
+		b.append(_btn("Stop", "Stop", pt.stop_exploring))
 	else:
-		b.append(_btn("Fight", "Fight!", mv._fight_pick, pt.reports.is_empty()))
+		b.append(_btn("Explore", "Explore", func(): load("res://ui/play_test.gd").explore(mv, pt), true))
+		b.append(_btn("Fight", "Fight!", mv._fight_pick))
+		if pt.changed_map():
+			b.append(_btn("Reset", "Reset map", pt.reset_map))
 		if pt.reports.size() > 0:
 			if pt.can_again():
 				b.append(_btn("Again", "Again", pt.again))
@@ -357,7 +373,7 @@ func _fill_strip(up: String) -> void:
 		body = K.VB(3, [l, f])
 	else:
 		var f: Font = t.fb
-		l.custom_minimum_size.x = minf(f.get_string_size(say, HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 * K.S)).x + 4 * K.S, maxf(120 * K.S, _wide() - 420 * K.S))
+		l.custom_minimum_size.x = minf(f.get_string_size(say, HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 * K.S)).x + 4 * K.S, maxf(90 * K.S, _wide() - b.reduce(func(n, c): return n + c.get_combined_minimum_size().x + 5 * K.S, 0.0) - 24 * K.S))
 		body = K.HB(5, b + [K.gap(0, 2), K.center_v(l)])
 	var p := K.P({"fill": Color(t.sheet.fill, 0.94), "radius": 11, "border": Color(t.accent, 0.4), "bw": 1.0, "shadow": true}, body, [6, 3, 8, 3] if not narrow else [8, 4, 8, 4])
 	p.name = "Strip"

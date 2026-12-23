@@ -270,16 +270,46 @@ static func reach_line(walls: Array, a: Rect2i, b: Rect2i, reach: int) -> Array:
 static func sees(walls: Array, a: Rect2i, b: Rect2i, windows := false) -> bool:
 	if walls.is_empty():
 		return true
-	var ws: Array = walls.filter(func(w): return w is Dictionary and stops_light(w)) if windows else walls
-	var pts := func(r: Rect2i) -> Array:
-		var lo := Vector2(r.position) + Vector2.ONE * 0.1
-		var hi := Vector2(r.end) - Vector2.ONE * 0.1
-		return [Vector2(r.position) + Vector2(r.size) / 2.0, lo, Vector2(hi.x, lo.y), hi, Vector2(lo.x, hi.y)]
-	for p in pts.call(a):
-		for q in pts.call(b):
-			if not line_blocked(ws, p, q):
+	return sees_past(look_ends(walls, windows), a, b)
+
+# The walls that stop a look, as pairs of ends: worked out once, then sees_past for square after square.
+static func look_ends(walls: Array, windows := false) -> PackedVector2Array:
+	var ends := PackedVector2Array()
+	for w in walls:
+		if w is Dictionary and shut(w) and (not windows or stops_light(w)):
+			ends.append(a_of(w))
+			ends.append(b_of(w))
+	return ends
+
+static func sees_past(ends: PackedVector2Array, a: Rect2i, b: Rect2i) -> bool:
+	# Only the walls between the two: a dungeon has hundreds.
+	var lo := Vector2(mini(a.position.x, b.position.x), mini(a.position.y, b.position.y))
+	var hi := Vector2(maxi(a.end.x, b.end.x), maxi(a.end.y, b.end.y))
+	var near := PackedVector2Array()
+	for i in range(0, ends.size(), 2):
+		var wa := ends[i]
+		var wb := ends[i + 1]
+		if (wa.x < lo.x and wb.x < lo.x) or (wa.x > hi.x and wb.x > hi.x) or (wa.y < lo.y and wb.y < lo.y) or (wa.y > hi.y and wb.y > hi.y):
+			continue
+		near.append(wa)
+		near.append(wb)
+	if near.is_empty():
+		return true
+	for p in _look_pts(a):
+		for q in _look_pts(b):
+			var cut := false
+			for i in range(0, near.size(), 2):
+				if _cross(p, q, near[i], near[i + 1]):
+					cut = true
+					break
+			if not cut:
 				return true
 	return false
+
+static func _look_pts(r: Rect2i) -> PackedVector2Array:
+	var lo := Vector2(r.position) + Vector2.ONE * 0.1
+	var hi := Vector2(r.end) - Vector2.ONE * 0.1
+	return PackedVector2Array([Vector2(r.position) + Vector2(r.size) / 2.0, lo, Vector2(hi.x, lo.y), hi, Vector2(lo.x, hi.y)])
 
 static func in_reach(walls: Array, a: Rect2i, b: Rect2i, reach: int) -> bool:
 	if walls.is_empty():

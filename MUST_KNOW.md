@@ -509,13 +509,25 @@ party of four the DM puts on the map from ••• › Play test, to try a figh
   socket. So hits, saves, conditions, death saves and Undo run what real phones run. Code that asks "which
   device am I" on an instance uses `my_id()`, not the static `device_id()`; a sheet or what it opens asks
   `TableNet.at(tree, ch)` for its table, never the root node.
-- `core/brain.gd` chooses (where to stand, whom to hit, whom to heal: at 40% or less), with no scene and no
+- `core/brain.gd` chooses (where to stand, whom to hit, whom to heal, a doorway to hold), with no scene and no
   net, for the girls and for monsters on Auto; friendly NPCs can use it next. `core/ally.gd` rolls her
   attacks and spells by the sheet's rules; `core/play_test.gd` runs the turns. The cards are
   `ui/girls_bar.gd`, her real sheet `ui/girls_sheet.gd`, the start window and the report `ui/play_test.gd`.
+  Her picture is `art/party/<key>.png` when it's there, else her initials (`PlayTest.face`).
 - **Nothing is kept:** no XP or loot, never saved among the characters (`_saved`, `core/storage.gd save`), and
   the map's monsters, doors and explored squares go back as they were (`keep` / `put_back`; the map holds
-  `test_was` meanwhile, so an app closed mid-test puts them back the next time the map is up).
+  `test_was` meanwhile, so an app closed mid-test puts them back when the DM's screen next opens).
+  **Reset map** (`reset_map`) does it with the test still on, every monster at full hit points; what the DM
+  changes after it (a monster moved, a door locked) stays when the test ends.
+- **One of them leads** and the whole party plays her way: `core/party_style.gd`, numbers only (how early they
+  heal and rest, whether they hold a doorway, whom they go for first). A new way of playing is a number there.
+- **Explore:** `core/adventure.gd` walks them through the map a `step()` at a time between fights, to clear it
+  or to kill one monster, and reports on the level at the end. `core/scout.gd` holds what they've **seen**, and
+  they choose by that alone: never let them use the map's own knowledge (a room, a monster or a secret door
+  nobody has seen). Its fights are started with no room (`_start_fight`'s area {}), because a player who walks
+  out of a fight's room leaves the fight.
+- **Asked for square after square, a look past the walls is dear** (a real dungeon has 175 pieces): take
+  `Walls.look_ends` once, then `Walls.sees_past`, as `Brain.spot` does.
 
 **House rules** (`core/house.gd` the words, `ui/house_rules.gd` the window, `core/table_net.gd` the
 values; the user, 2026-12-22: one place, with a main switch, "if this is off, then the game runs by the
