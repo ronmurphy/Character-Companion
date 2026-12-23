@@ -284,6 +284,13 @@ func _run() -> void:
 	ok("5. 8 hours pass, and the clock says day 3, 9:40 am", int(net.the_clock().e) == day0 + 28800 and Tools.DmTools.table_text(home.dm).contains("Game clock: Day 3 · 9:40 am (morning)."), [said, net.the_clock()])
 	desk.undo_plan(desk.last_plan)
 	ok("5. …Undo: both taken back", int(net.the_clock().e) == day0 and not net.the_clock().on, net.the_clock())
+	_yes([{"do": "pass_time", "time": "10 minutes"}, {"do": "freeze", "on": true}])
+	net.clock_op({"op": "add", "s": 60})
+	var plan: Dictionary = desk.proposals[desk.last_plan]
+	desk.undo_plan(desk.last_plan)
+	ok("5. the DM moved the clock since: the wizard's Undo takes back the rest, and says so", int(net.the_clock().e) == day0 + 660 and not net.frozen and load("res://core/dm_do.gd").undone_text(plan).contains("Can't be taken back: 10 minutes pass (the clock has moved on since"), [net.the_clock(), load("res://core/dm_do.gd").undone_text(plan)])
+	net.clock_op({"op": "undo"})
+	net.clock_op({"op": "undo"})
 	ok("5. a time it can't read is said", _text(_do([{"do": "pass_time", "time": "a while"}])).contains("how long") and _text(_do([{"do": "set_clock", "time": "teatime"}])).contains("9:40 am"))
 
 	# ---- 6. what it can't read ----

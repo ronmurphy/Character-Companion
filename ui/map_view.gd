@@ -2016,6 +2016,21 @@ func map_note(text: String, undo := Callable(), secs := 10.0, label := "Undo") -
 	# wizard's "done" note came out as tall as the map, the render, 2026-12-22).
 	card.minimum_size_changed.connect(func(): card.set_deferred("size", Vector2(card.size.x, 0)))
 	_note_node = card
+	# A fight's turn bar may come over a note already up (its words showed through the bar, 2026-12-23):
+	# just words, it goes; with a button (Undo), it moves below the bar, over a card there.
+	var has_btn := undo.is_valid()
+	var look := Timer.new()
+	look.wait_time = 0.1
+	look.autostart = true
+	look.timeout.connect(func():
+		if load("res://ui/turn_ui.gd").top_clear(get_tree(), card.get_global_rect()) <= card.global_position.y:
+			return
+		if has_btn:
+			_place_note(card)
+			move_child(card, -1)
+		else:
+			card.queue_free())
+	card.add_child(look)
 	var wn: WeakRef = weakref(card)
 	get_tree().create_timer(secs).timeout.connect(func():
 		var n = wn.get_ref()

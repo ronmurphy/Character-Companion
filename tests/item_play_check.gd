@@ -477,7 +477,10 @@ func _init() -> void:
 		ok(y + " the fight's end ends it", "Potion of Speed" in end.ended and ItemPlay.haste(ch) == "", end.ended)
 		Play.undo_end_of_fight(ch, end.undo)
 		ok(y + " Keep them: back on", ItemPlay.haste(ch) == "Potion of Speed")
-		ok(y + " 10 rounds in: gone", ItemPlay.prune(ch, "fight1", 12) == ["Potion of Speed"] and ItemPlay.haste(ch) == "")
+		ok(y + " 10 rounds in, before your turn: still on", ItemPlay.prune(ch, "fight1", 12).is_empty() and ItemPlay.haste(ch) == "Potion of Speed")
+		ItemPlay.my_turn = "fight1/12/me"
+		ok(y + " …your turn: gone", ItemPlay.prune(ch, "fight1", 12) == ["Potion of Speed"] and ItemPlay.haste(ch) == "")
+		ItemPlay.my_turn = ""
 
 		var he := add(ch, "Potion of Heroism", false)
 		r = ItemPlay.drink(ch, Play.item(ch, he))

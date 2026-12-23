@@ -10,8 +10,13 @@
 #
 # On a sheet, state.clk = {id, on, e (as last seen), t: {key: the second it began}}: when each thing
 # with a time was first seen by the clock (stamp), so no cast has to know about it. state.clkBack =
-# the last few that ran out, to put back when the DM takes the time back. While the DM uses the clock
-# (on) only its time counts, at home too: not this world's (core/item_play.gd prune, play.gd inspired).
+# the last few that ran out, to put back when the DM takes the time back. state.clkWas = the same of the
+# last few other clocks, for when one comes back (the table opened before its DM came, Start over undone).
+# While the DM uses the clock (on) only its time counts, at home too: not this world's
+# (core/item_play.gd prune, play.gd inspired).
+#
+# A player in a fight has that fight's time (core/table_net.gd _my_time): the clock with e its rounds',
+# and g: the table's own second, f: the fight's id, slack: 6 until their turn has come this round.
 extends RefCounted
 
 const U := preload("res://core/util.gd")
@@ -21,14 +26,14 @@ const REST := 8 * 3600
 const REST_GAP := 16 * 3600
 
 static func fresh() -> Dictionary:
-	return {"id": "%x-%x" % [int(Time.get_unix_time_from_system()), randi() % 65536], "e": 0, "off": START, "on": false, "u": 0, "undo": 0, "at": 0}
+	return {"id": "%x-%x" % [int(Time.get_unix_time_from_system()), randi() % 65536], "e": 0, "off": START, "on": false, "u": 0, "undo": 0, "tag": "", "at": 0}
 
 # What came from the settings or another device, as a clock ({}: it isn't one).
 static func clean(c) -> Dictionary:
 	if not (c is Dictionary) or str(c.get("id", "")) == "":
 		return {}
 	return {"id": str(c.id).left(40), "e": clampi(int(U.num(c.get("e"))), 0, 1 << 40), "off": clampi(int(U.num(c.get("off"))), -(1 << 40), 1 << 40), "on": c.get("on", false) == true,
-		"u": clampi(int(U.num(c.get("u"))), 0, 400 * DAY), "undo": clampi(int(U.num(c.get("undo"))), 0, 99), "at": int(U.num(c.get("at")))}
+		"u": clampi(int(U.num(c.get("u"))), 0, 400 * DAY), "undo": clampi(int(U.num(c.get("undo"))), 0, 99), "tag": str(c.get("tag", "")).left(24), "at": int(U.num(c.get("at")))}
 
 # ---------- in words ----------
 
@@ -130,12 +135,32 @@ static func _clk(ch: Dictionary, c: Dictionary) -> Dictionary:
 	if not (ch.get("state") is Dictionary):
 		ch["state"] = {}
 	var k = ch.state.get("clk")
-	if not (k is Dictionary) or str(k.get("id", "")) != str(c.id) or not (k.get("t") is Dictionary):
-		ch.state["clk"] = {"id": str(c.id), "t": {}}  # another table's clock: what runs starts from now
-		ch.state.erase("clkBack")
-	return ch.state.clk
+	if k is Dictionary and str(k.get("id", "")) == str(c.id) and k.get("t") is Dictionary:
+		return k
+	# Another clock: what runs starts from now, unless this one was here before. The one that was is kept.
+	var was: Array = ch.state.clkWas if ch.state.get("clkWas") is Array else []
+	was = was.filter(func(x): return x is Dictionary and x.get("t") is Dictionary)
+	var mine := {"id": str(c.id), "t": {}}
+	for x in was:
+		if str(x.get("id", "")) == str(c.id):
+			mine = x
+	was = was.filter(func(x): return str(x.get("id", "")) != str(c.id))
+	if k is Dictionary and k.get("t") is Dictionary:
+		k["back"] = ch.state.clkBack if ch.state.get("clkBack") is Array else []
+		was.append(k)
+	if was.is_empty():
+		ch.state.erase("clkWas")
+	else:
+		ch.state["clkWas"] = was.slice(-CLOCKS_KEPT)
+	ch.state["clkBack"] = mine.get("back", [])
+	mine.erase("back")
+	ch.state["clk"] = mine
+	return mine
 
-# What's new since the last look began at c.e; what's gone is forgotten. True when something changed.
+const CLOCKS_KEPT := 3
+
+# What's new since the last look began at c.e; what's gone is forgotten. True when there's something new
+# to keep on the device: what began or ended, or the clock moved on while something runs.
 static func stamp(ch: Dictionary, c: Dictionary, fighting := false) -> bool:
 	var run := running(ch, fighting)
 	if run.is_empty() and not (ch.get("state") is Dictionary and ch.state.has("clk")):
@@ -145,7 +170,11 @@ static func stamp(ch: Dictionary, c: Dictionary, fighting := false) -> bool:
 	var t := {}
 	for r in run:
 		t[r.k] = mini(e, int(U.num(k.t.get(r.k, e))))  # (the DM took time back: it began now at the latest)
-	var same: bool = k.get("on") == c.on and t.size() == k.t.size() and t.keys().all(func(x): return k.t.has(x))
+	var same: bool = k.get("on") == c.on and t.size() == k.t.size() and t.keys().all(func(x): return k.t.has(x)) and (t.is_empty() or int(U.num(k.get("e", -1))) == e)
+	for x in ch.state.get("clkWas", []):
+		for y in x.t.keys():
+			if not t.has(y):
+				x.t.erase(y)  # over since: another Rage isn't that one
 	k["t"] = t
 	k["on"] = c.on
 	k["e"] = e
@@ -163,19 +192,24 @@ static func left_of(ch: Dictionary, key: String, s: int) -> int:
 
 # What's running while the DM uses the clock, with the seconds left (left); [] when it isn't used.
 static func left(ch: Dictionary, fighting := false) -> Array:
-	return running(ch, fighting).filter(func(r): return holds(ch, r.k)).map(func(r):
+	return _once(running(ch, fighting).filter(func(r): return holds(ch, r.k)).map(func(r):
 		r["left"] = left_of(ch, r.k, int(r.s))
-		return r)
+		return r))
 
-# The clock is at c.e now: what has run out ends. slack: seconds more in a fight till it's this
-# player's turn (it lasts to their own turn, not the round's first). Returns the rows ended.
-static func run_out(ch: Dictionary, c: Dictionary, fighting := false, slack := 0) -> Array:
+# A spell you concentrate on that's on you too (Bless) is one thing: its concentration's row.
+static func _once(rows: Array) -> Array:
+	var conc := rows.filter(func(r): return r.what == "conc").map(func(r): return r.name)
+	return rows.filter(func(r): return r.what != "item" or not (r.name in conc))
+
+# The clock is at c.e now: what has run out ends. (c.slack: seconds more in a fight till it's this
+# player's turn: it lasts to their own turn, not the round's first.) Returns the rows ended.
+static func run_out(ch: Dictionary, c: Dictionary, fighting := false) -> Array:
 	stamp(ch, c, fighting)
 	if not (ch.get("state") is Dictionary) or not ch.state.has("clk"):
 		return []
-	var e := int(c.e)
+	var e := int(c.e) - int(c.get("slack", 0))
 	var k: Dictionary = ch.state.clk
-	var due := running(ch, fighting).filter(func(r): return e >= int(k.t[r.k]) + int(r.s) + slack)
+	var due := running(ch, fighting).filter(func(r): return e >= int(k.t[r.k]) + int(r.s))
 	if due.is_empty():
 		return []
 	var at := {}
@@ -185,10 +219,18 @@ static func run_out(ch: Dictionary, c: Dictionary, fighting := false, slack := 0
 	var undo: Dictionary = load("res://core/play.gd").time_up(ch, due)
 	if not (ch.state.get("clkBack") is Array):
 		ch.state["clkBack"] = []
-	ch.state.clkBack.append({"e": e, "at": at, "undo": undo, "names": due.map(func(r): return r.name)})
+	due = _once(due)
+	ch.state.clkBack.append({"e": e, "g": int(c.get("g", c.e)), "f": str(c.get("f", "")), "at": at, "undo": undo, "names": due.map(func(r): return r.name)})
 	while ch.state.clkBack.size() > 6:
 		ch.state.clkBack.pop_front()
 	return due
+
+# Whether this ran out later than it is now: by the fight's own time in the fight it ended in (a turn
+# back too), else by the table's clock.
+static func _later(x: Dictionary, c: Dictionary) -> bool:
+	if str(x.get("f", "")) == str(c.get("f", "")):
+		return int(U.num(x.get("e", 0))) > int(c.e) - int(c.get("slack", 0))
+	return int(U.num(x.get("g", x.get("e", 0)))) > int(c.get("g", c.e))
 
 # The DM took time back: what ran out after c.e is on again, with the time it had. Returns the names.
 static func time_back(ch: Dictionary, c: Dictionary) -> Array:
@@ -196,18 +238,24 @@ static func time_back(ch: Dictionary, c: Dictionary) -> Array:
 	if not (st is Dictionary) or not (st.get("clk") is Dictionary) or str(st.clk.get("id", "")) != str(c.id):
 		return []
 	var out := []
-	while st.get("clkBack") is Array and not st.clkBack.is_empty() and int(U.num(st.clkBack[-1].get("e", 0))) > int(c.e):
+	while st.get("clkBack") is Array and not st.clkBack.is_empty() and _later(st.clkBack[-1], c):
 		out.append_array(_restore(ch, st.clkBack.pop_back(), {}))
 	return out
 
-# "Keep it" on the message: the last ones to run out are on again, their time from now.
-static func keep(ch: Dictionary) -> Array:
+# "Keep it" on the message: the last ones to run out are on again, their time from now (round: their
+# fight's, for what counts its rounds).
+static func keep(ch: Dictionary, round := 0) -> Array:
 	var st = ch.get("state")
 	if not (st is Dictionary) or not (st.get("clkBack") is Array) or st.clkBack.is_empty() or not (st.get("clk") is Dictionary):
 		return []
-	return _restore(ch, st.clkBack.pop_back(), {"now": int(U.num(st.clk.get("e", 0)))})
+	return _restore(ch, st.clkBack.pop_back(), {"now": int(U.num(st.clk.get("e", 0))), "round": round})
 
 static func _restore(ch: Dictionary, was: Dictionary, how: Dictionary) -> Array:
+	if how.has("now"):
+		for r in was.get("undo", {}).get("items", []):
+			r["at"] = int(Time.get_unix_time_from_system())
+			if str(r.get("fight", "")) != "":
+				r["round"] = int(how.round)
 	load("res://core/play.gd").time_up_back(ch, was.get("undo", {}))
 	if ch.state.get("clk") is Dictionary:
 		for x in was.get("at", {}):
@@ -229,8 +277,8 @@ static func _slept(ch: Dictionary, c: Dictionary) -> bool:
 	return int(c.u) >= REST and f <= int(c.e) - int(c.u)  # the DM's last step was the night, and no rest is in it yet
 
 static func rested(ch: Dictionary, c: Dictionary) -> void:
-	if c.is_empty():
-		return  # no clock at this table (its DM's app is an older one)
+	if c.get("on", false) != true:
+		return  # no clock at this table (its DM's app is an older one), or one not used: it can't say when
 	if not (ch.get("state") is Dictionary):
 		ch["state"] = {}
 	ch.state["longRest"] = {"id": str(c.id), "e": int(c.e), "wait": not _slept(ch, c)}
@@ -239,7 +287,7 @@ static func rested(ch: Dictionary, c: Dictionary) -> void:
 static func rested_here(ch: Dictionary) -> void:
 	var k = ch.state.get("clk") if ch.get("state") is Dictionary else null
 	if k is Dictionary and k.get("on", false) == true:
-		rested(ch, {"id": str(k.get("id", "")), "e": int(U.num(k.get("e", 0))), "u": 0})
+		rested(ch, {"id": str(k.get("id", "")), "on": true, "e": int(U.num(k.get("e", 0))), "u": 0})
 
 # The clock moved from `was` to c: a rest tapped just before the DM's 8 hours ended with them.
 static func rest_moved(ch: Dictionary, was: Dictionary, c: Dictionary) -> void:

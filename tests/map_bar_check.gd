@@ -218,8 +218,34 @@ func _run() -> void:
 	else:
 		rec["name"] = was_name
 	net.clock = was_clock
-	net.fight = was_fight
-	mv._rebuild_bar()
+	# A note is up when the fight's turn bar comes: just words, it goes; with Undo, it moves below (2026-12-23).
+	mv.phone = true
+	var tu: Control = load("res://ui/turn_ui.gd").new()
+	root.add_child(tu)
+	tu.set_character({}, "obsidian")
+	tu.active = true
+	for with_undo in [false, true]:
+		net.fight = {}
+		net.fight_changed.emit()
+		tu.mark_dirty()
+		await _frames(8)
+		mv.map_note("Hold a token or a square for more: copy, measure, point", (func(): pass) if with_undo else Callable(), 30.0)
+		await _frames()
+		var note: Control = mv._note_node
+		var note_y: float = note.global_position.y
+		net.fight = was_fight
+		net.fight_changed.emit()
+		tu.mark_dirty()
+		var low := func() -> float: return load("res://ui/turn_ui.gd").top_clear(self, Rect2(0, 0, 412, 200))
+		await _until(func(): return not is_instance_valid(note) or (low.call() > note_y and note.global_position.y >= low.call()), 6.0)  # (long: eight checks at once)
+		var bar_low: float = low.call()
+		if with_undo:
+			ok("a note with Undo moves below the turn bar that comes over it", is_instance_valid(note) and bar_low > note_y and note.global_position.y >= bar_low, [note_y, bar_low, note.global_position.y if is_instance_valid(note) else -1.0])
+			note.queue_free()
+		else:
+			ok("a note of just words goes when the turn bar comes over it", not is_instance_valid(note) and bar_low > note_y, [note_y, bar_low, is_instance_valid(note)])
+	mv.phone = false
+	tu.queue_free()
 	await _frames()
 	await _resize(home, 1465, 915)
 	names = _names(mv)

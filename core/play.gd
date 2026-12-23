@@ -967,7 +967,8 @@ static func _spell_time(ch: Dictionary, spell: String, level: int) -> Array:
 # text (0: it says nothing). 2024: "a spell slot of level 2 (up to 4 hours), 3–4 (up to 8 hours), or
 # 5+ (24 hours)", "a level 9 spell slot (up to 8 hours)". 2014: "a spell slot of 3rd or 4th level,
 # you can maintain your concentration on the spell for up to 8 hours", "a 5th-level spell slot, the
-# duration is concentration, up to 10 minutes".
+# duration is concentration, up to 10 minutes". Bestow Curse from 5th level needs no concentration, and
+# lasts its own time: "the duration is 8 hours", 2024's "becomes 8 hours (level 5–6 slot)".
 static func longer_at(text: String, level: int) -> int:
 	if level <= 0 or text == "":
 		return 0
@@ -975,6 +976,12 @@ static func longer_at(text: String, level: int) -> int:
 	var unit := {"round": 1, "minute": 10, "hour": 600}
 	var best := 0
 	for sent in tx.split("."):
+		for m in RegEx.create_from_string("(\\d+) (round|minute|hour)s? \\(level (\\d)(?:-\\d)? slot").search_all(sent):
+			if level >= int(m.get_string(3)):
+				best = maxi(best, int(m.get_string(1)) * int(unit[m.get_string(2)]))
+		var own := RegEx.create_from_string("(\\d)(?:st|nd|rd|th)\\b.*the duration is (\\d+) (round|minute|hour)").search(sent)
+		if own != null and level >= int(own.get_string(1)):
+			best = maxi(best, int(own.get_string(2)) * int(unit[own.get_string(3)]))
 		if not sent.contains("concentration"):
 			continue
 		if sent.contains("can last longer"):
@@ -982,7 +989,7 @@ static func longer_at(text: String, level: int) -> int:
 				if level >= int(m.get_string(1)):
 					best = maxi(best, int(m.get_string(2)) * int(unit[m.get_string(3)]))
 		else:
-			var lv := RegEx.create_from_string("(\\d)(?:st|nd|rd|th)\\b").search(sent)
+			var lv := RegEx.create_from_string("(?:\\blevel )?(\\d)(?:st|nd|rd|th| spell slot)\\b").search(sent)
 			var up := RegEx.create_from_string("up to (\\d+) (round|minute|hour)").search(sent)
 			if lv != null and up != null and level >= int(lv.get_string(1)):
 				best = maxi(best, int(up.get_string(1)) * int(unit[up.get_string(2)]))
@@ -2009,8 +2016,8 @@ static func time_up(ch: Dictionary, due: Array) -> Dictionary:
 				undo["shape"] = shape(ch).duplicate()
 				undo["shapeTemp"] = leave_shape(ch)
 	if items.size():
-		undo["items"] = items.map(func(x): return (x as Dictionary).duplicate())
 		ItemPlay.end_these(ch, items)
+		undo["items"] = items.map(func(x): return (x as Dictionary).duplicate())
 	return undo
 
 static func time_up_back(ch: Dictionary, undo: Dictionary) -> void:

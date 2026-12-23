@@ -400,7 +400,9 @@ static func _conds_after(ch: Dictionary, gone: Array, tired := true) -> String:
 			if row is Array and row.size() > 2 and str(row[1]) == "hit-points":
 				hp += int(r.get("hp", row[2]))
 		if hp > 0 and ch.get("state") is Dictionary:
-			ch.state["damage"] = maxi(0, int(U.num(ch.state.get("damage", 0))) - hp)
+			var dmg := int(U.num(ch.state.get("damage", 0)))
+			ch.state["damage"] = maxi(0, dmg - hp)
+			r["cut"] = mini(dmg, hp)  # (an Undo puts it back: undo_end)
 	var still := {}
 	for r in records(ch):
 		var c := str(entry_of(ch, r).get("cond", ""))
@@ -500,7 +502,10 @@ static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
 				# case this device missed its turn's start.
 				if str(r.get("kind", "")) == "spell" and spell_fx(r).get("until_turn", false):
 					n += 1
-				return round >= 0 and round - int(r.get("round", 0)) >= n
+				# A minute lasts to your own turn in its last round, as your concentration does (core/table_net.gd
+				# _clock_tick), not to the top of that round; a round more if this device missed that turn.
+				var went := round - int(r.get("round", 0))
+				return round >= 0 and (went > n or (went == n and (n < 10 or my_turn != "")))
 			# Its fight is over (or another one is on): gone; with no fight to be seen (a phone off the
 			# table for a moment), after an hour.
 			return fight_id != "" or now - int(r.get("at", now)) >= 3600
@@ -537,8 +542,17 @@ static func end_these(ch: Dictionary, gone: Array) -> String:
 	_put(ch, records(ch).filter(func(r): return not (r in gone)))
 	return _conds_after(ch, gone, my_turn != "")
 
+# An Undo of an end. What's on again by now (cast or drunk since) stays the new one. The lethargy a Haste's
+# end brought goes with it.
 static func undo_end(ch: Dictionary, back: Array) -> void:
-	_put(ch, records(ch) + back)
+	back = back.filter(func(r): return not records(ch).any(func(x): return str(x.get("key", "")) == str(r.get("key", "")) or (str(x.get("kind", "")) == str(r.get("kind", "")) and str(r.get("kind", "")) != "switch" and str(x.get("fam", x.get("name", ""))) == str(r.get("fam", r.get("name", ""))))))
+	for r in back:
+		if int(r.get("cut", 0)) > 0:
+			ch.state["damage"] = int(U.num(ch.state.get("damage", 0))) + int(r.cut)
+			r.erase("cut")
+	var tired := records(ch).filter(func(x): return x.get("tired", false) and back.any(func(r): return str(x.name) == "Lethargy (%s ended)" % str(r.get("name", ""))))
+	_put(ch, records(ch).filter(func(x): return not (x in tired)) + back)
+	_conds_after(ch, tired, false)
 	for r in back:
 		_cond_on(ch, entry_of(ch, r))
 
@@ -677,6 +691,8 @@ static func time_line(ch: Dictionary, r: Dictionary, fight_id := "", round := -1
 	var n := int(r.get("rounds", 0))
 	if n > 0 and str(r.get("fight", "")) != "" and str(r.fight) == fight_id and round >= 0:
 		var left := n - (round - int(r.get("round", 0)))
+		if left <= 0:
+			return "until your turn"
 		return "%d round%s left" % [left, "" if left == 1 else "s"]
 	var k := "item:" + str(r.get("key", ""))
 	var secs := Clock.item_secs(r)

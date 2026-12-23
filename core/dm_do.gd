@@ -233,13 +233,31 @@ static func apply(p: Dictionary) -> String:
 
 # What an Undo took back, and what it couldn't.
 # "8 hours", "1 day and 2 hours", "90 min" in seconds; 0 when it says no time.
+# Fractions too: "1.5 hours", "1/2 hour", "1½ hours", "half an hour", "an hour and a half".
 static func secs_of(text: String) -> int:
-	var out := 0
-	for m in RegEx.create_from_string("(?:\\b(?:an?|one)\\s+|(\\d+)\\s*)(d(?:ays?)?|h(?:ours?|rs?)?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?|rounds?|weeks?)\\b").search_all(text.to_lower().replace("half an hour", "30 min")):
-		var n := maxi(1, int(m.get_string(1)))
-		var u := m.get_string(2).to_lower()
+	var tx := text.to_lower()
+	for x in [["½", " 1/2"], ["¼", " 1/4"], ["¾", " 3/4"]]:
+		tx = tx.replace(x[0], x[1])
+	for x in NUMBERS:
+		tx = RegEx.create_from_string("\\b%s\\b" % x).sub(tx, str(NUMBERS[x]), true)
+	for x in [["\\b3 quarters of an? ", "0.75 "], ["(?<!and )(?<!and a )\\b(?:a )?quarter(?: of)?(?: an?)? (?=hour|day)", "0.25 "], ["(?<!and a )\\bhalf[ -](?:an? )?(?=hour|day|minute|week)", "0.5 "], ["(\\d)h(\\d{1,2})\\b", "$1h $2m"], ["(\\d),(\\d{1,2})(?!\\d)", "$1.$2"]]:
+		tx = RegEx.create_from_string(x[0]).sub(tx, x[1], true)
+	var out := 0.0
+	var some := "(?:\\s+and an? (half|quarter)\\b)?"
+	for m in RegEx.create_from_string("(?:\\ban?(?=\\s)|(?:(\\d+)\\s+)?(\\d+)\\s*/\\s*(\\d+)|(\\d*\\.?\\d+))" + some + "[\\s-]*(d(?:ays?)?|h(?:ours?|rs?)?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?|rounds?|weeks?)\\b" + some).search_all(tx):
+		var n := 1.0
+		if m.get_string(3) != "":
+			n = float(m.get_string(1)) + float(m.get_string(2)) / maxf(1.0, float(m.get_string(3)))
+		elif m.get_string(4) != "":
+			n = float(m.get_string(4))
+		for k in [5, 7]:
+			n += float({"half": 0.5, "quarter": 0.25}.get(m.get_string(k), 0.0))
+		var u := m.get_string(6)
 		out += n * (6 if u.begins_with("round") else (7 * Clock.DAY if u.begins_with("week") else {"d": Clock.DAY, "h": 3600, "m": 60, "s": 1}[u[0]]))
-	return mini(out, 400 * Clock.DAY)
+	return int(minf(roundf(out), 400.0 * Clock.DAY))
+
+const NUMBERS := {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+	"fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "ninety": 90}
 
 # "9:40 am", "21:15", "noon" as minutes into the day; -1 when it isn't a time.
 static func minute_of(text: String) -> int:
@@ -259,7 +277,7 @@ static func minute_of(text: String) -> int:
 
 static func undone_text(p: Dictionary) -> String:
 	var stayed: Array = p.get("stayed", [])
-	var back: Array = (p.lines as Array).filter(func(l): return not l in stayed)
+	var back: Array = (p.lines as Array).filter(func(l): return not l in stayed and not stayed.any(func(x): return str(x).begins_with(str(l) + " (the clock")))
 	return "; ".join(back) + (". Can't be taken back: " + "; ".join(stayed) if stayed.size() else "")
 
 static func undo(p: Dictionary) -> String:
@@ -270,7 +288,9 @@ static func undo(p: Dictionary) -> String:
 		return "Open that map again to undo it."
 	var u: Array = p.undo
 	for i in range(u.size() - 1, -1, -1):
-		u[i].call()
+		var left = u[i].call()  # a text: what it couldn't take back any more
+		if left is String and left != "":
+			p.stayed.append(left)
 	p["undo"] = []
 	return ""
 
@@ -279,7 +299,7 @@ static func undo(p: Dictionary) -> String:
 static func _context() -> Dictionary:
 	var m = map()
 	var rec: Dictionary = m.current() if m != null else {}
-	return {"m": m, "rec": rec, "net": net(), "new": []}
+	return {"m": m, "rec": rec, "net": net(), "new": [], "tag": "w%x-%x" % [Time.get_ticks_msec(), randi() % 65536]}
 
 static func _name(x) -> String:
 	if not (x is Dictionary):
@@ -1211,13 +1231,19 @@ static func _act(c: Dictionary, s: Dictionary) -> Dictionary:
 		"pass_time", "set_clock":
 			if n == null:
 				return {"err": TABLE}
+			var tag := str(c.tag)
 			if str(s.do) == "set_clock":
-				n.clock_op({"op": "set", "to": s.to})
+				n.clock_op({"op": "set", "to": s.to, "tag": tag})
 			else:
-				n.clock_op({"op": "add", "s": s.s})
+				n.clock_op({"op": "add", "s": s.s, "tag": tag})
 				if s.rest != "":
 					n.offer_rest(s.rest == "long")
-			return {"undo": func(): n.clock_op({"op": "undo"})}
+			return {"undo": func():
+				# The DM moved the clock since: that step is theirs, not this plan's.
+				if str(n.the_clock().get("tag", "")) != tag:
+					return "%s (the clock has moved on since: ‹ Undo in its window goes back a step at a time)" % str(s.line)
+				n.clock_op({"op": "undo", "tag": tag})
+				return ""}
 		"freeze":
 			if n == null:
 				return {"err": TABLE}

@@ -514,7 +514,9 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 # (whose turn, the round, rounds left, what wore off, surprise, a monster's legendary actions). What
 # was put on, taken off or joined since stays. was / after: the fight just before that Next and just after it.
 static func unstep(f: Dictionary, was: Dictionary, after: Dictionary) -> void:
-	_put_back(f, was, after, ["list", "undo_n"])
+	_put_back(f, was, after, ["list", "undo_n", "cur", "round"])
+	f["cur"] = str(was.get("cur", ""))  # (as they were, even when someone taken out moved them on since)
+	f["round"] = int(was.get("round", 0))
 	for e in f.get("list", []):
 		var a := entry(was, str(e.get("id", "")))
 		var b := entry(after, str(e.get("id", "")))
@@ -535,6 +537,35 @@ static func unstep(f: Dictionary, was: Dictionary, after: Dictionary) -> void:
 				if not (e.get(k) is Array):
 					e[k] = []
 				e[k].append((x as Dictionary).duplicate())
+
+# Whether someone is up, or the fight hasn't begun: a turn back can stop here (the one whose turn it was
+# may be out of the fight since: a goblin killed and cleared off the map).
+static func lands(f: Dictionary) -> bool:
+	return int(f.get("round", 0)) <= 0 or not entry(f, str(f.get("cur", ""))).is_empty()
+
+# The turn went back to one who's gone, with nothing kept from before it: the nearest before them in the
+# order (was: the fight then), a round back past the first.
+static func land(f: Dictionary, was: Dictionary, skip: Array = []) -> void:
+	var takers := _turn_takers(f, skip).map(func(e): return str(e.id))
+	var ids: Array = was.get("list", []).map(func(e): return str(e.get("id", "")))
+	for k in range(ids.find(str(was.get("cur", ""))) - 1, -1, -1):
+		if ids[k] in takers:
+			f["cur"] = ids[k]
+			return
+	if takers.is_empty():
+		f["cur"] = ""
+	elif int(f.round) > 1:
+		f["cur"] = takers[-1]
+		f["round"] = int(f.round) - 1
+	else:
+		f["cur"] = takers[0]
+
+# Whether this one's turn in the round now has come (theirs now, or over).
+static func turn_come(f: Dictionary, id: String) -> bool:
+	if int(f.get("round", 0)) <= 0:
+		return true
+	var at := index_of(f, str(f.get("cur", "")))
+	return at >= 0 and index_of(f, id) <= at
 
 static func _put_back(now: Dictionary, was: Dictionary, after: Dictionary, but: Array) -> void:
 	var keys := was.keys()

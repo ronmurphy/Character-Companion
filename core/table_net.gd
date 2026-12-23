@@ -835,14 +835,29 @@ func _clock_keep(dev: String) -> void:
 	cf.set_value("table", "clock_of", of)
 	cf.save(_cfg())
 
+# Whose clock the host shows: the DM's. Before they come (a player hosts: the table just opened, or its
+# app started again) the last DM's as it was, so nothing on the players' sheets starts its time again;
+# the host's own once they move it themselves (_clock_apply).
+var _clock_own := false
+var _clock_last = null  # the last DM here with a clock (null: not looked up yet)
+
+func _clock_who() -> String:
+	if dm != "" or _clock_own or is_dm_profile(ch):
+		return dm_device()
+	if _clock_last == null:
+		var d := last_dm()
+		_clock_last = d if d != "" and not _clock_saved(d).is_empty() else my_id()
+	return _clock_last
+
 # The table's clock; {} off a table, or at one whose host's app is older than the clock.
 func the_clock() -> Dictionary:
-	if role == "host" and _clock_dev != dm_device():
-		_clock_dev = dm_device()
+	if role == "host" and _clock_dev != _clock_who():
+		_clock_dev = _clock_who()
 		clock = _clock_saved(_clock_dev)
 		if clock.is_empty():
 			clock = Clock.fresh()
 		clock["undo"] = 0
+		clock["tag"] = ""
 		_clock_steps = []
 		for f in [fight] + held:
 			_clock_anchor(f)
@@ -851,6 +866,8 @@ func the_clock() -> Dictionary:
 func _clock_gone() -> void:
 	clock = {}
 	_clock_dev = ""
+	_clock_own = false
+	_clock_last = null
 	_clock_steps = []
 	clock_changed.emit()
 
@@ -865,6 +882,9 @@ func clock_op(op: Dictionary) -> void:
 func _clock_apply(from: String, op: Dictionary) -> void:
 	if from != dm_device():
 		return
+	the_clock()
+	if _clock_dev != from:
+		_clock_own = true  # the host runs the game themselves: their own, the last DM's stays as it was
 	var was := the_clock().duplicate()
 	var c := was.duplicate()
 	var n := 0
@@ -881,8 +901,8 @@ func _clock_apply(from: String, op: Dictionary) -> void:
 		"new":
 			c = Clock.fresh()
 		"undo":
-			if _clock_steps.is_empty():
-				return
+			if _clock_steps.is_empty() or (op.has("tag") and str(op.tag) != str(was.get("tag", ""))):
+				return  # (the wizard's Undo, core/dm_do.gd: only its own step, while it's the last)
 			var step: Dictionary = _clock_steps.pop_back()
 			# Only that step: a fight's rounds since stay counted.
 			if str(step.c.id) == str(c.id):
@@ -893,10 +913,12 @@ func _clock_apply(from: String, op: Dictionary) -> void:
 				c = (step.c as Dictionary).duplicate()
 			c.u = 0
 			c.undo = _clock_steps.size()
+			c["tag"] = str(step.c.get("tag", ""))
 			_clock_shift(-int(step.n))
 			_clock_go(c)
 			if int(step.n) > 0:
 				_fight_log("The DM took back %s: %s." % [Clock.long(int(step.n)), Clock.words(c)])
+			_clock_fights_told()
 			return
 		"put":
 			# The DM's own, from their device: this host doesn't know it yet, or has an older copy.
@@ -904,8 +926,10 @@ func _clock_apply(from: String, op: Dictionary) -> void:
 			if mine.is_empty() or not mine.on or (was.on and (str(mine.id) != str(was.id) or int(mine.at) <= int(was.at))):
 				return
 			mine["undo"] = 0
+			mine["tag"] = ""
 			_clock_steps = []
 			_clock_go(mine)
+			_clock_fights_told()
 			return
 		_:
 			return
@@ -914,10 +938,17 @@ func _clock_apply(from: String, op: Dictionary) -> void:
 		_clock_steps.pop_front()
 	c.on = str(op.op) != "new"
 	c.undo = _clock_steps.size()
+	c["tag"] = str(op.get("tag", "")).left(24)  # whose step the last one was: the wizard's plan, or "" (the DM's)
 	_clock_shift(n)
 	_clock_go(c)
 	if n > 0:  # History has the day and time, for the story after
 		_fight_log("%s passed: %s." % [Clock.long(n), Clock.words(c)])
+	_clock_fights_told()
+
+# The fights' own times moved with it (t0): every device has them, for what runs on its player (_my_time).
+func _clock_fights_told() -> void:
+	if in_fight():
+		_fight_send()
 
 # The host's clock is `c` now: a clock of another id starts every fight's count again.
 func _clock_go(c: Dictionary) -> void:
@@ -948,10 +979,12 @@ func _clock_moved(was: Dictionary) -> void:
 	if _clock_runs() and not was.is_empty():
 		var same: bool = str(was.get("id", "")) == str(clock.get("id", "-"))
 		if same:
-			Clock.stamp(ch, was, _clock_fighting())  # cast just before it moved: from then
+			# Cast just before it moved: from then (in a fight, from its own time then).
+			Clock.stamp(ch, _my_was if my_fight().size() and str(_my_was.get("id", "")) == str(was.id) and str(_my_was.get("f", "")) == str(my_fight().get("id", "")) else was, _clock_fighting())
 			Clock.rest_moved(ch, was, clock)
 	clock_changed.emit()
-	_clock_tick()
+	if not my_fight().has("t0"):
+		_clock_tick()  # (in a fight its rounds say when: _fight_send, _buzz_turn)
 
 # The DM at someone else's table: their own clock goes with them, kept on their device.
 func _clock_to_table(mine: Dictionary) -> void:
@@ -990,6 +1023,15 @@ func _clock_round() -> int:
 	return n
 
 # ‹ Back: those seconds off again, but never behind another fight's.
+# The round went up with no Next (the last in the order left the fight on their own turn): its seconds,
+# kept with the last turn change for ‹ Back.
+func _clock_alone(id: String, rd: int) -> void:
+	if not in_fight() or str(fight.get("id", "")) != id or int(fight.get("round", 0)) <= rd:
+		return
+	var n := _clock_round()
+	if n > 0 and not _fight_undo.is_empty():
+		_fight_undo[-1]["sec"] = int(_fight_undo[-1].get("sec", 0)) + n
+
 func _clock_unround(n: int) -> void:
 	if role != "host" or testing() or n <= 0:
 		return
@@ -1014,18 +1056,40 @@ func _clock_fighting() -> bool:
 	return in_fight() and not my_any_entry().is_empty()
 
 var _clock_at := 0
+var _my_was := {}  # this player's own time at the last look (_my_time)
+
+# This player's own time (core/clock.gd). In a fight it's that fight's rounds, not the table's clock: the
+# party split, a fight that waits stands still while the other's rounds go by; and the message with a
+# new round's seconds comes before the one with whose turn it is. What lasts a minute ends as their
+# turn starts, ten rounds on: 6 seconds less until it has come this round.
+func _my_time() -> Dictionary:
+	var c := the_clock()
+	var f := my_fight()
+	if c.is_empty() or f.is_empty():
+		return c
+	c = c.duplicate()
+	c["g"] = int(c.e)
+	c["f"] = str(f.get("id", ""))
+	if f.has("t0") and int(f.get("round", 0)) > 0:
+		c["e"] = maxi(0, int(f.t0) + Fight.ROUND_SECS * int(f.round))
+	c["slack"] = 0 if Fight.turn_come(f, str(my_any_entry().get("id", ""))) else Fight.ROUND_SECS
+	return c
 
 func _clock_tick() -> void:
 	_clock_at = Time.get_ticks_msec()
 	if not _clock_runs():
 		return
-	var c := the_clock()
+	var c := _my_time()
 	if c.is_empty():
 		return
+	_my_was = c
 	var fighting := _clock_fighting()
+	var news := Clock.stamp(ch, c, fighting)
 	var back := Clock.time_back(ch, c)
-	var over := Clock.run_out(ch, c, fighting, Fight.ROUND_SECS if fighting and not is_my_turn() else 0)
+	var over := Clock.run_out(ch, c, fighting)
 	if back.is_empty() and over.is_empty():
+		if news:
+			_saved()  # when it began, and the time by now: kept if the app is closed
 		return
 	if back.size():
 		_conc_again()
@@ -1039,7 +1103,7 @@ func _clock_tick() -> void:
 func clock_keep() -> void:
 	if ch.is_empty():
 		return
-	var names := Clock.keep(ch)
+	var names := Clock.keep(ch, int(my_fight().get("round", 0)))
 	dismiss()
 	if names.is_empty():
 		return
@@ -1048,7 +1112,7 @@ func clock_keep() -> void:
 
 # ---- rests: a player's asks the DM for its hours; the DM's hours offer every player the rest.
 
-var _rest_asked := -1  # the DM's device: the clock when it was last asked (once for a party's rest)
+var _rest_asked := []  # the DM's device: [the clock, long] asked already (once for a party's rest)
 
 # This player rested (ui/sheet.gd).
 func rest_told(long: bool) -> void:
@@ -1058,9 +1122,9 @@ func rest_told(long: bool) -> void:
 func _rested_in(m: Dictionary) -> void:
 	var c := the_clock()
 	var long: bool = m.get("long", false) == true
-	if not is_dm() or c.get("on", false) != true or int(c.u) >= (Clock.REST if long else 3600) or _rest_asked == int(c.e):
+	if not is_dm() or c.get("on", false) != true or int(c.u) >= (Clock.REST if long else 3600) or [int(c.e), long] in _rest_asked:
 		return
-	_rest_asked = int(c.e)
+	_rest_asked = _rest_asked.filter(func(x): return x[0] == int(c.e)) + [[int(c.e), long]]
 	say("rest_ask", "%s took a %s rest. Move the game clock on by %s?" % [str(m.get("name", "A player")).left(40), "long" if long else "short", "8 hours" if long else "an hour"], 0.0, {"long": long})
 
 func rest_time(long: bool) -> void:
@@ -2485,6 +2549,8 @@ func undo_fight_end() -> void:
 # A concentration is back (an Undo): what it held on other players goes to them again.
 func _conc_again() -> void:
 	var back := str(load("res://core/play.gd").concentration(ch))
+	if back != "" and _conc_was != back and in_fight():
+		fight_op({"op": "spell_again", "spell": back})  # and its conditions on creatures (Hold Person)
 	if back != "" and str(_buff_ended.get("spell", "")) == back and _buff_ended.get("sent") is Dictionary:
 		_conc_was = back
 		for dev in _buff_ended.sent:
@@ -4236,27 +4302,38 @@ func _kept_after() -> void:
 		_fight_undo[-1]["g"] = fight.duplicate(true)
 	fight["undo_n"] = _fight_undo.size()
 
-# One turn back (Fight.unstep, or plainly with nothing kept). False when there's nothing before.
+# One turn back (Fight.unstep, or plainly with nothing kept), past the turns of those who have left the
+# fight since (a goblin killed and cleared off the map). False when there's nothing before.
 func _turn_back() -> bool:
+	var rd := int(fight.get("round", 0))
 	if _fight_undo.is_empty():
-		var rd := int(fight.get("round", 0))
 		var went: bool = Fight.back(fight, _down_ids())
 		_clock_unround((rd - int(fight.get("round", 0))) * Fight.ROUND_SECS)
 		return went
-	var step: Dictionary = _fight_undo.pop_back()
-	if step.get("g") is Dictionary:
-		Fight.unstep(fight, step.f, step.g)
-	_clock_unround(int(step.get("sec", 0)))
+	var step := {}
+	while not _fight_undo.is_empty():
+		step = _fight_undo.pop_back()
+		if step.get("g") is Dictionary:
+			Fight.unstep(fight, step.f, step.g)
+		_clock_unround(int(step.get("sec", 0)))
+		for x in step.get("x", []):
+			if str(x.get("dev", "")) != "":
+				_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": true})
+		if Fight.lands(fight):
+			break
 	fight["undo_n"] = _fight_undo.size()
-	for x in step.get("x", []):
-		if str(x.get("dev", "")) != "":
-			_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": true})
+	if not Fight.lands(fight):
+		rd = int(fight.get("round", 0))
+		Fight.land(fight, step.f, _down_ids())
+		_clock_unround((rd - int(fight.get("round", 0))) * Fight.ROUND_SECS)
 	return true
 
 # Whether the turn before this one is in the same round (one more step back, for the round's start).
 func _back_in_round() -> bool:
-	if not _fight_undo.is_empty():
-		var f: Dictionary = _fight_undo[-1].f
+	for i in range(_fight_undo.size() - 1, -1, -1):
+		var f: Dictionary = _fight_undo[i].f
+		if int(f.get("round", 0)) > 0 and Fight.entry(fight, str(f.get("cur", ""))).is_empty():
+			continue  # they've left the fight: Back goes past them
 		return int(f.get("round", 0)) == int(fight.get("round", 0)) and int(f.get("round", 0)) > 0
 	var i := Fight.index_of(fight, str(fight.get("cur", "")))
 	var down := _down_ids()
@@ -4270,14 +4347,16 @@ func fight_op(op: Dictionary, tokens: Array = []) -> void:
 
 # A player's roll, their sheet's conditions, a condition, a spell ending, the DM's Out of the fight:
 # to a waiting fight when it has them (it's swapped in while the op runs, quietly).
-const HELD_OPS := ["init", "sheet_conds", "cond", "remove", "spell_end", "mastery", "mastery_used"]
+const HELD_OPS := ["init", "sheet_conds", "cond", "remove", "spell_end", "spell_again", "mastery", "mastery_used"]
+const SPELL_OPS := ["spell_end", "spell_again"]  # every fight's
 var _held_quiet := false
+var _spell_off := {}  # what a player's spell held when it ended, for "spell_again": "device|spell|fight" → [{id, n, left, by}]
 
 func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 	var o := str(op.get("op", ""))
 	if o in HELD_OPS and not held.is_empty() and in_fight():
-		var ks: Array = range(held.size()) if o == "spell_end" else [_held_index(op, from)]
-		if o == "spell_end":
+		var ks: Array = range(held.size()) if o in SPELL_OPS else [_held_index(op, from)]
+		if o in SPELL_OPS:
 			_held_quiet = true
 			_fight_apply_one(from, op, tokens)  # the running fight's too
 			_held_quiet = false
@@ -4298,7 +4377,7 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if not hf.is_empty() and not Fight.has_players(hf):
 				held.erase(hf)
 				_close_fight(hf, "Nobody's left in %s: it's over." % Fight.label(hf))
-			if JSON.stringify(held) != was_held or o == "spell_end":
+			if JSON.stringify(held) != was_held or o in SPELL_OPS:
 				_fight_send()
 			return
 	_fight_apply_one(from, op, tokens)
@@ -4625,17 +4704,43 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if not in_fight():
 				return
 			var sp_n := str(op.get("spell", ""))
+			var off := []
+			_spell_off["%s|%s|%s" % [from, sp_n, str(fight.get("id", ""))]] = off
 			for x in fight.get("list", []):
 				var bs = x.get("by_spell")
 				if not (bs is Dictionary):
 					continue
 				for cn in (bs as Dictionary).keys():
 					if str(bs[cn].get("dev", "")) == from and str(bs[cn].get("spell", "")) == sp_n:
+						var had: Dictionary = Fight._cond_of(x, str(cn))
+						if not had.is_empty():
+							off.append({"id": str(x.id), "n": str(cn), "left": int(had.get("left", -1)), "by": (bs[cn] as Dictionary).duplicate()})
 						Fight.set_cond(fight, str(x.id), str(cn), false)
 						bs.erase(cn)
 						if str(x.get("dev", "")) != "":
 							_route(str(x.dev), {"t": "fight_cond", "n": str(cn), "on": false})
 						_fight_log("%s: %s off (%s ended)." % [str(x.get("name", "?")), str(cn), sp_n])
+		"spell_again":
+			# That concentration goes on after all (Keep it, the DM's ‹ Back): what it held is held again.
+			if not in_fight():
+				return
+			var sp_a := str(op.get("spell", ""))
+			var key_a := "%s|%s|%s" % [from, sp_a, str(fight.get("id", ""))]
+			var held_a: Array = _spell_off.get(key_a, [])
+			_spell_off.erase(key_a)
+			if held_a.is_empty():
+				return
+			for h in held_a:
+				var x: Dictionary = Fight.entry(fight, str(h.id))
+				if x.is_empty() or not Fight._cond_of(x, str(h.n)).is_empty():
+					continue  # gone, or it has it from something else by now
+				Fight.set_cond(fight, str(h.id), str(h.n), true, int(h.left))
+				if not (x.get("by_spell") is Dictionary):
+					x["by_spell"] = {}
+				x.by_spell[str(h.n)] = h.by
+				if str(x.get("dev", "")) != "":
+					_route(str(x.dev), {"t": "fight_cond", "n": str(h.n), "on": true})
+				_fight_log("%s: %s on again (%s goes on)." % [str(x.get("name", "?")), str(h.n), sp_a])
 		"order":
 			if not dm_ok:
 				return
@@ -4719,7 +4824,10 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 		"remove":
 			if not dm_ok:
 				return
+			var rd_was := int(fight.get("round", 0))
 			Fight.remove(fight, id, true, _down_ids())
+			if not _held_quiet:
+				_clock_alone(str(fight.get("id", "")), rd_was)
 		"join":
 			# The DM brings a token into the fight (the hold menu's Into the fight: someone outside its
 			# room, or one taken out): a monster rolls at once, a player is asked.
@@ -4885,6 +4993,7 @@ func _fight_send() -> void:
 		return  # a waiting fight's op: sent once it's back in its place
 	if not in_fight():
 		held = []  # no fight runs: none waits
+		_spell_off = {}
 	_free_fight_check()
 	if role == "host":
 		for pid in peers:
@@ -4952,6 +5061,8 @@ func _fight_follow() -> void:
 	var rooms: Array = Walls.rooms_of(host_rec())
 	var toks := _tokens_for_guests(host_rec())
 	var cur_was := str(fight.get("cur", ""))
+	var id_was := str(fight.get("id", ""))
+	var rd_was := int(fight.get("round", 0))
 	var fights: Array = [fight] + held
 	var any := false
 	var lefts := []  # [the fight, the entry]
@@ -5002,6 +5113,7 @@ func _fight_follow() -> void:
 			cur.erase("reacted")
 			_fight_log("%s's turn." % str(cur.get("name", "?")))
 			_turn_start(cur)
+		_clock_alone(id_was, rd_was)
 	if split:
 		_saved()
 		_send_tokens()  # its own follow finds nothing new
@@ -5980,8 +6092,8 @@ func _check_me() -> void:
 	_died_watch(my_down())
 	var me := _me_now()
 	_aura_check()
-	if me == _sent_me:
-		return
+	if me == _sent_me or (role == "guest" and not status.begins_with("At ")):
+		return  # (not let in yet, or getting back in: told once there)
 	var pic_changed: bool = me.get("pic_at") != _sent_me.get("pic_at")
 	_sent_me = me
 	if role == "guest" and _tcp != null and status.begins_with("At "):
@@ -8103,6 +8215,7 @@ func _process(_d: float) -> void:
 			if not _join_at.get("sent", false):
 				_join_at.sent = true
 				_sent_me = _me_now()
+				_sent_me.erase("de")  # not in the hello (nor the aura): told once let in (_check_me)
 				_queue(_out, {"t": "hello", "v": VERSION, "device": my_id(), "name": device_name(), "char": char_name(ch), "frame": my_frame(ch), "pic": my_pic(ch), "dm": is_dm_profile(ch), "ds": _sent_me.get("ds", ""),
 					"dv": 0 if is_dm_profile(ch) else load("res://ui/fx/map_shade.gd").darkvision(ch)})
 			var holder := {"buf": _buf}

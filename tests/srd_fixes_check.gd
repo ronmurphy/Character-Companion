@@ -1146,7 +1146,8 @@ func _run() -> void:
 	ok("(2) Bless cast 20 s before the fight: taken into it at round 1", blr.size() == 1 and str(blr[0].fight) == "f7" and int(blr[0].round) == 1, blr)
 	blr[0]["at"] = int(blr[0].at) - 120  # two real minutes later, round 4
 	ok("…two real minutes later, round 4: still on", IP.prune(bl, "f7", 4).is_empty() and IP.records(bl).size() == 1, IP.records(bl))
-	ok("…round 11: gone", IP.prune(bl, "f7", 11) == ["Bless"], IP.records(bl))
+	ok("…round 11, before your turn: still on", IP.prune(bl, "f7", 11).is_empty() and IP.records(bl).size() == 1, IP.records(bl))
+	ok("…round 12, your turn missed (the phone was away): gone", IP.prune(bl, "f7", 12) == ["Bless"], IP.records(bl))
 	var bl2 := _pc("2014", "Fighter", 3)
 	IP.add_spell(bl2, {"name": "Bless", "level": 1, "from": "cleric", "conc": "Bless", "rounds": 10, "fight": "", "at": int(Time.get_unix_time_from_system()) - 900})
 	ok("…cast 15 minutes before: gone when the fight is seen", IP.prune(bl2, "f7", 1) == ["Bless"], IP.records(bl2))
