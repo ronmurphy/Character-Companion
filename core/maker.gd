@@ -156,9 +156,9 @@ static func fill(choices: Dictionary) -> Dictionary:
 # The skills the background and the species give by themselves.
 static func fixed_skills(c: Dictionary) -> Array:
 	var out: Array = background_of(c).get("skills", []).duplicate()
-	for m in species_of(c).get("mods", []):
-		if m.type == "proficiency" and Rules.SKILLS.any(func(s): return s[0] == m.subType) and not m.subType in out:
-			out.append(m.subType)
+	for x in _species_trains(c):
+		if Rules.SKILLS.any(func(s): return s[0] == x) and not x in out:
+			out.append(x)
 	return out
 
 static func _pick_skills(from: Array, n: int, want: Array, best: Array, had: Array) -> Array:
@@ -188,9 +188,10 @@ static func tool_asks(c: Dictionary) -> Array:
 	var out := []
 	var bg := background_of(c)
 	for x in ([bg.tool] if bg.has("tool") else []) + U.ag(bg, "tools"):
-		if KINDS.has(x):
+		var from := of_kind(str(x))
+		if from.size():
 			var n := out.size()
-			out.append({"key": "background" + (str(n + 1) if n else ""), "of": str(bg.name), "n": 1, "from": KINDS[x], "best": KINDS[x], "kind": x})
+			out.append({"key": "background" + (str(n + 1) if n else ""), "of": str(bg.name), "n": 1, "from": from, "best": from, "kind": str(x)})
 	var pick := U.dg(species_of(c), "pick")
 	if pick.has("tool"):
 		out.append({"key": "species", "of": str(species_of(c).name), "n": 1, "from": pick.tool, "best": pick.tool, "kind": ""})
@@ -199,6 +200,25 @@ static func tool_asks(c: Dictionary) -> Array:
 		out.append({"key": "class", "of": cn, "n": 3 if cn == "Bard" else 1, "from": Multi.INSTRUMENTS if cn == "Bard" else ARTISAN + Multi.INSTRUMENTS, "best": classes(c.year)[cn].tools, "kind": ""})
 	return out
 
+# A book's "one kind of": the tools of that kind ("artisans-tools-or-musical-instrument": of either). [] for
+# a tool by its name.
+static func of_kind(slug: String) -> Array:
+	var out := []
+	for k in slug.split("-or-"):
+		if not KINDS.has(k):
+			return []
+		out += KINDS[k]
+	return out
+
+# What a species trains by itself: its own, and a book's by its traits (at level 1).
+static func _species_trains(c: Dictionary) -> Array:
+	var sp := species_of(c)
+	var mods: Array = sp.get("mods", []).duplicate()
+	for p in sp.get("parts", []):
+		if int(p.get("level", 1)) <= 1:
+			mods += U.ag(p, "mods")
+	return mods.filter(func(m): return m.type == "proficiency").map(func(m): return m.subType)
+
 # The tools that come by themselves, for each of the three.
 static func _fixed_tools(c: Dictionary, of: String) -> Array:
 	match of:
@@ -206,8 +226,8 @@ static func _fixed_tools(c: Dictionary, of: String) -> Array:
 			return [] if c["class"] in ["Bard", "Monk"] else classes(c.year)[c["class"]].tools
 		"background":
 			var bg := background_of(c)
-			return (([bg.tool] if bg.has("tool") else []) + U.ag(bg, "tools")).filter(func(x): return not KINDS.has(x))
-	return species_of(c).get("mods", []).filter(func(m): return m.type == "proficiency" and m.subType in tools()).map(func(m): return m.subType)
+			return (([bg.tool] if bg.has("tool") else []) + U.ag(bg, "tools")).filter(func(x): return of_kind(str(x)).is_empty())
+	return _species_trains(c).filter(func(x): return x in tools())
 
 # c.tools {key: [ids]}: the player's where the rules allow them, the rest picked. None twice ("If a character
 # would gain the same proficiency from two different sources, he or she can choose a different proficiency of
@@ -234,14 +254,16 @@ static func tools_of(c: Dictionary) -> Array:
 # ("Artisan's Tools or Musical Instrument chosen for the tool proficiency above"), a soldier's dice.
 static func _with_tools(c: Dictionary, things: Array, of: String) -> Array:
 	var out := things.duplicate()
+	var done := []  # two of one kind: two things in the pack
 	for a in tool_asks(c):
 		if not str(a.key).begins_with(of) or U.ag(c.tools, a.key).is_empty():
 			continue
 		var mine: String = str(c.carries) if of == "class" and c.has("carries") else str(c.tools[a.key][0])
 		for i in out.size():
 			var id := U.slug(str(out[i]).replace("'", "").replace("’", ""))
-			if out[i] is String and (id in a.from or (a.kind != "" and id.contains(a.kind))):
+			if out[i] is String and not i in done and (id in a.from or (a.kind != "" and Array(str(a.kind).split("-or-")).any(func(k): return id.contains(k)))):
 				out[i] = Rules.tool_name(mine)
+				done.append(i)
 				break
 	return out
 
@@ -1444,7 +1466,8 @@ static func _species_marks(ch: Dictionary) -> Array:
 	if c.year != "2024" and U.dg(species_of(c), "pick").has("feat"):  # a book's species that gives one
 		feat = str(c.get("feat", ""))
 		out.append("Feat (level 1)")
-	if feat != "" and str(background_of(c).get("feat", "")) != feat:
+	# Skilled's own go by the species' name; "Skilled" is what a level's go by, and those stay.
+	if feat != "" and str(background_of(c).get("feat", "")) != feat and not (c.year == "2024" and feat == "Skilled"):
 		out.append(feat)
 	return out
 
@@ -1475,11 +1498,15 @@ static func change_species(ch: Dictionary, to: Dictionary) -> void:
 		if k != "up" or c.year != "2024":  # 2024's scores come from the background
 			c.erase(k)
 	c["languages"] = U.ag(was, "languages").filter(func(l): return not l in old_tongues)
-	if str(background_of(was).get("feat", "")) == "Skilled":  # a book's: its three stay
-		c["free_skills"] = U.ag(was, "free_skills").slice(-3)
 	c.merge(to, true)
 	if to.has("own_species"):
 		c["species"] = str(to.own_species.name)
+	if c.year == "2024" and str(background_of(was).get("feat", "")) == "Skilled":  # a book's: its three stay
+		var n := int(U.dg(species_of(was), "pick").get("skill", 0))
+		var three: Array = U.ag(was, "free_skills").slice(n, n + 3)
+		var its := U.dg(species_of(c), "pick")  # the new species' own skill is one beside them
+		c["free_skills"] = _pick_skills(U.ag(its, "skill_from") if its.has("skill_from") else GOOD_SKILLS, int(its.get("skill", 0)), U.ag(to, "free_skills"),
+			classes(c.year)[c["class"]].skills.best, three + fixed_skills(c) + U.ag(was, "skills")) + three
 	c = fill(c)
 	c["skills"] = was.get("skills", [])  # the class's stay as they were picked
 	for k in U.dg(was, "tools"):

@@ -127,7 +127,7 @@ Leave out of "traits" what the fields above say already (ability scores, age, si
  "year": "2024" if it's written for the 2024 rules (it raises ability scores and gives a feat), else "2014",
  "homebrew": true only if the page says it's homebrew or not official,
  "skills": [its two skill proficiencies; when the player chooses, the first two],
- "tools": [its tool proficiencies; when the player chooses one of a kind, the kind: "Artisan's Tools", "Musical Instrument" or "Gaming Set"],
+ "tools": [its tool proficiencies; when the player chooses one of a kind, the kind: "Artisan's Tools", "Musical Instrument" or "Gaming Set"; of two kinds, both in one entry: "Artisan's Tools or Musical Instrument"],
  "languages": how many languages of the player's choice,
  "items": [its equipment, each thing's name; [name, how many] for more than one], "gold": its gold pieces,
  "abilities": [2024: the three ability scores it can raise], "feat": 2024: its feat's name,
@@ -354,16 +354,15 @@ static func trait_of(raw: Dictionary) -> Dictionary:
 static func _s(x, n: int) -> String:
 	return str(x).strip_edges().substr(0, n) if x is String or x is StringName else ""
 
-static func _slug(x) -> String:  # "Tinker's Tools" → tinkers-tools, as the data has it
-	return U.slug(_s(x, 40).replace("'", "").replace("’", ""))
+static func _slug(x, n := 40) -> String:  # "Tinker's Tools" → tinkers-tools, as the data has it
+	return U.slug(_s(x, n).replace("'", "").replace("’", ""))
 
-# A tool, or "one type of gaming set" as the kind it is (core/maker.gd KINDS): the player picks which.
+# A tool, or "one type of gaming set" as the kind it is (core/maker.gd of_kind; "artisan's tools or one musical
+# instrument": both, with -or- between): the player picks which.
 static func tool_slug(x) -> String:
-	var s := _slug(x)
-	for k in ["artisans-tools", "musical-instrument", "gaming-set"]:
-		if s.contains(k):
-			return k
-	return s
+	var s := _slug(x, 90)
+	var kinds: Array = Maker.KINDS.keys().filter(func(k): return s.contains(k))
+	return "-or-".join(kinds) if kinds.size() else s
 
 static func _ab(x) -> String:
 	var a := str(x).strip_edges().to_lower()

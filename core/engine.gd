@@ -998,6 +998,8 @@ static func _list(x: Ctx, type: String) -> Array:
 static func tool_name(slug: String) -> String:
 	if slug == "three-dragon-ante-set":
 		return "Three-Dragon Ante Set"
+	if slug.contains("-or-"):  # a book's "artisan's tools or a musical instrument"
+		return " or ".join(Array(slug.split("-or-")).map(func(x): return tool_name(x)))
 	var n := U.title(slug)
 	for end in [" Tools", " Supplies", " Utensils", " Kit"]:
 		if n.ends_with("s" + end) and not n.contains("'"):

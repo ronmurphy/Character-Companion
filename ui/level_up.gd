@@ -474,7 +474,7 @@ func _open_plan() -> void:
 
 # core/maker.gd asks, for a character made here or a class taken here. D&D Beyond's come with a Refresh.
 func _asks(p: Dictionary) -> Array:
-	var gained := {"mods": [{"type": "proficiency", "subType": str(st.skill)}] if p.joins and str(st.skill) != "" else [], "picks": st.picks}
+	var gained := {"mods": Multi.trained(p.gains, str(st.skill), str(st.tool)) if p.joins else [], "picks": st.picks}
 	var of_feat := Maker.feat_asks(_who(), str(st.pick) if str(p.asi) != "" else "", gained)  # Skilled's three skills
 	if not (ch.get("made") is Dictionary or p.joins or U.ag(ch, "classes")[int(st.ci)].get("joined", false)):
 		return of_feat

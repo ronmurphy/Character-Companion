@@ -350,7 +350,7 @@ static func walk(b: Dictionary, cache := [], upto := 20, who := {}) -> Array:
 				for k in [["skill", "skills", "A skill from the %s" % cn], ["tool", "tools", "An instrument"]]:
 					if p.gains[k[1]].size():
 						row.asks.append({"key": k[0], "title": k[2], "n": 1, "from": p.gains[k[1]].map(func(x): return {"id": x, "name": U.title(x), "text": ""}), "pick": [p.gains[k[0]]]})
-				gained.mods.append({"type": "proficiency", "subType": str(step.get("skill", p.gains.skill))})
+				gained.mods = Multi.trained(p.gains, str(step.get("skill", p.gains.skill)), str(step.get("tool", p.gains.tool)))
 			row.asks += Maker.asks(now, ci if ci >= 0 else ch.classes.size(), int(p.to), str(step.sub), gained)
 			row.asks += Maker.feat_asks(now, str(step.get("feat", "")), gained)
 			Maker.level(ch, step, false)

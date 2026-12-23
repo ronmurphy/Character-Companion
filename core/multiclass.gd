@@ -120,6 +120,11 @@ static func gains(ch: Dictionary, cname: String) -> Dictionary:
 		out.tool = str(out.tools[0]) if out.tools.size() else ""
 	return out
 
+# The same as the sheet's proficiencies, with the skill and the tool picked: what the new class's own choices
+# go by (core/maker.gd asks: a rogue's Expertise with the thieves' tools just learned).
+static func trained(g: Dictionary, skill: String, tool: String) -> Array:
+	return (g.get("prof", []) + [skill, tool]).filter(func(x): return str(x) != "").map(func(x): return {"type": "proficiency", "subType": str(x)})
+
 # ---------- on the character, at level 0 ----------
 
 static func entry(ch: Dictionary, cname: String) -> Dictionary:

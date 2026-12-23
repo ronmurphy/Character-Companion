@@ -119,6 +119,12 @@ func _skilled() -> void:
 	LevelUp.undo(ch, 0)
 	ok("…taken back", JSON.stringify(ch.modifiers) == was, _tools(ch))
 	var w := _make("2024", "Warlock", {"species": "Orc", "background": "Acolyte"})
+	# The level's three stay when a human who had Skilled too becomes an orc.
+	var hu := _make("2024", "Fighter", {"species": "Human", "background": "Criminal", "feat": "Skilled", "free_skills": ["arcana", "lute", "medicine", "drum"], "level": 3})
+	LevelUp.apply(hu, 0, {"die": 6, "how": "avg", "feat": {"name": "Skilled", "text": ""}, "why": "Skilled", "picks": {"feat_skills": ["smiths-tools", "nature", "viol"]}})
+	Maker.change_species(hu, {"species": "Orc"})
+	var hs: Array = Rules.compute(hu).skills.filter(func(k): return k.prof >= 1).map(func(k): return k.id)
+	ok("a level's Skilled stays when the human's goes", "Smith's Tools" in _tools(hu) and "Viol" in _tools(hu) and "nature" in hs and not "Lute" in _tools(hu) and not "Drum" in _tools(hu) and not "medicine" in hs, [_tools(hu), hs])
 	Maker.level(w, {"class": "Warlock", "picks": {"invocations": ["Lessons of the First Ones"], "lessons": ["Skilled"], "lesson_skills": ["stealth", "herbalism-kit", "drum"]}}, false)
 	ok("a warlock's Lessons: Skilled's tools too", "Herbalism Kit" in _tools(w) and "Drum" in _tools(w), _tools(w))
 	# A build's page names them in plain words.
@@ -142,6 +148,11 @@ func _expertise() -> void:
 	ok("…with the skill beside it: the better of the two", int(Checks.player_bonus(ch, hand).bonus) == int(Checks.player_bonus(ch, lock).bonus), Checks.player_bonus(ch, hand))
 	ok("…offered at 6 when it's not doubled yet, not when it is", Maker.asks(_make("2014", "Rogue", {"level": 5, "picks": {"expertise": ["stealth", "perception"]}}), 0, 6)[0].from.any(func(e): return e.id == "thieves-tools")
 		and not Maker.asks(_make("2014", "Rogue", {"level": 5, "picks": {"expertise": ["stealth", "thieves-tools"]}}), 0, 6)[0].from.any(func(e): return e.id == "thieves-tools"))
+	# A rogue as the second class: the tools it has just learned count (the fourth review, 2026-12-23).
+	var two: Dictionary = Build.clean({"year": "2014", "species": "Human", "levels": ["Fighter", {"class": "Rogue", "picks": {"expertise": ["Athletics", "Thieves' Tools"]}}]}).build
+	var walk: Array = Build.walk(two)
+	var second := Maker.make(Build.choices(two, {"name": "X", "id": "x", "level": 2}))
+	ok("…a rogue's as a second class, by a plan", two.levels[1].picks.expertise == ["athletics", "thieves-tools"] and not "expertise" in walk[1].open and Rules.compute(second).toolExpertise == ["Thieves' Tools"], [two.levels[1], walk[1].open, Rules.compute(second).get("toolExpertise")])
 	var b: Dictionary = Build.clean({"year": "2014", "species": "Human", "levels": [{"class": "Rogue", "picks": {"expertise": ["Stealth", "Thieves' Tools"]}}]}).build
 	ok("…a build's page may name it", b.levels[0].picks.expertise == ["stealth", "thieves-tools"], b.levels[0])
 	var t := Tools.sheet_text(ch)
@@ -157,6 +168,30 @@ func _book() -> void:
 	var mine := _make("2024", "Bard", {"species": "Orc", "own_background": bg, "background": "Lamp Keeper", "free_skills": ["smiths-tools", "nature", "arcana"]})
 	Maker.change_species(mine, {"species": "Dwarf"})
 	ok("…that stay with another species", mine.made.free_skills == ["smiths-tools", "nature", "arcana"] and "Smith's Tools" in _tools(mine), mine.made.free_skills)
+	# …one with a skill of its own to pick, too, and back.
+	var elf := _make("2024", "Fighter", {"species": "Orc", "own_background": bg, "background": "Lamp Keeper", "skills": ["athletics", "acrobatics"], "free_skills": ["perception", "insight", "smiths-tools"]})
+	Maker.change_species(elf, {"species": "Elf"})
+	ok("…an elf's Keen Senses is one beside them", elf.made.free_skills.size() == 4 and elf.made.free_skills.slice(1) == ["perception", "insight", "smiths-tools"] and elf.made.free_skills[0] == "survival", [elf.made.free_skills, elf.made.skills])
+	Maker.change_species(elf, {"species": "Orc"})
+	ok("…and back", elf.made.free_skills == ["perception", "insight", "smiths-tools"], elf.made.free_skills)
+	Maker.change_species(elf, {"species": "Human"})
+	ok("…a human's own Skilled comes after", elf.made.free_skills.size() == 1 + 3 * Maker.skilled(elf.made) and elf.made.free_skills.slice(1, 4) == ["perception", "insight", "smiths-tools"], elf.made.free_skills)
+	Maker.change_species(elf, {"species": "Orc"})
+	ok("…and goes with the human", elf.made.free_skills == ["perception", "insight", "smiths-tools"], elf.made.free_skills)
+	# Two of one kind, and one of either kind.
+	var more := bg.merged({"tools": ["artisans-tools", "artisans-tools"], "items": ["Artisan's Tools", "Artisan's Tools"], "feat": "Alert"}, true)
+	ch = _make("2024", "Fighter", {"species": "Orc", "own_background": more, "background": "Lamp Keeper", "tools": {"background": ["masons-tools"], "background2": ["smiths-tools"]}})
+	ok("two kinds of artisan's tools: both in the pack", _has(ch, "Mason's Tools") and _has(ch, "Smith's Tools") and not _has(ch, "Artisan's Tools"), ch["items"].map(func(i): return i.name))
+	var either := BP.tool_slug("One type of artisan’s tools or one musical instrument")
+	ok("\"artisan's tools or one musical instrument\": either", either == "artisans-tools-or-musical-instrument" and BP.tool_slug(Rules.tool_name(either)) == either and Rules.tool_name(either) == "Artisan's Tools or Musical Instrument" and Maker.of_kind(either).size() == 27, [either, Rules.tool_name(either)])
+	ch = _make("2024", "Fighter", {"species": "Orc", "own_background": more.merged({"tools": [either], "items": ["Musical Instrument"]}, true), "background": "Lamp Keeper", "tools": {"background": ["viol"]}})
+	ok("…a viol, in the pack too", "Viol" in _tools(ch) and _has(ch, "Viol") and not _has(ch, "Musical Instrument"), [_tools(ch), ch["items"].map(func(i): return i.name)])
+	# A book's species whose trait trains a tool and a skill: another for the monk's, and not the same skill twice.
+	var kin := {"name": "Lampkin", "size": "Medium", "speed": 30, "up": {"dex": 2}, "languages": ["common"], "spells": [], "traits": [], "mods": [], "book": true, "year": "2014",
+		"parts": [{"name": "Wick Craft", "mods": [{"type": "proficiency", "subType": "smiths-tools"}, {"type": "proficiency", "subType": "history"}], "resources": []}]}
+	var f := Maker.fill({"year": "2014", "class": "Monk", "own_species": kin, "species": "Lampkin", "background": "Acolyte", "skills": ["history", "stealth"], "tools": {"class": ["smiths-tools"]}})
+	ok("a trait's tool isn't picked again", f.tools["class"] != ["smiths-tools"] and f.tools["class"].size() == 1 and "smiths-tools" in Maker.tools_of(f), f.tools)
+	ok("…nor its skill", "history" in Maker.fixed_skills(f) and not "history" in f.skills and f.skills.size() == 2, f.skills)
 
 # ---------- the windows ----------
 
@@ -297,6 +332,20 @@ func _sheet_and_level() -> void:
 	await _wait()
 	ok("the sheet's Skills tab: Training, with tools and languages", ["Training", "Tools · +2 to the check", "Languages", "Common"].all(func(x): return texts(page).contains(x)) and texts(page).contains("Smith's Tools"), texts(page).right(400))
 	page.queue_free()
+	sh.queue_free()
+	await _wait()
+	# By hand, a 2014 rogue as the second class: Expertise has the thieves' tools it brings.
+	ch = _make("2014", "Fighter", {"species": "Human", "name": "Flo"})
+	ch.identity["levelling"] = "milestone"
+	sh = load("res://ui/sheet.gd").new().setup(ch)
+	root.add_child(sh)
+	await _wait(4)
+	load("res://ui/level_up.gd").open_level(sh, 0)
+	await _wait()
+	win = root.find_child("LevelUpWindow", true, false)
+	await _press(win.find_child("OtherClass", true, false), "Another class")
+	await _press(win.find_child("Join_Rogue", true, false), "Rogue")
+	ok("a rogue as a second class: thieves' tools to double", win.find_child("Pick_thieves-tools", true, false) != null, texts(win))
 	sh.queue_free()
 	await _wait()
 
