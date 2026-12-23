@@ -10,6 +10,7 @@ const RESET := {1: "short", 2: "long", 3: "dawn", 4: "other"}
 const ACTIVATION := {1: "action", 2: "no action", 3: "bonus action", 4: "reaction", 5: "special", 6: "minute", 7: "hour", 8: "special"}
 const ARMOR := {1: "light", 2: "medium", 3: "heavy", 4: "shield"}
 const SIZE := {2: "Tiny", 3: "Small", 4: "Medium", 5: "Large", 6: "Huge", 7: "Gargantuan"}
+const DEDICATED := 48  # characterValues' type for the "Dedicated Weapon" tick on a weapon
 const ALIGN := {1: "Lawful Good", 2: "Neutral Good", 3: "Chaotic Good", 4: "Lawful Neutral", 5: "Neutral", 6: "Chaotic Neutral", 7: "Lawful Evil", 8: "Neutral Evil", 9: "Chaotic Evil"}
 const COMPONENTS := {1: "V", 2: "S", 3: "M"}
 const CONDITIONS := {1: "Blinded", 2: "Charmed", 3: "Deafened", 4: "Exhaustion", 5: "Frightened", 6: "Grappled", 7: "Incapacitated", 8: "Invisible", 9: "Paralyzed", 10: "Petrified", 11: "Poisoned", 12: "Prone", 13: "Restrained", 14: "Stunned", 15: "Unconscious"}
@@ -218,6 +219,15 @@ static func convert(obj) -> Dictionary:
 				"source": names.get(_i(a.get("componentId")), src_name.get(k, k)), "description": U.orv(a.get("description"), U.orv(a.get("snippet"), "")),
 				"activation": ACTIVATION.get(_i(U.dg(a, "activation").get("activationType")), "")})
 
+	# The weapons ticked "Dedicated Weapon" on D&D Beyond (a monk's; a tick is kept apart from its item).
+	var dedicated := {}
+	var other_values := 0
+	for cv in U.ag(d, "characterValues"):
+		if cv is Dictionary and _i(cv.get("typeId")) == DEDICATED:
+			dedicated[_id(cv.get("valueId"))] = str(cv.get("value")).to_lower() in ["true", "1"]
+		else:
+			other_values += 1
+
 	# Items
 	var items := []
 	for i in U.ag(d, "inventory"):
@@ -252,6 +262,8 @@ static func convert(obj) -> Dictionary:
 				"baseType": U.orv(df.get("type"), null), "damage": dmg, "damageType": U.orv(df.get("damageType"), ""), "properties": props,
 				"range": U.orv(df.get("range"), null), "longRange": U.orv(df.get("longRange"), null),
 				"versatile": vers.notes if vers != null and U.truthy(vers.get("notes")) else null}
+			if dedicated.get(str(it.id), false):
+				it.weapon["dedicated"] = true
 		if U.truthy(df.get("armorTypeId")):
 			it["armor"] = {"type": ARMOR.get(_i(df.armorTypeId), "light"), "ac": U.orv(df.get("armorClass"), 0), "strength": U.orv(df.get("strengthRequirement"), 0),
 				"stealthDisadvantage": _i(df.get("stealthCheck")) == 2}
@@ -275,12 +287,20 @@ static func convert(obj) -> Dictionary:
 			if _i(s.get("sourceId")) in SOURCES_2024:
 				rules = "2024"
 
-	if U.ag(d, "characterValues").size() > 0:
+	if other_values > 0:
 		warnings.append("D&D Beyond custom overrides (characterValues) were not imported; check AC/HP against your sheet.")
 	if U.ag(d, "customActions").size() > 0:
 		warnings.append("Custom actions were not imported.")
 	if U.ag(d, "creatures").size() > 0:
 		warnings.append("Companions/creatures were not imported.")
+
+	# Optional class features added to the class (Tasha's): the file gives only their numbers, so for a monk
+	# one may be Dedicated Weapon (core/engine.gd arts_block).
+	var named := {}
+	for c in U.ag(d, "classes"):
+		for f in U.ag(c, "classFeatures"):
+			named[_i(U.dg(f, "definition").get("id"))] = true
+	var unnamed := U.ag(d, "optionalClassFeatures").filter(func(o): return o is Dictionary and o.get("affectedClassFeatureId") == null and not named.has(_i(o.get("classFeatureId")))).size()
 
 	var notes := U.dg(d, "notes")
 	var traits := U.dg(d, "traits")
@@ -290,7 +310,7 @@ static func convert(obj) -> Dictionary:
 	return {
 		"format": "dndv-character", "version": 1,
 		"id": "ddb-" + _id(d.get("id")),
-		"meta": {"source": "dndbeyond", "sourceId": _i(d.get("id")), "importedAt": Time.get_datetime_string_from_system(true) + "Z", "rules": rules, "warnings": warnings},
+		"meta": {"source": "dndbeyond", "sourceId": _i(d.get("id")), "importedAt": Time.get_datetime_string_from_system(true) + "Z", "rules": rules, "warnings": warnings, "unnamedFeatures": unnamed},
 		"identity": {
 			"name": d.get("name"), "player": U.orv(d.get("username"), null), "species": U.orv(race.get("fullName"), null), "background": bg_name,
 			"alignment": ALIGN.get(_i(d.get("alignmentId"))), "size": SIZE.get(_i(race.get("sizeId"))), "xp": U.orv(d.get("currentXp"), 0),

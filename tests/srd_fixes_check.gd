@@ -1584,8 +1584,46 @@ func _arts_in_hand() -> void:
 		ok("arts: %s …the export doesn't say which: a weapon never turns it off" % y, got[3] == "" and got[1] == "1%s+3" % die, got)
 		got = ken.call(["Shield"], [])
 		ok("arts: %s …a shield still does" % y, got[3].contains("Shield") and got[1] == "2", got)
+		# Tasha's Dedicated Weapon, the same way (the user, 2026-12-23): the one ticked is a monk weapon; with
+		# none ticked, or an optional feature the file gives by number only, no weapon turns it off.
+		var ded := func(items: Array, tick: String, how: String) -> Array:
+			var m: Dictionary = monk.call(items)
+			if how == "named":
+				m.features.append({"name": "Dedicated Weapon"})
+			else:
+				m["meta"]["unnamedFeatures"] = 1
+			for it in m["items"]:
+				if it.name == tick:
+					it.weapon["dedicated"] = true
+			return arts.call(m)
+		for how in ["named", "by number"]:
+			got = ded.call(["Longsword"], "Longsword", how)
+			ok("arts: %s Dedicated Weapon (%s), the longsword ticked: on, by DEX" % [y, how], got == [6, "1%s+3" % die, 6, "", true, "Martial Arts " + die], got)
+			got = ded.call(["Longsword", "Battleaxe"], "Longsword", how)
+			ok("arts: %s …a battleaxe beside it: off" % y, got[3] == "Only with monk weapons: your Battleaxe is equipped" and got[1] == "2", got)
+			got = ded.call(["Longsword"], "", how)
+			ok("arts: %s …none ticked: a weapon never turns it off" % y, got[3] == "" and got[1] == "1%s+3" % die, got)
+			got = ded.call(["Shield"], "", how)
+			ok("arts: %s …a shield still does" % y, got[3].contains("Shield"), got)
 		for n in ["hand-crossbow", "crossbow-hand"]:
 			ok("arts: %s a kensei's %s is a monk weapon" % [y, n], Rules.monk_weapon({"attack": "ranged", "category": "martial", "baseType": "Crossbow, Hand", "properties": ["Light"]}, y == "2024", {"modifiers": [{"type": "kensei", "subType": n}]}))
+	# D&D Beyond's file: the tick is type 48 on the item's number; the optional features are numbers.
+	var raw := func(ticks: Array, opt: Array) -> Dictionary:
+		var sword := func(id: int, n: String) -> Dictionary: return {"id": id, "equipped": true, "quantity": 1, "definition": {"id": id + 1000, "name": n, "type": n, "filterType": "Weapon", "categoryId": 2, "attackType": 1, "damage": {"diceString": "1d8"}, "damageType": "Slashing", "properties": [{"name": "Versatile", "notes": "1d10"}]}}
+		return load("res://core/import_ddb.gd").convert({"id": 7, "name": "M", "baseHitPoints": 30, "stats": range(1, 7).map(func(k): return {"id": k, "value": [12, 17, 14, 10, 14, 10][k - 1]}),
+			"modifiers": {"class": [{"id": "1", "type": "proficiency", "subType": "simple-weapons"}]}, "classes": [{"level": 5, "definition": {"name": "Monk", "hitDice": 8}, "classFeatures": [{"definition": {"id": 11, "name": "Martial Arts", "description": "x"}}]}],
+			"inventory": [sword.call(501, "Longsword"), sword.call(502, "Battleaxe")], "characterValues": ticks, "optionalClassFeatures": opt})
+	var tick := {"typeId": 48, "value": true, "valueId": "501", "valueTypeId": "1"}
+	var add := {"classFeatureId": 99, "affectedClassFeatureId": null}
+	var im: Dictionary = raw.call([tick], [add])
+	ok("import: the Dedicated Weapon tick goes on its weapon only", im["items"].map(func(i): return i.weapon.get("dedicated", false)) == [true, false], im["items"])
+	ok("import: …and isn't a value left out", not im.meta.warnings.any(func(w): return str(w).contains("characterValues")), im.meta.warnings)
+	ok("import: …unticked again, or another tick: neither", raw.call([tick.merged({"value": false}, true), tick.merged({"typeId": 20}, true)], [])["items"].all(func(i): return not i.weapon.get("dedicated", false)))
+	ok("import: other values are still told", raw.call([{"typeId": 8, "value": "Fang", "valueId": "501"}], []).meta.warnings.any(func(w): return str(w).contains("characterValues")))
+	ok("import: the battleaxe turns it off, not the longsword", Rules.arts_block(im) == {"name": "Battleaxe", "weapon": true}, Rules.arts_block(im))
+	ok("import: an optional feature given by number, no tick: on", raw.call([], [add]).meta.unnamedFeatures == 1 and Rules.arts_block(raw.call([], [add])).is_empty())
+	ok("import: one that replaces a feature, or that the class lists by name, isn't it", raw.call([], [{"classFeatureId": 98, "affectedClassFeatureId": 11}, {"classFeatureId": 11, "affectedClassFeatureId": null}]).meta.unnamedFeatures == 0)
+	ok("import: no optional feature: the longsword turns it off", Rules.arts_block(raw.call([], [])).get("name", "") == "Longsword", Rules.arts_block(raw.call([], [])))
 	arts_done = true
 
 # A review's list of 2026-12-22, each checked against SRD 5.1 / 5.2 (the data's text).

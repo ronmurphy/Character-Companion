@@ -875,9 +875,10 @@ static func martial_arts_die(ch: Dictionary) -> int:
 	return 0
 
 # A monk weapon. 2014: a shortsword, or a simple melee weapon that isn't Two-Handed or Heavy. 2024: a
-# simple melee weapon, or a martial melee one that's Light. ch: a Kensei's own kensei weapons too.
+# simple melee weapon, or a martial melee one that's Light. ch: a Kensei's own kensei weapons too, and one
+# ticked "Dedicated Weapon" on D&D Beyond (core/import_ddb.gd).
 static func monk_weapon(w: Dictionary, y24: bool, ch := {}) -> bool:
-	if _words(str(U.orv(w.get("baseType"), ""))) in kensei_weapons(ch):
+	if U.truthy(w.get("dedicated")) or _words(str(U.orv(w.get("baseType"), ""))) in kensei_weapons(ch):
 		return true
 	if w.get("attack") == "ranged":
 		return false
@@ -897,17 +898,26 @@ static func _words(s: String) -> String:
 	p.sort()
 	return "-".join(p)
 
+# Any weapon may be one of theirs, and the character doesn't say which (the user's pick, 2026-12-23: then no
+# weapon turns Martial Arts off): a Kensei without the weapons they chose, or Tasha's Dedicated Weapon with
+# none ticked. D&D Beyond gives an optional feature's number only (meta.unnamedFeatures): it may be that one.
+static func _unsaid(ch: Dictionary) -> bool:
+	var feat := func(n: String) -> bool: return U.ag(ch, "features").any(func(f): return f is Dictionary and str(f.get("name", "")).to_lower().contains(n))
+	if kensei_weapons(ch).is_empty() and (feat.call("kensei") or U.ag(ch, "classes").any(func(c): return c is Dictionary and str(c.get("subclass", "")).to_lower().contains("kensei"))):
+		return true
+	return (feat.call("dedicated weapon") or int(U.num(U.dg(ch, "meta").get("unnamedFeatures"))) > 0) \
+		and not U.ag(ch, "items").any(func(it): return it is Dictionary and it.get("weapon") is Dictionary and U.truthy(it.weapon.get("dedicated")))
+
 # What turns a monk's Martial Arts off, {} for nothing, else {name, weapon: it's a weapon}. Both years: "while
 # you are unarmed or wielding only monk weapons and you aren't wearing armor or wielding a shield". What's
 # equipped is wielded (the user's pick, 2026-12-23); a Two-Handed or ranged weapon is one to switch to, not
-# in hand, as for Dueling above. A Kensei whose kensei weapons the import doesn't say: not by a weapon.
+# in hand, as for Dueling above. One whose extra monk weapons the import doesn't say (_unsaid): not by a weapon.
 static func arts_block(ch: Dictionary) -> Dictionary:
 	var on := U.ag(ch, "items").filter(func(it): return it is Dictionary and U.truthy(it.get("equipped")))
 	for it in on:
 		if it.get("armor") is Dictionary:
 			return {"name": str(it.get("name", "armor")), "weapon": false}
-	if kensei_weapons(ch).is_empty() and (U.ag(ch, "classes").any(func(c): return c is Dictionary and str(c.get("subclass", "")).to_lower().contains("kensei")) \
-			or U.ag(ch, "features").any(func(f): return f is Dictionary and str(f.get("name", "")).to_lower().contains("kensei"))):
+	if _unsaid(ch):
 		return {}
 	for it in on:
 		if it.get("weapon") is Dictionary:
