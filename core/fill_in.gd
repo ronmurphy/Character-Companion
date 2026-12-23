@@ -141,7 +141,7 @@ static func mod_error(m) -> String:
 		"proficiency":
 			ok = abil_sub.call("saving-throws") or sub in skills or _is_slug(sub)
 		"expertise":
-			ok = sub in skills
+			ok = sub in skills or sub == "thieves-tools"  # (2014's rogue)
 		"half-proficiency":
 			ok = sub in skills or sub == "ability-checks"
 		"resistance", "immunity", "vulnerability":
@@ -172,7 +172,7 @@ static func mods_guide() -> Array:
 		"- bonus: <ability>-score (strength-score…), saving-throws, <ability>-saving-throws, a skill (stealth, sleight-of-hand…), ability-checks, <ability>-ability-checks, passive-perception, initiative, hit-points-per-level (Tough: 2), armor-class, unarmored-armor-class, speed, weapon-attacks (to hit), spell-save-dc, spell-attacks, spell-damage-<damage type> (added to a spell's damage of that type, e.g. spell-damage-radiant with ability cha; with restriction \"one target\" when the rules give it to one target only: the app then leaves it off area spells, whose one roll hits every target).",
 		"- set: <ability>-score (raises it to the value), unarmored-armor-class (10 + DEX + ability + value), innate-speed-flying / -swimming / -climbing / -burrowing / -walking (feet).",
 		"- sense: darkvision, blindsight, tremorsense, truesight (feet).",
-		"- proficiency: <ability>-saving-throws, a skill, an armor, weapon or tool (as a slug). expertise: a skill. half-proficiency: a skill or ability-checks.",
+		"- proficiency: <ability>-saving-throws, a skill, an armor, weapon or tool (as a slug). expertise: a skill, or thieves-tools. half-proficiency: a skill or ability-checks.",
 		"- resistance / immunity / vulnerability: a damage type (%s)." % ", ".join(DAMAGE),
 		"- advantage / disadvantage: a skill or initiative; with restriction (\"against being frightened\") it's shown as a reminder.",
 		"- language: its name as a slug.",

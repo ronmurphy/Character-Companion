@@ -296,7 +296,7 @@ func _fields() -> Array:
 			else:
 				out += _chips("LANGUAGES", [0, 1, 2].map(func(n): return [str(n), int(d.languages) == n, func(): d.languages = n]))
 			var list := func(x: String) -> Array: return Array(x.split(",")).map(func(s): return s.strip_edges()).filter(func(s): return s != "")
-			var tools := _field("BookTools", ", ".join(d.tools.map(func(x): return U.title(x))), "None", func(x: String): d.tools = list.call(x).map(func(s): return BP._slug(s)))
+			var tools := _field("BookTools", ", ".join(d.tools.map(func(x): return Rules.tool_name(x))), "None", func(x: String): d.tools = list.call(x).map(func(s): return BP.tool_slug(s)))
 			var gold := _number("BookGold", "gold")
 			out.append(K.HB(8, [_cell("TOOLS", tools, 2.5), _cell("GOLD", gold)]))
 			var things := _field("BookThings", ", ".join(d["items"].map(func(i): return "%s x %d" % i if i is Array else str(i))), "Book, Candle x 5", func(x: String):

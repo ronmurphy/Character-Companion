@@ -493,6 +493,7 @@ func _ask_part(a: Dictionary) -> void:
 	v.add_child(K.gap(2))
 	v.add_child(_head(str(a.title).to_upper() + ("" if int(a.n) == 1 else ": PICK %d" % int(a.n))))
 	var chips := []
+	var folded := {}  # Skilled's tools: under their kinds, once asked for
 	for e in a.from:
 		var chip: Control = s._toggle(str(e.name), e.id in on, t.accent, func():
 			var now: Array = on.duplicate()
@@ -506,8 +507,23 @@ func _ask_part(a: Dictionary) -> void:
 			st.read[a.key] = e.id
 			_refill())
 		chip.name = "Pick_" + str(e.id).replace(" ", "").replace("'", "")
-		chips.append(chip)
+		if e.get("tool", false):
+			folded[e.id] = chip
+		else:
+			chips.append(chip)
 	v.add_child(s._chip_flow(chips))
+	if folded.size() and not st.read.get(str(a.key) + "_tools", false) and not folded.keys().any(func(x): return x in on):
+		for x in folded.values():
+			x.free()
+		var more: Control = s._toggle("Or tools  ▾", false, t.accent, func():
+			st.read[str(a.key) + "_tools"] = true
+			_refill())
+		more.name = "OrTools"
+		v.add_child(s._chip_flow([more]))
+	elif folded.size():
+		for p in load("res://core/maker.gd").tool_parts(folded.keys()):
+			v.add_child(_small(str(p[0])))
+			v.add_child(s._chip_flow(p[1].map(func(x): return folded[x])))
 	var read := str(st.read.get(a.key, on[0] if int(a.n) == 1 and on.size() else ""))
 	for e in a.from:
 		if e.id == read and str(e.text) != "":

@@ -605,6 +605,8 @@ func _meet_page(col: Control, v: Control, foot: Control) -> void:
 	row.call("BACKGROUND", "%s. %s" % [f.background, Maker.background_of(f).line], _background_win)
 	row.call("ABILITY SCORES", "Set for a %s. Roll them, buy them or move them." % cn if not c.has("scores") else "Your own.", _scores_win)
 	row.call("SPEAKS", ", ".join(f.languages.map(func(x): return _title(x))), _languages_win)
+	if s.proficiencies.tools.size():
+		row.call("TOOLS", ", ".join(s.proficiencies.tools), _tools_win if Maker.tool_asks(f).size() else (_skills_win if Maker.skilled(f) > 0 else null))
 	row.call("CARRIES", ", ".join(hero["items"].map(func(i): return str(i.name) + (" × %d" % int(i.quantity) if int(i.quantity) > 1 else ""))) + ", %d gp" % int(hero.currency.gp), null)
 	var body := K.VB(3)
 	for i in rows.size():
@@ -805,42 +807,78 @@ func _kind_win() -> void:
 	_window("Your kind of %s" % str(f.species).to_lower(), kids)
 
 # Pick n from a list: chips that go on and off; the oldest lets go when there's one too many.
+# A group: {cap, n, from, on}, and maybe parts: [[name, ids]] under small headings, after `from` (more: the
+# chip that unfolds them), or among: the number of the group whose picks are the ones to pick from.
 func _pick_some(title: String, groups: Array, done: Callable) -> void:
 	var kids := []
+	var draws := []
+	var again := func():
+		for d in draws:
+			d.call()
 	for g in groups:
 		kids.append(_cap(g.cap))
-		var box := K.VB(0)
-		var draw := func(again: Callable):
+		var box := K.VB(7)
+		var chips := func(ids: Array) -> Control:
+			var out := []
+			for id in ids:
+				# Picked in another group: dim, or it would be had twice and the app would swap one.
+				var taken: bool = not id in g.on and not g.has("among") and groups.any(func(o): return not o.has("among") and id in o.on)
+				out.append(_chip(_pick_name(id), id in g.on, func():
+					if taken:
+						return
+					if id in g.on:
+						g.on.erase(id)
+					else:
+						g.on.append(id)
+						if g.on.size() > int(g.n):
+							g.on.pop_front()
+					again.call()))
+				out[-1].modulate.a = 0.4 if taken else 1.0
+			return _flow(out)
+		var draw := func():
 			for x in box.get_children():
 				box.remove_child(x)
 				x.queue_free()
-			box.add_child(_flow(g.from.map(func(id): return _chip(_title(id), id in g.on, func():
-				if id in g.on:
-					g.on.erase(id)
-				else:
-					g.on.append(id)
-					if g.on.size() > int(g.n):
-						g.on.pop_front()
-				again.call(again)))))
-		draw.call(draw)
+			if g.has("among"):
+				g.from = groups[g.among].on
+				g.on = g.on.filter(func(x): return x in g.from)
+				if g.on.is_empty():
+					g.on = g.from.slice(-1)
+			if g.from.size():
+				box.add_child(chips.call(g.from))
+			var parts: Array = g.get("parts", [])
+			if g.has("more") and parts.size() and not g.get("open", false) and not parts.any(func(p): return p[1].any(func(x): return x in g.on)):
+				box.add_child(K.HB(0, [_chip(str(g.more), false, func():
+					g["open"] = true
+					again.call()), K.expand(K.gap(0))]))
+				return
+			for p in parts:
+				box.add_child(_dim(str(p[0]), 13))
+				box.add_child(chips.call(p[1]))
+		draws.append(draw)
+		draw.call()
 		kids.append(box)
-	kids.append(_gold("Done", func(): done.call(groups)))
-	_window(title, kids)
+	_window(title, kids, _gold("Done", func(): done.call(groups)))
 
 func _skills_win() -> void:
 	var f: Dictionary = hero.made
 	var cl: Dictionary = Maker.classes(f.year)[f["class"]]
 	var fixed := Maker.fixed_skills(f)
 	var groups := [{"cap": "AS A %s: PICK %d" % [str(f["class"]).to_upper(), int(cl.skills.n)], "n": int(cl.skills.n), "from": cl.skills.from.filter(func(s): return not s in fixed), "on": f.skills.duplicate()}]
-	if f.free_skills.size():
-		var pick := U.dg(Maker.species_of(f), "pick")
-		groups.append({"cap": "AS A %s: PICK %d" % [str(f.species).to_upper(), f.free_skills.size()], "n": f.free_skills.size(),
-			"from": (pick.skill_from if pick.has("skill_from") else Rules.SKILLS.map(func(x): return x[0])).filter(func(s): return not s in fixed), "on": f.free_skills.duplicate()})
+	var pick := U.dg(Maker.species_of(f), "pick")
+	var n := int(pick.get("skill", 0))
+	if n > 0:
+		groups.append({"cap": "AS A %s: PICK %d" % [str(f.species).to_upper(), n], "n": n,
+			"from": (pick.skill_from if pick.has("skill_from") else Rules.SKILLS.map(func(x): return x[0])).filter(func(s): return not s in fixed), "on": f.free_skills.slice(0, n)})
+	if Maker.skilled(f) > 0:
+		var had := Maker.tools_of(f)
+		groups.append({"cap": "SKILLED: PICK %d SKILLS OR TOOLS" % (3 * Maker.skilled(f)), "n": 3 * Maker.skilled(f), "from": Rules.SKILLS.map(func(x): return x[0]).filter(func(s): return not s in fixed),
+			"on": f.free_skills.slice(n), "parts": Maker.tool_parts(Maker.tools().filter(func(x): return not x in had)), "more": "Or tools  ▾"})
 	_pick_some("What are you good at?", groups, func(g: Array):
-		var set_ := {"skills": g[0].on}
-		if g.size() > 1:
-			set_["free_skills"] = g[1].on.filter(func(s): return not s in g[0].on)
-		_changed(set_))
+		var free := []
+		for i in range(1, g.size()):
+			free += g[i].on.filter(func(s): return not s in g[0].on and not s in free)
+		_changed({"skills": g[0].on, "free_skills": free} if g.size() > 1 else {"skills": g[0].on}))
 	if fixed.size():
 		_win_note("You already have %s." % ", ".join(fixed.map(func(x): return _title(x))))
 
@@ -848,6 +886,30 @@ func _win_note(s: String) -> void:
 	var body: Node = (_win.get_meta("sc") as ScrollContainer).get_child(0).get_child(0)
 	body.add_child(_dim(s))
 	body.move_child(body.get_child(-1), 0)
+
+# The tools that are the player's to pick, and which of a bard's instruments is in the pack.
+func _tools_win() -> void:
+	var f: Dictionary = hero.made
+	var groups := []
+	for a in Maker.tool_asks(f):
+		var own: Array = f.tools[a.key]
+		var other: Array = (Maker.tools_of(f) + f.free_skills).filter(func(x): return not x in own)
+		var from: Array = a.from.filter(func(x): return not x in other)
+		var parts := Maker.tool_parts(from)
+		groups.append({"key": a.key, "cap": "AS A %s: PICK %d" % [str(a.of).to_upper(), int(a.n)], "n": int(a.n), "from": from if parts.size() < 2 else [], "parts": parts if parts.size() > 1 else [], "on": own.duplicate()})
+	if f.has("carries"):
+		groups.append({"key": "carries", "cap": "THE ONE IN YOUR PACK", "n": 1, "from": [], "among": groups.size() - 1, "on": [f.carries]})
+	_pick_some("Tools and instruments", groups, func(g: Array):
+		var set_ := {"tools": {}}
+		for x in g:
+			if x.key != "carries":
+				set_.tools[x.key] = x.on
+			elif x.on.size():
+				set_["carries"] = x.on[0]
+		_changed(set_))
+
+func _pick_name(id: String) -> String:
+	return Rules.tool_name(id) if id in Maker.tools() else _title(id)
 
 func _languages_win() -> void:
 	var f: Dictionary = hero.made

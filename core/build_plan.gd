@@ -128,8 +128,11 @@ static func _up(x, most: int) -> Dictionary:
 # A pick as the data names it: "defense" → "Defense", "Animal Handling" → "animal-handling".
 static func _pick(y: String, cn: String, key: String, said: String) -> String:
 	said = said.strip_edges().substr(0, 60)
-	if key in ["expertise", "skills", "feat_skills"]:
-		return U.slug(said) if Rules.SKILLS.any(func(s): return s[0] == U.slug(said)) else ""
+	if key in ["expertise", "skills", "feat_skills", "lesson_skills"]:
+		if Rules.SKILLS.any(func(s): return s[0] == U.slug(said)):
+			return U.slug(said)
+		var tool := U.slug(said.replace("'", "").replace("’", ""))  # Skilled's, and a 2014 rogue's Expertise
+		return tool if key != "skills" and tool in (["thieves-tools"] if key == "expertise" else Maker.tools()) else ""
 	if key in ["tome", "tome_rituals", "warrior"] or key.begins_with("for_"):
 		return str(SrdSpells.find(said, y).get("name", said))
 	var all: Array = {"style": Maker.styles_for(y, cn).keys(), "order": U.dg(Maker.ORDERS, cn).keys(), "pact": Maker.data(y).get("pacts", {}).keys(),

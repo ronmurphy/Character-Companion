@@ -6559,6 +6559,18 @@ func _page_skills(page: VBoxContainer) -> void:
 	if pro.size():
 		page.add_child(_card("Proficient", pro))
 	page.add_child(K.P(t.card, K.VB(8, [K.L("Everything else" if pro.size() else "Skills", t.fh, 18, t.accent), _grid(2, rest)]), [14, 12, 14, 12]))
+	var known := _training_rows()
+	if known.size():
+		page.add_child(_card("Training", known))
+
+# What else they're trained in, and the languages: in words, nothing to tap.
+func _training_rows() -> Array:
+	var out := []
+	for k in [["tools", "Tools · %s to the check" % U.signed(s.profBonus)], ["languages", "Languages"], ["armor", "Armor"], ["weapons", "Weapons"]]:
+		var names: Array = s.proficiencies[k[0]].map(func(n): return n + (" (expertise, %s)" % U.signed(2 * int(s.profBonus)) if k[0] == "tools" and n in s.toolExpertise else ""))
+		if names.size():
+			out.append(K.VB(1, [K.L(k[1], t.fb, 12, t.text2), K.L(", ".join(names), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))
+	return out
 
 func _grid(cols: int, kids: Array) -> GridContainer:
 	var g := GridContainer.new()

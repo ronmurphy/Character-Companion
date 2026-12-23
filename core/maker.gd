@@ -37,6 +37,13 @@ const GOOD_SKILLS := ["perception", "stealth", "insight", "persuasion", "athleti
 const LANGUAGES := {"2014": ["elvish", "dwarvish", "goblin", "giant", "halfling", "gnomish", "orc"],
 	"2024": ["elvish", "dwarvish", "goblin", "giant", "halfling", "gnomish", "orc", "draconic", "common-sign-language"]}
 const COST := {8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9}  # SRD 5.2, "Point Cost": 27 to spend
+# The tools the rules name, by kind (SRD 5.1 "Tools", SRD 5.2 "Tools": 5.1 has two of the four gaming sets).
+const ARTISAN := ["alchemists-supplies", "brewers-supplies", "calligraphers-supplies", "carpenters-tools", "cartographers-tools", "cobblers-tools", "cooks-utensils",
+	"glassblowers-tools", "jewelers-tools", "leatherworkers-tools", "masons-tools", "painters-supplies", "potters-tools", "smiths-tools", "tinkers-tools", "weavers-tools", "woodcarvers-tools"]
+const GAMES := ["dice-set", "dragonchess-set", "playing-card-set", "three-dragon-ante-set"]
+const OTHER_TOOLS := ["disguise-kit", "forgery-kit", "herbalism-kit", "navigators-tools", "poisoners-kit", "thieves-tools"]
+# "One kind of …": a background's tool that's the player's to pick, and what from.
+const KINDS := {"artisans-tools": ARTISAN, "musical-instrument": Multi.INSTRUMENTS, "gaming-set": GAMES}
 const OWN_TONGUE := {"Dwarf": "dwarvish", "Elf": "elvish", "Gnome": "gnomish", "Goliath": "giant", "Halfling": "halfling", "Orc": "orc", "Dragonborn": "draconic"}
 
 static var _data := {}
@@ -133,12 +140,13 @@ static func fill(choices: Dictionary) -> Dictionary:
 	c["skills"] = _pick_skills(cl.skills.from, int(cl.skills.n), want, cl.skills.best, fixed)
 	var had: Array = fixed + c.skills
 	c["free_skills"] = []
-	var free := int(pick.get("skill", 0)) + (3 if str(_feat(c)) == "Skilled" else 0)
-	if free > 0:
+	if int(pick.get("skill", 0)) > 0:
 		var from: Array = pick.skill_from if pick.has("skill_from") else GOOD_SKILLS
-		c.free_skills = _pick_skills(from, int(pick.get("skill", 0)), U.ag(choices, "free_skills"), cl.skills.best, had)
-		if str(_feat(c)) == "Skilled":
-			c.free_skills += _pick_skills(GOOD_SKILLS, 3, U.ag(choices, "free_skills"), cl.skills.best, had + c.free_skills)
+		c.free_skills = _pick_skills(from, int(pick.skill), U.ag(choices, "free_skills"), cl.skills.best, had)
+	_tools(c, choices)
+	# Skilled: "any combination of three skills or tools of your choice" (SRD 5.2). The app's own picks are skills.
+	if skilled(c) > 0:
+		c.free_skills += _pick_skills(GOOD_SKILLS + tools(), 3 * skilled(c), U.ag(choices, "free_skills"), cl.skills.best, had + c.free_skills + tools_of(c))
 	c["languages"] = _languages(c, sp, bg)
 	c["kit"] = clampi(int(U.num(c.get("kit", 0))), 0, cl.kits.size() - 1)
 	if not str(c.get("style", "")) in styles_for(y, c["class"]):
@@ -159,6 +167,82 @@ static func _pick_skills(from: Array, n: int, want: Array, best: Array, had: Arr
 		for s in list:
 			if out.size() < n and s in from and not s in had and not s in out:
 				out.append(s)
+	return out
+
+# How many times these choices bring Skilled: a human's feat, a background's from a book, or both.
+static func skilled(c: Dictionary) -> int:
+	return [_feat(c), str(background_of(c).get("feat", "")) if c.year == "2024" else ""].count("Skilled")
+
+static func tools() -> Array:
+	return ARTISAN + Multi.INSTRUMENTS + GAMES + OTHER_TOOLS
+
+# Some of those by kind, for a list to pick from: [["Artisan's tools", ids], …].
+static func tool_parts(ids: Array) -> Array:
+	return [["Artisan's tools", ARTISAN], ["Instruments", Multi.INSTRUMENTS], ["Games", GAMES], ["Other tools", OTHER_TOOLS]].map(
+		func(k): return [k[0], k[1].filter(func(x): return x in ids)]).filter(func(k): return k[1].size() > 0)
+
+# The tools the class, the species and the background leave to the player: [{key, of, n, from, best: the
+# app's own}]. SRD 5.1 and 5.2: a bard's three instruments, a monk's one artisan's tools or instrument; 5.1:
+# a dwarf's smith's, brewer's or mason's; 5.2: a soldier's gaming set; and a book's "one kind of".
+static func tool_asks(c: Dictionary) -> Array:
+	var out := []
+	var bg := background_of(c)
+	for x in ([bg.tool] if bg.has("tool") else []) + U.ag(bg, "tools"):
+		if KINDS.has(x):
+			var n := out.size()
+			out.append({"key": "background" + (str(n + 1) if n else ""), "of": str(bg.name), "n": 1, "from": KINDS[x], "best": KINDS[x], "kind": x})
+	var pick := U.dg(species_of(c), "pick")
+	if pick.has("tool"):
+		out.append({"key": "species", "of": str(species_of(c).name), "n": 1, "from": pick.tool, "best": pick.tool, "kind": ""})
+	var cn: String = c["class"]
+	if cn in ["Bard", "Monk"]:
+		out.append({"key": "class", "of": cn, "n": 3 if cn == "Bard" else 1, "from": Multi.INSTRUMENTS if cn == "Bard" else ARTISAN + Multi.INSTRUMENTS, "best": classes(c.year)[cn].tools, "kind": ""})
+	return out
+
+# The tools that come by themselves, for each of the three.
+static func _fixed_tools(c: Dictionary, of: String) -> Array:
+	match of:
+		"class":
+			return [] if c["class"] in ["Bard", "Monk"] else classes(c.year)[c["class"]].tools
+		"background":
+			var bg := background_of(c)
+			return (([bg.tool] if bg.has("tool") else []) + U.ag(bg, "tools")).filter(func(x): return not KINDS.has(x))
+	return species_of(c).get("mods", []).filter(func(m): return m.type == "proficiency" and m.subType in tools()).map(func(m): return m.subType)
+
+# c.tools {key: [ids]}: the player's where the rules allow them, the rest picked. None twice ("If a character
+# would gain the same proficiency from two different sources, he or she can choose a different proficiency of
+# the same kind", SRD 5.1). c.carries: the one of a bard's three that's in the pack.
+static func _tools(c: Dictionary, choices: Dictionary) -> void:
+	var had := _fixed_tools(c, "class") + _fixed_tools(c, "background") + _fixed_tools(c, "species")
+	c["tools"] = {}
+	for a in tool_asks(c):
+		c.tools[a.key] = _pick_skills(a.from, int(a.n), U.ag(U.dg(choices, "tools"), a.key), a.best, had)
+		had += c.tools[a.key]
+	c.erase("carries")
+	if c["class"] == "Bard":
+		var own: Array = c.tools["class"]
+		c["carries"] = str(choices.get("carries", "")) if str(choices.get("carries", "")) in own else str("lute" if "lute" in own else own[-1])
+
+# Every tool these choices bring, Skilled's aside.
+static func tools_of(c: Dictionary) -> Array:
+	var out := _fixed_tools(c, "background") + _fixed_tools(c, "species") + _fixed_tools(c, "class")
+	for k in U.dg(c, "tools"):
+		out += c.tools[k]
+	return out
+
+# A kit's things, with what the player picked in the place of the app's: a bard's lute, a 2024 monk's flute
+# ("Artisan's Tools or Musical Instrument chosen for the tool proficiency above"), a soldier's dice.
+static func _with_tools(c: Dictionary, things: Array, of: String) -> Array:
+	var out := things.duplicate()
+	for a in tool_asks(c):
+		if not str(a.key).begins_with(of) or U.ag(c.tools, a.key).is_empty():
+			continue
+		var mine: String = str(c.carries) if of == "class" and c.has("carries") else str(c.tools[a.key][0])
+		for i in out.size():
+			var id := U.slug(str(out[i]).replace("'", "").replace("’", ""))
+			if out[i] is String and (id in a.from or (a.kind != "" and id.contains(a.kind))):
+				out[i] = Rules.tool_name(mine)
+				break
 	return out
 
 static func _languages(c: Dictionary, sp: Dictionary, bg: Dictionary) -> Array:
@@ -378,8 +462,8 @@ static func _begin(choices: Dictionary) -> Dictionary:
 			ch.modifiers.append(_mod({"type": "bonus", "subType": Rules.FULL[a] + "-score", "value": int(c.up[a])}, str(bg.name) if y == "2024" else sname))
 	# The class's start.
 	_give(ch, "proficiency", cl.saves.map(func(a): return Rules.FULL[a] + "-saving-throws"), cn)
-	_give(ch, "proficiency", cl.armor + cl.weapons + cl.tools, cn)
-	_give(ch, "proficiency", bg.skills + ([bg.tool] if bg.has("tool") else []) + bg.get("tools", []), str(bg.name))
+	_give(ch, "proficiency", cl.armor + cl.weapons + _fixed_tools(c, "class") + U.ag(c.tools, "class"), cn)
+	_give(ch, "proficiency", bg.skills + _fixed_tools(c, "background") + U.ag(c.tools, "background") + U.ag(c.tools, "background2") + U.ag(c.tools, "background3"), str(bg.name))
 	_species(ch, c, sp, sname)
 	_give(ch, "proficiency", c.skills, cn)
 	_give(ch, "proficiency", c.free_skills, sname)
@@ -409,7 +493,7 @@ static func _begin(choices: Dictionary) -> Dictionary:
 		_feature(ch, str(bg.feature.name), str(bg.name), "background", str(bg.feature.text), {"fill": bg.feature.fill} if bg.feature.has("fill") else {})
 	# Gear, before the spells and levels (a level needs nothing of it, but the numbers do).
 	var gp := int(kit_of(c).get("gold", 0)) + int(bg.gold)
-	for it in kit_of(c)["items"] + bg.get("items", []):
+	for it in _with_tools(c, kit_of(c)["items"], "class") + _with_tools(c, bg.get("items", []), "background"):
 		_gear(ch, it, y)
 	_hands(ch)
 	ch.currency.gp = gp
@@ -461,14 +545,22 @@ static func level_feat(ch: Dictionary, rec: Dictionary, f: Dictionary, name: Str
 		for id in _picked({}, rec, a):
 			_put(ch, rec, "modifiers", {"type": "proficiency", "subType": id}, "Skilled")
 
-# What a feat lets the player choose, as asks() has it: Skilled's three skills.
+# What a feat lets the player choose, as asks() has it: Skilled's three skills or tools.
 static func feat_asks(ch: Dictionary, name: String, rec: Dictionary) -> Array:
 	if _year(ch) != "2024" or name.strip_edges().to_lower() != "skilled":
 		return []
-	var had: Array = (U.ag(ch, "modifiers") + U.ag(rec, "mods")).filter(func(m): return m.type == "proficiency").map(func(m): return m.subType)
-	var from := Rules.SKILLS.filter(func(s): return not s[0] in had).map(func(s): return {"id": s[0], "name": s[2], "text": ""})
-	return [{"key": "feat_skills", "title": "Skilled, your skills", "n": mini(3, from.size()), "from": from,
+	var had := _trained(ch, rec)
+	var from := _skills_or_tools(had)
+	return [{"key": "feat_skills", "title": "Skilled: skills or tools", "n": mini(3, from.size()), "from": from,
 		"pick": _pick_skills(from.map(func(e): return e.id), 3, [], GOOD_SKILLS, had), "cn": ""}].filter(func(a): return int(a.n) > 0)
+
+static func _trained(ch: Dictionary, rec: Dictionary) -> Array:
+	return (U.ag(ch, "modifiers") + U.ag(rec, "mods")).filter(func(m): return m.type == "proficiency").map(func(m): return m.subType)
+
+# What's left for Skilled, the skills first; a tool says so, for the windows to keep them apart.
+static func _skills_or_tools(had: Array) -> Array:
+	return Rules.SKILLS.filter(func(s): return not s[0] in had).map(func(s): return {"id": s[0], "name": s[2], "text": ""}) \
+		+ tools().filter(func(x): return not x in had).map(func(x): return {"id": x, "name": Rules.tool_name(x), "text": "", "tool": true})
 
 # What the sheet calls the species: "Wood Elf", "Chthonic Tiefling", "Hill Dwarf".
 static func species_name(c: Dictionary) -> String:
@@ -495,8 +587,7 @@ static func _species(ch: Dictionary, c: Dictionary, sp: Dictionary, sname: Strin
 		var d: Array = pick.dragon[c.dragon]
 		_feature(ch, "Draconic Ancestry: %s" % c.dragon, sname, "species", "%s damage. Breath: %s, %s save." % [str(d[0]).capitalize(), d[1], Rules.FULL[d[2]].capitalize()])
 		ch.modifiers.append(_mod({"type": "resistance", "subType": d[0]}, "Damage Resistance"))
-	if pick.has("tool"):
-		_give(ch, "proficiency", [pick.tool[0]], sname)
+	_give(ch, "proficiency", U.ag(U.dg(c, "tools"), "species"), sname)
 	if pick.has("cantrip"):
 		var have := {}
 		for n in classes(c.year)[pick.cantrip].cantrips:
@@ -882,7 +973,11 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 		for s in (["arcana", "history", "investigation", "medicine", "nature", "religion"] if cn == "Wizard" else U.ag(U.dg(ch, "made"), "expertise") + cl.get("expertise", []) + cl.skills.best + GOOD_SKILLS):
 			if not s in want:
 				want.append(s)
-		ask.call("expertise", "Expertise: twice your proficiency bonus in", x, skills.call(func(s): return s in want and s in prof and not s in had), want)
+		var from: Array = skills.call(func(s): return s in want and s in prof and not s in had)
+		# SRD 5.1, the rogue's: "or one of your skill proficiencies and your proficiency with thieves' tools".
+		if cn == "Rogue" and y == "2014" and "thieves-tools" in prof and not "thieves-tools" in had:
+			from.append({"id": "thieves-tools", "name": "Thieves' Tools", "text": ""})
+		ask.call("expertise", "Expertise: twice your proficiency bonus in", x, from, want)
 	var second: bool = sub.contains("Champion") and to == (7 if y == "2024" else 10)  # Additional Fighting Style
 	if (cn == "Fighter" and (to == 1 or second)) or (cn in ["Paladin", "Ranger"] and to == 2):
 		var all := styles_for(y, cn)
@@ -978,8 +1073,8 @@ static func _inside(ch: Dictionary, y: String, cn: String, rec: Dictionary, out:
 						feats.append({"id": n, "name": n, "text": str(f.text)})
 		ask.call("lessons", "Lessons of the First Ones: an origin feat", 1, feats, ["Alert", "Skilled", "Savage Attacker"])
 		if "Skilled" in _picked(c, rec, out[-1]):
-			var had: Array = (U.ag(ch, "modifiers") + U.ag(rec, "mods")).filter(func(m): return m.type == "proficiency").map(func(m): return m.subType)
-			ask.call("lesson_skills", "Skilled: three skills", 3, Rules.SKILLS.filter(func(s): return not s[0] in had).map(func(s): return {"id": s[0], "name": s[2], "text": ""}), _pick_skills(GOOD_SKILLS, 3, [], classes(y)[cn].skills.best, had))
+			var had := _trained(ch, rec)
+			ask.call("lesson_skills", "Skilled: skills or tools", 3, _skills_or_tools(had), _pick_skills(GOOD_SKILLS, 3, [], classes(y)[cn].skills.best, had))
 
 # A spell's first words, for a list to pick from.
 static func _start(text: String) -> String:
@@ -1380,13 +1475,22 @@ static func change_species(ch: Dictionary, to: Dictionary) -> void:
 		if k != "up" or c.year != "2024":  # 2024's scores come from the background
 			c.erase(k)
 	c["languages"] = U.ag(was, "languages").filter(func(l): return not l in old_tongues)
+	if str(background_of(was).get("feat", "")) == "Skilled":  # a book's: its three stay
+		c["free_skills"] = U.ag(was, "free_skills").slice(-3)
 	c.merge(to, true)
 	if to.has("own_species"):
 		c["species"] = str(to.own_species.name)
 	c = fill(c)
 	c["skills"] = was.get("skills", [])  # the class's stay as they were picked
+	for k in U.dg(was, "tools"):
+		if k != "species":
+			c.tools[k] = was.tools[k]
+	if was.has("carries"):
+		c["carries"] = was.carries
 	ch["made"] = c
 	var sp := species_of(c)
+	if c.tools.has("species"):
+		c.tools.species = _pick_skills(sp.pick.tool, 1, U.ag(U.dg(to, "tools"), "species"), sp.pick.tool, _trained(ch, {}))
 	var sname := species_name(c)
 	ch.identity.species = sname
 	ch.identity.size = c.size

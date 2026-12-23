@@ -628,8 +628,11 @@ static func sheet_text(ch: Dictionary) -> String:
 	L.append("Abilities: " + ", ".join(ab))
 	var sk := []
 	for k in s.skills:
-		sk.append("%s %s%s" % [k.name, U.signed(k.total), "" if not k.get("prof") else (" (expertise)" if str(k.prof) == "expertise" else " (prof)")])
+		sk.append("%s %s%s" % [k.name, U.signed(k.total), "" if not k.get("prof") else (" (expertise)" if U.num(k.prof) >= 2 else (" (prof)" if U.num(k.prof) >= 1 else " (half prof)"))])
 	L.append("Skills: " + ", ".join(sk))
+	for k in ["tools", "languages", "armor", "weapons"]:
+		if s.proficiencies[k].size():
+			L.append("%s: %s" % [{"tools": "Tool proficiencies", "languages": "Languages", "armor": "Armor training", "weapons": "Weapon proficiencies"}[k], ", ".join(s.proficiencies[k].map(func(n): return n + (" (expertise)" if k == "tools" and n in s.toolExpertise else "")))])
 	L.append("Passives: " + ", ".join(s.passives.map(func(p): return "%s %d" % [p.name, p.total])))
 	L.append("Speed: " + ", ".join(s.speeds.map(func(x): return "%s %s ft." % [x.type, U.ns(x.value)])))
 	if s.senses.size():

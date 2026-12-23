@@ -534,12 +534,14 @@ static func compute(ch: Dictionary) -> Dictionary:
 			bucket = "armor"
 		elif s.ends_with("weapons") or s in WEAPONS:
 			bucket = "weapons"
-		var name: String = _tool_name(s) if bucket == "tools" else U.title(s)
+		var name: String = tool_name(s) if bucket == "tools" else U.title(s)
 		if not (name in prof[bucket]):
 			prof[bucket].append(name)
 	for m in x.find("language"):
 		if not (U.title(m.subType) in prof.languages):
 			prof.languages.append(U.title(m.subType))
+	# The tools whose proficiency counts twice (2014's rogue: "…and your proficiency with thieves' tools").
+	var tool_expert: Array = x.find("expertise").map(func(m): return str(U.orv(m.get("subType"), ""))).filter(func(s): return s != "" and not s in skill_ids).map(tool_name).filter(func(n): return n in prof.tools)
 
 	# Spellcasting (per ability)
 	# Innate Sorcery on (2024; core/effects.gd): a Sorcerer's spells have +1 to their DC and advantage on
@@ -864,7 +866,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 	return {
 		"level": level, "profBonus": pb, "abilities": abilities, "saves": saves, "checks": checks, "skills": skills, "passives": passives,
 		"initiative": initiative, "hitPoints": hit_points, "armorClass": armor_class, "speeds": speeds, "senses": senses,
-		"defenses": defenses, "proficiencies": prof, "casting": casting, "spells": spells, "attacks": attacks,
+		"defenses": defenses, "proficiencies": prof, "toolExpertise": tool_expert, "casting": casting, "spells": spells, "attacks": attacks,
 		"weight": weight,
 	}
 
@@ -993,9 +995,11 @@ static func _list(x: Ctx, type: String) -> Array:
 
 # A tool's name from its slug, with the apostrophe the slug has lost: "calligraphers-supplies" →
 # "Calligrapher's Supplies", "thieves-tools" → "Thieves' Tools".
-static func _tool_name(slug: String) -> String:
+static func tool_name(slug: String) -> String:
+	if slug == "three-dragon-ante-set":
+		return "Three-Dragon Ante Set"
 	var n := U.title(slug)
-	for end in [" Tools", " Supplies", " Utensils"]:
+	for end in [" Tools", " Supplies", " Utensils", " Kit"]:
 		if n.ends_with("s" + end) and not n.contains("'"):
 			var who := n.trim_suffix(end)
 			return (who + "'" if who == "Thieves" else who.trim_suffix("s") + "'s") + end

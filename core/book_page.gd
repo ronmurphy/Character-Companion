@@ -127,7 +127,7 @@ Leave out of "traits" what the fields above say already (ability scores, age, si
  "year": "2024" if it's written for the 2024 rules (it raises ability scores and gives a feat), else "2014",
  "homebrew": true only if the page says it's homebrew or not official,
  "skills": [its two skill proficiencies; when the player chooses, the first two],
- "tools": [its tool proficiencies; when the player chooses a kind, the kind's first],
+ "tools": [its tool proficiencies; when the player chooses one of a kind, the kind: "Artisan's Tools", "Musical Instrument" or "Gaming Set"],
  "languages": how many languages of the player's choice,
  "items": [its equipment, each thing's name; [name, how many] for more than one], "gold": its gold pieces,
  "abilities": [2024: the three ability scores it can raise], "feat": 2024: its feat's name,
@@ -299,7 +299,7 @@ static func clean(kind: String, raw: Dictionary) -> Dictionary:
 			d.traits = d.traits.filter(func(x): return not U.slug(x.name) in ["darkvision", "age", "size", "speed", "alignment", "languages", "ability-score-increase"] and not (U.slug(x.name).begins_with("creature-type") and x.text.to_lower().contains("humanoid")) or x.modifiers.any(func(m): return m.type != "sense" and m.type != "set-base"))
 		"backgrounds":
 			d.skills = _skills(raw.get("skills")).slice(0, 4)
-			d.tools = U.ag(raw, "tools").map(func(x): return _slug(x)).filter(func(x): return x != "").slice(0, 3)
+			d.tools = U.ag(raw, "tools").map(func(x): return tool_slug(x)).filter(func(x): return x != "").slice(0, 3)
 			d.languages = clampi(int(U.num(raw.get("languages"))), 0, 3)
 			for x in U.ag(raw, "items").slice(0, 20):
 				if x is Array and x.size() == 2 and _s(x[0], 60) != "" and int(U.num(x[1])) > 0:
@@ -356,6 +356,14 @@ static func _s(x, n: int) -> String:
 
 static func _slug(x) -> String:  # "Tinker's Tools" → tinkers-tools, as the data has it
 	return U.slug(_s(x, 40).replace("'", "").replace("’", ""))
+
+# A tool, or "one type of gaming set" as the kind it is (core/maker.gd KINDS): the player picks which.
+static func tool_slug(x) -> String:
+	var s := _slug(x)
+	for k in ["artisans-tools", "musical-instrument", "gaming-set"]:
+		if s.contains(k):
+			return k
+	return s
 
 static func _ab(x) -> String:
 	var a := str(x).strip_edges().to_lower()

@@ -656,7 +656,16 @@ func _ask_part(i: int, a: Dictionary, step: Dictionary) -> Array:
 		for e in a.from:
 			out.append(q._option(str(e.name), str(e.text), e.id in on, tap.bind(str(e.id))))
 	else:
-		out.append(q._flow(a.from.map(func(e): return q._chip(str(e.name), e.id in on, tap.bind(str(e.id)), 13.5)), 7))
+		var chips := func(from: Array) -> Control: return q._flow(from.map(func(e): return q._chip(str(e.name), e.id in on, tap.bind(str(e.id)), 13.5)), 7)
+		out.append(chips.call(a.from.filter(func(e): return not e.get("tool", false))))
+		var tools: Array = a.from.filter(func(e): return e.get("tool", false))
+		if tools.size() and not _read.get(a.key + "_tools", false) and not tools.any(func(e): return e.id in on):  # Skilled's: folded
+			out.append(K.HB(0, [q._chip("Or tools  ▾", false, func():
+				_read[a.key + "_tools"] = true
+				_level_win(i), 13.5), K.expand(K.gap(0))]))
+		elif tools.size():
+			for p in Maker.tool_parts(tools.map(func(e): return e.id)):
+				out += [q._dim(str(p[0]), 13), chips.call(tools.filter(func(e): return e.id in p[1]))]
 		for e in a.from:
 			if e.id == _read.get(a.key, "") and str(e.text) != "":
 				out.append(q._dim("%s: %s" % [e.name, e.text]))
@@ -675,7 +684,7 @@ func _name_of(a: Dictionary, id: String) -> String:
 
 func _go() -> void:
 	var keep := {"name": str(q.c.get("name", "")), "level": int(q.c.get("level", 1))}
-	for k in ["kit", "skills", "languages", "free_skills"]:  # what they changed on the last page, if they came back
+	for k in ["kit", "skills", "languages", "free_skills", "tools", "carries"]:  # what they changed on the last page, if they came back
 		if q.c.has(k) and str(q.c.get("class", "")) == b.levels[0]["class"]:
 			keep[k] = q.c[k]
 	q.c = Build.choices(b, keep)

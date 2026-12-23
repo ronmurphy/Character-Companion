@@ -165,7 +165,13 @@ static func player_bonus(ch: Dictionary, c: Dictionary) -> Dictionary:
 	var plain: Dictionary = d.get("checks", {}).get(ab, {}) if d.get("checks", {}).get(ab) is Dictionary else {}
 	var bonus: int = int(sk.get("total", ab_mod)) if not sk.is_empty() else int(plain.get("total", ab_mod))
 	var label := skill_name(sk_id) if sk_id != "" else str(NAMES.get(ab, ab))
-	if tooled and not skilled:
+	var twice := tooled and U.ag(d, "toolExpertise").any(func(x): return _letters(str(x)) == _letters(tool))
+	if twice:  # 2014's rogue, with thieves' tools: "Your proficiency bonus is doubled for any ability check"
+		var n: int = ab_mod + 2 * int(d.get("profBonus", 2)) + check_extra(plain)
+		if not skilled or n > bonus:
+			bonus = n
+			label = tool
+	elif tooled and not skilled:
 		# The tool's proficiency, so no half of it (Jack of All Trades: "that doesn't already include your
 		# proficiency bonus"), but the rest of what adds to the ability's checks. The audit, 2026-12-22: a
 		# Stone of Good Luck's +1 was left off a lock picked with thieves' tools.

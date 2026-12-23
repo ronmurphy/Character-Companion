@@ -295,7 +295,7 @@ B24 = [("Acolyte", "You served in a temple.", ["int", "wis", "cha"], "Magic Init
         [["Dagger", 2], "Thieves' Tools", "Crowbar", ["Pouch", 2], "Clothes, traveler's"], 16, "Skill Proficiencies: Sleight of Hand and Stealth Tool Proficiency: Thieves’ Tools"),
        ("Sage", "You spent years with books, and with people who love them.", ["con", "int", "wis"], "Magic Initiate (Wizard)", ["arcana", "history"], "calligraphers-supplies",
         ["Quarterstaff", "Calligrapher's Supplies", "Book", ["Parchment (one sheet)", 8], "Robes"], 8, "Skill Proficiencies: Arcana and History Tool Proficiency: Calligrapher’s Supplies"),
-       ("Soldier", "You trained for war, and saw some.", ["str", "dex", "con"], "Savage Attacker", ["athletics", "intimidation"], "dice-set",
+       ("Soldier", "You trained for war, and saw some.", ["str", "dex", "con"], "Savage Attacker", ["athletics", "intimidation"], "gaming-set",
         ["Spear", "Shortbow", "Arrows (20)", "Dice Set", "Healer's Kit", "Quiver", "Clothes, traveler's"], 14, "Skill Proficiencies: Athletics and Intimidation Tool Proficiency: Choose one kind of Gaming Set")]
 
 
