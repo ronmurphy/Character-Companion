@@ -640,9 +640,16 @@ func set_house(k: String, v: String) -> void:
 		Monsters.dm_year = v
 	if role == "guest":
 		_queue(_out, {"t": "house", "k": k, "v": v})
+		_save_house()  # on the DM's own device too, for their screen at home
 	else:
 		_save_house()
-		_send_players()
+		if role == "":
+			var cf := ConfigFile.new()
+			cf.load(_cfg())
+			cf.set_value("table", "house_new", true)
+			cf.save(_cfg())
+		else:
+			_send_players()
 	_sync_edition()
 	changed.emit()
 
@@ -733,6 +740,27 @@ func _sync_materials() -> void:
 			say("materials", "This table doesn't ask for spell materials any more.", 5)
 	if is_inside_tree():
 		get_tree().call_group("cc_sheets", "rebuild")
+
+# The DM's rules set at home (ui/dm_home.gd), for a table another device hosts: the host keeps its own copy
+# of each DM's, so they're sent over when it makes this device the DM. Marked in the settings till then.
+func _rules_to_table() -> void:
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	if cf.get_value("table", "house_new", false) != true:
+		return
+	cf.set_value("table", "house_new", false)
+	cf.save(_cfg())
+	var mine := _house_saved(device_id(), true)
+	if mine.is_empty():
+		return
+	var kept: Dictionary = mine.get("kept", {}) if mine.get("kept") is Dictionary else {}
+	_queue(_out, {"t": "house", "k": "use", "v": "on"})
+	for k in HOUSE_DEFAULT:
+		if k != "use":
+			_queue(_out, {"t": "house", "k": k, "v": str(kept.get(k, mine.get(k, HOUSE_DEFAULT[k])))})
+	if str(mine.get("use", "on")) == "off":
+		_queue(_out, {"t": "house", "k": "use", "v": "off"})
+	say("rules", "Your house rules from home are on at this table.", 5)
 
 func _save_house() -> void:
 	var cf := ConfigFile.new()
@@ -6712,6 +6740,8 @@ func _guest_message(m: Dictionary) -> void:
 				_sync_edition()
 			var was := _dm
 			_dm = str(m.get("dm", ""))
+			if _dm == device_id() and m.get("house") is Dictionary:
+				_rules_to_table()
 			if (m.get("frozen", false) == true) != frozen:
 				frozen = m.get("frozen", false) == true
 				_frozen_here()
@@ -7047,6 +7077,7 @@ func stop() -> void:
 	if not ch.is_empty():
 		_aura_put({})  # no paladin near you away from the table
 	role = ""
+	house = {}  # that table's: this device's own are read again (the DM's screen at home shows and sets them)
 	_sync_edition()
 	status = ""
 	_retry = {}

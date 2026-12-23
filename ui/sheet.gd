@@ -1868,16 +1868,97 @@ func _refresh_locks() -> void:
 # its training (2014 and 2024; core/item_rules.gd untrained; 2024's shield only loses its AC). _cast
 # and a cantrip's attack from the rail or the Attacks card alike (a helper's look at Duet's SRD gaps,
 # 2026-12-20: the cantrip asked only about Rage, so Fire Bolt went off in untrained chain mail).
-func _no_casting(what: String, spd := {}) -> bool:
+# again: does it once more, after the question about a missing pouch (_material_ask).
+func _no_casting(what: String, spd := {}, again := Callable(), quick := false) -> bool:
 	var why := Effects.no_casting(ch, what)  # a beast's shape too; Beast Spells asks which spell
 	var untrained := ItemRules.untrained(ch, [], true) if why == "" else ""
 	if untrained != "":
 		why = "You can't cast spells while wearing %s: you're not trained with it. Take it off first (Gear)." % untrained
 	if why == "":
-		why = _no_material(what, spd)
-	if why != "":
-		_toast(what, why, "")
-	return why != ""
+		return _material_ask(what, spd, again, quick)
+	_toast(what, why, "")
+	return true
+
+# No material for it (the table's house rule), and true. A costly one: said, with what to add once they have
+# it. Only the pouch or the focus missing: many sheets just never listed it, so it can be added here, and the
+# cast goes on (a downside the user asked to fix, 2026-12-22); or 2024's Subtle Spell, for a sorcery point.
+func _material_ask(what: String, spd := {}, again := Callable(), quick := false) -> bool:
+	var why := _no_material(what, spd)
+	if why == "":
+		return false
+	var sp: Dictionary = spd
+	for x in (U.ag(ch, "spells") if spd.is_empty() else []):
+		if sp.is_empty() and x is Dictionary and str(x.get("name", "")) == what and not (x.get("item") is Dictionary):
+			sp = x
+	var plain: Dictionary = Materials.check(ch, sp).get("plain", {})
+	if plain.is_empty() or not again.is_valid():
+		_toast(what, (why + " " + Materials.tip(ch, sp)).strip_edges(), "")
+		return true
+	var btns := [["I have a Component Pouch", t.accent, func():
+		Play.add_item(ch, load("res://core/srd_items.gd").find("Component Pouch"))
+		_tell_history("%s added a Component Pouch to their Gear, to cast %s." % [_who(), what])
+		rebuild()
+		play_changed.emit()
+		again.call()]]
+	if plain.get("could", false) and not quick:  # one Metamagic option on a spell: not with Quickened
+		btns.append(["Subtle Spell, 1 point", t.accent, func():
+			Materials.subtle = Materials.key(sp)
+			await again.call()
+			Materials.subtle = ""])
+	btns.append(["Not now", t.text, func(): pass])
+	_info_sheet(what, t.accent, "%s needs %s, and there's none in your Gear. If you do have a pouch, it goes in your Gear and the spell is cast." % [what, plain.does], btns)
+	return true
+
+func _who() -> String:
+	return str(U.dg(ch, "identity").get("name", "A player"))
+
+# A line in the table's history, so the DM knows what a player's word was taken for.
+func _tell_history(text: String) -> void:
+	var net = _table()
+	if net != null and net.role != "":
+		net.log_put({"k": "fight", "text": text, "at": Time.get_unix_time_from_system()})
+
+# Before the cast: a gem with no worth written on it is asked about once, and a Yes writes it down (it counted
+# as enough, whatever it was). False: not worth it, or closed, so nothing is cast.
+func _worth_ok(sp: Dictionary, many := 1) -> bool:
+	for n in 4:  # Clone: a diamond and a vessel
+		var u: Dictionary = Materials.unsaid(ch, sp, many)
+		if u.is_empty():
+			return true
+		var got := {"yes": false}
+		var gp: String = Materials._gp(u.gp)
+		var holder := _info_sheet(str(sp.name), t.accent, "It needs %s. Your %s has no worth written on it. Is it worth %s gp or more?" % [u.words, u.name, gp],
+			[["Yes, %s gp" % gp, t.accent, func(): got.yes = true], ["No", t.text, func(): pass]])
+		await holder.tree_exited
+		if not is_inside_tree():
+			return false  # the sheet was closed with its question
+		if not got.yes:
+			_toast(sp.name, "It isn't cast. You can write what your %s is worth in its name, in Gear, like %s." % [u.name, Materials.priced(str(u.name), 50)], "")
+			return false
+		var it = Play.item(ch, str(u.id))
+		if it is Dictionary:
+			it["name"] = Materials.priced(str(it.name), u.gp)
+			_tell_history("%s says their %s is worth %s gp, to cast %s." % [_who(), u.name, gp, sp.name])
+			play_changed.emit()
+	return true
+
+# A material for each corpse or creature (Create Undead, Astral Projection): how many, up to what the gear and
+# the slot allow. 0: closed, nothing is cast.
+func _how_many(i: int, sp: Dictionary, at_level: int) -> int:
+	var a: Dictionary = Materials.asks(ch, sp)
+	if a.is_empty():
+		return 1
+	if a.by == "gp":  # 2014's Imprisonment: 500 gp per Hit Die of the target
+		var got := {"yes": false}
+		var holder := _info_sheet(str(sp.name), t.accent, "Your component is worth enough for a target with up to %d %s. Does the target have more?" % [a.most, a.one if a.most == 1 else a.many],
+			[["No, cast it", t.accent, func(): got.yes = true], ["Not now", t.text, func(): pass]])
+		await holder.tree_exited
+		return 1 if got.yes else 0
+	var most: int = mini(a.most, Materials.allows(sp, _cast_level(i, at_level)))
+	if most <= 1:
+		return 1
+	var pick := await _ask_type(str(sp.name), range(1, most + 1).map(func(n): return str(n)), "", {}, "how many %s?" % a.many, "One material each: your Gear has enough for %d. A tap casts it." % a.most)
+	return int(pick)
 
 # Why a spell can't be cast for want of its material (the table's house rule: core/materials.gd), or "".
 # spd: the spell cast (one from an item asks for none); else the sheet's own of that name.
@@ -1984,7 +2065,7 @@ func _roll_attack(a: Dictionary) -> void:
 	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
 		_toast(str(a.name), str(a.off), "")
 		return
-	if str(a.get("kind", "")) == "spell" and _no_casting(str(a.name)):  # a cantrip on the attacks card
+	if str(a.get("kind", "")) == "spell" and _no_casting(str(a.name), {}, _roll_attack.bind(a)):  # a cantrip on the attacks card
 		return
 	if _blocked("attack", _beams(a), a) or _loading_block(a) or await _ammo_block(a):
 		return
@@ -2324,7 +2405,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
 		_toast(str(a.name), str(a.off), "")
 		return
-	if str(a.get("kind", "")) == "spell" and _no_casting(str(a.name)):  # a cantrip on the rail
+	if str(a.get("kind", "")) == "spell" and _no_casting(str(a.name), {}, rail_attack.bind(a, bonus, opp)):  # a cantrip on the rail
 		return
 	if _blocked("reaction" if opp else ("bonus" if bonus != "" else "attack"), 0 if opp or bonus != "" else _beams(a), {} if opp or bonus != "" else a):
 		return
@@ -4605,10 +4686,12 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	if i < 0 or i >= s.spells.size():
 		return
 	var sp: Dictionary = s.spells[i]
+	var again := func():  # after a question about its materials
+		var j := _spell_again(i, sp)
+		if j >= 0:
+			await _cast(j, at_level, ritual, quick)
 	if ritual:
-		var no_mat := _no_material(str(sp.name), sp)  # a ritual needs its material too (Find Familiar's incense)
-		if no_mat != "":
-			_toast(sp.name + " · ritual", no_mat, "")
+		if _material_ask(str(sp.name), sp, again) or not await _worth_ok(sp):  # a ritual needs its material too (Find Familiar's incense)
 			return
 		var used_up: Array = Materials.take(ch, sp)
 		_toast(sp.name + " · ritual", "No slot spent. It takes 10 minutes longer to cast (%s + 10 minutes).%s" % [sp.castingTime,
@@ -4643,7 +4726,13 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		return
 	if _blocked("bonus" if quick else _cast_kind(sp), 0, {"spell": sp, "quick": quick}):  # the one-spell rules too (core/fight.gd spell_block)
 		return
-	if _no_casting(str(sp.name), sp):
+	if _no_casting(str(sp.name), sp, again, quick):
+		return
+	var many := await _how_many(i, sp, at_level)
+	if many <= 0 or not await _worth_ok(sp, many):
+		return
+	i = _spell_again(i, sp)
+	if i < 0:
 		return
 	# Damage that comes later (Spirit Guardians, Moonbeam 2014, Spike Growth) or only in a rare case
 	# (Dimension Door): nothing placed, aimed or rolled now; roll_later() rolls it when it happens. Damage
@@ -4747,7 +4836,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 					return
 				break
 	var cast_info: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[i], {}, quick)  # before the cast spends its use (core/fight.gd)
-	var got := Play.cast(ch, i, at_level)
+	var got := Play.cast(ch, i, at_level, many)
 	var spent: Dictionary = Play.last_spent.duplicate()  # given back if the DM takes the heal back
 	cast_info["slot"] = str(spent.get("key", "")) != ""  # a slot was spent (2024: one a turn)
 	if got < 0:
@@ -5014,7 +5103,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	# A free cast (2024's Favored Enemy, a feat's or a species' spell, its own uses): said, with how
 	# many are left; a slot once they're gone says its level above (Duet's SRD gaps, 2026-12-20, #23).
 	if spent.has("mats"):  # Revivify's diamond (core/materials.gd)
-		lines.append(["Used up: %s" % Materials.words(spent.mats), t.accent])
+		if spent.mats.any(func(r): return r.has("points")):
+			var sn: Dictionary = Bn.sorcery(ch)
+			lines.append(["Subtle Spell: no materials, 1 sorcery point (%d left)" % maxi(0, int(sn.get("max", 0)) - int(sn.get("used", 0))), t.accent])
+		else:
+			lines.append(["Used up: %s" % Materials.words(spent.mats), t.accent])
 	if spent.has("uses") or spent.has("free"):
 		lines.append([Play.free_words(Play.free_cast(ch, raw)), t.text2])
 	if quick:

@@ -1,5 +1,5 @@
 # House rules as built (ui/house_rules.gd) and the enemies' roll in the Fight! bar (ui/fight_pick.gd).
-# godot-offscreen.sh 1200x800 env HOME=/tmp/x … godot --path . -s res://tests/render_house_rules.gd -- OUT_DIR on|off|player|fight|menu NAME
+# godot-offscreen.sh 1200x800 env HOME=/tmp/x … godot --path . -s res://tests/render_house_rules.gd -- OUT_DIR on|off|player|fight|menu|more|home NAME
 # (another size: --resolution 1200x800 after --path .)
 extends SceneTree
 
@@ -49,6 +49,23 @@ func _initialize() -> void:
 			load("res://ui/house_rules.gd").open(self, th, net)
 		"menu":
 			mv._table_menu()
+		"more":
+			for c in mv.find_children("*", "Label", true, false).filter(func(l): return l.text == "•••"):
+				var p: Node = c
+				while p is Control and p.gui_input.get_connections().is_empty():
+					p = p.get_parent()
+				for down in [true, false]:
+					var ev := InputEventMouseButton.new()
+					ev.button_index = MOUSE_BUTTON_LEFT
+					ev.pressed = down
+					p.gui_input.emit(ev)
+		"home":
+			mv.queue_free()
+			net.role = ""
+			var Home = load("res://ui/dm_home.gd")
+			Home.PATH = out.path_join("dm.json")
+			var home = Home.new().setup(null)
+			root.add_child(home)
 		"fight":
 			var p = load("res://ui/fight_pick.gd").open(mv)
 			await process_frame

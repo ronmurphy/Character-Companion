@@ -519,6 +519,11 @@ srd rules always"):
   need from the spell's component text, D&D Beyond's or the free rules', and an item's worth from its **name**,
   "Diamond (300 gp)". `Play.cast` takes what's used up and `Play.unspend` gives it back, so a new way to cast
   must go through them. A spell from an item, or by a feature "without … material components", asks for none.
+  Before a cast the sheet asks (`ui/sheet.gd` `_material_ask`, `_worth_ok`, `_how_many`): no pouch or focus (add
+  one, or 2024's Subtle Spell for a point: `Materials.subtle`), a gem with no worth written, one for each corpse
+  or creature (`Play.cast`'s `many`). Every costly spell's material has a name in `srd_items.gd` GEAR (`called`).
+- The window opens from the table menu, the map's ••• and the DM's home screen. What's set at home is this
+  device's; the host has its own copy of each DM's, so `_rules_to_table` sends them once when it makes them the DM.
 - What a rule allows on a sheet (Max at a level-up) counts only while that player is at the table.
 
 **A player's attack** (`rail_attack`, `ui/sheet.gd`):

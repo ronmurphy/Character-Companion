@@ -1103,11 +1103,12 @@ static func cast_options(ch: Dictionary, i: int) -> Array:
 # Cast spell i: spends a free cast (one of its own uses, Favored Enemy's), or a slot. at_level = -1
 # takes the lowest slot with one left; otherwise a slot of exactly that level. Returns the level
 # cast at, 0 for a cantrip, or -1 when nothing is left.
-# What the spell uses up of the gear goes too, when the table asks for it (core/materials.gd).
-static func cast(ch: Dictionary, i: int, at_level := -1) -> int:
+# What the spell uses up of the gear goes too, when the table asks for it (core/materials.gd); many: for
+# how many creatures (Astral Projection's jacinth and silver bar each).
+static func cast(ch: Dictionary, i: int, at_level := -1, many := 1) -> int:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
 	var got := _cast_spend(ch, i, at_level)
-	var took: Array = Materials.take(ch, sp) if got >= 0 else []
+	var took: Array = Materials.take(ch, sp, many) if got >= 0 else []
 	if took.size():
 		last_spent["mats"] = took
 	return got
@@ -1166,7 +1167,7 @@ static func unspend(ch: Dictionary, spent: Dictionary) -> String:
 			said = pts if said == "" else said + " and " + pts
 	if spent.get("mats") is Array and (spent.mats as Array).size():
 		Materials.give_back(ch, spent.mats)
-		var gems := "your " + Materials.words(spent.mats).trim_prefix("part of your ")
+		var gems := Materials.yours(spent.mats)
 		said = gems if said == "" else said + " and " + gems
 	return said
 

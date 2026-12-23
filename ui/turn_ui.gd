@@ -2057,7 +2057,7 @@ func revive(spell: String) -> bool:
 		flow.add_child(b)
 	var back := "all their hit points" if int(r.get("hp", 1)) < 0 else "1 hit point"
 	var took: Array = Play.last_spent.get("mats", [])  # this table asks for the diamond: which one went
-	var note := "Back to life with %s. A touch; it uses up %s." % [back, ("your " + Play.Materials.words(took).trim_prefix("part of your ")) if took.size() else str(r.get("cost", "its components"))]
+	var note := "Back to life with %s. A touch; it uses up %s." % [back, Play.Materials.yours(took) if took.size() else str(r.get("cost", "its components"))]
 	if r.has("rounds"):
 		note += " Only within a minute (10 rounds) of dying."
 	if int(r.get("minus", 0)) > 0:

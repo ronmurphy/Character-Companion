@@ -3750,7 +3750,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["Call a save", "Hurt / heal", "Loot", "NPCs", "All targets", "Tools", "Rewards", "View", "Ask", "Freeze", "Moves", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+const LEAVE := ["Call a save", "Hurt / heal", "Loot", "NPCs", "All targets", "Tools", "House rules", "Rewards", "View", "Ask", "Freeze", "Moves", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
 	"Light", "Back to my token", "History", "Notes", "Send a note", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
@@ -4005,6 +4005,10 @@ func _top_bar(rec: Dictionary) -> Control:
 			ak.tooltip_text = "Put the wizard away (or hold its hat)" if ask_on else "The wizard: its chat, and its hat on the map"
 			_item(items, K.tour(ak, "dm_ask"), "Ask", "the wizard and its hat", on_ask, ask_on)
 	_item(items, K.tour(_chip(K.L(_table_chip_text(), t.fb, 13, t.accent), _table_menu), "together"))
+	if is_inside_tree() and _dm_rules():
+		# In ••• whatever the room, for the DM (the user asked where it was, 2026-12-22).
+		_item(items, _chip(K.L("House rules", t.fb, 13, t.text), _open_house), "House rules", "what this table plays its own way", _open_house)
+		items[-1]["more"] = true
 	if on_sync.is_valid():
 		_item(items, _chip(K.HB(6, [K.center_v(K.icon("refresh", t.accent, 13)), K.L("Get maps", t.fb, 13, t.text)]), _sync), "Get maps", "from your computer", _sync)
 	# The DM's rail (ui/dm_rail.gd, the user's pick C, 2026-12-14): this part of the night's buttons
@@ -4064,7 +4068,8 @@ func _top_bar(rec: Dictionary) -> Control:
 			if (it.name == nm or str(it.name).begins_with(nm + ":")) and not (it in gone):  # "Moves: speed"
 				gone.append(it)
 	for it in forced:
-		gone.erase(it)
+		gone.erase(it)  # all of them first: each finds its place among the rest
+	for it in forced:
 		var k := LEAVE.find(str(it.name).split(":")[0])
 		var at := gone.size()
 		for j in gone.size():
@@ -6889,6 +6894,14 @@ func aims_back(was: Dictionary) -> void:
 	_changed()
 	_canvas.queue_redraw()
 
+# This map is its DM's: at the table, or the DM's screen with no table running.
+func _dm_rules() -> bool:
+	var net = TableNet.running(get_tree())
+	return net.is_dm() if net != null and net.role != "" else TableNet.is_dm_profile(ch)
+
+func _open_house() -> void:
+	load("res://ui/house_rules.gd").open(get_tree(), t, TableNet.get_net(get_tree()))
+
 # The table's rules, in the Table menu: a line of what's on, and the House rules window
 # (ui/house_rules.gd), where the DM sets them. The players can open it too, to read.
 func _house_rules(net) -> Control:
@@ -6899,7 +6912,7 @@ func _house_rules(net) -> Control:
 	p.name = "HouseRulesRow"
 	K.on_tap(p, func():
 		_close_table()
-		load("res://ui/house_rules.gd").open(get_tree(), t, net))
+		_open_house())
 	return p
 
 func _table_menu() -> void:

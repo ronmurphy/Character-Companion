@@ -46,8 +46,11 @@ func _run() -> void:
 	_gear()
 	_focus()
 	_spends()
+	_counted()
+	_subtle()
 	_kits()
 	await _sheet()
+	await _asked()
 	_table()
 	_loot()
 	M.rule = "off"
@@ -178,6 +181,62 @@ func _spends() -> void:
 	Play.cast(ch, 0)
 	ok("not needed: the diamond stays", names(ch) == ["Diamond (300 gp) x1"] and not Play.last_spent.has("mats"))
 
+# ---------- one for each corpse or creature ----------
+func _counted() -> void:
+	M.rule = "costly"
+	for y in ["2014", "2024"]:
+		var cu := spell("Create Undead", y)
+		var ch := pc(y, "Cleric", [item("Black Onyx (50 gp)"), item("Black Onyx (150 gp)", 2), item("Black Onyx (200 gp)")], [cu])
+		ok(y + "'s Create Undead: a stone for each corpse, three here (not the 50 gp one)", M.asks(ch, cu) == {"one": "corpse", "many": "corpses", "by": "each", "most": 3}, M.asks(ch, cu))
+		ok("…its card", M.lines(ch, cu).map(func(x): return x[0]) == ["Needs: black onyx stone worth 150+ gp for each corpse", "In your Gear: 2 × Black Onyx (150 gp), Black Onyx (200 gp), enough for 3 corpses"], M.lines(ch, cu))
+		ok("…not used up (the spell doesn't say so)", M.take(ch, cu, 3).is_empty() and names(ch).size() == 3)
+		var ap := spell("Astral Projection", y)
+		var az := pc(y, "Cleric", [item("Jacinth (1,000 gp)", 4), item("Silver Bar (100 gp)", 3)], [ap])
+		ok(y + "'s Astral Projection: three, by the silver bars", M.asks(az, ap).most == 3 and M.asks(az, ap).many == "creatures", M.asks(az, ap))
+		var took: Array = M.take(az, ap, 3)
+		ok("…all used up", names(az) == ["Jacinth (1,000 gp) x1"] and M.words(took) == "3 × Jacinth (1,000 gp), 3 × Silver Bar (100 gp)", [names(az), M.words(took)])
+		M.give_back(az, took)
+		ok("…and given back", names(az) == ["Jacinth (1,000 gp) x4", "Silver Bar (100 gp) x3"], names(az))
+	ok("the slot's own most: three corpses with a 6th-level one, five with an 8th", M.allows({"name": "Create Undead"}, 6) == 3 and M.allows({"name": "Create Undead"}, 8) == 5 and M.allows({"name": "Astral Projection"}, 9) == 9)
+	var im := spell("Imprisonment", "2014", "Wizard")
+	var wz := pc("2014", "Wizard", [item("Statuette (5,000 gp)")], [im])
+	ok("2014's Imprisonment: 500 gp per Hit Die, so ten of them", M.asks(wz, im).most == 10 and M.asks(wz, im).by == "gp", M.asks(wz, im))
+	ok("the others aren't counted", M.asks(pc("2024", "Cleric", [item("Diamond (300 gp)", 3)], []), spell("Revivify", "2024")).is_empty())
+	# Every costly spell can be met from the app's own gear list, so nobody has to know what to type.
+	var all: Array = SRD.GEAR.map(func(g): return item(str(g[0]), 9))
+	var odd := []
+	for y in ["2014", "2024"]:
+		for k in Spells.data()[y]:
+			for x in M.needs_of(str(Spells.data()[y][k].components)):
+				if x.has("coin"):
+					continue
+				var nm: String = M.called(x)
+				if nm == "" or not M._find(pc(y, "Cleric", all.filter(func(e): return e.name == nm.get_slice(" × ", nm.get_slice_count(" × ") - 1)), []), x).ok:
+					odd.append([y, k, x.words, nm])
+	ok("every costly spell's material is in the gear list, by a name that does for it", odd.is_empty(), odd)
+	var hf := spell("Heroes' Feast", "2024")
+	ok("…and said", M.tip(pc("2024", "Cleric", [], [hf]), hf) == "When you get it, add it in Gear as Gem-Encrusted Bowl (1,000 gp).", M.tip(pc("2024", "Cleric", [], [hf]), hf))
+
+# ---------- 2024's Subtle Spell ----------
+func _subtle() -> void:
+	M.rule = "all"
+	var mk := func(y: String, sp_name: String, used := 0) -> Dictionary:
+		return pc(y, "Sorcerer", [], [spell(sp_name, y, "Sorcerer")], {"features": [{"name": "Metamagic: Subtle Spell"}], "resources": [{"name": "Sorcery Points", "max": 5, "used": used, "reset": "long"}]})
+	var ch: Dictionary = mk.call("2024", "Fireball")
+	var sp: Dictionary = ch.spells[0]
+	ok("no pouch: not without choosing Subtle Spell, and the card offers it", not Play.can_cast(ch, 0) and M.lines(ch, sp)[-1][0] == "Or Subtle Spell, for 1 sorcery point", M.lines(ch, sp))
+	M.subtle = M.key(sp)
+	ok("Subtle Spell: cast, a slot and 1 sorcery point", Play.can_cast(ch, 0) and Play.cast(ch, 0) == 3 and int(ch.resources[0].used) == 1 and int(ch.spellSlots.standard[2].used) == 1, [ch.resources, ch.spellSlots])
+	ok("…taken back: both", Play.unspend(ch, Play.last_spent) == "your 3rd-level slot and 1 sorcery point (Subtle Spell)" and int(ch.resources[0].used) == 0 and int(ch.spellSlots.standard[2].used) == 0, ch.resources)
+	ch.items = [item("Component Pouch")]
+	Play.cast(ch, 0)
+	ok("with a pouch no point goes", int(ch.resources[0].used) == 0 and not Play.last_spent.has("mats"), ch.resources)
+	for x in [["2014", "Fireball", 0, "2014's leaves out only words and gestures"], ["2024", "Chromatic Orb", 0, "not a costly one"], ["2024", "Fireball", 5, "no points left"]]:
+		var c: Dictionary = mk.call(x[0], x[1], x[2])
+		M.subtle = M.key(c.spells[0])
+		ok("…" + x[3], not Play.can_cast(c, 0), M.lines(c, c.spells[0]))
+	M.subtle = ""
+
 # A new character's own starting gear holds a pouch or a focus, so the free rules' way stops nobody's
 # plain spells on day one.
 func _kits() -> void:
@@ -236,6 +295,73 @@ func _sheet() -> void:
 	sh.queue_free()
 	await _frames()
 
+# Presses the button with these words, newest first.
+func _press(text: String) -> bool:
+	var l := root.find_children("*", "Label", true, false).filter(func(x): return not x.is_queued_for_deletion() and str(x.text) == text)
+	var n: Node = l[-1] if l.size() else null
+	while n is Control and n.gui_input.get_connections().is_empty():
+		n = n.get_parent()
+	if not (n is Control):
+		return false
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		n.gui_input.emit(ev)
+	await _frames()
+	return true
+
+# ---------- the questions before a cast ----------
+func _asked() -> void:
+	M.rule = "all"
+	var net = TableNet.get_net(self)
+	var ch := pc("2024", "Sorcerer", [], [spell("See Invisibility", "2024", "Sorcerer"), spell("Revivify", "2024"), spell("Astral Projection", "2024")],
+		{"features": [{"name": "Subtle Spell"}], "resources": [{"name": "Sorcery Points", "max": 5, "used": 0, "reset": "long"}]})
+	ch.spellSlots.standard = [2, 3, 9].map(func(l): return {"level": l, "max": 4, "used": 0})
+	Spells.fill(ch)
+	net.ch = ch
+	net.role = "guest"
+	net._dm = "dmdev"
+	net.combat_log = []
+	var told := func(x: String) -> bool: return net.combat_log.any(func(e): return str(e.get("text", "")) == x)
+	var sh = load("res://ui/sheet.gd").new().setup(ch)
+	root.add_child(sh)
+	await _frames()
+	var used := func() -> Array: return ch.spellSlots.standard.map(func(x): return int(x.used))
+	sh._cast(0, -1)
+	await _frames()
+	ok("no pouch: asked, nothing spent", _labels(root).any(func(x): return x.contains("If you do have a pouch")) and used.call() == [0, 0, 0], _labels(root).slice(-6))
+	ok("…Not now: nothing", await _press("Not now") and used.call() == [0, 0, 0] and ch.items.is_empty())
+	sh._cast(0, -1)
+	await _frames()
+	ok("…Subtle Spell: cast for a point", await _press("Subtle Spell, 1 point") and used.call() == [1, 0, 0] and int(ch.resources[0].used) == 1 and M.subtle == "", [used.call(), ch.resources, M.subtle])
+	ok("…and said", _labels(root).any(func(x): return x.contains("Subtle Spell: no materials, 1 sorcery point (4 left)")), _labels(root).slice(-6))
+	sh._cast(0, -1)
+	await _frames()
+	ok("…I have a Component Pouch: in the gear, and cast", await _press("I have a Component Pouch") and names(ch) == ["Component Pouch x1"] and used.call() == [2, 0, 0] and int(ch.resources[0].used) == 1, [names(ch), used.call()])
+	ok("…the DM reads it in the history", told.call("Eri added a Component Pouch to their Gear, to cast See Invisibility."), net.combat_log)
+	ch.items = [item("Diamond")]
+	sh.rebuild()
+	sh._cast(1, -1)
+	await _frames()
+	ok("a diamond with no worth: asked, nothing spent", _labels(root).any(func(x): return x.contains("Is it worth 300 gp or more?")) and used.call() == [2, 0, 0], _labels(root).slice(-6))
+	ok("…No: not cast, the diamond stays", await _press("No") and used.call() == [2, 0, 0] and names(ch) == ["Diamond x1"], names(ch))
+	ch.items = [item("Diamond", 2)]
+	sh.rebuild()
+	sh._cast(1, -1)
+	await _frames()
+	ok("…Yes: cast, one gone, and its worth is written on the other", await _press("Yes, 300 gp") and used.call() == [2, 1, 0] and names(ch) == ["Diamond (300 gp) x1"], [names(ch), used.call()])
+	ok("…the DM reads that too", told.call("Eri says their Diamond is worth 300 gp, to cast Revivify."), net.combat_log)
+	ch.items = [item("Jacinth (1,000 gp)", 3), item("Silver Bar (100 gp)", 2)]
+	sh.rebuild()
+	sh._cast(2, -1)
+	await _frames()
+	ok("Astral Projection: how many, up to two", _labels(root).any(func(x): return x.contains("how many creatures?")) and _labels(root).has("2") and used.call() == [2, 1, 0], _labels(root).slice(-6))
+	ok("…two: two of each used up", await _press("2") and used.call() == [2, 1, 1] and names(ch) == ["Jacinth (1,000 gp) x1"], [names(ch), used.call()])
+	net.role = ""
+	sh.queue_free()
+	await _frames()
+
 # ---------- the table ----------
 func _table() -> void:
 	M.rule = "off"
@@ -255,6 +381,15 @@ func _table() -> void:
 	ok("house rules off, even from before this rule: the free rules' way", net.house_rule("materials") == "all" and M.rule == "all" and M.missing(ch) == ["Revivify", "Light"], [M.rule, M.missing(ch)])
 	var said: String = load("res://core/agent_desk.gd")._apply_op(ch, {"op": "cast", "spell": "Revivify"})
 	ok("a cast the player's wizard proposes: told why, nothing spent", said.begins_with("no_material: Revivify needs a diamond") and int(ch.spellSlots.standard[2].used) == 0, said)
+	var desk = load("res://core/agent_desk.gd")
+	var gem := pc("2024", "Cleric", [item("Diamond"), item("Jacinth (1,000 gp)", 2), item("Silver Bar (100 gp)", 2)], [spell("Revivify", "2024"), spell("Astral Projection", "2024")])
+	gem.spellSlots.standard = [3, 9].map(func(l): return {"level": l, "max": 2, "used": 0})
+	said = desk._apply_op(gem, {"op": "cast", "spell": "Revivify"})
+	ok("…a diamond with no worth: it asks the player", said.begins_with("unknown_worth: it needs a diamond worth 300+ gp") and int(gem.spellSlots.standard[0].used) == 0, said)
+	said = desk._apply_op(gem, {"op": "cast", "spell": "Astral Projection", "many": 3})
+	ok("…three creatures with enough for two: no", said == "no_material: their Gear has enough for 2 creatures", said)
+	desk._apply_op(gem, {"op": "cast", "spell": "Astral Projection", "many": 2})
+	ok("…two: cast, two of each gone", names(gem) == ["Diamond x1"] and int(gem.spellSlots.standard[1].used) == 1, names(gem))
 	var dt: String = load("res://core/agent_tools.gd").details(ch, "spell", "Revivify")
 	ok("…and reads what it needs", dt.contains("This table asks for spell materials. Needs: a diamond worth 300+ gp, used up. None in your Gear."), dt.right(200))
 	net.role = ""

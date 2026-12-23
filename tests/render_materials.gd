@@ -1,6 +1,7 @@
 # Spell materials on a player's sheet (core/materials.gd): the open spell with and without its diamond,
-# the cast's message, a plain spell without a pouch.
-# godot-offscreen.sh 412x915 env HOME=/tmp/x … godot --path . -s res://tests/render_materials.gd -- OUT_DIR none|have|cast|plain
+# the cast's message, a plain spell without a pouch; the questions before a cast (no pouch, with Subtle Spell;
+# a gem with no worth written; how many corpses).
+# godot-offscreen.sh 412x915 env HOME=/tmp/x … godot --path . -s res://tests/render_materials.gd -- OUT_DIR none|have|cast|plain|pouch|worth|many
 extends SceneTree
 
 const Check := preload("res://tests/materials_check.gd")
@@ -22,6 +23,14 @@ func _initialize() -> void:
 	load("res://core/srd_spells.gd").fill(ch)
 	net.ch = ch
 	M.rule = "all" if a[1] == "plain" else "costly"
+	if a[1] in ["pouch", "worth", "many"]:
+		list = [["See Invisibility", "Sorcerer"], ["Revivify", "Cleric"], ["Create Undead", "Cleric"], ["Light", "Sorcerer"]].map(func(x): return Check.spell(x[0], "2024", x[1]))
+		ch = Check.pc("2024", "Sorcerer", [Check.item("Diamond"), Check.item("Black Onyx (150 gp)", 3)], list, {"display": {"theme": "obsidian"}, "features": [{"name": "Subtle Spell"}],
+			"resources": [{"name": "Sorcery Points", "max": 9, "used": 2, "reset": "long"}]})
+		ch.spellSlots.standard = range(1, 7).map(func(l): return {"level": l, "max": 2, "used": 0})
+		load("res://core/srd_spells.gd").fill(ch)
+		net.ch = ch
+		M.rule = "all"
 	var bg := ColorRect.new()
 	bg.color = Themes.get_theme("obsidian").bg.fill
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -34,6 +43,10 @@ func _initialize() -> void:
 	sh.rebuild()
 	for i in 30:
 		await process_frame
+	if a[1] in ["pouch", "worth", "many"]:
+		sh.open_spell = 2
+		sh.rebuild()
+		sh._cast(["pouch", "worth", "many"].find(a[1]), -1)
 	if a[1] == "cast":
 		await sh._cast(4, -1)
 	for i in 40:

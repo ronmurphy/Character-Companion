@@ -44,6 +44,13 @@ static func on_now(net) -> Array:
 			out.append(str(r.name) + (": " + str(w[1]).to_lower() if r.ways.size() > 1 else ""))
 	return out
 
+# For the DM's screen at home: how many are on.
+static func short(net) -> String:
+	if net.house_rule("use") == "off":
+		return "off: the game runs by the free rules"
+	var n := on_now(net).size()
+	return "%d of %d on, the rest by the free rules" % [n, RULES.size()] if n else "none on: the game runs by the free rules"
+
 static func line(net) -> String:
 	if net.house_rule("use") == "off":
 		return "Off: the game runs by the free rules"

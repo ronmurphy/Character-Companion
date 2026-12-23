@@ -11,6 +11,8 @@
 #   check(ch, sp) -> {} (nothing asked) or {ok, needs: [{words, used, ok, have, low}], plain: {…} or {}}
 #   why_not(ch, sp) -> ""  or why it can't be cast; lines(ch, sp) -> [[text, "need"|"ok"|"no"]] for its card
 #   take(ch, sp) -> what the cast used up, for give_back() (core/play.gd cast and unspend)
+#   asks(ch, sp) -> {} or what it's counted by (Create Undead's corpses), for the question before the cast
+#   unsaid(ch, sp) -> {} or the gem whose worth nobody wrote down, for the question before the cast
 extends RefCounted
 
 const U := preload("res://core/util.gd")
@@ -20,6 +22,11 @@ const Edition := preload("res://core/edition.gd")
 # "off" (nobody asks; away from a table too), "costly" (what has a cost or is used up), "all" (the free
 # rules: a pouch or a focus for the rest too).
 static var rule := "off"
+
+# The spell being cast with 2024's Subtle Spell (its key), while ui/sheet.gd _cast_subtle casts it: "cast it
+# without any … Material components, except Material components that are consumed by the spell or that have a
+# cost specified in the spell" (SRD 5.2). 2014's leaves out only the words and the gestures.
+static var subtle := ""
 
 const GP := {"cp": 0.01, "sp": 0.1, "ep": 0.5, "gp": 1.0, "pp": 10.0}
 # Stones by name; "gem" and "jewel" in a spell's words mean any of them.
@@ -69,7 +76,8 @@ static func _inside(comps: String) -> String:
 	return comps.substr(a + 1).strip_edges().trim_suffix(")").strip_edges() if a >= 0 else ""
 
 # The costly ones, and those used up: [{words, any: [what an item may be called], dust, gem (any stone does),
-# gp (its worth, all together), sum (several may add up), used, coin}]. [] for a pouch's or a focus's.
+# gp (its worth, all together), sum (several may add up), used, coin, per (one for each corpse)}]. [] for a
+# pouch's or a focus's.
 static func needs_of(comps: String) -> Array:
 	var txt := _inside(comps).replace("’", "'").replace("—worth", " worth").replace("-worth", " worth").replace("—such", ", such").replace("-such", ", such").replace("—", ", ")
 	if _read.has(txt):
@@ -105,8 +113,23 @@ static func needs_of(comps: String) -> Array:
 				if phrase.contains(str(w[0])):
 					n = int(w[1])
 		out.append(_need(phrase, _such(after), _n(m.get_string(1)) * float(GP[m.get_string(2)]), n, all_used or after.contains("consume")))
+	var per := _per(low)
+	if not per.is_empty():
+		for x in out:
+			x["per"] = per
+			x["words"] += (" for each %s" if per.by == "each" else " per %s of the target") % per.one
 	_read[txt] = out
 	return out
+
+# "one 150 gp black onyx stone for each corpse", "for each creature you affect", "500 gp per Hit Die of the
+# target": what it's counted by. by "each": so many things; "gp": one thing worth so many times as much.
+static func _per(low: String) -> Dictionary:
+	if low.contains("per hit die"):
+		return {"one": "Hit Die", "many": "Hit Dice", "by": "gp"}
+	var m := _re("for each (corpse|creature|of the spell's targets)").search(low)
+	if m == null:
+		return {}
+	return {"one": "corpse", "many": "corpses", "by": "each"} if m.get_string(1) == "corpse" else {"one": "creature", "many": "creatures", "by": "each"}
 
 # "such as a crystal ball, a silver mirror", "either a jeweled horn … or a glass eye": what it may be.
 static func _such(after: String) -> String:
@@ -214,23 +237,59 @@ static func _is(it: Dictionary, need: Dictionary) -> bool:
 		return true
 	return bool(need.gem) and dusty == bool(need.dust) and (STONES.any(func(g): return _re("\\b%s" % g).search(n) != null) or GEMS.any(func(g): return _re("\\b%ss?\\b" % g).search(n) != null))
 
-# What in the gear meets a need: {ok, have (its words), picks: [[id, how many]], over (gp left over), low (one
-# that isn't worth enough)}. The cheapest that does; one whose worth nobody wrote down counts, last.
-static func _find(ch: Dictionary, need: Dictionary) -> Dictionary:
-	if need.has("coin"):
-		var got := int(U.num(U.dg(ch, "currency").get(need.coin[1])))
-		return {"ok": got >= int(need.coin[0]), "have": "%d %s" % [got, need.coin[1]], "picks": [], "over": 0.0, "low": ""}
+# What in the gear could meet a need: [[its worth, the item], cheapest first], and those with no worth written.
+static func _gear(ch: Dictionary, need: Dictionary) -> Array:
 	var known := []
-	var unsaid := []
+	var none := []
 	for it in U.ag(ch, "items"):
 		if not (it is Dictionary) or not _is(it, need):
 			continue
 		var w := worth(it)
 		if w < 0.0 and need.gp > 0.0:
-			unsaid.append(it)
+			none.append(it)
 		else:
 			known.append([maxf(0.0, w), it])
 	known.sort_custom(func(a, b): return a[0] < b[0])
+	return [known, none]
+
+# One for each of `many`, each worth enough by itself.
+static func _find_each(ch: Dictionary, need: Dictionary, many: int) -> Dictionary:
+	var g := _gear(ch, need)
+	var out := {"ok": false, "have": "", "picks": [], "over": 0.0, "low": "", "unsaid": false}
+	var left := many
+	var names := []
+	for k in g[0] + g[1].map(func(x): return [-1.0, x]):
+		if k[0] >= 0.0 and k[0] < need.gp:
+			out.low = str(k[1].get("name", ""))
+			continue
+		var n := mini(left, _qty(k[1]))
+		if n <= 0:
+			continue
+		left -= n
+		out.picks.append([str(k[1].get("id", "")), n])
+		names.append(("%d × " % n if n > 1 else "") + str(k[1].get("name", "")))
+		out.unsaid = out.unsaid or k[0] < 0.0
+	out.ok = left <= 0
+	out.have = ", ".join(names)
+	if names.size():
+		out.low = ""
+	return out
+
+# What in the gear meets a need: {ok, have (its words), picks: [[id, how many]], over (gp left over), low (one
+# that isn't worth enough)}. The cheapest that does; one whose worth nobody wrote down counts, last. many: for
+# how many corpses, creatures or Hit Dice (a need with "per").
+static func _find(ch: Dictionary, need: Dictionary, many := 1) -> Dictionary:
+	if need.has("coin"):
+		var got := int(U.num(U.dg(ch, "currency").get(need.coin[1])))
+		return {"ok": got >= int(need.coin[0]), "have": "%d %s" % [got, need.coin[1]], "picks": [], "over": 0.0, "low": ""}
+	if need.has("per"):
+		if need.per.by == "each":
+			return _find_each(ch, need, many)
+		need = need.duplicate()
+		need.gp *= many
+	var g := _gear(ch, need)
+	var known: Array = g[0]
+	var unsaid: Array = g[1]
 	for k in known:
 		if k[0] >= need.gp:
 			return {"ok": true, "have": str(k[1].get("name", "")), "picks": [[str(k[1].get("id", "")), 1]], "over": k[0] - need.gp, "low": ""}
@@ -285,7 +344,7 @@ static func _is_focus(it: Dictionary, kinds: Array, y24: bool) -> bool:
 	for k in kinds:
 		match k:
 			"arcane":
-				if n.contains("arcane focus") or txt.contains("arcane focus") or staff or (_re("\\b(crystal|orb|rod|wand)\\b").search(n) != null and not n.contains("fishing") and not n.contains("ball")):
+				if n.contains("arcane focus") or txt.contains("arcane focus") or staff or (_re("\\b(crystal|orb|rod|wand)\\b").search(n) != null and _re("fishing|ball|forked|silver").search(n) == null):
 					return true
 			"druidic":
 				if n.contains("druidic focus") or txt.contains("druidic focus") or n.contains("mistletoe") or n.contains("totem") or n.contains("yew wand") or staff:
@@ -344,7 +403,17 @@ static func waived(ch: Dictionary, sp: Dictionary) -> bool:
 				return true
 	return false
 
-static func check(ch: Dictionary, sp: Dictionary) -> Dictionary:
+static func key(sp: Dictionary) -> String:
+	return "%s|%s" % [str(sp.get("name", "")), str(U.orv(sp.get("source"), ""))]
+
+# The sorcery points of one who knows 2024's Subtle Spell and has any left (core/bonus.gd sorcery), else {}.
+static func subtle_points(ch: Dictionary) -> Dictionary:
+	if not Edition.is_2024(ch) or not U.ag(ch, "features").any(func(f): return f is Dictionary and str(f.get("name", "")).contains("Subtle Spell")):
+		return {}
+	var tr: Dictionary = load("res://core/bonus.gd").sorcery(ch)
+	return tr if not tr.is_empty() and int(tr.get("max", 0)) > int(tr.get("used", 0)) else {}
+
+static func check(ch: Dictionary, sp: Dictionary, many := 1) -> Dictionary:
 	if rule == "off":
 		return {}
 	var comps := text_of(ch, sp)
@@ -353,8 +422,11 @@ static func check(ch: Dictionary, sp: Dictionary) -> Dictionary:
 	var needs := []
 	var ok := true
 	for n in needs_of(comps):
-		var f := _find(ch, n) if not _symbol(n) else _symbol_in(ch, sp)
+		var f := _find(ch, n, many) if not _symbol(n) else _symbol_in(ch, sp)
 		f["words"] = str(n.words)
+		f["gp"] = float(n.gp)
+		if n.has("per"):
+			f["per"] = n.per
 		f["used"] = bool(n.used)
 		f["coin"] = n.get("coin", [])
 		needs.append(f)
@@ -364,8 +436,10 @@ static func check(ch: Dictionary, sp: Dictionary) -> Dictionary:
 		var inside := _inside(comps)
 		var have := focus(ch, sp, inside)
 		var does := ["a Component Pouch"] + _kinds(ch, sp).filter(func(k): return FOCUS_NAME.has(k)).map(func(k): return FOCUS_NAME[k])
-		plain = {"words": inside, "ok": have != "", "have": have, "does": " or ".join(does)}
-		ok = ok and have != ""
+		var could: bool = have == "" and not subtle_points(ch).is_empty()
+		var by: bool = could and subtle == key(sp)
+		plain = {"words": inside, "ok": have != "" or by, "have": have if not by else "Subtle Spell", "does": " or ".join(does), "subtle": by, "could": could}
+		ok = ok and plain.ok
 	if needs.is_empty() and plain.is_empty():
 		return {}
 	return {"ok": ok, "needs": needs, "plain": plain}
@@ -391,6 +465,73 @@ static func why_not(ch: Dictionary, sp: Dictionary) -> String:
 			return "%s needs %s. %s" % [nm, n.words, "Your %s isn't worth enough." % n.low if str(n.low) != "" else "There's none in your Gear."]
 	return "%s needs %s. There's none in your Gear." % [nm, c.plain.does]
 
+# How to add what's missing, once they have it: the free rules' list has every costly one by name.
+static func tip(ch: Dictionary, sp: Dictionary) -> String:
+	var needs := needs_of(text_of(ch, sp))
+	var c := check(ch, sp)
+	for i in (c.get("needs", []) as Array).size():
+		if not c.needs[i].ok:
+			var nm := called(needs[i])
+			return "When you get it, add it in Gear as %s." % nm if nm != "" else ""
+	return ""
+
+# What the free rules' gear list calls the cheapest thing that does ("Gem-Encrusted Bowl (1,000 gp)"), or
+# how many of the dearest ("5 × Diamond (5,000 gp)"), or "".
+static func called(need: Dictionary) -> String:
+	if need.has("coin"):
+		return ""
+	var best := ""
+	var least := INF
+	var top := ""
+	var most := 0.0
+	for g in load("res://core/srd_items.gd").GEAR:
+		var it := {"name": str(g[0])}
+		if not _is(it, need):
+			continue
+		var w := worth(it)
+		if w >= need.gp and w < least:
+			least = w
+			best = it.name
+		if w > most:
+			most = w
+			top = it.name
+	if best == "" and need.sum and most > 0.0:
+		return "%d × %s" % [ceili(need.gp / most), top]
+	return best
+
+# What a spell's material is counted by, for the question before the cast: {one, many, by, most: how many the
+# gear does for}, {} for the others (and when there's none at all: why_not says so).
+static func asks(ch: Dictionary, sp: Dictionary) -> Dictionary:
+	var c := check(ch, sp)
+	if c.is_empty() or not c.ok:
+		return {}
+	for n in c.needs:
+		if n.has("per"):
+			var k := 1
+			while k < 40 and check(ch, sp, k + 1).ok:
+				k += 1
+			return (n.per as Dictionary).merged({"most": k})
+	return {}
+
+# The most the spell itself allows. SRD: Create Undead's three corpses with a 6th-level slot, one more for each
+# level above; Astral Projection's "you and up to eight willing creatures".
+static func allows(sp: Dictionary, lv: int) -> int:
+	return 3 + maxi(0, lv - 6) if str(sp.get("name", "")) == "Create Undead" else 9
+
+# The thing in the gear this cast would count on with no worth written down: {id, name, gp, words}, or {}.
+static func unsaid(ch: Dictionary, sp: Dictionary, many := 1) -> Dictionary:
+	var c := check(ch, sp, many)
+	for n in c.get("needs", []):
+		if n.ok and n.get("unsaid", false) and n.gp > 0.0:
+			for p in n.picks:
+				var it = load("res://core/play.gd").item(ch, str(p[0]))
+				if it is Dictionary and worth(it) < 0.0:
+					return {"id": str(p[0]), "name": str(it.get("name", "")), "gp": n.gp * (many if n.has("per") and n.per.by == "gp" else 1), "words": str(n.words)}
+	return {}
+
+static func priced(name: String, gp: float) -> String:
+	return "%s (%s gp)" % [name.strip_edges(), _gp(gp)]
+
 # For the spell's card: what it needs, and what you have for it.
 static func lines(ch: Dictionary, sp: Dictionary) -> Array:
 	var c := check(ch, sp)
@@ -400,25 +541,37 @@ static func lines(ch: Dictionary, sp: Dictionary) -> Array:
 	for n in c.needs:
 		out.append(["Needs: %s%s" % [n.words, ", used up" if n.used else ""], "need"])
 		if n.ok:
-			out.append(["In your Gear: %s%s" % [n.have, " (its worth isn't written down)" if n.get("unsaid", false) else ""], "ok"])
+			var many := ""
+			if n.has("per"):
+				var a := asks(ch, sp)
+				if not a.is_empty():
+					n.have = str(check(ch, sp, a.most).needs[c.needs.find(n)].have)
+					many = ", enough for %d %s" % [a.most, a.one if a.most == 1 else a.many]
+			out.append(["In your Gear: %s%s%s" % [n.have, many, " (its worth isn't written down)" if n.get("unsaid", false) else ""], "ok"])
 		else:
 			out.append(["Your %s isn't worth enough" % n.low if str(n.low) != "" else "None in your Gear", "no"])
 	if not (c.plain as Dictionary).is_empty():
 		if str(c.plain.words) != "":
 			out.append(["Needs: %s" % c.plain.words, "need"])
 		out.append(["%s stands in for it" % _cap(str(c.plain.have)) if c.plain.ok else "None in your Gear: %s does" % c.plain.does, "ok" if c.plain.ok else "no"])
+		if c.plain.could and not c.plain.ok:
+			out.append(["Or Subtle Spell, for 1 sorcery point", "need"])
 	return out
 
 # ---------- used up by a cast ----------
 
 # Takes what this cast uses up. [{coin: [n, kind]} | {item: the item as it was, n, back: the id of what's left
-# of it}] for give_back, [] when nothing is.
-static func take(ch: Dictionary, sp: Dictionary) -> Array:
-	var c := check(ch, sp)
+# of it} | {points: the counter's key, n} for Subtle Spell's] for give_back, [] when nothing is.
+static func take(ch: Dictionary, sp: Dictionary, many := 1) -> Array:
+	var c := check(ch, sp, many)
 	var out := []
 	if c.is_empty() or not c.ok:
 		return out
 	var Play = load("res://core/play.gd")
+	if c.plain.get("subtle", false):
+		var tr := subtle_points(ch)
+		Play.set_used(ch, str(tr.key), int(tr.used) + 1)
+		out.append({"points": str(tr.key), "n": 1})
 	for n in c.needs:
 		if not n.used:
 			continue
@@ -454,11 +607,18 @@ static func words(took: Array) -> String:
 	for r in took:
 		if r.has("coin"):
 			out.append("%d %s" % [int(r.coin[0]), r.coin[1]])
+		elif r.has("points"):
+			out.append("1 sorcery point (Subtle Spell)")
 		elif r.has("back"):
 			out.append("part of your %s" % r.item.get("name", ""))
 		else:
 			out.append(("%d × " % int(r.n) if int(r.n) > 1 else "") + str(r.item.get("name", "")))
 	return ", ".join(out)
+
+# "your Diamond (300 gp)", for a sentence.
+static func yours(took: Array) -> String:
+	var w := words(took)
+	return w if took.any(func(r): return r.has("points")) else "your " + w.trim_prefix("part of your ")
 
 # The cast was taken back: they're in the gear again, as they were.
 static func give_back(ch: Dictionary, took: Array) -> void:
@@ -466,6 +626,11 @@ static func give_back(ch: Dictionary, took: Array) -> void:
 	for r in took:
 		if r.has("coin"):
 			Play.receive(ch, int(r.coin[0]), str(r.coin[1]))
+			continue
+		if r.has("points"):
+			var tg = Play._target(ch, str(r.points))
+			if tg is Dictionary:
+				Play.set_used(ch, str(r.points), maxi(0, int(U.num(tg.get("used"))) - int(r.n)))
 			continue
 		if r.has("back"):
 			Play.remove_item(ch, str(r.back))

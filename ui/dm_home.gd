@@ -203,6 +203,9 @@ func _home() -> void:
 	col.add_child(K.tour(_row("Maps", "%d map%s on this device" % [n, "" if n == 1 else "s"], _open_map), "dm_maps"))
 	var mine: int = Monsters.all().keys().filter(func(k): return Monsters._mine.has(k)).size()
 	col.add_child(_row("Monsters", "%d in the app%s" % [Monsters.all().size() - mine, (" · %d of yours" % mine) if mine else (" · yours need file access: tap" if Monsters.blocked() else "")], _monsters))
+	var rules := _row("House rules", load("res://core/house.gd").short(TableNet.get_net(get_tree())), _house_rules)
+	rules.name = "HomeHouseRules"
+	col.add_child(rules)
 	col.add_child(_row("Ask the wizard", "rules, monsters, the party's sheets, a name in a hurry", _ask_page))
 	col.add_child(K.gap(8))
 	var net0 = TableNet.running(get_tree())
@@ -234,6 +237,14 @@ func _big(title: String, sub: String, gold: bool) -> Control:
 	var v := K.VB(2, [K.L(title, t.fb, 19, t.bg.fill2 if gold else t.accent, HORIZONTAL_ALIGNMENT_CENTER),
 		K.L(sub, t.fb, 13, Color(t.bg.fill2, 0.75) if gold else t.text2, HORIZONTAL_ALIGNMENT_CENTER)])
 	return K.P({"fill": t.accent if gold else t.bg.fill2, "radius": 16, "border": t.accent, "bw": 2.0}, v, [14, 12, 14, 12])
+
+# The House rules window, with no table running too (the user asked where it was, 2026-12-22: it was only in
+# the table's menu). What's set here is this device's, and goes along to a table where this DM runs the game.
+func _house_rules() -> void:
+	var w: Control = load("res://ui/house_rules.gd").open(get_tree(), t, TableNet.get_net(get_tree()))
+	w.tree_exited.connect(func():
+		if is_inside_tree() and mv == null and find_child("HomeHouseRules", true, false) != null:
+			_home.call_deferred())  # its line says what's on now
 
 func _host() -> void:
 	var net = TableNet.get_net(get_tree())

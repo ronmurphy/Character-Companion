@@ -547,7 +547,12 @@ static func _apply_op(c: Dictionary, o) -> String:
 			if i < 0: return "not_found"
 			var mats: String = Play.Materials.why_not(c, U.ag(c, "spells")[i])
 			if mats != "": return "no_material: " + mats
-			if Play.cast(c, i, int(U.num(o.get("level", -1)))) < 0: return "none_left"
+			var many := maxi(1, int(U.num(o.get("many", 1))))  # Create Undead's corpses, Astral Projection's creatures
+			var asks: Dictionary = Play.Materials.asks(c, U.ag(c, "spells")[i])
+			if many > int(asks.get("most", many)): return "no_material: their Gear has enough for %d %s" % [int(asks.most), str(asks.one if int(asks.most) == 1 else asks.many)]
+			var gem: Dictionary = Play.Materials.unsaid(c, U.ag(c, "spells")[i], many)
+			if not gem.is_empty(): return "unknown_worth: it needs %s, and nothing says what their %s is worth. Ask the player; they can write it in its name in Gear, like %s, or cast it from the sheet, which asks them" % [gem.words, gem.name, Play.Materials.priced(gem.name, gem.gp)]
+			if Play.cast(c, i, int(U.num(o.get("level", -1))), many) < 0: return "none_left"
 		"rest":
 			if str(o.get("kind", "")) == "long":
 				# At least 1 hit point to start a long rest (SRD 5.1; ui/sheet.gd NO_LONG_REST).
