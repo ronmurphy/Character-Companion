@@ -3825,6 +3825,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 const LEAVE := ["Call a save", "Hurt / heal", "Loot", "NPCs", "All targets", "Tools", "House rules", "Play test", "Rewards", "View", "Ask", "Freeze", "Moves", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
 	"Light", "Back to my token", "History", "Notes", "Send a note", "Test party", "Clock", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
+var _bar_gap := 8
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
 
 # One button of the bar: its chip, and its name and line in ••• if it has to leave ("" stays).
@@ -3856,12 +3857,12 @@ func _clock_text(net) -> String:
 	var rd := "Round %d · %s" % [int(net.fight.round), ClockCard.fight_time(net.fight)]
 	return "%s  |  %s" % [rd, when] if size.x >= 1000 * K.S else rd
 
-func _clock_chip(net) -> Control:
+func _clock_chip(net, pic := true) -> Control:
 	var c: Dictionary = net.the_clock()
 	var fighting: bool = net.in_fight() and int(net.fight.get("round", 0)) > 0
 	var l := K.L(_clock_text(net), t.fb, 13, t.text)
 	l.name = "ClockText"
-	var p := _chip(K.HB(6, [K.center_v(K.glyph("clock" if fighting else Clock.icon(c), t.accent, 15)), K.center_v(l)]), open_clock)
+	var p := _chip(K.HB(6, ([K.center_v(K.glyph("clock" if fighting else Clock.icon(c), t.accent, 15))] if pic else []) + [K.center_v(l)]), open_clock)
 	p.name = "ClockChip"
 	p.tooltip_text = "The game clock: %s. %s" % [Clock.words(c), "Move it on, or set it" if net.is_dm() else "What's running on you, and for how long"]
 	return p
@@ -4175,6 +4176,7 @@ func _top_bar(rec: Dictionary) -> Control:
 		map_at = items.find(map_it) if map_it != null else -1
 	# Too wide: the map's date without its year, then buttons into ••• until the rest fits.
 	_bar_w = size.x if size.x > 0 else get_viewport_rect().size.x
+	_bar_gap = 6 if _bar_w < 480 * K.S else 8  # a phone upright: a little closer, for the clock
 	var room := _bar_w - 20 * K.S
 	var gone := pre_gone
 	var forced := []  # in ••• whatever the room (Moves in a fight), in its place in LEAVE's order
@@ -4189,9 +4191,16 @@ func _top_bar(rec: Dictionary) -> Control:
 		if _row_w(items, gone) <= room:
 			break
 		if nm == "Clock" and map_at >= 0:
-			# A phone upright: the map's name without its size, before the clock goes.
-			items[map_at].node.free()
-			items[map_at].node = K.tour(_map_chip(_short_title(rec)), "maps")
+			# A phone upright: before the clock goes, the map's name without its size, then the clock
+			# without its picture, then a long name cut short.
+			var title := _short_title(rec)
+			_new_node(items[map_at], K.tour(_map_chip(title), "maps"))
+			for it in items:
+				if it.name == "Clock" and _row_w(items, gone) > room:
+					_new_node(it, _clock_chip(netb, false))
+			while _row_w(items, gone) > room and title.length() > 6:
+				title = title.trim_suffix("…").left(-1).strip_edges() + "…"
+				_new_node(items[map_at], K.tour(_map_chip(title), "maps"))
 			if _row_w(items, gone) <= room:
 				break
 		for it in items:
@@ -4240,10 +4249,15 @@ func _top_bar(rec: Dictionary) -> Control:
 	for side in ["left", "right", "top"]:
 		bar.add_theme_constant_override("margin_" + side, int(10 * K.S))
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var hb := K.HB(8, kids)
+	var hb := K.HB(_bar_gap, kids)
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(hb)
 	return bar
+
+# Another chip for one of the bar's buttons, before the bar is on screen.
+func _new_node(it: Dictionary, node: Control) -> void:
+	it.node.free()
+	it.node = node
 
 func _map_chip(text: String) -> Control:
 	return _chip(K.HB(6, [K.L(text, t.fb, 13, t.text), K.center_v(K.icon("chevron_down", t.accent, 11))]), _open_maps)
@@ -4259,7 +4273,7 @@ func _row_w(items: Array, gone: Array) -> float:
 	if gone.size() or ask_switch.is_valid():
 		w += 44 * K.S  # •••, about (its gap: n)
 		n += 1
-	return w + 8 * K.S * maxf(0, n - 1)
+	return w + _bar_gap * K.S * n  # a gap between each two, the note's in the empty middle too (BarNote)
 
 # A control's least width before it's on screen: Godot leaves a chip's padding and a row's gaps out of
 # get_combined_minimum_size until a frame after it's added (a chip came out 24 short), so those are

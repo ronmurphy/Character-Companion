@@ -199,6 +199,28 @@ func _run() -> void:
 	await _resize(home, 412, 915)
 	names = _names(mv)
 	ok("a phone upright: ••• and the bar fits", "•••" in names and _fits(mv), [names, mv._bar.get_child(0).get_combined_minimum_size().x, mv.size.x])
+	# The game clock stays on an upright phone's bar at its widest ("12:00 pm" went into •••, 2026-12-23):
+	# its picture goes first, then a long map name is cut short.
+	var was_fight: Dictionary = net.fight
+	var was_clock: Dictionary = net.the_clock().duplicate()
+	var rec: Dictionary = mv.current()
+	var was_name = rec.get("name")
+	net.fight = {}
+	net.clock.off = 12 * 3600 - int(net.clock.e)
+	for nm in ["Cellar", "The Goblin Hideout of Doom"]:
+		rec["name"] = nm
+		mv._rebuild_bar()
+		await _frames()
+		names = _names(mv)
+		ok("a phone upright, noon, \"%s\": the clock is on the bar, the table's button too, and it fits" % nm, "12:00 pm" in names and names.any(func(n): return n.begins_with("At the table · ")) and names.any(func(n): return n.begins_with(nm.left(4))) and _fits(mv), [names, mv._bar.get_child(0).get_combined_minimum_size().x, mv.size.x])
+	if was_name == null:
+		rec.erase("name")
+	else:
+		rec["name"] = was_name
+	net.clock = was_clock
+	net.fight = was_fight
+	mv._rebuild_bar()
+	await _frames()
 	await _resize(home, 1465, 915)
 	names = _names(mv)
 	rl = _rail_names(mv)
