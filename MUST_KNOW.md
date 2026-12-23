@@ -193,8 +193,8 @@ using it. Reliability matters more than new features: a bad night can lose the t
 **The week's rhythm** (the owner's, set in the week of 2026-12-14)
 
 - **Saturday to Wednesday: new code.** Features, new rules, shaders, pictures first for anything on
-  screen. Reviews by other AI agents (Antigravity, Codex, and Claude Duet's nightly check of the free
-  rules) check the work; a commit's body says which review it answers.
+  screen. Reviews by other AI agents (a separate Claude for the code, and Claude Duet's nightly check of
+  the free rules) check the work; a commit's body says which review it answers.
 - **Thursday and Friday: a freeze, fixes only.** The owner's line (2026-12-14): "A fix is something broken or a
   rule the app gets wrong. A missing rule waits for Saturday." A Dodge that never ends is a fix.
   Since 2026-12-20 a missing SRD rule doesn't wait either (the next point).

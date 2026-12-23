@@ -20,15 +20,15 @@ agent reviews it before anything is merged.
    must pass. Add a check for what you fixed or built.
 4. **Push your branch and open a pull request.** Say what changed for the players, and what you
    tested and how.
-5. **Never push to `main` or `friday-prep`,** and never force-push someone else's branch.
+5. **Never push to `main` or `friday-prep`,** and never force-push someone else's branch. The
+   owner's own agent is the exception for `friday-prep`: see MUST_KNOW.md, section 14.
 6. **Never commit** `samples/`, `packs/`, builds, keys, or text from D&D books outside the free
    rules (SRD 5.1 and 5.2).
 
 ## Working from your own copy, without git
 
 Some of the group would rather work on a copy of their own for a while and hand it back, instead
-of sending pull requests: Gabe's week with Codex, from Friday 2026-12-18, is the first (his job: a
-3D view of the map, brief in [docs/3d-view.md](docs/3d-view.md)). The owner's
+of sending pull requests. The owner's
 agent then compares the copy with the code it started from and merges the best of both. That works
 when the start is known and every change is easy to find, so:
 
