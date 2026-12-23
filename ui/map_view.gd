@@ -6324,7 +6324,19 @@ func _sync_turn() -> void:
 # Under 10 ft. on foot ("0 ft., fly 40 ft.": a ghost, a specter, a swarm of bats), its best speed
 # (the monster sweep, 2026-12-17: they moved a square a turn).
 func speed_squares(tk: Dictionary) -> int:
-	return maxi(1, speed_feet(str(Monsters.of(tk).get("speed", "30"))) / maxi(1, MP.feet(current())))
+	var ft := speed_feet(str(Monsters.of(tk).get("speed", "30")))
+	var slow := slowed_ft(tk)
+	if slow > 0:
+		return maxi(0, ft - slow) / maxi(1, MP.feet(current()))
+	return maxi(1, ft / maxi(1, MP.feet(current())))
+
+# Feet a player's Slow takes off it now (2024's Weapon Mastery, core/fight.gd mast_put): 10, however
+# many hits, or 0.
+func slowed_ft(tk: Dictionary) -> int:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or not net.in_fight():
+		return 0
+	return load("res://core/mastery.gd").SLOW_FT if Fight.mast_by(Fight.entry(net.fight, str(tk.get("id", ""))), "Slow").size() else 0
 
 static func speed_feet(sp: String) -> int:
 	var all := RegEx.create_from_string("(\\d+)").search_all(sp)

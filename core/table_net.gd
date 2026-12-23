@@ -3554,7 +3554,7 @@ func _between_end() -> void:
 			Fight.next(fight, _down_ids())  # gone since: the first one now
 		else:
 			fight.cur = str(e.id)
-			Fight.help_end(fight, str(e.id))
+			Fight._begins(fight, str(e.id))
 		var cur := Fight.entry(fight, str(fight.get("cur", "")))
 		if not cur.is_empty():
 			cur.erase("reacted")
@@ -3840,7 +3840,7 @@ func fight_op(op: Dictionary, tokens: Array = []) -> void:
 
 # A player's roll, their sheet's conditions, a condition, a spell ending, the DM's Out of the fight:
 # to a waiting fight when it has them (it's swapped in while the op runs, quietly).
-const HELD_OPS := ["init", "sheet_conds", "cond", "remove", "spell_end"]
+const HELD_OPS := ["init", "sheet_conds", "cond", "remove", "spell_end", "mastery", "mastery_used"]
 var _held_quiet := false
 
 func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
@@ -4103,9 +4103,10 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			_keep_undo()
 			_between_drop()  # the moves outside, cut short: from them on
 			Fight.turn_over(Fight.entry(fight, str(fight.get("cur", ""))))
+			Fight.mast_end(fight, str(fight.get("cur", "")))
 			fight.cur = id
 			fight.round = maxi(1, int(fight.get("round", 0)))
-			Fight.help_end(fight, id)  # their turn starts: their Help is over
+			Fight._begins(fight, id)
 			e.erase("reacted")
 			_fight_log("The DM made it %s's turn." % str(e.get("name", "?")))
 			_turn_start(e)
@@ -4230,6 +4231,24 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if e.is_empty() or not (dm_ok or _dev_in(fight, from)):
 				return
 			if not Fight.help_use(fight, id, "help_check" if str(op.get("kind", "")) == "check" else "help", str(op.get("by", "")).left(40)):
+				return
+		"mastery":
+			# 2024's Sap, Slow or Vex on the creature a player hit (core/fight.gd mast_put), or taken back:
+			# by the DM's device, which says whether it hit (ui/hit_card.gd _mast_apply). by: the attacker's entry.
+			if not dm_ok or e.is_empty():
+				return
+			if op.get("on", false) == true:
+				if not Fight.mast_put(fight, id, {"p": str(op.get("p", "")), "by": str(op.get("by", "")).left(40), "name": str(op.get("name", "?")).left(40), "uid": str(op.get("uid", "")).left(40)}):
+					return
+			elif not Fight.mast_off(fight, id, str(op.get("uid", ""))):
+				return
+		"mastery_used":
+			# The attack roll it counted for: a sapped monster's (the DM), or a player's next attack on the
+			# one they vexed (their own device).
+			var mb := str(op.get("by", "")).left(40)
+			if e.is_empty() or not (dm_ok or (str(op.get("p", "")) == "Vex" and mb != "" and from != "" and str(Fight.entry(fight, mb).get("dev", "")) == from)):
+				return
+			if not Fight.mast_use(fight, id, str(op.get("p", "")), mb):
 				return
 		"help_off":
 			# The helper's "Not used after all": their Help is taken back.

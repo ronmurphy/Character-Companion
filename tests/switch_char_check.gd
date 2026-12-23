@@ -73,7 +73,10 @@ func _run() -> void:
 	net.ch = sildah
 	net.table_name = "Sildah's table"
 	main.show_dm()
-	await process_frame
+	for k in 30:  # (a busy computer: one frame wasn't always enough, 2026-12-22)
+		await process_frame
+		if _label(list, "Stop hosting to run the game?") != null:
+			break
 	ok("Run the game while hosting: asked first, the list still there", main.screen == list and _label(list, "Stop hosting to run the game?") != null)
 	_tap(_label(list, "Stay as Sildah"))
 	await process_frame

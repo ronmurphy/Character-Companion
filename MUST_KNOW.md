@@ -653,6 +653,12 @@ art or code). They should replace the plain roll message while keeping the same 
 - **Lay on Hands** (`core/lay_hands.gd`, its window `ui/lay_hands.gd`): 2014 an action, 2024 a bonus
   action. A heal can carry `cure` (conditions it ends): `HealTo.give(…, cure)`, then `cured` on its
   history line is what really came off, so the Undo puts back only that.
+- **2024's Weapon Mastery** (`core/mastery.gd`, its window `ui/mastery.gd`): the attack carries `mastery`
+  (`Mastery.sent`), and only the DM's device does it, once it's known whether it hit
+  (`hit_card.gd _mast_apply`), so a changed call takes it back. Sap, Slow and Vex sit on the creature's
+  fight entry (`mast`, `core/fight.gd mast_put`); a roll that uses something up goes through
+  `dm_card.gd _roll_used` (monsters) or `sheet.gd _help_spent`, `_vex_spent` (players). Cleave and Nick
+  are attacks of the player's own (`rail_attack(…, free)`).
 - **Fight rules the table keeps** (both years):
   - **Conditions:** Grappled, Restrained, Paralyzed, Petrified, Unconscious (and 2014 Stunned) make
     speed 0: the Move tile, the lit squares and a dragged token stop and say why. 0 HP is
@@ -740,7 +746,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 134 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 135 checks now (the `CMD[...]` lines of `tests/all.sh`).
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about

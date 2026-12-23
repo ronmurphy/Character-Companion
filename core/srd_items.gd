@@ -66,18 +66,24 @@ const MASTERY := {"Battleaxe": "Topple", "Blowgun": "Vex", "Club": "Slow", "Dagg
 
 # A weapon's 2024 mastery by its base weapon or name ("Longsword", "Crossbow, Hand"), or "".
 static func mastery_of(w: Dictionary, name := "") -> String:
-	var key := func(n) -> String:
-		var parts := Array(str(n).to_lower().replace(",", " ").replace("-", " ").split(" ", false))
-		parts.sort()
-		return " ".join(parts)
-	for n in [w.get("baseType"), name]:
-		if n == null or str(n) == "":
-			continue
-		var k: String = key.call(n)
+	return str(MASTERY.get(mastery_kind(w, name), ""))
+
+# Which of MASTERY's weapons it is ("Crossbow, Hand" is the Hand Crossbow), or "".
+static func mastery_kind(w: Dictionary, name := "") -> String:
+	if _mastery_keys.is_empty():
 		for m in MASTERY:
-			if key.call(m) == k:
-				return MASTERY[m]
+			_mastery_keys[_words_key(m)] = m
+	for n in [w.get("baseType"), name]:
+		if n != null and str(n) != "" and _mastery_keys.has(_words_key(str(n))):
+			return _mastery_keys[_words_key(str(n))]
 	return ""
+
+static var _mastery_keys := {}  # made once: the sheet asks for every weapon, every time it's worked out
+
+static func _words_key(n: String) -> String:
+	var parts := Array(n.to_lower().replace(",", " ").replace("-", " ").split(" ", false))
+	parts.sort()
+	return " ".join(parts)
 
 # A magic weapon made from any of several (Defender, Vorpal Sword): the likeliest first in the suggestions.
 const COMMON := ["Longsword", "Greatsword", "Rapier", "Shortsword", "Scimitar", "Battleaxe", "Warhammer", "Greataxe", "Dagger",

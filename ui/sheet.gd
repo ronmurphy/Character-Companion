@@ -52,6 +52,7 @@ const Cover := preload("res://core/cover.gd")
 const Ammo := preload("res://core/ammo.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
 const LayHands := preload("res://core/lay_hands.gd")
+const Mastery := preload("res://core/mastery.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const HpPad := preload("res://ui/hp_pad.gd")
 const WildShape := preload("res://ui/wild_shape.gd")
@@ -1786,8 +1787,12 @@ func _attacks_card() -> Control:
 		if amw != "":
 			sub += " · " + amw
 		var sub_l: Control = K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
-		if a.has("hands"):
-			sub_l = K.HB(6, [sub_l, K.center_v(_hands_tag(a))])  # a Versatile weapon: one hand or two
+		if a.has("hands") or a.has("mastTag"):
+			sub_l = K.HB(6, [sub_l])
+			if a.has("hands"):
+				sub_l.add_child(K.center_v(_hands_tag(a)))  # a Versatile weapon: one hand or two
+			if a.has("mastTag"):
+				sub_l.add_child(K.center_v(_mast_tag(a)))
 		var name_col := K.VB(0, [K.L(a.name, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), sub_l])
 		var d20 := K.icon("d20", t.accent, 15)
 		var hit := K.P(t.roll_btn, K.HB(5, [d20, K.L(U.signed(a.toHit), t.fn, 17, t.text)]), [9, 5, 10, 5])
@@ -1828,6 +1833,23 @@ func _hands_tag(a: Dictionary) -> Control:
 		tag.mouse_filter = Control.MOUSE_FILTER_STOP
 		K.on_tap(tag, _hands_switch.bind(a))
 	return tag
+
+# 2024's Weapon Mastery on a weapon's line (core/mastery.gd): its property, a tap says what it does and
+# changes it (ui/mastery.gd). Grey: not one of the kinds they've picked, or turned off.
+func _mast_tag(a: Dictionary) -> Control:
+	var m: Dictionary = a.mastTag
+	var on: bool = m.on and not Mastery.is_off(ch, str(m.p))
+	var col: Color = t.accent if on else t.text2
+	var tag := K.P({"fill": Color(col, 0.14 if on else 0.0), "radius": 9, "border": Color(col, 0.75 if on else 0.45), "bw": 1.0},
+		K.L(str(m.p) + ("" if on else (" · off" if m.on else " · not picked")), t.fb, 11, col), [7, 1, 7, 2])
+	tag.name = "MastTag"
+	tag.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(tag, mast_info.bind(str(m.kind)))
+	return tag
+
+func mast_info(kind := "") -> void:
+	if await load("res://ui/mastery.gd").ask(get_tree(), t, ch, kind):
+		_changed()
 
 func _hands_switch(a: Dictionary) -> void:
 	var st := Play._state(ch)
@@ -2129,6 +2151,7 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	if r.is_empty():
 		return []
 	_help_spent(fx.get("help", {}))
+	_vex_spent(fx.get("vex", {}))
 	if unasked:
 		(r[3] as Array).append(["Reckless Attack: off this turn (not kept on the turn bar)", t.text2])
 	return ["To hit: " + r[0], r[1], r[2], r[3], r[4]]
@@ -2184,6 +2207,10 @@ func _target_fx(a := {}) -> Dictionary:
 		if not hf.is_empty():
 			off["adv"] = [hf.why]
 			off["help"] = hf.help
+		var vo := _vex_fx(net)
+		if not vo.is_empty():
+			off["adv"] = off.get("adv", []) + [vo.why]
+			off["vex"] = vo
 		return off
 	var tg: Dictionary = net.my_target()
 	if tg.is_empty():
@@ -2199,6 +2226,9 @@ func _target_fx(a := {}) -> Dictionary:
 	var hf := _help_fx(net)
 	if not hf.is_empty():
 		adv.append(hf.why)
+	var vx := _vex_fx(net)
+	if not vx.is_empty():
+		adv.append(vx.why)
 	var sq := maxi(1, int(net.grid_feet()))
 	var reach := TargetPick.attack_reach(a) if not a.is_empty() else 5
 	var ranged: bool = a.get("ranged", false) == true or (str(a.get("kind", "")) == "weapon" and str(a.get("notes", "")).contains("Thrown") and gap * sq > (10 if str(a.get("notes", "")).contains("Reach") else 5))
@@ -2222,7 +2252,29 @@ func _target_fx(a := {}) -> Dictionary:
 	var out := {"adv": adv, "dis": dis, "crit": r.crit and not ranged_far(a, gap, sq)}
 	if not hf.is_empty():
 		out["help"] = hf.help
+	if not vx.is_empty():
+		out["vex"] = vx
 	return out
+
+# 2024's Vex: a hit of mine on my target gives my next attack roll on it advantage (core/fight.gd
+# mast_put): {why, id (its entry), by (mine)}, {} without.
+func _vex_fx(net) -> Dictionary:
+	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or net.is_dm():
+		return {}
+	var tg := str(net.my_target().get("id", ""))
+	var me := str(net.my_entry().get("id", ""))
+	if tg == "" or me == "" or load("res://core/fight.gd").mast_by(load("res://core/fight.gd").entry(net.fight, tg), "Vex", me).is_empty():
+		return {}
+	return {"why": "Vex, from your last hit on it", "id": tg, "by": me}
+
+# That roll is made: gone for everyone, and here at once (as _help_spent).
+func _vex_spent(v: Dictionary) -> void:
+	var net = _table()
+	if v.is_empty() or net == null:
+		return
+	if net.role == "guest" and net.fight is Dictionary:
+		load("res://core/fight.gd").mast_use(net.fight, str(v.id), "Vex", str(v.by))
+	net.fight_op({"op": "mastery_used", "id": str(v.id), "p": "Vex", "by": str(v.by)})
 
 # Allies' Help on my target (core/fight.gd help_all): {why: "Holt's Help", help: core/fight.gd help_got's}, {}
 # when none.
@@ -2416,20 +2468,27 @@ var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
 # bonus: the bonus action it is (the turn strip's "Off-hand attack"), not an attack of the Action.
 # opp: an opportunity attack (ui/opp_card.gd): at the one leaving my reach, no question, with my
 # reaction (not the turn's Attack).
-func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
+# free: 2024's Weapon Mastery (core/mastery.gd), an attack that takes neither an attack of the Action nor
+# the bonus action: "Nick" (the off-hand attack as part of the Attack action), "Cleave" (at a second
+# creature beside the one just hit, aimed at already: _cleave_verdict).
+func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
 		_toast(str(a.name), str(a.off), "")
 		return
 	if str(a.get("kind", "")) == "spell" and _no_casting(str(a.name), {}, rail_attack.bind(a, bonus, opp)):  # a cantrip on the rail
 		return
-	if _blocked("reaction" if opp else ("bonus" if bonus != "" else "attack"), 0 if opp or bonus != "" else _beams(a), {} if opp or bonus != "" else a):
-		return
-	if not opp and bonus == "" and _loading_block(a):
+	if free == "":
+		if _blocked("reaction" if opp else ("bonus" if bonus != "" else "attack"), 0 if opp or bonus != "" else _beams(a), {} if opp or bonus != "" else a):
+			return
+		if not opp and bonus == "" and _loading_block(a):
+			return
+	elif free == "Nick" and _blocked("turn"):
 		return
 	if await _ammo_block(a):
 		return
-	var tg0: Dictionary = get_tree().root.get_node("TableNet").my_target() if opp and is_inside_tree() else {}
-	var at: String = (" → " + str(tg0.get("name", ""))) if opp else await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
+	var aimed := opp or free == "Cleave"  # at the one aimed at now, no question
+	var tg0: Dictionary = get_tree().root.get_node("TableNet").my_target() if aimed and is_inside_tree() else {}
+	var at: String = (" → " + str(tg0.get("name", ""))) if aimed else await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
 		return
 	var h: Array = await _hit_roll(int(a.toHit) + _hit_vs(a), a.name, a)
@@ -2443,14 +2502,26 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 	_changed_quiet()
 	if opp:
 		pass  # the reaction (ui/opp_card.gd marked it)
+	elif free != "":
+		if free == "Nick" and _table() != null and not _table().my_turn().is_empty():
+			_table().my_turn()["nicked"] = true
+			_table().my_turn().did.append("Nick: " + str(a.name))
+			_table().turn_changed.emit()
 	elif bonus != "":
 		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
 			tu._bonus_mark("bonus", bonus)
 	else:
 		_turn_used("attack", a)
 		_loading_used(a)
+	var mast := Mastery.sent(ch, a)
 	if h[2] == 1:
-		_toast(a.name + at, h[3] + [[h[0], hit_col()], ["A miss, no damage.", t.text2]] + am, [[str(h[1]), hit_col()]])
+		var gz := Mastery.graze(mast)
+		_toast(a.name + at, h[3] + [[h[0], hit_col()], ["A miss, no damage." if gz <= 0 else "A miss. Graze: %d %s all the same" % [gz, _dmg_type(a)], t.text2]] + am,
+			[[str(h[1]), hit_col()]] + ([[" / ", t.text2], [str(gz), dmg_col()]] if gz > 0 else []))
+		if gz > 0 and _to_dm():
+			# Graze deals its damage on a natural 1 too: this miss goes to the DM's device, which writes its line.
+			_send_attack(str(a.name), int(h[1]), false, 0, _dmg_type(a), false, {"rolls": _hit_rolls(h), "mastery": mast, "nat1": true})
+			return
 		_miss_fx(str(a.name), _dmg_type(a))
 		_nat1_said(str(a.name), h)
 		return
@@ -2465,8 +2536,13 @@ func rail_attack(a: Dictionary, bonus := "", opp := false) -> void:
 	# Divine Smite: at a table it waits for the DM's device to say it hit (_smite_verdict); the user's
 	# test, 2026-12-16: this one-tap attack never asked.
 	await _smite(a, h[2] == 20 or auto, true, rr)
+	if free == "":
+		_cleave_watch(a)
 	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
-		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts})
+		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": mast})
+	var ml := Mastery.if_line(ch, a)
+	if ml != "":
+		h[3].append([ml, t.accent])
 	if by_range:
 		h[3].append(["A critical hit if it hits: %s, %d-20 (its dice doubled)" % [str(cr.why), int(cr.min)], t.accent])
 	elif auto:
@@ -2529,7 +2605,7 @@ func _roll_damage(a: Dictionary) -> void:
 	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
 	if not (recent and lh.get("miss", false)):
 		_send_attack(str(a.name), int(lh.roll) if recent else null, recent and lh.get("crit", false), int(dm[1]) + int(rr.add), _dmg_type(a), false,
-			{"rolls": (lh.get("rolls", []) if recent else []) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts})
+			{"rolls": (lh.get("rolls", []) if recent else []) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": Mastery.sent(ch, a)})
 	_last_hit = {}
 
 var _last_hit := {}  # the last attack roll from the sheet: its damage, tapped next, goes with it
@@ -2605,8 +2681,10 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 	var aim: Dictionary = extra.get("aim") if extra.get("aim") is Dictionary else {}
 	extra.erase("aim")
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
-	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not extra.has("cond")):
-		return  # (a condition on a failed save goes with no damage: Hold Person)
+	if extra.get("mastery") is Dictionary and (extra.mastery as Dictionary).is_empty():
+		extra.erase("mastery")
+	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not extra.has("cond") and not extra.get("nat1", false)):
+		return  # (a condition on a failed save goes with no damage: Hold Person; Graze's natural 1 too)
 	var tg: Dictionary = aim if not aim.is_empty() else net.my_target()
 	if tg.is_empty():
 		return
@@ -2622,6 +2700,11 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 		r["no_cover"] = nc
 	_dice_go()
 	_hand.then(net.send_attack.bind(r))
+
+# An attack goes to the DM's device now: at a table, not the DM, aimed at someone.
+func _to_dm() -> bool:
+	var net = _table()
+	return net != null and net.role != "" and not net.is_dm() and not net.my_target().is_empty()
 
 # Cover this attack or spell pays no heed to (core/cover.gd ignores, spell_ignores): 0, 2 or 5. The
 # DM's card leaves it out.
@@ -3045,21 +3128,101 @@ func _smite_verdict() -> void:
 	if net == null or net.role == "" or Time.get_ticks_msec() - int(_smite_wait.ms) > 60000:
 		_smite_wait = {}
 		return
-	var from := "%s (%s)" % [str(_smite_wait.name), str(U.dg(ch, "identity").get("name", ""))]
-	for e in net.combat_log:
-		if not (e is Dictionary) or str(e.get("k", "")) != "hit" or str(e.get("from", "")) != from or str(e.get("by_dev", "")) != net.device_id() \
-				or (_smite_wait.seen as Array).has(str(e.get("id", ""))):
-			continue
-		var w := _smite_wait
-		_smite_wait = {}
-		if e.get("miss", false) or e.get("down", false) or e.get("undone", false):
-			return
-		var got := await _smite_roll(w.a, w.crit, net)
-		if got.is_empty() or int(got.add) <= 0:
-			return  # (no bonus action left: not said after every hit)
-		_toast("Divine Smite", got.lines, [[str(got.add), dmg_col()]])
-		_send_attack("Divine Smite", null, false, int(got.add), "radiant", false, {"rolls": _said_rolls(got.lines), "aim": w.get("tg", {})})
+	var e := _hit_line(net, _smite_wait)
+	if e.is_empty():
 		return
+	var w := _smite_wait
+	_smite_wait = {}
+	if e.get("miss", false) or e.get("down", false) or e.get("undone", false):
+		return
+	_smiting = true
+	var got := await _smite_roll(w.a, w.crit, net)
+	_smiting = false
+	if got.is_empty() or int(got.add) <= 0:
+		return  # (no bonus action left: not said after every hit)
+	_toast("Divine Smite", got.lines, [[str(got.add), dmg_col()]])
+	_send_attack("Divine Smite", null, false, int(got.add), "radiant", false, {"rolls": _said_rolls(got.lines), "aim": w.get("tg", {})})
+
+var _smiting := false  # its question is up: Cleave's waits behind it
+
+# The DM's device's line in the history for an attack w waits on ({name, seen}), {} while there's none.
+func _hit_line(net, w: Dictionary) -> Dictionary:
+	var from := "%s (%s)" % [str(w.name), str(U.dg(ch, "identity").get("name", ""))]
+	for e in net.combat_log:
+		if e is Dictionary and str(e.get("k", "")) == "hit" and str(e.get("from", "")) == from and str(e.get("by_dev", "")) == net.device_id() \
+				and not (w.seen as Array).has(str(e.get("id", ""))):
+			return e
+	return {}
+
+# ---------- 2024's Cleave (core/mastery.gd) ----------
+# "If you hit a creature with a melee attack roll using this weapon, you can make a melee attack roll with
+# the weapon against a second creature within 5 feet of the first that is also within your reach. … You
+# can make this extra attack only once per turn." Whether it hit is the DM's device's to say, so it
+# waits for its line, as Divine Smite does; then asks who, when there's a second one there.
+var _cleave_wait := {}  # {name, a, ms, seen, tg (the first one)}
+var _cleaved := ""  # the turn it was used in (anyone's: an opportunity attack can cleave too)
+
+func _turn_now(net) -> String:
+	return "%s:%d:%s" % [str(net.fight.get("id", "")), int(net.fight.get("round", 0)), str(net.fight.get("cur", ""))] if net != null and net.in_fight() else ""
+
+func _cleave_watch(a: Dictionary) -> void:
+	var net = _table()
+	if str(a.get("mastery", "")) != "Cleave" or not a.has("cleave") or not _to_dm() or (_cleaved != "" and _cleaved == _turn_now(net)):
+		return
+	_cleave_wait = {"name": str(a.name), "a": a.duplicate(), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()}
+	if not net.combat_changed.is_connected(_cleave_verdict):
+		net.combat_changed.connect(_cleave_verdict)
+
+# Those it could go on to: alive, beside the first one, in this weapon's reach, no wall between, in my fight.
+func _cleave_foes(net, first: Dictionary, a: Dictionary) -> Array:
+	var f := TargetPick.table_toks(get_tree())
+	if f.mine < 0:
+		return []
+	var me: Dictionary = f.toks[f.mine]
+	var sq := maxi(1, int(net.grid_feet()))
+	var walls := TargetPick.walls_of(f)
+	var mates: Dictionary = net.fight_mates(str(me.get("id", "")))
+	return f.toks.filter(func(x): return x is Dictionary and TargetPick._monster(x) and str(x.get("id", "")) != str(first.get("id", "")) \
+		and not (x.has("hp") and int(x.hp) <= 0) and (mates.is_empty() or mates.has(str(x.get("id", "")))) \
+		and TargetPick.gap(first, x) <= 1 and TargetPick.gap(me, x) * sq <= TargetPick.attack_reach(a) and not TargetPick.walled(walls, me, x))
+
+func _cleave_verdict() -> void:
+	if _cleave_wait.is_empty():
+		return
+	var net = _table()
+	if net == null or net.role == "" or Time.get_ticks_msec() - int(_cleave_wait.ms) > 60000:
+		_cleave_wait = {}
+		return
+	var e := _hit_line(net, _cleave_wait)
+	if e.is_empty():
+		return
+	var w := _cleave_wait
+	_cleave_wait = {}
+	if e.get("miss", false) or e.get("undone", false):
+		return
+	await get_tree().process_frame
+	while _smiting:
+		await get_tree().process_frame
+	var foes := _cleave_foes(net, w.tg, w.a)
+	if foes.is_empty():
+		return
+	var words := {"no": "Nobody"}
+	for x in foes:
+		words[str(x.id)] = str(x.get("name", "?"))
+	var got := await _ask_type("Cleave", foes.map(func(x): return str(x.id)) + ["no"], "", words, "who else?",
+		"One more attack with your %s, once a turn: +%d to hit, %s damage." % [str(w.a.name), int(w.a.toHit), str(w.a.cleave).to_lower()])
+	if got in ["", "no"]:
+		return
+	_cleaved = _turn_now(net)
+	var was := str(net.my_target().get("id", ""))
+	var x: Dictionary = w.a.duplicate()
+	x.name = str(w.a.name) + " (Cleave)"
+	x.damage = str(w.a.cleave)
+	for k in ["mastery", "cleave", "thrownDamage"]:
+		x.erase(k)
+	net.aim_my_token(got)
+	await rail_attack(x, "", false, "Cleave")
+	net.aim_my_token(was)
 
 # The question, its dice and what it spends: {lines, add, maybe}; {} when nothing was picked.
 func _smite_roll(a: Dictionary, crit: bool, net) -> Dictionary:

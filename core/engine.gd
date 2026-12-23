@@ -7,6 +7,7 @@ const U := preload("res://core/util.gd")
 const Edition := preload("res://core/edition.gd")
 const Effects := preload("res://core/effects.gd")
 const ItemRules := preload("res://core/item_rules.gd")
+const Mastery := preload("res://core/mastery.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 
 const ABILS := ["str", "dex", "con", "int", "wis", "cha"]
@@ -599,6 +600,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 	# monk weapons when it's better, and the class's die in place of a smaller one.
 	var monk_die := martial_arts_die(ch)
 	var arts := monk_die if armor == null and shield == null else 0
+	var mast_kinds: Array = Mastery.kinds(ch)
 	for it in equipped:
 		if not (it.get("weapon") is Dictionary):
 			continue
@@ -673,10 +675,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 			notes.append("Versatile: one hand (%s in two%s)" % [w.versatile, ", not with a shield" if hands_lock != "" else ""])
 		elif U.truthy(w.get("versatile")):
 			notes.append("Versatile (%s)" % w.versatile)
-		if Edition.is_2024(ch) and Effects.has_feature(ch, "Weapon Mastery"):  # 2024: the weapon's mastery
-			var ms: String = load("res://core/srd_items.gd").mastery_of(w, str(it.get("name", "")))
-			if ms != "":
-				notes.append("Mastery: " + ms)
+		var ms: Dictionary = Mastery.of_weapon(ch, it, is_prof, mast_kinds)  # 2024: the weapon's mastery
+		if ms.get("on", false):
+			notes.append("Mastery: " + str(ms.p))
 		var die := str(w.versatile) if hands == 2 else str(U.orv(w.get("damage"), ""))
 		if monk and die.begins_with("1d") and die.substr(2).to_int() < arts:
 			die = "1d%d" % arts
@@ -697,6 +698,16 @@ static func compute(ch: Dictionary) -> Dictionary:
 			var one: float = dmg_bonus - rage_off + (2 if dueling and hands == 2 else 0)
 			var tdie := str(U.orv(w.get("damage"), "")) if hands == 2 else die
 			atk["thrownDamage"] = tdie + (U.signed(one) if one != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
+		if not ms.is_empty():
+			atk["mastTag"] = ms  # the sheet's tag, one they haven't picked too (ui/sheet.gd _mast_tag)
+			if ms.on:
+				var am := int(x.am(ab))
+				atk["mastery"] = str(ms.p)
+				atk["mastMod"] = am
+				atk["mastDc"] = 8 + am + int(pb)
+				if str(ms.p) == "Cleave" and melee:  # the second creature's: without the modifier, unless it's negative
+					var cb: float = dmg_bonus - maxi(0, am)
+					atk["cleave"] = die + (U.signed(cb) if cb != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 		atk["ab"] = ab  # the ability it attacks with (Reckless Attack: Strength; ui/sheet.gd _hit_roll)
 		if monk_die > 0 and monk_weapon(w, Edition.is_2024(ch)):
 			atk["monk"] = true  # an attack with it opens 2014's bonus strike (core/table_net.gd swung)

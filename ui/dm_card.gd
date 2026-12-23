@@ -104,7 +104,7 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	var down := _down_switch(mv, tk)
 	if down != null:
 		col.add_child(down)
-	col.add_child(_numbers(mv, st))
+	col.add_child(_numbers(mv, st, tk))
 	var esc := _escape_row(mv, tk)
 	if esc != null:
 		col.add_child(esc)
@@ -465,13 +465,17 @@ static func _down_switch(mv, tk: Dictionary) -> Control:
 		mv._canvas.queue_redraw())
 
 # AC, speed, passive Perception, and the abilities that matter most in a fight, as small boxes.
-static func _numbers(mv, st: Dictionary) -> Control:
+static func _numbers(mv, st: Dictionary, tk := {}) -> Control:
 	var ab: Array = st.get("abilities", [10, 10, 10, 10, 10, 10])
 	var pp := ""
 	var sm := RegEx.create_from_string("passive perception (\\d+)").search(str(st.get("senses", "")))
 	if sm != null:
 		pp = sm.get_string(1)
-	return boxes(mv.t, [["AC", str(int(st.get("ac", 0)))], ["SPEED", str(st.get("speed", "")).split(",")[0].replace(" ft.", "")], ["PASSIVE", pp],
+	var sp := str(st.get("speed", "")).split(",")[0].replace(" ft.", "")
+	var slow: int = mv.slowed_ft(tk) if not tk.is_empty() else 0
+	if slow > 0 and sp.is_valid_int():
+		sp = "%d ▾" % maxi(0, sp.to_int() - slow)  # 2024's Slow (its line below says who)
+	return boxes(mv.t, [["AC", str(int(st.get("ac", 0)))], ["SPEED", sp], ["PASSIVE", pp],
 		["STR", mod(ab[0])], ["DEX", mod(ab[1])], ["CON", mod(ab[2])]])
 
 static func boxes(t: Dictionary, pairs: Array) -> Control:
@@ -825,6 +829,13 @@ static func fight_rows(mv, tk: Dictionary) -> Control:
 		chip.name = "Cond_" + n
 		chip.tooltip_text = ("Take %s off" % n) + ((" (%d rounds left)" % left) if left > 0 else "")
 		fl.add_child(chip)
+	# 2024's Weapon Mastery on it (core/fight.gd mast_put): what a player's hit left there; a tap takes it off.
+	for m in e.get("mast", []) if e.get("mast") is Array else []:
+		var mc: Control = mv._chip(K.L(Fight.mast_word(m) + "  ×", t.fb, 12, t.accent), func():
+			net.fight_op({"op": "mastery", "id": id, "uid": str(m.get("uid", "")), "on": false}))
+		mc.name = "Mast_" + str(m.get("p", ""))
+		mc.tooltip_text = Fight.mast_why(m)
+		fl.add_child(mc)
 	if str(e.get("surp", "")) != "" and Fight.surprise_open(net.fight, e, str(e.surp)):
 		var sc: Control = mv._chip(K.L("Surprised  ×", t.fb, 12, _amber(t)), func(): net.fight_op({"op": "surprise", "id": id, "on": false}))
 		sc.name = "Surprised"
@@ -903,7 +914,7 @@ static func rows_key(mv, tk: Dictionary) -> String:
 		return ""
 	var conds: Array = (e.get("conds", []) as Array).map(func(c): return "%s:%d" % [str(c.get("n", "")), int(c.get("left", -1))]) if e.get("conds") is Array else []
 	return JSON.stringify([conds, -1 if e.get("init") == null else int(e.init), Fight.place(net.fight, str(e.id)),
-		str(net.fight.get("cur", "")) == str(e.id), more_given(net.fight, e), str(e.get("surp", "")), Fight.cant_yet(e)])
+		str(net.fight.get("cur", "")) == str(e.id), more_given(net.fight, e), str(e.get("surp", "")), Fight.cant_yet(e), e.get("mast", [])])
 
 # Surprised by 2014's rule and its first turn isn't over (core/fight.gd cant_yet): said over its
 # attacks, here and in the turn order. The DM isn't stopped, only told. Null when it isn't.
@@ -1767,14 +1778,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		var am := adv_for(mv, tk, st, a, state) if not tk.is_empty() else {"mode": 0}
 		ti = _ac_for(ti, am)
 		mode = int(am.mode)
-		var net_h = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
-		var hlp: Dictionary = (am.get("rules", {}) as Dictionary).get("help", {})
-		for by in hlp.get("bys", []) if net_h != null else []:
-			if net_h.role == "guest" and net_h.fight is Dictionary:
-				# Gone here at once too (Codex's review, 2026-12-15): a Multiattack's next roll before
-				# the host's copy comes back doesn't get it again (as ui/sheet.gd _help_spent).
-				Fight.help_use(net_h.fight, str(hlp.id), "help", str(by))
-			net_h.fight_op({"op": "help_used", "id": str(hlp.id), "kind": "attack", "by": str(by)})  # this attack used it
+		_roll_used(mv, tk, am)
 		var d1 := randi_range(1, 20)
 		var d2 := randi_range(1, 20)
 		var d := d1 if int(am.mode) == 0 else (maxi(d1, d2) if int(am.mode) == 1 else mini(d1, d2))
@@ -2159,6 +2163,26 @@ static func help_on(mv, net, tk: Dictionary, aim: String) -> Dictionary:
 	var recs: Array = Fight.help_all(Fight.entry(net.fight, aim), me).filter(func(x): return str(x.get("for", "")) == me or friend)
 	return Fight.help_got(recs, aim, "attack")
 
+# An attack of the token's is rolled (the app's dice or the DM's own): what counted for this one roll is
+# used up, for everyone: a player's Help on its target, and Sap on it (core/fight.gd mast_put).
+static func _roll_used(mv, tk: Dictionary, am: Dictionary) -> void:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if net == null:
+		return
+	var rules: Dictionary = am.get("rules", {}) if am.get("rules") is Dictionary else {}
+	var hlp: Dictionary = rules.get("help", {})
+	# On a guest's device it's gone here at once too (Codex's review, 2026-12-15): a Multiattack's next
+	# roll before the host's copy comes back doesn't get it again (as ui/sheet.gd _help_spent).
+	var here: bool = net.role == "guest" and net.fight is Dictionary
+	for by in hlp.get("bys", []):
+		if here:
+			Fight.help_use(net.fight, str(hlp.id), "help", str(by))
+		net.fight_op({"op": "help_used", "id": str(hlp.id), "kind": "attack", "by": str(by)})
+	if rules.get("sapped", false):
+		if here:
+			Fight.mast_use(net.fight, str(tk.get("id", "")), "Sap")
+		net.fight_op({"op": "mastery_used", "id": str(tk.get("id", "")), "p": "Sap"})
+
 # What the rules say for attack a on the token's target: core/attack_mode.gd's answer, {} with no target.
 static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dictionary:
 	var aim := str(tk.get("target", ""))
@@ -2237,8 +2261,13 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	var hlp := help_on(mv, net, tk, aim)
 	if not hlp.is_empty():
 		ex.adv_more.append(str(hlp.name))
+	# 2024's Sap from a player's hit: disadvantage on this one roll.
+	var sap: Array = Fight.mast_by(Fight.entry(net.fight, str(tk.get("id", ""))), "Sap") if net != null and net.in_fight() else []
+	if sap.size():
+		ex.dis_more.append("sapped by %s" % " and ".join(sap))
 	var r: Dictionary = AttackMode.mode(_fight_conds(net, str(tk.get("id", ""))), tc, at, ranged, who, ex)
 	r["help"] = hlp
+	r["sapped"] = sap.size() > 0
 	if has.call("Assassinate") and str(fe.get("surp", "")) != "" and Fight.surprised_now(net.fight, fe):
 		r["crit"] = true  # "any hit the assassin scores against a surprised creature is a critical hit"
 		r["crit_why"] = "Assassinate: a hit on a surprised creature is a critical hit."
@@ -2729,6 +2758,8 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 	var feet := K.L("%d of %d ft left" % [left * ft, mv.allowed_squares(tk) * ft], t.fb, 12, t.text2)
 	feet.name = "FeetLeft"
 	fl.add_child(K.center_v(feet))
+	if mv.slowed_ft(tk) > 0:
+		fl.add_child(K.center_v(K.L("Slowed: −%d ft" % mv.slowed_ft(tk), t.fb, 12, t.accent)))
 	var at := str(tk.get("target", ""))
 	var j: int = mv._token_index(at)
 	if j >= 0 and left > 0 and not mv._bench().has(j) and not mv.reaches(tk, mv._tokens()[j], reach_squares(Monsters.of(tk))):
@@ -2865,6 +2896,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		state.erase("log_id")
 		if d20 != null and d20.text.strip_edges() != "":
 			var n := d20.text.to_int()
+			_roll_used(mv, tk, am)  # (a Help or a Sap: the DM's own dice left them for the next roll too)
 			tot = n + int(a.hit)
 			crit = n == 20
 			miss = n == 1 or (not crit and ti.has("ac") and tot < int(ti.ac))

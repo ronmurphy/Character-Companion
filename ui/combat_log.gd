@@ -199,13 +199,15 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 			if e.get("miss", false):
 				# Its roll vs the target's AC: the DM's (a monster's AC is theirs to tell), and only
 				# when the line has no dice of its own (a device with an older app sent it).
-				sub = "missed" + ((" · " + str(e.how)) if str(e.get("how", "")) != "" and dm and not e.has("rolls") else "")
+				sub = "missed" + ((" · " + sub) if n > 0 else "") + ((" · " + str(e.how)) if str(e.get("how", "")) != "" and dm and not e.has("rolls") else "")
 			elif e.get("saved", false):
 				sub = ("saved · " + sub) if n > 0 else "saved: no damage"
 			if n <= 0 and (e.get("miss", false) or e.get("saved", false)):
 				col = t.text2  # no damage: grey, not red
 			if str(e.get("note", "")) != "":
 				sub += " (%s)" % e.note
+			if str(e.get("mast", "")) != "":
+				sub += " · " + str(e.mast)  # 2024's Weapon Mastery (ui/hit_card.gd _mast_apply)
 			if e.has("hp") and e.has("hp_max") and (dm or not _creature(e)):
 				sub += " · HP %d/%d" % [int(e.hp), int(e.hp_max)]
 			if not e.has("taken") and not e.get("miss", false):

@@ -18,6 +18,9 @@ const Play := preload("res://core/play.gd")
 const DeathSaves := preload("res://ui/death_saves.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DiceHand := preload("res://ui/dice_hand.gd")
+const Mastery := preload("res://core/mastery.gd")
+const Monsters := preload("res://core/monsters.gd")
+const Fight := preload("res://core/fight.gd")
 
 const SHOW_S := 4.0
 const REACT_S := 8.0
@@ -456,6 +459,11 @@ static func _defended(st: Dictionary, n: int, typ: String, n2 := 0, typ2 := "", 
 		said.append(str(b[1]))
 	return [got, "; ".join(said.filter(func(x): return x != ""))]
 
+# The conditions a creature can't have: "Poisoned, Charmed", or a list.
+static func _immune_to(st: Dictionary) -> Array:
+	var ci = st.get("cond_immune", "")
+	return ((ci as Array) if ci is Array else Array(str(ci).split(",", false))).map(func(c): return str(c).strip_edges().capitalize())
+
 static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0) -> void:
 	if net == null:
 		return
@@ -491,7 +499,21 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	# The dice behind it, for History (ui/combat_log.gd roll_lines): the player's, and here its AC.
 	s["rolls"] = CombatLog.clean_rolls(r.get("rolls", []))
 	var lands := true
-	if r.has("roll"):
+	# 2024's Weapon Mastery (core/mastery.gd): done once it's known whether it hit (_mast_apply).
+	var mast := Mastery.clean(r.get("mastery"))
+	if not mast.is_empty():
+		s["mast"] = mast
+		s["by_id"] = _from_id(net, r)
+	# A natural 1 is here only for Graze: a miss whatever the total, with nothing else to decide.
+	var nat1: bool = r.get("nat1", false) == true and Mastery.graze(mast) > 0
+	var gz: Array = _defended(st, Mastery.graze(mast), typ)
+	if nat1:
+		s.kind = "roll"
+		lands = false
+		s.how = "a natural 1"
+		s["short"] = s.how
+		s["options"] = [{"t": "Graze", "k": gz[0], "on": false}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
+	elif r.has("roll"):
 		s.kind = "roll"
 		if ac > 0:
 			s["cov"] = {"n": 0, "auto": _auto_cover(tree, net, r, id), "ac": ac, "roll": int(r.roll), "crit": r.get("crit", false) == true}
@@ -499,7 +521,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		else:
 			s.how = "rolled %d" % int(r.roll)
 			s["short"] = s.how
-		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "It misses", "k": 0, "on": false}]
+		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "It misses", "k": gz[0], "on": false}]
 	elif r.get("save", false):
 		s.kind = "save"
 		var ab := str(r.get("save_ab", ""))
@@ -520,9 +542,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		# while "It fails the save" is picked; held by the caster's concentration (core/table_net.gd
 		# spell_end takes it off).
 		var conds: Array = (r.get("cond", []) as Array).filter(func(c): return str(c) in load("res://core/play.gd").CONDITIONS) if r.get("cond") is Array else []
-		var ci = st.get("cond_immune", "")
-		var immune: Array = (ci as Array).map(func(c): return str(c).strip_edges().capitalize()) if ci is Array \
-			else Array(str(ci).split(",", false)).map(func(c): return str(c).strip_edges().capitalize())  # "Poisoned, Charmed"
+		var immune := _immune_to(st)
 		var imm_said := conds.filter(func(c): return str(c) in immune)
 		conds = conds.filter(func(c): return not (str(c) in immune))
 		if imm_said.size():
@@ -545,7 +565,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			s.options.append({"t": "Undo", "k": 0, "on": false, "undo": true})
 	else:
 		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
-	s["pick"] = 0 if lands else 1
+	var first := 0 if lands or nat1 else 1
+	s["pick"] = first
 	# On every map (ui/fx/attack_fx.gd): it hits, misses, dodges (a DEX save made) or shrugs it off.
 	attack_fx_line(net, r, id, "hit" if lands else ("miss" if s.kind == "roll" else ("save" if str(r.get("save_ab", "")).to_lower().begins_with("dex") else "resist")))
 	var box := _layer(tree)
@@ -565,7 +586,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		box.add_child(holder)
 	holder.get_meta("hits").append(s)
 	holder.set_meta("s", s)
-	_dm_apply(tree, t, net, s, holder, 0 if lands else 1)
+	_dm_apply(tree, t, net, s, holder, first)
 
 # ---------- cover (core/cover.gd: half +2, three-quarters +5 to AC and DEX saves) ----------
 
@@ -647,6 +668,7 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 	s.applied = want
 	s.pick = k
 	_cond_apply(net, s, s.options[k].get("on", false) == true and s.kind == "save" and not s.options[k].get("undo", false))
+	_mast_apply(tree, t, net, s, holder)
 	_dm_log(net, s)
 	_dm_redraw(tree, t, net, s, holder)
 
@@ -667,6 +689,134 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 			op["by"] = str(by.get("dev", ""))
 			op["spell"] = str(by.get("spell", ""))
 		net.fight_op(op)
+
+# ---------- 2024's Weapon Mastery (core/mastery.gd) ----------
+
+# What the weapon's mastery does with this hit (or Graze's miss), put on now and taken back when the DM
+# changes the call: mast_line says it on the card, mast_said for everyone (a monster's save bonus is the
+# DM's to tell). m.dm: the DM's own word on Topple (it fell) or Push (pushed).
+static func _mast_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
+	var m: Dictionary = s.get("mast", {}) if s.get("mast") is Dictionary else {}
+	if m.is_empty() or s.get("missing", false) or net == null:
+		return
+	var o: Dictionary = s.options[s.pick]
+	var hit: bool = o.get("on", false) == true and not o.get("undo", false)
+	var up: bool = hit and int(s.get("hp", 1)) > 0  # nothing more happens to one that's down
+	s["mast_line"] = ""
+	s["mast_said"] = ""
+	var who := str(s.who)
+	match str(m.p):
+		"Graze":
+			if not hit and not o.get("undo", false) and int(s.applied) > 0:
+				s.mast_line = "Graze: a miss still deals %d" % int(s.applied)
+				s.mast_said = "Graze"
+		"Sap", "Slow", "Vex":
+			var on: bool = up and (str(m.p) == "Sap" or int(s.applied) > 0) and str(s.get("by_id", "")) != "" and net.in_fight()
+			if on != (s.get("mast_on", false) == true):
+				s["mast_on"] = on
+				net.fight_op({"op": "mastery", "id": str(s.id), "p": str(m.p), "by": str(s.by_id), "name": who, "uid": str(s.log_id), "on": on})
+			if on:
+				s.mast_line = {"Sap": "Sap: disadvantage on its next attack, until %s's turn" % who, "Slow": "Slow: 10 ft less speed until %s's turn" % who,
+					"Vex": "Vex: %s's next attack on it has advantage" % who}[str(m.p)]
+				s.mast_said = s.mast_line
+		"Topple":
+			_topple(tree, t, net, s, holder, m, up)
+		"Push":
+			_mast_push(net, s, m, up)
+
+# Topple: the creature's CON save, rolled once for this hit on the DM's device, and Prone on a failed one
+# (it's left alone if it was Prone already).
+static func _topple(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control, m: Dictionary, up: bool) -> void:
+	var tk: Dictionary = net.table_token(str(s.id))
+	var st: Dictionary = Monsters.of(tk)
+	var immune: bool = "Prone" in _immune_to(st)
+	if up and not immune and not m.has("d"):
+		if DiceHand.monsters():
+			if not m.get("asked", false):
+				m["asked"] = true
+				_monster_d20(tree, tk, "CON save", func(d: int):
+					m["d"] = d
+					_mast_again(tree, t, net, s, holder))
+			s.mast_line = "Topple: its CON save…"
+			return
+		m["d"] = randi_range(1, 20)
+	var b: int = Monsters.save_bonus(st, "con")
+	var tot := int(m.get("d", 0)) + b
+	if m.has("d") and not m.get("logged", false):
+		m["logged"] = true
+		s.rolls.append(CombatLog.roll("CON save", "d20 (%d) %s = %d" % [int(m.d), ("+ %d" % b) if b >= 0 else ("− %d" % -b), tot], "DC %d" % int(m.dc), false, true))
+	var fell: bool = up and not immune and (m.dm if m.has("dm") else tot < int(m.dc))
+	if fell != (m.get("fell", false) == true):
+		m["fell"] = fell
+		if net.in_fight():
+			var had: bool = (Fight.entry(net.fight, str(s.id)).get("conds", []) as Array).any(func(c): return c is Dictionary and str(c.get("n", "")) == "Prone")
+			if fell:
+				m["put"] = not had
+			if m.get("put", false):
+				net.fight_op({"op": "cond", "id": str(s.id), "n": "Prone", "on": fell, "left": -1})
+	if not up:
+		return
+	if immune:
+		s.mast_line = "Topple: it can't be knocked prone"
+		s.mast_said = s.mast_line
+		return
+	var said := "falls prone" if fell else "stays up"
+	s.mast_line = "Topple: CON save %d vs DC %d: %s%s" % [tot, int(m.dc), said, " (your call)" if m.has("dm") else ""]
+	s.mast_said = "Topple: " + said
+
+# Push: up to 10 ft straight away from the attacker, on every map; back where it stood when the DM
+# changes the call.
+static func _mast_push(net, s: Dictionary, m: Dictionary, up: bool) -> void:
+	var tk: Dictionary = net.table_token(str(s.id))
+	if tk.is_empty():
+		return
+	if Monsters.squares(Monsters.token_size(tk)) > 2:
+		s.mast_line = "Push: it's too big to push" if up else ""
+		s.mast_said = s.mast_line
+		return
+	var on: bool = up and m.get("dm", true) == true
+	if not on:
+		if m.get("from") is Array:
+			_put_token(net, tk, int(m.from[0]), int(m.from[1]))
+			m.erase("from")
+			m.erase("n")
+		if up:
+			s.mast_line = "Push: not moved (your call)"
+			s.mast_said = "not pushed"
+		return
+	var ft := maxi(1, int(net.grid_feet()))
+	var want := Mastery.PUSH_FT / ft
+	if not m.has("n"):
+		var at := [int(tk.get("c", 0)), int(tk.get("r", 0))]
+		m["n"] = _shove_away(net, net.table_token(str(s.get("by_id", ""))), tk, want)
+		if int(m.n) > 0:
+			m["from"] = at
+	s.mast_line = "Push: no room behind it" if int(m.n) <= 0 else ("Push: %d ft back%s" % [int(m.n) * ft, "" if int(m.n) >= want else ", then something's in the way"])
+	s.mast_said = s.mast_line
+
+# The DM's own call on the card: it stays up after all, it isn't pushed.
+static func _dm_mast(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
+	var m: Dictionary = s.mast
+	m["dm"] = not (m.get("fell", false) == true) if str(m.p) == "Topple" else not (m.get("dm", true) == true)
+	_mast_again(tree, t, net, s, holder)
+
+static func _mast_again(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
+	_mast_apply(tree, t, net, s, holder)
+	_dm_log(net, s)
+	if is_instance_valid(holder):
+		_dm_redraw(tree, t, net, s, holder)
+
+# That call's button, "" for none.
+static func _mast_word(s: Dictionary) -> String:
+	var m: Dictionary = s.get("mast", {}) if s.get("mast") is Dictionary else {}
+	var o: Dictionary = s.options[s.pick]
+	if m.is_empty() or not o.get("on", false) or int(s.get("hp", 1)) <= 0 or str(s.get("mast_line", "")) == "":
+		return ""
+	if str(m.p) == "Topple" and m.has("d"):
+		return "It stays up" if m.get("fell", false) else "It falls prone"
+	if str(m.p) == "Push" and m.has("n") or (str(m.p) == "Push" and m.get("dm", true) == false):
+		return ("Don't push it" if int(m.get("n", 0)) > 0 else "") if m.get("dm", true) == true else "Push it"
+	return ""
 
 static func _dm_redraw(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
 	var tw = holder.get_meta("tween") if holder.has_meta("tween") else null
@@ -795,6 +945,8 @@ static func _dm_log(net, s: Dictionary) -> void:
 			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on, "saved": s.kind == "save" and not o.on,
 			"how": s.how, "note": s.note if int(s.applied) > 0 or s.get("cond_on", false) == true else "",
 			"by_dev": str(s.get("dev", "")), "to_id": str(s.get("id", ""))})  # for the rewards' "most damage"
+		if s.has("mast"):
+			e["mast"] = str(s.get("mast_said", ""))
 		if s.get("rolls", []).size():
 			e["rolls"] = s.rolls
 		if not s.missing:
@@ -837,6 +989,10 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 	v.add_child(K.HB(14, [K.L(big, t.fh, 28, col), K.center_v(K.L(hp_txt, t.fb, 15, t.text))]))
 	if str(s.note) != "" and (dmg > 0 or s.get("cond_on", false) == true):
 		v.add_child(K.L("%s: %s" % [s.to, s.note], t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if str(s.get("mast_line", "")) != "":
+		var ml := K.L(str(s.mast_line), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		ml.name = "MastLine"
+		v.add_child(ml)
 	if not s.missing and dmg > 0 and int(s.hp) <= 0:
 		v.add_child(K.L("%s is down." % s.to, t.fb, 14, t.danger))
 	var row := HFlowContainer.new()
@@ -851,6 +1007,11 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		var b := _button(t, label, "", t.danger if int(x.k) > 0 else t.text2, func(): _dm_apply(tree, t, net, s, holder, kk))
 		b.size_flags_horizontal = Control.SIZE_FILL
 		row.add_child(b)
+	if _mast_word(s) != "":
+		var mb := _button(t, _mast_word(s), "", t.accent, func(): _dm_mast(tree, t, net, s, holder))
+		mb.name = "MastCall"
+		mb.size_flags_horizontal = Control.SIZE_FILL
+		row.add_child(mb)
 	if _cover_fits(s):
 		var DmCard = load("res://ui/dm_card.gd")
 		var why: String = DmCard.cover_said(int(s.cov.n), s.cov.auto, s.cov.get("dm", false) == true, "AC" if s.cov.has("roll") else "on the save")
@@ -926,6 +1087,8 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		bits.append("HP %d / %d" % [int(s.hp), int(s.hp_max)])
 	if str(s.note) != "" and (dmg > 0 or s.get("cond_on", false) == true):
 		bits.append(str(s.note))
+	if str(s.get("mast_line", "")) != "":
+		bits.append(str(s.mast_line))
 	var words := K.VB(0, [K.L(str(s.to), t.fb, 15, t.text), K.L(" · ".join(bits), t.fb, 12, t.danger if down else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row := K.HB(10, [K.center_v(_face({"from": s.to, "art": s.art}, t, 40)), words,
@@ -939,6 +1102,8 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 			var label := ("%s: %d" % [x.t, int(x.k)]) if int(x.k) > 0 else str(x.t)
 			var kk: int = k
 			btns.add_child(_chip(t, label, t.danger if int(x.k) > 0 else t.text2, func(): _dm_apply(tree, t, net, s, holder, kk)))
+		if _mast_word(s) != "":
+			btns.add_child(_chip(t, _mast_word(s), t.accent, func(): _dm_mast(tree, t, net, s, holder)))
 		# Its cover: always on an attack's row; on a save's only when there is some (a Fireball's rows are many).
 		if _cover_fits(s) and (s.cov.has("roll") or int(s.cov.auto.get("n", 0)) > 0 or int(s.cov.n) > 0):
 			btns.add_child(load("res://ui/dm_card.gd").cover_chip(t, int(s.cov.n), func(n: int): _dm_cover(tree, t, net, s, holder, n), true))
@@ -1028,9 +1193,8 @@ static func _push(net, e: Dictionary, on: bool) -> void:
 		var p = line.get("pushed")
 		if not (p is Array):
 			return
-		tk["c"] = int(p[0])
-		tk["r"] = int(p[1])
 		net.log_put({"id": str(line.id), "pushed": false})
+		_put_token(net, tk, int(p[0]), int(p[1]))
 	else:
 		if line.get("pushed") is Array:
 			return
@@ -1039,22 +1203,51 @@ static func _push(net, e: Dictionary, on: bool) -> void:
 		for x in net.table_tokens():
 			if x is Dictionary and ((dev != "" and str(x.get("owner", "")) == dev) or (x.get("me", false) and dev == net.device_id())):
 				by = x
-		var dc := signi(int(tk.get("c", 0)) - int(by.get("c", 0)))
-		var dr := signi(int(tk.get("r", 0)) - int(by.get("r", 0)))
-		if by.is_empty() or (dc == 0 and dr == 0):
+		var was := [int(tk.get("c", 0)), int(tk.get("r", 0))]
+		if by.is_empty() or _shove_away(net, by, tk, 1) <= 0:
 			net.log_put({"id": str(line.id), "pushed": "blocked"})
 			return
-		var to := {"c": int(tk.get("c", 0)) + dc, "r": int(tk.get("r", 0)) + dr}
-		var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
-		var off: bool = to.c < 0 or to.r < 0 or (int(g.get("across", 0)) > 0 and to.c >= int(g.across)) or (int(g.get("down", 0)) > 0 and to.r >= int(g.down))
-		var taken: bool = net.table_tokens().any(func(x): return x is Dictionary and x != tk and int(x.get("c", -9)) == to.c and int(x.get("r", -9)) == to.r)
-		var TP = load("res://ui/target_pick.gd")
-		if off or taken or TP.walled(load("res://core/walls.gd").of(rec), tk, to):
-			net.log_put({"id": str(line.id), "pushed": "blocked"})
-			return
-		net.log_put({"id": str(line.id), "pushed": [int(tk.get("c", 0)), int(tk.get("r", 0))]})
-		tk["c"] = to.c
-		tk["r"] = to.r
+		net.log_put({"id": str(line.id), "pushed": was})
+
+# Straight away from by, up to n squares (the nearest of the eight ways the grid has): how many it went.
+# It stops at a wall, a shut door, the map's edge or another creature (one that's down doesn't stop it).
+static func _shove_away(net, by: Dictionary, tk: Dictionary, n: int) -> int:
+	var rec: Dictionary = net.host_rec()
+	if rec.is_empty() or by.is_empty() or tk.is_empty() or n <= 0:
+		return 0
+	var size := Monsters.squares(Monsters.token_size(tk))
+	var half := Vector2.ONE * Monsters.squares(Monsters.token_size(by)) / 2.0
+	var way := Vector2(int(tk.get("c", 0)), int(tk.get("r", 0))) + Vector2.ONE * size / 2.0 - Vector2(int(by.get("c", 0)), int(by.get("r", 0))) - half
+	if way.length() < 0.1:
+		return 0
+	var ang := roundf(way.angle() / (PI / 4.0)) * PI / 4.0
+	var dc := roundi(cos(ang))
+	var dr := roundi(sin(ang))
+	var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+	var TP = load("res://ui/target_pick.gd")
+	var walls: Array = load("res://core/walls.gd").of(rec)
+	var at: Dictionary = tk.duplicate()
+	var went := 0
+	for i in n:
+		var to: Dictionary = at.duplicate()
+		to["c"] = int(at.get("c", 0)) + dc
+		to["r"] = int(at.get("r", 0)) + dr
+		var off: bool = to.c < 0 or to.r < 0 or (int(g.get("across", 0)) > 0 and to.c + size > int(g.across)) or (int(g.get("down", 0)) > 0 and to.r + size > int(g.down))
+		var taken: bool = net.table_tokens().any(func(x): return x is Dictionary and str(x.get("id", "")) != str(tk.get("id", "")) and x.has("c") \
+			and not (TP._monster(x) and x.has("hp") and int(x.hp) <= 0) and TP._rect(x).intersects(TP._rect(to)))
+		if off or taken or TP.walled(walls, at, to):
+			break
+		at = to
+		went += 1
+	if went > 0:
+		_put_token(net, tk, int(at.c), int(at.r))
+	return went
+
+# A token put on a square by the rules, on every map: the host's own, or a DM's at someone else's table.
+static func _put_token(net, tk: Dictionary, c: int, r: int) -> void:
+	var rec: Dictionary = net.host_rec()
+	tk["c"] = c
+	tk["r"] = r
 	load("res://core/map_photo.gd").touch(rec)
 	if net.role == "guest":
 		net.dm_tokens(net.shared_file, net.table_tokens())  # a DM at someone else's table: the host moves it

@@ -457,9 +457,10 @@ static func remove(f: Dictionary, id: String, keep_out := false, skip: Array = [
 			if int(f.get("round", 0)) > 0:
 				f.round = int(f.round) + 1
 		f.cur = nxt
-		help_end(f, nxt)  # their turn starts: their Help is over
+		_begins(f, nxt)
 	f.list.remove_at(i)
 	help_end(f, id)  # out of the fight: their Help with it
+	_mast_drop(f, func(m): return str(m.get("by", "")) == id)
 
 # Who takes turns: rolled, and not a monster that's down (skip: ids of tokens at 0 HP).
 static func _turn_takers(f: Dictionary, skip: Array) -> Array:
@@ -480,6 +481,7 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 	var e := entry(f, str(f.cur))
 	if not e.is_empty():
 		turn_over(e)
+		mast_end(f, str(e.id))
 		for c in e.conds.duplicate():
 			if int(c.left) > 0:
 				c.left = int(c.left) - 1
@@ -503,8 +505,13 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 		for x in f.list:
 			for k in ["surp", "surp_over", "two"]:
 				x.erase(k)  # surprise is the first round's
-	help_end(f, nxt)
+	_begins(f, nxt)
 	return out
+
+# A turn starts: their Help is over, and the Sap and Slow of their hits.
+static func _begins(f: Dictionary, id: String) -> void:
+	help_end(f, id)
+	_mast_drop(f, func(m): return str(m.get("by", "")) == id and str(m.get("p", "")) in ["Sap", "Slow"])
 
 # A turn ends: 2014's surprise with it, reactions are back.
 static func turn_over(e: Dictionary) -> void:
@@ -588,6 +595,80 @@ static func help_end(f: Dictionary, by: String) -> bool:
 			if e is Dictionary and e.get(field) is Array:
 				any = help_use(f, str(e.get("id", "")), field, by) or any
 	return any
+
+# ---------- 2024's Weapon Mastery (core/mastery.gd) ----------
+# On the creature hit, "mast": [{p ("Sap", "Slow", "Vex"), by (the attacker's entry id), name, uid (the
+# hit's), ends}]. Sap and Slow go at the start of the attacker's next turn (_begins); Vex at the end of
+# their next turn: ends counts the ends of their turns left, two when the hit was on their own turn. The
+# DM's device puts them on and off with the hit (ui/hit_card.gd _mast_apply).
+static func mast_put(f: Dictionary, id: String, rec: Dictionary) -> bool:
+	var e := entry(f, id)
+	var by := str(rec.get("by", ""))
+	if e.is_empty() or by == "" or not (str(rec.get("p", "")) in ["Sap", "Slow", "Vex"]):
+		return false
+	mast_off(f, id, str(rec.get("uid", "")))
+	var l: Array = e.get("mast", []) if e.get("mast") is Array else []
+	l.append({"p": str(rec.p), "by": by, "name": str(entry(f, by).get("name", rec.get("name", "?"))), "uid": str(rec.get("uid", "")),
+		"ends": 2 if str(f.get("cur", "")) == by else 1})
+	e["mast"] = l
+	return true
+
+# Every record of these gone, in the whole fight.
+static func _mast_drop(f: Dictionary, gone: Callable) -> bool:
+	var any := false
+	for e in f.get("list", []):
+		if e is Dictionary and e.get("mast") is Array:
+			var n: int = e.mast.size()
+			e["mast"] = (e.mast as Array).filter(func(m): return m is Dictionary and not gone.call(m))
+			any = any or e.mast.size() != n
+			if (e.mast as Array).is_empty():
+				e.erase("mast")
+	return any
+
+# One hit's, taken back (the DM: "It misses").
+static func mast_off(f: Dictionary, id: String, uid: String) -> bool:
+	return uid != "" and not entry(f, id).is_empty() and _mast_drop(f, func(m): return str(m.get("uid", "")) == uid)
+
+# The roll it counted for is made: a sapped creature's attack (p Sap, by "": everyone's), or the
+# attacker's own next attack on it (Vex, by them).
+static func mast_use(f: Dictionary, id: String, p: String, by := "") -> bool:
+	var e := entry(f, id)
+	if e.is_empty() or not (e.get("mast") is Array):
+		return false
+	var n: int = e.mast.size()
+	e["mast"] = (e.mast as Array).filter(func(m): return not (str(m.get("p", "")) == p and (by == "" or str(m.get("by", "")) == by)))
+	var used: bool = e.mast.size() != n
+	if (e.mast as Array).is_empty():
+		e.erase("mast")
+	return used
+
+# An attacker's turn ends: their Vex counts down.
+static func mast_end(f: Dictionary, by: String) -> void:
+	for e in f.get("list", []):
+		for m in e.get("mast", []) if e is Dictionary and e.get("mast") is Array else []:
+			if str(m.get("by", "")) == by:
+				m["ends"] = int(m.get("ends", 1)) - 1
+	_mast_drop(f, func(m): return str(m.get("p", "")) == "Vex" and int(m.get("ends", 1)) <= 0)
+
+# The names of those whose p is on this entry, each once (by: only theirs); [] for none.
+static func mast_by(e: Dictionary, p: String, by := "") -> Array:
+	var out := []
+	for m in e.get("mast", []) if e.get("mast") is Array else []:
+		if m is Dictionary and str(m.get("p", "")) == p and (by == "" or str(m.get("by", "")) == by) and not (str(m.get("name", "?")) in out):
+			out.append(str(m.get("name", "?")))
+	return out
+
+# "Sapped by Eri", for the turn order and the monster's card, and what it does.
+static func mast_word(m: Dictionary) -> String:
+	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
+
+static func mast_why(m: Dictionary) -> String:
+	var who := str(m.get("name", "?"))
+	match str(m.get("p", "")):
+		"Sap": return "Disadvantage on its next attack roll, until %s's turn. Tap: off" % who
+		"Slow": return "10 ft less speed until %s's turn. Tap: off" % who
+		"Vex": return "%s's next attack on it has advantage. Tap: off" % who
+	return ""
 
 # Whether a helper's Help is still waiting somewhere in the fight (not used yet, not over).
 static func help_by(f: Dictionary, by: String) -> bool:

@@ -539,6 +539,10 @@ func _cond_text(e: Dictionary) -> String:
 		parts.append("%s's Help" % str(h.get("name", "?")))
 	if e.get("help_check") is Array and not (e.help_check as Array).is_empty():
 		parts.append("Helped")
+	# 2024's Weapon Mastery on it (core/fight.gd mast_put).
+	for m in e.get("mast", []) if e.get("mast") is Array else []:
+		if not (Fight.mast_word(m) in parts):
+			parts.append(Fight.mast_word(m))
 	return " · ".join(parts)
 
 func _down(e: Dictionary) -> bool:
@@ -1812,6 +1816,10 @@ func _action_list() -> void:
 	# A potion with your Action (the review, 2026-12-08: a second potion was only in the Bonus list):
 	# the same step as the Bonus list's, for you or a player next to you.
 	for e in _bonus_opts():
+		if str(e.kind) == "offhand" and e.has("nick"):  # part of this action (2024's Nick)
+			var nc := _chip("Off-hand attack (Nick) ›", _offhand_list.bind(e), true, 14)
+			nc.name = "NickChip"
+			flow.add_child(nc)
 		if str(e.kind) == "potion" and e.ok:
 			var pe: Dictionary = e.duplicate()
 			pe.turn = "action"
@@ -2388,6 +2396,11 @@ func _bonus_opts() -> Array:
 			# Every swing seen, none with a light weapon (core/table_net.gd swung; Duet's SRD night list,
 			# 2026-12-21, #1): a Longsword swing doesn't start it. Extra Attack's swing left can.
 			e.note = ("Attack with a Light weapon first" if Bonus.rules(ch) == "2024" else "Attack with a light melee weapon first") + ": this turn's swings weren't with one"
+		elif str(e.kind) == "offhand" and not tu.is_empty() and tu.get("nicked", false):
+			e.note = "Used this turn, with Nick"
+		elif str(e.kind) == "offhand" and not _nick_ready(e, tu).is_empty():
+			e["nick"] = _nick_ready(e, tu)
+			e.note = "Nick: with your %s it's part of your Attack action, so your bonus action stays free" % " or ".join(e.nick.map(func(a): return str(a.name)))
 		elif str(e.name).begins_with("Martial Arts") and str(e.note) != "":
 			pass  # armor or a shield is on (core/bonus.gd arts_off): that's what to say
 		elif (str(e.name) == "Flurry of Blows" or str(e.name).begins_with("Martial Arts")) and Bonus.rules(ch) != "2024" and not tu.is_empty() and int(tu.get("attacks", 0)) <= int(tu.get("cantrip_took", 0)):
@@ -2399,6 +2412,15 @@ func _bonus_opts() -> Array:
 			# off-hand attack above. Flurry of Blows comes after any Attack action.
 			e.note = "Attack with an unarmed strike or a monk weapon first: this turn's swings weren't with one"
 	return opts
+
+# 2024's Nick (core/mastery.gd): "When you make the extra attack of the Light property, you can make it as
+# part of the Attack action instead of as a Bonus Action. You can make this extra attack only once per
+# turn." The off-hand weapons with it, once an attack with a Light weapon has been seen this turn and
+# the off-hand attack hasn't been made yet, either way; [] otherwise.
+func _nick_ready(e: Dictionary, tu: Dictionary) -> Array:
+	if tu.is_empty() or not tu.get("light_swung", false) or tu.get("nicked", false) or (tu.get("bonus", false) and bonus_by(tu).contains("Off-hand")):
+		return []
+	return (e.get("weapons", []) as Array).filter(func(a): return str(a.get("mastery", "")) == "Nick")
 
 func _bonus_list() -> void:
 	var tu: Dictionary = net.my_turn()
@@ -2844,11 +2866,16 @@ func _offhand_list(e: Dictionary) -> void:
 		x.erase("thrownDamage")  # the main hand's line, with its ability modifier
 		if a.has("offhandThrown"):
 			x["thrownDamage"] = str(a.offhandThrown)
+		# With Nick it's part of the Attack action (rail_attack marks it as that, not the bonus action).
+		var nick: bool = (e.get("nick", []) as Array).any(func(y): return str(y.name) == str(a.name))
 		var go := func():
 			_close_pop()
 			if sh != null:
-				sh.rail_attack(x, "Off-hand attack")
-		flow.add_child(_chip("%s · %s · %s" % [str(a.name), ("+%d" if int(a.toHit) >= 0 else "%d") % int(a.toHit), str(a.offhand).get_slice(" ", 0)], go, true, 14))
+				if nick:
+					sh.rail_attack(x, "", false, "Nick")
+				else:
+					sh.rail_attack(x, "Off-hand attack")
+		flow.add_child(_chip("%s%s · %s · %s" % ["Nick: " if nick else "", str(a.name), ("+%d" if int(a.toHit) >= 0 else "%d") % int(a.toHit), str(a.offhand).get_slice(" ", 0)], go, true, 14))
 	var body: Array = [K.L(str(e.line), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow]
 	if str(e.get("note", "")) != "":
 		body.insert(1, K.L(str(e.note), t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
