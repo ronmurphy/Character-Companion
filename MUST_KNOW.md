@@ -598,6 +598,10 @@ clock", `ui/clock_card.gd` the window; the user's pick A, 2026-12-16):
   there, and in `Play.time_up` and `time_up_back`), `stamp` writes when each began, so a cast needs to do nothing.
   What ended is kept a few steps (`state.clkBack`) for Keep it and for the DM's Undo.
 - While the DM uses it, only its time counts for these, at home too (`Clock.holds`), not this world's.
+- In a fight a player's time is their own fight's rounds, not the table's clock: read it with `_my_time()`. A
+  minute lasts to the start of their own turn ten rounds on (`slack`; `ItemPlay.prune` the same), and a fight
+  that waits (the party split) stands still. After a DM's step the fights go out too (`_clock_fights_told`).
+- `tag` says whose step the last one was, so the wizard's Undo never takes back a newer one of the DM's.
 - One long rest a day: `Clock.rest_soon` (16 hours between them, both years). "Rest anyway" is the DM's word.
 
 **A player's attack** (`rail_attack`, `ui/sheet.gd`):
