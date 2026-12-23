@@ -1755,6 +1755,10 @@ static func set_condition(ch: Dictionary, name: String, on: bool) -> String:
 	if on:
 		list.append({"name": name, "level": null})
 	st["conditions"] = list
+	if st.get("heldConds") is Dictionary:
+		st.heldConds.erase(name)  # (hold_cond puts it back, when a spell holds this one)
+		if st.heldConds.is_empty():
+			st.erase("heldConds")
 	if st.get("downConds") is Array:
 		# Set or taken off by hand (stood up): no longer the drop's to take back.
 		var left: Array = (st.downConds as Array).filter(func(n): return n != name)
@@ -1768,6 +1772,24 @@ static func set_condition(ch: Dictionary, name: String, on: bool) -> String:
 	if on and name in INCAPACITATING:
 		return end_concentration(ch)
 	return ""
+
+# A condition another's spell holds on this character by their concentration (Entangle, Fear: a failed save
+# in core/table_net.gd take_hit): state.heldConds {condition: {spell, from: their device}}. free_held: the
+# spell ended, so those come off (the names); one taken off by hand meanwhile isn't its any more.
+static func hold_cond(ch: Dictionary, name: String, spell: String, from: String) -> void:
+	var st := _state(ch)
+	if not (st.get("heldConds") is Dictionary):
+		st["heldConds"] = {}
+	st.heldConds[name] = {"spell": spell, "from": from}
+
+static func free_held(ch: Dictionary, spell: String, from: String) -> Array:
+	var held = _state(ch).get("heldConds")
+	if not (held is Dictionary):
+		return []
+	var gone: Array = (held as Dictionary).keys().filter(func(n): return held[n] is Dictionary and str(held[n].get("spell", "")) == spell and str(held[n].get("from", "")) == from)
+	for n in gone:
+		set_condition(ch, str(n), false)
+	return gone
 
 # What makes this character immune to a condition (both years: "immunity" modifiers, an item's or a
 # feature's, D&D Beyond's alike), its source's name, or "".

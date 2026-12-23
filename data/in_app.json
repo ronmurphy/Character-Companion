@@ -443,8 +443,133 @@
 				"do": "save_cond",
 				"2024": {
 					"cond": [],
+					"one": true,
 					"fail": "it takes the phantasm for real",
 					"note": "On each of the caster's turns it can take 2d8 psychic if it's in the phantasm's area or within 5 ft of it (Damage on the concentration line)."
+				}
+			}
+		],
+		"Sunburst": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Blinded"
+				],
+				"turns": 10,
+				"note": "It saves again (CON) at the end of each of its turns, ending it on a success."
+			}
+		],
+		"Sunbeam": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Blinded"
+				],
+				"stays": [
+					"Blinded"
+				],
+				"turns": 1,
+				"again": true,
+				"note": "Until the caster's next turn: the app takes it off when its own next turn ends."
+			}
+		],
+		"Storm of Vengeance": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Deafened"
+				],
+				"2014": {
+					"stays": [
+						"Deafened"
+					],
+					"turns": 50,
+					"note": "Deafened for 5 minutes."
+				},
+				"2024": {
+					"note": "Deafened until the spell ends."
+				}
+			}
+		],
+		"Black Tentacles": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Restrained"
+				],
+				"2014": {
+					"later": true,
+					"note": "Until the spell ends. It can use its action for a Strength or Dexterity check against your spell save DC to free itself."
+				},
+				"2024": {
+					"again": true,
+					"note": "Until the spell ends. It can take an action for a Strength (Athletics) check against your spell save DC to free itself."
+				}
+			}
+		],
+		"Phantasmal Killer": [
+			{
+				"do": "save_cond",
+				"2014": {
+					"cond": [
+						"Frightened"
+					],
+					"note": "It saves (WIS) at the start of each of its turns: 4d10 psychic on a failure (Damage on the concentration line), the spell ends on a success."
+				},
+				"2024": {
+					"cond": [],
+					"fail": "disadvantage on ability checks and attacks",
+					"note": "It saves (WIS) at the end of each of its turns: the damage again on a failure, the spell ends on a success."
+				}
+			}
+		],
+		"Weird": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Frightened"
+				],
+				"2014": {
+					"note": "It saves (WIS) at the start of each of its turns: 4d10 psychic on a failure (Damage on the concentration line), the spell ends for it on a success."
+				},
+				"2024": {
+					"pick": true,
+					"note": "It saves (WIS) at the end of each of its turns: 5d10 psychic on a failure (Damage on the concentration line), the spell ends on it on a success."
+				}
+			}
+		],
+		"Contagion": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"cond": [
+						"Poisoned"
+					],
+					"note": "Disadvantage on saves with one ability the caster picks. It saves (CON) at the end of each of its turns until it has 3 successes (it ends) or 3 failures (7 days)."
+				}
+			}
+		],
+		"Ray of Sickness": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"cond": [
+						"Poisoned"
+					],
+					"turns": 1,
+					"note": "Until the end of the caster's next turn: the app takes it off when its own next turn ends."
+				}
+			}
+		],
+		"Conjure Elemental": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"cond": [
+						"Restrained"
+					],
+					"later": true,
+					"note": "Only while the spirit holds nobody else. It saves again at the start of each of its turns: 4d8 damage on a failure, free on a success."
 				}
 			}
 		],
@@ -540,6 +665,7 @@
 					"Charmed",
 					"Incapacitated"
 				],
+				"cond_all": true,
 				"note": "Only one that can see the pattern. Its speed is 0 while charmed. It ends for it if it takes any damage, or someone uses an action to shake it out of its stupor."
 			}
 		],
@@ -560,6 +686,7 @@
 				],
 				"note": "Each creature in the 20-ft square when it's cast, until the spell ends. It can use its action for a Strength check against your spell save DC to free itself.",
 				"2024": {
+					"not_me": true,
 					"note": "Each creature but you in the 20-ft square when it's cast, until the spell ends. It can take an action for a Strength (Athletics) check against your spell save DC to free itself."
 				}
 			}
@@ -570,6 +697,7 @@
 				"cond": [
 					"Restrained"
 				],
+				"at_turn": true,
 				"note": "A creature saves when it starts its turn in the webs or enters them. Restrained while in them; it can use its action for a Strength check against your spell save DC to free itself.",
 				"2024": {
 					"note": "A creature saves the first time on a turn it enters the webs or starts its turn there. Restrained while in them; it can take an action for a Strength (Athletics) check against your spell save DC to free itself."
@@ -596,6 +724,7 @@
 					"cond": [
 						"Incapacitated"
 					],
+					"pick": true,
 					"note": "Only creatures you choose. At the end of its next turn it saves again: a failure makes it Unconscious until the spell ends. It ends if it takes damage, or someone within 5 ft uses an action to wake it. Creatures that don't sleep (elves) or are immune to Exhaustion succeed."
 				}
 			}
@@ -620,6 +749,7 @@
 						"Poisoned"
 					],
 					"turns": 1,
+					"at_turn": true,
 					"note": "Each creature that starts its turn in the cloud saves: on a failure it's Poisoned until that turn ends, and can't take an action or a Bonus Action."
 				}
 			}

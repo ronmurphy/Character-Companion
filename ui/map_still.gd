@@ -846,6 +846,7 @@ var _pic: Control  # the picture being aimed on (its area_far)
 var _far_l: Label  # "Out of range: …", under the picture
 var _sent := false
 var _later := false  # only where it goes (a spell whose damage comes later)
+var _none_ok := false  # nobody need be in it (spec.none: Web across a doorway, Entangle: they lie there)
 var _modal := false  # the question (not the picture in it): Back and Escape cancel it
 var _quit_back := true
 
@@ -902,14 +903,19 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 		pic.aim = pic._mid_of(aim_tok)
 	elif not me.is_empty():
 		pic.aim = pic._mid_of(me) + Vector2(3, 0)
-	for id in pic.area_ids():
-		chosen[id] = true
+	# "Each creature of your choice" (2024 Sleep): the allies there aren't ticked unless you do.
+	var tick := func() -> void:
+		for id in pic.area_ids():
+			if not (spec.get("pick", false) == true and _rows.any(func(x): return x.ally and str(x.tk.get("id", "")) == id)):
+				chosen[id] = true
+	tick.call()
 	if aim != "" and pic.aim == null:
 		chosen[aim] = true
 	# A spell whose damage comes later (Web, Moonbeam: spec.later, ui/sheet.gd _cast): only where it
 	# goes, drawn on every map; nobody ticked, nobody hit now (the review, 2026-12-09: an upright
 	# phone didn't place them at all).
 	_later = spec.get("later", false) == true
+	_none_ok = spec.get("none", false) == true
 	var title := str(spec.get("title", ""))
 	var cut := title.find(" · ")
 	var head := (title.substr(0, cut) if cut >= 0 else title) + (" · where does it go?" if _later else " · who's in it?")
@@ -918,7 +924,7 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 		v.add_child(K.L(title.substr(cut + 3), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var frame := K.P({"fill": Color(0, 0, 0, 0), "radius": 10, "border": Color(t.text2, 0.4), "bw": 1.5}, pic, [0, 0, 0, 0])
 	v.add_child(frame)
-	var shape_word: String = {"cone": "cone", "line": "line", "cube": "cube"}.get(str(spec.get("shape", "")), "circle")
+	var shape_word: String = "square" if spec.get("flat", false) == true else {"cone": "cone", "line": "line", "cube": "cube"}.get(str(spec.get("shape", "")), "circle")
 	var hint := ("Tap the map to aim the %s; who's in it gets ticked. Pinch to zoom, drag to look around." % shape_word) \
 		if not (spec.get("from_self", false) and str(spec.get("shape", "")) == "sphere") else "Pinch to zoom, drag to look around."
 	if _later:
@@ -941,8 +947,7 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 	pic.tapped.connect(func(at: Vector2i, tk: Dictionary):
 		pic.aim = pic._mid_of(tk) if not tk.is_empty() else Vector2(at) + Vector2(0.5, 0.5)
 		chosen.clear()
-		for id in pic.area_ids():
-			chosen[id] = true
+		tick.call()
 		pic.queue_redraw()
 		fill_rows.call()
 		_count(chosen))
@@ -957,9 +962,9 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 		sc.visible = false  # nobody to tick
 	var cancel := _button("Cancel", false, func(): _finish({"cancel": true}))
 	_cast = _button("Cast on 0", true, func():
-		if (chosen.is_empty() and not _later) or pic.area_far():
+		if (chosen.is_empty() and not _later and not _none_ok) or pic.area_far():
 			return
-		if _later:
+		if _later or chosen.is_empty():
 			var a: Dictionary = pic.area_now()
 			_finish(_result({}, me, spec, a) if not a.is_empty() else {"skip": true})
 			return
@@ -1028,8 +1033,8 @@ func _count(chosen: Dictionary) -> void:
 		if far:
 			_far_l.text = "Out of range: %d ft away (range %d ft). Tap nearer to aim it." % [_pic.area_away_ft(), int(_pic.area_spec.get("range", 0))]
 	if is_instance_valid(_cast_l):
-		_cast_l.text = "Out of range" if far else ("Place it" if _later else (("Cast on %d" % chosen.size()) if chosen.size() else "Tick who's in it"))
-	_cast.modulate.a = 1.0 if (chosen.size() or _later) and not far else 0.5
+		_cast_l.text = "Out of range" if far else ("Place it" if _later else (("Cast on %d" % chosen.size()) if chosen.size() else ("Place it" if _none_ok else "Tick who's in it")))
+	_cast.modulate.a = 1.0 if (chosen.size() or _later or _none_ok) and not far else 0.5
 
 func _area_row(row: Dictionary, chosen: Dictionary, pic: Control) -> Control:
 	var tk: Dictionary = row.tk

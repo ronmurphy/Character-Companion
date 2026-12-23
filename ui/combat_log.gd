@@ -191,7 +191,7 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 				if str(e.get("note", "")) != "":
 					sub += " (%s)" % e.note
 				if not e.has("taken"):
-					sub += " · rolling"
+					sub += " · as their turn starts" if e.get("at_turn", false) else " · rolling"
 				if e.get("undone", false):
 					sub = "undone · was " + sub
 					col = t.text2
@@ -311,7 +311,7 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 			if e.get("later", false):
 				# Web, Moonbeam: drawn now, rolled when it happens (the user, 2026-12-09: "roll the
 				# damage dice and report it to the dm").
-				sub = "placed · " + later_sub(e)
+				sub = "placed · " + (("in it: %s · " % ", ".join(inn)) if inn.size() else "") + later_sub(e)
 			var kept: Array = e.get("safe", []) if e.get("safe") is Array else []
 			if kept.size():
 				sub += " · kept safe: " + ", ".join(kept)

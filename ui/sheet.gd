@@ -2742,7 +2742,8 @@ func _miss_fx(what: String, type: String, from_id := "", to_id := "") -> void:
 # The area bar's first line: "Fireball · 8d6 fire · DEX DC 14, half on a save".
 func _area_title(sp: Dictionary) -> String:
 	var pl := SrdSpells.plus_of(ch, sp)  # Ice Storm: "2d8 bludgeoning + 4d6 cold"
-	var bits := [str(sp.name), str(sp.computed.damage.get("text", "")).to_lower() + ((" + %s %s" % [str(pl.get("dice", "")), str(pl.get("type", "")).to_lower()]) if not pl.is_empty() else "")]
+	var dm = sp.computed.damage  # null: a condition only (Entangle)
+	var bits := [str(sp.name), str(dm.get("text", "") if dm is Dictionary else "").to_lower() + ((" + %s %s" % [str(pl.get("dice", "")), str(pl.get("type", "")).to_lower()]) if not pl.is_empty() else "")]
 	var sv := str(U.orv(sp.get("save"), ""))
 	if sv != "":
 		bits.append("%s DC %d%s" % [sv.substr(0, 3).to_upper(), int(U.orv(sp.computed.get("dc"), 0)), ", half on a save" if SrdSpells.half(sp) else ""])
@@ -2752,12 +2753,17 @@ func _area_title(sp: Dictionary) -> String:
 # monster goes to the DM (one card, a row each: ui/hit_card.gd); a player in it rolls their own
 # save on their device (core/table_net.gd send_area_hit), unless Sculpt Spells keeps them safe.
 # later: a spell whose damage comes later (Web, Moonbeam): only its look on every map and a line in
-# the history, nobody hit.
+# the history, nobody hit. how.save_only: a condition on a failed save and no damage now (Entangle, Web:
+# _sc_how), for each creature in it: the monsters' on the DM's card, a player's on their own device.
 func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: Dictionary, later := false, dice := "") -> void:
 	var net = _table()
-	if net == null or net.role == "" or (dmg <= 0 and not later and not how.has("each")):
+	var only: bool = how.get("save_only", false) == true
+	if net == null or net.role == "" or (dmg <= 0 and not later and not how.has("each") and not only):
 		return
 	how = how.duplicate()
+	var not_me: bool = how.get("not_me", false) == true  # 2024 Entangle: "other than you"
+	how.erase("not_me")
+	var hit_type := "" if only else type
 	var each: Dictionary = how.get("each", {})  # what each creature takes of its own (Prismatic Spray), by its token
 	how.erase("each")
 	var who := str(U.dg(ch, "identity").get("name", ""))
@@ -2770,8 +2776,8 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	if not (str(pa.get("shape", "sphere")) in ["cone", "line"]) and place.get("from") is Vector2:
 		at = pa.at if pa.get("at") is Vector2 else (place.mid if place.get("mid") is Vector2 else null)
 	var nc := Cover.spell_ignores(sp)
-	for tk in (place.monsters if not later else []):
-		var r := {"who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "to_id": str(tk.get("id", "")), "dmg": dmg, "type": type, "crit": false, "save": how.has("save_ab"),
+	for tk in (place.monsters if not later or only else []):
+		var r := {"who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "to_id": str(tk.get("id", "")), "dmg": dmg, "type": hit_type, "crit": false, "save": how.has("save_ab"),
 			"nofx": true}  # the area's own effect plays (Lightning Bolt's bolts down the line), not a shot at one of them
 		r.merge(how)
 		r.merge(each.get(str(tk.get("id", "")), {}), true)
@@ -2783,18 +2789,24 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		names.append(str(tk.get("name", "")))
 	var kept := []
 	var hits := []
-	for tk in (place.allies if not later else []):
+	for tk in (place.allies if not later or only else []):
+		if not_me and tk.get("me", false):
+			continue
 		if place.safe.has(str(tk.get("id", ""))):
 			kept.append(str(tk.get("name", "")))
 			continue
 		var dev: String = str(net.my_id()) if tk.get("me", false) else str(tk.get("owner", ""))
-		var h := {"from": "%s's %s" % [who, sp.name], "who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "dmg": dmg, "type": type, "magic": true}  # a spell
+		var h := {"from": "%s's %s" % [who, sp.name], "who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "dmg": dmg, "type": hit_type, "magic": true}  # a spell
 		h.merge(how)
 		var mine: Dictionary = each.get(str(tk.get("id", "")), {})
 		h.merge(mine, true)
-		if mine.has("cond"):
-			h["cond_fail"] = ", ".join(mine.cond)  # put on by their own failed save, both of them (core/table_net.gd take_hit)
-			h["save_only"] = int(mine.dmg) <= 0
+		if h.get("cond") is Array:
+			if (h.cond as Array).size():
+				h["cond_fail"] = ", ".join(h.cond)  # put on by their own failed save, both of them (core/table_net.gd take_hit)
+				h["save_only"] = int(h.dmg) <= 0
+				h["from_dev"] = net.my_id()
+				if h.get("conc", false) == true:
+					net.hold_on(dev, str(sp.name))  # off when this concentration ends
 			h.erase("cond")
 		if str(how.get("save_ab", "")).to_lower().begins_with("dex"):
 			var cov := int(TargetPick.cover_of(get_tree(), "" if at is Vector2 else _my_token_id(net), str(tk.get("id", "")), at).get("n", 0))
@@ -2806,7 +2818,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	# Its look (ui/fx/spell_fx.gd) in the area's shape, coloured by the damage type (dt).
 	var a: Dictionary = place.get("area", {})
 	var fx := SpellFx.pick(str(sp.name), type, str(a.get("shape", "sphere")))
-	var e := {"k": "area", "who": who, "name": str(sp.name), "in": names, "safe": kept, "fx": fx, "dt": type, "at": Time.get_unix_time_from_system(),
+	var e := {"k": "area", "who": who, "name": str(sp.name), "in": names, "safe": kept, "fx": fx, "dt": SpellFx.tint(str(sp.name), type), "at": Time.get_unix_time_from_system(),
 		"dev": net.my_id()}  # its sound plays here (core/sfx.gd)
 	e.merge(Area.to_entry(a) if not a.is_empty() else {"shape": "sphere", "feet": int(place.feet), "c": float(place.origin.x), "r": float(place.origin.y)})
 	if how.get("rolls") is Array and how.rolls.size():
@@ -2822,7 +2834,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		e["dice"] = dice  # ui/combat_log.gd: "its damage (2d10 radiant) comes later: Sela rolls it…"
 	_dice_go()
 	_hand.then(net.log_put.bind(e))
-	if not later:
+	if not later or only:
 		_hand.then(net.area_after.bind(SpellFx.delay(fx, place.get("from") is Vector2), attacks, hits))
 
 # My token's id on the table's map, "" when it isn't there.
@@ -4978,20 +4990,33 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	# A spell whose damage comes later (Web, Moonbeam) is placed too, to be drawn on every map; no
 	# damage goes with it (_send_area's later).
 	var place := {}
+	# A condition on a failed save (data/in_app.json "save_cond", by the rules year), also when the
+	# spell's damage comes later (Web's burning webs; Duet's SRD gaps, 2026-12-20, #1). One with no damage
+	# at all is placed too (Entangle, Fear), so everyone in it saves, the players as well (found 2026-12-23:
+	# it went to the one creature aimed at); not one creature's with a size of its own (Phantasmal Force: "one").
+	var sc := InApp.save_cond_of(str(sp.name), _rules())
+	var sc_on: bool = not sc.is_empty() and str(U.orv(sp.get("save"), "")) != "" and (sp.computed.damage == null or when == "later") and sc.get("later", false) != true
+	# With the damage of the cast itself (Sunburst's Blinded; found 2026-12-23: only the damage went): on the
+	# same failed save, or on its hit (2024 Ray of Sickness).
+	var sc_dmg: bool = not sc.is_empty() and sp.computed.damage != null and when in ["", "again"] and sc.get("later", false) != true
 	# Not one about you or on what you touch (Fire Shield, Glyph of Warding, Symbol): nothing to place.
-	if sp.computed.damage != null and when != "special" and not (when == "later" and HealPick.reach_of(sp) <= 5) and _area_wanted() and Play.can_cast(ch, i, at_level):
+	if (sc_on or sp.computed.damage != null) and when != "special" and not (when == "later" and HealPick.reach_of(sp) <= 5 and not sc_on) and sc.get("one", false) != true and _area_wanted() and Play.can_cast(ch, i, at_level):
 		var area := Area.of_spell(sp)
 		if not area.is_empty():
 			area["title"] = _area_title(sp) + (" · damage later" if when == "later" else "")
 			await _bring_map()
+			if (sc_on or sc_dmg) and sc.get("pick", false) == true:
+				area["pick"] = true  # "each creature of your choice" (2024 Sleep)
 			place = await AreaPlace.ask(get_tree(), t, area, Area.sculpt_max(ch, sp, at_level))
 			if place.has("skip"):
 				# No map on this screen (a phone held upright): who's in it, from a still picture of
 				# the table's map and a list to tick (the user's pick A, 2026-12-08); a spell whose
 				# damage comes later, only where it goes (ui/map_still.gd's later).
 				var a2 := area.duplicate()
-				if when == "later":
+				if when == "later" and not sc_on:
 					a2["later"] = true
+				if sc_on:
+					a2["none"] = true  # it lies there for who comes later (Web across a doorway)
 				place = await MapStill.ask_area(get_tree(), t, ch, a2)
 			if place.has("cancel"):
 				return
@@ -5021,12 +5046,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	i = _spell_again(i, sp)
 	if i < 0:
 		return
-	# A condition on a failed save (data/in_app.json "save_cond", by the rules year), also when the
-	# spell's damage comes later (Web's burning webs; Duet's SRD gaps, 2026-12-20, #1): aimed at its
-	# creature first, even one that spreads from you (Fear's 30-ft cone: that far), so the condition
-	# goes to the one picked now, not the last one aimed at. Placed on the map (Web): those in it.
-	var sc := InApp.save_cond_of(str(sp.name), _rules())
-	var sc_on: bool = not sc.is_empty() and str(U.orv(sp.get("save"), "")) != "" and (sp.computed.damage == null or when == "later")
+	# A condition on a failed save (sc, above): aimed at its creature first, even one that spreads from
+	# you (Fear's 30-ft cone: that far), so the condition goes to the one picked now, not the last one
+	# aimed at. Placed on the map (Web): those in it.
 	var sc_more := []  # the creatures after the first (a higher slot's: _aim_more)
 	if Play.can_cast(ch, i, at_level) and not place.has("origin") and (when in ["", "again"] or sc_on):
 		var reach := TargetPick.spell_reach(sp)
@@ -5391,6 +5413,14 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		elif str(sc.get("fail", "")) != "":  # no condition of the rules: in words (2024 Phantasmal Force)
 			lines.append(["%sn a failed %s save, %s%s" % [", ".join(sc_names) + ": o" if sc_names.size() else "O", str(sp.save).to_upper(), sc.fail,
 				" (the DM's card rolls it)" if sc_names.size() else ""], t.text2])
+		var caught: Array = (place.get("allies", []) as Array).filter(func(tk): return not (place.get("safe") is Dictionary and place.safe.has(str(tk.get("id", "")))) \
+			and not (sc.get("not_me", false) == true and tk.get("me", false))).map(func(tk): return "you" if tk.get("me", false) else str(tk.get("name", "")))
+		if caught.size():
+			lines.append(["In it too, each with a save of their own: %s" % ", ".join(caught), t.danger])
+	if sc_dmg:
+		var sc_w := " and ".join(sc.get("cond", [])).to_lower() if not (sc.get("cond", []) as Array).is_empty() else str(sc.get("fail", ""))
+		lines.append([("If it hits, also: %s" % sc_w) if sp.get("attack") != null else ("On a failed %s save, also: %s" % [str(sp.save).to_upper(), sc_w]), t.text2])
+	var sc_send: bool = sc_conds.size() > 0 or (sc_on and str(sc.get("fail", "")) != "")
 	if lines.is_empty():
 		lines.append(["Cast." if int(sp.level) == 0 else "Slot spent.", t.text])
 	if unseen.size():
@@ -5413,7 +5443,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	if later_dice != "":
 		# In the table's history too, for the player and the DM (the user, 2026-12-09: "a notification
 		# showed and logged"): on the area's line when it was placed, else a line of its own.
-		if when == "later" and place.has("origin"):
+		if when == "later" and place.has("origin") and sc_send:
+			pass  # with its condition, below: one line in the history
+		elif when == "later" and place.has("origin"):
 			_send_area(sp, place, 0, str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), {}, true, later_dice)
 		else:
 			var netl = _table()
@@ -5439,6 +5471,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			how.merge({"dmg2": dmg2, "type2": type2})  # each monster's row on the DM's card, each player caught in it (take_hit)
 		if not rider_parts.is_empty():
 			how["parts"] = rider_parts
+		if sc_dmg:
+			how.merge(_sc_how(sp, sc, sc.get("cond", [])))  # its half on a save stays as it is
 		if place.has("origin"):
 			_send_area(sp, place, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how)  # how: its save, if any, and its dice
 		elif multi and sp.get("attack") != null:
@@ -5451,16 +5485,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 				if spell_nat1:
 					how["nat1"] = true
 			_send_attack(str(sp.name), int(hit_total) if hit_total != null else null, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
-	if sc_conds.size() or (sc_on and str(sc.get("fail", "")) != ""):
-		var sc_x := {"save_ab": str(sp.save), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": false,
-			"cond": sc_conds, "cond_note": str(sc.get("note", "")), "conc": sp.get("concentration") == true}
-		if str(sc.get("fail", "")) != "":
-			sc_x["fail"] = str(sc.fail)
-		if sc.get("stays") is Array and (sc.stays as Array).size():
-			sc_x["cond_stays"] = sc.stays  # Earthquake's Prone: it lies there when the spell ends too
-		if int(sc.get("turns", 0)) > 0:
-			sc_x["cond_left"] = int(sc.turns)  # 2024 Color Spray: no concentration to end it, so its turns
-		for tk in _save_cond_to(place) + sc_more:
+	if sc_send:
+		var sc_x := _sc_how(sp, sc, sc_conds)
+		if place.has("origin"):
+			_send_area(sp, place, 0, str(U.orv(U.dg(sp.computed, "damage").get("type"), "")).to_lower(), sc_x.merged({"save_only": true}), when == "later", later_dice)
+		for tk in (_save_cond_to(place) if not place.has("origin") else []) + sc_more:
 			_send_attack(str(sp.name), null, false, 0, "", true, sc_x.merged({"aim": tk}))  # a row each on the DM's card
 	if sec.get("now", false) and burst_table:  # Ice Knife's burst: who's within 5 ft of it, asked now
 		await roll_later(_spell_again(i, sp))
@@ -5545,6 +5574,24 @@ func _spell_saves(sp: Dictionary) -> bool:
 	if nm in ["Heat Metal", "Geas", "Web"] or (nm in ["Searing Smite", "Ensnaring Strike", "Phantasmal Force"] and _rules() == "2024"):
 		return false
 	return sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
+
+# A spell's condition on a failed save (data/in_app.json save_cond, its year's own; conds: with the caster's
+# pick), as it goes to the DM's card and to a player caught in its area (_send_area).
+func _sc_how(sp: Dictionary, sc: Dictionary, conds: Array) -> Dictionary:
+	var dc := int(U.orv(sp.computed.get("dc"), 0))
+	var x := {"save_ab": str(sp.save), "dc": dc, "half": false} if sp.get("save") != null else {}  # (none: on its hit)
+	x.merge({"cond": conds, "conc": sp.get("concentration") == true,
+		"cond_note": str(sc.get("note", "")).replace("your spell save DC", "DC %d" % dc)})
+	if str(sc.get("fail", "")) != "":
+		x["fail"] = str(sc.fail)
+	if sc.get("stays") is Array and (sc.stays as Array).size():
+		x["cond_stays"] = sc.stays  # Earthquake's Prone: it lies there when the spell ends too
+	if int(sc.get("turns", 0)) > 0:
+		x["cond_left"] = int(sc.turns)  # 2024 Color Spray: no concentration to end it, so its turns
+	for k in ["not_me", "at_turn", "cond_all"]:
+		if sc.get(k, false) == true:
+			x[k] = true
+	return x
 
 # Who a spell's condition on a failed save goes to (_cast, data/in_app.json "save_cond"): the
 # creatures in its area when it was placed on the map (Web; a phone's "where does it go?" lists none),
@@ -5820,6 +5867,9 @@ func roll_later(i: int, first := false) -> void:
 			"nofx": true}  # Spirit Guardians' or Moonbeam's burn: nothing flies from the caster
 		if saves:
 			a.merge({"save_ab": str(sec.get("save", U.orv(sp.get("save"), ""))), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": bool(sec.get("half", SrdSpells.half(sp)))})
+		var sc := InApp.save_cond_of(str(sp.name), _rules())
+		if saves and (sc.get("again", false) == true or sc.get("later", false) == true):
+			a.merge(_sc_how(sp, sc, sc.get("cond", [])))  # the same save again (Sunbeam, Black Tentacles)
 		if str(sec.get("then", "")) != "":
 			a["then"] = str(sec.then)  # on the DM's card: Searing Smite's CON save, after its burn
 		if int(rr[1]) > 0:

@@ -207,6 +207,8 @@ static func save_card(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	if not made:
 		var cp := str(h.get("cond_put", ""))
 		v.add_child(K.L("You're %s now: it's on your sheet." % cp.to_lower().replace(", ", " and ") if cp != "" else "Your DM says what happens.", t.fb, 13, t.text))
+		if cp != "" and str(h.get("cond_note", "")) != "":  # a spell's (Entangle: how to get free)
+			v.add_child(K.L("The spell: " + str(h.cond_note).substr(0, 300), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	v.add_child(_timer(holder, t, col, SHOW_S + 2.0))
 	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": col, "bw": 2.0, "shadow": true}, v, [14, 12, 14, 12])
 	K.on_tap(card, holder.queue_free)
@@ -531,6 +533,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			s.how = "rolled %d" % int(r.roll)
 			s["short"] = s.how
 		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "It misses", "k": gz[0], "on": false}]
+		_conds_put(r, s, st, "if it hits")
 	elif r.get("save", false):
 		s.kind = "save"
 		var ab := str(r.get("save_ab", ""))
@@ -547,30 +550,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		var hp := parts.map(func(p): return {"n": int(p.n) / 2 if r.get("half", true) else 0, "type": p.type})
 		var half: Array = _defended(st, ((n - Play.parts_sum(parts)) / 2 if r.get("half", true) else 0) + Play.parts_sum(hp), typ, n2 / 2 if r.get("half", true) else 0, typ2, hp)
 		s["options"] = [{"t": "It fails the save", "k": full[0], "on": true}, {"t": "It saved", "k": half[0], "on": false}]
-		# A condition on a failed save (data/in_app.json "save_cond": Hold Person): on its turn-order entry
-		# while "It fails the save" is picked; held by the caster's concentration (core/table_net.gd
-		# spell_end takes it off).
-		var conds: Array = (r.get("cond", []) as Array).filter(func(c): return str(c) in load("res://core/play.gd").CONDITIONS) if r.get("cond") is Array else []
-		var immune := _immune_to(st)
-		var imm_said := conds.filter(func(c): return str(c) in immune)
-		conds = conds.filter(func(c): return not (str(c) in immune))
-		if imm_said.size():
-			s.how = str(s.how) + " · immune to %s" % " and ".join(imm_said).to_lower()
-		if conds.size():
-			s["cond"] = conds.slice(0, 3)
-			s["cond_by"] = {"dev": str(r.get("dev", "")), "spell": str(r.get("attack", "")).substr(0, 60)} if r.get("conc", false) == true else {}
-			# A spell with no concentration to end it (2024 Color Spray): off after its own turns, else it
-			# stayed until the DM took it off (Duet's SRD gaps, 2026-12-20, #1).
-			s["cond_left"] = clampi(int(r.get("cond_left", -1)), 1, 100) if int(r.get("cond_left", -1)) > 0 else -1
-			s.how = str(s.how) + " · if it fails: %s" % " and ".join(s.cond).to_lower()
-			if r.get("cond_stays") is Array:
-				s["cond_stays"] = r.cond_stays
-			if str(r.get("cond_note", "")) != "":
-				s.note = str(r.cond_note).substr(0, 200)
-		elif str(r.get("fail", "")) != "":  # what a failed save does, in words (2024 Phantasmal Force)
-			s["fail"] = str(r.fail).substr(0, 60)
-			s.how = str(s.how) + " · if it fails, %s" % s.fail
-			s.note = str(r.get("cond_note", "")).substr(0, 200)
+		_conds_put(r, s, st, "if it fails")
 		# A legendary monster may succeed instead (the user's pick B, 2026-12-12): one of its Legendary
 		# Resistance a day, counted on its token.
 		var lr: Array = M.lr_left(st, int(tk.get("lr", 0)), tk.get("lair", false) == true)
@@ -688,7 +668,7 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 			s.how = str(s.how).replace(" · Legendary Resistance", "")
 	s.applied = want
 	s.pick = k
-	_cond_apply(net, s, s.options[k].get("on", false) == true and s.kind == "save" and not s.options[k].get("undo", false))
+	_cond_apply(net, s, s.options[k].get("on", false) == true and s.kind in ["save", "roll"] and not s.options[k].get("undo", false))
 	_mast_apply(tree, t, net, s, holder)
 	_dm_log(net, s)
 	if is_instance_valid(holder):
@@ -737,6 +717,36 @@ static func _fort_word(s: Dictionary) -> String:
 static func _dm_fort(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
 	s.fort["dm"] = not s.fort.up
 	_dm_apply(tree, t, net, s, holder, int(s.pick))
+
+# What a spell puts on the creature beside its damage, or with none, read into the card's state (s). when:
+# "if it fails", or "if it hits" for one with an attack.
+static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: String) -> void:
+	# A condition on a failed save (data/in_app.json "save_cond": Hold Person): on its turn-order entry
+	# while "It fails the save" is picked (or "It hits": 2024 Ray of Sickness); held by the caster's
+	# concentration (core/table_net.gd spell_end takes it off).
+	var conds: Array = (r.get("cond", []) as Array).filter(func(c): return str(c) in load("res://core/play.gd").CONDITIONS) if r.get("cond") is Array else []
+	var immune := _immune_to(st)
+	if r.get("cond_all", false) == true and conds.size() and str(conds[0]) in immune:
+		conds = [conds[0]]  # Hypnotic Pattern: Incapacitated only while Charmed by it
+	var imm_said := conds.filter(func(c): return str(c) in immune)
+	conds = conds.filter(func(c): return not (str(c) in immune))
+	if imm_said.size():
+		s.how = str(s.how) + " · immune to %s" % " and ".join(imm_said).to_lower()
+	if conds.size():
+		s["cond"] = conds.slice(0, 3)
+		s["cond_by"] = {"dev": str(r.get("dev", "")), "spell": str(r.get("attack", "")).substr(0, 60)} if r.get("conc", false) == true else {}
+		# A spell with no concentration to end it (2024 Color Spray): off after its own turns, else it
+		# stayed until the DM took it off (Duet's SRD gaps, 2026-12-20, #1).
+		s["cond_left"] = clampi(int(r.get("cond_left", -1)), 1, 100) if int(r.get("cond_left", -1)) > 0 else -1
+		s.how = str(s.how) + " · %s: %s" % [when, " and ".join(s.cond).to_lower()]
+		if r.get("cond_stays") is Array:
+			s["cond_stays"] = r.cond_stays
+		if str(r.get("cond_note", "")) != "":
+			s.note = " · ".join([str(s.get("note", "")), str(r.cond_note).substr(0, 300)].filter(func(x): return x != ""))  # after what its resistances did
+	elif str(r.get("fail", "")) != "":  # what a failed save does, in words (2024 Phantasmal Force)
+		s["fail"] = str(r.fail).substr(0, 60)
+		s.how = str(s.how) + " · %s, %s" % [when, s.fail]
+		s.note = " · ".join([str(s.get("note", "")), str(r.get("cond_note", "")).substr(0, 300)].filter(func(x): return x != ""))
 
 # A save spell's condition (s.cond) on its creature's fight entry, or off again when the DM picks
 # "It saved" or Undo. Only in a fight (conditions live in it).

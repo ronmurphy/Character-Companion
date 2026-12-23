@@ -303,8 +303,11 @@ func send_area_hit(device: String, h: Dictionary) -> void:
 	h["id"] = new_id()
 	h["to_dev"] = device
 	h["area"] = true
-	log_put({"id": h.id, "k": "hit", "from": str(h.get("from", "")), "to": str(h.get("to", "")), "to_dev": device, "area": true,
-		"attack": str(h.get("attack", "")), "dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "at": Time.get_unix_time_from_system()})
+	var e := {"save_only": true, "save_ab": str(h.get("save_ab", "")), "dc": int(h.get("dc", 0))} if h.get("save_only", false) == true else {}
+	if h.get("at_turn", false) == true and in_fight():
+		e["at_turn"] = true  # ui/combat_log.gd: "saves as their turn starts"
+	log_put(e.merged({"id": h.id, "k": "hit", "from": str(h.get("from", "")), "to": str(h.get("to", "")), "to_dev": device, "area": true,
+		"attack": str(h.get("attack", "")), "dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "at": Time.get_unix_time_from_system()}))
 	_route(device, {"t": "hit", "h": h})
 
 # An area spell's damage (ui/sheet.gd _send_area): the monsters' to the DM (one card), the
@@ -1207,6 +1210,17 @@ func send_buff(to_dev: String, rec: Dictionary) -> void:
 		_held_keep()
 	_route(to_dev, {"t": "buff", "rec": rec})
 
+# A player caught in my concentration spell's area (Entangle; ui/sheet.gd _send_area): their failed save may
+# have put its condition on them, so their device hears when it ends (buff_end), as a friend's with my Haste does.
+func hold_on(to_dev: String, spell: String) -> void:
+	if to_dev == "" or spell == "":
+		return
+	if not (_buff_sent.get(spell) is Dictionary):
+		_buff_sent[spell] = {}
+	if not _buff_sent[spell].has(to_dev):
+		_buff_sent[spell][to_dev] = {}  # nothing to send again (undo_fight_end)
+	_held_keep()
+
 # The same concentration spell cast again (Haste on another friend, Hold Person on another goblin):
 # what the last casting put on others ends first (the concentration name didn't change, so
 # _conc_watch wouldn't see it).
@@ -1524,7 +1538,16 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			if in_fight() and not ch.is_empty() and not is_dm_profile(ch):
 				say("help", str(m.get("text", "")).substr(0, 200), 10.0)
 		"buff_end":
-			var gone: Array = load("res://core/item_play.gd").end_spell(ch, str(m.get("spell", "")).substr(0, 60), from) if not ch.is_empty() else []
+			var sp_e := str(m.get("spell", "")).substr(0, 60)
+			_turn_saves = _turn_saves.filter(func(h): return not (str(h.get("attack", "")) == sp_e and str(h.get("from_dev", "")) == from))
+			var free: Array = load("res://core/play.gd").free_held(ch, sp_e, from) if not ch.is_empty() else []  # its condition on this player (Entangle)
+			if free.size():
+				_saved()
+				_conds_at = 0
+				if is_inside_tree():
+					_tell_sheets(0)
+				say("cond", "%s ended: you're not %s any more." % [sp_e, _and(free).to_lower()], 6.0)
+			var gone: Array = load("res://core/item_play.gd").end_spell(ch, sp_e, from) if not ch.is_empty() else []
 			if gone.size():
 				_saved()
 				if is_inside_tree():
@@ -1610,6 +1633,12 @@ func _hit_in(h: Dictionary) -> void:
 	await _fx_wait(h)
 	if not is_inside_tree():
 		return
+	# Web, Stinking Cloud: the save is for one who starts their turn in it, so it's asked then (_buzz_turn).
+	if h.get("at_turn", false) == true and in_fight() and not my_entry().is_empty():
+		h.erase("fx_wait")
+		_turn_saves.append(h)
+		say("save", "You're in %s: you save as your turn starts, if you're still in it." % str(h.get("from", "it")), 8.0)
+		return
 	var sab := str(h.get("save_ab", "")).substr(0, 3).to_lower()
 	var asked: bool = h.get("ask", false) == true  # the DM's call for a save
 	# Every save asks (the user, 2026-12-11: "the saves needs to ask, roll on device or enter a rolled
@@ -1658,6 +1687,16 @@ func _hit_in(h: Dictionary) -> void:
 			if int(r.get("insp", 0)) > 0:
 				h["save_insp"] = int(r.insp)
 	take_hit(h)
+
+# The saves that wait for this player's turn to start (_hit_in at_turn), one after the other.
+var _turn_saves: Array = []
+
+func _turn_saves_go() -> void:
+	var due := _turn_saves
+	_turn_saves = []
+	for h in due:
+		h.erase("at_turn")
+		await _hit_in(h)
 
 var _save_pads := {}  # hit id → the roll pad open for its save (_hit_in), for the DM's number
 
@@ -1768,7 +1807,10 @@ func take_hit(h: Dictionary) -> void:
 		h["save_made"] = made
 		# The DM's call put a condition on a failed save (ui/save_call.gd "On a fail, also").
 		# Two of them from two rays (Prismatic Spray's 8): "Restrained, Blinded".
-		for cf in str(h.get("cond_fail", "")).split(", ", false):
+		var cfs: Array = Array(str(h.get("cond_fail", "")).split(", ", false))
+		if h.get("cond_all", false) == true and cfs.size() and Play.immune_to(ch, cfs[0]) != "":
+			cfs = [cfs[0]]  # Hypnotic Pattern: Incapacitated only while Charmed by it
+		for cf in cfs:
 			if made or Play.has_condition(ch, cf):
 				continue
 			var imm: String = Play.immune_to(ch, cf)
@@ -1778,6 +1820,12 @@ func take_hit(h: Dictionary) -> void:
 				var raged: bool = Eff.is_on(ch, "Rage")
 				Play.set_condition(ch, cf, true)  # the fight hears of it as any condition does (_fight_tick)
 				h["cond_put"] = (str(h.cond_put) + ", " if h.has("cond_put") else "") + cf
+				# Another player's spell: off when their concentration ends (buff_end), or after so many of this
+				# player's turns (2024 Color Spray); one that stays (Earthquake's Prone) is theirs to end.
+				if h.get("conc", false) == true and not (h.get("cond_stays") is Array and cf in h.cond_stays):
+					Play.hold_cond(ch, cf, str(h.get("attack", "")).substr(0, 60), str(h.get("from_dev", "")))
+				if int(h.get("cond_left", -1)) > 0 and in_fight() and not my_entry().is_empty():
+					fight_op({"op": "cond", "id": str(my_entry().id), "n": cf, "on": true, "left": clampi(int(h.cond_left), 1, 100)})
 				h["save_said"] = str(h.save_said) + " (now %s%s)" % [cf.to_lower(), "; your Rage ends" if raged and not Eff.is_on(ch, "Rage") else ""]
 		# Evasion on a DEX save for half (core/play.gd evasion): none on a success, half on a fail.
 		var ev: String = Play.evasion(ch, sab, h.get("half", true) == true)
@@ -2119,6 +2167,8 @@ func undo_fight_end() -> void:
 			# The fight is over now: kept until the concentration ends, not dropped as a minute's
 			# spell from a fight gone (Antigravity's read).
 			var rec: Dictionary = (_buff_ended.sent[dev] as Dictionary).duplicate()
+			if rec.is_empty():
+				continue  # caught in its area (hold_on), not given it
 			rec["fight"] = ""
 			rec["rounds"] = 0
 			send_buff(str(dev), rec)
@@ -4981,6 +5031,8 @@ func _buzz_turn() -> void:
 	_leth_turns()
 	_grow_turns()
 	var me := my_entry()
+	if not in_fight() and _turn_saves.size():
+		_turn_saves = []  # the fight ended before their turn came
 	if not in_fight() or is_dm() or me.is_empty() or int(fight.get("round", 0)) <= 0 or _turn_key() == _buzzed:
 		return
 	if is_my_turn():
@@ -5000,6 +5052,8 @@ func _buzz_turn() -> void:
 				_tell_sheets(0)
 		_buzz("turn")
 		_sound("turn")
+		if _turn_saves.size():
+			_turn_saves_go()
 		return
 	var after: Dictionary = fight.duplicate(true)
 	Fight.next(after, _down_ids())

@@ -19,6 +19,8 @@ var spec: Dictionary  # core/area.gd of_spell, and title (the bar's first line)
 var origin := Vector2(-1, -1)  # a sphere's middle, in squares, on a grid corner
 var aim := Vector2(-1, -1)  # where the finger points, in squares (a cone, a line, a cube)
 var safe := {}  # token id → true: kept safe (Sculpt Spells)
+var pick := false  # "each creature of your choice" (2024 Sleep: spec.pick): allies start left out, a tap lets one in
+var _met := {}  # pick: the allies left out once already
 var sculpt := 0  # how many may be kept safe (0: not an evoker, or not an evocation)
 var _bar: Control
 var _hid: Array = []  # the turn strip and round counter, out of the way while placing
@@ -40,7 +42,8 @@ static func ask(tree: SceneTree, theme: Dictionary, spec_: Dictionary, sculpt_ma
 	p.mv = map
 	p.t = theme
 	p.spec = spec_
-	p.sculpt = sculpt_max
+	p.pick = spec_.get("pick", false) == true
+	p.sculpt = 99 if p.pick else sculpt_max
 	map.add_child(p)
 	p._start()
 	var r: Dictionary = await p.done
@@ -254,19 +257,24 @@ func _build_bar() -> void:
 		v.add_child(K.L(title.substr(cut + 3), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var names := mons.map(func(x): return str(x[1].get("name", "?")))
 	v.add_child(K.L(("In it: " + ", ".join(names)) if names.size() else "Tap where it lands; drag it to move it.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if pick:
+		for x in allies:
+			if not _met.has(str(x[1].get("id", ""))):
+				_met[str(x[1].get("id", ""))] = true
+				safe[str(x[1].get("id", ""))] = true
 	if allies.size():
 		var row := HFlowContainer.new()
 		row.add_theme_constant_override("h_separation", int(6 * K.S))
 		row.add_theme_constant_override("v_separation", int(6 * K.S))
-		row.add_child(K.center_v(K.L("Allies in it:" if sculpt <= 0 else "Sculpt Spells (%d of %d):" % [safe.size(), sculpt], t.fb, 13, t.accent)))
+		row.add_child(K.center_v(K.L("Allies there (tap to change):" if pick else "Allies in it:" if sculpt <= 0 else "Sculpt Spells (%d of %d):" % [safe.size(), sculpt], t.fb, 13, t.accent)))
 		for x in allies:
 			var tk: Dictionary = x[1]
 			var id := str(tk.get("id", ""))
 			var kept := safe.has(id)
-			var label := "%s: %s" % [str(tk.get("name", "?")), "kept safe" if kept else "takes it"]
+			var label := "%s: %s" % [str(tk.get("name", "?")), ("left out" if pick else "kept safe") if kept else ("in it" if pick else "takes it")]
 			var ch := K.P({"fill": Color(0.45, 0.75, 1.0, 0.18 if kept else 0.06), "radius": 10, "border": Color(0.45, 0.75, 1.0), "bw": 1.5},
 				K.L(label, t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_CENTER), [10, 3, 10, 3])
-			if sculpt > 0 and not tk.get("me", false):
+			if sculpt > 0 and (pick or not tk.get("me", false)):
 				ch.mouse_filter = Control.MOUSE_FILTER_STOP
 				K.on_tap(ch, func():
 					if safe.has(id):

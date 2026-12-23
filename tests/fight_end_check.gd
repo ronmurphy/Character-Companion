@@ -322,9 +322,10 @@ func _run() -> void:
 			["%s · Spirit Guardians damage" % me_name, "%d radiant · rolled; told to the DM" % int(lines[0].rolled)])
 	Play.end_concentration(ch)
 	ch.spells.remove_at(sgi)
-	# Web, with an area: on a phone held upright (no map on this screen), only where it goes, nobody
+	# Moonbeam, with an area: on a phone held upright (no map on this screen), only where it goes, nobody
 	# to tick (the review, 2026-12-09: the phone didn't place Web or Moonbeam at all).
-	var wb: Dictionary = SrdSpells.find("Web", "2014")
+	# (Web was here: it asks who's in it since 2026-12-23, for its Restrained: tests/srd_area_check.gd.)
+	var wb: Dictionary = SrdSpells.find("Moonbeam", "2014")
 	wb["prepared"] = true
 	wb["uses"] = {"max": 2, "used": 0}
 	ch.spells.append(wb)
@@ -341,11 +342,11 @@ func _run() -> void:
 		_tap(qs[0]._cast)
 	await frames(4)
 	lines = net.combat_log.slice(n_log0)
-	eq("Web: the area, later, its dice, nobody in it", lines.map(func(e): return [str(e.k), e.get("later", false), str(e.get("dice", "")), e.get("in", [])]), [["area", true, "2d4 fire", []]])
-	eq("#14: the cast keeps its slot level with its concentration (how long it lasts)", [Play.concentration(ch), int(ch.state.get("concLevel", 0))], ["Web", 2])
+	eq("Moonbeam: the area, later, its dice, nobody in it", lines.map(func(e): return [str(e.k), e.get("later", false), str(e.get("dice", "")), e.get("in", [])]), [["area", true, "2d10 radiant", []]])
+	eq("#14: the cast keeps its slot level with its concentration (how long it lasts)", [Play.concentration(ch), int(ch.state.get("concLevel", 0))], ["Moonbeam", 2])
 	if lines.size():
 		eq("its history line", load("res://ui/combat_log.gd").words(lines[0], t).slice(0, 2),
-			["%s casts Web" % me_name, "placed · its damage (2d4 fire) comes later: %s rolls it when it's needed and reports it to the DM" % me_name])
+			["%s casts Moonbeam" % me_name, "placed · its damage (2d10 radiant) comes later: %s rolls it when it's needed and reports it to the DM" % me_name])
 	# A later one with no concentration (Guardian of Faith): on the status row until ended or a long
 	# rest, its Damage there (the review, 2026-12-09).
 	var gf: Dictionary = SrdSpells.find("Guardian of Faith", "2014")

@@ -60,6 +60,7 @@ const BY_NAME := {
 	"dissonant whispers": "psychic_waves", "mind whip": "psychic_waves", "tasha's mind whip": "psychic_waves", "psychic scream": "psychic_waves", "mind sliver": "psychic_waves",
 	"synaptic static": "mind_shatter", "phantasmal killer": "mind_shatter", "raulothim's psychic lance": "mind_shatter", "psychic lance": "mind_shatter", "feeblemind": "mind_shatter",
 	"hypnotic pattern": "hypnotic_swirl", "confusion": "hypnotic_swirl", "enemies abound": "hypnotic_swirl", "color spray": "hypnotic_swirl", "prismatic spray": "hypnotic_swirl",
+	"fear": "psychic_waves", "sleep": "hypnotic_swirl",
 	# Healing & Blessing
 	"cure wounds": "healing_bloom", "healing word": "healing_bloom", "mass cure wounds": "healing_bloom", "mass healing word": "healing_bloom", "prayer of healing": "healing_bloom", "heal": "healing_bloom", "mass heal": "healing_bloom", "revivify": "healing_bloom",
 	"spirit guardians": "divine_sigil", "bless": "divine_sigil", "shield of faith": "divine_sigil", "beacon of hope": "divine_sigil", "hallow": "divine_sigil", "sanctuary": "divine_sigil", "warding bond": "divine_sigil", "protection from evil and good": "divine_sigil",
@@ -71,6 +72,7 @@ const BY_NAME := {
 	# Shapeshift & Transmutation
 	"wild shape": "morph_swirl", "polymorph": "morph_swirl", "alter self": "morph_swirl", "meld into stone": "morph_swirl",
 	"disguise self": "arcane_veil", "seeming": "arcane_veil", "invisibility": "arcane_veil", "greater invisibility": "arcane_veil", "blur": "arcane_veil", "mirror image": "arcane_veil",
+	"entangle": "primal_burst",
 	"enlarge/reduce": "primal_burst", "enlarge": "primal_burst", "reduce": "primal_burst", "true polymorph": "primal_burst", "shapechange": "primal_burst", "barkskin": "primal_burst", "stoneskin": "primal_burst", "haste": "primal_burst",
 	# Spells on a friend (data/in_app.json "buff") with no look above: one on each target's token
 	# when it's cast (ui/sheet.gd _buff_cast).
@@ -108,6 +110,12 @@ static func shape_id(shape: String) -> int:
 		"line": return 2
 		"cube", "square": return 3
 		_: return 0
+
+# The colour of a spell that does no damage (dt in its history line): its own, else its damage type's.
+const TINT := {"entangle": "shapeshift", "fear": "necrotic", "hypnotic pattern": "psychic", "sleep": "force", "color spray": "psychic", "stinking cloud": "poison"}
+
+static func tint(spell: String, damage_type: String) -> String:
+	return damage_type if damage_type != "" else str(TINT.get(spell.strip_edges().to_lower(), ""))
 
 # Picks the shader look name for a spell, damage type and shape (2-arg callers still work).
 static func pick(spell: String, damage_type: String, shape := "sphere") -> String:
