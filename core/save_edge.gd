@@ -16,9 +16,11 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 const HELPLESS := ["Paralyzed", "Petrified", "Stunned", "Unconscious"]
 const ABS := {"str": "strength", "dex": "dexterity", "con": "constitution", "int": "intelligence", "wis": "wisdom", "cha": "charisma"}
 
-# A spell's own words about a creature's kind, by the caster's rules. dis, fail, ok (it succeeds) and none
+# A spell's own words about a creature's kind, by the caster's rules. adv, dis, fail, ok (it succeeds) and none
 # (no effect at all): those kinds. only: a spell for one kind. max: its most damage, on a failed save.
-# fight: it has advantage while you're fighting it. "inorganic", "shapechanger", "charm-proof" and "poison-proof" are read by _is.
+# fight: it has advantage while you're fighting it. dull: nothing at that Intelligence or lower. int: nothing
+# at that or higher. "inorganic", "shapechanger", "charm-proof", "poison-proof",
+# "tireless", "elf" and "big" are read by _is.
 const KINDS := {
 	"Animal Friendship": {"both": {"only": "beast"}, "2014": {"only": "beast", "int": 4}},
 	"Blight": {"2014": {"none": ["undead", "construct"], "dis": ["plant"], "max": ["plant"]}, "2024": {"fail": ["plant"]}},
@@ -30,18 +32,22 @@ const KINDS := {
 	"Dominate Beast": {"both": {"only": "beast", "fight": true}},
 	"Dominate Monster": {"both": {"fight": true}},
 	"Dominate Person": {"both": {"only": "humanoid", "fight": true}},
+	"Ensnaring Strike": {"2024": {"adv": ["big"]}},
 	"Flesh to Stone": {"2014": {"none": ["inorganic"]}, "2024": {"ok": ["construct"]}},
 	"Hold Monster": {"2014": {"none": ["undead"]}},
 	"Hold Person": {"both": {"only": "humanoid"}},
 	"Modify Memory": {"both": {"fight": true}},
 	"Mass Suggestion": {"2014": {"none": ["charm-proof"]}},
+	"Hideous Laughter": {"2014": {"dull": 4}},
 	"Moonbeam": {"2014": {"dis": ["shapechanger"]}},
 	"Polymorph": {"2014": {"ok": ["shapechanger"]}},
 	"Shatter": {"2014": {"dis": ["inorganic"]}, "2024": {"dis": ["construct"]}},
+	"Sleep": {"2024": {"ok": ["tireless", "elf"]}},
 	"Stinking Cloud": {"2014": {"ok": ["poison-proof"]}},
 	"Suggestion": {"2014": {"none": ["charm-proof"]}},
 	"Sunbeam": {"2014": {"dis": ["undead", "ooze"]}},
-	"Sunburst": {"2014": {"dis": ["undead", "ooze"]}}}
+	"Sunburst": {"2014": {"dis": ["undead", "ooze"]}},
+	"True Polymorph": {"2014": {"none": ["shapechanger"]}}}
 
 # "Made of inorganic material such as stone, crystal, or metal" (2014 Shatter), not "made of flesh" (2014
 # Flesh to Stone): the stat blocks don't say, so by their names. The DM's tap decides the others.
@@ -60,6 +66,12 @@ static func _is(st: Dictionary, what: String) -> bool:
 			return ty.contains("shapechanger") or _named(st, "traits", "shapechanger") or _named(st, "bonus", "shape-shift") or _named(st, "actions", "shape-shift")
 		"charm-proof":
 			return str(st.get("cond_immune", "")).to_lower().contains("charmed")
+		"tireless":
+			return str(st.get("cond_immune", "")).to_lower().contains("exhaustion")
+		"elf":  # they don't sleep
+			return RegEx.create_from_string("\\b(elf|drow)\\b").search(ty + " " + str(st.get("name", "")).to_lower()) != null or _named(st, "traits", "fey ancestry")
+		"big":  # "a Large or larger creature"
+			return str(st.get("size", "")).to_lower().get_slice(" ", 0) in ["large", "huge", "gargantuan"]
 		"poison-proof":
 			return str(st.get("immune", "")).to_lower().contains("poison") or str(st.get("cond_immune", "")).to_lower().contains("poisoned")
 	return RegEx.create_from_string("\\b%ss?\\b" % what).search(ty) != null  # ("swarm of Tiny beasts")
@@ -100,10 +112,13 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 		if (k.has("only") and not _is(st, str(k.only))) or (k.has("int") and _int(st) >= int(k.int)):
 			out.none = true
 			out.why = "%s is for a %s" % [spell, k.only] if not _is(st, str(k.only)) else "%s fails: its Intelligence is %d" % [spell, _int(st)]
+		if k.has("dull") and st.get("abilities") is Array and _int(st) <= int(k.dull):
+			out.none = true
+			out.why = "%s does nothing to it: its Intelligence is %d" % [spell, _int(st)]
 		for x in k.get("none", []):
 			if _is(st, x):
 				out.none = true
-				out.why = "%s has no effect on %s" % [spell, {"undead": "undead", "construct": "constructs", "inorganic": "what isn't flesh", "charm-proof": "one that can't be charmed"}.get(x, x)]
+				out.why = "%s has no effect on %s" % [spell, {"undead": "undead", "construct": "constructs", "inorganic": "what isn't flesh", "charm-proof": "one that can't be charmed", "shapechanger": "a shapechanger"}.get(x, x)]
 		for x in k.get("fail", []):
 			if _is(st, x):
 				out.sure = -1
@@ -111,7 +126,10 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 		for x in k.get("ok", []):
 			if _is(st, x) and out.sure == 0:
 				out.sure = 1
-				out.why = {"poison-proof": "immune to poison", "charm-proof": "it can't be charmed"}.get(x, "a %s succeeds" % x)
+				out.why = {"poison-proof": "immune to poison", "charm-proof": "it can't be charmed", "tireless": "it can't be exhausted, so it doesn't sleep", "elf": "elves don't sleep"}.get(x, "a %s succeeds" % x)
+		for x in k.get("adv", []):
+			if _is(st, x):
+				out.adv.append({"big": "Large or bigger"}.get(x, "a %s" % x))
 		for x in k.get("dis", []):
 			if _is(st, x):
 				out.dis.append({"inorganic": "made of stone or metal", "shapechanger": "a shapechanger", "undead": "undead", "ooze": "an ooze"}.get(x, "a %s" % x))
@@ -140,7 +158,7 @@ static func _by_traits(out: Dictionary, st: Dictionary, ab: String, how: Diction
 			out.why = name
 		if magic and spell != "" and text.contains("can't be affected or detected by spells of 6th level or lower"):  # 2014's
 			var lv = SrdSpells.find(spell, "2024" if str(how.get("year", "")) == "2024" else "2014").get("level")
-			if lv != null and int(lv) <= 6:
+			if lv != null and maxi(int(lv), int(how.get("lv", 0))) <= 6:  # (cast with a level 7 slot, it's a level 7 spell)
 				out.none = true
 				out.why = "%s: no spell of level 6 or lower" % name
 		for s in text.split("."):
@@ -149,11 +167,13 @@ static func _by_traits(out: Dictionary, st: Dictionary, ab: String, how: Diction
 			var m := RegEx.create_from_string("advantage on (.*?)saving throws(.*)$").search(s)
 			if m == null:
 				continue
-			# "on Strength and Dexterity saving throws": those only.
-			var only := ABS.keys().filter(func(k): return m.get_string(1).contains(ABS[k]))
+			# "on Strength and Dexterity saving throws": those only. (Not a check's: an ettin's Two Heads, "on
+			# Wisdom (Perception) checks and on saving throws against being blinded…".)
+			var on_what := m.get_string(1).get_slice("checks", m.get_string(1).get_slice_count("checks") - 1)
+			var only := ABS.keys().filter(func(k): return on_what.contains(ABS[k]))
 			if only.size() and not ab in only:
 				continue
-			var ag := m.get_string(2)
+			var ag := m.get_string(2).get_slice(", and magic can't", 0)  # (Fey Ancestry: only its charm part is a save)
 			var hits := false
 			if not ag.contains("against"):
 				# Bloodied Frenzy, and a vampire's mist while it's that. Others hang on more than the app knows.
@@ -212,5 +232,5 @@ static func at(net, tk: Dictionary, ab: String, how := {}) -> Dictionary:
 # no "ed": the creature's own year then.
 static func how_of(r: Dictionary) -> Dictionary:
 	var magic: bool = r.get("magic", false) == true or r.get("spell", false) == true
-	return {"magic": magic, "spell": str(r.get("attack", "")) if magic else "", "year": str(r.get("ed", "")), "cond": r.get("cond", []),
+	return {"magic": magic, "spell": str(r.get("attack", "")) if magic else "", "year": str(r.get("ed", "")), "cond": r.get("cond", []), "lv": int(r.get("lv", 0)) if r.get("lv") is int or r.get("lv") is float else 0,
 		"half": r.get("half", true) == true, "type": str(r.get("type", ""))}

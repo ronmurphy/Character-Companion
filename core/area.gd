@@ -50,12 +50,15 @@ static func of_spell(sp: Dictionary) -> Dictionary:
 # the review, 2026-12-09); a "5-foot-diameter sphere" is one square (Flaming Sphere 2024).
 static func _from_text(desc: String) -> Dictionary:
 	var d := desc.to_lower()
-	for mr in RegEx.create_from_string("(\\d+)-foot[- ]radius").search_all(d):
+	for mr in RegEx.create_from_string("(\\d+)[- ]foot[- ]radius").search_all(d):
 		if not d.substr(maxi(0, mr.get_start() - 11), mini(11, mr.get_start())).ends_with("light in a "):
 			return {"shape": "sphere", "size": int(mr.get_string(1))}
 	var m := RegEx.create_from_string("(\\d+)-foot-diameter sphere").search(d)
 	if m != null:
 		return {"shape": "sphere", "size": maxi(5, int(m.get_string(1)) / 2)}
+	m = RegEx.create_from_string("spreading to a radius of (\\d+) feet").search(d)  # Storm of Vengeance's cloud
+	if m != null:
+		return {"shape": "sphere", "size": int(m.get_string(1))}
 	m = RegEx.create_from_string("(\\d+)-foot cone").search(d)
 	if m != null:
 		return {"shape": "cone", "size": int(m.get_string(1))}
@@ -65,7 +68,7 @@ static func _from_text(desc: String) -> Dictionary:
 	m = RegEx.create_from_string("(\\d+)[- ]foot square").search(d)  # on the ground: Entangle, Black Tentacles (not Wall of Ice's "10-foot-square panels")
 	if m != null:
 		return {"shape": "cube", "size": int(m.get_string(1)), "flat": true}  # flat: called a square
-	m = RegEx.create_from_string("line (\\d+) feet long|(\\d+)-foot-long,? (?:\\d+-foot-wide )?line").search(d)
+	m = RegEx.create_from_string("line (?:of [a-z ]+ )?(\\d+) feet long|(\\d+)-foot-long,? (?:\\d+-foot-wide )?line").search(d)
 	if m != null:
 		return {"shape": "line", "size": int(m.get_string(1) if m.get_string(1) != "" else m.get_string(2))}
 	return {}
@@ -73,6 +76,8 @@ static func _from_text(desc: String) -> Dictionary:
 static func _range_feet(sp: Dictionary) -> int:
 	var rg = sp.get("range")
 	if rg is Dictionary:
+		if str(U.orv(rg.get("origin"), "")).to_lower() == "sight" and int(U.num(rg.get("feet"))) <= 0:
+			return 5280  # as far as you see (2014 Storm of Vengeance), not "from you"
 		return int(U.num(rg.get("feet")))
 	var m := RegEx.create_from_string("(\\d+)\\s*(feet|ft)").search(str(rg).to_lower())
 	return int(m.get_string(1)) if m != null else 0

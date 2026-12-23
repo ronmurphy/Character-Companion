@@ -38,6 +38,9 @@ static func active_modifiers(ch: Dictionary) -> Array:
 	var own_aura := func(m) -> bool: return m is Dictionary and str(m.get("from", "")) == "Aura of Protection" and str(m.get("subType", "")) == "saving-throws"
 	if out.any(own_aura) and Effects.aura_off(ch):
 		out = out.filter(func(m): return not own_aura.call(m))
+	# "(with a minimum bonus of +1)", both years: at CHA 11 or lower too, as the allies get it (core/effects.gd
+	# aura_of; the review, 2026-12-23: a CHA 8 paladin's own saves went down by 1).
+	out = out.map(func(m): return m.merged({"least": 1}) if own_aura.call(m) else m)
 	for it in U.ag(ch, "items"):
 		if not U.truthy(it.get("equipped")):
 			continue

@@ -839,15 +839,20 @@
 		"Zone of Truth": [
 			{
 				"do": "save_cond",
+				"at_turn": true,
 				"fail": "it can't tell a deliberate lie",
-				"note": "In the zone it can't say what it knows is false, but it may be evasive. The caster knows who failed."
+				"note": "A creature saves when it enters the zone or starts its turn there. In it, it can't say what it knows is false, but it may be evasive. The caster knows who failed."
 			}
 		],
 		"Gust of Wind": [
 			{
 				"do": "save_cond",
 				"fail": "pushed 15 ft away",
-				"note": "Again for one that ends its turn in the wind. Moving nearer the caster costs 2 ft for each foot."
+				"note": "Again for one that ends its turn in the wind. Moving nearer the caster costs 2 ft for each foot.",
+				"2014": {
+					"at_turn": true,
+					"note": "A creature saves when it starts its turn in the wind. Moving nearer the caster costs 2 ft for each foot."
+				}
 			}
 		],
 		"Ray of Enfeeblement": [

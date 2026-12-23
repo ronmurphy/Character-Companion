@@ -669,7 +669,10 @@ static func learn(ch: Dictionary, rec: Dictionary) -> Array:
 			for n in want:
 				var e := SrdSpells.find(str(n), y)
 				var lv := int(e.get("level", 0))
-				if e.is_empty() or not o.name in e.get("classes", []) or lv > top or mine.has(str(e.name).to_lower()) or int(o.cantrips if lv == 0 else o.spells) < 1:
+				if e.is_empty() or lv > top or mine.has(str(e.name).to_lower()):
+					continue
+				# Its own list's while there's a place, or one of a Lore bard's two of any class.
+				if not (o.name in e.get("classes", []) and int(o.cantrips if lv == 0 else o.spells) > 0) and not (int(o.secret) > 0 and SpellList.secret_ok(e, o.secrets, top)):
 					continue
 				if ch.spells.any(func(x): return x.name == e.name):  # another class's or a species' own
 					continue

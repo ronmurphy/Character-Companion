@@ -66,6 +66,9 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 		if name == "Warlock" and lv >= 11:
 			arc = mini(9, 6 + (lv - 11) / 2)
 		var cmax := int(row.get("cantrips", 0)) + (1 if y == "2024" and _extra_cantrip(ch, name) else 0)
+		# 2014's Circle of the Land: "you learn one additional druid cantrip of your choice".
+		if y == "2014" and name == "Druid" and lv >= 2 and RegEx.create_from_string("(?i)\\bland\\b").search(str(c.get("subclass", ""))) != null:
+			cmax += 1
 		if top == 0 and cmax == 0:
 			continue
 		var kind := "prepares"
@@ -112,6 +115,10 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 		var have_s := 0
 		var free_left := free_secrets
 		for sp in U.ag(ch, "spells"):
+			# 2024's are always prepared: D&D Beyond's may say so, with no `added` of ours.
+			if free_left > 0 and y == "2024" and _off_list(sp, name, y):
+				free_left -= 1
+				continue
 			if not _counts(sp, name, top):
 				continue
 			if free_left > 0 and U.dg(sp, "added").get("secret", false):
@@ -123,8 +130,16 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 				continue  # copied from a scroll: not one of the level-ups' picks
 			elif kind != "prepares" or sp.get("prepared", false):
 				have_s += 1
+		# "From any class": one of the bard's own list, or one an import brought unmarked, takes such a place too.
+		if free_left > 0 and top > 0:
+			var over := mini(free_left, maxi(0, have_s - smax))
+			have_s -= over
+			free_left -= over
+			over = mini(free_left, maxi(0, have_c - cmax))
+			have_c -= over
+			free_left -= over
 		out.append({"name": name, "level": lv, "kind": kind, "ability": ab, "max_level": top, "arcanum": arc, "secrets": secrets, "secret_cantrips": secret_cantrips,
-			"cantrips": [have_c, cmax], "spells": [have_s, smax] if top > 0 else [0, 0],
+			"cantrips": [have_c, cmax], "spells": [have_s, smax] if top > 0 else [0, 0], "free": [free_secrets - free_left, free_secrets],
 			"what": {"book": "in your book", "knows": "known", "prepares": "prepared"}[kind]})
 	return out
 
@@ -144,6 +159,11 @@ static func _counts(sp, name: String, top: int) -> bool:
 	if sp.get("alwaysPrepared", false) or sp.get("uses") is Dictionary:
 		return false
 	return int(U.num(sp.get("level"))) <= maxi(top, 0)
+
+# A class's always-prepared spell that isn't on its list (2024's Magical Discoveries).
+static func _off_list(sp, name: String, y: String) -> bool:
+	return sp is Dictionary and not (sp.get("item") is Dictionary) and sp.get("alwaysPrepared", false) == true and str(sp.get("source", "")).to_lower() == name.to_lower() \
+		and not name in SrdSpells.find(str(sp.get("name", "")), y).get("classes", [])
 
 static func caster(ch: Dictionary, name: String, computed := {}) -> Dictionary:
 	for c in casters(ch, computed):
@@ -267,15 +287,16 @@ static func removable(ch: Dictionary, i: int) -> bool:
 	# One with uses of its own (a Mystic Arcanum) only when it was added here.
 	return not x.get("alwaysPrepared", false) and not (x.get("item") is Dictionary) and (not (x.get("uses") is Dictionary) or x.get("added") is Dictionary) and not caster(ch, str(x.get("source", ""))).is_empty()
 
-# The places still open: [{name, cantrips, spells, what}] for each class with any (spells: for a
-# preparing class, how many more it may prepare).
+# The places still open: [{name, cantrips, spells, secret, what}] for each class with any (spells: for a
+# preparing class, how many more it may prepare; secret: a Lore bard's two beside those, from `secrets`' lists).
 static func open(ch: Dictionary, computed := {}) -> Array:
 	var out := []
 	for c in casters(ch, computed):
 		var nc := maxi(0, int(c.cantrips[1]) - int(c.cantrips[0]))
 		var ns := maxi(0, int(c.spells[1]) - int(c.spells[0]))
-		if nc + ns > 0:
-			out.append({"name": c.name, "level": c.level, "cantrips": nc, "spells": ns, "what": c.what, "kind": c.kind})
+		var nf := maxi(0, int(c.free[1]) - int(c.free[0]))
+		if nc + ns + nf > 0:
+			out.append({"name": c.name, "level": c.level, "cantrips": nc, "spells": ns, "secret": nf, "secrets": c.secrets, "what": c.what, "kind": c.kind})
 	return out
 
 # "2 spells for your book and 1 cantrip" (the note on the Spells tab).
@@ -293,11 +314,21 @@ static func open_text(o: Dictionary) -> String:
 	var nc := int(o.cantrips)
 	if nc > 0:
 		bits.append("%d %s" % [nc, "cantrip" if nc == 1 else "cantrips"])
+	if int(o.get("secret", 0)) > 0:
+		bits.append(secret_text(int(o.secret), o.secrets))
 	return " and ".join(bits)
+
+# "2 spells from any class (Additional Magical Secrets)".
+static func secret_text(n: int, lists: Array) -> String:
+	return "%d %s from %s" % [n, "spell" if n == 1 else "spells", "any class (Additional Magical Secrets)" if "*" in lists else "the Cleric, Druid or Wizard list (Magical Discoveries)"]
+
+# May spell e be one of those: on one of the lists, of a level it has slots for or a cantrip.
+static func secret_ok(e: Dictionary, lists: Array, top: int) -> bool:
+	return not e.is_empty() and int(e.get("level", 0)) <= top and ("*" in lists or (e.get("classes", []) as Array).any(func(x): return x in lists))
 
 # The note's key: it stays hidden after "Not now" until the open places change.
 static func open_key(ch: Dictionary, computed := {}) -> String:
-	return ",".join(open(ch, computed).map(func(o): return "%s:%d:%d" % [o.name, o.cantrips, o.spells]))
+	return ",".join(open(ch, computed).map(func(o): return "%s:%d:%d" % [o.name, o.cantrips, o.spells] + (":%d" % o.secret if int(o.secret) > 0 else "")))
 
 # A Refresh from D&D Beyond: the spells added here that the new download hasn't got come along.
 # By the free rules' name (D&D Beyond's "Leomund's Tiny Hut" is the SRD's "Tiny Hut").

@@ -207,8 +207,11 @@ static func save_card(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	v.add_child(K.L(str(h.get("save_said", "")), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if not made:
 		var cp := str(h.get("cond_put", ""))
-		v.add_child(K.L("You're %s now: it's on your sheet." % cp.to_lower().replace(", ", " and ") if cp != "" else "Your DM says what happens.", t.fb, 13, t.text))
-		if cp != "" and str(h.get("cond_note", "")) != "":  # a spell's (Entangle: how to get free)
+		# What a spell does besides a condition (Slow, Faerie Fire: data/in_app.json's "fail"), in its own words.
+		var does := str(h.get("fail", "")).substr(0, 60)
+		var said := "You're %s now: it's on your sheet." % cp.to_lower().replace(", ", " and ") if cp != "" else (does.left(1).to_upper() + does.substr(1) + "." if does != "" else "Your DM says what happens.")
+		v.add_child(K.L(said, t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		if (cp != "" or does != "") and str(h.get("cond_note", "")) != "":  # a spell's (Entangle: how to get free)
 			v.add_child(K.L("The spell: " + str(h.cond_note).substr(0, 300), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	v.add_child(_timer(holder, t, col, SHOW_S + 2.0))
 	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": col, "bw": 2.0, "shadow": true}, v, [14, 12, 14, 12])
@@ -615,6 +618,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		s.how = edge.why
 		s["short"] = edge.why
 		lands = false
+	if (edge.none or edge.miss) and s.get("cov") is Dictionary:
+		s.cov["off"] = true
 	s["pick"] = first
 	# On every map (ui/fx/attack_fx.gd): it hits, misses, dodges (a DEX save made) or shrugs it off.
 	attack_fx_line(net, r, id, "hit" if lands else ("miss" if s.kind == "roll" else ("save" if str(r.get("save_ab", "")).to_lower().begins_with("dex") else "resist")))
@@ -689,9 +694,10 @@ static func _dm_cover(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 	s.cov["dm"] = true
 	_dm_apply(tree, t, net, s, holder, 0 if _cover_put(s, n) else 1)
 
-# Whether a card's cover can matter: an attack roll, or a DEX save.
+# Whether a card's cover can matter: an attack roll, or a DEX save. (Not for a spell that does nothing to
+# it, or whose attacks miss it: a tap on the cover turned "No effect" into a save; the review, 2026-12-23.)
 static func _cover_fits(s: Dictionary) -> bool:
-	return s.get("cov") is Dictionary and not s.get("missing", false) and (s.cov.has("roll") or str(s.cov.get("ab", "")) == "DEX")
+	return s.get("cov") is Dictionary and not s.get("missing", false) and not s.cov.get("off", false) and (s.cov.has("roll") or str(s.cov.get("ab", "")) == "DEX")
 
 # Puts option k on (the HP moves by the difference from what's on now), then redraws the card.
 # late: the card may have gone (its CON save's dice landed after a tap on it): the call still counts.

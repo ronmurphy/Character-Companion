@@ -53,9 +53,16 @@ static func keep(kind: String, e: Dictionary, was := "") -> void:
 	list.insert(at if at >= 0 else list.size(), JSON.parse_string(JSON.stringify(e)))  # as it reads back
 	_save()
 
+# e: the entry itself, as find or of gave it. {} takes nothing out (the review, 2026-12-23: every row's
+# comparison failed then, and the whole list went, with its backup).
 static func take_out(kind: String, e: Dictionary) -> void:
-	all()[kind] = all()[kind].filter(func(x): return not (x.name == e.name and x.year == e.year and x.get("class", "") == e.get("class", "")))
+	if str(e.get("name", "")) == "":
+		return
+	all()[kind] = all()[kind].filter(func(x): return not is_same_one(x, e))
 	_save()
+
+static func is_same_one(a: Dictionary, b: Dictionary) -> bool:
+	return ["name", "year", "class"].all(func(k): return str(a.get(k, "")) == str(b.get(k, "")))
 
 static func _save() -> void:
 	version += 1

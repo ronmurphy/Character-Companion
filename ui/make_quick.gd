@@ -376,11 +376,13 @@ func _pick_page(col: Control, v: Control, foot: Control) -> void:
 				c.erase(k)
 			own["species"] = true
 			show_page()))
-	row.append(_chip("+ From my book", false, add_from_book.bind("species", c.year, {}, func(e: Dictionary):
-		c.year = str(e.year)
-		own["species"] = true
-		c.species = e.name
-		_class_picked(c["class"]))))
+	row.append(_chip("+ From my book", false, func():
+		add_from_book("species", c.year, {}, func(e: Dictionary):
+			c.year = str(e.year)
+			own["species"] = true
+			c.species = e.name
+			_class_picked(c["class"]))
+		book.any_year = true))
 	v.add_child(_flow(row))
 	var sp := Maker.species_of(c)
 	v.add_child(_dim("%s: %s" % [sp.name, sp.line] + ("" if c.species in cl.species else " (A %s often picks %s.)" % [str(c["class"]).to_lower(), " or ".join(cl.species)]), 14))
@@ -767,6 +769,8 @@ func _background_win() -> void:
 			c.erase("skills")
 			_changed({"background": b.name})))
 	rows.append(_book_row("backgrounds", func(e: Dictionary):
+		if str(e.year) != str(c.year):
+			return  # (the book's page said why: ui/my_book.gd _add)
 		c.erase("up")
 		c.erase("skills")
 		_changed({"background": e.name})))
@@ -781,7 +785,9 @@ func _feat_win() -> void:
 	var rows := []
 	for n in Maker.free_feats(f):
 		rows.append(_option(n, FillIn.plain_text(Maker.feat_of(f.year, n.get_slice(" (", 0)).get("text", "")).substr(0, 260), n == str(Maker._feat(f) if f.year == "2024" else f.get("feat", "")), _changed.bind({"feat": n})))
-	rows.append(_book_row("feats", func(e: Dictionary): _changed({"feat": e.name})))
+	rows.append(_book_row("feats", func(e: Dictionary):
+		if str(e.year) == str(c.year):
+			_changed({"feat": e.name})))
 	_window("Which feat?", rows)
 
 func _kind_win() -> void:

@@ -2669,6 +2669,10 @@ static func _dmg_type(a: Dictionary) -> String:
 	var d := str(a.get("damage", ""))
 	return d.get_slice(" ", 1).to_lower() if d.contains(" ") else ""
 
+# The slot level each spell was last cast with, by name: a 2014 rakshasa shrugs off level 6 and lower
+# (core/save_edge.gd).
+var _lv_of := {}
+
 # The roll and damage go to the DM when this player's token aims at a monster (core/table_net.gd
 # send_attack): the DM's device works out hit or miss and the monster's HP goes down at once
 # (ui/hit_card.gd player_attack). roll: the attack roll's total, null for none (a total can be under 0:
@@ -2696,6 +2700,7 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 		"dmg": dmg, "type": type, "crit": crit, "save": save, "glow": _glow_for(what), "spell": _spell_at(what) >= 0}
 	if r.spell:
 		r["ed"] = _rules()  # what the spell does to a creature's kind is by the caster's rules (core/save_edge.gd)
+		r["lv"] = int(_lv_of.get(what, 0))
 	if extra.get("parts") is Array and (extra.parts as Array).is_empty():
 		extra.erase("parts")  # a hit with no parts reads as before
 	r.merge(extra)
@@ -2783,7 +2788,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	var nc := Cover.spell_ignores(sp)
 	for tk in (place.monsters if not later or only else []):
 		var r := {"who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "to_id": str(tk.get("id", "")), "dmg": dmg, "type": hit_type, "crit": false, "save": how.has("save_ab"),
-			"magic": true, "ed": _rules(),  # core/save_edge.gd
+			"magic": true, "ed": _rules(), "lv": int(_lv_of.get(str(sp.name), 0)),  # core/save_edge.gd
 			"nofx": true}  # the area's own effect plays (Lightning Bolt's bolts down the line), not a shot at one of them
 		r.merge(how)
 		r.merge(each.get(str(tk.get("id", "")), {}), true)
@@ -5491,6 +5496,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	_toast(head, lines, total, 9.0 if later_dice != "" else 4.0)  # longer: it's a thing to remember
 	if jump_go:
 		_start_jump(str(sp.name), jump_ft)
+	_lv_of[str(sp.name)] = maxi(got, int(sp.level))
 	if later_dice != "":
 		# In the table's history too, for the player and the DM (the user, 2026-12-09: "a notification
 		# showed and logged"): on the area's line when it was placed, else a line of its own.
@@ -5917,6 +5923,7 @@ func roll_later(i: int, first := false) -> void:
 	for x in sent:
 		# Each to the DM with the save to roll, as an area spell's monsters (_send_area).
 		var a := {"who": who, "attack": str(sp.name), "to": str(x.get("name", "")), "to_id": str(x.get("id", "")), "dmg": int(rr[1]), "type": typ, "crit": false, "save": saves,
+			"magic": true, "ed": _rules(), "lv": int(U.num(ch.spells[i].get("castAt"))),  # as _send_area's: Magic Resistance, a shapechanger in Moonbeam (core/save_edge.gd)
 			"nofx": true}  # Spirit Guardians' or Moonbeam's burn: nothing flies from the caster
 		if saves:
 			a.merge({"save_ab": str(sec.get("save", U.orv(sp.get("save"), ""))), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": bool(sec.get("half", SrdSpells.half(sp)))})

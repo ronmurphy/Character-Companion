@@ -20,8 +20,11 @@ const FEARS := [["Charmed", "against being charmed"], ["Frightened", "against be
 
 var d := {}  # the draft
 var was := ""  # the name it has in the book, when it's one of those
+var _open := {}  # …and that entry, as it was: its class or year may be changed on the page
 var from_page := "how"  # Back goes there
 var then := Callable()  # what to do with it once it's added: (entry)
+var _for_year := ""  # the rules of who it's for, when it's for one character
+var any_year := false  # …whose rules may still change to the entry's (the creator's first page)
 var _link := ""
 var _pasted := ""  # the link they gave: that page is kept (core/my_pages.gd), not the ones it leads to
 var _all_pages := false  # every one of theirs, or the first few
@@ -44,6 +47,8 @@ var _list_foot: Control
 func open(kind: String, year: String, more := {}, then_ := Callable()) -> void:
 	from_page = q.page
 	then = then_
+	_for_year = year
+	any_year = false
 	_link = ""
 	_all_pages = false
 	_start(kind, year)
@@ -66,12 +71,16 @@ func leave() -> void:
 
 func _start(kind: String, year: String) -> void:
 	d = BP.blank(kind, year)
-	was = ""
+	_opened({})
 	_note = ""
+
+func _opened(e: Dictionary) -> void:
+	_open = {} if e.is_empty() else {"name": str(e.name), "year": str(e.get("year", "")), "class": str(e.get("class", ""))}
+	was = str(e.get("name", ""))
 
 func _edit(e: Dictionary, kind: String) -> void:
 	d = BP.clean(kind, U.dg(e, "said"))
-	was = str(e.name)
+	_opened(e)
 	_note = ""
 
 # ---------- the page ----------
@@ -506,7 +515,7 @@ func _have() -> Control:
 func _take_out() -> void:
 	q._window("Take %s out?" % was, [q._l("Characters that have it keep it. It's gone from the lists for new ones.", 15, null, {"wrap": true}),
 		K.HB(10, [K.expand(q._ghost("Take it out", func():
-			Book.take_out(d.kind, Book.find(d.kind, d.year, was, str(d.get("class", ""))))
+			Book.take_out(d.kind, _open)
 			q._close_win()
 			_start(d.kind, d.year)
 			_again())), K.expand(q._gold("Leave it", q._close_win))])])
@@ -517,6 +526,9 @@ func _add() -> void:
 		q._window("Not yet", [q._l(str(r.why).trim_suffix(".") + ".", 15, null, {"wrap": true}), q._gold("OK", q._close_win)])
 		return
 	Book.keep(d.kind, r.entry, was)
+	# Its class changed: it moves there. (Another year's rules: a second one, the first stays.)
+	if not _open.is_empty() and str(_open.year) == str(r.entry.year) and str(_open.get("class", "")) != str(r.entry.get("class", "")):
+		Book.take_out(d.kind, _open)
 	if not _many.is_empty():
 		_many.added.append(str(r.entry.name))
 		_many_next()
@@ -524,9 +536,17 @@ func _add() -> void:
 	if not then.is_valid():
 		_clean_page(d.kind, d.year, [str(r.entry.name)])
 		return
-	leave()
-	then.call(Book.find(d.kind, d.year, str(r.entry.name), str(d.get("class", ""))))
-	_again()
+	var go := func():
+		leave()
+		then.call(Book.find(d.kind, d.year, str(r.entry.name), str(d.get("class", ""))))
+		_again()
+	if str(d.year) == _for_year or any_year:
+		go.call()
+		return
+	# Made for the other year's rules than the character's: it went in the book and nothing else happened, with
+	# no word why (the review, 2026-12-23).
+	q._window("For the %s rules" % d.year, [q._l("%s is in your book, for characters who play by the %s rules. This one plays by the %s rules, so it isn't on them." % [r.entry.name, d.year, _for_year], 15, null, {"wrap": true}), q._gold("OK", q._close_win)])
+	q._on_close = go
 
 # ---------- reading a page ----------
 
@@ -1133,7 +1153,7 @@ func _look(x: Dictionary) -> void:
 			if is_instance_valid(q._sc):
 				q._sc.set_meta("page", "")  # the page opens at its top, not where the list was
 			d = x.draft
-			was = str(Book.find(d.kind, d.year, d.name, str(d.get("class", ""))).get("name", ""))
+			_opened(Book.find(d.kind, d.year, d.name, str(d.get("class", ""))))
 			_note = str(x.get("look", ""))
 			if d.year != str(_many.year):
 				_note = ("It's written for the %s rules. Check that your book is too. " % d.year + _note).strip_edges()
@@ -1340,7 +1360,7 @@ func _got(x: Dictionary) -> void:
 	if x.year != d.year:
 		_note = "It's written for the %s rules. Check that your book is too." % x.year
 	d = x
-	was = str(Book.find(d.kind, d.year, d.name, str(d.get("class", ""))).get("name", ""))
+	_opened(Book.find(d.kind, d.year, d.name, str(d.get("class", ""))))
 	if d.traits.any(func(y): return str(y.text) == ""):
 		_note += (" " if _note != "" else "") + "One has no words: your wizard's were the page's own. Tap it to write yours."
 	q._on_close = Callable()

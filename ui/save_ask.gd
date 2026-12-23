@@ -90,6 +90,8 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 		fail.append(("%s%d %s" % ["half of " if ev != "" else "", dmg, str(h.get("type", ""))]).strip_edges())
 	if cf != "":
 		fail.append(cf.to_lower().replace(", ", " and "))
+	elif str(h.get("fail", "")) != "":  # Slow, Faerie Fire: what it does, in words
+		fail.append(str(h.fail).substr(0, 60))
 	if fail.size():
 		var win := ("nothing (%s)" % ev) if ev != "" else ("half" if h.get("half", true) else "nothing")
 		v.add_child(K.L("On a fail: %s.%s" % [" and ".join(fail), (" On a success: %s." % win) if dmg > 0 else ""],

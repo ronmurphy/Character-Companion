@@ -201,5 +201,9 @@ func _initialize() -> void:
 	SpeciesOp.keep(r2)
 	d = BP.clean("species", U.dg(Book.find("species", "2014", "Mudfolk"), "said"))
 	ok("a race the wizard put on is in the book, and can be changed there", BP.build(d).ok and d.tongues == ["terran"] and d.traits[0].name == "Muddy" and Maker.make({"year": "2014", "species": "Mudfolk"}).identity.species == "Mudfolk", d)
+	# {} is no entry (a lookup that found nothing): the book stays whole (the review, 2026-12-23).
+	var whole: Array = Book.all()["species"].duplicate(true)
+	Book.take_out("species", {})
+	ok("nothing to take out: nothing goes", whole.size() > 0 and Book.all()["species"] == whole, Book.all()["species"].size())
 	print("%d checks, %d failed" % [n, fails])
 	quit(1 if fails else 0)

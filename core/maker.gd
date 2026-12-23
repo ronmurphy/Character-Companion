@@ -304,7 +304,7 @@ static func _mod(m: Dictionary, from: String) -> Dictionary:
 		"restriction": m.get("restriction"), "requiresAttunement": false}
 	if m.get("prof", false):
 		out["prof"] = true
-	for k in ["least", "per"]:  # "minimum of +1"; so much for each level of a class
+	for k in ["least", "per", "max"]:  # "minimum of +1"; so much for each level of a class; "to a maximum of 24"
 		if m.has(k):
 			out[k] = m[k]
 	return out
@@ -742,9 +742,16 @@ static func class_mods(year: String, cn: String, sub: String, lv: int) -> Array:
 		"Barbarian 2": add.call("Danger Sense", "advantage", "dexterity-saving-throws", {"restriction": "(Danger Sense)" if y24 else "against effects you can see"})
 		"Barbarian 5": add.call("Fast Movement", "bonus", "speed", {"value": 10})
 		"Barbarian 7": add.call("Feral Instinct", "advantage", "initiative")
+		"Barbarian 20":
+			for s in ["strength", "constitution"]:  # 24 at most in 2014, 25 in 2024
+				add.call("Primal Champion", "bonus", s + "-score", {"value": 4, "max": 25 if y24 else 24})
 		"Monk 1": add.call("Unarmored Defense", "set", "unarmored-armor-class", {"value": 0, "ability": "wis"})
 		"Monk 2": add.call("Unarmored Movement", "bonus", "speed", {"value": 10})
 		"Monk 6", "Monk 10", "Monk 14", "Monk 18": add.call("Unarmored Movement", "bonus", "speed", {"value": 5})
+		"Monk 20":
+			if y24:
+				for s in ["dexterity", "wisdom"]:
+					add.call("Body and Mind", "bonus", s + "-score", {"value": 4, "max": 25})
 		"Paladin 6": add.call("Aura of Protection", "bonus", "saving-throws", {"value": 0, "ability": "cha"})
 		"Ranger 6":
 			if y24:
@@ -1177,6 +1184,9 @@ static func fill_spells(ch: Dictionary) -> void:
 		if not o.any(func(e): return _fill_one(ch, e, now)):
 			return
 
+# A Lore bard's two spells of other classes, the app's picks: stop a spell, and hit a crowd (bards have neither).
+const SECRETS := ["Counterspell", "Fireball", "Revivify", "Spirit Guardians"]
+
 # One of a class's open places filled ({name, cantrips, spells}: core/spell_list.gd open): false when
 # there's nothing left on its list to pick.
 static func _fill_one(ch: Dictionary, o: Dictionary, now: Dictionary) -> bool:
@@ -1185,6 +1195,12 @@ static func _fill_one(ch: Dictionary, o: Dictionary, now: Dictionary) -> bool:
 	var cl: Dictionary = classes(y).get(cn, {})
 	var top := int(SpellList.caster(ch, cn, now).max_level)
 	var mine := SpellList.have(ch, cn)
+	if int(o.cantrips) + int(o.spells) == 0:  # a Lore bard's two of any class
+		for n in U.ag(U.dg(ch, "made"), "spells") + SECRETS:
+			var e2 := SrdSpells.find(str(n), y)
+			if SpellList.secret_ok(e2, o.secrets, top) and not cn in e2.get("classes", []) and not ch.spells.any(func(x): return x.name == e2.name):
+				return SpellList.add(ch, cn, str(e2.name), "free", now).ok
+		return false
 	var want := ""
 	var kind := "cantrips" if int(o.cantrips) > 0 else "spells"
 	var best := -1

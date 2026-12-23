@@ -586,12 +586,13 @@ func _max_ok() -> bool:
 	var net = load("res://core/table_net.gd").running(s.get_tree())
 	return net == null or net.role == "" or net.house_rule("max_hp") == "on"
 
-# What this level itself adds to the hit points per level (a draconic sorcerer's), for the line above.
+# What this level itself adds to the hit points (a draconic sorcerer's per level, a level 20 barbarian's CON),
+# for the line above.
 func _hp_mods(p: Dictionary) -> Array:
 	if not (ch.get("made") is Dictionary or p.joins):
 		return []
 	var sub := str(st.sub) if str(st.sub) != "" else str(p.sub)
-	return load("res://core/maker.gd").class_mods(LevelUp.year(ch), str(p["class"]), sub, int(p.to)).filter(func(m): return m.subType == "hit-points-per-level")
+	return load("res://core/maker.gd").class_mods(LevelUp.year(ch), str(p["class"]), sub, int(p.to)).filter(func(m): return m.subType in ["hit-points-per-level", "constitution-score"])
 
 # The app's die, once: it counts as it's rolled, and shows when it lands.
 func _roll_hp(die: int) -> void:

@@ -50,6 +50,9 @@ static func open(sheet, cname := "") -> void:
 		for o in SpellList.open(sheet.ch, sheet.s):
 			a.cls = o.name
 			break
+	for o in SpellList.open(sheet.ch, sheet.s):  # only a Lore bard's two of any class left: those lists shown
+		if o.name == a.cls and int(o.cantrips) + int(o.spells) == 0:
+			a.secrets = true
 	a._show()
 
 func _c() -> Dictionary:
@@ -167,6 +170,9 @@ func _note(c: Dictionary) -> String:
 		bits.append("%d %s to pick" % [nc, "cantrip" if nc == 1 else "cantrips"])
 	elif nc < 0:
 		bits.append("%d too many cantrips" % -nc)
+	var nf := int(c.free[1]) - int(c.free[0])
+	if nf > 0:
+		bits.append("%s: tap Magical Secrets" % SpellList.secret_text(nf, c.secrets) if not secrets else SpellList.secret_text(nf, c.secrets))
 	return "Up to level %d · %s" % [int(c.max_level), " · ".join(bits)] if int(c.max_level) > 0 else " · ".join(bits)
 
 func _set_level(lv: int) -> void:

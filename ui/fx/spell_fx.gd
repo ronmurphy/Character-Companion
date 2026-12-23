@@ -60,7 +60,9 @@ const BY_NAME := {
 	"dissonant whispers": "psychic_waves", "mind whip": "psychic_waves", "tasha's mind whip": "psychic_waves", "psychic scream": "psychic_waves", "mind sliver": "psychic_waves",
 	"synaptic static": "mind_shatter", "phantasmal killer": "mind_shatter", "raulothim's psychic lance": "mind_shatter", "psychic lance": "mind_shatter", "feeblemind": "mind_shatter",
 	"hypnotic pattern": "hypnotic_swirl", "confusion": "hypnotic_swirl", "enemies abound": "hypnotic_swirl", "color spray": "hypnotic_swirl", "prismatic spray": "hypnotic_swirl",
-	"fear": "psychic_waves", "sleep": "hypnotic_swirl",
+	"fear": "psychic_waves", "sleep": "hypnotic_swirl", "slow": "hypnotic_swirl",
+	# The ground and the air (no damage type to go by)
+	"grease": "acid_boil", "web": "drifting_cloud", "gust of wind": "blizzard_swirl",
 	# Healing & Blessing
 	"cure wounds": "healing_bloom", "healing word": "healing_bloom", "mass cure wounds": "healing_bloom", "mass healing word": "healing_bloom", "prayer of healing": "healing_bloom", "heal": "healing_bloom", "mass heal": "healing_bloom", "revivify": "healing_bloom",
 	"spirit guardians": "divine_sigil", "bless": "divine_sigil", "shield of faith": "divine_sigil", "beacon of hope": "divine_sigil", "hallow": "divine_sigil", "sanctuary": "divine_sigil", "warding bond": "divine_sigil", "protection from evil and good": "divine_sigil",
@@ -112,7 +114,8 @@ static func shape_id(shape: String) -> int:
 		_: return 0
 
 # The colour of a spell that does no damage (dt in its history line): its own, else its damage type's.
-const TINT := {"entangle": "shapeshift", "fear": "necrotic", "hypnotic pattern": "psychic", "sleep": "force", "color spray": "psychic", "stinking cloud": "poison"}
+const TINT := {"entangle": "shapeshift", "fear": "necrotic", "hypnotic pattern": "psychic", "sleep": "force", "color spray": "psychic", "stinking cloud": "poison",
+	"slow": "force", "grease": "necrotic", "web": "thunder", "gust of wind": "thunder"}
 
 static func tint(spell: String, damage_type: String) -> String:
 	return damage_type if damage_type != "" else str(TINT.get(spell.strip_edges().to_lower(), ""))
@@ -155,9 +158,10 @@ static func pick(spell: String, damage_type: String, shape := "sphere") -> Strin
 			return "mist_step"
 		"shapeshift":
 			return "morph_swirl"
-	# Fallback by shape when a spell has an unknown or empty damage type.
+	# A spell with no damage type and no look of its own: a plain pulse in its shape (it was a fire wave: Slow
+	# and Grease burned; the review, 2026-12-23).
 	if sh in ["cone", "line", "cube"]:
-		return "fire_wave"
+		return "force_pulse"
 	return ""
 
 # Recommended duration for an effect (shorter for single-creature heals, teleports and shifts).

@@ -8,6 +8,7 @@ const Book := preload("res://core/my_book.gd")
 const Maker := preload("res://core/maker.gd")
 const LevelUp := preload("res://core/level_up.gd")
 const Pages := preload("res://core/my_pages.gd")
+const BookPage := preload("res://core/book_page.gd")
 
 const URL := "https://example.com/skyfolk"
 const MOOR := "Skyfolk. Moor Skyfolk and Hill Skyfolk. The bitter cold of the high places never bothers them the way it bothers others."
@@ -198,6 +199,7 @@ func _run() -> void:
 		mq.queue_free()
 		await _wait()
 
+	await _changed_while_open()
 	await _several_at_once()
 	await _a_list()
 	await _your_pages()
@@ -233,6 +235,107 @@ func _run() -> void:
 	ok("…and has it picked after", root.find_child("MakeQuick", true, false) == null and w.st.pick == "Long Reach", w.st.pick)
 	print("make_book: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
+
+# An entry whose class or year was changed on its page (the review, 2026-12-23): "Take it out" then took the
+# whole book out, "Keep it" left a copy with the old class, and one made for the other year's rules was added
+# with nothing to see and no word why.
+func _changed_while_open() -> void:
+	_empty()
+	root.size = Vector2i(412, 915)
+	await _wait()
+	var put := func(kind: String, raw: Dictionary):
+		var r := BookPage.build(BookPage.clean(kind, raw))
+		ok("%s: made" % raw.name, r.ok, r)
+		Book.keep(kind, r.entry)
+	var part := [{"name": "Lantern Bearer", "level": 3, "text": "Your lamp never goes out."}]
+	for n in ["Path of Rust", "Path of Tin"]:
+		put.call("subclasses", {"name": n, "class": "Barbarian", "year": "2014", "traits": part})
+	put.call("subclasses", {"name": "Oath of the Lantern", "class": "Paladin", "year": "2024", "traits": part})
+	var all := func(kind: String) -> Array:
+		return (Book.all()[kind] as Array).map(func(e): return "%s, %s%s" % [e.name, str(e.get("class", "")) + " " if e.has("class") else "", e.year])
+	var opened := func(kind: String, n: String):
+		mq = Make.new().setup(Themes.get_theme("obsidian"), "2014")
+		mq.page = "how"
+		mq.asks_how = true
+		root.add_child(mq)
+		await _wait()
+		await tap("Add from my book")
+		if kind != "":
+			await tap(kind)
+		await tap(n)
+	await opened.call("Subclass", "Path of Rust")
+	ok("a subclass opened", mq.book.was == "Path of Rust" and mq.book.d["class"] == "Barbarian", mq.book.d)
+	await tap("Fighter")
+	await tap("Take it out")
+	await tap("Take it out")
+	ok("its class changed, then taken out: only that one goes", all.call("subclasses") == ["Path of Tin, Barbarian 2014", "Oath of the Lantern, Paladin 2024"], all.call("subclasses"))
+	Book.reread()
+	ok("…on the disk too", all.call("subclasses").size() == 2, all.call("subclasses"))
+	mq.queue_free()
+	await _wait()
+	await opened.call("Subclass", "Path of Tin")
+	await tap("Fighter")
+	await tap("Keep it")
+	ok("its class changed and kept: it moved, no copy left", all.call("subclasses").filter(func(x): return x.begins_with("Path of Tin")) == ["Path of Tin, Fighter 2014"], all.call("subclasses"))
+	mq.queue_free()
+	await _wait()
+	for n in ["Moor Skyfolk", "Hill Skyfolk"]:
+		put.call("species", {"name": n, "year": "2014", "size": "Medium", "speed": 30, "up": {"dex": 2}, "traits": [{"name": "Bird Talk", "text": "Small birds understand you."}]})
+	await opened.call("", "Moor Skyfolk")
+	await tap("2024")
+	await tap("Take it out")
+	await tap("Take it out")
+	ok("a race's year changed, then taken out: only that one goes", all.call("species") == ["Hill Skyfolk, 2014"], all.call("species"))
+	mq.queue_free()
+	await _wait()
+	# For one character: made for the other year's rules.
+	mq = Make.new().setup(Themes.get_theme("obsidian"), "2014")
+	mq.page = "how"
+	mq.asks_how = true
+	root.add_child(mq)
+	await _wait()
+	await tap("Quick character")
+	await tap("Make my character")
+	var usual: String = mq.hero.identity.background
+	var had: String = Maker.backgrounds("2014").map(func(b): return str(b.name)).filter(func(b): return b != usual)[0]
+	await tap("BACKGROUND")
+	await tap(had)
+	ok("another background than the class's usual one", mq.hero.identity.background == had, [mq.hero.identity.background, had])
+	await tap("BACKGROUND")
+	await tap("+ From my book")
+	await tap("2024")
+	type("BookName", "Kettle Mender")
+	await tap("Survival")
+	await tap("Persuasion")
+	for a in ["STR", "DEX", "CON"]:
+		if _find(a, mq) != null:
+			await tap(a)
+	await tap("Add it")
+	ok("a 2024 background for a 2014 character: it says so", texts(mq).contains("For the 2024 rules") and texts(mq).contains("This one plays by the 2014 rules"), texts(mq).right(400))
+	ok("…it's in the book", all.call("backgrounds") == ["Kettle Mender, 2024"], all.call("backgrounds"))
+	await tap("OK")
+	ok("…and the character is as it was", mq.page == "meet" and mq.hero.identity.background == had and mq.c.year == "2014", [mq.page, mq.hero.identity.background])
+	mq.queue_free()
+	await _wait()
+	# The first page, where the rules can still change: they become the entry's, nothing to say.
+	mq = Make.new().setup(Themes.get_theme("obsidian"), "2014")
+	mq.page = "how"
+	mq.asks_how = true
+	root.add_child(mq)
+	await _wait()
+	await tap("Quick character")
+	await tap("+ From my book")
+	await tap("2024")
+	type("BookName", "Fen Skyfolk")
+	await tap("+ A trait")
+	type("TraitName", "Bird Talk")
+	words("Small birds understand you.")
+	await tap("Done")
+	await tap("Add it")
+	ok("a 2024 race on the first page: the character is a 2024 one now", mq.page == "pick" and mq.c.year == "2024" and mq.c.species == "Fen Skyfolk" and not texts(mq).contains("For the 2024 rules"), [mq.page, mq.c.year, mq.c.species, texts(mq).right(300)])
+	mq.queue_free()
+	await _wait()
+	_empty()
 
 # Everything a page has, ticked (the user, 2026-12-22: "let's just use your tick marks idea"): from the first
 # question, a race, a subclass and two feats on one page.
