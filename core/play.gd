@@ -1295,6 +1295,10 @@ static func prepare_limits(ch: Dictionary, computed: Dictionary) -> Array:
 			# Not one with uses of its own (a warlock's Mystic Arcanum, apart from the prepared ones).
 			if str(sp.get("source", "")) == name and int(U.num(sp.get("level"))) > 0 and sp.get("prepared") and not sp.get("alwaysPrepared", false) and not (sp.get("uses") is Dictionary):
 				n += 1
+		# A Lore bard's two Magical Discoveries (2024) aren't counted, in characters made before they were kept
+		# as always prepared too (core/spell_list.gd casters).
+		if r2024 and name == "Bard":
+			n = int(load("res://core/spell_list.gd").caster(ch, name, computed).get("spells", [n])[0])
 		out.append({"className": name, "count": n, "max": mx})
 	return out
 

@@ -5555,7 +5555,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	if sec.get("now", false) and burst_table:  # Ice Knife's burst: who's within 5 ft of it, asked now
 		await roll_later(_spell_again(i, sp))
 	# A weapon it summons (Spiritual Weapon): on the map beside its target, then sent each turn.
-	if SrdSpells.SUMMONS.has(str(sp.name)):
+	if SrdSpells.SUMMONS.has(SrdSpells.called(str(sp.name))):
 		i = _spell_again(i, sp)
 		if i >= 0:
 			_summon_start(i, maxi(got, int(sp.level)))
@@ -5755,7 +5755,7 @@ func _summon_start(i: int, lvl: int) -> void:
 
 func _summon_info(n: String) -> void:
 	var i := _spell_at(n)
-	var move: int = SrdSpells.summon_move(s.spells[i]) if i >= 0 else int(SrdSpells.SUMMONS.get(n, 20))
+	var move: int = SrdSpells.summon_move(s.spells[i]) if i >= 0 else int(SrdSpells.SUMMONS.get(SrdSpells.called(n), 20))
 	var conc: bool = i >= 0 and bool(s.spells[i].get("concentration"))
 	_info_sheet(n, hit_col(), "On your turn (a bonus action), pick who it goes for: it moves up to %d ft toward them and attacks if it gets within 5 ft. Its hit goes to the DM. It stays until you say it's over%s." % [move, " or your concentration ends" if conc else ", or a long rest"],
 		[["Move and attack", hit_col(), summon_turn.bind(n)], ["It's over", t.danger, func():
@@ -5925,7 +5925,7 @@ func roll_later(i: int, first := false) -> void:
 	for x in sent:
 		# Each to the DM with the save to roll, as an area spell's monsters (_send_area).
 		var a := {"who": who, "attack": str(sp.name), "to": str(x.get("name", "")), "to_id": str(x.get("id", "")), "dmg": int(rr[1]), "type": typ, "crit": false, "save": saves,
-			"magic": true, "ed": _rules(), "lv": int(U.num(ch.spells[i].get("castAt"))),  # as _send_area's: Magic Resistance, a shapechanger in Moonbeam (core/save_edge.gd)
+			"magic": true, "ed": _rules(), "lv": lv,  # (not from ch.spells: a scroll's spell is off it by now) as _send_area's: Magic Resistance, a shapechanger in Moonbeam (core/save_edge.gd)
 			"nofx": true}  # Spirit Guardians' or Moonbeam's burn: nothing flies from the caster
 		if saves:
 			a.merge({"save_ab": str(sec.get("save", U.orv(sp.get("save"), ""))), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": bool(sec.get("half", SrdSpells.half(sp)))})

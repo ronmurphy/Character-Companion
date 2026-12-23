@@ -54,7 +54,7 @@ const KINDS := {
 const INORGANIC := ["animated armor", "flying sword", "clay golem", "stone golem", "iron golem", "shield guardian", "earth elemental", "gargoyle"]
 
 static func kind(spell: String, year: String) -> Dictionary:
-	var k: Dictionary = KINDS.get(spell, {})
+	var k: Dictionary = KINDS.get(SrdSpells.called(spell), {})
 	return k.get(year, k.get("both", {}))
 
 static func _is(st: Dictionary, what: String) -> bool:

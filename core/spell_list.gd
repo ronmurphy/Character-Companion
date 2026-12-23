@@ -115,8 +115,8 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 		var have_s := 0
 		var free_left := free_secrets
 		for sp in U.ag(ch, "spells"):
-			# 2024's are always prepared: D&D Beyond's may say so, with no `added` of ours.
-			if free_left > 0 and y == "2024" and _off_list(sp, name, y):
+			# 2024's are always prepared: D&D Beyond's say so, with no `added` of ours.
+			if free_left > 0 and y == "2024" and _discovery(sp, name, y):
 				free_left -= 1
 				continue
 			if not _counts(sp, name, top):
@@ -160,10 +160,14 @@ static func _counts(sp, name: String, top: int) -> bool:
 		return false
 	return int(U.num(sp.get("level"))) <= maxi(top, 0)
 
-# A class's always-prepared spell that isn't on its list (2024's Magical Discoveries).
-static func _off_list(sp, name: String, y: String) -> bool:
-	return sp is Dictionary and not (sp.get("item") is Dictionary) and sp.get("alwaysPrepared", false) == true and str(sp.get("source", "")).to_lower() == name.to_lower() \
-		and not name in SrdSpells.find(str(sp.get("name", "")), y).get("classes", [])
+# One of a Lore bard's Magical Discoveries (2024): always prepared, and a bard's. It may be on the Bard list too
+# (Dispel Magic is a wizard's as well): nothing else of theirs is always prepared but level 20's two Power Words.
+static func _discovery(sp, name: String, y: String) -> bool:
+	if not (sp is Dictionary) or sp.get("item") is Dictionary or sp.get("alwaysPrepared", false) != true or str(sp.get("source", "")).to_lower() != name.to_lower():
+		return false
+	if not name in SrdSpells.find(str(sp.get("name", "")), y).get("classes", []):
+		return true
+	return int(U.num(sp.get("level"))) > 0 and not str(sp.get("name", "")) in ["Power Word Heal", "Power Word Kill"]
 
 static func caster(ch: Dictionary, name: String, computed := {}) -> Dictionary:
 	for c in casters(ch, computed):
@@ -249,6 +253,10 @@ static func add(ch: Dictionary, name: String, spell: String, how := "free", comp
 	sp["added"] = {"how": how, "on": Time.get_date_string_from_system()}
 	if not (c.name in e.get("classes", [])):
 		sp.added["secret"] = true  # Magical Secrets: another class's list
+		# A Lore bard's Magical Discoveries (SRD 5.2: "You always have the chosen spells prepared"): asked to
+		# unprepare two spells, a player would have lost them (the third review, 2026-12-23).
+		if lv > 0 and rules(ch) == "2024" and int(c.free[0]) < int(c.free[1]):
+			sp["alwaysPrepared"] = true
 	if not (ch.get("spells") is Array):
 		ch["spells"] = []
 	# Before the spells being cast from items (cast_from_item): those are swept off the end when
@@ -284,8 +292,9 @@ static func removable(ch: Dictionary, i: int) -> bool:
 	if i < 0 or i >= sp.size() or not (sp[i] is Dictionary):
 		return false
 	var x: Dictionary = sp[i]
-	# One with uses of its own (a Mystic Arcanum) only when it was added here.
-	return not x.get("alwaysPrepared", false) and not (x.get("item") is Dictionary) and (not (x.get("uses") is Dictionary) or x.get("added") is Dictionary) and not caster(ch, str(x.get("source", ""))).is_empty()
+	# One with uses of its own (a Mystic Arcanum), or a Lore bard's Discovery (always prepared), only when it
+	# was added here.
+	return (not x.get("alwaysPrepared", false) or U.dg(x, "added").get("secret", false)) and not (x.get("item") is Dictionary) and (not (x.get("uses") is Dictionary) or x.get("added") is Dictionary) and not caster(ch, str(x.get("source", ""))).is_empty()
 
 # The places still open: [{name, cantrips, spells, secret, what}] for each class with any (spells: for a
 # preparing class, how many more it may prepare; secret: a Lore bard's two beside those, from `secrets`' lists).

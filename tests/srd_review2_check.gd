@@ -3,6 +3,8 @@
 # another way, later damage told as magic, a failed save's worded effect, "No effect" and the cover chip, the
 # Aura of Protection's +1, level 20's scores, the Land druid's cantrip, a Lore bard's two spells, the dice kept
 # over a Refresh, and what Slow and Grease look like. Each fails without its fix.
+# Then the third review's of the same day: a scroll's later damage, spells by D&D Beyond's names, a 2024 Lore bard's
+# Discoveries always prepared.
 # Run through tests/all.sh (srd_review2), in its own HOME.
 extends "res://tests/srd_area_check.gd"
 
@@ -17,6 +19,8 @@ const Refresh := preload("res://core/refresh.gd")
 const Effects := preload("res://core/effects.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const HitCard := preload("res://ui/hit_card.gd")
+const ItemSpells := preload("res://core/item_spells.gd")
+const AttackFx := preload("res://ui/fx/attack_fx.gd")
 
 var ends := 0
 
@@ -33,13 +37,16 @@ func _run() -> void:
 	_edges()
 	_areas()
 	_schools()
+	_named()
 	_made()
 	_lore()
 	_looks()
 	await _later()
+	await _scroll_later()
+	await _named_cast()
 	await _worded()
 	await _cover_off()
-	ok("every part ran to its end", ends == 9, ends)
+	ok("every part ran to its end", ends == 12, ends)
 	print("srd_review2: %s" % ("all passed" if fails == 0 else "%d failed" % fails))
 	quit(0 if fails == 0 else 1)
 
@@ -111,6 +118,25 @@ func _schools() -> void:
 	for w in [["Mass Cure Wounds", "2014", "Evocation"], ["Mass Heal", "2014", "Evocation"], ["Revivify", "2014", "Necromancy"],
 			["Mass Cure Wounds", "2024", "Abjuration"], ["Mass Heal", "2024", "Abjuration"], ["Revivify", "2024", "Necromancy"]]:
 		ok("%s %s is %s" % [w[1], w[0], w[2]], str(SrdSpells.find(w[0], w[1]).get("school", "")) == w[2], SrdSpells.find(w[0], w[1]).get("school"))
+	ends += 1
+
+# ---------- a spell by the name D&D Beyond has for it ----------
+const THEIRS := {"Tasha's Hideous Laughter": "Hideous Laughter", "Evard's Black Tentacles": "Black Tentacles", "Otto's Irresistible Dance": "Irresistible Dance",
+	"Otiluke's Resilient Sphere": "Resilient Sphere", "Bigby's Hand": "Arcane Hand", "Mordenkainen's Sword": "Arcane Sword", "Melf's Acid Arrow": "Acid Arrow",
+	"Nystul's Magic Aura": "Arcanist's Magic Aura", "Leomund's Tiny Hut": "Tiny Hut"}
+
+func _named() -> void:
+	for n in THEIRS:
+		ok("%s is the free rules' %s" % [n, THEIRS[n]], SrdSpells.called(n) == THEIRS[n], SrdSpells.called(n))
+	ok("a name of their own stays", SrdSpells.called("Hunter's Mark") == "Hunter's Mark" and SrdSpells.called("Ada’s Odd Glow") == "Ada’s Odd Glow" and SrdSpells.called("Fireball") == "Fireball")
+	for y in ["2014", "2024"]:
+		for n in THEIRS:
+			var want := InApp.save_cond_of(THEIRS[n], y)
+			ok("%s %s does the same" % [y, n], InApp.save_cond_of(n, y) == want and InApp.buff_of(n, y) == InApp.buff_of(THEIRS[n], y)
+				and SrdSpells.summon_move({"name": n}) == SrdSpells.summon_move({"name": THEIRS[n]})
+				and AttackFx.kind_of(n, "force", false, true) == AttackFx.kind_of(THEIRS[n], "force", false, true), InApp.save_cond_of(n, y))
+		ok("%s: a failed save against Tasha's Hideous Laughter does something" % y, "Prone" in InApp.save_cond_of("Tasha's Hideous Laughter", y).get("cond", []))
+	ok("2014 Tasha's Hideous Laughter: nothing to an INT of 4 or less", SaveEdge.of({"abilities": [10, 10, 10, 3, 10, 10]}, [], "wis", {"magic": true, "year": "2014", "spell": "Tasha's Hideous Laughter"}).none)
 	ends += 1
 
 # ---------- characters made and levelled ----------
@@ -185,6 +211,24 @@ func _lore() -> void:
 		b7["build"] = {"year": y, "spells": ["Revivify", "Wish"], "levels": []}
 		var rec: Dictionary = Maker.level(b7, {}, false)
 		ok("…a plan's Revivify goes in one of the two", "Revivify" in Build.learn(b7, rec) and b7.spells.any(func(x): return x.name == "Revivify" and x.added.get("secret", false)), b7.spells.map(func(x): return x.name))
+	# 2024: "You always have the chosen spells prepared": never two too many.
+	for lv in [5, 6, 10, 14]:
+		var b: Dictionary = Maker.make({"year": "2024", "class": "Bard", "level": lv, "name": "Ada", "id": "ada"})
+		var lim: Dictionary = Play.prepare_limits(b, Rules.compute(b))[0]
+		ok("2024 Lore bard %d: as many prepared as they may" % lv, lim.count == lim.max, lim)
+		var two: Array = b.spells.filter(func(x): return x.get("alwaysPrepared", false) and x.source == "Bard")
+		ok("…the two Discoveries always are, and can still be taken off", two.size() == (0 if lv < 6 else 2) and two.all(func(x): return SpellList.removable(b, b.spells.find(x))), two.map(func(x): return x.name))
+		for x in two:  # made by a version before
+			x["alwaysPrepared"] = false
+		lim = Play.prepare_limits(b, Rules.compute(b))[0]
+		ok("…one made before that: not two too many either", lim.count == lim.max, lim)
+	# D&D Beyond's, one of them on the Bard list as well (a wizard's Dispel Magic).
+	var dd: Dictionary = Maker.make({"year": "2024", "class": "Bard", "level": 6, "name": "Ada", "id": "ada"})
+	dd.spells = dd.spells.filter(func(x): return x.name != "Counterspell" and x.name != "Dispel Magic")
+	for x in dd.spells:
+		x.erase("added")
+	dd.spells.append(SrdSpells.find("Dispel Magic", "2024").merged({"source": "Bard", "prepared": true, "alwaysPrepared": true}, true))
+	ok("2024: an always prepared one of the bard's own list is a Discovery too", SpellList.caster(dd, "Bard").free == [2, 2], SpellList.caster(dd, "Bard"))
 	var dn: Dictionary = Maker.make({"year": "2024", "class": "Bard", "level": 6, "name": "Ada", "id": "ada"})
 	for x in dn.spells:
 		if x.get("added") is Dictionary and x.added.get("secret", false):
@@ -217,6 +261,54 @@ func _later() -> void:
 	Play.end_concentration(ch)
 	var f := await _cast(ss, "Fireball", 7)
 	ok("a Fireball from a level 7 slot says so", f.sent.size() == 2 and f.sent.all(func(x): return int(x.get("lv", 0)) == 7), f.sent)
+	await _bye(ss)
+	ends += 1
+
+# ---------- later damage of a spell cast from a scroll: the spell is off the sheet by then ----------
+func _scroll_later() -> void:
+	for n in ["Acid Arrow", "Delayed Blast Fireball"]:
+		var ch := _pc("2014", [], {"items": [{"id": "sc", "name": "Spell Scroll (%s)" % n, "quantity": 30}]})
+		var ss = await _sheet(ch)
+		for k in 30:  # (an arrow that misses leaves nothing for later)
+			ss.cast_from_item(ItemSpells.options(ch).filter(func(o): return str(o.spell) == n)[0], 0)
+			for w in 40:  # (the Fireball's card: who's in it)
+				await process_frame
+				var p := _still()
+				if p != null and p._cast != null:
+					await _frames(3)
+					_press(p._cast)
+					break
+			await _frames(20)
+			if ItemSpells.casting == 0 and _idx(ss, n) >= 0:
+				break
+		var i := _idx(ss, n)
+		ok("%s from a scroll: its damage is still to come" % n, i >= 0, ss.said)
+		if i >= 0:
+			net._out.clear()
+			ss.said = ""
+			if n != "Acid Arrow":
+				ch.state["grown"] = {"1": true}  # it waited a turn (else it asks how many)
+			ss.roll_later(i)
+			await _pick_first()
+			var r := _sent(net, "attack")
+			ok("…rolled: it reaches the DM", r.size() == 1 and r[0].attack == n and int(r[0].dmg) > 0 and int(r[0].lv) == (2 if n == "Acid Arrow" else 7), [r, ss.said])
+			ok("…and the scroll's spell is gone from the sheet", not ch.spells.any(func(x): return x.name == n), ch.spells.map(func(x): return x.name))
+		await _bye(ss)
+	ends += 1
+
+# ---------- a spell by D&D Beyond's name, cast at the table ----------
+func _named_cast() -> void:
+	var ch := _pc("2014", ["Hideous Laughter"])
+	ch.spells[0]["name"] = "Tasha's Hideous Laughter"
+	var ss = await _sheet(ch)
+	var c := await _cast(ss, "Tasha's Hideous Laughter")
+	ok("Tasha's Hideous Laughter reaches the DM, with what a failed save does", c.sent.size() == 1 and "Prone" in c.sent[0].get("cond", []), c.sent)
+	await _bye(ss)
+	ch = _pc("2014", ["Arcane Sword"])
+	ch.spells[0]["name"] = "Mordenkainen's Sword"
+	ss = await _sheet(ch)
+	await _cast(ss, "Mordenkainen's Sword")
+	ok("Mordenkainen's Sword: on the map, sent each turn", SrdSpells.summons_on(ch).size() == 1, SrdSpells.summons_on(ch))
 	await _bye(ss)
 	ends += 1
 

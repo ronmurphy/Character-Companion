@@ -530,7 +530,10 @@ func _add(sure := false) -> void:
 	if not sure and not there.is_empty() and not _is_open(there):
 		_twice_win([str(there.name)], _add.bind(true))
 		return
-	Book.keep(d.kind, r.entry, was)
+	# In the opened one's place only while it's of the same year and class: the name it had, looked for in
+	# another year or class, was somebody else's there, and that one went (the third review, 2026-12-23).
+	var stays: bool = not _open.is_empty() and str(_open.year) == str(r.entry.year) and str(_open.get("class", "")) == str(r.entry.get("class", ""))
+	Book.keep(d.kind, r.entry, was if stays else "")
 	# Its class changed: it moves there. (Another year's rules: a second one, the first stays.)
 	if not _open.is_empty() and str(_open.year) == str(r.entry.year) and str(_open.get("class", "")) != str(r.entry.get("class", "")):
 		Book.take_out(d.kind, _open)

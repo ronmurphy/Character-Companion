@@ -310,6 +310,38 @@ func _changed_while_open() -> void:
 	ok("a race's year changed, then taken out: only that one goes", all.call("species") == ["Hill Skyfolk, 2014"], all.call("species"))
 	mq.queue_free()
 	await _wait()
+	# Its year or class changed with its name: another one's, of the old name, stays (the third review, 2026-12-23).
+	for y in ["2014", "2024"]:
+		put.call("species", {"name": "Reed Skyfolk", "year": y, "size": "Medium", "speed": 30, "up": {"dex": 2}, "traits": [{"name": "Bird Talk", "text": "Small birds understand you."}]})
+	for c in ["Fighter", "Barbarian"]:
+		put.call("subclasses", {"name": "Path of Brass", "class": c, "year": "2014", "traits": part})
+	var had_all: Array = all.call("species") + all.call("subclasses")
+	mq = Make.new().setup(Themes.get_theme("obsidian"), "2014")
+	mq.page = "how"
+	mq.asks_how = true
+	root.add_child(mq)
+	await _wait()
+	mq.add_from_book("species", "2014")
+	await _wait()
+	mq.book._edit(Book.find("species", "2014", "Reed Skyfolk"), "species")
+	mq.book._again()
+	await _wait()
+	await tap("2024")
+	type("BookName", "Reedling")
+	await tap("Keep it")
+	ok("a race's year and name changed: a new one, and nobody else's went", all.call("species").has("Reedling, 2024") and had_all.all(func(x): return x in all.call("species") + all.call("subclasses")), all.call("species"))
+	mq.book._edit(Book.find("subclasses", "2014", "Path of Brass", "Fighter"), "subclasses")
+	mq.book._again()
+	await _wait()
+	await tap("Barbarian")
+	type("BookName", "Brass Knight")
+	await tap("Keep it")
+	ok("a subclass's class and name changed: it moved, and the other class's stays", all.call("subclasses").has("Brass Knight, Barbarian 2014") and all.call("subclasses").has("Path of Brass, Barbarian 2014") and not all.call("subclasses").has("Path of Brass, Fighter 2014"), all.call("subclasses"))
+	for kind in ["species", "subclasses"]:
+		for e in (Book.all()[kind] as Array).filter(func(x): return str(x.name) in ["Reed Skyfolk", "Reedling", "Path of Brass", "Brass Knight"]):
+			Book.take_out(kind, e)
+	mq.queue_free()
+	await _wait()
 	# For one character: made for the other year's rules.
 	mq = Make.new().setup(Themes.get_theme("obsidian"), "2014")
 	mq.page = "how"

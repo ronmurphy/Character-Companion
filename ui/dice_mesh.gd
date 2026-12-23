@@ -28,7 +28,10 @@ static func die(kind: String, look_id: String, face := {}) -> Node3D:
 		_add(n, "Body", _body(kind), m.body)
 	if l.rim_r > 0.0:
 		_add(n, "Rims", _rims(kind, l.rim_r), m.rim)
-	_add(n, "Nums", _nums(kind, face, l.num_k * (0.8 if l.engraved and which(kind, face) == "d%" else 1.0)), m.num)
+	var k: float = l.num_k * (ENGRAVED_K.get(which(kind, face), 1.0) if l.engraved else 1.0)
+	if l.num_edge.a > 0.0:
+		_add(n, "NumEdge", _nums(kind, face, k, true), m.num_edge)
+	_add(n, "Nums", _nums(kind, face, k), m.num)
 	return n
 
 # Which die of a set it is: a d100's tens ("00", "10"…) are a d10 of their own.
@@ -103,7 +106,8 @@ static func materials(l: Dictionary) -> Dictionary:
 		num.emission_enabled = true
 		num.emission = l.num
 		num.emission_energy_multiplier = 0.35
-	_mats[l.id] = {"body": body, "rim": rim, "num": num}
+	_mats[l.id] = {"body": body, "rim": rim, "num": num, "num_edge": _mat(l.num_edge, 1.0, 0.0)}
+	_mats[l.id].num_edge.metallic_specular = 0.05
 	if l.gummi:
 		_mats[l.id].body = _shaded(GUMMI, {"body": l.body})
 		_mats[l.id]["inside"] = _shaded(GUMMI_INSIDE, {"body": l.body})
@@ -149,7 +153,9 @@ void fragment() {
 	float edge = 1.0 - smoothstep(rim - soft, rim + soft, UV2.x);
 	float band = 1.0 - smoothstep(rim * 0.42 - soft, rim * 0.42 + soft, abs(r - ring));
 	float lines = texture(curls, UV * 1.25).r * smoothstep(ring, ring + soft, r);
-	float g = clamp(max(max(edge, band), lines), 0.0, 1.0);
+	// Small (someone else's dice on the map): the ring and the curls fade, or the number is lost among them.
+	float near = 1.0 - smoothstep(0.018, 0.031, max(length(dFdx(UV)), length(dFdy(UV))));
+	float g = clamp(max(edge, max(band * near, lines * mix(0.12, 1.0, near))), 0.0, 1.0);
 	// The tray's sky is too plain to shine in, so the shine is worked out here: a bright window above, a dark floor.
 	vec3 to = reflect(-VIEW, NORMAL);
 	float shine = 0.42 + 0.48 * smoothstep(-0.35, 0.75, to.y) + 0.9 * pow(max(dot(to, normalize(vec3(-0.35, 0.55, 0.75))), 0.0), 9.0);
@@ -159,7 +165,8 @@ void fragment() {
 	SPECULAR = mix(0.15, 0.6, g);
 	EMISSION = gold.rgb * g * shine;
 }"""
-const RING := {"d4": 0.19, "d6": 0.4, "d8": 0.27, "d10": 0.235, "d12": 0.3, "d20": 0.205}  # its middle to its number's ring
+const RING := {"d4": 0.19, "d6": 0.4, "d8": 0.27, "d10": 0.235, "d12": 0.3, "d20": 0.225}  # its middle to its number's ring
+const ENGRAVED_K := {"d%": 0.8, "d20": 1.14}  # its numbers' size, to fit the ring (a d100's tens are two digits)
 
 static var _shaders := {}
 
@@ -311,12 +318,20 @@ static func _rims(kind: String, r: float) -> Mesh:
 	_meshes[key] = st.commit()
 	return _meshes[key]
 
-static func _nums(kind: String, face: Dictionary, size := 1.0) -> Mesh:
-	var key := "nums %s %s" % [kind, face] + ("" if size == 1.0 else " %s" % size)
+# edge: a little wider all round, to lie under the number as its outline (num_edge).
+static func _nums(kind: String, face: Dictionary, size := 1.0, edge := false) -> Mesh:
+	var key := "nums %s %s" % [kind, face] + ("" if size == 1.0 else " %s" % size) + (" edge" if edge else "")
 	if not _meshes.has(key):
 		var st := _start()
 		for lab in Shapes.solid(kind).labels:
-			_print(st, kind, lab, str(face.get(lab.n, lab.n)), Vector3.ZERO, size)
+			var said := str(face.get(lab.n, lab.n))
+			if not edge:
+				_print(st, kind, lab, said, Vector3.ZERO, size)
+				continue
+			var side: Vector3 = (lab.up as Vector3).cross(lab.normal)
+			for i in 8:
+				var way: Vector2 = Vector2.RIGHT.rotated(i * PI / 4.0) * NUM_H[kind] * 0.055
+				_print(st, kind, lab, said, side * way.x + lab.up * way.y - lab.normal * 0.004, size)
 		_meshes[key] = st.commit()
 	return _meshes[key]
 

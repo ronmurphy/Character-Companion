@@ -37,6 +37,7 @@ extends RefCounted
 const FILE := "res://data/in_app.json"
 const VERBS := ["teleport", "extra", "instead", "buff", "save_cond", "steed"]
 const Monsters := preload("res://core/monsters.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
 
 static var _data := {}
 static var _shown := {}  # a lower-case name → as the file writes it
@@ -75,9 +76,14 @@ static func _add(d) -> void:
 				by[str(n).strip_edges().to_lower().replace("’", "'")] = (d[sec][n] as Array).filter(func(s): return s is Dictionary and str(s.get("do", "")) in VERBS)
 		_data[sec] = by
 
-# A spell's steps ([] when the file has none for it).
+# A spell's steps ([] when the file has none for it): by its own name, else by what the free rules call it
+# (D&D Beyond's "Evard's Black Tentacles").
 static func steps(section: String, name: String) -> Array:
-	return (data().get(section, {}) as Dictionary).get(name.strip_edges().to_lower().replace("’", "'"), [])
+	var by: Dictionary = data().get(section, {})
+	var key := name.strip_edges().to_lower().replace("’", "'")
+	if section == "spells" and not by.has(key):
+		key = SrdSpells.called(name.strip_edges()).to_lower()
+	return by.get(key, [])
 
 # A monster's attack's damage that counts only sometimes (ui/dm_card.gd dmg_now): its own tags
 # (the data's "in_app", made by tools/srd_monsters.py from the rule's words; never shown in the stat

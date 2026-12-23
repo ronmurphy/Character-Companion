@@ -37,7 +37,7 @@ const SETS := {
 		"d4": {"body": "#1273e0"}, "d6": {"body": "#ee2130"}, "d8": {"body": "#f98a12", "num": "#fff6d6"}, "d10": {"body": "#79d21c", "num": "#234d05"},
 		"d%": {"body": "#f6c417", "num": "#6b3d04"}, "d12": {"body": "#0fb09a", "num": "#fff3c8"}, "d20": {"body": "#a01fa0"}}},
 	"gems": {"name": "Gemstones", "all": {"rough": 0.2, "spec": 0.4, "num": "#f0c95a"}, "each": {
-		"d4": {"tex": "gem_teal", "num": "#ffffff"}, "d6": {"tex": "gem_sodalite", "num": "#f0b91e"}, "d8": {"tex": "gem_malachite", "num": "#0a0d0c"},
+		"d4": {"tex": "gem_teal", "num": "#ffffff"}, "d6": {"tex": "gem_sodalite", "num": "#ffc928", "num_edge": "#2a1a04"}, "d8": {"tex": "gem_malachite", "num": "#0a0d0c"},
 		"d10": {"tex": "gem_howlite", "num": "#0c0c0e"}, "d%": {"tex": "gem_jasper"}, "d12": {"tex": "gem_amethyst", "num": "#ffd76a"},
 		"d20": {"tex": "gem_goldstone", "num": "#ffffff"}}},
 }
@@ -88,14 +88,14 @@ static func name_of(id: String) -> String:
 	return SKINS[id].name if SKINS.has(id) else "Theme's own"
 
 # Everything needed to draw it, the gaps filled in: {id, body, tex, rough, metal, spec, num,
-# num_glow, num_k (the numbers' size, 1 as usual), rim, rim_r (0: none), rim_metal, rim_rough, rim_glow,
+# num_glow, num_edge (their outline, none as usual), num_k (the numbers' size, 1 as usual), rim, rim_r (0: none), rim_metal, rim_rough, rim_glow,
 # glass, gummi (a soft see-through candy), engraved (metal lines over a dark ground)}. kind: which die
 # of a set ("d%": a d100's tens); the d20 when it isn't said.
 static func look(id: String, kind := "d20") -> Dictionary:
 	if not known(id):
 		id = "theme:obsidian"
 	var l := {"id": id, "body": "#ffffff", "tex": "", "rough": 0.45, "metal": 0.0, "spec": 0.5, "num": "#ffffff", "num_glow": false,
-		"rim": "#ffffff", "rim_r": 0.0, "rim_metal": 0.75, "rim_rough": 0.35, "rim_glow": 0.0, "glass": false,
+		"num_edge": "#00000000", "rim": "#ffffff", "rim_r": 0.0, "rim_metal": 0.75, "rim_rough": 0.35, "rim_glow": 0.0, "glass": false,
 		"gummi": false, "engraved": false, "num_k": 1.0}
 	if SETS.has(id):
 		var s: Dictionary = SETS[id]
@@ -112,6 +112,6 @@ static func look(id: String, kind := "d20") -> Dictionary:
 	else:
 		var c: Array = THEMES[id.substr(6)]
 		l.merge({"body": c[0], "num": c[1], "rim": c[2], "rim_r": 0.04}, true)
-	for k in ["body", "num", "rim"]:
+	for k in ["body", "num", "num_edge", "rim"]:
 		l[k] = Color(str(l[k]))
 	return l

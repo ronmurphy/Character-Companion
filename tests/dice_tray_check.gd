@@ -79,6 +79,8 @@ func _run() -> void:
 		var uv2: PackedVector2Array = DiceMesh._engraved(k).surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
 		ok("%s engraved: its faces covered once, the edges at 0" % k, absf(a - b) < 0.001 and Array(uv2).any(func(p): return p.x < 0.0001) and Array(uv2).all(func(p): return p.x >= -0.0001), [a, b])
 	ok("gummi: the far side shows through; engraved and gems: three draws", DiceMesh.die("d8", "gummi").get_child_count() == 3 and DiceMesh.die("d8", "gummi").get_child(0).name == "Inside" and DiceMesh.die("d8", "engraved").get_child_count() == 2 and DiceMesh.die("d8", "gems").get_child_count() == 2)
+	ok("a gems d6: its number has a dark outline, under it (gold on white and blue couldn't be read)", DiceMesh.die("d6", "gems").get_children().map(func(c): return str(c.name)) == ["Body", "NumEdge", "Nums"] and DiceMesh.die("d6", "starter").get_child_count() == 2)
+	ok("engraved: the ring and the curls fade on a small die", DiceMesh.ENGRAVED.contains("band * near") and DiceMesh.ENGRAVED.contains("lines * mix("))
 	ok("…and each breaks on a natural 1", ["starter", "gummi", "gems", "engraved"].all(func(i): return DiceMesh.broken("d20", i).get_child_count() == 20))
 	# ---- the numbers: a font's 6 and 9 weren't drawn at all (2026-12-21) ----
 	var bare := []

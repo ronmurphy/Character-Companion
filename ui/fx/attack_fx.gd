@@ -14,6 +14,7 @@ extends RefCounted
 const K := preload("res://ui/kit.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const Monsters := preload("res://core/monsters.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
 
 const SWING := 0.3  # a swing, seconds
 const AFTER := 0.36  # the spark, then the fade
@@ -51,7 +52,7 @@ const THROWN := ["spear", "axe", "dagger", "hammer"]  # thrown when the target i
 # The kind of effect: the weapon by its name, else by its damage type (a spell's: a shot in its
 # colour). far: the target is more than 10 ft off (a glaive reaches 10).
 static func kind_of(attack: String, dtype: String, far: bool, spell := false) -> String:
-	var w := attack.to_lower()
+	var w := (SrdSpells.called(attack) if spell else attack).to_lower()  # (Bigby's Hand: the free rules' Arcane Hand)
 	var k := ""
 	for p in (SPELL_WORDS if spell else BY_WORD):
 		if w.contains(str(p[0])):

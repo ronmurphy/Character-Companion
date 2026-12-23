@@ -174,7 +174,7 @@ const SUMMONS := {"Spiritual Weapon": 20, "Arcane Sword": 20, "Arcane Hand": 60}
 
 static func summon_move(sp: Dictionary) -> int:
 	var m := RegEx.create_from_string("up to (\\d+) feet").search(str(sp.get("description", "") if sp.get("description") != null else ""))
-	return int(m.get_string(1)) if m != null else int(SUMMONS.get(str(sp.get("name", "")), 20))
+	return int(m.get_string(1)) if m != null else int(SUMMONS.get(called(str(sp.get("name", ""))), 20))
 
 # Cast: on the map from now on (its token's id), at the slot it was cast with; conc: it ends with
 # the concentration.
@@ -606,6 +606,19 @@ static func follow(ch: Dictionary) -> bool:
 static func needs(sp: Dictionary) -> bool:
 	var d := str(sp.get("description", "") if sp.get("description") != null else "")
 	return d.strip_edges() == "" or d.contains(PDF_NO_TEXT)
+
+# What the free rules call a spell: D&D Beyond's "Tasha's Hideous Laughter" is their "Hideous Laughter", its
+# "Bigby's Hand" their "Arcane Hand". The app's own tables go by these names (data/in_app.json, SUMMONS,
+# core/save_edge.gd KINDS), so an imported caster's must be turned into them first (the third review of
+# 2026-12-23: nothing of Hideous Laughter reached the DM). One they haven't got keeps its own.
+static var _called := {}
+
+static func called(name: String) -> String:
+	if not name.replace("’", "'").contains("'s "):
+		return name
+	if not _called.has(name):
+		_called[name] = str(find(name, "2014").get("name", name))
+	return _called[name]
 
 # The free rules' spell for a name ({} when they haven't got it), from the edition asked first.
 static func find(name: String, rules: String) -> Dictionary:
