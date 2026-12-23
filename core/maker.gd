@@ -441,10 +441,34 @@ static func feat_on(ch: Dictionary, name: String, source: String, up := {}) -> v
 	ch.modifiers.append(_mod({"type": "bonus", "subType": Rules.FULL[a] + "-score", "value": 1}, str(f.name)))
 
 static func feat_of(y: String, name: String) -> Dictionary:
+	var n := name.strip_edges().to_lower().replace("two-weapon", "two weapon")
 	for f in LevelUp.data(y).get("feats", []):
-		if str(f.name).to_lower() == name.strip_edges().to_lower():
+		if str(f.name).to_lower() == n or LevelUp.feat_names(str(f.name)).any(func(x): return x.to_lower() == n):
 			return f
 	return {}
+
+# An origin or a fighting style feat taken at a level (2024), with what it does: Alert's initiative, Magic
+# Initiate's spells, Skilled's three skills, Archery's +2, Defense's +1. All on the record, so − takes it back.
+static func level_feat(ch: Dictionary, rec: Dictionary, f: Dictionary, name: String) -> void:
+	if str(f.type) == "fighting-style":
+		_style(ch, rec, str(f.name).replace("Two Weapon", "Two-Weapon"), str(f.text))
+		return
+	if str(f.name) == "Magic Initiate" and not name.contains("("):
+		name = "Magic Initiate (Wizard)"
+	var cl: Dictionary = classes(_year(ch)).get(LevelUp._srd_name(ch, str(ch.classes[0].name)), {"cantrips": [], "spells": []})
+	_origin_feat(ch, name, "Feat (level %d)" % int(rec.total), cl, rec)
+	for a in feat_asks(ch, name, rec):
+		for id in _picked({}, rec, a):
+			_put(ch, rec, "modifiers", {"type": "proficiency", "subType": id}, "Skilled")
+
+# What a feat lets the player choose, as asks() has it: Skilled's three skills.
+static func feat_asks(ch: Dictionary, name: String, rec: Dictionary) -> Array:
+	if _year(ch) != "2024" or name.strip_edges().to_lower() != "skilled":
+		return []
+	var had: Array = (U.ag(ch, "modifiers") + U.ag(rec, "mods")).filter(func(m): return m.type == "proficiency").map(func(m): return m.subType)
+	var from := Rules.SKILLS.filter(func(s): return not s[0] in had).map(func(s): return {"id": s[0], "name": s[2], "text": ""})
+	return [{"key": "feat_skills", "title": "Skilled, your skills", "n": mini(3, from.size()), "from": from,
+		"pick": _pick_skills(from.map(func(e): return e.id), 3, [], GOOD_SKILLS, had), "cn": ""}].filter(func(a): return int(a.n) > 0)
 
 # What the sheet calls the species: "Wood Elf", "Chthonic Tiefling", "Hill Dwarf".
 static func species_name(c: Dictionary) -> String:
@@ -822,7 +846,7 @@ const ORDER_NAME := {"Cleric": "Divine Order", "Druid": "Primal Order"}
 # The keys there are. The second line's follow another's pick: a pact's or a style's spells, the cantrip an
 # invocation is for, a feat.
 const PICKS := ["expertise", "style", "order", "pact", "invocations", "metamagic", "skills",
-	"tome", "tome_rituals", "warrior", "for_agonizing", "for_spear", "for_repelling", "lessons", "lesson_skills"]
+	"tome", "tome_rituals", "warrior", "for_agonizing", "for_spear", "for_repelling", "lessons", "lesson_skills", "feat_skills"]
 
 # What classes[ci]'s level `to` lets the player choose: [{key, title, n, from: [{id, name, text}], pick: the
 # app's own}]. ch: before that level's numbers are on (the class may be at level 0, core/multiclass.gd
@@ -1224,16 +1248,16 @@ static func choice_of(ch: Dictionary, p: Dictionary, step: Dictionary) -> Dictio
 		else:
 			var ab: Dictionary = Rules.compute(ch).abilities
 			out["up"] = {}
-			for a in up:  # 20 at most, an Epic Boon's 30
-				var n := mini(int(up[a]), (30 if p.asi == "boon" else 20) - int(ab[a].score))
+			for a in up:  # 20 at most, by an Epic Boon 30
+				var n := mini(int(up[a]), LevelUp.feat_cap(ch, feat) - int(ab[a].score))
 				if n > 0:
 					out.up[Rules.FULL[a]] = n
 		if feat != "":
 			out["why"] = feat
 			out["feat"] = {"name": feat, "text": ""}
-			for f in LevelUp.data(_year(ch)).get("feats", []):
-				if str(f.name).to_lower() == feat.to_lower():
-					out.feat = {"name": str(f.name), "text": str(f.text)}
+			var f := feat_of(_year(ch), feat)
+			if f.size():
+				out.feat = {"name": feat if str(f.name) == "Magic Initiate" else str(f.name), "text": str(f.text)}
 	return out
 
 # +2 where this class needs it most: its best ability up to 20, then the next (odd scores: +1 and +1).

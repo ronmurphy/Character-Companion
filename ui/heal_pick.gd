@@ -33,6 +33,11 @@ var _quit_back := true
 # the spell reaches are greyed, still there to tick (the user, 2026-12-09: "the greyed out list for
 # those past your range is a good idea"); "Someone not on the map" is only the roll, told to the DM.
 var _harm := false
+# Mass Heal's 700 points, "divided as you choose" (Duet, 2026-12-23: it healed nobody): shared evenly
+# among those ticked; − and + on a row set its own share, the rest go round the others. Each goes back
+# with its `share`.
+var _pool := 0
+var _own := {}  # a ticked target's own share, by its place in _targets
 
 # The phone's Back is "not now" (Cancel), not closing the app; a map under it stays.
 func _enter_tree() -> void:
@@ -61,15 +66,18 @@ static func reach_of(sp: Dictionary) -> int:
 # How many it heals at once: "up to six creatures" (Mass Cure Wounds, Mass Healing Word, Prayer of
 # Healing), else one.
 static func most_of(sp: Dictionary) -> int:
+	if HealTo.pool_of(sp) > 0:
+		return 99  # Mass Heal: "any number of creatures", its points divided (_pool)
 	var m := RegEx.create_from_string("(?i)up to (two|three|four|five|six|\\d+) (?:creatures|willing creatures)").search(str(sp.get("description", "")))
 	if m == null:
 		return 1
 	var w := m.get_string(1).to_lower()
 	return {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}.get(w, maxi(1, int(w)))
 
-static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, reach_ft: int, most := 1, harm := false) -> Dictionary:
+static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, reach_ft: int, most := 1, harm := false, pool := 0) -> Dictionary:
 	var p = load("res://ui/heal_pick.gd").new()
 	p._harm = harm
+	p._pool = pool
 	p.setup(tree, theme, ch, what, reach_ft, most)
 	tree.root.add_child(p)
 	var r: Dictionary = await p.done
@@ -97,7 +105,7 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 	K.on_tap(dim, _finish.bind({"cancel": true}))
 	# Its top drags it; kept where the attack's picker is kept (ui/kit.gd drag_keep, "pick").
 	var head := K.VB(4, [K.grip(t), K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
-		K.L("Who takes it? Tick each one" if _harm else ("Who is it for?" if _most == 1 else "Who is it for? (up to %d)" % _most), t.fh, 18, t.text)])
+		K.L("Who takes it? Tick each one" if _harm else (("%d points: who are they for?" % _pool) if _pool > 0 else ("Who is it for?" if _most == 1 else "Who is it for? (up to %d)" % _most)), t.fh, 18, t.text)])
 	head.name = "Grip"
 	var v := K.VB(6, [head])
 	# No map on this screen (a phone held upright): the still picture of the table's map, as the attack's.
@@ -125,13 +133,15 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 	if _harm:
 		foot = ("Greyed: farther than %d ft from you. " % reach_ft if reach_ft < 9999 else "") + "One roll for all of them; each rolls its own save on the DM's device."
 	v.add_child(K.L(foot, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if _pool > 0:
+		v.add_child(K.L("Shared evenly; − and + give one more or less. Nobody goes over their maximum, and points left over are lost.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if _most > 1:
 		_btn_label = K.L("", t.fb, 15, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER)
 		_btn = K.P({"fill": t.accent, "radius": 10}, _btn_label, [12, 8, 12, 8])
 		_btn.mouse_filter = Control.MOUSE_FILTER_STOP
 		K.on_tap(_btn, func():
 			if _picked.size():
-				_finish({"to": _picked.duplicate()}))
+				_finish({"to": _shared() if _pool > 0 else _picked.duplicate()}))
 		v.add_child(_btn)
 		_update_btn()
 	var card := K.P(t.sheet, v, [16, 12, 16, 10])
@@ -188,8 +198,19 @@ func _row(tg: Dictionary, on := false) -> Control:
 	if kind in ["player", "token"] and ft >= 0:
 		where = ("in reach" if _reach <= 5 else "in range") if near else "%d ft" % ft
 	var hb := K.HB(10, [K.center_v(face), K.expand(K.center_v(mid))])
-	if where != "":
+	if where != "" and not (_pool > 0 and on):  # (its share takes the room, so the name stays whole)
 		hb.add_child(K.center_v(K.L(where, t.fb, 12, t.accent if near else t.text2, HORIZONTAL_ALIGNMENT_RIGHT)))
+	if _pool > 0 and on:
+		var n := int(_split()[_picked.find(tg)])
+		for x in [["−", -10], [str(n), 0], ["+", 10]]:
+			if int(x[1]) == 0:
+				hb.add_child(K.center_v(K.L(str(x[0]), t.fb, 16, t.text)))
+				continue
+			var b := K.P({"fill": Color(t.accent, 0.16), "radius": 8}, K.L(str(x[0]), t.fb, 18, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 4, 12, 4])
+			b.name = "Less" if int(x[1]) < 0 else "More"
+			b.mouse_filter = Control.MOUSE_FILTER_STOP
+			K.on_tap(b, _give.bind(tg, int(x[1])))
+			hb.add_child(K.center_v(b))
 	if _most > 1:
 		hb.add_child(K.center_v(K.L("✓" if on else "○", t.fb, 16, t.accent if on else t.text2)))
 	var p := K.P(_look(near, on), hb, [10, 6, 10, 6])
@@ -212,8 +233,36 @@ func _tap(tg: Dictionary) -> void:
 	var i := _picked.find(tg)
 	if i >= 0:
 		_picked.remove_at(i)
+		_own.erase(_targets.find(tg))
 	elif _picked.size() < _most:
 		_picked.append(tg)
+	_fill()
+	_update_btn()
+
+# What each one ticked gets of the pool, in _picked's order.
+func _split() -> Array:
+	var own := {}
+	for i in _picked.size():
+		var k := _targets.find(_picked[i])
+		if _own.has(k):
+			own[i] = _own[k]
+	return HealTo.shares(_pool, _picked.size(), own)
+
+func _shared() -> Array:
+	var each := _split()
+	return range(_picked.size()).map(func(i): return (_picked[i] as Dictionary).merged({"share": int(each[i])}))
+
+# A tap on − or +: ten points at a time, never more than the others' own shares leave.
+func _give(tg: Dictionary, by: int) -> void:
+	var i := _picked.find(tg)
+	if i < 0:
+		return
+	var k := _targets.find(tg)
+	var others := 0
+	for x in _own:
+		if int(x) != k:
+			others += int(_own[x])
+	_own[k] = clampi(snappedi(int(_split()[i]) + by, 10), 0, _pool - others)
 	_fill()
 	_update_btn()
 

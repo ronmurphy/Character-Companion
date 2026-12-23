@@ -9,7 +9,15 @@ const U := preload("res://core/util.gd")
 # {shape: "sphere" | "cone" | "cube" | "line", size: feet (a sphere's radius, a cone's or line's
 # length, a cube's side), width: a line's width, range: feet from the caster (0: from the caster,
 # as a cone), from_self: the area starts at the caster}, or {} when the spell has no area.
+# Call Lightning's area is its bolt's (both years: "each creature within 5 feet of that point"), not the
+# cloud's 60 feet, which D&D Beyond's data and the words' first radius both give (Duet, 2026-12-23).
+const BY_NAME := {"Call Lightning": {"shape": "sphere", "size": 5}}
+
 static func of_spell(sp: Dictionary) -> Dictionary:
+	if BY_NAME.has(str(sp.get("name", ""))):
+		var own: Dictionary = BY_NAME[str(sp.name)].duplicate()
+		own.merge({"range": _range_feet(sp), "from_self": false})
+		return own
 	var rg = sp.get("range")
 	var desc := str(sp.get("description", ""))
 	var out := {}

@@ -91,8 +91,9 @@ static func aura_of(ch: Dictionary) -> Array:
 # Unconscious (0 HP sets it: core/play.gd _go_down), 2024 Incapacitated or a condition with it. By the
 # conditions alone, so the engine can ask it without computing the hit points.
 static func aura_off(ch: Dictionary) -> bool:
-	var cant: String = load("res://core/play.gd").cant_act(ch)
-	return cant != "" and (Edition.is_2024(ch) or cant == "Unconscious")
+	var P = load("res://core/play.gd")
+	# (Unconscious by name: with Paralyzed or Stunned beside it, cant_act names that one. Duet, 2026-12-23.)
+	return P.cant_act(ch) != "" if Edition.is_2024(ch) else "Unconscious" in P.conditions(ch)
 
 # The toggles this character has (their names), for the Status menu.
 static func toggles(ch: Dictionary) -> Array:

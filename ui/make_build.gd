@@ -565,12 +565,11 @@ func _asi_part(i: int, r: Dictionary, step: Dictionary) -> Array:
 			known = f
 	var other: bool = _feat_open or (feat != "" and known.is_empty())
 	var chips := []
-	if r.asi == "asi":
-		chips.append(q._chip("Ability scores", feat == "" and not other, func():
-			step.erase("feat")
-			step.erase("up")
-			_feat_open = false
-			_level_win(i), 13.5))
+	chips.append(q._chip("Ability scores", feat == "" and not other, func():
+		step.erase("feat")
+		step.erase("up")
+		_feat_open = false
+		_level_win(i), 13.5))
 	for f in feats:
 		chips.append(q._chip(str(f.name), feat == str(f.name), func():
 			step["feat"] = str(f.name)
@@ -583,7 +582,10 @@ func _asi_part(i: int, r: Dictionary, step: Dictionary) -> Array:
 			step.erase("up")
 		_feat_open = true
 		_level_win(i), 13.5))
-	var out := [q._cap("EPIC BOON" if r.asi == "boon" else "ABILITY SCORES GO UP, OR A FEAT"), q._flow(chips, 7)]
+	var out := [q._cap("AN EPIC BOON, OR ANOTHER FEAT" if r.asi == "boon" else "ABILITY SCORES GO UP, OR A FEAT"), q._flow(chips, 7)]
+	var missed := LevelUp.feats_missed(before, r.asi, i + 1)
+	if missed.size():
+		out.append(q._dim("Not yet: %s." % ", ".join(missed)))
 	var limit := 2
 	var from: Array = Maker.ABILS
 	if other:
@@ -602,9 +604,6 @@ func _asi_part(i: int, r: Dictionary, step: Dictionary) -> Array:
 		if limit and known.asi.get("from") is Array:
 			from = Maker.ABILS.filter(func(a): return Rules.FULL[a] in known.asi.from)
 		out.append(q._dim(FillIn.plain_text(known.text)))
-	elif r.asi == "boon":
-		limit = 0
-		out.append(q._dim("Not picked yet: the app raises the scores a %s uses most." % r["class"]))
 	else:
 		out.append(q._dim("Tap a score: +2 to one, or +1 to two." + ("" if step.has("up") else " Until you do, the app raises what a %s uses most." % r["class"])))
 	if limit > 0:
@@ -614,7 +613,7 @@ func _asi_part(i: int, r: Dictionary, step: Dictionary) -> Array:
 		for a in from:
 			var add := int(U.num(up.get(a, 0)))
 			row.append(q._chip("%s %d%s" % [a.to_upper(), int(ab[a].score), " → %d" % (int(ab[a].score) + add) if add else ""], add > 0, func():
-				_bump(step, a, int(ab[a].score), limit, 30 if r.asi == "boon" else 20)
+				_bump(step, a, int(ab[a].score), limit, LevelUp.feat_cap(before, str(step.get("feat", ""))))
 				_level_win(i), 13.5))
 		out.append(q._flow(row, 7))
 	return out

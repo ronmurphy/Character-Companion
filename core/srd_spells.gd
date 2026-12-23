@@ -323,6 +323,60 @@ const AGAIN_COST := {"Call Lightning": "action", "Heat Metal": "bonus", "Vampiri
 static func again_cost(ch: Dictionary, name: String) -> String:
 	return str(AGAIN_COST.get(name, "")) if damage_when(ch, name) == "again" else ""
 
+# Spells a higher slot frees from concentration, and how long they last then: [[from slot, how long], …]
+# (Duet's night list, 2026-12-23; Major Image found beside it). SRD 5.1 and 5.2.
+const NO_CONC := {
+	"Bestow Curse": {"2014": [[5, "8 hours"], [7, "24 hours"], [9, "until it's dispelled"]], "2024": [[5, "8 hours"], [7, "24 hours"], [9, "until it's dispelled"]]},
+	"Major Image": {"2014": [[6, "until it's dispelled"]], "2024": [[4, "until it's dispelled"]]}}
+
+# How long a spell cast with a slot of level lv lasts without concentration, "" when it needs it as always.
+static func no_conc(ch: Dictionary, name: String, lv: int) -> String:
+	var out := ""
+	for x in NO_CONC.get(name, {}).get(Edition.of(ch), []):
+		if lv >= int(x[0]):
+			out = str(x[1])
+	return out
+
+# Prismatic Spray's rays by their d8 (both years; Duet, 2026-12-23): a damage type, or a condition on a
+# failed save with what follows it. An 8 is two rays (ui/sheet.gd _prismatic).
+const RAYS := {1: ["Red", "fire"], 2: ["Orange", "acid"], 3: ["Yellow", "lightning"], 4: ["Green", "poison"], 5: ["Blue", "cold"],
+	6: ["Indigo", "", "Restrained", "Indigo: a CON save at the end of each of its turns; three made end it, three failed turn it to stone."],
+	7: ["Violet", "", "Blinded", "Violet: a WIS save at the start of the caster's next turn; made, it can see again; failed, it's gone to another plane."]}
+
+# Prismatic Wall's layers that deal damage: which one, asked as it's rolled (ui/sheet.gd roll_later).
+const LAYERS := {"Prismatic Wall": ["fire", "acid", "lightning", "poison", "cold"]}
+
+# A spell that waits and grows: Delayed Blast Fireball, +1d6 at the end of each of the caster's turns (both
+# years), going off when the spell ends (Duet, 2026-12-23). state.grown {turn's key: true}: the turns
+# that ended in a fight while it waited, so the DM's Undo of a Next takes one off again.
+const GROWS := {"Delayed Blast Fireball": 6}
+
+static func grow_turn(ch: Dictionary, key: String, over: bool) -> bool:
+	var g = _st(ch).get("grown")
+	var spell := str(_st(ch).get("concentration")) if _st(ch).get("concentration") != null else ""
+	if over and GROWS.has(spell):
+		if not (g is Dictionary):
+			g = {}
+			ch.state["grown"] = g
+		if not g.has(key):
+			g[key] = true
+			return true
+	elif not over and g is Dictionary and g.has(key):
+		g.erase(key)
+		return true
+	return false
+
+static func grown(ch: Dictionary) -> int:
+	var g = _st(ch).get("grown")
+	return mini(10, g.size()) if g is Dictionary else 0  # a minute at most
+
+# "12d6" and two turns waited: "14d6".
+static func grown_dice(name: String, dice: String, turns: int) -> String:
+	var m := RegEx.create_from_string("^(\\d+)d(\\d+)").search(dice)
+	if m == null or not GROWS.has(name) or m.get_string(2) != str(GROWS[name]):
+		return dice
+	return "%dd%s" % [int(m.get_string(1)) + turns, m.get_string(2)] + dice.substr(m.get_end())
+
 # A spell's second damage part, of another type, rolled with the first and sent beside it (Ice Storm's
 # 4d6 cold with its bludgeoning, Flame Strike's radiant, Meteor Swarm's bludgeoning; Duet's SRD gaps,
 # 2026-12-20, #7: only the first was rolled): {dice, type, scaling, steps}, or {} for one part. The
@@ -367,13 +421,27 @@ static func refill(ch: Dictionary) -> int:
 # The spells filled from the free rules follow the edition in force (Edition.of: a DM's table may
 # set it while the device is there, core/table_net.gd _sync_edition): refilled when they don't.
 # True when it changed something.
+# Also when the app's own data for one of them was put right since (Duet, 2026-12-23: a character made
+# before kept the old Dissonant Whispers, with no dice for a higher slot): only that spell filled again.
 static func follow(ch: Dictionary) -> bool:
 	var rules := Edition.of(ch)
+	var old := false
 	for sp in (ch.get("spells") if ch.get("spells") is Array else []):
-		if sp is Dictionary and str(sp.get("srd", "")) in ["5.1", "5.2"] and str(find(str(sp.get("name", "")), rules).get("srd", sp.srd)) != str(sp.srd):
+		if not (sp is Dictionary) or not (str(sp.get("srd", "")) in ["5.1", "5.2"]):
+			continue
+		var e := find(str(sp.get("name", "")), rules)
+		if str(e.get("srd", sp.srd)) != str(sp.srd):
 			refill(ch)
 			return true
-	return false
+		if e.is_empty():
+			continue
+		if not str(sp.get("description", "")).ends_with(str(e.description)) or ["damage", "healing"].any(func(k): return sp.get(k) == null and e.get(k) != null):
+			sp.erase("description")
+			sp.erase("damageWhen")
+			old = true
+	if old:
+		fill(ch)
+	return old
 
 static func needs(sp: Dictionary) -> bool:
 	var d := str(sp.get("description", "") if sp.get("description") != null else "")

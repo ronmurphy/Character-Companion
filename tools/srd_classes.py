@@ -7,13 +7,16 @@ CC-BY-4.0; the project MIT). Only the SRD: its one subclass per class, its feats
     curl -sfL -o /tmp/srd/$y-$f.json https://raw.githubusercontent.com/5e-bits/5e-database/main/src/$y/en/5e-SRD-$f.json; done; done
   python3 -I app/tools/srd_classes.py /tmp/srd app/data/srd_classes.json
   python3 -I app/tools/srd_classes.py --tidy app/data/srd_classes.json    only tidies the file's texts again
+  python3 -I app/tools/srd_classes.py --needs /tmp/srd app/data/srd_classes.json    only what each feat needs, in place
 Shape: {"2014"|"2024": {"classes": {"Warlock": {"die": 8, "caster": "full"|"half"|"pact"|"",
   "levels": [null, {prof, features: [{name, text}], slots: [9], cantrips, known|prepared,
   extra: {label: value}}, ...], "subclasses": {"Fiend": {"3": [{name, text}]}}}},
-  "feats": [{name, type, text, asi: {from: [abilities] | "any", max: 20|30} | null, min_level}]}}"""
+  "feats": [{name, type, text, asi: {from: [abilities] | "any", max: 20|30} | null, min_level,
+    prereq: "STR or DEX 13", needs: {scores: {strength: 13, dexterity: 13} (one of them), feature:
+    "Fighting Style"}, again: true (it may be taken more than once)}]}}  (the last two only when there are any)"""
 import json, re, sys
 
-SRC, OUT = sys.argv[1], sys.argv[2]
+SRC, OUT = sys.argv[-2], sys.argv[-1]
 
 def tidy(x):
     """The texts as the app shows them: no ** marks (it has no bold there), and the words the PDF's
@@ -31,6 +34,37 @@ def tidy(x):
 def write(data):
     with open(OUT, "w") as fh:
         json.dump(data, fh, ensure_ascii=False, separators=(",", ":"))
+
+FULL = {"STR": "strength", "DEX": "dexterity", "CON": "constitution", "INT": "intelligence", "WIS": "wisdom", "CHA": "charisma"}
+
+def needs_of(f):
+    """What a feat asks for beside its level: 2014 a list of scores, 2024 {minimum_level, feature_named} with
+    scores to choose from beside it (Duet's night list, 2026-12-23: 2024's were read as nothing)."""
+    pre = f.get("prerequisites")
+    asked = pre if isinstance(pre, list) else (((f.get("prerequisite_options") or {}).get("from") or {}).get("options") or [])
+    scores = [(p["ability_score"]["name"], int(p["minimum_score"])) for p in asked if p.get("ability_score")]
+    feature = pre.get("feature_named", "") if isinstance(pre, dict) else ""
+    out = {"prereq": ""}
+    if scores:
+        out["prereq"] = "%s %d" % (" or ".join(n for n, _ in scores), scores[0][1])
+        out["needs"] = {"scores": {FULL[n]: v for n, v in scores}}
+    if feature:
+        out["prereq"] = ", ".join(x for x in (out["prereq"], "the %s feature" % feature) if x)
+        out.setdefault("needs", {})["feature"] = feature
+    if f.get("repeatable"):
+        out["again"] = True
+    return out
+
+if len(sys.argv) > 3 and sys.argv[1] == "--needs":
+    was = json.load(open(OUT))
+    for y in was:
+        src = {f["name"]: f for f in json.load(open(f"{SRC}/{y}-Feats.json"))}
+        for f in was[y]["feats"]:
+            for k in ("needs", "again"):
+                f.pop(k, None)
+            f.update(needs_of(src[f["name"]]))
+    write(was)
+    sys.exit()
 
 if SRC == "--tidy":
     write(tidy(json.load(open(OUT))))
@@ -162,15 +196,8 @@ def build(y):
         t = str(f.get("description") or "\n\n".join(f.get("desc", []))).strip()
         pre = f.get("prerequisites")
         lvl = pre.get("minimum_level", 0) if isinstance(pre, dict) else 0
-        prereq = ""
-        if isinstance(pre, list) and pre:
-            bits = []
-            for p in pre:
-                if p.get("ability_score"):
-                    bits.append("%s %d" % (p["ability_score"].get("name", ""), int(p.get("minimum_score", 0))))
-            prereq = ", ".join(bits)
         feat_list.append({"name": f["name"], "type": f.get("type", "general"), "text": t, "asi": feat_asi(t),
-                          "min_level": int(lvl or 0), "prereq": prereq})
+                          "min_level": int(lvl or 0), **needs_of(f)})
     return {"classes": out, "feats": feat_list}
 
 data = tidy({"2014": build("2014"), "2024": build("2024")})

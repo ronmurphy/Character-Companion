@@ -364,6 +364,15 @@ reaches every save, the DM's calls and death saves too. New effects: data first.
 spell's, picked after the first (`sheet.gd _aim_more`, `TargetPick.ask_more`). "steed" is Find Steed (`core/steed.gd`): its token
 is a summon with `steed: true` (a creature: monsters can attack it, `_is_monster` is false for any
 token with `of`), ridden through a "mount" record in `state.itemsOn`, followed by `_steed_tick`.
+**When a spell's damage comes** is `damageWhen` in `data/srd_spells.json`, from `DAMAGE_WHEN` in
+`tools/srd_spells.py`: none at the cast, "again" (then and on later turns), "later" (nothing sent at
+the cast; Damage waits on the concentration line, or on the status row by `SrdSpells.start_later`, and
+`sheet.gd roll_later` rolls it), "special" (a rare case, never sent). Look a spell up by name
+(`SrdSpells.damage_when`): D&D Beyond's copies have no such field. After changing FIXES or DAMAGE_WHEN
+run `tools/srd_spells.py fix data/srd_spells.json`. Characters made before a data fix are filled again
+by `SrdSpells.follow`. By name in `core/srd_spells.gd`: `NO_CONC` (a slot that frees a spell from
+concentration), `GROWS` (Delayed Blast Fireball), `RAYS` (Prismatic Spray, `sheet.gd _prismatic`: each
+creature's own damage goes in `_send_area`'s `how.each`), `LAYERS` (Prismatic Wall).
 
 **On the device**
 
@@ -1018,6 +1027,7 @@ everyone else). Another agent compares the app with the SRD every night, so stay
 |---|---|
 | 12 classes, levels 1 to 20, one subclass each, both years; feats (1 for 2014, 17 for 2024) | `data/srd_classes.json`. `levels[0]` is null, so a level is its own index |
 | Going up a level: hit points, slots, features, a feat | `core/level_up.gd` (`plan`, `apply`, `undo`) |
+| The feats a level offers | `core/level_up.gd` `feats` (every one they qualify for, boons first at 19), `feats_missed` (the "Not yet" line), `lacks` (a feat's `needs`), `feat_cap` (30 only by a boon). `core/maker.gd` `level_feat` makes an origin feat or a fighting style work, `feat_asks` is Skilled's three skills. Needs and repeats come from `tools/srd_classes.py --needs` |
 | A second class at a level-up: the 13s, what it trains you in, what isn't gained twice | `core/multiclass.gd` |
 | A build: the plan kept on the character (`ch.build`), its check (allowed, weak, from a book), what's left of it | `core/build_plan.gd`, its page `ui/make_build.gd`; the level-up follows it, `ui/level_up.gd` `_by_plan` |
 | Reading a build from a page: Tabletop Builds' own list (read from its menu, none shipped), what of a page the wizard gets, its answer | `core/build_page.gd`; the fetching and the wizard's own chat with no tools and no character, `core/page_reader.gd`. Real pages: `tests/build_page_live.gd` |

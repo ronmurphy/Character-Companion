@@ -128,7 +128,7 @@ static func _up(x, most: int) -> Dictionary:
 # A pick as the data names it: "defense" → "Defense", "Animal Handling" → "animal-handling".
 static func _pick(y: String, cn: String, key: String, said: String) -> String:
 	said = said.strip_edges().substr(0, 60)
-	if key in ["expertise", "skills"]:
+	if key in ["expertise", "skills", "feat_skills"]:
 		return U.slug(said) if Rules.SKILLS.any(func(s): return s[0] == U.slug(said)) else ""
 	if key in ["tome", "tome_rituals", "warrior"] or key.begins_with("for_"):
 		return str(SrdSpells.find(said, y).get("name", said))
@@ -349,6 +349,7 @@ static func walk(b: Dictionary, cache := [], upto := 20, who := {}) -> Array:
 						row.asks.append({"key": k[0], "title": k[2], "n": 1, "from": p.gains[k[1]].map(func(x): return {"id": x, "name": U.title(x), "text": ""}), "pick": [p.gains[k[0]]]})
 				gained.mods.append({"type": "proficiency", "subType": str(step.get("skill", p.gains.skill))})
 			row.asks += Maker.asks(now, ci if ci >= 0 else ch.classes.size(), int(p.to), str(step.sub), gained)
+			row.asks += Maker.feat_asks(now, str(step.get("feat", "")), gained)
 			Maker.level(ch, step, false)
 		row.hp = int(Rules.compute(ch).hitPoints.max)
 		row.open = row.asks.filter(func(a): return picked(step, a).size() < int(a.n)).map(func(a): return a.key)
@@ -550,7 +551,7 @@ static func from_book(b: Dictionary) -> Array:
 		if LevelUp.srd_sub(LevelUp.data(y).classes[cn], str(b.subs[cn])) == "":
 			add.call(str(b.subs[cn]))
 	for s in b.levels:
-		if str(s.get("feat", "")) != "" and not LevelUp.data(y).get("feats", []).any(func(f): return str(f.name).to_lower() == str(s.feat).to_lower()):
+		if str(s.get("feat", "")) != "" and Maker.feat_of(y, str(s.feat)).is_empty():
 			add.call(str(s.feat))
 		for k in [["style", Maker.styles_for(y, s["class"])], ["pact", Maker.data(y).get("pacts", {})], ["invocations", Maker.data(y).get("invocations", {})], ["metamagic", Maker.data(y).get("metamagic", {})]]:
 			for x in U.ag(U.dg(s, "picks"), k[0]):

@@ -21,16 +21,24 @@ static func spell_expr(ch: Dictionary, sp: Dictionary, slot_lv := -1, abilities 
 	if dice == "":
 		var m := RegEx.create_from_string("(?i)regains?\\s+(?:a number of\\s+)?hit points equal to (\\d+d\\d+)").search(txt)
 		if m == null:
-			m = RegEx.create_from_string("(?i)regains?\\s+(\\d+) hit points").search(txt)
-		if m == null:
+			m = RegEx.create_from_string("(?i)(?:regains?|restoring)\\s+(\\d+) hit points").search(txt)
+		if m != null:
+			dice = m.get_string(1)
+		elif pool_of(sp) > 0:
+			dice = str(pool_of(sp))
+		else:
 			return ""
-		dice = m.get_string(1)
 	var lv := int(U.num(sp.get("level")))
 	var b := RegEx.create_from_string("^(\\d+)d(\\d+)").search(dice)
 	if slot_lv > lv and lv > 0 and b != null:
 		var up := RegEx.create_from_string("(?i)increases? by (\\d+)d(\\d+) for each (?:spell )?(?:slot )?level above").search(txt)
 		if up != null and up.get_string(2) == b.get_string(2):
 			dice = "%dd%s" % [int(b.get_string(1)) + (slot_lv - lv) * int(up.get_string(1)), b.get_string(2)] + dice.substr(b.get_end())
+	elif slot_lv > lv and lv > 0 and dice.is_valid_int():
+		# A plain number: Heal's 70, "increases by 10 for each slot level above 6th" (Duet, 2026-12-23).
+		var more := RegEx.create_from_string("(?i)healing increases by (\\d+) for each (?:spell )?(?:slot )?level above").search(txt)
+		if more != null:
+			dice = str(int(dice) + (slot_lv - lv) * int(more.get_string(1)))
 	if RegEx.create_from_string("(?i)(?:\\+|plus) your spellcasting ability modifier").search(txt) != null and not dice.contains("+") and not dice.contains("-"):
 		var c: Dictionary = sp.get("computed", {}) if sp.get("computed") is Dictionary else {}
 		var ab := str(c.get("ability", sp.get("ability", ""))) if c.get("ability", sp.get("ability")) != null else ""
@@ -38,6 +46,23 @@ static func spell_expr(ch: Dictionary, sp: Dictionary, slot_lv := -1, abilities 
 		if abl.get(ab) is Dictionary and int(abl[ab].get("mod", 0)) != 0:
 			dice += U.signed(int(abl[ab].mod))
 	return dice
+
+# Hit points the caster divides among those healed (Mass Heal, both years: "up to 700 hit points, divided
+# as you choose among any number of creatures"); 0: each gets the whole roll.
+static func pool_of(sp: Dictionary) -> int:
+	var m := RegEx.create_from_string("(?i)restore up to (\\d+) hit points, divided").search(_plain(sp.get("description", "")))
+	return int(m.get_string(1)) if m != null else 0
+
+# A pool divided: what each of n gets, `own` (index: points) set by the player, the rest shared evenly.
+static func shares(pool: int, n: int, own := {}) -> Array:
+	var left := pool
+	for k in own:
+		left -= int(own[k])
+	var free := range(n).filter(func(i): return not own.has(i))
+	var out := []
+	for i in n:
+		out.append(int(own[i]) if own.has(i) else maxi(0, left) / maxi(1, free.size()))
+	return out
 
 static func _plain(html) -> String:
 	var t := str(html if html != null else "")

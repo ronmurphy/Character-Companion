@@ -4975,6 +4975,7 @@ func _buzz_turn() -> void:
 	_dm_turn_told()
 	_rage_turns()
 	_leth_turns()
+	_grow_turns()
 	var me := my_entry()
 	if not in_fight() or is_dm() or me.is_empty() or int(fight.get("round", 0)) <= 0 or _turn_key() == _buzzed:
 		return
@@ -5035,6 +5036,31 @@ func _rage_turns() -> void:
 # first turn of theirs that began after it ends. ItemPlay.my_turn: the turn under way, for one that
 # begins in it.
 var _leth_key := ""
+
+# Delayed Blast Fireball grows as each of the caster's turns ends (core/srd_spells.gd grow_turn).
+var _grow_key := ""
+var _grow_at := 0  # that turn's place in the fight: round, then the order
+
+func _grow_turns() -> void:
+	if not (ch is Dictionary) or ch.is_empty() or is_dm_profile(ch):
+		return
+	var mine := _turn_key() if is_my_turn() else ""
+	if mine == _grow_key:
+		return
+	if _grow_key != "" and in_fight() and str(fight.get("id", "")) != _grow_key.get_slice("/", 0):
+		return  # another fight runs now: yours waits, your turn with it
+	var Sp = load("res://core/srd_spells.gd")
+	var at: int = int(fight.get("round", 0)) * 1000 + load("res://core/fight.gd").index_of(fight, str(fight.get("cur", ""))) if in_fight() else 0
+	# (Back to an earlier turn, the DM's Undo of a Next: this one hasn't ended.)
+	var changed: bool = _grow_key != "" and in_fight() and at > _grow_at and Sp.grow_turn(ch, _grow_key, true)
+	_grow_key = mine
+	_grow_at = at
+	if mine != "" and Sp.grow_turn(ch, mine, false):
+		changed = true  # the DM's Undo of a Next: the same turn again
+	if changed:
+		_saved()
+		if is_inside_tree():
+			_tell_sheets(0)
 
 func _leth_turns() -> void:
 	if not (ch is Dictionary) or ch.is_empty() or is_dm_profile(ch):

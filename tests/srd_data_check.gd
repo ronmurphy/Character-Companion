@@ -100,28 +100,32 @@ func _init() -> void:
 		["2014", "spike growth"], ["2024", "spike growth"], ["2014", "spirit guardians"],
 		["2024", "spirit guardians"], ["2014", "symbol"], ["2024", "symbol"],
 		["2014", "web"], ["2024", "web"], ["2014", "weird"],
+		# Duet's night list, 2026-12-23 (cast in tests/srd_duet_1223_check.gd).
+		["2014", "blade barrier"], ["2014", "forbiddance"], ["2024", "forbiddance"], ["2024", "conjure woodland beings"],
+		["2014", "prismatic wall"], ["2024", "prismatic wall"], ["2014", "geas"], ["2024", "geas"], ["2014", "dream"], ["2024", "dream"],
+		["2014", "control water"], ["2024", "control water"], ["2014", "delayed blast fireball"], ["2024", "delayed blast fireball"],
+		["2024", "glyph of warding"], ["2024", "ensnaring strike"], ["2024", "phantasmal force"], ["2014", "earthquake"], ["2024", "earthquake"],
 	]
 	var bad_later := []
 	for pair in later_spells:
 		var sp := _sp(d, pair[0], pair[1])
 		if sp.get("damageWhen") != "later" or not (sp.get("damage") is Dictionary):
 			bad_later.append("%s/%s: when=%s dmg=%s" % [pair[0], pair[1], sp.get("damageWhen"), sp.get("damage") != null])
-	check("24 later-damage spells have damageWhen == later and keep damage", bad_later.is_empty(), bad_later)
+	check("43 later-damage spells have damageWhen == later and keep damage", bad_later.is_empty(), bad_later)
 
 	var special_spells := [
 		["2014", "bestow curse"], ["2024", "bestow curse"],
 		["2014", "dimension door"], ["2024", "dimension door"],
 		["2024", "heroes' feast"],
 		["2014", "meld into stone"], ["2024", "meld into stone"],
-		["2024", "prismatic spray"],
-		["2014", "teleport"],
+		["2014", "teleport"], ["2014", "wish"], ["2024", "wish"], ["2014", "contact other plane"], ["2024", "contact other plane"],
 	]
 	var bad_special := []
 	for pair in special_spells:
 		var sp := _sp(d, pair[0], pair[1])
 		if sp.get("damageWhen") != "special" or not (sp.get("damage") is Dictionary):
 			bad_special.append("%s/%s: when=%s dmg=%s" % [pair[0], pair[1], sp.get("damageWhen"), sp.get("damage") != null])
-	check("9 special-damage spells have damageWhen == special and keep damage", bad_special.is_empty(), bad_special)
+	check("12 special-damage spells have damageWhen == special and keep damage", bad_special.is_empty(), bad_special)
 
 	# 2024 spells that now deal damage on cast must NOT be tagged damageWhen "later" (2024 Moonbeam's is
 	# "again": at the cast, and again while it lasts; Duet's SRD gaps, 2026-12-20, #5).

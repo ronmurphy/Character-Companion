@@ -1856,6 +1856,9 @@ static func concentration(ch: Dictionary) -> String:
 # level: the slot it was cast with (0: not known), for how long it lasts (spell_rounds).
 static func concentrate(ch: Dictionary, spell: String, fight_id := "", level := 0) -> String:
 	var was := concentration(ch)
+	_goes_off(ch, was)
+	load("res://core/srd_spells.gd").end_later(ch, spell)  # (one that went off, cast or taken up again)
+	_state(ch).erase("grown")
 	_state(ch).erase("concDue")
 	_state(ch)["concentration"] = spell
 	_state(ch)["concFight"] = fight_id
@@ -1891,8 +1894,18 @@ static func conc_due_change(ch: Dictionary, was: int, now: int) -> void:
 		hits.remove_at(i)
 	conc_due_set(ch, hits)
 
+# Delayed Blast Fireball goes off when its concentration ends, however it ends: its Damage waits on the
+# status row, with the turns it grew (core/srd_spells.gd GROWS), until it's rolled or let go.
+static func _goes_off(ch: Dictionary, was: String) -> void:
+	var SrdSpells = load("res://core/srd_spells.gd")
+	if SrdSpells.GROWS.has(was):
+		SrdSpells.start_later(ch, was)
+		_state(ch).later[was]["grown"] = SrdSpells.grown(ch)
+
 static func end_concentration(ch: Dictionary) -> String:
 	var was := concentration(ch)
+	_goes_off(ch, was)
+	_state(ch).erase("grown")
 	_state(ch).erase("concDue")
 	_state(ch)["concentration"] = ""
 	_state(ch).erase("concFight")
@@ -1936,10 +1949,13 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 		undo["conc"] = conc
 		undo["concFight"] = str(st.get("concFight", ""))
 		undo["concLevel"] = int(st.get("concLevel", 0))
+		if st.get("grown") is Dictionary:
+			undo["grown"] = (st.grown as Dictionary).duplicate()
 		if st.get("mark") is Dictionary and str(st.mark.get("spell", "")) == conc:
 			undo["mark"] = (st.mark as Dictionary).duplicate()
 			st.erase("mark")
 		end_concentration(ch)
+		load("res://core/srd_spells.gd").end_later(ch, conc)  # the fight is over: nothing left to go off at
 		ended.append(conc)
 	elif conc != "" and mark_gone and st.get("mark") is Dictionary and str(st.mark.get("spell", "")) == conc:
 		undo["mark"] = (st.mark as Dictionary).duplicate()
@@ -1995,6 +2011,8 @@ static func undo_end_of_fight(ch: Dictionary, undo: Dictionary) -> void:
 	if str(undo.get("conc", "")) != "" and concentration(ch) == "":
 		st["concentration"] = str(undo.conc)
 		st["concFight"] = str(undo.get("concFight", ""))
+		if undo.get("grown") is Dictionary:
+			st["grown"] = (undo.grown as Dictionary).duplicate()
 		if int(undo.get("concLevel", 0)) > 0:
 			st["concLevel"] = int(undo.concLevel)
 		if undo.get("mark") is Dictionary and not (st.get("mark") is Dictionary):

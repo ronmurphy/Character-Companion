@@ -6,6 +6,7 @@ and srd-2024 (System Reference Document 5.2), by Wizards of the Coast LLC, CC-BY
   python3 -I app/tools/srd_spells.py fetch /tmp/srd          # raw-srd-2014.json, raw-srd-2024.json
   python3 -I app/tools/srd_spells.py build /tmp/srd app/data/srd_spells.json
   python3 -I app/tools/srd_spells.py classes app/data/srd_spells.json   # only the class lists, in place
+  python3 -I app/tools/srd_spells.py fix app/data/srd_spells.json       # only FIXES and DAMAGE_WHEN again, in place
 Each spell: name, level, school, castingTime, range {origin, feet, aoeType, aoeValue}, components,
 duration, concentration, ritual, attack ("ranged"/"melee"/null), save ("dex"…/null), damage
 {dice, type, scaling ("slot-level"/"character-level"/null), steps [{level, dice}], slots {"5": dice}
@@ -270,7 +271,8 @@ FIXES = {
     ("2014", "detect thoughts"): {"save": "wis"},        # SRD 5.1: "the target must make a Wisdom saving throw"
     ("2014", "glyph of warding"): {                      # SRD 5.1: Explosive Runes "must make a Dexterity saving throw"
         "save": "dex",                                   # … "the damage of an explosive runes glyph increases by 1d8 for each slot level above 3rd"
-        "damage": {"dice": "5d8", "type": "acid", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d8"}]},
+        "damage": {"dice": "5d8", "type": "acid", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d8"}], "choose": ["acid", "cold", "fire", "lightning", "thunder"]},
+        "inApp": ["choose"],                             # "acid, cold, fire, lightning, or thunder damage … (your choice when you create the glyph)"
     },
     ("2014", "ray of enfeeblement"): {"save": "con"},    # SRD 5.1: "can make a Constitution saving throw" at turn end
     ("2024", "conjure animals"): {"save": "dex"},        # SRD 5.2: Str save is caster advantage; targets save Dexterity
@@ -312,14 +314,45 @@ FIXES = {
     ("2024", "ice knife"): {                             # SRD 5.2: "The Cold damage increases by 1d6": the explosion's, not the 1d10 Piercing
         "damage": {"dice": "1d10", "type": "piercing", "scaling": None, "steps": []},
     },
-    ("2014", "wall of fire"): {                          # SRD 5.1: "the damage increases by 1d8 for each slot level above 4th" (a review, 2026-12-22)
-        "damage": {"dice": "5d8", "type": "fire", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d8"}]},
-    },
     ("2014", "wall of ice"): {                           # SRD 5.1: "the damage the wall deals when it appears increases by 2d6 … for each slot level above 6th"
         "damage": {"dice": "10d6", "type": "cold", "scaling": "slot-level", "steps": [{"level": 1, "dice": "2d6"}]},
     },
     ("2014", "wall of thorns"): {                        # SRD 5.1: "both types of damage increase by 1d8 for each slot level above 6th"
         "damage": {"dice": "7d8", "type": "piercing", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d8"}]},
+    },
+    # Duet's night list, 2026-12-23. The bolt, not the cloud (60 ft): "Each creature within 5 feet of that point".
+    ("2014", "call lightning"): {"aoeType": "Sphere", "aoeValue": 5},
+    ("2024", "call lightning"): {"aoeType": "Sphere", "aoeValue": 5},
+    ("2014", "heal"): {"healing": "70"},                 # SRD 5.1: "causing it to regain 70 hit points" (+10 a slot level: core/heal_to.gd reads the words)
+    ("2024", "heal"): {"healing": "70"},                 # SRD 5.2: "restoring 70 Hit Points"
+    ("2014", "mass heal"): {"healing": "700"},           # SRD 5.1: "up to 700 hit points, divided as you choose" (core/heal_to.gd pool_of)
+    ("2024", "mass heal"): {"healing": "700"},           # SRD 5.2: the same
+    ("2024", "dissonant whispers"): {                    # SRD 5.2: "The damage increases by 1d6 for each spell slot level above 1."
+        "damage": {"dice": "3d6", "type": "psychic", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d6"}]},
+        "higher": "The damage increases by 1d6 for each spell slot level above 1.",
+    },
+    ("2024", "glyph of warding"): {                      # SRD 5.2: "5d8 Acid, Cold, Fire, Lightning, or Thunder damage (your choice when you create the glyph)"; "increases by 1d8 for each spell slot level above 3"
+        "damage": {"dice": "5d8", "type": "acid", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d8"}], "choose": ["acid", "cold", "fire", "lightning", "thunder"]},
+        "inApp": ["choose"],
+    },
+    ("2014", "forbiddance"): {                           # SRD 5.1: "5d10 radiant or necrotic damage (your choice when you cast this spell)"
+        "damage": {"dice": "5d10", "type": "necrotic", "scaling": None, "steps": [], "choose": ["radiant", "necrotic"]}, "inApp": ["choose"],
+    },
+    ("2024", "forbiddance"): {                           # SRD 5.2: "5d10 Radiant or Necrotic damage (your choice when you cast this spell)"
+        "damage": {"dice": "5d10", "type": "necrotic", "scaling": None, "steps": [], "choose": ["radiant", "necrotic"]}, "inApp": ["choose"],
+    },
+    ("2024", "prismatic spray"): {                       # SRD 5.2: rays 1 to 5 deal "12d6" of their own type (Open5e's 1d8 is the die that picks the ray): core/srd_spells.gd RAYS
+        "damage": {"dice": "12d6", "type": "fire", "scaling": None, "steps": []},
+    },
+    ("2024", "prismatic wall"): {                        # SRD 5.2: the first layer, red: "12d6 Fire damage" (Open5e listed lightning, the third's)
+        "damage": {"dice": "12d6", "type": "fire", "scaling": None, "steps": []},
+    },
+    ("2014", "wall of fire"): {                          # SRD 5.1's own words (Open5e's last lines were garbled and one was there twice)
+        "damage": {"dice": "5d8", "type": "fire", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d8"}]},  # "the damage increases by 1d8 for each slot level above 4th"
+        "description": "<p>You create a wall of fire on a solid surface within range. You can make the wall up to 60 feet long, 20 feet high, and 1 foot thick, or a ringed wall up to 20 feet in diameter, 20 feet high, and 1 foot thick. The wall is opaque and lasts for the duration.</p>"
+                       "<p>When the wall appears, each creature within its area must make a Dexterity saving throw. On a failed save, a creature takes 5d8 fire damage, or half as much damage on a successful save.</p>"
+                       "<p>One side of the wall, selected by you when you cast this spell, deals 5d8 fire damage to each creature that ends its turn within 10 feet of that side or inside the wall. A creature takes the same damage when it enters the wall for the first time on a turn or ends its turn there. The other side of the wall deals no damage.</p>"
+                       "<p><strong>At Higher Levels.</strong> When you cast this spell using a spell slot of 5th level or higher, the damage increases by 1d8 for each slot level above 4th.</p>",
     },
     ("2014", "reverse gravity"): {"aoeValue": 50},       # SRD 5.1: "a 50-foot-radius, 100-foot high cylinder"
     # A save the spell doesn't have (Duet's SRD check, 2026-12-17).
@@ -362,6 +395,7 @@ DAMAGE_WHEN = {
     ("2024", "dragon's breath"): "later",    # SRD 5.2: 3d6 rolled later by the touched creature as a Magic action
     ("2014", "faithful hound"): "later",     # SRD 5.1: 4d8 when the hound bites a creature within 5 ft on your turns
     ("2024", "faithful hound"): "later",     # SRD 5.2: 4d8 when the hound bites on a Dex save at the start of your turns
+    ("2014", "fire shield"): "later",        # SRD 5.1: 2d8 to a creature that hits you with a melee attack from within 5 ft
     ("2024", "fire shield"): "later",        # SRD 5.2: 2d8 retaliation when hit by a melee attack within 5 ft
     ("2014", "flaming sphere"): "later",     # SRD 5.1: 2d6 when a creature ends its turn within 5 ft or is rammed
     ("2024", "flaming sphere"): "later",     # SRD 5.2: 2d6 when a creature ends its turn within 5 ft or is rammed
@@ -386,9 +420,36 @@ DAMAGE_WHEN = {
     ("2024", "heroes' feast"): "special",    # SRD 5.2: 2d10 in Open5e is the max-HP gain, not cast damage
     ("2014", "meld into stone"): "special",  # SRD 5.1: 6d6 bludgeoning only if the stone is partially destroyed/expelled
     ("2024", "meld into stone"): "special",  # SRD 5.2: 6d6 force only if the stone is partially destroyed/expelled
-    ("2024", "prismatic spray"): "special",  # SRD 5.2: 1d8 in Open5e is the ray-colour die (each ray deals 12d6 of its own type)
     ("2014", "teleport"): "special",         # SRD 5.1: 3d10 force only on a teleport mishap
     ("2014", "branding smite"): "later",     # SRD 5.1: cast first; the 2d6 comes with the next weapon hit
+    # Duet's night list, 2026-12-23: sent to the DM at the cast, though nothing takes it yet.
+    ("2014", "blade barrier"): "later",      # SRD 5.1: 6d10 "when a creature enters the wall's area for the first time on a turn or starts its turn there"
+    ("2014", "forbiddance"): "later",        # SRD 5.1: 5d10 when a chosen creature "enters the spell's area for the first time on a turn or starts its turn there"
+    ("2024", "forbiddance"): "later",        # SRD 5.2: the same, or "ends its turn there"
+    ("2024", "conjure woodland beings"): "later",  # SRD 5.2: 5d8 whenever the emanation enters a creature's space, it enters the emanation or ends its turn there
+    ("2014", "prismatic wall"): "later",     # SRD 5.1: each layer's damage as a creature reaches into or passes through the wall
+    ("2024", "prismatic wall"): "later",     # SRD 5.2: the same
+    ("2014", "geas"): "later",               # SRD 5.1: 5d10 "each time it acts in a manner directly counter to your instructions"
+    ("2024", "geas"): "later",               # SRD 5.2: 5d10 "if it acts in a manner directly counter to your command"
+    ("2014", "dream"): "later",              # SRD 5.1: 3d6 "when the target wakes up"
+    ("2024", "dream"): "later",              # SRD 5.2: 3d6 "when it wakes up"
+    ("2014", "control water"): "later",      # SRD 5.1: 2d8 only in the Whirlpool, as a creature enters it or starts its turn there
+    ("2024", "control water"): "later",      # SRD 5.2: the same
+    ("2014", "delayed blast fireball"): "later",  # SRD 5.1: "When the spell ends … the bead blossoms"; +1d6 at the end of each of your turns (core/srd_spells.gd GROWS)
+    ("2024", "delayed blast fireball"): "later",  # SRD 5.2: the same
+    ("2024", "glyph of warding"): "later",   # SRD 5.2: 5d8 when the Explosive Rune is triggered
+    ("2024", "ensnaring strike"): "later",   # SRD 5.2: "While Restrained, the target takes 1d6 Piercing damage at the start of each of its turns"
+    ("2024", "phantasmal force"): "later",   # SRD 5.2: "On each of your turns, such a phantasm can deal 2d8 Psychic damage"
+    ("2014", "earthquake"): "later",         # SRD 5.1: 5d6 only to a creature near a structure that collapses (the cast knocks prone: data/in_app.json)
+    ("2024", "earthquake"): "later",         # SRD 5.2: 12d6, the same
+    ("2014", "wish"): "special",             # SRD 5.1: 1d10 a level to the caster, for spells cast after the stress of a wish
+    ("2024", "wish"): "special",             # SRD 5.2: the same
+    ("2014", "contact other plane"): "special",  # SRD 5.1: 6d6 to the caster, on their own failed save
+    ("2024", "contact other plane"): "special",  # SRD 5.2: the same
+    ("2024", "blade barrier"): "again",      # SRD 5.2: "also makes that save if it enters the wall's space or ends its turn there"
+    ("2024", "black tentacles"): "again",    # SRD 5.2: "also makes that save if it enters the area or ends it turn there"
+    ("2014", "incendiary cloud"): "again",   # SRD 5.1: "must also make this saving throw when it enters the spell's area for the first time on a turn or ends its turn there"
+    ("2024", "incendiary cloud"): "again",   # SRD 5.2: the same, and when the cloud moves into its space
     # At the cast, and again on later turns while it lasts (Duet's SRD gaps, 2026-12-20, #5: a second
     # cast and slot was the only way).
     ("2014", "call lightning"): "again",     # SRD 5.1: "On each of your turns until the spell ends, you can use your action to call down lightning in this way again"
@@ -417,11 +478,18 @@ def apply_fixes(rules, key, sp):
                 sp["damage"]["type"] = v
             elif k in ("aoeType", "aoeValue"):
                 sp["range"][k] = v
+            elif k == "higher":  # the higher slots' line, when Open5e has none
+                line = "<p><strong>%s</strong> %s</p>" % ("At Higher Levels." if rules == "2014" else "Using a Higher-Level Spell Slot.", html.escape(v, quote=False))
+                if not sp["description"].endswith(line):
+                    sp["description"] += line
             else:
                 sp[k] = v
     when = DAMAGE_WHEN.get((rules, key))
     if when:
         sp["damageWhen"] = when
+    else:
+        sp.pop("damageWhen", None)
+    sp["description"] = re.sub(r"\bo f\b", "of", sp["description"])  # the PDF's lines broke "of" in two (Hold Monster)
     return sp
 
 
@@ -472,6 +540,18 @@ def add_classes(data, lists):
         print(rules, "spells on no class list:", [k for k, sp in data[rules].items() if not sp["classes"]])
 
 
+def fix_only(out_path):
+    """FIXES and DAMAGE_WHEN on the file as it is, without fetching the spells again."""
+    data = json.load(open(out_path))
+    for rules, key in list(FIXES) + list(DAMAGE_WHEN):
+        if key not in data[rules]:
+            sys.exit("no such spell: %s %s" % (rules, key))
+    for rules in ("2014", "2024"):
+        for key, sp in data[rules].items():
+            apply_fixes(rules, key, sp)
+    json.dump(data, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
 def classes_only(out_path):
     data = json.load(open(out_path))
     add_classes(data, class_lists())
@@ -500,6 +580,8 @@ if __name__ == "__main__":
         fetch(sys.argv[2])
     elif sys.argv[1:2] == ["build"]:
         build(sys.argv[2], sys.argv[3])
+    elif sys.argv[1:2] == ["fix"]:
+        fix_only(sys.argv[2])
     elif sys.argv[1:2] == ["classes"]:
         classes_only(sys.argv[2])
     else:

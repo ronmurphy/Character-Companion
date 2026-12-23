@@ -337,22 +337,81 @@ static func slots_text(s: Dictionary) -> String:
 
 # ---------- feats ----------
 
-# The feats the free rules offer at this level-up: 2014 Grappler; 2024 the general ones (at level 19,
-# the Epic Boons). [{name, text, asi, prereq}]
+# The feats this character can take now, the free rules' and their book's: at level 4 (an Ability Score
+# Improvement) and at 19 (an Epic Boon) alike "another feat of your choice for which you qualify" (SRD
+# 5.2; Duet, 2026-12-23: only the general ones, only the boons), 2014 Grappler. The boons first at 19,
+# then general, origin, fighting styles. [{name, type, text, asi, prereq}], Magic Initiate once a list.
 static func feats(ch: Dictionary, kind: String, to_total: int) -> Array:
-	var out := []
+	return _feats(ch, kind, to_total).filter(func(f): return lacks(ch, f) == "")
+
+# The ones of their level they don't qualify for, by a score or a feature: ["Grappler (STR or DEX 13)"].
+static func feats_missed(ch: Dictionary, kind: String, to_total: int) -> Array:
+	return _feats(ch, kind, to_total).filter(func(f): return lacks(ch, f) != "").map(func(f): return "%s (%s)" % [f.name, lacks(ch, f)])
+
+const FEAT_ORDER := ["general", "origin", "fighting-style", "epic-boon"]
+
+static func _feats(ch: Dictionary, kind: String, to_total: int) -> Array:
+	var groups := {}
 	for f in data(year(ch)).get("feats", []):
-		var tp := str(f.get("type", ""))
-		if kind == "boon" and tp != "epic-boon":
+		var tp := str(f.get("type", "general")) if year(ch) == "2024" else "general"
+		if int(f.get("min_level", 0)) > to_total or str(f.name) == "Ability Score Improvement":  # (the + buttons are that one)
 			continue
-		if kind == "asi" and tp != "general":
-			continue
-		if int(f.get("min_level", 0)) > to_total:
-			continue
-		if str(f.name) == "Ability Score Improvement":
-			continue  # the + buttons are that one
-		out.append(f)
+		if not groups.has(tp):
+			groups[tp] = []
+		for n in feat_names(str(f.name)):
+			if has_feat(ch, n) and not (f.get("again", false) and n == f.name):
+				continue  # once only; Magic Initiate again with another list
+			var e: Dictionary = f.duplicate()
+			e["name"] = n
+			groups[tp].append(e)
+	var out := []
+	for tp in (["epic-boon"] if kind == "boon" else []) + FEAT_ORDER + groups.keys():
+		out += groups.get(tp, [])
+		groups.erase(tp)
 	return out
+
+# What a feat goes by here: Magic Initiate is picked with its list (SRD 5.2).
+static func feat_names(n: String) -> Array:
+	return {"Magic Initiate": ["Magic Initiate (Cleric)", "Magic Initiate (Druid)", "Magic Initiate (Wizard)"], "Two Weapon Fighting": ["Two-Weapon Fighting"]}.get(n, [n])
+
+static func has_feat(ch: Dictionary, n: String) -> bool:
+	var plain := func(x) -> String: return str(x).to_lower().replace("-", " ").strip_edges()
+	return U.ag(ch, "features").any(func(f): return f is Dictionary and plain.call(f.get("name", "")) == plain.call(n))
+
+# What a feat asks for that the character hasn't got, "" when they qualify. A book's own words for it
+# can't be checked here: the window shows them.
+static func lacks(ch: Dictionary, f: Dictionary) -> String:
+	var needs := U.dg(f, "needs")
+	var scores := U.dg(needs, "scores")
+	if scores.size():
+		var ab: Dictionary = Rules.compute(ch).abilities
+		if not Rules.ABILS.any(func(a): return scores.has(Rules.FULL[a]) and int(ab[a].score) >= int(scores[Rules.FULL[a]])):
+			return str(f.get("prereq", ""))
+	var style: bool = str(f.get("type", "")) == "fighting-style" and year(ch) == "2024"
+	var feature := "Fighting Style" if style else str(needs.get("feature", ""))
+	if feature != "" and not _has_class_feature(ch, feature):
+		return "the %s feature" % feature
+	return ""
+
+# "Fighting Style" (2024: a Fighter's first level, a Paladin's and a Ranger's second) or "Spellcasting"
+# (a warlock's is Pact Magic, another feature).
+static func _has_class_feature(ch: Dictionary, what: String) -> bool:
+	if U.ag(ch, "features").any(func(f): return f is Dictionary and (str(f.get("name", "")).begins_with(what) or str(f.get("source", "")) == what)):
+		return true
+	for c in U.ag(ch, "classes"):
+		if what == "Spellcasting" and c.get("spellcasting") is Dictionary and not c.spellcasting.get("pact", false):
+			return true
+		if what == "Fighting Style" and int(U.num(c.get("level"))) >= int({"Fighter": 1, "Paladin": 2, "Ranger": 2}.get(_srd_name(ch, str(c.get("name", ""))), 99)):
+			return true
+	return false
+
+# The most a score may come to by a feat: 30 by an Epic Boon, 20 by any other and by the Ability Score
+# Improvement, at level 19 too (both years; Duet, 2026-12-23).
+static func feat_cap(ch: Dictionary, name: String) -> int:
+	for f in data(year(ch)).get("feats", []):
+		if str(f.name).to_lower() == name.strip_edges().to_lower():
+			return int(U.dg(f, "asi").get("max", 30 if str(f.get("type", "")) == "epic-boon" else 20))
+	return 30 if year(ch) == "2024" and name.strip_edges().to_lower().begins_with("boon of") else 20
 
 # ---------- doing it ----------
 
@@ -395,12 +454,12 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 		if not own.is_empty():
 			rec["sub_book"] = own
 	var feat: Dictionary = choice.get("feat", {}) if choice.get("feat") is Dictionary else {}
-	var known := {}
-	for f in data(year(ch)).get("feats", []):
-		if str(f.name).to_lower() == str(feat.get("name", "")).to_lower():
-			known = f
+	var Mk = load("res://core/maker.gd")
+	var known: Dictionary = Mk.feat_of(year(ch), str(feat.get("name", "")))
 	if known.get("part") is Dictionary:  # one from their book, with what the app runs of it
 		_fill_into(rec, FillIn.placed(known.part, "Feat (level %d)" % int(p.total_to)))
+	elif year(ch) == "2024" and str(known.get("type", "")) in ["origin", "fighting-style"]:
+		Mk.level_feat(ch, rec, known, str(feat.name))
 	elif str(feat.get("name", "")) != "":
 		rec.features.append({"name": str(feat.name), "source": "Feat (level %d)" % int(p.total_to), "kind": "feat", "description": str(feat.get("text", "")), "levelUp": id})
 	for f in p.features:

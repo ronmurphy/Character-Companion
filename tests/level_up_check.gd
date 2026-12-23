@@ -77,7 +77,8 @@ func _initialize() -> void:
 	ok("Fighter 3 → 4: an ASI level, d10, nothing else new", q.asi == "asi" and q.die == 10 and q.features.is_empty(), [q.asi, q.features])
 	ok("its own numbers: Second Wind 3 uses, 4 Weapon Mastery weapons", "Second Wind uses 2 → 3" in q.extra and "Weapon Mastery weapons 3 → 4" in q.extra, q.extra)
 	var fe := LevelUp.feats(f, "asi", 4)
-	ok("2024 feats at 4: Grappler (+1 STR or DEX), not the origin or fighting style ones", fe.size() == 1 and fe[0].name == "Grappler" and fe[0].asi.from == ["strength", "dexterity"], fe.map(func(x): return x.name))
+	ok("2024 feats at 4: Grappler first (+1 STR or DEX), then the origin ones and a fighter's styles (tests/srd_duet_1223_check.gd)", fe[0].name == "Grappler" and fe[0].asi.from == ["strength", "dexterity"]
+		and fe.map(func(x): return x.type).all(func(x): return x in ["general", "origin", "fighting-style"]) and fe.size() == 11, fe.map(func(x): return x.name))
 	var str0 := int(Rules.compute(f).abilities.str.score)
 	LevelUp.apply(f, 0, {"die": 6, "how": "avg", "up": {"strength": 2}})
 	ok("ASI +2 STR: 16 → 18, labelled", int(Rules.compute(f).abilities.str.score) == str0 + 2
@@ -116,7 +117,8 @@ func _initialize() -> void:
 	w2.classes[0].level = 3
 	w2.spellSlots.pact = {"level": 2, "max": 2, "used": 0}
 	var p4 := LevelUp.plan(w2, 0)
-	ok("2014 Warlock 3 → 4: ASI; the feat offered is Grappler", p4.asi == "asi" and LevelUp.feats(w2, "asi", 4).map(func(x): return x.name) == ["Grappler"])
+	w2.abilities.str.base = 13
+	ok("2014 Warlock 3 → 4: ASI; the feat offered with STR 13 is Grappler", p4.asi == "asi" and LevelUp.feats(w2, "asi", 4).map(func(x): return x.name) == ["Grappler"])
 	LevelUp.apply(w2, 0, {"die": 5, "how": "avg", "feat": {"name": "Grappler", "text": "x"}})
 	ok("the feat is on the Features list", w2.features.any(func(x): return x.name == "Grappler" and x.kind == "feat"))
 	# --- multiclass slots: Wizard 3 / Cleric 1 (2014) → caster level 5 with Wizard 4

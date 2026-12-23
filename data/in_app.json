@@ -406,6 +406,35 @@
 				"text": "Aberrations, celestials, elementals, fey, fiends and undead have disadvantage attacking you, and can't charm, frighten or possess you."
 			}
 		],
+		"Ensnaring Strike": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"cond": [
+						"Restrained"
+					],
+					"note": "Large or larger: advantage on this save. It, or a creature in reach of it, can take an action for a Strength (Athletics) check against your spell save DC to end the spell."
+				}
+			}
+		],
+		"Geas": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Charmed"
+				],
+				"note": "It must understand your command. Acting directly against it: 5d10 psychic, once a day at most (Damage on the status row)."
+			}
+		],
+		"Earthquake": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Prone"
+				],
+				"note": "Each creature on the ground there, now and at the end of each of the caster's turns. One that's concentrating also saves (CON) or loses it. A building that falls: Damage on the concentration line."
+			}
+		],
 		"Hold Person": [
 			{
 				"do": "save_cond",

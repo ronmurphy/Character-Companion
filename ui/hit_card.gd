@@ -1037,6 +1037,8 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		col = t.accent if s.get("cond_on", false) == true else t.text2
 		if s.get("cond_on", false) == true and net != null and not net.in_fight():
 			big += " (no fight: not in a turn order)"
+	elif s.get("cond") is Array and (s.cond as Array).size() and s.get("cond_on", false) == true:
+		big += " · " + " and ".join(s.cond)  # both (Prismatic Spray's two rays)
 	var hp_txt := ""
 	if s.missing:
 		hp_txt = "not on the map now"
@@ -1137,6 +1139,8 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 else ("Undone" if undo else ("Miss" if s.kind == "roll" else ("Saved" if not o.on else "No damage")))
 	if s.get("cond") is Array and (s.cond as Array).size() and dmg <= 0 and s.get("cond_on", false) == true:
 		big = " and ".join(s.cond)  # Hold Person in a joined card: Paralyzed
+	elif s.get("cond") is Array and (s.cond as Array).size() and s.get("cond_on", false) == true:
+		big += " · " + " and ".join(s.cond)
 	var bits := []
 	if say_what and str(s.what) != "":
 		bits.append(str(s.what))

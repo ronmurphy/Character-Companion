@@ -42,6 +42,10 @@ const GAINS := {
 		"Rogue": {"prof": ["light-armor", "thieves-tools"], "skill": true},
 		"Sorcerer": {}, "Warlock": {"prof": ["light-armor"]}, "Wizard": {}}}
 
+# "One musical instrument of your choice" (both years): the free rules' ten, as D&D Beyond names their
+# proficiencies (Duet, 2026-12-23: only the bard's starting three were offered).
+const INSTRUMENTS := ["lute", "flute", "drum", "bagpipes", "dulcimer", "horn", "lyre", "pan-flute", "shawm", "viol"]
+
 # ---------- may they? ----------
 
 # "WIS 13", "STR or DEX 13", "DEX 13 and WIS 13".
@@ -110,7 +114,7 @@ static func gains(ch: Dictionary, cname: String) -> Dictionary:
 				out.skill = s
 				break
 	if g.get("tool", false):
-		out.tools = cl.tools.filter(func(x): return not had.has(x))
+		out.tools = (INSTRUMENTS if cname == "Bard" else cl.tools).filter(func(x): return not had.has(x))
 		out.tool = str(out.tools[0]) if out.tools.size() else ""
 	return out
 

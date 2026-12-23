@@ -474,10 +474,11 @@ func _open_plan() -> void:
 
 # core/maker.gd asks, for a character made here or a class taken here. D&D Beyond's come with a Refresh.
 func _asks(p: Dictionary) -> Array:
-	if not (ch.get("made") is Dictionary or p.joins or U.ag(ch, "classes")[int(st.ci)].get("joined", false)):
-		return []
 	var gained := {"mods": [{"type": "proficiency", "subType": str(st.skill)}] if p.joins and str(st.skill) != "" else [], "picks": st.picks}
-	return Maker.asks(_who(), _ci(), int(p.to), "" if str(st.sub) in ["", "other"] else str(st.sub), gained)
+	var of_feat := Maker.feat_asks(_who(), str(st.pick) if str(p.asi) != "" else "", gained)  # Skilled's three skills
+	if not (ch.get("made") is Dictionary or p.joins or U.ag(ch, "classes")[int(st.ci)].get("joined", false)):
+		return of_feat
+	return of_feat + Maker.asks(_who(), _ci(), int(p.to), "" if str(st.sub) in ["", "other"] else str(st.sub), gained)
 
 # One of them: the app's pick lit until the player taps another (as many as the rules give; the oldest lets
 # go), and the words of what's lit, or of the last one tapped.
@@ -614,23 +615,31 @@ func _set_hp(how: String, die: int, text: String) -> void:
 	_fill_level()
 
 # An Ability Score Improvement (2014), a feat (2024; the Ability Score Improvement is one), or an
-# Epic Boon (2024, level 19). The free rules' feats offered; another one by its name.
+# Epic Boon or any other feat (2024, level 19). The feats they qualify for offered (core/level_up.gd
+# feats), and what the others ask for in a line; another one by its name.
 func _asi_part(p: Dictionary) -> void:
 	var y := LevelUp.year(ch)
 	var kind := str(p.asi)
 	var feats := LevelUp.feats(ch, kind, int(p.total_to))
 	v.add_child(K.gap(2))
-	v.add_child(_head("EPIC BOON" if kind == "boon" else ("A FEAT" if y == "2024" else "ABILITY SCORE IMPROVEMENT")))
+	v.add_child(_head("AN EPIC BOON, OR ANOTHER FEAT" if kind == "boon" else ("A FEAT" if y == "2024" else "ABILITY SCORE IMPROVEMENT")))
 	if str(st.pick) == "":
 		st.pick = "asi" if kind == "asi" else (str(feats[0].name) if feats.size() else "other")
+	var chip := func(f: Dictionary) -> Control: return s._toggle(str(f.name), st.pick == str(f.name), t.accent, _pick.bind(str(f.name)))
+	if kind == "boon":
+		v.add_child(s._chip_flow(feats.filter(func(x): return str(x.get("type", "")) == "epic-boon").map(chip)))
+		v.add_child(_small("Or another feat you qualify for:"))
 	var chips := []
-	if kind == "asi":
-		chips.append(s._toggle("Ability Score Improvement" if y == "2024" else "+2, or +1 and +1", st.pick == "asi", t.accent, _pick.bind("asi")))
+	chips.append(s._toggle("Ability Score Improvement" if y == "2024" else "+2, or +1 and +1", st.pick == "asi", t.accent, _pick.bind("asi")))
 	for f in feats:
-		chips.append(s._toggle(str(f.name), st.pick == str(f.name), t.accent, _pick.bind(str(f.name))))
-	chips.append(s._toggle("Another %s…" % ("boon" if kind == "boon" else "feat"), st.pick == "other", t.accent, _pick.bind("other")))
+		if kind != "boon" or str(f.get("type", "")) != "epic-boon":
+			chips.append(chip.call(f))
+	chips.append(s._toggle("Another feat…", st.pick == "other", t.accent, _pick.bind("other")))
 	v.add_child(s._chip_flow(chips))
-	var cap := 30 if kind == "boon" else 20
+	var missed := LevelUp.feats_missed(ch, kind, int(p.total_to))
+	if missed.size():
+		v.add_child(_small("Not yet: %s." % ", ".join(missed)))
+	var cap := 20 if st.pick == "asi" else LevelUp.feat_cap(ch, str(st.other) if st.pick == "other" else str(st.pick))
 	var limit := 2
 	var from = "any"
 	if st.pick == "asi":
@@ -643,6 +652,9 @@ func _asi_part(p: Dictionary) -> void:
 		K.field(le, t, 15, 8)
 		le.text_changed.connect(func(x: String):
 			st.other = x
+			for k in st.up.keys():  # a boon's 21 isn't another feat's
+				if int(Rules.compute(ch).abilities[Rules.ABILS[Rules.ABILS.find(str(k).substr(0, 3))]].score) + int(st.up[k]) > LevelUp.feat_cap(ch, x):
+					st.up.erase(k)
 			_dim_go(p))
 		v.add_child(le)
 		v.add_child(_from_book("feats", {"name": str(st.other)}, func(e: Dictionary):
@@ -664,7 +676,6 @@ func _asi_part(p: Dictionary) -> void:
 		limit = 1 if f.get("asi") is Dictionary else 0
 		if f.get("asi") is Dictionary:
 			from = f.asi.get("from", "any")
-			cap = int(f.asi.get("max", cap))
 			v.add_child(_small("And +1 to %s (%d at most):" % ["one score" if str(from) == "any" else " or ".join((from as Array).map(func(a): return str(a).capitalize())), cap]))
 	if limit > 0:
 		var comp := Rules.compute(ch)
@@ -676,9 +687,9 @@ func _asi_part(p: Dictionary) -> void:
 			var score := int(comp.abilities[a].score)
 			var inc := int(st.up.get(full, 0))
 			var label := "%s %d" % [Rules.SHORT[a], score] + ((" → %d" % (score + inc)) if inc > 0 else "")
-			var chip: Control = s._toggle(label, inc > 0, t.accent, _bump.bind(full, score, cap, limit, p))
-			chip.name = "Up_" + a
-			chips2.append(chip)
+			var up: Control = s._toggle(label, inc > 0, t.accent, _bump.bind(full, score, cap, limit, p))
+			up.name = "Up_" + a
+			chips2.append(up)
 		v.add_child(s._chip_flow(chips2))
 
 func _feat(p: Dictionary, name: String) -> Dictionary:
@@ -694,6 +705,8 @@ func _pick(what: String) -> void:
 
 # A tap on a score: one more (up to the limit and the cap), or back to none.
 func _bump(full: String, score: int, cap: int, limit: int, _p: Dictionary) -> void:
+	if st.pick == "other":
+		cap = LevelUp.feat_cap(ch, str(st.other))  # typed since the scores were shown
 	var inc := int(st.up.get(full, 0))
 	var used := 0
 	for k in st.up:
