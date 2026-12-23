@@ -498,8 +498,8 @@ Don't roll a d20 for a player anywhere else.
 
 **The monsters' initiative**: each 2024 creature has its own bonus in the SRD ("init" in the data, read
 from the PDF by `tools/srd_monsters.py`; 106 of them aren't its Dexterity). Both years: one roll for a
-kind of monster. The house rule `mon_init` has two more ways: "all" (one d20 for every enemy and the
-average of their bonuses; the user's own table) and "each" (Gabe's). Those that share a roll have the
+kind of monster. The house rule `mon_init` has two more ways: "all" (one d20 for every enemy, each
+with its own bonus; the user's own table) and "each" (Gabe's). Those that share a roll have the
 same `pack` on their entry (`Fight.mates`), so the DM can set it for all of them. An NPC rolls their own.
 
 **House rules** (`core/house.gd` the words, `ui/house_rules.gd` the window, `core/table_net.gd` the
@@ -512,6 +512,8 @@ srd rules always"):
   So `house_rule` needs no second question, and an older phone at the table follows it too.
 - The rules edition and who works out cover aren't house rules: they change with the switch off too.
 - Each DM has their own (`house_of` in the host's table.cfg, by the DM's device): `make_dm` brings them back.
+- Carried weight (`weight`) reaches the sheets through `Edition.weigh`, set like the edition's lock
+  (`_sync_edition`); "own" is each sheet's setting, from D&D Beyond. The variant rule isn't the table's.
 - What a rule allows on a sheet (Max at a level-up) counts only while that player is at the table.
 
 **A player's attack** (`rail_attack`, `ui/sheet.gd`):

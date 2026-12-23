@@ -269,7 +269,7 @@ func _surprise_chip() -> Control:
 	return c
 
 # The house rule for the enemies' initiative, right where they're rolled (the user, 2026-12-22: "a slide
-# toggle in the 'roll initiative'"): by kind (the free rules), all together (the user's way) or each its
+# toggle in the 'roll initiative'"): by kind (the free rules), one d20 for all (the user's way) or each its
 # own (Gabe's). It's the same rule as in the House rules window, so it's kept. Only with two enemies or
 # more ticked, and house rules on.
 func _enemies() -> int:
@@ -283,9 +283,9 @@ func _init_chip() -> Control:
 		return null
 	var cur: String = net.house_rule("mon_init")
 	var c := K.P({"fill": Color(0, 0, 0, 0), "radius": 10, "border": t.text2, "bw": 1.5},
-		K.L("Enemies roll: %s" % {"group": "by kind", "all": "all together", "each": "each its own"}[cur], t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER), [14, 6, 14, 6])
+		K.L("Enemies roll: %s" % {"group": "by kind", "all": "one d20 for all", "each": "each its own"}[cur], t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER), [14, 6, 14, 6])
 	c.name = "EnemyInitChip"
-	c.tooltip_text = "The enemies' initiative: one roll for each kind (the rules), one for all of them, or each its own"
+	c.tooltip_text = "The enemies' initiative: one roll for each kind (the rules), one d20 for all of them with their own bonuses, or each its own"
 	K.on_tap(c, func():
 		net.set_house("mon_init", {"group": "all", "all": "each", "each": "group"}[cur])
 		_build_bar())

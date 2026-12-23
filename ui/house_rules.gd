@@ -16,7 +16,7 @@ var _list: VBoxContainer
 var _scroll: ScrollContainer
 var _card: Control
 var _shown := ""  # what's drawn, so an echo from the host doesn't redraw it
-var _hint := false  # a dimmed rule tapped: say why it doesn't move
+var _hint := ""  # a dimmed rule tapped: why it doesn't move, said under it
 
 static func open(tree: SceneTree, theme: Dictionary, table) -> Control:
 	var old := tree.root.get_node_or_null("HouseRules")
@@ -99,7 +99,7 @@ func _fill() -> void:
 		var on: bool = House.way(r, cur).size() > 0
 		var flip := func():
 			if not use:
-				_hint = true
+				_hint = k
 				_fill()
 			else:
 				net.set_house(k, net.HOUSE_SRD[k] if on else str(r.ways[0][0]))
@@ -110,12 +110,11 @@ func _fill() -> void:
 		if not use:
 			row.modulate.a = 0.5
 		_list.add_child(row)
-	if _hint and not use:
-		var h := K.L("Switch on Use house rules first.", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
-		h.name = "HouseHint"
-		_list.add_child(h)
-		_list.move_child(h, 2)
-	_hint = false
+		if _hint == k and not use:
+			var h := K.L("Switch on Use house rules first (at the top).", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+			h.name = "HouseHint"
+			_list.add_child(h)
+	_hint = ""
 	_list.add_child(K.L("THE APP HELPS", t.fb, 11, t.accent))
 	var cv: bool = net.house_rule("cover") == "map"
 	_list.add_child(_row("CoverRule", "Cover from the map", "The app looks at the walls and who stands between, adds the +2 or +5, and says why. A tap on the card changes it" if cv else \

@@ -38,7 +38,7 @@ func _initialize() -> void:
 	root.add_child(mv)
 	for i in 20:
 		await process_frame
-	net.house = {"use": "on", "potion": "bonus", "mon_init": "all", "ammo": "off", "max_hp": "on"}
+	net.house = {"use": "on", "potion": "bonus", "mon_init": "all", "ammo": "off", "max_hp": "on", "weight": "off"}
 	match shot:
 		"off":
 			net.set_house("use", "off")

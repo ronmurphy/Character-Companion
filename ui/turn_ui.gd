@@ -1195,7 +1195,7 @@ func _init_btns(e: Dictionary) -> Array:
 		_type_init(e)]]
 	var n: int = Fight.mates(net.fight, str(e.id)).size()
 	if n > 1:
-		out.append(["Set it for %s" % (("all %d enemies" % n) if str(e.get("pack", "")) == Fight.ALL else Fight.mates_name(e, n)), func():
+		out.append([("Set the d20 for all %d enemies" % n) if str(e.get("pack", "")) == Fight.ALL else "Set it for %s" % Fight.mates_name(e, n), func():
 			_close_pop()
 			_type_init(e, n)])
 	return out
@@ -1204,6 +1204,11 @@ func _init_btns(e: Dictionary) -> Array:
 # bonus) is rolled again: the pad asks once more (core/play.gd lucky; the user's ok, 2026-12-22).
 func _type_init(e: Dictionary, n := 1) -> void:
 	var title := "Initiative · %s" % Fight.mates_name(e, n)
+	if n > 1 and str(e.get("pack", "")) == Fight.ALL:
+		var one: Dictionary = await RollPad.ask(get_tree(), t, title, "d20", 0, "One d20 for all of them. Each adds its own bonus.")
+		if one.has("n") or one.get("app", false):
+			net.fight_op({"op": "init", "id": str(e.id), "d": int(one.n) if one.has("n") else randi_range(1, 20), "pack": true})
+		return
 	var r: Dictionary = await RollPad.ask(get_tree(), t, title, "total", 0, "Their d20 plus their bonus, added up." + (" Surprised: the lower of two d20s." if str(e.get("surp", "")) == "2024" else ""))
 	if not r.has("n"):
 		return

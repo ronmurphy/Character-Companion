@@ -11,6 +11,9 @@ const U := preload("res://core/util.gd")
 const EDITIONS := ["2014", "2024"]
 
 static var lock := ""
+# The table's rule on carried weight, for every sheet on this device ("" for each sheet's own setting):
+# "on" by the rules (15 x Strength, coins too), "off" not counted (core/engine.gd carrying).
+static var weigh := ""
 
 static func of(ch: Dictionary) -> String:
 	if lock in EDITIONS:

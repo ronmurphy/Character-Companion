@@ -238,8 +238,8 @@ func _run() -> void:
 	ok("4. undone: as it was", _entry("Wolf").has("surp") and not _entry("Eri").has("surp"))
 	_yes([{"do": "end_fight"}])
 
-	said = _yes([{"do": "house_rule", "rule": "enemies' initiative", "to": "all together"}, {"do": "house_rule", "rule": "bonus potions", "on": false}])
-	ok("4. house rules: one roll for every enemy, potions by the free rules", net.house_rule("mon_init") == "all" and net.house_rule("potion") == "srd", said)
+	said = _yes([{"do": "house_rule", "rule": "enemies' initiative", "to": "one d20 for all"}, {"do": "house_rule", "rule": "carrying weight", "to": "not counted"}, {"do": "house_rule", "rule": "bonus potions", "on": false}])
+	ok("4. house rules: one d20 for every enemy, weight not counted, potions by the free rules", net.house_rule("mon_init") == "all" and net.house_rule("weight") == "off" and net.house_rule("potion") == "srd", said)
 	desk.undo_plan(desk.last_plan)
 	ok("4. undone", net.house_rule("mon_init") == "group" and net.house_rule("potion") == "bonus", net.house)
 	_yes([{"do": "house_rule", "rule": "all", "on": false}])

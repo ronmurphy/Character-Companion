@@ -67,7 +67,7 @@ const STEPS := {
 	"whose_move": ["play", "{who} (with Turns on)"],
 	"point": ["play fight", "{at: [column, row]} (a ring on every screen for a few seconds)"],
 	"give_rewards": ["play", "{} (the XP and loot waiting in Rewards)"],
-	"house_rule": ["prep play fight", "{rule: \"enemies initiative\", to: \"by kind\"|\"all together\"|\"each its own\"} or {rule: \"party first\"|\"bonus potions\"|\"endless ammunition\"|\"max hit points\"|\"cover from the map\"|\"all\", on: true|false} (all: the main switch; off is the free rules)"],
+	"house_rule": ["prep play fight", "{rule: \"enemies initiative\", to: \"by kind\"|\"one d20 for all\"|\"each its own\"}, {rule: \"weight\", to: \"counted\"|\"not counted\"|\"each sheet's own\"} or {rule: \"party first\"|\"bonus potions\"|\"endless ammunition\"|\"max hit points\"|\"cover from the map\"|\"all\", on: true|false} (all: the main switch; off is the free rules)"],
 	"undo": ["prep play fight", "{} (takes back your last plan)"],
 }
 # A small model's other words for a step.
@@ -469,19 +469,22 @@ static func _house_step(x: Dictionary) -> Dictionary:
 	if r.contains("initiative"):
 		var v := "all" if to.contains("all") or to.contains("together") else ("each" if to.contains("each") or to.contains("own") else ("group" if to.contains("kind") or to.contains("rule") or to.contains("group") or not on else ""))
 		if v == "":
-			return {"err": "Enemies' initiative goes \"by kind\", \"all together\" or \"each its own\"."}
-		return {"k": "mon_init", "v": v, "line": {"all": "House rule: one initiative roll for every enemy", "each": "House rule: every enemy rolls its own initiative", "group": "One initiative roll for each kind of enemy (the free rules)"}[v]}
+			return {"err": "Enemies' initiative goes \"by kind\", \"one d20 for all\" or \"each its own\"."}
+		return {"k": "mon_init", "v": v, "line": {"all": "House rule: one d20 for every enemy, each with its own bonus", "each": "House rule: every enemy rolls its own initiative", "group": "One initiative roll for each kind of enemy (the free rules)"}[v]}
 	if r.contains("potion"):
 		return {"k": "potion", "v": "bonus" if on else "srd", "line": "House rule: potions as a bonus action" if on else "Potions by the free rules"}
 	if r.contains("ammunition") or r.contains("ammo") or r.contains("arrow"):
 		return {"k": "ammo", "v": "off" if on else "on", "line": "House rule: endless ammunition" if on else "Count ammunition (the free rules)"}
+	if r.contains("weight") or r.contains("carry") or r.contains("encumb"):
+		var w := "own" if to.contains("own") or to.contains("sheet") else ("off" if to.contains("not") or (to != "" and not on) or (to == "" and not on) else "on")
+		return {"k": "weight", "v": w, "line": {"own": "Carrying weight by each sheet's own setting", "off": "House rule: carrying weight isn't counted", "on": "Count carrying weight (the free rules)"}[w]}
 	if r.contains("hit point") or r.contains("max") or r.contains("hp"):
 		return {"k": "max_hp", "v": "on" if on else "off", "line": "House rule: max hit points at level-up" if on else "Level-up hit points rolled or average (the free rules)"}
 	if r.contains("cover"):
 		return {"k": "cover", "v": "map" if on else "off", "line": "Cover worked out from the map" if on else "Cover only when you say"}
 	if r in ["all", "use", "house rules", "every", "everything", "use house rules"]:
 		return {"k": "use", "v": "on" if on else "off", "line": "Use house rules" if on else "House rules off: the game runs by the free rules"}
-	return {"err": "The rules are: enemies initiative, party first, bonus potions, endless ammunition, max hit points, cover from the map, all."}
+	return {"err": "The rules are: enemies initiative, party first, bonus potions, endless ammunition, weight, max hit points, cover from the map, all."}
 
 # One step, read and worded: {do, line, sub?, stays? (Undo can't take it back), toks?…} or {err}.
 static func _check(c: Dictionary, x) -> Dictionary:

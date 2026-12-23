@@ -6,7 +6,7 @@ extends RefCounted
 # k: the rule; srd: the free rules' way; ways: the table's own, [value, its chip, what it does].
 const RULES := [
 	{"k": "mon_init", "name": "Enemies' initiative", "srd": "One roll for each kind of enemy: all the goblins go together",
-		"ways": [["all", "All together", "One roll for every enemy, with the average of their bonuses. A named NPC still rolls their own"],
+		"ways": [["all", "One d20 for all", "One d20 for every enemy, and each kind adds its own bonus. A named NPC still rolls their own"],
 			["each", "Each its own", "Every enemy rolls its own, so they're spread through the turn order"]]},
 	{"k": "init", "name": "The party goes first", "srd": "Everyone rolls for initiative",
 		"ways": [["order", "On", "The players go first, in the party's order. Then the enemies, by their rolls"]]},
@@ -14,6 +14,9 @@ const RULES := [
 		"ways": [["bonus", "On", "The first potion a turn is the bonus action. Another takes the Action"]]},
 	{"k": "ammo", "name": "Endless ammunition", "srd": "Each shot takes one: the enemies' on their cards, the players' from their Gear. Half come back after the fight",
 		"ways": [["off", "On", "Nobody's arrows, bolts or bullets are counted"]]},
+	{"k": "weight", "name": "Carrying weight", "srd": "Everyone carries up to 15 × their Strength in pounds, coins too. Over that, their speed is 5 feet",
+		"ways": [["off", "Not counted", "Nobody's load slows them down"],
+			["own", "Each sheet's own", "By the setting on each player's sheet, as D&D Beyond had it"]]},
 	{"k": "max_hp", "name": "Max hit points at level-up", "srd": "A new level's hit points are rolled, or the average",
 		"ways": [["on", "On", "Players may take the most their hit die can give, instead of a roll or the average"]]},
 ]
@@ -29,7 +32,7 @@ static func does(net, r: Dictionary) -> String:
 	var w := way(r, net.house_rule(str(r.k)))
 	return str(w[2]) if w.size() else str(r.srd)
 
-# The rules this table plays its own way, by name ("Enemies' initiative: all together").
+# The rules this table plays its own way, by name ("Enemies' initiative: one d20 for all").
 static func on_now(net) -> Array:
 	var out := []
 	for r in RULES:

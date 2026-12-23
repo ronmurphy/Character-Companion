@@ -591,12 +591,14 @@ func _heal_fix_in(id: String) -> void:
 # or only the DM's own tap. mon_init: one initiative roll per kind of monster (both years' rule), one for
 # every enemy ("all": "some DMs do all enemies use the same init (i do this)"), or each its own (Gabe).
 # max_hp: Max is offered beside the roll and the average at a level-up (ui/level_up.gd).
+# weight: what you carry, by each sheet's own setting, not counted, or counted by the rules (Edition.weigh;
+# the user, 2026-12-22: "carrying weight, counting ammo is definitely a house rules, on or off thing").
 # use: the House rules window's main switch (ui/house_rules.gd; the user, 2026-12-22: "use house rules is
 # the main slide toggle, if this is off, then the game runs by the srd rules always"). Off sets every
 # rule in HOUSE_SRD to the free rules' way, and house.kept holds the DM's own for when it's on again.
-const HOUSE_DEFAULT := {"use": "on", "potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map", "mon_init": "group", "max_hp": "on"}
-const HOUSE_CHOICES := {"use": ["on", "off"], "potion": ["bonus", "action", "srd"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"], "mon_init": ["group", "all", "each"], "max_hp": ["on", "off"]}
-const HOUSE_SRD := {"potion": "srd", "ammo": "on", "init": "roll", "mon_init": "group", "max_hp": "off"}
+const HOUSE_DEFAULT := {"use": "on", "potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map", "mon_init": "group", "max_hp": "on", "weight": "own"}
+const HOUSE_CHOICES := {"use": ["on", "off"], "potion": ["bonus", "action", "srd"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"], "mon_init": ["group", "all", "each"], "max_hp": ["on", "off"], "weight": ["own", "off", "on"]}
+const HOUSE_SRD := {"potion": "srd", "ammo": "on", "init": "roll", "mon_init": "group", "max_hp": "off", "weight": "on"}
 var house := {}
 
 # The rules saved on this device: each DM's own ("house_of", by their device: the group takes turns, and
@@ -667,6 +669,7 @@ func _house_put(k: String, v: String) -> bool:
 # this device is at the table, every sheet on it plays that edition (core/edition.gd lock). "own",
 # or away from the table: each sheet its own. Said once when it changes, on a player's device.
 func _sync_edition() -> void:
+	_sync_weight()
 	var want := ""
 	if role != "":
 		var r := house_rule("rules")
@@ -683,6 +686,27 @@ func _sync_edition() -> void:
 			say("rules", "This table plays %s rules: your sheet follows them while you're here (potions, Wild Shape, exhaustion, Inspiration)." % want, 7)
 		elif before != now:
 			say("rules", "Each sheet plays its own rules again: yours, %s." % now, 6)
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "rebuild")
+
+# The table's word on carried weight, for every sheet on this device while it's here (core/edition.gd
+# weigh). A player is told when it changes how they walk.
+func _sync_weight() -> void:
+	var want := house_rule("weight") if role != "" else "own"
+	if want == "own":
+		want = ""
+	if want == Edition.weigh:
+		return
+	var mine := not ch.is_empty() and not is_dm_profile(ch)
+	var Rules = load("res://core/engine.gd")
+	var was: String = str(Rules.compute(ch).weight.status) if mine else ""
+	Edition.weigh = want
+	if mine:
+		var now := str(Rules.compute(ch).weight.status)
+		if now != was and now == "over":
+			say("weight", "This table counts weight, and you carry more than you can: your speed is 5 feet (the Gear tab).", 8)
+		elif now != was:
+			say("weight", "What you carry doesn't slow you down at this table." if want != "" else "What you carry counts by your own sheet again.", 6)
 	if is_inside_tree():
 		get_tree().call_group("cc_sheets", "rebuild")
 
@@ -4032,16 +4056,25 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 		"init":
 			if e.is_empty() or not (dm_ok or own):
 				return
-			# pack (the DM's): for all those that share its roll (a kind, or every enemy).
+			# pack (the DM's): for all those that share its roll. A kind: the total. Every enemy: the d20
+			# they share, each with its own bonus.
 			var mates: Array = Fight.mates(fight, id) if dm_ok and op.get("pack", false) == true else [id]
-			for mid in mates:
-				Fight.set_init(fight, mid, int(op.get("total", 0)), int(op.get("d", 0)))
-			var it := {"k": "fight", "text": "%s: initiative %d%s." % [Fight.mates_name(e, mates.size()), int(op.get("total", 0)), " (real dice)" if op.get("real", false) else ""], "at": Time.get_unix_time_from_system()}
-			# The roll log (ui/combat_log.gd): the d20 and the bonus (none when the DM typed the total).
-			if int(op.get("d", 0)) > 0:
-				var b := int(op.get("total", 0)) - int(op.d)
-				it["rolls"] = [load("res://ui/combat_log.gd").roll("initiative", "d20 (%d) %s %d = %d" % [int(op.d), "+" if b >= 0 else "−", absi(b), int(op.get("total", 0))])]
-			log_put(it)
+			var one_d := clampi(int(op.get("d", 0)), 0, 20) if mates.size() > 1 and str(e.get("pack", "")) == Fight.ALL else 0
+			if one_d > 0:
+				for mid in mates:
+					var x: Dictionary = Fight.entry(fight, mid)
+					x.erase("two")  # the DM's own die now (core/fight.gd _init_lower)
+					Fight.set_init(fight, mid, one_d + int(x.get("mod", 0)), one_d)
+				_fight_log("Every enemy: a d20 of %d, each with its own bonus." % one_d)
+			else:
+				for mid in mates:
+					Fight.set_init(fight, mid, int(op.get("total", 0)), int(op.get("d", 0)))
+				var it := {"k": "fight", "text": "%s: initiative %d%s." % [Fight.mates_name(e, mates.size()), int(op.get("total", 0)), " (real dice)" if op.get("real", false) else ""], "at": Time.get_unix_time_from_system()}
+				# The roll log (ui/combat_log.gd): the d20 and the bonus (none when the DM typed the total).
+				if int(op.get("d", 0)) > 0:
+					var b := int(op.get("total", 0)) - int(op.d)
+					it["rolls"] = [load("res://ui/combat_log.gd").roll("initiative", "d20 (%d) %s %d = %d" % [int(op.d), "+" if b >= 0 else "−", absi(b), int(op.get("total", 0))])]
+				log_put(it)
 		"cond":
 			if e.is_empty() or not (dm_ok or own):
 				return
@@ -4283,10 +4316,10 @@ func _monster_inits(list: Array) -> void:
 			var dice := "%d" % int(e.d) if str(e.get("surp", "")) != "2024" or two.size() < 2 else "%d and %d, surprised: the lower" % [int(two[0]), int(two[1])]
 			var said := "d20 (%s) %s %d = %d" % [dice, "+" if b >= 0 else "−", absi(b), int(e.init)]
 			var pack := str(e.get("pack", ""))
-			var kind := "%s/%s/%s" % [pack, str(two), said]
+			var kind := "%s/%s/%s/%s" % [pack, str(e.get("art", "")), str(two), said]
 			if pack != "" and same.has(kind):
 				same[kind].n += 1
-				rolls[same[kind].i] = CL.roll("%s × %d" % ["Every enemy" if pack == Fight.ALL else str(Monsters.stats(str(e.art)).get("name", e.name)), int(same[kind].n)], said, "", false, true)
+				rolls[same[kind].i] = CL.roll("%s × %d" % [str(Monsters.stats(str(e.art)).get("name", e.name)), int(same[kind].n)], said, "", false, true)
 				continue
 			same[kind] = {"i": rolls.size(), "n": 1}
 			rolls.append(CL.roll(str(e.get("name", "?")), said, "", false, true))

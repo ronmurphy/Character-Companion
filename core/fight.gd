@@ -66,8 +66,8 @@ static func monster_init(tk: Dictionary) -> int:
 # An entry for a token: a player's waits for their roll; a monster rolls at once. surp: surprised, by
 # this year's rule ("": it isn't); 2024's is disadvantage on this roll. kinds: the d20s already rolled
 # for its kind (both years: "the GM makes one roll for an entire group of identical creatures"), {} at
-# first and kept by the caller; null: each its own roll. With ALL in it (pack_all), every enemy has that
-# one. Those that share a roll have the same `pack`: their kind, or ALL.
+# first and kept by the caller; null: each its own roll. With ALL in it (shared), every enemy has that
+# d20 and its own bonus. Those that share a roll have the same `pack`: their kind, or ALL. mod: the bonus.
 static func entry_for(tk: Dictionary, host_dev: String, surp := "", kinds = null) -> Dictionary:
 	var dev := str(tk.get("owner", ""))
 	if tk.get("me", false):
@@ -83,9 +83,7 @@ static func entry_for(tk: Dictionary, host_dev: String, surp := "", kinds = null
 		e.tie = monster_dex(str(e.art))
 		if kinds is Dictionary and str(tk.get("npc", "")) == "":  # an NPC is somebody: their own roll
 			if kinds.has(ALL):
-				two = kinds[ALL].two
-				bonus = int(kinds[ALL].bonus)
-				e.tie = int(kinds[ALL].tie)
+				two = kinds[ALL]
 				e["pack"] = ALL
 			elif str(e.art) != "":
 				if kinds.has(kind):
@@ -95,30 +93,20 @@ static func entry_for(tk: Dictionary, host_dev: String, surp := "", kinds = null
 				e["pack"] = kind
 		e.d = two[0]
 		e.init = int(e.d) + bonus
+		e["mod"] = bonus
 		e["two"] = two
 		if surp == "2024":
 			_init_lower(e, true)
 	return e
 
-# One roll for every enemy (the house rule mon_init "all"; the user, 2026-12-22: "some DMs do all enemies
-# use the same init (i do this)"): one d20 and the average of their bonuses, so a dragon's +12 doesn't
-# carry its kobolds. toks: those that share it.
+# One d20 for every enemy (the house rule mon_init "all"; the user, 2026-12-22: "some DMs do all enemies
+# use the same init (i do this)", then "the bonuses uses their own monster types, say you have 4 goblins,
+# and 1 dragon, the dragon uses it's own bonus, the goblin, their own").
 const ALL := "*"
 
-static func pack_all(toks: Array) -> Dictionary:
-	var n := 0
-	var sum := 0
-	var tie := 0
-	for tk in toks:
-		if tk is Dictionary and str(tk.get("owner", "")) == "" and not tk.get("me", false) and str(tk.get("npc", "")) == "" and not tk.has("of"):
-			n += 1
-			sum += monster_init(tk)
-			tie = maxi(tie, monster_dex(str(tk.get("art", ""))))
-	return {ALL: {"two": [randi_range(1, 20), randi_range(1, 20)], "bonus": roundi(float(sum) / maxi(1, n)), "tie": tie}}
-
 # The d20s shared as a fight starts, or as more come: {} by kind, ALL's one, null each its own.
-static func shared(how: String, toks: Array):
-	return pack_all(toks) if how == "all" else ({} if how == "group" else null)
+static func shared(how: String):
+	return {ALL: [randi_range(1, 20), randi_range(1, 20)]} if how == "all" else ({} if how == "group" else null)
 
 # Those that share id's roll, itself among them, in the turn order.
 static func mates(f: Dictionary, id: String) -> Array:
@@ -127,7 +115,7 @@ static func mates(f: Dictionary, id: String) -> Array:
 		return [id]
 	return f.get("list", []).filter(func(e): return str(e.get("pack", "")) == p).map(func(e): return str(e.id))
 
-# "Goblin × 4", "Every enemy", or its own name when it's alone.
+# "Goblin × 4", "Every enemy" (one d20 for all), or its own name when it's alone.
 static func mates_name(e: Dictionary, n: int) -> String:
 	if n <= 1:
 		return str(e.get("name", "?"))
@@ -197,13 +185,13 @@ static func set_surprise(f: Dictionary, id: String, year: String) -> bool:
 # later joins; out: those in it the DM left out (they don't join by being there). inside: whether a
 # token stands in the area (follow_tokens): those that do leave the fight when they walk out.
 # surp: who's surprised, {id: the year whose rule holds for it}; how: the monsters' rolls, "group" (one
-# per kind), "all" (one for every enemy) or "each".
+# per kind), "all" (one d20 for every enemy) or "each".
 static func start(tokens: Array, host_dev: String, ids: Array = [], area := {}, out: Array = [], inside := Callable(), surp := {}, how := "each") -> Dictionary:
 	var f := new_fight()
 	var keep := {}
 	for x in ids:
 		keep[str(x)] = true
-	var kinds = shared(how, tokens.filter(func(tk): return tk is Dictionary and (keep.is_empty() or keep.has(str(tk.get("id", ""))))))
+	var kinds = shared(how)
 	if not area.is_empty():
 		f["area"] = area
 	if not out.is_empty():
@@ -251,7 +239,7 @@ static func in_area(area: Dictionary, rooms: Array, tk: Dictionary) -> bool:
 # archer in the doorway) stays until they've been in. Monsters stay (the DM moves them: a chase).
 # left: those who walked out are added to it. busy: ids in another fight (the party split, more
 # than one fight at once): they don't join this one. how: as start's; those of a kind that join together
-# share a roll, and with "all" they go with the enemies already fighting. True when something changed.
+# share a roll, and with "all" they have the d20 of the enemies already fighting. True when something changed.
 static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside := Callable(), left: Array = [], busy := {}, skip: Array = [], how := "each") -> bool:
 	if not f.get("on", false):
 		return false
@@ -259,12 +247,7 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 	var changed := false
 	var out: Array = f.get("out", []) if f.get("out") is Array else []
 	var rooms := f.has("area") and inside.is_valid()
-	var kinds = null
-	if how != "each":
-		var have := {}
-		for e in f.list:
-			have[str(e.id)] = true
-		kinds = shared(how, tokens.filter(func(tk): return tk is Dictionary and not have.has(str(tk.get("id", "")))))
+	var kinds = shared(how)
 	for tk in tokens:
 		if tk is Dictionary and str(tk.get("id", "")) != "" and not tk.has("of"):
 			ids[str(tk.id)] = tk
@@ -283,9 +266,10 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 					var ne := entry_for(tk, host_dev, "", kinds)
 					if str(ne.get("pack", "")) == ALL:
 						for o in f.list:
-							if str(o.get("pack", "")) == ALL and o.init != null:
-								for k in ["init", "d", "tie", "two"]:
-									ne[k] = o.get(k)
+							if str(o.get("pack", "")) == ALL and int(o.get("d", 0)) > 0:  # the d20 they have
+								ne.d = int(o.d)
+								ne.init = int(o.d) + int(ne.mod)
+								ne["two"] = o.get("two")
 								break
 					if here:
 						ne["inside"] = true
@@ -375,7 +359,7 @@ static func _join(f: Dictionary, e: Dictionary, as_id: String) -> void:
 	e.init = o.init
 	e.d = o.d
 	e.tie = o.tie
-	for k in ["surp", "surp_over", "two", "pack"]:
+	for k in ["surp", "surp_over", "two", "pack", "mod"]:
 		if o.has(k):
 			e[k] = o[k]  # surprised as its original is, and sharing its roll
 	e["with"] = as_id

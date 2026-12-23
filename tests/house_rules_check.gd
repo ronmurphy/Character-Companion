@@ -1,12 +1,15 @@
 # House rules (core/house.gd, ui/house_rules.gd, core/table_net.gd _house_put): the main switch (off:
-# the free rules, the DM's own kept), each DM's own, the enemies' initiative by kind, all together or
-# each its own (core/fight.gd shared), potions by each year's rule, max hit points at a level-up.
+# the free rules, the DM's own kept), each DM's own, the enemies' initiative by kind, one d20
+# for all or each its own (core/fight.gd shared), carried weight (core/edition.gd weigh), potions by each
+# year's rule.
 # godot --headless --path . -s res://tests/house_rules_check.gd -- OUT_DIR
 extends SceneTree
 
 const Fight := preload("res://core/fight.gd")
 const Bonus := preload("res://core/bonus.gd")
 const GearUse := preload("res://core/gear_use.gd")
+const Edition := preload("res://core/edition.gd")
+const U := preload("res://core/util.gd")
 const House := preload("res://core/house.gd")
 const Rules := preload("res://core/engine.gd")
 const TableNet := preload("res://core/table_net.gd")
@@ -91,7 +94,7 @@ func _initialize() -> void:
 	net.set_house("init", "roll")
 	net.set_house("rules", "own")
 	net.set_house("cover", "map")
-	ok("the menu's line", House.line(net) == "Enemies' initiative: all together, Potions as a bonus action, Endless ammunition, Max hit points at level-up", House.line(net))
+	ok("the menu's line", House.line(net) == "Enemies' initiative: one d20 for all, Potions as a bonus action, Endless ammunition, Carrying weight: each sheet's own, Max hit points at level-up", House.line(net))
 
 	# ---------- each DM's own ----------
 	net.peers = {1: {"tcp": null, "out": [], "device": "devG", "name": "Gabe's PC", "char": "Gabe", "state": "in"}}
@@ -119,16 +122,16 @@ func _initialize() -> void:
 	var bonus := true
 	for i in 30:
 		var f := Fight.start(foes, me, [], {}, [], Callable(), {}, "all")
-		var l := inits(f, ids + ["o"])
-		same = same and l.all(func(x): return x == l[0])
-		apart = apart or int(Fight.entry(f, "n").d) != int(Fight.entry(f, "g0").d)
-		bonus = bonus and int(Fight.entry(f, "o").init) - int(Fight.entry(f, "o").d) == roundi((4 * Fight.monster_init(gobs[0]) + Fight.monster_init(foes[4])) / 5.0)
-	ok("all together: the goblins and the ogre have one initiative", same)
-	ok("…a d20 and the average of their bonuses", bonus)
+		var d := int(Fight.entry(f, "g0").d)
+		same = same and int(Fight.entry(f, "o").d) == d
+		apart = apart or int(Fight.entry(f, "n").d) != d
+		bonus = bonus and inits(f, ids + ["o"]) == [d + 2, d + 2, d + 2, d + 2, d - 1]
+	ok("one d20 for all: the goblins and the ogre have the same die", same)
+	ok("…each kind with its own bonus: the goblins' +2, the ogre's −1", bonus)
 	ok("…a named NPC still rolls their own", apart)
 	var fj := Fight.start(foes, me, [], {}, [], Callable(), {}, "all")
 	Fight.follow_tokens(fj, foes + [{"id": "w", "name": "Wolf", "art": "wolf"}], me, Callable(), [], {}, [], "all")
-	ok("…a wolf that comes later goes with them", int(Fight.entry(fj, "w").init) == int(Fight.entry(fj, "o").init) and Fight.mates(fj, "w").size() == 6, fj.list)
+	ok("…a wolf that comes later has it too, with its own +2", int(Fight.entry(fj, "w").init) == int(Fight.entry(fj, "o").d) + 2 and Fight.mates(fj, "w").size() == 6, fj.list)
 	var spread := false
 	for i in 20:
 		var l := inits(Fight.start(foes, me, [], {}, [], Callable(), {}, "each"), ids)
@@ -137,11 +140,11 @@ func _initialize() -> void:
 	net.peers = {1: {"tcp": null, "out": [], "device": "devH", "name": "Holt's phone", "char": "Holt", "state": "in"}}
 	net.combat_log = []
 	net._fight_apply(me, {"op": "start"})
-	ok("at the table, by the rule (all together)", inits(net.fight, ids + ["o"]).all(func(x): return x == int(Fight.entry(net.fight, "g0").init)))
+	ok("at the table, by the rule (one d20 for all)", (ids + ["o"]).all(func(x): return int(Fight.entry(net.fight, x).d) == int(Fight.entry(net.fight, "g0").d)))
 	var said: Array = net.combat_log.filter(func(x): return x.has("rolls") and str(x.get("text", "")) == "The monsters' initiative")
-	ok("…one line for them in the DM's history, one for the NPC", said.size() == 1 and said[0].rolls.size() == 2 and str(said[0].rolls).contains("Every enemy × 5"), said)
-	net._fight_apply(me, {"op": "init", "id": "g2", "total": 17, "pack": true})
-	ok("Set it for all: the DM's own roll for every enemy", inits(net.fight, ids + ["o"]) == [17, 17, 17, 17, 17] and net.combat_log.any(func(x): return str(x.get("text", "")).begins_with("Every enemy: initiative 17")), net.fight.list)
+	ok("…a line for each kind in the DM's history, and one for the NPC", said.size() == 1 and said[0].rolls.size() == 3 and str(said[0].rolls).contains("Goblin × 4"), said)
+	net._fight_apply(me, {"op": "init", "id": "g2", "d": 15, "pack": true})
+	ok("Set the d20 for all: the DM's own die, and each one's bonus", inits(net.fight, ids + ["o"]) == [17, 17, 17, 17, 14] and net.combat_log.any(func(x): return str(x.get("text", "")) == "Every enemy: a d20 of 15, each with its own bonus."), net.fight.list)
 	net._fight_apply(me, {"op": "init", "id": "g2", "total": 9})
 	ok("…or for one alone", inits(net.fight, ["g1", "g2"]) == [17, 9])
 	net._fight_apply("devH", {"op": "init", "id": "h", "total": 12, "pack": true})
@@ -159,6 +162,27 @@ func _initialize() -> void:
 		var row: Array = Bonus.options(c, Rules.compute(c), "srd").filter(func(e): return e.kind == "potion")
 		ok("%s: a potion takes the %s" % y, row.size() == 1 and row[0].turn == y[1] and GearUse.turn_of(c, c["items"][0], "srd") == y[1], row)
 
+	# ---------- carried weight ----------
+	var load_of := func(enc: String) -> Dictionary:
+		var c := pc("2014")
+		c.abilities["str"] = {"base": 10}
+		c["gearRules"] = {"encumbrance": enc, "coinWeight": false}
+		c["currency"] = {"gp": 500}
+		c["items"].append({"id": "r", "name": "Rocks", "type": "Gear", "quantity": 1, "weight": 145})
+		return c
+	var weigh := func(c: Dictionary) -> Array:
+		var w: Dictionary = Rules.compute(c).weight
+		return [w.status, U.ns(w.carried)]
+	ok("each sheet's own at first: a sheet that counts (no coins), one that doesn't", net.house_rule("weight") == "own" and Edition.weigh == "" and weigh.call(load_of.call("standard")) == ["ok", "145"] and Rules.compute(load_of.call("none")).weight.rule == "none", weigh.call(load_of.call("standard")))
+	net.set_house("weight", "off")
+	ok("not counted: nobody is slowed, whatever their sheet says", weigh.call(load_of.call("variant"))[0] == "ok" and Rules.compute(load_of.call("standard")).weight.rule == "none", Edition.weigh)
+	net.set_house("use", "off")
+	ok("house rules off: by the rules, 15 × Strength, coins too (500 gp are 10 lb)", Edition.weigh == "on" and weigh.call(load_of.call("none")) == ["over", "155"], weigh.call(load_of.call("none")))
+	net.set_house("use", "on")
+	ok("…on again: not counted, as the DM had it", Edition.weigh == "off")
+	net.set_house("weight", "own")
+	ok("…and each sheet's own", Edition.weigh == "")
+
 	# ---------- the window ----------
 	var th: Dictionary = Themes.get_theme("obsidian")
 	var mv = MapView.new().setup(net.ch, th)
@@ -169,11 +193,11 @@ func _initialize() -> void:
 	tap(named(mv, "HouseRulesRow"))
 	await frames()
 	var w = root.get_node_or_null("HouseRules")
-	ok("the table menu's House rules opens the window: the edition, the main switch, five rules, cover", w != null and ["EditionRule", "UseRule", "Rule_mon_init", "Rule_init", "Rule_potion", "Rule_ammo", "Rule_max_hp", "CoverRule"].all(func(n): return named(w, n) != null))
+	ok("the table menu's House rules opens the window: the edition, the main switch, six rules, cover", w != null and ["EditionRule", "UseRule", "Rule_mon_init", "Rule_init", "Rule_potion", "Rule_ammo", "Rule_weight", "Rule_max_hp", "CoverRule"].all(func(n): return named(w, n) != null))
 	ok("one roll a kind is the free rules: its switch is off", named(w, "Rule_mon_init").get_meta("on") == false and named(w, "Rule_potion").get_meta("on") == true)
 	tap(named(w, "Rule_mon_init"))
 	await frames()
-	ok("a tap: on, all together, with Each its own beside it", net.house_rule("mon_init") == "all" and named(w, "Way_each") != null, net.house)
+	ok("a tap: on, one d20 for all, with Each its own beside it", net.house_rule("mon_init") == "all" and named(w, "Way_each") != null, net.house)
 	tap(named(w, "Way_each"))
 	await frames()
 	ok("…Each its own", net.house_rule("mon_init") == "each" and named(w, "Rule_mon_init").get_meta("on") == true)
@@ -182,7 +206,7 @@ func _initialize() -> void:
 	ok("the main switch off: every rule's switch shows off", net.house_rule("use") == "off" and House.RULES.all(func(r): return named(w, "Rule_" + r.k).get_meta("on") == false))
 	tap(named(w, "Rule_ammo"))
 	await frames()
-	ok("…a tap on one says why it doesn't move", net.house_rule("ammo") == "on" and named(w, "HouseHint") != null)
+	ok("…a tap on one says why it doesn't move", net.house_rule("ammo") == "on" and named(w, "HouseHint") != null and named(w, "HouseHint").get_index() == named(w, "Rule_ammo").get_index() + 1)
 	mv._moves_pop()
 	await frames()
 	ok("…and Moves outside a fight has no Initiative switch", named(mv, "InitChip") == null and named(mv, "OrderChip") != null)
@@ -190,6 +214,15 @@ func _initialize() -> void:
 	tap(named(w, "UseRule"))
 	await frames()
 	ok("on again: each its own, as it was", net.house_rule("mon_init") == "each" and named(w, "HouseHint") == null)
+	root.size = Vector2i(412, 915)  # a phone: it scrolls
+	await frames(6)
+	w._scroll.scroll_vertical = 10000
+	await frames()
+	var at: int = w._scroll.scroll_vertical
+	tap(named(w, "CoverRule"))
+	await frames(6)
+	ok("scrolled to the end and a switch tapped: it stays there", at > 20 and w._scroll.scroll_vertical > 0 and w._scroll.scroll_vertical == int(w._scroll.get_v_scroll_bar().max_value - w._scroll.get_v_scroll_bar().page) and net.house_rule("cover") == "off", [at, w._scroll.scroll_vertical, net.house_rule("cover")])
+	net.set_house("cover", "map")
 	w.close()
 	await frames()
 
@@ -199,7 +232,7 @@ func _initialize() -> void:
 	ok("Fight!: the enemies' roll beside Roll initiative", named(pick, "EnemyInitChip") != null)
 	tap(named(pick, "EnemyInitChip"))
 	await frames()
-	ok("…a tap: by kind, the next: all together", net.house_rule("mon_init") == "group")
+	ok("…a tap: by kind, the next: one d20 for all", net.house_rule("mon_init") == "group")
 	tap(named(pick, "EnemyInitChip"))
 	await frames()
 	ok("…and it's the same rule as in the window", net.house_rule("mon_init") == "all")
@@ -218,6 +251,9 @@ func _initialize() -> void:
 	# ---------- a player ----------
 	net.role = "guest"
 	net._dm = "devG"
+	net.ch = load_of.call("none")
+	net._guest_message({"t": "players", "list": [], "dm": "devG", "house": {"use": "on", "weight": "on"}, "frozen": false})
+	ok("a player who carries too much is told, once", Edition.weigh == "on" and str(net.alert).contains("your speed is 5 feet"), net.alert)
 	net._guest_message({"t": "players", "list": [], "dm": "devG", "house": {"use": "on", "mon_init": "each"}, "frozen": false})
 	var r = load("res://ui/house_rules.gd").open(self, th, net)
 	await frames()
@@ -230,5 +266,10 @@ func _initialize() -> void:
 	await frames()
 	ok("…and sees the DM's change as it's made", named(r, "UseRule").get_meta("on") == false and named(r, "Rule_mon_init").get_meta("on") == false)
 	r.close()
+	net.role = "guest"
+	net.house = {"weight": "on"}
+	net._sync_edition()
+	net.stop()
+	ok("away from the table: each sheet's own again", Edition.weigh == "")
 	print("house rules: %d failed" % failed if failed else "house rules: all passed")
 	quit(1 if failed else 0)

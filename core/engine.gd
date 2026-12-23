@@ -886,7 +886,7 @@ static func carrying(ch: Dictionary, strength: int) -> Dictionary:
 		coins += int(U.num(U.dg(ch, "currency").get(k)))
 	var gr := U.dg(ch, "gearRules")
 	var st := U.dg(ch, "state")
-	var count_coins: bool = st.get("coinWeight", gr.get("coinWeight", false))
+	var count_coins: bool = Edition.weigh == "on" or st.get("coinWeight", gr.get("coinWeight", false)) == true
 	var coin_w := coins / 50.0 if count_coins else 0.0
 	var mult := 1.0
 	match str(U.dg(ch, "identity").get("size", "Medium")):
@@ -896,7 +896,7 @@ static func carrying(ch: Dictionary, strength: int) -> Dictionary:
 		"Gargantuan": mult = 8.0
 	var cap: float = strength * 15 * mult
 	var carried: float = round((items_w + coin_w) * 100.0) / 100.0
-	var rule := str(gr.get("encumbrance", "standard"))
+	var rule: String = {"on": "standard", "off": "none"}.get(Edition.weigh, str(gr.get("encumbrance", "standard")))  # the table's (a house rule), else the sheet's
 	var status := "ok"
 	if rule != "none":
 		if carried > cap:

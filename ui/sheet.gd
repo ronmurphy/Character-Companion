@@ -6346,7 +6346,7 @@ func _weight_footer() -> Control:
 		"encumbered": msg = "Encumbered (over %s lb): speed −10 ft." % U.ns(w.encumberedAt)
 		_:
 			if w.rule == "none":
-				msg = "Encumbrance is off for this character (D&D Beyond setting)."
+				msg = "Encumbrance is off for this character (D&D Beyond setting)." if Edition.weigh == "" else "Weight isn't counted at this table."
 			else:
 				msg = "Not encumbered · Strength %d carries up to %s lb" % [strength, U.ns(cap)]
 				if w.rule == "variant":
@@ -6510,6 +6510,9 @@ func _coins_build(v: VBoxContainer) -> void:
 	v.add_child(K.HB(8, [_small_btn("Pay in " + _pay_kind, func(): _pay(amt.text.to_int(), "exact")), _small_btn("Pay with change", func(): _pay(amt.text.to_int(), "change")),
 		_small_btn("Receive", func(): _pay(amt.text.to_int(), ""))]))
 	v.add_child(msg_lab)
+	if Edition.weigh != "":  # the table's house rule: this switch waits till you leave
+		v.add_child(K.L("This table counts weight, coins too (50 to a pound)." if Edition.weigh == "on" else "Weight isn't counted at this table.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		return
 	var on: bool = U.dg(ch, "state").get("coinWeight", U.dg(ch, "gearRules").get("coinWeight", false))
 	v.add_child(_check("Coins have weight (50 to a pound): %s lb" % U.ns(round(Play.coins_count(ch) / 50.0 * 100.0) / 100.0), on, func():
 		Play._state(ch)["coinWeight"] = not on
