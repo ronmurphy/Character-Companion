@@ -3995,13 +3995,9 @@ func _top_bar(rec: Dictionary) -> Control:
 	var netb = TableNet.running(get_tree()) if is_inside_tree() else null
 	var show := Callable()
 	if netb != null and netb.role == "guest" and netb.is_dm() and not rec.is_empty() and not rec.has("table"):
-		show = func():
-			if netb.dm_share(current()):
-				_peek = false
+		show = show_to_table
 	elif netb != null and netb.role == "host" and not rec.is_empty() and MP.map_file(rec) != netb.shared_file:
-		show = func():
-			_peek = false
-			refresh()
+		show = show_to_table
 	if show.is_valid():
 		_item(items, _chip(K.L("Show to the table", t.fb, 13, t.bg.fill2), show, true), "Show to the table", "the map you're looking at", show)
 	if netb != null and netb.role != "":
@@ -6204,6 +6200,24 @@ func _table_map(rec: Dictionary) -> bool:
 		return false
 	return net.role == "host" or rec.has("table")
 
+# The players are on another map than the one open here: a fight would be on theirs, not this one (the
+# review, 2026-12-23: the wizard's plan for "everyone on the map" started one there, or with nobody).
+func fight_elsewhere() -> bool:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	return net != null and net.role != "" and not _table_map(current())
+
+# The DM puts the map open here up for everyone (Show to the table).
+func show_to_table() -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or net.role == "":
+		return
+	if net.role == "guest":
+		if net.dm_share(current()):
+			_peek = false
+		return
+	_peek = false
+	refresh()
+
 # Whether this device adds, names and removes the tokens of this map: its own maps always, the
 # table's only on the DM's device (the user, 2026-12-06: only the DM gets + Token).
 func _runs_tokens(rec: Dictionary) -> bool:
@@ -7046,6 +7060,8 @@ func _table_menu() -> void:
 				var tag: Control
 				if pl.get("dm", false):
 					tag = K.P({"fill": Color(t.accent, 0.9), "radius": 12}, K.L("DM", t.fb, 12, t.bg.fill2), [10, 3, 10, 3])
+				elif TableNet.is_tester(pid):
+					tag = K.L("test party", t.fb, 12, t.text2)
 				else:
 					tag = small.call("Make DM", func(): net.make_dm(pid), false)
 					if pid == TableNet.last_dm():

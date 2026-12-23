@@ -550,7 +550,7 @@ func _heal_back_in(id: String) -> void:
 		return
 	_saved()
 	if is_inside_tree():
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back %s. Given back: %s." % [str(r.get("what", "your heal")), ", ".join(back)], "", false)  # the sentence on the left; big is a short word (seen 2026-12-15: a long one squeezed the text to a letter a line)
 	turn_changed.emit()
 
@@ -567,7 +567,7 @@ func _heal_fix_in(id: String) -> void:
 		if not e.get("kept", false):
 			Play.set_temp(ch, mini(now, int(e.get("temp_was", 0))))
 		_saved()
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 		turn_changed.emit()
 		log_put({"id": id, "undone": true})
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back the temporary hit points", "", true)
@@ -579,7 +579,7 @@ func _heal_fix_in(id: String) -> void:
 		Play.set_condition(ch, cc, true)
 	if got == 0 and cured.size():
 		_saved()
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 		turn_changed.emit()
 		log_put({"id": id, "undone": true})
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back %s: %s on again." % [str(e.get("what", "a heal")), " and ".join(cured)], "", false)
@@ -589,7 +589,7 @@ func _heal_fix_in(id: String) -> void:
 		var st0: Dictionary = Play._state(ch)
 		st0["tempHp"] = maxi(0, int(st0.get("tempHp", 0) if st0.get("tempHp") != null else 0) - got)
 		_saved()
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 		turn_changed.emit()
 		log_put({"id": id, "undone": true})
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back %s" % str(e.get("what", "a heal")), "−%d HP" % got, true)
@@ -604,7 +604,7 @@ func _heal_fix_in(id: String) -> void:
 		Play.set_death_saves(ch, int(sv[0]), int(sv[1]))
 	Play.back_down(ch)  # at 0 HP again: Unconscious again
 	_saved()
-	get_tree().call_group("cc_sheets", "outside_hit", 0)
+	_tell_sheets(0)
 	turn_changed.emit()
 	log_put({"id": id, "undone": true, "hp": int(c.hitPoints.current), "hp_max": int(c.hitPoints.max)})
 	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back %s: now %d / %d HP" % [str(e.get("what", "a heal")), int(c.hitPoints.current), int(c.hitPoints.max)], "−%d HP" % got, true)
@@ -823,7 +823,7 @@ func _heal_in(g: Dictionary) -> void:
 		var had := int(Rules.compute(ch).hitPoints.temp)
 		var up: bool = Play.give_temp(ch, int(g.temp))
 		_saved()
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 		turn_changed.emit()
 		log_put({"id": str(g.get("id", "")), "k": "heal", "temp": int(g.temp), "got": 0, "temp_was": had, "kept": not up})
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s gives you %d temporary hit points%s" % [str(g.get("from", "The DM")), int(g.temp),
@@ -847,11 +847,11 @@ func _heal_in(g: Dictionary) -> void:
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's %s heals the %s: %d / %d HP" % [str(g.get("from", "Someone")), str(g.get("what", "")),
 			str(Play.shape(ch).get("name", "beast")), int(c.hitPoints.temp), int(Play.shape(ch).get("temp", 0))] + ends, "+%d HP" % got_b)
 		_saved()
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 		turn_changed.emit()
 		return
 	_saved()
-	get_tree().call_group("cc_sheets", "outside_hit", 0)
+	_tell_sheets(0)
 	turn_changed.emit()
 	var who := str(g.get("from", "Someone"))
 	var what := str(g.get("what", ""))
@@ -869,7 +869,7 @@ func _heal_in(g: Dictionary) -> void:
 		# inspired; Duet's SRD gaps, 2026-12-20, #8). Its chip on Status; a d20 roll offers it.
 		Play.set_inspired(ch, clampi(int(g.die), 4, 12), who.substr(0, 40), str(g.get("rules", "")))
 		_saved()
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s gives you %s: %s. It's on your Status: after a d20 roll, + d%d Inspiration adds it." % [who, what, str(g.get("text", "")), int(g.die)], "d%d" % int(g.die))
 	else:
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s gives you %s: %s" % [who, what, str(g.get("text", ""))])
@@ -970,7 +970,8 @@ static func restore_aims(toks: Array, tk: Dictionary) -> void:
 			x["target"] = id
 
 # log_id: the DM's damage card's own history line (ui/hit_card.gd _dm_log), which it keeps up to
-# date as the DM changes the call, instead of a line per change; then only "down" is logged here.
+# date as the DM changes the call, instead of a line per change; then only "down" is logged here. That card
+# rolls a zombie's Undead Fortitude too; without a card (Hellish Rebuke, the wizard) it's rolled here.
 func hurt_token(id: String, n: int, why := "", type := "", log_id := "") -> Dictionary:
 	if id == "" or n == 0 or not is_dm():
 		return {}
@@ -984,10 +985,20 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "") -> Dict
 		tk["hp"] = clampi(was - n, 0, mx)
 		var monster: bool = not tk.get("me", false) and str(tk.get("owner", "")) == ""
 		var now := Time.get_unix_time_from_system()
+		var M = load("res://core/monsters.gd")
+		var fort := {}
+		if log_id == "" and n > 0 and M.fort_rolls(M.of(tk), was, n, type, false):
+			var got: Dictionary = M.fort_save(M.of(tk), n, randi_range(1, 20))
+			fort = {"fort": "Undead Fortitude: it stays up" if got.up else "Undead Fortitude fails",
+				"rolls": [load("res://ui/combat_log.gd").roll("Undead Fortitude, CON save", str(got.dice), "DC %d" % int(got.dc), false, true)]}
+			if got.up:
+				tk["hp"] = 1
 		if log_id != "":
 			pass  # the card keeps its own line
 		elif n > 0:
-			log_put({"k": "hit", "from": why, "to": str(tk.get("name", "")), "art": str(tk.get("art", "")), "taken": was - int(tk.hp), "type": type, "hp": int(tk.hp), "hp_max": mx, "monster": monster, "at": now})
+			var e := {"k": "hit", "from": why, "to": str(tk.get("name", "")), "art": str(tk.get("art", "")), "taken": was - int(tk.hp), "type": type, "hp": int(tk.hp), "hp_max": mx, "monster": monster, "at": now}
+			e.merge(fort)
+			log_put(e)
 		else:
 			log_put({"k": "fight", "text": "%s gets %d HP back (%s)" % [str(tk.get("name", "")), int(tk.hp) - was, why], "hp": int(tk.hp), "hp_max": mx, "at": now})
 		if was > 0 and int(tk.hp) == 0 and monster:
@@ -1003,7 +1014,7 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "") -> Dict
 		elif role == "guest":
 			dm_tokens(shared_file, toks)
 		map_changed.emit()
-		return {"name": str(tk.get("name", "")), "art": str(tk.get("art", "")), "was": was, "hp": int(tk.hp), "hp_max": mx}
+		return {"name": str(tk.get("name", "")), "art": str(tk.get("art", "")), "was": was, "hp": int(tk.hp), "hp_max": mx, "fort": str(fort.get("fort", ""))}
 	return {}
 
 # The DM sets a monster's own counts on the table's map (lr: Legendary Resistance used today; lair:
@@ -1254,7 +1265,7 @@ func _conc_watch() -> void:
 	if load("res://core/item_play.gd").conc_check(ch, now).size():
 		_saved()
 		if is_inside_tree():
-			get_tree().call_group("cc_sheets", "outside_hit", 0)
+			_tell_sheets(0)
 		var tired: String = load("res://core/item_play.gd").lethargy(ch)  # your own Haste on you ended
 		if tired != "":
 			say("buff", "%s: you can't move or act until your next turn is over." % tired, 8.0)
@@ -1278,7 +1289,7 @@ func _buff_in(from: String, r) -> void:
 	var said: String = IP.add_spell(ch, rec)
 	_saved()
 	if is_inside_tree():
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 	say("buff", "%s's %s: %s%s" % [rec.by if rec.by != "" else "A player", name, IP.text_of(ch, rec).get_slice(" (from", 0), (" " + said) if said != "" else ""], 10.0)
 
 # Stabilize (a DC 10 Wisdom (Medicine) check) or Spare the Dying, from another player (ui/turn_ui.gd
@@ -1306,7 +1317,7 @@ func _stable_in(by: String, how: String, from := "") -> void:
 	log_put({"k": "fight", "text": "%s stabilized %s%s." % [by if by != "" else "A friend", char_name(ch), (" (%s)" % how) if how != "" else ""], "at": Time.get_unix_time_from_system(),
 		"stab": true, "to_dev": my_id(), "was": [int(was.success), int(was.fail)]})
 	if is_inside_tree():
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s stabilized you: no more death saves. You're still unconscious at 0 HP, until someone heals you." % (by if by != "" else "A friend"), "Stable", false)
 	turn_changed.emit()
 
@@ -1335,7 +1346,7 @@ func _revive_in(by: String, spell: String, from := "") -> void:
 		"at": Time.get_unix_time_from_system(), "revive": true, "to_dev": my_id(), "was": r.was})
 	_me_check_at = 0  # every map: up again at once (_check_me)
 	if is_inside_tree():
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s: you're back with %d HP. Awake, still lying where you fell (Prone).%s" % [how if by != "The DM" else "The DM brought you back", hp,
 			(" −%d on attack rolls, saves and checks, one less each long rest." % int(r.minus)) if int(r.minus) > 0 else ""], "+%d HP" % hp, false)
 	turn_changed.emit()
@@ -1365,7 +1376,7 @@ func _revive_fix_in(id: String) -> void:
 	log_put({"id": id, "undone": true})
 	_me_check_at = 0
 	if is_inside_tree():
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took it back: you're dead again.", "", true)
 	turn_changed.emit()
 
@@ -1413,7 +1424,7 @@ func _stable_fix_in(id: String) -> void:
 		_saved()
 	log_put({"id": id, "undone": true})
 	if is_inside_tree() and not up:
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 		var ds: Dictionary = Play.death_saves(ch)
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back the stabilize: death saves again (%s)." % Play.death_count(int(ds.success), int(ds.fail)), "", true)
 	turn_changed.emit()
@@ -1517,7 +1528,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			if gone.size():
 				_saved()
 				if is_inside_tree():
-					get_tree().call_group("cc_sheets", "outside_hit", 0)
+					_tell_sheets(0)
 				var tired: String = load("res://core/item_play.gd").lethargy(ch)
 				say("buff", "%s ended: its caster stopped concentrating.%s" % [str(gone[0]), (" %s: you can't move or act until your next turn is over." % tired) if tired != "" else ""], 8.0 if tired != "" else 6.0)
 		"hit":
@@ -1833,7 +1844,7 @@ func take_hit(h: Dictionary) -> void:
 	h["fails"] = maxi(0, fails)
 	h["saves"] = ds1
 	_saved()
-	get_tree().call_group("cc_sheets", "outside_hit", dmg)
+	_tell_sheets(dmg)
 	turn_changed.emit()
 	var e := {"id": str(h.get("id", "")), "k": "hit", "taken": dmg, "note": note, "hp": hp1, "hp_max": h.hp_max, "down": hp1 <= 0, "dead": dstate == "dead", "fails": maxi(0, fails)}
 	if h.has("save_made"):
@@ -1880,7 +1891,7 @@ func _fix(id: String, back: int, why: String) -> void:
 		rec.cond = ""
 		if n <= 0:
 			_saved()
-			get_tree().call_group("cc_sheets", "outside_hit", 0)
+			_tell_sheets(0)
 			turn_changed.emit()
 			log_put({"id": id, "k": "hit", "undone": true, "why": why})
 			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid it: you're not %s any more" % cond.to_lower(), "")
@@ -1892,7 +1903,7 @@ func _fix(id: String, back: int, why: String) -> void:
 		rec.fails = 0
 		if n <= 0:
 			_saved()
-			get_tree().call_group("cc_sheets", "outside_hit", 0)
+			_tell_sheets(0)
 			turn_changed.emit()
 			log_put({"id": id, "k": "hit", "undone": true, "why": why})
 			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid the hit: its failed death save is gone", "")
@@ -1900,7 +1911,7 @@ func _fix(id: String, back: int, why: String) -> void:
 	if n <= 0:
 		if re_back != "":  # at 1 HP before the hit too: only that to give back
 			_saved()
-			get_tree().call_group("cc_sheets", "outside_hit", 0)
+			_tell_sheets(0)
 			log_put({"id": id, "k": "hit", "undone": true, "why": why})
 			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid the hit: %s is yours again" % re_back, "")
 		return
@@ -1923,7 +1934,7 @@ func _fix(id: String, back: int, why: String) -> void:
 	Play.conc_due_change(ch, int(rec.get("conc", 0)), conc_now)
 	rec["conc"] = conc_now
 	_saved()
-	get_tree().call_group("cc_sheets", "outside_hit", 0)
+	_tell_sheets(0)
 	turn_changed.emit()
 	var hp := int(Rules.compute(ch).hitPoints.current)
 	var e := log_entry(id)
@@ -2069,7 +2080,7 @@ func _my_fight_over(was: Dictionary) -> void:
 		if not back.is_empty():
 			_saved()
 			if is_inside_tree():
-				get_tree().call_group("cc_sheets", "outside_hit", 0)
+				_tell_sheets(0)
 			say("fight_over", "The fight is over. You pick up %s." % _and(back), 10)
 		return
 	_fight_end_undo = r.undo
@@ -2077,7 +2088,7 @@ func _my_fight_over(was: Dictionary) -> void:
 	_fight_end_at = Time.get_ticks_msec()
 	_saved()
 	if is_inside_tree():
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 	turn_changed.emit()
 	say("fight_over", "The fight is over. Ended with it: %s.%s" % [_and(r.ended), (" You pick up %s." % _and(back)) if not back.is_empty() else ""], 12, {"undo_fx": true})
 
@@ -2111,7 +2122,7 @@ func undo_fight_end() -> void:
 	fight_end_forget()
 	_saved()
 	if is_inside_tree():
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 	turn_changed.emit()
 	if str(alert.get("kind", "")) == "fight_over":
 		dismiss()
@@ -2275,7 +2286,7 @@ func _reward_back_in(mid: String) -> void:
 	if short.size() and role != "":
 		_fight_log("%s had already used some of it: %s." % [char_name(ch), ", ".join(short)])  # the DM's history says so
 	if is_inside_tree():
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 		var text := "The DM took back the spoils: " + (", ".join(said) if said.size() else "nothing was left to take") + "."
 		if short.size():
 			text += " Already gone: %s." % ", ".join(short)
@@ -2352,7 +2363,7 @@ func _reward_in(r: Dictionary) -> void:
 		Play.add_item(ch, d)
 	_saved()
 	if is_inside_tree():
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 		r["was_xp"] = was_xp
 		if r.get("claim", false) != true:  # a claimed item: the claim's own card says so
 			load("res://ui/reward_card.gd").came(get_tree(), r, self)
@@ -4899,7 +4910,7 @@ func _fight_cond_in(n: String, on: bool) -> void:
 	Play.set_condition(ch, n, on)
 	_conds_at = 0  # the next tick says it in its own format (not an echo a second later)
 	_saved()
-	get_tree().call_group("cc_sheets", "outside_hit", 0)
+	_tell_sheets(0)
 	var rage_off := " Your Rage ends." if raged and not Eff.is_on(ch, "Rage") else ""
 	say("cond", (("The DM put %s on you." % n) if on else ("%s is off now." % n)) + rage_off, 4 if rage_off == "" else 8)
 
@@ -4981,7 +4992,7 @@ func _buzz_turn() -> void:
 		if (tt > 0 and load("res://core/play.gd").give_temp(ch, tt)) or ended.size() or over.size():
 			_saved()
 			if is_inside_tree():
-				get_tree().call_group("cc_sheets", "outside_hit", 0)
+				_tell_sheets(0)
 		_buzz("turn")
 		_sound("turn")
 		return
@@ -5015,7 +5026,7 @@ func _rage_turns() -> void:
 	_saved()
 	if said != "":
 		if is_inside_tree():
-			get_tree().call_group("cc_sheets", "outside_hit", 0)
+			_tell_sheets(0)
 		var last = ch.state.get("rageLast") if ch.get("state") is Dictionary else null
 		say("rage_over", said, 12, {"undo_rage": last is Dictionary and last.get("off", false) == true})
 
@@ -5044,7 +5055,7 @@ func _leth_turns() -> void:
 	if over.size():
 		_saved()
 		if is_inside_tree():
-			get_tree().call_group("cc_sheets", "outside_hit", 0)
+			_tell_sheets(0)
 		say("buff", "%s is over: you can move and act again." % str(over[0]).get_slice(" (", 0), 6.0)
 
 # The banner's Undo: the Rage the end of the turn took is back (the app didn't see the hit or the
@@ -5053,7 +5064,7 @@ func rage_undo() -> void:
 	if Eff.rage_back(ch):
 		_saved()
 		if is_inside_tree():
-			get_tree().call_group("cc_sheets", "outside_hit", 0)
+			_tell_sheets(0)
 		turn_changed.emit()
 	dismiss()
 
@@ -5093,7 +5104,8 @@ func _dm_turn_told() -> void:
 		return
 	var cur := Fight.entry(fight, str(fight.get("cur", "")))
 	var dev := str(cur.get("dev", ""))
-	if dev == "" and _last_dev != "" and _last_key != "" and key != _dm_told:
+	var pt = play_test(get_tree()) if is_inside_tree() else null  # its monsters on Auto: nobody waits for the DM
+	if dev == "" and _last_dev != "" and _last_key != "" and key != _dm_told and not (pt != null and pt.foes_auto):
 		_dm_told = key
 		say("turn", "Your turn, DM: %s." % str(cur.get("name", "a monster")), 6.0)
 		_buzz("turn")
@@ -5141,6 +5153,19 @@ static func at(tree: SceneTree, c := {}):
 # It has no screen: no cards, no pads (the app rolls its saves), no buzz or sounds, no files.
 const TEST_DEV := "test:"
 var as_dev := ""  # "" on every real device
+
+# The open sheets of this table's character hear of what came from outside (a hit, a heal, an Undo): only
+# hers for a test player (the review, 2026-12-23: a hit on Blanche asked Rose's open sheet for the save). A
+# test player hit with no sheet of hers open owes her concentration save all the same: play_test.gd rolls it.
+func _tell_sheets(dmg: int) -> void:
+	var heard := false
+	for sh in get_tree().get_nodes_in_group("cc_sheets"):
+		if is_same(sh.ch, ch) if as_dev != "" else sh.ch.get("tester", false) != true:
+			sh.outside_hit(dmg)
+			heard = true
+	if as_dev != "" and not heard and dmg > 0:
+		var Play = load("res://core/play.gd")
+		Play.conc_due_set(ch, Play.conc_due(ch) + [dmg])
 
 # Who this node is at the table: this device, or its test player.
 func my_id() -> String:
@@ -5422,7 +5447,7 @@ func _aura_put(best: Dictionary) -> void:
 		ch.state["aura"] = best
 	_saved()
 	if is_inside_tree():
-		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		_tell_sheets(0)
 
 # This device's character: "" (up), "down", "stable" or "dead"; "" for the DM's profile.
 func my_down() -> String:
@@ -5613,6 +5638,8 @@ func share(rec: Dictionary) -> void:
 		return
 	if not testing():
 		sweep_testers(rec)
+	else:
+		load("res://core/play_test.gd").keep(rec)  # another map shown during a play test: as it was, for its end
 	shared_file = f
 	if str(alert.get("kind", "")) == "fight_saved":
 		dismiss()  # another map's saved fight: asked again when it's back
@@ -6754,7 +6781,7 @@ func _summon_tick() -> void:
 			_saved()
 			say("steed", "Your steed drops to 0 hit points and disappears. Find Steed again brings it back.", 8.0)
 			if is_inside_tree():
-				get_tree().call_group("cc_sheets", "outside_hit", 0)
+				_tell_sheets(0)
 		else:
 			on[str(sd.id)] = true
 			_steed_tick(sd)
@@ -7224,6 +7251,12 @@ func stop_looking() -> void:
 # ---------- both ----------
 
 func stop() -> void:
+	# A play test on it ends first, as by End test: it stayed on with its cards, and no other could be
+	# started till the app was (the review, 2026-12-23).
+	if role == "host" and is_inside_tree():
+		var pt = play_test(get_tree())
+		if pt != null and pt.net == self:
+			pt.stop(true)
 	# What this table's spells were tracking (core/item_play.gd buffs, the DM's Undo), and what
 	# waited for away phones (not for the next table).
 	_note_wait = {}

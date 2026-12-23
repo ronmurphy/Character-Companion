@@ -168,13 +168,14 @@ static func roll(seat, x: Dictionary, me: Dictionary, foe: Dictionary, foes: Arr
 		return {"r": r, "nat1": true, "text": "a natural 1", "sneak": false}
 	var cr := Play.crit_range(ch, a)
 	var crit: bool = int(d.d) == 20 or int(d.d) >= int(cr.min) or f.crit
+	r["critical"] = crit  # if it hits: a zombie gets no Undead Fortitude (core/monsters.gd fort_rolls)
 	var dm := damage(ch, a, crit, f.far and x.melee)
 	r.dmg = int(dm[1])
-	rolls.append(CL.roll("damage", "Damage: " + str(dm[0])))
+	rolls.append(CL.roll("damage", str(dm[0])))
 	var got_sneak := false
 	var n := Play.sneak_dice(ch)
 	if n > 0 and Play.sneak_weapon(a):
-		var now: Dictionary = Play.sneak_now(str(d.mode), "a friend is within 5 ft of it" if beside else "", "yes" if sneaked else "")
+		var now: Dictionary = Play.sneak_now(str(d.mode), "a friend" if beside else "", "yes" if sneaked else "")
 		if now.go == "yes":
 			var sr := Play.roll("%dd6" % (n * (2 if crit else 1)))
 			r.dmg += int(sr.total)

@@ -304,6 +304,62 @@ func _run() -> void:
 	desk.answer(r.wait, true)
 	ok("6. another map open by then: not done, and said", desk.status(r.wait) == "stale" and mv._tokens().is_empty() and _text(Tools.outcome(desk, r.wait)).contains("another map"), desk.status(r.wait))
 
+	# ---- 7. the review of 2026-12-23 ----
+	mv._which = MP.map_file(rec)
+	mv.refresh()
+	await _frames()
+	rec.tokens.append({"name": "Bones", "art": "skeleton", "ed": "2014", "c": 18, "r": 3, "id": "k1", "hp": 13, "hp_max": 13})
+	rec.tokens.append({"name": "Shambler", "art": "zombie", "ed": "2014", "c": 18, "r": 5, "id": "z1", "hp": 22, "hp_max": 22})
+	said = _yes([{"do": "damage", "who": "Bones", "amount": "8 poison"}])
+	ok("7. 8 poison on a skeleton: immune, and said", int(_tok("Bones").hp) == 13 and said.contains("immune to poison"), [_tok("Bones").hp, said])
+	said = _yes([{"do": "damage", "who": "Bones", "amount": "6 bludgeoning"}])
+	ok("7. 6 bludgeoning: vulnerable, 12", int(_tok("Bones").hp) == 1 and said.contains("vulnerable"), [_tok("Bones").hp, said])
+	desk.undo_plan(desk.last_plan)
+	ok("7. undone: 13 again", int(_tok("Bones").hp) == 13, _tok("Bones").hp)
+	var stood := ""
+	for i in 40:
+		_tok("Shambler").hp = 3
+		said = _yes([{"do": "damage", "who": "Shambler", "amount": "3 fire"}])
+		if int(_tok("Shambler").hp) == 1:
+			stood = said
+			break
+	ok("7. a zombie taken to 0 may stay up at 1, and it's said", stood.contains("Undead Fortitude: it stays up"), said)
+
+	load("res://ui/dm_dock.gd").set_pref("save_hide_dc", "1")
+	_yes([{"do": "save", "who": "Eri", "ability": "dex", "dc": 14, "damage": "9 fire"}])
+	ok("7. a DC the DM hides goes out hidden", JSON.stringify(net._note_wait.get("devE", [])[-1]).contains("\"hide_dc\":true"), net._note_wait.get("devE", []))
+	load("res://ui/dm_dock.gd").set_pref("save_hide_dc", "0")
+	ok("7. Undo of a save only the players make: it can't, and says so", desk.undo_plan(desk.last_plan).begins_with("That can't be undone") and _text(_do([{"do": "undo"}])).begins_with("That can't be undone: Eri asked for"), _text(_do([{"do": "undo"}])))
+
+	_yes([{"do": "start_fight"}])
+	said = _yes([{"do": "initiative", "who": "Wolf", "total": 24}, {"do": "condition", "who": "Wolf", "condition": "poisoned"}])
+	mv.aim(DmDo._i_of(mv, "p1"), DmDo._i_of(mv, "w1"))
+	ok("7. Wolf: 24, Poisoned, Eri after it", said.begins_with("done"), said)
+	_yes([{"do": "remove", "who": "Wolf"}])
+	await _frames()
+	ok("7. Wolf off the map, and out of the fight", _tok("Wolf").is_empty() and Fight.entry(net.fight, "w1").is_empty())
+	desk.undo_plan(desk.last_plan)
+	await _frames()
+	ok("7. undone: its initiative, its condition and who aimed at it", str(_entry("Wolf").get("init")) == "24" and _entry("Wolf").get("conds", []).any(func(c): return c.n == "Poisoned") and _tok("Eri").get("target", "") == "w1", [_entry("Wolf"), _tok("Eri").get("target")])
+	_yes([{"do": "end_fight"}])
+	ok("7. Undo of a fight's end: it can't, and says so", desk.undo_plan(desk.last_plan).contains("can't be undone") and desk.status(desk.last_plan) == "applied")
+	_yes([{"do": "note", "to": "everyone", "text": "Hush."}, {"do": "freeze", "on": true}])
+	said = _text(_do([{"do": "undo"}]))
+	ok("7. half of a plan taken back: which half", said.begins_with("Undone: ") and said.contains("Can't be taken back: Sent"), said)
+
+	mv._which = MP.map_file(home.dm.maps[1])
+	mv._peek = true
+	mv.refresh()
+	mv._tokens().append({"name": "Lurker", "art": "goblin", "ed": "2014", "c": 3, "r": 3, "id": "l1"})
+	await _frames()
+	ok("7. the DM looks at another map: no fight can start from it", _text(_do([{"do": "start_fight"}])).contains("The players are on another map") and not net.in_fight(), _text(_do([{"do": "start_fight"}])))
+	ok("7. ...nor by Fight!, which offers to show it", load("res://ui/fight_pick.gd").open(mv) == null and mv.find_child("NoteUndo", true, false) != null)
+	var tells: String = Tools.DmTools.table_text(home.dm)
+	ok("7. `table` tells of the map the DM looks at, and that the players don't see it", tells.contains("Lurker at (3, 3)") and tells.contains("the players are on another one") and not tells.contains("Bones at"), tells.left(600))
+	mv.show_to_table()
+	await _frames()
+	ok("7. shown to the table: now it can", net.shared_file == MP.map_file(home.dm.maps[1]) and _yes([{"do": "start_fight"}]).begins_with("done") and net.in_fight(), net.shared_file)
+
 	net.stop()
 	home.queue_free()
 	await _frames()

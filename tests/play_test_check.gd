@@ -10,6 +10,7 @@ const PT := preload("res://core/play_test.gd")
 const Brain := preload("res://core/brain.gd")
 const Play := preload("res://core/play.gd")
 const Storage := preload("res://core/storage.gd")
+const TestLog := preload("res://core/test_log.gd")
 
 var bad := 0
 var mv
@@ -40,6 +41,60 @@ func _frames(n: int) -> void:
 	for i in n:
 		await process_frame
 
+# The two fights' logs: their words, and the walks in them, followed from where everybody stood, end where the
+# log says they ended (what it's for: the user, 2026-12-23, "track their movements from the initial screenshot").
+# (The first can be won before anybody has to walk; in the second Dorothy does, and swings.)
+func _log_check(logs: Array[String]) -> void:
+	var dirs := Array(DirAccess.get_directories_at(TestLog.dir))
+	ok("a log of each fight on the DM's device, the newest %d kept, a folder that isn't a log left alone" % TestLog.KEEP, logs.size() == 2 and logs[0] != logs[1] and logs.all(func(x): return x != "" and FileAccess.file_exists(x.path_join("log.txt"))) \
+		and dirs.size() == TestLog.KEEP + 1 and "2026-01-01 10.00.00 old" in dirs and not "2026-01-03 10.00.00 old" in dirs, dirs)
+	var texts := logs.map(func(x): return FileAccess.get_file_as_string(x.path_join("log.txt")))
+	var need := ["PLAY TEST · Fight!", "24 by 16 squares of 5 ft", "WHO'S WHERE", "  Goblin 1 at (15,6), ", "  Dorothy at (", "DOORS", "Door from corner (20,2) to (20,3), shut",
+		"A FIGHT BEGINS", "Turn order: ", "ROUND 1", "'s turn, at (", " · DOWN", "THE END · "]
+	ok("each has the map, who stood where, the doors, the turn order and the end", texts.all(func(text): return need.all(func(x): return text.contains(x))), need.filter(func(x): return not (texts[0].contains(x) and texts[1].contains(x))))
+	ok("…and the dice, each said once", texts[1].contains("[to hit d20 (") and not texts[1].contains("damage Damage:"), texts[1].left(3000).right(500))
+	var walks := 0
+	var wrong := []
+	var spot := RegEx.create_from_string("^  (.+?) at (\\(-?\\d+,-?\\d+\\)), ")
+	var walk := RegEx.create_from_string("^\\d+:[\\d.]+   (.+) moves (\\d+) ft: (.+)$")
+	for text in texts:
+		var at := {}
+		var part := ""
+		for x in text.split("\n"):
+			if x == "WHO'S WHERE" or x == "DOORS" or x.begins_with("THE END") or x.begins_with("ROUND"):
+				part = x
+			var m := spot.search(x)
+			if m != null and part == "WHO'S WHERE":
+				at[m.get_string(1)] = m.get_string(2)
+			elif m != null and part.begins_with("THE END") and at.get(m.get_string(1), "") != m.get_string(2):
+				wrong.append([m.get_string(1), at.get(m.get_string(1), ""), m.get_string(2)])
+			m = walk.search(x)
+			if m != null:
+				walks += 1
+				var path := m.get_string(3).split(" > ")
+				if at.get(m.get_string(1), "") != path[0]:
+					wrong.append(x)
+				at[m.get_string(1)] = path[-1]
+		if at.size() != 7:
+			wrong.append(at)
+	ok("every walk in them, followed from the start, ends where the log says they ended", walks > 0 and wrong.is_empty(), [walks, wrong])
+
+# What a girl's line says became of it: what it took, not what the dice said.
+func _landed_check() -> void:
+	var foe := {"id": "zz", "name": "Zombie"}
+	var got := {"r": {"dmg": 11, "type": "radiant"}, "text": "?"}
+	var said := func(e: Dictionary) -> String:
+		net.combat_log.append({"k": "hit", "by_dev": "test:rose", "to_id": "zz", "dmg": 11, "type": "radiant"}.merged(e, true))
+		var w: String = pt._landed("rose", "Sacred Flame", foe, got)
+		net.combat_log.pop_back()
+		return w
+	var saved: String = said.call({"saved": true, "taken": 0, "how": "DEX save: d20 (13) − 2 = 11 vs DC 11"})
+	ok("a save against Sacred Flame: no damage, and it says so", saved.contains("it saves, DEX save") and saved.ends_with("No damage") and not saved.contains("11 radiant"), saved)
+	var half: String = said.call({"taken": 5, "how": "24 vs AC 8"})
+	ok("a creature that takes half: what it took, not what was rolled", half.contains("a hit, 24 vs AC 8. 5 radiant"), half)
+	var up: String = said.call({"taken": 9, "how": "24 vs AC 8", "fort": "Undead Fortitude: CON save: d20 (18) + 3 = 21 vs DC 14: stays up"})
+	ok("Undead Fortitude made: it says it stays up", up.ends_with("Undead Fortitude: it stays up at 1 HP"), up)
+
 func _tok(id: String) -> Dictionary:
 	return net.table_token(id)
 
@@ -56,6 +111,11 @@ func _run() -> void:
 	img.save_png(out.path_join("map.png"))
 	_brain()
 	_rooms()
+	TestLog.dir = out.path_join("playtests")
+	for i in 12:  # older ones on the device: the newest stay, and what isn't a log is left alone
+		DirAccess.make_dir_recursive_absolute(TestLog.dir.path_join("2026-01-%02d 10.00.00 old" % (i + 1)))
+		if i != 0:
+			FileAccess.open(TestLog.dir.path_join("2026-01-%02d 10.00.00 old/log.txt" % (i + 1)), FileAccess.WRITE).store_line("old")
 
 	var toks := []
 	for i in 3:
@@ -108,11 +168,19 @@ func _run() -> void:
 	ok("Sophia has Mage Armor up (AC 13 and her DEX)", int(pt.sheet("sophia").armorClass.total) >= 13 and str(pt.sheet("sophia").armorClass.parts).contains("Mage Armor"))
 
 	# ---- all on Auto ----
+	var told := []  # what the DM's strip said
+	net.changed.connect(func():
+		var said := str(net.alert.get("text", "")) if net.alert is Dictionary else ""
+		if said != "" and (told.is_empty() or told[-1] != said):
+			told.append(said))
 	mv._start_fight()
 	ok("everyone on Auto: the fight begins, is fought and ends by itself", await _until(func(): return pt.reports.size() == 1, 22000), pt.doing)
 	var r: Dictionary = pt.reports[0] if pt.reports.size() else {}
 	ok("its report: the rounds, the three goblins beaten, four rows", not r.is_empty() and int(r.rounds) >= 1 and int(r.foes) == 3 and int(r.left) == 0 and r.girls.size() == 4, r)
+	ok("the monsters on Auto: the DM's never told \"Your turn, DM\"", told.filter(func(x): return str(x).begins_with("Your turn, DM")).is_empty(), told)
 	await _frames(3)
+	var logs: Array[String] = [pt.jot.last]
+	_landed_check()
 	win = get_first_node_in_group("cc_play_test_window")
 	ok("the report opens: \"The party won in …\"", win != null and win._title.text.begins_with("The party won in "), win._title.text if win != null else "")
 	ok("no XP or loot waits for anyone", net.rewards_open().is_empty(), net.rewards_open())
@@ -210,6 +278,7 @@ func _run() -> void:
 	mv._changed()
 	pt.act("dorothy", "end")
 	await _until(func(): return pt.up() == "")
+	ok("…and on Me the DM's told whose turn it is", told.any(func(x): return str(x).begins_with("Your turn, DM: Goblin")), told)
 	ok("on Me the monsters wait for the DM", not await _until(func(): return pt.up() != "", 400) and str(net.fight.cur).begins_with("m"), net.fight.cur)
 	while str(net.fight.cur) != str(foe.id) and pt.up() == "":
 		net.fight_op({"op": "next"})
@@ -219,6 +288,33 @@ func _run() -> void:
 	n0 = net.combat_log.size()
 	pt.opp_reply("dorothy", true)
 	ok("Attack: she swings, her reaction's spent", await _until(func(): return net.combat_log.size() > n0, 4000) and pt.seats.dorothy.reaction_spent(), pt.last.get("dorothy"))
+
+	# ---- Rose heals without a walk that would be struck at (the user's recording, 2026-12-22) ----
+	for k in pt.GIRLS:
+		pt.set_auto(k.key, false)
+	for i in 8:
+		if pt.up() == "rose":
+			break
+		net.fight_op({"op": "next"})
+		await _frames(3)
+	for m in pt._foes():
+		m.merge({"c": 20 + pt._foes().find(m), "r": 14, "hp": 7}, true)
+	var rt: Dictionary = pt.token("rose")
+	rt.merge({"c": 5, "r": 12}, true)
+	pt._foes()[0].merge({"c": 4, "r": 12}, true)
+	pt.token("dorothy").merge({"c": 11, "r": 12}, true)
+	for k in ["blanche", "sophia"]:
+		pt.token(k).merge({"c": 1, "r": 1 + ["blanche", "sophia"].find(k) * 2}, true)
+	mv._changed()
+	pt.seats.dorothy.take_hit({"id": "hw", "from": "x", "to": "Dorothy", "dmg": int(pt.hp("dorothy").now) - 9, "type": "fire"})
+	await _frames(2)
+	await pt._mend("rose", pt._key())
+	await _until(func(): return pt.hp("dorothy").now > 9, 3000)
+	ok("a goblin beside Rose and Dorothy hurt six squares off: Healing Word from where she stands", pt.up() == "rose" and _at(rt) == Vector2i(5, 12) and pt.hp("dorothy").now > 9 and str(pt.last.get("rose", "")).begins_with("Healing Word"), [pt.up(), _at(rt), pt.hp("dorothy"), pt.last.get("rose")])
+	ok("…and the log says why", FileAccess.get_file_as_string(pt.jot.folder.path_join("log.txt")).contains("(Rose: the walk there would be struck at: Healing Word from here)"), pt.jot.folder)
+
+	for k in pt.GIRLS:
+		pt.set_auto(k.key, true)
 
 	# ---- Pause ----
 	pt.set_foes(true)
@@ -231,6 +327,9 @@ func _run() -> void:
 	ok("Pause: the turn stays where it is", held == [str(net.fight.get("cur", "")), int(net.fight.get("round", 0))], net.fight.get("cur"))
 	pt.set_paused(false)
 	ok("Go on: it's played to the end", await _until(func(): return pt.reports.size() == 2, 20000), pt.doing)
+
+	logs.append(pt.jot.last)
+	_log_check(logs)
 
 	# ---- the end: nothing is kept ----
 	pt.stop()

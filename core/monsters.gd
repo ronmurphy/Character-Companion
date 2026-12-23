@@ -367,6 +367,21 @@ static func save_bonus(st: Dictionary, ab: String) -> int:
 	var a = st.get("abilities")
 	return floori((int(a[k]) - 10) / 2.0) if a is Array and a.size() > k else 0
 
+# Undead Fortitude (the SRD's Zombie and Ogre Zombie in both years, and a DM's own creature with the
+# trait): damage that takes it to 0 HP lets it make a CON save, DC 5 + the damage taken, and on a success
+# it's at 1 HP instead. Not for radiant damage, nor a critical hit. Found missing by the play test's log,
+# 2026-12-23. type: the hit's, "slashing and radiant" for one with a rider: any radiant in it counts.
+static func fort_rolls(st: Dictionary, hp: int, dmg: int, type: String, crit: bool) -> bool:
+	if hp <= 0 or dmg < hp or crit or type.to_lower().contains("radiant"):
+		return false
+	var l = st.get("traits", [])
+	return l is Array and (l as Array).any(func(x): return x is Dictionary and str(x.get("name", "")).to_lower().begins_with("undead fortitude"))
+
+# That save with d on its d20: {up (it stays at 1 HP), dc, tot, dice ("d20 (12) + 3 = 15")}.
+static func fort_save(st: Dictionary, dmg: int, d: int) -> Dictionary:
+	var b := save_bonus(st, "con")
+	return {"up": d + b >= 5 + dmg, "dc": 5 + dmg, "tot": d + b, "dice": "d20 (%d) %s %d = %d" % [d, "+" if b >= 0 else "−", absi(b), d + b]}
+
 # Damage after the monster's immunities, resistances and vulnerabilities to its type: [n, note].
 # Bludgeoning, piercing and slashing that hang on the weapon ("from nonmagical weapons",
 # "silvered") are left to the DM: the app can't tell. (The SRD data runs the clauses together:

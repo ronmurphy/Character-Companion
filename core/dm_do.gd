@@ -131,9 +131,12 @@ static func ask(desk, args: Dictionary) -> Dictionary:
 		return T.text("Too many steps (%d): at most %d in one plan." % [raw.size(), MOST], true)
 	if raw.size() == 1 and _name(raw[0]) == "undo":
 		var last: String = desk.last_plan
-		if last == "" or desk.undo_plan(last) != "":
+		if last == "":
 			return T.text("Nothing of yours to undo.", true)
-		return T.text("Undone: " + "; ".join(desk.proposals[last].lines))
+		var no: String = desk.undo_plan(last)
+		if no != "":
+			return T.text(no, true)
+		return T.text("Undone: " + undone_text(desk.proposals[last]))
 	if desk.pending().size() >= desk.MAX_PENDING:
 		return T.text("Too many plans are waiting for the DM already.", true)
 	var c := _context()
@@ -170,7 +173,7 @@ static func outcome(desk, id: String) -> Dictionary:
 		"applied":
 			return T.text("done: " + "; ".join(p.lines) + ((". Didn't work: " + "; ".join(p.failed)) if (p.failed as Array).size() else "") + ((". The DM left out: " + "; ".join(out)) if out.size() else ""))
 		"rejected": return T.text("not done: the DM said not now. Nothing changed.")
-		"undone": return T.text("undone: the DM took it back.")
+		"undone": return T.text("undone: the DM took it back" + (", except what can't be: " + "; ".join(p.get("stayed", [])) if (p.get("stayed", []) as Array).size() else "") + ".")
 		"failed": return T.text("not done: " + "; ".join(p.failed) + ". Read `table` and try again.", true)
 		"stale": return T.text("not done: the DM has another map open now. Read `table` and ask again if it's still wanted.")
 		"closed": return T.text("not done: the chat started fresh first.")
@@ -201,6 +204,7 @@ static func apply(p: Dictionary) -> String:
 	p["lines"] = []
 	p["failed"] = []
 	p["undo"] = []
+	p["stayed"] = []
 	for i in p.steps.size():
 		if not p.on[i]:
 			continue
@@ -215,9 +219,21 @@ static func apply(p: Dictionary) -> String:
 		p.lines.append(said)
 		if r.get("undo") is Callable:
 			p.undo.append(r.undo)
+			if r.has("stays"):
+				p.stayed.append(str(r.stays))
+		else:
+			p.stayed.append(said)  # an Undo can't take it back: a note sent, a fight ended
 	return "applied" if (p.lines as Array).size() else "failed"
 
+# What an Undo took back, and what it couldn't.
+static func undone_text(p: Dictionary) -> String:
+	var stayed: Array = p.get("stayed", [])
+	var back: Array = (p.lines as Array).filter(func(l): return not l in stayed)
+	return "; ".join(back) + (". Can't be taken back: " + "; ".join(stayed) if stayed.size() else "")
+
 static func undo(p: Dictionary) -> String:
+	if (p.undo as Array).is_empty():
+		return "That can't be undone: %s." % "; ".join(p.get("stayed", p.lines))
 	var m = map()
 	if str(p.map) != "" and (m == null or MP.map_file(m.current()) != str(p.map)):
 		return "Open that map again to undo it."
@@ -458,6 +474,7 @@ static func _on(x: Dictionary, k := "on") -> bool:
 	return not (str(x.get(k, true)).to_lower() in ["false", "off", "no", "0"])
 
 const TABLE := "Not at a table: the DM hosts or joins one first."
+const ELSEWHERE := "The players are on another map, and a fight is on theirs. The DM taps Show to the table on this one first."
 
 # A house rule's step in the app's values (core/table_net.gd HOUSE_CHOICES): {k, v, line} or {err}.
 static func _house_step(x: Dictionary) -> Dictionary:
@@ -639,6 +656,8 @@ static func _check(c: Dictionary, x) -> Dictionary:
 		"start_fight":
 			if fighting:
 				return {"err": "A fight is on already."}
+			if c.m != null and c.m.fight_elsewhere():
+				return {"err": ELSEWHERE}
 			s["who"] = []
 			s["line"] = "Start the fight"
 			s["sub"] = "everyone on the map rolls initiative"
@@ -974,16 +993,31 @@ static func _act(c: Dictionary, s: Dictionary) -> Dictionary:
 					m._changed()
 					m._canvas.queue_redraw()}
 		"remove":
+			# In a fight: its place in the order and its conditions too, and who aimed at it (the review,
+			# 2026-12-23: an Undo brought it back with a new roll and nothing on it).
 			var gone := []
+			var here: bool = any_net != null and any_net.role != "guest" and any_net.in_fight()
+			var fid := str(any_net.fight.get("id", "")) if here else ""
 			for w in who:
-				var i := _i_of(m, str(w.tk.get("id", "")))
+				var id := str(w.tk.get("id", ""))
+				var i := _i_of(m, id)
 				if i >= 0:
-					gone.append([i, (w.tk as Dictionary).duplicate(true)])
+					var at_it: Array = m._tokens().filter(func(x): return id != "" and str(x.get("target", "")) == id).map(func(x): return str(x.get("id", "")))
+					gone.append([i, (w.tk as Dictionary).duplicate(true), Fight.entry(any_net.fight, id).duplicate(true) if here else {}, at_it])
 					m.remove_token(i)
 			return {"undo": func():
 				for k in range(gone.size() - 1, -1, -1):
 					var toks: Array = m._tokens()
+					var id := str(gone[k][1].get("id", ""))
+					if here and any_net.in_fight() and str(any_net.fight.get("id", "")) == fid and not (gone[k][2] as Dictionary).is_empty():
+						Fight._came_back(any_net.fight, id)  # (one kept there already: this one instead)
+						if not (any_net.fight.get("went") is Array):
+							any_net.fight["went"] = []
+						any_net.fight.went.append(gone[k][2])  # comes back as one who walked out (core/fight.gd _came_back)
 					toks.insert(mini(gone[k][0], toks.size()), gone[k][1])
+					for x in toks:
+						if str(x.get("id", "")) in gone[k][3] and str(x.get("target", "")) == "":
+							x["target"] = id
 				m._changed()
 				m._canvas.queue_redraw()}
 		"damage", "heal", "temp_hp":
@@ -1016,6 +1050,8 @@ static func _act(c: Dictionary, s: Dictionary) -> Dictionary:
 					if _i_of(m, w[0]) >= 0:
 						m.aim(_i_of(m, w[0]), _i_of(m, w[1]) if w[1] != "" else -1)}
 		"start_fight":
+			if m.fight_elsewhere():
+				return {"err": ELSEWHERE}
 			var area := {}
 			var ids := who.map(func(w): return str(w.tk.get("id", "")))
 			if s.has("room"):
@@ -1163,23 +1199,26 @@ static func _hp(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 					back.append(func(): c.net.fix_heal(id))
 			said.append("%s: %s%d%s" % [w.name, "−" if s.do == "damage" else "+", s.n, " temporary" if s.do == "temp_hp" else ""])
 			continue
-		var r := _monster_hp(c, w.tk, s.n if s.do == "damage" else -s.n, s.why if s.why != "" else "The DM", s.type)
+		# Its resistances, immunities and vulnerabilities count, as its plan said (the review, 2026-12-23).
+		var got: Array = Monsters.after_defences(Monsters.of(w.tk), s.n, s.type) if s.do == "damage" else [-s.n, ""]
+		var r := _monster_hp(c, w.tk, int(got[0]), s.why if s.why != "" else "The DM", s.type)
 		back.append(r.back)
-		said.append("%s: %d to %d hit points%s" % [w.name, r.was, r.now, ", down" if r.now <= 0 and r.was > 0 else ""])
+		said.append("%s: %d to %d hit points%s%s%s" % [w.name, r.was, r.now, ", down" if r.now <= 0 and r.was > 0 else "", " (%s)" % str(got[1]) if str(got[1]) != "" else "", " (%s)" % r.fort if r.fort != "" else ""])
 	return {"said": "; ".join(said), "undo": func():
 		for i in range(back.size() - 1, -1, -1):
 			back[i].call()}
 
-# n off a monster's hit points (less than 0: back on). {was, now, back: Callable}
+# n off a monster's hit points (less than 0: back on). {was, now, fort, back: Callable}
 static func _monster_hp(c: Dictionary, tk: Dictionary, n: int, why: String, type := "") -> Dictionary:
 	var m = c.m
 	var mx := int(tk.get("hp_max", Monsters.of(tk).get("hp", 1)))
 	var was := int(tk.get("hp", mx))
 	var id := str(tk.get("id", ""))
 	var on_table: bool = c.net != null and not c.net.table_token(id).is_empty() and m._table_map(c.rec)
+	var fort := [""]  # a zombie's Undead Fortitude, in words
 	var put := func(by: int, w: String, ty: String):
 		if on_table:
-			c.net.hurt_token(id, by, w, ty)
+			fort[0] = str(c.net.hurt_token(id, by, w, ty).get("fort", ""))
 		else:
 			var i := _i_of(m, id)
 			if i >= 0:
@@ -1192,7 +1231,7 @@ static func _monster_hp(c: Dictionary, tk: Dictionary, n: int, why: String, type
 	var i2 := _i_of(m, id)
 	var now := int(m._tokens()[i2].get("hp", mx)) if i2 >= 0 else clampi(was - n, 0, mx)
 	var took := was - now
-	return {"was": was, "now": now, "back": func():
+	return {"was": was, "now": now, "fort": fort[0], "back": func():
 		if took != 0:
 			put.call(-took, "Undo", "")}
 
@@ -1217,17 +1256,23 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 		if take > 0:
 			var r := _monster_hp(c, w.tk, take, s.why if s.why != "" else "The DM", type)
 			back.append(r.back)
-			bit += ", takes %d%s" % [take, ": down" if r.now <= 0 and r.was > 0 else " (%d left)" % r.now]
+			bit += ", takes %d%s" % [take, ": down" if r.now <= 0 and r.was > 0 else " (%d left%s)" % [r.now, "; " + r.fort if r.fort != "" else ""]]
 		said.append(bit)
 	var pl := who.filter(func(w): return w.player)
 	if pl.size():
 		if c.net == null:
 			return {"err": TABLE}
-		c.net.call_save(pl.map(func(w): return w.dev), {"what": s.why if s.why != "" else "The DM", "ab": s.ab, "dc": s.dc, "dmg": dmg, "type": type, "half": s.half})
+		c.net.call_save(pl.map(func(w): return w.dev), {"what": s.why if s.why != "" else "The DM", "ab": s.ab, "dc": s.dc, "dmg": dmg, "type": type, "half": s.half,
+			"hide_dc": load("res://ui/save_call.gd").hides_dc()})  # the DM's own setting (the review, 2026-12-23: it went out all the same)
 		said.append("%s asked for a %s save" % [_said_who(pl), AB[s.ab]])
-	return {"said": "; ".join(said), "undo": func():
-		for i in range(back.size() - 1, -1, -1):
-			back[i].call()}
+	var r := {"said": "; ".join(said)}
+	if pl.size():
+		r["stays"] = said[-1]  # on their devices already
+	if back.size():
+		r["undo"] = func():
+			for i in range(back.size() - 1, -1, -1):
+				back[i].call()
+	return r
 
 # The turn order.
 static func _turns(c: Dictionary, s: Dictionary, who: Array, n) -> Dictionary:

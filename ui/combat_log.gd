@@ -208,6 +208,8 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 				sub += " (%s)" % e.note
 			if str(e.get("mast", "")) != "":
 				sub += " · " + str(e.mast)  # 2024's Weapon Mastery (ui/hit_card.gd _mast_apply)
+			if str(e.get("fort", "")) != "":
+				sub += " · " + str(e.fort)  # a zombie's Undead Fortitude (ui/hit_card.gd _fort)
 			if e.has("hp") and e.has("hp_max") and (dm or not _creature(e)):
 				sub += " · HP %d/%d" % [int(e.hp), int(e.hp_max)]
 			if not e.has("taken") and not e.get("miss", false):

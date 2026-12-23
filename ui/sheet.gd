@@ -2539,7 +2539,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	if free == "":
 		_cleave_watch(a)
 	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
-		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": mast})
+		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": mast, "critical": h[2] == 20 or auto})
 	var ml := Mastery.if_line(ch, a)
 	if ml != "":
 		h[3].append([ml, t.accent])
@@ -2605,7 +2605,8 @@ func _roll_damage(a: Dictionary) -> void:
 	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
 	if not (recent and lh.get("miss", false)):
 		_send_attack(str(a.name), int(lh.roll) if recent else null, recent and lh.get("crit", false), int(dm[1]) + int(rr.add), _dmg_type(a), false,
-			{"rolls": (lh.get("rolls", []) if recent else []) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": Mastery.sent(ch, a)})
+			{"rolls": (lh.get("rolls", []) if recent else []) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": Mastery.sent(ch, a),
+				"critical": recent and (lh.get("crit", false) or lh.get("auto", false))})
 	_last_hit = {}
 
 var _last_hit := {}  # the last attack roll from the sheet: its damage, tapped next, goes with it
@@ -5165,7 +5166,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			riders.append_array(rr.lines)
 			each.append(str(r[1]) + (" (critical)" if d == 20 else (" (critical if it hits)" if auto else "")))
 			sum += int(r[1]) + int(rr.add)
-			rays.append({"roll": int(h[1]), "crit": d == 20, "dmg": int(r[1]) + int(rr.add), "parts": rr.parts,
+			rays.append({"roll": int(h[1]), "crit": d == 20, "critical": d == 20 or auto, "dmg": int(r[1]) + int(rr.add), "parts": rr.parts,
 				"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [str(r[0]), typ])] + _said_rolls(rr.lines)})
 		if sp.get("attack") != null:
 			lines.append(["To hit: " + ", ".join(hits), hit_col()])
@@ -5350,8 +5351,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			_send_area(sp, place, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how)  # how: its save, if any, and its dice
 		elif multi and sp.get("attack") != null:
 			for ray in rays:  # Scorching Ray: a row each on the DM's card, each with its own roll
-				_send_attack(str(sp.name), int(ray.roll), ray.crit, int(ray.dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), false, {"rolls": ray.rolls, "parts": ray.parts})
+				_send_attack(str(sp.name), int(ray.roll), ray.crit, int(ray.dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), false, {"rolls": ray.rolls, "parts": ray.parts, "critical": ray.critical})
 		else:
+			how["critical"] = spell_crit or spell_auto
 			_send_attack(str(sp.name), int(hit_total) if hit_total != null else null, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
 	if sc_conds.size():
 		var sc_x := {"save_ab": str(sp.save), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": false,
@@ -5640,7 +5642,7 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 	var dmg := int(r[1]) + int(rr.add)
 	_toast(head, h[3] + [[h[0], hit_col()], ["Damage: %s %s%s" % [r[0], typ, "  critical!" if crit else ""], dmg_col()]] + rr.lines,
 		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dmg), dmg_col()]])
-	_send_attack(str(sp.name), int(h[1]), crit, dmg, typ, false, {"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [r[0], typ])] + _said_rolls(rr.lines), "parts": rr.parts})
+	_send_attack(str(sp.name), int(h[1]), crit, dmg, typ, false, {"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [r[0], typ])] + _said_rolls(rr.lines), "parts": rr.parts, "critical": crit or auto})
 
 # What the player is told (and the table's history keeps, ui/combat_log.gd) when a spell's damage
 # isn't rolled at the cast (the user, 2026-12-09: "if something is supposed to do damage and we don't

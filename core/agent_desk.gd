@@ -448,7 +448,7 @@ func undo_plan(id: String) -> String:
 		return why
 	p.status = "undone"
 	last_plan = ""
-	_log("change", "No: undone: " + "; ".join(p.lines))
+	_log("change", "No: undone: " + (load(DM_DO).undone_text(p) if p.has("steps") else "; ".join(p.lines)))
 	changed.emit()
 	applied.emit()
 	return ""

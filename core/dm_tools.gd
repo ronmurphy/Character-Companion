@@ -62,8 +62,11 @@ static func _net():
 	var tree := Engine.get_main_loop() as SceneTree
 	return load("res://core/table_net.gd").running(tree) if tree != null else null
 
-# The map the table is on (or, off a table, the one open on the DM's screen).
+# The map the wizard is asked about: the one open on the DM's screen, also when the players are on another
+# (`do` acts on that one: the review, 2026-12-23, `table` told of the players' map), else the table's.
 static func _dm_map(ch: Dictionary, net) -> Dictionary:
+	if _looking(net):
+		return load("res://core/dm_do.gd").map().current()
 	if net != null and net.role != "":
 		var r: Dictionary = net.host_rec()
 		if not r.is_empty():
@@ -73,6 +76,11 @@ static func _dm_map(ch: Dictionary, net) -> Dictionary:
 		if r is Dictionary and map_file != "" and MP.map_file(r) == map_file:
 			return r
 	return {}
+
+# The DM looks at a map of their own while the players are on another.
+static func _looking(net) -> bool:
+	var m = load("res://core/dm_do.gd").map()
+	return net != null and net.role != "" and m != null and not m.current().is_empty() and m.fight_elsewhere()
 
 static func table_text(ch: Dictionary) -> String:
 	var net = _net()
@@ -110,6 +118,8 @@ static func table_text(ch: Dictionary) -> String:
 				bits.append("aiming at " + _tok_name(rec, str(tk.target)))
 			toks.append(" · ".join(bits))
 		L.append("Tokens:\n- " + "\n- ".join(toks) if toks.size() else "Tokens: none")
+		if _looking(net):
+			L.append("The DM looks at this map by themselves: the players are on another one, and don't see this one or what's put on it till the DM taps Show to the table. A fight can only start on theirs.")
 	if net != null:
 		L.append("House rules: %s." % load("res://core/house.gd").line(net))
 	var f: Dictionary = net.fight if net != null else {}

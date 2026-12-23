@@ -454,7 +454,7 @@ static func hp_bar(t: Dictionary, frac: float) -> Control:
 static func _down_switch(mv, tk: Dictionary) -> Control:
 	if int(tk.get("hp", 1)) != 0 or not mv._is_monster(tk):
 		return null
-	return switch(mv.t, [["Down", mv.t.danger, "skull"], ["Stays up at 1", mv.t.success, "Charmed"]], 0, func(_i: int):
+	var sw := switch(mv.t, [["Down", mv.t.danger, "skull"], ["Stays up at 1", mv.t.success, "Charmed"]], 0, func(_i: int):
 		tk["hp"] = 1
 		TableNet.restore_aims(mv._tokens(), tk)
 		var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
@@ -463,6 +463,14 @@ static func _down_switch(mv, tk: Dictionary) -> Control:
 		mv._changed()
 		mv._show_token_bar()
 		mv._canvas.queue_redraw())
+	# Its hit points taken off by hand: the app doesn't know the damage or its type, so the save is the DM's.
+	var st := Monsters.of(tk)
+	if not Monsters.fort_rolls(st, 1, 1, "", false):
+		return sw
+	var b := Monsters.save_bonus(st, "con")
+	var why := K.L("Undead Fortitude: a CON save (%s) against DC 5 + the damage keeps it up at 1 HP, unless the damage was radiant or a critical hit." % load("res://core/util.gd").signed(b), mv.t.fb, 13, mv.t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	why.name = "FortNote"
+	return K.VB(4, [sw, why])
 
 # AC, speed, passive Perception, and the abilities that matter most in a fight, as small boxes.
 static func _numbers(mv, st: Dictionary, tk := {}) -> Control:

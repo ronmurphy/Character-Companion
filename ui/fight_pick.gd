@@ -29,6 +29,9 @@ static func open(map) -> Control:
 			return null
 		was._finish()  # an encounter's placer, or this one: this one instead
 	map._close_pop()
+	if map.fight_elsewhere():
+		map.map_note("Your players are on another map, and a fight is on theirs. Show them this one first.", map.show_to_table, 8.0, "Show to the table")
+		return null
 	var p = load("res://ui/fight_pick.gd").new()
 	p.name = "FightPick"
 	p.mv = map

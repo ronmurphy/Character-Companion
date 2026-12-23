@@ -514,11 +514,22 @@ party of four the DM puts on the map from ••• › Play test, to try a figh
   attacks and spells by the sheet's rules; `core/play_test.gd` runs the turns. The cards are
   `ui/girls_bar.gd`, her real sheet `ui/girls_sheet.gd`, the start window and the report `ui/play_test.gd`.
   Her picture is `art/party/<key>.png` when it's there, else her initials (`PlayTest.face`).
-- **Nothing is kept:** no XP or loot, never saved among the characters (`_saved`, `core/storage.gd save`), and
-  the map's monsters, doors and explored squares go back as they were (`keep` / `put_back`; the map holds
-  `test_was` meanwhile, so an app closed mid-test puts them back when the DM's screen next opens).
+- **Nothing is kept but the log:** no XP or loot, never saved among the characters (`_saved`,
+  `core/storage.gd save`), and the map's monsters, doors and explored squares go back as they were (`keep` /
+  `put_back`; the map holds `test_was` meanwhile, so an app closed mid-test puts them back when the DM's screen
+  next opens). Every map shown during the test is kept that way (`TableNet.share`), and only the DM's own
+  tokens: a real player's stays where they walked it. `test_was` never goes to a player (`MapPhoto.DM_ONLY`).
   **Reset map** (`reset_map`) does it with the test still on, every monster at full hit points; what the DM
   changes after it (a monster moved, a door locked) stays when the test ends.
+- **A map only the DM has seen** isn't shown to real players by starting a test: the window asks first, and
+  the players' own map comes back at the end.
+- **The log** (`core/test_log.gd`, `ui/test_shot.gd`; the user's idea, 2026-12-23): each fight and each Explore
+  writes `user://playtests/<date> <map>/`: `start.jpg` and `end.jpg` (from above, squares numbered) and
+  `log.txt` (who stood where, every walk square by square, roll, hit point, door, and why: `_why`). On the DM's
+  device only, the newest 10. Read it before guessing at what the girls did: it's how Undead Fortitude was
+  found missing. `~/.config/plasmallm/tools/cc-fight-trial.sh` on the owner's laptop makes one without a screen.
+- **Several characters are on this device during a test**, so damage goes to the sheet it's about
+  (`table_net._tell_sheets`), never to every open one (`call_group("cc_sheets", "outside_hit", …)` with a number).
 - **One of them leads** and the whole party plays her way: `core/party_style.gd`, numbers only (how early they
   heal and rest, whether they hold a doorway, whom they go for first). A new way of playing is a number there.
 - **Explore:** `core/adventure.gd` walks them through the map a `step()` at a time between fights, to clear it
@@ -570,6 +581,12 @@ srd rules always"):
 6. The DM's device (`ui/hit_card.gd player_attack`) compares the roll with the monster's AC and
    applies its resistances (`after_defences`). It shows "It hits" or "It misses" with the dice's
    answer ticked, and the DM decides.
+   - `crit` is the natural 20 (it always hits); **`critical`** is a critical hit however it came (a wider
+     range, a Paralyzed target). Send both: a rule about critical hits asks `critical`.
+   - A zombie at 0 HP makes its **Undead Fortitude** save by itself (`Monsters.fort_rolls`, `fort_save`):
+     not for radiant damage or a critical hit. With no card (`hurt_token` without a `log_id`: Hellish
+     Rebuke, the wizard) the table rolls it.
+   - Every way to take a creature's hit points goes through `after_defences`, the wizard's too.
 
 The roll's message shows **"to-hit / damage"** as one big number pair, in two colours
 (`hit_col()`, `dmg_col()`), so the two are never mixed up.
@@ -739,7 +756,12 @@ art or code). They should replace the plain roll message while keeping the same 
     (`desk.read_web`): a page's words must never act at the table.
   - **A player's sheet is never touched by it.** Damage, healing and saves go to the player's device
     as the DM's own cards do, and the player answers there.
-  - A step that Undo can't take back (a note sent, a save asked, a fight's end) says `stays: true`.
+  - A step that Undo can't take back (a note sent, a save asked, a fight's end) says `stays: true`. What
+    stayed is in `p.stayed`, and Undo says so (`undone_text`): never "Undone" for something that wasn't.
+  - The map it reads and acts on is the one **the DM looks at**, which can be another than the players' (it's
+    told so). No fight starts on a map that isn't the table's: `map_view.fight_elsewhere()`, for the DM's own
+    Start fight too, with "Show to the table" beside it.
+  - What it sends the players hides the same things the DM's cards hide (a save's DC, `hide_dc`).
 - **Fill-ins** (`core/fill_in.gd`, `ui/fill_card.gd`): the wizard writes a feature, feat or spell from
   a book in the app's own format, as a `fill_in` change (the level-up window's "From the wizard",
   and "Fill in with the wizard" on anything with no text). The owner's line (2026-12-12): read the

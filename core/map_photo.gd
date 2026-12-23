@@ -330,8 +330,9 @@ static func shared_record(rec: Dictionary) -> Dictionary:
 # encounters, its loot tables, its NPCs; ui/map_notes.gd: the DM's notes on it): never sent to the table's
 # players (Antigravity's review, 2026-12-13). Its name too (ui/map_view.gd Rename; the user's pick A,
 # 2026-12-21, mockups/shots/app/map-name-options.jpg): "The trap room" would give the surprise away, so the
-# players' bar keeps the date.
-const DM_ONLY := ["roster", "encounters", "loot", "dm_notes", "npcs", "name"]
+# players' bar keeps the date. And what a play test puts back at its end (core/play_test.gd keep): it names
+# every monster and door as they were.
+const DM_ONLY := ["roster", "encounters", "loot", "dm_notes", "npcs", "name", "test_was"]
 
 # A map record as the table's players get it: shared_record without the DM's own lists.
 static func table_record(rec: Dictionary) -> Dictionary:

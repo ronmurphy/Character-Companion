@@ -499,7 +499,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		types.append(typ2)
 	var s := {"who": str(r.get("who", "A player")), "to": str(tk.get("name", r.get("to", "it"))), "art": str(tk.get("art", "")),
 		"what": str(r.get("attack", "")), "type": " and ".join(types), "id": id, "why": "%s (%s)" % [str(r.get("attack", "")), str(r.get("who", ""))],
-		"missing": tk.is_empty(), "applied": 0, "kind": "plain", "how": "", "log_id": TableNet.new_id(), "dev": str(r.get("dev", ""))}
+		"missing": tk.is_empty(), "applied": 0, "kind": "plain", "how": "", "log_id": TableNet.new_id(), "dev": str(r.get("dev", "")),
+		"critical": r.get("crit", false) == true or r.get("critical", false) == true}  # critical: by a wider range, or on a paralyzed one, if it hits
 	var full: Array = _defended(st, n, typ, n2, typ2, parts)
 	s["note"] = full[1]
 	# The dice behind it, for History (ui/combat_log.gd roll_lines): the player's, and here its AC.
@@ -644,8 +645,9 @@ static func _cover_fits(s: Dictionary) -> bool:
 	return s.get("cov") is Dictionary and not s.get("missing", false) and (s.cov.has("roll") or str(s.cov.get("ab", "")) == "DEX")
 
 # Puts option k on (the HP moves by the difference from what's on now), then redraws the card.
-static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control, k: int) -> void:
-	if not is_instance_valid(holder):
+# late: the card may have gone (its CON save's dice landed after a tap on it): the call still counts.
+static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control, k: int, late := false) -> void:
+	if not late and not is_instance_valid(holder):
 		return
 	var want := int(s.options[k].k)
 	var tk: Dictionary = {} if s.missing else net.table_token(s.id)
@@ -658,6 +660,8 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 		# a 7 on a goblin at 3 took 3, so "It misses" gives 3 back, not 7.
 		var h0 := now + int(s.get("lost", 0))
 		var to := clampi(h0 - want, 0, mx)
+		if _fort(tree, t, net, s, holder, k, h0, want, tk):
+			to = 1
 		if to != now:
 			net.hurt_token(s.id, now - to, s.why, s.type, s.log_id)
 		s["lost"] = h0 - to
@@ -677,7 +681,52 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 	_cond_apply(net, s, s.options[k].get("on", false) == true and s.kind == "save" and not s.options[k].get("undo", false))
 	_mast_apply(tree, t, net, s, holder)
 	_dm_log(net, s)
-	_dm_redraw(tree, t, net, s, holder)
+	if is_instance_valid(holder):
+		_dm_redraw(tree, t, net, s, holder)
+
+# Undead Fortitude (core/monsters.gd fort_rolls): whether a zombie this call would drop stays up at 1 HP.
+# Its CON save is rolled once for the hit, on the DM's device; the DM may say otherwise (f.dm). With the
+# monsters' 3D dice it stands at 1 until they land. fort_line says it on the card, fort_said for everyone.
+static func _fort(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control, k: int, hp: int, dmg: int, tk: Dictionary) -> bool:
+	var f: Dictionary = s.get("fort", {})
+	s["fort_line"] = ""
+	s["fort_said"] = ""
+	s.rolls.erase(f.get("roll"))
+	f["wait"] = false
+	var st: Dictionary = Monsters.of(tk)
+	if not Monsters.fort_rolls(st, hp, dmg, str(s.type), s.get("critical", false) == true):
+		return false
+	s["fort"] = f
+	if not f.has("d"):
+		if DiceHand.monsters():
+			f["wait"] = true
+			s.fort_line = "Undead Fortitude: its CON save…"
+			if not f.get("asked", false):
+				f["asked"] = true
+				var hid := holder.get_instance_id() if is_instance_valid(holder) else 0
+				_monster_d20(tree, tk, "CON save", func(d: int):
+					f["d"] = d
+					if is_instance_valid(net):
+						_dm_apply(tree, t, net, s, instance_from_id(hid) as Control if hid != 0 else null, int(s.pick), true))
+			return true
+		f["d"] = randi_range(1, 20)
+	var got := Monsters.fort_save(st, dmg, int(f.d))
+	f["up"] = f.dm if f.has("dm") else got.up
+	f["roll"] = CombatLog.roll("Undead Fortitude, CON save", str(got.dice), "DC %d" % int(got.dc), false, true)
+	s.rolls.append(f.roll)
+	s.fort_line = "Undead Fortitude: CON save %d vs DC %d: %s%s" % [int(got.tot), int(got.dc), "it stays up at 1 HP" if f.up else "it goes down", " (your call)" if f.has("dm") else ""]
+	s.fort_said = "Undead Fortitude: it stays up" if f.up else "Undead Fortitude fails"
+	return f.up
+
+# The DM's own call on it, "" for none, and its button.
+static func _fort_word(s: Dictionary) -> String:
+	if str(s.get("fort_line", "")) == "" or s.fort.get("wait", false):
+		return ""
+	return "It goes down" if s.fort.up else "It stays up at 1"
+
+static func _dm_fort(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
+	s.fort["dm"] = not s.fort.up
+	_dm_apply(tree, t, net, s, holder, int(s.pick))
 
 # A save spell's condition (s.cond) on its creature's fight entry, or off again when the DM picks
 # "It saved" or Undo. Only in a fight (conditions live in it).
@@ -708,7 +757,7 @@ static func _mast_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, hold
 		return
 	var o: Dictionary = s.options[s.pick]
 	var hit: bool = o.get("on", false) == true and not o.get("undo", false)
-	var up: bool = hit and int(s.get("hp", 1)) > 0  # nothing more happens to one that's down
+	var up: bool = hit and int(s.get("hp", 1)) > 0 and not s.get("fort", {}).get("wait", false)  # nothing more happens to one that's down
 	s["mast_line"] = ""
 	s["mast_said"] = ""
 	var who := str(s.who)
@@ -954,6 +1003,8 @@ static func _dm_log(net, s: Dictionary) -> void:
 			"by_dev": str(s.get("dev", "")), "to_id": str(s.get("id", ""))})  # for the rewards' "most damage"
 		if s.has("mast"):
 			e["mast"] = str(s.get("mast_said", ""))
+		if s.has("fort"):
+			e["fort"] = str(s.get("fort_said", ""))
 		if s.get("rolls", []).size():
 			e["rolls"] = s.rolls
 		if not s.missing:
@@ -1000,6 +1051,10 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		var ml := K.L(str(s.mast_line), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		ml.name = "MastLine"
 		v.add_child(ml)
+	if str(s.get("fort_line", "")) != "":
+		var fl := K.L(str(s.fort_line), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		fl.name = "FortLine"
+		v.add_child(fl)
 	if not s.missing and dmg > 0 and int(s.hp) <= 0:
 		v.add_child(K.L("%s is down." % s.to, t.fb, 14, t.danger))
 	var row := HFlowContainer.new()
@@ -1019,6 +1074,11 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		mb.name = "MastCall"
 		mb.size_flags_horizontal = Control.SIZE_FILL
 		row.add_child(mb)
+	if _fort_word(s) != "":
+		var fb := _button(t, _fort_word(s), "", t.accent, func(): _dm_fort(tree, t, net, s, holder))
+		fb.name = "FortCall"
+		fb.size_flags_horizontal = Control.SIZE_FILL
+		row.add_child(fb)
 	if _cover_fits(s):
 		var DmCard = load("res://ui/dm_card.gd")
 		var why: String = DmCard.cover_said(int(s.cov.n), s.cov.auto, s.cov.get("dm", false) == true, "AC" if s.cov.has("roll") else "on the save")
@@ -1096,6 +1156,8 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		bits.append(str(s.note))
 	if str(s.get("mast_line", "")) != "":
 		bits.append(str(s.mast_line))
+	if str(s.get("fort_line", "")) != "":
+		bits.append(str(s.fort_line))
 	var words := K.VB(0, [K.L(str(s.to), t.fb, 15, t.text), K.L(" · ".join(bits), t.fb, 12, t.danger if down else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row := K.HB(10, [K.center_v(_face({"from": s.to, "art": s.art}, t, 40)), words,
@@ -1111,6 +1173,8 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 			btns.add_child(_chip(t, label, t.danger if int(x.k) > 0 else t.text2, func(): _dm_apply(tree, t, net, s, holder, kk)))
 		if _mast_word(s) != "":
 			btns.add_child(_chip(t, _mast_word(s), t.accent, func(): _dm_mast(tree, t, net, s, holder)))
+		if _fort_word(s) != "":
+			btns.add_child(_chip(t, _fort_word(s), t.accent, func(): _dm_fort(tree, t, net, s, holder)))
 		# Its cover: always on an attack's row; on a save's only when there is some (a Fireball's rows are many).
 		if _cover_fits(s) and (s.cov.has("roll") or int(s.cov.auto.get("n", 0)) > 0 or int(s.cov.n) > 0):
 			btns.add_child(load("res://ui/dm_card.gd").cover_chip(t, int(s.cov.n), func(n: int): _dm_cover(tree, t, net, s, holder, n), true))

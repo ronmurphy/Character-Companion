@@ -26,6 +26,7 @@ var _card: Control
 var _title: Label
 var _foot: HBoxContainer
 var _why := ""
+var _show := false  # asked: this map isn't the players' (core/play_test.gd start)
 
 static func open(map) -> Control:
 	var v := _new(map.get_tree(), map.t)
@@ -178,7 +179,7 @@ func _start() -> void:
 		var w := _words(_why, 13.5, t.danger)
 		w.name = "Why"
 		_list.add_child(w)
-	_foot.add_child(K.expand(_button("Go", "Put them on this map", _go, true)))
+	_foot.add_child(K.expand(_button("Go", "Show it and start" if _show else "Put them on this map", _go, true)))
 	_foot.add_child(_button("NotNow", "Not now", close))
 
 func _lead_row() -> void:
@@ -224,10 +225,12 @@ func _level(text: String, to: int, on: bool) -> Control:
 	return p
 
 func _go() -> void:
-	var got: Dictionary = PT.start(mv, {"level": int(_was.level), "auto": _was.auto.duplicate(), "foes_auto": _was.foes_auto, "leader": str(_was.leader)})
+	var got: Dictionary = PT.start(mv, {"level": int(_was.level), "auto": _was.auto.duplicate(), "foes_auto": _was.foes_auto, "leader": str(_was.leader), "show": _show})
 	if got.has("why"):
 		_why = str(got.why)
+		_show = got.get("show", false)
 		_fill()
+		_scroll.set_deferred("scroll_vertical", 99999)  # it's below the four
 		return
 	mv._rebuild_bar()
 	close()
@@ -323,6 +326,7 @@ func _ran() -> void:
 		for r in before.slice(-5):
 			var l: int = r.rests.filter(func(x): return x.long).size()
 			_list.add_child(_words("%s leading, level %d: %s. %s, %s." % [str(PT.girl(str(r.leader)).name), int(r.level), ran(r).left(1).to_lower() + ran(r).substr(1), _n(r.fights.size(), "fight"), _n(l, "long rest") if l else _n(r.rests.size(), "short rest")], 12.5, t.text))
+	_log_row()
 	_foot.add_child(_button("Reset", "Reset map", _reset))
 	_foot.add_child(K.expand(_button("Close", "Go on", close, true)))
 
@@ -428,6 +432,7 @@ func _after() -> void:
 			K.expand(K.VB(3, [K.HB(8, [K.expand(K.L(str(g.name), t.fb, 15, t.text)), hp]),
 				K.bar(share, Color(t.text2, 0.25), t.success if share > Bar.LOW else t.danger, 6),
 				_words(". ".join(said) + ". " + left(g), 12)]))])))
+	_log_row()
 	if pt != null and is_instance_valid(pt) and pt.can_again():
 		_foot.add_child(_button("Again", "Same fight again", func():
 			close()
@@ -440,6 +445,24 @@ func _after() -> void:
 			pt.changed.emit()
 		close()))
 	_foot.add_child(K.expand(_button("Close", "Go on", close, true)))
+
+# The log of it (core/test_log.gd): its folder on a computer, its words to paste on a phone or tablet.
+func _log_row() -> void:
+	var at: String = pt.jot.last if pt != null and is_instance_valid(pt) and pt.jot != null else ""
+	if at == "":
+		return
+	var phone := OS.has_feature("mobile")
+	var said := K.L("Copy the log" if phone else "Open the log", t.fb, 13, t.accent)
+	var b := K.P({"fill": Color(t.text2, 0.1), "radius": 10, "border": Color(t.accent, 0.4), "bw": 1.0}, said, [10, 6, 10, 6])
+	b.name = "Log"
+	K.on_tap(b, func():
+		if phone:
+			DisplayServer.clipboard_set(FileAccess.get_file_as_string(at.path_join("log.txt")))
+			said.text = "Copied"
+		else:
+			OS.shell_open(ProjectSettings.globalize_path(at)))
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	_list.add_child(K.HB(10, [K.expand(K.center_v(_words("Written down: every move and roll, and the map at the start and the end.", 12))), K.center_v(b)]))
 
 # "Left: 2 of 4 level 1 slots, Action Surge 0 of 1".
 static func left(g: Dictionary) -> String:
