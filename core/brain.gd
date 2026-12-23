@@ -9,6 +9,7 @@ const Monsters := preload("res://core/monsters.gd")
 const Area := preload("res://core/area.gd")
 
 const HEAL_AT := 0.4  # "healer will heal any party member that is at 40% or less hp" (the user, 2026-12-22)
+const MARK := 25.0  # what the party's one target is worth to each (core/party_style.gd): some 16 squares' walk, never a provoked attack
 const LOOK := 60  # squares a search goes at most, so a huge map stays quick
 
 # Squares between two rects' edges: 0 on each other, 1 side by side (ui/target_pick.gd gap).
@@ -82,7 +83,8 @@ static func provokes(from: Rect2i, path: Array, threats: Array) -> int:
 # be attacked this turn. foes: [{at: rect, hp, …}] living ones. o: {reach (squares it attacks from), ranged,
 # want (squares it likes to keep between: a bow's 6), threats (provokes), sneak: [the friends' rects] (a foe
 # beside one of them is worth more: Sneak Attack), free (leaving a reach costs nothing: Disengage), near (what
-# somebody beside it costs a ranged one: 40, about its disadvantage)}.
+# somebody beside it costs a ranged one: 40, about its disadvantage), mark (the foe everybody goes for: its
+# index)}. w.sight: the walls as they are now, when w.walls has the doors it would open on its way open.
 static func spot(at: Rect2i, foes: Array, sq: Dictionary, w: Dictionary, o: Dictionary) -> Dictionary:
 	var best := {}
 	var best_v := -INF
@@ -90,10 +92,11 @@ static func spot(at: Rect2i, foes: Array, sq: Dictionary, w: Dictionary, o: Dict
 	var ranged: bool = o.get("ranged", false)
 	var want := int(o.get("want", reach))
 	var threats: Array = o.get("threats", [])
-	var walls: Array = w.get("walls", [])
+	var walls: Array = w.get("sight", w.get("walls", []))
+	var shut: bool = w.has("sight") and walls.any(func(x): return x is Dictionary and str(x.get("k", "")) == "door" and Walls.shut(x))
 	for i in foes.size():
 		var f: Dictionary = foes[i]
-		var worth := 0.0
+		var worth := MARK if i == int(o.get("mark", -1)) else 0.0
 		if o.get("sneak") is Array and (o.sneak as Array).any(func(r): return gap(r, f.at) <= 1):
 			worth += 30.0
 		worth -= minf(20.0, float(f.get("hp", 20)) * 0.25)  # finish the hurt one, when the rest is the same
@@ -114,10 +117,11 @@ static func spot(at: Rect2i, foes: Array, sq: Dictionary, w: Dictionary, o: Dict
 			if v <= best_v:
 				continue
 			# The costly questions last: can it attack from there, and what does the way there cost?
-			if ranged:
-				if not Walls.sees(walls, here, f.at, true):
-					continue
-			elif not Walls.in_reach(walls, here, f.at, reach):
+			var can: bool = Walls.sees(walls, here, f.at, true) if ranged else Walls.in_reach(walls, here, f.at, reach)
+			if not can and shut and sq[p].d > 0:
+				var then := opened(walls, at.position, way(sq, p))
+				can = then.size() > 0 and (Walls.sees(then, here, f.at, true) if ranged else Walls.in_reach(then, here, f.at, reach))
+			if not can:
 				continue
 			if not o.get("free", false) and sq[p].d > 0:
 				v -= 45.0 * provokes(at, way(sq, p), threats)
@@ -129,20 +133,145 @@ static func spot(at: Rect2i, foes: Array, sq: Dictionary, w: Dictionary, o: Dict
 		best["path"] = way(sq, best.to)
 	return best
 
+# The walls once the doors this path goes through are open: [] when it goes through no shut one.
+static func opened(walls: Array, from: Vector2i, path: Array) -> Array:
+	var ks := {}
+	var at := from
+	for p in path:
+		for k in Walls.doors_on(walls, at, p):
+			ks[k] = true
+		at = p
+	if ks.is_empty():
+		return []
+	var out := walls.duplicate()
+	for k in ks:
+		out[k] = (walls[k] as Dictionary).duplicate()
+		out[k]["open"] = true
+	return out
+
+# ---------- the party together ----------
+
+# Which foe everybody goes for: foes [{at, hp, cr, seen}], us [rects]. how: "near", "weak" or "strong". Those
+# somebody sees come first. Its index, -1 with none.
+static func pick_mark(foes: Array, us: Array, how: String) -> int:
+	var best := -1
+	var best_v := INF
+	for i in foes.size():
+		var f: Dictionary = foes[i]
+		var far := INF
+		for r in us:
+			far = minf(far, float(gap(r, f.at)))
+		var v := far
+		match how:
+			"weak": v = float(f.get("hp", 0)) + far * 0.1
+			"strong": v = -float(f.get("cr", 0)) * 1000.0 + float(f.get("hp", 0)) + far * 0.1
+		if not f.get("seen", true):
+			v += 1e6
+		if v < best_v:
+			best_v = v
+			best = i
+	return best
+
+# Where one of them holds a doorway: a square of sq (where she can go this turn) where no foe gets to any of
+# her friends while she stands in it, and at most three squares are open to attack her from. {to, front} or {}.
+# foes, friends: rects; w: her world, the doors the foes can open open.
+static func hold(sq: Dictionary, foes: Array, friends: Array, w: Dictionary) -> Dictionary:
+	if foes.is_empty() or friends.is_empty():
+		return {}
+	var g := {}  # each square's open neighbours, found once
+	var by := Walls.by_square(w.get("walls", []), int(w.get("cols", 0)), int(w.get("rows", 0)))
+	var list := []
+	for p in sq:
+		if sq[p].stop and _mouth(p, g, by, w):
+			var mean := 0.0
+			for f in friends:
+				mean += float(gap(Rect2i(p, Vector2i.ONE), f))
+			list.append([float(sq[p].d) * 0.5 + mean / friends.size(), p])
+	list.sort_custom(func(a, b): return a[0] < b[0])
+	var best := {}
+	var best_v := INF
+	for x in list.slice(0, 12):
+		var p: Vector2i = x[1]
+		var out := _flood(foes, p, g, by, w)
+		if friends.any(func(f): return _near(f, out)):
+			continue
+		var front := 0
+		for q in _open(p, g, by, w):
+			front += 1 if out.has(q) else 0
+		if front < 1 or front > 3:
+			continue
+		var v: float = x[0] + front * 3.0
+		if v < best_v:
+			best_v = v
+			best = {"to": p, "front": front}
+	return best
+
+# Whether a square is at a gap: open one way, and shut on both sides of that way (a door, a passage).
+static func _mouth(p: Vector2i, g: Dictionary, by: Dictionary, w: Dictionary) -> bool:
+	var here := _open(p, g, by, w)
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if not (p + d) in here:
+			continue
+		var side := Vector2i(d.y, d.x)
+		if [side, -side].all(func(s): return not (p + s) in here or not (p + s + d) in _open(p + s, g, by, w)):
+			return true
+	return false
+
+static func _open(p: Vector2i, g: Dictionary, by: Dictionary, w: Dictionary) -> Array:
+	if not g.has(p):
+		var out := []
+		for s in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]:
+			var nx: Vector2i = p + s
+			if nx.x < 0 or nx.y < 0 or (int(w.get("cols", 0)) > 0 and nx.x >= int(w.cols)) or (int(w.get("rows", 0)) > 0 and nx.y >= int(w.rows)):
+				continue
+			if not Walls.blocks_by(by, p, nx, 1) and not Walls.nogo_hits(w.get("nogo", {}), nx, 1):
+				out.append(nx)
+		g[p] = out
+	return g[p]
+
+# Every square the foes can get to with somebody standing in `no`.
+static func _flood(foes: Array, no: Vector2i, g: Dictionary, by: Dictionary, w: Dictionary) -> Dictionary:
+	var out := {}
+	var q := []
+	for f in foes:
+		for x in f.size.x:
+			for y in f.size.y:
+				var p := Vector2i(f.position.x + x, f.position.y + y)
+				out[p] = true
+				q.append(p)
+	var head := 0
+	while head < q.size():
+		for nx in _open(q[head], g, by, w):
+			if nx != no and not out.has(nx):
+				out[nx] = true
+				q.append(nx)
+		head += 1
+	return out
+
+# Whether they get to somebody: into the squares she's in, which means beside her too.
+static func _near(r: Rect2i, out: Dictionary) -> bool:
+	for x in r.size.x:
+		for y in r.size.y:
+			if out.has(Vector2i(r.position.x + x, r.position.y + y)):
+				return true
+	return false
+
 # How far a square is from standing straight beside: a walk ends facing its foe, not at its corner.
 static func _off_line(a: Rect2i, b: Rect2i) -> float:
 	var d := (Vector2(a.position) + Vector2(a.size) / 2.0 - Vector2(b.position) - Vector2(b.size) / 2.0).abs()
 	return minf(d.x, d.y)
 
 # Nobody to attack from anywhere it can get to: the square that brings it nearest to one, by the way it
-# would walk (sq reaches further than it can go this turn; steps: how far it can). {to, path, foe} or {}.
-static func nearer(at: Rect2i, foes: Array, sq: Dictionary, steps: int, reach := 1) -> Dictionary:
+# would walk (sq reaches further than it can go this turn; steps: how far it can). {to, path, foe, shut_out
+# (there's no way to them at all)} or {}.
+# walls: a square across one of these from a foe isn't beside it ([]: not asked).
+static func nearer(at: Rect2i, foes: Array, sq: Dictionary, steps: int, reach := 1, walls: Array = []) -> Dictionary:
 	var goal := {}
 	for i in foes.size():
 		for p in sq:
 			if gap(Rect2i(p, at.size), foes[i].at) > reach:
 				continue
-			if goal.is_empty() or int(sq[p].d) < int(goal.d):
+			if (goal.is_empty() or int(sq[p].d) < int(goal.d)) and (walls.is_empty() or Walls.in_reach(walls, Rect2i(p, at.size), foes[i].at, reach)):
 				goal = {"p": p, "d": int(sq[p].d), "foe": i}
 	if goal.is_empty():
 		# No way there at all (a shut door, a river): as near as it can stand.
@@ -151,7 +280,7 @@ static func nearer(at: Rect2i, foes: Array, sq: Dictionary, steps: int, reach :=
 				var g := gap(Rect2i(p, at.size), foes[i].at)
 				if sq[p].stop and int(sq[p].d) <= steps and (goal.is_empty() or g < int(goal.g) or (g == int(goal.g) and int(sq[p].d) < int(goal.d))):
 					goal = {"p": p, "d": int(sq[p].d), "g": g, "foe": i}
-		return {} if goal.is_empty() or goal.p == at.position else {"to": goal.p, "path": way(sq, goal.p), "foe": goal.foe}
+		return {} if goal.is_empty() or goal.p == at.position else {"to": goal.p, "path": way(sq, goal.p), "foe": goal.foe, "shut_out": true}
 	var path := way(sq, goal.p).slice(0, steps)
 	while path.size() and not sq[path[-1]].stop:
 		path.pop_back()

@@ -19,12 +19,14 @@ const Ally := preload("res://core/ally.gd")
 const Walls := preload("res://core/walls.gd")
 const Monsters := preload("res://core/monsters.gd")
 const MP := preload("res://core/map_photo.gd")
+const Style := preload("res://core/party_style.gd")
+const Checks := preload("res://core/checks.gd")
 
 const GIRLS := [
-	{"key": "dorothy", "name": "Dorothy", "class": "Fighter", "color": "#4f8fe6", "does": "Goes to the nearest foe and stays on it"},
-	{"key": "rose", "name": "Rose", "class": "Cleric", "color": "#e0b040", "does": "Heals anyone at 40% or less, else Sacred Flame"},
+	{"key": "dorothy", "name": "Dorothy", "class": "Fighter", "color": "#4f8fe6", "does": "Goes in first, and stays on her foe"},
+	{"key": "rose", "name": "Rose", "class": "Cleric", "color": "#e0b040", "does": "Heals anyone at %d%% or less, else Sacred Flame"},
 	{"key": "blanche", "name": "Blanche", "class": "Rogue", "color": "#e070a8", "does": "Keeps her distance and shoots, Sneak Attack when she can"},
-	{"key": "sophia", "name": "Sophia", "class": "Wizard", "color": "#9a78e8", "does": "Fire Bolt, and Fireball on three or more"},
+	{"key": "sophia", "name": "Sophia", "class": "Wizard", "color": "#9a78e8", "does": "Fire Bolt, and Fireball on %s or more"},
 ]
 const LEVELS := [1, 3, 5, 8, 11]
 const BEAT := 0.9  # seconds between two things she does, so it can be followed
@@ -36,6 +38,7 @@ var mv = null  # the DM's map
 var seats := {}  # key → her table_net
 var auto := {}  # key → on Auto
 var foes_auto := true
+var leader := Style.FIRST  # whose way the party plays (core/party_style.gd)
 var paused := false
 var speed := 1.0
 var level := 5
@@ -56,6 +59,14 @@ var _tick := 0.0
 var _sent := 0  # attacks sent to the DM's device, and how many it has settled (_settled)
 var _came := 0
 var _hp_was := {}
+
+# What she does on Auto, in words, under this leader.
+static func does(g: Dictionary, lead: String) -> String:
+	var st := Style.of(lead)
+	match str(g.key):
+		"rose": return str(g.does) % roundi(float(st.heal) * 100)
+		"sophia": return str(g.does) % ("two" if int(st.ball) == 2 else "three")
+	return str(g.does)
 
 # The test under way, or null.
 static func of(tree: SceneTree):
@@ -97,6 +108,7 @@ func _begin(map, n, o: Dictionary) -> void:
 	level = int(o.get("level", 5))
 	foes_auto = o.get("foes_auto", true)
 	speed = float(o.get("speed", 1.0))
+	leader = str(o.get("leader", Style.FIRST))
 	year = str(net.house_rule("rules"))
 	if not year in ["2014", "2024"]:
 		year = Monsters.table_year()
@@ -203,7 +215,7 @@ static func keep(rec: Dictionary, ids := []) -> void:
 		return
 	if not (rec.get("test_was") is Dictionary):
 		rec["test_was"] = {"seen": rec.seen.duplicate(true) if rec.get("seen") is Dictionary else null, "tokens": [],
-			"doors": Walls.of(rec).filter(func(w): return str(w.get("k", "")) == "door").map(func(w): return {"a": w.a, "b": w.b, "open": w.get("open", false) == true})}
+			"doors": Walls.of(rec).filter(func(w): return str(w.get("k", "")) == "door").map(func(w): return Checks.door_was(w).merged({"a": w.a, "b": w.b}))}
 	var had: Array = rec.test_was.tokens.map(func(x): return str(x.get("id", "")))
 	for tk in rec.get("tokens", []):
 		if tk is Dictionary and str(tk.get("id", "")) in ids and not str(tk.id) in had and not str(tk.get("owner", "")).begins_with("test:"):
@@ -223,7 +235,7 @@ static func put_back(rec: Dictionary) -> bool:
 	for d in was.get("doors", []):
 		for w in rec.get("walls", []):
 			if w is Dictionary and str(w.get("k", "")) == "door" and w.get("a") == d.a and w.get("b") == d.b:
-				w["open"] = d.open
+				Checks.door_back(w, d)
 	for x in was.get("tokens", []):
 		_token_back(rec, x)
 	return true
@@ -413,10 +425,11 @@ func _over() -> bool:
 	if not foes_auto or auto.values().has(false) or not _only_girls():
 		return false
 	var won := _foes().is_empty()
-	if not won and seats.keys().any(func(k): return _in_fight(k) and hp(k).now > 0):
+	var apart := not won and _quiet_rounds() >= 10  # a river, a wall: nobody gets to anybody
+	if not won and not apart and seats.keys().any(func(k): return _in_fight(k) and hp(k).now > 0):
 		return false
 	_run(func():
-		doing = "The party wins" if won else "The whole party is down"
+		doing = "The party wins" if won else ("Nobody can get to anybody: the fight ends" if apart else "The whole party is down")
 		changed.emit()
 		await _wait(BEAT * 2.0)
 		if net.in_fight() and (won == _foes().is_empty()):
@@ -492,8 +505,96 @@ func _world(tk: Dictionary, foes: Array) -> Dictionary:
 	for k in toks.size():
 		if not bench.has(k) and str(toks[k].get("id", "")) != str(tk.get("id", "")) and not toks[k].has("of"):
 			others.append(_rect(toks[k]))
-	return {"walls": Walls.of(rec), "nogo": Walls.nogo_of(rec), "cols": int(g.get("across", 0)), "rows": int(g.get("down", 0)),
+	var w := {"walls": Walls.of(rec), "nogo": Walls.nogo_of(rec), "cols": int(g.get("across", 0)), "rows": int(g.get("down", 0)),
 		"foes": foes.map(func(x): return _rect(x)), "others": others}
+	var who := seat_of(str(tk.get("owner", "")))
+	if who != "":
+		w["sight"] = w.walls
+		w.walls = doors_for_her(w.walls)
+		if not _hold.is_empty() and str(_hold.who) != who and auto.get(who, false):
+			w.foes.append(Rect2i(_hold.at, Vector2i.ONE))  # the doorway is held: nobody goes out past her
+	return w
+
+# The walls as she takes them: a shut door is one she opens on her way; a locked one is a wall, and so is a
+# secret one, because she can't see it.
+static func doors_for_her(walls: Array) -> Array:
+	return walls.map(func(w):
+		if not (w is Dictionary) or str(w.get("k", "")) != "door" or not Walls.shut(w) or Walls.locked(w) or secret(w):
+			return w
+		var x: Dictionary = w.duplicate()
+		x["open"] = true
+		return x)
+
+static func secret(w: Dictionary) -> bool:
+	return Walls.seg_tex(w) == "secret" and Walls.shut(w)
+
+# The shut doors between two squares side by side, opened by her as she steps through.
+func _open_doors(who: String, from: Vector2i, to: Vector2i) -> void:
+	var walls: Array = Walls.of(mv.current())
+	var ks := Walls.doors_on(walls, from, to).filter(func(k): return not Walls.locked(walls[k]) and not secret(walls[k]))
+	for k in ks:
+		Checks.apply(walls[k], "open")
+	if ks.size():
+		_say(who, "opens the door")
+		mv.walls_saved()
+
+# ---------- the party together ----------
+
+var _mark := ""  # the monster everybody goes for
+var _hold := {}  # {who, at}: the doorway held now
+var _hold_off := ""  # the fight in which holding one brought nothing: they go in
+var _quiet := [0, 0, ""]  # [the round of the last attack, how many attacks the history had then, the fight]
+
+func style() -> Dictionary:
+	return Style.of(leader)
+
+# Whom everybody goes for: the same one until it's down, then the next by the leader's way. Its index in foes.
+func _marked(foes: Array) -> int:
+	for i in foes.size():
+		if str(foes[i].get("id", "")) == _mark:
+			return i
+	if foes.size() < 2:
+		return 0 if foes.size() else -1
+	var us := _party().filter(func(p): return _up(p)).map(func(p): return _rect(p))
+	var walls := Walls.of(mv.current())
+	var list := foes.map(func(m): return {"at": _rect(m), "hp": _hp_of(m), "cr": U.num(Monsters.of(m).get("xp", 0)),
+		"seen": us.any(func(r): return Walls.sees(walls, r, _rect(m), true))})
+	var i := Brain.pick_mark(list, us, str(style().mark))
+	if i >= 0:
+		_mark = str(foes[i].get("id", ""))
+	return i
+
+# The doorway the fighter holds this turn, by the leader's way: {} for none.
+func _doorway(who: String) -> Dictionary:
+	var foes := _foes()
+	var us := _party().filter(func(p): return _up(p))
+	if not Style.holds(style(), foes.size(), us.size()) or _hold_off == str(net.fight.get("id", "")) or not _all_auto():
+		return {}
+	if _quiet_rounds() >= 3:
+		_hold_off = str(net.fight.get("id", ""))  # three rounds and nobody came
+		_say(who, "they aren't coming: in we go")
+		return {}
+	var tk := token(who)
+	var w := _world(tk, foes)
+	var sq := Brain.squares(_rect(tk), feet_left(who) / _feet(), w)
+	var friends := us.filter(func(p): return str(p.get("id", "")) != str(tk.get("id", ""))).map(func(p): return _rect(p))
+	if not foes.any(func(m): return mv.opens_doors(m)):
+		w.walls = w.sight
+	var got := Brain.hold(sq, foes.map(func(m): return _rect(m)), friends, w)
+	if got.size():
+		got["way"] = Brain.way(sq, got.to)
+	return got
+
+# Rounds since anybody attacked anybody.
+func _quiet_rounds() -> int:
+	var n: int = net.combat_log.filter(func(e): return e is Dictionary and str(e.get("k", "")) in ["hit", "area"]).size()
+	var r := int(net.fight.get("round", 0))
+	if n != int(_quiet[1]) or r < int(_quiet[0]) or str(_quiet[2]) != str(net.fight.get("id", "")):
+		_quiet = [r, n, str(net.fight.get("id", ""))]
+	return r - int(_quiet[0])
+
+func _all_auto() -> bool:
+	return not auto.values().has(false)
 
 func _feet() -> int:
 	return maxi(1, int(MP.feet(mv.current())))
@@ -544,6 +645,8 @@ func _down_turn(who: String, key: String) -> bool:
 	var st := Play.death_state(seat.ch)
 	if st == "":
 		return false
+	if str(_hold.get("who", "")) == who:
+		_hold = {}
 	if st == "down" and not (seat.my_turn().get("dsave") is Dictionary):
 		_say(who, "death save: " + Ally.death_save(seat))
 		if Play.death_state(seat.ch) == "":  # a natural 20: up, and the turn is hers
@@ -575,12 +678,36 @@ func _fighter(who: String, key: String) -> void:
 			_say(who, "Second Wind, " + sw)
 			if not await _wait(BEAT, who, key):
 				return
-	await _swing(who, key, "melee")
+	var was: Dictionary = _hold
+	_hold = {}
+	var gate := _doorway(who)
+	if gate.size():
+		_hold = {"who": who, "at": gate.to}
+		if was.get("at") != gate.to:
+			_say(who, "holds the doorway")
+			if not await _wait(BEAT * 0.6, who, key):
+				return
+		if not await _walk(who, gate.way, key):
+			return
+		await _swing(who, key, "melee", true)
+		if _still(who, key) and not _swung(seat):
+			await _swing(who, key, "ranged", true)
+		if _still(who, key) and seat.act_block("action") == "" and not _swung(seat):
+			seat.turn_use("action", "Dodge")
+			_say(who, "holds the doorway, and dodges")
+			await _wait(BEAT, who, key)
+			return
+	else:
+		await _swing(who, key, "melee")
 	# Action Surge as soon as somebody's still standing beside her: more swings now are fewer hits later.
 	if _still(who, key) and _in_reach(who, _best(who, "melee")).size() and seat.act_block("attack") != "" and Ally.surge(seat):
 		_say(who, "Action Surge")
 		if await _wait(BEAT, who, key):
 			await _swing(who, key, "melee")
+
+# Whether she has made an attack roll this turn.
+func _swung(seat) -> bool:
+	return load("res://core/table_net.gd").weapon_swings(seat.my_turn()) > 0
 
 func _rogue(who: String, key: String) -> void:
 	var seat = seats[who]
@@ -603,7 +730,7 @@ func _wizard(who: String, key: String) -> void:
 	var bu := Ally.burst(seat.ch, sh)
 	if not bu.is_empty() and seat.act_block("cast", 0, {"spell": seat.ch.spells[bu.i]}) == "":
 		var friends := _party().filter(func(tk): return str(tk.get("owner", "")) != "test:" + who).map(func(tk): return _rect(tk))
-		var at := Brain.burst(me, foes.map(func(m): return {"at": _rect(m)}), friends, int(bu.area.size), int(bu.area.range), _feet(), 3, Walls.of(mv.current()))
+		var at := Brain.burst(me, foes.map(func(m): return {"at": _rect(m)}), friends, int(bu.area.size), int(bu.area.range), _feet(), int(style().ball), Walls.of(mv.current()))
 		if not at.is_empty():
 			var on := foes.filter(func(m): return _ball(m, at.at, int(bu.area.size)))
 			var lv := Ally.cast(seat, int(bu.i))
@@ -673,7 +800,7 @@ func _cleric(who: String, key: String) -> void:
 	var me := _rect(token(who))
 	var sq := Brain.squares(me, feet_left(who) / _feet(), w)
 	# A save, not an attack roll: somebody beside her doesn't matter, so she steps back only for free.
-	var go := Brain.spot(me, _brain(foes), sq, w, {"reach": 60 / _feet(), "ranged": true, "want": 5, "threats": _threats(foes), "near": 8})
+	var go := Brain.spot(me, _brain(foes), sq, w, {"reach": 60 / _feet(), "ranged": true, "want": 5, "threats": _threats(foes), "near": 8, "mark": _marked(foes)})
 	if go.is_empty():
 		await _closer(who, key, foes, 60 / _feet())
 		return
@@ -699,7 +826,7 @@ func _mend(who: String, key: String) -> void:
 		var x := _health(tk)
 		if not x.is_empty():
 			list.append(x)
-	var j := Brain.hurt(list)
+	var j := Brain.hurt(list, float(style().heal))
 	if j < 0:
 		return
 	var tg: Dictionary = list[j]
@@ -773,7 +900,8 @@ func _in_reach(who: String, x: Dictionary) -> Array:
 	return _foes().filter(func(m): return Walls.in_reach(walls, me, _rect(m), maxi(1, int(x.reach) / _feet())))
 
 # Her Attack action: into place, then every swing she has, on to the next foe when one falls.
-func _swing(who: String, key: String, kind: String) -> void:
+# stay: from where she stands (a doorway she holds).
+func _swing(who: String, key: String, kind: String, stay := false) -> void:
 	var seat = seats[who]
 	for n in 12:  # (never more swings than this in a turn)
 		if not _still(who, key) or Play.death_state(seat.ch) != "":
@@ -787,10 +915,10 @@ func _swing(who: String, key: String, kind: String) -> void:
 		var tk := token(who)
 		var me := _rect(tk)
 		var w := _world(tk, foes)
-		var steps := feet_left(who) / _feet()
+		var steps := 0 if stay else feet_left(who) / _feet()
 		var sq := Brain.squares(me, steps, w)
 		var free: bool = load("res://core/bonus.gd").did(seat.my_turn().get("did", []), "Disengage")
-		var o := {"threats": _threats(foes), "free": free}
+		var o := {"threats": _threats(foes), "free": free, "mark": _marked(foes)}
 		if kind == "melee":
 			o.merge({"reach": maxi(1, int(x.reach) / _feet())})
 		else:
@@ -802,8 +930,10 @@ func _swing(who: String, key: String, kind: String) -> void:
 			# Too far to reach this turn: something to throw or shoot from where she gets to, or she runs.
 			var far := _best(who, "ranged")
 			if not far.is_empty() and seat.act_block("attack", 0, far.a) == "":
-				go = Brain.spot(me, _brain(foes), sq, w, {"reach": maxi(1, int(far.range) / _feet()), "ranged": true, "want": 1, "threats": o.threats})
+				go = Brain.spot(me, _brain(foes), sq, w, {"reach": maxi(1, int(far.range) / _feet()), "ranged": true, "want": 1, "threats": o.threats, "mark": o.mark})
 				x = far
+		if go.is_empty() and stay:
+			return
 		if go.is_empty():
 			await _closer(who, key, foes, int(o.reach))
 			return
@@ -815,19 +945,90 @@ func _swing(who: String, key: String, kind: String) -> void:
 # Nobody to attack this turn: nearer, and a Dash when she still has the action (the rogue's bonus one first).
 func _closer(who: String, key: String, foes: Array, reach: int) -> void:
 	var seat = seats[who]
-	var cun: bool = Fight.turn_kit(seat.ch, sheet(who)).cunning
-	if cun and seat.act_block("bonus") == "":
-		seat.turn_use("bonus", "Dash")
-	elif seat.act_block("action") == "":
-		seat.turn_use("action", "Dash")
+	if not _hold.is_empty() and str(_hold.who) != who:
+		_say(who, "waits behind %s" % str(girl(str(_hold.who)).name))
+		return
 	var tk := token(who)
 	var w := _world(tk, foes)
-	var go := Brain.nearer(_rect(tk), _brain(foes), Brain.squares(_rect(tk), Brain.LOOK, w), feet_left(who) / _feet(), reach)
+	var sq := Brain.squares(_rect(tk), Brain.LOOK, w)
+	var cun: bool = Fight.turn_kit(seat.ch, sheet(who)).cunning
+	var bonus: bool = cun and seat.act_block("bonus") == ""
+	var dash: bool = bonus or seat.act_block("action") == ""
+	var steps := (feet_left(who) + (int(Fight.turn_kit(seat.ch, sheet(who)).walk) if dash else 0)) / _feet()
+	var list := _brain(foes)
+	# Far enough to shoot, but not in sight (a wall, a corner, a shut door): along the way to them.
+	var go := Brain.nearer(_rect(tk), list, sq, steps, reach) if reach > 1 else {}
 	if go.is_empty():
-		_say(who, "no way to them")
-		return
+		go = Brain.nearer(_rect(tk), list, sq, steps, 1, w.walls)
+	if go.is_empty() or go.has("shut_out"):
+		if await _lock_between(who, key, list) or go.is_empty():
+			return
+	# The fighter goes first: nobody else ends her turn nearer to them than she is.
+	if who != "dorothy" and token("dorothy").size() and _up(token("dorothy")) and auto.get("dorothy", false):
+		var line := Brain.gap(_rect(token("dorothy")), list[go.foe].at)
+		while go.path.size() and (Brain.gap(Rect2i(go.path[-1], Vector2i.ONE), list[go.foe].at) <= line or not sq[go.path[-1]].stop):
+			go.path.pop_back()
+		if go.path.is_empty():
+			_say(who, "waits for Dorothy to go first")
+			return
+	if go.path.size() > feet_left(who) / _feet():
+		seat.turn_use("bonus" if bonus else "action", "Dash")
 	_say(who, "runs toward %s" % str(foes[go.foe].name))
 	await _walk(who, go.path, key)
+
+# No way to them but through a locked door: she goes to it, and picks the lock or forces it (core/checks.gd,
+# her own sheet's roll and the door's DC). true: that's what her turn went on.
+func _lock_between(who: String, key: String, foes: Array) -> bool:
+	var tk := token(who)
+	var w := _world(tk, _foes())
+	var walls: Array = w.sight
+	w.walls = walls.map(func(x): return x if not (x is Dictionary) or str(x.get("k", "")) != "door" or secret(x) else (x as Dictionary).merged({"open": true}, true))
+	var go := Brain.nearer(_rect(tk), foes, Brain.squares(_rect(tk), Brain.LOOK, w), Brain.LOOK, 1, w.walls)
+	if go.has("shut_out"):
+		_say(who, "no way to them")
+		return true
+	var at := _rect(tk).position
+	var walk := []
+	for p in go.get("path", []):
+		var ks := Walls.doors_on(walls, at, p).filter(func(k): return Walls.locked(walls[k]))
+		if ks.size():
+			if walk.size() and not await _walk(who, walk.slice(0, feet_left(who) / _feet()), key):
+				return true
+			if _rect(token(who)).position == at:
+				await _try_lock(who, ks[0], key)
+			return true
+		walk.append(p)
+		at = p
+	# Somebody stands right behind it: beside the door, then the lock.
+	if walk.size() and not await _walk(who, walk.slice(0, feet_left(who) / _feet()), key):
+		return true
+	for k in walls.size():
+		if walls[k] is Dictionary and Walls.locked(walls[k]) and not secret(walls[k]) and Walls.beside(walls[k], _rect(token(who))):
+			await _try_lock(who, k, key)
+			return true
+	_say(who, "no way to them")
+	return true
+
+# The lock's own check: Blanche picks it with her tools, anyone else forces the door. true: it's open now.
+func _try_lock(who: String, k: int, key := "") -> bool:
+	var seat = seats[who]
+	var w: Dictionary = Walls.of(mv.current())[k]
+	var c := Checks.of("pick_lock")
+	if str(girl(who)["class"]) != "Rogue" or Checks.missing(seat.ch, c) != "":
+		c = Checks.of("force_door")
+	if key != "":
+		if seat.act_block("action") != "":
+			_say(who, "at the locked door")
+			return false
+		seat.turn_use("action", str(c.name))
+	var got := Checks.roll_player(seat.ch, c, Checks.dc(w, c))
+	_say(who, "%s: %d vs DC %d. %s" % ["picks the lock" if c.id == "pick_lock" else "forces the locked door", int(got.total), int(got.dc), str(c.ok if got.ok else c.fail)])
+	if got.ok:
+		Checks.apply(w, "burst")
+		mv.walls_saved()
+	if key != "":
+		await _wait(BEAT, who, key)
+	return got.ok
 
 # One attack roll at this foe, sent and counted. false: her turn is over meanwhile.
 func _hit(who: String, x: Dictionary, foe: Dictionary, key: String) -> bool:
@@ -915,6 +1116,8 @@ func _walk(who: String, path: Array, key: String) -> bool:
 				if not _still(who, key) or Play.death_state(seat.ch) != "" or Play.speed_zero(seat.ch) != "":
 					return false
 				tk = token(who)
+		_open_doors(who, now.position, p)
+		walls = Walls.of(mv.current())
 		tk.c = p.x
 		tk.r = p.y
 		went = true
@@ -1473,6 +1676,8 @@ func _watch() -> void:
 	if net.in_fight():
 		if str(_fight.get("id", "")) != str(net.fight.get("id", "")):
 			_fight = {"id": str(net.fight.get("id", "")), "downs": [], "foes": {}, "start": {}}
+			_mark = ""
+			_hold = {}
 			note = ""
 			_remember()
 			for k in seats:
@@ -1533,7 +1738,7 @@ func _remember() -> void:
 # A fight in short: {rounds, foes, left (foes still up), level, year, girls: [{key, name, class, hp, max, state,
 # down (the round she first went down, 0: never), left: [slots and uses], spent: [what the fight took]}]}
 func report(f: Dictionary) -> Dictionary:
-	var out := {"rounds": int(f.get("round", 0)), "foes": f.foes.size(), "left": f.foes.values().filter(func(x): return not x.down).size(), "level": level, "year": year, "girls": []}
+	var out := {"rounds": int(f.get("round", 0)), "foes": f.foes.size(), "left": f.foes.values().filter(func(x): return not x.down).size(), "level": level, "year": year, "leader": leader, "girls": []}
 	for g in GIRLS:
 		var h := hp(str(g.key))
 		var downs: Array = f.downs.filter(func(d): return d.key == g.key)

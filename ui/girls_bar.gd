@@ -165,7 +165,7 @@ func _card(g: Dictionary, s: Dictionary) -> Control:
 	K.on_tap(face, func(): load("res://ui/girls_sheet.gd").open(mv, pt, k))
 	face.mouse_filter = Control.MOUSE_FILTER_STOP
 	var hp_text := "%d / %d%s" % [int(h.now), int(h.max), " +%d" % int(h.temp) if int(h.temp) > 0 else ""]
-	var line := "%s %d · AC %d" % [str(g["class"]), int(s.lv), int(s.ac)]
+	var line := "%s %d · AC %d" % [str(g["class"]), int(s.lv), int(s.ac)] + (" · leads" if pt.leader == str(g.key) else "")
 	var line_col: Color = t.text2
 	if h.state != "":
 		line = {"down": "Down · %d saved, %d failed" % [int(s.ds.success), int(s.ds.fail)], "stable": "Down, stable", "dead": "Dead"}.get(h.state, "Down")

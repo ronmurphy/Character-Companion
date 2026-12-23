@@ -6720,7 +6720,8 @@ func _door_steps(tk: Dictionary, plan: Array, k: int, opens: bool, info: Diction
 		await hand.wait()  # (3D dice, when the DM picked them)
 		if not is_inside_tree():
 			return false
-		var ok: bool = await DoorCard.dm_bash(self, tk, w, r)
+		var pt = TableNet.play_test(get_tree())  # its monsters on Auto: the dice say, nobody's asked
+		var ok: bool = r.ok if pt != null and pt.foes_auto else await DoorCard.dm_bash(self, tk, w, r)
 		info["bash"] = {"ok": ok, "dice": r.ok, "total": int(r.total), "dc": int(r.dc), "sum": Checks.sum_said(r)}
 		_bash_said(tk, d, r, ok, was, c)
 		if not ok or not is_inside_tree():

@@ -55,6 +55,7 @@ func _run() -> void:
 	img.fill(Color(0.3, 0.4, 0.3))
 	img.save_png(out.path_join("map.png"))
 	_brain()
+	_rooms()
 
 	var toks := []
 	for i in 3:
@@ -262,6 +263,36 @@ func _run() -> void:
 
 func _gap(tk: Dictionary) -> int:
 	return range(3).map(func(i): return Brain.gap(pt._rect(tk), pt._rect(_tok("m%d" % i)))).min()
+
+# Two rooms, a door between them (core/brain.gd, core/party_style.gd): what the four do together.
+func _rooms() -> void:
+	const Style := preload("res://core/party_style.gd")
+	const Walls := preload("res://core/walls.gd")
+	var door := {"a": [12, 8], "b": [12, 9], "k": "door", "open": false}
+	var walls := [{"a": [12, 0], "b": [12, 8], "k": "wall"}, {"a": [12, 9], "b": [12, 16], "k": "wall"}, door]
+	var w := {"walls": PT.doors_for_her(walls), "sight": walls, "nogo": {}, "cols": 24, "rows": 16, "foes": [], "others": []}
+	var me := Rect2i(9, 8, 1, 1)
+	var sq := Brain.squares(me, 6, w)
+	ok("a shut door: she can go through it", sq.has(Vector2i(13, 8)))
+	ok("…a locked one and a secret one she can't", not Brain.squares(me, 6, w.merged({"walls": PT.doors_for_her([walls[0], walls[1], door.merged({"locked": true})])}, true)).has(Vector2i(13, 8))
+		and not Brain.squares(me, 6, w.merged({"walls": PT.doors_for_her([walls[0], walls[1], door.merged({"tex": "secret"})])}, true)).has(Vector2i(13, 8)))
+	var foe := [{"at": Rect2i(14, 8, 1, 1), "hp": 7}]
+	var go := Brain.spot(me, foe, sq, w, {"reach": 1})
+	ok("she attacks from beyond the door, which she opens on her way", go.get("to", Vector2i.ZERO).x >= 12 and Brain.opened(walls, me.position, go.path).size() == 3, go)
+	ok("nobody shoots through a shut door from where she stands", Brain.spot(me, foe, {me.position: {"d": 0, "from": me.position, "stop": true}}, w, {"reach": 16, "ranged": true}).is_empty())
+	var foes := [Rect2i(16, 5, 1, 1), Rect2i(18, 8, 1, 1), Rect2i(16, 10, 1, 1), Rect2i(19, 6, 1, 1)]
+	var us := [Rect2i(5, 8, 1, 1), Rect2i(4, 7, 1, 1), Rect2i(3, 8, 1, 1)]
+	var h := Brain.hold(sq, foes, us, w)
+	ok("the doorway: she stands right behind it, and nobody gets past her", h.get("to") == Vector2i(11, 8) and int(h.front) <= 3, h)
+	ok("…not when a friend is out there with them", Brain.hold(sq, foes, us + [Rect2i(15, 12, 1, 1)], w).is_empty())
+	ok("…and not on an open floor", Brain.hold(Brain.squares(me, 6, w.merged({"walls": []}, true)), foes, us, w.merged({"walls": []}, true)).is_empty())
+	ok("who holds one: Rose from two foes, Sophia and Blanche when outnumbered, Dorothy never", Style.holds(Style.of("rose"), 2, 4) and not Style.holds(Style.of("sophia"), 4, 4) and Style.holds(Style.of("sophia"), 5, 4)
+		and Style.holds(Style.of("blanche"), 5, 4) and not Style.holds(Style.of("dorothy"), 9, 4))
+	var list := [{"at": Rect2i(10, 8, 1, 1), "hp": 20, "cr": 50.0}, {"at": Rect2i(14, 8, 1, 1), "hp": 5, "cr": 50.0}, {"at": Rect2i(16, 8, 1, 1), "hp": 60, "cr": 450.0}]
+	ok("one target for all: the nearest, the weakest or the strongest, by who leads", ["near", "weak", "strong"].map(func(x): return Brain.pick_mark(list, [me], x)) == [0, 1, 2])
+	var two := [{"at": Rect2i(8, 5, 1, 1), "hp": 9}, {"at": Rect2i(10, 11, 1, 1), "hp": 9}]
+	var open := w.merged({"walls": [], "sight": []}, true)
+	ok("…and each goes for it when she can", [0, 1].map(func(i): return int(Brain.spot(me, two, Brain.squares(me, 6, open), open, {"reach": 1, "mark": i}).foe)) == [0, 1])
 
 # The choices, on an empty floor (core/brain.gd).
 func _brain() -> void:

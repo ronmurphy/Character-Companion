@@ -7,8 +7,9 @@ extends Control
 const K := preload("res://ui/kit.gd")
 const PT := preload("res://core/play_test.gd")
 const Bar := preload("res://ui/girls_bar.gd")
+const Style := preload("res://core/party_style.gd")
 
-static var _was := {"level": 5, "auto": {}, "foes_auto": true}  # as last time (this run of the app)
+static var _was := {"level": 5, "auto": {}, "foes_auto": true, "leader": Style.FIRST}  # as last time (this run of the app)
 
 var t: Dictionary
 var mv
@@ -121,21 +122,16 @@ func _button(nm: String, text: String, fn: Callable, hot := false) -> Control:
 
 func _start() -> void:
 	_list.add_child(_words("A party on this device: no other players needed. On Auto she plays herself; on Me you play her."))
+	_list.add_child(K.L("WHO LEADS", t.fb, 11, t.accent))
+	var who := K.HB(6)
+	who.name = "Leaders"
 	for g in PT.GIRLS:
-		var k := str(g.key)
-		var me: bool = not _was.auto.get(k, true)
-		var sw := Bar.auto_me(t, me, func():
-			_was.auto[k] = me
-			_fill())
-		sw.name = "AutoMe"
-		_list.add_child(_box("Row_" + k, K.HB(10, [K.center_v(Bar.circle(t, g, 36)),
-			K.expand(K.VB(0, [K.L("%s · %s" % [g.name, g["class"]], t.fb, 15, t.text), _words(str(g.does), 12)])), K.center_v(sw)])))
-	var foes := Bar.auto_me(t, not _was.foes_auto, func():
-		_was.foes_auto = not _was.foes_auto
-		_fill())
-	foes.name = "AutoMe"
-	_list.add_child(_box("Row_foes", K.HB(10, [K.expand(K.VB(0, [K.L("The monsters", t.fb, 15, t.text),
-		_words("Go for the nearest they can reach, and attack" if _was.foes_auto else "You play them from their cards, as in any fight", 12)])), K.center_v(foes)])))
+		who.add_child(_leader(g, str(g.key) == str(_was.leader)))
+	_list.add_child(who)
+	var st := Style.of(str(_was.leader))
+	var how := _words("%s %s" % [str(st.word) + ("" if str(st.word).ends_with("!") else "."), str(st.does)], 12.5, t.text)
+	how.name = "LeadsHow"
+	_list.add_child(how)
 	_list.add_child(K.L("LEVEL", t.fb, 11, t.accent))
 	var lv := K.HB(6)
 	lv.name = "Levels"
@@ -147,6 +143,22 @@ func _start() -> void:
 		lv.move_child(lv.get_child(-1), 1 + PT.LEVELS.filter(func(n): return n < int(_was.level)).size())
 	lv.add_child(_level("+", clampi(int(_was.level) + 1, 1, 20), false))
 	_list.add_child(lv)
+	_list.add_child(K.L("WHO PLAYS THEM", t.fb, 11, t.accent))
+	for g in PT.GIRLS:
+		var k := str(g.key)
+		var me: bool = not _was.auto.get(k, true)
+		var sw := Bar.auto_me(t, me, func():
+			_was.auto[k] = me
+			_fill())
+		sw.name = "AutoMe"
+		_list.add_child(_box("Row_" + k, K.HB(10, [K.center_v(Bar.circle(t, g, 36)),
+			K.expand(K.VB(0, [K.L("%s · %s" % [g.name, g["class"]], t.fb, 15, t.text), _words(PT.does(g, str(_was.leader)), 12)])), K.center_v(sw)])))
+	var foes := Bar.auto_me(t, not _was.foes_auto, func():
+		_was.foes_auto = not _was.foes_auto
+		_fill())
+	foes.name = "AutoMe"
+	_list.add_child(_box("Row_foes", K.HB(10, [K.expand(K.VB(0, [K.L("The monsters", t.fb, 15, t.text),
+		_words("Go for the nearest they can reach, and attack" if _was.foes_auto else "You play them from their cards, as in any fight", 12)])), K.center_v(foes)])))
 	_list.add_child(_words("Made by the character maker, by this table's rules. No XP or loot for them. When the test ends they're gone, and this map's monsters, doors and explored squares are as they were."))
 	if _why != "":
 		var w := _words(_why, 13.5, t.danger)
@@ -154,6 +166,25 @@ func _start() -> void:
 		_list.add_child(w)
 	_foot.add_child(K.expand(_button("Go", "Put them on this map", _go, true)))
 	_foot.add_child(_button("NotNow", "Not now", close))
+
+func _mid(c: Control) -> Control:
+	var m := CenterContainer.new()
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.add_child(c)
+	return m
+
+# One of the four as the leader: the whole party plays her way (core/party_style.gd).
+func _leader(g: Dictionary, on: bool) -> Control:
+	var k := str(g.key)
+	var p := K.P({"fill": Color(t.accent, 0.22) if on else Color(t.text2, 0.1), "radius": 10, "border": t.accent if on else Color(t.accent, 0.25), "bw": 2.0 if on else 1.0},
+		K.VB(3, [_mid(Bar.circle(t, g, 30)), K.L(str(g.name), t.fb, 13, t.text if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), [4, 7, 4, 6])
+	p.name = "Lead_" + k
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	K.on_tap(p, func():
+		_was.leader = k
+		_fill())
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	return p
 
 func _level(text: String, to: int, on: bool) -> Control:
 	var p := K.P({"fill": t.accent if on else Color(t.text2, 0.1), "radius": 10, "border": Color(t.accent, 0.4), "bw": 1.0},
@@ -167,7 +198,7 @@ func _level(text: String, to: int, on: bool) -> Control:
 	return p
 
 func _go() -> void:
-	var got: Dictionary = PT.start(mv, {"level": int(_was.level), "auto": _was.auto.duplicate(), "foes_auto": _was.foes_auto})
+	var got: Dictionary = PT.start(mv, {"level": int(_was.level), "auto": _was.auto.duplicate(), "foes_auto": _was.foes_auto, "leader": str(_was.leader)})
 	if got.has("why"):
 		_why = str(got.why)
 		_fill()
@@ -189,7 +220,7 @@ static func headline(r: Dictionary) -> String:
 func _after() -> void:
 	_title.text = headline(rep)
 	var down: int = rep.girls.filter(func(g): return int(g.down) > 0).size()
-	var line := "Level %d, %s rules, against %s." % [int(rep.level), str(rep.year), foes(rep.foe_names)]
+	var line := "Level %d, %s rules, %s leading (%s), against %s." % [int(rep.level), str(rep.year), str(PT.girl(str(rep.leader)).name), str(Style.of(str(rep.leader)).word), foes(rep.foe_names)]
 	if int(rep.left) > 0:
 		line += " %d of %d still up." % [int(rep.left), int(rep.foes)]
 	line += " " + ("Nobody went down." if down == 0 else ("%d of 4 went down." % down))
