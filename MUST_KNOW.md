@@ -650,6 +650,9 @@ art or code). They should replace the plain roll message while keeping the same 
 - **History:** `log_put({"k": …, …})` adds a line. The host keeps the list, passes it on, and
   writes the `.jsonl` file. Only the DM can Undo. A heal's line keeps the caster's device, so its
   Undo (`heal_back`) gives back the slot and the turn's action (`state.healSpent`, the last 10).
+- **Lay on Hands** (`core/lay_hands.gd`, its window `ui/lay_hands.gd`): 2014 an action, 2024 a bonus
+  action. A heal can carry `cure` (conditions it ends): `HealTo.give(…, cure)`, then `cured` on its
+  history line is what really came off, so the Undo puts back only that.
 - **Fight rules the table keeps** (both years):
   - **Conditions:** Grappled, Restrained, Paralyzed, Petrified, Unconscious (and 2014 Stunned) make
     speed 0: the Move tile, the lit squares and a dragged token stop and say why. 0 HP is
@@ -737,7 +740,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 133 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 134 checks now (the `CMD[...]` lines of `tests/all.sh`).
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about

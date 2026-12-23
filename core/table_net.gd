@@ -350,6 +350,8 @@ func send_heal(device: String, g: Dictionary) -> String:
 		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "from_dev": device_id(), "at": Time.get_unix_time_from_system()}
 	if int(g.get("temp", 0)) > 0:
 		le["temp"] = int(g.temp)
+	if g.get("cure") is Array:
+		le["cure"] = g.cure  # Lay on Hands ends Poisoned (core/lay_hands.gd)
 	_heal_rolls(le, g)
 	log_put(le)
 	if device == device_id():
@@ -406,6 +408,8 @@ func heal_told(device: String, g: Dictionary) -> String:
 	var id := new_id()
 	var e := {"id": id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
 		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "from_dev": device_id(), "told": true, "at": Time.get_unix_time_from_system()}
+	if g.get("cure") is Array:
+		e["cure"] = g.cure
 	_heal_rolls(e, g)
 	log_put(e)
 	return id
@@ -425,6 +429,8 @@ func send_heal_token(tok_id: String, g: Dictionary) -> String:
 	g["tok"] = tok_id
 	var e := {"id": g.id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
 		"n": int(g.get("n", 0)), "tok": tok_id, "from_dev": device_id(), "at": Time.get_unix_time_from_system()}
+	if g.get("cure") is Array:
+		e["cure"] = g.cure
 	_heal_rolls(e, g)
 	if not dm_here():
 		e["told"] = true
@@ -439,6 +445,14 @@ func send_heal_token(tok_id: String, g: Dictionary) -> String:
 	return str(g.id)
 
 func _heal_tok_in(g: Dictionary) -> void:
+	# What it ends (Lay on Hands): the creature's conditions in the fight, the DM's to take off.
+	var cured := []
+	for c in load("res://core/lay_hands.gd").clean(g.get("cure")):
+		if in_fight() and (Fight.entry(fight, str(g.get("tok", ""))).get("conds", []) as Array).any(func(x): return str(x.get("n", "")) == c):
+			fight_op({"op": "cond", "id": str(g.tok), "n": c, "on": false})
+			cured.append(c)
+	if cured.size():
+		log_put({"id": str(g.get("id", "")), "k": "heal", "cured": cured})
 	var r := hurt_token(str(g.get("tok", "")), -maxi(0, int(g.get("n", 0))), "%s's %s" % [str(g.get("from", "")), str(g.get("what", ""))], "", str(g.get("id", "")))
 	if r.is_empty():
 		return
@@ -450,7 +464,7 @@ func late_heal(id: String) -> void:
 	if not is_dm() or e.is_empty() or e.get("undone", false) or not e.get("dm_away", false) or str(e.get("tok", "")) == "":
 		return
 	log_put({"id": id, "dm_away": false, "told": false, "late": true})
-	_heal_tok_in({"id": id, "tok": str(e.tok), "n": int(e.get("n", 0)), "from": str(e.get("who", "")), "what": str(e.get("what", ""))})
+	_heal_tok_in({"id": id, "tok": str(e.tok), "n": int(e.get("n", 0)), "from": str(e.get("who", "")), "what": str(e.get("what", "")), "cure": e.get("cure", [])})
 
 # Whether the DM's device can take a message now: this one, or one at the table that isn't away.
 func dm_here() -> bool:
@@ -469,6 +483,9 @@ func fix_heal(id: String) -> void:
 	if not is_dm() or e.is_empty() or e.get("undone", false):
 		return
 	if str(e.get("tok", "")) != "":
+		for c in load("res://core/lay_hands.gd").clean(e.get("cured")):
+			if in_fight() and not Fight.entry(fight, str(e.tok)).is_empty():
+				fight_op({"op": "cond", "id": str(e.tok), "n": c, "on": true})
 		var r := hurt_token(str(e.tok), int(e.get("got", 0)), "Undo", "", id)
 		log_put({"id": id, "undone": true, "hp": int(r.get("hp", e.get("hp", 0))), "hp_max": int(r.get("hp_max", e.get("hp_max", 0)))})
 	elif e.get("told", false) or str(e.get("to_dev", "")) == "":
@@ -554,6 +571,17 @@ func _heal_fix_in(id: String) -> void:
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back the temporary hit points", "", true)
 		return
 	var got := maxi(0, int(e.get("got", 0)))
+	# What it ended (Lay on Hands): on again.
+	var cured: Array = load("res://core/lay_hands.gd").clean(e.get("cured"))
+	for cc in cured:
+		Play.set_condition(ch, cc, true)
+	if got == 0 and cured.size():
+		_saved()
+		get_tree().call_group("cc_sheets", "outside_hit", 0)
+		turn_changed.emit()
+		log_put({"id": id, "undone": true})
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM took back %s: %s on again." % [str(e.get("what", "a heal")), " and ".join(cured)], "", false)
+		return
 	# A heal of a Wild Shape beast's hit points (temporary HP here): taken from those.
 	if e.get("beast", false):
 		var st0: Dictionary = Play._state(ch)
@@ -780,7 +808,9 @@ func _heal_in(g: Dictionary) -> void:
 	var Rules = load("res://core/engine.gd")
 	var n := maxi(0, int(g.get("n", 0)))
 	# Dead: a heal does nothing (core/play.gd heal_blocked); the history and the healer see why.
-	if Play.heal_blocked(ch) != "" and (n > 0 or int(g.get("temp", 0)) > 0):
+	var LH = load("res://core/lay_hands.gd")
+	var cure: Array = LH.clean(g.get("cure"))  # what it ends (Lay on Hands)
+	if Play.heal_blocked(ch) != "" and (n > 0 or int(g.get("temp", 0)) > 0 or cure.size() > 0):
 		log_put({"id": str(g.get("id", "")), "k": "heal", "got": 0, "dead": true})
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's %s does nothing: you're dead. Revivify (within a minute of dying) or another spell that brings you back comes first." % [str(g.get("from", "Someone")), str(g.get("what", "healing"))], "")
 		return
@@ -801,13 +831,17 @@ func _heal_in(g: Dictionary) -> void:
 	var pool0: int = Play.heal_pool(ch)
 	if n > 0:
 		Play.heal(ch, n)
+	var cured: Array = LH.end_on(ch, cure)
+	var ends: String = "" if cure.is_empty() else (" · " + LH.words(cure))
+	if cured.size():
+		log_put({"id": str(g.get("id", "")), "k": "heal", "cured": cured})
 	var c: Dictionary = Rules.compute(ch)
 	var hp1 := int(c.hitPoints.current)
 	if beast and n > 0:
 		var got_b: int = Play.heal_pool(ch) - pool0
 		log_put({"id": str(g.get("id", "")), "k": "heal", "got": got_b, "beast": true, "hp": hp1, "hp_max": int(c.hitPoints.max)})
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's %s heals the %s: %d / %d HP" % [str(g.get("from", "Someone")), str(g.get("what", "")),
-			str(Play.shape(ch).get("name", "beast")), int(c.hitPoints.temp), int(Play.shape(ch).get("temp", 0))], "+%d HP" % got_b)
+			str(Play.shape(ch).get("name", "beast")), int(c.hitPoints.temp), int(Play.shape(ch).get("temp", 0))] + ends, "+%d HP" % got_b)
 		_saved()
 		get_tree().call_group("cc_sheets", "outside_hit", 0)
 		turn_changed.emit()
@@ -823,7 +857,9 @@ func _heal_in(g: Dictionary) -> void:
 			e["saves"] = [int(ds.success), int(ds.fail)]
 		log_put(e)
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's %s: now %d / %d HP%s" % [who, what, hp1, int(c.hitPoints.max),
-			" · you're back up" if hp0 <= 0 and hp1 > 0 else ""], "+%d HP" % (hp1 - hp0))
+			" · you're back up" if hp0 <= 0 and hp1 > 0 else ""] + ends, "+%d HP" % (hp1 - hp0))
+	elif cure.size():
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's %s %s." % [who, what, LH.words(cure)])
 	elif int(g.get("die", 0)) > 0:
 		# Bardic Inspiration: the die held on this sheet, a new one in place of an old (core/play.gd
 		# inspired; Duet's SRD gaps, 2026-12-20, #8). Its chip on Status; a d20 roll offers it.

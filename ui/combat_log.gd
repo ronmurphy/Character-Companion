@@ -253,6 +253,12 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 					sub += " · back up"
 				if e.get("late", false):
 					sub += " · given later by the DM"
+				if e.get("cure") is Array:
+					sub += " · " + load("res://core/lay_hands.gd").words(load("res://core/lay_hands.gd").clean(e.cure))
+			elif e.get("cure") is Array:
+				# Only what it ends (Lay on Hands, core/lay_hands.gd).
+				sub = load("res://core/lay_hands.gd").words(load("res://core/lay_hands.gd").clean(e.cure))
+				sub += " · not delivered: the DM was away, tell them" if e.get("dm_away", false) else (" · told out loud" if e.get("told", false) else "")
 			else:
 				sub = str(e.get("text", "")) + (" · told out loud" if e.get("told", false) else "")
 			col = t.success

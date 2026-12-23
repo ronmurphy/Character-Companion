@@ -1172,6 +1172,13 @@ static func unspend(ch: Dictionary, spent: Dictionary) -> String:
 	return said
 
 static func _unspend_one(ch: Dictionary, spent: Dictionary) -> String:
+	if str(spent.get("pool", "")) != "":  # Lay on Hands (core/lay_hands.gd): its points
+		var pt = _target(ch, str(spent.pool))
+		var pn := mini(int(spent.get("n", 0)), int(U.num(pt.get("used")))) if pt is Dictionary else 0
+		if pn <= 0:
+			return ""
+		set_used(ch, str(spent.pool), int(U.num(pt.used)) - pn)
+		return "%d point%s of %s" % [pn, "" if pn == 1 else "s", str(pt.get("name", "your pool"))]
 	if spent.get("item") is Dictionary:
 		return ItemSpells.unspend(ch, spent.item)
 	if str(spent.get("key", "")) != "":

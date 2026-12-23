@@ -51,6 +51,7 @@ const TargetPick := preload("res://ui/target_pick.gd")
 const Cover := preload("res://core/cover.gd")
 const Ammo := preload("res://core/ammo.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
+const LayHands := preload("res://core/lay_hands.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const HpPad := preload("res://ui/hp_pad.gd")
 const WildShape := preload("res://ui/wild_shape.gd")
@@ -1734,8 +1735,22 @@ func _trackers_card() -> Control:
 		else:
 			col.add_child(K.L("%d / %d" % [left, tr.max], t.fn, 18, t.text))
 		col.add_child(K.L("%d of %d%s" % [left, tr.max, (" · " + reset) if reset != "" else ""], t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+		if tr.kind == "resource" and LayHands.is_name(str(tr.name)):
+			col.add_child(K.HB(0, [_hands_chip()]))
 		g.add_child(_hl(K.expand(col), [str(tr.name)]))
 	return K.P(t.card, g, [14, 10, 10, 10])
+
+# Lay on Hands' way in from the sheet (ui/turn_ui.gd lay_hands: in a fight it goes through the turn).
+# Its counter could only be counted down (the user's list, 2026-12-22).
+func _hands_chip() -> Control:
+	var b := K.P(t.roll_btn, K.L("Use ›", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
+	b.name = "HandsUse"
+	K.on_tap(b, func():
+		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+			if tu.has_method("lay_hands"):
+				tu.lay_hands()
+				return)
+	return b
 
 # Tap a pip: tapping a filled one spends down to it, an empty one gets back up to it.
 func _pip_input(ev: InputEvent, p: Control, tr: Dictionary, r: float) -> void:
@@ -6099,6 +6114,8 @@ func _feat_groups() -> Array:
 # spells' shape).
 func _feat_uses(f: Dictionary) -> Control:
 	for tr in Play.trackers(ch):
+		if tr.kind == "resource" and LayHands.is_name(str(tr.name)) and LayHands.is_name(str(f.name)):
+			return K.HB(8, [K.center_v(K.L("%d of %d · %s" % [tr.max - tr.used, tr.max, tr.reset], t.fn, 13, t.text2)), K.center_v(_hands_chip())])
 		if tr.kind == "resource" and tr.name == str(f.name):
 			var p := K.pips(tr.max, tr.max - tr.used, t.success, t.success, 6.0, "circle")
 			p.gui_input.connect(_pip_input.bind(p, tr, 6.0))

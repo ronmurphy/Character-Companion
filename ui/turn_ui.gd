@@ -1775,6 +1775,11 @@ func _action_list() -> void:
 	var why_a: String = net.act_block("attack")
 	if why_a != "" and net.act_block("action") != "":
 		body.append(K.L(why_a, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var LH = load("res://core/lay_hands.gd")
+	if not LH.pool(ch).is_empty() and LH.turn(ch) == "action":  # 2014's; 2024's is in the Bonus list
+		var hc := _dim("Lay on Hands · %d ›" % LH.left(ch), lay_hands, "action")
+		hc.name = "HandsChip"
+		flow.add_child(hc)
 	flow.add_child(_chip("Use an object ›", _gear_list, false, 14))  # the pack's gear (core/gear_use.gd)
 	# Find Steed's steed (core/steed.gd): its card, to ride it or send it in.
 	if not load("res://core/steed.gd").of(ch).is_empty() and _sheet() != null:
@@ -2507,6 +2512,9 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 		"item_ready":
 			_item_ready(str(e.item))
 			return
+		"hands":
+			lay_hands()
+			return
 		"shape":
 			_close_pop()
 			_wild_shape(str(e.get("turn", "bonus")))  # 2014, not a Moon druid: the Action
@@ -3195,6 +3203,34 @@ func _bonus_go(e: Dictionary) -> void:
 	_bonus_saved()
 	_bonus_toast(what, "%s · %s" % [str(r[0]), str(g.line)])
 
+# Lay on Hands (core/lay_hands.gd): its window, from the Action list (2014), the Bonus list (2024) or the
+# sheet (ui/sheet.gd). On your turn in a fight the action or the bonus action goes with it, the turn lock
+# first, and "Not used after all" gives the points back.
+func lay_hands() -> void:
+	var LH = load("res://core/lay_hands.gd")
+	var kind: String = LH.turn(ch)
+	var fighting: bool = net != null and net.in_fight() and not net.my_entry().is_empty()
+	if fighting and _blocked(kind):
+		return
+	_close_pop()
+	if LH.left(ch) <= 0:
+		_bonus_toast("Lay on Hands", "None left: a long rest brings the pool back.")
+		return
+	var r: Dictionary = await load("res://ui/lay_hands.gd").ask(get_tree(), t, ch)
+	if r.get("cancel", false) or not is_inside_tree() or (fighting and _blocked(kind)):
+		return
+	var g: Dictionary = LH.use(net, ch, r.to, int(r.n), r.cure)
+	if g.is_empty():
+		_bonus_toast("Lay on Hands", "Not used: the pool or the one you picked has changed. Try again.")
+		return
+	if fighting:
+		_bonus_mark(kind, str(g.what))
+		_bonus_undo_keep({"what": str(g.what), "turn": kind, "ally": "" if str(r.to.get("kind", "me")) == "me" else str(r.to.get("name", "")),
+			"key": str(g.key), "n": int(g.cost), "healed": int(g.get("healed", 0)), "saves": g.get("saves", []), "cured": g.get("cured", []),
+			"spent_id": str(g.get("id", "")), "log": str(g.get("id", "")) if str(r.to.get("kind", "me")) == "me" else ""})
+	_bonus_saved()
+	_bonus_toast("Lay on Hands", "%s · %d left" % [str(g.line), LH.left(ch)])
+
 # What the last bonus action spent, for "Not used after all": the uses, the potion, your own
 # healing, Rage. Healing that went to another player stays theirs (the DM can fix it).
 func _bonus_undo_keep(undo: Dictionary) -> void:
@@ -3213,7 +3249,10 @@ func _bonus_undo() -> String:
 		for tr in Play.trackers(ch):
 			if str(tr.key) == str(u.key):
 				Play.set_used(ch, str(u.key), maxi(0, int(tr.used) - int(u.n)))
-				back.append("the use" if int(u.n) == 1 else "%d uses" % int(u.n))
+				var pts: bool = load("res://core/lay_hands.gd").is_name(str(tr.name))
+				back.append(("%d point%s" % [int(u.n), "" if int(u.n) == 1 else "s"]) if pts else ("the use" if int(u.n) == 1 else "%d uses" % int(u.n)))
+	if str(u.get("spent_id", "")) != "":
+		net.heal_spent().erase(str(u.spent_id))  # given back here: the DM's Undo of it doesn't again
 	if str(u.get("item", "")) != "":
 		var it = Play.item(ch, str(u.item))
 		if it is Dictionary:
@@ -3228,6 +3267,10 @@ func _bonus_undo() -> String:
 			Play.set_death_saves(ch, int(sv[0]), int(sv[1]))  # back down: the death saves you had
 			back.append("your death saves")
 		Play.back_down(ch)  # at 0 HP again: Unconscious again (the review, 2026-12-15)
+	if u.get("cured") is Array and (u.cured as Array).size():
+		for cc in u.cured:
+			Play.set_condition(ch, str(cc), true)
+		back.append(" and ".join(u.cured) + " (on again)")
 	if u.get("temp") is Array:
 		# What you had before, unless a hit has taken more since.
 		var ts: Dictionary = Play._state(ch)

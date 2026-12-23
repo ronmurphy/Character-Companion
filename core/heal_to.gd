@@ -96,7 +96,11 @@ static func _feet(mine: Dictionary, tk: Dictionary, feet: int) -> int:
 # points it gave, for "Not used after all"), id (its line in the history), saves (your death saves
 # before it, [successes, failures], when it got you up from 0 HP)}.
 # dice: the roll's words ("2d4 (3, 1) + 2 = 6"), for the heal's History line (the roll log).
-static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String, dice := "") -> Dictionary:
+# cure: what it ends as well, or alone with n 0 (core/lay_hands.gd): off their sheet, or off the
+# creature in the fight. Yours that came off: cured.
+static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String, dice := "", cure := []) -> Dictionary:
+	if cure.size():
+		return _give_cure(net, ch, tg, n, what, cure)
 	var me: String = net.char_name(ch) if net != null else str(ch.get("identity", {}).get("name", ""))
 	var rl: Array = [load("res://ui/combat_log.gd").roll("healing", dice)] if dice.strip_edges() != "" else []
 	var nm := str(tg.get("name", ""))
@@ -135,3 +139,41 @@ static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String, dice
 	if beast:
 		return {"line": "The %s: now %d / %d HP (yours stay %d)" % [str(Play.shape(ch).name), int(hp.temp), int(Play.shape(ch).temp), int(hp.current)], "healed": got, "id": hid, "saves": saves}
 	return {"line": "You: now %d / %d HP" % [int(hp.current), int(hp.max)], "healed": got, "id": hid, "saves": saves}
+
+# give() with something it ends: the same ways, in its own words.
+static func _give_cure(net, ch: Dictionary, tg: Dictionary, n: int, what: String, cure: Array) -> Dictionary:
+	var LH = load("res://core/lay_hands.gd")
+	var ends: String = LH.words(cure)
+	var nm := str(tg.get("name", ""))
+	var at_table: bool = net != null and str(net.role) != ""
+	var g := {"from": net.char_name(ch) if net != null else "", "to": nm, "what": what, "n": n, "cure": cure}
+	var gets := ("+%d HP, " % n if n > 0 else "") + ends
+	match str(tg.get("kind", "me")):
+		"player":
+			if tg.get("away", false) or not at_table:
+				return {"line": "%s is away from the table: tell them %s (it's in the history)" % [nm, gets], "id": net.heal_told(str(tg.get("id", "")), g) if at_table else "", "told": true}
+			return {"line": "Sent to %s: %s" % [nm, gets], "id": net.send_heal(str(tg.id), g)}
+		"token":
+			if not at_table:
+				return {"line": "%s: %s" % [nm, gets], "id": ""}
+			var here: bool = net.dm_here()
+			var id: String = net.send_heal_token(str(tg.id), g)
+			if not here:
+				return {"line": "The DM is away: tell them %s gets %s (it's in the history)" % [nm, gets], "id": id, "told": true}
+			return {"line": "%s: %s%s" % [nm, gets, "" if net.is_dm() else ". The DM's screen has it"], "id": id}
+		"other":
+			g.to = "someone else"
+			return {"line": "Someone else: %s, nothing changed here" % gets, "id": net.heal_told("", g) if at_table else "", "told": true}
+	# You: the hit points as any heal, then the conditions, on the same line of the history.
+	var out := {"line": "", "healed": 0, "id": "", "saves": []}
+	if n > 0:
+		out = give(net, ch, tg, n, what)
+	out["cured"] = LH.end_on(ch, cure)
+	if at_table and n <= 0:
+		out.id = net.heal_said(what, 0, 0, 0, 0)
+	if at_table and str(out.id) != "":
+		net.log_put({"id": str(out.id), "k": "heal", "cure": cure, "cured": out.cured})
+	var gone: Array = cure.filter(func(c): return c != LH.DISEASE and not c in out.cured)
+	var said: String = ("You: " + ends) if str(out.line) == "" else str(out.line) + ", " + ends
+	out.line = said + (" (your sheet didn't have %s on)" % " or ".join(gone) if gone.size() else "")
+	return out

@@ -8,6 +8,7 @@
 #   uses: {key, max, left} or {}, ok, turn ("bonus", or "action" for a 2014 potion), and by kind:
 #   heal (roll: yourself), pool (die, most: dice from a pool, you or another player), rage,
 #   move (Dash / Disengage / Hide / Dodge), spell (spell: its index), potion (item: its id, roll),
+#   hands (Lay on Hands: its window, ui/lay_hands.gd),
 #   innate (Innate Sorcery on), give (die: Bardic Inspiration to another player), use (spend one use), mark (nothing to spend)}.
 #   reach: feet, for one that can go to another player (Healing Light 60, a potion 5).
 #   paid: the buttons that spend a use, when others on the row are free (a 2024 monk's: _focus); no
@@ -20,6 +21,7 @@ const Play := preload("res://core/play.gd")
 const Effects := preload("res://core/effects.gd")
 const SRDItems := preload("res://core/srd_items.gd")
 const HealTo := preload("res://core/heal_to.gd")
+const LayHands := preload("res://core/lay_hands.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 
 # The bonus actions the app knows how to do, by feature name (SRD 5.1 / 5.2 classes, plus the
@@ -62,6 +64,17 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 			var e := _known(ch, computed, n, res)
 			if not e.is_empty():
 				out.append(e)
+				seen[n] = true
+	# Lay on Hands (core/lay_hands.gd): a bonus action by the 2024 rules; 2014's is an action, in that
+	# list (ui/turn_ui.gd). By its pool, whatever the sheet calls it, and no plain row for its feature.
+	var lh := LayHands.pool(ch)
+	if not lh.is_empty():
+		if LayHands.turn(ch) == "bonus":
+			var e := _entry("Lay on Hands", "Features", "Touch: heal up to %d hit points · 5 of them end Poisoned" % LayHands.left(ch), "hands", _uses(lh))
+			e.btns = ["Choose ›"]
+			out.append(e)
+		for n in feats.keys() + res.keys():
+			if LayHands.is_name(str(n)):
 				seen[n] = true
 	# Quickened Spell (Metamagic; Duet's SRD gaps, 2026-12-20, #15; the owner's design): with its feature
 	# (any name with "Quickened Spell" in it, as D&D Beyond's Metamagic picks come) and a Sorcery Points
