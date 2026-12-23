@@ -97,6 +97,8 @@ static var _open: Control  # the red card up now (hits close together join it)
 static var _open_hits: Array = []
 
 static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
+	if ch.get("tester", false) == true:
+		return  # a test player on the DM's device (core/play_test.gd): its card on the DM's screen shows it
 	var t := _theme(ch)
 	var box := _layer(tree)
 	var reacts := Reactions.for_hit(ch, str(h.get("type", "")), h)
@@ -182,6 +184,8 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 # A save the DM called for with nothing to take (a trap that knocks you prone, a spell's effect):
 # what it was, the roll, and Made it or Failed (core/table_net.gd take_hit, save_only).
 static func save_card(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
+	if ch.get("tester", false) == true:
+		return  # a test player on the DM's device (core/play_test.gd): its card on the DM's screen shows it
 	var t := _theme(ch)
 	var box := _layer(tree)
 	var made: bool = h.get("save_made", false) == true
@@ -250,6 +254,8 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 # A short note on this device ("The DM gave back 5 HP (Shield)").
 # took: something taken back off the sheet (a heal, the spoils): gold, not good news's green.
 static func note(tree: SceneTree, ch: Dictionary, text: String, big := "", took := false) -> void:
+	if ch.get("tester", false) == true:
+		return  # a test player on the DM's device (core/play_test.gd): its card on the DM's screen shows it
 	if big.length() > 14:
 		# big is a short word or number ("+7", "Stable"): a sentence there doesn't wrap and squeezed the
 		# text beside it to a letter a line (seen on the Lenovo, 2026-12-15). It joins the text.
@@ -583,6 +589,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		holder.set_meta("kind", "dm_hit")
 		holder.set_meta("who", s.who)
 		holder.set_meta("hits", [])
+		holder.visible = not TableNet.is_tester(str(s.dev))  # a play test's strip says it: the map stays in sight
 		box.add_child(holder)
 	holder.get_meta("hits").append(s)
 	holder.set_meta("s", s)

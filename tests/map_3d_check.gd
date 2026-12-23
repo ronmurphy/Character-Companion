@@ -948,11 +948,15 @@ func _run() -> void:
 	v3.size = prev_sz
 
 	# Fast C++ standee shape-mask baking (< 25 ms for 6 uncached standees on mobile 128x158):
-	var t_bake0 := Time.get_ticks_usec()
+	# The best of five sets of six new ones: tests/all.sh runs 14 checks at once, and one set's time was the
+	# laptop's load, not the baking's (55 ms there, 20 alone, 2026-12-22).
 	var sample_tex: ImageTexture = null
-	for bi in 6:
-		sample_tex = MapView3D._get_standee_texture("circle" if bi % 2 == 0 else "shield", null, Color.from_hsv(float(bi) / 6.0, 0.7, 0.8), Color.GOLD, "T%d" % bi, bi == 5, bi == 4)
-	var bake_ms := float(Time.get_ticks_usec() - t_bake0) / 1000.0
+	var bake_ms := INF
+	for go in 5:
+		var t_bake0 := Time.get_ticks_usec()
+		for bi in 6:
+			sample_tex = MapView3D._get_standee_texture("circle" if bi % 2 == 0 else "shield", null, Color.from_hsv(float(bi) / 6.0, 0.7 - go * 0.05, 0.8), Color.GOLD, "T%d" % (go * 6 + bi), bi == 5, bi == 4)
+		bake_ms = minf(bake_ms, float(Time.get_ticks_usec() - t_bake0) / 1000.0)
 	ok("mobile high-DPI 3D scale cap (~0.58) and fast standee baking (< 40 ms for 6 tokens)",
 		hi_dpi_scale < 0.65 and hi_dpi_scale >= 0.57 and sample_tex != null and sample_tex.get_width() == 128 and bake_ms < 40.0,
 		"scale=%s w=%d bake_ms=%.2f" % [hi_dpi_scale, sample_tex.get_width() if sample_tex != null else -1, bake_ms])

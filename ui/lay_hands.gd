@@ -63,7 +63,7 @@ func _finish(r: Dictionary) -> void:
 func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> void:
 	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
 	_ch = ch
-	_net = tree.root.get_node_or_null("TableNet")
+	_net = load("res://core/table_net.gd").at(tree)
 	_targets = HealTo.targets(_net, ch, LayHands.REACH)
 	_targets.append({"kind": "other", "id": "", "name": "Someone else", "ft": -1, "away": false, "tk": {}})
 	_start()

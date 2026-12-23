@@ -2267,6 +2267,7 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 	var i: int = mv._token_index(str(jp.get("id", ""))) if not jp.is_empty() else -1
 	var whose := "your token"
 	var mt := -1
+	var tester_ft := 0
 	if i >= 0:
 		whose = str(toks[i].get("name", "it"))
 	else:
@@ -2275,7 +2276,12 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 		jp = net.jump_now()
 		if jp.is_empty() and not net.is_my_turn():
 			mt = mv._turn_monster_index(net)
-			if mt >= 0:
+			var pt = TableNet.play_test(get_tree())
+			if pt != null and pt.walk_shown()[1] > 0:
+				i = mv._token_index(pt.walk_shown()[0])  # one of the test party the DM plays: her squares
+				tester_ft = pt.walk_shown()[1]
+				whose = str(toks[i].get("name", "she")) if i >= 0 else whose
+			elif mt >= 0:
 				i = mt
 			elif net.pace_counts() and net.act_block("move") == "":
 				i = mv._my_token()
@@ -2289,6 +2295,9 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 	var col := Color(0.72, 0.50, 1.0, 0.28)
 	if not jp.is_empty():
 		n = int(jp.ft) / maxi(1, MP.feet(rec))
+	elif tester_ft > 0:
+		n = tester_ft / maxi(1, MP.feet(rec))
+		col = Color(0.35, 0.62, 0.98, 0.25)
 	elif mt >= 0:
 		n = mv.squares_left(toks[mt])
 		col = Color(MONSTER_AREA, 0.26)
@@ -2328,6 +2337,8 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 		label = "%s · drag %s to a violet square, up to %d ft" % [str(jp.what), whose, int(jp.ft)]
 		edge_col = Color(0.72, 0.5, 1.0, 0.85)
 		ink_col = Color(0.88, 0.8, 1.0)
+	elif tester_ft > 0:
+		label = "%s · %d ft left" % [whose, tester_ft]
 	elif mt >= 0:
 		var ft := MP.feet(rec)
 		label = "%s · %d of %d ft left" % [str(tk.get("name", "It")), n * ft, mv.allowed_squares(tk) * ft]
@@ -5186,6 +5197,13 @@ func _pointer_up(p: Vector2) -> void:
 	if mv._ruler_on:
 		if not _moved and not mv._ruler_fixed:
 			mv._ruler = []
+		mark_dirty()
+		return
+
+	# A play test: Move on her card, then a tap on the square (core/play_test.gd).
+	var pt = TableNet.play_test(get_tree()) if not _moved else null
+	if pt != null and pt.tap(Vector2i(screen_to_floor(p).floor())):
+		_drag_token = -1
 		mark_dirty()
 		return
 

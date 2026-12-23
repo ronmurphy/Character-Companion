@@ -590,6 +590,8 @@ class FakeNet:
 		return toks
 	func device_id() -> String:
 		return "dev-me"
+	func my_id() -> String:
+		return device_id()
 	func log_put(e: Dictionary) -> void:
 		put.append(e)
 

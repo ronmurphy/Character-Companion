@@ -216,7 +216,7 @@ func _run() -> void:
 	var img := Image.create(640, 640, false, Image.FORMAT_RGB8)
 	var map_png := ProjectSettings.globalize_path("user://trail_map.png")
 	img.save_png(map_png)
-	var rec := {"map": map_png, "grid": {"across": 20, "down": 20}, "tokens": [
+	var rec := {"map": map_png, "grid": {"across": 20, "down": 20}, "named": true, "tokens": [  # named: or the map gives the wolf a name of its own when it's slow to open
 		{"id": "eri", "name": "Eri", "owner": "devE", "c": 3, "r": 3},
 		{"id": "w1", "name": "Wolf", "art": "wolf", "c": 8, "r": 3}]}
 	var mv = load("res://ui/map_view.gd").new().setup({"kind": "dm", "identity": {"name": "DM"}, "maps": [rec]}, load("res://ui/themes.gd").get_theme("obsidian"))
@@ -244,6 +244,8 @@ func _run() -> void:
 	_mouse(wolf_at, false)
 	await _frames(1)
 	ok("8. a tap on a token: its square and name", _last_crumb().contains("tap Map2D (map_view) at square 8,3 · Wolf"), _last_crumb())
+	# Reading the play test's code takes half a second and more, and the first tap on every map did (2026-12-22).
+	ok("8. a map with no play test on it: its taps never load the play test's code", not ResourceLoader.has_cached("res://core/play_test.gd"))
 	mv.set_view_mode("orbit")
 	await _frames(4)
 	var v3 = mv._view3d

@@ -22,7 +22,7 @@ const ON := {
 }
 # What stays on the bar whatever the part (unnamed ones, the way back, the map and the table's
 # button, always do): Freeze one tap away, stopping the ruler, and a DM's own token's buttons.
-const BAR := ["Freeze", "Ruler", "Show to the table", "Get maps", "Back to my token", "My target", "Light", "View"]
+const BAR := ["Freeze", "Ruler", "Show to the table", "Get maps", "Back to my token", "My target", "Light", "View", "Test party"]
 const MIN_H := 560.0  # the map's height (units) the rail needs: under it, the bar as before
 const MIN_W := 700.0  # and its width (a phone upright, a narrow window: the bar as before)
 

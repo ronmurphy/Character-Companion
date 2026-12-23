@@ -69,7 +69,7 @@ static func spell_reach(sp: Dictionary) -> int:
 
 # Whether to ask at all: this device's player is in a fight at a table, on their own turn.
 static func wanted(tree: SceneTree) -> bool:
-	var net = tree.root.get_node_or_null("TableNet")
+	var net = load("res://core/table_net.gd").at(tree)
 	return net != null and net.role != "" and net.is_my_turn() and not net.is_dm()
 
 # max_ft: how far it reaches at all (a bow's long range); your target further than that gets the
@@ -93,7 +93,7 @@ static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int,
 # table (not only on your turn). Your own token's aim stays. {id, name}, {cancel} or {skip} (no
 # table, or its token isn't on the map).
 static func ask_from(tree: SceneTree, theme: Dictionary, what: String, from_id: String, move_ft: int) -> Dictionary:
-	var net = tree.root.get_node_or_null("TableNet")
+	var net = load("res://core/table_net.gd").at(tree)
 	if net == null or net.role == "":
 		return {"skip": true}
 	var p = load("res://ui/target_pick.gd").new()
@@ -139,7 +139,7 @@ func _find(tree: SceneTree) -> void:
 
 # {net, map (or null), toks, mine: my token's index or -1}.
 static func table_toks(tree: SceneTree) -> Dictionary:
-	var net = tree.root.get_node_or_null("TableNet")
+	var net = load("res://core/table_net.gd").at(tree)
 	var map = null
 	var toks: Array = []
 	# Only a map on screen counts: a tablet showing Spells or Notes in its big area gets the still
@@ -154,7 +154,7 @@ static func table_toks(tree: SceneTree) -> Dictionary:
 	var mine := -1
 	for i in toks.size():
 		var tk: Dictionary = toks[i]
-		if tk.get("me", false) or (net != null and str(tk.get("owner", "")) != "" and str(tk.owner) == net.device_id()):
+		if tk.get("me", false) or (net != null and str(tk.get("owner", "")) != "" and str(tk.owner) == net.my_id()):
 			mine = i
 	return {"net": net, "map": map, "toks": toks, "mine": mine}
 
@@ -201,7 +201,7 @@ static func cover_of(tree: SceneTree, from_id: String, to_id: String, at = null)
 		if (f.net.role == "host" and not f.net.present(tk)) or (f.map != null and f.map.has_method("fog_hides_id") and f.map.fog_hides_id(id)):
 			continue
 		toks.append(tk)
-		var dev: String = str(f.net.device_id()) if tk.get("me", false) else str(tk.get("owner", ""))
+		var dev: String = str(f.net.my_id()) if tk.get("me", false) else str(tk.get("owner", ""))
 		if str(f.net.down_of(dev, tk)) != "" or _lies(f.net, id):
 			low.append(id)
 	if b.is_empty() or (a.is_empty() and not (at is Vector2)):
@@ -237,7 +237,7 @@ static var _told := {}
 
 # Who my token is fighting with (core/table_net.gd fight_mates): {} when it's in no fight.
 static func _mates(tree: SceneTree, me: Dictionary) -> Dictionary:
-	var net = tree.root.get_node_or_null("TableNet") if tree != null else null
+	var net = load("res://core/table_net.gd").at(tree) if tree != null else null
 	return net.fight_mates(str(me.get("id", ""))) if net != null and net.has_method("fight_mates") else {}
 
 # Not one I'm fighting: my token's in a fight and they aren't in it. That's another room's fight (the

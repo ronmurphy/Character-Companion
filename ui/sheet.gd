@@ -395,7 +395,7 @@ func status_list() -> Array:
 	if not sd.is_empty():
 		out.append({"key": "effect", "name": "Your steed: %s%s" % [str(sd.get("name", "")), " (riding)" if Steed.riding(ch) else ""], "col": hit_col(), "info": steed_info})
 	# Dodge: until your next turn (core/table_net.gd dodging; the DM's card rolls with disadvantage).
-	var netd = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var netd = _table()
 	if netd != null and netd.dodging():
 		out.append({"key": "effect", "name": "Dodging until your next turn", "col": COND_BLUE, "info": func():
 			_info_sheet("Dodging", COND_BLUE, "Attacks against you have disadvantage until the start of your next turn, if you can see the attacker: the DM's screen counts it. Your DEX saves have advantage too: before one, tap + on the status row and pick Advantage.", [["OK", t.text, func(): pass]])})
@@ -411,7 +411,7 @@ func status_list() -> Array:
 	for c in Play.conditions(ch):
 		out.append({"key": c, "name": c, "col": cond_col(c), "info": _cond_info.bind(c)})
 	# What ended with the last fight (core/table_net.gd _my_fight_over), for 10 minutes: Keep them.
-	var netf = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var netf = _table()
 	if netf != null and not netf.fight_end_kept().is_empty():
 		out.append({"key": "effect", "name": "Ended with the fight", "col": t.text2, "info": _fight_end_info})
 	var ex := Play.exhaustion(ch)
@@ -1561,7 +1561,7 @@ func _hp_pad_done(r: Dictionary) -> void:
 				lines.append([se, t.accent])
 			lines.append(["Now %d / %d HP%s" % [int(hp.current), int(hp.max), (" · %d temp" % int(hp.temp)) if int(hp.temp) > 0 else ""], t.text])
 			# At a table, a line in its history (the DM sees it, and can Undo it).
-			var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+			var net = _table()
 			if net != null:
 				net.hurt_said({"dmg": n, "type": ty, "taken": taken, "note": str(a[1]), "hp_lost": hp0 - int(hp.current), "temp_lost": temp0 - int(hp.temp),
 					"fails": maxi(0, int(Play.death_saves(ch).fail) - fails0) if hp0 <= 0 else 0, "hp": int(hp.current), "hp_max": int(hp.max),
@@ -1571,7 +1571,7 @@ func _hp_pad_done(r: Dictionary) -> void:
 				_conc_hit(taken)
 			_toast("Damage" + ((" · " + ty) if ty != "" else ""), lines, [["−%d" % taken, t.danger]])
 		"heal":
-			var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+			var net = _table()
 			var g: Dictionary = HealTo.give(net, ch, {"kind": "me"}, n, "Healing")
 			lines.append([str(g.get("line", "")), t.text])
 			_changed()
@@ -1612,7 +1612,7 @@ func _hp_step(d: int) -> void:
 # had one), taps of the same kind less than 8 s apart adding up to one line ("−4", not four "−1"s).
 var _step := {}  # {id, kind, n, hp_lost, temp_lost, got, at}
 func _step_said(d: int, hp0: int, temp0: int) -> void:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if net == null or str(net.role) == "":
 		return
 	var kind := "hit" if d < 0 else "heal"
@@ -1869,7 +1869,7 @@ var _lock_why: Label = null
 var _lock_timer: Timer = null
 
 func _table():
-	return get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	return load("res://core/table_net.gd").at(get_tree(), ch) if is_inside_tree() else null
 
 func _lockable(c: Control, kind: String, icon: Control = null, n := 0, a := {}) -> void:
 	var lk: Control = null
@@ -2162,7 +2162,7 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 func _help_check(kind: String, title: String, ab := "") -> Dictionary:
 	if kind != "check" or not is_inside_tree():
 		return {}
-	var net = get_tree().root.get_node_or_null("TableNet")
+	var net = _table()
 	if net == null or not net.in_fight():
 		return {}
 	var me: Dictionary = net.my_entry()
@@ -2177,7 +2177,7 @@ func _help_check(kind: String, title: String, ab := "") -> Dictionary:
 
 # Allies' Help, used by the roll it counted for: gone for everyone (core/table_net.gd help_used).
 func _help_spent(h: Dictionary) -> void:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if h.is_empty() or net == null:
 		return
 	var field := "help_check" if str(h.get("kind", "")) == "check" else "help"
@@ -2198,7 +2198,7 @@ func _help_spent(h: Dictionary) -> void:
 # years); its own disFrom (a Heavy weapon: core/engine.gd) counts in a fight or not.
 func _target_fx(a := {}) -> Dictionary:
 	var own: Array = a.get("disFrom", []) if a.get("disFrom") is Array else []
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or not TargetPick.wanted(get_tree()):
 		# Off my turn (an opportunity attack, aimed at the one leaving: ui/opp_card.gd): not my last
 		# target's conditions; an ally's Help on it still counts.
@@ -2311,7 +2311,7 @@ func _thrown_far(a: Dictionary) -> bool:
 	var notes := str(a.get("notes", ""))
 	if str(a.get("kind", "")) != "weapon" or not notes.contains("Thrown") or not is_inside_tree():
 		return false
-	var net = get_tree().root.get_node_or_null("TableNet")
+	var net = _table()
 	if net == null or not (net.fight is Dictionary) or net.fight.is_empty():
 		return false
 	var tg: Dictionary = net.my_target()
@@ -2402,7 +2402,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	# A 20 or a 1 sounds (core/sfx.gd); an attack's at a table with a target as the attack lands on
 	# the map (its critical hit, its womp), or after a moment if that doesn't come.
 	if (d == 20 or d == 1) and (r.get("real", false) or not DiceHand.on()):  # (a 3D die sounds as it lands)
-		var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+		var net = _table()
 		if kind == "attack" and net != null and net.role != "" and not net.my_target().is_empty():
 			Sfx.natural_later(get_tree(), d)
 		else:
@@ -2487,7 +2487,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	if await _ammo_block(a):
 		return
 	var aimed := opp or free == "Cleave"  # at the one aimed at now, no question
-	var tg0: Dictionary = get_tree().root.get_node("TableNet").my_target() if aimed and is_inside_tree() else {}
+	var tg0: Dictionary = _table().my_target() if aimed and is_inside_tree() else {}
 	var at: String = (" → " + str(tg0.get("name", ""))) if aimed else await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
 	if at == "-":
 		return
@@ -2571,11 +2571,11 @@ func _roll_check(title: String, bonus: int, kind := "check", ab := "", more := {
 # A check or save rolled on the sheet at a table goes in History with its dice (the roll log; the
 # user, 2026-12-11: "for each roll ... all honestly"): "Kheldar: Athletics check · 17".
 func _check_said(title: String, r: Array) -> void:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if net == null or net.role == "":
 		return
 	_dice_go()
-	_hand.then(net.log_put.bind({"k": "check", "who": str(U.dg(ch, "identity").get("name", "")), "what": title, "total": int(r[1]), "dev": net.device_id(),
+	_hand.then(net.log_put.bind({"k": "check", "who": str(U.dg(ch, "identity").get("name", "")), "what": title, "total": int(r[1]), "dev": net.my_id(),
 		"rolls": _said_rolls(r[3]) + [CombatLog.roll("", str(r[0]))], "at": Time.get_unix_time_from_system()}))
 
 # The themed d20 button with a skill's bonus; a tap rolls the check.
@@ -2627,7 +2627,7 @@ static func _hit_rolls(h: Array) -> Array:
 # A natural 1 never reaches the DM (a miss the player's own dice settle): its History line from here,
 # "Scimitar (Sela) → Goblin 1 · missed", with the d20.
 func _nat1_said(what: String, h: Array) -> void:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if net == null or net.role == "" or net.is_dm():
 		return
 	var tg: Dictionary = net.my_target()
@@ -2648,7 +2648,7 @@ static func _said_rolls(lines: Array) -> Array:
 
 # "fight:round:whose turn" while it's this player's turn in a fight, else "".
 func _my_turn_key() -> String:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if net == null or not net.is_my_turn():
 		return ""
 	return "%s:%d:%s" % [str(net.fight.get("id", "")), int(net.fight.get("round", 0)), str(net.fight.get("cur", ""))]
@@ -2680,7 +2680,7 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 	# device goes to the one the swing hit, though the player aimed elsewhere since).
 	var aim: Dictionary = extra.get("aim") if extra.get("aim") is Dictionary else {}
 	extra.erase("aim")
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if extra.get("mastery") is Dictionary and (extra.mastery as Dictionary).is_empty():
 		extra.erase("mastery")
 	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not extra.has("cond") and not extra.get("nat1", false)):
@@ -2727,12 +2727,12 @@ func _glow_for(what: String) -> String:
 # A miss the player's own dice settle (a natural 1, never sent to the DM): on every map all the
 # same, from their token (or their summoned weapon's) to who they were attacking.
 func _miss_fx(what: String, type: String, from_id := "", to_id := "") -> void:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if net == null or net.role == "":
 		return
 	if to_id == "":
 		to_id = str(net.my_target().get("id", ""))
-	var r := {"attack": what, "type": type, "dev": net.device_id(), "glow": _glow_for(what), "spell": _spell_at(what) >= 0, "nat1": true}
+	var r := {"attack": what, "type": type, "dev": net.my_id(), "glow": _glow_for(what), "spell": _spell_at(what) >= 0, "nat1": true}
 	if from_id != "":
 		r["from_id"] = from_id
 	_dice_go()
@@ -2753,7 +2753,7 @@ func _area_title(sp: Dictionary) -> String:
 # later: a spell whose damage comes later (Web, Moonbeam): only its look on every map and a line in
 # the history, nobody hit.
 func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: Dictionary, later := false, dice := "") -> void:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if net == null or net.role == "" or (dmg <= 0 and not later):
 		return
 	var who := str(U.dg(ch, "identity").get("name", ""))
@@ -2782,7 +2782,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		if place.safe.has(str(tk.get("id", ""))):
 			kept.append(str(tk.get("name", "")))
 			continue
-		var dev: String = str(net.device_id()) if tk.get("me", false) else str(tk.get("owner", ""))
+		var dev: String = str(net.my_id()) if tk.get("me", false) else str(tk.get("owner", ""))
 		var h := {"from": "%s's %s" % [who, sp.name], "who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "dmg": dmg, "type": type, "magic": true}  # a spell
 		h.merge(how)
 		if str(how.get("save_ab", "")).to_lower().begins_with("dex"):
@@ -2796,7 +2796,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	var a: Dictionary = place.get("area", {})
 	var fx := SpellFx.pick(str(sp.name), type, str(a.get("shape", "sphere")))
 	var e := {"k": "area", "who": who, "name": str(sp.name), "in": names, "safe": kept, "fx": fx, "dt": type, "at": Time.get_unix_time_from_system(),
-		"dev": net.device_id()}  # its sound plays here (core/sfx.gd)
+		"dev": net.my_id()}  # its sound plays here (core/sfx.gd)
 	e.merge(Area.to_entry(a) if not a.is_empty() else {"shape": "sphere", "feet": int(place.feet), "c": float(place.origin.x), "r": float(place.origin.y)})
 	if how.get("rolls") is Array and how.rolls.size():
 		e["rolls"] = how.rolls  # its damage dice, in the cast's History line (the roll log)
@@ -2817,18 +2817,18 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 # My token's id on the table's map, "" when it isn't there.
 func _my_token_id(net) -> String:
 	for tk in net.table_tokens():
-		if tk is Dictionary and not tk.has("of") and (tk.get("me", false) or str(tk.get("owner", "")) == net.device_id()):
+		if tk is Dictionary and not tk.has("of") and (tk.get("me", false) or str(tk.get("owner", "")) == net.my_id()):
 			return str(tk.get("id", ""))
 	return ""
 
 # An attack's damage: ["1d8 (6) + 3 = 9 piercing", 9]. crit: the dice twice.
 # The fight's id ("" out of one): a lasting spell belongs to the fight it was cast in.
 func _fight_id() -> String:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	return str(net.my_fight().get("id", "")) if net != null else ""
 
 func _fight_round() -> int:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	var f: Dictionary = net.my_fight() if net != null else {}
 	return int(f.get("round", 0)) if not f.is_empty() else -1
 
@@ -2844,7 +2844,7 @@ func move_mark() -> void:
 	var who := await _pick_mark(conc, reach)
 	if who == "":
 		return
-	var netb = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var netb = _table()
 	if netb != null and had and netb.is_my_turn():
 		netb.turn_use("bonus", "Bonus: move " + conc)
 	_changed()
@@ -2853,7 +2853,7 @@ func move_mark() -> void:
 # "◎ Concentrating: Hunter's Mark on Goblin" with Drop, and Move the mark when the marked one is
 # down (or nobody is marked yet). null when not concentrating.
 func conc_line_ui(size := 13.0, after := Callable()) -> Control:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	var cl := SrdSpells.conc_line(ch, net)
 	if cl.is_empty():
 		return null
@@ -2945,7 +2945,7 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?") -> Dictionary:
 	var spell_atk := str(a.get("kind", "")) == "spell"
 	if not (str(a.get("kind", "")) in ["weapon", "unarmed"] or spell_atk):
 		return out
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	var aim: Dictionary = net.my_target() if net != null and net.role != "" else {}
 	await _sneak_roll(a, crit, mode, out, net, aim)
 	for rd in SrdSpells.riders_now(ch, _fight_id(), _fight_round()):
@@ -3080,7 +3080,7 @@ func _sneak_used(turn: String, net) -> String:
 	if turn == "" or str(_sneak.get("turn", "")) != turn:
 		return ""
 	for e in net.combat_log:
-		if e is Dictionary and str(e.get("k", "")) == "hit" and str(e.get("from", "")) == str(_sneak.from) and str(e.get("by_dev", "")) == net.device_id() \
+		if e is Dictionary and str(e.get("k", "")) == "hit" and str(e.get("from", "")) == str(_sneak.from) and str(e.get("by_dev", "")) == net.my_id() \
 				and not (_sneak.seen as Array).has(str(e.get("id", ""))):
 			return "" if e.get("miss", false) or e.get("undone", false) else "yes"
 	return "ask"
@@ -3149,7 +3149,7 @@ var _smiting := false  # its question is up: Cleave's waits behind it
 func _hit_line(net, w: Dictionary) -> Dictionary:
 	var from := "%s (%s)" % [str(w.name), str(U.dg(ch, "identity").get("name", ""))]
 	for e in net.combat_log:
-		if e is Dictionary and str(e.get("k", "")) == "hit" and str(e.get("from", "")) == from and str(e.get("by_dev", "")) == net.device_id() \
+		if e is Dictionary and str(e.get("k", "")) == "hit" and str(e.get("from", "")) == from and str(e.get("by_dev", "")) == net.my_id() \
 				and not (w.seen as Array).has(str(e.get("id", ""))):
 			return e
 	return {}
@@ -3306,7 +3306,7 @@ func _melee_reach() -> int:
 
 # The aimed-at creature's type from its stat block ("" with nobody aimed at, or unknown).
 func _aim_type() -> String:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	var aim: Dictionary = net.my_target() if net != null and net.role != "" else {}
 	return str(load("res://core/monsters.gd").of(aim).get("type", "")) if not aim.is_empty() else ""
 
@@ -3393,7 +3393,7 @@ var _dice_said := {}  # {n, what}: the throw in words, for the others' screens (
 
 func _said_for(kind: String, title: String, total: int) -> Dictionary:
 	if kind == "attack":
-		var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+		var net = _table()
 		var to := str(net.my_target().get("name", "")) if net != null and net.role != "" else ""
 		return {"n": total, "what": " to hit" + (" " + to if to != "" else "")}
 	return {"n": total, "what": ": " + ("initiative" if kind == "init" else title)}
@@ -3793,13 +3793,13 @@ func roll_hit_dice_app(st: Dictionary) -> void:
 # opened before the fight began.
 func _no_rest() -> bool:
 	# Any fight at the table, this player's or another room's (time passes for everyone).
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if net == null or not net.in_fight():
 		return false
 	# Not in it (the party split, or your fight just ended): say whose fight it is (the gauntlet,
 	# 2026-12-15: Holt's Rest said "Not during a fight" while the Cobb fight ran in another room).
 	var why: String = Play.NO_REST
-	var dev: String = net.device_id()
+	var dev: String = net.my_id()
 	var mine: bool = ([net.fight] + net.held).any(func(f): return f is Dictionary and net._dev_in(f, dev))
 	if not mine and not (net.fight.get("list", []) as Array).is_empty():
 		why = "Not while %s goes on: a short rest takes an hour and a long rest 8 hours, and time passes for everyone at the table. Rest when it's over." % load("res://core/fight.gd").label(net.fight)
@@ -3827,7 +3827,7 @@ func _finish_short_rest(st: Dictionary) -> void:
 		spent += Play.spend_hit_dice(ch, int(r.die), int(r.n))
 	var lines := []
 	if int(st.hp) > 0:
-		var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+		var net = _table()
 		var g: Dictionary = HealTo.give(net, ch, {"kind": "me"}, int(st.hp), "Hit Dice (short rest)")
 		lines.append(["%d Hit %s: +%d HP" % [spent, "Die" if spent == 1 else "Dice", int(g.get("healed", st.hp))], t.success])
 		lines.append([str(g.get("line", "")), t.text])
@@ -4648,7 +4648,7 @@ func _ask_type(name: String, picks: Array, last: String, words := {}, ask := "wh
 
 # The fight's end ended these (the user, 2026-12-09); a spell may last longer by the rules.
 func _fight_end_info() -> void:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	var names: Array = net.fight_end_kept() if net != null else []
 	if names.is_empty():
 		return
@@ -5040,7 +5040,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	# Quickened: the bonus action, and the action stays free (#15).
 	var ct := "1 bonus action" if quick else str(sp.get("castingTime", "")).to_lower()
 	var did_as := ("Quickened " if quick else "") + str(sp.name)  # its line in the turn (and what an Undo takes off)
-	var netc = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var netc = _table()
 	if netc != null and not ct.contains("minute") and not ct.contains("hour"):
 		if ct.contains("bonus"):
 			netc.turn_use("bonus", "Bonus: " + did_as)
@@ -5219,7 +5219,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		lines.append(["Heals " + r[0], heal_col()])
 		dmg_total = r[1] if hx != "all" else null
 		# To whoever it's for: you at once, a player's device, the DM's for a creature (core/heal_to.gd).
-		var neth = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+		var neth = _table()
 		for tg in heal_to:
 			var gv: Dictionary = HealTo.give(neth, ch, tg, int(r[1]), str(sp.name), str(r[0]) if hx != "all" else "")
 			var gl := str(gv.line)
@@ -5267,7 +5267,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	var jump_ft := InApp.teleport_ft(str(sp.name))
 	var jump_go := false
 	if jump_ft > 0:
-		var netj = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+		var netj = _table()
 		jump_go = netj != null and netj.role != "" and str(netj.shared_file) != "" and not load("res://ui/table_map.gd").my_token(netj).is_empty()
 		lines.append(["Teleport: move your token to a lit square on the map, up to %d ft away" % jump_ft if jump_go else "You teleport up to %d ft, to a space you can see" % jump_ft, t.accent])
 	i = _spell_again(i, sp)
@@ -5330,7 +5330,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		if when == "later" and place.has("origin"):
 			_send_area(sp, place, 0, str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), {}, true, later_dice)
 		else:
-			var netl = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+			var netl = _table()
 			if netl != null and netl.role != "":
 				netl.log_put({"k": "later", "who": str(U.dg(ch, "identity").get("name", "")), "name": str(sp.name), "dice": later_dice, "when": when,
 					"at": Time.get_unix_time_from_system()})
@@ -5467,7 +5467,7 @@ func _summon_start(i: int, lvl: int) -> void:
 	var id: String = load("res://core/table_net.gd").new_id()
 	SrdSpells.start_summon(ch, n, id, lvl, bool(raw.get("concentration")), _fight_id())
 	_changed()
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if net == null or net.role == "":
 		return
 	var aim: Dictionary = net.my_target()
@@ -5497,7 +5497,7 @@ func summon_turn(n: String) -> void:
 		return
 	var sp: Dictionary = s.spells[i]
 	var move := SrdSpells.summon_move(sp)
-	var net = get_tree().root.get_node_or_null("TableNet")
+	var net = _table()
 	# Its token gone from the map (an Undo brought the spell back, the map was changed): back beside you.
 	if net != null and net.role != "" and not net.table_tokens().any(func(x): return str(x.get("id", "")) == str(rec.id)):
 		var sq = net.summon_square({})
@@ -5563,7 +5563,7 @@ func roll_later(i: int) -> void:
 		return
 	# At a table: tick each creature it hits (several walk into Spirit Guardians at once), one roll.
 	var to := []
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if net != null and net.role != "" and not net.is_dm():
 		var r: Dictionary = await HealPick.ask(get_tree(), t, ch, "%s · %s" % [sp.name, _dice_at(sp, lv)], harm_reach(sp), 99, true)
 		if r.has("cancel"):
@@ -5783,7 +5783,7 @@ func _buff_cast(i: int, sp: Dictionary, got: int, ans := {}) -> Array:
 	var choose := str(ans.get("choose", ""))
 	var rounds := SrdSpells.rounds_of(str(sp.get("duration", "")))
 	var ab := str(sp.get("computed", {}).get("ability", "")) if sp.get("computed") is Dictionary else ""
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	var rec := {"name": str(sp.name), "level": lv, "by": str(U.dg(ch, "identity").get("name", "")), "pick": pick, "choose": choose,
 		"mod": int(s.abilities[ab].mod) if s.abilities.has(ab) else 0, "conc": str(sp.name) if sp.get("concentration") else "",
 		"at": int(Time.get_unix_time_from_system()), "fight": _fight_id(), "round": maxi(0, _fight_round()),
@@ -5827,7 +5827,7 @@ func _buff_fx(net, spell: String, targets: Array) -> void:
 		if str(tg.get("kind", "")) == "me" and not (tk is Dictionary and tk.has("c")):
 			tk = null
 			for x in toks:  # a spell on you alone (Self, or no picker): your own token
-				if x is Dictionary and (x.get("me", false) or (str(x.get("owner", "")) != "" and str(x.owner) == net.device_id())):
+				if x is Dictionary and (x.get("me", false) or (str(x.get("owner", "")) != "" and str(x.owner) == net.my_id())):
 					tk = x
 		if not (tk is Dictionary and tk.has("c")):
 			continue
@@ -6008,7 +6008,7 @@ func _top_slot() -> int:
 # Placing an area spell: at a table, as a player, on your turn in a fight or any time outside one
 # (last night's downside: a Fireball to open a fight went to one target).
 func _area_wanted() -> bool:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	return net != null and net.role != "" and not net.is_dm() and (net.is_my_turn() or not net.in_fight())
 
 # An area spell is placed on the table's map, so the map comes up first (last night's downside: a
@@ -6030,7 +6030,7 @@ func _bring_map() -> void:
 # A teleport's square (Misty Step): the table waits for it (TableNet.start_jump) and the map comes
 # up, the squares in reach lit: the map beside the sheet, or the Map screen on a phone.
 func _start_jump(what: String, ft: int) -> void:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if net == null:
 		return
 	net.start_jump(what, ft)
@@ -6055,7 +6055,7 @@ func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> Str
 	# Another one: tap its token, or "Target: … · change" in the turn strip's Attack list.
 	# An enemy come up beside you while your target is further off (the user, 2026-12-10:
 	# "immediate threats"): the question again, saying who.
-	var tg: Dictionary = get_tree().root.get_node("TableNet").my_target()  # never one in another room's fight
+	var tg: Dictionary = _table().my_target()  # never one in another room's fight
 	var up := TargetPick.threat_near(get_tree(), str(tg.get("id", ""))) if not tg.is_empty() else {}
 	if not tg.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) and TargetPick.can_reach(get_tree(), str(tg.get("id", "")), max_ft if max_ft > 0 else reach_ft) and up.is_empty() \
 			and not (many and TargetPick.beside_count(get_tree()) > 1):
@@ -6066,7 +6066,7 @@ func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> Str
 	# Move first.
 	if tg.is_empty() or (tg.has("hp") and int(tg.hp) <= 0):
 		var m = TargetPick.table_toks(get_tree()).get("map")
-		if m != null and m.has_method("ask_who_on_map_for"):
+		if m != null and m.has_method("ask_who_on_map_for") and not ch.get("tester", false):  # (a play test: the map is the DM's, its taps too)
 			var r0: Dictionary = await m.ask_who_on_map_for(what)
 			if not is_inside_tree():
 				return "-"
@@ -6102,7 +6102,7 @@ func _move_first(what: String) -> void:
 
 # The turn strip counts what the player does (core/table_net.gd my_turn): an attack from the sheet.
 func _turn_used(kind: String, a := {}) -> void:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if net != null:
 		if kind == "attack" and str(a.get("kind", "")) == "spell":
 			net.cantrip_used(a, _beams(a))  # a cantrip: a whole action (core/table_net.gd _cantrip_block)
@@ -6115,7 +6115,7 @@ func _turn_used(kind: String, a := {}) -> void:
 
 # Initiative from the sheet answers the DM's call (sheet-only players too): r = _d20's.
 func _initiative_rolled(r: Array) -> void:
-	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+	var net = _table()
 	if net == null or not net.in_fight():
 		return
 	var e: Dictionary = net.my_any_entry()  # a waiting fight's call too

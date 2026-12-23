@@ -81,7 +81,7 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 	var words := str(ch.get("identity", {}).get("name", "")).split(" ", false) if ch.get("identity") is Dictionary else PackedStringArray()
 	_mine = "".join(Array(words).slice(0, 2).map(func(w): return str(w).left(1).to_upper())) if words.size() else "Y"
 	_reach = reach_ft
-	var net = tree.root.get_node_or_null("TableNet")
+	var net = load("res://core/table_net.gd").at(tree)
 	var list_t: Array = HealTo.targets(net, ch, reach_ft if not _harm else 99999) if reach_ft > 0 else HealTo.targets(null, ch)
 	if _harm:
 		list_t = list_t.filter(func(x): return str(x.get("kind", "")) == "token")

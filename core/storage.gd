@@ -57,6 +57,8 @@ func get_character(id: String):
 
 # Save a character. On re-import of an existing id, keep the player's display choices.
 func save(ch: Dictionary) -> Error:
+	if ch.get("tester", false) == true:
+		return OK  # a play test's character (core/play_test.gd): never among the player's own
 	var path := path_for(ch.id)
 	var old = load_file(path)
 	if old != null and not ch.has("display") and old.has("display"):

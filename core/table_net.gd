@@ -61,12 +61,14 @@ var aim_show_until := 0  # ticks ms; 0 = until hidden
 var role := "":  # "" | "host" | "guest"
 	set(v):
 		if v != role:
-			TrailLog.add("table: " + (v if v != "" else "off the table"))
+			if as_dev == "":
+				TrailLog.add("table: " + (v if v != "" else "off the table"))
 		role = v
 var status := "":  # one line for the sheet ("Asking Tamsin's table…", "Couldn't reach it")
 	set(v):
 		if v != status and v != "":
-			TrailLog.add("table: " + v)
+			if as_dev == "":
+				TrailLog.add("table: " + v)
 		status = v
 var table_name := ""
 var ch: Dictionary  # this device's character (its maps hold the shared one)
@@ -81,7 +83,7 @@ var shared_file := ""  # the map shared (its file name)
 
 # Guest
 var found := {}  # "ip:port" → {name, device, players, ip, port, at}
-var _tcp: StreamPeerTCP
+var _tcp = null  # a StreamPeerTCP, or a test player's end of core/loop_pipe.gd
 var _buf := PackedByteArray()
 var _out: Array = []
 var _ask_at := 0
@@ -143,7 +145,7 @@ static func sheet_of(c: Dictionary) -> Dictionary:
 func sheet_for(device: String) -> Dictionary:
 	if device == "" or not is_dm():
 		return {}
-	if device == device_id():
+	if device == my_id():
 		return {} if is_dm_profile(ch) else sheet_of(ch)
 	return sheets.get(device, {})
 
@@ -190,7 +192,7 @@ func _all_sheets_to_dm() -> void:
 		if d != str(p.device):
 			_send_to(p, {"t": "sheet", "device": d, "full": sheets[d]})
 	if not is_dm_profile(ch) and not ch.is_empty():
-		_send_to(p, {"t": "sheet", "device": device_id(), "full": sheet_of(ch)})
+		_send_to(p, {"t": "sheet", "device": my_id(), "full": sheet_of(ch)})
 		_sheet_sent = _sheet_hashes()
 
 func _sheet_hashes() -> Dictionary:
@@ -232,7 +234,7 @@ func _check_sheet() -> void:
 	if guest_ok:
 		_queue(_out, m)
 	else:
-		_sheet_to_dm(device_id(), m)
+		_sheet_to_dm(my_id(), m)
 
 # ---------- the fight: damage the DM sends, reactions, the combat history ----------
 # The user, 2026-12-07: the DM's damage goes straight onto the player's sheet (not disputed); the
@@ -345,16 +347,16 @@ func fix_hit(id: String, back: int, why := "") -> void:
 # own (Second Wind, a potion drunk) is only a line in the history: heal_said.
 func send_heal(device: String, g: Dictionary) -> String:
 	g["id"] = new_id()
-	g["from_dev"] = device_id()
+	g["from_dev"] = my_id()
 	var le := {"id": g.id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
-		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "from_dev": device_id(), "at": Time.get_unix_time_from_system()}
+		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "from_dev": my_id(), "at": Time.get_unix_time_from_system()}
 	if int(g.get("temp", 0)) > 0:
 		le["temp"] = int(g.temp)
 	if g.get("cure") is Array:
 		le["cure"] = g.cure  # Lay on Hands ends Poisoned (core/lay_hands.gd)
 	_heal_rolls(le, g)
 	log_put(le)
-	if device == device_id():
+	if device == my_id():
 		_heal_in(g)
 	else:
 		_route(device, {"t": "heal", "g": g})
@@ -372,7 +374,7 @@ func hurt_said(h: Dictionary) -> String:
 	if id == "":
 		id = new_id()
 	_hits[id] = {"hp_lost": int(h.get("hp_lost", 0)), "temp_lost": int(h.get("temp_lost", 0)), "fails": int(h.get("fails", 0)), "cond": ""}
-	var e := {"id": id, "k": "hit", "own": true, "from": char_name(ch), "to": char_name(ch), "to_dev": device_id(),
+	var e := {"id": id, "k": "hit", "own": true, "from": char_name(ch), "to": char_name(ch), "to_dev": my_id(),
 		"dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "taken": int(h.get("taken", 0)), "note": str(h.get("note", "")),
 		"hp": int(h.get("hp", 0)), "hp_max": int(h.get("hp_max", 0)), "at": Time.get_unix_time_from_system()}
 	if h.get("dead", false):
@@ -392,7 +394,7 @@ func hurt_said(h: Dictionary) -> String:
 func heal_said(what: String, n: int, hp: int, hp_max: int, got := -1, saves := [], beast := false, rolls := []) -> String:
 	var id := new_id()
 	var e := {"id": id, "k": "heal", "who": char_name(ch), "to": char_name(ch), "what": what, "n": n, "got": got if got >= 0 else n,
-		"hp": hp, "hp_max": hp_max, "to_dev": device_id(), "from_dev": device_id(), "at": Time.get_unix_time_from_system()}
+		"hp": hp, "hp_max": hp_max, "to_dev": my_id(), "from_dev": my_id(), "at": Time.get_unix_time_from_system()}
 	_heal_rolls(e, {"rolls": rolls})
 	if beast:
 		e["beast"] = true
@@ -407,7 +409,7 @@ func heal_said(what: String, n: int, hp: int, hp_max: int, got := -1, saves := [
 func heal_told(device: String, g: Dictionary) -> String:
 	var id := new_id()
 	var e := {"id": id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
-		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "from_dev": device_id(), "told": true, "at": Time.get_unix_time_from_system()}
+		"n": int(g.get("n", 0)), "text": str(g.get("text", "")), "to_dev": device, "from_dev": my_id(), "told": true, "at": Time.get_unix_time_from_system()}
 	if g.get("cure") is Array:
 		e["cure"] = g.cure
 	_heal_rolls(e, g)
@@ -428,7 +430,7 @@ func send_heal_token(tok_id: String, g: Dictionary) -> String:
 	g["id"] = new_id()
 	g["tok"] = tok_id
 	var e := {"id": g.id, "k": "heal", "who": str(g.get("from", "")), "to": str(g.get("to", "")), "what": str(g.get("what", "")),
-		"n": int(g.get("n", 0)), "tok": tok_id, "from_dev": device_id(), "at": Time.get_unix_time_from_system()}
+		"n": int(g.get("n", 0)), "tok": tok_id, "from_dev": my_id(), "at": Time.get_unix_time_from_system()}
 	if g.get("cure") is Array:
 		e["cure"] = g.cure
 	_heal_rolls(e, g)
@@ -438,7 +440,7 @@ func send_heal_token(tok_id: String, g: Dictionary) -> String:
 		log_put(e)
 		return str(g.id)
 	log_put(e)
-	if dm_device() == device_id():
+	if dm_device() == my_id():
 		_heal_tok_in(g)
 	elif dm_device() != "":
 		_route(dm_device(), {"t": "heal_tok", "g": g})
@@ -708,6 +710,8 @@ func _house_put(k: String, v: String) -> bool:
 # this device is at the table, every sheet on it plays that edition (core/edition.gd lock). "own",
 # or away from the table: each sheet its own. Said once when it changes, on a player's device.
 func _sync_edition() -> void:
+	if as_dev != "":
+		return  # the host's node keeps the rules for every sheet on this device
 	_sync_weight()
 	_sync_materials()
 	var want := ""
@@ -778,7 +782,7 @@ func _rules_to_table() -> void:
 		return
 	cf.set_value("table", "house_new", false)
 	cf.save(_cfg())
-	var mine := _house_saved(device_id(), true)
+	var mine := _house_saved(my_id(), true)
 	if mine.is_empty():
 		return
 	var kept: Dictionary = mine.get("kept", {}) if mine.get("kept") is Dictionary else {}
@@ -874,9 +878,9 @@ func _heal_in(g: Dictionary) -> void:
 func send_react(r: Dictionary) -> void:
 	use_reaction(true)
 	r["id"] = str(r.get("hit", "")) + ":r"
-	r["dev"] = device_id()
+	r["dev"] = my_id()
 	log_put({"id": r.id, "k": "react", "who": str(r.get("who", "")), "name": str(r.get("name", "")), "lines": r.get("lines", []), "hit": str(r.get("hit", "")), "at": Time.get_unix_time_from_system()})
-	if dm_device() == device_id():
+	if dm_device() == my_id():
 		_react_ui(r)
 	else:
 		_route(dm_device(), {"t": "react", "r": r})
@@ -889,8 +893,8 @@ signal attack_came(r: Dictionary)
 
 func send_attack(r: Dictionary) -> void:
 	r["id"] = new_id()
-	r["dev"] = device_id()
-	if dm_device() == device_id():
+	r["dev"] = my_id()
+	if dm_device() == my_id():
 		_attack_ui(r)
 	elif dm_device() != "":
 		_route(dm_device(), {"t": "attack", "r": r})
@@ -1034,7 +1038,7 @@ func my_target() -> Dictionary:
 	var aim := ""
 	var mine := ""
 	for tk in toks:
-		if tk is Dictionary and (tk.get("me", false) or (str(tk.get("owner", "")) == device_id() and device_id() != "")):
+		if tk is Dictionary and (tk.get("me", false) or (str(tk.get("owner", "")) == my_id() and my_id() != "")):
 			aim = str(tk.get("target", ""))
 			mine = str(tk.get("id", ""))
 	if aim == "" or elsewhere_ids(mine).has(aim):
@@ -1107,7 +1111,7 @@ func _log_merge(e: Dictionary) -> void:
 	if have.is_empty():
 		combat_log.append(e.duplicate(true))
 		_came[str(e.id)] = Time.get_unix_time_from_system()
-		if Time.get_unix_time_from_system() - float(e.get("at", 0)) < 120:  # not the whole history sent at joining
+		if as_dev == "" and Time.get_unix_time_from_system() - float(e.get("at", 0)) < 120:  # not the whole history sent at joining
 			TrailLog.add("history: " + _trail_line(e))
 		if combat_log.size() > LOG_MAX:
 			combat_log = combat_log.slice(combat_log.size() - LOG_MAX)
@@ -1117,7 +1121,7 @@ func _log_merge(e: Dictionary) -> void:
 					kept[str(x.id)] = _came[str(x.id)]
 			_came = kept
 		# A player's death save: the DM sees the pass or fail (the user, 2026-12-07).
-		if str(e.get("k", "")) == "dsave" and is_dm() and str(e.get("dev", "")) != device_id() and is_inside_tree():
+		if str(e.get("k", "")) == "dsave" and is_dm() and str(e.get("dev", "")) != my_id() and is_inside_tree():
 			load("res://ui/hit_card.gd").death_card(get_tree(), _my_theme(), e)
 		# A player down by their own hit points (a line already down): a grapple they hold ends.
 		if str(e.get("k", "")) == "hit" and e.get("down", false) == true and is_dm() and str(e.get("to_dev", "")) != "" and is_inside_tree():
@@ -1128,8 +1132,9 @@ func _log_merge(e: Dictionary) -> void:
 				and absf(Time.get_unix_time_from_system() - float(e.get("at", 0))) < 900.0:  # a phone's clock may be minutes off
 			load("res://ui/hit_card.gd").dm_grapple(get_tree(), _my_theme(), e, self)
 		# Its sound, on the device of whoever acted (core/sfx.gd).
-		load("res://core/sfx.gd").for_line(self, e)
-		if str(e.get("k", "")) == "feat":
+		if as_dev == "":
+			load("res://core/sfx.gd").for_line(self, e)
+		if str(e.get("k", "")) == "feat" and as_dev == "":
 			load("res://ui/dice_moment.gd").came(self, e)  # a dice skin someone earned
 	else:
 		# A Grapple or Shove the player took back ("Not used after all"): its condition comes off.
@@ -1140,7 +1145,7 @@ func _log_merge(e: Dictionary) -> void:
 			load("res://ui/hit_card.gd").grapple_end_by(self, str(have.to_dev), "%s went down: let go" % str(have.get("to", "they")))
 		# The player who grappled or shoved: how it went, when the DM's device rolled the target's side
 		# or the DM overruled it (the user, 2026-12-11: "no notif if the shove 5 feet worked or not").
-		var g_mine: bool = str(have.get("k", "")) == "grapple" and str(have.get("dev", "")) == device_id() and not is_dm()
+		var g_mine: bool = str(have.get("k", "")) == "grapple" and str(have.get("dev", "")) == my_id() and not is_dm()
 		var g_dice: bool = e.has("them") and (not have.has("them") or str(e.them) != str(have.them))  # rolled, or the DM's own die typed
 		var g_call: bool = e.has("won") and have.has("them") and (e.get("won") == true) != (have.get("won", false) == true)
 		var g_new := g_mine and (g_dice or g_call)
@@ -1152,7 +1157,8 @@ func _log_merge(e: Dictionary) -> void:
 			var to := str(have.get("to", "It"))
 			var big: String = ("%s is %s" % [to, G.won_said(have)]) if have.get("won", false) else "%s resists" % to
 			load("res://ui/hit_card.gd").note(get_tree(), ch, ("%s: " % g_said if g_said != "" else "") + G.them_said(have), big, not have.get("won", false))
-	load("res://ui/dice_moment.gd").line(self, log_entry(str(e.id)))  # this player's last blow, for the skins
+	if as_dev == "":
+		load("res://ui/dice_moment.gd").line(self, log_entry(str(e.id)))  # this player's last blow, for the skins
 	combat_changed.emit()
 
 # The DM ends the fight: the history starts again.
@@ -1171,6 +1177,7 @@ func clear_log() -> void:
 # Opportunity attacks (the user's pick A, 2026-12-11): the mover's device (ui/map_view.gd) asks the
 # attacker's (a player's, or the DM's for a monster: ui/opp_card.gd); its answer comes back here.
 signal opp_answered(a: Dictionary)  # {id, yes}
+signal opp_asked(q: Dictionary, from: String)  # a test player is asked (core/play_test.gd)
 
 # A spell's effect for another player (ui/sheet.gd _buff_cast; data/in_app.json "buff"): their
 # device puts it on their sheet, from its own in_app.json and their rules year; one held by the
@@ -1289,7 +1296,7 @@ func _stable_in(by: String, how: String, from := "") -> void:
 	var Play = load("res://core/play.gd")
 	var now: String = Play.death_state(ch)
 	if now != "down":
-		if from != "" and from != device_id():
+		if from != "" and from != my_id():
 			_route(from, {"t": "stable_no", "name": char_name(ch).substr(0, 40), "state": now})
 		return  # healed meanwhile, stable already, or dead
 	var was: Dictionary = Play.death_saves(ch)
@@ -1297,7 +1304,7 @@ func _stable_in(by: String, how: String, from := "") -> void:
 	_saved()
 	# stab, to_dev, was: the DM's Undo puts the death saves back (fix_stable).
 	log_put({"k": "fight", "text": "%s stabilized %s%s." % [by if by != "" else "A friend", char_name(ch), (" (%s)" % how) if how != "" else ""], "at": Time.get_unix_time_from_system(),
-		"stab": true, "to_dev": device_id(), "was": [int(was.success), int(was.fail)]})
+		"stab": true, "to_dev": my_id(), "was": [int(was.success), int(was.fail)]})
 	if is_inside_tree():
 		get_tree().call_group("cc_sheets", "outside_hit", 0)
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s stabilized you: no more death saves. You're still unconscious at 0 HP, until someone heals you." % (by if by != "" else "A friend"), "Stable", false)
@@ -1317,7 +1324,7 @@ func _revive_in(by: String, spell: String, from := "") -> void:
 	var now: String = Play.death_state(ch)
 	var r: Dictionary = Play.revive(ch, spell)
 	if r.is_empty():
-		if from != "" and from != device_id():
+		if from != "" and from != my_id():
 			_route(from, {"t": "revive_no", "name": char_name(ch).substr(0, 40), "state": now})
 		return  # not dead (healed, or brought back already)
 	_saved()
@@ -1325,7 +1332,7 @@ func _revive_in(by: String, spell: String, from := "") -> void:
 	var how := ("%s's %s" % [who, spell]) if spell != "" and by != "The DM" else who
 	var hp := int(r.hp)
 	log_put({"k": "fight", "text": "%s brought %s back to life: %d HP%s." % [how, char_name(ch), hp, (", −%d on d20 rolls until long rests" % int(r.minus)) if int(r.minus) > 0 else ""],
-		"at": Time.get_unix_time_from_system(), "revive": true, "to_dev": device_id(), "was": r.was})
+		"at": Time.get_unix_time_from_system(), "revive": true, "to_dev": my_id(), "was": r.was})
 	_me_check_at = 0  # every map: up again at once (_check_me)
 	if is_inside_tree():
 		get_tree().call_group("cc_sheets", "outside_hit", 0)
@@ -1350,7 +1357,7 @@ func fix_revive(id: String) -> void:
 
 func _revive_fix_in(id: String) -> void:
 	var e := log_entry(id)
-	if e.is_empty() or e.get("undone", false) or ch.is_empty() or is_dm_profile(ch) or last_revive(device_id()) != id:
+	if e.is_empty() or e.get("undone", false) or ch.is_empty() or is_dm_profile(ch) or last_revive(my_id()) != id:
 		return
 	var Play = load("res://core/play.gd")
 	Play.unrevive(ch, e.get("was", []) if e.get("was") is Array else [])
@@ -1396,7 +1403,7 @@ func last_stab(dev: String) -> String:
 
 func _stable_fix_in(id: String) -> void:
 	var e := log_entry(id)
-	if e.is_empty() or e.get("undone", false) or ch.is_empty() or is_dm_profile(ch) or last_stab(device_id()) != id:
+	if e.is_empty() or e.get("undone", false) or ch.is_empty() or is_dm_profile(ch) or last_stab(my_id()) != id:
 		return
 	var Play = load("res://core/play.gd")
 	var up: bool = Play.death_state(ch) != "stable"  # healed since, or down again: nothing to put back
@@ -1415,7 +1422,7 @@ func _stable_fix_in(id: String) -> void:
 # ("Holt helps you: …"); the advantage itself is in the fight (Fight.help_add).
 func help_tell(devs: Array, text: String) -> void:
 	for d in devs:
-		if str(d) != "" and str(d) != device_id():
+		if str(d) != "" and str(d) != my_id():
 			_route(str(d), {"t": "helped", "text": text.substr(0, 200)})
 
 func opp_ask(to_dev: String, q: Dictionary) -> void:
@@ -1429,7 +1436,7 @@ func opp_answer(q: Dictionary, yes: bool) -> void:
 func device_here(dev: String) -> bool:
 	if dev == "":
 		return false
-	if role == "" or dev == device_id():
+	if role == "" or dev == my_id():
 		return true
 	for pl in players():
 		if pl is Dictionary and str(pl.get("id", "")) == dev:
@@ -1440,10 +1447,10 @@ func device_here(dev: String) -> bool:
 func _route(device: String, m: Dictionary) -> void:
 	if role == "guest":
 		_queue(_out, {"t": "relay", "to": device, "m": m})
-	elif role == "host" and device != device_id():
-		_relay_or_wait(device, device_id(), m)
+	elif role == "host" and device != my_id():
+		_relay_or_wait(device, my_id(), m)
 	else:
-		_combat_in(device_id(), m)
+		_combat_in(my_id(), m)
 
 # The host passes a message on to a player's device. A save the DM asked for waits for a player
 # who's away (their phone asleep), like a note, and comes when they're back (let_in).
@@ -1469,7 +1476,9 @@ func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 func _combat_in(from: String, m: Dictionary) -> void:
 	match str(m.get("t", "")):
 		"opp_ask":
-			if m.get("q") is Dictionary and in_fight():
+			if m.get("q") is Dictionary and in_fight() and as_dev != "":
+				opp_asked.emit(m.q, from)  # a test player's: core/play_test.gd answers
+			elif m.get("q") is Dictionary and in_fight():
 				var q := {}
 				for k in ["id", "mover", "mover_id", "mover_art", "foe", "foe_id", "foe_art"]:
 					q[k] = str(m.q.get(k, "")).substr(0, 80)
@@ -1547,7 +1556,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 					pad._finish({"n": int(m.get("n", 0)), "dm": true})
 		"fight_cond":
 			# From the DM, or from the host that keeps the fight (it passes them on in its own name).
-			if from == dm_device() or from == device_id() or (host_device != "" and from == host_device):
+			if from == dm_device() or from == my_id() or (host_device != "" and from == host_device):
 				_fight_cond_in(str(m.get("n", "")), m.get("on", false) == true)
 		"hit_fix":
 			if from == dm_device():
@@ -1573,7 +1582,7 @@ func death_saved(r: Dictionary) -> void:
 	var tu := my_turn()
 	if not tu.is_empty():
 		tu["dsave"] = r
-	log_put({"k": "dsave", "who": char_name(ch), "dev": device_id(), "d": int(r.get("d", 0)), "said": str(r.get("said", "")),
+	log_put({"k": "dsave", "who": char_name(ch), "dev": my_id(), "d": int(r.get("d", 0)), "said": str(r.get("said", "")),
 		"success": int(r.get("success", 0)), "fail": int(r.get("fail", 0)), "state": str(r.get("state", "")), "real": r.get("real", false) == true,
 		"at": Time.get_unix_time_from_system()})
 	_saved()
@@ -1598,9 +1607,9 @@ func _hit_in(h: Dictionary) -> void:
 	var rolls: bool = sab != "" and int(h.get("dc", 0)) > 0
 	# Unconscious, Paralyzed, Petrified, Stunned: a STR or DEX save fails by itself (both years), so
 	# no pad to roll on (take_hit says why; Codex's review, 2026-12-15).
-	if rolls and str(load("res://core/play.gd").d20_effects(ch, "save", sab).fail) != "":
-		rolls = false
-	Buzz.buzz(get_tree(), "save" if rolls else "hit")
+	if rolls and (as_dev != "" or str(load("res://core/play.gd").d20_effects(ch, "save", sab).fail) != ""):
+		rolls = false  # a test player's: the app rolls it
+	_buzz("save" if rolls else "hit")
 	if rolls and is_inside_tree():
 		var c: Dictionary = load("res://core/engine.gd").compute(ch)
 		# Less by 2024's Exhaustion (−2 a level) and Raise Dead's −4 (core/play.gd d20_effects minus):
@@ -1611,11 +1620,11 @@ func _hit_in(h: Dictionary) -> void:
 		# The DM sees it waiting, and may type the number the player says out loud (the user's pick,
 		# 2026-12-08: A in mockups/shots/app/dm-save-wait-options.png); that closes this pad.
 		var hid := str(h.get("id", ""))
-		if dm_device() != "" and dm_device() != device_id():
+		if dm_device() != "" and dm_device() != my_id():
 			# The DM's call: the card on the DM's screen is the trap's or the monster's ("A pit trap · DEX save ×2").
 			var who := str(h.get("from", "")) if asked else str(h.get("who", ""))
 			var w_what := (str(h.get("attack", "")) if str(h.get("attack", "")) != "" else sab.to_upper() + " save") if asked else what
-			_route(dm_device(), {"t": "save_wait", "w": {"hid": hid, "dev": device_id(), "who": who, "what": w_what,
+			_route(dm_device(), {"t": "save_wait", "w": {"hid": hid, "dev": my_id(), "who": who, "what": w_what,
 				"to": str((ch.identity as Dictionary).get("name", h.get("to", ""))) if ch.get("identity") is Dictionary else str(h.get("to", "")),
 				"ab": sab, "dc": int(h.dc), "bonus": b, "half": h.get("half", true), "only": h.get("save_only", false) == true,
 				"from_card": h.get("from_card", false) == true,
@@ -1644,7 +1653,7 @@ var _save_pads := {}  # hit id → the roll pad open for its save (_hit_in), for
 # A save the DM asked of this device that it never rolled: no pad open for it, nothing taken
 # (ui/combat_log.gd "Roll my save", the player's backup; the user, 2026-12-11).
 func save_missed(e: Dictionary) -> bool:
-	return str(e.get("k", "")) == "hit" and e.get("ask", false) == true and str(e.get("to_dev", "")) == device_id() and device_id() != "" \
+	return str(e.get("k", "")) == "hit" and e.get("ask", false) == true and str(e.get("to_dev", "")) == my_id() and my_id() != "" \
 		and not e.has("taken") and not e.get("undone", false) and not _save_pads.has(str(e.get("id", "")))
 
 # Rolls it from its history line, as the card would have (_hit_in: the player's dice or the app's).
@@ -1967,6 +1976,7 @@ func _fight_over(was: Dictionary) -> void:
 	# Half the arrows and javelins the monsters spent can be picked up (core/ammo.gd); counted
 	# or not, the fight's spent counts end here.
 	var picked: Dictionary = load("res://core/ammo.gd").pick_up(table_tokens())
+	r.who = r.who.filter(func(x): return not is_tester(str(x.get("dev", ""))))  # a test party takes no XP or loot
 	if r.who.is_empty() or not Rewards.worth_keeping(r):
 		return  # no players, or nothing beaten or hurt
 	r["pool"] = Loot.build(r) + Loot.ammo_rows(picked)  # the loot claim: what they carried, the random drops, arrows picked up
@@ -2012,7 +2022,7 @@ func reward_found(lt: Dictionary, rng: RandomNumberGenerator = null) -> String:
 	var MapPrep = load("res://core/map_prep.gd")
 	var who := []
 	for pl in players():
-		if not pl.get("dm", false) and not (pl.get("host", false) and role == "host") and str(pl.id) != device_id():  # a hosting DM isn't a player; a host who plays is
+		if not pl.get("dm", false) and not (pl.get("host", false) and role == "host") and str(pl.id) != my_id():  # a hosting DM isn't a player; a host who plays is
 			who.append({"dev": str(pl.id), "name": str(pl.name), "on": not pl.get("away", false)})
 	if who.is_empty():
 		return ""
@@ -2038,7 +2048,7 @@ var _fight_end_at := 0
 func _my_fight_over(was: Dictionary) -> void:
 	if role == "" or ch.is_empty() or is_dm_profile(ch):
 		return
-	if not (_dev_in(was, device_id()) or _mine_in(was.get("went"))):
+	if not (_dev_in(was, my_id()) or _mine_in(was.get("went"))):
 		return  # another room's fight (the party split): nothing of this player's ends with it
 	var Play = load("res://core/play.gd")
 	var conc: String = Play.concentration(ch)
@@ -2189,7 +2199,7 @@ func _reward_back_to(device: String, mid: String) -> void:
 		if str(m.get("t", "")) == "reward_in" and m.get("r") is Dictionary and str(m.r.get("id", "")) == mid:
 			waiting.erase(m)
 			return
-	if device == device_id():
+	if device == my_id():
 		_reward_back_in(mid)
 		return
 	var out := {"t": "reward_back_in", "id": mid}
@@ -2279,7 +2289,7 @@ static func _loot_coins(r: Dictionary) -> Dictionary:
 	return c
 
 func _reward_to(device: String, r: Dictionary) -> void:
-	if device == device_id():
+	if device == my_id():
 		_reward_in(r)
 		return
 	var m := {"t": "reward_in", "r": r}
@@ -2362,7 +2372,7 @@ func claim_op(op: Dictionary) -> void:
 	if role == "guest":
 		_queue(_out, {"t": "claim_op", "op": op})
 	elif role == "host":
-		_claim_apply(device_id(), op)
+		_claim_apply(my_id(), op)
 
 # The DM: start the claim on a record just given out. False when there's nothing in it or nobody.
 func claim_start(rid: String) -> bool:
@@ -2478,16 +2488,16 @@ func _claim_here() -> void:
 			r["claim"] = claim.duplicate(true)
 			reward_changed()
 		return
-	if ch.is_empty() or is_dm_profile(ch) or not (device_id() in claim.get("order", [])) or not is_inside_tree():
+	if ch.is_empty() or is_dm_profile(ch) or not (my_id() in claim.get("order", [])) or not is_inside_tree():
 		return
 	load("res://ui/loot_strip.gd").follow(get_tree(), self)
 	var key := "%s/%d/%d" % [str(claim.get("cid", "")), int(claim.get("round", 0)), int(claim.get("at", 0))]
-	if Loot.cur(claim) == device_id() and key != _claim_turn_seen:
+	if Loot.cur(claim) == my_id() and key != _claim_turn_seen:
 		_claim_turn_seen = key
 		if load("res://ui/reward_card.gd").showing(get_tree()) == null:
 			load("res://ui/reward_card.gd").came(get_tree(), {"claim_only": true, "rid": str(claim.rid), "at": Time.get_unix_time_from_system()}, self)
-		Buzz.buzz(get_tree(), "turn")
-		load("res://core/sfx.gd").play(get_tree(), "turn")
+		_buzz("turn")
+		_sound("turn")
 
 # ---------- notes carried by familiars ----------
 # The user's design (2026-12-08 and 12-09, mockups/shots/app/familiar-notes-options.png, A): a note
@@ -2507,7 +2517,7 @@ func send_note(to: String, text: String, fam := "") -> String:
 	text = text.strip_edges().substr(0, NOTE_MAX)
 	if text == "" or role == "" or to == "":
 		return ""
-	var n := {"id": new_id(), "from_dev": device_id(), "from": char_name(ch), "to": to, "to_name": note_to_name(to),
+	var n := {"id": new_id(), "from_dev": my_id(), "from": char_name(ch), "to": to, "to_name": note_to_name(to),
 		"text": text, "fam": fam if fam in FAMILIARS else FAMILIARS[randi() % FAMILIARS.size()],
 		"at": Time.get_unix_time_from_system(), "dm": is_dm()}
 	notes.append(n.merged({"mine": true, "read": true}))
@@ -2515,7 +2525,7 @@ func send_note(to: String, text: String, fam := "") -> String:
 	if role == "guest":
 		_queue(_out, {"t": "note", "n": n})
 	else:
-		_note_host(device_id(), n)
+		_note_host(my_id(), n)
 	return str(n.id)
 
 # "everyone", "the DM", or the player's character's name.
@@ -2564,7 +2574,7 @@ func _note_host(from: String, n: Dictionary) -> void:
 		_note_to(dm, n, true)
 
 func _note_to(device: String, n: Dictionary, copy: bool) -> void:
-	if device == device_id():
+	if device == my_id():
 		_note_in(n, copy)
 		return
 	var m := {"t": "note_in", "n": n, "copy": copy}
@@ -2695,7 +2705,7 @@ static func _fights_write(all: Dictionary, paused = null) -> void:
 # the DM hosting, or the DM at a player's table (what the host sends, under the table's map). A player who
 # hosts keeps none and is never asked.
 func keeps_fights() -> bool:
-	return role != "" and is_dm_profile(ch) and is_dm()
+	return role != "" and is_dm_profile(ch) and is_dm() and not testing()  # a test party's fight isn't kept
 
 func _fight_save_soon() -> void:
 	if not keeps_fights():
@@ -2753,7 +2763,7 @@ func fight_missing(s: Dictionary) -> Array:
 	for pl in players():
 		if pl is Dictionary and not pl.get("away", false):
 			here[str(pl.get("id", ""))] = true
-	here[device_id()] = true
+	here[my_id()] = true
 	var out := []
 	for f in [s.get("fight", {})] + (s.get("held", []) if s.get("held") is Array else []):
 		for e in (f.get("list", []) if f is Dictionary and f.get("list") is Array else []):
@@ -2919,7 +2929,7 @@ func _fight_away(fights: Array) -> void:
 	for f in fights:
 		for e in f.get("list", []):
 			var d := str(e.get("dev", "")) if e is Dictionary else ""
-			if d != "" and d != device_id() and not here.has(d) and not away.has(d):
+			if d != "" and d != my_id() and not here.has(d) and not away.has(d):
 				away[d] = {"char": str(e.get("name", "?")), "name": "", "until": now + AWAY_SAID_MS, "said": true}
 
 # The host's No: that fight is over; its save goes, and the phones back already let it go (they
@@ -2999,7 +3009,7 @@ func _turn_key() -> String:
 # This device's entry in the fight (its player's token), or {}.
 func my_entry() -> Dictionary:
 	for e in fight.get("list", []):
-		if str(e.get("dev", "")) == device_id() and device_id() != "":
+		if str(e.get("dev", "")) == my_id() and my_id() != "":
 			return e
 	return {}
 
@@ -3009,7 +3019,7 @@ func my_fight() -> Dictionary:
 	if not in_fight():
 		return {}
 	for f in [fight] + held:
-		if _dev_in(f, device_id()):
+		if _dev_in(f, my_id()):
 			return f
 	return {}
 
@@ -3018,7 +3028,7 @@ func my_fight() -> Dictionary:
 # 2026-12-14: my_entry() is the running fight's alone, so neither happened), or {}.
 func my_any_entry() -> Dictionary:
 	for e in my_fight().get("list", []):
-		if str(e.get("dev", "")) == device_id() and device_id() != "":
+		if str(e.get("dev", "")) == my_id() and my_id() != "":
 			return e
 	return {}
 
@@ -3062,9 +3072,9 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 	if kind == "reaction":
 		return "Surprised: no reaction until your first turn is over." if surprised() else ""
 	if not in_fight() or e.is_empty():
-		if kind == "move" and walk_by_rounds() and walk_mover() != device_id():
+		if kind == "move" and walk_by_rounds() and walk_mover() != my_id():
 			return outside_wait_line()
-		if kind == "move" and walk_on() and walk_mover() != device_id():
+		if kind == "move" and walk_on() and walk_mover() != my_id():
 			return "Not your move: %s is up." % walk_name()
 		if kind == "move" and pace_done_here():
 			return "You're done moving: the others are still going."
@@ -3574,7 +3584,7 @@ func outside_wait_line() -> String:
 		if walk.btw.get("ask", false) == true:
 			return "Round %d is over: the DM is asking the table about your moves." % (int(walk.btw.get("r", 1)) - 1)
 		var now := walk_mover()
-		return "" if now == device_id() or now == "" else "Not your move: %s is up." % walk_name(now)
+		return "" if now == my_id() or now == "" else "Not your move: %s is up." % walk_name(now)
 	var cur := str(Fight.entry(fight, str(fight.get("cur", ""))).get("name", ""))
 	return "Waiting: round %d of %s%s. Your move comes after the round." % [maxi(1, int(fight.get("round", 1))), Fight.label(fight), (" (%s's turn)" % cur) if cur != "" else ""]
 
@@ -3599,7 +3609,7 @@ func walk_op(op: String, dev := "") -> void:
 	if role == "guest":
 		_queue(_out, {"t": "walk", "op": op, "dev": dev})
 	elif role == "host":
-		_walk_apply(device_id(), op, dev)
+		_walk_apply(my_id(), op, dev)
 
 func _walk_apply(from: String, op: String, dev: String) -> void:
 	var dm_ok := from == dm_device()
@@ -3681,7 +3691,7 @@ func _walk_apply(from: String, op: String, dev: String) -> void:
 func _walk_here() -> void:
 	var fresh := pace_counts() and str(free_turn.get("key", "")) != pace_key() and not free_turn.is_empty()
 	my_free_move()  # a new move: it starts from where the token stands now (Reset's square)
-	if walk_on() and walk_mover() == device_id() and not is_dm():
+	if walk_on() and walk_mover() == my_id() and not is_dm():
 		say("walk", "Your move. Tap Done on the map when you're there.", 5.0)
 	elif fresh and not walk_on():
 		say("pace", "Everyone's moved: your whole speed again.", 4.0)
@@ -3712,7 +3722,7 @@ static func _fresh_n() -> int:
 func pace_counts() -> bool:
 	if not pace_on() or role == "" or is_dm():
 		return false
-	var me := device_id()
+	var me := my_id()
 	return not (in_fight() and ([fight] + held).any(func(f): return _dev_in(f, me)))
 
 # Which move it is: with Turns, each time the move comes round; without, the round.
@@ -3720,7 +3730,7 @@ func pace_key() -> String:
 	return ("w%d" % int(walk.get("n", 0))) if walk_on() else ("p%d" % int(pace.get("n", 0)))
 
 func pace_done_here() -> bool:
-	return pace_counts() and not walk_on() and device_id() in (pace.get("done", []) as Array)
+	return pace_counts() and not walk_on() and my_id() in (pace.get("done", []) as Array)
 
 func my_free_move() -> Dictionary:
 	if not pace_counts():
@@ -3751,7 +3761,7 @@ func free_start() -> Dictionary:
 # In a fight now: Speed's move outside it starts fresh after (no feet from before the fight, and
 # Reset never takes them back to where they stood before it).
 func _free_fight_check() -> void:
-	var me := device_id()
+	var me := my_id()
 	if not free_turn.is_empty() and in_fight() and ([fight] + held).any(func(f): return _dev_in(f, me)):
 		free_turn = {}
 
@@ -3836,7 +3846,7 @@ func fight_op(op: Dictionary, tokens: Array = []) -> void:
 	if role == "guest":
 		_queue(_out, {"t": "fight_op", "op": op})
 	else:
-		_fight_apply(device_id(), op, tokens)
+		_fight_apply(my_id(), op, tokens)
 
 # A player's roll, their sheet's conditions, a condition, a spell ending, the DM's Out of the fight:
 # to a waiting fight when it has them (it's swapped in while the op runs, quietly).
@@ -3935,7 +3945,7 @@ func _busy_fight_ids() -> Dictionary:
 
 # This device's player is in a waiting fight: they wait too.
 func fight_waits() -> bool:
-	return in_fight() and my_entry().is_empty() and held.any(func(h): return _dev_in(h, device_id()))
+	return in_fight() and my_entry().is_empty() and held.any(func(h): return _dev_in(h, my_id()))
 
 var _was_waiting := false
 
@@ -3981,7 +3991,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var area := _fight_area(op.get("area"))
 			var rooms: Array = Walls.rooms_of(host_rec()) if role == "host" else []
 			var surp := _surprised_from(toks, op.get("surp"))
-			fight = Fight.start(toks, device_id(), ids, area, left_out, func(tk): return Fight.in_area(area, rooms, tk), surp.years, house_rule("mon_init"))
+			fight = Fight.start(toks, my_id(), ids, area, left_out, func(tk): return Fight.in_area(area, rooms, tk), surp.years, house_rule("mon_init"))
 			_fight_undo = []
 			# Aims at one not fighting, and (another fight begun) at one now in the other fight.
 			var aims_absent := role == "host" and _clear_absent_aims()
@@ -4006,7 +4016,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var cant_s := _no_surprise(str(e.get("dev", ""))) if on_s else ""
 			if cant_s != "":
 				_fight_log("%s can't be surprised (%s)." % [str(e.name), cant_s])
-				if from == device_id():
+				if from == my_id():
 					say("turn", "%s can't be surprised (%s)." % [str(e.name), cant_s], 5.0)
 			elif not Fight.set_surprise(fight, id, yr if on_s else ""):
 				return
@@ -4297,7 +4307,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					var en := Fight._came_back(fight, id)
 					var back := not en.is_empty()
 					if not back:
-						en = Fight.entry_for(tk, device_id())
+						en = Fight.entry_for(tk, my_id())
 					en.erase("inside")
 					Fight._insert(fight, en)
 					if not back:
@@ -4361,7 +4371,7 @@ func _fight_log(text: String) -> void:
 func _rules_sheet(dev: String) -> Dictionary:
 	if dev == "":
 		return {}
-	if dev == device_id():
+	if dev == my_id():
 		return {} if is_dm_profile(ch) else ch
 	return sheets.get(dev, {})
 
@@ -4383,7 +4393,7 @@ func _surprised_from(toks: Array, ids) -> Dictionary:
 	for tk in toks:
 		if not (tk is Dictionary) or not (str(tk.get("id", "")) in ids):
 			continue
-		var dev: String = device_id() if tk.get("me", false) else str(tk.get("owner", ""))
+		var dev: String = my_id() if tk.get("me", false) else str(tk.get("owner", ""))
 		var why := _no_surprise(dev)
 		if why != "":
 			out.cant.append([str(tk.get("name", "?")), why])
@@ -4523,7 +4533,7 @@ func _fight_follow() -> void:
 			var left := []
 			# Its room gone: those in it stay, and nobody walks in or out (the room can't say).
 			var inside := (func(tk): return before.has(str(tk.get("id", "")))) if Fight.area_gone(area, rooms) else (func(tk): return Fight.in_area(area, rooms, tk))
-			if Fight.follow_tokens(f, toks, device_id(), inside, left, busy, _down_ids(), house_rule("mon_init")):
+			if Fight.follow_tokens(f, toks, my_id(), inside, left, busy, _down_ids(), house_rule("mon_init")):
 				any = true
 				for x in left:
 					lefts.append([f, x])
@@ -4537,7 +4547,7 @@ func _fight_follow() -> void:
 	var split := _clear_split_aims()
 	for lx in lefts:
 		_fight_log("%s walked out of the fight." % str(lx[1].get("name", "?")))
-		if str(lx[1].get("dev", "")) == device_id():
+		if str(lx[1].get("dev", "")) == my_id():
 			_walked_out_note()
 	# A monster joining a fight rolled at once: its initiative in History too (the DM's line).
 	_monster_inits(joined.filter(func(x): return str(x.get("dev", "")) == ""))
@@ -4563,7 +4573,7 @@ func _fight_follow() -> void:
 	_fight_send()
 
 func _mine_in(list) -> bool:
-	return list is Array and list.any(func(x): return x is Dictionary and str(x.get("dev", "")) == device_id())
+	return list is Array and list.any(func(x): return x is Dictionary and str(x.get("dev", "")) == my_id())
 
 # This device's player walked out of the fight's room.
 func _walked_out_note() -> void:
@@ -4618,8 +4628,8 @@ func _shape_tick() -> void:
 	var sig := "%s:%s" % [str(ch.get("id", "")), key]
 	if _shape_sent != null and sig == str(_shape_sent):
 		# The history cleared or trimmed while in a shape: said again, quietly (the picture stays).
-		if key != "" and not combat_log.any(func(x): return str(x.get("k", "")) == "fx" and str(x.get("dev", "")) == device_id() and x.has("shape")):
-			log_put({"k": "fx", "fx": "morph_swirl", "dev": device_id(), "who": char_name(ch), "shape": key, "was": key,
+		if key != "" and not combat_log.any(func(x): return str(x.get("k", "")) == "fx" and str(x.get("dev", "")) == my_id() and x.has("shape")):
+			log_put({"k": "fx", "fx": "morph_swirl", "dev": my_id(), "who": char_name(ch), "shape": key, "was": key,
 				"still": true, "at": Time.get_unix_time_from_system()})
 		return
 	var was := str(_shape_sent).get_slice(":", 1) if _shape_sent != null and str(_shape_sent).get_slice(":", 0) == str(ch.get("id", "")) else ""
@@ -4627,7 +4637,7 @@ func _shape_tick() -> void:
 	_shape_sent = sig
 	if first and key == "":
 		return
-	log_put({"k": "fx", "fx": "morph_swirl", "dev": device_id(), "who": char_name(ch), "shape": key, "was": was,
+	log_put({"k": "fx", "fx": "morph_swirl", "dev": my_id(), "who": char_name(ch), "shape": key, "was": was,
 		"still": first, "at": Time.get_unix_time_from_system()})
 
 var _shape_at := 0
@@ -4674,14 +4684,14 @@ func _aura_tick() -> void:
 	var sig := "%s:%s" % [str(ch.get("id", "")), JSON.stringify(list)]
 	if _aura_sent != null and sig == str(_aura_sent):
 		# The history cleared or trimmed while one's on: said again (the ring stays).
-		if list.size() and not combat_log.any(func(x): return str(x.get("k", "")) == "fx" and str(x.get("dev", "")) == device_id() and x.has("auras")):
-			log_put({"k": "fx", "fx": "aura", "dev": device_id(), "who": char_name(ch), "auras": list, "at": Time.get_unix_time_from_system()})
+		if list.size() and not combat_log.any(func(x): return str(x.get("k", "")) == "fx" and str(x.get("dev", "")) == my_id() and x.has("auras")):
+			log_put({"k": "fx", "fx": "aura", "dev": my_id(), "who": char_name(ch), "auras": list, "at": Time.get_unix_time_from_system()})
 		return
 	var first: bool = _aura_sent == null or str(_aura_sent).get_slice(":", 0) != str(ch.get("id", ""))
 	_aura_sent = sig
-	if first and list.is_empty() and auras_of(device_id()).is_empty():
+	if first and list.is_empty() and auras_of(my_id()).is_empty():
 		return  # nothing on, nor left on from before (another character, an earlier visit)
-	log_put({"k": "fx", "fx": "aura", "dev": device_id(), "who": char_name(ch), "auras": list, "at": Time.get_unix_time_from_system()})
+	log_put({"k": "fx", "fx": "aura", "dev": my_id(), "who": char_name(ch), "auras": list, "at": Time.get_unix_time_from_system()})
 
 # The rings on a player's token: their newest line. [] when none.
 func auras_of(dev: String) -> Array:
@@ -4900,18 +4910,18 @@ static func new_id() -> String:
 func dm_device() -> String:
 	if role == "guest":
 		return _dm
-	return dm if dm != "" else device_id()
+	return dm if dm != "" else my_id()
 
 # Whether this device is the DM: off a table everyone runs their own map.
 func is_dm() -> bool:
-	return role == "" or dm_device() == device_id()
+	return role == "" or dm_device() == my_id()
 
 # Host: make a player at the table the DM (their device id; the host's own = back to the host).
 func make_dm(device: String) -> void:
 	if role != "host":
 		return
 	house_rule("use")  # read, before the DM changes
-	dm = "" if device == device_id() else device
+	dm = "" if device == my_id() else device
 	_save_last_dm(device)
 	# Each DM's own house rules, set the last time they ran a table here.
 	var theirs := _house_saved(device, true)
@@ -4934,6 +4944,9 @@ func make_dm(device: String) -> void:
 var history: Node
 
 func _ready() -> void:
+	if as_dev != "":
+		fight_changed.connect(_buzz_turn)  # a test player's turn starts and ends (Rage's clock, Shield); nothing is kept
+		return
 	history = load("res://core/play_history.gd").new()
 	history.name = "History"
 	add_child(history)
@@ -4969,14 +4982,14 @@ func _buzz_turn() -> void:
 			_saved()
 			if is_inside_tree():
 				get_tree().call_group("cc_sheets", "outside_hit", 0)
-		Buzz.buzz(get_tree(), "turn")
-		load("res://core/sfx.gd").play(get_tree(), "turn")
+		_buzz("turn")
+		_sound("turn")
 		return
 	var after: Dictionary = fight.duplicate(true)
 	Fight.next(after, _down_ids())
 	if str(after.get("cur", "")) == str(me.id):
 		_buzzed = _turn_key()
-		Buzz.buzz(get_tree(), "next")
+		_buzz("next")
 
 # Rage's clock (core/effects.gd rage_turn_start, rage_turn_end; Duet's night list, 2026-12-20): told
 # as this player's turns start and end. The DM going to another room's fight (the party split) isn't
@@ -5069,8 +5082,8 @@ func _remind_tick(now: int) -> void:
 		return
 	_reminded = key
 	say("turn", "Your turn! The table is waiting for %s." % char_name(ch), 10.0)
-	Buzz.buzz(get_tree(), "turn")
-	load("res://core/sfx.gd").play(get_tree(), "turn")
+	_buzz("turn")
+	_sound("turn")
 
 func _dm_turn_told() -> void:
 	if not is_dm() or not in_fight() or int(fight.get("round", 0)) <= 0:
@@ -5083,8 +5096,8 @@ func _dm_turn_told() -> void:
 	if dev == "" and _last_dev != "" and _last_key != "" and key != _dm_told:
 		_dm_told = key
 		say("turn", "Your turn, DM: %s." % str(cur.get("name", "a monster")), 6.0)
-		Buzz.buzz(get_tree(), "turn")
-		load("res://core/sfx.gd").play(get_tree(), "turn")
+		_buzz("turn")
+		_sound("turn")
 	_last_key = key
 	_last_dev = dev
 
@@ -5098,6 +5111,105 @@ static func get_net(tree: SceneTree) -> Node:
 
 static func running(tree: SceneTree) -> Node:
 	return tree.root.get_node_or_null("TableNet")
+
+# The table a sheet (its character: c), or what a sheet opens (who it attacks, whom it heals), plays at: this
+# device's, or a test girl's own seat (core/play_test.gd) while the DM has her sheet open (ui/girls_sheet.gd).
+static var acting = null
+
+# The play test under way (core/play_test.gd), or null. Asked here, not of that script: loading it takes half
+# a second and more the first time, and a map asks on every tap (tests/trail_check.gd caught it, 2026-12-22).
+static func play_test(tree: SceneTree):
+	var n = tree.root.get_node_or_null("TableNet") if tree != null else null
+	var p = n.get_node_or_null("PlayTest") if n != null else null
+	return p if p != null and not p.is_queued_for_deletion() else null
+
+static func at(tree: SceneTree, c := {}):
+	var n = tree.root.get_node_or_null("TableNet") if tree != null else null
+	if n == null:
+		return null
+	if c.get("tester", false) == true or (c.is_empty() and acting != null):
+		if acting != null and is_instance_valid(acting) and not acting.is_queued_for_deletion() and (c.is_empty() or is_same(acting.ch, c)):
+			return acting
+		for x in n.get_children() if c.size() else []:
+			if x.get("as_dev") is String and str(x.as_dev) != "" and is_same(x.ch, c):
+				return x
+	return n
+
+# ---------- the test party (core/play_test.gd; the user's pick A, 2026-12-22) ----------
+# A test player is a table_net of its own on the host's device (as_dev, "test:dorothy"), a guest whose
+# connection is core/loop_pipe.gd: hits, saves, conditions and turns go through what a real phone runs.
+# It has no screen: no cards, no pads (the app rolls its saves), no buzz or sounds, no files.
+const TEST_DEV := "test:"
+var as_dev := ""  # "" on every real device
+
+# Who this node is at the table: this device, or its test player.
+func my_id() -> String:
+	return as_dev if as_dev != "" else device_id()
+
+static func is_tester(dev: String) -> bool:
+	return dev.begins_with(TEST_DEV)
+
+# The host: a test player sits down (its node, with its character and as_dev set, under this one).
+func seat_tester(seat: Node) -> void:
+	var ends: Array = load("res://core/loop_pipe.gd").pair()
+	var id := _next_peer
+	_next_peer += 1
+	peers[id] = {"tcp": ends[0], "buf": PackedByteArray(), "out": [], "device": "", "name": "", "char": "", "state": "new", "at": Time.get_ticks_msec(), "test": true}
+	add_child(seat)
+	seat._tcp = ends[1]
+	seat._join_at = {"at": Time.get_ticks_msec()}
+	seat.role = "guest"
+
+# The test party leaves: its nodes, its places and its tokens go. closing: the table is ending, so
+# there's nobody to tell.
+func unseat_testers(closing := false) -> void:
+	if role != "host" or not testing():
+		return
+	for x in get_children():
+		if x.get("as_dev") is String and str(x.as_dev) != "":
+			x._tcp = null
+			x.role = ""
+			x.queue_free()
+	for id in peers.keys():
+		if peers[id].get("test", false):
+			sheets.erase(str(peers[id].device))
+			_note_wait.erase(str(peers[id].device))
+			peers.erase(id)
+	var swept := false
+	for rec in ch.get("maps", []):
+		if rec is Dictionary and sweep_testers(rec):
+			swept = true
+	if swept:
+		_saved()
+	if closing:
+		return
+	_send_players()
+	_send_tokens()
+	map_changed.emit()
+	sheets_changed.emit()
+	changed.emit()
+
+# Whether a test party sits at this host's table.
+func testing() -> bool:
+	return peers.values().any(func(p): return p.get("test", false))
+
+# Test players' tokens on a map (the test ended, or the app was closed during one): nobody's now, and the
+# monsters, doors and explored squares go back to how they were before it (core/play_test.gd keep).
+static func sweep_testers(rec: Dictionary) -> bool:
+	var back: bool = load("res://core/play_test.gd").put_back(rec) if rec.has("test_was") else false
+	if not (rec.get("tokens") is Array):
+		return back
+	var n: int = rec.tokens.size()
+	rec.tokens = rec.tokens.filter(func(tk): return not (tk is Dictionary and is_tester(str(tk.get("owner", "")))))
+	return back or rec.tokens.size() != n
+
+func _buzz(kind: String) -> void:
+	if as_dev == "":
+		Buzz.buzz(get_tree(), kind)
+
+func _sound(kind: String) -> void:
+	if as_dev == "":
+		load("res://core/sfx.gd").play(get_tree(), kind)
 
 # This device's id on a table (random, kept), and a name people recognise.
 static func device_id() -> String:
@@ -5197,6 +5309,8 @@ static func _save_last_dm(device: String) -> void:
 # (rejoin; the gauntlet, 2026-12-15: a player's app restarting mid-fight needed Join tapped again).
 # Kept while at the table (each minute, and going to the background); forgotten on leaving.
 func _save_seat() -> void:
+	if as_dev != "":
+		return
 	_seat_at = Time.get_ticks_msec()
 	var cf := ConfigFile.new()
 	cf.load(_cfg())
@@ -5286,7 +5400,7 @@ func _aura_check() -> void:
 	var mine := {}
 	var toks: Array = table_tokens()
 	for tk in toks:
-		if tk is Dictionary and (tk.get("me", false) or (str(tk.get("owner", "")) != "" and str(tk.owner) == device_id())):
+		if tk is Dictionary and (tk.get("me", false) or (str(tk.get("owner", "")) != "" and str(tk.owner) == my_id())):
 			mine = tk
 	var own: Array = Eff.aura_of(ch) if Eff.has_feature(ch, "Aura of Protection") else []
 	var best := aura_from(toks, mine, grid_feet(), int(own[0]) if own.size() else 0)
@@ -5361,9 +5475,9 @@ func _check_me() -> void:
 		if pic_changed:
 			var mine := my_pic(ch)
 			if mine != "":
-				pics[device_id()] = mine
+				pics[my_id()] = mine
 			else:
-				pics.erase(device_id())
+				pics.erase(my_id())
 			_send_pics()
 		var rec := host_rec()
 		for tk in rec.get("tokens", []):
@@ -5438,7 +5552,7 @@ func host(c: Dictionary, save: Callable) -> String:
 	pics = {}
 	var mine := my_pic(ch)
 	if mine != "":
-		pics[device_id()] = mine
+		pics[my_id()] = mine
 	table_name = table_name_of(char_name(ch))
 	status = ""
 	_fight_offers = fights_saved() if is_dm_profile(ch) else {}  # a fight saved on a map: asked when that map is shared (the DM's device only)
@@ -5456,8 +5570,9 @@ func let_in(id: int, yes: bool, as_dm := false) -> void:
 		changed.emit()
 		return
 	p.state = "in"
-	_remember(str(p.device), str(p.char))
-	_send_to(p, {"t": "welcome", "table": table_name, "host": device_id()})
+	if not p.get("test", false):
+		_remember(str(p.device), str(p.char))
+	_send_to(p, {"t": "welcome", "table": table_name, "host": my_id()})
 	_add_guest_token(id, p)
 	_send_map_to(p)
 	if str(p.get("pic", "")) != "":
@@ -5481,7 +5596,7 @@ func let_in(id: int, yes: bool, as_dm := false) -> void:
 	_send_players()
 	if as_dm:
 		make_dm(str(p.device))
-	elif str(p.device) == dm_device() and str(p.device) != device_id():
+	elif str(p.device) == dm_device() and str(p.device) != my_id():
 		_all_sheets_to_dm()  # the DM (made so on their character's sheet) back after a restart: every sheet again (Antigravity's review)
 	for nm in _note_wait.get(str(p.device), []):
 		_send_to(p, nm)  # notes that came while they were away
@@ -5496,6 +5611,8 @@ func share(rec: Dictionary) -> void:
 	var f := MP.map_file(rec)
 	if f == shared_file:
 		return
+	if not testing():
+		sweep_testers(rec)
 	shared_file = f
 	if str(alert.get("kind", "")) == "fight_saved":
 		dismiss()  # another map's saved fight: asked again when it's back
@@ -5708,7 +5825,7 @@ func _add_guest_token(id: int, p: Dictionary) -> void:
 # hidden until they join). Tokens of no player (monsters, the host's own) always are.
 func present(tk: Dictionary) -> bool:
 	var o := str(tk.get("owner", ""))
-	if o == "" or tk.get("me", false) or o == device_id():
+	if o == "" or tk.get("me", false) or o == my_id():
 		return true
 	if away.has(o):
 		return true
@@ -5737,11 +5854,11 @@ func _tokens_for_guests(rec: Dictionary) -> Array:
 		var x: Dictionary = tk.duplicate()
 		if x.get("me", false):
 			x.erase("me")
-			x["owner"] = device_id()
+			x["owner"] = my_id()
 			_set_down(x, str(_sent_me.get("ds", "")))  # the host's own: down or dead as last looked (_check_me)
 		if role == "host" and str(x.get("owner", "")) != "" and is_away(str(x.owner)):
 			x["away"] = true
-		elif role == "host" and str(x.get("owner", "")) == device_id() and _host_away:
+		elif role == "host" and str(x.get("owner", "")) == my_id() and _host_away:
 			x["away"] = true
 		out.append(x)
 	return out
@@ -5781,12 +5898,12 @@ func _send_map_to(p: Dictionary) -> void:
 	var rec := host_rec()
 	if rec.is_empty():
 		return
-	var bytes := map_bytes(str(rec.get("map", "")))
-	if bytes.is_empty():
-		return
+	var bytes := map_bytes(str(rec.get("map", ""))) if not p.get("test", false) else PackedByteArray()
+	if bytes.is_empty() and not p.get("test", false):
+		return  # (a test player looks at no picture: the squares and the walls are enough)
 	var shared: Dictionary = MP.table_record(rec)
 	shared["tokens"] = _tokens_for_guests(rec)
-	_send_to(p, {"t": "map", "rec": shared, "data": Marshalls.raw_to_base64(bytes)})
+	_send_to(p, {"t": "map", "rec": shared, "data": Marshalls.raw_to_base64(bytes) if bytes.size() else ""})
 
 func _send_tokens() -> void:
 	var rec := host_rec()
@@ -5814,7 +5931,7 @@ func _send_tokens() -> void:
 func _send_pics() -> void:
 	var out := {}
 	for d in pics:
-		if d == device_id() or peers.values().any(func(q): return q.state == "in" and str(q.device) == d):
+		if d == my_id() or peers.values().any(func(q): return q.state == "in" and str(q.device) == d):
 			out[d] = pics[d]
 	for id in peers:
 		if peers[id].state == "in":
@@ -5832,7 +5949,7 @@ func _send_players() -> void:
 func players() -> Array:
 	if role == "guest":
 		return _guest_players
-	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": device_id()}]
+	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": my_id()}]
 	for id in peers:
 		if peers[id].state == "in":
 			list.append({"name": str(peers[id].char), "device": str(peers[id].name), "away": peers[id].get("away", false), "id": str(peers[id].device)})
@@ -5879,7 +5996,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 				_send_to(p, {"t": "wait", "table": table_name})
 				var was_away := away.has(p.device)
 				away.erase(p.device)
-				if p.as_dm and str(p.device) == last_dm():
+				if p.get("test", false):
+					let_in(id, true)
+				elif p.as_dm and str(p.device) == last_dm():
 					let_in(id, true, true)  # the DM last time, back as the DM
 				elif p.as_dm and not was_away:
 					changed.emit()  # the host picks: Let in as DM, as a player, or No
@@ -5977,7 +6096,7 @@ func _host_message(id: int, m: Dictionary) -> void:
 			if p.state != "in" or not (m.get("m") is Dictionary):
 				return
 			var to := str(m.get("to", ""))
-			if to == device_id():
+			if to == my_id():
 				_combat_in(str(p.device), m.m)
 			else:
 				_relay_or_wait(to, str(p.device), m.m)
@@ -6261,7 +6380,7 @@ func _answer_finders() -> void:
 		var q = JSON.parse_string(pkt)
 		if not (q is Dictionary) or q.get("app") != APP or q.get("ask") != true:
 			continue
-		var ans := {"app": APP, "v": VERSION, "id": device_id(), "name": table_name, "device": device_name(), "players": players().size(), "port": GAME_PORT}
+		var ans := {"app": APP, "v": VERSION, "id": my_id(), "name": table_name, "device": device_name(), "players": players().size(), "port": GAME_PORT}
 		_udp.set_dest_address(ip, port)
 		_udp.put_packet(JSON.stringify(ans).to_utf8_buffer())
 
@@ -6335,7 +6454,7 @@ func show_dice(who: String, dice: Array, look: String, said: Dictionary) -> void
 		return
 	var tid := ""
 	for tk in table_tokens():
-		if tk is Dictionary and (tk.get("me", false) or (device_id() != "" and str(tk.get("owner", "")) == device_id())):
+		if tk is Dictionary and (tk.get("me", false) or (my_id() != "" and str(tk.get("owner", "")) == my_id())):
 			tid = str(tk.get("id", ""))
 	var m := {"t": "dice", "who": who, "tid": tid, "look": look, "n": int(said.get("n", 0)), "what": str(said.get("what", "")), "dice": dice}
 	if role == "guest" and _tcp != null:
@@ -6410,7 +6529,7 @@ func aim_mine(file: String, target: String) -> void:
 func light_my_token(kind: String) -> void:
 	var k := Walls.token_light({"light": kind})
 	for tk in table_tokens():
-		if tk is Dictionary and (tk.get("me", false) or (role == "guest" and str(tk.get("owner", "")) == device_id())):
+		if tk is Dictionary and (tk.get("me", false) or (role == "guest" and str(tk.get("owner", "")) == my_id())):
 			tk["light"] = k
 	if role == "guest" and _tcp != null:
 		_queue(_out, {"t": "light", "file": shared_file, "light": k})
@@ -6434,7 +6553,7 @@ func aim_my_token(target: String) -> void:
 		# Set here too, at once: the attack rolled right after (in the same frame) is sent to the
 		# DM with it, before the host's echo comes back (review, 2026-12-07).
 		for tk in table_tokens():
-			if tk is Dictionary and (tk.get("me", false) or str(tk.get("owner", "")) == device_id()):
+			if tk is Dictionary and (tk.get("me", false) or str(tk.get("owner", "")) == my_id()):
 				tk["target"] = target.substr(0, 16)
 		aim_mine(shared_file, target)
 		return
@@ -6473,7 +6592,7 @@ func _summon_send(m: Dictionary) -> void:
 	if role == "guest" and _tcp != null:
 		_queue(_out, m)
 	elif role == "host":
-		_summon_in(device_id(), m)
+		_summon_in(my_id(), m)
 
 const SUMMON_STEP := 0.14  # seconds a square, as a monster walks (ui/map_view.gd walk_into_reach)
 
@@ -6497,7 +6616,7 @@ func _summon_in(from: String, m: Dictionary) -> void:
 			if tk.is_empty():
 				var caster := {}
 				for x in rec.tokens:
-					if x is Dictionary and (str(x.get("owner", "")) == from or (x.get("me", false) and from == device_id())):
+					if x is Dictionary and (str(x.get("owner", "")) == from or (x.get("me", false) and from == my_id())):
 						caster = x
 				tk = {"id": id, "name": str(m.get("name", "")).substr(0, 40), "of": from, "who": str(caster.get("name", "")),
 					"color": str(caster.get("color", "#d9a84f")), "frame": "hex"}
@@ -6579,7 +6698,7 @@ func summon_square(target: Dictionary):
 		if not (x is Dictionary):
 			continue
 		others.append(_tok_rect(x))
-		if x.get("me", false) or str(x.get("owner", "")) == device_id():
+		if x.get("me", false) or str(x.get("owner", "")) == my_id():
 			mine = x
 		if not target.is_empty() and str(x.get("id", "")) == str(target.get("id", "-")):
 			goal = x
@@ -6640,7 +6759,7 @@ func _summon_tick() -> void:
 			on[str(sd.id)] = true
 			_steed_tick(sd)
 	for tk in table_tokens():
-		if tk is Dictionary and str(tk.get("of", "")) == device_id() and not on.has(str(tk.get("id", ""))) and not _summon_going.has(str(tk.get("id", ""))):
+		if tk is Dictionary and str(tk.get("of", "")) == my_id() and not on.has(str(tk.get("id", ""))) and not _summon_going.has(str(tk.get("id", ""))):
 			_summon_going[str(tk.id)] = now
 			summon_gone(str(tk.id))
 	for k in _summon_going.keys():
@@ -6656,7 +6775,7 @@ func _steed_tick(sd: Dictionary) -> void:
 	var stk := table_token(str(sd.get("id", "")))
 	var me := {}
 	for x in table_tokens():
-		if x is Dictionary and not x.has("of") and (x.get("me", false) or str(x.get("owner", "")) == device_id()):
+		if x is Dictionary and not x.has("of") and (x.get("me", false) or str(x.get("owner", "")) == my_id()):
 			me = x
 	if stk.is_empty() or me.is_empty():
 		return
@@ -6755,6 +6874,8 @@ func dm_share(rec: Dictionary) -> bool:
 	return true
 
 func _guest_message(m: Dictionary) -> void:
+	if as_dev != "" and str(m.get("t", "")) in ["reward_in", "reward_back_in", "claim", "note_in", "dice", "pics"]:
+		return  # a test player: no loot, no notes, nothing to show
 	match str(m.get("t", "")):
 		"wait":
 			table_name = str(m.get("table", "the table"))
@@ -6795,7 +6916,7 @@ func _guest_message(m: Dictionary) -> void:
 				_sync_edition()
 			var was := _dm
 			_dm = str(m.get("dm", ""))
-			if _dm == device_id() and m.get("house") is Dictionary:
+			if _dm == my_id() and m.get("house") is Dictionary:
 				_rules_to_table()
 			if (m.get("frozen", false) == true) != frozen:
 				frozen = m.get("frozen", false) == true
@@ -7031,7 +7152,7 @@ func _remember_seen(toks: Array) -> void:
 
 func _mark_mine(toks: Array) -> Array:
 	var out := []
-	var me := device_id()
+	var me := my_id()
 	for tk in toks:
 		if not (tk is Dictionary):
 			continue
@@ -7048,7 +7169,7 @@ func may_move(tk: Dictionary, rec: Dictionary) -> bool:
 		return true
 	if is_dm():
 		return true
-	return tk.get("me", false) or str(tk.get("owner", "")) == device_id()
+	return tk.get("me", false) or str(tk.get("owner", "")) == my_id()
 
 # The host went quiet or the connection broke (not "bye"): keep trying to get back in, with
 # the map and tokens as they were; the banner says so and offers Leave.
@@ -7111,6 +7232,7 @@ func stop() -> void:
 	_conc_was = ""
 	_fight_undo = []
 	if role == "host":
+		unseat_testers(true)
 		for id in peers.keys():
 			_send_to(peers[id], {"t": "bye"})
 			_flush(peers[id].tcp, peers[id].out, 1 << 30)
@@ -7174,6 +7296,8 @@ func stop() -> void:
 # an invalid instance" on every hit and move, so Report a problem came up at every launch, and the
 # hits weren't saved).
 func _saved() -> void:
+	if as_dev != "":
+		return  # a play test's character is never kept (core/play_test.gd)
 	var oid := save_cb.get_object_id() if save_cb.is_valid() else 0
 	if save_cb.is_valid() and (oid == 0 or is_instance_id_valid(oid)):
 		save_cb.call()
@@ -7200,7 +7324,7 @@ static func _queue(out: Array, m: Dictionary) -> void:
 		out.append(b.slice(i, i + 65536))
 		i += 65536
 
-static func _flush(tcp: StreamPeerTCP, out: Array, budget: int) -> void:
+static func _flush(tcp, out: Array, budget: int) -> void:
 	tcp.poll()
 	if tcp.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 		return
@@ -7217,9 +7341,9 @@ static func _flush(tcp: StreamPeerTCP, out: Array, budget: int) -> void:
 		out.pop_front()
 
 # Reads what came in; returns the whole lines (parsed), keeps the rest in buf.
-static func _read(tcp: StreamPeerTCP, holder: Dictionary) -> Array:
+static func _read(tcp, holder: Dictionary) -> Array:
 	var msgs := []
-	var n := tcp.get_available_bytes()
+	var n: int = tcp.get_available_bytes()
 	if n > 0:
 		var r: Array = tcp.get_partial_data(n)
 		if r[0] == OK:
@@ -7337,12 +7461,12 @@ func _process(_d: float) -> void:
 				changed.emit()
 	if role == "guest" and _tcp != null:
 		_tcp.poll()
-		var st := _tcp.get_status()
+		var st: int = _tcp.get_status()
 		if st == StreamPeerTCP.STATUS_CONNECTED:
 			if not _join_at.get("sent", false):
 				_join_at.sent = true
 				_sent_me = _me_now()
-				_queue(_out, {"t": "hello", "v": VERSION, "device": device_id(), "name": device_name(), "char": char_name(ch), "frame": my_frame(ch), "pic": my_pic(ch), "dm": is_dm_profile(ch), "ds": _sent_me.get("ds", ""),
+				_queue(_out, {"t": "hello", "v": VERSION, "device": my_id(), "name": device_name(), "char": char_name(ch), "frame": my_frame(ch), "pic": my_pic(ch), "dm": is_dm_profile(ch), "ds": _sent_me.get("ds", ""),
 					"dv": 0 if is_dm_profile(ch) else load("res://ui/fx/map_shade.gd").darkvision(ch)})
 			var holder := {"buf": _buf}
 			var got := _read(_tcp, holder)
@@ -7386,6 +7510,8 @@ func _process(_d: float) -> void:
 # Android pauses the app with the screen off or another app in front, and its code stops: say
 # so first, so the table keeps this spot; on waking, get back in at once.
 func _notification(what: int) -> void:
+	if as_dev != "":
+		return  # a test player sleeps and wakes with the host's own device
 	if what == NOTIFICATION_APPLICATION_PAUSED:
 		_paused_at = Time.get_ticks_msec()
 		if role == "guest" and status.begins_with("At "):

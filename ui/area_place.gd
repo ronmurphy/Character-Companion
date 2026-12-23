@@ -51,7 +51,7 @@ func _start() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mv.area_place = self
 	# It starts on the player's target when there is one, else in the middle of the screen.
-	var net = get_tree().root.get_node_or_null("TableNet")
+	var net = load("res://core/table_net.gd").at(get_tree())
 	var tg: Dictionary = net.my_target() if net != null else {}
 	if not tg.is_empty() and tg.has("c"):
 		origin = Vector2(int(tg.c) + 1, int(tg.r) + 1)
@@ -147,9 +147,9 @@ func _inside() -> Array:
 	return out
 
 func _caster() -> Dictionary:
-	var net = get_tree().root.get_node_or_null("TableNet")
+	var net = load("res://core/table_net.gd").at(get_tree())
 	for tk in mv._tokens():
-		if tk is Dictionary and (tk.get("me", false) or (net != null and str(tk.get("owner", "")) == net.device_id() and net.device_id() != "")):
+		if tk is Dictionary and (tk.get("me", false) or (net != null and str(tk.get("owner", "")) == net.my_id() and net.my_id() != "")):
 			return tk
 	return {}
 

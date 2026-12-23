@@ -580,6 +580,9 @@ func _place_zoom() -> void:
 	# Not under a player's floating sheet (ui/table.gd, a tablet or a computer): beside it.
 	if avoid.size.x > 0 and Rect2(at, sz).intersects(avoid):
 		at.x = maxf(a.position.x, avoid.position.x - sz.x - 10 * K.S)
+	var girls := get_node_or_null("GirlsBar")
+	if girls != null and not girls.is_queued_for_deletion():
+		at.y = maxf(a.position.y + 4 * K.S, minf(at.y, girls.top() - sz.y - 8 * K.S))  # over a play test's cards
 	_zoom_box.position = at
 
 # The whole map on the screen, in 2D and in 3D (the round Fit under + and −).
@@ -612,6 +615,10 @@ func _square_at(screen: Vector2) -> Vector2i:
 	var g := _grid()
 	var p: Vector2 = ((screen - _off) / _scale - g[0]) / g[1]
 	return Vector2i(floori(p.x), floori(p.y))
+
+# The square in the middle of what's on screen (the test party goes down there: core/play_test.gd).
+func view_square() -> Vector2i:
+	return _square_at(size / 2.0)
 
 func _square_center(sq: Vector2i) -> Vector2:
 	var g := _grid()
@@ -2054,6 +2061,7 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	var i := _token_index(str(jp.get("id", ""))) if not jp.is_empty() else -1
 	var whose := "your token"
 	var mt := -1  # a monster's turn on the DM's map: its squares too, like a player's
+	var tester_ft := 0  # one of the play test's party, played by the DM
 	if i >= 0:
 		whose = str(toks[i].get("name", "it"))
 	else:
@@ -2062,7 +2070,12 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 		jp = net.jump_now()
 		if jp.is_empty() and not net.is_my_turn():
 			mt = _turn_monster_index(net)
-			if mt >= 0:
+			var pt = TableNet.play_test(get_tree())
+			if pt != null and pt.walk_shown()[1] > 0:
+				i = _token_index(pt.walk_shown()[0])  # one of the test party the DM plays: her squares
+				tester_ft = pt.walk_shown()[1]
+				whose = str(toks[i].get("name", "she")) if i >= 0 else whose
+			elif mt >= 0:
 				i = mt
 			elif net.pace_counts() and net.act_block("move") == "":
 				i = _my_token()  # the DM's Speed outside a fight: your squares, as on a fight turn
@@ -2076,6 +2089,9 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	var col := Color(0.72, 0.5, 1.0, 0.24)
 	if not jp.is_empty():
 		n = int(jp.ft) / maxi(1, MP.feet(current()))
+	elif tester_ft > 0:
+		n = tester_ft / maxi(1, MP.feet(current()))
+		col = Color(0.35, 0.6, 0.95, 0.22)
 	elif mt >= 0:
 		n = squares_left(toks[mt])
 		col = Color(MONSTER_AREA, 0.22)
@@ -2141,6 +2157,8 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	if not jp.is_empty():
 		# What to do, over the violet (the phone's Map screen says it in its banner).
 		_reach_label(c, "%s · drag %s to a violet square, up to %d ft" % [str(jp.what), whose, int(jp.ft)], _square_center(at), top_y, bot_y - top_y, Color(0.72, 0.5, 1.0, 0.8), Color(0.88, 0.8, 1.0))
+	elif tester_ft > 0:
+		_reach_label(c, "%s · %d ft left" % [whose, tester_ft], _square_center(at), top_y, bot_y - top_y, Color(0.35, 0.6, 0.95, 0.8), Color(0.85, 0.92, 1.0))
 	elif mt >= 0:
 		# The monster's counter (the user, 2026-12-10: "i didn't have a block / speed counter").
 		var ft := MP.feet(current())
@@ -3067,6 +3085,10 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 	if int(gd.get("across", 0)) > 0 and int(gd.get("down", 0)) > 0:
 		var sp: int = int(_span(tk))
 		to = Vector2i(clampi(to.x, 0, maxi(0, int(gd.across) - sp)), clampi(to.y, 0, maxi(0, int(gd.down) - sp)))
+	# One of the test party on her turn, played by the DM: she walks there by the rules (core/play_test.gd).
+	var pt = TableNet.play_test(get_tree()) if is_inside_tree() else null
+	if pt != null and pt.drag(tk, to):
+		return
 	if not _opp_wait.is_empty() and str(tk.get("id", "")) == str(_opp_wait.mover_id):
 		if Time.get_ticks_msec() - int(_opp_wait.at) < OPP_WAIT_MS:
 			map_note("Waiting for %s: an opportunity attack?" % _opp_waiting_for(), Callable(), 3.5)
@@ -3199,6 +3221,11 @@ func _up(p: Vector2) -> void:
 		if not _moved and not _ruler_fixed:
 			_ruler = []  # a tap clears the line; the ruler stays on until its chip is tapped
 		_canvas.queue_redraw()
+		return
+	# A play test: Move on her card, then a tap on the square (core/play_test.gd).
+	var pt = TableNet.play_test(get_tree()) if not _moved and is_inside_tree() else null
+	if pt != null and pt.tap(_square_at(p)):
+		_drag_token = -1
 		return
 	if _drag_token >= 0 and _moved:
 		var tk: Dictionary = _tokens()[_drag_token]
@@ -3750,8 +3777,8 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["Call a save", "Hurt / heal", "Loot", "NPCs", "All targets", "Tools", "House rules", "Rewards", "View", "Ask", "Freeze", "Moves", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
-	"Light", "Back to my token", "History", "Notes", "Send a note", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
+const LEAVE := ["Call a save", "Hurt / heal", "Loot", "NPCs", "All targets", "Tools", "House rules", "Play test", "Rewards", "View", "Ask", "Freeze", "Moves", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+	"Light", "Back to my token", "History", "Notes", "Send a note", "Test party", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_w := 0.0  # the width the bar was fitted to: built again when the map's width changes
 
@@ -4009,6 +4036,12 @@ func _top_bar(rec: Dictionary) -> Control:
 		# In ••• whatever the room, for the DM (the user asked where it was, 2026-12-22).
 		_item(items, _chip(K.L("House rules", t.fb, 13, t.text), _open_house), "House rules", "what this table plays its own way", _open_house)
 		items[-1]["more"] = true
+		if netb == null or netb.role in ["", "host"]:
+			if TableNet.play_test(get_tree()) != null:
+				_item(items, _chip(K.L("Play test", t.fb, 13, t.bg.fill2), _play_test, true), "Test party", "hide or show their cards", _play_test, true)  # on the bar while it's on, if there's room
+			else:
+				_item(items, _chip(K.L("Play test", t.fb, 13, t.text), _play_test), "Play test", "a party of four plays this map by itself", _play_test)
+				items[-1]["more"] = true
 	if on_sync.is_valid():
 		_item(items, _chip(K.HB(6, [K.center_v(K.icon("refresh", t.accent, 13)), K.L("Get maps", t.fb, 13, t.text)]), _sync), "Get maps", "from your computer", _sync)
 	# The DM's rail (ui/dm_rail.gd, the user's pick C, 2026-12-14): this part of the night's buttons
@@ -6743,6 +6776,13 @@ func _monster_turn(net) -> void:
 	# The next one's token is picked; a card asked for by its Card chip closes (card_by_button: with the
 	# list beside the map the card waits for the chip, the user's test, 2026-12-20).
 	card_for = ""
+	# A play test's party has cards of its own, and a monster on Auto needs none: the map keeps its room.
+	var pt = TableNet.play_test(get_tree())
+	if pt != null and pt.plays(str(e.get("dev", ""))):
+		if _sel >= 0:
+			_sel = -1
+			_show_token_bar()
+		return
 	var toks := _tokens()
 	if str(e.get("dev", "")) != "":
 		# A player's turn: their card (the user's idea, 2026-12-09: the card follows the turn).
@@ -6910,6 +6950,17 @@ func aims_back(was: Dictionary) -> void:
 func _dm_rules() -> bool:
 	var net = TableNet.running(get_tree())
 	return net.is_dm() if net != null and net.role != "" else TableNet.is_dm_profile(ch)
+
+# A test party on this map (core/play_test.gd): its window, or its cards hidden and shown while it's on.
+func _play_test() -> void:
+	var pt = TableNet.play_test(get_tree())
+	if pt == null:
+		load("res://ui/play_test.gd").open(self)
+	elif is_instance_valid(pt.bar):
+		pt.bar.folded = not pt.bar.folded
+		pt.bar.refresh()
+	else:
+		pt._find_map()
 
 func _open_house() -> void:
 	load("res://ui/house_rules.gd").open(get_tree(), t, TableNet.get_net(get_tree()))

@@ -57,7 +57,7 @@ static func targets(net, ch: Dictionary, reach := 9999, players_only := false) -
 		feet = maxi(1, int(net.host_rec().grid.get("feet", 5)))
 	var mine := {}
 	for tk in toks:
-		if tk is Dictionary and (tk.get("me", false) or (str(tk.get("owner", "")) != "" and str(tk.owner) == net.device_id())):
+		if tk is Dictionary and (tk.get("me", false) or (str(tk.get("owner", "")) != "" and str(tk.owner) == net.my_id())):
 			mine = tk
 	if not players_only:
 		var hp: Dictionary = Rules.compute(ch).hitPoints
@@ -66,7 +66,7 @@ static func targets(net, ch: Dictionary, reach := 9999, players_only := false) -
 		return out
 	var pls := []
 	for pl in net.players():
-		if str(pl.get("id", "")) == net.device_id() or pl.get("dm", false):
+		if str(pl.get("id", "")) == net.my_id() or pl.get("dm", false):
 			continue
 		var x := {"kind": "player", "id": str(pl.get("id", "")), "name": str(pl.get("name", "?")), "ft": -1, "away": pl.get("away", false) == true, "tk": {}}
 		for tk in toks:

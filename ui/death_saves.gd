@@ -133,7 +133,7 @@ static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, sav
 	out["real"] = own
 	if save.is_valid():
 		save.call()
-	var net = tree.root.get_node_or_null("TableNet")
+	var net = load("res://core/table_net.gd").at(tree)
 	if net != null and net.role != "":
 		net.death_saved(out)
 	tree.call_group("cc_sheets", "outside_hit", 0)

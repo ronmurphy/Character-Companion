@@ -137,6 +137,7 @@ CMD[srd_fixes2]="$G -s res://tests/srd_fixes2_check.gd"
 CMD[sneak_innate]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/sneak_innate_check.gd"
 CMD[lay_hands]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/lay_hands_check.gd"
 CMD[mastery]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/mastery_check.gd -- \$D"
+CMD[play_test]="CC_TABLE_PORTS=-19870 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/play_test_check.gd -- \$D"
 CMD[multiclass]="$G -s res://tests/multiclass_check.gd"
 CMD[build_plan]="$G -s res://tests/build_plan_check.gd"
 CMD[build_level]="$G -s res://tests/build_level_check.gd"
@@ -231,7 +232,7 @@ for k in $(printf '%s\n' "${pick[@]}" | sort); do
 	else
 		bad=$((bad + 1))
 		printf "FAIL  %-11s %3ss  exit %s  %s\n" "$k" "$secs" "$r" "$summary"
-		grep -E "FAIL|SCRIPT ERROR|ERROR" "$TMP/$k.log" | head -20 | sed 's/^/      /'
+		{ grep "FAIL" "$TMP/$k.log"; grep "ERROR" "$TMP/$k.log" | grep -v "FAIL"; } | head -20 | sed 's/^/      /'
 	fi
 done
 ran=$(( ${#pick[@]} - skipped ))

@@ -502,6 +502,21 @@ kind of monster. The house rule `mon_init` has two more ways: "all" (one d20 for
 with its own bonus; the user's own table) and "each" (Gabe's). Those that share a roll have the
 same `pack` on their entry (`Fight.mates`), so the DM can set it for all of them. An NPC rolls their own.
 
+**The play test** (the Golden Girls: Dorothy, Rose, Blanche and Sophia; the owner's pick, 2026-12-22): a
+party of four the DM puts on the map from ••• › Play test, to try a fight with no other player.
+- Each is a real character (`core/maker.gd`) and a real player to the table: a `table_net` of her own on the
+  host's device (`seat_tester`, `as_dev` "test:dorothy"), joined through `core/loop_pipe.gd` in place of a
+  socket. So hits, saves, conditions, death saves and Undo run what real phones run. Code that asks "which
+  device am I" on an instance uses `my_id()`, not the static `device_id()`; a sheet or what it opens asks
+  `TableNet.at(tree, ch)` for its table, never the root node.
+- `core/brain.gd` chooses (where to stand, whom to hit, whom to heal: at 40% or less), with no scene and no
+  net, for the girls and for monsters on Auto; friendly NPCs can use it next. `core/ally.gd` rolls her
+  attacks and spells by the sheet's rules; `core/play_test.gd` runs the turns. The cards are
+  `ui/girls_bar.gd`, her real sheet `ui/girls_sheet.gd`, the start window and the report `ui/play_test.gd`.
+- **Nothing is kept:** no XP or loot, never saved among the characters (`_saved`, `core/storage.gd save`), and
+  the map's monsters, doors and explored squares go back as they were (`keep` / `put_back`; the map holds
+  `test_was` meanwhile, so an app closed mid-test puts them back the next time the map is up).
+
 **House rules** (`core/house.gd` the words, `ui/house_rules.gd` the window, `core/table_net.gd` the
 values; the user, 2026-12-22: one place, with a main switch, "if this is off, then the game runs by the
 srd rules always"):
@@ -746,7 +761,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 135 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 136 checks now (the `CMD[...]` lines of `tests/all.sh`).
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about

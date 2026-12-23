@@ -1,0 +1,275 @@
+# The Golden Girls test party (core/play_test.gd, core/ally.gd, core/brain.gd, ui/girls_bar.gd, ui/play_test.gd,
+# ui/girls_sheet.gd): a whole fight on Auto, one of them played from her card and from her real sheet, Pause,
+# the opportunity attacks both ways, the same fight again, and nothing kept when it ends.
+# Run: CC_TABLE_PORTS=-19xxx CC_TABLE_CFG=… godot --headless -s res://tests/play_test_check.gd -- DIR
+extends SceneTree
+
+const DmHome := preload("res://ui/dm_home.gd")
+const TableNet := preload("res://core/table_net.gd")
+const PT := preload("res://core/play_test.gd")
+const Brain := preload("res://core/brain.gd")
+const Play := preload("res://core/play.gd")
+const Storage := preload("res://core/storage.gd")
+
+var bad := 0
+var mv
+var net
+var pt
+var out := ""
+
+func ok(what: String, good: bool, got = "") -> void:
+	print(("PASS " if good else "FAIL ") + what + ("" if good else "\n       got: " + str(got).left(500)))
+	if not good:
+		bad += 1
+
+func _initialize() -> void:
+	create_timer(58, true, false, true).timeout.connect(func():
+		print("FAIL STOPPED PARTWAY: the script never got to the end")
+		quit(1))
+	_run.call_deferred()
+
+func _until(cond: Callable, ms := 9000) -> bool:
+	var at := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - at < ms:
+		if cond.call():
+			return true
+		await process_frame
+	return cond.call()
+
+func _frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+func _tok(id: String) -> Dictionary:
+	return net.table_token(id)
+
+func _at(tk: Dictionary) -> Vector2i:
+	return Vector2i(int(tk.get("c", -1)), int(tk.get("r", -1)))
+
+func _run() -> void:
+	out = OS.get_cmdline_user_args()[0].path_join("play_test")
+	DirAccess.make_dir_recursive_absolute(out.path_join("mon"))
+	load("res://core/monsters.gd").dir = out.path_join("mon")
+	DmHome.PATH = out.path_join("dm.json")
+	var img := Image.create(480, 320, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.3, 0.4, 0.3))
+	img.save_png(out.path_join("map.png"))
+	_brain()
+
+	var toks := []
+	for i in 3:
+		toks.append({"name": "Goblin %d" % (i + 1), "art": "goblin", "ed": "2014", "c": 15 + i, "r": 6, "id": "m%d" % i, "loot": "a key"})
+	var rec := {"map": out.path_join("map.png"), "at": "2026-12-22 20:00:00", "grid": {"across": 24, "down": 16, "feet": 5, "x": 0, "y": 0, "w": 1.0 / 24, "h": 1.0 / 16}, "named": true,
+		"walls": [{"a": [20, 2], "b": [20, 3], "k": "door", "open": false}], "rooms": [], "tokens": toks, "seen": {"k": "kept"}}
+	var f := FileAccess.open(DmHome.PATH, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"id": "dm", "kind": "dm", "identity": {"name": "Dungeon Master"}, "display": {"theme": "obsidian"}, "maps": [rec]}))
+	f.close()
+	root.size = Vector2i(1400, 900)
+	var home: Control = DmHome.new().setup(Storage.new(out.path_join("chars")))
+	home.size = Vector2(1400, 900)
+	root.add_child(home)
+	await _frames(3)
+	home._open_map()
+	await _frames(3)
+	mv = home.mv
+	net = TableNet.get_net(self)
+	load("res://core/edition.gd").lock = "2014"
+	var maps_rec: Dictionary = mv.current()
+	var before := JSON.stringify([maps_rec.tokens, maps_rec.walls, maps_rec.get("seen")])
+	Engine.time_scale = 12.0
+
+	# ---- the menu and the start window ----
+	ok("no test yet", PT.of(self) == null)
+	mv._play_test()
+	await _frames(3)
+	var win = get_first_node_in_group("cc_play_test_window")
+	ok("Play test opens its window: a row for each of the four, the monsters, the levels", win != null and ["Row_dorothy", "Row_rose", "Row_blanche", "Row_sophia", "Row_foes", "Levels"].all(func(n): return win.find_child(n, true, false) != null))
+	win._go()
+	pt = PT.of(self)
+	ok("Put them on this map: a table opened for it, four players at it, four tokens more", pt != null and net.role == "host" and await _until(func(): return net.players().size() == 5) and mv._tokens().size() == 7, net.players())
+	if pt == null:
+		quit(1)
+		return
+	ok("the window is gone, the cards are on the map", get_nodes_in_group("cc_play_test_window").all(func(x): return x.is_queued_for_deletion()) and is_instance_valid(pt.bar) and await _until(func(): return pt.bar._cards.size() == 4))
+	ok("a second one isn't started", PT.start(mv).has("why"))
+	# An upright phone: with the test on, the bar still fits (the lit chip pushed ••• off its end, 2026-12-22).
+	var full := home.size
+	var words := func() -> Array: return mv._bar.find_children("*", "Label", true, false).map(func(l): return l.text)
+	ok("the bar has a lit Play test button", await _until(func(): return words.call().has("Play test"), 2000), words.call())
+	home.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	home.size = Vector2(412, 915)
+	ok("an upright phone: it goes into •••, and the bar fits", await _until(func(): return words.call().has("•••") and not words.call().has("Play test") \
+		and mv._bar.get_child(0).get_combined_minimum_size().x <= 412 - 20 * load("res://ui/kit.gd").S + 1, 2000), [words.call(), mv._bar.get_child(0).get_combined_minimum_size().x, mv.size])
+	home.size = full
+	await _until(func(): return words.call().has("Play test"), 2000)
+	ok("the fighter is the one nearest the monsters", PT.GIRLS.all(func(g): return _gap(pt.token("dorothy")) <= _gap(pt.token(g.key))))
+	ok("Sophia has Mage Armor up (AC 13 and her DEX)", int(pt.sheet("sophia").armorClass.total) >= 13 and str(pt.sheet("sophia").armorClass.parts).contains("Mage Armor"))
+
+	# ---- all on Auto ----
+	mv._start_fight()
+	ok("everyone on Auto: the fight begins, is fought and ends by itself", await _until(func(): return pt.reports.size() == 1, 22000), pt.doing)
+	var r: Dictionary = pt.reports[0] if pt.reports.size() else {}
+	ok("its report: the rounds, the three goblins beaten, four rows", not r.is_empty() and int(r.rounds) >= 1 and int(r.foes) == 3 and int(r.left) == 0 and r.girls.size() == 4, r)
+	await _frames(3)
+	win = get_first_node_in_group("cc_play_test_window")
+	ok("the report opens: \"The party won in …\"", win != null and win._title.text.begins_with("The party won in "), win._title.text if win != null else "")
+	ok("no XP or loot waits for anyone", net.rewards_open().is_empty(), net.rewards_open())
+	ok("the goblins are down on the map", range(3).all(func(i): return int(_tok("m%d" % i).get("hp", 9)) <= 0))
+	if win != null:
+		win.close()
+
+	# ---- the same fight again, Dorothy on Me ----
+	ok("Same fight again can be had", pt.can_again())
+	pt.set_auto("dorothy", false)
+	pt.set_foes(false)
+	pt.again()
+	await _until(func(): return net.in_fight() and net.fight.list.size() == 7)
+	ok("the goblins are up again where they stood, the party rested", range(3).all(func(i): return not _tok("m%d" % i).has("hp") or int(_tok("m%d" % i).hp) > 0) and _at(_tok("m0")) == Vector2i(15, 6)
+		and PT.GIRLS.all(func(g): return pt.hp(g.key).now == pt.hp(g.key).max), mv._tokens())
+	await _until(func(): return net.fight.list.all(func(e): return e.get("init") != null), 4000)
+	ok("not everybody's on Auto: round 1 waits for the DM", net.in_fight() and int(net.fight.get("round", 0)) == 0)
+	# In this order: Dorothy, then the goblins, then the others.
+	for e in net.fight.list.duplicate():  # (it sorts itself again at each one)
+		net.fight_op({"op": "init", "id": str(e.id), "d": 0, "total": 30 if str(e.get("dev", "")) == "test:dorothy" else (20 if str(e.get("dev", "")) == "" else 5)})
+	net.fight_op({"op": "next"})
+	ok("Dorothy's turn, and it's the DM's: her card offers her attacks, Move, Dodge, End turn", await _until(func(): return pt.up() == "dorothy" and pt.moves("dorothy").size() > 4)
+		and ["a:Longsword", "move", "dodge", "end"].all(func(i): return pt.moves("dorothy").any(func(m): return m.id == i)), pt.moves("dorothy").map(func(m): return m.id))
+	await _frames(4)
+	ok("…her card is the big one, with a button each", pt.bar._cards.dorothy[1].get_meta("big") and pt.bar._cards.dorothy[1].find_child("Do_a_Longsword", true, false) != null and not pt.bar._cards.rose[1].get_meta("big"))
+	ok("the DM's column opens no card for her", mv._sel < 0)
+	ok("nothing happens until the DM does something", not await _until(func(): return pt.up() != "dorothy", 500))
+	# Move, then a tap on a square.
+	var was := _at(pt.token("dorothy"))
+	var step := was + Vector2i(1, 0) if Brain.squares(Rect2i(was, Vector2i.ONE), 1, pt._world(pt.token("dorothy"), pt._foes())).has(was + Vector2i(1, 0)) else was + Vector2i(0, -1)
+	pt.act("dorothy", "move")
+	ok("Move, then a tap on the square beside her: she walks there, 5 ft of her 30", pt.tap(step) and await _until(func(): return _at(pt.token("dorothy")) == step and not pt._busy) and pt.feet_left("dorothy") == 25, [_at(pt.token("dorothy")), pt.feet_left("dorothy")])
+	ok("a tap with Move off is an ordinary tap", not pt.tap(was))
+	var far: Vector2i = step + Vector2i(-9, 0)
+	pt.drag(pt.token("dorothy"), far)
+	await _frames(3)
+	ok("dragged farther than she has feet for: she stays", _at(pt.token("dorothy")) == step)
+	# Her attack from the card: she walks into reach first.
+	pt._aim("dorothy", _tok("m0"))
+	var hits := func() -> int: return net.combat_log.filter(func(e): return str(e.get("k", "")) == "hit" and str(e.get("by_dev", "")) == "test:dorothy").size()
+	var n0: int = hits.call()
+	await pt.act("dorothy", "a:Longsword")
+	ok("Longsword on her card: into reach of Goblin 1, one attack in the History, said on the strip", Brain.gap(pt._rect(pt.token("dorothy")), pt._rect(_tok("m0"))) <= 1 and (hits.call() == n0 + 1 or str(pt.last.dorothy).contains("natural 1"))
+		and str(pt.last.dorothy).begins_with("Longsword at Goblin 1: "), [pt.last.get("dorothy"), hits.call() - n0])
+	ok("Extra Attack: one more swing, but no Dodge now", pt.moves("dorothy").any(func(m): return m.id == "a:Longsword" and m.why == "") and pt.moves("dorothy").any(func(m): return m.id == "dodge" and m.why != ""))
+
+	# ---- her real sheet (D) ----
+	var gs = load("res://ui/girls_sheet.gd").open(mv, pt, "dorothy")
+	await _frames(4)
+	ok("a tap on her face: her real sheet, and it plays at the table from her own seat", gs != null and gs._sheet._table() == pt.seats.dorothy and TableNet.at(self) == pt.seats.dorothy)
+	if gs != null:
+		for tk in mv._tokens():
+			if not tk.has("owner"):
+				tk["hp"] = 7  # whichever she's at, there's one to hit
+		pt._aim("dorothy", pt.target("dorothy"))
+		await _until(func(): return str(pt.seats.dorothy.my_target().get("id", "")) == str(pt.target("dorothy").get("id", "")), 3000)
+		n0 = hits.call()
+		var n1: int = net.combat_log.size()
+		var ls: Array = gs._sheet.s.attacks.filter(func(x): return str(x.name) == "Longsword")
+		gs._sheet._roll_attack(ls[0])
+		await _until(func(): return not gs._sheet._last_hit.is_empty(), 4000)
+		var nat1: bool = gs._sheet._last_hit.get("miss", false)
+		if not nat1:
+			gs._sheet._roll_damage(ls[0])
+		ok("an attack and its damage rolled on her sheet: in the History as hers", await _until(func(): return hits.call() > n0 or (nat1 and net.combat_log.size() > n1), 5000), [gs._sheet._last_hit, hits.call() - n0])
+		ok("…and it's her Attack action's second swing", await _until(func(): return pt.seats.dorothy.act_block("attack", 0, ls[0]) != "", 3000))
+		gs.show_girl("rose")
+		ok("Rose's tab: Rose's sheet, from Rose's seat", TableNet.at(self) == pt.seats.rose and str(gs._sheet.ch.identity.name) == "Rose")
+		gs.close()
+		await _frames(2)
+		ok("the sheet put away: this device is only the DM's again", TableNet.at(self) == net and get_first_node_in_group("cc_girls_sheet") == null and mv.avoid == Rect2())
+
+	# ---- opportunity attacks ----
+	var foe: Dictionary = pt._foes()[0]
+	foe["hp"] = 7
+	var dt: Dictionary = pt.token("dorothy")
+	# A goblin beside her: she walks away on Me, and the DM is asked (the monsters are on Me).
+	for m in pt._foes():
+		m["hp"] = 7
+		m.c = 2 + pt._foes().find(m) * 2
+		m.r = 1
+	foe.c = int(dt.c) + 1 if int(dt.c) < 20 else int(dt.c) - 1
+	foe.r = int(dt.r)
+	mv._changed()
+	pt.drag(dt, Vector2i(int(dt.c), int(dt.r) + (3 if int(dt.r) < 11 else -3)))
+	var said: bool = await _until(func(): return pt.doing.contains("your opportunity attack?"), 4000)
+	ok("she leaves a goblin's reach, the monsters on Me: the DM is asked", said, pt.doing)
+	if said:
+		pt.seats.dorothy.opp_answered.emit({"id": pt.doing_q, "yes": false})  # the DM's answer (ui/opp_card.gd), as it reaches her seat
+		ok("Let it go: she walks on", await _until(func(): return not pt._busy, 4000) and Brain.gap(pt._rect(pt.token("dorothy")), pt._rect(foe)) > 1, [_at(pt.token("dorothy")), _at(foe)])
+	# A goblin leaves her reach: her card asks.
+	foe.c = int(pt.token("dorothy").c) + 1 if int(pt.token("dorothy").c) < 20 else int(pt.token("dorothy").c) - 1
+	foe.r = int(pt.token("dorothy").r)
+	foe["hp"] = 7
+	mv._changed()
+	pt.act("dorothy", "end")
+	await _until(func(): return pt.up() == "")
+	ok("on Me the monsters wait for the DM", not await _until(func(): return pt.up() != "", 400) and str(net.fight.cur).begins_with("m"), net.fight.cur)
+	while str(net.fight.cur) != str(foe.id) and pt.up() == "":
+		net.fight_op({"op": "next"})
+		await _frames(2)
+	mv._drop(foe, Vector2i(int(foe.c), int(foe.r) + (4 if int(foe.r) < 11 else -4)))
+	ok("a goblin leaves her reach: her card asks for her opportunity attack", await _until(func(): return pt.asks.has("dorothy"), 4000) and await _until(func(): return pt.bar._ask.get_child_count() == 1, 1000), pt.asks)
+	n0 = net.combat_log.size()
+	pt.opp_reply("dorothy", true)
+	ok("Attack: she swings, her reaction's spent", await _until(func(): return net.combat_log.size() > n0, 4000) and pt.seats.dorothy.reaction_spent(), pt.last.get("dorothy"))
+
+	# ---- Pause ----
+	pt.set_foes(true)
+	pt.set_auto("dorothy", true)
+	await _until(func(): return pt._busy, 4000)
+	pt.set_paused(true)
+	await _frames(3)
+	var held := [str(net.fight.get("cur", "")), int(net.fight.get("round", 0))]
+	await create_timer(0.5, true, false, true).timeout
+	ok("Pause: the turn stays where it is", held == [str(net.fight.get("cur", "")), int(net.fight.get("round", 0))], net.fight.get("cur"))
+	pt.set_paused(false)
+	ok("Go on: it's played to the end", await _until(func(): return pt.reports.size() == 2, 20000), pt.doing)
+
+	# ---- the end: nothing is kept ----
+	pt.stop()
+	await _frames(4)
+	Engine.time_scale = 1.0
+	ok("End test: no test, no table, no cards", PT.of(self) == null and net.role == "" and net.get_children().all(func(x): return x.name == "History") and mv.get_node_or_null("GirlsBar") == null, [net.role, net.get_children()])
+	ok("the map's tokens, door and explored squares are as they were", JSON.stringify([maps_rec.tokens, maps_rec.walls, maps_rec.get("seen")]) == before and not maps_rec.has("test_was"), [maps_rec.tokens, maps_rec.walls, maps_rec.get("seen")])
+	var kept := []
+	for d in [out.path_join("chars"), Storage.new().dir if "dir" in Storage.new() else "user://characters"]:
+		if DirAccess.dir_exists_absolute(d):
+			for x in DirAccess.get_files_at(d):
+				if x.contains("made-"):
+					kept.append(x)
+	ok("none of the four is among the player's characters", kept.is_empty(), kept)
+	ok("…and the DM's file has none of them either", not FileAccess.get_file_as_string(DmHome.PATH).contains("test:"))
+	# The app closed in the middle of one: put back when the map is next shared.
+	var hurt: Dictionary = maps_rec.duplicate(true)
+	PT.keep(hurt, ["m0", "m1"])
+	hurt.tokens[0]["hp"] = 0
+	hurt.tokens[0]["c"] = 3
+	hurt.walls[0]["open"] = true
+	hurt["seen"] = {"k": "more"}
+	hurt.tokens.append({"name": "Rose", "owner": "test:rose", "c": 1, "r": 1, "id": "x"})
+	TableNet.sweep_testers(hurt)
+	ok("the app closed mid-test: the next time that map is up it's as it was, and she's gone", JSON.stringify([hurt.tokens, hurt.walls, hurt.get("seen")]) == before, hurt.tokens)
+	net.role = "guest"
+	ok("at someone else's table it isn't started", PT.start(mv).has("why"))
+	net.role = ""
+	print("ALL OK" if bad == 0 else "%d FAILED" % bad)
+	quit(1 if bad else 0)
+
+func _gap(tk: Dictionary) -> int:
+	return range(3).map(func(i): return Brain.gap(pt._rect(tk), pt._rect(_tok("m%d" % i)))).min()
+
+# The choices, on an empty floor (core/brain.gd).
+func _brain() -> void:
+	ok("the healer: whoever's at 40% or less, a downed one before a hurt one", Brain.hurt([{"hp": 16, "max": 38}, {"hp": 30, "max": 30}]) == -1 and Brain.hurt([{"hp": 10, "max": 38}, {"hp": 30, "max": 30}]) == 0
+		and Brain.hurt([{"hp": 10, "max": 38}, {"hp": 0, "max": 30}]) == 1)
+	var w := {"walls": [], "nogo": {}, "cols": 40, "rows": 40, "foes": [Rect2i(10, 10, 1, 1)], "others": [Rect2i(10, 10, 1, 1)]}
+	var me := Rect2i(2, 10, 1, 1)
+	var foes := [{"at": Rect2i(10, 10, 1, 1), "hp": 7}]
+	ok("a foe 40 ft off, 30 ft of speed: no sword reaches it, a bow does", Brain.spot(me, foes, Brain.squares(me, 6, w), w, {"reach": 1}).is_empty() and not Brain.spot(me, foes, Brain.squares(me, 6, w), w, {"reach": 16, "ranged": true, "want": 6}).is_empty())
+	var three := [{"at": Rect2i(10, 10, 1, 1)}, {"at": Rect2i(12, 10, 1, 1)}, {"at": Rect2i(11, 13, 1, 1)}]
+	ok("Fireball: on three foes together, never with a friend in it", not Brain.burst(me, three, [], 20, 150, 5).is_empty() and Brain.burst(me, three, [Rect2i(11, 11, 1, 1)], 20, 150, 5).is_empty() and Brain.burst(me, three.slice(0, 2), [], 20, 150, 5).is_empty())
