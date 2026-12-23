@@ -586,6 +586,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		else:
 			s.how = "roll its save; tap if it saved"
 		var hp := parts.map(func(p): return {"n": int(p.n) / 2 if r.get("half", true) else 0, "type": p.type})
+		# (Each type halved and rounded down on its own: the user's pick of the two readings, 2026-12-23.)
 		var half: Array = _defended(st, ((n - Play.parts_sum(parts)) / 2 if r.get("half", true) else 0) + Play.parts_sum(hp), typ, n2 / 2 if r.get("half", true) else 0, typ2, hp)
 		if edge.evade:  # an Assassin's Evasion: half on a fail, none on a success
 			full = half

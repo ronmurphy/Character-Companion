@@ -5251,7 +5251,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			return
 		lines.append_array(spray.lines)
 	elif multi:
-		# Magic Missile, Scorching Ray: each dart or ray rolls its own damage; each ray also its own
+		# Magic Missile, Scorching Ray: each dart or ray rolls its own damage (each dart its own 1d4+1: the
+		# user's pick of the two readings, 2026-12-23, don't change it); each ray also its own
 		# attack, sent on its own, so the DM's card compares each with the AC (a row each). A natural 1
 		# or a pad closed sends nothing for that ray; a natural 20 doubles its dice; Hex on each hit
 		# (Codex's review, 2026-12-17: all three rays went as one hit with no roll).

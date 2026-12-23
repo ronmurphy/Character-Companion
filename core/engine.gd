@@ -199,18 +199,8 @@ static func athlete_2014(ch: Dictionary, x: Ctx) -> bool:
 		return false
 	return Effects.has_feature(ch, "Remarkable Athlete") or x.has("half-proficiency-round-up")
 
-static func compute(ch: Dictionary) -> Dictionary:
-	var x := Ctx.new()
-	x.mods = active_modifiers(ch)
-	var level := 0
-	for c in U.ag(ch, "classes"):
-		level += int(U.num(c.get("level")))
-	var pb := U.prof_bonus(level)
-	for m in x.find("bonus", "proficiency-bonus"):  # Ioun Stone (Mastery)
-		pb += int(U.num(m.get("value")))
-	x.pb = pb
-
-	# Ability scores
+# The ability scores, with x's modifiers on them: {str: {score, mod, parts}, …}.
+static func _scores(ch: Dictionary, x: Ctx) -> Dictionary:
 	var abilities := {}
 	for a in ABILS:
 		var b: Dictionary = U.dg(ch, "abilities").get(a, {"base": 10})
@@ -235,6 +225,31 @@ static func compute(ch: Dictionary) -> Dictionary:
 			score = U.num(b.override)
 			parts.append({"label": "Override", "value": "= " + U.ns(b.override)})
 		abilities[a] = {"score": int(score), "mod": U.mod_of(score), "parts": parts}
+	return abilities
+
+# The character's own scores, {str: 14, …}: base, species or background, feats and level-ups, without what's
+# worn, drunk or cast on them, nor a Wild Shape beast's. For multiclassing's 13s (core/multiclass.gd).
+static func own_scores(ch: Dictionary) -> Dictionary:
+	var x := Ctx.new()
+	x.mods = U.ag(ch, "modifiers")
+	var ab := _scores(ch, x)
+	var out := {}
+	for a in ABILS:
+		out[a] = int(ab[a].score)
+	return out
+
+static func compute(ch: Dictionary) -> Dictionary:
+	var x := Ctx.new()
+	x.mods = active_modifiers(ch)
+	var level := 0
+	for c in U.ag(ch, "classes"):
+		level += int(U.num(c.get("level")))
+	var pb := U.prof_bonus(level)
+	for m in x.find("bonus", "proficiency-bonus"):  # Ioun Stone (Mastery)
+		pb += int(U.num(m.get("value")))
+	x.pb = pb
+
+	var abilities := _scores(ch, x)
 	# Wild Shape (core/play.gd take_shape): the beast's STR, DEX and CON replace yours, both editions,
 	# so its saves, skills and attacks use them; your INT, WIS and CHA stay (the review, 2026-12-09).
 	# Your hit point maximum keeps your own CON (own_con).
@@ -599,10 +614,11 @@ static func compute(ch: Dictionary) -> Dictionary:
 			melee_held += maxi(1, int(U.num(it.get("quantity"))))
 	var duel_two: bool = Effects.has_feature(ch, "Dueling") and not Edition.is_2024(ch) and shield == null and melee_held >= 2
 	var dueling: bool = Effects.has_feature(ch, "Dueling") and not duel_two
-	# A monk's Martial Arts (both years), with no armour on and no shield: DEX for unarmed strikes and
-	# monk weapons when it's better, and the class's die in place of a smaller one.
+	# A monk's Martial Arts (both years), with nothing on that turns it off (arts_block): DEX for unarmed
+	# strikes and monk weapons when it's better, and the class's die in place of a smaller one.
 	var monk_die := martial_arts_die(ch)
-	var arts := monk_die if armor == null and shield == null else 0
+	var arts_no := arts_block(ch) if monk_die > 0 else {}
+	var arts := monk_die if arts_no.is_empty() else 0
 	var mast_kinds: Array = Mastery.kinds(ch)
 	for it in equipped:
 		if not (it.get("weapon") is Dictionary):
@@ -610,7 +626,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var w: Dictionary = ItemRules.weapon_of(it)  # the Sun Blade's radiant and Finesse, the Dwarven Thrower's Thrown
 		var props: Array = U.ag(w, "properties")
 		var ab := "dex" if w.get("attack") == "ranged" else "str"
-		var monk: bool = arts > 0 and monk_weapon(w, Edition.is_2024(ch))
+		var monk: bool = arts > 0 and monk_weapon(w, Edition.is_2024(ch), ch)
 		if ("Finesse" in props or monk) and x.am("dex") > x.am("str"):
 			ab = "dex"
 		var magic := 0.0
@@ -712,7 +728,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 					var cb: float = dmg_bonus - maxi(0, am)
 					atk["cleave"] = die + (U.signed(cb) if cb != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 		atk["ab"] = ab  # the ability it attacks with (Reckless Attack: Strength; ui/sheet.gd _hit_roll)
-		if monk_die > 0 and monk_weapon(w, Edition.is_2024(ch)):
+		if monk_die > 0 and monk_weapon(w, Edition.is_2024(ch), ch):
 			atk["monk"] = true  # an attack with it opens 2014's bonus strike (core/table_net.gd swung)
 		if gwf:
 			atk["gwf"] = "2024" if Edition.is_2024(ch) else "2014"
@@ -766,7 +782,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		u_dmg = "%s%s %s" % [str(m.get("dice", "1d8")), U.signed(ub) if ub != 0 else "", U.title(m.subType)]
 		break
 	attacks.append({"name": "Unarmed Strike", "kind": "unarmed", "toHit": int(total(u_parts)), "parts": u_parts, "proficient": true,
-		"damage": u_dmg, "notes": "Martial Arts d%d" % arts if arts > 0 else "", "ab": u_ab})
+		"damage": u_dmg, "notes": "Martial Arts d%d" % arts if arts > 0 else ("Martial Arts is off: %s equipped" % arts_no.name if not arts_no.is_empty() else ""), "ab": u_ab})
 	for s in spells:
 		if U.num(s.get("level")) == 0 and U.truthy(s.get("attack")) and s.computed.damage != null:
 			attacks.append({"name": s.name, "kind": "spell", "toHit": s.computed.toHit,
@@ -859,14 +875,46 @@ static func martial_arts_die(ch: Dictionary) -> int:
 	return 0
 
 # A monk weapon. 2014: a shortsword, or a simple melee weapon that isn't Two-Handed or Heavy. 2024: a
-# simple melee weapon, or a martial melee one that's Light.
-static func monk_weapon(w: Dictionary, y24: bool) -> bool:
+# simple melee weapon, or a martial melee one that's Light. ch: a Kensei's own kensei weapons too.
+static func monk_weapon(w: Dictionary, y24: bool, ch := {}) -> bool:
+	if _words(str(U.orv(w.get("baseType"), ""))) in kensei_weapons(ch):
+		return true
 	if w.get("attack") == "ranged":
 		return false
 	var props: Array = U.ag(w, "properties")
 	if y24:
 		return w.get("category") == "simple" or "Light" in props
 	return U.slug(w.get("baseType")) == "shortsword" or (w.get("category") == "simple" and not ("Two-Handed" in props or "Heavy" in props))
+
+# The weapons a Kensei chose, as D&D Beyond's export has them: a "kensei" (or "monk-weapon") modifier each,
+# its subType the weapon. [] without any.
+static func kensei_weapons(ch: Dictionary) -> Array:
+	return U.ag(ch, "modifiers").filter(func(m): return m is Dictionary and str(m.get("type", "")) in ["kensei", "monk-weapon"]).map(func(m): return _words(str(m.get("subType", "")))).filter(func(n): return n != "")
+
+# "Crossbow, Hand" and "hand-crossbow" are one weapon.
+static func _words(s: String) -> String:
+	var p := Array(U.slug(s).split("-", false))
+	p.sort()
+	return "-".join(p)
+
+# What turns a monk's Martial Arts off, {} for nothing, else {name, weapon: it's a weapon}. Both years: "while
+# you are unarmed or wielding only monk weapons and you aren't wearing armor or wielding a shield". What's
+# equipped is wielded (the user's pick, 2026-12-23); a Two-Handed or ranged weapon is one to switch to, not
+# in hand, as for Dueling above. A Kensei whose kensei weapons the import doesn't say: not by a weapon.
+static func arts_block(ch: Dictionary) -> Dictionary:
+	var on := U.ag(ch, "items").filter(func(it): return it is Dictionary and U.truthy(it.get("equipped")))
+	for it in on:
+		if it.get("armor") is Dictionary:
+			return {"name": str(it.get("name", "armor")), "weapon": false}
+	if kensei_weapons(ch).is_empty() and (U.ag(ch, "classes").any(func(c): return c is Dictionary and str(c.get("subclass", "")).to_lower().contains("kensei")) \
+			or U.ag(ch, "features").any(func(f): return f is Dictionary and str(f.get("name", "")).to_lower().contains("kensei"))):
+		return {}
+	for it in on:
+		if it.get("weapon") is Dictionary:
+			var w: Dictionary = ItemRules.weapon_of(it)
+			if w.get("attack") != "ranged" and not "Two-Handed" in U.ag(w, "properties") and not monk_weapon(w, Edition.is_2024(ch), ch):
+				return {"name": str(it.get("name", "a weapon")), "weapon": true}
+	return {}
 
 # How much an item weighs toward carrying: its own weight times every container it's in
 # (a Bag of Holding's contents count 0). Nested containers multiply.

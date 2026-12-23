@@ -497,7 +497,7 @@ static func _clashes(b: Dictionary) -> Array:
 	for s in b.levels:
 		lv[s["class"]] = int(lv.get(s["class"], 0)) + 1
 	if "Monk" in cls:
-		out.append({"kind": "note", "text": "Martial Arts works with no armor and no shield: leave both off."})
+		out.append({"kind": "note", "text": "Martial Arts works with no armor and no shield, and only monk weapons in hand: leave the others off."})
 	if "Barbarian" in cls and cls.any(func(cn): return str(LevelUp.data(b.year).classes[cn].get("caster", "")) != ""):
 		out.append({"kind": "note", "text": "No spells while raging: you can't cast one or concentrate on one."})
 	if lv.keys().filter(func(cn): return cn in SECOND_ATTACK and lv[cn] >= 5).size() > 1:

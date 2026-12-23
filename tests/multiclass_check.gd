@@ -76,6 +76,39 @@ func _initialize() -> void:
 	var off := Multi.offers(ch)
 	ok("a paladin's 11 others, those the scores allow first, the wizard last", off.size() == 11 and off[-1].name == "Wizard" and off[0].why.is_empty() and not off.any(func(o): return o.name == "Paladin"), off.map(func(o): return o.name))
 
+	# --- the character's own scores only (the user's pick, 2026-12-23): not what's worn, drunk or a beast's
+	for y in ["2014", "2024"]:
+		var dr := {"meta": {"rules": y}, "identity": {"name": "D"}, "classes": [{"name": "Druid", "level": 5, "hitDie": 8}], "hp": {"base": 30}, "state": {}, "features": [], "spells": [],
+			"abilities": {"str": {"base": 8}, "dex": {"base": 12}, "con": {"base": 12}, "int": {"base": 10}, "wis": {"base": 15}, "cha": {"base": 10}}, "modifiers": [], "items": []}
+		var why := func(cn: String) -> Array: return Multi.why_not(Multi.scores_of(dr), Multi.names(dr), cn)
+		ok(y + ": STR 8, no Barbarian", why.call("Barbarian") == ["Barbarian needs STR 13 (yours is 8)"], why.call("Barbarian"))
+		dr.state["shape"] = {"key": "brown-bear", "name": "Brown Bear", "rules": y}
+		var off8 := ["Barbarian needs STR 13 (yours is 8: items and Wild Shape don't count)"]
+		ok(y + ": nor as a brown bear", int(load("res://core/engine.gd").compute(dr).abilities.str.score) >= 17 and why.call("Barbarian") == off8, why.call("Barbarian"))
+		ok(y + ": …and it isn't among those offered", Multi.offers(dr).any(func(o): return o.name == "Barbarian" and o.why == off8), Multi.offers(dr))
+		dr.state.erase("shape")
+		var glove: Dictionary = load("res://core/srd_items.gd").find("Gauntlets of Ogre Power", y)
+		glove.merge({"id": "g", "equipped": true, "attuned": true, "quantity": 1}, true)
+		if (glove.get("modifiers", []) as Array).is_empty():
+			glove["modifiers"] = [{"type": "set", "subType": "strength-score", "value": 19}]
+		dr["items"] = [glove]
+		ok(y + ": nor with Gauntlets of Ogre Power on", int(load("res://core/engine.gd").compute(dr).abilities.str.score) == 19 and why.call("Barbarian") == off8, [load("res://core/engine.gd").compute(dr).abilities.str, why.call("Barbarian")])
+		dr["items"] = []
+		# A cat's STR 3 takes nothing away from a STR 14 druid either.
+		dr.abilities.str.base = 14
+		dr.state["shape"] = {"key": "cat", "name": "Cat", "rules": y}
+		ok(y + ": STR 14 as a cat (STR 3): still allowed", int(load("res://core/engine.gd").compute(dr).abilities.str.score) == 3 and why.call("Barbarian").is_empty(), why.call("Barbarian"))
+		dr.state.erase("shape")
+		# What does count: a species', background's or feat's increase, a level-up's, and D&D Beyond's own fields.
+		dr.abilities.str.base = 11
+		dr["modifiers"] = [{"type": "bonus", "subType": "strength-score", "value": 2, "source": "Species"}]
+		ok(y + ": STR 11 and 2 from a species, background or feat: allowed", why.call("Barbarian").is_empty(), why.call("Barbarian"))
+		dr["modifiers"] = []
+		dr.abilities.str["bonus"] = 2
+		ok(y + ": …or a level-up's", why.call("Barbarian").is_empty(), why.call("Barbarian"))
+		dr.abilities.str = {"base": 8, "override": 14}
+		ok(y + ": …or a score typed over it", why.call("Barbarian").is_empty(), why.call("Barbarian"))
+
 	# --- the first level of another class: what it trains you in
 	for w in [["2014", "Barbarian", "Rogue", ["thieves-tools"], ["dexterity-saving-throws", "intelligence-saving-throws", "rapier"]],
 			["2014", "Wizard", "Fighter", ["light-armor", "medium-armor", "shields", "simple-weapons", "martial-weapons"], ["heavy-armor", "strength-saving-throws"]],

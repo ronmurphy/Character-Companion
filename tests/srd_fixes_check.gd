@@ -11,6 +11,7 @@ const Rules := preload("res://core/engine.gd")
 const Effects := preload("res://core/effects.gd")
 const U := preload("res://core/util.gd")
 
+var arts_done := false  # _arts_in_hand reached its end
 var fails := 0
 
 func ok(what: String, good: bool, got = "") -> void:
@@ -1521,8 +1522,65 @@ func _run() -> void:
 	await _review_22e()
 	await _monk_focus()
 	await _downsides_22()
+	_arts_in_hand()
+	ok("arts: every part ran", arts_done)
 	print("srd_fixes: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
+
+# Martial Arts, "wielding only monk weapons" (both years; the user's pick, 2026-12-23): what's equipped
+# counts, a Two-Handed or ranged weapon is one to switch to; a Kensei's own kensei weapons are monk weapons.
+func _arts_in_hand() -> void:
+	var Bonus = load("res://core/bonus.gd")
+	for y in ["2014", "2024"]:
+		var monk := func(items: Array, more := {}) -> Dictionary:
+			var m := _pc(y, "Monk", 5, {"abilities": {"str": {"base": 12}, "dex": {"base": 17}, "wis": {"base": 14}},
+				"features": [{"name": "Martial Arts", "description": "You can make one unarmed strike as a bonus action."}],
+				"modifiers": [{"type": "proficiency", "subType": "simple-weapons"}, {"type": "proficiency", "subType": "longsword"}] + more.get("modifiers", [])})
+			m.classes[0]["subclass"] = more.get("subclass")
+			m["items"] = []
+			for n in items:
+				var it: Dictionary = load("res://core/srd_items.gd").find(n, y)
+				it.merge({"id": n, "equipped": true, "quantity": 1}, true)
+				m["items"].append(it)
+			return m
+		# [the fists' to hit and damage, the longsword's to hit, the bonus strike's note, open?]
+		var arts := func(ch: Dictionary) -> Array:
+			var atk := {}
+			for a in Rules.compute(ch).attacks:
+				atk[str(a.name)] = a
+			var row: Dictionary = Bonus.options(ch, Rules.compute(ch)).filter(func(e): return str(e.name) == "Martial Arts")[0]
+			return [int(atk["Unarmed Strike"].toHit), str(atk["Unarmed Strike"].damage).get_slice(" ", 0), int(atk.get("Longsword", {}).get("toHit", 0)), str(row.note), bool(row.ok), str(atk["Unarmed Strike"].notes)]
+		var die: String = "d6" if y == "2014" else "d8"
+		var on := [6, "1%s+3" % die, 0, "", true, "Martial Arts " + die]
+		var no := "Only with monk weapons: your Longsword is equipped"
+		var got: Array = arts.call(monk.call(["Longsword"]))
+		ok("arts: %s a longsword equipped: 1 + STR, no bonus strike, both say why" % y, got == [4, "2", 4, no, false, "Martial Arts is off: Longsword equipped"], got)
+		var ch: Dictionary = monk.call(["Longsword"])
+		ch["items"][0].equipped = false
+		got = arts.call(ch)
+		ok("arts: %s …unequipped: on again" % y, got == on, got)
+		got = arts.call(monk.call(["Greatsword", "Longbow", "Quarterstaff", "Dagger"]))
+		ok("arts: %s a greatsword and a longbow are carried, monk weapons are fine" % y, got == on, got)
+		got = arts.call(monk.call(["Quarterstaff", "Longsword"]))
+		ok("arts: %s a longsword beside a quarterstaff: off, the staff by STR" % y, got[3] == no and int(Rules.compute(monk.call(["Quarterstaff", "Longsword"])).attacks.filter(func(a): return a.name == "Quarterstaff")[0].toHit) == 4, got)
+		got = arts.call(monk.call(["Longsword", "Shield"]))
+		ok("arts: %s armor's words are as before" % y, got[3] == "Only without armor or a shield: you have Shield on", got)
+		# The Scimitar is Light: a monk weapon in 2024 only.
+		got = arts.call(monk.call(["Scimitar"]))
+		ok("arts: %s a scimitar" % y, (got[3] == "") == (y == "2024"), got)
+		# A Kensei: the export's own kensei weapons, else no weapon turns it off.
+		var ken := func(items: Array, mods: Array) -> Array: return arts.call(monk.call(items, {"subclass": "Way of the Kensei", "modifiers": mods.map(func(n): return {"type": "kensei", "subType": n})}))
+		got = ken.call(["Longsword"], ["longsword", "longbow"])
+		ok("arts: %s a Kensei's longsword: on, by DEX" % y, got == [6, "1%s+3" % die, 6, "", true, "Martial Arts " + die], got)
+		got = ken.call(["Longsword"], ["battleaxe", "longbow"])
+		ok("arts: %s …not one of theirs: off" % y, got[3] == no and got[1] == "2", got)
+		got = ken.call(["Longsword"], [])
+		ok("arts: %s …the export doesn't say which: a weapon never turns it off" % y, got[3] == "" and got[1] == "1%s+3" % die, got)
+		got = ken.call(["Shield"], [])
+		ok("arts: %s …a shield still does" % y, got[3].contains("Shield") and got[1] == "2", got)
+		for n in ["hand-crossbow", "crossbow-hand"]:
+			ok("arts: %s a kensei's %s is a monk weapon" % [y, n], Rules.monk_weapon({"attack": "ranged", "category": "martial", "baseType": "Crossbow, Hand", "properties": ["Light"]}, y == "2024", {"modifiers": [{"type": "kensei", "subType": n}]}))
+	arts_done = true
 
 # A review's list of 2026-12-22, each checked against SRD 5.1 / 5.2 (the data's text).
 func _review_22() -> void:

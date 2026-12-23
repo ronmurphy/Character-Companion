@@ -137,7 +137,7 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		var tr: Dictionary = res.get(n, {})
 		var e := _entry(n, "Features", _first_line(txt), "use" if not tr.is_empty() else "mark", _uses(tr))
 		if n.begins_with("Martial Arts") and arts_off(ch) != "":
-			e.note = "Only without armor or a shield: you have %s on" % arts_off(ch)
+			e.note = arts_off(ch)
 			e.ok = false
 		out.append(e)
 	# The off-hand attack (two-weapon fighting; the user, 2026-12-11: "build out bonus actions a bit"):
@@ -238,14 +238,13 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		out.append(e)
 	return out
 
-# What keeps a monk's Martial Arts away: the armor or shield that's on ("" none). SRD 5.1 and 5.2: "you
-# aren't wearing armor or wielding a shield" (Duet's morning look, 2026-12-22, #5); core/engine.gd
-# has the same for the die and Dexterity.
+# What keeps a monk's Martial Arts away, in words ("" nothing): armor, a shield, or an equipped weapon that
+# isn't a monk weapon (core/engine.gd arts_block, which the die and Dexterity go by too).
 static func arts_off(ch: Dictionary) -> String:
-	for it in U.ag(ch, "items"):
-		if it is Dictionary and U.truthy(it.get("equipped")) and it.get("armor") is Dictionary:
-			return str(it.get("name", "armor"))
-	return ""
+	var no: Dictionary = load("res://core/engine.gd").arts_block(ch)
+	if no.is_empty():
+		return ""
+	return ("Only with monk weapons: your %s is equipped" if no.weapon else "Only without armor or a shield: you have %s on") % no.name
 
 # How many unarmed strikes Flurry of Blows gives: two; three from level 10 in 2024 (Heightened Focus).
 static func flurry(ch: Dictionary) -> int:

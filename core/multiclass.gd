@@ -57,14 +57,16 @@ static func short_of(scores: Dictionary, cname: String) -> Array:
 	var out := []
 	for g in NEEDS.get(cname, []):
 		if not g.any(func(a): return int(U.num(scores.get(a, 0))) >= LEAST):
-			out.append("%s %d (yours is %s)" % [" or ".join(g.map(func(a): return Rules.SHORT[a])), LEAST, " and ".join(g.map(func(a): return str(int(U.num(scores.get(a, 0))))))])
+			out.append("%s %d (yours is %s%s)" % [" or ".join(g.map(func(a): return Rules.SHORT[a])), LEAST, " and ".join(g.map(func(a): return str(int(U.num(scores.get(a, 0)))))),
+				": items and Wild Shape don't count" if g.any(func(a): return a in scores.get("shown", [])) else ""])
 	return out
 
+# The scores the 13s are asked of: the character's own (the user's pick, 2026-12-23), not Gauntlets of Ogre
+# Power's 19 nor a Wild Shape bear's. shown: what the sheet shows instead, where that's another number.
 static func scores_of(ch: Dictionary) -> Dictionary:
+	var out := Rules.own_scores(ch)
 	var ab: Dictionary = Rules.compute(ch).abilities
-	var out := {}
-	for a in Rules.ABILS:
-		out[a] = int(ab[a].score)
+	out["shown"] = Rules.ABILS.filter(func(a): return int(ab[a].score) != int(out[a]))
 	return out
 
 # Why these scores don't allow class `cname` beside the classes they have (the new one's 13s and every

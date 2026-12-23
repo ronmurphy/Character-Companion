@@ -1836,6 +1836,7 @@ func take_hit(h: Dictionary) -> void:
 			h["evasion"] = true
 			h["save_said"] = str(h.save_said) + " (%s: %s)" % [ev, "no damage" if made else "half damage"]
 		elif made:
+			# Each type halved and rounded down on its own: the user's pick of the two readings (2026-12-23), don't change it.
 			dmg = dmg / 2 if h.get("half", true) else 0
 			dmg2 = dmg2 / 2 if h.get("half", true) else 0
 			for p in parts:
@@ -4824,7 +4825,8 @@ func surprised() -> bool:
 
 # 2014's Feral Instinct (barbarian 7): "if you are surprised at the beginning of combat and aren't
 # incapacitated, you can act normally on your first turn, but only if you enter your rage before doing
-# anything else on that turn". "": not theirs; "rage": they have to rage first; "on": raging.
+# anything else on that turn". "": not theirs; "rage": they have to rage first; "on": raging, already before
+# the fight too: they act normally (the user's pick of the two readings, 2026-12-23: don't change it).
 func feral_instinct() -> String:
 	if not (ch is Dictionary) or ch.is_empty() or Edition.is_2024(ch):
 		return ""
