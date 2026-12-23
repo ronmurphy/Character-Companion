@@ -17,6 +17,9 @@ const RULES := [
 	{"k": "weight", "name": "Carrying weight", "srd": "Everyone carries up to 15 × their Strength in pounds, coins too. Over that, their speed is 5 feet",
 		"ways": [["off", "Not counted", "Nobody's load slows them down"],
 			["own", "Each sheet's own", "By the setting on each player's sheet, as D&D Beyond had it"]]},
+	{"k": "materials", "name": "Spell materials", "srd": "What has a cost, like Revivify's 300 gp diamond, must be in the caster's Gear, and is used up if the spell says so. A Component Pouch or a focus does for the rest",
+		"ways": [["off", "Not needed", "Nobody needs anything to cast a spell"],
+			["costly", "Costly ones only", "Only what has a cost, like Revivify's 300 gp diamond, must be in the caster's Gear. Nobody needs a pouch or a focus"]]},
 	{"k": "max_hp", "name": "Max hit points at level-up", "srd": "A new level's hit points are rolled, or the average",
 		"ways": [["on", "On", "Players may take the most their hit die can give, instead of a roll or the average"]]},
 ]

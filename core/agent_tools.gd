@@ -604,7 +604,8 @@ static func details(ch: Dictionary, kind: String, name: String) -> String:
 	for e in U.ag(ch, key):
 		if str(e.get("name", "")).to_lower() == name.to_lower():
 			var d := plain(e.get("description", ""))
-			return "%s\n%s" % [e.name, d if d != "" else "(no description on the sheet)"]
+			var mats: Array = Play.Materials.lines(ch, e) if kind == "spell" else []  # when the table asks for them
+			return "%s\n%s%s" % [e.name, d if d != "" else "(no description on the sheet)", ("\n\nThis table asks for spell materials. " + ". ".join(mats.map(func(x): return str(x[0]))) + ".") if mats.size() else ""]
 	return "No %s named %s on the sheet." % [kind, name]
 
 static func sheet_text(ch: Dictionary) -> String:

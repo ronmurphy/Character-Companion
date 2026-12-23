@@ -242,6 +242,8 @@ func _run() -> void:
 	ok("4. house rules: one d20 for every enemy, weight not counted, potions by the free rules", net.house_rule("mon_init") == "all" and net.house_rule("weight") == "off" and net.house_rule("potion") == "srd", said)
 	desk.undo_plan(desk.last_plan)
 	ok("4. undone", net.house_rule("mon_init") == "group" and net.house_rule("potion") == "bonus", net.house)
+	var mr: Array = [["costly ones only", "costly"], ["not needed", "off"], ["needed", "all"], ["gems only", "costly"]].map(func(x): return DmDo._house_step({"rule": "spell materials", "to": x[0]}).get("v", "") == x[1])
+	ok("4. spell materials, in words", not (false in mr), mr)
 	_yes([{"do": "house_rule", "rule": "all", "on": false}])
 	ok("4. all of them off, and one under it refused in words", net.house_rule("use") == "off" and _yes([{"do": "house_rule", "rule": "party first", "on": true}]).contains("House rules are off"), net.house)
 	_yes([{"do": "house_rule", "rule": "all", "on": true}])

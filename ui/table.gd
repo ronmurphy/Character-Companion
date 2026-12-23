@@ -586,7 +586,7 @@ func _rail_action(pk: Dictionary, s: Dictionary) -> Control:
 		elif sp.get("healing") != null:
 			bits.append([str(sp.healing), panel_sheet.heal_col()])
 		var ql := Play.quick_level(ch, pk.i)
-		can = (int(sp.level) == 0 or sp.prepared) and ql >= 0
+		can = (int(sp.level) == 0 or sp.prepared) and ql >= 0 and Play.Materials.why_not(ch, sp) == ""
 		var u = ch.spells[pk.i].get("uses")
 		if u is Dictionary and U.num(u.get("max")) > 0 and Play.cast_options(ch, pk.i).is_empty():
 			left = str(int(u.max) - int(U.num(u.get("used"))))  # (2024, its free casts spent: its slots below, #23)

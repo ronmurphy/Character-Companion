@@ -514,6 +514,11 @@ srd rules always"):
 - Each DM has their own (`house_of` in the host's table.cfg, by the DM's device): `make_dm` brings them back.
 - Carried weight (`weight`) reaches the sheets through `Edition.weigh`, set like the edition's lock
   (`_sync_edition`); "own" is each sheet's setting, from D&D Beyond. The variant rule isn't the table's.
+- Spell materials (`materials`) reach the sheets the same way, through `Materials.rule` (`core/materials.gd`):
+  "off", "costly" (what has a cost or is used up), "all" (a pouch or a focus for the rest too). It reads the
+  need from the spell's component text, D&D Beyond's or the free rules', and an item's worth from its **name**,
+  "Diamond (300 gp)". `Play.cast` takes what's used up and `Play.unspend` gives it back, so a new way to cast
+  must go through them. A spell from an item, or by a feature "without … material components", asks for none.
 - What a rule allows on a sheet (Max at a level-up) counts only while that player is at the table.
 
 **A player's attack** (`rail_attack`, `ui/sheet.gd`):
@@ -727,7 +732,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 132 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 133 checks now (the `CMD[...]` lines of `tests/all.sh`).
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about

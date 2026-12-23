@@ -203,8 +203,15 @@ static func add_roll(r: Dictionary, got: Dictionary, src: String) -> String:
 		said.push_front(Rw.coins_text(coins))
 	return ", ".join(said) if said.size() else "nothing this time"
 
+# Gems and the like, when this table's spells need them (core/materials.gd; the user, 2026-12-16: "gemstones
+# and a Component Pouch join the drops").
+static func _materials(tier: String) -> Array:
+	var rule: String = load("res://core/materials.gd").rule
+	var m: Dictionary = drops().get("materials", {})
+	return [] if rule == "off" else m.get(tier, []) + (m.get("plain", []) if rule == "all" and tier == "common" else [])
+
 static func _pick(tier: String, pool: Array, rng: RandomNumberGenerator) -> Dictionary:
-	var list: Array = drops().get(tier, [])
+	var list: Array = drops().get(tier, []) + _materials(tier)
 	var have := {}
 	for e in pool:
 		have[str(e.get("name", ""))] = true

@@ -1,5 +1,5 @@
 {
- "_about": "Random drops for the loot claim (the user, 2026-12-12): 1 from common for every 3 creatures beaten, 1 from uncommon for every 6. Free rules only (SRD 5.1/5.2); \"2014\"/\"2024\": the item's name in that year's rules (null: not in them). Gear is the same in both. art: its picture's name in art/items.",
+ "_about": "Random drops for the loot claim (the user, 2026-12-12): 1 from common for every 3 creatures beaten, 1 from uncommon for every 6. Free rules only (SRD 5.1/5.2); \"2014\"/\"2024\": the item's name in that year's rules (null: not in them). Gear is the same in both. art: its picture's name in art/items. materials: what spells need, among the drops when the table asks for spell materials (core/materials.gd); plain: only when it asks for a pouch or a focus too.",
  "common": [
   {
    "name": "Potion of Healing",
@@ -471,5 +471,93 @@
    "2014": "Wand of the War Mage, +1",
    "2024": "Wand of the War Mage, +1"
   }
- ]
+ ],
+ "materials": {
+  "common": [
+   {
+    "name": "Diamond (50 gp)",
+    "kind": "gear",
+    "art": "diamond"
+   },
+   {
+    "name": "Pearl (100 gp)",
+    "kind": "gear",
+    "art": "pearl"
+   },
+   {
+    "name": "Diamond Dust (25 gp)",
+    "kind": "gear",
+    "art": "diamond-dust"
+   },
+   {
+    "name": "Ruby Dust (50 gp)",
+    "kind": "gear",
+    "art": "ruby-dust"
+   },
+   {
+    "name": "Gold Dust (25 gp)",
+    "kind": "gear",
+    "art": "gold-dust"
+   },
+   {
+    "name": "Jade Dust (10 gp)",
+    "kind": "gear",
+    "art": "jade-dust"
+   },
+   {
+    "name": "Incense (25 gp)",
+    "kind": "gear",
+    "art": "incense"
+   },
+   {
+    "name": "Augury Sticks (25 gp)",
+    "kind": "gear",
+    "art": "augury-sticks"
+   }
+  ],
+  "uncommon": [
+   {
+    "name": "Diamond (300 gp)",
+    "kind": "gear",
+    "art": "diamond"
+   },
+   {
+    "name": "Diamond (500 gp)",
+    "kind": "gear",
+    "art": "diamond"
+   },
+   {
+    "name": "Diamond Dust (100 gp)",
+    "kind": "gear",
+    "art": "diamond-dust"
+   },
+   {
+    "name": "Black Onyx (150 gp)",
+    "kind": "gear",
+    "art": "black-onyx"
+   },
+   {
+    "name": "Black Pearl (500 gp)",
+    "kind": "gear",
+    "art": "black-pearl"
+   },
+   {
+    "name": "Platinum Rings (100 gp)",
+    "kind": "gear",
+    "art": "platinum-rings"
+   },
+   {
+    "name": "Incense (250 gp)",
+    "kind": "gear",
+    "art": "incense"
+   }
+  ],
+  "plain": [
+   {
+    "name": "Component Pouch",
+    "kind": "gear",
+    "art": "component-pouch"
+   }
+  ]
+ }
 }

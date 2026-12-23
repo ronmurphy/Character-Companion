@@ -593,12 +593,14 @@ func _heal_fix_in(id: String) -> void:
 # max_hp: Max is offered beside the roll and the average at a level-up (ui/level_up.gd).
 # weight: what you carry, by each sheet's own setting, not counted, or counted by the rules (Edition.weigh;
 # the user, 2026-12-22: "carrying weight, counting ammo is definitely a house rules, on or off thing").
+# materials: what a spell needs in the gear (core/materials.gd): nothing, what has a cost or is used up
+# (Revivify's diamond), or by the rules (a pouch or a focus for the rest too).
 # use: the House rules window's main switch (ui/house_rules.gd; the user, 2026-12-22: "use house rules is
 # the main slide toggle, if this is off, then the game runs by the srd rules always"). Off sets every
 # rule in HOUSE_SRD to the free rules' way, and house.kept holds the DM's own for when it's on again.
-const HOUSE_DEFAULT := {"use": "on", "potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map", "mon_init": "group", "max_hp": "on", "weight": "own"}
-const HOUSE_CHOICES := {"use": ["on", "off"], "potion": ["bonus", "action", "srd"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"], "mon_init": ["group", "all", "each"], "max_hp": ["on", "off"], "weight": ["own", "off", "on"]}
-const HOUSE_SRD := {"potion": "srd", "ammo": "on", "init": "roll", "mon_init": "group", "max_hp": "off", "weight": "on"}
+const HOUSE_DEFAULT := {"use": "on", "potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map", "mon_init": "group", "max_hp": "on", "weight": "own", "materials": "off"}
+const HOUSE_CHOICES := {"use": ["on", "off"], "potion": ["bonus", "action", "srd"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"], "mon_init": ["group", "all", "each"], "max_hp": ["on", "off"], "weight": ["own", "off", "on"], "materials": ["off", "costly", "all"]}
+const HOUSE_SRD := {"potion": "srd", "ammo": "on", "init": "roll", "mon_init": "group", "max_hp": "off", "weight": "on", "materials": "all"}
 var house := {}
 
 # The rules saved on this device: each DM's own ("house_of", by their device: the group takes turns, and
@@ -625,6 +627,8 @@ func house_rule(k: String) -> String:
 		house = _house_saved(dm_device())
 		if house.is_empty():
 			house["use"] = "on"  # read once, not at every question
+	if str(house.get("use", "on")) == "off" and HOUSE_SRD.has(k) and not house.has(k):
+		return HOUSE_SRD[k]  # a rule newer than the day this table switched them off
 	return str(house.get(k, HOUSE_DEFAULT.get(k, "")))
 
 func set_house(k: String, v: String) -> void:
@@ -670,6 +674,7 @@ func _house_put(k: String, v: String) -> bool:
 # or away from the table: each sheet its own. Said once when it changes, on a player's device.
 func _sync_edition() -> void:
 	_sync_weight()
+	_sync_materials()
 	var want := ""
 	if role != "":
 		var r := house_rule("rules")
@@ -707,6 +712,25 @@ func _sync_weight() -> void:
 			say("weight", "This table counts weight, and you carry more than you can: your speed is 5 feet (the Gear tab).", 8)
 		elif now != was:
 			say("weight", "What you carry doesn't slow you down at this table." if want != "" else "What you carry counts by your own sheet again.", 6)
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "rebuild")
+
+# The table's word on spell materials, for every sheet on this device while it's here (core/materials.gd
+# rule). A player hears which of their spells have none.
+func _sync_materials() -> void:
+	var M = load("res://core/materials.gd")
+	var want := house_rule("materials") if role != "" else "off"
+	if want == M.rule:
+		return
+	var was: String = M.rule
+	M.rule = want
+	if not ch.is_empty() and not is_dm_profile(ch) and role != "":
+		var none: Array = M.missing(ch) if want != "off" else []
+		if none.size():
+			say("materials", "This table asks for spell materials. You have none for %s%s: open the spell to see what it needs." % [", ".join(none.slice(0, 3)),
+				" and %d more" % (none.size() - 3) if none.size() > 3 else ""], 9)
+		elif want == "off" and was != "off" and U.ag(ch, "spells").size():
+			say("materials", "This table doesn't ask for spell materials any more.", 5)
 	if is_inside_tree():
 		get_tree().call_group("cc_sheets", "rebuild")
 

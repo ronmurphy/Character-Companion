@@ -94,7 +94,7 @@ func _initialize() -> void:
 	net.set_house("init", "roll")
 	net.set_house("rules", "own")
 	net.set_house("cover", "map")
-	ok("the menu's line", House.line(net) == "Enemies' initiative: one d20 for all, Potions as a bonus action, Endless ammunition, Carrying weight: each sheet's own, Max hit points at level-up", House.line(net))
+	ok("the menu's line", House.line(net) == "Enemies' initiative: one d20 for all, Potions as a bonus action, Endless ammunition, Carrying weight: each sheet's own, Spell materials: not needed, Max hit points at level-up", House.line(net))
 
 	# ---------- each DM's own ----------
 	net.peers = {1: {"tcp": null, "out": [], "device": "devG", "name": "Gabe's PC", "char": "Gabe", "state": "in"}}

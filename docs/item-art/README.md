@@ -133,8 +133,8 @@ A magic weapon (Longsword, +1 and the like) has no picture of its own: it shows 
 ### Sheet 9: gems and spell materials (done: `art-source/items_9.jpeg`, cut 2026-12-16)
 
 The gems and costly materials the free rules' spells name (SRD 5.1 and 5.2): Revivify's diamond,
-Identify's pearl, Continual Flame's ruby dust and the rest, for the loot and, later, the DM's
-"Enforce spell materials" switch (not built yet). Each item's worth goes with the item in the app, not in the
+Identify's pearl, Continual Flame's ruby dust and the rest, for the loot and the DM's
+spell materials rule (House rules; `core/materials.gd`). Each item's worth goes with the item in the app, not in the
 picture. The Component Pouch and the focuses are already drawn (sheet 8).
 
 ```

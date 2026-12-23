@@ -232,7 +232,7 @@ static func convert(obj) -> Dictionary:
 			"isContainer": U.truthy(df.get("isContainer")), "type": U.orv(df.get("filterType"), U.orv(df.get("type"), null)),
 			# A container's weightMultiplier is for what's inside (0 for a Bag of Holding).
 			"contentsWeight": U.num(U.orv(df.get("weightMultiplier"), 1)) if U.truthy(df.get("isContainer")) else 1.0,
-			"description": U.orv(df.get("description"), ""),
+			"description": U.orv(df.get("description"), ""), "worth": U.num(df.get("cost")),
 			"charges": _charges(lu),
 			"modifiers": U.ag(df, "grantedModifiers").map(func(m): return mod.call(m, df.get("name"))),
 		}

@@ -2056,7 +2056,8 @@ func revive(spell: String) -> bool:
 		b.name = "Revive_" + str(e.get("dev", ""))
 		flow.add_child(b)
 	var back := "all their hit points" if int(r.get("hp", 1)) < 0 else "1 hit point"
-	var note := "Back to life with %s. A touch; it uses up %s." % [back, str(r.get("cost", "its components"))]
+	var took: Array = Play.last_spent.get("mats", [])  # this table asks for the diamond: which one went
+	var note := "Back to life with %s. A touch; it uses up %s." % [back, ("your " + Play.Materials.words(took).trim_prefix("part of your ")) if took.size() else str(r.get("cost", "its components"))]
 	if r.has("rounds"):
 		note += " Only within a minute (10 rounds) of dying."
 	if int(r.get("minus", 0)) > 0:
@@ -3451,6 +3452,8 @@ func _spell_list(kind: String) -> void:
 		var c := _chip(str(sp.name) + ("" if lv == 0 else "  · " + _nth(lv)), go.bind(int(x[0]), sp), false, 14)
 		if lv > 0 and Play.quick_level(ch, int(x[0])) < 0 and Play.cast_options(ch, int(x[0])).filter(func(o): return o.left > 0).is_empty():
 			c.modulate.a = 0.45  # no slots left
+		elif Play.Materials.why_not(ch, sp) != "":
+			c.modulate.a = 0.45  # its material isn't in the gear: the tap says which (ui/sheet.gd _no_casting)
 		flow.add_child(c)
 	if flow.get_child_count() == 0:
 		flow.add_child(K.L("No prepared spells cast with %s." % ("a bonus action" if kind == "bonus" else "an action"), t.fb, 13, t.text2))

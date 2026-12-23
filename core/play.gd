@@ -12,6 +12,7 @@ const SRDItems := preload("res://core/srd_items.gd")
 const ItemRules := preload("res://core/item_rules.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
+const Materials := preload("res://core/materials.gd")
 
 # Damage: temporary HP soaks it first; current HP stops at 0. Down at 0 HP, damage is a failed
 # death save (a critical hit two); damage of your hit point maximum or more, left over once you're
@@ -1102,7 +1103,16 @@ static func cast_options(ch: Dictionary, i: int) -> Array:
 # Cast spell i: spends a free cast (one of its own uses, Favored Enemy's), or a slot. at_level = -1
 # takes the lowest slot with one left; otherwise a slot of exactly that level. Returns the level
 # cast at, 0 for a cantrip, or -1 when nothing is left.
+# What the spell uses up of the gear goes too, when the table asks for it (core/materials.gd).
 static func cast(ch: Dictionary, i: int, at_level := -1) -> int:
+	var sp: Dictionary = U.ag(ch, "spells")[i]
+	var got := _cast_spend(ch, i, at_level)
+	var took: Array = Materials.take(ch, sp) if got >= 0 else []
+	if took.size():
+		last_spent["mats"] = took
+	return got
+
+static func _cast_spend(ch: Dictionary, i: int, at_level: int) -> int:
 	last_spent = {}
 	var sp: Dictionary = U.ag(ch, "spells")[i]
 	var lv := int(U.num(sp.get("level")))
@@ -1138,7 +1148,7 @@ static func cast(ch: Dictionary, i: int, at_level := -1) -> int:
 # What the last cast() spent, to give it back when the DM takes the spell back (core/table_net.gd
 # heal_back): {key: "slot:N" / "pact", level} for a slot, {uses: the spell's name} for its own
 # uses, {free: the counter's key, name} for a Favored Enemy counter's, {item} for an item's charges,
-# {} for a cantrip.
+# {} for a cantrip; mats: the materials it used up (core/materials.gd take).
 static var last_spent := {}
 
 # Gives back what a cast() spent (last_spent's record): the slot, or one of the spell's own uses,
@@ -1154,6 +1164,10 @@ static func unspend(ch: Dictionary, spent: Dictionary) -> String:
 			set_used(ch, str(q.key), int(U.num(tg.used)) - n)
 			var pts := "%d sorcery point%s" % [n, "" if n == 1 else "s"]
 			said = pts if said == "" else said + " and " + pts
+	if spent.get("mats") is Array and (spent.mats as Array).size():
+		Materials.give_back(ch, spent.mats)
+		var gems := "your " + Materials.words(spent.mats).trim_prefix("part of your ")
+		said = gems if said == "" else said + " and " + gems
 	return said
 
 static func _unspend_one(ch: Dictionary, spent: Dictionary) -> String:
@@ -1191,6 +1205,8 @@ static func can_cast(ch: Dictionary, i: int, at_level := -1) -> bool:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
 	if sp.get("item") is Dictionary:
 		return ItemSpells.can(ch, sp.item)
+	if Materials.why_not(ch, sp) != "":
+		return false
 	if not _free_now(ch, sp, at_level).is_empty():
 		return true
 	var u = sp.get("uses")

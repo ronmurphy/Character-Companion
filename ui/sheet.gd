@@ -14,6 +14,7 @@ const Themes := preload("res://ui/themes.gd")
 const CombatLog := preload("res://ui/combat_log.gd")
 const Rules := preload("res://core/engine.gd")
 const Play := preload("res://core/play.gd")
+const Materials := preload("res://core/materials.gd")
 const Effects := preload("res://core/effects.gd")
 const Sfx := preload("res://core/sfx.gd")
 const U := preload("res://core/util.gd")
@@ -1867,14 +1868,26 @@ func _refresh_locks() -> void:
 # its training (2014 and 2024; core/item_rules.gd untrained; 2024's shield only loses its AC). _cast
 # and a cantrip's attack from the rail or the Attacks card alike (a helper's look at Duet's SRD gaps,
 # 2026-12-20: the cantrip asked only about Rage, so Fire Bolt went off in untrained chain mail).
-func _no_casting(what: String) -> bool:
+func _no_casting(what: String, spd := {}) -> bool:
 	var why := Effects.no_casting(ch, what)  # a beast's shape too; Beast Spells asks which spell
 	var untrained := ItemRules.untrained(ch, [], true) if why == "" else ""
 	if untrained != "":
 		why = "You can't cast spells while wearing %s: you're not trained with it. Take it off first (Gear)." % untrained
+	if why == "":
+		why = _no_material(what, spd)
 	if why != "":
 		_toast(what, why, "")
 	return why != ""
+
+# Why a spell can't be cast for want of its material (the table's house rule: core/materials.gd), or "".
+# spd: the spell cast (one from an item asks for none); else the sheet's own of that name.
+func _no_material(what: String, spd := {}) -> String:
+	if Materials.rule == "off":
+		return ""
+	for sp in ([spd] if not spd.is_empty() else U.ag(ch, "spells")):
+		if sp is Dictionary and str(sp.get("name", "")) == what and not (sp.get("item") is Dictionary and spd.is_empty()):
+			return Materials.why_not(ch, sp)
+	return ""
 
 # Blocked now: the reason on the banner for a moment (long enough to read: core/table_net.gd
 # read_secs), and true (nothing is rolled).
@@ -4197,7 +4210,7 @@ func _spell_button(i: int) -> Control:
 		b = K.P(t.roll_btn, K.L("Ritual", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [8, 6, 8, 6])
 		K.on_tap(b, _cast.bind(i, -1, true))
 	else:
-		var ready: bool = sp.prepared and Play.quick_level(ch, i) >= 0
+		var ready: bool = sp.prepared and Play.quick_level(ch, i) >= 0 and _no_material(str(sp.name), sp) == ""
 		var spot := Control.new()  # the turn lock's lock goes here
 		spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b = K.P(t.roll_btn if ready else t.chip, K.HB(4, [spot, K.expand(K.L("Cast", t.fb, 14, t.accent if ready else t.text2, HORIZONTAL_ALIGNMENT_CENTER))]), [8, 6, 8, 6])
@@ -4229,6 +4242,15 @@ func _spell_open(i: int) -> Control:
 	v.add_child(K.L(" · ".join(facts), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var desc := plain(sp.get("description"))
 	v.add_child(K.L(desc.left(200) + ("…" if desc.length() > 200 else ""), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	# What it needs, and what you have for it, when the table asks (core/materials.gd).
+	var mats: Array = Materials.lines(ch, sp)
+	if mats.size():
+		var mv0 := K.VB(1)
+		mv0.name = "SpellMaterials"
+		for x in mats:
+			mv0.add_child(K.L(str(x[0]), t.fb, 13, {"need": t.text2, "ok": t.success, "no": t.danger}[x[1]], HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(mv0)
+	var mat_ok: bool = _no_material(str(sp.name), sp) == ""
 	# Not in the free rules: the player types in what it does (the user's pick A, 2026-12-08,
 	# mockups/shots/app/spell-gaps-options.png); typed in before: they can change it.
 	# A mark spell you concentrate on: who it's on, and Move the mark (when it drops: a bonus action).
@@ -4261,7 +4283,7 @@ func _spell_open(i: int) -> Control:
 		if o.left == 0 and not show_spent:
 			spent += 1
 			continue
-		var can: bool = o.left > 0 and sp.prepared
+		var can: bool = o.left > 0 and sp.prepared and mat_ok
 		var lab := ("Pact · lv %d" if o.pact else "lv %d") % o.level
 		var dice := upcast_note(sp, o.level)
 		if dice == "":
@@ -4584,7 +4606,16 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		return
 	var sp: Dictionary = s.spells[i]
 	if ritual:
-		_toast(sp.name + " · ritual", "No slot spent. It takes 10 minutes longer to cast (%s + 10 minutes)." % sp.castingTime, "")
+		var no_mat := _no_material(str(sp.name), sp)  # a ritual needs its material too (Find Familiar's incense)
+		if no_mat != "":
+			_toast(sp.name + " · ritual", no_mat, "")
+			return
+		var used_up: Array = Materials.take(ch, sp)
+		_toast(sp.name + " · ritual", "No slot spent. It takes 10 minutes longer to cast (%s + 10 minutes).%s" % [sp.castingTime,
+			(" Used up: %s." % Materials.words(used_up)) if used_up.size() else ""], "")
+		if used_up.size():
+			rebuild()
+			play_changed.emit()
 		return
 	var Bn = load("res://core/bonus.gd")
 	var qpts: Dictionary = Bn.sorcery(ch) if quick else {}
@@ -4612,7 +4643,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		return
 	if _blocked("bonus" if quick else _cast_kind(sp), 0, {"spell": sp, "quick": quick}):  # the one-spell rules too (core/fight.gd spell_block)
 		return
-	if _no_casting(str(sp.name)):
+	if _no_casting(str(sp.name), sp):
 		return
 	# Damage that comes later (Spirit Guardians, Moonbeam 2014, Spike Growth) or only in a rare case
 	# (Dimension Door): nothing placed, aimed or rolled now; roll_later() rolls it when it happens. Damage
@@ -4982,6 +5013,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			(": %d charge%s spent" % [int(isp.n), "" if int(isp.n) == 1 else "s"]) if int(isp.n) > 0 else ""]), t.text2])
 	# A free cast (2024's Favored Enemy, a feat's or a species' spell, its own uses): said, with how
 	# many are left; a slot once they're gone says its level above (Duet's SRD gaps, 2026-12-20, #23).
+	if spent.has("mats"):  # Revivify's diamond (core/materials.gd)
+		lines.append(["Used up: %s" % Materials.words(spent.mats), t.accent])
 	if spent.has("uses") or spent.has("free"):
 		lines.append([Play.free_words(Play.free_cast(ch, raw)), t.text2])
 	if quick:

@@ -274,6 +274,9 @@ FIXES = {
     },
     ("2014", "ray of enfeeblement"): {"save": "con"},    # SRD 5.1: "can make a Constitution saving throw" at turn end
     ("2024", "conjure animals"): {"save": "dex"},        # SRD 5.2: Str save is caster advantage; targets save Dexterity
+    ("2014", "legend lore"): {                           # Open5e: "incense worth 250 inches that fate consumes and four sticks of ivory"
+        "components": "V, S, M (incense worth at least 250 gp, which the spell consumes, and four ivory strips worth at least 50 gp each)",
+    },
     # Wrong damage type / area / bogus leaked fields in Open5e.
     ("2024", "wall of ice"): {                           # SRD 5.2: "10d6 Cold damage" (Open5e listed fire first); "The damage the wall deals when it appears increases by 2d6" (Open5e's 1d6 is the frigid air's)
         "damage": {"dice": "10d6", "type": "cold", "scaling": "slot-level", "steps": [{"level": 1, "dice": "2d6"}]},

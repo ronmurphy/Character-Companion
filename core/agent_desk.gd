@@ -545,6 +545,8 @@ static func _apply_op(c: Dictionary, o) -> String:
 		"cast":
 			var i := _find_spell(c, o.get("spell", ""))
 			if i < 0: return "not_found"
+			var mats: String = Play.Materials.why_not(c, U.ag(c, "spells")[i])
+			if mats != "": return "no_material: " + mats
 			if Play.cast(c, i, int(U.num(o.get("level", -1)))) < 0: return "none_left"
 		"rest":
 			if str(o.get("kind", "")) == "long":
