@@ -1,4 +1,4 @@
-# Live check of Add from my book (core/page_reader.gd, core/book_page.gd): fetches a page, asks the wizard set
+# Live check of Add from rulebooks (core/page_reader.gd, core/book_page.gd): fetches a page, asks the wizard set
 # up in the settings file CC_AGENT_CFG names (kind "claude" here when there's none), and prints what the app
 # makes of it. Uses the internet and a real wizard's allowance; the page and the answer aren't kept.
 # Run: godot --headless --path app -s res://tests/book_page_live.gd -- species|backgrounds|subclasses|feats URL ["Which"]

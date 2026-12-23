@@ -48,7 +48,7 @@ static func build(ch: Dictionary, o: Dictionary, pages: Dictionary, checked := t
 	if not free.is_empty() and traits.is_empty():
 		return {"ok": true, "name": name, "to": free, "parts": []}
 	if traits.is_empty() or traits.size() > MAX_TRAITS:
-		return _err("need_traits", "%s isn't in the free rules or the player's own book (the app has %s), so the change needs its traits: read its page, then send every trait in this one change. %s" % [name, ", ".join(Maker.species(year).map(func(s): return str(s.name))), HELP])
+		return _err("need_traits", "%s isn't in the free rules or the player's own rulebooks (the app has %s), so the change needs its traits: read its page, then send every trait in this one change. %s" % [name, ", ".join(Maker.species(year).map(func(s): return str(s.name))), HELP])
 	var size := str(o.get("size", "Medium")).strip_edges().capitalize()
 	if not size in ["Small", "Medium"]:
 		return _err("bad_size", "size: Small or Medium")

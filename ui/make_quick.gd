@@ -9,7 +9,7 @@
 #   pick   one page: the class, the species, a name, the level and the rules' year
 #   help   "Not sure? Help me pick": what sounds fun, by taps or in the player's own words (core/steer.gd)
 #   fits   the three classes that fit and why, with a question when two are close
-#   book   Add from my book: what the free rules don't have (ui/my_book.gd)
+#   book   Add from rulebooks: what the free rules don't have (ui/my_book.gd)
 #   meet   who they got: every line can be changed, then Play
 #
 # What the player picks is `c`, the choices of core/maker.gd; the maker fills in the rest, and every
@@ -311,7 +311,7 @@ func _how_page(col: Control, v: Control, foot: Control) -> void:
 		x.set_meta("say", w[0])
 		v.add_child(K.on_tap(x, w[3]))
 	v.add_child(_dim("Same kind of character either way. You can add a build to a quick one later."))
-	v.add_child(_link("Add from my book", add_from_book.bind("species", c.year)))
+	v.add_child(_link("Add from rulebooks", add_from_book.bind("species", c.year)))
 	foot.add_child(K.line(Color(t.text2, 0.25)))
 	foot.add_child(K.gap(2))
 	foot.add_child(_cap("ALREADY HAVE ONE?"))
@@ -376,7 +376,7 @@ func _pick_page(col: Control, v: Control, foot: Control) -> void:
 				c.erase(k)
 			own["species"] = true
 			show_page()))
-	row.append(_chip("+ From my book", false, func():
+	row.append(_chip("+ From rulebooks", false, func():
 		add_from_book("species", c.year, {}, func(e: Dictionary):
 			c.year = str(e.year)
 			own["species"] = true
@@ -777,7 +777,7 @@ func _background_win() -> void:
 	_window("What did you do before?", rows)
 
 func _book_row(kind: String, then_: Callable) -> Control:
-	return K.HB(0, [_chip("+ From my book", false, add_from_book.bind(kind, c.year, {}, then_)), K.expand(K.gap(0))])
+	return K.HB(0, [_chip("+ From rulebooks", false, add_from_book.bind(kind, c.year, {}, then_)), K.expand(K.gap(0))])
 
 # The feat a 2024 human or a book's species gives.
 func _feat_win() -> void:

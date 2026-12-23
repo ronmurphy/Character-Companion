@@ -18,7 +18,7 @@ const U := preload("res://core/util.gd")
 
 const FILE := "res://data/srd_spells.json"
 const PDF_NO_TEXT := "The PDF lists no text for this spell"
-const NOT_FREE := "This spell isn't in the free rules (the SRD), so the app has no text for it: see your book or D&D Beyond."
+const NOT_FREE := "This spell isn't in the free rules (the SRD), so the app has no text for it: see your rulebook or D&D Beyond."
 
 # The free rules name some spells without their wizard: "Someone's Hideous Laughter" is the SRD's
 # Hideous Laughter (find() drops the name). A few take another word too: by what's left after the name.

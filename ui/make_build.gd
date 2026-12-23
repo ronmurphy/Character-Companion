@@ -343,7 +343,7 @@ func _missing_part() -> Control:
 	var all := Build.missing(b)
 	if all.is_empty():
 		return K.gap(0)
-	return K.HB(0, [q._chip("Add from my book", true, func():
+	return K.HB(0, [q._chip("Add from rulebooks", true, func():
 		if all.size() == 1:
 			_add_missing(all[0])
 			return
@@ -352,7 +352,7 @@ func _missing_part() -> Control:
 			if i > 0:
 				rows.add_child(K.line(Color(t.text2, 0.14)))
 			rows.add_child(_row_of(str(all[i].name), false, _add_missing.bind(all[i])))
-		q._window("Which one first?", [q._dim("Once it's in your book, the app knows what it does."), rows])), K.expand(K.gap(0))])
+		q._window("Which one first?", [q._dim("Once it's in your rulebooks, the app knows what it does."), rows])), K.expand(K.gap(0))])
 
 func _add_missing(m: Dictionary) -> void:
 	var more := {"name": m.name}
@@ -529,7 +529,7 @@ func _sub_part(i: int, r: Dictionary) -> Array:
 			b.subs[cn] = k
 			_sub_open = false
 			_level_win(i), 13.5))
-	chips.append(q._chip("One from my book" if known else mine, _sub_open or not known, func():
+	chips.append(q._chip("One from a rulebook" if known else mine, _sub_open or not known, func():
 		_sub_open = true
 		_level_win(i), 13.5))
 	var out := [q._cap("SUBCLASS"), q._flow(chips, 7)]
@@ -539,7 +539,7 @@ func _sub_part(i: int, r: Dictionary) -> Array:
 				b.subs[cn] = x.strip_edges()
 			else:
 				b.subs.erase(cn)))
-		out.append(q._dim("The app keeps this name, and your book says what it does. Or add it from your book, and the app knows too."))
+		out.append(q._dim("The app keeps this name, and your rulebook says what it does. Or add it from there, and the app knows too."))
 		out.append(_what_it_does({"kind": "subclasses", "class": cn}, func(): return str(b.subs.get(cn, "")), func(e: Dictionary): b.subs[cn] = str(e.name)))
 	return out
 
@@ -576,7 +576,7 @@ func _asi_part(i: int, r: Dictionary, step: Dictionary) -> Array:
 			step.erase("up")
 			_feat_open = false
 			_level_win(i), 13.5))
-	chips.append(q._chip("One from my book", other, func():
+	chips.append(q._chip("One from a rulebook", other, func():
 		if known.size():
 			step.erase("feat")
 			step.erase("up")

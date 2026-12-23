@@ -158,7 +158,7 @@ static func plan(ch: Dictionary, ci: int) -> Dictionary:
 		p.sub_name = sk
 		p.sub_features = srd.subclasses[sk].get(str(to), [])
 	elif str(p.sub) != "":
-		p.sub_note = "%s isn't in the free rules: see your book or D&D Beyond for what it brings at level %d." % [p.sub, to]
+		p.sub_note = "%s isn't in the free rules: see your rulebook or D&D Beyond for what it brings at level %d." % [p.sub, to]
 	# No subclass yet, and this is the level it's chosen at (the free rules' one starts here): offer it.
 	p["choose_sub"] = []
 	if str(p.sub) == "":
@@ -218,7 +218,7 @@ static func plan(ch: Dictionary, ci: int) -> Dictionary:
 		# before null, after not: a subclass caster (an Eldritch Knight) takes a second casting class, and the
 		# multiclass table says what it has from now on.
 		if after == null or (before != null and not _same_max(before, U.dg(ch, "spellSlots"))):
-			p.slots = "Spell slots: check D&D Beyond or your book (the app can't work them out for this class)."
+			p.slots = "Spell slots: check D&D Beyond or your rulebook (the app can't work them out for this class)."
 		elif before == null or not _same_max(before, after):
 			p.slots = "Spell slots: %s → %s" % [slots_text(before if before != null else U.dg(ch, "spellSlots")), slots_text(after)]
 			p.slots_after = after

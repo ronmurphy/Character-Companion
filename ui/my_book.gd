@@ -1,4 +1,4 @@
-# Add from my book (the picture: mockups/shots/app/creator-build-flow.jpg, 5; the user, 2026-12-21: "yes to a
+# Add from rulebooks (the picture: mockups/shots/app/creator-build-flow.jpg, 5; the user, 2026-12-21: "yes to a
 # direct link …, then we are not supplying information, just parsing what's given to us in the app"): a race,
 # a background, a subclass or a feat the free rules don't have. The wizard reads the player's link, or they
 # type it in; they check it against their book, and it stays on this device for every character made here
@@ -93,7 +93,7 @@ func page(col: Control, v: Control, foot: Control) -> void:
 	if _listing():  # one of the list: its rules are the page's, said in the note when they aren't the ones chosen
 		col.add_child(q._head("Check it"))
 	else:
-		col.add_child(q._head("Add from my book", null if slim else _years()))
+		col.add_child(q._head("From rulebooks", null if slim else _years()))  # (a longer one is cut on a phone)
 	if slim and not _listing():
 		v.add_child(K.HB(8, [K.expand(q._cap("RULES")), _years()]))
 	if not _many.is_empty():
@@ -111,7 +111,7 @@ func page(col: Control, v: Control, foot: Control) -> void:
 	var lost := BP.unknown_spells(d)
 	if lost.size():
 		v.add_child(_say("Not in the free rules, so not on the Spells tab: %s." % ", ".join(lost), t.text2, "book"))
-	v.add_child(q._dim("Check it against your book. It stays on this device, for every character you make here."))
+	v.add_child(q._dim("Check it against your rulebook. It stays on this device, for every character you make here."))
 	if _listing():
 		foot.add_child(K.HB(10, [K.expand(q._ghost("Leave it out", _to_list.bind(false))), K.expand(q._gold("Looks right", _looks_right))]))
 	elif not _many.is_empty():
@@ -144,7 +144,7 @@ func _ways_in(v: Control) -> void:
 				v.add_child(_unfinished(m))
 			var mine := _my_pages()
 			if mine.is_empty() and left.is_empty():
-				v.add_child(q._dim("Have the book? Paste a link to a page about it, or to a page that lists them all, and your wizard fills this in. Or type it in yourself."))
+				v.add_child(q._dim("Have the rulebook? Paste a link to a page about it, or to a page that lists them all, and your wizard fills this in. Or type it in yourself."))
 			if not has_wizard.call():
 				v.add_child(_no_wizard())
 			if mine.size():
@@ -182,7 +182,7 @@ func _page_row(e: Dictionary) -> Control:
 	var what := "%d on it" % items.size() if items.size() > 1 else str(items[0].name)
 	var x := K.P({"fill": Color(t.text2, 0.07), "radius": 12, "border": Color(t.text2, 0.2), "bw": 1.0}, K.HB(10, [
 		K.expand(K.VB(1, [q._l(title, 16, null, {"wrap": true}), q._dim(e.site + (" · %s rules" % e.year if e.year != "" else "")),
-			q._dim(what + ("" if n == 0 else (", %d in your book" % n if items.size() > 1 else ", in your book")))])),
+			q._dim(what + ("" if n == 0 else (", %d in your rulebooks" % n if items.size() > 1 else ", in your rulebooks")))])),
 		K.center_v(q._l("Open", 14, t.accent)), K.center_v(K.icon("chevron", t.accent, 12))]), [13, 9, 12, 10])
 	x.set_meta("say", "Open " + title)
 	K.on_hold(x, _page_off.bind(e, title))
@@ -196,7 +196,7 @@ func _open_page(e: Dictionary) -> void:
 	_several(e["items"], e.year if e.year != "" else str(d.year))
 
 func _page_off(e: Dictionary, title: String) -> void:
-	q._window("Take it off your pages?", [q._l("%s, %s. What you added from it stays in your book." % [title, e.site], 15, null, {"wrap": true}),
+	q._window("Take it off your pages?", [q._l("%s, %s. What you added from it stays in your rulebooks." % [title, e.site], 15, null, {"wrap": true}),
 		K.HB(10, [K.expand(q._ghost("Take it off", func():
 			Pages.drop(e.url)
 			q._close_win()
@@ -508,7 +508,7 @@ func _flip(x: Dictionary, m: Dictionary) -> void:
 
 func _have() -> Control:
 	var mine := Book.of(d.kind, d.year)
-	return K.VB(6, [q._cap("IN YOUR BOOK: TAP TO CHANGE"), q._flow(mine.map(func(e): return q._chip(str(e.name), false, func():
+	return K.VB(6, [q._cap("IN YOUR RULEBOOKS: TAP TO CHANGE"), q._flow(mine.map(func(e): return q._chip(str(e.name), false, func():
 		_edit(e, d.kind)
 		_again(), 13.5)), 7)])
 
@@ -520,10 +520,15 @@ func _take_out() -> void:
 			_start(d.kind, d.year)
 			_again())), K.expand(q._gold("Leave it", q._close_win))])])
 
-func _add() -> void:
+# sure: they said Yes to the question in _twice_win.
+func _add(sure := false) -> void:
 	var r := BP.build(d)
 	if not r.ok:
 		q._window("Not yet", [q._l(str(r.why).trim_suffix(".") + ".", 15, null, {"wrap": true}), q._gold("OK", q._close_win)])
+		return
+	var there := Book.find(d.kind, str(r.entry.year), str(r.entry.name), str(r.entry.get("class", "")))
+	if not sure and not there.is_empty() and not _is_open(there):
+		_twice_win([str(there.name)], _add.bind(true))
 		return
 	Book.keep(d.kind, r.entry, was)
 	# Its class changed: it moves there. (Another year's rules: a second one, the first stays.)
@@ -545,8 +550,22 @@ func _add() -> void:
 		return
 	# Made for the other year's rules than the character's: it went in the book and nothing else happened, with
 	# no word why (the review, 2026-12-23).
-	q._window("For the %s rules" % d.year, [q._l("%s is in your book, for characters who play by the %s rules. This one plays by the %s rules, so it isn't on them." % [r.entry.name, d.year, _for_year], 15, null, {"wrap": true}), q._gold("OK", q._close_win)])
+	q._window("For the %s rules" % d.year, [q._l("%s is in your rulebooks, for characters who play by the %s rules. This one plays by the %s rules, so it isn't on them." % [r.entry.name, d.year, _for_year], 15, null, {"wrap": true}), q._gold("OK", q._close_win)])
 	q._on_close = go
+
+# Is it the entry this page was opened with? Changing that one needs no question.
+func _is_open(e: Dictionary) -> bool:
+	return not _open.is_empty() and str(_open.name).to_lower() == str(e.name).to_lower() and str(_open.year) == str(e.get("year", "")) and str(_open.get("class", "")) == str(e.get("class", ""))
+
+# Another of that name is there: the new one took its place without a word (2026-12-23).
+func _twice_win(names: Array, yes: Callable) -> void:
+	var one := names.size() == 1
+	q._on_close = Callable()
+	q._window("Replace the one you have?" if one else "Replace the %d you have?" % names.size(), [
+		q._l("%s %s in your rulebooks already. The new %s, and characters that have the old %s keep it." % [_some(names), "is" if one else "are", "one takes its place" if one else "ones take their place", "one" if one else "ones"], 15, null, {"wrap": true}),
+		K.HB(10, [K.expand(q._ghost("Not now", q._close_win)), K.expand(q._gold("Replace it" if one else "Replace them", func():
+			q._close_win()
+			yes.call()))])])
 
 # ---------- reading a page ----------
 
@@ -633,7 +652,7 @@ func _several(found: Array, year: String) -> void:
 		_doing.merge({"year": year, "found": found}, true)
 		for x in found:
 			x["had"] = _had_word(x, year)
-		if found.size() == 1 and (found[0].had == "" or (found[0].had == "in your book" and not _doing.get("kept", false))):
+		if found.size() == 1 and (found[0].had == "" or (found[0].had == "in your rulebooks" and not _doing.get("kept", false))):
 			_take_these(found)
 		else:
 			_ticks_win(found)
@@ -657,10 +676,10 @@ func _had_word(x: Dictionary, year: String) -> String:
 	if BP.is_free({"kind": x.kind, "year": year, "class": x["class"]}, x.name) and not (x.kind == "species" and year == "2014" and x.link != ""):
 		return "in the app"
 	if not Book.find(x.kind, year, x.name, x["class"]).is_empty():
-		return "in your book"
+		return "in your rulebooks"
 	return SOME if x.link != "" and Book.of(x.kind, year).any(func(e): return str(e.get("url", "")) == x.link) else ""
 
-const SOME := "some in your book"  # a 2014 race's page has several of it: they're in it by their own names
+const SOME := "some in your rulebooks"  # a 2014 race's page has several of it: they're in it by their own names
 
 # Names in a line, the first ones when there are many.
 static func _some(names: Array, most := 8) -> String:
@@ -721,7 +740,7 @@ func _ticks_win(found: Array) -> void:
 				slots[i] = K.VB(0)
 				rows.add_child(slots[i])
 	draw.call(range(found.size()))
-	var about := "Your wizard reads what you tick, one at a time, and you can check each one as it's read. Nothing goes in your book until you say so."
+	var about := "Your wizard reads what you tick, one at a time, and you can check each one as it's read. Nothing goes in your rulebooks until you say so."
 	if year != d.year:
 		about = "They're for the %s rules. " % year + about
 	var again := []
@@ -742,7 +761,7 @@ func _group_head(cap: String, full: bool, fn: Callable) -> Control:
 func _tick_row(x: Dictionary, on: bool, fn: Callable) -> Control:
 	var box := K.P({"fill": t.accent if on else t.chip.fill, "radius": 6, "border": t.accent, "bw": 1.3}, K.glyph("check", t.bg.fill2, 15) if on else K.gap(15, 15), [4, 4, 4, 4])
 	var row := [K.center_v(box), K.expand(K.center_v(q._l(x.name, 16, t.accent if on else t.text, {"wrap": true})))]
-	var never: bool = not x.had in ["", "in your book", SOME]
+	var never: bool = not x.had in ["", "in your rulebooks", SOME]
 	var side: String = x.had if never else ", ".join([x["class"], x.had].filter(func(s): return s != ""))
 	if side != "":
 		row.append(K.center_v(q._l(side, 12.5, t.text2)))
@@ -958,7 +977,7 @@ func _many_end() -> void:
 func _clean_page(kind: String, year: String, added: Array, had := []) -> void:
 	_link = ""
 	_start(kind, year)
-	_note = " ".join([["In your book now", added], ["In the app already", had]].filter(func(x): return x[1].size()).map(func(x): return "%s: %s." % [x[0], _some(x[1])]))
+	_note = " ".join([["In your rulebooks now", added], ["In the app already", had]].filter(func(x): return x[1].size()).map(func(x): return "%s: %s." % [x[0], _some(x[1])]))
 	_again()
 
 func _drop_many() -> void:
@@ -1096,7 +1115,7 @@ func _list_row(x: Dictionary) -> Control:
 		"ready": said = ["read", t.success, true] if str(x.get("look", "")) == "" else ["needs a look", t.accent, true]
 		"failed": said = ["couldn't read", t.danger, true]
 		"had": said = ["in the app", t.text2, false]
-		"added": said = ["in your book", t.success, false]
+		"added": said = ["in your rulebooks", t.success, false]
 		_: said = [("not read" if stopped else "waiting") if on else "", t.text2, false]
 	var right := [K.center_v(q._l(said[0], 12.5, said[1]))] if said[0] != "" else []
 	if said[2]:
@@ -1156,7 +1175,7 @@ func _look(x: Dictionary) -> void:
 			_opened(Book.find(d.kind, d.year, d.name, str(d.get("class", ""))))
 			_note = str(x.get("look", ""))
 			if d.year != str(_many.year):
-				_note = ("It's written for the %s rules. Check that your book is too. " % d.year + _note).strip_edges()
+				_note = ("It's written for the %s rules. Check that your rulebook is too. " % d.year + _note).strip_edges()
 			_again()
 		"failed":
 			_failed_win(x)
@@ -1216,9 +1235,14 @@ func _read_rest() -> void:
 	_read_on()
 	_again()
 
-func _add_these() -> void:
+# Ones whose tick already said "in your rulebooks" were read again on purpose.
+func _add_these(sure := false) -> void:
 	var these := _addable()
 	if these.is_empty():
+		return
+	var twice := these.filter(func(x): return str(x.get("had", "")) != "in your rulebooks" and not Book.find(x.draft.kind, x.draft.year, str(x.draft.name).strip_edges(), str(x.draft.get("class", ""))).is_empty())
+	if twice.size() and not sure:
+		_twice_win(twice.map(func(x): return str(x.draft.name)), _add_these.bind(true))
 		return
 	for x in these:
 		var r := BP.build(x.draft)
@@ -1255,12 +1279,12 @@ func _unadded_win() -> void:
 	q._on_close = Callable()
 	if n == 0:  # only ones that need a look
 		q._window("Leave out the %s that %s a look?" % [one.call(m, "one", str(m)), one.call(m, "needs", "need")], [
-			q._l("Your wizard read %s, but %s something from you before %s can go in your book." % [one.call(m, "it", "them"), one.call(m, "it needs", "each needs"), one.call(m, "it", "they")], 15, null, {"wrap": true}),
+			q._l("Your wizard read %s, but %s something from you before %s can go in your rulebooks." % [one.call(m, "it", "them"), one.call(m, "it needs", "each needs"), one.call(m, "it", "they")], 15, null, {"wrap": true}),
 			K.HB(10, [K.expand(q._ghost(one.call(m, "Leave it out", "Leave them out"), out)), K.expand(q._gold(one.call(m, "Check it", "Check them"), func():
 				q._close_win()
 				_look(_to_check()[0])))])])
 		return
-	var said := "%s read and ready. Left out, %s not in your book." % [one.call(n, "It's", "They're"), one.call(n, "it's", "they're")]
+	var said := "%s read and ready. Left out, %s not in your rulebooks." % [one.call(n, "It's", "They're"), one.call(n, "it's", "they're")]
 	if m:
 		said += " %s first: close this to check %s." % [one.call(m, "One more needs a look", "%d more need a look" % m), one.call(m, "it", "them")]
 	q._window("Add the %s you ticked?" % one.call(n, "one", str(n)), [q._l(said, 15, null, {"wrap": true}),
@@ -1300,7 +1324,7 @@ func _unfinished(m: Dictionary) -> Control:
 	var title: String = m.title if m.title != "" else FillIn.site_of(m.url)
 	var said := []
 	if read:
-		said.append("%d read, not in your book yet" % read)
+		said.append("%d read, not in your rulebooks yet" % read)
 	if left:
 		said.append("%d still to read" % left)
 	var x := K.P(q._lit().merged({"radius": 12, "fill": Color(t.accent, 0.08), "bw": 1.0}, true), K.HB(10, [
@@ -1326,7 +1350,7 @@ func _list_back(url: String) -> void:
 	_again()
 
 func _forget_win(title: String, url: String) -> void:
-	q._window("Forget this list?", [q._l("%s. What's read and not added is gone; what you added stays in your book." % title, 15, null, {"wrap": true}),
+	q._window("Forget this list?", [q._l("%s. What's read and not added is gone; what you added stays in your rulebooks." % title, 15, null, {"wrap": true}),
 		K.HB(10, [K.expand(q._ghost("Forget it", func():
 			Pages.drop_list(url)
 			q._close_win()
@@ -1358,11 +1382,13 @@ func _got(x: Dictionary) -> void:
 	_doing = {}
 	_note = ""
 	if x.year != d.year:
-		_note = "It's written for the %s rules. Check that your book is too." % x.year
+		_note = "It's written for the %s rules. Check that your rulebook is too." % x.year
 	d = x
 	_opened(Book.find(d.kind, d.year, d.name, str(d.get("class", ""))))
 	if d.traits.any(func(y): return str(y.text) == ""):
 		_note += (" " if _note != "" else "") + "One has no words: your wizard's were the page's own. Tap it to write yours."
+	if was != "":
+		_note += (" " if _note != "" else "") + "One by this name is in your rulebooks already: keep this one, and it takes its place."
 	q._on_close = Callable()
 	q._drop_win()
 	_again()

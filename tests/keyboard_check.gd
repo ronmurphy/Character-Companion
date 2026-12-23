@@ -47,7 +47,7 @@ func _run() -> void:
 	ok("the first question: the whole screen", mq._pad.size.y < 1.0, mq._pad.size.y)
 	mq.add_from_book("species", "2014")
 	await _wait()
-	ok("Add from my book: the whole screen", mq._pad.size.y < 1.0 and _bottom(mq._sc) < 120, [mq._pad.size.y, _bottom(mq._sc)])
+	ok("Add from rulebooks: the whole screen", mq._pad.size.y < 1.0 and _bottom(mq._sc) < 120, [mq._pad.size.y, _bottom(mq._sc)])
 	var le: LineEdit = mq.find_child("BookLink", true, false)
 	le.grab_focus()
 	await _wait()

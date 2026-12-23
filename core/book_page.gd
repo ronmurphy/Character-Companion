@@ -31,7 +31,7 @@ const Web := preload("res://core/web.gd")
 
 const BUDGET := 36000
 const WHAT := {"species": "species", "backgrounds": "background", "subclasses": "subclass", "feats": "feat"}
-const NO_WORDS := "See your book."
+const NO_WORDS := "See your rulebook."
 
 static func what(kind: String, year: String) -> String:  # 2014 calls it a race
 	return "race" if kind == "species" and year != "2024" else str(WHAT[kind])
@@ -247,7 +247,7 @@ static func reword(d: Dictionary, which: Array, page: String) -> String:
 	return "These texts are too close to the page they came from. Write each again in your own words: other sentences, another order, the same rules and every number the same, under 500 characters. No %d words in a row may be the page's; \"too_close\" has the runs that are now, so say those another way. Answer with one JSON object and nothing else: {name: new text, …}.\n\n%s" % [
 		FillIn.COPY_RUN, JSON.stringify(which.reduce(func(o, i): return o.merged({d.traits[i].name: {"text": d.traits[i].text, "too_close": FillIn.shared(str(d.traits[i].text), page)}}), {}), " ")]
 
-# last: what's still the page's then goes: the player writes it, or it says "See your book."
+# last: what's still the page's then goes: the player writes it, or it says "See your rulebook."
 static func reworded(d: Dictionary, which: Array, said: String, page: String, last := true) -> void:
 	var now := Page.json_in(said)
 	for i in which:
@@ -404,7 +404,7 @@ static func build(d: Dictionary) -> Dictionary:
 	var from: String = d.site if str(d.site) != "" else FillIn.site_of(d.url)
 	if from == "":
 		from = FillIn.YOURS
-	var e := {"name": name, "year": d.year, "book": true, "site": from, "url": d.url, "line": "From %s." % from, "said": d.duplicate(true)}
+	var e := {"name": name, "year": d.year, "book": true, "site": from, "url": d.url, "line": "From %s." % FillIn.said_site(from), "said": d.duplicate(true)}
 	var bad := ""
 	var parts := []
 	for x in d.traits:

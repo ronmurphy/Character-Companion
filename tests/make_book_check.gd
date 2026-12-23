@@ -1,4 +1,4 @@
-# Add from my book (ui/my_book.gd), pressed through the window as a player would, at a phone's size, a small
+# Add from rulebooks (ui/my_book.gd), pressed through the window as a player would, at a phone's size, a small
 # one's and a tablet's: a race read from a page (which one, the page's own words asked for again), changed by
 # taps, and played; a background, a subclass and a feat typed in; the ones a build names; the feat a book's race
 # gives; what's in the book changed and taken out; the level-up window's way in; the pages they gave. All made up.
@@ -52,7 +52,7 @@ func _run() -> void:
 
 		# --- a race, from a page ---
 		await tap("Quick character")
-		await tap("+ From my book")
+		await tap("+ From rulebooks")
 		var p = mq.book
 		ok(at + ": the page is open", mq.page == "book" and p.d.kind == "species" and p.d.year == "2014", mq.page)
 		pages = {URL: {"ok": true, "html": "", "markdown": MOOR, "title": "Skyfolk"}}
@@ -109,7 +109,7 @@ func _run() -> void:
 
 		# --- a background, typed in ---
 		await tap("BACKGROUND")
-		await tap("+ From my book")
+		await tap("+ From rulebooks")
 		ok(at + ": straight to a background", p.d.kind == "backgrounds")
 		await tap("Add it")
 		ok(at + ": nothing in it: says what's missing", texts(mq).contains("Give it a name."))
@@ -138,7 +138,7 @@ func _run() -> void:
 		_reader(mq.plan)
 		mq.plan._got({"name": "Lamps", "url": "https://example.com/b", "year": "2014", "species": "Hill Skyfolk", "subs": {"Paladin": "Oath of the Lantern"}, "levels": ["Paladin", "Paladin", "Paladin", {"class": "Paladin", "feat": "Long Reach"}]})
 		await _wait()
-		await tap("Add from my book")
+		await tap("Add from rulebooks")
 		ok(at + ": which first?", texts(mq).contains("Which one first?") and _find("Hill Skyfolk", mq) != null and _find("Long Reach", mq) != null, texts(mq).right(200))
 		await tap("Oath of the Lantern")
 		ok(at + ": its name and class are there", p.d.kind == "subclasses" and p.d.name == "Oath of the Lantern" and p.d["class"] == "Paladin", p.d)
@@ -155,7 +155,7 @@ func _run() -> void:
 		_fits_width(at + ", a subclass")
 		await tap("Add it")
 		ok(at + ": back at the plan, which knows it now", mq.page == "plan" and texts(mq).contains("Lantern Bearer") == false and Build.missing(mq.plan.b).size() == 2, [mq.page, Build.missing(mq.plan.b)])
-		await tap("Add from my book")
+		await tap("Add from rulebooks")
 		await tap("Long Reach")
 		await tap("STR")
 		await tap("+ Its words")
@@ -163,11 +163,11 @@ func _run() -> void:
 		await tap("+5 speed")
 		await tap("Done")
 		await tap("Add it")
-		await tap("Add from my book")  # one left: straight there
+		await tap("Add from rulebooks")  # one left: straight there
 		ok(at + ": the race it names", p.d.kind == "species" and p.d.name == "Hill Skyfolk", p.d)
 		await tap("+1 to two")
 		await tap("Add it")
-		ok(at + ": nothing missing now", Build.missing(mq.plan.b).is_empty() and mq.plan.b.species == "Hill Skyfolk" and _find("Add from my book", mq) == null, mq.plan.b)
+		ok(at + ": nothing missing now", Build.missing(mq.plan.b).is_empty() and mq.plan.b.species == "Hill Skyfolk" and _find("Add from rulebooks", mq) == null, mq.plan.b)
 		for i in 3:
 			await tap("+ Paladin %d" % (5 + i))
 		ok(at + ": level 7 brings its feature", texts(mq).contains("Warm Glow"), texts(mq).left(600))
@@ -182,13 +182,13 @@ func _run() -> void:
 		mq.page = "how"
 		mq.show_page()
 		await _wait()
-		await tap("Add from my book")
+		await tap("Add from rulebooks")
 		await tap("Moor Skyfolk")
 		ok(at + ": opened as it was", p.was == "Moor Skyfolk" and p.d.up == {"dex": 2} and p.d.traits.size() == 2 and texts(mq).contains("READ FROM"), p.d)
 		type("BookName", "Moorfolk")
 		await tap("Keep it")
 		ok(at + ": renamed", Book.of("species", "2014").map(func(e): return e.name) == ["Moorfolk", "Hill Skyfolk"], Book.of("species", "2014").map(func(e): return e.name))
-		ok(at + ": still on the page, which says so", mq.page == "book" and texts(mq).contains("In your book now: Moorfolk."), mq.page)
+		ok(at + ": still on the page, which says so", mq.page == "book" and texts(mq).contains("In your rulebooks now: Moorfolk."), mq.page)
 		await tap("Moorfolk")
 		await tap("Take it out")
 		await tap("Take it out")
@@ -199,6 +199,7 @@ func _run() -> void:
 		mq.queue_free()
 		await _wait()
 
+	await _title_whole()
 	await _changed_while_open()
 	await _several_at_once()
 	await _a_list()
@@ -223,7 +224,7 @@ func _run() -> void:
 	w._fill_level()
 	await _wait()
 	mq = root.find_child("LevelUpWindow", true, false)
-	await tap("Add what it does from my book")
+	await tap("Add what it does from a rulebook")
 	mq = root.find_child("MakeQuick", true, false)
 	ok("the level-up window opens the page, with the feat's name", mq != null and mq.book.d.name == "Long Reach" and mq.book.d.kind == "feats")
 	await tap("+ Its words")
@@ -239,6 +240,27 @@ func _run() -> void:
 # An entry whose class or year was changed on its page (the review, 2026-12-23): "Take it out" then took the
 # whole book out, "Keep it" left a copy with the old class, and one made for the other year's rules was added
 # with nothing to see and no word why.
+# The page's title beside the years, on phones a little narrower and wider than where they get a row of
+# their own: "Add from rulebo…" was cut (a picture, 2026-12-23).
+func _title_whole() -> void:
+	_empty()
+	for w in [360, 392, 400, 412, 430]:
+		root.size = Vector2i(ceili(w * K.S), ceili(860 * K.S))
+		await _wait()
+		mq = Make.new().setup(Themes.get_theme("obsidian"), "2014")
+		mq.page = "how"
+		mq.asks_how = true
+		root.add_child(mq)
+		await _wait()
+		mq.add_from_book("species", "2014")
+		mq.show_page()
+		await _wait()
+		var l = mq.find_children("*", "Label", true, false).filter(func(x): return x.text.ends_with("rom rulebooks") and x.is_visible_in_tree()).front()
+		var need: float = l.label_settings.font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.label_settings.font_size).x if l != null else 0.0
+		ok("%d units wide: the title isn't cut" % w, l != null and need <= l.size.x + 1, [l.text if l != null else "", need, l.size.x if l != null else 0.0])
+		mq.queue_free()
+		await _wait()
+
 func _changed_while_open() -> void:
 	_empty()
 	root.size = Vector2i(412, 915)
@@ -259,7 +281,7 @@ func _changed_while_open() -> void:
 		mq.asks_how = true
 		root.add_child(mq)
 		await _wait()
-		await tap("Add from my book")
+		await tap("Add from rulebooks")
 		if kind != "":
 			await tap(kind)
 		await tap(n)
@@ -302,7 +324,7 @@ func _changed_while_open() -> void:
 	await tap(had)
 	ok("another background than the class's usual one", mq.hero.identity.background == had, [mq.hero.identity.background, had])
 	await tap("BACKGROUND")
-	await tap("+ From my book")
+	await tap("+ From rulebooks")
 	await tap("2024")
 	type("BookName", "Kettle Mender")
 	await tap("Survival")
@@ -324,7 +346,7 @@ func _changed_while_open() -> void:
 	root.add_child(mq)
 	await _wait()
 	await tap("Quick character")
-	await tap("+ From my book")
+	await tap("+ From rulebooks")
 	await tap("2024")
 	type("BookName", "Fen Skyfolk")
 	await tap("+ A trait")
@@ -333,6 +355,46 @@ func _changed_while_open() -> void:
 	await tap("Done")
 	await tap("Add it")
 	ok("a 2024 race on the first page: the character is a 2024 one now", mq.page == "pick" and mq.c.year == "2024" and mq.c.species == "Fen Skyfolk" and not texts(mq).contains("For the 2024 rules"), [mq.page, mq.c.year, mq.c.species, texts(mq).right(300)])
+	mq.queue_free()
+	await _wait()
+	# Another of the same name, typed in: it took the first one's place without a word (2026-12-23).
+	mq = Make.new().setup(Themes.get_theme("obsidian"), "2024")
+	mq.page = "how"
+	mq.asks_how = true
+	root.add_child(mq)
+	await _wait()
+	await tap("Add from rulebooks")
+	await tap("Species")
+	type("BookName", "fen skyfolk")
+	await tap("+ A trait")
+	type("TraitName", "Fish Talk")
+	words("Small fish understand you.")
+	await tap("Done")
+	var now := func() -> Array: return Book.of("species", "2024").map(func(e): return str(e.name))
+	var trait_ := func() -> String: return str(Book.of("species", "2024")[0].said.traits[0].name)
+	await tap("Add it")
+	ok("the same name again: asks before it replaces", texts(mq).contains("Replace the one you have?") and trait_.call() == "Bird Talk", texts(mq).right(300))
+	await tap("Not now")
+	ok("…not now: theirs is as it was, and what they typed is still there", mq.book.d.name == "fen skyfolk" and mq.book.d.traits.size() == 1 and trait_.call() == "Bird Talk", mq.book.d)
+	await tap("Add it")
+	await tap("Replace it")
+	ok("…yes: one of that name, the new one", now.call() == ["fen skyfolk"] and trait_.call() == "Fish Talk" and texts(mq).contains("In your rulebooks now: fen skyfolk."), now.call())
+	await tap("fen skyfolk")
+	await tap("Keep it")
+	ok("…changing that one itself asks nothing", not texts(mq).contains("Replace the one") and texts(mq).contains("In your rulebooks now: fen skyfolk."), texts(mq).right(300))
+	# Its name changed to another one's.
+	type("BookName", "Marsh Folk")
+	await tap("+ A trait")
+	type("TraitName", "Mud Talk")
+	words("Mud understands you.")
+	await tap("Done")
+	await tap("Add it")
+	await tap("Marsh Folk")
+	type("BookName", "Fen Skyfolk")
+	await tap("Keep it")
+	ok("…renamed to one that's there: asks", texts(mq).contains("Replace the one you have?") and now.call().size() == 2, now.call())
+	await tap("Replace it")
+	ok("…yes: one left", now.call() == ["Fen Skyfolk"] and trait_.call() == "Mud Talk", now.call())
 	mq.queue_free()
 	await _wait()
 	_empty()
@@ -355,7 +417,7 @@ func _several_at_once() -> void:
 		mq.asks_how = true
 		root.add_child(mq)
 		await _wait()
-		await tap("Add from my book")
+		await tap("Add from rulebooks")
 		var p = mq.book
 		pages = {URL: {"ok": true, "html": "", "markdown": MOOR, "title": "Skyfolk"}}
 		_reader(p)
@@ -411,14 +473,14 @@ func _several_at_once() -> void:
 		await tap("Leave it out")
 		ok(at + ": left out, as they changed it", _find("Tick Moor Folk", mq) != null and _find("Add these 2", mq) != null)
 		await tap("Add these 2")
-		ok(at + ": two in the book, the one left out not, and it says so", Book.of("species", "2014").is_empty() and Book.of("feats", "2014").size() == 1 and Book.of("subclasses", "2014").size() == 1 and texts(mq).contains("In your book now: Oath of the Lantern, Long Reach."), texts(mq).left(400))
+		ok(at + ": two in the book, the one left out not, and it says so", Book.of("species", "2014").is_empty() and Book.of("feats", "2014").size() == 1 and Book.of("subclasses", "2014").size() == 1 and texts(mq).contains("In your rulebooks now: Oath of the Lantern, Long Reach."), texts(mq).left(400))
 		ok(at + ": a clean page after", mq.page == "book" and p._many.is_empty() and p.d.name == "" and mq.find_child("BookLink", true, false).text == "")
 		# Added while the rest is read, then stopped: what went in stays, the rest isn't asked for.
 		type("BookLink", URL)
 		answers = [JSON.stringify(FOUND)]
 		await tap("Read it")
 		await _wait(6)
-		ok(at + ": the ticks know what's in the book", texts(mq).contains("in your book"))
+		ok(at + ": the ticks know what's in the book", texts(mq).contains("in your rulebooks"))
 		await tap("Moor Skyfolk")
 		await tap("Keen Nose")
 		var slow := []
@@ -432,15 +494,24 @@ func _several_at_once() -> void:
 		slow[0][1].call({"ok": true, "why": "", "text": JSON.stringify(moor)})
 		await _wait(4)
 		ok(at + ": what's read can go in while the next is read", slow.size() == 2 and texts(mq).contains("1 of 2 read. You can add what's ready now.") and _row_says("Keen Nose") == "Keen Nose\nbeing read…", texts(mq).left(300))
+		# One of that name came in meanwhile: asked first, and No leaves both as they are (2026-12-23).
+		Book.keep("species", {"name": "Moor Skyfolk", "year": "2014", "line": "The old one"})
 		await tap("Add this one")
-		ok(at + ": in the book at once, and the list goes on", Book.of("species", "2014").size() == 1 and _row_says("Moor Skyfolk") == "Moor Skyfolk\nin your book" and _find("Stop", mq) != null, _row_says("Moor Skyfolk"))
+		ok(at + ": one of that name is there: asks first", texts(mq).contains("Replace the one you have?") and texts(mq).contains("Moor Skyfolk is in your rulebooks already."), texts(mq).right(300))
+		_fits_width(at + ", replace it?")
+		await tap("Not now")
+		ok(at + ": not now: the old one is as it was", Book.find("species", "2014", "Moor Skyfolk").line == "The old one" and _row_says("Moor Skyfolk") == "Moor Skyfolk\nread", _row_says("Moor Skyfolk"))
+		await tap("Add this one")
+		await tap("Replace it")
+		ok(at + ": replaced", Book.find("species", "2014", "Moor Skyfolk").line != "The old one")
+		ok(at + ": in the book at once, and the list goes on", Book.of("species", "2014").size() == 1 and _row_says("Moor Skyfolk") == "Moor Skyfolk\nin your rulebooks" and _find("Stop", mq) != null, _row_says("Moor Skyfolk"))
 		await tap("Stop")
 		ok(at + ": stopped: says so, and the rest can still be read", texts(mq).contains("Stopped at 1 of 2.") and _find("Read the rest", mq) != null and _row_says("Keen Nose") == "Keen Nose\nnot read", texts(mq).left(300))
 		slow[1][1].call({"ok": true, "why": "", "text": JSON.stringify(reach)})
 		await _wait(4)
 		ok(at + ": a late answer changes nothing", _row_says("Keen Nose") == "Keen Nose\nnot read" and Book.of("feats", "2014").size() == 1, _row_says("Keen Nose"))
 		await tap("Done")
-		ok(at + ": done: it says what went in", not is_instance_valid(mq._win) and p._many.is_empty() and p.d.name == "" and texts(mq).contains("In your book now: Moor Skyfolk."), texts(mq).left(300))
+		ok(at + ": done: it says what went in", not is_instance_valid(mq._win) and p._many.is_empty() and p.d.name == "" and texts(mq).contains("In your rulebooks now: Moor Skyfolk."), texts(mq).left(300))
 		# One thing on it, and not what's lit: read as what it is.
 		_reader(p)
 		await tap("Background")
@@ -449,6 +520,7 @@ func _several_at_once() -> void:
 		await tap("Read it")
 		await _wait(10)
 		ok(at + ": a page with one feat, Background lit: the feat, no list", p.d.kind == "feats" and p.d.name == "Long Reach" and not texts(mq).contains("OF 1"), p.d)
+		ok(at + ": …one they have: it says that keeping it replaces theirs", not Book.find("feats", "2014", "Long Reach").is_empty() and texts(mq).contains("One by this name is in your rulebooks already"), p._note)
 		mq.back()
 		await _wait()
 		ok(at + ": Back leaves", mq.page == "how" and p._many.is_empty(), mq.page)
@@ -477,7 +549,7 @@ func _a_list() -> void:
 		mq.asks_how = true
 		root.add_child(mq)
 		await _wait()
-		await tap("Add from my book")
+		await tap("Add from rulebooks")
 		var p = mq.book
 		_reader(p)
 		type("BookLink", LIST)
@@ -518,18 +590,18 @@ func _a_list() -> void:
 		ok(at + ": unticked", _find("Add these 3", mq) != null and _find("Tick Dusk Elf", mq) != null)
 		mq.back()
 		await _wait()
-		ok(at + ": Back: kept for later, on the first page", mq.page == "book" and p._many.is_empty() and texts(mq).contains("NOT FINISHED") and texts(mq).contains("3 read, not in your book yet") and not texts(mq).contains("still to read"), texts(mq).left(500))
+		ok(at + ": Back: kept for later, on the first page", mq.page == "book" and p._many.is_empty() and texts(mq).contains("NOT FINISHED") and texts(mq).contains("3 read, not in your rulebooks yet") and not texts(mq).contains("still to read"), texts(mq).left(500))
 		_fits_width(at + ", kept")
 		await tap("Not finished: Folk")
 		ok(at + ": as it was", texts(mq).contains("From this page") and _row_says("Skyfolk") == "Skyfolk\nread" and _find("Tick Dusk Elf", mq) != null and _find("Tick Tide Folk", mq) != null and _find("Add these 3", mq) != null and texts(mq).contains("All read but one"), texts(mq).left(400))
 		await tap("Add these 3")
-		ok(at + ": the end: what's in the book, and what the app had", p._many.is_empty() and Book.of("species", "2014").map(func(e): return e.name) == ["Skyfolk", "Moth Elf", "Reed Folk"] and texts(mq).contains("In your book now: Skyfolk, Moth Elf, Reed Folk. In the app already: High Elf."), texts(mq).left(500))
+		ok(at + ": the end: what's in the book, and what the app had", p._many.is_empty() and Book.of("species", "2014").map(func(e): return e.name) == ["Skyfolk", "Moth Elf", "Reed Folk"] and texts(mq).contains("In your rulebooks now: Skyfolk, Moth Elf, Reed Folk. In the app already: High Elf."), texts(mq).left(500))
 		ok(at + ": nothing kept for later after", Pages.the_list().is_empty() and not texts(mq).contains("NOT FINISHED"))
 		# For this character's race, from the same list: one, by its link.
 		mq.back()
 		await _wait()
 		await tap("Quick character")
-		await tap("+ From my book")
+		await tap("+ From rulebooks")
 		_reader(p)
 		type("BookLink", LIST)
 		answers = [JSON.stringify(said), kin.call("Reed Folk")]
@@ -586,7 +658,7 @@ func _your_pages() -> void:
 		mq.asks_how = true
 		root.add_child(mq)
 		await _wait()
-		await tap("Add from my book")
+		await tap("Add from rulebooks")
 		var p = mq.book
 		_reader(p)
 		ok(at + ": none until one is given, and no site is named", not texts(mq).contains("YOUR PAGES") and texts(mq).contains("Paste a link"))
@@ -604,7 +676,7 @@ func _your_pages() -> void:
 		await tap("Add it")
 		var on := texts(mq)
 		ok(at + ": all three, the last one first, by their titles without the site's name", Pages.all().map(func(e): return e.title) == ["Reed Folk", "Feats", "Folk"] and on.contains("YOUR PAGES") and on.contains("example.com · 2014 rules") and not on.contains("The Site"), Pages.all().map(func(e): return e.title))
-		ok(at + ": what's on each, and what's in the book", on.contains("3 on it") and on.contains("2 on it") and on.contains("Reed Folk, in your book"), on.right(400))
+		ok(at + ": what's on each, and what's in the book", on.contains("3 on it") and on.contains("2 on it") and on.contains("Reed Folk, in your rulebooks"), on.right(400))
 		ok(at + ": only names and links are kept, none of the page's words", not FileAccess.get_file_as_string(Pages.FILE).contains("hum"))
 		_fits_width(at)
 		# Opened with no wizard: the list is there all the same; reading some of it needs one.
@@ -634,10 +706,10 @@ func _your_pages() -> void:
 		await tap("Untick Tide Folk")
 		await tap("Add these 2")
 		on = texts(mq)
-		ok(at + ": counted: one by its name, one by its page", Book.of("species", "2014").size() == 3 and on.contains("3 on it, 2 in your book"), on.right(300))
+		ok(at + ": counted: one by its name, one by its page", Book.of("species", "2014").size() == 3 and on.contains("3 on it, 2 in your rulebooks"), on.right(300))
 		ok(at + ": the last one used is first, and the pages it led to aren't theirs", Pages.all().map(func(e): return e.title) == ["Folk", "Reed Folk", "Feats"], Pages.all().map(func(e): return e.title))
 		await tap("Open Folk")
-		ok(at + ": the list says so too", texts(mq).contains("in your book") and texts(mq).contains("some in your book") and texts(mq).contains("Tick what you want"))
+		ok(at + ": the list says so too", texts(mq).contains("in your rulebooks") and texts(mq).contains("some in your rulebooks") and texts(mq).contains("Tick what you want"))
 		await tap("Moth Folk")
 		ok(at + ": …and that one can be read again, for its others", texts(mq).contains("Read it"))
 		# The page has more on it by now.
@@ -684,7 +756,7 @@ func _your_pages() -> void:
 		mq.back()
 		await _wait()
 		await tap("Quick character")
-		await tap("+ From my book")
+		await tap("+ From rulebooks")
 		_reader(p)
 		ok(at + ": for a race: only pages with one", _find("Open Folk", mq) != null and _find("Open Feats 3", mq) == null)
 		await tap("Open Folk")
@@ -728,7 +800,7 @@ func _for_later() -> void:
 		mq.asks_how = true
 		root.add_child(mq)
 		await _wait()
-		await tap("Add from my book")
+		await tap("Add from rulebooks")
 		var p = mq.book
 		pages = {URL: {"ok": true, "html": "", "markdown": MOOR, "title": "Skyfolk"}}
 		_reader(p)
@@ -762,7 +834,7 @@ func _for_later() -> void:
 		await _wait()
 		await tap("Done")
 		await tap("Leave it out")
-		ok(at + ": left out: the end, saying what went in", p._many.is_empty() and Book.of("feats", "2014").size() == 1 and texts(mq).contains("In your book now: Moor Skyfolk, Oath of the Lantern, Keen Nose.") and Pages.the_list().is_empty(), texts(mq).left(300))
+		ok(at + ": left out: the end, saying what went in", p._many.is_empty() and Book.of("feats", "2014").size() == 1 and texts(mq).contains("In your rulebooks now: Moor Skyfolk, Oath of the Lantern, Keen Nose.") and Pages.the_list().is_empty(), texts(mq).left(300))
 		# The app closes while one is read: what's read is there the next time.
 		Book.take_out("species", Book.of("species", "2014")[0])
 		Book.take_out("feats", Book.of("feats", "2014")[0])
@@ -791,7 +863,7 @@ func _for_later() -> void:
 		mq.asks_how = true
 		root.add_child(mq)
 		await _wait()
-		await tap("Add from my book")
+		await tap("Add from rulebooks")
 		p = mq.book
 		asked.clear()
 		var went := []
@@ -800,7 +872,7 @@ func _for_later() -> void:
 			went.append(url)
 			Asking.start(q, done, pages.get(url, {"ok": false, "why": "There's no page at that link (404)."}))
 		var on := texts(mq)
-		ok(at + ": the next time, on the first page", on.contains("NOT FINISHED") and on.contains("1 read, not in your book yet · 2 still to read") and _find("Not finished: Skyfolk", mq) != null, on.left(500))
+		ok(at + ": the next time, on the first page", on.contains("NOT FINISHED") and on.contains("1 read, not in your rulebooks yet · 2 still to read") and _find("Not finished: Skyfolk", mq) != null, on.left(500))
 		_fits_width(at + ", the card")
 		await tap("Not finished: Skyfolk")
 		on = texts(mq)
@@ -840,7 +912,7 @@ func _for_later() -> void:
 	mq.asks_how = true
 	root.add_child(mq)
 	await _wait()
-	await tap("Add from my book")
+	await tap("Add from rulebooks")
 	ok("both on the first page", _find("Not finished: First page", mq) != null and _find("Not finished: Second page", mq) != null, texts(mq).left(400))
 	await tap("Not finished: Second page")
 	ok("a tap opens that one", str(mq.book._many.get("title", "")) == "Second page", mq.book._many.get("title"))

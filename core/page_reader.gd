@@ -1,5 +1,5 @@
 # Reads a web page for a window: fetches it, and asks the wizard about it, with no character open (the
-# creator's Follow a build and Add from my book). The wizard gets no tools and no sheet here, only the
+# creator's Follow a build and Add from rulebooks). The wizard gets no tools and no sheet here, only the
 # brief and the page: its answer goes to the window, never into a chat.
 #
 #   fetch(parent, url, done)               done({ok, why, url, title, markdown})

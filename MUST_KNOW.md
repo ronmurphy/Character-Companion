@@ -394,7 +394,7 @@ later damage asks for, whatever the sheet's copy says: `engine.gd` puts it on). 
   writes the character, its portrait and the DM's maps list to `Documents/CharacterCompanion/
   Characters`, which an uninstall leaves behind. An empty list after a fresh install offers them
   back (Bring them back or Start fresh); an older copy is moved to `Earlier`, never written over.
-  What an earlier book there has and this one lacks, Settings offers ("From your book before",
+  What an earlier book there has and this one lacks, Settings offers ("From your rulebooks before",
   `earlier_book`).
   Android 11 and later need "All files access" on to see them.
 
@@ -1004,7 +1004,7 @@ a class, a species and a name on one page, then who you got, with every line to 
 - A made character's bonuses are `modifiers` the maker writes. A class feature that adds a number or a
   use goes in `class_mods` or `class_uses` there, and a level-up brings it (`LevelUp.apply` calls `grow`).
 - **Next:** builds (the first question, Tabletop Builds or a pasted link, a plan the level-up follows:
-  `mockups/shots/app/creator-build-flow.jpg`) and "Add from my book". The second class at a
+  `mockups/shots/app/creator-build-flow.jpg`) and "Add from rulebooks". The second class at a
   level-up is in (`core/multiclass.gd`); still needed: pickers for a level's choices, and what a book's
   feat does. The to-do list has the owner's words.
 - **Not there yet:** the class faces are tokens standing in. "Try the sample" is still the old one.

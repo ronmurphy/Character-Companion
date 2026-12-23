@@ -398,7 +398,7 @@ static func check(b: Dictionary, cache := [], who := {}) -> Dictionary:
 	lines += _clashes(b)
 	var bk := from_book(b)
 	if bk.size():
-		var words := "Not in the free rules: %s. The app keeps the names; what they do is in your book."
+		var words := "Not in the free rules: %s. The app keeps the names; what they do is in your rulebook."
 		var l := {"kind": "book", "text": words % ", ".join(bk)}
 		if bk.size() > 7:
 			l["all"] = l.text

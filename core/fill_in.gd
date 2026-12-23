@@ -16,7 +16,10 @@ extends RefCounted
 const U := preload("res://core/util.gd")
 
 const TEXT_MAX := 700
-const YOURS := "your book"  # the site of what the player typed in themselves
+const YOURS := "your book"  # the site of what the player typed in themselves: kept in their files, so it stays
+# …and as it's said on the screen (the user, 2026-12-23: "your book" read as the Wizard's spellbook).
+static func said_site(site: String) -> String:
+	return "your rulebook" if site == YOURS else site
 # This many words in a row, the same as on the page: copied, not own words. 8 (was 10, 2026-12-13:
 # lightly reworded copies got through); own words share 5 or 6 at most ("damage rolls against one target").
 const COPY_RUN := 8

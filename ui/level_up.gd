@@ -649,7 +649,7 @@ func _asi_part(p: Dictionary) -> void:
 		var le := LineEdit.new()
 		le.name = "FeatName"
 		le.text = str(st.other)
-		le.placeholder_text = "Its name, from your book"
+		le.placeholder_text = "Its name, from your rulebook"
 		K.field(le, t, 15, 8)
 		le.text_changed.connect(func(x: String):
 			st.other = x
@@ -744,7 +744,7 @@ func _feature_card(f: Dictionary, src: String) -> Control:
 		first = first.substr(0, 140) + "…"
 	var box := K.VB(2, [K.HB(6, [K.expand(K.L(str(f.name), t.fb, 15, t.text)), K.center_v(K.icon("chevron", t.accent, 12))]), _small(first)])
 	var card := K.P({"fill": t.card.fill, "radius": 10}, box, [12, 8, 12, 8])
-	K.on_tap(card, func(): s._info_sheet(str(f.name), t.accent, txt + "\n\n(%s, %s)" % [src, "from " + str(f.part.fill.site) if f.get("part") is Dictionary else "the free rules"], [["OK", t.text, func(): pass]]))
+	K.on_tap(card, func(): s._info_sheet(str(f.name), t.accent, txt + "\n\n(%s, %s)" % [src, "from " + FillIn.said_site(str(f.part.fill.site)) if f.get("part") is Dictionary else "the free rules"], [["OK", t.text, func(): pass]]))
 	return card
 
 # The level a subclass is chosen at: the free rules' one (its features shown), or another by name.
@@ -770,24 +770,24 @@ func _sub_part(p: Dictionary) -> void:
 		var le := LineEdit.new()
 		le.name = "SubName"
 		le.text = str(st.sub_text)
-		le.placeholder_text = "Its name, from your book"
+		le.placeholder_text = "Its name, from your rulebook"
 		K.field(le, t, 15, 8)
 		le.text_changed.connect(func(x: String): st.sub_text = x)
 		v.add_child(le)
 		v.add_child(_from_book("subclasses", {"name": str(st.sub_text), "class": LevelUp._srd_name(ch, str(p["class"]))}, func(e: Dictionary): st.sub = str(e.name)))
-		v.add_child(_small("Or keep only its name: what it brings is in your book%s." % ("" if ch.get("made") is Dictionary else " or on D&D Beyond")))
+		v.add_child(_small("Or keep only its name: what it brings is in your rulebook%s." % ("" if ch.get("made") is Dictionary else " or on D&D Beyond")))
 	elif st.sub != "":
 		for o in p.choose_sub:
 			if str(o.name) == st.sub:
 				for f in o.features:
 					v.add_child(_feature_card(f, "%s %d" % [str(o.name), int(p.to)]))
 	else:
-		v.add_child(_small("The free rules have one; yours may be from a book." + ("" if ch.get("made") is Dictionary else " Or choose later on D&D Beyond, then Refresh.")))
+		v.add_child(_small("The free rules have one; yours may be from a rulebook." + ("" if ch.get("made") is Dictionary else " Or choose later on D&D Beyond, then Refresh.")))
 
 # What the free rules don't have, put in the player's own book on the creator's page (ui/my_book.gd).
 func _from_book(kind: String, more: Dictionary, then: Callable) -> Control:
-	var x := K.L("Add what it does from my book ›", t.fb, 14, t.accent)
-	x.set_meta("say", "Add what it does from my book")
+	var x := K.L("Add what it does from a rulebook ›", t.fb, 14, t.accent)
+	x.set_meta("say", "Add what it does from a rulebook")
 	K.on_tap(x, func():
 		more.name = str(st.other if kind == "feats" else st.sub_text)
 		holder.get_parent().add_child(load("res://ui/make_quick.gd").new().setup_book(t, LevelUp.year(ch), kind, more, func(e: Dictionary):

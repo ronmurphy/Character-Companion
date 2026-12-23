@@ -1,4 +1,4 @@
-# The pages the player gave Add from my book (ui/my_book.gd), kept so each is one tap the next time: "Your
+# The pages the player gave Add from rulebooks (ui/my_book.gd), kept so each is one tap the next time: "Your
 # pages" (the user, 2026-12-22, wanted a button for a site they use; this in its place: "ok … smart"). The app
 # names no site: the list is empty until the player pastes a link. On this device only, and only the link, its
 # title and the names on it, none of the page's words.

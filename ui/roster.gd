@@ -225,7 +225,7 @@ func _welcome_back() -> Control:
 		if dm:
 			parts.append("the DM's maps")
 		if books.size():
-			parts.append("what you added from your books")
+			parts.append("what you added from your rulebooks")
 		var what: String = parts[-1] if parts.size() == 1 else ", ".join(parts.slice(0, -1)) + " and " + parts[-1]
 		what = what[0].to_upper() + what.substr(1)
 		v.add_child(K.L("%s from before %s on this device." % [what, "are" if chars.size() > 1 or parts.size() > 1 else "is"], t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -326,7 +326,7 @@ func _copies_row() -> Array:
 		_asked_files = true
 		OS.request_permission(Backup.ALL_FILES)]]
 
-# What you added from your books on an earlier install, when this one's book lacks it (core/backup.gd
+# What you added from your rulebooks on an earlier install, when this one's book lacks it (core/backup.gd
 # earlier_book): after "Start fresh" it was in a folder nobody looks in (the user's ok, 2026-12-22).
 func _old_book_row() -> Array:
 	var old := Backup.earlier_book()
@@ -334,7 +334,7 @@ func _old_book_row() -> Array:
 		return []
 	var names: Array = old.map(func(x): return str(x.e.name))
 	var said := ", ".join(names.slice(0, 3)) + (" and %d more" % (names.size() - 3) if names.size() > 3 else "")
-	return [["book", "From your book before", said + ". Added on an earlier install. Tap to put %s in your book." % ("it" if names.size() == 1 else "them"), func():
+	return [["book", "From your rulebooks before", said + ". Added on an earlier install. Tap to put %s in your rulebooks." % ("it" if names.size() == 1 else "them"), func():
 		Backup.bring_earlier()
 		_gear_menu()]]
 
