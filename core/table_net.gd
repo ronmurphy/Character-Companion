@@ -5504,6 +5504,9 @@ func _ready() -> void:
 	history = load("res://core/play_history.gd").new()
 	history.name = "History"
 	add_child(history)
+	var faces: Node = load("res://core/faces.gd").new()  # the players' pictures, kept here
+	faces.name = "Faces"
+	add_child(faces)
 	fight_changed.connect(_buzz_turn)
 	# The host's fight kept on its storage as it changes (_fight_save).
 	fight_changed.connect(_fight_save_soon)

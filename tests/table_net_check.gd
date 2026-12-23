@@ -179,6 +179,12 @@ func _run() -> void:
 	var ht = net.pic_texture("aaaa")
 	ok("the host's portrait, small and red", ht != null and maxi(ht.get_width(), ht.get_height()) <= Net.PIC_SIDE and ht.get_image().get_pixel(10, 10).r > 0.8, ht)
 	ok("players: two", await _wait(func(): return net.players().size() == 2, 8000), net.players())  # a message of its own: it can come after the portraits
+	# Every device at the table keeps the others' faces, by name (core/faces.gd); not its own.
+	if OS.get_environment("CC_FACES_DIR") != "":
+		var fd := OS.get_environment("CC_FACES_DIR")
+		ok("the host's face kept on this device", await _wait(func(): return FileAccess.file_exists(fd.path_join("Tamsin Vale.jpg")), 8000), DirAccess.get_files_at(fd))
+		ok("the guest's kept on the host's", await _wait(func(): return FileAccess.file_exists(fd.path_join("../faces-host/Snag Bentnose.jpg")), 8000), DirAccess.get_files_at(fd.path_join("../faces-host")))
+		ok("not my own", not FileAccess.file_exists(fd.path_join("Snag Bentnose.jpg")), DirAccess.get_files_at(fd))
 	net.move_mine(net.shared_file, 5, 4)
 	ok("the host's move comes back", await _wait(func(): return gch.maps[0].tokens.any(func(x): return x.name == "Tamsin Vale" and int(x.c) == 1), 8000), gch.maps[0].tokens)
 	ok("the host's 10 ft squares came", int(gch.maps[0].grid.get("feet", 0)) == 10, gch.maps[0].grid)

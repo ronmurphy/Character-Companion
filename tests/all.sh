@@ -159,6 +159,7 @@ CMD[srd_area]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_area_check.gd"
 CMD[srd_kinds]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_kinds_check.gd"
 CMD[srd_review2]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_review2_check.gd"
 CMD[srd_damage]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_damage_check.gd"
+CMD[faces]="CC_FACES_DIR=\$D/faces $G -s res://tests/faces_check.gd"
 CMD[history]="CC_TABLE_PORTS=-19600 CC_HISTORY_DIR=\$D/history CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/history_check.gd"
 CMD[theme]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/theme_check.gd"
 CMD[riders]="CC_MY_SPELLS=\$D/my_spells.json CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/rider_check.gd"
@@ -176,8 +177,8 @@ CMD[sfx]="$G -s res://tests/sfx_check.gd"
 CMD[grapple]="$G -s res://tests/grapple_check.gd"
 CMD[update]="$G -s res://tests/update_check.gd"
 CMD[dm_profile]="CC_TABLE_PORTS=-19800 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/table_dm_profile_check.gd -- \$D"
-CMD[two_device]="(CC_REPORT_DIR=\$D/reports CC_TABLE_PORTS=-19900 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_net_check.gd -- host \$D > \$D/host.txt 2>&1 &
-	sleep 2; CC_TABLE_PORTS=-19900 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/table_net_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
+CMD[two_device]="(CC_FACES_DIR=\$D/faces-host CC_REPORT_DIR=\$D/reports CC_TABLE_PORTS=-19900 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_net_check.gd -- host \$D > \$D/host.txt 2>&1 &
+	sleep 2; CC_FACES_DIR=\$D/faces-guest CC_TABLE_PORTS=-19900 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/table_net_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
 CMD[notes]="(CC_TABLE_PORTS=-19200 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/notes_check.gd -- host \$D > \$D/host.txt 2>&1 &
 	sleep 2; CC_TABLE_PORTS=-19200 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/notes_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[rewards_unit]="$G -s res://tests/rewards_check.gd -- unit"

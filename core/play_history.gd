@@ -5,7 +5,8 @@
 #   Documents/Companion/2026-12-11 19-30 Morrow's table.jsonl   (Android: the app's own history folder)
 # with each map put up beside it (… .map-1.jpg). Recorded on the host's device, and on a DM's at
 # someone else's table. Events ({"k": kind, "t": seconds from the start, …}):
-#   start {v, table, at, by}     players {list: [names]}       map {n, file, grid, name}
+#   start {v, table, at, by, dev}  players {list: [names]}     map {n, file, grid, name}
+#   face {id, jpg} (a player's picture, base64: id is their device, a token's owner; dev: this device's own)
 #   tok {tk} (a token new or changed)  move {id, c, r}  gone {id}
 #   fight {f} (the turn order: round, whose turn)   log {e} (an entry, new or changed: same id = changed)
 #   log_clear (the DM ended the fight)              end
@@ -23,6 +24,7 @@ var _map_key := ""  # the map file now
 var _toks := {}  # id → the token as last written
 var _fight := ""
 var _players := ""
+var _faces := {}  # device → its picture's hash, as last written
 var _logs := {}  # entry id → the entry as last written (JSON)
 var _wait := 0.0
 
@@ -31,13 +33,16 @@ static func dir() -> String:
 		return OS.get_environment("CC_HISTORY_DIR")  # tests: their own
 	# A test, a render or the table bot (godot -s res://tests/…, res://tools/table_bot.gd): never the
 	# player's Documents (a render's pretend table wrote one there, 2026-12-09).
-	var args := OS.get_cmdline_args()
-	var si := args.find("-s")
-	if si >= 0 and si + 1 < args.size() and (str(args[si + 1]).begins_with("res://tests/") or str(args[si + 1]) == "res://tools/table_bot.gd"):
+	if testing():
 		return OS.get_cache_dir().path_join("cc-test-history")
 	if OS.has_feature("mobile"):
 		return ProjectSettings.globalize_path("user://history")
 	return OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS).path_join("Companion")
+
+static func testing() -> bool:
+	var args := OS.get_cmdline_args()
+	var si := args.find("-s")
+	return si >= 0 and si + 1 < args.size() and (str(args[si + 1]).begins_with("res://tests/") or str(args[si + 1]) == "res://tools/table_bot.gd")
 
 # Where it is, as a player reads it: "Documents/Companion/2026-12-11 19-30 Morrow's table.jsonl".
 static func shown(file: String) -> String:
@@ -50,6 +55,8 @@ static func shown(file: String) -> String:
 static func safe(s: String) -> String:
 	var out := ""
 	for c in s:
+		if c.unicode_at(0) < 32:
+			continue
 		out += "-" if c in ":/\\*?\"<>|" else c
 	return out.strip_edges().left(60)
 
@@ -83,6 +90,7 @@ func _process(d: float) -> void:
 	if not _wanted():
 		_stop()
 		return
+	_check_faces()
 	_check_map()
 
 func _on_changed() -> void:
@@ -113,9 +121,11 @@ func _start() -> void:
 	_toks = {}
 	_fight = ""
 	_players = ""
+	_faces = {}
 	_logs = {}
-	_put({"k": "start", "v": VERSION, "table": str(net.table_name), "at": Time.get_datetime_string_from_system(), "by": str(net.device_name())})
+	_put({"k": "start", "v": VERSION, "table": str(net.table_name), "at": Time.get_datetime_string_from_system(), "by": str(net.device_name()), "dev": str(net.my_id())})
 	_check_players()
+	_check_faces()
 	_check_map()
 	_check_fight()
 	_check_log()
@@ -143,6 +153,15 @@ func _check_players() -> void:
 	if key != _players:
 		_players = key
 		_put({"k": "players", "list": names})
+
+# The players' pictures, so a replay has their faces (the test party's are the app's own).
+func _check_faces() -> void:
+	var pics: Dictionary = _net().pics
+	for d in pics:
+		var h := hash(pics[d])
+		if _faces.get(d) != h and not str(d).begins_with("test:"):
+			_faces[d] = h
+			_put({"k": "face", "id": str(d), "jpg": str(pics[d])})
 
 # The map put up and its tokens: a new map's picture beside the file; each token new, moved,
 # changed or gone since the last look.
@@ -230,9 +249,9 @@ static func duration(events: Array) -> float:
 	return float(events[-1].get("t", 0.0)) if events.size() else 0.0
 
 # The table as it stood at `t` seconds: {map: {n, file, grid, name}, tokens: {id: token}, order: [ids],
-# fight, log: [entries], players: [names], ended}.
+# fight, log: [entries], players: [names], faces: {device: base64 JPEG}, ended}.
 static func state_at(events: Array, t := INF) -> Dictionary:
-	var s := {"map": {}, "tokens": {}, "order": [], "fight": {}, "log": [], "players": [], "ended": false}
+	var s := {"map": {}, "tokens": {}, "order": [], "fight": {}, "log": [], "players": [], "faces": {}, "ended": false}
 	for e in events:
 		if float(e.get("t", 0.0)) > t:
 			break
@@ -242,6 +261,7 @@ static func state_at(events: Array, t := INF) -> Dictionary:
 static func apply(s: Dictionary, e: Dictionary) -> void:
 	match str(e.get("k", "")):
 		"players": s.players = e.get("list", [])
+		"face": s.faces[str(e.get("id", ""))] = str(e.get("jpg", ""))
 		"map":
 			s.map = {"n": e.get("n"), "file": e.get("file"), "grid": e.get("grid", {}), "name": e.get("name", "")}
 			s.tokens = {}

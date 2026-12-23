@@ -62,6 +62,8 @@ func _run() -> void:
 		if tk.get("id", "") == "gob1":
 			tk.hp = 1
 	rec.tokens = rec.tokens.filter(func(x): return x.get("id", "") != "wolf1")
+	net.pics["guest1"] = "ZmFjZQ=="  # a player's picture came
+	net.pics["test:dorothy"] = "Z2lybA=="  # the test party's: the app's own, not kept
 	net.tokens_changed(rec)
 	await _wait(0.8)
 	var file: String = net.history.path
@@ -77,6 +79,7 @@ func _run() -> void:
 	eq("the hit, changed to 6", end.log.size() == 1 and int(end.log[0].dmg) == 6 and end.log[0].who == "Tamsin Vale", end.log)
 	eq("the fight's turn", str(end.fight.get("cur", "")) == "gob1")
 	eq("who was there", end.players.size() >= 1 and str(end.players[0]).begins_with("Tamsin Vale"), end.players)
+	eq("a player's face, for the recap", end.faces.get("guest1", "") == "ZmFjZQ==" and not end.faces.has("test:dorothy") and str(ev[0].dev) == str(net.my_id()), end.faces)
 	eq("it ended", end.ended)
 	var mid := PH.state_at(ev, t_mid)
 	eq("mid-way: the goblin had walked, no wolf yet, no hit yet", int(mid.tokens.gob1.c) == 3 and not mid.tokens.has("wolf1") and mid.log.is_empty(), [mid.tokens, mid.log])

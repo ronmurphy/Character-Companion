@@ -390,6 +390,9 @@ later damage asks for, whatever the sheet's copy says: `engine.gd` puts it on). 
   (`core/play_history.gd`). It's written on the **host's** device (and on a DM's device at someone
   else's table), in `Documents/Companion/`, named like `2026-12-11 19-30 Morrow's table.jsonl`.
   File names have no `:`, because Windows forbids it.
+- **The players' faces** (`core/faces.gd`): every device at a table keeps the others' pictures, one JPEG by
+  character name, in `Documents/CharacterCompanion/Players`; the session file has them too (`face`). They stay
+  on the device: never sent on, never in the repo. A check writes none without `CC_FACES_DIR`.
 - **Map photos:** `Documents/CharacterCompanion/Maps`. Android lets the app write there, but not
   into Pictures or DCIM. A map that arrives goes into the app's own folder when Documents won't
   take it (an old install's file of that name, 2026-12-14: `write_received` in `core/map_photo.gd`).

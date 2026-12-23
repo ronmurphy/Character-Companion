@@ -335,7 +335,7 @@ func _run() -> void:
 	pt.stop()
 	await _frames(4)
 	Engine.time_scale = 1.0
-	ok("End test: no test, no table, no cards", PT.of(self) == null and net.role == "" and net.get_children().all(func(x): return x.name == "History") and mv.get_node_or_null("GirlsBar") == null, [net.role, net.get_children()])
+	ok("End test: no test, no table, no cards", PT.of(self) == null and net.role == "" and net.get_children().all(func(x): return x.name in ["History", "Faces"]) and mv.get_node_or_null("GirlsBar") == null, [net.role, net.get_children()])
 	ok("the map's tokens, door and explored squares are as they were", JSON.stringify([maps_rec.tokens, maps_rec.walls, maps_rec.get("seen")]) == before and not maps_rec.has("test_was"), [maps_rec.tokens, maps_rec.walls, maps_rec.get("seen")])
 	var kept := []
 	for d in [out.path_join("chars"), Storage.new().dir if "dir" in Storage.new() else "user://characters"]:
