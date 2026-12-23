@@ -326,7 +326,10 @@ FIXES = {
     ("2024", "call lightning"): {"aoeType": "Sphere", "aoeValue": 5},
     ("2014", "heal"): {"healing": "70"},                 # SRD 5.1: "causing it to regain 70 hit points" (+10 a slot level: core/heal_to.gd reads the words)
     ("2024", "heal"): {"healing": "70"},                 # SRD 5.2: "restoring 70 Hit Points"
-    ("2014", "mass heal"): {"healing": "700"},           # SRD 5.1: "up to 700 hit points, divided as you choose" (core/heal_to.gd pool_of)
+    # Their schools as the SRD 5.1's own PDF has them (read with core/pdf_text.gd, 2026-12-23): Open5e says conjuration.
+    ("2014", "mass cure wounds"): {"school": "Evocation"},
+    ("2014", "revivify"): {"school": "Necromancy"},
+    ("2014", "mass heal"): {"healing": "700", "school": "Evocation"},  # SRD 5.1: "up to 700 hit points, divided as you choose" (core/heal_to.gd pool_of)
     ("2024", "mass heal"): {"healing": "700"},           # SRD 5.2: the same
     ("2024", "dissonant whispers"): {                    # SRD 5.2: "The damage increases by 1d6 for each spell slot level above 1."
         "damage": {"dice": "3d6", "type": "psychic", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d6"}]},

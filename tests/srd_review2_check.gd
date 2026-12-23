@@ -32,13 +32,14 @@ func _run() -> void:
 	ok("the sheet stand-in reads", Sub.reload() == OK)
 	_edges()
 	_areas()
+	_schools()
 	_made()
 	_lore()
 	_looks()
 	await _later()
 	await _worded()
 	await _cover_off()
-	ok("every part ran to its end", ends == 8, ends)
+	ok("every part ran to its end", ends == 9, ends)
 	print("srd_review2: %s" % ("all passed" if fails == 0 else "%d failed" % fails))
 	quit(0 if fails == 0 else 1)
 
@@ -103,6 +104,13 @@ func _areas() -> void:
 	ok("Zone of Truth and 2014 Gust of Wind: asked as their turn starts", InApp.save_cond_of("Zone of Truth", "2014").get("at_turn", false) and InApp.save_cond_of("Zone of Truth", "2024").get("at_turn", false)
 		and InApp.save_cond_of("Gust of Wind", "2014").get("at_turn", false) and str(InApp.save_cond_of("Gust of Wind", "2014").note).contains("starts its turn"))
 	ok("…2024 Gust of Wind: at once, and as their turn ends", not InApp.save_cond_of("Gust of Wind", "2024").get("at_turn", false) and str(InApp.save_cond_of("Gust of Wind", "2024").note).contains("ends its turn"))
+	ends += 1
+
+# ---------- three healing spells' schools: the SRD 5.1's own PDF, not Open5e's ----------
+func _schools() -> void:
+	for w in [["Mass Cure Wounds", "2014", "Evocation"], ["Mass Heal", "2014", "Evocation"], ["Revivify", "2014", "Necromancy"],
+			["Mass Cure Wounds", "2024", "Abjuration"], ["Mass Heal", "2024", "Abjuration"], ["Revivify", "2024", "Necromancy"]]:
+		ok("%s %s is %s" % [w[1], w[0], w[2]], str(SrdSpells.find(w[0], w[1]).get("school", "")) == w[2], SrdSpells.find(w[0], w[1]).get("school"))
 	ends += 1
 
 # ---------- characters made and levelled ----------
