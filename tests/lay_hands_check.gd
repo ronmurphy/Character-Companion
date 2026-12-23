@@ -98,7 +98,7 @@ func _you() -> void:
 	g = LH.use(null, b, ME, 0, ["Poisoned"])
 	ok("5 points that end Poisoned heal nothing", LH.left(b) == 20 and int(g.healed) == 0 and not Play.has_condition(b, "Poisoned"), g)
 	g = LH.use(null, b, ME, 0, ["Poisoned"])
-	ok("Poisoned not on the sheet: said so", str(g.line).contains("didn't have Poisoned on"), g)
+	ok("Poisoned not on the sheet: said so", str(g.line).contains("(your sheet didn't have Poisoned)"), g)
 	var c := pal("2024", 5, {"state": {"damage": 40, "deathSaves": {"success": 1, "fail": 3}}})
 	ok("dead: refused, nothing spent", Play.heal_blocked(c) != "" and LH.use(null, c, ME, 5).is_empty() and LH.left(c) == 25)
 	ok("giving points back, in words", Play.unspend(b, {"pool": "res:1", "n": 5}) == "5 points of Lay On Hands" and LH.left(b) == 20, LH.left(b))

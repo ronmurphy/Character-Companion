@@ -3295,8 +3295,7 @@ func _bonus_undo() -> String:
 			back.append("your death saves")
 		Play.back_down(ch)  # at 0 HP again: Unconscious again (the review, 2026-12-15)
 	if u.get("cured") is Array and (u.cured as Array).size():
-		for cc in u.cured:
-			Play.set_condition(ch, str(cc), true)
+		load("res://core/lay_hands.gd").back_on(ch, u.cured)
 		back.append(" and ".join(u.cured) + " (on again)")
 	if u.get("temp") is Array:
 		# What you had before, unless a hit has taken more since.

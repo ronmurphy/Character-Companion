@@ -20,6 +20,10 @@ const Effects := preload("res://core/effects.gd")
 const COST := 5  # for each thing it ends
 const REACH := 5
 const DISEASE := "a disease"  # 2014's; the app keeps no diseases, so it's only said and written down
+# What the Restorations and their like take off besides conditions (core/srd_spells.gd RESTORES). A level of
+# exhaustion comes off the sheet; the others the app doesn't keep, so they're only said and written down.
+const TIRED := "a level of exhaustion"
+const SAID := [DISEASE, "a curse", "a lowered ability score", "a lowered hit point maximum"]
 const RESTORING := ["Blinded", "Charmed", "Deafened", "Frightened", "Paralyzed", "Stunned"]
 
 static func is_name(n: String) -> bool:
@@ -54,18 +58,20 @@ static func clean(cure) -> Array:
 	var out := []
 	if cure is Array:
 		for c in cure:
-			if (str(c) in RESTORING or str(c) in ["Poisoned", DISEASE]) and not str(c) in out:
+			if (str(c) in RESTORING or str(c) in ["Poisoned", "Petrified", TIRED] or str(c) in SAID) and not str(c) in out:
 				out.append(str(c))
 	return out
 
 # "ends Poisoned and Frightened", "cures a disease", "" for none.
 static func words(cure: Array) -> String:
-	var ends := cure.filter(func(c): return c != DISEASE)
+	var ends := cure.filter(func(c): return c != DISEASE and c != TIRED)
 	var parts := []
 	if ends.size():
 		parts.append("ends " + (str(ends[0]) if ends.size() == 1 else ", ".join(ends.slice(0, -1)) + " and " + str(ends[-1])))
 	if DISEASE in cure:
 		parts.append("cures " + DISEASE)
+	if TIRED in cure:
+		parts.append("takes off " + TIRED)
 	return ", ".join(parts)
 
 # Why it does nothing for this one (core/heal_to.gd targets), or "".
@@ -104,7 +110,19 @@ static func use(net, ch: Dictionary, tg: Dictionary, n: int, cure := []) -> Dict
 static func end_on(ch: Dictionary, cure: Array) -> Array:
 	var out := []
 	for c in cure:
-		if c != DISEASE and Play.has_condition(ch, c):
+		if c == TIRED:
+			if Play.exhaustion(ch) > 0:
+				Play.set_exhaustion(ch, Play.exhaustion(ch) - 1)
+				out.append(c)
+		elif not c in SAID and Play.has_condition(ch, c):
 			Play.set_condition(ch, c, false)
 			out.append(c)
 	return out
+
+# On again: the DM's Undo, or "Not used after all". cured: what end_on said it ended.
+static func back_on(ch: Dictionary, cured: Array) -> void:
+	for c in cured:
+		if str(c) == TIRED:
+			Play.set_exhaustion(ch, Play.exhaustion(ch) + 1)
+		else:
+			Play.set_condition(ch, str(c), true)

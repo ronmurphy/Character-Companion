@@ -33,6 +33,7 @@ var _quit_back := true
 # the spell reaches are greyed, still there to tick (the user, 2026-12-09: "the greyed out list for
 # those past your range is a good idea"); "Someone not on the map" is only the roll, told to the DM.
 var _harm := false
+var _rolls := true  # false: it heals nobody (a Restoration ends something)
 var _living := false  # 2014's healing spells: nothing for undead and constructs (core/srd_spells.gd not_undead)
 # Mass Heal's 700 points, "divided as you choose" (Duet, 2026-12-23: it healed nobody): shared evenly
 # among those ticked; − and + on a row set its own share, the rest go round the others. Each goes back
@@ -75,10 +76,11 @@ static func most_of(sp: Dictionary) -> int:
 	var w := m.get_string(1).to_lower()
 	return {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}.get(w, maxi(1, int(w)))
 
-static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, reach_ft: int, most := 1, harm := false, pool := 0, living := false) -> Dictionary:
+static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, reach_ft: int, most := 1, harm := false, pool := 0, living := false, rolls := true) -> Dictionary:
 	var p = load("res://ui/heal_pick.gd").new()
 	p._harm = harm
 	p._living = living
+	p._rolls = rolls
 	p._pool = pool
 	p.setup(tree, theme, ch, what, reach_ft, most)
 	tree.root.add_child(p)
@@ -198,7 +200,7 @@ func _row(tg: Dictionary, on := false) -> Control:
 		"token":
 			sub = "the DM keeps its HP" if str(tg.get("state", "")) != "undead" else "no effect on undead and constructs"
 		"other":
-			sub = "only the roll: tell the DM" if _harm else "only the roll"
+			sub = "only the roll: tell the DM" if _harm else ("only the roll" if _rolls else "only said: nothing changes here")
 	if sub != "":
 		mid.add_child(K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
 	var where := ""

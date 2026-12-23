@@ -21,6 +21,7 @@ const DiceHand := preload("res://ui/dice_hand.gd")
 const Mastery := preload("res://core/mastery.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Fight := preload("res://core/fight.gd")
+const SaveEdge := preload("res://core/save_edge.gd")
 
 const SHOW_S := 4.0
 const REACT_S := 8.0
@@ -309,17 +310,22 @@ static var _breath := {}  # the monsters' d20s about to fly together: {hand, tid
 # The monster's d20, rolled here: fn(d) once it lies still, or at once with the quick message (the
 # DM's pick: ui/dice_hand.gd monsters). An area spell's targets come one after the other: those of
 # one breath fly as one throw. No 20's or 1's moment: a save has none in the rules.
-static func _monster_d20(tree: SceneTree, tk: Dictionary, what: String, fn: Callable) -> void:
+# two: advantage or disadvantage, fn(d, d2) then.
+static func _monster_d20(tree: SceneTree, tk: Dictionary, what: String, fn: Callable, two := false) -> void:
 	var d := randi_range(1, 20)
+	var d2 := randi_range(1, 20)
+	var got := fn.bind(d, d2) if two else fn.bind(d)
 	if not DiceHand.monsters():
-		fn.call(d)
+		got.call()
 		return
 	if _breath.is_empty():
 		_breath = {"hand": DiceHand.new(), "tids": [], "who": str(tk.get("name", "It")), "what": what, "then": []}
 		tree.create_timer(0.12).timeout.connect(_breath_fly.bind(tree))
 	_breath.hand.add(20, d)
+	if two:
+		_breath.hand.add(20, d2)
 	_breath.tids.append(str(tk.get("id", "")))
-	_breath.then.append(fn.bind(d))
+	_breath.then.append(got)
 
 static func _breath_fly(tree: SceneTree) -> void:
 	var b := _breath
@@ -335,11 +341,21 @@ static func _breath_fly(tree: SceneTree) -> void:
 # Stays up until the DM picks; several stack. Damage goes on the monster's token through
 # core/table_net.gd hurt_token, whatever screen is open.
 # d20: its save, already rolled (3D dice: _monster_d20).
-static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0) -> void:
+static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, d20b := 0) -> void:
+	# What changes its save (core/save_edge.gd): Hellish Rebuke is a spell, Wrath of the Storm isn't.
+	var edge := {}
+	if str(r.get("effect", "")) == "rebuke" and net != null:
+		var is_sp: bool = str(r.get("name", "")) == "Hellish Rebuke"
+		edge = SaveEdge.at(net, net.table_token(str(r.get("target_id", ""))), str(r.get("save", "")), {"magic": is_sp, "spell": str(r.get("name", "")) if is_sp else "",
+			"half": true, "type": str(r.get("type", ""))})
 	if d20 <= 0 and str(r.get("effect", "")) == "rebuke" and int(r.get("dc", 0)) > 0 and net != null and DiceHand.monsters():
 		var whose: Dictionary = net.table_token(str(r.get("target_id", "")))
-		if not load("res://core/monsters.gd").of(whose).is_empty():
-			_monster_d20(tree, whose, "%s save" % str(r.get("save", "")).substr(0, 3).to_upper(), func(d: int): react(tree, t, r, net, d))
+		if not load("res://core/monsters.gd").of(whose).is_empty() and int(edge.sure) == 0:
+			var what_d := "%s save" % str(r.get("save", "")).substr(0, 3).to_upper()
+			if int(edge.mode) != 0:
+				_monster_d20(tree, whose, what_d, func(d: int, d2: int): react(tree, t, r, net, d, d2), true)
+			else:
+				_monster_d20(tree, whose, what_d, func(d: int): react(tree, t, r, net, d))
 			return
 	var box := _layer(tree)
 	var holder := K.VB(0)
@@ -370,6 +386,9 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0) 
 				var full: Array = M.after_defences(st, n, typ)
 				n = int(full[0])
 				nh = int(M.after_defences(st, nh, typ)[0])
+				if edge.get("evade", false):  # an Assassin's Evasion: half on a fail, none on a success
+					n = nh
+					nh = 0
 				if str(full[1]) != "":
 					v.add_child(K.L(str(full[1]), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 			var saved = null
@@ -377,9 +396,15 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0) 
 			var rolled := ""
 			if not st.is_empty() and dc > 0:
 				var d := d20 if d20 > 0 else randi_range(1, 20)
+				var d2 := (d20b if d20b > 0 else randi_range(1, 20)) if int(edge.get("mode", 0)) != 0 else 0
 				var b: int = M.save_bonus(st, str(r.get("save", "")))
-				saved = d + b >= dc
-				rolled = "%s's %s save: d20 (%d) %s = %d vs DC %d" % [str(r.get("target", "It")), str(r.get("save", "")).substr(0, 3).to_upper(), d, ("+ %d" % b) if b >= 0 else ("− %d" % -b), d + b, dc]
+				var tot := SaveEdge.best(edge, d, d2) + b
+				saved = tot >= dc if int(edge.get("sure", 0)) == 0 else int(edge.sure) > 0
+				rolled = "%s's %s save: %s %s = %d vs DC %d" % [str(r.get("target", "It")), str(r.get("save", "")).substr(0, 3).to_upper(), SaveEdge.dice(d, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), tot, dc]
+				if SaveEdge.said(edge) != "":
+					rolled += " (%s)" % SaveEdge.said(edge)
+				if int(edge.get("sure", 0)) != 0:
+					rolled = "%s's %s save (%s)" % [str(r.get("target", "It")), str(r.get("save", "")).substr(0, 3).to_upper(), edge.why]
 				var said := K.L("%s: %s" % [rolled, "saved" if saved else "failed"], t.fb, 13, t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 				said.name = "RebukeRoll"
 				v.add_child(said)
@@ -472,12 +497,19 @@ static func _immune_to(st: Dictionary) -> Array:
 	var ci = st.get("cond_immune", "")
 	return ((ci as Array) if ci is Array else Array(str(ci).split(",", false))).map(func(c): return str(c).strip_edges().capitalize())
 
-static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0) -> void:
+static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, d20b := 0) -> void:
 	if net == null:
 		return
+	# What changes its save, or a spell on it (core/save_edge.gd): its traits, conditions and kind.
+	var edge := SaveEdge.at(net, net.table_token(str(r.get("to_id", ""))), str(r.get("save_ab", "")), SaveEdge.how_of(r))
 	# A spell with a save, the DM's 3D dice on: the monster's d20 first, then all of this.
-	if d20 <= 0 and r.get("save", false) and not r.has("roll") and str(r.get("save_ab", "")) != "" and int(r.get("dc", 0)) > 0 and DiceHand.monsters():
-		_monster_d20(tree, net.table_token(str(r.get("to_id", ""))), "%s save" % str(r.save_ab).substr(0, 3).to_upper(), func(d: int): player_attack(tree, t, r, net, d))
+	if d20 <= 0 and r.get("save", false) and not r.has("roll") and str(r.get("save_ab", "")) != "" and int(r.get("dc", 0)) > 0 and DiceHand.monsters() and int(edge.sure) == 0 and not edge.none:
+		var of_it: Dictionary = net.table_token(str(r.get("to_id", "")))
+		var what_d := "%s save" % str(r.save_ab).substr(0, 3).to_upper()
+		if int(edge.mode) != 0:
+			_monster_d20(tree, of_it, what_d, func(d: int, d2: int): player_attack(tree, t, r, net, d, d2), true)
+		else:
+			_monster_d20(tree, of_it, what_d, func(d: int): player_attack(tree, t, r, net, d))
 		return
 	var M = load("res://core/monsters.gd")
 	var id := str(r.get("to_id", ""))
@@ -485,6 +517,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	var st: Dictionary = M.of(tk)
 	var ac := int(tk.get("ac", st.get("ac", 0)))
 	var n := int(r.get("dmg", 0))
+	if edge.max and int(r.get("dmg_max", 0)) > n:
+		n = int(r.dmg_max)  # 2014 Blight on a plant: "the spell deals maximum damage to it"
 	var typ := str(r.get("type", ""))
 	# A spell's second part of another type (Ice Storm's cold beside its bludgeoning): through the
 	# creature's resistances on its own, and halved on its own on a save (Duet's SRD gaps, 2026-12-20, #7).
@@ -532,6 +566,9 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		else:
 			s.how = "rolled %d" % int(r.roll)
 			s["short"] = s.how
+		if edge.miss and lands:
+			lands = false
+			s.how = "%s · %s: a spell's attack misses it" % [s.how, edge.why]
 		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "It misses", "k": gz[0], "on": false}]
 		_conds_put(r, s, st, "if it hits")
 	elif r.get("save", false):
@@ -540,15 +577,22 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		var dc := int(r.get("dc", 0))
 		if ab != "" and dc > 0:
 			var d := d20 if d20 > 0 else randi_range(1, 20)
+			var d2 := (d20b if d20b > 0 else randi_range(1, 20)) if int(edge.mode) != 0 else 0
 			var b: int = M.save_bonus(st, ab)
 			# Its save: the monster's own dice (its bonus is the DM's to tell).
 			s.rolls.append(CombatLog.roll("%s save" % ab.substr(0, 3).to_upper(), "", "DC %d" % dc, false, true))
-			s["cov"] = {"n": 0, "auto": _auto_cover(tree, net, r, id) if ab.to_lower().begins_with("dex") else {}, "ab": ab.substr(0, 3).to_upper(), "d": d, "b": b, "dc": dc}
+			s["cov"] = {"n": 0, "auto": _auto_cover(tree, net, r, id) if ab.to_lower().begins_with("dex") else {}, "ab": ab.substr(0, 3).to_upper(), "d": SaveEdge.best(edge, d, d2), "dice": SaveEdge.dice(d, d2), "edge": edge, "b": b, "dc": dc}
 			lands = _cover_put(s, int(s.cov.auto.get("n", 0)))
 		else:
 			s.how = "roll its save; tap if it saved"
 		var hp := parts.map(func(p): return {"n": int(p.n) / 2 if r.get("half", true) else 0, "type": p.type})
 		var half: Array = _defended(st, ((n - Play.parts_sum(parts)) / 2 if r.get("half", true) else 0) + Play.parts_sum(hp), typ, n2 / 2 if r.get("half", true) else 0, typ2, hp)
+		if edge.evade:  # an Assassin's Evasion: half on a fail, none on a success
+			full = half
+			half = [0, ""]
+			s.how = str(s.how) + " · Evasion"
+		if edge.max:
+			s.how = str(s.how) + " · a plant: the most it can do"
 		s["options"] = [{"t": "It fails the save", "k": full[0], "on": true}, {"t": "It saved", "k": half[0], "on": false}]
 		_conds_put(r, s, st, "if it fails")
 		# A legendary monster may succeed instead (the user's pick B, 2026-12-12): one of its Legendary
@@ -563,6 +607,13 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	if str(r.get("then", "")) != "":  # after the damage (Searing Smite's save, which only ends it)
 		s.how = " · ".join([str(s.how), str(r.then).substr(0, 80)].filter(func(x): return x != ""))
 	var first := 0 if lands or nat1 else 1
+	if edge.none:  # Hold Monster on a zombie: nothing happens to it; the DM's tap may still say it does
+		s.options = s.options.filter(func(o): return not o.get("undo", false))
+		first = s.options.size()
+		s.options.append({"t": "No effect", "k": 0, "on": false, "none": true})
+		s.how = edge.why
+		s["short"] = edge.why
+		lands = false
 	s["pick"] = first
 	# On every map (ui/fx/attack_fx.gd): it hits, misses, dodges (a DEX save made) or shrugs it off.
 	attack_fx_line(net, r, id, "hit" if lands else ("miss" if s.kind == "roll" else ("save" if str(r.get("save_ab", "")).to_lower().begins_with("dex") else "resist")))
@@ -615,9 +666,16 @@ static func _cover_put(s: Dictionary, n: int) -> bool:
 		var b := int(c.b)
 		var tot := int(c.d) + b + n
 		lands = tot < int(c.dc)
-		var sum := "d20 (%d) %s%s = %d" % [int(c.d), ("+ %d" % b) if b >= 0 else ("− %d" % -b), (" + %d cover" % n) if n > 0 else "", tot]
-		c["head"] = "%s save: %s vs DC %d" % [c.ab, sum, int(c.dc)]
-		s["short"] = "%s save %d vs DC %d%s" % [c.ab, tot, int(c.dc), with]
+		var edge: Dictionary = c.get("edge", {})
+		var why := SaveEdge.said(edge)
+		var sum := "%s %s%s = %d" % [str(c.get("dice", "d20 (%d)" % int(c.d))), ("+ %d" % b) if b >= 0 else ("− %d" % -b), (" + %d cover" % n) if n > 0 else "", tot]
+		c["head"] = "%s save: %s vs DC %d%s" % [c.ab, sum, int(c.dc), (" (%s)" % why) if why != "" else ""]
+		s["short"] = "%s save %d vs DC %d%s%s" % [c.ab, tot, int(c.dc), with, (", %s" % why) if why != "" else ""]
+		if int(edge.get("sure", 0)) != 0:  # paralyzed: no die decides it
+			lands = int(edge.sure) < 0
+			sum = "%s by itself: %s" % ["fails" if lands else "succeeds", edge.why]
+			c["head"] = "%s save %s" % [c.ab, sum]
+			s["short"] = c.head
 		for x in s.rolls:
 			if str(x.get("t", "")).begins_with("%s save" % c.ab):
 				x["t"] = "%s save %s" % [c.ab, sum]
@@ -1019,7 +1077,7 @@ static func _dm_log(net, s: Dictionary) -> void:
 		e["undone"] = true  # the rest stays: "undone · was 7 fire"
 	else:
 		e.merge({"k": "hit", "from": s.why, "to": s.to, "art": s.art, "type": s.type, "monster": true, "undone": false,
-			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on, "saved": s.kind == "save" and not o.on,
+			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on, "saved": s.kind == "save" and not o.on, "none": o.get("none", false) == true,
 			"how": s.how, "note": s.note if _note_on(s) else "",
 			"by_dev": str(s.get("dev", "")), "to_id": str(s.get("id", ""))})  # for the rewards' "most damage"
 		if s.has("mast"):
@@ -1050,6 +1108,8 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 				title = "%s succeeds instead" % s.to
 		_:
 			title = ("%s hits %s" % [s.who, s.to]) if o.on else ("%s misses %s" % [s.who, s.to] if not o.get("undo", false) else "Undone: %s" % s.to)
+	if o.get("none", false):
+		title = "Nothing happens to %s" % s.to
 	var col: Color = t.danger if dmg > 0 else t.text2
 	var head := K.VB(0, [K.L(title, t.fh, 20, t.text)])
 	head.add_child(K.L(" · ".join([s.what, s.how].filter(func(x): return str(x) != "")), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -1067,6 +1127,9 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		col = t.accent if o.on else t.text2
 	elif s.get("cond") is Array and (s.cond as Array).size() and s.get("cond_on", false) == true:
 		big += " · " + " and ".join(s.cond)  # both (Prismatic Spray's two rays)
+	if o.get("none", false):
+		big = "No effect"
+		col = t.text2
 	var hp_txt := ""
 	if s.missing:
 		hp_txt = "not on the map now"
@@ -1171,6 +1234,8 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		big = "Failed" if o.on else "Saved"
 	elif s.get("cond") is Array and (s.cond as Array).size() and s.get("cond_on", false) == true:
 		big += " · " + " and ".join(s.cond)
+	if o.get("none", false):
+		big = "No effect"
 	var bits := []
 	if say_what and str(s.what) != "":
 		bits.append(str(s.what))

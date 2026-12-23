@@ -256,7 +256,7 @@ static func save_spell(seat, sp: Dictionary, foe: Dictionary) -> Dictionary:
 	var dmg: Dictionary = sp.computed.damage
 	var got := Play.roll(str(dmg.dice) + (U.signed(int(U.num(dmg.get("bonus")))) if int(U.num(dmg.get("bonus"))) != 0 else ""))
 	var r := {"who": name_of(seat.ch), "attack": str(sp.name), "to": str(foe.get("name", "")), "to_id": str(foe.get("id", "")), "dmg": int(got.total),
-		"type": str(dmg.get("type", "")).to_lower(), "crit": false, "save": true, "spell": true, "save_ab": str(sp.save), "dc": int(U.num(sp.computed.get("dc"))),
+		"type": str(dmg.get("type", "")).to_lower(), "crit": false, "save": true, "spell": true, "ed": load("res://core/edition.gd").of(seat.ch), "save_ab": str(sp.save), "dc": int(U.num(sp.computed.get("dc"))),
 		"half": load("res://core/srd_spells.gd").half(sp) or (int(U.num(sp.get("level"))) > 0),
 		"rolls": [load("res://ui/combat_log.gd").roll("damage", "%s = %d %s" % [str(got.text), int(got.total), str(dmg.get("type", "")).to_lower()])]}
 	var nc: int = Cover.spell_ignores(sp)

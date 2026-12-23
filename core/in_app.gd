@@ -19,7 +19,7 @@
 #     the caster's concentration ending takes it off, or turns: after that many of its own turns
 #     (2024's Color Spray, which isn't concentration). up: one more creature for each slot level above
 #     the spell's (Hold Person with a 4th-level slot: three), each picked and saving on its own
-#     (ui/sheet.gd _aim_more). stays: of its conditions, those that don't end with the spell (Earthquake's
+#     (ui/sheet.gd _aim_more). many: that many at the spell's own level (Bane: three). stays: of its conditions, those that don't end with the spell (Earthquake's
 #     Prone: it gets up on its turn). fail: what a failed save does in words, when it's no condition of
 #     the rules (2024 Phantasmal Force), on the DM's card. An area's spell is placed on the map and goes to
 #     each creature in it, a player's save on their own device (ui/sheet.gd _send_area). one: one creature's,

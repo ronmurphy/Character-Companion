@@ -52,6 +52,7 @@ const Cover := preload("res://core/cover.gd")
 const Ammo := preload("res://core/ammo.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
 const LayHands := preload("res://core/lay_hands.gd")
+const SaveEdge := preload("res://core/save_edge.gd")
 const Mastery := preload("res://core/mastery.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const HpPad := preload("res://ui/hp_pad.gd")
@@ -2691,6 +2692,8 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 		return
 	var r := {"who": str(U.dg(ch, "identity").get("name", "")), "attack": what, "to": str(tg.get("name", "")), "to_id": str(tg.get("id", "")),
 		"dmg": dmg, "type": type, "crit": crit, "save": save, "glow": _glow_for(what), "spell": _spell_at(what) >= 0}
+	if r.spell:
+		r["ed"] = _rules()  # what the spell does to a creature's kind is by the caster's rules (core/save_edge.gd)
 	if extra.get("parts") is Array and (extra.parts as Array).is_empty():
 		extra.erase("parts")  # a hit with no parts reads as before
 	r.merge(extra)
@@ -2778,6 +2781,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	var nc := Cover.spell_ignores(sp)
 	for tk in (place.monsters if not later or only else []):
 		var r := {"who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "to_id": str(tk.get("id", "")), "dmg": dmg, "type": hit_type, "crit": false, "save": how.has("save_ab"),
+			"magic": true, "ed": _rules(),  # core/save_edge.gd
 			"nofx": true}  # the area's own effect plays (Lightning Bolt's bolts down the line), not a shot at one of them
 		r.merge(how)
 		r.merge(each.get(str(tk.get("id", "")), {}), true)
@@ -4644,6 +4648,27 @@ func _toggle_prepared(i: int) -> void:
 	Play.set_prepared(ch, i, not ch.spells[i].get("prepared", false))
 	_changed()
 
+# Which one thing a Restoration ends on this one: what they have now is first and says so (your own sheet;
+# another's from the fight, where everyone sees the conditions). "" when it's closed: nothing cast.
+func _ask_ends(name: String, picks: Array, to: Dictionary) -> String:
+	var net = _table()
+	var has := []
+	if str(to.get("kind", "me")) == "me":
+		has = Play.conditions(ch).duplicate()
+		if Play.exhaustion(ch) > 0:
+			has.append(LayHands.TIRED)
+	elif net != null and net.in_fight():
+		has = load("res://core/attack_mode.gd").names(load("res://core/fight.gd").entry(net.fight, str(to.get("tk", {}).get("id", ""))).get("conds", []))
+		if "Exhaustion" in has:
+			has.append(LayHands.TIRED)
+	var words := {}
+	for p in picks:
+		var said := str(p).substr(0, 1).to_upper() + str(p).substr(1)
+		words[p] = said + (" · on now" if p in has else "")
+	var first := picks.filter(func(p): return p in has)
+	return await _ask_type(name, first + picks.filter(func(p): return not p in has), "", words, "what does it end?",
+		"One of these, on %s. A tap casts it." % ("you" if str(to.get("kind", "me")) == "me" else str(to.get("name", "them"))))
+
 # "Chromatic Orb · which type?": a chip each, the last one first; a tap answers ("" when closed).
 func _ask_type(name: String, picks: Array, last: String, words := {}, ask := "which type?", hint := "Your last pick first. A tap rolls it.") -> String:
 	await _dice_wait()  # (Divine Smite's question: the hit seen first)
@@ -5031,6 +5056,23 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		if hr.has("cancel"):
 			return
 		heal_to = hr.get("to", [])
+	# A Restoration: who it's for, then which one thing it ends (core/srd_spells.gd RESTORES).
+	var ends_to := {}
+	var ends_one := ""
+	var restores: Array = SrdSpells.restores_of(ch, str(sp.name))
+	if restores.size() and Play.can_cast(ch, i, at_level) and is_inside_tree():
+		var er: Dictionary = await HealPick.ask(get_tree(), t, ch, str(sp.name), HealPick.reach_of(sp), 1, false, 0, false, false)
+		if er.has("cancel"):
+			return
+		ends_to = (er.get("to", []) as Array)[0] if (er.get("to", []) as Array).size() else {}
+		ends_one = str(restores[0])
+		if restores.size() > 1:
+			ends_one = await _ask_ends(str(sp.name), restores, ends_to)
+			if ends_one == "":
+				return
+		i = _spell_again(i, sp)
+		if i < 0:
+			return
 	# A spell on friends (Bless, Haste: data/in_app.json "buff"): who it's for first, as healing; tapping
 	# away casts nothing (the review, 2026-12-17).
 	var buff_ans := {}
@@ -5062,7 +5104,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 				return
 			# One more creature for each slot level above the spell's (data/in_app.json save_cond "up":
 			# Hold Person with a 4th-level slot, three): the picker again after the first. Closed: not cast.
-			var most := 1 + int(sc.get("up", 0)) * maxi(0, _cast_level(i, at_level) - int(sp.level)) if sc_on else 1
+			# (many: at its own level already, Bane's three.)
+			var most := maxi(1, int(sc.get("many", 1))) + int(sc.get("up", 0)) * maxi(0, _cast_level(i, at_level) - int(sp.level)) if sc_on else 1
 			if most > 1 and at != "":
 				var more := await _aim_more(str(sp.name), reach, most, str(sp.get("description", "")))
 				if more.has("cancel"):
@@ -5325,6 +5368,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			if hx == "all":
 				gl = gl.replace("+999 HP", "all their hit points")  # Power Word Heal: not a number
 			lines.append([gl, heal_col() if str(tg.kind) == "me" else t.text])
+	if ends_one != "":
+		var gr: Dictionary = HealTo.give(_table(), ch, ends_to if not ends_to.is_empty() else {"kind": "me"}, 0, str(sp.name), "", [ends_one])
+		if _table() != null:
+			_table().heal_spent_keep(str(gr.get("id", "")), did_as, spent, "" if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") else ("bonus" if ct.contains("bonus") else "action"))
+		lines.append([str(gr.line), heal_col()])
 	if multi and sp.get("attack") != null:
 		Play.set_next_roll(ch, "")
 	var sec: Dictionary = SrdSpells.second_of(ch, str(sp.name), maxi(got, int(sp.level))) if when == "again" else {}
@@ -5467,6 +5515,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			how = {"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": SrdSpells.half(sp)}
 		if spell_rolls.size():
 			how["rolls"] = spell_rolls
+		if not SaveEdge.kind(str(sp.name), _rules()).get("max", []).is_empty():
+			how["dmg_max"] = SrdSpells.most(_dice_at(sp, maxi(got, int(sp.level))))  # 2014 Blight, on a plant
 		if dmg2 > 0:
 			how.merge({"dmg2": dmg2, "type2": type2})  # each monster's row on the DM's card, each player caught in it (take_hit)
 		if not rider_parts.is_empty():

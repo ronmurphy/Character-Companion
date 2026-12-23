@@ -741,6 +741,239 @@
 				}
 			}
 		],
+		"Animal Friendship": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Charmed"
+				],
+				"up": 1,
+				"note": "A beast only. It ends if the caster or an ally harms it.",
+				"2014": {
+					"note": "A beast with an Intelligence under 4, that sees and hears the caster. It ends if the caster or a companion harms it."
+				}
+			}
+		],
+		"Charm Monster": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"cond": [
+						"Charmed"
+					],
+					"up": 1,
+					"note": "Friendly to the caster for an hour, or until the caster or an ally damages it. Advantage on the save if they're fighting it."
+				}
+			}
+		],
+		"Command": [
+			{
+				"do": "save_cond",
+				"up": 1,
+				"fail": "it obeys the word on its next turn",
+				"note": "Approach, Drop, Flee, Grovel (Prone) or Halt: it does that on its next turn, then ends the turn."
+			}
+		],
+		"Bane": [
+			{
+				"do": "save_cond",
+				"many": 3,
+				"up": 1,
+				"fail": "1d4 less on its attacks and saves",
+				"note": "Until the spell ends: roll a d4 and take it off each of its attack rolls and saving throws."
+			}
+		],
+		"Slow": [
+			{
+				"do": "save_cond",
+				"pick": true,
+				"fail": "slowed",
+				"note": "Up to six creatures. Half speed, −2 AC and DEX saves, no reactions, an action or a bonus action, one attack. It repeats the save at the end of each of its turns."
+			}
+		],
+		"Confusion": [
+			{
+				"do": "save_cond",
+				"fail": "confused: roll a d10 on its turns",
+				"note": "No reactions. d10 as its turn starts: 1 moves at random, 2–6 does nothing, 7–8 attacks someone near at random, 9–10 acts. It repeats the save at the end of each of its turns."
+			}
+		],
+		"Faerie Fire": [
+			{
+				"do": "save_cond",
+				"fail": "outlined: attacks on it have advantage",
+				"note": "Until the spell ends attacks on it have advantage if the attacker can see it, and it can't be invisible."
+			}
+		],
+		"Calm Emotions": [
+			{
+				"do": "save_cond",
+				"fail": "calmed",
+				"note": "Humanoids only. The caster's pick: no longer charmed or frightened for now, or indifferent to those it's hostile to. One may choose to fail."
+			}
+		],
+		"Levitate": [
+			{
+				"do": "save_cond",
+				"one": true,
+				"fail": "it floats up to 20 ft off the ground",
+				"note": "It moves only by pushing or pulling something in reach. The caster moves it up or down 20 ft on their turn. It sinks gently when the spell ends."
+			}
+		],
+		"Polymorph": [
+			{
+				"do": "save_cond",
+				"one": true,
+				"fail": "it becomes the beast the caster names",
+				"note": "A beast of its own challenge rating or lower. The form ends when the spell does, or at 0 hit points."
+			}
+		],
+		"Resilient Sphere": [
+			{
+				"do": "save_cond",
+				"one": true,
+				"fail": "it's shut inside the sphere",
+				"note": "Nothing passes through, in or out, and neither side can hurt the other. It can roll the sphere at half its speed."
+			}
+		],
+		"Zone of Truth": [
+			{
+				"do": "save_cond",
+				"fail": "it can't tell a deliberate lie",
+				"note": "In the zone it can't say what it knows is false, but it may be evasive. The caster knows who failed."
+			}
+		],
+		"Gust of Wind": [
+			{
+				"do": "save_cond",
+				"fail": "pushed 15 ft away",
+				"note": "Again for one that ends its turn in the wind. Moving nearer the caster costs 2 ft for each foot."
+			}
+		],
+		"Ray of Enfeeblement": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"one": true,
+					"fail": "weakened",
+					"note": "Disadvantage on STR tests and 1d8 less damage; it repeats the save at the end of each of its turns. If it saved: disadvantage on its next attack, until the caster's next turn."
+				}
+			}
+		],
+		"Suggestion": [
+			{
+				"do": "save_cond",
+				"one": true,
+				"fail": "it does what was suggested",
+				"note": "Until it's done, or the spell ends. It ends too if the caster or a companion damages it.",
+				"2024": {
+					"cond": [
+						"Charmed"
+					],
+					"fail": "",
+					"note": "It does what was suggested until that's done or the spell ends; damage from the caster or an ally ends it."
+				}
+			}
+		],
+		"Mass Suggestion": [
+			{
+				"do": "save_cond",
+				"many": 12,
+				"fail": "it does what was suggested",
+				"note": "Until it's done, or the spell ends. It ends too for one the caster or a companion damages.",
+				"2024": {
+					"cond": [
+						"Charmed"
+					],
+					"fail": "",
+					"note": "It does what was suggested until that's done or the spell ends; damage from the caster or an ally ends it."
+				}
+			}
+		],
+		"Compulsion": [
+			{
+				"do": "save_cond",
+				"many": 12,
+				"fail": "it's made to move",
+				"note": "The caster's bonus action picks a way: it uses its movement to go there on its next turn, then repeats the save.",
+				"2024": {
+					"cond": [
+						"Charmed"
+					],
+					"fail": ""
+				}
+			}
+		],
+		"Irresistible Dance": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"one": true,
+					"cond": [
+						"Charmed"
+					],
+					"note": "It dances in place: all its movement, disadvantage on DEX saves and attacks, and attacks on it have advantage. An action repeats the save. If it saved: it dances until the end of its next turn."
+				}
+			}
+		],
+		"Modify Memory": [
+			{
+				"do": "save_cond",
+				"one": true,
+				"cond": [
+					"Charmed",
+					"Incapacitated"
+				],
+				"cond_all": true,
+				"note": "Unaware of its surroundings, though it hears the caster. Damage or another spell on it ends this, with no memory changed."
+			}
+		],
+		"Flesh to Stone": [
+			{
+				"do": "save_cond",
+				"one": true,
+				"cond": [
+					"Restrained"
+				],
+				"note": "It repeats the save at the end of each of its turns: three made end it, three failed turn it to stone (Petrified).",
+				"2024": {
+					"note": "It repeats the save at the end of each of its turns: three made end it, three failed turn it to stone (Petrified). If it saved: speed 0 until the caster's next turn."
+				}
+			}
+		],
+		"Grease": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Prone"
+				],
+				"note": "Difficult terrain for a minute. One that enters it or ends its turn there saves too."
+			}
+		],
+		"Sleet Storm": [
+			{
+				"do": "save_cond",
+				"cond": [
+					"Prone"
+				],
+				"at_turn": true,
+				"stays": [
+					"Prone"
+				],
+				"note": "It saves the first time on a turn it enters the sleet, or as its turn starts there. One that's concentrating also saves (CON) or loses it.",
+				"2024": {
+					"note": "It saves the first time on a turn it enters the sleet, or as its turn starts there. On a failure it loses its concentration too."
+				}
+			}
+		],
+		"Divine Word": [
+			{
+				"do": "save_cond",
+				"many": 12,
+				"fail": "by its hit points",
+				"note": "50 or fewer: Deafened. 40: Blinded too, 10 minutes. 30: Stunned too, 1 hour. 20: it dies. A celestial, elemental, fey or fiend goes back to its own plane."
+			}
+		],
 		"Stinking Cloud": [
 			{
 				"do": "save_cond",

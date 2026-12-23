@@ -200,7 +200,7 @@ static func _give_cure(net, ch: Dictionary, tg: Dictionary, n: int, what: String
 		out.id = net.heal_said(what, 0, 0, 0, 0)
 	if at_table and str(out.id) != "":
 		net.log_put({"id": str(out.id), "k": "heal", "cure": cure, "cured": out.cured})
-	var gone: Array = cure.filter(func(c): return c != LH.DISEASE and not c in out.cured)
+	var gone: Array = cure.filter(func(c): return not c in LH.SAID and not c in out.cured)
 	var said: String = ("You: " + ends) if str(out.line) == "" else str(out.line) + ", " + ends
-	out.line = said + (" (your sheet didn't have %s on)" % " or ".join(gone) if gone.size() else "")
+	out.line = said + (" (your sheet didn't have %s)" % " or ".join(gone) if gone.size() else "")
 	return out

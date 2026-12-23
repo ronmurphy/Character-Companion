@@ -431,6 +431,13 @@ static func second_of(ch: Dictionary, name: String, lv: int, turn := 0) -> Dicti
 static func miss_half(ch: Dictionary, name: String) -> bool:
 	return str(find(name, Edition.of(ch)).get("name", "")) == "Acid Arrow"
 
+# The most a roll like "8d8" or "4d8+3" can come to.
+static func most(dice: String) -> int:
+	var n := 0
+	for m in RegEx.create_from_string("([+-]?)\\s*(\\d+)(?:d(\\d+))?").search_all(dice):
+		n += int(m.get_string(2)) * (int(m.get_string(3)) if m.get_string(3) != "" else 1) * (-1 if m.get_string(1) == "-" else 1)
+	return n
+
 # What a healing spell ends as well (SRD 5.1: "also ends blindness, deafness, and any diseases"; SRD 5.2:
 # the conditions by name), in core/lay_hands.gd's words. Mass Heal: on each creature it heals.
 const ENDS := {
@@ -441,6 +448,20 @@ const ENDS := {
 static func ends_of(ch: Dictionary, name: String) -> Array:
 	var ed := Edition.of(ch)
 	return ENDS.get(str(find(name, ed).get("name", name)), {}).get(ed, [])
+
+# The spells that end one thing on who you touch, of your choice (Lesser and Greater Restoration), or the one
+# they're for, in core/lay_hands.gd's words (found 2026-12-23: a cast only spent the slot).
+const RESTORES := {
+	"Lesser Restoration": {"2014": ["Blinded", "Deafened", "Paralyzed", "Poisoned", "a disease"], "2024": ["Blinded", "Deafened", "Paralyzed", "Poisoned"]},
+	"Greater Restoration": {
+		"2014": ["a level of exhaustion", "Charmed", "Petrified", "a curse", "a lowered ability score", "a lowered hit point maximum"],
+		"2024": ["a level of exhaustion", "Charmed", "Petrified", "a curse", "a lowered ability score", "a lowered hit point maximum"]},
+	"Protection from Poison": {"2014": ["Poisoned"], "2024": ["Poisoned"]},
+	"Remove Curse": {"2014": ["a curse"], "2024": ["a curse"]}}
+
+static func restores_of(ch: Dictionary, name: String) -> Array:
+	var ed := Edition.of(ch)
+	return RESTORES.get(str(find(name, ed).get("name", name)), {}).get(ed, [])
 
 # 2014's healing spells: "This spell has no effect on undead or constructs" (Cure Wounds to Mass Heal).
 static func not_undead(sp: Dictionary) -> bool:

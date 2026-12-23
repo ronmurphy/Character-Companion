@@ -62,7 +62,7 @@ static func _from_text(desc: String) -> Dictionary:
 	m = RegEx.create_from_string("(\\d+)-foot cube").search(d)
 	if m != null:
 		return {"shape": "cube", "size": int(m.get_string(1))}
-	m = RegEx.create_from_string("(\\d+)-foot square").search(d)  # on the ground: Entangle, Black Tentacles (not Wall of Ice's "10-foot-square panels")
+	m = RegEx.create_from_string("(\\d+)[- ]foot square").search(d)  # on the ground: Entangle, Black Tentacles (not Wall of Ice's "10-foot-square panels")
 	if m != null:
 		return {"shape": "cube", "size": int(m.get_string(1)), "flat": true}  # flat: called a square
 	m = RegEx.create_from_string("line (\\d+) feet long|(\\d+)-foot-long,? (?:\\d+-foot-wide )?line").search(d)

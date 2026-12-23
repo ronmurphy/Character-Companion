@@ -21,6 +21,8 @@ const MP := preload("res://core/map_photo.gd")
 const MapPrep := preload("res://core/map_prep.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Fight := preload("res://core/fight.gd")
+const SaveEdge := preload("res://core/save_edge.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
 const Walls := preload("res://core/walls.gd")
 const Play := preload("res://core/play.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
@@ -1245,12 +1247,20 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 		if w.player:
 			continue
 		var b: int = Monsters.save_bonus(Monsters.of(w.tk), s.ab)
-		var d := randi_range(1, 20)
-		var ok: bool = d + b >= s.dc
-		var bit := "%s %s (%d)" % [w.name, "saves" if ok else "fails", d + b]
+		# What changes it (core/save_edge.gd): its conditions and traits; against magic when s.why is a spell's name.
+		var sp_name := str(SrdSpells.find(str(s.why), Monsters.table_year()).get("name", ""))
+		var edge := SaveEdge.at(c.net, w.tk, s.ab, {"magic": sp_name != "", "spell": sp_name, "half": s.half, "type": type, "year": Monsters.table_year()})
+		if edge.none:
+			said.append("%s: nothing happens (%s)" % [w.name, edge.why])
+			continue
+		var d := SaveEdge.best(edge, randi_range(1, 20), randi_range(1, 20))
+		var ok: bool = d + b >= s.dc if edge.sure == 0 else edge.sure > 0
+		var bit := "%s %s (%s)" % [w.name, "saves" if ok else "fails", str(d + b) + (", " + SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "") if edge.sure == 0 else edge.why]
 		var take := 0
 		if dmg > 0:
 			take = (floori(dmg / 2.0) if s.half else 0) if ok else dmg
+			if edge.evade:  # an Assassin's Evasion
+				take = 0 if ok else floori(dmg / 2.0)
 			if take > 0 and type != "":
 				take = int(Monsters.after_defences(Monsters.of(w.tk), take, type)[0])
 		if take > 0:

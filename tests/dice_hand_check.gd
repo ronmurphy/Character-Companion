@@ -105,6 +105,22 @@ func _monsters(net) -> void:
 	ok("one alone: its name by its die", _trays().size() == 1 and _trays()[0].tag == "Ogre 2 · DEX save", _trays().map(func(x): return x.tag))
 	await _land()
 	_clear()
+	# Advantage or disadvantage: two d20s of its own, the right one counts; paralyzed, none (core/save_edge.gd).
+	net.fight_op({"op": "cond", "id": "a2", "n": "Restrained", "on": true, "left": -1})
+	net.table_token("a2").hp = 59
+	HitCard.player_attack(self, th, ball.call("a2"), net)
+	await create_timer(0.3).timeout
+	var two: Array = _trays()[0].dice.map(func(x): return int(x.n)) if _trays().size() else [0]
+	await _land()
+	ok("a restrained ogre throws two d20s, the lower counts", two.size() == 2 and hp.call("a2") == (49 if two.min() - 1 >= 14 else 39), [two, hp.call("a2")])
+	_clear()
+	net.fight_op({"op": "cond", "id": "a2", "n": "Paralyzed", "on": true, "left": -1})
+	net.table_token("a2").hp = 59
+	HitCard.player_attack(self, th, ball.call("a2"), net)
+	ok("a paralyzed one throws none: it fails", _trays().is_empty() and hp.call("a2") == 39, hp.call("a2"))
+	net.fight_op({"op": "cond", "id": "a2", "n": "Paralyzed", "on": false, "left": -1})
+	net.fight_op({"op": "cond", "id": "a2", "n": "Restrained", "on": false, "left": -1})
+	_clear()
 	# An attack with a roll to hit has no die of the monster's: at once.
 	var h0: int = hp.call("a3")
 	HitCard.player_attack(self, th, {"who": "Eri", "dev": "y", "attack": "Longsword", "to_id": "a3", "dmg": 8, "type": "slashing", "roll": 19}, net)

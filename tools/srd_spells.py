@@ -364,6 +364,14 @@ FIXES = {
     ("2014", "reverse gravity"): {"aoeValue": 50},       # SRD 5.1: "a 50-foot-radius, 100-foot high cylinder"
     # A save the spell doesn't have (Duet's SRD check, 2026-12-17).
     ("2014", "shapechange"): {"save": None},             # SRD 5.1: no saving throw (Open5e read "Charisma scores")
+    # Nor these (2026-12-23): Open5e read the bonus or the later save out of their words.
+    ("2014", "haste"): {"save": None},                   # SRD 5.1: "it has advantage on Dexterity saving throws"
+    ("2024", "haste"): {"save": None},                   # SRD 5.2: "it has Advantage on Dexterity saving throws"
+    ("2014", "beacon of hope"): {"save": None},          # SRD 5.1: "advantage on Wisdom saving throws and death saving throws"
+    ("2024", "beacon of hope"): {"save": None},          # SRD 5.2: the same
+    ("2014", "irresistible dance"): {"save": None},      # SRD 5.1: no save at the cast; a dancing creature's action makes a WIS save
+    ("2014", "magic circle"): {"save": None},            # SRD 5.1: only one that tries to pass by teleport saves
+    ("2024", "magic circle"): {"save": None},            # SRD 5.2: the same
     # A second damage part of another type, rolled with the first (Duet's SRD gaps, 2026-12-20, #7:
     # Open5e gives the first only). plus {dice, type, scaling, steps}: its own dice at higher slots.
     ("2014", "ice storm"): {                             # SRD 5.1: "2d8 bludgeoning damage and 4d6 cold damage"; "the bludgeoning damage increases by 1d8"

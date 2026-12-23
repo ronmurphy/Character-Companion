@@ -578,8 +578,7 @@ func _heal_fix_in(id: String) -> void:
 	var got := maxi(0, int(e.get("got", 0)))
 	# What it ended (Lay on Hands): on again.
 	var cured: Array = load("res://core/lay_hands.gd").clean(e.get("cured"))
-	for cc in cured:
-		Play.set_condition(ch, cc, true)
+	load("res://core/lay_hands.gd").back_on(ch, cured)
 	if got == 0 and cured.size():
 		_saved()
 		_tell_sheets(0)
