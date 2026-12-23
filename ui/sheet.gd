@@ -3964,10 +3964,10 @@ func _dice_row(holder: Control) -> Control:
 	var worn := DiceLooks.id_for(ch, str(t.id))
 	var open: Array = DiceFeats.open_to(ch)
 	var pics := []  # [where, id, grey]: drawn one a frame, so the menu opens at once on an old tablet
-	var hint := K.L("Tap a locked one to see what earns it. Your rolls at a table count, real dice too.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	var hint := K.L("Tap a locked one to see what earns it. Your rolls and treasure at a table count, real dice too.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	hint.name = "DiceHint"
 	var grid := _dice_grid("DiceLooks")
-	for id in DiceLooks.SETS.keys() + ["theme:" + str(t.id)] + DiceLooks.FREE.keys() + open:
+	for id in (DiceLooks.SETS.keys() + ["theme:" + str(t.id)] + DiceLooks.FREE.keys()).filter(func(i): return not DiceFeats.FEATS.has(i)) + open:
 		var on: bool = id == worn
 		var c := _dice_tile(str(id), on, pics, K.L(DiceLooks.name_of(id), t.fb, 11, t.text if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 		K.on_tap(c, _set_dice.bind(id, holder))
@@ -3986,7 +3986,7 @@ func _dice_row(holder: Control) -> Control:
 			bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			words.add_child(bar)
 			words.add_child(K.L("%d/%d" % p, t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
-		var c := _dice_tile(str(id), false, pics, words, true)
+		var c := _dice_tile(str(id), id == worn, pics, words, true)  # (worn from before it had to be earned: it stays till they change)
 		K.on_tap(c, func(): hint.text = "%s: %s" % [DiceLooks.name_of(id), DiceFeats.said(ch, id)])
 		locked.add_child(c)
 	_dice_pics.call_deferred(pics)
@@ -4042,12 +4042,7 @@ func _set_dice(id: String, holder: Control) -> void:
 	holder.queue_free()
 	_menu.call_deferred()
 	if DiceHand.on():  # a throw to see them, of nothing
-		var some := [{"kind": "d20", "n": randi_range(2, 19)}, {"kind": "d6", "n": randi_range(1, 6)}]
-		if DiceLooks.SETS.has(id):  # each of its dice has a color of its own: all seven
-			some = DiceHand.dice_of(100, randi_range(1, 100)) + some
-			for n in [4, 8, 12]:
-				some.append_array(DiceHand.dice_of(n, randi_range(1, n)))
-		load("res://ui/dice_tray.gd").throw(get_tree(), {"dice": some,
+		load("res://ui/dice_tray.gd").throw(get_tree(), {"dice": DiceHand.some_of(id),
 			"look": DiceLooks.id_for(ch, str(t.id)), "at": get_global_rect().get_center() - Vector2(0, size.y * 0.3), "hold": 0.9, "skip": true})
 
 # Text size: Normal · Large · Larger · Largest, for this device (not the character).
@@ -7201,6 +7196,7 @@ func _pay(n: int, mode: String) -> void:
 		_pay_msg = "Type an amount first."
 	elif mode == "":
 		Play.receive(ch, n, _pay_kind)
+		load("res://ui/dice_moment.gd").loot(get_tree(), ch, {_pay_kind: n})  # (treasure earns dice: core/dice_feats.gd)
 		_pay_msg = "Received %d %s." % [n, _pay_kind]
 	elif Play.pay(ch, n, _pay_kind, mode):
 		_pay_msg = "Paid %d %s%s." % [n, _pay_kind, " with change" if mode == "change" else ""]

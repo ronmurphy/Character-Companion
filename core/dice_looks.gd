@@ -27,7 +27,8 @@ const THEMES := {
 
 # Sets where each kind of die has a look of its own, as the first D&D boxes' dice had (the user's own
 # dice, 2026-12-23: mockups/dice-user/, "each die is a different color"). "d%" is a d100's tens.
-# STARTER is what a character rolls until they choose ("that can be everyone's starter set").
+# STARTER is what a character rolls until they choose ("that can be everyone's starter set"); it and
+# the gummi ones are anyone's, the gemstones are earned (core/dice_feats.gd).
 const STARTER := "starter"
 const SETS := {
 	"starter": {"name": "Starter", "all": {"rough": 0.32, "spec": 0.55, "num": "#ffffff"}, "each": {
@@ -42,7 +43,7 @@ const SETS := {
 		"d20": {"tex": "gem_goldstone", "num": "#ffffff"}}},
 }
 
-# Anyone's, from the start.
+# Anyone's from the start, but for the engraved gold, which is earned (core/dice_feats.gd).
 const FREE := {
 	"engraved": {"name": "Engraved gold", "body": "#0d0b08", "metal": 1.0, "rough": 0.2, "num": "#f5bd2e", "engraved": true, "num_k": 0.8},
 	"glass": {"name": "Glass", "body": "#5a9efa6b", "rough": 0.04, "num": "#f7faff", "glass": true, "spec": 0.9},
@@ -51,7 +52,7 @@ const FREE := {
 	"astral": {"name": "Astral", "body": "#0f1436", "rough": 0.6, "spec": 0.15, "num": "#8ff0ff", "num_glow": true, "rim": "#8ff0ff", "rim_r": 0.022, "rim_glow": 1.2},
 }
 
-# Earned (core/dice_feats.gd says how). In the order they're listed.
+# Earned (core/dice_feats.gd says how), each with a picture of its own. In the order they're listed.
 const SKINS := {
 	"dragon": {"name": "Dragon scale", "num": "#f0c060", "rim": "#c98a3c", "rim_r": 0.035, "metal": 0.5, "rough": 0.4},
 	"steel": {"name": "Honed steel", "num": "#15171c", "metal": 1.0, "rough": 0.32},

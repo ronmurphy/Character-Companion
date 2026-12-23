@@ -7,10 +7,15 @@ extends RefCounted
 
 const Looks := preload("res://core/dice_looks.gd")
 const PREFS := "user://app.cfg"
+const COIN_CP := {"pp": 1000, "gp": 100, "ep": 50, "sp": 10, "cp": 1}
 
 # how: the feat; won: on the card the moment it's earned; n and need: the count it waits for (none: it
-# happens in one go).
+# happens in one go). per: how many of the count make one of what's said (100 cp to a gold piece).
+# The first two are the user's own dice (2026-12-23: "something like \"collected 100 gp\" gives the gold
+# dice, maybe something else like that can reward the gemstone set"): treasure, from the DM's rewards.
 const FEATS := {
+	"engraved": {"how": "100 gold pieces collected", "won": "100 gold pieces collected", "n": "cp", "need": 100, "per": 100},
+	"gems": {"how": "10 treasures from the party's loot", "won": "Your 10th treasure", "n": "treasures", "need": 10},
 	"dragon": {"how": "20 natural 20s", "won": "Your 20th natural 20", "n": "nat20", "need": 20},
 	"steel": {"how": "Top damage on a weapon's die", "won": "Top damage on your weapon's die"},
 	"cracked": {"how": "10 natural 1s", "won": "Your 10th natural 1", "n": "nat1", "need": 10},
@@ -75,6 +80,18 @@ static func kill(ch: Dictionary, by := 1) -> Array:
 	_add(x, "kills", by)
 	return _earn(x, [])
 
+# Treasure that came to them at a table: coins {pp, gp, ep, sp, cp} (each counts for its worth), things
+# how many (a stack is one). by -1: the DM took it back.
+static func loot(ch: Dictionary, coins: Dictionary, things := 0, by := 1) -> Array:
+	var x := _of(ch)
+	var cp := 0
+	for k in COIN_CP:
+		var n = coins.get(k, 0)
+		cp += maxi(0, int(n)) * int(COIN_CP[k]) if n is int or n is float else 0
+	_add(x, "cp", cp * by)
+	_add(x, "treasures", things * by)
+	return _earn(x, [])
+
 # ---------- who has what ----------
 
 static func earned(ch: Dictionary) -> Array:
@@ -109,7 +126,7 @@ static func progress(ch: Dictionary, id: String) -> Array:
 	var need := int(f.get("need", 1))
 	if id in earned(ch):
 		return [need, need]
-	return [clampi(_count(ch.dice if ch.get("dice") is Dictionary else {}, str(f.get("n", ""))), 0, need), need]
+	return [clampi(_count(ch.dice if ch.get("dice") is Dictionary else {}, str(f.get("n", ""))) / int(f.get("per", 1)), 0, need), need]
 
 # "10 natural 1s · 7 so far"
 static func said(ch: Dictionary, id: String) -> String:
@@ -139,7 +156,7 @@ static func _earn(x: Dictionary, won: Array) -> Array:
 	var out := []
 	for id in FEATS:
 		var f: Dictionary = FEATS[id]
-		if not (id in had) and (id in won or (f.has("need") and _count(x, str(f.n)) >= int(f.need))):
+		if not (id in had) and (id in won or (f.has("need") and _count(x, str(f.n)) >= int(f.need) * int(f.get("per", 1)))):
 			out.append(id)
 	if out.size():
 		x["earned"] = had + out

@@ -2296,6 +2296,8 @@ func _reward_back_in(mid: String) -> void:
 	var p: Dictionary = parts[mid]
 	parts.erase(mid)
 	ch.state["rewards_parts"] = parts
+	if p.has("things") and is_inside_tree():
+		load("res://ui/dice_moment.gd").loot(get_tree(), ch, p.get("coins", {}) if p.get("coins") is Dictionary else {}, int(p.things), -1)
 	var Play = load("res://core/play.gd")
 	var said := []
 	var xp := int(p.get("xp", 0))
@@ -2416,6 +2418,10 @@ func _reward_in(r: Dictionary) -> void:
 			d = {"name": name}
 		d["quantity"] = q
 		Play.add_item(ch, d)
+	if is_inside_tree():  # treasure earns dice (core/dice_feats.gd); arrows picked up again aren't any
+		var things: int = parts[id]["items"].size() if r.get("ammo", false) != true else 0
+		if load("res://ui/dice_moment.gd").loot(get_tree(), ch, coins, things):
+			parts[id]["things"] = things  # counted: a take back counts them off
 	_saved()
 	if is_inside_tree():
 		_tell_sheets(0)
@@ -2472,7 +2478,7 @@ func _claim_apply(from: String, op: Dictionary) -> void:
 			if tk.is_empty():
 				return
 			_reward_to(from, {"id": str(tk.id), "from": str(claim.names.get(from, "")), "at": now, "xp": 0, "coins": {},
-				"items": [{"name": str(tk.item), "qty": 1}], "claim": true})
+				"items": [{"name": str(tk.item), "qty": 1}], "claim": true, "ammo": str(Loot.item(claim, str(tk.k)).get("kind", "")) == "ammo"})
 		"pass":
 			if not Loot.pass_turn(claim, from, false, now):
 				return

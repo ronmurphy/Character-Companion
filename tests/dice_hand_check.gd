@@ -257,7 +257,7 @@ func _run() -> void:
 	ok("Dice for this character: Metal, kept with the character, and shown", str(a.dice.look) == "metal" and _trays().size() == 1 and _trays()[0].dice[0].look == "metal")
 	_clear()
 	var row: Control = sh.find_child("DiceLooks", true, false)
-	ok("the row: the three sets, the theme's own and the five anyone can wear", row != null and row.get_child_count() == 9, row.get_child_count() if row != null else 0)
+	ok("the row: the two sets, the theme's own and the four anyone can wear (gemstones and engraved gold are earned)", row != null and row.get_child_count() == 7 and not row.has_node("Dice_gems") and not row.has_node("Dice_engraved"), row.get_child_count() if row != null else 0)
 	sh._set_dice("theme:obsidian", Control.new())
 	ok("back to the theme's own: follows the theme again", a.dice.look == "theme" and load("res://core/dice_looks.gd").id_for(a, "walnut") == "theme:walnut")
 	sh._set_dice("gummi", Control.new())

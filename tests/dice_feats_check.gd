@@ -57,7 +57,7 @@ func _hero(id: String) -> Dictionary:
 func _run() -> void:
 	await _frames(1)
 	# ---- the feats ----
-	ok("twelve feats, one for each skin", Feats.FEATS.keys() == Looks.SKINS.keys(), Feats.FEATS.keys())
+	ok("fourteen feats: the engraved gold, the gemstones, and one for each skin", Feats.FEATS.keys() == ["engraved", "gems"] + Looks.SKINS.keys(), Feats.FEATS.keys())
 	var c := _hero("c")
 	ok("the first roll at a table: Wood grain", Feats.d20(c, 7, "check") == ["wood"])
 	ok("…once", Feats.d20(c, 7, "check").is_empty())
@@ -103,6 +103,11 @@ func _run() -> void:
 	for i in 24:
 		Feats.kill(sp)
 	ok("25 last blows: Blood moon", Feats.kill(sp, -1).is_empty() and Feats.kill(sp).is_empty() and Feats.kill(sp) == ["bloodmoon"], sp.dice.n)
+	var tr := _hero("tr")
+	ok("99 gp, 9 sp and 9 cp: not 100 gold pieces yet", Feats.loot(tr, {"gp": 99, "sp": 9, "cp": 9}).is_empty() and Feats.progress(tr, "engraved") == [99, 100] and Feats.said(tr, "engraved") == "100 gold pieces collected · 99 so far", Feats.said(tr, "engraved"))
+	ok("…one copper more: Engraved gold", Feats.loot(tr, {"cp": 1}) == ["engraved"] and Feats.progress(tr, "engraved") == [100, 100], tr.dice)
+	ok("10 pp are 100 gp", Feats.loot(_hero("pp"), {"pp": 10}) == ["engraved"])
+	ok("nine treasures, one taken back, two more: Gemstones", Feats.loot(tr, {}, 9).is_empty() and Feats.loot(tr, {}, 1, -1).is_empty() and Feats.loot(tr, {}, 1).is_empty() and Feats.loot(tr, {}, 1) == ["gems"], tr.dice)
 	var junk := {"dice": {"n": "?", "earned": ["dragon", "nonsense", 4], "fight": 3, "last20": "x"}}
 	ok("nonsense in a file: only what's a skin, and no error", Feats.earned(junk) == ["dragon"] and Feats.d20(junk, 20, "check", false, "f") == ["wood"], junk)
 	var back: Dictionary = JSON.parse_string(JSON.stringify(g))
@@ -235,6 +240,77 @@ func _run() -> void:
 	Moment.d20(self, nyx, null, 8, "check")
 	await _frames(3)
 	ok("…and earning one again is quiet, kept in its own file", Feats.earned(nyx) == ["wood"] and not root.has_node("DiceMoment"), Feats.earned(nyx))
+	# ---- treasure: the DM's rewards, a thing claimed, Receive ----
+	_forget()
+	var rich := _hero("rich")
+	net.ch = rich
+	sh.ch = rich
+	var Card = load("res://ui/reward_card.gd")
+	net._reward_in({"id": "r1", "xp": 0, "coins": {"gp": 60, "sp": 50}, "items": [{"name": "Potion of Healing", "qty": 3}, {"name": "Rope", "qty": 1}]})
+	ok("a reward: 65 gp and two treasures counted (three potions are one)", Feats.progress(rich, "engraved") == [65, 100] and Feats.progress(rich, "gems") == [2, 10], rich.dice)
+	net._reward_in({"id": "r1", "xp": 0, "coins": {"gp": 60}})
+	ok("the same one again: not twice", Feats.progress(rich, "engraved") == [65, 100], rich.dice)
+	net._reward_back_in("r1")
+	ok("the DM takes it back: off again", Feats.progress(rich, "engraved") == [0, 100] and Feats.progress(rich, "gems") == [0, 10], rich.dice)
+	await _frames(3)
+	if Card.showing(self) != null:
+		Card.showing(self).close()
+	await _frames(3)
+	net._reward_in({"id": "r2", "xp": 0, "coins": {"pp": 12}})
+	await _frames(6)
+	ok("100 gp: the spoils card first, the dice wait behind it", "engraved" in Feats.earned(rich) and Card.showing(self) != null and not root.has_node("DiceMoment"), rich.dice)
+	if Card.showing(self) != null:
+		Card.showing(self).close()
+	await create_timer(0.5).timeout
+	await _frames(3)
+	ok("…closed: New skin: Engraved gold", _said("New skin: Engraved gold") and _said("100 gold pieces collected"))
+	if root.has_node("DiceMoment"):
+		_tap(root.get_node("DiceMoment").find_child("Later", true, false))
+	await _frames(3)
+	var Loot = load("res://core/loot.gd")
+	var role_was: String = net.role
+	net.role = "host"
+	net.claim = Loot.start("r3", [{"dev": net.my_id(), "name": "Eri"}], [{"k": "a", "name": "Arrow", "kind": "ammo", "qty": 1}, {"k": "b", "name": "Shield", "kind": "gear", "qty": 1}], 1000.0)
+	net._claim_apply(net.my_id(), {"op": "claim", "k": "a", "as": "Arrow"})
+	ok("arrows picked up again aren't treasure", Feats.progress(rich, "gems") == [0, 10] and rich["items"].any(func(i): return i.name == "Arrow"), rich.dice)
+	net._claim_apply(net.my_id(), {"op": "claim", "k": "b", "as": "Shield"})
+	ok("a thing claimed is", Feats.progress(rich, "gems") == [1, 10], rich.dice)
+	net.role = role_was
+	net.claim = {}
+	var cp_was := int(rich.dice.n.cp)
+	sh._pay_kind = "gp"
+	sh._pay(7, "")
+	ok("Receive 7 gp on the sheet: counted", int(rich.dice.n.cp) == cp_was + 700, rich.dice)
+	sh._pay(7, "change")
+	ok("…paying isn't", int(rich.dice.n.cp) == cp_was + 700, rich.dice)
+	net.role = ""
+	sh._pay(7, "")
+	ok("…nor is Receive with no table", int(rich.dice.n.cp) == cp_was + 700, rich.dice)
+	net.role = role_was
+	rich.dice.n["treasures"] = 9
+	net._reward_in({"id": "r4", "xp": 0, "coins": {}, "items": [{"name": "Lantern", "qty": 1}]})
+	if Card.showing(self) != null:
+		Card.showing(self).close()
+	await create_timer(0.5).timeout
+	await _frames(3)
+	ok("the tenth: New skin: Gemstones", _said("New skin: Gemstones") and _said("Your 10th treasure"), rich.dice)
+	var made: Control = load("res://ui/dice_pic.gd").of("gems", 40)
+	var eye: SubViewport = made.get_child(0)
+	root.add_child(made)
+	ok("its picture isn't drawn in the frame it comes (it stayed empty)…", eye.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	await _frames(2)
+	ok("…but in the next", eye.render_target_update_mode == SubViewport.UPDATE_ONCE)
+	made.free()
+	_clear()
+	if root.has_node("DiceMoment"):
+		_tap(root.get_node("DiceMoment").find_child("WearIt", true, false))
+	await _frames(1)
+	var gem_throw = root.get_children().filter(func(x): return x is CanvasLayer and x.get("dice") is Array and not x.is_queued_for_deletion()).back()
+	ok("Wear it: all seven are thrown", rich.dice.get("look") == "gems" and gem_throw != null and gem_throw.dice.size() == 7, rich.dice.get("look"))
+	_clear()
+	_forget()
+	Feats.share(["phoenix", "goldleaf", "wood"])
+	net.ch = nyx
 	# ---- the last blow ----
 	net._log_merge({"id": "k1", "k": "hit", "monster": true, "down": true, "by_dev": net.device_id(), "to": "Thug", "at": Time.get_unix_time_from_system()})
 	net._log_merge({"id": "k2", "k": "hit", "monster": true, "down": true, "by_dev": "someone", "to": "Thug", "at": Time.get_unix_time_from_system()})
@@ -250,7 +326,7 @@ func _run() -> void:
 	await _frames(30)  # a picture a frame
 	var open_g: Control = row.find_child("DiceLooks", true, false)
 	var lock_g: Control = row.find_child("DiceLocked", true, false)
-	ok("the row: nine anyone has, the three earned here, nine locked", open_g.get_child_count() == 12 and lock_g.get_child_count() == 9 and _said("Dice achievements unlocked, 3 of 12"), [open_g.get_child_count(), lock_g.get_child_count()])
+	ok("the row: seven anyone has, the three earned here, eleven locked", open_g.get_child_count() == 10 and lock_g.get_child_count() == 11 and _said("Dice achievements unlocked, 3 of 14"), [open_g.get_child_count(), lock_g.get_child_count()])
 	ok("…each with its picture", (open_g.get_children() + lock_g.get_children()).all(func(x): return x.find_children("*", "TextureRect", true, false).size() == 1))
 	ok("…how far: 7/10", lock_g.get_node("Dice_cracked").find_children("*", "Label", true, false).any(func(l): return l.text == "7/10"))
 	_tap(lock_g.get_node("Dice_cracked"))
@@ -265,6 +341,11 @@ func _run() -> void:
 	await _frames(3)
 	ok("someone earned one, no map up: a line at the top", root.has_node("DiceLine") and _said("Bee earned Dragon scale"))
 	root.get_node("DiceLine").free()
+	net._log_merge(line.merged({"id": "f1b", "at": now, "look": "gems"}, true))
+	await _frames(3)
+	ok("…the gemstones too", root.has_node("DiceLine") and _said("Bee earned Gemstones"))
+	if root.has_node("DiceLine"):
+		root.get_node("DiceLine").free()
 	Image.create(320, 320, false, Image.FORMAT_RGB8).save_png("user://feat.png")
 	var toks := [{"id": "bee1", "name": "Bee", "owner": "bee", "c": 3, "r": 3}, {"id": "t1", "name": "Thug", "art": "bandit", "c": 6, "r": 3}]
 	var pm := _hero("m")

@@ -81,6 +81,16 @@ static func dice_of(sides: int, n: int, drop := false) -> Array:
 	var kind := "d%d" % sides
 	return [{"kind": kind, "n": n, "drop": drop}] if kind in Shapes.KINDS and n >= 1 and n <= sides else []
 
+# A throw of nothing, to see a look by: a d20 and a d6, or all seven of a set whose dice each have a
+# color of their own.
+static func some_of(look: String) -> Array:
+	var some := [{"kind": "d20", "n": randi_range(2, 19)}, {"kind": "d6", "n": randi_range(1, 6)}]
+	if load("res://core/dice_looks.gd").SETS.has(look):
+		some = dice_of(100, randi_range(1, 100)) + some
+		for n in [4, 8, 12]:
+			some.append_array(dice_of(n, randi_range(1, n)))
+	return some
+
 func add(sides: int, n: int) -> void:
 	due.append_array(dice_of(sides, n))
 

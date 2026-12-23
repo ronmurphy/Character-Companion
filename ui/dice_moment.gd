@@ -2,7 +2,8 @@
 # here, and when one earns a skin, a card comes as the dice lie still, "New skin: Dragon scale", Wear
 # it or Later; History gets a line; and the others' maps show it for 3 seconds, once that turn is over
 # (the user's picks, 2026-12-21: D of mockups/shots/app/dice-rewards-options.jpg). The app's dice and
-# typed real ones count; monsters', the agent's and the tour's practice don't.
+# typed real ones count; monsters', the agent's and the tour's practice don't. So does treasure: the
+# DM's rewards, a thing claimed, and coins the player takes in with Receive.
 extends RefCounted
 
 const K := preload("res://ui/kit.gd")
@@ -35,6 +36,13 @@ static func d20(tree: SceneTree, ch: Dictionary, hand, d: int, kind: String, spe
 static func damage(tree: SceneTree, ch: Dictionary, hand, dice: Array, weapon := 0) -> void:
 	if table(tree, ch) != null:
 		_counted(tree, ch, hand, Feats.damage(ch, dice, weapon))
+
+# Coins and things that came at a table (by -1: the DM took them back). True when they were counted.
+static func loot(tree: SceneTree, ch: Dictionary, coins: Dictionary, things := 0, by := 1) -> bool:
+	if (coins.is_empty() and things == 0) or table(tree, ch) == null:
+		return false
+	_counted(tree, ch, null, Feats.loot(ch, coins, things, by))
+	return true
 
 static var _kills := {}  # the hits counted as a last blow, by the line's id
 
@@ -98,6 +106,7 @@ static func save(tree: SceneTree, ch: Dictionary) -> void:
 # ---------- the moment, on the player's own screen ----------
 
 static var _next := []  # [[ch, id], …]: two at once come one after the other
+static var _waits := false  # the next one is waiting for the DM's spoils card to close
 
 static func _won(tree: SceneTree, ch: Dictionary, ids: Array) -> void:
 	save(tree, ch)
@@ -110,8 +119,12 @@ static func _won(tree: SceneTree, ch: Dictionary, ids: Array) -> void:
 	_card(tree)
 
 static func _card(tree: SceneTree) -> void:
-	if tree.root.has_node("DiceMoment") or _next.is_empty():
+	if tree.root.has_node("DiceMoment") or _next.is_empty() or _waits:
 		return
+	while load("res://ui/reward_card.gd").showing(tree) != null:  # the spoils are read first
+		_waits = true
+		await tree.create_timer(0.3).timeout
+	_waits = false
 	var ch: Dictionary = _next[0][0]
 	var id: String = _next[0][1]
 	_next.pop_front()
@@ -186,14 +199,14 @@ static func wear_it(tree: SceneTree, ch: Dictionary, id: String) -> void:
 	ch.dice["look"] = id
 	save(tree, ch)
 	if load("res://ui/dice_hand.gd").on():
-		load("res://ui/dice_tray.gd").throw(tree, {"dice": [{"kind": "d20", "n": randi_range(2, 19)}, {"kind": "d6", "n": randi_range(1, 6)}], "look": id, "hold": 0.9, "skip": true})
+		load("res://ui/dice_tray.gd").throw(tree, {"dice": load("res://ui/dice_hand.gd").some_of(id), "look": id, "hold": 0.9, "skip": true})
 
 # ---------- on everyone else's ----------
 
 # "Bee earned Dragon scale" came (core/table_net.gd _log_merge): said over the map for 3 seconds, once
 # the turn it happened in is over; one line at the top with no map up (a phone held upright).
 static func came(net, e: Dictionary) -> void:
-	if str(e.get("dev", "")) == net.device_id() or net.line_age(e) > 120.0 or not net.is_inside_tree() or not Looks.SKINS.has(str(e.get("look", ""))):
+	if str(e.get("dev", "")) == net.device_id() or net.line_age(e) > 120.0 or not net.is_inside_tree() or not Feats.FEATS.has(str(e.get("look", ""))):
 		return
 	var tree: SceneTree = net.get_tree()
 	var turn := str(net.fight.get("cur", ""))

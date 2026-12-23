@@ -15,7 +15,7 @@ static func of(look_id: String, dp: float, kind := "d20") -> Control:
 	vp.own_world_3d = true
 	vp.msaa_3d = Viewport.MSAA_4X
 	vp.size = Vector2i.ONE * int(dp * K.S * 2.0)
-	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED  # (till _draw_soon)
 	DiceTray.light(vp)
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -38,7 +38,16 @@ static func of(look_id: String, dp: float, kind := "d20") -> Control:
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pic.add_child(vp)
 	pic.texture = vp.get_texture()
+	pic.ready.connect(_draw_soon.bind(pic, vp))
 	return pic
+
+# Its one drawing, a frame after it came: in the frame it came, the camera and the dice may not be in
+# their places yet, and the picture stayed empty (the card of a skin earned with no dice in the air,
+# 2026-12-23).
+static func _draw_soon(pic: Control, vp: SubViewport) -> void:
+	await pic.get_tree().process_frame
+	if is_instance_valid(vp):
+		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 # A locked one: no colour, and dimmer.
 static var _grey: ShaderMaterial
